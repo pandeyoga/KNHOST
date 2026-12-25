@@ -44,7 +44,7 @@ export default function DeskFrame({
   usePageHelp(
     <>
       {help}
-      {list.length > 0 && <><br /><b>Bukan wewenang meja ini:</b> {list.join(" · ")}</>}
+      {list.length > 0 && <><br /><b>Bukan wewenang meja ini:</b> {list.join(", ")}</>}
     </>,
     `${deskKey}|${list.join("|")}`,
   );
@@ -69,15 +69,9 @@ export default function DeskFrame({
       ) : (
         <div data-testid={`${p}-pantau`}>
           {isEmptyNode(pantau) && pantauLoading ? (
-            <p data-testid={`${p}-pantau-loading`} role="status"
-              className="section-card section-pad text-center text-fs-13 text-kn-text-2">
-              Memuat pantauan…
-            </p>
+            <p data-testid={`${p}-pantau-loading`} role="status" className="py-6 text-center text-fs-13 text-kn-text-2">Memuat pantauan…</p>
           ) : isEmptyNode(pantau) ? (
-            <div data-testid={`${p}-pantau-empty`}
-              className="section-card section-pad text-center text-fs-13 text-kn-text-2">
-              Tidak ada pantauan untuk meja ini.
-            </div>
+            <p data-testid={`${p}-pantau-empty`} className="py-6 text-center text-fs-13 text-kn-text-2">Tidak ada pantauan untuk meja ini.</p>
           ) : pantau}
         </div>
       )}

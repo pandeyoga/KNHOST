@@ -1,3 +1,4 @@
+import Lencana from "../../components/StatusBadge";
 import { formatCurrency, formatDate, todayWib } from "../../utils/formatters";
 
 /** Shared CRM helpers, pills, badges (KN_17). */
@@ -9,46 +10,22 @@ export const currentPeriod = () => todayWib().slice(0, 7);
 
 export const pct = (v) => `${Math.round((Number(v) || 0) * 100)}%`;
 
+/** Lencana kesehatan kredit pelanggan. */
 export function CreditStatusPill({ status, testId }) {
-  const map = {
-    active: ["pill-success", "Sehat"],
-    warning: ["pill-warning", "Perhatian"],
-    blocked: ["pill-danger", "Terblokir"],
-  };
-  const [cls, label] = map[status] || ["pill-muted", status || "—"];
-  return <span className={`status-pill ${cls}`} data-testid={testId}>{label}</span>;
+  return <Lencana domain="kredit_pelanggan" status={status || "active"} testId={testId} />;
 }
 
 /** PLG-T11 — lencana status pelanggan: aktif tidak diberi lencana (bawaan); nonaktif / digabung tampil jelas. */
 export function StatusBadge({ status, testId }) {
-  const map = { inactive: ["pill-muted", "Nonaktif"], merged: ["pill-warning", "Digabung"] };
-  const m = map[status];
-  if (!m) return null;
-  return <span className={`status-pill ${m[0]} ml-1.5`} data-testid={testId}>{m[1]}</span>;
+  if (status !== "inactive" && status !== "merged") return null;
+  return <Lencana domain="pelanggan" status={status} testId={testId} className="ml-1.5" />;
 }
 
 export function SegmentBadge({ segment }) {
-  const map = {
-    VIP: "pill-success",
-    Distributor: "pill-info",
-    Wholesale: "pill-info",
-    Retail: "pill-muted",
-  };
-  return <span className={`status-pill ${map[segment] || "pill-muted"}`}>{segment || "Retail"}</span>;
+  return <Lencana tone="neutral" icon="tag" label={segment || "Retail"} />;
 }
 
-export function OutcomePill({ outcome }) {
-  const map = {
-    paid: ["pill-success", "Lunas"],
-    promised: ["pill-info", "Dijanjikan"],
-    contacted: ["pill-muted", "Dihubungi"],
-    no_response: ["pill-warning", "Tak Respon"],
-    escalated: ["pill-danger", "Eskalasi"],
-  };
-  const [cls, label] = map[outcome] || ["pill-muted", outcome || "—"];
-  return <span className={`status-pill ${cls}`}>{label}</span>;
-}
-
+export const OutcomePill = ({ outcome }) => <Lencana domain="hasil_tagih" status={outcome} />;
 
 // UAT 24 Okt (audit UI tahap 2) — G2-08/G2-09: satu kamus metode bayar & kebijakan lot untuk form dan detail
 // (dulu detail menulis "Default: TEMPO", "Metode: tunai, tempo", "Prefer single lot").

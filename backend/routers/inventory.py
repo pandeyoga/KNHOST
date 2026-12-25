@@ -742,6 +742,7 @@ async def list_rolls_available(
     skip: int = 0,
     limit: int = 50,
     warehouse_id: Optional[str] = None,   # hanya roll di gudang ini (transfer/outbound)
+    city: Optional[str] = None,           # hanya roll di kota ini (kota jualan sales); kosong = semua kota
 ) -> Dict[str, Any]:
     """SALES REVAMP V2 — Picker 'Beli per Roll': daftar roll available (paginasi + FEFO).
     all_entities=True → lintas-entitas (tiap roll diberi badge entitas + flag is_cross_entity).
@@ -760,6 +761,7 @@ async def list_rolls_available(
         sort=sort, skip=max(0, skip), limit=max(0, limit), warehouse_id=(warehouse_id or "").strip(),
         visible_entity_ids=_allowed or None,   # FIX-9 (B3a #7) — nomor MKO/PR kunci makloon hanya PT yang diizinkan
         warehouse_ids=ctx.warehouse_ids,       # G3-A — petugas berlokasi: roll di gudangnya; peran lain tanpa batas
+        city=(city or "").strip(),
     )
     for it in data["items"]:
         it["is_cross_entity"] = bool(selling_entity and it.get("owner_entity_id") != selling_entity)

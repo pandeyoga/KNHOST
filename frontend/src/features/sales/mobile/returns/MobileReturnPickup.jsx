@@ -40,7 +40,7 @@ export default function MobileReturnPickup({ ret, mode = "pickup", onBack, onDon
   if (receipt) return <ReturnReceiptSlip retId={ret.id} receipt={receipt} onDone={onDone} />;
   if (okMsg) return (
     <div className="space-y-2 p-3" data-testid="m-rqc-returned">
-      <div className="notice-bar success text-xs">{okMsg}</div>
+      <div className="notice-bar success">{okMsg}</div>
       <button type="button" className="primary-button w-full py-2.5" onClick={onDone} data-testid="m-rqc-returned-done">Selesai</button>
     </div>
   );
@@ -48,10 +48,10 @@ export default function MobileReturnPickup({ ret, mode = "pickup", onBack, onDon
     <div className="space-y-2 p-3" data-testid="m-rqc-pickup">
       <Back label="Kembali" onClick={onBack} testId="m-rqc-pickup-back" />
       <div className="m-card space-y-2 p-3">
-        <p className="text-[14px] font-bold">{pickup ? "Ambil barang" : "Kembalikan ke pelanggan"} · {ret.number}</p>
+        <p className="text-fs-14 font-bold">{pickup ? "Ambil barang" : "Kembalikan ke pelanggan"} · {ret.number}</p>
         {pickup && (
           <>
-            <p className="text-[12px] font-semibold m-muted">Siapa yang membawa barang?</p>
+            <p className="text-fs-12 font-semibold m-muted">Siapa yang membawa barang?</p>
             <FilterChips testId="m-rqc-holder" ariaLabel="Pemegang barang" value={holder} onChange={setHolder}
               options={HOLDERS.map(([key, label]) => ({ key, label }))} />
             {perluNama && <input className="form-input w-full" placeholder={holder === "armada" ? "Nama sopir armada" : "Nama ekspedisi"} value={name} onChange={(e) => setName(e.target.value)} data-testid="m-rqc-holder-name" />}
@@ -60,17 +60,17 @@ export default function MobileReturnPickup({ ret, mode = "pickup", onBack, onDon
         <textarea className="form-input w-full" rows={2} placeholder={pickup ? "Catatan (boleh kosong)" : "Alasan dikembalikan (minimal 5 huruf)"} value={note} onChange={(e) => setNote(e.target.value)} data-testid="m-rqc-pickup-note" />
       </div>
       <div className="m-card space-y-2 p-3">
-        <p className="text-[13px] font-bold">Pindai roll</p>
+        <p className="text-fs-13 font-bold">Pindai roll</p>
         <QrCameraScan onCode={tambah} testId="m-rqc-pickup-scan" />
-        {(ret.roll_nos || []).length > 0 && <button type="button" className="secondary-button w-full py-2 text-[12px]" onClick={() => ret.roll_nos.forEach(tambah)} data-testid="m-rqc-pickup-all">Semua roll retur</button>}
+        {(ret.roll_nos || []).length > 0 && <button type="button" className="secondary-button w-full py-2 text-fs-12" onClick={() => ret.roll_nos.forEach(tambah)} data-testid="m-rqc-pickup-all">Semua roll retur</button>}
         {codes.map((c) => (
-          <div key={c} className="flex items-center justify-between rounded border border-[#E5E5EA] px-2 py-1 text-[12.5px]" data-testid={`m-rqc-code-${c}`}>
+          <div key={c} className="flex items-center justify-between rounded border border-kn-divider px-2 py-1 text-fs-13" data-testid={`m-rqc-code-${c}`}>
             <span>{c}</span>
-            <button type="button" aria-label="Buang" className="text-[#A8221A]" onClick={() => setCodes((cs) => cs.filter((x) => x !== c))}><X size={14} /></button>
+            <button type="button" aria-label="Buang" className="text-kn-danger-text" onClick={() => setCodes((cs) => cs.filter((x) => x !== c))}><X size={14} /></button>
           </div>
         ))}
       </div>
-      {err && <div className="notice-bar danger text-xs" data-testid="m-rqc-pickup-error">{err}</div>}
+      {err && <div className="notice-bar danger" data-testid="m-rqc-pickup-error">{err}</div>}
       <button type="button" className="primary-button w-full py-3" disabled={!siap} onClick={kirim} data-testid="m-rqc-pickup-go">{busy ? "Mengirim…" : pickup ? "Catat diambil" : "Catat dikembalikan"}</button>
     </div>
   );

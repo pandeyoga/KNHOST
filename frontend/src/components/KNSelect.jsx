@@ -299,7 +299,7 @@ export function KNSelect({
       </SelectTrigger>
       <SelectContent data-testid={testId ? `${testId}-listbox` : undefined}>
         {realCount === 0 && (
-          <div className="px-2 py-1.5 text-sm text-kn-text-2" data-testid={testId ? `${testId}-empty-state` : undefined}>
+          <div className="px-2 py-1.5 text-fs-13 text-kn-text-2" data-testid={testId ? `${testId}-empty-state` : undefined}>
             {emptyText}
           </div>
         )}

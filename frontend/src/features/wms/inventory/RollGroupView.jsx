@@ -11,6 +11,9 @@ import { ChevronRight, ChevronDown, Package, Layers, MapPin } from "lucide-react
 import axios, { API } from "../../../services/apiClient";
 import { apiErrorText } from "../../../utils/apiError";
 import { formatQty, RollStatusBadge, rollStatusLabel, MakloonLockBadge } from "./inventoryConstants";
+import ErrorNotice from "../../../components/ErrorNotice";
+import Button from "../../../components/Button";
+import ResponsiveTable from "../../../components/ResponsiveTable";
 
 const PAGE = 50;
 const fmtLen = (v, unit) => `${formatQty(v)} ${unit === "campuran" ? "(satuan campuran)" : unit || ""}`.trim();
@@ -20,8 +23,8 @@ function StatusSummary({ counts }) {
   if (!parts.length) return null;
   return (
     <span className="text-fs-12 text-kn-text-2">
-      {parts.slice(0, 4).map(([st, n]) => `${rollStatusLabel(st)} ${formatQty(n)}`).join(" · ")}
-      {parts.length > 4 ? ` · +${parts.length - 4} status lain` : ""}
+      {parts.slice(0, 4).map(([st, n]) => `${rollStatusLabel(st)} ${formatQty(n)}`).join(", ")}
+      {parts.length > 4 ? `, +${parts.length - 4} status lain` : ""}
     </span>
   );
 }
@@ -45,10 +48,9 @@ function useGroups(params, enabled) {
 function MoreButton({ shown, total, loading, onClick, testId }) {
   if (shown >= total) return null;
   return (
-    <button type="button" data-testid={testId} disabled={loading} onClick={onClick}
-      className="secondary-button btn-sm mt-1">
-      {loading ? "Memuat…" : `Tampilkan ${formatQty(Math.min(PAGE, total - shown))} lagi (${formatQty(shown)} dari ${formatQty(total)})`}
-    </button>
+    <Button kecil className="mt-1" testId={testId} sibuk={loading} onClick={onClick}>
+      {`Tampilkan ${formatQty(Math.min(PAGE, total - shown))} lagi (${formatQty(shown)} dari ${formatQty(total)})`}
+    </Button>
   );
 }
 
@@ -71,33 +73,18 @@ function RollRows({ base, product, lot, loc }) {
   };
   useEffect(() => { load(1); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div className="ml-6 mt-1 mb-2" data-testid={`rg-rolls-${loc.warehouse_id}-${loc.bin_id || "none"}`}>
-      {error && <p className="text-fs-12 font-semibold text-kn-danger-text">{error}</p>}
-      <table className="w-full text-fs-12">
-        <thead>
-          <tr className="text-left text-fs-12 text-kn-text-2">
-            <th className="py-1 pr-3 font-semibold">Nomor roll</th>
-            <th className="py-1 pr-3 font-semibold text-right">Panjang</th>
-            <th className="py-1 pr-3 font-semibold">Grade</th>
-            <th className="py-1 pr-3 font-semibold">Dye lot</th>
-            <th className="py-1 font-semibold">Status</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-kn-divider">
-          {rows.map((r) => (
-            <tr key={r.id} data-testid={`rg-roll-${r.id}`}>
-              <td className="py-1 pr-3 font-mono font-semibold">{r.roll_no}</td>
-              <td className="py-1 pr-3 text-right tabular-nums">{formatQty(r.length_remaining)} {r.unit}</td>
-              <td className="py-1 pr-3">{r.grade || "—"}</td>
-              <td className="py-1 pr-3">{r.dye_lot || "—"}</td>
-              <td className="py-1"><RollStatusBadge status={r.status} /> <MakloonLockBadge roll={r} /></td>
-            </tr>
-          ))}
-          {loading && !rows.length && <tr><td colSpan={5} className="py-2 text-kn-text-2">Memuat roll…</td></tr>}
-        </tbody>
-      </table>
-      <MoreButton shown={rows.length} total={total} loading={loading} onClick={() => load(page + 1)}
-        testId={`rg-rolls-more-${loc.warehouse_id}-${loc.bin_id || "none"}`} />
+    <div className="mb-2 ml-6 mt-1 max-sm:ml-0" data-testid={`rg-rolls-${loc.warehouse_id}-${loc.bin_id || "none"}`}>
+      <ResponsiveTable testId={`rg-tabel-${loc.warehouse_id}-${loc.bin_id || "none"}`} rows={rows} rowTestId={(r) => `rg-roll-${r.id}`} what="roll"
+        loading={loading && !rows.length} error={error} onRetry={() => load(1)} empty="Tidak ada roll di tempat ini."
+        columns={[
+          { key: "roll_no", header: "Nomor roll", mobile: "title", render: (r) => <b>{r.roll_no}</b> },
+          { key: "length_remaining", header: "Panjang", align: "right", mobile: "amount", render: (r) => `${formatQty(r.length_remaining)} ${r.unit}` },
+          { key: "grade", header: "Grade" },
+          { key: "dye_lot", header: "Dye lot", mobile: "subtitle" },
+          { key: "status", header: "Status", mobile: "badge", render: (r) => <><RollStatusBadge status={r.status} /> <MakloonLockBadge roll={r} /></> },
+        ]}
+        footer={<MoreButton shown={rows.length} total={total} loading={loading} onClick={() => load(page + 1)}
+          testId={`rg-rolls-more-${loc.warehouse_id}-${loc.bin_id || "none"}`} />} />
     </div>
   );
 }
@@ -106,8 +93,8 @@ function LocationRows({ base, product, lot }) {
   const g = useGroups({ ...base, level: "location", product_id: product, lot: lot ?? "" }, true);
   const [open, setOpen] = useState({});
   return (
-    <div className="ml-6 border-l border-kn-divider pl-3" data-testid={`rg-locations-${product}-${lot || "none"}`}>
-      {g.error && <p className="text-fs-12 font-semibold text-kn-danger-text">{g.error}</p>}
+    <div className="ml-6 border-l border-kn-divider pl-3 max-sm:ml-2 max-sm:pl-2" data-testid={`rg-locations-${product}-${lot || "none"}`}>
+      {g.error && <ErrorNotice message={g.error} onRetry={g.reload} />}
       {g.rows.map((loc) => {
         const k = `${loc.warehouse_id}|${loc.bin_id}`;
         return (
@@ -118,8 +105,8 @@ function LocationRows({ base, product, lot }) {
               {open[k] ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
               <MapPin size={13} className="text-kn-text-2" />
               <span className="text-fs-13 font-semibold">{loc.warehouse_name || "Gudang tanpa nama"}</span>
-              <span className="text-fs-12 text-kn-text">{loc.bin_id ? `Bin ${loc.bin_code || "tanpa kode"}` : "Belum ditempatkan ke bin"}</span>
-              <span className="text-fs-12 tabular-nums">{formatQty(loc.roll_count)} roll · {fmtLen(loc.total_length, loc.unit)}</span>
+              <span className="text-fs-12 text-kn-text">{loc.bin_id ? `Rak ${loc.bin_code || "tanpa kode"}` : "Belum ditempatkan di rak"}</span>
+              <span className="text-fs-12 tabular-nums">{formatQty(loc.roll_count)} roll, {fmtLen(loc.total_length, loc.unit)}</span>
               <StatusSummary counts={loc.status_counts} />
             </button>
             {open[k] && <RollRows base={base} product={product} lot={lot} loc={loc} />}
@@ -137,8 +124,8 @@ function LotRows({ base, product }) {
   const g = useGroups({ ...base, level: "lot", product_id: product }, true);
   const [open, setOpen] = useState({});
   return (
-    <div className="ml-6 border-l border-kn-divider pl-3" data-testid={`rg-lots-${product}`}>
-      {g.error && <p className="text-fs-12 font-semibold text-kn-danger-text">{g.error}</p>}
+    <div className="ml-6 border-l border-kn-divider pl-3 max-sm:ml-2 max-sm:pl-2" data-testid={`rg-lots-${product}`}>
+      {g.error && <ErrorNotice message={g.error} onRetry={g.reload} />}
       {g.rows.map((lt) => {
         const k = lt.lot || "";
         return (
@@ -149,9 +136,9 @@ function LotRows({ base, product }) {
               {open[k] ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
               <Layers size={13} className="text-kn-text-2" />
               <span className="text-fs-13 font-semibold">Lot {lt.lot || "(tanpa lot)"}</span>
-              <span className="text-fs-12 tabular-nums">{formatQty(lt.roll_count)} roll · {fmtLen(lt.total_length, lt.unit)}</span>
+              <span className="text-fs-12 tabular-nums">{formatQty(lt.roll_count)} roll, {fmtLen(lt.total_length, lt.unit)}</span>
               <span className="text-fs-12 text-kn-text-2 tabular-nums">panjang {formatQty(lt.min_length)}–{formatQty(lt.max_length)}</span>
-              <span className="text-fs-12 text-kn-text-2">{formatQty(lt.location_count || 0)} lokasi{lt.grades?.length ? ` · grade ${lt.grades.join("/")}` : ""}</span>
+              <span className="text-fs-12 text-kn-text-2">{formatQty(lt.location_count || 0)} lokasi{lt.grades?.length ? `, grade ${lt.grades.join("/")}` : ""}</span>
               <StatusSummary counts={lt.status_counts} />
             </button>
             {open[k] && <LocationRows base={base} product={product} lot={k} />}
@@ -169,14 +156,14 @@ export default function RollGroupView({ params, search }) {
   const g = useGroups({ ...base, level: "product" }, true);
   const [open, setOpen] = useState({});
   return (
-    <div className="bg-white rounded-xl border border-kn-divider p-3" data-testid="roll-group-view">
-      <p className="mb-2 text-fs-12 text-kn-text" data-testid="rg-summary">
+    <div data-testid="roll-group-view">
+      <p className="mb-2 text-fs-13 text-kn-text-2" data-testid="rg-summary">
         {g.loading && !g.rows.length ? "Memuat kelompok roll…" : (
-          <>Stok fisik di gudang: <b>{formatQty(g.meta.roll_total || 0)} roll</b> dalam <b>{formatQty(g.total)} produk</b>.
-            {" "}Buka produk → lot → lokasi untuk melihat rollnya.</>
+          <>Stok fisik di gudang: <b>{formatQty(g.meta.roll_total || 0)} roll</b> dalam <b>{formatQty(g.total)} barang</b>.
+            {" "}Buka barang, lalu lot, lalu lokasinya untuk melihat rollnya.</>
         )}
       </p>
-      {g.error && <p className="text-fs-12 font-semibold text-kn-danger-text" data-testid="rg-error">{g.error}</p>}
+      {g.error && <ErrorNotice message={g.error} onRetry={g.reload} testId="rg-error" />}
       {!g.loading && !g.error && g.rows.length === 0 && (
         <p className="py-6 text-center text-fs-12 text-kn-text-2" data-testid="rg-empty">Tidak ada roll fisik untuk saringan ini.</p>
       )}
@@ -188,11 +175,11 @@ export default function RollGroupView({ params, search }) {
               className="ghost-button w-full flex-wrap justify-start gap-x-3 gap-y-0.5 text-left text-kn-text">
               {open[p.product_id] ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
               <Package size={14} className="text-kn-action" />
-              <span className="text-fs-13 font-semibold">{p.product_name || p.sku || "Produk tanpa nama"}</span>
-              <span className="font-mono text-fs-12 text-kn-text-2">{p.sku}</span>
+              <span className="text-fs-13 font-semibold">{p.product_name || p.sku || "Barang tanpa nama"}</span>
+              <span className="text-fs-12 text-kn-text-2">{p.sku}</span>
               <span className="text-fs-13 tabular-nums font-semibold">{formatQty(p.roll_count)} roll</span>
               <span className="text-fs-12 tabular-nums">{fmtLen(p.total_length, p.unit)}</span>
-              <span className="text-fs-12 text-kn-text-2">{formatQty(p.lot_count)} lot · {formatQty(p.warehouse_count)} gudang</span>
+              <span className="text-fs-12 text-kn-text-2">{formatQty(p.lot_count)} lot, {formatQty(p.warehouse_count)} gudang</span>
               <StatusSummary counts={p.status_counts} />
             </button>
             {open[p.product_id] && <LotRows base={base} product={p.product_id} />}

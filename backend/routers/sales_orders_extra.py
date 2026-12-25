@@ -733,7 +733,7 @@ async def reallocate_line_rolls(order_id: str, product_id: str, payload: SoReall
                 r["status"] = "committed"
             else:
                 await db.inventory_rolls.update_one(
-                    {"id": r["id"]}, {"$set": {"length_reservations.$[x].status": "committed"}},
+                    {"id": r["id"]}, {"$set": {"length_reservations.$[x].status": "committed", "updated_at": now_iso()}},
                     array_filters=[{"x.id": r.get("reservation_id")}])
     dropped = [r for r in current if r["id"] not in keep_ids]
     segments = set()

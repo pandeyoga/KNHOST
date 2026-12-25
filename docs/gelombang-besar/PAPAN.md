@@ -34,17 +34,19 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G6-B | 6 | Koreksi pesanan satu pintu | tergabung | [hasil](hasil/G6-B.md) |
 | G6-C | 6 | Retur ringkas satu alur | tergabung | [hasil](hasil/G6-C.md) |
 | G6-D | 6 | Kunjungan dan prospek | tergabung | [hasil](hasil/G6-D.md) |
-| G7-T | 7 | Tahan mati di tengah transaksi | diperbaiki sesudah ditinjau | [hasil](hasil/G7-T.md) |
+| G7-T | 7 | Tahan mati di tengah transaksi | tergabung | [hasil](hasil/G7-T.md) |
 | G7-T2 | 7 | Lanjutan tahan mati: stok, gudang, dan pesanan | jalan |  |
-| G7-T3 | 7 | Lanjutan tahan mati: uang dan pembelian | jalan |  |
-| G7-L1 | 7 | Layar penjualan, retur, marketing | jalan | |
+| G7-T3 | 7 | Lanjutan tahan mati: uang dan pembelian | tergabung | [hasil](hasil/G7-T3.md) |
+| G7-L1 | 7 | Layar penjualan, retur, marketing | tergabung; sisa layar dikerjakan di bagian kedua | [hasil](hasil/G7-L1.md) |
 | G7-L2 | 7 | Layar pembelian, R&D, desain, MD | tergabung | [hasil](hasil/G7-L2.md) |
-| G7-L3 | 7 | Layar gudang dan logistik | tergabung | |
+| G7-L3 | 7 | Layar gudang dan logistik | tergabung; sisa layar dikerjakan di bagian kedua | [hasil](hasil/G7-L3.md) |
 | G7-L4 | 7 | Layar keuangan | tergabung | [hasil](hasil/G7-L4.md) |
 | G7-L5 | 7 | Layar akuntansi, pajak, SDM | tergabung | [hasil](hasil/G7-L5.md) |
 | G7-L6 | 7 | Layar pengaturan | tergabung | [hasil](hasil/G7-L6.md) |
 | G7-L7 | 7 | Kerja harian, analitik, dokumen, persetujuan | tergabung | [hasil](hasil/G7-L7.md) |
+| G7-L8 | 7 | Sisa layar bergaya lama: penjualan, pelanggan, retur, katalog | tergabung | [hasil](hasil/G7-L8.md) |
+| G7-L9 | 7 | Sisa layar bergaya lama: gudang, pembelian, keuangan, SDM, pengaturan | tergabung | [hasil](hasil/G7-L9.md) |
 | G8-A | 8 | E-katalog | tergabung | [hasil](hasil/G8-A.md) |
 | G8-B | 8 | WorkHub | tergabung | [hasil](hasil/G8-B.md) |
 | G9-A | 9 | Foto dan berkas besar bisa disimpan di Cloudflare R2 (mati sampai kunci diisi) | tergabung | [hasil](hasil/G9-A.md) |
-| X2 | — | Pemeriksaan putaran kedua: layar, semua peran di HP, tablet, alur yang belum diuji | antre | |
+| X2 | — | Pemeriksaan putaran kedua: layar, semua peran di HP, tablet, alur yang belum diuji | jalan (dibagi dua: HP semua peran, dan alur) | |

@@ -50,7 +50,7 @@ LOCKED_COLLECTIONS = ["wms_tasks", "sales_orders", "warehouse_transfers", "cycle
                       # G2-C — nota denda: terbit, bebaskan, dan ubah nominal memegang notanya selama jurnalnya ditulis.
                       "penalties",
                       # G7-T3 — rekening kas/bank: kuncinya hidup selama jurnal saldo awalnya ditulis atau dibalik.
-                      "bank_accounts",
+                      "bank_accounts", "bank_account_changes",
                       # G2-C — pinjaman antar-PT: cairkan, angsur, dan batal memegang dokumen pemberinya.
                       "interco_loans"]
 
@@ -291,6 +291,8 @@ async def release_saga_lock(collection: str, doc_id: str, request: Request,
     res = await db[collection].update_one(fence, {"$unset": {LOCK: ""}})
     if res.modified_count != 1:
         raise HTTPException(status_code=409, detail="Kunci berubah sejak diperiksa (diklaim ulang) — muat ulang.")
+    from services import saldo_tertinggal
+    await saldo_tertinggal.cocokkan(lock.get("sejak") or lock.get("started_at"))   # G7-T — prosesnya tidak akan menghitungnya lagi
     await audit(actor["name"], "saga_lock_released", collection, doc_id,
                 {"lock": lock, "effects": effects, "acknowledged": bool(effects)}, reason=reason)
     return {"released": True, "collection": collection, "id": doc_id, "lock": lock, "effects": effects}

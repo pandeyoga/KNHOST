@@ -2,24 +2,18 @@
 import axios, { API } from "../../services/apiClient";
 import { moneyPost } from "../../utils/moneyRequest";
 import { todayWib } from "../../utils/formatters";
+import { domainLabels, statusTone } from "../../utils/statusVocab";
+import StatusBadge from "../../components/StatusBadge";
 
-export const PLATFORM_STYLE = {
-  instagram: { label: "Instagram", bg: "#FCE7F3", fg: "#9D174D" },
-  tiktok: { label: "TikTok", bg: "#E5E7EB", fg: "#111827" },
-  facebook: { label: "Facebook", bg: "#DBEAFE", fg: "#1D4ED8" },
-  whatsapp: { label: "WA Status", bg: "#DCFCE7", fg: "#166534" },
-  shopee: { label: "Shopee", bg: "#FFEDD5", fg: "#C2410C" },
-  youtube: { label: "YouTube", bg: "#FEE2E2", fg: "#B91C1C" },
-};
-export const STATUS_STYLE = {
-  idea: { label: "Ide", cls: "bg-[#F2F2F7] text-[#6B6B73] border-[#E5E5EA]" },
-  draft: { label: "Draf", cls: "bg-[#EEF2FF] text-[#3730A3] border-[#C7D2FE]" },
-  review: { label: "Ditinjau", cls: "bg-[#FFF4E5] text-[#B45309] border-[#FCE1B6]" },
-  approved: { label: "Disetujui", cls: "bg-[#E0F2FE] text-[#0369A1] border-[#BAE6FD]" },
-  scheduled: { label: "Terjadwal", cls: "bg-[#EDE9FE] text-[#6D28D9] border-[#DDD6FE]" },
-  published: { label: "Tayang", cls: "bg-[#E9F7EF] text-[#1B7F4B] border-[#CDE9D6]" },
-  cancelled: { label: "Batal", cls: "bg-[#FDECEC] text-[#C0392B] border-[#F5C6C6]" },
-};
+/** Nama kanal sosial media. Kanal = teks biasa, bukan warna: warna di layar marketing hanya berarti status. */
+export const PLATFORM = { instagram: "Instagram", tiktok: "TikTok", facebook: "Facebook", whatsapp: "WA Status", shopee: "Shopee", youtube: "YouTube" };
+export const namaPlatform = (kode) => PLATFORM[kode] || kode;
+export const PILIHAN_PLATFORM = Object.entries(PLATFORM).map(([key, label]) => ({ key, label }));
+/** Status konten — label dan warnanya dari `utils/statusVocab.js` (ranah "konten"). */
+export const STATUS_KONTEN = domainLabels("konten");
+const LATAR = { neutral: "bg-kn-neutral-soft text-kn-text", info: "bg-kn-action-soft text-kn-text", success: "bg-kn-success-soft text-kn-text", warning: "bg-kn-warning-soft text-kn-text", danger: "bg-kn-danger-soft text-kn-text" };
+/** Latar kotak konten di kalender, searti dengan warna lencananya. */
+export const latarStatus = (status) => LATAR[statusTone(status, "konten")] || LATAR.neutral;
 export const NEXT_ACTIONS = {
   idea: [{ to: "draft", label: "Jadikan draf" }],
   draft: [{ to: "review", label: "Ajukan review", primary: true }],
@@ -39,14 +33,8 @@ export const MONTHS_ID = ["Januari", "Februari", "Maret", "April", "Mei", "Juni"
 export const monthLabel = (m) => `${MONTHS_ID[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
 export const fmtWhen = (s) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)} ${s.slice(11, 16) || ""}` : "—");
 
-export function PlatformChip({ code, small }) {
-  const p = PLATFORM_STYLE[code] || { label: code, bg: "#F2F2F7", fg: "#333" };
-  return <span className={`inline-block rounded-full font-bold ${small ? "px-1.5 py-px text-[9px]" : "px-2 py-0.5 text-[10px]"}`} style={{ background: p.bg, color: p.fg }} data-testid={`mkt-platform-chip-${code}`}>{p.label}</span>;
-}
-export function StatusPill({ status, testId }) {
-  const s = STATUS_STYLE[status] || STATUS_STYLE.idea;
-  return <span className={`inline-block rounded-full border px-2 py-px text-[10px] font-bold ${s.cls}`} data-testid={testId}>{s.label}</span>;
-}
+export const namaKanal = (kode) => (kode || []).map(namaPlatform).join(", ");
+export const StatusKonten = ({ status, testId }) => <StatusBadge domain="konten" status={status || "idea"} testId={testId} />;
 
 export const mktApi = {
   meta: () => axios.get(`${API}/marketing/meta`).then((r) => r.data),

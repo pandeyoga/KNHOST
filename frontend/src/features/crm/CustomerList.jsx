@@ -1,11 +1,21 @@
 import { useEffect, useMemo, useState } from "react";
+import { Plus } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
-import { Users, Plus, Search, UserCircle, AlertTriangle } from "lucide-react";
-import { formatCurrency } from "../../utils/formatters";
-import KNSelect from "../../components/KNSelect";
+import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
-import PaginationBar from "../../components/PaginationBar";
+import FilterSelect from "../../components/FilterSelect";
+import ListToolbar from "../../components/ListToolbar";
+import PaginationBar, { propHalaman } from "../../components/PaginationBar";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import RowMenu from "../../components/RowMenu";
+import SearchInput from "../../components/SearchInput";
+import { useAppNav } from "../../context/AppNavContext";
 import { usePagedList } from "../../hooks/usePagedList";
+import { formatCurrency } from "../../utils/formatters";
+import { CreditStatusPill, StatusBadge } from "./crmUtils";
+import CustomerFormModal from "./CustomerFormModal";
+import Customer360Panel from "./Customer360Panel";
+import { can, dataScopeOf } from "../../config/roles";
 
 // FASE P6 — kolom Unduh CSV. Mengikuti kolom yang TERLIHAT di tabel, ditambah angka yang
 // di layar hanya tampil ringkas (limit & tunggakan) supaya berkasnya bisa dipakai
@@ -22,10 +32,11 @@ const CSV_COLUMNS = [
   { header: "Tunggakan", type: "num", get: (r) => Number(r.credit?.overdue_amount || 0) },
   { header: "Status Kredit", get: (r) => r.credit?.status || "active" },
 ];
-import { CreditStatusPill, SegmentBadge, StatusBadge } from "./crmUtils";
-import CustomerFormModal from "./CustomerFormModal";
-import Customer360Panel from "./Customer360Panel";
-import { can, dataScopeOf } from "../../config/roles";
+
+const SEGMEN = ["Retail", "Wholesale", "Distributor", "VIP"];
+const KREDIT = [{ key: "", label: "Semua kredit" }, { key: "active", label: "Sehat" }, { key: "warning", label: "Perhatian" }, { key: "blocked", label: "Terblokir" }];
+const STATUS = [{ key: "", label: "Semua status" }, { key: "active", label: "Aktif" }, { key: "inactive", label: "Nonaktif" }, { key: "merged", label: "Digabung" }];
+const angka = (v) => Number(v || 0);
 
 /** Daftar pelanggan + filter (segment / status kredit / sales) + Customer 360. */
 export default function CustomerList({ currentUser, selectedEntity, focusDoc, onClearFocus }) {
@@ -67,9 +78,6 @@ export default function CustomerList({ currentUser, selectedEntity, focusDoc, on
   }, [selectedEntity, segment, creditStatus, salesFilter, statusFilter]);
 
   const paged = usePagedList("/customers", { pageSize: 20, params, search });
-  const rows = paged.items;
-  const loading = paged.loading;
-  const error = paged.error;
   const load = paged.refresh;
 
   useEffect(() => { loadSales(); }, []); // eslint-disable-line
@@ -81,10 +89,9 @@ export default function CustomerList({ currentUser, selectedEntity, focusDoc, on
     } catch (e) { /* non-blocking */ }
   }
 
-  const salesOptions = useMemo(() => [
-    { value: "", label: "Semua Sales" },
-    ...salesUsers.map((s) => ({ value: s.id, label: s.name })),
-  ], [salesUsers]);
+  const { go, canOpen } = useAppNav();
+  const disaring = Boolean(search || segment || creditStatus || salesFilter || statusFilter);
+  const lepasSaringan = () => { setSearch(""); setSegment(""); setCreditStatus(""); setSalesFilter(""); setStatusFilter(""); };
 
   if (selectedId) {
     return (
@@ -102,105 +109,41 @@ export default function CustomerList({ currentUser, selectedEntity, focusDoc, on
           <span>{notice}</span><button onClick={() => setNotice("")}>×</button>
         </div>
       )}
-      <ErrorNotice message={error || opError} onRetry={load} onDismiss={() => setOpError("")} testId="customer-error" />
-
-      <div className="section-card">
-        <div className="section-head">
-          <div className="flex items-center gap-2">
-            <Users size={16} className="text-[#0058CC]" />
-            <h2 data-testid="customer-list-title">Pelanggan {isManager ? "(Semua)" : "(Milik Saya)"}</h2>
-          </div>
-          {canCreate && (
-            <button data-testid="customer-create-button" className="primary-button"
-              onClick={() => { setEditTarget(null); setShowForm(true); }}>
-              <Plus size={13} /> Pelanggan Baru
-            </button>
-          )}
-        </div>
-        <div className="section-body">
-          {/* Filters */}
-          <div className="flex flex-wrap items-center gap-2 mb-3">
-            <div className="relative flex-1 min-w-[180px]">
-              <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#9A9BA3]" />
-              <input data-testid="customer-search" value={search} onChange={(e) => setSearch(e.target.value)}
-                className="field !pl-8" placeholder="Cari nama / kode / kota..." />
-            </div>
-            <KNSelect value={segment} onValueChange={setSegment} className="field w-[150px]"
-              data-testid="customer-filter-segment" placeholder="Segmen"
-              options={[{ value: "", label: "Semua Segmen" }, { value: "Retail", label: "Retail" },
-                { value: "Wholesale", label: "Wholesale" }, { value: "Distributor", label: "Distributor" },
-                { value: "VIP", label: "VIP" }]} />
-            <KNSelect value={creditStatus} onValueChange={setCreditStatus} className="field w-[150px]"
-              data-testid="customer-filter-credit" placeholder="Status Kredit"
-              options={[{ value: "", label: "Semua Kredit" }, { value: "active", label: "Sehat" },
-                { value: "warning", label: "Perhatian" }, { value: "blocked", label: "Terblokir" }]} />
-            <KNSelect value={statusFilter} onValueChange={setStatusFilter} className="field w-[140px]"
-              data-testid="customer-filter-status" placeholder="Status"
-              options={[{ value: "", label: "Semua Status" }, { value: "active", label: "Aktif" },
-                { value: "inactive", label: "Nonaktif" }, { value: "merged", label: "Digabung" }]} />
-            {isManager && (
-              <KNSelect value={salesFilter} onValueChange={setSalesFilter} className="field w-[160px]"
-                data-testid="customer-filter-sales" placeholder="Sales" options={salesOptions} />
-            )}
-          </div>
-
-          {/* Table — Audit UI 24 Okt (007, HP): lebar minimum + gulir samping di dalam wadah supaya kepala
-              kolom tidak bertumpuk dan nama pelanggan tidak hilang di 390px. */}
-          <div className="rounded-md border border-[#EFF0F2] overflow-x-auto">
-           <div className="min-w-[640px]">
-            <div className="grid grid-cols-[1.4fr_110px_1fr_130px_110px] whitespace-nowrap px-3 py-1.5 bg-[#FAFBFC] text-[10.5px] font-bold uppercase text-[#6B6B73] border-b border-[#EFF0F2]">
-              <span>Nama toko / brand</span><span>Segmen</span><span>Sales</span><span>Piutang / Limit</span><span>Kredit</span>
-            </div>
-            {loading ? (
-              <div className="py-10 text-center text-[12px] text-[#6B6B73]" data-testid="customer-loading">Memuat...</div>
-            ) : rows.length === 0 ? (
-              <div className="py-12 text-center text-[12px] text-[#6B6B73]" data-testid="customer-empty">
-                <UserCircle className="mx-auto mb-2 text-gray-300" size={28} />
-                <p>Belum ada pelanggan{search || segment || creditStatus ? " sesuai filter" : ""}.</p>
-              </div>
-            ) : (
-              <div className="divide-y divide-[#EFF0F2]">
-                {rows.map((c) => {
-                  const credit = c.credit || {};
-                  const limit = Number(credit.credit_limit || 0);   // CR-T1 — plafon yang berlaku (profil kredit)
-                  const ar = Number(credit.ar_outstanding || 0);
-                  const over = limit > 0 && ar >= limit;
-                  return (
-                    <button key={c.id} data-testid={`customer-row-${c.id}`} onClick={() => setSelectedId(c.id)}
-                      className="w-full text-left grid grid-cols-[1.4fr_110px_1fr_130px_110px] items-center px-3 py-2.5 hover:bg-[#FAFBFC] transition-colors">
-                      <div className="min-w-0">
-                        <p className="text-[12.5px] font-semibold truncate">{c.name}
-                          <StatusBadge status={c.status} testId={`customer-status-${c.id}`} /></p>
-                        <p className="text-[11px] text-[#6B6B73] truncate">{c.code} · {c.city}</p>
-                      </div>
-                      <SegmentBadge segment={c.segment} />
-                      <span className="text-[11.5px] truncate text-[#3C3C43]">{c.assigned_sales_name || "—"}</span>
-                      <div className="pr-2">
-                        <p className={`text-[11.5px] tabular-nums font-semibold ${over ? "text-[#C0392B]" : ""}`}>{formatCurrency(ar)}</p>
-                        <p className="text-[10px] text-[#9A9BA3] tabular-nums">/ {limit > 0 ? formatCurrency(limit) : "∞"}</p>
-                      </div>
-                      <div className="flex items-center gap-1">
-                        <CreditStatusPill status={credit.status || "active"} />
-                        {Number(credit.overdue_amount) > 0 && <AlertTriangle size={12} className="text-[#B45309]" />}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-           </div>
-          </div>
-          <div className="mt-2">
-            <PaginationBar
-              testId="customer-pager" label="pelanggan"
-              page={paged.page} pageSize={paged.pageSize} total={paged.total}
-              hasMore={paged.hasMore} loading={paged.loading}
-              onPrev={paged.prev} onNext={paged.next} onPageSize={paged.setPageSize}
-              exportConfig={{ columns: CSV_COLUMNS, rows, fetchAll: paged.fetchAll,
-                filename: "pelanggan" }}
-            />
-          </div>
-        </div>
+      <ErrorNotice message={opError} onDismiss={() => setOpError("")} testId="customer-error" />
+      <div className="grid grid-cols-1 gap-3">
+        <ListToolbar testId="customer-bilah" count={<span data-testid="customer-list-title">{paged.total} pelanggan{isManager ? "" : " saya"}</span>}
+          actions={<>
+            {canOpen("customers-master") && <RowMenu teks="Impor dan ekspor" label="Impor dan ekspor" testId="customer-impor-menu" items={[
+              { key: "impor", label: "Impor CSV dan nonaktifkan pelanggan", testId: "customer-impor-buka", onClick: () => go("customers-master") },
+            ]} />}
+            {canCreate && <Button jenis="utama" icon={Plus} testId="customer-create-button" onClick={() => { setEditTarget(null); setShowForm(true); }}>Pelanggan baru</Button>}
+          </>}>
+          <SearchInput value={search} onChange={setSearch} placeholder="Cari nama, kode, atau kota" testId="customer-search" />
+          <FilterSelect value={segment} onChange={setSegment} ariaLabel="Segmen" testId="customer-filter-segment"
+            options={[{ key: "", label: "Semua segmen" }, ...SEGMEN.map((s) => ({ key: s, label: s }))]} />
+          <FilterSelect value={creditStatus} onChange={setCreditStatus} ariaLabel="Status kredit" testId="customer-filter-credit" options={KREDIT} />
+          <FilterSelect value={statusFilter} onChange={setStatusFilter} ariaLabel="Status pelanggan" testId="customer-filter-status" options={STATUS} />
+          {isManager && <FilterSelect value={salesFilter} onChange={setSalesFilter} ariaLabel="Sales" testId="customer-filter-sales"
+            options={[{ key: "", label: "Semua sales" }, ...salesUsers.map((s) => ({ key: s.id, label: s.name }))]} />}
+        </ListToolbar>
+        <ResponsiveTable testId="customer" rows={paged.items} rowTestId={(c) => `customer-row-${c.id}`} what="pelanggan"
+          loading={paged.loading} error={paged.error} onRetry={load} filtered={disaring} onReset={lepasSaringan}
+          empty="Belum ada pelanggan." onRowClick={(c) => setSelectedId(c.id)}
+          columns={[
+            { key: "name", header: "Nama toko", mobile: "title", render: (c) => <><b>{c.name}</b><StatusBadge status={c.status} testId={`customer-status-${c.id}`} /></> },
+            { key: "code", header: "Kode", mobile: "subtitle", render: (c) => [c.code, c.city].filter(Boolean).join(" · ") },
+            { key: "segment", header: "Segmen", priority: 3, render: (c) => c.segment || "Retail" },
+            isManager && { key: "sales", header: "Sales", priority: 2, render: (c) => c.assigned_sales_name || "Belum ada" },
+            { key: "ar", header: "Piutang", align: "right", mobile: "amount", render: (c) => {
+              const ar = angka(c.credit?.ar_outstanding), limit = angka(c.credit?.credit_limit);   // CR-T1 — plafon yang berlaku (profil kredit)
+              return <span className={limit > 0 && ar >= limit ? "font-bold text-kn-danger-text" : ""}>{formatCurrency(ar)}</span>;
+            } },
+            { key: "overdue", header: "Lewat jatuh tempo", align: "right", priority: 1, render: (c) => (angka(c.credit?.overdue_amount) > 0 ? <span className="text-kn-danger-text">{formatCurrency(c.credit.overdue_amount)}</span> : formatCurrency(0)) },
+            { key: "limit", header: "Batas kredit", align: "right", priority: 4, render: (c) => (angka(c.credit?.credit_limit) > 0 ? formatCurrency(c.credit.credit_limit) : "Tanpa batas") },
+            { key: "credit", header: "Kredit", mobile: "badge", render: (c) => <CreditStatusPill status={c.credit?.status || "active"} /> },
+          ]}
+          footer={<PaginationBar {...propHalaman(paged)} testId="customer-pager" label="pelanggan"
+            exportConfig={{ columns: CSV_COLUMNS, rows: paged.items, fetchAll: paged.fetchAll, filename: "pelanggan" }} />} />
       </div>
 
       <CustomerFormModal open={showForm} editTarget={editTarget} currentUser={currentUser}

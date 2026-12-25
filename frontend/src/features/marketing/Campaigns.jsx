@@ -1,27 +1,48 @@
-/** Campaigns — kampanye/tema konten (periode, platform, target) + ringkasan post & performa. */
-import { useEffect, useState } from "react";
+/** Campaigns — kampanye/tema konten (masa, platform, target) + jumlah konten, performa, dan biayanya. */
+import { useEffect, useMemo, useState } from "react";
 import apiErrorText from "../../utils/apiError";
-import { Flag, Plus, Pencil, Wallet } from "lucide-react";
+import { Flag, Plus } from "lucide-react";
 import CampaignCostsModal from "./CampaignCostsModal";
 import CampaignBudgetChart from "./CampaignBudgetChart";
+import Button from "../../components/Button";
+import DetailPopup from "../../components/DetailPopup";
+import FilterSelect from "../../components/FilterSelect";
 import FormModal from "../../components/FormModal";
-import { Field } from "../rnd/RndField";
-import KNSelect from "../../components/KNSelect";
 import KNDatePicker from "../../components/KNDatePicker";
-import { SearchBox } from "../../components/ListControls";
-import { mktApi, PLATFORM_STYLE, fmtN, STATUS_STYLE } from "./marketingShared";
-import { can } from "../../config/roles";
-import { formatDate } from "../../utils/formatters";
+import KNSelect from "../../components/KNSelect";
+import ListToolbar from "../../components/ListToolbar";
+import MetricRow from "../../components/MetricRow";
 import MoneyInput from "../../components/MoneyInput";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import SearchInput from "../../components/SearchInput";
+import StatusBadge from "../../components/StatusBadge";
+import TitikWarna from "../../components/TitikWarna";
+import { Field, PilihBanyak } from "../rnd/RndField";
+import { mktApi, fmtN, namaKanal, PILIHAN_PLATFORM, STATUS_KONTEN } from "./marketingShared";
+import { can } from "../../config/roles";
+import { formatDate, todayWib } from "../../utils/formatters";
 
-const COLORS = ["#0058CC", "#C13584", "#1B7F4B", "#B45309", "#6D28D9", "#C0392B", "#0F766E"];
+const COLORS = [["#0058CC", "Biru"], ["#C13584", "Merah muda"], ["#1B7F4B", "Hijau"], ["#B45309", "Cokelat"], ["#6D28D9", "Ungu"], ["#C0392B", "Merah"], ["#0F766E", "Hijau laut"]];
+const rp = (n) => `Rp ${fmtN(n)}`;
+const masa = (c) => (c.start_date ? `${formatDate(c.start_date)} – ${c.end_date ? formatDate(c.end_date) : "…"}` : "");
+/** Tahap kampanye yang terbaca orang: arsip dari server, sisanya dari tanggalnya (WIB). */
+export const tahapKampanye = (c, kini = todayWib()) => {
+  if (c.status === "archived") return "archived";
+  if (c.end_date && c.end_date < kini) return "finished";
+  return c.start_date && c.start_date > kini ? "upcoming" : "active";
+};
+const TAHAP = [["", "Semua status"], ["active", "Berjalan"], ["upcoming", "Belum mulai"], ["finished", "Selesai"], ["archived", "Arsip"]];
+const lewat = (c) => c.budget > 0 && c.cost_realized > c.budget;
 
 export default function Campaigns({ currentUser }) {
   const [rows, setRows] = useState([]);
+  const [memuat, setMemuat] = useState(true);
+  const [galat, setGalat] = useState(null);
+  const [rincian, setRincian] = useState(null);
   const [editing, setEditing] = useState(null);
   const [costing, setCosting] = useState(null);
   const [q, setQ] = useState("");
-  const shown = rows.filter((c) => !q.trim() || `${c.name || ""} ${c.title || ""} ${c.description || ""}`.toLowerCase().includes(q.trim().toLowerCase()));
+  const [tahap, setTahap] = useState("");
   // Sisir gerbang peran (2026-10-20): buat = marketing.create; ubah & ajukan tagihan = marketing.update;
   // catat biaya = accounting.create; anulir biaya = accounting.void. G2-C1 Fase 0 (F7) — ACC tagihan = izin
   // `vendor_bill.approve` (server: Aturan Persetujuan `vendor_bill.kampanye`, izinnya `vendor_bill.approve`); dulu daftar
@@ -32,54 +53,82 @@ export default function Campaigns({ currentUser }) {
   const canPostCost = can(perms, "accounting", "create");
   const canVoidCost = can(perms, "accounting", "void");
   const canApproveBill = can(perms, "vendor_bill", "approve");
-  const load = () => mktApi.campaigns().then(setRows).catch(() => {});
+  const load = () => mktApi.campaigns().then((d) => { setRows(d); setGalat(null); setRincian((r) => (r ? d.find((c) => c.id === r.id) || null : r)); })
+    .catch(setGalat).finally(() => setMemuat(false));
   useEffect(() => { load(); }, []);
+
+  const cocok = useMemo(() => {
+    const kata = q.trim().toLowerCase();
+    return rows.filter((c) => !kata || `${c.name || ""} ${c.theme || ""} ${c.title || ""} ${c.goal || ""} ${c.description || ""}`.toLowerCase().includes(kata));
+  }, [rows, q]);
+  const shown = tahap ? cocok.filter((c) => tahapKampanye(c) === tahap) : cocok;
+  const jumlah = (k) => (k ? cocok.filter((c) => tahapKampanye(c) === k).length : cocok.length);
+  const biaya = (c) => <Button kecil onClick={() => setCosting(c)} testId={`mkt-campaign-costs-${c.id}`}>Biaya</Button>;
+
   return (
     <div className="grid gap-3" data-testid="mkt-campaigns">
-      <div className="flex items-center justify-between">
-        <p className="text-[12px] text-[#6B6B73]">Kampanye mengelompokkan konten dalam satu tema & periode (mis. "Lebaran 2027", "Launching Koleksi Navy").</p>
-        {canCreate && <button type="button" className="primary-button !py-1.5 text-[11px]" onClick={() => setEditing({})} data-testid="mkt-new-campaign"><Plus size={13} /> Kampanye baru</button>}
-      </div>
-      <SearchBox value={q} onChange={setQ} placeholder="Cari kampanye…" testId="mkt-campaigns-search" />
-      {shown.length === 0 && <p className="rounded-xl border border-dashed border-[#D9D9DE] p-6 text-center text-[12px] text-[#9A9BA3]" data-testid="mkt-campaigns-empty">{q ? "Tidak ada kampanye yang cocok." : "Belum ada kampanye."}</p>}
+      <ListToolbar testId="mkt-campaigns-bilah" count={`${shown.length} kampanye`}
+        actions={canCreate && <Button jenis="utama" icon={Plus} onClick={() => setEditing({})} testId="mkt-new-campaign">Kampanye baru</Button>}>
+        <SearchInput value={q} onChange={setQ} placeholder="Cari kampanye" testId="mkt-campaigns-search" />
+        <FilterSelect value={tahap} onChange={setTahap} ariaLabel="Status kampanye" testId="mkt-campaigns-status"
+          options={TAHAP.map(([key, label]) => ({ key, label, count: jumlah(key) }))} />
+      </ListToolbar>
+      <ResponsiveTable testId="mkt-campaigns-tabel" rows={shown} rowTestId={(c) => `mkt-campaign-${c.id}`} what="kampanye"
+        loading={memuat} error={galat} onRetry={load} filtered={Boolean(q || tahap)} onReset={() => { setQ(""); setTahap(""); }}
+        empty="Belum ada kampanye. Kampanye mengelompokkan konten dalam satu tema dan masa, misalnya Lebaran 2027."
+        onRowClick={setRincian} activeKey={rincian?.id} actions={biaya} cardFields={3}
+        columns={[
+          { key: "name", header: "Kampanye", mobile: "title", render: (c) => <span className="inline-flex items-center gap-1.5"><TitikWarna hex={c.color || COLORS[0][0]} nama={`Warna penanda ${c.name}`} ukuran={10} /><b className="text-kn-text">{c.name}</b></span> },
+          { key: "masa", header: "Masa", mobile: "subtitle", render: (c) => masa(c) || c.theme },
+          { key: "platforms", header: "Platform", lebar: 180, priority: 4, render: (c) => namaKanal(c.platforms) },
+          { key: "posts_total", header: "Konten", align: "right", priority: 1, render: (c) => fmtN(c.posts_total) },
+          { key: "reach_total", header: "Jangkauan", align: "right", priority: 3, render: (c) => fmtN(c.reach_total) },
+          { key: "engagement_total", header: "Interaksi", align: "right", priority: 5, render: (c) => fmtN(c.engagement_total) },
+          { key: "cost_realized", header: "Biaya", align: "right", mobile: "amount",
+            render: (c) => <span className={lewat(c) ? "font-bold text-kn-danger-text" : ""} data-testid={`mkt-campaign-realized-${c.id}`}>{rp(c.cost_realized)}</span> },
+          { key: "budget", header: "Anggaran", align: "right", priority: 2, render: (c) => (c.budget ? rp(c.budget) : "Tanpa anggaran") },
+          { key: "status", header: "Status", mobile: "badge", render: (c) => <StatusBadge domain="kampanye" status={tahapKampanye(c)} /> },
+        ]} />
       <CampaignBudgetChart version={rows} />
-      <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-        {shown.map((c) => (
-          <div key={c.id} className="rounded-xl border border-[#EFF0F2] bg-white p-3" data-testid={`mkt-campaign-${c.id}`} style={{ borderLeft: `4px solid ${c.color || "#0058CC"}` }}>
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <p className="text-[13px] font-bold">{c.name} {c.status === "archived" && <span className="ml-1 rounded-full bg-[#F2F2F7] px-2 py-px text-[10px] text-[#6B6B73]">arsip</span>}</p>
-                {/* G5-67: tanggal Indonesia & tanpa titik menggantung bila tema kosong (dulu "· 2026-10-01 → 2026-10-31"). */}
-                <p className="text-[11px] text-[#6B6B73]">{[c.theme, c.start_date && `${formatDate(c.start_date)} – ${c.end_date ? formatDate(c.end_date) : "…"}`].filter(Boolean).join(" · ")}</p>
-              </div>
-              <div className="flex gap-1">
-                <button type="button" className="secondary-button !py-0.5 text-[10.5px]" onClick={() => setCosting(c)} data-testid={`mkt-campaign-costs-${c.id}`}><Wallet size={11} /> Biaya</button>
-                {canEdit && <button type="button" className="secondary-button !py-0.5 text-[10.5px]" onClick={() => setEditing(c)} data-testid={`mkt-campaign-edit-${c.id}`}><Pencil size={11} /> Ubah</button>}
-              </div>
-            </div>
-            {c.goal && <p className="mt-1 text-[11px]"><b>Tujuan:</b> {c.goal}</p>}
-            <div className="mt-1 flex flex-wrap gap-1">{(c.platforms || []).map((p) => <span key={p} className="rounded-full px-1.5 py-px text-[9.5px] font-bold" style={{ background: PLATFORM_STYLE[p]?.bg, color: PLATFORM_STYLE[p]?.fg }}>{PLATFORM_STYLE[p]?.label || p}</span>)}</div>
-            <div className="mt-2 grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-4">
-              <Stat label="Konten" value={c.posts_total} sub={Object.entries(c.post_counts || {}).map(([k, v]) => `${STATUS_STYLE[k]?.label || k} ${v}`).join(" · ")} />
-              <Stat label="Jangkauan" value={fmtN(c.reach_total)} />
-              <Stat label="Interaksi" value={fmtN(c.engagement_total)} />
-              <Stat label="Realisasi biaya" value={`Rp ${fmtN(c.cost_realized)}`} sub={c.budget ? `dari anggaran Rp ${fmtN(c.budget)}` : "tanpa anggaran"} testId={`mkt-campaign-realized-${c.id}`} warn={c.budget > 0 && c.cost_realized > c.budget} />
-            </div>
-          </div>
-        ))}
-      </div>
+      {rincian && (
+        <DetailPopup open onClose={() => setRincian(null)} title={rincian.name} testId="mkt-campaign-rincian"
+          subtitle={[rincian.theme, masa(rincian)].filter(Boolean).join(" · ")}
+          badges={<StatusBadge domain="kampanye" status={tahapKampanye(rincian)} />}
+          footer={<>
+            <Button onClick={() => setCosting(rincian)} testId="mkt-rincian-biaya">Biaya kampanye</Button>
+            {canEdit && <Button jenis="utama" onClick={() => setEditing(rincian)} testId={`mkt-campaign-edit-${rincian.id}`}>Ubah</Button>}
+          </>}>
+          <RincianKampanye c={rincian} />
+        </DetailPopup>
+      )}
       {costing && <CampaignCostsModal campaign={costing} canPost={canPostCost} canVoid={canVoidCost} canCreateBill={canEdit} canApproveBill={canApproveBill} currentUserId={currentUser?.id} onClose={() => setCosting(null)} onChanged={load} />}
       {editing && <CampaignForm campaign={editing.id ? editing : null} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />}
     </div>
   );
 }
 
-function Stat({ label, value, sub, testId, warn }) {
-  return <div className={`rounded-lg p-1.5 ${warn ? "bg-[#FDECEC]" : "bg-[#FAFBFC]"}`}><p className="text-[9.5px] font-bold uppercase tracking-wide text-[#8E8E93]">{label}</p><p className={`text-[13px] font-bold ${warn ? "text-[#C0392B]" : ""}`} data-testid={testId}>{value ?? 0}</p>{sub && <p className="truncate text-[9.5px] text-[#8E8E93]" title={sub}>{sub}</p>}</div>;
+function RincianKampanye({ c }) {
+  const perStatus = Object.entries(c.post_counts || {}).map(([k, v]) => `${STATUS_KONTEN[k] || k} ${v}`).join(", ");
+  const baris = [["Tujuan", c.goal], ["Platform", namaKanal(c.platforms)], ["Konten per status", perStatus], ["Catatan", c.notes]].filter(([, v]) => v);
+  return (
+    <div className="grid gap-4">
+      <MetricRow testId="mkt-rincian-angka" items={[
+        { label: "Konten", value: fmtN(c.posts_total) },
+        { label: "Jangkauan", value: fmtN(c.reach_total) },
+        { label: "Interaksi", value: fmtN(c.engagement_total) },
+        { label: "Realisasi biaya", value: rp(c.cost_realized), hint: c.budget ? `dari anggaran ${rp(c.budget)}` : "tanpa anggaran", tone: lewat(c) ? "var(--kn-danger-text)" : undefined },
+      ]} />
+      {baris.length > 0 && (
+        <dl className="grid grid-cols-1 gap-x-4 gap-y-2 text-fs-14 sm:grid-cols-[160px_1fr]">
+          {baris.map(([l, v]) => <div key={l} className="contents"><dt className="text-kn-text-2">{l}</dt><dd className="m-0">{v}</dd></div>)}
+        </dl>
+      )}
+    </div>
+  );
 }
 
 function CampaignForm({ campaign, onClose, onSaved }) {
-  const [f, setF] = useState({ name: campaign?.name || "", theme: campaign?.theme || "", goal: campaign?.goal || "", start_date: campaign?.start_date || "", end_date: campaign?.end_date || "", platforms: campaign?.platforms || [], budget: campaign?.budget || "", color: campaign?.color || COLORS[0], status: campaign?.status || "active", notes: campaign?.notes || "" });
+  const [f, setF] = useState({ name: campaign?.name || "", theme: campaign?.theme || "", goal: campaign?.goal || "", start_date: campaign?.start_date || "", end_date: campaign?.end_date || "", platforms: campaign?.platforms || [], budget: campaign?.budget || "", color: campaign?.color || COLORS[0][0], status: campaign?.status || "active", notes: campaign?.notes || "" });
   const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
   const set = (k, v) => setF((s) => ({ ...s, [k]: v }));
   const submit = async () => {
@@ -98,11 +147,10 @@ function CampaignForm({ campaign, onClose, onSaved }) {
           <Field label="Selesai"><KNDatePicker className="w-full" value={f.end_date} min={f.start_date || undefined} onChange={(v) => set("end_date", v)} data-testid="mkt-c-end" /></Field>
           <Field label="Anggaran (Rp)"><MoneyInput className="field w-full" value={f.budget} onChange={(v) => set("budget", v)} testId="mkt-c-budget" placeholder="mis. 5.000.000" /></Field>
           <Field label="Status"><KNSelect className="field w-full" value={f.status} onValueChange={(v) => set("status", v)} data-testid="mkt-c-status" options={[{ value: "active", label: "Aktif" }, { value: "archived", label: "Arsip" }]} /></Field>
+          <Field label="Warna penanda"><KNSelect className="field w-full" value={f.color} onValueChange={(v) => set("color", v)} data-testid="mkt-c-color" options={COLORS.map(([value, label]) => ({ value, label }))} /></Field>
         </div>
-        <Field label="Platform">
-          <div className="flex flex-wrap gap-1.5">{Object.entries(PLATFORM_STYLE).map(([c, p]) => <button key={c} type="button" data-testid={`mkt-c-platform-${c}`} onClick={() => set("platforms", f.platforms.includes(c) ? f.platforms.filter((x) => x !== c) : [...f.platforms, c])} className={`rounded-full border px-3 py-1 text-[11px] font-bold ${f.platforms.includes(c) ? "border-transparent" : "border-[#E5E5EA] bg-white text-[#6B6B73]"}`} style={f.platforms.includes(c) ? { background: p.bg, color: p.fg } : undefined}>{p.label}</button>)}</div>
-        </Field>
-        <Field label="Warna penanda"><div className="flex gap-1.5">{COLORS.map((c) => <button key={c} type="button" onClick={() => set("color", c)} className={`h-6 w-6 rounded-full border-2 ${f.color === c ? "border-[#111]" : "border-transparent"}`} style={{ background: c }} data-testid={`mkt-c-color-${c.slice(1)}`} />)}</div></Field>
+        <PilihBanyak label="Platform" options={PILIHAN_PLATFORM} value={f.platforms} awalan="mkt-c-platform" testId="mkt-c-platforms"
+          onToggle={(c) => set("platforms", f.platforms.includes(c) ? f.platforms.filter((x) => x !== c) : [...f.platforms, c])} />
         <Field label="Catatan"><input className="field w-full" value={f.notes} onChange={(e) => set("notes", e.target.value)} data-testid="mkt-c-notes" /></Field>
       </div>
     </FormModal>

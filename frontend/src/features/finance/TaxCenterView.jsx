@@ -34,7 +34,7 @@ import { PageHeader } from "../../components/ListPageParts";
 import { openConfig } from "../settings/config/configDeepLink";
 import { useCallback, useEffect, useState } from "react";
 import {
-  Receipt, Wallet, TrendingUp, TrendingDown, Plus, Trash2, AlertTriangle, ScrollText, FileText, CheckCircle2, Clock, HandCoins,
+  Receipt, Wallet, TrendingUp, TrendingDown, Plus, Trash2, AlertTriangle, ScrollText, FileText, HandCoins,
 } from "lucide-react";
 import TaxRemittancePanel from "./tax/TaxRemittancePanel";
 import { recentMonths } from "../hr/payrollUtils";
@@ -53,6 +53,7 @@ import { useAppNav } from "../../context/AppNavContext";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import { askConfirm, askReason } from "../../services/confirmService";
 import { formatDate, todayWib } from "../../utils/formatters";
+import StatusBadge from "../../components/StatusBadge";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
 function fmtPeriod(p) {
@@ -266,12 +267,8 @@ function MasaBadge({ info }) {
   const locked = !!info?.locked;
   const hint = locked && info?.reported_by ? `oleh ${info.reported_by}, ${formatDate(info.reported_at)}` : undefined;
   return (
-    <span data-testid="tax-masa-badge" title={hint}
-      className={`status-pill inline-flex items-center gap-1 ${locked ? "bg-kn-success-soft text-kn-success-text" : "bg-kn-neutral-soft text-kn-text-2"}`}>
-      {/* KN_37 §1.3 — status = ikon + teks + warna, tidak pernah warna saja. */}
-      {locked ? <CheckCircle2 size={12} aria-hidden="true" /> : <Clock size={12} aria-hidden="true" />}
-      {locked ? "Sudah dilaporkan" : "Belum dilaporkan"}
-    </span>
+    <StatusBadge testId="tax-masa-badge" title={hint} tone={locked ? "success" : "neutral"} icon={locked ? "check" : "clock"}
+      label={locked ? "Sudah dilaporkan" : "Belum dilaporkan"} />
   );
 }
 

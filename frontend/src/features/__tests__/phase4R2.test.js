@@ -27,6 +27,7 @@ import ExportCenterView from "../export/ExportCenterView";
 import GroupConsolidationView from "../finance/GroupConsolidationView";
 import { askConfirm, askReason } from "../../services/confirmService";
 
+global.ResizeObserver = global.ResizeObserver || class { observe() {} unobserve() {} disconnect() {} };   // saklar di dalam form
 const mockGet = jest.fn();
 const mockPost = jest.fn(() => Promise.resolve({ data: {} }));
 // Pola UI 16 Nov — saringan status kini dropdown (FilterSelect → KNSelect); di jsdom = <select> setara.
@@ -332,7 +333,8 @@ test("Wizard kasus = FormModal; Koreksi & Amandemen tanpa tab tunggal, status = 
   expect(q(h2, "amd-reasons-link")).not.toBeNull();
   expect(q(h2, "amd-status-filters").value).toBe("all");
   expect(optOf(h2, "amd-status-filters", "pending_approval").textContent).toMatch(/1/);
-  expect(q(h2, "amd-kpi-rejected").querySelector(".metric-zero")).not.toBeNull();   // nol netral
+  expect(optOf(h2, "amd-status-filters", "rejected").textContent).toMatch(/0/);   // hitungan per status ada di saringannya
+  expect(q(h2, "amd-kpi-impact")).not.toBeNull();
 });
 
 test("Pusat Export: PageHeader + PageTabs (export-tab-*)", async () => {

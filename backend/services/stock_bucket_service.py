@@ -223,16 +223,17 @@ async def move_rolls_by_ref(ref_id: str, to_status: str,
 
 
 async def split_off_from_ref(ref_id: str, roll_id: str, take: float, to_status: str = "available",
-                             movement_type: str = "bucket_move", keep_in_bucket: bool = False) -> Optional[Dict[str, Any]]:
+                             movement_type: str = "bucket_move", keep_in_bucket: bool = False, child_id: str = "") -> Optional[Dict[str, Any]]:
     """L04 — keluarkan SEBAGIAN panjang satu roll dari bucket `ref_id` sebagai roll anak beridentitas sendiri.
-    Induk tetap di bucket (sisa). Atomik: guard panjang induk; gagal guard → None."""
+    Induk tetap di bucket (sisa). Atomik: guard panjang induk; gagal guard → None. `child_id` (G7-T3) = id anak yang sudah
+    ditetapkan rencananya: `keluar_dari_ember` mengenali potongan yang telanjur lahir."""
     from pymongo import ReturnDocument
     take = round(float(take), 2)
     before = await db.inventory_rolls.find_one({"id": roll_id, "bucket_ref.id": ref_id}, {"_id": 0})
     if not before or take <= 0 or take >= float(before.get("length_remaining") or 0) - 0.01:
         return None
     child = {k: v for k, v in before.items() if k != "_id"}
-    child.update({"id": new_id("roll"), "length_initial": take, "length_remaining": take,
+    child.update({"id": child_id or new_id("roll"), "length_initial": take, "length_remaining": take,
                   "status": before.get("status") if keep_in_bucket else to_status,
                   "bucket_ref": before.get("bucket_ref") if keep_in_bucket else None,
                   "split_from_roll_id": roll_id, "is_remnant": False,
@@ -242,7 +243,7 @@ async def split_off_from_ref(ref_id: str, roll_id: str, take: float, to_status: 
         [{"$set": {"length_remaining": {"$round": [{"$subtract": ["$length_remaining", take]}, 2]},
                    "length_initial": {"$round": [{"$subtract": ["$length_initial", take]}, 2]},
                    "belah_tertunda": {"$concatArrays": [{"$ifNull": ["$belah_tertunda", []]},   # G7-T
-                                                        [{"$literal": tanda_belah(child, before, ref_id)}]]},
+                                                        {"$literal": [tanda_belah(child, before, ref_id)]}]},
                    "updated_at": now_iso()}}],
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     if not parent:
@@ -322,6 +323,50 @@ async def issue_to_subcon(product_id: str, warehouse_id: str, owner_entity_id: s
     return res
 
 
+async def _lengkapi_mutasi(r: Dict[str, Any], ref_id: str, movement_type: str, qty: float, induk: str = "") -> None:
+    """G7-T — baris mutasi satu roll yang prosesnya mati sesudah rollnya pindah; yang sudah tertulis tidak digandakan."""
+    kunci = {"roll_id": r["id"], "movement_type": movement_type, "source_document": ref_id}
+    if not await db.inventory_movements.find_one(kunci, {"_id": 1}):
+        await db.inventory_movements.insert_one({
+            **kunci, "id": new_id("mov"), "product_id": r["product_id"], "warehouse_id": r["warehouse_id"],
+            "owner_entity_id": r["owner_entity_id"], "quantity": round(qty, 2), "unit": r.get("unit", "meter"),
+            "lot": r.get("lot", ""), "lot_id": r.get("lot_id", ""), "qty_rolls": 1, "timestamp": now_iso(),
+            **({"parent_roll_id": induk} if induk else {})})
+
+
+async def keluar_dari_ember(ref_id: str, movement_type: str, rencana: List[Dict[str, Any]]) -> List[str]:
+    """G7-T3 — pasangan `pindahan_tertinggal` untuk roll yang KELUAR: `rencana` = `[{id, qty}]` milik proses yang mati di tengah.
+    Potongan yang tertunda dilahirkan, mutasi yang belum tertulis dilengkapi, saldonya dihitung ulang. → id yang sudah keluar."""
+    from services import hak_roll
+    from services.roll_service import lanjutkan_belah
+    await lanjutkan_belah(ref_id)
+    qty, keluar = {x["id"]: float(x["qty"]) for x in rencana}, []
+    for r in await db.inventory_rolls.find({"id": {"$in": list(qty)}}, {"_id": 0}).to_list(None):
+        lewat = any(h.get("action") == movement_type and h.get("ref_id") == ref_id for h in r.get("status_history") or [])
+        potongan = r.get("split_from_roll_id") and (r.get("bucket_ref") or {}).get("id") != ref_id
+        if lewat or potongan:
+            await _lengkapi_mutasi(r, ref_id, movement_type, qty[r["id"]], "" if lewat else r["split_from_roll_id"])
+            keluar.append(r)
+    for p, w, o in {(r["product_id"], r["warehouse_id"], r["owner_entity_id"]) for r in keluar}:
+        await rebuild_balance(p, w, o)
+    await hak_roll.sesudah_fakta([r for r in keluar if r["status"] != "consumed"])
+    return [r["id"] for r in keluar]
+
+
+async def potong_di_mitra(ref_id: str, potongan: List[Dict[str, Any]], *, lanjut: bool = False) -> None:
+    """G7-T3 — susut sebagian panjang: potongannya (`{roll_id, id, qty}`, idnya dari rencana) lahir di mitra. Aman diulang."""
+    if lanjut and potongan:
+        from services.roll_service import lanjutkan_belah
+        await lanjutkan_belah(ref_id)
+    for c in potongan:
+        anak = await db.inventory_rolls.find_one({"id": c["id"]}, {"_id": 0}) if lanjut else None
+        if anak:
+            await _lengkapi_mutasi(anak, ref_id, "subcon_split", c["qty"], c["roll_id"])
+            await rebuild_balance(anak["product_id"], anak["warehouse_id"], anak["owner_entity_id"])
+        elif not await split_off_from_ref(ref_id, c["roll_id"], c["qty"], movement_type="subcon_split", keep_in_bucket=True, child_id=c["id"]):
+            raise HTTPException(status_code=409, detail="Roll berubah bersamaan. Muat ulang lalu coba lagi.")
+
+
 async def pindahan_tertinggal(ref: Dict[str, Any], status: str, movement_type: str) -> List[Dict[str, Any]]:
     """G7-T — pindahan ber-`ref` yang prosesnya mati di tengah: potongan yang tertunda dilahirkan, mutasi yang belum
     tertulis dilengkapi, saldo dihitung ulang. → roll yang sudah pindah (bentuk `rolls` kedua pemindah di atas)."""
@@ -330,12 +375,7 @@ async def pindahan_tertinggal(ref: Dict[str, Any], status: str, movement_type: s
     out, segmen = [], set()
     for r in await db.inventory_rolls.find({"bucket_ref.id": ref["id"], "status": status}, {"_id": 0}).to_list(10000):
         panjang = round(float(r.get("length_remaining") or 0), 2)
-        kunci = {"roll_id": r["id"], "movement_type": movement_type, "source_document": ref["id"]}
-        if not await db.inventory_movements.find_one(kunci, {"_id": 1}):
-            await db.inventory_movements.insert_one({
-                **kunci, "id": new_id("mov"), "product_id": r["product_id"], "warehouse_id": r["warehouse_id"],
-                "owner_entity_id": r["owner_entity_id"], "quantity": panjang, "unit": r.get("unit", "meter"),
-                "lot": r.get("lot", ""), "qty_rolls": 1, "timestamp": now_iso()})
+        await _lengkapi_mutasi(r, ref["id"], movement_type, panjang)
         segmen.add((r["product_id"], r["warehouse_id"], r["owner_entity_id"]))
         out.append({"roll_id": r["id"], "roll_no": r.get("roll_no", ""), "lot": r.get("lot", ""), "length": panjang,
                     "unit": r.get("unit", "meter")})

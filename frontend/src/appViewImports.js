@@ -15,6 +15,8 @@ export const SalesPortal = lazy(() => import("./features/sales/SalesPortal").the
 export const PriceApprovals = lazy(() => import("./features/sales/PriceApprovals"));
 export const OrdersView = lazy(() => import("./features/orders/OrdersView"));
 export const CrmView = lazy(() => import("./features/crm/CrmView"));
+export const LeadsPipeline = lazy(() => import("./features/crm/LeadsPipeline"));
+export const OmnichannelInteractions = lazy(() => import("./features/crm/OmnichannelInteractions"));
 export const CustomerMovementView = lazy(() => import("./features/crm/movement/CustomerMovementView"));   // PLB-T12
 export const OperationsView = lazy(() => import("./features/wms/OperationsView"));
 // FASE I — SPK Inspeksi & QC sebagai DOKUMEN (`<ENT>/INS-#####`). Layar QC lama di
@@ -64,7 +66,6 @@ export const ReturnManifestsTab = lazy(() => import("./features/sales/returns/Re
 export const ReturnClaimsTab = lazy(() => import("./features/sales/returns/ReturnClaimsTab"));
 export const ReturnPoliciesView = lazy(() => import("./features/sales/ReturnPoliciesView"));
 export const SpecialOrders = lazy(() => import("./features/sales/SpecialOrders"));
-export const SamplePriceMaster = lazy(() => import("./features/samples/SamplePriceMaster"));
 export const PricelistView = lazy(() => import("./features/sales/PricelistView"));
 // F1b (D-14) — Daftar Harga per Pelanggan (harga langganan + penjagaan batas bawah).
 export const CustomerPricelistView = lazy(() => import("./features/sales/CustomerPricelistView"));

@@ -272,7 +272,7 @@ export default function CustomerFormModal({
     <FormSection key="lot" number={n} title="Kebijakan lot / dye lot" testId="customer-section-lot"
       collapsible defaultOpen={!pos} summary={lotSummary}>
       <div className="grid gap-2">
-        <label data-testid="customer-enforce-dyelot" className="flex items-start gap-2 text-[11.5px] text-[#3C3C43] cursor-pointer">
+        <label data-testid="customer-enforce-dyelot" className="flex items-start gap-2 text-fs-12 text-kn-neutral cursor-pointer">
           <input type="checkbox" className="mt-0.5" checked={f.enforce_single_dye_lot} onChange={(e) => set("enforce_single_dye_lot", e.target.checked)} />
           <span>Paksa <b>1 dye lot</b> saat alokasi (hindari belang warna antar roll)</span>
         </label>
@@ -289,7 +289,7 @@ export default function CustomerFormModal({
       collapsible defaultOpen={!pos} summary={methodSummary}>
       <div className="mb-2 flex flex-wrap gap-x-3 gap-y-2">
         {METHODS.map((m) => (
-          <label key={m.key} className="flex items-center gap-1.5 text-[11.5px] cursor-pointer" data-testid={`customer-method-${m.key}`}>
+          <label key={m.key} className="flex items-center gap-1.5 text-fs-12 cursor-pointer" data-testid={`customer-method-${m.key}`}>
             <input type="checkbox" checked={methods.includes(m.key)} onChange={() => toggleMethod(m.key)} />
             {m.label}
           </label>
@@ -327,13 +327,13 @@ export default function CustomerFormModal({
       footer={(
         <div className="flex flex-wrap items-center justify-end gap-2">
           {tried && missing.length > 0 && (
-            <p className="w-full text-[11px] font-semibold text-[#C0392B]" data-testid={`${testId}-missing`}>
+            <p className="w-full text-fs-12 font-semibold text-kn-danger-text" data-testid={`${testId}-missing`}>
               Lengkapi: {missing.join(", ")}.
             </p>
           )}
           <button type="button" className="secondary-button" disabled={busy} data-testid={`${testId}-cancel`}
             onClick={() => !busy && tutupForm()}>{tersimpan ? "Tutup" : "Batal"}</button>
-          {fotoKurang && <p className="w-full text-right text-[11px] text-[#6B6B73]" data-testid={`${testId}-foto-wajib`}>Wajib: foto depan toko dan lokasi.</p>}
+          {fotoKurang && <p className="w-full text-right text-fs-12 text-kn-text-2" data-testid={`${testId}-foto-wajib`}>Wajib: foto depan toko dan lokasi.</p>}
           <button type="submit" className="primary-button" disabled={busy || fotoKurang} data-testid={submitTestId}>
             {busy ? <Loader2 size={13} className="animate-spin" /> : (isEdit ? <Edit3 size={13} /> : <UserPlus size={13} />)}
             {busy ? "Menyimpan..." : (tersimpan ? "Kirim ulang foto" : submitLabel)}
@@ -368,7 +368,7 @@ export default function CustomerFormModal({
               ) : (
                 <p className="sm:col-span-2 text-fs-12 text-kn-text" data-testid="customer-status" data-readonly="true">
                   Status: <b>{initialStatus === "blocked" ? "Diblokir (data lama)" : "Digabung ke pelanggan lain"}</b>
-                  {initialStatus === "blocked" ? " — blokir kredit kini diubah lewat pengajuan di tab Kredit." : ""}
+                  {initialStatus === "blocked" ? ", blokir kredit kini diubah lewat pengajuan di tab Kredit." : ""}
                 </p>
               )}
               <p className="sm:col-span-2 text-fs-12 text-kn-text-2" data-testid="customer-credit-note">
@@ -392,7 +392,7 @@ export default function CustomerFormModal({
         subtitle="Orang di toko/pelanggan yang dihubungi sales untuk pesanan, tagihan, dan pengiriman.">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Nama PIC toko" req>
-            <input data-testid="customer-pic" value={f.pic_name} onChange={(e) => set("pic_name", e.target.value)} onBlur={(e) => set("pic_name", namaOrang(e.target.value))} className="field" placeholder="mis. Ibu Rina (pemilik / kepala toko)" />
+            <input data-testid="customer-pic" value={f.pic_name} onChange={(e) => set("pic_name", e.target.value)} onBlur={(e) => set("pic_name", namaOrang(e.target.value))} className="field" placeholder="Contoh: Ibu Rina (pemilik / kepala toko)" />
           </Field>
           <Field label="No. HP / WhatsApp PIC toko" req>
             <input data-testid="customer-phone" value={f.phone} inputMode="tel" onChange={(e) => set("phone", e.target.value)} className="field" placeholder="08..." />
@@ -402,10 +402,10 @@ export default function CustomerFormModal({
 
       {/* ── 3. Sales penanggung jawab — orang KITA yang memegang pelanggan ── */}
       <FormSection number={3} title="Sales penanggung jawab (internal)" testId="customer-section-sales" required={!isEdit && isManager}
-        subtitle="Sales KN yang memegang pelanggan ini — menentukan kepemilikan data, target, dan insentif.">
+        subtitle="Sales KN yang memegang pelanggan ini. Menentukan kepemilikan data, target, dan insentif.">
         <div className="grid gap-2">
           {isSales && !isEdit ? (
-            <p className="rounded-md border border-[#CDE9D6] bg-[#F4FCF6] px-3 py-2 text-[11.5px] text-[#1A7A3A]" data-testid="customer-assigned-sales-self">
+            <p className="rounded-md bg-kn-success-soft px-3 py-2 text-fs-12 text-kn-success-text" data-testid="customer-assigned-sales-self">
               Otomatis: <b>{currentUser?.name}</b> (akun Anda). Pelanggan ini menjadi milik Anda.
             </p>
           ) : (
@@ -413,7 +413,7 @@ export default function CustomerFormModal({
               <KNSelect value={f.assigned_sales_id} onValueChange={setAssignedSales}
                 className="field" data-testid="customer-assigned-sales" disabled={isEdit}
                 options={salesOptions} placeholder="Sales" />
-              {isEdit && <p className="text-[10px] text-[#9A9BA3] mt-0.5">Ganti sales lewat tombol Pindah Sales di detail pelanggan.</p>}
+              {isEdit && <p className="text-fs-12 text-kn-text-2 mt-0.5">Ganti sales lewat tombol Pindah Sales di detail pelanggan.</p>}
             </Field>
           )}
           <CustomerSalesTeam
@@ -447,9 +447,9 @@ export default function CustomerFormModal({
 function Field({ label, req, optional = false, hint, children }) {
   return (
     <div>
-      <label className="block text-[11px] font-semibold text-[#4A4B53] mb-1">{label}{req && <span className="text-red-500"> *</span>}{optional && !req && <span className="font-normal text-[#9A9BA3]"> (opsional)</span>}</label>
+      <label className="block text-fs-12 font-semibold text-kn-neutral mb-1">{label}{req && <span className="text-kn-danger-text"> *</span>}{optional && !req && <span className="font-normal text-kn-text-2"> (opsional)</span>}</label>
       {children}
-      {hint && <p className="mt-0.5 text-[10px] leading-snug text-[#9A9BA3]">{hint}</p>}
+      {hint && <p className="mt-0.5 text-fs-12 leading-snug text-kn-text-2">{hint}</p>}
     </div>
   );
 }

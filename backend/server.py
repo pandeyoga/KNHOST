@@ -163,6 +163,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Kain Nusantara API", lifespan=lifespan)
 
+from services.pegangan import LingkupMiddleware  # noqa: E402 — G7-T: paling dalam, satu permintaan = satu lingkup kunci
+app.add_middleware(LingkupMiddleware)
 # FASE E-3/E-4 (user story 7) — pagar tulis mode "Semua Entitas".
 # Dipasang SEBELUM CORS di daftar (Starlette menjalankan middleware terakhir-
 # ditambahkan paling luar), sehingga respons 409-nya tetap membawa header CORS

@@ -58,6 +58,7 @@ import { TEKS_TITIPAN } from "../cashholding/cashHoldingShared";
 import { listCustomerReports } from "../../orders/payReport/payReportApi";
 import { judulJenisKas } from "../jenisKas";
 import PelangganSelect from "../../crm/picker/PelangganSelect";
+import StatusBadge from "../../../components/StatusBadge";
 
 export const TEKS_PILIH_PT = "Pilih satu PT untuk mencatat pembayaran.";
 export const ALOKASI = [{ key: "auto", label: "Tertua dulu" }, { key: "manual", label: "Atur sendiri" }];
@@ -457,7 +458,7 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
         <span className="text-kn-text-2">Total diterima: </span>
         <span data-testid="ar-receipt-total" className="whitespace-nowrap font-bold tabular-nums text-kn-success-text">{formatCurrency(totalFunds)}</span>
         {depositUse > 0 && <span className="ml-1 text-kn-text-2">(uang {formatCurrency(effectiveAmount)} + titipan {formatCurrency(depositUse)})</span>}
-        {dir && <span className="status-pill status-pending ml-2" data-testid="ar-receipt-variance-badge"><Scale size={12} aria-hidden="true" />{dir.label}</span>}
+        {dir && <StatusBadge className="ml-2" tone="warning" icon="alert" testId="ar-receipt-variance-badge" label={dir.label} />}
       </div>
       <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
         {reason && <span className="text-fs-12 text-kn-text-2"
@@ -609,7 +610,7 @@ export default function ReceivePaymentModal({ customerId: customerIdProp = "", c
                           <p className="font-semibold text-kn-action">
                             {o.number}
                             {preselectOrderId && o.order_id === preselectOrderId && (
-                              <span className="status-pill status-shipped ml-1" data-testid="ar-receipt-order-focus">dibuka</span>
+                              <StatusBadge className="ml-1" tone="info" icon="dot" testId="ar-receipt-order-focus" label="dibuka" />
                             )}
                           </p>
                           <p className="tabular-nums text-kn-text-2">Belum lunas {formatCurrency(o.outstanding)}</p>

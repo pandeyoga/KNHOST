@@ -17,7 +17,7 @@ export function VariantHeader({ family, selected, stock, canUpdate, canPurge, on
   const purgeItem = canUpdate && canPurge && usage.info && {
     key: "purge", label: "Hapus permanen SKU", icon: Trash2, danger: true, testId: "master-purge-product",
     disabled: !usage.info.can_delete,
-    hint: usage.info.can_delete ? "SKU belum pernah dipakai — dihapus selamanya" : "Sudah dipakai dokumen/stok — nonaktifkan lewat Ubah SKU",
+    hint: usage.info.can_delete ? "SKU belum pernah dipakai, dihapus selamanya" : "Sudah dipakai dokumen/stok, nonaktifkan lewat Ubah SKU",
     onSelect: () => usage.purge(onPurged),
   };
   return (
@@ -25,7 +25,7 @@ export function VariantHeader({ family, selected, stock, canUpdate, canPurge, on
       <div className="flex min-w-0 items-start gap-3">
         <TitikWarna barang={selected} ukuran={20} className="mt-2" />
         <div className="min-w-0">
-          <span data-testid="catalog-selected-sku" className="font-mono text-fs-12 text-kn-text-2">{selected.sku}</span>
+          <span data-testid="catalog-selected-sku" className="text-fs-12 text-kn-text-2">{selected.sku}</span>
           <h2 data-testid="catalog-selected-name">{variantLabel(selected)}</h2>
           {(selected.supplier_codes || []).length > 0 && (
             <p data-testid="catalog-selected-supplier-alias" className="text-fs-12 text-kn-action">

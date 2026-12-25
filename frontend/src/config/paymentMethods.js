@@ -17,7 +17,7 @@ export const FALLBACK_METHODS = [
   { code: "cash", name: "Tunai", needs_account: "kas", needs_reference: false, needs_due_date: false, directions: ["masuk", "keluar"] },
   { code: "giro", name: "Giro / cek", needs_account: "bank", needs_reference: true, needs_due_date: true, directions: ["masuk", "keluar"] },
   { code: "qris", name: "QRIS", needs_account: "bank", needs_reference: true, needs_due_date: false, directions: ["masuk"] },
-  { code: "deposit", name: "Titipan / saldo kredit", needs_account: "tidak", needs_reference: false, needs_due_date: false, directions: ["masuk"] },
+  { code: "deposit", name: "Titipan atau saldo pelanggan", needs_account: "tidak", needs_reference: false, needs_due_date: false, directions: ["masuk"] },
 ];
 
 /** Kata lama yang tersimpan di dokumen sebelum PM-T1 → kode kanonik (alias benih). */

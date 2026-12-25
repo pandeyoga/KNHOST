@@ -12,6 +12,7 @@
  * `cash_voucher_out|in`: naskah, kop, TTD per PT di Desainer PDF), dan **Batalkan bukti** beralasan (`cash_voucher.void`;
  * kasnya bebas untuk bukti baru). Bukti kas tidak menjurnal. Izin dari `currentUser.permissions` (bukan nama peran).
  */
+import ResponsiveTable from "../../../components/ResponsiveTable";
 import { useCallback, useEffect, useState } from "react";
 import { Ban, FilePlus2, FileText } from "lucide-react";
 import DetailModal from "../../../components/DetailModal";
@@ -27,6 +28,7 @@ import {
   JENIS_BUKTI, STATUS_BUKTI, batalBukti, buatBukti, buatBuktiMutasi, buktiUntukKas, buktiUntukMutasi, izinBukti, modeBukti,
   rincianBukti,
 } from "./buktiKasApi";
+import Button from "../../../components/Button";
 
 export default function BuktiKasModal({ cashId = "", lineId = "", voucherId = "", currentUser, entities = [], onClose,
   onChanged }) {
@@ -86,9 +88,7 @@ export default function BuktiKasModal({ cashId = "", lineId = "", voucherId = ""
           <FileText size={15} aria-hidden="true" className="text-kn-action" />
           <h2 className="text-fs-16 font-bold text-kn-text" data-testid="bukti-kas-title">Bukti kas</h2>
           {belum.length > 0 && izin.buat && state === "siap" && (
-            <button type="button" data-testid="bukti-kas-buat" className="primary-button btn-sm ml-auto whitespace-nowrap"
-              disabled={busy} onClick={buat}><FilePlus2 size={13} aria-hidden="true" />
-              {belum.length > 1 ? ` Buat bukti kas (${belum.length} transaksi)` : " Buat bukti kas"}</button>)}
+            <Button jenis="utama" kecil icon={FilePlus2} className="ml-auto" testId="bukti-kas-buat" disabled={busy} onClick={buat}>{belum.length > 1 ? ` Buat bukti kas (${belum.length} transaksi)` : " Buat bukti kas"}</Button>)}
         </div>
         {state === "galat" && <ErrorNotice testId="bukti-kas-error" message={error} onRetry={load} />}
         {aksiErr && <ErrorNotice testId="bukti-kas-aksi-error" message={aksiErr} onDismiss={() => setAksiErr("")} />}
@@ -112,11 +112,11 @@ export function BuktiKasKartu({ doc, currentUser, entities = [], busy = false, b
   const st = STATUS_BUKTI[doc.status] || { label: doc.status_label || doc.status, tone: "neutral", icon: "circle" };
   const aktif = doc.status === "aktif";
   return (
-    <section className="section-card" data-testid={`bukti-kas-${doc.id}`}>
-      <div className="section-head">
+    <section data-testid={`bukti-kas-${doc.id}`}>
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 border-b border-kn-divider pb-3">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <h3 className="text-fs-14 font-bold text-kn-text">{doc.judul || jenis.judul}</h3>
-          <span className="font-mono text-fs-13 text-kn-text" data-testid={`bukti-kas-number-${doc.id}`}>{doc.number}</span>
+          <h3 className="text-fs-16 font-bold text-kn-text">{doc.judul || jenis.judul}</h3>
+          <span className="text-fs-13 text-kn-text" data-testid={`bukti-kas-number-${doc.id}`}>{doc.number}</span>
           <StatusBadge status={doc.status} label={st.label} tone={st.tone} icon={st.icon} testId={`bukti-kas-status-${doc.id}`} />
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -125,11 +125,10 @@ export function BuktiKasKartu({ doc, currentUser, entities = [], busy = false, b
               number={doc.number} label={doc.judul || jenis.judul} esignable={false} currentUser={currentUser} hideWhatsapp
               status={doc.status} />)}
           {aktif && bolehBatal && (
-            <button type="button" data-testid={`bukti-kas-batal-${doc.id}`} className="secondary-button btn-sm whitespace-nowrap"
-              disabled={busy} onClick={onBatal}><Ban size={13} aria-hidden="true" /> Batalkan bukti</button>)}
+            <Button kecil icon={Ban} testId={`bukti-kas-batal-${doc.id}`} disabled={busy} onClick={onBatal}>Batalkan bukti</Button>)}
         </div>
       </div>
-      <div className="section-body grid gap-3">
+      <div className="grid gap-3 pt-3">
         {doc.ada_batal && (
           <p className="text-fs-12 text-kn-warning-text" data-testid={`bukti-kas-ada-batal-${doc.id}`}>
             Ada transaksi kas di bukti ini yang sudah dibatalkan. Batalkan bukti ini lalu buat ulang bila perlu dicetak lagi.</p>)}
@@ -143,25 +142,17 @@ export function BuktiKasKartu({ doc, currentUser, entities = [], busy = false, b
           <span data-testid={`bukti-kas-mode-${doc.id}`}><span className="text-kn-text-2">Isi </span><b>{modeBukti(doc)}</b></span>
           {doc.dibuat_oleh && <span><span className="text-kn-text-2">Dibuat oleh </span><b>{doc.dibuat_oleh}</b></span>}
         </div>
-        <div className="table-wrap">
-          <table className="data-table" data-testid={`bukti-kas-items-${doc.id}`}>
-            <thead><tr><th>No. transaksi</th><th>Tanggal</th><th>Uraian</th><th>Akun lawan</th><th className="text-right">Nominal</th></tr></thead>
-            <tbody>
-              {(doc.items || []).map((it) => (
-                <tr key={it.cash_id} data-testid={`bukti-kas-item-${it.cash_id}`}>
-                  <td className="whitespace-nowrap font-mono">
-                    {it.number}
-                    {it.kas_batal && <span className="ml-1"><StatusBadge status="void" label="Batal" tone="danger" icon="ban" testId={`bukti-kas-item-batal-${it.cash_id}`} /></span>}
-                  </td>
-                  <td className="whitespace-nowrap">{formatDate(it.txn_date) || "—"}</td>
-                  <td>{it.description || "—"}{it.ref_label ? <span className="block text-fs-12 text-kn-text-2">{it.ref_label}</span> : null}</td>
-                  <td className="whitespace-nowrap">{(it.akun_lawan || []).map((a) => `${a.code}${a.name ? ` ${a.name}` : ""}`).join(", ") || "—"}</td>
-                  <td className="text-right tabular-nums font-semibold">{formatCurrency(it.amount)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ResponsiveTable testId={`bukti-kas-items-${doc.id}`} rowKey="cash_id" what="transaksi" rows={doc.items || []} rowTestId={(it) => `bukti-kas-item-${it.cash_id}`} columns={[
+          { key: "number", header: "No. transaksi", render: (it) => (
+            <>{it.number}{it.kas_batal && <span className="ml-1"><StatusBadge status="void" label="Batal" tone="danger" icon="ban" testId={`bukti-kas-item-batal-${it.cash_id}`} /></span>}</>
+          ) },
+          { key: "txn_date", header: "Tanggal", mobile: "subtitle", render: (it) => formatDate(it.txn_date) || "—" },
+          { key: "description", header: "Uraian", wrap: true, mobileWrap: true, render: (it) => (
+            <>{it.description || "—"}{it.ref_label ? <span className="block text-fs-12 text-kn-text-2">{it.ref_label}</span> : null}</>
+          ) },
+          { key: "akun_lawan", header: "Akun lawan", wrap: true, mobileWrap: true, render: (it) => (it.akun_lawan || []).map((a) => `${a.code}${a.name ? ` ${a.name}` : ""}`).join(", ") || "—" },
+          { key: "amount", header: "Nominal", align: "right", mobile: "amount", render: (it) => formatCurrency(it.amount) },
+        ]} />
         <p className="text-right text-fs-13 font-bold text-kn-text" data-testid={`bukti-kas-total-${doc.id}`}>Total {formatCurrency(doc.total)}</p>
       </div>
     </section>

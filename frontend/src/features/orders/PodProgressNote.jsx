@@ -16,7 +16,7 @@ export default function PodProgressNote({ orderId }) {
   }, [orderId]);
   if (!p || !p.total) return null;
   return (
-    <div className="flex items-start gap-2 rounded-md border border-[#D6E4FF] bg-[#F2F7FF] px-2.5 py-1.5 text-[11px] text-[#0B3D91]"
+    <div className="flex items-start gap-2 rounded-md bg-kn-action-soft px-2.5 py-1.5 text-fs-12 text-kn-action"
          data-testid="order-pod-progress">
       <PackageCheck size={13} className="mt-0.5 shrink-0" />
       <span>

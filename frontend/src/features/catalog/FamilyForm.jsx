@@ -16,7 +16,7 @@ import useCatalogMasters from "../../hooks/useCatalogMasters";
 /** Ringkasan sumbu varian untuk bagian terlipat & kaki form: "Asal (3) × Warna (5) · 15 kombinasi". */
 export function axesSummary(axes) {
   const list = (axes || []).filter((a) => a && a.label);
-  if (!list.length) return "Belum ada atribut — produk satu varian";
+  if (!list.length) return "Belum ada atribut, produk satu varian";
   const combos = list.reduce((n, a) => n * Math.max(1, (a.options || []).length), 1);
   const empty = list.filter((a) => !(a.options || []).length).length;
   return `${list.map((a) => `${a.label} (${(a.options || []).length})`).join(" × ")} · ${combos.toLocaleString("id-ID")} kombinasi`
@@ -131,13 +131,13 @@ export const FamilyForm = ({ template, onClose, onSaved, axisConfig = null, curr
   };
   const summary = axesSummary(axes);
   const extraSummary = [f.description ? "deskripsi terisi" : "tanpa deskripsi", f.base_fabric_name ? `kain dasar ${f.base_fabric_name}` : "tanpa kain dasar", alts.length ? `${alts.length} pengganti` : ""].filter(Boolean).join(" · ");
-  const lbl = "space-y-1 text-xs font-semibold";
+  const lbl = "space-y-1 text-fs-12 font-semibold";
   return <FormModal open onClose={onClose} busy={busy} error={error} size="lg" icon={Layers3} testId="family-form-dialog"
     title={template ? "Ubah induk produk" : "Induk produk baru"}
-    subtitle={locked ? "SKU sudah terbentuk — tahap, jenis kain, satuan & struktur atribut terkunci; pilihan baru masih bisa ditambah." : buat ? "Isi identitas & kode artikel (PT, kategori, asal, pemasok), bahan, lalu atribut varian (bagian 4)." : "Isi identitas & bahan, lalu atur atribut varian (bagian 4)."}
+    subtitle={locked ? "SKU sudah terbentuk. Tahap, jenis kain, satuan & struktur atribut terkunci; pilihan baru masih bisa ditambah." : buat ? "Isi identitas & kode artikel (PT, kategori, asal, pemasok), bahan, lalu atribut varian (bagian 4)." : "Isi identitas & bahan, lalu atur atribut varian (bagian 4)."}
     onSubmit={submit}
     footer={<div className="flex flex-wrap items-center justify-between gap-2">
-      <p data-testid="family-form-summary" className="min-w-0 text-[11px] text-[#6B6B73]"><b className="text-[#1C1C1E]">{f.name.trim() || "Induk baru"}</b> · {summary}</p>
+      <p data-testid="family-form-summary" className="min-w-0 text-fs-12 text-kn-text-2"><b className="text-kn-text">{f.name.trim() || "Induk baru"}</b> · {summary}</p>
       <div className="ml-auto flex gap-2"><button type="button" data-testid="family-cancel" className="secondary-button" onClick={onClose} disabled={busy}>Batal</button><button data-testid="family-save" type="submit" className="primary-button" disabled={busy}><Save size={14} />{busy ? "Menyimpan…" : "Simpan induk"}</button></div>
     </div>}>
     <div className="space-y-3" data-testid="family-form">
@@ -147,18 +147,18 @@ export const FamilyForm = ({ template, onClose, onSaved, axisConfig = null, curr
           {[["category", "Kategori (Master Kategori) *", [{ value: "", label: "— pilih kategori —" }, ...masters.categoryOptions]], ["motif", "Motif (dari Master Desain / motif terpakai)", masters.motifOptions]].map(([k, l, opts]) => <label key={k} className={lbl}>{l}<KNSelect data-testid={`family-${k}`} className="field" searchable value={f[k]} options={opts} disabled={k === "category" && kodeBaru && !buat} onValueChange={v => set(k, v)} /></label>)}
           {buat && <>
             <label className={lbl}>PT pendaftar artikel *<KNSelect data-testid="family-pt" className="field" value={kode.pt} placeholder="— pilih PT —"
-              options={ptList.map(e => ({ value: e.id, label: `${e.short_name || e.name}${e.kode_produk ? ` (${e.kode_produk})` : " — kode produk PT belum diisi"}` }))} onValueChange={v => setK("pt", v)} /></label>
+              options={ptList.map(e => ({ value: e.id, label: `${e.short_name || e.name}${e.kode_produk ? ` (${e.kode_produk})` : ", kode produk PT belum diisi"}` }))} onValueChange={v => setK("pt", v)} /></label>
             <label className={lbl}>Asal barang *<KNSelect data-testid="family-asal" className="field" value={kode.asal} placeholder="— Lokal / Impor —" options={ASAL_PILIHAN} onValueChange={v => setK("asal", v)} /></label>
             {bolehPemasok
               ? <label className={`${lbl} sm:col-span-2`}>Pemasok artikel *<KNSelect data-testid="family-supplier" className="field" searchable value={kode.supplier_id} placeholder="— pilih pemasok —"
                   options={pemasokOptions} onValueChange={v => setK("supplier_id", v)} />
-                  <span data-testid="family-supplier-hint" className="block font-normal text-kn-text-2">Barang yang sama dari pemasok lain dibuat sebagai induk (artikel) terpisah. Produksi sendiri memakai pemasok PT sendiri (mis. Kanda Fabric — satu kode bersama di semua PT); barang hasil makloon memakai pemasok tertaut mitra makloon langkah terakhir.</span></label>
+                  <span data-testid="family-supplier-hint" className="block font-normal text-kn-text-2">Barang yang sama dari pemasok lain dibuat sebagai induk (artikel) terpisah. Produksi sendiri memakai pemasok PT sendiri (mis. Kanda Fabric, satu kode bersama di semua PT); barang hasil makloon memakai pemasok tertaut mitra makloon langkah terakhir.</span></label>
               : <p data-testid="family-supplier-hidden" className="text-fs-12 text-kn-text-2 sm:col-span-2">Pemasok artikel hanya bisa dipilih pemegang izin “Lihat pemasok barang”.</p>}
           </>}
         </div>
         {buat && <KodePratinjau data={pratinjau} />}
         {template && kodeBaru && <KodeTerkunci template={template} ptList={ptList} bolehPemasok={bolehPemasok} />}
-        {template && !kodeBaru && <p data-testid="family-kode-lama" className="mt-2 text-fs-12 text-kn-text-2">Induk ini masih berkode format lama. Kode baru (mis. KF-WV26000001-L-ABC) diberikan lewat alat ganti kode produk — bukan diketik di sini.</p>}
+        {template && !kodeBaru && <p data-testid="family-kode-lama" className="mt-2 text-fs-12 text-kn-text-2">Induk ini masih berkode format lama. Kode baru (mis. KF-WV26000001-L-ABC) diberikan lewat alat ganti kode produk, bukan diketik di sini.</p>}
       </FormSection>
       <FormSection number={2} title="Bahan & satuan" testId="family-sec-material"
         subtitle={locked ? "Tahap, jenis kain & satuan terkunci karena SKU sudah terbentuk." : ""}>
@@ -174,9 +174,9 @@ export const FamilyForm = ({ template, onClose, onSaved, axisConfig = null, curr
         summary={extraSummary} testId="family-sec-extra">
         <div className="space-y-3">
           <label className={`block ${lbl}`}>Deskripsi<textarea data-testid="family-description" className="field min-h-20" value={f.description} onChange={e => set("description", e.target.value)} /></label>
-          <div className={lbl}><span>Kain dasar dari master data <span className="font-normal text-[#6B6B73]">(mis. kain polos woven yang menjadi bahan printing; kosong = tidak ada)</span></span>
+          <div className={lbl}><span>Kain dasar dari master data <span className="font-normal text-kn-text-2">(mis. kain polos woven yang menjadi bahan printing; kosong = tidak ada)</span></span>
             <BaseFabricPicker testId="family-base-fabric" value={f.base_fabric_template_id} valueName={f.base_fabric_name} excludeId={template?.id || ""} onChange={tpl => setF(p => ({ ...p, base_fabric_template_id: tpl?.id || "", base_fabric_name: tpl?.name || "" }))} /></div>
-          <div className={lbl} data-testid="family-base-fabric-alts"><span>Kain dasar pengganti <span className="font-normal text-kn-text-2">(opsional — induk lain yang sah menjadi bahan artikel ini, mis. greige pengganti bila greige utama habis)</span></span>
+          <div className={lbl} data-testid="family-base-fabric-alts"><span>Kain dasar pengganti <span className="font-normal text-kn-text-2">(opsional, induk lain yang sah menjadi bahan artikel ini, mis. greige pengganti bila greige utama habis)</span></span>
             {alts.length > 0 && <ul className="flex flex-wrap gap-1.5">{alts.map(a => <li key={a.template_id} className="flex items-center gap-1 rounded border border-kn-divider px-2 py-0.5 font-normal" data-testid={`family-base-fabric-alt-${a.template_id}`}>{a.name}
               <button type="button" className="link-button" aria-label={`Hapus pengganti ${a.name}`} data-testid={`family-base-fabric-alt-remove-${a.template_id}`} onClick={() => setAlts(xs => xs.filter(x => x.template_id !== a.template_id))}>Hapus</button></li>)}</ul>}
             <BaseFabricPicker testId="family-base-fabric-alt-add" value="" valueName="" excludeId={template?.id || ""} onChange={tpl => { if (tpl?.id && tpl.id !== f.base_fabric_template_id) setAlts(xs => xs.some(x => x.template_id === tpl.id) ? xs : [...xs, { template_id: tpl.id, name: tpl.name }]); }} /></div>
@@ -194,15 +194,15 @@ export const FamilyForm = ({ template, onClose, onSaved, axisConfig = null, curr
 function KodePratinjau({ data }) {
   const box = "mt-3 rounded-md border border-kn-divider bg-kn-neutral-soft p-2.5 text-fs-12";
   if (!data) return <div data-testid="family-kode-preview" className={box}>Memeriksa kode artikel…</div>;
-  if (data.galat) return <div data-testid="family-kode-preview" role="alert" className={`${box} text-[#B42318]`}>Pratinjau kode gagal dimuat: {data.galat}</div>;
+  if (data.galat) return <div data-testid="family-kode-preview" role="alert" className={`${box} text-kn-danger-text`}>Pratinjau kode gagal dimuat: {data.galat}</div>;
   return <div data-testid="family-kode-preview" className={box}>
-    <p className="text-[11px] font-bold uppercase tracking-wide text-kn-text-2">Kode artikel — dibuat otomatis saat disimpan</p>
+    <p className="text-fs-12 font-semibold text-kn-text-2">Kode artikel, dibuat otomatis saat disimpan</p>
     {data.lengkap ? <>
-      <code data-testid="family-kode-value" className="mt-1 block font-mono text-[14px] font-bold text-kn-text">{data.kode}</code>
-      <p className="mt-1 text-kn-text-2">Varian: <span className="font-mono">{data.kode}-001-A</span>, <span className="font-mono">-001-B</span>, <span className="font-mono">-002-A</span> … — nomor urut per warna, lalu akhiran grade (termasuk A). Nomor urut dipastikan saat disimpan — bisa bergeser bila ada yang menyimpan induk lebih dulu.</p>
+      <code data-testid="family-kode-value" className="mt-1 block text-fs-14 font-bold text-kn-text">{data.kode}</code>
+      <p className="mt-1 text-kn-text-2">Varian: <span>{data.kode}-001-A</span>, <span>-001-B</span>, <span>-002-A</span> …, nomor urut per warna, lalu akhiran grade (termasuk A). Nomor urut dipastikan saat disimpan. Bisa bergeser bila ada yang menyimpan induk lebih dulu.</p>
     </> : <>
-      <p className="mt-1 font-semibold text-[#8C4A00]">Kode belum bisa dibuat — lengkapi dulu:</p>
-      <ul data-testid="family-kode-kurang" className="mt-1 list-disc space-y-0.5 pl-4 text-[#8C4A00]">
+      <p className="mt-1 font-semibold text-kn-warning-text">Kode belum bisa dibuat, lengkapi dulu:</p>
+      <ul data-testid="family-kode-kurang" className="mt-1 list-disc space-y-0.5 pl-4 text-kn-warning-text">
         {(data.kurang || []).map((k, i) => <li key={`${k.bagian}-${i}`} data-testid={`family-kode-kurang-${k.bagian}`}>{k.pesan}</li>)}
       </ul>
     </>}
@@ -214,12 +214,12 @@ function KodeTerkunci({ template, ptList, bolehPemasok }) {
   const pt = ptList.find(e => e.id === template.pt_pendaftar);
   const isi = [["PT", pt ? `${pt.short_name || pt.name}${pt.kode_produk ? ` (${pt.kode_produk})` : ""}` : "—"], ["Kategori", template.category || "—"],
     ...(template.origin ? [["Asal", asalLabel(template.origin)]] : []), ...(bolehPemasok && template.supplier ? [["Pemasok", template.supplier]] : [])];
-  return <div data-testid="family-kode-terkunci" className="mt-3 flex items-start gap-2 rounded-md border border-[#F0C88A] bg-[#FEF7EC] p-2.5 text-fs-12">
-    <Lock size={13} className="mt-0.5 shrink-0 text-[#8C4A00]" aria-hidden="true" />
+  return <div data-testid="family-kode-terkunci" className="mt-3 flex items-start gap-2 rounded-md bg-kn-warning-soft p-2.5 text-fs-12">
+    <Lock size={13} className="mt-0.5 shrink-0 text-kn-warning-text" aria-hidden="true" />
     <div className="min-w-0">
-      <p className="font-bold text-kn-text">Kode artikel <code data-testid="family-kode-value" className="font-mono">{template.sku_prefix}</code> terkunci</p>
+      <p className="font-bold text-kn-text">Kode artikel <code data-testid="family-kode-value">{template.sku_prefix}</code> terkunci</p>
       <p className="text-kn-text-2">{isi.map(([k, v]) => `${k}: ${v}`).join(" · ")}</p>
-      <p data-testid="family-kode-terkunci-alasan" className="mt-0.5 text-[#8C4A00]">PT pendaftar, kategori, asal, dan pemasok membentuk kode artikel, jadi tidak bisa diubah sesudah induk dibuat. Barang dari pemasok lain dibuat sebagai induk baru.</p>
+      <p data-testid="family-kode-terkunci-alasan" className="mt-0.5 text-kn-warning-text">PT pendaftar, kategori, asal, dan pemasok membentuk kode artikel, jadi tidak bisa diubah sesudah induk dibuat. Barang dari pemasok lain dibuat sebagai induk baru.</p>
     </div>
   </div>;
 }

@@ -50,7 +50,7 @@ export default function HomeWaitingBoards({
             /* G6-B R3 (b) — di mode keputusan `onOpenRow` hanya dipakai baris bertautan sendiri dari server (`row.link`). */
             onOpenRow={(row) => openDoc?.(boardRowLink(b, row))}
             onNavigate={goto}
-            showEntity={showEntity} icon={look.icon} accent={look.accent} gotoLabel={look.goto}
+            showEntity={showEntity} icon={look.icon} gotoLabel={look.goto}
             title={txt.title || look.title} emptyText={txt.emptyText || look.empty}
             testIdBase={own.testIdBase} rowTestIdBase={own.rowTestIdBase} gotoTestId={own.gotoTestId} />
         );

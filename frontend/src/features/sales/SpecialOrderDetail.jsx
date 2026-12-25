@@ -11,10 +11,11 @@ import SpecialOrderPricingPanel from "./SpecialOrderPricingPanel";
 import SpecialOrderShippingPanel from "./SpecialOrderShippingPanel";
 import SpecialOrderFulfillmentPanel from "./SpecialOrderFulfillmentPanel";
 import SpecialOrderItemsPanel from "./SpecialOrderItemsPanel";
-import {
-  AlertCircle, Check, CheckCircle2, ClipboardList, Loader2,
-  ShoppingCart, Tag, X, XCircle
-} from "lucide-react";
+import Button from "../../components/Button";
+import ErrorNotice from "../../components/ErrorNotice";
+import { Kotak } from "../../components/Kotak";
+import OkNotice from "../../components/OkNotice";
+import { apiErrorText } from "../../utils/apiError";
 import StatusBadge from "../../components/StatusBadge";
 import { DetailBack } from "../../components/DetailParts";   // satu tombol kembali (gabung dengan layar asal)
 import { StatusPill, STATUS_STYLE, fmtDate, docStatus, odPhaseOf } from "./SpecialOrderShared";
@@ -90,10 +91,10 @@ export default function SpecialOrderDetail({
         { headers: { Authorization: `Bearer ${token}` } }
       );
       onUpdate(res.data.special_order); refreshFull();
-      setOkMsg(`SKU produk dibuat: ${res.data.product?.sku} — ${res.data.product?.name}`);
+      setOkMsg(`SKU ${res.data.product?.sku} (${res.data.product?.name}) sudah dibuat.`);
       setError(null);
     } catch (e) {
-      setError("Gagal membuat SKU: " + (e.response?.data?.detail || e.message));
+      setError(apiErrorText(e, "SKU gagal dibuat."));
     } finally {
       setLoading(false);
     }
@@ -101,10 +102,9 @@ export default function SpecialOrderDetail({
 
   async function handleConvertToSo() {
     const ok = await askConfirm({
-      title: `Konversi ${order.number} menjadi Pesanan Penjualan?`,
-      message: "Pesanan penjualan standar dibuat dari pesanan khusus ini dengan HARGA FINAL TERKUNCI (margin & harga kontrak tercatat), lalu masuk alur "
-        + "pemenuhan biasa (reservasi stok → gudang → kirim).",
-      confirmLabel: "Konversi ke SO",
+      title: `Jadikan ${order.number} pesanan penjualan?`,
+      message: "Pesanan penjualan dibuat dengan harga final yang sudah dikunci, lalu diproses seperti pesanan biasa: stok dipesan, disiapkan gudang, dan dikirim.",
+      confirmLabel: "Buat pesanan penjualan",
       testId: "so-convert-confirm",
     });
     if (!ok) return;
@@ -116,10 +116,10 @@ export default function SpecialOrderDetail({
         { headers: { Authorization: `Bearer ${token}` } }
       );
       onUpdate(res.data.special_order); refreshFull();
-      setOkMsg(`Berhasil dikonversi ke Pesanan Penjualan ${res.data.sales_order?.number} (status: ${docStatus(res.data.sales_order?.status)}).`);
+      setOkMsg(`Pesanan penjualan ${res.data.sales_order?.number} sudah dibuat (${docStatus(res.data.sales_order?.status)}).`);
       setError(null);
     } catch (e) {
-      setError("Gagal konversi ke SO: " + (e.response?.data?.detail || e.message));
+      setError(apiErrorText(e, "Pesanan penjualan gagal dibuat."));
     } finally {
       setLoading(false);
     }
@@ -149,7 +149,7 @@ export default function SpecialOrderDetail({
     const ok = await askConfirm({
       title: `Ubah status menjadi "${STATUS_STYLE[newStatus]?.label || newStatus}"?`,
       message: "Perubahan status tercatat pada riwayat pesanan khusus ini.",
-      confirmLabel: "Ubah Status",
+      confirmLabel: "Ubah status",
       testId: "so-status-confirm",
     });
     if (!ok) return;
@@ -163,7 +163,7 @@ export default function SpecialOrderDetail({
       );
       onUpdate(res.data);
     } catch (e) {
-      setError("Gagal mengubah status: " + (e.response?.data?.detail || e.message));
+      setError(apiErrorText(e, "Status gagal diubah."));
     } finally {
       setLoading(false);
     }
@@ -174,7 +174,7 @@ export default function SpecialOrderDetail({
       title: "Buat Permintaan Pembelian (PR) untuk pesanan khusus ini?",
       message: "PR langsung diajukan supaya bagian pembelian bisa mencari supplier untuk "
         + "bahan yang dibutuhkan.",
-      confirmLabel: "Buat & Ajukan PR",
+      confirmLabel: "Buat dan ajukan PR",
       testId: "so-create-pr-confirm",
     });
     if (!ok) return;
@@ -188,7 +188,7 @@ export default function SpecialOrderDetail({
       onUpdate(res.data.special_order); refreshFull();
       setError(null);
     } catch (e) {
-      setError("Gagal membuat PR: " + (e.response?.data?.detail || e.message));
+      setError(apiErrorText(e, "PR gagal dibuat."));
     } finally {
       setLoading(false);
     }
@@ -196,10 +196,10 @@ export default function SpecialOrderDetail({
 
   // Status transition buttons based on current status
   const statusActions = {
-    confirmed: { next: "in_production", label: "Mulai Produksi" },
-    in_production: { next: "ready", label: "Tandai Siap" },
-    ready: { next: "shipped", label: "Kirim ke Pelanggan" },
-    shipped: { next: "done", label: "Tandai Selesai" },
+    confirmed: { next: "in_production", label: "Mulai produksi" },
+    in_production: { next: "ready", label: "Tandai siap" },
+    ready: { next: "shipped", label: "Kirim ke pelanggan" },
+    shipped: { next: "done", label: "Tandai selesai" },
   };
 
   // Cek UI UAT v3 (S13) — OD terstruktur: [Mulai Produksi] baru masuk akal setelah harga dikunci (server juga menolak).
@@ -213,21 +213,8 @@ export default function SpecialOrderDetail({
       {/* Back */}
       <DetailBack onBack={onBack} label="Kembali ke daftar pesanan khusus" testId="special-order-back-btn" />
 
-      {/* F3 success notice (lokal) */}
-      {okMsg && (
-        <div className="notice-bar success" data-testid="special-order-ok-notice">
-          <CheckCircle2 size={14} /> {okMsg}
-          <button onClick={() => setOkMsg(null)}><X size={12} /></button>
-        </div>
-      )}
-
-      {/* Error */}
-      {error && (
-        <div className="notice-bar danger">
-          <AlertCircle size={14} /> {error}
-          <button onClick={() => setError(null)}><X size={12} /></button>
-        </div>
-      )}
+      <OkNotice message={okMsg} onDismiss={() => setOkMsg(null)} testId="special-order-ok-notice" />
+      <ErrorNotice message={error} onDismiss={() => setError(null)} testId="special-order-error" />
 
       {/* Header */}
       <div className="detail-header">
@@ -242,158 +229,55 @@ export default function SpecialOrderDetail({
           <p className="detail-subtitle">
             <strong>{order.customer_name}</strong>, dibuat {fmtDate(order.created_at)} oleh {order.created_by_name || order.created_by}
           </p>
+          {order.status === "approved" && <p className="detail-subtitle">Disetujui oleh {order.approved_by_name || order.approved_by}, {fmtDate(order.approved_at)}</p>}
+          {order.status === "cancelled" && <p className="detail-subtitle text-kn-danger-text">{order.rejected_by ? `Ditolak: ${order.reject_reason}` : "Dibatalkan"}</p>}
+          {/* 23 Okt — OD multi-item: SKU dan PR per barang ada di Dokumen tiap tahap; di sini hanya bila satu. */}
+          <p className="detail-subtitle flex flex-wrap gap-x-4 empty:hidden">
+            {order.linked_pr_number && (order.chain?.prs || []).length <= 1 && <span data-testid="special-order-linked-pr">PR {order.linked_pr_number}</span>}
+            {order.linked_product_id && (order.items || []).filter((i) => i.status !== "cancelled").length <= 1 && <span data-testid="special-order-linked-sku">SKU {order.linked_product_sku || order.linked_product_id}</span>}
+            {order.linked_sales_order_number && <span data-testid="special-order-linked-so">Pesanan penjualan {order.linked_sales_order_number}</span>}
+          </p>
         </div>
 
         {/* Actions */}
         <div className="detail-actions">
+          {odHint && <span className="text-fs-12 text-kn-text-2" data-testid="od-decide-hint">{odHint}</span>}
+          {canApprove && <Button testId="reject-special-order-btn" onClick={handleReject} disabled={loading}>Tolak</Button>}
+          {canApprove && <Button jenis="utama" testId="approve-special-order-btn" onClick={handleApprove} disabled={loading}>Setujui</Button>}
           {order.status === "draft" && can(perms, "order", "create") && (
-            <button data-testid="submit-special-order-btn" className="primary-button" disabled={loading}
-              onClick={async () => { setLoading(true); try { const r = await axios.post(`${API}/special-orders/${order.id}/submit`); onUpdate(r.data); } catch (e) { setError("Gagal mengajukan: " + (e.response?.data?.detail || e.message)); } finally { setLoading(false); } }}>
-              <Check size={13} /> Ajukan persetujuan
-            </button>
+            <Button jenis="utama" testId="submit-special-order-btn" disabled={loading}
+              onClick={async () => { setLoading(true); try { const r = await axios.post(`${API}/special-orders/${order.id}/submit`); onUpdate(r.data); } catch (e) { setError(apiErrorText(e, "Pesanan gagal diajukan.")); } finally { setLoading(false); } }}>
+              Ajukan persetujuan
+            </Button>
           )}
-          {odHint && (
-            <span className="text-fs-12 text-kn-text-2" data-testid="od-decide-hint">{odHint}</span>
-          )}
-          {canApprove && (
-            <>
-              <button
-                data-testid="approve-special-order-btn"
-                className="primary-button"
-                onClick={handleApprove}
-                disabled={loading}
-              >
-                <Check size={13} /> Setujui
-              </button>
-              <button
-                data-testid="reject-special-order-btn"
-                className="danger-button"
-                onClick={handleReject}
-                disabled={loading}
-              >
-                <X size={13} /> Tolak
-              </button>
-            </>
-          )}
-
-          {action && canTransition && (
-            <button
-              data-testid="status-transition-btn"
-              className="secondary-button"
-              onClick={() => handleStatusTransition(action.next)}
-              disabled={loading}
-            >
-              {loading ? <Loader2 size={13} className="spin" /> : <Check size={13} />}
-              {action.label}
-            </button>
-          )}
-
-          {canCreatePr && (
-            <button
-              data-testid="special-order-create-pr-btn"
-              className="primary-button"
-              onClick={handleCreatePR}
-              disabled={loading}
-              title="Jembatan ke pengadaan (Permintaan Pembelian)"
-            >
-              {loading ? <Loader2 size={13} className="spin" /> : <ClipboardList size={13} />}
-              Buat PR Pengadaan
-            </button>
-          )}
-
-          {order.linked_pr_number && (order.chain?.prs || []).length <= 1 && (
-            <div className="info-chip success" data-testid="special-order-linked-pr">
-              <ClipboardList size={13} />
-              PR: {order.linked_pr_number}
-            </div>
-          )}
-
-          {/* F3 MTO — Buat SKU produk katalog dari item custom */}
-          {canCreateSku && (
-            <button
-              data-testid="special-order-create-sku-btn"
-              className="primary-button"
-              onClick={handleCreateSku}
-              disabled={loading}
-              title="Materialisasi item custom menjadi SKU produk di katalog"
-            >
-              {loading ? <Loader2 size={13} className="spin" /> : <Tag size={13} />}
-              Buat SKU Produk
-            </button>
-          )}
-
-          {/* F3 MTO — Konversi ke Sales Order standar */}
-          {canConvert && (
-            <button
-              data-testid="special-order-convert-btn"
-              className="primary-button"
-              onClick={handleConvertToSo}
-              disabled={loading}
-              title="Ubah pesanan khusus menjadi Pesanan Penjualan standar"
-            >
-              {loading ? <Loader2 size={13} className="spin" /> : <ShoppingCart size={13} />}
-              Ubah ke Pesanan Penjualan
-            </button>
-          )}
-
-          {/* F3 MTO — chip SKU tertaut. 23 Okt — OD multi-item: SKU per item ada di Rantai dokumen; chip tunggal
-              dulu menyebut satu SKU saja (item terakhir) seolah SKU pesanan. */}
-          {order.linked_product_id && (order.items || []).filter((i) => i.status !== "cancelled").length <= 1 && (
-            <div className="info-chip success" data-testid="special-order-linked-sku">
-              <Tag size={13} />
-              SKU: {order.linked_product_sku || order.linked_product_id}
-            </div>
-          )}
-
-          {/* F3 MTO — chip Sales Order hasil konversi */}
-          {order.linked_sales_order_number && (
-            <div className="info-chip success" data-testid="special-order-linked-so">
-              <ShoppingCart size={13} />
-              SO: {order.linked_sales_order_number}
-            </div>
-          )}
-
-          {order.status === "approved" && (
-            <div className="info-chip success">
-              <CheckCircle2 size={13} />
-              Disetujui oleh {order.approved_by_name || order.approved_by} pada {fmtDate(order.approved_at)}
-            </div>
-          )}
-
-          {order.status === "cancelled" && (
-            <div className="info-chip danger">
-              <XCircle size={13} />
-              {order.rejected_by ? (
-                <>Ditolak: {order.reject_reason}</>
-              ) : (
-                <>Dibatalkan</>
-              )}
-            </div>
-          )}
+          {action && canTransition && <Button testId="status-transition-btn" onClick={() => handleStatusTransition(action.next)} disabled={loading}>{action.label}</Button>}
+          {canCreateSku && <Button testId="special-order-create-sku-btn" onClick={handleCreateSku} disabled={loading}>Buat SKU produk</Button>}
+          {canCreatePr && <Button testId="special-order-create-pr-btn" jenis={canConvert ? "biasa" : "utama"} onClick={handleCreatePR} disabled={loading}>Buat PR pengadaan</Button>}
+          {canConvert && <Button jenis="utama" testId="special-order-convert-btn" onClick={handleConvertToSo} disabled={loading}>Jadikan pesanan penjualan</Button>}
         </div>
       </div>
 
       {/* G6-A — layar lacak: kapan selesai, sedang di siapa, lalu tahap tiap barang di bawahnya.
           PS-20 — di bawahnya: sampai tingkat mana pesanan ini sudah disetujui (Manager → Direksi bila nilainya besar). */}
       {(lacak || (order.approval_chain || []).length > 0) && (
-        <section className="section-card mb-3 !p-4">
+        <Kotak className="mb-3">
           <RingkasLacak lacak={lacak} status={order.status} />
           {(order.approval_chain || []).length > 0 && (
             <div className={`flex flex-wrap items-center gap-1.5 ${lacak ? "mt-3" : ""}`} data-testid="special-order-approval-chain">
               <span className="text-fs-12 text-kn-text-2">Persetujuan</span>
               {order.approval_chain.map((lv) => (
                 <StatusBadge key={lv.level} testId={`special-order-chain-level-${lv.level}`} tone={lv.status === "approved" ? "success" : "warning"} icon={lv.status === "approved" ? "check" : "clock"}
-                  label={`${lv.level}. ${lv.label}${lv.status === "approved" && lv.approved_by ? ` · ${lv.approved_by}` : ""}`} />
+                  label={`${lv.level}. ${lv.label}${lv.status === "approved" && lv.approved_by ? `, ${lv.approved_by}` : ""}`} />
               ))}
             </div>
           )}
-        </section>
+        </Kotak>
       )}
       {/* Dokumen: pratinjau / unduh PDF / e-sign / kirim WA */}
       <DocumentActionsBar docType="special_order" sourceId={order.id} entityId={order.entity_id}
         number={order.number} label="Pesanan Khusus" esignable currentUser={currentUser}
         onChanged={() => onUpdate && onUpdate(order)}
-        className="mb-3 rounded-lg border border-[#EDEEF1] bg-[#FAFBFC] px-2.5 py-2" />
+        className="mb-3" />
 
       {/* Main content */}
       <SpecialOrderItemsPanel order={order} lacak={lacak} canEdit={can(perms, "order", "create")}
@@ -410,12 +294,12 @@ export default function SpecialOrderDetail({
           onUpdate && onUpdate(res.special_order);
         }} />
       {(order.redesigns || []).length > 0 && (
-        <div className="mb-3 flex flex-wrap gap-1.5 text-[11px]" data-testid="special-order-redesign-links">
+        <div className="mb-3 flex flex-wrap gap-1.5 text-fs-12" data-testid="special-order-redesign-links">
           {(order.redesigns || []).map((r) => (
-            <button key={r.id} className="secondary-button !py-1 text-[11px]" data-testid={`special-order-open-redesign-${r.id}`}
+            <Button key={r.id} kecil testId={`special-order-open-redesign-${r.id}`}
               onClick={async () => { try { const x = await axios.get(`${API}/special-orders/${r.id}`); onUpdate && onUpdate(x.data); } catch { /* tetap */ } }}>
               Buka {r.number} (ubah motif)
-            </button>
+            </Button>
           ))}
         </div>
       )}

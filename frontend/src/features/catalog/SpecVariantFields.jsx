@@ -73,7 +73,7 @@ export const SpecVariantFields = ({ initial, onChange, onInherit, mode = "create
     const invalid = initial?.productId && !target ? "SKU tujuan tidak ditemukan dalam induk ini."
       : axes.some(a => !a.options.some(o => o.code === options[a.key])) ? "Pilih seluruh atribut varian."
       : !initial?.productId && isTaken(target)
-        ? `Kombinasi ini sudah menjadi SKU ${target.sku} — pilih nilai lain, ambil warna baru dari labdip, atau uji ulang SKU itu.` : "";
+        ? `Kombinasi ini sudah menjadi SKU ${target.sku}, pilih nilai lain, ambil warna baru dari labdip, atau uji ulang SKU itu.` : "";
     const option = key => axes.find(a => a.key === key)?.options.find(o => o.code === options[key]);
     const color = option("color"), width = option("lebar"), grade = option("grade");
     const usedNew = Object.fromEntries(Object.entries(nv).filter(([k, v]) => options[k] === v.code));
@@ -151,33 +151,33 @@ export const SpecVariantFields = ({ initial, onChange, onInherit, mode = "create
   const allTaken = Boolean(family && axes.length) && (family.variants || []).filter(isTaken).length >= axes.reduce((n, a) => n * Math.max(a.options.length, 1), 1);
   const takenTarget = family && (family.variants || []).find(v => axes.length && axes.every(a => v.variant_options?.[a.key] === choices[a.key]));
 
-  return <section data-testid="spec-variant-link" aria-busy={loading} className="space-y-3 rounded-md border border-blue-100 bg-blue-50/40 p-3">
-    <div className="text-xs font-semibold"><span data-testid="spec-family-label">Induk produk</span>
+  return <section data-testid="spec-variant-link" aria-busy={loading} className="space-y-3 rounded-md border border-kn-divider bg-white p-3">
+    <div className="text-fs-12 font-semibold"><span data-testid="spec-family-label">Induk produk</span>
       <KNSelect data-testid="spec-family-select" aria-label="Induk produk" className="field mt-1" searchable
         value={tid} onValueChange={chooseFamily} disabled={!!initial?.productId || listLoading}
         options={[{ value: "", label: "— pilih induk artikel (wajib sebelum ACC) —" }, ...families.map(t => ({ value: t.id, label: t.name }))]} />
     </div>
-    {loading && <p data-testid="spec-family-loading" role="status" className="text-xs text-blue-700">Memuat kombinasi induk…</p>}
-    {error && <div role="alert"><p data-testid="spec-family-error" className="text-sm text-red-700">{error}</p>
+    {loading && <p data-testid="spec-family-loading" role="status" className="text-fs-12 text-kn-action">Memuat kombinasi induk…</p>}
+    {error && <div role="alert"><p data-testid="spec-family-error" className="text-fs-13 text-kn-danger-text">{error}</p>
       <button type="button" data-testid="spec-family-retry" className="secondary-button mt-2" onClick={() => setRetry(n => n + 1)}>Coba lagi</button></div>}
-    {family && <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">{axes.map(a => <div key={a.key} className="text-xs font-semibold">
+    {family && <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">{axes.map(a => <div key={a.key} className="text-fs-12 font-semibold">
       <span data-testid={`spec-axis-label-${a.key}`}>{a.label}</span>
       <KNSelect data-testid={`spec-axis-${a.key}`} aria-label={a.label} className="field mt-1" value={choices[a.key] || ""}
         disabled={!!initial?.productId} options={optionList(a)} onValueChange={v => pick(a.key, v)} />
       {a.key === "color" && !initial?.productId && (
-        <button type="button" className="mt-1 text-[11px] font-bold text-[#0058CC]" data-testid="spec-axis-color-from-labdip"
+        <button type="button" className="mt-1 text-fs-12 font-bold text-kn-action" data-testid="spec-axis-color-from-labdip"
           onClick={() => setShowLabdip(s => !s)}>{showLabdip ? "Tutup" : "+ Warna baru dari labdip ACC"}</button>
       )}
     </div>)}</div>}
     {showLabdip && (
-      <div className="rounded border border-[#CBDFFF] bg-white p-2 text-[11px]" data-testid="spec-labdip-colors">
+      <div className="rounded border border-kn-divider bg-white p-2 text-fs-12" data-testid="spec-labdip-colors">
         {labdipColors === null ? "Memuat warna labdip ACC…" : !labdipColors.length ? "Belum ada warna dari labdip yang ACC." : (
           <div className="grid gap-1">
             {labdipColors.map(c => (
               <button key={c.color_id} type="button" data-testid={`spec-labdip-color-${c.color_id}`} onClick={() => pickLabdipColor(c)}
-                className="flex items-center gap-2 rounded px-1.5 py-1 text-left hover:bg-[#F2F7FF]">
-                <span className="inline-block h-3 w-3 rounded-full border border-[#D9D9DE]" style={{ background: c.hex || "#fff" }} />
-                <span className="font-mono">{c.code}</span> {c.name}{c.pantone_code ? ` · ${c.pantone_code}` : ""} <span className="text-[#8E8E93]">({c.sample_number})</span>
+                className="flex items-center gap-2 rounded px-1.5 py-1 text-left hover:bg-kn-action-soft">
+                <span className="inline-block h-3 w-3 rounded-full border border-kn-divider" style={{ background: c.hex || "#fff" }} />
+                <span>{c.code}</span> {c.name}{c.pantone_code ? ` · ${c.pantone_code}` : ""} <span className="text-kn-text-2">({c.sample_number})</span>
               </button>
             ))}
           </div>
@@ -185,21 +185,21 @@ export const SpecVariantFields = ({ initial, onChange, onInherit, mode = "create
       </div>
     )}
     {family && !initial?.productId && (takenTarget && isTaken(takenTarget) || allTaken) && (
-      <div className="rounded border border-[#F0D9A8] bg-[#FFF9EC] p-2 text-[11px] text-[#5C3B00]" data-testid="spec-variant-exits">
+      <div className="rounded bg-kn-warning-soft p-2 text-fs-12 text-kn-warning-text" data-testid="spec-variant-exits">
         {allTaken ? "Semua kombinasi induk ini sudah menjadi SKU." : `Kombinasi ini sudah menjadi SKU ${takenTarget.sku}.`} Jalan keluar:
         <div className="mt-1 flex flex-wrap gap-2">
           {takenTarget && isTaken(takenTarget) && (
-            <button type="button" className="secondary-button !h-7 !text-[11px]" data-testid="spec-exit-revalidate"
+            <button type="button" className="secondary-button !h-7 !text-fs-12" data-testid="spec-exit-revalidate"
               onClick={() => openRnd({ view: "rnd-revalidation", productId: takenTarget.id, product: takenTarget, productLabel: `${takenTarget.sku} — ${takenTarget.name}` })}>
               Uji ulang SKU {takenTarget.sku}
             </button>
           )}
           {(axes.some(a => a.key === "color")) && (
-            <button type="button" className="secondary-button !h-7 !text-[11px]" data-testid="spec-exit-new-color" onClick={() => setShowLabdip(true)}>
+            <button type="button" className="secondary-button !h-7 !text-fs-12" data-testid="spec-exit-new-color" onClick={() => setShowLabdip(true)}>
               Warna baru dari labdip
             </button>
           )}
-          <span className="self-center text-[10.5px]">atau tambah nilai sumbu di Produk &amp; Harga → Master Katalog (Ubah induk).</span>
+          <span className="self-center text-fs-12">atau tambah nilai sumbu di Produk &amp; Harga → Master Katalog (Ubah induk).</span>
         </div>
       </div>
     )}

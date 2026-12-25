@@ -1,5 +1,5 @@
 /**
- * RestockPanel (PS-21a) — status **pendingan** + aksi **Repeat/Restock 1 klik**.
+ * RestockPanel (PS-21a) — barang Pending pada satu pesanan + minta restock sekali klik.
  *
  * Masalah yang dijawab (KN_18 §A.3 PS-21): sales tahu barang tidak ready tetapi
  * harus pindah modul & mengetik ulang untuk minta pengadaan, dan status pendingan
@@ -11,29 +11,22 @@
  * Props: order, currentUser, onNavigate(view), onChanged()
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { PackagePlus, RefreshCw, Send, ShoppingCart, X } from "lucide-react";
+import { PackagePlus, RefreshCw } from "lucide-react";
+import Button, { IconButton } from "../../components/Button";
+import ErrorNotice from "../../components/ErrorNotice";
+import FormModal from "../../components/FormModal";
+import { Kotak, Pesan } from "../../components/Kotak";
+import OkNotice from "../../components/OkNotice";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import StatusBadge from "../../components/StatusBadge";
+import { statusMeta } from "../../utils/statusVocab";
+import { apiErrorText } from "../../utils/apiError";
 import axios, { API } from "../../services/apiClient";
 import { can } from "../../config/roles";
 import DecimalInput from "../../components/DecimalInput";
 import { parseDecimal, toDecimalText } from "../../utils/decimalInput";
-import { formatCurrency, formatQty, mulMoney, sumMoney } from "../../utils/formatters";
+import { formatCurrency, formatDateTime, formatQty, mulMoney, sumMoney } from "../../utils/formatters";
 
-const PR_TONE = {
-  draft: "pill-muted",
-  pending_approval: "pill-warning",
-  approved: "pill-success",
-  converted: "pill-info",
-  rejected: "pill-danger",
-  cancelled: "pill-muted",
-};
-const PR_LABEL = {
-  draft: "Draf",
-  pending_approval: "Menunggu persetujuan",
-  approved: "Disetujui",
-  converted: "Jadi PO",
-  rejected: "Ditolak",
-  cancelled: "Dibatalkan",
-};
 const BO_LABEL = {
   waiting_stock: "Menunggu barang",
   partial: "Terpenuhi sebagian",
@@ -70,7 +63,7 @@ export default function RestockPanel({ order, currentUser, onNavigate, onChanged
       const res = await axios.get(`${API}/sales-orders/${orderId}/restock-state`);
       setState(res.data || null);
     } catch (e) {
-      setError(e.response?.data?.detail || "Gagal memuat barang Pending & restock.");
+      setError(apiErrorText(e, "Barang Pending gagal dimuat."));
     } finally { setLoading(false); }
   }, [orderId]);
 
@@ -126,249 +119,116 @@ export default function RestockPanel({ order, currentUser, onNavigate, onChanged
       await load();
       if (onChanged) onChanged();
     } catch (e) {
-      setError(e.response?.data?.detail || "Permintaan restock gagal dibuat.");
+      setError(apiErrorText(e, "Permintaan restock gagal dibuat."));
     } finally { setBusy(false); }
   }
 
   if (!orderId) return null;
 
-  return (
-    <div data-testid="restock-panel" className="rounded-md border border-[#EFF0F2] overflow-hidden">
-      <div className="flex items-center justify-between gap-2 border-b border-[#EFF0F2] bg-[#FAFBFC] px-2.5 py-1.5">
-        <span className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-[#6B6B73]">
-          <PackagePlus size={12} /> Pending & Repeat/Restock
+  const labelPr = (st) => statusMeta(st, { domain: "purchase_requisition" }).label;
+  const pilih = (c, ubah) => setPicked((p) => ({ ...p, [c.product_id]: { on: false, qty: toDecimalText(c.suggest_qty || 0), ...p[c.product_id], ...ubah } }));
+  const KOLOM = [
+    { key: "barang", header: "Barang", mobile: "title", wrap: true, render: (c) => (
+      <label className="flex items-start gap-2 font-normal">
+        <input type="checkbox" data-testid={`restock-check-${c.product_id}`} className="mt-0.5" checked={Boolean(picked[c.product_id]?.on)} disabled={Boolean(c.open_pr_number)}
+          title={c.open_pr_number ? `Sudah ada permintaan terbuka ${c.open_pr_number}` : "Pilih untuk diminta"} onChange={(e) => pilih(c, { on: e.target.checked })} />
+        <span className="min-w-0">
+          <span className="font-semibold">{c.product_name || c.sku}</span>
+          <span className="block text-fs-12 text-kn-text-2">{c.sku}{c.est_price ? ` · perkiraan ${formatCurrency(c.est_price)}/${c.unit}` : ""}</span>
+          {c.open_pr_number && <span className="block text-fs-12 text-kn-danger-text">Sudah ada {c.open_pr_number} ({labelPr(c.open_pr_status)})</span>}
         </span>
-        <div className="flex items-center gap-1">
-          <button data-testid="restock-refresh" className="icon-button" onClick={load} aria-label="Muat ulang">
-            <RefreshCw size={12} />
-          </button>
-          {canRequest && (
-            <button data-testid="restock-open" className="primary-button !px-2 !py-1 !text-[10.5px]"
-              onClick={openModal} disabled={loading || candidates.length === 0}>
-              Minta Repeat/Restock
-            </button>
-          )}
-        </div>
-      </div>
+      </label>
+    ) },
+    { key: "stok", header: "Stok gudang", align: "right", render: (c) => `${formatQty(c.available_qty)} ${c.unit}` },
+    { key: "pending", header: "Pending", align: "right", render: (c) => `${formatQty(c.backorder_qty)} ${c.unit}` },
+    { key: "beli", header: "Jumlah dibeli", align: "right", mobileWrap: true, lebar: 170, render: (c) => (
+      <DecimalInput data-testid={`restock-qty-${c.product_id}`} aria-label={`Jumlah dibeli ${c.product_name || c.sku}`} className="field w-full" suffix={c.unit} min={0}
+        disabled={Boolean(c.open_pr_number) || !picked[c.product_id]?.on} value={picked[c.product_id]?.qty || ""} onChange={(v) => pilih(c, { on: true, qty: v })} />
+    ) },
+  ];
 
-      <div className="space-y-2 px-2.5 py-2">
-        {error && (
-          <div className="notice-bar danger" data-testid="restock-error">
-            <span>{error}</span><button onClick={() => setError("")}>×</button>
-          </div>
-        )}
-        {okMsg && (
-          <div className="notice-bar" data-testid="restock-success">
-            <span>{okMsg}</span><button onClick={() => setOkMsg("")}>×</button>
-          </div>
-        )}
-        {loading && <p data-testid="restock-loading" className="text-[11px] text-[#6B6B73]">Memuat…</p>}
-
-        {!loading && pendingan.length === 0 && (
-          <p data-testid="restock-no-pendingan" className="text-[11px] text-[#6B6B73]">
-            Tidak ada barang Pending pada pesanan ini. Anda tetap bisa meminta
-            <b> repeat/restock</b> bila pelanggan ingin pesan ulang.
-          </p>
-        )}
-
-        {pendingan.map((b) => {
-          const siap = Number(b.available_qty) > 0 && Number(b.backorder_qty) > 0;
-          return (
-            <div key={b.product_id} data-testid={`restock-pendingan-${b.product_id}`}
-              className="rounded border border-[#F5C9A6] bg-[#FFF7EF] px-2 py-1.5">
-              <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <span className="truncate text-[11px] font-semibold text-[#1C1C1E]">
-                  {b.product_name || b.sku}
-                </span>
-                <span className={`status-pill ${siap ? "pill-success" : "pill-warning"}`}>
-                  {siap ? "Stok tersedia — siap dialokasikan" : (BO_LABEL[b.status] || b.status)}
-                </span>
-              </div>
-              <div className="mt-0.5 flex flex-wrap gap-3 text-[10.5px] tabular-nums text-[#8C4A00]">
-                <span>Diminta {formatQty(b.requested_qty)}</span>
-                <span className="text-[#126E2C]">Ter-reservasi {formatQty(b.reserved_qty)}</span>
-                <span className="font-bold">Pendingan {formatQty(b.backorder_qty)}</span>
-                <span>Stok gudang {formatQty(b.available_qty)}</span>
-              </div>
-            </div>
-          );
-        })}
-
-        {riwayat.length > 0 && (
-          <div data-testid="restock-history" className="rounded border border-[#EFF0F2] bg-white">
-            <p className="border-b border-[#EFF0F2] px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-[#6B6B73]">
-              Riwayat Permintaan Pengadaan
-            </p>
-            <div className="divide-y divide-[#F2F3F5]">
-              {riwayat.slice().reverse().map((r, i) => {
-                const st = prMap[r.pr_number] || r.status;
-                return (
-                  <div key={r.pr_id || i} data-testid={`restock-history-${r.pr_number}`}
-                    className="px-2 py-1.5 text-[10.5px]">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {canOpenPR ? (
-                        <button className="font-mono text-[10.5px] font-semibold text-[#0058CC] underline decoration-dotted"
-                          data-testid={`restock-open-pr-${r.pr_number}`}
-                          onClick={() => onNavigate && onNavigate({ view: "purchase-requisitions" })}>
-                          {r.pr_number}
-                        </button>
-                      ) : (
-                        <span data-testid={`restock-pr-${r.pr_number}`}
-                          className="font-mono text-[10.5px] font-semibold text-[#1C1C1E]">
-                          {r.pr_number}
-                        </span>
-                      )}
-                      <span className={`status-pill ${PR_TONE[st] || "pill-muted"}`}>
-                        {PR_LABEL[st] || st}
-                      </span>
-                      <span className="ml-auto text-[#8E8E93]">
-                        {r.requested_at ? new Date(r.requested_at).toLocaleString("id-ID") : ""}
-                      </span>
-                    </div>
-                    <p className="mt-0.5 text-[#3C3C43]">
-                      {(r.items || []).map((it) => `${it.product_name} ${formatQty(it.quantity)} ${it.unit}`).join(" · ")}
-                      {" · est "}{formatCurrency(r.total_est_amount)}
-                      {r.requested_by ? ` · oleh ${r.requested_by}` : ""}
-                    </p>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {open && (
-        <div className="modal-overlay" data-testid="restock-modal">
-          <div className="modal-card wide">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <p className="modal-title">Minta Repeat/Restock — {state?.number}</p>
-                <p className="modal-subtitle">
-                  Sistem membuat <b>Permintaan Pembelian</b> (jalur PR → PO) dan memberi tahu
-                  MD/manager. Barang yang belum tersedia tetap tercatat sebagai Pending.
-                </p>
-              </div>
-              <button data-testid="restock-modal-close" className="icon-button"
-                onClick={() => setOpen(false)} aria-label="Tutup"><X size={15} /></button>
-            </div>
-
-            {error && (
-              <div className="notice-bar danger" data-testid="restock-modal-error">
-                <span>{error}</span><button onClick={() => setError("")}>×</button>
-              </div>
-            )}
-
-            {lockedRows.length > 0 && (
-              <div data-testid="restock-locked-note"
-                className="mt-2 rounded-md border border-[#FFE2B8] bg-[#FFF8EE] px-2.5 py-2 text-[10.5px] text-[#8C4A00]">
-                <b>{lockedRows.length} produk terkunci</b> karena sudah punya permintaan pengadaan
-                terbuka:{" "}
-                {lockedRows.map((c) => `${c.product_name || c.sku} (${c.open_pr_number})`).join(", ")}.
-                {" "}Selesaikan atau batalkan PR tersebut dulu agar tidak dobel.
-              </div>
-            )}
-            {allLocked && (
-              <div data-testid="restock-all-locked" className="notice-bar mt-2">
-                <span>
-                  Semua produk pada pesanan ini sudah diminta. Buka layar <b>Permintaan Pembelian</b>
-                  {" "}untuk memantau atau membatalkan permintaan yang masih terbuka.
-                </span>
-              </div>
-            )}
-
-            <div className="mt-2 overflow-hidden rounded-md border border-[#EFF0F2]">
-              <div className="grid grid-cols-[32px_1fr_110px_110px_150px] gap-2 border-b border-[#EFF0F2] bg-[#FAFBFC] px-2.5 py-1.5 text-[9.5px] font-bold uppercase tracking-wide text-[#6B6B73]">
-                <span />
-                <span>Produk</span>
-                <span className="text-right">Stok gudang</span>
-                <span className="text-right">Pending</span>
-                <span className="text-right">Qty dibeli</span>
-              </div>
-              {candidates.map((c) => {
-                const row = picked[c.product_id] || { on: false, qty: "" };
-                const locked = Boolean(c.open_pr_number);
-                return (
-                  <div key={c.product_id} data-testid={`restock-row-${c.product_id}`}
-                    className={`grid grid-cols-[32px_1fr_110px_110px_150px] items-center gap-2 border-b border-[#F2F3F5] px-2.5 py-2 last:border-0 ${locked ? "bg-[#FCFCFD]" : ""}`}>
-                    <input type="checkbox" data-testid={`restock-check-${c.product_id}`}
-                      className="h-3.5 w-3.5"
-                      title={locked
-                        ? `Sudah ada permintaan terbuka ${c.open_pr_number}`
-                        : "Pilih untuk diminta"}
-                      checked={Boolean(row.on)} disabled={locked}
-                      onChange={(e) => setPicked((p) => ({
-                        ...p,
-                        [c.product_id]: {
-                          qty: p[c.product_id]?.qty || toDecimalText(c.suggest_qty || 0),
-                          on: e.target.checked,
-                        },
-                      }))} />
-                    <div className="min-w-0">
-                      <p className="truncate text-[11.5px] font-semibold text-[#1C1C1E]">
-                        {c.product_name || c.sku}
-                      </p>
-                      <p className="truncate text-[10px] text-[#8E8E93]">
-                        {c.sku}{c.est_price ? ` · est ${formatCurrency(c.est_price)}/${c.unit}` : ""}
-                      </p>
-                      {locked && (
-                        <p className="mt-0.5 text-[10px] font-semibold text-[#B23B14]">
-                          sudah ada {c.open_pr_number} ({PR_LABEL[c.open_pr_status] || c.open_pr_status})
-                        </p>
-                      )}
-                    </div>
-                    <span className="text-right text-[11px] tabular-nums text-[#126E2C]">
-                      {formatQty(c.available_qty)} {c.unit}
-                    </span>
-                    <span className="text-right text-[11px] tabular-nums font-semibold text-[#B23B14]">
-                      {formatQty(c.backorder_qty)} {c.unit}
-                    </span>
-                    <DecimalInput data-testid={`restock-qty-${c.product_id}`}
-                      className="field !py-1 !text-[11px]" suffix={c.unit}
-                      disabled={locked || !row.on} min={0}
-                      value={row.qty}
-                      onChange={(v) => setPicked((p) => ({
-                        ...p, [c.product_id]: { on: true, qty: v },
-                      }))} />
-                  </div>
-                );
-              })}
-              {candidates.length === 0 && (
-                <p data-testid="restock-no-candidate" className="px-2 py-2 text-[11px] text-[#6B6B73]">
-                  Tidak ada produk yang bisa diminta dari pesanan ini.
-                </p>
-              )}
-            </div>
-
-            <div className="mt-2 grid gap-2">
-              <input data-testid="restock-reason" className="field"
-                placeholder="Alasan / catatan untuk MD (opsional) — mis. pelanggan minta repeat 2 roll"
-                value={reason} onChange={(e) => setReason(e.target.value)} />
-              <p className="text-[10.5px] text-[#6B6B73]">
-                {chosen.length} item dipilih · estimasi nilai <b>{formatCurrency(estimasi)}</b>
-                {" "}· PR akan langsung diajukan sesuai matriks persetujuan.
-              </p>
-            </div>
-
-            <div className="modal-actions">
-              <button className="btn-secondary" onClick={() => setOpen(false)}>Batal</button>
-              <button data-testid="restock-submit" className="primary-button"
-                disabled={busy || chosen.length === 0} onClick={submit}>
-                {busy ? "Mengirim…" : (
-                  <span className="flex items-center gap-1"><Send size={12} /> Buat PR & beri tahu MD</span>
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {!canRequest && !loading && (
-        <p data-testid="restock-readonly" className="border-t border-[#EFF0F2] bg-[#FAFBFC] px-2.5 py-1.5 text-[10.5px] text-[#6B6B73]">
-          <ShoppingCart size={11} className="mr-1 inline" />
-          Hanya sales/manager/admin yang dapat membuat permintaan repeat/restock.
+  return (
+    <Kotak testId="restock-panel" ikon={PackagePlus} judul="Pending dan restock"
+      kanan={<span className="flex items-center gap-1">
+        <IconButton icon={RefreshCw} label="Muat ulang barang Pending" kecil testId="restock-refresh" onClick={load} />
+        {canRequest && <Button kecil testId="restock-open" onClick={openModal} disabled={loading || candidates.length === 0}>Minta restock</Button>}
+      </span>}>
+      {!open && <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="restock-error" />}
+      <OkNotice message={okMsg} onDismiss={() => setOkMsg("")} testId="restock-success" />
+      {loading && <Pesan testId="restock-loading">Memuat barang Pending…</Pesan>}
+      {!loading && pendingan.length === 0 && (
+        <p data-testid="restock-no-pendingan" className="text-fs-13 text-kn-text-2">
+          Tidak ada barang Pending pada pesanan ini. Restock tetap bisa diminta bila pelanggan ingin pesan ulang.
         </p>
       )}
-    </div>
+      {pendingan.length > 0 && (
+        <ResponsiveTable testId="restock-pendingan" rows={pendingan} rowKey="product_id" rowTestId={(b) => `restock-pendingan-${b.product_id}`} what="barang" columns={[
+          { key: "nama", header: "Barang", mobile: "title", lebar: 230, render: (b) => b.product_name || b.sku },
+          { key: "minta", header: "Dipesan", align: "right", render: (b) => formatQty(b.requested_qty) },
+          { key: "tahan", header: "Ditahan", align: "right", render: (b) => formatQty(b.reserved_qty) },
+          { key: "kurang", header: "Pending", align: "right", render: (b) => <span className="text-kn-warning-text">{formatQty(b.backorder_qty)}</span> },
+          { key: "stok", header: "Stok gudang", align: "right", render: (b) => formatQty(b.available_qty) },
+          { key: "keadaan", header: "Keadaan", mobile: "badge", render: (b) => (Number(b.available_qty) > 0 && Number(b.backorder_qty) > 0
+            ? <StatusBadge status="available" label="Stok tersedia" title="Stok sudah ada dan siap dialokasikan" />
+            : <StatusBadge status={b.status} tone={b.status === "fulfilled" ? "success" : "warning"} label={BO_LABEL[b.status] || "Menunggu barang"} />) },
+        ]} />
+      )}
+
+      {riwayat.length > 0 && (
+        <div data-testid="restock-history" className="mt-3 border-t border-kn-divider pt-2.5">
+          <p className="text-fs-13 font-semibold">Riwayat permintaan pembelian</p>
+          <div className="divide-y divide-kn-divider">
+            {riwayat.slice().reverse().map((r, i) => (
+              <div key={r.pr_id || i} data-testid={`restock-history-${r.pr_number}`} className="py-1.5 text-fs-13">
+                <div className="flex flex-wrap items-center gap-2">
+                  {canOpenPR ? (
+                    <button type="button" className="link-button !px-0" data-testid={`restock-open-pr-${r.pr_number}`}
+                      onClick={() => onNavigate && onNavigate({ view: "purchase-requisitions" })}>{r.pr_number}</button>
+                  ) : <b data-testid={`restock-pr-${r.pr_number}`}>{r.pr_number}</b>}
+                  <StatusBadge domain="purchase_requisition" status={prMap[r.pr_number] || r.status} />
+                  <span className="ml-auto text-fs-12 text-kn-text-2">{r.requested_at ? formatDateTime(r.requested_at) : ""}</span>
+                </div>
+                <p className="text-fs-12 text-kn-text-2">
+                  {(r.items || []).map((it) => `${it.product_name} ${formatQty(it.quantity)} ${it.unit}`).join(", ")}
+                  {" · perkiraan "}{formatCurrency(r.total_est_amount)}
+                  {r.requested_by ? ` · oleh ${r.requested_by}` : ""}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {!canRequest && !loading && (
+        <p data-testid="restock-readonly" className="mt-2 text-fs-12 text-kn-text-2">Permintaan restock dibuat pemegang akses mengubah pesanan.</p>
+      )}
+
+      <FormModal open={open} onClose={() => setOpen(false)} size="lg" testId="restock-modal" icon={PackagePlus}
+        title={`Minta restock untuk ${state?.number || order.number}`}
+        subtitle="Menjadi Permintaan Pembelian dan diberitahukan ke MD. Barang yang belum tersedia tetap tercatat sebagai Pending."
+        onSubmit={submit} submitLabel="Buat permintaan pembelian" submitTestId="restock-submit" busy={busy} error={error} submitDisabled={chosen.length === 0}>
+        <div className="grid gap-3 text-fs-13">
+          {lockedRows.length > 0 && (
+            <div data-testid="restock-locked-note" className="notice-bar warning !mb-0">
+              <span><b>{lockedRows.length} barang terkunci</b> karena sudah punya permintaan pembelian terbuka:{" "}
+                {lockedRows.map((c) => `${c.product_name || c.sku} (${c.open_pr_number})`).join(", ")}.
+                {" "}Selesaikan atau batalkan permintaan itu dulu supaya tidak dobel.</span>
+            </div>
+          )}
+          {allLocked && (
+            <div data-testid="restock-all-locked" className="notice-bar info !mb-0">
+              <span>Semua barang pesanan ini sudah diminta. Buka layar <b>Permintaan Pembelian</b> untuk memantau atau membatalkannya.</span>
+            </div>
+          )}
+          <ResponsiveTable testId="restock-barang" columns={KOLOM} rows={candidates} rowKey="product_id" rowTestId={(c) => `restock-row-${c.product_id}`} what="barang"
+            empty={<span data-testid="restock-no-candidate">Tidak ada barang yang bisa diminta dari pesanan ini.</span>} />
+          <label className="grid gap-1.5">
+            <span className="field-label !mb-0">Catatan untuk MD (boleh kosong)</span>
+            <input data-testid="restock-reason" className="field" placeholder="Contoh: pelanggan minta pesan ulang 2 roll"
+              value={reason} onChange={(e) => setReason(e.target.value)} />
+          </label>
+          <p className="text-kn-text-2">{chosen.length} barang dipilih, perkiraan nilai <b className="text-kn-text">{formatCurrency(estimasi)}</b>. Langsung diajukan sesuai aturan persetujuan.</p>
+        </div>
+      </FormModal>
+    </Kotak>
   );
 }

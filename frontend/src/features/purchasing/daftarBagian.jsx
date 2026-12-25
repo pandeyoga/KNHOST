@@ -17,13 +17,8 @@ export const Isian = ({ label, children, className = "" }) => (
   <label className={`block min-w-0 ${className}`}><span className="field-label">{label}</span>{children}</label>
 );
 
-/** Satu bagian berjudul di jendela rincian; `kanan` = keterangan atau tombol kecil di ujung judulnya. */
-export const Bagian = ({ judul, kanan, children, testId, className = "" }) => (
-  <section data-testid={testId} className={className}>
-    <div className="mb-1.5 flex items-center justify-between gap-3"><h4 className="text-fs-14 font-semibold">{judul}</h4>{kanan}</div>
-    {children}
-  </section>
-);
+/** Satu bagian berjudul di jendela rincian (komponen bersama). */
+export { Bagian } from "../../components/Kotak";
 
 /** Daftar "keterangan : nilai" di jendela rincian; dua kolom di komputer, satu di HP. Isi: [[label, nilai], …]. */
 export function DaftarNilai({ isi, kolom = 2, testId }) {

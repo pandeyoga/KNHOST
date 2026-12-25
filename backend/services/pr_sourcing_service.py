@@ -901,7 +901,9 @@ async def _ubah_terkunci(pr_id: str, ubah: Callable[[Dict[str, Any]], Optional[D
     """G6-A — ubah catatan realisasi satu PR di bawah kunci yang sama dengan pembuatan PO/order makloon, supaya keduanya
     tidak saling menimpa. `ubah(pr)` mengembalikan isian tambahan untuk disimpan, atau None bila tidak ada yang berubah."""
     from services import atomic_claim as _saga
-    pr = await _saga.claim_tunggu("purchase_requisitions", pr_id, "pr_sesuaikan_realisasi", actor=actor_name)
+    # G7-T — selagi terkunci belum ada tulisan lain, jadi kunci yang tertinggal proses mati boleh diambil alih siapa pun.
+    pr = await _saga.ambil_alih("purchase_requisitions", pr_id, "pr_sesuaikan_realisasi") or await _saga.claim_tunggu(
+        "purchase_requisitions", pr_id, "pr_sesuaikan_realisasi", actor=actor_name, niat={})
     token = pr.pop(_saga.LOCK)["token"]
     try:
         ensure_line_shape(pr)
@@ -917,9 +919,24 @@ async def _ubah_terkunci(pr_id: str, ubah: Callable[[Dict[str, Any]], Optional[D
         raise
 
 
+async def lanjutkan_penyesuaian(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
+    """G7-T — penyesuaian yang prosesnya mati: kuncinya dilepas, lalu catatannya disamakan dengan dokumennya."""
+    from services import atomic_claim as _saga
+    from services import niat as _niat
+    lk = await _niat.ambil_kunci("purchase_requisitions", doc, "pr_sesuaikan_realisasi")
+    await _saga.release("purchase_requisitions", doc["id"], lk[_saga.LOCK]["token"])
+    return await segarkan_realisasi(doc["id"])
+
+
 async def _sesudah_berubah(pr: Dict[str, Any], po_id: str, catatan: str, actor_name: str) -> None:
     from services import special_order_fulfillment as _ful
     await _ful.samakan_dokumen_po(pr, po_id, catatan, actor_name)
+
+
+async def samakan_catatan_pesanan(po: Dict[str, Any], *, actor_name: str = "Sistem", event: str = "berubah") -> None:
+    """G7-T3 — PR-nya sudah sama tetapi prosesnya mati sebelum pesanan khususnya ikut. Yang sudah sama tidak disentuh."""
+    for pr in await db.purchase_requisitions.find({"items.realizations.ref_id": po["id"]}, {"_id": 0}).to_list(100) if po.get("special_order_ids") else []:
+        await _sesudah_berubah(pr, po["id"], f"{po.get('po_number') or 'PO'} {event}", actor_name)
 
 
 async def release_po_realizations(po_id: str, *, actor_name: str = "Sistem", reason: str = "",
@@ -1077,7 +1094,7 @@ async def _samakan(po_id: str, actor: str, alasan: str) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     try:
         for pr_id in sorted(p["id"] for p in prs):
-            got = await _saga.claim_tunggu("purchase_requisitions", pr_id, "pr_sesuaikan_realisasi", actor=actor)
+            got = await _saga.claim_tunggu("purchase_requisitions", pr_id, "pr_sesuaikan_realisasi", actor=actor, niat={})
             kunci[pr_id] = got[_saga.LOCK]["token"]
         po, prs, berlaku = await baca()   # dibaca ulang sesudah terkunci: PO dan PR bisa sudah berubah lagi
         ubah = _bagi(prs, po, berlaku, actor) if po else {}

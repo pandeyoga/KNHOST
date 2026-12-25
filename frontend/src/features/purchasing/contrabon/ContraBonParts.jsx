@@ -3,7 +3,9 @@
  * ramping): total, daftar faktur + selisih 3-way, potongan, keputusan, pembayaran,
  * penerimaan barang terkait, dan jejak waktu.
  */
-import { Scissors, Trash2, Scale, Banknote, History, PackageCheck, AlertTriangle, Undo2, Ban } from "lucide-react";
+import Button from "../../../components/Button";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import { Scissors, Trash2, Banknote, History, PackageCheck, AlertTriangle, Undo2, Ban } from "lucide-react";
 import { formatCurrency } from "../../../utils/formatters";
 import { docStatusLabel } from "../../../utils/docStatus";
 import DocLink from "../../documents/preview/DocLink";   // Meja gelombang 2 — nomor faktur membuka rincian barang
@@ -64,86 +66,32 @@ export function BillsSection({ cb, canDecide, onDecide, perms }) {
       <p className="mb-1 text-fs-12 font-bold text-kn-text-2">
         Faktur yang ditukar ({(cb.bills || []).length})
       </p>
-      <div className="overflow-hidden rounded-lg border border-kn-divider">
-        <table className="w-full text-fs-12">
-          <thead className="bg-kn-neutral-soft">
-            <tr className="text-left text-fs-12 text-kn-text-2">
-              <th className="px-2 py-1.5">Tagihan</th>
-              <th className="px-2 py-1.5">PO</th>
-              <th className="px-2 py-1.5">Jatuh tempo</th>
-              <th className="px-2 py-1.5 text-right">Ditarik</th>
-              <th className="px-2 py-1.5">3-way match</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(cb.bills || []).map((b) => {
-              const exc = (b.match || {}).exceptions || [];
-              return (
-                <tr key={b.bill_id} className="border-t border-kn-divider align-top"
-                  data-testid={`cb-bill-${b.bill_id}`}>
-                  <td className="px-2 py-1.5">
-                    <p className="font-bold">
-                      <DocLink docType="vendor_bill" docId={b.bill_id} number={b.bill_number} entityId={cb.entity_id} perms={perms}
-                        testId={`cb-bill-doc-${b.bill_id}`} />
-                    </p>
-                    <p className="text-fs-12 text-kn-text-2">
-                      faktur supplier {b.supplier_invoice_no || "—"}
-                    </p>
-                    {Number(b.claim_deduction_info) > 0 && (
-                      <p className="text-fs-12 text-kn-warning-text">
-                        potongan makloon {formatCurrency(b.claim_deduction_info)} sudah menempel
-                      </p>
-                    )}
-                  </td>
-                  <td className="px-2 py-1.5">{b.po_number || "—"}</td>
-                  <td className="px-2 py-1.5">{fmtDate(b.due_date)}</td>
-                  <td className="px-2 py-1.5 text-right tabular-nums">
-                    <p className="font-semibold">{formatCurrency(b.applied_amount)}</p>
-                    <p className="text-fs-12 text-kn-text-2">
-                      dari {formatCurrency(b.grand_total)}
-                    </p>
-                  </td>
-                  <td className="px-2 py-1.5">
-                    {exc.length === 0
-                      ? (
-                        <span className="rounded bg-kn-neutral-soft px-1.5 py-0.5 text-fs-12 font-bold text-kn-success-text">
-                          cocok
-                        </span>
-                      )
-                      : (
-                        <div className="space-y-1">
-                          {exc.map((e) => (
-                            <div key={e.key}
-                              className={`rounded border px-1.5 py-1 ${decided.has(e.key)
-                                ? "border-kn-divider bg-kn-neutral-soft" : "border-kn-divider bg-kn-neutral-soft"}`}
-                              data-testid={`cb-exception-${e.key}`}>
-                              <p className="text-fs-12 font-bold text-kn-warning-text">
-                                {EXCEPTION_TYPE_LABEL[e.type] || "Selisih"}
-                              </p>
-                              <p className="text-fs-12 text-kn-text">{e.detail}</p>
-                              {decided.has(e.key)
-                                ? (
-                                  <p className="text-fs-12 font-semibold text-kn-success-text">
-                                    sudah diputus
-                                  </p>
-                                )
-                                : canDecide && (
-                                  <button className="link-button" onClick={() => onDecide(e)}
-                                    data-testid={`cb-decide-${e.key}`}>
-                                    <Scale size={10} /> Putuskan selisih
-                                  </button>
-                                )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      <ResponsiveTable testId="cb-bills" rowKey="bill_id" what="tagihan" rows={cb.bills || []} rowTestId={(b) => `cb-bill-${b.bill_id}`} columns={[
+        { key: "bill_number", header: "Tagihan", wrap: true, render: (b) => (
+          <>
+            <DocLink docType="vendor_bill" docId={b.bill_id} number={b.bill_number} entityId={cb.entity_id} perms={perms} testId={`cb-bill-doc-${b.bill_id}`} />
+            <span className="block text-fs-12 text-kn-text-2">Faktur pemasok {b.supplier_invoice_no || "belum diisi"}</span>
+            {Number(b.claim_deduction_info) > 0 && <span className="block text-fs-12 text-kn-warning-text">Sudah termasuk potongan makloon {formatCurrency(b.claim_deduction_info)}</span>}
+          </>
+        ) },
+        { key: "po_number", header: "PO" },
+        { key: "due_date", header: "Jatuh tempo", render: (b) => fmtDate(b.due_date) },
+        { key: "applied_amount", header: "Ditarik", align: "right", mobile: "amount", render: (b) => (
+          <>{formatCurrency(b.applied_amount)}<span className="block text-fs-12 font-normal text-kn-text-2">dari {formatCurrency(b.grand_total)}</span></>
+        ) },
+        { key: "match", header: "Cocok dengan PO dan barang", wrap: true, mobileWrap: true, render: (b) => {
+          const exc = (b.match || {}).exceptions || [];
+          if (exc.length === 0) return <span className="text-kn-success-text">Cocok</span>;
+          return exc.map((e) => (
+            <div key={e.key} className="py-0.5" data-testid={`cb-exception-${e.key}`}>
+              <b className="text-kn-warning-text">{EXCEPTION_TYPE_LABEL[e.type] || "Selisih"}</b>
+              <span className="block">{e.detail}</span>
+              {decided.has(e.key) ? <span className="block text-kn-success-text">Sudah diputus</span>
+                : canDecide && <Button kecil onClick={() => onDecide(e)} testId={`cb-decide-${e.key}`}>Putuskan selisih</Button>}
+            </div>
+          ));
+        } },
+      ]} />
     </div>
   );
 }

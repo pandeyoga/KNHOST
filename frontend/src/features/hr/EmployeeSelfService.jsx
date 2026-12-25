@@ -166,22 +166,22 @@ export default function EmployeeSelfService({ currentUser }) {
       <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="ess-error" />
 
       {loading ? (
-        <div className="section-card"><p className="py-12 text-center text-fs-13 text-kn-text-2" data-testid="ess-loading">Memuat profil…</p></div>
+        <p className="py-12 text-center text-fs-13 text-kn-text-2" data-testid="ess-loading">Memuat profil…</p>
       ) : unlinked ? (
         <EmptyState testId="ess-unlinked" title="Akun ini belum ditautkan ke data karyawan." text="Minta Admin menautkannya di Akun & Akses." />
       ) : notFound ? (
         <EmptyState testId="ess-empty" title="Profil karyawan belum tersedia untuk akun Anda." text="Minta HRD menautkan akun Anda ke data karyawan." />
       ) : emp && (
         <>
-          <section className="section-card" data-testid="ess-profile-card">
-            <div className="section-body flex items-center gap-3">
+          <section data-testid="ess-profile-card">
+            <div className="flex items-center gap-3">
               <div aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-kn-action-soft text-fs-16 font-bold text-kn-action">
                 {(emp.name || "?").charAt(0).toUpperCase()}
               </div>
               <div className="min-w-0">
                 <h2 className="truncate text-fs-16 font-bold" data-testid="ess-name">{emp.name}</h2>
                 <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-fs-13 text-kn-text-2">
-                  <span>{[emp.code, emp.position_name].filter(Boolean).join(" · ")}</span>
+                  <span>{[emp.code, emp.position_name].filter(Boolean).join(", ")}</span>
                   <EntityBadge entityId={emp.entity_id} />
                 </p>
               </div>

@@ -34,7 +34,7 @@ test("status nota seragam: empat label + ikon; `offset` lama dibaca Selesai", as
     const { host, root } = await mount(<NoteStatusPill note={{ id: "n1", status }} />);
     const pill = q(host, "note-status-n1");
     expect(teks(pill)).toBe(label);
-    expect(pill.className).toMatch(/status-pill/);
+    expect(pill.className).toMatch(/kn-badge/);
     expect(pill.querySelector("svg")).not.toBeNull();   // ikon + teks + warna, bukan warna saja
     await act(async () => { root.unmount(); });
   }
@@ -71,11 +71,11 @@ test("rincian pesanan: Tagihan tambahan berkolom Nota Debit · Keterangan · Nil
   expect(billingTotal({ grand_total: 750000 })).toBe(750000);
   const { host, root } = await mount(<OrderExtraBilling order={SO} />);
   const kepala = [...host.querySelectorAll("thead th")].map(teks);
-  expect(kepala).toEqual(["Nota Debit", "Keterangan", "Nilai", "Jatuh tempo"]);
+  expect(kepala).toEqual(["Nota debit", "Keterangan", "Nilai", "Jatuh tempo"]);
   expect([...q(host, "order-extra-billing-row-dn1").querySelectorAll("td")].map(teks)).toEqual(
     ["KSC/DN-00001", "Koreksi harga", "Rp 100.000", "14/12/2026"]);
   expect(teks(q(host, "order-extra-billing-total"))).toBe("Total tagihan Rp 1.100.000");
-  expect(host.querySelector("table").className).toMatch(/data-table head-wrap/);
+  expect(host.querySelector("table").className).toMatch(/data-table/);
   await act(async () => { root.unmount(); });
   const m = await mount(<OrderExtraBilling order={{ id: "so2", grand_total: 1000000 }} />);
   expect(q(m.host, "order-extra-billing")).toBeNull();   // tanpa tagihan tambahan → bagian tidak tampil

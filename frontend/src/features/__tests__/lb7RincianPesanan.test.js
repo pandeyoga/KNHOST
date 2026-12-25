@@ -270,11 +270,11 @@ describe("Lapor bayar — daftar laporan", () => {
     expect(body).toEqual({ reason: "Salah rekening" });
   });
 
-  test("tanpa bukti: 'Bukti belum terunggah — unggah ulang' → unggah ulang ke laporan yang sama", async () => {
+  test("tanpa bukti: 'Bukti belum terunggah, unggah ulang' → unggah ulang ke laporan yang sama", async () => {
     axios.post.mockResolvedValue({ data: REPORT });
     const onChanged = jest.fn();
     const { host } = await mountList([UP], { canCreate: true, canDecide: true, onChanged });
-    expect(q("pay-report-lb1-noproof", host).textContent).toMatch(/Bukti belum terunggah — unggah ulang/);
+    expect(q("pay-report-lb1-noproof", host).textContent).toMatch(/Bukti belum terunggah, unggah ulang/);
     const input = q("pay-report-lb1-retry-file", host);
     await act(async () => {
       Object.defineProperty(input, "files", { value: [file()], configurable: true });
@@ -292,13 +292,13 @@ describe("R18-b — laporan macet di 'memproses'", () => {
   const mountList = (reports, props = {}) => mount(
     <PayReportList reports={reports} canDecide={false} canCreate={false} onChanged={() => {}} {...props} />);
 
-  test("pemutus: 'Macet sejak … — ulangi Terima / Tolak' + tombol Ulangi Terima & Tolak; keduanya mengirim ke server", async () => {
+  test("pemutus: 'Macet sejak …, ulangi Terima / Tolak' + tombol Ulangi Terima & Tolak; keduanya mengirim ke server", async () => {
     askConfirm.mockResolvedValue(true);
     axios.post.mockResolvedValue({ data: { report: { ...MACET, status: "diterima" }, receipt_number: "AR-9", released: true, waiting_bank: false } });
     const onChanged = jest.fn();
     const { host } = await mountList([MACET], { canDecide: true, onChanged });
     const note = q("pay-report-lb1-stale", host);
-    expect(note.textContent).toMatch(/Macet sejak 25 Nov 2026,? 10[.:]05 WIB \(Finance X\) — ulangi Terima \/ Tolak/);
+    expect(note.textContent).toMatch(/Macet sejak 25 Nov 2026,? 10[.:]05 WIB \(Finance X\), ulangi Terima \/ Tolak/);
     expect(q("pay-report-lb1-status", host).textContent).toMatch(/Macet/);
     expect(q("pay-report-lb1-terima", host).textContent).toMatch(/Ulangi Terima/);
     await act(async () => { q("pay-report-lb1-terima", host).click(); });

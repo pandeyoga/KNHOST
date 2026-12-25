@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import EmptyState from "../../components/EmptyState";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import { PackageX } from "lucide-react";
 import FormModal from "../../components/FormModal";
 import axios, { API } from "../../services/apiClient";
@@ -50,32 +52,27 @@ export default function CloseRemainingDialog({ order, onClose, onDone }) {
       submitLabel={perluSetuju ? "Ajukan tutup sisa" : "Ya, Tutup Sisa"} cancelLabel="Kembali"
       submitTestId="close-remaining-confirm" cancelTestId="close-remaining-back"
       submitDisabled={memuat || terhalang || !p || reason.trim().length < 5}>
-      {memuat && <p className="mt-2 text-[11px] text-[#8E8E93]" data-testid="close-remaining-loading">Memeriksa pesanan…</p>}
+      {memuat && <EmptyState compact kind="loading" title="Memeriksa pesanan…" testId="close-remaining-loading" />}
         {terhalang && (
           <div className="notice-bar danger mt-2" data-testid="close-remaining-blockers">
-            <span>Sisa belum bisa ditutup:</span>
-            <ul className="mt-1 list-disc pl-4">{(p.blockers || []).map((b, i) => <li key={i}>{b}</li>)}</ul>
+            <div className="min-w-0">
+              <p>Sisa belum bisa ditutup:</p>
+              <ul className="mt-1 list-disc pl-4">{(p.blockers || []).map((b, i) => <li key={i}>{b}</li>)}</ul>
+            </div>
           </div>
         )}
         {p && !terhalang && (
           <div className="mt-2 space-y-2">
-            <table className="w-full text-[11px]" data-testid="close-remaining-lines">
-              <thead><tr className="text-left text-[#8E8E93]"><th>Barang</th><th className="text-right">Dipesan → terkirim</th></tr></thead>
-              <tbody>
-                {(p.lines || []).map((l, i) => (
-                  <tr key={l.product_id || i} className="border-t border-[#EFF0F2]">
-                    <td className="py-1">{l.product_name}</td>
-                    <td className="py-1 text-right">{formatQty(l.qty_ordered)} → {formatQty(l.qty_shipped)} {l.unit}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <p className="text-[12px]" data-testid="close-remaining-total">
-              Nilai pesanan: <b>{formatCurrency(p.grand_total_before)}</b> → <b>{formatCurrency(p.grand_total_after)}</b>
-              {" "}(sisa dibatalkan {formatCurrency(p.remaining_value)})
+            <ResponsiveTable testId="close-remaining-lines" rows={p.lines || []} rowKey={(l, i) => l.product_id || i} what="barang" columns={[
+              { key: "barang", header: "Barang", mobile: "title", render: (l) => l.product_name },
+              { key: "pesan", header: "Dipesan", align: "right", render: (l) => `${formatQty(l.qty_ordered)} ${l.unit}` },
+              { key: "kirim", header: "Terkirim", align: "right", render: (l) => `${formatQty(l.qty_shipped)} ${l.unit}` },
+            ]} />
+            <p className="text-fs-14" data-testid="close-remaining-total">
+              Nilai pesanan dari <b>{formatCurrency(p.grand_total_before)}</b> menjadi <b>{formatCurrency(p.grand_total_after)}</b>, sisa dibatalkan {formatCurrency(p.remaining_value)}.
             </p>
             {titip > 0 && (
-              <p className="text-[12px] text-[#9A5B00]" data-testid="close-remaining-deposit">
+              <p className="text-fs-14 text-kn-warning-text" data-testid="close-remaining-deposit">
                 {formatCurrency(titip)} dari pembayaran jadi titipan pelanggan.
               </p>
             )}
@@ -87,7 +84,7 @@ export default function CloseRemainingDialog({ order, onClose, onDone }) {
           </div>
         )}
         {error && <div className="notice-bar danger mt-2" data-testid="close-remaining-error"><span>{error}</span></div>}
-        <textarea data-testid="close-remaining-reason" className="field mt-3 w-full" rows={3} placeholder="Alasan tutup sisa (wajib, min. 5 karakter)"
+        <textarea data-testid="close-remaining-reason" className="field mt-3 w-full" rows={3} placeholder="Alasan tutup sisa (wajib, paling sedikit 5 huruf)"
           value={reason} onChange={(e) => setReason(e.target.value)} />
     </FormModal>
   );

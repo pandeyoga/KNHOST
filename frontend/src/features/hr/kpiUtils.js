@@ -20,18 +20,18 @@ export const curMonth = () => todayWib().slice(0, 7);
 // Kelas warna teks berdasar skor (0–150).
 export function scoreCls(s) {
   const v = Number(s) || 0;
-  if (v >= 100) return "text-[#1F7A45]"; // hijau — tercapai
-  if (v >= 80) return "text-[#0058CC]";  // biru — baik
-  if (v >= 60) return "text-[#B7791F]";  // kuning — cukup
-  return "text-[#C0341D]";               // merah — kurang
+  if (v >= 100) return "text-kn-success-text"; // hijau — tercapai
+  if (v >= 80) return "text-kn-action";  // biru — baik
+  if (v >= 60) return "text-kn-warning-text";  // kuning — cukup
+  return "text-kn-danger-text";               // merah — kurang
 }
 
 export function scoreBadge(s) {
   const v = Number(s) || 0;
-  if (v >= 100) return { cls: "bg-[#E7F5EC] text-[#1F7A45]", label: "Tercapai" };
-  if (v >= 80) return { cls: "bg-[#E7F0FF] text-[#0058CC]", label: "Baik" };
-  if (v >= 60) return { cls: "bg-[#FBF3E2] text-[#B7791F]", label: "Cukup" };
-  return { cls: "bg-[#FBEAE7] text-[#C0341D]", label: "Kurang" };
+  if (v >= 100) return { tone: "success", icon: "check", label: "Tercapai" };
+  if (v >= 80) return { tone: "info", icon: "dot", label: "Baik" };
+  if (v >= 60) return { tone: "warning", icon: "alert", label: "Cukup" };
+  return { tone: "danger", icon: "alert", label: "Kurang" };
 }
 
 // Rekap rata-rata skor tertimbang (G3 D4-KPI-WEIGHT-01): bobot kosong = 1, bobot 0 tetap 0

@@ -116,7 +116,7 @@ async def test_G5D_T5_U5_artikel_tanpa_rute(klien, kepala_admin, rantai):
     d = rantai
     r = await klien.get("/api/makloon-perkiraan", headers=kepala_admin, params={"product_id": d["g2"]})
     assert r.status_code == 200, r.text
-    assert r.json()["ready"] is False and "rute utama" in r.json()["reason"]
+    assert r.json()["ready"] is False and "belum punya rute" in r.json()["reason"]
 
 
 # ═══ Task 6 — Tanya KN memakai fungsi perkiraan yang sama ═══════════════════════════════════════════════════════════

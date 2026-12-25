@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
+import { Kotak } from "../../components/Kotak";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import { TrendingDown } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
-import { formatCurrency } from "../../utils/formatters";
+import { formatCurrency, formatQty } from "../../utils/formatters";
 
 const rp = (n) => formatCurrency(n);
 
@@ -14,32 +16,18 @@ export default function ReturnGradeLossPanel({ ret }) {
   if (!data?.items?.length || (data.cost_hidden && !data.items.some((x) => x.grade_after))) return null;   // tanpa izin grade: kosong
   const biaya = !data.cost_hidden;   // G6-C — angka kerugian dibatasi nilai buku: hanya untuk pemegang izin harga modal
   return (
-    <div className="section-card" data-testid="return-grade-loss-panel">
-      <div className="section-header flex items-center justify-between">
-        <span className="inline-flex items-center gap-1.5"><TrendingDown size={14} /> {biaya ? "Kerugian turun grade" : "Turun grade"}</span>
-        {biaya && <b className="text-[#C62828]" data-testid="grade-loss-total">{rp(data.total)}</b>}
-      </div>
-      {biaya && <p className="px-1 text-[11px] text-[#6E6E73]">Dicatat sebagai beban kerugian persediaan (Dr 5-9500 / Cr 1-1300) — terpisah dari kredit pelanggan, invoice lama tidak diubah.</p>}
-      <div className="overflow-x-auto">
-        <table className="w-full text-[11px]" data-testid="grade-loss-table">
-          <thead className="bg-[#FAFBFC] text-[10px] uppercase text-[#8E8E93]"><tr>
-            <th className="px-2 py-1.5 text-left">Roll</th><th className="px-2 py-1.5 text-left">Grade</th><th className="px-2 py-1.5 text-right">Qty</th>
-            {biaya && <><th className="px-2 py-1.5 text-right">Harga daftar</th><th className="px-2 py-1.5 text-right">Selisih/satuan</th><th className="px-2 py-1.5 text-right">Kerugian</th><th className="px-2 py-1.5 text-left">Jurnal</th></>}</tr></thead>
-          <tbody className="divide-y divide-[#F2F2F5]">
-            {data.items.map((x) => (
-              <tr key={x.id} data-testid={`grade-loss-row-${x.roll_id}`}>
-                <td className="px-2 py-1.5">{x.roll_no || x.roll_id}</td>
-                <td className="px-2 py-1.5">{x.grade_before} ({x.factor_before}%) → {x.grade_after} ({x.factor_after}%)</td>
-                <td className="px-2 py-1.5 text-right tabular-nums">{x.qty} {x.unit}</td>
-                {biaya && <><td className="px-2 py-1.5 text-right tabular-nums">{rp(x.list_price)}</td>
-                <td className="px-2 py-1.5 text-right tabular-nums">{rp(x.unit_loss)}{x.capped_to_book ? <span className="block text-[10px] text-[#8E8E93]">dibatasi nilai buku</span> : null}</td>
-                <td className="px-2 py-1.5 text-right tabular-nums font-semibold">{rp(x.amount)}</td>
-                <td className="px-2 py-1.5 font-mono text-[10.5px]">{x.je_number || "—"}</td></>}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
+    <Kotak testId="return-grade-loss-panel" ikon={TrendingDown} judul={biaya ? "Kerugian turun grade" : "Turun grade"}
+      kanan={biaya && <b className="text-fs-13 text-kn-danger-text" data-testid="grade-loss-total">{rp(data.total)}</b>}>
+      {biaya && <p className="mb-2 text-fs-13 text-kn-text-2">Dicatat sebagai beban kerugian persediaan (5-9500 pada 1-1300), terpisah dari kredit pelanggan. Faktur lama tidak diubah.</p>}
+      <ResponsiveTable testId="grade-loss-table" rows={data.items} rowTestId={(x) => `grade-loss-row-${x.roll_id}`} what="roll" columns={[
+        { key: "roll", header: "Roll", mobile: "title", render: (x) => x.roll_no || x.roll_id },
+        { key: "grade", header: "Grade", mobile: "subtitle", render: (x) => `${x.grade_before} (${x.factor_before}%) menjadi ${x.grade_after} (${x.factor_after}%)` },
+        { key: "jumlah", header: "Jumlah", align: "right", render: (x) => `${formatQty(x.qty)} ${x.unit}` },
+        biaya && { key: "daftar", header: "Harga daftar", align: "right", render: (x) => rp(x.list_price) },
+        biaya && { key: "selisih", header: "Selisih per satuan", align: "right", render: (x) => `${rp(x.unit_loss)}${x.capped_to_book ? ", dibatasi nilai buku" : ""}` },
+        biaya && { key: "rugi", header: "Kerugian", align: "right", mobile: "amount", render: (x) => rp(x.amount) },
+        biaya && { key: "jurnal", header: "Jurnal", render: (x) => x.je_number },
+      ].filter(Boolean)} />
+    </Kotak>
   );
 }

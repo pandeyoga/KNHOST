@@ -1,12 +1,17 @@
 /** Fase 4 OD — pengiriman otomatis: SO OD → tugas Surat Jalan lahir saat barang PO diterima → SJ → OD Dikirim/Selesai. */
 import { useState } from "react";
-import { Loader2, Truck } from "lucide-react";
+import { Truck } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { can } from "../../config/roles";
+import EmptyState from "../../components/EmptyState";
+import Button from "../../components/Button";
+import ErrorNotice from "../../components/ErrorNotice";
+import { Kotak } from "../../components/Kotak";
+import { apiErrorText } from "../../utils/apiError";
 import { formatQty } from "../../utils/formatters";
-import { PartialShipping } from "./SpecialOrderShared";
+import { docStatus, PartialShipping } from "./SpecialOrderShared";
 
-const TASK_LABEL = { created: "Menunggu picking", scheduled: "Terjadwal", picking: "Picking", packing: "Packing", staging: "Staging", partially_shipped: "Terkirim sebagian", dispatched: "Surat Jalan terbit", escalated: "Eskalasi", cancelled: "Batal" };
+const TASK_LABEL = { created: "Menunggu diambil", scheduled: "Terjadwal", picking: "Sedang diambil", packing: "Sedang dikemas", staging: "Siap dimuat", partially_shipped: "Terkirim sebagian", dispatched: "Surat jalan terbit", escalated: "Eskalasi", cancelled: "Batal" };
 
 export default function SpecialOrderShippingPanel({ order, currentUser, onUpdated }) {
   const ch = order.chain || {};
@@ -20,32 +25,28 @@ export default function SpecialOrderShippingPanel({ order, currentUser, onUpdate
   const prepare = async () => {
     setBusy(true); setErr("");
     try { const r = await axios.post(`${API}/special-orders/${order.id}/prepare-shipment`); onUpdated?.(r.data.special_order); }
-    catch (e) { setErr(e.response?.data?.detail || "Gagal menyiapkan pengiriman."); } finally { setBusy(false); }
+    catch (e) { setErr(apiErrorText(e, "Pengiriman gagal disiapkan.")); } finally { setBusy(false); }
   };
   return (
-    <section className="section-card !p-3" data-testid="od-shipping">
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <p className="flex items-center gap-1 text-[10.5px] font-bold uppercase tracking-wide text-[#8E8E93]"><Truck size={12} /> Pengiriman ke pelanggan</p>
-        {canPrepare && <button type="button" className="primary-button !py-1 text-[11px]" disabled={busy} onClick={prepare} data-testid="od-prepare-shipment-button">{busy ? <Loader2 size={12} className="spin" /> : <Truck size={12} />} Siapkan pengiriman</button>}
-      </div>
+    <Kotak testId="od-shipping" ikon={Truck} judul="Pengiriman ke pelanggan" kelasIsi="space-y-2 text-fs-13"
+      kanan={canPrepare && <Button kecil sibuk={busy} onClick={prepare} testId="od-prepare-shipment-button">Siapkan pengiriman</Button>}>
       <PartialShipping order={order} />
-      {order.shipping_error && <p className="mt-1 text-[11px] text-[#C0392B]" data-testid="od-shipping-error">{order.shipping_error}</p>}
-      {err && <p className="mt-1 text-[11px] text-[#C0392B]">{err}</p>}
-      <div className="mt-2 grid gap-2 sm:grid-cols-2">
-        <div className="rounded-lg border border-[#EFF0F2] p-2 text-[11px]" data-testid="od-outbound-tasks">
-          <p className="text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">Tugas Surat Jalan · {tasks.length}</p>
-          {tasks.length === 0 ? <p className="text-[#9A9BA3]">{order.status === "ready" ? "belum lahir — tekan Siapkan pengiriman" : "lahir otomatis saat hasil PO/MKO diterima gudang"}</p>
+      <ErrorNotice message={order.shipping_error} testId="od-shipping-error" />
+      <ErrorNotice message={err} testId="od-prepare-error" />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div data-testid="od-outbound-tasks">
+          <p className="field-label">Tugas gudang</p>
+          {tasks.length === 0 ? <EmptyState compact title={order.status === "ready" ? "Belum ada. Tekan Siapkan pengiriman." : "Dibuat otomatis saat barangnya diterima gudang."} />
             : tasks.map((t) => <p key={t.id} data-testid={`od-task-${t.id}`}>
               {/* 23 Okt — OD multi-item: sebut item & satuan (dulu "100 (0 terkirim)" tanpa nama barang) */}
-              {(t.product_sku || t.sku) && <b className="font-mono">{t.product_sku || t.sku}</b>}{(t.product_sku || t.sku) ? " · " : ""}
-              {t.warehouse_name || "Gudang"} · {formatQty(t.quantity)}{t.unit ? ` ${t.unit}` : ""} ({formatQty(t.shipped_qty || 0)} terkirim) · <b>{TASK_LABEL[t.status] || t.status}</b></p>)}
+              {[t.product_sku || t.sku, t.warehouse_name || "Gudang", `${formatQty(t.shipped_qty || 0)} dari ${formatQty(t.quantity)}${t.unit ? ` ${t.unit}` : ""} terkirim`, TASK_LABEL[t.status] || docStatus(t.status)].filter(Boolean).join(", ")}</p>)}
         </div>
-        <div className="rounded-lg border border-[#EFF0F2] p-2 text-[11px]" data-testid="od-shipments">
-          <p className="text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">Surat Jalan terbit · {ships.length}</p>
-          {ships.length === 0 ? <p className="text-[#9A9BA3]">belum ada</p>
-            : ships.map((s) => <p key={s.id} data-testid={`od-shipment-${s.id}`}><b className="font-mono">{s.shipment_no}</b> · {s.status}{s.logistics_status ? ` · logistik ${s.logistics_status}` : ""}</p>)}
+        <div data-testid="od-shipments">
+          <p className="field-label">Surat jalan</p>
+          {ships.length === 0 ? <EmptyState compact title="Belum ada kiriman." />
+            : ships.map((s) => <p key={s.id} data-testid={`od-shipment-${s.id}`}><b>{s.shipment_no}</b>, {docStatus(s.status)}{s.logistics_status ? `, pengiriman ${docStatus(s.logistics_status).toLowerCase()}` : ""}</p>)}
         </div>
       </div>
-    </section>
+    </Kotak>
   );
 }

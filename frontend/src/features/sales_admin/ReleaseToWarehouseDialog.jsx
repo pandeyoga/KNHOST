@@ -96,7 +96,7 @@ export default function ReleaseToWarehouseDialog({ order, mode = "release", run,
           <p className="text-fs-13 text-kn-text-2" data-testid={`${testId}-loading`}>Memuat barang pesanan…</p>
         ) : loadFailed ? (
           <p className="text-fs-13 text-kn-danger-text" role="alert" data-testid={`${testId}-load-failed`}>
-            Gagal memuat rincian pesanan — tutup lalu coba lagi.
+            Gagal memuat rincian pesanan. Tutup lalu coba lagi.
           </p>
         ) : lines.length === 0 ? (
           <p className="text-fs-13 text-kn-text-2" data-testid={`${testId}-no-lines`}>Belum ada baris barang.</p>

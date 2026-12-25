@@ -6,7 +6,10 @@ import RecordDetailModal from "../documents/RecordDetailModal";
 import SupplierPriceList from "./SupplierPriceList";
 import SupplierScorecard from "./SupplierScorecard";
 import AuditHistoryPanel from "../../components/AuditHistoryPanel";
+import EmptyState from "../../components/EmptyState";
+import ErrorNotice from "../../components/ErrorNotice";
 import FilterChips from "../../components/FilterChips";
+import PageTabs from "../../components/PageTabs";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import usePagedRows from "../../hooks/usePagedRows";
 import { MetricRow } from "../../components/ListPageParts";
@@ -113,8 +116,8 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
   }, [data]);
   const active = sections.some((s) => s.key === section) ? section : sections[0]?.key || "";
 
-  if (loading && !data) return <div className="section-card section-pad text-center text-fs-12 text-kn-text-2" data-testid="supplier-360-loading">Memuat kartu pemasok…</div>;
-  if (loadErr) return <div className="section-card section-pad text-fs-14 text-kn-danger-text" role="alert" data-testid="supplier-360-error">{loadErr}</div>;
+  if (loading && !data) return <EmptyState kind="loading" what="kartu pemasok" testId="supplier-360-loading" />;
+  if (loadErr) return <ErrorNotice message={loadErr} onRetry={load} testId="supplier-360-error" />;
   if (!data) return null;
 
   const allowed = new Set(data.sections_allowed || []);
@@ -158,13 +161,11 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
   };
 
   const head = (
-    <div className="section-card mb-3">
-      <div className="section-head">
-        <div className="min-w-0">
+    <div className="mb-4">
           <div className="flex flex-wrap items-center gap-2">
             <Truck size={18} className="text-kn-action" aria-hidden="true" />
-            <h2 className="truncate" data-testid="supplier-360-name">{data.name}</h2>
-            <span className="text-fs-12 font-bold text-kn-action">{data.code}</span>
+            <h2 className="min-w-0 truncate text-fs-16 font-bold" data-testid="supplier-360-name">{data.name}</h2>
+            <span className="text-fs-13 text-kn-text-2">{data.code}</span>
             <DocPill status={data.status === "active" ? "done" : "draft"} label={data.status === "active" ? "Aktif" : "Nonaktif"} />
           </div>
           <p className="mt-0.5 flex flex-wrap items-center gap-2 text-fs-12 text-kn-text-2">
@@ -176,10 +177,8 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
             )}
             {data.lead_time_days > 0 && <span className="flex items-center gap-1"><Clock size={12} aria-hidden="true" />kirim ±{data.lead_time_days} hari</span>}
           </p>
-        </div>
-      </div>
       {allowed.has("ringkasan") && pay && (
-        <div className="section-body pt-0" data-testid="supplier-card-head">
+        <div className="mt-3" data-testid="supplier-card-head">
           {pay.single_entity ? (
             <MetricRow testId="supplier-card-metrics" items={[
               { label: "Saldo hutang", value: money(pay.outstanding), icon: Wallet, testId: "supplier-card-payable",
@@ -211,22 +210,19 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
 
   const listProps = { supplierId: data.id, perms, allPt, ptOf, refreshKey };
   const body = (
-    <div className="section-card self-start" data-testid="supplier-360-sections">
-      <div className="section-head">
-        <FilterChips testId="supplier-360-section" ariaLabel="Bagian kartu pemasok" value={active} onChange={setSection}
-          options={sections.map((s) => ({ ...s, count: { tagihan: counts.tagihan, kontrabon: counts.kontrabon, pembayaran: counts.pembayaran,
-            retur: counts.retur, po_biaya: hitungPoBiaya, penerimaan: counts.penerimaan }[s.key] ?? undefined }))}
-          chipTestId={(k) => `supplier-360-tab-${k}`} />
-      </div>
-      <div className="section-body">
+    <div className="min-w-0" data-testid="supplier-360-sections">
+      <PageTabs testId="supplier-360-section" ariaLabel="Bagian kartu pemasok" value={active} onChange={setSection} tabTestId={(k) => `supplier-360-tab-${k}`}
+        tabs={sections.map((s) => ({ ...s, count: { tagihan: counts.tagihan, kontrabon: counts.kontrabon, pembayaran: counts.pembayaran,
+          retur: counts.retur, po_biaya: hitungPoBiaya, penerimaan: counts.penerimaan }[s.key] ?? undefined }))} />
+      <div className="pt-3">
         {active === "tagihan" && <SupplierBills {...listProps} PayBtn={PayBtn} payNote={payNote} />}
         {active === "kontrabon" && <SupplierContraBons {...listProps} PayBtn={PayBtn} payNote={payNote} />}
         {active === "pembayaran" && <SupplierPayments {...listProps} />}
         {active === "retur" && <SupplierReturns {...listProps} />}
         {active === "po_biaya" && (
           <div className="grid gap-4">
-            {canPo && <div><h4 className="mb-1 text-fs-14 font-bold">Pesanan pembelian</h4><SupplierPos {...listProps} /></div>}
-            {canLanded && <div><h4 className="mb-1 text-fs-14 font-bold">Biaya masuk barang</h4><SupplierLanded {...listProps} /></div>}
+            {canPo && <Bagian judul="Pesanan pembelian"><SupplierPos {...listProps} /></Bagian>}
+            {canLanded && <Bagian judul="Biaya masuk barang"><SupplierLanded {...listProps} /></Bagian>}
           </div>
         )}
         {active === "penerimaan" && <SupplierReceipts {...listProps} />}

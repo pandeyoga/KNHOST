@@ -6,7 +6,7 @@ import { fetchGate } from "../../orders/DispatchPaymentGatePanel";
 import { isHeldForPayment } from "../../orders/payReport/payReportApi";
 import useSalesCashMode from "../../orders/payReport/useSalesCashMode";
 
-export const PESAN_PAKAI_LAPOR_BAYAR = "Pesanan ini menunggu lapor bayar — pakai Lapor bayar di rincian pesanan.";
+export const PESAN_PAKAI_LAPOR_BAYAR = "Pesanan ini menunggu lapor bayar. Pakai Lapor bayar di rincian pesanan.";
 
 /** Kwitansi penerimaan dari HP sales.
  *  Fase 4 · R1 — form HP ringkas (jumlah, metode, alokasi, catatan) DIGANTI form desktop `finance/payments/ReceivePaymentModal` (dulu `crm/ARReceiptModal`)

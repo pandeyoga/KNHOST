@@ -42,7 +42,7 @@ export default function UomConvertHint({
   if (err) {
     return (
       <p data-testid={`${testId}-error`}
-        className="mt-1.5 flex items-start gap-1 text-[10.5px] font-semibold text-[#B4231F]">
+        className="mt-1.5 flex items-start gap-1 text-fs-12 font-semibold text-kn-danger-text">
         <AlertTriangle size={11} className="mt-0.5 shrink-0" /> {err}
       </p>
     );
@@ -50,12 +50,12 @@ export default function UomConvertHint({
   if (!trail || trail.source === "same_unit") return null;
   return (
     <p data-testid={testId}
-      className="mt-1.5 flex flex-wrap items-center gap-1 text-[10.5px] text-[#0058CC]">
+      className="mt-1.5 flex flex-wrap items-center gap-1 text-fs-12 text-kn-action">
       <Scale size={11} />
       <span className="tabular-nums font-semibold">
         {trail.doc_qty} {trail.doc_uom} = {trail.base_qty} {trail.base_uom}
       </span>
-      <span className="text-[#6B6B73]">
+      <span className="text-kn-text-2">
         (faktor {Number(trail.factor).toLocaleString("id-ID", { maximumFractionDigits: 6 })} ·
         {" "}{SOURCE_LABEL[trail.source] || trail.source}){suffix}
       </span>

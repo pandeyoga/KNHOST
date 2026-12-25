@@ -214,7 +214,7 @@ export function WorklistFollowup({ row, onClose, onDone }) {
     } finally { setBusy(false); }
   }
   return (
-    <FormModal open onClose={onClose} title={`Tindak Lanjut Penagihan — ${row.customer_name}`} icon={PhoneCall} size="sm"
+    <FormModal open onClose={onClose} title={`Tindak lanjut penagihan, ${row.customer_name}`} icon={PhoneCall} size="sm"
       subtitle={`Pesanan ${row.order_number} · ${formatCurrency(row.outstanding)}${row.overdue ? ` · telat ${row.days_late} hari` : ""}`}
       testId="worklist-followup-modal" submitTestId="worklist-followup-submit" cancelTestId="worklist-followup-cancel"
       onSubmit={save} submitLabel="Simpan" busy={busy} error={err}>

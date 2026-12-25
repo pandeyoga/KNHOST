@@ -3,7 +3,7 @@
  *
  * Aturan tab maksimal 2 tingkat: tingkat 1 = HubTabs (bilah hub, di atas layar), tingkat 2 = PageTabs.
  * Saringan BUKAN tab — pakai `FilterChips` atau KNSelect. Kebutuhan tingkat ke-3 → chip, seksi berjudul,
- * atau pop-up. Pil hitam (`rounded-full … bg-[#1C1C1E]`), tombol-toggle `primary-button !py-1.5`, `TabBtn`
+ * atau pop-up. Pil hitam (`rounded-full … bg-kn-text`), tombol-toggle `primary-button !py-1.5`, `TabBtn`
  * buatan sendiri dan `cfg-group-btn` dijaga ratchet `scripts/guardrails/verify_page_tabs.py` (hanya boleh turun).
  *
  * Tampilan = `.tab-bar` + `.tab-button` (garis bawah biru, sama dengan StatusTabs). Di layar ≤640 px bilah
@@ -18,7 +18,8 @@
  *        · `testId` (bilah; bawaan testid tab = `${testId}-${key}`) · `tabTestId(key)` · `ariaLabel` · `className`.
  * `count` 0 tidak ditampilkan kecuali `showZero: true` pada tab itu.
  */
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
+import useTabTerlihat from "../hooks/useTabTerlihat";
 
 export default function PageTabs({
   tabs = [], value, onChange, testId, tabTestId, ariaLabel = "Tab halaman", className = "",
@@ -27,18 +28,7 @@ export default function PageTabs({
   const visible = (tabs || []).filter((t) => t && !t.hidden);
   const activeIdx = visible.findIndex((t) => t.key === value);
 
-  // Tab aktif selalu terlihat di bilah yang bergulir (HP). Sengaja TIDAK memakai scrollIntoView supaya
-  // halaman tidak ikut melompat secara vertikal.
-  useEffect(() => {
-    const bar = barRef.current;
-    if (!bar || bar.scrollWidth <= bar.clientWidth) return;
-    const el = bar.querySelector('[aria-selected="true"]');
-    if (!el) return;
-    const left = el.offsetLeft;
-    const right = left + el.offsetWidth;
-    if (left < bar.scrollLeft) bar.scrollLeft = Math.max(0, left - 8);
-    else if (right > bar.scrollLeft + bar.clientWidth) bar.scrollLeft = right - bar.clientWidth + 8;
-  }, [value]);
+  useTabTerlihat(barRef, '[aria-selected="true"]', value, visible.length);
 
   if (visible.length === 0) return null;
 

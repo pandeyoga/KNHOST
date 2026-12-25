@@ -84,20 +84,20 @@ export default function UomInputConvert({
 
       {warn && (
         <p data-testid={`${testId}-error`}
-          className="flex items-start gap-1 text-[10.5px] font-semibold text-[#B4231F]">
+          className="flex items-start gap-1 text-fs-12 font-semibold text-kn-danger-text">
           <AlertTriangle size={11} className="mt-0.5 shrink-0" /> {warn}
         </p>
       )}
 
       {trail && !warn && (
         <p data-testid={`${testId}-preview`}
-          className="flex flex-wrap items-center gap-1 text-[10.5px] text-[#3C3C43]">
+          className="flex flex-wrap items-center gap-1 text-fs-12 text-kn-neutral">
           <span className="tabular-nums font-semibold">{trail.doc_qty} {trail.doc_uom}</span>
-          <ArrowRight size={10} className="text-[#8E8E93]" />
-          <span data-testid={`${testId}-base`} className="tabular-nums font-bold text-[#0058CC]">
+          <ArrowRight size={10} className="text-kn-text-2" />
+          <span data-testid={`${testId}-base`} className="tabular-nums font-bold text-kn-action">
             {trail.base_qty} {trail.base_uom}
           </span>
-          <span className="text-[#8E8E93]">
+          <span className="text-kn-text-2">
             (faktor {Number(trail.factor).toLocaleString("id-ID", { maximumFractionDigits: 6 })}
             {" · "}{SOURCE_LABEL[trail.source] || trail.source})
           </span>
@@ -106,22 +106,22 @@ export default function UomInputConvert({
 
       {variance && variance.level !== "ok" && (
         <p data-testid={`${testId}-variance`}
-          className={`flex items-start gap-1 text-[10.5px] font-semibold ${
-            danger ? "text-[#B4231F]" : "text-[#8C4A00]"}`}>
+          className={`flex items-start gap-1 text-fs-12 font-semibold ${
+            danger ? "text-kn-danger-text" : "text-kn-warning-text"}`}>
           <AlertTriangle size={11} className="mt-0.5 shrink-0" />
           {variance.message}
         </p>
       )}
       {variance && variance.level === "ok" && variance.variance_pct !== null && (
         <p data-testid={`${testId}-variance-ok`}
-          className="flex items-center gap-1 text-[10.5px] text-[#126E2C]">
+          className="flex items-center gap-1 text-fs-12 text-kn-success-text">
           <CheckCircle2 size={11} /> Selisih {Math.abs(variance.variance_pct).toFixed(2)}% —
           masih dalam toleransi {Number(settings?.warn_pct ?? variance.warn_pct)}%.
         </p>
       )}
       {/* UAT 24 Okt (audit UI 013) — tanpa satuan tidak ada yang dihitung; dulu "Menghitung…" tampil selamanya. */}
       {!trail && !warn && unit && parseDecimal(qty) > 0 && (
-        <p className="flex items-center gap-1 text-[10.5px] text-[#8E8E93]">
+        <p className="flex items-center gap-1 text-fs-12 text-kn-text-2">
           <Info size={11} /> Menghitung konversi…
         </p>
       )}

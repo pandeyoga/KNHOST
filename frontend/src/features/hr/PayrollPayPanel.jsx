@@ -111,7 +111,7 @@ export function PayDialog({ run, open, onClose, onPaid, pt }) {
   if (!open || !run) return null;
   const pilih = accs.find((a) => a.id === acc);
   const net = info?.total ?? run.net;
-  const minTgl = run.journal_date ? String(run.journal_date).slice(0, 10) : "";
+  const minTgl = run.journal_date ? String(run.journal_date).split("T")[0] : "";
   const alasan = state !== "ready" ? "" : alasanDialogBayar({ canWrite, adaRekening: accs.length > 0, pilih, tgl, minTgl });
 
   const kirim = async () => {
@@ -148,7 +148,7 @@ export function PayDialog({ run, open, onClose, onPaid, pt }) {
           <div><label className="field-label">Tanggal bayar <span className="req">*</span></label>
             <KNDatePicker data-testid="pay-form-date" value={tgl} onChange={setTgl} min={minTgl || undefined} clearable={false} />
             {minTgl && <p className="mt-1 text-fs-12 text-kn-text-2">Tidak boleh sebelum {formatDate(minTgl)} (tanggal jurnal gaji).</p>}</div>
-          <div className="section-card section-pad sm:col-span-2" data-testid="pay-form-summary">
+          <div className="border-t border-kn-divider pt-3 sm:col-span-2" data-testid="pay-form-summary">
             <p className="text-fs-13 font-semibold text-kn-text">{ringkasBayar({ net, count: info?.count ?? run.employees,
               withoutAccount: info?.without_account || 0 })}</p>
             <p className="mt-1 text-fs-12 text-kn-text-2">Satu kas keluar sebesar total bersih; transfer per karyawan mengikuti Daftar transfer.</p></div>

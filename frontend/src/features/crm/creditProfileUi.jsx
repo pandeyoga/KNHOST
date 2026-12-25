@@ -5,7 +5,6 @@
  * idempotensi — N4). Teks untuk manusia saja: id teknis & nama isian tidak pernah tampil (L1).
  */
 import { useCallback, useState } from "react";
-import { Building2, Check, CircleSlash, Clock3, History, UserCog, X } from "lucide-react";
 import { API } from "../../services/apiClient";
 import useIntentKey from "../../hooks/useIntentKey";
 import { moneyPost } from "../../utils/moneyRequest";
@@ -14,6 +13,7 @@ import { askConfirm, askReason, REASON_MIN_LENGTH } from "../../services/confirm
 import { formatCurrency, formatDate } from "../../utils/formatters";
 import { docStatusLabel } from "../../utils/docStatus";
 import { ruleText } from "../finance/payments/penaltyRuleUi";
+import StatusBadge from "../../components/StatusBadge";
 
 export const FIELD_LABEL = {
   limit_mode: "Jenis plafon", credit_limit: "Plafon kredit", limit_valid_until: "Berlaku sampai",
@@ -48,40 +48,34 @@ export function valueText(field, v, terms = []) {
 }
 
 const SOURCE = {
-  khusus: { label: "khusus", Icon: UserCog, cls: "bg-kn-action-soft text-kn-action" },
-  tanpa_batas: { label: "khusus", Icon: UserCog, cls: "bg-kn-action-soft text-kn-action" },
-  bawaan_pt: { label: "ikut PT", Icon: Building2, cls: "bg-kn-neutral-soft text-kn-neutral" },
-  kedaluwarsa: { label: "ikut PT", Icon: Building2, cls: "bg-kn-neutral-soft text-kn-neutral" },
-  data_lama: { label: "data lama", Icon: History, cls: "bg-kn-warning-soft text-kn-warning-text" },
+  khusus: { label: "khusus", tone: "info", icon: "tag" },
+  tanpa_batas: { label: "khusus", tone: "info", icon: "tag" },
+  bawaan_pt: { label: "ikut PT", tone: "neutral", icon: "circle" },
+  kedaluwarsa: { label: "ikut PT", tone: "neutral", icon: "circle" },
+  data_lama: { label: "data lama", tone: "warning", icon: "archive" },
 };
 
 /** Lencana asal nilai yang dipakai mesin (ikon + teks + warna). */
 export function SourcePill({ source, testId }) {
   const s = SOURCE[source] || SOURCE.bawaan_pt;
-  const { Icon } = s;
   return (
-    <span className={`status-pill ${s.cls}`} data-testid={testId} data-source={source}>
-      <Icon size={12} aria-hidden="true" />{s.label}
-    </span>
+    <StatusBadge status={source} tone={s.tone} icon={s.icon} label={s.label} testId={testId} />
   );
 }
 
 const REQ_STATUS = {
-  diajukan: { label: "Menunggu keputusan", Icon: Clock3, cls: "bg-kn-warning-soft text-kn-warning-text" },
-  disetujui: { label: "Disetujui", Icon: Check, cls: "bg-kn-success-soft text-kn-success-text" },
-  ditolak: { label: "Ditolak", Icon: X, cls: "bg-kn-danger-soft text-kn-danger-text" },
-  dibatalkan: { label: "Dibatalkan", Icon: CircleSlash, cls: "bg-kn-neutral-soft text-kn-neutral" },
+  diajukan: { label: "Menunggu keputusan", tone: "warning", icon: "clock" },
+  disetujui: { label: "Disetujui", tone: "success", icon: "check" },
+  ditolak: { label: "Ditolak", tone: "danger", icon: "x" },
+  dibatalkan: { label: "Dibatalkan", tone: "neutral", icon: "ban" },
 };
 
 const REQ_LABEL = Object.fromEntries(Object.entries(REQ_STATUS).map(([k, v]) => [k, v.label]));
 
 export function RequestStatusPill({ status, testId }) {
   const s = REQ_STATUS[status] || REQ_STATUS.diajukan;
-  const { Icon } = s;
   return (
-    <span className={`status-pill ${s.cls}`} data-testid={testId}>
-      <Icon size={12} aria-hidden="true" />{docStatusLabel(status, REQ_LABEL)}
-    </span>
+    <StatusBadge status={status} tone={s.tone} icon={s.icon} label={docStatusLabel(status, REQ_LABEL)} testId={testId} />
   );
 }
 

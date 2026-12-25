@@ -32,7 +32,7 @@ export default function HargaPokok({ productId, nilai, onChange }) {
   if (!info) return null;
   const satuan = info.satuan ? ` / ${info.satuan}` : "";
   return (
-    <section className="grid gap-3 rounded-lg border border-kn-divider p-3 sm:grid-cols-2" data-testid="hpp-kotak">
+    <section className="grid grid-cols-1 gap-3 rounded-lg border border-kn-divider p-3 sm:grid-cols-2" data-testid="hpp-kotak">
       <div>
         <p className="field-label">Harga pokok (HPP)</p>
         <p className="text-fs-14 font-semibold tabular-nums text-kn-text" data-testid="hpp-nyata">{info.hpp > 0 ? `${formatCurrency(info.hpp)}${satuan}` : "Belum ada"}</p>

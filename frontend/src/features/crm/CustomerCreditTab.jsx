@@ -16,6 +16,7 @@
  * Sumber: `GET /api/customers/{id}/credit-profile?entity_id=`.
  */
 import { useCallback, useEffect, useState } from "react";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import { AlertTriangle, Check, CircleSlash, Clock3, Paperclip, Send, X } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
@@ -121,10 +122,10 @@ export default function CustomerCreditTab({ customer, currentUser, selectedEntit
       <section className="mb-3" aria-labelledby="customer-credit-effective-title">
         <h4 id="customer-credit-effective-title" className="mb-1.5 text-fs-13 font-bold text-kn-text">Profil kredit yang berlaku</h4>
         {eff.limit_source === "kedaluwarsa" && (
-          <p className="mb-2 flex items-start gap-1.5 rounded-lg border border-kn-divider bg-kn-warning-soft px-3 py-2 text-fs-12 text-kn-warning-text"
+          <p className="mb-2 flex items-start gap-1.5 rounded-lg bg-kn-warning-soft px-3 py-2 text-fs-12 text-kn-warning-text"
             data-testid="customer-credit-expired">
             <AlertTriangle size={14} aria-hidden="true" className="mt-0.5 shrink-0" />
-            Plafon khusus berakhir {formatDate(eff.limit_valid_until)} — sekarang memakai bawaan PT.
+            Plafon khusus berakhir {formatDate(eff.limit_valid_until)}, sekarang memakai bawaan PT.
           </p>
         )}
         {eff.data_lama && (
@@ -158,7 +159,7 @@ export default function CustomerCreditTab({ customer, currentUser, selectedEntit
           </button>
           {pending && (
             <span id="customer-credit-request-why" className="text-fs-12 text-kn-text-2" data-testid="customer-credit-request-why">
-              Masih ada pengajuan yang menunggu keputusan — putuskan atau batalkan dulu.
+              Masih ada pengajuan yang menunggu keputusan. Putuskan atau batalkan dulu.
             </span>
           )}
         </div>
@@ -206,7 +207,7 @@ export default function CustomerCreditTab({ customer, currentUser, selectedEntit
               </button>
               {canApprove && pending.blocked_reason && (
                 <span className="text-fs-12 text-kn-text-2" data-testid="customer-credit-blocked">
-                  Anda yang mengajukan — rekan lain yang memutus (aturan dua orang di PT ini).
+                  Anda yang mengajukan. Rekan lain yang memutus (aturan dua orang di PT ini).
                 </span>
               )}
             </div>
@@ -224,24 +225,15 @@ export default function CustomerCreditTab({ customer, currentUser, selectedEntit
         {history.length === 0 ? (
           <p className="py-4 text-center text-fs-13 text-kn-text-2" data-testid="customer-credit-history-empty">Belum ada perubahan kredit.</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="data-table head-wrap w-full" data-testid="customer-credit-history">
-              <thead>
-                <tr><th>Tanggal</th><th>Pengaju</th><th>Pemutus</th><th>Perubahan</th><th>Alasan</th></tr>
-              </thead>
-              <tbody>
-                {history.map((h) => (
-                  <tr key={h.id} data-testid={`customer-credit-history-${h.id}`}>
-                    <td className="whitespace-nowrap">{formatDate(h.decided_at || h.created_at)}<br /><span className="text-fs-12 text-kn-text-2">{h.number}</span></td>
-                    <td>{h.requested_by}</td>
-                    <td><RequestStatusPill status={h.status} /><br /><span className="text-fs-12">{h.decided_by}</span></td>
-                    <td><ChangeLines req={h} terms={terms} /></td>
-                    <td className="text-fs-12">{h.reason}{h.decision_note ? <><br /><span className="text-kn-text-2">Catatan: {h.decision_note}</span></> : null}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+            <ResponsiveTable testId="customer-credit-history" rows={history} rowTestId={(h) => `customer-credit-history-${h.id}`} what="perubahan" columns={[
+              { key: "nomor", header: "Nomor", mobile: "title", render: (h) => h.number },
+              { key: "tanggal", header: "Tanggal", mobile: "subtitle", render: (h) => formatDate(h.decided_at || h.created_at) },
+              { key: "status", header: "Status", mobile: "badge", render: (h) => <RequestStatusPill status={h.status} /> },
+              { key: "perubahan", header: "Perubahan", wrap: true, mobileWrap: true, render: (h) => <ChangeLines req={h} terms={terms} /> },
+              { key: "pengaju", header: "Pengaju", render: (h) => h.requested_by },
+              { key: "pemutus", header: "Pemutus", render: (h) => h.decided_by },
+              { key: "alasan", header: "Alasan", wrap: true, mobileWrap: true, render: (h) => [h.reason, h.decision_note && `Catatan: ${h.decision_note}`].filter(Boolean).join(". ") },
+            ]} />
         )}
       </section>
 

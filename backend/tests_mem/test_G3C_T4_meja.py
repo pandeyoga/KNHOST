@@ -104,7 +104,7 @@ def test_G3C_T4_U4_setiap_antrean_meja_terdaftar():
         belum += [(meja, q) for q in tabel if (meja, q) not in nr.ANTREAN]
     for rel, peta in PEMBANGUN.items():
         for fn, qid in _antrean_di(rel):
-            meja = peta.get(fn) or peta.get("*")
+            meja = peta.get(fn) or peta.get("*") or ("finance" if fn.startswith("_keu_") else None)   # `_keu_*` = potongan Meja Keuangan
             if fn == "return_receipt_qc_queue" or fn == "escalation_queue":
                 meja = "me"
             assert meja, f"{rel}:{fn} membangun antrean '{qid}' — daftarkan fungsi meja di PEMBANGUN & ANTREAN"

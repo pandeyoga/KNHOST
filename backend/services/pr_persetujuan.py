@@ -109,7 +109,7 @@ async def jaga(pr: Dict[str, Any], actor: Dict[str, Any], action: str) -> Dict[s
     ev = await amx.guard(TAHAP, actor, pr, ent, amount=nilai(pr), level=current_pending_level(chain) or chain[-1], action=action)
     if action == "approve" and penandatangan(chain):
         try:
-            await dc.tolak_bila_pelaku_sama(AKSI, pr, actor, ent, nominal=nilai(pr), pengaju=penandatangan(chain))
+            await dc.tolak_bila_pelaku_sama(AKSI, pr, actor, ent, nominal=nilai(pr), pengaju=penandatangan(chain), tindakan=action)
         except HTTPException as exc:
             raise HTTPException(status_code=exc.status_code, detail=SUDAH_MENYETUJUI) from exc
     return ev

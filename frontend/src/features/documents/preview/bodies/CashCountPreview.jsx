@@ -83,7 +83,7 @@ export default function CashCountPreview({ doc }) {
       ) : (
         <p className="text-fs-12 text-kn-text-2" data-testid="doc-preview-opk-cash-empty">
           {menunggu ? "Kas penyesuaian dan jurnalnya terbit sesudah selisihnya disetujui orang kedua."
-            : Math.abs(Number(doc.selisih) || 0) < 0.005 ? "Tanpa selisih — tidak ada kas atau jurnal."
+            : Math.abs(Number(doc.selisih) || 0) < 0.005 ? "Tanpa selisih. Tidak ada kas atau jurnal."
               : "Tidak ada kas yang tercatat."}
         </p>
       )}

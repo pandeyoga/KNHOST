@@ -28,7 +28,7 @@ export default function SpecialOrderPreview({ doc, currentUser }) {
     { key: "description", label: "Item", render: (it) => (
       <div>
         <span className={`font-semibold ${it.status === "batal" ? "line-through" : ""}`}>{it.description || "—"}</span>
-        {it.status === "batal" && <span className="ml-1 font-semibold text-[color:var(--kn-danger-text)]">Batal</span>}
+        {it.status === "batal" && <span className="ml-1 font-semibold text-kn-danger-text">Batal</span>}
         {it.keterangan && <span className="block text-fs-12 text-kn-text-2">{it.keterangan}</span>}
         {it.notes && <span className="block text-fs-12 text-kn-text-2">{it.notes}</span>}
       </div>) },

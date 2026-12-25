@@ -1,15 +1,18 @@
 import { useMemo, useState } from "react";
-import { Search, ShoppingCart, PackageX, MapPin } from "lucide-react";
+import { ShoppingCart, MapPin } from "lucide-react";
 import { MobileProductCard } from "../../pos/mobile/MobileProductCard";
 import { DeretanEtalase, PosRecommended } from "../../pos/PosHighlightStrips";
 import { groupByTemplate } from "../../../utils/variants";
 import { useKatalog, useSaringanKatalog } from "../../../hooks/useKatalog";
 import { idHargaKatalog } from "../../pos/hargaKartu";
 import MobileQuickView from "./MobileQuickView";
-import { formatCurrency } from "../../../utils/formatters";
+import { formatCurrency, formatQty } from "../../../utils/formatters";
 import { useEffectivePrices, pickPrice } from "../../../hooks/useEffectivePrices";
 import MobileCustomerBar from "./MobileCustomerBar";
 import Button from "../../../components/Button";
+import EmptyState from "../../../components/EmptyState";
+import FilterSelect from "../../../components/FilterSelect";
+import SearchInput from "../../../components/SearchInput";
 import TombolEkatalog from "../ekatalog/TombolEkatalog";   // G8-A
 
 export default function MobileCatalog({ data, loading, onAdd, onInspect, entityId, cart, onOpenCart,
@@ -50,31 +53,21 @@ export default function MobileCatalog({ data, loading, onAdd, onInspect, entityI
   return (
     <div data-testid="mobile-catalog">
       {/* Sticky search + categories */}
-      <div className="sticky top-0 z-10 border-b border-[#EFF0F2] bg-white px-3 py-2.5">
-        <div className="flex items-center gap-2 rounded-xl bg-[#F2F3F5] px-3 py-2">
-          <Search size={15} className="text-[#8E8E93]" />
-          <input data-testid="mobile-catalog-search" value={search} onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cari produk, SKU, warna…"
-            className="w-full bg-transparent text-[13px] text-[#1C1C1E] outline-none placeholder:text-[#8E8E93]" />
-        </div>
+      <div className="sticky top-0 z-10 border-b border-kn-divider bg-white px-3 py-2.5">
+        <SearchInput testId="mobile-catalog-search" value={search} onChange={setSearch} placeholder="Cari nama kain, kode, atau warna" />
         {city && (
-          <div className="mt-2 flex items-center justify-between gap-2 text-[11.5px]" data-testid="mobile-site-bar">
-            <span className="inline-flex items-center gap-1 font-semibold text-[#0058CC]"><MapPin size={12} /> {cityName || "Lokasi"}</span>
-            {onChangeContext && <button type="button" className="font-semibold text-[#0058CC] underline" data-testid="mobile-context-change" onClick={onChangeContext}>Ganti lokasi / pelanggan</button>}
+          <div className="mt-1 flex items-center justify-between gap-2 text-fs-14" data-testid="mobile-site-bar">
+            <span className="inline-flex items-center gap-1"><MapPin size={16} className="text-kn-text-2" aria-hidden="true" /> {cityName || "Lokasi"}</span>
+            {onChangeContext && <Button jenis="teks" testId="mobile-context-change" onClick={onChangeContext}>Ganti lokasi</Button>}
           </div>
         )}
         {onSelectCustomer && (
           <MobileCustomerBar selectedCustomer={selectedCustomer} entityId={entityId}
             onSelect={onSelectCustomer} amount={cartSubtotal} />
         )}
-        {onShareCatalog && <div className="mt-2 flex"><TombolEkatalog onOpen={onShareCatalog} /></div>}
-        <div className="no-scrollbar mt-2 flex gap-2 overflow-x-auto">
-          {categories.map((c) => (
-            <button key={c} data-testid={`mobile-cat-${c}`} onClick={() => setCat(c)}
-              className={`whitespace-nowrap rounded-full border px-3 py-1.5 text-[12px] font-semibold transition ${cat === c ? "border-[#0058CC] bg-[#0058CC] text-white" : "border-[#E5E5EA] bg-white text-[#3A3A3C]"}`}>
-              {c === "all" ? "Semua" : c}
-            </button>
-          ))}
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <FilterSelect testId="mobile-cat" ariaLabel="Kategori kain" value={cat} onChange={setCat} options={categories.map((c) => ({ key: c, label: c === "all" ? "Semua kategori" : c }))} />
+          {onShareCatalog && <TombolEkatalog onOpen={onShareCatalog} />}
         </div>
       </div>
 
@@ -83,19 +76,12 @@ export default function MobileCatalog({ data, loading, onAdd, onInspect, entityI
         {!loading && <DeretanEtalase entityId={pt} customerId={selectedCustomer?.id || ""} onAdd={onAdd} />}
         {memuat ? (
           <div className="grid grid-cols-2 gap-2.5">
-            {Array.from({ length: 6 }).map((_, i) => <div key={i} className="h-56 animate-pulse rounded-xl bg-[#ECEDF0]" />)}
+            {Array.from({ length: 6 }).map((_, i) => <div key={i} className="h-56 animate-pulse rounded-xl bg-kn-neutral-soft" />)}
           </div>
         ) : katalog.error ? (
-          <div role="alert" data-testid="mobile-catalog-error" className="py-12 text-center text-[13px] text-kn-danger-text">
-            <p>{katalog.error}</p>
-            <button type="button" className="secondary-button mt-2 min-h-[44px]" onClick={katalog.muatUlang}>Coba lagi</button>
-          </div>
+          <EmptyState kind="error" text={katalog.error} onRetry={katalog.muatUlang} testId="mobile-catalog-error" />
         ) : groups.length === 0 ? (
-          <div data-testid="mobile-catalog-empty" className="flex flex-col items-center gap-2 py-16 text-center m-muted">
-            <PackageX size={32} className="text-[#C7C7CC]" />
-            <p className="text-[13px] font-medium">Tidak ada produk cocok.</p>
-            <p className="text-[11.5px]">Coba kata kunci atau kategori lain.</p>
-          </div>
+          <EmptyState kind={search || cat !== "all" ? "filtered" : "empty"} what="kain" onReset={() => { setSearch(""); setCat("all"); }} testId="mobile-catalog-empty" />
         ) : (
           <div className="grid grid-cols-2 gap-2.5">
             {groups.map((g) => (
@@ -106,7 +92,7 @@ export default function MobileCatalog({ data, loading, onAdd, onInspect, entityI
         )}
         {!memuat && katalog.hasMore && (
           <div className="mt-3 text-center">
-            <p className="text-fs-12 tabular-nums text-kn-text-2">Menampilkan {groups.length.toLocaleString("id-ID")} dari {katalog.total.toLocaleString("id-ID")} produk</p>
+            <p className="text-fs-14 tabular-nums text-kn-text-2">Menampilkan {groups.length.toLocaleString("id-ID")} dari {katalog.total.toLocaleString("id-ID")} kain</p>
             <Button className="mt-2 w-full" sibuk={katalog.loading} onClick={katalog.muatLagi} testId="mobile-catalog-load-more">Muat lebih banyak</Button>
           </div>
         )}
@@ -115,11 +101,11 @@ export default function MobileCatalog({ data, loading, onAdd, onInspect, entityI
       {cartCount > 0 && (
         <div className="m-fab-bar">
           <button data-testid="mobile-catalog-cart-bar" onClick={onOpenCart}
-            className="m-press flex w-full items-center justify-between rounded-xl bg-[#1C1C1E] px-4 py-3 text-white shadow-lg">
-            <span className="flex items-center gap-2 text-[13px] font-semibold">
-              <ShoppingCart size={17} /> Lihat Keranjang ({cartCount})
+            className="m-press flex min-h-touch w-full items-center justify-between rounded-xl bg-kn-action px-4 text-white shadow-lg">
+            <span className="flex items-center gap-2 text-fs-14 font-semibold">
+              <ShoppingCart size={17} /> Lihat keranjang ({formatQty(cartCount)})
             </span>
-            <span className="text-[14px] font-bold tabular-nums">{formatCurrency(cartSubtotal)}</span>
+            <span className="text-fs-14 font-bold tabular-nums">{formatCurrency(cartSubtotal)}</span>
           </button>
         </div>
       )}

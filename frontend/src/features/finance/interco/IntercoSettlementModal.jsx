@@ -9,6 +9,7 @@
  * rekening PT pembayar (wajib untuk transfer/tunai; tersembunyi untuk netting). Kirim: kunci idempotensi + penahan klik
  * ganda (`02` N4) dan konfirmasi yang menyebut jumlah, nominal, kedua PT, dan tanggal (N5).
  */
+import ResponsiveTable from "../../../components/ResponsiveTable";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { HandCoins } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
@@ -185,68 +186,32 @@ export default function IntercoSettlementModal({
         )}
         {loadErr && <ErrorNotice message={loadErr} onRetry={loadCandidates} testId="interco-settle-load-error" />}
         {!loadErr && (
-          <div className="table-wrap">
-            <table className="data-table head-wrap" data-testid="interco-settle-candidates">
-              <thead>
-                <tr>
-                  <th className="w-10"><span className="sr-only">Pilih</span></th>
-                  <th>Nomor</th>
-                  <th>Tanggal</th>
-                  <th>Jatuh Tempo</th>
-                  <th className="text-right">Total</th>
-                  <th className="text-right">Sisa</th>
-                  <th className="text-right">Dilunasi</th>
-                </tr>
-              </thead>
-              <tbody>
-                {loading && [0, 1, 2].map((i) => (
-                  <tr key={`sk${i}`} data-testid="interco-settle-loading">
-                    <td colSpan={7}><div className="h-5 animate-pulse rounded bg-kn-neutral-soft" /></td>
-                  </tr>
-                ))}
-                {!loading && shown.length === 0 && (
-                  <tr><td colSpan={7} className="py-6 text-center text-kn-text-2" data-testid="interco-settle-empty">
-                    {!pairReady ? "Pilih PT pembayar dan PT penerima dulu."
-                      : rows.length ? `Tidak ada tagihan yang cocok dengan “${cari.trim()}”.` : SETTLE_EMPTY}
-                  </td></tr>
+          <ResponsiveTable testId="interco-settle-candidates" rowKey="interco_id" what="tagihan" loading={loading} rows={shown} rowTestId={(r) => `interco-settle-cand-${r.interco_id}`}
+            empty={<p className="py-6 text-center text-fs-14 text-kn-text-2" data-testid="interco-settle-empty">{!pairReady ? "Pilih PT pembayar dan PT penerima dulu."
+              : rows.length ? `Tidak ada tagihan yang cocok dengan “${cari.trim()}”.` : SETTLE_EMPTY}</p>} columns={[
+            { key: "number", header: "Nomor", wrap: true, render: (r) => (
+              <>
+                <label className="flex min-h-11 items-center gap-2">
+                  <input type="checkbox" className="h-5 w-5 shrink-0" checked={r.interco_id in selected} disabled={r.settleable === false} aria-label={`Pilih ${r.number}`}
+                    onChange={() => toggle(r)} data-testid={`interco-settle-check-${r.interco_id}`} />
+                  <b>{r.number}</b>
+                </label>
+                {r.settleable === false && r.settle_block_reason && (
+                  <span className="block text-fs-12 font-normal text-kn-warning-text" data-testid={`interco-settle-block-${r.interco_id}`}>{r.settle_block_reason}</span>
                 )}
-                {!loading && shown.map((r) => {
-                  const id = r.interco_id;
-                  const checked = id in selected;
-                  const bisa = r.settleable !== false;
-                  return (
-                    <tr key={id} data-testid={`interco-settle-cand-${id}`}>
-                      <td>
-                        <input type="checkbox" checked={checked} disabled={!bisa} aria-label={`Pilih ${r.number}`}
-                          onChange={() => toggle(r)} data-testid={`interco-settle-check-${id}`} />
-                      </td>
-                      <td className="font-semibold text-kn-text">
-                        {r.number}
-                        {!bisa && r.settle_block_reason && (
-                          <span className="block text-fs-12 font-normal text-kn-warning-text"
-                            data-testid={`interco-settle-block-${id}`}>{r.settle_block_reason}</span>
-                        )}
-                      </td>
-                      <td>{fmtDate(r.doc_date)}</td>
-                      <td>{r.due_date ? fmtDate(r.due_date) : "—"}</td>
-                      <td className="text-right tabular-nums">{formatCurrency(r.grand_total)}</td>
-                      <td className="text-right tabular-nums">{formatCurrency(sisaOf(r))}</td>
-                      <td className="text-right">
-                        {!checked ? <span className="text-kn-text-2">—</span>
-                          : fullOnly ? (
-                            <span className="tabular-nums font-semibold" data-testid={`interco-settle-amount-${id}`}>
-                              {formatCurrency(Number(selected[id]) || 0)}</span>
-                          ) : (
-                            <MoneyInput value={selected[id]} testId={`interco-settle-amount-${id}`} className="field w-36"
-                              onChange={(v) => setSelected((p) => ({ ...p, [id]: v }))} />
-                          )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+              </>
+            ) },
+            { key: "doc_date", header: "Tanggal", render: (r) => fmtDate(r.doc_date) },
+            { key: "due_date", header: "Jatuh tempo", render: (r) => (r.due_date ? fmtDate(r.due_date) : "—") },
+            { key: "grand_total", header: "Total", align: "right", render: (r) => formatCurrency(r.grand_total) },
+            { key: "sisa", header: "Sisa", align: "right", mobile: "amount", render: (r) => formatCurrency(sisaOf(r)) },
+            { key: "dilunasi", header: "Dilunasi", align: "right", mobileWrap: true, render: (r) => {
+              const id = r.interco_id;
+              if (!(id in selected)) return "—";
+              if (fullOnly) return <b data-testid={`interco-settle-amount-${id}`}>{formatCurrency(Number(selected[id]) || 0)}</b>;
+              return <MoneyInput value={selected[id]} testId={`interco-settle-amount-${id}`} className="field w-36 max-sm:w-full" onChange={(v) => setSelected((x) => ({ ...x, [id]: v }))} />;
+            } },
+          ]} />
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-kn-neutral-soft px-3 py-2 text-fs-13">

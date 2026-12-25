@@ -11,7 +11,7 @@ const LEGACY_STAGE = { greige: "grey", dyed: "finished" };
 // Cadangan selama registri belum termuat (label sama dengan registri backend).
 const FALLBACK = {
   fabric_type: { woven: "Woven (Tenun)", knit: "Knit (Rajut)" },
-  stage: { yarn: "Benang (Yarn)", grey: "Grey / Greige (Kain Mentah)", finished: "Finished (Jadi — dyed/printed)" },
+  stage: { yarn: "Benang (Yarn)", grey: "Grey / Greige (Kain Mentah)", finished: "Finished (Jadi, dyed/printed)" },
 };
 // Pola UI 16 Nov (M22) — label RINGKAS untuk kepala rincian & kartu katalog. Dulu lencana di foto menulis label registri
 // lengkap ("Finished (Jadi — Dyed/Printed) · Woven (Tenun)") yang dibaca sebagai istilah teknis. Label lengkap tetap

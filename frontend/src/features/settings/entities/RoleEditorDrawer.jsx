@@ -1,5 +1,6 @@
 /**
  * RoleEditorDrawer — buat / ubah / lihat peran & tingkat aksesnya per modul.
+ * Jendela baku (`FormModal`); konfirmasi simpan, buang perubahan, dan hapus juga jendela baku di atasnya.
  * 3 tingkat per modul, "Peran dasar" dan "Salin hak akses dari…" (dua kontrol terpisah, PR-T6), panel Ringkasan
  * peran dari pratinjau server, pratinjau menu, riwayat perubahan, dan ringkasan perubahan sebelum disimpan.
  * Mode baca (PR-T6): pelaku tanpa `permission.update` — semua isian mati, tanpa tombol simpan/hapus/kembalikan/pindah.
@@ -9,10 +10,11 @@
  * ringkasan peran SATU baris (rincian per modul di "Rincian"), peringatan masing-masing satu baris kecil, keterangan
  * panjang di ikon ? judul. Isi kiriman simpan, cek versi (409), dan izin tidak berubah.
  */
-import { useCallback, useMemo, useRef, useState } from "react";
-import { useEscapeClose } from "@/utils/escapeLayers";
-import { X, Save, Loader2, ShieldCheck, Trash2, RotateCcw, Info, Lock } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ShieldCheck, Trash2, RotateCcw, Info, Lock } from "lucide-react";
 
+import Button from "../../../components/Button";
+import FormModal from "../../../components/FormModal";
 import PageTabs from "../../../components/PageTabs";
 import { HelpTip } from "../../../components/ListPageParts";
 import RoleModuleRow, { LEVELS, levelLabel, partialLabel } from "./RoleModuleRow";
@@ -134,17 +136,6 @@ export default function RoleEditorDrawer({ role, template, roles, modules, label
 
   const dirty = !readOnly && (anyChange || label !== initLabel || description !== initDesc);
   const requestClose = () => { if (busy) return; if (dirty) setDiscard(true); else onClose?.(); };
-  // Fase 3 · P1 — INV-UI-10: Esc lewat tumpukan lapisan bersama (dropdown di dalam laci menutup dirinya saja).
-  // Urutan tutup tetap: dialog buang-perubahan → konfirmasi → dialog bahaya → laci. Callback stabil (ref) supaya
-  // entri tumpukan tidak dipasang ulang tiap render (urutan lapisan terjaga). Dialog ConfirmModal menutup dirinya sendiri.
-  const escRef = useRef(null);
-  escRef.current = () => {
-    if (baseAsk || review) return;
-    if (discard) setDiscard(false); else if (confirm) setConfirm(false); else if (danger) setDanger(null); else requestClose();
-  };
-  const onEscape = useCallback(() => escRef.current?.(), []);
-  useEscapeClose(true, onEscape);
-
   // PR-T6 — "Salin hak akses dari…" hanya menyalin centang (dulu juga menetapkan peran dasar & lintas PT).
   const copyFrom = (rid) => {
     const src = roles.find((r) => r.id === rid);
@@ -243,39 +234,55 @@ export default function RoleEditorDrawer({ role, template, roles, modules, label
   ].filter(Boolean).join(" ");
 
   return (
-    <div className="modal-overlay" data-testid="role-editor-drawer"
-         onClick={(e) => { if (e.target === e.currentTarget) requestClose(); }}>
-      {/* Pola UI 16 Nov — kepala, tab, dan kaki tetap; hanya isi yang bergulir (dulu dua bilah gulir bertumpuk). */}
-      <div className="modal-card cfg-role-editor flex flex-col" style={{ maxWidth: 1080, width: "96vw", overflow: "hidden" }}>
-        <div className="cfg-role-editor-kepala flex items-center gap-2 border-b border-kn-divider px-4 py-2.5">
-          <ShieldCheck size={16} className="shrink-0 text-kn-action" aria-hidden="true" />
-          <h3 className="min-w-0 text-fs-14 font-bold" data-testid="role-editor-title">{title}</h3>
-          {editing && !custom && <span className="badge-muted" data-testid="role-editor-builtin-badge">bawaan sistem</span>}
-          {locked && <span className="badge-red"><Lock size={11} /> dikunci</span>}
+    <>
+    <FormModal open size="xl" testId="role-editor" icon={ShieldCheck} title={title} busy={busy} dirty={false} onClose={requestClose}
+      subtitle={(
+        <span className="inline-flex flex-wrap items-center gap-1.5">
+          {editing && !custom && <span data-testid="role-editor-builtin-badge">Bawaan sistem</span>}
+          {locked && <span className="text-kn-danger-text">Dikunci</span>}
           <HelpTip text={headHelp} testId="role-editor-help" label="Tentang editor hak akses" />
-          <button type="button" className="icon-button ml-auto shrink-0" aria-label="Tutup" data-testid="role-editor-close" onClick={requestClose}><X size={14} /></button>
+        </span>
+      )}
+      footer={(<>
+        {error && (
+          <div className="notice-bar danger mb-2 flex-wrap" role="alert" data-testid="role-editor-error"><span>{error}</span>
+            {conflict && <Button kecil testId="role-editor-reload" onClick={() => onRefresh?.()}>Muat ulang versi terbaru</Button>}</div>
+        )}
+        <div className="kn-modal-actions flex-wrap">
+          {editing && custom && !viewOnly && (
+            <Button jenis="bahaya" icon={Trash2} className="mr-auto" testId="role-editor-delete" disabled={busy || !role.deletable || blocked}
+                    title={deleteHint} onClick={() => setDanger("delete")}>Hapus peran</Button>
+          )}
+          {deleteHint && !viewOnly && <span className="text-fs-12 text-kn-text-2" data-testid="role-editor-delete-hint">{deleteHint}</span>}
+          {editing && !custom && !locked && !viewOnly && role.modified && (
+            <Button icon={RotateCcw} className="mr-auto" testId="role-editor-reset" disabled={busy || blocked} onClick={() => setDanger("reset")}>Kembalikan ke bawaan</Button>
+          )}
+          <Button testId="role-editor-cancel" onClick={requestClose}>{viewOnly ? "Tutup" : "Batal"}</Button>
+          {!viewOnly && (
+            <Button jenis="utama" sibuk={busy} disabled={!canSave} testId="role-editor-save" onClick={() => setConfirm(true)}>{editing ? "Simpan perubahan" : "Buat peran"}</Button>
+          )}
         </div>
+      </>)}>
+      <div className="cfg-role-editor" data-testid="role-editor-drawer">
         {editing && (
-          <div className="px-4 pt-2">
-            <PageTabs testId="role-editor-tabs" value={tab} onChange={setTab} ariaLabel="Editor peran"
-                      tabs={[{ key: "akses", label: "Hak akses" }, { key: "riwayat", label: "Riwayat" }]} />
-          </div>
+          <PageTabs testId="role-editor-tabs" value={tab} onChange={setTab} ariaLabel="Editor peran" className="mb-3"
+                    tabs={[{ key: "akses", label: "Hak akses" }, { key: "riwayat", label: "Riwayat" }]} />
         )}
 
         {tab === "riwayat" && editing ? (
-          <div className="min-h-0 flex-1 p-4" style={{ overflowY: "auto" }}><RoleHistoryTab roleId={role.id} /></div>
+          <RoleHistoryTab roleId={role.id} />
         ) : (
-        <div className="cfg-mx-scroll grid min-h-0 flex-1 content-start gap-3 p-4 lg:grid-cols-[minmax(0,1fr)_280px]" style={{ overflowY: "auto" }}>
+        <div className="cfg-mx-scroll grid grid-cols-1 content-start gap-3 lg:grid-cols-[minmax(0,1fr)_280px]">
           <div className="min-w-0 space-y-2">
             {custom && (
               <div className="grid gap-2 sm:grid-cols-2">
                 <div className="grid gap-1">
-                  <label className="kicker" htmlFor="role-editor-label">Nama peran</label>
+                  <label className="field-label" htmlFor="role-editor-label">Nama peran</label>
                   <input className="field" id="role-editor-label" data-testid="role-editor-label" value={label} placeholder="mis. Staf Penagihan" disabled={readOnly}
                          onChange={(e) => setLabel(e.target.value)} />
                 </div>
                 <div className="grid gap-1">
-                  <label className="kicker" htmlFor="role-editor-description">Keterangan singkat (opsional)</label>
+                  <label className="field-label" htmlFor="role-editor-description">Keterangan singkat (opsional)</label>
                   <input className="field" id="role-editor-description" data-testid="role-editor-description" value={description} placeholder="Untuk siapa peran ini?" disabled={readOnly}
                          onChange={(e) => setDescription(e.target.value)} />
                 </div>
@@ -298,10 +305,7 @@ export default function RoleEditorDrawer({ role, template, roles, modules, label
                 <Info size={12} className="text-kn-action" aria-hidden="true" />
                 <span>Peran dasar {role.base_role_label || role.base_role} mendapat {pendingCount} izin baru yang belum diikuti peran ini.</span>
                 {canFollow && !readOnly && (
-                  <button type="button" className="secondary-button btn-sm" data-testid="role-editor-follow-base" disabled={busy}
-                          onClick={() => setDanger("follow")}>
-                    Ikuti peran dasar
-                  </button>
+                  <Button kecil testId="role-editor-follow-base" disabled={busy} onClick={() => setDanger("follow")}>Ikuti peran dasar</Button>
                 )}
               </p>
             )}
@@ -341,11 +345,8 @@ export default function RoleEditorDrawer({ role, template, roles, modules, label
                   <span className="cfg-mx-levels">
                     {LEVELS.map((l) => (
                       <span key={l.id} className="cfg-mx-cell">
-                        <button type="button" data-testid={`role-editor-all-${l.id}`} onClick={() => setAll(l.id)}
-                                className="secondary-button btn-sm" aria-label={`Jadikan semua modul: ${l.label}`}
-                                title={`Jadikan semua modul: ${l.label}`} disabled={busy}>
-                          Semua
-                        </button>
+                        <Button kecil testId={`role-editor-all-${l.id}`} onClick={() => setAll(l.id)} disabled={busy}
+                                aria-label={`Jadikan semua modul: ${l.label}`} title={`Jadikan semua modul: ${l.label}`}>Semua</Button>
                       </span>
                     ))}
                   </span>
@@ -401,35 +402,8 @@ export default function RoleEditorDrawer({ role, template, roles, modules, label
         </div>
         )}
 
-        {error && <div className="notice-bar danger !py-1.5 mx-4 mb-2" data-testid="role-editor-error"><span className="text-fs-12">{error}</span>
-          {conflict && <button type="button" className="secondary-button btn-sm ml-2" data-testid="role-editor-reload" onClick={() => onRefresh?.()}>Muat ulang versi terbaru</button>}</div>}
-
-        <div className="flex flex-wrap items-center gap-2 border-t border-kn-divider px-4 py-3">
-          {editing && custom && !viewOnly && (
-            <>
-              <button type="button" className="danger-button" data-testid="role-editor-delete" disabled={busy || !role.deletable || blocked}
-                      title={deleteHint} onClick={() => setDanger("delete")}>
-                <Trash2 size={13} /> Hapus peran
-              </button>
-              {deleteHint && <span className="text-fs-12 text-kn-text-2" data-testid="role-editor-delete-hint">{deleteHint}</span>}
-            </>
-          )}
-          {editing && !custom && !locked && !viewOnly && role.modified && (
-            <button type="button" className="secondary-button" data-testid="role-editor-reset" disabled={busy || blocked} onClick={() => setDanger("reset")}>
-              <RotateCcw size={13} /> Kembalikan ke bawaan
-            </button>
-          )}
-          <div className="ml-auto flex gap-2">
-            <button type="button" className="secondary-button" data-testid="role-editor-cancel" onClick={requestClose}>{viewOnly ? "Tutup" : "Batal"}</button>
-            {!viewOnly && (
-              <button type="button" className="primary-button" data-testid="role-editor-save" disabled={busy || !canSave} onClick={() => setConfirm(true)}>
-                {busy ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}
-                {editing ? "Simpan Perubahan" : "Buat Peran"}
-              </button>
-            )}
-          </div>
-        </div>
-
+      </div>
+    </FormModal>
         {danger && (
           <RoleDangerDialog kind={danger} roleLabel={role.label} busy={busy} extra={{ list: pendingList }}
                             onCancel={() => setDanger(null)}
@@ -446,30 +420,28 @@ export default function RoleEditorDrawer({ role, template, roles, modules, label
         )}
 
         {discard && (
-          <div className="modal-overlay" data-testid="role-editor-discard" onClick={(e) => { if (e.target === e.currentTarget) setDiscard(false); }}>
-            <div className="modal-card p-4" style={{ maxWidth: 420, width: "92vw" }}>
-              <h4 className="text-[13px] font-bold">Buang perubahan yang belum disimpan?</h4>
-              <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="role-editor-discard-summary">
-                {changes.length} modul dan {hiddenChanged.length} menu/tab berubah{label !== initLabel || description !== initDesc ? ", nama/keterangan juga diubah" : ""}. Pilihan Anda akan hilang bila ditutup.
-              </p>
-              <div className="mt-3 flex justify-end gap-2">
-                <button type="button" className="secondary-button" data-testid="role-editor-discard-keep" autoFocus onClick={() => setDiscard(false)}>Lanjut mengedit</button>
-                <button type="button" className="danger-button" data-testid="role-editor-discard-confirm" onClick={() => { setDiscard(false); onClose?.(); }}>Buang &amp; tutup</button>
+          <FormModal open size="sm" dirty={false} testId="role-editor-discard" title="Buang perubahan yang belum disimpan?" onClose={() => setDiscard(false)}
+            footer={(
+              <div className="kn-modal-actions">
+                <Button testId="role-editor-discard-keep" onClick={() => setDiscard(false)}>Lanjut mengisi</Button>
+                <Button jenis="bahaya" testId="role-editor-discard-confirm" onClick={() => { setDiscard(false); onClose?.(); }}>Buang perubahan</Button>
               </div>
-            </div>
-          </div>
+            )}>
+            <p className="text-fs-14" data-testid="role-editor-discard-summary">
+              {changes.length} modul dan {hiddenChanged.length} menu berubah{label !== initLabel || description !== initDesc ? ", nama atau keterangan juga diubah" : ""}.
+            </p>
+          </FormModal>
         )}
 
         {confirm && (
-          <div className="modal-overlay" data-testid="role-editor-confirm" onClick={(e) => { if (e.target === e.currentTarget) setConfirm(false); }}>
-            <div className="modal-card" style={{ maxWidth: 520, width: "92vw" }}>
-              <div className="border-b border-kn-divider px-4 py-3">
-                <h4 className="text-[13px] font-bold">Periksa sebelum menyimpan</h4>
-                <p className="text-fs-12 text-kn-text-2">
-                  {editing ? `${role.users} akun berperan “${role.label}” akan langsung mengikuti hak baru.` : `Peran “${label.trim()}” akan dibuat dengan akses berikut.`}
-                </p>
+          <FormModal open dirty={false} busy={busy} testId="role-editor-confirm" title="Periksa sebelum menyimpan" onClose={() => setConfirm(false)}
+            subtitle={editing ? `${role.users} akun berperan “${role.label}” akan langsung mengikuti hak baru.` : `Peran “${label.trim()}” akan dibuat dengan akses berikut.`}
+            footer={(
+              <div className="kn-modal-actions">
+                <Button testId="role-editor-confirm-cancel" disabled={busy} onClick={() => setConfirm(false)}>Periksa lagi</Button>
+                <Button jenis="utama" sibuk={busy} testId="role-editor-confirm-save" onClick={submit}>Simpan</Button>
               </div>
-              <div className="max-h-64 overflow-auto p-4">
+            )}>
                 {editing && !anyChange && <p className="text-fs-12 text-kn-text-2">Hanya nama/keterangan yang berubah.</p>}
                 {baseChanged && (
                   <p className="mb-1 text-fs-12" data-testid="role-editor-confirm-base">
@@ -503,17 +475,8 @@ export default function RoleEditorDrawer({ role, template, roles, modules, label
                     Perhatian — peran ini akan bisa: {riskyAdded.join("; ")}.
                   </p>
                 )}
-              </div>
-              <div className="flex justify-end gap-2 border-t border-kn-divider px-4 py-3">
-                <button type="button" className="secondary-button" data-testid="role-editor-confirm-cancel" onClick={() => setConfirm(false)}>Periksa lagi</button>
-                <button type="button" className="primary-button" data-testid="role-editor-confirm-save" disabled={busy} onClick={submit}>
-                  {busy ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />} Ya, simpan
-                </button>
-              </div>
-            </div>
-          </div>
+          </FormModal>
         )}
-      </div>
-    </div>
+    </>
   );
 }

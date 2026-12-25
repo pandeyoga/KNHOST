@@ -16,9 +16,11 @@ import {
   OUTPUT_OPTIONS, POSITION_OPTIONS, SESSION_OPTIONS, TARGET_OPTIONS, localReview, regionOptions, stateFromForm,
   toPayload, validateState,
 } from "./u300RadioProfile";
+import Button from "../../components/Button";
+import ResponsiveTable from "../../components/ResponsiveTable";
 
 const TITLE = { form: "Pengaturan reader", config: "Unggah profil JSON (teknisi)", restore: "Pulihkan versi profil" };
-const INPUT = "field text-fs-12 w-[72px] text-center";
+const INPUT = "field !w-[72px] text-center";
 
 function Err({ id, text }) {
   if (!text) return null;
@@ -27,11 +29,9 @@ function Err({ id, text }) {
 
 function Box({ tone, title, items, testId }) {
   if (!items?.length) return null;
-  const cls = tone === "danger" ? "border-kn-danger bg-kn-danger-soft text-kn-danger-text"
-    : "border-kn-warning-text bg-kn-warning-soft text-kn-warning-text";
   return (
-    <div data-testid={testId} role={tone === "danger" ? "alert" : "status"} className={`rounded-lg border px-3 py-2 ${cls}`}>
-      <p className="text-fs-12 font-semibold">{title}</p>
+    <div data-testid={testId} role={tone === "danger" ? "alert" : "status"} className={tone === "danger" ? "text-kn-danger-text" : "text-kn-warning-text"}>
+      <p className="text-fs-13 font-semibold">{title}</p>
       <ul className="mt-1 list-disc pl-4 text-fs-12">{items.map((w, i) => <li key={`${w.code}-${i}`}>{w.message}</li>)}</ul>
     </div>
   );
@@ -49,9 +49,9 @@ function Check({ id, checked, onChange, children }) {
 function Pick({ id, label, value, options, onChange, wide }) {
   return (
     <div>
-      <p className="text-fs-12 text-kn-text-2">{label}</p>
+      <p className="field-label">{label}</p>
       <KNSelect data-testid={id} value={value} onValueChange={onChange} options={options}
-        className={`field text-fs-12 ${wide ? "w-full" : "w-auto"}`} />
+        className={`field ${wide ? "w-full" : "w-auto"}`} />
     </div>
   );
 }
@@ -73,10 +73,10 @@ function EditStep({ st, setSt, limits, errs, initial }) {
         <Err id="u300-radio-region-err" text={errs.region} />
         {region && !region.proven && (
           <p data-testid="u300-radio-region-warning" className="mt-1 text-fs-12 font-semibold text-kn-warning-text">
-            Kode ini belum terbukti untuk Indonesia — reader bisa memancar di luar pita 920–923 MHz. Wajib alasan.</p>
+            Kode ini belum terbukti untuk Indonesia. Alat bisa memancar di luar pita 920–923 MHz, jadi alasannya wajib diisi.</p>
         )}
       </div>
-      <div className="space-y-1 rounded-lg border border-kn-divider p-2">
+      <div className="space-y-1 border-t border-kn-divider pt-3">
         <Check id="u300-radio-apply" checked={st.apply} onChange={(v) => set("apply", v)}>
           Reader menyetel radio ke alat (region, daya per port, Gen2) lalu membaca ulang saat mulai</Check>
         {!st.apply && (
@@ -90,43 +90,30 @@ function EditStep({ st, setSt, limits, errs, initial }) {
             memeriksa kecuali kotak di atas dicentang.</p>
         )}
       </div>
-      <div className="overflow-x-auto">
-        <table className="w-full text-fs-12" data-testid="u300-radio-ports">
-          <thead><tr className="text-left text-kn-text-2">
-            <th className="py-1 pr-2">Port</th><th className="px-1">Aktif</th><th className="px-1">Posisi</th>
-            <th className="px-1 text-center">Daya (dBm)</th><th className="px-1">EIRP perkiraan</th>
-          </tr></thead>
-          <tbody>
-            {st.ports.map((p) => {
-              const est = lr.ports.find((x) => x.port === p.port);
-              return (
-                <tr key={p.port} className="border-t border-kn-divider align-top">
-                  <td className="py-1.5 pr-2 font-semibold">{p.port}</td>
-                  <td className="px-1 py-1"><input type="checkbox" aria-label={`Port ${p.port} aktif`}
-                    data-testid={`u300-radio-port-${p.port}-enabled`} checked={p.enabled}
-                    onChange={(e) => setPort(p.port, "enabled", e.target.checked)} /></td>
-                  <td className="px-1 py-1">{p.enabled ? (
-                    <KNSelect data-testid={`u300-radio-port-${p.port}-position`} value={p.position}
-                      onValueChange={(v) => setPort(p.port, "position", v)} options={POSITION_OPTIONS}
-                      className="field text-fs-12 w-auto" />) : <span className="text-kn-text-2">—</span>}</td>
-                  <td className="px-1 py-1 text-center">{p.enabled ? (
-                    <>
-                      <input data-testid={`u300-radio-port-${p.port}-dbm`} inputMode="numeric" value={p.dbm}
-                        aria-label={`Daya port ${p.port} (dBm)`} aria-invalid={!!errs[`port.${p.port}.dbm`]}
-                        onChange={(e) => setPort(p.port, "dbm", e.target.value)}
-                        className={`${INPUT} ${errs[`port.${p.port}.dbm`] ? "!border-kn-danger" : ""}`} />
-                      <Err id={`u300-radio-port-${p.port}-dbm-err`} text={errs[`port.${p.port}.dbm`]} />
-                    </>) : <span className="text-kn-text-2">—</span>}</td>
-                  <td className="px-1 py-1" data-testid={`u300-radio-port-${p.port}-eirp`}>
-                    {p.enabled && est ? (
-                      <span className={est.aboveSafe || est.aboveHint ? "font-semibold text-kn-warning-text" : ""}>
-                        ≈ {est.eirp ?? "?"} dBm{est.aboveSafe ? " · di atas batas aman" : ""}</span>) : "—"}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+      <div>
+        <ResponsiveTable testId="u300-radio-ports" rows={st.ports} rowKey="port" what="port" columns={[
+          { key: "port", header: "Port", mobile: "title", render: (p) => <b>{p.port}</b> },
+          { key: "enabled", header: "Aktif", render: (p) => (
+            <input type="checkbox" className="h-5 w-5" aria-label={`Port ${p.port} aktif`} data-testid={`u300-radio-port-${p.port}-enabled`}
+              checked={p.enabled} onChange={(e) => setPort(p.port, "enabled", e.target.checked)} />) },
+          { key: "position", header: "Posisi", render: (p) => (p.enabled ? (
+            <KNSelect data-testid={`u300-radio-port-${p.port}-position`} aria-label={`Posisi port ${p.port}`} value={p.position}
+              onValueChange={(v) => setPort(p.port, "position", v)} options={POSITION_OPTIONS} className="field w-auto" />) : null) },
+          { key: "dbm", header: "Daya (dBm)", render: (p) => (p.enabled ? (
+            <>
+              <input data-testid={`u300-radio-port-${p.port}-dbm`} inputMode="numeric" value={p.dbm}
+                aria-label={`Daya port ${p.port} (dBm)`} aria-invalid={!!errs[`port.${p.port}.dbm`]}
+                onChange={(e) => setPort(p.port, "dbm", e.target.value)}
+                className={`${INPUT} ${errs[`port.${p.port}.dbm`] ? "!border-kn-danger" : ""}`} />
+              <Err id={`u300-radio-port-${p.port}-dbm-err`} text={errs[`port.${p.port}.dbm`]} />
+            </>) : null) },
+          { key: "eirp", header: "Perkiraan EIRP", wrap: true, mobileWrap: true, render: (p) => {
+            const est = lr.ports.find((x) => x.port === p.port);
+            return (
+              <span data-testid={`u300-radio-port-${p.port}-eirp`} className={p.enabled && (est?.aboveSafe || est?.aboveHint) ? "font-semibold text-kn-warning-text" : ""}>
+                {p.enabled && est ? `≈ ${est.eirp ?? "?"} dBm${est.aboveSafe ? ", di atas batas aman" : ""}` : "—"}</span>);
+          } },
+        ]} />
         <Err id="u300-radio-ports-err" text={errs.ports} />
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -151,7 +138,7 @@ function EditStep({ st, setSt, limits, errs, initial }) {
         Batas aman bawaan {limits?.safe_cap_dbm ?? 16} dBm (antena {limits?.default_gain_dbi ?? 12} dBi ≈ ±{limits?.eirp_hint_dbm ?? 26} dBm
         EIRP). Di atasnya boleh sampai {limits?.owner_max_dbm ?? 30} dBm dengan peringatan dan alasan. EIRP ≈ daya + gain antena − rugi
         kabel; isi gain & rugi kabel terukur.</p>
-      <Box tone="warning" title="Peringatan — wajib alasan saat terbit" items={lr.warnings} testId="u300-radio-local-warnings" />
+      <Box tone="warning" title="Perhatian, alasan wajib diisi saat diterbitkan" items={lr.warnings} testId="u300-radio-local-warnings" />
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Pick id="u300-radio-check" label="Cek sambungan antena" value={st.check} options={CHECK_OPTIONS}
           onChange={(v) => set("check", v)} wide />
@@ -170,7 +157,7 @@ function EditStep({ st, setSt, limits, errs, initial }) {
           <Err id="u300-radio-startq-err" text={errs.startQ} />
         </div>
       </div>
-      <div className="space-y-2 rounded-lg border border-kn-divider p-2">
+      <div className="space-y-2 border-t border-kn-divider pt-3">
         <Check id="u300-radio-photo" checked={st.photo.enabled} onChange={(v) => set("photo", { ...st.photo, enabled: v })}>
           Pakai photo-eye (tanpa photo-eye = mode cadangan RF, lintasan wajib diperiksa)</Check>
         {st.photo.enabled && (
@@ -185,7 +172,7 @@ function EditStep({ st, setSt, limits, errs, initial }) {
         )}
         <Err id="u300-radio-photo-err" text={errs.photo} />
       </div>
-      <div className="space-y-2 rounded-lg border border-kn-divider p-2">
+      <div className="space-y-2 border-t border-kn-divider pt-3">
         <Check id="u300-radio-ind" checked={st.ind.enabled} onChange={(v) => set("ind", { ...st.ind, enabled: v })}>
           Pasang indikator lampu &amp; buzzer</Check>
         {st.ind.enabled && (
@@ -218,19 +205,12 @@ function PreviewStep({ pv, reason, setReason }) {
       {none ? (
         <p className="text-fs-12 text-kn-text-2" data-testid="u300-radio-no-change">Tidak ada perubahan dibanding versi aktif.</p>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-fs-12" data-testid="u300-radio-changes">
-            <thead><tr className="text-left text-kn-text-2"><th className="py-1 pr-2">Pengaturan</th>
-              <th className="px-1">Sebelum</th><th className="px-1">Sesudah</th></tr></thead>
-            <tbody>
-              {fields.map((c) => (
-                <tr key={c.key} className="border-t border-kn-divider">
-                  <td className="py-1 pr-2">{c.label}</td><td className="px-1 text-kn-text-2">{c.old}</td>
-                  <td className="px-1 font-semibold">{c.new}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div>
+          <ResponsiveTable testId="u300-radio-changes" rows={fields} rowKey="key" what="perubahan" columns={[
+            { key: "label", header: "Pengaturan", mobile: "title", wrap: true },
+            { key: "old", header: "Sebelum", wrap: true, mobileWrap: true },
+            { key: "new", header: "Sesudah", wrap: true, mobileWrap: true, render: (c) => <b>{c.new}</b> },
+          ]} />
           {technical.length > 0 && (
             <details className="mt-2 text-fs-12" data-testid="u300-radio-technical">
               <summary className="cursor-pointer text-kn-text-2">Perubahan teknis lain ({technical.length})</summary>
@@ -253,10 +233,10 @@ function PreviewStep({ pv, reason, setReason }) {
         <p className="text-fs-12 text-kn-text-2">
           Alasan perubahan {pv.needs_reason ? `(wajib, minimal ${pv.reason_min} huruf — tercatat di jejak audit)` : "(opsional)"}</p>
         <textarea data-testid="u300-radio-reason" rows={2} value={reason} onChange={(e) => setReason(e.target.value)}
-          className="field w-full text-fs-12" aria-label="Alasan perubahan" />
+          className="field w-full" aria-label="Alasan perubahan" />
       </div>
-      <p className="text-fs-12 text-kn-text-2">Alat menerapkan profil baru saat gate kosong (tidak ada lintasan berjalan) —
-        terbitkan saat tidak ada muatan lewat, lalu periksa "nilai aktual dari alat".</p>
+      <p className="text-fs-12 text-kn-text-2">Alat menerapkan profil baru saat gate kosong (tidak ada lintasan berjalan).
+        Terbitkan saat tidak ada muatan lewat, lalu periksa "nilai aktual dari alat".</p>
     </div>
   );
 }
@@ -319,24 +299,20 @@ export default function U300RadioForm({ device, radio, baseVersion, source, open
   const footer = (
     <div className="flex flex-wrap items-center justify-end gap-2">
       {step === "preview" && mode === "form" && (
-        <button type="button" className="secondary-button" data-testid="u300-radio-back" disabled={busy}
-          onClick={() => { setStep("edit"); setError(""); }}>Kembali ubah</button>
+        <Button testId="u300-radio-back" disabled={busy} onClick={() => { setStep("edit"); setError(""); }}>Kembali ubah</Button>
       )}
-      <button type="button" className="secondary-button" data-testid="u300-radio-cancel" disabled={busy}
-        onClick={() => onClose?.()}>Batal</button>
+      <Button testId="u300-radio-cancel" disabled={busy} onClick={() => onClose?.()}>Batal</Button>
       {step === "edit" ? (
-        <button type="button" className="primary-button" data-testid="u300-radio-preview" disabled={busy || !st}
-          onClick={runPreview}>Pratinjau perubahan</button>
+        <Button jenis="utama" testId="u300-radio-preview" disabled={busy || !st} onClick={runPreview}>Periksa perubahan</Button>
       ) : (
-        <button type="button" className="primary-button" data-testid="u300-radio-publish" disabled={blocked}
-          onClick={publish}>Terbitkan versi baru</button>
+        <Button jenis="utama" testId="u300-radio-publish" disabled={blocked} onClick={publish}>Terbitkan versi baru</Button>
       )}
     </div>
   );
 
   return (
     <FormModal open={open} onClose={onClose} testId="u300-radio-form" icon={RadioTower} size="lg" busy={busy}
-      title={`${TITLE[mode]} · ${device?.name || ""}`} error={error} footer={footer}
+      title={`${TITLE[mode]} ${device?.name || ""}`} error={error} footer={footer}
       subtitle={step === "edit" ? "Ubah nilai lalu periksa pratinjau perbedaan sebelum terbit." : "Periksa perbedaan lama → baru sebelum terbit."}>
       {step === "edit" && st && <EditStep st={st} setSt={setSt} limits={limits} errs={errs} initial={init} />}
       {step === "edit" && !st && <p className="text-fs-12 text-kn-text-2">Profil aktif belum bisa dibaca sebagai form.</p>}

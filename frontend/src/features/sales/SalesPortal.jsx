@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { Search, ShoppingCart, Users, Scissors, ShoppingBag, MapPin } from "lucide-react";
+import { ShoppingCart, Scissors, ShoppingBag, MapPin } from "lucide-react";
+import Button from "../../components/Button";
+import EmptyState from "../../components/EmptyState";
+import ErrorNotice from "../../components/ErrorNotice";
+import ListToolbar from "../../components/ListToolbar";
+import SearchInput from "../../components/SearchInput";
 import { isSampleCart } from "../../utils/sampleOrder";
 import { convFactor } from "../../utils/uom";
 import { formatCurrency } from "../../utils/formatters";
@@ -42,9 +47,9 @@ function PosCreditChip({ customerId }) {
       className={`inline-flex flex-wrap items-center gap-x-1.5 rounded-md border px-2 py-1 text-fs-12 ${over ? "border-kn-danger-text text-kn-danger-text" : "border-kn-divider text-kn-text"}`}>
       <span className="text-kn-text-2">Plafon</span>
       <b className="tabular-nums" data-testid="pos-credit-limit">{limit > 0 ? formatCurrency(limit) : "Tanpa batas"}</b>
-      <span className="text-kn-text-2">· terpakai</span>
+      <span className="text-kn-text-2">terpakai</span>
       <b className="tabular-nums" data-testid="pos-credit-used">{formatCurrency(used)}</b>
-      {limit > 0 && <><span className="text-kn-text-2">· sisa</span>
+      {limit > 0 && <><span className="text-kn-text-2">sisa</span>
         <b className="tabular-nums" data-testid="pos-credit-available">{formatCurrency(available)}</b></>}
     </span>
   );
@@ -186,80 +191,49 @@ export function SalesPortal({
           Dulu pemilih pelanggan hanya ada di dalam Checkout (dan Checkout hanya bisa
           dibuka setelah keranjang berisi), sehingga kasir tidak mungkin melihat harga
           langganan saat memilih barang. Bawaan tanpa pelanggan = harga PT/umum. */}
-      <div className="section-card mb-3" data-testid="pos-customer-bar">
-        <div className="section-body flex flex-wrap items-center gap-3 py-3">
-          <div className="flex items-center gap-2">
-            <Users size={15} className="text-[#0058CC]" />
-            <span className="text-[11px] font-bold uppercase tracking-wide text-[#8E8E93]">
-              Pelanggan
-            </span>
-          </div>
-          <div className="w-[280px]">
+      <div className="mb-3 space-y-2" data-testid="pos-customer-bar">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="w-full sm:w-[280px]">
             <TokoPicker compact testId="pos-customer-select" entityId={selectedEntity} value={selectedCustomer}
               onPick={(row) => { pickCustomer(row.id, row); savePosCtx({ city, customer_id: row.id }); }} />
           </div>
           <PosCreditChip customerId={selectedCustomer?.id} />
-          <span data-testid="pos-site-chip" className="inline-flex items-center gap-1 rounded-full bg-[#EEF4FF] px-2.5 py-1 text-[11.5px] font-semibold text-[#0058CC]">
-            <MapPin size={12} /> {cityName || "Lokasi"}
-          </span>
-          <button type="button" className="secondary-button !py-1 text-[11.5px]" data-testid="pos-context-change" onClick={() => setGateForce(true)}>Ganti lokasi / pelanggan</button>
+          <span data-testid="pos-site-chip" className="inline-flex items-center gap-1 text-fs-14 font-semibold"><MapPin size={16} aria-hidden="true" /> {cityName || "Lokasi"}</span>
+          <Button testId="pos-context-change" onClick={() => setGateForce(true)}>Ganti lokasi atau pelanggan</Button>
           <TombolEkatalog customer={selectedCustomer} />
-          <label className="inline-flex items-center gap-1 text-[11.5px]" data-testid="pos-only-site-label">
-            <input type="checkbox" checked={onlySite} onChange={(e) => setOnlySite(e.target.checked)} data-testid="pos-only-site" /> Hanya yang ada di {cityName || "lokasi ini"}
+          <label className="inline-flex min-h-11 items-center gap-2 text-fs-14" data-testid="pos-only-site-label">
+            <input type="checkbox" className="h-5 w-5" checked={onlySite} onChange={(e) => setOnlySite(e.target.checked)} data-testid="pos-only-site" /> Hanya yang ada di {cityName || "lokasi ini"}
           </label>
-          <p data-testid="pos-customer-hint" className="text-[11.5px]">
-            {selectedCustomer ? (
-              customerPriceCount > 0 ? (
-                <span className="text-[#0058CC]">
-                  <b>{customerPriceCount} barang yang tampil</b> memakai harga langganan
-                  {specialPriceCount > 0 && <> · <b>{specialPriceCount}</b> harga khusus disetujui</>}
-                  {" "}untuk {selectedCustomer.name}.
-                </span>
-              ) : (
-                <span className="text-[#6B6B73]">
-                  Barang yang tampil belum punya harga langganan {selectedCustomer.name} — memakai harga PT/umum.
-                </span>
-              )
-            ) : (
-              <span className="text-[#6B6B73]">
-                Belum memilih pelanggan — harga yang tampil adalah <b>harga PT/umum</b>.
-              </span>
-            )}
-          </p>
         </div>
+        <p data-testid="pos-customer-hint" className="text-fs-12 text-kn-text-2">
+          {!selectedCustomer ? "Belum memilih pelanggan, harga yang tampil adalah harga PT atau umum."
+            : customerPriceCount > 0 ? `${customerPriceCount} barang yang tampil memakai harga langganan ${selectedCustomer.name}${specialPriceCount > 0 ? `, ${specialPriceCount} harga khusus disetujui` : ""}.`
+              : `Barang yang tampil belum punya harga langganan ${selectedCustomer.name}, memakai harga PT atau umum.`}
+        </p>
       </div>
 
       {/* REVISI SAMPEL — penanda jenis keranjang: sales langsung tahu ini penjualan SAMPEL atau BIASA. */}
       {cartCount > 0 && (
-        <div data-testid="pos-cart-kind-banner" className={`mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-[12px] ${sampleMode ? "border-[#F3D9A4] bg-[#FFF9EC] text-[#9A5B00]" : "border-[#CBDFFF] bg-[#F2F7FF] text-[#0058CC]"}`}>
-          <span className="flex items-center gap-2 font-semibold">
-            {sampleMode ? <Scissors size={14} /> : <ShoppingBag size={14} />}
-            {cart.some((i) => i.is_sample) && !sampleMode ? "Keranjang CAMPUR (sample + ecer) — pisahkan dulu di checkout sebelum membuat pesanan." : sampleMode ? "Keranjang: PESANAN SAMPEL (SOS) — hanya bahan sample, maks 5 yard woven / 2 kg knitting per bahan." : "Keranjang: ORDER BIASA (PO) — pembelian roll/yard, nomor SO."}
+        <div data-testid="pos-cart-kind-banner" className={`notice-bar mb-3 flex flex-wrap items-center gap-2 ${sampleMode ? "warning" : ""}`}>
+          {sampleMode ? <Scissors size={16} aria-hidden="true" /> : <ShoppingBag size={16} aria-hidden="true" />}
+          <span className="mr-auto">
+            {cart.some((i) => i.is_sample) && !sampleMode ? "Keranjang campur sample dan ecer, pisahkan dulu di checkout sebelum membuat pesanan."
+              : sampleMode ? "Keranjang pesanan sample, hanya bahan sample, paling banyak 5 yard woven atau 2 kg knitting per bahan."
+                : "Keranjang pesanan biasa, per roll atau yard."}
           </span>
-          <button data-testid="pos-cart-kind-clear" className="text-[11px] font-semibold underline" onClick={() => setCart([])}>Kosongkan untuk ganti jenis</button>
+          <Button kecil jenis="teks" testId="pos-cart-kind-clear" onClick={() => setCart([])}>Kosongkan untuk ganti jenis</Button>
         </div>
       )}
       <div className="grid gap-4 lg:grid-cols-[240px_1fr]">
         <FacetRail opts={opsiSaringan} facets={facets} setFacets={setFacets} selectedEntity={selectedEntity} entityName={entityName} loading={loading} />
 
         <section className="min-w-0">
-          <div className="section-card mb-4">
-            {/* Audit UI 24 Okt (143, HP) — kepala membungkus: kotak cari tidak lagi menimpa judul di 390px. */}
-            <div className="section-head flex-wrap gap-y-2">
-              <div className="flex items-center gap-3 min-w-0">
-                <span className="kicker">POS</span>
-                <h2 data-testid="sales-portal-title">Katalog Kain Nusantara</h2>
-              </div>
-              <div className="flex w-full items-center gap-2 rounded-md border border-[#E5E5EA] bg-white px-2 py-1.5 sm:w-auto sm:min-w-[240px]">
-                <Search size={14} className="shrink-0 text-[#6B6B73]" />
-                <input data-testid="product-search-input" className="w-full bg-transparent text-[13px] outline-none" placeholder="Cari SKU, motif, warna..." value={search} onChange={(e) => setSearch(e.target.value)} />
-              </div>
-            </div>
-            <div className="px-4 pt-2"><SupersedeHint query={search} testId="pos-supersede-hint" onPick={(t) => setSearch(t.sku)} /></div>
-            <p data-testid="sales-portal-subtitle" className="px-4 py-2 text-[12px] text-[#6B6B73]">
-              {formatAngka(katalog.total)} produk · {formatAngka(katalog.totalVarian)} varian · stok di {cityName || "lokasi pilihan"} ditonjolkan; lokasi lain perlu transfer. Klik produk untuk pilih varian, qty & satuan.
-            </p>
-          </div>
+          {/* Judul layar ada di bilah atas; di sini langsung kotak cari dan jumlahnya. */}
+          <h2 className="sr-only" data-testid="sales-portal-title">Katalog kain</h2>
+          <ListToolbar testId="pos-katalog-bilah" count={<span data-testid="sales-portal-subtitle">{formatAngka(katalog.total)} barang, {formatAngka(katalog.totalVarian)} varian</span>}>
+            <SearchInput testId="product-search-input" value={search} onChange={setSearch} placeholder="Cari SKU, motif, atau warna" />
+          </ListToolbar>
+          <SupersedeHint query={search} testId="pos-supersede-hint" onPick={(t) => setSearch(t.sku)} />
 
           <ReorderStrip customer={selectedCustomer} onAdd={onAdd} entityId={catalogEntityId} />
 
@@ -268,10 +242,11 @@ export function SalesPortal({
           <DeretanEtalase entityId={catalogEntityId} customerId={selectedCustomer?.id || ""} onAdd={onAdd} />
 
           <div data-testid="product-grid" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {memuat && <div className="col-span-full animate-pulse py-10 text-center text-[13px] text-[#6B6B73]">Memuat katalog produk…</div>}
-            {!memuat && katalog.error && <div role="alert" data-testid="products-error" className="col-span-full py-10 text-center text-[13px] text-kn-danger-text">{katalog.error}{" "}
-              <button type="button" className="link-button" onClick={katalog.muatUlang}>Coba lagi</button></div>}
-            {!memuat && !katalog.error && groups.length === 0 && <div data-testid="products-empty" className="col-span-full py-10 text-center text-[13px] text-[#6B6B73]">Tidak ada produk yang cocok dengan filter/pencarian.</div>}
+            {memuat && <div className="col-span-full"><EmptyState kind="loading" what="katalog" testId="products-loading" /></div>}
+            {!memuat && katalog.error && <div className="col-span-full"><ErrorNotice message={katalog.error} onRetry={katalog.muatUlang} testId="products-error" /></div>}
+            {!memuat && !katalog.error && groups.length === 0 && (
+              <div className="col-span-full"><EmptyState kind="filtered" what="barang" testId="products-empty" onReset={() => { setSearch(""); setFacets(DEFAULT_FACETS); setOnlySite(false); }} /></div>
+            )}
             {!memuat && groups.map((group) => (
               <PosProductCard key={group.key} group={group} specialMap={specialMap} onOpen={openQuickView}
                 rndEnforcement={rndEnforcement} siteStock={siteStock} siteName={cityName} city={city} />
@@ -280,14 +255,9 @@ export function SalesPortal({
 
           {!memuat && groups.length > 0 && (
             <div data-testid="catalog-pagination" className="mt-4 flex flex-col items-center gap-2 pb-2">
-              <p className="text-[12px] text-[#6B6B73] tabular-nums">
-                Menampilkan {formatAngka(groups.length)} dari {formatAngka(katalog.total)} produk
-              </p>
+              <p className="text-fs-14 text-kn-text-2 tabular-nums">Menampilkan {formatAngka(groups.length)} dari {formatAngka(katalog.total)} barang</p>
               {katalog.hasMore && (
-                <button data-testid="catalog-load-more" onClick={katalog.muatLagi} disabled={katalog.loading}
-                  className="secondary-button">
-                  {katalog.loading ? "Memuat…" : `Muat lebih banyak (${formatAngka(katalog.total - groups.length)} tersisa)`}
-                </button>
+                <Button testId="catalog-load-more" onClick={katalog.muatLagi} sibuk={katalog.loading}>Muat lebih banyak, {formatAngka(katalog.total - groups.length)} lagi</Button>
               )}
             </div>
           )}
@@ -300,14 +270,14 @@ export function SalesPortal({
       {cartCount > 0 && <div aria-hidden="true" className="h-28" />}
       {cartCount > 0 && (
         <button data-testid="floating-cart-button" onClick={() => setCheckoutOpen(true)}
-          className={`fixed bottom-20 right-4 md:bottom-24 md:right-6 z-[90] flex items-center gap-3 rounded-full px-5 py-3 text-white shadow-xl transition ${sampleMode ? "bg-[#9A5B00] hover:bg-[#7A4700]" : "bg-[#0058CC] hover:bg-[#0047a8]"}`}>
+          className={`fixed bottom-20 right-4 md:bottom-24 md:right-6 z-[90] flex items-center gap-3 rounded-full px-5 py-3 text-white shadow-xl transition ${sampleMode ? "bg-kn-warning-text hover:opacity-90" : "bg-kn-action hover:opacity-90"}`}>
           <span className="relative">
             {sampleMode ? <Scissors size={20} /> : <ShoppingCart size={20} />}
-            <span data-testid="cart-badge-count" className={`absolute -right-2 -top-2 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-white px-1 text-[11px] font-bold ${sampleMode ? "text-[#9A5B00]" : "text-[#0058CC]"}`}>{cartCount}</span>
+            <span data-testid="cart-badge-count" className={`absolute -right-2 -top-2 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-white px-1 text-fs-12 font-bold ${sampleMode ? "text-kn-warning-text" : "text-kn-action"}`}>{cartCount}</span>
           </span>
           <span className="text-left">
-            <span data-testid="cart-badge-kind" className="block text-[10px] font-medium uppercase tracking-wide text-white/70">{sampleMode ? "Keranjang Sample" : "Keranjang"}</span>
-            <span data-testid="cart-badge-subtotal" className="block text-[14px] font-bold tabular-nums">{formatCurrency(cartSubtotal)}</span>
+            <span data-testid="cart-badge-kind" className="block text-fs-12 font-medium text-white">{sampleMode ? "Keranjang Sample" : "Keranjang"}</span>
+            <span data-testid="cart-badge-subtotal" className="block text-fs-14 font-bold tabular-nums">{formatCurrency(cartSubtotal)}</span>
           </span>
         </button>
       )}

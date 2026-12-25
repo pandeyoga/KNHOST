@@ -185,9 +185,9 @@ test("perubahan menunggu: pengaju sendiri → tombol mati + alasan tertulis; tan
   routeGet({ "/bank-account-changes": { items: [CH({ blocked_reason: "Ubah rekening kas/bank harus diputuskan orang lain" })], total: 1 },
     "/payment-methods": SEMUA });
   await mount(<BankAccountChangesPanel canApprove />);
-  expect(q("bank-change-approve-bac_1").disabled).toBe(true);
-  expect(q("bank-change-reject-bac_1").disabled).toBe(true);
-  expect(q("bank-change-blocked-bac_1").textContent).toBe("Anda yang mengajukan — rekan lain yang memutus.");
+  expect(q("bank-change-approve-bac_1")).toBeNull();   // yang mengajukan tidak ditawari tombol keputusan
+  expect(q("bank-change-reject-bac_1")).toBeNull();
+  expect(q("bank-change-blocked-bac_1").textContent).toBe("Anda yang mengajukan, jadi rekan lain yang memutus.");
   for (const r of roots) await act(async () => { r.unmount(); });
   roots = [];
   document.body.innerHTML = "";

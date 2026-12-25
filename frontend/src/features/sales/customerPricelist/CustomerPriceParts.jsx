@@ -1,135 +1,44 @@
 /**
- * Bagian-bagian layar Daftar Harga per Pelanggan (F1b) — dipisah dari view utama
- * agar tiap berkas tetap di bawah batas panjang guardrail.
- *
- * Berisi: kartu KPI, pita kebijakan penjagaan harga, lencana sumber harga,
- * dan baris tabel harga per produk.
+ * Bagian layar Daftar Harga per Pelanggan (F1b): pita penjagaan harga dan kolom rantai harga per produk
+ * (harga umum → harga PT → harga pelanggan → harga khusus → harga yang dipakai).
  */
-import { AlertTriangle, Clock3, History, Plus, ShieldCheck, ShieldOff } from "lucide-react";
+import Button from "../../../components/Button";
+import StatusBadge from "../../../components/StatusBadge";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
 import { sourceMeta } from "../../../hooks/useEffectivePrices";
-
-export function Kpi({ label, value, icon: Icon, tone = "", testId, hint = "" }) {
-  return (
-    <div className="section-card" data-testid={testId}>
-      <div className="section-body flex items-center gap-3 py-3">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#E7F0FF]">
-          <Icon size={17} className="text-[#0058CC]" />
-        </div>
-        <div className="min-w-0">
-          <p className="text-[10px] font-bold uppercase tracking-wide text-[#8E8E93]">{label}</p>
-          <p className={`truncate text-[17px] font-bold tabular-nums ${tone || "text-[#1C1C1E]"}`}
-            data-testid={`${testId}-value`}>{value}</p>
-          {hint && <p className="truncate text-[10px] text-[#9A9BA3]">{hint}</p>}
-        </div>
-      </div>
-    </div>
-  );
-}
 
 /** Pita jujur: apakah penjagaan harga menyala, dan dasar batasnya apa. */
 export function GuardBanner({ guard }) {
   if (!guard) return null;
-  const on = !!guard.guard_on;
-  const Icon = on ? ShieldCheck : ShieldOff;
   return (
-    <div data-testid="cpl-guard-banner"
-      className={`mb-3 flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-[11.5px] ${
-        on ? "border-[#BDE5CC] bg-[#E6F6EC] text-[#1B6E3C]"
-           : "border-[#F3D7A0] bg-[#FFF6E5] text-[#8C4A00]"}`}>
-      <Icon size={14} className="shrink-0" />
-      {on ? (
-        <span>
-          <b>Penjagaan harga aktif.</b> Harga pelanggan di bawah batas bawah
-          {" "}({guard.basis_label}) tidak langsung berlaku — masuk antrean
-          {" "}<b>Persetujuan Harga</b> lebih dulu.
-          {Number(guard.tolerance_pct) > 0 && (
-            <> Toleransi {formatQty(guard.tolerance_pct)}% masih dimaafkan.</>
-          )}
-        </span>
-      ) : (
-        <span>
-          <b>Penjagaan harga DIMATIKAN</b> di Pusat Pengaturan — harga di bawah
-          {" "}{guard.basis_label} akan langsung berlaku tanpa persetujuan.
-        </span>
-      )}
+    <div data-testid="cpl-guard-banner" className={`notice-bar ${guard.guard_on ? "info" : "warning"}`}>
+      <span>{guard.guard_on
+        ? <>Harga di bawah batas ({guard.basis_label}) menunggu persetujuan harga dulu sebelum berlaku.{Number(guard.tolerance_pct) > 0 && ` Selisih sampai ${formatQty(guard.tolerance_pct)}% masih boleh.`}</>
+        : <><b>Penjagaan harga dimatikan</b> di Pengaturan. Harga di bawah {guard.basis_label} langsung berlaku tanpa persetujuan.</>}</span>
     </div>
   );
 }
 
-export function SourcePill({ source, testId }) {
-  const meta = sourceMeta(source);
-  return (
-    <span data-testid={testId}
-      className="inline-block rounded px-1.5 py-0.5 text-[9px] font-bold"
-      style={{ background: meta.bg, color: meta.fg }}>{meta.short}</span>
-  );
-}
+const NADA = { special_approval: "special", customer: "info", entity: "success", global: "neutral" };
+const harga = (v) => (v == null || Number(v) === 0 ? <span className="text-kn-danger-text">Belum ada harga</span> : formatCurrency(v));
 
-export function PriceRow({ row, canManage, onSetPrice, onHistory, onOpenApprovals }) {
-  const pid = row.product_id;
-  const pending = row.pending_price != null;
-  return (
-    <tr data-testid={`cpl-row-${pid}`}
-      className="border-b border-[#F5F5F7] last:border-0 hover:bg-[#F7FAFF]">
-      <td className="whitespace-nowrap px-3 py-2 font-mono text-[11px] text-[#6B6B73]">{row.sku}</td>
-      <td className="min-w-[200px] px-3 py-2">
-        <span className="font-medium text-[#1C1C1E]">{row.product_name}</span>
-        {/* UAT 24 Okt (audit UI tahap 2) — G2-31: produk tanpa kategori dulu tampil "· /meter" (pemisah yatim). */}
-        <span className="block text-[11px] text-[#8E8E93]">{[row.category, row.base_unit ? `per ${row.base_unit}` : ""].filter(Boolean).join(" · ")}</span>
-      </td>
-      <td className="px-3 py-2 text-right tabular-nums text-[#8E8E93]">
-        {formatCurrency(row.global_price)}
-      </td>
-      <td className="px-3 py-2 text-right tabular-nums text-[#3C3C43]">
-        {row.entity_price != null ? formatCurrency(row.entity_price)
-          : <span className="text-[#C7C7CC]">—</span>}
-      </td>
-      <td className="px-3 py-2 text-right font-semibold tabular-nums"
-        data-testid={`cpl-custprice-${pid}`}>
-        {row.customer_price != null
-          ? <span className="text-[#0058CC]">{formatCurrency(row.customer_price)}</span>
-          : <span className="text-[#C7C7CC]">belum diatur</span>}
-        {pending && (
-          <button type="button" onClick={onOpenApprovals}
-            data-testid={`cpl-pending-${pid}`}
-            className="mt-0.5 flex w-full items-center justify-end gap-1 text-[10px] font-semibold text-[#B26A00] hover:underline">
-            <Clock3 size={10} /> menunggu {formatCurrency(row.pending_price)}
-          </button>
-        )}
-      </td>
-      <td className="px-3 py-2 text-right tabular-nums" data-testid={`cpl-eff-${pid}`}>
-        <span className="font-bold text-[#1C1C1E]">{formatCurrency(row.effective_price)}</span>
-        <span className="ml-1"><SourcePill source={row.price_source} testId={`cpl-source-${pid}`} /></span>
-        {row.special_price != null && row.min_quantity > 0 && (
-          <span className="block text-[9.5px] text-[#6B219A]">
-            min {formatQty(row.min_quantity)} {row.base_unit}
-          </span>
-        )}
-      </td>
-      <td className="whitespace-nowrap px-3 py-2 text-right">
-        <button data-testid={`cpl-history-${pid}`} className="icon-button" title="Riwayat harga"
-          onClick={onHistory}><History size={14} /></button>
-        {canManage && (
-          <button data-testid={`cpl-setprice-${pid}`} onClick={onSetPrice}
-            className="secondary-button ml-1 !py-1 text-[11px]">
-            <Plus size={12} /> {row.customer_price != null ? "Ubah harga" : "Atur harga"}
-          </button>
-        )}
-      </td>
-    </tr>
-  );
-}
-
-export function EmptyCustomer() {
-  return (
-    <div data-testid="cpl-no-customer" className="py-14 text-center">
-      <AlertTriangle size={26} className="mx-auto mb-2 text-[#D8D8DC]" />
-      <p className="text-[13px] font-semibold text-[#3C3C43]">Pilih pelanggan lebih dulu</p>
-      <p className="mt-1 text-[11.5px] text-[#8E8E93]">
-        Daftar harga bersifat per pelanggan — pilih pelanggan di kotak atas untuk melihat
-        dan menetapkan harga pelanggannya.
-      </p>
-    </div>
-  );
-}
+/** Kolom tabel harga per produk. Produk tanpa harga ditulis "Belum ada harga", bukan Rp 0. */
+export const kolomHarga = ({ onOpenApprovals }) => [
+  { key: "product_name", header: "Produk", wrap: true, mobile: "title", render: (r) => <b>{r.product_name}</b> },
+  { key: "sku", header: "Kode", mobile: "subtitle" },
+  { key: "category", header: "Kategori", priority: 3, render: (r) => r.category || "—" },
+  { key: "base_unit", header: "Satuan", priority: 2 },
+  { key: "global_price", header: "Harga umum", align: "right", priority: 1, render: (r) => harga(r.global_price) },
+  { key: "entity_price", header: "Harga PT", align: "right", priority: 1, render: (r) => (r.entity_price != null ? formatCurrency(r.entity_price) : "Ikut umum") },
+  { key: "customer_price", header: "Harga pelanggan", align: "right", render: (r) => (
+    <span data-testid={`cpl-custprice-${r.product_id}`}>
+      {r.customer_price != null ? formatCurrency(r.customer_price) : "Belum diatur"}
+      {r.pending_price != null && <span className="block"><Button jenis="teks" kecil testId={`cpl-pending-${r.product_id}`} onClick={onOpenApprovals}>Menunggu {formatCurrency(r.pending_price)}</Button></span>}
+    </span>) },
+  { key: "effective_price", header: "Harga yang dipakai", align: "right", mobile: "amount", render: (r) => (
+    <span data-testid={`cpl-eff-${r.product_id}`}><b>{harga(r.effective_price)}</b>
+      {r.special_price != null && r.min_quantity > 0 && <span className="block text-fs-12 text-kn-text-2">paling sedikit {formatQty(r.min_quantity)} {r.base_unit}</span>}
+    </span>) },
+  { key: "price_source", header: "Asal harga", mobile: "badge", render: (r) => (Number(r.effective_price) > 0
+    ? <StatusBadge tone={NADA[r.price_source] || "neutral"} label={sourceMeta(r.price_source).label} testId={`cpl-source-${r.product_id}`} /> : "—") },
+];

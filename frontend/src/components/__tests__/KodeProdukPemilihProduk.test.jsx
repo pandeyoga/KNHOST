@@ -54,7 +54,7 @@ test("kode lama → produk berkode baru dari server, bertanda 'ditemukan lewat k
   expect(mockGet).toHaveBeenCalledWith("/api/products", { params: { q: "knwvn0012-l-nvy", page: 1, page_size: 30 } });
   expect(q("product-select-item-p2")).toBeNull();
   const tanda = q("product-select-kode-lama-p1");
-  expect(tanda.textContent).toContain("ditemukan lewat kode lama");
+  expect(tanda.textContent).toContain("Ditemukan lewat kode lama");
   expect(tanda.textContent).toContain("KNWVN0012-L-NVY");
   expect(tanda.textContent).toContain(BARU.sku);
 });

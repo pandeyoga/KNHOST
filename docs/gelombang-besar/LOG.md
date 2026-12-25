@@ -253,6 +253,15 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 25 Des: "Lepas Reservasi" menuntaskan dulu koreksi pesanan yang menggantung, sama seperti pintu lain (ditemukan uji gabungan G5-B dan G6-B).
 - 25 Des: hitungan opname yang dibuat sebelum barangnya diminta dihitung lagi ditolak, termasuk yang baru terkirim dari HP yang tadinya tanpa sinyal (G7-T2 bagian pertama).
 - 25 Des: hasil potong tidak bisa dikirim ke gudang nonaktif (G7-T2 bagian pertama).
+- 25 Des: tiga kartu angka di atas POS dan lima kartu angka di Koreksi dihapus; jumlahnya ada di saringan. Pembatalan Permintaan Internal meminta alasan (G7-L1).
+- 25 Des: Kunjungan Sales masuk menu Admin Sales; datanya tetap disaring server menurut cakupan sales dan PT (G7-L1, aksesnya ditinjau integrator).
+- 25 Des: pemilih roll mendahulukan kota jualan; kota lain tetap bisa dipilih (G7-L1).
+- 25 Des: PO yang perubahannya ditolak tidak bisa diubah selagi akibat penolakannya belum tuntas. Akibat yang tertahan karena dokumen lain sedang dipakai disusulkan sendiri, bukan jadi galat. Klaim ke makloon dari tolak QC dibuka sebelum keputusan QC ditutup.
+
+- 25 Des · G7-T: proses yang diam lebih dari 10 menit diteruskan otomatis (paling lama 7 hari); sesudah itu menunggu orang di Kunci Saga. Proses yang
+  ternyata hanya beku lalu bangun berhenti menulis (409 "sudah diteruskan pihak lain"). Kunci yang dipasang di luar `atomic_claim.claim` wajib didaftarkan ke `services/pegangan.py`.
+- 25 Des · Uang yang sama = tercatat sesudah proses pertama mulai, dengan pelanggan, rekening, nomor referensi, dan jumlah yang sama; uji lama disesuaikan.
+- 25 Des · Order makloon lama tanpa bahan (jasa saja) dinilai dari jasanya; order baru tetap wajib berbahan.
 
 ## Temuan di luar unit
 

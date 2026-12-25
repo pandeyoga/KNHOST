@@ -890,9 +890,7 @@ async def _jalankan_kwitansi(n: Dict[str, Any], actor: Dict[str, Any], customer:
     a, receipt_id, entity_id = n["isi"], n["doc_id"], n["entity_id"]
     pakai = a["use_deposit_amount"]
     if n["langkah"].get("batal"):   # mati saat sedang dibatalkan → pembatalannya yang diteruskan
-        r = await db.ar_receipts.find_one({"id": receipt_id}, {"_id": 0})
-        await _rollback_unfinished_receipt(receipt_id, r, customer["id"], pakai, entity_id)
-        await niat.tutup(n, batal=True)
+        await _cabut_niat(n)
         raise HTTPException(status_code=409, detail=f"Pembayaran {n['number']} batal tercatat: {n['langkah']['batal']}")
     try:
         # W2-017 — dana deposit DIRESERVASI (CAS) sebelum alokasi SO; gagal → 409 tanpa efek apa pun.
@@ -917,6 +915,23 @@ async def _jalankan_kwitansi(n: Dict[str, Any], actor: Dict[str, Any], customer:
     if not await niat.tutup(n):
         raise HTTPException(status_code=409, detail="Pembayaran ini sudah diteruskan proses lain. Muat ulang.")
     return out
+
+
+async def _cabut_niat(n: Dict[str, Any]) -> None:
+    from services import niat
+    r = await db.ar_receipts.find_one({"id": n["doc_id"]}, {"_id": 0})
+    await _rollback_unfinished_receipt(n["doc_id"], r, n["isi"]["customer_id"], n["isi"]["use_deposit_amount"], n["entity_id"])
+    await niat.tutup(n, batal=True)
+
+
+async def batalkan_kwitansi_terhenti(n: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """G7-T — orang memutuskan kwitansi yang prosesnya terhenti tidak diteruskan. Hanya yang belum tuntas."""
+    from services import niat
+    if await db.ar_receipts.find_one({"id": n["doc_id"], "effects_done": {"$ne": False}}, {"_id": 1}):
+        raise HTTPException(status_code=409, detail=(f"Kwitansi {n['number']} sudah jadi. Tekan Lanjutkan untuk menutup "
+                                                     "prosesnya, lalu batalkan kwitansinya di Penerimaan Pembayaran."))
+    await niat.catat(n, batal=f"tidak diteruskan oleh {actor.get('name') or 'Admin'}")
+    await _cabut_niat(n)
 
 
 async def _rollback_unfinished_receipt(receipt_id: str, r: Optional[Dict[str, Any]], customer_id: str,

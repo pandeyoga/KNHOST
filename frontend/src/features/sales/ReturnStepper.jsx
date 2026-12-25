@@ -10,7 +10,9 @@
  * G6-C — alur dua tahap (`flow: qc2`): uang dan barang berjalan sendiri-sendiri. Centang langkah barang dibaca dari tahap
  * barangnya (`goods_stage`, roll yang sudah diperiksa), langkah uang dari status dokumen.
  */
-import { Check, X } from "lucide-react";
+import { Check } from "lucide-react";
+import { Kotak } from "../../components/Kotak";
+import StatusBadge from "../../components/StatusBadge";
 import { formatDate } from "../../utils/formatters";
 import { receiptOf } from "./ReturnShipmentPanel";
 import { MONEY_SETTLED, goodsStageText, isQc2, langkahBarang } from "./returns/qc2Labels";
@@ -71,17 +73,17 @@ function nextHint(ret) {
   const st = ret.status;
   if (isQc2(ret) && !["draft", "pending_approval"].includes(st)) return hintQc2(ret);
   if (st === "draft") return "Langkah berikutnya: kirim untuk persetujuan.";
-  if (st === "pending_approval") return "Langkah berikutnya: putuskan per roll (Terima/Tolak) lalu Setujui / Tolak.";
+  if (st === "pending_approval") return "Langkah berikutnya: putuskan per roll (terima atau tolak), lalu setujui atau tolak returnya.";
   if (st === "approved" || st === "inspecting") {
     const r = receiptOf(ret);
     if (!r.complete) {
-      if (!ret.shipped_to_store_at) return "Langkah berikutnya: catat cara barang kembali & tandai saat dikirim/dijemput (panel Pengembalian barang).";
-      return `Barang dalam perjalanan — gudang scan terima tiap roll saat tiba${r.rolls.length ? ` (${r.received}/${r.rolls.length} diterima)` : ""}.`;
+      if (!ret.shipped_to_store_at) return "Langkah berikutnya: catat cara barang kembali dan tandai saat dikirim atau dijemput (panel Pengembalian barang).";
+      return `Barang dalam perjalanan. Gudang memindai terima tiap roll saat tiba${r.rolls.length ? ` (${r.received}/${r.rolls.length} diterima)` : ""}.`;
     }
     if (!ret.inspection_id) return "Langkah berikutnya: terbitkan SPK QC (kartu QC retur) lalu tugaskan petugas QC.";
-    return `Langkah berikutnya: QC per roll di SPK ${ret.inspection_number || ""} — menu Kualitas › SPK Inspeksi.`;
+    return `Langkah berikutnya: QC per roll di SPK ${ret.inspection_number || ""}, menu Kualitas › SPK Inspeksi.`;
   }
-  if (st === "inspected") return "Langkah berikutnya: pilih penyelesaian (refund / saldo pelanggan / nego) — tombol \"Selesaikan\".";
+  if (st === "inspected") return "Langkah berikutnya: pilih penyelesaian (refund, saldo pelanggan, atau nego) lewat tombol \"Selesaikan\".";
   return "";
 }
 
@@ -93,7 +95,7 @@ export default function ReturnStepper({ ret, status, draftDiscarded = false }) {
   const hint = dead ? "" : nextHint(doc);
 
   return (
-    <div className="section-card mb-3 !p-3" data-testid="return-stepper">
+    <Kotak testId="return-stepper" className="mb-3">
       <div className="flex flex-wrap items-center gap-1.5">
         {langkah.map((s, i) => {
           const { done } = s;
@@ -101,27 +103,23 @@ export default function ReturnStepper({ ret, status, draftDiscarded = false }) {
           return (
             <div key={s.key} className="flex items-center gap-1.5" title={s.hint}>
               <span data-testid={`return-step-${s.key}`} data-done={done || undefined} data-now={now || undefined}
-                className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors ${
-                  done ? "border-[#BFE3CC] bg-[#EAF7EF] text-[#1B7F4B]"
-                    : now ? "border-[#0058CC] bg-[#0058CC] text-white"
-                      : "border-[#E5E5EA] bg-white text-[#8E8E93]"}`}>
-                {done ? <Check size={11} /> : <span className="tabular-nums">{i + 1}</span>}
+                className={`flex items-center gap-1.5 text-fs-13 ${done ? "text-kn-success-text" : now ? "font-semibold text-kn-action" : "text-kn-text-2"}`}>
+                <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-fs-12 font-semibold tabular-nums ${done ? "bg-kn-success-soft" : now ? "bg-kn-action text-white" : "bg-kn-neutral-soft"}`}>
+                  {done ? <Check size={13} aria-hidden="true" /> : i + 1}
+                </span>
                 {s.label}
               </span>
-              {i < langkah.length - 1 && <span className="text-[#C7C7CC]">→</span>}
+              {i < langkah.length - 1 && <span aria-hidden="true" className="mx-0.5 h-px w-5 bg-kn-divider max-sm:hidden" />}
             </div>
           );
         })}
         {dead && (
-          <span data-testid="return-step-dead"
-            className="flex items-center gap-1.5 rounded-full border border-[#F3C1C1] bg-[#FDF0F0] px-2.5 py-1 text-[11px] font-bold text-[#C62828]">
-            <X size={11} /> {doc.status === "rejected" ? "Ditolak" : draftDiscarded ? "Draf dibuang" : "Dibatalkan (reversal)"}
-          </span>
+          <StatusBadge testId="return-step-dead" status={doc.status} tone="danger" label={doc.status === "rejected" ? "Ditolak" : draftDiscarded ? "Draf dibuang" : "Dibatalkan"} />
         )}
       </div>
       {hint && (
-        <p className="mt-1.5 text-[11px] text-[#6B6B73]" data-testid="return-stepper-hint">{hint}</p>
+        <p className="mt-2 text-fs-13 text-kn-text-2" data-testid="return-stepper-hint">{hint}</p>
       )}
-    </div>
+    </Kotak>
   );
 }

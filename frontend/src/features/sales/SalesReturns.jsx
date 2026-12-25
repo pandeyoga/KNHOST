@@ -153,7 +153,7 @@ export default function SalesReturns({ currentUser, onNavigate, onOpenDocument, 
   const busyRef = useRef("");
   const [busyAction, setBusyAction] = useState("");
   async function runAction(key, label, fn) {
-    if (busyRef.current) return "Aksi lain masih diproses — tunggu sampai selesai.";
+    if (busyRef.current) return "Aksi lain masih diproses. Tunggu sampai selesai.";
     busyRef.current = key; setBusyAction(key); setError(null);
     try {
       await fn();
@@ -194,7 +194,7 @@ export default function SalesReturns({ currentUser, onNavigate, onOpenDocument, 
       const res = await axios.post(`${API}/sales-returns/${ret.id}/settle`, body);
       const st = res.data?.settlement || {};
       const cashMsg = st.cash_txn_number ? ` · refund tunai ${st.cash_txn_number}` : "";
-      const outLabel = exchange ? "tukar barang — saldo untuk pesanan pengganti"
+      const outLabel = exchange ? "tukar barang, saldo untuk pesanan pengganti"
         : ({ refund: "pengembalian dana", store_credit: "saldo pelanggan", nego: "nego/diskon" }[outcome] || outcome);
       setNotice(`${ret.number} diselesaikan (${outLabel})${cashMsg}.`);
       showFresh(res.data); load();
@@ -254,7 +254,7 @@ export default function SalesReturns({ currentUser, onNavigate, onOpenDocument, 
       <PageHeader icon={RotateCcw} title="Retur Pelanggan" testId="return-header"
         help={operator
           ? "Retur pelanggan yang menunggu scan terima/kirim/tiba dan pemeriksaan QC."
-          : "Retur JUAL: barang kembali dari pelanggan — muaranya Nota Kredit. Termasuk barang sisa (BS), penggantian, komplain & garansi. Retur ke supplier dan retur antar-PT ada di tab di atas; kebijakan/jendela retur di Pengaturan › Penjualan."} />
+          : "Retur JUAL: barang kembali dari pelanggan. Muaranya Nota Kredit. Termasuk barang sisa (BS), penggantian, komplain & garansi. Retur ke supplier dan retur antar-PT ada di tab di atas; kebijakan/jendela retur di Pengaturan › Penjualan."} />
 
       {/* Kartu angka = saringan cepat (klik → daftar tersaring; klik lagi → semua). */}
       <MetricRow testId="return-stats" items={statCards.map(({ k, label, value, icon, status }) => ({

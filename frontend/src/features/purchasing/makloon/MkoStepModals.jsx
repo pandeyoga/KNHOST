@@ -22,7 +22,7 @@ import { uomSelectOptions } from "../../../utils/uomCatalog";   // FASE U — sa
 import MkoIssueRollPicker from "./MkoIssueRollPicker";   // issue per roll (pilih/pindai) — kasus celup
 
 function FieldR({ label, children }) {
-  return <label className="block"><span className="mb-1 block text-[10.5px] font-semibold text-[#6B6B73]">{label}</span>{children}</label>;
+  return <label className="block"><span className="mb-1 block text-fs-12 font-semibold text-kn-text-2">{label}</span>{children}</label>;
 }
 
 // Mode issue: lama (sistem memilih roll FEFO dari jumlah) atau roll TERTENTU (centang / pindai nomor roll / EPC).
@@ -99,7 +99,7 @@ export function IssueModal({ step, warehouses, defaultWh, busy, onClose, onConfi
       onSubmit={submit} busy={busy} error={err} submitDisabled={!wh || (byRolls ? !picked.length : insufficient)}
       submitTestId="mko-issue-confirm" submitLabel={busy ? "Memproses…" : "Issue Sekarang"}>
       <div className="space-y-3">
-        <p className="text-[12px] text-[#3C3C43]">Keluarkan {byRolls ? <b>roll terpilih</b> : <b>{formatQty(step.input_qty)} {step.input_unit}</b>} {step.input_name} ke <b>{step.makloon_name}</b>. Stok berpindah ke bucket <b>Di Makloon (WIP-Vendor)</b>.</p>
+        <p className="text-fs-12 text-kn-neutral">Keluarkan {byRolls ? <b>roll terpilih</b> : <b>{formatQty(step.input_qty)} {step.input_unit}</b>} {step.input_name} ke <b>{step.makloon_name}</b>. Stok berpindah ke bucket <b>Di Makloon (WIP-Vendor)</b>.</p>
         <FieldR label="Gudang Sumber Bahan">
           <KNSelect data-testid="mko-issue-warehouse" className="field" value={wh} onValueChange={setWh} options={opts} />
         </FieldR>
@@ -113,14 +113,14 @@ export function IssueModal({ step, warehouses, defaultWh, busy, onClose, onConfi
         )}
         {wh && !byRolls && (
           <p data-testid="mko-issue-stock-hint"
-            className={`rounded-md px-2.5 py-1.5 text-[11px] ${insufficient ? "bg-[#FDECEA] text-[#A8221A]" : "bg-[#E6F4EA] text-[#1B7F4B]"}`}>
+            className={`rounded-md px-2.5 py-1.5 text-fs-12 ${insufficient ? "bg-kn-danger-soft text-kn-danger-text" : "bg-kn-success-soft text-kn-success-text"}`}>
             {insufficient
               ? <>Stok tersedia di gudang ini hanya <b>{formatQty(selectedStock)} {step.input_unit}</b>, butuh <b>{formatQty(need)} {step.input_unit}</b> — pilih gudang lain atau terima/transfer bahan lebih dulu. Stok berkurang dari bucket <b>Tersedia</b> hanya setelah issue berhasil.</>
               : <>Stok tersedia <b>{formatQty(selectedStock)} {step.input_unit}</b> — cukup. Setelah issue, <b>{formatQty(need)} {step.input_unit}</b> pindah dari Tersedia ke <b>Di Makloon</b> dan hilang dari ATP.</>}
           </p>
         )}
-        <div className="rounded-lg border border-[#EFF0F2] bg-[#FAFBFC] p-2.5">
-          <p className="mb-1.5 text-[10.5px] font-semibold text-[#6B6B73]">Satuan surat jalan mitra (opsional — sistem mengonversi & menyimpan jejaknya)</p>
+        <div className="rounded-lg border border-kn-divider bg-kn-neutral-soft p-2.5">
+          <p className="mb-1.5 text-fs-12 font-semibold text-kn-text-2">Satuan surat jalan mitra (opsional — sistem mengonversi & menyimpan jejaknya)</p>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <KNSelect data-testid="mko-issue-doc-uom" className="field" value={docUom} onValueChange={setDocUom} options={uomOpts} />
             <input data-testid="mko-issue-doc-qty" className="field" value={docQty} onChange={(e) => setDocQty(e.target.value)}
@@ -196,13 +196,13 @@ export function ReceiveModal({ step, warehouses, defaultWh, mkoNumber, busy, onC
       onSubmit={submit} busy={busy} error={err}
       submitTestId="mko-receive-confirm" submitLabel={busy ? "Memproses…" : "Terima & Catat"}>
       <div className="space-y-3">
-        <div className="rounded-lg border border-[#DCE9FF] bg-[#F5F9FF] px-3 py-2 text-[11.5px] text-[#0058CC]">
+        <div className="rounded-lg border border-kn-divider bg-kn-action-soft px-3 py-2 text-fs-12 text-kn-action">
           Estimasi sistem: <b>{formatQty(step.expected_output_qty)} {step.output_unit}</b>
           {step.tolerance_pct != null && <> · toleransi selisih <b>{step.tolerance_pct}%</b></>}
           {step.contract_number && <> · kontrak <b>{step.contract_number}</b> (ongkos jasa dihitung otomatis bila dikosongkan)</>}
         </div>
         {step.receipt_qc_expected && (
-          <p data-testid="mko-recv-qc-note" className="rounded-md bg-[#FFF8EC] px-2.5 py-1.5 text-[11px] text-[#8A5A00]">
+          <p data-testid="mko-recv-qc-note" className="rounded-md bg-kn-warning-soft px-2.5 py-1.5 text-fs-12 text-kn-warning-text">
             Langkah terakhir — hasil masuk <b>karantina QC</b> dan SPK inspeksi lahir otomatis (sama dengan barang PO).
             Stok baru tersedia untuk dijual setelah SPK diputus; roll lalu antre tag/putaway.
           </p>
@@ -220,33 +220,33 @@ export function ReceiveModal({ step, warehouses, defaultWh, mkoNumber, busy, onC
           {!bolehNilai && <KeteranganNilaiJasa testId="mko-recv-value-note" />}
         </div>
 
-        <div className="rounded-lg border border-[#EFF0F2] bg-[#FAFBFC] p-2.5">
-          <p className="mb-1.5 text-[10.5px] font-semibold text-[#6B6B73]">Laporan mitra dalam satuan lain (mis. kg untuk kain rajut) — sistem mengonversi & menyimpan jejaknya</p>
+        <div className="rounded-lg border border-kn-divider bg-kn-neutral-soft p-2.5">
+          <p className="mb-1.5 text-fs-12 font-semibold text-kn-text-2">Laporan mitra dalam satuan lain (mis. kg untuk kain rajut) — sistem mengonversi & menyimpan jejaknya</p>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <KNSelect data-testid="mko-recv-doc-uom" className="field" value={docUom} onValueChange={setDocUom} options={uomOpts} />
             <input data-testid="mko-recv-doc-qty" className="field" value={docQty} onChange={(e) => setDocQty(e.target.value)}
               placeholder="Qty sesuai dokumen mitra" disabled={!docUom} />
           </div>
-          {usingDoc && <p className="mt-1 text-[10.5px] text-[#B26A00]">Qty output diambil dari hasil konversi — pastikan total panjang roll sama dengan hasil konversi.</p>}
+          {usingDoc && <p className="mt-1 text-fs-12 text-kn-warning-text">Qty output diambil dari hasil konversi — pastikan total panjang roll sama dengan hasil konversi.</p>}
         </div>
 
-        <div className="rounded-lg border border-[#EFF0F2] bg-[#FAFBFC] p-3">
+        <div className="rounded-lg border border-kn-divider bg-kn-neutral-soft p-3">
           <div className="mb-2 flex items-center justify-between">
-            <p className="text-[11px] font-bold uppercase text-[#6B6B73]">Roll Output (LOT manual wajib)</p>
-            <button data-testid="mko-recv-add-roll" type="button" className="secondary-button !py-1 !px-2 text-[11px]" onClick={() => setRolls((p) => [...p, { lot: `${step.output_sku || "OUT"}-${mkoNumber}-${p.length + 1}`, length: "", grade: "A", dye_lot: "" }])}><Plus size={12} /> Roll</button>
+            <p className="text-fs-12 font-semibold text-kn-text-2">Roll Output (LOT manual wajib)</p>
+            <button data-testid="mko-recv-add-roll" type="button" className="secondary-button !py-1 !px-2 text-fs-12" onClick={() => setRolls((p) => [...p, { lot: `${step.output_sku || "OUT"}-${mkoNumber}-${p.length + 1}`, length: "", grade: "A", dye_lot: "" }])}><Plus size={12} /> Roll</button>
           </div>
           <div className="space-y-1.5" data-testid="mko-recv-rolls">
             {rolls.map((r, i) => (
-              <div key={i} className="grid grid-cols-[1fr_1fr_auto] items-center gap-1.5 rounded-md border border-[#EFF0F2] bg-white p-1.5 sm:grid-cols-[1.4fr_0.9fr_0.7fr_1fr_auto] sm:border-0 sm:bg-transparent sm:p-0">
-                <input data-testid={`mko-recv-roll-lot-${i}`} className="field col-span-3 !py-1.5 text-[11.5px] sm:col-span-1" placeholder="No. LOT" value={r.lot} onChange={(e) => setRoll(i, "lot", e.target.value)} />
-                <input data-testid={`mko-recv-roll-len-${i}`} type="text" inputMode="decimal" className="field !py-1.5 text-[11.5px]" placeholder="Panjang" value={r.length} onChange={(e) => setRoll(i, "length", e.target.value)} />
-                <KNSelect data-testid={`mko-recv-roll-grade-${i}`} className="field !py-1.5 text-[11.5px] text-left" value={r.grade} onValueChange={(v) => setRoll(i, "grade", v)} options={gradeOptions("grade")} />
+              <div key={i} className="grid grid-cols-[1fr_1fr_auto] items-center gap-1.5 rounded-md border border-kn-divider bg-white p-1.5 sm:grid-cols-[1.4fr_0.9fr_0.7fr_1fr_auto] sm:border-0 sm:bg-transparent sm:p-0">
+                <input data-testid={`mko-recv-roll-lot-${i}`} className="field col-span-3 !py-1.5 text-fs-12 sm:col-span-1" placeholder="No. LOT" value={r.lot} onChange={(e) => setRoll(i, "lot", e.target.value)} />
+                <input data-testid={`mko-recv-roll-len-${i}`} type="text" inputMode="decimal" className="field !py-1.5 text-fs-12" placeholder="Panjang" value={r.length} onChange={(e) => setRoll(i, "length", e.target.value)} />
+                <KNSelect data-testid={`mko-recv-roll-grade-${i}`} className="field !py-1.5 text-fs-12 text-left" value={r.grade} onValueChange={(v) => setRoll(i, "grade", v)} options={gradeOptions("grade")} />
                 <button type="button" aria-label="Hapus roll" className="icon-button text-red-400 hover:text-red-600 sm:order-last" disabled={rolls.length <= 1} onClick={() => setRolls((p) => p.filter((_, idx) => idx !== i))}><Trash2 size={13} /></button>
-                <input data-testid={`mko-recv-roll-dyelot-${i}`} className="field col-span-3 !py-1.5 text-[11.5px] sm:col-span-1" placeholder="Dye lot" value={r.dye_lot} onChange={(e) => setRoll(i, "dye_lot", e.target.value)} />
+                <input data-testid={`mko-recv-roll-dyelot-${i}`} className="field col-span-3 !py-1.5 text-fs-12 sm:col-span-1" placeholder="Dye lot" value={r.dye_lot} onChange={(e) => setRoll(i, "dye_lot", e.target.value)} />
               </div>
             ))}
           </div>
-          <p className={`mt-1.5 text-[10.5px] ${!usingDoc && Math.abs(totalRolls - (dec(outQty) || 0)) > 0.5 ? "text-[#C0392B]" : "text-[#1B7F4B]"}`}>Total roll: {formatQty(totalRolls)} {usingDoc ? "(harus = hasil konversi)" : `/ output ${formatQty(dec(outQty) || 0)}`}</p>
+          <p className={`mt-1.5 text-fs-12 ${!usingDoc && Math.abs(totalRolls - (dec(outQty) || 0)) > 0.5 ? "text-kn-danger-text" : "text-kn-success-text"}`}>Total roll: {formatQty(totalRolls)} {usingDoc ? "(harus = hasil konversi)" : `/ output ${formatQty(dec(outQty) || 0)}`}</p>
         </div>
       </div>
     </FormModal>
@@ -303,7 +303,7 @@ export function RecordServiceModal({ step, mkoNumber, busy, onClose, onConfirm }
       submitTestId="mko-service-confirm" submitLabel={busy ? "Memproses…" : "Catat Jasa & Terbitkan Tagihan"}>
       <div className="space-y-3">
         {/* Fase 4 · R3 (L-08) — aksen ungu → biru baku. */}
-        <div className="rounded-lg border border-[#DCE9FF] bg-[#F5F9FF] px-3 py-2 text-[11.5px] text-[#0058CC]">
+        <div className="rounded-lg border border-kn-divider bg-kn-action-soft px-3 py-2 text-fs-12 text-kn-action">
           Tahap ini <b>tidak mengubah kain</b>. {formatQty(step.input_qty)} {step.input_unit} {step.input_name}
           {" "}tetap di gudang — tidak ada roll baru, tidak ada perpindahan stok.
           Yang lahir: <b>tagihan jasa {step.makloon_name || "mitra"}</b> + jurnal WIP.
@@ -347,7 +347,7 @@ export function RecordServiceModal({ step, mkoNumber, busy, onClose, onConfirm }
             placeholder={`mis. 3 kasa motif untuk ${mkoNumber}`} />
         </FieldR>
         {step.tariff_basis && bolehNilai && (
-          <p className="text-[10.5px] text-[#6B6B73]">
+          <p className="text-fs-12 text-kn-text-2">
             Basis tarif langkah ini: <b>{step.tariff_basis}</b>
             {step.contract_number && <> · kontrak <b>{step.contract_number}</b></>}
             {" "}— kosongkan ongkos jasa agar dihitung sistem.

@@ -11,7 +11,9 @@ import { formatCurrency } from "../../utils/formatters";
 import Button, { IconButton } from "../../components/Button";
 import ConfirmModal from "../../components/ConfirmModal";
 import DetailPopup from "../../components/DetailPopup";
+import EmptyState from "../../components/EmptyState";
 import FilterSelect from "../../components/FilterSelect";
+import OkNotice from "../../components/OkNotice";
 import ListToolbar from "../../components/ListToolbar";
 import PaginationBar from "../../components/PaginationBar";
 import ResponsiveTable from "../../components/ResponsiveTable";
@@ -95,16 +97,11 @@ export default function CreditOverridesPanel({ currentUser }) {
 
   // CR-T3 — daftar izin kredit dijaga `credit_override.view`; pembaca pelanggan tanpa izin itu tidak memanggil endpointnya.
   if (!canView) {
-    return (
-      <div className="section-card section-pad mb-3 text-fs-13 text-kn-text-2" data-testid="credit-overrides-no-access">
-        Daftar izin kredit hanya untuk pemegang akses melihat izin kredit (modul Pengawasan Tim Sales &amp; Kredit).
-      </div>
-    );
+    return <EmptyState kind="forbidden" what="izin kredit" testId="credit-overrides-no-access" />;
   }
   return (
     <div data-testid="credit-overrides-panel">
-      {notice && <div className="notice-bar success mb-2" data-testid="override-notice"><span>{notice}</span>
-        <button type="button" className="icon-button" aria-label="Tutup" onClick={() => setNotice("")}>×</button></div>}
+      <OkNotice message={notice} onDismiss={() => setNotice("")} testId="override-notice" />
       <h2 className="mb-2 text-fs-16 font-semibold" data-testid="overrides-title">Izin kredit</h2>
       <ListToolbar testId="overrides-toolbar" count={loading ? "" : `${tampil.length} izin`}
         actions={<IconButton icon={loading ? Loader2 : RefreshCw} label="Muat ulang" testId="overrides-refresh" onClick={load} />}>

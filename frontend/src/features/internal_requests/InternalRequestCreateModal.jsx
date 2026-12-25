@@ -2,20 +2,21 @@
  * InternalRequestCreateModal — FASE E-7 (E7d).
  *
  * Dipakai DUA tempat dengan satu bentuk yang sama:
- *   1. tombol “Minta dari badan usaha lain” pada **Papan Stok** (isyarat E5.1), dan
+ *   1. tombol “Minta dari PT lain” pada **Papan Stok** (isyarat E5.1), dan
  *   2. tombol “Permintaan Baru” pada layar Permintaan Internal.
  *
  * Yang disengaja di sini:
  *  - **Sales tidak memilih badan usaha sumber.** Rincian stok PT lain bukan
  *    wewenangnya (keputusan pemilik di E5.1); yang ditampilkan hanya ANGKA gabungan
- *    “tersedia di badan usaha lain”. Admin/manajer yang memilih sumbernya nanti.
+ *    “tersedia di PT lain”. Admin/manajer yang memilih sumbernya nanti.
  *  - **Alasan wajib** (≥5 huruf): permintaan ini menggerakkan barang milik badan
  *    usaha lain, jadi sebabnya harus terbaca oleh yang menindak.
  *  - Nilai yang tampil ditandai **taksiran** — harga final memakai kontrak internal.
  */
 import KNDatePicker from "@/components/KNDatePicker";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeftRight, Plus, Trash2, Info } from "lucide-react";
+import { ArrowLeftRight, Plus, Trash2 } from "lucide-react";
+import Button, { IconButton } from "../../components/Button";
 import FormModal from "../../components/FormModal";
 import axios, { API } from "../../services/apiClient";
 import KNSelect from "../../components/KNSelect";
@@ -71,7 +72,7 @@ export default function InternalRequestCreateModal({
   }, [open, prefillProductId, prefillQty]); // eslint-disable-line
 
   const orderOptions = useMemo(() => [
-    { value: "", label: "— Tanpa pesanan (stok sendiri) —" },
+    { value: "", label: "Tanpa pesanan (stok sendiri)" },
     ...orders.map((s) => ({ value: s.id, label: `${s.number} · ${s.customer_name || ""}` })),
   ], [orders]);
 
@@ -93,7 +94,7 @@ export default function InternalRequestCreateModal({
   async function submit() {
     if (lines.length === 0) { setErr("Tambahkan minimal satu barang."); return; }
     if (lines.some((l) => !(Number(l.quantity) > 0))) { setErr("Isi jumlah setiap barang (lebih dari 0)."); return; }
-    if (reason.trim().length < 5) { setErr("Alasan wajib diisi minimal 5 huruf — yang menindak perlu tahu sebabnya."); return; }
+    if (reason.trim().length < 5) { setErr("Alasan wajib diisi minimal 5 huruf, supaya yang memutuskan tahu sebabnya."); return; }
     setBusy(true); setErr("");
     try {
       const doc = await createInternalRequest({
@@ -115,45 +116,32 @@ export default function InternalRequestCreateModal({
   // Esc/latar aman (INV-UI-01/10), galat di kaki pop-up dekat tombol Ajukan. Isian & aturan tidak berubah.
   return (
     <FormModal open onClose={onClose} size="md" icon={ArrowLeftRight} testId="pin-create-modal"
-      title="Minta Barang dari Badan Usaha Lain" busy={busy} error={err} onSubmit={submit}
+      title="Minta barang dari PT lain" busy={busy} error={err} onSubmit={submit}
       footer={(
         <div className="flex items-center justify-end gap-2">
-          <button type="button" className="secondary-button" onClick={onClose} disabled={busy} data-testid="pin-create-cancel">Batal</button>
-          <button type="submit" data-testid="pin-create-submit" className="primary-button" disabled={busy}>
-            {busy ? "Mengajukan…" : "Ajukan Permintaan"}
-          </button>
+          <Button onClick={onClose} disabled={busy} testId="pin-create-cancel">Batal</Button>
+          <Button jenis="utama" type="submit" sibuk={busy} testId="pin-create-submit">Ajukan permintaan</Button>
         </div>
       )}>
         <div className="space-y-3">
-          <div className="flex items-start gap-2 rounded-lg border border-[#C9DBF7] bg-[#F2F7FF] px-3 py-2">
-            <Info size={14} className="mt-0.5 shrink-0 text-[#0058CC]" />
-            <p className="text-[11px] leading-relaxed text-[#1C1C1E]">
-              Permintaan ini masuk <b>antrean admin/manajer</b>. Merekalah yang menentukan
-              barang diambil dari badan usaha mana, lalu mengubahnya menjadi
-              <b> transaksi Antar Entitas</b> — dokumen kembar di kedua badan usaha, harga
-              dari kontrak internal, dan margin grup ikut dieliminasi di konsolidasi.
-              Anda akan mendapat notifikasi hasilnya.
-            </p>
-          </div>
+          <p className="text-fs-14 text-kn-text-2">Permintaan ini diputuskan Admin Sales atau manajer. Mereka memilih PT sumbernya, dan Anda dikabari hasilnya.</p>
 
           <div>
-            <label className="block text-[11px] font-semibold text-[#4A4B53] mb-1">Tambah Barang <span className="text-red-500">*</span> <span className="font-normal text-[#8E8E93]">(min. 1 barang)</span></label>
+            <label className="field-label">Tambah barang <span className="text-kn-danger-text">*</span> <span className="font-normal text-kn-text-2">(min. 1 barang)</span></label>
             <div className="flex gap-2">
               <div className="min-w-0 flex-1">
                 <ProductSelect triggerTestId="pin-product-pick" value={pick} label="Pilih barang…"
                   onSelect={(p) => { ingatBarang(p); setPick(p.id); loadAvail(p.id); }} />
               </div>
-              <button type="button" data-testid="pin-add-line" className="secondary-button" onClick={addLine}>
-                <Plus size={13} /> Tambah
-              </button>
+              <Button testId="pin-add-line" icon={Plus} onClick={addLine}>Tambah</Button>
             </div>
           </div>
 
           {lines.length > 0 && (
-            <div className="rounded-lg border border-[#EFF0F2] overflow-hidden" data-testid="pin-lines">
+            <div className="rounded-lg border border-kn-divider overflow-hidden" data-testid="pin-lines">
               {/* UAT 24 Okt (audit UI tahap 2) — di HP grid 4 kolom memotong nama & SKU; < 640px baris jadi dua tingkat
                   (nama penuh di atas; jumlah + satuan · catatan · hapus di bawah), kepala kolom disembunyikan. */}
-              <div className="hidden grid-cols-[1.6fr_130px_1fr_36px] bg-[#FAFBFC] px-2.5 py-1.5 text-[10px] font-bold uppercase text-[#6B6B73] sm:grid">
+              <div className="hidden grid-cols-[1.6fr_130px_1fr_48px] bg-kn-neutral-soft px-2.5 py-1.5 text-fs-12 font-bold text-kn-text-2 sm:grid">
                 <span>Barang</span><span className="text-right">Jumlah *</span><span>Catatan</span><span />
               </div>
               {lines.map((l, i) => {
@@ -163,16 +151,15 @@ export default function InternalRequestCreateModal({
                 const tooMuch = other !== null && Number(l.quantity) > Number(other);
                 return (
                   <div key={l.product_id} data-testid={`pin-line-${l.product_id}`}
-                       className="grid grid-cols-[1fr_1fr_36px] items-center gap-1 border-t border-[#F4F5F7] px-2.5 py-2 sm:grid-cols-[1.6fr_130px_1fr_36px]">
+                       className="grid grid-cols-[1fr_1fr_48px] items-center gap-1 border-t border-kn-divider px-2.5 py-2 sm:grid-cols-[1.6fr_130px_1fr_48px]">
                     <div className="col-span-3 min-w-0 sm:col-span-1">
-                      <p className="text-[11.5px] font-semibold break-words sm:truncate">{p.name || l.product_id}</p>
-                      <p className="text-[10px] text-[#8E8E93]">
-                        {p.sku}{a ? ` · tersedia di badan usaha lain: ${formatQty(other)} ${p.base_unit || ""}` : ""}
+                      <p className="text-fs-12 font-semibold break-words sm:truncate">{p.name || l.product_id}</p>
+                      <p className="text-fs-12 text-kn-text-2">
+                        {p.sku}{a ? ` · tersedia di PT lain: ${formatQty(other)} ${p.base_unit || ""}` : ""}
                       </p>
                       {tooMuch && (
-                        <p data-testid={`pin-line-warn-${l.product_id}`} className="text-[10px] font-semibold text-[#8A5300]">
-                          Jumlah melebihi yang tersedia di badan usaha lain ({formatQty(other)}) —
-                          sisanya perlu dibeli ke pemasok.
+                        <p data-testid={`pin-line-warn-${l.product_id}`} className="text-fs-12 font-semibold text-kn-warning-text">
+                          Jumlah melebihi yang tersedia di PT lain ({formatQty(other)}), sisanya perlu dibeli ke supplier.
                         </p>
                       )}
                     </div>
@@ -180,26 +167,21 @@ export default function InternalRequestCreateModal({
                       <input data-testid={`pin-qty-${l.product_id}`} type="number" min="0" step="0.01" aria-label="Jumlah"
                         className={`field text-right ${p.base_unit ? "pr-12" : ""}`} value={l.quantity}
                         onChange={(e) => setLines(lines.map((x, ix) => ix === i ? { ...x, quantity: e.target.value } : x))} />
-                      {p.base_unit && <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10.5px] font-semibold text-[#8E8E93]">{p.base_unit}</span>}
+                      {p.base_unit && <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-fs-12 font-semibold text-kn-text-2">{p.base_unit}</span>}
                     </div>
                     <input data-testid={`pin-note-${l.product_id}`} className="field" value={l.notes} aria-label="Catatan"
                       placeholder="Catatan"
                       onChange={(e) => setLines(lines.map((x, ix) => ix === i ? { ...x, notes: e.target.value } : x))} />
-                    <button type="button" className="icon-button text-red-500" aria-label="Hapus baris"
-                      data-testid={`pin-del-${l.product_id}`}
-                      onClick={() => setLines(lines.filter((_, ix) => ix !== i))}>
-                      <Trash2 size={13} />
-                    </button>
+                    <IconButton icon={Trash2} label="Hapus baris" testId={`pin-del-${l.product_id}`} onClick={() => setLines(lines.filter((_, ix) => ix !== i))} />
                   </div>
                 );
               })}
-              <div className="flex items-center justify-between border-t border-[#EFF0F2] bg-[#FAFBFC] px-2.5 py-2">
-                <span className="text-[10.5px] text-[#6B6B73]">
-                  Taksiran nilai (HPP/harga master × jumlah) — <b>bukan harga final</b>;
-                  harga sebenarnya memakai kontrak internal.
+              <div className="flex items-center justify-between border-t border-kn-divider bg-kn-neutral-soft px-2.5 py-2">
+                <span className="text-fs-12 text-kn-text-2">
+                  Perkiraan nilai. Harga akhir mengikuti kontrak antar-PT.
                 </span>
-                <span data-testid="pin-est-total" className="text-[12px] font-bold tabular-nums">
-                  ≈ {formatCurrency(estTotal)}
+                <span data-testid="pin-est-total" className="text-fs-14 font-bold tabular-nums">
+                  {formatCurrency(estTotal)}
                 </span>
               </div>
             </div>
@@ -207,26 +189,26 @@ export default function InternalRequestCreateModal({
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="block text-[11px] font-semibold text-[#4A4B53] mb-1">
-                Alasan <span className="text-red-500">*</span>
+              <label className="field-label">
+                Alasan <span className="text-kn-danger-text">*</span>
               </label>
               <input data-testid="pin-reason" className="field" value={reason}
                 onChange={(e) => setReason(e.target.value)}
                 placeholder="mis. stok kosong, pesanan pelanggan menunggu…" />
             </div>
             <div>
-              <label className="block text-[11px] font-semibold text-[#4A4B53] mb-1">Dibutuhkan Sebelum</label>
+              <label className="field-label">Dibutuhkan sebelum</label>
               <KNDatePicker data-testid="pin-needed-date" value={neededDate} onChange={setNeededDate} />
             </div>
             <div>
-              <label className="block text-[11px] font-semibold text-[#4A4B53] mb-1">Untuk Pesanan (opsional)</label>
+              <label className="field-label">Untuk pesanan</label>
               <KNSelect data-testid="pin-order" className="field" value={orderId}
-                onValueChange={setOrderId} options={orderOptions} placeholder="— Tanpa pesanan —" />
+                onValueChange={setOrderId} options={orderOptions} placeholder="Tanpa pesanan" />
             </div>
             <div>
-              <label className="block text-[11px] font-semibold text-[#4A4B53] mb-1">Catatan</label>
+              <label className="field-label">Catatan</label>
               <input data-testid="pin-notes" className="field" value={notes}
-                onChange={(e) => setNotes(e.target.value)} placeholder="opsional…" />
+                onChange={(e) => setNotes(e.target.value)} placeholder="Boleh kosong" />
             </div>
           </div>
         </div>

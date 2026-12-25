@@ -5,11 +5,9 @@
  * (meter, yard, kg, roll, cone, bal, lbs…) dan tiap dokumen memakai satuan yang
  * berbeda. Tanpa registry + jejak, laporan pecah dan tagihan makloon sulit diaudit.
  *
- * Isi layar:
- *   1) Ringkasan aturan (kebijakan toleransi kini di Pusat Pengaturan — FASE G-0).
- *   2) Kalkulator konversi (memakai server → angka layar = angka tersimpan).
- *   3) Tabel aturan global + tambah/ubah/nonaktifkan (audit otomatis).
- *   4) Jejak konversi dokumen nyata (PO/PR/penerimaan) — bukti D-07.
+ * Lima bagian dipilih lewat satu kotak pilihan (`uom-bagian`): satuan dan faktor, aturan antar satuan (tambah/ubah/nonaktifkan,
+ * audit otomatis), kalkulator (memakai server, angka layar = angka tersimpan), riwayat konversi dokumen (bukti D-07), dan
+ * tautan ke pengaturan toleransi (FASE G-0).
  *
  * Nav: Produk & Harga → Konversi Satuan (admin & manager; ubah butuh izin uom:update).
  *
@@ -20,23 +18,39 @@
  * `FormModal`.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Calculator, Plus, RefreshCw, Ruler } from "lucide-react";
+import { Plus, RefreshCw, Ruler } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import DecimalInput from "../../../components/DecimalInput";
 import KNSelect from "../../../components/KNSelect";
-import { OptionTabs } from "../../../components/ListControls";
+import Button, { IconButton } from "../../../components/Button";
+import ErrorNotice from "../../../components/ErrorNotice";
+import FilterSelect from "../../../components/FilterSelect";
+import ListToolbar from "../../../components/ListToolbar";
+import PaginationBar from "../../../components/PaginationBar";
+import SearchInput from "../../../components/SearchInput";
 import UomInputConvert from "../../../components/UomInputConvert";
 import useUomConversions, { invalidateUomCache } from "../../../hooks/useUomConversions";
-import { RuleTable, StatCards, UsageTable } from "./UomConversionParts";
+import { RingkasanAturan, RuleTable, UsageTable } from "./UomConversionParts";
 import UomUnitsPanel, { buildUnitRows } from "./UomUnitsPanel";
 import FormModal from "../../../components/FormModal";
 import DesktopOnlyNotice from "../../../components/DesktopOnlyNotice";
 import ConfigRedirectCard from "../../settings/config/ConfigRedirectCard";
-import useListSearch from "@/hooks/useListSearch";
+import useDaftarLokal from "../../../hooks/useDaftarLokal";
 import { can } from "../../../config/roles";
 import { askConfirm } from "../../../services/confirmService";
 import ProductSelect from "../../../components/ProductSelect";
 
+const BAGIAN = [
+  { key: "satuan", label: "Satuan dan faktor" },
+  { key: "aturan", label: "Aturan antar satuan" },
+  { key: "kalkulator", label: "Kalkulator konversi" },
+  { key: "riwayat", label: "Riwayat konversi dokumen" },
+  { key: "pengaturan", label: "Toleransi dan penerimaan" },
+];
+const EKSPOR = [
+  { key: "from_unit", header: "Dari" }, { key: "to_unit", header: "Ke" }, { key: "factor", header: "Faktor" }, { key: "note", header: "Catatan" },
+  { key: "status", header: "Status", get: (r) => (r.status === "active" ? "Aktif" : "Nonaktif") },
+];
 const EMPTY_RULE = { from_unit: "", to_unit: "", kind: "fixed", factor: "", formula: "",
                      note: "", status: "active" };
 
@@ -45,6 +59,7 @@ export default function UomConversionView({ user }) {
   const canEdit = can(user?.permissions, "uom", "update");   // Sisir gerbang peran (2026-10-20) — tulis /uom-conversions/rules
   const canCreate = can(user?.permissions, "uom", "create");
 
+  const [bagian, setBagian] = useState("satuan");
   const [rules, setRules] = useState([]);
   const [usage, setUsage] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -79,9 +94,12 @@ export default function UomConversionView({ user }) {
     && (!filter.dimension || r.dimension === filter.dimension)
     && (!filter.kind || r.kind === filter.kind)
     && (!filter.status || r.status === filter.status)), [rules, filter, usedRuleIds]);
-  const srch = useListSearch(shown, null, { testId: "uom-rules", pageSize: 30, placeholder: "Cari satuan / dimensi / jenis…" });
+  const daftar = useDaftarLokal(shown, null, { pageSize: 30, reset: `${filter.dimension}|${filter.kind}|${filter.status}` });
+  const jumlahStatus = (v) => rules.filter((r) => (!filter.dimension || r.dimension === filter.dimension)
+    && (!filter.kind || r.kind === filter.kind) && (!v || r.status === v)).length;
 
-  async function submitRule() {    setModalErr("");
+  async function submitRule() {
+    setModalErr("");
     const d = modal?.data || {};
     try {
       const body = {
@@ -106,9 +124,9 @@ export default function UomConversionView({ user }) {
     // UAT 24 Okt (audit UI tahap 2) — G4-20: aturan konversi GLOBAL dulu langsung dinonaktifkan sekali klik.
     const off = r.status === "active";
     const ok = await askConfirm({
-      title: `${off ? "Nonaktifkan" : "Aktifkan"} aturan ${r.from_unit} → ${r.to_unit}?`,
+      title: `${off ? "Nonaktifkan" : "Aktifkan"} aturan ${r.from_unit} ke ${r.to_unit}?`,
       message: off
-        ? "Aturan ini berlaku global dan dipakai PR, PO, penerimaan barang & dokumen lain untuk mengubah satuan. "
+        ? "Aturan ini berlaku global dan dipakai permintaan pembelian, pesanan pembelian, penerimaan barang, dan dokumen lain untuk mengubah satuan. "
           + "Setelah nonaktif, konversi di dokumen baru tidak lagi memakai aturan ini."
         : "Aturan dipakai lagi untuk konversi satuan di semua dokumen baru.",
       confirmLabel: off ? "Nonaktifkan aturan" : "Aktifkan aturan",
@@ -138,169 +156,110 @@ export default function UomConversionView({ user }) {
     if (pick) setCalc((c) => (c.unit ? c : { ...c, unit: pick.code }));
   }, [units, calc.unit, calcProduct]);
 
+  const bukaUbah = (r) => { setModal({ mode: "edit", data: { ...r, factor: String(r.factor ?? "").replace(".", ",") } }); setModalErr(""); };
+  const saring = Boolean(filter.dimension || filter.kind || filter.status || daftar.q.trim());
+
   return (
-    <div data-testid="uom-conversion-view" className="space-y-3">
+    <div data-testid="uom-conversion-view">
       <DesktopOnlyNotice testId="uom-desktop-notice" what="Satuan & Konversi" />
-      <div className="section-card">
-        <div className="section-head">
-          <div className="min-w-0">
-            <h2 className="flex items-center gap-1.5 text-[13px] font-bold">
-              <Ruler size={14} className="text-[#0058CC]" /> Satuan &amp; Konversi (Global)
-            </h2>
-            <p className="text-[11px] text-[#6B6B73]">
-              Satu daftar satuan & aturan untuk semua produk — dipakai PR, PO, penerimaan barang, dan
-              perhitungan makloon. Setiap konversi menyimpan <b>jejak</b> (faktor + sumber)
-              sebagai aturan tetap perusahaan.
-            </p>
-          </div>
-          <button data-testid="uom-refresh" className="icon-button" onClick={load} aria-label="Muat ulang" title="Muat ulang">
-            <RefreshCw size={13} />
-          </button>
-        </div>
-        <div className="section-body space-y-3">
-          {err && (
-            <div className="notice-bar danger" data-testid="uom-error">
-              <span>{err}</span><button onClick={() => setErr("")}>×</button>
-            </div>
+      <ListToolbar testId="uom-bilah" actions={(
+        <>
+          <IconButton icon={RefreshCw} label="Muat ulang" testId="uom-refresh" onClick={load} />
+          {bagian === "aturan" && canEdit && (
+            <Button jenis="utama" icon={Plus} testId="uom-rule-add" onClick={() => { setModal({ mode: "create", data: { ...EMPTY_RULE } }); setModalErr(""); }}>Tambah aturan</Button>
           )}
-          {loading && <p data-testid="uom-loading" className="text-[11px] text-[#6B6B73]">Memuat…</p>}
-          {!loading && rules.length === 0 && (
-            <p data-testid="uom-empty-state" className="notice-bar">
-              <span>
-                Belum ada aturan konversi. Minta admin sistem memasang aturan standar
-                (yard↔meter, lbs↔kg, GSM × lebar), atau tambah aturan sendiri lewat tombol
-                “Tambah Aturan”.
-              </span>
-            </p>
-          )}
-          <StatCards rules={rules} settings={settings} />
+        </>
+      )}>
+        <FilterSelect testId="uom-bagian" ariaLabel="Bagian yang ditampilkan" value={bagian} onChange={setBagian} options={BAGIAN} />
+        {bagian === "aturan" && (
+          <>
+            <SearchInput testId="uom-rules-search" value={daftar.q} onChange={daftar.setQ} placeholder="Cari satuan, dimensi, atau jenis" />
+            <FilterSelect testId="uom-filter-dimension" ariaLabel="Dimensi" value={filter.dimension} onChange={(v) => setFilter({ ...filter, dimension: v })}
+              options={[{ key: "", label: "Semua dimensi" }, ...dimensions.map((d) => ({ key: d.value, label: d.label }))]} />
+            <FilterSelect testId="uom-filter-kind" ariaLabel="Jenis aturan" value={filter.kind} onChange={(v) => setFilter({ ...filter, kind: v })}
+              options={[{ key: "", label: "Semua jenis" }, ...kinds.map((k) => ({ key: k.value, label: k.label }))]} />
+            <FilterSelect testId="uom-filter-status" ariaLabel="Status aturan" value={filter.status} onChange={(v) => setFilter({ ...filter, status: v })}
+              options={[["", "Semua status"], ["active", "Aktif"], ["inactive", "Nonaktif"]].map(([key, label]) => ({ key, label, count: jumlahStatus(key) }))} />
+          </>
+        )}
+      </ListToolbar>
+      <ErrorNotice message={err} onRetry={load} onDismiss={() => setErr("")} testId="uom-error" />
 
-          {/* FASE G-0 — form toleransi & kebijakan penerimaan DIHAPUS dari sini.
-              Aturannya tetap sama, tetapi hanya boleh diubah dari satu tempat. */}
-          <ConfigRedirectCard
-            title="Toleransi konversi & kebijakan penerimaan"
-            note="Di sana tersedia juga simulator untuk melihat kapan sebuah selisih hanya diperingatkan dan kapan diblokir."
-            group="stok-satuan"
-            testId="uom-config-redirect"
-            settings={[
-              { key: "uom.warn_pct", label: "Ambang peringatan selisih" },
-              { key: "uom.block_pct", label: "Ambang blokir selisih" },
-              { key: "uom.precision", label: "Pembulatan hasil konversi" },
-              { key: "uom.allow_override", label: "Boleh menimpa hasil konversi" },
-              { key: "receiving.supplier_uom_input_mode", label: "Input satuan supplier" },
-              { key: "receiving.block_over_remaining", label: "Blokir terima melebihi sisa PO" },
-            ]}
-          />
+      {/* D-21 — satu tabel satuan + faktornya (master satuan / aturan / satuan dasar) */}
+      {bagian === "satuan" && (
+        <UomUnitsPanel catalog={catalog} rules={rules} canCreate={canCreate} canEdit={canEdit} onEditRule={bukaUbah} onChanged={async () => { await reload(); await load(); }} />
+      )}
 
-          {/* Kalkulator konversi — memakai endpoint yang sama dengan dokumen */}
-          <div data-testid="uom-calculator" className="rounded-md border border-[#EFF0F2] bg-white">
-            <div className="flex items-center gap-1.5 border-b border-[#EFF0F2] bg-[#FAFBFC] px-2.5 py-1.5">
-              <Calculator size={12} className="text-[#0058CC]" />
-              <span className="text-[11px] font-bold uppercase tracking-wide text-[#6B6B73]">
-                Kalkulator Konversi
-              </span>
-              <span className="text-[11px] text-[#8E8E93]">— hasil sama dengan yang tersimpan di dokumen</span>
-            </div>
-            <div className="grid gap-2 px-2.5 py-2 md:grid-cols-[1fr_1fr]">
-              <label className="grid gap-1">
-                <span className="text-[11px] font-semibold text-[#3C3C43]">
-                  Produk (opsional — untuk faktor per produk & GSM × lebar)
-                </span>
-                <ProductSelect compact triggerTestId="uom-calc-product" value={calc.product_id} label="Pilih produk"
-                  onClear={() => { setCalcProduct(null); setCalc({ ...calc, product_id: "" }); }}
-                  onSelect={(p) => { setCalcProduct(p); setCalc({ ...calc, product_id: p.id, unit: calc.unit || p.base_unit || "meter" }); }} />
-                <span className="text-[11px] text-[#8E8E93]">
-                  {calc.product_id
-                    ? `Satuan dasar produk: ${calcProduct?.base_unit || "meter"}`
-                    : "Tanpa produk: hanya konversi antar satuan sedimensi (mis. yard → meter). "
-                      + "Pilih produk untuk konversi panjang ↔ berat (GSM × lebar) atau faktor kemasan per produk."}
-                </span>
-              </label>
-              <label className="grid gap-1">
-                <span className="text-[11px] font-semibold text-[#3C3C43]">
-                  Jumlah & satuan dokumen → satuan dasar produk
-                </span>
-                <UomInputConvert testId="uom-calc"
-                  productId={calc.product_id}
-                  baseUnit={calcProduct?.base_unit || "meter"}
-                  qty={calc.qty} onQtyChange={(v) => setCalc({ ...calc, qty: v })}
-                  unit={calc.unit} onUnitChange={(v) => setCalc({ ...calc, unit: v })} />
-              </label>
-            </div>
-          </div>
-
-          {/* D-21 — satu tabel satuan + faktornya (master satuan / aturan / satuan dasar) */}
-          <UomUnitsPanel catalog={catalog} rules={rules} canCreate={canCreate} canEdit={canEdit}
-            onEditRule={(r) => { setModal({ mode: "edit", data: { ...r, factor: String(r.factor ?? "").replace(".", ",") } }); setModalErr(""); }}
-            onChanged={async () => { await reload(); await load(); }} />
-
-          {/* Tabel aturan */}
-          <div className="rounded-md border border-[#EFF0F2] bg-white">
-            <div className="flex flex-wrap items-center gap-2 border-b border-[#EFF0F2] bg-[#FAFBFC] px-2.5 py-1.5">
-              <span className="text-[11px] font-bold uppercase tracking-wide text-[#6B6B73]">
-                Aturan Konversi antar Satuan
-              </span>
-              <span className="text-[11px] text-[#8E8E93]">kemasan · formula · faktor tetap lain</span>
-              <div className="ml-auto flex flex-wrap items-center gap-1.5">
-                <KNSelect data-testid="uom-filter-dimension" className="field !py-1 !text-[11px] w-[130px]"
-                  value={filter.dimension} placeholder="Semua dimensi"
-                  options={[{ value: "", label: "Semua dimensi" },
-                            ...dimensions.map((d) => ({ value: d.value, label: d.label }))]}
-                  onValueChange={(v) => setFilter({ ...filter, dimension: v })} />
-                <KNSelect data-testid="uom-filter-kind" className="field !py-1 !text-[11px] w-[130px]"
-                  value={filter.kind} placeholder="Semua jenis"
-                  options={[{ value: "", label: "Semua jenis" },
-                            ...kinds.map((k) => ({ value: k.value, label: k.label }))]}
-                  onValueChange={(v) => setFilter({ ...filter, kind: v })} />
-                <OptionTabs testId="uom-filter-status"
-                  value={filter.status}
-                  options={[{ value: "", label: "Semua status" },
-                            { value: "active", label: "Aktif" },
-                            { value: "inactive", label: "Nonaktif" }]}
-                  countOf={(v) => rules.filter((r) => (!filter.dimension || r.dimension === filter.dimension)
-                    && (!filter.kind || r.kind === filter.kind) && (!v || r.status === v)).length}
-                  onChange={(v) => setFilter({ ...filter, status: v })} />
-                {canEdit && (
-                  <button data-testid="uom-rule-add" className="primary-button !px-2 !py-1 !text-[11px]"
-                    onClick={() => { setModal({ mode: "create", data: { ...EMPTY_RULE } }); setModalErr(""); }}>
-                    <span className="flex items-center gap-1"><Plus size={11} /> Tambah Aturan</span>
-                  </button>
-                )}
-              </div>
-            </div>
-            {srch.toolbar}
-            <RuleTable rules={srch.pageRows} canEdit={canEdit} busyId={busyId} loading={loading}
-              onEdit={(r) => { setModal({ mode: "edit", data: { ...r, factor: String(r.factor ?? "").replace(".", ",") } }); setModalErr(""); }}
-              onToggle={toggleRule} kinds={kinds} dimensions={dimensions} formulas={formulas} />
-          </div>
-
-          {/* Jejak konversi dokumen */}
-          <div className="rounded-md border border-[#EFF0F2] bg-white">
-            <div className="border-b border-[#EFF0F2] bg-[#FAFBFC] px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wide text-[#6B6B73]">
-              Jejak Konversi Dokumen Terakhir
-            </div>
-            <UsageTable usage={usage} loading={loading} />
-          </div>
+      {bagian === "aturan" && (
+        <div className="space-y-2">
+          <RingkasanAturan rules={rules} settings={settings} />
+          <RuleTable rules={daftar.pageRows} canEdit={canEdit} busyId={busyId} loading={loading} onEdit={bukaUbah} onToggle={toggleRule}
+            filtered={saring} onReset={() => { setFilter({ dimension: "", kind: "", status: "" }); daftar.setQ(""); }}
+            kinds={kinds} dimensions={dimensions} formulas={formulas}
+            footer={daftar.shown.length > daftar.pager.pageSize ? (
+              <PaginationBar {...daftar.pager} label="aturan" testId="uom-rules-pager" exportConfig={{ filename: "aturan-konversi", rows: daftar.pageRows, fetchAll: async () => daftar.shown, columns: EKSPOR }} />
+            ) : null} />
         </div>
-      </div>
+      )}
+
+      {/* Kalkulator konversi — memakai endpoint yang sama dengan dokumen */}
+      {bagian === "kalkulator" && (
+        <div data-testid="uom-calculator" className="grid max-w-3xl grid-cols-1 gap-4 text-fs-14 sm:grid-cols-2">
+          <label className="block">
+            <span className="field-label">Barang, boleh dikosongkan</span>
+            <ProductSelect compact triggerTestId="uom-calc-product" value={calc.product_id} label="Pilih barang"
+              onClear={() => { setCalcProduct(null); setCalc({ ...calc, product_id: "" }); }}
+              onSelect={(p) => { setCalcProduct(p); setCalc({ ...calc, product_id: p.id, unit: calc.unit || p.base_unit || "meter" }); }} />
+            <span className="mt-1 block text-fs-12 text-kn-text-2">
+              {calc.product_id ? `Satuan dasar barang ini ${calcProduct?.base_unit || "meter"}`
+                : "Tanpa barang, hanya satuan sejenis (yard ke meter). Pilih barang untuk konversi panjang ke berat atau faktor kemasan per barang."}
+            </span>
+          </label>
+          <label className="block">
+            <span className="field-label">Jumlah dan satuan dokumen</span>
+            <UomInputConvert testId="uom-calc" productId={calc.product_id} baseUnit={calcProduct?.base_unit || "meter"}
+              qty={calc.qty} onQtyChange={(v) => setCalc({ ...calc, qty: v })} unit={calc.unit} onUnitChange={(v) => setCalc({ ...calc, unit: v })} />
+          </label>
+        </div>
+      )}
+
+      {bagian === "riwayat" && <UsageTable usage={usage} loading={loading} />}
+
+      {/* FASE G-0 — toleransi & kebijakan penerimaan hanya diubah di Pusat Pengaturan. */}
+      {bagian === "pengaturan" && (
+        <ConfigRedirectCard
+          title="Toleransi konversi dan kebijakan penerimaan"
+          note="Di sana juga ada simulator untuk melihat kapan sebuah selisih hanya diperingatkan dan kapan ditolak."
+          group="stok-satuan"
+          testId="uom-config-redirect"
+          settings={[
+            { key: "uom.warn_pct", label: "Ambang peringatan selisih" },
+            { key: "uom.block_pct", label: "Ambang blokir selisih" },
+            { key: "uom.precision", label: "Pembulatan hasil konversi" },
+            { key: "uom.allow_override", label: "Boleh menimpa hasil konversi" },
+            { key: "receiving.supplier_uom_input_mode", label: "Input satuan supplier" },
+            { key: "receiving.block_over_remaining", label: "Blokir terima melebihi sisa PO" },
+          ]}
+        />
+      )}
 
       <FormModal open={!!modal} onClose={() => setModal(null)} testId="uom-rule-modal" icon={Ruler} size="md"
-        title={modal?.mode === "create" ? "Tambah Aturan Konversi" : "Ubah Aturan Konversi"}
-        subtitle="Aturan berlaku global untuk semua produk. Faktor per produk (mis. 1 roll = 50 yard untuk produk tertentu) tetap diisi di master produk dan menang atas aturan global."
-        onSubmit={submitRule} error={modalErr} submitLabel="Simpan Aturan" submitTestId="uom-rule-submit"
+        title={modal?.mode === "create" ? "Tambah aturan konversi" : "Ubah aturan konversi"}
+        subtitle="Aturan berlaku global untuk semua produk. Faktor per produk (mis. 1 roll = 50 yard) diisi di data produknya dan dipakai lebih dulu daripada aturan ini."
+        onSubmit={submitRule} error={modalErr} submitLabel="Simpan aturan" submitTestId="uom-rule-submit"
         submitDisabled={!modal?.data?.from_unit || !modal?.data?.to_unit}>
         {modal && (
             <div className="grid gap-2">
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <label className="grid gap-1">
-                  <span className="text-[11px] font-semibold text-[#3C3C43]">Satuan asal *</span>
+                  <span className="field-label !mb-0">Satuan asal *</span>
                   <KNSelect data-testid="uom-rule-from" className="field" searchable
                     value={modal.data.from_unit} placeholder="mis. yard"
                     options={unitOptions()}
                     onValueChange={(v) => setModal({ ...modal, data: { ...modal.data, from_unit: v } })} />
                 </label>
                 <label className="grid gap-1">
-                  <span className="text-[11px] font-semibold text-[#3C3C43]">Satuan tujuan *</span>
+                  <span className="field-label !mb-0">Satuan tujuan *</span>
                   <KNSelect data-testid="uom-rule-to" className="field" searchable
                     value={modal.data.to_unit} placeholder="mis. meter"
                     options={unitOptions()}
@@ -308,17 +267,17 @@ export default function UomConversionView({ user }) {
                 </label>
               </div>
               <label className="grid gap-1">
-                <span className="text-[11px] font-semibold text-[#3C3C43]">Jenis aturan *</span>
+                <span className="field-label !mb-0">Jenis aturan *</span>
                 <KNSelect data-testid="uom-rule-kind" className="field" value={modal.data.kind}
                   options={kinds.map((k) => ({ value: k.value, label: k.label }))}
                   onValueChange={(v) => setModal({ ...modal, data: { ...modal.data, kind: v } })} />
-                <span className="text-[11px] text-[#8E8E93]">
+                <span className="text-fs-12 text-kn-text-2">
                   {(kinds.find((k) => k.value === modal.data.kind) || {}).note}
                 </span>
               </label>
               {modal.data.kind === "formula" ? (
                 <label className="grid gap-1">
-                  <span className="text-[11px] font-semibold text-[#3C3C43]">Formula *</span>
+                  <span className="field-label !mb-0">Formula *</span>
                   <KNSelect data-testid="uom-rule-formula" className="field"
                     value={modal.data.formula || "gsm_width"}
                     options={[{ value: "gsm_width", label: "GSM × lebar ÷ 1000 (kg per meter)" }]}
@@ -326,7 +285,7 @@ export default function UomConversionView({ user }) {
                 </label>
               ) : (
                 <label className="grid gap-1">
-                  <span className="text-[11px] font-semibold text-[#3C3C43]">
+                  <span className="field-label !mb-0">
                     Faktor (1 {modal.data.from_unit || "asal"} = ? {modal.data.to_unit || "tujuan"}) *
                   </span>
                   <DecimalInput data-testid="uom-rule-factor" className="field" min={0}
@@ -335,7 +294,7 @@ export default function UomConversionView({ user }) {
                 </label>
               )}
               <label className="grid gap-1">
-                <span className="text-[11px] font-semibold text-[#3C3C43]">Catatan</span>
+                <span className="field-label !mb-0">Catatan</span>
                 <input data-testid="uom-rule-note" className="field"
                   placeholder="mis. cone benang standar pabrik A"
                   value={modal.data.note || ""}

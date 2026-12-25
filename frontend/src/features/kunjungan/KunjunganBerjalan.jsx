@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, Camera, CheckCircle2, MapPin } from "lucide-react";
 import Button from "../../components/Button";
+import { Kotak } from "../../components/Kotak";
 import useDomainEnums from "../../hooks/useDomainEnums";
 import { VerificationSendDialog } from "../crm/verification/VerificationCapture";
 import FotoKunjungan from "./FotoKunjungan";
@@ -19,7 +20,7 @@ export default function KunjunganBerjalan({ visit, touch, sibuk, onSelesai, onUb
   useEffect(() => { setHasil(SELESAI_KOSONG); }, [visit.id]);
   useEffect(() => { const t = setInterval(() => setDetak((n) => n + 1), 30000); return () => clearInterval(t); }, []);
   return (
-    <section className={`${touch ? "m-card" : "section-card"} grid gap-3 p-4`} data-testid={`${awalan}-ongoing`}>
+    <Kotak kelasIsi="grid gap-3" testId={`${awalan}-ongoing`}>
       <div>
         <p className="flex items-center gap-1.5 text-fs-12 font-semibold text-kn-action"><MapPin size={16} aria-hidden="true" /> Sedang berkunjung</p>
         <h3 className="text-fs-16 font-semibold">{visit.customer_name}</h3>
@@ -52,6 +53,6 @@ export default function KunjunganBerjalan({ visit, touch, sibuk, onSelesai, onUb
         <VerificationSendDialog customerId={visit.customer_id} customerName={visit.customer_name} entityId={visit.entity_id}
           onClose={() => setKirimToko(false)} onDone={(pesan) => { setKirimToko(false); onPesan(pesan); }} />
       )}
-    </section>
+    </Kotak>
   );
 }

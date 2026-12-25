@@ -7,12 +7,15 @@ import { can, canSeeGrade } from "../../config/roles";
 import { useState, useRef, useEffect } from "react";
 import { AskKnButton } from "../../components/AskKnButton";
 import axios, { API } from "../../services/apiClient";
-import {
-  AlertCircle, Check, CheckCircle2, FileText, Loader2,
-  Paperclip, Receipt, RotateCcw, Upload, X, XCircle,
-} from "lucide-react";
+import { AlertCircle, Paperclip, Receipt, RotateCcw } from "lucide-react";
 import { ReturnTypeBadge, ReturnStatusPill, OUTCOME_LABEL, fmtDate } from "./ReturnShared";
 import { formatCurrency } from "../../utils/formatters";
+import { apiErrorText } from "../../utils/apiError";
+import Button from "../../components/Button";
+import EmptyState from "../../components/EmptyState";
+import ErrorNotice from "../../components/ErrorNotice";
+import OkNotice from "../../components/OkNotice";
+import QtyDual from "../../components/QtyDual";
 import PosisiRetur from "../../components/PosisiRetur";
 import ReturnTimeline from "../../components/ReturnTimeline";
 import ConfirmModal from "../../components/ConfirmModal";
@@ -147,7 +150,7 @@ export default function ReturnDetail({
       });
       onAttachmentUploaded(updated.data);
     } catch (e) {
-      setLocalError("Upload gagal: " + (e.response?.data?.detail || e.message));
+      setLocalError(apiErrorText(e, "Lampiran gagal diunggah."));
     } finally { setUploading(false); }
   }
 
@@ -175,7 +178,7 @@ export default function ReturnDetail({
       await onReverse(ret, reason);
       setShowReverseModal(false);
     } catch (e) {
-      setReverseErr("Gagal pembalikan: " + (e.response?.data?.detail || e.message));
+      setReverseErr(apiErrorText(e, "Retur gagal dibatalkan."));
     }
   }
   const detailRet = enriched?.items?.length ? { ...ret, items: enriched.items } : ret;   // + nomor roll & SKU
@@ -185,113 +188,70 @@ export default function ReturnDetail({
   const barangJalan = qc2 ? !!enriched?.goods_open && !["rejected", "cancelled"].includes(ret.status) : !isTerminal;
   const TABS = [
     { key: "ringkasan", label: "Ringkasan" },
-    { key: "logistik", label: "Logistik & perjalanan" },
-    ...(fullView ? [{ key: "keputusan", label: "Kebijakan & keputusan" }, { key: "stok", label: "Stok & rantai" }] : []),
+    { key: "logistik", label: "Pengiriman" },
+    ...(fullView ? [{ key: "keputusan", label: "Keputusan" }, { key: "stok", label: "Stok dan jejak" }] : []),
     { key: "riwayat", label: "Riwayat" },
   ];
+
+  // Jumlah retur per satuan (roll + ukuran); baris lama tanpa hitungan roll hanya menulis ukurannya.
+  const jumlah = Object.values((detailRet.items || []).reduce((m, it) => {
+    const u = it.unit || "";
+    const r = it.qty_rolls ?? ((it.roll_ids || []).length || null);
+    const x = m[u] || (m[u] = { unit: u, rolls: null, qty: 0 });
+    x.qty += Number(it.quantity_returned) || 0;
+    if (r !== null) x.rolls = (x.rolls || 0) + Number(r);
+    return m;
+  }, {}));
+  // Keputusan terakhir, satu kalimat di bawah judul (status singkatnya sudah di lencana).
+  const oleh = (v) => (v ? ` oleh ${v}` : "");
+  const keterangan = ret.status === "approved" ? { teks: `Disetujui${oleh(ret.approved_by)}, ${fmtDate(ret.approved_at)}`, testId: "return-approved-note" }
+    : isSettled ? { teks: `${qc2 ? UANG_SELESAI_LABEL : "Selesai"}${ret.outcome ? `: ${OUTCOME_LABEL[ret.outcome] || ret.outcome}` : ""}${oleh(ret.settled_by)}`, testId: "return-outcome-chip" }
+    : ret.status === "rejected" ? { teks: `Ditolak${oleh(ret.rejected_by)}. Alasan: ${ret.reject_reason || "-"}`, testId: "return-rejected-note", buruk: true }
+    : ret.status === "cancelled" && !ret.reversed ? { teks: `Draf dibuang${oleh(ret.cancelled_by)}`, testId: "return-draft-discarded-chip" }
+    : ret.status === "cancelled" ? { teks: `Dibatalkan${oleh(ret.reversed_by)}${ret.reversal_reason ? `. Alasan: ${ret.reversal_reason}` : ""}`, testId: "return-reversed-chip", buruk: true }
+    : null;
 
   return (
     <div data-testid="return-detail-view" className="view-container">
 
-      {notice && (
-        <div className="notice-bar success" data-testid="return-notice">
-          <CheckCircle2 size={14} /> {notice}
-          <button onClick={onClearNotice}><X size={12} /></button>
-        </div>
-      )}
-      {error && (
-        <div className="notice-bar danger" data-testid="return-action-error">
-          <AlertCircle size={14} /> {error}
-          {onClearError && <button onClick={onClearError}><X size={12} /></button>}
-        </div>
-      )}
-      {localError && (
-        <div className="notice-bar danger">
-          <AlertCircle size={14} /> {localError}
-          <button onClick={() => setLocalError(null)}><X size={12} /></button>
-        </div>
-      )}
+      <OkNotice message={notice} onDismiss={onClearNotice} testId="return-notice" />
+      <ErrorNotice message={error} onDismiss={onClearError} testId="return-action-error" />
+      <ErrorNotice message={localError} onDismiss={() => setLocalError(null)} testId="return-local-error" />
 
       {/* Di dalam jendela: tombol × sudah menutup; baris kembali hanya bila datang dari layar lain ("Kembali ke Meja …"). */}
       <DetailHeader onBack={dalamJendela && !origin ? undefined : onBack} backLabel="Kembali ke Daftar Retur" backTestId="return-back-btn"
         icon={RotateCcw} title={ret.number} titleTestId="return-number"
         badges={<><ReturnTypeBadge type={ret.return_type} /><ReturnStatusPill status={ret.status} flow={ret.flow} goodsStage={ret.goods_stage} /><Qc2GoodsStagePill ret={ret} /></>}
         subtitle={<>
-          Pesanan: <strong>{ret.order_number}</strong>
-          {ret.customer_name && <> · Pelanggan: <strong>{ret.customer_name}</strong></>}
-          {" "}· Dibuat: {fmtDate(ret.created_at)} oleh {ret.created_by || "-"}
+          {jumlah.map((j) => <span key={j.unit || "-"} data-testid="return-qty-total"><QtyDual rolls={j.rolls} measure={j.qty} unit={j.unit} />, </span>)}
+          pesanan <strong>{ret.order_number}</strong>
+          {ret.customer_name && <>, pelanggan <strong>{ret.customer_name}</strong></>}. Dibuat {fmtDate(ret.created_at)} oleh {ret.created_by || "-"}.
+          {keterangan && <span className={`mt-0.5 block ${keterangan.buruk ? "text-kn-danger-text" : ""}`} data-testid={keterangan.testId}>{keterangan.teks}</span>}
+          {ret.credit_note_number && <span className="mt-0.5 block" data-testid="return-credit-note-chip">Nota kredit {ret.credit_note_number}</span>}
         </>}
         actions={<>
           {fullView && <AskKnButton type="sales_return" id={ret.id} label={ret.number} />}
-          {ret.status === "draft" && (
-            <button data-testid="submit-return-btn" className="secondary-button" disabled={!!busyAction} onClick={() => onSubmit(ret)}>
-              <FileText size={13} /> Kirim untuk Persetujuan
-            </button>
-          )}
-          {ret.status === "draft" && onCancelDraft && (
-            <button data-testid="cancel-draft-return-btn" className="secondary-button" disabled={!!busyAction} onClick={() => onCancelDraft(ret)}>
-              <XCircle size={13} /> Buang Draf
-            </button>
+          {ret.status === "draft" && onCancelDraft && <Button testId="cancel-draft-return-btn" disabled={!!busyAction} onClick={() => onCancelDraft(ret)}>Buang draf</Button>}
+          {ret.status === "draft" && <Button jenis="utama" testId="submit-return-btn" disabled={!!busyAction} onClick={() => onSubmit(ret)}>Kirim untuk persetujuan</Button>}
+          {canReject && <Button testId="reject-return-btn" disabled={!!busyAction} onClick={() => { setRejectErr(""); setShowRejectModal(true); }}>Tolak</Button>}
+          {(isSettled || partlySettled) && canFin && !tertunda && (   // RQC-FIX I1 — juga penyelesaian sebagian
+            <Button testId="reverse-return-btn" onClick={() => { setReverseErr(""); setShowReverseModal(true); }}>Batalkan retur</Button>
           )}
           {ret.status === "pending_approval" && canApprove && (
-            <button data-testid="approve-return-btn" className="primary-button" disabled={!!busyAction || !!qc2Appr.block} title={qc2Appr.block}
-              onClick={() => onApprove(ret, qc2Appr.active ? qc2Appr.payload() : undefined)}>
-              <Check size={13} /> Setujui (Manager)
-            </button>
+            <Button jenis="utama" testId="approve-return-btn" disabled={!!busyAction || !!qc2Appr.block} title={qc2Appr.block}
+              onClick={() => onApprove(ret, qc2Appr.active ? qc2Appr.payload() : undefined)}>Setujui</Button>
           )}
           {((qc2 ? ret.status === "approved" : ret.status === "inspected") && canFin && !tertunda) && (   // RQC-T12 — qc2: Finance sesudah ACC
-            <button data-testid="open-settle-btn" className="primary-button" disabled={!!busyAction} onClick={() => setShowSettleModal(true)}>
-              <Receipt size={13} /> {rollMode && settledRolls ? `Selesaikan roll berikutnya (${settledRolls}/${claimRolls} sudah)` : "Selesaikan (Pilih Outcome)"}
-            </button>
-          )}
-          {canReject && (
-            <button data-testid="reject-return-btn" className="danger-button" disabled={!!busyAction} onClick={() => { setRejectErr(""); setShowRejectModal(true); }}>
-              <X size={13} /> Tolak
-            </button>
-          )}
-          {ret.status === "approved" && (
-            <div className="info-chip success">
-              <CheckCircle2 size={13} /> Disetujui oleh {ret.approved_by} · {fmtDate(ret.approved_at)}
-            </div>
-          )}
-          {["refund_settled", "credit_settled", "nego_settled", "settled"].includes(ret.status) && (
-            <div className="info-chip success" data-testid="return-outcome-chip">
-              <CheckCircle2 size={13} /> {qc2 ? UANG_SELESAI_LABEL : "Selesai"}{ret.outcome ? `: ${OUTCOME_LABEL[ret.outcome] || ret.outcome}` : ""}
-              {ret.settled_by ? ` · oleh ${ret.settled_by}` : ""}
-            </div>
-          )}
-          {(isSettled || partlySettled) && canFin && !tertunda && (   // RQC-FIX I1 — juga penyelesaian sebagian
-            <button data-testid="reverse-return-btn" className="danger-button" onClick={() => { setReverseErr(""); setShowReverseModal(true); }}>
-              <RotateCcw size={13} /> Batal / Pembalikan
-            </button>
-          )}
-          {ret.credit_note_number && (
-            <div className="info-chip success" data-testid="return-credit-note-chip">
-              <Receipt size={13} /> Nota Kredit: {ret.credit_note_number}
-            </div>
-          )}
-          {ret.status === "rejected" && (
-            <div className="info-chip danger">
-              <XCircle size={13} /> Ditolak oleh {ret.rejected_by} · Alasan: {ret.reject_reason}
-            </div>
-          )}
-          {ret.status === "cancelled" && !ret.reversed && (
-            <div className="info-chip danger" data-testid="return-draft-discarded-chip">
-              <XCircle size={13} /> Draf dibuang{ret.cancelled_by ? ` oleh ${ret.cancelled_by}` : ""}
-            </div>
-          )}
-          {ret.status === "cancelled" && ret.reversed && (
-            <div className="info-chip danger" data-testid="return-reversed-chip">
-              <RotateCcw size={13} /> Dibatalkan (Pembalikan){ret.reversed_by ? ` oleh ${ret.reversed_by}` : ""}
-              {ret.reversal_reason ? ` · ${ret.reversal_reason}` : ""}
-            </div>
+            <Button jenis="utama" testId="open-settle-btn" disabled={!!busyAction} onClick={() => setShowSettleModal(true)}>
+              {rollMode && settledRolls ? `Selesaikan roll berikutnya (${settledRolls}/${claimRolls} sudah)` : "Selesaikan"}
+            </Button>
           )}
         </>} />
 
       {fullView && (
         <DocumentActionsBar docType="sales_return" sourceId={ret.id} entityId={ret.entity_id}
           number={ret.number} label="Nota Retur Jual" esignable={false} currentUser={currentUser}
-          className="mb-3 rounded-lg border border-[#EDEEF1] bg-[#FAFBFC] px-2.5 py-2" />
+          className="mb-3" />
       )}
 
       {/* UI/UX 2026-06 — SEDANG DI MANA dokumen ini & APA langkah berikutnya (23 Okt: 5 langkah, dibaca dari data). */}
@@ -320,27 +280,18 @@ export default function ReturnDetail({
               estimatedValue={enriched?.estimated_value}
               canDecide={["draft", "pending_approval"].includes(ret.status) && can(perms, "sales_return", "decide_rolls")}
               onChanged={refetchReturn} />
-            {ret.notes && <div className="section-notes"><strong>Catatan:</strong> {ret.notes}</div>}
+            {ret.notes && <p className="text-fs-13 text-kn-text-2">Catatan: {ret.notes}</p>}
           </div>
 
           <Panel icon={Paperclip} title="Lampiran bukti" testId="return-attachments-panel"
             right={canUpdate && !isTerminal && (
-              <button data-testid="upload-attachment-btn" className="link-button"
-                onClick={() => fileRef.current?.click()} disabled={uploading}>
-                {uploading ? <Loader2 size={12} className="spin" /> : <Upload size={12} />} Unggah
-              </button>
+              <Button kecil testId="upload-attachment-btn" onClick={() => fileRef.current?.click()} sibuk={uploading}>Unggah</Button>
             )}>
-            <input ref={fileRef} type="file" accept="image/*,.pdf" style={{ display: "none" }}
+            <input ref={fileRef} type="file" accept="image/*,.pdf" className="hidden" aria-label="Unggah lampiran bukti"
               data-testid="attachment-file-input"
               onChange={e => { if (e.target.files[0]) uploadFile(e.target.files[0]); e.target.value = ""; }} />
             {attachments.length === 0 ? (
-              <div className="empty-state small">
-                <Paperclip size={18} style={{ opacity: 0.3 }} />
-                <p>Belum ada lampiran.</p>
-                {canUpdate && !isTerminal && (
-                  <button className="link-button" onClick={() => fileRef.current?.click()}>+ Unggah foto / dokumen</button>
-                )}
-              </div>
+              <EmptyState compact title="Belum ada lampiran" />
             ) : (
               <div className="attachments-grid">
                 {attachments.map(att => (
@@ -350,8 +301,8 @@ export default function ReturnDetail({
                         testId={`attachment-thumb-${att.id}`} />
                       <button type="button" className="link-button" onClick={() => setAttOpen(viewable.indexOf(att))}>{att.filename}</button>
                     </>) : <><Paperclip size={11} /><span>{att.filename}</span></>}
-                    {att.roll_id && <span className="text-[10.5px] text-[#6B6B73]">· roll {(detailRet.items || []).map((it) => (it.roll_nos || {})[att.roll_id]).find(Boolean) || ""}</span>}
-                    <span className="text-muted text-xs tabular-nums">{(att.size / 1024).toFixed(0)} KB</span>
+                    {att.roll_id && <span className="text-fs-12 text-kn-text-2">roll {(detailRet.items || []).map((it) => (it.roll_nos || {})[att.roll_id]).find(Boolean) || ""}</span>}
+                    <span className="text-fs-12 tabular-nums text-kn-text-2">{(att.size / 1024).toFixed(0)} KB</span>
                   </div>
                 ))}
               </div>
@@ -368,36 +319,34 @@ export default function ReturnDetail({
         {fullView && (creditNote || ret.credit_note_number) && (
           <Panel icon={Receipt} title="Nota kredit" testId="return-credit-note-section">
             <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-              <Cell label="Nomor CN">
+              <Cell label="Nomor">
                 <span className="inline-flex flex-wrap items-center gap-1.5">
-                  <span className="font-mono" data-testid="credit-note-number">{creditNote?.number || ret.credit_note_number}</span>
+                  <span data-testid="credit-note-number">{creditNote?.number || ret.credit_note_number}</span>
                   <JournalStatusBadge status={creditNote?.gl_status} error={creditNote?.gl_error}
                     journalEntryId={creditNote?.journal_entry_id} testId="credit-note-journal" />
                 </span>
               </Cell>
-              <Cell label="Nilai bruto" tone="#0058CC"><span className="tabular-nums" data-testid="credit-note-gross">{formatCurrency(creditNote?.gross_amount ?? ret.credit_note_amount)}</span></Cell>
-              <Cell label="DPP / PPN"><span className="tabular-nums">{formatCurrency(creditNote?.net_amount)} / {formatCurrency(creditNote?.ppn_amount)}</span></Cell>
+              <Cell label="Nilai bruto"><span className="tabular-nums" data-testid="credit-note-gross">{formatCurrency(creditNote?.gross_amount ?? ret.credit_note_amount)}</span></Cell>
+              <Cell label="DPP dan PPN"><span className="tabular-nums">{formatCurrency(creditNote?.net_amount)} dan {formatCurrency(creditNote?.ppn_amount)}</span></Cell>
               <Cell label="Penyelesaian">
-                <span className={`feature-badge ${creditNote?.settlement === "cash" ? "badge-green" : "badge-blue"}`}>
-                  {{ cash: "Refund Tunai", ar: "Pengurang Piutang", store_credit: "Saldo pelanggan", nego: "Diskon Nego" }[creditNote?.settlement] || "Pengurang Piutang"}
-                </span>
+                {{ cash: "Refund tunai", ar: "Mengurangi piutang", store_credit: "Saldo pelanggan", nego: "Diskon nego" }[creditNote?.settlement] || "Mengurangi piutang"}
               </Cell>
             </div>
             {creditNote && (
-              <div className="flex flex-wrap items-center gap-2 text-fs-12" data-testid="credit-note-status-bar">
-                <span className="font-semibold text-kn-text-2">Status nota</span>
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-fs-13" data-testid="credit-note-status-bar">
+                <span className="text-kn-text-2">Status nota</span>
                 <NoteStatusPill note={creditNote} testId="credit-note-status" />
               </div>
             )}
             {creditNote?.cogs_amount > 0 && (
-              <div className="section-notes tabular-nums" data-testid="credit-note-cogs">
+              <p className="mt-1 text-fs-13 tabular-nums text-kn-text-2" data-testid="credit-note-cogs">
                 Pembalikan HPP ({isQc2(ret) && ret.goods_open ? "barang retur dalam perjalanan" : "barang kembali ke stok"}): {formatCurrency(creditNote.cogs_amount)}
-              </div>
+              </p>
             )}
-            <div className="section-notes text-muted">
-              Posting GL otomatis: Dr Pendapatan{creditNote?.ppn_amount > 0 ? " + Dr PPN Keluaran" : ""} / Cr {creditNote?.settlement === "cash" ? "Kas" : "Piutang"}
-              {creditNote?.cogs_amount > 0 ? " · Dr Persediaan / Cr HPP" : ""}.
-            </div>
+            <p className="mt-1 text-fs-12 text-kn-text-2">
+              Jurnal otomatis: debit pendapatan{creditNote?.ppn_amount > 0 ? " dan PPN keluaran" : ""}, kredit {creditNote?.settlement === "cash" ? "kas" : "piutang"}
+              {creditNote?.cogs_amount > 0 ? "; debit persediaan, kredit HPP" : ""}.
+            </p>
           </Panel>
         )}
       </div>
@@ -444,9 +393,9 @@ export default function ReturnDetail({
       <ConfirmModal
         open={showRejectModal}
         title={`Tolak retur ${ret.number}?`}
-        message="Retur ditolak seluruhnya. Untuk menolak sebagian, pakai Terima/Tolak per roll sebelum ACC."
-        confirmLabel="Tolak Retur" danger withReason reasonMinLength={5}
-        reasonLabel="Alasan penolakan" reasonPlaceholder="Alasan penolakan…"
+        message="Retur ditolak seluruhnya. Untuk menolak sebagian, pakai Terima atau Tolak per roll sebelum retur disetujui."
+        confirmLabel="Tolak retur" danger withReason reasonMinLength={5}
+        reasonLabel="Alasan penolakan"
         error={rejectErr}
         onConfirm={async (reason) => {
           const err = await onReject(ret, reason);
@@ -458,12 +407,12 @@ export default function ReturnDetail({
 
       <ConfirmModal
         open={showReverseModal}
-        title={`Batal / Pembalikan retur ${ret.number}?`}
-        message={"Membalik jurnal (GL), menghapus roll retur yang masuk stok, membatalkan refund kas & saldo pelanggan, serta "
-          + "membatalkan Nota Kredit. Riwayat tetap tersimpan. Ditolak bila roll retur sudah dilepas dari karantina, sudah "
-          + "dipesan/terpakai, atau saldo pelanggan dari retur ini sudah dipakai."}
-        confirmLabel="Lakukan Pembalikan" danger withReason reasonMinLength={5}
-        reasonLabel="Alasan pembatalan / koreksi" reasonPlaceholder="Alasan pembatalan / koreksi…"
+        title={`Batalkan retur ${ret.number}?`}
+        message={"Jurnalnya dibalik, roll retur keluar lagi dari stok, refund kas dan saldo pelanggan ditarik, dan nota kreditnya batal. "
+          + "Riwayat tetap tersimpan. Tidak bisa bila rollnya sudah dilepas dari karantina, dipesan, atau dipakai, atau saldo "
+          + "pelanggan dari retur ini sudah terpakai."}
+        confirmLabel="Batalkan retur" danger withReason reasonMinLength={5}
+        reasonLabel="Alasan pembatalan"
         error={reverseErr}
         onConfirm={submitReverse}
         onCancel={() => { setShowReverseModal(false); setReverseErr(""); }}
@@ -480,9 +429,9 @@ function EvidenceBanner({ ev, hasFiles }) {
   if (!missing.length) return null;
   return (
     <div className="notice-bar warning mb-3" data-testid="return-evidence-missing">
-      <AlertCircle size={14} />
-      Bukti foto wajib sebelum retur {missing.map((s) => EVIDENCE_STAGE_LABEL[s] || s).join(" / ")}.
-      Unggah minimal satu foto di panel Lampiran bukti.
+      <AlertCircle size={14} aria-hidden="true" />
+      <span>Bukti foto wajib sebelum retur {missing.map((s) => EVIDENCE_STAGE_LABEL[s] || s).join(" atau ")}.
+        Unggah minimal satu foto di panel Lampiran bukti.</span>
     </div>
   );
 }

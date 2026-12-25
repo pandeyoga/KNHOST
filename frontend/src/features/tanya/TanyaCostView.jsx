@@ -53,7 +53,7 @@ export function TanyaCostView() {
         <FilterSelect testId="tanya-cost-metric" ariaLabel="Angka di grafik" value={metric} onChange={setMetric}
           options={Object.entries(COST_METRICS).map(([key, m]) => ({ key, label: m.label }))} />
       </ListToolbar>
-      {error && <div className="tanya-error section-card" data-testid="tanya-cost-error">{error}</div>}
+      {error && <div className="tanya-error" data-testid="tanya-cost-error">{error}</div>}
       {!data && busy && <div className="tanya-loading" data-testid="tanya-cost-loading"><Loader2 className="h-5 w-5 animate-spin" /> Memuat biaya AI…</div>}
       {data && (
         <div className={`tanya-cost ${busy ? "tanya-dim" : ""}`}>

@@ -162,7 +162,7 @@ export default function Qc2ApprovalFields({ ret, value, onChange }) {
           <ul className="space-y-0.5">
             {flags.map((r) => (
               <li key={r.rid} data-testid={`qc2-flag-${r.no}`}>
-                <span className="font-mono font-semibold">{r.no}</span>
+                <span className="font-semibold">{r.no}</span>
                 <span className="ml-2 rounded bg-kn-warning-soft px-1.5 py-0.5 text-kn-warning-text">{tandaHangtag(r.d)}</span>
               </li>
             ))}
@@ -181,10 +181,10 @@ export default function Qc2ApprovalFields({ ret, value, onChange }) {
       <RollPhotos rolls={rolls} photos={photos} />
       {cuts.length > 0 && (
         <div data-testid="qc2-estimates" className="space-y-1">
-          <p className="text-kn-text-2">Perkiraan panjang roll yang dipotong pelanggan — boleh diubah, paling panjang sama dengan Surat Jalan.</p>
+          <p className="text-kn-text-2">Perkiraan panjang roll yang dipotong pelanggan. Boleh diubah, paling panjang sama dengan Surat Jalan.</p>
           {cuts.map((r) => (
             <div key={r.rid} className="flex flex-wrap items-center gap-2">
-              <span className="w-24 font-mono font-semibold">{r.no}</span>
+              <span className="w-24 font-semibold">{r.no}</span>
               <input type="text" inputMode="decimal" data-testid={`qc2-est-${r.rid}`} value={draftOf(r)}
                 onChange={(e) => setEstimate(r, e.target.value)}
                 className="w-24 rounded-lg border border-kn-field-border bg-white px-2 py-1 text-right tabular-nums outline-none focus:border-kn-action" />

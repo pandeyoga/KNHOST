@@ -84,7 +84,7 @@ function LinesField({ value, onChange, disabled, testId }) {
   return (
     <div className="cfg-num-wrap">
       <textarea
-        className="form-input cfg-input cfg-input-wide font-mono text-[12px]"
+        className="form-input cfg-input cfg-input-wide font-mono text-fs-12"
         rows={Math.max(2, Math.min(8, draft.split(NL).length))}
         value={draft}
         disabled={disabled}
@@ -106,7 +106,7 @@ function MultilineField({ entry, value, onChange, disabled, testId }) {
   return (
     <div className="cfg-num-wrap cfg-col">
       <textarea
-        className={`form-input cfg-input cfg-input-wide ${entry.value_format === "json_map" ? "font-mono text-[12px]" : ""}`}
+        className={`form-input cfg-input cfg-input-wide ${entry.value_format === "json_map" ? "font-mono text-fs-12" : ""}`}
         rows={Math.max(3, Math.min(10, text.split(NL).length + 1))}
         value={text}
         disabled={disabled}

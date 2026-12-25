@@ -1,10 +1,11 @@
 /** Riwayat kiriman makloon bertahap per langkah: ditahan → digabung / dibatalkan (dengan alasan).
  *  G6-B (O9-4) — PT ber-pengaturan "per kiriman": kiriman langsung jadi stok bernilai & tagihan jasa per kiriman. */
 import { useState } from "react";
-import { Layers, Undo2 } from "lucide-react";
+import { Undo2 } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
 import { apiErrorText } from "../../../utils/apiError";
+import Button from "../../../components/Button";
 
 const fmtDT = (v) => (v ? new Date(v).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" }) : "—");
 
@@ -26,22 +27,16 @@ function CancelPartial({ mkoId, seq, row, onChanged }) {
   };
   if (!open) {
     return (
-      <button type="button" data-testid={`mko-partial-cancel-btn-${seq}-${key}`} onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-1 rounded border border-[#E5C4C4] px-1.5 text-[#B42318] hover:bg-[#FDECEC]">
-        <Undo2 size={10} /> Batalkan
-      </button>
+      <Button kecil icon={Undo2} testId={`mko-partial-cancel-btn-${seq}-${key}`} onClick={() => setOpen(true)}>Batalkan</Button>
     );
   }
   return (
     <div className="mt-1 flex w-full flex-wrap items-center gap-1.5" data-testid={`mko-partial-cancel-form-${seq}-${key}`}>
       <input data-testid={`mko-partial-cancel-reason-${seq}-${key}`} value={reason} onChange={(e) => setReason(e.target.value)}
-        placeholder="Alasan pembatalan (wajib, min. 5 huruf)" className="field-input min-w-[220px] flex-1 !py-1 !text-[11px]" />
-      <button type="button" data-testid={`mko-partial-cancel-confirm-${seq}-${key}`} disabled={busy || reason.trim().length < 5}
-        onClick={submit} className="rounded bg-[#B42318] px-2 py-1 text-[10.5px] font-semibold text-white disabled:opacity-50">
-        {busy ? "Membatalkan…" : "Batalkan kiriman"}
-      </button>
-      <button type="button" onClick={() => { setOpen(false); setErr(""); }} className="text-[10.5px] text-[#6E6E73]">Tutup</button>
-      {err && <span data-testid={`mko-partial-cancel-error-${seq}-${key}`} className="w-full text-[#B42318]">{err}</span>}
+        placeholder="Alasan pembatalan, minimal 5 huruf" className="field min-w-[220px] flex-1" />
+      <Button onClick={() => { setOpen(false); setErr(""); }}>Tutup</Button>
+      <Button jenis="bahaya" testId={`mko-partial-cancel-confirm-${seq}-${key}`} sibuk={busy} disabled={reason.trim().length < 5} onClick={submit}>Batalkan kiriman</Button>
+      {err && <span data-testid={`mko-partial-cancel-error-${seq}-${key}`} className="w-full text-kn-danger-text">{err}</span>}
     </div>
   );
 }
@@ -66,10 +61,7 @@ function TutupLangkah({ mkoId, step, onChanged }) {
   };
   if (!open) {
     return (
-      <button type="button" data-testid={`mko-step-tutup-btn-${step.seq}`} onClick={() => setOpen(true)}
-        className="secondary-button btn-sm mt-1.5">
-        Tutup langkah — semua hasil sudah datang
-      </button>
+      <Button kecil className="mt-1.5" testId={`mko-step-tutup-btn-${step.seq}`} onClick={() => setOpen(true)}>Tutup langkah, semua hasil sudah datang</Button>
     );
   }
   return (
@@ -79,10 +71,8 @@ function TutupLangkah({ mkoId, step, onChanged }) {
         ditagih di akhir dimasukkan ke nilai kain kiriman; bagian untuk kain yang sudah terjual masuk HPP.
       </p>
       <div className="mt-1 flex gap-2">
-        <button type="button" className="primary-button btn-sm" disabled={busy} data-testid={`mko-step-tutup-ya-${step.seq}`} onClick={submit}>
-          {busy ? "Menutup…" : "Ya, tutup langkah"}
-        </button>
-        <button type="button" className="secondary-button btn-sm" disabled={busy} onClick={() => { setOpen(false); setErr(""); }}>Batal</button>
+        <Button kecil disabled={busy} onClick={() => { setOpen(false); setErr(""); }}>Batal</Button>
+        <Button kecil jenis="utama" sibuk={busy} testId={`mko-step-tutup-ya-${step.seq}`} onClick={submit}>Ya, tutup langkah</Button>
       </div>
       {err && <p className="mt-1 text-kn-danger-text" data-testid={`mko-step-tutup-error-${step.seq}`}>{err}</p>}
     </div>
@@ -98,41 +88,41 @@ export default function MakloonPartialReceipts({ step, mkoId, onChanged, canClos
   const held = rows.filter((r) => !r.posted);
   const perKiriman = rows.filter((r) => r.mode === "per_kiriman");
   return (
-    <div data-testid={`mko-step-partials-${step.seq}`} className="mt-2 rounded-lg border border-[#DCE7F7] bg-[#F5F9FF] p-2.5 text-[10.5px]">
-      <p className="flex items-center gap-1.5 font-semibold text-[#0058CC]">
-        <Layers size={12} /> Kiriman bertahap ({rows.length})
-        {held.length > 0 && <span className="rounded bg-[#FFF1DB] px-1.5 text-[#B26A00]" data-testid={`mko-step-partials-held-${step.seq}`}>
+    <div data-testid={`mko-step-partials-${step.seq}`} className="mt-3 text-fs-13">
+      <p className="flex flex-wrap items-center gap-1.5 font-semibold">
+        Kiriman bertahap ({rows.length})
+        {held.length > 0 && <span className="rounded bg-kn-warning-soft px-1.5 text-kn-warning-text" data-testid={`mko-step-partials-held-${step.seq}`}>
           {held.length} ditahan · {formatQty(held.reduce((s, r) => s + (r.out_qty || 0), 0))} {unit}</span>}
         {perKiriman.length > 0 && <span className="rounded bg-kn-success-soft px-1.5 text-kn-success-text" data-testid={`mko-step-partials-stok-${step.seq}`}>
           {perKiriman.length} sudah jadi stok · {formatQty(perKiriman.reduce((s, r) => s + (r.out_qty || 0), 0))} {unit}</span>}
       </p>
       <ul className="mt-1.5 space-y-1">
         {rows.map((r) => (
-          <li key={r.grn_id} data-testid={`mko-step-partial-${step.seq}-${r.grn_number || r.grn_id}`} className="flex flex-wrap items-center gap-x-2 text-[#3C3C43]">
+          <li key={r.grn_id} data-testid={`mko-step-partial-${step.seq}-${r.grn_number || r.grn_id}`} className="flex flex-wrap items-center gap-x-2 text-kn-neutral">
             <b>{r.grn_number || r.grn_id}</b>
             {r.dn_number && <span>SJ {r.dn_number}</span>}
             <span className="tabular-nums">{formatQty(r.out_qty)} {unit} · {(r.rolls || []).length} roll</span>
-            <span className="text-[#9A9BA3]">{r.by} · {fmtDT(r.at)}</span>
+            <span className="text-kn-text-2">{r.by} · {fmtDT(r.at)}</span>
             {r.mode === "per_kiriman"
               ? <span className="rounded bg-kn-success-soft px-1.5 font-semibold text-kn-success-text" data-testid={`mko-step-partial-stok-${step.seq}-k${r.n}`}>
                   Sudah jadi stok · kiriman ke-{r.n} · nilai {formatCurrency(r.value || 0)}
                   {r.service_value ? ` (jasa ${formatCurrency(r.service_value)})` : " (jasa ditagih di kiriman terakhir)"}
                 </span>
               : r.posted
-              ? <span className="rounded bg-[#E6F4EA] px-1.5 font-semibold text-[#1B7F4B]">Digabung ke {r.absorbed_by || "penerimaan akhir"}</span>
+              ? <span className="rounded bg-kn-success-soft px-1.5 font-semibold text-kn-success-text">Digabung ke {r.absorbed_by || "penerimaan akhir"}</span>
               : <>
-                  <span className="rounded bg-[#FFF1DB] px-1.5 font-semibold text-[#B26A00]">Ditahan — menunggu kiriman terakhir</span>
+                  <span className="rounded bg-kn-warning-soft px-1.5 font-semibold text-kn-warning-text">Ditahan — menunggu kiriman terakhir</span>
                   {step.status === "issued" && <CancelPartial mkoId={mkoId} seq={step.seq} row={r} onChanged={onChanged} />}
                 </>}
           </li>
         ))}
         {gone.map((r) => (
           <li key={`x-${r.grn_id}-${r.cancelled_at}`} data-testid={`mko-step-partial-cancelled-${step.seq}-${r.grn_number || r.grn_id}`}
-            className="flex flex-wrap items-center gap-x-2 text-[#9A9BA3]">
+            className="flex flex-wrap items-center gap-x-2 text-kn-text-2">
             <b className="line-through">{r.grn_number || r.grn_id}</b>
             <span className="line-through tabular-nums">{formatQty(r.out_qty)} {unit}</span>
-            <span className="rounded bg-[#FDECEC] px-1.5 font-semibold text-[#B42318]">Dibatalkan</span>
-            <span className="text-[#3C3C43]">“{r.cancel_reason}” — {r.cancelled_by} · {fmtDT(r.cancelled_at)}</span>
+            <span className="rounded bg-kn-danger-soft px-1.5 font-semibold text-kn-danger-text">Dibatalkan</span>
+            <span className="text-kn-neutral">“{r.cancel_reason}” — {r.cancelled_by} · {fmtDT(r.cancelled_at)}</span>
           </li>
         ))}
       </ul>
@@ -140,7 +130,7 @@ export default function MakloonPartialReceipts({ step, mkoId, onChanged, canClos
         <TutupLangkah mkoId={mkoId} step={step} onChanged={onChanged} />
       )}
       {abs && (
-        <p data-testid={`mko-step-partial-absorption-${step.seq}`} className="mt-1.5 border-t border-[#DCE7F7] pt-1.5 text-[#3C3C43]">
+        <p data-testid={`mko-step-partial-absorption-${step.seq}`} className="mt-1.5 border-t border-kn-divider pt-1.5 text-kn-neutral">
           Penerimaan akhir <b>{abs.final_ref}</b>{abs.final_dn ? ` (SJ ${abs.final_dn})` : ""} menyerap {abs.count} kiriman sebagian:
           {" "}{formatQty(abs.partial_qty)} + {formatQty(abs.final_qty)} = <b>{formatQty(abs.total_qty)} {unit}</b> — satu tagihan jasa & satu posting stok · {fmtDT(abs.at)}
         </p>

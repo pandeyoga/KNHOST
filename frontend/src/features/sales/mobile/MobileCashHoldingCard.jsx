@@ -20,6 +20,7 @@ import { moneyPost } from "../../../utils/moneyRequest";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { canCurrent } from "../../../config/roles";
 import { OVERDUE_LOOK, TEKS_SEMUA_PT, TEKS_SETORAN_DIAJUKAN } from "../../finance/cashholding/cashHoldingShared";
+import StatusBadge from "../../../components/StatusBadge";
 
 /** Kartu ditampilkan? (PT memakai titipan, atau masih ada titipan / setoran yang menunggu). */
 export function showCashHoldingCard(s) {
@@ -32,7 +33,7 @@ export function alasanTidakBisaSetor(s, canCreate) {
   if (!s?.entity_id) return TEKS_SEMUA_PT;
   if (!canCreate) return "Mengajukan setoran butuh akses setoran titipan.";
   if (Number(s.available) <= 0) {
-    return Number(s.pending_total) > 0 ? "Semua titipan sudah diajukan — tunggu kasir menerimanya."
+    return Number(s.pending_total) > 0 ? "Semua titipan sudah diajukan. Tunggu kasir menerimanya."
       : "Tidak ada titipan yang bisa disetor.";
   }
   return "";
@@ -84,7 +85,6 @@ export default function MobileCashHoldingCard({ selectedEntity = "all", onMessag
       setFormErr(apiErrorText(e, "Setoran gagal diajukan."));
     } finally { setBusy(false); }
   };
-  const OIcon = OVERDUE_LOOK.icon;
 
   return (
     <div className="m-card p-4" data-testid="m-cth-card">
@@ -94,9 +94,7 @@ export default function MobileCashHoldingCard({ selectedEntity = "all", onMessag
         </span>
         <h3 className="text-fs-14 font-bold">Titipan Saya</h3>
         {Number(s.overdue_count) > 0 && (
-          <span className={`status-pill ml-auto whitespace-nowrap ${OVERDUE_LOOK.cls}`} data-testid="m-cth-overdue">
-            <OIcon size={12} aria-hidden="true" />{OVERDUE_LOOK.label} · {s.overdue_count}
-          </span>
+          <StatusBadge className="ml-auto" tone="danger" icon="alert" label={`${OVERDUE_LOOK.label} · ${s.overdue_count}`} testId="m-cth-overdue" />
         )}
       </div>
       <p className="mt-2 text-fs-12 m-muted">Tunai dari pelanggan yang belum disetor</p>
@@ -110,7 +108,7 @@ export default function MobileCashHoldingCard({ selectedEntity = "all", onMessag
       </dl>
       {Number(s.pending_total) > 0 && (
         <p className="mt-2 rounded-md bg-kn-action-soft px-2 py-1.5 text-fs-12 text-kn-action" data-testid="m-cth-pending">
-          Sudah diajukan {formatCurrency(s.pending_total)} — serahkan uangnya ke kasir.
+          Sudah diajukan {formatCurrency(s.pending_total)}, serahkan uangnya ke kasir.
         </p>
       )}
       {msg && <div className="notice-bar success mt-2 text-fs-12" data-testid="m-cth-msg">{msg}</div>}

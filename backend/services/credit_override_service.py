@@ -147,12 +147,11 @@ async def periksa_wewenang(co: Dict[str, Any], decision: str, actor: Dict[str, A
     from services import approval_policy_service as aps
     from services import dual_control as dc
     amt = float(co.get("amount") or 0)
-    tindakan = "approve" if decision == "approve" else "reject"
-    await aps.assert_can_decide("credit_override", co.get("entity_id") or None, amt, actor, action=tindakan,
+    await aps.assert_can_decide("credit_override", co.get("entity_id") or None, amt, actor, action="approve" if decision == "approve" else "reject",
                                 check_permission=False)
     await dc.tolak_bila_pelaku_sama("lewat_batas_kredit", co, actor, co.get("entity_id", ""), nominal=amt,
                                     pengaju=[co.get("requested_by_id")],
-                                    tindakan=tindakan)   # G1-A (09-CC-04) — aksi sebenarnya ke jejak putus-sendiri
+                                    tindakan="approve" if decision == "approve" else "reject")   # G1-A (09-CC-04) — aksi sebenarnya ke jejak putus-sendiri
 
 
 async def decide(override_id: str, decision: str, reason: str, actor: Dict[str, Any], *,

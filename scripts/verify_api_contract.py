@@ -149,10 +149,6 @@ FULLY_DYNAMIC_EXEMPT = {
         "Aksi papan antrean: path lengkap datang dari server "
         "(/approvals/queue-board → actions[].path); kebenarannya dijaga "
         "verify_approval_queues.py, bukan pencocokan statis.",
-    ("components/WaitingBoardsStrip.jsx", "${API}${endpoint}"):
-        "Komponen generik: endpoint dipasok lewat prop oleh pemanggil "
-        "(papan-papan tunggu di beranda); path konkretnya diperiksa di "
-        "berkas pemanggil masing-masing.",
     ("features/approvals/ApprovalDecisionModal.jsx", "${API}${detailUrl(item)}"):
         "URL detail dibangun helper detailUrl() per jenis dokumen; setiap "
         "cabangnya endpoint GET yang juga dipanggil layar detail masing-masing.",

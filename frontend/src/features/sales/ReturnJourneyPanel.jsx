@@ -47,7 +47,7 @@ function fmtStamp(iso) {
 // L08 LN-081 — jalur KELUAR (barang pengganti) dipisah dari kedatangan retur.
 const OUT_STEPS = [
   { key: "shipped_to_customer", field: "shipped_to_customer_at", label: "Kirim pengganti ke pelanggan",
-    icon: Truck, hint: "Barang pengganti dikirim — bukan bukti barang retur sampai" },
+    icon: Truck, hint: "Barang pengganti dikirim, bukan bukti barang retur sampai" },
 ];
 
 export default function ReturnJourneyPanel({ ret, canEdit = false, onChanged }) {
@@ -104,18 +104,18 @@ export default function ReturnJourneyPanel({ ret, canEdit = false, onChanged }) 
               return (
                 <div key={s.key} data-testid={`return-milestone-${s.key}`}
                   className="flex items-center justify-between gap-3">
-                  <span className="flex items-center gap-2 text-[11.5px]">
-                    <Icon size={14} className={at ? "text-[#15803D]" : "text-[#C7C7CC]"} />
-                    <span className={at ? "font-semibold text-[#1C1C1E]" : "text-[#6B6B73]"}>
+                  <span className="flex items-center gap-2 text-fs-12">
+                    <Icon size={14} className={at ? "text-kn-success-text" : "text-kn-text-2"} />
+                    <span className={at ? "font-semibold text-kn-text" : "text-kn-text-2"}>
                       {s.label}
                     </span>
-                    <span className="text-[10.5px] text-[#8E8E93]">
+                    <span className="text-fs-12 text-kn-text-2">
                       {at ? fmtStamp(at) : s.hint}
                     </span>
                   </span>
                   {canEdit && (
                     <button data-testid={`return-milestone-mark-${s.key}`}
-                      className="secondary-button !py-1 !text-[11px]"
+                      className="secondary-button !py-1 !text-fs-12"
                       disabled={busy === s.key} onClick={() => tandai(s.key)}>
                       {at ? "Perbarui tanggal" : "Tandai sekarang"}
                     </button>
@@ -131,7 +131,7 @@ export default function ReturnJourneyPanel({ ret, canEdit = false, onChanged }) 
 
         {/* ── SEBAB KELUHAN ── */}
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-wide text-[#9A9BA3]">
+          <p className="text-fs-12 font-bold text-kn-text-2">
             Sebab keluhan pelanggan
           </p>
           {canEdit ? (
@@ -155,16 +155,16 @@ export default function ReturnJourneyPanel({ ret, canEdit = false, onChanged }) 
               </button>
             </div>
           ) : (
-            <p data-testid="return-complaint-readonly" className="mt-0.5 text-[11.5px] text-[#3C3C43]">
+            <p data-testid="return-complaint-readonly" className="mt-0.5 text-fs-12 text-kn-neutral">
               {ret.complaint_label || ret.complaint_code || "—"}
               {ret.complaint_note ? ` — ${ret.complaint_note}` : ""}
             </p>
           )}
           {(selectedMeta || ret.complaint_needs_inspection || ret.complaint_claimable) && (
-            <p data-testid="return-complaint-meta" className="mt-1 text-[11px] text-[#6B6B73]">
+            <p data-testid="return-complaint-meta" className="mt-1 text-fs-12 text-kn-text-2">
               {(selectedMeta?.needs_inspection ?? ret.complaint_needs_inspection)
                 ? "Keluhan ini wajib dibuktikan lewat inspeksi fisik sebelum kredit/ganti diberikan. "
-                : "Keluhan administratif — tidak perlu perhitungan poin cacat. "}
+                : "Keluhan administratif, tidak perlu perhitungan poin cacat. "}
               {(selectedMeta?.claimable ?? ret.complaint_claimable)
                 ? "Wajar diteruskan sebagai klaim ke supplier." : ""}
             </p>
@@ -174,8 +174,8 @@ export default function ReturnJourneyPanel({ ret, canEdit = false, onChanged }) 
         {/* G6-C — retur dua tahap: pengganti dikirim lewat pesanan penggantinya sendiri, tidak ditandai di sini. */}
         {/* 23 Okt — "Perjalanan barang" MASUK (dikirim/dijemput, sampai) pindah ke panel Pengembalian barang dan
             "Inspeksi selesai" ke kartu SPK QC: dulu tiga tempat menampilkan fakta yang sama. */}
-        {!isQc2(ret) && <div className="border-t border-[#EFF0F2] pt-2" data-testid="return-replacement-lane">
-          <p className="text-[11px] font-bold uppercase tracking-wide text-[#9A9BA3]">
+        {!isQc2(ret) && <div className="border-t border-kn-divider pt-2" data-testid="return-replacement-lane">
+          <p className="text-fs-12 font-bold text-kn-text-2">
             Pengiriman pengganti (jalur keluar)
           </p>
           <div className="mt-1.5 grid gap-1.5">{OUT_STEPS.map((s) => stepRow(s))}</div>

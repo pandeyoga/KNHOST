@@ -16,7 +16,7 @@ from fastapi import HTTPException
 
 from db import db
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID
-from services import atomic_claim as _saga
+from services import atomic_claim as _saga, pegangan
 from services.bank_recon_service import txn_reconciled
 
 VALID_ACCOUNT_TYPES = {"bank", "cash"}
@@ -742,15 +742,17 @@ async def periksa_akun_rekening_baru(entity_id: str, kode: str, account_id: str 
                          f"kosongkan pilihan supaya sistem membuat sub-akun rekening.")
 
 
-async def create_account(payload, actor: Dict[str, Any], bidang: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """`bidang` = field PM-T1 yang sudah diperiksa (`bank_account_change_service.periksa_isian`).
+async def create_account(payload, actor: Dict[str, Any], bidang: Optional[Dict[str, Any]] = None,
+                         id_tetap: str = "") -> Dict[str, Any]:
+    """`bidang` = field PM-T1 yang sudah diperiksa (`bank_account_change_service.periksa_isian`). `id_tetap` (G7-T3) = id dari
+    pengajuannya, supaya pengajuan yang diteruskan mengenali rekening yang sudah lahir.
 
     Kas & Bank 3 — jenis kas (`kas_kecil` / `kas_kasir` / `kas_besar`), dana tetap, dan lokasi diperiksa
     `periksa_bidang_kas` (sekali lagi saat diterapkan; pengajuan bisa diputus lama sesudah diajukan)."""
     if payload.account_type not in VALID_ACCOUNT_TYPES:
         raise ValueError("account_type harus 'bank' atau 'cash'")
     doc = {
-        "id": new_id("bank"),
+        "id": id_tetap or new_id("bank"),
         "name": payload.name.strip(),
         "account_type": payload.account_type,
         "cash_type": "",
@@ -788,6 +790,8 @@ async def create_account(payload, actor: Dict[str, Any], bidang: Optional[Dict[s
             "buat": {"kode": kode_pilih, "per_rekening": per_rekening}, "pelaku": _pelaku(actor)})
     await _tulis_bawaan(doc["entity_id"], doc["id"], doc.get("default_receiving_methods") or [],
                         lambda: db.bank_accounts.insert_one(dict(doc)))
+    if doc.get("saga_lock"):
+        pegangan.pegang_kunci("bank_accounts", doc)   # G7-T
     try:
         doc = await _lengkapi_rekening_baru(doc)
     except Exception:
@@ -912,6 +916,12 @@ async def _tuntaskan_terputus(account_id: str) -> None:
     lk = await _saga.ambil_alih("bank_accounts", account_id, AKSI_SALDO_AWAL, paksa=True)
     if lk:
         await _teruskan(lk)
+
+
+async def tuntaskan_rekening(account_id: str) -> None:
+    """Jurnal saldo awal rekening ini yang prosesnya mati diteruskan sekarang (dipanggil pelanjut pengajuan perubahannya)."""
+    async with _kunci_rekening(account_id):
+        await _tuntaskan_terputus(account_id)
 
 
 async def _teruskan(lk: Dict[str, Any]) -> None:

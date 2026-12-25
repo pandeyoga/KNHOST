@@ -41,7 +41,7 @@
  * statusnya.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Banknote, CheckCheck, FileText, Plus, ReceiptText, RefreshCw, Send, Wallet } from "lucide-react";
+import { Plus, ReceiptText, RefreshCw, Wallet } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency, formatDate } from "../../utils/formatters";
@@ -72,14 +72,15 @@ import DanaTetapView from "./DanaTetapView";   // Kas & Bank 3 — chip Dana tet
 import UangMukaTerbukaView from "./UangMukaTerbukaView";   // Kas & Bank 4 — chip Uang muka terbuka
 import PengeluaranKasKecilView from "./PengeluaranKasKecilView";   // G5-C — chip Pengeluaran
 import ReimbursementView from "./ReimbursementView";   // G5-C — chip Reimbursement
+import StatusBadge from "../../components/StatusBadge";
 
 export const PAGE_SIZE = 25;
-/** Tahap kas kecil (kunci = `stage` server). Status = ikon + teks + warna (`status-pill` dengan kelas yang ada). */
+/** Tahap kas kecil (kunci = `stage` server). Status = ikon + teks + warna lewat `StatusBadge`. */
 export const STAGES = [
-  { key: "diajukan", label: "Diajukan", cls: "status-draft", icon: Send },
-  { key: "dicairkan", label: "Dicairkan", cls: "status-shipped", icon: Banknote },
-  { key: "dipertanggungjawabkan", label: "Dipertanggungjawabkan", cls: "status-pending", icon: ReceiptText },
-  { key: "selesai", label: "Selesai", cls: "status-done", icon: CheckCheck },
+  { key: "diajukan", label: "Diajukan", tone: "neutral", icon: "circle" },
+  { key: "dicairkan", label: "Dicairkan", tone: "info", icon: "dot" },
+  { key: "dipertanggungjawabkan", label: "Dipertanggungjawabkan", tone: "warning", icon: "clock" },
+  { key: "selesai", label: "Selesai", tone: "success", icon: "check" },
 ];
 const STAGE_OF = Object.fromEntries(STAGES.map((s) => [s.key, s]));
 /** `preset.bagian` alias lama (MN-T1) → chip tahap. "" = Semua. */
@@ -103,13 +104,8 @@ const TEKS_TANPA_AKSES = "Anda belum punya akses untuk melihat kas kecil. Minta 
   + "(pengajuan dana & pertanggungjawaban)'.";
 
 export function StagePill({ stage, testId }) {
-  const s = STAGE_OF[stage] || { label: stage || "—", cls: "status-draft", icon: FileText };
-  const Icon = s.icon;
-  return (
-    <span className={`status-pill ${s.cls}`} data-testid={testId}>
-      <Icon size={12} aria-hidden="true" />{s.label}
-    </span>
-  );
+  const s = STAGE_OF[stage] || { label: stage || "—", tone: "neutral", icon: "draft" };
+  return <StatusBadge testId={testId} tone={s.tone} icon={s.icon} label={s.label} />;
 }
 
 /** Lencana satu baris = tahap SEBENARNYA: PD yang belum cair memakai status persetujuannya (Draf, Menunggu Atasan, Ditolak…),
@@ -352,13 +348,11 @@ export default function PettyCashView({ currentUser, selectedEntity = "all", ent
             onEdit={(rec) => setForm({ kind: "pd", record: rec })}
             onChanged={pdBerubah} />
           {pdTanpaLpj && (
-            <div className="section-card section-pad flex flex-wrap items-center gap-2" data-testid="pc-settle-bar">
+            <div className="flex flex-wrap items-center gap-2 border-t border-kn-divider pt-3" data-testid="pc-settle-bar">
               <ReceiptText size={15} aria-hidden="true" className="text-kn-text-2" />
               <span className="text-fs-13 text-kn-text">Dana sudah dicairkan dan belum dipertanggungjawabkan.</span>
               {canSettle ? (
-                <button type="button" data-testid="pc-settle-btn" className="primary-button btn-sm ml-auto whitespace-nowrap"
-                  onClick={() => setForm({ kind: "lpj", preselectPd: panel.ca })}>
-                  <ReceiptText size={13} aria-hidden="true" /> Pertanggungjawabkan</button>
+                <Button jenis="utama" kecil icon={ReceiptText} className="ml-auto" testId="pc-settle-btn" onClick={() => setForm({ kind: "lpj", preselectPd: panel.ca })}>Pertanggungjawabkan</Button>
               ) : (
                 <span className="text-fs-12 text-kn-text-2" data-testid="pc-settle-no-perm">
                   Pertanggungjawaban dibuat pemegang izin membuat LPJ kas kecil.</span>
@@ -366,7 +360,7 @@ export default function PettyCashView({ currentUser, selectedEntity = "all", ent
             </div>
           )}
           {panel.stlId && !lihatLpj && (
-            <p className="section-card section-pad text-fs-12 text-kn-text-2" data-testid="pc-stl-no-perm">
+            <p className="text-fs-13 text-kn-text-2" data-testid="pc-stl-no-perm">
               Rincian pertanggungjawaban hanya untuk pemegang izin lihat pertanggungjawaban kas kecil.</p>
           )}
           {panel.stlError && <ErrorNotice testId="pc-stl-error" message={panel.stlError} onRetry={muatUlangPanel} />}

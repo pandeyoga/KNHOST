@@ -6,6 +6,7 @@ import axios, { API } from "../../services/apiClient";
 import AttachmentGallery from "../../components/AttachmentThumb";
 import Button from "../../components/Button";
 import FormModal from "../../components/FormModal";
+import { Kotak } from "../../components/Kotak";
 import { WantedColors } from "../../components/OrderBrief";   // G1-A
 import { barisPesanan, docStatus } from "./SpecialOrderShared";
 import { TahapBarang, tahapDari } from "./LacakPesanan";
@@ -61,13 +62,13 @@ export default function SpecialOrderItemsPanel({ order, lacak = null, hp = false
   const batal = items.filter((i) => i.status === "cancelled").length;
   if (!items.length && !legacyRedesign && !ref.number && !(order.redesigns || []).length) return null;
   return (
-    <section className={hp ? "m-card p-3" : "section-card mb-3 !p-4"} data-testid={hp ? "m-od-items" : "special-order-items-panel"}>
+    <Kotak testId={hp ? "m-od-items" : "special-order-items-panel"} className={hp ? "" : "mb-3"}>
       {ref.number && (
         <p className="mb-2 text-fs-12 text-kn-text-2" data-testid="special-order-redesign-of">
           Ubah motif dari <b className="text-kn-text">{ref.number}</b>, motif asal <b className="text-kn-text">{ref.design_code || "tanpa kode"}</b>{ref.reason ? `: ${ref.reason}` : ""}
         </p>
       )}
-      {batal > 0 && <p className="mb-2 text-fs-12 text-kn-text-2">{items.length - batal} aktif · {batal} batal</p>}
+      {batal > 0 && <p className="mb-2 text-fs-12 text-kn-text-2">{items.length - batal} aktif, {batal} batal</p>}
       <div className="divide-y divide-kn-divider">
         {items.map((it, i) => <ItemLine key={it.id || i} it={it} order={order} nilai={nilai[it.id || ""]} tahap={it.status === "cancelled" ? null : tahapDari(lacak, it.id)}
           id={hp ? `m-od-item-${i}` : `special-order-item-${it.line_no}`} idWarna={hp ? `m-od-item-colors-${i}` : `special-order-item-colors-${it.line_no}`}
@@ -100,7 +101,7 @@ export default function SpecialOrderItemsPanel({ order, lacak = null, hp = false
             onChange={(e) => setCancelReason(e.target.value)} placeholder="Alasan pembatalan" />
         </FormModal>
       )}
-    </section>
+    </Kotak>
   );
 }
 

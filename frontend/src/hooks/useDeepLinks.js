@@ -33,8 +33,9 @@ export function configDeepLinkTarget(focus, role) {
   return { view: "settings-config", nav: "settings-system" };
 }
 
-export default function useDeepLinks({ setActiveNavId, setActiveView, setSidebarOpen, ready, onOpenOrder, role }) {
+export default function useDeepLinks({ setActiveNavId, setActiveView, setSidebarOpen, ready, onOpenOrder, onPindah, role }) {
   const go = (navId, view) => {
+    onPindah?.();   // di HP: layar bersama yang tampil, bukan beranda aplikasi HP
     setActiveNavId(navId);
     setActiveView(view);
     setSidebarOpen(false);

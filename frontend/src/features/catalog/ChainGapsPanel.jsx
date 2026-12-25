@@ -3,10 +3,12 @@
 // makloon tanpa kain dasar, artikel makloon tanpa rute di PT ini, rute yang tidak sesuai kain dasar. Server:
 // GET /api/product-routes/chain-gaps (izin lihat produk; satu PT). Baca saja — perbaikan di rincian artikel.
 import { useCallback, useEffect, useState } from "react";
-import { ArrowUpRight } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { apiErrorText } from "../../utils/apiError";
+import Button from "../../components/Button";
+import ErrorNotice from "../../components/ErrorNotice";
 import KNSelect from "../../components/KNSelect";
+import { Kotak } from "../../components/Kotak";
 import { HelpTip, ListToolbar, SearchInput } from "../../components/ListPageParts";
 
 // Satu halaman server terbesar (500). Lebih dari itu → disebut terang-terangan + diminta mempersempit dengan cari (D4: tidak
@@ -17,10 +19,10 @@ const MODE_TEXT = { off: "belum diperiksa", warn: "diperiksa, peringatan saja", 
 const STAGE_TEXT = { yarn: "Benang", grey: "Greige", pfd: "PFD", pfp: "PFP", finished: "Jadi" };
 
 function Row({ kind, r, onOpen }) {
-  const title = kind === "tanpa_tahap" ? `${r.sku || "—"} · ${r.name || ""}` : r.name;
+  const title = kind === "tanpa_tahap" ? [r.sku || "Tanpa kode", r.name].filter(Boolean).join(", ") : r.name;
   const sub = kind === "tanpa_tahap" ? (r.template_name ? `Induk: ${r.template_name}` : "Belum tertaut induk")
     : kind === "rute_tidak_sesuai" ? `Rute: ${r.route_name}${r.is_primary ? " (utama)" : ""}`
-      : `${STAGE_TEXT[r.stage] || r.stage || "—"} · ${r.sku_prefix || "—"}${r.alasan ? ` · ${r.alasan}` : ""}`;
+      : [STAGE_TEXT[r.stage] || r.stage, r.sku_prefix, r.alasan].filter(Boolean).join(", ");
   const key = r.route_id || r.product_id || r.template_id;
   return (
     <li className="flex flex-wrap items-start gap-2 px-3 py-2" data-testid={`chain-gap-row-${key}`}>
@@ -30,10 +32,10 @@ function Row({ kind, r, onOpen }) {
         {(r.messages || []).map((m) => <p key={m} className="text-fs-12 text-kn-warning-text">{m}</p>)}
       </div>
       {r.template_id && onOpen && (
-        <button type="button" className="secondary-button btn-sm" data-testid={`chain-gap-open-${key}`}
+        <Button kecil testId={`chain-gap-open-${key}`}
           onClick={() => onOpen(r.template_id, kind === "rute_tidak_sesuai" || kind === "tanpa_rute" ? "routes" : "info")}>
-          <ArrowUpRight size={12} /> Buka artikel
-        </button>
+          Buka artikel
+        </Button>
       )}
     </li>
   );
@@ -56,7 +58,7 @@ export default function ChainGapsPanel({ onOpenFamily }) {
   useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);
   const kinds = data?.kinds || [];
   return (
-    <section className="section-card section-pad" data-testid="chain-gaps-panel">
+    <Kotak testId="chain-gaps-panel">
       <ListToolbar testId="chain-gaps-toolbar">
         <SearchInput testId="chain-gaps-search" placeholder="Cari artikel atau SKU…" value={q}
           onChange={setQ} className="min-w-[200px] flex-1 sm:max-w-[280px]" />
@@ -65,13 +67,13 @@ export default function ChainGapsPanel({ onOpenFamily }) {
           options={(kinds.length ? kinds : [{ kind, label: "Produk tanpa tahap", count: "…" }])
             .map((k) => ({ value: k.kind, label: `${k.label} (${k.count})` }))} />
         <span className="whitespace-nowrap text-fs-12 text-kn-text-2" data-testid="chain-gaps-count">
-          {data ? `${data.total} baris · PT ini: ${MODE_TEXT[data.mode] || data.mode}` : ""}
+          {data ? `${data.total} baris, PT ini: ${MODE_TEXT[data.mode] || data.mode}` : ""}
         </span>
         <HelpTip testId="chain-gaps-help" text={"Lengkapi data ini sebelum PT menyalakan “SPK & rute wajib ikut rantai artikel” "
           + "di Pusat Pengaturan. Artikel makloon = punya rute makloon, pernah menjadi hasil SPK, atau bersumber restock makloon. "
           + "Kain dasar dan kain dasar pengganti diisi di Ubah induk › Deskripsi & kain dasar; rute di tab Rute."} />
       </ListToolbar>
-      {error && <p className="py-1 text-fs-12 text-kn-danger-text" data-testid="chain-gaps-error">{error}</p>}
+      <ErrorNotice message={error} onRetry={load} testId="chain-gaps-error" />
       {loading && !data && <p className="py-4 text-center text-fs-12 text-kn-text-2" data-testid="chain-gaps-loading">Memuat…</p>}
       <ul className="divide-y divide-kn-divider">
         {(data?.items || []).map((r) => <Row key={r.route_id || r.product_id || r.template_id} kind={data.kind} r={r} onOpen={onOpenFamily} />)}
@@ -79,9 +81,9 @@ export default function ChainGapsPanel({ onOpenFamily }) {
       </ul>
       {data && data.total > data.items.length && (
         <p className="pt-2 text-fs-12 text-kn-warning-text" data-testid="chain-gaps-more">
-          Menampilkan {data.items.length} pertama dari {data.total} baris — persempit dengan pencarian.
+          Menampilkan {data.items.length} pertama dari {data.total} baris. Persempit dengan pencarian.
         </p>
       )}
-    </section>
+    </Kotak>
   );
 }

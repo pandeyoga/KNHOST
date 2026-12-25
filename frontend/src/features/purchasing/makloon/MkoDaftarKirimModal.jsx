@@ -32,6 +32,8 @@ import { fetchIssueRolls, fetchRollSuggestion, issueFromPlan, saveIssuePlan } fr
 import {
   LABEL_STATUS_TOLERANSI, NADA_STATUS_TOLERANSI, perluMuatUlang, ringkasan, statusCip, teksRingkasan,
 } from "./daftarKirim";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import { CentangBaris } from "../daftarBagian";
 
 const idDaftar = (plan) => (plan?.rolls || []).map((r) => r.roll_id);
 const urutRak = (a, b) => String(a.bin_code || "").localeCompare(String(b.bin_code || ""))
@@ -215,47 +217,20 @@ export default function MkoDaftarKirimModal({
               </div>
             </div>
           )}
-          <div className="overflow-x-auto rounded-lg border border-kn-divider">
-            <table className="w-full" data-testid="mko-dk-rolls">
-              <thead>
-                <tr className="text-left text-kn-text-2">
-                  <th className="px-2 py-1"><span className="sr-only">Pilih</span></th>
-                  <th className="px-2 py-1">No. roll</th>
-                  <th className="px-2 py-1">Grade</th>
-                  <th className="px-2 py-1 text-right">Panjang</th>
-                  <th className="px-2 py-1">Lot</th>
-                  <th className="px-2 py-1">Rak</th>
-                </tr>
-              </thead>
-              <tbody>
-                {baris.map((b) => (
-                  <tr key={b.id} data-testid={`mko-dk-row-${b.id}`} className="border-t border-kn-divider">
-                    <td className="px-2 py-1">
-                      <input type="checkbox" data-testid={`mko-dk-roll-${b.id}`} checked={selSet.has(b.id)}
-                        aria-label={`Pilih roll ${b.roll_no || ""}`} onChange={() => toggle(b.id)} />
-                    </td>
-                    <td className="px-2 py-1 font-semibold">
-                      {b.roll_no || "—"}
-                      {!b.tetap && <StatusBadge className="ml-1" tone="info" icon="tag" label="tambahan" />}
-                    </td>
-                    <td className="px-2 py-1" data-testid={`mko-dk-grade-${b.id}`}>
-                      {String(b.grade || "").toUpperCase() === "BS"
-                        ? <StatusBadge tone="warning" icon="alert" label="BS" title="Barang sortir — biasanya dijual lewat Pesanan BS" />
-                        : (b.grade || "—")}
-                    </td>
-                    <td className="px-2 py-1 text-right tabular-nums">{formatQty(b.length)} {unit}</td>
-                    <td className="px-2 py-1">{b.lot || "—"}</td>
-                    <td className="px-2 py-1">{b.bin_code || "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {!baris.length && !muat && !errMuat && (
-              <p className="px-2 py-2 text-kn-text-2" data-testid="mko-dk-kosong">
-                Belum ada roll layak di gudang ini — pilih gudang lain atau tambah roll lewat pemindai.
-              </p>
-            )}
-          </div>
+          <ResponsiveTable testId="mko-dk-rolls" rows={baris} rowTestId={(b) => `mko-dk-row-${b.id}`} what="roll"
+            empty={!muat && !errMuat ? <span data-testid="mko-dk-kosong">Belum ada roll layak di gudang ini. Pilih gudang lain atau tambah roll lewat pemindai.</span> : " "}
+            columns={[
+              { key: "pilih", header: <span className="sr-only">Pilih</span>, mobile: "badge", render: (b) => (
+                <CentangBaris testId={`mko-dk-roll-${b.id}`} checked={selSet.has(b.id)} label={`Pilih roll ${b.roll_no || ""}`} onChange={() => toggle(b.id)} />) },
+              { key: "roll_no", header: "No. roll", mobile: "title", render: (b) => (
+                <span className="font-semibold">{b.roll_no || "—"}{!b.tetap && <StatusBadge className="ml-1" tone="info" icon="tag" label="Tambahan" />}</span>) },
+              { key: "grade", header: "Grade", render: (b) => (
+                <span data-testid={`mko-dk-grade-${b.id}`}>{String(b.grade || "").toUpperCase() === "BS"
+                  ? <StatusBadge tone="warning" icon="alert" label="BS" title="Barang sortir, biasanya dijual lewat pesanan barang BS" /> : (b.grade || "—")}</span>) },
+              { key: "length", header: "Panjang", align: "right", mobile: "amount", render: (b) => `${formatQty(b.length)} ${unit}` },
+              { key: "lot", header: "Lot", mobile: "subtitle" },
+              { key: "bin_code", header: "Rak" },
+            ]} />
           {saran?.kandidat_dibatasi && (
             <p className="text-kn-text-2" data-testid="mko-dk-dibatasi">
               Saran dihitung dari {formatQty(saran.kandidat_dipakai)} roll tertua yang layak — roll lain bisa ditambah

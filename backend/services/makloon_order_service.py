@@ -1692,7 +1692,6 @@ async def record_service_step(mko_id: str, seq: int, data: Dict[str, Any], *,
 
     service_bill_id = new_id("vb")
     # INV-ATOMIC-01 — klaim order SESUDAH validasi, sebelum tagihan jasa lahir; klik ganda → 409.
-    from services import atomic_claim as _saga
     if _lanjut:   # G7-T
         from services import niat as _niat
         _lk = await _niat.ambil_kunci("makloon_orders", order, "makloon_record_service")
@@ -1895,7 +1894,6 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     # 1) Konsumsi roll subcon (retire input) → nilai material terkonsumsi
     # CX-13 — klaim MENGIKAT step yang dibaca (masih issued) dan snapshot hasil klaim menjadi dasar
     # perhitungan; request basi → 409. Progres durable per step (`receive_progress`) → retry melanjutkan.
-    from services import atomic_claim as _saga
     n_pend = len(pend)
     # G6-B R1 (T5) — klaim BERVERSI: kiriman per kiriman yang dibaca di atas (`kir`) = yang ada saat dikunci
     # (`kiriman_n`); kiriman lain yang selesai di sela baca dan klaim → 409 tanpa tulisan (ulang memakai angka baru).
@@ -2591,17 +2589,39 @@ async def cancel_order(mko_id: str, *, reason: str = "", actor_name: str = "syst
         " · bahan masih di mitra, menunggu retur dicatat" if awaiting else ""))
     order["updated_at"] = now_iso()
     # FIX-3b — CAS token; G4 MT I-1 — tulisan terarah (lampiran progres & baris Riwayat pihak lain tidak ditimpa).
-    await pintu_status.tulis("makloon_orders", {"id": mko_id, f"{_saga.LOCK}.token": _tok}, _tulisan_akhir_saga(order, tl_awal),
-                             aktor=actor_name, catatan=(reason or "").strip())
+    # G7-T3 — kuncinya berganti menjadi `mko_batal` di tulisan status itu juga: akibatnya diteruskan penyapu bila prosesnya mati.
+    kunci = _saga.kunci_baru("mko_batal", actor_name, {"alasan": reason or "", "pelaku": actor_name})
+    tulisan = _tulisan_akhir_saga(order, tl_awal)
+    res = await pintu_status.tulis("makloon_orders", {"id": mko_id, f"{_saga.LOCK}.token": _tok},
+                                   {**{k: v for k, v in tulisan.items() if k != "$unset"}, "$set": {**tulisan["$set"], _saga.LOCK: kunci}},
+                                   aktor=actor_name, catatan=(reason or "").strip())
+    if not res.matched_count:
+        await _saga.tolak_kalah("makloon_orders", mko_id)
+    from services import niat
+    await niat.akibat("makloon_orders", {**order, _saga.LOCK: kunci}, _akibat_batal)
+    return safe_doc(order)
+
+
+async def lanjutkan_batal(doc: Dict[str, Any], actor: Dict[str, Any]) -> Any:
+    """G7-T3 — pelanjut `mko_batal`: ordernya sudah batal, akibatnya belum semua."""
+    from services import niat
+    return await niat.teruskan("makloon_orders", doc, "mko_batal", _akibat_batal)
+
+
+async def _akibat_batal(order: Dict[str, Any], n: Dict[str, Any]) -> None:
+    """Yang mengikuti order batal: cadangan bahan lepas, baris PR terbuka lagi, janji ke pesanan mengikuti. Aman diulang."""
     from services import material_reservation_service as _mres
-    await _mres.release(mko_id, reason or "MKO dibatalkan", actor_name)  # W2-REQ-07
+    mko_id, actor_name = order["id"], n["pelaku"]
+    await _mres.release(mko_id, n["alasan"] or "MKO dibatalkan", actor_name)  # W2-REQ-07
     if order.get("pr_id"):   # G1-H (X1-01) — baris PR-nya terbuka lagi (sama dengan PO batal)
         from services.pr_sourcing_service import release_mko_realizations
-        await release_mko_realizations(mko_id, actor_name=actor_name, reason=reason or "")
+        await release_mko_realizations(mko_id, actor_name=actor_name, reason=n["alasan"])
+        sisa = await db.purchase_requisitions.find_one({"items.realizations": {"$elemMatch": {"ref_id": mko_id, "voided": {"$ne": True}}}}, {"_id": 0, "id": 1})
+        if sisa:   # PR-nya sedang dipegang orang lain: pelepasannya menyusul
+            await _saga.tolak_kalah("purchase_requisitions", sisa["id"])
     from services.special_order_perkiraan import segarkan_dokumen
     await segarkan_dokumen(order)   # G6-A — perkiraan pesanan khususnya dihitung ulang saat itu juga
     await janji_ikut(order)
-    return safe_doc(order)
 
 
 async def partner_rolls(mko_id: str, seq: int) -> Dict[str, Any]:
@@ -2835,27 +2855,34 @@ async def return_cancelled_material(mko_id: str, seq: int, *, reason: str, roll_
     order = await _get_order(mko_id)
     if order.get("status") != CANCELLED:
         raise HTTPException(status_code=409, detail="Retur bahan hanya untuk order yang sudah dibatalkan.")
-    _find_step(order, seq)
+    from services.niat import kunci_niat
+    kirim = kunci_niat("bahan_kembali", [mko_id, seq, roll_ids, partial])
+    if kirim and any(r.get("kirim") == kirim for r in _find_step(order, seq).get("material_returns") or []):
+        return safe_doc(order)   # G7-T3 — permintaan yang sama, sudah dituntaskan sesudah prosesnya mati
     # L00 — satu retur per MKO pada satu waktu; dokumen dibaca ulang SESUDAH klaim (tanpa state basi).
-    order = await _claim.claim("makloon_orders", mko_id, "return_material", precondition={"status": CANCELLED},
-                               actor=actor_name)
-    token = (order.pop(_claim.LOCK, None) or {}).get("token", "")
+    # G7-T3 — rencananya (roll, potongan beserta idnya, nilainya) tersimpan di kunci sebelum roll pertama bergerak.
+    lk = await _claim.claim("makloon_orders", mko_id, "return_material", precondition={"status": CANCELLED},
+                            actor=actor_name, niat={"seq": seq, "pelaku": actor_name})
     try:
-        return await _return_material_locked(order, mko_id, seq, reason=reason, roll_ids=roll_ids,
-                                             partial=partial, actor_name=actor_name, token=token)
-    finally:
-        await _claim.release("makloon_orders", mko_id, token)
+        rencana = await _rencana_bahan_kembali(lk, seq, reason=reason, roll_ids=roll_ids, partial=partial, actor_name=actor_name)
+        await _claim.rencanakan("makloon_orders", lk, {**rencana, "kirim": kirim})
+    except Exception:
+        await _claim.release("makloon_orders", mko_id, lk[_claim.LOCK]["token"])
+        raise
+    return await _bahan_kembali(lk, lk[_claim.LOCK]["langkah"]["rencana"])
 
 
-async def _return_material_locked(order: Dict[str, Any], mko_id: str, seq: int, *, reason: str,
-                                  roll_ids: Optional[List[str]], actor_name: str, token: str,
-                                  partial: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
-    import hashlib
-    tl_awal = len(order.get("timeline") or [])   # G4 MT I-1 — potret hasil klaim
+async def lanjutkan_bahan_kembali(doc: Dict[str, Any], actor: Dict[str, Any]) -> Any:
+    """G7-T3 — pelanjut `return_material`."""
+    from services import niat
+    return await niat.teruskan_rencana("makloon_orders", doc, "return_material", _bahan_kembali)
+
+
+async def _rencana_bahan_kembali(order: Dict[str, Any], seq: int, *, reason: str, roll_ids: Optional[List[str]],
+                                 actor_name: str, partial: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     step = _find_step(order, seq)
     if step.get("status") != "issued" or not step.get("awaiting_return"):
         raise HTTPException(status_code=409, detail=f"Langkah {seq} tidak punya bahan yang menunggu retur.")
-    returns = step.get("material_returns") or []
     # Tinjauan akhir G6 I-1 — nilai bahan di mitra = nilai roll `subcon` langkah (buku pembantu WIP), dibaca SEBELUM roll
     # dipindah. Dulu `material_value` (saat dikirim) − retur − susut: bahan yang sudah keluar lewat kiriman per kiriman
     # (G6-B O9-4) ikut dibalik lagi (1-1300 lebih, WIP SPK negatif).
@@ -2870,8 +2897,8 @@ async def _return_material_locked(order: Dict[str, Any], mko_id: str, seq: int, 
     cut: List[Dict[str, Any]] = []
     for p in partial or []:
         rid, q = str(p.get("roll_id") or ""), round(float(p.get("qty") or 0), 2)
-        r = await db.inventory_rolls.find_one({"id": rid, "bucket_ref.id": step["issue_ref"]},
-                                              {"_id": 0, "length_remaining": 1})
+        r = await db.inventory_rolls.find_one({"id": rid, "bucket_ref.id": step["issue_ref"], "status": "subcon"},
+                                              {"_id": 0, "length_remaining": 1, "unit_cost": 1, "base_unit_cost": 1})
         if not r:
             raise HTTPException(status_code=409, detail="Roll yang dipilih tidak (lagi) berada di mitra untuk langkah ini.")
         if q <= 0:
@@ -2881,45 +2908,59 @@ async def _return_material_locked(order: Dict[str, Any], mko_id: str, seq: int, 
         if q >= float(r["length_remaining"]) - 0.01:
             whole.append(rid)
         else:
-            cut.append({"roll_id": rid, "qty": q})
+            cut.append({"roll_id": rid, "id": new_id("roll"), "qty": q,   # anak = potongan induk, biaya per satuan sama
+                        "sen": roll_value_cents({**r, "length_remaining": q})})
     if (roll_ids is not None or partial is not None) and not whole and not cut:
         raise HTTPException(status_code=400, detail="Pilih minimal satu roll yang kembali dari mitra.")
-    moved = {"released": 0.0, "rolls": 0, "roll_ids": []}
-    value_sen = 0
-    if whole or (roll_ids is None and partial is None):
+    if roll_ids is None and partial is None:
+        whole = list(sebelum)
+    utuh = [{"id": r, **sebelum[r]} for r in dict.fromkeys(whole) if r in sebelum]   # FIX-3b (MKO-03) — hanya yang masih di mitra
+    if (whole or not cut) and not utuh:
+        raise HTTPException(status_code=409, detail="Roll yang dipilih tidak (lagi) berada di mitra untuk langkah ini.")
+    return {"seq": int(seq), "reason": reason.strip(), "pelaku": actor_name, "utuh": utuh, "potong": cut,
+            "sen_awal": sum(x["sen"] for x in sebelum.values()), "terlewat": sorted(set(whole) - {x["id"] for x in utuh})}
+
+
+async def _bahan_kembali(lk: Dict[str, Any], n: Dict[str, Any], *, lanjut: bool = False) -> Dict[str, Any]:
+    """Jalankan rencana bahan kembali di bawah kunci `lk`. Aman diulang: yang sudah keluar dari mitra tidak dipindah lagi."""
+    import hashlib
+    mko_id, token, order = lk["id"], lk[_saga.LOCK]["token"], {k: v for k, v in lk.items() if k != _saga.LOCK}
+    tl_awal = len(order.get("timeline") or [])   # G4 MT I-1 — potret hasil klaim
+    seq, reason, actor_name, semua = n["seq"], n["reason"], n["pelaku"], [*n["utuh"], *n["potong"]]
+    step = _find_step(order, seq)
+    returns = step.get("material_returns") or []
+    ref, jenis, pindah = step["issue_ref"], "subcon_return_cancel", []
+    if lanjut:
+        pindah = await sb.keluar_dari_ember(ref, jenis, semua)
+    if sisa := [x["id"] for x in n["utuh"] if x["id"] not in pindah]:
         try:
-            moved = await sb.move_rolls_by_ref(step["issue_ref"], "available", movement_type="subcon_return_cancel",
-                                               roll_ids=whole if (roll_ids is not None or partial is not None) else None,
-                                               from_statuses=["subcon"])   # FIX-3b (MKO-03) — hanya yang masih di mitra
-        except HTTPException:
-            raise HTTPException(status_code=409, detail="Roll yang dipilih tidak (lagi) berada di mitra untuk langkah ini.")
-        value_sen += sum(sebelum[r]["sen"] for r in moved["roll_ids"] if r in sebelum)
-    for c in cut:
-        child = await sb.split_off_from_ref(step["issue_ref"], c["roll_id"], c["qty"], "available",
-                                            movement_type="subcon_return_cancel")
-        if not child:   # yang sudah pindah tetap dicatat (tanpa roll yatim); sisanya dilaporkan
-            moved.setdefault("failed", []).append(c["roll_id"])
-            continue
-        moved["released"] = round(float(moved["released"]) + c["qty"], 2)
-        value_sen += roll_value_cents(child)   # anak = potongan induk, biaya per satuan sama
-        moved["roll_ids"] = [*moved["roll_ids"], child["id"]]
-        moved["rolls"] = len(moved["roll_ids"])
-        moved.setdefault("split", []).append({"parent_roll_id": c["roll_id"], "child_roll_id": child["id"],
-                                              "child_roll_no": child.get("roll_no"), "qty": c["qty"]})
-    if not moved.get("rolls"):
+            pindah += (await sb.move_rolls_by_ref(ref, "available", movement_type=jenis, roll_ids=sisa, from_statuses=["subcon"]))["roll_ids"]
+        except HTTPException as exc:
+            if exc.status_code != 404:
+                raise
+    for c in n["potong"]:   # yang gagal dilaporkan, yang sudah pindah tetap dicatat (tanpa roll yatim)
+        if c["id"] not in pindah and await sb.split_off_from_ref(ref, c["roll_id"], c["qty"], "available", movement_type=jenis, child_id=c["id"]):
+            pindah.append(c["id"])
+    if not pindah:
+        await _saga.release("makloon_orders", mko_id, token)
         raise HTTPException(status_code=409, detail="Roll yang dipilih sudah dicatat kembali sebelumnya.")
-    left = await sb.subcon_qty_by_ref(step["issue_ref"])
-    qty = float(moved.get("released") or 0)
+    left = await sb.subcon_qty_by_ref(ref)
+    kembali = [x for x in semua if x["id"] in pindah]
+    nomor = {r["id"]: r.get("roll_no") async for r in db.inventory_rolls.find({"id": {"$in": [c["id"] for c in n["potong"]]}}, {"_id": 0, "id": 1, "roll_no": 1})}
+    moved = {"roll_ids": [x["id"] for x in kembali], "failed": [c["roll_id"] for c in n["potong"] if c["id"] not in pindah],
+             "split": [{"parent_roll_id": c["roll_id"], "child_roll_id": c["id"], "child_roll_no": nomor.get(c["id"]), "qty": c["qty"]}
+                       for c in n["potong"] if c["id"] in pindah]}
+    qty, value_sen = round(sum(float(x["qty"]) for x in kembali), 2), sum(x["sen"] for x in kembali)
     value = from_cents(value_sen)
     part = "" if (not returns and left <= 1e-6) else hashlib.sha1(
         ",".join(sorted(moved["roll_ids"])).encode()).hexdigest()[:12]
     # PK-18 — jurnal pembalik diterbitkan sesudah retur tersimpan (`_post_step_gl`); `gl_part` = akhiran sumbernya.
-    returns.append({"at": now_iso(), "by": actor_name, "reason": reason.strip(), "qty": round(qty, 2),
+    returns.append({"at": now_iso(), "by": actor_name, **({"kirim": n["kirim"]} if n["kirim"] else {}), "reason": reason.strip(), "qty": round(qty, 2),
                     "rolls": len(moved["roll_ids"]), "roll_ids": moved["roll_ids"], "value": value, "gl_part": part,
-                    "split": moved.get("split") or [], "failed_partial_roll_ids": moved.get("failed") or [],
-                    "ignored_roll_ids": sorted(set(whole) - set(moved["roll_ids"]))})
+                    "split": moved["split"], "failed_partial_roll_ids": moved["failed"],
+                    "ignored_roll_ids": sorted({*n["terlewat"], *(x["id"] for x in n["utuh"] if x["id"] not in pindah)})})
     step["material_returns"] = returns
-    step["material_value_open"] = from_cents(sum(x["sen"] for x in sebelum.values()) - value_sen)   # MASIH di mitra
+    step["material_value_open"] = from_cents(n["sen_awal"] - value_sen)   # MASIH di mitra
     step["returned_qty"] = round(sum(float(r.get("qty") or 0) for r in returns), 2)
     step["gl_status"] = "pending"
     if left <= 1e-6:

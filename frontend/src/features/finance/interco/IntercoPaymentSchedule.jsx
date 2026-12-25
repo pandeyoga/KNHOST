@@ -1,11 +1,13 @@
+import ResponsiveTable from "../../../components/ResponsiveTable";
 import { useEffect, useState } from "react";
-import { CalendarClock, Info, SlidersHorizontal } from "lucide-react";
+import { Info } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { SettingsBrowser, SettingsNotice, useSettingsBrowser } from "../../settings/config/SettingsHub";
 import { formatCurrency, formatDate } from "../../../utils/formatters";
 import { docStatusLabel } from "../../../utils/docStatus";
 import { stripInternalCodes } from "../../../utils/cleanText";
 import { STATUS_LABEL } from "./intercoApi";
+import { Bagian } from "../../../components/Kotak";
 
 // 23 Okt — formatter baku (dulu toLocaleString tanpa batas desimal → "Rp 20.998,967").
 const rp = (v) => formatCurrency(v);
@@ -26,19 +28,16 @@ function PaymentRules({ selectedEntity, entities, onChanged }) {
   const after = (fn) => async (...args) => { const res = await fn(...args); onChanged(); return res; };
   const s = { ...base, onSave: after(base.onSave), onReset: after(base.onReset), onClearEntity: after(base.onClearEntity) };
   return (
-    <section className="section-card" data-testid="interco-payment-rules">
-      <div className="section-head">
-        <div className="flex items-center gap-2"><SlidersHorizontal size={14} className="text-kn-action" /><h2>Aturan jadwal bayar</h2></div>
-      </div>
-      <div className="section-body cfg-hub cfg-group-view">
+    <Bagian garis judul="Aturan jadwal bayar" testId="interco-payment-rules">
+      <div className="cfg-hub cfg-group-view">
         <p className="cfg-group-intro">
           Tanggal tutup, tanggal bayar, tanggal acuan, pengingat, serta boleh-tidaknya saling hapus dan pelunasan
-          sebagian — untuk semua PT, atau khusus satu PT pembayar.
+          sebagian, untuk semua PT, atau khusus satu PT pembayar.
         </p>
         <SettingsNotice s={s} />
         <SettingsBrowser s={s} entities={entities} groupNav="chips" searchPlaceholder="Cari aturan jadwal bayar…" />
       </div>
-    </section>
+    </Bagian>
   );
 }
 
@@ -78,32 +77,19 @@ export default function IntercoPaymentSchedule({ selectedEntity, entities = [] }
           </div>
         ))}
       </div>
-      <div className="overflow-x-auto rounded-xl border border-kn-divider bg-white">
-        <table className="min-w-full text-fs-13">
-          <thead className="bg-kn-neutral-soft text-left text-kn-neutral">
-            <tr>{["No. (PT pembayar)", "Pembayar → Penerima", "Status", "Diterima", "Ditagih", "Sisa (bayar penuh)", "Umur dokumen", "Periode bayar"].map((h) => <th key={h} className="px-3 py-2 font-semibold whitespace-nowrap">{h}</th>)}</tr>
-          </thead>
-          <tbody>
-            {data.rows.map((r) => (
-              <tr key={r.interco_id} className="border-t border-kn-divider" data-testid={`interco-schedule-row-${r.interco_id}`}>
-                {/* G1-31 — utang dibaca dari sisi PT pembayar: nomor dokumen pembayar (KSC/IC-…), nomor penjual di tooltip. */}
-                <td className="px-3 py-2 font-mono whitespace-nowrap" title={r.counterpart_number ? `Nomor PT penerima: ${r.number}` : undefined}>{r.counterpart_number || r.number}</td>
-                <td className="px-3 py-2">{r.payer_entity_name} → {r.payee_entity_name}</td>
-                <td className="px-3 py-2">{docStatusLabel(r.status, STATUS_LABEL)}</td>
-                <td className="px-3 py-2">{formatDate(r.received_at) || "—"}</td>
-                <td className="px-3 py-2">{formatDate(r.invoiced_at) || "—"}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{rp(r.remaining)}</td>
-                <td className="px-3 py-2 tabular-nums">{r.age_days ?? "—"} hari</td>
-                <td className="px-3 py-2" data-testid={`interco-schedule-period-${r.interco_id}`}>
-                  {r.period ? <span className="inline-flex items-center gap-1"><CalendarClock size={12} /> {formatDate(r.pay_date)}</span>
-                            : <span className="text-kn-warning-text">Menunggu pengaturan cutoff</span>}
-                </td>
-              </tr>
-            ))}
-            {!data.rows.length && <tr><td colSpan={8} className="px-3 py-6 text-center text-kn-text-2">Tidak ada utang antar-PT terbuka.</td></tr>}
-          </tbody>
-        </table>
-      </div>
+      <ResponsiveTable testId="interco-schedule-table" rowKey="interco_id" what="utang antar-PT" empty="Tidak ada utang antar-PT terbuka." rows={data.rows} rowTestId={(r) => `interco-schedule-row-${r.interco_id}`} columns={[
+        /* G1-31: utang dibaca dari sisi PT pembayar, jadi nomor dokumen pembayar yang tampil; nomor penjual saat disorot. */
+        { key: "nomor", header: "Nomor PT pembayar", render: (r) => <span title={r.counterpart_number ? `Nomor PT penerima: ${r.number}` : undefined}>{r.counterpart_number || r.number}</span> },
+        { key: "pasangan", header: "Pembayar ke penerima", mobile: "subtitle", wrap: true, render: (r) => `${r.payer_entity_name} ke ${r.payee_entity_name}` },
+        { key: "status", header: "Status", render: (r) => docStatusLabel(r.status, STATUS_LABEL) },
+        { key: "received_at", header: "Diterima", render: (r) => formatDate(r.received_at) || "—" },
+        { key: "invoiced_at", header: "Ditagih", render: (r) => formatDate(r.invoiced_at) || "—" },
+        { key: "remaining", header: "Sisa", align: "right", mobile: "amount", render: (r) => rp(r.remaining) },
+        { key: "age_days", header: "Umur", align: "right", render: (r) => `${r.age_days ?? "—"} hari` },
+        { key: "pay_date", header: "Tanggal bayar", priority: 1, render: (r) => (
+          <span data-testid={`interco-schedule-period-${r.interco_id}`} className={r.period ? "" : "text-kn-warning-text"}>{r.period ? formatDate(r.pay_date) : "Batas bulan belum diatur"}</span>
+        ) },
+      ]} />
     </div>
   );
 }

@@ -9,16 +9,23 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import apiErrorText from "../../utils/apiError";
-import { Award, CalendarClock, Palette, RefreshCw, TriangleAlert } from "lucide-react";
-import KNSelect from "../../components/KNSelect";
+import { RefreshCw } from "lucide-react";
 import { gradeMeta, num, PERIOD_OPTIONS } from "../designer/designerMeta";
 import { myDesignerKpi } from "../designer/designerApi";
+import { IconButton } from "../../components/Button";
+import ErrorNotice from "../../components/ErrorNotice";
+import FilterSelect from "../../components/FilterSelect";
+import { AngkaPendukung, Bagian } from "../../components/Kotak";
+import { MetricRow } from "../../components/ListPageParts";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import StatusBadge from "../../components/StatusBadge";
+import { formatDate } from "../../utils/formatters";
 
 const RESULT_META = {
-  acc: { label: "ACC", cls: "pill-success" },
-  revisi: { label: "Revisi", cls: "pill-warning" },
-  tolak: { label: "Ditolak", cls: "pill-danger" },
-  "": { label: "Menunggu", cls: "pill-muted" },
+  acc: { label: "ACC", tone: "success" },
+  revisi: { label: "Revisi", tone: "warning" },
+  tolak: { label: "Ditolak", tone: "danger" },
+  "": { label: "Menunggu", tone: "neutral" },
 };
 
 export function MyDesignerKpiCard() {
@@ -48,169 +55,72 @@ export function MyDesignerKpiCard() {
   // Belum pernah menyetor round R&D → kartu ringkas (bukan tabel kosong).
   if (!loading && !error && !me && rounds.length === 0) {
     return (
-      <div className="section-card !p-4" data-testid="ess-designer-kpi-none">
-        <div className="mb-1 flex items-center gap-2">
-          <Palette size={15} className="text-[#0058CC]" />
-          <h3 className="text-[12.5px] font-bold">KPI Saya (R&amp;D)</h3>
-        </div>
-        <p className="text-[11.5px] leading-relaxed text-[#6B6B73]">
-          Belum ada round sample R&amp;D atas nama Anda. Kartu ini terisi sendiri begitu
-          Anda menyetor hasil round beserta buktinya — tidak perlu mengisi apa pun.
-        </p>
-      </div>
+      <p className="py-3 text-fs-13 text-kn-text-2" data-testid="ess-designer-kpi-none">
+        Belum ada round sample R&amp;D atas nama Anda. Bagian ini terisi sendiri begitu Anda menyetor hasil round beserta buktinya.
+      </p>
     );
   }
 
   return (
-    <div className="section-card" data-testid="ess-designer-kpi-card">
-      <div className="section-head">
-        <div className="flex items-center gap-2">
-          <Palette size={16} className="text-[#0058CC]" />
-          <h2 className="text-[13px] font-bold">KPI Saya (R&amp;D) — hanya nilai Anda</h2>
-        </div>
-        <div className="flex items-center gap-2">
-          <KNSelect data-testid="ess-designer-kpi-period" value={period}
-            onValueChange={setPeriod} options={opts} className="field !h-7 !w-[150px] !text-[11px]" />
-          <button className="secondary-button" onClick={load}
-            data-testid="ess-designer-kpi-refresh">
-            <RefreshCw size={13} className={loading ? "animate-spin" : ""} /> Muat ulang
-          </button>
-        </div>
+    <div className="space-y-3" data-testid="ess-designer-kpi-card">
+      <div className="flex flex-wrap items-center gap-2">
+        <FilterSelect testId="ess-designer-kpi-period" ariaLabel="Periode" value={period} onChange={(v) => setPeriod(v || "30d")}
+          options={opts.map((o) => ({ key: o.value, label: o.label }))} />
+        <IconButton icon={RefreshCw} label="Muat ulang" testId="ess-designer-kpi-refresh" onClick={load} disabled={loading} />
       </div>
-      <div className="section-body space-y-2.5">
-        {error && (
-          <div className="notice-bar danger !mb-0 !py-1.5" data-testid="ess-designer-kpi-error">
-            <span className="text-[11.5px]">{error}</span>
-          </div>
-        )}
+        <ErrorNotice message={error} onRetry={load} testId="ess-designer-kpi-error" />
         {loading && !data ? (
-          <p className="py-6 text-center text-[12px] text-[#6B6B73]"
+          <p className="py-6 text-center text-fs-12 text-kn-text-2"
             data-testid="ess-designer-kpi-loading">Memuat KPI R&amp;D Anda…</p>
         ) : (
           <>
             {/* Nilai saya + posisi */}
-            <div className="flex flex-wrap items-center gap-3 rounded-lg bg-[#F7F8FA] p-3">
-              <div>
-                <p className="text-[10px] font-semibold uppercase text-[#9A9BA3]">
-                  Nilai saya · {data?.period_label}
-                </p>
-                <p className="text-[24px] font-bold leading-tight tabular-nums"
-                  style={{ color: g.tone }} data-testid="ess-designer-kpi-score">
-                  {num(me?.grade_score)}
-                </p>
-              </div>
-              <span className={`status-pill ${g.cls}`} data-testid="ess-designer-kpi-grade">
-                {g.label} · {me?.grade_meaning || "—"}
-              </span>
-              {data?.rank && (
-                <span className="flex items-center gap-1 text-[11.5px] text-[#3C3C43]"
-                  data-testid="ess-designer-kpi-rank">
-                  <Award size={13} className="text-[#B8860B]" />
-                  Peringkat <b>{data.rank}</b> dari {data.total_designers} desainer
-                </span>
-              )}
-              <span className="ml-auto text-[11px] text-[#6B6B73]"
-                data-testid="ess-designer-kpi-team">
-                Rata-rata tim: <b>{num(team.avg_grade)}</b>{" · "}
-                tepat waktu tim <b>{num(team.on_time_pct, "%")}</b>
-              </span>
-            </div>
+            <MetricRow testId="ess-designer-kpi-ringkas" items={[
+              { label: "Nilai saya", value: num(me?.grade_score), hint: data?.period_label, testId: "ess-designer-kpi-score" },
+              { label: "Predikat", value: g.label, hint: me?.grade_meaning || undefined, testId: "ess-designer-kpi-grade" },
+              data?.rank && { label: "Peringkat", value: `${data.rank} dari ${data.total_designers} desainer`, testId: "ess-designer-kpi-rank" },
+              { label: "Rata-rata tim", value: num(team.avg_grade), hint: `tepat waktu tim ${num(team.on_time_pct, "%")}`, testId: "ess-designer-kpi-team" },
+            ].filter(Boolean)} />
 
             {/* Metrik saya */}
-            <div className="grid grid-cols-2 gap-2 md:grid-cols-5"
-              data-testid="ess-designer-kpi-metrics">
-              <Mini label="Round saya" value={num(me?.rounds)} />
-              <Mini label="Tepat waktu" value={num(me?.on_time_pct, "%")}
-                tone={(me?.on_time_pct ?? 0) >= 80 ? "#1B7F4B" : "#B26A00"} />
-              <Mini label="Diulang" value={num(me?.rework_pct, "%")}
-                tone={(me?.rework_pct ?? 0) <= 30 ? "#1B7F4B" : "#C0392B"} />
-              <Mini label="Rata skor" value={num(me?.avg_score)} />
-              <Mini label="Terlambat" value={num(me?.late_total)}
-                tone={(me?.late_total ?? 0) > 0 ? "#C0392B" : "#1B7F4B"} />
-            </div>
+            <AngkaPendukung testId="ess-designer-kpi-metrics" items={[
+              { nama: "Round saya", nilai: num(me?.rounds) }, { nama: "Tepat waktu", nilai: num(me?.on_time_pct, "%") },
+              { nama: "Diulang", nilai: num(me?.rework_pct, "%") }, { nama: "Rata-rata skor", nilai: num(me?.avg_score) },
+              { nama: "Terlambat", nilai: num(me?.late_total) },
+            ]} />
 
             {/* Yang harus saya kejar hari ini */}
             {overdue.length > 0 && (
-              <div className="rounded-lg border border-[#FFD9D6] bg-[#FFF7F6] p-2.5"
-                data-testid="ess-designer-kpi-overdue">
-                <p className="mb-1 flex items-center gap-1 text-[10.5px] font-bold text-[#A8221A]">
-                  <TriangleAlert size={11} /> {overdue.length} round Anda lewat tenggat —
-                  manager sudah diberi tahu otomatis
-                </p>
+              <Bagian garis judul={`${overdue.length} round Anda lewat tenggat`} ket="manajer sudah diberi tahu otomatis" testId="ess-designer-kpi-overdue">
                 {overdue.map((r) => (
-                  <p key={r.round_id} className="text-[11.5px] text-[#3C3C43]"
-                    data-testid={`ess-designer-kpi-overdue-${r.round_id}`}>
-                    <b className="text-[#0058CC]">{r.number}</b> rnd {r.round_no} ·{" "}
-                    {r.supplier_name || "supplier"} · tenggat {r.due_date} ·{" "}
-                    <b className="text-[#C0392B]">{r.days_late} hari</b>
+                  <p key={r.round_id} className="text-fs-13" data-testid={`ess-designer-kpi-overdue-${r.round_id}`}>
+                    <b>{r.number}</b> round {r.round_no}, {r.supplier_name || "pemasok"}, tenggat {formatDate(r.due_date)}{" "}
+                    <b className="text-kn-danger-text">({r.days_late} hari)</b>
                   </p>
                 ))}
-              </div>
+              </Bagian>
             )}
 
             {/* Riwayat round saya */}
-            <div>
-              <p className="mb-1 flex items-center gap-1 text-[10.5px] font-bold uppercase text-[#8E8E93]">
-                <CalendarClock size={11} /> Round saya terbaru
-              </p>
-              {rounds.length === 0 ? (
-                <p className="py-4 text-center text-[11.5px] text-[#6B6B73]"
-                  data-testid="ess-designer-kpi-rounds-empty">
-                  Belum ada round pada periode ini — coba pilih periode yang lebih panjang.
-                </p>
-              ) : (
-                <div className="max-h-[220px] divide-y divide-[#F4F5F7] overflow-y-auto"
-                  data-testid="ess-designer-kpi-rounds">
-                  {rounds.map((r) => {
-                    const rm = RESULT_META[r.result || ""] || RESULT_META[""];
-                    return (
-                      <div key={r.round_id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 py-1.5 text-[11.5px]"
-                        data-testid={`ess-designer-round-${r.round_id}`}>
-                        <span className="font-bold text-[#0058CC]">{r.number}</span>
-                        <span className="text-[#9A9BA3]">rnd {r.round_no}</span>
-                        <span className="min-w-0 flex-1 truncate">{r.title}</span>
-                        <span className="truncate text-[#6B6B73]">{r.supplier_name}</span>
-                        {r.on_time === true && (
-                          <span className="status-pill pill-success">Tepat waktu</span>
-                        )}
-                        {r.on_time === false && (
-                          <span className="status-pill pill-danger">Setor telat</span>
-                        )}
-                        {r.days_late > 0 && (
-                          <span className="font-semibold tabular-nums text-[#C0392B]">
-                            telat {r.days_late} hari
-                          </span>
-                        )}
-                        <span className={`status-pill ${rm.cls}`}>{rm.label}</span>
-                        <span className="w-9 text-right font-bold tabular-nums">
-                          {num(r.score)}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+            <Bagian garis judul="Round saya terbaru">
+              <ResponsiveTable testId="ess-designer-kpi-rounds" rows={rounds} rowKey="round_id" rowTestId={(r) => `ess-designer-round-${r.round_id}`} what="round"
+                empty={<span data-testid="ess-designer-kpi-rounds-empty">Belum ada round pada periode ini. Coba pilih periode yang lebih panjang.</span>}
+                columns={[
+                  { key: "number", header: "Sample", mobile: "title", render: (r) => <><b>{r.number}</b> round {r.round_no}</> },
+                  { key: "title", header: "Judul", mobile: "subtitle", lebar: 260 },
+                  { key: "supplier_name", header: "Pemasok", lebar: 180 },
+                  { key: "setor", header: "Setor", render: (r) => (r.days_late > 0 ? <span className="text-kn-danger-text">Telat {r.days_late} hari</span>
+                    : r.on_time === true ? "Tepat waktu" : r.on_time === false ? "Telat" : null) },
+                  { key: "result", header: "Hasil", mobile: "badge", render: (r) => { const rm = RESULT_META[r.result || ""] || RESULT_META[""]; return <StatusBadge tone={rm.tone} label={rm.label} />; } },
+                  { key: "score", header: "Skor", align: "right", mobile: "amount", render: (r) => num(r.score) },
+                ]} />
+            </Bagian>
 
-            <p className="text-[10.5px] leading-relaxed text-[#9A9BA3]">
-              Angka ini terbentuk sendiri dari round yang Anda setor (lampiran + catatan
-              wajib) — tidak ada yang mengisinya manual. Anda hanya bisa melihat nilai
-              sendiri; nilai rekan tidak dikirim ke halaman ini.
+            <p className="text-fs-12 leading-relaxed text-kn-text-2">
+              Angka terbentuk sendiri dari round yang Anda setor. Anda hanya melihat nilai sendiri; nilai rekan tidak dikirim ke halaman ini.
             </p>
           </>
         )}
-      </div>
-    </div>
-  );
-}
-
-function Mini({ label, value, tone = "#1C1C1E" }) {
-  return (
-    <div className="rounded-lg border border-[#EFF0F2] bg-[#FAFBFC] p-2">
-      <p className="text-[9.5px] font-bold uppercase text-[#8E8E93]">{label}</p>
-      <p className="text-[13px] font-bold leading-tight tabular-nums" style={{ color: tone }}>
-        {value}
-      </p>
     </div>
   );
 }

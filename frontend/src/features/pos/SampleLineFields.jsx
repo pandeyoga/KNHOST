@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Scissors } from "lucide-react";
+import FilterChips from "../../components/FilterChips";
+import Button from "../../components/Button";
 import axios, { API } from "../../services/apiClient";
 import { formatCurrency, formatQty } from "../../utils/formatters";
 import { SAMPLE_KINDS, sampleLimit } from "../../utils/sampleOrder";
@@ -25,28 +26,28 @@ export function SampleLineFields({ item, onUpdateSample, billing = "", onToggleS
   const effective = Number(manual) > 0 ? Number(manual) : Number(quote?.price_per_unit || 0);
   const isFree = billing === "free";
   return (
-    <div data-testid={`sample-fields-${pid}`} className="mt-2 rounded-md border border-[#F3D9A4] bg-[#FFF9EC] p-2 text-[11px]">
-      <p className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-[#9A5B00]"><Scissors size={11} /> Sample {isFree ? "gratis" : billing === "paid" ? "berbayar" : ""} — permintaan potong ke gudang</p>
+    <div data-testid={`sample-fields-${pid}`} className="mt-2 rounded-md bg-kn-warning-soft p-2.5 text-fs-13">
+      <p className="font-semibold text-kn-warning-text">Sample{isFree ? " gratis" : billing === "paid" ? " berbayar" : ""}, dipotong gudang</p>
       {quote && (
-        <p data-testid={`sample-quote-${pid}`} className="mt-1 text-[#3C3C43]">
+        <p data-testid={`sample-quote-${pid}`} className="mt-1 text-kn-neutral">
           {!isFree && <>{SRC[quote.source] || quote.source}: <b>{formatCurrency(quote.price_per_unit)}</b>/{unit} · </>}
-          {quote.suggested_roll ? <>saran FIFO <b>{quote.suggested_roll.roll_no}</b> (sisa {formatQty(quote.suggested_roll.length_remaining)})</> : <><b className="text-[#B23B14]">belum ada roll cukup panjang</b> (gudang memilih)</>}
+          {quote.suggested_roll ? <>saran roll <b>{quote.suggested_roll.roll_no}</b> (sisa {formatQty(quote.suggested_roll.length_remaining)})</> : <><b className="text-kn-danger-text">belum ada roll cukup panjang</b> (gudang memilih)</>}
         </p>
       )}
       <SampleKindPicker item={item} onUpdateSample={onUpdateSample} onToggleSample={onToggleSample} />
-      {err && <p className="mt-1 text-[#B23B14]">{err}</p>}
+      {err && <p className="mt-1 text-kn-danger-text">{err}</p>}
       {isFree ? (
-        <p data-testid={`sample-free-note-${pid}`} className="mt-1.5 text-[#126E2C]">Gratis — tidak ditagihkan (Rp 0).</p>
+        <p data-testid={`sample-free-note-${pid}`} className="mt-1.5 text-kn-success-text">Gratis, tidak ditagihkan.</p>
       ) : (
       <div className="mt-1.5 grid grid-cols-[1fr_auto] items-end gap-2">
         <div>
-          <label className="text-[9px] font-bold uppercase tracking-wide text-[#8E8E93]">Harga manual /{unit} (opsional)</label>
-          <input data-testid={`sample-price-input-${pid}`} className="field" type="number" min="0" step="100" placeholder={quote ? String(quote.price_per_unit) : "0"}
+          <label className="field-label" htmlFor={`harga-sample-${pid}`}>Harga sendiri per {unit} (boleh kosong)</label>
+          <input id={`harga-sample-${pid}`} data-testid={`sample-price-input-${pid}`} className="field" type="number" min="0" step="100" placeholder={quote ? String(quote.price_per_unit) : "0"}
             value={manual ?? ""} onChange={(e) => onUpdateSample(pid, { sample_price: e.target.value === "" ? null : Math.max(0, Number(e.target.value) || 0) })} />
         </div>
         <div className="text-right">
-          <p className="text-[9px] font-bold uppercase tracking-wide text-[#8E8E93]">Subtotal</p>
-          <p data-testid={`sample-subtotal-${pid}`} className="text-[12px] font-semibold tabular-nums">{formatCurrency(effective * len)}</p>
+          <p className="text-fs-12 text-kn-text-2">Subtotal</p>
+          <p data-testid={`sample-subtotal-${pid}`} className="font-semibold tabular-nums">{formatCurrency(effective * len)}</p>
         </div>
       </div>
       )}
@@ -62,18 +63,13 @@ function SampleKindPicker({ item, onUpdateSample, onToggleSample }) {
   const over = Number(item.quantity || 0) > lim.max_qty + 1e-6;
   return (
     <div className="mt-1.5" data-testid={`sample-kind-${pid}`}>
-      <div className="flex flex-wrap items-center gap-1">
-        {Object.entries(SAMPLE_KINDS).map(([k, v]) => (
-          <button key={k} type="button" data-testid={`sample-kind-${pid}-${k}`} onClick={() => onUpdateSample(pid, { sample_kind: k })}
-            className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold transition-colors ${kind === k ? "border-[#9A5B00] bg-[#9A5B00] text-white" : "border-[#F3D9A4] bg-white text-[#9A5B00] hover:bg-[#FFF3D6]"}`}>
-            {v.label} · maks {formatQty(sampleLimit(item.product, k).max_qty)} {lim.limit_unit || lim.unit}
-          </button>
-        ))}
-      </div>
+      <FilterChips className="chips-isian" ariaLabel="Jenis sample" value={kind} onChange={(k) => onUpdateSample(pid, { sample_kind: k })}
+        options={Object.entries(SAMPLE_KINDS).map(([k, v]) => ({ key: k, testId: `sample-kind-${pid}-${k}`,
+          label: `${v.label}, paling banyak ${formatQty(sampleLimit(item.product, k).max_qty)} ${lim.limit_unit || lim.unit}` }))} />
       {over && (
-        <p data-testid={`sample-over-limit-${pid}`} className="mt-1 text-[#B23B14]">
-          Melebihi batas sample {SAMPLE_KINDS[kind].label.toLowerCase()} — kurangi, atau jual sebagai <b>ecer berbayar</b> (pesanan biasa terpisah).
-          {onToggleSample && <button type="button" data-testid={`sample-to-retail-${pid}`} className="ml-1 underline font-semibold" onClick={() => onToggleSample(pid)}>Jadikan ecer</button>}
+        <p data-testid={`sample-over-limit-${pid}`} className="mt-1 text-kn-danger-text">
+          Melebihi batas sample {SAMPLE_KINDS[kind].label.toLowerCase()}. Kurangi, atau jual sebagai <b>ecer berbayar</b> (pesanan biasa terpisah).
+          {onToggleSample && <Button kecil jenis="teks" testId={`sample-to-retail-${pid}`} onClick={() => onToggleSample(pid)}>Jadikan ecer</Button>}
         </p>
       )}
     </div>

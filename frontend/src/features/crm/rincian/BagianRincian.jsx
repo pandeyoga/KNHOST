@@ -6,6 +6,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
+import { Kotak } from "../../../components/Kotak";
 import { can } from "../../../config/roles";
 import CustomerBillingTab from "../CustomerBillingTab";
 import { CustomerCasesSection, CustomerPaymentsSection } from "../CustomerCardSections";
@@ -21,7 +22,7 @@ export const CARD_SECTIONS = [
   { key: "barang", label: "Barang yang Sering Dibeli", ket: "seluruh barang yang pernah dibeli" },
   { key: "faktur", label: "Faktur", ket: "faktur komersial dan faktur pajak" },
   { key: "tagihan", label: "Tagihan & Jadwal", ket: "jatuh tempo per tagihan" },
-  { key: "pembayaran", label: "Pembayaran", ket: "kwitansi, titipan, saldo kredit" },
+  { key: "pembayaran", label: "Pembayaran", ket: "kwitansi, titipan, saldo pelanggan" },
   { key: "denda_kasus", label: "Denda & Kasus" },
   { key: "tindak_lanjut", label: "Tindak Lanjut", ket: "catatan penagihan dan janji bayar" },
   { key: "rekening_koran", label: "Rekening Koran", ket: "bisa dicetak" },
@@ -70,8 +71,8 @@ export default function BagianRincian({ customer, currentUser, selectedEntity, t
   }[k]?.() ?? tambahan.find((t) => t.key === k)?.render?.() ?? null);
 
   return (
-    <div ref={wadah} className="section-card self-start" data-testid="customer-360-sections">
-      {!daftar.length && <p className="section-body py-4 text-center text-fs-12 text-kn-text-2" data-testid="customer-360-no-sections">Anda belum punya akses ke bagian keuangan pelanggan ini.</p>}
+    <div ref={wadah} className="min-w-0 self-start"><Kotak testId="customer-360-sections" tepi>
+      {!daftar.length && <p className="px-4 py-4 text-center text-fs-13 text-kn-text-2" data-testid="customer-360-no-sections">Anda belum punya akses ke bagian keuangan pelanggan ini.</p>}
       <div data-testid="customer-360-section">
         {daftar.map((s) => {
           const ya = terbuka(s.key);
@@ -93,6 +94,6 @@ export default function BagianRincian({ customer, currentUser, selectedEntity, t
           );
         })}
       </div>
-    </div>
+    </Kotak></div>
   );
 }

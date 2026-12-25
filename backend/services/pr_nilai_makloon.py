@@ -45,8 +45,8 @@ def bahan_order(rencana: Dict[str, Any]) -> List[str]:
 
 
 async def harga_bahan_order(rencana: Dict[str, Any]) -> float:
-    """Harga bahan order per satuan dasarnya; bila bahannya disebut dua, yang tertinggi."""
-    return max([await harga_bahan(x, rencana.get("entity_id") or "", harga_beli=rencana.get("material_price") or 0) for x in bahan_order(rencana)])
+    """Harga bahan order per satuan dasarnya; bila bahannya disebut dua, yang tertinggi. Order jasa tanpa bahan (misalnya pembuatan kasa) = 0."""
+    return max([await harga_bahan(x, rencana.get("entity_id") or "", harga_beli=rencana.get("material_price") or 0) for x in bahan_order(rencana)], default=0)
 
 
 async def nilai_order(rencana: Dict[str, Any], harga: float) -> float:

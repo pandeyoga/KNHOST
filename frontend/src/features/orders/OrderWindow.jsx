@@ -54,7 +54,7 @@ export default function OrderWindow({ order, user, onClose, onRefresh, ...aksi }
           ]} />
         {tab === "journey"
           ? <OrderJourneyPanel orderId={order.id} orderNumber={order.number} currentUser={user} />
-          : <OrderDetailPanel order={order} user={user} onRefresh={onRefresh} onClose={onClose} embedded {...aksi} />}
+          : <OrderDetailPanel order={order} user={user} onRefresh={onRefresh} {...aksi} />}
       </DetailPopup>
       {retur && (
         <AjukanRetur orderAwal={order} onClose={() => setRetur(false)}

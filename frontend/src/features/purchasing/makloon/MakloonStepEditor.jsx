@@ -162,11 +162,11 @@ export default function MakloonStepEditor({
   const stageWarnings = srv?.warnings || [];
 
   return (
-    <div className="rounded-xl border border-[#E5E5EA] bg-white" data-testid={`wizard-step-${index + 1}`}>
-      <div className="flex items-center justify-between gap-2 border-b border-[#EFF0F2] bg-[#FAFBFC] px-3 py-2">
+    <div className="rounded-xl border border-kn-divider bg-white" data-testid={`wizard-step-${index + 1}`}>
+      <div className="flex items-center justify-between gap-2 border-b border-kn-divider bg-kn-neutral-soft px-3 py-2">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="rounded bg-[#0058CC] px-1.5 py-0.5 text-[10.5px] font-bold text-white">Langkah {index + 1}</span>
-          <span className="truncate text-[11.5px] text-[#3C3C43]">
+          <span className="rounded bg-kn-action px-1.5 py-0.5 text-fs-12 font-bold text-white">Langkah {index + 1}</span>
+          <span className="truncate text-fs-12 text-kn-neutral">
             {inputProduct?.name || "bahan"}
             {noTransform ? (
               <> <ArrowRight size={10} className="inline" /> kain yang sama</>
@@ -196,7 +196,7 @@ export default function MakloonStepEditor({
           {noTransform ? (
             <Field label="Produk Hasil (output)">
               <div data-testid={`wizard-output-auto-${index + 1}`}
-                className="flex h-[34px] items-center rounded-md border border-dashed border-[#D6E6FF] bg-[#F5F9FF] px-2 text-[11.5px] text-[#004099]">
+                className="flex h-[34px] items-center rounded-md border border-dashed border-kn-divider bg-kn-action-soft px-2 text-fs-12 text-kn-action">
                 Otomatis: {inputProduct?.name || "kain yang sama"}
               </div>
             </Field>
@@ -211,26 +211,26 @@ export default function MakloonStepEditor({
 
         {/* FASE T — arti tahap: apakah kain berubah & apakah kain benar-benar dikirim */}
         {(stage || srv) && (
-          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[#EFF0F2] bg-[#FAFBFC] px-2.5 py-2"
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-kn-divider bg-kn-neutral-soft px-2.5 py-2"
             data-testid={`wizard-stage-meta-${index + 1}`}>
-            <Layers size={13} className="text-[#6B219A]" />
-            <span className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold ${
-              noTransform ? "bg-[#F3E9FA] text-[#6B219A]" : "bg-[#EAF2FF] text-[#0058CC]"}`}
+            <Layers size={13} className="text-kn-special-text" />
+            <span className={`rounded-full px-2 py-0.5 text-fs-12 font-bold ${
+              noTransform ? "bg-kn-special-soft text-kn-special-text" : "bg-kn-action-soft text-kn-action"}`}
               data-testid={`wizard-transform-badge-${index + 1}`}>
               {noTransform ? "Tidak mengubah kain — hanya biaya jasa" : "Mengubah tahap kain"}
             </span>
-            <span className="rounded-full bg-white px-2 py-0.5 text-[10.5px] font-semibold text-[#3C3C43] border border-[#E5E5EA]"
+            <span className="rounded-full bg-white px-2 py-0.5 text-fs-12 font-semibold text-kn-neutral border border-kn-divider"
               data-testid={`wizard-flow-badge-${index + 1}`}>
               {MATERIAL_FLOW_BADGE[flow] || flow}
             </span>
-            <span className="text-[10.5px] text-[#6B6B73]">
+            <span className="text-fs-12 text-kn-text-2">
               Aksi setelah disimpan: <b>{NEXT_ACTION_LABELS[serviceOnly ? "record_service" : "issue"]}</b>
             </span>
             {flowAllowed === "either" && (
               <div className="ml-auto flex items-center gap-1.5">
-                <span className="text-[10.5px] font-semibold text-[#6B6B73]">Kainnya:</span>
+                <span className="text-fs-12 font-semibold text-kn-text-2">Kainnya:</span>
                 <KNSelect data-testid={`wizard-flow-${index + 1}`}
-                  className="field !h-7 !py-0 !text-[11px] w-[230px]"
+                  className="field !h-7 !py-0 !text-fs-12 w-[230px]"
                   value={flow} onValueChange={(v) => set({ material_flow: v })}
                   options={FLOW_PICK_OPTIONS} />
               </div>
@@ -238,7 +238,7 @@ export default function MakloonStepEditor({
           </div>
         )}
         {stageWarnings.map((w, i) => (
-          <p key={`sw${i}`} className="text-[11px] text-[#B26A00]" data-testid={`wizard-stage-warning-${index + 1}-${i}`}>
+          <p key={`sw${i}`} className="text-fs-12 text-kn-warning-text" data-testid={`wizard-stage-warning-${index + 1}-${i}`}>
             <TriangleAlert size={11} className="mr-1 inline" />{w}
           </p>
         ))}
@@ -268,31 +268,31 @@ export default function MakloonStepEditor({
         </div>
 
         {/* Kontrak & tarif */}
-        <div className="rounded-lg border border-[#EFF0F2] bg-[#FAFBFC] p-2.5">
+        <div className="rounded-lg border border-kn-divider bg-kn-neutral-soft p-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase text-[#6B6B73]">
+            <p className="flex items-center gap-1.5 text-fs-12 font-semibold text-kn-text-2">
               <FileText size={12} /> Kontrak & Tarif
             </p>
-            <button type="button" data-testid={`wizard-advanced-${index + 1}`} className="secondary-button !py-1 !px-2 text-[11px]"
+            <button type="button" data-testid={`wizard-advanced-${index + 1}`} className="secondary-button !py-1 !px-2 text-fs-12"
               onClick={() => setShowAdvanced((v) => !v)}>
               {showAdvanced ? "Sembunyikan override" : "Override tarif / yield"}
             </button>
           </div>
-          <p className="mt-1.5 text-[11px]" data-testid={`wizard-contract-info-${index + 1}`}>
+          <p className="mt-1.5 text-fs-12" data-testid={`wizard-contract-info-${index + 1}`}>
             {preview?.contract_found ? (
-              <span className="text-[#1B7F4B]">
+              <span className="text-kn-success-text">
                 Kontrak aktif <b>{preview.contract.contract_number}</b> · basis{" "}
                 <b>{FALLBACK_BASIS_LABELS[preview.contract.tariff_basis] || preview.contract.tariff_basis}</b>
                 {" "}· tarif {formatCurrency(preview.contract.tariff_rate || 0)} · susut {preview.contract.shrinkage_pct}%
               </span>
             ) : (
-              <span className="text-[#B26A00]">
+              <span className="text-kn-warning-text">
                 <TriangleAlert size={11} className="mr-1 inline" />
                 Belum ada kontrak aktif untuk mitra & proses ini — isi tarif manual di bawah atau buat kontrak.
               </span>
             )}
             {stage?.tariff_basis_default && !step.tariff_basis && (
-              <span className="ml-1 text-[#6B6B73]" data-testid={`wizard-basis-hint-${index + 1}`}>
+              <span className="ml-1 text-kn-text-2" data-testid={`wizard-basis-hint-${index + 1}`}>
                 · usulan master: {FALLBACK_BASIS_LABELS[stage.tariff_basis_default] || stage.tariff_basis_default}
               </span>
             )}
@@ -348,38 +348,38 @@ export default function MakloonStepEditor({
         </div>
 
         {/* Hasil hitung — angka antara terlihat (auditable) */}
-        <div className="rounded-lg border border-[#DCE9FF] bg-[#F5F9FF] p-2.5" data-testid={`wizard-preview-${index + 1}`}>
-          <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase text-[#0058CC]">
-            <Calculator size={12} /> Perkiraan hasil & biaya {busy && <span className="text-[10px] font-normal text-[#6B6B73]">menghitung…</span>}
+        <div className="rounded-lg border border-kn-divider bg-kn-action-soft p-2.5" data-testid={`wizard-preview-${index + 1}`}>
+          <p className="flex items-center gap-1.5 text-fs-12 font-bold text-kn-action">
+            <Calculator size={12} /> Perkiraan hasil & biaya {busy && <span className="text-fs-12 font-normal text-kn-text-2">menghitung…</span>}
           </p>
-          {previewErr && <p className="mt-1 text-[11px] text-[#C0392B]">{previewErr}</p>}
+          {previewErr && <p className="mt-1 text-fs-12 text-kn-danger-text">{previewErr}</p>}
           {est ? (
             <>
               <div className="mt-1.5 grid grid-cols-2 gap-2 md:grid-cols-4">
                 <Mini label={noTransform ? "Kain keluar (tidak berubah)" : "Perkiraan hasil"}
-                  value={`${formatQty(est.expected_output_qty)} ${est.output_unit}`} tone="#0058CC" />
+                  value={`${formatQty(est.expected_output_qty)} ${est.output_unit}`} tone="var(--kn-action)" />
                 <Mini label="Susut dipakai" value={`${est.shrinkage_pct}% (${est.shrinkage_source})`} />
                 <Mini label="Toleransi selisih" value={`${preview.tolerance_pct}%`} />
-                <Mini label="Ongkos jasa" value={tariff ? formatCurrency(tariff.amount) : "—"} tone="#1B7F4B" />
+                <Mini label="Ongkos jasa" value={tariff ? formatCurrency(tariff.amount) : "—"} tone="var(--kn-success-text)" />
               </div>
               <details className="mt-2" data-testid={`wizard-explain-${index + 1}`}>
-                <summary className="cursor-pointer text-[11px] font-semibold text-[#0058CC]">
+                <summary className="cursor-pointer text-fs-12 font-semibold text-kn-action">
                   <Info size={11} className="mr-1 inline" /> Lihat rumus & angka antara (bisa diaudit)
                 </summary>
-                <ul className="mt-1.5 space-y-1 text-[11px] text-[#3C3C43]">
+                <ul className="mt-1.5 space-y-1 text-fs-12 text-kn-neutral">
                   {(est.explain || []).map((l, i) => <li key={`e${i}`}>• {l}</li>)}
-                  {(tariff?.explain || []).map((l, i) => <li key={`t${i}`} className="text-[#1B7F4B]">• {l}</li>)}
+                  {(tariff?.explain || []).map((l, i) => <li key={`t${i}`} className="text-kn-success-text">• {l}</li>)}
                 </ul>
               </details>
               {(est.warnings || []).map((w, i) => (
-                <p key={i} className="mt-1 text-[11px] text-[#B26A00]"><TriangleAlert size={11} className="mr-1 inline" />{w}</p>
+                <p key={i} className="mt-1 text-fs-12 text-kn-warning-text"><TriangleAlert size={11} className="mr-1 inline" />{w}</p>
               ))}
               {preview?.tariff_error && (
-                <p className="mt-1 text-[11px] text-[#C0392B]"><TriangleAlert size={11} className="mr-1 inline" />{preview.tariff_error}</p>
+                <p className="mt-1 text-fs-12 text-kn-danger-text"><TriangleAlert size={11} className="mr-1 inline" />{preview.tariff_error}</p>
               )}
             </>
           ) : (
-            <p className="mt-1 text-[11px] text-[#6B6B73]">
+            <p className="mt-1 text-fs-12 text-kn-text-2">
               <Wand2 size={11} className="mr-1 inline" />
               {noTransform
                 ? "Lengkapi mitra & qty bahan — tahap ini tidak mengubah kain, jadi sistem hanya menghitung biaya jasanya."
@@ -398,16 +398,16 @@ function AuxFeeEditor({ index, fees, onChange }) {
   return (
     <div>
       <div className="mb-1 flex items-center justify-between">
-        <span className="text-[10.5px] font-semibold text-[#6B6B73]">Biaya tambahan (screen, repeat, dll)</span>
-        <button type="button" data-testid={`wizard-add-aux-${index + 1}`} className="secondary-button !py-0.5 !px-2 text-[10.5px]" onClick={add}>+ Biaya</button>
+        <span className="text-fs-12 font-semibold text-kn-text-2">Biaya tambahan (screen, repeat, dll)</span>
+        <button type="button" data-testid={`wizard-add-aux-${index + 1}`} className="secondary-button !py-0.5 !px-2 text-fs-12" onClick={add}>+ Biaya</button>
       </div>
       {(fees || []).map((f, i) => (
         <div key={i} className="mb-1 grid grid-cols-[1.2fr_1fr_0.9fr_auto] items-center gap-1.5">
-          <input className="field !py-1.5 text-[11.5px]" placeholder="Nama biaya" value={f.label}
+          <input className="field !py-1.5 text-fs-12" placeholder="Nama biaya" value={f.label}
             onChange={(e) => upd(i, "label", e.target.value)} data-testid={`wizard-aux-label-${index + 1}-${i}`} />
-          <KNSelect className="field !py-1.5 text-[11.5px]" value={f.basis} onValueChange={(v) => upd(i, "basis", v)}
+          <KNSelect className="field !py-1.5 text-fs-12" value={f.basis} onValueChange={(v) => upd(i, "basis", v)}
             options={AUX_BASIS_OPTIONS} />
-          <MoneyInput className="field !py-1.5 text-[11.5px]" placeholder="0" value={f.amount}
+          <MoneyInput className="field !py-1.5 text-fs-12" placeholder="0" value={f.amount}
             onChange={(v) => upd(i, "amount", v)} testId={`wizard-aux-amount-${index + 1}-${i}`} />
           <button type="button" className="icon-button text-red-400" onClick={() => onChange(fees.filter((_, x) => x !== i))}>
             <Trash2 size={13} />
@@ -421,17 +421,17 @@ function AuxFeeEditor({ index, fees, onChange }) {
 function Field({ label, children }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-[10.5px] font-semibold text-[#6B6B73]">{label}</span>
+      <span className="mb-1 block text-fs-12 font-semibold text-kn-text-2">{label}</span>
       {children}
     </label>
   );
 }
 
-function Mini({ label, value, tone = "#1C1C1E" }) {
+function Mini({ label, value, tone = "var(--kn-text)" }) {
   return (
     <div>
-      <p className="text-[9.5px] font-bold uppercase text-[#8E8E93]">{label}</p>
-      <p className="text-[12px] font-bold tabular-nums" style={{ color: tone }}>{value}</p>
+      <p className="text-fs-12 font-semibold text-kn-text-2">{label}</p>
+      <p className="text-fs-12 font-bold tabular-nums" style={{ color: tone }}>{value}</p>
     </div>
   );
 }

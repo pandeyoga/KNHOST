@@ -5,34 +5,36 @@
  * lain menjadi tagihan: PT penagih (yang menggaji) menagih PT tertagih (pemilik lembar). Tagihan lahir dari posting gaji,
  * bukan dari layar ini; di sini tagihan dibaca dan pelunasannya dicatat (`interco.settle`, pelaku bertugas di PT tertagih).
  *
- * Tabel 7 kolom (Nomor · Dari PT · Kepada PT · Nominal · Sisa · Status · Aksi): ±750 px isi + bantalan pada kartu 1024 px
- * (±760) untuk nominal sampai 9 digit; lebih lebar → tabel bergeser dan kolom aksi menempel (`col-sticky-end`). Judul kolom
- * boleh dua baris (`head-wrap`), angka uang tanpa "Rp" (keterangan di judul), status = ikon + teks + warna. Pelunasan:
+ * Angka uang di tabel tanpa "Rp" (keterangannya di judul kolom). Pelunasan:
  * pop-up baku `FormModal` (nominal, tanggal `KNDatePicker`, rekening kedua PT) + konfirmasi yang menyebut nominal dan kedua
  * PT (N5); kirim lewat `moneyPost` + `useIntentKey` (N4).
  */
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Clock, HandCoins, Search, Wallet, XCircle } from "lucide-react";
+import { HandCoins } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
+import Button from "../../../components/Button";
 import FormModal from "../../../components/FormModal";
+import ListToolbar from "../../../components/ListToolbar";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import SearchInput from "../../../components/SearchInput";
 import KNSelect from "../../../components/KNSelect";
 import KNDatePicker from "../../../components/KNDatePicker";
 import KNPager from "../../../components/KNPager";
 import MoneyInput from "../../../components/MoneyInput";
-import ErrorNotice from "../../../components/ErrorNotice";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { moneyPost } from "../../../utils/moneyRequest";
 import { askConfirm } from "../../../services/confirmService";
 import { apiErrorText } from "../../../utils/apiError";
 import { canCurrent } from "../../../config/roles";
 import { formatCurrency, todayWib } from "../../../utils/formatters";
+import StatusBadge from "../../../components/StatusBadge";
 
-/** Status tagihan = ikon + teks + warna, kelas `status-*` yang ADA di `styles/components.css`. */
+/** Status tagihan = ikon + teks + warna lewat `StatusBadge`. */
 export const STATUS_TAGIHAN = {
-  pending: { cls: "status-pending", Icon: Clock, label: "Menunggu jurnal gaji" },
-  open: { cls: "status-shipped", Icon: Wallet, label: "Belum lunas" },
-  settled: { cls: "status-done", Icon: CheckCircle2, label: "Lunas" },
-  cancelled: { cls: "status-cancelled", Icon: XCircle, label: "Dibatalkan" },
+  pending: { tone: "warning", icon: "clock", label: "Menunggu jurnal gaji" },
+  open: { tone: "info", icon: "dot", label: "Belum lunas" },
+  settled: { tone: "success", icon: "check", label: "Lunas" },
+  cancelled: { tone: "danger", icon: "x", label: "Dibatalkan" },
 };
 const PILIHAN_STATUS = [{ value: "", label: "Semua status" },
   ...Object.entries(STATUS_TAGIHAN).map(([value, m]) => ({ value, label: m.label }))];
@@ -56,12 +58,7 @@ export function alasanLunas(c, { canSettle, allowed }) {
 
 export function StatusTagihan({ status, testId }) {
   const m = STATUS_TAGIHAN[status] || STATUS_TAGIHAN.open;
-  const { Icon } = m;
-  return (
-    <span className={`status-pill ${m.cls} inline-flex items-center gap-1 whitespace-nowrap`} data-testid={testId}>
-      <Icon size={12} aria-hidden="true" />{m.label}
-    </span>
-  );
+  return <StatusBadge testId={testId} status={status} tone={m.tone} icon={m.icon} label={m.label} />;
 }
 
 function FormLunas({ charge, onClose, onDone }) {
@@ -123,6 +120,14 @@ function FormLunas({ charge, onClose, onDone }) {
   );
 }
 
+const KOLOM_TAGIHAN = [
+  { key: "number", header: "Nomor", render: (c) => <><b>{c.number}</b><span className="block text-fs-12 font-normal text-kn-text-2">Gaji {c.source?.run_number || "—"}</span></> },
+  { key: "pt", header: "Dari PT ke PT", mobile: "subtitle", wrap: true, render: (c) => `${c.from_entity_name} ke ${c.to_entity_name}` },
+  { key: "amount", header: "Nominal (Rp)", align: "right", render: (c) => angkaRp(c.amount) },
+  { key: "outstanding", header: "Sisa (Rp)", align: "right", mobile: "amount", render: (c) => <b>{angkaRp(c.outstanding)}</b> },
+  { key: "status", header: "Status", mobile: "badge", render: (c) => <StatusTagihan status={c.status} testId={`charge-status-${c.id}`} /> },
+];
+
 export default function IntercoChargesPanel({ entityId = "", allowedEntityIds = null, focusId = "" }) {
   const [data, setData] = useState({ items: [], total: 0, outstanding_total: 0 });
   const [state, setState] = useState("loading");
@@ -147,71 +152,30 @@ export default function IntercoChargesPanel({ entityId = "", allowedEntityIds = 
 
   const items = data.items || [];
   return (
-    <section className="section-card" data-testid="icc-panel">
-      <div className="section-head"><h3>Tagihan insentif antar-PT</h3></div>
-      <div className="section-body space-y-3">
+    <section data-testid="icc-panel">
+      <h3 className="mb-1 text-fs-16 font-bold">Tagihan insentif antar-PT</h3>
+      <div className="space-y-3">
         <p className="text-fs-12 text-kn-text-2">
           Insentif sales yang dibayar gaji PT induknya untuk Lembar Insentif PT lain. Tagihan lahir saat gaji PT induk
           diposting; PT pemilik lembar melunasinya. Sisanya termasuk saldo non-dagang dan dieliminasi di Konsolidasi Grup.
         </p>
-        <div className="flex flex-wrap items-center gap-2" data-testid="icc-toolbar">
-          <label className="relative block w-full max-w-[240px]">
-            <Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-kn-text-2" aria-hidden="true" />
-            <input className="field pl-7" data-testid="icc-search" placeholder="Cari nomor tagihan atau gaji" aria-label="Cari nomor tagihan atau gaji"
-              value={cari} onChange={(e) => { setCari(e.target.value); setPage(1); }} />
-          </label>
-          <div className="w-full max-w-[200px]"><KNSelect data-testid="icc-status-filter" className="field" value={status}
-            options={PILIHAN_STATUS} onValueChange={(v) => { setStatus(v); setPage(1); }} /></div>
-          <span className="text-fs-12 text-kn-text-2" data-testid="icc-count">{items.length} dari {data.total || 0} tagihan
-            {data.outstanding_total ? ` · sisa terbuka ${formatCurrency(data.outstanding_total)}` : ""}</span>
-        </div>
+        <ListToolbar testId="icc-toolbar" count={<span data-testid="icc-count">{items.length} dari {data.total || 0} tagihan{data.outstanding_total ? `, sisa terbuka ${formatCurrency(data.outstanding_total)}` : ""}</span>}>
+          <SearchInput testId="icc-search" value={cari} onChange={(v) => { setCari(v); setPage(1); }} placeholder="Cari nomor tagihan atau gaji" />
+          <KNSelect data-testid="icc-status-filter" aria-label="Status" className="field sm:w-52" value={status} options={PILIHAN_STATUS} onValueChange={(v) => { setStatus(v); setPage(1); }} />
+        </ListToolbar>
         {msg && <div className="notice-bar success" role="status" data-testid="icc-msg"><span className="text-fs-12">{msg}</span></div>}
-        {state === "loading" ? (
-          <div className="section-pad text-fs-13 text-kn-text-2" role="status" data-testid="icc-loading">Memuat tagihan antar-PT…</div>
-        ) : state === "error" ? (
-          <ErrorNotice testId="icc-error" message={`Tagihan antar-PT gagal dimuat. ${err}`.trim()} onRetry={load} />
-        ) : items.length === 0 ? (
-          <div className="section-pad text-center text-fs-13 text-kn-text-2" data-testid="icc-empty">Belum ada tagihan insentif antar-PT untuk saringan ini.</div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="data-table head-wrap w-full" data-testid="icc-table">
-              <thead><tr>
-                {/* Cek layar integrator 1024 px: 7 kolom = ±800 px > kartu ±734 px → lencana Status tertutup kolom Aksi yang
-                    menempel ("Menung…"). PT penagih & tertagih satu kolom dua baris, Nominal & Sisa satu kolom dua baris
-                    → 5 kolom = lebar kartu. */}
-                <th>Nomor</th><th>Dari PT · ke PT</th><th className="text-right">Nominal · Sisa (Rp)</th>
-                <th>Status</th><th className="col-sticky-end text-right">Aksi</th>
-              </tr></thead>
-              <tbody>
-                {items.map((c) => {
-                  const alasan = alasanLunas(c, { canSettle, allowed: allowedEntityIds });
-                  return (
-                    <tr key={c.id} data-testid={`charge-row-${c.id}`} className={c.id === focusId ? "row-focus" : ""}>
-                      <td className="whitespace-nowrap"><span className="font-semibold">{c.number}</span>
-                        <span className="block text-fs-12 text-kn-text-2">Gaji {c.source?.run_number || "—"}</span></td>
-                      <td className="break-words"><span className="block">{c.from_entity_name}</span>
-                        <span className="block text-fs-12 text-kn-text-2">ke {c.to_entity_name}</span></td>
-                      <td className="text-right tabular-nums"><span className="block">{angkaRp(c.amount)}</span>
-                        <span className="block whitespace-nowrap text-fs-12 font-semibold">sisa {angkaRp(c.outstanding)}</span></td>
-                      <td><StatusTagihan status={c.status} testId={`charge-status-${c.id}`} /></td>
-                      <td className="col-sticky-end text-right">
-                        {c.status === "open" && !alasan && (
-                          <button type="button" className="secondary-button btn-sm whitespace-nowrap" data-testid={`charge-settle-${c.id}`}
-                            onClick={() => setLunas(c)}><HandCoins size={13} aria-hidden="true" /> Catat pelunasan</button>)}
-                        {alasan && <span className="text-fs-12 text-kn-text-2" data-testid={`charge-why-${c.id}`}>{alasan}</span>}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {(data.total || 0) > UKURAN && <KNPager page={page} pageSize={UKURAN} total={data.total} onChange={setPage} testId="icc-pager" />}
+        <ResponsiveTable testId="icc-table" stickyActions what="tagihan antar-PT" loading={state === "loading"} error={state === "error" ? `Tagihan antar-PT gagal dimuat. ${err}`.trim() : null} onRetry={load}
+          filtered={Boolean(status || cari.trim())} onReset={() => { setStatus(""); setCari(""); setPage(1); }} empty="Belum ada tagihan insentif antar-PT." activeKey={focusId || undefined}
+          rows={items} rowTestId={(c) => `charge-row-${c.id}`} columns={KOLOM_TAGIHAN} stickyActions actions={(c) => {
+            const alasan = alasanLunas(c, { canSettle, allowed: allowedEntityIds });
+            if (alasan) return <span className="text-fs-12 text-kn-text-2" data-testid={`charge-why-${c.id}`}>{alasan}</span>;
+            return c.status === "open" ? <Button kecil testId={`charge-settle-${c.id}`} onClick={() => setLunas(c)}>Catat pelunasan</Button> : null;
+          }}
+          footer={(data.total || 0) > UKURAN ? <KNPager page={page} pageSize={UKURAN} total={data.total} onChange={setPage} testId="icc-pager" /> : null} />
       </div>
       {lunas && (
         <FormLunas charge={lunas} onClose={() => setLunas(null)}
-          onDone={(c) => { setLunas(null); setMsg(`Pelunasan ${c.number} dicatat — sisa ${formatCurrency(c.outstanding)}.`); load(); }} />
+          onDone={(c) => { setLunas(null); setMsg(`Pelunasan ${c.number} dicatat, sisa ${formatCurrency(c.outstanding)}.`); load(); }} />
       )}
     </section>
   );

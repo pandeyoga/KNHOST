@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
-import { Scissors, BadgePercent, Trash2 } from "lucide-react";
+import { Scissors } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import Button from "../../components/Button";
+import ErrorNotice from "../../components/ErrorNotice";
 import KNSelect from "../../components/KNSelect";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import { canCurrent } from "../../config/roles";
 import CutlossSplitPanel from "./CutlossSplitPanel";
-import { formatCurrency } from "../../utils/formatters";
+import { apiErrorText } from "../../utils/apiError";
+import { formatCurrency, formatQty } from "../../utils/formatters";
 import { Panel } from "../../components/DetailParts";
 
 // 23 Okt — formatter baku (dulu toLocaleString tanpa batas desimal → "Rp 20.998,967").
 const rp = (v) => formatCurrency(v);
-const errText = (e) => e.response?.data?.detail?.message || e.response?.data?.detail || e.message;
 const TERMINAL = ["refund_settled", "credit_settled", "nego_settled", "settled", "rejected", "cancelled"];
 
 // UAT 23 Okt — roll dipilih dari roll klaim retur (dulu teks bebas: nomor roll yang diketik terkirim sebagai id roll,
@@ -30,26 +33,30 @@ function CutlossForm({ ret, onDone }) {
     setErr("");
     const pos = f.defect_from !== "" && f.defect_to !== "" ? { defect_from: Number(f.defect_from), defect_to: Number(f.defect_to) } : { defect_from: null, defect_to: null };
     try { await axios.post(`${API}/sales-returns/${ret.id}/cutloss`, { ...f, ...pos, defect_yard: Number(f.defect_yard) || 0 }); setF({ ...f, defect_yard: "", note: "", defect_from: "", defect_to: "" }); onDone(); }
-    catch (e) { setErr(errText(e)); }
+    catch (e) { setErr(apiErrorText(e)); }
   };
   return (
-    <div className="flex flex-wrap items-end gap-2 text-xs" data-testid="cutloss-record-form">
-      <div className="w-56"><KNSelect data-testid="cutloss-product" value={f.product_id} options={opts} searchable={false}
-        onValueChange={(v) => setF({ ...f, product_id: v, roll_id: onlyRoll(ret, v) })} /></div>
-      <label className="flex flex-col gap-1">Qty cacat (yard)
-        <input data-testid="cutloss-defect-yard" type="number" min={0} step="0.01" className="field w-28" value={f.defect_yard} onChange={(e) => setF({ ...f, defect_yard: e.target.value })} /></label>
-      <label className="flex flex-col gap-1">Posisi cacat yard awal–akhir (opsional)
-        <span className="flex gap-1"><input data-testid="cutloss-defect-from" type="number" min={0} className="field w-20" placeholder="dari" value={f.defect_from} onChange={(e) => setF({ ...f, defect_from: e.target.value })} />
-        <input data-testid="cutloss-defect-to" type="number" min={0} className="field w-20" placeholder="sampai" value={f.defect_to} onChange={(e) => setF({ ...f, defect_to: e.target.value })} /></span></label>
-      <fieldset className="flex flex-col gap-1" data-testid="cutloss-treatment">Potongan cacat
-        <span className="flex gap-2">{[["bs", "Masuk stok BS"], ["dispose", "Dibuang"]].map(([v, l]) => (
-          <label key={v} className="flex items-center gap-1"><input type="radio" name="cutloss-treatment" data-testid={`cutloss-treatment-${v}`} checked={f.treatment === v} onChange={() => setF({ ...f, treatment: v })} />{l}</label>))}</span></fieldset>
-      <label className="flex flex-col gap-1">Roll (wajib bila roll dipecah)
-        <span className="w-48"><KNSelect data-testid="cutloss-roll" value={f.roll_id} searchable={false} onValueChange={(v) => setF({ ...f, roll_id: v })}
-          options={[{ value: "", label: "— kain tetap di pelanggan —" }, ...rolls]} /></span></label>
-      <input data-testid="cutloss-note" className="field w-48" placeholder="Catatan QC" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} />
-      <button type="button" data-testid="cutloss-record-submit" onClick={submit} className="primary-button text-xs">Catat qty cacat</button>
-      {err && <p className="w-full text-[#C62828]" data-testid="cutloss-record-error">{err}</p>}
+    <div className="space-y-3 rounded-md bg-kn-neutral-soft p-3 text-fs-13" data-testid="cutloss-record-form">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <label className="block"><span className="field-label">Barang</span>
+          <KNSelect data-testid="cutloss-product" className="field w-full" value={f.product_id} options={opts} searchable={false}
+            onValueChange={(v) => setF({ ...f, product_id: v, roll_id: onlyRoll(ret, v) })} /></label>
+        <label className="block"><span className="field-label">Jumlah cacat (yard)</span>
+          <input data-testid="cutloss-defect-yard" type="number" min={0} step="0.01" className="field w-full" value={f.defect_yard} onChange={(e) => setF({ ...f, defect_yard: e.target.value })} /></label>
+        <label className="block"><span className="field-label">Roll (wajib bila roll dipecah)</span>
+          <KNSelect data-testid="cutloss-roll" className="field w-full" value={f.roll_id} searchable={false} onValueChange={(v) => setF({ ...f, roll_id: v })}
+            options={[{ value: "", label: "Kain tetap di pelanggan" }, ...rolls]} /></label>
+        <div><span className="field-label">Posisi cacat, yard awal sampai akhir (opsional)</span>
+          <span className="flex gap-2"><input data-testid="cutloss-defect-from" aria-label="Cacat dari yard" type="number" min={0} className="field w-full" placeholder="dari" value={f.defect_from} onChange={(e) => setF({ ...f, defect_from: e.target.value })} />
+            <input data-testid="cutloss-defect-to" aria-label="Cacat sampai yard" type="number" min={0} className="field w-full" placeholder="sampai" value={f.defect_to} onChange={(e) => setF({ ...f, defect_to: e.target.value })} /></span></div>
+        <fieldset data-testid="cutloss-treatment"><legend className="field-label">Potongan cacat</legend>
+          <span className="flex min-h-touch flex-wrap items-center gap-4">{[["bs", "Masuk stok BS"], ["dispose", "Dibuang"]].map(([v, l]) => (
+            <label key={v} className="flex items-center gap-1.5"><input type="radio" name="cutloss-treatment" data-testid={`cutloss-treatment-${v}`} checked={f.treatment === v} onChange={() => setF({ ...f, treatment: v })} />{l}</label>))}</span></fieldset>
+        <label className="block"><span className="field-label">Catatan QC (opsional)</span>
+          <input data-testid="cutloss-note" className="field w-full" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></label>
+      </div>
+      <ErrorNotice message={err} testId="cutloss-record-error" />
+      <Button testId="cutloss-record-submit" onClick={submit}>Catat jumlah cacat</Button>
     </div>
   );
 }
@@ -74,35 +81,38 @@ function DecideForm({ ret, pv, onDone }) {
       ...Object.entries(disc).filter(([, v]) => Number(v.qty) > 0 || Number(v.amount) > 0)
         .map(([pid, v]) => ({ kind: "discount", product_id: pid, qty: Number(v.qty), amount: Number(v.amount), evidence_ids: ev }))];
     try { await axios.post(`${API}/sales-returns/${ret.id}/compensation`, { lines, note }); onDone(); }
-    catch (e) { setErr(errText(e)); }
+    catch (e) { setErr(apiErrorText(e)); }
   };
   return (
-    <div className="space-y-2 text-xs" data-testid="compensation-decide-form">
+    <div className="space-y-3 border-t border-kn-divider pt-3 text-fs-13" data-testid="compensation-decide-form">
       {(ret.items || []).map((it) => (
-        <div key={it.product_id} className="flex flex-wrap items-end gap-2">
-          <span className="w-48 font-semibold">{it.product_name || it.product_id}
+        <div key={it.product_id} className="grid grid-cols-1 items-end gap-3 sm:grid-cols-3">
+          <span><b>{it.product_name || it.product_id}</b>
             {/* Cek UI UAT v3 (S14) — dulu harga transaksi tak terlihat: Finance menghitung nominal diskon manual. */}
-            {Number(it.unit_price_est) > 0 && <span className="block text-[11px] font-normal text-[#6B6B73]" data-testid={`discount-price-${it.product_id}`}>harga transaksi {rp(it.unit_price_est)}/{it.unit}</span>}</span>
-          <label className="flex flex-col gap-1">Qty cacat diskon ({it.unit})
-            <input data-testid={`discount-qty-${it.product_id}`} type="number" className="field w-24" value={disc[it.product_id]?.qty || ""}
+            {Number(it.unit_price_est) > 0 && <span className="block text-fs-12 text-kn-text-2" data-testid={`discount-price-${it.product_id}`}>harga transaksi {rp(it.unit_price_est)}/{it.unit}</span>}</span>
+          <label className="block"><span className="field-label">Jumlah cacat yang didiskon ({it.unit})</span>
+            <input data-testid={`discount-qty-${it.product_id}`} type="number" className="field w-full" value={disc[it.product_id]?.qty || ""}
                    onChange={(e) => setQty(it, e.target.value)} /></label>
-          <label className="flex flex-col gap-1">Nominal diskon (Rp)
-            <input data-testid={`discount-amount-${it.product_id}`} type="number" className="field w-32" value={disc[it.product_id]?.amount || ""}
+          <label className="block"><span className="field-label">Nominal diskon (Rp)</span>
+            <input data-testid={`discount-amount-${it.product_id}`} type="number" className="field w-full" value={disc[it.product_id]?.amount || ""}
                    onChange={(e) => setDisc({ ...disc, [it.product_id]: { ...disc[it.product_id], amount: e.target.value, manual: true } })} /></label>
         </div>
       ))}
       {photos.length > 0 && (
-        <div className="flex flex-wrap gap-3"><span className="font-semibold">Bukti foto/video:</span>
-          {photos.map((a) => (
-            <label key={a.id} className="inline-flex items-center gap-1">
-              <input type="checkbox" data-testid={`compensation-evidence-${a.id}`} checked={ev.includes(a.id)}
-                     onChange={() => setEv(ev.includes(a.id) ? ev.filter((i) => i !== a.id) : [...ev, a.id])} /> {a.filename}
-            </label>))}
-        </div>
+        <fieldset><legend className="field-label">Bukti foto atau video</legend>
+          <span className="flex flex-wrap gap-x-4">
+            {photos.map((a) => (
+              <label key={a.id} className="inline-flex min-h-touch items-center gap-1.5">
+                <input type="checkbox" data-testid={`compensation-evidence-${a.id}`} checked={ev.includes(a.id)}
+                       onChange={() => setEv(ev.includes(a.id) ? ev.filter((i) => i !== a.id) : [...ev, a.id])} /> {a.filename}
+              </label>))}
+          </span>
+        </fieldset>
       )}
-      <input data-testid="compensation-note" className="field w-full" placeholder="Catatan keputusan Finance (wajib)" value={note} onChange={(e) => setNote(e.target.value)} />
-      <button type="button" data-testid="compensation-decide-submit" onClick={submit} className="primary-button text-xs">Putuskan nilai</button>
-      {err && <p className="text-[#C62828]" data-testid="compensation-decide-error">{err}</p>}
+      <label className="block"><span className="field-label">Catatan keputusan Finance (wajib)</span>
+        <input data-testid="compensation-note" className="field w-full" value={note} onChange={(e) => setNote(e.target.value)} /></label>
+      <ErrorNotice message={err} testId="compensation-decide-error" />
+      <Button jenis="utama" testId="compensation-decide-submit" onClick={submit}>Putuskan nilai</Button>
     </div>
   );
 }
@@ -123,44 +133,44 @@ export default function ReturnCompensationPanel({ ret, canApprove, onChanged }) 
   const settle = async () => {
     setMsg("");
     try { await axios.post(`${API}/sales-returns/${ret.id}/settle`, { outcome: "nego", decision_note: comp.note, payout }); refresh(); }
-    catch (e) { setMsg(errText(e)); }
+    catch (e) { setMsg(apiErrorText(e)); }
   };
-  const revoke = async () => { setMsg(""); try { await axios.delete(`${API}/sales-returns/${ret.id}/compensation`); refresh(); } catch (e) { setMsg(errText(e)); } };
+  const revoke = async () => { setMsg(""); try { await axios.delete(`${API}/sales-returns/${ret.id}/compensation`); refresh(); } catch (e) { setMsg(apiErrorText(e)); } };
+  const KOLOM = [
+    { key: "produk", header: "Barang", mobile: "title", wrap: true, render: (c) => c.product_name },
+    { key: "roll", header: "Roll", mobile: "subtitle", render: (c) => c.roll_id || "—" },
+    { key: "cacat", header: "Cacat (yard)", align: "right", render: (c) => formatQty(c.defect_yard) },
+    { key: "qty", header: "Dikompensasi", align: "right", render: (c) => `${formatQty(c.qty)} ${c.unit_base}${c.converted ? " (dikonversi)" : ""}` },
+    { key: "harga", header: "Harga neto", align: "right", render: (c) => rp(c.unit_price) },
+    { key: "nilai", header: "Nilai", align: "right", mobile: "amount", render: (c) => <b>{rp(c.amount)}</b> },
+    { key: "oleh", header: "Dicatat oleh", render: (c) => c.recorded_by || "—" },
+    { key: "potongan", header: "Potongan roll", wrap: true, mobileWrap: true, render: (c) => <CutlossSplitPanel ret={ret} c={c} onDone={refresh} /> },
+  ];
   return (
-    <Panel icon={Scissors} title="Cutloss & diskon" testId="return-compensation-panel">
-      <div className="space-y-2">
-      <p className="text-[11px] text-[#6B6B73]">{pv.basis}</p>
-      {pv.cutloss.length > 0 && (
-        <table className="min-w-full text-xs" data-testid="cutloss-table">
-          <thead className="text-left text-[#6B6B73]"><tr>{["Produk", "Roll", "Cacat (yd)", "Qty kompensasi", "Harga neto", "Nilai", "Dicatat", "Potongan roll"].map((h) => <th key={h} className="py-1 pr-3">{h}</th>)}</tr></thead>
-          <tbody>{pv.cutloss.map((c) => (
-            <tr key={c.id} data-testid={`cutloss-row-${c.id}`}>
-              <td className="pr-3">{c.product_name}</td><td className="pr-3">{c.roll_id || "—"}</td><td className="pr-3">{c.defect_yard}</td>
-              <td className="pr-3">{c.qty} {c.unit_base}{c.converted ? " (konversi otomatis)" : ""}</td>
-              <td className="pr-3 tabular-nums">{rp(c.unit_price)}</td><td className="pr-3 font-semibold tabular-nums">{rp(c.amount)}</td><td>{c.recorded_by}</td>
-              <td className="pl-2"><CutlossSplitPanel ret={ret} c={c} onDone={refresh} /></td>
-            </tr>))}</tbody>
-        </table>
-      )}
-      {!terminal && !decided && canCurrent("sales_return", "record_cutloss") && <CutlossForm ret={ret} onDone={refresh} />}
-      {decided ? (
-        <div className="rounded-md bg-[#F4FAF6] p-2 text-xs space-y-1" data-testid="compensation-decided">
-          <p className="flex items-center gap-1 font-semibold"><BadgePercent size={12} /> Diputus Finance: {rp(comp.total)} · {comp.decided_by}</p>
-          {comp.lines.map((x, i) => <p key={i}>{x.kind === "cutloss" ? "Cutloss" : "Diskon"} · {x.product_name} · {x.qty} {x.unit} · {rp(x.amount)}</p>)}
-          <p className="text-[#6B6B73]">{comp.note}</p>
-          {!terminal && (
-            <div className="flex flex-wrap gap-2">
-              {photoOnly && canApprove && (
-                <div className="w-56"><KNSelect data-testid="compensation-payout" className="field text-xs" value={payout} onValueChange={setPayout} searchable={false}
-                  options={[{ value: "store_credit", label: "Jadi saldo" }, { value: "refund", label: "Refund tunai" }, { value: "", label: "Kurangi piutang SO asal" }]} /></div>)}
-              {photoOnly && canApprove && <button type="button" data-testid="compensation-settle-photo" onClick={settle} className="primary-button text-xs">Selesaikan diskon (tanpa barang kembali)</button>}
-              {canCurrent("sales_return", "decide_compensation") && <button type="button" data-testid="compensation-revoke" onClick={revoke} className="secondary-button text-xs"><Trash2 size={12} /> Batalkan keputusan</button>}
-            </div>
-          )}
-          {!terminal && !photoOnly && <p className="text-[#6B6B73]">Selesaikan lewat tombol "Selesaikan" → outcome Nego setelah QC.</p>}
-        </div>
-      ) : (!terminal && canCurrent("sales_return", "decide_compensation") && <DecideForm ret={ret} pv={pv} onDone={refresh} />)}
-      {msg && <p className="text-xs text-[#C62828]" data-testid="compensation-msg">{msg}</p>}
+    <Panel icon={Scissors} title="Potongan cacat dan diskon" testId="return-compensation-panel">
+      <div className="space-y-3 text-fs-13">
+        <p className="text-kn-text-2">{pv.basis}</p>
+        {pv.cutloss.length > 0 && <ResponsiveTable testId="cutloss-table" columns={KOLOM} rows={pv.cutloss} rowKey="id" rowTestId={(c) => `cutloss-row-${c.id}`} what="potongan" cardFields={6} />}
+        {!terminal && !decided && canCurrent("sales_return", "record_cutloss") && <CutlossForm ret={ret} onDone={refresh} />}
+        {decided ? (
+          <div className="space-y-2 rounded-md bg-kn-neutral-soft p-3" data-testid="compensation-decided">
+            <p><b>Diputus Finance: {rp(comp.total)}</b> <span className="text-kn-text-2">oleh {comp.decided_by}</span></p>
+            <ul>{comp.lines.map((x, i) => <li key={i}>{x.kind === "cutloss" ? "Potongan cacat" : "Diskon"} {x.product_name}, {formatQty(x.qty)} {x.unit}: {rp(x.amount)}</li>)}</ul>
+            <p className="text-kn-text-2">{comp.note}</p>
+            {!terminal && (
+              <div className="flex flex-wrap items-end gap-2">
+                {photoOnly && canApprove && (
+                  <label className="block w-56"><span className="field-label">Untuk pelanggan</span>
+                    <KNSelect data-testid="compensation-payout" className="field w-full" value={payout} onValueChange={setPayout} searchable={false}
+                      options={[{ value: "store_credit", label: "Jadi saldo" }, { value: "refund", label: "Refund tunai" }, { value: "", label: "Kurangi piutang pesanan asal" }]} /></label>)}
+                {photoOnly && canApprove && <Button jenis="utama" testId="compensation-settle-photo" onClick={settle}>Selesaikan diskon tanpa barang kembali</Button>}
+                {canCurrent("sales_return", "decide_compensation") && <Button testId="compensation-revoke" onClick={revoke}>Batalkan keputusan</Button>}
+              </div>
+            )}
+            {!terminal && !photoOnly && <p className="text-kn-text-2">Sesudah QC, tekan Selesaikan lalu pilih Nego.</p>}
+          </div>
+        ) : (!terminal && canCurrent("sales_return", "decide_compensation") && <DecideForm ret={ret} pv={pv} onDone={refresh} />)}
+        <ErrorNotice message={msg} testId="compensation-msg" />
       </div>
     </Panel>
   );

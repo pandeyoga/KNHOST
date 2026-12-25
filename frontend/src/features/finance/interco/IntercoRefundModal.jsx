@@ -7,6 +7,7 @@
  * arah keluar) · rekening PT penjual. Konfirmasi menyebut nominal dan kedua PT (`02` N5); satu niat = satu
  * Idempotency-Key (N4).
  */
+import ResponsiveTable from "../../../components/ResponsiveTable";
 import { useEffect, useMemo, useState } from "react";
 import { Undo2 } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
@@ -150,38 +151,19 @@ export default function IntercoRefundModal({ entities = [], presetPayerEntityId 
           </label>
         </div>
 
-        <div className="table-wrap">
-          <table className="data-table" data-testid="interco-refund-candidates">
-            <thead>
-              <tr>
-                <th className="w-10"><span className="sr-only">Pilih</span></th>
-                <th>Transaksi</th>
-                <th>Tanggal</th>
-                <th className="text-right">Sisa pengembalian dana</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading && <tr><td colSpan={4} className="py-6 text-center text-kn-text-2">Memuat transaksi…</td></tr>}
-              {!loading && candidates.length === 0 && (
-                <tr><td colSpan={4} className="py-6 text-center text-kn-text-2" data-testid="interco-refund-empty">
-                  {payer && payee ? "Tidak ada transaksi bersisa pengembalian dana untuk pasangan PT ini." : "Pilih kedua PT dulu."}
-                </td></tr>
-              )}
-              {!loading && candidates.map((d) => (
-                <tr key={d.id} data-testid={`interco-refund-row-${d.id}`}>
-                  <td>
-                    <input type="checkbox" checked={Boolean(picked[d.id])} aria-label={`Pilih ${d.number}`}
-                      onChange={() => setPicked((p) => ({ ...p, [d.id]: !p[d.id] }))}
-                      data-testid={`interco-refund-check-${d.id}`} />
-                  </td>
-                  <td className="font-semibold text-kn-text">{d.number}</td>
-                  <td>{fmtDate(d.doc_date)}</td>
-                  <td className="text-right tabular-nums">{formatCurrency(refundLeft(d))}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ResponsiveTable testId="interco-refund-candidates" what="transaksi" loading={loading} rows={candidates} rowTestId={(d) => `interco-refund-row-${d.id}`}
+          empty={<p className="py-6 text-center text-fs-14 text-kn-text-2" data-testid="interco-refund-empty">
+            {payer && payee ? "Tidak ada transaksi bersisa pengembalian dana untuk pasangan PT ini." : "Pilih kedua PT dulu."}</p>} columns={[
+          { key: "number", header: "Transaksi", render: (d) => (
+            <label className="flex min-h-11 items-center gap-2">
+              <input type="checkbox" className="h-5 w-5 shrink-0" checked={Boolean(picked[d.id])} aria-label={`Pilih ${d.number}`}
+                onChange={() => setPicked((x) => ({ ...x, [d.id]: !x[d.id] }))} data-testid={`interco-refund-check-${d.id}`} />
+              <b>{d.number}</b>
+            </label>
+          ) },
+          { key: "doc_date", header: "Tanggal", render: (d) => fmtDate(d.doc_date) },
+          { key: "sisa", header: "Sisa pengembalian dana", align: "right", mobile: "amount", render: (d) => formatCurrency(refundLeft(d)) },
+        ]} />
         <div className="flex items-center justify-between rounded-md bg-kn-neutral-soft px-3 py-2 text-fs-13">
           <span className="text-kn-text-2">Dibayar penuh per transaksi</span>
           <span className="text-kn-text">Total pengembalian dana <b className="tabular-nums" data-testid="interco-refund-total">{formatCurrency(total)}</b></span>

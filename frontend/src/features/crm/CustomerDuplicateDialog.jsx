@@ -45,7 +45,7 @@ export default function CustomerDuplicateDialog({ open, message, kembar = [], en
             </p>
             {entityId && k.entity_id && k.entity_id !== entityId && (
               <p data-testid={`customer-duplicate-xpt-${k.id}`} className="font-semibold text-kn-warning-text">
-                Toko ini sudah ada di {k.entity_name || "PT lain"}. Bila toko yang sama, minta Admin Sales memindahkan PT-nya — jangan buat catatan baru.
+                Toko ini sudah ada di {k.entity_name || "PT lain"}. Bila toko yang sama, minta Admin Sales memindahkan PT-nya. Jangan buat catatan baru.
               </p>
             )}
             <p className="text-fs-12 text-kn-text-2">Sama: {(k.sebab || []).map((s) => SEBAB[s] || s).join(", ")}</p>

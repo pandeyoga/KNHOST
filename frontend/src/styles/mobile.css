@@ -94,6 +94,8 @@
 .m-subpage-back { display: inline-flex; align-items: center; gap: 4px; min-height: 48px; border: 0; background: transparent; color: var(--kn-action); font-weight: 700; font-size: 14px; cursor: pointer; font-family: inherit; }
 .m-subpage-title { font-size: 16px; font-weight: 700; }
 .m-subpage-body { padding: 12px; }
+/* Jarak tepi subhalaman satu lapis saja: layar HP yang membawa jaraknya sendiri tidak ditambah lagi. */
+.m-subpage-body > .p-3 { padding: 0; }
 
 /* Bottom sheet (product detail / generic) */
 .m-sheet-wrap { position: fixed; inset: 0; z-index: 120; display: flex; align-items: flex-end; justify-content: center; }

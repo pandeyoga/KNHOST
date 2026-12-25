@@ -97,7 +97,7 @@ test("kartu golongan B: kepala, PT + batas berlaku, tabel Rencana, catatan jurna
   expect(txt(q("tanya-action-meta"))).not.toMatch(/WIB WIB/);
   const heads = [...q("tanya-card-plan").querySelectorAll("th")].map((th) => th.textContent);
   expect(heads).toEqual(["Hal", "Sekarang", "Sesudah"]);
-  expect(q("tanya-card-plan").querySelector("table").className).toContain("head-wrap");
+  expect(q("tanya-card-plan").querySelector("table").className).toContain("data-table");
   const sel = [...q("tanya-card-row-0").querySelectorAll("td")].map(txt);
   expect(sel).toEqual(["Sisa tagihan SO-1", "Rp 8.000.000", "Rp 3.000.000"]);
   expect(q("tanya-card-row-0").querySelector(".whitespace-nowrap").textContent).toBe("8.000.000");   // angka tak dipatah
@@ -109,7 +109,7 @@ test("kartu golongan B: kepala, PT + batas berlaku, tabel Rencana, catatan jurna
   const pill = q("tanya-action-pill");
   expect(pill.textContent).toBe("Menunggu");
   expect(pill.querySelector("svg")).not.toBeNull();
-  expect(pill.className).toContain("text-kn-warning-text");
+  expect(pill.className).toContain("tone-warning");
 });
 
 test("tombol setujui mati dengan alasan tertulis sampai alasan & ketik ulang benar; pop-up menyebut nominal dan PT", async () => {
@@ -183,10 +183,10 @@ test("golongan A tingkat rendah: tanpa isian alasan, tanpa pop-up nominal", asyn
 
 test.each([
   [{ status: "failed", error: "Data sudah berubah sejak kartu disiapkan. Minta asisten menyiapkannya lagi." },
-    "Gagal: Data sudah berubah sejak kartu disiapkan. Minta asisten menyiapkannya lagi.", "Gagal", "text-kn-danger-text"],
-  [{ status: "expired" }, "Kedaluwarsa", "Kedaluwarsa", "text-kn-neutral"],
-  [{ status: "superseded" }, "Diganti kartu yang lebih baru", "Diganti", "text-kn-neutral"],
-  [{ status: "dismissed" }, "Diabaikan", "Diabaikan", "text-kn-neutral"],
+    "Gagal: Data sudah berubah sejak kartu disiapkan. Minta asisten menyiapkannya lagi.", "Gagal", "tone-danger"],
+  [{ status: "expired" }, "Kedaluwarsa", "Kedaluwarsa", "tone-neutral"],
+  [{ status: "superseded" }, "Diganti kartu yang lebih baru", "Diganti", "tone-neutral"],
+  [{ status: "dismissed" }, "Diabaikan", "Diabaikan", "tone-neutral"],
 ])("hasil kartu %#: teks hasil, pil ikon + teks + warna, tanpa tombol", async (over, hasil, pil, warna) => {
   mockFetch.mockResolvedValue(KARTU(over));
   await mount(<TanyaActionCard proposalId="aiact_9" />);

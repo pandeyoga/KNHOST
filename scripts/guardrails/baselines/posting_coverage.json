@@ -152,7 +152,7 @@
    "alasan": "klaim makloon"
   },
   {
-   "lokasi": "services/makloon_loss_service.py:_execute",
+   "lokasi": "services/makloon_loss_service.py:_habiskan",
    "fungsi_gl": "post_makloon_material_loss",
    "jumlah": 1,
    "pemilik": "belum ada",

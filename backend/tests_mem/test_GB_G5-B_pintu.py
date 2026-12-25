@@ -162,7 +162,7 @@ class Mati(BaseException):
 @pytest.mark.parametrize("cara", ["antrean", "jumlah", "roll"])
 async def test_server_mati_di_tengah_pengisian_tidak_memegang_dua_kali(klien, db, h, siap, tanpa_qc, monkeypatch, titik, cara):
     """A 300: 100 sudah dipegang, 200 baru tiba, lalu server mati saat 200 itu diisikan."""
-    from services import alokasi_pesanan as ap, atomic_claim as saga, backorder_service as bo, niat
+    from services import alokasi_pesanan as ap, atomic_claim as saga, backorder_service as bo, niat, pegangan
     monkeypatch.setattr(saga, "JEDA_TUNGGU", ())
     batas = niat.batas_basi   # umur kuncinya dianggap sudah lewat
     monkeypatch.setattr(niat, "batas_basi", lambda menit=0: batas(menit) if menit else _tua(now_iso(), -1))
@@ -183,7 +183,7 @@ async def test_server_mati_di_tengah_pengisian_tidak_memegang_dua_kali(klien, db
         if titik == "sesudah":
             await asli(saring, ubah, **lain)
         raise Mati
-    with monkeypatch.context() as m, pytest.raises(Mati):
+    with monkeypatch.context() as m, pytest.raises(Mati), pegangan.lingkup():   # satu proses: pegangannya ikut mati
         m.setattr(ap, "simpan_pesanan", mati)
         if cara == "antrean":
             await bo.auto_fulfill_backorders(siap["pid"], KSC)

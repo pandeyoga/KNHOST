@@ -1,7 +1,8 @@
+import ResponsiveTable from "../../components/ResponsiveTable";
 import { apiErrorText } from "../../utils/apiError";
 import { useRef, useState } from "react";
 import axios, { API } from "../../services/apiClient";
-import { ReceiptText, CheckCircle2, XCircle, Send, Printer, Pencil, RotateCcw, Paperclip, Trash2, HandCoins, Undo2 } from "lucide-react";
+import { CheckCircle2, XCircle, Send, Printer, Pencil, RotateCcw, Paperclip, Trash2, HandCoins, Undo2 } from "lucide-react";
 import { formatCurrency, formatDate } from "../../utils/formatters";
 import ConfirmModal from "../../components/ConfirmModal";
 import { STL_STATUS, StatusPill, fmtDate, printSettlement } from "./pettyCashShared";
@@ -17,6 +18,7 @@ import MediaLightbox from "../../components/MediaLightbox";
 import { formatPeriodId } from "../../components/KNMonthPicker";
 import { entityShortById } from "../../utils/entityLabel";
 import SettlementCashModal from "./SettlementCashModal";   // PK-24 — pop-up kas: bayar reimburse / terima sisa
+import Button, { IconButton } from "../../components/Button";
 
 /**
  * SettlementDetail — rincian Laporan Pertanggungjawaban (LPJ) + aksi + cetak.
@@ -143,25 +145,24 @@ export default function SettlementDetail({ stl, currentUser, entities, catLabels
 
   return (
     <div data-testid="stl-detail" className="grid gap-4">
-      <section className="section-card">
-        <div className="section-head">
-          <div className="flex items-center gap-2 min-w-0">
-            <ReceiptText size={15} className="text-kn-action" />
-            <h2 data-testid="stl-detail-number">{stl.number}</h2>
+      <section>
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 border-b border-kn-divider pb-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <h2 className="text-fs-18 font-bold" data-testid="stl-detail-number">{stl.number}</h2>
             <StatusPill status={stl.status} map={STL_STATUS} testId="stl-detail-status" />
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <button data-testid="stl-print" className="btn-secondary btn-sm whitespace-nowrap" onClick={() => printSettlement(stl, entityName, catLabels)}><Printer size={13} /> Cetak LPJ</button>
-            {canEdit && <button data-testid="stl-edit-btn" className="btn-secondary btn-sm whitespace-nowrap" onClick={() => onEdit(stl, { resubmit: false })} disabled={busy}><Pencil size={13} /> Ubah</button>}
-            {canSubmit && <button data-testid="stl-submit-btn" className="btn-primary btn-sm whitespace-nowrap" onClick={() => act("submit", {}, `${stl.number} diajukan.`)} disabled={busy}><Send size={13} /> Ajukan</button>}
-            {canApprove && <button data-testid="stl-approve-btn" className="btn-primary btn-sm whitespace-nowrap" onClick={approve} disabled={busy}><CheckCircle2 size={13} /> Setujui & Posting GL</button>}
-            {canReject && <button data-testid="stl-reject-btn" className="btn-danger btn-sm whitespace-nowrap" onClick={() => setReject(true)} disabled={busy}><XCircle size={13} /> Tolak</button>}
-            {canReopen && <button data-testid="stl-reopen-btn" className="btn-primary btn-sm whitespace-nowrap" onClick={reopen} disabled={busy}><RotateCcw size={13} /> Perbaiki & Ajukan Lagi</button>}
+            <Button kecil icon={Printer} testId="stl-print" onClick={() => printSettlement(stl, entityName, catLabels)}>Cetak LPJ</Button>
+            {canEdit && <Button kecil icon={Pencil} testId="stl-edit-btn" onClick={() => onEdit(stl, { resubmit: false })} disabled={busy}>Ubah</Button>}
+            {canSubmit && <Button jenis="utama" kecil icon={Send} testId="stl-submit-btn" onClick={() => act("submit", {}, `${stl.number} diajukan.`)} disabled={busy}>Ajukan</Button>}
+            {canApprove && <Button jenis="utama" kecil icon={CheckCircle2} testId="stl-approve-btn" onClick={approve} disabled={busy}>Setujui & Posting GL</Button>}
+            {canReject && <Button jenis="bahaya" kecil icon={XCircle} testId="stl-reject-btn" onClick={() => setReject(true)} disabled={busy}>Tolak</Button>}
+            {canReopen && <Button jenis="utama" kecil icon={RotateCcw} testId="stl-reopen-btn" onClick={reopen} disabled={busy}>Perbaiki & Ajukan Lagi</Button>}
           </div>
         </div>
-        {err && <div className="notice-bar danger mx-3 mb-3" data-testid="stl-detail-error"><span>{err}</span><button onClick={() => setErr("")}>×</button></div>}
+        {err && <div className="notice-bar danger mt-2" data-testid="stl-detail-error"><span>{err}</span><button onClick={() => setErr("")}>×</button></div>}
 
-        <div className="section-body grid gap-4">
+        <div className="grid gap-4 pt-3">
           <JournalStatusBar doc={stl} testId="stl-journal" />
           {/* PK-39 (K-12) — peringatan anggaran dari ajukan/setujui (tersimpan di LPJ); mode tolak → galat di atas. */}
           <BudgetCheckNotice check={stl.budget_check} testId="stl-budget-check" />
@@ -178,8 +179,7 @@ export default function SettlementDetail({ stl, currentUser, entities, catLabels
                 {!canPay && " Penerimaannya dicatat pemegang izin bayar kas kecil."}
               </span>
               {canPay && (
-                <button data-testid="stl-return-btn" className="btn-primary btn-sm whitespace-nowrap" disabled={busy}
-                  onClick={() => setKas("return")}><Undo2 size={13} /> Terima Pengembalian Sisa {rupiahText(sr.amount)}</button>
+                <Button jenis="utama" kecil icon={Undo2} testId="stl-return-btn" disabled={busy} onClick={() => setKas("return")}>Terima Pengembalian Sisa {rupiahText(sr.amount)}</Button>
               )}
             </div>
           )}
@@ -190,8 +190,7 @@ export default function SettlementDetail({ stl, currentUser, entities, catLabels
                 {!canPay && " Pembayarannya oleh pemegang izin bayar kas kecil."}
               </span>
               {canPay && (
-                <button data-testid="stl-pay-reimburse-btn" className="btn-primary btn-sm whitespace-nowrap" disabled={busy}
-                  onClick={() => setKas("reimburse")}><HandCoins size={13} /> Bayar Reimburse {rupiahText(hr.amount)}</button>
+                <Button jenis="utama" kecil icon={HandCoins} testId="stl-pay-reimburse-btn" disabled={busy} onClick={() => setKas("reimburse")}>Bayar Reimburse {rupiahText(hr.amount)}</Button>
               )}
             </div>
           )}
@@ -210,23 +209,12 @@ export default function SettlementDetail({ stl, currentUser, entities, catLabels
           </div>
 
           <div>
-            <div className="table-wrap">
-              <table className="data-table" data-testid="stl-detail-lines">
-                <thead>
-                  <tr><th>Tanggal</th><th>Uraian</th><th>Kategori</th><th className="text-right">Nominal</th></tr>
-                </thead>
-                <tbody>
-                  {(stl.expense_lines || []).map((l, i) => (
-                    <tr key={i} data-testid={`stl-detail-line-${i}`}>
-                      <td className="whitespace-nowrap">{fmtDate(l.date)}</td>
-                      <td>{l.description || "—"}</td>
-                      <td>{catLabels[l.category] || l.category}</td>
-                      <td className="text-right tabular-nums font-semibold">{formatCurrency(l.amount)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ResponsiveTable testId="stl-detail-lines" rowKey={(l, i) => i} what="belanja" rows={stl.expense_lines || []} rowTestId={(l, i) => `stl-detail-line-${i}`} columns={[
+              { key: "date", header: "Tanggal", mobile: "subtitle", render: (l) => fmtDate(l.date) },
+              { key: "description", header: "Uraian", mobile: "title", wrap: true, render: (l) => l.description || "—" },
+              { key: "category", header: "Kategori", render: (l) => catLabels[l.category] || l.category },
+              { key: "amount", header: "Nominal", align: "right", mobile: "amount", render: (l) => formatCurrency(l.amount) },
+            ]} />
             {/* Ringkasan di LUAR wadah gulir (P-05): tetap terbaca di HP walau tabel digeser. */}
             <div className="mt-2 rounded-md border border-kn-divider bg-kn-neutral-soft px-3 py-2 grid gap-1">
               <RowLine k="Total Pengeluaran" v={formatCurrency(stl.total_pengeluaran)} testId="stl-detail-total" />
@@ -243,8 +231,7 @@ export default function SettlementDetail({ stl, currentUser, entities, catLabels
                 <>
                   <input ref={fileRef} type="file" accept="image/*,application/pdf" className="hidden" data-testid="stl-attach-input"
                     onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ""; }} />
-                  <button type="button" data-testid="stl-attach-btn" className="btn-secondary btn-sm whitespace-nowrap" disabled={busy}
-                    onClick={() => fileRef.current?.click()}><Paperclip size={13} /> Unggah Bukti</button>
+                  <Button kecil icon={Paperclip} testId="stl-attach-btn" disabled={busy} onClick={() => fileRef.current?.click()}>Unggah Bukti</Button>
                 </>
               )}
             </div>
@@ -262,8 +249,7 @@ export default function SettlementDetail({ stl, currentUser, entities, catLabels
                       <span className="block truncate text-fs-12 text-kn-text-2">{ukuran(a.size)} · {a.uploaded_by || "—"} · {formatDate(a.uploaded_at)}</span>
                     </span>
                     {canAttach && (
-                      <button type="button" className="icon-button" aria-label={`Hapus lampiran ${a.filename}`} disabled={busy}
-                        data-testid={`stl-att-delete-${a.id}`} onClick={() => removeAtt(a)}><Trash2 size={14} /></button>
+                      <IconButton icon={Trash2} label={`Hapus lampiran ${a.filename}`} disabled={busy} testId={`stl-att-delete-${a.id}`} onClick={() => removeAtt(a)} />
                     )}
                   </li>
                 ))}

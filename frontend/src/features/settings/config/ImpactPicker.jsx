@@ -13,15 +13,27 @@
  *   5. setelah dijalankan, sistem MEMBUKTIKAN dokumen tak tercentang tidak berubah
  */
 import { useState } from "react";
-import MoneyInput from "@/components/MoneyInput";
-import {
-  Search, ListChecks, AlertTriangle, ShieldCheck, FileWarning, Check, RefreshCw,
-} from "lucide-react";
+import Button from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
-import { configApi, errMsg, idNum } from "./configApi";
+import MoneyInput from "../../../components/MoneyInput";
 import ProductSelect from "../../../components/ProductSelect";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import StatusBadge from "../../../components/StatusBadge";
+import { configApi, errMsg, idNum } from "./configApi";
 
 const rp = (v) => `Rp ${idNum(v, 0)}`;
+const beda = (v) => `${v >= 0 ? "+" : ""}${rp(v)}`;
+const warna = (v) => (v >= 0 ? "text-kn-success-text" : "text-kn-danger-text");
+
+/** Satu langkah bernomor. */
+function Langkah({ no, judul, children, testId }) {
+  return (
+    <section className="space-y-3 border-t border-kn-divider pt-4 first:border-0 first:pt-0" data-testid={testId}>
+      <h3 className="text-fs-16 font-semibold">{no}. {judul}</h3>
+      {children}
+    </section>
+  );
+}
 
 export default function ImpactPicker({ selectedEntity, canApply }) {
   const [product, setProduct] = useState(null);
@@ -71,209 +83,111 @@ export default function ImpactPicker({ selectedEntity, canApply }) {
     setPicked((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
   return (
-    <div className="cfg-impact-tool" data-testid="cfg-impact-tool">
-      <div className="cfg-impact-intro">
-        <ListChecks size={18} />
-        <div>
-          <h3>Koreksi Harga Master — dengan Daftar Dampak</h3>
-          <p>
-            Harga master diperbaiki <b>tanpa</b> menyeret semua dokumen. Sistem menunjukkan
-            dokumen mana saja yang bisa terpengaruh, lalu <b>Anda yang mencentang</b> mana yang
-            ikut dikoreksi. Dokumen yang tidak dicentang dijamin tidak berubah.
-          </p>
-        </div>
-      </div>
-
+    <div className="space-y-4 text-fs-14" data-testid="cfg-impact-tool">
       <ErrorNotice message={err} onRetry={plan ? loadPlan : undefined} onDismiss={() => setErr("")} />
 
-      <div className="cfg-impact-form">
-        <label className="cfg-impact-field cfg-impact-field-wide">
-          <span>Produk</span>
-          <ProductSelect value={productId} label="Pilih produk…" triggerTestId="cfg-impact-product"
-            onSelect={(p) => { setProduct(p); setPlan(null); setResult(null); }} />
-        </label>
-        <label className="cfg-impact-field">
-          <span>Harga sekarang</span>
-          <input className="form-input" readOnly value={product ? rp(product.price) : "—"}
-            data-testid="cfg-impact-current-price" />
-        </label>
-        <label className="cfg-impact-field">
-          <span>Harga yang benar</span>
-          <MoneyInput className="form-input" value={newPrice}
-            onChange={(v) => { setNewPrice(v); setPlan(null); setResult(null); }}
-            placeholder="mis. 120000" testId="cfg-impact-new-price" />
-        </label>
-        <button className="btn-primary" disabled={!productId || !Number(newPrice) || busy}
-          onClick={loadPlan} data-testid="cfg-impact-check">
-          <Search size={14} /> {busy ? "Menghitung…" : "Lihat Daftar Dampak"}
-        </button>
-      </div>
-
-      {plan ? (
-        <>
-          <div className="cfg-impact-summary" data-testid="cfg-impact-summary">
-            <div>
-              <span>Perubahan harga</span>
-              <b>{rp(plan.price_now)} → {rp(plan.price_new)}</b>
-              <em className={plan.price_delta >= 0 ? "up" : "down"}>
-                {plan.price_delta >= 0 ? "+" : ""}{rp(plan.price_delta)} ({idNum(plan.price_delta_pct)}%)
-              </em>
-            </div>
-            <div>
-              <span>Dokumen bisa dikoreksi</span>
-              <b>{plan.summary.editable_count}</b>
-              <em>total dampak {rp(plan.summary.editable_delta_total)}</em>
-            </div>
-            <div>
-              <span>Perlu Nota Kredit/Debit</span>
-              <b>{plan.summary.locked_count}</b>
-              <em>faktur sudah terbit</em>
-            </div>
-            <div className="cfg-impact-picked">
-              <span>Anda centang</span>
-              <b data-testid="cfg-impact-picked-count">{picked.length}</b>
-              <em>dampak {rp(pickedDelta)}</em>
-            </div>
-          </div>
-
-          <p className="cfg-policy-note" data-testid="cfg-impact-policy">
-            <ShieldCheck size={13} /> {plan.policy}
+      <Langkah no={1} judul="Pilih barang dan harga yang benar" testId="cfg-impact-langkah-1">
+        <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[minmax(0,2fr)_1fr_1fr_auto]">
+          <label className="block">
+            <span className="field-label">Barang</span>
+            <ProductSelect value={productId} label="Pilih barang" triggerTestId="cfg-impact-product"
+              onSelect={(p) => { setProduct(p); setPlan(null); setResult(null); }} />
+          </label>
+          <label className="block">
+            <span className="field-label">Harga sekarang</span>
+            <input className="field w-full" readOnly value={product ? rp(product.price) : "—"} data-testid="cfg-impact-current-price" />
+          </label>
+          <label className="block">
+            <span className="field-label">Harga yang benar</span>
+            <MoneyInput className="field w-full" value={newPrice} onChange={(v) => { setNewPrice(v); setPlan(null); setResult(null); }}
+              placeholder="mis. 120.000" testId="cfg-impact-new-price" />
+          </label>
+          <Button jenis={plan ? "biasa" : "utama"} sibuk={busy && !plan} disabled={!productId || !Number(newPrice) || busy} testId="cfg-impact-check" onClick={loadPlan}>
+            Lihat dokumen yang terdampak
+          </Button>
+        </div>
+        {plan && (
+          <p data-testid="cfg-impact-summary">
+            Harga {rp(plan.price_now)} menjadi <b>{rp(plan.price_new)}</b>, <span className={warna(plan.price_delta)}>{beda(plan.price_delta)} ({idNum(plan.price_delta_pct)}%)</span>.
+            {" "}Bisa dikoreksi {plan.summary.editable_count} dokumen, total dampak {rp(plan.summary.editable_delta_total)}. Perlu Nota Kredit atau Debit {plan.summary.locked_count} dokumen.
           </p>
+        )}
+      </Langkah>
 
-          <div className="cfg-impact-toolbar">
-            <button className="btn-secondary btn-sm" onClick={() => setPicked(editable.map((d) => d.doc_id))}
-              data-testid="cfg-impact-select-all">Centang semua</button>
-            <button className="btn-secondary btn-sm" onClick={() => setPicked([])}
-              data-testid="cfg-impact-clear">Kosongkan</button>
-            <button className="btn-secondary btn-sm" onClick={() => setPicked(plan.default_selected || [])}
-              data-testid="cfg-impact-default">Kembali ke default</button>
-          </div>
-
-          {editable.length === 0 ? (
-            <p className="cfg-empty" data-testid="cfg-impact-empty">
-              Tidak ada dokumen terbuka yang memakai harga produk ini. Koreksi harga master
-              aman dilakukan tanpa efek samping.
-            </p>
-          ) : (
-            <table className="data-table cfg-impact-table" data-testid="cfg-impact-table">
-              <thead>
-                <tr>
-                  <th style={{ width: 40 }}>Ikut?</th>
-                  <th>Dokumen</th><th>Pelanggan</th><th>Status</th>
-                  <th className="cfg-right">Total sekarang</th>
-                  <th className="cfg-right">Total setelah</th>
-                  <th className="cfg-right">Selisih</th>
-                </tr>
-              </thead>
-              <tbody>
-                {editable.map((d) => (
-                  <tr key={d.doc_id} className={picked.includes(d.doc_id) ? "cfg-row-picked" : ""}
-                    data-testid={`cfg-impact-row-${d.doc_id}`}>
-                    <td>
-                      <input type="checkbox" checked={picked.includes(d.doc_id)}
-                        onChange={() => toggle(d.doc_id)}
-                        data-testid={`cfg-impact-check-${d.doc_id}`}
-                        aria-label={`Ikut koreksi ${d.doc_number}`} />
-                    </td>
-                    <td>
-                      <b>{d.doc_number}</b>
-                      <div className="cfg-impact-lines">
-                        {d.lines.map((l, i) => (
-                          <span key={i}>
-                            {idNum(l.quantity)} {l.unit} · {rp(l.price_now)} → {rp(l.price_new)}
-                          </span>
-                        ))}
-                      </div>
-                    </td>
-                    <td>{d.customer_name || "—"}</td>
-                    <td><span className="badge-muted">{d.status}</span></td>
-                    <td className="tabular-nums cfg-right">{rp(d.total_now)}</td>
-                    <td className="tabular-nums cfg-right">{rp(d.total_new)}</td>
-                    <td className={`tabular-nums cfg-right ${d.delta >= 0 ? "up" : "down"}`}>
-                      {d.delta >= 0 ? "+" : ""}{rp(d.delta)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      {plan && (
+        <Langkah no={2} judul="Pilih dokumen yang ikut dikoreksi" testId="cfg-impact-langkah-2">
+          <p className="text-kn-text-2" data-testid="cfg-impact-policy">{plan.policy}</p>
+          {editable.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="mr-auto">Dipilih <b data-testid="cfg-impact-picked-count">{picked.length}</b> dokumen, dampak {rp(pickedDelta)}</span>
+              <Button kecil testId="cfg-impact-select-all" onClick={() => setPicked(editable.map((d) => d.doc_id))}>Pilih semua</Button>
+              <Button kecil testId="cfg-impact-clear" onClick={() => setPicked([])}>Kosongkan</Button>
+              <Button kecil testId="cfg-impact-default" onClick={() => setPicked(plan.default_selected || [])}>Kembali ke pilihan awal</Button>
+            </div>
           )}
+          <ResponsiveTable testId="cfg-impact-table" rowKey="doc_id" what="dokumen" rows={editable} rowTestId={(d) => `cfg-impact-row-${d.doc_id}`}
+            empty={<p className="py-6 text-center text-kn-text-2" data-testid="cfg-impact-empty">Tidak ada dokumen terbuka yang memakai harga barang ini. Harga bisa dikoreksi tanpa mengubah dokumen apa pun.</p>}
+            columns={[
+              { key: "doc_number", header: "Dokumen", render: (d) => (
+                <label className="flex min-h-11 items-center gap-2">
+                  <input type="checkbox" className="h-5 w-5 shrink-0" checked={picked.includes(d.doc_id)} onChange={() => toggle(d.doc_id)}
+                    data-testid={`cfg-impact-check-${d.doc_id}`} aria-label={`Ikut koreksi ${d.doc_number}`} />
+                  <b>{d.doc_number}</b>
+                </label>
+              ) },
+              { key: "customer_name", header: "Pelanggan", mobile: "subtitle", wrap: true, render: (d) => d.customer_name || "—" },
+              { key: "lines", header: "Baris", mobileWrap: true, render: (d) => d.lines.map((l, i) => (
+                <span key={i} className="block tabular-nums">{idNum(l.quantity)} {l.unit}, {rp(l.price_now)} menjadi {rp(l.price_new)}</span>
+              )) },
+              { key: "status", header: "Status", mobile: "badge", render: (d) => <StatusBadge status={d.status} domain="order" /> },
+              { key: "total_now", header: "Total sekarang", align: "right", render: (d) => rp(d.total_now) },
+              { key: "total_new", header: "Total setelah", align: "right", render: (d) => rp(d.total_new) },
+              { key: "delta", header: "Selisih", align: "right", mobile: "amount", render: (d) => <span className={warna(d.delta)}>{beda(d.delta)}</span> },
+            ]} />
 
-          {locked.length > 0 ? (
-            <div className="cfg-locked-box" data-testid="cfg-impact-locked">
-              <h4><FileWarning size={14} /> Tidak bisa dikoreksi otomatis ({locked.length})</h4>
-              <p className="cfg-hint-sm">
-                Angka pada dokumen yang sudah terbit tidak pernah diubah. Koreksinya lewat
-                Nota Kredit/Debit agar jejak akuntansi tetap utuh.
-              </p>
-              <ul>
-                {locked.map((d) => (
-                  <li key={d.doc_id} data-testid={`cfg-impact-locked-${d.doc_id}`}>
-                    <b>{d.doc_number}</b> — {d.lock_reason} (dampak {rp(d.delta)})
-                  </li>
-                ))}
+          {locked.length > 0 && (
+            <div data-testid="cfg-impact-locked">
+              <h4 className="font-semibold">Tidak bisa dikoreksi di sini ({locked.length})</h4>
+              <p className="text-kn-text-2">Angka dokumen yang sudah terbit tidak diubah. Koreksinya lewat Nota Kredit atau Debit.</p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                {locked.map((d) => <li key={d.doc_id} data-testid={`cfg-impact-locked-${d.doc_id}`}><b>{d.doc_number}</b>, {d.lock_reason} (dampak {rp(d.delta)})</li>)}
               </ul>
             </div>
-          ) : null}
+          )}
+        </Langkah>
+      )}
 
+      {plan && (
+        <Langkah no={3} judul="Tulis alasan dan terapkan" testId="cfg-impact-langkah-3">
           {canApply ? (
-            <div className="cfg-impact-apply">
-              <input className="form-input cfg-input-wide" value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                placeholder="Alasan koreksi (WAJIB) — mis. salah input harga produk"
-                data-testid="cfg-impact-reason" />
-              <button className="btn-primary" disabled={busy || !reason.trim()}
-                onClick={apply} data-testid="cfg-impact-apply">
-                <Check size={14} />
-                {busy ? "Menerapkan…" : `Terapkan ke ${picked.length} dokumen tercentang`}
-              </button>
-              {!reason.trim() ? (
-                <p className="cfg-hint-sm">
-                  <AlertTriangle size={12} /> Alasan wajib diisi supaya perubahan bisa dipertanggungjawabkan.
-                </p>
-              ) : null}
+            <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+              <label className="block">
+                <span className="field-label">Alasan koreksi, wajib diisi</span>
+                <input className="field w-full" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="mis. salah input harga barang" data-testid="cfg-impact-reason" />
+              </label>
+              <Button jenis="utama" sibuk={busy} disabled={!reason.trim()} testId="cfg-impact-apply" onClick={apply}>
+                {picked.length ? `Terapkan harga dan koreksi ${picked.length} dokumen` : "Terapkan harga tanpa mengubah dokumen"}
+              </Button>
             </div>
           ) : (
-            <p className="cfg-readonly" data-testid="cfg-impact-readonly">
-              Menerapkan koreksi butuh izin ubah master produk — Anda hanya dapat melihat daftar dampaknya.
-            </p>
+            <p className="text-kn-text-2" data-testid="cfg-impact-readonly">Menerapkan koreksi butuh izin mengubah produk. Anda hanya bisa melihat dokumen yang terdampak.</p>
           )}
-        </>
-      ) : null}
+        </Langkah>
+      )}
 
-      {result ? (
-        <div className={`cfg-impact-result ${result.untouched_verified ? "ok" : "bad"}`}
-          data-testid="cfg-impact-result">
-          <h4>
-            {result.untouched_verified ? <ShieldCheck size={15} /> : <AlertTriangle size={15} />}
-            Hasil koreksi harga
-          </h4>
-          <ul>
-            <li>Harga master: <b>{rp(result.price_before)} → {rp(result.price_after)}</b></li>
-            <li>
-              Dokumen diubah: <b>{result.changed_documents.length}</b>
-              {result.changed_documents.map((c) => (
-                <span key={c.doc_id} className="cfg-chip">
-                  {c.doc_number}: {rp(c.total_before)} → {rp(c.total_after)}
-                </span>
-              ))}
-            </li>
-            <li data-testid="cfg-impact-verified">
-              Dokumen lain: <b>{result.untouched_documents.length}</b> —{" "}
-              {result.untouched_verified
-                ? "terbukti TIDAK berubah sama sekali (sidik jari dokumen identik)."
-                : `PERINGATAN: ${result.violations.join(", ")} ternyata berubah.`}
-            </li>
-            {result.needs_credit_note.length ? (
-              <li>
-                Perlu Nota Kredit/Debit: <b>{result.needs_credit_note.length}</b> dokumen
-              </li>
-            ) : null}
-          </ul>
-          <button className="cfg-link-btn" onClick={loadPlan} data-testid="cfg-impact-refresh">
-            <RefreshCw size={12} /> Muat ulang daftar dampak
-          </button>
+      {result && (
+        <div className={`notice-bar ${result.untouched_verified ? "success" : "warning"} !block space-y-1`} role="status" data-testid="cfg-impact-result">
+          <h4 className="font-semibold">Hasil koreksi harga</h4>
+          <p>Harga {rp(result.price_before)} menjadi <b>{rp(result.price_after)}</b></p>
+          <p>Dokumen diubah <b>{result.changed_documents.length}</b></p>
+          {result.changed_documents.map((c) => <p key={c.doc_id} className="pl-4">{c.doc_number}, {rp(c.total_before)} menjadi {rp(c.total_after)}</p>)}
+          <p data-testid="cfg-impact-verified">
+            Dokumen lain <b>{result.untouched_documents.length}</b>, {result.untouched_verified ? "sudah diperiksa dan tidak berubah." : `perhatian: ${result.violations.join(", ")} ternyata berubah.`}
+          </p>
+          {result.needs_credit_note.length > 0 && <p>Perlu Nota Kredit atau Debit <b>{result.needs_credit_note.length}</b> dokumen</p>}
+          <Button kecil jenis="teks" testId="cfg-impact-refresh" onClick={loadPlan}>Muat ulang daftar</Button>
         </div>
-      ) : null}
+      )}
     </div>
   );
 }

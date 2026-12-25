@@ -595,6 +595,9 @@ async def list_templates(search: str = "", *, actor, manage=False, offset=0, lim
         prices = [float(v.get('price') or 0) for v in variants]
         out['price_min'] = min(prices) if prices else out.get('base_price', 0)
         out['price_max'] = max(prices) if prices else out.get('base_price', 0)
+        # Satuan harga di daftar induk: hanya bila semua varian bersatuan sama (selain itu rentangnya tidak sebanding).
+        satuan = {v.get('base_unit') or '' for v in variants} or {out.get('base_unit') or ''}
+        out['price_unit'] = satuan.pop() if len(satuan) == 1 else ''
         cover = next((v for v in variants if any(m.get('status') == 'approved' for m in v.get('media', []))), None)
         out['cover_product'] = cover or next((v for v in variants if v.get('image')), None)
         out['media_count'] = sum(len(v.get('media', [])) for v in variants)

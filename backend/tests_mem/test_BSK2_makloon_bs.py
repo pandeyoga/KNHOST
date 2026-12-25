@@ -177,7 +177,7 @@ async def test_BSK2_U8_ulang_terima(klien, kepala_admin, db, rantai, monkeypatch
     assert prog["bs_nilai_nol"] is True and prog.get("consumed") and not prog.get("lots")
     await _global_nol(False)   # pengaturan diubah di sela
     try:
-        await saga.release("makloon_orders", mko)   # admin melepas kunci (Pengaturan › Kunci Saga)
+        await saga.release("makloon_orders", mko, (await db.makloon_orders.find_one({"id": mko}))["saga_lock"]["token"])   # admin melepas kunci (Pengaturan › Kunci Saga)
         s = await _terima(db, mko, ROLL_U1)
     finally:
         await _global_nol(True)

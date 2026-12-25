@@ -857,6 +857,7 @@ async def _ajukan(order: Dict[str, Any], body: Dict[str, Any], actor: Dict[str, 
     }, alasan["code"], alasan["label"], bool(alasan.get("affects_master")), actor, note, body.get("attachments"))
     amd.update(isi)
     await db[amd_svc.AMD_COLL].insert_one(dict(amd))
+    amd_svc.pegang_penerapan(amd)
     if not p["requires_approval"]:
         return await amd_svc.jalankan(amd, actor, auto=True)
     await _mengalah(amd)

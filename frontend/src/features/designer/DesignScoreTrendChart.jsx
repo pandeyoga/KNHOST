@@ -8,15 +8,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
-import { Palette } from "lucide-react";
 import ErrorNotice from "../../components/ErrorNotice";
 import KNSelect from "../../components/KNSelect";
 import { errMsg } from "../rnd/rndMeta";
 import { designerKpiTrend } from "./designerApi";
 import { actorLabel } from "../../utils/actorLabel";   // audit UI 24 Okt — akun teknis tidak tampil mentah
-
-const PALETTE = ["#0058CC", "#1B7F4B", "#B8860B", "#C0392B",
-  "#7E57C2", "#0097A7", "#EF6C00", "#5D4037"];
+import { Kotak } from "../../components/Kotak";
+import { WARNA_DERET } from "./designerMeta";
 
 const MONTH_OPTIONS = [
   { value: "3", label: "3 bulan terakhir" },
@@ -60,21 +58,14 @@ export default function DesignScoreTrendChart({ params = {}, accMin = 1.5, testI
   const hasData = series.some((s) => (s.points || []).some((p) => p.score !== null));
 
   return (
-    <section className="section-card" data-testid={testId}>
-      <div className="section-head">
-        <div className="flex items-center gap-2">
-          <Palette size={16} className="text-kn-action" />
-          <h2>Tren nilai desain per bulan</h2>
-        </div>
-        <KNSelect data-testid={`${testId}-months`} value={months}
-          onValueChange={setMonths} options={MONTH_OPTIONS} className="field !w-[170px]" />
-      </div>
-      <div className="section-body">
+    <Kotak judul="Tren nilai desain per bulan" testId={testId} kanan={(
+      <KNSelect data-testid={`${testId}-months`} value={months} aria-label="Rentang bulan"
+        onValueChange={setMonths} options={MONTH_OPTIONS} className="field !w-[170px]" />)}>
         <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")}
           testId={`${testId}-error`} />
         <p className="mb-1 text-fs-12 text-kn-text-2" data-testid={`${testId}-note`}>
-          Rata-rata nilai versi desain (0–2) yang dinilai penilai pada bulan itu. Garis putus = ambang ACC ({fmt(accMin)}).
-          {" "}Titik kosong = tidak ada versi yang dinilai.
+          Rata-rata nilai versi desain (0–2) yang dinilai penilai pada bulan itu. Garis putus-putus adalah batas ACC ({fmt(accMin)}).
+          {" "}Titik kosong berarti tidak ada versi yang dinilai.
         </p>
 
         {loading && !data ? (
@@ -91,20 +82,20 @@ export default function DesignScoreTrendChart({ params = {}, accMin = 1.5, testI
           <div style={{ width: "100%", height: 340 }} data-testid={`${testId}-chart`}>
             <ResponsiveContainer>
               <LineChart data={rows} margin={{ top: 8, right: 16, left: -8, bottom: 4 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#EEF0F3" vertical={false} />
-                <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#6B6B73" }}
-                  axisLine={{ stroke: "#E1E4EA" }} tickLine={false} />
-                <YAxis domain={[0, 2]} ticks={[0, 0.5, 1, 1.5, 2]} tick={{ fontSize: 11, fill: "#6B6B73" }}
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--kn-divider)" vertical={false} />
+                <XAxis dataKey="month" tick={{ fontSize: 11, fill: "var(--kn-text-2)" }}
+                  axisLine={{ stroke: "var(--kn-divider)" }} tickLine={false} />
+                <YAxis domain={[0, 2]} ticks={[0, 0.5, 1, 1.5, 2]} tick={{ fontSize: 11, fill: "var(--kn-text-2)" }}
                   axisLine={false} tickLine={false} width={38} tickFormatter={fmt} />
-                <ReferenceLine y={accMin} stroke="#1B7F4B" strokeDasharray="4 4"
-                  label={{ value: "ACC", fontSize: 10, fill: "#1B7F4B", position: "right" }} />
+                <ReferenceLine y={accMin} stroke="var(--kn-success-text)" strokeDasharray="4 4"
+                  label={{ value: "ACC", fontSize: 10, fill: "var(--kn-success-text)", position: "right" }} />
                 <Tooltip
-                  contentStyle={{ fontSize: 12, borderRadius: 10, border: "1px solid #E1E4EA" }}
+                  contentStyle={{ fontSize: 12, borderRadius: 10, border: "1px solid var(--kn-divider)" }}
                   formatter={(v, name) => [v == null ? "—" : `${fmt(v)}/2`, name]} />
                 <Legend wrapperStyle={{ fontSize: 11.5, paddingTop: 6 }} iconType="plainline" />
                 {series.map((s, idx) => (
                   <Line key={s.designer} type="monotone" dataKey={s.designer} name={actorLabel(s.designer)}
-                    stroke={PALETTE[idx % PALETTE.length]} strokeWidth={2.2}
+                    stroke={WARNA_DERET[idx % WARNA_DERET.length]} strokeWidth={2.2}
                     dot={{ r: 2.5 }} activeDot={{ r: 5 }} connectNulls isAnimationActive={false} />
                 ))}
               </LineChart>
@@ -117,14 +108,13 @@ export default function DesignScoreTrendChart({ params = {}, accMin = 1.5, testI
             {series.map((s, idx) => (
               <span key={s.designer} className="inline-flex items-center gap-1 text-fs-12 text-kn-text">
                 <span className="inline-block h-2 w-2 rounded-full"
-                  style={{ background: PALETTE[idx % PALETTE.length] }} />
+                  style={{ background: WARNA_DERET[idx % WARNA_DERET.length] }} />
                 {actorLabel(s.designer)}
-                <b className="tabular-nums">· rata-rata {fmt(s.avg)}/2 · {s.versions} versi</b>
+                <b className="tabular-nums">rata-rata {fmt(s.avg)}/2 dari {s.versions} versi</b>
               </span>
             ))}
           </div>
         )}
-      </div>
-    </section>
+    </Kotak>
   );
 }

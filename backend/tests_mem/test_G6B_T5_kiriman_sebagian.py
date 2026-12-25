@@ -711,7 +711,7 @@ async def test_G6B_T5_U27_f1_lanjut_sesudah_gagal_tidak_kehilangan_bahan(klien, 
             await kiriman(db, d, mko, 5_000, grn_id=gid)
         monkeypatch.setattr(mks, "_konsumsi", asli)
         assert await sisa_mitra(db, mko) == (0.0, 0.0)          # bahan sudah habis sebelum gagal
-        await saga.release("makloon_orders", mko)               # admin melepas kunci (Pengaturan › Kunci Saga)
+        await saga.release("makloon_orders", mko, (await db.makloon_orders.find_one({"id": mko}))["saga_lock"]["token"])               # admin melepas kunci (Pengaturan › Kunci Saga)
         await kiriman(db, d, mko, 5_000, grn_id=gid)
     s = await langkah(db, mko)
     k = s["partial_receipts"][0]
@@ -784,7 +784,7 @@ async def test_G6B_T5_U29_bahan_berekor_float_lanjut_sesudah_gagal_idempoten(kli
         assert e.value.status_code == 500, e.value.detail          # bukan 409 CAS
         monkeypatch.setattr(mks, "_konsumsi", asli)
         sesudah_mati = await sisa_mitra(db, mko)
-        await saga.release("makloon_orders", mko)
+        await saga.release("makloon_orders", mko, (await db.makloon_orders.find_one({"id": mko}))["saga_lock"]["token"])
         await kiriman(db, d, mko, qty, grn_id=gid)
     s = await langkah(db, mko)
     o = await db.makloon_orders.find_one({"id": mko}, {"_id": 0, "saga_lock": 1})

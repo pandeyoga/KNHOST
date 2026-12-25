@@ -33,9 +33,9 @@ export function receiptOf(ret) {
 function Step({ done, title, children, testId }) {
   return (
     <div className="flex gap-2.5" data-testid={testId}>
-      {done ? <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-[#15803D]" /> : <Circle size={16} className="mt-0.5 shrink-0 text-[#C7C7CC]" />}
+      {done ? <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-kn-success-text" /> : <Circle size={16} className="mt-0.5 shrink-0 text-kn-text-2" />}
       <div className="min-w-0 flex-1">
-        <p className={`text-[12px] ${done ? "font-semibold text-[#1C1C1E]" : "text-[#3C3C43]"}`}>{title}</p>
+        <p className={`text-fs-12 ${done ? "font-semibold text-kn-text" : "text-kn-neutral"}`}>{title}</p>
         {children}
       </div>
     </div>
@@ -80,7 +80,7 @@ export default function ReturnShipmentPanel({ ret, canEdit, onChanged }) {
         <Step done={shipped} testId="return-shipment-step-ship"
           title={shipped ? `Barang dikirim/dijemput · ${fmtDateTime(ret.shipped_to_store_at)}` : "Barang belum dikirim/dijemput dari pelanggan"}>
           {sh.method && (
-            <p className="mt-0.5 text-[11.5px] text-[#6B6B73]" data-testid="return-shipment-info">
+            <p className="mt-0.5 text-fs-12 text-kn-text-2" data-testid="return-shipment-info">
               {sh.method_label}
               {sh.courier ? ` · ${sh.courier}` : ""}{sh.tracking_no ? ` · resi ${sh.tracking_no}` : ""}
               {sh.driver ? ` · sopir ${sh.driver}` : ""}{sh.vehicle ? ` · ${sh.vehicle}` : ""}
@@ -89,35 +89,35 @@ export default function ReturnShipmentPanel({ ret, canEdit, onChanged }) {
             </p>
           )}
           {editable && (
-            <div className="mt-2 space-y-2 rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-2.5" data-testid="return-shipment-form">
+            <div className="mt-2 space-y-2 rounded-md border border-kn-divider bg-kn-neutral-soft p-2.5" data-testid="return-shipment-form">
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <label className="block text-[10.5px] font-semibold uppercase tracking-wide text-[#6B6B73]">Cara barang kembali *
+                <label className="block text-fs-12 font-semibold text-kn-text-2">Cara barang kembali *
                   <KNSelect className="form-select mt-1" value={f.method} onValueChange={(v) => set({ method: v })} searchable={false}
                     placeholder="Pilih cara kembali" options={SHIPMENT_METHODS} data-testid="return-shipment-method" />
                 </label>
                 {f.method === "customer_courier" && <>
-                  <label className="block text-[10.5px] font-semibold uppercase tracking-wide text-[#6B6B73]">Ekspedisi *
+                  <label className="block text-fs-12 font-semibold text-kn-text-2">Ekspedisi *
                     <input className="form-input mt-1" value={f.courier} onChange={(e) => set({ courier: e.target.value })}
                       placeholder="mis. JNE, J&T, Lalamove" data-testid="return-shipment-courier" />
                   </label>
-                  <label className="block text-[10.5px] font-semibold uppercase tracking-wide text-[#6B6B73]">No. resi *
+                  <label className="block text-fs-12 font-semibold text-kn-text-2">No. resi *
                     <input className="form-input mt-1" value={f.tracking_no} onChange={(e) => set({ tracking_no: e.target.value })}
                       data-testid="return-shipment-tracking" />
                   </label>
                 </>}
                 {f.method === "pickup_fleet" && <>
-                  <label className="block text-[10.5px] font-semibold uppercase tracking-wide text-[#6B6B73]">Sopir
+                  <label className="block text-fs-12 font-semibold text-kn-text-2">Sopir
                     <input className="form-input mt-1" value={f.driver} onChange={(e) => set({ driver: e.target.value })} data-testid="return-shipment-driver" />
                   </label>
-                  <label className="block text-[10.5px] font-semibold uppercase tracking-wide text-[#6B6B73]">Kendaraan / plat
+                  <label className="block text-fs-12 font-semibold text-kn-text-2">Kendaraan / plat
                     <input className="form-input mt-1" value={f.vehicle} onChange={(e) => set({ vehicle: e.target.value })} data-testid="return-shipment-vehicle" />
                   </label>
-                  <label className="block text-[10.5px] font-semibold uppercase tracking-wide text-[#6B6B73]">Jadwal jemput
+                  <label className="block text-fs-12 font-semibold text-kn-text-2">Jadwal jemput
                     <KNDateTimePicker className="mt-1 normal-case tracking-normal font-normal" value={f.scheduled_at} onChange={(v) => set({ scheduled_at: v })}
                       data-testid="return-shipment-schedule" />
                   </label>
                 </>}
-                <label className="block text-[10.5px] font-semibold uppercase tracking-wide text-[#6B6B73] sm:col-span-2">Catatan
+                <label className="block text-fs-12 font-semibold text-kn-text-2 sm:col-span-2">Catatan
                   <input className="form-input mt-1" value={f.note} onChange={(e) => set({ note: e.target.value })} data-testid="return-shipment-note" />
                 </label>
               </div>
@@ -140,17 +140,17 @@ export default function ReturnShipmentPanel({ ret, canEdit, onChanged }) {
           {rolls.length > 0 && (
             <ul className="mt-1 flex flex-wrap gap-1.5" data-testid="return-shipment-rolls">
               {rolls.map((r) => (
-                <li key={r.rid} className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] ${
-                  r.loc ? "border-[#BFE3CC] bg-[#EAF7EF] text-[#1B7F4B]" : "border-[#E5E5EA] bg-white text-[#6B6B73]"}`}>
-                  <span className="font-mono font-semibold">{r.no}</span>
+                <li key={r.rid} className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-fs-12 ${
+                  r.loc ? "border-kn-success-text bg-kn-success-soft text-kn-success-text" : "border-kn-divider bg-white text-kn-text-2"}`}>
+                  <span className="font-semibold">{r.no}</span>
                   {r.loc ? `· ${STAGE[r.loc.stage] || r.loc.stage}${r.loc.warehouse_name ? ` @ ${r.loc.warehouse_name}` : ""}` : "· belum discan"}
                 </li>
               ))}
             </ul>
           )}
           {open && !complete && (
-            <p className="mt-1 text-[11px] text-[#6B6B73]">
-              {rolls.length ? "Gudang menscan TERIMA tiap roll saat barang tiba (tab Logistik & perjalanan › Scan). QC per roll terbuka begitu roll itu diterima." : ""}
+            <p className="mt-1 text-fs-12 text-kn-text-2">
+              {rolls.length ? "Gudang memindai Terima tiap roll saat barang tiba (tab Pengiriman). QC per roll terbuka begitu roll itu diterima." : ""}
               {rollless ? " Barang tanpa roll: tandai sampai sesudah dicek gudang." : ""}
             </p>
           )}
@@ -160,7 +160,7 @@ export default function ReturnShipmentPanel({ ret, canEdit, onChanged }) {
             </button>
           )}
         </Step>
-        {err && <p className="text-[11.5px] font-semibold text-[#A8221A]" data-testid="return-shipment-error">{err}</p>}
+        {err && <p className="text-fs-12 font-semibold text-kn-danger-text" data-testid="return-shipment-error">{err}</p>}
       </div>
     </Panel>
   );

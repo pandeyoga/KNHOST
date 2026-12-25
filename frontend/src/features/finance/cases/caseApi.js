@@ -34,7 +34,7 @@ export const DOC_KIND_LABEL = {
   order_payment: "Pelunasan pesanan",
   ar_receipt: "Kwitansi",
   penalty: "Nota denda",
-  store_credit_entry: "Buku saldo kredit",
+  store_credit_entry: "Buku saldo pelanggan",
   supplier_advance: "Uang muka supplier",
   interco_loan: "Dokumen antar-PT",   // PK-25 — titipan salah transfer (kasus pelanggan membayar ke PT yang salah)
 };

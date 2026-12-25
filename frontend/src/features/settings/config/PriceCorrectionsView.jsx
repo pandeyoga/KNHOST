@@ -18,8 +18,8 @@ export default function PriceCorrectionsView({ currentUser, selectedEntity }) {
   return (
     <div className="cfg-hub" data-testid="price-corrections-view">
       <DesktopOnlyNotice testId="price-corrections-desktop-notice" what="Koreksi Harga" />
-      <PageHeader icon={Wand2} title="Koreksi Harga & Daftar Dampak" testId="price-corrections-head"
-        subtitle="Koreksi harga master satu produk, lalu pilih sendiri dokumen terbuka mana yang ikut dikoreksi." />
+      <PageHeader icon={Wand2} title="Koreksi Harga" testId="price-corrections-head"
+        help="Harga satu barang diperbaiki tanpa menyeret semua dokumen: Anda memilih sendiri dokumen terbuka yang ikut dikoreksi. Dokumen yang tidak dipilih tidak berubah." />
       <ImpactPicker selectedEntity={selectedEntity} canApply={canApply} />
     </div>
   );

@@ -61,6 +61,7 @@ from services import ai_schedules as _aisched            # Tanya KN F4 — lapor
 from services import analytics_snapshots as _snaps       # Tanya KN F5 — snapshot stok & piutang
 from services import ai_chat_service as _aichat          # Tanya KN §7.3 — prewarm cache prompt
 from services import ai_insights as _aiins               # Tanya KN — peringatan anomali harian
+from services import pegangan
 from services import config_resolver as _cfgres          # KF-T3 — pengaturan terjadwal yang jatuh tempo
 from services.doc_events import oleh_sistem
 
@@ -703,7 +704,9 @@ async def run_job(job_id: str, trigger: str = "schedule",
                 "detail": "Penjadwal sudah dijalankan proses lain."}
     wa_before = await db.sys_wa_outbox.count_documents({})
     try:
-        with oleh_sistem(job["label"]):   # G2-B — "Jalankan sekarang": pelakunya Sistem, penekannya pemicu
+        # G7-T — kunci yang tertinggal tidak ikut didetakkan sesudah pekerjaannya selesai.
+        # G2-B — "Jalankan sekarang": pelakunya Sistem, penekannya pemicu.
+        with pegangan.lingkup(), oleh_sistem(job["label"]):
             async with pembagian.kumpulkan():   # G5-B — barang yang bebas selama tugasnya dibagikan sekali di akhir
                 res = await job["fn"]()
         wa_after = await db.sys_wa_outbox.count_documents({})

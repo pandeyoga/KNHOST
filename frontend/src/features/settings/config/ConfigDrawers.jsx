@@ -17,6 +17,7 @@ import ResponsiveTable from "../../../components/ResponsiveTable";
 import { configApi, errMsg, formatValue, idNum, scopeText, shortVal, LAYER_TONE, VERDICT_TONE } from "./configApi";
 import { formatDateTime } from "../../../utils/formatters";
 import { waktuBerlaku } from "./BerlakuSejakModal";
+import { DaftarNilai } from "../../purchasing/daftarBagian";
 
 /** Jendela penjelas = pop-up rincian baku (G7-L6; dulu laci buatan sendiri). */
 function Shell({ title, subtitle, onClose, children, testId }) {
@@ -251,35 +252,13 @@ export function SimulatorPanel({ entry, ctx, draftValue, onClose }) {
             <span>{res.result}</span>
           </div>
           <h4 className="cfg-sub">Langkah hitung</h4>
-          <table className="data-table cfg-sim-steps" data-testid="cfg-sim-steps">
-            <tbody>
-              {(res.steps || []).map((s, i) => (
-                <tr key={i}>
-                  <td>{s.label}</td>
-                  <td className="tabular-nums cfg-right"><b>{s.value}</b></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <DaftarNilai kolom={1} testId="cfg-sim-steps" isi={(res.steps || []).map((s) => [s.label, s.value])} />
           <h4 className="cfg-sub">Aturan yang dipakai</h4>
-          <table className="data-table" data-testid="cfg-sim-resolved">
-            <thead>
-              <tr><th>Pengaturan</th><th>Nilai</th><th>Asal</th></tr>
-            </thead>
-            <tbody>
-              {(res.resolved || []).map((r) => (
-                <tr key={r.key} className={r.hypothetical ? "cfg-row-hyp" : ""}>
-                  <td>{r.label}</td>
-                  <td className="tabular-nums">{String(r.value)}</td>
-                  <td>
-                    <span className={`badge-${LAYER_TONE[r.source_layer] || "muted"}`}>
-                      {r.hypothetical ? "sedang dicoba" : r.source_label}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <ResponsiveTable testId="cfg-sim-resolved" rows={res.resolved || []} rowKey="key" what="aturan" columns={[
+            { key: "label", header: "Pengaturan", mobile: "title", wrap: true },
+            { key: "value", header: "Nilai", render: (r) => String(r.value) },
+            { key: "asal", header: "Asal", render: (r) => (r.hypothetical ? "Sedang dicoba" : r.source_label) },
+          ]} />
         </>
       ) : null}
     </Shell>

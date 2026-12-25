@@ -19,15 +19,15 @@ export default function SalesStockSummary({ productId, entityId, hanyaBs = false
   if (!rows.length) return null;
   const u = data.unit;
   return (
-    <div data-testid="sales-stock-summary" className="rounded-lg border border-[#EFF0F2] bg-[#FAFBFC] p-2 text-[12px]">
+    <div data-testid="sales-stock-summary" className="rounded-lg border border-kn-divider bg-kn-neutral-soft p-2 text-fs-12">
       {rows.map((r) => (
         <div key={r.class} data-testid={`sales-stock-${r.class}`} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 py-0.5">
-          <b className={r.class === "bs" ? "text-[#9A5B00]" : "text-[#1C1C1E]"}>{r.label}</b>
+          <b className={r.class === "bs" ? "text-kn-warning-text" : "text-kn-text"}>{r.label}</b>
           <span>Fisik {formatQty(r.physical)} {u}</span>
           <span>Dikunci {formatQty(r.reserved)} {u}</span>
-          <span className="font-semibold text-[#126E2C]" data-testid={`sales-stock-${r.class}-free`}>Bebas {formatQty(r.free)} {u}</span>
+          <span className="font-semibold text-kn-success-text" data-testid={`sales-stock-${r.class}-free`}>Bebas {formatQty(r.free)} {u}</span>
           {Number(r.makloon_reserved || 0) > 0 && (
-            <span className="text-[#8C4A00]" data-testid={`sales-stock-${r.class}-makloon`} title="Bahan dicadangkan untuk order makloon — tidak bisa dijanjikan">
+            <span className="text-kn-warning-text" data-testid={`sales-stock-${r.class}-makloon`} title="Bahan dicadangkan untuk order makloon, tidak bisa dijanjikan">
               Cadangan makloon {formatQty(r.makloon_reserved)} {u}
             </span>
           )}
@@ -36,10 +36,10 @@ export default function SalesStockSummary({ productId, entityId, hanyaBs = false
               Datang {formatQty(r.incoming)} {u} (belum siap kirim) · Menunggu {formatQty(r.pending_demand)} {u} · ATP <b data-testid="sales-stock-atp">{formatQty(r.atp)}</b>
             </span>
           )}
-          {r.group_free > 0 && <span className="text-[#6B6B73]">+ grup {formatQty(r.group_free)} (keputusan Admin Sales)</span>}
+          {r.group_free > 0 && <span className="text-kn-text-2">+ grup {formatQty(r.group_free)} (keputusan Admin Sales)</span>}
         </div>
       ))}
-      {data.atp_definition && <div className="pt-0.5 text-[#6B6B73]" data-testid="sales-stock-atp-definition">{data.atp_definition}</div>}
+      {data.atp_definition && <div className="pt-0.5 text-kn-text-2" data-testid="sales-stock-atp-definition">{data.atp_definition}</div>}
     </div>
   );
 }

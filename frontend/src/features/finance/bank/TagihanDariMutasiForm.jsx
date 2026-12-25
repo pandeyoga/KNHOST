@@ -12,6 +12,7 @@ import KNSelect from "../../../components/KNSelect";
 import { formatCurrency } from "../../../utils/formatters";
 import ExpenseBillLinesEditor, { BARIS_KOSONG } from "../../purchasing/ExpenseBillLinesEditor";
 import { barisKirim, catatanBatas, hitungTagihan, periksaBaris } from "../../purchasing/ExpenseBillModal";
+import KNDatePicker from "../../../components/KNDatePicker";
 
 const sen = (v) => Math.round((Number(v) || 0) * 100);
 
@@ -83,8 +84,7 @@ export default function TagihanDariMutasiForm({ pilih, line, value, onChange }) 
         </div>
         <div>
           <label className="field-label" htmlFor="recon-tb-date">Tanggal tagihan</label>
-          <input id="recon-tb-date" type="date" className="field" data-testid="recon-tb-date" value={value.bill_date}
-            max={line?.stmt_date || undefined} onChange={(e) => set({ bill_date: e.target.value })} />
+          <KNDatePicker className="mt-1" data-testid="recon-tb-date" value={value.bill_date} max={line?.stmt_date || undefined} onChange={(v) => set({ bill_date: v })} />
         </div>
         <div>
           <label className="field-label">Pajak</label>

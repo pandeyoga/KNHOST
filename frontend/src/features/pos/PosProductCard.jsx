@@ -1,4 +1,5 @@
-import { Plus, Layers, Repeat, FlaskConical, Lock } from "lucide-react";
+import { Plus, Repeat, Lock } from "lucide-react";
+import Button from "../../components/Button";
 import { formatCurrency, formatQty } from "../../utils/formatters";
 import { blocksOrder, lifecycleLabel } from "../../utils/lifecycle";
 import { onImageError, productImage } from "../../utils/productImage";
@@ -8,6 +9,7 @@ import { datangKartu } from "./datangKartu";
 import StockFigures, { figuresForGroup } from "../../components/StockFigures";
 import { variantLabel } from "../../utils/variants";
 import TitikWarna, { DeretWarna } from "../../components/TitikWarna";
+import StatusBadge from "../../components/StatusBadge";
 
 /**
  * EPIC-VAR — kartu produk POS (group-aware & ringkas).
@@ -28,7 +30,6 @@ export function PosProductCard({ group, specialMap = {}, onOpen, reorder, rndEnf
   const fig = figuresForGroup(group, { siteStock, siteName, entityName: group.stockEntityName });
   const availState = fig.badge.key === "habis" ? "habis" : "ready";
   const availLabel = fig.badge.text;
-  const availPill = fig.badge.pill;
   const anySpecial = group.variants.some((v) => specialMap[v.id]?.has_special);
   // F1b — kartu juga menandai harga LANGGANAN pelanggan (bukan cuma harga khusus),
   // supaya sales tahu kenapa angka di kartu berbeda dari daftar harga umum.
@@ -55,56 +56,56 @@ export function PosProductCard({ group, specialMap = {}, onOpen, reorder, rndEnf
     <article data-testid={`product-card-${rep.id}`} className="product-card flex flex-col">
       <button data-testid={`product-image-button-${rep.id}`} className="relative block w-full text-left" onClick={() => open(true)}>
         <img data-testid={`product-image-${rep.id}`} src={productImage(rep)} onError={onImageError} alt={group.name} className="product-image" loading="lazy" decoding="async" />
-        {rep.grade && <span data-testid={`product-grade-${rep.id}`} className="absolute right-2 top-2 rounded-md bg-black/85 px-1.5 py-0.5 text-[10px] font-bold text-white">{rep.grade}</span>}
+        {rep.grade && <span data-testid={`product-grade-${rep.id}`} className="absolute right-2 top-2 rounded-md bg-black/85 px-1.5 py-0.5 text-fs-12 font-semibold text-white">{rep.grade}</span>}
         {group.isMulti && (
-          <span data-testid={`product-variant-count-${rep.id}`} className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-[#0058CC] px-2 py-0.5 text-[9.5px] font-bold text-white"><Layers size={10} /> {group.variants.length} varian</span>
+          <span data-testid={`product-variant-count-${rep.id}`} className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-kn-action px-2 py-0.5 text-fs-12 font-semibold text-white">{group.variants.length} varian</span>
         )}
         {anySpecial && (
-          <span data-testid={`product-special-badge-${rep.id}`} className="absolute left-2 bottom-2 rounded-full bg-[#6B219A] px-2 py-0.5 text-[9.5px] font-bold text-white">Harga khusus</span>
+          <span data-testid={`product-special-badge-${rep.id}`} className="absolute left-2 bottom-2 rounded-full bg-kn-special-text px-2 py-0.5 text-fs-12 font-semibold text-white">Harga khusus</span>
         )}
         {anyCustomer && (
-          <span data-testid={`product-customer-price-badge-${rep.id}`} className="absolute left-2 bottom-2 rounded-full bg-[#0058CC] px-2 py-0.5 text-[9.5px] font-bold text-white">Harga pelanggan</span>
+          <span data-testid={`product-customer-price-badge-${rep.id}`} className="absolute left-2 bottom-2 rounded-full bg-kn-action px-2 py-0.5 text-fs-12 font-semibold text-white">Harga pelanggan</span>
         )}
         {allBlocked && (
           <span data-testid={`product-lifecycle-badge-${rep.id}`}
-            className="absolute inset-x-2 top-1/2 -translate-y-1/2 rounded-md bg-[#8C4A00]/92 px-2 py-1 text-center text-[10px] font-bold uppercase tracking-wide text-white">
-            {lifecycleLabel(rep)} · belum boleh dijual
+            className="absolute inset-x-2 top-1/2 -translate-y-1/2 rounded-md bg-kn-warning-text px-2 py-1 text-center text-fs-12 font-semibold text-white">
+            {lifecycleLabel(rep)}, belum boleh dijual
           </span>
         )}
         {reorder && (
-          <span className="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-full bg-black/80 px-2 py-0.5 text-[9.5px] font-bold text-white"><Repeat size={10} /> {reorder.reorder_count}×</span>
+          <span className="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-full bg-black/80 px-2 py-0.5 text-fs-12 font-semibold text-white"><Repeat size={10} /> {reorder.reorder_count}×</span>
         )}
       </button>
       <div className="flex flex-1 flex-col p-3">
-        <p data-testid={`product-sku-${rep.id}`} className="text-[10.5px] font-bold uppercase tracking-wide text-[#0058CC]" title={group.isMulti ? undefined : maskedSkuTitle(rep.sku)}>{group.isMulti ? rep.category : displaySku(rep.sku)}</p>
+        <p data-testid={`product-sku-${rep.id}`} className="text-fs-12 font-semibold text-kn-action" title={group.isMulti ? undefined : maskedSkuTitle(rep.sku)}>{group.isMulti ? rep.category : displaySku(rep.sku)}</p>
         {isExclusive && (
           <span data-testid={`product-exclusive-badge-${rep.id}`}
-            className="mt-1 inline-flex w-fit items-center gap-1 rounded-full bg-[#6D4AC0] px-2 py-0.5 text-[9.5px] font-bold text-white">
-            <Lock size={10} /> Eksklusif — PO sendiri
+            className="mt-1 inline-flex w-fit items-center gap-1 rounded-full bg-kn-special-text px-2 py-0.5 text-fs-12 font-semibold text-white">
+            <Lock size={10} /> Eksklusif, PO sendiri
           </span>
         )}
         {customerExclusive && (
-          <span data-testid={`product-customer-exclusive-badge-${rep.id}`} title="SKU hasil pesanan khusus — hanya boleh dijual ke pelanggan ini"
-            className="mt-1 inline-flex w-fit items-center gap-1 rounded-full bg-[#B45309] px-2 py-0.5 text-[9.5px] font-bold text-white">
+          <span data-testid={`product-customer-exclusive-badge-${rep.id}`} title="SKU hasil pesanan khusus, hanya boleh dijual ke pelanggan ini"
+            className="mt-1 inline-flex w-fit items-center gap-1 rounded-full bg-kn-warning-text px-2 py-0.5 text-fs-12 font-semibold text-white">
             <Lock size={10} /> Eksklusif: {customerExclusive.exclusive_customer_name || "pelanggan OD"}
           </span>
         )}
-        <h3 data-testid={`product-name-${rep.id}`} className="mt-0.5 text-[14px] font-semibold leading-tight line-clamp-2">{group.name}</h3>
+        <h3 data-testid={`product-name-${rep.id}`} className="mt-0.5 text-fs-14 font-semibold leading-tight line-clamp-2">{group.name}</h3>
         <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-fs-12 text-kn-text-2">
           {group.isMulti ? <DeretWarna barang={group.variants} testId={`product-warna-${rep.id}`} /> : <TitikWarna barang={rep} testId={`product-warna-${rep.id}`} />}
           <span className="truncate">{group.isMulti ? `${group.variants.length} pilihan ${rep.grade ? "warna/grade" : "warna"}` : [rep.category, rep.color].filter(Boolean).join(", ")}</span>
         </p>
 
         <div className="mt-2 flex items-center justify-between gap-2">
-          <p data-testid={`product-price-${rep.id}`} className="text-[14px] font-bold tabular-nums text-[#1C1C1E]">
+          <p data-testid={`product-price-${rep.id}`} className="text-fs-14 font-semibold tabular-nums text-kn-text">
             {/* G1-I (X1-18) — 0 = belum ada harga (harga tersamar = bukan angka, tetap "Rp ••••"). */}
             {kosong ? <span className="text-fs-12 text-kn-warning-text">{kosong}</span>
-              : <>{priceText}<span className="text-[10px] font-medium text-[#8E8E93]">/{rep.base_unit || "meter"}</span></>}
+              : <>{priceText}<span className="text-fs-12 font-medium text-kn-text-2">/{rep.base_unit || "meter"}</span></>}
             {listChanged && (
-              <span data-testid={`product-list-price-${rep.id}`} className="ml-1 block text-[10px] font-normal text-[#8E8E93] line-through">{listText}</span>
+              <span data-testid={`product-list-price-${rep.id}`} className="ml-1 block text-fs-12 font-normal text-kn-text-2 line-through">{listText}</span>
             )}
           </p>
-          <span data-testid={`product-stock-badge-${rep.id}`} className={`status-pill ${availPill}`}>{availLabel}</span>
+          <StatusBadge tone={fig.badge.tone} label={availLabel} testId={`product-stock-badge-${rep.id}`} />
         </div>
         {/* UAT 24 Okt (P8) + FIX-2 — dua angka: LOKAL (lokasi jualan × PT penjual) lalu GLOBAL (semua PT); klik → rincian
             per lokasi/PT/status/akan datang/ATP. Dulu tiga baris (Di {site} · PT · Grup) dengan rumus berbeda. */}
@@ -117,7 +118,7 @@ export function PosProductCard({ group, specialMap = {}, onOpen, reorder, rndEnf
             className="mt-1 text-fs-12 text-kn-action">Akan datang, masih bebas: {formatQty(datangBebas)} {rep.base_unit || "meter"}</p>
         )}
         {makloonQty > 0 && (
-          <p data-testid={`product-makloon-reserved-${rep.id}`} className="mt-1 inline-flex rounded-full bg-[#FFF4E5] px-2 py-0.5 text-[10px] font-semibold text-[#9A5B00]"
+          <p data-testid={`product-makloon-reserved-${rep.id}`} className="mt-1 text-fs-12 text-kn-warning-text"
              title="Bahan ini sudah dicadangkan untuk order makloon dan tidak bisa dijanjikan ke pelanggan">
             Dicadangkan makloon: {formatQty(makloonQty)} {rep.base_unit || "meter"}
           </p>
@@ -127,25 +128,21 @@ export function PosProductCard({ group, specialMap = {}, onOpen, reorder, rndEnf
           {allBlocked ? (
             <>
               <p data-testid={`product-not-orderable-${rep.id}`}
-                className="mb-1.5 flex items-start gap-1 rounded-md bg-[#FFF6E5] px-2 py-1.5 text-[10.5px] font-semibold leading-snug text-[#8C4A00]">
-                <FlaskConical size={12} className="mt-[1px] shrink-0" />
-                Belum boleh dijual — {lifecycleLabel(rep)}. Selesaikan alur R&D
-                (Spesifikasi → Sample → Rilis ke Produksi) di menu R&D & Desain.
+                className="mb-1.5 rounded-md bg-kn-warning-soft px-2 py-1.5 text-fs-12 text-kn-warning-text">
+                Belum boleh dijual ({lifecycleLabel(rep)}). Selesaikan spesifikasi, sample, lalu rilis ke produksi di menu R&D dan Desain.
               </p>
               {/* Tombol TIDAK dimatikan: pengguna harus bisa tahu ALASAN & LANGKAHNYA
                   (jalan buntu tanpa penjelasan = UX buruk). Klik → popup berisi
                   alasan lengkap + jalan keluar; keranjang tetap tidak bisa diisi. */}
-              <button data-testid={`add-to-cart-button-${rep.id}`} className="secondary-button w-full"
-                aria-disabled="true" data-orderable="false"
-                title="Produk ini belum boleh dijual — klik untuk melihat alasan & langkah selanjutnya"
-                onClick={() => open(true)}>
-                Belum boleh dijual — lihat alasan
-              </button>
+              <Button className="w-full" testId={`add-to-cart-button-${rep.id}`} aria-disabled="true" data-orderable="false"
+                title="Produk ini belum boleh dijual. Klik untuk melihat alasan dan langkah berikutnya" onClick={() => open(true)}>
+                Belum boleh dijual, lihat alasan
+              </Button>
             </>
           ) : (
-            <button data-testid={`add-to-cart-button-${rep.id}`} className="primary-button w-full" data-orderable="true" disabled={availState === "habis" && !datangBebas} onClick={() => open(true)}>
-              <Plus size={13} /> {availState === "habis" && datangBebas > 0 ? "Pesan dari yang akan datang" : group.isMulti ? "Pilih Varian & Detail" : "Lihat Detail & Tambah"}
-            </button>
+            <Button jenis="utama" icon={Plus} className="w-full" testId={`add-to-cart-button-${rep.id}`} data-orderable="true" disabled={availState === "habis" && !datangBebas} onClick={() => open(true)}>
+              {availState === "habis" && datangBebas > 0 ? "Pesan dari yang akan datang" : group.isMulti ? "Pilih varian" : "Lihat dan tambah"}
+            </Button>
           )}
         </div>
       </div>

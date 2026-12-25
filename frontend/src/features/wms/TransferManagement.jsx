@@ -340,7 +340,7 @@ export default function TransferManagement({
           options={TRANSFER_STATUS_FILTERS.map((st) => ({ key: st, label: st === "all" ? "Semua status" : statusLabel(st) }))} />
         <LineFilter value={lineFilter} onChange={setLineFilter} storageKey="transfers"
           allowed={user?.allowed_line_codes} testId="trf-line-filter" />
-        <KNSelect data-testid="trf-sort" className="field" aria-label="Urutkan transfer" options={SORTS}
+        <KNSelect data-testid="trf-sort" className="field w-auto" aria-label="Urutkan transfer" options={SORTS}
           value={sort ? `${sort.key}:${sort.dir}` : ""}
           onValueChange={(v) => { const [key, dir] = String(v || "").split(":"); setSort(key ? { key, dir: dir || "asc" } : null); }} />
       </ListToolbar>

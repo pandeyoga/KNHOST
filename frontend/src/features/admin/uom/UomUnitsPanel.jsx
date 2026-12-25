@@ -9,9 +9,11 @@
  * sudah tampil sebagai faktor satuan di sini tidak diulang di tabel aturan (`usedRuleIds`).
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Pencil, Plus, Ruler } from "lucide-react";
+import { Plus, Ruler } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
+import Button from "../../../components/Button";
 import KNSelect from "../../../components/KNSelect";
+import ListToolbar from "../../../components/ListToolbar";
 import FormModal from "../../../components/FormModal";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import { invalidateUomCache } from "../../../hooks/useUomConversions";
@@ -89,71 +91,64 @@ export default function UomUnitsPanel({ catalog, rules = [], canCreate, canEdit,
   const d = modal?.data || {};
 
   return (
-    <div className="rounded-md border border-[#EFF0F2] bg-white" data-testid="uom-units-panel">
-      <div className="flex flex-wrap items-center gap-2 border-b border-[#EFF0F2] bg-[#FAFBFC] px-2.5 py-1.5">
-        <Ruler size={12} className="text-[#0058CC]" />
-        <span className="text-[11px] font-bold uppercase tracking-wide text-[#6B6B73]">Satuan &amp; faktor</span>
-        <span className="text-[11px] text-[#8E8E93]">— satu baris per satuan; nama sama di seluruh layar</span>
-        {canCreate && (
-          <button data-testid="uom-unit-add" className="primary-button ml-auto !px-2 !py-1 !text-[11px]"
-            onClick={() => { setErr(""); setModal({ mode: "create", data: { ...EMPTY_UOM } }); }}>
-            <span className="flex items-center gap-1"><Plus size={11} /> Satuan baru</span>
-          </button>
-        )}
-      </div>
+    <div data-testid="uom-units-panel">
+      {canCreate && (
+        <ListToolbar testId="uom-unit-bilah" count={`${rows.length} satuan`} actions={(
+          <Button jenis="utama" icon={Plus} testId="uom-unit-add" onClick={() => { setErr(""); setModal({ mode: "create", data: { ...EMPTY_UOM } }); }}>Satuan baru</Button>
+        )} />
+      )}
       <ResponsiveTable testId="uom-unit" rows={rows} rowKey="code" stickyActions
         empty="Katalog satuan belum termuat."
         columns={[
-          { key: "code", header: "Kode", mobile: "title", render: (r) => <b className="font-mono text-[11.5px]">{r.code}</b> },
+          { key: "code", header: "Kode", mobile: "title", render: (r) => <b>{r.code}</b> },
           { key: "label", header: "Nama", mobile: "subtitle" },
           { key: "dimension", header: "Dimensi" },
           { key: "factor", header: "Faktor ke satuan dasar", align: "right", priority: 1,
             render: (r) => (r.factor === null ? "—" : r.factor === 1 && r.source === "Satuan dasar"
-              ? <span className="text-[#6B6B73]">satuan dasar</span> : `1 ${r.code} = ${fmt(r.factor)} ${r.base}`.trim()) },
+              ? "satuan dasar" : `1 ${r.code} = ${fmt(r.factor)} ${r.base}`.trim()) },
           { key: "source", header: "Sumber", mobile: "badge",
-            render: (r) => <span className="status-pill pill-muted whitespace-nowrap" data-testid={`uom-unit-source-${r.code}`}>{r.source}</span> },
+            render: (r) => <span data-testid={`uom-unit-source-${r.code}`}>{r.source}</span> },
         ]}
         actions={canEdit ? (r) => ((r.source === "Master satuan" && idOfMaster(r.master)) || (r.source === "Aturan konversi") ? (
-          <button type="button" className="secondary-button !px-2 !py-1 text-[11px]" data-testid={`uom-unit-factor-${r.code}`}
-            onClick={() => editFactor(r)}><Pencil size={11} /> Ubah faktor</button>
+          <Button kecil testId={`uom-unit-factor-${r.code}`} onClick={() => editFactor(r)}>Ubah faktor</Button>
         ) : null) : null} />
 
       <FormModal open={!!modal} onClose={() => setModal(null)} testId="uom-unit-form" icon={Ruler} size="md"
-        title={modal?.mode === "create" ? "Satuan Baru" : `Ubah faktor · ${d.code || ""}`}
+        title={modal?.mode === "create" ? "Satuan baru" : `Ubah faktor ${d.code || ""}`}
         subtitle={modal?.mode === "create" ? "Satuan untuk stok, PO, SO dan POS. Faktor ke satuan dasar menentukan konversi tetap."
           : "Faktor ke satuan dasar dipakai semua dokumen baru; dokumen lama tidak berubah."}
         onSubmit={save} busy={busy} error={err}
         submitDisabled={modal?.mode === "create" ? (!d.code || !d.name || !(Number(d.factor_to_base) > 0)) : !(Number(d.factor_to_base) > 0)}
-        submitLabel={modal?.mode === "create" ? "Simpan Satuan" : "Simpan Faktor"} submitTestId="admin-create-uom-button">
+        submitLabel={modal?.mode === "create" ? "Simpan satuan" : "Simpan faktor"} submitTestId="admin-create-uom-button">
         {modal?.mode === "create" ? (
           <div className="grid gap-2.5" data-testid="admin-uom-form">
-            <div className="grid gap-2 sm:grid-cols-2">
-              <label className="grid gap-1 text-[11px] font-semibold text-[#3C3C43]">Kode satuan *
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <label className="grid gap-1 text-fs-14 font-medium">Kode satuan *
                 <input data-testid="admin-uom-code-input" className="field" placeholder="mis. PANEL" value={d.code} onChange={(e) => set({ code: e.target.value.toUpperCase() })} /></label>
-              <label className="grid gap-1 text-[11px] font-semibold text-[#3C3C43]">Nama satuan *
+              <label className="grid gap-1 text-fs-14 font-medium">Nama satuan *
                 <input data-testid="admin-uom-name-input" className="field" placeholder="mis. Panel" value={d.name} onChange={(e) => set({ name: e.target.value })} /></label>
-              <label className="grid gap-1 text-[11px] font-semibold text-[#3C3C43]">Dimensi *
+              <label className="grid gap-1 text-fs-14 font-medium">Dimensi *
                 <KNSelect data-testid="admin-uom-base_type-input" className="field" value={d.base_type} placeholder="Pilih dimensi"
                   onValueChange={(v) => set({ base_type: v })}
                   options={(catalog?.dimensions || []).filter((x) => ["length", "weight", "count"].includes(x.value))
                     .map((x) => ({ value: x.value, label: x.label }))} /></label>
-              <label className="grid gap-1 text-[11px] font-semibold text-[#3C3C43]">Faktor ke satuan dasar *
+              <label className="grid gap-1 text-fs-14 font-medium">Faktor ke satuan dasar *
                 <input data-testid="admin-uom-factor_to_base-input" className="field" type="number" step="any" min="0" placeholder="mis. 0.9144 untuk yard" value={d.factor_to_base} onChange={(e) => set({ factor_to_base: Number(e.target.value) })} /></label>
-              <label className="grid gap-1 text-[11px] font-semibold text-[#3C3C43]">Angka desimal
+              <label className="grid gap-1 text-fs-14 font-medium">Angka desimal
                 <input data-testid="admin-uom-precision-input" className="field" type="number" min="0" max="6" value={d.precision} onChange={(e) => set({ precision: Number(e.target.value) })} /></label>
-              <label className="grid gap-1 text-[11px] font-semibold text-[#3C3C43]">Alias (dipisah koma)
+              <label className="grid gap-1 text-fs-14 font-medium">Alias (dipisah koma)
                 <input data-testid="admin-uom-aliases-input" className="field" placeholder="mis. panel, pnl"
                   title="Kata satuan yang tersimpan di dokumen. Tanpa alias, satuan ini tidak akan dikenali dokumen yang sudah ada."
                   value={d.aliases} onChange={(e) => set({ aliases: e.target.value })} /></label>
             </div>
-            <label className="flex items-center gap-2 text-[11.5px] text-[#3C3C43]">
+            <label className="flex items-center gap-2 text-fs-14">
               <input data-testid="admin-uom-factor-per-document-input" type="checkbox" checked={!!d.factor_per_document}
                 onChange={(e) => set({ factor_per_document: e.target.checked })} />
               Faktor berbeda per dokumen (mis. panjang 1 panel berbeda tiap pesanan)
             </label>
           </div>
         ) : (
-          <label className="grid gap-1 text-[11px] font-semibold text-[#3C3C43]">Faktor ke satuan dasar *
+          <label className="grid gap-1 text-fs-14 font-medium">Faktor ke satuan dasar *
             <input data-testid="uom-unit-factor-input" className="field" type="number" step="any" min="0" value={d.factor_to_base}
               onChange={(e) => set({ factor_to_base: e.target.value })} />
           </label>

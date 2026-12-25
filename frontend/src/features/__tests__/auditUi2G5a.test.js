@@ -45,9 +45,9 @@ test("G5-38 — porsi bobot nilai desainer dinormalkan ke 100% (setelan 40:40:20
 test("G5-42 — ScoreInput tanpa nilai: tidak ada segmen terpilih (dulu Number(null) === 0 → '0' terpilih)", async () => {
   const m = mount();
   await m.render(<ScoreInput value={null} onChange={() => {}} minAcc={1.5} testId="s" />);
-  expect(m.host.querySelector('[data-testid="s-0"]').className).not.toMatch(/text-white/);
+  expect(m.host.querySelector('[data-testid="s-0"]').className).not.toMatch(/primary-button/);
   await m.render(<ScoreInput value={0} onChange={() => {}} minAcc={1.5} testId="s" />);
-  expect(m.host.querySelector('[data-testid="s-0"]').className).toMatch(/text-white/);
+  expect(m.host.querySelector('[data-testid="s-0"]').className).toMatch(/primary-button/);
   act(() => m.root.unmount());
 });
 

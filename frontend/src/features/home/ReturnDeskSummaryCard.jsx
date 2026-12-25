@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
-import { Inbox, AlarmClock, ArrowRight } from "lucide-react";
+import { AlarmClock } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import { Kotak } from "../../components/Kotak";
+import { formatDate } from "../../utils/formatters";
 
 const entityParam = (sel) => (sel && sel !== "all" ? (sel.id || sel) : "");
 
@@ -41,32 +43,23 @@ export default function ReturnDeskSummaryCard({ selectedEntity, onNavigate, summ
     </div>
   );
   return (
-    <section className={`section-card border-l-4 border-l-kn-warning-text ${className}`.trim()} data-testid="return-desk-summary">
+    <Kotak judul="Meja retur internal" className={className} testId="return-desk-summary"
+      bantuan="Retur dari PT grup yang wajib diterima dan roll yang menunggu keputusan."
+      buka={{ label: "Buka retur masuk", testId: "return-desk-open", onClick: open }}>
       <div className="flex flex-wrap items-center gap-6">
-        <div className="flex items-center gap-2">
-          <Inbox size={18} className="text-kn-warning-text" />
-          <div>
-            <p className="text-fs-14 font-semibold">Meja retur internal</p>
-            <p className="text-fs-12 text-kn-text-2">Retur dari PT grup yang wajib diterima & roll yang menunggu keputusan</p>
-          </div>
-        </div>
         {stat(d.incoming, "retur internal masuk", "return-desk-incoming")}
         {stat(d.rolls, "roll menunggu keputusan", "return-desk-rolls")}
-        {stat(d.due_soon, "batas supplier dekat", "return-desk-due", true)}
-        <button type="button" onClick={open} data-testid="return-desk-open"
-          className="secondary-button btn-sm ml-auto">
-          Buka Retur Masuk <ArrowRight size={13} />
-        </button>
+        {stat(d.due_soon, "mendekati batas retur pemasok", "return-desk-due", true)}
       </div>
       {d.due_items?.length > 0 && (
         <ul className="mt-2 space-y-0.5 text-fs-12 text-kn-warning-text" data-testid="return-desk-due-list">
           {d.due_items.map((x) => (
             <li key={`${x.roll_no}-${x.deadline}`} className="inline-flex items-center gap-1.5 pr-4">
-              <AlarmClock size={11} /> {x.roll_no} · {x.return_number} · batas {x.deadline} ({x.days_left === 0 ? "hari ini" : `${x.days_left} hari lagi`})
+              <AlarmClock size={12} aria-hidden="true" /> {x.roll_no}, retur {x.return_number}, batas {formatDate(x.deadline)} ({x.days_left === 0 ? "hari ini" : `${x.days_left} hari lagi`})
             </li>
           ))}
         </ul>
       )}
-    </section>
+    </Kotak>
   );
 }

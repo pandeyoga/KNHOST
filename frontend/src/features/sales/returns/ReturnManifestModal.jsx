@@ -4,7 +4,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Truck } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
+import Button from "../../../components/Button";
+import ErrorNotice from "../../../components/ErrorNotice";
 import FormModal from "../../../components/FormModal";
+import ResponsiveTable from "../../../components/ResponsiveTable";
+import StatusBadge from "../../../components/StatusBadge";
+import { LEGACY_TONE } from "../../../utils/statusVocab";
 import { can } from "../../../config/roles";
 import { apiErrorText } from "../../../utils/apiError";
 import { askReason } from "../../../services/confirmService";
@@ -55,55 +60,47 @@ export default function ReturnManifestModal({ open, manifestId, currentUser, onC
   const draft = m?.status === "draft";
   const jalan = m && ["dispatched", "partially_arrived"].includes(m.status);
   const third = m?.mode === "third_party";
-  const fld = "block text-[10.5px] font-semibold uppercase tracking-wide text-[#6B6B73]";
+  const isian = (kunci, label) => (
+    <label className="block"><span className="field-label">{label}</span>
+      <input className="field w-full" data-testid={`krt-trip-${kunci === "tracking_no" ? "tracking" : kunci}`} value={trip[kunci]} onChange={(e) => setTrip({ ...trip, [kunci]: e.target.value })} /></label>
+  );
+  const KOLOM = [
+    { key: "roll", header: "Roll", mobile: "title", render: (r) => <b>{r.roll_no}</b> },
+    { key: "retur", header: "Retur", mobile: "subtitle", render: (r) => r.return_number },
+    { key: "pelanggan", header: "Pelanggan", render: (r) => r.customer_name || "—" },
+    { key: "tiba", header: "Tiba", render: (r) => (r.arrived_at ? "Sudah" : "Belum") },
+  ];
   return (
     <FormModal open={open} onClose={onClose} size="lg" icon={Truck} testId="krt-modal"
       title={m ? `Kiriman ${m.number}` : "Kiriman baru ke Rancamalang"}
-      subtitle={m ? `${m.origin?.kind === "gudang" ? `Gudang ${m.origin.warehouse_name || ""}` : "Toko / pemegang barang"} → ${m.destination_warehouse_name || "gudang tujuan"} · ${m.mode_label || ""}` : "Satu roll hanya boleh ada di satu kiriman terbuka."}>
+      subtitle={m ? `${m.origin?.kind === "gudang" ? `Gudang ${m.origin.warehouse_name || ""}` : "Toko atau pemegang barang"} ke ${m.destination_warehouse_name || "gudang tujuan"}${m.mode_label ? `, ${m.mode_label}` : ""}` : "Satu roll hanya boleh ada di satu kiriman terbuka."}
+      footer={draft ? (
+        <div className="kn-modal-actions">
+          <Button disabled={busy} testId="krt-cancel" onClick={batal}>Batalkan kiriman</Button>
+          <Button jenis="utama" disabled={busy || !(m.rolls || []).length} testId="krt-dispatch" onClick={berangkat}>Berangkatkan</Button>
+        </div>
+      ) : undefined}>
       {!manifestId && <ReturnManifestCreate busy={busy} error={err} onSubmit={buat} />}
-      {manifestId && !m && (err ? <p className="text-[12px] text-[#A8221A]" role="alert" data-testid="krt-error">{err}</p> : <p className="text-[12px] text-muted">Memuat…</p>)}
+      {manifestId && <ErrorNotice message={err} testId="krt-error" />}
+      {manifestId && !m && !err && <p className="text-fs-13 text-kn-text-2">Memuat kiriman…</p>}
       {m && (
-        <div className="space-y-3" data-testid="krt-detail">
-          <div className="flex flex-wrap items-center gap-2 text-[12px]">
-            <span className={`status-pill ${MANIFEST_STATUS_TONE[m.status] || "pill-muted"}`} data-testid="krt-status">{MANIFEST_STATUS_LABEL[m.status] || m.status}</span>
-            {third && m.carrier && <span>Ekspedisi {m.carrier}{m.tracking_no ? ` · resi ${m.tracking_no}` : ""}</span>}
-            {!third && m.driver && <span>Sopir {m.driver}{m.vehicle ? ` · ${m.vehicle}` : ""}</span>}
+        <div className="space-y-4 text-fs-13" data-testid="krt-detail">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <StatusBadge testId="krt-status" status={m.status} tone={LEGACY_TONE[MANIFEST_STATUS_TONE[m.status]] || "neutral"} label={MANIFEST_STATUS_LABEL[m.status] || m.status} />
+            {third && m.carrier && <span>Ekspedisi {m.carrier}{m.tracking_no ? `, resi ${m.tracking_no}` : ""}</span>}
+            {!third && m.driver && <span>Sopir {m.driver}{m.vehicle ? `, ${m.vehicle}` : ""}</span>}
           </div>
-          {err && <p className="rounded-md bg-[#FDECEA] px-3 py-2 text-[12px] text-[#A8221A]" role="alert" data-testid="krt-error">{err}</p>}
           {(draft || jalan) && (
             <div data-testid={draft ? "krt-scan-add" : "krt-scan-receive"}>
-              <p className="mb-1 text-[11.5px] font-semibold">{draft ? "Pindai roll yang masuk kiriman" : `Pindai roll yang tiba di ${m.destination_warehouse_name || "Rancamalang"}`}</p>
+              <p className="field-label">{draft ? "Pindai roll yang masuk kiriman" : `Pindai roll yang tiba di ${m.destination_warehouse_name || "Rancamalang"}`}</p>
               <QrCameraScan testId="krt-scan" disabled={busy} onCode={pindai} />
             </div>
           )}
-          <div className="table-wrap">
-            <table className="data-table" data-testid="krt-rolls">
-              <thead><tr><th>Roll</th><th>Retur</th><th>Pelanggan</th><th>Tiba</th><th /></tr></thead>
-              <tbody>
-                {(m.rolls || []).length === 0 && <tr><td colSpan={5} className="text-muted">Belum ada roll.</td></tr>}
-                {(m.rolls || []).map((r) => (
-                  <tr key={r.roll_id} data-testid={`krt-roll-${r.roll_no}`}>
-                    <td className="font-mono font-semibold">{r.roll_no}</td><td className="font-mono text-xs">{r.return_number}</td>
-                    <td>{r.customer_name || "—"}</td><td>{r.arrived_at ? "Sudah" : "Belum"}</td>
-                    <td className="text-right">{draft && <button type="button" className="link-button" disabled={busy} data-testid={`krt-remove-${r.roll_no}`} onClick={() => lepas(r)}>Hapus</button>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ResponsiveTable testId="krt-rolls" columns={KOLOM} rows={m.rolls || []} rowKey="roll_id" rowTestId={(r) => `krt-roll-${r.roll_no}`} what="roll" empty="Belum ada roll."
+            actions={draft ? (r) => <Button jenis="teks" kecil disabled={busy} testId={`krt-remove-${r.roll_no}`} onClick={() => lepas(r)}>Hapus</Button> : undefined} />
           {draft && (
-            <div className="grid gap-2 sm:grid-cols-2" data-testid="krt-trip">
-              {third ? (<>
-                <label className={fld}>Ekspedisi<input className="field mt-1" data-testid="krt-trip-carrier" value={trip.carrier} onChange={(e) => setTrip({ ...trip, carrier: e.target.value })} /></label>
-                <label className={fld}>No. resi<input className="field mt-1" data-testid="krt-trip-tracking" value={trip.tracking_no} onChange={(e) => setTrip({ ...trip, tracking_no: e.target.value })} /></label>
-              </>) : (<>
-                <label className={fld}>Sopir<input className="field mt-1" data-testid="krt-trip-driver" value={trip.driver} onChange={(e) => setTrip({ ...trip, driver: e.target.value })} /></label>
-                <label className={fld}>Kendaraan<input className="field mt-1" data-testid="krt-trip-vehicle" value={trip.vehicle} onChange={(e) => setTrip({ ...trip, vehicle: e.target.value })} /></label>
-              </>)}
-              <div className="flex gap-2 sm:col-span-2">
-                <button type="button" className="primary-button" disabled={busy || !(m.rolls || []).length} data-testid="krt-dispatch" onClick={berangkat}>Berangkatkan</button>
-                <button type="button" className="secondary-button" disabled={busy} data-testid="krt-cancel" onClick={batal}>Batalkan kiriman</button>
-              </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="krt-trip">
+              {third ? <>{isian("carrier", "Ekspedisi")}{isian("tracking_no", "No. resi")}</> : <>{isian("driver", "Sopir")}{isian("vehicle", "Kendaraan")}</>}
             </div>
           )}
           {canCost && !draft && m.status !== "cancelled" && <ReturnManifestCost key={`${m.id}:${m.cost?.rev || 0}`} manifest={m} onSaved={(doc) => { terapkan(doc); onChanged?.(doc); }} />}

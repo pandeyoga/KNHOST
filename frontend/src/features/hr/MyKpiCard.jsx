@@ -4,6 +4,7 @@ import FilterSelect from "../../components/FilterSelect";
 import { Kotak } from "../../components/Kotak";
 import { formatPeriod, formatQty } from "../../utils/formatters";
 import { scoreBadge, weightedAvg } from "./kpiUtils";
+import StatusBadge from "../../components/StatusBadge";
 
 // ESS — kartu "KPI Saya" (karyawan lihat KPI sendiri). FASE H5 keputusan 4a.
 /** `hideWhenEmpty` — tanpa nilai KPI sama sekali, kartunya tidak digambar (Profil Saya). */
@@ -41,12 +42,12 @@ export function MyKpiCard({ hideWhenEmpty = false } = {}) {
         <p className="py-3 text-fs-13 text-kn-text-2" data-testid="ess-kpi-empty">Belum ada KPI yang dicatat untuk Anda. KPI desainer dihitung sendiri di kartunya.</p>
       ) : (
         <div data-testid="ess-kpi-content">
-          <div className="mb-2 flex items-center justify-between rounded-lg bg-kn-neutral-soft p-2.5">
+          <div className="mb-2 flex items-center justify-between border-b border-kn-divider pb-2">
             <div>
               <p className="text-fs-12 text-kn-text-2">Nilai rata-rata {formatPeriod(period)}</p>
               <p className="text-fs-16 font-semibold tabular-nums" data-testid="ess-kpi-score">{avg === null ? "—" : formatQty(avg)}</p>
             </div>
-            <span className={`status-pill ${badge.cls}`}>{badge.label}</span>
+            <StatusBadge tone={badge.tone} icon={badge.icon} label={badge.label} />
           </div>
           <ul className="text-fs-12" data-testid="ess-kpi-list">
             {shown.map((r) => (

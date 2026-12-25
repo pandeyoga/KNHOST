@@ -215,6 +215,12 @@
   .topbar h1.page-title { font-size: 16px; line-height: 22px; }
   .topbar-notice { margin: 8px 12px 0; }
 }
+/* Tampilan komputer yang dibuka di HP: judul halaman tidak boleh terjepit pemilih PT ("Semua gudang" tetap ada di menunya). */
+@media (max-width: 640px) {
+  .topbar .topbar-actions { gap: 4px; }
+  .topbar .entity-switcher-trigger { max-width: 46vw; padding: 0 8px; }
+  .topbar .entity-switcher-trigger > svg:first-child, .topbar .entity-switcher-lokasi[data-semua] { display: none; }
+}
 
 /* ─────────────────────────────────────────────────────────────────────────────
    FASE P6 — RUANG AMAN untuk widget mengapung "Bantuan & Panduan" (TourMenu)

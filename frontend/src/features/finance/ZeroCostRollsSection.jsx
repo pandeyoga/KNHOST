@@ -7,7 +7,6 @@
  * Tiga keadaan dibedakan: memuat · galat (kotak merah + Coba lagi) · kosong (hanya sesudah muat berhasil).
  */
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, CircleSlash, Package, PauseCircle, Truck, XCircle } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import EntityBadge from "../../components/EntityBadge";
 import ErrorNotice from "../../components/ErrorNotice";
@@ -16,6 +15,8 @@ import { SearchBox } from "../../components/ListPageParts";
 import { apiErrorText } from "../../utils/apiError";
 import { docStatusLabel } from "../../utils/docStatus";
 import { formatDate, formatQty } from "../../utils/formatters";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import StatusBadge from "../../components/StatusBadge";
 
 const PAGE_SIZE = 50;
 export const TEKS_MEMUAT = "Memuat roll berbiaya 0…";
@@ -24,21 +25,17 @@ export const TEKS_GALAT = "Daftar roll berbiaya 0 tidak bisa dimuat.";
 /** Status roll persediaan yang belum ada di peta label bersama. */
 const LABEL_ROLL = { wip: "Dalam proses", blocked: "Diblokir", damaged: "Rusak",
   in_transit_transfer: "Dalam transfer gudang" };
+/** Status → [nada, ikon] lencana baku. */
 const NADA_ROLL = {
-  available: ["pill-success", CheckCircle2],
-  reserved: ["pill-info", Package], committed: ["pill-info", Package], picked: ["pill-info", Package],
-  packed: ["pill-info", Package], wip: ["pill-info", Package], in_transit_transfer: ["pill-info", Truck],
-  quarantine: ["pill-warning", PauseCircle], hold: ["pill-warning", PauseCircle],
-  blocked: ["pill-warning", PauseCircle], damaged: ["pill-danger", XCircle],
+  available: ["success", "check"],
+  reserved: ["info", "dot"], committed: ["info", "dot"], picked: ["info", "dot"], packed: ["info", "dot"], wip: ["info", "dot"],
+  in_transit_transfer: ["info", "truck"], quarantine: ["warning", "pause"], hold: ["warning", "pause"], blocked: ["warning", "pause"],
+  damaged: ["danger", "x"],
 };
 
 function RollStatus({ status }) {
-  const [tone, Icon] = NADA_ROLL[status] || ["pill-muted", CircleSlash];
-  return (
-    <span className={`status-pill ${tone} inline-flex items-center gap-1 whitespace-nowrap`}>
-      <Icon size={12} aria-hidden="true" />{docStatusLabel(status, LABEL_ROLL)}
-    </span>
-  );
+  const [tone, icon] = NADA_ROLL[status] || ["neutral", "circle"];
+  return <StatusBadge tone={tone} icon={icon} label={docStatusLabel(status, LABEL_ROLL)} />;
 }
 
 const KOSONG = { in_stock: { items: [], total: 0 }, shipped: { items: [], total: 0 } };
@@ -101,63 +98,32 @@ export default function ZeroCostRollsSection({ refreshKey }) {
           <>
             <div data-testid="zc-stock">
               <p className="mb-1 text-fs-12 font-semibold text-kn-text" data-testid="zc-stock-title">
-                Masih di gudang · {stok.total} roll</p>
+                Masih di gudang, {stok.total} roll</p>
               {stok.total === 0 ? (
                 <p className="text-fs-12 text-kn-text-2" data-testid="zc-stock-none">Semua roll di gudang sudah berbiaya.</p>
               ) : (
-                <>
-                  <div className="overflow-x-auto">
-                    <table className="data-table head-wrap w-full text-fs-12" data-testid="zc-stock-table">
-                      <thead>
-                        <tr><th>Roll</th><th>Barang</th><th>PT</th><th className="text-right">Sisa</th><th>Status</th></tr>
-                      </thead>
-                      <tbody>
-                        {stok.items.map((r) => (
-                          <tr key={r.roll_id} data-testid={`zc-stock-row-${r.roll_id}`}>
-                            <td className="font-mono whitespace-nowrap">{r.roll_no || "—"}</td>
-                            <td className="max-w-[260px] break-words">{r.product_name || "—"}</td>
-                            <td>{r.entity_id ? <EntityBadge entityId={r.entity_id} /> : "—"}</td>
-                            <td className="whitespace-nowrap text-right tabular-nums">{formatQty(r.length_remaining)}</td>
-                            <td><RollStatus status={r.status} /></td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  <KNPager page={pageStok} pageSize={PAGE_SIZE} total={stok.total} onChange={setPageStok}
-                    testId="zc-stock-pager" />
-                </>
+                <ResponsiveTable testId="zc-stock-table" rows={stok.items} rowKey="roll_id" rowTestId={(r) => `zc-stock-row-${r.roll_id}`} what="roll" columns={[
+                  { key: "roll_no", header: "Roll", mobile: "title" },
+                  { key: "product_name", header: "Barang", mobile: "subtitle", lebar: 300 },
+                  { key: "pt", header: "PT", render: (r) => (r.entity_id ? <EntityBadge entityId={r.entity_id} /> : null) },
+                  { key: "length_remaining", header: "Sisa", align: "right", mobile: "amount", render: (r) => formatQty(r.length_remaining) },
+                  { key: "status", header: "Status", mobile: "badge", render: (r) => <RollStatus status={r.status} /> },
+                ]} footer={<KNPager page={pageStok} pageSize={PAGE_SIZE} total={stok.total} onChange={setPageStok} testId="zc-stock-pager" />} />
               )}
             </div>
             <div data-testid="zc-shipped">
               <p className="mb-1 text-fs-12 font-semibold text-kn-text" data-testid="zc-shipped-title">
-                Sudah terkirim · {kirim.total} roll</p>
+                Sudah terkirim, {kirim.total} roll</p>
               {kirim.total === 0 ? (
                 <p className="text-fs-12 text-kn-text-2" data-testid="zc-shipped-none">Tidak ada surat jalan dengan roll berbiaya 0.</p>
               ) : (
-                <>
-                  <div className="overflow-x-auto">
-                    <table className="data-table head-wrap w-full text-fs-12" data-testid="zc-shipped-table">
-                      <thead>
-                        <tr><th>Surat Jalan</th><th>Pesanan</th><th>Roll</th><th className="text-right">Panjang</th>
-                          <th>Tanggal</th></tr>
-                      </thead>
-                      <tbody>
-                        {kirim.items.map((s, i) => (
-                          <tr key={`${s.shipment_no}-${s.roll_no}-${i}`} data-testid={`zc-shipped-row-${i}`}>
-                            <td className="font-mono whitespace-nowrap">{s.shipment_no || "—"}</td>
-                            <td className="font-mono whitespace-nowrap">{s.order_number || "—"}</td>
-                            <td className="font-mono whitespace-nowrap">{s.roll_no || "—"}</td>
-                            <td className="whitespace-nowrap text-right tabular-nums">{formatQty(s.length)}</td>
-                            <td className="whitespace-nowrap">{formatDate(s.shipped_at)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  <KNPager page={pageKirim} pageSize={PAGE_SIZE} total={kirim.total} onChange={setPageKirim}
-                    testId="zc-shipped-pager" />
-                </>
+                <ResponsiveTable testId="zc-shipped-table" rows={kirim.items} rowKey={(s, i) => `${s.shipment_no}-${s.roll_no}-${i}`} rowTestId={(s, i) => `zc-shipped-row-${i}`} what="roll" columns={[
+                  { key: "shipment_no", header: "Surat jalan", mobile: "title" },
+                  { key: "order_number", header: "Pesanan", mobile: "subtitle" },
+                  { key: "roll_no", header: "Roll" },
+                  { key: "length", header: "Panjang", align: "right", mobile: "amount", render: (s) => formatQty(s.length) },
+                  { key: "shipped_at", header: "Tanggal", render: (s) => formatDate(s.shipped_at) },
+                ]} footer={<KNPager page={pageKirim} pageSize={PAGE_SIZE} total={kirim.total} onChange={setPageKirim} testId="zc-shipped-pager" />} />
               )}
             </div>
           </>

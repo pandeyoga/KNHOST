@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
-import { Anchor, X } from "lucide-react";
+import { Anchor } from "lucide-react";
 import PelangganSelect from "../features/crm/picker/PelangganSelect";
-import { overlayDismiss } from "@/utils/overlayDismiss";
+import { apiErrorText } from "../utils/apiError";
+import FormModal from "./FormModal";
+import QtyDual from "./QtyDual";
 
 /**
  * Dialog Pegging/Earmark satu roll ke customer (KN_15 — soft hold).
@@ -17,50 +19,31 @@ export function PeggingModal({ roll, onCancel, onConfirm }) {
   if (!roll) return null;
 
   const submit = async () => {
-    if (!customerId) { setErr("Pilih customer untuk pegging."); return; }
+    if (!customerId) { setErr("Pilih pelanggannya dulu."); return; }
     setBusy(true); setErr("");
     try {
       await onConfirm(customerId, note);
     } catch (e) {
-      setErr(e?.response?.data?.detail || "Gagal pegging roll.");
+      setErr(apiErrorText(e, "Roll gagal ditahan."));
       setBusy(false);
     }
   };
 
   return (
-    <div data-testid="pegging-modal" className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" {...overlayDismiss(onCancel)}>
-      <div className="w-full max-w-md rounded-lg bg-white shadow-xl" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between border-b border-[#EFF0F2] px-4 py-3">
-          <div className="flex items-center gap-2">
-            <Anchor size={16} className="text-[#6B219A]" />
-            <h3 className="text-[13px] font-bold text-[#1C1C1E]">Pegging Roll {roll.roll_no}</h3>
-          </div>
-          <button className="icon-button" onClick={onCancel} aria-label="Tutup"><X size={14} /></button>
+    <FormModal open onClose={onCancel} testId="pegging-modal" size="sm" icon={Anchor} title={`Tahan roll ${roll.roll_no}`} busy={busy} error={err}
+      onSubmit={submit} submitLabel="Tahan untuk pelanggan" submitDisabled={!customerId} submitTestId="pegging-confirm" cancelTestId="pegging-cancel">
+      <div className="space-y-3">
+        <div className="text-fs-13">
+          <p className="font-semibold">{roll.product_name} <span className="font-normal text-kn-text-2">{roll.sku}</span></p>
+          <p className="text-kn-text-2">Lot {roll.lot || "belum ada"}, {roll.warehouse_name}, milik {roll.owner_entity_name}</p>
+          <p>Sisa <QtyDual measure={roll.length_remaining} unit={roll.unit} /></p>
         </div>
-        <div className="space-y-3 px-4 py-3">
-          <div className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-2.5 text-[11px] text-[#3C3C43]">
-            <p><span className="text-[#8E8E93]">Produk:</span> <span className="font-semibold">{roll.product_name}</span> ({roll.sku})</p>
-            <p><span className="text-[#8E8E93]">Lot:</span> <span className="font-mono">{roll.lot}</span> · <span className="text-[#8E8E93]">Gudang:</span> {roll.warehouse_name} · <span className="text-[#8E8E93]">Pemilik:</span> {roll.owner_entity_name}</p>
-            <p><span className="text-[#8E8E93]">Sisa:</span> <span className="font-bold tabular-nums">{roll.length_remaining} {roll.unit}</span></p>
-          </div>
-          <div className="grid gap-1 text-[11px] font-semibold text-[#6B6B73]">
-            Pelanggan (entitas {roll.owner_entity_name})
-            <PelangganSelect testId="pegging-customer-select" value={customerId} label="— Pilih Pelanggan —"
-              daftar={{ for_order: true, ...(roll.owner_entity_id ? { entity_id: roll.owner_entity_id } : {}) }} onSelect={(c) => setCustomerId(c?.id || "")} />
-          </div>
-          <label className="grid gap-1 text-[11px] font-semibold text-[#6B6B73]">
-            Catatan (opsional)
-            <input data-testid="pegging-note-input" className="field" placeholder="cth: tahan untuk PO besar" value={note} onChange={(e) => setNote(e.target.value)} />
-          </label>
-          {err && <p data-testid="pegging-error" className="text-[11px] font-semibold text-[#A8221A]">{err}</p>}
-        </div>
-        <div className="flex justify-end gap-2 border-t border-[#EFF0F2] px-4 py-3">
-          <button data-testid="pegging-cancel" className="secondary-button" onClick={onCancel}>Batal</button>
-          <button data-testid="pegging-confirm" className="primary-button" disabled={busy || !customerId} onClick={submit}>
-            <Anchor size={13} /> {busy ? "Memproses…" : "Peg ke Customer"}
-          </button>
-        </div>
+        <div><span className="field-label">Pelanggan {roll.owner_entity_name} *</span>
+          <PelangganSelect testId="pegging-customer-select" value={customerId} label="Pilih pelanggan"
+            daftar={{ for_order: true, ...(roll.owner_entity_id ? { entity_id: roll.owner_entity_id } : {}) }} onSelect={(c) => setCustomerId(c?.id || "")} /></div>
+        <label className="block"><span className="field-label">Catatan (opsional)</span>
+          <input data-testid="pegging-note-input" className="field w-full" placeholder="Contoh: tahan untuk pesanan besar" value={note} onChange={(e) => setNote(e.target.value)} /></label>
       </div>
-    </div>
+    </FormModal>
   );
 }

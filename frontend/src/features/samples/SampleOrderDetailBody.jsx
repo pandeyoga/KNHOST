@@ -1,6 +1,6 @@
 /**
- * SampleOrderDetailBody — isi rincian SATU pesanan sample (SOS-), dipakai bersama oleh aside daftar Pesanan Sample
- * (`SampleOrdersView`) dan pratinjau pop-up meja (`SampleOrderPreview`). Dipindah dari aside, bukan disalin.
+ * SampleOrderDetailBody — isi rincian SATU pesanan sample (SOS-), dipakai bersama oleh jendela rincian daftar Pesanan Sample
+ * (`SampleOrdersView`) dan pratinjau pop-up meja (`SampleOrderPreview`). Dipindah dari sana, bukan disalin.
  *
  * Isi: item + status potong, komponen katalog, subtotal/PPN/total, status bayar, riwayat penyesuaian tagihan, linimasa.
  * Tombol aksi hanya tampil bila callbacknya diberikan DAN pengguna memegang izin yang sama dengan pemeriksaan server:
@@ -43,7 +43,7 @@ export default function SampleOrderDetailBody({ order, perms, busyId = "", onApp
             {/* G2-18 — SOS batal tidak lagi berbunyi "menunggu potong · saran roll …". */}
             <p className="text-fs-12 font-normal text-kn-text" data-testid={`sample-line-cut-${i.product_id}`}>{formatQty(i.quantity)} {i.base_unit || i.unit} · {
               ["cancelled", "expired"].includes(sel.status) && i.sample_cut_status !== "cut"
-                ? "dibatalkan — tidak dipotong"
+                ? "dibatalkan, tidak dipotong"
                 : <>{CUT[i.sample_cut_status] || i.sample_cut_status || "—"}{i.child_roll_no ? ` · potongan ${i.child_roll_no} dari ${i.cut_roll_no}` : i.suggested_roll_no ? ` · saran roll ${i.suggested_roll_no}` : ""}</>}</p>
             {sel.sample_billing === "paid" && <p className="text-fs-12 font-normal tabular-nums text-kn-text">{formatCurrency(i.price)}/{i.base_unit || i.unit} → {formatCurrency(i.line_total ?? i.subtotal ?? i.price * i.quantity)}</p>}
           </li>
@@ -64,12 +64,12 @@ export default function SampleOrderDetailBody({ order, perms, busyId = "", onApp
         <p data-testid="sample-detail-payment" className={`rounded-md px-2.5 py-1.5 text-fs-12 ${beres ? "bg-kn-success-soft text-kn-success-text" : "bg-kn-warning-soft text-kn-warning-text"}`}>
           {beres ? <><CheckCircle2 size={12} className="inline" aria-hidden="true" /> Pembayaran disetujui {sel.sample_payment_approved_by}</>
             : ditolak ? `Pembayaran ditolak${ditolak.decided_by ? ` oleh ${ditolak.decided_by}` : ""}${ditolak.decision_notes ? `: ${ditolak.decision_notes}` : ""}. Ajukan lagi bila keadaannya sudah berubah, atau batalkan pesanannya.`
-            : sel.sample_payment_status === "reapproval_required" ? "Tagihan berubah melewati toleransi sesudah dipotong — perlu persetujuan ULANG Finance/Admin Sample. Kiriman sample ditahan."
+            : sel.sample_payment_status === "reapproval_required" ? "Tagihan berubah melewati toleransi sesudah dipotong. Perlu persetujuan ULANG Finance/Admin Sample. Kiriman sample ditahan."
             : "Pembayaran belum disetujui Finance/Admin Sample."}
           {!beres && (
             <span className="block tabular-nums" data-testid="sample-detail-paid">
               Uang tercatat masuk: {formatCurrency(isMasked(sel.paid_total) ? sel.paid_total : Number(sel.paid_total) || 0)} dari {formatCurrency(sel.grand_total)}
-              {[sel.grand_total, sel.paid_total].some(isMasked) ? "" : sampleKurangBayar(sel) > 0 ? ` — kurang ${formatCurrency(sampleKurangBayar(sel))}` : " — lunas"}
+              {[sel.grand_total, sel.paid_total].some(isMasked) ? "" : sampleKurangBayar(sel) > 0 ? `, kurang ${formatCurrency(sampleKurangBayar(sel))}` : ", lunas"}
             </span>
           )}
         </p>

@@ -143,11 +143,11 @@ export function RencanaUbah({ rencana, onClose, onSaved }) {
   return (
     <FormModal open size="sm" title={rencana.customer_name} subtitle={rencana.city || ""} testId="rencana-ubah" onClose={onClose} dirty={berubah} busy={Boolean(sibuk)} error={galat}
       footer={(
-        <>
+        <div className="kn-modal-actions">
           <Button jenis="bahaya" sibuk={sibuk === "hapus"} disabled={Boolean(sibuk)} testId="rencana-ubah-hapus"
             onClick={() => jalankan("hapus", () => hapusRencana(rencana.id), `${rencana.customer_name} dihapus dari rencana.`)}>Hapus dari rencana</Button>
           <Button jenis="utama" sibuk={sibuk === "simpan"} disabled={Boolean(sibuk) || !berubah} onClick={simpan} testId="rencana-ubah-simpan">Simpan</Button>
-        </>
+        </div>
       )}>
       <div className="grid gap-3">
         {rencana.reason && <p className="text-fs-13 text-kn-text-2">Alasan diusulkan: {rencana.reason}</p>}

@@ -9,13 +9,14 @@
  * digambar; gagal memuat → galat + Coba lagi (bukan angka nol).
  */
 import { useCallback, useEffect, useState } from "react";
-import { ChevronRight, Landmark, Receipt, Truck, Wallet } from "lucide-react";
+import { Receipt, Truck, Wallet } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
 import { MetricRow } from "../../components/ListPageParts";
 import { canCurrent } from "../../config/roles";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency } from "../../utils/formatters";
+import { Kotak } from "../../components/Kotak";
 
 export default function FinanceHomeCard({ selectedEntity = "all", onNavigate, testId = "home-finance-card", className = "" }) {
   const boleh = canCurrent("accounting", "view");
@@ -41,22 +42,11 @@ export default function FinanceHomeCard({ selectedEntity = "all", onNavigate, te
   const isi = (v) => (state === "ready" ? formatCurrency(Number(v) || 0) : "—");
 
   return (
-    <section className={`section-card ${className}`.trim()} data-testid={testId}>
-      <div className="section-head">
-        <div className="flex min-w-0 items-center gap-2">
-          <Landmark size={15} aria-hidden="true" className="text-kn-action" />
-          <h2>Keuangan</h2>
-        </div>
-        {onNavigate && (
-          <button type="button" className="link-button inline-flex items-center gap-1 whitespace-nowrap"
-            data-testid={`${testId}-open`} onClick={() => onNavigate("finance-tower")}>
-            Buka Beranda Keuangan <ChevronRight size={12} aria-hidden="true" /></button>
-        )}
-      </div>
-      <div className="section-body grid gap-2">
-        {state === "error" ? (
-          <ErrorNotice testId={`${testId}-error`} message={error} onRetry={load} />
-        ) : (
+    <Kotak judul="Keuangan" className={className} testId={testId}
+      buka={onNavigate ? { label: "Buka Beranda Keuangan", testId: `${testId}-open`, onClick: () => onNavigate("finance-tower") } : undefined}>
+      {state === "error" ? (
+        <ErrorNotice testId={`${testId}-error`} message={error} onRetry={load} />
+      ) : (
           <MetricRow testId={`${testId}-metrics`} items={[
             { label: "Kas & bank", value: isi(data?.cash?.total), icon: Wallet, testId: `${testId}-cash`,
               hint: "Saldo buku besar akun kas & bank" },
@@ -65,8 +55,7 @@ export default function FinanceHomeCard({ selectedEntity = "all", onNavigate, te
             { label: "Hutang belum dibayar", value: isi(data?.ap?.outstanding), icon: Truck, testId: `${testId}-ap`,
               hint: "Tagihan pemasok belum lunas" },
           ]} />
-        )}
-      </div>
-    </section>
+      )}
+    </Kotak>
   );
 }

@@ -1256,8 +1256,8 @@ async def execute(action: str, case: Dict[str, Any], payload: Dict[str, Any],
         res = await fn(case, payload, actor)
     except HTTPException as e:                      # pesan service lain tetap tampil apa adanya
         # PK-25 — kode 409 (balapan alokasi, deposit baru terpakai, kas ditolak) tetap 409; selain itu 400 seperti dulu.
-        err = CaseConflict(str(e.detail)) if int(getattr(e, "status_code", 400) or 400) == 409 \
-            else CaseActionError(str(e.detail))
+        kalimat = str(e.detail.get("message") or e.detail) if isinstance(e.detail, dict) else str(e.detail)
+        err = (CaseConflict if int(getattr(e, "status_code", 400) or 400) == 409 else CaseActionError)(kalimat)
         err.efek_tertulis = bool(efek)
         raise err from e
     except Exception as e:  # noqa: BLE001 — galat apa pun diteruskan, ditandai apakah efek sudah tertulis

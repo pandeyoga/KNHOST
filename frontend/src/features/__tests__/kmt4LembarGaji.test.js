@@ -176,8 +176,8 @@ test("Antar-PT: tagihan insentif — status ikon + teks, kolom aksi menempel, ko
   expect(txt(q(host, "icc-count"))).toContain("2 dari 2 tagihan");
   expect(txt(q(host, "charge-status-icc_1"))).toBe("Belum lunas");
   expect(q(host, "charge-status-icc_1").querySelector("svg")).not.toBeNull();
-  expect(q(host, "charge-status-icc_0").className).toContain("status-cancelled");
-  expect(host.querySelector("th.col-sticky-end")).not.toBeNull();
+  expect(q(host, "charge-status-icc_0").dataset.tone).toBe("danger");
+  expect(q(host, "icc-table").querySelector("th.rt-sticky")).not.toBeNull();
   expect(q(host, "charge-settle-icc_0")).toBeNull();
   await klik(q(host, "charge-settle-icc_1"));
   expect(q(document.body, "icc-settle-from-auto")).not.toBeNull();   // rekening dipilih otomatis bila daftar kosong

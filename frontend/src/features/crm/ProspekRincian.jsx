@@ -15,6 +15,7 @@ import axios, { API } from "../../services/apiClient";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency, formatDate, formatDateTime } from "../../utils/formatters";
 import { VisitOutcomePill } from "../hr/VisitResultFields";
+import Obrolan from "../kerja/Obrolan";
 import KunjunganRincian from "../kunjungan/KunjunganRincian";
 import { TindakLanjutBaru, TindakLanjutDialog, KeadaanTindakLanjut } from "../kunjungan/TindakLanjut";
 import LeadConvertDialog from "./LeadConvertDialog";
@@ -135,6 +136,7 @@ export default function ProspekRincian({ id, userId, sales = [], bolehTulis = tr
                 </ul>
               </Bagian>
             )}
+            <div className="border-t border-kn-divider pt-3"><Obrolan tipe="lead" id={l.id} judul="Obrolan prospek ini" /></div>
           </div>
         )}
       </DetailPopup>

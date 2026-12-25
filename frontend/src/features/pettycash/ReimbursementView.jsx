@@ -313,13 +313,11 @@ export function ReimbursementForm({ record = null, selectedEntity, currentUser, 
               <input className="field" data-testid={`rmb-form-line-uraian-${i}`} value={l.uraian} maxLength={300}
                 placeholder="Uraian" onChange={(e) => ubahBaris(i, "uraian", e.target.value)} />
               <MoneyInput value={l.amount} onChange={(v) => ubahBaris(i, "amount", v)} testId={`rmb-form-line-amount-${i}`} showPreview={false} />
-              <button type="button" className="icon-button" aria-label={`Hapus baris ${i + 1}`} data-testid={`rmb-form-line-hapus-${i}`}
-                disabled={lines.length < 2} onClick={() => setLines(lines.filter((_, idx) => idx !== i))}><Trash2 size={14} /></button>
+              <IconButton icon={Trash2} label={`Hapus baris ${i + 1}`} testId={`rmb-form-line-hapus-${i}`} disabled={lines.length < 2} onClick={() => setLines(lines.filter((_, idx) => idx !== i))} />
             </div>
           ))}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <button type="button" className="secondary-button btn-sm" data-testid="rmb-form-line-tambah"
-              onClick={() => setLines([...lines, barisKosong(opsiKat[0]?.value || "")])}><Plus size={13} aria-hidden="true" /> Tambah baris</button>
+            <Button kecil icon={Plus} testId="rmb-form-line-tambah" onClick={() => setLines([...lines, barisKosong(opsiKat[0]?.value || "")])}>Tambah baris</Button>
             <span className="text-fs-13 font-semibold text-kn-text" data-testid="rmb-form-total">Total {formatCurrency(total)}</span>
           </div>
         </div>
@@ -469,43 +467,33 @@ export function ReimbursementDetail({ doc, currentUser, entities = [], flash, on
     : doc.status === "dianulir" ? doc.alasan_anulir : "";
   return (
     <div className="grid gap-4" data-testid="rmb-detail">
-      <section className="section-card">
-        <div className="section-head">
-          <div className="flex min-w-0 items-center gap-2">
-            <HandHelping size={15} aria-hidden="true" className="text-kn-action" />
-            <h2 data-testid="rmb-detail-number">{doc.number}</h2>
+      <section>
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 border-b border-kn-divider pb-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <h2 className="text-fs-18 font-bold" data-testid="rmb-detail-number">{doc.number}</h2>
             <DokumenStatus status={doc.status} map={RMB_STATUS} testId="rmb-detail-status" />
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {isDraf && pengaju && canCreate && onEdit && (
-              <button type="button" data-testid="rmb-edit-btn" className="secondary-button btn-sm whitespace-nowrap" disabled={busy}
-                onClick={() => onEdit(doc)}><Pencil size={13} aria-hidden="true" /> Ubah</button>)}
+              <Button kecil icon={Pencil} testId="rmb-edit-btn" disabled={busy} onClick={() => onEdit(doc)}>Ubah</Button>)}
             {isDraf && pengaju && canCreate && (
-              <button type="button" data-testid="rmb-ajukan-btn" className="primary-button btn-sm whitespace-nowrap" disabled={busy}
-                onClick={() => act("ajukan", {}, `${doc.number} diajukan.`)}><Send size={13} aria-hidden="true" /> Ajukan</button>)}
+              <Button jenis="utama" kecil icon={Send} testId="rmb-ajukan-btn" disabled={busy} onClick={() => act("ajukan", {}, `${doc.number} diajukan.`)}>Ajukan</Button>)}
             {diajukan && canApprove && !pengaju && (
-              <button type="button" data-testid="rmb-approve-btn" className="primary-button btn-sm whitespace-nowrap" disabled={busy}
-                onClick={setujui}><CheckCircle2 size={13} aria-hidden="true" /> Setujui</button>)}
+              <Button jenis="utama" kecil icon={CheckCircle2} testId="rmb-approve-btn" disabled={busy} onClick={setujui}>Setujui</Button>)}
             {diajukan && canApprove && !pengaju && (
-              <button type="button" data-testid="rmb-reject-btn" className="danger-button btn-sm whitespace-nowrap" disabled={busy}
-                onClick={tolak}><XCircle size={13} aria-hidden="true" /> Tolak</button>)}
+              <Button jenis="bahaya" kecil icon={XCircle} testId="rmb-reject-btn" disabled={busy} onClick={tolak}>Tolak</Button>)}
             {bolehBatal && (
-              <button type="button" data-testid="rmb-batal-btn" className="secondary-button btn-sm whitespace-nowrap" disabled={busy}
-                onClick={batal}><Ban size={13} aria-hidden="true" /> Batalkan</button>)}
+              <Button kecil icon={Ban} testId="rmb-batal-btn" disabled={busy} onClick={batal}>Batalkan</Button>)}
             {canApprove && (gajiDibatalkan(doc) || gajiGagalDikirim(doc) || gajiBelumTersambung(doc)) && (
-              <button type="button" data-testid="rmb-kirim-ulang-btn" className="secondary-button btn-sm whitespace-nowrap"
-                disabled={busy} onClick={() => act("approve", {}, `${doc.number} dikirim ulang ke slip gaji.`)}>
-                <Send size={13} aria-hidden="true" /> Kirim ulang ke slip gaji</button>)}
+              <Button kecil icon={Send} testId="rmb-kirim-ulang-btn" disabled={busy} onClick={() => act("approve", {}, `${doc.number} dikirim ulang ke slip gaji.`)}>Kirim ulang ke slip gaji</Button>)}
             {canPay && bolehBayarKlaim(doc) && onPay && (
-              <button type="button" data-testid="rmb-bayar-btn" className="primary-button btn-sm whitespace-nowrap" disabled={busy}
-                onClick={() => onPay(doc)}><HandCoins size={13} aria-hidden="true" /> Bayar {rupiahText(h.amount)}</button>)}
+              <Button jenis="utama" kecil icon={HandCoins} testId="rmb-bayar-btn" disabled={busy} onClick={() => onPay(doc)}>Bayar {rupiahText(h.amount)}</Button>)}
             {bolehAnulir && (
-              <button type="button" data-testid="rmb-anulir-btn" className="danger-button btn-sm whitespace-nowrap" disabled={busy}
-                onClick={anulir}><RotateCcw size={13} aria-hidden="true" /> Anulir</button>)}
+              <Button jenis="bahaya" kecil icon={RotateCcw} testId="rmb-anulir-btn" disabled={busy} onClick={anulir}>Anulir</Button>)}
           </div>
         </div>
-        {err && <div className="notice-bar danger mx-3 mb-3" data-testid="rmb-detail-error"><span>{err}</span><button type="button" onClick={() => setErr("")} aria-label="Tutup">×</button></div>}
-        <div className="section-body grid gap-4">
+        {err && <div className="notice-bar danger mt-2" data-testid="rmb-detail-error"><span>{err}</span><button type="button" onClick={() => setErr("")} aria-label="Tutup">×</button></div>}
+        <div className="grid gap-4 pt-3">
           <JournalStatusBar doc={doc} testId="rmb-journal" />
           {diajukan && canApprove && pengaju && (
             <p className="text-fs-12 text-kn-text-2" data-testid="rmb-tunggu-orang-lain">Klaim Anda sendiri — diputus oleh orang lain.</p>)}
@@ -531,11 +519,9 @@ export function ReimbursementDetail({ doc, currentUser, entities = [], flash, on
                   : "Jurnal pembalik anulir belum terbit karena prosesnya terhenti."} Ulangi di sini atau dari Keuangan ›
                 Posting Gagal.</p>
               {canVoid && (
-                <button type="button" data-testid="rmb-ulang-pembalik-btn" className="secondary-button btn-sm whitespace-nowrap"
-                  disabled={busy} onClick={() => act("anulir", { alasan: doc.alasan_anulir || "ulang jurnal pembalik" },
+                <Button kecil icon={RotateCcw} testId="rmb-ulang-pembalik-btn" disabled={busy} onClick={() => act("anulir", { alasan: doc.alasan_anulir || "ulang jurnal pembalik" },
                     (d) => (d?.anulir_gl_status === "posted" ? `Jurnal pembalik ${doc.number} terbit.`
-                      : `Jurnal pembalik ${doc.number} masih gagal.`))}>
-                  <RotateCcw size={13} aria-hidden="true" /> Ulangi jurnal pembalik</button>)}
+                      : `Jurnal pembalik ${doc.number} masih gagal.`))}>Ulangi jurnal pembalik</Button>)}
             </div>)}
           {gajiBelumTersambung(doc) && (
             <p className="text-fs-12 text-kn-warning-text" data-testid="rmb-gaji-belum-tersambung">
@@ -556,27 +542,17 @@ export function ReimbursementDetail({ doc, currentUser, entities = [], flash, on
             {doc.disetujui_oleh && <Meta k="Disetujui" v={doc.disetujui_oleh} />}
             {disetujui && doc.hutang_label && <Meta k="Hutang reimburse" v={`${doc.hutang_label} · ${formatCurrency(h.amount)}`} testId="rmb-detail-hutang" />}
           </div>
-          <div className="table-wrap">
-            <table className="data-table" data-testid="rmb-detail-lines">
-              <thead><tr><th>Tanggal</th><th>Kategori</th><th>Uraian</th><th className="text-right">Nominal</th></tr></thead>
-              <tbody>
-                {(doc.lines || []).map((l, i) => (
-                  <tr key={i} data-testid={`rmb-detail-line-${i}`}>
-                    <td className="whitespace-nowrap">{formatDate(l.tanggal) || "—"}</td>
-                    <td>{l.category_label || katLabel[l.category] || l.category}</td>
-                    <td>{l.uraian || "—"}</td>
-                    <td className="text-right tabular-nums font-semibold">{formatCurrency(l.amount)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ResponsiveTable testId="rmb-detail-lines" rowKey={(l, i) => i} what="belanja" rows={doc.lines || []} rowTestId={(l, i) => `rmb-detail-line-${i}`} columns={[
+            { key: "tanggal", header: "Tanggal", mobile: "subtitle", render: (l) => formatDate(l.tanggal) || "—" },
+            { key: "category", header: "Kategori", render: (l) => l.category_label || katLabel[l.category] || l.category },
+            { key: "uraian", header: "Uraian", mobile: "title", wrap: true, render: (l) => l.uraian || "—" },
+            { key: "amount", header: "Nominal", align: "right", mobile: "amount", render: (l) => formatCurrency(l.amount) },
+          ]} />
           <p className="text-right text-fs-13 font-bold text-kn-text" data-testid="rmb-detail-total">Total {formatCurrency(doc.total)}</p>
           {doc.catatan && <p className="text-fs-12 text-kn-text"><b>Catatan:</b> {doc.catatan}</p>}
           <KasTerbit kas={doc.kas} judul="Kas bayar" testId="rmb-kas">
             {can(perms, "cash_voucher", "view") && (
-              <button type="button" data-testid="rmb-kas-bukti-btn" className="secondary-button btn-sm whitespace-nowrap"
-                onClick={() => setBukti(true)}>Bukti kas</button>)}
+              <Button kecil testId="rmb-kas-bukti-btn" onClick={() => setBukti(true)}>Bukti kas</Button>)}
           </KasTerbit>
           {bukti && doc.kas?.id && (
             <BuktiKasModal cashId={doc.kas.id} currentUser={currentUser} entities={entities}
