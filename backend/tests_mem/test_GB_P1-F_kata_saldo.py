@@ -9,7 +9,7 @@ SVC = pathlib.Path(__file__).resolve().parents[1] / "services"
 NAMA_AKUN = {"Saldo Kredit Pelanggan (Store Credit)"}
 
 
-@pytest.mark.parametrize("berkas", ["posting_registry", "finance_case_actions", "gl_service", "payment_method_service"])
+@pytest.mark.parametrize("berkas", ["posting_registry", "finance_case_actions", "gl_service", "payment_method_service", "gl_mapping_registry"])
 def test_teks_layar_memakai_saldo_pelanggan(berkas):
     pohon = ast.parse((SVC / f"{berkas}.py").read_text(encoding="utf-8"))
     dok = {id(n.body[0].value) for n in ast.walk(pohon)

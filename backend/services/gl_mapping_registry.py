@@ -53,11 +53,11 @@ CONTROL_LEDGERS: Dict[str, Dict[str, str]] = {
     "gr_ir": {"label": "barang/jasa diterima belum ditagih (GR/IR)",
               "dokumen": "Penerimaan Barang, Tagihan Pemasok, Cocokkan Faktur Makloon, atau Kliring GR/IR"},
     # G6-D T5 (kartu pihak Bagian 4, E8; rancangan §6, §13 butir 16) — buku pembantu per pelanggan yang dicek harian:
-    # titipan/uang muka pelanggan, saldo kredit pelanggan, piutang denda. Koreksi lewat dokumennya.
+    # titipan/uang muka pelanggan, saldo pelanggan, piutang denda. Koreksi lewat dokumennya.
     "titipan_pelanggan": {"label": "titipan pelanggan",
                           "dokumen": "Kwitansi, Keputusan Selisih Bayar, atau Kasus Keuangan"},
-    "saldo_kredit": {"label": "saldo kredit pelanggan",
-                     "dokumen": "Retur Penjualan, Nota Kredit, atau Penyesuaian Saldo Kredit"},
+    "saldo_kredit": {"label": "saldo pelanggan",
+                     "dokumen": "Retur Penjualan, Nota Kredit, atau Penyesuaian Saldo Pelanggan"},
     "piutang_denda": {"label": "piutang denda", "dokumen": "Nota Denda"},
 }
 # RQC (retur QC dua tahap, spec §6.3, P10) — barang retur qc2 yang sudah dinota-kredit tetapi belum tiba di gudang KN.
@@ -208,8 +208,8 @@ ENTRIES: List[Dict[str, Any]] = [
        ("Biaya masuk", "Hutang"), ["Landed cost"]),
     _e("pembelian.beban_operasional", "6-4000", "Beban operasional", "pengeluaran operasional umum",
        ("Beban operasional", "Kas"), ["Kas & Bank"]),
-    _e("retur.store_credit", "2-1450", "Saldo kredit pelanggan", "retur diselesaikan sebagai saldo kredit pelanggan",
-       ("Retur penjualan", "Saldo kredit"), ["Retur penjualan"], control="saldo_kredit", party=("pelanggan",),
+    _e("retur.store_credit", "2-1450", "Saldo pelanggan", "retur diselesaikan sebagai saldo pelanggan",
+       ("Retur penjualan", "Saldo pelanggan"), ["Retur penjualan"], control="saldo_kredit", party=("pelanggan",),
        party_wajib=True),
     _e("retur.ongkir_perusahaan", "6-4500", "Beban ongkir retur (ditanggung perusahaan)",
        "ongkir retur/QC/kirim pengganti ditanggung perusahaan", ("Beban ongkir", "Kas/Bank/Hutang ekspedisi"),
