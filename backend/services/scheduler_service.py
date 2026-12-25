@@ -858,7 +858,7 @@ async def _boot_scheduler() -> Dict[str, Any]:
     active = await _apply_jobs()
     # G7-T — server baru menyala: teruskan proses yang mati bersama server lama, tanpa menunggu jadwal berikutnya.
     if (await effective_config()).get("saga_lock_watch", {}).get("enabled", True):
-        _scheduler.add_job(run_job, trigger="date", run_date=datetime.now(TZ) + timedelta(seconds=60), id="__saat_menyala__",
+        _scheduler.add_job(run_job, trigger="date", run_date=datetime.now(timezone.utc) + timedelta(seconds=60), id="__saat_menyala__",
                            args=["saga_lock_watch"], kwargs={"trigger": "startup"}, replace_existing=True)
     _scheduler.add_job(_heartbeat, trigger=IntervalTrigger(seconds=HEARTBEAT_SECONDS),
                        id="__heartbeat__", replace_existing=True, max_instances=1)

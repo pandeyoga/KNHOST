@@ -52,8 +52,26 @@ def ringkas(p: dict) -> str:
     return "\n".join(baris)
 
 
+def _kembar_digabung(a: dict, b: dict) -> None:
+    """Baris saldo kembar (barang, gudang, dan PT sama) yang digabung versi baru: diberitahukan, bukan perbedaan. Angkanya
+    dihitung ulang dari roll, dan rollnya dibandingkan sendiri. Barisnya dikeluarkan dari kedua sisi."""
+    lama, baru = a.get("inventory_balances", {}), b.get("inventory_balances", {})
+    per = {}
+    for i, x in lama.items():
+        per.setdefault(tuple(x[:3]), []).append(i)
+    for kunci, ids in per.items():
+        sisa = [i for i, x in baru.items() if tuple(x[:3]) == kunci]
+        if len(ids) > 1 and len(sisa) == 1:
+            print(f"Baris saldo kembar digabung: {kunci[0]} di {kunci[1]} milik {kunci[2]}, {len(ids)} baris menjadi 1, "
+                  f"stok fisik {' dan '.join(str(lama[i][3]) for i in ids)} menjadi {baru[sisa[0]][3]}")
+            for i in ids:
+                lama.pop(i)
+            baru.pop(sisa[0])
+
+
 def banding(a: dict, b: dict) -> int:
     print("SEBELUM\n" + ringkas(a) + "\nSESUDAH\n" + ringkas(b) + "\n")
+    _kembar_digabung(a, b)
     beda = 0
     for kol, (_, isian) in ISI.items():
         lama, baru = a.get(kol, {}), b.get(kol, {})
