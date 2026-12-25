@@ -3,7 +3,7 @@ atau pembatalan; sesudah menyala lagi satu klik ulang menuntaskannya tanpa nomor
 `ulang`: surat jalan yang gagal kirim berangkat lagi dengan kendaraan lain. Server mati di tengah keberangkatan; uang dan stok tidak
 bergerak, dan menekan Berangkat sekali lagi menuntaskannya dengan satu pengiriman baru.
 
-    kirim_armada.py [terbit|batal|ulang]
+    kirim_armada.py [terbit|batal|ulang] [titik pertama]
 """
 import sys
 
@@ -11,6 +11,7 @@ from alur import *  # noqa: F403
 from mati import tiap_titik
 
 APA = sys.argv[1] if sys.argv[1:] and sys.argv[1] in ("terbit", "batal", "ulang") else "terbit"
+DARI = int(sys.argv[2]) if sys.argv[2:] else 1       # ekornya saja: tulisan ke-DARI sampai habis
 LOG = {"u": "wh.admin"}
 
 
@@ -89,6 +90,7 @@ def lihat(c):
             "keluar_pas": round(keluar - sum(s["qty"] for s in hidup), 2), "je": sorted(j["source_type"] for j in je),
             "pengiriman": sorted(d["status"] for d in mdb.logistics_deliveries.find({"perjalanan_id": c["pjl"]})),
             "sj_di_pengiriman": sorted(len(d.get("shipment_ids") or []) for d in mdb.logistics_deliveries.find({"perjalanan_id": c["pjl"]})),
+            "gudang_asal": bool(mdb.perjalanan_kirim.find_one({"id": c["pjl"]}).get("warehouse_id")),
             "seimbang": abs(sum(saldo.values())) < 0.01}
 
 
@@ -109,4 +111,4 @@ def satu_sj_utuh(k):
         and k["sj_di_pengiriman"] == [1]
 
 
-sys.exit(bool(tiap_titik(f"armada_{APA}", siap, pintu, lihat, bertahap=satu_sj_utuh)))
+sys.exit(bool(tiap_titik(f"armada_{APA}", siap, pintu, lihat, ks=range(DARI, 1000), bertahap=satu_sj_utuh)))

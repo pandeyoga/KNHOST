@@ -88,6 +88,8 @@ PELANJUT_NIAT: Dict[str, tuple] = {
     "sales_order": ("Pesanan", "services.sales_order_niat:lanjutkan_pesanan"),   # UANG-08
     "terbit_sj": ("Surat jalan", "services.terbit_sj:lanjutkan"),   # G4-A
     "batal_sj": ("Pembatalan surat jalan", "services.batal_sj:lanjutkan"),   # G4-A
+    "tagih_ongkir": ("Tagihan ongkir", "services.ongkir_nota:lanjutkan_tagih"),   # G4-A
+    "batal_tagih_ongkir": ("Pembatalan tagihan ongkir", "services.ongkir_nota:lanjutkan_batal"),   # G4-A
 }
 
 #: Kunci kirim ulang permintaan yang sedang berjalan: `{kunci, ke}` (diisi `idempotency.IdempotencyMiddleware`).

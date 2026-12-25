@@ -27,7 +27,7 @@ const masihDibawa = (j) => j.status === "dibawa" && (!j.posisi || j.posisi.kunci
 /** Perjalanan milik sopir ini yang belum selesai, yang paling dekat lebih dulu. Semua tujuan sudah didatangi tetapi barang
  * returnya masih di truk = tetap tampil sampai gudang memindainya. */
 export function usePerjalananSaya(user) {
-  const muat = useMuat("/logistics/perjalanan", { params: { page_size: 50 }, topik: ["logistics"] });
+  const muat = useMuat("/logistics/perjalanan", { params: { page_size: 50, saya: true }, topik: ["logistics"] });
   const milik = muat.baris.filter((p) => p.driver_user_id === user?.id);
   return { muat, jalan: milik.filter((p) => ["disusun", "berangkat"].includes(p.status) || (p.status === "selesai" && p.jemput.some((j) => j.posisi && masihDibawa(j))))
     .sort((a, b) => (a.status === b.status ? String(a.tanggal).localeCompare(String(b.tanggal)) : a.status === "berangkat" ? -1 : 1)) };
@@ -121,6 +121,7 @@ export default function PerjalananSopir({ id, user, onTutup, onBerubah }) {
       <Keadaan muat={muat} apa="perjalanan" testId="sopir-perjalanan-isi">
         {p && (<>
           <p className="kn-hp-support">{[formatDate(p.tanggal), p.vehicle_plate, isiTruk(p)].filter(Boolean).join(" · ")}</p>
+          {p.gudang_asal && <p className="kn-hp-info">Ambil barang di {p.gudang_asal}</p>}
           {p.catatan && <p className="notice-bar" data-testid="sopir-catatan">{p.catatan}</p>}
           <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="sopir-perjalanan-galat" />
           {p.status === "disusun" ? (<>
