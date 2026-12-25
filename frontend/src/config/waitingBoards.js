@@ -14,71 +14,71 @@ export const BOARD_LOOK = {
     // Fase 3 · P1 — `focusType`: jenis dokumen untuk `openDocument` saat papan dalam mode tautan (D-07/D-28).
     focusType: "special_order",
     // Fase 3 · P3 (D-07) — papan beranda = TAUTAN ke layar keputusan satu-satunya (Pesanan Khusus); aksen biru baku.
-    icon: Scissors, accent: "#0058CC",
+    icon: Scissors,
     title: "Papan PO Custom — menunggu keputusan",
     goto: "Buka Pesanan Khusus →",
     empty: "Tidak ada PO custom yang menunggu keputusan",
   },
   contra_bon_dispute: {
-    icon: ReceiptText, accent: "#C0392B",
+    icon: ReceiptText,
     title: "Kontrabon bersengketa — menunggu keputusan",
     goto: "Buka Kontrabon →",
     empty: "Tidak ada kontrabon bersengketa",
   },
   interco_return: {
-    icon: PackageOpen, accent: "#0058CC",
+    icon: PackageOpen,
     title: "Retur antar-PT — menunggu persetujuan",
     goto: "Buka Antar Entitas →",
     empty: "Tidak ada retur antar-PT yang menunggu persetujuan",
   },
   // ── Papan SALES (2026-06) ────────────────────────────────────────────────
   sales_order: {
-    icon: FileCheck2, accent: "#1B7F4B",
+    icon: FileCheck2,
     title: "Pesanan menunggu ACC — pelanggan sudah dijanjikan",
     goto: "Buka Pusat Persetujuan →",
     empty: "Tidak ada pesanan yang tertahan di persetujuan",
   },
   price: {
-    icon: Tags, accent: "#B26A00",
+    icon: Tags,
     title: "Permintaan harga khusus — menunggu keputusan",
     goto: "Buka Persetujuan Harga →",
     empty: "Tidak ada permintaan harga khusus yang menggantung",
   },
   // ── Papan GUDANG (2026-06) ───────────────────────────────────────────────
   transfer: {
-    icon: ArrowLeftRight, accent: "#0058CC",
+    icon: ArrowLeftRight,
     title: "Transfer gudang menunggu ACC — barang belum boleh jalan",
     goto: "Buka tab Transfer →",
     empty: "Tidak ada tugas transfer yang menunggu persetujuan",
   },
   cycle_count: {
-    icon: ClipboardCheck, accent: "#6C3FD1",
+    icon: ClipboardCheck,
     title: "Stock opname menunggu ACC",
     goto: "Buka tab Stock Opname →",
     empty: "Tidak ada hasil opname yang menunggu persetujuan",
   },
   inspection_hold: {
     focusType: "inspection",
-    icon: ShieldAlert, accent: "#C0392B",
+    icon: ShieldAlert,
     title: "Barang ditahan QC — hanya manajer boleh melepas",
     goto: "Buka Inspeksi →",
     empty: "Tidak ada barang yang ditahan QC",
   },
   // ── Papan KEUANGAN (2026-06) — dokumen yang MENAHAN UANG ─────────────────
   contra_bon_approve: {
-    icon: ReceiptText, accent: "#0058CC",
+    icon: ReceiptText,
     title: "Kontrabon menunggu persetujuan — pemasok belum bisa dibayar",
     goto: "Buka Kontrabon →",
     empty: "Tidak ada kontrabon yang menunggu persetujuan",
   },
   contra_bon_verify: {
-    icon: FileCheck2, accent: "#B26A00",
+    icon: FileCheck2,
     title: "Kontrabon menunggu verifikasi berkas",
     goto: "Buka Kontrabon →",
     empty: "Tidak ada kontrabon yang menunggu verifikasi",
   },
   vendor_bill: {
-    icon: ReceiptText, accent: "#6C3FD1",
+    icon: ReceiptText,
     title: "Tagihan pemasok menunggu ACC",
     goto: "Buka Tagihan Pemasok →",
     empty: "Tidak ada tagihan pemasok yang menunggu ACC",
@@ -123,7 +123,7 @@ export const isLinkBoard = (key) => HOME_LINK_BOARDS.includes(key);
 export const LINK_BOARD_PRESET = { special_order: { status: "pending_approval" }, inspection_hold: { hold: true } };
 
 export const boardLook = (key) => BOARD_LOOK[key] || {
-  icon: Clock, accent: "#6B6B73", goto: "Buka layarnya →",
+  icon: Clock, goto: "Buka layarnya →",
   empty: "Tidak ada dokumen yang menunggu keputusan",
 };
 

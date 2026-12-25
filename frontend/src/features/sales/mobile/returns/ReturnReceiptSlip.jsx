@@ -19,11 +19,11 @@ export default function ReturnReceiptSlip({ retId, receipt, onDone }) {
   return (
     <div className="space-y-2 p-3" data-testid="m-rqc-receipt">
       <style>{CETAK_CSS}</style>
-      <div className="notice-bar success text-xs">Barang sudah dicatat diambil. Berikan tanda terima ini ke pelanggan.</div>
+      <div className="notice-bar success">Barang sudah dicatat diambil. Berikan tanda terima ini ke pelanggan.</div>
       <div id="m-rqc-slip" className="m-card space-y-1 p-4 text-fs-13" data-testid="m-rqc-slip">
         {teks.split("\n").map((l, i) => <p key={i} className={i === 0 ? "text-fs-14 font-bold" : "border-t border-kn-divider pt-1"}>{l}</p>)}
       </div>
-      {err && <div className="notice-bar danger text-xs" data-testid="m-rqc-slip-error">{err}</div>}
+      {err && <div className="notice-bar danger" data-testid="m-rqc-slip-error">{err}</div>}
       <div className="flex gap-2">
         <button type="button" className="secondary-button flex flex-1 items-center justify-center gap-1.5 py-2.5" onClick={cetak} data-testid="m-rqc-slip-print"><Printer size={15} /> Cetak</button>
         <button type="button" className="primary-button flex flex-1 items-center justify-center gap-1.5 py-2.5" onClick={kirimWa} data-testid="m-rqc-slip-wa"><MessageCircle size={15} /> Kirim WA</button>

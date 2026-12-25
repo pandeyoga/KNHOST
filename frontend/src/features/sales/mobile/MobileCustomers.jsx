@@ -44,7 +44,7 @@ export default function MobileCustomers({ selectedEntity, user, onRefresh, onSta
       <ListToolbar testId="m-customers-bilah" count={awal ? "" : `${daftar.total.toLocaleString("id-ID")} pelanggan`} actions={<Button jenis="utama" icon={UserPlus} onClick={() => setAdding(true)} testId="m-customers-add">Tambah</Button>}>
         <SearchInput testId="m-customers-search" value={q} onChange={setQ} placeholder="Cari nama, kota, atau telepon" />
       </ListToolbar>
-      {saved && <div className="notice-bar success text-xs" data-testid="m-customers-saved">{saved}</div>}
+      {saved && <div className="notice-bar success" data-testid="m-customers-saved">{saved}</div>}
       {/* D-05 HP — form LENGKAP yang sama dengan CRM desktop (CustomerFormModal), layar penuh di HP. */}
       {adding && <MobileCustomerForm user={user} selectedEntity={selectedEntity} onClose={() => setAdding(false)} onCreated={onCreated} />}
       <ErrorNotice message={daftar.error} onRetry={daftar.muatUlang} testId="m-customers-error" />

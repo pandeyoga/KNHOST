@@ -18,6 +18,8 @@ import { useEffect, useMemo, useState } from "react";
 import { ChevronRight, Info, MapPin, Globe2 } from "lucide-react";
 import axios, { API } from "../services/apiClient";
 import DetailModal from "./DetailModal";
+import ErrorNotice from "./ErrorNotice";
+import ResponsiveTable from "./ResponsiveTable";
 import QtyDual from "./QtyDual";
 import StokSales from "./StokSales";
 import { formatQty } from "../utils/formatters";
@@ -191,7 +193,7 @@ export function StockFiguresDetail({ productIds = [], productLabels = {}, city =
     setData(null); setErr("");
     axios.get(`${API}/stock/figures/${pid}`, { params: city ? { city } : {} })
       .then((r) => { if (alive) setData(r.data); })
-      .catch((e) => { if (alive) setErr(e?.response?.data?.detail || "Rincian stok tidak bisa dimuat — coba lagi."); });
+      .catch((e) => { if (alive) setErr(e?.response?.data?.detail || "Rincian stok tidak bisa dimuat. Coba lagi."); });
     return () => { alive = false; };
   }, [pid, city]);
   const unit = data?.unit || "";
@@ -205,8 +207,8 @@ export function StockFiguresDetail({ productIds = [], productLabels = {}, city =
   return (
     <DetailModal open onClose={onClose} size="lg" label="Rincian stok" testId={testId} framed>
       <div className={`p-4 ${txt}`}>
-        <h2 className="text-fs-16 font-bold">Rincian stok{data ? ` — ${data.product_name}` : ""}</h2>
-        {data?.sku && <p className="text-fs-12 text-kn-text-2">{data.sku} · satuan {unit || "—"}</p>}
+        <h2 className="text-fs-16 font-bold">Rincian stok{data ? ` ${data.product_name}` : ""}</h2>
+        {data?.sku && <p className="text-fs-12 text-kn-text-2">{data.sku}{unit ? `, satuan ${unit}` : ""}</p>}
         {productIds.length > 1 && (
           <div className="mt-2 flex flex-wrap gap-1.5" data-testid={`${testId}-variants`}>
             {productIds.map((id) => (
@@ -217,11 +219,11 @@ export function StockFiguresDetail({ productIds = [], productLabels = {}, city =
             ))}
           </div>
         )}
-        {err && <p className="mt-3 rounded-md bg-kn-danger-soft px-3 py-2 text-kn-danger-text" role="alert">{err}</p>}
+        <ErrorNotice message={err} />
         {!data && !err && <p className="mt-3 text-kn-text-2">Memuat rincian…</p>}
         {data && (
           <>
-            <div className="mt-3 grid gap-2 sm:grid-cols-2" data-testid={`${testId}-pair`}>
+            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2" data-testid={`${testId}-pair`}>
               <div className="rounded-lg bg-kn-action-soft p-3" title={data.definitions?.local}>
                 <p className="flex items-center gap-1 font-semibold text-kn-action"><MapPin size={13} /> LOKAL · {data.scope?.label}</p>
                 <p className="mt-1 text-fs-16 font-bold"><Qty rolls={data.local.rolls} qty={data.local.qty} unit={unit} /></p>
@@ -242,18 +244,11 @@ export function StockFiguresDetail({ productIds = [], productLabels = {}, city =
             )}
 
             <Section title="Per status" hint={data.definitions?.on_hand} testId={`${testId}-status`}>
-              <table className="w-full">
-                <thead><tr className="text-left text-fs-12 text-kn-text-2"><th className="py-1">Status</th><th className="py-1 text-right">Lokal</th><th className="py-1 text-right">Global</th></tr></thead>
-                <tbody>
-                  {statusRows.map((r) => (
-                    <tr key={r.key} className="border-t border-kn-divider" title={r.hint}>
-                      <td className="py-1">{r.label}</td>
-                      <td className="py-1 text-right"><Qty rolls={r.rolls} qty={r.qty} unit={unit} /></td>
-                      <td className="py-1 text-right"><Qty rolls={r.g.rolls} qty={r.g.qty} unit={unit} /></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <ResponsiveTable testId={`${testId}-status-tabel`} mode="table" rows={statusRows} rowKey="key" columns={[
+                { key: "label", header: "Status", render: (r) => <span title={r.hint}>{r.label}</span> },
+                { key: "lokal", header: "Lokal", align: "right", render: (r) => <Qty rolls={r.rolls} qty={r.qty} unit={unit} /> },
+                { key: "global", header: "Global", align: "right", render: (r) => <Qty rolls={r.g.rolls} qty={r.g.qty} unit={unit} /> },
+              ]} />
             </Section>
 
             <Section title="Per lokasi (site → gedung)" testId={`${testId}-sites`}>
@@ -281,16 +276,10 @@ export function StockFiguresDetail({ productIds = [], productLabels = {}, city =
             </Section>
 
             <Section title="Per PT pemilik" testId={`${testId}-entities`}>
-              <table className="w-full">
-                <tbody>
-                  {(data.by_entity || []).map((e) => (
-                    <tr key={e.entity_id} className="border-t border-kn-divider">
-                      <td className="py-1">{e.entity_name}{e.own ? " · PT aktif" : ""}{!e.visible ? " · angka saja" : ""}</td>
-                      <td className="py-1 text-right"><Qty rolls={e.available_rolls} qty={e.available_qty} unit={unit} /></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <ResponsiveTable testId={`${testId}-entities-tabel`} mode="table" rows={data.by_entity || []} rowKey="entity_id" columns={[
+                { key: "entity_name", header: "PT", wrap: true, render: (e) => `${e.entity_name}${e.own ? " · PT aktif" : ""}${!e.visible ? " · angka saja" : ""}` },
+                { key: "qty", header: "Tersedia", align: "right", render: (e) => <Qty rolls={e.available_rolls} qty={e.available_qty} unit={unit} /> },
+              ]} />
             </Section>
 
             <Section title="Akan datang" hint={data.definitions?.incoming} testId={`${testId}-incoming`}>

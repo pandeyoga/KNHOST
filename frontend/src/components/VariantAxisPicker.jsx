@@ -23,18 +23,18 @@ export default function VariantAxisPicker({ variants = [], selectedId, onSelect,
   const labels = { color: "Warna", grade: "Grade", origin: "Asal", lebar: "Lebar", size: "Ukuran", material: "Material", quality: "Kualitas" };
   return <div data-testid={`${testIdPrefix}-axes`} className="space-y-3">
     {axes.filter(a => a.values.length > 1).map(a => <fieldset key={a.key}>
-      <legend className="mb-1.5 text-xs font-semibold" data-testid={`${testIdPrefix}-label-${a.key}`}>{labels[a.key] || a.key.replaceAll("_", " ")}</legend>
+      <legend className="mb-1.5 text-fs-13 font-semibold" data-testid={`${testIdPrefix}-label-${a.key}`}>{labels[a.key] || a.key.replaceAll("_", " ")}</legend>
       <div className="flex flex-wrap gap-2">{a.values.map((value, i) => {
         const active = String(choices[a.key] ?? "") === value;
         const sample = variants.find(v => String(variantAttributes(v)[a.key] ?? "") === value);
         return <button type="button" data-testid={`${testIdPrefix}-${a.key}-${i}`} key={value} onClick={() => pick(a.key, value)} aria-pressed={active}
-          className={`min-h-10 inline-flex items-center gap-2 rounded-md border px-3 py-2 text-xs transition-colors ${active ? "border-kn-action bg-kn-action-soft text-kn-action" : "border-kn-divider hover:bg-gray-50"}`}>
+          className={`inline-flex min-h-10 max-sm:min-h-touch items-center gap-2 rounded-md border px-3 py-2 text-fs-13 transition-colors ${active ? "border-kn-action bg-kn-action-soft text-kn-action" : "border-kn-divider hover:bg-kn-neutral-soft"}`}>
           {a.key === "color" && <TitikWarna barang={sample} nama={value} ukuran={16} />}
           {value || "Standar"}{active && <Check size={12} />}
         </button>;
       })}</div>
     </fieldset>)}
-    {!selected && <p role="status" data-testid={`${testIdPrefix}-unavailable`} className="rounded-md bg-amber-50 p-2 text-xs text-amber-800">Kombinasi tidak tersedia atau belum unik. Pilih kombinasi lain.</p>}
-    {selected && <p data-testid={`${testIdPrefix}-selection`} className="text-xs text-kn-text-2">{variantLabel(selected)} · <span className="font-mono">{selected.sku}</span></p>}
+    {!selected && <p role="status" data-testid={`${testIdPrefix}-unavailable`} className="notice-bar warning">Kombinasi tidak tersedia atau belum unik. Pilih kombinasi lain.</p>}
+    {selected && <p data-testid={`${testIdPrefix}-selection`} className="text-fs-13 text-kn-text-2">{variantLabel(selected)} <span className="text-kn-text">{selected.sku}</span></p>}
   </div>;
 }

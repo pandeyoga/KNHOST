@@ -29,9 +29,9 @@ function RequestForm({ ret, onDone, onPhoto }) {
   return (
     <div className="space-y-2" data-testid="return-exception-form">
       <div className="w-80"><KNSelect data-testid="return-exception-kind" value={f.kind} options={KINDS} searchable={false} onValueChange={(v) => setF({ ...f, kind: v })} /></div>
-      <textarea data-testid="return-exception-reason" className="field w-full text-sm" rows={2} value={f.reason}
+      <textarea data-testid="return-exception-reason" className="field w-full text-fs-13" rows={2} value={f.reason}
                 placeholder="Alasan pengecualian (paling sedikit 10 huruf)" onChange={(e) => setF({ ...f, reason: e.target.value })} />
-      <div className="text-xs">
+      <div className="text-fs-12">
         <div className="mb-1 flex flex-wrap items-center gap-2">
           <p className="font-semibold">Foto bukti:</p>
           <ReturnCameraButton returnId={ret.id} onUploaded={captured} testId="return-exception-camera" />
@@ -46,7 +46,7 @@ function RequestForm({ ret, onDone, onPhoto }) {
         </div>
       </div>
       <Button jenis="utama" testId="return-exception-submit" onClick={submit}>Ajukan pengecualian</Button>
-      {err && <p className="text-xs text-kn-danger-text" data-testid="return-exception-error">{err}</p>}
+      {err && <p className="text-fs-12 text-kn-danger-text" data-testid="return-exception-error">{err}</p>}
     </div>
   );
 }
@@ -61,7 +61,7 @@ function ExceptionRow({ ret, x, canApprove, onDone }) {
     catch (e) { setErr(errText(e)); }
   };
   return (
-    <div className="py-2 text-xs space-y-1" data-testid={`return-exception-${x.id}`}>
+    <div className="py-2 text-fs-12 space-y-1" data-testid={`return-exception-${x.id}`}>
       <div className="flex flex-wrap items-center gap-2">
         <b>{x.label}</b>
         <StatusBadge status={x.status} tone={tone} label={label} testId={`return-exception-status-${x.id}`} />
@@ -71,7 +71,7 @@ function ExceptionRow({ ret, x, canApprove, onDone }) {
       {x.decided_by && <p className="text-kn-text-2">Diputuskan {x.decided_by}{x.decision_note ? `: ${x.decision_note}` : ""}</p>}
       {x.status === "pending" && canApprove && (
         <div className="flex flex-wrap items-center gap-2">
-          <input data-testid={`return-exception-note-${x.id}`} className="field text-xs w-64" placeholder="Catatan keputusan" value={note} onChange={(e) => setNote(e.target.value)} />
+          <input data-testid={`return-exception-note-${x.id}`} className="field text-fs-12 w-64" placeholder="Catatan keputusan" value={note} onChange={(e) => setNote(e.target.value)} />
           <Button jenis="utama" testId={`return-exception-approve-${x.id}`} onClick={() => decide(true)}>Setujui</Button>
           <Button jenis="bahaya" testId={`return-exception-reject-${x.id}`} onClick={() => decide(false)}>Tolak</Button>
         </div>
@@ -88,9 +88,9 @@ export default function ReturnExceptionsPanel({ ret, canApprove, onChanged }) {
   const terminal = ["rejected", "cancelled", "refund_settled", "credit_settled", "nego_settled", "settled"].includes(ret.status);
   return (
     <Panel icon={ShieldAlert} title="Pengecualian retur" testId="return-exceptions-panel"
-      right={!terminal && <button type="button" data-testid="return-exception-toggle" onClick={() => setOpen(!open)} className="link-button text-xs font-semibold">{open ? "Tutup" : "Ajukan pengecualian"}</button>}>
+      right={!terminal && <button type="button" data-testid="return-exception-toggle" onClick={() => setOpen(!open)} className="link-button text-fs-12 font-semibold">{open ? "Tutup" : "Ajukan pengecualian"}</button>}>
       {(flags.hangtag_missing || flags.cut_by_customer) && (
-        <p className="mb-1.5 text-xs text-kn-warning-text" data-testid="return-condition-flags-view">
+        <p className="mb-1.5 text-fs-12 text-kn-warning-text" data-testid="return-condition-flags-view">
           Kondisi: {[flags.hangtag_missing && "hangtag hilang", flags.cut_by_customer && "kain dipotong", flags.replacement_proof && "ada bukti pengganti"].filter(Boolean).join(", ")} · Finance memutus saat penyelesaian
         </p>
       )}
@@ -98,7 +98,7 @@ export default function ReturnExceptionsPanel({ ret, canApprove, onChanged }) {
       <div className="divide-y divide-kn-divider">
         {list.map((x) => <ExceptionRow key={x.id} ret={ret} x={x} canApprove={canApprove} onDone={() => onChanged?.()} />)}
       </div>
-      {!list.length && !open && <p className="text-xs text-kn-text-2">Belum ada pengecualian. Retur yang lewat batas mendapatkannya saat disetujui; diskon tanpa barang kembali diajukan di sini.</p>}
+      {!list.length && !open && <p className="text-fs-12 text-kn-text-2">Belum ada pengecualian. Retur yang lewat batas mendapatkannya saat disetujui; diskon tanpa barang kembali diajukan di sini.</p>}
     </Panel>
   );
 }

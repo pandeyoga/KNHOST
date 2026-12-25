@@ -10,7 +10,8 @@
  * server — pengalaman yang menjengkelkan dan terlihat seperti kerusakan. Dengan lencana
  * + tombol pintas ke layar Antar Entitas, penolakan itu jadi arahan, bukan jalan buntu.
  */
-import { Building2, ArrowRight } from "lucide-react";
+import { Building2 } from "lucide-react";
+import Button from "./Button";
 
 /** Apakah satu baris pemasok/pelanggan sebenarnya badan usaha grup? */
 export const isGroupEntityPartner = (p) =>
@@ -35,7 +36,7 @@ export default function GroupEntityBadge({ partner, className = "", size = "sm" 
       data-testid={`group-entity-badge-${partner.id || short}`}
       data-group-entity={short}
       title={`${partner.name || short} adalah badan usaha di dalam grup Anda. Pembelian dari ${short} dicatat lewat menu Antar Entitas supaya dokumennya kembar di kedua badan usaha dan margin grup ikut dieliminasi.`}
-      className={`inline-flex items-center gap-1 rounded border border-violet-200 bg-violet-50 font-semibold text-violet-700 whitespace-nowrap ${
+      className={`inline-flex items-center gap-1 rounded border border-kn-special-text bg-kn-special-soft font-semibold text-kn-special-text whitespace-nowrap ${
         size === "sm" ? "px-1.5 py-[1px] text-fs-12" : "px-2 py-0.5 text-fs-12"
       } ${className}`}
     >
@@ -51,39 +52,19 @@ export default function GroupEntityBadge({ partner, className = "", size = "sm" 
  */
 export function GroupEntityNotice({ partner, docLabel = "PO biasa", onOpenInterco, className = "" }) {
   if (!isGroupEntityPartner(partner)) return null;
-  const short = groupEntityShortName(partner);
   return (
-    <div
-      data-testid="group-entity-notice"
-      className={`rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 ${className}`}
-    >
-      <div className="flex items-start gap-2">
-        <Building2 size={14} className="mt-0.5 flex-shrink-0 text-violet-600" />
-        <div className="min-w-0 flex-1">
-          <p className="text-fs-12 font-bold text-violet-800">
-            {partner.name} adalah badan usaha di dalam grup Anda
-          </p>
-          <p className="mt-0.5 text-fs-12 leading-relaxed text-violet-900/80">
-            Pembelian dari {short} <b>tidak dicatat sebagai {docLabel}</b>. Pakai menu{" "}
-            <b>Antar Entitas</b> supaya satu transaksi melahirkan dokumen kembar di kedua
-            badan usaha, harganya diambil dari kontrak internal, PPN &amp; faktur pajaknya
-            berpasangan, dan margin antar-PT ikut dieliminasi di laporan konsolidasi.
-          </p>
-          <button
-            type="button"
-            data-testid="group-entity-open-interco"
-            onClick={() => {
-              if (onOpenInterco) return onOpenInterco();
-              const url = new URL(window.location.href);
-              url.searchParams.set("view", "interco-transactions");
-              window.location.assign(url.toString());
-            }}
-            className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-violet-600 px-2 py-1 text-fs-12 font-semibold text-white hover:bg-violet-700"
-          >
-            Buka Antar Entitas <ArrowRight size={11} />
-          </button>
-        </div>
-      </div>
+    <div data-testid="group-entity-notice" className={`notice-bar info flex-wrap ${className}`}>
+      <p className="min-w-0 flex-1">
+        {partner.name} adalah PT di dalam grup Anda, jadi pembeliannya tidak dicatat sebagai {docLabel}. Lewat Antar Entitas, satu transaksi
+        membuat dokumen di kedua PT dan marginnya ikut dieliminasi di laporan konsolidasi.
+      </p>
+      <Button kecil testId="group-entity-open-interco" onClick={() => {
+        if (onOpenInterco) return onOpenInterco();
+        const url = new URL(window.location.href);
+        url.searchParams.set("view", "interco-transactions");
+        window.location.assign(url.toString());
+        return undefined;
+      }}>Buka Antar Entitas</Button>
     </div>
   );
 }

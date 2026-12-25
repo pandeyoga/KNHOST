@@ -55,14 +55,14 @@ function BaseFabricDialog({ value, excludeId, testId, onClose, onPick, allowedId
           </div>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-2">
-          {error && <p data-testid={`${testId}-error`} role="alert" className="m-2 rounded bg-red-50 p-2 text-xs text-red-700">{error}</p>}
+          {error && <p data-testid={`${testId}-error`} role="alert" className="m-2 notice-bar danger">{error}</p>}
           <button type="button" data-testid={`${testId}-none`} onClick={() => onPick(null)}
             className={`mb-1 flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-fs-13 ${!value ? "border-kn-action bg-kn-action-soft" : "border-kn-divider hover:bg-kn-neutral-soft"}`}>
             <Ban size={14} className="text-kn-text-2" /><span className="font-semibold">— Tidak ada —</span>
             <span className="text-fs-12 text-kn-text-2">Produk tidak bersumber dari kain master data lain</span>
           </button>
-          {rows === null && !error && <p className="p-3 text-xs text-kn-text-2" data-testid={`${testId}-loading`}>Memuat master data…</p>}
-          {rows !== null && !list.length && <p className="p-3 text-xs text-kn-text-2" data-testid={`${testId}-empty`}>Tidak ada induk master data yang cocok.</p>}
+          {rows === null && !error && <p className="p-3 text-fs-12 text-kn-text-2" data-testid={`${testId}-loading`}>Memuat master data…</p>}
+          {rows !== null && !list.length && <p className="p-3 text-fs-12 text-kn-text-2" data-testid={`${testId}-empty`}>Tidak ada induk master data yang cocok.</p>}
           {list.map((t) => {
             const blocked = allowedIds && !allowedIds.has(t.id);
             return <button type="button" key={t.id} data-testid={`${testId}-option-${t.id}`} disabled={blocked} onClick={() => onPick(t)}

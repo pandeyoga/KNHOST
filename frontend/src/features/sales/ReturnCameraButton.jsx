@@ -20,7 +20,7 @@ export default function ReturnCameraButton({ returnId, uploadUrl, onUploaded, te
   return (
     <span className="inline-flex items-center gap-2">
       <button type="button" data-testid={testId} disabled={busy} onClick={() => ref.current?.click()}
-        className="inline-flex items-center gap-1.5 rounded-lg border border-kn-action px-3 py-1 text-xs font-semibold text-kn-action hover:bg-kn-action-soft disabled:opacity-50">
+        className="inline-flex items-center gap-1.5 rounded-lg border border-kn-action px-3 py-1 text-fs-12 font-semibold text-kn-action hover:bg-kn-action-soft disabled:opacity-50">
         {busy ? <Loader2 size={12} className="spin" /> : <Camera size={12} />} Ambil foto
       </button>
       <input ref={ref} type="file" accept="image/*" capture="environment" className="hidden" data-testid={`${testId}-input`}

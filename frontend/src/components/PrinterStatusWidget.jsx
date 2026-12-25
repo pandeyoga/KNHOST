@@ -24,14 +24,14 @@ export default function PrinterStatusWidget({ warehouseId, compact = false }) {
   };
   useEffect(() => { muat(false); }, [warehouseId]); // eslint-disable-line react-hooks/exhaustive-deps
   useRfidLive(RFID_TOPICS.printer, (o) => muat(o.quiet === true));
-  if (err) return <div className="notice-bar danger text-xs" data-testid="printer-status-error">{String(err)}</div>;
+  if (err) return <div className="notice-bar danger" data-testid="printer-status-error">{String(err)}</div>;
   if (loading || !data) return <div className="text-fs-12 text-kn-text-2 printer-status-note" data-testid="printer-status-loading">Memuat status printer…</div>;
   if (!data.warehouses.length) return <div className="text-fs-12 text-kn-text-2 printer-status-note" data-testid="printer-status-empty">Belum ada printer di gudang ini. Label bisa dikirim ke printer gudang lain.</div>;
   return (
     <div className={compact ? "space-y-1.5" : "grid gap-2 sm:grid-cols-2 lg:grid-cols-3"} data-testid="printer-status">
       {data.warehouses.map((w) => (
         <div key={w.warehouse_id || "-"} className={`rounded-xl border p-3 ${w.stuck ? "border-kn-danger" : "border-kn-divider bg-white"}`} data-testid={`printer-status-wh-${w.warehouse_id}`}>
-          <div className="flex items-center gap-2 text-sm font-bold">
+          <div className="flex items-center gap-2 text-fs-13 font-bold">
             <Printer size={15} /> {w.warehouse_name || w.warehouse_id}
             {w.stuck ? <span className="ml-auto flex items-center gap-1 text-fs-12 text-kn-danger-text" data-testid={`printer-stuck-${w.warehouse_id}`}><AlertTriangle size={12} /> label tertahan</span>
               : <span className="ml-auto flex items-center gap-1 text-fs-12 text-kn-success-text"><CheckCircle2 size={12} /> {w.online_printers} dari {w.printers.length} printer tersambung</span>}

@@ -15,6 +15,7 @@ import { apiErrorText } from "../utils/apiError";
 import { formatDateTime } from "../utils/formatters";
 import Button from "./Button";
 import ErrorNotice from "./ErrorNotice";
+import { Kotak } from "./Kotak";
 import PosisiRetur from "./PosisiRetur";
 
 const ALAMAT = { jual: "sales-returns", beli: "purchase-returns" };
@@ -72,8 +73,7 @@ export default function ReturnTimeline({ ret, jenis = "jual", ringkas = false, p
   if (!id || tertutup) return null;
   const tahap = data?.tahap || [];
   return (
-    <section className="section-card !p-3" data-testid="return-timeline">
-      <h3 className="mb-2 flex items-center gap-1.5 text-fs-14 font-semibold text-kn-text"><Route size={15} aria-hidden="true" /> Perjalanan retur</h3>
+    <Kotak testId="return-timeline" judul="Perjalanan retur" ikon={Route}>
       <ErrorNotice message={galat} onRetry={muat} testId="return-timeline-error" />
       {!data && !galat && <p className="text-fs-13 text-kn-text-2" data-testid="return-timeline-loading">Memuat perjalanan retur…</p>}
       {data && posisi && <PosisiRetur posisi={data.posisi} className="mb-3" />}
@@ -82,6 +82,6 @@ export default function ReturnTimeline({ ret, jenis = "jual", ringkas = false, p
       </ol>
       {ringkas && tahap.length > 0 && (
         <Button jenis="teks" className="btn-touch w-full" onClick={() => setRinci((v) => !v)} testId="return-timeline-rinci">{rinci ? "Tutup rinciannya" : "Lihat semua kejadian"}</Button>)}
-    </section>
+    </Kotak>
   );
 }

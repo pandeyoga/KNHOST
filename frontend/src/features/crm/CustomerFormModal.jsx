@@ -392,7 +392,7 @@ export default function CustomerFormModal({
         subtitle="Orang di toko/pelanggan yang dihubungi sales untuk pesanan, tagihan, dan pengiriman.">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Nama PIC toko" req>
-            <input data-testid="customer-pic" value={f.pic_name} onChange={(e) => set("pic_name", e.target.value)} onBlur={(e) => set("pic_name", namaOrang(e.target.value))} className="field" placeholder="mis. Ibu Rina (pemilik / kepala toko)" />
+            <input data-testid="customer-pic" value={f.pic_name} onChange={(e) => set("pic_name", e.target.value)} onBlur={(e) => set("pic_name", namaOrang(e.target.value))} className="field" placeholder="Contoh: Ibu Rina (pemilik / kepala toko)" />
           </Field>
           <Field label="No. HP / WhatsApp PIC toko" req>
             <input data-testid="customer-phone" value={f.phone} inputMode="tel" onChange={(e) => set("phone", e.target.value)} className="field" placeholder="08..." />
@@ -447,7 +447,7 @@ export default function CustomerFormModal({
 function Field({ label, req, optional = false, hint, children }) {
   return (
     <div>
-      <label className="block text-fs-12 font-semibold text-kn-neutral mb-1">{label}{req && <span className="text-red-500"> *</span>}{optional && !req && <span className="font-normal text-kn-text-2"> (opsional)</span>}</label>
+      <label className="block text-fs-12 font-semibold text-kn-neutral mb-1">{label}{req && <span className="text-kn-danger-text"> *</span>}{optional && !req && <span className="font-normal text-kn-text-2"> (opsional)</span>}</label>
       {children}
       {hint && <p className="mt-0.5 text-fs-12 leading-snug text-kn-text-2">{hint}</p>}
     </div>

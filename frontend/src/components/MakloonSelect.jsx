@@ -15,11 +15,16 @@
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Factory, Search, X, Plus, Check, ChevronDown } from "lucide-react";
+import { Factory, Plus, Check, ChevronDown } from "lucide-react";
 import axios, { API } from "../services/apiClient";
 import useProcessTypes from "../hooks/useProcessTypes";
-import { overlayDismiss } from "@/utils/overlayDismiss";
-import { useEscapeClose } from "@/utils/escapeLayers";
+import { apiErrorText } from "../utils/apiError";
+import Button from "./Button";
+import EmptyState from "./EmptyState";
+import ErrorNotice from "./ErrorNotice";
+import FilterChips from "./FilterChips";
+import FormModal from "./FormModal";
+import SearchInput from "./SearchInput";
 
 export default function MakloonSelect({
   value = "", valueName = "", onSelect, processType = "",
@@ -43,8 +48,6 @@ export default function MakloonSelect({
 }
 
 function MakloonPickerModal({ processType, selectedId, allowCreate, onClose, onPick }) {
-  // Esc menutup pemilih ini saja (lapisan teratas), bukan pop-up induknya. INV-UI-10.
-  useEscapeClose(true, onClose);
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -57,7 +60,7 @@ function MakloonPickerModal({ processType, selectedId, allowCreate, onClose, onP
     try {
       const res = await axios.get(`${API}/makloons`, { params: { status: "active" } });
       setRows(Array.isArray(res.data) ? res.data : []);
-    } catch (e) { setError(e.response?.data?.detail || "Gagal memuat makloon."); }
+    } catch (e) { setError(apiErrorText(e, "Daftar mitra gagal dimuat.")); }
     finally { setLoading(false); }
   }, []);
   useEffect(() => { load(); }, [load]);
@@ -72,44 +75,27 @@ function MakloonPickerModal({ processType, selectedId, allowCreate, onClose, onP
   }, [rows, q, processType]);
 
   return (
-    <div data-testid="makloon-select-modal" className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 p-4" {...overlayDismiss(onClose)}>
-      <div className="flex max-h-[85vh] w-full max-w-[520px] flex-col overflow-hidden rounded-xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between border-b border-kn-divider px-4 py-3">
-          <h2 className="flex items-center gap-2 text-fs-16 font-bold"><Factory size={16} className="text-kn-action" /> Pilih Makloon</h2>
-          <div className="flex items-center gap-2">
-            {allowCreate && <button data-testid="makloon-select-create-toggle" className="secondary-button" onClick={() => setShowCreate((v) => !v)}><Plus size={13} /> Baru</button>}
-            <button className="icon-button" onClick={onClose} aria-label="Tutup"><X size={18} /></button>
-          </div>
-        </div>
-        <div className="border-b border-kn-divider px-4 py-2.5">
-          <div className="relative">
-            <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-kn-text-2" />
-            <input data-testid="makloon-select-search" autoFocus className="field w-full pl-8" placeholder="Cari nama / kode / kota…" value={q} onChange={(e) => setQ(e.target.value)} />
-          </div>
-        </div>
-        {showCreate && <QuickCreateMakloon onCancel={() => setShowCreate(false)}
-          onCreated={(m) => { setShowCreate(false); setRows((p) => [m, ...p]); onPick(m); }} />}
-        <div className="flex-1 overflow-y-auto p-2">
-          {loading ? <div className="py-8 text-center text-fs-12 text-kn-text-2">Memuat…</div>
-           : error ? <div data-testid="makloon-select-error" className="py-8 text-center text-fs-12 text-kn-danger-text">{error}</div>
-           : filtered.length === 0 ? (
-            <div data-testid="makloon-select-empty" className="py-8 text-center text-fs-12 text-kn-text-2">
-              Tidak ada makloon{processType ? ` untuk proses ${processLabel(processType)}` : ""}.
-              {allowCreate && <div className="mt-2"><button className="secondary-button" onClick={() => setShowCreate(true)}><Plus size={13} /> Buat Makloon</button></div>}
-            </div>
-          ) : filtered.map((m) => (
-            <button key={m.id} data-testid={`makloon-select-item-${m.id}`} onClick={() => onPick(m)}
-              className={`flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-left transition ${m.id === selectedId ? "border-kn-action bg-kn-action-soft" : "border-transparent hover:bg-kn-neutral-soft"}`}>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-fs-13 font-semibold">{m.name} <span className="text-fs-12 font-normal text-kn-action">{m.code}</span></p>
-                <p className="truncate text-fs-12 text-kn-text-2">{m.city || "—"} · {(m.process_types || []).map((p) => processLabel(p)).join(", ") || "—"}</p>
-              </div>
-              {m.id === selectedId && <Check size={15} className="text-kn-action" />}
-            </button>
-          ))}
-        </div>
+    <FormModal open onClose={onClose} testId="makloon-select-modal" icon={Factory} title="Pilih mitra makloon" {...(showCreate ? {} : { dirty: false })}>
+      <div className="mb-2 flex items-center gap-2">
+        <SearchInput testId="makloon-select-search" placeholder="Cari nama, kode, atau kota" value={q} onChange={setQ} className="min-w-0 flex-1" />
+        {allowCreate && <Button icon={Plus} testId="makloon-select-create-toggle" aria-expanded={showCreate} onClick={() => setShowCreate((v) => !v)}>Mitra baru</Button>}
       </div>
-    </div>
+      {showCreate && <QuickCreateMakloon onCancel={() => setShowCreate(false)}
+        onCreated={(m) => { setShowCreate(false); setRows((p) => [m, ...p]); onPick(m); }} />}
+      {loading ? <EmptyState kind="loading" what="mitra" compact />
+        : error ? <EmptyState kind="error" what="mitra" text={error} onRetry={load} compact testId="makloon-select-error" />
+        : filtered.length === 0 ? <EmptyState kind="empty" compact testId="makloon-select-empty" title={`Tidak ada mitra${processType ? ` untuk proses ${processLabel(processType)}` : ""}${q.trim() ? " yang cocok" : ""}.`} />
+        : filtered.map((m) => (
+          <button key={m.id} type="button" data-testid={`makloon-select-item-${m.id}`} onClick={() => onPick(m)}
+            className={`flex min-h-touch w-full items-center gap-2 rounded-lg border px-3 py-2 text-left transition ${m.id === selectedId ? "border-kn-action bg-kn-action-soft" : "border-transparent hover:bg-kn-neutral-soft"}`}>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-fs-13 font-semibold">{m.name} <span className="font-normal text-kn-text-2">{m.code}</span></p>
+              <p className="truncate text-fs-12 text-kn-text-2">{[m.city, ...(m.process_types || []).map((p) => processLabel(p))].filter(Boolean).join(", ") || "Kota dan proses belum diisi"}</p>
+            </div>
+            {m.id === selectedId && <Check size={16} className="shrink-0 text-kn-action" aria-label="Sedang dipilih" />}
+          </button>
+        ))}
+    </FormModal>
   );
 }
 
@@ -118,31 +104,28 @@ function QuickCreateMakloon({ onCancel, onCreated }) {
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");   // 23 Okt — dulu galat MENGGANTI daftar makloon di belakang form
   const { options: processOptions } = useProcessTypes();
-  const toggle = (p) => setForm((f) => ({ ...f, process_types: f.process_types.includes(p) ? f.process_types.filter((x) => x !== p) : [...f.process_types, p] }));
+  const isi = (k) => (e) => setForm({ ...form, [k]: e.target.value });
   const submit = async () => {
-    if (!form.name.trim()) { setErr("Nama makloon wajib diisi."); return; }
+    if (!form.name.trim()) { setErr("Nama mitra wajib diisi."); return; }
     setSaving(true); setErr("");
     try { const res = await axios.post(`${API}/makloons`, form); onCreated(res.data); }
-    catch (e) { setErr(e.response?.data?.detail || "Gagal membuat makloon."); setSaving(false); }
+    catch (e) { setErr(apiErrorText(e, "Mitra gagal disimpan.")); setSaving(false); }
   };
   return (
-    <div data-testid="makloon-quick-create" className="border-b border-kn-divider bg-kn-neutral-soft px-4 py-3 space-y-2">
-      <div className="grid grid-cols-2 gap-2">
-        <input data-testid="makloon-qc-name" className="field" placeholder="Nama makloon *" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-        <input data-testid="makloon-qc-city" className="field" placeholder="Kota" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
-        <input data-testid="makloon-qc-pic" className="field" placeholder="PIC" value={form.pic_name} onChange={(e) => setForm({ ...form, pic_name: e.target.value })} />
-        <input data-testid="makloon-qc-phone" className="field" placeholder="Telepon" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+    <div data-testid="makloon-quick-create" className="mb-3 space-y-3 border-y border-kn-divider py-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <label><span className="field-label">Nama mitra *</span><input data-testid="makloon-qc-name" className="field w-full" value={form.name} onChange={isi("name")} /></label>
+        <label><span className="field-label">Kota</span><input data-testid="makloon-qc-city" className="field w-full" value={form.city} onChange={isi("city")} /></label>
+        <label><span className="field-label">Orang yang dihubungi</span><input data-testid="makloon-qc-pic" className="field w-full" value={form.pic_name} onChange={isi("pic_name")} /></label>
+        <label><span className="field-label">Telepon</span><input data-testid="makloon-qc-phone" className="field w-full" value={form.phone} onChange={isi("phone")} /></label>
       </div>
-      <div className="flex flex-wrap gap-1.5">
-        {processOptions().map(({ value: k, label: lbl }) => (
-          <button key={k} type="button" onClick={() => toggle(k)}
-            className={`rounded-full border px-2.5 py-1 text-fs-12 font-medium ${form.process_types.includes(k) ? "border-kn-action bg-kn-action text-white" : "border-kn-divider bg-white text-kn-neutral"}`}>{lbl}</button>
-        ))}
-      </div>
-      {err && <p className="text-fs-12 text-kn-danger-text" role="alert" data-testid="makloon-qc-error">{err}</p>}
+      <div><p className="field-label">Proses yang dikerjakan</p>
+        <FilterChips multiple className="chips-isian" ariaLabel="Proses yang dikerjakan" value={form.process_types} onChange={(process_types) => setForm({ ...form, process_types })}
+          options={processOptions().map(({ value, label }) => ({ key: value, label }))} /></div>
+      <ErrorNotice message={err} testId="makloon-qc-error" />
       <div className="flex justify-end gap-2">
-        <button className="secondary-button" onClick={onCancel}>Batal</button>
-        <button data-testid="makloon-qc-submit" className="primary-button" disabled={saving} onClick={submit}>{saving ? "…" : "Simpan"}</button>
+        <Button onClick={onCancel}>Batal</Button>
+        <Button jenis="utama" testId="makloon-qc-submit" sibuk={saving} disabled={saving} onClick={submit}>Simpan mitra</Button>
       </div>
     </div>
   );

@@ -181,7 +181,7 @@ function OdCustomerDecision({ od, onChanged }) {
           )}
         </>
       )}
-      {err && <div className="notice-bar danger mt-2 text-xs" data-testid="m-od-decision-error">{err}</div>}
+      {err && <div className="notice-bar danger mt-2" data-testid="m-od-decision-error">{err}</div>}
       {history.length > 0 && (
         <div className="mt-2 border-t border-kn-divider pt-2">
           {history.slice().reverse().map((h) => (
@@ -210,7 +210,7 @@ export function MobileSpecialOrderDetail({ id, user, kendala = "", onBack }) {
     try { const r = await axios.post(`${API}/special-orders/${id}/submit`); setOd((o) => ({ ...o, ...r.data })); setMsg("Diajukan untuk persetujuan."); load(); }
     catch (e) { setErr(errText(e, "Gagal mengajukan.")); } finally { setBusy(false); }
   };
-  if (!od) return <div className="p-3">{err ? <div className="notice-bar danger text-xs">{err}</div> : <p className="text-xs m-muted">Memuat…</p>}</div>;
+  if (!od) return <div className="p-3">{err ? <div className="notice-bar danger">{err}</div> : <p className="text-fs-12 m-muted">Memuat…</p>}</div>;
   // Pesanan lama tanpa daftar barang: satu barang dari isian lamanya.
   const isi = (od.items || []).length ? od : { ...od, items: [{ ...(od.custom_item || {}), description: od.custom_item?.description || od.custom_item?.name }] };
   const pricing = od.chain?.pricing || {};
@@ -241,8 +241,8 @@ export function MobileSpecialOrderDetail({ id, user, kendala = "", onBack }) {
         <PartialShipping order={od} className="text-fs-12" />
         {od.status === "draft" && <Button jenis="utama" icon={Send} sibuk={busy} className="mt-3 w-full" onClick={submit} testId="m-od-submit">Ajukan persetujuan</Button>}
       </div>
-      {msg && <div className="notice-bar success text-xs" data-testid="m-od-msg">{msg}</div>}
-      {err && <div className="notice-bar danger text-xs" data-testid="m-od-error">{err}</div>}
+      {msg && <div className="notice-bar success" data-testid="m-od-msg">{msg}</div>}
+      {err && <div className="notice-bar danger" data-testid="m-od-error">{err}</div>}
       <SpecialOrderItemsPanel hp order={isi} lacak={lacak} canEdit={can(user?.permissions, "order", "create")} canCancelItem={false}
         onCreated={(o) => { setMsg(`Pesanan ubah motif ${o.number} dibuat sebagai draf.`); load(); }} />
       <OdReferences od={od} onChanged={load} />
@@ -335,7 +335,7 @@ export function MobileReturnActions({ ret, onChanged }) {
       )}
       {terminal && <p className="text-fs-12 m-muted" data-testid="m-return-evidence-closed">Bukti foto: {(ret.attachments || []).length} · retur sudah selesai/ditolak, bukti tidak bisa ditambah lagi.</p>}
       {terminal && <ReturnEvidence ret={ret} />}
-      {msg && <div className={`notice-bar ${msg.ok ? "success" : "danger"} text-xs`} data-testid="m-return-action-msg">{msg.text}</div>}
+      {msg && <div className={`notice-bar ${msg.ok ? "success" : "danger"}`} data-testid="m-return-action-msg">{msg.text}</div>}
     </div>
   );
 }

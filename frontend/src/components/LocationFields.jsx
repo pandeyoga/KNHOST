@@ -121,7 +121,7 @@ export default function LocationFields({
   const grid = compact ? "grid gap-2 sm:grid-cols-2" : "grid gap-3 sm:grid-cols-2";
   const L = ({ children, req = required }) => (labelStyle === "caps"
     ? <label className="text-fs-12 font-semibold text-kn-text-2">{children}</label>
-    : <label className="mb-1 block text-fs-12 font-semibold text-kn-neutral">{children}{req && <span className="text-red-500"> *</span>}</label>);
+    : <label className="mb-1 block text-fs-12 font-semibold text-kn-neutral">{children}{req && <span className="text-kn-danger-text"> *</span>}</label>);
   const Err = ({ at }) => (errAt === at
     ? <p data-testid={`${testId}-error`} className="mt-0.5 text-fs-12 text-kn-danger-text">{err}</p> : null);
   const toggleCls = "text-fs-12 font-semibold text-kn-action hover:underline";

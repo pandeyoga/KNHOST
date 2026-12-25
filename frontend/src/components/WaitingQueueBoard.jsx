@@ -18,6 +18,7 @@
  */
 import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Kotak } from "./Kotak";
 import SeeAllModal, { SeeAllFooter } from "./SeeAllModal";
 import axios, { API } from "../services/apiClient";
 import { askConfirm, askReason } from "../services/confirmService";
@@ -48,7 +49,7 @@ function AgeBadge({ days, testId }) {
 
 export default function WaitingQueueBoard({
   board = {}, loading = false, unreadable = false, onRetry, onNavigate,
-  showEntity = false, icon: Icon, accent, title,
+  showEntity = false, icon: Icon, title,
   testIdBase, rowTestIdBase, gotoLabel = "Buka layarnya →", emptyText, gotoTestId,
   onActed, entityId = "all", mode = "act", onOpenRow,
 }) {
@@ -199,13 +200,12 @@ export default function WaitingQueueBoard({
   );
 
   return (
-    <div className="section-card min-w-0 p-4"
-      data-testid={testIdBase} data-board-mode={mode}>
+    <Kotak testId={testIdBase} data-board-mode={mode}>
       <div className="mb-2 flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           {Icon ? <Icon size={15} className="shrink-0 text-kn-action" aria-hidden="true" /> : null}
           <h3 className="text-fs-14 font-bold sm:line-clamp-1">
-            {judul} {unreadable ? "(—)" : `(${board.count ?? 0})`}
+            {judul} {unreadable ? "" : `(${board.count ?? 0})`}
           </h3>
         </div>
         <Button jenis="teks" kecil className="shrink-0" onClick={go} disabled={!board.view}
@@ -213,7 +213,7 @@ export default function WaitingQueueBoard({
       </div>
 
       {loading ? (
-        <div className="h-16 animate-pulse rounded-lg bg-white/70" />
+        <div className="h-16 animate-pulse rounded-lg bg-kn-neutral-soft" />
       ) : unreadable ? (
         /* Kegagalan pemuatan TIDAK boleh tampil sebagai kabar baik (B5). */
         <div className="flex flex-col items-center justify-center gap-2 py-4 text-center"
@@ -222,7 +222,7 @@ export default function WaitingQueueBoard({
             {judul} tidak bisa dibaca
           </p>
           <p className="text-fs-12 text-kn-text-2">
-            Data gagal dimuat — ini BUKAN berarti tidak ada yang menunggu keputusan.
+            Data gagal dimuat. Ini bukan berarti tidak ada yang menunggu keputusan.
           </p>
           {onRetry && (
             <Button kecil icon={RefreshCw} onClick={onRetry} testId={`${testIdBase}-retry`}>Coba lagi</Button>
@@ -246,17 +246,16 @@ export default function WaitingQueueBoard({
               TANPA satu pun tanda (B2): kartu = cuplikan 5 teratas, pop-up = semuanya. */}
           <SeeAllFooter shown={visible.length} total={board.count ?? rows.length}
             label="dokumen" onClick={openSeeAll}
-            testId={`${testIdBase}-see-all`}
-            className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-kn-divider bg-white px-3 py-2 text-fs-12 font-semibold text-kn-action hover:bg-kn-neutral-soft" />
+            testId={`${testIdBase}-see-all`} />
         </div>
       )}
 
       <SeeAllModal open={showAll} onClose={() => setShowAll(false)}
-        title={judul} icon={Icon} accent={accent} rows={fullRows ?? rows}
+        title={judul} icon={Icon} rows={fullRows ?? rows}
         subtitle="Terurut dari yang paling lama menunggu"
         rowText={(r) => `${r.number || ""} ${r.title || ""} ${r.note || ""}`}
         renderRow={(r) => renderRow(r, `${rowTestIdBase}-modal`)}
-        listClassName="grid gap-1.5 p-3"
+        listClassName="grid gap-1.5"
         testId={`${testIdBase}-see-all-modal`}
         footerNote={fullLoading ? (
           <p className="mb-1.5 flex items-center justify-center gap-1.5 text-fs-12 text-kn-text-2"
@@ -267,14 +266,10 @@ export default function WaitingQueueBoard({
         ) : (board.truncated && !fullRows) ? (
           /* Pengambilan penuh gagal / belum jalan — kejujuran pemotongan SERVER tetap
              tampil beserta jalan keluarnya (layar penuh). */
-          <button type="button" data-testid={`${testIdBase}-truncated`}
-            onClick={go} disabled={!board.view}
-            className="mb-2 w-full rounded-lg border border-dashed border-kn-divider bg-white px-3 py-1.5 text-fs-12 font-semibold text-kn-action disabled:opacity-40">
-            {fullError ? `${fullError} · ` : ""}Server memuat {board.shown ?? rows.length} dari {board.count} —
-            {" "}{board.hidden ?? (board.count - rows.length)} lainnya belum tampil ·
-            {" "}{gotoLabel}
-          </button>
+          <Button jenis="teks" className="mb-2 w-full justify-center" testId={`${testIdBase}-truncated`} onClick={go} disabled={!board.view}>
+            {fullError ? `${fullError} ` : ""}Baru {board.shown ?? rows.length} dari {board.count} yang dimuat. {tanpaPanah(gotoLabel)}
+          </Button>
         ) : null} />
-    </div>
+    </Kotak>
   );
 }

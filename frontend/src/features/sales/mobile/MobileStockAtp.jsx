@@ -51,7 +51,7 @@ export default function MobileStockAtp({ user, selectedEntity = "all" }) {
       {rows.length > 0 && (
         <p className="text-fs-14 m-muted" data-testid="m-stock-scope-note">Angka pertama {rows[0]?.stock_scope_label || "PT saya"}, angka kedua semua PT. Ketuk angka untuk rinciannya.</p>
       )}
-      {toast && <div className="notice-bar success text-xs" data-testid="m-stock-toast">{toast}</div>}
+      {toast && <div className="notice-bar success" data-testid="m-stock-toast">{toast}</div>}
       <ErrorNotice message={daftar.error} onRetry={daftar.muatUlang} testId="m-stock-error" />
       {memuat && <EmptyState kind="loading" what="stok" />}
       {!memuat && !daftar.error && !rows.length && <EmptyState kind={q || tab ? "filtered" : "empty"} what="stok" onReset={() => { setQ(""); setTab(""); }} testId="m-stock-empty" />}

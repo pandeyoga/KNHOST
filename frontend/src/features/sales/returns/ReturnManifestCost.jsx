@@ -59,7 +59,7 @@ export default function ReturnManifestCost({ manifest, onSaved }) {
         <label className={f}>Biaya (Rp)<input data-testid="krt-cost-amount" type="number" min="0" className="field mt-1 text-right tabular-nums" value={amount} onChange={(e) => setAmount(e.target.value)} /></label>
         <label className={f}>PPN (Rp)<input data-testid="krt-cost-vat" type="number" min="0" className="field mt-1 text-right tabular-nums" value={vat} onChange={(e) => setVat(e.target.value)} /></label>
         <label className={f}>Akun pembayaran
-          <KNSelect searchable data-testid="krt-cost-pay" className="field mt-1 text-xs" value={pay} onValueChange={(v) => setPay(v || "")}
+          <KNSelect searchable data-testid="krt-cost-pay" className="field mt-1 text-fs-12" value={pay} onValueChange={(v) => setPay(v || "")}
             options={[{ value: "", label: "Bawaan (Pemetaan Akun)" }, ...accounts.map((a) => ({ value: a.code, label: `${a.code} · ${a.name}` }))]} /></label>
       </div>
       {!accounts.length && <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="krt-cost-pay-hint">Belum ada daftar akun bayar. Biaya memakai akun bawaan di Pemetaan Akun.</p>}

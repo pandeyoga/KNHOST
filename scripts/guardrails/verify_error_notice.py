@@ -67,7 +67,6 @@ MODAL_SAFE = ("<ErrorNotice", "notice-bar danger", "role=\"alert\"")
 # (dijaga oleh pemeriksaan "baseline basi" di bawah), sehingga modal BARU wajib benar
 # sejak hari pertama.
 MODAL_BASELINE = {
-    "components/LabelPrinterModal.jsx",
     # Fase 3 · P3 (D-05) — CustomerFormModal kini FormModal (galat di dalam pop-up) → keluar dari baseline.
     # MN-T3 — kartu pelanggan: galat muat tampil di kartu, galat aksi di pop-up baku / bilah sendiri → keluar dari baseline.
     "features/purchasing/RFQCreateModal.jsx",
