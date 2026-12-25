@@ -11,6 +11,7 @@ import { SlidersHorizontal } from "lucide-react";
 
 import FormModal from "../../../components/FormModal";
 import SettingEditor from "../config/SettingEditor";
+import { bentrokDari } from "../../../utils/simpanUsang";
 import { BULAN_ID, errText, saveProfileSetting } from "./entityApi";
 
 export default function ProfileSettingDialog({ entityId, entityName, item, onClose, onSaved }) {
@@ -18,6 +19,7 @@ export default function ProfileSettingDialog({ entityId, entityName, item, onClo
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [dilihat, setDilihat] = useState(item?.overridden_by ? item.stored_value : item?.value);   // P1-C
   if (!item) return null;
   const isMonth = item.key === "finance.fiscal_year_end_month";
   // Bulan ditampilkan sebagai nama bulan (bukan angka 1–12) — pilihan enum untuk editor baku.
@@ -31,9 +33,11 @@ export default function ProfileSettingDialog({ entityId, entityName, item, onClo
     setBusy(true);
     setError("");
     try {
-      await saveProfileSetting(entityId, item.key, isMonth ? Number(value) : value, reason.trim());
+      await saveProfileSetting(entityId, item.key, isMonth ? Number(value) : value, reason.trim(), dilihat);
       onSaved?.();
     } catch (e) {
+      const terkini = bentrokDari(e)?.terkini;
+      if (terkini && item.key in terkini) setDilihat(terkini[item.key]);   // pesannya sudah menyebut perubahannya; simpan lagi = sengaja
       setError(errText(e, "Gagal menyimpan pengaturan."));
     } finally {
       setBusy(false);

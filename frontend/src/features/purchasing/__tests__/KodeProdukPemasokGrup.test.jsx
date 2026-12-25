@@ -95,7 +95,7 @@ test("baris grup: hanya kode singkat yang bisa diubah, keterangan semua salinan,
   await tunggu();
   expect(mockPatch).toHaveBeenCalledTimes(1);
   expect(mockPatch.mock.calls[0][0]).toBe("/api/suppliers/sup_grp_ksc_kanda");
-  expect(mockPatch.mock.calls[0][1]).toEqual({ data: { kode_singkat: "KFB" } });
+  expect(mockPatch.mock.calls[0][1]).toEqual({ data: { kode_singkat: "KFB" }, dilihat: { kode_singkat: "" } });
   expect(q("supplier-notice").textContent).toContain("berlaku untuk semua salinannya");
 });
 

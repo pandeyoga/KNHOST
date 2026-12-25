@@ -6,7 +6,8 @@ import { ASAL_PILIHAN, SUMBU_KODE_BARU, asalLabel, isIndukKodeBaru, kodeApi, lab
 import { canSeeSupplier } from "../../config/roles";
 import KNSelect from "../../components/KNSelect";
 import DecimalInput from "../../components/DecimalInput";
-import { tanpaTersamar } from "../../utils/isianTertutup";
+import { BELUM_BERUBAH } from "../../utils/simpanUsang";
+import useSimpanUsang from "../../hooks/useSimpanUsang";
 import BaseFabricPicker from "../../components/BaseFabricPicker";
 import FormModal from "../../components/FormModal";
 import FormSection from "../../components/FormSection";
@@ -41,9 +42,11 @@ export function axesSummary(axes) {
  */
 export const FamilyForm = ({ template, onClose, onSaved, axisConfig = null, currentUser = null }) => {
   const { options, fieldRules, fieldLabels } = useDomainEnums();
-  const [f, setF] = useState({ name: template?.name || "", category: template?.category || "", fabric_type: template?.fabric_type || "woven", stage: template?.stage || "finished", motif: template?.motif || "Polos", base_unit: template?.base_unit || "meter", base_price: template?.base_price ?? "", gramasi: template?.gramasi ?? "", lebar: template?.lebar ?? "", yard_per_kg: template?.yard_per_kg || "", yarn_count: template?.yarn_count || "", yarn_count_system: template?.yarn_count_system || "", description: template?.description || "", sku_prefix: template?.sku_prefix || "", base_fabric_template_id: template?.base_fabric_template_id || "", base_fabric_name: template?.base_fabric_name || "" });
+  const isiDari = (t) => ({ name: t?.name || "", category: t?.category || "", fabric_type: t?.fabric_type || "woven", stage: t?.stage || "finished", motif: t?.motif || "Polos", base_unit: t?.base_unit || "meter", base_price: t?.base_price ?? "", gramasi: t?.gramasi ?? "", lebar: t?.lebar ?? "", yard_per_kg: t?.yard_per_kg || "", yarn_count: t?.yarn_count || "", yarn_count_system: t?.yarn_count_system || "", description: t?.description || "", sku_prefix: t?.sku_prefix || "", base_fabric_template_id: t?.base_fabric_template_id || "", base_fabric_name: t?.base_fabric_name || "" });
+  const [f, setF] = useState(() => isiDari(template));
   // G2-E (O11-2) — kain dasar pengganti terdaftar (mis. greige pengganti bila greige utama habis): [{template_id, name}].
-  const [alts, setAlts] = useState(() => (template?.base_fabric_alts || []).map(a => ({ template_id: a.template_id, name: a.name || "Induk tanpa nama" })));
+  const altDari = (t) => (t?.base_fabric_alts || []).map(a => ({ template_id: a.template_id, name: a.name || "Induk tanpa nama" }));
+  const [alts, setAlts] = useState(() => altDari(template));
   const locked = (template?.variant_count || 0) > 0;
   const masters = useCatalogMasters({ current: { category: f.category, motif: f.motif, base_unit: f.base_unit } });
   // KODE — induk baru selalu berkode baru; induk berkode baru yang sudah ada → identitas kode terkunci.
@@ -76,7 +79,8 @@ export const FamilyForm = ({ template, onClose, onSaved, axisConfig = null, curr
     return () => { live = false; };
   }, [buat, bolehPemasok, kode.pt]);
   const pemasokOptions = pemasokInduk.filter(s => (s.status || "active") === "active").map(s => ({ value: s.id, label: labelPemasokKode(s) }));
-  const [axes, setAxes] = useState(template ? (template.axes || []).map(a => ({ ...a, options: a.options.map(o => ({ ...o, locked })) })) : presetAxes(axisConfig).filter(a => SUMBU_KODE_BARU.includes(a.key)));
+  const axesDari = (t) => (t.axes || []).map(a => ({ ...a, options: a.options.map(o => ({ ...o, locked })) }));
+  const [axes, setAxes] = useState(template ? axesDari(template) : presetAxes(axisConfig).filter(a => SUMBU_KODE_BARU.includes(a.key)));
   const [busy, setBusy] = useState(false); const [error, setError] = useState("");
   const setK = (k, v) => setKode(p => ({ ...p, [k]: v }));
   // PT yang boleh dioperasikan akun ini (server menolak PT di luar penugasan); bawaan = PT aktif.
@@ -105,8 +109,22 @@ export const FamilyForm = ({ template, onClose, onSaved, axisConfig = null, curr
   const [axesOpen, setAxesOpen] = useState(false);
   const [extraOpen, setExtraOpen] = useState(!!(template?.description || template?.base_fabric_template_id || (template?.base_fabric_alts || []).length));
   const set = (k, v) => setF(p => ({ ...p, [k]: v }));
+  const badan = ({ f, alts, axes }) => {
+    const { sku_prefix, category, ...isi } = f;
+    const dasar = { ...isi, base_fabric_alt_template_ids: alts.map(a => a.template_id), axes: axes.map(a => ({ ...a, options: a.options.map(({ locked, ...o }) => o) })) };
+    // KODE — induk baru: kode dibuat server (tidak mengirim sku_prefix). Induk berkode baru: PT/kategori/asal/pemasok
+    // terkunci → tidak dikirim. Induk format lama: perilaku lama (prefix & kategori ikut).
+    return buat ? { ...dasar, category, pt_pendaftar: kode.pt, asal: kode.asal, supplier_id: kode.supplier_id }
+      : kodeBaru ? dasar : { ...dasar, category, sku_prefix };
+  };
+  // P1-C — hanya isian yang diubah yang dikirim; yang sudah diganti orang lain sejak dibuka ditolak server.
+  const usang = useSimpanUsang(template, { isiDari: t => ({ f: isiDari(t), alts: altDari(t), axes: axesDari(t) }), badan, terapkan: (_, terkini) => {
+    const baru = isiDari(usang.acuan());
+    setF(p => ({ ...p, ...Object.fromEntries(Object.keys(terkini).filter(k => k in baru).map(k => [k, baru[k]])) }));
+    if ("axes" in terkini) setAxes(axesDari(usang.acuan()));
+  } });
   const submit = async e => {
-    e?.preventDefault?.(); setError("");
+    e?.preventDefault?.(); setError(""); usang.lupakan();
     if (!f.name.trim()) { setError("Nama induk wajib diisi."); return; }
     if (!f.category) { setError("Pilih kategori dari Master Kategori."); return; }
     const missing = fieldRules(f.stage, f.fabric_type).required.filter(k => !f[k] || (["gramasi", "lebar"].includes(k) && !(parseDecimal(f[k]) > 0)));
@@ -118,22 +136,18 @@ export const FamilyForm = ({ template, onClose, onSaved, axisConfig = null, curr
       if (!bolehPemasok) { setError("Pemasok artikel hanya bisa dipilih pemegang izin “Lihat pemasok barang”. Minta pengguna yang berizin itu membuat produk ini."); return; }
       if (!kode.supplier_id) { setError("Pilih pemasok artikel."); return; }
     }
+    const ubah = template?.id ? usang.susun({ f, alts, axes }) : null;
+    if (ubah && !ubah.ada) { setError(BELUM_BERUBAH); return; }
     setBusy(true);
     try {
-      const { sku_prefix, category, ...isi } = f;
-      const dasar = { ...isi, base_fabric_alt_template_ids: alts.map(a => a.template_id), axes: axes.map(a => ({ ...a, options: a.options.map(({ locked, ...o }) => o) })) };
-      // KODE — induk baru: kode dibuat server (tidak mengirim sku_prefix). Induk berkode baru: PT/kategori/asal/pemasok
-      // terkunci → tidak dikirim. Induk format lama: perilaku lama (prefix & kategori ikut).
-      const body = buat ? { ...dasar, category, pt_pendaftar: kode.pt, asal: kode.asal, supplier_id: kode.supplier_id }
-        : kodeBaru ? dasar : { ...dasar, category, sku_prefix };
-      const res = await catalogApi.save(template?.id, template?.id ? tanpaTersamar(body) : body); onSaved(res.id);
+      const res = await catalogApi.save(template?.id, ubah ? { ...ubah.isi, dilihat: ubah.dilihat } : badan({ f, alts, axes })); onSaved(res.id);
     }
-    catch (e) { setError(catalogError(e)); } finally { setBusy(false); }
+    catch (e) { if (!usang.tangkap(e)) setError(catalogError(e)); } finally { setBusy(false); }
   };
   const summary = axesSummary(axes);
   const extraSummary = [f.description ? "deskripsi terisi" : "tanpa deskripsi", f.base_fabric_name ? `kain dasar ${f.base_fabric_name}` : "tanpa kain dasar", alts.length ? `${alts.length} pengganti` : ""].filter(Boolean).join(" · ");
   const lbl = "space-y-1 text-fs-12 font-semibold";
-  return <FormModal open onClose={onClose} busy={busy} error={error} size="lg" icon={Layers3} testId="family-form-dialog"
+  return <FormModal open onClose={onClose} busy={busy} error={error} usang={usang} size="lg" icon={Layers3} testId="family-form-dialog"
     title={template ? "Ubah induk produk" : "Induk produk baru"}
     subtitle={locked ? "SKU sudah terbentuk. Tahap, jenis kain, satuan & struktur atribut terkunci; pilihan baru masih bisa ditambah." : buat ? "Isi identitas & kode artikel (PT, kategori, asal, pemasok), bahan, lalu atribut varian (bagian 4)." : "Isi identitas & bahan, lalu atur atribut varian (bagian 4)."}
     onSubmit={submit}

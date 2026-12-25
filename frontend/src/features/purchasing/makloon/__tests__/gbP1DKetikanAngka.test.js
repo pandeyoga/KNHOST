@@ -90,7 +90,7 @@ test("potong contoh Mutu dan toleransi kontrak: berat dan persen berkoma", async
   expect(q("contract-tol-input-c").value).toBe("1,5");
   await ketik("contract-tol-input-c", "2,25");
   await tekan("contract-tol-save-c");
-  expect(badan()).toEqual({ tolerance_pct: 2.25 });
+  expect(badan()).toEqual({ tolerance_pct: 2.25, dilihat: { tolerance_pct: 1.5 } });   // P1-C: nilai yang dilihat ikut
 });
 
 test("jual BS sebagian: yard bertitik ribuan tidak menjadi satu koma empat", () => {
@@ -107,10 +107,13 @@ test("barang pemasok: isi satuan berpecahan tiga angka tetap 1,094 saat dibuka l
   };
   await buka();
   expect(q("supplier-item-conv").value).toBe("1,094");
+  expect(q("supplier-item-moq").value).toBe("1.400,5");
+  await ketik("supplier-item-moq", "1.500,5");
   await tekan("supplier-item-save");
-  expect(badan()).toMatchObject({ conv_factor: 1.094, moq: 1400.5 });
+  // P1-C: hanya yang diubah yang dikirim; isi satuan yang tidak disentuh terbaca sama, jadi tidak ikut berubah.
+  expect(badan()).toEqual({ moq: 1500.5, dilihat: { moq: 1400.5 } });
   await buka();
   await ketik("supplier-item-conv", "0,914");
   await tekan("supplier-item-save");
-  expect(badan()).toMatchObject({ conv_factor: 0.914 });
+  expect(badan()).toEqual({ conv_factor: 0.914, dilihat: { conv_factor: 1.094 } });
 });

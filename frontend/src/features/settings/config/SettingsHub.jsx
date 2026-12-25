@@ -36,6 +36,7 @@ import LocationBacklogPanel from "./LocationBacklogPanel";
 import { ChangeHistoryInline } from "./ConfigDrawers";
 import { cleanCfgText, configApi, errMsg, formatValue, peringatanUbah } from "./configApi";
 import { pesanTersimpanBertanggal } from "./BerlakuSejakModal";
+import { bentrokDari } from "../../../utils/simpanUsang";
 
 /** G3-B (P1-I3) — kalimat dialog kembalikan/cabut untuk kunci bertanggal (berlaku mulai hari ini). */
 const BERLAKU_HARI_INI = "Berlaku mulai hari ini; dokumen bertanggal sebelum hari ini tetap memakai nilai lama.";
@@ -226,10 +227,11 @@ export function useSettingsBrowser({
   const crossTheme = !allow && !term && ["persetujuan", "pengingat", "toleransi"].includes(filter);
   // G7-L6 — kelompok yang terbaca di layar ini (dikirim sekaligus saat "Semua kelompok" dipilih).
   const semuaId = groups.map((g) => g.id).join(",");
-  const load = useCallback(async () => {
+  // `diam` (P1-C) — nilai dibaca ulang tanpa "Memuat…": kartu tidak dibongkar, jadi yang sedang diketik di dalamnya tidak hilang.
+  const load = useCallback(async ({ diam } = {}) => {
     if (hanyaCari && !term) { setItems([]); setLoading(false); return; }
     if (!group && !term && !crossTheme) return;
-    setLoading(true);
+    if (diam !== true) setLoading(true);
     setError("");
     try {
       const d = await configApi.effective({
@@ -287,12 +289,15 @@ export function useSettingsBrowser({
       await load();
       return true;
     } catch (e) {
-      flash(errMsg(e, "Gagal menyimpan."), "err");
+      const pesan = errMsg(e, "Gagal menyimpan.");
+      if (bentrokDari(e)) { await load({ diam: true }); return { usang: pesan }; }   // P1-C — pemberitahuannya di kartu itu sendiri
+      flash(pesan, "err");
       return false;
     }
   };
   // KF-T4 (KF-12) — "Pakai nilai bawaan sistem" (grup) / "… untuk PT ini" (nilai khusus PT berisi bawaan). Dialog
   // menyebut akibatnya; alasan wajib bila kunci berisiko tinggi (server menolak tanpa alasan).
+  const nilaiTersimpan = (item) => (item.overridden_by ? item.stored_value : item.value);
   const ptName = (id) => entityShortById(entitiesRef.current, id, "PT ini");
   const onReset = async (item, level = scopeType) => {
     const bawaan = formatValue(item, item.default);
@@ -312,11 +317,11 @@ export function useSettingsBrowser({
     if (reason === null) return false;
     try {
       await configApi.reset({ key: item.key, scope_type: forPt ? "entity" : "global", scope_id: forPt ? scopeId : "",
-        reason });
+        reason, ...(forPt === (scopeType === "entity" && !!scopeId) ? { dilihat: nilaiTersimpan(item) } : {}) });
       flash(`“${label}” memakai nilai bawaan sistem.`);
       await load();
       return true;
-    } catch (e) { flash(errMsg(e, "Gagal memakai nilai bawaan sistem."), "err"); return false; }
+    } catch (e) { flash(errMsg(e, "Gagal memakai nilai bawaan sistem."), "err"); if (bentrokDari(e)) await load({ diam: true }); return false; }
   };
   // FASE E-4 (E4.6) / KF-T4 — "Ikuti nilai grup": cabut nilai khusus PT → kembali mengikuti nilai grup.
   const onClearEntity = async (item) => {
@@ -340,11 +345,11 @@ export function useSettingsBrowser({
     });
     if (reason === null) return false;
     try {
-      await configApi.clear({ key: item.key, scope_type: "entity", scope_id: scopeId, reason });
+      await configApi.clear({ key: item.key, scope_type: "entity", scope_id: scopeId, reason, dilihat: nilaiTersimpan(item) });
       flash(`“${label}” untuk ${pt} kembali mengikuti nilai grup.`);
       await load();
       return true;
-    } catch (e) { flash(errMsg(e, "Gagal mengikuti nilai grup."), "err"); return false; }
+    } catch (e) { flash(errMsg(e, "Gagal mengikuti nilai grup."), "err"); if (bentrokDari(e)) await load({ diam: true }); return false; }
   };
   // KF-T4 — meninggalkan kelompok / cakupan dengan draf: tanya dulu.
   const confirmLeave = async () => {

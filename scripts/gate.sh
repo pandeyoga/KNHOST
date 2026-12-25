@@ -852,6 +852,10 @@ if [ $AUTH_READY -eq 1 ]; then
   # tulisan lama yang belum begitu dihitung per berkas dan hanya boleh berkurang.
   run_gate "guard:keputusan_sekali SELF-TEST (bukti-merah dua arah)" "python scripts/guardrails/verify_keputusan_sekali.py --self-test"
   run_gate "guard:keputusan_sekali (INV-PUTUS-01, keputusan hanya berhasil sekali)" "python scripts/guardrails/verify_keputusan_sekali.py"
+  # INV-USANG-01 (P1-C, 25 Des 2026) — layar ubah yang memuat uang atau rekening menyebut nilai yang dilihatnya; yang sudah diganti
+  # orang lain ditolak, bukan ditimpa. Rute yang belum memakai pintunya terdaftar beralasan dan jumlahnya hanya boleh berkurang.
+  run_gate "guard:simpan_usang SELF-TEST (bukti-merah, 14 kasus)" "python scripts/guardrails/verify_simpan_usang.py --self-test"
+  run_gate "guard:simpan_usang (INV-USANG-01, simpanan orang lain tidak tertimpa)" "python scripts/guardrails/verify_simpan_usang.py"
   # INV-MUAT-01 (P1-B, 25 Des 2026) — cek muat, label, dan izin dihitung dari roll yang sudah diambil per kiriman, dan diulang di
   # dalam kunci pesanan saat surat jalan terbit.
   run_gate "guard:cek_muat SELF-TEST (bukti-merah dua arah)" "python scripts/guardrails/verify_cek_muat.py --self-test"

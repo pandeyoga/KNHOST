@@ -128,9 +128,9 @@ test("Tim kecil: dialog menyebut PT, alasan wajib, Batal = 0 PUT; lanjut = 1 PUT
   expect(mockPut).toHaveBeenCalledTimes(1);
   const [url, body] = mockPut.mock.calls[0];
   expect(url).toBe("/api/config/values");
-  expect(body.items).toEqual(["setujui_po", "transfer_gudang", "jurnal_manual"].map((a) => ({
+  expect(body.items).toEqual(["setujui_po", "transfer_gudang", "jurnal_manual"].map((a, i) => ({
     key: `kontrol.${a}.min_orang`, value: "1", reason: "Tim keuangan hanya satu orang",
-    scope_type: "entity", scope_id: "ent_ksc" })));
+    scope_type: "entity", scope_id: "ent_ksc", dilihat: i ? "1" : "2" })));   // P1-C — nilai yang tampil ikut dikirim
   expect(q("dual-ok").textContent).toContain("Aturan kontrol dua orang tersimpan.");
 });
 
@@ -148,8 +148,8 @@ test("Simpan mati sampai ada perubahan; satu alasan untuk semua butir; lapisan S
   await click(q("dual-save-confirm-confirm"));
   expect(mockPut).toHaveBeenCalledTimes(1);
   expect(mockPut.mock.calls[0][1].items).toEqual([
-    { key: "kontrol.transfer_gudang.min_orang", value: "2", reason: "Gudang wajib dua orang", scope_type: "global", scope_id: "" },
-    { key: "kontrol.admin_boleh_sendiri", value: false, reason: "Gudang wajib dua orang", scope_type: "global", scope_id: "" },
+    { key: "kontrol.transfer_gudang.min_orang", value: "2", reason: "Gudang wajib dua orang", scope_type: "global", scope_id: "", dilihat: "1" },
+    { key: "kontrol.admin_boleh_sendiri", value: false, reason: "Gudang wajib dua orang", scope_type: "global", scope_id: "", dilihat: true },
   ]);
 });
 
@@ -178,7 +178,8 @@ test("itemsPerubahan & sumberLabel", () => {
   const d = DATA();
   expect(itemsPerubahan(d, { rows: {} }, "ent_ksc", "x")).toEqual([]);
   expect(itemsPerubahan(d, { rows: { setujui_po: { batas_nominal: "5.000.000" } } }, "ent_ksc", "x")).toEqual([
-    { key: "kontrol.setujui_po.batas_nominal", value: 5000000, reason: "x", scope_type: "entity", scope_id: "ent_ksc" }]);
+    { key: "kontrol.setujui_po.batas_nominal", value: 5000000, reason: "x", scope_type: "entity", scope_id: "ent_ksc",
+      dilihat: d.rows.find((r) => r.aksi === "setujui_po").batas_nominal }]);
   expect(sumberLabel("default", false)).toBe("Bawaan");
 });
 
@@ -203,8 +204,8 @@ test("G2-C1: bagian memutuskan dokumen sendiri — izin berlaku, satu-satunya pe
   await type(q("dual-save-confirm-reason"), "Semua wajib orang kedua");
   await click(q("dual-save-confirm-confirm"));
   expect(mockPut.mock.calls[0][1].items).toEqual([
-    { key: "kontrol.admin_boleh_sendiri", value: false, reason: "Semua wajib orang kedua", scope_type: "entity", scope_id: "ent_ksc" },
-    { key: "kontrol.satu_pemegang_boleh_sendiri", value: false, reason: "Semua wajib orang kedua", scope_type: "entity", scope_id: "ent_ksc" },
+    { key: "kontrol.admin_boleh_sendiri", value: false, reason: "Semua wajib orang kedua", scope_type: "entity", scope_id: "ent_ksc", dilihat: true },
+    { key: "kontrol.satu_pemegang_boleh_sendiri", value: false, reason: "Semua wajib orang kedua", scope_type: "entity", scope_id: "ent_ksc", dilihat: true },
   ]);
 });
 
@@ -212,7 +213,7 @@ test("G2-C1: itemsPerubahan mengirim sakelar satu-satunya pemegang izin hanya bi
   const d = DATA({ satu_pemegang_boleh_sendiri: true });
   expect(itemsPerubahan(d, { rows: {}, satu_pemegang_boleh_sendiri: true }, "all", "x")).toEqual([]);
   expect(itemsPerubahan(d, { rows: {}, satu_pemegang_boleh_sendiri: false }, "all", "x")).toEqual([
-    { key: "kontrol.satu_pemegang_boleh_sendiri", value: false, reason: "x", scope_type: "global", scope_id: "" }]);
+    { key: "kontrol.satu_pemegang_boleh_sendiri", value: false, reason: "x", scope_type: "global", scope_id: "", dilihat: true }]);
 });
 
 test("G5-C R1 (T2 M3): batas berlapis lokasi menautkan kartu pengaturannya (panel Atur per lokasi)", async () => {
@@ -226,4 +227,25 @@ test("G5-C R1 (T2 M3): batas berlapis lokasi menautkan kartu pengaturannya (pane
   await click(q("dual-limit-loc-pengeluaran_kas_kecil"));
   window.removeEventListener("kn-open-config", dengar);
   expect(terima.map((d) => d.key)).toEqual(["kontrol.pengeluaran_kas_kecil.batas_nominal"]);
+});
+
+test("P1-C: aturan yang sama sudah diubah orang lain → pesannya tampil, pilihan tetap, simpan lagi membawa nilai terbarunya", async () => {
+  const baru = DATA(); baru.rows = baru.rows.map((r) => (r.aksi === "transfer_gudang" ? { ...r, min_orang: "3" } : r));
+  mockGet.mockResolvedValueOnce({ data: DATA() }).mockResolvedValue({ data: baru });
+  mockPut.mockRejectedValueOnce({ response: { status: 409, data: { detail: { code: "ISIAN_USANG",
+    message: "Transfer gudang sudah diubah Dewi Manager (09.12 WIB) sejak layar ini dibuka.", isian: [] } } } })
+    .mockResolvedValue({ data: {} });
+  const simpan = async () => {
+    await click(q("dual-save"));
+    await type(q("dual-save-confirm-reason"), "Gudang wajib dua orang");
+    await click(q("dual-save-confirm-confirm"));
+  };
+  await mount();
+  await choose(q("dual-min-transfer_gudang"), "2");
+  await simpan();
+  expect(mockPut.mock.calls[0][1].items[0]).toMatchObject({ value: "2", dilihat: "1" });
+  expect(document.body.textContent).toContain("sudah diubah Dewi Manager");
+  expect(q("dual-min-transfer_gudang").value).toBe("2");
+  await simpan();
+  expect(mockPut.mock.calls[1][1].items[0]).toMatchObject({ value: "2", dilihat: "3" });
 });

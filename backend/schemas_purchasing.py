@@ -117,6 +117,7 @@ class PurchaseOrderAmend(BaseModel):
     order_discount_percent: Optional[float] = Field(None, ge=0, le=100)
     tax_mode: Optional[str] = None
     over_reason: str = ""             # G7-T3 — wajib bila PO dinaikkan melebihi kebutuhan pesanan khusus
+    expected_version: Optional[int] = None   # P1-C — versi PO saat layarnya dibuka; sudah direvisi orang lain → 409
     amended_by: str = "Admin"
 
 

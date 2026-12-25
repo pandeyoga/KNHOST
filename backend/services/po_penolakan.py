@@ -55,14 +55,14 @@ async def _hitung(po: Dict[str, Any], items: List[Dict[str, Any]]) -> Dict[str, 
 async def _susun_ulang(po: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Isi yang berlaku dari potret ringkas di riwayat revisi (perubahan sebelum `isi_berlaku` ada). None = belum pernah berlaku,
     atau hasil susunannya tidak sama nilainya dengan yang dulu disetujui, jadi tidak ditebak."""
-    from services.uom_service import load_fixed_factors, to_base
+    from services import uom_rules_service as uomr
     lama = potret_berlaku(po)
     if not lama:
         return None
     pemasok = "supplier_id" if "supplier_id" in lama else "supplier_name"
     if (lama.get(pemasok) or "") != (po.get(pemasok) or "") or (lama.get("warehouse_name") or "") != (po.get("warehouse_name") or ""):
         return None
-    kini, faktor, items = {i.get("sku"): i for i in po.get("items") or []}, await load_fixed_factors(), []
+    kini, mesin, items = {i.get("sku"): i for i in po.get("items") or []}, await uomr.load_engine(), []
     for b in lama.get("items") or []:
         produk = await db.products.find_one({"id": (kini.get(b.get("sku")) or {}).get("product_id")} if b.get("sku") in kini else {"sku": b.get("sku")}, {"_id": 0})
         if not produk:
@@ -70,11 +70,11 @@ async def _susun_ulang(po: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         dasar = kini.get(b["sku"]) or {"product_id": produk["id"], "sku": produk.get("sku"), "product_name": produk.get("name", ""),
                                        "base_unit": produk.get("base_unit", "meter"), "discount_percent": 0.0}
         satuan = b.get("unit") or produk.get("base_unit", "meter")
-        try:
-            jumlah_dasar = to_base(produk, _angka(b.get("quantity")), satuan, faktor)
-        except HTTPException:
-            jumlah_dasar = _angka(b.get("quantity"))
-        items.append({**dasar, "quantity": _angka(b.get("quantity")), "unit": satuan, "price": _angka(b.get("price")), "quantity_base": jumlah_dasar})
+        try:   # U1 — jumlah dasar dan jejak satuannya ikut jumlah yang dikembalikan
+            jumlah = await uomr.isian_dasar(produk, b.get("quantity"), satuan, lama=dasar, engine=mesin, context="purchase_order")
+        except uomr.UomRuleError:
+            jumlah = {"quantity_base": _angka(b.get("quantity")), "uom_trail": {}}
+        items.append({**dasar, "quantity": _angka(b.get("quantity")), "unit": satuan, "price": _angka(b.get("price")), **jumlah})
     h = await _hitung(po, items)
     if any(abs(_angka(h[k]) - _angka(lama.get(k))) > BEDA_RP for k in ("total_amount", "grand_total")):
         return None

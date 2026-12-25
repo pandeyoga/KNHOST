@@ -455,7 +455,8 @@ test("KA9 sumber insentif: keduanya dari pay_on_invoice → peringatan + konfirm
   const arg = mockReason.mock.calls[0][0];
   expect(arg.message).toContain("Cara pembukuan berubah menjadi dicadangkan tiap bulan.");
   expect(mockPut).toHaveBeenCalledWith("/api/config/values", { items: [{ key: "hr.payroll_commission_mode",
-    value: "auto_and_sheet", scope_type: "entity", scope_id: "ent_kanda", reason: "alasan uji", effective_from: "" }] });
+    value: "auto_and_sheet", scope_type: "entity", scope_id: "ent_kanda", reason: "alasan uji", effective_from: "",
+    dilihat: "pay_on_invoice" }] });   // P1-C — cara yang tampil saat diubah
   // ③ ④ ⑤ — kunci Pusat Pengaturan per bagian; incentive_unit & strategy tidak ikut
   const kunci = mockSettings.map((o) => (o.includeKeys || []).join(","));
   expect(kunci).toEqual(expect.arrayContaining([

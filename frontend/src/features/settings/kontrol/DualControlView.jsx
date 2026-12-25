@@ -27,6 +27,7 @@ import ErrorNotice from "../../../components/ErrorNotice";
 import ListToolbar from "../../../components/ListToolbar";
 import KNSelect from "../../../components/KNSelect";
 import LoadingLine from "../../../components/LoadingLine";
+import { bentrokDari } from "../../../utils/simpanUsang";
 import MoneyInput from "../../../components/MoneyInput";
 import OkNotice from "../../../components/OkNotice";
 import { HelpTip } from "../../../components/ListPageParts";
@@ -65,24 +66,24 @@ export const batasBerlaku = (r, minOrang) => Boolean(r.punya_nominal) && String(
 export function itemsPerubahan(data, draft, layer, reason) {
   const scope = layer === SEMUA_PT ? { scope_type: "global", scope_id: "" } : { scope_type: "entity", scope_id: layer };
   const out = [];
-  const push = (key, value) => out.push({ key, value, reason, ...scope });
+  const push = (key, value, dilihat) => out.push({ key, value, reason, ...scope, ...(dilihat === undefined ? {} : { dilihat }) });   // P1-C
   (data?.rows || []).forEach((r) => {
     const d = draft.rows[r.aksi] || {};
-    if (d.min_orang !== undefined && d.min_orang !== r.min_orang) push(r.kunci_min_orang, d.min_orang);
+    if (d.min_orang !== undefined && d.min_orang !== r.min_orang) push(r.kunci_min_orang, d.min_orang, r.min_orang);
     const batas = d.batas_nominal === undefined ? null : (parseDecimal(d.batas_nominal) || 0);
-    if (r.punya_nominal && batas !== null && batas !== Number(r.batas_nominal || 0)) push(r.kunci_batas, batas);
+    if (r.punya_nominal && batas !== null && batas !== Number(r.batas_nominal || 0)) push(r.kunci_batas, batas, r.batas_tersimpan ?? r.batas_nominal);
   });
   if (draft.admin_boleh_sendiri !== undefined && draft.admin_boleh_sendiri !== data?.admin_boleh_sendiri) {
-    push("kontrol.admin_boleh_sendiri", draft.admin_boleh_sendiri);
+    push("kontrol.admin_boleh_sendiri", draft.admin_boleh_sendiri, data?.admin_boleh_sendiri);
   }
   if (draft.satu_pemegang_boleh_sendiri !== undefined
     && draft.satu_pemegang_boleh_sendiri !== !!data?.satu_pemegang_boleh_sendiri) {
-    push("kontrol.satu_pemegang_boleh_sendiri", draft.satu_pemegang_boleh_sendiri);
+    push("kontrol.satu_pemegang_boleh_sendiri", draft.satu_pemegang_boleh_sendiri, data?.satu_pemegang_boleh_sendiri);
   }
   if (draft.admin_tetap_dua_orang !== undefined) {
     const a = [...draft.admin_tetap_dua_orang].sort().join("|");
     if (a !== [...(data?.admin_tetap_dua_orang || [])].sort().join("|")) {
-      push("kontrol.admin_tetap_dua_orang", draft.admin_tetap_dua_orang);
+      push("kontrol.admin_tetap_dua_orang", draft.admin_tetap_dua_orang, data?.admin_tetap_dua_orang);
     }
   }
   return out;
@@ -106,14 +107,15 @@ export default function DualControlView({ selectedEntity, entities = [] }) {
   const opsiLapisan = useMemo(() => [{ value: SEMUA_PT, label: "Semua PT" },
     ...entityOptions(entities).filter((o) => o.value && o.value !== SEMUA_PT)], [entities]);
 
-  const load = useCallback(async () => {
+  // `diam` (P1-C) — aturannya dibaca ulang sesudah simpanan ditolak; pilihan yang belum tersimpan tetap ada.
+  const load = useCallback(async ({ diam } = {}) => {
     setLoading(true);
     setError(null);
     try {
       const params = layerAll ? {} : { entity_id: layer };
       const r = await axios.get(`${API}/kontrol/aturan`, { params });
       setData(r.data);
-      setDraft(KOSONG);
+      if (diam !== true) setDraft(KOSONG);
     } catch (e) {
       setError(e);
     } finally {
@@ -142,6 +144,7 @@ export default function DualControlView({ selectedEntity, entities = [] }) {
       setOk("Aturan kontrol dua orang tersimpan.");
       await load();
     } catch (e) {
+      if (bentrokDari(e)) await load({ diam: true });
       setError(e);
     } finally {
       setBusy(false);
@@ -167,7 +170,7 @@ export default function DualControlView({ selectedEntity, entities = [] }) {
     });
     if (!reason) return;
     const scope = layerAll ? { scope_type: "global", scope_id: "" } : { scope_type: "entity", scope_id: layer };
-    await kirim((data?.rows || []).map((r) => ({ key: r.kunci_min_orang, value: "1", reason, ...scope })));
+    await kirim((data?.rows || []).map((r) => ({ key: r.kunci_min_orang, value: "1", reason, ...scope, dilihat: r.min_orang })));
   };
 
   const batal = async () => {

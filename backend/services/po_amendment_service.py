@@ -22,7 +22,7 @@ from typing import Any, Dict, List
 from fastapi import HTTPException
 
 from db import db
-from services import pintu_status
+from services import pintu_status, simpan_usang
 from core_utils import now_iso, safe_doc, DEFAULT_ENTITY_ID, timeline_entry
 from services import doc_refs_service as _refs   # INV-REF-04 — sapu tautan sebelum hapus
 from services import po_persetujuan   # G1-H — penilai yang sama dengan PO baru
@@ -136,7 +136,7 @@ async def _build_items(payload, old_items, received_map, supplier_id, old_suppli
     if payload.items is None:
         return [dict(it) for it in old_items]
 
-    from services.uom_service import to_base, load_fixed_factors
+    from services import uom_rules_service as uomr
     from services.supplier_service import resolve_price
 
     from services.po_line_guard import duplicate_line_message
@@ -152,7 +152,7 @@ async def _build_items(payload, old_items, received_map, supplier_id, old_suppli
         from services.special_order_beli import bebas_rilis
         _bebas = await bebas_rilis(_new)   # G7-T3
         await rnd_gate.assert_orderable([p for p in _new if p["id"] not in _bebas], entity_id=entity_id or "", where="Amandemen PO")
-    factors = await load_fixed_factors()
+    engine = await uomr.load_engine()
     new_pids = {it.product_id for it in payload.items}
     # Tidak boleh hapus item yang sudah diterima.
     for pid, rq in received_map.items():
@@ -170,7 +170,11 @@ async def _build_items(payload, old_items, received_map, supplier_id, old_suppli
                 f"Qty {product['sku']} ({item_in.quantity:g}) tak boleh < qty diterima ({rq:g})."))
         if rq > 0:
             _assert_received_line_locked(product["sku"], item_in, old_items, rq, (qty_berlaku or {}).get(product["sku"], 0))
-        price = float(item_in.price or 0)
+        lama = old_by.get(item_in.product_id)
+        # P1-C — harga atau diskon yang tidak dikirim (tidak tampil bagi perevisinya) tetap seperti di PO, bukan diganti daftar harga.
+        harga_lama = bool(lama) and "price" not in item_in.model_fields_set and supplier_id == old_supplier_id
+        price = float((lama if harga_lama else {"price": item_in.price}).get("price") or 0)
+        diskon = (lama or {}).get("discount_percent") if "discount_percent" not in item_in.model_fields_set else item_in.discount_percent
         if rq > 0:
             price = float(next((it.get("price") for it in old_items if it["product_id"] == item_in.product_id), price) or price)
         if price <= 0:
@@ -178,13 +182,11 @@ async def _build_items(payload, old_items, received_map, supplier_id, old_suppli
             price = float(resolved.get("price", 0) or 0) or float(product.get("price", 0) or 0)
         base_unit = product.get("base_unit", "meter")
         order_unit = item_in.unit or base_unit
-        if order_unit.strip().lower() == base_unit.strip().lower():
-            qbase = round(float(item_in.quantity or 0), 2)
-        else:
-            try:
-                qbase = to_base(product, float(item_in.quantity or 0), order_unit, factors)
-            except HTTPException:
-                qbase = round(float(item_in.quantity or 0), 2)
+        try:   # U1 — jejak satuannya ikut jumlah baru; satuan tanpa aturan ditolak seperti PO baru, tidak dihitung satu banding satu
+            jumlah = await uomr.isian_dasar(product, item_in.quantity, order_unit, lama=lama, engine=engine, context="purchase_order",
+                                            line=item_in if item_in.unit_factor else None)
+        except uomr.UomRuleError as exc:
+            raise HTTPException(status_code=400, detail=f"Barang {product.get('sku', '')}: {exc}") from exc
         # KN-E46 — cap supplier (supplier_sku/uom/conv_factor, kontrak, grade, unit_factor) TIDAK boleh hilang.
         old = old_by.get(item_in.product_id)
         keep = dict(old) if old and supplier_id == old_supplier_id else {}
@@ -203,13 +205,42 @@ async def _build_items(payload, old_items, received_map, supplier_id, old_suppli
             **keep,
             "product_id": product["id"], "sku": product["sku"], "product_name": product["name"],
             "quantity": item_in.quantity, "unit": item_in.unit, "base_unit": base_unit,
-            "quantity_base": qbase, "price": price,
-            "discount_percent": float(item_in.discount_percent or 0), "received_qty": rq,
+            **jumlah, "price": price,
+            "discount_percent": float(diskon or 0), "received_qty": rq,
             # FIX-6 — penanda "minta inspeksi" per baris tetap terbawa amandemen.
             "inspection_requested": bool(getattr(item_in, "inspection_requested", False)
                                          or (old or {}).get("inspection_requested")),
         })
     return raw_items
+
+
+_LABEL = {"supplier": "Pemasok", "warehouse": "Lokasi kirim", "expected_delivery_date": "Perkiraan datang", "notes": "Catatan"}
+
+
+def _tolak_layar_usang(po: Dict[str, Any], expected: int | None) -> None:
+    """P1-C (D1) — PO sudah direvisi sejak layarnya dibuka → 409 menyebut isian, pengubah, dan jamnya. Nilainya tidak disebut: layar
+    memuat PO terbaru lewat rute yang menyamarkan harga."""
+    versi = int(po.get("version", 1) or 1)
+    if expected is None or int(expected) == versi:
+        return
+    isian = [{"field": c["field"], "label": _LABEL.get(c["field"]) or str(c.get("label") or "Isi PO").replace("Qty ", "Jumlah ", 1),
+              **simpan_usang.siapa(a.get("amended_by_id"), a.get("amended_by"), a.get("amended_at"))}
+             for a in po.get("amendments") or [] if int(a.get("version") or 0) > int(expected)
+             for c in a.get("changes") or [] if c.get("field") not in ("total", "grand_total")]
+    raise simpan_usang.galat_usang(isian or [{"field": "version", "label": "Isi PO", "oleh": "orang lain", "pada": ""}], {"version": versi})
+
+
+def _tolak_tanpa_penanda(po: Dict[str, Any], payload, items: List[Dict[str, Any]]) -> None:
+    """Layar lama tidak mengirim versi: sesudah PO pernah direvisi, harga dan potongannya tidak boleh diubah dari sana."""
+    if payload.expected_version is not None or int(po.get("version", 1) or 1) == 1:
+        return
+    lama = {i["product_id"]: i for i in po.get("items") or []}
+    kurang = [f"{nama} {i.get('sku')}" for i in items if i["product_id"] in lama for k, nama in (("price", "Harga"), ("discount_percent", "Diskon"))
+              if not simpan_usang.sama(lama[i["product_id"]].get(k), i.get(k))]
+    if payload.order_discount_percent is not None and not simpan_usang.sama(po.get("order_discount_percent"), payload.order_discount_percent):
+        kurang.append("Diskon pesanan")
+    if kurang:
+        raise simpan_usang.galat_penanda(kurang)
 
 
 async def amend_po(po_id: str, payload, actor: Dict[str, Any]) -> Dict[str, Any]:
@@ -232,6 +263,8 @@ async def amend_po(po_id: str, payload, actor: Dict[str, Any]) -> Dict[str, Any]
     if po.get("status") not in AMENDABLE_STATUSES:
         raise HTTPException(status_code=400, detail=f"{po.get('po_number')} {po_status_label(po.get('status'))}, jadi isinya tidak bisa diubah.")
 
+    _tolak_layar_usang(po, payload.expected_version)
+
     entity_id = po.get("entity_id") or DEFAULT_ENTITY_ID
     old_items = po.get("items", [])
     received_map = {it["product_id"]: float(it.get("received_qty", 0) or 0) for it in old_items}
@@ -242,6 +275,7 @@ async def amend_po(po_id: str, payload, actor: Dict[str, Any]) -> Dict[str, Any]
     raw_items = await _build_items(payload, old_items, received_map, sup["supplier_id"],
                                    old_supplier_id=po.get("supplier_id", ""), entity_id=entity_id,
                                    qty_berlaku=po_persetujuan.jumlah_berlaku(po))
+    _tolak_tanpa_penanda(po, payload, raw_items)
 
     # Recompute pricing (invariant-safe: total_amount tetap GROSS).
     order_disc = payload.order_discount_percent if payload.order_discount_percent is not None \
@@ -340,6 +374,7 @@ async def amend_po(po_id: str, payload, actor: Dict[str, Any]) -> Dict[str, Any]
                                        aktor=actor, catatan=f"PO diubah: {reason}")
         if not res.modified_count:
             from services.atomic_claim import tolak_kalah
+            _tolak_layar_usang(await db.purchase_orders.find_one({"id": po_id}, {"_id": 0, "version": 1, "amendments": 1}) or {}, payload.expected_version)
             await tolak_kalah("purchase_orders", po_id, detail="PO baru saja disetujui/berubah oleh pihak lain. Muat ulang lalu ulangi amandemen.")
     _dead_tasks = [t["id"] async for t in db.wms_tasks.find(
         {"po_id": po_id, "flow_type": "inbound", "received_qty": {"$lte": 0},

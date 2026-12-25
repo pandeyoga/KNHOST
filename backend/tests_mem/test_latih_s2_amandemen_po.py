@@ -76,8 +76,10 @@ async def tagih(klien, bahan, po, qty: float, *, faktur: str = "", submit=True):
 
 
 async def amandemen_ke(klien, bahan, po, qty: float, alasan: str):
+    from db import db
+    versi = (await db.purchase_orders.find_one({"id": po["id"]})).get("version", 1)   # P1-C — layar revisi membawa versi yang dibuka
     r = await klien.post(f"/api/purchase-orders/{po['id']}/amend", headers=bahan["h_buat"], json={
-        "reason": alasan, "items": [{"product_id": bahan["pid"], "quantity": qty, "unit": "yard", "price": 10_000}]})
+        "reason": alasan, "expected_version": versi, "items": [{"product_id": bahan["pid"], "quantity": qty, "unit": "yard", "price": 10_000}]})
     assert r.status_code == 200, r.text
     return r.json()
 

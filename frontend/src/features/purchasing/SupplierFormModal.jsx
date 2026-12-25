@@ -13,6 +13,8 @@ import { useState } from "react";
 import { Lock } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import apiErrorText from "../../utils/apiError";
+import { BELUM_BERUBAH } from "../../utils/simpanUsang";
+import useSimpanUsang from "../../hooks/useSimpanUsang";
 import { useSaatBuka } from "../../hooks/useSaatBuka";
 import FormModal from "../../components/FormModal";
 import { isGroupEntityPartner } from "../../components/GroupEntityBadge";
@@ -52,6 +54,9 @@ const isiDari = (s) => ({
   label_pattern: { ...DEFAULT_LABEL_PATTERN, ...(s.label_pattern || {}) },
 });
 
+const rapiKode = (v) => String(v || "").trim().toUpperCase();
+const badan = (f) => ({ ...f, kode_singkat: rapiKode(f.kode_singkat), lead_time_days: parseInt(f.lead_time_days, 10) || 0 });
+
 /** Bagian yang jarang diisi: terlipat sampai dibuka. */
 const Lipat = ({ judul, testId, children }) => (
   <details className="border-t border-kn-row pt-2" data-testid={testId}>
@@ -70,6 +75,9 @@ export default function SupplierFormModal({ open, target = null, selectedEntity,
   const grupEdit = target && isGroupEntityPartner(target) ? target : null;   // KODE P-10
   const kunciKode = target ? alasanKunci(target.kode_singkat_kunci) : "";    // "" = boleh diubah
 
+  // P1-C — hanya isian yang diubah yang dikirim; isian yang sudah diganti orang lain sejak form dibuka ditolak server.
+  const usang = useSimpanUsang(target, { isiDari, badan, kunci: open && (editId || "baru"), terapkan: (p) => setForm((f) => ({ ...f, ...p })) });
+
   useSaatBuka(open && (editId || "baru"), () => {
     setTried(false); setError("");
     setForm(target ? isiDari(target) : { ...EMPTY_FORM, entity_id: (selectedEntity && selectedEntity !== "all") ? selectedEntity : "" });
@@ -78,21 +86,22 @@ export default function SupplierFormModal({ open, target = null, selectedEntity,
   async function simpanKodeGrup() {
     // KODE P-10 — baris pemasok grup: hanya kode singkat yang dikirim; server mengisi semua salinan PT mitra itu.
     if (kunciKode) { setError(kunciKode); return; }
-    const kodeSingkat = String(form.kode_singkat || "").trim().toUpperCase();
+    const kodeSingkat = rapiKode(form.kode_singkat);
     if (kodeSingkat && !/^[A-Z0-9]{3}$/.test(kodeSingkat)) {
       setError("Kode singkat pemasok harus tepat 3 huruf/angka (contoh: ABC).");
       return;
     }
     try {
-      await axios.patch(`${API}/suppliers/${editId}`, { data: { kode_singkat: kodeSingkat } });
+      // Selalu dikirim walau sama dengan yang tampil: salinan di PT lain bisa belum berkode.
+      await axios.patch(`${API}/suppliers/${editId}`, { data: { kode_singkat: kodeSingkat }, dilihat: usang.susun(form).dilihat });
       onSaved?.(`Kode singkat ${grupEdit.name} disimpan dan berlaku untuk semua salinannya.`);
     } catch (e) {
-      setError(apiErrorText(e, "Kode singkat tidak bisa disimpan."));
+      if (!usang.tangkap(e)) setError(apiErrorText(e, "Kode singkat tidak bisa disimpan."));
     }
   }
 
   async function handleSubmit() {
-    setTried(true); setError(""); setBusy(true);
+    setTried(true); setError(""); usang.lupakan(); setBusy(true);
     try { await (grupEdit ? simpanKodeGrup() : simpanPemasok()); } finally { setBusy(false); }
   }
 
@@ -100,23 +109,24 @@ export default function SupplierFormModal({ open, target = null, selectedEntity,
     if (!form.name.trim()) { setError("Isi dulu nama pemasoknya."); return; }
     const locErr = locationIncomplete(pickLoc(form));
     if (locErr) { setError(`Alamat: ${locErr}`); return; }
-    const kodeSingkat = String(form.kode_singkat || "").trim().toUpperCase();
+    const kodeSingkat = rapiKode(form.kode_singkat);
     if (!kunciKode && kodeSingkat && !/^[A-Z0-9]{3}$/.test(kodeSingkat)) {
       setError("Kode singkat pemasok harus tepat 3 huruf/angka (contoh: ABC).");
       return;
     }
-    const payload = { ...form, kode_singkat: kodeSingkat, lead_time_days: parseInt(form.lead_time_days, 10) || 0 };
-    if (kunciKode) delete payload.kode_singkat;   // KODE — kode terkunci tidak dikirim
     try {
       if (editId) {
-        await axios.patch(`${API}/suppliers/${editId}`, { data: payload });
+        const { isi, dilihat, ada } = usang.susun(form);
+        if (!ada) { setError(BELUM_BERUBAH); return; }
+        if (kunciKode) delete isi.kode_singkat;   // KODE — kode terkunci tidak dikirim
+        await axios.patch(`${API}/suppliers/${editId}`, { data: isi, dilihat });
         onSaved?.(`Data ${form.name} disimpan.`);
       } else {
-        const res = await axios.post(`${API}/suppliers`, payload);
+        const res = await axios.post(`${API}/suppliers`, badan(form));
         onSaved?.(`${res.data.name} (${res.data.code}) ditambahkan.`);
       }
     } catch (e) {
-      setError(apiErrorText(e, "Data pemasok tidak bisa disimpan."));
+      if (!usang.tangkap(e)) setError(apiErrorText(e, "Data pemasok tidak bisa disimpan."));
     }
   }
 
@@ -146,7 +156,7 @@ export default function SupplierFormModal({ open, target = null, selectedEntity,
     <FormModal open={open} onClose={onClose} size="lg" testId="supplier-form"
       title={grupEdit ? "Ubah kode singkat" : editId ? `Ubah ${target.name}` : "Pemasok baru"}
       onSubmit={handleSubmit} submitLabel={editId ? "Simpan" : "Tambah pemasok"} submitDisabled={busy || (!!grupEdit && !!kunciKode)}
-      submitTestId="submit-supplier-button" cancelTestId="cancel-supplier-button" error={error}>
+      submitTestId="submit-supplier-button" cancelTestId="cancel-supplier-button" error={error} usang={usang}>
       {grupEdit ? (
         <div className="space-y-3" data-testid="supplier-grup-form">
           <p className="text-fs-14"><b>{grupEdit.name}</b> adalah PT dalam grup sendiri. Nama, NPWP, alamat, dan statusnya diubah di Pengaturan, Perusahaan (PT), Profil PT.</p>

@@ -5,6 +5,7 @@ import { useEscapeClose } from "@/utils/escapeLayers";
 import { useZLapis } from "@/utils/lapisan";
 import { isianBeda, rekamIsian } from "@/utils/isianBerubah";
 import { askConfirm } from "@/services/confirmService";
+import BentrokIsian from "@/components/BentrokIsian";
 
 /**
  * FormModal — **standar pop-up "Buat/Ubah"** untuk seluruh layar KN (FASE P4).
@@ -44,6 +45,9 @@ import { askConfirm } from "@/services/confirmService";
  * yang SUDAH DIISI bertanya "Buang isian?"; form yang belum disentuh langsung tertutup. Terdeteksi sendiri dari isian yang
  * tampil (`utils/isianBerubah`). Isian di luar kotak isian (mis. daftar hasil pindai): kirim `dirty={true|false}`.
  *
+ * SIMPANAN ORANG LAIN (P1-C) — formulir ubah menyerahkan hasil `useSimpanUsang` lewat `usang`: bila isian yang sama sudah diubah
+ * orang lain, kaki form menyebut siapa dan kapan, dengan pilihan memakai nilai terbaru atau tetap isian sendiri.
+ *
  * Fase 3 · P1 (L-03/L-04) — di layar ≤640 px pop-up ini LAYAR PENUH (tinggi 100dvh, kepala & kaki tetap,
  * badan bergulir; grid `sm:grid-cols-*` tanpa kolom dasar → 1 kolom). Isian TIDAK diringkas (keputusan
  * pemilik: form HP = form desktop). API tidak berubah; gaya di `styles/components.css` (`.kn-modal-*`).
@@ -74,6 +78,7 @@ export default function FormModal({
   testId = "form-modal",
   submitTestId = "",
   cancelTestId = "",
+  usang = null,
 }) {
   const cardRef = useRef(null);
   const asal = useRef(new Map());        // potret isian sebelum pengguna menyentuh apa pun
@@ -223,6 +228,7 @@ export default function FormModal({
           {/* KAKI — galat + aksi, menempel di bawah */}
           {(kaki || onSubmit) && (
             <div className="kn-modal-foot shrink-0">
+              <BentrokIsian usang={usang} testId={testId} />
               {error && <p data-testid={`${testId}-error`} role="alert" className="kn-modal-error">{error}</p>}
               {kaki || (
                 <div className="kn-modal-actions">

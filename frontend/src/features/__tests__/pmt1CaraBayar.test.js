@@ -149,7 +149,7 @@ test("ubah rekening: hanya isian yang berubah; 202 → pengajuan (onSaved pendin
   await click(q("bank-form-submit"));
   const [url, body] = mockPatch.mock.calls[0];
   expect(url).toBe("/api/bank-accounts/bank_9");
-  expect(body).toEqual({ account_number: "222" });
+  expect(body).toEqual({ account_number: "222", dilihat: { account_number: "111" } });
   expect(onSaved).toHaveBeenCalledWith({ pending: true, data: { change: { id: "bac_1", status: "menunggu" } } });
 });
 

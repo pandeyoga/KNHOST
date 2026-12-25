@@ -247,7 +247,10 @@ async def save_product(product, *, actor="System", existing=None, entity_id="", 
                     fields = {k: v for k, v in doc.items() if k not in {"media", "media_revision", "saga_lock"}}
                     match = {"id": doc["id"], "updated_at": existing.get("updated_at"), 'saga_lock': {'$exists': False}}
                     res = await db.products.update_one(match, {"$set": fields})
-                    if not res.matched_count:
+                    if not res.matched_count:   # P1-C — diubah orang lain di antara baca dan tulis: sebut isian dan orangnya
+                        from services import simpan_usang
+                        kini = await db.products.find_one({"id": doc["id"]}, {"_id": 0}) or {}
+                        await simpan_usang.tolak_bila_berubah(kini, existing, [k for k in fields if fields[k] != existing.get(k)])
                         raise HTTPException(409, "Produk berubah. Muat ulang sebelum menyimpan.")
                 else:
                     await db.products.insert_one(dict(doc))

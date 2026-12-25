@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Check, Pencil, X } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
+import apiErrorText from "../../../utils/apiError";
 import { formatQty } from "../../../utils/formatters";
 import DecimalInput from "../../../components/DecimalInput";
 import { parseDecimal } from "../../../utils/decimalInput";
@@ -17,10 +18,11 @@ export default function ContractToleranceInline({ contract, canEdit, onSaved, on
     if (!empty && (Number.isNaN(n) || n < 0 || n > 100)) { onError?.("Toleransi harus 0–100% (kosongkan = ikut kebijakan global)."); return; }
     setBusy(true);
     try {
-      await axios.patch(`${API}/supplier-contracts/${contract.id}`, empty ? { reset_tolerance: true } : { tolerance_pct: n });
+      await axios.patch(`${API}/supplier-contracts/${contract.id}`, { ...(empty ? { reset_tolerance: true } : { tolerance_pct: n }),
+        dilihat: { tolerance_pct: contract.tolerance_pct ?? null } });   // P1-C
       setEdit(false);
       await onSaved?.();
-    } catch (e) { onError?.(e.response?.data?.detail || "Gagal menyimpan toleransi."); }
+    } catch (e) { onError?.(apiErrorText(e, "Gagal menyimpan toleransi.")); }
     finally { setBusy(false); }
   };
   if (!edit) {
