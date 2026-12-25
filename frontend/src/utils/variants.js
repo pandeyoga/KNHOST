@@ -27,6 +27,9 @@ export function mergeHiddenTwins(products = []) {
       ...sorted[0],
       available_qty: members.reduce((s, m) => s + Number(m.available_qty || 0), 0),
       roll_count: members.reduce((s, m) => s + Number(m.roll_count || 0), 0),
+      ...(sorted[0].entity_available_qty == null ? {} : {   // G5-B — milik PT penjual ikut dijumlah, sama seperti stok grup
+        entity_available_qty: members.reduce((s, m) => s + Number(m.entity_available_qty || 0), 0),
+        entity_roll_count: members.reduce((s, m) => s + Number(m.entity_roll_count || 0), 0) }),
       price_min: Math.min(...prices), price_max: Math.max(...prices),
       merged_members: sorted,
     };

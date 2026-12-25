@@ -149,27 +149,39 @@ async def release_hold(order_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     return {"order": final, "released": dilepas(released), "release_state": release_state(final)}
 
 
-async def continue_normal_price(order_id: str, approval_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
-    """Harga khusus DITOLAK → sales lanjut dengan harga normal: entri penolakan ditutup (riwayat tetap), pesanan naik
-    ke Disetujui bila tak ada gerbang lain, lalu dilepas otomatis bila Admin Sales sudah memeriksa."""
+async def _tutup_penolakan(order: Dict[str, Any], entry: Dict[str, Any], actor: Dict[str, Any], kunci: str) -> None:
+    """Entri harga khusus yang ditolak ditutup, lalu pesanan naik ke Disetujui bila itu gerbang terakhirnya."""
     from routers.so_approvals import _persist_pending
     from services.roll_service import set_order_rolls_status
     from services.sales_order_helpers import so_transition
-    order = await _load(order_id)
-    pa = list(order.get("pending_approvals") or [])
-    entry = next((p for p in pa if p.get("id") == approval_id), None)
-    if not entry or entry.get("type") != "special_price" or entry.get("status") != "rejected":
-        raise HTTPException(status_code=409, detail="Hanya harga khusus yang DITOLAK yang bisa dilanjutkan dengan harga normal.")
     entry.update({"status": "cancelled", "previous_status": "rejected", "cancel_reason": "Sales lanjut dengan harga normal",
                   "cancelled_by": actor.get("name", ""), "cancelled_at": now_iso()})
-    order = await _persist_pending(order_id, pa)
+    order = await _persist_pending(order["id"], order["pending_approvals"], kunci)
     if so_approvals.all_approved(order) and order.get("status") == "waiting_approval":
-        approved = await so_transition(order_id, ["waiting_approval"], "approved", actor.get("name", ""),
+        approved = await so_transition(order["id"], ["waiting_approval"], "approved", actor.get("name", ""),
                                        "order_approved",
                                        {"approved_by": actor.get("name", ""), "approval_note": "Lanjut harga normal"})
-        await set_order_rolls_status(order_id, "committed")
+        await set_order_rolls_status(order["id"], "committed")
         from services import pay_hold_service as _phs
         await _phs.start(approved, actor)   # LB-T2 — wajib bayar dulu: tahan + kode bayar sejak disetujui
+
+
+async def continue_normal_price(order_id: str, approval_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Harga khusus DITOLAK → sales lanjut dengan harga normal: entri penolakan ditutup (riwayat tetap), pesanan naik
+    ke Disetujui bila tak ada gerbang lain, lalu dilepas otomatis bila Admin Sales sudah memeriksa."""
+    from services import atomic_claim as _saga
+    from services.kunci_pesanan import kunci_pesanan
+    async with kunci_pesanan(order_id, "lanjut harga normal"):
+        order = await _load(order_id)
+        entry = next((p for p in order.get("pending_approvals") or [] if p.get("id") == approval_id), None)
+        if not entry or entry.get("type") != "special_price" or entry.get("status") != "rejected":
+            raise HTTPException(status_code=409, detail="Hanya harga khusus yang DITOLAK yang bisa dilanjutkan dengan harga normal.")
+        kunci = (await _saga.claim_terbaca("sales_orders", order, "so_lanjut_harga_normal",
+                                           actor=actor.get("name", "")))[_saga.LOCK]["token"]
+        try:
+            await _tutup_penolakan(order, entry, actor, kunci)
+        finally:
+            await _saga.release("sales_orders", order_id, kunci)
     await try_release(order_id, actor)
     from dependencies import audit
     await audit(actor.get("name", ""), "so_special_price_continue_normal", "sales_order", order_id,

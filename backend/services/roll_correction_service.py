@@ -36,6 +36,7 @@ from fastapi import HTTPException
 
 from core_utils import new_id, now_iso, parse_decimal, safe_doc
 from db import db
+from services import hak_roll
 from services import roll_adjust_service as adj
 
 logger = logging.getLogger(__name__)
@@ -238,6 +239,8 @@ async def lanjutkan(cor: Dict[str, Any]) -> None:
         "status": status, "applied": applied, "after": bentuk(akhir), "updated_at": now_iso(),
         **({} if status == "applied" else {"error": PESAN_PUTUS})}})
     await _lepas(cor["roll_id"], cor["id"])
+    if applied:
+        await hak_roll.sesudah_fakta([roll])
 
 
 async def _ubah_lot(roll: Dict[str, Any], lot: str, src: Dict[str, Any], reason: str, actor: Dict[str, Any],
@@ -303,6 +306,7 @@ async def _ubah_rak(roll: Dict[str, Any], wh: Dict[str, Any], node: Dict[str, An
     return out.get("movement_id") or ""
 
 
+@hak_roll.fakta_sekali()   # G5-B — janjinya dihitung ulang sesudah kunci koreksi lepas
 async def correct_roll(roll_id: str, *, changes: Dict[str, Any], reason: str, expected: Dict[str, Any],
                        actor: Dict[str, Any], source: str) -> Dict[str, Any]:
     """Ubah data satu roll → `{roll, applied: [field], label_outdated, movement_ids, number, journal_id, adaptasi}`.
@@ -384,6 +388,7 @@ async def correct_roll(roll_id: str, *, changes: Dict[str, Any], reason: str, ex
             movement_ids.append(await _ubah_lot(cur, baru["lot"], src, reason, actor, cas))
             applied.append("lot")
             cur = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0}) or cur
+            await hak_roll.sesudah_fakta([cur])
         if "qty" in baru:
             hasil = await adj.adjust_roll_qty(
                 cur, baru["qty"], reason=reason, actor=actor, movement_type="roll_correction", source=src,

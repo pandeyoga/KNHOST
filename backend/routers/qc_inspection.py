@@ -119,6 +119,15 @@ async def _roll_guarded(roll_id: str, request: Request) -> Dict[str, Any]:
     return roll
 
 
+@router.get("/inventory/rolls/{roll_id}/janji-terdampak")
+async def roll_janji_terdampak(roll_id: str, request: Request) -> Dict[str, Any]:
+    """G5-B — pesanan yang kehilangan barang bila roll ini ditahan (dibaca sebelum menekan Tahan)."""
+    await require_permission(request, "wms", "view")
+    from services import hak_roll
+    roll = await _roll_guarded(roll_id, request)
+    return {"pesanan": await hak_roll.terdampak({roll["id"]: 0})}
+
+
 @router.post("/inventory/rolls/{roll_id}/hold")
 async def hold_roll_endpoint(roll_id: str, payload: Dict[str, Any], request: Request) -> Dict[str, Any]:
     """Tahan roll (alasan wajib) → status `blocked`, keluar dari ATP & alokasi."""

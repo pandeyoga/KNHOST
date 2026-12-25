@@ -96,7 +96,7 @@ async def once(ctx: HandheldCtx, scope: str, key: str, body: Any, fn: Callable[[
         await db[REQ].delete_one({"_id": _id, "status": "processing"})
         raise
     result = {**result, "client_request_id": key, "server_time": now_iso()}
-    await db[REQ].update_one({"_id": _id}, {"$set": {"status": "done", "result": result, "done_at": now_iso(),
+    await db[REQ].update_one({"_id": _id, "status": "processing"}, {"$set": {"status": "done", "result": result, "done_at": now_iso(),
                                                      "result_status": result.get("status"),
                                                      "processing_ms": int((time.monotonic() - t0) * 1000)}})
     return {**result, "replay": False}

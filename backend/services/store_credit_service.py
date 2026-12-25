@@ -752,7 +752,7 @@ async def _reverse_redemption_locked(redemption_id: str, reason: str, actor: Any
     # 4) Tandai redemption + entri redeem asal sebagai dibatalkan (audit trail utuh).
     now = now_iso()
     await db.store_credit_redemptions.update_one(
-        {"id": redemption_id},
+        {"id": redemption_id, "status": {"$ne": "void"}},
         {"$set": {"status": "void", "reversed": True, "reversed_by": _actor_name(actor),
                   "reversed_at": now, "reversal_reason": reason,
                   "reversal_ledger_entry_id": (entry or {}).get("id", ""), "updated_at": now}})

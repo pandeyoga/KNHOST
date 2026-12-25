@@ -1063,11 +1063,16 @@ async def _spawn_material_po(payload, mat_snap, qty, entity_id, actor_name, mko_
 async def _source_stock_rows(product_id: str, entity_id: str, mko_id: str = "") -> List[Dict[str, Any]]:
     """Stok `available` bahan per gudang MILIK entitas SPK — dasar pilihan gudang issue.
     FIX-9 — `mko_id` (langkah 1): panjang yang dikunci cadangan MKO itu sendiri ikut dihitung (kunci keluar dari
-    `available_qty` saldo, tetapi memang untuk issue ini) + `locked_for_this_qty` per gudang."""
+    `available_qty` saldo, tetapi memang untuk issue ini) + `locked_for_this_qty` per gudang.
+    G5-B — `available_qty` tanpa bagian yang sudah dijanjikan ke pesanan (`hak_roll`); bagian itu di `dijanjikan_qty` + nomor
+    pesanannya di `dijanjikan_ke`."""
+    from services import hak_roll
     rows = await db.inventory_balances.find(
         {"product_id": product_id, "owner_entity_id": entity_id, "available_qty": {"$gt": 0}},
         {"_id": 0, "warehouse_id": 1, "available_qty": 1}).to_list(200)
-    avail = {r["warehouse_id"]: float(r.get("available_qty") or 0) for r in rows}
+    hak = await hak_roll.hitung([product_id], entity_id) if rows else hak_roll.Hak()
+    janji = {w: n for (_p, w, _e), (n, _r) in hak.per_gudang().items()}
+    avail = {r["warehouse_id"]: round(max(float(r.get("available_qty") or 0) - janji.get(r["warehouse_id"], 0.0), 0.0), 2) for r in rows}
     mine: Dict[str, float] = {}
     if mko_id:
         from services import material_reservation_service as _mres
@@ -1079,6 +1084,8 @@ async def _source_stock_rows(product_id: str, entity_id: str, mko_id: str = "") 
     out = [{"warehouse_id": w, "warehouse_name": whs.get(w, {}).get("name", w),
             "warehouse_code": whs.get(w, {}).get("code", ""),
             "available_qty": round(avail.get(w, 0.0) + mine.get(w, 0.0), 2),
+            **({"dijanjikan_qty": round(janji[w], 2), "dijanjikan_ke": list(dict.fromkeys(
+                b["number"] for b in hak.bagian if b["warehouse_id"] == w))} if janji.get(w) else {}),
             **({"locked_for_this_qty": round(mine[w], 2)} if mine.get(w) else {})}
            for w in dict.fromkeys(list(avail) + list(mine))]
     out.sort(key=lambda x: -x["available_qty"])
@@ -1098,14 +1105,16 @@ async def _assert_source_stock(product_id: str, wh: str, entity_id: str, qty: fl
     whdoc = await db.warehouses.find_one({"id": wh}, {"_id": 0, "name": 1}) or {}
     ent = await db.business_entities.find_one({"id": entity_id}, {"_id": 0, "short_name": 1, "legal_name": 1}) or {}
     unit = step.get("input_unit") or ""
-    others = [r for r in rows if r["warehouse_id"] != wh]
+    others = [r for r in rows if r["warehouse_id"] != wh and r["available_qty"] > 0]
     hint = (" Gudang lain yang punya stok: " + "; ".join(
         f"{r['warehouse_name']} {r['available_qty']:g} {unit}" for r in others[:3]) + "."
         if others else " Tidak ada gudang lain yang menyimpan bahan ini atas nama badan usaha tersebut — terima barang masuk/transfer lebih dulu.")
     raise HTTPException(status_code=409, detail=(
         f"Bahan {step.get('input_name') or product_id} di {whdoc.get('name') or wh} milik "
         f"{ent.get('short_name') or ent.get('legal_name') or entity_id} hanya tersedia {have:g} {unit}, "
-        f"butuh {qty:g} {unit} untuk langkah {step.get('seq')}.{hint}"))
+        f"butuh {qty:g} {unit} untuk langkah {step.get('seq')}."
+        + (f" {here['dijanjikan_qty']:g} {unit} lagi sudah tiba untuk {' dan '.join(here['dijanjikan_ke'])}." if (here or {}).get("dijanjikan_qty") else "")
+        + hint))
 
 
 async def issue_step(mko_id: str, seq: int, *, from_warehouse_id: str = "",

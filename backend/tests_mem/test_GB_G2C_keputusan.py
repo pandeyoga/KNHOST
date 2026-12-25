@@ -163,7 +163,7 @@ def test_penjaga_menyebut_pelanggaran_dan_gagal(monkeypatch, capsys):
     spec = importlib.util.spec_from_file_location("verify_keputusan_sekali", jalan / "verify_keputusan_sekali.py")
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
-    monkeypatch.setattr(m, "kumpulkan", lambda: {"services/contoh_uji.py": [(12, "setujui")]})
+    monkeypatch.setattr(m, "kumpulkan", lambda *_a: {"services/contoh_uji.py": [(12, "setujui")]})
     monkeypatch.setattr(m.rt, "load_baseline", lambda _n: {})
     monkeypatch.setattr(sys, "argv", ["verify_keputusan_sekali.py"])
     assert m.main() == 1
