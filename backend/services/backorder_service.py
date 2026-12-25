@@ -26,6 +26,7 @@ from db import db
 from core_utils import now_iso
 from services import alokasi_pesanan as ap
 from services.atomic_claim import LOCK, milik
+from services.roll_state import TIDAK_DITAHAN   # G3-C — roll yang ditahan siapa pun tidak diambil
 logger = logging.getLogger(__name__)
 
 
@@ -39,6 +40,8 @@ ISI_TERTUNDA = "backorder_fill_retry"   # G1-D — barang yang pengisiannya tert
 COMMITTED_FLOW = ("approved", "confirmed", "partially_picked", "picked", "partially_shipped")
 #: Sedang di dalam pengisian: simpanan yang terjadi di dalamnya tidak membagikan lagi (yang di luar yang melanjutkan).
 _mengisi: ContextVar[bool] = ContextVar("mengisi_pending", default=False)
+#: G3-C — id pesanan yang kabar pengisiannya digabung pemanggil (`roll_ditolak_pesanan`: satu kabar untuk roll yang diganti).
+tanpa_kabar: ContextVar[str] = ContextVar("pending_tanpa_kabar", default="")
 
 
 async def _fill_order(order: Dict[str, Any], product_id: str, owner_entity_id: str,
@@ -315,6 +318,8 @@ async def _ekor_isi(order: Dict[str, Any], product_id: str, simpan: Dict[str, An
         "status": new_status, "fully_fulfilled": not order.get("has_backorder"),
         "auto_committed": new_status in COMMITTED_FLOW,
     }, reason)
+    if tanpa_kabar.get() == order["id"]:
+        return
     try:
         from services import alert_ops_service as _ops
         await _ops.notify_backorder_ready(order, product_id, kind="fulfilled", qty=simpan["got"])
@@ -405,7 +410,7 @@ async def isi_antrean(owner_entity_id: str, product_ids: Iterable[str], kecuali:
             if await db.sales_orders.find_one({"has_backorder": True, "status": {"$in": ACTIVE}, "entity_id": owner_entity_id,
                                                "backorders.product_id": pid, "id": {"$ne": kecuali}}, {"_id": 1}) \
                     and await db.inventory_rolls.find_one({"product_id": pid, "owner_entity_id": owner_entity_id,
-                                                           "status": "available", "length_remaining": {"$gt": EPS}}, {"_id": 1}):
+                                                           "status": "available", **TIDAK_DITAHAN, "length_remaining": {"$gt": EPS}}, {"_id": 1}):
                 await auto_fulfill_backorders(pid, owner_entity_id, tunggu=0, kecuali=kecuali,
                                               reason="Pending terisi dari barang yang baru bebas")
     except Exception as exc:  # noqa: BLE001 — aksinya sudah tersimpan; job "Barang Pending Siap" mengabarkan sisanya
@@ -461,7 +466,7 @@ async def _tahan_untuk_pesanan(order: Dict[str, Any], roll_ids: List[str]) -> No
     from services.roll_service import TAHAN_LOT
     if roll_ids:
         await db.inventory_rolls.update_many(
-            {"id": {"$in": roll_ids}, "status": "available", "earmarked_for": {"$in": [None, ""]}},
+            {"id": {"$in": roll_ids}, "status": "available", **TIDAK_DITAHAN, "earmarked_for": {"$in": [None, ""]}},
             {"$set": {"earmarked_for": {"type": "order", "id": order["id"], "name": order.get("number", ""),
                                         "note": "Menunggu persetujuan toko atas lot berbeda", "by": "Sistem",
                                         "at": now_iso(), "source": TAHAN_LOT}, "updated_at": now_iso()}})

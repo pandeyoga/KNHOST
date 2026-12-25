@@ -566,8 +566,10 @@ async def _ingest_records(rows: List[Dict[str, Any]], entity_id: str) -> Dict[st
             emp_cache[rec["employee_id"]] = emp
         if not emp:
             continue
-        doc = await att.upsert_attendance(
-            emp, rec["date"], rec["clock_in"], rec["clock_out"], "fingerprint", entity_id, overtime_rule=ot_rule)
+        ada = await db.hr_attendance.find_one({"employee_id": emp["id"], "date": rec["date"]}, {"_id": 0})
+        bawaan = att.gabung_catatan_mesin(rec, ada)
+        doc = await att.upsert_attendance(emp, rec["date"], rec["clock_in"], rec["clock_out"], "fingerprint", entity_id,
+                                          overtime_rule=ot_rule, **bawaan)
         out.append({"employee_name": emp.get("name", ""), "date": rec["date"],
                     "status": doc["status"], "punches": rec["punches"]})
     return {"imported": len(out), "skipped_rows": skipped, "records": out}

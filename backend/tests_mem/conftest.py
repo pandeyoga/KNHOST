@@ -29,6 +29,7 @@ import pytest
 from mongomock_motor import AsyncMongoMockClient
 
 import db as _dbmod
+import penjaga_isian
 import server
 from pembantu import aktifkan_akun, alasan_xfail_sah, nonaktifkan_akun, tutup_periode
 
@@ -102,6 +103,17 @@ def _status_selalu_bersyarat():
     yield
     ketahuan, TANPA_SYARAT[:] = list(TANPA_SYARAT), []
     assert not ketahuan, "Status ditulis tanpa status asal:\n" + "\n".join(sorted(set(ketahuan)))
+
+
+@pytest.fixture(autouse=True)
+def isian_tersembunyi_utuh():
+    """G2-D — penyimpan yang tidak melihat sebagian isi dokumen tidak boleh mengubahnya diam-diam (`penjaga_isian`)."""
+    penjaga_isian.CATATAN.clear()
+    yield
+    salah = list(penjaga_isian.CATATAN)
+    penjaga_isian.CATATAN.clear()
+    assert not salah, ("isian yang tidak tampil bagi penyimpannya berubah; daftarkan rutenya di `services/isian_tersembunyi.DAFTAR`, pakai "
+                       "`mata(...)`, atau tulis alasannya dengan `penjaga_isian.boleh(...)`:\n" + "\n".join(salah))
 
 
 async def _kosongkan_db() -> None:

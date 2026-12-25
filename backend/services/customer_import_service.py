@@ -3,7 +3,8 @@
 Aturan (spec pelanggan-toko §6.7, F1):
   * Cocok: `code` persis di PT → bila tidak ketemu, `name_key` di PT; selalu `status != merged`. Kode menunjuk satu toko dan
     nama menunjuk toko lain → baris galat.
-  * Ubah: lewat `update_customer`, hanya kolom yang BERISI (tanpa bawaan `pic_name = name`, tanpa menimpa dengan kosong).
+  * Ubah: lewat `update_customer`, hanya kolom yang BERISI dan berbeda (`impor_master`: kosong = tidak diubah). Kota, alamat,
+    dan status toko yang sudah ada tidak diubah lewat impor; yang berbeda disebut di `diabaikan`.
     Pemegang TIDAK PERNAH diganti; sales berbeda di berkas dilaporkan di `selisih_pemilik` (ganti lewat Pindah Sales).
   * Baru: lewat `create_customer(sumber="impor")` — cek kembar menurut pengaturan PT; peringatan tanpa alasan → `perlu_ditinjau`
     (tidak dibuat). Kode dari berkas hanya bila berpola `CUST-<angka>`; sesudah impor deret dinaikkan ke kode tertinggi.
@@ -18,7 +19,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from fastapi import HTTPException
 
 from db import db
-from services import customer_write_service as cws
+from services import customer_write_service as cws, impor_master as impor
 from services.customer_identity import SEGMENTS, kunci_nama, npwp_digits
 from services.kota import kunci_kota
 
@@ -86,22 +87,41 @@ async def _cocok(ent: str, code: str, kunci: str, nama: str) -> Tuple[Optional[D
     return (b[0] if b else None), ""
 
 
+LABEL = {"name": "Nama", "pic_name": "PIC", "phone": "No. HP", "email": "Email", "npwp": "NPWP", "segment": "Segmen"}
+
+
+def _abaikan(catat: impor.Catatan, baris: int, row: Dict[str, str], existing: Dict[str, Any]) -> None:
+    """Kolom berisi yang berbeda tetapi tidak ditulis impor untuk toko yang sudah ada."""
+    from services.customer_identity import alamat_utama
+    kota, alamat, status = impor.isian(row, "city"), impor.isian(row, "address"), impor.isian(row, "status")
+    kode = existing.get("code") or ""
+    if kota and kunci_kota(kota) != kunci_kota(existing.get("city")):
+        catat.abaikan(baris, kode, "Kota", "ubah di halaman pelanggan")
+    if alamat and not impor.sama((alamat_utama(existing) or {}).get("address"), alamat):
+        catat.abaikan(baris, kode, "Alamat", "ubah di halaman pelanggan")
+    if status and status.lower() != str(existing.get("status") or "").lower():
+        catat.abaikan(baris, kode, "Status", "ubah di halaman pelanggan")
+
+
 def _isian_ubah(row: Dict[str, str], existing: Dict[str, Any]) -> Dict[str, Any]:
-    """Hanya kolom BERISI. Nama diganti hanya bila kuncinya berbeda dari toko yang cocok (kapitalisasi/awalan "Toko"
+    """Hanya kolom BERISI yang berbeda dari tokonya. Nama diganti hanya bila kuncinya berbeda dari toko yang cocok (kapitalisasi/awalan "Toko"
     yang dirapikan tidak mengubah apa pun)."""
     out: Dict[str, Any] = {}
     nama = (row.get("name") or "").strip()
     if nama and kunci_nama(nama) != (existing.get("name_key") or kunci_nama(existing.get("name") or "")):
         out["name"] = nama
     for k in ("pic_name", "phone", "email", "npwp"):
-        v = (row.get(k) or "").strip()
-        if v:
+        v = impor.isian(row, k)
+        if k == "phone":
+            beda = cws._hp_aman(v) != cws._hp_aman(existing.get(k))
+        elif k == "npwp":
+            beda = npwp_digits(v) != npwp_digits(existing.get(k) or "")
+        else:
+            beda = not impor.sama(existing.get(k), v)
+        if v and beda:
             out[k] = v
-    if _segmen(row):
+    if _segmen(row) and _segmen(row) != (existing.get("segment") or _segmen({"type": existing.get("type") or ""})):
         out["segment"] = _segmen(row)
-    alasan = (row.get("alasan_kembar") or "").strip()
-    if alasan:
-        out["alasan_kembar"] = alasan
     return out
 
 
@@ -144,6 +164,7 @@ async def impor_pelanggan(rows: List[Dict[str, str]], actor: Dict[str, Any], ent
     hasil: Dict[str, Any] = {"total": len(rows), "created": 0, "updated": 0, "errors": [], "selisih_pemilik": [],
                              "perlu_ditinjau": [], "dry_run": dry_run, "entity_id": ent}
     by_email, by_name = await _daftar_sales()
+    catat = impor.Catatan(LABEL)
     seen_codes: Dict[str, int] = {}
     seen_names: Dict[str, int] = {}
     kode_tertinggi = 0
@@ -186,18 +207,26 @@ async def impor_pelanggan(rows: List[Dict[str, str]], actor: Dict[str, Any], ent
                         "pemegang_kini": existing.get("assigned_sales_name") or "", "di_berkas": sales.get("name") or "",
                         "pemegang_kini_id": existing.get("assigned_sales_id") or "", "di_berkas_id": sales["id"]})
                 from schemas_crm import CustomerPatch
-                await cws.update_customer(existing["id"], CustomerPatch(**_isian_ubah(row, existing)), actor,
-                                          hanya_periksa=dry_run)
+                ubah = _isian_ubah(row, existing)
+                await cws.update_customer(existing["id"], CustomerPatch(**ubah, **({"alasan_kembar": alasan} if alasan else {})),
+                                          actor, hanya_periksa=dry_run)
                 hasil["updated"] += 1
+                _abaikan(catat, baris, row, existing)
+                if ubah:
+                    catat.ubah(baris, existing.get("code") or "", existing.get("name") or "", existing, ubah)
+                else:
+                    catat.tetap()
+                continue
+            pemakai = await db.customers.find_one({"code": code}, {"_id": 0, "entity_id": 1}) if code else None
+            if pemakai:
+                galat(f"kode {code} sudah dipakai pelanggan lain" if pemakai.get("entity_id") == ent else
+                      f"kode {code} milik pelanggan di PT lain. Untuk mengubahnya, pilih PT itu lalu impor barisnya di sana")
                 continue
             if not sales:
                 galat("sales penanggung jawab wajib (kolom sales_email atau sales_name)")
                 continue
             if code and not POLA_KODE.match(code):
                 galat(f"kode {code} bukan pola CUST-<angka> (kosongkan kolom code agar nomor dibuat otomatis)")
-                continue
-            if code and await db.customers.find_one({"code": code}, {"_id": 1}):
-                galat(f"kode {code} sudah dipakai pelanggan lain")
                 continue
             data = _data_baru(row, sales["id"])
             await cws.create_customer(data, actor, entity_id=ent, sumber="impor", alasan_kembar=alasan, kode=code,
@@ -220,4 +249,4 @@ async def impor_pelanggan(rows: List[Dict[str, str]], actor: Dict[str, Any], ent
                 galat(_pesan(exc))
     if kode_tertinggi and not dry_run:
         await naikkan_deret("customers", "code", "CUST-", kode_tertinggi)
-    return hasil
+    return catat.ke(hasil)

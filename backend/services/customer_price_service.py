@@ -553,10 +553,10 @@ def parse_csv(text: str) -> Tuple[List[Dict[str, Any]], List[str]]:
         except ValueError:
             errors.append(f"Baris {i}: harga '{cells[2]}' bukan angka.")
             continue
-        rows.append({"sku": sku, "sell_price": price,
+        rows.append({"baris": i, "sku": sku, "sell_price": price,
                      "valid_from": (cells[3].strip() if len(cells) > 3 else ""),
                      "valid_until": (cells[4].strip() if len(cells) > 4 else ""),
-                     "note": (cells[5].strip() if len(cells) > 5 else "impor CSV")})
+                     "note": (cells[5].strip() if len(cells) > 5 else "")})
     return rows, errors
 
 
@@ -574,20 +574,30 @@ async def import_rows(entity_id: str, customer_id: str, rows: List[Dict[str, Any
     # menang): satu aturan `kode_produk_service.cari_per_kode`.
     from services import kode_produk_service as _kps
     by_sku = await _kps.cari_per_kode("products", "sku", skus)
+    from services import impor_master as impor
+    catat = impor.Catatan(impor.LABEL_HARGA, harga="sell_price")
+    berjalan = {r["product_id"]: r for r in await list_records({"entity_id": entity_id}, customer_id=customer_id)
+                if r.get("effective_status") == "current"}
     applied, pending, errors = 0, 0, []
-    for r in rows:
+    for i, r in enumerate(rows, start=1):
         sku = str(r.get("sku") or "").strip().upper()
         p = by_sku.get(sku)
         if not p:
             errors.append(f"SKU '{sku}' tidak ada di master produk — dilewati.")
             continue
+        kini = berjalan.get(p["id"])
         try:
+            ubah = impor.ubahan_harga(kini, r)
+            if not ubah:   # G2-D — sama dengan yang berlaku: tidak membuat catatan harga baru
+                catat.tetap()
+                continue
             rec = await create_price({"customer_id": customer_id, "product_id": p["id"],
                                       "sell_price": r.get("sell_price"),
                                       "valid_from": r.get("valid_from") or "",
                                       "valid_until": r.get("valid_until") or "",
-                                      "note": r.get("note") or "impor CSV"},
+                                      "note": r.get("note") or "impor CSV", **impor.warisan_harga(kini, r)},
                                      entity_id, actor)
+            catat.ubah(r.get("baris") or i, sku, p.get("name") or "", kini or {}, ubah)
             if rec.get("approval_required"):
                 pending += 1
                 errors.append(f"SKU '{sku}': harga di bawah batas → menunggu persetujuan "
@@ -596,6 +606,6 @@ async def import_rows(entity_id: str, customer_id: str, rows: List[Dict[str, Any
                 applied += 1
         except ValueError as exc:
             errors.append(f"SKU '{sku}': {exc}")
-    return {"applied": applied, "pending": pending,
-            "skipped": len(rows) - applied - pending, "errors": errors[:50],
-            "total_rows": len(rows)}
+    return catat.ke({"applied": applied, "pending": pending,
+                     "skipped": len(rows) - applied - pending - catat.tidak_berubah, "errors": errors[:50],
+                     "total_rows": len(rows)})

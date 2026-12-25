@@ -24,9 +24,10 @@ async def _rolls_for(product_id: str, entity_id: str, limit: int = 60, usable_fo
     sendiri datang dari `alokasi_pesanan.stok_layak` (kelayakan yang sama dengan pencadangannya).
     UAT 24 Okt (P10.6) — `usable_for` = PT pembeli: tiap roll diberi tanda `usable` (gudangnya boleh dipakai pembeli →
     bisa langsung berganti pemilik) beserta lokasinya; roll di gudang khusus penjual harus dipindah dulu."""
+    from services.roll_state import TIDAK_DITAHAN
     from services.stock_figures import counted_warehouse_ids
     rows = await db.inventory_rolls.find(
-        {"product_id": product_id, "owner_entity_id": entity_id, "status": "available",
+        {"product_id": product_id, "owner_entity_id": entity_id, "status": "available", **TIDAK_DITAHAN,
          "active_movement": None, "warehouse_id": {"$in": sorted(await counted_warehouse_ids())},   # G1-D (SO-01)
          "earmarked_for": {"$in": [None, ""]}, "length_remaining": {"$gt": EPS}},
         {"_id": 0, "id": 1, "roll_no": 1, "lot": 1, "grade": 1, "length_remaining": 1, "length_reserved": 1,

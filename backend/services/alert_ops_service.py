@@ -314,6 +314,8 @@ async def _segarkan_ikatan() -> None:
 async def job_backorder_ready() -> Dict[str, Any]:
     """Pesanan Pending yang barangnya sudah ada di gudang (siap dibagikan)."""
     from services.backorder_service import isi_yang_tertunda
+    from services.roll_ditolak_pesanan import susulkan
+    await susulkan()   # G3-C — roll ditahan yang masih dipegang pesanan (pesanannya terkunci atau servernya mati saat ditolak)
     tertunda = await isi_yang_tertunda()   # G1-D — pesanan yang terkunci saat barangnya tiba diisi lagi lebih dulu
     await _segarkan_ikatan()
     orders = await db.sales_orders.find(

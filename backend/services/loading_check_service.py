@@ -359,6 +359,8 @@ async def dispatch_guard(order_id: Optional[str], warehouse_id: Optional[str] = 
         raise HTTPException(status_code=400, detail=(
             f"{len(waiting)} hasil potong sample belum diterima Admin Cutting ({', '.join(w for w in waiting if w) or '-'}) — "
             "serahkan ke Admin Cutting dulu sebelum kirim."))
+    from services import roll_ditolak_pesanan   # G3-C — roll yang sudah disiapkan lalu ditolak MD Quality/QC
+    await roll_ditolak_pesanan.periksa_kirim(order_id, warehouse_id)
     if await db.rfid_verify_sessions.find_one(_open_q(order_id, warehouse_id), {"_id": 0, "id": 1}):
         raise HTTPException(status_code=400, detail="Final Loading Check masih berjalan — selesaikan dulu sebelum kirim.")
     so = await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "loading_check": 1, "loading_checks": 1})
@@ -462,9 +464,18 @@ async def status_for_order(order_id: str, warehouse_id: Optional[str] = None) ->
             # UAT v3 — layar Barang Keluar menawarkan [Buat tag simulasi] bila mode aktif & ada roll tanpa tag
             "rfid_simulation": await simulation_on(order_id),
             "untagged_rolls": await untagged_rolls(order_id, warehouse_id),
+            "ditolak": await _ditolak(order_id, warehouse_id),
             # PREP-D2 — gedung bergate: cek muat handheld opsional (cadangan), gate OUT memvalidasi per trip.
             # FIX-3b (RFID-12) — hanya bila reader OUT sehat; selain itu alasan ditampilkan.
             **await _gate_view(warehouse_id)}
+
+
+async def _ditolak(order_id: str, warehouse_id: Optional[str]) -> List[Dict[str, Any]]:
+    """G3-C — roll pesanan ini yang sedang ditahan (ditolak MD Quality/QC), untuk layar muat dan surat jalan."""
+    from services.roll_ditolak_pesanan import tanda_banyak
+    rolls = await _expected_rolls(order_id, warehouse_id)
+    t = await tanda_banyak(r["id"] for r in rolls)
+    return [{"roll_id": r["id"], "roll_no": r.get("roll_no") or "", **t[r["id"]]} for r in rolls if r["id"] in t]
 
 
 async def _gate_view(warehouse_id: Optional[str]) -> Dict[str, Any]:

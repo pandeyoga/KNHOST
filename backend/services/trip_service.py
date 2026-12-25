@@ -104,6 +104,8 @@ async def picking_list(order_ids: List[str], entity_ids: List[str], warehouse_id
         {"_id": 0, "id": 1, "roll_no": 1, "product_id": 1, "warehouse_id": 1, "bin_id": 1, "bin_code": 1,
          "length_remaining": 1, "unit": 1, "status": 1, "lot": 1, "reserved_ref": 1, "rfid_tag_id": 1}).to_list(5000)
     from services.location_service import flatten_bins
+    from services.roll_ditolak_pesanan import tanda_banyak   # G3-C
+    ditolak = await tanda_banyak(r["id"] for r in rolls)
     bins: Dict[str, str] = {}
     nama_wh: Dict[str, str] = {}
     async for wh in db.warehouses.find({"id": {"$in": list({r["warehouse_id"] for r in rolls} | {t["warehouse_id"] for t in tasks})}}, {"_id": 0}):
@@ -129,7 +131,8 @@ async def picking_list(order_ids: List[str], entity_ids: List[str], warehouse_id
             "customer_name": sos[oid].get("customer_name", ""), "product_id": r.get("product_id"), "product_name": pnames.get(r.get("product_id"), ""),
             "lot": r.get("lot", ""), "bin": bins.get(r.get("bin_id")) or r.get("bin_code") or "",
             "length": p["panjang"] if p.get("potong") else r.get("length_remaining"), "unit": r.get("unit"), "status": r.get("status"),
-            "potong": bool(p.get("potong")), "picked": r["id"] in picked, "tagged": bool(r.get("rfid_tag_id"))})
+            "potong": bool(p.get("potong")), "picked": r["id"] in picked, "tagged": bool(r.get("rfid_tag_id")),
+            "ditolak": ditolak.get(r["id"])})
     for w in whs.values():
         w["rolls"].sort(key=lambda x: (x["bin"], x["order_number"], x["roll_no"]))
         ada = {(x["order_id"], x["product_id"]) for x in w["rolls"]}
@@ -185,7 +188,8 @@ def dokumen_ambil(daftar: Dict[str, Any]) -> Dict[str, Any]:
     tabel = [{"title": f"{w['warehouse_name']}: {w['picked_count']} dari {w['roll_count']} roll sudah diambil", "columns": kolom, "items": [
         {"bin": r["bin"] or "-", "roll": r["roll_no"] or "-", "lot": r["lot"] or "-", "barang": r["product_name"] or "-",
          "pesanan": f"{r['order_number']} · {r['customer_name']}",
-         "jumlah": f"{fmt_num(r['length'])} {r['unit'] or ''}".strip() + (" (potong)" if r["potong"] else ""), "ambil": "Sudah" if r["picked"] else "[   ]"}
+         "jumlah": f"{fmt_num(r['length'])} {r['unit'] or ''}".strip() + (" (potong)" if r["potong"] else ""),
+         "ambil": r["ditolak"]["label"] if r.get("ditolak") and not r["ditolak"]["izin"] else "Sudah" if r["picked"] else "[   ]"}
         for r in w["rolls"]] + [{"bin": "-", "roll": "Belum ada roll", "lot": "-", "barang": r["product_name"] or "-", "pesanan": f"{r['order_number']} · {r['customer_name']}",
                                  "jumlah": f"{fmt_num(r['qty'])} {r['unit'] or ''}".strip(), "ambil": "[   ]"} for r in w["tanpa_roll"]]}
              for w in daftar["warehouses"]]

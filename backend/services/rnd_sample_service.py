@@ -1624,6 +1624,9 @@ async def issue_material(sample_id: str, payload: Dict[str, Any],
     # GN-04 — bahan wajib milik badan usaha sample (CAS di bawah menjaga konkurensi, bukan otorisasi)
     if roll.get("owner_entity_id") != cur.get("entity_id"):
         raise RndError("Roll tidak ditemukan.")
+    from services import roll_state as _rs
+    if _rs.ditahan(roll) or roll.get("status") == "blocked":   # G3-C — syarat yang sama dengan semua pengambil
+        raise RndError(f"Roll {roll.get('roll_no')} sedang ditahan. Ambil roll lain.")
     if roll.get("status") != "available":
         raise RndError(f"Roll {roll.get('roll_no')} berstatus '{roll.get('status')}' — "
                        "hanya roll tersedia (available) yang boleh dipakai sample.")
@@ -1650,12 +1653,11 @@ async def issue_material(sample_id: str, payload: Dict[str, Any],
     # INV-ATOMIC-01 — CAS roll: prasyarat status + sisa panjang sama seperti saat dibaca;
     # kalah (dua pengambilan bersamaan) → ditolak, bukan sisa roll negatif.
     # FIX-10 (SSOT-1) — roll habis → `consumed` lewat roll_state (daftar-izin + jejak); sisa > 0 → status tetap.
-    from services import roll_state as _rs
     won = await _rs.transition(
         roll["id"], "consumed" if new_len <= EPS else roll.get("status"), from_=roll.get("status"),
         reason=f"bahan sample {cur.get('number') or sample_id}", actor=actor or "", action="sample_issue",
         ref={"type": "sample_request", "id": sample_id, "no": cur.get("number") or ""},
-        extra_filter={"length_remaining": roll.get("length_remaining"),
+        extra_filter={"length_remaining": roll.get("length_remaining"), **_rs.TIDAK_DITAHAN,
                       "length_reserved": roll.get("length_reserved") if roll.get("length_reserved")
                       else {"$in": [None, 0, 0.0]}},
         extra_set={"length_remaining": max(new_len, 0.0)}, rebuild=False, return_doc=True,

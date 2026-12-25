@@ -54,7 +54,7 @@ async def tindakan_roll(roll: Dict[str, Any], actor: Dict[str, Any], tugas: List
     st = roll.get("status") or ""
     dipesan = st in ORDER_HELD_STATUSES or float(roll.get("length_reserved") or 0) > 0
     sebab_pesan = await _nomor_pemesan(roll, tugas) if dipesan else ""
-    ditahan = (st == "blocked" and (roll.get("hold") or {}).get("held")) or ((roll.get("inspection") or {}).get("hold") or {}).get("held")
+    ditahan = st == "blocked" or ((roll.get("inspection") or {}).get("hold") or {}).get("held")
     out: List[Dict[str, Any]] = []
 
     def tambah(key: str, label: str, boleh: bool = True, alasan: str = "", ref: Optional[Dict[str, Any]] = None) -> None:
@@ -87,8 +87,7 @@ async def tindakan_roll(roll: Dict[str, Any], actor: Dict[str, Any], tugas: List
         if izin[("wms", "approve")]:
             tambah("lepas", "Lepas tahanan", bool(yang_bisa_dilepas(roll, await boleh_lepas_mutu(actor))), PESAN_MILIK_MD)
     elif izin[("wms", "update")] and st != "in_transit_transfer":
-        tambah("tahan", "Tahan roll", st in HOLDABLE_STATUSES and not dipesan and not roll.get("earmarked_for"),
-               sebab_pesan or ("Roll sudah disisihkan untuk pelanggan." if roll.get("earmarked_for") else "Roll ini tidak sedang tersedia di gudang."))
+        tambah("tahan", "Tahan roll", st in HOLDABLE_STATUSES and not dipesan, sebab_pesan or "Roll ini tidak sedang tersedia di gudang.")
     if izin[("bs", "create")] and st != "in_transit_transfer":
         kode = tolak_bs(roll, "roll")
         if kode != "SUDAH_BS":

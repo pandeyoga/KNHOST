@@ -3,6 +3,7 @@
 // klik latar aman, tombol Batal/Kirim menempel di kaki, layar penuh di HP). Isian & riwayat tidak berubah.
 import { useCallback, useEffect, useState } from "react";
 import axios, { API } from "../../services/apiClient";
+import { apiErrorText } from "../../utils/apiError";
 import FormModal from "../../components/FormModal";
 import { Send, Loader2, MessageCircle, CheckCircle2, Paperclip, Info } from "lucide-react";
 
@@ -22,19 +23,20 @@ export default function WhatsAppModal({ open, onClose, doc, onSent }) {
   const [history, setHistory] = useState([]);
   const [settings, setSettings] = useState(null);
   const [recipient, setRecipient] = useState(null);
+  const [galatBaca, setGalatBaca] = useState({});   // G2-D — saran nomor & riwayat yang gagal dibaca disebut, tidak ditelan
 
   const loadHistory = useCallback(async () => {
     if (!doc) return;
     try {
       const r = await axios.get(`${API}/deliveries/${doc.doc_type}/${doc.source_id}`);
       setHistory(r.data.deliveries || []);
-    } catch (e) { /* ignore */ }
+    } catch (e) { setGalatBaca((x) => ({ ...x, riwayat: apiErrorText(e, "Riwayat kirim belum bisa dimuat.") })); }
   }, [doc]);
 
   useEffect(() => {
     if (open) {
       setTo(""); setCaption(doc ? `${doc.label} ${doc.number || ""}`.trim() : "");
-      setMessage(""); setErr(""); setOk(null); setRecipient(null);
+      setMessage(""); setErr(""); setOk(null); setRecipient(null); setGalatBaca({});
       loadHistory();
       axios.get(`${API}/deliveries/whatsapp/settings`).then((r) => setSettings(r.data)).catch(() => {});
       // Auto-isi nomor tujuan dari data pelanggan/pemasok dokumen.
@@ -44,7 +46,7 @@ export default function WhatsAppModal({ open, onClose, doc, onSent }) {
           .then((r) => {
             setRecipient(r.data);
             if (r.data?.phone) setTo(r.data.phone);
-          }).catch(() => {});
+          }).catch((e) => setGalatBaca((x) => ({ ...x, nomor: apiErrorText(e, "Nomor tujuan belum bisa disarankan.") })));
       }
     }
   }, [open, doc, loadHistory]);
@@ -97,6 +99,7 @@ export default function WhatsAppModal({ open, onClose, doc, onSent }) {
             <label className="text-[11px] font-bold uppercase tracking-[0.03em] text-[#6B6B73]">Nomor WhatsApp Tujuan</label>
             <input className="form-input" value={to} onChange={(e) => setTo(e.target.value)}
               placeholder="08xxx atau 62xxx" data-testid="wa-to" />
+            {galatBaca.nomor && <span className="text-fs-12 text-kn-warning-text" data-testid="wa-recipient-error">{galatBaca.nomor} Isi nomornya sendiri.</span>}
             {recipient?.name && recipient?.phone && (
               <span className="text-[10.5px] text-[#1F7A45]" data-testid="wa-recipient-hint">
                 Terisi otomatis dari {recipient.mode === "supplier" ? "pemasok" : "pelanggan"}: <b>{recipient.name}</b>
@@ -119,8 +122,8 @@ export default function WhatsAppModal({ open, onClose, doc, onSent }) {
 
         {/* Riwayat */}
         <div className="mt-5">
-          <p className="mb-2 text-[11px] font-bold uppercase tracking-[0.03em] text-[#6B6B73]">Riwayat Pengiriman ({history.length})</p>
-          {history.length === 0 ? (
+          <p className="mb-2 text-[11px] font-bold uppercase tracking-[0.03em] text-[#6B6B73]">Riwayat Pengiriman{galatBaca.riwayat ? "" : ` (${history.length})`}</p>
+          {galatBaca.riwayat ? <p className="text-fs-12 text-kn-warning-text" data-testid="wa-history-error">{galatBaca.riwayat}</p> : history.length === 0 ? (
             <p className="text-[11.5px] text-[#9A9BA3]">Belum ada pengiriman untuk dokumen ini.</p>
           ) : (
             <div className="grid gap-1.5" data-testid="wa-history">

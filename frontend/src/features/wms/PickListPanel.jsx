@@ -12,6 +12,7 @@ import DocumentActionsBar from "../documents/DocumentActionsBar";
 import ErrorNotice from "../../components/ErrorNotice";
 import { useLive, useLoadTurn } from "../../hooks/useLiveList";   // DS-T9 — data seketika
 import { LIVE_TOPICS_WMS } from "./liveWmsTopics";
+import RollDitolak, { TandaDitolak, dariDaftar } from "./RollDitolak";   // G3-C
 
 // G3-A — `currentUser` diteruskan ke bar Surat Pengambilan Barang (tombol menurut izin).
 export default function PickListPanel({ task, onPick, currentUser }) {
@@ -55,6 +56,7 @@ export default function PickListPanel({ task, onPick, currentUser }) {
           di <b>Lokasi Rak › Antrean Potong</b>: potong, cetak label roll anak, lalu scan/ketik label untuk verifikasi (tanpa RFID).
         </p>
       )}
+      <div className="mb-2 empty:hidden"><RollDitolak rolls={dariDaftar(rolls)} orderId={task.order_id} onBerubah={() => load({ quiet: true })} testId="outbound-pick-ditolak" /></div>
       {rolls.length === 0 ? (
         <p className="text-[10.5px] text-[#8E8E93]">Belum ada roll teralokasi di gudang ini.</p>
       ) : (
@@ -62,9 +64,10 @@ export default function PickListPanel({ task, onPick, currentUser }) {
           {rolls.map((r) => (
             <li key={r.id} className="flex items-center justify-between gap-2 py-1 text-[11px]" data-testid={`outbound-pick-roll-${r.roll_no}`}>
               <span>
-                <b>{r.roll_no}</b> · LOT {r.lot || "—"} · lokasi {r.bin_code || r.location_code || "—"} · {formatQty(r.length_remaining)} {r.unit || data.unit}
+                <b>{r.roll_no}</b> · LOT {r.lot || "—"} · lokasi {r.bin_code || r.location_code || "—"} · {formatQty(r.length_remaining)} {r.unit || data.unit}{" "}
+                <TandaDitolak ditolak={r.ditolak} testId={`outbound-pick-ditolak-${r.roll_no}`} />
               </span>
-              {r.picked ? (
+              {r.ditolak && !r.ditolak.izin && !r.picked ? null : r.picked ? (
                 <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[#1B7F4B]"><CheckCircle2 size={11} /> sudah diambil</span>
               ) : (
                 <button type="button" className="secondary-button !py-0.5 !text-[10.5px]" data-testid={`outbound-pick-take-${r.roll_no}`}

@@ -107,6 +107,7 @@ export default function ImportCustomerPriceModal({ customer, entityId, onClose, 
                 <CheckCircle2 size={13} />
                 {result.applied} harga langsung berlaku
                 {result.pending > 0 && ` · ${result.pending} menunggu persetujuan`}
+                {result.tidak_berubah > 0 && ` · ${result.tidak_berubah} tidak berubah`}
                 {result.skipped > 0 && ` · ${result.skipped} dilewati`}
                 {" "}dari {result.total_rows} baris
               </p>
