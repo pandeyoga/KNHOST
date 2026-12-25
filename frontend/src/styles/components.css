@@ -791,6 +791,8 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 .rt .data-table.rt-rapat { --rt-cell-max: 180px; }
 .rt .data-table.rt-rapat thead th { white-space: normal; vertical-align: bottom; }
 .rt .data-table.rt-rapat :is(th, td) { padding-inline: 7px; }
+.rt .data-table.rt-susun { --rt-cell-max: 120px; }
+.rt .data-table.rt-susun tbody td:not(.rt-num, .rt-actions), .rt .data-table.rt-susun tbody td:not(.rt-num, .rt-actions) :is(span, b) { white-space: normal; overflow-wrap: break-word; }
 .rt .data-table td.rt-num { max-width: none; overflow: visible; }
 .rt-lipat { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; font-size: 12px; line-height: 16px; color: var(--kn-text-2); }
 .rt-lipat .link-button { min-height: 28px; }

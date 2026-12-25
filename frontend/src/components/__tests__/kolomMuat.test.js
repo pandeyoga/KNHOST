@@ -17,7 +17,8 @@ const LEBAR = { Nomor: 150, Pihak: 240, Pengaju: 180, Menunggu: 120, Catatan: 20
 let tempat = 1000;
 const asli = {};
 const pasang = (nama, get) => { asli[nama] = Object.getOwnPropertyDescriptor(HTMLElement.prototype, nama); Object.defineProperty(HTMLElement.prototype, nama, { configurable: true, get }); };
-const lebarTh = (el) => LEBAR[(el.textContent || "").trim()] || 0;
+let susun = {};   // lebar kolom teks sesudah boleh turun baris (kelas `rt-susun`)
+const lebarTh = (el) => { const n = (el.textContent || "").trim(); return (el.closest("table")?.classList.contains("rt-susun") && susun[n]) || LEBAR[n] || 0; };
 
 beforeAll(() => {
   pasang("clientWidth", function () { return this.classList.contains("table-container") ? tempat : 0; });
@@ -76,4 +77,13 @@ test("kolom berisi isian tidak pernah dilipat", async () => {
   await pasangTabel({ columns: [{ key: "nomor", header: "Nomor" }, { key: "pihak", header: "Pihak" }, { key: "jml", header: "Jumlah", render: () => <input aria-label="jml" /> }, { key: "nilai", header: "Nilai", mobile: "amount" }] });
   expect(kepala()).toEqual(["Nomor", "Jumlah", "Nilai", "Aksi"]);
   expect(host.querySelector("[data-geser]")).not.toBeNull();   // masih 550 > 500: digeser, bukan dihilangkan
+});
+
+test("masih lebih sesudah dilipat: teks turun baris dulu supaya kolom uang tidak tertutup Aksi; geser hanya jalan terakhir", async () => {
+  tempat = 520; susun = { Nomor: 90 };   // tersisa Nomor 150 + Nilai 160 + Status 120 + Aksi 150 = 580 → 520 sesudah nomornya turun baris
+  await pasangTabel();
+  expect(kepala()).toEqual(["Nomor", "Nilai", "Status", "Aksi"]);
+  expect(host.querySelector("table").className).toContain("rt-susun");
+  expect(host.querySelector("[data-geser]")).toBeNull();
+  susun = {};
 });

@@ -55,7 +55,7 @@ test("Meja Gudang: barang kurang tampil dan diputuskan di kartunya; bawaannya te
   expect(teks("hp-meja-t1")).toContain("Kurang 50,25 yard"); expect(q("hp-meja-tolak-t1")).toBeNull();
   await klik("hp-meja-setujui-t1");
   expect(teks("esc-pilihan")).toContain("Terima yang datang saja, 99,75 yard");
-  await klik("escalation-resolve-submit"); expect(mockPost).not.toHaveBeenCalled();   // catatan wajib
+  await klik("escalation-resolve-submit"); expect(mockPost).not.toHaveBeenCalled(); expect(teks("escalation-resolve-modal")).toContain("Tulis dulu catatan");   // catatan wajib
   await isi("esc-resolution-notes", "pemasok kurang kirim"); await klik("escalation-resolve-submit");
   expect(mockPost).toHaveBeenCalledWith("/api/inbound/tasks/t1/resolve-escalation", null, { params: { adjusted_qty: 99.75, resolution_notes: "pemasok kurang kirim" } });
   expect(q("escalation-resolve-modal")).toBeNull();

@@ -191,7 +191,7 @@ export default function ResponsiveTable({
       )}
       <div className="rt-wadah" data-geser={muat.geser ? "" : undefined}>
       <div className="table-container" ref={muat.wadah}>
-        <table className={`data-table${muat.rapat ? " rt-rapat" : ""}`}>
+        <table className={`data-table${muat.rapat ? " rt-rapat" : ""}${muat.susun ? " rt-susun" : ""}`}>
           <thead>
             <tr>
               {tampil.map((c) => <th key={c.key} scope="col" className={colCls(c, c.headerClassName)}>{c.header}</th>)}

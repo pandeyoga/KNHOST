@@ -2,13 +2,13 @@
  * useKolomMuat — tabel yang lebih lebar dari tempatnya (tablet, layar 1366) menyesuaikan diri, bukan terpotong (P1-E, T-1).
  *
  * Urutannya: (1) kolom teks dirapatkan; (2) kolom kurang penting DILIPAT satu per satu, namanya disebut di atas tabel dan bisa
- * dibuka lagi; (3) bila masih lebih, tabel digeser dengan tanda dan kolom Aksi menempel di kanan.
+ * dibuka lagi; (3) teks boleh turun baris (angka tidak); (4) bila masih lebih, tabel digeser dengan tanda dan Aksi menempel di kanan.
  * Tidak pernah dilipat: kolom pertama, judul/nominal/lencana (`mobile`), kolom status, kolom berisi isian, dan `tetap: true`.
  * Yang dilipat lebih dulu: `mobile: "hidden"`, lalu `priority` terbesar (tanpa priority = paling tidak penting), angka terakhir.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-const AWAL = { rapat: false, lipat: [], geser: false };
+const AWAL = { rapat: false, lipat: [], susun: false, geser: false };
 const TETAP = new Set(["title", "amount", "badge"]);
 const ISIAN = "input, select, textarea, [role=combobox]";
 
@@ -65,8 +65,9 @@ export default function useKolomMuat({ cols, aktif, kunciIsi }) {
       sisa -= kepala[i]?.offsetWidth || 0;
     }
     if (tambah.length) setSt({ ...st, lipat: [...st.lipat, ...tambah] });
+    else if (!st.susun) setSt({ ...st, susun: true });
     else if (!st.geser) setSt({ ...st, geser: true });
   });
 
-  return { wadah, semua, setSemua, rapat: st.rapat, lipat: st.lipat, geser: st.geser };
+  return { wadah, semua, setSemua, rapat: st.rapat, lipat: st.lipat, susun: st.susun, geser: st.geser };
 }
