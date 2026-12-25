@@ -182,7 +182,7 @@ async def test_order_makloon_dari_pr_manual_tertaut(klien, kepala_admin, db, d):
     st = kini["fulfillment"][kunci]
     assert ([x["id"] for x in st["docs"]], st["pr_id"], kini["status"], kini["linked_mko_id"]) == ([mko["id"]], pr, "in_production", mko["id"])
     n = await _barang(klien, kepala_admin, od)
-    assert (n["status"], n["belum_diminta"], n["can_create_pr"]) == ("realized", 0, False)
+    assert (n["status"], n["belum_diminta"], n["can_create_pr"]) == ("waiting_material", 0, False)   # dokumennya ada; greige-nya belum disiapkan
 
 
 # ═══ Proses mati sesudah PO tersimpan ════════════════════════════════════════════════════════════════════════════════
@@ -196,4 +196,20 @@ async def test_po_yang_belum_tercatat_disusulkan_penyapu(klien, kepala_admin, db
     await db.purchase_orders.update_many({"items.product_id": v}, {"$set": {"updated_at": niat.batas_basi(20)}})
     assert (await niat.sapu())["pesanan_khusus_disamakan"] == 1 and await _tercatat(db, od) == [60]
     await db.purchase_orders.update_many({"items.product_id": v}, {"$set": {"updated_at": niat.batas_basi(20)}})
+    assert (await niat.sapu())["pesanan_khusus_disamakan"] == 0
+
+
+async def test_po_yang_tercatat_separuh_dituntaskan_penyapu(klien, kepala_admin, db, d):  # noqa: F811
+    """Mati sesudah PO tercatat di barangnya, sebelum pesanannya ikut berpindah: dituntaskan, alasan pemasoknya tetap yang ditulis orangnya."""
+    from services import niat
+    od, v = await _pesanan(klien, kepala_admin, db, d)
+    assert (await _ketik(klien, kepala_admin, d, v, 100, d["sup2"], supplier_reason="pemenang kehabisan benang")).status_code == 200
+    po, = await po_hidup(db, v)
+    assert po["tautan_tuntas"] is True
+    await db.special_orders.update_one({"id": od["id"]}, {"$set": {"status": "confirmed"}})
+    await db.purchase_orders.update_one({"id": po["id"]}, {"$set": {"tautan_tuntas": False, "updated_at": niat.batas_basi(20)}})
+    assert (await niat.sapu())["pesanan_khusus_disamakan"] == 1
+    kini = await _od(db, od)
+    doc, = kini["fulfillment"][od["items"][0]["id"]]["docs"]
+    assert (kini["status"], doc["quantity"], doc["supplier_deviation"]["reason"]) == ("in_production", 100, "pemenang kehabisan benang")
     assert (await niat.sapu())["pesanan_khusus_disamakan"] == 0

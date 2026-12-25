@@ -202,8 +202,11 @@ async def tautkan_po(po: Dict[str, Any], alasan: str, actor: Dict[str, Any], *, 
                                           "contract_id": n["contract_id"] if supplier["id"] == n["supplier_id"] else ""})
         await ful._save(od["id"], n["key"], {"eta_warning": telat, "route": "purchase",   # noqa: SLF001
                                              **({} if n["state"].get("pr_id") or not pr["id"] else {"pr_id": pr["id"], "pr_number": pr.get("number", "")})})
-        lain = {"supplier_id": supplier["id"], "supplier_name": supplier.get("name", ""), "winner_name": n["supplier_name"],
-                "reason": alasan.strip(), "at": now_iso(), "by": actor.get("name", "")} if _bukan_pemenang(n, supplier["id"]) else None
+        lain = None
+        if _bukan_pemenang(n, supplier["id"]):   # diteruskan penyapu tanpa alasan → alasan yang sudah ditulis orangnya
+            tercatat = next((x.get("supplier_deviation") for x in n["state"].get("docs") or [] if x.get("id") == po["id"]), None) or {}
+            lain = {"supplier_id": supplier["id"], "supplier_name": supplier.get("name", ""), "winner_name": n["supplier_name"],
+                    "reason": alasan.strip() or tercatat.get("reason") or po.get("supplier_reason") or "", "at": now_iso(), "by": actor.get("name", "")}
         doc = await ful.catat_po_dari_pr(od, n, pr, po, actor, dipegang=dipegang, revalidation_ref=uji, **({"supplier_deviation": lain} if lain else {}))
         if lain:
             catatan = f"Item {n['line_no']}: {po['po_number']} memakai pemasok yang bukan pemenang sample. Alasan: {lain['reason']}"
@@ -222,18 +225,28 @@ async def tautkan_po(po: Dict[str, Any], alasan: str, actor: Dict[str, Any], *, 
                 await db.special_orders.update_one({"id": od_id, "status_history.note": {"$ne": catatan}}, {"$push": {"status_history": {
                     "status": od.get("status"), "timestamp": now_iso(), "user": actor.get("email", ""), "note": catatan}}})
     await sesudah_po_berubah(ids, actor)
+    await db.purchase_orders.update_one({"id": po["id"], "tautan_tuntas": False}, {"$set": {"tautan_tuntas": True}})
     return peringatan
 
 
 # ─── PO yang jumlahnya tidak datang dari tombol PR ───────────────────────────
 def _baris_ubahan(lama: List[Dict[str, Any]], po: Dict[str, Any], prs: List[Dict[str, Any]]) -> List[Tuple[str, Dict[str, Any]]]:
     """Tambahan pembelian di PO ini: jumlah baru, dikurangi jumlah lamanya dan bagian PR-nya yang terbuka karena PO itu pernah
-    dikurangi (bagian itu terisi lagi, bukan pembelian baru)."""
-    out = [("", {**it, "jumlah": float(it.get("quantity") or 0)}) for it in po.get("items") or []]
-    out += [("", {**it, "jumlah": -float(it.get("quantity") or 0)}) for it in lama]
+    dikurangi (bagian itu terisi lagi, bukan pembelian baru). Barang yang jumlahnya tetap, turun, atau dikeluarkan tidak dinilai
+    dan tidak dikunci: pembatalan di pesanan khususnya, yang mengeluarkan baris ini, sudah memegang kuncinya."""
+    def jumlah(baris: List[Dict[str, Any]]) -> Dict[Tuple[str, str], float]:
+        q: Dict[Tuple[str, str], float] = {}
+        for it in baris:
+            k = (it.get("product_id") or "", it.get("unit") or "")
+            q[k] = q.get(k, 0.0) + float(it.get("quantity") or 0)
+        return q
+    dulu = jumlah(lama)
+    naik = {k[0] for k, q in jumlah(po.get("items") or []).items() if q > dulu.get(k, 0.0) + 0.001}
+    out = [("", {**it, "jumlah": float(it.get("quantity") or 0)}) for it in po.get("items") or [] if it.get("product_id") in naik]
+    out += [("", {**it, "jumlah": -float(it.get("quantity") or 0)}) for it in lama if it.get("product_id") in naik]
     out += [("", {**it, "jumlah": -max(float(it.get("quantity") or 0) - float(it.get("realized_qty") or 0), 0.0)})
             for pr in prs for it in pr.get("items") or []
-            if any(r.get("ref_id") == po["id"] and not r.get("voided") for r in it.get("realizations") or [])]
+            if it.get("product_id") in naik and any(r.get("ref_id") == po["id"] and not r.get("voided") for r in it.get("realizations") or [])]
     return out
 
 
@@ -259,6 +272,8 @@ async def ditulis_langsung(po: Dict[str, Any], *, lama: Optional[Dict[str, Any]]
             _wajib_alasan_pemasok(barang, {"id": po.get("supplier_id") or "", "name": po.get("supplier_name")}, supplier_reason)
         dibuang = {i.get("product_id") for i in (lama or {}).get("items") or []} - {i.get("product_id") for i in po.get("items") or []}
         yield {**(_tautan(po, barang) if barang or dibuang else {}),
+               **({"tautan_tuntas": False} if barang else {}),   # True sesudah `tautkan_po`; tertinggal False → `sapu_tautan`
+               **({"supplier_reason": supplier_reason.strip()} if any(_bukan_pemenang(b[1], po.get("supplier_id") or "") for b in barang) else {}),
                **({"over_need": [*((lama or {}).get("over_need") or []), *lebih]} if lebih else {})}
 
 
@@ -271,13 +286,14 @@ async def sapu_tautan(sejak: str) -> int:
     async for po in db.purchase_orders.find({"updated_at": {"$gt": sejak, "$lt": batas_basi()}, "special_order_ids.0": {"$exists": True},
                                              "status": {"$nin": list(ful.PO_DEAD)}}, {"_id": 0}):
         try:
-            for od, n, _it, pr in await _barang_po(po, {}):
+            kurang = po.get("tautan_tuntas") is False
+            for od, n, _it, pr in [] if kurang else await _barang_po(po, {}):
                 doc = next((x for x in n["state"].get("docs") or [] if x.get("id") == po["id"]), None)
                 jumlah = await ful._terbeli_po(od, n, pr, po["id"]) if jumlah_tercatat(pr, po["id"]) else None   # noqa: SLF001
-                if jumlah and (not doc or abs(float(doc.get("quantity") or 0) - jumlah) > 0.01):
-                    await tautkan_po(po, "", SISTEM)
-                    beres += 1
-                    break
+                kurang = kurang or bool(jumlah and (not doc or abs(float(doc.get("quantity") or 0) - jumlah) > 0.01))
+            if kurang:
+                await tautkan_po(po, "", SISTEM)
+                beres += 1
         except Exception as exc:  # noqa: BLE001 — satu kegagalan tidak menghentikan sisanya; dicoba lagi putaran berikutnya
             logger.warning("[pesanan khusus] PO %s belum disapu: %s", po["id"], getattr(exc, "detail", None) or exc)
     return beres
