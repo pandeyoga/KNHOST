@@ -33,19 +33,27 @@ ulang, dan celup ulang sudah benar sebelumnya (dibuktikan di MongoDB asli).
 * `test_GB_G2-D_simpan`: rute yang menimpa isian tersamar tanpa terdaftar di pintu tulis-balik = merah.
 
 ## Bukti uji
-@@BUKTI@@
+* **Merah dulu:** di pohon tanpa perbaikannya, uji simpan gagal 23 dari 46; uji hari WIB, termin, akses, dan stok gagal 18 dari 58.
+* **Hijau di pohon akhir:** @@V5@@
+* Kelompok uji di sekitarnya (nominal, cetakan, kontrabon, kontrak, RFQ, PR, retur, akun): empat putaran sebelum gabungan terakhir, 1.566 lulus dan 4 gagal; keempatnya
+  dibetulkan (dua kalimat penolakan, satu izin kirim surat, satu sudah dibetulkan G1-H) lalu lulus saat diulang.
+* **MongoDB asli (`uji_g2d`), sapuan simpan:** 9 peran nyata, lalu akun gudang berizin penuh. 13 jenis dokumen berisi isian tersamar tersimpan;
+  tidak ada uang, harga, atau pemasok yang berubah. Bedanya hanya pengelompokan varian dan catatan penyunting.
+* **MongoDB asli, sapuan baca:** jalur JSON, cetakan, tujuan kirim surat, dan jawaban asisten untuk sales, gudang, admin gudang, dan QC bersih, kecuali
+  yang disebut di "Belum". Sapuan susulannya (1.006 jalur) diulang di pohon akhir; jawaban asisten disapu sebelum gabungan terakhir.
+* Penjaga di pohon akhir: `verify_hari_wib` 1.014 cek, `verify_nama_modul` 893, `verify_auth_coverage` 2.390; semua 0 pelanggaran. Jest terarah: 55 suite, 496 uji lulus.
 
 ## Keputusan
 * Biaya olah (overhead) SPK produksi ikut tertutup bagi peran gudang; jumlah barangnya tetap tampil. Putaran 1 masih menampilkannya.
-* Koreksi pesanan penjualan memakai penolakan harganya sendiri, karena kalimatnya menyebut izin yang kurang.
 * Yang tidak melihat harga masih boleh mengisi isian yang kosong (mis. penawaran pertama); yang sudah terisi hanya diganti oleh yang melihatnya.
 * Penawaran RFQ menyimpan `quoted_by_id`; RFQ lama tanpa isian itu tertutup bagi peran gudang.
 * Sumber harga baru `harga_daftar` di baris permintaan pembelian menandai harga dari daftar harga pemasok. Data lama tidak diubah.
 * Nomor lot memakai jam WIB. Deret yang sudah terbit tidak berubah; hanya lot pukul 00.00–07.00 tanggal 1 yang kini bernomor bulan yang benar.
-* Pilihan vendor kampanye tetap menampilkan nama vendor kepada pengurus kampanye (keputusan G4-C).
+
+## Belum
+* Menunggu keputusan pemilik: status piutang pelanggan (dasar penahanan kirim) masih menampilkan angkanya kepada gudang, seperti sebelumnya.
+* Pendaftaran stok awal dan penerimaan manual hanya diuji di DB tiruan; `uji_g2d` tidak punya datanya. HP pemindai dan unduhan lampiran belum disapu.
 
 ## Untuk integrator
 * `CODEBASE_MAP.md`: layanan baru `isian_tersembunyi.py`. `memory/INVARIANTS.md`: jumlah kasus uji diri INV-HARI-WIB-01 = 26, INV-NAMA-MODUL-01 = 15.
-* `redaksi_respons.py` digabung dengan G6-A: penyaji sample kini satu langkah di `samaran()`/`terapkan()`, jadi ikut dipakai pintu tulis-balik.
-* Daftar dokumen yang cetakannya tanpa harga tetapi memuat nilai pesanannya terdaftar di `nominal_registry.CETAK_DAFTAR`.
-* Rute PUT/PATCH baru yang memuat harga, tarif, atau pemasok didaftarkan di `isian_tersembunyi.DAFTAR`.
+* Rute PUT/PATCH baru yang memuat harga, tarif, atau pemasok didaftarkan di `isian_tersembunyi.DAFTAR`; daftar dokumen bernilai di `nominal_registry.CETAK_DAFTAR`.
