@@ -215,13 +215,15 @@ function DetailBody({ item, doc }) {
     const disc = doc?.discrepancies || [];
     const pt = doc?.per_pt || []; const sisa = doc?.tindak_lanjut || {}; const satuan = doc?.roll_count ? "roll" : "barang";
     const [dihitung, selisih] = pt.length ? [jumlahPt(pt, "dihitung"), jumlahPt(pt, "selisih")] : [doc?.items?.length || 0, disc.length];
-    const beres = !selisih && !disc.length && !["salah_tempat", "belum_ketemu", "tertahan"].some((x) => jumlahPt(pt, x)) && !sisa.kode && !sisa.belum_ketemu;
+    const beres = !selisih && !disc.length && !["salah_tempat", "belum_ketemu", "tertahan"].some((x) => jumlahPt(pt, x)) && !sisa.kode && !sisa.belum_ketemu && !sisa.bukan_roll;
     return (
       <>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <Info label="Gudang">{doc?.warehouse_name}</Info>
           <Info label="Sudah dihitung" testId="decision-cycle-dihitung">{fmtN(dihitung)} {satuan}</Info>
           <Info label="Selisih" testId="decision-cycle-selisih">{fmtN(selisih)} {satuan}</Info>
+          {sisa.bukan_roll > 0 && <Info label="Ditutup, bukan roll" testId="decision-cycle-bukan-roll">
+            <span className={(sisa.ditutup || []).some((x) => x.diukur > 0) ? "text-kn-warning-text" : ""}>{fmtN(sisa.bukan_roll)} kode</span></Info>}
         </div>
         <MiniTable testId="decision-items" rows={disc} cols={[
           { h: "Produk", render: (r) => r.product_name || r.product_id || "—" },
@@ -236,7 +238,7 @@ function DetailBody({ item, doc }) {
               </span>
             ) },
         ]} />
-        <OpnamePerPt rows={pt} selalu={Boolean(doc?.roll_count)} testId="decision-per-pt" />
+        <OpnamePerPt rows={pt} ditutup={sisa.ditutup} selalu={Boolean(doc?.roll_count)} testId="decision-per-pt" />
         <CatatanOpname session={doc} testId="decision-catatan" />
         {beres && dihitung > 0 && (
           <p className="text-fs-12 text-kn-success-text">Tidak ada selisih. Stok fisik cocok dengan sistem.</p>

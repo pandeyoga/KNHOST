@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { KeyRound, ShieldCheck, Copy, MessageCircle, EyeOff } from "lucide-react";
+import Button from "../../components/Button";
 import { askConfirm } from "../../services/confirmService";
+import { apiErrorText } from "../../utils/apiError";
 import { pickupHandover, waUrl } from "./logisticsApi";
 import { formatDateTime } from "../../utils/formatters";
 
@@ -11,54 +13,56 @@ export default function PickupHandoverPanel({ d, canUpdate, canManage, onDone })
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
-  const waText = `Halo ${d.customer_name}, pesanan ${d.order_number} sudah SIAP DIAMBIL di gudang${d.pickup_date ? ` (tgl ${d.pickup_date})` : ""}. Tunjukkan KODE PICKUP: ${d.pickup_code} dan bawa identitas pengambil. Terima kasih.`;
+  const waText = `Halo ${d.customer_name}, pesanan ${d.order_number} sudah siap diambil di gudang${d.pickup_date ? ` (tanggal ${d.pickup_date})` : ""}. Sebutkan kode ${d.pickup_code} dan bawa identitas pengambil. Terima kasih.`;
 
   async function submit() {
     setErr("");
-    if (!(await askConfirm({ title: "Serahkan barang ke pengambil?", description: `${f.picker_name}${f.picker_id_no ? ` (ID ${f.picker_id_no})` : ""} — kode akan diverifikasi sistem. Setelah diserahkan tidak bisa dibatalkan.`, confirmLabel: "Serahkan" }))) return;
+    if (!(await askConfirm({ title: "Serahkan barang ke pengambil?", description: `Diambil ${f.picker_name}${f.picker_id_no ? ` (identitas ${f.picker_id_no})` : ""}. Sesudah diserahkan tidak bisa dibatalkan.`, confirmLabel: "Serahkan" }))) return;
     setBusy(true);
-    try { await pickupHandover(d.id, f); await onDone("Barang diserahkan — kode pickup tervalidasi."); }
-    catch (e) { setErr(e.response?.data?.detail || "Gagal memproses serah terima."); }
+    try { await pickupHandover(d.id, f); await onDone("Barang diserahkan. Kodenya cocok."); }
+    catch (e) { setErr(apiErrorText(e, "Belum bisa diserahkan. Coba lagi.")); }
     finally { setBusy(false); }
   }
 
   return (
-    <div className="rounded-lg border border-[#D9C6EA] bg-[#F8F3FC] p-3 mt-3" data-testid="pickup-panel">
-      <p className="text-[12px] font-bold flex items-center gap-1.5 text-[#6B219A]"><KeyRound size={14} /> Pelanggan ambil sendiri — tanpa alamat kirim, sopir, atau kendaraan</p>
+    <div className="grid grid-cols-1 gap-3 rounded-lg border border-kn-divider p-3 mt-3" data-testid="pickup-panel">
+      <p className="flex items-center gap-1.5 text-fs-14 font-semibold text-kn-text"><KeyRound size={16} aria-hidden="true" /> Diambil sendiri oleh pelanggan</p>
       {d.status === "prepared" && (
-        <div className="grid gap-3 sm:grid-cols-2 mt-2">
-          <div className="rounded-md bg-white border border-[#E9DDF3] p-2.5" data-testid="pickup-code-box">
-            <p className="text-[10.5px] font-bold uppercase text-[#6B6B73]">Kode pickup (dibagikan ke pelanggan)</p>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="grid content-start gap-1.5 rounded-lg bg-kn-neutral-soft p-3" data-testid="pickup-code-box">
+            <p className="field-label">Kode pengambilan</p>
             {d.pickup_code ? (<>
-              <p className="font-mono text-[26px] font-bold tracking-[0.25em] text-[#6B219A]" data-testid="pickup-code">{d.pickup_code}</p>
-              <div className="flex flex-wrap gap-1.5 mt-1">
-                <button type="button" data-testid="pickup-code-copy" className="secondary-button !py-1 !px-2 !text-[11px]" onClick={() => navigator.clipboard?.writeText(d.pickup_code)}><Copy size={11} /> Salin</button>
-                {d.receiver_phone && <a data-testid="pickup-code-wa" href={waUrl(d.receiver_phone, waText)} target="_blank" rel="noopener noreferrer" className="secondary-button !py-1 !px-2 !text-[11px] !border-[#1F7A45] !text-[#1F7A45]"><MessageCircle size={11} /> Kirim via WA</a>}
+              <p className="font-mono text-fs-20 font-semibold tracking-widest text-kn-text" data-testid="pickup-code">{d.pickup_code}</p>
+              <div className="flex flex-wrap gap-1.5">
+                <Button kecil icon={Copy} testId="pickup-code-copy" onClick={() => navigator.clipboard?.writeText(d.pickup_code)}>Salin</Button>
+                {d.receiver_phone && <a data-testid="pickup-code-wa" href={waUrl(d.receiver_phone, waText)} target="_blank" rel="noopener noreferrer" className="secondary-button btn-sm"><MessageCircle size={14} aria-hidden="true" /> Kirim lewat WA</a>}
               </div>
-              <p className="text-[10px] text-[#9A9BA3] mt-1">Sales/admin membagikan kode ini ke pelanggan. Petugas gudang tidak melihat kode — ia hanya mencocokkan kode yang disebut pengambil.</p>
+              <p className="text-fs-12 text-kn-text-2">Berikan kode ini ke pelanggan. Petugas gudang mencocokkan kode yang disebut pengambil.</p>
             </>) : (
-              <p className="text-[11.5px] text-[#6B6B73] flex items-center gap-1.5 mt-1" data-testid="pickup-code-hidden"><EyeOff size={13} /> Kode disembunyikan untuk peran Anda. Minta pengambil menyebutkan kode dari sales/konfirmasi pesanan.</p>
+              <p className="flex items-start gap-1.5 text-fs-13 text-kn-text" data-testid="pickup-code-hidden"><EyeOff size={16} className="mt-0.5 shrink-0" aria-hidden="true" /> Minta pengambil menyebutkan kode yang diterimanya dari sales.</p>
             )}
-            {d.pickup_attempts > 0 && <p className="text-[10.5px] text-[#C62828] mt-1" data-testid="pickup-attempts">{d.pickup_attempts}× percobaan kode salah tercatat.</p>}
+            {d.pickup_attempts > 0 && <p className="text-fs-12 text-kn-danger-text" data-testid="pickup-attempts">{d.pickup_attempts} kali kode salah dimasukkan.</p>}
           </div>
-          <div className="rounded-md bg-white border border-[#E9DDF3] p-2.5" data-testid="pickup-handover-form">
-            <p className="text-[10.5px] font-bold uppercase text-[#6B6B73] flex items-center gap-1"><ShieldCheck size={12} /> Serah terima (petugas gudang)</p>
+          <div className="grid grid-cols-1 content-start gap-2" data-testid="pickup-handover-form">
             {canUpdate ? (<>
-              <input data-testid="pickup-input-code" className="form-input font-mono uppercase tracking-widest mt-1" placeholder="Kode pickup dari pengambil *" value={f.pickup_code} onChange={set("pickup_code")} maxLength={12} />
-              <input data-testid="pickup-input-name" className="form-input mt-1.5" placeholder="Nama pengambil *" value={f.picker_name} onChange={set("picker_name")} />
-              <input data-testid="pickup-input-id" className="form-input mt-1.5" placeholder="No. KTP / SIM pengambil (disarankan)" value={f.picker_id_no} onChange={set("picker_id_no")} />
-              <input data-testid="pickup-input-note" className="form-input mt-1.5" placeholder="Catatan (opsional)" value={f.note} onChange={set("note")} />
-              {err && <p className="text-[11px] text-[#C62828] font-semibold mt-1.5" data-testid="pickup-error">{err}</p>}
-              <button data-testid="pickup-submit" className="primary-button w-full mt-2" disabled={busy || f.pickup_code.trim().length < 4 || f.picker_name.trim().length < 2} onClick={submit}><ShieldCheck size={13} /> {busy ? "Memverifikasi…" : "Verifikasi & serahkan"}</button>
-              <p className="text-[9.5px] text-[#9A9BA3] mt-1">Foto bukti serah terima (POD) bisa diunggah di bawah — disarankan foto pengambil bersama barang.</p>
-            </>) : <p className="text-[11.5px] text-[#6B6B73] mt-1">Serah terima dilakukan petugas gudang saat pelanggan datang.</p>}
+              <label className="block"><span className="field-label">Kode dari pengambil *</span>
+                <input data-testid="pickup-input-code" className="field font-mono uppercase" autoComplete="off" value={f.pickup_code} onChange={set("pickup_code")} maxLength={12} /></label>
+              <label className="block"><span className="field-label">Nama pengambil *</span>
+                <input data-testid="pickup-input-name" className="field" autoComplete="off" value={f.picker_name} onChange={set("picker_name")} /></label>
+              <label className="block"><span className="field-label">Nomor KTP atau SIM (disarankan)</span>
+                <input data-testid="pickup-input-id" className="field" autoComplete="off" value={f.picker_id_no} onChange={set("picker_id_no")} /></label>
+              <label className="block"><span className="field-label">Catatan</span>
+                <input data-testid="pickup-input-note" className="field" value={f.note} onChange={set("note")} /></label>
+              {err && <p className="text-fs-13 text-kn-danger-text" role="alert" data-testid="pickup-error">{err}</p>}
+              <Button jenis="utama" icon={ShieldCheck} sibuk={busy} testId="pickup-submit" disabled={f.pickup_code.trim().length < 4 || f.picker_name.trim().length < 2} onClick={submit}>Serahkan barang</Button>
+            </>) : <p className="text-fs-13 text-kn-text-2">Serah terima dilakukan petugas gudang saat pelanggan datang.</p>}
           </div>
         </div>
       )}
       {d.pod && (
-        <div className="mt-2 text-[11.5px] text-[#1F7A45]" data-testid="pickup-pod-info">
-          <b>Diserahkan ke {d.pod.receiver_name}</b>{d.pod.id_no ? ` · ID ${d.pod.id_no}` : ""} · {formatDateTime(d.pod.received_at)} · oleh {d.pod.by}{d.pod.verified_by_code ? " · kode pickup tervalidasi ✓" : ""}
-        </div>
+        <p className="text-fs-13 text-kn-text" data-testid="pickup-pod-info">
+          {[`Diserahkan ke ${d.pod.receiver_name}`, d.pod.id_no && `identitas ${d.pod.id_no}`, formatDateTime(d.pod.received_at), `oleh ${d.pod.by}`, d.pod.verified_by_code && "kode cocok"].filter(Boolean).join(" · ")}
+        </p>
       )}
     </div>
   );

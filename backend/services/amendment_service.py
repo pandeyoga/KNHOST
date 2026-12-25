@@ -321,7 +321,8 @@ async def is_issued(order: Dict[str, Any]) -> Tuple[bool, str]:
     # TX-T2 — hanya faktur TERBIT (`normal`/`pengganti`) yang mengunci; draf, faktur `diganti`, dan dokumen pajak retur
     # tidak.
     inv = await db.tax_invoices.find_one(
-        {"order_id": order["id"], "status": {"$in": ["normal", "pengganti"]}, "doc_kind": {"$ne": "retur"}},
+        {"order_id": order["id"], "status": {"$in": ["normal", "pengganti"]}, "doc_kind": {"$ne": "retur"},
+         "trigger": {"$ne": "ongkir"}},   # G4-A — faktur ongkir bukan faktur barang pesanan
         {"_id": 0, "number": 1})
     if inv:
         return True, f"sudah terbit Faktur Pajak {inv.get('number', '')}".strip()
