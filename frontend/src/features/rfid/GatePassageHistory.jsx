@@ -1,14 +1,19 @@
-/** Riwayat Passage Gate — rombongan lewat per gate + siapa yang mengakui alarm & catatannya. */
+/** Riwayat lintasan gerbang: rombongan yang lewat, hasilnya, dan siapa yang sudah menindaklanjuti alarmnya. */
 import { useEffect, useRef, useState } from "react";
-import { History } from "lucide-react";
+import Button from "../../components/Button";
+import DetailPopup from "../../components/DetailPopup";
+import ErrorNotice from "../../components/ErrorNotice";
+import ExportMenu from "../../components/ExportMenu";   // FIX-4: tombol baku Unduh (Excel/CSV, Pusat Export)
+import ListToolbar from "../../components/ListToolbar";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import { useLoadTurn } from "../../hooks/useLiveList";
 import axios, { API } from "../../services/apiClient";
 import { apiErrorText } from "../../utils/apiError";
-import { SectionCard, EmptyBox, Pill, fmtTime } from "./rfidShared";
-import { useLoadTurn } from "../../hooks/useLiveList";
-import { RFID_TOPICS, useRfidLive } from "./useRfidLive";   // DS-T17 — data seketika
-import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
+import { Pill, fmtTime } from "./rfidShared";
+import { RFID_TOPICS, useRfidLive } from "./useRfidLive";   // DS-T17: data seketika
 
-const VERDICT = { red: ["red", "MERAH"], green: ["green", "HIJAU"], info: ["gray", "INFO"] };
+const VERDICT = { red: ["red", "Ditahan"], green: ["green", "Lolos"], yellow: ["orange", "Perlu diperiksa"], info: ["gray", "Info"] };
+const HASIL = { red: "Ditahan", green: "Lolos", yellow: "Perlu diperiksa" };
 
 export default function GatePassageHistory({ gateId, whId, refreshKey }) {
   const [rows, setRows] = useState([]);
@@ -45,44 +50,44 @@ export default function GatePassageHistory({ gateId, whId, refreshKey }) {
       setSt({ loading: false, error: null });
     } catch (e) {
       if (diam || kunciRef.current !== kunci || (turn && !turn.current())) return;
-      setErr(apiErrorText(e, "Gagal memuat riwayat passage")); setSt({ loading: false, error: e });
+      setErr(apiErrorText(e, "Gagal memuat riwayat lintasan")); setSt({ loading: false, error: e });
     } finally { if (turn) turn.end(); }
   };
   useEffect(() => { load(); }, [gateId, whId, refreshKey]); // eslint-disable-line
   useRfidLive(RFID_TOPICS.gate, () => load(undefined, true));
+  const terbuka = rows.find((p) => p.id === open);
+  const Hasil = ({ p }) => { const [c, l] = VERDICT[p.verdict] || VERDICT.info; return <Pill color={c}>{l}</Pill>; };
+  const tindak = (p) => (p.acknowledged_at ? <span className="text-kn-success-text">{p.acknowledged_by}, {fmtTime(p.acknowledged_at)}</span>
+    : p.verdict === "red" ? <span className="text-kn-danger-text">Belum ditindaklanjuti</span> : null);
   return (
-    <SectionCard title="Riwayat Passage Gate" right={
-      <ExportMenu dataset="rfid_passages" label="lintasan-gerbang" testId="rfid-passage-export"
-        filters={[gateId ? ["device_id", "eq", gateId] : whId && ["warehouse_id", "eq", whId]]} sort={[{ key: "started_at", dir: "desc" }]} />}>
-      {err && rows.length > 0 && <p className="mb-2 text-[12px] font-semibold text-[#C0341D]">{err}</p>}
-      {rows.length === 0 ? <EmptyBox icon={History} loading={st.loading} error={st.error} onRetry={() => load()} what="riwayat lintasan"
-        text="Belum ada rombongan yang lewat gate ini." testId="rfid-passage-state" /> : (
-        <div data-testid="rfid-passage-history" className="space-y-1.5">
-          {rows.map((p) => {
-            const [color, label] = VERDICT[p.verdict] || VERDICT.info;
-            return (
-              <div key={p.id} data-testid={`rfid-passage-row-${p.id}`} className="rounded-lg bg-[#FAFAFB] px-3 py-2">
-                <button className="flex w-full flex-wrap items-center gap-2 text-left" onClick={() => setOpen(open === p.id ? null : p.id)}
-                  data-testid={`rfid-passage-toggle-${p.id}`}>
-                  <Pill color={color}>{label}</Pill>
-                  <span className="text-[12px] font-semibold">{p.device_name || "Perangkat tanpa nama"}</span>
-                  <span className="text-[11px] text-[#6B6B73]">{fmtTime(p.started_at)} · {p.reads?.length || 0} roll · merah {p.red_count} · hijau {p.green_count}</span>
-                  <span className="ml-auto text-[11px]" data-testid={`rfid-passage-ack-info-${p.id}`}>
-                    {p.acknowledged_at
-                      ? <span className="text-[#1B7F4B]">Diakui {p.acknowledged_by} · {fmtTime(p.acknowledged_at)}</span>
-                      : p.verdict === "red" ? <b className="text-[#C0341D]">Belum diakui</b> : <span className="text-[#8E8E93]">—</span>}
-                  </span>
-                </button>
-                {p.acknowledge_note && <p className="mt-0.5 text-[11px] text-[#3A3A3C]" data-testid={`rfid-passage-note-${p.id}`}>Catatan: {p.acknowledge_note}</p>}
-                {open === p.id && (
-                  <div className="mt-1.5 space-y-0.5 border-t border-[#EFEFF2] pt-1.5 text-[11px]">
-                    {(p.reads || []).map((r) => (
-                      <p key={r.id}>{r.result === "red" ? "✕" : r.result === "green" ? "✓" : "•"} <b>{r.roll_no || r.epc}</b> — {r.action || r.reason}</p>))}
-                  </div>)}
-              </div>);
-          })}
-          {next && <button data-testid="rfid-passage-more" onClick={() => load(next)} className="secondary-button text-[11px]">Muat lebih lama</button>}
-        </div>)}
-    </SectionCard>
+    <section className="space-y-2" data-testid="rfid-passage-history">
+      <ListToolbar testId="rfid-passage-toolbar" actions={(
+        <ExportMenu dataset="rfid_passages" label="lintasan-gerbang" testId="rfid-passage-export"
+          filters={[gateId ? ["device_id", "eq", gateId] : whId && ["warehouse_id", "eq", whId]]} sort={[{ key: "started_at", dir: "desc" }]} />
+      )}><h3 className="text-fs-14 font-bold">Rombongan yang lewat</h3></ListToolbar>
+      {err && rows.length > 0 && <ErrorNotice message={err} onRetry={() => load()} />}
+      <ResponsiveTable testId="rfid-passage" rows={rows} rowKey="id" rowTestId={(p) => `rfid-passage-row-${p.id}`} what="riwayat lintasan" loading={st.loading && !rows.length} error={rows.length ? null : st.error} onRetry={() => load()}
+        empty="Belum ada rombongan yang lewat gerbang ini." onRowClick={(p) => setOpen(p.id)} activeKey={open} columns={[
+          { key: "started_at", header: "Waktu", render: (p) => <b>{fmtTime(p.started_at)}</b> },
+          { key: "device_name", header: "Gerbang", mobile: "subtitle", render: (p) => p.device_name || "Alat tanpa nama" },
+          { key: "verdict", header: "Hasil", mobile: "badge", render: (p) => <Hasil p={p} /> },
+          { key: "n", header: "Roll", align: "right", mobile: "amount", render: (p) => p.reads?.length || 0 },
+          { key: "red_count", header: "Ditahan", align: "right", render: (p) => p.red_count || 0 },
+          { key: "green_count", header: "Lolos", align: "right", render: (p) => p.green_count || 0 },
+          { key: "ack", header: "Tindak lanjut", lebar: 260, render: (p) => { const t = tindak(p); return t && <span data-testid={`rfid-passage-ack-info-${p.id}`}>{t}</span>; } },
+        ]} />
+      {next && <Button testId="rfid-passage-more" onClick={() => load(next)}>Muat lebih lama</Button>}
+      {terbuka && (
+        <DetailPopup open onClose={() => setOpen(null)} title={`Lintasan ${fmtTime(terbuka.started_at)}`} subtitle={terbuka.device_name || ""} badges={<Hasil p={terbuka} />} testId="rfid-passage-detail">
+          {tindak(terbuka) && <p className="mb-2 text-fs-13">Tindak lanjut: {tindak(terbuka)}</p>}
+          {terbuka.acknowledge_note && <p className="mb-2 text-fs-13" data-testid={`rfid-passage-note-${terbuka.id}`}>Catatan: {terbuka.acknowledge_note}</p>}
+          <ResponsiveTable testId="rfid-passage-rolls" rows={terbuka.reads || []} rowKey="id" what="roll" empty="Tidak ada roll terbaca." columns={[
+            { key: "roll_no", header: "Roll", render: (r) => <b>{r.roll_no || r.epc}</b> },
+            { key: "result", header: "Hasil", mobile: "badge", render: (r) => <Pill color={(VERDICT[r.result] || VERDICT.info)[0]}>{HASIL[r.result] || "Info"}</Pill> },
+            { key: "reason", header: "Keterangan", wrap: true, mobileWrap: true, lebar: 380, render: (r) => r.action || r.reason },
+          ]} />
+        </DetailPopup>
+      )}
+    </section>
   );
 }

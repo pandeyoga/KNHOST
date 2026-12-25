@@ -8,7 +8,8 @@
  * pratinjau → terbit), riwayat versi + pulihkan; unggah JSON teknisi lewat pratinjau yang sama.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Activity, Lock, RadioTower, RefreshCw } from "lucide-react";
+import { Lock } from "lucide-react";
+import Button from "../../components/Button";
 import KNSelect from "../../components/KNSelect";
 import ErrorNotice from "../../components/ErrorNotice";
 import axios, { API } from "../../services/apiClient";
@@ -29,23 +30,22 @@ function LatchPanel({ latch, busy, onAck }) {
   const [note, setNote] = useState("");
   const approver = canCurrent("wms", "approve");
   if (!latch) {
-    return <p className="text-[12px] text-[#1B7E3B]" data-testid="u300-latch-none">Gate tidak terkunci.</p>;
+    return <p className="text-fs-12 text-kn-success-text" data-testid="u300-latch-none">Gate tidak terkunci.</p>;
   }
   return (
-    <div className="rounded-lg border border-[#F3C5BD] bg-[#FBE9E7] p-2 space-y-1" data-testid="u300-latch">
-      <p className="text-[12px] font-semibold text-[#C0341D]"><Lock size={12} className="inline" /> Gate TERKUNCI sejak {fmtTime(latch.since)} · {(latch.passages || []).length} lintasan merah</p>
-      <ul className="text-[11px] text-[#3C3C43] list-disc pl-4">
+    <div className="rounded-lg border border-kn-divider bg-kn-danger-soft p-2 space-y-1" data-testid="u300-latch">
+      <p className="text-fs-12 font-semibold text-kn-danger-text"><Lock size={12} className="inline" /> Gate TERKUNCI sejak {fmtTime(latch.since)}, {(latch.passages || []).length} lintasan merah</p>
+      <ul className="text-fs-12 text-kn-neutral list-disc pl-4">
         {(latch.reason_codes || []).slice(0, 6).map((c) => <li key={c}>{reasonText(c)}</li>)}
       </ul>
-      {!approver && <p className="text-[11px] text-[#6B6B73]">Membuka kunci gate butuh izin persetujuan gudang (Admin Gudang / Manajer).</p>}
+      {!approver && <p className="text-fs-12 text-kn-text-2">Membuka kunci gate butuh izin persetujuan gudang (Admin Gudang / Manajer).</p>}
       {approver && <div className="flex flex-wrap gap-2">
         <input aria-label="Catatan pemeriksaan kunci gate" placeholder="Hasil pemeriksaan fisik & dokumen" value={note}
-          onChange={(e) => setNote(e.target.value)} className="field !py-1 text-[12px] w-72" />
-        <button type="button" className="primary-button !py-1 text-[12px]" data-testid="u300-latch-ack"
-          disabled={busy || note.trim().length < 5} onClick={() => onAck(latch, note).then((ok) => ok && setNote(""))}>
-          Catat pemeriksaan &amp; buka kunci</button>
+          onChange={(e) => setNote(e.target.value)} className="field w-full sm:w-80" />
+        <Button jenis="utama" testId="u300-latch-ack" disabled={busy || note.trim().length < 5}
+          onClick={() => onAck(latch, note).then((ok) => ok && setNote(""))}>Catat pemeriksaan dan buka kunci</Button>
       </div>}
-      <p className="text-[10px] text-[#6B6B73]">Membuka kunci tidak mengubah hasil lintasan menjadi hijau dan tidak mengubah stok.</p>
+      <p className="text-fs-12 text-kn-text-2">Membuka kunci tidak mengubah hasil lintasan menjadi hijau dan tidak mengubah stok.</p>
     </div>
   );
 }
@@ -57,7 +57,7 @@ function Health({ rules }) {
     <div className="flex flex-wrap gap-1" data-testid="u300-health">
       {active.length === 0 ? <Pill color="green">Reader sehat</Pill>
         : active.map((r) => <Pill key={r.rule} color="orange" testId={`u300-health-${r.rule}`}>{HEALTH[r.rule] || r.rule}</Pill>)}
-      {active.map((r) => <span key={`m-${r.rule}`} className="text-[11px] text-[#8A5A00]">{r.message}</span>)}
+      {active.map((r) => <span key={`m-${r.rule}`} className="text-fs-12 text-kn-warning-text">{r.message}</span>)}
     </div>
   );
 }
@@ -66,13 +66,13 @@ function Params({ params }) {
   if (!params) return null;
   return (
     <div data-testid="u300-params">
-      <p className="text-[11px] text-[#6B6B73]">
+      <p className="text-fs-12 text-kn-text-2">
         {params.calibration_status === "calibrated" ? "Parameter sudah terkalibrasi." : "Parameter = titik awal kalibrasi (belum diuji di lokasi)."}
         {" "}Ubah dengan menerbitkan versi profil baru.</p>
-      <dl className="grid grid-cols-2 md:grid-cols-4 gap-x-3 gap-y-0.5 text-[11px]">
+      <dl className="grid grid-cols-2 md:grid-cols-4 gap-x-3 gap-y-0.5 text-fs-12">
         {Object.entries(PARAM_LABEL).map(([k, label]) => (
-          <div key={k} className="flex justify-between gap-2 border-b border-[#F2F2F7]">
-            <dt className="text-[#6B6B73]">{label}</dt>
+          <div key={k} className="flex justify-between gap-2 border-b border-kn-divider">
+            <dt className="text-kn-text-2">{label}</dt>
             <dd className="font-semibold">{typeof params[k] === "boolean" ? (params[k] ? "ya" : "tidak") : String(params[k] ?? "—")}</dd>
           </div>
         ))}
@@ -121,7 +121,7 @@ export default function U300Operations({ device, isAdmin }) {
   const gate = data?.config?.logical_gates?.[0];
   const ackLatch = (latch, note) => act(() => axios.post(`${base}/gate-latch/acknowledge`, {
     device_id: device.id, logical_gate_id: gate?.logical_gate_id, latch_id: latch.latch_id, note,
-  }), "Kunci gate dibuka — pemeriksaan tercatat.");
+  }), "Kunci gerbang dibuka dan pemeriksaannya dicatat.");
   const ackPassage = (p, note) => act(() => axios.post(`${API}/rfid/v2/passages/${encodeURIComponent(p.local_passage_id)}/acknowledge`, {
     device_id: device.id, note, decision_id: p.decision?.decision_id,
   }), "Pemeriksaan lintasan tercatat.");
@@ -148,20 +148,20 @@ export default function U300Operations({ device, isAdmin }) {
   };
   const openRadio = (source) => { setAksiError(""); setMsg(""); setRadioSource({ ...source, base: data?.config_version || null }); };
   const published = async (res) => {
-    setMsg(`Versi ${res.config_version} diterbitkan${res.restored_from ? ` (isi dari ${res.restored_from})` : ""} — menunggu alat mengambil profil; periksa nilai aktual dari alat di seksi Radio & antena.`);
+    setMsg(`Versi ${res.config_version} diterbitkan${res.restored_from ? ` (isi dari ${res.restored_from})` : ""}. Tunggu alat mengambil profilnya, lalu periksa nilainya di bagian Radio dan antena.`);
     await load();
   };
   const simulate = async () => {
     const label = SCENARIOS.find((s) => s.value === scenario)?.label || scenario;
     if (!(await askConfirm({
       title: "Jalankan simulasi lintasan?", confirmLabel: "Jalankan",
-      message: `${label}. Lintasan & klaim ditandai SIMULASI, tetapi memakai dokumen aktif gudang ini (roll yang disimulasikan lewat tercatat sudah lewat).`,
+      message: `${label}. Lintasannya ditandai simulasi, tetapi memakai dokumen aktif gudang ini: roll yang disimulasikan lewat tercatat sudah lewat.`,
     }))) return;
     let res;
     const ok = await act(async () => { res = (await axios.post(`${base}/simulate`, { scenario })).data; });
     if (ok && res) {
       const verdicts = res.passages.map((p) => VERDICT[p.decision.verdict]?.short || p.decision.verdict).join(", ");
-      setMsg(`Simulasi selesai: ${verdicts}${res.as_expected ? " (sesuai harapan)" : " — TIDAK sesuai harapan, periksa alasan"}.`);
+      setMsg(`Simulasi selesai: ${verdicts}${res.as_expected ? " (sesuai harapan)" : ". Hasilnya tidak sesuai harapan, periksa alasannya"}.`);
     }
   };
   const page = {
@@ -174,28 +174,26 @@ export default function U300Operations({ device, isAdmin }) {
     <section className="space-y-3" aria-label={`Integrasi reader U300 ${device.name}`} data-testid="u300-ops">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-[15px] font-semibold">Integrasi reader U300 — {device.name}</h2>
-          <p className="text-[11px] text-[#6B6B73]">
-            Profil {data?.config_version || "belum diterbitkan"} · kontrak {data?.contract_version || "—"} · sinyal terakhir {fmtTime(data?.last_heartbeat)}</p>
+          <h2 className="text-fs-16 font-semibold">{device.name}</h2>
+          <p className="text-fs-13 text-kn-text-2">
+            {data?.config_version ? `Profil ${data.config_version}` : "Profil belum diterbitkan"}{data?.last_heartbeat ? `, terakhir melapor ${fmtTime(data.last_heartbeat)}` : ", belum pernah melapor"}</p>
         </div>
-        <span className="flex items-center gap-2">
-          <Pill color={data?.protocol === "v2" ? "purple" : "gray"} testId="u300-protocol">{PROTOCOL[data?.protocol] || "—"}</Pill>
-          <button type="button" className="secondary-button !py-1 text-[12px]" disabled={busy} onClick={load}>
-            <RefreshCw size={12} /> Perbarui</button>
-        </span>
+        <Pill color={data?.protocol === "v2" ? "purple" : "gray"} testId="u300-protocol">{PROTOCOL[data?.protocol] || "Belum diketahui"}</Pill>
       </div>
       {error && <ErrorNotice message={error} onRetry={load} />}
       {aksiError && <ErrorNotice message={aksiError} onDismiss={() => setAksiError("")} testId="u300-action-error" />}
-      {msg && <div className="rounded-lg bg-[#E7F7EC] px-3 py-2 text-[12px] font-semibold text-[#1B7E3B]" data-testid="u300-msg">{msg}</div>}
+      {msg && <div className="rounded-lg bg-kn-success-soft px-3 py-2 text-fs-12 font-semibold text-kn-success-text" data-testid="u300-msg">{msg}</div>}
       {data && (
-        <SectionCard title="Radio & antena" right={<RadioTower size={14} className="text-kn-text-2" />} testId="u300-radio-card">
+        <SectionCard title="Radio dan antena" testId="u300-radio-card">
           <U300RadioStatus radio={data.radio} isAdmin={isAdmin} busy={busy} onUpload={upload}
             onEdit={() => openRadio({ mode: "form" })} onHistory={() => setHistoryOpen(true)} />
         </SectionCard>
       )}
-      <SectionCard title="Kesehatan reader" right={<Activity size={14} className="text-[#6B6B73]" />}>
+      <SectionCard title="Kesehatan pembaca">
         <Health rules={data?.health} />
-        <p className="mt-1 text-[11px] text-[#6B6B73]">Antrean reader: {data?.telemetry?.pending_event_count ?? "belum ada laporan"} · radio {data?.telemetry?.radio_state || "—"} · laporan {fmtTime(data?.telemetry_at)}</p>
+        <p className="mt-1 text-fs-13 text-kn-text-2">{data?.telemetry_at
+          ? `${data.telemetry?.pending_event_count ?? 0} bacaan belum terkirim, radio ${data.telemetry?.radio_state || "belum melapor"}, laporan ${fmtTime(data.telemetry_at)}.`
+          : "Belum ada laporan dari alat."}</p>
       </SectionCard>
       {radioSource && (
         <U300RadioForm device={device} radio={data?.radio} baseVersion={radioSource.base} source={radioSource}
@@ -206,28 +204,27 @@ export default function U300Operations({ device, isAdmin }) {
 
       {gate ? (
         <>
-          <SectionCard title="Kunci gate"><LatchPanel latch={data?.gate_latch} busy={busy} onAck={ackLatch} /></SectionCard>
-          <SectionCard title="Dokumen gate">
+          <SectionCard title="Kunci gerbang"><LatchPanel latch={data?.gate_latch} busy={busy} onAck={ackLatch} /></SectionCard>
+          <SectionCard title="Dokumen yang sedang lewat">
             <U300DocSession device={device} gate={gate} data={data} params={data?.gate_parameters} busy={busy} act={act} />
           </SectionCard>
-          <SectionCard title="Parameter lintasan gate"><Params params={data?.gate_parameters} /></SectionCard>
+          <SectionCard title="Batas penilaian lintasan"><Params params={data?.gate_parameters} /></SectionCard>
           {isAdmin && (
-            <SectionCard title="Simulator lintasan (tanpa perangkat)">
+            <SectionCard title="Simulasi lintasan">
               <div className="flex flex-wrap items-center gap-2">
                 <KNSelect data-testid="u300-scenario" value={scenario} onValueChange={setScenario} options={SCENARIOS}
-                  className="field !py-1 !px-2 text-[12px] w-auto" />
-                <button type="button" className="secondary-button !py-1 text-[12px]" disabled={busy} onClick={simulate}
-                  data-testid="u300-simulate">Jalankan simulasi</button>
+                  className="field w-full sm:w-auto" aria-label="Contoh lintasan" />
+                <Button testId="u300-simulate" disabled={busy} onClick={simulate}>Jalankan simulasi</Button>
               </div>
             </SectionCard>
           )}
         </>
       ) : (
-        <p className="text-[12px] text-[#6B6B73]" data-testid="u300-no-profile">Profil V2 belum diterbitkan — reader belum bisa dipakai sebagai gate V2.</p>
+        <p className="text-fs-12 text-kn-text-2" data-testid="u300-no-profile">Profilnya belum diterbitkan, jadi pembaca ini belum bisa menilai barang yang lewat.</p>
       )}
       <SectionCard title="Riwayat lintasan">
         <U300PassageList passages={data?.passages} busy={busy} onAcknowledge={ackPassage} onEvidence={evidence} page={page} />
-        <p className="mt-2 text-[11px] text-[#6B6B73]">Merah = pelanggaran (gate terkunci) · Kuning = perlu diperiksa, barang jalan · Batal = lintasan kosong/mundur. Tindak lanjut per roll ada di Monitor Gerbang › Antrean periksa. Riwayat hanya menampilkan dokumen dalam cakupan akses Anda.</p>
+        <p className="mt-2 text-fs-12 text-kn-text-2">Merah: gerbang terkunci. Kuning: perlu diperiksa, barang boleh jalan. Batal: lintasan kosong atau mundur. Keputusan per roll ada di tab Antrean periksa.</p>
       </SectionCard>
     </section>
   );

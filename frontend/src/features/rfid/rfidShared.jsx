@@ -39,14 +39,14 @@ export function resultColor(r) {
 
 export function Stat({ icon: Icon, label, value, sub, color = "#0058CC", loading, testId }) {
   return (
-    <div data-testid={testId} className="rounded-xl border border-[#EFF0F2] bg-white p-4 flex flex-col gap-1.5">
+    <div data-testid={testId} className="rounded-xl border border-kn-divider bg-white p-4 flex flex-col gap-1.5">
       <div className="flex items-center gap-2">
         <div className="rounded-lg p-1.5" style={{ background: `${color}18` }}><Icon size={15} style={{ color }} /></div>
-        <span className="text-[12px] font-semibold text-[#6B6B73]">{label}</span>
+        <span className="text-fs-12 font-semibold text-kn-text-2">{label}</span>
       </div>
-      {loading ? <div className="h-6 bg-[#F5F5F7] rounded animate-pulse" />
-        : <p className="text-[19px] font-bold text-[#1C1C1E] tabular-nums leading-tight">{value}</p>}
-      {sub && <p className="text-[11px] text-[#6B6B73]">{sub}</p>}
+      {loading ? <div className="h-6 bg-kn-neutral-soft rounded animate-pulse" />
+        : <p className="text-fs-20 font-bold text-kn-text tabular-nums leading-tight">{value}</p>}
+      {sub && <p className="text-fs-12 text-kn-text-2">{sub}</p>}
     </div>
   );
 }
