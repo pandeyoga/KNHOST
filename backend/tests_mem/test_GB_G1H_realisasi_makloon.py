@@ -126,9 +126,9 @@ async def test_rute_belum_lengkap_disebut_apa_yang_kurang(klien, kepala_admin, d
     await db.product_routes.update_many({"template_id": d["tpl"]}, {"$set": {"steps.0.input_product_id": ""}})
     try:
         r = await realisasi(klien, kepala_admin, od, d)
-        assert r.status_code == 200, r.text
-        assert r.json()["result"]["status"] == "needs_data"
-        galat = r.json()["fulfillment"]["items"][0]["error"]
+        assert r.status_code == 400, r.text   # tinjauan 5: ditolak sebelum PR lahir, bukan 200 "data master kurang"
+        assert await db.purchase_requisitions.count_documents({"source_ref_id": od["id"]}) == 0
+        galat = r.json()["detail"]
         assert "Rute belum menyebut bahan masuk" in galat and "Resep Proses" not in galat
     finally:
         await db.product_routes.update_many({"template_id": d["tpl"]}, {"$set": {"steps.0.input_product_id": d["m"]}})

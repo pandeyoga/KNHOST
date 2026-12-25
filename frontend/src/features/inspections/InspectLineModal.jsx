@@ -7,17 +7,27 @@
  * (`qc_inspection_service` → `grade_service`). Kalau layar boleh mengirimnya, lahir
  * sumber kebenaran kedua yang tidak pernah cocok dengan roll-nya (§3.4 rencana).
  *
+ * G3-C — satu simpan = satu hasil utuh (`isianHasil.js`): yang tersimpan persis isian di form ini, termasuk putusan dan fotonya.
+ * Bila orang lain sudah mengisi roll yang sama, kedua hasilnya dibandingkan dulu (`DuaHasil`).
+ *
  * Angka poin yang tampil di bawah hanya **pratinjau aritmetika yang sama** (nilai ×
  * jumlah) supaya petugas tahu akibat isiannya sebelum menyimpan; yang disimpan tetap
  * hitungan server, dan panel rincian menampilkan hasil dari server itu.
  */
 import { useEffect, useMemo, useState } from "react";
+import { X } from "lucide-react";
 import FormModal from "../../components/FormModal";
+import { AttachmentThumb } from "../../components/AttachmentThumb";
+import { IconButton } from "../../components/Button";
 import KNSelect from "../../components/KNSelect";
 import QtyDual from "../../components/QtyDual";
 import { Angka, Bagian, Isian } from "../purchasing/daftarBagian";
+import { API } from "../../services/apiClient";
+import DuaHasil from "./DuaHasil";
+import IkutTersimpan from "./IkutTersimpan";
+import { catatanBaris, fotoTercatat, isiUtuh, kalimatTahanan, KEADAAN, nilaiBaris } from "./isianHasil";
 import MdqCutBox from "./MdqCutBox";
-import { apiText, hasilLain, inspectLine, kalimatHasilLain, sudahTerlihat, INS_COLOR_LABEL, INS_HANDFEEL_LABEL } from "./inspectionsApi";
+import { apiText, getInspection, hasilLain, inspectLine, sudahTerlihat, INS_COLOR_LABEL, INS_HANDFEEL_LABEL } from "./inspectionsApi";
 import IntervalDefectGrid from "./IntervalDefectGrid";
 import Qc2FateFields, { qc2FromLine, qc2Payload, qc2Problem, QC2_KOSONG, useQc2Spk } from "./Qc2FateFields";   // RQC-T13
 import { roleLabel } from "../../config/roles";
@@ -33,19 +43,24 @@ const KOSONG = { 1: "", 2: "", 3: "", 4: "" };
 // PR-T7 — nama bagian periksa memakai label peran dari registry (penjaga INV-ROLE-01 kini mengenal 13 peran).
 const PART_TITLE = { md_quality: `${roleLabel("md_quality")} · warna dan handfeel`, qc: `${roleLabel("qc")} · 4 titik dan ukuran`, "": "Hasil periksa" };
 // 23 Okt — SPK retur pelanggan: kondisi & qty aktual per roll ikut diisi (hasilnya menjadi hasil retur saat SPK ditutup).
-const RETURN_CONDITIONS = [{ value: "ok", label: "Baik" }, { value: "minor", label: "Cacat ringan" }, { value: "damaged", label: "Rusak" }];
+const RETURN_CONDITIONS = Object.entries(KEADAAN).map(([value, label]) => ({ value, label }));
+const PUTUSAN = [{ value: "terima", label: "Lolos" }, { value: "tolak", label: "Tidak lolos, tahan" }];
 
 export default function InspectLineModal({ open, onClose, doc, line, meta, onSaved, part = "" }) {
   const showQuality = part !== "qc";
   const showQc = part !== "md_quality";
   const isReturn = doc?.kind === "return_customer";
+  const berputusan = showQc && ["qc_4point", "random_check"].includes(doc?.kind);   // SPK yang memutus tiap roll
   const [counts, setCounts] = useState(KOSONG);
   const [ivRows, setIvRows] = useState([]);
   const [inspectLen, setInspectLen] = useState("");
   const [form, setForm] = useState({
     gsm_actual: "", width_actual: "", color_result: "", handfeel_result: "",
-    handfeel_score: "", delta_e: "", remark: "", grade: "", condition: "ok", actual_qty: "",
+    handfeel_score: "", delta_e: "", remark: "", grade: "", condition: "ok", actual_qty: "", decision: "",
   });
+  const [titipan, setTitipan] = useState({});           // G3-C — isian lembar yang tidak punya kotak di sini
+  const [foto, setFoto] = useState([]);
+  const [lain, setLain] = useState(null);               // hasil orang lain yang belum dipilih
   // FIX-8 (B1b UI-49) — dulu `.catch(() => setGrades([]))`: 403 grade_master.view (peran gudang) = pemilih kosong diam.
   const { grades, error: gradesError } = useGrades();
   const [busy, setBusy] = useState(false);
@@ -74,12 +89,14 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
       handfeel_score: line.handfeel_score ?? "",
       delta_e: line.delta_e ?? "",
       // Trial 22 Okt (F4) — catatan MD Quality & QC terpisah (dulu satu kolom → saling menimpa).
-      remark: (part === "md_quality" ? line.md_remark : part === "qc" ? line.qc_remark : line.remark) || line.remark || "",
+      remark: catatanBaris(line, part),
       grade: line.grade_rule?.grade_source === "user" ? (line.grade || line.grade_after || "") : "",
       condition: line.condition || line.claim?.condition || "ok",
       actual_qty: line.actual_qty ?? line.quantity ?? "",
+      decision: line.decision || "",
     });
     setQc2v(qc2FromLine(line));
+    setTitipan(nilaiBaris(line, part)); setFoto(fotoTercatat(line, part)); setLain(null);
     setErr(""); setTerlihat(sudahTerlihat(line));
   }, [open, line, part]);
 
@@ -106,41 +123,44 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
 
   // Trial 22 Okt (F5, keputusan pemilik) — grade roll diisi petugas QC; saran sistem hanya bila `qc.grade_from_points` hidup.
   const gradeAuto = Boolean(meta?.grade_auto);
-  async function simpan() {
-    if (!line) return;
+  const angka = (v) => (v === "" ? null : Number(v));
+  /** Seluruh isian form ini: yang dikirim dan yang tampil di pembanding. */
+  const isian = () => ({
+    ...(showQc ? {
+      yard_split: titipan.yard_split, repair_note: titipan.repair_note, decision: form.decision || (berputusan ? "terima" : ""),
+      defects: POINT_ROWS
+        .filter((r) => Number(counts[r.value]) > 0)
+        .map((r) => ({ point_value: r.value, count: Number(counts[r.value]) }))
+        .concat(ivRows.filter((r) => Number(r.count) > 0).map((r) => ({ ...r, count: Number(r.count), interval: r.interval === "" ? null : r.interval, at_yard: r.interval === "" ? null : r.at_yard }))),
+      inspect_length_yard: angka(inspectLen), gsm_actual: angka(form.gsm_actual), width_actual: angka(form.width_actual), grade: form.grade || "",
+      ...(isReturn ? { condition: form.condition, actual_qty: angka(form.actual_qty) } : {}),
+      ...(qc2 ? qc2Payload(qc2v) : {}),   // RQC-T13
+    } : {}),
+    ...(showQuality ? { color_result: form.color_result, handfeel_result: form.handfeel_result, handfeel_score: angka(form.handfeel_score), delta_e: angka(form.delta_e) } : {}),
+    remark: form.remark.trim(), photos: foto,
+  });
+  async function simpan(timpa = false) {
+    if (!line || (lain && !timpa)) return;
     if ((line.roll_id || isReturn) && showQc && !gradeAuto && !form.grade) { setErr("Pilih grade roll dulu."); return; }
     if (qc2 && showQc) { const m = qc2Problem(qc2v, form.actual_qty); if (m) { setErr(m); return; } }   // RQC-T13
     setBusy(true); setErr("");
+    const seen = timpa ? [...terlihat, lain.at] : terlihat;
     try {
-      const defects = POINT_ROWS
-        .filter((r) => Number(counts[r.value]) > 0)
-        .map((r) => ({ point_value: r.value, count: Number(counts[r.value]) }))
-        .concat(ivRows.filter((r) => Number(r.count) > 0).map((r) => ({ ...r, count: Number(r.count), interval: r.interval === "" ? null : r.interval, at_yard: r.interval === "" ? null : r.at_yard })));
-      const fresh = await inspectLine(doc.id, line.id, {
-        part, seen: terlihat,
-        defects,
-        inspect_length_yard: inspectLen === "" ? null : Number(inspectLen),
-        gsm_actual: form.gsm_actual === "" ? null : Number(form.gsm_actual),
-        width_actual: form.width_actual === "" ? null : Number(form.width_actual),
-        color_result: form.color_result,
-        handfeel_result: form.handfeel_result,
-        handfeel_score: form.handfeel_score === "" ? null : Number(form.handfeel_score),
-        delta_e: form.delta_e === "" ? null : Number(form.delta_e),
-        grade: form.grade || "",
-        remark: form.remark,
-        ...(isReturn && showQc ? { condition: form.condition, actual_qty: form.actual_qty === "" ? null : Number(form.actual_qty) } : {}),
-        ...(qc2 && showQc ? qc2Payload(qc2v) : {}),   // RQC-T13
-      });
-      onSaved?.(fresh);
+      onSaved?.(await inspectLine(doc.id, line.id, { ...isiUtuh(part, isian()), seen }));
     } catch (e) {
-      const lain = hasilLain(e);
-      if (lain) setTerlihat((x) => [...x, lain.at]);
-      setErr(lain ? kalimatHasilLain(lain) : apiText(e, "Hasil pemeriksaan belum tersimpan. Coba lagi."));
+      const h = hasilLain(e);
+      setTerlihat(seen); setLain(h || lain);
+      if (!h) setErr(apiText(e, "Hasil pemeriksaan belum tersimpan. Coba lagi."));
     } finally { setBusy(false); }
+  }
+  async function pakaiTercatat() {
+    setBusy(true); setErr("");
+    try { onSaved?.(await getInspection(doc.id)); } catch (e) { setErr(apiText(e, "Hasil yang tercatat belum bisa dimuat. Coba lagi.")); } finally { setBusy(false); }
   }
 
   if (!line) return null;
 
+  const jalur = `${API}/inspections/${doc.id}/lines/${line.id}`;
   const pilihanGrade = grades.map((g) => ({ value: g.code, label: g.name?.startsWith(g.code) ? g.name : `${g.code} · ${g.name}` }));
   const isiGrade = (
     <KNSelect data-testid="ins-grade-input" className="field" value={form.grade} onValueChange={(v) => set({ grade: v })} placeholder="Pilih grade"
@@ -154,10 +174,16 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
         ? `Dibandingkan dengan sample ${doc.baseline_sample_number}${doc.baseline_color ? `, ${doc.baseline_color}` : ""}`
         : "Belum ada sample ACC, jadi warna dan handfeel dicatat sebagai pengamatan"}
       size="lg" testId="ins-line-modal"
-      onSubmit={simpan} submitLabel="Simpan hasil" busy={busy} error={err}
+      onSubmit={() => simpan()} submitLabel="Simpan hasil" submitDisabled={Boolean(lain)} busy={busy} error={err}
       submitTestId="ins-line-submit"
     >
       <div className="grid gap-5">
+        {lain && (
+          <DuaHasil saya={{ ...isian(), photos: foto }} tercatat={lain} jalur={jalur} sibuk={busy} testId="ins-line"
+            tahanan={line.hold || lain.ditahan ? kalimatTahanan(meta, doc) : ""} onPakaiSaya={() => simpan(true)} onPakaiTercatat={pakaiTercatat}>
+            {lain.sendiri ? "Anda sudah memeriksa roll ini dari layar lain." : `${lain.by || "Petugas lain"} sudah memeriksa roll ini sesudah Anda membukanya.`} Bandingkan, lalu pilih hasil yang dipakai.</DuaHasil>
+        )}
+        {!lain && line.hold && doc.kind !== "random_check" && <p className="notice-bar warning" data-testid="ins-line-tahanan"><span>{kalimatTahanan(meta, doc)}</span></p>}
         <p className="text-fs-14">
           <b>{line.article || "—"}</b>, <QtyDual rolls={line.qty_rolls} measure={line.quantity} unit={line.unit} testId="ins-line-modal-qty" />
           <span className="block text-fs-12 text-kn-text-2">{[line.lot && `lot ${line.lot}`, line.dye_lot && `dye lot ${line.dye_lot}`,
@@ -214,6 +240,15 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
         )}
         {qc2 && showQc && <Qc2FateFields value={qc2v} onChange={setQc2v} actualQty={form.actual_qty} />}
 
+        {berputusan && <div className="sm:w-64"><Isian label="Hasil roll ini"><KNSelect data-testid="ins-line-decision" className="field" searchable={false} value={form.decision || "terima"} onValueChange={(v) => set({ decision: v })} options={PUTUSAN} /></Isian></div>}
+        {foto.length > 0 && (
+          <div><span className="field-label">Foto yang ikut tersimpan</span>
+            <span className="flex flex-wrap gap-2" data-testid="ins-line-foto">{foto.map((f, i) => (
+              <span key={f.id} className="relative"><AttachmentThumb item={{ url: `${jalur}/photos/${f.server}`, filename: f.name || "foto.jpg", content_type: f.type }} size={64} testId={`ins-line-foto-${i}`} />
+                <IconButton icon={X} label={`Lepas foto ${i + 1}`} kecil className="absolute -right-2 -top-2" onClick={() => setFoto((x) => x.filter((y) => y.id !== f.id))} testId={`ins-line-foto-lepas-${i}`} /></span>))}</span>
+          </div>)}
+        {showQc && <IkutTersimpan part="qc" isi={{ ...titipan, decision: form.decision }} kunci={["yard_split", "repair_note", ...(berputusan ? [] : ["decision"])]}
+          onKosongkan={() => { setTitipan({}); if (!berputusan) set({ decision: "" }); }} testId="ins-line-ikut" />}
         <Isian label="Catatan"><textarea data-testid="ins-line-remark" className="field" rows={2} placeholder="Contoh: warna lebih tua di 2 meter awal" value={form.remark} onChange={(e) => set({ remark: e.target.value })} /></Isian>
         {showQuality && akanDitahan && (
           <p data-testid="ins-will-hold-warning" className="notice-bar warning"><span>Barang ini akan ditahan. Roll belum boleh masuk rak sampai MD Quality atau manajer melepasnya.</span></p>

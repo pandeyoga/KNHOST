@@ -223,6 +223,16 @@ async def catat_terbit(baris: List[Dict[str, Any]]) -> None:
         f"{s['shipment_no']}: {', '.join(isi[:5])}{lebih}. {ke}."), aktor=s.get("created_by"), waktu=s.get("created_at"))
 
 
+async def catat_kirim_balik(s: Dict[str, Any], isi: str) -> None:
+    """Surat jalan yang lahir dari retur (roll atau potongan baik dikirim balik) di riwayat pesanan asalnya."""
+    from services.rencana_kirim import ringkas_alamat
+    from services.special_order_status import angka
+    satuan = next((r["unit"] for r in s["rolls"] if r.get("unit")), "")
+    await catat_di_pesanan(s["ref_order_id"], "sj_terbit", s["shipment_no"], (
+        f"{s['shipment_no']}: {isi} dari retur {s['return_number']}, {len(s['rolls'])} roll, {angka(s['quantity'])} {satuan}".rstrip()
+        + f". Dikirim balik ke {ringkas_alamat(s.get('ship_to')) or 'pelanggan'}."), aktor=s["created_by"], waktu=s["created_at"])
+
+
 async def sesudah_kirim(shipment: Dict[str, Any], actor_name: str) -> None:
     """Langkah sesudah surat jalan terbit dan kunci tugas dilepas: tautan, status pesanan, jurnal, draf faktur, tagihan.
     Aman diulang. Surat jalan tetap `gl_status: pending` sampai jurnalnya, jadi yang terhenti di sini tampil di Posting

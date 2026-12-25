@@ -5,7 +5,7 @@ Status flow aligned with sales_orders for consistency.
 """
 import json
 import logging
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Union
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 from db import db
@@ -67,7 +67,7 @@ class SpecialOrderSpec(BaseModel):
     template_id: str = ""
     fabric_type: str = ""
     gramasi: Optional[float] = None
-    lebar: Optional[float] = None
+    lebar: Optional[Union[float, str]] = None
     color_id: str = ""
     color_targets: list[WarnaPesanan] = Field(default_factory=list)
     color_new_note: str = ""
@@ -87,7 +87,7 @@ class SpecialOrderItemIn(BaseModel):
     color_targets: list[WarnaPesanan] = Field(default_factory=list)
     fabric_type: str = ""   # G6-A — kain per barang; kosong = spesifikasi pesanan (data lama)
     gramasi: Optional[float] = Field(default=None, gt=0)
-    lebar: Optional[float] = Field(default=None, gt=0)
+    lebar: Optional[Union[float, str]] = None   # G3-C — boleh bersatuan ("150 cm"); diperiksa `special_order_items.lebar_pesanan`
     quantity: float = Field(..., gt=0)
     unit: str = "meter"
     target_price: float = Field(default=0, ge=0)
@@ -272,7 +272,8 @@ async def create_special_order(payload: SpecialOrderCreate, request: Request) ->
     spec = payload.spec.model_dump() if payload.spec else {}
     if spec:
         try:
-            spec.update(await so_items.rapikan_warna(spec, [] if items else req_types, "Spesifikasi"))
+            spec.update(await so_items.rapikan_warna(spec, [] if items else req_types, "Spesifikasi"),
+                        lebar=so_items.lebar_pesanan(spec.get("lebar"), "Spesifikasi"))
         except so_items.ItemError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -818,7 +819,47 @@ async def fulfillment_view(order_id: str, request: Request) -> Dict[str, Any]:
     out["can"] = {a: await ful._can(user, a) for a in ("choose_route", "override_default", "realize", "cancel")}  # noqa: SLF001
     out["can"]["release"] = await ful.can_release(user, od.get("entity_id", ""))
     out["can"]["create_pr"] = await has_permission(user, "purchase_requisition", "create")
+    out["can"]["makloon_route"] = await has_permission(user, "product_route", "update")
     return out
+
+
+async def _barang_pemenuhan(order_id: str, item_key: str, request: Request) -> tuple:
+    od = await _od_or_404(order_id, request)
+    from services import special_order_fulfillment as ful
+    try:
+        return od, ful._need(await ful.needs(od), item_key)  # noqa: SLF001
+    except ValueError as exc:
+        raise _ful_http(exc) from exc
+
+
+@router.get("/special-orders/{order_id}/fulfillment/{item_key}/makloon-route")
+async def fulfillment_makloon_route_draft(order_id: str, item_key: str, request: Request) -> Dict[str, Any]:
+    """G1-H — isian awal rute makloon untuk artikel yang belum punya, menurut pemenang sample barang ini."""
+    await require_permission(request, "product_route", "update")
+    od, n = await _barang_pemenuhan(order_id, item_key, request)
+    from services import special_order_makloon as mkl
+    try:
+        return await mkl.usulan(od, n)
+    except ValueError as exc:
+        raise _ful_http(exc) from exc
+
+
+@router.post("/special-orders/{order_id}/fulfillment/{item_key}/makloon-route")
+async def fulfillment_makloon_route(order_id: str, item_key: str, payload: Dict[str, Any], request: Request) -> Dict[str, Any]:
+    """G1-H — buat rute makloon artikel dari pesanannya, dengan aturan dan akses yang sama dengan Master Produk › Rute."""
+    user = await require_permission(request, "product_route", "update")
+    od, n = await _barang_pemenuhan(order_id, item_key, request)
+    from services import special_order_fulfillment as ful
+    from services import special_order_makloon as mkl
+    try:
+        doc = await mkl.buat_rute(od, n, payload or {}, user)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc).strip("'\"")) from exc
+    except ValueError as exc:
+        raise _ful_http(exc) from exc
+    await audit(user.get("name", ""), "create", "product_routes", doc["id"],
+                {"template_id": doc["template_id"], "name": doc["name"], "steps": len(doc["steps"]), "special_order": od.get("number", "")})
+    return {"route": doc, "fulfillment": await ful.progress(od)}
 
 
 @router.post("/special-orders/{order_id}/fulfillment/{item_key}/route")
