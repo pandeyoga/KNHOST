@@ -91,6 +91,7 @@ async def list_datasets(request: Request) -> Any:
 @router.get("/coverage")
 async def get_coverage(request: Request) -> Any:
     await require_permission(request, "data_export", "view")
+    await require_permission(request, "audit", "view")   # P1-E (S-8) — daftar isi seluruh penyimpanan = alat pengawas
     return await coverage(db)
 
 

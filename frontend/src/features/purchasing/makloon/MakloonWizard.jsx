@@ -41,6 +41,12 @@ const emptyStep = () => ({
   yield_factor: "", yield_override_reason: "", aux_fees: [],
 });
 
+/** Syarat simpan yang bisa langsung diisi di ringkasan → contoh isiannya. */
+const ISIAN_SYARAT = {
+  manual_material_reason: "mis. jumlah dari pengalaman mitra",
+  route_reason: "mis. pemasok kosong, produksi sendiri lebih murah",
+};
+
 export default function MakloonWizard({ selectedEntity, onClose, onSaved, onError,
                                        prefill = null, prContext = null }) {
   const [stage, setStage] = useState(1);
@@ -371,14 +377,17 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
       });
     return () => { live = false; };
   }, [stage]); // eslint-disable-line
-  const chainBlocks = !!chain && (chain.needs_permission || (chain.needs_reason && !(head.route_reason || "").trim()));
+  // P1-E (M-2) — semua isian yang masih diminta server, sekaligus di ringkasan. `ganjal` = belum terisi.
+  const syarat = chain?.syarat || [];
+  const ganjal = syarat.filter((x) => (x.kunci in ISIAN_SYARAT ? !(head[x.kunci] || "").trim() : true));
+  const chainBlocks = !!chain && (chain.needs_permission || (chain.needs_reason && !(head.route_reason || "").trim()) || ganjal.length > 0);
 
   const save = async () => {
     const msg = validateStage1() || validateStage2();
     if (msg) { setErr(msg); setStage(msg.startsWith("Langkah") ? 2 : 1); return; }
-    // G4-28 — server menolak qty bahan manual tanpa alasan; tunjukkan isiannya (langkah 1) sebelum menyimpan.
+    // G4-28 — server menolak qty bahan manual tanpa alasan (jalan mundur bila pratinjau syarat gagal dimuat).
     if (!steps.some((s) => s.recipe_id) && !(head.manual_material_reason || "").trim()) {
-      setErr("Belum ada resep/yield — isi alasan qty bahan manual di langkah Bahan & Gudang."); setStage(1); return;
+      setErr("Tulis dasar jumlah bahan yang diisi sendiri di langkah Bahan & Gudang."); setStage(1); return;
     }
     setSaving(true);
     setErr(""); setTanpaHpp(null);
@@ -419,7 +428,7 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
             </button>
           ) : (
             <button type="button" className="primary-button" onClick={save} disabled={saving || chainBlocks} data-testid="wizard-save"
-              title={chainBlocks ? (chain.needs_permission ? "Butuh izin menyimpang dari rute artikel" : "Tulis alasan menyimpang dari rute") : undefined}>
+              title={chainBlocks ? (chain.needs_permission ? "Butuh izin menyimpang dari rute artikel" : "Lengkapi isian yang diminta di atas") : undefined}>
               <Save size={13} /> {saving ? "Menyimpan…" : "Simpan Order Makloon"}
             </button>
           )}
@@ -540,7 +549,7 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
               </div>
             )}
             <div className="md:col-span-2">
-              <Field label="Alasan bila menyimpang dari rute utama (isi bila diminta)">
+              <Field label="Alasan memilih jalur makloon (diminta bila barang ini biasanya dibeli)">
                 <input data-testid="wizard-route-reason" className="field" value={head.route_reason}
                   onChange={(e) => setHead((p) => ({ ...p, route_reason: e.target.value }))}
                   placeholder="mis. supplier kosong, produksi sendiri lebih murah" />
@@ -567,6 +576,24 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
 
         {stage === 3 && (
           <div className="space-y-3" data-testid="wizard-summary">
+            {syarat.length > 0 && (
+              <div className="rounded-lg border border-kn-divider bg-kn-warning-soft p-3" data-testid="wizard-syarat">
+                <p className="text-fs-13 font-bold text-kn-text">{ganjal.length ? "Lengkapi dulu sebelum menyimpan" : "Isian yang diminta sudah lengkap"}</p>
+                <div className="mt-2 space-y-2">
+                  {syarat.map((x) => (x.kunci in ISIAN_SYARAT ? (
+                    <Field key={x.kunci} label={x.pesan}>
+                      <input data-testid={`wizard-syarat-${x.kunci}`} className="field" value={head[x.kunci] || ""} placeholder={ISIAN_SYARAT[x.kunci]}
+                        onChange={(e) => setHead((p) => ({ ...p, [x.kunci]: e.target.value }))} />
+                    </Field>
+                  ) : (
+                    <div key={x.kunci} className="flex flex-wrap items-center gap-2 text-fs-13" data-testid={`wizard-syarat-${x.kunci}`}>
+                      <span className="min-w-0 flex-1">{x.pesan}</span>
+                      {x.kunci === "purpose" && <button type="button" className="secondary-button" onClick={() => setStage(1)}>Isi peruntukan</button>}
+                    </div>
+                  )))}
+                </div>
+              </div>
+            )}
             <MakloonChainCheck chain={chain} reason={head.route_reason}
               onReason={(v) => setHead((p) => ({ ...p, route_reason: v }))} />
             {softWarnings.length > 0 && (
