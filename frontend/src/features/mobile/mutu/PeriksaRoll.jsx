@@ -10,7 +10,7 @@ import ErrorNotice from "../../../components/ErrorNotice";
 import { GradeLoadNote } from "../../../hooks/useGrades";
 import { apiErrorText } from "../../../utils/apiError";
 import { formatQty } from "../../../utils/formatters";
-import DuaHasil from "../../inspections/DuaHasil";
+import DuaHasil, { bawaKeLayar, useJeda } from "../../inspections/DuaHasil";
 import IkutTersimpan from "../../inspections/IkutTersimpan";
 import { KEADAAN as NAMA_KEADAAN, kalimatTahanan } from "../../inspections/isianHasil";
 import Qc2FateFields, { qc2Problem, useQc2Spk } from "../../inspections/Qc2FateFields";
@@ -78,12 +78,13 @@ export function CatatanIsian({ f, antre, doc, line, meta, kiriman, sibuk, onSimp
   return kabar || tahanan ? <>{kabar}{tahanan && <p className="notice-bar warning" data-testid="hp-periksa-tahanan"><span>{tahanan}</span></p>}</> : null;
 }
 
-/** Tombol simpan. Selama ada hasil lain yang belum dipilih, tombol ini hanya membawa ke pembandingnya: yang bisa menggantikan hasil
- *  itu cuma tombol di dalam pembanding, jadi ketukan yang sudah terlanjur jatuh di sini tidak menimpa apa pun. */
+/** Tombol simpan. Selama ada hasil lain yang belum dipilih, tombol ini hanya membawa ke pilihannya: yang bisa menggantikan hasil itu
+ *  cuma tombol di dalam pembanding, jadi ketukan yang sudah terlanjur jatuh di sini tidak menimpa apa pun. */
 export function BawahIsian({ f, tombol, sibuk, onSimpan, testId }) {
+  const siap = useJeda(f.lain?.at);
   return (
     <TombolBawah testId={`${testId}-bawah`}>
-      {f.lain ? <Button className="btn-touch btn-primary-cta" onClick={() => document.querySelector('[data-testid="hp-dua-hasil"]')?.scrollIntoView?.({ block: "start" })} testId="hp-periksa-lihat-beda">Bandingkan dan pilih hasilnya</Button>
+      {f.lain ? <Button className="btn-touch btn-primary-cta" disabled={!siap} onClick={() => bawaKeLayar(document.querySelector('[data-testid="hp-dua-hasil-pilihan"]'), true)} testId="hp-periksa-lihat-beda">Bandingkan dan pilih hasilnya</Button>
         : <Button jenis="utama" className="btn-touch btn-primary-cta" sibuk={sibuk} onClick={() => onSimpan()} testId={`${testId}-simpan`}>{tombol}</Button>}
     </TombolBawah>
   );

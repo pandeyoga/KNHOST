@@ -293,8 +293,9 @@ test("hasil sendiri menggantikan utuh: tidak ada catatan, putusan, yard per grad
 
 test("hasil lain masuk selagi layar tergulir: dibawa ke pembanding, tombol bawah tidak pernah berubah menjadi tombol timpa", async () => {
   await bukaRoll(); await klik("hp-periksa-grade-A"); const gulir = jest.fn(); Element.prototype.scrollIntoView = gulir;
-  budiMenyimpan(); await klik("hp-periksa-simpan"); expect(gulir).toHaveBeenCalled();
-  await klik("hp-periksa-lihat-beda"); await klik("hp-periksa-lihat-beda"); expect(kirim).toHaveLength(0);
+  budiMenyimpan(); await klik("hp-periksa-simpan"); expect(gulir).toHaveBeenCalledTimes(1);
+  await klik("hp-periksa-lihat-beda"); expect(gulir).toHaveBeenCalledTimes(1);   // ketukan kedua yang terlanjur jatuh tidak menggeser pembandingnya
+  await tunggu(650); await klik("hp-periksa-lihat-beda"); expect(gulir).toHaveBeenCalledTimes(2); expect(kirim).toHaveLength(0);
 });
 
 test("bentrok dengan hasil sendiri dari layar lain tidak menyebut nama petugas itu sebagai orang lain", async () => {
