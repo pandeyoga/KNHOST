@@ -123,14 +123,16 @@ class Server:
             time.sleep(0.02)
         raise SystemExit("server uji gagal menyala")
 
-    def __call__(self, m, p, body=None, u="admin", ent="ent_ksc", key="", tandai=False, params=None, h2=None):
+    def __call__(self, m, p, body=None, u="admin", ent="ent_ksc", key="", tandai=False, params=None, h2=None, berkas=None):
         h = {"Authorization": "Bearer " + tok(u), "X-Entity-Id": ent, **(h2 or {})}
         if key:
             h["Idempotency-Key"] = key
         if tandai:
             h["x-uji-mati"] = "1"
         try:
-            r = self.c.request(m, "/api" + p, json=body, headers=h, params=params)
+            # `berkas` = unggahan `{isian: (nama, isi, jenis)}`; `body` ikut sebagai isian formulirnya
+            isi = {"data": body, "files": berkas} if berkas else {"json": body}
+            r = self.c.request(m, "/api" + p, headers=h, params=params, **isi)
         except httpx.HTTPError as e:
             return 0, f"PUTUS {type(e).__name__}"
         try:

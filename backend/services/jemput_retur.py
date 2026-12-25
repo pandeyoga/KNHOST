@@ -6,22 +6,17 @@ beralasan. Catatan ini TIDAK mengubah stok dan tidak menerima barang: penerimaan
 
 G4-B — "dibawa" pada retur pemeriksaan dua tahap sekaligus menjadi catatan pemegang barangnya (`return_journey_service.scan`,
 dokumen = nomor perjalanan), jadi gudang, sales, dan linimasa returnya membaca kejadian yang sama. Retur alur lama tidak
-mengenal pemegang; posisinya dibaca dari `sales_returns.jemput` (`posisi_retur`).
+mengenal pemegang; posisinya dibaca dari `sales_returns.jemput` (`posisi_retur`). Catatan sopirnya sendiri: `jemput_niat`.
 """
 from __future__ import annotations
 
-import logging
-from typing import Any, Dict, List, Optional
-
-from fastapi import HTTPException
+from typing import Any, Dict, List
 
 from core_utils import now_iso
 from db import db
 from services import rencana_kirim as rk
 from services import return_qc2_flow as qflow
 from services import return_state as st
-
-logger = logging.getLogger(__name__)
 
 COLL = "sales_returns"
 STATUS = {"rencana": "Belum dijemput", "dibawa": "Sudah dibawa", "gagal": "Tidak terambil"}
@@ -80,77 +75,20 @@ async def susun(ids: List[str], perjalanan_id: str, semula: List[Dict[str, Any]]
     return out
 
 
-async def lengkapi(jemput: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Titik jemput + `posisi` barangnya sekarang, tanpa urusan uang: sopir tahu barang yang ia bawa sudah diterima gudang."""
+async def lengkapi(perjalanan: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Titik jemput tiap perjalanan + `posisi` barangnya sekarang (tanpa urusan uang) dan `di_truk` = jumlah roll yang masih dibawa truk
+    ITU: `gudang` harus diserahkan ke gudang, `toko` harus dikembalikan ke pelanggan."""
     from services import posisi_retur as pr
-    ids = [j["return_id"] for j in jemput]
+    ids = list({j["return_id"] for p in perjalanan for j in p.get("jemput") or []})
     docs = await db[COLL].find({"id": {"$in": ids}}, {"_id": 0}).to_list(len(ids)) if ids else []
-    per = {d["id"]: d["posisi"] for d in await pr.sisipkan(pr.JUAL, docs, tanpa_uang=True)}
-    return [{**j, "posisi": per.get(j["return_id"])} for j in jemput]
+    per = {d["id"]: d for d in await pr.sisipkan(pr.JUAL, docs, tanpa_uang=True)}
+
+    def isi(p: Dict[str, Any], j: Dict[str, Any]) -> Dict[str, Any]:
+        r = per.get(j["return_id"])
+        t = pr.di_truk(r, p) if r else {"gudang": 0, "toko": 0}
+        return {**j, "posisi": r["posisi"] if r else None, "di_truk": {k: t[k] for k in ("gudang", "toko")}}
+    return [{**p, "jemput": [isi(p, j) for j in p.get("jemput") or []]} for p in perjalanan]
 
 
 async def pesanan_dari(ids: List[str]) -> List[str]:
     return [x for x in await db[COLL].distinct("order_id", {"id": {"$in": [str(i) for i in ids if i] or ["__none__"]}}) if x]
-
-
-async def catat_hasil(p: Dict[str, Any], return_id: str, hasil: str, catatan: str, foto: Optional[Dict[str, Any]], actor: Dict[str, Any]) -> None:
-    """Sopir mencatat barang retur dibawa (foto wajib) atau tidak terambil (alasan wajib). Sekali saja per titik jemput."""
-    from input_rules import require_reason
-    from services import perjalanan_service as pj
-    if hasil not in ("dibawa", "gagal"):
-        raise rk.galat("HASIL_SALAH", "Pilih sudah dibawa atau tidak terambil.")
-    if p["status"] != "berangkat":
-        raise rk.galat("BELUM_BERANGKAT", "Perjalanan ini belum berangkat atau sudah selesai.", 409)
-    if hasil == "gagal":
-        catatan = require_reason(catatan, label="Alasan barang retur tidak terambil")
-    elif not foto:
-        raise rk.galat("FOTO_KOSONG", "Ambil foto barang yang dibawa dulu.")
-    kini = now_iso()
-    isi = {"status": hasil, "pada": kini, "oleh": actor.get("name", ""), "catatan": " ".join((catatan or "").split())[:300],
-           "foto_id": (foto or {}).get("id", "")}
-    res = await db.perjalanan_kirim.update_one(
-        {"id": p["id"], "status": "berangkat", "jemput": {"$elemMatch": {"return_id": return_id, "status": "rencana"}}},
-        {"$set": {**{f"jemput.$.{k}": v for k, v in isi.items()}, "updated_at": kini}, "$inc": {"versi": 1},
-         "$push": {"timeline": pj._acara(f"jemput_{hasil}", actor, isi["catatan"]), **({"photos": foto} if foto else {})}})
-    if not res.modified_count:
-        raise rk.galat("STATE_CHANGED", "Barang retur ini sudah dicatat. Muat ulang layarnya.", 409)
-    ret = await db[COLL].find_one_and_update({"id": return_id}, {"$set": {
-        "jemput": {**isi, "perjalanan_id": p["id"], "perjalanan": p["number"]}, "updated_at": kini}}, projection={"_id": 0}, return_document=True)
-    if ret and hasil == "dibawa":
-        await _catat_pemegang(ret, p, isi, actor)
-    elif ret:
-        await _kabari_gagal(ret, p, isi, actor)
-    await pj.selesai_di_jalan(p["id"])
-
-
-async def _catat_pemegang(ret: Dict[str, Any], p: Dict[str, Any], isi: Dict[str, Any], actor: Dict[str, Any]) -> None:
-    """Barangnya kini dibawa sopir. Gagal memindah pemegangnya tidak membatalkan catatan sopir: posisinya tetap terbaca dari
-    `jemput`, dan gudang tetap bisa memindai saat tiba."""
-    from services import kabar_retur
-    from services import return_journey_service as journey
-    pemegang = {"type": "armada", "name": p.get("driver_name") or isi["oleh"], "user_id": p.get("driver_user_id") or ""}
-    sisa = qflow.expected_rolls(ret) if qflow.is_qc2(ret) else []
-    lokasi = {r: ((ret.get("roll_locations") or {}).get(r) or {}).get("stage") for r in sisa}
-    tercatat = False
-    for tahap, dari in (("picked_up", None), ("handover", "with_holder")):
-        ids = [r for r in sisa if lokasi[r] == dari]
-        if not ids:
-            continue
-        try:
-            await journey.scan(ret["id"], tahap, ids, "", isi["oleh"], note=isi["catatan"], holder=pemegang, doc_ref=p["number"],
-                               sekarang=isi["pada"])
-            tercatat = True
-        except (ValueError, LookupError, journey.JourneyConflict, HTTPException) as exc:
-            logger.warning("[jemput] pemegang barang retur %s tidak tercatat: %s", ret.get("number"), exc)
-    if not tercatat:   # retur alur lama: tidak ada pindai pemegang, kabarnya tetap
-        await kabar_retur.pindai(ret, {"stage": "picked_up", "holder": pemegang, "doc_ref": p["number"], "by": isi["oleh"],
-                                       "roll_ids": [r for i in ret.get("items") or [] for r in i.get("roll_ids") or []]})
-
-
-async def _kabari_gagal(ret: Dict[str, Any], p: Dict[str, Any], isi: Dict[str, Any], actor: Dict[str, Any]) -> None:
-    from services import kabar_retur
-    from services.so_override_service import notify_sales
-    pesanan = await db.sales_orders.find_one({"id": ret.get("order_id") or "__none__"}, {"_id": 0})
-    if pesanan:
-        await notify_sales(pesanan, actor, f"Barang retur {ret.get('number', '')} tidak terambil", f"{ret.get('customer_name', '')}: {isi['catatan']}.")
-    await kabar_retur.perlu_dijemput(ret, actor, ulang=p["number"])

@@ -27,7 +27,7 @@ from services import return_state as st
 from services import return_operator_view as opv   # F-11-layar — Gudang/QC membuka retur tanpa uang
 from services import return_qc2_flow as qflow   # RQC — retur qc2 menolak langkah alur lama (spec §11 M3)
 from services.posisi_retur import JUAL, sisipkan as sisipkan_posisi   # G4-B — barangnya sekarang di mana
-from services.posisi_retur_saring import saringan as saringan_posisi
+from services import posisi_retur_saring as saring_posisi
 from pagination import is_paged, get_page_params, build_search, merge_query, fetch_page, envelope, parse_sort
 logger = logging.getLogger(__name__)
 
@@ -76,7 +76,8 @@ async def list_returns(
     if return_type: q["return_type"] = return_type
     q = await cakupan_daftar("sales_returns", q, ctx, entity_id)
     q = line_scope.narrow(q, user, line, field=line_scope.LINES_FIELD)   # FASE L
-    q = merge_query(await _own_returns(q, user, mine), saringan_posisi(JUAL, posisi))   # G4-B
+    dasar = await _own_returns(q, user, mine)
+    q = merge_query(dasar, saring_posisi.saringan(JUAL, posisi))   # G4-B
 
     async def _clean(docs):
         from services.return_compensation_service import sisipkan_perkiraan_nilai
@@ -89,9 +90,11 @@ async def list_returns(
     if is_paged(request):
         page, page_size, qs, sort_raw = get_page_params(request)
         if qs:
-            q = merge_query(q, build_search(qs, ["number", "customer_name", "order_number"]))
+            dasar = merge_query(dasar, cari := build_search(qs, ["number", "customer_name", "order_number"]))
+            q = merge_query(q, cari)
         sort_field, sort_dir = parse_sort(sort_raw, RETURN_SORT_FIELDS)   # N2-a — `sort` dibaca (dulu dibuang)
-        items, total = await fetch_page(db.sales_returns, q, page, page_size, sort_field=sort_field, sort_dir=sort_dir)
+        items, total = await fetch_page(db.sales_returns, q, page, page_size, sort_field=sort_field, sort_dir=sort_dir,
+                                        total=await saring_posisi.jumlah(JUAL, db.sales_returns, dasar, posisi) if posisi else None)
         return envelope(await _clean(items), total, page, page_size)
 
     sort_field, sort_dir = parse_sort(request.query_params.get("sort") or "", RETURN_SORT_FIELDS)
@@ -122,12 +125,10 @@ async def sales_return_status_counts(request: Request,
         base.update(opv.list_filter(""))   # F-11-layar — sama dengan daftar operator (RQC-T10: + qc2 per tahap barang)
     base = await cakupan_daftar("sales_returns", base, ctx, entity_id)
     base = line_scope.narrow(base, user, line, field=line_scope.LINES_FIELD)
-    base = merge_query(await _own_returns(base, user, mine), saringan_posisi(JUAL, posisi))
+    base = await _own_returns(base, user, mine)
     if q:
         base = merge_query(base, build_search(q, ["number", "customer_name", "order_number"]))
-    pipeline = [{"$match": base}, {"$group": {"_id": "$status", "n": {"$sum": 1}}}]
-    agg = await db.sales_returns.aggregate(pipeline).to_list(100)
-    counts: Dict[str, int] = {row["_id"]: int(row["n"]) for row in agg if row.get("_id")}
+    counts: Dict[str, int] = {k: n for k, n in (await saring_posisi.per_status(JUAL, db.sales_returns, base, posisi)).items() if k}
     counts["all"] = sum(counts.values())
     return counts
 
@@ -999,6 +1000,8 @@ async def reverse_return_settlement(
             return_id, user.get("name", user.get("email", "")), reason=payload.notes)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    from services import jemput_niat
+    await jemput_niat.lepas_jadwal(return_id, user)   # G4-B — yang masih terjadwal dijemput keluar dari perjalanannya
     await audit(user.get("name", ""), "sales_return_reversed", "sales_return", return_id,
                 {"reason": payload.notes,
                  "reversal_jes": (doc.get("_reversal_summary") or {}).get("reversal_jes", 0)})
@@ -1193,19 +1196,18 @@ async def reject_return(
         raise HTTPException(status_code=404, detail="Return tidak ditemukan")
     existing.pop("_id", None)
     await owner_scope.pagari(existing, "sales_returns", ctx)
-    from services import return_logistics_service as _rl  # GL-01 — jurnal ongkir dibalik saat retur ditolak
-    async with _rl.pegang(existing, "menolak retur"):   # G4-B — ongkir yang sedang disimpan tidak tertinggal di retur yang ditolak
-        try:
+    from services import ongkir_retur_niat as _ongkir  # GL-01 — jurnal ongkir dibalik saat retur ditolak (G4-B: tahan mati)
+    try:
+        async with _ongkir.penolakan(existing, f"Retur {existing.get('number', '')} ditolak", user):
             doc = await return_service.reject_return(
                 return_id=return_id,
                 rejected_by=user.get("name", user.get("email", "")),
                 reason=payload.notes,
             )
-        except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e))
-        await audit(user.get("name", ""), "sales_return_rejected", "sales_return", return_id,
-                    {"reason": payload.notes})
-        await _rl.reverse_all(existing, f"Retur {existing.get('number', '')} ditolak", user)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    await audit(user.get("name", ""), "sales_return_rejected", "sales_return", return_id,
+                {"reason": payload.notes})
     return doc
 
 
