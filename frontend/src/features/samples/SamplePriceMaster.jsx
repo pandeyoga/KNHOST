@@ -12,13 +12,18 @@ import PaginationBar from "../../components/PaginationBar";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import SearchInput from "../../components/SearchInput";
 import useDaftarLokal from "../../hooks/useDaftarLokal";
+import useSimpanUsang from "../../hooks/useSimpanUsang";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency } from "../../utils/formatters";
 import { notifySuccess } from "../../utils/feedback";
+import { BELUM_BERUBAH } from "../../utils/simpanUsang";
 import { Field } from "../rnd/RndField";
 
 const KOLOM_UNDUH = [{ key: "template_name", header: "Induk produk" }, { key: "unit", header: "Satuan" },
   { key: "list_price", header: "Harga daftar", type: "money" }, { key: "price_per_unit", header: "Harga sample", type: "money" }];
+
+const isiDari = (r) => ({ price_per_unit: String(r.price_per_unit || "") });
+const badan = (f) => ({ price_per_unit: parseFloat(f.price_per_unit) || 0 });
 
 export default function SamplePriceMaster({ canEdit, saringan = null }) {
   const [rows, setRows] = useState([]);
@@ -34,12 +39,15 @@ export default function SamplePriceMaster({ canEdit, saringan = null }) {
   }, []);
   useEffect(() => { load(); }, [load]);
   const d = useDaftarLokal(rows, ["template_name", "unit"]);
+  const usang = useSimpanUsang(ubah?.row || null, { isiDari, badan, terapkan: (p) => setUbah((u) => ({ ...u, harga: p.price_per_unit })) });   // P1-C
   const save = async () => {
-    setBusy(true); setGagal("");
+    const { isi, dilihat, ada } = usang.susun({ price_per_unit: ubah.harga });
+    if (!ada) { setGagal(BELUM_BERUBAH); return; }
+    setBusy(true); setGagal(""); usang.lupakan();
     try {
-      await axios.put(`${API}/sample-prices/${ubah.row.template_id}`, { price_per_unit: parseFloat(ubah.harga) || 0 });
+      await axios.put(`${API}/sample-prices/${ubah.row.template_id}`, { ...isi, dilihat });
       notifySuccess(`Harga sample ${ubah.row.template_name} tersimpan.`); setUbah(null); load();
-    } catch (e) { setGagal(apiErrorText(e, "Gagal menyimpan harga sample.")); } finally { setBusy(false); }
+    } catch (e) { if (!usang.tangkap(e)) setGagal(apiErrorText(e, "Gagal menyimpan harga sample.")); } finally { setBusy(false); }
   };
   return (
     <>
@@ -62,7 +70,7 @@ export default function SamplePriceMaster({ canEdit, saringan = null }) {
       </div>
       {ubah && (
         <FormModal open onClose={() => setUbah(null)} title="Ubah harga sample" subtitle={ubah.row.template_name} size="sm" testId="sample-price-form"
-          onSubmit={save} submitTestId={`sample-price-save-${ubah.row.template_id}`} busy={busy} error={gagal}>
+          onSubmit={save} submitTestId={`sample-price-save-${ubah.row.template_id}`} busy={busy} error={gagal} usang={usang}>
           <Field label={`Harga sample per ${ubah.row.unit}`}>
             <MoneyInput value={ubah.harga} onChange={(v) => setUbah((u) => ({ ...u, harga: v }))} testId={`sample-price-input-${ubah.row.template_id}`} autoFocus />
           </Field>

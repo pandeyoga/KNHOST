@@ -171,3 +171,20 @@ async def test_gudang_tanpa_izin_data_pribadi_tidak_melihat_nilainya_di_penolaka
     r = await klien.patch("/api/hr/employees/emp_u", headers=lain, json={"data": {"phone": "0899", "bank_acc_no": None}, "dilihat": {"phone": "0811", "bank_acc_no": None}})
     assert r.status_code == 200 and "777" not in r.text, r.text[:300]
     assert (await db.hr_employees.find_one({"id": "emp_u"}))["bank_acc_no"] == "777"
+
+
+async def test_harga_sample_satu_isian(klien, db, dua):
+    """Harga sample per induk artikel: satu isian, ditulis dengan PUT."""
+    await db.sample_price_master.delete_many({"template_id": "ptpl_u"})
+
+    async def simpan(siapa, harga, dilihat):
+        badan = {"price_per_unit": harga, **({"dilihat": {"price_per_unit": dilihat}} if dilihat is not None else {})}
+        return await klien.put("/api/sample-prices/ptpl_u", headers=dua[siapa], json=badan)
+    assert (await simpan("a", 5_000, None)).status_code == 409, "layar lama tidak mengubah harga"
+    assert (await simpan("a", 5_000, 0)).status_code == 200
+    r = await simpan("b", 6_000, 0)
+    assert r.status_code == 409 and "Harga sample sudah diubah Budi Satu" in r.json()["detail"]["message"], r.text[:300]
+    assert (await simpan("b", 6_000, 5_000)).status_code == 200
+    hasil = await asyncio.gather(simpan("a", 7_000, 6_000), simpan("b", 8_000, 6_000))
+    assert sorted(r.status_code for r in hasil) == [200, 409], [r.text[:200] for r in hasil]
+    assert await db.sample_price_master.count_documents({"template_id": "ptpl_u"}) == 1

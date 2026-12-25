@@ -51,7 +51,7 @@ LABEL: Dict[str, str] = {
     "default_expense_account_code": "Akun beban", "product_id": "Barang", "supplier_id": "Pemasok", "supplier_sku": "Kode dari pemasok",
     "supplier_item_name": "Nama dari pemasok", "supplier_color": "Warna dari pemasok", "supplier_color_code": "Kode warna dari pemasok",
     "internal_color_code": "Kode warna kita", "supplier_uom": "Satuan pemasok", "conv_factor": "Isi satuan", "last_price": "Harga terakhir",
-    "moq": "Pesanan paling sedikit", "expected_grade": "Grade yang dijanjikan", "barcode": "Barcode", "note": "Catatan",
+    "moq": "Pesanan paling sedikit", "expected_grade": "Grade yang dijanjikan", "barcode": "Barcode", "note": "Catatan", "price_per_unit": "Harga sample",
 }
 #: Pengganti nilai "••••" di dalam `dilihat` (`frontend/src/utils/simpanUsang.js`): bagian itu tidak tampil bagi penyimpannya, jadi tidak
 #: dibandingkan.
