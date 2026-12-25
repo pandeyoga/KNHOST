@@ -274,3 +274,6 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
 - **INV-KUNCI-LANJUT-01 — setiap kunci aksi punya pelanjut atau dilepas sendiri** (G7-T3). Aksi baru yang berkunci didaftarkan di
   `PELANJUT_KUNCI` (dilanjutkan) atau `LEPAS_OTOMATIS` (belum mengubah apa pun) di `services/niat.py`. Uji: `scripts/uji_mati/uang_keluar.py`,
   `tests_mem/test_GB_G7-T3_*`.
+- **INV-HARGA-RETUR-01 — retur, perkiraannya, dan pesanan penggantinya membaca satu harga yang berlaku** (G6-C putaran 4): pintu
+  `services/harga_berlaku.py`; uang muka dan piutang pesanan diseimbangkan satu pintu `gl_service.seimbangkan_uang_muka`. Barang yang sama
+  tidak pernah ditagih dua kali. Uji: `tests_mem/test_GB_G6-C_*`.

@@ -245,6 +245,7 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 25 Des: izin kredit diputuskan sekali, dari Meja Kredit atau dari pesanan, dengan aturan jenjang dan dua orang yang sama. Pembayaran sample yang ditolak bisa diajukan lagi (G2-C putaran 3).
 - 25 Des: aksi uang yang terputus karena server mati dilanjutkan sendiri sesudah 10 menit; bila ditolak aturan, menunggu orang. Bila saldo rekening dan buku besar berbeda, buku besar yang dianggap benar; selisih lama tidak ditebak dan dicek Finance (G7-T3).
 - 25 Des: stok yang bebas selalu untuk pesanan Pending tertua. Memberikannya ke pesanan lain lewat "Lepas Reservasi Sebagian" dengan menyebut pesanan tujuannya; sales yang terlewati dikabari (G5-B putaran 6).
+- 25 Des: harga pesanan pengganti retur = yang terendah antara nilai yang dikreditkan dan harga yang berlaku; pajaknya ikut pesanan asal. Retur yang sudah punya pesanan pengganti tidak bisa dibalik sebelum penggantinya dibatalkan. Nasib roll retur yang ditahan menunggu tahanannya lepas (G6-C putaran 4).
 
 ## Temuan di luar unit
 

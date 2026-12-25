@@ -32,7 +32,7 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G5-D | 5 | Siap data besar | tergabung | [hasil](hasil/G5-D.md) |
 | G6-A | 6 | Pesanan khusus: form pendek, warna bebas, perkiraan selesai | tergabung | [hasil](hasil/G6-A.md) |
 | G6-B | 6 | Koreksi pesanan satu pintu | diperbaiki sesudah ditinjau | [hasil](hasil/G6-B.md) |
-| G6-C | 6 | Retur ringkas satu alur | diperbaiki sesudah ditinjau | [hasil](hasil/G6-C.md) |
+| G6-C | 6 | Retur ringkas satu alur | tergabung | [hasil](hasil/G6-C.md) |
 | G6-D | 6 | Kunjungan dan prospek | tergabung | [hasil](hasil/G6-D.md) |
 | G7-T | 7 | Tahan mati di tengah transaksi | diperbaiki sesudah ditinjau | [hasil](hasil/G7-T.md) |
 | G7-T2 | 7 | Lanjutan tahan mati: stok, gudang, dan pesanan | jalan |  |
