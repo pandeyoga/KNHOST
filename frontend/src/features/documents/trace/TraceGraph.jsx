@@ -14,6 +14,7 @@ import { API } from "../../../services/apiClient";
 import { ranahDokumen } from "../../../utils/statusVocab";
 import { formatCurrency } from "../../../utils/formatters";
 import { sourceLabel } from "../../finance/glSourceLabels";
+import { renderErrorText } from "../docTypesAccess";
 import { HIDDEN_AMOUNT, HIDDEN_AMOUNT_HINT, canOpenNode, hasAmount, isAmountHidden, nomorDok, relTone, shortDate } from "./traceApi";
 
 // Catatan relasi jurnal datang sebagai kode (`shipment_revenue`) → label buku besar; teks bebas tetap apa adanya.
@@ -25,8 +26,14 @@ const pdfUrl = (node) => `${API}/pdf/render/${node.pdf_doc_type}/${node.doc_id}?
 function BarisDokumen({ node, isAnchor, onAnchor, onOpen }) {
   const [view, setView] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [galat, setGalat] = useState("");
   const fname = `${node.pdf_doc_type}-${node.number || node.doc_id}.pdf`.replace(/[/]/g, "-");
-  const download = async () => { setBusy(true); try { await downloadFile(`${pdfUrl(node)}&download=true`, fname); } catch { /* galat unduhan tampil di pemberitahuan umum */ } finally { setBusy(false); } };
+  const download = async () => {
+    setBusy(true); setGalat("");
+    try { await downloadFile(`${pdfUrl(node)}&download=true`, fname); }
+    catch (e) { setGalat(await renderErrorText(e, "Gagal mengunduh PDF.")); }
+    finally { setBusy(false); }
+  };
   // PK-17 (K-18) — nominal disembunyikan server: tertulis "Nilai disembunyikan", tombol buka & cetak mati.
   const hidden = isAmountHidden(node);
   const openable = canOpenNode(node);
@@ -48,6 +55,7 @@ function BarisDokumen({ node, isAnchor, onAnchor, onOpen }) {
           // G1-fix (Z-I2) — server mematikan cetak dokumen ini untuk pembaca tanpa izin cetak jenisnya.
           ? <p className="text-fs-12 text-kn-text-2" data-testid={`trace-pdf-noaccess-${node.doc_id}`}>Tanpa akses cetak</p>
           : <p className="text-fs-12 text-kn-text-2" data-testid={`trace-pdf-none-${node.doc_id}`}>Belum bisa dicetak</p>)}
+        {galat && <p role="alert" className="text-fs-12 text-kn-danger" data-testid={`trace-pdf-galat-${node.doc_id}`}>{galat}</p>}
       </div>
       <EntityBadge entityId={node.entity_id} />
       <div className="ml-auto text-right text-fs-13 tabular-nums">
