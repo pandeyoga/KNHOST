@@ -210,6 +210,32 @@ async def credit_total(order_id: str, exclude_id: str = "") -> float:
     return round(total, 2)
 
 
+#: hasil retur per roll yang barangnya keluar dari pelanggan; diskon di tempat dan klaim yang ditolak: barangnya tetap di pelanggan
+HASIL_KEMBALI = ("refund", "store_credit", "exchange", "cutloss")
+
+
+def _barang_kembali(note: Dict[str, Any], baris: Dict[str, Any]) -> bool:
+    if baris.get("outcome"):
+        return baris["outcome"] in HASIL_KEMBALI
+    # nota retur gaya lama: satu hasil untuk semua barisnya; kompensasi (`nego`) hanya mengeluarkan potongan cacatnya
+    kompensasi = "nego" in (note.get("outcome"), note.get("settlement"))
+    return not kompensasi or str(baris.get("reason") or "").startswith("Cutloss")
+
+
+async def barang_diretur(order_id: str) -> List[Dict[str, Any]]:
+    """G6-B putaran 4 — barang pesanan ini yang uang returnya SUDAH dihitung, dari baris nota returnya sendiri (yang juga dipakai
+    `return_service._cn_figures` untuk mengurangi baris pesanan): {credit_note_id, credit_note_number, product_id, roll_id, qty}, qty dalam
+    satuan dasar, urut terbit. Satu-satunya pembaca; retur yang uangnya belum diproses belum termasuk (masih ditagih penuh)."""
+    out = []
+    async for cn in db.credit_notes.find({"order_id": order_id, "status": {"$ne": "void"}}, {"_id": 0}).sort([("created_at", 1), ("id", 1)]):
+        if note_kind(cn) != "credit_note" or note_source(cn) not in SUMBER_RETUR:
+            continue
+        out += [{"credit_note_id": cn["id"], "credit_note_number": cn.get("number", ""), "product_id": ln.get("product_id") or "",
+                 "roll_id": ln.get("roll_id") or "", "qty": float(ln.get("quantity") or 0)}
+                for ln in cn.get("lines") or [] if float(ln.get("quantity") or 0) > 0 and _barang_kembali(cn, ln)]
+    return out
+
+
 async def assert_cap(order: Dict[str, Any], new_gross: float, exclude_id: str = "") -> None:
     """Σ nota kredit tidak-`void` pesanan + `new_gross` ≤ nilai tagihan + 0,01; selain itu `CreditNoteError` (409)."""
     fresh = await db.sales_orders.find_one({"id": order["id"]}, {"_id": 0}) or order
@@ -239,17 +265,20 @@ async def shipped_share(order: Dict[str, Any]) -> float:
 
 
 async def recognition_split(order: Dict[str, Any], net: float, ppn: float, sign: int, *,
-                            reduces_effective: bool = True) -> Dict[str, Any]:
+                            reduces_effective: bool = True, porsi_nota: Optional[float] = None) -> Dict[str, Any]:
     """Bagian nota yang dijurnal SEKARANG dan yang DITANGGUHKAN (diakui surat jalan berikutnya lewat nilai efektif).
 
     Nota kredit (`sign` < 0): `sekarang_net = max(0, pendapatan_diakui − porsi_terkirim × net_efektif_baru)`, paling
     besar `net`; `net_efektif_baru` = nilai efektif bersih pesanan sesudah nota ini (`reduces_effective=False` untuk
     nota batal item: total pesanannya sudah turun saat batal). Nota debit (`sign` > 0): `sekarang_net = porsi_terkirim
-    × net`. PPN sebanding; sisanya `deferred_*`."""
+    × net`. PPN sebanding; sisanya `deferred_*`. `porsi_nota` (G6-B putaran 4) = bagian nota ini yang barangnya sudah terkirim,
+    diisi bila koreksinya melewati barang yang sudah diretur: porsi pesanan tidak lagi sama dengan porsi notanya."""
     from services import gl_service as gl
     net, ppn = round(float(net or 0), 2), round(float(ppn or 0), 2)
     porsi = await shipped_share(order)
-    if sign < 0:
+    if porsi_nota is not None:
+        now_net = round(porsi_nota * net, 2)
+    elif sign < 0:
         eff = await gl.order_effective_totals(order)
         new_net = round(eff["net"] - (net if reduces_effective else 0.0), 2)
         recognized = (await gl.order_revenue_recognized(order.get("id", "")))["revenue"]
@@ -290,7 +319,7 @@ def _bagi_koreksi(part: float, dibalik: float, alokasi: float, porsi: float) -> 
 
 
 async def plan_for(*, kind: str, source: str, order: Dict[str, Any], net: float, ppn: float,
-                   open_cap: Optional[float] = None) -> Dict[str, Any]:
+                   open_cap: Optional[float] = None, porsi_nota: Optional[float] = None) -> Dict[str, Any]:
     """Rencana efek nota amandemen / batal item / nota debit (tanpa menulis apa pun). Nota retur memakai rencana
     pembuatnya sendiri (`allocation_amount`) dan jurnal retur yang tidak berubah. `open_cap` = batas tambahan bagian
     piutang (nota batal item: sisa tagihan SEBELUM batal, `open_before` — perilaku lama dipertahankan)."""
@@ -302,7 +331,7 @@ async def plan_for(*, kind: str, source: str, order: Dict[str, Any], net: float,
         return {"revenue_added_net": net, "revenue_added_ppn": ppn, "deferred_net": 0.0, "deferred_ppn": 0.0, "shipped_share": 1.0,
                 "billing_status": "pending"}
     if kind == "debit_note":
-        sp = await recognition_split(order, net, ppn, +1)
+        sp = await recognition_split(order, net, ppn, +1, porsi_nota=porsi_nota)
         return {"revenue_added_net": sp["sekarang_net"], "revenue_added_ppn": sp["sekarang_ppn"],
                 "deferred_net": sp["deferred_net"], "deferred_ppn": sp["deferred_ppn"],
                 "shipped_share": sp["porsi_terkirim"], "billing_status": "pending"}
@@ -312,7 +341,7 @@ async def plan_for(*, kind: str, source: str, order: Dict[str, Any], net: float,
     net_p = round(net * frac, 2)
     ppn_p = round(part - net_p, 2)
     reduces = source in EFFECTIVE_SOURCES
-    sp = await recognition_split(order, net_p, ppn_p, -1, reduces_effective=reduces)
+    sp = await recognition_split(order, net_p, ppn_p, -1, reduces_effective=reduces, porsi_nota=porsi_nota)
     reversed_gross = round(sp["sekarang_net"] + sp["sekarang_ppn"], 2)
     alloc_total = 0.0
     if source == "amendment":
@@ -381,7 +410,7 @@ async def issue(*, kind: str, source: str, order: Dict[str, Any], number: str, n
         if source in SUMBER_DOKUMEN:
             plan = {"deferred_net": net, "deferred_ppn": ppn, "billing_status": "in_order", "open_amount": 0.0}
         elif status == "issued" and (kind == "debit_note" or source in ("amendment", "od_item_cancel")):
-            plan = await plan_for(kind=kind, source=source, order=fresh, net=net, ppn=ppn)
+            plan = await plan_for(kind=kind, source=source, order=fresh, net=net, ppn=ppn, porsi_nota=(extra or {}).get("porsi_diakui"))
         now = now_iso()
         doc: Dict[str, Any] = {k: v for k, v in (extra or {}).items() if k not in _FIELD_INTI}
         doc.update({k: v for k, v in (refs or {}).items() if k not in _FIELD_INTI})
@@ -440,6 +469,31 @@ async def _tandai(note_id: str, step: str, value: str, extra: Optional[Dict[str,
                              {"$set": {f"effects.{step}": value, **(extra or {}), "updated_at": now_iso()}})
 
 
+def _nilai_koreksi(note: Dict[str, Any]) -> float:
+    """Nilai nota koreksi yang harus diterima pelanggan (sesudah menutup nota debit lama yang belum ditagih)."""
+    return round(float(note.get("gross_amount") or 0) - float(note.get("debit_note_offset") or 0), 2)
+
+
+async def _rencana_terkini(note: Dict[str, Any], order: Dict[str, Any]) -> Dict[str, Any]:
+    """G6-B — pembagian nota koreksi direncanakan saat notanya dicatat. Bila servernya mati sebelum potongannya jadi dan uangnya
+    berubah di sela itu (pelanggan membayar, uang masuk dibatalkan), sisa tagihannya bukan yang direncanakan: pembagiannya
+    dihitung ulang selama belum satu pun jalan, supaya uang yang masuk di sela itu tidak tertinggal di pesanan yang selesai."""
+    if note_source(note) != "amendment" or note_kind(note) != "credit_note" or _effects_of(note)["store_credit"] != "pending" \
+            or any(p.get("receipt_id") == note["id"] for p in order.get("payments") or []):
+        return note
+    part = _nilai_koreksi(note)
+    alokasi = round(min(part, outstanding(order)), 2)
+    if abs(alokasi - float(note.get("allocation_amount") or 0)) <= EPS:
+        return note
+    dibalik = round(float(note.get("revenue_reversed_net") or 0) + float(note.get("revenue_reversed_ppn") or 0), 2)
+    bagi = _bagi_koreksi(part, dibalik, alokasi, float(note.get("shipped_share") or 0))
+    await pintu_status.tulis(
+        "credit_notes", {"id": note["id"], "effects.allocation": {"$ne": "done"}, "effects.store_credit": {"$ne": "done"}},
+        {"$set": {**bagi, "store_credit_amount": bagi["store_credit_part"], "allocation_amount": alokasi,
+                  "allocation_deferred": round(alokasi - min(bagi["ar_part"], alokasi), 2), "updated_at": now_iso()}})
+    return await _nota(note["id"])
+
+
 async def _alokasi(note: Dict[str, Any], order: Dict[str, Any], actor: Any) -> Tuple[str, Dict[str, Any]]:
     """→ (penanda, field tambahan). Nota kredit: baris `payments[]`; nota debit: baris tagihan tambahan.
     Nota retur (`SUMBER_RETUR`) yang rencananya melebihi sisa tagihan → `SisaTagihanBerubah`: jurnal dan refund retur
@@ -496,7 +550,9 @@ async def _alokasi(note: Dict[str, Any], order: Dict[str, Any], actor: Any) -> T
                 raise SisaTagihanBerubah(note, kini, amount, outstanding(kini)) from exc
             raise
         applied = round(applied + amount, 2)
-    return ("done" if applied > EPS else "skipped"), {"ar_applied": applied}
+    lebih = {} if src != "amendment" else {   # G6-B — sisa tagihan menyusut sesudah potongan pertama tercatat
+        "excess_payment": round(max(0.0, _nilai_koreksi(note) - applied - float(note.get("store_credit_part") or 0)), 2)}
+    return ("done" if applied > EPS else "skipped"), {"ar_applied": applied, **lebih}
 
 
 async def ubah_potongan_retur(note_id: str, potong: float, extra: Dict[str, Any]) -> Dict[str, Any]:
@@ -655,6 +711,7 @@ async def _tuntaskan(note_id: str, actor: Any, raise_on_fail: bool) -> Dict[str,
         return normalize(await _nota(note_id))
     order = await _pesanan(note["order_id"])
     if eff["allocation"] == "pending":
+        note = await _rencana_terkini(note, order)
         mark, extra = await _alokasi(note, order, actor)
         await _tandai(note_id, "allocation", mark, extra)
         note = await _nota(note_id)

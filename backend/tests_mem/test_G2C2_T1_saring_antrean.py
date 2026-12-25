@@ -47,7 +47,8 @@ async def test_setiap_antrean_pembangun_punya_baris_tabel():
     from services import work_desk_service as wds
     # G3-A — antrean opname kas (`opname_kas_queue`) dan makloon (`makloon_queues`) dibangun SATU fungsi bersama dengan
     # Meja Keuangan / Meja MD; sumber `kas` & `makloon` Meja Saya memakainya.
-    fin = _queue_ids_in(wds.finance_desk) | _queue_ids_in(wds.opname_kas_queue)
+    # G5-D — Meja Keuangan dirakit dari bagian-bagian `_keu_*` yang dibaca bersamaan.
+    fin = set().union(*(_queue_ids_in(f) for n, f in vars(wds).items() if n.startswith("_keu_"))) | _queue_ids_in(wds.opname_kas_queue)
     sa = _queue_ids_in(wds.sales_admin_desk)
     me = set()
     for fn in (rds._turn_queue, rds.manager_queues, rds.sales_queues, rds.warehouse_queues, rds.return_receipt_qc_queue,

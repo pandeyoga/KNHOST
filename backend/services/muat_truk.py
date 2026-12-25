@@ -117,6 +117,30 @@ async def gudang_muatan(muatan: Iterable[Dict[str, Any]]) -> List[str]:
     return sorted(out)
 
 
+async def gudang_asal(ps: Iterable[Dict[str, Any]]) -> Dict[str, str]:
+    """{perjalanan: gudang asal}: yang tersimpan, atau gudang surat jalan pertamanya yang masih berlaku. Yang belum punya surat jalan
+    tidak disebut. Kiriman ulang memakai surat jalan truk yang gagal."""
+    from services.shipment_load_service import INACTIVE
+    ps = list(ps)
+    out = {p["id"]: p["warehouse_id"] for p in ps if p.get("warehouse_id")}
+    kosong = {p["id"]: {d for m in p.get("muatan") or [] for d in m.get("kirim_ulang") or []} for p in ps if p["id"] not in out}
+    if not kosong:
+        return out
+    bawa: Dict[str, set] = {pid: set() for pid in kosong}
+    async for d in db.logistics_deliveries.find({"$or": [{"perjalanan_id": {"$in": list(kosong)}}, {"id": {"$in": sorted(set().union(*kosong.values()))}}]},
+                                                {"_id": 0, "id": 1, "perjalanan_id": 1, "shipment_ids": 1}):
+        for pid, ulang in kosong.items():
+            if d.get("perjalanan_id") == pid or d["id"] in ulang:
+                bawa[pid] |= set(d.get("shipment_ids") or [])
+    async for s in db.shipments.find({"$or": [{"perjalanan_id": {"$in": list(kosong)}}, {"id": {"$in": sorted(set().union(*bawa.values()))}}],
+                                      "status": {"$nin": list(INACTIVE)}, "warehouse_id": {"$nin": [None, ""]}},
+                                     {"_id": 0, "id": 1, "perjalanan_id": 1, "warehouse_id": 1}).sort([("created_at", 1), ("id", 1)]):
+        for pid, ids in bawa.items():
+            if pid not in out and (s.get("perjalanan_id") == pid or s["id"] in ids):
+                out[pid] = s["warehouse_id"]
+    return out
+
+
 # ── hasil tiap kiriman di perjalanan ini ────────────────────────────────────────────────────────────────────────────
 def hasil(m: Dict[str, Any], kirim: List[Dict[str, Any]]) -> Optional[Dict[str, str]]:
     """Yang terjadi pada kiriman ini DI TRUK INI: truk lain yang kemudian mengantarnya tidak mengubah riwayatnya."""
