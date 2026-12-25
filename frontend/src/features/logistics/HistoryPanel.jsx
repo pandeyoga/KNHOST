@@ -50,7 +50,7 @@ export default function HistoryPanel({ params, onOpen, refreshKey, status, dateF
         <Stat id="delivered" label="Terkirim / selesai" v={st.delivered} tone="#1A7A3A" />
         <Stat id="failed" label="Gagal kirim" v={st.failed} tone={st.failed ? "#C62828" : undefined} />
         <Stat id="lead" label="Rata-rata hari kirim" v={st.avg_lead_days == null ? "—" : st.avg_lead_days} />
-        <Stat id="cost" label="Biaya ekspedisi" v={formatCurrency(st.shipping_cost_total || 0)} small />
+        {st.shipping_cost_total != null && <Stat id="cost" label="Biaya ekspedisi" v={formatCurrency(st.shipping_cost_total)} small />}
       </div>
       <section className="section-card !p-3">
         {controlled ? (

@@ -109,8 +109,9 @@ export default function ManagerEscalationDashboard({ user }) {
 
   const handleReopen = async (task) => {
     try {
-      await axios.post(`${API}/outbound/tasks/${task.id}/reopen-escalation`);
-      notifySuccess("Klaim dilepas", "Eskalasi kembali terbuka dan bisa diselesaikan lagi.");
+      const { data } = await axios.post(`${API}/outbound/tasks/${task.id}/reopen-escalation`);
+      if (data?.escalation?.status === "resolved") notifySuccess("Putusan dituntaskan", "Putusan sebelumnya sudah berlaku, jadi sisanya diselesaikan sekarang.");
+      else notifySuccess("Bisa diputus lagi", "Putusan sebelumnya belum mengubah apa pun. Kendalanya menunggu keputusan lagi.");
       fetchEscalatedTasks();
     } catch (err) {
       setError(apiErrorText(err, "Gagal membuka kembali eskalasi."));
@@ -213,9 +214,9 @@ export default function ManagerEscalationDashboard({ user }) {
                 <div data-testid={`escalation-hanging-${task.id}`} className="bg-amber-50 border border-amber-300 rounded-lg p-3 mb-3 text-sm">
                   <p className="font-semibold text-amber-800">Penyelesaian terhenti di tengah</p>
                   <p className="text-amber-700 text-xs mt-1">
-                    Diklaim {task.escalation.resolving_at ? formatDateTime(task.escalation.resolving_at) : "—"} tetapi
-                    tidak pernah selesai (proses mati / koneksi putus). Roll mungkin sudah dilepas sebagian — periksa
-                    stok pesanan sebelum membuka kembali.
+                    Diputus {task.escalation.resolving_at ? formatDateTime(task.escalation.resolving_at) : "—"} tetapi
+                    belum selesai. Biasanya diteruskan sendiri dalam 10 menit; tombol di bawah meneruskannya sekarang, atau
+                    membukanya lagi bila belum ada yang berubah.
                   </p>
                 </div>
               )}
@@ -253,7 +254,7 @@ export default function ManagerEscalationDashboard({ user }) {
                   className="secondary-button w-full justify-center"
                 >
                   <XCircle size={14} />
-                  Buka Kembali Eskalasi (lepas klaim)
+                  Teruskan atau buka lagi
                 </button>
               ) : (
               <button

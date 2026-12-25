@@ -251,3 +251,9 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   dibandingkan dengan isi terakhir yang disetujui. Penjaga: `tests_mem/test_GB_G1H_nilai_order_makloon.py`, `test_GB_G1H_ubah_po_menunggu.py`.
 - **INV-POSISI-RETUR-01 — posisi barang retur dibaca dari kejadian yang sudah tercatat** (`services/posisi_retur.py`, G4-B); tidak ada isian
   posisi terpisah. Penjaga: `tests_mem/test_GB_G4B_posisi.py`.
+- **INV-CARI-01 — kotak cari mencocokkan kode/nama barang seperti terlihat pembacanya, lewat satu pintu** (G5-D): `katalog_service.lewat_cari`
+  dan `services/cari_dokumen.py`. Penjaga: `scripts/guardrails/verify_pintu_cari.py`.
+- **INV-SAMAR-BERKAS-01 — unduhan dan cetakan memuat kode/nama barang seperti terlihat pembacanya** (G5-D), lewat `services/samar_berkas.py`.
+  Penjaga: `scripts/guardrails/verify_samar_berkas.py`.
+- **INV-KOREKSI-RETUR-01 — koreksi harga hanya mengenai barang yang masih ditagih** (`services/koreksi_sesudah_retur.py`, G6-B): barang yang uang
+  returnya sudah dihitung tidak ikut; retur yang belum diproses memakai harga baru. Penjaga: `tests_mem/test_GB_G6-B_retur_koreksi.py`.

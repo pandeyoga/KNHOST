@@ -38,9 +38,11 @@ from fastapi import HTTPException
 
 from core_utils import new_id, now_iso
 from db import db
+from services import baca_sekali
 from services import pintu_status
 from services import roll_service
 from services.kota import kota_dari_lokasi, nama_kota, sama_kota
+from services.serempak import serempak
 
 logger = logging.getLogger(__name__)
 EPS = 0.01
@@ -565,8 +567,7 @@ async def _kunci_kedatangan(entity_id: str, product_ids: Iterable[str]):
             pegang.append(f"datang:{entity_id}:{pid}")
         yield
     finally:
-        for k in pegang:
-            await _release_mutex(k)
+        await serempak(pegang, _release_mutex)
 
 
 async def ikat_kedatangan(order: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -619,6 +620,7 @@ async def barang_berubah(entity_id: str, product_ids: Iterable[str]) -> None:
     await pembagian.tawarkan((entity_id, x) for x in sorted(p for p in set(product_ids) if p))
 
 
+@baca_sekali.selama_jalan
 async def segarkan_ikatan(entity_id: str, product_ids: Iterable[str]) -> Optional[List[Dict[str, Any]]]:
     """Hitung ulang ikatan SEMUA pesanan PT itu yang menunggu barang-barang ini, sekali jalan di bawah kunci yang sama
     dengan simpan pesanan. Permintaan yang datang selagi hitungan lain berjalan digabung: cukup satu hitungan yang dimulai
@@ -632,8 +634,7 @@ async def segarkan_ikatan(entity_id: str, product_ids: Iterable[str]) -> Optiona
         if not ids:
             return None
         giliran = {p: f"giliran:{entity_id}:{p}" for p in ids}
-        for g in giliran.values():
-            await db.material_reservation_locks.update_one({"_id": g}, {"$inc": {"minta": 1}}, upsert=True)
+        await serempak(giliran.values(), lambda g: db.material_reservation_locks.update_one({"_id": g}, {"$inc": {"minta": 1}}, upsert=True))
         gugur: List[Dict[str, Any]] = []
         hasil: Dict[str, List[Dict[str, Any]]] = {}
         async with _kunci_kedatangan(entity_id, ids):
@@ -655,8 +656,8 @@ async def segarkan_ikatan(entity_id: str, product_ids: Iterable[str]) -> Optiona
                 hasil.update({p: [r for r in rows if r["product_id"] == p] for p in sampai})
                 gugur += await _tulis_ikatan([(o, [p for p in await pb.pasokan_pesanan(o, rows) if p["product_id"] in sampai])
                                               for o in pesanan], pegang)
-                for p, n in sampai.items():
-                    await db.material_reservation_locks.update_one({"_id": giliran[p]}, {"$max": {"selesai": n}})
+                await serempak(sampai.items(), lambda x: db.material_reservation_locks.update_one(
+                    {"_id": giliran[x[0]]}, {"$max": {"selesai": x[1]}}))
         await _kabari_gugur(gugur)
         return [r for d in hasil.values() for r in d] if len(hasil) == len(ids) else None
     except Exception as exc:  # noqa: BLE001 — dokumennya sudah tersimpan; job "Barang Pending Siap" mengulang

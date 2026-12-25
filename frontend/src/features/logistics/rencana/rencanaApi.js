@@ -41,6 +41,11 @@ export const daftarSopir = () => data(axios.get(`${L}/drivers`));
 
 export const tanggal = (v) => (v ? formatDateId(v, "dd MMM yyyy") : "Belum ditentukan");
 export const barangTeks = (rows) => (rows || []).map((b) => `${b.product_name} ${formatQty(b.qty)} ${b.unit || ""}`.trim()).join(", ");
+const jumlahDulu = (rows) => (rows || []).map((b) => `${formatQty(b.qty)} ${b.unit || ""} ${b.product_name}`).join(", ");
+/** Isi satu baris papan. Yang gagal kirim dipisah dari yang belum pernah berangkat; jumlahnya di depan supaya terbaca di kolom sempit. */
+export const barisBarang = (r) => (!r.gagal ? [barangTeks(r.baris)] : [`Gagal: ${jumlahDulu(r.gagal.baris)}`,
+  r.gagal.lain?.length ? `Belum berangkat: ${jumlahDulu(r.gagal.lain)}` : ""].filter(Boolean));
+export const barangKiriman = (r) => barisBarang(r).join(". ");
 export const MODE_PERJALANAN = [{ value: "own_fleet", label: "Armada sendiri" }, { value: "expedition", label: "Ekspedisi" }];
 
 // Ongkir nyata. PT catatannya diingat dari daftar (`rememberDocEntities`), jadi langkah berikutnya memakai PT itu.

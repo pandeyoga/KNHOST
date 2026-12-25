@@ -25,6 +25,7 @@ from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from core_utils import new_id
 from db import db
+from services import baca_sekali
 
 logger = logging.getLogger(__name__)
 KEPALA = "X-Pending-Dibagikan"
@@ -164,6 +165,7 @@ async def _bergiliran(p: Pasangan):
             _giliran.pop(p, None)
 
 
+@baca_sekali.selama_jalan
 async def bagikan(pasangan: Iterable[Pasangan], tunggu: float = 2.0) -> int:
     """Ikatan kedatangan dihitung ulang, lalu roll yang bebas diisikan ke pesanan pemiliknya (`backorder_service`). Barang yang
     pengisiannya sempat tertunda karena pesanannya terkunci ikut dikerjakan. → jumlah pesanan yang terisi."""
@@ -197,6 +199,7 @@ async def lanjutkan(n: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]
     return {"orders_touched": terisi}
 
 
+@baca_sekali.selama_jalan
 async def _berapa(kumpul: _Kumpulan) -> int:
     """Berapa pesanan yang akan menerima barang yang baru bebas. Sekali hitung per PT."""
     from services import hak_roll

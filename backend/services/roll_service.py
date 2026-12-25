@@ -21,6 +21,7 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 from db import db
 from core_utils import now_iso, new_id, to_cents, DEFAULT_ENTITY_ID
+from services import baca_sekali   # G5-D — gudang & lokasi sekali baca selama satu checkout
 from services import movement_label_service as _mlabel   # E5.3/E-9 — nama singkat badan usaha
 from services import roll_state as _rs   # FIX-10 (SSOT-1) — satu penulis status roll
 logger = logging.getLogger(__name__)
@@ -1080,7 +1081,7 @@ async def roll_mentah(product_ids: List[str], owner_entity_id: str = "",
     # G1-D (SO-01) — gudang nonaktif / data uji juga dikecualikan: layar pemenuhan menghitungnya 0 (`stock_figures`), jadi
     # alokasi tidak boleh diam-diam mengambil kain dari sana.
     from services.stock_figures import warehouse_map
-    ret_wh = [w["id"] async for w in db.warehouses.find({"roles": "return"}, {"_id": 0, "id": 1})]
+    ret_wh = [w["id"] for w in await baca_sekali.semua("warehouses", {"roles": "return"}, {"_id": 0, "id": 1})]
     ret_wh = sorted({*ret_wh, *(wid for wid, w in (await warehouse_map()).items() if not w["counted"])})
     return await db.inventory_rolls.find(
         {"product_id": product_ids[0] if len(product_ids) == 1 else {"$in": product_ids},
@@ -1171,9 +1172,9 @@ async def _lengkapi_lokasi(policy: Optional[Dict[str, Any]], order_id: str, owne
 async def _gudang_alokasi() -> Dict[str, Dict[str, Any]]:
     """Gudang master + `_kota` (kota lokasinya) untuk peringkat alokasi."""
     from services.kota import kota_gudang
-    sites = {s["id"]: s async for s in db.warehouse_sites.find({}, {"_id": 0, "id": 1, "name": 1, "city": 1,
-                                                                    "city_code": 1})}
-    whs = {w["id"]: w for w in await db.warehouses.find({}, {"_id": 0}).to_list(200)}
+    sites = {s["id"]: s for s in await baca_sekali.semua("warehouse_sites", {}, {"_id": 0, "id": 1, "name": 1, "city": 1,
+                                                                                 "city_code": 1})}
+    whs = {w["id"]: w for w in await baca_sekali.semua("warehouses", {})}
     for w in whs.values():
         w["_kota"] = kota_gudang(w, sites)
     return whs
@@ -1867,8 +1868,33 @@ async def release_order_rolls(order_id: str, return_to_rack_ids: Optional[List[s
     return round(total, 2)
 
 
+async def tautkan_potong(order_id: str, roll_id: str, reservation_id: str, sisa: float) -> None:
+    """Entri alokasi roll ini menjadi entri potong tertunda (F-05: ditautkan ke roll anak saat potong)."""
+    try:
+        await db.sales_orders.update_one(
+            {"id": order_id, "allocations.rolls.roll_id": roll_id},
+            {"$set": {"allocations.$[a].rolls.$[x].pending_cut": True,
+                      "allocations.$[a].rolls.$[x].reservation_id": reservation_id,
+                      "allocations.$[a].rolls.$[x].length": sisa}},
+            array_filters=[{"a.rolls.roll_id": roll_id}, {"x.roll_id": roll_id}])
+    except Exception as exc:  # noqa: BLE001 — metadata alokasi; reservasi roll sudah benar
+        logger.warning("[FIX-3b] tautan alokasi potong %s gagal: %s", roll_id, exc)
+
+
+async def catat_lepas_sebagian(roll: Dict[str, Any], qty: float, order_id: str, putusan_id: str = "") -> None:
+    await db.inventory_movements.insert_one({
+        "id": new_id("mov"), "product_id": roll["product_id"], "warehouse_id": roll["warehouse_id"],
+        "owner_entity_id": roll["owner_entity_id"], "movement_type": "release_reservation",
+        "quantity": qty, "unit": roll.get("unit", "meter"), "lot": roll.get("lot", ""),
+        "roll_id": roll["id"],
+        # FASE U — satu baris mutasi menunjuk SATU roll fisik.
+        "qty_rolls": (1 if roll["id"] else None), "source_document": order_id, "timestamp": now_iso(),
+        "note": "partial release (penyesuaian qty eskalasi)", **({"putusan_id": putusan_id} if putusan_id else {}),
+    })
+
+
 async def release_order_rolls_partial(order_id: str, product_id: str, warehouse_id: str,
-                                      qty: float, exclude_roll_ids: Optional[List[str]] = None) -> float:
+                                      qty: float, exclude_roll_ids: Optional[List[str]] = None, putusan_id: str = "") -> float:
     """S-6 (Gelombang 2) — lepas SEBAGIAN reservasi roll order utk satu produk+gudang.
 
     Dipakai saat manager menurunkan qty via eskalasi: roll kecil dilepas utuh dulu.
@@ -1940,28 +1966,11 @@ async def release_order_rolls_partial(order_id: str, product_id: str, warehouse_
                         {"$ifNull": ["$length_reservations", []]}, [{"$literal": rsv}]]}}},
                         _recompute_reserved_stage()], rebuild=False):
                 continue
-            # entri alokasi roll ini menjadi entri potong tertunda (F-05: ditautkan ke roll anak saat potong)
-            try:
-                await db.sales_orders.update_one(
-                    {"id": order_id, "allocations.rolls.roll_id": r["id"]},
-                    {"$set": {"allocations.$[a].rolls.$[x].pending_cut": True,
-                              "allocations.$[a].rolls.$[x].reservation_id": rsv["id"],
-                              "allocations.$[a].rolls.$[x].length": keep}},
-                    array_filters=[{"a.rolls.roll_id": r["id"]}, {"x.roll_id": r["id"]}])
-            except Exception as exc:  # noqa: BLE001 — metadata alokasi; reservasi roll sudah benar
-                logger.warning("[FIX-3b] tautan alokasi potong %s gagal: %s", r["id"], exc)
+            await tautkan_potong(order_id, r["id"], rsv["id"], keep)
         remaining = round(remaining - take, 2)
         released = round(released + take, 2)
         segments.add((r["product_id"], r["warehouse_id"], r["owner_entity_id"]))
-        await db.inventory_movements.insert_one({
-            "id": new_id("mov"), "product_id": r["product_id"], "warehouse_id": r["warehouse_id"],
-            "owner_entity_id": r["owner_entity_id"], "movement_type": "release_reservation",
-            "quantity": take, "unit": r.get("unit", "meter"), "lot": r.get("lot", ""),
-            "roll_id": r["id"],
-            # FASE U — satu baris mutasi menunjuk SATU roll fisik.
-            "qty_rolls": (1 if r["id"] else None), "source_document": order_id, "timestamp": now_iso(),
-            "note": "partial release (penyesuaian qty eskalasi)",
-        })
+        await catat_lepas_sebagian(r, take, order_id, putusan_id)
     for p, w, o in segments:
         await rebuild_balance(p, w, o)
     return released

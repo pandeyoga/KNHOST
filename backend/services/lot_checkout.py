@@ -15,6 +15,7 @@ from typing import Any, Dict, FrozenSet, Iterable, List
 from fastapi import HTTPException
 
 from services import alokasi_pesanan as ap
+from services.serempak import serempak
 
 KUNCI = tuple(k for k, _label, _bantu in ap.PILIHAN)
 _CARA = {"split": "bagi kiriman", "approved_mix": "minta persetujuan toko untuk campur lot",
@@ -79,11 +80,9 @@ async def gerbang(ctx: ap.KonteksPesanan, items: List[Dict[str, Any]], payload: 
     per_roll, hanya_stok = set(per_roll), set(hanya_stok)
     kurang: List[Dict[str, Any]] = []
     campur: List[Dict[str, Any]] = []
-    for it in items:
+    diperiksa = [it for it in items if it["product_id"] not in per_roll and not it.get("is_sample")]
+    for it, plan in zip(diperiksa, await serempak(diperiksa, lambda x: ap.pratinjau(ctx, x["product_id"], x["base_quantity"]))):
         pid = it["product_id"]
-        if pid in per_roll or it.get("is_sample"):
-            continue
-        plan = await ap.pratinjau(ctx, pid, it["base_quantity"])
         nama = it.get("product_name") or it.get("name") or pid
         if plan["lot_blocked_qty"] > ap.EPS:
             kurang.append({"product_id": pid, "product_name": nama, "unit": _satuan(it), "requested_qty": plan["requested_qty"],

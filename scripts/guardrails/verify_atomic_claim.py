@@ -70,7 +70,7 @@ REVIEWED: dict[tuple[str, str], tuple[str, str]] = {
     ("marketing.py", "PATCH /marketing/campaigns/{cid}"): ("none", "PATCH satu dokumen mkt_campaigns ($set field yang dikirim) — tidak ada koleksi kedua ber-saldo"),
     ("marketing.py", "PATCH /marketing/accounts/{aid}"): ("none", "PATCH satu dokumen mkt_accounts ($set) — tidak ada koleksi kedua ber-saldo"),
     ("sample_orders.py", "POST /sample-orders/{order_id}/confirm"): ("cas", "so_transition CAS status $in [approved] → confirmed; create_outbound_tasks_for_order dedupe per order+product; recompute_so_status idempoten"),
-    ("outbound_picking.py", "POST /outbound/tasks/{task_id}/resolve-escalation"): ("cas", "T-01 Langkah 1: find_one_and_update berprasyarat escalation.status $nin [resolved,resolving] → resolving (2026-09-05)"),
+    ("outbound_picking.py", "POST /outbound/tasks/{task_id}/resolve-escalation"): ("service_cas", "G6-B: di bawah kunci pesanan, find_one_and_update wms_tasks berprasyarat status escalated + escalation.status belum diputus + belum terkunci → resolving beserta niatnya; pesanan ditulis sekali ber-putusan_id, sisanya aman diulang dan diteruskan `kendala_ambil.lanjutkan`", "kendala_ambil._mulai"),
     ("inbound_receiving.py", "POST /inbound/tasks/{task_id}/complete"): ("service", "klaim wms_tasks sebelum roll/mutasi/PO ditulis; tulisan akhir $unset saga_lock (GRN Fase 1: logika dipindah ke layanan)", "inbound_complete_service.complete_task"),
     # BTP-2 — isi batal pindah ke `so_cancel_service.execute_cancel` (dipanggil `submit` dan `decide`); permintaan baru
     # dipasang lewat klaim bersyarat `cancel_request.status != pending` + finish_set.

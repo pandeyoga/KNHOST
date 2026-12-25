@@ -27,13 +27,17 @@ def _f(dari: str, sampai: str, warehouse_id: str, product_id: str, lot: str, ara
 async def movement_report_summary(request: Request, dari: str = "", sampai: str = "", warehouse_id: str = "",
                                   product_id: str = "", lot: str = "", arah: str = "", jenis: str = "",
                                   cari: str = "", per: str = "produk", entity_id: str = "",
-                                  location_view: bool = False, format: str = "json") -> Any:
+                                  location_view: bool = False, format: str = "json", bagian: str = "",
+                                  sesudah: str = "", baris: int = 0) -> Any:
     """Ringkasan per produk (opsional per gudang/lot): saldo awal, masuk, keluar, saldo akhir (qty & roll), dalam
     perjalanan, selisih buku + peringatan. `arah`/`jenis`/`cari` memilih segmen yang punya mutasi cocok di periode —
-    angkanya tetap utuh. `format=xlsx` → berkas Excel ringkasan yang sama."""
+    angkanya tetap utuh. `format=xlsx` → berkas Excel ringkasan yang sama. Layar (G5-D): `bagian=baris` → satu halaman menurut
+    SKU (`sesudah` = `lanjut` halaman lalu, `baris` = jumlah baris)."""
     await require_permission(request, "inventory", "view")
     ctx = await entity_ctx(request)
     f = _f(dari, sampai, warehouse_id, product_id, lot, arah, jenis, cari, per, entity_id, location_view)
+    if bagian == "baris":
+        return await svc.halaman_ringkasan(ctx, f, sesudah, baris)
     data = await svc.ringkasan(ctx, f)
     if (format or "").lower() == "xlsx":
         nama = f"laporan-mutasi_{f.dari}_{f.sampai}.xlsx"
@@ -41,6 +45,18 @@ async def movement_report_summary(request: Request, dari: str = "", sampai: str 
                         headers={"Content-Disposition": f'attachment; filename="{nama}"',
                                  "Access-Control-Expose-Headers": "Content-Disposition"})
     return data
+
+
+@router.get("/inventory/movement-report/check")
+async def movement_report_check(request: Request, dari: str = "", sampai: str = "", warehouse_id: str = "",
+                                product_id: str = "", lot: str = "", arah: str = "", jenis: str = "", cari: str = "",
+                                per: str = "produk", entity_id: str = "", location_view: bool = False) -> Dict[str, Any]:
+    """G5-D — pemeriksaan seluruh ringkasan tanpa barisnya: jumlah baris, jumlah selisih buku, peringatan terbesar. Layar
+    memintanya sesudah halaman pertama tampil."""
+    await require_permission(request, "inventory", "view")
+    ctx = await entity_ctx(request)
+    f = _f(dari, sampai, warehouse_id, product_id, lot, arah, jenis, cari, per, entity_id, location_view)
+    return await svc.periksa_ringkasan(ctx, f)
 
 
 @router.get("/inventory/movement-report/rows")

@@ -31,6 +31,7 @@ from fastapi import HTTPException
 from db import db
 from core_utils import new_id, now_iso, safe_doc
 from entity_scope import EntityContext, assert_write_entity
+from services import baca_sekali
 
 # Nilai field entitas yang dianggap GLOBAL. `""`/`None` ditoleransi karena data
 # demo/lama pernah menulis kosong sebelum migrasi E4b berjalan.
@@ -704,17 +705,20 @@ async def resolve_row(kind: str, key_value: Any, entity_id: str = "",
     """
     s = spec(kind)
     ent = (entity_id or "").strip()
+
+    async def baca(saring: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        if s.collection in baca_sekali.INDUK:   # G5-D — termin yang sama dibaca sekali selama satu checkout
+            return await baca_sekali.satu(s.collection, saring)
+        return await db[s.collection].find_one(saring, {"_id": 0})
     if ent and ent not in GLOBAL_VALUES:
-        doc = await db[s.collection].find_one({s.key_field: key_value, "entity_id": ent},
-                                              {"_id": 0})
+        doc = await baca({s.key_field: key_value, "entity_id": ent})
         if doc and (include_inactive or _is_active(doc, s)):
             return safe_doc(doc)
-    doc = await db[s.collection].find_one(
-        {s.key_field: key_value, "entity_id": {"$in": list(GLOBAL_VALUES)}}, {"_id": 0})
+    doc = await baca({s.key_field: key_value, "entity_id": {"$in": list(GLOBAL_VALUES)}})
     if doc and (include_inactive or _is_active(doc, s)):
         return safe_doc(doc)
     # Cadangan terakhir: baris tanpa lapisan yang jelas (data belum termigrasi).
-    doc = await db[s.collection].find_one({s.key_field: key_value}, {"_id": 0})
+    doc = await baca({s.key_field: key_value})
     if doc and (include_inactive or _is_active(doc, s)):
         return safe_doc(doc)
     return None

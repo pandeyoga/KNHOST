@@ -22,6 +22,7 @@ from functools import lru_cache
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from db import db
+from services import baca_sekali
 
 KUNCI_CADANGAN = "allocation.city_fallback_order"
 _AWALAN = re.compile(r"^(kota administrasi|kabupaten administrasi|kota adm|kab adm|kabupaten|kotamadya|kodya|kota|kab|"
@@ -139,7 +140,7 @@ async def lokasi_di_kota(kota: Any) -> List[str]:
 
 async def kota_dari_lokasi(site_id: str) -> str:
     """Kunci kota satu lokasi tersimpan (`site_id` data lama); "" bila lokasinya tidak ada."""
-    s = await db.warehouse_sites.find_one({"id": site_id}, {"_id": 0}) if site_id else None
+    s = await baca_sekali.satu("warehouse_sites", {"id": site_id}) if site_id else None
     return kota_lokasi(s) if s else ""
 
 

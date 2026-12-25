@@ -55,6 +55,7 @@ PELANJUT_KUNCI: Dict[str, str] = {
     "so_line_cancel": "services.so_line_cancel_service:lanjutkan_batal_baris",   # G6-B
     "so_line_reallocate": "services.so_override_service:lanjutkan_ganti_roll",   # G6-B, roll semula dipegang lagi
     "so_rolls_release_partial": "services.lepas_reservasi:lanjutkan",   # G5-B
+    "outbound_escalation_resolve": "services.kendala_ambil:lanjutkan",   # G6-B, putusan barang kurang di gudang
     "backorder_fill": "services.backorder_service:lanjutkan_isi",   # G5-B, roll dipegang sebelum pesanannya tersimpan
     "qc_decision": "services.qc_service:lanjutkan_qc",   # KB-12
     "transfer_approve": "routers.transfers:lanjutkan_setujui",   # KB-05
@@ -90,6 +91,8 @@ PELANJUT_NIAT: Dict[str, tuple] = {
     "terbit_sj": ("Surat jalan", "services.terbit_sj:lanjutkan"),   # G4-A
     "batal_sj": ("Pembatalan surat jalan", "services.batal_sj:lanjutkan"),   # G4-A
     "bagi_pending": ("Pembagian barang ke pesanan yang menunggu", "services.pembagian:lanjutkan"),   # G5-B
+    "tagih_ongkir": ("Tagihan ongkir", "services.ongkir_nota:lanjutkan_tagih"),   # G4-A
+    "batal_tagih_ongkir": ("Pembatalan tagihan ongkir", "services.ongkir_nota:lanjutkan_batal"),   # G4-A
 }
 
 #: Kunci kirim ulang permintaan yang sedang berjalan: `{kunci, ke}` (diisi `idempotency.IdempotencyMiddleware`).

@@ -70,6 +70,13 @@ export default function AmendmentImpactCard({ data, testId = "amd-impact", compa
 
       {!compact && <p className="text-[10.5px] leading-snug text-[#4A4A52]">{mm.help}</p>}
 
+      {/* G6-B — barang yang sudah diretur memakai harga saat diretur */}
+      {data.returned_notes?.length > 0 && (
+        <div data-testid={`${testId}-retur`} className="space-y-0.5 rounded-md bg-white px-2 py-1.5 text-fs-12 text-kn-text">
+          {data.returned_notes.map((b) => <p key={b}>{b}</p>)}
+        </div>
+      )}
+
       {Array.isArray(data.explain) && data.explain.length > 0 && (
         <ul data-testid={`${testId}-explain`} className="space-y-0.5">
           {data.explain.map((line, i) => (

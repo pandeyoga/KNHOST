@@ -1,7 +1,6 @@
 """Outbound Picking router: scan-based picking with multi-warehouse support & escalation."""
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 from fastapi import APIRouter, HTTPException, Request
-from pymongo import ReturnDocument
 from db import db
 from services import pintu_status
 from dependencies import require_permission, audit
@@ -12,7 +11,7 @@ from services.fulfillment_status import recompute_so_status
 from services.doc_events import atas_nama
 from services import outbound_task_state as _ots   # FIX-3b — tabel transisi tugas ambil (daftar-izin + CAS)
 from services.kunci_pesanan import kunci_pesanan   # G6-B — satu kunci untuk semua yang mengubah satu pesanan
-from input_rules import require_reason, optional_reason, require_qty
+from input_rules import require_reason, require_qty
 
 router = APIRouter(prefix="/api")
 
@@ -433,193 +432,8 @@ async def resolve_outbound_escalation(
         raise HTTPException(status_code=404, detail="Outbound task tidak ditemukan")
     assert_entity_access(task, "wms_tasks", await entity_ctx(request))
 
-    # G6-B — putusannya menulis jumlah dan nilai pesanan: dibaca dan ditulis sambil memegang kunci pesanan
-    async with kunci_pesanan(task.get("order_id") or "", "putusan kendala ambil"):
-        task = safe_doc(await db.wms_tasks.find_one({"id": task_id}, {"_id": 0})) or task
-        return await _putuskan_eskalasi(task, actor, adjusted_qty, resolution_notes, close_remainder)
-
-
-async def _putuskan_eskalasi(task: Dict[str, Any], actor: Dict[str, Any], adjusted_qty: Optional[float],
-                             resolution_notes: str, close_remainder: bool) -> Dict[str, Any]:
-    """Isi `resolve_outbound_escalation`, dijalankan sambil memegang kunci pesanan tugas ini."""
-    task_id = task["id"]
-    if not task.get("escalation"):
-        raise HTTPException(status_code=400, detail="Task tidak dalam status escalation")
-    if task["escalation"].get("status") in ("resolved", "resolving", "cancelled"):
-        raise HTTPException(
-            status_code=409,
-            detail="Eskalasi sudah/sedang diselesaikan pihak lain (atau ditutup karena pesanan batal). Muat ulang layar.")
-    _ots.assert_can(task, "resolve_escalation", status_code=409)
-    from services import so_cancel_service   # BTP-3 (A2-4) — tahan selama permintaan batal/tutup sisa menunggu
-    await so_cancel_service.assert_not_pending(task.get("order_id"))
-    resolution_notes = optional_reason(resolution_notes, label="Catatan penyelesaian")
-
-    original_qty = round(float(task.get("quantity", 0) or 0), 2)
-    picked = round(float(task.get("picked_qty", 0) or 0), 2)
-    shipped = round(float(task.get("shipped_qty", 0) or 0), 2)
-    if close_remainder:
-        adjusted_qty = max(picked, shipped)
-    if adjusted_qty is not None:
-        adjusted_qty = round(require_qty(adjusted_qty, label="Qty penyesuaian"), 2)
-        if adjusted_qty > original_qty + 0.01:
-            raise HTTPException(
-                status_code=400,
-                detail="Qty tidak bisa DINAIKKAN dari eskalasi — amend SO / buat order tambahan.")
-        if adjusted_qty + 0.01 < picked:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Qty penyesuaian ({adjusted_qty:g}) di bawah qty yang sudah di-pick ({picked:g}).")
-        if shipped > 0.01 and abs(adjusted_qty - max(picked, shipped)) > 0.01:
-            raise HTTPException(status_code=400, detail=(
-                f"Tugas ini sudah terkirim sebagian ({shipped:g}). Eskalasinya hanya bisa 'tutup sisa' — qty menjadi "
-                f"yang sudah diambil ({max(picked, shipped):g}); roll yang sudah di Surat Jalan tidak pernah dilepas."))
-
-    async def _claim() -> None:
-        # T-01 Langkah 1 (audit 2026-09) — klaim tugas secara ATOMIK sebelum menulis apa
-        # pun (roll dilepas + SO ditulis + task ditulis tanpa transaksi). Hanya SATU
-        # pemanggil yang lolos; ulang-jalan setelah proses mati di tengah tidak melepas
-        # roll dua kali — tugas tertinggal 'resolving' itu terlihat & bisa ditangani.
-        claimed = await db.wms_tasks.find_one_and_update(
-            {"id": task_id, "status": "escalated", "escalation": {"$exists": True},   # KN-C02
-             "escalation.status": {"$nin": ["resolved", "resolving", "cancelled"]}},
-            {"$set": {"escalation.status": "resolving", "escalation.resolving_at": now_iso()}},
-            projection={"_id": 0})
-        if not claimed:
-            raise HTTPException(
-                status_code=409,
-                detail="Eskalasi sudah/sedang diselesaikan pihak lain. Muat ulang layar.")
-
-    escalation = dict(task["escalation"])
-    escalation["status"] = "resolved"
-    escalation["resolved_by"] = actor["name"]
-    escalation["resolved_at"] = now_iso()
-    escalation["resolution_notes"] = resolution_notes
-    escalation.pop("resolving_at", None)
-
-    final_qty = original_qty if adjusted_qty is None else adjusted_qty
-    if adjusted_qty is None and escalation.get("prev_status") in _ots.TRANSITIONS["resolve_escalation"]["to"]:
-        new_status = escalation["prev_status"]
-    else:
-        new_status = _ots.derived_status(final_qty, picked, shipped)
-    update_data: Dict[str, Any] = {"escalation": escalation}
-
-    baris_od: List[Dict[str, Any]] = []   # baris pesanan khusus yang jumlahnya turun di sini
-    # S-6 (Gelombang 2) — penyesuaian qty oleh manager kini SINKRON penuh:
-    # roll reservation dilepas parsial, allocation + item + pricing order dihitung ulang.
-    if adjusted_qty is not None:
-        delta = round(original_qty - adjusted_qty, 2)
-        update_data["quantity"] = adjusted_qty
-
-        order = None
-        if task.get("order_id"):
-            order = safe_doc(await db.sales_orders.find_one({"id": task["order_id"]}, {"_id": 0}))
-        if order and delta > 0.01:
-            if order.get("payments"):
-                raise HTTPException(
-                    status_code=400,
-                    detail="Pesanan sudah dibayar — tutup sisanya lewat tombol Tutup sisa di rincian pesanan.")
-            # G1-H — "tutup sisa" barang pesanan khusus: aturan yang sama dengan Tutup sisa di pesanan penjualan.
-            from services import special_order_tutup_sisa as _odk
-            baris_od = [i for i in order.get("items") or [] if i.get("product_id") == task.get("product_id") and _odk.baris_pesanan_khusus(i)]
-            if baris_od and (close_remainder or shipped > 0.01):
-                dok = (await _odk.dokumen_terbuka(order, [task["product_id"]]))[task["product_id"]]
-                if dok:
-                    raise HTTPException(status_code=409, detail=_odk.pesan_dokumen(task.get("product_name") or task["product_id"], dok))
-            from services import permintaan_perubahan_service as _pps   # G6-B — berfaktur: nilainya turun lewat nota selisih
-            faktur = await _pps._faktur(order["id"])
-            if faktur:
-                from services.book_date import periksa_periode_dokumen_409
-                await periksa_periode_dokumen_409(order.get("entity_id") or "", None, jenis="nota kredit")
-            await _claim()
-            # 1) Lepas selisih reservasi roll (parsial, per produk+gudang task ini). FIX-3b (STM-OUT-1) — roll yang
-            #    sudah dipindai/terkirim di tugas ini dikecualikan; status `in_transit_sales` tidak pernah dilepas.
-            from services.roll_service import release_order_rolls_partial
-            touched = [e.get("roll_id") for e in task.get("scan_log") or [] if e.get("roll_id")]
-            touched += [r for e in task.get("scan_log") or [] if e.get("scan_type") == "dispatch"
-                        for r in e.get("rolls") or []]
-            released = await release_order_rolls_partial(
-                order["id"], task["product_id"], task["warehouse_id"], delta, exclude_roll_ids=touched)
-            # 2) Allocation qty
-            await db.sales_orders.update_one(
-                {"id": order["id"], "allocations.id": task.get("allocation_id")},
-                {"$set": {"allocations.$.quantity": adjusted_qty, "updated_at": now_iso()}})
-            # 3) Item qty (base + unit jual proporsional) + repricing seluruh order
-            items = [dict(i) for i in order.get("items", [])]
-            for it in items:
-                if it.get("product_id") != task.get("product_id"):
-                    continue
-                old_base = float(it.get("base_quantity", it.get("quantity", 0)) or 0)
-                if old_base <= 0:
-                    break
-                new_base = max(round(old_base - delta, 2), 0.0)
-                sell_per_base = float(it.get("quantity", 0) or 0) / old_base
-                it["base_quantity"] = new_base
-                it["quantity"] = round(new_base * sell_per_base, 2)
-                if "reserved_qty" in it:  # invarian L4-BO: base_qty == reserved+backorder+interco
-                    it["reserved_qty"] = max(
-                        round(float(it.get("reserved_qty", 0) or 0) - delta, 2), 0.0)
-                break
-            from services.config_service import compute_order_pricing
-            from services.tax_config_service import potret_dokumen
-            # KN-A10 — diskon header pesanan DIPERTAHANKAN (dulu di-hardcode 0 → short-pick
-            # justru menaikkan tagihan pelanggan).
-            pricing = await compute_order_pricing(
-                items, order.get("entity_id"), float(order.get("order_discount_percent", 0) or 0),
-                tax_override=(order.get("tax_override") or "").strip().lower() or None,
-                snapshot=potret_dokumen(order))   # TX-T1 — aturan pajak saat pesanan dibuat
-            await db.sales_orders.update_one(
-                {"id": order["id"]},
-                {"$set": {
-                    "items": pricing["items"],
-                    "total_amount": pricing["total_amount"],
-                    "items_discount_total": pricing["items_discount_total"],
-                    "order_discount_amount": pricing["order_discount_amount"],
-                    "discount_total": pricing["discount_total"],
-                    "net_subtotal": pricing["net_subtotal"],
-                    "dpp": pricing["dpp"], "dpp_nilai_lain": pricing.get("dpp_nilai_lain", False),
-                    "effective_rate": pricing.get("effective_rate", pricing["ppn_rate"]),
-                    "ppn_amount": pricing["ppn_amount"],
-                    "grand_total": pricing["grand_total"],
-                    "approval_amount": pricing["grand_total"],
-                    "updated_at": now_iso(),
-                },
-                 "$push": {"timeline": {
-                     "event": "qty_adjusted", "label": "Qty disesuaikan via eskalasi gudang",
-                     "actor": actor["name"], "at": now_iso(),
-                     "grand_total_before": order.get("grand_total"), "grand_total_after": pricing["grand_total"],
-                     "note": (f"{task.get('product_name', task.get('product_id'))}: "
-                              f"{original_qty:g} → {adjusted_qty:g} (roll dilepas {released:g}). "
-                              f"{resolution_notes}").strip(),
-                 }}})
-            if faktur and abs(float(order.get("grand_total") or 0) - pricing["grand_total"]) > 0.01:
-                await _pps.nota_barang_kurang(order, pricing, task, adjusted_qty, faktur, actor, resolution_notes)
-            # G2-fix (tinjauan akhir uang M-2) — nilai pesanan berubah → jadwal tagihan & kode bayar disegarkan.
-            from services import billing_schedule_service as _bss
-            await _bss.kait_aman("qty disesuaikan eskalasi gudang", _bss.on_order_changed, order["id"], actor)
-
-    # FIX-3b (STM-OUT-2) — CAS: status masih `escalated` (atau sedang diklaim resolve ber-qty di atas).
-    updated_task = await _ots.transition(
-        task_id, "resolve_escalation", new_status, actor_name=actor["name"], set_fields=update_data,
-        extra_filter={"escalation.status": {"$nin": ["resolved", "cancelled"]}},
-        note=resolution_notes or "eskalasi diputus", prev_status="escalated")
-    if not updated_task:
-        raise HTTPException(
-            status_code=409,
-            detail="Eskalasi sudah diselesaikan pihak lain / tugas berubah status. Muat ulang layar.")
-
-    await audit(actor["name"], "outbound_escalation_resolved", "wms_task", task_id, {
-        "adjusted_qty": adjusted_qty,
-        "resolution_notes": resolution_notes,
-        "status": new_status,
-    })
-    if task.get("order_id"):
-        status_so = await recompute_so_status(task["order_id"])
-        # Barangnya belum terkirim sama sekali dan pesanannya masih berjalan → jumlahnya hanya disesuaikan, bukan "Ditutup, kurang …".
-        if baris_od and (status_so in ("shipped", "done") or await db.wms_tasks.find_one(
-                {"order_id": task["order_id"], "product_id": task["product_id"], "flow_type": "outbound", "shipped_qty": {"$gt": 0.01}}, {"_id": 1})):
-            await _odk.catat_ditutup(order, {task["product_id"]: delta}, actor["name"], resolution_notes)
-
-    return safe_doc(updated_task)
+    from services import kendala_ambil   # G6-B — satu niat yang bisa diteruskan bila servernya mati di tengah
+    return await kendala_ambil.putuskan(task, actor, adjusted_qty, resolution_notes, close_remainder)
 
 
 @router.post("/outbound/tasks/{task_id}/reopen-escalation")
@@ -631,14 +445,8 @@ async def reopen_outbound_escalation(task_id: str, request: Request) -> Dict[str
     if not task:
         raise HTTPException(status_code=404, detail="Outbound task tidak ditemukan")
     assert_entity_access(task, "wms_tasks", await entity_ctx(request))
-    updated = await db.wms_tasks.find_one_and_update(
-        {"id": task_id, "escalation.status": "resolving"},
-        {"$set": {"escalation.status": "pending_review", "escalation.reopened_by": actor["name"],
-                  "escalation.reopened_at": now_iso(), "updated_at": now_iso()},
-         "$unset": {"escalation.resolving_at": ""}},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
-    if not updated:
-        raise HTTPException(status_code=409, detail="Eskalasi tidak dalam keadaan menggantung (resolving).")
+    from services import kendala_ambil   # G6-B — putusan yang sudah berlaku dituntaskan, bukan dibuka lagi
+    updated = await kendala_ambil.buka_lagi(task, actor)
     await audit(actor["name"], "outbound_escalation_reopened", "wms_task", task_id,
                 {"previous_resolving_at": (task.get("escalation") or {}).get("resolving_at")})
     return safe_doc(updated)

@@ -51,7 +51,15 @@ async def _html(klien, h, jenis, sid):
     return await klien.get(f"/api/pdf/render/{jenis}/{sid}", headers=h, params={"format": "html"})
 
 
-async def test_sopir_hanya_membaca_kiriman_yang_ditugaskan(klien, db, d, akun, sesi):
+@pytest.fixture
+async def sopir_dibatasi(d):
+    """Pilihan "Sopir hanya melihat tugasnya" menyala; keadaan bawaannya (seluas PT) diuji di `test_GB_G4-A_p3_sopir.py`."""
+    await pk.atur("logistik.sopir_hanya_tugasnya", True, semua_pt=True)
+    yield
+    await pk.atur("logistik.sopir_hanya_tugasnya", False, semua_pt=True)
+
+
+async def test_sopir_hanya_membaca_kiriman_yang_ditugaskan(klien, db, d, akun, sesi, sopir_dibatasi):
     so = await pesan(klien, db, d, [(await barang(db, d, "Katun Sopir"), 50)])
     await _truk(klien, db, d, so)
     k = await db.logistics_deliveries.find_one({"order_id": so["id"]}, {"_id": 0})

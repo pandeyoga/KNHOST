@@ -298,6 +298,13 @@ STATIK=(
   # tanggal UTC masih kemarin. INV-NAMA-MODUL-01: `modul.nama` yang sudah tidak ada baru ketahuan sebagai galat 500.
   "guard:hari_wib SELF-TEST (bukti-merah + anti tuduh palsu, 26 kasus)|python scripts/guardrails/verify_hari_wib.py --self-test"
   "guard:hari_wib (INV-HARI-WIB-01, hari ini = hari WIB)|python scripts/guardrails/verify_hari_wib.py"
+  # G5-D (25 Des 2026) — INV-CARI-01: kotak cari mencocokkan kode dan nama barang seperti terlihat pembaca, lewat satu pintu
+  # (`cari_dokumen`, `katalog_service.lewat_cari`). Dua tinjauan berturut-turut menemukan layar yang masih mencocokkan teks tersimpan.
+  "guard:pintu_cari SELF-TEST (bukti-merah + anti tuduh palsu, 16 kasus)|python scripts/guardrails/verify_pintu_cari.py --self-test"
+  "guard:pintu_cari (INV-CARI-01, kode/nama barang dicari seperti terlihat)|python scripts/guardrails/verify_pintu_cari.py"
+  # INV-SAMAR-BERKAS-01: unduhan (CSV, Excel, PDF) dan halaman cetak sama dengan layarnya, lewat `services/samar_berkas.py`.
+  "guard:samar_berkas SELF-TEST (bukti-merah + anti tuduh palsu, 11 kasus)|python scripts/guardrails/verify_samar_berkas.py --self-test"
+  "guard:samar_berkas (INV-SAMAR-BERKAS-01, unduhan dan cetakan seperti terlihat)|python scripts/guardrails/verify_samar_berkas.py"
   "guard:nama_modul SELF-TEST (bukti-merah + anti tuduh palsu, 15 kasus)|python scripts/guardrails/verify_nama_modul.py --self-test"
   "guard:nama_modul (INV-NAMA-MODUL-01, modul.nama benar-benar ada)|python scripts/guardrails/verify_nama_modul.py"
   # AUDIT 2026-09 T-07 — INV-DOC-01. CODEBASE_MAP.md adalah bacaan TIER 0 tiap sesi;

@@ -17,9 +17,22 @@ export const ROLE_OPTIONS = [{ value: "output", label: "Output" }, { value: "byp
 const num = (v) => (v === "" || v == null ? null : parseDecimal(v));
 const VIA = { profile: "riwayat SJ mitra", supplier_sku: "kode barang supplier", supplier_name: "nama barang supplier",
   internal_name: "nama internal KN (cadangan)", supplier_color: "warna supplier", supplier_color_code: "kode warna supplier", internal_color: "warna internal" };
-export const parseRolls = (text, unit, prev, lot) => text.split(/[\n;]+|,(?!\d{1,2}\b)/).map((x) => x.trim()).filter(Boolean)
-  .map((x, i) => ({ length: parseDecimal(x), length_unit: unit, lot: prev[i]?.lot || lot, grade: prev[i]?.grade || "" }))
-  .filter((r) => r.length > 0);
+/** Panjang per roll → baris packing list. Baris tersimpan dikenali dari urutannya; bila ada baris yang ditambah atau dihapus,
+ *  dari panjangnya, supaya lot dan grade tidak bergeser ke roll lain. `seq` = nomor roll yang tersimpan (kosong = baris baru). */
+export const parseRolls = (text, unit, prev, lot) => {
+  const isi = text.split(/[\n;]+|,(?!\d{1,2}\b)/).map((x) => parseDecimal(x.trim())).filter((x) => x > 0);
+  let mulai = 0;
+  return isi.map((length, i) => {
+    let j = i;
+    if (isi.length !== prev.length) {
+      j = prev.findIndex((r, k) => k >= mulai && Number(r.length) === length);
+      if (j >= 0) mulai = j + 1;
+    }
+    const lama = prev[j];
+    return { ...(lama?.seq ? { seq: lama.seq } : {}), length, length_unit: unit, lot: lama?.lot || lot, grade: lama?.grade || "",
+      ...(lama?.weight_kg ? { weight_kg: lama.weight_kg } : {}) };
+  });
+};
 const COLS = 14;
 
 export function lineState(ln) {

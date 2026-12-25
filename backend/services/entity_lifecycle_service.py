@@ -586,8 +586,8 @@ async def writable_entity_ids(user: Dict[str, Any]) -> set:
 
 
 async def assert_body_entity_allowed(request: Any, user: Dict[str, Any]) -> None:
-    ctype = (request.headers.get("content-type") or "").lower()
-    if "json" not in ctype:
+    from services.badan_permintaan import berisi_json   # G2-D — dinilai sama dengan yang nanti mengurainya
+    if not berisi_json(request.headers.get("content-type")):
         return
     try:
         raw = await request.body()      # sudah di-cache Starlette; aman dibaca lagi

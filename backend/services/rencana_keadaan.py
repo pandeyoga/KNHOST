@@ -65,6 +65,22 @@ def sisa_baris(order: Dict[str, Any], r: Dict[str, Any], tugas: List[Dict[str, A
     return out
 
 
+def dibawa(r: Dict[str, Any], sj: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Barang kiriman `r` yang dibawa surat jalan `sj`: jumlah surat jalannya, bukan jumlah yang dipesan."""
+    ada: Dict[str, float] = {}
+    for s in sj:
+        ada[s.get("product_id")] = ada.get(s.get("product_id"), 0.0) + float(s.get("qty") or 0)
+    akhir = {b["product_id"]: i for i, b in enumerate(r["baris"])}
+    out = []
+    for i, b in enumerate(r["baris"]):
+        punya, mau = ada.get(b["product_id"], 0.0), float(b["qty_dasar"])
+        q = punya if akhir[b["product_id"]] == i else min(punya, mau)      # barang yang sama di dua baris: selisih roll di baris terakhir
+        ada[b["product_id"]] = punya - q
+        if q > EPS:
+            out.append({**b, "qty_dasar": round(q, 2), "qty": round(q * float(b["qty"]) / mau, 4) if mau else round(q, 4)})
+    return out
+
+
 def _keadaan(r: Dict[str, Any], tugas: List[Dict[str, Any]], sj: List[Dict[str, Any]], kirim: List[Dict[str, Any]], habis: bool = False) -> str:
     """`habis` = tidak ada lagi barang kiriman ini yang belum berangkat."""
     mau = sum(b["qty_dasar"] for b in r["baris"])
@@ -126,7 +142,12 @@ async def banyak(orders: Iterable[Dict[str, Any]]) -> Dict[str, List[Dict[str, A
             keadaan = "batal" if mati else _keadaan(r, t_r, s_r, k_r, habis=not belum)
             bisa_diubah = keadaan not in ("selesai", "batal") and bool(belum)   # = `pastikan_belum_berangkat`
             tetap = {s["id"] for s in s_r} - kirim_ulang.surat_jalan_ulang(s_r, kirim)      # yang gagal boleh dibawa truk lain
-            sisa = None
+            sisa = gagal = None
+            if keadaan == "gagal":
+                status = {k["id"]: k["status"] for k in k_r}
+                s_gagal = [s for s in s_r if status.get(s.get("logistics_id")) == "failed"]
+                gagal = {"baris": dibawa(r, s_gagal), "lain": sisa_baris(o, r, t_r, s_r, keluar | {s["id"] for s in s_gagal}),
+                         "jalan": dibawa(r, [s for s in s_r if status.get(s.get("logistics_id")) == "in_transit"])}
             if keluar and belum and not mati:
                 k_sisa = _keadaan(r, t_r, [s for s in s_r if s["id"] not in keluar], [k for k in k_r if k["id"] not in jalan_id])
                 sisa = {"qty": round(sum(b["qty_dasar"] for b in belum), 2), "satuan": belum[0]["satuan_dasar"], "baris": belum,
@@ -139,6 +160,7 @@ async def banyak(orders: Iterable[Dict[str, Any]]) -> Dict[str, List[Dict[str, A
                 "sudah_berangkat": bool(jalan_id), "bisa_diubah": bisa_diubah,
                 "bisa_dimuat": bisa_diubah and r["cara"] == "kirim" and bool(sisa_baris(o, r, t_r, s_r, tetap)),
                 "belum_berangkat": belum, "sisa": sisa,      # sisa = sebagian sudah berangkat, ini yang tertinggal
+                "gagal": gagal,      # yang gagal dikirim, yang belum pernah berangkat (`lain`), dan yang masih di truk lain (`jalan`)
                 "ada_sisa": keadaan not in ("selesai", "batal"),
                 "jumlah": {"dipesan": round(sum(b["qty_dasar"] for b in r["baris"]), 2),
                            "dicadangkan": round(sum(float(t.get("quantity") or 0) for t in t_r), 2),

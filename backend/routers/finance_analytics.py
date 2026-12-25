@@ -10,7 +10,7 @@ Endpoint:
 """
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Request, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 
 from dependencies import has_permission, require_permission
 from core_utils import strip_cost_fields
@@ -33,14 +33,26 @@ async def get_profitability(
     start: Optional[str] = Query(None),
     end: Optional[str] = Query(None),
     entity_id: Optional[str] = Query(None),
+    bagian: str = Query("", pattern="^(|realisasi|pelengkap)$"),
+    dimensi: str = Query("by_product"),
+    mulai: int = Query(0, ge=0),
+    baris: int = Query(prof.BARIS_LAYAR, ge=1, le=prof.BARIS_LAYAR),
 ) -> Dict[str, Any]:
-    """Analisis profitabilitas/margin (WAC) per 4 dimensi + tren bulanan."""
+    """Analisis profitabilitas/margin (WAC) per 4 dimensi + tren bulanan. Layar meminta `bagian=realisasi` (satu
+    `dimensi`, baris `mulai`..) lalu `bagian=pelengkap` (jumlah estimasi + pencocokan); tanpa `bagian` = lengkap."""
     actor = await require_permission(request, "accounting", "view")
     scope = await _scope(request, "sales_orders", entity_id)
     ent = entity_id if entity_id and entity_id != "all" else None
     # Tanya KN F0.4 — HPP/margin hanya untuk admin/manager (finance menerima pendapatan & qty).
-    out = strip_cost_fields(await prof.profitability(start=start, end=end, scope=scope, entity_id=ent),
-                            actor.get("role"))
+    if bagian == "realisasi":
+        if dimensi not in prof.DIMS:
+            raise HTTPException(400, "Pilihan rincian tidak dikenal. Pilih produk, kategori, pelanggan, sales, atau PT.")
+        data = await prof.realisasi_layar(start, end, scope, ent, dimensi, mulai, baris)
+    elif bagian == "pelengkap":
+        data = await prof.pelengkap_layar(start, end, scope, ent)
+    else:
+        data = await prof.profitability(start=start, end=end, scope=scope, entity_id=ent)
+    out = strip_cost_fields(data, actor.get("role"))
     if not await has_permission(actor, "costing", "view"):
         out.pop("reconciliation", None)   # PK-41 — pencocokan memuat marjin & laba kotor (izin HPP & Margin Produk)
     return {**out, "scope_meta": await scope_meta(await entity_ctx(request), entity_id)}   # PK-16
