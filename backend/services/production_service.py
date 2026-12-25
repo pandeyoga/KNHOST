@@ -50,6 +50,12 @@ async def _warehouse(wid: str) -> Dict[str, Any]:
     return await db.warehouses.find_one({"id": wid}, {"_id": 0}) or {}
 
 
+async def _gudang_siap(warehouse_id: str, entity_id: str) -> None:
+    """G2-D — SPK produksi hanya di gudang yang masih dipakai dan melayani PT-nya (aturan yang sama dengan PO dan penerimaan)."""
+    from services.warehouse_scope_service import assert_usable
+    await assert_usable(warehouse_id, entity_id, action="dipakai produksi", field_label="Gudang produksi")
+
+
 # ═══ Validasi komponen BOM ═══════════════════════════════════════════════════
 async def _validate_components(comps_in: List[Dict[str, Any]], output_pid: str) -> List[Dict[str, Any]]:
     if not comps_in:
@@ -261,7 +267,7 @@ async def _available_qty(product_id: str, warehouse_id: str, owner_entity_id: st
     if bebas <= 0:
         return 0.0
     bersama = (await available_by_owner([product_id], [warehouse_id])).get((product_id, owner_entity_id))
-    return _r(min(bebas, bersama["qty"]) if bersama else bebas)
+    return _r(min(bebas, bersama["qty"])) if bersama else 0.0   # tidak ada di pintu bersama (mis. gudang nonaktif) = tidak tersedia
 
 
 def frozen_components(wo: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -310,6 +316,7 @@ async def create_work_order(payload: Dict[str, Any], entity_id: str,
     wh = await _warehouse(warehouse_id)
     if not wh:
         raise ValueError("Gudang produksi tidak ditemukan.")
+    await _gudang_siap(warehouse_id, entity_id)
     plan = await _material_plan(bom, planned_qty, warehouse_id, entity_id)
     doc = {
         "id": new_id("wo"),
@@ -375,6 +382,7 @@ async def release_work_order(wo_id: str, scope: Optional[Dict[str, Any]] = None,
         return wo
     if wo["status"] != WO_DRAFT:
         raise ValueError(f"Work Order status '{wo['status']}' tidak bisa dirilis.")
+    await _gudang_siap(wo["warehouse_id"], wo["entity_id"])
     comps = frozen_components(wo)
     plan = await _material_plan({"components": comps}, wo["planned_qty"], wo["warehouse_id"], wo["entity_id"])
     res = await db.mfg_work_orders.update_one(
@@ -571,6 +579,7 @@ async def complete_work_order(wo_id: str, scope: Optional[Dict[str, Any]] = None
     stage = (wo.get("completion") or {}).get("stage", "")
 
     if stage not in ("consumed", "output"):
+        await _gudang_siap(warehouse_id, entity_id)
         for c in comps:  # fail-fast 400 sebelum klaim & mutasi
             need = _r(c["qty_per_unit"] * planned_qty)
             avail = await _available_qty(c["material_product_id"], warehouse_id, entity_id)
