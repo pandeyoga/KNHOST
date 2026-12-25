@@ -15,7 +15,8 @@ from typing import Any, Dict, List, Optional, Tuple
 SEBUTAN = "pemasok"
 JUDUL = "Pemasok"
 #: Jalur yang kalimatnya bisa menyebut pemasok (dipasang di `redaksi_respons`).
-JALUR = ("/api/documents/", "/api/products/", "/api/product-templates/", "/api/product-routes/", "/api/kerja/", "/api/rnd/")
+JALUR = ("/api/documents/", "/api/products/", "/api/product-templates/", "/api/product-routes/", "/api/kerja/", "/api/rnd/",
+         "/api/purchase-returns")   # G4-B — posisi dan linimasa retur beli menyebut pemasoknya di dalam kalimat
 _TTL = 60.0
 _simpan: Tuple[float, Any] = (0.0, None)
 

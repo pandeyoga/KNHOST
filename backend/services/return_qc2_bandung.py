@@ -205,4 +205,7 @@ async def after_spk_finish(ret: Dict[str, Any], spk: Dict[str, Any], actor: Dict
                "at": sekarang or spk.get("finished_at") or spk.get("closed_at") or now_iso()}
     await db.sales_returns.update_one({"id": ret["id"]}, {"$set": {"qc2_summary": summary}})
     await qflow.refresh_goods_stage(ret["id"])
+    if summary["rolls_done"]:
+        from services import kabar_retur
+        await kabar_retur.diperiksa(ret["id"], actor)
     return summary
