@@ -26,7 +26,8 @@ export default function UnknownRollForm({ lines, owners = [], specs, setSpecs, o
             <input className="field w-24" type="number" min="0" placeholder={ln.measured_qty ?? "Panjang"} value={isi.qty ?? ""} aria-label={`Panjang ${ln.code}`}
               data-testid={`unknown-roll-qty-${ln.code}`} onChange={(e) => set(ln.id, { qty: e.target.value })} />
             <button type="button" className="secondary-button" disabled={!isi.product_id || !isi.owner_entity_id} data-testid={`unknown-roll-simpan-${ln.code}`} onClick={() => onSimpan(ln, isi)}>Simpan</button>
-            <button type="button" className="link-button" data-testid={`unknown-roll-bukan-${ln.code}`} onClick={() => onBukanRoll(ln)}>Bukan roll</button>
+            {ln.temuan?.bukan_roll ? <p className="basis-full text-kn-text-2">Sudah ditutup sebagai bukan roll. Isi produk dan PT-nya bila ternyata memang roll.</p>
+              : <button type="button" className="link-button" data-testid={`unknown-roll-bukan-${ln.code}`} onClick={() => onBukanRoll(ln, isi.qty)}>Bukan roll</button>}
           </div>);
       })}
     </div>

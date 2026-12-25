@@ -61,14 +61,14 @@ export default function RollCountPanel({ session, canApprove, onChanged }) {
   // label rusak/hilang yang ketahuan saat menghitung: roll yang sudah dipindai (bukan yang tidak ditemukan)
   const rollOpname = [...new Map((rec?.lines || []).filter((l) => l.roll_id && !l.kinds.includes("missing"))
     .map((l) => [l.roll_id, { id: l.roll_id, roll_no: l.roll_no || l.code, product_name: l.product_name, warehouse_id: session.warehouse_id }])).values()];
-  const unknownLines = (rec?.lines || []).filter((l) => kodeTakDikenal(l) && !l.adjustment && !l.temuan?.bukan_roll);
+  const unknownLines = (rec?.lines || []).filter((l) => kodeTakDikenal(l) && !l.adjustment);   // yang ditutup pun masih bisa dijadikan roll
   const lupakan = (id) => setSpecs(({ [id]: _, ...sisa }) => sisa);
   const simpanKode = async (ln, isi) => {
     const qty = isi.qty === "" || isi.qty == null ? null : isi.qty;
     if (await run(() => simpanTemuan(sid, ln.id, { product_id: isi.product_id, owner_entity_id: isi.owner_entity_id, qty }), `Kode ${ln.code} tersimpan. Rollnya dibuat saat opname disetujui.`)) lupakan(ln.id);
   };
-  const bukanRoll = async (ln) => {
-    if (await run(async () => (await tutupBukanRoll(sid, ln)) || { data: null })) { lupakan(ln.id); setMsg(`Kode ${ln.code} ditutup sebagai salah pindai.`); }
+  const bukanRoll = async (ln, panjang) => {
+    if (await run(async () => (await tutupBukanRoll(sid, ln, panjang)) || { data: null })) { lupakan(ln.id); setMsg(`Kode ${ln.code} ditutup sebagai salah pindai.`); }
   };
   const recountMissing = (rollId) => run(() => axios.post(`${API}/cycle-count/sessions/${sid}/roll-missing-recount`, { roll_id: rollId }),
     "Hitung ulang tercatat — roll akan dihapus dari stok saat finalisasi disetujui.");
@@ -110,7 +110,7 @@ export default function RollCountPanel({ session, canApprove, onChanged }) {
       )}
       {rec?.enabled && <RollReconcileTable rec={rec} open={open} onRecount={recountMissing} owners={owners}
         binName={(id) => (loc?.bins || []).find((b) => b.bin_id === id)?.code} />}
-      {rec?.enabled && <OpnamePerPt rows={rec.per_pt} testId="roll-count-per-pt" />}
+      {rec?.enabled && <OpnamePerPt rows={rec.per_pt} ditutup={rec.tindak_lanjut?.ditutup} testId="roll-count-per-pt" />}
       {(open || (canApprove && session.status === "submitted")) && rec?.enabled && <UnknownRollForm lines={unknownLines} owners={owners} specs={specs} setSpecs={setSpecs}
         onSimpan={simpanKode} onBukanRoll={bukanRoll} />}
       {open && rec?.enabled && canApprove && (

@@ -131,6 +131,7 @@ async def lanjutkan_kirim(doc: Dict[str, Any], actor: Dict[str, Any]) -> Tuple[D
 async def _jalankan_kirim(fresh: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """Langkah kirim di bawah klaim `dispatch`; tiap langkah aman diulang dengan id surat jalan di niatnya."""
     from services import atomic_claim as _saga
+    from services.terbit_sj import digantikan_oleh
     task, niat = fresh, fresh[_saga.LOCK]["niat"]
     qty, actor_name, shipment_id = niat["qty"], niat["actor"], niat["shipment_id"]
     langkah = fresh[_saga.LOCK].get("langkah") or {}
@@ -168,7 +169,7 @@ async def _jalankan_kirim(fresh: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[s
             "warehouse_city": task.get("warehouse_city", ""),
             "rencana_id": niat.get("rencana_id") or "", "perjalanan_id": niat.get("perjalanan_id") or "",   # G4-A
             "fulfillment_method": niat.get("fulfillment_method") or "kirim", "rencana_tanggal": niat.get("rencana_tanggal") or "",
-            **({"menggantikan": niat["menggantikan"]} if niat.get("menggantikan") else {}),
+            **await digantikan_oleh(task["id"], res["rolls"]),
             "ship_to": niat["ship_to"],   # alamat tujuan saat berangkat — cetakan tidak ikut berubah bila alamat diganti nanti
             "product_id": task["product_id"], "product_name": task.get("product_name", ""),
             "sku": task.get("sku", ""), "qty": shipped_now, "unit": task.get("unit", "meter"),
@@ -220,6 +221,16 @@ async def catat_terbit(baris: List[Dict[str, Any]]) -> None:
     ke = "Diambil sendiri" if s.get("fulfillment_method") == "ambil" else f"Dikirim ke {ringkas_alamat(s.get('ship_to')) or 'pelanggan'}"
     await catat_di_pesanan(s["order_id"], "sj_terbit", s["shipment_no"], (
         f"{s['shipment_no']}: {', '.join(isi[:5])}{lebih}. {ke}."), aktor=s.get("created_by"), waktu=s.get("created_at"))
+
+
+async def catat_kirim_balik(s: Dict[str, Any], isi: str) -> None:
+    """Surat jalan yang lahir dari retur (roll atau potongan baik dikirim balik) di riwayat pesanan asalnya."""
+    from services.rencana_kirim import ringkas_alamat
+    from services.special_order_status import angka
+    satuan = next((r["unit"] for r in s["rolls"] if r.get("unit")), "")
+    await catat_di_pesanan(s["ref_order_id"], "sj_terbit", s["shipment_no"], (
+        f"{s['shipment_no']}: {isi} dari retur {s['return_number']}, {len(s['rolls'])} roll, {angka(s['quantity'])} {satuan}".rstrip()
+        + f". Dikirim balik ke {ringkas_alamat(s.get('ship_to')) or 'pelanggan'}."), aktor=s["created_by"], waktu=s["created_at"])
 
 
 async def sesudah_kirim(shipment: Dict[str, Any], actor_name: str) -> None:

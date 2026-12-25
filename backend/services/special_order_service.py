@@ -11,6 +11,7 @@ from db import db
 from services import pintu_status
 from core_utils import new_id, now_iso, safe_doc, parse_decimal
 import domain_registry as _dr        # Fase A · R7 — SSOT domain (stamp defaults)
+from services.uom_service import lebar_meter
 from services import status_history as sh
 logger = logging.getLogger(__name__)
 
@@ -279,7 +280,7 @@ async def create_sku_from_special_order(special_order_id: str,
         "price": float(ci.get("target_price", 0) or 0),
         "harga_pokok": 0.0,
         "gramasi": _spec_num("gramasi", "gsm"),
-        "lebar": _spec_num("lebar", "width"),
+        "lebar": lebar_meter(_spec("lebar", "width")) or 0.0,
         "stage": _spec("stage", "tahap", default=""),
         "fabric_type": _spec("fabric_type", "jenis_kain", "jeniskain", default=""),
         "yarn_count": _spec("yarn_count", "nomor_benang", default=""),

@@ -162,6 +162,28 @@ test("terima tanpa label: tiap roll bernomor sendiri, walau PO-nya berisi barang
   nomor.forEach((n) => { expect(n).toMatch(/^PO-51-T[0-9A-Z]{8,}$/); }); expect(teks("hp-terima-pindai-hasil")).toBe("RL-92 tercatat50 yard");
 });
 
+test("pindah rak dua kali dari layar yang sama: tidak dianggap dipindah orang lain; bila memang tercatat di rak lain, ada Tetap taruh", async () => {
+  jawab["/api/warehouses"] = [{ id: "w1", name: "Woven" }]; jawab["/api/location-scope"] = { warehouse_ids: ["w1"] };
+  const r7 = { id: "roll_abc", roll_no: "RL-7", product_name: "Katun", length_remaining: 5, unit: "yard", warehouse_id: "w1" };
+  jawab["/api/inventory/putaway/queue"] = { items: [r7], total: 1 }; jawab["/api/wms/hp/kartu-roll"] = { roll: { ...r7, bin_id: "b2" }, product_name: "Katun", rak: "A-02" };
+  jawab["/api/warehouses/w1/locations"] = { bins: [{ bin_id: "b1", code: "A-01" }, { bin_id: "b2", code: "A-02" }] };
+  jawab["/api/inventory/putaway/suggest"] = { suggestions: [{ bin_id: "b1", bin_code: "A-01", reason: "Bin menyimpan SKU & lot yang sama, masih muat 12 roll" }, { bin_id: "b2", bin_code: "A-02", reason: "Bin kosong" }] };
+  const kirim = []; let tolak = null;
+  http.defaults.adapter = async (c) => {
+    const d = JSON.parse(c.data); kirim.push([d.bin_id, d.seen_bin_id]);
+    if (tolak && d.seen_bin_id !== tolak) { const e = new Error("409"); e.response = { status: 409, headers: {}, data: { detail: { code: "RAK_BERUBAH", bin_id: tolak, bin_code: "C-09", message: "RL-7 sekarang tercatat di rak C-09." } } }; throw e; }
+    return { data: { id: "roll_abc" }, status: 200, statusText: "OK", headers: {}, config: c };
+  };
+  await pasang(staf, { initialTab: "rak" }); await klik("hp-rak-roll-RL-7"); expect(teks("hp-rak-saran-A-01")).toBe("Rak A-01Rak menyimpan barang dan lot yang sama, masih muat 12 roll");
+  await klik("hp-rak-saran-A-01");
+  const pindai = async (kode) => {
+    await act(async () => { const el = q("hp-rak-pindai-isian"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, kode); el.dispatchEvent(new Event("input", { bubbles: true })); }); await klik("hp-rak-pindai-kirim"); };
+  await pindai("RL-7"); await klik("hp-rak-saran-A-02");   // daftar di layar masih menyebut roll ini belum punya rak
+  expect(kirim).toEqual([["b1", ""], ["b2", "b1"]]);
+  tolak = "b9"; await pindai("RL-7"); await klik("hp-rak-saran-A-01");   // askConfirm tiruan menjawab ya: Tetap taruh
+  expect(kirim.slice(2)).toEqual([["b1", "b2"], ["b1", "b9"]]); expect(teks("hp-rak-sudah")).toContain("RL-7");
+});
+
 test("menaruh di rak tanpa sinyal dan roll retur tanpa nomor: layar menyebut nama yang dikenal petugas, bukan kode dalam", async () => {
   jawab["/api/warehouses"] = [{ id: "w1", name: "Woven" }]; jawab["/api/location-scope"] = { warehouse_ids: ["w1"] };
   jawab["/api/inventory/putaway/queue"] = { items: [{ id: "roll_abc", roll_no: "RL-7", product_name: "Katun", length_remaining: 5, unit: "yard", warehouse_id: "w1" }], total: 1 };
@@ -223,6 +245,19 @@ describe("Opname di HP: kode yang tidak dikenal", () => {   // G3-A putaran 4
     await klik("hp-opname-isi-LBL-9"); await klik("hp-temuan-bukan-roll");
     expect(mockPost.mock.calls[0]).toEqual(["/api/cycle-count/sessions/cc7/roll-scans/s1/temuan", { bukan_roll: true, alasan: "sudah dicek" }]);
     expect(q("hp-opname-kirim").disabled).toBe(false);
+  });
+
+  test("kode yang ditutup sebagai bukan roll tertulis di HP, sebelum dan sesudah disetujui", async () => {   // putaran 5
+    const ditutup = [{ kode: "LBL-9", diukur: 47.5, alasan: "Label kardus pemasok yang ikut terpindai", oleh: "Gilang Ramadhan", at: "" }];
+    const tindak_lanjut = { belum_ketemu: 0, kode: 0, tertahan: 0, label: 0, bukan_roll: 1, ditutup, kalimat: "1 kode ditutup sebagai bukan roll dan tidak masuk stok." };
+    for (const [status, pilah] of [["submitted", "setuju"], ["approved", "selesai"]]) {
+      isi({ status, tindak_lanjut }, { measured_qty: 47.5, temuan: { bukan_roll: true, alasan: ditutup[0].alasan, by: "Gilang Ramadhan" } });
+      await pasang(staf, { initialTab: "opname", entities: PTS }); await klik(`hp-opname-pilah-${pilah}`); await klik("hp-opname-cc7-buka");
+      expect(teks("hp-opname-catatan")).toContain("1 kode ditutup sebagai bukan roll");
+      ["LBL-9", "47,5", "Label kardus pemasok", "Gilang Ramadhan"].forEach((x) => expect(teks("hp-opname-per-pt-ditutup")).toContain(x));
+      expect(teks("hp-opname-roll-LBL-9")).toContain("diukur 47,5");
+      await act(async () => { root.render(null); });
+    }
   });
 
   test("sesudah dikirim: penyetuju masih bisa melengkapi, petugas tidak", async () => {

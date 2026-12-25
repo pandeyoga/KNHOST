@@ -130,7 +130,7 @@ async def _menunggu(order_id: str) -> Optional[Dict[str, Any]]:
 async def _faktur(order_id: str) -> Optional[Dict[str, Any]]:
     """Faktur Pajak yang sedang berlaku (terbit, bukan dokumen retur)."""
     return await db.tax_invoices.find_one(
-        {"order_id": order_id, "status": {"$in": ["normal", "pengganti"]}, "doc_kind": {"$ne": "retur"}},
+        {"order_id": order_id, "status": {"$in": ["normal", "pengganti"]}, "doc_kind": {"$ne": "retur"}, "trigger": {"$ne": "ongkir"}},
         {"_id": 0, "id": 1, "number": 1, "nsfp": 1, "trigger": 1})
 
 

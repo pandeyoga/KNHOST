@@ -13,6 +13,7 @@ Semua qty inventori/reservasi/movement SELALU disimpan dalam BASE UNIT produk (d
 Fungsi inti bersifat pure (tanpa I/O) supaya mudah diuji; `load_fixed_factors()` async hanya
 membaca peta faktor FIXED dari DB sekali per request.
 """
+import re
 from typing import Any, Dict, List, Optional
 from fastapi import HTTPException
 from db import db
@@ -269,15 +270,30 @@ def weight_factors() -> Dict[str, float]:
     return {**WEIGHT_BASE_KG, **_WEIGHT_MASTER}
 
 
+_LEBAR = re.compile(r"(\d+(?:[.,]\d+)?)\s*([a-z\"]*)\.?")
+_SATUAN_LEBAR = {"cm": 0.01, "centimeter": 0.01, "sentimeter": 0.01, "mm": 0.001, "m": 1.0, "mtr": 1.0, "meter": 1.0,
+                 "inci": 0.0254, "inch": 0.0254, "in": 0.0254, '"': 0.0254}
+
+
 def lebar_meter(nilai: Any) -> Optional[float]:
-    """Lebar kain dalam METER, satuan master produk. Isian di atas 10 pasti cm (150 → 1,5). None bila kosong/tidak sah."""
-    try:
-        v = float(str(nilai if nilai is not None else "").lower().replace("cm", "").replace(",", ".").strip() or 0)
-    except ValueError:
+    """Lebar kain dalam METER, satuan master produk. Angka yang ditulis bersama satuannya dibaca menurut satuan itu ("5 cm" →
+    0,05). Angka tanpa satuan: di atas 10 = cm (150 → 1,5), selebihnya meter. None bila kosong/tidak terbaca."""
+    cocok = _LEBAR.fullmatch(str(nilai if nilai is not None else "").lower().strip())
+    if not cocok or (cocok[2] and cocok[2] not in _SATUAN_LEBAR):
         return None
-    if not v > 0 or v == float("inf"):
-        return None
-    return round(v / 100.0, 4) if v > 10 else v
+    v = float(cocok[1].replace(",", "."))
+    return round(v * (_SATUAN_LEBAR[cocok[2]] if cocok[2] else 0.01 if v > 10 else 1.0), 4) or None
+
+
+def lebar_isian(nilai: Any) -> float:
+    """Satu pintu isian lebar (produk, induk, varian, impor, pesanan khusus) → meter; 0 bila dikosongkan. Yang tidak terbaca atau
+    di luar batas wajar ditolak: `ValueError` berkalimat siap tampil."""
+    import domain_registry as dr
+    if not str(nilai if nilai is not None else "").strip(" 0.,"):
+        return 0.0
+    if not dr.lebar_wajar(nilai):
+        raise ValueError(dr.kalimat_lebar(nilai))
+    return lebar_meter(nilai)
 
 
 def lebar_cm(nilai: Any) -> Optional[float]:
