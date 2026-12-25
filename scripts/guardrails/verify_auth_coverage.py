@@ -50,8 +50,12 @@ perangkat saja) atau alias lain tetap MERAH (`--self-test`).
 Ulasan akhir data seketika: pengenalan itu dibatasi ke berkas `routers/handheld.py` — router lain yang
 kebetulan memberi alias `core` pada modul lain tetap MERAH (`--self-test`).
 
-CATATAN 2026-12-25 (G2-D — pembantu di modul lain ditelusuri SATU tingkat)
---------------------------------------------------------------------------
+CATATAN 2026-12-25 (G2-D — jalan kode, bukan pencarian kata; pembantu di modul lain ditelusuri SATU tingkat)
+------------------------------------------------------------------------------------------------------------
+Penegak harus dilewati di SETIAP jalan yang selesai: panggilan di satu cabang `if`, di kode mati (`if False`, sesudah
+`return`), di sisi kanan `and`/`or`, atau ditelan try/except tidak dihitung. Penolakan 401 yang ditulis sendiri dihitung hanya
+bila syaratnya kunci yang dibawa permintaan (`request.headers` / `cookies`) dan kunci kosong ikut ditolak.
+
 Tujuh rute dituduh palsu karena izinnya diperiksa di pembantu yang diimpor (`_ai_user`, `_do_transition`), di fungsi rute
 lain pada berkas yang sama (`get_result`), atau lewat kunci perangkat (`core.device_from`). Kini panggilan yang MEMBAWA
 `request` diikuti ke isi fungsinya: fungsi di berkas yang sama, atau yang diimpor (`from m import f`, `m.f`). Yang sah hanya
@@ -59,8 +63,8 @@ fungsi yang ISINYA SENDIRI menegakkan auth: enforcer di atas, pembantu ber-auth 
 Pembantu yang meneruskan lagi ke modul ketiga, yang tidak menerima `request`, atau yang panggilannya ditelan try/except
 tetap MERAH (`--self-test`). Tidak ada daftar nama yang dikecualikan.
 """
+import ast
 import os
-import re
 import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -114,183 +118,218 @@ PUBLIC_ALLOWLIST = {
     "POST /rfid/v2/passages/{passage_id}/close",
 }
 
-DEC_RE = re.compile(r'@router\.(get|post|patch|put|delete)\(\s*["\']([^"\']+)["\']')
-DEF_RE = re.compile(r'^\s*(?:async\s+)?def\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(')
-
-
-def _indent(s):
-    return len(s) - len(s.lstrip())
-
-
-def _blocks(lines):
-    """Yield (name, start, body_lines) untuk tiap fungsi def di file (endpoint & helper)."""
-    idxs = [(i, m.group(1)) for i, ln in enumerate(lines) for m in [DEF_RE.match(ln)] if m]
-    for k, (i, name) in enumerate(idxs):
-        end = idxs[k + 1][0] if k + 1 < len(idxs) else len(lines)
-        yield name, i, lines[i:end]
-
-
-def swallowed(body, enforcer):
-    """True bila panggilan enforcer berada dalam blok try: ... except ...: (401 ditelan)."""
-    for j, ln in enumerate(body):
-        if enforcer + "(" not in ln:
-            continue
-        ind = _indent(ln)
-        try_ind = None
-        for k in range(j - 1, -1, -1):
-            s = body[k].strip()
-            kind = _indent(body[k])
-            if s == "try:" and kind < ind:
-                try_ind = kind
-                break
-            if s.startswith("def ") and kind < ind:
-                break
-        if try_ind is None:
-            continue
-        for k in range(j + 1, len(body)):
-            s = body[k].lstrip()
-            kind = _indent(body[k])
-            if kind == try_ind and s.startswith("except"):
-                return True
-            if s and kind < try_ind:
-                break
-    return False
-
-
-def _hard_hit(text, fname=""):
-    """Enforcer KERAS yang benar-benar dipanggil di `text` (konteks handheld hanya di `routers/handheld.py`).
-
-    Dicocokkan dengan batas kata supaya `require_permission` tidak "menelan"
-    `require_any_permission` (dan sebaliknya) — pencocokan substring naif itulah
-    akar tuduhan palsu 2026-08-15. Nama di-escape: titik pada `core.context` harus titik
-    sungguhan, bukan "karakter apa pun".
-    """
-    nama = HARD + (HARD_HANDHELD if fname == BERKAS_HANDHELD else ())
-    return [h for h in nama if re.search(r'\b' + re.escape(h) + r'\s*\(', text)]
-
-
-def _direct_enforced(text, body, fname=""):
-    """True bila body ini langsung menegakkan auth (hard, atau soft tak-ditelan)."""
-    if _hard_hit(text, fname):
-        return True
-    soft_hit = [s for s in SOFT if (s + "(") in text]
-    if soft_hit and all(not swallowed(body, s) for s in soft_hit):
-        return True
-    return False
-
-
-def _auth_helpers(blocks, fname=""):
-    """Set helper lokal (_xxx) yang menegakkan auth — transitif."""
-    helper_body = {name: ("\n".join(b), b) for name, _, b in blocks if name.startswith("_")}
-    auth = set()
-    # pass langsung
-    for name, (text, body) in helper_body.items():
-        if _direct_enforced(text, body, fname):
-            auth.add(name)
-    # pass transitif (helper memanggil helper auth)
-    changed = True
-    while changed:
-        changed = False
-        for name, (text, _) in helper_body.items():
-            if name in auth:
-                continue
-            if any((h + "(") in text for h in auth):
-                auth.add(name)
-                changed = True
-    return auth
-
-
-TOLAK_401 = re.compile(r"\braise\s+[\w.]+\(\s*(?:status_code\s*=\s*)?401\b")
-IMPOR = re.compile(r"^[ \t]*from\s+([\w.]+)\s+import\s+(\([^)]*\)|[^\n#]+)", re.M)
+METODE = {"get", "post", "patch", "put", "delete"}
+FUNGSI = (ast.FunctionDef, ast.AsyncFunctionDef)
+GALAT_TULIS = "tidak bisa dibaca Python (galat penulisan kode)"
 
 
 def baca_modul(nama):
     """Isi modul backend bernama titik (`services.handheld_core`), atau None bila bukan modul repo ini."""
     fp = BACKEND.joinpath(*nama.split(".")).with_suffix(".py")
-    return fp.read_text() if fp.is_file() else None
+    return fp.read_text(encoding="utf-8") if fp.is_file() else None
 
 
-def _impor(text):
-    """{nama di berkas: (modul, nama asli)} dari semua `from … import …`, termasuk yang di dalam fungsi."""
-    out = {}
-    for m in IMPOR.finditer(text):
-        for bagian in m.group(2).strip("()").split(","):
-            kata = bagian.split("#")[0].split()
-            if kata:
-                out[kata[-1]] = (m.group(1), kata[0])
-    return out
-
-
-def _isi_ber_auth(blocks, nama, fname=""):
-    """Fungsi `nama` di modul ini menegakkan auth di isinya sendiri (langsung atau lewat pembantu `_x` modul itu)?"""
-    pembantu = _auth_helpers(blocks, fname)
-    for n, _, body in blocks:
-        text = "\n".join(body)
-        if n == nama and (_direct_enforced(text, body, fname) or TOLAK_401.search(text)
-                          or any(re.search(r"(?<![\w.])" + h + r"\s*\(", text) for h in pembantu - {nama})):
-            return True
-    return False
-
-
-def _argumen(text, awal):
-    """Isi kurung panggilan yang dibuka tepat sebelum `awal` (kurung bersarang ikut)."""
-    dalam = 1
-    for i in range(awal, len(text)):
-        dalam += {"(": 1, ")": -1}.get(text[i], 0)
-        if not dalam:
-            return text[awal:i]
+def _titik(f):
+    """"require_permission" / "core.context" dari sasaran panggilan (kosong bila bukan nama biasa)."""
+    if isinstance(f, ast.Name):
+        return f.id
+    if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name):
+        return f"{f.value.id}.{f.attr}"
     return ""
 
 
-def _lewat_pembantu(text, body, blocks, impor, modul, fname=""):
-    """Panggilan ber-`request` di badan rute yang fungsinya menegakkan auth (satu tingkat, lihat catatan G2-D)."""
-    for m in re.finditer(r"(?<![\w.])((?:(\w+)\.)?(\w+))\(", text):
-        (utuh, alias, nama), arg = m.groups(), _argumen(text, m.end())
-        if re.search(r"\bdef\s+$", text[:m.start()]) or not re.search(r"\brequest\b(?!\s*:)", arg) or swallowed(body, utuh):
-            continue
-        if alias:
-            asal = impor.get(alias)
-            isi = modul(".".join(asal)) if asal else None
-        elif nama in impor:
-            isi, nama = modul(impor[nama][0]), impor[nama][1]
-        else:
-            if _isi_ber_auth(blocks, nama, fname):
-                return True
-            continue
-        if isi and _isi_ber_auth(list(_blocks(isi.splitlines())), nama):
+def _nama(x):
+    return {a.id for a in ast.walk(x) if isinstance(a, ast.Name)}
+
+
+def _tetap(x):
+    """Nilai kebenaran sebuah syarat yang tertulis mati (`if False`, `if 0`, `if TYPE_CHECKING`), atau None."""
+    if isinstance(x, ast.Constant):
+        return bool(x.value)
+    if isinstance(x, ast.Name) and x.id == "TYPE_CHECKING":
+        return False
+    if isinstance(x, ast.UnaryOp) and isinstance(x.op, ast.Not):
+        v = _tetap(x.operand)
+        return None if v is None else not v
+    if isinstance(x, ast.BoolOp):
+        v = [_tetap(i) for i in x.values]
+        if isinstance(x.op, ast.And):
+            return False if False in v else True if all(v) else None
+        return True if True in v else False if all(i is False for i in v) else None
+    return None
+
+
+def _dari_kunci(x, asal):
+    """Isi ungkapan ini berasal dari kunci yang dibawa permintaan (`request.headers` / `request.cookies`)?"""
+    return bool(_nama(x) & asal) or any(isinstance(a, ast.Attribute) and a.attr in ("headers", "cookies") and isinstance(a.value, ast.Name)
+                                        and a.value.id == "request" for a in ast.walk(x))
+
+
+def _bila_kosong(x, asal):
+    """Nilai syarat ini bila permintaan TIDAK membawa kunci: True / False, atau None bila tidak bisa dipastikan."""
+    tetap = _tetap(x)
+    if tetap is not None:
+        return tetap
+    if isinstance(x, ast.UnaryOp) and isinstance(x.op, ast.Not):
+        v = _bila_kosong(x.operand, asal)
+        return None if v is None else not v
+    if isinstance(x, ast.BoolOp):
+        v = [_bila_kosong(i, asal) for i in x.values]
+        if isinstance(x.op, ast.And):
+            return False if False in v else True if all(v) else None
+        return True if True in v else False if all(i is False for i in v) else None
+    if isinstance(x, ast.Compare) and _dari_kunci(x.left, asal):
+        return isinstance(x.ops[0], (ast.Is, ast.NotEq, ast.NotIn)) if len(x.ops) == 1 else None
+    if isinstance(x, (ast.Name, ast.Call, ast.Attribute)):
+        return False if _dari_kunci(x, asal) else None
+    return None
+
+
+class Berkas:
+    """Satu berkas backend: fungsinya, impornya, dan fungsi mana yang PASTI menegakkan auth."""
+
+    def __init__(self, teks, fname="", modul=baca_modul, dalam=0):
+        self.fname, self.modul, self.dalam, self.simpan = fname, modul, dalam, {}
+        self.pohon = ast.parse(teks)
+        self.fungsi = {x.name: x for x in ast.walk(self.pohon) if isinstance(x, FUNGSI)}
+        self.impor = {(a.asname or a.name): (x.module, a.name) for x in ast.walk(self.pohon)
+                      if isinstance(x, ast.ImportFrom) and x.module and not x.level for a in x.names}
+
+    def keras(self, nama):
+        return nama in HARD or (nama in HARD_HANDHELD and self.fname == BERKAS_HANDHELD)
+
+    def menegakkan(self, c):
+        """Panggilan ini menegakkan auth: enforcer, atau pembantu yang isinya pasti menegakkannya."""
+        nama = _titik(c.func)
+        if self.keras(nama) or nama in SOFT:
             return True
-    return False
+        if not nama or not any("request" in _nama(a) for a in [*c.args, *(k.value for k in c.keywords)]):
+            return False
+        alias, _, ekor = nama.rpartition(".")
+        if not alias and nama in self.fungsi:
+            return self.pasti(nama)
+        if self.dalam or (alias or nama) not in self.impor:   # modul lain: satu tingkat saja
+            return False
+        m, asli = self.impor[alias or nama]
+        isi = self.modul(f"{m}.{asli}" if alias else m)
+        return isi is not None and Berkas(isi, "", self.modul, self.dalam + 1).pasti(ekor if alias else asli)
+
+    def pasti(self, nama):
+        if nama not in self.simpan:
+            self.simpan[nama] = False   # pemanggilan berputar tidak dihitung
+            f = self.fungsi.get(nama)
+            self.simpan[nama] = f is not None and self.alur(f.body, set()) is True
+        return self.simpan[nama]
+
+    def ungkapan(self, x):
+        """Ungkapan ini PASTI menjalankan panggilan yang menegakkan auth (cabang `a and …` / `… if a else …` tidak pasti)."""
+        if x is None or isinstance(x, (ast.Lambda, *FUNGSI)):
+            return False
+        if isinstance(x, ast.BoolOp):
+            return self.ungkapan(x.values[0])
+        if isinstance(x, ast.IfExp):
+            return self.ungkapan(x.test) or (self.ungkapan(x.body) and self.ungkapan(x.orelse))
+        if isinstance(x, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+            return self.ungkapan(x.generators[0].iter)
+        if isinstance(x, ast.Call) and self.menegakkan(x):
+            return True
+        return any(self.ungkapan(a) for a in ast.iter_child_nodes(x) if isinstance(a, (ast.expr, ast.keyword)))
+
+    def alur(self, isi, asal):
+        """Telusuri pernyataan berurutan. True = setiap jalan lewat penegak atau berakhir ditolak; False = ada jalan yang
+        selesai (`return`) tanpa penegak; None = jalan masih terbuka sampai akhir blok ini. `asal` = nama yang isinya berasal
+        dari kunci di `request`: menolak 401 karena kunci itu kosong atau tidak dikenal dihitung menegakkan auth."""
+        for s in isi:
+            if isinstance(s, FUNGSI):
+                continue
+            if isinstance(s, ast.Raise):
+                return True
+            if isinstance(s, ast.If):
+                tetap = _tetap(s.test)
+                if tetap is not None:
+                    h = self.alur(s.body if tetap else s.orelse, asal)
+                    if h is not None:
+                        return h
+                    continue
+                if self.ungkapan(s.test):
+                    return True
+                if _dari_kunci(s.test, asal) and _bila_kosong(s.test, asal) is not False and any(self.tolak_401(x) for x in s.body):
+                    return True
+                ya, tidak = self.alur(s.body, asal), self.alur(s.orelse, asal)
+                if ya is False or tidak is False:
+                    return False
+                if ya and tidak:
+                    return True
+                continue
+            if isinstance(s, ast.Try):
+                h = self.alur(s.body, asal)
+                ditelan = [self.alur(p.body, asal) for p in s.handlers]
+                if h is True and all(d is True for d in ditelan):
+                    return True
+                if h is False or False in ditelan:
+                    return False
+                h = self.alur(s.finalbody, asal)
+                if h is not None:
+                    return h
+                continue
+            if isinstance(s, (ast.With, ast.AsyncWith)):
+                if any(self.ungkapan(i.context_expr) for i in s.items):
+                    return True
+                h = self.alur(s.body, asal)
+                if h is not None:
+                    return h
+                continue
+            if isinstance(s, (ast.For, ast.AsyncFor, ast.While)):
+                if self.ungkapan(s.test if isinstance(s, ast.While) else s.iter):
+                    return True
+                if self.alur(s.body, asal) is False:
+                    return False
+                continue
+            if self.ungkapan(getattr(s, "value", None) if isinstance(s, (ast.Return, ast.Expr, ast.Assign, ast.AnnAssign, ast.AugAssign)) else None):
+                return True
+            if isinstance(s, ast.Return):
+                return False
+            if isinstance(s, (ast.Assign, ast.AnnAssign)) and s.value is not None and _dari_kunci(s.value, asal):
+                for u in (s.targets if isinstance(s, ast.Assign) else [s.target]):
+                    asal = asal | _nama(u)
+        return None
+
+    @staticmethod
+    def tolak_401(s):
+        if not (isinstance(s, ast.Raise) and isinstance(s.exc, ast.Call)):
+            return False
+        c = s.exc
+        nilai = [*c.args[:1], *(k.value for k in c.keywords if k.arg == "status_code")]
+        return any(isinstance(v, ast.Constant) and v.value == 401 for v in nilai)
 
 
 def scan_source(fname, lines, g, modul=baca_modul):
     """Nilai SATU sumber router. Dipisah dari main() supaya bisa diuji-merah (`modul` = pembaca isi modul lain)."""
-    blocks = list(_blocks(lines))
-    helpers = _auth_helpers(blocks, fname)
-    impor = _impor("\n".join(lines))
-    decs = [(i, m.group(1).upper(), m.group(2)) for i, ln in enumerate(lines)
-            for m in [DEC_RE.search(ln)] if m]
-    for idx, (i, method, path) in enumerate(decs):
-        end = decs[idx + 1][0] if idx + 1 < len(decs) else len(lines)
-        body = lines[i:end]
-        text = "\n".join(body)
-        key = f"{method} {path}"
-        if key in PUBLIC_ALLOWLIST:
-            continue
+    try:
+        b = Berkas("\n".join(lines), fname, modul)
+    except SyntaxError as e:
         g.bump()
-        if _direct_enforced(text, body, fname):
-            continue
-        if any((h + "(") in text for h in helpers):  # delegasi ke helper auth
-            continue
-        if _lewat_pembantu(text, body, blocks, impor, modul, fname):
-            continue
-        soft_hit = [s for s in SOFT if (s + "(") in text]
-        if soft_hit:
-            g.add(f"{fname}: `{key}` memakai {soft_hit} TAPI ditelan try/except → "
-                  f"401 di-swallow (dapat diakses TANPA login). Angkat auth ke luar try / pakai require_permission.")
-        else:
-            g.add(f"{fname}: `{key}` TIDAK menegakkan auth "
-                  f"(require_permission/require_any_permission/require_role/current_user/entity_ctx) → "
-                  f"dapat diakses TANPA login. Tambah enforcer atau daftarkan di PUBLIC_ALLOWLIST bila memang publik.")
+        g.add(f"{fname}:{e.lineno} {GALAT_TULIS} → perbaiki dulu baris itu, lalu jalankan penjaga ini lagi.")
+        return
+    for f in (x for x in ast.walk(b.pohon) if isinstance(x, FUNGSI)):
+        for d in f.decorator_list:
+            if not (isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute) and d.func.attr in METODE
+                    and _titik(d.func).startswith("router.") and d.args and isinstance(d.args[0], ast.Constant)):
+                continue
+            key = f"{d.func.attr.upper()} {d.args[0].value}"
+            if key in PUBLIC_ALLOWLIST:
+                continue
+            g.bump()
+            if b.alur(f.body, set()) is True:
+                continue
+            ada = sorted({_titik(c.func) for c in ast.walk(f) if isinstance(c, ast.Call) and b.menegakkan(c)})
+            if ada:
+                g.add(f"{fname}: `{key}` memanggil {ada}, tetapi ada jalan yang selesai TANPA melewatinya (di cabang, di kode mati, "
+                      f"atau ditelan try/except) → dapat diakses TANPA login. Panggil di awal fungsi, di luar cabang.")
+            else:
+                g.add(f"{fname}: `{key}` TIDAK menegakkan auth "
+                      f"(require_permission/require_any_permission/require_role/current_user/entity_ctx) → "
+                      f"dapat diakses TANPA login. Tambah enforcer atau daftarkan di PUBLIC_ALLOWLIST bila memang publik.")
 
 
 # ─── BUKTI-MERAH ─────────────────────────────────────────────────────────────
@@ -313,6 +352,22 @@ async def _pakai(gid, request):
 
 async def _tanpa(gid, request):
     return await db.x.find_one({"id": gid})
+
+async def _mati(request):
+    if False:
+        await require_permission(request, "design", "manage")
+    return {}
+
+async def _tak_terkait(request, halaman):
+    if halaman == 99 or request.query_params.get("x") == "y":
+        raise HTTPException(401, "salah")
+    return {}
+
+async def _lolos_kosong(request):
+    kunci = request.headers.get("X-Device-Key")
+    if kunci and kunci != "abc":
+        raise HTTPException(status_code=401, detail="salah")
+    return {}
 
 async def _dua_tingkat(gid, request):
     return await jauh.periksa(request)
@@ -487,6 +542,72 @@ async def a(rid: str, request: Request):
 async def b(rid: str):
     return await get_result(rid)
 ''', 2),
+    ]
+    kasus += [
+        ("penegak di kode mati (`if False`, sesudah return) → MERAH", '''
+@router.get("/mati")
+async def mati(request: Request):
+    if False:
+        await require_permission(request, "order", "view")
+    return []
+
+@router.get("/mati2")
+async def mati2(request: Request):
+    return []
+    await require_permission(request, "order", "view")
+''', 2),
+        ("penegak hanya di satu cabang → MERAH; di kedua cabang → hijau", '''
+@router.get("/satu")
+async def satu(request: Request, semua: bool = False):
+    if semua:
+        await require_permission(request, "order", "view")
+    return []
+
+@router.get("/dua")
+async def dua(request: Request, semua: bool = False):
+    if semua:
+        await require_permission(request, "order", "view")
+    else:
+        await require_permission(request, "order", "create")
+    return []
+''', 1),
+        ("pembantu: penegak di kode mati, atau 401 di cabang yang tidak terkait kunci → MERAH", '''
+from routers.lain import _mati, _tak_terkait, _lolos_kosong
+
+@router.get("/a")
+async def a(request: Request):
+    return await _mati(request)
+
+@router.get("/b")
+async def b(request: Request):
+    return await _tak_terkait(request, 1)
+
+@router.get("/c")
+async def c(request: Request):
+    return await _lolos_kosong(request)
+''', 3),
+        ("pulang lebih dulu sebelum penegak → MERAH; ditolak lebih dulu (400) → hijau", '''
+@router.get("/dulu")
+async def dulu(request: Request, q: str = ""):
+    if not q:
+        return await db.x.find().to_list(5)
+    await require_permission(request, "order", "view")
+    return []
+
+@router.get("/tolak")
+async def tolak(request: Request, q: str = ""):
+    if not q:
+        raise HTTPException(400, "isi dulu")
+    await require_permission(request, "order", "view")
+    return []
+''', 1),
+        ("penegak di sisi kanan `and` → MERAH", '''
+@router.get("/kanan")
+async def kanan(request: Request, x: bool = False):
+    aktor = x and await current_user(request)
+    return [aktor]
+''', 1),
+        ("berkas bergalat penulisan → MERAH, bukan berhenti", "def f(:\n    pass", 1),
     ]
     gagal = 0
     print(f"{B}== SELF-TEST INV-AUTH-01 (penjaga auth harus bisa MEMERAH) =={X}")

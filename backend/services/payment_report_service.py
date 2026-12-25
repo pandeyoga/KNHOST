@@ -52,6 +52,7 @@ from pymongo.errors import DuplicateKeyError
 from core_utils import new_id, next_doc_number, now_iso
 from db import db
 from services import status_history
+from services.book_date import tanggal_buku
 
 logger = logging.getLogger(__name__)
 
@@ -919,7 +920,7 @@ async def laporan_titipan_cocok(customer_id: str, entity_id: str, amount: Any, t
         return []
     try:
         uang = float(amount or 0)
-        hari = date.fromisoformat(str(tanggal or now_iso())[:10])
+        hari = date.fromisoformat(tanggal_buku(tanggal or None))
     except (TypeError, ValueError):
         return []
     cocok = await selisih_cocok(entity_id)
@@ -945,7 +946,7 @@ async def kwitansi_mutasi_cocok(customer_id: str, entity_id: str, amount: Any, t
         return []
     try:
         uang = float(amount or 0)
-        hari = date.fromisoformat(str(tanggal or now_iso())[:10])
+        hari = date.fromisoformat(tanggal_buku(tanggal or None))
     except (TypeError, ValueError):
         return []
     cocok = await selisih_cocok(entity_id)

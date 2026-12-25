@@ -59,7 +59,7 @@ export default function RFQDetailPanel({ rfqId, currentUser, onClose, onChanged 
 
   function openQuote(sup) {
     setQuoteFor(sup.supplier_id);
-    setQuoteLines((sup.lines || []).reduce((a, l) => ({ ...a, [l.line_id]: isMasked(l.price) ? "" : l.price || "" }), {}));
+    setQuoteLines((sup.lines || []).reduce((a, l) => ({ ...a, [l.line_id]: l.price || "" }), {}));
     setQuoteMeta({ lead_time_days: sup.lead_time_days || "", valid_until: sup.valid_until || "" });
   }
 
@@ -113,6 +113,7 @@ export default function RFQDetailPanel({ rfqId, currentUser, onClose, onChanged 
   const priceMap = compare?.price_map || {};
   const totalDari = (id) => compare?.suppliers?.find((x) => x.supplier_id === id)?.total;
   const terbuka = ["draft", "open"].includes(rfq.status);
+  const hargaTertutup = (s) => (s.lines || []).some((l) => isMasked(l.price));
   const memilih = rfq.status === "open" && canAward && quotedSuppliers.length > 0;
 
   const kolomHarga = [
@@ -164,7 +165,7 @@ export default function RFQDetailPanel({ rfqId, currentUser, onClose, onChanged 
                     <span data-testid={`rfq-total-${s.supplier_id}`}>{compare?.recommended_full_supplier_id === s.supplier_id && <Samping>termurah </Samping>}
                       <b>{t != null ? formatCurrency(t) : "—"}</b></span>); } },
               ]}
-              actions={terbuka && canQuote ? (s) => (
+              actions={terbuka && canQuote ? (s) => !hargaTertutup(s) && (   // penawaran yang harganya tidak tampil hanya diubah pencatatnya
                 <Button kecil icon={Pencil} testId={`rfq-quote-btn-${s.supplier_id}`} onClick={() => openQuote(s)}>
                   {s.quote_status === "quoted" ? "Ubah" : "Isi"} penawaran</Button>) : undefined} />
           </section>

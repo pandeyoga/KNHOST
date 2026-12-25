@@ -266,23 +266,26 @@ export default function IntercoView({ currentUser, selectedEntity, entities = []
   // K-07 — angka utama = posisi BERSIH dua arah per pasangan PT; bruto per dokumen di keterangan kartu & Jadwal Bayar.
   // PK-17 (IA-09) — tanpa izin keuangan antar-PT server mengosongkan saldo (`finance_hidden`).
   const hidden = Boolean(summary?.finance_hidden);
-  const unrealized = margin?.totals?.unrealized_margin || 0;
+  // G2-D — rapor margin tidak terbaca (tanpa izin) atau disamarkan: "—" / "Rp ••••", bukan "Rp 0".
+  const unrealized = margin?.totals?.unrealized_margin;
+  const marginAda = unrealized !== undefined && unrealized !== null;
   const openFilter = tab === "transactions" && fStatus === OPEN_STATUS_FILTER;
   const kpiCards = [
     { testId: "interco-kpi-receivable", label: "Piutang antar-PT (bersih)", icon: Wallet, tab: "balances",
-      value: hidden ? "—" : formatCurrency((summary?.net_receivable ?? summary?.total_receivable) || 0),
-      hint: hidden ? FINANCE_HIDDEN_HINT : `bruto ${formatCurrency(summary?.total_receivable || 0)}`,
+      value: hidden || !summary ? "—" : formatCurrency((summary.net_receivable ?? summary.total_receivable) || 0),
+      hint: hidden ? FINANCE_HIDDEN_HINT : summary ? `bruto ${formatCurrency(summary.total_receivable || 0)}` : "belum terbaca",
       isActive: tab === "balances", go: () => setTab("balances") },
     { testId: "interco-kpi-payable", label: "Utang antar-PT (bersih)", icon: Wallet, tab: "schedule",
-      value: hidden ? "—" : formatCurrency((summary?.net_payable ?? summary?.total_payable) || 0),
-      hint: hidden ? FINANCE_HIDDEN_HINT : `bruto ${formatCurrency(summary?.total_payable || 0)}`,
+      value: hidden || !summary ? "—" : formatCurrency((summary.net_payable ?? summary.total_payable) || 0),
+      hint: hidden ? FINANCE_HIDDEN_HINT : summary ? `bruto ${formatCurrency(summary.total_payable || 0)}` : "belum terbaca",
       isActive: tab === "schedule", go: () => setTab("schedule") },
     { testId: "interco-kpi-open", label: "Dokumen terbuka", icon: FileClock, tab: "transactions",
-      value: String(summary?.open_documents || 0), hint: "belum lunas",
+      value: summary ? String(summary.open_documents || 0) : "—", hint: "belum lunas",
       isActive: openFilter,
       go: () => { setTab("transactions"); setFStatus(openFilter ? "" : OPEN_STATUS_FILTER); } },
     { testId: "interco-kpi-unrealized", label: "Margin belum terealisasi", icon: TrendingUp, tab: "margin",
-      value: formatCurrency(unrealized), hint: unrealized < 0 ? "rugi — tidak dieliminasi" : "dieliminasi saat konsolidasi",
+      value: marginAda ? formatCurrency(unrealized) : "—",
+      hint: !marginAda ? (hidden ? FINANCE_HIDDEN_HINT : "belum terbaca") : unrealized < 0 ? "rugi — tidak dieliminasi" : "dieliminasi saat konsolidasi",
       isActive: tab === "margin", go: () => setTab("margin") },
   ];
 

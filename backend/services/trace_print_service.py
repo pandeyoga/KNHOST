@@ -30,6 +30,10 @@ async def build_trace_doc(doc_type: str, doc_id: str, depth: Optional[int], prin
                           viewer_perms: Optional[Dict[str, List[str]]] = None,
                           pembaca: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     tr = await refs.trace(doc_type, doc_id, depth=depth, viewer_perms=viewer_perms, pembaca=pembaca)
+    from services import nominal
+    from services.lingkup_gudang import bekerja_per_gudang
+    if pembaca and bekerja_per_gudang(pembaca):   # G2-D — cetakan mengikuti layar jejaknya (`redaksi_respons`)
+        tr = nominal.samarkan_gudang(tr, "/api/documents/trace")
     a = tr["anchor"] or {}
     num = {n["key"]: n["number"] for n in tr["nodes"]}
     items = [{"no": i, "stage": n["label"], "number": n["number"] + (" ★" if n.get("is_anchor") else ""),

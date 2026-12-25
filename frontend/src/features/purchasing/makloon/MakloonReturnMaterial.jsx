@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Undo2 } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
-import { formatCurrency, formatQty } from "../../../utils/formatters";
+import { diffMoney, formatCurrency, formatQty, sumMoney } from "../../../utils/formatters";
 
 /** P05 DEC-13 + L00 — order batal: bahan tetap di mitra sampai retur (seluruh/sebagian roll) dicatat. */
 export function MakloonReturnHistory({ step }) {
@@ -25,8 +25,8 @@ export default function MakloonReturnMaterial({ mkoId, step, canAct, canLoss, ca
   const [ctol, setCtol] = useState(null);
   const [tolEdit, setTolEdit] = useState("");
   const returns = step.material_returns || [];
-  const valueLeft = Number(step.material_value || 0) - returns.reduce((a, r) => a + Number(r.value || 0), 0)
-    - (step.material_losses || []).filter((x) => x.status === "posted").reduce((a, x) => a + Number(x.value || 0), 0);
+  const valueLeft = diffMoney(step.material_value, sumMoney([...returns,
+    ...(step.material_losses || []).filter((x) => x.status === "posted")].map((x) => x.value)));
 
   async function openForm() {
     setOpen(true);

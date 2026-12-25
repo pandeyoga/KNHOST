@@ -16,7 +16,7 @@ import axios, { API } from "../../services/apiClient";
 import { can } from "../../config/roles";
 import DecimalInput from "../../components/DecimalInput";
 import { parseDecimal, toDecimalText } from "../../utils/decimalInput";
-import { formatCurrency, formatQty } from "../../utils/formatters";
+import { formatCurrency, formatQty, mulMoney, sumMoney } from "../../utils/formatters";
 
 const PR_TONE = {
   draft: "pill-muted",
@@ -111,10 +111,8 @@ export default function RestockPanel({ order, currentUser, onNavigate, onChanged
     .filter(([, v]) => v?.on && parseDecimal(v.qty) > 0)
     .map(([pid, v]) => ({ product_id: pid, quantity: v.qty }));
 
-  const estimasi = chosen.reduce((sum, it) => {
-    const c = candidates.find((x) => x.product_id === it.product_id);
-    return sum + parseDecimal(it.quantity) * Number(c?.est_price || 0);
-  }, 0);
+  const estimasi = sumMoney(chosen.map((it) => mulMoney(
+    candidates.find((x) => x.product_id === it.product_id)?.est_price, parseDecimal(it.quantity))));
 
   async function submit() {
     setBusy(true); setError(""); setOkMsg("");

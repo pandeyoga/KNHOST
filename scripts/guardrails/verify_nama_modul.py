@@ -6,7 +6,7 @@ masih memanggil nama lama, lolos penggabungan dan uji impor, lalu menjadi galat 
 `po_board_service.MAX_ENRICH`). Penjaga ini membaca pohon kode saja, tanpa menjalankan aplikasi.
 
 Diperiksa: berkas `backend/**` di luar uji dan skrip. Impor di dalam fungsi berlaku di fungsi itu; nama yang ditimpa isian
-lain atau parameter tidak ditebak. Modul yang isinya disusun saat berjalan (`import *`, `__getattr__`, `globals()`) dilewati.
+lain atau parameter tidak ditebak. Rantai bertitik (`services.papan.nama`) ikut diperiksa. Modul yang isinya disusun saat berjalan (`import *`, `__getattr__`, `globals()`) dilewati.
 
     python scripts/guardrails/verify_nama_modul.py [--self-test]
 """
@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from _common import BACKEND, Guard, G, R, B, X  # noqa: E402
 
 LUAR = {"tests", "tests_mem", "scripts", "__pycache__"}
+GALAT_TULIS = "tidak bisa dibaca Python (galat penulisan kode)"
 FUNGSI = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 
 
@@ -43,7 +44,12 @@ class Pemeriksa:
             teks = p.read_text(encoding="utf-8")
             nama: Set[str] = set()
             bintang = "globals()" in teks
-            for x in ast.walk(ast.parse(teks)):
+            try:
+                pohon = ast.parse(teks)
+            except SyntaxError:   # dilaporkan sendiri oleh `jalankan`; isinya tidak ditebak
+                self.peta[p] = (set(), True)
+                return self.peta[p]
+            for x in ast.walk(pohon):
                 if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                     nama.add(x.name)
                 elif isinstance(x, ast.Name) and isinstance(x.ctx, ast.Store):
@@ -69,10 +75,23 @@ class Pemeriksa:
                     self.hasil.add((berkas, x.lineno, f"{x.module} tidak punya `{a.name}`"))
         elif isinstance(x, ast.Import):
             for a in x.names:
-                alias.pop(a.asname or a.name.split(".")[0], None)
-                p = self.cari(a.name) if a.asname or "." not in a.name else None
+                depan = a.name.split(".")[0]   # `import services.papan` → nama `services`; `… as p` → `p`
+                alias.pop(a.asname or depan, None)
+                p = self.cari(a.name)
                 if p:
-                    alias[a.asname or a.name] = p
+                    alias[a.asname or depan] = p if a.asname else self.cari(depan)
+                elif self.cari(depan):
+                    self.hasil.add((berkas, x.lineno, f"modul {a.name} tidak ada"))
+
+    def modul(self, x: ast.AST, alias: Dict[str, Path]) -> Optional[Path]:
+        """Berkas modul yang ditunjuk ekspresi ini: nama yang diimpor, atau rantai bertitik (`services.papan`)."""
+        if isinstance(x, ast.Name):
+            return alias.get(x.id)
+        induk = self.modul(x.value, alias) if isinstance(x, ast.Attribute) else None
+        if induk and induk.name == "__init__.py":
+            anak = induk.parent / f"{x.attr}.py"
+            return anak if anak.is_file() else next((q for q in (induk.parent / x.attr / "__init__.py",) if q.is_file()), None)
+        return None
 
     def lingkup(self, simpul: ast.AST, luar: Dict[str, Path], berkas: str) -> None:
         def dalam(s: ast.AST):
@@ -91,10 +110,11 @@ class Pemeriksa:
             for p in (*a.posonlyargs, *a.args, *a.kwonlyargs, *filter(None, (a.vararg, a.kwarg))):
                 alias.pop(p.arg, None)
         for x in anak:
-            if isinstance(x, ast.Attribute) and isinstance(x.value, ast.Name) and isinstance(x.ctx, ast.Load) and x.value.id in alias:
-                nama, bebas = self.isi(alias[x.value.id])
+            asal = self.modul(x.value, alias) if isinstance(x, ast.Attribute) and isinstance(x.ctx, ast.Load) else None
+            if asal:
+                nama, bebas = self.isi(asal)
                 if not bebas and x.attr not in nama and not x.attr.startswith("__"):
-                    self.hasil.add((berkas, x.lineno, f"`{x.value.id}.{x.attr}` tidak ada"))
+                    self.hasil.add((berkas, x.lineno, f"`{ast.unparse(x)}` tidak ada"))
             if isinstance(x, FUNGSI):
                 self.lingkup(x, alias, berkas)
 
@@ -102,7 +122,12 @@ class Pemeriksa:
         for p in sorted(self.akar.rglob("*.py")):
             r = p.relative_to(self.akar)
             if not LUAR & set(r.parts):
-                self.lingkup(ast.parse(p.read_text(encoding="utf-8")), {}, r.as_posix())
+                try:
+                    pohon = ast.parse(p.read_text(encoding="utf-8"))
+                except SyntaxError as e:
+                    self.hasil.add((r.as_posix(), e.lineno or 1, GALAT_TULIS))
+                    continue
+                self.lingkup(pohon, {}, r.as_posix())
         return sorted(self.hasil)
 
 
@@ -110,6 +135,9 @@ def main() -> int:
     g = Guard("INV-NAMA-MODUL-01", "modul.nama yang dipakai backend benar-benar ada")
     p = Pemeriksa(BACKEND)
     for berkas, baris, sebab in p.jalankan():
+        if sebab == GALAT_TULIS:
+            g.add(f"{berkas}:{baris} {sebab} → perbaiki dulu baris itu, lalu jalankan penjaga ini lagi.")
+            continue
         g.add(f"{berkas}:{baris} {sebab} → galat 500 begitu baris ini dijalankan. Pakai nama yang berlaku sekarang.")
     g.bump(len(p.peta))
     return g.finish()
@@ -130,6 +158,12 @@ def self_test() -> int:
          "from services import papan\ndef f(papan):\n    return papan.apa\ndef g(**papan):\n    return papan.items()\ndef h():\n    papan = {}\n    return papan.get(1)\n", 0),
         ("impor satu fungsi tidak bocor ke fungsi lain → hijau",
          "def f():\n    from services import papan as p\n    return p.BATAS\ndef g(x):\n    p = x\n    return p.bebas\n", 0),
+        ("impor bertitik `import services.papan` → MERAH", "import services.papan\nx = services.papan.MAX_ENRICH\n", 1),
+        ("impor bertitik ber-alias → MERAH", "import services.papan as p\nx = p.MAX_ENRICH\n", 1),
+        ("paket lalu modul: `import services` → MERAH", "import services\ndef f():\n    return services.papan.susun_lama()\n", 1),
+        ("impor modul repo yang tidak ada → MERAH", "import services.tidak_ada\n", 1),
+        ("berkas bergalat penulisan → MERAH, bukan berhenti", "def f(:\n    pass\n", 1),
+        ("impor bertitik yang namanya ada, juga di fungsi lain → hijau", "import services.papan\nx = services.papan.BATAS\ndef f():\n    return services.papan.susun()\n", 0),
         ("pustaka luar tidak diperiksa → hijau", "import os\nfrom json import dumps\nos.tidak_ada\n", 0),
     ]
     gagal = 0

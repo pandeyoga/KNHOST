@@ -12,7 +12,7 @@ nomor berikutnya = bawaan katalog = perilaku lama (dibuktikan `tests_mem/test_KP
 Aturan:
 - `scope`: `per_pt` = `{KODE PT}/{awalan}{sisipan-}{angka}`, deret per (PT, awalan identitas); `bersama` = satu deret untuk
   seluruh grup, `{awalan}{sisipan-}{angka}`. Titik panggil per PT tanpa PT (kosong / `"all"`) tetap memakai deret bersama.
-- `clock`: jam sisipan tanggal — `wib`, kecuali `lot` yang sejak awal memakai jam UTC.
+- sisipan tanggal selalu jam WIB (G2-D; dulu nomor lot memakai jam UTC).
 - `locked`: tidak bisa diubah dari layar (RFID dekat gerbang — H7; kode master dipakai bersama; nomor turunan).
 - `derived`: nomor diturunkan dari dokumen lain (`INV-<nomor SO>-NN`); awalannya dibentuk titik panggil, format tidak diatur.
 - `entity_field`: field PT di koleksi itu (semai deret per PT, hitungan dokumen lama); roll memakai `owner_entity_id`.
@@ -32,12 +32,12 @@ DATE_FORMAT: Dict[str, str] = {"YY": "%y", "YYYY": "%Y", "YYMM": "%y%m", "YYYYMM
 
 
 def _k(kind: str, label: str, group: str, collection: str, field: str, prefix: str, *, width: int = 5,
-       scope: str = "per_pt", date_token: str = "", reset: str = "tidak", clock: str = "wib",
+       scope: str = "per_pt", date_token: str = "", reset: str = "tidak",
        locked: bool = False, derived: bool = False, note: str = "", entity_field: str = "entity_id") -> Dict[str, Any]:
     return {"kind": kind, "label": label, "group": group, "collection": collection, "field": field,
             "identity_prefix": prefix, "entity_field": entity_field,
             "default": {"prefix": prefix, "width": width, "date_token": date_token, "reset": reset, "scope": scope},
-            "clock": clock, "locked": locked, "derived": derived, "note": note}
+            "locked": locked, "derived": derived, "note": note}
 
 
 _P, _B = "per_pt", "bersama"
@@ -125,7 +125,7 @@ KINDS_LIST: List[Dict[str, Any]] = [
     _k("ins", "Inspeksi mutu", "Gudang", "inspections", "number", "INS-"),
     _k("reg", "Registrasi awal stok", "Gudang", "cycle_count_sessions", "number", "REG-"),
     _k("lot", "Nomor lot", "Gudang", "inventory_lots", "lot_number", "LOT-", width=4, date_token="YYMM",
-       reset="bulanan", clock="utc"),
+       reset="bulanan"),
     _k("rtn", "Roll hasil retur", "Gudang", "inventory_rolls", "roll_no", "RTN-", scope=_B,
        entity_field="owner_entity_id"),
     _k("rpr", "Perintah perbaikan", "Gudang", "repair_orders", "number", "RPR-"),

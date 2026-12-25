@@ -99,7 +99,7 @@ async def send_whatsapp(doc_type: str, source_id: str, entity_id: Optional[str],
         from services.nominal import samar_cetak_untuk
         hidden = await hidden_for_user(user)
         # G3-C (M37 a) — kirim WA manual = jalur cetak yang sama: nominal kelompok tersembunyi pelaku → "Rp ••••".
-        nominal_hidden = await samar_cetak_untuk(user, doc_type)
+        nominal_hidden = await samar_cetak_untuk(user, doc_type, source)
     if not (to or "").strip():
         raise ValueError("Nomor WhatsApp tujuan wajib diisi")
     settings = await get_settings()
