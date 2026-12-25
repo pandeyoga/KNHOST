@@ -78,10 +78,12 @@ const StatusFaktur = ({ status }) => <StatusBadge domain="tax_invoice" status={s
 /** G6-B — selisih PPN bertanda antara nilai pesanan sekarang dan faktur yang sudah terbit. */
 const selisihPpn = (t) => `PPN ${Number(t.selisih_ppn) > 0 ? "kurang" : "lebih"} ${formatCurrency(Math.abs(Number(t.selisih_ppn) || 0))}`;
 
-/** Status di daftar: "Perlu diganti" menggantikan Normal/Pengganti selama nilainya belum sama. */
+/** Status di daftar: "Perlu diganti" menggantikan Normal/Pengganti selama nilainya belum sama. P2-C — nota asalnya sudah batal
+ *  (`perlu_diganti.batal`): "Perlu dibatalkan". */
 function StatusBaris({ fkt }) {
   const t = fkt.perlu_diganti;
   if (!t) return <StatusFaktur status={fkt.status} />;
+  if (t.batal) return <StatusBadge tone="warning" label="Perlu dibatalkan" testId="fkt-status" title={`${t.batal} sudah dibatalkan. Batalkan juga di Coretax.`} />;
   return (
     <span className="inline-flex flex-col items-start gap-0.5" data-testid={`fkt-ganti-${fkt.id}`}>
       <StatusBadge tone="warning" label="Perlu diganti" testId="fkt-status" title={`Seharusnya PPN ${formatCurrency(t.ppn_seharusnya)}`} />
@@ -260,12 +262,12 @@ export default function TaxInvoices({ currentUser = {}, focusDoc, onClearFocus }
       !f.perlu_diganti && ganti,
       draf && canCancel && { key: "discard", label: "Buang draf", icon: Trash2, bahaya: true, onClick: buka("discard") },
       !draf && f.status !== "batal" && !f.replaced_by_id && canCancel && { key: "cancel", label: "Batalkan faktur", icon: Ban, bahaya: true, onClick: buka("cancel") },
-    ].filter(Boolean).map((a) => ({ ...a, testId: `fkt-${a.key}-${f.id}` }));
+    ].filter(Boolean).sort((a, b) => (f.perlu_diganti?.batal ? (b.key === "cancel") - (a.key === "cancel") : 0)).map((a) => ({ ...a, testId: `fkt-${a.key}-${f.id}` }));
   };
   // Tombol di baris hanya untuk pekerjaan yang menunggu: ganti faktur yang nilainya berubah, terbitkan draf, isi NSFP kosong.
   const aksiBaris = (f) => {
     const semuaAksi = aksiFaktur(f);
-    const utama = semuaAksi[0] && (["issue", "replace"].includes(semuaAksi[0].key) || (semuaAksi[0].key === "nsfp" && !f.nsfp)) ? semuaAksi[0] : null;
+    const utama = semuaAksi[0] && (["issue", "replace"].includes(semuaAksi[0].key) || (semuaAksi[0].key === "cancel" && f.perlu_diganti?.batal) || (semuaAksi[0].key === "nsfp" && !f.nsfp)) ? semuaAksi[0] : null;
     return (
       <>
         {utama && <Button kecil onClick={utama.onClick} testId={utama.testId}>{utama.labelBaris || utama.label}</Button>}
@@ -320,7 +322,7 @@ export default function TaxInvoices({ currentUser = {}, focusDoc, onClearFocus }
 
       <DetailPopup open={Boolean(detail)} onClose={() => setDetail(null)} testId="fkt-detail"
         title={detail?.number || ""} subtitle={[detail?.customer_name, detail?.order_number].filter(Boolean).join(" · ")}
-        badges={detail && <><StatusFaktur status={detail.status} />{detail.perlu_diganti && <StatusBadge tone="warning" label="Perlu diganti" />}</>}
+        badges={detail && <><StatusFaktur status={detail.status} />{detail.perlu_diganti && <StatusBadge tone="warning" label={detail.perlu_diganti.batal ? "Perlu dibatalkan" : "Perlu diganti"} />}</>}
         footer={detail && (
           <div className="flex flex-wrap items-center justify-end gap-2">
             <RowMenu label={`Aksi lain ${detail.number}`} testId="fkt-detail-menu" items={[
@@ -436,6 +438,7 @@ const JudulBagian = ({ children }) => <h4 className="mb-1 text-fs-13 font-bold t
 /** G6-B — kenapa faktur ini perlu diganti, dan angka PPN sebelum dan sesudahnya. */
 function GantiKarena({ fkt, testId }) {
   const t = fkt.perlu_diganti;
+  if (t.batal) return <div className="notice-bar warning" data-testid={testId}><span>{t.batal} sudah dibatalkan. Batalkan dokumen pajak ini di sini dan di Coretax.</span></div>;
   return (
     <div className="notice-bar warning" data-testid={testId}>
       <span>Nilai pesanan sudah berubah, faktur ini masih memuat nilai lama{(t.nota || []).length > 0 ? ` (${t.nota.join(", ")})` : ""}. PPN di faktur{" "}

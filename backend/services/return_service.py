@@ -2292,6 +2292,8 @@ async def reverse_settlement(return_id: str, actor: str, reason: str = "") -> Di
         {"$set": {"status": "void", "reversed": True, "reversed_at": now,
                   "reversal_reason": reason, "updated_at": now}}, aktor=actor, catatan=reason)
     await gl_service.seimbangkan_uang_muka(ret["order_id"])   # G6-C — piutang yang terbuka lagi ditutup uang muka yang ada
+    from services import faktur_koreksi
+    await faktur_koreksi.segarkan_aman(ret["order_id"])   # P2-C — dokumen pajak nota yang batal ikut dibuang
 
     # f) Retur → cancelled + metadata reversal (append-only).
     st.assert_transition(status, st.CANCELLED)

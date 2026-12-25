@@ -805,6 +805,8 @@ async def reverse_all(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str,
                                                                           "status": "void", "reversed": True, "reversed_at": now,
                                                                           "reversal_reason": reason, "updated_at": now}})
     await gl_service.seimbangkan_uang_muka(ret["order_id"])   # G6-C — piutang yang terbuka lagi ditutup uang muka yang ada
+    from services import faktur_koreksi
+    await faktur_koreksi.segarkan_aman(ret["order_id"])   # P2-C — dokumen pajak nota yang batal ikut dibuang
     if qc2:   # RQC-T5 — nilai dalam perjalanan: open/landed/lost → reversed (+ jurnalnya dibalik); tak melempar karena
         try:  # balapan/jurnal gagal. Galat tak terduga → kunci dilepas: langkah uang di atas idempoten, ulang meneruskan.
             for e in events:

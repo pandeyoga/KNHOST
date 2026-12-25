@@ -556,12 +556,12 @@ export function OrderDetailPanel({
                         {f.doc_kind === "retur" && <span className="ml-1 text-fs-12 font-normal text-kn-text-2">dokumen retur</span>}
                         {f.shipment_no && <span className="ml-1 text-fs-12 font-normal text-kn-text-2">· {f.shipment_no}</span>}
                         {f.perlu_diganti && (
-                          <span className="ml-1 text-fs-12 font-normal text-kn-warning-text" data-testid={`tax-invoice-ganti-${f.id}`}>Perlu diganti</span>
+                          <span className="ml-1 text-fs-12 font-normal text-kn-warning-text" data-testid={`tax-invoice-ganti-${f.id}`}>{f.perlu_diganti.batal ? "Perlu dibatalkan" : "Perlu diganti"}</span>
                         )}
                       </p>
                       <p className="text-fs-12 text-kn-text-2 truncate">
                         {f.nsfp ? `NSFP ${f.nsfp}` : "NSFP belum diisi"} · PPN {formatCurrency(f.ppn_amount)}
-                        {f.perlu_diganti && `, seharusnya ${formatCurrency(f.perlu_diganti.ppn_seharusnya)}`}
+                        {f.perlu_diganti && !f.perlu_diganti.batal && `, seharusnya ${formatCurrency(f.perlu_diganti.ppn_seharusnya)}`}
                       </p>
                     </div>
                     <IconButton icon={FileText} kecil label="Cetak faktur pajak" testId={`tax-invoice-doc-btn-${f.id}`} onClick={() => openFakturDocument(f.id)} />
