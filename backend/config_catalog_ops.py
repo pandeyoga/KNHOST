@@ -1144,7 +1144,7 @@ E("returns.evidence_required_settle", group="retur-koreksi", section="retur", ty
   label="Retur: bukti foto wajib saat diselesaikan",
   help="Bila aktif, retur tidak bisa diselesaikan (uang dikembalikan, dijadikan saldo, atau potongan harga) tanpa "
        "bukti.",
-  impact="Menahan langkah 'diselesaikan (pengembalian dana/store credit/nego)' sampai ada minimal satu foto/dokumen "
+  impact="Menahan langkah 'diselesaikan (pengembalian dana/saldo pelanggan/nego)' sampai ada minimal satu foto/dokumen "
          "di panel Lampiran bukti.",
   example="Aktif → Sales wajib mengunggah foto kain cacat sebelum retur diselesaikan (pengembalian dana/store "
           "credit/nego)",

@@ -23,6 +23,7 @@ from core_utils import new_id, next_doc_number, now_iso
 from db import db
 from services import pintu_status
 from services import rencana_kirim as rk
+from services.doc_events import catat_di_pesanan
 from services.kunci_pesanan import kunci_pesanan
 
 logger = logging.getLogger(__name__)
@@ -36,11 +37,45 @@ def _acara(aksi: str, actor: Dict[str, Any], isi: str = "") -> Dict[str, Any]:
     return {"id": new_id("evt"), "aksi": aksi, "oleh": actor.get("name", ""), "pada": now_iso(), "isi": isi}
 
 
+async def _catat_di_pesanan(p: Dict[str, Any], muatan: Iterable[Dict[str, Any]], kejadian: str, kunci: Any, actor: Dict[str, Any],
+                            catatan: str) -> None:
+    """Kejadian perjalanan di riwayat tiap pesanan yang dibawanya: satu baris per pesanan, walau kirimannya lebih dari satu."""
+    per: Dict[str, List[str]] = {}
+    for m in muatan:
+        per.setdefault(m["order_id"], []).append(m.get("tujuan") or "")
+    for oid, tujuan in per.items():
+        ke = "; ".join(x for x in dict.fromkeys(tujuan) if x)
+        await catat_di_pesanan(oid, kejadian, f"{p['id']}:{kunci}", f"{p['number']}: {catatan}" + (f" Tujuan {ke}." if ke else ""), aktor=actor)
+
+
 async def ambil(perjalanan_id: str) -> Dict[str, Any]:
     p = await db[COLL].find_one({"id": perjalanan_id or "__none__"}, {"_id": 0})
     if not p:
         raise HTTPException(status_code=404, detail="Perjalanan tidak ditemukan.")
     return p
+
+
+# ── pagar: dipakai pintunya dan obrolannya ──────────────────────────────────────────────────────────────────────────
+async def pagari(p: Dict[str, Any], ctx: Any, *, ubah: bool = False) -> Optional[List[str]]:
+    """Perjalanan milik beberapa PT: boleh dibuka bila salah satu PT-nya terjangkau; mengubahnya butuh semua PT-nya. Sopirnya sendiri
+    selalu boleh membukanya. Hasilnya id pesanan yang boleh tampil bagi akun bercakupan "milik saya"; `None` = semua muatannya."""
+    from services import owner_scope
+    from services.data_scope import own_scoped
+    from services.lingkup_gudang import wajib_di_gudang
+    if not ubah and p.get("driver_user_id") and p["driver_user_id"] == ctx.user.get("id"):
+        return None
+    pts, boleh = set(p.get("entity_ids") or []), set(ctx.allowed_entity_ids)
+    if pts and not (pts <= boleh if ubah else pts & boleh):
+        raise HTTPException(status_code=404 if not pts & boleh else 403, detail=(
+            "Perjalanan tidak ditemukan." if not pts & boleh else "Perjalanan ini membawa barang PT di luar tugas Anda, jadi tidak bisa Anda ubah."))
+    if p.get("warehouse_id"):
+        await wajib_di_gudang(ctx, p["warehouse_id"], "mengurus perjalanan dari gudang ini")
+    if ubah or not own_scoped(ctx.user):
+        return None
+    saya = await owner_scope.pesanan_saya(ctx.user)
+    if not any(m["order_id"] in saya for m in p.get("muatan") or []):
+        raise HTTPException(status_code=403, detail="Perjalanan ini tidak membawa pesanan Anda.")
+    return saya
 
 
 def label(p: Dict[str, Any]) -> Dict[str, Any]:
@@ -228,6 +263,14 @@ async def simpan(isi: Dict[str, Any], actor: Dict[str, Any], perjalanan_id: str 
                      "created_at": kini, "timeline": [_acara("dibuat", actor, f"{_isi_truk(muatan, jemput)}, {sebut(angkut)}")]}
             await db[COLL].insert_one(dict(hasil))
     await _samakan_pengiriman(hasil)
+    semula_ = {(m["order_id"], m["rencana_id"]) for m in (lama or {}).get("muatan") or []}
+    angkutan = f"{sebut(hasil)}{', ' + hasil['tanggal'] if hasil['tanggal'] else ''}."
+    await _catat_di_pesanan(hasil, [m for m in muatan if (m["order_id"], m["rencana_id"]) not in semula_], "masuk_perjalanan",
+                            hasil["versi"], actor, angkutan)
+    if lama and (sebut(lama), lama.get("tanggal")) != (sebut(hasil), hasil["tanggal"]):
+        await _catat_di_pesanan(hasil, [m for m in muatan if (m["order_id"], m["rencana_id"]) in semula_], "perjalanan_diubah",
+                                hasil["versi"], actor, f"kini {angkutan}")
+    await _catat_di_pesanan(hasil, keluar, "keluar_perjalanan", hasil["versi"], actor, "tidak jadi ikut armada ini.")
     return label(hasil)
 
 
@@ -242,12 +285,13 @@ async def keluarkan(order_id: str, rencana_id: str, actor: Dict[str, Any], sebab
     """Cabut satu kiriman dari semua perjalanan yang masih disusun. → nomor perjalanannya."""
     out = []
     async for p in db[COLL].find({"status": "disusun", "muatan": {"$elemMatch": {"order_id": order_id, "rencana_id": rencana_id}}},
-                                 {"_id": 0, "id": 1, "number": 1, "muatan": 1}):
+                                 {"_id": 0, "id": 1, "number": 1, "muatan": 1, "versi": 1}):
         m = next(x for x in p["muatan"] if x["order_id"] == order_id and x["rencana_id"] == rencana_id)
         await db[COLL].update_one({"id": p["id"], "status": "disusun"}, {
             "$pull": {"muatan": {"order_id": order_id, "rencana_id": rencana_id}}, "$inc": {"versi": 1},
             "$set": {"updated_at": now_iso(), "diubah_oleh": actor.get("name", "")},
             "$push": {"timeline": _acara("kiriman_keluar", actor, f"{m['order_number']}: {sebab}")}})
+        await _catat_di_pesanan(p, [m], "keluar_perjalanan", f"{rencana_id}:{p['versi']}", actor, f"{sebab}.")
         out.append(p["number"])
     return out
 
@@ -283,6 +327,7 @@ async def batal(perjalanan_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[
             "$push": {"timeline": _acara("batal", actor, alasan)}})
         if not res.modified_count:
             raise rk.galat("STATE_CHANGED", "Perjalanan ini sudah berangkat atau baru saja diubah. Muat ulang.", 409)
+        await _catat_di_pesanan(p, p["muatan"], "perjalanan_batal", "batal", actor, f"{alasan}.")
     return label(await ambil(perjalanan_id))
 
 

@@ -11,6 +11,7 @@ ADDITIVE & idempotent: field `pending_approvals` embedded di dokumen `sales_orde
 (bukan koleksi baru). `so_status.derive_stage_substatus` membaca daftar ini untuk
 menurunkan sub-status (menunggu_approval_nilai/kredit/harga).
 """
+import logging
 from typing import Any, Dict, List, Optional, Tuple
 from core_utils import new_id, now_iso
 
@@ -104,16 +105,18 @@ def repair_resubmitted_rejections(pa: List[Dict[str, Any]]) -> int:
     return n
 
 
-def cancel_for_removed_products(pa: List[Dict[str, Any]], product_ids, reason: str,
-                                actor_name: str = "") -> List[Dict[str, Any]]:
+def cancel_for_removed_products(pa: List[Dict[str, Any]], product_ids, reason: str, actor_name: str = "",
+                                statuses: Tuple[str, ...] = ("pending", "rejected")) -> List[Dict[str, Any]]:
     """Keputusan owner 2026-10-21 (lanjutan F-09) — baris dihapus dari pesanan (Override SO / batal item OD)
     → entri harga khusus produk itu yang masih MENUNGGU atau DITOLAK dibatalkan (in-place). Tanpa ini entri
     menunggu tak bisa disetujui ("produk sudah tidak ada") dan entri ditolak mengunci SO selamanya karena
-    produknya tak bisa diajukan ulang. Riwayat keputusan lama tidak ditimpa; yang sudah disetujui dibiarkan."""
+    produknya tak bisa diajukan ulang. Riwayat keputusan lama tidak ditimpa; yang sudah disetujui dibiarkan.
+    G6-B — barang yang harga atau diskonnya dikoreksi: hanya yang masih menunggu (`statuses`), sebab yang ditolak masih bisa
+    diajukan ulang."""
     ids = {str(p) for p in product_ids if p}
     out: List[Dict[str, Any]] = []
     for p in pa:
-        if p.get("type") == "special_price" and str(p.get("product_id")) in ids and p.get("status") in ("pending", "rejected"):
+        if p.get("type") == "special_price" and str(p.get("product_id")) in ids and p.get("status") in statuses:
             p.update({"status": "cancelled", "previous_status": p.get("status"), "cancel_reason": reason,
                       "cancelled_by": actor_name, "cancelled_at": now_iso()})
             out.append(p)
@@ -129,6 +132,40 @@ async def cancel_price_docs(database, entries: List[Dict[str, Any]], reason: str
             {"id": {"$in": ids}, "status": "pending"},
             {"$set": {"status": "cancelled", "cancel_reason": reason, "cancelled_by": actor_name,
                       "cancelled_at": now_iso(), "updated_at": now_iso()}})
+
+
+#: G6-B — sebab pengajuan harga khusus yang masih menunggu ditutup sendiri (dibaca pengajunya)
+SEBAB_HARGA_DIKOREKSI = "harga atau diskon barangnya sudah dikoreksi"
+
+
+def harga_sudah_berubah(entry: Dict[str, Any], item: Dict[str, Any], order: Dict[str, Any]) -> bool:
+    """G6-B — harga khusus dinilai terhadap harga dan diskon saat diajukan. Salah satunya berubah = pengajuannya basi: kalau
+    tetap disetujui, koreksi yang lebih baru tertimpa atau dua potongan menumpuk. Pengajuan lama tanpa potret diskon
+    dibandingkan harganya saja."""
+    kini = {"normal_price": item.get("price"), "discount_percent": item.get("discount_percent"),
+            "order_discount_percent": order.get("order_discount_percent")}
+    return any(entry.get(k) is not None and abs(float(entry[k] or 0) - float(v or 0)) > 0.004 for k, v in kini.items())
+
+
+async def gugurkan_harga(database, order: Dict[str, Any], entries: List[Dict[str, Any]], actor: Dict[str, Any]) -> None:
+    """G6-B — dokumen harga milik entri yang sudah ditutup ikut batal, dan pengajunya dikabari. Aman diulang."""
+    from services import notification_service as ns
+    for e in entries:
+        ref = e.get("ref_id") or ""
+        pengaju = e.get("requested_by_id") or ""
+        if pengaju and pengaju != actor.get("id") and ref and await database.price_approvals.find_one(
+                {"id": ref, "status": "pending"}, {"_id": 1}):
+            barang = e.get("product_name") or "barang"
+            try:
+                await ns.create_notification(
+                    notif_type="so_special_price_closed", title=f"Harga khusus {order.get('number') or ''} ditutup".replace("  ", " "),
+                    body=(f"Pengajuan harga khusus {barang} tidak dilanjutkan: {e.get('cancel_reason') or 'pesanannya berubah'}. "
+                          "Ajukan lagi bila masih perlu.")[:400],
+                    severity="warning", link="orders", entity_id=order.get("entity_id") or None, recipient_role="",
+                    recipient_user=pengaju, ref=e["id"], dedupe_scope="ever", doc_type="sales_order", doc_id=order.get("id") or "")
+            except Exception as exc:  # noqa: BLE001 — kabar tidak membatalkan perubahan
+                logging.getLogger(__name__).warning("[G6-B] kabar harga khusus %s gagal: %s", e.get("id"), exc)
+        await cancel_price_docs(database, [e], e.get("cancel_reason") or "Pesanan diubah", actor.get("name", ""))
 
 
 # ─── Fase 4 · R8 (26 Okt 2026) — SO MATI ─────────────────────────────────────────────────────────────────────────

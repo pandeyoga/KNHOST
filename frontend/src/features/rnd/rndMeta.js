@@ -19,6 +19,12 @@ export const cleanRndNote = (t) => {
   return stripInternalCodes(s);
 };
 
+/**
+ * Pemasok yang namanya disembunyikan dari pembaca ini: server mengirim urutannya saja (`mitra-a`, "Pemasok A"). Urutan itu
+ * berlaku di satu sample atau satu warna, jadi tidak dipakai menyaring atau menghitung pemasok lintas baris.
+ */
+export const pemasokDisamarkan = (id) => /^mitra-/.test(String(id || ""));
+
 export const SPEC_STATUS_META = {
   draft: { label: "Draf", cls: "pill-muted" },
   review: { label: "Menunggu ACC", cls: "pill-warning" },

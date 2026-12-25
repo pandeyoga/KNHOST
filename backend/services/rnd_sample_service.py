@@ -45,6 +45,8 @@ from services import master_registry as mreg        # FASE S — satu pembaca ma
 from services import rnd_spec_service as specs
 from services import storage_service as storage
 from services import supplier_item_service
+from services.field_visibility import CATATAN_PEMENANG
+from services.penyaji_sample import pemasok_asli, peserta_sample
 from services.rnd_spec_service import RndError, SkuBentrok
 from services.special_order_perkiraan import segarkan_dokumen
 from config_registry import default_of as _bawaan   # G2-D (05-A5-3) — cadangan kode = bawaan registry (`02` §2.2)
@@ -410,6 +412,7 @@ async def labdip_history(scope: Dict[str, Any], *, color_id: str = "", product_i
             waiting.append({"sample_id": s["id"], "sample_number": s.get("number", ""),
                             "sample_title": s.get("title", ""), "sample_status": s.get("status", ""),
                             "target_date": s.get("target_date", ""), "created_at": s.get("created_at", "")})
+        pihak = peserta_sample(s)
         for r in s.get("rounds") or []:
             if tcode and _type_of_round(r, s) != tcode:
                 continue
@@ -420,6 +423,7 @@ async def labdip_history(scope: Dict[str, Any], *, color_id: str = "", product_i
                 "color": s.get("color_target") or {},
                 "supplier_id": r.get("supplier_id", ""), "supplier_name": r.get("supplier_name", ""),
                 "round_id": r.get("id", ""), "round_no": r.get("round_no"),
+                "participants": pihak,   # peserta sample-nya: huruf penandanya sama dengan di rincian sample
                 "type_code": _type_of_round(r, s),
                 "due_date": r.get("due_date", ""), "sent_at": r.get("sent_at", ""),
                 "received_at": r.get("received_at", ""), "status": r.get("status", ""),
@@ -774,9 +778,10 @@ async def list_samples(query: Dict[str, Any], *, q: str = "", status: str = "",
         flt["so_id"] = so_id
     if q:
         rx = {"$regex": search_pattern(q), "$options": "i"}
-        flt["$or"] = [{"number": rx}, {"title": rx}, {"spec_number": rx},
-                      {"color_target.name": rx}, {"participants.supplier_name": rx},
-                      {"so_number": rx}]
+        from services.field_visibility import pelaku_boleh_lihat
+        flt["$or"] = [{"number": rx}, {"title": rx}, {"spec_number": rx}, {"color_target.name": rx}, {"so_number": rx},
+                      # G6-A — nama pemasok hanya dicari untuk yang boleh melihatnya: hasil cari pun menjawab
+                      *([{"participants.supplier_name": rx}] if await pelaku_boleh_lihat("supplier") else [])]
     rows = await db[COLL].find(flt, {"_id": 0}).sort("created_at", -1).to_list(limit)
     return [safe_doc(r) for r in rows]
 
@@ -921,12 +926,12 @@ async def send_sample(sample_id: str, supplier_ids: List[str], *, due_date: str 
     cur = await _get(sample_id)
     if cur.get("status") not in ("draft", "sent", "in_progress"):
         raise RndError(f"Permintaan berstatus '{cur.get('status')}' tidak bisa dikirim lagi.")
-    ids = [s for s in dict.fromkeys(supplier_ids or []) if s]
+    ids = list(dict.fromkeys(pemasok_asli(cur, s) for s in supplier_ids or [] if s))
     if not ids:
         raise RndError("Pilih minimal satu supplier tujuan permintaan sample.")
     rv_sid = (cur.get("revalidation") or {}).get("supplier_id")
     if rv_sid and any(s != rv_sid for s in ids):   # L03 LN-034 — supplier lain = siklus uji ulang terpisah
-        raise RndError(f"Uji ulang ini untuk {(cur.get('revalidation') or {}).get('supplier_name')} saja — "
+        raise RndError("Uji ulang ini hanya untuk supplier yang sedang diuji — "
                        "buat permintaan uji ulang terpisah untuk supplier lain.")
     kinds = types_of(cur)
     want = [str(t).strip().lower() for t in (type_codes or []) if str(t or "").strip()]
@@ -993,6 +998,7 @@ async def open_round(sample_id: str, supplier_id: str, *, type_code: str = "",
     menghabiskan kuota perbaikan handfeel, karena keduanya pekerjaan yang berbeda.
     """
     cur = await _get(sample_id)
+    supplier_id = pemasok_asli(cur, supplier_id)
     if cur.get("status") not in OPEN_STATUSES:
         raise RndError(f"Permintaan berstatus '{cur.get('status')}' tidak bisa menambah round.")
     kinds = types_of(cur)
@@ -1322,7 +1328,7 @@ async def _bind_product(cur: Dict[str, Any], decision: Dict[str, Any], pid: str,
             from services import restock_source_service as _restock
             await _restock.save(prod["template_id"], {
                 "mode": "makloon" if is_makloon else "supplier",
-                "note": f"Otomatis: pemenang sample {cur.get('number', '')} — {decision.get('supplier_name', '')}"},
+                "note": f"{CATATAN_PEMENANG} {cur.get('number', '')}"},
                 {"name": name})
     # MP-T1/MP-T3 (K-65, K-70) — pemenang melahirkan rute utama bila artikel belum punya rute di PT ini:
     # pemasok → "Beli dari <pemasok>"; mitra makloon → kain dasar → tahap proses @ mitra → produk (kontrak hasil putusan).
@@ -1355,6 +1361,7 @@ async def bind_decided_samples(spec_id: str, product_id: str, product_sku: str, 
 async def decide_sample(sample_id: str, payload: Dict[str, Any],
                         actor: Dict[str, Any]) -> Dict[str, Any]:
     cur = await _get(sample_id)
+    payload = {**payload, "supplier_id": pemasok_asli(cur, (payload.get("supplier_id") or "").strip())}
     if cur.get("status") == "decided":
         raise RndError("Permintaan sample ini sudah diputus.")
     if cur.get("status") not in ("in_progress", "assessed"):

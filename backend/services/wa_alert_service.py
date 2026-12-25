@@ -135,9 +135,11 @@ async def resolve_recipients(notif: Dict[str, Any], wa: Dict[str, Any]) -> List[
         else:
             # role penerima + admin (admin selalu tahu kondisi kritikal)
             q["role"] = {"$in": list({role, "admin"})}
-        users = await db.users.find(q, {"_id": 0, "id": 1, "name": 1, "role": 1,
-                                       "phone": 1}).to_list(200)
+        users = await db.users.find(q, {"_id": 0, "password_hash": 0}).to_list(200)
+        from services.lingkup_gudang import kabar_gudang_lain
         for u in users:
+            if notif.get("id") and await kabar_gudang_lain(u, {"id": notif["id"]}):   # G3-A — sama dengan loncengnya
+                continue
             _add(u.get("name", ""), u.get("role", ""), await _phone_for_user(u))
 
     # KP-T7 — nomor PIC milik PT notifikasi (lapisan PT/grup `notif.wa_pic_number`) menggantikan nomor PIC umum.

@@ -26,7 +26,7 @@ from core_utils import new_id, now_iso, safe_doc, strip_cost_fields, DEFAULT_ENT
 from entity_scope import entity_ctx, resolve_scope_ids
 from services import owner_scope   # G1-E — PT + cakupan pemilik satu pintu
 from schemas import SoSpecialPriceRequest, SoCreditApprovalRequest, SoApprovalDecision, LotApprovalIn
-from services import so_approvals, storage_service as storage
+from services import pintu_status, so_approvals, storage_service as storage
 from services.config_service import compute_order_pricing
 from services.doc_events import catat_tingkat
 from services.kunci_pesanan import kunci_pesanan
@@ -75,16 +75,22 @@ async def _persist_pending(order_id: str, pa: List[Dict[str, Any]], kunci: str) 
     return safe_doc(updated)
 
 
-async def _recompute_so_totals(order: Dict[str, Any], actor: Optional[Dict[str, Any]] = None) -> None:
-    """F5 — recompute pricing SO setelah harga item berubah (INVARIAN-SAFE).
+async def _recompute_so_totals(order: Dict[str, Any], actor: Optional[Dict[str, Any]] = None,
+                               ikut: Optional[Dict[str, Any]] = None, kunci: str = "") -> None:
+    """F5 — recompute pricing SO setelah harga item berubah (INVARIAN-SAFE). `ikut` = field yang tersimpan di tulisan yang sama.
+    `kunci` (G2-C) = token pegangan pemanggil; pegangannya sudah lepas → tidak ada yang ditulis, 409.
 
     G2-fix (tinjauan akhir uang M-2) — nilai pesanan berubah → jadwal tagihan & kode bayar disegarkan (`on_order_changed`,
-    kait aman), seperti amandemen/override: nominal kode tersimpan dan pemberitahuan "kirim ulang instruksi" ikut."""
+    kait aman), seperti amandemen/override: nominal kode tersimpan dan pemberitahuan "kirim ulang instruksi" ikut.
+    G6-B — lewat turunan yang sama dengan koreksi pesanan (`_sesudah_ubah`): status bayar, batas kredit, dan tahan bayar juga."""
+    from services import so_override_service as _ubah
+    from services.customer_service import _order_grand_total
+    lama = await db.sales_orders.find_one({"id": order["id"]}, {"_id": 0}) or order
     pricing = await compute_order_pricing(
         order.get("items", []), order.get("entity_id"),
         order.get("order_discount_percent", 0) or 0,
         snapshot=potret_dokumen(order))   # TX-T1 — aturan pajak saat pesanan dibuat (pesanan tanpa PPN: bukan PKP)
-    await db.sales_orders.update_one({"id": order["id"]}, {"$set": {
+    res = await pintu_status.tulis("sales_orders", {"id": order["id"], **({"saga_lock.token": kunci} if kunci else {})}, {"$set": {
         "items": pricing["items"], "total_amount": pricing["total_amount"],
         "items_discount_total": pricing["items_discount_total"],
         "order_discount_amount": pricing["order_discount_amount"],
@@ -93,10 +99,12 @@ async def _recompute_so_totals(order: Dict[str, Any], actor: Optional[Dict[str, 
         "effective_rate": pricing.get("effective_rate", pricing["ppn_rate"]),
         "ppn_amount": pricing["ppn_amount"],
         "grand_total": pricing["grand_total"], "approval_amount": pricing["grand_total"],
-        "updated_at": now_iso(),
-    }})
-    from services import billing_schedule_service as _bss
-    await _bss.kait_aman("harga khusus disetujui", _bss.on_order_changed, order["id"], actor)
+        **(ikut or {}), "updated_at": now_iso(),
+    }}, aktor=actor)
+    if not res.matched_count:
+        from services import atomic_claim as _saga
+        await _saga.tolak_kalah("sales_orders", order["id"])
+    await _ubah._sesudah_ubah(order["id"], _order_grand_total(lama), lama.get("payment_term_code") or "", actor or {})
 
 
 # ─── Sales: ajukan harga khusus (aksi di DETAIL SO) ──────────────────────────
@@ -196,6 +204,11 @@ async def attach_order_price(order_id: str, pra: Dict[str, Any], actor: Dict[str
     bukti /price-approvals) menjadi entri approval SO dengan versi alokasi; pengajuan pending
     lama untuk produk yang sama digantikan — begitu juga penolakan sebelumnya (F-09), supaya
     nego ulang tidak mengunci pesanan selamanya."""
+    async with kunci_pesanan(order_id, "pengajuan harga khusus"):   # G6-B — dicatat atas harga dan diskon yang sedang berlaku
+        return await _catat_pengajuan_harga(order_id, pra, actor)
+
+
+async def _catat_pengajuan_harga(order_id: str, pra: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     from services import atomic_claim as _saga
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     if not order:
@@ -223,6 +236,8 @@ async def attach_order_price(order_id: str, pra: Dict[str, Any], actor: Dict[str
             alloc_sig=await _alloc_sig(order_id, item), item_index=_idx,
             special_order_item_id=item.get("special_order_item_id", ""))
         entry["evidence"] = [a for a in (pra.get("attachments") or []) if not a.get("is_deleted")]
+        entry.update(discount_percent=float(item.get("discount_percent") or 0),   # G6-B — dibaca `harga_sudah_berubah`
+                     order_discount_percent=float(order.get("order_discount_percent") or 0))
         pa = list(order.get("pending_approvals") or [])
         stale = [p for p in pa if p.get("type") == "special_price" and p.get("status") == "pending"
                  and p.get("product_id") == pid
@@ -299,9 +314,12 @@ SO_ENTRY_KIND = {"kredit": "sales_order.kredit", "special_price": "sales_order.h
 
 async def so_entry_kind(order: Dict[str, Any], entry: Dict[str, Any]) -> tuple:
     """(jenis kebijakan, nominal) untuk satu entri. Entri `nilai` = persetujuan nilai bila nilai pesanan memang menuntut
-    persetujuan menurut Aturan Persetujuan; selain itu entri penanda validasi admin (`sales_order.validasi`)."""
+    persetujuan menurut Aturan Persetujuan; selain itu entri penanda validasi admin (`sales_order.validasi`).
+    G6-B — nilai pesanan yang naik lewat koreksi sesudah diajukan ikut dinilai: jenjangnya menurut nilai yang berlaku."""
     from services import approval_policy_service as _aps
     amount = float(entry.get("amount") or order.get("approval_amount") or order.get("grand_total") or 0)
+    if entry.get("type") in ("nilai", "kredit", "makloon"):
+        amount = max(amount, float(order.get("grand_total") or 0))
     kind = SO_ENTRY_KIND.get(entry.get("type") or "")
     if not kind:
         nilai = await _aps.required_levels("sales_order.nilai", order.get("entity_id"), amount)
@@ -385,10 +403,36 @@ async def _putuskan(order: Dict[str, Any], approval_id: str, payload: SoApproval
         await _saga.release("sales_orders", order_id, kunci)
 
 
+async def _periksa_harga_khusus(order: Dict[str, Any], idx: int, harga: float, entry: Dict[str, Any]) -> None:
+    """G6-B — harga khusus yang disetujui mengubah nilai pesanan, jadi syaratnya sama dengan koreksi pesanan. Tidak lagi
+    memenuhi → ditolak sebelum apa pun ditulis; pengajuannya tetap menunggu supaya bisa ditolak dengan alasan."""
+    from services import harga_pesanan, payment_code_service
+    from services.permintaan_perubahan_service import _faktur
+    item = order["items"][idx]
+    diskon = order.get("order_discount_percent") or 0
+    sebab = ""
+    if order.get("status") not in OPEN_STATES:
+        sebab = "Pesanan ini sudah disetujui. Tolak pengajuan ini, lalu ubah harganya lewat permintaan perubahan pesanan."
+    elif so_approvals.harga_sudah_berubah(entry, item, order):
+        sebab = (f"Harga atau diskon {item.get('product_name') or 'barang ini'} sudah dikoreksi sesudah harga khusus ini diajukan. "
+                 "Tolak pengajuan ini; sales bisa mengajukan lagi bila masih perlu.")
+    elif await _faktur(order["id"]):
+        sebab = ("Pesanan ini sudah punya Faktur Pajak. Tolak pengajuan ini, lalu ubah harganya lewat permintaan perubahan pesanan "
+                 "supaya notanya ikut terbit.")
+    else:
+        baru = [{**it, "price": harga} if i == idx else it for i, it in enumerate(order["items"])]
+        sebab = await payment_code_service.alasan_kunci_ubah(order) or \
+            harga_pesanan.alasan_harga_akhir_nol(order["items"], diskon, baru, diskon)
+    if sebab:
+        raise HTTPException(status_code=409, detail=sebab)
+
+
 async def _apply_decision(order_id, order, pa, entry, approval_id, new_status, payload, actor, kunci) -> Dict[str, Any]:
     target_idx = None
     if entry.get("type") == "special_price" and new_status == "approved":
         target_idx = await _special_price_target(order_id, order.get("items", []), entry)
+        await _periksa_harga_khusus(order, target_idx, float(entry.get("requested_price") or
+                                                             order["items"][target_idx].get("price") or 0), entry)
     entry.update({"status": new_status, "decided_by": actor["name"], "decided_by_id": actor["id"],
                   "decided_at": now_iso(), "decision_notes": (payload.notes or "").strip()})
     atype = entry.get("type")
@@ -406,9 +450,17 @@ async def _apply_decision(order_id, order, pa, entry, approval_id, new_status, p
             items[idx]["price"] = float(entry.get("requested_price") or items[idx].get("price"))
             items[idx]["special_price_id"] = entry.get("ref_id")
             items[idx]["price_source"] = "special_approval"
-            await db.sales_orders.update_one({"id": order_id}, {"$set": {"items": items}})
             order["items"] = items
-            await _recompute_so_totals(order, actor)
+            from services import so_override_service as _ubah
+            from services.customer_service import _order_grand_total, _order_paid
+            # G6-B — harga, nilai pesanan, dan putusannya tersimpan dalam satu tulisan
+            ikut = {"pending_approvals": pa,
+                    **so_approvals.approval_fields({**order, "pending_approvals": pa}, require_validation=False)}
+            if _ubah._uang_masuk(order):   # baris uang muka jadwal tagihan ikut nilai baru, seperti koreksi pesanan
+                ikut["dp_ikut_nilai"] = True
+            await _recompute_so_totals(order, actor, ikut, kunci)
+            segar = await db.sales_orders.find_one({"id": order_id}, {"_id": 0}) or order
+            await _ubah.kabari_kelebihan(segar, _order_paid(segar) - _order_grand_total(segar), entry["id"])
             # UAT 24 Okt (P2.3) — baris pesanan khusus: harga nego ACC turun ke rincian harga OD & SKU eksklusif.
             from services import od_pricing_service as odp
             await odp.apply_nego(order, idx, entry, actor, old_price)
@@ -416,9 +468,13 @@ async def _apply_decision(order_id, order, pa, entry, approval_id, new_status, p
         # CR-T3 — keputusan izin kredit lewat layanan yang sama (masa berlaku, sisa, pesanan yang ditahan diperiksa ulang).
         # Wewenang sudah dinilai di atas (Aturan Persetujuan `sales_order.kredit` + `order.approve`).
         ref = entry.get("ref_id")
-        izin = await db.credit_overrides.find_one({"id": ref}, {"_id": 0, "status": 1}) if ref else None
+        izin = await db.credit_overrides.find_one({"id": ref}, {"_id": 0, "status": 1, "amount": 1}) if ref else None
         if izin and izin.get("status") == "pending":
             from services import credit_override_service as _cos
+            _kind, nilai = await so_entry_kind(order, entry)   # G6-B — nominal izin = nilai yang dinilai jenjangnya
+            if new_status == "approved" and nilai > float(izin.get("amount") or 0):
+                entry["amount"] = nilai
+                await db.credit_overrides.update_one({"id": ref, "status": "pending"}, {"$set": {"amount": round(nilai, 2)}})
             await _cos.decide(ref, "approve" if new_status == "approved" else "reject", (payload.notes or "").strip(),
                               actor, check_policy=False, dual=False)
         if new_status == "approved":

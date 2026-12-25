@@ -24,6 +24,7 @@ from db import db
 from services import alokasi_pesanan as ap
 from services import rencana_kirim as rk
 from services import rencana_tugas as rt
+from services.doc_events import catat_di_pesanan
 from services.fulfillment_status import PRE_FULFILL
 from services.kunci_pesanan import kunci_pesanan
 
@@ -115,7 +116,8 @@ async def _pindahkan_roll(order: Dict[str, Any], jauh: Dict[str, Dict[str, float
 
 # ── menerapkan (dipakai juga pelanjut) ──────────────────────────────────────────────────────────────────────────────
 async def _simpan(order: Dict[str, Any], baru: List[Dict[str, Any]], actor: Dict[str, Any], *, alokasi: Iterable[str],
-                  jauh: Dict[str, Dict[str, float]]) -> Dict[str, Any]:
+                  jauh: Dict[str, Dict[str, float]], kabar: List[str]) -> Dict[str, Any]:
+    """`kabar` = [nama kejadian, kalimatnya] untuk riwayat pesanannya."""
     from services import atomic_claim as saga
     from services import so_override_service as mesin
     versi = int(order.get("rencana_versi") or 0)
@@ -126,7 +128,8 @@ async def _simpan(order: Dict[str, Any], baru: List[Dict[str, Any]], actor: Dict
             "sales_orders", order["id"], AKSI, actor=actor.get("name", ""),
             precondition={"rencana_versi": versi if versi else {"$in": [0, None]}, "status": order.get("status")},
             detail={"code": "STATE_CHANGED", "message": "Pesanan ini baru saja diubah orang lain. Muat ulang lalu coba lagi."},
-            niat={"rencana": baru, "versi": versi + 1, "oleh": actor.get("name", ""), "jauh": jauh, "sasaran": sasaran})
+            niat={"rencana": baru, "versi": versi + 1, "oleh": actor.get("name", ""), "jauh": jauh, "sasaran": sasaran,
+                  "kabar": kabar})
     except Exception:
         await lepas_tahan(order["id"])
         raise
@@ -141,6 +144,8 @@ async def _terapkan(doc: Dict[str, Any]) -> Dict[str, Any]:
         await ap.simpan_pesanan({"id": oid}, {"$set": {
             "rencana_kirim": niat["rencana"], "rencana_versi": niat["versi"],
             **rk.kepala([r for r in niat["rencana"] if r["status"] != rk.BATAL]), "updated_at": now_iso()}})
+    if niat.get("kabar"):
+        await catat_di_pesanan(oid, niat["kabar"][0], f"rencana:{niat['versi']}", niat["kabar"][1], aktor=niat["oleh"])
     order = await db.sales_orders.find_one({"id": oid}, {"_id": 0})
     if niat["sasaran"]:
         jauh = {p: g for p, g in (await _roll_jauh(order)).items() if p in niat["sasaran"]}
@@ -168,6 +173,17 @@ def _catat(r: Dict[str, Any], aksi: str, actor: Dict[str, Any], alasan: str = ""
     r["riwayat"] = [*(r.get("riwayat") or []), {
         "pada": now_iso(), "oleh": actor.get("name", ""), "aksi": aksi, "isi": rk.kalimat(r),
         **({"alasan": alasan} if alasan else {}), **({"semula": semula} if semula else {})}][-50:]
+
+
+def _kalimat_ubah(lama: List[Dict[str, Any]], baru: List[Dict[str, Any]], alasan: str) -> str:
+    semula, jadi = [rk.kalimat(r) for r in lama], [rk.kalimat(r) for r in baru]
+    if len(jadi) > 1:
+        isi = f"Jadi {len(jadi)} kiriman. " + " ".join(f"{i}: {x}." for i, x in enumerate(jadi, 1))
+    elif semula == jadi:
+        isi = f"{jadi[0]}. Tujuan dan tanggalnya tetap."
+    else:
+        isi = f"{jadi[0]}. Semula {semula[0] if len(semula) == 1 else f'{len(semula)} kiriman'}."
+    return isi + (f" Alasan: {alasan}." if alasan else "")
 
 
 def _bersih(r: Dict[str, Any]) -> Dict[str, Any]:
@@ -219,6 +235,7 @@ async def ubah(order_id: str, masukan: List[Dict[str, Any]], versi: int, actor: 
         beku = {a.get("id") for a in order.get("allocations") or [] if a.get("rencana_id") in mulai} if len(lama) > 1 else set()
         dilepas = [r for r in lama if r["id"] in kena and r["status"] == rk.FINAL]
         hasil = await _simpan(order, [_bersih(r) for r in baru], actor, jauh=jauh,
+                              kabar=["rencana_kirim", _kalimat_ubah(lama, baru, " ".join(str(alasan or "").split())[:200])],
                               alokasi=[a.get("id") for a in order.get("allocations") or [] if a.get("id") not in beku])
     if dilepas:
         from services import perjalanan_service
@@ -263,7 +280,9 @@ async def tetapkan(order_id: str, rencana_id: str, isi: Dict[str, Any], actor: D
                                                    "pada": now_iso(), **({"semula": semula, "alasan": alasan} if berubah else {})}})
         _catat(jadi, "ditetapkan", actor, alasan if berubah else "", semula if berubah else "")
         baru = [_bersih(jadi if x["id"] == rencana_id else x) for x in lama]
-        hasil = await _simpan(order, baru, actor, jauh={}, alokasi=[])
+        ke = f"Kiriman {[x['id'] for x in lama].index(rencana_id) + 1}: " if len(lama) > 1 else ""
+        hasil = await _simpan(order, baru, actor, jauh={}, alokasi=[], kabar=["kirim_ditetapkan", (
+            f"{ke}{rk.kalimat(jadi)}." + (f" Semula {semula}. Alasan: {alasan}." if berubah else ""))])
         await keadaan.ikutkan(hasil, rencana_id, actor)
     if berubah:
         await notify_sales(hasil, actor, f"Pengiriman pesanan {hasil.get('number', '')} diubah logistik",

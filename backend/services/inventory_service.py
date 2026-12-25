@@ -97,6 +97,13 @@ async def _kedaluwarsakan_terkunci(order: Dict[str, Any], *, precondition: Dict[
         # Laporan bayar / uang masuk tepat sebelum klaim: tidak ada yang ditulis selain kunci, yang dilepas lagi.
         await _saga.release("sales_orders", order["id"], token)
         return False
+    if order.get("replacement_for_return"):   # G6-C — saldo retur kembali sebelum pesanan pengganti mati (sama dengan batal)
+        from services import return_replacement_service as _rpl
+        try:
+            await _rpl.kembalikan_saldo(order, "kedaluwarsa", {"name": "system"})
+        except Exception:
+            await _saga.release("sales_orders", order["id"], token)   # roll & status belum disentuh; dicoba putaran berikutnya
+            raise
     try:
         await release_order_rolls(order["id"])
         _exp_set = {"status": "expired", "allocations": [], "backorders": [],
@@ -133,6 +140,11 @@ async def _kedaluwarsakan_terkunci(order: Dict[str, Any], *, precondition: Dict[
         await gl_service.reverse_order_journals(order["id"], reason=alasan)
     except Exception as exc:  # noqa: BLE001
         logger.error("Gagal reversal GL utk order expired %s: %s", order["id"], exc)
+    if order.get("replacement_for_return"):
+        try:
+            await _rpl.on_replacement_cancelled(order, {"name": "system"})
+        except Exception as exc:  # noqa: BLE001 — pesanan sudah kedaluwarsa; tautan retur bisa dilepas lagi (aman diulang)
+            logger.error("Tautan retur pengganti %s gagal dilepas: %s", order["id"], exc)
     # S3 (pelatihan 18 Nov) — uang muka yang sudah diterima pesanan kedaluwarsa menjadi titipan pelanggan (sama
     # dengan pembatalan; tanpa jurnal, aman diulang).
     try:

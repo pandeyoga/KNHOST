@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import hashlib
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 from fastapi import HTTPException
 
@@ -173,12 +173,25 @@ async def reconcile(session: Dict[str, Any]) -> Dict[str, Any]:
         for k in ln["kinds"]:
             counts[k] += 1
     counts["missing"], counts["moved_after_cutoff"] = len(missing), len(moved)
+    await _lengkapi_temuan_lama(lines)
     return {"enabled": True, "node_id": rc["node_id"], "node_label": rc.get("node_label"), "snapshot_at": rc["snapshot_at"],
             "expected_rolls": len(rc["expected"]), "scanned_rolls": len(scanned), "duplicates": rc.get("duplicates", 0),
             "lines": lines, "missing": missing, "moved_after_cutoff": moved, "counts": counts, "labels": KIND_LABEL,
             "policy": ("SOP opname (OPS-01): roll hilang wajib dihitung ulang dulu, baru dihapus dari stok saat disetujui; "
                        "roll asing dari gudang yang sama dipindah ke alamat tempat ditemukan; kode tak dikenal dibuat roll baru "
-                       "setelah penyetuju menetapkan produk & pemilik.")}
+                       "sesudah produk dan PT pemiliknya diisi, dan yang belum diisi dilanjutkan di opname hitung ulang.")}
+
+
+async def _lengkapi_temuan_lama(lines: List[Dict[str, Any]]) -> None:
+    """Roll temuan yang dicatat sebelum G3-A putaran 4 tidak menyebut PT dan barangnya di sesinya: dibaca dari rollnya."""
+    lama = [ln for ln in lines if (ln.get("adjustment") or {}).get("new_roll_id") and not ln["adjustment"].get("owner_entity_id")]
+    if not lama:
+        return
+    rolls = {r["id"]: r async for r in db.inventory_rolls.find(
+        {"id": {"$in": [ln["adjustment"]["new_roll_id"] for ln in lama]}}, {"_id": 0, "id": 1, "owner_entity_id": 1, "product_id": 1})}
+    for ln in lama:
+        r = rolls.get(ln["adjustment"]["new_roll_id"]) or {}
+        ln["adjustment"] = {**ln["adjustment"], "owner_entity_id": r.get("owner_entity_id", ""), "product_id": r.get("product_id")}
 
 
 async def _movement(roll: Dict[str, Any], qty: float, mtype: str, ref: str, extra: Dict[str, Any]) -> None:
@@ -500,7 +513,7 @@ def id_roll_temuan(session: Dict[str, Any], scan: Dict[str, Any]) -> str:
 
 async def create_found_roll(session: Dict[str, Any], scan: Dict[str, Any], spec: Dict[str, Any], actor: str,
                             zero_cost_reason: str) -> Dict[str, Any]:
-    """OPS-01 — kode tak dikenal → roll baru (produk & pemilik ditetapkan penyetuju) + jurnal surplus."""
+    """OPS-01 — kode tak dikenal → roll baru (produk & pemilik dari isian petugas atau penyetuju) + jurnal surplus."""
     from services import stock_count_service as scs
     from services.roll_service import create_inbound_roll
     # AUD-WMS-01 — identitas roll deterministik per (sesi, baris scan): retry sesudah gangguan (mis. jurnal gagal)
@@ -532,27 +545,31 @@ async def create_found_roll(session: Dict[str, Any], scan: Dict[str, Any], spec:
                                       f"Opname {session.get('name', session['id'])} · ditemukan {scan['code']}",
                                       tanpa=tanpa)
     return {"status": "applied", "new_roll_id": roll["id"], "new_roll_no": roll.get("roll_no"), "qty": qty, "unit_cost": cost,
+            "product_id": spec["product_id"], "owner_entity_id": spec["owner_entity_id"],
             "cost_basis": basis, "value": round(qty * cost, 2), **jurnal, "at": now_iso(), "by": actor}
 
 
-async def create_followup_session(session: Dict[str, Any], rec: Dict[str, Any], actor: str) -> Optional[Dict[str, Any]]:
+async def create_followup_session(session: Dict[str, Any], rec: Dict[str, Any], actor: str,
+                                  kode: Sequence[Dict[str, Any]] = ()) -> Optional[Dict[str, Any]]:
     """FIX-3a (B2a OPN-06) — roll yang tidak ditemukan & BELUM dihitung ulang saat ACC tidak lagi dibiarkan tanpa
     tindak lanjut: sistem membuat SESI TURUNAN "hitung ulang" (opname per roll, cakupan & bin sama, daftar harus-
     ditemukan = roll-roll itu saja). Roll tetap di stok sampai sesi turunan diputuskan (ditemukan → cocok/pindah alamat;
-    tetap tidak ada → dihitung ulang lalu dihapus saat ACC). Idempoten per sesi induk."""
+    tetap tidak ada → dihitung ulang lalu dihapus saat ACC). Idempoten per sesi induk.
+    G3-A — `kode` = baris pindai yang kodenya tidak dikenal dan belum diisi: ikut pindah ke sesi turunan, jadi roll temuan
+    tetap menjadi pekerjaan terbuka sampai diisi atau ditutup sebagai salah pindai."""
     pending = [m for m in rec.get("missing") or [] if not m.get("recount") and not m.get("adjustment")]
-    if not pending:
+    if not pending and not kode:
         return None
     sid = "cc_" + hashlib.sha1(f"{session['id']}:followup".encode()).hexdigest()[:12]
     if await db.cycle_count_sessions.find_one({"id": sid}, {"_id": 1}):
-        return {"id": sid, "existing": True}
+        return {"id": sid, "name": f"Hitung ulang — {session.get('name') or session['id']}", "existing": True}
     rc0 = session.get("roll_count") or {}
     doc = {
         "id": sid, "entity_id": session.get("entity_id"), "warehouse_id": session["warehouse_id"],
         "warehouse_name": session.get("warehouse_name", ""), "warehouse_city": session.get("warehouse_city", ""),
         "name": f"Hitung ulang — {session.get('name') or session['id']}", "notes": (
-            f"Sesi turunan otomatis: {len(pending)} roll tidak ditemukan dan belum dihitung ulang saat sesi "
-            f"{session.get('name') or session['id']} disetujui."),
+            f"Lanjutan {session.get('name') or session['id']}: " + " dan ".join(
+                [f"{len(pending)} roll belum ketemu"] * bool(pending) + [f"{len(kode)} kode belum diisi"] * bool(kode)) + "."),
         "status": "open", "mode": "roll", "items": [], "parent_session_id": session["id"],
         "status_history": _ccs.initial_history("open", actor, "create_followup",
                                                f"tindak lanjut {session.get('name') or session['id']}"),   # FIX-10
@@ -560,8 +577,9 @@ async def create_followup_session(session: Dict[str, Any], rec: Dict[str, Any], 
                        "bin_ids": rc0.get("bin_ids") or [], "snapshot_at": now_iso(), "owners": rc0.get("owners"),
                        "expected": [{k: m.get(k) for k in ("roll_id", "roll_no", "product_id", "owner_entity_id", "bin_id",
                                                            "qty", "unit", "status")} for m in pending],
-                       "scans": [], "duplicates": 0, "followup_of": session["id"]},
+                       "scans": [{k: v for k, v in ln.items() if k not in ("kinds", "adjustment")} for ln in kode],
+                       "duplicates": 0, "followup_of": session["id"]},
         "created_by": actor, "created_at": now_iso(), "updated_at": now_iso(),
     }
     await db.cycle_count_sessions.insert_one(dict(doc))
-    return {"id": sid, "name": doc["name"], "rolls": len(pending)}
+    return {"id": sid, "name": doc["name"], "rolls": len(pending), "kode": len(kode)}

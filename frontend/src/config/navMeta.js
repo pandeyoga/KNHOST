@@ -220,7 +220,7 @@ export const PAGE_META = {
   "cs-pajak":             { kicker: "Keuangan \u00b7 Pajak", title: "Pajak (PPN & PPh)" },
   "ar-aging":             { kicker: "Keuangan",       title: "Saldo & Umur Piutang" },
   "advance-report":       { kicker: "Keuangan",       title: "Uang Muka Pelanggan" },
-  "store-credit":         { kicker: "Keuangan",       title: "Store Credit / Saldo Pelanggan" },
+  "store-credit":         { kicker: "Keuangan",       title: "Saldo Pelanggan" },
   "consolidation":        { kicker: "Keuangan",       title: "Konsolidasi Grup · Eliminasi Intercompany" },
   "closing":              { kicker: "Keuangan",       title: "Tutup Buku · Closing Bulanan & Tahunan" },
   "posting-failures":     { kicker: "Keuangan · Kendali", title: "Posting Gagal · Dokumen dengan Jurnal Gagal" },

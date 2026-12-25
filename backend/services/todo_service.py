@@ -41,7 +41,7 @@ BATAS_PERIKSA = 30
 #: Nama yang ditulis di tugas yang ditutup sistem (pelaksananya tidak menekan apa pun).
 DITUTUP_SISTEM = "Ditutup sistem"
 #: Tempat mengerjakan tugas (`kerjakan`) → jenis dokumennya di `dokumen_kerja.PINTU`.
-_TEMPAT_KERJA = {"wms_task": "picking_task"}
+_TEMPAT_KERJA = {"wms_task": "picking_task", "perjalanan_kirim": "perjalanan_kirim"}
 BATAS_JUDUL, BATAS_CATATAN, BATAS_KOMENTAR = 200, 2000, 1000
 
 

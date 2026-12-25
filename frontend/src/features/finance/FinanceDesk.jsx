@@ -111,7 +111,7 @@ export const PERLU_TINDAKAN = [
     queues: ["retur_putus_nilai"], hint: "Barang retur sudah diperiksa QC: putuskan kompensasi atau lanjutkan penyelesaian." },
   // RQC-T12 — tiga antrean Finance retur alur dua tahap (`return_qc2_desk`; label & petunjuk = teks server); baris membuka retur (klaim: retur asalnya).
   { key: "retur_qc2_uang", label: "Retur disetujui — proses uang pelanggan", izin: [["sales_return", "post"]], queues: ["retur_qc2_proses_uang"],
-    hint: "Retur sudah diputus boleh. Proses uang pelanggan per roll (pengembalian dana, store credit, tukar, diskon); barang boleh diperiksa QC Rancamalang lebih dulu, tetapi nasibnya menunggu uang diproses." },
+    hint: "Retur sudah diputus boleh. Proses uang pelanggan per roll (pengembalian dana, saldo pelanggan, tukar, diskon); barang boleh diperiksa QC Rancamalang lebih dulu, tetapi nasibnya menunggu uang diproses." },
   { key: "retur_ongkir", label: "Ongkir retur perlu ditagih", izin: [["sales_return", "post"]], queues: ["retur_ongkir_tagih"],
     hint: "Ongkir kiriman retur yang ditanggung pelanggan tidak bisa dipotong dari pengembaliannya. Buat nota debit ke pelanggan, lalu tandai ditagih dengan nomor nota debitnya." },
   { key: "retur_klaim", label: "Draf klaim pemasok menunggu diperiksa", izin: [["sales_return", "post"]], queues: ["retur_klaim_periksa"],

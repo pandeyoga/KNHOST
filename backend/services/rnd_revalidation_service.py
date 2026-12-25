@@ -12,6 +12,7 @@ from db import db
 from services import pintu_status
 from core_utils import now_iso, safe_doc, timeline_entry
 from pagination import search_pattern
+from services.penyaji_sample import ALASAN_PIC
 
 COLL = "md_samples"
 PENDING_PIC = "pending_pic"
@@ -254,7 +255,7 @@ async def pic_decide(cur: Dict[str, Any], payload: Dict[str, Any], actor: Dict[s
     if action == "retest":
         from services import rnd_sample_service as smp
         body = {"product_id": cur.get("product_id"), "sample_types": cur.get("sample_types") or [],
-                "revalidation_supplier_id": rv.get("supplier_id"), "revalidation_reason": f"Uji ulang atas keputusan PIC: {reason}",
+                "revalidation_supplier_id": rv.get("supplier_id"), "revalidation_reason": f"{ALASAN_PIC}: {reason}",
                 "design_id": cur.get("design_id") or "", "design_version": cur.get("design_version") or 0,
                 "color_target": cur.get("color_target") or {}, "title": ""}
         body = await smp.prepare_revalidation(body)
