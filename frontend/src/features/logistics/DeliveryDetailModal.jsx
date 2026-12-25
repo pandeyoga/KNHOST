@@ -10,6 +10,7 @@ import { openOrderJourney } from "./logisticsDeepLink";
 import { addPosition, deletePhoto, deletePosition, getDelivery, photoUrl, transitionDelivery, updateDelivery, uploadPhoto, STATUS_LABEL, STATUS_PILL, STEPS, PICKUP_STEPS, PICKUP_STATUS_LABEL, MODE_PILL, mapsUrl, telUrl, waUrl, shortWib, fileStampWib, uniqueNos } from "./logisticsApi";
 import PickupHandoverPanel from "./PickupHandoverPanel";
 import ManifestPanel from "./ManifestPanel";
+import Obrolan from "../kerja/Obrolan";
 import MoneyInput from "../../components/MoneyInput";
 import { formatCurrency, formatDateTime } from "../../utils/formatters";
 
@@ -211,6 +212,7 @@ export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenO
           <div className="mt-1 divide-y divide-[#F0F1F3]" data-testid="logistics-timeline">
             {(d.timeline || []).slice().reverse().map((t) => <div key={t.id} className="py-1 text-fs-12"><b>{t.action}</b>{t.to_status ? ` → ${STATUS_LABEL[t.to_status]}` : ""}{t.note ? ` · ${t.note}` : ""}<span className="text-fs-12 text-[#9A9BA3] ml-2">{formatDateTime(t.at)} · {t.by}</span></div>)}
           </div></details>
+        <div className="mt-3"><Obrolan tipe="logistics_delivery" id={d.id} judul="Obrolan kiriman ini" /></div>
       </div>
     </DetailModal>
   );

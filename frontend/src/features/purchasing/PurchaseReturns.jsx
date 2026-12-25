@@ -32,6 +32,9 @@ const CSV_COLUMNS = [
   { key: "debit_note_number", header: "Nota Debit" },
   { key: "status", header: "Status" },
   { key: "supplier_status", header: "Status Supplier" },
+  { header: "Posisi", get: (r) => r.posisi?.teks || "" },
+  { header: "Pemegang", get: (r) => r.posisi?.pemegang || "" },
+  { header: "Kira-kira tiba", type: "date", get: (r) => r.posisi?.tiba?.tanggal || "" },
   { header: "Cara Kirim", get: (r) => shipMethodLabel(r.ship_method) },
   { key: "carrier", header: "Kurir" },
   { key: "tracking_no", header: "No. Resi" },
@@ -44,6 +47,8 @@ import ConfirmModal from "../../components/ConfirmModal";
 import ReturnDetailPanel, { ALASAN_RETUR_BELI } from "./ReturnDetailPanel";
 import ShipToSupplierModal from "./ShipToSupplierModal";
 import { shipMethodLabel } from "./shipToSupplier";
+import FilterSelect from "../../components/FilterSelect";
+import { PILIHAN_POSISI, PosisiSel } from "../../components/PosisiRetur";   // G4-B — barangnya sekarang di mana
 import RollPickerModal from "./RollPickerModal";
 import { can } from "../../config/roles";
 import { actorLabel } from "../../utils/actorLabel";
@@ -123,13 +128,15 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
 
   // P2 — daftar retur beli dipaginasi di server (?page/?page_size/?q/?status).
   const [lineFilter, setLineFilter] = useState("");   // FASE L
+  const [posisi, setPosisi] = useState("");           // G4-B
   const listParams = useMemo(() => {
     const p = {};
     if (selectedEntity && selectedEntity !== "all") p.entity_id = selectedEntity;
     if (tab !== "all") p.status = tab;
     if (lineFilter) p.line = lineFilter;              // FASE L — disaring di server
+    if (posisi) p.posisi = posisi;
     return p;
-  }, [selectedEntity, tab, lineFilter]);
+  }, [selectedEntity, tab, lineFilter, posisi]);
   const paged = usePagedList("/purchase-returns", { params: listParams, search, pageSize: 20 });
   const returns = paged.items;
   const loading = paged.loading;
@@ -388,6 +395,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
             onChange={setSearch} className="min-w-[220px] flex-1 sm:max-w-[340px]" />
           <LineFilter value={lineFilter} onChange={setLineFilter} storageKey="purchase-returns"
                       allowed={currentUser?.allowed_line_codes} testId="pret-line-filter" />
+          <FilterSelect testId="pret-position-filter" ariaLabel="Posisi barang" value={posisi} onChange={setPosisi} options={PILIHAN_POSISI.beli} />
           <KNSelect data-testid="pret-status-filter" aria-label="Status"
             className="!h-auto !w-auto min-w-[200px] rounded-lg border border-kn-field-border bg-white !px-2 !py-1.5 text-fs-13"
             value={tab} onValueChange={(v) => setTab(v || "all")}
@@ -518,20 +526,20 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
       ) : filtered.length === 0 ? (
         <div className="empty-state" data-testid="pret-empty">
           <RotateCcw size={30} style={{ opacity: 0.3 }} />
-          <p className="font-semibold">{search.trim() ? `Tidak ada retur yang cocok dengan “${search.trim()}”.` : "Belum ada retur ke supplier."}</p>
+          <p className="font-semibold">{search.trim() ? `Tidak ada retur yang cocok dengan “${search.trim()}”.` : posisi ? "Tidak ada retur di posisi ini." : "Belum ada retur ke supplier."}</p>
           <p className="text-sm text-muted" style={{ maxWidth: 460 }}>Retur ke supplier mencatat barang yang dikembalikan ke supplier; alurnya draf → ajukan → disetujui (Nota Debit terbit).</p>
         </div>
       ) : (
         <div className="table-container">
-          <table className="data-table" style={{ minWidth: 920 }}>
+          <table className="data-table" style={{ minWidth: 960 }}>
             <thead>
-              <tr><th>Nomor</th><th>Supplier / PO</th><th className="text-right">Nilai</th><th>Nota Debit</th><th>Status</th><th className="text-right">Aksi</th></tr>
+              <tr><th>Nomor</th><th>Supplier / PO</th><th className="text-right">Nilai</th><th>Nota Debit</th><th>Status</th><th>Posisi</th><th className="text-right">Aksi</th></tr>
             </thead>
             <tbody>
               {filtered.map((r) => (
                 <tr key={r.id} data-testid={`return-row-${r.id}`} onClick={() => setDetail(r)} className="cursor-pointer">
                   <td><span className="font-mono font-semibold">{r.number}</span></td>
-                  <td className="max-w-[360px]">
+                  <td className="max-w-[200px]">
                     <p className="truncate font-medium">{r.supplier_name || supName(r.supplier_id)}</p>
                     <p className="truncate text-xs text-muted">
                       {r.po_number || "Tanpa PO"} · {r.items?.length || 0} item
@@ -559,6 +567,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
                     )}
                   </div>
                   </td>
+                  <td className="min-w-[150px] max-w-[190px]"><PosisiSel posisi={r.posisi} testId={`pret-position-${r.id}`} /></td>
                   <td className="text-right" onClick={(e) => e.stopPropagation()}>
                   {/* UAT 24 Okt (audit UI tahap 2) — G4-27: kolom AKSI seragam di semua status — "Rincian" selalu
                       ada di posisi yang sama, aksi status berlabel (dulu ikon tanpa label & gaya berganti). */}
@@ -600,6 +609,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
           exportConfig={{ columns: CSV_COLUMNS, rows: filtered,
             fetchAll: paged.fetchAll, filename: "retur-beli" }}
           exportSpec={{ dataset: "purchase_returns", label: "retur-beli", search,
+            unsupported: posisi ? "Saringan posisi belum bisa diikuti berkas Excel. Kosongkan dulu atau pakai CSV." : "",
             filters: [tab !== "all" && ["status", "eq", tab], lineFilter && ["line_codes", "eq", lineFilter]], sort: [{ key: "created_at", dir: "desc" }] }}
         />
       )}
