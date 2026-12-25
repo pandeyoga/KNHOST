@@ -563,7 +563,7 @@ async def ensure_pr(od: Dict[str, Any], n: Dict[str, Any], route: str, actor: Di
         warehouse_id=warehouse_id, entity_id=od.get("entity_id", ""), route_reason=reason,
         reason=f"Pemenuhan {_label(od)} item {n['line_no']} — {ROUTE_LABEL[route]}" + (f" ({sebab})" if sebab else ""),
         needed_by_date=needed_by or od.get("expected_delivery", ""), source="special_order", source_ref_id=od["id"],
-        notes=notes, submit_now=submit_now), created_by=actor.get("name", "Sistem (OD)"), tambahan={   # lahir sudah menyebut barangnya
+        notes=notes, submit_now=submit_now), sumber_harga="input" if est_price else "biaya_pesanan", created_by=actor.get("name", "Sistem (OD)"), tambahan={   # lahir sudah menyebut barangnya
             "source_item_key": n["key"], "special_order_item_id": n["item_id"], "order_briefs": [await brief_svc.susun_brief(od, item)]})
     await _save(od["id"], n["key"], {"pr_id": pr["id"], "pr_number": pr["number"], "route": route})
     legacy = {} if od.get("linked_pr_id") else {"linked_pr_id": pr["id"], "linked_pr_number": pr["number"], "pr_id": pr["id"]}

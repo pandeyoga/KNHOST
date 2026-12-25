@@ -10,12 +10,14 @@ Posisi di `server.py` sama dengan dua middleware lama: di LUAR `IdempotencyMiddl
 penyimpanan idempotensi (yang menyimpan badan asli) ikut tersamar (07 §3.2-12).
 
 Tulis-balik (07 §3.2-11): permintaan POST/PUT/PATCH yang mengirim penanda "••••" sebagai NILAI ditolak 400 — penanda
-tidak pernah boleh tersimpan sebagai harga.
+tidak pernah boleh tersimpan sebagai harga. G2-D — isian tersembunyi yang dikirim kosong atau 0 dikembalikan ke nilai
+tersimpannya sebelum rute berjalan (`services/isian_tersembunyi.py`).
 """
 from __future__ import annotations
 
 import json
 import logging
+from typing import Any, FrozenSet, NamedTuple, Optional, Set
 from urllib.parse import parse_qsl, urlencode
 
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -23,7 +25,7 @@ from starlette.responses import Response
 
 import nominal_registry as nreg
 from services import field_visibility as fv
-from services import nama_pemasok, nominal
+from services import isian_tersembunyi, nama_pemasok, nominal
 from services import od_pricing_service as odp
 
 _log = logging.getLogger("redaksi")
@@ -35,8 +37,58 @@ _TULIS = ("POST", "PUT", "PATCH")
 _TULIS_BEBAS = ("/api/auth", "/api/integrations", "/api/admin/integrations", "/api/settings/integrations")
 
 
-def _json(text: str) -> Response:
-    return Response(content=text.encode(), status_code=400, media_type="application/json")
+class Samaran(NamedTuple):
+    """Yang disembunyikan dari pemilik sesi `token` di jalur `path` (dipakai respons dan `isian_tersembunyi`)."""
+    path: str
+    token: str
+    atribut: Set[str] = frozenset()
+    biaya_od: bool = False
+    jenis: Optional[str] = None
+    nominal: FrozenSet[str] = frozenset()
+    hpp: bool = False
+    gudang: bool = False
+
+    @property
+    def ada(self) -> bool:
+        return bool(self.atribut or self.biaya_od or self.nominal or self.hpp or self.gudang)
+
+
+async def samaran(path: str, token: str) -> Samaran:
+    atribut = set() if path.startswith(fv.EXEMPT_PREFIXES) else await fv.hidden_for_token(token)
+    if atribut:
+        await fv.ensure_product_grades()
+    # biaya Pesanan Khusus (P2.5)
+    biaya_od = path.startswith((odp.OD_PATH, odp.SO_PATH)) and not await odp.can_view_cost_token(token)
+    # nominal (G3-C)
+    jenis = nominal.jalur_untuk(path)
+    tersembunyi = await nominal.tersembunyi_token(token)
+    kelompok = nominal.kena_jalur(jenis, tersembunyi) if jenis and not path.endswith(nreg.HITUNGAN_DOKUMEN) else frozenset()
+    # harga modal di semua respons (G1-E, O3-4); uang di pintu gudang (G3-A)
+    return Samaran(path, token, atribut, biaya_od, jenis, kelompok, nominal.saring_hpp(path, tersembunyi),
+                   nominal.saring_gudang(path) and await nominal.pembaca_gudang_token(token))
+
+
+async def terapkan(data: Any, s: Samaran) -> Any:
+    """Isi respons/dokumen seperti yang dibaca pemilik sesi itu."""
+    path = s.path
+    if s.atribut:
+        data = fv.redact(data, s.atribut)
+        if "supplier" in s.atribut and path.startswith(nama_pemasok.JALUR):   # G2-D — nama di dalam teks
+            data = nama_pemasok.samarkan(data, await nama_pemasok.pola())
+    if s.biaya_od:
+        data = odp.redact_od(data, await odp.nama_mitra()) if path.startswith(odp.OD_PATH) else odp.redact_so(data)
+    if s.nominal:
+        data = nominal.samarkan_jalur(data, s.jenis, s.nominal, path=path)
+    if s.hpp:
+        data = nominal.buang_hpp(data, path)
+    if s.gudang:
+        uid = await nominal.id_pembaca(s.token) if path.startswith(nominal.ISIAN_GUDANG) else ""
+        data = nominal.samarkan_gudang(data, path, uid)
+    return data
+
+
+def _json(text: str, status: int = 400) -> Response:
+    return Response(content=text.encode(), status_code=status, media_type="application/json")
 
 
 def _ulang(response, body: bytes) -> Response:
@@ -63,59 +115,43 @@ class RedaksiResponsMiddleware(BaseHTTPMiddleware):
                         return _json(json.dumps({"detail": nominal.PESAN_PENANDA}, ensure_ascii=False))
                 except ValueError:
                     pass
+            try:
+                aman = await isian_tersembunyi.jaga(request.method, path, raw, token)
+            except isian_tersembunyi.IsianTertutup as exc:
+                return _json(json.dumps({"detail": str(exc)}, ensure_ascii=False), 403)
+            if aman is not raw:
+                request._body = aman   # noqa: SLF001 — badan yang diteruskan ke rute
+                request.scope["headers"] = [h for h in request.scope["headers"] if h[0].lower() != b"content-length"] + [
+                    (b"content-length", str(len(aman)).encode())]
+        s = await samaran(path, token)
         # ── atribut stok (L01) ─────────────────────────────────────────────────────────────────────────────────
-        hidden_attr = set() if path.startswith(fv.EXEMPT_PREFIXES) else await fv.hidden_for_token(token)
-        if hidden_attr:
-            await fv.ensure_product_grades()
-            if "lot" in hidden_attr and path.startswith("/api/lots"):
+        if s.atribut:
+            if "lot" in s.atribut and path.startswith("/api/lots"):
                 return Response(content=json.dumps({"detail": "Registri LOT tidak tersedia untuk peran Anda."}).encode(),
                                 status_code=403, media_type="application/json")
-            drop = fv.query_keys_for(hidden_attr, path)   # KODE — penyaring pemasok hanya di jalur produk & katalog
+            drop = fv.query_keys_for(s.atribut, path)   # KODE — penyaring pemasok hanya di jalur produk & katalog
             qs = parse_qsl(request.scope.get("query_string", b"").decode(), keep_blank_values=True)
             if any(k in drop for k, _ in qs):
                 request.scope["query_string"] = urlencode([(k, v) for k, v in qs if k not in drop]).encode()
-        # ── biaya Pesanan Khusus (P2.5) ────────────────────────────────────────────────────────────────────────
-        is_od, is_so = path.startswith(odp.OD_PATH), path.startswith(odp.SO_PATH)
-        od_redact = (is_od or is_so) and not await odp.can_view_cost_token(token)
-        # ── nominal (G3-C) ─────────────────────────────────────────────────────────────────────────────────────
-        jenis = nominal.jalur_untuk(path)
-        tersembunyi = await nominal.tersembunyi_token(token)
-        hidden_nom = nominal.kena_jalur(jenis, tersembunyi) if jenis and not path.endswith(nreg.HITUNGAN_DOKUMEN) else frozenset()
-        # ── harga modal di semua respons (G1-E, O3-4) ──────────────────────────────────────────────────────────
-        hpp = nominal.saring_hpp(path, tersembunyi)
-        # ── uang di pintu gudang (G3-A) ────────────────────────────────────────────────────────────────────────
-        gudang = nominal.saring_gudang(path) and await nominal.pembaca_gudang_token(token)
-        if not (hidden_attr or od_redact or hidden_nom or hpp or gudang):
+        if not s.ada:
             return await call_next(request)
         response = await call_next(request)
         if "application/json" not in response.headers.get("content-type", ""):
             return response
         body = b"".join([chunk async for chunk in response.body_iterator])
-        hpp = hpp and nominal.mungkin_ada_hpp(body)
+        s = s._replace(hpp=s.hpp and nominal.mungkin_ada_hpp(body))
+        if not s.ada:   # tidak memuat harga modal → dikirim apa adanya
+            return _ulang(response, body)
         data = None
         try:
-            data = json.loads(body) if (hidden_attr or od_redact or hidden_nom or hpp or gudang) else None
+            data = json.loads(body)
         except ValueError:   # badan bukan JSON (berkas, teks) — diteruskan apa adanya, tidak ada yang disamarkan
             content = body
         else:
-            if not (hidden_attr or od_redact or hidden_nom or hpp or gudang):   # tidak memuat harga modal → dikirim apa adanya
-                return _ulang(response, body)
             # Tinjauan akhir G3 (M-2) — galat di langkah penyamaran = GAGAL-TERTUTUP: badan asli tidak pernah dikirim
             # (dulu satu `try` membungkus urai + penyamaran, dan `ValueError` redaktor mengirim angka utuh).
             try:
-                if hidden_attr:
-                    data = fv.redact(data, hidden_attr)
-                    if "supplier" in hidden_attr and path.startswith(nama_pemasok.JALUR):   # G2-D — nama di dalam teks
-                        data = nama_pemasok.samarkan(data, await nama_pemasok.pola())
-                if od_redact:
-                    data = odp.redact_od(data, await odp.nama_mitra()) if is_od else odp.redact_so(data)
-                if hidden_nom:
-                    data = nominal.samarkan_jalur(data, jenis, hidden_nom, path=path)
-                if hpp:
-                    data = nominal.buang_hpp(data, path)
-                if gudang:
-                    uid = await nominal.id_pembaca(token) if path.startswith(nominal.ISIAN_GUDANG) else ""
-                    data = nominal.samarkan_gudang(data, path, uid)
+                data = await terapkan(data, s)
                 content = json.dumps(data, ensure_ascii=False, default=str).encode()
             except Exception:  # noqa: BLE001 — apa pun galatnya, angka asli tidak boleh lolos
                 _log.exception("[redaksi] penyamaran %s gagal — respons ditahan", path)
@@ -123,14 +159,14 @@ class RedaksiResponsMiddleware(BaseHTTPMiddleware):
                                 status_code=500, media_type="application/json")
         headers = [h for h in response.raw_headers if h[0].lower() != b"content-length"]
         headers.append((b"content-length", str(len(content)).encode()))
-        if hidden_attr:
-            headers.append((b"x-kn-fields-hidden", ",".join(sorted(hidden_attr)).encode()))
-        if od_redact:
+        if s.atribut:
+            headers.append((b"x-kn-fields-hidden", ",".join(sorted(s.atribut)).encode()))
+        if s.biaya_od:
             headers.append((b"x-kn-od-cost-hidden", b"1"))
-        if gudang and not hidden_nom:
+        if s.gudang and not s.nominal:
             headers.append((nreg.HEADER.lower().encode(), b"gudang"))
-        if hidden_nom:   # kelompok yang BENAR-BENAR disamarkan (meja: per antrean); tanpa penanda = tidak ada yang kena
-            kena = data.get(nreg.FLAG) if isinstance(data, dict) and content is not body else sorted(hidden_nom)
+        if s.nominal:   # kelompok yang BENAR-BENAR disamarkan (meja: per antrean); tanpa penanda = tidak ada yang kena
+            kena = data.get(nreg.FLAG) if isinstance(data, dict) and content is not body else sorted(s.nominal)
             if kena:
                 headers.append((nreg.HEADER.lower().encode(), ",".join(kena).encode()))
         out = Response(content=content, status_code=response.status_code)

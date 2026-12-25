@@ -43,7 +43,30 @@ async def _wh_name(warehouse_id: str) -> str:
     return (wh or {}).get("name", "")
 
 
-async def _enrich_items(raw_items: List[Any], entity_id: str = "", od_id: str = "") -> (List[Dict[str, Any]], float):
+async def _harga_daftar(raw_items: List[Any], products: Dict[str, Dict[str, Any]], pemasok_id: str) -> Dict[int, Dict[str, Any]]:
+    """Harga daftar pemasok untuk baris yang perkiraannya kosong (nomor baris → hasil `resolve_price`): pemasok yang ditunjuk
+    PR, lalu pemasok barangnya. Aturannya sama dengan Saran beli (`reorder_suggestions`), jadi nilai PR dan persetujuannya
+    tidak bergantung pada boleh tidaknya pembuat melihat harga (G2-D; dulu baris itu dihitung dari harga pokok)."""
+    from services.supplier_service import resolve_price
+    from services.vendor_kind import Q_PRODUK
+    kosong = [(i, products[pid], float(getattr(it, "quantity", 0) or 0)) for i, it in enumerate(raw_items, start=1)
+              if float(getattr(it, "est_price", 0) or 0) <= 0 and (pid := (getattr(it, "product_id", "") or "").strip()) in products]
+    if not kosong:
+        return {}
+    nama = sorted({p["supplier"] for _i, p, _q in kosong if p.get("supplier")})
+    per_nama = {s["name"]: s async for s in db.suppliers.find({**Q_PRODUK, "name": {"$in": nama}}, {"_id": 0, "id": 1, "name": 1, "lead_time_days": 1})}
+    out: Dict[int, Dict[str, Any]] = {}
+    for i, prod, qty in kosong:
+        for sid in dict.fromkeys(x for x in (pemasok_id, (per_nama.get(prod.get("supplier") or "") or {}).get("id")) if x):
+            hasil = await resolve_price(sid, prod["id"], qty)
+            if hasil["found"] and hasil["price"] > 0:
+                out[i] = hasil
+                break
+    return out
+
+
+async def _enrich_items(raw_items: List[Any], entity_id: str = "", od_id: str = "", pemasok_id: str = "",
+                        sumber_harga: str = "input") -> (List[Dict[str, Any]], float):
     """Bangun baris PR + subtotal. product_id opsional (non-katalog/special order).
 
     FASE B (D-07) — setiap baris berkatalog WAJIB membawa **jejak konversi**
@@ -55,6 +78,7 @@ async def _enrich_items(raw_items: List[Any], entity_id: str = "", od_id: str = 
     from services import uom_rules_service as uomr
     from services.pr_sourcing_service import normalize_mode
     engine = await uomr.load_engine(entity_id or "")   # KF-T3 — toleransi satuan PT dokumen
+    daftar = await _harga_daftar(raw_items, products, pemasok_id)
     items: List[Dict[str, Any]] = []
     total = 0.0
     for idx, it in enumerate(raw_items, start=1):
@@ -74,17 +98,24 @@ async def _enrich_items(raw_items: List[Any], entity_id: str = "", od_id: str = 
             name = name or prod.get("name", "")
         # Trial 22 Okt (D1) — satuan kosong = satuan dasar produk (dulu "meter" paten: kebutuhan yard berlabel meter).
         unit = (getattr(it, "unit", "") or "").strip() or (prod or {}).get("base_unit") or "meter"
-        est_source = "input" if est_price > 0 else ""
+        est_source = sumber_harga if est_price > 0 else ""
         if prod and est_price <= 0:
             # Trial 22 Okt (D3) — harga master = per SATUAN DASAR; dikonversi ke satuan baris PR (dulu Rp/yard dipakai
             # mentah sebagai Rp/meter). Sumber estimasi dicatat supaya harga jual tidak terbaca sebagai harga beli.
+            dasar = prod.get("base_unit", "meter")
             base_price = float(prod.get("harga_pokok", 0) or 0)
             est_source = "harga_pokok" if base_price > 0 else ""
+            if idx in daftar:
+                try:   # harga daftar per satuan daftarnya → per satuan dasar
+                    ke_dasar = await uomr.convert_with_trail(prod, 1, daftar[idx]["unit"], dasar, engine=engine, context="purchase_requisition")
+                    base_price, est_source = daftar[idx]["price"] / float(ke_dasar["factor"]), "harga_daftar"
+                except (uomr.UomRuleError, ZeroDivisionError):
+                    pass   # satuan daftar tanpa aturan konversi: harga pokok seperti sebelumnya
             if base_price <= 0 and float(prod.get("price", 0) or 0) > 0:
                 base_price, est_source = float(prod.get("price")), "harga_jual"
             if base_price > 0:
                 try:
-                    per_unit = await uomr.convert_with_trail(prod, 1, unit, prod.get("base_unit", "meter"),
+                    per_unit = await uomr.convert_with_trail(prod, 1, unit, dasar,
                                                              engine=engine, context="purchase_requisition")
                     est_price = round(base_price * float(per_unit["factor"]), 2)
                 except uomr.UomRuleError:
@@ -141,8 +172,10 @@ async def _enrich_items(raw_items: List[Any], entity_id: str = "", od_id: str = 
     return items, round(total, 2)
 
 
-async def create_requisition(payload, created_by: str, created_by_id: str = "", tambahan: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """Buat PR (draft/pending). Approval dievaluasi dari total_est (matriks). `tambahan` = kolom pemanggil yang harus ada sejak
+async def create_requisition(payload, created_by: str, created_by_id: str = "", tambahan: Optional[Dict[str, Any]] = None,
+                             sumber_harga: str = "input") -> Dict[str, Any]:
+    """Buat PR (draft/pending). Approval dievaluasi dari total_est (matriks). `sumber_harga` = asal `est_price` yang terisi
+    ("input" = diketik pembuatnya, tetap terbaca olehnya; pemanggil yang menghitungnya menyebut asalnya). `tambahan` = kolom pemanggil yang harus ada sejak
     PR lahir (mis. barang pesanan khususnya), supaya proses yang mati sesudahnya tidak meninggalkan PR tanpa pemilik."""
     entity_id = payload.entity_id or DEFAULT_ENTITY_ID
     warehouse_id = payload.warehouse_id or ""
@@ -159,7 +192,8 @@ async def create_requisition(payload, created_by: str, created_by_id: str = "", 
         warehouse_id, site_id, site_name = dest["warehouse"]["id"], dest["site_id"], dest["site_name"]
 
     items, total = await _enrich_items(payload.items, entity_id, od_id=(getattr(payload, "source_ref_id", "") or "")
-                                       if getattr(payload, "source", "") == "special_order" else "")
+                                       if getattr(payload, "source", "") == "special_order" else "",
+                                       pemasok_id=getattr(payload, "preferred_supplier_id", "") or "", sumber_harga=sumber_harga)
     if not items:
         raise ValueError("Minimal satu item kebutuhan")
     # P05 DEC-07 — jalur restock per artikel (supplier/makloon/keduanya) divalidasi server.
