@@ -38,8 +38,8 @@ Status: **selesai dengan catatan** (menunggu tinjauan). Dasar `cd59aec9`, cabang
   200: lot 120 dilewati, lot 280 langsung mengisi penuh. Potong sampel di HP, tutup sisa, dan putaway lulus.
 - **Server dimatikan tepat sebelum dan sesudah pesanannya tersimpan:** dulu terkunci selamanya, roll memegang 300 dan pesanan mencatat 180 → sesudah menyala
   lagi 120/100/80, masing-masing sekali; roll = saldo = mutasi = pesanan.
-- Uji acak di MongoDB asli (pesan, PO, tiba, QC, batal, ubah, tutup PO bersamaan; putaran 5 ditambah tahan, WIP, tahan roll, retur, lepas tahanan): 290 putaran
-  (168 di putaran 5), 0 temuan: janji ≤ barang, pemilik janji mendapat haknya, tampil = tersimpan, yang berkurang ada kabarnya.
+- Uji acak di MongoDB asli (pesan, PO, tiba, QC, batal, ubah, tutup PO bersamaan; putaran 5 ditambah tahan, WIP, tahan roll, retur, lepas tahanan): 304 putaran
+  (182 di putaran 5), 0 temuan: janji ≤ barang, pemilik janji mendapat haknya, tampil = tersimpan, yang berkurang ada kabarnya.
 - Kecepatan: checkout 1 barang 11–12 → 4–5 detik pada 2.000 pesanan menunggu, di mesin yang sangat sibuk. **Target ≤ 2 detik belum terbukti**; dilanjutkan G5-D.
 - Putaran 5: uji server 1.291 dari 1.292 lulus (21 baru di `test_GB_G5-B_pintu.py`); satu merah, `test_GRG2_U10_izin_pt`, masih menuntut aturan sebelum orang gudang
   bekerja lintas PT (G3-A), di luar berkas unit ini. Uji layar 58 lulus; layar tahan dan kirim retur dilihat di peramban 1366 px. Putaran 1–4: 1.477 dan 77.
