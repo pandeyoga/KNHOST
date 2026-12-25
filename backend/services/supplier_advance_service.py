@@ -355,10 +355,12 @@ async def sisa_pemasok(entity_id: str, supplier_id: str, *, kecuali_kasus: str =
     `kecuali_kasus` = kasus yang sedang diperiksa. `suppliers.advance_balance` (semua PT) tidak dipakai.
     G5-B — juga dikurangi pemakaian yang sudah dipesan tetapi belum terjurnal (potongan kontrabon yang belum dibayar,
     potongan bayar tagihan/faktur makloon yang sedang berjalan) dan jaminan UMP yang masih bersisa (jaminan tidak
-    dikembalikan lewat kasus): pengembalian tidak boleh memakai uang muka yang sudah dijanjikan ke dokumen lain."""
-    gerak, _tertunda, _nama = await _baca(entity_id, pt_luas=False)
-    sen = sum(TANDA[g["kolom"]] * g["sen"] for g in gerak if g["supplier_id"] == supplier_id)
-    sen -= await _dipesan_belum_terjurnal(entity_id, supplier_id, USAHA)
+    dikembalikan lewat kasus): pengembalian tidak boleh memakai uang muka yang sudah dijanjikan ke dokumen lain.
+
+    P1-F (R1-9) — janji dan niat dibaca SEBELUM buku pembantunya. Dibaca sesudahnya, potongan yang jurnalnya terbit di
+    antara dua bacaan tidak terhitung di mana pun, dan uang muka yang sama keluar dua kali. Urutan ini paling buruk
+    menghitungnya dua kali: ditolak, lalu berhasil saat diulang."""
+    sen = -await _dipesan_belum_terjurnal(entity_id, supplier_id, USAHA)
     async for c in db.finance_cases.find({"entity_id": entity_id, "id": {"$ne": kecuali_kasus or "__tanpa__"},
                                           "resolution_intent.status": "pending",
                                           "resolution_intent.action": AKSI_REFUND},
@@ -374,7 +376,8 @@ async def sisa_pemasok(entity_id: str, supplier_id: str, *, kecuali_kasus: str =
                                                   "status": {"$ne": "void"}}, {"_id": 0, "id": 1}):
                 sudah += to_cents(t.get("amount"))   # sudah terhitung di buku pembantu (`refund_kasus`)
         sen -= max(0, to_cents(p.get("amount")) - sudah)
-    return from_cents(sen)
+    gerak, _tertunda, _nama = await _baca(entity_id, pt_luas=False)
+    return from_cents(sen + sum(TANDA[g["kolom"]] * g["sen"] for g in gerak if g["supplier_id"] == supplier_id))
 
 
 async def pesan_lebih_sisa(entity_id: str, supplier: Dict[str, Any], nominal: float, sisa: float) -> str:

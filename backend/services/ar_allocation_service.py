@@ -28,7 +28,8 @@ Fungsi pendamping:
 """
 import hashlib
 import logging
-from typing import Any, Dict, List, Optional
+import re
+from typing import Any, Dict, Iterable, List, Optional
 
 from fastapi import HTTPException
 from pymongo import ReturnDocument
@@ -442,27 +443,31 @@ async def _balik_di(oid: str, source_id: str, tgl: str, actor: Any, reason: str)
             "outstanding_after": round(order_grand_total(fresh) - order_paid(fresh), 2)}
 
 
-async def remove_unborn(source_id: str) -> List[str]:
+async def remove_unborn(source_id: str, id_baris: Optional[Iterable[str]] = None) -> List[str]:
     """Kompensasi dokumen sumber yang GAGAL LAHIR (tidak pernah sah, mis. kwitansi yang efeknya terhenti sebelum
     tuntas): semua barisnya dicabut dari pesanan dengan tulis-ulang bersyarat (larik belum berubah sejak dibaca).
-    → id pesanan yang disentuh. Untuk dokumen yang SAH gunakan `reverse`."""
+    → id pesanan yang disentuh. Untuk dokumen yang SAH gunakan `reverse`. P1-F — `id_baris` = hanya baris ber-id ini
+    (satu penyelesaian kasus yang ditolak; penyelesaian kasus yang sama sebelumnya tidak ikut tercabut)."""
     touched: List[str] = []
     if not source_id:
         return touched
-    ids = [d["id"] async for d in db.sales_orders.find({"payments.receipt_id": source_id}, {"_id": 0, "id": 1})]
+    hanya = None if id_baris is None else set(id_baris)
+    flt: Dict[str, Any] = {"payments.receipt_id": source_id, **({"payments.id": {"$in": sorted(hanya)}} if hanya is not None else {})}
+    ids = [d["id"] async for d in db.sales_orders.find(flt, {"_id": 0, "id": 1})]
     async with kunci_pesanan(ids, "batalkan uang masuk"):   # G6-B
         for oid in ids:
-            if await _cabut_di(oid, source_id):
+            if await _cabut_di(oid, source_id, hanya):
                 touched.append(oid)
     return touched
 
 
-async def _cabut_di(oid: str, source_id: str) -> bool:
+async def _cabut_di(oid: str, source_id: str, hanya: Optional[set] = None) -> bool:
     """Baris `source_id` di SATU pesanan dicabut (dipanggil `remove_unborn` sambil memegang kunci pesanannya)."""
     o = await db.sales_orders.find_one({"id": oid}, {"_id": 0}) or {}
     kena = False
     for _coba in range(10):
-        payments = [p for p in (o.get("payments") or []) if p.get("receipt_id") != source_id]
+        payments = [p for p in (o.get("payments") or [])
+                    if p.get("receipt_id") != source_id or (hanya is not None and p.get("id") not in hanya)]
         paid = round(sum(float(p.get("amount", 0) or 0) for p in payments), 2)
         res = await db.sales_orders.update_one(
             {"id": o["id"], "payments": o.get("payments") or []},
