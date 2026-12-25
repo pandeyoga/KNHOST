@@ -570,14 +570,17 @@ async def rework_lot(lot_id: str, *, process_type: str, roll_ids: Optional[List[
 
 
 async def set_status(lot_id: str, status: str, reason: str = "",
-                     actor: str = "System", *, ulang: int = 0) -> Dict[str, Any]:
-    """Putusan status lot: dari status yang tadi dibaca, yang kalah mendapat 409. `ulang` = dibaca dan dicoba lagi sekian kali, untuk
-    langkah akhir proses yang sudah berjalan (rework: roll-nya sudah pindah, jadi statusnya harus tercatat)."""
+                     actor: str = "System", *, ulang: int = 0, dari: str = "") -> Dict[str, Any]:
+    """Putusan status lot: dari status yang tadi dibaca (`dari` = yang terlihat di layar), yang kalah mendapat 409.
+    `ulang` = dibaca dan dicoba lagi sekian kali, untuk langkah akhir proses yang sudah berjalan (rework: roll-nya sudah pindah, jadi
+    statusnya harus tercatat)."""
     lot = await get_lot(lot_id)
     st = (status or "").strip()
     if not dr.is_valid("lot_status", st):
         raise LotError(f"Status lot '{st}' tidak dikenal. Pilihan: "
                        f"{', '.join(dr.values_of('lot_status'))}")
+    if dari and dari != lot.get("lot_status"):
+        await atomic_claim.tolak_kalah(COLL, lot["id"], field="lot_status")
     entry = sh.entry(st, user=actor, status_before=lot.get("lot_status", ""),
                      reason=reason or "")
     res = await db[COLL].update_one({"id": lot["id"], "lot_status": lot.get("lot_status")},

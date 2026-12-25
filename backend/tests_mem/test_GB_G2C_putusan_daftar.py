@@ -272,6 +272,8 @@ async def test_status_lot_dari_yang_dibaca(db, aplikasi, sela):
         await ls.set_status("lot1", "rework", "uji", "Uji")
     assert e.value.status_code == 409 and (await db.inventory_lots.find_one({"id": "lot1"}))["lot_status"] == "hold"
     sela("inventory_lots", "lot2", {"$set": {"lot_status": "hold"}})
+    with pytest.raises(HTTPException):   # layar masih menampilkan status lama
+        await ls.set_status("lot1", "rework", "uji", "Uji", dari="available")
     d = await ls.set_status("lot2", "rework", "uji", "Uji", ulang=2)   # langkah akhir rework: dicatat atas keadaan terbaru
     assert d["lot_status"] == "rework" and d["status_history"][-1]["status_before"] == "hold"
 
@@ -287,6 +289,9 @@ async def test_jadwal_unggahan_digeser_dari_yang_terlihat(klien, db, kepala_admi
     r = await klien.post("/api/marketing/posts/p2/reschedule", json={"publish_at": "2027-01-06T09:00"}, headers=kepala_admin)
     d = await db.mkt_posts.find_one({"id": "p2"})
     assert r.status_code == 409 and d["publish_at"] == "2027-02-01T10:00" and not d["history"], r.text
+    r = await klien.post("/api/marketing/posts/p2/reschedule", headers=kepala_admin,
+                         json={"publish_at": "2027-01-06T09:00", "dari": "2027-01-05T09:00"})   # layar masih menampilkan jadwal lama
+    assert r.status_code == 409 and "2027-02-01 10:00" in _pesan(r), r.text
 
 
 async def test_unggahan_yang_sudah_tayang_tidak_berubah_isi(klien, db, kepala_admin, sela):

@@ -264,7 +264,7 @@ async def set_lot_status(lot_id: str, payload: LotStatusIn,
     await _guard_lot(request, lot_id)
     try:
         lot = await ls.set_status(lot_id, payload.status, payload.reason,
-                                 actor.get("name", "Admin"))
+                                 actor.get("name", "Admin"), dari=payload.dari)
     except ls.LotError as exc:
         raise _err(exc) from exc
     await audit(actor.get("name", ""), "lot_status_changed", "inventory_lot", lot_id,
