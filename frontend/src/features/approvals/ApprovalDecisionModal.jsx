@@ -61,7 +61,8 @@ async function submitDecision(it, decision, notes, extra) {
     return axios.post(`${API}/sales-orders/${it.orderId}/approvals/${it.id}/decide`,
       { decision, notes });
   if (k === "po")
-    return axios.post(`${API}/purchase-orders/${it.id}/${decision === "approve" ? "approve" : "reject"}`);
+    return decision === "approve" ? axios.post(`${API}/purchase-orders/${it.id}/approve`)
+      : axios.post(`${API}/purchase-orders/${it.id}/reject`, { reason: notes }).then((r) => ({ ...r, kabar: r.data?.pesan }));   // G1-H — alasannya tercatat di PO
   if (k === "cycle") {
     if (decision !== "approve") return axios.post(`${API}/cycle-count/sessions/${it.id}/${decision}`, { reason: notes });
     const data = await setujuiOpname(it.id, notes || "Disetujui sesuai hasil cycle count");

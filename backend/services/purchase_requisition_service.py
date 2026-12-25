@@ -286,8 +286,9 @@ async def update_line_qty(pr_id: str, line_no: int, quantity: float, reason: str
     if not pr:
         raise ValueError("PR tidak ditemukan")
     if pr.get("status") not in QTY_EDITABLE_STATUSES:
-        raise ValueError(f"PR berstatus '{pr.get('status')}' tidak bisa diubah qty-nya "
-                         "(hanya draf / menunggu ACC / disetujui sebelum realisasi penuh).")
+        from doc_status_registry import label
+        raise ValueError(f"{pr.get('number')} {label('purchase_requisition', pr.get('status'), pr).lower()}, jadi jumlahnya tidak bisa diubah "
+                         "(hanya draf, menunggu persetujuan, atau disetujui sebelum realisasi penuh).")
     if not (reason or "").strip():
         raise ValueError("Alasan perubahan qty wajib diisi.")
     ensure_line_shape(pr)
@@ -392,18 +393,20 @@ async def _pindah_status(pr: Dict[str, Any], patch: Dict[str, Any], *, putusan: 
         raise ValueError(f"PR {pr['number']} baru saja diubah orang lain. Muat ulang lalu coba lagi.")
 
 
+def _sudah(pr: Dict[str, Any]) -> str:
+    from doc_status_registry import label
+    return f"{pr['number']} sudah {label('purchase_requisition', pr['status'], pr).lower()}. Muat ulang untuk melihat keadaannya."
+
+
 async def approve_requisition(pr_id: str, actor: Dict[str, Any], notes: str = "") -> Dict[str, Any]:
     pr = await db.purchase_requisitions.find_one({"id": pr_id}, {"_id": 0})
     if not pr:
         raise ValueError("PR tidak ditemukan")
     if pr["status"] not in pr_persetujuan.MENUNGGU:
-        raise ValueError(f"PR {pr['number']} sudah {pr['status']}")
+        raise ValueError(_sudah(pr))
     await _assert_policy(pr, actor, "approve")
     now, oleh = now_iso(), actor.get("name", "Admin")
-    chain, kini, sisa = await pr_persetujuan.giliran(pr, actor)
-    for x in [kini] if sisa else chain:   # jenjang terakhir (atau Admin): semua yang tersisa
-        if x.get("status") != "approved":
-            x.update({"status": "approved", "approved_by": oleh, "approved_by_id": actor.get("id", ""), "approved_at": now})
+    chain, kini, sisa = await pr_persetujuan.tandatangani(pr, actor)
     if sisa:   # G1-H — dulu PR langsung disetujui sesudah jenjang pertama
         berikut = sisa[0]
         nama = [x.get("label") or f"Jenjang {x['level']}" for x in (kini, berikut)]
@@ -429,7 +432,7 @@ async def reject_requisition(pr_id: str, actor: Dict[str, Any], reason: str = ""
     if not pr:
         raise ValueError("PR tidak ditemukan")
     if pr["status"] not in pr_persetujuan.MENUNGGU:
-        raise ValueError(f"PR {pr['number']} sudah {pr['status']}")
+        raise ValueError(_sudah(pr))
     await _assert_policy(pr, actor, "reject")   # KP-T4 — Aturan Persetujuan
     now = now_iso()
     await _pindah_status(pr, {
@@ -450,7 +453,7 @@ async def cancel_requisition(pr_id: str, reason: str = "", actor_name: str = "")
     if not pr:
         raise ValueError("PR tidak ditemukan")
     if pr["status"] in PR_TERMINAL:
-        raise ValueError(f"PR {pr['number']} sudah {pr['status']}")
+        raise ValueError(_sudah(pr))
     now = now_iso()
     patch: Dict[str, Any] = {"status": "cancelled", "updated_at": now}
     if reason or actor_name:
