@@ -4,8 +4,9 @@ Pemeriksa mandiri: **yang ditanggung pelanggan = Σ (roll yang dipegangnya × ha
 cukup: pesanan pengganti yang memakai harga sebelum koreksi lolos dari semua pemeriksa buku. Harga berlaku dihitung ulang
 di sini dari dokumen perubahan nota, tidak memakai fungsi aplikasinya.
 
-Koreksi harga hanya diacak SEBELUM retur pertama (koreksi sesudah retur = urusan unit koreksi pesanan). Rangkaian yang sama
-di MongoDB asli, termasuk pengirimannya, dijalankan peninjau dengan skrip di luar repo.
+Koreksi harga diacak di mana saja: sebelum retur, di antara retur dan pesanan penggantinya, dan sesudahnya. Roll yang uang
+returnya sudah dihitung tidak ikut dikoreksi (`koreksi_sesudah_retur.py`), roll yang returnya batal menyusul dikoreksi, dan
+penggantinya memakai harga yang tidak pernah menimbulkan tagihan (`return_replacement_service.obligation`).
 """
 import random
 from typing import Any, Dict, List
@@ -13,7 +14,7 @@ from typing import Any, Dict, List
 import pytest
 
 from pembantu_g6c import Alur, akun
-from pembantu_rqc import HARGA, KSC, balik, dunia_rqc, larik_bertapis, nyalakan_qc2, uid
+from pembantu_rqc import HARGA, KSC, balik, dunia_rqc, larik_bertapis, nyalakan_qc2, proses_uang, uid
 
 KEMBALI = ("refund", "store_credit", "exchange")
 PANJANG, PPN = 40.0, 1.11
@@ -55,12 +56,16 @@ class Toko(Alur):
         self.retur_ids: List[str] = []
         self.ganti: List[str] = []
         if harga != HARGA:
-            r = await self.kirim(f"/api/sales-orders/{self.so['id']}/changes", {
-                "lines": [{"product_id": self.dunia["produk"], "price": harga}], "note": "uji koreksi harga"})
-            if r.json().get("status") == "pending_approval":
-                r = await self.kirim(f"/api/amendments/{r.json()['id']}/decision", {"action": "approve", "note": "uji"})
+            r = await self.koreksi(harga)
             assert r.status_code == 200, r.text
         return self
+
+    async def koreksi(self, harga: float):
+        r = await self.kirim(f"/api/sales-orders/{self.so['id']}/changes", {
+            "lines": [{"product_id": self.dunia["produk"], "price": harga}], "note": "uji koreksi harga"})
+        if r.json().get("status") == "pending_approval":
+            r = await self.kirim(f"/api/amendments/{r.json()['id']}/decision", {"action": "approve", "note": "uji"})
+        return r
 
     async def kirim(self, url: str, isi: Dict[str, Any]):
         r = await self.klien.post(url, headers=self.h, json=isi)
@@ -114,6 +119,9 @@ class Toko(Alur):
         if sisa:
             self.retur_ids.append(await self.retur(g.choice(KEMBALI), sisa[0]))
 
+    async def k(self, g):
+        await self.koreksi(g.choice((HARGA, 45_000, 41_250, 53_500, 60_000)))
+
     async def rb(self, g):
         if self.retur_ids:
             await balik(self.klien, self.h, g.choice(self.retur_ids))
@@ -156,10 +164,45 @@ async def test_G6C4_urutan_acak_dinilai_dari_barang_yang_dipegang(klien, kepala_
     t = await Toko(klien, kepala_admin, h_sales, db, dunia).mulai(g.choice((0.2, 0.45, 0.7, 0.95, 1.0)), g.choice((HARGA, HARGA, 45_000, 41_250)))
     assert not await t.periksa(), "sebelum langkah pertama"
     jejak: List[str] = []
-    for langkah in ["r"] + [g.choice(("b", "r", "r", "rb", "pg", "pg", "pb", "sc", "sb", "bb")) for _ in range(8)]:
+    for langkah in ["r"] + [g.choice(("b", "r", "r", "rb", "pg", "pg", "pb", "sc", "sb", "bb", "k", "k")) for _ in range(8)]:
         await getattr(t, langkah)(g)
         jejak.append(langkah)
         salah = await t.periksa()
         assert not salah, f"benih {benih}, sesudah {' '.join(jejak)}: {salah}"
     r = await t.kirim(f"/api/sales-orders/{t.so['id']}/close-remaining", {"reason": "uji tutup sisa"})
     assert not await t.periksa(), f"benih {benih}, tutup sisa ({r.status_code}) sesudah {' '.join(jejak)}: {await t.periksa()}"
+
+
+#: langkah sesudah pesanan lunas 4 roll terkirim: angka = koreksi ke harga itu, `r` = retur satu roll ditukar barang, `pg` = pesanan
+#: penggantinya, `pb` = penggantinya dibatalkan, `rb` = returnya dibalik, `ru` = retur itu diproses lagi.
+#: → (harga pengganti yang berlaku, roll yang dipegang toko)
+URUTAN = [
+    ("45000 r pg", 45_000, 3), ("60000 r pg", 60_000, 3),                       # koreksi lalu tukar: harga baru di keduanya
+    ("r 45000 pg", 45_000, 3), ("r 60000 pg", HARGA, 3),                        # sebaliknya: turun ikut turun, naik tidak menagih
+    ("r pg 45000", HARGA, 3), ("r pg 60000", HARGA, 3),                         # penggantinya sudah lahir: harganya tidak berubah
+    ("r 45000 pg pb rb", None, 4), ("r 60000 pg pb rb", None, 4),               # retur batal: rollnya menyusul dikoreksi
+    ("r 60000 pg pb rb ru pg", 60_000, 3), ("r 45000 pg pb 41250 pg", 41_250, 3)]
+
+
+@pytest.mark.parametrize("langkah,harga_ganti,di_toko", URUTAN)
+async def test_G6C4_koreksi_harga_dan_tukar_barang(klien, kepala_admin, h_sales, db, dunia, langkah, harga_ganti, di_toko):
+    g = random.Random(1)
+    t = await Toko(klien, kepala_admin, h_sales, db, dunia).mulai(1.0, HARGA)
+    for x in langkah.split():
+        if x.isdigit():
+            r = await t.koreksi(float(x))
+            assert r.status_code == 200, r.text
+        elif x == "r":
+            roll = (await t.di_toko())[0]
+            t.retur_ids.append(await t.retur("exchange", {v["id"]: k for k, v in t.so["rolls"].items()}[roll]))
+        elif x == "ru":
+            r = await proses_uang(klien, kepala_admin, t.retur_ids[0], {roll: "exchange"})
+            assert r.status_code == 200, r.text
+        else:
+            await getattr(t, x)(g)
+        assert not await t.periksa(), f"sesudah {x}: {await t.periksa()}"
+    assert len(await t.di_toko()) == di_toko
+    hidup = await db.sales_orders.find({"id": {"$in": t.ganti}, "status": {"$ne": "cancelled"}}, {"_id": 0}).to_list(5)
+    assert [o["items"][0]["price"] for o in hidup] == ([harga_ganti] if harga_ganti else []), hidup
+    assert all(o["payment_status"] == "paid" for o in hidup)
+    assert await db.credit_notes.count_documents({"order_id": t.so["id"], "koreksi_susulan": "pending", "status": "void"}) == 0
