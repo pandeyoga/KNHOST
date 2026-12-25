@@ -17,6 +17,7 @@ import { notifySuccess } from "../../../utils/feedback";
 import { formatQty } from "../../../utils/formatters";
 import DocumentActionsBar from "../../documents/DocumentActionsBar";
 import { LIVE_TOPICS_WMS } from "../../wms/liveWmsTopics";
+import RollDitolak, { TandaDitolak, dariDaftar } from "../../wms/RollDitolak";
 import KotakPindai from "../pindai/KotakPindai";
 import usePindai, { samaKode } from "../pindai/usePindai";
 import { ChipSaring, Keadaan, Kemajuan, Rinci, Subhalaman, TombolBawah, useMuat } from "./bagian";
@@ -79,6 +80,7 @@ export default function Ambil({ task, user, kodeAwal, onTutup, onBerubah, onMuat
       </div>
       {!bisa && <p className="notice-bar" data-testid={`mw-outbound-escalated-${task.id}`}>Menunggu keputusan Admin Gudang. Barang ini belum bisa diambil.</p>}
       <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="hp-ambil-galat" />
+      <RollDitolak hp rolls={dariDaftar(rolls)} orderId={task.order_id} onBerubah={() => { daftar.muat({ quiet: true }); onBerubah?.(); }} testId="hp-ambil-ditolak" />
       {potong.length > 0 && (
         <div className="notice-bar warning space-y-2" data-testid="hp-ambil-potong">
           <p className="flex items-start gap-2"><Scissors size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
@@ -90,13 +92,14 @@ export default function Ambil({ task, user, kodeAwal, onTutup, onBerubah, onMuat
           { key: "belum", label: "Belum diambil", n: rolls.length - nSudah }, { key: "sudah", label: "Sudah", n: nSudah }]} />
         <div className="m-card px-3" data-testid="hp-ambil-rolls">
           {tampil.length === 0 && <EmptyState compact title={bagian === "belum" ? "Semua roll sudah diambil." : "Belum ada yang diambil."} testId="hp-ambil-kosong" />}
-          {tampil.map((r) => { const s = tanda(r); return (
-            <button key={r.id} type="button" className="m-list-row m-press min-h-touch w-full text-left" disabled={!bisa || s !== "belum"} onClick={() => pindai.terima(r.roll_no)}
+          {tampil.map((r) => { const s = tanda(r); const tahan = r.ditolak && !r.ditolak.izin; return (
+            <button key={r.id} type="button" className="m-list-row m-press min-h-touch w-full text-left" disabled={!bisa || s !== "belum" || Boolean(tahan)} onClick={() => pindai.terima(r.roll_no)}
               data-testid={`hp-ambil-roll-${r.roll_no}`} data-tanda={s}>
               {s === "sudah" ? <CheckCircle2 size={24} className="shrink-0 text-kn-success-text" aria-hidden="true" /> : s === "antre" ? <CloudUpload size={24} className="shrink-0 text-kn-warning-text" aria-hidden="true" />
                 : <Circle size={24} className="shrink-0 text-kn-text-2" aria-hidden="true" />}
               <span className="min-w-0 flex-1"><span className="block kn-hp-info font-semibold">{r.roll_no}</span>
-                <span className="block kn-hp-support">{[(r.bin_code || r.location_code) ? `rak ${r.bin_code || r.location_code}` : "belum punya rak", r.lot && `lot ${r.lot}`, s === "antre" && "belum terkirim"].filter(Boolean).join(" · ")}</span></span>
+                <span className="block kn-hp-support">{[(r.bin_code || r.location_code) ? `rak ${r.bin_code || r.location_code}` : "belum punya rak", r.lot && `lot ${r.lot}`, s === "antre" && "belum terkirim"].filter(Boolean).join(" · ")}</span>
+                <TandaDitolak ditolak={r.ditolak} testId={`hp-ambil-tanda-${r.roll_no}`} /></span>
               <span className="shrink-0 tabular-nums kn-hp-info">{formatQty(r.length_remaining)} {r.unit || satuan}</span>
             </button>); })}
         </div>
