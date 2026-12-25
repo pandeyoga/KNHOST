@@ -19,6 +19,11 @@ SEKARANG semua perubahan status roll lewat `transition()`:
   dibangun ulang lewat `roll_service.rebuild_balance` (pola yang ada). Pemanggil yang sudah membangun ulang segmen
   sendiri dalam satu putaran (banyak roll) memberi `rebuild=False` supaya tidak dobel.
 
+TAHANAN (G3-C putaran 4). Perpindahan ke `available` mendarat di `blocked` untuk roll yang masih punya tahanan
+(`roll_hold_service.aktif`: MD Quality, QC, periksa acak, gudang, aturan gudang tujuan), dari jalur mana pun, dalam tulisan
+CAS yang sama; roll kembali tersedia sendiri begitu tahanan terakhirnya dilepas pemiliknya. Kolom lain dari pemanggil
+(`extra_set`, `unset`, `push`, `pipeline`) tetap ditulis, dan rollnya tetap terhitung sebagai "ditulis".
+
 Kelahiran roll (insert) bukan transisi; status lahir wajib anggota `STATUSES` (`assert_known`).
 Penjaga: `scripts/guardrails/verify_roll_status_writer.py` (INV-ROLL-02, ratchet — penulis di luar modul ini hanya
 boleh berkurang).
@@ -68,6 +73,7 @@ _COUNTABLE = ("available", "reserved", "committed", "picked", "packed", "hold", 
               "damaged")
 
 #: DAFTAR-IZIN `dari → {ke}`. Pemilik/pemicu tiap baris tertulis di laporan FIX-10 §tabel transisi roll.
+#: Yang diminta pemanggil `available` bisa mendarat di `blocked` bila rollnya masih ditahan (lihat TAHANAN di atas).
 ROLL_TRANSITIONS: Dict[str, Tuple[str, ...]] = {
     # pindai label / hitung GRN → posting penerimaan (QC aktif → karantina; QC mati → tersedia)
     "receiving": ("quarantine", "available"),
@@ -111,6 +117,7 @@ ROLL_TRANSITIONS: Dict[str, Tuple[str, ...]] = {
     "in_transit_intercompany": (),
 }
 HISTORY_MAX = 30
+ULANG_TAHANAN = 5
 SEGMENT_FIELDS = ("product_id", "warehouse_id", "owner_entity_id")
 
 
@@ -216,13 +223,56 @@ async def rebuild_segments(segs: Iterable[Tuple[str, str, str]]) -> int:
     return n
 
 
+def _update(to: str, extra: Dict[str, Any], entry: Optional[Dict[str, Any]], unset: Optional[Iterable[str]],
+            push: Optional[Dict[str, Any]], pipeline: Optional[List[Dict[str, Any]]]) -> Any:
+    now = now_iso()
+    if pipeline is not None:
+        stage: Dict[str, Any] = {**{k: _literal(v) for k, v in extra.items()}, "status": _literal(to), "updated_at": _literal(now)}
+        if entry:
+            stage["status_history"] = {"$slice": [{"$concatArrays": [
+                {"$ifNull": ["$status_history", []]}, [_literal(entry)]]}, -HISTORY_MAX]}
+        return [{"$set": stage}] + list(pipeline)
+    upd: Dict[str, Any] = {"$set": {**extra, "status": to, "updated_at": now}}
+    pushes = dict(push or {})
+    if entry:
+        pushes["status_history"] = {"$each": [entry], "$slice": -HISTORY_MAX}
+    if pushes:
+        upd["$push"] = pushes
+    buang = [k for k in (unset or []) if k not in extra]
+    if buang:
+        upd["$unset"] = {k: "" for k in buang}
+    return upd
+
+
+async def _pendaratan(sel: Dict[str, Any], frm: str, to: str, dihitung: bool) -> List[Tuple[Dict[str, Any], str, Dict[str, Any]]]:
+    """`[(saringan tulis, status akhir, kolom tambahan)]`. Menuju `available`: roll bertahanan ditulis `blocked` satu per satu
+    (CAS atas `tahanan_rev`), sisanya `available` dengan syarat memang tidak bertahanan saat ditulis."""
+    flt = {**sel, "status": frm}
+    if to != "available" or frm == to or dihitung:
+        return [(flt, to, {})]
+    from services import roll_hold_service as rh
+    tertahan = {} if frm == rh.HOLD_STATUS else {"$or": rh.ADA_TAHANAN}   # `blocked` lama belum tentu punya catatan pemilik
+    out: List[Tuple[Dict[str, Any], str, Dict[str, Any]]] = []
+    async for r in db.inventory_rolls.find({"$and": [flt, tertahan]} if tertahan else flt, rh.KOLOM_BACA):
+        if r.get("earmarked_for") or not rh.aktif(r):
+            continue
+        kolom, rev = rh.kolom_tetap_ditahan(r)
+        out.append(({"$and": [flt], "id": r["id"], "status": frm, **rev}, rh.HOLD_STATUS, kolom))
+    # sisih untuk pelanggan (`earmarked_for`) memang tetap `available`; tahanan MD Quality-nya dibaca predikat stok
+    bebas = {"$or": [{"$nor": rh.ADA_TAHANAN}, {"earmarked_for": {"$nin": [None, ""]}}]}
+    if frm == rh.HOLD_STATUS:
+        bebas = {"id": {"$nin": [o[0]["id"] for o in out]}}
+    return out + [({**flt, "$and": [*(flt.get("$and") or []), bebas]}, to, {})]
+
+
 async def transition(roll_ids: Union[str, Iterable[str], None], to: str, *, from_: Union[str, Iterable[str]],
                      reason: str, actor: str = "", action: str = "",
                      ref: Optional[Union[Dict[str, Any], str]] = None,
                      extra_set: Optional[Dict[str, Any]] = None, extra_filter: Optional[Dict[str, Any]] = None,
                      unset: Optional[Iterable[str]] = None, push: Optional[Dict[str, Any]] = None,
                      pipeline: Optional[List[Dict[str, Any]]] = None, rebuild: bool = True,
-                     return_doc: bool = False, projection: Optional[Dict[str, Any]] = None):
+                     return_doc: bool = False, projection: Optional[Dict[str, Any]] = None,
+                     tahanan_dihitung: bool = False):
     """Ubah status roll `from_ → to` lewat CAS + jejak + saldo.
 
     * `roll_ids`: satu id, daftar id, atau None (pilih lewat `extra_filter`, mis. `{"reserved_ref.id": so}`).
@@ -231,6 +281,7 @@ async def transition(roll_ids: Union[str, Iterable[str], None], to: str, *, from
       (tulisan berbentuk pipeline; `unset`/`push` tidak boleh bersama `pipeline`).
     * `return_doc=True` (wajib satu id): dokumen sesudah tulis atau None bila CAS kalah.
       Selain itu: jumlah roll yang LOLOS CAS dan ditulis.
+    * `tahanan_dihitung`: hanya untuk `roll_hold_service` (statusnya sudah dihitung dari tahanan di tulisan yang sama).
     * `rebuild`: bangun ulang saldo segmen terdampak (sebelum & sesudah pindah gudang/PT). `False` bila pemanggil
       sudah membangun ulang segmen yang sama sesudahnya.
     """
@@ -247,41 +298,29 @@ async def transition(roll_ids: Union[str, Iterable[str], None], to: str, *, from
         return None if return_doc else 0
     extra = {k: v for k, v in (extra_set or {}).items() if k not in ("status", "status_history")}
     segs = await _segments(sel, froms, extra) if rebuild else set()
-    now = now_iso()
     total = 0
     doc = None
+    satu = isinstance(sel.get("id"), str)
     for f in froms:
-        flt = {**sel, "status": f}
-        entry = history_entry(to, f, reason=reason, actor=actor, action=action, ref=ref) if f != to else None
-        if pipeline is not None:
-            stage: Dict[str, Any] = {**{k: _literal(v) for k, v in extra.items()}, "status": _literal(to),
-                                     "updated_at": _literal(now)}
-            if entry:
-                stage["status_history"] = {"$slice": [{"$concatArrays": [
-                    {"$ifNull": ["$status_history", []]}, [_literal(entry)]]}, -HISTORY_MAX]}
-            upd: Any = [{"$set": stage}] + list(pipeline)
-        else:
-            upd = {"$set": {**extra, "status": to, "updated_at": now}}
-            pushes = dict(push or {})
-            if entry:
-                pushes["status_history"] = {"$each": [entry], "$slice": -HISTORY_MAX}
-            if pushes:
-                upd["$push"] = pushes
-            if unset:
-                upd["$unset"] = {k: "" for k in unset}
-        if return_doc:
-            doc = await db.inventory_rolls.find_one_and_update(
-                flt, upd, projection=projection or {"_id": 0}, return_document=ReturnDocument.AFTER)
-            if doc:
-                total = 1
+        for _ in range(ULANG_TAHANAN):   # tahanan yang dipasang/dilepas tepat di antara baca dan tulis → dibaca lagi
+            for flt, ke, kolom in await _pendaratan(sel, f, to, tahanan_dihitung):
+                sebab = reason if ke == to else f"{reason} (rollnya masih ditahan)"
+                entry = history_entry(ke, f, reason=sebab, actor=actor, action=action, ref=ref) if f != ke else None
+                upd = _update(ke, {**extra, **kolom}, entry, unset, push, pipeline)
+                if return_doc:
+                    doc = await db.inventory_rolls.find_one_and_update(
+                        flt, upd, projection=projection or {"_id": 0}, return_document=ReturnDocument.AFTER)
+                    total = 1 if doc else 0
+                elif isinstance(flt.get("id"), str):
+                    total += (await db.inventory_rolls.update_one(flt, upd)).matched_count
+                else:
+                    total += (await db.inventory_rolls.update_many(flt, upd)).matched_count
+                if total and satu:
+                    break
+            if to != "available" or f in ("available", "blocked") or tahanan_dihitung or (total and satu) \
+                    or not await db.inventory_rolls.count_documents({**sel, "status": f}, limit=1):
                 break
-            continue
-        if isinstance(sel.get("id"), str):
-            res = await db.inventory_rolls.update_one(flt, upd)
-        else:
-            res = await db.inventory_rolls.update_many(flt, upd)
-        total += res.matched_count
-        if total and isinstance(sel.get("id"), str):
+        if total and satu:
             break
     if rebuild and total:
         await rebuild_segments(segs)

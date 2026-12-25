@@ -42,6 +42,7 @@ from services.book_date import tanggal_buku
 from db import db
 from services import pintu_status
 from services import line_scope
+from services.roll_hold_service import QC4_HOLD_PREFIX, RANDOM_CHECK_HOLD_PREFIX
 from services.uom_service import lebar_cm
 from services import inspection_state as _ist   # FIX-10 — tabel transisi SPK (CAS + riwayat status)
 logger = logging.getLogger(__name__)
@@ -62,7 +63,6 @@ KIND_SALES_ORDER = "sales_order"
 # Trial 22 Okt 2026 (E9, keputusan pemilik) — SPK QC 4-point BERDIRI SENDIRI (dulu bagian dari SPK penerimaan): bisa
 # dibuat kapan saja (dari kedatangan, dari SPK MD Quality, atau roll stok); baris DITOLAK menahan roll.
 KIND_QC_4POINT = "qc_4point"
-QC4_HOLD_PREFIX = "QC 4-point GAGAL"
 #: Jenis yang hasil warna & handfeel-nya milik MD Quality (DEC-06, pemilik 2026-10-12).
 MD_QUALITY_KINDS: Tuple[str, ...] = ("po_receipt", "makloon_output")
 #: SPK yang memutus KARANTINA tugas penerimaannya (ber-`task_id`): penerimaan PO & hasil akhir makloon.
@@ -364,7 +364,28 @@ async def _save(doc: Dict[str, Any], event: str, label: str, actor: Dict[str, An
                                    aktor=actor, catatan=note)
     if not res.matched_count:
         raise InspectionError("Inspeksi ini baru saja ditutup/diubah orang lain. Muat ulang layar.")
-    return safe_doc(await db[COLL].find_one({"id": doc["id"]}, {"_id": 0}))
+    return await _ringkas(doc["id"])
+
+
+async def _set_baris(ins_id: str, action: str, line_id: str, isi: Dict[str, Any], riwayat: Optional[Dict[str, Any]] = None) -> int:
+    """Tulis kolom SATU baris SPK (`lines.$[l]`), tidak pernah seluruh `lines`: hasil baris lain yang masuk bersamaan tetap ada."""
+    res = await db[COLL].update_one(
+        _ist.cas_filter(ins_id, action),
+        {"$set": {**{f"lines.$[l].{k}": v for k, v in isi.items()}, "updated_at": now_iso()}, **({"$push": {"history": riwayat}} if riwayat else {})},
+        array_filters=[{"l.id": line_id}])
+    return res.matched_count
+
+
+async def _ringkas(ins_id: str) -> Dict[str, Any]:
+    """Hitung ulang ringkasan dari isi SPK yang terbaru → SPK sesudahnya. Ditulis hanya bila SPK-nya belum berubah lagi sejak
+    dibaca, supaya hitungan lama tidak menimpa hitungan orang lain."""
+    for _ in range(10):
+        doc = await db[COLL].find_one({"id": ins_id}, {"_id": 0})
+        ringkas = summarize(doc)
+        if ringkas == doc.get("summary") or (await db[COLL].update_one(
+                {"id": ins_id, "updated_at": doc.get("updated_at")}, {"$set": {"summary": ringkas}})).matched_count:
+            break
+    return safe_doc({**doc, "summary": ringkas})
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -1079,9 +1100,10 @@ async def inspect_line(ins_id: str, line_id: str, payload: Dict[str, Any], actor
         doc = await _load(ins_id)
         line = _line_of(doc, line_id)
         bagian = _bagian_isi(doc, payload)
-        lain = hb.belum_dilihat(line, bagian, payload.get("seen"), otomatis) if doc.get("status") in OPEN_STATUSES else {}
+        lain = hb.belum_dilihat(line, bagian, payload.get("seen")) if doc.get("status") in OPEN_STATUSES else {}
         if lain:
-            raise BarisBerubah(hb.kalimat_beda(line, lain, actor), hb.untuk_layar(line, lain, actor))
+            raise BarisBerubah(hb.kalimat_beda(line, lain, actor, versi_lama=payload.get("seen") is None and not otomatis),
+                               hb.untuk_layar(line, lain, actor))
         try:
             kolom, baru = await foto.simpan(line, bagian, payload.get("photos"), actor.get("name", ""))
         except foto.FotoTidakSah as exc:
@@ -1095,8 +1117,8 @@ async def inspect_line(ins_id: str, line_id: str, payload: Dict[str, Any], actor
 
 
 def _bagian_isi(doc: Dict[str, Any], payload: Dict[str, Any]) -> str:
-    """Bagian yang sungguh ditulis: SPK khusus warna selalu `md_quality`, SPK 4 poin selalu `qc`."""
-    return "md_quality" if doc.get("md_only") else "qc" if doc.get("kind") == KIND_QC_4POINT else str(payload.get("part") or "").strip().lower()
+    """Bagian yang sungguh ditulis: SPK khusus warna selalu `md_quality`, SPK 4 poin dan periksa acak selalu `qc`."""
+    return "md_quality" if doc.get("md_only") else "qc" if doc.get("kind") in (KIND_QC_4POINT, KIND_RANDOM_CHECK) else str(payload.get("part") or "").strip().lower()
 
 
 async def _isi_baris(ins_id: str, line_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
@@ -1117,7 +1139,7 @@ async def _isi_baris(ins_id: str, line_id: str, payload: Dict[str, Any], actor: 
             raise InspectionError("QC 4-point dikerjakan di SPK QC 4-point tersendiri — buat dari tombol "
                                   "'Buat SPK QC 4-point' di SPK ini.")
         part = "md_quality"
-    elif doc.get("kind") == KIND_QC_4POINT:
+    elif doc.get("kind") in (KIND_QC_4POINT, KIND_RANDOM_CHECK):
         part = "qc"
     # F-13 (uji pra-UAT 2026-10-21, keputusan owner Q-06b) — MD Quality (seperti QC) baru boleh mengisi SESUDAH SPK
     # ditugaskan; dulu bagian md_quality boleh diisi saat SPK masih draft (hasil tanpa penanggung jawab).
@@ -1157,7 +1179,8 @@ async def _isi_baris(ins_id: str, line_id: str, payload: Dict[str, Any], actor: 
         patch["decision"] = decision
     # Trial 22 Okt (F4) — catatan MD Quality & QC disimpan TERPISAH (dulu satu `remark` → catatan QC menimpa MD).
     remark = str(payload.get("remark") or "")
-    patch.update({k: remark for k in {"md_quality": ("md_remark",), "qc": ("qc_remark",)}.get(part, ("qc_remark", "md_remark", "remark"))})
+    # Isian gabungan punya satu catatan: milik QC, tidak disalin sebagai catatan MD Quality.
+    patch.update({"md_quality": {"md_remark": remark}, "qc": {"qc_remark": remark}}.get(part, {"qc_remark": remark, "md_remark": "", "remark": remark}))
     if part in ("", "qc"):
         # Trial 22 Okt (F5) — kolom kertas inspect: yard per grade (A/A1/B) & perbaikan (dicatat; grade roll tetap
         # dari aturan yang berlaku sampai pemilik memutuskan pecahan grade per yard).
@@ -1185,9 +1208,6 @@ async def _isi_baris(ins_id: str, line_id: str, payload: Dict[str, Any], actor: 
             inspection_id=doc.get("id", ""), inspection_number=doc.get("number", ""))
         patch.update({"hold": bool(result["hold"].get("held")), "hold_reason": result["hold"].get("reason", "")})
         warnings = list(result.get("qc_warnings") or [])
-        # FIX-2 (B3a SSOT-3, keputusan #2) — tahan MD Quality = status `blocked` (bukan hanya bendera).
-        from services import roll_hold_service as _rhs
-        await _rhs.sync_inspection_hold(line["roll_id"], actor)
     elif line.get("roll_id") and doc.get("kind") != KIND_RETURN_CUSTOMER:
         roll = await db.inventory_rolls.find_one({"id": line["roll_id"]}, {"_id": 0})
         if not roll:
@@ -1225,9 +1245,6 @@ async def _isi_baris(ins_id: str, line_id: str, payload: Dict[str, Any], actor: 
                 header=hdr, grade_input=str(payload.get("grade") or ""))
         except qc.GradeRequired as exc:   # Trial 22 Okt (F5) — grade wajib diisi petugas QC
             raise InspectionError(str(exc)) from exc
-        # FIX-2 (B3a SSOT-3, keputusan #2) — tahan warna/handfeel hasil 4-point = status `blocked`.
-        from services import roll_hold_service as _rhs
-        await _rhs.sync_inspection_hold(line["roll_id"], actor)
         # RINGKASAN, bukan sumber angka: disalin dari hasil pemanggilan di atas.
         patch.update({
             "points_snapshot": result.get("points"),
@@ -1240,9 +1257,9 @@ async def _isi_baris(ins_id: str, line_id: str, payload: Dict[str, Any], actor: 
             "grade_after": result.get("grade", ""),
             "gsm_actual": (result.get("roll") or {}).get("inspection", {}).get("gsm_actual"),
             "width_actual": (result.get("roll") or {}).get("inspection", {}).get("width_actual"),
-            "hold": bool((result.get("hold") or {}).get("held")),
-            "hold_reason": (result.get("hold") or {}).get("reason", ""),
         })
+        if part != "qc":   # tahanan warna dan handfeel milik bagian MD Quality; hasil cacat tidak menyentuhnya
+            patch.update({"hold": bool((result.get("hold") or {}).get("held")), "hold_reason": (result.get("hold") or {}).get("reason", "")})
         patch["stdrt"] = stdrt_points(result.get("points"), payload.get("inspect_length_yard"),
                                       patch.get("width_actual") or lebar_cm(line.get("width_standard")))
         warnings = list(result.get("qc_warnings") or [])
@@ -1297,12 +1314,10 @@ async def _isi_baris(ins_id: str, line_id: str, payload: Dict[str, Any], actor: 
         array_filters=[{"l.id": line_id}])
     if not res.matched_count:
         raise InspectionError("Inspeksi ini baru saja ditutup/diubah orang lain. Muat ulang layar.")
-    fresh = await db[COLL].find_one({"id": doc["id"]}, {"_id": 0})
-    await db[COLL].update_one({"id": doc["id"]}, {"$set": {"summary": summarize(fresh)}})
+    out = await _ringkas(doc["id"])
     if "qc2" in patch:   # RQC-T7 — tahap barang retur qc2 (`qc_done`) mengikuti baris SPK yang baru ditulis
         from services.return_qc2_flow import refresh_goods_stage
         await refresh_goods_stage(doc.get("ref_doc_id") or "")
-    out = safe_doc(await db[COLL].find_one({"id": doc["id"]}, {"_id": 0}))
     out["warnings"] = warnings
     return out
 
@@ -1481,15 +1496,8 @@ async def _release_quarantine(doc: Dict[str, Any], dec: str, note: str, actor: D
                 {"$set": {"md_quality_via_sampling": {"spk": doc.get("number", ""), "spk_id": doc.get("id", ""),
                                                       "checked": len(checked_ids), "total": len(ids),
                                                       "at": now_iso()}}})
-    # Trial 22 Okt (E9) — roll yang GAGAL di SPK QC 4-point saat masih karantina: lepas karantina → langsung DITAHAN.
-    from services import roll_hold_service as _rh
-    for r in await db.inventory_rolls.find({"id": {"$in": accepted}, "qc_hold_pending": {"$exists": True}},
-                                           {"_id": 0}).to_list(500):
-        try:
-            await _rh.hold_roll(r, (r.get("qc_hold_pending") or {}).get("reason") or QC4_HOLD_PREFIX, actor)
-            await db.inventory_rolls.update_one({"id": r["id"]}, {"$unset": {"qc_hold_pending": ""}})
-        except ValueError:
-            pass
+    # Trial 22 Okt (E9) — roll yang GAGAL di SPK QC 4-point saat masih karantina langsung DITAHAN begitu karantinanya dilepas:
+    # tahanannya sudah tercatat di roll, jadi `roll_state.transition` mendaratkannya di `blocked`.
     return {"task_id": task["id"], "accepted_qty": res.get("accepted_qty", 0.0), "rejected_qty": res.get("rejected_qty", 0.0),
             "reject_disposition": res.get("reject_disposition"), "purchase_return": res.get("purchase_return"),
             "task_status": res.get("task_status"), "rejected_roll_ids": sorted(rejected), "at": now_iso(),
@@ -1562,13 +1570,13 @@ async def finish(ins_id: str, decision: str, remark: str,
         await bs_po.gerbang_spk(doc, dec, note, rejected_roll_ids, actor)
     if doc.get("kind") == KIND_QC_4POINT and rule["checked"] < rule["total"]:
         # Roll yang TIDAK diperiksa dikeluarkan dari SPK (tetap "belum 4-point"), bukan diluluskan.
-        keep = [ln for ln in lines if ln.get("qc_at") or not ln.get("roll_id")]
-        out_lines = [ln for ln in lines if ln.get("roll_id") and not ln.get("qc_at")]
-        await db[COLL].update_one({"id": doc["id"]}, {"$set": {
-            "lines": keep, "excluded_lines": (doc.get("excluded_lines") or []) + [
-                {**ln, "excluded_at": now_iso(), "excluded_reason": "tidak diperiksa (sampling)"} for ln in out_lines]}})
-        doc = {**doc, "lines": keep}
-        lines = keep
+        for ln in [x for x in lines if x.get("roll_id") and not x.get("qc_at")]:   # satu per satu, hanya yang masih belum diperiksa
+            await db[COLL].update_one(
+                {**_ist.cas_filter(doc["id"], "finish"), "lines": {"$elemMatch": {"id": ln["id"], "qc_at": {"$in": [None, ""]}}}},
+                {"$pull": {"lines": {"id": ln["id"]}}, "$push": {"excluded_lines": {
+                    **ln, "excluded_at": now_iso(), "excluded_reason": "tidak diperiksa (sampling)"}}, "$set": {"updated_at": now_iso()}})
+        doc = await _load(ins_id)
+        lines = doc.get("lines") or []
     ret_live = None
     if qc2_ret:   # RQC-T7 — roll wajib = ditunggu − hilang/dikembalikan; `ret_live` tetap None → tanpa tulis balik lama
         _rqb.assert_finish_ready(qc2_ret, lines)
@@ -1643,7 +1651,6 @@ async def finish(ins_id: str, decision: str, remark: str,
 # ═══════════════════════════════════════════════════════════════════════════════
 #  P05 IMP-16 — Random check QC atas roll di stok
 # ═══════════════════════════════════════════════════════════════════════════════
-RANDOM_CHECK_HOLD_PREFIX = "Random check QC"
 
 
 async def create_random_check(payload: Dict[str, Any], actor: Dict[str, Any], entity_id: str, *,
@@ -1693,7 +1700,7 @@ async def create_random_check(payload: Dict[str, Any], actor: Dict[str, Any], en
     held: List[Dict[str, Any]] = []
     for r in picked:
         try:
-            held.append(await rh.hold_roll(r, f"{RANDOM_CHECK_HOLD_PREFIX} — ditahan selama dicek", actor))
+            held.append(await rh.hold_roll(r, f"{RANDOM_CHECK_HOLD_PREFIX} — ditahan selama dicek", actor, rh.ACAK))
         except ValueError:
             continue
     if not held:
@@ -1707,7 +1714,7 @@ async def create_random_check(payload: Dict[str, Any], actor: Dict[str, Any], en
         for _pt, rolls in per_pt[len(docs):]:   # roll tanpa SPK tidak ditinggal tertahan
             for r in rolls:
                 try:
-                    await rh.release_roll(r, "SPK cek acak gagal dibuat, tahanan dilepas", actor)
+                    await rh.lepas(r["id"], [rh.ACAK], "SPK cek acak gagal dibuat, tahanan dilepas", actor)
                 except ValueError as galat:
                     logger.warning("[inspection.random] tahanan roll %s belum lepas: %s", r.get("roll_no"), galat)
         if docs:
@@ -1736,30 +1743,26 @@ async def _spk_random_check(held: List[Dict[str, Any]], entity_id: str, wh_id: s
 
 
 async def _close_random_check(doc: Dict[str, Any], dec: str, actor: Dict[str, Any]) -> None:
-    """Roll lulus dilepas; roll gagal (baris `tolak` / keputusan `tolak`) tetap ditahan.
-    Grade hasil 4-point sudah ditulis `grade_service` saat baris diperiksa."""
+    """Roll lulus dilepas dari tahanan periksa acaknya; roll gagal (baris `tolak` / keputusan `tolak`) tetap ditahan. Tahanan
+    pihak lain di roll yang sama tidak ikut lepas. Grade hasil 4-point sudah ditulis `grade_service` saat baris diperiksa."""
     from services import roll_hold_service as rh
     note = f"Random check {doc.get('number', '')} lulus — {DECISIONS.get(dec, dec)}"
-    lines = []
+    lulus = 0
     for ln in (doc.get("lines") or []):
         failed = dec == "tolak" or str(ln.get("decision") or "") == "tolak"
-        roll = await db.inventory_rolls.find_one({"id": ln.get("roll_id")}, {"_id": 0}) \
-            if ln.get("roll_id") else None
-        released = False
-        if roll and not failed and (roll.get("hold") or {}).get("held") \
-                and str((roll.get("hold") or {}).get("reason", "")).startswith(RANDOM_CHECK_HOLD_PREFIX):
+        masih = failed
+        if ln.get("roll_id") and not failed:
             try:
-                await rh.release_roll(roll, note, actor)
-                released = True
-            except ValueError:
-                released = False
-        lines.append({**ln, "hold": bool(failed or (roll and not released)),
-                      "hold_reason": ("Random check GAGAL — roll tetap ditahan." if failed
-                                      else ln.get("hold_reason", "")),
-                      "random_check_result": "gagal" if failed else "lulus"})
+                masih = rh.ACAK in rh.aktif(await rh.lepas(ln["roll_id"], [rh.ACAK], note, actor))
+            except ValueError as exc:
+                logger.warning("[inspection.random] tahanan roll %s belum lepas: %s", ln.get("roll_no"), exc)
+                masih = True
+        lulus += not failed
+        await _set_baris(doc["id"], "close_lines", ln["id"], {
+            "hold": masih, "hold_reason": "Random check GAGAL — roll tetap ditahan." if failed else ln.get("hold_reason", ""),
+            "random_check_result": "gagal" if failed else "lulus"})
     await _save(doc, "random_check_closed",
-                f"Random check ditutup: {sum(1 for x in lines if x['random_check_result'] == 'lulus')} lulus, "
-                f"{sum(1 for x in lines if x['random_check_result'] == 'gagal')} gagal", actor, lines=lines)
+                f"Random check ditutup: {lulus} lulus, {len(doc.get('lines') or []) - lulus} gagal", actor)
 
 
 async def create_qc_4point(payload: Dict[str, Any], actor: Dict[str, Any], entity_id: str) -> Dict[str, Any]:
@@ -1846,31 +1849,27 @@ async def _close_qc_4point(doc: Dict[str, Any], dec: str, actor: Dict[str, Any])
     saat SPK MD Quality melepas karantina; status lain (sudah terikat pesanan/terkirim) → ditandai gagal untuk
     diputus manual. Roll lulus tidak disentuh (grade 4-point sudah ditulis saat baris diperiksa)."""
     from services import roll_hold_service as rh
-    lines = []
+    lulus = 0
+
+    def bisa(roll: Dict[str, Any]) -> None:
+        if roll.get("status") not in (*rh.HOLDABLE_STATUSES, rh.HOLD_STATUS) or roll.get("earmarked_for"):
+            raise ValueError(roll.get("status") or "-")
     for ln in doc.get("lines") or []:
         failed = dec == "tolak" or str(ln.get("decision") or "") == "tolak"
         result = "lulus"
         if failed and ln.get("roll_id"):
             note = ln.get("qc_remark") or ln.get("remark") or ""
             reason = f"{QC4_HOLD_PREFIX} — SPK {doc.get('number', '')}" + (f": {note}" if note else "")
-            roll = await db.inventory_rolls.find_one({"id": ln["roll_id"]}, {"_id": 0}) or {}
-            if roll.get("status") == "available" and not roll.get("earmarked_for"):
-                try:
-                    await rh.hold_roll(roll, reason, actor)
-                    result = "ditahan"
-                except ValueError:
-                    result = "gagal — putuskan manual"
-            elif roll.get("status") == "quarantine":
-                await db.inventory_rolls.update_one({"id": roll["id"]}, {"$set": {"qc_hold_pending": {
-                    "reason": reason, "spk": doc.get("number", ""), "at": now_iso()}}})
-                result = "ditahan saat lepas karantina"
-            else:
+            try:
+                roll = await rh.pasang(ln["roll_id"], rh.QC, reason, actor, doc.get("number", ""), bisa)
+                result = "ditahan saat lepas karantina" if roll.get("status") == "quarantine" else "ditahan"
+            except ValueError as exc:
                 await db.inventory_rolls.update_one({"id": ln["roll_id"]}, {"$set": {"qc_failed": {
                     "reason": reason, "spk": doc.get("number", ""), "at": now_iso()}}})
-                result = f"gagal — roll berstatus {roll.get('status') or '-'}, putuskan manual"
-        lines.append({**ln, "hold": failed, "qc4_result": result})
-    lulus = sum(1 for x in lines if x["qc4_result"] == "lulus")
-    await _save(doc, "qc4_closed", f"QC 4-point ditutup: {lulus} lulus, {len(lines) - lulus} gagal", actor, lines=lines)
+                result = f"gagal — roll berstatus {exc}, putuskan manual"
+        lulus += result == "lulus"
+        await _set_baris(doc["id"], "close_lines", ln["id"], {"hold": failed, "qc4_result": result})
+    await _save(doc, "qc4_closed", f"QC 4-point ditutup: {lulus} lulus, {len(doc.get('lines') or []) - lulus} gagal", actor)
 
 
 async def reopen(ins_id: str, reason: str, actor: Dict[str, Any]) -> Dict[str, Any]:
@@ -1913,77 +1912,76 @@ async def _may_release(actor: Dict[str, Any]) -> bool:
     return await has_permission(actor or {}, "inspection", "release")
 
 
-async def release_hold(ins_id: str, line_id: str, reason: str,
-                       actor: Dict[str, Any], can_md_quality: bool = False) -> Dict[str, Any]:
-    """Lepas tahanan satu baris — MD Quality (penerimaan PO/hasil makloon) atau manajer/admin (cadangan)."""
+async def _baris_ditahan(ins_id: str, line_id: str, reason: str, actor: Dict[str, Any], can_md_quality: bool, *,
+                         tanpa_izin: str, tanpa_alasan: str) -> Tuple[Dict[str, Any], Dict[str, Any], str]:
+    """(SPK, baris yang sedang ditahan, alasan) sesudah izin dan alasannya diperiksa: MD Quality (penerimaan PO/hasil makloon)
+    atau pemegang izin melepas tahanan."""
     doc = await _load(ins_id)
     line = _line_of(doc, line_id)
-    md_ok = can_md_quality and doc.get("kind") in MD_QUALITY_KINDS
-    if not md_ok and not await _may_release(actor):
-        raise PermissionError(
-            "Hanya MD Quality (penerimaan PO/hasil makloon) atau pemegang akses 'Lepas / tolak tahanan barang' "
-            "(bawaan manajer) yang boleh melepas tahanan barang yang warnanya beda dari sample.")
+    if not (can_md_quality and doc.get("kind") in MD_QUALITY_KINDS) and not await _may_release(actor):
+        raise PermissionError(tanpa_izin)
     if not line.get("hold"):
         raise InspectionError("Baris ini tidak sedang ditahan.")
     why = (reason or "").strip()
     min_reason = await min_reason_len()   # KF-T7
     if len(why) < min_reason:
-        raise InspectionError(
-            "Melepas tahanan WAJIB ber-alasan — tulis satu kalimat utuh (minimal "
-            f"{min_reason} huruf). Inilah satu-satunya catatan mengapa barang yang "
-            "menyimpang tetap masuk gudang.")
-    if doc.get("kind") == KIND_RANDOM_CHECK:
-        raise InspectionError("Tahanan random check dilepas saat SPK diputuskan (roll lulus otomatis dilepas).")
-    if line.get("roll_id"):
-        await db.inventory_rolls.update_one(
-            {"id": line["roll_id"]},
-            {"$set": {"inspection.hold.held": False,
-                      "inspection.hold.released_by": actor.get("name", ""),
-                      "inspection.hold.released_at": now_iso(),
-                      "inspection.hold.release_reason": why,
-                      "updated_at": now_iso()}})
-        # FIX-2 (keputusan #2) — pembalikan: status roll kembali ke status sebelum ditahan inspeksi.
-        from services import roll_hold_service as _rhs
-        await _rhs.sync_inspection_hold(line["roll_id"], actor)
-    lines = [({**ln, "hold": False, "hold_released_by": actor.get("name", ""),
-               "hold_released_at": now_iso(), "hold_release_reason": why,
-               "md_quality_decision": {"action": "release", "reason": why, "by": actor.get("name", ""),
-                                       "role": actor.get("role", ""), "at": now_iso()}}
-              if ln.get("id") == line_id else ln) for ln in (doc.get("lines") or [])]
-    return await _save(doc, "hold_released",
-                       f"Tahanan baris {line.get('roll_no') or line.get('sku') or '—'} dilepas",
-                       actor, why, lines=lines)
+        raise InspectionError(tanpa_alasan.format(min=min_reason))
+    return doc, line, why
+
+
+async def release_hold(ins_id: str, line_id: str, reason: str,
+                       actor: Dict[str, Any], can_md_quality: bool = False) -> Dict[str, Any]:
+    """Lepas tahanan satu baris — MD Quality (penerimaan PO/hasil makloon) atau manajer/admin (cadangan). Yang lepas dari roll hanya
+    tahanan milik SPK ini: tahanan QC bila SPK 4 poin, selain itu tahanan MD Quality."""
+    from services import roll_hold_service as rh
+    from services.kunci_pesanan import kunci_pesanan
+    async with kunci_pesanan(f"baris_spk:{ins_id}:{line_id}", "melepas tahanan roll", sebutan="Roll ini"):
+        doc, line, why = await _baris_ditahan(
+            ins_id, line_id, reason, actor, can_md_quality,
+            tanpa_izin="Hanya MD Quality (penerimaan PO/hasil makloon) atau pemegang akses 'Lepas / tolak tahanan barang' "
+                       "(bawaan manajer) yang boleh melepas tahanan barang yang warnanya beda dari sample.",
+            tanpa_alasan="Melepas tahanan WAJIB ber-alasan — tulis satu kalimat utuh (minimal {min} huruf). Inilah satu-satunya "
+                         "catatan mengapa barang yang menyimpang tetap masuk gudang.")
+        if doc.get("kind") == KIND_RANDOM_CHECK:
+            raise InspectionError("Tahanan random check dilepas saat SPK diputuskan (roll lulus otomatis dilepas).")
+        if line.get("roll_id"):
+            try:
+                await rh.lepas(line["roll_id"], [rh.QC if doc.get("kind") == KIND_QC_4POINT else rh.MD], why, actor)
+            except ValueError as exc:
+                raise InspectionError(str(exc)) from exc
+        return await _putuskan_baris(doc, line, "hold_released", "dilepas", actor, why, {
+            "hold": False, "hold_released_by": actor.get("name", ""), "hold_released_at": now_iso(), "hold_release_reason": why})
 
 
 async def reject_hold(ins_id: str, line_id: str, reason: str, actor: Dict[str, Any],
                       can_md_quality: bool = False) -> Dict[str, Any]:
     """MD Quality MENOLAK barang yang ditahan: baris jadi `tolak`, roll TETAP ditahan."""
-    doc = await _load(ins_id)
-    line = _line_of(doc, line_id)
-    md_ok = can_md_quality and doc.get("kind") in MD_QUALITY_KINDS
-    if not md_ok and not await _may_release(actor):
-        raise PermissionError("Hanya MD Quality (penerimaan PO/hasil makloon) atau pemegang akses 'Lepas / tolak "
-                              "tahanan barang' (bawaan manajer) yang boleh menolak barang yang ditahan.")
-    if not line.get("hold"):
-        raise InspectionError("Baris ini tidak sedang ditahan.")
-    why = (reason or "").strip()
-    min_reason = await min_reason_len()   # KF-T7
-    if len(why) < min_reason:
-        raise InspectionError(f"Menolak barang WAJIB ber-alasan — minimal {min_reason} huruf.")
-    lines = [({**ln, "decision": "tolak",
-               "md_quality_decision": {"action": "reject", "reason": why, "by": actor.get("name", ""),
-                                       "role": actor.get("role", ""), "at": now_iso()}}
-              if ln.get("id") == line_id else ln) for ln in (doc.get("lines") or [])]
-    if line.get("roll_id"):
-        await db.inventory_rolls.update_one(
-            {"id": line["roll_id"]},
-            {"$set": {"inspection.hold.md_quality_rejected": True,
-                      "inspection.hold.rejected_by": actor.get("name", ""),
-                      "inspection.hold.rejected_at": now_iso(),
-                      "inspection.hold.reject_reason": why, "updated_at": now_iso()}})
-    return await _save(doc, "hold_rejected",
-                       f"Barang baris {line.get('roll_no') or line.get('sku') or '—'} DITOLAK MD Quality",
-                       actor, why, lines=lines)
+    from services import roll_hold_service as rh
+    from services.kunci_pesanan import kunci_pesanan
+    async with kunci_pesanan(f"baris_spk:{ins_id}:{line_id}", "menolak barang yang ditahan", sebutan="Roll ini"):
+        doc, line, why = await _baris_ditahan(
+            ins_id, line_id, reason, actor, can_md_quality,
+            tanpa_izin="Hanya MD Quality (penerimaan PO/hasil makloon) atau pemegang akses 'Lepas / tolak tahanan barang' "
+                       "(bawaan manajer) yang boleh menolak barang yang ditahan.",
+            tanpa_alasan="Menolak barang WAJIB ber-alasan — minimal {min} huruf.")
+        if line.get("roll_id") and doc.get("kind") != KIND_QC_4POINT:
+            try:
+                await rh.tolak_mutu(line["roll_id"], why, actor)
+            except ValueError as exc:
+                raise InspectionError(str(exc)) from exc
+        return await _putuskan_baris(doc, line, "hold_rejected", "DITOLAK MD Quality", actor, why, {"decision": "tolak"})
+
+
+async def _putuskan_baris(doc: Dict[str, Any], line: Dict[str, Any], event: str, apa: str, actor: Dict[str, Any], why: str,
+                          isi: Dict[str, Any]) -> Dict[str, Any]:
+    """Tulis putusan tahanan ke SATU baris berikut riwayatnya; baris lain tidak disentuh."""
+    nama = line.get("roll_no") or line.get("sku") or "—"
+    putusan = {"action": "release" if event == "hold_released" else "reject", "reason": why, "by": actor.get("name", ""),
+               "role": actor.get("role", ""), "at": now_iso()}
+    if not await _set_baris(doc["id"], "hold_line", line["id"], {**isi, "md_quality_decision": putusan}, timeline_entry(
+            event, f"{'Tahanan' if event == 'hold_released' else 'Barang'} baris {nama} {apa}", actor.get("name", ""), why)):
+        raise InspectionError("Inspeksi ini baru saja ditutup/diubah orang lain. Muat ulang layar.")
+    return await _ringkas(doc["id"])
 
 
 # ═══════════════════════════════════════════════════════════════════════════════

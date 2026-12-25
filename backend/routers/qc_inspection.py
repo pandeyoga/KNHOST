@@ -100,7 +100,7 @@ async def inspect(roll_id: str, payload: RollInspectionInput, request: Request) 
         result = await inspect_roll(roll, defects, payload.gsm_actual, payload.width_actual,
                                     payload.note or "", actor,
                                     supplier_lot=payload.supplier_lot, dye_lot=payload.dye_lot,
-                                    shade_ref=payload.shade_ref, grade_input=payload.grade)
+                                    shade_ref=payload.shade_ref, grade_input=payload.grade, quality_from_roll=True)
     except (LotError, GradeRequired) as exc:   # FASE C · D-27 mode `block` / F5 grade wajib → pesan dapat ditindak
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     await audit(actor["name"], "roll_inspected", "inventory_roll", roll_id,
@@ -136,17 +136,18 @@ async def hold_roll_endpoint(roll_id: str, payload: Dict[str, Any], request: Req
 
 @router.post("/inventory/rolls/{roll_id}/release")
 async def release_roll_endpoint(roll_id: str, payload: Dict[str, Any], request: Request) -> Dict[str, Any]:
-    """Lepas tahanan roll (manajer/admin) → kembali ke status sebelum ditahan."""
+    """Lepas tahanan roll (manajer/admin) → kembali ke status sebelum ditahan. Tahanan MD Quality hanya ikut lepas bila pelakunya
+    juga berhak melepasnya; `sisa_tahanan` = pihak yang masih menahan."""
     actor = await require_permission(request, "wms", "approve")
-    from services.roll_hold_service import release_roll
+    from services.roll_hold_service import PEMILIK, aktif, boleh_lepas_mutu, release_roll
     roll = await _roll_guarded(roll_id, request)
     try:
-        updated = await release_roll(roll, str(payload.get("note") or ""), actor)
+        updated = await release_roll(roll, str(payload.get("note") or ""), actor, await boleh_lepas_mutu(actor))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     await audit(actor["name"], "roll_release", "inventory_roll", roll_id,
                 {"roll_no": roll.get("roll_no"), "to": updated.get("status"), "note": payload.get("note")})
-    return {"roll": updated}
+    return {"roll": updated, "sisa_tahanan": [PEMILIK[p] for p in aktif(updated)]}
 
 
 # ─── Fase A · PS-09/D-23 — Tata kelola perubahan grade roll ───────────────────

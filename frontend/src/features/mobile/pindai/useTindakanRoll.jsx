@@ -43,7 +43,8 @@ export default function useTindakanRoll({ selesai, buka, khusus = {} }) {
     } else if (t.key === "lepas") {
       const note = await askReason({ title: `Lepas tahanan ${roll.roll_no}?`, reasonLabel: "Catatan", confirmLabel: "Lepas tahanan",
         message: roll.hold?.reason ? `Ditahan karena: ${roll.hold.reason}` : "" });
-      if (note) await kirim(() => axios.post(`${API}/inventory/rolls/${roll.id}/release`, { note }), `Tahanan ${roll.roll_no} dilepas`);
+      if (note) await kirim(() => axios.post(`${API}/inventory/rolls/${roll.id}/release`, { note }), ({ data }) => (data?.sisa_tahanan?.length
+        ? `Tahanan dilepas. ${roll.roll_no} masih ditahan ${data.sisa_tahanan.join(" dan ")}.` : `Tahanan ${roll.roll_no} dilepas`));
     } else if (t.key === "periksa") {
       if (await askConfirm({ title: `Minta periksa mutu ${roll.roll_no}?`, message: "Roll masuk daftar periksa petugas mutu.", confirmLabel: "Minta periksa" })) {
         await kirim(() => createQc4point({ roll_ids: [roll.id] }), (d) => `Masuk daftar periksa ${d?.number || ""}`.trim());

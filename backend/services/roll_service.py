@@ -122,6 +122,8 @@ async def insert_child_roll(child: Dict[str, Any], parent: Dict[str, Any],
         doc.pop(k, None)
     # FIX-10 — potongan adalah roll baru: jejak status induk tidak diwarisi; status lahir wajib dikenal.
     _rs.assert_known(doc.get("status") or "")
+    from services.roll_hold_service import lahirkan
+    doc = lahirkan(doc)   # potongan roll yang masih ditahan ikut ditahan
     doc["status_history"] = [_rs.history_entry(doc["status"], "", reason=(
         f"potongan dari roll {parent.get('roll_no') or parent.get('id') or ''}").strip(), action="split")]
     if doc.get("status") != "available":
@@ -1784,7 +1786,12 @@ async def lepas_tahanan_lot(order_id: str, roll_ids: Optional[List[str]] = None)
     q: Dict[str, Any] = {"earmarked_for.id": order_id, "earmarked_for.source": TAHAN_LOT}
     if roll_ids is not None:
         q["id"] = {"$in": list(roll_ids)}
-    return (await db.inventory_rolls.update_many(q, {"$set": {"earmarked_for": None, "updated_at": now_iso()}})).modified_count
+    from services import roll_hold_service as _rh
+    ditahan = await _rh.disisihkan_dan_ditahan(q)
+    n = (await db.inventory_rolls.update_many(q, {"$set": {"earmarked_for": None, "updated_at": now_iso()}})).modified_count
+    for rid in ditahan:   # G3-C — roll yang masih ditahan tidak kembali sebagai stok bebas
+        await _rh.selaraskan(rid)
+    return n
 
 
 async def release_order_rolls(order_id: str, return_to_rack_ids: Optional[List[str]] = None,

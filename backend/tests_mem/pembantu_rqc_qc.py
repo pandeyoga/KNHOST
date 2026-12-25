@@ -39,9 +39,10 @@ async def tugaskan(klien, h, spk_id: str) -> Dict[str, Any]:
 
 
 async def isi_baris(klien, h, spk_id: str, roll_id: str, **isian: Any):
+    """Seperti layar yang baru dimuat: membawa `seen` (G3-C), jadi mengisi ulang baris yang sudah berisi tetap boleh."""
     ln = await baris_spk(spk_id, roll_id)
     return await klien.post(f"/api/inspections/{spk_id}/lines/{ln['id']}/inspect", headers=h,
-                            json={"part": "qc", "condition": "ok", **isian})
+                            json={"part": "qc", "condition": "ok", "seen": [ln[k] for k in ("qc_at", "md_quality_at") if ln.get(k)], **isian})
 
 
 async def tutup_spk(klien, h, spk_id: str, decision: str = "terima"):
