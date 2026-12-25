@@ -43,6 +43,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from core_utils import from_cents, now_iso, to_cents
 from db import db
+from services import baris_pesanan   # P1-G
 
 logger = logging.getLogger(__name__)
 
@@ -61,7 +62,7 @@ EPS = 0.005
 REVENUE_SOURCES = ("shipment_revenue", "sales_order", "sales_return", "amendment_credit_note", "amendment_debit_note")
 NOTA_BATAL = ("void", "cancelled", "voided")
 REVENUE_KEY = "penjualan.pendapatan"
-_SO_FIELDS = {"_id": 0, "status_history": 0, "refs": 0, "verification": 0, "timeline": 0, "allocations": 0}
+_SO_FIELDS = {"_id": 0, "status_history": 0, "refs": 0, "verification": 0, "timeline": 0, "allocations.rolls": 0}
 
 
 # ── Pembantu ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -237,17 +238,18 @@ def shipment_rows(so: Dict[str, Any], *, customer: Dict[str, Any], users: Dict[s
         last = len(shipments) - 1
         for i, sh in enumerate(shipments):
             penutup = i == last and so.get("status") in gl.FULLY_SHIPPED_STATUSES
-            porsi = gl.shipment_value_share(so, sh)
+            porsi = gl.shipment_value_share(so, sh, shipments)
             kiriman.append((sh, porsi, penutup))
             rev = round(net_order - done if penutup else min(net_order * porsi, net_order - done), 2)
             if rev <= EPS:
                 continue
             done = round(done + rev, 2)
-            it = gl._order_item_for(so, sh.get("product_id", ""))
-            qty = _f(sh.get("qty"))
-            rows += _ship_rows("kirim", sh["id"], sh.get("shipment_no") or "", so, customer, attrs, it,
-                               _item_index(so, it), net=rev, qty=qty, cost=_shipment_cost(sh, it, qty),
-                               date_wib=_date(sh.get("created_at")), gen=gen, built=built, barang=_barang(it))
+            bagian = baris_pesanan.nilai_kiriman(so, shipments, sh, rev)
+            biaya = bagi_bobot(_shipment_cost(sh, bagian[0][0], _f(sh.get("qty"))), [q for _, q, _ in bagian])
+            for (it, qty, net), cost in zip(bagian, biaya):
+                rows += _ship_rows("kirim", sh["id"], sh.get("shipment_no") or "", so, customer, attrs, it,
+                                   _item_index(so, it), net=net, qty=qty, cost=cost,
+                                   date_wib=_date(sh.get("created_at")), gen=gen, built=built, barang=_barang(it))
 
     def _nota(cn: Dict[str, Any], r: Dict[str, Any], nilai: float, tgl: str, it: Optional[Dict[str, Any]] = None,
               qty: float = 0.0) -> List[Dict[str, Any]]:

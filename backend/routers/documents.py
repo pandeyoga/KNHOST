@@ -305,6 +305,7 @@ async def create_template(payload: TemplatePayload, request: Request) -> Dict[st
 @router.patch("/document-templates/{template_id}")
 async def update_template(template_id: str, payload: GenericPatch, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "template", "update")
+    await owner_scope.ambil_dokumen(request, "document_templates", template_id, tidak_ada="Template tidak ditemukan")
     allowed = ["document_type", "name", "header", "footer", "columns", "logo_url",
                "paper_size", "orientation", "margin_mm", "signature_left", "signature_right",
                "section_order", "status"]
@@ -324,6 +325,7 @@ async def update_template(template_id: str, payload: GenericPatch, request: Requ
 @router.delete("/document-templates/{template_id}")
 async def delete_template(template_id: str, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "template", "delete")
+    await owner_scope.ambil_dokumen(request, "document_templates", template_id, tidak_ada="Template tidak ditemukan")
     template = await db.document_templates.find_one_and_update(
         {"id": template_id},
         {"$set": {"status": "inactive", "updated_at": now_iso()}},

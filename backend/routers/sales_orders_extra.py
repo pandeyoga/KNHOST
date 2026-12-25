@@ -29,7 +29,7 @@ from services.cari_dokumen import saring_cari
 from services.inventory_service import expire_old_reservations  # noqa: F401 — dipakai penjadwal (FIX-3b)
 from services.roll_service import (
     set_order_rolls_status,
-    deliver_order_rolls, compute_roll_reconcile, allocations_from_reserved_rolls,
+    deliver_order_rolls, compute_roll_reconcile,
     record_reservation_movements, rebuild_balance,
 )
 from services.config_service import get_allocation_policy
@@ -776,32 +776,20 @@ async def reallocate_line_rolls(order_id: str, product_id: str, payload: SoReall
     if newly:
         await record_reservation_movements(product_id, newly, order_id, warehouses)
 
+    from services import baris_pesanan   # P1-G — angka per baris, juga bila barangnya ada di beberapa baris
+    for _lid, it, milik_baris, _n in baris_pesanan.bagi_pegang(order, product_id, final_rolls):
+        if it.get("roll_lines"):   # L02 LN-021-T03 — detail SO mengikuti versi alokasi terbaru
+            it["roll_lines"] = [{"roll_id": r["id"], "take_qty": round(float(r.get("length_remaining", 0) or 0), 2)}
+                                for r in milik_baris]
+    # G5-B — roll yang dilepas orangnya tidak diisikan kembali sendiri
+    segar = {"stok_sejak": now_iso()} if dropped or len(keep_pend) < len(pend_by_roll) else {}
+    new_allocs, kurang = await baris_pesanan.susun(
+        lot_ctx, order, product_id, final_rolls, warehouses,
+        f"Dialokasikan MANUAL oleh {actor['name']} ({len(final_rolls)} roll) — menggantikan pilihan sistem.", segar)
+    allocations = [a for a in order.get("allocations", []) if a.get("product_id") != product_id] + new_allocs
+    backorders = [b for b in order.get("backorders", []) if b.get("product_id") != product_id] + kurang
     reserved_qty = round(sum(float(r.get("length_remaining", 0) or 0) for r in final_rolls), 2)
-    base_qty = round(float(item.get("base_quantity") or item.get("quantity") or 0), 2)
-    backorder_qty = round(base_qty - reserved_qty, 2)
-    if backorder_qty < 0.01:
-        backorder_qty = 0.0
-    item["reserved_qty"] = reserved_qty
-    item["backorder_qty"] = backorder_qty
-    if item.get("qty_rolls") is not None:
-        item["qty_rolls"] = len(final_rolls)
-    if item.get("roll_lines"):   # L02 LN-021-T03 — detail SO mengikuti versi alokasi terbaru
-        item["roll_lines"] = [{"roll_id": r["id"], "take_qty": round(float(r.get("length_remaining", 0) or 0), 2)}
-                              for r in final_rolls]
-
-    allocations = [a for a in order.get("allocations", []) if a.get("product_id") != product_id]
-    new_allocs = allocations_from_reserved_rolls(product_id, final_rolls, warehouses, status="allocated")
-    for a in new_allocs:
-        a["allocation_explanation"] = (f"Dialokasikan MANUAL oleh {actor['name']} "
-                                       f"({len(final_rolls)} roll) — menggantikan pilihan sistem.")
-    allocations.extend(new_allocs)
-    backorders = [b for b in order.get("backorders", []) if b.get("product_id") != product_id]
-    if backorder_qty > 0.01:
-        penanda = await ap.penanda_segar(lot_ctx, order, product_id, backorder_qty)
-        if dropped or len(keep_pend) < len(pend_by_roll):   # G5-B — roll yang dilepas orangnya tidak diisikan kembali sendiri
-            penanda["stok_sejak"] = now_iso()
-        backorders.append(ap.baris_kekurangan(item, order.get("entity_id"), ap.kota_kirim(order), reserved_qty,
-                                              backorder_qty, penanda))
+    backorder_qty = round(sum(b["backorder_qty"] for b in kurang), 2)
     update = {
         "items": order["items"], "allocations": allocations, "backorders": backorders,
         "has_backorder": any(float(b.get("backorder_qty", 0) or 0) > 0.01 for b in backorders),

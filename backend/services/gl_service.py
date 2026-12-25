@@ -23,7 +23,7 @@ from pymongo.errors import DuplicateKeyError
 from db import db
 from core_utils import (new_id, now_iso, next_doc_number, safe_doc, rupiah,
                         to_cents, from_cents, DEFAULT_ENTITY_ID)
-from services import costing_service
+from services import baris_pesanan, costing_service
 from services.customer_service import (
     _order_grand_total as order_grand_total,
     order_payment_method,
@@ -2237,12 +2237,22 @@ def _order_item_for(order: Dict[str, Any], product_id: str) -> Optional[Dict[str
     return next((it for it in order.get("items") or [] if it.get("product_id") == product_id), None)
 
 
-def shipment_value_share(order: Dict[str, Any], shipment: Dict[str, Any]) -> float:
-    """Porsi nilai pesanan (0..1) yang keluar lewat satu surat jalan = nilai baris × qty/qty baris."""
+async def porsi_kiriman(order: Dict[str, Any], shipment: Dict[str, Any]) -> float:
+    """`shipment_value_share`; surat jalan lain pesanan ini hanya dibaca bila barangnya ada di beberapa baris."""
+    return shipment_value_share(order, shipment, await _order_shipments(order.get("id") or "") if baris_pesanan.kembar(
+        order, shipment.get("product_id", "")) else ())
+
+
+def shipment_value_share(order: Dict[str, Any], shipment: Dict[str, Any], kiriman: Iterable[Dict[str, Any]]) -> float:
+    """Porsi nilai pesanan (0..1) yang keluar lewat satu surat jalan = nilai baris × qty/qty baris. `kiriman` = semua surat jalan
+    pesanan itu: menentukan baris mana yang keluar bila barangnya ada di beberapa baris (P1-G)."""
     total = round(sum(_order_line_total(it) for it in order.get("items") or []), 2)
     it = _order_item_for(order, shipment.get("product_id", ""))
     if total <= EPS or not it:
         return 0.0
+    if baris_pesanan.kembar(order, shipment.get("product_id", "")):
+        keluar = baris_pesanan.per_kiriman(order, kiriman, shipment)
+        return max(0.0, min(1.0, sum(_order_line_total(b) * q / baris_pesanan.dasar(b) for b, q in keluar) / total))
     line_qty = float(it.get("base_quantity") or it.get("quantity") or 0)
     if line_qty <= 0:
         return 0.0
@@ -2290,7 +2300,7 @@ async def post_shipment_revenue(shipment: Dict[str, Any],
         ppn = round(ppn_total - done["ppn"], 2)
     else:
         from services.koreksi_sesudah_retur import nilai_kirim   # G6-B putaran 4 — harga berlaku, bukan rata-rata sisa pesanan
-        share, pas = shipment_value_share(order, shipment), await nilai_kirim(order, shipment)
+        share, pas = await porsi_kiriman(order, shipment), await nilai_kirim(order, shipment)
         rev = round(min(pas["net"] if pas else rev_total * share, rev_total - done["revenue"]), 2)
         ppn = round(min(pas["ppn"] if pas else ppn_total * share, ppn_total - done["ppn"]), 2)
     if rev <= EPS and ppn <= EPS:

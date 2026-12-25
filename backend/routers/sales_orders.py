@@ -20,7 +20,7 @@ from services.roll_service import (
 from services.config_service import (
     compute_order_pricing, evaluate_approval, get_allocation_policy, get_effective_settings,
 )
-from services import baca_sekali, so_approvals
+from services import baca_sekali, baris_pesanan, so_approvals
 from services import alokasi_pesanan as ap, lot_checkout   # G1-D — satu pintu pencadangan roll + aturan lot toko
 from routers.price_approvals import get_effective_special_price
 from services.uom_service import to_base, load_fixed_factors
@@ -645,10 +645,11 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
                 item_lots = {l for a in allocs for l in (a.get("lots") or []) if l}
                 if len(item_lots) > 1:
                     has_mixed_lot = True
-                all_allocations.extend(allocs)
+                ikat = baris_pesanan.tanda(items, item)
+                all_allocations.extend({**a, **ikat} for a in allocs)
                 if backorder_qty > 0.01:
                     has_backorder = True
-                    backorders.append(ap.baris_kekurangan(item, entity_id, customer_city, reserved_qty, backorder_qty))
+                    backorders.append(ap.baris_kekurangan(item, entity_id, customer_city, reserved_qty, backorder_qty, ikat))
                 continue
             pid = item["product_id"]
             allocs, lot_info = next(dicadangkan)
@@ -668,12 +669,13 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
             item_lots = {l for a in allocs for l in (a.get("lots") or []) if l}
             if len(item_lots) > 1:
                 has_mixed_lot = True
-            all_allocations.extend(allocs)
+            ikat = baris_pesanan.tanda(items, item)   # P1-G — barang yang sama di beberapa baris
+            all_allocations.extend({**a, **ikat} for a in allocs)
             if backorder_qty > 0.01:
                 has_backorder = True
                 tahan = ap.tahanan_lot(lot_info)
                 penanda = {"lot_wait": True} if lot_pilihan.tunggu(pid) else ({"lot_hold": tahan} if tahan else {})
-                backorders.append(ap.baris_kekurangan(item, entity_id, customer_city, reserved_qty, backorder_qty, penanda))
+                backorders.append(ap.baris_kekurangan(item, entity_id, customer_city, reserved_qty, backorder_qty, {**penanda, **ikat}))
         lot_approvals = await lot_checkout.catat_persetujuan(lot_ctx, lot_pilihan, items, roll_mode_map, actor)
     except HTTPException:
         await release_order_rolls(order_id)

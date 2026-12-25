@@ -688,19 +688,21 @@ async def _jurnal_surat_jalan(shipment_ids: List[str], entity_id: str) -> Dict[s
     return out
 
 
-def _baris_surat_jalan(order: Dict[str, Any], ships: List[Dict[str, Any]], rev_by_ship: Dict[str, float]
-                       ) -> List[Dict[str, Any]]:
-    """Baris barang draf = isi surat jalan (qty keluar); nilai baris = pendapatan jurnal surat jalan itu."""
-    by_pid = {it.get("product_id"): it for it in order.get("items") or []}
+async def _baris_surat_jalan(order: Dict[str, Any], ships: List[Dict[str, Any]], rev_by_ship: Dict[str, float]
+                             ) -> List[Dict[str, Any]]:
+    """Baris barang draf = isi surat jalan (qty keluar); nilai baris = pendapatan jurnal surat jalan itu. Surat jalan yang isinya dari
+    dua baris pesanan (barang sama, harga beda) menjadi dua baris (P1-G)."""
+    from services import baris_pesanan, gl_service as gl
+    semua = await gl._order_shipments(order["id"]) if any(baris_pesanan.kembar(order, s.get("product_id")) for s in ships) else ships
     out = []
     for sh in ships:
-        it = by_pid.get(sh.get("product_id")) or {}
-        qty, price = float(sh.get("qty") or 0), float(it.get("price") or 0)
-        out.append({"product_name": sh.get("product_name") or it.get("product_name", ""),
-                    "sku": sh.get("sku") or it.get("sku", ""), "quantity": qty,
-                    "unit": sh.get("unit") or it.get("unit", ""), "price": price, "subtotal": round(qty * price, 2),
-                    "discount_amount": 0.0, "line_total": round(float(rev_by_ship.get(sh.get("id")) or 0), 2),
-                    "shipment_id": sh.get("id")})
+        for it, qty, nilai in baris_pesanan.nilai_kiriman(order, semua, sh, float(rev_by_ship.get(sh.get("id")) or 0)):
+            it = it or {}
+            price = float(it.get("price") or 0)
+            out.append({"product_name": sh.get("product_name") or it.get("product_name", ""),
+                        "sku": sh.get("sku") or it.get("sku", ""), "quantity": qty,
+                        "unit": sh.get("unit") or it.get("unit", ""), "price": price, "subtotal": round(qty * price, 2),
+                        "discount_amount": 0.0, "line_total": round(nilai, 2), "shipment_id": sh.get("id")})
     return out
 
 
@@ -768,7 +770,7 @@ async def _isi_surat_jalan(order: Dict[str, Any], entity: Dict[str, Any], custom
         return None, "tanpa_ppn"
     per = {s["id"]: jr["rev_by_ship"].get(s["id"], 0.0) + k["per_ship"].get(s["id"], 0.0) for s in ships}
     extra = {"shipment_no": shipment_no, "shipment_ids": [s["id"] for s in ships], "journal_entry_ids": jr["ids"],
-             "journal_entry_numbers": jr["numbers"], "items": _baris_surat_jalan(order, ships, per),
+             "journal_entry_numbers": jr["numbers"], "items": await _baris_surat_jalan(order, ships, per),
              "faktur_date": jr["date"] or now_iso(), "nota_koreksi_ids": k["ids"]}
     return await _dokumen_draf(order, entity, customer, trigger="surat_jalan", doc_kind="faktur", harga_jual=jr["rev"] + k["net"],
                                ppn=jr["ppn"] + k["ppn"], extra=extra, actor=actor), ""

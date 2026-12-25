@@ -24,6 +24,7 @@ from core_utils import new_id, now_iso, safe_doc
 from db import db
 from input_rules import optional_reason, require_qty
 from services import atomic_claim as saga
+from services import baris_pesanan
 from services import koreksi_sesudah_retur as ksr
 from services import outbound_task_state as ots
 from services import pegangan, pintu_status
@@ -170,16 +171,15 @@ async def _susun_pesanan(task: Dict[str, Any], order: Dict[str, Any], niat: Dict
         from services.book_date import periksa_periode_dokumen_409
         await periksa_periode_dokumen_409(order.get("entity_id") or "", None, jenis="nota kredit")
     items = [dict(i) for i in order.get("items") or []]
-    for it in items:
-        if it.get("product_id") != pid:
-            continue
+    # P1-G — barang di beberapa baris: baris alokasi tugas ini dulu, sisanya baris berikutnya
+    asal = next((a.get("line_id") for a in order.get("allocations") or [] if a.get("id") == task.get("allocation_id")), "")
+    for it, kena in baris_pesanan.ukuran_turun(items, pid, kurang, asal):
         lama = float(it.get("base_quantity", it.get("quantity", 0)) or 0)
         if lama > 0:
-            baru = max(round(lama - kurang, 2), 0.0)
+            baru = max(round(lama - kena, 2), 0.0)
             it["quantity"], it["base_quantity"] = round(baru * float(it.get("quantity") or 0) / lama, 2), baru
             if "reserved_qty" in it:   # invarian L4-BO: base_qty == reserved+backorder+interco
-                it["reserved_qty"] = max(round(float(it.get("reserved_qty") or 0) - kurang, 2), 0.0)
-        break
+                it["reserved_qty"] = max(round(float(it.get("reserved_qty") or 0) - kena, 2), 0.0)
     from services.config_service import compute_order_pricing
     from services.tax_config_service import potret_dokumen
     harga = await compute_order_pricing(   # KN-A10 — diskon header dipertahankan; TX-T1 — aturan pajak saat pesanan dibuat

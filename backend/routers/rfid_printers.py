@@ -166,7 +166,9 @@ class ResolvePayload(BaseModel):
 async def post_resolve_item(job_id: str, item_id: str, payload: ResolvePayload, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "wms", "approve")
     from services import rfid_print_service as rps
-    res = await rps.resolve_item(job_id, item_id, resolve_scope_ids(await entity_ctx(request), None), actor["name"],
+    ctx = await entity_ctx(request)
+    await _assert_job_wh(ctx, job_id, "menindaklanjuti label job cetak gudang ini")
+    res = await rps.resolve_item(job_id, item_id, resolve_scope_ids(ctx, None), actor["name"],
                                  payload.action, payload.note, payload.evidence_type, payload.evidence_ref)
     await audit(actor["name"], "rfid_print_item_resolved", "rfid_print_job", job_id,
                 {"item_id": item_id, "action": payload.action, "evidence_type": payload.evidence_type,
@@ -178,12 +180,7 @@ async def post_resolve_item(job_id: str, item_id: str, payload: ResolvePayload, 
 async def _assert_job_wh(ctx: Any, job_id: str, action: str) -> Dict[str, Any]:
     """Petugas berpagar lokasi: job harus di gudang rollnya atau gudang printer tujuannya."""
     from services import location_scope
-    doc = await db.rfid_print_jobs.find_one({"id": job_id}, {"_id": 0, "warehouse_id": 1, "target_warehouse_id": 1,
-                                                             "created_by_user_id": 1}) or {}
-    if ctx.warehouse_ids is not None and not (
-            doc.get("target_warehouse_id") and location_scope.doc_in_scope("rfid_print_jobs", doc, ctx.warehouse_ids)):
-        await location_scope.assert_warehouse(ctx.user, doc.get("warehouse_id") or "", action)
-    return doc
+    return await location_scope.assert_dokumen(ctx, "rfid_print_jobs", job_id, action, ("created_by_user_id",))
 
 
 @router.get("/rfid/printers/tujuan")

@@ -35,6 +35,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from core_utils import new_id, next_doc_number, now_iso, qty_num_id, rupiah, safe_doc, timeline_entry
 from db import db
 from services import atomic_claim as saga
+from services import baris_pesanan
 from services import config_service
 from services import pegangan
 from services import pintu_status
@@ -358,6 +359,9 @@ def _apply_changes(items: List[Dict[str, Any]], changes: List[Dict[str, Any]],
         item = by_pid.get(pid)
         if not item:
             raise AmendmentError(f"Baris produk '{pid}' tidak ada di pesanan ini.")
+        if baris_pesanan.kembar({"items": items}, pid):   # P1-G — dulu diam-diam hanya baris terakhir yang berubah
+            raise AmendmentError(f"{item.get('product_name') or item.get('sku') or pid} ada di dua baris pesanan ini, jadi tidak bisa "
+                                 "diubah di sini. Buat pesanan baru.")
         old = float(item.get(field, 0) or 0)
         new = float(ch.get("to", 0) or 0)
         if new < 0:
@@ -667,11 +671,12 @@ async def preview(doc_type: str, doc_id: str, changes: List[Dict[str, Any]],
         before_doc = {k: float(base_priced.get(k, 0) or 0) for k in before_doc}
     after_doc = {k: float(priced.get(k, 0) or 0) for k in before_doc}
     basis: Dict[str, Any] = {}
+    isi_lama, isi_baru = await baris_pesanan.urut_keluar(order, base_items), await baris_pesanan.urut_keluar(order, new_items)
     if diretur:   # barang yang uang returnya sudah dihitung tetap memakai harga saat diretur
-        basis = await ksr.hitung(order, (base_items, base_disc), (new_items, disc), diretur, tersentuh)
+        basis = await ksr.hitung(order, (isi_lama, base_disc), (isi_baru, disc), diretur, tersentuh)
         before_doc, after_doc = basis.pop("before"), basis.pop("after")
     elif lewat_nota:
-        basis = {"bagian": await ksr.bagian_nota(order, (base_items, base_disc), (new_items, disc))}
+        basis = {"bagian": await ksr.bagian_nota(order, (isi_lama, base_disc), (isi_baru, disc))}
     before, after = before_doc["grand_total"], after_doc["grand_total"]
     delta = round(after - before, 2)
 
@@ -1257,16 +1262,20 @@ async def _tandai_berlaku(amd: Dict[str, Any], refs: List[Dict[str, Any]], auto:
 
 
 def _sync_backorders(backorders: List[Dict[str, Any]], items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Sisa backorder per produk = backorder_qty baris; kelebihan baris lama ditutup."""
-    left = {it.get("product_id"): float(it.get("backorder_qty") or 0) for it in items if "backorder_qty" in it}
+    """Sisa backorder per baris = backorder_qty baris; kelebihan baris lama ditutup. Tanpa `line_id` (satu baris, atau data lama) =
+    baris pertama barang itu yang masih kurang."""
+    from services.rencana_kirim import kunci_baris
+    left = {lid: float(it.get("backorder_qty") or 0) for lid, it in kunci_baris(items) if "backorder_qty" in it}
+    barang = {lid: it.get("product_id") for lid, it in kunci_baris(items)}
     out: List[Dict[str, Any]] = []
     for bo in backorders:
         pid = bo.get("product_id")
-        if pid not in left or bo.get("status") == "fulfilled":
+        lid = bo.get("line_id") or next((x for x in left if barang[x] == pid and left[x] > 0), pid)
+        if lid not in left or bo.get("status") == "fulfilled":
             out.append(bo)
             continue
-        qty = round(max(left[pid], 0.0), 2)
-        left[pid] = 0.0
+        qty = round(max(left[lid], 0.0), 2)
+        left[lid] = 0.0
         out.append({**bo, "backorder_qty": qty, "updated_at": now_iso(),
                     **({"status": "fulfilled"} if qty < 0.01 else {})})
     return out

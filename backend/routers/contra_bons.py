@@ -20,6 +20,7 @@ from schemas_contrabon import (
 from services import contra_bon_reminder as reminder
 from services import contra_bon_service as cbs
 from services import nominal
+from services import owner_scope
 from services import vendor_kind as vk
 
 router = APIRouter(prefix="/api")
@@ -134,6 +135,7 @@ async def set_invoice_exchange(supplier_id: str, payload: InvoiceExchangeIn,
                                request: Request) -> Dict[str, Any]:
     """Atur jadwal tukar faktur satu supplier (mis. setiap Selasa / tanggal 25)."""
     actor = await require_permission(request, "contra_bon", "update")
+    await owner_scope.ambil_dokumen(request, "suppliers", supplier_id, tidak_ada="Supplier tidak ditemukan.")
     try:
         res = await reminder.set_schedule(supplier_id, payload.model_dump(), actor)
     except cbs.ContraBonError as exc:
@@ -148,7 +150,7 @@ async def contra_bon_bank_candidates(line_id: str, request: Request,
                                      entity_id: str = "") -> Dict[str, Any]:
     """US8 — kontrabon yang pantas dilunasi oleh satu baris mutasi bank keluar."""
     await require_permission(request, "contra_bon", "view")
-    from services import owner_scope   # G1-E — baris mutasi bank milik PT yang ditugaskan ke pengguna
+    # G1-E — baris mutasi bank milik PT yang ditugaskan ke pengguna
     await owner_scope.ambil_dokumen(request, "bank_statement_lines", line_id,
                                     tidak_ada="Baris mutasi bank tidak ditemukan.")
     try:

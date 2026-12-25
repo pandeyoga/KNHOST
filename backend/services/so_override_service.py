@@ -16,7 +16,7 @@ from fastapi import HTTPException
 from db import db
 from core_utils import now_iso, safe_doc
 from services import atomic_claim as saga
-from services import so_approvals
+from services import baris_pesanan, so_approvals
 from services.config_service import compute_order_pricing
 from services.tax_config_service import potret_dokumen
 from services import kota as _kota
@@ -309,6 +309,7 @@ async def _sync_line(order: Dict[str, Any], item: Dict[str, Any], warehouses: Di
 
 def _plan_lines(order: Dict[str, Any], lines: List[Dict[str, Any]]):
     by_pid = {i["product_id"]: i for i in order.get("items") or []}
+    kembar = {p: iter([i for i in order["items"] if i["product_id"] == p]) for p in by_pid if baris_pesanan.kembar(order, p)}
     qty_plan: Dict[str, Any] = {}
     price_changes: List[Dict[str, Any]] = []
     diff: List[Dict[str, Any]] = []
@@ -318,6 +319,11 @@ def _plan_lines(order: Dict[str, Any], lines: List[Dict[str, Any]]):
         if not it:
             raise OverrideError(f"Baris {pid} tidak ada di pesanan.")
         name = it.get("product_name") or it.get("sku") or pid
+        if pid in kembar:   # P1-G — baris ke-n = baris pesanan ke-n; dulu yang berubah selalu baris terakhir
+            it = next(kembar[pid], it)
+            if ln.get("remove") or any(ln.get(f) is not None and abs(float(ln[f]) - float(it.get(f) or 0)) > 0.0001 for f in ("quantity", *PRICE_FIELDS)):
+                raise OverrideError(f"{name} ada di dua baris pesanan ini, jadi tidak bisa diubah di sini. Buat pesanan baru.")
+            continue
         if ln.get("remove"):
             qty_plan[pid] = None
             diff.append(_chg(name, "remove", "Hapus baris", float(it.get("quantity") or 0), 0, pid))
@@ -504,8 +510,14 @@ async def _susun_alokasi(ctx: "ap.KonteksPesanan", order: Dict[str, Any], items:
     allocations = [a for a in order.get("allocations") or [] if a.get("product_id") not in touched]
     backorders = [b for b in order.get("backorders") or []
                   if b.get("product_id") not in kekurangan or b.get("status") == "fulfilled"]
+    kembar = [p for p in dict.fromkeys(i["product_id"] for i in items) if p in touched and baris_pesanan.kembar({"items": items}, p)]
+    for pid in kembar:   # P1-G — barang di beberapa baris: rollnya dibagi ke barisnya, bukan dihitung di tiap baris
+        baru, tunggu = await baris_pesanan.susun(ctx, {**order, "items": items}, pid, await _held(order["id"], pid), warehouses,
+                                                 f"Disesuaikan karena pesanan diubah oleh {nama}.")
+        allocations += baru
+        backorders += tunggu if pid in kekurangan else []
     for it in items:
-        if it["product_id"] not in touched:
+        if it["product_id"] not in touched or it["product_id"] in kembar:
             continue
         allocations += await _sync_line(order, it, warehouses, nama)
         if it["product_id"] in kekurangan and it["backorder_qty"] > EPS:

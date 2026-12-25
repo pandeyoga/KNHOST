@@ -269,7 +269,7 @@ async def _shipment_row(ctx: _Ctx, o: Dict[str, Any], sh: Dict[str, Any]) -> Opt
         return None
     _, alloc = _order_net_alloc(o)
     net = round(sum(alloc), 2)
-    revenue = round(net * gl.shipment_value_share(o, sh), 2)
+    revenue = round(net * await gl.porsi_kiriman(o, sh), 2)
     snap = sh.get("rolls") or []
     if _snapshot_lengkap(sh):
         cb = round(sum(float(r.get("extended_cost") or float(r["unit_cost"]) * float(r.get("length") or 0))

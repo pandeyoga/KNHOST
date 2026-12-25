@@ -21,10 +21,9 @@ from core_utils import new_id, now_iso
 from db import db
 from services import alokasi_pesanan as ap
 from services import atomic_claim as saga
-from services import hak_roll
+from services import baris_pesanan, hak_roll
 from services.pesanan_tuntas import kunci_pesanan
-from services.roll_service import (TAHAN_ALIH, _recompute_reserved_stage, allocations_from_reserved_rolls, free_length,
-                                   pending_cuts, rebuild_balance, roll_mentah)
+from services.roll_service import TAHAN_ALIH, _recompute_reserved_stage, free_length, pending_cuts, rebuild_balance, roll_mentah
 from services.so_status import stage_fields
 
 EPS = 0.01
@@ -218,20 +217,11 @@ async def _simpan(order: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
     item = next(i for i in order["items"] if i.get("product_id") == pid)
     sisa = await _dipegang(oid, pid)
     dilepas, dipegang = _panjang(n["rolls"]), _panjang(sisa)
-    # Yang ditunggu dari PT lain punya hitungannya sendiri, bukan kekurangan.
-    kurang = round(float(item.get("base_quantity") or item.get("quantity") or 0) - dipegang - float(item.get("intercompany_pending_qty") or 0), 2)
-    item["reserved_qty"], item["backorder_qty"] = dipegang, kurang if kurang > EPS else 0.0
-    if item.get("qty_rolls") is not None:
-        item["qty_rolls"] = len(sisa)
-    baru = allocations_from_reserved_rolls(pid, sisa, {w["id"]: w async for w in db.warehouses.find({}, {"_id": 0})}, status="allocated") if sisa else []
-    for a in baru:
-        a["allocation_explanation"] = f"{len(n['roll_ids'])} roll dilepas sebagian oleh {who} ({dilepas:g}) — {len(sisa)} roll dipertahankan."
+    baru, kurang = await baris_pesanan.susun(
+        await ap.dari_pesanan(order), order, pid, sisa, {w["id"]: w async for w in db.warehouses.find({}, {"_id": 0})},
+        f"{len(n['roll_ids'])} roll dilepas sebagian oleh {who} ({dilepas:g}) — {len(sisa)} roll dipertahankan.", {"stok_sejak": now_iso()})
     alokasi = [a for a in order.get("allocations") or [] if a.get("product_id") != pid] + baru
-    tunggu = [b for b in order.get("backorders") or [] if b.get("product_id") != pid]
-    if item["backorder_qty"] > EPS:
-        penanda = await ap.penanda_segar(await ap.dari_pesanan(order), order, pid, item["backorder_qty"])
-        tunggu.append(ap.baris_kekurangan(item, order.get("entity_id"), ap.kota_kirim(order), dipegang, item["backorder_qty"],
-                                          {**penanda, "stok_sejak": now_iso()}))
+    tunggu = [b for b in order.get("backorders") or [] if b.get("product_id") != pid] + kurang
     catatan = {"id": n["id"], "product_id": pid, "sku": item.get("sku", ""), "product_name": item.get("product_name", ""),
                "roll_ids": n["roll_ids"], "roll_nos": [r["roll_no"] or "" for r in n["rolls"]], "qty": dilepas, "unit": item.get("unit", ""),
                "by": who, "by_id": n["pelaku"].get("id") or "", "at": n["waktu"], "reason": n["alasan"], "untuk": n["untuk"]}
@@ -244,17 +234,18 @@ async def _simpan(order: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
                                     hanya_dari=order["status"])
     await audit(who, "so_rolls_released_partial", "sales_order", oid, {
         "product_id": pid, "released": len(n["roll_ids"]), "kept": len(sisa), "qty": dilepas, "reserved_qty": dipegang,
-        "backorder_qty": item["backorder_qty"], "untuk": (n["untuk"] or {}).get("number", "")}, reason=n["alasan"])
+        "backorder_qty": round(sum(b["backorder_qty"] for b in kurang), 2), "untuk": (n["untuk"] or {}).get("number", "")}, reason=n["alasan"])
     return saved
 
 
 async def _serahkan(order: Dict[str, Any], n: Dict[str, Any]) -> float:
     """Isikan roll yang disisihkan ke penerima pilihan. Yang tidak terpakai bebas lagi untuk antrean. → panjang yang diterimanya."""
     from services import alert_ops_service as ops
-    from services.backorder_service import _fill_order, lepas_sisa_alih, tandai_tertunda
+    from services.backorder_service import _fill_order, _masih_bebas, lepas_sisa_alih, tandai_tertunda
     pid, pt, untuk = n["product_id"], order.get("entity_id") or "", n["untuk"]
     saring = {"id": {"$in": n["roll_ids"]}, "earmarked_for.id": untuk["id"], "earmarked_for.source": TAHAN_ALIH}
-    rolls = await db.inventory_rolls.distinct("id", {**saring, "status": "available"})
+    # P1-G — roll yang sudah habis dibagi ke beberapa baris penerimanya tidak diisikan lagi (pelanjut sesudah server mati)
+    rolls = await _masih_bebas(await db.inventory_rolls.distinct("id", saring))
     r: Dict[str, Any] = {"got": 0.0}
     if rolls:
         r = await _fill_order({"id": untuk["id"]}, pid, pt, cap=_panjang(n["rolls"]), actor_name=n["pelaku"].get("name") or "system",

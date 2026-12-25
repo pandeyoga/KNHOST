@@ -25,6 +25,7 @@ from typing import Any, Dict, Iterable, List, Optional
 from db import db
 from core_utils import new_id, now_iso
 from services import alokasi_pesanan as ap
+from services import baris_pesanan
 from services.atomic_claim import LOCK, milik
 from services.roll_state import TIDAK_DITAHAN   # G3-C — roll yang ditahan siapa pun tidak diambil
 logger = logging.getLogger(__name__)
@@ -238,7 +239,8 @@ async def _fill_order_locked(order: Dict[str, Any], product_id: str, owner_entit
                 picked, tahan = await ap.saring_roll(ctx, product_id, picked, need)
                 await _tahan_untuk_pesanan(order, tahan)
             allocs, _info = await _reserve_picked(ctx, product_id, owner_entity_id, picked, need, otomatis=saring_lot), {}
-            picked = []   # roll pilihan dipakai sekali (baris backorder berikutnya → FIFO bila masih kurang)
+            # roll pilihan dipakai sekali; P1-G — barang di beberapa baris: sisanya untuk baris berikutnya, sebelum FIFO
+            picked = await _masih_bebas(picked) if bo.get("line_id") else []
         else:
             # `cap` = jumlah yang diputuskan orang → penanda "tunggu satu lot" tidak menahannya; aturan lot tetap.
             allocs, _info = await ap.cadangkan(ctx, product_id, need, sebagian=True,
@@ -270,12 +272,11 @@ async def _fill_order_locked(order: Dict[str, Any], product_id: str, owner_entit
             for f in ("lot_hold", "lot_wait", "kedatangan", "stok_sejak"):
                 bo.pop(f, None)
         bo["updated_at"] = now_iso()
+        if bo.get("line_id"):   # P1-G — barang ini ada di beberapa baris pesanan
+            allocs = [{**a, "line_id": bo["line_id"]} for a in allocs]
         order["allocations"] = list(order.get("allocations", [])) + allocs
         new_allocs.extend(allocs)
-        for it in order.get("items", []):
-            if it.get("product_id") == product_id:
-                it["reserved_qty"] = round(float(it.get("reserved_qty", 0) or 0) + got, 2)
-                it["backorder_qty"] = round(max(0.0, float(it.get("backorder_qty", 0) or 0) - got), 2)
+        baris_pesanan.terisi(order, product_id, got, bo.get("line_id"))
         order_got += got
         if got + EPS < need:
             exhausted = not (tahanan or menunggu)
@@ -530,6 +531,13 @@ async def setujui_lot(order_id: str, product_id: str, penyetuju: Dict[str, str],
     r = (await _fill_order({"id": order_id}, product_id, order.get("entity_id") or "", actor_name=actor.get("name", ""),
                            reason=f"Lot berbeda disetujui toko ({penyetuju['approved_by']})") if kurang > EPS and not pilih_sendiri else {"got": 0.0})
     return {"approved_lots": minta, "filled_qty": r["got"], "busy": bool(r.get("busy"))}
+
+
+async def _masih_bebas(roll_ids: List[str]) -> List[str]:
+    """Roll pilihan yang belum habis dibagikan, urutan pilihannya tetap."""
+    from services.roll_service import free_length
+    ada = {r["id"] async for r in db.inventory_rolls.find({"id": {"$in": roll_ids}, "status": "available"}, {"_id": 0}) if free_length(r) > EPS}
+    return [x for x in roll_ids if x in ada]
 
 
 async def _reserve_picked(ctx: "ap.KonteksPesanan", product_id: str, owner_entity_id: str, roll_ids: List[str],
