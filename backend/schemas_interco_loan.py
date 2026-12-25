@@ -20,6 +20,7 @@ class IntercoLoanCreate(BaseModel):
 class IntercoLoanRepay(BaseModel):
     amount: MoneyDecimal = Field(..., gt=0)
     note: str = ""
+    sisa_dilihat: Optional[float] = None      # sisa pinjaman di layar pencatat; sudah berubah → 409
 
 
 class IntercoLoanDecision(BaseModel):
