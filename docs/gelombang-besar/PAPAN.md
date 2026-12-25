@@ -36,7 +36,7 @@ Status paling jauh dari pelaksana di `TRACKER.md` tetap `implemented_pending_rev
 | G6-D | 6 | Kunjungan dan prospek | tergabung | [hasil](hasil/G6-D.md) |
 | G7-T | 7 | Tahan mati di tengah transaksi | diperbaiki sesudah ditinjau | [hasil](hasil/G7-T.md) |
 | G7-T2 | 7 | Lanjutan tahan mati: stok, gudang, dan pesanan | jalan |  |
-| G7-T3 | 7 | Lanjutan tahan mati: uang dan pembelian | tergabung | 0f4ef400 |
+| G7-T3 | 7 | Lanjutan tahan mati: uang dan pembelian | tergabung | [hasil](hasil/G7-T3.md) |
 | G7-L1 | 7 | Layar penjualan, retur, marketing | tergabung; sisa layar dikerjakan di bagian kedua | [hasil](hasil/G7-L1.md) |
 | G7-L2 | 7 | Layar pembelian, R&D, desain, MD | tergabung | [hasil](hasil/G7-L2.md) |
 | G7-L3 | 7 | Layar gudang dan logistik | tergabung; sisa layar dikerjakan di bagian kedua | [hasil](hasil/G7-L3.md) |
