@@ -14,6 +14,7 @@ Aturan:
 - Sub-jenis (`induk.anak`) dipakai bila satu antrean memuat beberapa keputusan dengan aturan berbeda.
 - `max_levels` (0 = bebas): jumlah jenjang terbanyak yang boleh disimpan di Aturan Persetujuan untuk jenis itu — untuk
   keputusan yang pintunya diputus SATU orang (bentuk keputusan, bukan nilai bisnis); `max_levels_message` = pesan tolak.
+- `antrean_lain`: antrean lain yang diputus dengan aturan jenis ini juga (order makloon memakai aturan PR).
 """
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -24,8 +25,8 @@ GROUPS: Tuple[str, ...] = ("Penjualan", "Pembelian", "Keuangan", "Gudang", "R&D"
 def _k(label: str, group: str, queue_key: str, permissions: Tuple[str, ...], amount_field: str = "",
        reject_permissions: Tuple[str, ...] = (), level_status: Optional[Dict[int, str]] = None,
        level_labels: Optional[Dict[int, str]] = None, note: str = "", max_levels: int = 0,
-       max_levels_message: str = "") -> Dict[str, Any]:
-    return {"label": label, "group": group, "queue_key": queue_key, "permissions": tuple(permissions),
+       max_levels_message: str = "", antrean_lain: Tuple[str, ...] = ()) -> Dict[str, Any]:
+    return {"label": label, "group": group, "queue_key": queue_key, "antrean_lain": tuple(antrean_lain), "permissions": tuple(permissions),
             "reject_permissions": tuple(reject_permissions or ()), "amount_field": amount_field,
             "level_status": dict(level_status or {}), "level_labels": dict(level_labels or {}), "note": note,
             "max_levels": int(max_levels or 0), "max_levels_message": max_levels_message}
@@ -79,7 +80,8 @@ APPROVAL_KINDS: Dict[str, Dict[str, Any]] = {
                                        reject_permissions=("purchase_order.reject",)),
     "purchase_requisition": _k("Permintaan Pembelian (PR)", "Pembelian", "purchase_requisition",
                                ("purchase_requisition.approve",), amount_field="total_est_amount",
-                               reject_permissions=("purchase_requisition.reject",)),
+                               reject_permissions=("purchase_requisition.reject",), antrean_lain=("makloon_order",),
+                               note="Berlaku juga untuk order makloon yang nilainya melewati batas ini."),
     "purchase_return": _k("Retur pembelian", "Pembelian", "purchase_return", ("purchase_return.approve",)),
     "po_variance": _k("Selisih penerimaan PO", "Pembelian", "po_variance", ("purchase_order.update",)),
     "makloon_claim": _k("Klaim selisih makloon", "Pembelian", "makloon_claim", ("makloon_order.claim_approve",),
@@ -229,7 +231,7 @@ def has_amount(doc_kind: str) -> bool:
 
 
 def kinds_for_queue(queue_key: str) -> List[str]:
-    return [k for k, v in APPROVAL_KINDS.items() if v["queue_key"] == queue_key]
+    return [k for k, v in APPROVAL_KINDS.items() if queue_key in (v["queue_key"], *v["antrean_lain"])]
 
 
 def perm_pairs(doc_kind: str, action: str = "approve") -> List[Tuple[str, str]]:

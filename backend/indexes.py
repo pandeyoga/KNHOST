@@ -564,6 +564,10 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("po_id", A)],
         [("number", A)],
         [("gl_status", A)],   # G5-D — lencana "jurnal gagal" di setiap layar
+        # G4-B — saringan "Posisi" (`posisi_retur_saring`)
+        [("entity_id", A), ("created_at", D)],
+        [("entity_id", A), ("status", A), ("supplier_status", A), ("created_at", D)],
+        [("entity_id", A), ("supplier_rejected_rolls.roll_id", A)],
     ],
     "sales_returns": [
         [("entity_id", A), ("status", A), ("created_at", D)],
@@ -576,6 +580,9 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("flow", A), ("goods_return_pending", A), ("entity_id", A)],       # Gudang: kembalikan ke pelanggan
         [("flow", A), ("goods_counts.with_holder", A), ("entity_id", A)],   # Gudang: menunggu kiriman ($or)
         [("flow", A), ("goods_counts.at_warehouse", A), ("entity_id", A)],
+        # G4-B — saringan "Posisi" (`posisi_retur_saring`)
+        [("entity_id", A), ("created_at", D)],
+        [("jemput.status", A), ("entity_id", A), ("status", A)],
     ],
     "purchase_requisitions": [
         [("entity_id", A), ("status", A), ("created_at", D)],

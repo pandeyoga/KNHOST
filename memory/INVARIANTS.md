@@ -257,3 +257,15 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   Penjaga: `scripts/guardrails/verify_samar_berkas.py`.
 - **INV-KOREKSI-RETUR-01 — koreksi harga hanya mengenai barang yang masih ditagih** (`services/koreksi_sesudah_retur.py`, G6-B): barang yang uang
   returnya sudah dihitung tidak ikut; retur yang belum diproses memakai harga baru. Penjaga: `tests_mem/test_GB_G6-B_retur_koreksi.py`.
+- **INV-TOLAK-PESANAN-01 — roll yang ditahan tidak bisa masuk pesanan, dan roll pesanan yang ditahan tidak berangkat tanpa keputusan** (G3-C
+  putaran 5): syaratnya satu, `roll_state.TIDAK_DITAHAN`/`ditahan`; akibatnya diurus `services/roll_ditolak_pesanan.py`. Penjaga:
+  `scripts/guardrails/verify_hak_roll.py` dan `tests_mem/test_GB_G3-C_*`.
+- **INV-HRG-01 — harga jual hanya disimpan dengan tanggal yang terbaca, dan harga yang diubah lewat impor benar-benar berlaku** (G2-D putaran 4).
+  Satu pembaca tanggal `services/baca_tanggal.py`, satu pembaca rupiah `csv_money.py`. Penjaga: `scripts/integrity_harga.py` (dipanggil
+  `verify_data_integrity`).
+- **INV-PO-TOLAK-01 — PO yang ditolak tidak meninggalkan barang diterima yang buntu** (G1-H putaran 7). Satu pintu
+  `services/po_penolakan.py` (`tolak`, `lanjutkan`): kembali ke `isi_berlaku`, atau ditutup sebatas yang diterima. Uji:
+  `tests_mem/test_GB_G1H_po_ditolak.py`.
+- **INV-MKO-BATAS-01 — order makloon di atas batas permintaan pembelian menunggu persetujuan dari pintu mana pun** (G1-H putaran 7).
+  Pintu `services/makloon_persetujuan.py`; harga perkiraan barang satu sumber `services/hpp_perkiraan.py` dan tidak dijurnal. Uji:
+  `tests_mem/test_GB_G1H_order_menunggu.py`, `test_GB_G1H_hpp_perkiraan.py`.

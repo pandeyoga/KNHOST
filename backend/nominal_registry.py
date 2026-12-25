@@ -382,6 +382,7 @@ KUNCI_HPP_GLOBAL = frozenset({
     "cogs_stock", "cogs_transit", "impairment_amount", "grade_impairment_amount", "grade_impairment_total", "adjust_amount",
     "book_unit_before", "book_unit_after", "book_unit_cost", "writeoff_amount", "writeoff_total",
     "wac_base", "wac_landed",
+    "hpp_perkiraan",              # G1-H — perkiraan untuk penilaian, bukan harga pokok, tetapi sama rahasianya
 })
 #: G6-C — nama umum yang berarti harga modal hanya di dalam objek ini: {kunci induk: kunci anak}.
 KUNCI_HPP_DI_DALAM: Dict[str, frozenset] = {
@@ -454,7 +455,9 @@ UANG_GUDANG_JALUR: Dict[str, frozenset] = {
     "/api/process-recipes": frozenset({"default_tariff", "aux_cost", "aux_cost_default", "min_charge"}),
     "/api/supplier-contracts": frozenset({"min_charge"}),
     "/api/makloon": frozenset({"default_tariff", "aux_cost", "aux_cost_default", "bill_total", "service_bill_total",
-                               "service_ap_outstanding", "total_service_cost", "min_charge"}),
+                               "service_ap_outstanding", "total_service_cost", "min_charge",
+                               # G1-H — nilai order dan pengajuan persetujuannya
+                               "approval_amount", "from_amount", "amount", "material_est_price", "material_price"}),
     "/api/rnd": frozenset({"cost_total", "sample_cost", "material_cost", "margin_pct"}),
     "/api/rfqs": frozenset({"price_map"}),
     "/api/purchase-requisitions": frozenset({"est_value"}),
@@ -473,6 +476,7 @@ KUNCI_BIAYA_OD = frozenset({"cost_price", "margin_pct", "default_margin_pct", "s
                             "loss_lines", "revalidation_ref", "eta_warning",
                             # G1-H (X1-04) — rincian biaya jalur makloon (bahan + jasa) dan keterangannya
                             "cost_kind", "material_cost_unit", "service_cost_unit", "cost_incomplete", "cost_note",
+                            "cost_estimated", "cost_missing_product_id",
                             "cost_at_lock", "winner_name", "actual_profit"})
 KUNCI_BIAYA_BARIS_SO_OD = frozenset({"cost_price", "margin_pct", "unit_cost"})
 #: MN-T3 (K-18) — nominal kredit/piutang kartu pelanggan yang DIKOSONGKAN tanpa izin bagian ringkasan (kelompok piutang;
@@ -725,6 +729,7 @@ PAPAN_SETUJU: Dict[str, Optional[Tuple[str, ...]]] = {
     "payment_variance": ("harga_jual", "piutang"), "credit_override": ("harga_jual", "piutang"),
     "od_cancel_credit_note": ("harga_jual",), "sales_return_exception": ("harga_jual",),
     "purchase_order": ("harga_beli",), "purchase_requisition": ("harga_beli",), "purchase_return": ("harga_beli",),
+    "makloon_order": ("harga_beli",),   # G1-H — nilai order makloon yang menunggu persetujuan
     "landed_cost": ("harga_beli",), "makloon_claim": ("harga_beli",), "makloon_loss": ("harga_pokok",),
     "po_variance": ("harga_beli",), "vendor_bill": ("hutang",), "contra_bon_verify": ("hutang",),
     "expense_bill": ("hutang",),   # G4-C T9 — tagihan biaya menunggu ACC

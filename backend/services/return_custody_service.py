@@ -96,12 +96,14 @@ async def pickup(return_id: str, codes: List[str], holder: Dict[str, Any], actor
 async def return_to_customer(return_id: str, codes: List[str], note: str, actor: Dict[str, Any], *,
                              sekarang: Optional[str] = None) -> Dict[str, Any]:
     """Barang yang dipegang KN (pemegang / gudang) dikembalikan ke pelanggan → `returned_to_customer`. Hanya untuk retur
-    ditolak/dibatalkan atau roll tertolak (aturan di `journey.scan`); catatan wajib ≥ 5 huruf."""
+    ditolak/dibatalkan atau roll tertolak (aturan di `journey.scan`); catatan wajib ≥ 5 huruf. G4-B — surat jalan kembalinya terbit
+    bersama pindainya (`jemput_niat.kembalikan`)."""
     await _retur(return_id)
     catatan = str(note or "").strip()
     if len(catatan) < CATATAN_MIN:
         raise galat(400, "ALASAN_WAJIB", PESAN_ALASAN)
-    return await _pindai(return_id, "returned", codes, actor, note=catatan[:500], sekarang=sekarang)
+    from services import jemput_niat
+    return await jemput_niat.kembalikan(return_id, actor, codes=codes, catatan=catatan, sekarang=sekarang)
 
 
 def _last_pickup(ret: Dict[str, Any]) -> Dict[str, Any]:

@@ -23,6 +23,7 @@ import uuid
 from typing import Any, Dict
 
 import pytest
+from pembantu_batas import order_tanpa_batas
 
 KSC, KANDA = "ent_ksc", "ent_kanda"
 RAK = ("A-01", "A-02", "B-01")
@@ -132,6 +133,7 @@ async def spk(klien, h: Dict[str, str], d: Dict[str, Any], qty: float, *, entity
     """SPK satu langkah (PFD di mitra celup dunia) bahan greige `qty` yard dari gudang dunia ke gudang dunia.
     `entity` kosong = PT header `h` (bawaan KSC); diisi → header `X-Entity-Id` ditimpa."""
     ent = entity or h.get("X-Entity-Id") or KSC
+    await order_tanpa_batas()
     r = await klien.post("/api/makloon-orders", headers={**h, "X-Entity-Id": ent}, json={
         "mode": "process_only", "material_product_id": d["g"], "material_qty": qty, "material_unit": "yard",
         "from_warehouse_id": d["wh"], "target_warehouse_id": d["wh"], "manual_material_reason": "uji GRG",

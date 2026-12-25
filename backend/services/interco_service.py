@@ -39,6 +39,7 @@ from services import gl_service
 from services.book_date import umur_hari
 from services import roll_cost_history as _cost_history
 from services.costing_service import wac_for_product
+from services.roll_state import TIDAK_DITAHAN   # G3-C — roll yang ditahan siapa pun tidak diambil
 
 EPS = 0.01
 
@@ -2777,7 +2778,7 @@ async def _auto_fulfill_after_interco_receipt(
         if linked_so:
             moved = [r["id"] async for r in db.inventory_rolls.find(
                 {"acquired.ref_id": transfer.get("id"), "owner_entity_id": buyer_entity, "product_id": pid,
-                 "status": "available"}, {"_id": 0, "id": 1})]
+                 "status": "available", **TIDAK_DITAHAN}, {"_id": 0, "id": 1})]
             if moved:
                 try:
                     r1 = await _fill_order(linked_so, pid, buyer_entity, actor_name=actor or "system",

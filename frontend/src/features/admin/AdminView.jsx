@@ -118,6 +118,7 @@ export default function AdminView({
   const [product, setProduct] = useState(emptyProduct);
   const [savingProduct, setSavingProduct] = useState(false);
   const [editingProductId, setEditingProductId] = useState(null);
+  const fotoAwal = useRef("");
   const [productError, setProductError] = useState("");
   const [showImportExport, setShowImportExport] = useState(false);
   // FASE L — penyaring lini pada Master Produk (records sudah dipagar server lewat `line_scope`).
@@ -153,7 +154,8 @@ export default function AdminView({
     setProductError(""); setSavingProduct(true);
     // Fase A — form TIDAK direset bila server menolak supaya isian pengguna tidak hilang & pesan validasi terbaca.
     // KODE (22 Des) — tab ini hanya MENGUBAH produk; produk baru lahir dari Induk Artikel (kode dibuat otomatis).
-    const res = await onAdminPatch("products", editingProductId, product);
+    const { image, ...isi } = product;   // G1-H — foto dari galeri tidak dikirim balik: server menolak isian yang tidak disimpannya
+    const res = await onAdminPatch("products", editingProductId, image === fotoAwal.current ? isi : product);
     setSavingProduct(false);
     if (res && res.ok === false) { setProductError(res.error || "Gagal menyimpan produk."); return; }
     resetProductForm();
@@ -167,10 +169,11 @@ export default function AdminView({
       line_code: row.line_code || "",          // FASE L — lini kerja MD
       yarn_count: row.yarn_count || "", yarn_count_system: row.yarn_count_system || "",
       motif: row.motif || "", grade: row.grade || "", supplier: row.supplier || "",
-      base_unit: row.base_unit || "meter", price: Number(row.price || 0), hpp: Number(row.hpp || 0), hpp_source: row.hpp_source || "",
+      base_unit: row.base_unit || "meter", price: Number(row.price || 0),
       gramasi: Number(row.gramasi || 0), lebar: Number(row.lebar || 0), image: row.image || "", description: row.description || "", uom_conversions: row.uom_conversions || [],
       exclusivity: row.exclusivity || "umum", owner_sales_ids: row.owner_sales_ids || [],
     });
+    fotoAwal.current = row.image || "";
     setEditingProductId(row.id);
     setShowCreateForm(true);  // F3 — buka form saat Edit (sebelumnya tetap tertutup)
   };

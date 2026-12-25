@@ -182,6 +182,8 @@ async def terbitkan(order_id: str, warehouse_id: str, actor: Dict[str, Any], *, 
                                                   "gl_status": {"$in": list(BERJALAN)}}, {"_id": 0, "id": 1})
         if terhenti:
             return await _niat.lanjutkan(terhenti["id"], actor, paksa=True)
+        from services.roll_ditolak_pesanan import periksa_kirim   # G3-C — sebelum nomor surat jalan pertama dipakai
+        await periksa_kirim(order_id, warehouse_id)
         r = await rancang(order_id, warehouse_id, rencana_id=rencana_id, perjalanan_id=perjalanan_id, muat=muat)
         if not r["kelompok"]:
             raise rk.galat("TIDAK_ADA_MUATAN", "Tidak ada roll yang bisa dimuat ke armada yang dipilih. Periksa jumlah di perjalanannya.")
@@ -227,6 +229,8 @@ async def _satu_baris(k: Dict[str, Any], b: Dict[str, Any], nomor: str, actor: D
         return ada
     if b["roll_ids"] and not set(b["roll_ids"]) & set(picked_roll_ids(task or {})):
         return None        # rollnya sudah keluar lewat surat jalan lain selagi proses ini terhenti
+    if not task or round(float(task.get("picked_qty") or 0) - float(task.get("shipped_qty") or 0), 2) <= EPS:
+        return None        # G3-C — isinya sudah diganti roll lain (rollnya ditolak) selagi proses ini terhenti
     _t, shp = await dispatch_task(task, b["qty"], actor.get("name", ""), shipment_no=nomor, batch_id=k["id"],
                                   muat={"shipment_id": b["shipment_id"], "roll_ids": b["roll_ids"], "perjalanan_id": k["perjalanan_id"]})
     return shp

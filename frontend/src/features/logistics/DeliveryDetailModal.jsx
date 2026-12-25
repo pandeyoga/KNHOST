@@ -11,6 +11,8 @@ import { addPosition, deletePhoto, deletePosition, getDelivery, photoUrl, transi
 import PickupHandoverPanel from "./PickupHandoverPanel";
 import ManifestPanel from "./ManifestPanel";
 import Obrolan from "../kerja/Obrolan";
+import OngkirForm from "./rencana/OngkirForm";
+import Button from "../../components/Button";
 import MoneyInput from "../../components/MoneyInput";
 import { formatCurrency, formatDateTime } from "../../utils/formatters";
 
@@ -35,6 +37,7 @@ export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenO
   }
   const [receiver, setReceiver] = useState("");
   const [edit, setEdit] = useState(null);
+  const [ongkir, setOngkir] = useState(false);
 
   async function refresh() {
     try { const r = await getDelivery(id); setD(r); setReceiver((v) => v || r.receiver_name_hint || ""); setEdit({ courier_name: r.courier_name, tracking_no: r.tracking_no, service_level: r.service_level || "", shipping_cost: r.shipping_cost || 0, vehicle_plate: r.vehicle_plate, driver_name: r.driver_name, eta: r.eta, destination: r.destination, receiver_phone: r.receiver_phone || "" }); }
@@ -208,7 +211,10 @@ export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenO
           {!isPickup && <div className="sm:col-span-2"><Field label="Tujuan" k="destination" edit={edit} setEdit={setEdit} editable={editable} d={d} /></div>}
           <Field label={isPickup ? "Telepon pelanggan" : "Telepon penerima"} k="receiver_phone" type="tel" edit={edit} setEdit={setEdit} editable={editable} d={d} />
         </div>
-        {editable && <div className="flex justify-end mt-2"><button data-testid="logistics-save-info" className="secondary-button" disabled={!!busy} onClick={() => run("save", () => updateDelivery(id, { ...edit, shipping_cost: Number(edit.shipping_cost) || 0 }), "Data pengiriman tersimpan.")}><Save size={13} /> Simpan data</button></div>}
+        {(editable || (canManage && d.bisa_catat_ongkir)) && <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+          {canManage && d.bisa_catat_ongkir && <Button kecil disabled={!!busy} onClick={() => setOngkir(true)} testId="logistics-ongkir">Catat ongkir</Button>}
+          {editable && <button data-testid="logistics-save-info" className="secondary-button" disabled={!!busy} onClick={() => run("save", () => updateDelivery(id, { ...edit, shipping_cost: Number(edit.shipping_cost) || 0 }), "Data pengiriman tersimpan.")}><Save size={13} /> Simpan data</button>}</div>}
+        {ongkir && <OngkirForm sumber={{ jenis: "pengiriman", id: d.id, number: d.number }} onClose={() => setOngkir(false)} onSaved={() => setOngkir(false)} />}
 
         {/* Riwayat */}
         <details className="mt-3"><summary className="text-fs-12 font-bold text-kn-text-2 cursor-pointer">Riwayat ({(d.timeline || []).length})</summary>

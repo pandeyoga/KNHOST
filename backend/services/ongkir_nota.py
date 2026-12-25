@@ -14,7 +14,7 @@ apa pun diperiksa lagi dari awal: bisa jadi catatannya sudah dibatalkan atau tag
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
 
@@ -194,11 +194,11 @@ async def _jalankan_tagih(n: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str,
         except HTTPException:
             await _lepas_tagih(n, actor, "tidak jadi ditagihkan")
             raise
-        sj = ", ".join(r["shipment_nos"])
+        sj, nama = ", ".join(r["shipment_nos"]), await ok.nama_baris(d, r)
         await cns.issue(kind="debit_note", source=cns.SUMBER_ONGKIR, order=order, number=tanda["number"], net=tanda["net"], ppn=tanda["ppn"],
-                        lines=[{"description": "Ongkos kirim", "label": f"Surat jalan {sj}", "line_total": tanda["net"]}], actor=actor,
+                        lines=[{"description": nama, "label": f"Surat jalan {sj}", "line_total": tanda["net"]}], actor=actor,
                         refs={"biaya_kirim_id": d["id"], "logistics_id": r["logistics_id"]}, note_id=tanda["id"],
-                        extra={"reason_label": f"Ongkos kirim {sj}", "di_faktur": tanda["di_faktur"], "pajak": tanda.get("pajak") or {}})
+                        extra={"reason_label": nama, "di_faktur": tanda["di_faktur"], "pajak": tanda.get("pajak") or {}})
     await catat_di_pesanan(r["order_id"], "ongkir_ditagih", tanda["id"], f"{tanda['number']}: ongkos kirim surat jalan {', '.join(r['shipment_nos'])}.", aktor=actor)
     nota = await cns.settle(tanda["id"], actor)
     # uang muka yang masih tersisa ikut menutup piutang baru ini; gagal → terlihat di notanya, surat jalan berikutnya menghitung ulang
@@ -313,3 +313,52 @@ async def _boleh_batal(order_id: str, tanda: Dict[str, Any], entity_id: str) -> 
     if fkt and fkt["status"] != "draf":
         raise rk.galat("FAKTUR_TERBIT", f"Faktur pajak {fkt['number']} memuat ongkir ini dan sudah terbit. Batalkan fakturnya dulu, "
                                         "lalu batalkan tagihan ongkirnya.", 409)
+
+
+# ── pesanannya dibatalkan ───────────────────────────────────────────────────────────────────────────────────────────
+async def _tagihan_pesanan(order_id: str) -> List[Dict[str, Any]]:
+    """Semua tagihan ongkir pesanan ini yang masih hidup atau terhenti di tengah."""
+    out: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    async for d in db.biaya_kirim.find({"status": "dicatat", "rincian.order_id": order_id}, {"_id": 0, "id": 1, "entity_id": 1, "rincian": 1}).sort("id", 1):
+        for r in d["rincian"]:
+            if r["order_id"] == order_id and r.get("nota"):
+                out[d["id"], r["id"]] = {"biaya_id": d["id"], "baris_id": r["id"], "entity_id": d["entity_id"], "nota": r["nota"]}
+    async for n in db.niat_transaksi.find({"jenis": {"$in": [TAGIH, BATAL]}, "isi.order_id": order_id, "gl_status": {"$in": ["pending", "failed"]}}, {"_id": 0}):
+        out.setdefault((n["doc_id"], n["isi"]["baris_id"]), {"biaya_id": n["doc_id"], "baris_id": n["isi"]["baris_id"], "entity_id": n["entity_id"], "nota": None})
+    return list(out.values())
+
+
+async def periksa_batal_pesanan(order: Dict[str, Any]) -> None:
+    """Pesanan boleh dibatalkan selama tagihan ongkirnya masih bisa ditarik. Uang yang masuk SESUDAH ongkirnya ditagih dianggap
+    membayarnya; uang muka yang masuk sebelumnya tidak menghalangi dan kembali menjadi titipan pelanggan."""
+    from services import gl_service as gl
+    awal, akhir = f"Pesanan {order.get('number') or ''} belum bisa dibatalkan: ", ", lalu batalkan pesanannya."
+    f = await db.tax_invoices.find_one({"order_id": order["id"], "trigger": "ongkir", "status": {"$nin": ["draf", "batal"]}}, {"_id": 0, "number": 1})
+    if f:
+        raise rk.galat("FAKTUR_TERBIT", f"{awal}faktur pajak {f.get('number') or ''} untuk ongkos kirimnya sudah terbit. Batalkan faktur itu "
+                                        f"dulu (menu Faktur Pajak, alasan wajib){akhir}", 409)
+    for t in await _tagihan_pesanan(order["id"]):
+        tanda = t["nota"]
+        if not tanda or tanda.get("batal"):
+            continue
+        uang = [p for p in order.get("payments") or [] if p.get("gl_bucket") not in gl.NOTE_BUCKETS and not p.get("reversed_by") and not p.get("reverses")
+                and float(p.get("amount") or 0) > EPS and str(p.get("recorded_at") or "") >= str(tanda.get("pada") or "")]
+        try:
+            await _boleh_batal(order["id"], tanda, t["entity_id"])
+        except HTTPException as exc:
+            if exc.detail.get("code") != "SUDAH_DIBAYAR":
+                raise rk.galat(exc.detail["code"], f"{awal}{exc.detail['message']}", 409)
+            uang = uang or [{}]
+        if uang:
+            kw = ", ".join(dict.fromkeys(str(p.get("receipt_number") or "") for p in uang if p.get("receipt_number")))
+            raise rk.galat("SUDAH_DIBAYAR", f"{awal}tagihan ongkos kirim {tanda['number']} sudah dibayar pelanggan{f' ({kw})' if kw else ''}. Kembalikan "
+                                            f"uangnya dulu: bagian keuangan membatalkan penerimaan uang itu{akhir}", 409)
+
+
+async def balik_untuk_pesanan(order: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> None:
+    """Bagian dari pembatalan pesanan, di bawah kunci pesanannya: semua tagihan ongkirnya ditarik lewat pintu yang sama dengan
+    "Batalkan tagihan". Ongkirnya sendiri tetap biaya kita. Semuanya diperiksa dulu, jadi tidak ada yang ditarik bila salah satunya
+    ditolak. Aman diulang: yang sudah ditarik tidak ada lagi di daftarnya."""
+    await periksa_batal_pesanan(order)
+    for t in await _tagihan_pesanan(order["id"]):
+        await batalkan(t["biaya_id"], t["baris_id"], f"Pesanan {order.get('number') or ''} dibatalkan: {alasan}"[:300], actor)

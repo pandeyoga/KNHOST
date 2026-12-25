@@ -1,5 +1,6 @@
 """G4-B — barang retur sekarang di mana: kolom, saringan, perkiraan tiba, dan linimasanya memakai satu hitungan."""
 import itertools
+from collections import Counter
 
 import pytest
 
@@ -23,7 +24,7 @@ def _jual():
     lokasi = ({}, {"roll_locations": {}}, {"roll_locations": {"r1": jalan}}, {"roll_locations": {"r1": {"stage": "received"}, "r2": jalan}},
               {"roll_locations": {"r1": {"stage": "received"}}})
     dibawa = ({}, {"return_shipment": {"shipped": True}}, {"return_shipment": {"shipped": False}}, {"shipped_to_store_at": now_iso()},
-              {"shipped_to_store_at": ""}, *jemput[1:])
+              {"shipped_to_store_at": ""}, *jemput[1:], {"jemput": {"status": "dibawa", "dikembalikan_pada": now_iso()}})
     for s, l, d, tiba in itertools.product(status, lokasi, dibawa, ({}, {"goods_arrived_at": ""}, {"goods_arrived_at": now_iso()})):
         yield {"status": s, **l, **d, **tiba}
 
@@ -41,7 +42,7 @@ def _beli():
 @pytest.mark.parametrize("jenis", ["sales_return", "purchase_return"])
 async def test_saringan_daftar_sama_dengan_posisi_tiap_dokumen(db, jenis):
     from services import posisi_retur as pr
-    from services.posisi_retur_saring import saringan
+    from services.posisi_retur_saring import jumlah, per_status, saringan
     kunci = pr.kunci_jual if jenis == pr.JUAL else pr.kunci_beli
     docs = [{"id": f"d{i}", **d} for i, d in enumerate(_jual() if jenis == pr.JUAL else _beli())]
     koleksi = db[f"uji_posisi_{jenis}"]
@@ -57,6 +58,10 @@ async def test_saringan_daftar_sama_dengan_posisi_tiap_dokumen(db, jenis):
         assert len(terlihat) == len(set(terlihat)) == len(docs)      # setiap retur di tepat satu pilihan
         assert await koleksi.count_documents(saringan(jenis, "tidak-ada")) == 0
         assert saringan(jenis, "") == {}
+        for minta in (*pr.PILIHAN[jenis], "gudang,tuntas", ",".join(pr.PILIHAN[jenis]), "tidak-ada", ""):      # jumlahnya dihitung tanpa membaca semuanya
+            harus = [d["status"] for d in docs if not minta or kunci(d) in minta.split(",")]
+            assert await jumlah(jenis, koleksi, {"id": {"$ne": "x"}}, minta) == len(harus), minta
+            assert await per_status(jenis, koleksi, {}, minta) == dict(Counter(harus)), minta
     finally:
         await koleksi.drop()
 
@@ -163,3 +168,45 @@ def test_langkah_tiba_menyebut_tempat_waktu_dan_orang_dari_kejadian_yang_sama():
     assert tiba("in_transit", ambil, terima, kirim) == ("Tiba di Jakarta", "02:00", "Eko", "lalu dikirim ke Rancamalang")
     assert tiba("at_qc", ambil, terima, kirim, sampai) == ("Tiba di Jakarta", "02:00", "Eko", "lalu tiba di Rancamalang")
     assert tiba("at_qc", sampai) == ("Tiba di Rancamalang", "04:00", "Gilang", "")      # langsung dari toko ke tempat periksa
+
+
+async def test_kabar_retur_beli_tidak_menyebut_nama_pemasok(db, akun):
+    """Satu kabar dibaca orang yang boleh dan yang tidak boleh tahu pemasoknya, jadi namanya tidak pernah ditulis di sana."""
+    from services import kabar_retur
+    nama, wid = "PT Benang Rahasia", pk.uid("wh")
+    await db.warehouses.insert_one({"id": wid, "name": "Gudang Kopo C", "entity_id": pk.KSC, "is_active": True})
+    pembuat = await akun("md", entitas=(pk.KSC,))
+    dasar = {"entity_id": pk.KSC, "warehouse_id": wid, "supplier_name": nama, "supplier_flow": True, "status": "approved", "items": [], "created_by_id": pembuat["id"], "created_at": now_iso()}
+    tolak = lambda *kembali: [{"roll_id": f"r{i}", "roll_no": f"R{i}", "reason": "", **({"goods_back_at": now_iso()} if k else {})} for i, k in enumerate(kembali)]   # noqa: E731
+    kasus = {
+        "dikirim": ({"supplier_status": "shipped_supplier", "ship_method": "expedition", "carrier": "JNE", "shipped_at": now_iso()}, "JNE"),
+        "ditolak": ({"supplier_status": "rejected_supplier", "supplier_reject_reason": f"Kata {nama}: lewat batas klaim"}, "Kata pemasok: lewat batas klaim"),
+        "diterima": ({"supplier_status": "accepted_supplier", "supplier_rejected_rolls": tolak(0)}, "1 roll ditolak"),
+        "kembali": ({"supplier_status": "accepted_supplier", "supplier_rejected_rolls": tolak(1, 0)}, "Sudah diterima Gudang Kopo C. 1 roll lagi masih di pemasok."),
+    }
+    for tahap, (isi, sebut) in kasus.items():
+        rid = pk.uid("pret")
+        await kabar_retur.beli({**dasar, **isi, "id": rid, "number": f"PR-{tahap}"}, tahap, {"id": "lain", "name": "Orang lain"})
+        kabar = await db.notifications.find({"ref": {"$regex": f"^{rid}:"}}, {"_id": 0}).to_list(50)
+        assert kabar and sebut in kabar[0]["body"], (tahap, [k["body"] for k in kabar])
+        assert not [k for k in kabar if "Benang" in f"{k['title']} {k['body']}"], tahap
+
+
+async def test_unduhan_excel_mengikuti_saringan_posisi(klien, db, kepala_admin):
+    """Berkas Excel berisi baris yang sama dengan daftar dan CSV di layar untuk tiap posisi."""
+    h, kini, tanda = {**kepala_admin, "X-Entity-Id": pk.KSC}, now_iso(), pk.uid("X")
+    dasar = {"entity_id": pk.KSC, "customer_name": tanda, "supplier_name": tanda, "items": [], "created_at": kini}
+    jual = [{"status": "approved"}, {"status": "approved", "jemput": {"status": "dibawa"}}, {"status": "inspected", "goods_arrived_at": kini}, {"status": "settled"},
+            {"status": "approved", "flow": "qc2", "goods_stage": "at_warehouse"}, {"status": "rejected", "jemput": {"status": "dibawa"}}]
+    beli = [{"status": "draft"}, {"status": "approved", "supplier_status": "shipped_supplier"}, {"status": "approved", "supplier_status": "rejected_supplier"}, {"status": "cancelled"}]
+    for koleksi, url, bentuk, posisi in (("sales_returns", "sales-returns", jual, ("pelanggan", "jalan", "gudang", "kembalikan", "tuntas", "gudang,tuntas")),
+                                         ("purchase_returns", "purchase-returns", beli, ("gudang", "jalan", "pemasok", "tuntas"))):
+        await db[koleksi].insert_many([{**dasar, **b, "id": pk.uid("x"), "number": f"{tanda}-{i}"} for i, b in enumerate(bentuk)])
+        for k in posisi:
+            layar = (await klien.get(f"/api/{url}", headers=h, params={"posisi": k, "q": tanda, "page": 1, "page_size": 100})).json()
+            u = await klien.post("/api/export-center/preview", headers=h, json={"limit": 200, "dataset": koleksi, "columns": ["number"], "screen_filter": f"posisi:{k}", "search": tanda})
+            assert u.status_code == 200, u.text
+            assert {x["number"] for x in u.json()["rows"]} == {x["number"] for x in layar["items"]} != set(), k
+            assert u.json()["total"] == layar["total"] == len(layar["items"]) and "Posisi: " in u.json()["filter_text"], k
+        u = await klien.post("/api/export-center/preview", headers=h, json={"limit": 10, "dataset": koleksi, "columns": ["number"], "screen_filter": "posisi:entah"})
+        assert u.status_code == 422, u.text

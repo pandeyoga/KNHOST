@@ -2634,6 +2634,11 @@ async def reverse_order_journals(order_id: str, reason: str = "",
                   "source_type": {"$in": ["shipment_revenue", "shipment_cogs", "advance_reclass"]}}],
          "status": {"$ne": "void"}}, {"_id": 0}).to_list(200)
     for je in entries:
+        # G4-A — pengakuan uang muka bisa sudah dibalik sebagian (surat jalan atau tagihan ongkirnya dibatalkan): yang sudah
+        # kembali tidak dibalik dua kali, sisanya dibalik sekaligus di bawah
+        if je["source_type"] == "advance_reclass" and not await reversal_of(je) \
+                and await order_advance_reclassed(order_id) < round(sum(float(x.get("debit") or 0) for x in je["lines"]), 2) - EPS:
+            continue
         rev_type = f"{je['source_type']}_reversal"
         rev_src = order_id if je["source_type"] in ("sales_order", "sales_cogs") else je["source_id"]
         rev, created = await _reverse_once_ex(   # PK-10 — satu jalur pembalik
@@ -2642,6 +2647,11 @@ async def reverse_order_journals(order_id: str, reason: str = "",
             source_label=je.get("source_label", ""), line_prefix="Reversal:", reason=reason)
         if created:
             out.append(rev)
+    if any(je["source_type"] == "advance_reclass" for je in entries):
+        order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0}) or {"id": order_id, "entity_id": entries[0].get("entity_id", "")}
+        sisa = await post_advance_reclass_reversal(order, "batal", await order_advance_reclassed(order_id), label=reason or "order dibatalkan")
+        if sisa:
+            out.append(sisa)
     return out
 
 

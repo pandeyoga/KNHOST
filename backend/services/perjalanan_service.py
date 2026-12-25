@@ -463,9 +463,8 @@ async def daftar(ctx: Any, *, status: str = "", dari: str = "", sampai: str = ""
     dibawa = [p for p in rows if p.get("driver_user_id") == aku["driver_user_id"] and any(j.get("status") == "dibawa" for j in p.get("jemput") or [])]
     if dibawa:   # G4-B — sopir tetap melihat barang retur yang masih ia bawa, juga sesudah semua tujuannya didatangi
         from services import jemput_retur
-        per = {j["return_id"]: j["posisi"] for j in await jemput_retur.lengkapi([j for p in dibawa for j in p["jemput"]])}
-        for p in dibawa:
-            p["jemput"] = [{**j, "posisi": per.get(j["return_id"])} for j in p["jemput"]]
+        for p, isi in zip(dibawa, await jemput_retur.lengkapi(dibawa)):
+            p["jemput"] = isi["jemput"]
     asal = await sebut_gudang(rows)
     return {**envelope([_ringkas(label({**(p if p.get("driver_user_id") == aku["driver_user_id"] else muat_truk.saring(p, ctx.allowed_entity_ids, pesanan)), **asal[p["id"]]}))
                         for p in rows], total, page, page_size), "counts": counts}
@@ -528,7 +527,7 @@ async def rinci(perjalanan_id: str, *, pts: Optional[Iterable[str]] = None, pesa
                        "kurang": (m.get("kurang") or []) if not disusun else await muat_truk.kurang(m, perjalanan_id) if surat else []})
     from services import logistics_service as lg
     from services import jemput_retur, ongkir_service
-    return {**_ringkas(label(p)), "jemput": await jemput_retur.lengkapi(p.get("jemput") or []), "timeline": p.get("timeline") or [], "photos": [{k: f[k] for k in ("id", "kind", "filename", "at", "by")} for f in p["photos"]],
+    return {**_ringkas(label(p)), "jemput": (await jemput_retur.lengkapi([p]))[0]["jemput"], "timeline": p.get("timeline") or [], "photos": [{k: f[k] for k in ("id", "kind", "filename", "at", "by")} for f in p["photos"]],
             "muatan": muatan, "pengiriman": [{k: v for k, v in lg._enrich(d).items() if k not in ("timeline", "pickup_code", "shipping_cost")} for d in kirim],
             "belum_tuntas": p["status"] == "berangkat" and (any(d["status"] in BELUM_JALAN and not d.get("departed_at") for d in semua) or any(
                 s.get("logistics_status") in BELUM_JALAN and status.get(s.get("logistics_id")) == "in_transit" for rows in sj.values() for s in rows)),

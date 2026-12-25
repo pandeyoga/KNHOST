@@ -269,7 +269,7 @@ async def test_KPT4_U1_baris_bawaan_semua_antrean(db):
     assert await db.approval_policies.count_documents({}) == 0
     rows = await aps.build_default_rows("all")
     antrean = {q[0] for q in QUEUES}
-    tercakup = {APPROVAL_KINDS[r["doc_kind"]]["queue_key"] for r in rows}
+    tercakup = {q for r in rows for q in (APPROVAL_KINDS[r["doc_kind"]]["queue_key"], *APPROVAL_KINDS[r["doc_kind"]]["antrean_lain"])}
     print(f"\nU1: {len(rows)} baris bawaan; antrean tercakup {len(antrean & tercakup)} dari {len(antrean)}")
     # 38 antrean saat KP-T4 dirancang + `journal_proposal` (perbaikan susulan KF-T6 `8b5fdea`) = 39; AG-T5 menambah
     # `ai_card_second` (kartu asisten uang keluar menunggu orang kedua) = 40; KM-T3 menambah `incentive_sheet` (lembar
@@ -286,7 +286,8 @@ async def test_KPT4_U1_baris_bawaan_semua_antrean(db):
     # PLB-T8 menambah `customer_claim` (permintaan pegang toko lepas menunggu keputusan Admin Sales) = 53.
     # PLB-T9 menambah `customer_verification` (verifikasi toko menunggu keputusan Admin Sales) = 54.
     # BSK-T10 menambah `bs_hapus` (penghapusan barang BS menunggu persetujuan) = 55.
-    assert len(antrean) == 55
+    # G1-H menambah `makloon_order` (order makloon di atas batas menunggu persetujuan, aturannya sama dengan PR) = 56.
+    assert len(antrean) == 56
     assert antrean <= tercakup, sorted(antrean - tercakup)
     po = sorted([r for r in rows if r["doc_kind"] == "purchase_order"], key=lambda r: (r["level"], r["min_amount"]))
     j1 = [r for r in po if r["level"] == 1 and r["roles"]]

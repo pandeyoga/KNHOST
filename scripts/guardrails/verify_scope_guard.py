@@ -51,6 +51,9 @@ ALLOW = {
     ("goods_receipts.py", "patch_dn_profile"): "param = id mitra; profil ditulis per PT aktif pemanggil",
     ("cutting.py", "set_caps"): "kemampuan potong lokasi = konfigurasi (izin sample_order.cutting_config)",
 }
+# G4-A — `logistics.py`: pintu pengiriman yang menjawab dengan dokumen pengirimannya wajib lewat `_balas`, penyaring yang sama
+# dengan pintu bacanya (biaya kirim, kode ambil). Yang hanya menjawab potongan kecil (foto, tanda sudah dihapus) tidak ikut.
+POTONGAN = {"add_photo", "delete_photo", "delete_position", "get_photo_bytes", "list_deliveries", "count_deliveries"}
 G, R, B, X = "\033[92m", "\033[91m", "\033[1m", "\033[0m"
 
 
@@ -82,6 +85,31 @@ def scan_source(name: str, src: str):
     return bad
 
 
+def balasan_tanpa_saring(src: str):
+    """Baris fungsi rute `/deliveries…` yang mengembalikan dokumen pengiriman dari layanannya tanpa `_balas`."""
+    def dari_layanan(x):
+        x = x.value if isinstance(x, ast.Await) else x
+        return isinstance(x, ast.Call) and (
+            isinstance(x.func, ast.Attribute) and isinstance(x.func.value, ast.Name) and x.func.value.id == "lg" and x.func.attr not in POTONGAN
+            or isinstance(x.func, ast.Name) and x.func.id == "_guard")
+
+    def bocor(x, nama):
+        if isinstance(x, ast.Call) and isinstance(x.func, ast.Name) and x.func.id == "_balas":
+            return False
+        if isinstance(x, ast.Subscript) or isinstance(x, ast.Call) and ast.unparse(x.func) == "trips.manifest":      # satu isian; daftar barang tanpa biaya
+            return False
+        return dari_layanan(x) or isinstance(x, ast.Name) and x.id in nama or any(bocor(a, nama) for a in ast.iter_child_nodes(x))
+
+    bad = []
+    for node in ast.parse(src).body:
+        if not isinstance(node, ast.AsyncFunctionDef) or not any(r and "/deliveries" in r[1] for r in map(_route_path, node.decorator_list)):
+            continue
+        nama = {t.id for n in ast.walk(node) if isinstance(n, ast.Assign) and dari_layanan(n.value) for t in n.targets if isinstance(t, ast.Name)}
+        if any(isinstance(n, ast.Return) and n.value and bocor(n.value, nama) for n in ast.walk(node)):
+            bad.append(node.lineno)
+    return bad
+
+
 def main() -> int:
     if "--self-test" in sys.argv:
         leak = ('from fastapi import APIRouter\nrouter = APIRouter()\n'
@@ -91,7 +119,8 @@ def main() -> int:
               '    return await _qc_task(task_id, request)\n')
         caught = scan_source("demo.py", leak)
         clean = scan_source("demo.py", "from fastapi import APIRouter\nrouter = APIRouter()\n" + ok)
-        if caught and not clean:
+        polos = '@router.post("/deliveries/{x}/transition")\nasync def f(x):\n    doc = await lg.transition(x)\n    return doc\n'
+        if caught and not clean and balasan_tanpa_saring(polos) and not balasan_tanpa_saring(polos.replace("return doc", "return await _balas(doc, 1)")):
             print(f"{G}[SELF-TEST OK]{X} pola bocor tertangkap, pola berpenjaga lolos")
             return 0
         print(f"{R}[SELF-TEST GAGAL]{X} caught={caught} clean={clean}")
@@ -104,8 +133,11 @@ def main() -> int:
     print(f"{B}G-SCOPE-01 — endpoint /{{id}} WMS-RFID wajib berpenjaga cakupan{X} ({len(SCOPE_ROUTERS)} router)")
     for name, fn, meth, path in bad:
         print(f"  {R}[TANPA PENJAGA]{X} {name}:{fn} {meth} {path}")
-    if bad:
-        print(f"{R}MERAH{X}: {len(bad)} endpoint tanpa pemeriksa cakupan PT/lokasi")
+    polos = balasan_tanpa_saring((ROUTERS / "logistics.py").read_text(encoding="utf-8"))
+    for baris in polos:
+        print(f"  {R}[BALASAN TANPA SARING]{X} logistics.py:{baris} jawab lewat `_balas(doc, actor)`")
+    if bad or polos:
+        print(f"{R}MERAH{X}: {len(bad)} endpoint tanpa pemeriksa cakupan PT/lokasi, {len(polos)} balasan pengiriman tanpa penyaring")
         return 1
     print(f"{G}HIJAU{X}: semua endpoint ber-parameter path memanggil penjaga (pengecualian beralasan: {len(ALLOW)})")
     return 0

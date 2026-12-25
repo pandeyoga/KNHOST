@@ -38,6 +38,7 @@ from typing import Any, Dict, List
 from integrity_pelanggan import layer_pelanggan_invariants   # PLG-T6
 from integrity_terhenti import layer_terhenti_invariants   # G7-T
 from integrity_gudang import jaga_batas, periksa_mutasi, periksa_turunan   # G2-C
+from integrity_harga import periksa_tanggal_harga   # G2-D
 
 # ── Shared bootstrap (M4): SETIAP entrypoint load env dengan cara yang SAMA,
 #    kalau tidak, script diam-diam menatap DB yang salah (bug D1 di Torado). ─────
@@ -673,15 +674,15 @@ async def layer_roll_invariants(db):
         results["pass"] += 1
         line("PASS", G, "order: has_mixed_lot ⟺ satu barang dipenuhi dari >1 lot — Sub-fase 1.7")
 
-    # INV-PEG (Pegging/Earmark): roll yang di-pegging WAJIB berstatus 'available'.
+    # INV-PEG (Pegging/Earmark): roll yang di-pegging WAJIB berstatus 'available', atau 'blocked' selama ada yang menahannya (G3-C).
     peg_viol = [r.get("roll_no", r.get("id")) for r in rolls
-                if r.get("earmarked_for") and r.get("status") != "available"]
+                if r.get("earmarked_for") and r.get("status") not in ("available", "blocked")]
     if peg_viol:
         results["fail"] += 1
-        line("FAIL", R, f"roll: {len(peg_viol)} roll di-pegging tapi status != available", str(peg_viol[:5]))
+        line("FAIL", R, f"roll: {len(peg_viol)} roll di-pegging tapi bukan Tersedia atau Ditahan", str(peg_viol[:5]))
     else:
         results["pass"] += 1
-        line("PASS", G, "roll: earmarked_for terisi ⟹ status 'available' (Pegging) — konsisten")
+        line("PASS", G, "roll: earmarked_for terisi ⟹ status 'available' atau 'blocked' (Pegging) — konsisten")
 
 
 async def layer_backorder_invariants(db):
@@ -1170,7 +1171,7 @@ async def layer_inspection_invariants(db):
                `manager_override`, `migration` — semuanya BUKAN hasil inspeksi 4-point
                dan memang tidak punya dokumen SPK.
     INV-QC-03  baris yang DITAHAN (`hold`) wajib sejalan dengan roll-nya
-               (`inventory_rolls.inspection.hold.held`), karena pagar putaway membaca
+               (`roll_hold_service.aktif`: QC untuk SPK 4 poin, MD Quality untuk SPK lain), karena pagar putaway membaca
                yang di ROLL. Kalau dokumen bilang "ditahan" sementara roll tidak,
                barang menyimpang bisa masuk rak tanpa satu pun pesan.
     """
@@ -1179,7 +1180,10 @@ async def layer_inspection_invariants(db):
                       "manager_override", "migration", "initial"}
     EPS = 0.01
 
-    docs = await db.inspections.find({}, {"_id": 0, "number": 1, "lines": 1}).to_list(5000)
+    if str(ROOT / "backend") not in sys.path:
+        sys.path.insert(0, str(ROOT / "backend"))
+    from services import roll_hold_service as _rh   # G3-C — tahanan punya pemilik: SPK 4 poin milik QC, SPK lain milik MD Quality
+    docs = await db.inspections.find({}, {"_id": 0, "number": 1, "kind": 1, "lines": 1}).to_list(5000)
     if not docs:
         results["pass"] += 1
         line("PASS", G, "INV-QC: belum ada dokumen inspeksi (skip — valid)")
@@ -1189,7 +1193,7 @@ async def layer_inspection_invariants(db):
                 if ln.get("roll_id")}
     rolls = {r["id"]: r for r in await db.inventory_rolls.find(
         {"id": {"$in": list(roll_ids)}},
-        {"_id": 0, "id": 1, "roll_no": 1, "inspection": 1, "grade_history": 1}
+        {**{k: v for k, v in _rh.KOLOM_BACA.items() if k != "inspection.hold"}, "roll_no": 1, "inspection": 1, "grade_history": 1}
     ).to_list(20000)} if roll_ids else {}
 
     # ── INV-QC-01 + 02a + 03 (dokumen → roll) ────────────────────────────────
@@ -1221,7 +1225,7 @@ async def layer_inspection_invariants(db):
                     grade_tanpa_jejak.append(
                         f"{d.get('number')}/{ln.get('roll_no') or rid}\u2192{ln['grade_after']}")
             held_doc = bool(ln.get("hold"))
-            held_roll = bool(((insp.get("hold") or {}).get("held")))
+            held_roll = (_rh.QC if d.get("kind") == "qc_4point" else _rh.MD) in _rh.aktif(roll)
             if held_doc != held_roll:
                 tahanan_beda.append(f"{d.get('number')}/{ln.get('roll_no') or rid}"
                                     f"(dok {held_doc} vs roll {held_roll})")
@@ -4484,6 +4488,17 @@ async def layer_turunan_invariants(db):
          else "INV-TURUN-01: tidak ada kerja gudang tersisa dari pesanan yang batal/kedaluwarsa", str(v[:5]) if v else "")
 
 
+async def layer_harga_invariants(db):
+    """INV-HRG-01 (G2-D) — masa berlaku harga selalu berupa tanggal yang terbaca. Hanya melaporkan, tidak memperbaiki."""
+    print(f"\n{C}{B}L4-HARGA — Masa berlaku harga khusus{X}")
+    r = await periksa_tanggal_harga(db)
+    v = r["salah"]
+    results["fail" if v else "pass"] += 1
+    line("FAIL" if v else "PASS", R if v else G,
+         f"INV-HRG-01: {len(v)} harga bertanggal tidak terbaca (tidak pernah berlaku atau tidak pernah berakhir)" if v
+         else f"INV-HRG-01: {r['total']} harga PT, harga pelanggan, dan pengajuan: tanggalnya terbaca semua", str(v[:20]) if v else "")
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # REGISTRI LAPISAN — satu daftar, dipakai `main()` DAN opsi `--only`.
 # ─────────────────────────────────────────────────────────────────────────────
@@ -5544,6 +5559,7 @@ def _layer_registry():
         ("db",          layer2_db_invariants,             True,  ("INV-DB",)),
         ("movement",    layer_movement_ledger_invariants, True,  ("INV-MOV",)),
         ("turunan",     layer_turunan_invariants,         True,  ("INV-TURUN",)),   # G2-C
+        ("harga",       layer_harga_invariants,           True,  ("INV-HRG",)),   # G2-D
         ("gl",          layer_gl_invariants,              True,  ("INV-GL", "INV-AR-03")),
         ("gl_audit",    layer_gl_audit_2026_09_invariants, True, ("INV-GL-DUP", "INV-CASH-02", "INV-AR-02", "INV-GL-REV")),
         ("numbering",   layer_numbering_invariants,       True,  ("INV-NUM",)),

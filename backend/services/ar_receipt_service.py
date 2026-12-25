@@ -248,7 +248,7 @@ async def syarat_uang_masuk(*, entity_id: str, cara: Dict[str, Any], account_id:
         raise HTTPException(status_code=400, detail=PESAN_REF_WAJIB.format(nama=nama))
     if cara.get("needs_due_date"):
         if giro:
-            from services.bank_statement_parser import strict_iso_date
+            from services.baca_tanggal import strict_iso_date
             if not strict_iso_date(giro) or len(giro) != 10:
                 raise HTTPException(status_code=400, detail=PESAN_GIRO_FORMAT)
         elif wajib_ref:
@@ -428,9 +428,9 @@ async def pindah_uang_muka_ke_titipan(order: Dict[str, Any], actor: Any, reason:
     Tanpa jurnal: uang muka pesanan dan titipan sama-sama 2-1400 Uang Muka Pelanggan. Di pesanan ditulis baris penarikan
     (`ar_allocation_service.withdraw`, jenis `deposit`, `gl_bucket=advance`, `moved_to_deposit`) → terbayar pesanan dan
     uang muka tertahan turun sebesar `amount`, dan kwitansi asalnya tidak bisa lagi dibatalkan tanpa menarik titipannya
-    (`reverse_check` menolak, 409). Aman diulang: penanda `advance_to_deposit` (satu per pesanan) diklaim sebelum
-    titipan ditambah; ulangan mengikuti nominal & sumber penandanya. Finance (pemegang izin Meja Finance) diberi tahu —
-    berhasil atau gagal. → nominal yang dipindah (0 = tidak ada / sudah dipindah)."""
+    (`reverse_check` menolak, 409). Aman diulang: penanda `advance_to_deposit` (satu per pesanan) ditulis sebelum
+    titipan ditambah; ulangan mengikuti nominal & sumber penandanya, dan titipannya bertambah sekali saja. Finance
+    (pemegang izin Meja Finance) diberi tahu — berhasil atau gagal. → nominal yang dipindah (0 = tidak ada / sudah dipindah)."""
     from services import ar_allocation_service as _alloc
     from services import gl_service as _gl
     order_id = order.get("id") or ""
@@ -458,19 +458,18 @@ async def pindah_uang_muka_ke_titipan(order: Dict[str, Any], actor: Any, reason:
             entity_id=order.get("entity_id") or "", date=now_iso(), actor=actor, method="deposit",
             note=f"Uang muka dipindah ke titipan pelanggan (pesanan {kata}){(': ' + reason) if reason else ''}",
             extra={"gl_bucket": _gl.ADVANCE_BUCKET, "moved_to_deposit": True})
+        # G5-A — PT pesanan; R2 (Q2) — bagian dari uang kwitansi yang belum pasti masuk ember menunggu.
+        # G4-A — titipan ditambah DULU, penanda selesai menyusul: server yang mati di antaranya dulu meninggalkan penanda
+        # selesai tanpa uangnya. Tanda langkah di dokumen pelanggan (`sekali`) menjaga uangnya masuk satu kali saja.
+        from services import customer_deposit_service as _cds
+        tunggu = await _cds.menunggu_dari_pesanan(order, held)
+        await _adjust_deposit(order.get("customer_id") or "", held, order.get("entity_id") or "", menunggu=tunggu,
+                              sekali=f"uang_muka:{tanda.get('source_id') or source_id}")
         klaim = await db.sales_orders.update_one(
             {"id": order_id, "advance_to_deposit.deposit_done": False},
             {"$set": {"advance_to_deposit.deposit_done": True, "advance_to_deposit.done_at": now_iso()}})
         if not klaim.modified_count:
             return 0.0
-        try:
-            # G5-A — PT pesanan; R2 (Q2) — bagian dari uang kwitansi yang belum pasti masuk ember menunggu
-            from services import customer_deposit_service as _cds
-            tunggu = await _cds.menunggu_dari_pesanan(order, held)
-            await _adjust_deposit(order.get("customer_id") or "", held, order.get("entity_id") or "", menunggu=tunggu)
-        except Exception:
-            await db.sales_orders.update_one({"id": order_id}, {"$set": {"advance_to_deposit.deposit_done": False}})
-            raise
     except Exception as exc:
         await _beri_tahu_finance_titipan(order, held, reason, galat=str(exc) or type(exc).__name__, kata=kata)
         raise

@@ -38,6 +38,7 @@ export const TYPE_LABEL = {
   // PS-21 — notifikasi operasional baru
   po_arrival: "Barang PO datang",
   backorder_ready: "Barang Pending siap",
+  roll_ditolak: "Roll pesanan ditolak",   // G3-C — roll yang dipesan atau disisihkan ditolak MD Quality/QC
   pasokan_gugur: "Pasokan pesanan berkurang",   // G5-B — kedatangan yang dijanjikan ke pesanan ini tidak jadi memenuhinya
   ar_due_soon: "Piutang mendekati jatuh tempo",
   restock_request: "Permintaan repeat/restock",
