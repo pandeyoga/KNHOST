@@ -742,6 +742,8 @@ async def complete_task(task_id: str, payload: Optional[GRCompletePayload], acto
                 actor.get("name", ""))
     finally:   # INV-ATOMIC-01 — klaim dicabut
         await _saga.release("wms_tasks", task_id, _kunci["saga_lock"]["token"])
+    from services.alokasi_pesanan import kedatangan_berubah   # G5-B — jumlah yang tiba bisa berbeda dari yang dipesan
+    await kedatangan_berubah({"id": task.get("po_id") or task.get("mko_id") or "", "entity_id": owner_entity_id}, task["product_id"])
     # FASE C — kembalikan lot yang terbentuk + peringatan kelengkapan (mode `warn`)
     if next_stage in ("completed", "qc_pending"):
         out["lots"] = _lot_summary

@@ -36,6 +36,8 @@ router = APIRouter(prefix="/api")
 
 
 def _fail(exc: Exception) -> HTTPException:
+    if isinstance(exc, svc.BarisBerubah):   # G3-C — hasil petugas lain sudah tercatat: kedua hasil dibandingkan di layar
+        return HTTPException(status_code=409, detail={"code": "BARIS_BERUBAH", "message": str(exc), "tercatat": exc.tercatat})
     return HTTPException(status_code=400, detail=str(exc))
 
 
@@ -128,8 +130,9 @@ async def create_qc_4point(payload: QcFourPointCreate, request: Request) -> Dict
             await svc.create_qc_4point(payload.model_dump(), actor, ctx.active_entity_id)
     except svc.InspectionError as exc:
         raise _fail(exc) from exc
-    await audit(actor["name"], "inspection_qc4_created", "inspection", doc["id"],
-                {"number": doc["number"], "rolls": len(doc.get("lines") or [])})
+    if not doc.get("sudah_ada"):
+        await audit(actor["name"], "inspection_qc4_created", "inspection", doc["id"],
+                    {"number": doc["number"], "rolls": len(doc.get("lines") or [])})
     return doc
 
 
@@ -297,10 +300,12 @@ async def usulan_grade(ins_id: str, line_id: str, request: Request, p1: int = Qu
 @router.post("/inspections/{ins_id}/ambil")
 async def ambil_inspeksi(ins_id: str, request: Request) -> Dict[str, Any]:
     """G3-C — petugas mengambil sendiri SPK yang belum ditugaskan (pengaturan `qc.petugas_ambil_sendiri`)."""
-    actor = await require_any_permission(request, [("inspection", "inspect"), ("qc", "inspect"), ("md_quality", "inspect")])
+    actor = await require_any_permission(request, [_PART_PERM["qc"], _PART_PERM["md_quality"]])
     doc = await _guarded(ins_id, request, actor)
-    if doc.get("md_only"):   # SPK warna dan handfeel hanya bisa diisi pemegang izin MD Quality
-        actor = await require_any_permission(request, [("inspection", "inspect"), ("md_quality", "inspect")])
+    if doc.get("md_only"):   # yang boleh mengambil = yang boleh mengisi hasilnya
+        actor = await require_permission(request, *_PART_PERM["md_quality"])
+    elif doc.get("kind") in (svc.KIND_QC_4POINT, svc.KIND_RANDOM_CHECK):
+        actor = await require_permission(request, *_PART_PERM["qc"])
     try:
         out = await svc.ambil(doc["id"], actor)
     except svc.InspectionError as exc:
@@ -372,7 +377,8 @@ async def inspect_line(ins_id: str, line_id: str, payload: InspectionLineInspect
     body = payload.model_dump()
     body["defects"] = [d for d in (body.get("defects") or [])]
     try:
-        out = await svc.inspect_line(doc["id"], line_id, body, actor)
+        out = await svc.inspect_line(doc["id"], line_id, body, actor, kunci=request.headers.get("idempotency-key") or "",
+                                     otomatis=(request.headers.get("x-idempotency-auto") or "").lower() == "true")
     except svc.InspectionError as exc:
         raise _fail(exc) from exc
     await audit(actor["name"], "inspection_line_inspected", "inspection", doc["id"],
