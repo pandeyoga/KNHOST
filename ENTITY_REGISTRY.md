@@ -6704,7 +6704,7 @@ Layanan:     `services/permintaan_perubahan_service.py` (rancang, dampak, ajukan
 
 | Collection | Prefix/ID | Penulis utama | Catatan |
 |-----------|-----------|---------------|---------|
-| perjalanan_kirim | pjl_ (nomor `JLN-`) | services/perjalanan_service.py, services/terbit_sj.py, services/batal_sj.py | Satu armada sekali jalan. Bersama antar-PT (`entity_ids[]`, `warehouse_ids[]`); `muatan[]` = {pesanan, kiriman, barang (kosong = seluruh kiriman)}. Dibuka bila salah satu PT terjangkau, diubah bila semuanya. Status `disusun` → `berangkat` → `selesai`, atau `batal`. |
+| perjalanan_kirim | pjl_ (nomor `JLN-`) | services/perjalanan_service.py, services/terbit_sj.py, services/batal_sj.py | Satu armada sekali jalan. Bersama antar-PT (`entity_ids[]`, `gudang_ids[]`); `warehouse_id` = gudang asal, dipilih petugas atau terisi dari surat jalan pertamanya (`gudang_otomatis`); `muatan[]` = {pesanan, kiriman, barang (kosong = seluruh kiriman)}. Dibuka bila salah satu PT terjangkau, diubah bila semuanya. Status `disusun` → `berangkat` → `selesai`, atau `batal`. |
 | ekspedisi | eks_ | services/ekspedisi_service.py | Master ekspedisi: nama, `layanan[]`, kontak, `supplier_id` (pemasok penagih ongkir). Bersama semua PT. |
 | biaya_kirim | okr_ | services/ongkir_service.py, services/ongkir_nota.py | Ongkos kirim nyata satu perjalanan/pengiriman untuk satu PT: `rincian[]` per pesanan {ongkir, `ditanggung` kn/pelanggan, `nota`}, `bukti[]`, `dokumen[]` (draf tagihan ekspedisi `vendor_bills` atau `petty_expenses`). Tidak menjurnal; uangnya lewat dokumen itu dan nota debit `credit_notes.source: "ongkir_kirim"`. |
 

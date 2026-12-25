@@ -115,10 +115,11 @@ const PERJALANAN = { id: "pjl1", number: "JLN-1", status: "disusun", mode: "own_
 const LOGISTIK = { id: "u9", permissions: { logistics: ["view", "manage", "update"], wms: ["update"], expense_bill: ["create"], petty_expense: ["create"], finance_amendment: ["review_credit_note"] } };
 
 test("perjalanan: surat jalan per armada, surat rekap, dan batal surat jalan beralasan", async () => {
-  jawab["/logistics/perjalanan/pjl1"] = PERJALANAN;
+  jawab["/logistics/perjalanan/pjl1"] = { ...PERJALANAN, gudang_asal: "Gudang Kopo A" };
   axios.post.mockResolvedValue({ data: {} }); askReason.mockResolvedValue("Barang salah muat");
   await pasang(<PerjalananRinci id="pjl1" currentUser={LOGISTIK} canManage canUpdate onClose={() => {}} />);
   expect(q("rinci-sj-sh1").textContent).toMatch(/SJ-1 · 60 yard, 2 roll/);
+  expect(q("perjalanan-gudang").textContent).toMatch(/Gudang Kopo A/);
   expect(q("cetak-shipment-sh1")).not.toBeNull(); expect(q("cetak-trip_recap-pjl1")).not.toBeNull();
   expect(q("perjalanan-petunjuk").textContent).toMatch(/Ambil foto muat/);
   await klik("rinci-sj-batal-sh1");

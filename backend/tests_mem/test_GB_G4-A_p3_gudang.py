@@ -110,6 +110,9 @@ async def test_dua_gudang_tidak_saling_mengunci(klien, db, d):
     x = await klien.post(f"{PJ}/{p['id']}/surat-jalan", headers=d["h"][d["wid"]])
     assert x.status_code == 200 and len(x.json()["terbit"]) == 1, x.text
     assert (await _asal(klien, db, d, p["id"]))[0] == d["lain"]        # yang pertama terbit tetap gudang asalnya
+    for w in (d["wid"], d["lain"]):               # ongkir truk bersama: kedua gudang tetap bisa membukanya
+        x = await klien.get(f"{LG}/ongkir/rancang", headers=d["h"][w], params={"jenis": "perjalanan", "sumber_id": p["id"], "amount": 90000})
+        assert x.status_code == 200 and x.json()["sumber"]["warehouse_id"] == "", x.text
 
 
 async def test_gudang_yang_dipilih_orang_tidak_diganti(klien, db, d):

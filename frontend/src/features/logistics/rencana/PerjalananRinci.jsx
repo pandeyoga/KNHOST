@@ -144,6 +144,7 @@ export default function PerjalananRinci({ id, currentUser, canManage = false, ca
               {belum.map((b) => <li key={b.order_id} className="text-fs-13 text-kn-warning-text">{b.customer_name} ({b.order_number}): {b.sebab}</li>)}
             </ul>)}
           {cek?.length > 0 && belum.length === 0 && <section aria-label="Kesiapan barang"><h4 className="mb-2 text-fs-13 font-semibold text-kn-text">Kesiapan barang</h4><KesiapanKiriman rows={cek} testId="perjalanan-siap" /></section>}
+          {p.gudang_asal && <p className="text-fs-13 text-kn-text" data-testid="perjalanan-gudang">Berangkat dari {p.gudang_asal}</p>}
           {p.catatan && <p className="text-fs-13 text-kn-text">Catatan: {p.catatan}</p>}
           <ol className="grid grid-cols-1">
             {p.muatan.map((m) => <KirimanBaris key={m.id} m={m} p={p} currentUser={currentUser} canManage={canManage} onBatal={batalSJ} onKeluarkan={keluarkan} onUlang={setUlang} sibuk={Boolean(sibuk)} />)}

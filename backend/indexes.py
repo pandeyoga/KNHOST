@@ -147,6 +147,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("entity_id", A), ("created_at", A)],
         # G4-A — kartu pelanggan › Surat Jalan (id pesanan → muatan) dan SJ per pesanan (`shipment_load_service`).
         [("order_id", A), ("created_at", A)],
+        [("perjalanan_id", A)],   # G4-A — surat jalan satu perjalanan
         [("updated_at", A)], [("created_at", A)],   # G5-A — dokumen berubah sejak penyusulan fakta terakhir
         # G5-D — surat jalan pemuat satu roll (gerbang & kartu roll) dan daftar per status terbaru dulu
         [("rolls.roll_id", A)],
@@ -241,6 +242,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("status", A), ("created_at", D)],
         [("created_at", D)],
         [("status", A), ("updated_at", D)],
+        [("perjalanan_id", A)],   # G4-A — kiriman satu perjalanan
     ],
     # G4-A — perjalanan yang disusun (saringan status/tanggal) dan kiriman yang dibawanya
     "perjalanan_kirim": [[("status", A), ("tanggal", D)], [("muatan.order_id", A)], [("driver_user_id", A), ("status", A)]],

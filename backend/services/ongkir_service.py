@@ -104,8 +104,12 @@ async def sumber(jenis: str, sumber_id: str) -> Dict[str, Any]:
         raise rk.galat("TANPA_ONGKIR", "Barang ini diambil sendiri oleh pelanggan, jadi tidak ada ongkirnya.")
     if not kiriman:
         raise rk.galat("SJ_BELUM_TERBIT", f"Surat jalan {p.get('number', '')} belum terbit. Ongkirnya dicatat sesudah itu.")
+    gudang = p.get("warehouse_id") or ""
+    if jenis == "perjalanan" and (not gudang or p.get("gudang_otomatis")):      # barang beberapa gudang: ongkirnya terbuka bagi semuanya
+        asal = [w for w in await db.shipments.distinct("warehouse_id", {"id": {"$in": [i for k in kiriman for i in k.get("shipment_ids") or []]}}) if w]
+        gudang = asal[0] if len(asal) == 1 else ""
     eks = await db.ekspedisi.find_one({"id": p.get("ekspedisi_id") or "__none__"}, {"_id": 0, "id": 1, "nama": 1, "supplier_id": 1}) or {}
-    return {"jenis": jenis, "id": sumber_id, "number": p.get("number", ""), "mode": p.get("mode", ""), "warehouse_id": p.get("warehouse_id") or "",
+    return {"jenis": jenis, "id": sumber_id, "number": p.get("number", ""), "mode": p.get("mode", ""), "warehouse_id": gudang,
             "ekspedisi_id": eks.get("id", ""), "pengangkut": eks.get("nama") or p.get("courier_name") or p.get("vehicle_plate") or "",
             "supplier_id": eks.get("supplier_id") or "", "tracking_no": p.get("tracking_no") or "",
             "perkiraan": round(sum(float(k.get("shipping_cost") or 0) for k in kiriman), 2), "kiriman": kiriman}

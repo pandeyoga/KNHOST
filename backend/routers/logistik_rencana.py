@@ -30,13 +30,6 @@ async def _pesanan(order_id: str, request: Request) -> Dict[str, Any]:
     return order
 
 
-async def _pesanan_saya(request: Request) -> Optional[List[str]]:
-    """Akun bercakupan "milik saya" (sales) hanya melihat kiriman pesanannya; None = tidak dibatasi."""
-    from services.data_scope import own_scoped
-    actor = (await entity_ctx(request)).user
-    return await owner_scope.pesanan_saya(actor) if own_scoped(actor) else None
-
-
 async def _perjalanan(perjalanan_id: str, request: Request, *, gudang_barang: bool = False) -> Dict[str, Any]:
     """Perjalanan yang akan diubah: semua PT-nya harus terjangkau. `gudang_barang` = petugas gudang lain yang barangnya ikut truk
     ini juga boleh (menerbitkan surat jalan barangnya)."""
@@ -92,11 +85,13 @@ async def tetapkan_rencana(order_id: str, rencana_id: str, payload: TetapkanIn, 
 
 # ── perjalanan ──────────────────────────────────────────────────────────────────────────────────────────────────────
 @router.get("/perjalanan")
-async def daftar_perjalanan(request: Request, status: str = "", dari: str = "", sampai: str = "") -> Dict[str, Any]:
+async def daftar_perjalanan(request: Request, status: str = "", dari: str = "", sampai: str = "", saya: bool = False) -> Dict[str, Any]:
+    """`saya` = hanya yang sopirnya pembaca sendiri (layar HP sopir)."""
     await require_permission(request, "logistics", "view")
     page, page_size, q, _ = get_page_params(request, default_size=25)
-    return await perjalanan_service.daftar(await entity_ctx(request), status=status, dari=dari, sampai=sampai, q=q, page=page,
-                                           page_size=page_size, pesanan=await _pesanan_saya(request))
+    ctx = await entity_ctx(request)
+    return await perjalanan_service.daftar(ctx, status=status, dari=dari, sampai=sampai, q=q, page=page, page_size=page_size,
+                                           pesanan=await perjalanan_service.pesanan_terlihat(ctx.user), saya=saya)
 
 
 @router.post("/perjalanan")

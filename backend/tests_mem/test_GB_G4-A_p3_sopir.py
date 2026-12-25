@@ -14,7 +14,9 @@ LG, PJ = "/api/logistics", "/api/logistics/perjalanan"
 KUNCI = "logistik.sopir_hanya_tugasnya"
 HARGA = 12345
 #: harga satuan, nilai 50 m, dan nilai berikut PPN 11% / 12%, dengan dan tanpa titik ribuan
-UANG = ("12345", "12.345", "617250", "617.250", "685147", "691320")
+UANG = ("12345", "12.345", "617250", "617.250", "685147", "691320", "87654", "87.654")
+#: biaya ekspedisi di satu pengiriman; catatan ongkir sendiri tidak pernah terbuka bagi sopir, jadi angka ini pun tidak
+BIAYA = 87654
 
 
 @pytest.fixture(scope="module")
@@ -38,6 +40,7 @@ async def d(db, akun, sesi, kepala_admin, klien, tmp_path_factory):
     dunia["asep_"] = await _truk(klien, db, dunia, [a, b], asep["id"], 0)
     dunia["beni_"] = await _truk(klien, db, dunia, [c], beni["id"], 1)
     dunia["so"] = {"a": a, "b": b, "c": c}
+    await db.logistics_deliveries.update_many({}, {"$set": {"shipping_cost": BIAYA}})
     yield dunia
     mp.undo()
 
@@ -64,13 +67,12 @@ async def _truk(klien, db, d, so, sopir, i):
 
 @pytest.fixture(params=["bawaan", "dibatasi"])
 async def batas(request, d):
-    from services.config_resolver import set_value
     if request.param == "bawaan":
         yield False
         return
-    await set_value(KUNCI, True, scope_type="global", actor="Uji", reason="uji sopir hanya tugasnya")
+    await pk.atur(KUNCI, True, semua_pt=True)
     yield True
-    await set_value(KUNCI, False, scope_type="global", actor="Uji", reason="uji selesai")
+    await pk.atur(KUNCI, False, semua_pt=True)
 
 
 async def _buka(klien, h, jalan, boleh, **kw):
@@ -147,6 +149,8 @@ async def test_riwayat(klien, db, d, batas):
             x = await klien.get(f"{LG}/history", headers=d[nama])
             assert {k["id"] for k in x.json()["rows"]} == ({milik} if batas else set(ids)), nama
             _tanpa_uang(x)
+        x = (await klien.get(f"{LG}/history", headers=d["h_log"])).json()      # bagian logistik tetap melihat biayanya
+        assert x["rows"][0]["shipping_cost"] == BIAYA and x["stats"]["shipping_cost_total"] >= 2 * BIAYA
     finally:
         await db.logistics_deliveries.update_many({"id": {"$in": ids}}, {"$set": {"status": "prepared", "fail_reason": ""}})
 
