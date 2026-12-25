@@ -104,6 +104,6 @@ async def test_rincian_menandai_hanya_baris_halaman(isi, klien, kepala_admin):
 
 
 async def test_izin_pemeriksaan(isi, klien, akun, sesi, peran_tanpa_acuan):
-    peran = await peran_tanpa_acuan({"dashboard": ["view"]})
+    peran = await peran_tanpa_acuan({"customer": ["view"]})
     h = await sesi(await akun(peran))
     assert (await klien.get(CHECK, headers=h, params=DES)).status_code == 403
