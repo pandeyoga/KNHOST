@@ -11,8 +11,7 @@ Dasar temuan: X1-01 s.d. X1-07 dan tinjauan putaran 1 s.d. 4. Status: menunggu t
   sisa ditolak selama order makloon, perintah produksi, atau PO barang itu masih terbuka.
 
 ### Putaran 3 dan 4
-- **Satu nilai** (`special_order_nilai`) di layar, cetakan, unduhan, meja kerja, dan HP; jumlah terbeli satu sumber (catatan realisasi di PR).
-- **Dari makloon ke beli tidak buntu;** biaya, tanda rugi, dan HPP mengikuti harga belinya. Pemasok bukan pemenang wajib beralasan.
+- **Satu nilai** (`special_order_nilai`) di semua tempat; jumlah terbeli satu sumber. **Makloon ke beli tidak buntu**, biayanya mengikuti harga beli.
 - **Beli berlebih ditahan** di setiap pintu sampai alasannya ditulis. **PR/PO campur:** hanya baris barang pesanan itu yang dipisah (`pr_pisah_service`).
 - **Ditolak QC:** panel "Butuh pengganti", tombolnya membeli penggantinya. Server mati di tengah: PO tetap tertaut tepat sekali.
 
@@ -32,17 +31,20 @@ Dasar temuan: X1-01 s.d. X1-07 dan tinjauan putaran 1 s.d. 4. Status: menunggu t
 | Kasus (server nyata, salinan data audit) | Dulu | Sekarang |
 |---|---|---|
 | Rp9.000/meter, 100 meter, jual Rp25.000/yard | untung 177,78 % | rugi 9,59 % (biaya Rp27.652/yard; HPP nyata Rp28.706) |
-| Sisa ditutup, 88,64 dari 100 yard | cetakan Rp2.500.000 | Rp2.459.760 di semua tempat, sama dengan tagihannya |
 | Kontrak pemenang Rp48.000 berakhir, kontrak lain Rp10.000 aktif, 1.500 yard | PO Rp72 jt tanpa persetujuan | PO menunggu persetujuan, dinilai Rp72 jt; dua barang satu PO Rp144 jt juga |
 | PR Rp72 jt, aturan Manajer lalu Keuangan | disetujui sesudah Manajer | Manajer → menunggu Keuangan; Realisasi ditolak sampai Keuangan menyetujui |
 | Artikel hanya punya rute "beli", pemenang sample pencelup | SKU dan PR lahir, order tidak | ditolak, PR 0, SKU tetap; rute dibuat → PR dan order makloon lahir, rute utama tetap "beli" |
-| Artikel yang sama: biaya saat dikunci Rp9.000 (belum lengkap) | tetap, tanpa peringatan | Rp28.393 dan tanda rugi |
 
-@@UJI@@
+Server nyata lain: biaya Rp9.000 yang belum lengkap saat dikunci menjadi Rp28.393 beserta tanda rugi; hasil makloon kurang dari perkiraan → klaim diputus →
+pesanan "Siap"; order batal → panel menyebut 151,4 yard bahan di mitra; orang tanpa akses menyetujui PR ditolak sama di kedua pintu.
+Uji: 26 uji baru, 24 merah tanpa perbaikannya (dua lainnya penjaga keadaan yang tidak boleh berubah); termasuk HPP dipetakan ke akun lain, laba tetap 600.000.
+Pohon akhir: 466 lulus (semua G1-H, G6-A, G3-A, G1-F akun, dan lainnya); sebelum gabungan terakhir 403 lagi (persetujuan, dua orang, makloon, G2-C). 15 penjaga
+lulus, dua dilewati (butuh server), `no_secrets` 267 temuan lama di berkas lain. Uji layar terkait 187 lulus; layar dilihat di 1366 dan 390 px, tombol HP ≥ 44 px.
+Uji lama yang diubah: Realisasi tanpa rute kini 400 tanpa dokumen, dulu 200 dengan SKU dan PR yang tertinggal. Belum: `tests_mem` penuh, jest penuh, gate.
 
 ## Dampak ke fitur lain
 - Nilai PR jalur makloon = bahan + jasa: bisa melewati batas persetujuan. Data lama tidak diubah; nilai berlaku dihitung saat dibaca.
-- PR berjenjang kini benar-benar menunggu semua tingkatnya; PR lama yang masih menunggu mengikuti aturan yang berlaku sekarang.
+- PR berjenjang kini menunggu semua tingkatnya; PR lama yang masih menunggu mengikuti aturan yang berlaku sekarang.
 - Peta modul perlu ditambah: `od_biaya_service`, `pr_{pisah_service,persetujuan}`, `po_persetujuan`, `special_order_{status,tutup_sisa,nilai,beli,permintaan,makloon}.py`,
   `purchasing/{PemasokPesananKhusus,AlasanLebih}.jsx`. Rute makloon barang kini dipakai walau rute utamanya "beli" (`product_route_service.rantai_rute`).
 
