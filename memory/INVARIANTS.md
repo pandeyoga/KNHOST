@@ -283,3 +283,6 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
 - **INV-PESANAN-TUNTAS-01 — pintu yang membaca harga atau jumlah pesanan menuntaskan dulu koreksi yang menggantung** (G6-B putaran 5) lewat
   `services/pesanan_tuntas.py` (`kunci_pesanan`). Uji `tests_mem/test_GB_G6-B_menggantung.py` memindai kode dan merah bila ada pintu yang
   melewatinya.
+- **INV-OPNAME-ULANG-01 — hitungan yang dibuat sebelum barangnya diminta dihitung lagi tidak mengisi hitungan itu** (G7-T2), dan
+  persetujuan hanya menerapkan hitungan yang sudah dikirim. Umur kiriman dari HP dibaca lewat `idempotency.dibuat_pada`. Uji:
+  `tests_mem/test_GB_G7-T2_opname_kiriman.py`.
