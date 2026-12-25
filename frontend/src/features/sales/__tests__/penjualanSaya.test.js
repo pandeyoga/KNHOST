@@ -1,4 +1,4 @@
-// G4-E (N2-b) — layar Penjualan Saya: kartu status = saringan server (`kelompok`), urut dikirim ke server (`sort`), tab Retur
+// G4-E (N2-b) — layar Penjualan Saya: pilihan status = saringan server (`kelompok`), urut dikirim ke server (`sort`), tab Retur
 // hanya bagi pemegang `sales_return.view`, Outstanding per SO | per pelanggan, nominal tersamar tampil "Rp ••••" dan opsi
 // urut menurut uang hilang.
 import React, { act } from "react";
@@ -15,6 +15,8 @@ jest.mock("../../../services/apiClient", () => ({
 jest.mock("../../../components/EntityScopeBanner", () => () => null);
 jest.mock("../../documents/preview/DocLink", () => ({ number }) => <span>{number}</span>);
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
+global.ResizeObserver = global.ResizeObserver || class { observe() {} unobserve() {} disconnect() {} };
 
 const RINGKAS = {
   urutan: ["semua", "keep", "menunggu_bayar"],
@@ -67,11 +69,13 @@ afterEach(async () => {
 });
 const panggilan = (akhiran) => mockGet.mock.calls.filter(([u]) => u.endsWith(akhiran));
 
-test("tab Pesanan: baris, status kerja dari server, kartu menyaring lewat `kelompok`", async () => {
+test("tab Pesanan: baris, status kerja dari server, pilihan status menyaring lewat `kelompok`", async () => {
   await mount(<PenjualanSayaView currentUser={pengguna(SALES)} selectedEntity="ent_ksc" />);
   expect(q("ps-row-so1").textContent).toContain("Toko A");
   expect(q("ps-row-so1").textContent).toContain("Menunggu bayar");
-  await act(async () => { q("ps-kartu-keep").click(); });
+  await act(async () => { q("ps-kelompok").click(); });
+  await flush();
+  await act(async () => { q("ps-kelompok-option-keep").click(); });
   await flush();
   const p = panggilan("/penjualan-saya/pesanan");
   expect(p[p.length - 1][1].params).toMatchObject({ kelompok: "keep", entity_id: "ent_ksc", sort: "-created_at" });
@@ -101,7 +105,7 @@ test("Outstanding: per SO menandai co-sales; per pelanggan memakai by=pelanggan;
   await mount(<PenjualanSayaView currentUser={pengguna(SALES)} selectedEntity="ent_ksc" />);
   await act(async () => { q("ps-tab-outstanding").click(); });
   await flush();
-  expect(q("ps-table-outstanding-so").textContent).toContain("Co-sales (melihat)");
+  expect(q("ps-table-outstanding-so").textContent).toContain("Co-sales, hanya melihat");
   expect(q("ps-sisa-so1").textContent).toMatch(/1\.000\.000/);
   expect(q("ps-out-terlambat").textContent).toContain("2");
   await act(async () => { q("ps-by").querySelector("button, [role=combobox]")?.click?.(); });

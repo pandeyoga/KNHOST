@@ -13,7 +13,8 @@ jest.mock("../../../services/apiClient", () => ({
   default: { get: (url) => Promise.resolve({ data: mockIsi(url) }), post: (...a) => mockPost(...a), defaults: { headers: { common: {} } } },
 }));
 jest.mock("../../../components/EntityScopeBanner", () => () => null);
-jest.mock("../../../components/KNSelect", () => () => null);
+jest.mock("../../../components/KNSelect", () => ({ options, onValueChange, "data-testid": id }) => (
+  <>{options.map((o) => <button key={o.value} type="button" data-testid={`${id}-${o.value}`} onClick={() => onValueChange(o.value)} />)}</>));
 jest.mock("../../documents/preview/DocLink", () => ({ number }) => <span>{number}</span>);
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -38,7 +39,7 @@ test("G1-C: Excel mengikuti kelompok status, urutan, dan tab yang sedang dilihat
   URL.revokeObjectURL = () => {};
   HTMLAnchorElement.prototype.click = () => {};   // jsdom tidak bisa mengunduh
   await mount(<PenjualanSayaView currentUser={pengguna(SALES)} selectedEntity="ent_ksc" />);
-  await act(async () => { q("ps-kartu-keep").click(); });
+  await act(async () => { q("ps-kelompok-keep").click(); });
   await flush();
   const unduh = async () => {
     await act(async () => { q("ps-pager-export-button").click(); });
