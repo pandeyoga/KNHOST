@@ -58,7 +58,7 @@ export default function CycleCountPreview({ doc }) {
         { key: "notes", label: "Catatan", content: doc.notes },
         { key: "diffs", label: "Selisih", strong: true, content: items.length ? `${jumlahSelisih} baris berselisih dari ${items.length}` : "" },
       ]} />
-      <OpnamePerPt rows={perPt} testId="doc-preview-per-pt" />
+      <OpnamePerPt rows={perPt} ditutup={doc.tindak_lanjut?.ditutup} testId="doc-preview-per-pt" />
       <PreviewLines columns={kolom} rows={urut} empty="Belum ada barang yang dihitung." />
     </div>
   );

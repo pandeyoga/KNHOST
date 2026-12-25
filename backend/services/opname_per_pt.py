@@ -26,12 +26,15 @@ from fastapi import HTTPException
 
 from core_utils import DEFAULT_ENTITY_ID, now_iso
 from db import db
+from input_rules import require_reason
 
 logger = logging.getLogger(__name__)
 COLL = "cycle_count_sessions"
 #: Tanda baris yang penerapannya sudah dimulai tetapi belum tuntas (`items[].adjustment.status`, `scans[].adjustment.status`).
 PROSES = "proses"
 SELESAI = ("applied", "exception")
+#: Alasan menutup kode yang sempat diukur: satu kalimat, bukan sekadar "biar cepat" (kata, huruf).
+ALASAN_KALIMAT = (3, 20)
 #: Sesi yang hasilnya sudah diterapkan ke stok.
 DIPUTUS = ("approved", "approved_with_exceptions")
 #: Situasi pindai (`stock_count_roll_service.classify_scan`) yang mengubah alamat atau panjang roll saat disetujui.
@@ -47,10 +50,44 @@ def _pemilik(x: Dict[str, Any]) -> str:
 
 def temuan(scan: Dict[str, Any]) -> Dict[str, Any]:
     """Keterangan roll temuan (kode yang tidak dikenal sistem) di satu baris pindai: `product_id`, `owner_entity_id`, `qty` dari
-    isian petugas atau dari roll yang sudah dibuat darinya. `bukan_roll` = salah pindai, ditutup dengan alasan. {} = belum diisi."""
+    isian petugas atau dari roll yang sudah dibuat darinya. `bukan_roll` = salah pindai, ditutup dengan `alasan` oleh `by`;
+    `diukur` = panjang yang sempat dihitung. {} = belum diisi."""
     isi, adj = dict((scan or {}).get("temuan") or {}), (scan or {}).get("adjustment") or {}
     sumber = adj.get("spec") or (adj if adj.get("new_roll_id") else {})
+    if sumber:   # sudah (sedang) dijadikan roll oleh penutup opnamenya, walau tadinya ditutup
+        isi.pop("bukan_roll", None)
     return {**isi, **{k: sumber[k] for k in ("product_id", "owner_entity_id", "qty") if sumber.get(k) not in (None, "")}}
+
+
+def _panjang(x: Any) -> Optional[float]:
+    return _angka(x) if x not in (None, "") and _angka(x) > 0 else None
+
+
+def diukur(scan: Dict[str, Any], qty: Any = None) -> Optional[float]:
+    """Panjang yang sempat dihitung untuk satu kode tak dikenal: yang sedang diketik (`qty`), yang tercatat saat ditutup atau diisi,
+    lalu yang dipindai. `None` = tidak pernah diukur."""
+    t = (scan or {}).get("temuan") or {}
+    return next((n for n in map(_panjang, (qty, t.get("diukur"), t.get("qty"), (scan or {}).get("measured_qty"))) if n), None)
+
+
+def periksa_alasan_tutup(alasan: str, panjang: Optional[float]) -> str:
+    """Alasan menutup kode sebagai bukan roll. Yang sempat diukur berarti ada barang di tangan petugas: minta satu kalimat."""
+    teks = require_reason(alasan, label="Alasan")
+    kata, huruf = ALASAN_KALIMAT
+    from services.pdf_resolvers import fmt_num
+    if panjang and (len(teks) < huruf or len(teks.split()) < kata):
+        raise HTTPException(status_code=400, detail=(
+            f"Kode ini sempat diukur {fmt_num(panjang)}. Tulis alasannya dalam satu kalimat, minimal {kata} kata dan {huruf} huruf: "
+            "barang apa ini dan kenapa bukan roll."))
+    return teks
+
+
+def ditutup(session: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Kode yang ditutup sebagai bukan roll, yang sempat diukur didahulukan: `kode`, `diukur`, `alasan`, `oleh`, `at`."""
+    rows = [(ln, temuan(ln)) for ln in (session.get("roll_count") or {}).get("scans") or [] if not ln.get("roll_id")]
+    out = [{"kode": ln.get("code") or "", "diukur": diukur(ln), "alasan": t.get("alasan") or "", "oleh": t.get("by") or "", "at": t.get("at") or ""}
+           for ln, t in rows if t.get("bukan_roll")]
+    return sorted(out, key=lambda x: not x["diukur"])
 
 
 def _pt_baris(x: Dict[str, Any]) -> str:
@@ -280,7 +317,7 @@ def _hasil_pindai(ln: Dict[str, Any], putus: bool) -> Dict[str, Any]:
         row.update({"product_id": t.get("product_id"), "sistem": None, "unit": t.get("unit") or row["unit"],
                     "hitung": None if ukur is None else row["hitung"], "tidak_diukur": False})
         if t.get("bukan_roll"):
-            return {**row, "keadaan": "bukan_roll", "pesan": t.get("alasan") or ""}
+            return {**row, "keadaan": "bukan_roll", "hitung": diukur(ln), "pesan": t.get("alasan") or ""}
         if not t.get("owner_entity_id") or (putus and not terap):
             return {**row, "keadaan": "kode"}
         qty = _angka(t.get("qty") or ukur)
@@ -357,10 +394,13 @@ def ringkas(session: Dict[str, Any], rec: Optional[Dict[str, Any]] = None) -> Li
 
 def tindak_lanjut(session: Dict[str, Any], rec: Dict[str, Any], lanjutan: str = "") -> Dict[str, Any]:
     """Yang tidak diselesaikan opname per roll ini, beserta kalimatnya untuk semua layar dan kertas: `belum_ketemu`, `kode` (kode
-    belum diisi), `tertahan`, `label` (perlu cetak ulang). `lanjutan` = nama opname hitung ulang yang meneruskannya."""
+    belum diisi), `tertahan`, `label` (perlu cetak ulang), `bukan_roll` (kode yang ditutup, rinciannya di `ditutup`). `lanjutan` =
+    nama opname hitung ulang yang meneruskannya."""
     baris = baris_hasil(session, rec)
     n = {k: sum(1 for b in baris if b["keadaan"] == k) for k in ("belum_ketemu", "kode", "tertahan")}
     n["label"] = sum(1 for b in baris if b.get("label"))
+    tutup = ditutup(session)
+    n["bukan_roll"], ukur = len(tutup), sum(1 for x in tutup if x["diukur"])
     putus, kirim = session.get("status") in DIPUTUS, session.get("status") == "submitted"
     kalimat: List[str] = []
     if putus or kirim:
@@ -371,11 +411,13 @@ def tindak_lanjut(session: Dict[str, Any], rec: Dict[str, Any], lanjutan: str = 
                            + (f", dilanjutkan di opname {lanjutan}." if lanjutan else "." if putus else ", dilanjutkan di opname hitung ulang."))
         if n["tertahan"]:
             kalimat.append(f"{n['tertahan']} roll belum bisa disesuaikan. Sebabnya tertulis di rollnya.")
+        if tutup:
+            kalimat.append(f"{len(tutup)} kode ditutup sebagai bukan roll dan tidak masuk stok" + (f", {ukur} di antaranya sempat diukur." if ukur else "."))
         if n["label"]:
             kalimat.append(f"{n['label']} label rusak atau tidak terbaca, perlu dicetak ulang.")
     elif n["kode"]:
         kalimat.append(f"{n['kode']} kode tidak dikenal belum diisi produk dan PT-nya. Isi supaya rollnya masuk stok.")
-    return {**n, "kalimat": " ".join(kalimat)}
+    return {**n, "ditutup": tutup, "kalimat": " ".join(kalimat)}
 
 
 async def lanjutan(session: Dict[str, Any]) -> Dict[str, Any]:
