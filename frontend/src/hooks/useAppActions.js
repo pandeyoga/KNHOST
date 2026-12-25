@@ -20,6 +20,7 @@ import { confirmBillApprove } from "../utils/moneyConfirm";
 import { alamatUtama } from "../utils/alamatPelanggan";
 import { ambilPelanggan } from "./useKatalog";
 import { kalimatTerikat } from "../utils/pasokan";
+import { ringkasImpor } from "../components/HasilImpor";
 
 // G0-11 — nama resource API → kata benda Indonesia untuk dialog & pesan Master Data.
 const RESOURCE_LABEL = {
@@ -616,6 +617,8 @@ export function useAppActions(state) {
     }
   };
 
+  const subjekImpor = (r) => ({ products: "produk", customers: "pelanggan", warehouses: "gudang" }[r] || r);
+
   const importMaster = async (resource, file, dry_run = false) => {
     if (!file) { setNotice("Pilih file CSV/XLSX terlebih dahulu."); return; }
     const form = new FormData();
@@ -625,19 +628,13 @@ export function useAppActions(state) {
       const endpoint = resourceMap[resource] || `import-${resource}`;
       const url = `${API}/master-data/${endpoint}${dry_run ? "?dry_run=true" : ""}`;
       const response = await axios.post(url, form, { headers: { "Content-Type": "multipart/form-data" } });
-      const created = response.data.created || 0;
-      const updated = response.data.updated || 0;
       const errs = response.data.errors || [];
-      const errCount = errs.length;
-      const errText = errCount ? ` — ${errs.slice(0, 3).join("; ")}${errCount > 3 ? "; …" : ""}` : "";
-      if (dry_run) {
-        setNotice(`Dry-run ${resource}: ${created} akan dibuat, ${updated} akan diupdate, ${errCount} error.${errText}`);
-        return response.data;
-      }
-      setNotice(`Import ${resource}: ${created} dibuat, ${updated} diupdate, ${errCount} error.${errText}`);
-      await loadAll();
+      const errText = errs.length ? ` ${errs.slice(0, 3).join("; ")}${errs.length > 3 ? "; dan lainnya" : ""}` : "";
+      setNotice(`${dry_run ? "Pratinjau" : "Hasil"} impor ${subjekImpor(resource)}: ${ringkasImpor(response.data)}.${errText}`);
+      if (!dry_run) await loadAll();
+      return response.data;
     } catch (error) {
-      setNotice(adminErrorText(error, `Import ${resource} gagal.`));
+      setNotice(adminErrorText(error, `Impor ${subjekImpor(resource)} gagal.`));
     }
     return null;
   };

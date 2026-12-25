@@ -673,15 +673,15 @@ async def layer_roll_invariants(db):
         results["pass"] += 1
         line("PASS", G, "order: has_mixed_lot ⟺ satu barang dipenuhi dari >1 lot — Sub-fase 1.7")
 
-    # INV-PEG (Pegging/Earmark): roll yang di-pegging WAJIB berstatus 'available'.
+    # INV-PEG (Pegging/Earmark): roll yang di-pegging WAJIB berstatus 'available', atau 'blocked' selama ada yang menahannya (G3-C).
     peg_viol = [r.get("roll_no", r.get("id")) for r in rolls
-                if r.get("earmarked_for") and r.get("status") != "available"]
+                if r.get("earmarked_for") and r.get("status") not in ("available", "blocked")]
     if peg_viol:
         results["fail"] += 1
-        line("FAIL", R, f"roll: {len(peg_viol)} roll di-pegging tapi status != available", str(peg_viol[:5]))
+        line("FAIL", R, f"roll: {len(peg_viol)} roll di-pegging tapi bukan Tersedia atau Ditahan", str(peg_viol[:5]))
     else:
         results["pass"] += 1
-        line("PASS", G, "roll: earmarked_for terisi ⟹ status 'available' (Pegging) — konsisten")
+        line("PASS", G, "roll: earmarked_for terisi ⟹ status 'available' atau 'blocked' (Pegging) — konsisten")
 
 
 async def layer_backorder_invariants(db):
@@ -1144,7 +1144,7 @@ async def layer_inspection_invariants(db):
                `manager_override`, `migration` — semuanya BUKAN hasil inspeksi 4-point
                dan memang tidak punya dokumen SPK.
     INV-QC-03  baris yang DITAHAN (`hold`) wajib sejalan dengan roll-nya
-               (`inventory_rolls.inspection.hold.held`), karena pagar putaway membaca
+               (`roll_hold_service.aktif`: QC untuk SPK 4 poin, MD Quality untuk SPK lain), karena pagar putaway membaca
                yang di ROLL. Kalau dokumen bilang "ditahan" sementara roll tidak,
                barang menyimpang bisa masuk rak tanpa satu pun pesan.
     """
@@ -1153,7 +1153,10 @@ async def layer_inspection_invariants(db):
                       "manager_override", "migration", "initial"}
     EPS = 0.01
 
-    docs = await db.inspections.find({}, {"_id": 0, "number": 1, "lines": 1}).to_list(5000)
+    if str(ROOT / "backend") not in sys.path:
+        sys.path.insert(0, str(ROOT / "backend"))
+    from services import roll_hold_service as _rh   # G3-C — tahanan punya pemilik: SPK 4 poin milik QC, SPK lain milik MD Quality
+    docs = await db.inspections.find({}, {"_id": 0, "number": 1, "kind": 1, "lines": 1}).to_list(5000)
     if not docs:
         results["pass"] += 1
         line("PASS", G, "INV-QC: belum ada dokumen inspeksi (skip — valid)")
@@ -1163,7 +1166,7 @@ async def layer_inspection_invariants(db):
                 if ln.get("roll_id")}
     rolls = {r["id"]: r for r in await db.inventory_rolls.find(
         {"id": {"$in": list(roll_ids)}},
-        {"_id": 0, "id": 1, "roll_no": 1, "inspection": 1, "grade_history": 1}
+        {**{k: v for k, v in _rh.KOLOM_BACA.items() if k != "inspection.hold"}, "roll_no": 1, "inspection": 1, "grade_history": 1}
     ).to_list(20000)} if roll_ids else {}
 
     # ── INV-QC-01 + 02a + 03 (dokumen → roll) ────────────────────────────────
@@ -1195,7 +1198,7 @@ async def layer_inspection_invariants(db):
                     grade_tanpa_jejak.append(
                         f"{d.get('number')}/{ln.get('roll_no') or rid}\u2192{ln['grade_after']}")
             held_doc = bool(ln.get("hold"))
-            held_roll = bool(((insp.get("hold") or {}).get("held")))
+            held_roll = (_rh.QC if d.get("kind") == "qc_4point" else _rh.MD) in _rh.aktif(roll)
             if held_doc != held_roll:
                 tahanan_beda.append(f"{d.get('number')}/{ln.get('roll_no') or rid}"
                                     f"(dok {held_doc} vs roll {held_roll})")
@@ -3294,19 +3297,27 @@ async def layer_amendment_invariants(db):
     notes_by_amd = {}
     for n in await db.credit_notes.find({"source": "amendment"}, {"_id": 0}).to_list(50000):
         notes_by_amd.setdefault(n.get("amendment_id"), []).append(n)
-    for a in applied:
+    sudah_bernota = set()
+    for a in sorted(applied, key=lambda x: x.get("decided_at") or x.get("created_at") or ""):
         if a.get("method") == "re_derive":
             continue
         order = await db.sales_orders.find_one({"id": a.get("doc_id")},
-                                               {"_id": 0, "grand_total": 1, "number": 1})
+                                               {"_id": 0, "grand_total": 1, "number": 1, "timeline": 1})
         if not order:
             continue
-        before = float((a.get("impact") or {}).get("amount_before", 0) or 0)
-        if abs(float(order.get("grand_total", 0) or 0) - before) > 1:
+        # Pembanding nota kedua dan seterusnya = nilai sesudah nota sebelumnya, dan pembanding koreksi sesudah retur = tanpa
+        # barang yang diretur: keduanya memang bukan nilai pesanan. Barang kurang di gudang mengubah jumlahnya dengan sah.
+        pertama = a["doc_id"] not in sudah_bernota and not a.get("returned_notes")
+        sudah_bernota.add(a["doc_id"])
+        kurang = sum(float(x.get("grand_total_after") or 0) - float(x.get("grand_total_before") or 0) for x in order.get("timeline") or []
+                     if x.get("event") == "qty_adjusted" and str(x.get("at") or "") > str(a.get("decided_at") or a.get("created_at") or ""))
+        before = float((a.get("impact") or {}).get("amount_before", 0) or 0) + kurang
+        if pertama and abs(float(order.get("grand_total", 0) or 0) - before) > 1:
             mutated.append(f"{a.get('number')}: {order.get('number')} berubah "
                            f"{before} → {order.get('grand_total')}")
         expect = abs(float((a.get("impact") or {}).get("delta", 0) or 0))
-        got = sum(abs(float(n.get("gross_amount", 0) or 0)) for n in notes_by_amd.get(a["id"], []))
+        # nota susulan (barang yang returnya dibatalkan sesudah harganya dikoreksi) lahir di luar dampak yang disetujui
+        got = sum(abs(float(n.get("gross_amount", 0) or 0)) for n in notes_by_amd.get(a["id"], []) if not n.get("susulan_untuk"))
         if abs(got - expect) > 1:
             note_mismatch.append(f"{a.get('number')}: nota {got} ≠ dampak {expect}")
     if mutated or note_mismatch:

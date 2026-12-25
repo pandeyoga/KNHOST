@@ -8,11 +8,15 @@ import { can } from "../../../config/roles";
 import { DetailHeader, Panel, Cell } from "../../../components/DetailParts";
 import KNSelect from "../../../components/KNSelect";
 import useDomainEnums from "../../../hooks/useDomainEnums";
-import { formatCurrency, formatDateTime, formatQty } from "../../../utils/formatters";
+import { formatCurrency, formatDateTime, formatQty, isMasked } from "../../../utils/formatters";
+import { angkaKirim } from "../../../utils/isianTertutup";
 import { openTrace } from "../../documents/trace/traceDeepLink";
 
 const TONE = { draft: "bg-[#F1F2F4] text-[#4A4B52]", sent: "bg-[#FFF4E5] text-[#B45309]", done: "bg-[#E9F7EF] text-[#1B7F4B]", cancelled: "bg-[#FDECEC] text-[#9B1C1C]",
   returning: "bg-[#FFF4E5] text-[#8C4A00]" };   // FIX-3b (FLW-OUT-11) — batal saat barang di luar
+/** Grade awal kotak "Grade baru". Grade lama yang tidak tampil untuk akun ini dibiarkan kosong: server memakai grade lamanya. */
+export const gradeAwal = (ln) => ("grade_before" in ln ? ln.grade_before || "A" : "");
+export const PILIHAN_GRADE_TETAP = "Tidak berubah";
 const BASIS = { per_unit: "per satuan", per_roll: "per roll", lumpsum: "borongan" };
 
 export function StatusPill({ ro }) {
@@ -31,8 +35,8 @@ export default function RepairOrderDetail({ ro, currentUser, onBack, onChanged }
     try { onChanged?.((await fn()).data); setRecv(null); } catch (e) { setErr(e.response?.data?.detail || "Gagal."); } finally { setBusy(false); }
   };
   const startRecv = () => {
-    setCost(String(ro.cost_estimate || 0));
-    setRecv(Object.fromEntries(ro.lines.map((ln) => [ln.roll_id, { qty_out: String(ln.qty_sent), grade: ln.grade_before || "A", dye_lot: ro.target?.dye_lot || "" }])));
+    setCost(isMasked(ro.cost_estimate) ? "" : String(ro.cost_estimate || 0));   // kosong = memakai perkiraan yang tersimpan
+    setRecv(Object.fromEntries(ro.lines.map((ln) => [ln.roll_id, { qty_out: String(ln.qty_sent), grade: gradeAwal(ln), dye_lot: ro.target?.dye_lot || "" }])));
   };
   const cancel = async () => {
     const reason = await askReason({ title: `Batalkan ${ro.number}?`, message: ro.status === "sent" ? "Barang masih di luar: dokumen menjadi 'menunggu barang kembali'; roll baru tersedia lagi setelah diterima kembali." : "", danger: true });
@@ -78,7 +82,7 @@ export default function RepairOrderDetail({ ro, currentUser, onBack, onChanged }
                   {recv && (<>
                     <td className="text-right"><input type="number" min="0" className="field !w-24 text-right" value={recv[ln.roll_id].qty_out} data-testid={`repair-recv-qty-${ln.roll_id}`}
                       onChange={(e) => setRecv((x) => ({ ...x, [ln.roll_id]: { ...x[ln.roll_id], qty_out: e.target.value } }))} /></td>
-                    <td className="min-w-[90px]"><KNSelect value={recv[ln.roll_id].grade} options={options("grade")} searchable={false} data-testid={`repair-recv-grade-${ln.roll_id}`}
+                    <td className="min-w-[90px]"><KNSelect value={recv[ln.roll_id].grade} options={options("grade")} placeholder={PILIHAN_GRADE_TETAP} searchable={false} data-testid={`repair-recv-grade-${ln.roll_id}`}
                       onValueChange={(v) => setRecv((x) => ({ ...x, [ln.roll_id]: { ...x[ln.roll_id], grade: v } }))} /></td>
                     <td><input className="field !w-28" value={recv[ln.roll_id].dye_lot} placeholder={ln.lot_before || "lot"} data-testid={`repair-recv-lot-${ln.roll_id}`}
                       onChange={(e) => setRecv((x) => ({ ...x, [ln.roll_id]: { ...x[ln.roll_id], dye_lot: e.target.value } }))} /></td>
@@ -95,10 +99,10 @@ export default function RepairOrderDetail({ ro, currentUser, onBack, onChanged }
         {recv && (
           <div className="mt-3 flex flex-wrap items-end gap-2" data-testid="repair-receive-form">
             <label><span className="field-label">Biaya aktual (Rp)</span>
-              <input type="number" min="0" className="field !w-44" value={cost} onChange={(e) => setCost(e.target.value)} data-testid="repair-recv-cost" /></label>
+              <input type="number" min="0" className="field !w-44" value={cost} onChange={(e) => setCost(e.target.value)} placeholder={isMasked(ro.cost_estimate) ? "Kosong = sesuai perkiraan" : ""} data-testid="repair-recv-cost" /></label>
             <button type="button" className="primary-button" disabled={busy} data-testid="repair-receive-submit"
               onClick={() => run(() => axios.post(`${API}/repair-orders/${ro.id}/receive`, {
-                actual_cost: cost === "" ? null : Number(cost),
+                actual_cost: cost === "" ? null : angkaKirim(cost),
                 lines: ro.lines.map((ln) => ({ roll_id: ln.roll_id, qty_out: Number(recv[ln.roll_id].qty_out || 0), grade: recv[ln.roll_id].grade, dye_lot: recv[ln.roll_id].dye_lot })) }))}>
               <PackageCheck size={13} /> Simpan hasil &amp; kembalikan ke stok</button>
             <button type="button" className="secondary-button" onClick={() => setRecv(null)}>Batal</button>

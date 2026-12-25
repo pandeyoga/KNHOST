@@ -15,7 +15,7 @@ export function RollHoldControl({ roll, onChanged, size = "sm" }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const held = roll.status === "blocked" && roll.hold?.held;
+  const held = roll.status === "blocked";   // juga data lama yang catatannya tidak utuh: selalu ada yang bisa melepas
   const inspHeld = !!roll.inspection?.hold?.held;
   const mode = held || inspHeld ? "release" : HOLDABLE.includes(roll.status) ? "hold" : null;
   if (!mode) return null;

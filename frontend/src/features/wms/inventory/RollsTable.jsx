@@ -80,7 +80,7 @@ export default function RollsTable({
           const sibuk = busyRollId === r.id;
           return (
             <span className="inline-flex items-center gap-1.5">
-              {!r.earmarked_for && <RollHoldControl roll={r} onChanged={onChanged} />}
+              <RollHoldControl roll={r} onChanged={onChanged} />
               {canPeg && r.earmarked_for && <Button kecil sibuk={sibuk} onClick={() => onUnpeg?.(r)} testId={`roll-unpeg-btn-${r.id}`}>Lepas patokan</Button>}
               {canPeg && !r.earmarked_for && r.status === "available" && (
                 <Button kecil disabled={sibuk} onClick={() => onPeg?.(r)} testId={`roll-peg-btn-${r.id}`}>Patok</Button>

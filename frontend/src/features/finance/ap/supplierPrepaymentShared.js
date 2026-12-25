@@ -9,6 +9,7 @@
  */
 import { can } from "../../../config/roles";
 import { parseDecimal } from "../../../utils/decimalInput";
+import { isMasked } from "../../../utils/formatters";
 import { rupiahText } from "../../../utils/moneyConfirm";
 
 export const USAHA = "usaha";
@@ -40,7 +41,7 @@ export function cekFormUmp({ amount, alasan, jenis = "uang_muka", ledger = USAHA
     return "PT ini belum memakai Tagihan Biaya — uang muka ke pemasok non-produk dicatat sesudah Tagihan Biaya dinyalakan.";
   }
   if (jenis === "jaminan" && ledger !== BIAYA) return "Jaminan hanya untuk pemasok non-produk.";
-  if (!(parseDecimal(amount) > 0)) return "Isi nominal uang muka.";
+  if (!isMasked(amount) && !(parseDecimal(amount) > 0)) return "Isi nominal uang muka.";
   if (String(alasan || "").trim().length < ALASAN_MIN) return `Tulis alasan uang muka (min. ${ALASAN_MIN} huruf).`;
   return "";
 }
@@ -48,7 +49,7 @@ export function cekFormUmp({ amount, alasan, jenis = "uang_muka", ledger = USAHA
 /** Isi `POST/PATCH /supplier-prepayments`. */
 export function umpBody({ pihakJenis = "pemasok", pihakId, jenis = "uang_muka", amount, alasan, rencanaTanggal = "",
   notes = "" }) {
-  return { pihak_jenis: pihakJenis, pihak_id: pihakId, jenis, amount: parseDecimal(amount) || 0,
+  return { pihak_jenis: pihakJenis, pihak_id: pihakId, jenis, amount: isMasked(amount) ? undefined : parseDecimal(amount) || 0,
     alasan: String(alasan || "").trim(), rencana_tanggal: rencanaTanggal || "", notes: String(notes || "").trim() };
 }
 

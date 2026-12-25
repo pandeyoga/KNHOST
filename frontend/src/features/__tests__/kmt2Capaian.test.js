@@ -193,3 +193,43 @@ describe("layar Capaian", () => {
     expect(q(host, "cap-table")).toBeNull();
   });
 });
+
+describe("G5-D — sisa piutang menyusul", () => {
+  const URL_CAP = "/api/incentive/achievement";
+  const RINGAN = { ...CAPAIAN, piutang_menyusul: true, rows: CAPAIAN.rows.map((r) => ({ ...r, sisa_piutang: null, lewat_tempo: null })),
+    totals: { ...CAPAIAN.totals, sisa_piutang: null, lewat_tempo: null } };
+  const LENGKAP = { ...CAPAIAN, piutang_menyusul: false, rows: [{ ...ANDI, sisa_piutang: 7654321, lewat_tempo: 1234567 }, BUDI, CICI] };
+  const pasang = (lengkap) => mockGet.mockImplementation((url, c = {}) => {
+    if (url !== URL_CAP) return Promise.resolve({ data: {} });
+    return c.params?.ringan ? Promise.resolve({ data: RINGAN }) : lengkap();
+  });
+
+  test("tabel tampil dulu; sel piutang ditulis sedang dihitung (bukan nol), lalu berisi; centang tidak hilang", async () => {
+    window.localStorage.setItem("kn.capaian.tampilan.u_mgr", JSON.stringify({ kolom: "semua" }));
+    let selesai;
+    pasang(() => new Promise((r) => { selesai = r; }));
+    const host = await mount();
+    const baris = () => q(host, "cap-row-u_andi");
+    expect(baris().textContent).toContain("Menghitung…");
+    expect(baris().textContent).toContain("1.000.000.000");
+    await klik(q(host, "cap-check-u_andi"));
+    await act(async () => { selesai({ data: LENGKAP }); });
+    await settle();
+    expect(baris().textContent).toContain("7.654.321");
+    expect(baris().textContent).not.toContain("Menghitung…");
+    expect(q(host, "cap-check-u_andi").checked).toBe(true);
+  });
+
+  test("piutang gagal dimuat: tabel tetap, ada pesan dan tombol coba lagi", async () => {
+    window.HTMLElement.prototype.scrollIntoView = jest.fn();   // jsdom tidak punya; pesan galat menggulir dirinya ke layar
+    window.localStorage.setItem("kn.capaian.tampilan.u_mgr", JSON.stringify({ kolom: "semua" }));
+    pasang(() => Promise.reject(new Error("putus")));
+    const host = await mount();
+    expect(q(host, "cap-piutang-error")).not.toBeNull();
+    expect(q(host, "cap-row-u_andi").textContent).toContain("Belum termuat");
+    pasang(() => Promise.resolve({ data: LENGKAP }));
+    await klik(q(host, "cap-piutang-error-retry"));
+    expect(q(host, "cap-row-u_andi").textContent).toContain("7.654.321");
+    expect(q(host, "cap-piutang-error")).toBeNull();
+  });
+});

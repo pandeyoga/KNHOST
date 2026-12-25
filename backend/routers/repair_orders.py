@@ -3,7 +3,6 @@ Izin `repair_order` (view/create/send/receive/cancel). Logika di `services/repai
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from pagination import search_pattern
 from pydantic import BaseModel, Field
 
 from dependencies import audit, require_permission
@@ -114,12 +113,12 @@ async def candidate_rolls(request: Request, q: str = "") -> List[Dict[str, Any]]
 @router.get("/repair-orders/target-products")
 async def target_products(request: Request, q: str = "") -> List[Dict[str, Any]]:
     """SKU tujuan celup ulang (P7-K2 — boleh berganti SKU): cari SKU aktif per kode/nama."""
-    await require_permission(request, "repair_order", "create")
+    actor = await require_permission(request, "repair_order", "create")
     from db import db
     if len(q.strip()) < 2:
         return []
-    rx = {"$regex": search_pattern(q), "$options": "i"}
-    return await db.products.find({"status": {"$ne": "inactive"}, "$or": [{"sku": rx}, {"name": rx}]},
+    from services.cari_dokumen import kueri_barang
+    return await db.products.find(await kueri_barang(q, {"status": {"$ne": "inactive"}}, actor),
                                   {"_id": 0, "id": 1, "sku": 1, "name": 1, "base_unit": 1}).limit(20).to_list(20)
 
 

@@ -19,6 +19,7 @@ from core_utils import MoneyDecimal, OptQtyDecimal, QtyDecimal
 
 class ContractAuxFee(BaseModel):
     """Biaya tambahan kontrak (mis. screen & repeat untuk printing)."""
+    line_id: str = ""            # G2-D — pengenal baris dari server; dikirim balik apa adanya, kosong untuk baris baru
     code: str = ""
     label: str = ""
     basis: str = "lumpsum"       # lumpsum|per_roll|per_color|per_repeat|per_kg|per_meter|per_output_unit

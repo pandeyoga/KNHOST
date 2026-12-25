@@ -128,3 +128,27 @@ test("KODE Katalog › Data SKU & impor: tombol induk menutup alat dan membuka f
     jest.useRealTimers();
   }
 });
+
+test("impor: hasilnya tetap terbaca di panel sesudah disimpan, dan pratinjau hilang bila berkasnya diganti", async () => {
+  mockGet.mockResolvedValue({ data: { items: [PRODUK], total: 1 } });
+  const onImportMaster = jest.fn(async (_r, _f, coba) => ({ total: 2, created: 0, updated: 1, berubah: 1, errors: ["Baris 3: SKU tidak ditemukan."], dry_run: coba, perubahan: [], diabaikan: [] }));
+  await pasangAdmin({ role: "admin", permissions: { product: ["view", "update", "import", "export"] } }, { onImportMaster });
+  const klik = async (id) => { await act(async () => { q(id).click(); }); await tunggu(); };
+  const pilih = async (nama) => {
+    const kotak = q("admin-import-file-input");
+    Object.defineProperty(kotak, "files", { value: [new File(["sku\n"], nama)], configurable: true });
+    await act(async () => { kotak.dispatchEvent(new Event("change", { bubbles: true })); });
+  };
+  await klik("admin-toggle-import-export");
+  await pilih("a.csv");
+  await klik("admin-dry-run-button");
+  expect(q("import-preview-result").textContent).toMatch(/^Pratinjau 2 baris/);
+  await pilih("b.csv");
+  expect(q("import-preview-result")).toBeNull();
+  await klik("admin-dry-run-button");
+  await klik("confirm-import-button");
+  expect(onImportMaster.mock.calls.map((c) => [c[1].name, c[2]])).toEqual([["a.csv", true], ["b.csv", true], ["b.csv", false]]);
+  expect(q("import-preview-result").textContent).toMatch(/^Hasil impor 2 baris/);
+  expect(q("import-preview-result").textContent).toContain("Baris 3: SKU tidak ditemukan.");
+  expect(q("confirm-import-button")).toBeNull();
+});

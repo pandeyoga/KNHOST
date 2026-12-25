@@ -19,6 +19,7 @@ from fastapi import HTTPException
 
 from db import db
 from services import hak_roll
+from services.roll_state import ditahan
 
 EPS = 0.005
 MAX_PICK = 500
@@ -70,7 +71,7 @@ def block_reason(roll: Dict[str, Any], *, product_id: str, warehouse_id: str,
                          "sebelum dikirim ke makloon.")
         return 409, (f"Roll {tag} berstatus {STATUS_LABEL.get(st, st)} — hanya roll Tersedia yang bisa "
                      "dikirim ke makloon.")
-    if ((roll.get("inspection") or {}).get("hold") or {}).get("held") or roll.get("qc_hold_pending"):
+    if ditahan(roll):   # G3-C — siapa pun yang menahan
         return 409, f"Roll {tag} DITAHAN hasil inspeksi QC — putuskan/lepas tahanannya dulu."
     holder = _holder(roll)
     from services import makloon_roll_lock as _mlk

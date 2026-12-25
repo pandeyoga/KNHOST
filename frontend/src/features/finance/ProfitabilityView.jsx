@@ -10,9 +10,11 @@
  * memuat PT / `gabungan`.
  * PK-41 (RP-08) — pendapatan & HPP sudah dikurangi nota kredit (sub-teks kartu Pendapatan) dan panel "Pencocokan ke
  * Laba-Rugi" (lima baris `reconciliation`; hanya untuk pemegang izin HPP & Margin — server tidak mengirimnya untuk lainnya).
+ * G5-D — jawaban lengkap satu tahun ±6 MB dan puluhan detik. Kini layar meminta satu rincian saja (`bagian=realisasi`, 500
+ * baris per permintaan, 25 per halaman), lalu estimasi dan pencocokan (`bagian=pelengkap`) menyusul di tempatnya.
  */
 import { apiErrorText } from "../../utils/apiError";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ComposedChart, BarChart, Bar, Line, Cell, XAxis, YAxis, CartesianGrid, Tooltip,
   Legend, ResponsiveContainer,
@@ -26,7 +28,7 @@ import DateRangeFilter from "../../components/DateRangeFilter";
 import ErrorNotice from "../../components/ErrorNotice";
 import { HelpTip, ListToolbar } from "../../components/ListPageParts";
 import ResponsiveTable from "../../components/ResponsiveTable";
-import usePagedRows from "../../hooks/usePagedRows";
+import KNPager from "../../components/KNPager";
 import EntityScopeBanner, { useScopeMeta, scopeFileTag } from "../../components/EntityScopeBanner";
 import { formatUnitTotals } from "../../utils/qtyByUnit";
 import PageTabs from "../../components/PageTabs";
@@ -50,6 +52,8 @@ const DIMS = [
 ];
 
 const TAB_KEYS = ["realisasi", "katalog"];
+const BARIS = 25;   // per halaman layar
+const BLOK = 500;   // baris per permintaan (`BARIS_LAYAR` di server)
 
 export default function ProfitabilityView({ selectedEntity }) {
   const { role, canOpen } = useAppNav();
@@ -86,21 +90,45 @@ function RealisasiPanel({ selectedEntity }) {
   const [error, setError] = useState("");
   const scope = useScopeMeta(data?.scope_meta);
 
+  const [lain, setLain] = useState(null);   // estimasi + pencocokan: null = sedang dihitung, false = gagal dimuat
+  const params = useMemo(() => {
+    const p = { ...entityParam(selectedEntity) };
+    if (range.start) p.start = range.start;
+    if (range.end) p.end = range.end;
+    return p;
+  }, [selectedEntity, range]);
+  const [hal, setHal] = useState({ params: null, dim: "", page: 1 });   // halaman milik satu saringan; saringan baru = halaman 1
+  const page = hal.params === params && hal.dim === dim ? hal.page : 1;
+  const mulai = Math.floor(((page - 1) * BARIS) / BLOK) * BLOK;
+
+  const giliran = useRef(0);
   const load = useCallback(async () => {
+    const my = ++giliran.current;
     setLoading(true); setError("");
     try {
-      const params = { ...entityParam(selectedEntity) };
-      if (range.start) params.start = range.start;
-      if (range.end) params.end = range.end;
-      const res = await axios.get(`${API}/finance/profitability`, { params });
-      setData(res.data || null);
+      const res = await axios.get(`${API}/finance/profitability`, { params: { ...params, bagian: "realisasi", dimensi: dim, mulai } });
+      if (my !== giliran.current) return;
+      setData(res.data ? { ...res.data, untuk: params, dimensi: dim, mulai } : null);
     } catch (e) {
+      if (my !== giliran.current) return;
       setError(apiErrorText(e, "Gagal memuat analisis profitabilitas."));
       setData(null);   // PK-16 (RP-04) — tidak ada angka dari permintaan sebelumnya
-    } finally { setLoading(false); }
-  }, [selectedEntity, range]);
-
+    }
+    setLoading(false);
+  }, [params, dim, mulai]);
   useEffect(() => { load(); }, [load]);
+
+  const giliranLain = useRef(0);
+  const loadLain = useCallback(async () => {
+    const my = ++giliranLain.current;
+    setLain(null);
+    try {
+      const res = await axios.get(`${API}/finance/profitability`, { params: { ...params, bagian: "pelengkap" } });
+      if (my === giliranLain.current) setLain(res.data || false);
+    } catch { if (my === giliranLain.current) setLain(false); }
+  }, [params]);
+  useEffect(() => { loadLain(); }, [loadLain]);
+  const muatUlang = () => { load(); loadLain(); };
 
   const [exporting, setExporting] = useState(false);
   const doExport = async () => {
@@ -114,21 +142,26 @@ function RealisasiPanel({ selectedEntity }) {
   };
 
   const tot = data?.totals || {};
-  const rows = useMemo(() => (data?.[dim] || []), [data, dim]);
+  const cocok = data?.untuk === params;                                       // data untuk PT dan periode yang dipilih
+  const barisSiap = cocok && data?.dimensi === dim && data?.mulai === mulai;   // baris untuk rincian dan halaman ini
   const dimLabel = DIMS.find((d) => d.id === dim)?.label;
-  const { pageRows, pager } = usePagedRows(rows, { pageSize: 25, testId: "prof-pager" });
-  const topRows = useMemo(() => rows.slice(0, 8).map((r) => ({
+  const pageRows = barisSiap ? (data.rows || []).slice((page - 1) * BARIS - mulai, page * BARIS - mulai) : [];
+  const jumlah = data?.dimensi === dim ? data?.jumlah || 0 : 0;
+  const pager = <KNPager page={page} pageSize={BARIS} total={jumlah} testId="prof-pager" loading={loading} onChange={(p) => setHal({ params, dim, page: p })} />;
+  const topRows = useMemo(() => (data?.dimensi === dim ? data?.teratas || [] : []).map((r) => ({
     ...r, short: r.name?.length > 16 ? `${r.name.slice(0, 15)}…` : r.name,
-  })), [rows]);
+  })), [data, dim]);
   const monthly = data?.monthly || [];
-  const est = data?.estimate?.totals || {};
-  const hasData = (tot.revenue || 0) !== 0 || rows.length > 0 || (est.revenue || 0) !== 0;
+  const est = lain?.estimate?.totals || {};
+  const teksEstimasi = lain ? compactIDR(est.revenue || 0) : lain === null ? "sedang dihitung" : "belum termuat";
+  const hasData = (tot.revenue || 0) !== 0 || jumlah > 0 || (est.revenue || 0) !== 0;
+  const rekon = lain?.reconciliation;
 
   return (
     <div data-testid="prof-realisasi">
       <ListToolbar testId="prof-toolbar" actions={(
         <>
-          <IconButton icon={RefreshCw} label="Muat ulang" testId="prof-refresh" onClick={load} />
+          <IconButton icon={RefreshCw} label="Muat ulang" testId="prof-refresh" onClick={muatUlang} />
           <Button icon={Download} testId="prof-export-xlsx" onClick={doExport} sibuk={exporting} title="Excel realisasi dan estimasi">Unduh</Button>
         </>
       )}>
@@ -140,22 +173,26 @@ function RealisasiPanel({ selectedEntity }) {
       </ListToolbar>
       <EntityScopeBanner meta={scope} />
       <div className="kn-metrics mb-3" data-jumlah="4">
-        <KpiCard testId="prof-kpi-revenue" label="Pendapatan barang terkirim" value={formatCurrency(tot.revenue)} icon={TrendingUp} sub={`sesudah nota kredit ${formatCurrency(tot.credit_notes || 0)} · estimasi nilai pesanan ${compactIDR(est.revenue || 0)}`} />
+        <KpiCard testId="prof-kpi-revenue" label="Pendapatan barang terkirim" value={formatCurrency(tot.revenue)} icon={TrendingUp} sub={`sesudah nota kredit ${formatCurrency(tot.credit_notes || 0)} · estimasi nilai pesanan ${teksEstimasi}`} />
         <KpiCard testId="prof-kpi-cogs" label="HPP barang terkirim" value={formatCurrency(tot.cogs)} icon={Coins} sub={tot.landed_included ? `termasuk biaya masuk (landed) ${compactIDR(tot.cogs_landed || 0)}` : "belum ada biaya masuk (landed) yang dibebankan"} />
         <KpiCard testId="prof-kpi-margin" label="Marjin kotor" value={formatCurrency(tot.margin)} icon={Boxes} tone={(tot.margin ?? 0) >= 0 ? "" : "text-kn-danger-text"} />
         <KpiCard testId="prof-kpi-marginpct" label="Marjin" value={fmtPct(tot.margin_pct)} icon={Percent} sub={`${tot.orders || 0} pesanan terkirim`} />
       </div>
 
-      <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="prof-error" />
+      <ErrorNotice message={error} onRetry={muatUlang} onDismiss={() => setError("")} testId="prof-error" />
 
-      {loading ? (
+      {data && lain === false && (
+        <ErrorNotice testId="prof-lain-error" message="Estimasi nilai pesanan dan pencocokan ke Laba Rugi belum bisa dimuat. Angka lain di layar ini sudah benar." onRetry={loadLain} />
+      )}
+
+      {(loading && !cocok) || (data && !hasData && lain === null) ? (
         <div className="grid gap-3" data-testid="prof-loading"><div className="h-[280px] bg-kn-neutral-soft rounded animate-pulse" /></div>
       ) : !data && error ? null /* PK-16 — gagal memuat: hanya galat + "Coba lagi", bukan "belum ada penjualan" */
         : !hasData ? (
         <Panel title="Profitabilitas" icon={Boxes}><EmptyState icon={Boxes} title="Belum ada penjualan pada periode ini" hint="Pilih rentang tanggal lain atau pastikan ada Pesanan Penjualan terkonfirmasi." testId="prof-empty" /></Panel>
       ) : (
         <>
-          <ResponsiveTable testId="prof-table" rows={pageRows} rowKey="key" rowTestId={(r) => `prof-row-${r.key}`} what="penjualan" footer={pager}
+          <ResponsiveTable testId="prof-table" rows={pageRows} rowKey="key" rowTestId={(r) => `prof-row-${r.key}`} what="penjualan" footer={pager} loading={loading && !barisSiap}
             columns={[
               { key: "name", header: dimLabel, mobile: "title", lebar: 300, render: (r) => <b title={r.name}>{r.name}</b> },
               { key: "revenue", header: "Pendapatan (Rp)", align: "right", mobile: "amount", render: (r) => angkaRp(r.revenue) },
@@ -166,12 +203,17 @@ function RealisasiPanel({ selectedEntity }) {
               { key: "pct", header: "Marjin", align: "right", priority: 1, render: (r) => <span className={(r.margin_pct ?? 0) < 0 ? "text-kn-danger-text" : ""}>{fmtPct(r.margin_pct)}</span> },
               { key: "qty", header: "Jumlah barang", align: "right", priority: 5, render: (r) => <span data-testid={`prof-qty-${r.key}`}>{formatUnitTotals(r.qty_by_unit, r.qty)}</span> },
             ]} />
-          {Array.isArray(data?.reconciliation) && data.reconciliation.length > 0 && (
+          {lain === null && canCurrent("costing", "view") && (
+            <Panel title="Pencocokan ke Laba Rugi" icon={Scale} testId="prof-reconciliation-loading" className="mt-3">
+              <p className="text-fs-13 text-kn-text-2" role="status">Sedang menghitung pencocokan…</p>
+            </Panel>
+          )}
+          {Array.isArray(rekon) && rekon.length > 0 && (
             <Panel title="Pencocokan ke Laba Rugi" icon={Scale} testId="prof-reconciliation" className="mt-3">
               <ReportTable testId="prof-reconciliation-table" kepala="Uraian" kolom={[{ key: "nilai", header: "Jumlah (Rp)" }]}
-                rows={data.reconciliation.map((r, i) => ({ id: r.key || r.label, nama: r.label, testId: `prof-rec-${r.key || i}`,
+                rows={rekon.map((r, i) => ({ id: r.key || r.label, nama: r.label, testId: `prof-rec-${r.key || i}`,
                   nilai: r.key === "unexplained" && Math.abs(Number(r.amount || 0)) >= 0.005 ? <b className="text-kn-danger-text">{angkaRp(r.amount)}</b> : Number(r.amount || 0),
-                  jenis: i === 0 || i === data.reconciliation.length - 1 ? "jumlah" : "akun" }))} />
+                  jenis: i === 0 || i === rekon.length - 1 ? "jumlah" : "akun" }))} />
             </Panel>
           )}
           {/* Audit UI 24 Okt (072 HP): kolom grid minmax(0,1fr) supaya isi lebar tidak melebarkan halaman. */}

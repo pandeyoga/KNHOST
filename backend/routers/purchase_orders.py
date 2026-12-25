@@ -8,7 +8,8 @@ from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + 
 from dependencies import has_permission, require_any_permission, require_permission, audit, current_user
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID, timeline_entry, next_doc_number, rupiah
 from entity_scope import assert_entity_access, entity_ctx, guard_doc, pastikan_akses, resolve_list_scope
-from pagination import is_paged, get_page_params, build_search, merge_query, fetch_page, envelope
+from pagination import is_paged, get_page_params, merge_query, fetch_page, envelope
+from services.cari_dokumen import saring_cari
 from schemas import PurchaseOrderCreate, PurchaseOrderAmend
 from services.config_service import build_approval_chain, current_pending_level, get_effective_settings, compute_order_pricing
 from services.po_amendment_service import amend_po as amend_po_service
@@ -17,6 +18,7 @@ from services import grade_service          # Fase A · PS-09/D-19
 from services import line_scope             # FASE L — pagar & penyaring lini produk
 from services import pr_sourcing_service as _pr_sourcing  # P-0 — asal dokumen PO
 from services import po_board_service as _po_board       # FASE P — papan PO per lini
+from services.badan_permintaan import baca_json
 from services.alokasi_pesanan import kedatangan_berubah  # G5-B — ikatan pesanan yang menunggu barang PO
 # FASE E/F-1 — katalog barang supplier (nama/kode + satuan supplier) untuk baris PO
 from services import supplier_item_service as _sis
@@ -331,7 +333,7 @@ async def purchase_order_status_counts(request: Request, entity_id: str = None, 
     actor = await require_permission(request, "purchase_order", "view")
     query = await _po_list_query(request, actor, entity_id, line, late)
     if q:
-        query = merge_query(query, build_search(q, PO_CARI))
+        query = await saring_cari("purchase_orders", query, q, PO_CARI)
     # Audit UI tahap 2 (G4-30) — chip status bayar tidak menghitung PO batal/ditolak ("Belum Bayar 30" vs 26).
     pay_rows = await db.purchase_orders.aggregate(
         [{"$match": merge_query(query, {"status": {"$nin": ["cancelled", "rejected"]}})},
@@ -346,7 +348,7 @@ async def purchase_order_status_counts(request: Request, entity_id: str = None, 
     # G7-L2 — hitungan "Telat datang" (saringan & kata cari sama; syaratnya satu tempat: `_po_list_query(late)`).
     telat = merge_query(await _po_list_query(request, actor, entity_id, line, "1"), _payment_filter(payment))
     if q:
-        telat = merge_query(telat, build_search(q, PO_CARI))
+        telat = await saring_cari("purchase_orders", telat, q, PO_CARI)
     return {"by_status": by_status, "by_payment": by_payment, "total": sum(by_status.values()),
             "telat": await db.purchase_orders.count_documents(telat)}
 
@@ -367,7 +369,7 @@ async def list_purchase_orders(request: Request, entity_id: str = None,
     if is_paged(request):
         page, page_size, q, _sort = get_page_params(request)
         if q:
-            query = merge_query(query, build_search(q, PO_CARI))
+            query = await saring_cari("purchase_orders", query, q, PO_CARI)
         if tahap in _po_board.TAHAP_KELOMPOK:   # tahap diturunkan dari master lini + bukti, jadi disaring sesudah dihitung
             from services.muat_data import per_kelompok
             isi, total, awal = [], 0, (page - 1) * page_size
@@ -935,10 +937,7 @@ async def amend_purchase_order(po_id: str, payload: PurchaseOrderAmend, request:
 async def _assert_fresh_decision(po: Dict[str, Any], request: Request, body: Optional[Dict[str, Any]] = None) -> None:
     """P20 DOC-03 — keputusan atas versi PO yang sudah basi (diamandemen sesudah layar dibuka) → 409."""
     if body is None:
-        try:
-            body = await request.json()
-        except Exception:  # noqa: BLE001 — tanpa body = klien lama, tidak dicek
-            body = {}
+        body = await baca_json(request) or {}   # tanpa body = klien lama, tidak dicek
     exp = (body or {}).get("expected_version")
     if exp not in (None, "") and int(exp) != int(po.get("version", 1) or 1):
         raise HTTPException(status_code=409, detail=(
@@ -1115,11 +1114,7 @@ async def reject_purchase_order(po_id: str, request: Request) -> Dict[str, Any]:
     if po.get("status") != "waiting_approval":
         raise HTTPException(status_code=409, detail=f"PO status '{po.get('status')}' tidak menunggu approval")
     await _assert_po_policy(po, actor, "reject")   # KP-T4 (PR-05) — izin `purchase_order.reject` + Aturan Persetujuan
-    body = {}
-    try:
-        body = await request.json()
-    except Exception:  # noqa: BLE001
-        body = {}
+    body = await baca_json(request) or {}
     reason = (body or {}).get("reason", "")
     await _assert_fresh_decision(po, request, body)
     # P20 DOC-03 — CAS: tolak vs setujui bersamaan / sesudah amandemen → keputusan basi 409.

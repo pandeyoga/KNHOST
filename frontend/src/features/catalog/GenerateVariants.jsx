@@ -3,6 +3,7 @@ import { Layers3 } from "lucide-react";
 import { CatalogDialog } from "./CatalogDialog";
 import { catalogApi, catalogError } from "./catalogApi";
 import DecimalInput from "../../components/DecimalInput";
+import { isMasked } from "../../utils/formatters";
 import { isIndukKodeBaru, kunciPilihan, pratinjauKodeVarian } from "./kodeProduk";
 
 export const GenerateVariants = ({ template, onClose, onDone }) => {
@@ -32,7 +33,7 @@ export const GenerateVariants = ({ template, onClose, onDone }) => {
     return rows.map(r => (isExisting(r) ? adaOpsi.get(kunciPilihan(opsiOf(r))) : kode[i++]));
   })() : null;
   const newCount = count - existingCount;
-  const run = async () => { setBusy(true); setError(""); try { const res = await catalogApi.generate(template.id, { axes, base_price: Number(String(price).replace(",", ".")) }); onDone(res); } catch (e) { setError(catalogError(e)); } finally { setBusy(false); } };
+  const run = async () => { setBusy(true); setError(""); try { const res = await catalogApi.generate(template.id, { axes, base_price: isMasked(price) ? undefined : Number(String(price).replace(",", ".")) }); onDone(res); } catch (e) { setError(catalogError(e)); } finally { setBusy(false); } };
   const submitLabel = busy ? "Membuat…" : count > 0 && newCount === 0 ? "Semua kombinasi sudah ada" : `Buat ${newCount} kombinasi baru`;
   return <CatalogDialog title={`Buat kombinasi · ${template.name}`} onClose={onClose} busy={busy} testId="generate-variants-dialog">
     <div className="space-y-4">
