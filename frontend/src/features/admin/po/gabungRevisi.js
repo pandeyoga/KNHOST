@@ -29,6 +29,7 @@ const KOLOM = [
   ["price", "Harga", (v) => (isMasked(v) ? v : formatCurrency(v))], ["discount_percent", "Diskon", (v) => (isMasked(v) ? v : `${formatDecimal(v)}%`)],
 ];
 const sama = (a, b) => String(a ?? "") === String(b ?? "") || (a !== "" && b !== "" && Number(a) === Number(b));
+const nama = (it) => it.product_name || it.sku;   // sama dengan yang disebut kalimat penolakan server
 const menurutBarang = (items) => Object.fromEntries(items.map((it) => [it.product_id, it]));
 
 /**
@@ -49,18 +50,18 @@ export function gabungRevisi(dasar, terbaru, kini) {
     if (!y) {
       if (x && !ubahan.length) return;   // dihapus orang lain dan tidak diubah di sini
       isian.items.push(it);
-      if (x) bentrok.push({ field: `baris:${it.product_id}`, label: `Baris ${it.sku}`, nilai: "dihapus" });
+      if (x) bentrok.push({ field: `baris:${it.product_id}`, label: `Baris ${nama(it)}`, nilai: "dihapus" });
       return;
     }
     const terkunci = y.received_qty > 0;
     ubahan.filter(([k]) => !sama(it[k], y[k]) && (!x || terkunci || !sama(x[k], y[k])))
-      .forEach(([k, label, teks]) => bentrok.push({ field: `${k}:${it.product_id}`, label: `${label} ${y.sku}`, nilai: teks(y[k], y) }));
+      .forEach(([k, label, teks]) => bentrok.push({ field: `${k}:${it.product_id}`, label: `${label} ${nama(y)}`, nilai: teks(y[k], y) }));
     isian.items.push({ ...y, ...(terkunci ? {} : Object.fromEntries(ubahan.map(([k]) => [k, it[k]]))) });
   });
   b.items.filter((y) => !ada[y.product_id]).forEach((y) => {
     const x = lama[y.product_id], terkunci = y.received_qty > 0;
     if (x && !terkunci && KOLOM.every(([k]) => sama(x[k], y[k]))) return;   // dihapus di sini, tidak diubah orang lain
-    if (x) bentrok.push({ field: `baris:${y.product_id}`, label: `Baris ${y.sku}`, nilai: `${formatDecimal(y.quantity)} ${y.unit}` });
+    if (x) bentrok.push({ field: `baris:${y.product_id}`, label: `Baris ${nama(y)}`, nilai: `${formatDecimal(y.quantity)} ${y.unit}` });
     if (!x || terkunci) isian.items.push(y);
   });
   return { isian, bentrok };

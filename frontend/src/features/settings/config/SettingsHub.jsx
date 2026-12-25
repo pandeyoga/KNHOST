@@ -227,10 +227,11 @@ export function useSettingsBrowser({
   const crossTheme = !allow && !term && ["persetujuan", "pengingat", "toleransi"].includes(filter);
   // G7-L6 — kelompok yang terbaca di layar ini (dikirim sekaligus saat "Semua kelompok" dipilih).
   const semuaId = groups.map((g) => g.id).join(",");
-  const load = useCallback(async () => {
+  // `diam` (P1-C) — nilai dibaca ulang tanpa "Memuat…": kartu tidak dibongkar, jadi yang sedang diketik di dalamnya tidak hilang.
+  const load = useCallback(async ({ diam } = {}) => {
     if (hanyaCari && !term) { setItems([]); setLoading(false); return; }
     if (!group && !term && !crossTheme) return;
-    setLoading(true);
+    if (diam !== true) setLoading(true);
     setError("");
     try {
       const d = await configApi.effective({
@@ -288,8 +289,9 @@ export function useSettingsBrowser({
       await load();
       return true;
     } catch (e) {
-      flash(errMsg(e, "Gagal menyimpan."), "err");
-      if (bentrokDari(e)) await load();   // P1-C — nilai terbarunya langsung terlihat; yang sedang diketik di kartu tetap ada
+      const pesan = errMsg(e, "Gagal menyimpan.");
+      if (bentrokDari(e)) { await load({ diam: true }); return { usang: pesan }; }   // P1-C — pemberitahuannya di kartu itu sendiri
+      flash(pesan, "err");
       return false;
     }
   };
@@ -319,7 +321,7 @@ export function useSettingsBrowser({
       flash(`“${label}” memakai nilai bawaan sistem.`);
       await load();
       return true;
-    } catch (e) { flash(errMsg(e, "Gagal memakai nilai bawaan sistem."), "err"); if (bentrokDari(e)) await load(); return false; }
+    } catch (e) { flash(errMsg(e, "Gagal memakai nilai bawaan sistem."), "err"); if (bentrokDari(e)) await load({ diam: true }); return false; }
   };
   // FASE E-4 (E4.6) / KF-T4 — "Ikuti nilai grup": cabut nilai khusus PT → kembali mengikuti nilai grup.
   const onClearEntity = async (item) => {
@@ -347,7 +349,7 @@ export function useSettingsBrowser({
       flash(`“${label}” untuk ${pt} kembali mengikuti nilai grup.`);
       await load();
       return true;
-    } catch (e) { flash(errMsg(e, "Gagal mengikuti nilai grup."), "err"); return false; }
+    } catch (e) { flash(errMsg(e, "Gagal mengikuti nilai grup."), "err"); if (bentrokDari(e)) await load({ diam: true }); return false; }
   };
   // KF-T4 — meninggalkan kelompok / cakupan dengan draf: tanya dulu.
   const confirmLeave = async () => {
