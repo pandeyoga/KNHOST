@@ -22,12 +22,13 @@ import { CetakUlangButton } from "../../rfid/CetakUlangDialog";
 import { PrintRfidButton } from "../../rfid/PrintRfidDialog";   // Paket B — cetak label RFID dari dokumen
 import { POCloseSettlementPanel } from "./POCloseSettlementPanel";
 import PODeviationBanner from "./PODeviationBanner";
+import POPenolakan from "./POPenolakan";
 import POReceiptVariancePanel from "./POReceiptVariancePanel";
 import POTahap from "./POTahap";
 import POTimeline from "./POTimeline";
 import { POVarianceTasksPanel } from "./POVarianceTasksPanel";
 import POVersionHistory from "./POVersionHistory";
-import { billingState, lateState } from "./poUtils";
+import { alasanSetuju, billingState, lateState, lebihKontrak } from "./poUtils";
 
 /** Cetak massal label QR semua roll yang lahir dari PO ini (popup) atau kirim ke antrean printer gudang. */
 function PrintPoLabelsButton({ po, tp }) {
@@ -104,7 +105,7 @@ const KOLOM_BARANG = [
 export const barangDatang = (po) => ["receiving", "partial", "completed", "closed_short"].includes(po.status);
 
 /** Keadaan yang perlu dibaca sebelum hal lain: telat, butuh persetujuan, harga di atas daftar, anggaran, ditutup kurang. */
-function Perhatian({ po }) {
+function Perhatian({ po, perms, onOpenDocument }) {
   const telat = lateState(po);
   const rantai = Array.isArray(po.approval_chain) ? po.approval_chain : [];
   const anggaran = po.budget_check?.warnings || [];
@@ -116,8 +117,8 @@ function Perhatian({ po }) {
       )}
       {po.status === "waiting_approval" && po.required_approval_role && (
         <p className="notice-bar warning" data-testid="po-approval-badge"><span>Menunggu persetujuan <b>{roleLabel(po.required_approval_role)}</b>
-          {rantai.length > 1 ? ` (tingkat ${rantai.filter((l) => l.status === "approved").length + 1} dari ${rantai.length})` : ""}. Tugas barang masuk
-          dibuat sesudah disetujui.</span></p>
+          {rantai.length > 1 ? ` (tingkat ${rantai.filter((l) => l.status === "approved").length + 1} dari ${rantai.length})` : ""}.{alasanSetuju(po) ? ` ${alasanSetuju(po)}${lebihKontrak(po) ? `: ${lebihKontrak(po)}` : ""}.` : ""} Tugas
+          barang masuk dibuat sesudah disetujui.</span></p>
       )}
       {po.price_deviation?.flagged && <PODeviationBanner deviation={po.price_deviation} />}
       {anggaran.length > 0 && (
@@ -127,7 +128,7 @@ function Perhatian({ po }) {
           {po.budget_key ? `(anggaran ${po.budget_dimension === "category" ? "kategori" : "akun"} ${po.budget_key})` : ""}
         </span></div>
       )}
-      {po.status === "closed_short" && <p className="notice-bar"><span>PO ditutup sebelum barang lengkap. Alasan: {po.close_reason || "tidak dicatat"}</span></p>}
+      <POPenolakan po={po} perms={perms} onOpenDocument={onOpenDocument} />
     </>
   );
 }
@@ -153,7 +154,7 @@ export default function PODetailPanel({ po, currentUser, onAmend, onChanged, onO
 
   return (
     <div className="space-y-4" data-testid="po-detail-panel">
-      <Perhatian po={po} />
+      <Perhatian po={po} perms={perms} onOpenDocument={onOpenDocument} />
       <DaftarNilai testId="po-detail-ringkas" isi={[
         ["Pemasok", <SupplierCardLink key="s" id={po.supplier_id} name={po.supplier_name} perms={perms} testId="po-supplier-card" />],
         ["Dikirim ke", [po.warehouse_name, po.warehouse_city].filter(Boolean).join(", ")],

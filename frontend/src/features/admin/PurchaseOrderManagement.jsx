@@ -252,6 +252,19 @@ export default function PurchaseOrderManagement({ user, selectedEntity, onApprov
     }
   };
 
+  const handleLanjutkan = async (po) => {   // G1-H — ditolak padahal barangnya sudah diterima
+    const ok = await askConfirm({ title: `Lanjutkan ${po.po_number || "PO ini"}?`, confirmLabel: "Lanjutkan PO",
+      message: "PO kembali ke isi yang terakhir disetujui. Bila belum pernah disetujui, atau sisanya sudah dibeli lewat PO lain, PO ditutup sebatas barang yang sudah diterima." });
+    if (!ok) return;
+    try {
+      const { data } = await axios.post(`${API}/purchase-orders/${po.id}/lanjutkan-ditolak`);
+      setNotice(data.hasil_penolakan === "dikembalikan" ? `${data.po_number} kembali ke isi yang terakhir disetujui.`
+        : `${data.po_number} ditutup sebatas barang yang sudah diterima. Barang itu bisa ditagih atau diretur.`);
+      await fetchPOs();
+      await handleViewDetail(po.id);
+    } catch (e) { setError(apiErrorText(e, "PO belum bisa dilanjutkan.")); }
+  };
+
   const handleCloseShort = async (poId) => {
     const nomor = nomorPO(poId);
     const reason = await askReason({ title: `Tutup ${nomor}?`,   // FIX-3a (K-14) — server menuntut alasan ≥ 5 huruf
@@ -343,7 +356,7 @@ export default function PurchaseOrderManagement({ user, selectedEntity, onApprov
             <span data-testid="po-version-badge" className="text-fs-12 font-normal text-kn-text-2">revisi ke-{Number(selectedPO.version) - 1}</span>)}</>}
           actions={<AskKnButton type="purchase_order" id={selectedPO.id} label={selectedPO.po_number} />}
           footer={<POCompactPanel po={selectedPO} currentUser={user} onApprove={handleApprovePO} onCancel={handleCancelPO}
-            onCloseShort={handleCloseShort} onAmend={mulaiRevisi} onOpenDocument={onOpenDocument} />}>
+            onCloseShort={handleCloseShort} onAmend={mulaiRevisi} onLanjutkan={handleLanjutkan} onOpenDocument={onOpenDocument} />}>
           {/* Galat tindakan tampil di jendela: bilah halaman tertutup lapisan ini. */}
           {error && <div className="mb-3"><ErrorNotice message={error} onDismiss={() => setError("")} testId="po-detail-error" /></div>}
           <PODetailPanel po={selectedPO} currentUser={user} onAmend={mulaiRevisi} onOpenDocument={onOpenDocument}

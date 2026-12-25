@@ -6,6 +6,17 @@ export const getStatusBadge = (status) => <StatusBadge domain="purchase_order" s
 
 export const PO_PAYMENT_LABEL = { unpaid: "Belum dibayar", partial: "Dibayar sebagian", paid: "Lunas", settled_by_return: "Lunas lewat retur" };
 
+const ALASAN_SETUJU = { amount_threshold: "nilainya di atas batas persetujuan", price_deviation: "harganya menyimpang dari daftar harga pemasok",
+  qty_to_received: "jumlahnya diturunkan menjadi yang sudah diterima", blanket_overcall: "melewati sisa kontraknya" };
+
+/** Kenapa PO ini butuh persetujuan, sebagai kalimat (`approval_reason` di server berupa kode yang digabung "+"). */
+export function alasanSetuju(po) {
+  const teks = String(po?.approval_reason || "").split("+").map((k) => ALASAN_SETUJU[k]).filter(Boolean).join(", ");
+  return teks && teks[0].toUpperCase() + teks.slice(1);
+}
+/** Barang atau nilai yang melewati sisa kontrak, dari catatan PO penarikan. */
+export const lebihKontrak = (po) => (String(po?.approval_reason || "").includes("blanket_overcall") && String(po.call_off_note || "").split("over-call:")[1]?.trim()) || "";
+
 /** Sudah ditagih pemasok atau belum (dari tagihan yang mengacu ke PO ini); PO yang barangnya belum datang = null. */
 export function billingState(po) {
   if (!["receiving", "partial", "completed", "closed_short"].includes(po?.status)) return null;
