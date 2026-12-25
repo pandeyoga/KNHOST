@@ -1137,10 +1137,11 @@ async def _nota_selisih(order: Dict[str, Any], delta: float, ppn_delta: float, c
 
 async def nota_barang_kurang(order: Dict[str, Any], harga: Dict[str, Any], task: Dict[str, Any], jumlah: float,
                              faktur: Dict[str, Any], actor: Dict[str, Any], catatan: str, note_id: str = "") -> Dict[str, Any]:
-    """G6-B — jumlah pesanan berfaktur diturunkan putusan kendala ambil di gudang: nota selisih dan kabar ke Finance yang
-    sama dengan koreksi pesanan. `order` = sebelum diturunkan, `harga` = hitungan sesudahnya. Kunci pesanan sudah dipegang."""
+    """G6-B — jumlah pesanan berfaktur diturunkan putusan kendala ambil di gudang: nota selisih yang sama dengan koreksi pesanan.
+    `order` = sebelum diturunkan, `harga` = hitungan sesudahnya. Kunci pesanan sudah dipegang."""
     from services import credit_note_service as cns
     from services import doc_refs_service as _refs
+    from services import faktur_koreksi
     label = "Barang kurang saat diambil di gudang"
     nota = await _nota_selisih(
         order, float(harga["grand_total"]) - float(order.get("grand_total") or 0),
@@ -1150,7 +1151,7 @@ async def nota_barang_kurang(order: Dict[str, Any], harga: Dict[str, Any], task:
         faktur, actor, {"reason_code": "", "reason_label": label, "note": catatan, "wms_task_id": task["id"]}, note_id)
     nota = await cns.settle(nota["id"], actor)
     await _refs.safe_link(("credit_note", nota["id"]), ("sales_order", order["id"]), "corrects", note=label)
-    await _beri_tahu_finance({"id": nota["id"]}, order, nota)
+    await faktur_koreksi.segarkan_aman(order["id"])   # nilainya ada di pesanan, notanya dokumen saja: tandanya disamakan di sini
     return nota
 
 

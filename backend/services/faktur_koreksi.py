@@ -59,8 +59,7 @@ async def _selisih_pesanan(order: Dict[str, Any], retur: Dict[str, Dict[str, Any
     eff = await gl.order_effective_totals(order)
     ppn0 = float(order.get("ppn_amount") or 0)
     ppn = eff["ppn"] - ppn0 + sum(float(d.get("ppn_amount") or 0) for d in retur.values())
-    bersih = eff["net"] - (float(order.get("grand_total") or 0) - ppn0) + sum(
-        float(d.get("grand_total") or 0) - float(d.get("ppn_amount") or 0) for d in retur.values())
+    bersih = eff["net"] - (float(order.get("grand_total") or 0) - ppn0) + sum(float(d.get("net_subtotal") or 0) for d in retur.values())
     return round(bersih, 2), round(ppn, 2)
 
 
