@@ -81,7 +81,7 @@ export default function ContractsView({ currentUser, selectedEntity, focusDoc, o
       reasonLabel: henti ? "Alasan dihentikan" : "Alasan diaktifkan", confirmLabel: henti ? "Hentikan kontrak" : "Aktifkan kontrak", danger: henti,
     });
     if (alasan === null) return;
-    try { await setContractStatus(c.id, status, alasan); setNotice(`${c.contract_number} ${henti ? "dihentikan" : "diaktifkan"}.`); await segarkan(); }
+    try { await setContractStatus(c.id, status, alasan, c.status); setNotice(`${c.contract_number} ${henti ? "dihentikan" : "diaktifkan"}.`); await segarkan(); }
     catch (e) { setGalat(apiErrorText(e, "Status kontrak tidak bisa diubah.")); }
   }
   async function hapus(c) {

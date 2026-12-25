@@ -149,14 +149,9 @@ async def post_setor_pajak(request: Request, sid: str) -> Dict[str, Any]:
     actor = await require_permission(request, "tax_remittance", "post")
     await _dokumen(request, sid)
     try:
-        doc = await svc.posting(sid, actor)
+        doc = await svc.posting(sid, actor)   # audit `tax_remittance_posted` ditulis layanannya, sekali saat jadi `diposting`
     except ValueError as e:
         raise _http(e)
-    await audit(actor["name"], "tax_remittance_posted", svc.COLL, sid,
-                {"number": doc.get("number"), "jenis": doc.get("jenis"), "masa": doc.get("masa"),
-                 "nominal": doc.get("nominal"), "contra_account_code": doc.get("contra_account_code"),
-                 "cash_txn_number": doc.get("cash_txn_number"), "journal_entry_number": doc.get("journal_entry_number")},
-                scope_entity_id=doc.get("entity_id"))
     return doc
 
 

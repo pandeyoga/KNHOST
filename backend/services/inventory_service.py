@@ -109,7 +109,7 @@ async def _kedaluwarsakan_terkunci(order: Dict[str, Any], *, precondition: Dict[
         _exp_set = {"status": "expired", "allocations": [], "backorders": [],
                     "has_backorder": False, "updated_at": now_iso()}
         # Fase 4 · R8 — entri persetujuan yang masih menunggu ikut ditutup (dulu tetap `pending` di Pusat Persetujuan).
-        _dead, _closed = so_approvals.dead_order_patch(order, "expired", actor_name="system")
+        _dead, _closed = so_approvals.dead_order_patch(terklaim, "expired", actor_name="system")   # G2-C — isi yang terkunci
         _exp_set.update(_dead)
         # F4 — stage/sub_status: expired → Cancelled/kedaluwarsa.
         _exp_set.update(stage_fields({**order, **_exp_set}))

@@ -531,7 +531,7 @@ async def _jalankan_qc(task: Dict[str, Any]) -> Dict[str, Any]:
     _fin["$push"]["qc_decisions"] = this_dec
     if set_fields.get("status") != "qc_pending":
         _fin["$push"]["status_history"] = _its.history_entry(set_fields["status"], actor.get("name", ""), "qc_decision")
-    await pintu_status.tulis("wms_tasks", {"id": task_id}, _fin, aktor=actor)
+    await pintu_status.tulis("wms_tasks", {"id": task_id, f"{_saga.LOCK}.token": task[_saga.LOCK].get("token")}, _fin, aktor=actor)
     if n["bs_po_terima"]:   # BSK-T5 — roll BS yang diterima → `bs_po.keputusan = "terima"` (keputusan sudah tersimpan)
         try:
             await bs_po.tandai_qc(task, result.get("roll_ids") or [], actor, reason)

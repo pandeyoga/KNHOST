@@ -555,12 +555,18 @@ async def selesaikan_posting(sid: str) -> Dict[str, Any]:
             raise SetorPajakConflict(f"{exc.detail}{lanjut}") from exc
     je = await db.journal_entries.find_one({"source_type": "cash_transaction", "source_id": txn["id"],
                                             "status": {"$ne": "void"}}, {"_id": 0, "id": 1, "number": 1})
-    await db[COLL].update_one({"id": sid, "status": "memposting"}, {"$set": {
+    selesai = await db[COLL].update_one({"id": sid, "status": "memposting"}, {"$set": {
         "status": "diposting", "gl_status": "posted" if je else (txn.get("gl_status") or "posted"), "gl_error": "",
         "cash_txn_id": txn["id"], "cash_txn_number": txn.get("number", ""),
         "journal_entry_id": (je or {}).get("id", ""), "journal_entry_number": (je or {}).get("number", ""),
         "posted_at": now_iso(), "updated_at": now_iso()}})
-    return safe_doc(await ambil(sid))
+    jadi = safe_doc(await ambil(sid))
+    if selesai.modified_count:   # G2-C — dua orang menekan bersamaan atau diulang dari Posting Gagal: tetap satu catatan
+        from dependencies import audit
+        await audit(jadi.get("posted_by") or "system", "tax_remittance_posted", COLL, sid,
+                    {k: jadi.get(k) for k in ("number", "jenis", "masa", "nominal", "contra_account_code",
+                                              "cash_txn_number", "journal_entry_number")}, scope_entity_id=jadi.get("entity_id"))
+    return jadi
 
 
 # ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════════
