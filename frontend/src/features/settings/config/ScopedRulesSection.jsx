@@ -20,6 +20,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { RotateCcw, Save, SlidersHorizontal, Users } from "lucide-react";
 import ErrorNotice from "../../../components/ErrorNotice";
+import { bentrokDari } from "../../../utils/simpanUsang";
 import LoadingLine from "../../../components/LoadingLine";
 import OkNotice from "../../../components/OkNotice";
 import { askConfirm } from "../../../services/confirmService";
@@ -71,6 +72,12 @@ export function ScopedRuleCard({ item, scopeType, scopeId, scopeLabel, induk, on
   const buka = () => { setDraft(undefined); setReason(""); setError(null); setEditing(true); };
   const tutup = () => { setEditing(false); setDraft(undefined); setReason(""); setError(null); };
 
+  // P1-C — orang lain mendahului: nilai terbarunya dibaca dan dialog tanggal ditutup supaya pesannya terbaca; ketikan di kartu tetap.
+  const gagal = async (e) => {
+    if (bentrokDari(e)) { setTanyaTanggal(false); await onDone(""); }
+    setError(e);
+  };
+
   const simpan = async (berlakuSejak = "", opsi = {}) => {
     // G3-B (P1-I3) — kunci bertanggal: dialog "Berlaku sejak" dulu (bawaan hari ini).
     if (item.bertanggal && !berlakuSejak) { setTanyaTanggal(true); return; }
@@ -85,7 +92,7 @@ export function ScopedRuleCard({ item, scopeType, scopeId, scopeLabel, induk, on
       tutup();
       await onDone("Aturan khusus tersimpan.");
     } catch (e) {
-      setError(e);
+      await gagal(e);
     } finally {
       setBusy(false);
     }
@@ -105,7 +112,7 @@ export function ScopedRuleCard({ item, scopeType, scopeId, scopeLabel, induk, on
       tutup();
       await onDone("Kembali mengikuti aturan PT.");
     } catch (e) {
-      setError(e);
+      await gagal(e);
     } finally {
       setBusy(false);
     }

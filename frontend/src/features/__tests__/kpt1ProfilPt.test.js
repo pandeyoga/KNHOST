@@ -290,7 +290,10 @@ test("Detail PT: jadwal tampil 'Akan menjadi … mulai …' dan bisa dibatalkan 
 
 test("Detail PT: Ubah tahun buku = editor baku lapisan PT (alasan wajib); Grup & konsolidasi ikut Simpan", async () => {
   drawerGets([ENT(), ENT()], PREVIEW());
-  mockPut.mockResolvedValue({ data: { saved: [], count: 1 } });
+  // P1-C — simpanan pertama ditolak karena orang lain mendahului: pesannya tampil, isian tetap, simpan lagi membawa nilai terbarunya.
+  mockPut.mockRejectedValueOnce({ response: { status: 409, data: { detail: { code: "ISIAN_USANG", isian: [],
+    message: "Bulan akhir tahun buku sudah diubah Dewi Manager.", terkini: { "finance.fiscal_year_end_month": 9 } } } } })
+    .mockResolvedValue({ data: { saved: [], count: 1 } });
   mockPatch.mockResolvedValue({ data: ENT() });
   await mount(<EntityDetailDrawer entityId="ent_kanda" canManage onClose={() => {}} />);
   await click(q("entity-detail-profile-fiscal-edit"));
@@ -301,6 +304,9 @@ test("Detail PT: Ubah tahun buku = editor baku lapisan PT (alasan wajib); Grup &
   await click(q("entity-profile-dialog-submit"));
   expect(mockPut).toHaveBeenCalledWith("/api/config/values", { items: [{ key: "finance.fiscal_year_end_month", value: 6,
     scope_type: "entity", scope_id: "ent_kanda", reason: "Ikut tahun buku induk", dilihat: 3 }] });
+  expect(document.body.textContent).toContain("sudah diubah Dewi Manager");
+  await click(q("entity-profile-dialog-submit"));
+  expect(mockPut.mock.calls[1][1].items[0]).toMatchObject({ value: 6, dilihat: 9 });
 
   await click(q("entity-detail-is_group-input"));
   expect(q("entity-detail-ownership_pct-input").disabled).toBe(true);

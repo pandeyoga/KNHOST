@@ -27,6 +27,7 @@ import ErrorNotice from "../../../components/ErrorNotice";
 import ListToolbar from "../../../components/ListToolbar";
 import KNSelect from "../../../components/KNSelect";
 import LoadingLine from "../../../components/LoadingLine";
+import { bentrokDari } from "../../../utils/simpanUsang";
 import MoneyInput from "../../../components/MoneyInput";
 import OkNotice from "../../../components/OkNotice";
 import { HelpTip } from "../../../components/ListPageParts";
@@ -106,14 +107,15 @@ export default function DualControlView({ selectedEntity, entities = [] }) {
   const opsiLapisan = useMemo(() => [{ value: SEMUA_PT, label: "Semua PT" },
     ...entityOptions(entities).filter((o) => o.value && o.value !== SEMUA_PT)], [entities]);
 
-  const load = useCallback(async () => {
+  // `diam` (P1-C) — aturannya dibaca ulang sesudah simpanan ditolak; pilihan yang belum tersimpan tetap ada.
+  const load = useCallback(async ({ diam } = {}) => {
     setLoading(true);
     setError(null);
     try {
       const params = layerAll ? {} : { entity_id: layer };
       const r = await axios.get(`${API}/kontrol/aturan`, { params });
       setData(r.data);
-      setDraft(KOSONG);
+      if (diam !== true) setDraft(KOSONG);
     } catch (e) {
       setError(e);
     } finally {
@@ -142,6 +144,7 @@ export default function DualControlView({ selectedEntity, entities = [] }) {
       setOk("Aturan kontrol dua orang tersimpan.");
       await load();
     } catch (e) {
+      if (bentrokDari(e)) await load({ diam: true });
       setError(e);
     } finally {
       setBusy(false);

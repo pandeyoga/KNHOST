@@ -234,3 +234,18 @@ test("label lapisan & cakupan riwayat tanpa id", () => {
   expect(scopeText("product", "prd_a")).toBe("Barang");
   expect(kalimatStatus({ ...GRACE, layer_value: 0 }, "customer")).toBe("Khusus pelanggan ini: 0 hari (aturan PT: 0 hari)");
 });
+
+test("P1-C: orang lain sudah mengubah aturan khusus yang sama → diberi tahu, ketikan tetap, simpan lagi membawa nilai terbarunya", async () => {
+  mockGet.mockResolvedValueOnce(efektif([GRACE])).mockResolvedValue(efektif([{ ...GRACE, layer_value: 7 }]));
+  mockPut.mockRejectedValueOnce({ response: { status: 409, data: { detail: { code: "ISIAN_USANG",
+    message: "Masa tenggang sebelum denda sudah diubah Dewi Manager (09.12 WIB) sejak layar ini dibuka.", isian: [] } } } })
+    .mockResolvedValue({ data: {} });
+  await mount(pelanggan({ scopeId: "cus_c" }));   // uji di atas meninggalkan permintaan cus_a yang tidak pernah selesai
+  await click(q("scoped-ar.grace_days-edit"));
+  await type(q("scoped-ar.grace_days-input"), "10");
+  await click(q("scoped-ar.grace_days-save"));
+  expect(document.body.textContent).toContain("sudah diubah Dewi Manager");
+  expect(q("scoped-ar.grace_days-input").value).toBe("10");
+  await click(q("scoped-ar.grace_days-save"));
+  expect(mockPut.mock.calls[1][1].items[0]).toMatchObject({ value: 10, dilihat: 7 });
+});

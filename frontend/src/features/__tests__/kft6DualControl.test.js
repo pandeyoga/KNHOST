@@ -228,3 +228,24 @@ test("G5-C R1 (T2 M3): batas berlapis lokasi menautkan kartu pengaturannya (pane
   window.removeEventListener("kn-open-config", dengar);
   expect(terima.map((d) => d.key)).toEqual(["kontrol.pengeluaran_kas_kecil.batas_nominal"]);
 });
+
+test("P1-C: aturan yang sama sudah diubah orang lain → pesannya tampil, pilihan tetap, simpan lagi membawa nilai terbarunya", async () => {
+  const baru = DATA(); baru.rows = baru.rows.map((r) => (r.aksi === "transfer_gudang" ? { ...r, min_orang: "3" } : r));
+  mockGet.mockResolvedValueOnce({ data: DATA() }).mockResolvedValue({ data: baru });
+  mockPut.mockRejectedValueOnce({ response: { status: 409, data: { detail: { code: "ISIAN_USANG",
+    message: "Transfer gudang sudah diubah Dewi Manager (09.12 WIB) sejak layar ini dibuka.", isian: [] } } } })
+    .mockResolvedValue({ data: {} });
+  const simpan = async () => {
+    await click(q("dual-save"));
+    await type(q("dual-save-confirm-reason"), "Gudang wajib dua orang");
+    await click(q("dual-save-confirm-confirm"));
+  };
+  await mount();
+  await choose(q("dual-min-transfer_gudang"), "2");
+  await simpan();
+  expect(mockPut.mock.calls[0][1].items[0]).toMatchObject({ value: "2", dilihat: "1" });
+  expect(document.body.textContent).toContain("sudah diubah Dewi Manager");
+  expect(q("dual-min-transfer_gudang").value).toBe("2");
+  await simpan();
+  expect(mockPut.mock.calls[1][1].items[0]).toMatchObject({ value: "2", dilihat: "3" });
+});
