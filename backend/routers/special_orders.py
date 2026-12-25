@@ -5,7 +5,7 @@ Status flow aligned with sales_orders for consistency.
 """
 import json
 import logging
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Union
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 from db import db
@@ -67,7 +67,7 @@ class SpecialOrderSpec(BaseModel):
     template_id: str = ""
     fabric_type: str = ""
     gramasi: Optional[float] = None
-    lebar: Optional[float] = None
+    lebar: Optional[Union[float, str]] = None
     color_id: str = ""
     color_targets: list[WarnaPesanan] = Field(default_factory=list)
     color_new_note: str = ""
@@ -87,7 +87,7 @@ class SpecialOrderItemIn(BaseModel):
     color_targets: list[WarnaPesanan] = Field(default_factory=list)
     fabric_type: str = ""   # G6-A — kain per barang; kosong = spesifikasi pesanan (data lama)
     gramasi: Optional[float] = Field(default=None, gt=0)
-    lebar: Optional[float] = Field(default=None, gt=0)
+    lebar: Optional[Union[float, str]] = None   # G3-C — boleh bersatuan ("150 cm"); diperiksa `special_order_items.lebar_pesanan`
     quantity: float = Field(..., gt=0)
     unit: str = "meter"
     target_price: float = Field(default=0, ge=0)
@@ -272,7 +272,8 @@ async def create_special_order(payload: SpecialOrderCreate, request: Request) ->
     spec = payload.spec.model_dump() if payload.spec else {}
     if spec:
         try:
-            spec.update(await so_items.rapikan_warna(spec, [] if items else req_types, "Spesifikasi"))
+            spec.update(await so_items.rapikan_warna(spec, [] if items else req_types, "Spesifikasi"),
+                        lebar=so_items.lebar_pesanan(spec.get("lebar"), "Spesifikasi"))
         except so_items.ItemError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 

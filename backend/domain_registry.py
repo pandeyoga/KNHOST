@@ -1160,13 +1160,20 @@ def _harga_terisi(doc: Dict[str, Any]) -> bool:
 
 
 LEBAR_MAKS_CM = next(m["max"] for m in SAMPLE_MEASUREMENTS if m["value"] == "lebar")   # batas yang sama dengan ukuran sample
+LEBAR_MIN_CM = 30
 
 
-def lebar_wajar(meter: Any) -> bool:
-    try:
-        return 0 < float(meter) <= LEBAR_MAKS_CM / 100
-    except (TypeError, ValueError):
-        return False
+def lebar_wajar(nilai: Any) -> bool:
+    from services.uom_service import lebar_meter
+    return LEBAR_MIN_CM / 100 <= (lebar_meter(nilai) or 0) <= LEBAR_MAKS_CM / 100
+
+
+def kalimat_lebar(nilai: Any) -> str:
+    from services.uom_service import lebar_meter
+    meter = lebar_meter(nilai)
+    tertulis = f"{meter * 100:g} cm".replace(".", ",") if meter else f"“{nilai}”"
+    return (f"Lebar kain {tertulis} tidak masuk akal. Lebar kain antara {LEBAR_MIN_CM} cm dan {LEBAR_MAKS_CM / 100:g} meter; tulis bersama "
+            "satuannya, misalnya 150 cm atau 1,5 m.")
 
 
 def validate_product(doc: Dict[str, Any], existing: Optional[Dict[str, Any]] = None
@@ -1223,8 +1230,7 @@ def validate_product(doc: Dict[str, Any], existing: Optional[Dict[str, Any]] = N
                           f"Pilihan sah: {', '.join(values_of(yf))}.")
 
     if (doc or {}).get("lebar") not in (None, "", 0) and not lebar_wajar(doc["lebar"]):
-        errors.append(f"Lebar kain {str(doc['lebar']).replace('.', ',')} meter tidak masuk akal. Tulis dalam cm (150) atau meter (1,5), "
-                      f"paling lebar {LEBAR_MAKS_CM / 100:g} meter.")
+        errors.append(kalimat_lebar(doc["lebar"]))
 
     rules = field_rules(stage, fabric)
     stage_label = label_of("stage", stage)
