@@ -40,6 +40,7 @@ import CallOffModal from "../purchasing/CallOffModal";
 import RFQDetailPanel from "../purchasing/RFQDetailPanel";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+Element.prototype.scrollIntoView = () => {};   // jsdom tidak punya
 const q = (id) => document.body.querySelector(`[data-testid="${id}"]`);
 let roots = [];
 const tunggu = async () => { for (let i = 0; i < 8; i += 1) await act(async () => { await Promise.resolve(); }); };
