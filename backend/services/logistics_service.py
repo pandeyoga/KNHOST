@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional
 from zoneinfo import ZoneInfo
 
 from db import db
+from services.doc_events import catat_di_pesanan
 from services import pintu_status
 from core_utils import new_id, now_iso, safe_doc, next_doc_number
 from services import storage_service as storage
@@ -736,10 +737,14 @@ async def transition(delivery_id: str, payload: Dict[str, Any], actor_name: str)
         await perjalanan_service.segarkan(pj)
     if to in ("delivered", "failed"):
         await _notify_sales(doc, to, note, actor_name)
+    if to in ("in_transit", "failed"):
+        await _catat_di_pesanan(doc, to, upd["updated_at"], note, actor_name)
     if to in ("delivered", "completed"):
         # F-06 (keputusan owner Q-01a) — semua SJ SO ber-POD → SO otomatis Terkirim (aktor = petugas POD).
         from services import so_delivery_service as _sod
         await _sod.on_pod(order_ids_of(doc), actor_name)
+        if to == "delivered":
+            await _catat_di_pesanan(doc, to, upd["updated_at"], f"diterima {receiver}", actor_name)
         for oid in order_ids_of(doc):
             try:
                 from services import special_order_phase2 as _p2
@@ -780,6 +785,7 @@ async def pickup_handover(delivery_id: str, payload: Dict[str, Any], actor_name:
     await _notify_sales(doc, "delivered", f"diambil oleh {picker}", actor_name)
     from services import so_delivery_service as _sod   # F-06 — serah terima = POD
     await _sod.on_pod(order_ids_of(doc), actor_name)
+    await _catat_di_pesanan(doc, "delivered", pod["at"], f"diambil {picker}", actor_name)
     if doc.get("order_id"):  # CX-12 — pickup memakai kebijakan fulfillment yang sama
         try:
             from services import special_order_phase2 as _p2
@@ -787,6 +793,21 @@ async def pickup_handover(delivery_id: str, payload: Dict[str, Any], actor_name:
         except Exception as exc:  # noqa: BLE001
             logger.warning("[pickup_handover] efek samping gagal diabaikan: %s", exc)
     return await get_delivery(delivery_id)
+
+
+_DI_PESANAN = {"in_transit": "berangkat", "failed": "gagal_kirim", "delivered": "diterima_sebagian"}
+
+
+async def _catat_di_pesanan(doc: Dict[str, Any], ke: str, pada: str, isi: str, actor_name: str) -> None:
+    """Berangkat, gagal, dan diterima sebagian di riwayat pesanannya. Diterima semua sudah tampil sebagai status pesanannya."""
+    from services.perjalanan_service import sebut
+    for oid in order_ids_of(doc):
+        if ke == "delivered" and (await db.sales_orders.find_one({"id": oid}, {"_id": 0, "status": 1}) or {}).get("status") == "done":
+            continue
+        sj = await db.shipments.distinct("shipment_no", {"id": {"$in": doc.get("shipment_ids") or []}, "order_id": oid})
+        rinci = " · ".join(x for x in (sebut(doc) if ke == "in_transit" else "", isi) if x)
+        await catat_di_pesanan(oid, _DI_PESANAN[ke], f"{doc['id']}:{ke}:{pada}", f"{', '.join(sj) or doc.get('number', '')}: {rinci}.",
+                               aktor=actor_name)
 
 
 async def _close_gate_sessions(doc: Dict[str, Any], trigger: str) -> None:

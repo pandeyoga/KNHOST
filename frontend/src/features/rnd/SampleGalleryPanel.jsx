@@ -38,8 +38,8 @@ export default function SampleGalleryPanel({ rows, code = "", label = "", loadin
         </div>
         {showFilters && (
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4" data-testid="sample-gallery-filters">
-            <KNSelect data-testid="sample-gallery-filter-supplier" className="field" value={g.supplier} searchable
-              options={[{ value: "", label: "Semua pemasok" }, ...suppliers.map(([id, name]) => ({ value: id, label: name }))]} onValueChange={(v) => set("supplier", v)} />
+            {suppliers.length > 0 && <KNSelect data-testid="sample-gallery-filter-supplier" className="field" value={g.supplier} searchable
+              options={[{ value: "", label: "Semua pemasok" }, ...suppliers.map(([id, name]) => ({ value: id, label: name }))]} onValueChange={(v) => set("supplier", v)} />}
             <KNSelect data-testid="sample-gallery-filter-result" className="field" value={g.result} options={RESULT_OPTS} onValueChange={(v) => set("result", v)} />
             <KNSelect data-testid="sample-gallery-filter-score" className="field" value={g.score} options={SCORE_OPTS} onValueChange={(v) => set("score", v)} />
             <KNSelect data-testid="sample-gallery-filter-proof" className="field" value={g.proof} options={PROOF_OPTS} onValueChange={(v) => set("proof", v)} />

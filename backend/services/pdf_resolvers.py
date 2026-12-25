@@ -189,7 +189,8 @@ async def _foto_acuan_warna(foto: list) -> list:
 
 async def resolve_md_sample_work_order(doc, db) -> dict:
     from services.design_studio_service import SAMPLE_STATUS_LABEL
-    sid = WO_SUPPLIER.get() or ""
+    from services.penyaji_sample import pemasok_asli
+    sid = pemasok_asli(doc, WO_SUPPLIER.get() or "")
     parts = doc.get("participants") or []
     part = next((p for p in parts if p.get("supplier_id") == sid), None) or (parts[0] if parts else {})
     sid = part.get("supplier_id") or sid
@@ -864,7 +865,62 @@ async def resolve_transfer(doc, db):
 
 
 # ── Laporan Stock Opname / Cycle Count ───────────────────────────────────────
+#: Roll yang dirinci di kertas opname. Gudang berisi ribuan roll: yang perlu dilihat (selisih, hilang, temuan, …) didahulukan,
+#: sisanya hanya dijumlahkan dan disebut di catatannya; membuat kertas ribuan baris menahan server beberapa menit.
+_OPNAME_MAKS_BARIS = 1000
+
+
+async def _opname_per_roll(doc, db) -> dict:
+    """G3-A — isi kertas opname per roll: satu baris per roll (urut PT, produk, roll) dan ringkasan per PT, dari sumber yang sama
+    dengan layarnya (`opname_per_pt.baris_hasil`)."""
+    from services import opname_per_pt as opt
+    from services import stock_count_roll_service as rcs
+    from services.work_labels import entity_names
+    rec = await rcs.reconcile(doc)
+    putus, hasil = doc.get("status") in opt.DIPUTUS, await opt.rincian_hasil(doc, rec)
+    baris = opt.baris_hasil(doc, rec)
+    pt = await entity_names([b["pt"] for b in baris] + [r["entity_id"] for r in hasil["per_pt"]])
+    prod = {p["id"]: p async for p in db.products.find({"id": {"$in": list({b["product_id"] for b in baris if b["product_id"]})}},
+                                                       {"_id": 0, "id": 1, "sku": 1, "name": 1, "base_unit": 1})}
+
+    def _nama(b):
+        p = prod.get(b["product_id"]) or {}
+        return p.get("name") or p.get("sku") or "-"
+
+    def _beda(n):
+        return ("+" if n > 0 else "") + fmt_num(n)
+
+    def _angka(v, b):
+        return "-" if v is None else f"{fmt_num(v)} {b['unit'] or (prod.get(b['product_id']) or {}).get('base_unit') or ''}".strip()
+
+    tidak_dirinci = baris[:0]
+    if len(baris) > _OPNAME_MAKS_BARIS:
+        baris.sort(key=lambda b: {"cocok": 1, "belum_ketemu": 2}.get(b["keadaan"], 0))
+        baris, tidak_dirinci = baris[:_OPNAME_MAKS_BARIS], baris[_OPNAME_MAKS_BARIS:]
+    baris.sort(key=lambda b: (not b["pt"], pt.get(b["pt"], ""), _nama(b), b["kode"]))
+    items = [{"no": i, "pt": pt.get(b["pt"]) or "-", "desc": _nama(b), "roll": b["kode"] or "-", "sys": _angka(b["sistem"], b),
+              "count": _angka(b["hitung"], b), "diff": "-" if b["hitung"] is None or b["keadaan"] in ("kode", "bukan_roll", "tertahan") else _beda(b["beda"]), "ket": opt.keterangan(b, putus)}
+             for i, b in enumerate(baris, 1)]
+    jumlah = [("dihitung", "Dihitung"), ("belum_ketemu", "Belum ketemu"), ("cocok", "Cocok"), ("salah_tempat", "Rak lain"), ("selisih", "Selisih"),
+              ("lebih", "Lebih"), ("kurang", "Kurang"), ("hilang", "Hilang"), ("temuan", "Roll temuan"), ("tertahan", "Belum diterapkan")]
+    selalu = {"dihitung", "cocok", "selisih", "lebih", "kurang"}   # kolom lain hanya bila ada isinya, sama dengan layarnya
+    jumlah = [(k, label) for k, label in jumlah if k in selalu or any(r[k] for r in hasil["per_pt"])]
+    return {
+        "columns": [_col("no", "No", "num"), _col("pt", "PT"), _col("desc", "Produk"), _col("roll", "Roll"), _col("sys", "Sistem", "num"),
+                    _col("count", "Hitung", "num"), _col("diff", "Selisih", "num"), _col("ket", "Keterangan")],
+        "items": items,
+        "keterangan": " ".join(x for x in (hasil["tindak_lanjut"]["kalimat"], f"{fmt_num(len(tidak_dirinci))} roll lain tidak dirinci di kertas ini, "
+                                           "jumlahnya tetap ada di Hasil per PT dan daftarnya di layar opname." if tidak_dirinci else "") if x),
+        "berubah": len(rec.get("moved_after_cutoff") or []),
+        "extra_tables": [{"title": "Hasil per PT", "note": "", "items": [
+            {"pt": pt.get(r["entity_id"]) or "-", **{k: fmt_num(r[k]) for k, _ in jumlah}} for r in hasil["per_pt"]],
+            "columns": [_col("pt", "PT"), *[_col(k, label, "num") for k, label in jumlah]]}],
+    }
+
+
 async def resolve_cycle_count(doc, db):
+    import doc_status_registry as kamus
+    per_roll = await _opname_per_roll(doc, db) if doc.get("roll_count") else {}
     lines = doc.get("lines", doc.get("items", [])) or []
 
     def _sys(ln):
@@ -882,16 +938,20 @@ async def resolve_cycle_count(doc, db):
     return {
         "title": "Laporan Stock Opname",
         "number": doc.get("number") or doc.get("session_number") or doc.get("name") or doc.get("id", "-"),
-        "date": fmt_date(doc.get("created_at")), "status": doc.get("status"),
+        "date": fmt_date(doc.get("created_at")), "status": kamus.label("cycle_count", doc.get("status")),
         "meta": [{"label": "Gudang", "value": doc.get("warehouse_name", doc.get("warehouse_id", "-"))},
                  {"label": "Petugas", "value": doc.get("created_by", "-")},
+                 *([{"label": "Tidak dihitung", "value": f"{per_roll['berubah']} roll sudah berpindah sejak opname dimulai"}]
+                   if per_roll.get("berubah") else []),
                  *([{"label": "Keterangan", "value": f"{doc['barang_pt_lain']} barang milik badan usaha lain tidak ditampilkan"}]
                    if doc.get("barang_pt_lain") else [])],   # G3-A — pencetak bekerja per PT (`opname_per_pt.untuk_cetak`)
-        "columns": [_col("no", "No", "num"), _col("sku", "SKU"), _col("desc", "Produk"),
-                    _col("sys", "Sistem", "num"), _col("count", "Fisik", "num"), _col("diff", "Selisih", "num")],
-        "items": items, "notes": doc.get("notes"),
+        "columns": per_roll.get("columns") or [
+            _col("no", "No", "num"), _col("sku", "SKU"), _col("desc", "Produk"),
+            _col("sys", "Sistem", "num"), _col("count", "Fisik", "num"), _col("diff", "Selisih", "num")],
+        "items": per_roll.get("items") or items, "extra_tables": per_roll.get("extra_tables") or [],
+        "notes": " ".join(x for x in (doc.get("notes"), per_roll.get("keterangan")) if x),
         "signatures": [{"label": "Penghitung", "role": "Gudang", "name": doc.get("created_by")},
-                       {"label": "Disetujui", "role": "Manager", "name": ""}],
+                       {"label": "Disetujui", "role": "Manager", "name": doc.get("approved_by") or ""}],
         "_amount": 0,
     }
 

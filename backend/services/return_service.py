@@ -11,6 +11,9 @@ import functools
 import logging
 import re
 from typing import Any, Dict, List, Optional, Tuple
+
+from fastapi import HTTPException
+
 from db import db
 from services import pintu_status
 from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + ukuran)
@@ -25,6 +28,7 @@ from services import return_state as st
 from services import sales_return_transition as _srt   # FIX-6 — CAS + status_history status retur
 from services import return_journey_service as _journey   # L08 LN-081 / F-12 — gerbang penerimaan QC
 from services import qc_inspection_service as qc
+from services.kunci_uang_retur import klaim_uang, terputus, uang_retur_terkunci
 from services import grade_service   # Fase A · PS-09 — SSOT perubahan grade roll
 from services import movement_label_service as _mlabel   # E5.3/E-9 — nama singkat badan usaha
 import domain_registry as _dr        # Fase A · PS-02 — snapshot domain roll
@@ -404,6 +408,46 @@ async def _source_bill_split(ret: Dict[str, Any], order: Dict[str, Any], settlem
     return False, 0.0
 
 
+def _pesan_galat(exc: Exception, bawaan: str) -> str:
+    """Sebab yang bisa dibaca orang: galat aplikasi apa adanya; galat tak terduga (rinciannya di log) → `bawaan`."""
+    d = getattr(exc, "detail", "")
+    d = d.get("message") if isinstance(d, dict) else d
+    return f"{str(d or bawaan).rstrip('. ')}."
+
+
+async def _nota_retur_utuh(ret: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Nota Kredit hidup penyelesaian per barang retur ini — juga yang terbit tetapi belum sempat dicatat di returnya."""
+    if ret.get("credit_note_id"):
+        cn = await db.credit_notes.find_one({"id": ret["credit_note_id"], "status": {"$ne": "void"}}, {"_id": 0})
+        if cn:
+            return cn
+    return await db.credit_notes.find_one({"return_id": ret["id"], "settlement_id": {"$exists": False},
+                                           "status": {"$ne": "void"}}, {"_id": 0})
+
+
+async def _tuntaskan_nota(ret: Dict[str, Any], cn: Dict[str, Any], actor: Any, refund_account_id: str = "") -> Dict[str, Any]:
+    """G6-C — `credit_note_service.settle`; bila sisa tagihannya sudah lebih kecil dari rencana nota, pembagiannya dihitung
+    ulang dulu: kelebihannya mengikuti pilihan nota (tunai / saldo); nota "kurangi piutang" → saldo pelanggan."""
+    from services import credit_note_service as cns
+    for sisa_coba in (2, 1, 0):
+        try:
+            return await cns.settle(cn["id"], actor)
+        except cns.SisaTagihanBerubah as exc:
+            if not sisa_coba:
+                raise
+            gross = round(float(cn.get("gross_amount") or 0), 2)
+            ubah: Dict[str, Any] = {"excess_amount": round(gross - exc.sisa, 2), "bill_scope": "source_order"}
+            if cn.get("settlement") in ("ar", "nego"):
+                ubah["settlement"] = "store_credit"
+            elif cn.get("settlement") == "cash":   # tunai baru muncul: rekeningnya harus sah sebelum apa pun ditulis
+                from services import cash_ledger as _cl
+                ubah["refund_account_id"] = (await _cl.periksa_rekening(
+                    ret.get("entity_id", ""), cn.get("refund_account_id") or refund_account_id,
+                    _cl.cash_type_for(cn.get("refund_account_code") or "")))["account_id"]
+            cn = await cns.ubah_potongan_retur(cn["id"], exc.sisa, ubah)
+    return cn
+
+
 async def _create_credit_note_and_post_gl(
     ret: Dict[str, Any],
     items: List[Dict] = None,
@@ -421,11 +465,11 @@ async def _create_credit_note_and_post_gl(
                        None → deteksi dari metode bayar order.
 
     Nilai retur dari harga efektif baris SO (PK-32: harga asal + koreksi nota yang sudah terbit); HPP dari potret biaya
-    surat jalan (PK-27). Bila return sudah punya credit_note_id → kembalikan yang ada (idempotent)."""
-    if ret.get("credit_note_id"):
-        existing = await db.credit_notes.find_one({"id": ret["credit_note_id"]}, {"_id": 0})
-        if existing:
-            return existing
+    surat jalan (PK-27). Retur yang sudah punya nota → langkah nota itu yang belum tuntas diteruskan (aman diulang)."""
+    existing = await _nota_retur_utuh(ret)
+    if existing:   # G6-C — nota yang terputus di percobaan sebelumnya dituntaskan, bukan hanya dikembalikan
+        return await _tuntaskan_nota(ret, existing, ret.get("settled_by") or existing.get("created_by") or "system",
+                                     refund_account_id)
 
     from services import credit_note_service as cns
     fig = await _cn_figures(ret, items, post_stock)
@@ -467,7 +511,7 @@ async def _create_credit_note_and_post_gl(
         {"id": ret["id"]},
         {"$set": {"credit_note_id": cn["id"], "credit_note_number": cn_number,
                   "credit_note_amount": gross, "updated_at": now_iso()}})
-    cn = await cns.settle(cn["id"], extra["created_by"])
+    cn = await _tuntaskan_nota(ret, cn, extra["created_by"], refund_account_id)
     # FASE G-4 / E-9 — TAUTAN DI TITIK LAHIR. Nota kredit retur dulu hanya tertaut
     # lewat backfill `doc_refs_service.backfill()` yang jalan saat seed, jadi nota
     # kredit yang lahir di produksi menjadi **dokumen yatim** sampai seed berikutnya
@@ -1233,12 +1277,15 @@ async def _source_roll_provenance(order_id: str, product_id: str) -> Dict[str, A
 
 async def _restock_returned_items(ret: Dict[str, Any], items: List[Dict], now: str,
                                   warehouse_id: str = "", owner_entity_id: str = "",
-                                  cost_override: Optional[Tuple[float, float]] = None, only_intake: str = "") -> None:
+                                  cost_override: Optional[Tuple[float, float]] = None, only_intake: str = "",
+                                  penyelesaian: str = "") -> None:
     """R2 — buat rolls masuk **QUARANTINE** (bukan langsung available) + movement + rebuild.
     Roll retur harus disetujui/di-release dulu (keputusan #4). Grade dari hasil inspeksi.
     R3 — `warehouse_id` (lokasi fisik) & `owner_entity_id` (kepemilikan) TERPISAH (SSOT).
       Default bila kosong: warehouse=outbound SO, owner=entity dokumen retur.
-    Idempotent via flag ret.stock_adjusted (dicek pemanggil)."""
+    Idempotent via flag ret.stock_adjusted (dicek pemanggil); G6-C — juga bila servernya mati di tengah langkah ini: roll
+    yang sudah masuk dipakai lagi dan mutasinya ber-id tetap per `penyelesaian`."""
+    from services import return_intake_service as _intake
     if not warehouse_id:   # L08 LN-081 — lokasi fisik hasil scan perjalanan
         from services.return_journey_service import physical_warehouse
         warehouse_id = next((w for it in items for r in (it.get("roll_ids") or [])
@@ -1246,7 +1293,7 @@ async def _restock_returned_items(ret: Dict[str, Any], items: List[Dict], now: s
     warehouse_id = warehouse_id or await _resolve_return_warehouse(ret["order_id"])
     owner_entity_id = owner_entity_id or ret["entity_id"]
     combos: set = set()
-    for item in items:
+    for _ke, item in enumerate(items):
         qty = float(item.get("quantity_returned", 0) or 0)
         if qty <= 0:
             continue
@@ -1288,8 +1335,8 @@ async def _restock_returned_items(ret: Dict[str, Any], items: List[Dict], now: s
         # deletion-safe) — bukan potongan id produk yang dulu menghasilkan
         # "RTN-00003-ntai" (4 huruf terakhir `prod_e9_demo_rantai`).
         roll = {
-            "id": new_id("roll"), "product_id": product_id, "warehouse_id": warehouse_id,
-            "owner_entity_id": owner_entity_id,
+            "id": _intake.id_tetap("roll", ret["id"], penyelesaian, _ke),
+            "product_id": product_id, "warehouse_id": warehouse_id, "owner_entity_id": owner_entity_id,
             "roll_no": await next_doc_number("inventory_rolls", "roll_no", "RTN-", entity_id=owner_entity_id or None,
                                              scheme="shared", kind="rtn"),   # KP-T5 — PT pemilik roll
             "unit": base_unit,
@@ -1315,25 +1362,28 @@ async def _restock_returned_items(ret: Dict[str, Any], items: List[Dict], now: s
             from services import return_identity_service as _rid
             placed = await _rid.restock_identity(ret, item, roll, qty, now, only_intake=only_intake)   # RQC-T4
         else:
-            await db.inventory_rolls.insert_one(roll)
-            placed = [(roll, qty, None)]
+            ada = await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0})   # masuk sebelum servernya mati
+            if not ada:
+                await db.inventory_rolls.insert_one(dict(roll))
+            placed = [(ada or roll, qty, None)]
         for roll, qty, intake_prev in placed:
           if intake_prev is not None:
               # FIX-6 (D5) — roll sudah masuk karantina retur saat DIPINDAI (mutasi masuk sudah tercatat): settle hanya
               # MENILAI roll itu (nilai WAC + jurnal Nota Kredit di bawah) dan mencatat koreksi qty hasil QC bila beda.
               _delta = round(float(qty) - float(intake_prev), 2)
               if abs(_delta) > 0.005:
-                  await db.inventory_movements.insert_one({
-                      "id": new_id("mov"), "product_id": product_id, "warehouse_id": roll["warehouse_id"],
+                  await _intake.catat_mutasi({
+                      "product_id": product_id, "warehouse_id": roll["warehouse_id"],
                       "owner_entity_id": owner_entity_id, "type": "return_qc_adjust", "movement_type": "return_qc_adjust",
                       "direction": "in" if _delta > 0 else "out", "quantity": abs(_delta),
                       "unit": roll.get("unit") or base_unit, "roll_id": roll["id"], "qty_rolls": 1,
                       "ref_type": "sales_return", "ref_id": ret["id"], "source_document": ret["id"], "timestamp": now,
-                      "notes": f"Koreksi qty hasil QC retur {ret['number']}: {intake_prev} → {qty}"})
+                      "notes": f"Koreksi qty hasil QC retur {ret['number']}: {intake_prev} → {qty}"},
+                      (ret["id"], penyelesaian or roll["return_intake"].get("valued_at"), roll["id"], "return_qc_adjust"))
               combos.add((product_id, roll["warehouse_id"], owner_entity_id))
               continue
-          await db.inventory_movements.insert_one({
-            "id": new_id("mov"), "product_id": product_id, "warehouse_id": roll["warehouse_id"],
+          await _intake.catat_mutasi({
+            "product_id": product_id, "warehouse_id": roll["warehouse_id"],
             "owner_entity_id": owner_entity_id,
             # Nama kanonik buku mutasi adalah `movement_type` (dipakai layar Mutasi,
             # laporan, dan POC). Baris retur dulu HANYA menulis `type`, jadi mutasinya
@@ -1348,7 +1398,7 @@ async def _restock_returned_items(ret: Dict[str, Any], items: List[Dict], now: s
             "notes": f"Retur {ret['number']} → karantina (grade {grade}) @ {roll['warehouse_id']} · owner {owner_entity_id}",
             "source_document": ret["id"], "timestamp": now, "lot": roll.get("lot"),
             "lot_id": roll.get("lot_id") or _rtn_lot["id"],
-          })
+          }, (ret["id"], penyelesaian, roll["id"], "return_quarantine_in"))
           combos.add((product_id, roll["warehouse_id"], owner_entity_id))
     for (pid, wid, eid) in combos:
         await rebuild_balance(pid, wid, eid)
@@ -1782,7 +1832,7 @@ async def _settlement_type(ret: Dict[str, Any], outcome: str, nego_payout: str =
     return settlement_type
 
 
-SETTLE_SPLIT_LABEL = {"cash": "Refund tunai ke pelanggan", "store_credit": "Jadi saldo pelanggan (store credit)",
+SETTLE_SPLIT_LABEL = {"cash": "Refund tunai ke pelanggan", "store_credit": "Jadi saldo pelanggan",
                       "ar": "Pengurang piutang", "nego": "Pengurang piutang"}
 
 
@@ -1841,6 +1891,13 @@ async def preview_settlement(return_id: str, outcome: str, item_decisions: List[
                       else "Harga transaksi neto SO asal × qty diselesaikan; PPN mengikuti rasio PPN SO asal")}
 
 
+#: G6-C — aksi klaim dokumen retur gaya lama; `AKSI_UANG` = semua proses uang retur (Tolak menunggu ini)
+SELESAI_LAMA, BALIK_LAMA = "sales_return_settle", "sales_return_reverse"
+AKSI_UANG = ("sales_return_roll_settle", "sales_return_roll_settle_complete", "sales_return_roll_reverse",
+             SELESAI_LAMA, BALIK_LAMA)
+
+
+@uang_retur_terkunci
 async def settle_return(return_id: str, actor: str, outcome: str,
                         item_decisions: List[Dict] = None, notes: str = "",
                         return_warehouse_id: str = "", refund_account_code: str = "",
@@ -1868,6 +1925,16 @@ async def settle_return(return_id: str, actor: str, outcome: str,
 
     if ret.get("roll_outcomes"):
         raise ValueError("Retur ini sudah diselesaikan per roll — lanjutkan lewat penyelesaian per roll.")
+    from services import atomic_claim as _saga
+    isi = {"actor": actor, "outcome": outcome, "item_decisions": item_decisions, "notes": notes, "nego_payout": nego_payout,
+           "return_warehouse_id": return_warehouse_id, "refund_account_code": refund_account_code,
+           "refund_account_id": refund_account_id}
+    if ret.get("outcome") and terputus(ret, (SELESAI_LAMA,)):   # barangnya mungkin sudah masuk: hanya pilihan yang sama
+        dulu = (ret[_saga.LOCK] or {}).get("niat") or {}
+        if any((dulu.get(k) or "") != (isi[k] or "") for k in ("outcome", "item_decisions", "nego_payout")):
+            raise HTTPException(status_code=409, detail=(
+                f"Penyelesaian retur ini dengan pilihan {st.OUTCOME_LABEL.get(ret['outcome'], ret['outcome'])} terputus di "
+                "tengah. Selesaikan dulu dengan pilihan yang sama; bila ternyata salah, batalkan sesudahnya."))
     target = st.state_for_outcome(outcome)
     # Idempotency: sudah di state target dengan outcome sama.
     if ret["status"] == target and ret.get("outcome") == outcome:
@@ -1881,32 +1948,44 @@ async def settle_return(return_id: str, actor: str, outcome: str,
         return ret
     st.assert_transition(ret["status"], target)
     # PK-20 — refund TUNAI: rekening penerima diperiksa SEBELUM stok / nota kredit / jurnal (tanpa tulisan). Bagian
-    # tunai dibaca dari pratinjau yang memakai fungsi hitung yang sama dengan penyelesaian.
-    try:
-        _pv = await preview_settlement(return_id, outcome, item_decisions, nego_payout, refund_account_code,
-                                       refund_account_id)
-    except Exception:  # noqa: BLE001 — pratinjau gagal: kas diperiksa lagi saat dibuat (jalur `cash_failed`)
-        _pv = {}
-    if float(_pv.get("gross_amount") or 0) > 0 and not ret.get("credit_note_id"):
-        # PK-32 (FX-12) — batas total nota kredit pesanan diperiksa SEBELUM stok / klaim (409 tanpa tulisan)
-        from services import credit_note_service as _cns
-        await _cns.assert_cap({"id": ret["order_id"]}, float(_pv["gross_amount"]))
-    if sum(float(x.get("amount") or 0) for x in (_pv.get("split") or []) if x.get("kind") == "cash") > 0:
+    # tunai dibaca dari pratinjau yang memakai fungsi hitung yang sama dengan penyelesaian; retur yang notanya sudah
+    # terbit di percobaan sebelumnya (G6-C) memakai angka nota itu.
+    nota = await _nota_retur_utuh(ret)
+    if nota:
+        if ret.get("outcome") and ret["outcome"] != outcome:   # percobaan pertama sudah menerbitkan nota untuk pilihan lain
+            raise HTTPException(status_code=409, detail=(
+                f"Nota kredit {nota.get('number', '')} retur ini sudah terbit untuk pilihan "
+                f"{st.OUTCOME_LABEL.get(ret['outcome'], ret['outcome'])}. Selesaikan dengan pilihan yang sama."))
+        tunai = float(nota.get("excess_amount", nota.get("gross_amount", 0)) or 0) if nota.get("settlement") == "cash" else 0.0
+        refund_account_id = refund_account_id or nota.get("refund_account_id") or ""
+    else:
+        try:
+            _pv = await preview_settlement(return_id, outcome, item_decisions, nego_payout, refund_account_code,
+                                           refund_account_id)
+        except Exception:  # noqa: BLE001 — pratinjau gagal: kas diperiksa lagi saat dibuat (jalur `settlement_pending`)
+            _pv = {}
+        if _pv.get("problem"):   # G6-C — dinilai lagi di dalam kunci pesanan: sisa tagihannya bisa baru saja terpakai
+            raise HTTPException(status_code=409, detail=_pv["problem"])
+        if float(_pv.get("gross_amount") or 0) > 0:
+            # PK-32 (FX-12) — batas total nota kredit pesanan diperiksa SEBELUM stok / klaim (409 tanpa tulisan)
+            from services import credit_note_service as _cns
+            await _cns.assert_cap({"id": ret["order_id"]}, float(_pv["gross_amount"]))
+        tunai = sum(float(x.get("amount") or 0) for x in (_pv.get("split") or []) if x.get("kind") == "cash")
+    if tunai > 0:
         from services import cash_ledger as _cl
         refund_account_id = (await _cl.periksa_rekening(
             ret.get("entity_id", ""), refund_account_id, _cl.cash_type_for(refund_account_code)))["account_id"]
     # KN-B02 — klaim ATOMIK berprasyarat status: dua "selesaikan" bersamaan tidak boleh
     # restock dua kali, menerbitkan dua nota kredit, atau refund dua kali.
-    from services import atomic_claim as _saga
-    await _saga.claim("sales_returns", return_id, "sales_return_settle",
-                      precondition={"status": ret["status"]}, actor=actor)
+    # G6-C — isian orangnya ikut disimpan sebagai niat: server mati di tengah → `lanjutkan_selesai`.
+    kunci = (await klaim_uang(return_id, SELESAI_LAMA, niat=isi, precondition={"status": ret["status"]}, actor=actor))[_saga.LOCK]
 
     items, effective = _settle_lines(ret, outcome, item_decisions)
 
     now = now_iso()
     settlement: Dict[str, Any] = {"outcome": outcome, "settled_at": now, "settled_by": actor}
     cn_fields: Dict[str, Any] = {}
-    cash_failed = ""
+    gagal: Dict[str, str] = {}   # efek yang belum tuntas → retur TIDAK selesai (W2-020; G6-C: juga nota & saldo)
 
     if effective:
         post_stock = outcome in (st.OUTCOME_REFUND, st.OUTCOME_STORE_CREDIT)
@@ -1924,10 +2003,23 @@ async def settle_return(return_id: str, actor: str, outcome: str,
         if post_stock and not ret.get("stock_adjusted"):
             await _restock_returned_items(ret, effective, now,
                                           warehouse_id=dest_warehouse, owner_entity_id=dest_owner)
+        cn: Dict[str, Any] = {}
         try:
-            cn = await _create_credit_note_and_post_gl(
-                ret, items=effective, post_stock=post_stock, settlement_type=settlement_type,
-                refund_account_code=refund_account_code, refund_account_id=refund_account_id)
+            if await db.sales_orders.count_documents({"id": ret.get("order_id") or ""}, limit=1):
+                cn = await _create_credit_note_and_post_gl(
+                    ret, items=effective, post_stock=post_stock, settlement_type=settlement_type,
+                    refund_account_code=refund_account_code, refund_account_id=refund_account_id)
+            else:   # data lama tanpa pesanan asal: tidak ada harga acuan, jadi tidak ada uang yang dikembalikan
+                _log.warning("retur %s selesai tanpa nota kredit: pesanan asalnya tidak ada", ret.get("number", return_id))
+        except Exception as e:  # noqa: BLE001
+            _log.exception("Gagal Credit Note/GL settle retur %s: %s", return_id, e)
+            gagal = {"effect": "credit_note", "error": str(getattr(e, "detail", "") or e)[:300] or "error",
+                     "pesan": _pesan_galat(e, "nota kreditnya gagal dituntaskan")}
+            tercatat = await _nota_retur_utuh(ret)
+            if tercatat:
+                cn_fields = {"credit_note_id": tercatat["id"], "credit_note_number": tercatat["number"],
+                             "credit_note_amount": tercatat["gross_amount"]}
+        if cn:
             cn_fields = {"credit_note_id": cn["id"], "credit_note_number": cn["number"],
                          "credit_note_amount": cn["gross_amount"]}
             settlement.update({"credit_note_number": cn["number"], "gross_amount": cn["gross_amount"],
@@ -1937,6 +2029,7 @@ async def settle_return(return_id: str, actor: str, outcome: str,
             settlement["ar_applied"] = float(cn.get("ar_applied") or 0)
             settlement["excess_amount"] = payout
             if cn.get("settlement") == "cash" and payout > 0:
+                refund_account_id = cn.get("refund_account_id") or refund_account_id
                 try:
                     from services import cash_ledger
                     ak = await cash_ledger.akun_refund(ret.get("entity_id", ""), refund_account_id,
@@ -1955,10 +2048,9 @@ async def settle_return(return_id: str, actor: str, outcome: str,
                         settlement["refund_account_code"] = acc
                         settlement["refund_account_id"] = ctxn.get("account_id", "")
                 except Exception as e:  # noqa: BLE001
-                    import logging
-                    logging.getLogger("cash.refund").exception(
-                        "Gagal catat kas refund retur %s: %s", return_id, e)
-                    cash_failed = str(e)[:300] or "error"   # W2-020 — refund TIDAK boleh final tanpa buku kas
+                    _log.exception("Gagal catat kas refund retur %s: %s", return_id, e)
+                    # W2-020 — refund TIDAK boleh final tanpa buku kas
+                    gagal = {"effect": "cash_ledger", "error": str(e)[:300] or "error"}
             if cn.get("settlement") == "store_credit" and payout > 0:
                 # R5.2 — terbitkan saldo store credit ke ledger pelanggan (idempotent).
                 settlement["store_credit_amount"] = payout
@@ -1972,14 +2064,10 @@ async def settle_return(return_id: str, actor: str, outcome: str,
                     if sc_entry:
                         settlement["store_credit_ledger_id"] = sc_entry.get("id")
                         settlement["store_credit_balance_after"] = sc_entry.get("balance_after")
-                except Exception as e:  # noqa: BLE001
-                    import logging
-                    logging.getLogger("store_credit").exception(
-                        "Gagal terbitkan store credit retur %s: %s", return_id, e)
-        except Exception as e:  # noqa: BLE001
-            import logging
-            logging.getLogger("gl.sales_return").exception(
-                "Gagal Credit Note/GL settle retur %s: %s", return_id, e)
+                except Exception as e:  # noqa: BLE001 — G6-C: jurnalnya sudah berisi saldo ini, jadi retur belum selesai
+                    _log.exception("Gagal terbitkan store credit retur %s: %s", return_id, e)
+                    gagal = {"effect": "store_credit", "error": str(getattr(e, "detail", "") or e)[:300] or "error",
+                             "pesan": _pesan_galat(e, "saldo pelanggannya gagal dicatat")}
 
     # FIX-6 (D5, keputusan pemilik 10 Nov) — roll yang sudah masuk KARANTINA RETUR saat dipindai: yang ikut stok sudah
     # DINILAI di `_restock_returned_items` (roll yang sama, tanpa roll/jurnal kedua); sisanya (nego tanpa gerak stok,
@@ -1994,25 +2082,55 @@ async def settle_return(return_id: str, actor: str, outcome: str,
     if outcome in (st.OUTCOME_REFUND, st.OUTCOME_STORE_CREDIT) and effective:
         update["stock_adjusted"] = True
     update.update(cn_fields)
-    if cash_failed:
+    if gagal:
         # W2-020 — efek yang SUDAH terjadi disimpan durable (nota kredit, stok) supaya retry idempotent
-        # melengkapi buku kas tanpa memposting GL/stok lagi; status tetap belum final.
-        keep = {**cn_fields, "settlement_pending": {"effect": "cash_ledger", "error": cash_failed, "at": now},
+        # melengkapi sisanya tanpa memposting GL/stok lagi; status tetap belum final.
+        keep = {**cn_fields, "settlement_pending": {"effect": gagal["effect"], "error": gagal["error"], "at": now},
                 "updated_at": now}
         if update.get("stock_adjusted"):
             keep["stock_adjusted"] = True
         await db.sales_returns.update_one({"id": return_id}, _saga.finish_set(keep))
-        from fastapi import HTTPException
         raise HTTPException(status_code=409, detail=(
             "Nota kredit tercatat, tetapi mutasi kas refund gagal dicatat — retur BELUM selesai. "
-            f"Ulangi 'Selesaikan' untuk melengkapi buku kas. ({cash_failed})"))
+            f"Ulangi 'Selesaikan' untuk melengkapi buku kas. ({gagal['error']})" if gagal["effect"] == "cash_ledger"
+            else f"Retur BELUM selesai: {gagal['pesan']} Ulangi 'Selesaikan' untuk melengkapinya; barang dan nota yang "
+                 "sudah tercatat tidak dibuat dua kali."))
     update["settlement_pending"] = None
+    if kunci.get("sejak"):
+        await _intake.saldo_ulang(return_id)
     _fin = _saga.finish_set(update)
     _fin["$push"] = {"status_history": _srt.history_entry(target, actor, notes, "settle")}
     await pintu_status.tulis("sales_returns", {"id": return_id}, _fin, aktor=actor, catatan=notes)
     ret = await db.sales_returns.find_one({"id": return_id})
     ret.pop("_id", None)
     return ret
+
+
+async def _teruskan(return_id: str, kerja) -> Dict[str, Any]:
+    """Jalankan kelanjutan proses yang servernya mati. Ditolak aturan → alasannya dicatat di kuncinya dan menunggu orang
+    (penyapu tidak mencoba lagi); masih dikerjakan orang lain → dibiarkan."""
+    from services import atomic_claim as saga
+    try:
+        return await kerja
+    except Exception as exc:
+        if not saga.sedang_dikunci(exc):
+            await saga.mark_failed("sales_returns", return_id, str(getattr(exc, "detail", "") or exc))
+        raise
+
+
+async def lanjutkan_selesai(doc: Dict[str, Any], aktor: Dict[str, Any]) -> Dict[str, Any]:
+    """Pelanjut `niat.PELANJUT_KUNCI`: "Selesaikan" retur gaya lama yang servernya mati di tengah, dengan isian yang sama."""
+    from services.atomic_claim import LOCK
+    isi = dict(doc[LOCK]["niat"])
+    return await _teruskan(doc["id"], settle_return(doc["id"], isi.pop("actor", "") or aktor.get("name", ""), **isi))
+
+
+async def lanjutkan_balik(doc: Dict[str, Any], aktor: Dict[str, Any]) -> Dict[str, Any]:
+    """Pelanjut `niat.PELANJUT_KUNCI`: pembalikan uang retur (gaya lama maupun per roll)."""
+    from services.atomic_claim import LOCK
+    kunci = doc[LOCK]
+    return await _teruskan(doc["id"], reverse_settlement(doc["id"], kunci.get("by") or aktor.get("name", ""),
+                                                         (kunci.get("niat") or {}).get("reason") or ""))
 
 
 # ─── R5.4 — REVERSAL / KOREKSI settle (settled → cancelled, GL-safe & append-only) ──
@@ -2029,6 +2147,7 @@ def _saldo_terbitan_terkunci(fn):
     return jalan
 
 
+@uang_retur_terkunci
 @_saldo_terbitan_terkunci
 async def reverse_settlement(return_id: str, actor: str, reason: str = "") -> Dict[str, Any]:
     """R5.4 — Batalkan/koreksi penyelesaian retur jual yang salah, aman terhadap integritas GL.
@@ -2047,11 +2166,18 @@ async def reverse_settlement(return_id: str, actor: str, reason: str = "") -> Di
         raise ValueError(f"Return {return_id} tidak ditemukan")
     ret.pop("_id", None)
     status = ret.get("status")
+    from services import atomic_claim as _saga
+    from services import return_roll_settlement_service as _rrs
+    if terputus(ret, (_rrs.BALIK,)):   # G6-C — uangnya sudah dibalik semua, servernya mati di pekerjaan akhirnya
+        kunci = ret[_saga.LOCK]
+        dibalik = set((kunci.get("niat") or {}).get("settlement_ids") or [])
+        if dibalik and not dibalik & {e["id"] for e in ret.get("settlements") or []}:
+            await _rrs.penutup_balik(return_id, kunci["token"])
+            return await db.sales_returns.find_one({"id": return_id}, {"_id": 0})
     # Idempotent: sudah dibatalkan/di-reversal.
     if ret.get("reversed") or status == st.CANCELLED:
         return ret
     if any(e.get("status") == "done" for e in ret.get("settlements") or []):   # UAT 23 Okt — penyelesaian per roll
-        from services import return_roll_settlement_service as _rrs
         return await _rrs.reverse_all(ret, actor, reason)
     if status not in st.SETTLED_STATES:
         raise ValueError(
@@ -2081,29 +2207,24 @@ async def reverse_settlement(return_id: str, actor: str, reason: str = "") -> Di
         sc_info = await _sc.issued_from_return(return_id)
         if sc_info.get("has_issue") and not sc_info.get("fully_available"):
             raise ValueError(
-                f"Store credit dari retur ini sudah dipakai sebagian (saldo {rupiah(sc_info.get('balance', 0))} "
-                f"< terbit {rupiah(sc_info.get('issued', 0))}). Batalkan pemakaian store credit-nya lebih dulu.")
+                f"Saldo pelanggan dari retur ini sudah dipakai sebagian (saldo {rupiah(sc_info.get('balance', 0))} "
+                f"< terbit {rupiah(sc_info.get('issued', 0))}). Batalkan pemakaiannya lebih dulu.")
 
     # ── ACTIONS (idempotent) ────────────────────────────────────────────────
     # INV-ATOMIC-01 (T-01 Opsi B) — klaim retur SESUDAH semua guard, SEBELUM JE dibalik/roll
     # dihapus/kas di-void: dua reversal bersamaan tidak boleh sama-sama menulis.
-    from services import atomic_claim as _saga
-    await _saga.claim("sales_returns", return_id, "sales_return_reverse",
-                      precondition={"status": {"$in": list(st.SETTLED_STATES)}, "reversed": {"$ne": True}}, actor=actor)
+    kunci = (await klaim_uang(return_id, BALIK_LAMA, niat={"reason": reason}, actor=actor, precondition={
+        "status": {"$in": list(st.SETTLED_STATES)}, "reversed": {"$ne": True}}))[_saga.LOCK]
     # a) Balik JE sales_return (revenue+PPN+piutang/kas/store-credit + HPP/persediaan).
     rev_jes = await gl_service.reverse_document(
         "sales_return", return_id, reason=reason or "Pembatalan/koreksi retur jual", actor_name=actor)
 
     # b) Hapus roll restock + catat movement keluar + rebuild balance (subledger ikut GL yang dibalik).
+    from services import return_intake_service as _intake
     combos: set = set()
     for r in rolls:
-        if r.get("returned_identity"):
-            from services import return_identity_service as _rid
-            await _rid.restore_identity_roll(r, now)   # L08 LN-082 — roll asli kembali "di pelanggan"
-        else:
-            await db.inventory_rolls.delete_one({"id": r["id"]})
-        await db.inventory_movements.insert_one({
-            "id": new_id("mov"), "product_id": r.get("product_id"),
+        await _intake.catat_mutasi({   # mutasi dulu, baru rollnya: roll yang sudah hilang tidak bisa dicatat belakangan
+            "product_id": r.get("product_id"),
             "warehouse_id": r.get("warehouse_id"), "owner_entity_id": r.get("owner_entity_id"),
             "type": "return_reversal_out", "movement_type": "return_reversal_out",
             "direction": "out",
@@ -2113,11 +2234,18 @@ async def reverse_settlement(return_id: str, actor: str, reason: str = "") -> Di
  "qty_rolls": (1 if r["id"] else None), "ref_type": "sales_return", "ref_id": return_id,
             "notes": f"Reversal retur {ret.get('number', return_id)} — roll {r.get('roll_no') or r['id']} dibatalkan",
             "source_document": return_id, "timestamp": now,
-        })
+        }, (return_id, "", r["id"], "return_reversal_out"))
+        if r.get("returned_identity"):
+            from services import return_identity_service as _rid
+            await _rid.restore_identity_roll(r, now)   # L08 LN-082 — roll asli kembali "di pelanggan"
+        else:
+            await db.inventory_rolls.delete_one({"id": r["id"]})
         if r.get("product_id") and r.get("warehouse_id"):
             combos.add((r["product_id"], r["warehouse_id"], r.get("owner_entity_id", "")))
     for (pid, wid, eid) in combos:
         await rebuild_balance(pid, wid, eid)
+    if kunci.get("sejak"):   # meneruskan pembalikan yang servernya mati di tengah
+        await _intake.saldo_ulang(return_id)
 
     # c) Void cash refund (buku kas) bila ada.
     await db.cash_transactions.update_many(
@@ -2279,6 +2407,10 @@ PESAN_UANG_TERHENTI = ("Penyelesaian uang retur {nomor} terhenti di tengah. Teka
                        "sebelum menolak retur.")
 
 
+PESAN_UANG_BERJALAN = ("Uang retur {nomor} sedang diproses, atau terhenti di tengah. Muat ulang sebentar lagi; bila masih "
+                       "begitu, ulangi penyelesaiannya sampai tuntas sebelum menolak retur.")
+
+
 def assert_belum_ada_uang(ret: Dict[str, Any]) -> None:
     """RQC-FIX I1 (spec §5.2: `approved → rejected` hanya sebelum Finance) — retur yang uangnya sudah diproses per roll
     (nota kredit / refund / saldo, nilai transit) tidak boleh ditolak begitu saja: nota & uangnya tetap, gudang disuruh
@@ -2309,12 +2441,13 @@ async def reject_return(return_id: str, rejected_by: str, reason: str) -> Dict[s
                                 action="reject", set_fields={"outcome": st.OUTCOME_REJECT, "rejected_by": rejected_by,
                                                              "rejected_at": now, "reject_reason": reason},
                                 extra_filter={"settlement_seq": ret.get("settlement_seq"),
-                                              "saga_lock.action": {"$nin": ["sales_return_roll_settle",
-                                                                            "sales_return_roll_settle_complete"]}},
+                                              "saga_lock.action": {"$nin": list(AKSI_UANG)}},
                                 flow=flow)
     if not ret:
         cur = await db.sales_returns.find_one({"id": return_id}, {"_id": 0}) or {}
         assert_belum_ada_uang(cur)
+        if (cur.get("saga_lock") or {}).get("action") in AKSI_UANG:   # gaya lama: belum ada barisnya di `settlements`
+            raise HTTPException(status_code=409, detail=PESAN_UANG_BERJALAN.format(nomor=cur.get("number") or return_id))
         raise ValueError("Retur baru saja berubah oleh pengguna lain — muat ulang lalu ulangi.")
     # FIX-6 (D5) — retur DITOLAK sebelum settle: roll karantina retur hasil pindai diterima dibalik (roll utuh kembali
     # "di pelanggan", potongan dihapus) — barangnya bukan stok perusahaan.

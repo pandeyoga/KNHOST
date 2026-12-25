@@ -671,7 +671,7 @@ async def settle_return(
                     {"status": existing.get("status"), "outcome": payload.outcome,
                      "permission": "sales_return.approve", "decision_note": payload.decision_note})
         raise HTTPException(status_code=400, detail=(
-            "Keputusan akhir (refund / store credit / nego) baru bisa diambil sesudah QC selesai. "
+            "Keputusan akhir (refund / saldo pelanggan / nego) baru bisa diambil sesudah QC selesai. "
             f"Status retur sekarang: {existing.get('status')}."))
     # PK-37 (K-03) — PERIKSA periode buku hari ini (nota kredit, stok, kas retur) sebelum ada yang ditulis.
     from services.book_date import periksa_periode_dokumen_409
@@ -706,7 +706,7 @@ async def settle_return(
             raise HTTPException(status_code=409, detail=chk["problem"])
     if payload.exchange:
         if payload.outcome != st.OUTCOME_STORE_CREDIT:
-            raise HTTPException(status_code=400, detail="Tukar barang diselesaikan sebagai Store Credit (saldo untuk pesanan pengganti).")
+            raise HTTPException(status_code=400, detail="Tukar barang diselesaikan sebagai Saldo pelanggan (dipakai pesanan pengganti).")
         _exchange_allowed(existing)
     try:
         doc = await return_service.settle_return(
@@ -764,6 +764,11 @@ class RollSettleIn(BaseModel):
     decision_note: str = ""
     notes: str = ""
     decision_attachment_ids: List[str] = []
+
+
+class RollSettleCompleteIn(BaseModel):
+    """G6-C — "Lengkapi": rekening hanya dipakai bila sesudah dinilai ulang ada uang yang harus dikembalikan tunai."""
+    refund_account_id: str = ""
 
 
 class RollBackShipmentIn(BaseModel):
@@ -885,7 +890,8 @@ async def roll_settlement_execute(return_id: str, payload: RollSettleIn, request
 
 
 @router.post("/sales-returns/{return_id}/roll-settlement/{settlement_id}/complete")
-async def roll_settlement_complete(return_id: str, settlement_id: str, request: Request) -> Dict[str, Any]:
+async def roll_settlement_complete(return_id: str, settlement_id: str, request: Request,
+                                   payload: RollSettleCompleteIn = RollSettleCompleteIn()) -> Dict[str, Any]:
     user = await _izin_uang(request, return_id)   # RQC-T4 — qc2: post · alur lama: approve
     from services import return_roll_settlement_service as rrs
     _r = await _roll_ret(return_id, request)
@@ -893,7 +899,7 @@ async def roll_settlement_complete(return_id: str, settlement_id: str, request: 
     from services.book_date import periksa_periode_dokumen_409   # PK-37 (K-03) — melengkapi = jurnal yang tertunda
     await periksa_periode_dokumen_409(_r.get("entity_id") or "", None, jenis="nota kredit retur")
     try:
-        doc = await rrs.complete(return_id, settlement_id, user)
+        doc = await rrs.complete(return_id, settlement_id, user, refund_account_id=payload.refund_account_id)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     await audit(user.get("name", ""), "sales_return_roll_settle_completed", "sales_return", return_id, {"settlement_id": settlement_id})

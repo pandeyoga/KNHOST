@@ -81,6 +81,12 @@ PELANJUT_KUNCI: Dict[str, str] = {
        for a in ("confirm", "repost", "cancel", "cancel_repost", "ship", "receive", "invoice", "warehouse_task")},
     "interco_return_approve": "services.interco_return_service:lanjutkan_kunci_retur",   # KB-09
     "interco_return_repost": "services.interco_return_service:lanjutkan_kunci_retur",
+    **{a: "services.return_roll_settlement_service:lanjutkan"   # G6-C, uang retur per roll (sama dengan "Lengkapi")
+       for a in ("sales_return_roll_settle", "sales_return_roll_settle_complete")},
+    "sales_return_settle": "services.return_service:lanjutkan_selesai",   # G6-C, retur gaya lama
+    "sales_return_reverse": "services.return_service:lanjutkan_balik",   # G6-C, pembalikan uang retur
+    "sales_return_roll_reverse": "services.return_service:lanjutkan_balik",
+    "store_credit_return_reverse": "services.store_credit_service:lepas_terbitan",
     "makloon_kiriman": "services.makloon_kiriman_service:lanjutkan_kiriman",   # KB-06, lewat kedatangannya
 }
 #: jenis niat → (sebutan di layar, pelanjut `(niat, aktor)`).
@@ -262,7 +268,8 @@ def _pesan(exc: Exception) -> str:
 
 async def sapu() -> Dict[str, Any]:
     """Lanjutkan semua yang terhenti lebih dari `BASI_MENIT` (dan belum lebih tua dari `OTOMATIS_HARI`). Hanya yang
-    TERHENTI: yang gagal karena ditolak aturan menunggu orang. Satu kegagalan tidak menghentikan sisanya."""
+    TERHENTI: yang gagal karena ditolak aturan menunggu orang. Satu kegagalan tidak menghentikan sisanya. Sesudahnya jumlah
+    PO yang belum sempat tercatat di PR-nya disamakan."""
     from routers.saga_locks import LOCKED_COLLECTIONS
     from services import posting_registry as reg
     from services import uang_dobel
@@ -298,4 +305,5 @@ async def sapu() -> Dict[str, Any]:
         except Exception as exc:  # noqa: BLE001 — tetap tampil di layar untuk dilanjutkan orang
             sisa.append({"jenis": jenis, "id": ref, "galat": _pesan(exc)})
             logger.warning("[niat] %s %s belum bisa dilanjutkan: %s", jenis, ref, _pesan(exc))
-    return {"ditemukan": len(jalan), "beres": beres, "sisa": sisa}
+    from services.pr_sourcing_service import sapu_realisasi
+    return {"ditemukan": len(jalan), "beres": beres, "sisa": sisa, "realisasi_disamakan": await sapu_realisasi(tua)}   # G6-A

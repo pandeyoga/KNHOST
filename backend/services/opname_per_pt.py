@@ -13,11 +13,14 @@ sebelum stoknya diubah, mutasi dan jurnalnya ber-id tetap, dan kunci sesi dilepa
 Prosesnya mati → kuncinya tertinggal bersama niatnya (`saga_lock.niat`) dan diteruskan tombol Setujui atau penyapu
 (`niat.PELANJUT_KUNCI`). Barang yang belum disesuaikan dan stoknya sudah bergerak selalu bisa dihitung lagi lewat
 "Hitung ulang" (`untuk_dihitung_ulang`); yang sudah disesuaikan tidak ikut dibuka.
+
+`baris_hasil` = satu daftar hasil per barang atau roll; ringkasan per PT, catatan tindak lanjut, kartu persetujuan, dan kertasnya
+semua dihitung dari situ, jadi angkanya tidak bisa berbeda.
 """
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Set
 
 from fastapi import HTTPException
 
@@ -29,12 +32,30 @@ COLL = "cycle_count_sessions"
 #: Tanda baris yang penerapannya sudah dimulai tetapi belum tuntas (`items[].adjustment.status`, `scans[].adjustment.status`).
 PROSES = "proses"
 SELESAI = ("applied", "exception")
+#: Sesi yang hasilnya sudah diterapkan ke stok.
+DIPUTUS = ("approved", "approved_with_exceptions")
+#: Situasi pindai (`stock_count_roll_service.classify_scan`) yang mengubah alamat atau panjang roll saat disetujui.
+SALAH_TEMPAT = frozenset({"wrong_address", "foreign"})
+PERLU_DITERAPKAN = SALAH_TEMPAT | {"qty_diff"}
 
 EPS = 0.001
 
 
 def _pemilik(x: Dict[str, Any]) -> str:
     return str((x or {}).get("owner_entity_id") or "")
+
+
+def temuan(scan: Dict[str, Any]) -> Dict[str, Any]:
+    """Keterangan roll temuan (kode yang tidak dikenal sistem) di satu baris pindai: `product_id`, `owner_entity_id`, `qty` dari
+    isian petugas atau dari roll yang sudah dibuat darinya. `bukan_roll` = salah pindai, ditutup dengan alasan. {} = belum diisi."""
+    isi, adj = dict((scan or {}).get("temuan") or {}), (scan or {}).get("adjustment") or {}
+    sumber = adj.get("spec") or (adj if adj.get("new_roll_id") else {})
+    return {**isi, **{k: sumber[k] for k in ("product_id", "owner_entity_id", "qty") if sumber.get(k) not in (None, "")}}
+
+
+def _pt_baris(x: Dict[str, Any]) -> str:
+    """PT pemilik satu baris hitung; roll temuan → PT yang diisi untuknya."""
+    return _pemilik(x) or str(temuan(x).get("owner_entity_id") or "")
 
 
 def status_sesuai(baris: Dict[str, Any]) -> str:
@@ -46,7 +67,7 @@ def pt_sesi(session: Dict[str, Any]) -> List[str]:
     """PT yang barangnya dihitung di sesi ini (tanpa barang sama sekali → PT sesinya)."""
     rc = session.get("roll_count") or {}
     pts = {_pemilik(i) or DEFAULT_ENTITY_ID for i in session.get("items") or []}
-    pts |= {_pemilik(e) for e in [*(rc.get("expected") or []), *(rc.get("scans") or [])]}
+    pts |= {_pt_baris(e) for e in [*(rc.get("expected") or []), *(rc.get("scans") or [])]}
     pts.discard("")
     return sorted(pts) or [session.get("entity_id") or DEFAULT_ENTITY_ID]
 
@@ -110,6 +131,13 @@ async def untuk_cetak(session: Dict[str, Any], user: Dict[str, Any]) -> Dict[str
     return untuk_pt(session, await allowed_entities_for(user))
 
 
+def _terlihat(x: Dict[str, Any], boleh: Set[str]) -> bool:
+    """Baris hitung ini boleh dibaca akun ber-PT `boleh`. Kode yang belum diisi belum milik siapa pun → terlihat; roll temuan
+    sesi lama yang PT-nya tidak tercatat → tidak."""
+    pt = _pt_baris(x)
+    return pt in boleh if pt else not (x.get("adjustment") or {}).get("new_roll_id")
+
+
 def untuk_pt(session: Dict[str, Any], pts: Optional[Iterable[str]]) -> Dict[str, Any]:
     """Saringan bersama layar dan cetakan: hanya barang milik `pts`."""
     boleh = set(pts or [])
@@ -125,10 +153,11 @@ def untuk_pt(session: Dict[str, Any], pts: Optional[Iterable[str]]) -> Dict[str,
     if isinstance(session.get("exceptions"), list):
         out["exceptions"] = [x for x in session["exceptions"] if x.get("item_id") in baris]
     if rc:
-        harap, pindai = _saring(rc.get("expected")), _saring(rc.get("scans"))
         semua = [*(rc.get("expected") or []), *(rc.get("scans") or [])]
-        lain = {str(x.get("roll_id") or "") for x in semua if _pemilik(x) and _pemilik(x) not in boleh}
-        disembunyikan += len(lain)
+        luar = [x for x in semua if not _terlihat(x, boleh)]
+        lain = {str(x["roll_id"]) for x in luar if x.get("roll_id")}
+        harap, pindai = [[x for x in rc.get(k) or [] if _terlihat(x, boleh)] for k in ("expected", "scans")]
+        disembunyikan += len(lain) + sum(1 for x in luar if not x.get("roll_id"))
         out["roll_count"] = {**{k: v for k, v in rc.items() if k != "ops"}, "expected": harap, "scans": pindai,
                              **{k: {r: v for r, v in rc[k].items() if r not in lain}
                                 for k in ("missing_recounts", "missing_adjustments") if isinstance(rc.get(k), dict)},
@@ -192,7 +221,7 @@ async def untuk_dihitung_ulang(session: Dict[str, Any]) -> tuple:
     return items, ulang
 
 
-def _sebab(exc: Exception) -> str:
+def sebab_ditolak(exc: Exception) -> str:
     """Sebab yang memang ditulis untuk dibaca orang (penolakan aturan, periode tutup, jurnal). Galat lain hanya di catatan
     server: teksnya bahasa mesin."""
     from services.gl_service import ClosedPeriodError, JournalValidationError
@@ -213,7 +242,7 @@ async def terhenti(session_id: str, token: str, exc: Exception, actor: str) -> H
     karena setiap langkahnya bisa diulang tanpa menggandakan stok maupun jurnal."""
     from services import atomic_claim as saga
     logger.exception("[opname] penutupan %s terhenti di tengah", session_id)
-    sebab = _sebab(exc) or "ada gangguan di sistem saat menyimpan. Bila terus berulang, hubungi Admin."
+    sebab = sebab_ditolak(exc) or "ada gangguan di sistem saat menyimpan. Bila terus berulang, hubungi Admin."
     await catat_terhenti(session_id, sebab, actor)
     await saga.release(COLL, session_id, token)
     return HTTPException(status_code=409, detail=(
@@ -223,48 +252,142 @@ async def terhenti(session_id: str, token: str, exc: Exception, actor: str) -> H
 
 def _baris(pt: str) -> Dict[str, Any]:
     return {"entity_id": pt, "dihitung": 0, "cocok": 0, "salah_tempat": 0, "selisih": 0, "lebih": 0.0, "kurang": 0.0, "hilang": 0,
-            "journal_ids": []}
+            "temuan": 0, "belum_ketemu": 0, "tertahan": 0, "journal_ids": []}
 
 
-def _catat(row: Dict[str, Any], beda: float, salah_tempat: bool = False) -> None:
-    row["dihitung"] += 1
-    if abs(beda) < EPS:
-        row["salah_tempat" if salah_tempat else "cocok"] += 1
-        return
-    row["selisih"] += 1
-    row["lebih" if beda > 0 else "kurang"] = round(row["lebih" if beda > 0 else "kurang"] + abs(beda), 2)
+# ─── Hasil hitungan ─────────────────────────────────────────────────────────────────────────────────────────────────
+def _angka(x: Any) -> float:
+    return round(float(x or 0), 2)
+
+
+def _hasil_barang(session: Dict[str, Any], it: Dict[str, Any], putus: bool) -> Dict[str, Any]:
+    rencana, adj = _angka(float(it.get("actual_qty") or 0) - float(it.get("expected_qty") or 0)), it.get("adjustment") or {}
+    beda = _angka(adj.get("applied")) if putus and adj else rencana
+    keadaan = "tertahan" if abs(beda - rencana) > EPS else "selisih" if abs(beda) > EPS else "cocok"
+    return {"pt": _pemilik(it) or session.get("entity_id") or DEFAULT_ENTITY_ID, "kode": it.get("sku") or "", "product_id": it.get("product_id"),
+            "unit": it.get("unit") or "", "sistem": _angka(it.get("expected_qty")), "hitung": _angka(it.get("actual_qty")), "beda": beda,
+            "keadaan": keadaan, "jurnal": adj.get("journal_id") or ""}
+
+
+def _hasil_pindai(ln: Dict[str, Any], putus: bool) -> Dict[str, Any]:
+    kinds, adj, ukur = set(ln.get("kinds") or []), ln.get("adjustment") or {}, ln.get("measured_qty")
+    terap = adj.get("status") == "applied"
+    row = {"pt": _pt_baris(ln), "kode": ln.get("roll_no") or ln.get("code") or "", "product_id": ln.get("product_id"), "unit": ln.get("unit") or "",
+           "sistem": _angka(ln.get("live_qty")), "hitung": _angka(ln.get("live_qty") if ukur is None else ukur), "tidak_diukur": ukur is None, "beda": 0.0, "pesan": adj.get("message") or "",
+           "label": bool({"tag_damaged", "unreadable"} & kinds), "jurnal": adj.get("journal_id") or "", "roll_baru": adj.get("new_roll_no") or ""}
+    if not ln.get("roll_id"):   # kode yang tidak dikenal sistem
+        t = temuan(ln)
+        row.update({"product_id": t.get("product_id"), "sistem": None, "unit": t.get("unit") or row["unit"],
+                    "hitung": None if ukur is None else row["hitung"], "tidak_diukur": False})
+        if t.get("bukan_roll"):
+            return {**row, "keadaan": "bukan_roll", "pesan": t.get("alasan") or ""}
+        if not t.get("owner_entity_id") or (putus and not terap):
+            return {**row, "keadaan": "kode"}
+        qty = _angka(t.get("qty") or ukur)
+        return {**row, "keadaan": "temuan", "hitung": qty, "beda": qty}
+    if putus and PERLU_DITERAPKAN & kinds and not terap:
+        return {**row, "keadaan": "tertahan"}
+    if terap:
+        row["beda"] = _angka(adj.get("qty_diff"))
+    elif "qty_diff" in kinds:
+        row["beda"] = _angka(float(ukur) - float(ln.get("live_qty") or 0))
+    return {**row, "keadaan": "selisih" if abs(row["beda"]) > EPS else "salah_tempat" if SALAH_TEMPAT & kinds else "cocok"}
+
+
+def _hasil_hilang(m: Dict[str, Any], putus: bool) -> Dict[str, Any]:
+    adj, qty = m.get("adjustment") or {}, _angka(m.get("qty"))
+    row = {"pt": _pemilik(m), "kode": m.get("roll_no") or "", "product_id": m.get("product_id"), "unit": m.get("unit") or "", "sistem": qty,
+           "hitung": None, "beda": 0.0, "jurnal": adj.get("journal_id") or ""}
+    if adj.get("status") == "applied":
+        return {**row, "keadaan": "hilang", "hitung": 0.0, "beda": -_angka(adj.get("written_off"))}
+    if not m.get("recount"):
+        return {**row, "keadaan": "belum_ketemu"}
+    if putus:
+        return {**row, "keadaan": "tertahan", "hitung": 0.0, "pesan": "Masih dipesan atau sedang dipindah."}
+    return {**row, "keadaan": "hilang", "hitung": 0.0, "beda": -qty}
+
+
+def baris_hasil(session: Dict[str, Any], rec: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    """Satu baris per barang atau roll yang dihitung. `hitung` roll yang ketemu tetapi panjangnya tidak diukur = catatan sistemnya
+    (`tidak_diukur`). `beda` = perubahan stoknya: sesudah disetujui yang benar-benar diterapkan,
+    sebelumnya yang akan diterapkan. `rec` = hasil `stock_count_roll_service.reconcile`.
+
+    `keadaan`: `cocok`, `salah_tempat`, `selisih`, `hilang` (sudah dicari ulang, keluar dari stok), `temuan` (roll baru dari kode
+    tak dikenal); dan yang TIDAK mengubah stok: `belum_ketemu`, `kode` (belum diisi produk dan PT-nya), `bukan_roll`, `tertahan`
+    (ditolak aturan saat diterapkan)."""
+    putus = session.get("status") in DIPUTUS
+    rows = [_hasil_barang(session, it, putus) for it in session.get("items") or [] if it.get("status") == "counted"]
+    rows += [_hasil_pindai(ln, putus) for ln in (rec or {}).get("lines") or []]
+    return rows + [_hasil_hilang(m, putus) for m in (rec or {}).get("missing") or []]
+
+
+def keterangan(b: Dict[str, Any], putus: bool) -> str:
+    """Kalimat satu baris `baris_hasil` untuk kertasnya. `putus` = sesinya sudah disetujui."""
+    pesan = b.get("pesan") or ""
+    teks = {"cocok": "Cocok, tidak diukur" if b.get("tidak_diukur") else "Cocok", "selisih": "Stok disesuaikan" if putus else "Selisih",
+            "salah_tempat": "Dipindah ke rak tempat ditemukan" if putus else "Ditemukan di rak lain",
+            "hilang": "Hilang, keluar dari stok" if putus else "Hilang, sudah dicari ulang",
+            "temuan": f"Roll temuan, menjadi {b['roll_baru']}" if b.get("roll_baru") else "Roll temuan",
+            "belum_ketemu": "Belum ketemu", "kode": "Kode belum dikenali", "bukan_roll": f"Bukan roll. {pesan}".strip(),
+            "tertahan": f"Belum diterapkan. {pesan}".strip()}[b["keadaan"]]
+    return f"{teks}. Label perlu dicetak ulang" if b.get("label") else teks
 
 
 def ringkas(session: Dict[str, Any], rec: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
-    """Hasil satu sesi dikelompokkan per PT pemilik barang: `dihitung`, `cocok`, `salah_tempat` (roll yang panjangnya
-    pas tetapi tidak di raknya atau bukan bagian cakupan), `selisih` (barang/roll), `lebih` & `kurang` (panjang), `hilang`
-    (roll), `journal_ids`. `rec` = hasil `stock_count_roll_service.reconcile`. Tanpa nilai
+    """`baris_hasil` dikelompokkan per PT pemilik barang: `dihitung`, `cocok`, `salah_tempat`, `selisih` (barang/roll yang stoknya
+    berubah), `lebih` & `kurang` (panjang), `hilang`, `temuan`, `belum_ketemu`, `tertahan` (roll), `journal_ids`. Tanpa nilai
     rupiah: ringkasan ini dibaca petugas gudang."""
     rows: Dict[str, Dict[str, Any]] = {p: _baris(p) for p in pt_sesi(session)}
-
-    def _row(x: Dict[str, Any]) -> Dict[str, Any]:
-        pt = _pemilik(x) or session.get("entity_id") or DEFAULT_ENTITY_ID
-        return rows.setdefault(pt, _baris(pt))
-
-    def _jurnal(row: Dict[str, Any], x: Dict[str, Any]) -> None:
-        jid = (x.get("adjustment") or {}).get("journal_id")
-        if jid:
-            row["journal_ids"].append(jid)
-
-    for it in session.get("items") or []:
-        if it.get("status") == "counted":
-            _catat(_row(it), float(it.get("actual_qty") or 0) - float(it.get("expected_qty") or 0))
-            _jurnal(_row(it), it)
-    for ln in (rec or {}).get("lines") or []:
-        if not ln.get("roll_id") or not _pemilik(ln):   # kode tak dikenal, atau roll PT di luar akses pemindainya
+    for b in baris_hasil(session, rec):
+        if not b["pt"]:   # kode yang belum diisi, atau roll PT di luar akses pemindainya
             continue
-        beda = float(ln["measured_qty"]) - float(ln.get("live_qty") or 0) if ln.get("measured_qty") is not None else 0.0
-        _catat(_row(ln), beda, bool({"wrong_address", "foreign"} & set(ln.get("kinds") or [])))
-        _jurnal(_row(ln), ln)
-    for m in (rec or {}).get("missing") or []:
-        row = _row(m)
-        row["hilang"] += 1
-        row["selisih"] += 1
-        row["kurang"] = round(row["kurang"] + float(m.get("qty") or 0), 2)
-        _jurnal(row, m)
+        row, k = rows.setdefault(b["pt"], _baris(b["pt"])), b["keadaan"]
+        if k not in ("belum_ketemu", "hilang"):
+            row["dihitung"] += 1
+        if k in row:
+            row[k] += 1
+        if k in ("hilang", "temuan") or (k == "tertahan" and abs(b["beda"]) > EPS):
+            row["selisih"] += 1
+        sisi = "lebih" if b["beda"] > 0 else "kurang"
+        row[sisi] = round(row[sisi] + abs(b["beda"]), 2)
+        if b["jurnal"]:
+            row["journal_ids"].append(b["jurnal"])
     return [rows[k] for k in sorted(rows)]
+
+
+def tindak_lanjut(session: Dict[str, Any], rec: Dict[str, Any], lanjutan: str = "") -> Dict[str, Any]:
+    """Yang tidak diselesaikan opname per roll ini, beserta kalimatnya untuk semua layar dan kertas: `belum_ketemu`, `kode` (kode
+    belum diisi), `tertahan`, `label` (perlu cetak ulang). `lanjutan` = nama opname hitung ulang yang meneruskannya."""
+    baris = baris_hasil(session, rec)
+    n = {k: sum(1 for b in baris if b["keadaan"] == k) for k in ("belum_ketemu", "kode", "tertahan")}
+    n["label"] = sum(1 for b in baris if b.get("label"))
+    putus, kirim = session.get("status") in DIPUTUS, session.get("status") == "submitted"
+    kalimat: List[str] = []
+    if putus or kirim:
+        sisa = " dan ".join(x for x in (f"{n['belum_ketemu']} roll belum ketemu" if n["belum_ketemu"] else "",
+                                        f"{n['kode']} kode belum diisi produk dan PT-nya" if n["kode"] else "") if x)
+        if sisa:
+            kalimat.append(f"{sisa}: stoknya {'tidak berubah' if putus else 'tidak berubah saat disetujui'}"
+                           + (f", dilanjutkan di opname {lanjutan}." if lanjutan else "." if putus else ", dilanjutkan di opname hitung ulang."))
+        if n["tertahan"]:
+            kalimat.append(f"{n['tertahan']} roll belum bisa disesuaikan. Sebabnya tertulis di rollnya.")
+        if n["label"]:
+            kalimat.append(f"{n['label']} label rusak atau tidak terbaca, perlu dicetak ulang.")
+    elif n["kode"]:
+        kalimat.append(f"{n['kode']} kode tidak dikenal belum diisi produk dan PT-nya. Isi supaya rollnya masuk stok.")
+    return {**n, "kalimat": " ".join(kalimat)}
+
+
+async def lanjutan(session: Dict[str, Any]) -> Dict[str, Any]:
+    """{id, name, status} opname hitung ulang yang meneruskan sesi ini; {} bila tidak ada."""
+    sid = session.get("followup_session_id")
+    return (await db[COLL].find_one({"id": sid}, {"_id": 0, "id": 1, "name": 1, "status": 1}) or {}) if sid else {}
+
+
+async def rincian_hasil(session: Dict[str, Any], rec: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Bagian hasil yang sama untuk semua layar: `per_pt`, dan untuk opname per roll `tindak_lanjut` serta `lanjutan`."""
+    out: Dict[str, Any] = {"per_pt": ringkas(session, rec)}
+    if rec:
+        terus = await lanjutan(session)
+        out.update({"lanjutan": terus or None, "tindak_lanjut": tindak_lanjut(session, rec, terus.get("name") or "")})
+    return out

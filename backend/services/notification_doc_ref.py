@@ -106,6 +106,24 @@ async def rujukan(notif_type: str, ref: str, action_id: str = "") -> Tuple[str, 
     return jenis, did
 
 
+#: Jenis di luar kamus dokumen → koleksinya.
+_KOLEKSI_LAIN = {"wms_task": "wms_tasks", "rfid_incident": "rfid_incidents"}
+
+
+def dokumen_kabar(n: Dict[str, Any]) -> Tuple[str, str]:
+    """(koleksi, id) dokumen yang dibicarakan satu notifikasi, juga notifikasi lama yang belum menyimpan rujukannya. ("", "") =
+    bukan tentang satu dokumen."""
+    from services.turn_notification_service import urai_ref
+    giliran = urai_ref(n.get("ref"))
+    if giliran:
+        return giliran[0], giliran[1]
+    jenis, did = str(n.get("doc_type") or ""), str(n.get("doc_id") or "")
+    if not (jenis and did):
+        jenis, did = _rujukan(n.get("type"), n.get("ref"), n.get("action_id"))
+    koleksi = _KOLEKSI_LAIN.get(jenis) or (kamus.JENIS.get(jenis) or {}).get("koleksi") or ""
+    return (koleksi, did) if koleksi and did else ("", "")
+
+
 async def _lengkapi_rujukan(rows: List[Dict[str, Any]]) -> None:
     """Notifikasi lama (sebelum G2-B) mendapat `doc_type`/`doc_id` saat dibaca; tidak ditulis ke basis data."""
     tugas = []

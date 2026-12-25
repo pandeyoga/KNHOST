@@ -5,7 +5,8 @@ import KNSelect from "../../components/KNSelect";
 import axios, { API } from "../../services/apiClient";
 import { apiErrorText } from "../../utils/apiError";
 import RollReconcileTable from "./RollReconcileTable";
-import UnknownRollForm from "./UnknownRollForm";
+import UnknownRollForm, { isianTemuan } from "./UnknownRollForm";
+import { kodeTakDikenal, simpanTemuan, tutupBukanRoll } from "./temuanOpname";   // G3-A
 import OpnamePerPt from "./OpnamePerPt";   // G3-A
 import { formatDateTime } from "../../utils/formatters";
 import { CetakUlangButton } from "../rfid/CetakUlangDialog";   // G1-B — centang roll lalu cetak ulang
@@ -60,14 +61,22 @@ export default function RollCountPanel({ session, canApprove, onChanged }) {
   // label rusak/hilang yang ketahuan saat menghitung: roll yang sudah dipindai (bukan yang tidak ditemukan)
   const rollOpname = [...new Map((rec?.lines || []).filter((l) => l.roll_id && !l.kinds.includes("missing"))
     .map((l) => [l.roll_id, { id: l.roll_id, roll_no: l.roll_no || l.code, product_name: l.product_name, warehouse_id: session.warehouse_id }])).values()];
-  const unknownLines = (rec?.lines || []).filter((l) => l.kinds.includes("unknown") && !l.adjustment);
+  const unknownLines = (rec?.lines || []).filter((l) => kodeTakDikenal(l) && !l.adjustment && !l.temuan?.bukan_roll);
+  const lupakan = (id) => setSpecs(({ [id]: _, ...sisa }) => sisa);
+  const simpanKode = async (ln, isi) => {
+    const qty = isi.qty === "" || isi.qty == null ? null : isi.qty;
+    if (await run(() => simpanTemuan(sid, ln.id, { product_id: isi.product_id, owner_entity_id: isi.owner_entity_id, qty }), `Kode ${ln.code} tersimpan. Rollnya dibuat saat opname disetujui.`)) lupakan(ln.id);
+  };
+  const bukanRoll = async (ln) => {
+    if (await run(async () => (await tutupBukanRoll(sid, ln)) || { data: null })) { lupakan(ln.id); setMsg(`Kode ${ln.code} ditutup sebagai salah pindai.`); }
+  };
   const recountMissing = (rollId) => run(() => axios.post(`${API}/cycle-count/sessions/${sid}/roll-missing-recount`, { roll_id: rollId }),
     "Hitung ulang tercatat — roll akan dihapus dari stok saat finalisasi disetujui.");
   const finalize = () => {
-    const new_rolls = unknownLines.map((l) => [l.id, specs[l.id] || {}]).filter(([, v]) => v.product_id && v.owner_entity_id)
-      .map(([scan_id, v]) => ({ scan_id, product_id: v.product_id, owner_entity_id: v.owner_entity_id, qty: v.qty === "" ? null : v.qty }));
+    const new_rolls = unknownLines.filter((l) => specs[l.id]).map((l) => [l.id, isianTemuan(l, specs)]).filter(([, v]) => v.product_id && v.owner_entity_id)
+      .map(([scan_id, v]) => ({ scan_id, product_id: v.product_id, owner_entity_id: v.owner_entity_id, qty: v.qty === "" || v.qty == null ? null : v.qty }));
     return run(() => axios.post(`${API}/cycle-count/sessions/${sid}/roll-finalize`, { reason, new_rolls, zero_cost_reason: zeroCost }),
-      (d) => (d.recount?.length ? d.message : "Opname per roll difinalisasi sesuai SOP — koreksi diterapkan sekali."));
+      (d) => (d.recount?.length ? d.message : `Opname per roll selesai, stoknya sudah disesuaikan. ${d.message || ""}`.trim()));
   };
 
   return (
@@ -99,10 +108,11 @@ export default function RollCountPanel({ session, canApprove, onChanged }) {
           <button className="primary-button" data-testid="roll-scan-submit" onClick={doScan}>Catat</button>
         </div>
       )}
-      {rec?.enabled && <RollReconcileTable rec={rec} open={open} onRecount={recountMissing}
+      {rec?.enabled && <RollReconcileTable rec={rec} open={open} onRecount={recountMissing} owners={owners}
         binName={(id) => (loc?.bins || []).find((b) => b.bin_id === id)?.code} />}
       {rec?.enabled && <OpnamePerPt rows={rec.per_pt} testId="roll-count-per-pt" />}
-      {open && rec?.enabled && canApprove && <UnknownRollForm lines={unknownLines} owners={owners} specs={specs} setSpecs={setSpecs} />}
+      {(open || (canApprove && session.status === "submitted")) && rec?.enabled && <UnknownRollForm lines={unknownLines} owners={owners} specs={specs} setSpecs={setSpecs}
+        onSimpan={simpanKode} onBukanRoll={bukanRoll} />}
       {open && rec?.enabled && canApprove && (
         <div className="flex flex-wrap gap-2 items-center border-t border-[#F0F1F3] pt-2">
           <input className="field flex-1 min-w-48" placeholder="Alasan finalisasi (min. 5 karakter)" value={reason} data-testid="roll-finalize-reason" onChange={(e) => setReason(e.target.value)} />

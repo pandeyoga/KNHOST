@@ -18,7 +18,6 @@ from schemas_design_gallery import (CategoryIn, CategoryPatch, ColorwayIn, Desig
 from services import design_gallery_service as gallery
 from services import design_studio_service as studio
 from services.design_studio_service import DesignConflict, DesignError
-from services.penyaji_sample import sajikan_desain
 
 router = APIRouter(prefix="/api")
 
@@ -249,9 +248,9 @@ async def round_paper(gallery_id: str, version: int, payload: RoundPaperIn, requ
 @router.get("/design-gallery/{gallery_id}/history")
 async def design_history(gallery_id: str, request: Request, kind: str = Query("")) -> Dict[str, Any]:
     """Riwayat lengkap desain (timeline internal + peristiwa modul lain), opsional saring per jenis."""
-    viewer = await _perm_view(request)
+    await _perm_view(request)
     ctx = await entity_ctx(request)
-    doc = await sajikan_desain(viewer, await _guard(gallery_id, ctx))
+    doc = await _guard(gallery_id, ctx)
     rows = sorted(doc.get("timeline") or [], key=lambda e: e.get("at") or "", reverse=True)
     if kind:
         rows = [e for e in rows if e.get("event") == kind]

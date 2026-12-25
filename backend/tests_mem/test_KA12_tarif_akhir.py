@@ -95,7 +95,7 @@ async def test_KA12_I5_patch_selalu_divalidasi(klien, kepala_admin, db, f12):
              ({"discount_factor": 2}, "Faktor komisi saat diskon besar harus angka 0–1."),
              ({"discount_threshold": "10"}, "Ambang diskon harus berupa angka, tidak boleh negatif."),
              ({"discount_mechanic": "hangus_sebagian"}, None),
-             ({"status": "dihapus"}, "Status tarif harus aktif atau nonaktif."),
+             ({"status": "dihapus"}, "Status “dihapus” tidak dikenal. Pilihannya: Aktif, Nonaktif."),
              ({"price_bands": []}, "Pita pengali harga minimal berisi satu baris."))
     for isi, pesan in salah:
         r = await klien.patch(f"/api/incentive-rates/{rid}", headers=kepala_admin, json={"data": isi})

@@ -1,5 +1,5 @@
 /** UAT 23 Okt (permintaan pemilik) — Selesaikan retur PER ROLL: outcome campuran & boleh bertahap.
- *  Tiap roll: Pengembalian Dana / Store Credit / Tukar Barang (roll kembali ke stok, qty aktual QC) · Cutloss (qty cacat
+ *  Tiap roll: Pengembalian Dana / Saldo pelanggan / Tukar Barang (roll kembali ke stok, qty aktual QC) · Cutloss (qty cacat
  *  catatan MD; potongan baik kembali ke pelanggan) · Diskon (nominal Finance) · Tolak klaim. Roll yang belum siap dibiarkan
  *  "Belum diputus" dan diputus di penyelesaian berikutnya. Nilai, pembagian dana & jurnal dihitung server
  *  (`/roll-settlement/preview` — fungsi yang sama dengan penyimpanan). */

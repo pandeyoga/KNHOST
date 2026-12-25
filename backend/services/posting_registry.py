@@ -868,9 +868,14 @@ async def _retry_return_transit_value(doc: Dict[str, Any], actor: Dict[str, Any]
     tutup = await rq2t.periode_tertutup(doc.get("entity_id", ""), rq2t.JENIS_PENDARATAN)   # RQC-T5 — PERIKSA dulu
     if tutup:
         raise RuntimeError(tutup)
-    if not await rq2.land_transit(ret, doc, (actor or {}).get("name", ""), raise_on_fail=True):
+    siapa = (actor or {}).get("name", "")
+    if not await rq2t.tuntaskan_terima(ret, doc, siapa):   # G6-C — terputus sebelum roll masuk karantina retur
+        return
+    if not await rq2.land_transit(ret, doc, siapa, raise_on_fail=True):
         raise RuntimeError("Nilai dalam perjalanan belum bisa didaratkan: roll belum tiba di gudang KN atau sedang "
-                           "dinilai pengguna lain.")
+                           "dinilai pengguna lain. Tunggu sebentar lalu coba lagi.")
+    from services.return_qc2_flow import refresh_goods_stage
+    await refresh_goods_stage(ret["id"])   # pindai yang terputus belum sempat menghitung tahap barangnya
 
 
 async def _retry_return_transit_loss(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
@@ -1339,10 +1344,14 @@ KINDS: Dict[str, Dict[str, Any]] = {
     #    `return_qc2_stock.land_transit` (idempoten per id transit). Tautan = retur asalnya. ──
     # RQC-T5 — juga baris `open` berpenanda gagal (roll diterima saat periode tertutup: nilai & jurnal ditunda); baris yang
     #    sudah dibalik (`reversed`) / hilang bukan lagi urusan pendaratan.
+    # G6-C — juga penerimaan yang terputus di tengah: `pending` ditulis sebelum stok & nilainya dikerjakan
+    #    (`return_qc2_stock.penanda_mulai`); `landed` tanpa penanda = terputus sebelum penanda itu ada.
     "return_transit_value": {
         "label": "Retur Tiba di Gudang (Persediaan Dalam Perjalanan)", "collection": "return_transit_values",
-        "failed_query": {"gl_status": "failed", "status": {"$in": ["open", "landed"]}}, "entity_field": "entity_id",
-        "number_field": "return_number",
+        "failed_query": {"gl_status": "failed", "status": {"$in": ["open", "landed"]}},
+        "terhenti": {"$or": [{"gl_status": "pending", "status": {"$in": ["open", "landed"]}},
+                             {"gl_status": {"$in": ["", None]}, "status": "landed"}]},
+        "entity_field": "entity_id", "number_field": "return_number",
         "amount_field": "amount", "status_field": "gl_status", "error_field": "gl_error",
         "failed_at_field": "gl_failed_at", "doc_type": "",
         "link": {"view": "returns", "tab": "", "focus_type": "sales_return"}, "link_id_field": "return_id",

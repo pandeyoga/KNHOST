@@ -35,7 +35,7 @@ from pymongo import ReturnDocument
 import doc_status_registry as kamus
 from db import db
 from services.atomic_claim import LOCK, tolak_kalah
-from services.doc_events import catat_kejadian, keterangan, sedang_ditulis
+from services.doc_events import catat_kejadian, catat_tenggat, keterangan, sedang_ditulis
 
 log = logging.getLogger("pintu_status")
 
@@ -80,10 +80,15 @@ def _sesudah(sebelum: Dict[str, Any], ubah: Dict[str, Any]) -> Dict[str, Any]:
     return {**sebelum, **{k: v for k, v in (ubah.get("$set") or {}).items() if "." not in k}}
 
 
-async def _catat(koleksi: str, dok: Dict[str, Any], dari: Any, ke: Any, aktor: Any, catatan: str) -> None:
+async def _catat(koleksi: str, dok: Dict[str, Any], dari: Any, ke: Any, aktor: Any, catatan: str,
+                 lama: Optional[Dict[str, Any]] = None) -> None:
+    """`lama` = isi dokumen sebelum ditulis, bila diketahui: status yang ditulis ulang sama sambil mengganti tanggal atau
+    pemegangnya (PO diubah tanpa persetujuan ulang) dicatat sebagai perubahan itu."""
     jenis = kamus.jenis_dari(koleksi, dok)
-    if jenis:
+    if jenis and str(dari or "") != str(ke or ""):
         await catat_kejadian(jenis, dok, "status", dari, ke, aktor, catatan=keterangan(aktor, catatan))
+    elif jenis and lama:
+        await catat_tenggat(koleksi, lama, dok, aktor, keterangan(aktor, catatan))
 
 
 async def tulis(koleksi: str, saring: Dict[str, Any], ubah: Dict[str, Any], *, aktor: Any = None, catatan: str = "",
@@ -105,7 +110,7 @@ async def tulis(koleksi: str, saring: Dict[str, Any], ubah: Dict[str, Any], *, a
             lama = await db[koleksi].find_one(saring, kolom)
             r = await db[koleksi].update_one(saring, ubah, **opsi)
             if lama and r.modified_count:
-                await _catat(koleksi, _sesudah(lama, ubah), lama.get(_field(koleksi)), ke, aktor, catatan)
+                await _catat(koleksi, _sesudah(lama, ubah), lama.get(_field(koleksi)), ke, aktor, catatan, lama)
             if not r.matched_count:
                 await _kalah(koleksi, asli, hanya_dari)
             return r
@@ -114,7 +119,7 @@ async def tulis(koleksi: str, saring: Dict[str, Any], ubah: Dict[str, Any], *, a
         if lama is None:
             await _kalah(koleksi, asli, hanya_dari)
             return SimpleNamespace(matched_count=0, modified_count=0, upserted_id=None)
-        await _catat(koleksi, _sesudah(lama, ubah), lama.get(_field(koleksi)), ke, aktor, catatan)
+        await _catat(koleksi, _sesudah(lama, ubah), lama.get(_field(koleksi)), ke, aktor, catatan, lama)
         return SimpleNamespace(matched_count=1, modified_count=1, upserted_id=None)
 
 
@@ -147,7 +152,7 @@ async def ganti(koleksi: str, saring: Dict[str, Any], isi: Dict[str, Any], *, ak
         if lama is None:
             return SimpleNamespace(matched_count=0, modified_count=0, upserted_id=None)
         if f and f in isi:
-            await _catat(koleksi, isi, lama.get(f), isi[f], aktor, catatan)
+            await _catat(koleksi, isi, lama.get(f), isi[f], aktor, catatan, lama)
         return SimpleNamespace(matched_count=1, modified_count=1, upserted_id=None)
 
 

@@ -22,6 +22,7 @@ from services.tax_config_service import potret_dokumen
 from services import kota as _kota
 from services import alokasi_pesanan as ap   # G1-D — pencadangan pesanan lewat satu pintu berkonteks
 from services import pesanan_ganti_kota as ganti_kota   # G1-D — jadi ambil sendiri: roll kota lain dilepas
+from services.doc_events import catat_tenggat
 from services.customer_identity import alamat_aktif, berpenerima, kekurangan_alamat
 from services.kunci_pesanan import kunci_pesanan
 from services.roll_service import (allocations_from_reserved_rolls, pending_cuts, record_reservation_movements,
@@ -677,6 +678,7 @@ async def _terapkan(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], 
         finally:
             await saga.release("sales_orders", order_id)
         raise
+    await catat_tenggat("sales_orders", order, {**order, **patch}, actor, note)
     if dropped_sp:
         await so_approvals.cancel_price_docs(db, dropped_sp, f"Baris dihapus saat pesanan diubah: {note}",
                                              actor.get("name", ""))
