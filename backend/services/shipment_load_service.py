@@ -10,8 +10,8 @@ dan gate per dokumen bergantung padanya — tidak diubah). Muatan = gabungan dok
 * **kunci** `(entity_id, shipment_no → batch_id → id)` — sama dengan kelompok SJ di rancangan kartu pihak §6;
 * **kepala** = dokumen terawal (`created_at`, lalu `id`) — dipakai sebagai `source_id` cetak & tanda tangan elektronik,
   sehingga SJ ke-1 yang sudah ditandatangani tidak berubah saat SJ ke-2 terbit (dulu SJ terikat SO: gap G4);
-* **"Pengiriman ke-n"** = urutan kepala semua nomor SJ pesanan itu menurut waktu terbit (semua nomor ikut dihitung,
-  supaya nomor urut yang sudah tercetak tidak bergeser);
+* **"Pengiriman ke-n"** = urutan nomor SJ pesanan itu menurut waktu terbit. Nomor urut SJ yang dibatalkan dipakai SJ
+  berikutnya, dan nomor urut yang sudah tercetak tidak pernah bergeser (`urutan`);
 * **status muatan** = tahap paling belakang di antara dokumennya (belum diangkut < disiapkan < dimuat < di jalan <
   diterima); gagal kirim menang.
 
@@ -172,13 +172,24 @@ async def _order_docs(order_id: str, projection: Optional[Dict[str, int]] = None
         [("created_at", 1), ("id", 1)]).to_list(2000)
 
 
+def urutan(groups: Iterable[Sequence[Dict[str, Any]]]) -> Dict[Tuple[str, str], int]:
+    """{kunci muatan: ke-n}. Tiap SJ memakai angka terkecil yang tidak sedang dipakai SJ lain yang masih berlaku saat ia
+    terbit: pengganti SJ batal meneruskan angkanya, sedangkan SJ yang sudah terbit tidak berganti angka."""
+    pakai: List[Tuple[int, str]] = []        # (angka, dibatalkan pada; "~" = masih berlaku)
+    out: Dict[Tuple[str, str], int] = {}
+    for h in sorted((head_of(g) for g in groups), key=_order):
+        berlaku = {n for n, sampai in pakai if sampai > str(h.get("created_at") or "")}
+        n = next(i for i in range(1, len(berlaku) + 2) if i not in berlaku)
+        out[load_key(h)] = n
+        pakai.append((n, str((h.get("batal") or {}).get("pada") or "") if h.get("status") in INACTIVE else "~"))
+    return out
+
+
 async def seq_of(doc: Dict[str, Any]) -> int:
-    """Urutan "Pengiriman ke-n" muatan dokumen ini di antara semua nomor SJ pesanannya."""
+    """Urutan "Pengiriman ke-n" muatan dokumen ini di antara nomor SJ pesanannya (`urutan`)."""
     rows = await _order_docs(doc.get("order_id", ""), {"_id": 0, "id": 1, "entity_id": 1, "shipment_no": 1,
-                                                       "batch_id": 1, "created_at": 1})
-    heads = sorted((head_of(g) for g in group_docs(rows)), key=_order)
-    key = load_key(doc)
-    return next((i for i, h in enumerate(heads, 1) if load_key(h) == key), len(heads) or 1)
+                                                       "batch_id": 1, "created_at": 1, "status": 1, "batal.pada": 1})
+    return urutan(group_docs(rows)).get(load_key(doc), 1)
 
 
 async def lg_info(logistics_ids: Iterable[str]) -> Dict[str, Dict[str, Any]]:
@@ -205,7 +216,8 @@ async def lg_info(logistics_ids: Iterable[str]) -> Dict[str, Dict[str, Any]]:
 async def loads_for_order(order_id: str) -> List[Dict[str, Any]]:
     """Semua muatan satu pesanan, urut "Pengiriman ke-1 … ke-n", berikut pengangkutnya bila sudah ada."""
     groups = sorted(group_docs(await _order_docs(order_id)), key=lambda g: _order(head_of(g)))
-    out = [summarize(g, seq=i) for i, g in enumerate(groups, 1)]
+    ke = urutan(groups)
+    out = [summarize(g, seq=ke[load_key(g[0])]) for g in groups]
     lgs = await lg_info(x["logistics_id"] for x in out)
     for x in out:
         lg = lgs.get(x["logistics_id"])

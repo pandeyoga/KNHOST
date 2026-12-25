@@ -122,7 +122,7 @@ export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenO
             </div>
           ))}
         </div>
-        {d.status === "failed" && <div className="notice-bar danger !my-2 !py-1.5" data-testid="logistics-fail-reason"><AlertTriangle size={13} /><span className="text-fs-12"><b>Gagal kirim:</b> {d.fail_reason}</span></div>}
+        {d.status === "failed" && <div className="notice-bar danger !my-2 !py-1.5" data-testid="logistics-fail-reason"><AlertTriangle size={13} /><span className="text-fs-12"><b>Gagal kirim:</b> {d.fail_reason}{d.digantikan ? `. Dikirim ulang dengan ${d.digantikan.perjalanan} (${d.digantikan.number}).` : ""}</span></div>}
         {err && <div className="notice-bar danger !my-2 !py-1.5" data-testid="logistics-detail-error"><span className="text-fs-12">{err}</span></div>}
         {msg && <div className="notice-bar success !my-2 !py-1.5" data-testid="logistics-detail-msg"><span className="text-fs-12">{msg}</span></div>}
 
@@ -151,7 +151,7 @@ export default function DeliveryDetailModal({ id, canManage, canUpdate, canOpenO
             )}
             {d.status === "delivered" && <button data-testid="logistics-act-completed" className="primary-button !py-1.5" disabled={!!busy} onClick={() => goConfirmed("completed")}><CheckCircle2 size={13} /> Selesaikan</button>}
             {active && <button data-testid="logistics-act-failed" className="secondary-button !py-1.5 text-[#C0341D]" disabled={!!busy} onClick={fail}><AlertTriangle size={13} /> Gagal kirim</button>}
-            {d.status === "failed" && canManage && <button data-testid="logistics-act-prepared" className="secondary-button !py-1.5" disabled={!!busy} onClick={() => go("prepared")}><RotateCcw size={13} /> Jadwalkan ulang</button>}
+            {d.status === "failed" && canManage && !d.digantikan && <button data-testid="logistics-act-prepared" className="secondary-button !py-1.5" disabled={!!busy} onClick={() => go("prepared")}><RotateCcw size={13} /> Jadwalkan ulang</button>}
           </div>
         )}
 

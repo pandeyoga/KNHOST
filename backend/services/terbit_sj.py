@@ -30,7 +30,7 @@ BERJALAN = ("pending", "failed")
 
 # ── isi satu kiriman untuk surat jalannya ───────────────────────────────────────────────────────────────────────────
 async def kiriman_tugas(task: Dict[str, Any]) -> Dict[str, Any]:
-    """Potret kiriman untuk surat jalan tugas ini: alamat, cara, id kiriman, dan surat jalan batal yang digantikannya."""
+    """Potret kiriman untuk surat jalan tugas ini: alamat, cara, dan id kiriman."""
     from services.alamat_cetak import potret_alamat, potret_kiriman
     order = await db.sales_orders.find_one({"id": task.get("order_id") or "__none__"}, {"_id": 0})
     r = rk.satu(order, task.get("rencana_id") or "") if order else None
@@ -39,10 +39,15 @@ async def kiriman_tugas(task: Dict[str, Any]) -> Dict[str, Any]:
                 "fulfillment_method": (order or {}).get("fulfillment_method") or "kirim"}
     pelanggan = await db.customers.find_one({"id": order.get("customer_id")}, {"_id": 0, "addresses": 1, "pic_name": 1, "phone": 1,
                                                                                "contacts": 1})
-    lama = await db.shipments.find_one({"task_id": task["id"], "status": "cancelled"}, {"_id": 0, "id": 1, "shipment_no": 1},
-                                       sort=[("batal.pada", -1)])
     return {"ship_to": potret_alamat(r["alamat"], pelanggan), "rencana_id": r["id"], "fulfillment_method": r["cara"],
-            "rencana_tanggal": r["tanggal"], **({"menggantikan": lama} if lama else {})}
+            "rencana_tanggal": r["tanggal"]}
+
+
+async def digantikan_oleh(task_id: str, rolls: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Surat jalan batal terakhir yang rollnya dibawa surat jalan baru ini; {} bila rollnya memang roll lain."""
+    lama = await db.shipments.find_one({"task_id": task_id, "status": "cancelled", "rolls.roll_id": {"$in": [x["roll_id"] for x in rolls or []]}},
+                                       {"_id": 0, "id": 1, "shipment_no": 1}, sort=[("batal.pada", -1)])
+    return {"menggantikan": lama} if lama else {}
 
 
 # ── membagi roll ke armada ──────────────────────────────────────────────────────────────────────────────────────────

@@ -438,7 +438,7 @@ def _compact(d: Dict[str, Any]) -> Dict[str, Any]:
             "status_label", "eta", "is_late", "shipment_nos", "courier_name", "tracking_no", "vehicle_plate",
             "driver_name", "driver_user_id", "pickup_date", "last_position", "photo_counts", "created_at",
             "delivered_at", "completed_at", "fail_reason", "shipping_cost", "loaded_at", "departed_at", "pod", "qc_status",
-            "order_ids", "is_multi_order")
+            "order_ids", "is_multi_order", "digantikan")
     return {k: d.get(k) for k in keys}
 
 
@@ -468,7 +468,7 @@ async def dashboard(scope: Dict[str, Any], shipment_scope: Dict[str, Any], entit
             "eta_today": sum(1 for r in active if r.get("eta") == today),
             "late": sm["late"],
             "delivered_today": await db[COLL].count_documents({**scope, "delivered_at": {"$gte": day_start_utc}}),
-            "failed_open": sm["counts"].get("failed", 0),
+            "failed_open": await db[COLL].count_documents({"$and": [scope or {}, {"status": "failed", "digantikan": None}]}),
         },
         "active": active,
         "unassigned": unassigned[:12],
@@ -545,6 +545,8 @@ async def update_delivery(delivery_id: str, patch: Dict[str, Any], actor_name: s
     doc = await _get(delivery_id)
     if doc.get("status") in ("delivered", "completed"):
         raise ValueError("Pengiriman yang sudah terkirim tidak bisa diubah datanya.")
+    if doc.get("digantikan"):
+        raise ValueError(f"Barangnya sudah dikirim ulang dengan {doc['digantikan']['number']}, jadi catatan ini tidak bisa diubah.")
     if (doc.get("mode") == "self_pickup") != ((patch.get("mode") or doc.get("mode")) == "self_pickup"):
         raise ValueError("Ganti dikirim atau diambil sendiri lewat papan Rencana kirim: isi alasannya, sales ikut diberi tahu.")
     if doc.get("perjalanan_id") and any(patch.get(k) is not None and str(patch[k]).strip() != str(doc.get(k) or "") for k in (
@@ -661,6 +663,8 @@ async def transition(delivery_id: str, payload: Dict[str, Any], actor_name: str)
     cur, to = doc.get("status"), (payload.get("to") or "").strip()
     is_pickup = doc.get("mode") == "self_pickup"
     allowed = PICKUP_TRANSITIONS if is_pickup else TRANSITIONS
+    if doc.get("digantikan"):   # G4-A — barangnya sudah dibawa truk lain; catatan truk ini tetap gagal kirim
+        raise ValueError(f"Barangnya sudah dikirim ulang dengan {doc['digantikan']['number']}. Lanjutkan dari pengiriman itu.")
     if to not in allowed.get(cur, set()):
         if is_pickup and cur == "prepared":
             raise ValueError("Pengiriman ambil sendiri hanya bisa diselesaikan lewat SERAH TERIMA (kode pickup + identitas pengambil).")
@@ -716,7 +720,7 @@ async def transition(delivery_id: str, payload: Dict[str, Any], actor_name: str)
         upd["fail_reason"] = ""
         note = note or "Dijadwalkan ulang setelah gagal kirim"
     # FIX-3b (STM-OUT-6) — CAS status asal: dua transisi bersamaan (diterima ↔ gagal) tidak saling menimpa.
-    res = await pintu_status.tulis(COLL, {"id": delivery_id, "status": cur}, {
+    res = await pintu_status.tulis(COLL, {"id": delivery_id, "status": cur, "digantikan": None}, {
         "$set": upd, "$push": {"timeline": _event("status", actor_name, note, from_status=cur, to_status=to)}})
     if not res.modified_count:
         raise ValueError("Status pengiriman baru saja berubah oleh pengguna lain — muat ulang layar.")
@@ -768,7 +772,7 @@ async def pickup_handover(delivery_id: str, payload: Dict[str, Any], actor_name:
         await db[COLL].update_one({"id": delivery_id}, {
             "$inc": {"pickup_attempts": 1}, "$set": {"updated_at": now_iso()},
             "$push": {"timeline": _event("pickup_code_rejected", actor_name, f"Kode salah oleh pengambil '{picker or '-'}'")}})
-        raise ValueError("KODE PICKUP SALAH — barang tidak boleh diserahkan. Minta pelanggan menunjukkan kode dari sales/konfirmasi pesanan.")
+        raise ValueError("Kodenya tidak cocok, jadi barang belum boleh diserahkan. Minta pelanggan menunjukkan kode dari sales.")
     if len(picker) < 2:
         raise ValueError("Nama pengambil wajib diisi.")
     pod = {"receiver_name": picker, "id_no": id_no, "received_at": now_iso(), "note": (payload.get("note") or "").strip(),

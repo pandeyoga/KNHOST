@@ -30,7 +30,7 @@ export default function PilihAlamatKirim({ customer, value = "", onChange, onCus
 
   if (!customer) return null;
   return (
-    <div className="grid gap-1.5" data-testid={testId}>
+    <div className="grid grid-cols-1 gap-1.5" data-testid={testId}>
       {aktif.length === 0 && <p className="text-fs-13 text-kn-text" data-testid={`${testId}-kosong`}>{customer.name || "Pelanggan ini"} belum punya alamat kirim.{bolehNanti ? " Bisa ditambah nanti, sebelum dikirim." : ""}</p>}
       {(aktif.length > 1 || (aktif.length === 1 && !terpilih)) && (
         <KNSelect data-testid={selectTestId || `${testId}-pilih`} aria-label="Alamat kirim" className="field"

@@ -24,7 +24,7 @@ export default function KurirOngkir({ kurir, ongkir, onKurir, onOngkir, ekspedis
   const k = { ...KURIR_KOSONG, ...kurir };
   const pilih = ekspedisi.find((e) => e.id === k.ekspedisi_id);
   return (
-    <div className="grid gap-2 sm:grid-cols-2" data-testid={testId}>
+    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" data-testid={testId}>
       <label className="block">
         <span className="field-label">Kurir</span>
         <KNSelect className="field" data-testid={`${testId}-jenis`} disabled={disabled} value={k.jenis} options={KURIR}
