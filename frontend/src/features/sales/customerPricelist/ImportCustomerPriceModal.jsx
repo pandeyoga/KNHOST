@@ -51,20 +51,20 @@ export default function ImportCustomerPriceModal({ customer, entityId, onClose, 
     <div className="fixed inset-0 z-[130] flex items-center justify-center bg-black/40 p-4"
       data-testid="cpl-import-modal">
       <div className="flex max-h-[88vh] w-full max-w-xl flex-col rounded-xl bg-white shadow-xl">
-        <div className="flex items-center gap-2 border-b border-[#EFF0F2] px-4 py-3">
-          <Upload size={16} className="text-[#0058CC]" />
-          <h3 className="truncate text-[14px] font-bold">Impor Harga · {customer.name}</h3>
+        <div className="flex items-center gap-2 border-b border-kn-divider px-4 py-3">
+          <Upload size={16} className="text-kn-action" />
+          <h3 className="truncate text-fs-14 font-bold">Impor Harga · {customer.name}</h3>
           <button data-testid="cpl-import-close" className="icon-button ml-auto" onClick={onClose}
             aria-label="Tutup"><X size={15} /></button>
         </div>
 
-        <div className="space-y-3 overflow-auto p-4 text-[12px]">
-          <div className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] px-3 py-2">
-            <p className="font-semibold text-[#1C1C1E]">
+        <div className="space-y-3 overflow-auto p-4 text-fs-12">
+          <div className="rounded-md border border-kn-divider bg-kn-neutral-soft px-3 py-2">
+            <p className="font-semibold text-kn-text">
               Format kolom (pemisah <b>;</b> atau <b>,</b>)
             </p>
-            <code className="mt-1 block break-all text-[11px] text-[#0058CC]">{TEMPLATE}</code>
-            <p className="mt-1 text-[11px] text-[#6B6B73]">
+            <code className="mt-1 block break-all text-fs-12 text-kn-action">{TEMPLATE}</code>
+            <p className="mt-1 text-fs-12 text-kn-text-2">
               Angka boleh gaya Indonesia (<b>126.540</b>) maupun desimal titik
               (<b>126540.00</b>) dan koma (<b>126.540,50</b>). Tanggal ditulis <b>31/12/2026</b> atau{" "}
               <b>2026-12-31</b>. Isi yang tidak jelas ditolak per baris, bukan ditebak.
@@ -77,33 +77,33 @@ export default function ImportCustomerPriceModal({ customer, entityId, onClose, 
             <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden"
               data-testid="cpl-import-file"
               onChange={(e) => { pickFile(e.target.files?.[0]); e.target.value = ""; }} />
-            <button className="btn-secondary inline-flex items-center gap-1 px-3 py-1.5 text-[12px]"
+            <button className="btn-secondary inline-flex items-center gap-1 px-3 py-1.5 text-fs-12"
               onClick={() => fileRef.current?.click()} data-testid="cpl-import-pick">
               <FileUp size={13} /> Pilih berkas CSV
             </button>
-            {fileName && <span className="text-[11px] text-[#6B6B73]">{fileName}</span>}
+            {fileName && <span className="text-fs-12 text-kn-text-2">{fileName}</span>}
           </div>
 
           <div>
-            <label className="mb-1 block text-[11px] font-semibold text-[#6B6B73]">
+            <label className="mb-1 block text-fs-12 font-semibold text-kn-text-2">
               Atau tempelkan isi CSV
             </label>
             <textarea data-testid="cpl-import-text" value={text}
               onChange={(e) => setText(e.target.value)}
-              className="field min-h-[120px] w-full font-mono text-[11.5px]"
+              className="field min-h-[120px] w-full font-mono text-fs-12"
               placeholder={`${TEMPLATE}\nBTK-001;Batik Mega Mendung;126.540;;;kontrak 2026`} />
           </div>
 
           {err && (
             <div data-testid="cpl-import-error"
-              className="rounded-md border border-[#F5C6C6] bg-[#FDEDE7] px-3 py-2 text-[11.5px] text-[#C0392B]">
+              className="rounded-md bg-kn-danger-soft px-3 py-2 text-fs-12 text-kn-danger-text">
               {err}
             </div>
           )}
 
           {result && (
             <div data-testid="cpl-import-result"
-              className="rounded-md border border-[#BDE5CC] bg-[#E6F6EC] px-3 py-2 text-[11.5px] text-[#1B6E3C]">
+              className="rounded-md bg-kn-success-soft px-3 py-2 text-fs-12 text-kn-success-text">
               <p className="flex items-center gap-1.5 font-bold">
                 <CheckCircle2 size={13} />
                 {result.applied} harga langsung berlaku
@@ -113,7 +113,7 @@ export default function ImportCustomerPriceModal({ customer, entityId, onClose, 
                 {" "}dari {result.total_rows} baris
               </p>
               {(result.errors || []).length > 0 && (
-                <ul className="mt-1 max-h-[140px] list-disc space-y-0.5 overflow-auto pl-5 text-[#8C4A00]">
+                <ul className="mt-1 max-h-[140px] list-disc space-y-0.5 overflow-auto pl-5 text-kn-warning-text">
                   {result.errors.map((e, i) => <li key={i}>{e}</li>)}
                 </ul>
               )}
@@ -121,12 +121,12 @@ export default function ImportCustomerPriceModal({ customer, entityId, onClose, 
           )}
         </div>
 
-        <div className="flex justify-end gap-2 border-t border-[#EFF0F2] px-4 py-3">
-          <button className="btn-secondary px-4 py-1.5 text-[12px]" onClick={onClose}>
+        <div className="flex justify-end gap-2 border-t border-kn-divider px-4 py-3">
+          <button className="btn-secondary px-4 py-1.5 text-fs-12" onClick={onClose}>
             {result ? "Tutup" : "Batal"}
           </button>
           <button data-testid="cpl-import-submit" onClick={submit} disabled={busy}
-            className="btn-primary inline-flex items-center gap-1 px-4 py-1.5 text-[12px] disabled:opacity-50">
+            className="btn-primary inline-flex items-center gap-1 px-4 py-1.5 text-fs-12 disabled:opacity-50">
             <Upload size={14} /> {busy ? "Mengimpor…" : "Impor Sekarang"}
           </button>
         </div>

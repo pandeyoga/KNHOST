@@ -11,21 +11,24 @@ export const angka = (memuat, nilai) => (memuat
   ? <span role="status" aria-label="Memuat angka" className="inline-block h-6 w-24 max-w-full animate-pulse rounded bg-kn-neutral-soft" />
   : nilai);
 
-/** Kotak berjudul. `buka` = { label, onClick, testId } → tombol teks di kanan judul; `kanan` = isi lain (mis. pilihan bulan). */
-export function Kotak({ judul, bantuan, jumlah, buka, kanan, testId, className = "", children }) {
+/** Kotak berjudul. `buka` = { label, onClick, testId } → tombol teks di kanan judul; `kanan` = isi lain (mis. pilihan bulan).
+ *  `ikon` = ikon lucide di kiri judul; `tepi` = isi menempel tepi (daftar baris, tabel); `kelasIsi` = susunan isi.
+ *  Tanpa `judul` dan `kanan`, kotak tampil tanpa kepala. */
+export function Kotak({ judul, ikon: Ikon = null, bantuan, jumlah, buka, kanan, tepi = false, kelasIsi = "", testId, className = "", children, ...sisa }) {
   return (
-    <section data-testid={testId} className={`section-card min-w-0 ${className}`}>
+    <section data-testid={testId} className={`section-card min-w-0 ${className}`.trim()} {...sisa}>
       {/* Di HP judul panjang memakai baris sendiri dan tombolnya turun, supaya jumlah dan tombol tidak saling menimpa. */}
-      <div className="section-head max-sm:flex-wrap max-sm:!gap-y-1">
+      {(judul || kanan || buka) && <div className="section-head max-sm:flex-wrap max-sm:!gap-y-1">
         <h2 className="flex min-w-0 items-center gap-1.5 max-sm:flex-[1_1_180px]">
+          {Ikon && <Ikon size={15} className="shrink-0 text-kn-action" aria-hidden="true" />}
           <span className="min-w-0">{judul}</span>
           {jumlah !== undefined && <span className="shrink-0 font-normal tabular-nums text-kn-text-2">({jumlah})</span>}
           {bantuan && <HelpTip text={bantuan} label={`Tentang ${typeof judul === "string" ? judul : "kotak ini"}`} />}
         </h2>
         {buka && <Button jenis="teks" kecil testId={buka.testId} onClick={buka.onClick}>{buka.label}</Button>}
         {kanan || null}
-      </div>
-      <div className="section-body">{children}</div>
+      </div>}
+      <div className={[tepi ? "" : "section-body", kelasIsi].filter(Boolean).join(" ") || undefined}>{children}</div>
     </section>
   );
 }

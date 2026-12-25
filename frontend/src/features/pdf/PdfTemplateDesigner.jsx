@@ -323,24 +323,24 @@ export default function PdfTemplateDesigner({ currentUser, selectedEntity, entit
             {!hasSample && <span data-testid="pdf-download-reason">Unduh PDF: belum ada dokumen contoh untuk PT ini.</span>}
           </p>
         )}
-        <p className="px-4 pb-1 text-[11px] text-[#6B6B73]" data-testid="pdf-save-scope-hint">
+        <p className="px-4 pb-1 text-fs-12 text-kn-text-2" data-testid="pdf-save-scope-hint">
           <b>Simpan Template</b> = tata letak, tabel, field &amp; tanda tangan jenis dokumen ini · <b>Simpan Logo &amp; Gambar</b> (tab Kop Surat) = logo, gambar kop &amp; cap PT untuk semua dokumen. Nama, alamat, NPWP &amp; kontak diambil dari Profil PT.
         </p>
-        <div className="px-4 pb-3 flex flex-wrap items-center gap-2 text-[11.5px]" data-testid="pdf-layer-info">
+        <div className="px-4 pb-3 flex flex-wrap items-center gap-2 text-fs-12" data-testid="pdf-layer-info">
           <Layers size={13} className="text-kn-action" />
           {ptScope ? (
             <span className="text-kn-text" data-testid="pdf-layer-info-pt">Aturan khusus <b>{ptName}</b>: hanya naskah, tempat &amp; tanggal, tanda tangan, dan tanda air. Bagian lain diatur untuk semua PT{overrideText ? <> · khusus PT ini: {overrideText}</> : " · saat ini mengikuti aturan semua PT"}.</span>
           ) : isDefault ? (
-            <span className="text-[#3C3C43]">Gaya & kop di sini dipakai <b>SEMUA</b> dokumen. Pilih jenis dokumen untuk menimpanya (mis. kolom tanda tangan Surat Jalan berbeda dari Faktur).</span>
+            <span className="text-kn-neutral">Gaya & kop di sini dipakai <b>SEMUA</b> dokumen. Pilih jenis dokumen untuk menimpanya (mis. kolom tanda tangan Surat Jalan berbeda dari Faktur).</span>
           ) : (
-            <span className="text-[#3C3C43]">Hanya <b>perbedaan</b> dari bawaan yang disimpan untuk jenis ini{overrideText ? <>: {overrideText}</> : " — saat ini mengikuti bawaan sepenuhnya"}.</span>
+            <span className="text-kn-neutral">Hanya <b>perbedaan</b> dari bawaan yang disimpan untuk jenis ini{overrideText ? <>: {overrideText}</> : " — saat ini mengikuti bawaan sepenuhnya"}.</span>
           )}
-          {meta?.customized && <span className="ml-auto rounded-full bg-[#EAF2FF] px-2 py-0.5 text-[10.5px] font-semibold text-[#0058CC]" data-testid="pdf-meta-version">v{meta.version} · {formatDateTime(meta.updated_at)} · {meta.updated_by}</span>}
+          {meta?.customized && <span className="ml-auto rounded-full bg-kn-action-soft px-2 py-0.5 text-fs-12 font-semibold text-kn-action" data-testid="pdf-meta-version">v{meta.version} · {formatDateTime(meta.updated_at)} · {meta.updated_by}</span>}
         </div>
         {(msg || err) && (
           <div className="px-4 pb-3">
-            {msg && <div className="notice-bar success !py-1.5" data-testid="pdf-msg"><span className="text-[11.5px]">{msg}</span></div>}
-            {err && <div className="notice-bar danger !py-1.5" data-testid="pdf-err"><span className="text-[11.5px]">{err}</span></div>}
+            {msg && <div className="notice-bar success !py-1.5" data-testid="pdf-msg"><span className="text-fs-12">{msg}</span></div>}
+            {err && <div className="notice-bar danger !py-1.5" data-testid="pdf-err"><span className="text-fs-12">{err}</span></div>}
           </div>
         )}
       </section>
@@ -362,16 +362,16 @@ export default function PdfTemplateDesigner({ currentUser, selectedEntity, entit
             onOpenProfile={canOpenProfile ? openProfile : null}
           />
         ) : (
-          <section className="section-card"><div className="section-body text-[12px] text-[#9A9BA3] py-6">Memuat konfigurasi…</div></section>
+          <section className="section-card"><div className="section-body text-fs-12 text-kn-text-2 py-6">Memuat konfigurasi…</div></section>
         )}
 
         {/* Preview pane */}
         <section className="section-card" data-testid="pdf-preview-pane">
           <div className="section-head flex items-center justify-between">
-            <h2 className="text-[13px] font-bold flex items-center gap-2">
-              Pratinjau{isDefault && <span className="text-[10.5px] font-normal text-[#9A9BA3]">(contoh: {docTypes.find((d) => d.doc_type === previewDocType)?.label || previewDocType})</span>}
-              {sample?.number && <span className="rounded-full bg-[#EAF2FF] px-2 py-0.5 text-[10.5px] font-semibold text-[#0058CC]">{sample.number}</span>}
-              {previewLoading && <Loader2 size={13} className="animate-spin text-[#0058CC]" />}
+            <h2 className="text-fs-13 font-bold flex items-center gap-2">
+              Pratinjau{isDefault && <span className="text-fs-12 font-normal text-kn-text-2">(contoh: {docTypes.find((d) => d.doc_type === previewDocType)?.label || previewDocType})</span>}
+              {sample?.number && <span className="rounded-full bg-kn-action-soft px-2 py-0.5 text-fs-12 font-semibold text-kn-action">{sample.number}</span>}
+              {previewLoading && <Loader2 size={13} className="animate-spin text-kn-action" />}
             </h2>
             <button className="btn-secondary flex items-center gap-1.5 !py-1" onClick={() => setPreviewNonce((n) => n + 1)}
               disabled={!hasSample} data-testid="pdf-preview-refresh">
@@ -380,20 +380,20 @@ export default function PdfTemplateDesigner({ currentUser, selectedEntity, entit
           </div>
           <div className="section-body">
             {!hasSample ? (
-              <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-[#D6D7DC] bg-[#FAFBFC] py-16 text-center">
-                <FileWarning size={26} className="text-[#C4C5CC]" />
-                <p className="text-[12.5px] font-semibold text-[#6B6B73]">Belum ada data {sample?.label || "dokumen"} untuk entitas ini</p>
-                <p className="text-[11.5px] text-[#9A9BA3] max-w-[320px]">Buat dokumen dulu, atau pilih entitas/jenis dokumen lain untuk melihat pratinjau.</p>
+              <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-kn-divider bg-kn-neutral-soft py-16 text-center">
+                <FileWarning size={26} className="text-kn-text-2" />
+                <p className="text-fs-13 font-semibold text-kn-text-2">Belum ada data {sample?.label || "dokumen"} untuk entitas ini</p>
+                <p className="text-fs-12 text-kn-text-2 max-w-[320px]">Buat dokumen dulu, atau pilih entitas/jenis dokumen lain untuk melihat pratinjau.</p>
               </div>
             ) : previewError ? (
-              <div className="notice-bar danger" data-testid="pdf-preview-error"><span className="text-[12px]">{previewError}</span></div>
+              <div className="notice-bar danger" data-testid="pdf-preview-error"><span className="text-fs-12">{previewError}</span></div>
             ) : (
               <iframe
                 title="Pratinjau PDF"
                 srcDoc={previewHtml}
                 data-testid="pdf-preview-frame"
                 sandbox="allow-same-origin"
-                className="w-full rounded-lg border border-[#E5E6EB] bg-white"
+                className="w-full rounded-lg border border-kn-divider bg-white"
                 style={{ height: "78vh" }}
               />
             )}

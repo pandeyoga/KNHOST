@@ -41,7 +41,7 @@ export default function CustomerMergeSection({ customer, onDone, onError }) {
       <div className="section-body space-y-2">
         <PelangganSelect testId="customer-merge-source" value={src} label="Pilih pelanggan duplikat…" onSelect={pick} />
         {preview && (
-          <div className="text-[12px]" data-testid="customer-merge-preview">
+          <div className="text-fs-12" data-testid="customer-merge-preview">
             <b>{preview.total}</b> dokumen akan dipindah
             {Object.entries(preview.references || {}).map(([k, v]) => <span key={k} className="pill pill-muted ml-1">{k}: {v}</span>)}
             {Object.keys(preview.titipan || {}).length > 0 && (

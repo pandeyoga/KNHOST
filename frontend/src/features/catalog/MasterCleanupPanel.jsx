@@ -67,9 +67,9 @@ export default function MasterCleanupPanel({ canExport = false, canUpdate = fals
   };
 
   return (
-    <section data-testid="master-cleanup-panel" className="section-card space-y-3 p-3 text-[12px]">
-      <h3 className="text-[13px] font-bold">Perbaikan master produk (lembar kerja)</h3>
-      <p className="text-[#6B6B73]">
+    <section data-testid="master-cleanup-panel" className="section-card space-y-3 p-3 text-fs-12">
+      <h3 className="text-fs-13 font-bold">Perbaikan master produk (lembar kerja)</h3>
+      <p className="text-kn-text-2">
         1) Unduh lembar · 2) isi kolom kuning <b>tindakan</b> (PERTAHANKAN, GANTI_NAMA, GANTI_KODE, GABUNG_KE, NONAKTIFKAN) ·
         3) unggah untuk pratinjau (belum mengubah data) · 4) Terapkan sebagai satu batch yang bisa dibatalkan.
         SKU lama <b>tidak pernah diubah</b>: kode salah → produk baru berkode benar, kode lama ditandai “digantikan oleh”.
@@ -87,15 +87,15 @@ export default function MasterCleanupPanel({ canExport = false, canUpdate = fals
             <input type="file" accept=".xlsx,.csv" className="sr-only" data-testid="mc-file"
               onChange={(e) => { setFile(e.target.files?.[0] || null); setPv(null); }} />
           </label>
-          <span data-testid="mc-file-name" className="max-w-[240px] truncate text-[#6B6B73]">{file ? file.name : "Belum ada berkas"}</span>
+          <span data-testid="mc-file-name" className="max-w-[240px] truncate text-kn-text-2">{file ? file.name : "Belum ada berkas"}</span>
           <button data-testid="mc-preview-btn" className="primary-button !py-1.5" disabled={!file || !!busy} onClick={preview}>
             {busy === "preview" ? <Loader2 size={13} className="animate-spin" /> : <FileUp size={13} />} Unggah & pratinjau
           </button>
         </>}
-        {!canExport && !canUpdate && <span data-testid="mc-no-access" className="text-[#8E8E93]">Butuh izin ekspor/ubah produk.</span>}
+        {!canExport && !canUpdate && <span data-testid="mc-no-access" className="text-kn-text-2">Butuh izin ekspor/ubah produk.</span>}
       </div>
       {error && <ErrorNotice message={error} onDismiss={() => setError("")} testId="mc-error" />}
-      {notice && <div data-testid="mc-notice" role="status" className="rounded-lg bg-[#EAF7EE] px-2 py-1.5 text-[#0A7A3B]">{notice}</div>}
+      {notice && <div data-testid="mc-notice" role="status" className="rounded-lg bg-kn-success-soft px-2 py-1.5 text-kn-success-text">{notice}</div>}
       {pv && (
         <div data-testid="mc-preview" className="space-y-2">
           <MasterCleanupPreview pv={pv} />
@@ -108,19 +108,19 @@ export default function MasterCleanupPanel({ canExport = false, canUpdate = fals
               </button>
             </div>
           )}
-          {!pv.can_apply && <p data-testid="mc-cannot-apply" className="text-[#8C4A00]">{pv.summary.errors ? `Perbaiki ${pv.summary.errors} galat di lembar lalu unggah ulang.` : "Tidak ada perubahan untuk diterapkan."}</p>}
+          {!pv.can_apply && <p data-testid="mc-cannot-apply" className="text-kn-warning-text">{pv.summary.errors ? `Perbaiki ${pv.summary.errors} galat di lembar lalu unggah ulang.` : "Tidak ada perubahan untuk diterapkan."}</p>}
         </div>
       )}
       {canUpdate && batches.length > 0 && (
         <div data-testid="mc-batches" className="space-y-1">
           <h4 className="font-semibold">Riwayat batch perbaikan</h4>
           {batches.map((b) => (
-            <div key={b.id} data-testid={`mc-batch-${b.id}`} className="flex flex-wrap items-center gap-2 border-t border-[#F0F0F3] pt-1">
+            <div key={b.id} data-testid={`mc-batch-${b.id}`} className="flex flex-wrap items-center gap-2 border-t border-kn-divider pt-1">
               <span className="font-mono">{b.id}</span>
               <span data-testid={`mc-batch-status-${b.id}`} className="font-semibold">{BATCH_STATUS[b.status] || b.status}</span>
               <span>· {b.changed ?? b.n_changes ?? 0} perubahan{(b.failed || []).length ? ` · ${b.failed.length} gagal` : ""} · {b.applied_by} · {formatDateTime(b.applied_at || b.created_at)}</span>
-              {b.note && <span className="text-[#6B6B73]">— {b.note}</span>}
-              {b.rollback_reason && <span className="text-[#8E8E93]">(dibatalkan: {b.rollback_reason})</span>}
+              {b.note && <span className="text-kn-text-2">— {b.note}</span>}
+              {b.rollback_reason && <span className="text-kn-text-2">(dibatalkan: {b.rollback_reason})</span>}
               {ROLLBACKABLE.includes(b.status) && (
                 <button data-testid={`mc-rollback-${b.id}`} className="secondary-button !py-0.5" disabled={!!busy} onClick={() => rollback(b)}>
                   <RotateCcw size={12} /> Batalkan

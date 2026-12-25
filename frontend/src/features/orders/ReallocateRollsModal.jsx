@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { X, Layers, Loader2, AlertTriangle, Check, Repeat } from "lucide-react";
+import { Repeat } from "lucide-react";
+import Button from "../../components/Button";
+import FormModal from "../../components/FormModal";
+import { Pesan } from "../../components/Kotak";
+import ErrorNotice from "../../components/ErrorNotice";
 import axios, { API } from "../../services/apiClient";
 import { formatQty } from "../../utils/formatters";
 import { apiErrorText } from "../../utils/apiError";
@@ -117,124 +121,93 @@ export default function ReallocateRollsModal({ order, item, onClose, onDone }) {
     const on = sel.includes(r.id);
     const take = r.current ? r.length : (plan.takes[r.id] || 0);
     const unused = on && !r.current && take <= 0;
+    const satuan = item.base_unit || item.unit || "";
     return (
-      <li key={r.id}>
-        <button type="button" data-testid={`so-realloc-roll-${r.id}`} onClick={() => toggle(r.id)}
-          className={`flex w-full items-center gap-2.5 px-3 py-2 text-left transition ${on ? "bg-[#EAF2FF]" : "hover:bg-[#FAFBFC]"}`}>
-          <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${on ? "border-[#0058CC] bg-[#0058CC] text-white" : "border-[#C7C7CC] bg-white"}`}>
-            {on && <Check size={11} />}
-          </span>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5">
-              <span className="text-[12px] font-semibold text-[#1C1C1E]">{r.roll_no || r.id}</span>
-              <span className="text-[10px] text-[#8E8E93]">· Lot {r.lot || "—"}{r.grade ? ` · Grade ${r.grade}` : ""}</span>
-              {r.current && <span className="rounded-full bg-[#E6F6EC] px-1.5 py-0.5 text-[9px] font-bold text-[#126E2C]">dipakai sekarang</span>}
-              {lotRule?.mode === "strict_single" && r.other_lot && <span data-testid={`so-realloc-other-lot-${r.id}`} className="rounded-full bg-kn-warning-soft px-1.5 py-0.5 text-[9px] font-bold text-kn-warning-text">lot lain — perlu persetujuan toko</span>}
-              {unused && <span className="rounded-full bg-[#F5F5F7] px-1.5 py-0.5 text-[9px] font-bold text-[#8E8E93]">tidak terpakai — kebutuhan sudah penuh</span>}
-            </div>
-            <p className="mt-0.5 text-[10.5px] text-[#6B6B73]">{r.warehouse_name || "—"}</p>
-          </div>
-          <span className="shrink-0 text-right">
-            <span className="block text-[12.5px] font-bold tabular-nums">{formatQty(r.length)}</span>
-            {on && !r.current && take > 0 && take < r.length - 0.01 && (
-              <span className="block text-[9px] font-semibold text-[#B26A00]">potong: ambil {formatQty(take)}</span>
-            )}
-          </span>
-        </button>
-      </li>
+      <label key={r.id} className={`flex min-h-10 cursor-pointer items-start gap-2 border-b border-kn-divider px-3 py-2 last:border-0 max-sm:min-h-touch ${on ? "bg-kn-action-soft" : ""}`}>
+        <input type="checkbox" className="mt-0.5" checked={on} onChange={() => toggle(r.id)} data-testid={`so-realloc-roll-${r.id}`} />
+        <span className="min-w-0 flex-1">
+          <span className="font-semibold">{r.roll_no || r.id}</span>
+          <span className="text-kn-text-2"> · lot {r.lot || "—"}{r.grade ? ` · grade ${r.grade}` : ""}{r.warehouse_name ? ` · ${r.warehouse_name}` : ""}</span>
+          {r.current && <span className="block text-fs-12 text-kn-success-text">Dipakai sekarang</span>}
+          {lotRule?.mode === "strict_single" && r.other_lot && <span data-testid={`so-realloc-other-lot-${r.id}`} className="block text-fs-12 text-kn-warning-text">Lot lain — perlu persetujuan toko</span>}
+          {unused && <span className="block text-fs-12 text-kn-text-2">Tidak terpakai — kebutuhan sudah penuh</span>}
+        </span>
+        <span className="shrink-0 text-right tabular-nums">
+          {formatQty(r.length)} {satuan}
+          {on && !r.current && take > 0 && take < r.length - 0.01 && (
+            <span className="block text-fs-12 text-kn-warning-text">Dipotong, ambil {formatQty(take)}</span>
+          )}
+        </span>
+      </label>
     );
   };
 
+  const satuan = item.base_unit || item.unit || "";
+  const JUDUL = "bg-kn-neutral-soft px-3 py-1.5 font-semibold text-kn-neutral";
   return (
-    <div className="fixed inset-0 z-[150] flex items-center justify-center bg-black/40 p-4"
-      onClick={onClose}>
-      <div data-testid="so-realloc-modal" onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg overflow-hidden rounded-xl bg-white shadow-2xl">
-        <div className="flex items-center gap-2 border-b border-[#EFF0F2] px-4 py-3">
-          <Repeat size={15} className="text-[#0058CC]" />
-          <div className="min-w-0 flex-1">
-            <p className="text-[13px] font-bold text-[#1C1C1E]">Ganti Roll — Alokasi Manual</p>
-            <p className="truncate text-[10.5px] text-[#6B6B73]">{item.product_name} · kebutuhan <b className="tabular-nums">{formatQty(target)}</b> {item.base_unit || item.unit}</p>
-          </div>
-          <button data-testid="so-realloc-close" className="icon-button" onClick={onClose} aria-label="Tutup"><X size={15} /></button>
-        </div>
-
-        <div className="max-h-[52vh] overflow-y-auto">
-          {reco && (
-            <p data-testid="so-realloc-recommendation" className="bg-[#F2F7FF] px-3 py-2 text-[10.5px] text-[#0058CC]">
-              Rekomendasi grade: <b>{reco.grade || "—"}</b> · {reco.reason}
-            </p>
-          )}
-          {legacyAllocQty > 0 && (
-            <p data-testid="so-realloc-no-roll-detail" className="flex items-start gap-1.5 bg-[#FFF7EF] px-3 py-2 text-[10.5px] text-[#8C4A00]">
-              <AlertTriangle size={12} className="mt-0.5 shrink-0" />
-              Baris ini tercatat teralokasi <b className="tabular-nums">{formatQty(legacyAllocQty)}</b> tanpa rincian roll (alokasi lama). Memilih roll di bawah lalu menyimpan akan menggantikannya dengan alokasi roll yang jelas.
-            </p>
-          )}
-          {currentRolls.length > 0 && (
-            <>
-              <p className="bg-[#FAFBFC] px-3 py-1.5 text-[10px] font-bold uppercase text-[#6B6B73]">Roll saat ini (hilangkan centang untuk melepas)</p>
-              <ul className="divide-y divide-[#F2F3F5]">{currentRolls.map((r) => renderRow(r))}</ul>
-            </>
-          )}
-          <p className="flex items-center gap-1.5 border-t border-[#EFF0F2] bg-[#FAFBFC] px-3 py-1.5 text-[10px] font-bold uppercase text-[#6B6B73]">
-            <Layers size={11} className="text-[#0058CC]" /> Roll tersedia — milik entitas ini (FEFO)
-          </p>
-          {loading ? (
-            <div className="flex items-center justify-center gap-2 py-6 text-[12px] text-[#6B6B73]"><Loader2 size={15} className="animate-spin" /> Memuat roll…</div>
-          ) : avail.length === 0 ? (
-            <p className="px-3 py-5 text-center text-[12px] text-[#8E8E93]">Tidak ada roll tersedia lain untuk produk ini.</p>
-          ) : (
-            <ul className="divide-y divide-[#F2F3F5]">
-              {avail.filter((r) => !currentRolls.some((c) => c.id === r.id)).map((r) => renderRow(byId[r.id]))}
-            </ul>
-          )}
-          {blocked.length > 0 && (
-            <details data-testid="so-realloc-blocked" className="border-t border-[#EFF0F2]">
-              <summary className="cursor-pointer bg-[#FAFBFC] px-3 py-1.5 text-[10px] font-bold uppercase text-[#6B6B73]">Roll tidak layak ({blocked.length}) — alasan</summary>
-              <ul className="divide-y divide-[#F2F3F5]">
-                {blocked.slice(0, 40).map((r) => (
-                  <li key={r.id} data-testid={`so-realloc-blocked-${r.id}`} className="flex items-start gap-2 px-3 py-1.5 text-[10.5px]">
-                    <span className="font-semibold">{r.roll_no}</span>
-                    <span className="text-[#8E8E93]">Grade {r.grade || "—"} · {formatQty(r.length_remaining)}</span>
-                    <span className="ml-auto text-right text-[#B26A00]">{r.reasons.join(" · ")}</span>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
-        </div>
-
-        <div className="border-t border-[#EFF0F2] bg-[#FAFBFC] px-4 py-3">
-          {error && (
-            <p data-testid="so-realloc-error" className="mb-2 flex items-start gap-1.5 rounded-md bg-[#FDECEA] px-2 py-1.5 text-[11px] text-[#C0392B]">
-              <AlertTriangle size={12} className="mt-0.5 shrink-0" /> {error}
-            </p>
-          )}
-          {butuhToko && (
-            <button type="button" data-testid="so-realloc-lot-approve" className="secondary-button mb-2 w-full justify-center" disabled={saving}
-              onClick={catatPersetujuan}>Toko setuju lot berbeda</button>
-          )}
-          <div className="mb-2 flex items-center justify-between text-[11.5px]">
-            <span className="text-[#6B6B73]">Total teralokasi</span>
-            <span data-testid="so-realloc-total" className="font-bold tabular-nums">{formatQty(plan.total)} / {formatQty(target)}</span>
-          </div>
+    <FormModal open onClose={onClose} title="Ganti roll" icon={Repeat} testId="so-realloc-modal" busy={saving}
+      subtitle={`${item.product_name} · kebutuhan ${formatQty(target)} ${satuan}`}
+      footer={({ tutup }) => (
+        <>
+          <ErrorNotice message={error} testId="so-realloc-error" />
           {plan.shortage > 0.01 && (
-            <p className="mb-2 rounded-md bg-[#FFF7EF] px-2 py-1.5 text-[10.5px] text-[#8C4A00]">
-              Kurang <b>{formatQty(plan.shortage)}</b> — sisanya menjadi <b>Pending</b> (menunggu barang).
+            <p className="notice-bar warning">
+              <span>Kurang <b>{formatQty(plan.shortage)}</b> {satuan}. Sisanya menjadi <b>Pending</b> (menunggu barang).</span>
             </p>
           )}
           {plan.excess > 0.01 && (
-            <p className="mb-2 rounded-md bg-[#FFF7EF] px-2 py-1.5 text-[10.5px] text-[#8C4A00]">
-              Roll lama yang dipertahankan melebihi kebutuhan {formatQty(plan.excess)} — lepaskan salah satu bila ingin pas.
+            <p className="notice-bar warning">
+              <span>Roll lama yang dipertahankan melebihi kebutuhan {formatQty(plan.excess)} {satuan}. Lepaskan salah satu bila ingin pas.</span>
             </p>
           )}
-          <button data-testid="so-realloc-submit" disabled={saving || sel.length === 0}
-            onClick={submit} className="primary-button w-full justify-center py-2 text-[12.5px] disabled:opacity-50">
-            {saving ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Simpan Alokasi Manual
-          </button>
+          <div className="kn-modal-actions">
+            <span className="mr-auto text-fs-13 text-kn-text-2 max-sm:!flex-[1_1_100%]">Terisi{" "}
+              <b data-testid="so-realloc-total" className="tabular-nums text-kn-text">{formatQty(plan.total)} / {formatQty(target)}</b> {satuan}</span>
+            <Button onClick={tutup} disabled={saving}>Batal</Button>
+            {butuhToko && (
+              <Button testId="so-realloc-lot-approve" disabled={saving} onClick={catatPersetujuan}>Toko setuju lot berbeda</Button>
+            )}
+            <Button jenis="utama" testId="so-realloc-submit" sibuk={saving} disabled={sel.length === 0} onClick={submit}>Simpan pilihan roll</Button>
+          </div>
+        </>
+      )}>
+      <div className="grid gap-3 text-fs-13">
+        {reco && (
+          <p data-testid="so-realloc-recommendation" className="notice-bar info !mb-0">
+            <span>Saran grade <b>{reco.grade || "—"}</b>: {reco.reason}</span>
+          </p>
+        )}
+        {legacyAllocQty > 0 && (
+          <p data-testid="so-realloc-no-roll-detail" className="notice-bar warning !mb-0">
+            <span>Baris ini tercatat teralokasi <b className="tabular-nums">{formatQty(legacyAllocQty)}</b> tanpa rincian roll (alokasi lama).
+              Memilih roll di bawah lalu menyimpan menggantikannya dengan alokasi roll yang jelas.</span>
+          </p>
+        )}
+        <div className="overflow-hidden rounded-md border border-kn-divider">
+          {currentRolls.length > 0 && (
+            <>
+              <p className={JUDUL}>Roll saat ini (hilangkan centang untuk melepas)</p>
+              {currentRolls.map((r) => renderRow(r))}
+            </>
+          )}
+          <p className={`${JUDUL} border-t border-kn-divider`}>Roll tersedia milik PT ini, yang paling lama dulu</p>
+          {loading ? <Pesan>Memuat roll…</Pesan>
+            : avail.length === 0 ? <Pesan>Tidak ada roll tersedia lain untuk barang ini.</Pesan>
+              : avail.filter((r) => !currentRolls.some((c) => c.id === r.id)).map((r) => renderRow(byId[r.id]))}
+          {blocked.length > 0 && (
+            <details data-testid="so-realloc-blocked" className="border-t border-kn-divider">
+              <summary className={`cursor-pointer ${JUDUL}`}>Roll yang tidak bisa dipakai ({blocked.length}) dan sebabnya</summary>
+              {blocked.slice(0, 40).map((r) => (
+                <p key={r.id} data-testid={`so-realloc-blocked-${r.id}`} className="flex items-start gap-2 border-b border-kn-divider px-3 py-1.5 last:border-0">
+                  <span className="font-semibold">{r.roll_no}</span>
+                  <span className="text-kn-text-2">grade {r.grade || "—"} · {formatQty(r.length_remaining)}</span>
+                  <span className="ml-auto text-right text-kn-warning-text">{r.reasons.join(", ")}</span>
+                </p>
+              ))}
+            </details>
+          )}
         </div>
       </div>
-    </div>
+    </FormModal>
   );
 }

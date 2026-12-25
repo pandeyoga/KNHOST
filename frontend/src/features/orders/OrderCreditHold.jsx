@@ -5,6 +5,7 @@
  */
 import { lazy, Suspense, useState } from "react";
 import { Loader2, RefreshCw, ShieldAlert, ShieldCheck, Wallet } from "lucide-react";
+import { Kotak } from "../../components/Kotak";
 import axios, { API } from "../../services/apiClient";
 import { can } from "../../config/roles";
 import { formatCurrency, formatDateTime, isMasked } from "../../utils/formatters";
@@ -40,7 +41,7 @@ export default function OrderCreditHold({ order, user, onRefresh }) {
   }
 
   return (
-    <div className="section-card section-pad" data-testid="order-credit-card">
+    <Kotak testId="order-credit-card">
       {held && (
         <>
           <div className="flex flex-wrap items-center gap-2">
@@ -98,6 +99,6 @@ export default function OrderCreditHold({ order, user, onRefresh }) {
             onClose={() => setIzin(false)} onSaved={(t) => { setIzin(false); setMsg(t); }} />
         </Suspense>
       )}
-    </div>
+    </Kotak>
   );
 }

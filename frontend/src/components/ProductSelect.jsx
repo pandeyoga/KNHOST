@@ -51,9 +51,9 @@ export default function ProductSelect({
   const pemicu = (
       <button type="button" data-testid={triggerTestId} disabled={disabled} onClick={() => setOpen(true)}
         className="field flex w-full items-center gap-2 text-left disabled:opacity-50">
-        {!compact && <Package size={14} className="shrink-0 text-[#6B219A]" />}
-        <span className={`min-w-0 flex-1 truncate ${value ? "text-[#1C1C1E]" : "text-[#9A9BA3]"}`} title={value ? nama : ""}>{value ? nama : label}</span>
-        <ChevronDown size={14} className="shrink-0 text-[#9A9BA3]" />
+        {!compact && <Package size={14} className="shrink-0 text-kn-special-text" />}
+        <span className={`min-w-0 flex-1 truncate ${value ? "text-kn-text" : "text-kn-text-2"}`} title={value ? nama : ""}>{value ? nama : label}</span>
+        <ChevronDown size={14} className="shrink-0 text-kn-text-2" />
       </button>
   );
   return (
@@ -133,42 +133,42 @@ function ProductPickerModal({ stage, selectedId, onClose, onPick, supplierId = "
   return (
     <div data-testid="product-select-modal" className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 p-4" {...overlayDismiss(onClose)}>
       <div className="flex max-h-[85vh] w-full max-w-[560px] flex-col overflow-hidden rounded-xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between border-b border-[#EFF0F2] px-4 py-3">
-          <h2 className="flex items-center gap-2 text-[15px] font-bold"><Package size={16} className="text-[#6B219A]" /> Pilih Produk {stage && <span className="rounded bg-[#F3E9FA] px-1.5 text-[10px] font-bold text-[#6B219A]">{namaTahap(stage)}</span>}</h2>
+        <div className="flex items-center justify-between border-b border-kn-divider px-4 py-3">
+          <h2 className="flex items-center gap-2 text-fs-16 font-bold"><Package size={16} className="text-kn-special-text" /> Pilih Produk {stage && <span className="rounded bg-kn-special-soft px-1.5 text-fs-12 font-bold text-kn-special-text">{namaTahap(stage)}</span>}</h2>
           <button className="icon-button" onClick={onClose} aria-label="Tutup"><X size={18} /></button>
         </div>
-        <div className="border-b border-[#EFF0F2] px-4 py-2.5">
+        <div className="border-b border-kn-divider px-4 py-2.5">
           <div className="relative">
-            <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#9A9BA3]" />
+            <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-kn-text-2" />
             <input data-testid="product-select-search" autoFocus className="field w-full pl-8" placeholder="Cari SKU, nama, kategori, atau warna…" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
         </div>
         <div className="flex-1 overflow-y-auto p-2">
-          {loading && rows.length === 0 ? <div className="py-8 text-center text-[12px] text-[#6B6B73]">Memuat…</div>
-           : error ? <div data-testid="product-select-error" className="py-8 text-center text-[12px] text-[#D14343]">{error}{" "}
+          {loading && rows.length === 0 ? <div className="py-8 text-center text-fs-12 text-kn-text-2">Memuat…</div>
+           : error ? <div data-testid="product-select-error" className="py-8 text-center text-fs-12 text-kn-danger-text">{error}{" "}
               <button type="button" className="link-button" onClick={() => muat(q.trim(), 1)}>Coba lagi</button></div>
-           : tampil.length === 0 && !hasMore ? <div data-testid="product-select-empty" className="space-y-2 py-8 text-center text-[12px] text-[#8E8E93]">Tidak ada produk{stage ? ` tahap ${namaTahap(stage)}` : ""}.
+           : tampil.length === 0 && !hasMore ? <div data-testid="product-select-empty" className="space-y-2 py-8 text-center text-fs-12 text-kn-text-2">Tidak ada produk{stage ? ` tahap ${namaTahap(stage)}` : ""}.
               <SupersedeHint query={q} params={JSON.parse(syarat)} onPick={onPick} testId="product-select-supersede" /></div>
            : tampil.map((p) => (
             <button key={p.id} data-testid={`product-select-item-${p.id}`} onClick={() => onPick(p)}
-              className={`flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-left transition ${p.id === selectedId ? "border-[#0058CC] bg-[#EAF2FF]" : "border-transparent hover:bg-[#FAFBFC]"}`}>
+              className={`flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-left transition ${p.id === selectedId ? "border-kn-action bg-kn-action-soft" : "border-transparent hover:bg-kn-neutral-soft"}`}>
               {p.color ? <TitikWarna barang={p} ukuran={20} /> : <span className="h-5 w-5 shrink-0" />}
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[12.5px] font-semibold">{p.name} <span className="text-[10.5px] font-normal text-[#0058CC]">{p.sku}</span></p>
+                <p className="truncate text-fs-13 font-semibold">{p.name} <span className="text-fs-12 font-normal text-kn-action">{p.sku}</span></p>
                 {p.ditemukan_lewat === "kode_lama" && (
-                  <p data-testid={`product-select-kode-lama-${p.id}`} className="flex items-center gap-1 text-[10.5px] font-semibold text-[#8C4A00]">
+                  <p data-testid={`product-select-kode-lama-${p.id}`} className="flex items-center gap-1 text-fs-12 font-semibold text-kn-warning-text">
                     <History size={11} aria-hidden="true" /> ditemukan lewat kode lama <span className="font-mono">{q.trim().toUpperCase()}</span> — kode sekarang {p.sku}
                   </p>
                 )}
-                <p className="truncate text-[10.5px] text-[#6B6B73]">{supplierCodesLabel(p).replace(/^ · /, "")}{supplierCodesLabel(p) ? " · " : ""}{p.category} · {STAGE_LABELS[p.stage || "finished"]} · {p.base_unit}</p>
+                <p className="truncate text-fs-12 text-kn-text-2">{supplierCodesLabel(p).replace(/^ · /, "")}{supplierCodesLabel(p) ? " · " : ""}{p.category} · {STAGE_LABELS[p.stage || "finished"]} · {p.base_unit}</p>
                 <ProductColorChip product={p} supplierId={supplierId} className="mt-0.5" />
               </div>
-              {p.id === selectedId && <Check size={15} className="text-[#0058CC]" />}
+              {p.id === selectedId && <Check size={15} className="text-kn-action" />}
             </button>
           ))}
           {hasMore && !error && (
             <button type="button" data-testid="product-select-more" disabled={loading} onClick={() => muat(q.trim(), page + 1)}
-              className="link-button min-h-[44px] w-full py-2 text-[12px]">
+              className="link-button min-h-[44px] w-full py-2 text-fs-12">
               {loading ? "Memuat…" : `Muat lagi (${rows.length.toLocaleString("id-ID")} dari ${total.toLocaleString("id-ID")} barang)`}
             </button>
           )}

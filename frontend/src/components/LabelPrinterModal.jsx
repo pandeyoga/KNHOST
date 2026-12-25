@@ -83,16 +83,16 @@ export default function LabelPrinterModal({ product, warehouse = null, onClose }
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between p-6 border-b border-[#E5E5EA]">
+        <div className="flex items-center justify-between p-6 border-b border-kn-divider">
           <div className="flex items-center gap-3">
-            <div className="flex items-center justify-center w-10 h-10 rounded-full bg-[#007AFF]/10">
-              <Printer className="text-[#007AFF]" size={20} />
+            <div className="flex items-center justify-center w-10 h-10 rounded-full bg-kn-action">
+              <Printer className="text-kn-action" size={20} />
             </div>
             <div>
-              <h2 data-testid="modal-title" className="text-lg font-semibold text-[#000000]">
+              <h2 data-testid="modal-title" className="text-lg font-semibold text-kn-text">
                 Buat Label Barcode
               </h2>
-              <p data-testid="modal-subtitle" className="text-sm text-[#3C3C43]">
+              <p data-testid="modal-subtitle" className="text-sm text-kn-neutral">
                 {product.sku} - {product.name}
               </p>
             </div>
@@ -100,10 +100,10 @@ export default function LabelPrinterModal({ product, warehouse = null, onClose }
           <button
             data-testid="close-modal-button"
             onClick={onClose}
-            className="flex items-center justify-center w-8 h-8 rounded-full hover:bg-[#F2F2F7] transition-colors"
+            className="flex items-center justify-center w-8 h-8 rounded-full hover:bg-kn-neutral-soft transition-colors"
             aria-label="Tutup"
           >
-            <X size={18} className="text-[#3C3C43]" />
+            <X size={18} className="text-kn-neutral" />
           </button>
         </div>
 
@@ -113,7 +113,7 @@ export default function LabelPrinterModal({ product, warehouse = null, onClose }
           <div className="space-y-4 mb-6">
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label data-testid="format-label" className="block text-sm font-medium text-[#3C3C43] mb-2">
+                <label data-testid="format-label" className="block text-sm font-medium text-kn-neutral mb-2">
                   Format Label
                 </label>
                 <KNSelect
@@ -129,7 +129,7 @@ export default function LabelPrinterModal({ product, warehouse = null, onClose }
               </div>
 
               <div>
-                <label data-testid="qty-label" className="block text-sm font-medium text-[#3C3C43] mb-2">
+                <label data-testid="qty-label" className="block text-sm font-medium text-kn-neutral mb-2">
                   Jumlah Label
                 </label>
                 <input
@@ -139,14 +139,14 @@ export default function LabelPrinterModal({ product, warehouse = null, onClose }
                   max="100"
                   value={qty}
                   onChange={(e) => setQty(e.target.value)}
-                  className="w-full bg-white/50 border border-gray-200 focus:bg-white focus:ring-2 focus:ring-[#007AFF]/20 focus:border-[#007AFF] rounded-xl px-3 py-2 text-sm transition-all"
+                  className="w-full bg-white/50 border border-gray-200 focus:bg-white focus:ring-2 focus:ring-kn-action focus:border-kn-action rounded-xl px-3 py-2 text-sm transition-all"
                 />
               </div>
             </div>
 
             {warehouse && (
-              <div className="bg-[#F2F2F7] rounded-xl p-3">
-                <p data-testid="warehouse-context" className="text-xs text-[#3C3C43]">
+              <div className="bg-kn-neutral-soft rounded-xl p-3">
+                <p data-testid="warehouse-context" className="text-xs text-kn-neutral">
                   <span className="font-semibold">Lokasi Gudang:</span> {warehouse.name} ({warehouse.code})
                 </p>
               </div>
@@ -156,7 +156,7 @@ export default function LabelPrinterModal({ product, warehouse = null, onClose }
               data-testid="generate-button"
               onClick={handleGenerate}
               disabled={loading}
-              className="w-full bg-[#007AFF] hover:bg-[#0056B3] text-white rounded-full px-6 py-2.5 font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full bg-kn-action hover:bg-kn-action text-white rounded-full px-6 py-2.5 font-medium transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {loading ? "Generating..." : "Generate Label Command"}
             </button>
@@ -164,8 +164,8 @@ export default function LabelPrinterModal({ product, warehouse = null, onClose }
 
           {/* Error */}
           {error && (
-            <div data-testid="error-message" className="bg-[#FF3B30]/10 border border-[#FF3B30]/20 rounded-xl p-3 mb-4">
-              <p className="text-sm text-[#FF3B30]">{error}</p>
+            <div data-testid="error-message" className="bg-kn-danger border border-kn-danger-text rounded-xl p-3 mb-4">
+              <p className="text-sm text-kn-danger-text">{error}</p>
             </div>
           )}
 
@@ -173,14 +173,14 @@ export default function LabelPrinterModal({ product, warehouse = null, onClose }
           {labelData && (
             <div data-testid="label-result" className="space-y-4">
               <div className="flex items-center justify-between">
-                <p className="text-sm font-semibold text-[#3C3C43]">
+                <p className="text-sm font-semibold text-kn-neutral">
                   Label Command ({labelData.format.toUpperCase()})
                 </p>
                 <div className="flex gap-2">
                   <button
                     data-testid="copy-button"
                     onClick={handleCopy}
-                    className="flex items-center gap-2 bg-white border border-[#E5E5EA] hover:border-[#007AFF] text-[#007AFF] rounded-full px-4 py-1.5 text-sm font-medium transition-all"
+                    className="flex items-center gap-2 bg-white border border-kn-divider hover:border-kn-action text-kn-action rounded-full px-4 py-1.5 text-sm font-medium transition-all"
                   >
                     {copied ? (
                       <>
@@ -197,7 +197,7 @@ export default function LabelPrinterModal({ product, warehouse = null, onClose }
                   <button
                     data-testid="download-button"
                     onClick={handleDownload}
-                    className="flex items-center gap-2 bg-[#007AFF] hover:bg-[#0056B3] text-white rounded-full px-4 py-1.5 text-sm font-medium transition-all"
+                    className="flex items-center gap-2 bg-kn-action hover:bg-kn-action text-white rounded-full px-4 py-1.5 text-sm font-medium transition-all"
                   >
                     <Download size={14} />
                     <span>Download .txt</span>
@@ -205,24 +205,24 @@ export default function LabelPrinterModal({ product, warehouse = null, onClose }
                 </div>
               </div>
 
-              <div className="bg-[#000000] text-[#00FF00] rounded-xl p-4 overflow-x-auto">
+              <div className="bg-kn-text text-kn-success-text rounded-xl p-4 overflow-x-auto">
                 <pre data-testid="label-command-content" className="text-xs font-mono whitespace-pre-wrap">
                   {labelData.content}
                 </pre>
               </div>
 
               {/* Meta info */}
-              <div className="grid grid-cols-2 gap-3 text-xs text-[#3C3C43]">
-                <div className="bg-[#F2F2F7] rounded-lg p-2">
+              <div className="grid grid-cols-2 gap-3 text-xs text-kn-neutral">
+                <div className="bg-kn-neutral-soft rounded-lg p-2">
                   <span className="font-semibold">Label Size:</span> {labelData.meta.label_size}
                 </div>
-                <div className="bg-[#F2F2F7] rounded-lg p-2">
+                <div className="bg-kn-neutral-soft rounded-lg p-2">
                   <span className="font-semibold">Barcode Type:</span> {labelData.meta.barcode_type}
                 </div>
-                <div className="bg-[#F2F2F7] rounded-lg p-2">
+                <div className="bg-kn-neutral-soft rounded-lg p-2">
                   <span className="font-semibold">SKU:</span> {labelData.meta.sku}
                 </div>
-                <div className="bg-[#F2F2F7] rounded-lg p-2">
+                <div className="bg-kn-neutral-soft rounded-lg p-2">
                   <span className="font-semibold">Jumlah:</span> {labelData.meta.qty}
                 </div>
               </div>

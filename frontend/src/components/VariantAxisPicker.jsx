@@ -28,13 +28,13 @@ export default function VariantAxisPicker({ variants = [], selectedId, onSelect,
         const active = String(choices[a.key] ?? "") === value;
         const sample = variants.find(v => String(variantAttributes(v)[a.key] ?? "") === value);
         return <button type="button" data-testid={`${testIdPrefix}-${a.key}-${i}`} key={value} onClick={() => pick(a.key, value)} aria-pressed={active}
-          className={`min-h-10 inline-flex items-center gap-2 rounded-md border px-3 py-2 text-xs transition-colors ${active ? "border-[#0058CC] bg-[#EAF2FF] text-[#0058CC]" : "border-[#E5E5EA] hover:bg-gray-50"}`}>
+          className={`min-h-10 inline-flex items-center gap-2 rounded-md border px-3 py-2 text-xs transition-colors ${active ? "border-kn-action bg-kn-action-soft text-kn-action" : "border-kn-divider hover:bg-gray-50"}`}>
           {a.key === "color" && <TitikWarna barang={sample} nama={value} ukuran={16} />}
           {value || "Standar"}{active && <Check size={12} />}
         </button>;
       })}</div>
     </fieldset>)}
     {!selected && <p role="status" data-testid={`${testIdPrefix}-unavailable`} className="rounded-md bg-amber-50 p-2 text-xs text-amber-800">Kombinasi tidak tersedia atau belum unik. Pilih kombinasi lain.</p>}
-    {selected && <p data-testid={`${testIdPrefix}-selection`} className="text-xs text-[#6B6B73]">{variantLabel(selected)} · <span className="font-mono">{selected.sku}</span></p>}
+    {selected && <p data-testid={`${testIdPrefix}-selection`} className="text-xs text-kn-text-2">{variantLabel(selected)} · <span className="font-mono">{selected.sku}</span></p>}
   </div>;
 }

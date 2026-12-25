@@ -53,7 +53,7 @@ export const FamilyInfoTab = ({ family, caps, onPolicy, onArchive, summary = nul
     </section>
     <section className="info-card">
       <h2 data-testid="family-axis-title">Atribut varian</h2>
-      {family.axes.length ? family.axes.map(a => <div key={a.key} className="axis-row" data-testid={`family-axis-info-${a.key}`}><b>{axisLabel(a)}</b><span className="axis-chips">{a.options.map(o => <span key={o.code} className="catalog-swatch">{o.hex && <i style={{ background: o.hex }} />}{o.label}<small>{o.code}</small></span>)}</span></div>) : <p className="text-sm text-[#737780]">Induk satu varian — belum ada atribut.</p>}
+      {family.axes.length ? family.axes.map(a => <div key={a.key} className="axis-row" data-testid={`family-axis-info-${a.key}`}><b>{axisLabel(a)}</b><span className="axis-chips">{a.options.map(o => <span key={o.code} className="catalog-swatch">{o.hex && <i style={{ background: o.hex }} />}{o.label}<small>{o.code}</small></span>)}</span></div>) : <p className="text-sm text-kn-text-2">Induk satu varian — belum ada atribut.</p>}
     </section>
   </div>
   <div className="flex flex-wrap gap-2 pt-2">

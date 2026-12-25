@@ -21,7 +21,7 @@ export const VariantCard = ({ variant: v, active, stock, onSelect }) => {
     <span className="variant-card-body">
       <span className="variant-card-sku">{v.sku}</span>
       {v.color_ref && <ProductColorChip product={v} compact className="mt-0.5" />}
-      {v.exclusive_customer_id && <span className="mt-0.5 inline-flex w-fit items-center gap-1 rounded-full bg-[#B45309] px-1.5 py-px text-[9.5px] font-bold text-white" data-testid={`catalog-customer-exclusive-${v.id}`}><Lock size={9} /> Eksklusif: {v.exclusive_customer_name || "pelanggan OD"}</span>}
+      {v.exclusive_customer_id && <span className="mt-0.5 inline-flex w-fit items-center gap-1 rounded-full bg-kn-warning-text px-1.5 py-px text-fs-12 font-bold text-white" data-testid={`catalog-customer-exclusive-${v.id}`}><Lock size={9} /> Eksklusif: {v.exclusive_customer_name || "pelanggan OD"}</span>}
       <strong>{variantLabel(v)}</strong>
       <span className="variant-card-meta">
         <b>{formatCurrency(v.price)}</b>

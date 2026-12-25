@@ -71,17 +71,17 @@ export default function WhatsAppSettings({ open, onClose }) {
         {tab === "rules" ? (
           <WhatsAppRules docTypes={docTypes} />
         ) : !s ? (
-          <div className="flex justify-center py-8"><Loader2 size={22} className="animate-spin text-[#0058CC]" /></div>
+          <div className="flex justify-center py-8"><Loader2 size={22} className="animate-spin text-kn-action" /></div>
         ) : (
           <div className="grid gap-3">
-            {err && <div className="notice-bar danger !py-1.5"><span className="text-[11.5px]">{err}</span></div>}
-            {msg && <div className="notice-bar success !py-1.5"><span className="text-[11.5px]">{msg}</span></div>}
-            <label className="flex items-center justify-between gap-3 rounded-lg border border-[#EDEEF1] px-3 py-2">
-              <span className="text-[12.5px] font-medium">Mode simulasi (tidak kirim nyata)</span>
+            {err && <div className="notice-bar danger !py-1.5"><span className="text-fs-12">{err}</span></div>}
+            {msg && <div className="notice-bar success !py-1.5"><span className="text-fs-12">{msg}</span></div>}
+            <label className="flex items-center justify-between gap-3 rounded-lg border border-kn-divider px-3 py-2">
+              <span className="text-fs-13 font-medium">Mode simulasi (tidak kirim nyata)</span>
               <Switch checked={!!s.simulate} onCheckedChange={(v) => patch("simulate", v)} data-testid="wa-set-simulate" />
             </label>
-            <label className="flex items-center justify-between gap-3 rounded-lg border border-[#EDEEF1] px-3 py-2">
-              <span className="text-[12.5px] font-medium">Integrasi aktif</span>
+            <label className="flex items-center justify-between gap-3 rounded-lg border border-kn-divider px-3 py-2">
+              <span className="text-fs-13 font-medium">Integrasi aktif</span>
               <Switch checked={!!s.enabled} onCheckedChange={(v) => patch("enabled", v)} data-testid="wa-set-enabled" />
             </label>
             {s.connection_managed ? (
@@ -95,27 +95,27 @@ export default function WhatsAppSettings({ open, onClose }) {
               </div>
             ) : (<>
             <div className="grid gap-1">
-              <label className="text-[11px] font-bold uppercase tracking-[0.03em] text-[#6B6B73]">Provider</label>
+              <label className="text-fs-12 font-semibold text-kn-text-2">Provider</label>
               <KNSelect value={s.provider} onValueChange={(v) => patch("provider", v)}
                 options={(s.available_providers || ["simulated"]).map((p) => ({ value: p, label: p === "simulated" ? "Simulasi" : "Meta WhatsApp Cloud" }))}
                 className="field" data-testid="wa-set-provider" />
             </div>
             <div className="grid grid-cols-1 gap-2 min-[400px]:grid-cols-2">
               <div className="grid gap-1">
-                <label className="text-[11px] font-bold uppercase tracking-[0.03em] text-[#6B6B73]">Kode Negara</label>
+                <label className="text-fs-12 font-semibold text-kn-text-2">Kode Negara</label>
                 <input className="form-input" value={s.default_country_code || ""} onChange={(e) => patch("default_country_code", e.target.value)} data-testid="wa-set-cc" />
               </div>
               <div className="grid gap-1">
-                <label className="text-[11px] font-bold uppercase tracking-[0.03em] text-[#6B6B73]">Label Pengirim</label>
+                <label className="text-fs-12 font-semibold text-kn-text-2">Label Pengirim</label>
                 <input className="form-input" value={s.sender_label || ""} onChange={(e) => patch("sender_label", e.target.value)} data-testid="wa-set-label" />
               </div>
             </div>
             <div className="grid gap-1">
-              <label className="text-[11px] font-bold uppercase tracking-[0.03em] text-[#6B6B73]">Phone Number ID (Meta)</label>
+              <label className="text-fs-12 font-semibold text-kn-text-2">Phone Number ID (Meta)</label>
               <input className="form-input" value={s.phone_number_id || ""} onChange={(e) => patch("phone_number_id", e.target.value)} placeholder="opsional (mode nyata)" data-testid="wa-set-pnid" />
             </div>
             <div className="grid gap-1">
-              <label className="text-[11px] font-bold uppercase tracking-[0.03em] text-[#6B6B73]">Access Token {s.has_token && <span className="text-[#1F7A45]">(tersimpan)</span>}</label>
+              <label className="text-fs-12 font-semibold text-kn-text-2">Access Token {s.has_token && <span className="text-kn-success-text">(tersimpan)</span>}</label>
               <input className="form-input" type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder={s.has_token ? "•••• (isi untuk mengganti)" : "opsional (mode nyata)"} data-testid="wa-set-token" />
             </div>
             </>)}

@@ -1,30 +1,32 @@
 import { useRef, useState } from "react";
 import AttachmentGallery from "../../components/AttachmentThumb";
-import {
-  ShieldCheck, CreditCard, Tag, CheckCircle2, XCircle, Paperclip,
-  Plus, Send, AlertTriangle, Loader2, FileCheck2,
-} from "lucide-react";
+import { CreditCard, FileCheck2, Paperclip, ShieldCheck, Tag } from "lucide-react";
+import Button from "../../components/Button";
+import ErrorNotice from "../../components/ErrorNotice";
+import { Kotak, Pesan } from "../../components/Kotak";
+import OkNotice from "../../components/OkNotice";
+import StatusBadge from "../../components/StatusBadge";
 import axios, { API } from "../../services/apiClient";
 import { formatCurrency } from "../../utils/formatters";
 import KNSelect from "../../components/KNSelect";
 import SpecialPriceRequestForm from "../pricing/SpecialPriceRequestForm";
-import { can } from "../../config/roles";
+import { can, roleLabel } from "../../config/roles";
 import OrderReleaseSummary from "./OrderReleaseSummary";
 import { continueNormalPrice } from "../sales_admin/workDeskApi";
 import { diajukan, pesanDiajukan } from "./cancelRequestUtil";
 
 const TYPE_META = {
-  nilai: { label: "Persetujuan Nilai Pesanan", icon: ShieldCheck, color: "#5856D6" },
-  kredit: { label: "Persetujuan Kredit (Melebihi Batas)", icon: CreditCard, color: "#FF3B30" },
-  special_price: { label: "Persetujuan Harga Khusus", icon: Tag, color: "#FF9500" },
+  nilai: { label: "Persetujuan nilai pesanan", icon: ShieldCheck },
+  kredit: { label: "Persetujuan kredit (melebihi batas)", icon: CreditCard },
+  special_price: { label: "Persetujuan harga khusus", icon: Tag },
 };
 const STATUS_META = {
-  pending: { label: "Menunggu", cls: "border-[#FFE2B8] bg-[#FFF7EC] text-[#9A5B00]" },
-  approved: { label: "Disetujui", cls: "border-[#BFE6CD] bg-[#E5F6EC] text-[#1B7A43]" },
-  rejected: { label: "Ditolak", cls: "border-[#F5C2C2] bg-[#FDE2E2] text-[#9B1C1C]" },
-  superseded: { label: "Digantikan pengajuan baru", cls: "border-[#E2E2E2] bg-[#F4F4F4] text-[#666]" },
+  pending: { label: "Menunggu", tone: "warning" },
+  approved: { label: "Disetujui", tone: "success" },
+  rejected: { label: "Ditolak", tone: "danger" },
+  superseded: { label: "Digantikan pengajuan baru", tone: "neutral" },
   // Keputusan owner 2026-10-21 — baris produknya dihapus dari pesanan; entri tidak lagi memblokir.
-  cancelled: { label: "Dibatalkan — baris dihapus", cls: "border-[#E2E2E2] bg-[#F4F4F4] text-[#666]" },
+  cancelled: { label: "Dibatalkan, barisnya dihapus", tone: "neutral" },
 };
 const OPEN_STATES = ["reserved", "waiting_approval", "waiting_stock", "draft"];
 
@@ -74,7 +76,7 @@ export default function SoApprovalsPanel({ order, user, onRefresh }) {
 
   const requestCredit = () =>
     run(() => axios.post(`${API}/sales-orders/${order.id}/request-credit-approval`, { reason: creditReason.trim() }),
-      "Permintaan approval kredit terkirim.", () => { setCreditOpen(false); setCreditReason(""); });
+      "Permintaan persetujuan kredit terkirim.", () => { setCreditOpen(false); setCreditReason(""); });
 
   const onPickFile = (entry, e) => {
     const file = e.target.files?.[0];
@@ -101,65 +103,53 @@ export default function SoApprovalsPanel({ order, user, onRefresh }) {
   return (
     <>
     <OrderReleaseSummary order={order} />
-    <div data-testid="so-approvals-panel" className="rounded-lg border border-[#EFF0F2] bg-white p-3">
-      <div className="mb-2 flex items-center gap-2">
-        <FileCheck2 size={14} className="text-[#0058CC]" />
-        <h4 className="text-[12px] font-bold text-[#1C1C1E]">Persetujuan</h4>
-        {pa.some((p) => p.status === "pending") && (
-          <span className="rounded-full bg-[#FFF7EC] px-2 py-0.5 text-[10px] font-bold text-[#9A5B00]">
-            {pa.filter((p) => p.status === "pending").length} menunggu
-          </span>
-        )}
-      </div>
-
-      {msg && <div data-testid="so-appr-msg" className="mb-2 rounded-md bg-[#E5F6EC] px-2.5 py-1.5 text-[11px] text-[#1B7A43]">{msg}</div>}
-      {err && <div data-testid="so-appr-err" className="mb-2 flex items-center gap-1.5 rounded-md bg-[#FDE2E2] px-2.5 py-1.5 text-[11px] text-[#9B1C1C]"><AlertTriangle size={12} />{err}</div>}
+    <Kotak testId="so-approvals-panel" ikon={FileCheck2} judul="Persetujuan"
+      kanan={pa.some((p) => p.status === "pending")
+        ? <span className="text-fs-12 text-kn-warning-text">{pa.filter((p) => p.status === "pending").length} menunggu</span> : null}>
+      <OkNotice message={msg} testId="so-appr-msg" />
+      <ErrorNotice message={err} testId="so-appr-err" />
 
       {/* Daftar entri approval */}
-      <div className="space-y-2">
-        {pa.length === 0 && (
-          <p className="text-[11px] text-[#8E8E93]">Belum ada pengajuan persetujuan untuk pesanan ini.</p>
-        )}
+      <div className="divide-y divide-kn-divider">
+        {pa.length === 0 && <Pesan>Belum ada pengajuan persetujuan untuk pesanan ini.</Pesan>}
         {pa.map((entry) => {
           const tm = TYPE_META[entry.type] || TYPE_META.nilai;
           const sm = STATUS_META[entry.status] || STATUS_META.pending;
           const Icon = tm.icon;
           const ev = (entry.evidence || []).filter((a) => !a.is_deleted);
           return (
-            <div key={entry.id} data-testid={`so-appr-entry-${entry.id}`} className="rounded-lg border border-[#EFF0F2] bg-[#FAFBFC] p-2.5">
+            <div key={entry.id} data-testid={`so-appr-entry-${entry.id}`} className="py-2.5 first:pt-0 last:pb-0">
               <div className="flex items-start justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-2">
-                  <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md" style={{ background: `${tm.color}1A` }}>
-                    <Icon size={13} style={{ color: tm.color }} />
-                  </span>
+                <div className="flex min-w-0 items-start gap-2">
+                  <Icon size={15} className="mt-0.5 shrink-0 text-kn-action" aria-hidden="true" />
                   <div className="min-w-0">
-                    <p className="text-[11.5px] font-bold text-[#1C1C1E]">{tm.label}</p>
+                    <p className="text-fs-13 font-semibold text-kn-text">{tm.label}</p>
                     {entry.type === "special_price" && (
-                      <p className="text-[10.5px] text-[#6B6B73] tabular-nums">
+                      <p className="text-fs-12 text-kn-text-2 tabular-nums">
                         {entry.product_name} · <span className="line-through">{formatCurrency(entry.normal_price)}</span>{" "}
-                        → <b className="text-[#FF9500]">{formatCurrency(entry.requested_price)}</b>
+                        → <b className="text-kn-warning-text">{formatCurrency(entry.requested_price)}</b>
                       </p>
                     )}
                     {entry.amount != null && entry.type !== "special_price" && (
-                      <p className="text-[10.5px] text-[#6B6B73] tabular-nums">Nilai {formatCurrency(entry.amount)}</p>
+                      <p className="text-fs-12 text-kn-text-2 tabular-nums">Nilai {formatCurrency(entry.amount)}</p>
                     )}
                   </div>
                 </div>
-                <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[9.5px] font-bold uppercase ${sm.cls}`}>{sm.label}</span>
+                <StatusBadge status={entry.status} label={sm.label} tone={sm.tone} />
               </div>
-              {entry.reason && <p className="mt-1.5 text-[10.5px] text-[#3C3C43]">“{entry.reason}”</p>}
-              <p className="mt-1 text-[9.5px] text-[#8E8E93]">
-                Diminta oleh {entry.requested_by || "-"} · butuh peran <b className="uppercase">{entry.required_role}</b>
+              {entry.reason && <p className="mt-1.5 text-fs-12 text-kn-neutral">“{entry.reason}”</p>}
+              <p className="mt-1 text-fs-12 text-kn-text-2">
+                Diminta oleh {entry.requested_by || "-"} · perlu keputusan {roleLabel(entry.required_role) || "atasan"}
                 {entry.decided_by && ` · diputuskan ${entry.decided_by}`}
               </p>
               {/* Cek UI UAT v3 — alasan pemutus (mis. kenapa harga ditolak) dulu tidak terlihat oleh sales. */}
               {entry.decision_notes && (
-                <p className="mt-0.5 text-[10.5px] text-[#3C3C43]" data-testid={`so-appr-decision-notes-${entry.id}`}>
+                <p className="mt-0.5 text-fs-12 text-kn-neutral" data-testid={`so-appr-decision-notes-${entry.id}`}>
                   Catatan pemutus: “{entry.decision_notes}”
                 </p>
               )}
               {entry.status === "cancelled" && entry.cancel_reason && (
-                <p className="mt-0.5 text-[9.5px] text-[#8E8E93]" data-testid={`so-appr-cancel-reason-${entry.id}`}>
+                <p className="mt-0.5 text-fs-12 text-kn-text-2" data-testid={`so-appr-cancel-reason-${entry.id}`}>
                   {entry.cancel_reason}{entry.cancelled_by ? ` · ${entry.cancelled_by}` : ""}
                 </p>
               )}
@@ -175,19 +165,12 @@ export default function SoApprovalsPanel({ order, user, onRefresh }) {
 
               {entry.status === "rejected" && entry.type === "special_price" && canRequest && (canAskPrice || canUpdateSo || canCancelSo) && (
                 <div data-testid={`so-appr-rejected-actions-${entry.id}`} className="mt-2 grid gap-1.5 sm:grid-cols-3">
-                  {canAskPrice && <button data-testid={`so-appr-ask-again-${entry.id}`} disabled={busy} onClick={() => askAgain(entry)}
-                    className="rounded-md border border-[#FFE2B8] bg-[#FFF7EC] px-2.5 py-1.5 text-[11px] font-semibold text-[#9A5B00]">
-                    Ajukan harga lain
-                  </button>}
-                  {canUpdateSo && <button data-testid={`so-appr-keep-normal-${entry.id}`} disabled={busy} onClick={() => keepNormal(entry)}
-                    className="rounded-md border border-[#CBDFFF] bg-[#F2F7FF] px-2.5 py-1.5 text-[11px] font-semibold text-[#0058CC]">
+                  {canAskPrice && <Button kecil testId={`so-appr-ask-again-${entry.id}`} disabled={busy} onClick={() => askAgain(entry)}>Ajukan harga lain</Button>}
+                  {canUpdateSo && <Button kecil testId={`so-appr-keep-normal-${entry.id}`} disabled={busy} onClick={() => keepNormal(entry)}>
                     Lanjut harga normal ({formatCurrency(entry.normal_price)})
-                  </button>}
-                  {canCancelSo && <button data-testid={`so-appr-cancel-order-${entry.id}`} disabled={busy}
-                    onClick={() => { setCancelOpen((v) => !v); setSpOpen(false); }}
-                    className="rounded-md border border-[#F5C2C2] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#9B1C1C]">
-                    Batalkan pesanan
-                  </button>}
+                  </Button>}
+                  {canCancelSo && <Button kecil className="text-kn-danger-text" testId={`so-appr-cancel-order-${entry.id}`} disabled={busy}
+                    onClick={() => { setCancelOpen((v) => !v); setSpOpen(false); }}>Batalkan pesanan</Button>}
                 </div>
               )}
               {/* Aksi per entri */}
@@ -195,23 +178,11 @@ export default function SoApprovalsPanel({ order, user, onRefresh }) {
                 <div className="mt-2 flex flex-wrap items-center gap-1.5">
                   {isApprover && (
                     <>
-                      <button data-testid={`so-appr-approve-${entry.id}`} disabled={busy}
-                        className="inline-flex items-center gap-1 rounded-md bg-[#1B7A43] px-2.5 py-1 text-[10.5px] font-semibold text-white disabled:opacity-50"
-                        onClick={() => decide(entry, "approve")}>
-                        <CheckCircle2 size={12} /> Setujui
-                      </button>
-                      <button data-testid={`so-appr-reject-${entry.id}`} disabled={busy}
-                        className="inline-flex items-center gap-1 rounded-md border border-[#F5C2C2] bg-white px-2.5 py-1 text-[10.5px] font-semibold text-[#9B1C1C] disabled:opacity-50"
-                        onClick={() => decide(entry, "reject")}>
-                        <XCircle size={12} /> Tolak
-                      </button>
+                      <Button kecil jenis="utama" testId={`so-appr-approve-${entry.id}`} disabled={busy} onClick={() => decide(entry, "approve")}>Setujui</Button>
+                      <Button kecil className="text-kn-danger-text" testId={`so-appr-reject-${entry.id}`} disabled={busy} onClick={() => decide(entry, "reject")}>Tolak</Button>
                     </>
                   )}
-                  <button data-testid={`so-appr-evidence-${entry.id}`} disabled={busy}
-                    className="inline-flex items-center gap-1 rounded-md border border-[#E5E5EA] bg-white px-2.5 py-1 text-[10.5px] font-semibold text-[#3A3A3C] disabled:opacity-50"
-                    onClick={() => fileRefs.current[entry.id]?.click()}>
-                    <Paperclip size={12} /> Unggah Bukti
-                  </button>
+                  <Button kecil icon={Paperclip} testId={`so-appr-evidence-${entry.id}`} disabled={busy} onClick={() => fileRefs.current[entry.id]?.click()}>Unggah bukti</Button>
                   <input ref={(el) => (fileRefs.current[entry.id] = el)} type="file" accept="image/*,application/pdf"
                     className="hidden" onChange={(e) => onPickFile(entry, e)} />
                 </div>
@@ -223,27 +194,21 @@ export default function SoApprovalsPanel({ order, user, onRefresh }) {
 
       {/* Aksi pengajuan (sales / requester) */}
       {canRequest && (canAskPrice || (showCreditCta && canUpdateSo)) && (
-        <div className="mt-2.5 border-t border-[#EFF0F2] pt-2.5">
+        <div className="mt-2.5 border-t border-kn-divider pt-2.5">
           <div className="flex flex-wrap gap-1.5">
-            {canAskPrice && <button data-testid="so-appr-request-sp-toggle" disabled={busy}
-              className="inline-flex items-center gap-1 rounded-md border border-[#FFE2B8] bg-[#FFF7EC] px-2.5 py-1 text-[10.5px] font-semibold text-[#9A5B00]"
-              onClick={() => { setSpOpen((v) => !v); setCreditOpen(false); }}>
-              <Tag size={12} /> Ajukan Harga Khusus
-            </button>}
+            {canAskPrice && <Button kecil icon={Tag} testId="so-appr-request-sp-toggle" disabled={busy} aria-expanded={spOpen}
+              onClick={() => { setSpOpen((v) => !v); setCreditOpen(false); }}>Ajukan harga khusus</Button>}
             {showCreditCta && canUpdateSo && (
-              <button data-testid="so-appr-request-credit-toggle" disabled={busy}
-                className="inline-flex items-center gap-1 rounded-md border border-[#F5C2C2] bg-[#FDECEC] px-2.5 py-1 text-[10.5px] font-semibold text-[#9B1C1C]"
-                onClick={() => { setCreditOpen((v) => !v); setSpOpen(false); }}>
-                <CreditCard size={12} /> Minta Persetujuan Kredit
-              </button>
+              <Button kecil icon={CreditCard} testId="so-appr-request-credit-toggle" disabled={busy} aria-expanded={creditOpen}
+                onClick={() => { setCreditOpen((v) => !v); setSpOpen(false); }}>Minta persetujuan kredit</Button>
             )}
           </div>
 
           {spOpen && (
-            <div data-testid="so-appr-sp-form" className="mt-2 space-y-2 rounded-lg border border-[#EFF0F2] bg-[#FAFBFC] p-2.5">
-              <KNSelect data-testid="so-appr-sp-item" className="field !py-1.5 !text-[11px]" value={String(spItem)}
+            <div data-testid="so-appr-sp-form" className="mt-2 space-y-2 rounded-lg bg-kn-neutral-soft p-2.5">
+              <KNSelect data-testid="so-appr-sp-item" className="field" aria-label="Barang yang diajukan harganya" value={String(spItem)}
                 onValueChange={(v) => setSpItem(v)}
-                options={items.map((it, i) => ({ value: String(i), label: `${it.product_name || it.name} · ${formatCurrency(it.price)}/unit` }))} />
+                options={items.map((it, i) => ({ value: String(i), label: `${it.product_name || it.name}, ${formatCurrency(it.price)}/${it.unit || "satuan"}` }))} />
               <SpecialPriceRequestForm compact
                 product={{ id: items[Number(spItem)]?.product_id, name: items[Number(spItem)]?.product_name || items[Number(spItem)]?.name, price: items[Number(spItem)]?.normal_price || items[Number(spItem)]?.price }}
                 customer={{ id: order.customer_id, name: order.customer_name }} entityId={order.entity_id || ""} soId={order.id}
@@ -253,29 +218,25 @@ export default function SoApprovalsPanel({ order, user, onRefresh }) {
           )}
 
           {cancelOpen && (
-            <div data-testid="so-appr-cancel-form" className="mt-2 space-y-2 rounded-lg border border-[#F5C2C2] bg-[#FFF7F7] p-2.5">
+            <div data-testid="so-appr-cancel-form" className="mt-2 space-y-2 rounded-lg bg-kn-danger-soft p-2.5">
               <textarea data-testid="so-appr-cancel-reason" rows={2} value={cancelReason} onChange={(e) => setCancelReason(e.target.value)}
-                placeholder="Alasan pembatalan (wajib, mis. pelanggan tidak setuju harga normal)" className="w-full rounded-md border border-[#E5E5EA] bg-white px-2 py-1.5 text-[11px]" />
-              <button data-testid="so-appr-cancel-submit" disabled={busy || cancelReason.trim().length < 5} onClick={cancelOrder}
-                className="w-full rounded-md bg-[#9B1C1C] py-1.5 text-[11px] font-semibold text-white disabled:opacity-50">
-                Batalkan pesanan & lepas booking stok
-              </button>
+                aria-label="Alasan pembatalan" placeholder="Alasan pembatalan (wajib), contoh: pelanggan tidak setuju harga normal" className="textarea" />
+              <Button jenis="bahaya" testId="so-appr-cancel-submit" sibuk={busy} disabled={cancelReason.trim().length < 5} onClick={cancelOrder}>
+                Batalkan pesanan dan lepas stok yang ditahan
+              </Button>
             </div>
           )}
 
           {creditOpen && (
-            <div data-testid="so-appr-credit-form" className="mt-2 space-y-2 rounded-lg border border-[#EFF0F2] bg-[#FAFBFC] p-2.5">
+            <div data-testid="so-appr-credit-form" className="mt-2 space-y-2 rounded-lg bg-kn-neutral-soft p-2.5">
               <textarea data-testid="so-appr-credit-reason" rows={2} value={creditReason} onChange={(e) => setCreditReason(e.target.value)}
-                placeholder="Alasan permintaan persetujuan kredit (wajib)" className="w-full rounded-md border border-[#E5E5EA] bg-white px-2 py-1.5 text-[11px]" />
-              <button data-testid="so-appr-credit-submit" disabled={busy} onClick={requestCredit}
-                className="primary-button w-full justify-center py-1.5 text-[11px]">
-                {busy ? <Loader2 size={12} className="animate-spin" /> : <Plus size={12} />} Kirim Permintaan
-              </button>
+                aria-label="Alasan permintaan persetujuan kredit" placeholder="Alasan permintaan persetujuan kredit (wajib)" className="textarea" />
+              <Button jenis="utama" testId="so-appr-credit-submit" sibuk={busy} onClick={requestCredit}>Kirim permintaan</Button>
             </div>
           )}
         </div>
       )}
-    </div>
+    </Kotak>
     </>
   );
 }

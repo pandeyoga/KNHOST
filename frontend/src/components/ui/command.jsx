@@ -85,7 +85,7 @@ const CommandItem = React.forwardRef(({ className, ...props }, ref) => (
     className={cn(
       // UAT 24 Okt (audit UI tahap 2) — G0-04: `data-selected` cmdk = SOROTAN keyboard/kursor, bukan nilai terpilih.
       // Dulu diberi hijau penuh (--accent) sehingga butir yang disorot tampak "terpilih". Kini abu netral.
-      "relative flex cursor-default gap-2 select-none items-center rounded-sm px-2 py-1.5 text-sm outline-none data-[disabled=true]:pointer-events-none data-[selected=true]:bg-[#F2F2F7] data-[disabled=true]:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+      "relative flex cursor-default gap-2 select-none items-center rounded-sm px-2 py-1.5 text-sm outline-none data-[disabled=true]:pointer-events-none data-[selected=true]:bg-kn-neutral-soft data-[disabled=true]:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
       className
     )}
     {...props} />

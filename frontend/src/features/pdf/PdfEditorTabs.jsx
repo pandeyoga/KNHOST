@@ -20,8 +20,8 @@ import { Plus, Trash2, Upload, ImageOff, Save, Loader2, Info, AlertTriangle, Ext
 
 function Toggle({ label, checked, onChange, testId, hint, disabled = false }) {
   return (
-    <label className={`flex items-center justify-between gap-3 rounded-lg border border-[#EDEEF1] px-3 py-2 ${disabled ? "opacity-60" : ""}`}>
-      <span className="text-[12.5px] font-medium">{label}{hint && <span className="block text-[10.5px] font-normal text-[#9A9BA3]">{hint}</span>}</span>
+    <label className={`flex items-center justify-between gap-3 rounded-lg border border-kn-divider px-3 py-2 ${disabled ? "opacity-60" : ""}`}>
+      <span className="text-fs-13 font-medium">{label}{hint && <span className="block text-fs-12 font-normal text-kn-text-2">{hint}</span>}</span>
       <Switch checked={!!checked} onCheckedChange={onChange} data-testid={testId} disabled={disabled} />
     </label>
   );
@@ -46,7 +46,7 @@ function IdentityBlock({ branding, ptName, onResolve, resolving, canResolve, onO
     <div className="grid gap-2" data-testid="pdf-brand-identity">
       <div className="rounded-lg border border-kn-divider px-3 py-2">
         <div className="mb-1 flex flex-wrap items-center gap-2">
-          <span className="text-fs-12 font-bold uppercase tracking-wide text-kn-text-2">Identitas di kop</span>
+          <span className="text-fs-12 font-semibold text-kn-text-2">Identitas di kop</span>
           {onOpenProfile && (
             <button type="button" className="secondary-button btn-sm ml-auto" onClick={onOpenProfile}
               data-testid="pdf-brand-open-profile"><ExternalLink size={12} /> Ubah di Profil PT</button>
@@ -111,14 +111,14 @@ function ImageUpload({ label, hint, src, onFile, onRemove, testId }) {
   return (
     <Row label={label} hint={hint}>
       <div className="flex items-center gap-3">
-        <div className="flex h-16 min-w-[64px] max-w-[220px] items-center justify-center overflow-hidden rounded-md border border-[#E5E6EB] bg-[#F7F8FA] px-1">
-          {src ? <img src={src} alt={label} className="max-h-full max-w-full object-contain" /> : <ImageOff size={20} className="text-[#C4C5CC]" />}
+        <div className="flex h-16 min-w-[64px] max-w-[220px] items-center justify-center overflow-hidden rounded-md border border-kn-divider bg-kn-neutral-soft px-1">
+          {src ? <img src={src} alt={label} className="max-h-full max-w-full object-contain" /> : <ImageOff size={20} className="text-kn-text-2" />}
         </div>
         <div className="flex flex-col gap-1">
           <input ref={ref} type="file" accept="image/png,image/jpeg,image/webp" className="hidden"
             onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} data-testid={`${testId}-input`} />
           <button type="button" className="btn-secondary flex items-center gap-1.5" onClick={() => ref.current?.click()} data-testid={`${testId}-upload`}><Upload size={13} /> Unggah</button>
-          {src && <button type="button" className="text-[11px] text-[#C0392B] hover:underline" onClick={onRemove} data-testid={`${testId}-remove`}>Hapus</button>}
+          {src && <button type="button" className="text-fs-12 text-kn-danger-text hover:underline" onClick={onRemove} data-testid={`${testId}-remove`}>Hapus</button>}
         </div>
       </div>
     </Row>
@@ -128,9 +128,9 @@ function ImageUpload({ label, hint, src, onFile, onRemove, testId }) {
 function Row({ label, hint, children }) {
   return (
     <div className="grid gap-1">
-      <label className="text-[11px] font-bold uppercase tracking-[0.03em] text-[#6B6B73]">{label}</label>
+      <label className="text-fs-12 font-semibold text-kn-text-2">{label}</label>
       {children}
-      {hint && <p className="text-[10.5px] text-[#9A9BA3] leading-snug">{hint}</p>}
+      {hint && <p className="text-fs-12 text-kn-text-2 leading-snug">{hint}</p>}
     </div>
   );
 }
@@ -140,13 +140,13 @@ function ColorField({ value, onChange, testId }) {
     <div className="flex items-center gap-2">
       <input
         type="color" value={value || "#0058CC"} onChange={(e) => onChange(e.target.value)}
-        className="h-9 w-12 cursor-pointer rounded-md border border-[#D6D7DC] bg-white p-0.5"
+        className="h-9 w-12 cursor-pointer rounded-md border border-kn-divider bg-white p-0.5"
         data-testid={testId}
         aria-label="Pilih warna"
       />
       <input
         type="text" value={value || ""} onChange={(e) => onChange(e.target.value)}
-        className="form-input !w-[110px] font-mono text-[12px]"
+        className="form-input !w-[110px] font-mono text-fs-12"
         data-testid={testId ? `${testId}-hex` : undefined}
       />
       <div className="flex items-center gap-1">
@@ -175,7 +175,7 @@ export default function PdfEditorTabs({
   const sec = cf.sections || {};
   // Penanda "berbeda dari bawaan" per kunci (pola override sipro) — hanya di jenis dokumen.
   const differs = (k) => !ptScope && !isDefault && defaultEffective && JSON.stringify(cf[k]) !== JSON.stringify(defaultEffective[k]);
-  const Diff = ({ k }) => differs(k) ? <span className="ml-1 rounded bg-[#FFF3D6] px-1 text-[9px] font-bold text-[#8C4A00]" title="Menimpa bawaan seluruh dokumen">menimpa</span> : null;
+  const Diff = ({ k }) => differs(k) ? <span className="ml-1 rounded bg-kn-warning-soft px-1 text-fs-12 font-bold text-kn-warning-text" title="Menimpa bawaan seluruh dokumen">menimpa</span> : null;
   // KP-T6 — lapisan PT: isian di luar `ptLayerKeys` dikunci; yang berbeda dari aturan semua PT diberi tanda.
   const locked = (k) => ptScope && !ptLayerKeys.includes(k);
   const ptDiffers = (k) => ptScope && ptLayerKeys.includes(k) && groupConfig
@@ -214,7 +214,7 @@ export default function PdfEditorTabs({
   return (
     <section className="section-card" data-testid="pdf-editor">
       <Tabs value={part} onValueChange={setPart} className="w-full">
-        <div className="border-b border-[#EDEEF1] p-2">
+        <div className="border-b border-kn-divider p-2">
           <FilterChips testId="pdf-editor-parts" chipTestId={(k) => `pdf-tab-${k}`} ariaLabel="Bagian editor PDF"
             value={part} onChange={(k) => k && setPart(k)}
             options={EDITOR_TABS.map((t) => ({ key: t.id, label: t.label }))} />
@@ -265,12 +265,12 @@ export default function PdfEditorTabs({
                 onChange={(e) => patch("title_override", e.target.value)}
                 placeholder="mis. SURAT PESANAN" data-testid="pdf-title-override" />
             </Row>
-            <label className="flex items-center justify-between gap-3 rounded-lg border border-[#EDEEF1] px-3 py-2">
-              <span className="text-[12.5px] font-medium">Tampilkan logo perusahaan</span>
+            <label className="flex items-center justify-between gap-3 rounded-lg border border-kn-divider px-3 py-2">
+              <span className="text-fs-13 font-medium">Tampilkan logo perusahaan</span>
               <Switch checked={!!cf.show_logo} onCheckedChange={(v) => patch("show_logo", v)} data-testid="pdf-show-logo" />
             </label>
-            <label className="flex items-center justify-between gap-3 rounded-lg border border-[#EDEEF1] px-3 py-2">
-              <span className="text-[12.5px] font-medium">Tampilkan “terbilang” (nominal huruf)</span>
+            <label className="flex items-center justify-between gap-3 rounded-lg border border-kn-divider px-3 py-2">
+              <span className="text-fs-13 font-medium">Tampilkan “terbilang” (nominal huruf)</span>
               <Switch checked={!!cf.show_terbilang} onCheckedChange={(v) => patch("show_terbilang", v)} data-testid="pdf-show-terbilang" />
             </label>
             </fieldset>
@@ -278,7 +278,7 @@ export default function PdfEditorTabs({
 
           {/* ── KOP SURAT (branding per entitas) ───────────── */}
           <TabsContent value="kop" className="grid gap-3 mt-0">
-            <div className="flex items-start gap-2 rounded-lg bg-[#EFF4FF] px-3 py-2 text-[11.5px] text-[#0058CC]">
+            <div className="flex items-start gap-2 rounded-lg bg-kn-action-soft px-3 py-2 text-fs-12 text-kn-action">
               <Info size={14} className="mt-0.5 shrink-0" />
               <span>Kop surat per <b>PT</b>: nama, alamat, NPWP, dan kontak dari Profil PT; logo, gambar kop, dan cap disimpan di sini.</span>
             </div>
@@ -289,8 +289,8 @@ export default function PdfEditorTabs({
             <ImageUpload label="Cap perusahaan (stempel)" hint="PNG transparan; muncul di slot tanda tangan yang mencentang 'Cap'." src={img("stamp_b64")} onFile={(f) => onImageFile("stamp_b64", f)} onRemove={() => onImageFile("stamp_b64", null)} testId="pdf-brand-stamp" />
             <Row label="Logo" hint="PNG/JPG, disarankan < 200 KB.">
               <div className="flex items-center gap-3">
-                <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-md border border-[#E5E6EB] bg-[#F7F8FA]">
-                  {logoSrc ? <img src={logoSrc} alt="logo" className="max-h-full max-w-full object-contain" /> : <ImageOff size={20} className="text-[#C4C5CC]" />}
+                <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-md border border-kn-divider bg-kn-neutral-soft">
+                  {logoSrc ? <img src={logoSrc} alt="logo" className="max-h-full max-w-full object-contain" /> : <ImageOff size={20} className="text-kn-text-2" />}
                 </div>
                 <div className="flex flex-col gap-1">
                   <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden"
@@ -299,7 +299,7 @@ export default function PdfEditorTabs({
                     onClick={() => fileRef.current?.click()} data-testid="pdf-brand-logo-upload">
                     <Upload size={13} /> Unggah Logo
                   </button>
-                  {logoSrc && <button type="button" className="text-[11px] text-[#C0392B] hover:underline" onClick={onRemoveLogo} data-testid="pdf-brand-logo-remove">Hapus logo</button>}
+                  {logoSrc && <button type="button" className="text-fs-12 text-kn-danger-text hover:underline" onClick={onRemoveLogo} data-testid="pdf-brand-logo-remove">Hapus logo</button>}
                 </div>
               </div>
             </Row>
@@ -307,9 +307,9 @@ export default function PdfEditorTabs({
               <button className="btn-primary flex items-center gap-1.5" onClick={onSaveBranding} disabled={savingBrand} data-testid="pdf-brand-save">
                 {savingBrand ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Simpan Logo &amp; Gambar
               </button>
-              <span className="text-[10.5px] text-[#6B6B73]">Logo, gambar kop &amp; cap berlaku untuk semua dokumen PT ini; pratinjau memakai gambar baru setelah disimpan.</span>
-              {brandingMsg && <span className="text-[11.5px] font-semibold text-[#1F7A45]">{brandingMsg}</span>}
-              {brandingErr && <span className="text-[11.5px] font-semibold text-[#C0392B]">{brandingErr}</span>}
+              <span className="text-fs-12 text-kn-text-2">Logo, gambar kop &amp; cap berlaku untuk semua dokumen PT ini; pratinjau memakai gambar baru setelah disimpan.</span>
+              {brandingMsg && <span className="text-fs-12 font-semibold text-kn-success-text">{brandingMsg}</span>}
+              {brandingErr && <span className="text-fs-12 font-semibold text-kn-danger-text">{brandingErr}</span>}
             </div>
           </TabsContent>
 
@@ -361,12 +361,12 @@ export default function PdfEditorTabs({
             {ptScope && <GroupOnlyNote testId="pdf-group-only-field" />}
             <fieldset disabled={ptScope} className={`grid gap-3 ${ptScope ? "mt-2 opacity-60" : ""}`}>
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-[0.03em] text-[#6B6B73]">Field Tambahan</span>
+              <span className="text-fs-12 font-semibold text-kn-text-2">Field Tambahan</span>
               <button type="button" className="btn-secondary flex items-center gap-1" onClick={addCustom} data-testid="pdf-custom-add"><Plus size={13} /> Tambah</button>
             </div>
-            {customFields.length === 0 && <p className="text-[11.5px] text-[#9A9BA3]">Belum ada field tambahan. Field ini muncul di bagian meta dokumen.</p>}
+            {customFields.length === 0 && <p className="text-fs-12 text-kn-text-2">Belum ada field tambahan. Field ini muncul di bagian meta dokumen.</p>}
             {customFields.length > 0 && (
-              <div className="flex items-center gap-2 text-[10.5px] font-semibold text-[#6B6B73]" aria-hidden="true">
+              <div className="flex items-center gap-2 text-fs-12 font-semibold text-kn-text-2" aria-hidden="true">
                 <span className="flex-1">Label</span><span className="flex-1">Nilai</span><span className="w-8" />
               </div>
             )}
@@ -375,7 +375,7 @@ export default function PdfEditorTabs({
                 <div key={i} className="flex items-center gap-2" data-testid={`pdf-custom-row-${i}`}>
                   <input className="form-input flex-1" aria-label={`Label field ${i + 1}`} placeholder="mis. No. Kontrak" value={r.label} onChange={(e) => updCustom(i, "label", e.target.value)} />
                   <input className="form-input flex-1" aria-label={`Nilai field ${i + 1}`} placeholder="mis. KTR-2026-01" value={r.value} onChange={(e) => updCustom(i, "value", e.target.value)} />
-                  <button type="button" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[#EDEEF1] text-[#C0392B] transition-colors hover:bg-[#FDECEA]" onClick={() => delCustom(i)} data-testid={`pdf-custom-del-${i}`} aria-label="Hapus"><Trash2 size={15} /></button>
+                  <button type="button" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-kn-divider text-kn-danger-text transition-colors hover:bg-kn-danger-soft" onClick={() => delCustom(i)} data-testid={`pdf-custom-del-${i}`} aria-label="Hapus"><Trash2 size={15} /></button>
                 </div>
               ))}
             </div>
@@ -388,12 +388,12 @@ export default function PdfEditorTabs({
           {/* ── TANDA TANGAN (slots) ───────────────────────── */}
           <TabsContent value="ttd" className="grid gap-3 mt-0">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-[0.03em] text-[#6B6B73]">Slot Tanda Tangan<PtMark k="signature_slots" /></span>
+              <span className="text-fs-12 font-semibold text-kn-text-2">Slot Tanda Tangan<PtMark k="signature_slots" /></span>
               <button type="button" className="btn-secondary flex items-center gap-1" onClick={addSig} data-testid="pdf-sig-add"><Plus size={13} /> Tambah Slot</button>
             </div>
-            {sigs.length === 0 && <p className="text-[11.5px] text-[#9A9BA3]">Kosong = pakai slot tanda tangan bawaan dokumen. Tambahkan untuk override.</p>}
+            {sigs.length === 0 && <p className="text-fs-12 text-kn-text-2">Kosong = pakai slot tanda tangan bawaan dokumen. Tambahkan untuk override.</p>}
             {sigs.length > 0 && (
-              <div className="grid grid-cols-[1fr_1fr_1fr_auto_auto] gap-2 text-[10.5px] font-semibold text-[#6B6B73]" aria-hidden="true">
+              <div className="grid grid-cols-[1fr_1fr_1fr_auto_auto] gap-2 text-fs-12 font-semibold text-kn-text-2" aria-hidden="true">
                 <span>Label</span><span>Peran / jabatan</span><span>Nama</span><span>Cap</span><span className="w-8" />
               </div>
             )}
@@ -403,8 +403,8 @@ export default function PdfEditorTabs({
                   <input className="form-input min-w-0" aria-label={`Label slot ${i + 1}`} placeholder="mis. Hormat kami" value={r.label} onChange={(e) => updSig(i, "label", e.target.value)} />
                   <input className="form-input min-w-0" aria-label={`Peran slot ${i + 1}`} placeholder="mis. Keuangan" value={r.role} onChange={(e) => updSig(i, "role", e.target.value)} />
                   <input className="form-input min-w-0" aria-label={`Nama slot ${i + 1}`} placeholder="mis. Dewi" value={r.name} onChange={(e) => updSig(i, "name", e.target.value)} />
-                  <label className="flex items-center gap-1 text-[10.5px] whitespace-nowrap" title="Tempel cap perusahaan di slot ini"><input type="checkbox" checked={!!r.show_stamp} onChange={(e) => updSig(i, "show_stamp", e.target.checked)} data-testid={`pdf-sig-stamp-${i}`} /> Cap</label>
-                  <button type="button" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[#EDEEF1] text-[#C0392B] transition-colors hover:bg-[#FDECEA]" onClick={() => delSig(i)} data-testid={`pdf-sig-del-${i}`} aria-label="Hapus"><Trash2 size={15} /></button>
+                  <label className="flex items-center gap-1 text-fs-12 whitespace-nowrap" title="Tempel cap perusahaan di slot ini"><input type="checkbox" checked={!!r.show_stamp} onChange={(e) => updSig(i, "show_stamp", e.target.checked)} data-testid={`pdf-sig-stamp-${i}`} /> Cap</label>
+                  <button type="button" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-kn-divider text-kn-danger-text transition-colors hover:bg-kn-danger-soft" onClick={() => delSig(i)} data-testid={`pdf-sig-del-${i}`} aria-label="Hapus"><Trash2 size={15} /></button>
                 </div>
               ))}
             </div>

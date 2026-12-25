@@ -46,7 +46,7 @@ export default function SiteSelect({ value, onChange, entityId = "", label = "Lo
         placeholder="Pilih lokasi" onValueChange={(v) => onChange?.(v)}
         options={sites.map((s) => ({ value: s.id, label: `${s.name}${s.city && s.city !== s.name ? ` · ${s.city}` : ""}` }))} />
       {showReceiving && value && (
-        <span data-testid={`${testId}-receiving`} className={`mt-1 flex items-center gap-1 text-[11px] ${err ? "text-[#A8221A]" : "text-[#4A4A52]"}`}>
+        <span data-testid={`${testId}-receiving`} className={`mt-1 flex items-center gap-1 text-fs-12 ${err ? "text-kn-danger-text" : "text-kn-neutral"}`}>
           <MapPin size={11} /> {err || (recv ? `Diterima di ${recv.name || recv.code} (gudang penerimaan lokasi)` : "Memuat gudang penerimaan…")}
         </span>
       )}

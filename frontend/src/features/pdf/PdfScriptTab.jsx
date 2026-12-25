@@ -28,22 +28,22 @@ function ScriptField({ label, hint, value, onChange, placeholders, testId, mark 
   };
   return (
     <div className="grid gap-1.5">
-      <label className="text-[11px] font-bold uppercase tracking-[0.03em] text-[#6B6B73]">{label}{mark}</label>
-      <textarea ref={ref} data-testid={testId} className={`form-input min-h-[96px] leading-relaxed ${unknown.length ? "!border-[#E0A800]" : ""}`}
+      <label className="text-fs-12 font-semibold text-kn-text-2">{label}{mark}</label>
+      <textarea ref={ref} data-testid={testId} className={`form-input min-h-[96px] leading-relaxed ${unknown.length ? "!border-kn-warning-text" : ""}`}
         value={value || ""} onChange={(e) => onChange(e.target.value)} placeholder={hint} />
       <div className="flex flex-wrap gap-1">
         {(placeholders || []).map((p) => (
           <button key={p.token} type="button" data-testid={`${testId}-chip-${p.token}`} title={p.label}
-            className="rounded-full border border-[#C9DDF7] bg-[#EFF4FF] px-2 py-0.5 font-mono text-[10.5px] text-[#0058CC] hover:bg-[#DCE9FB]"
+            className="rounded-full bg-kn-action-soft px-2 py-0.5 font-mono text-fs-12 text-kn-action hover:bg-kn-action-soft"
             onClick={() => insert(p.token)}>{`{{${p.token}}}`}</button>
         ))}
       </div>
       {unknown.length > 0 ? (
-        <p data-testid={`${testId}-unknown`} className="flex items-center gap-1 text-[11px] font-semibold text-[#8C4A00]">
+        <p data-testid={`${testId}-unknown`} className="flex items-center gap-1 text-fs-12 font-semibold text-kn-warning-text">
           <AlertTriangle size={12} /> Placeholder tidak dikenal: {unknown.map((t) => `{{${t}}}`).join(", ")} — tidak akan terisi & ditolak saat simpan.
         </p>
       ) : value ? (
-        <p className="flex items-center gap-1 text-[11px] text-[#1F7A45]"><CheckCircle2 size={12} /> Semua placeholder dikenal.</p>
+        <p className="flex items-center gap-1 text-fs-12 text-kn-success-text"><CheckCircle2 size={12} /> Semua placeholder dikenal.</p>
       ) : null}
     </div>
   );
@@ -53,7 +53,7 @@ export default function PdfScriptTab({ config, patch, placeholders, mark = () =>
   const notes = (placeholders || []).filter((p) => p.note);
   return (
     <div className="grid gap-3">
-      <div className="flex items-start gap-2 rounded-lg bg-[#EFF4FF] px-3 py-2 text-[11.5px] text-[#0058CC]">
+      <div className="flex items-start gap-2 rounded-lg bg-kn-action-soft px-3 py-2 text-fs-12 text-kn-action">
         <Info size={14} className="mt-0.5 shrink-0" />
         <span>Naskah tercetak pada dokumen NYATA. Klik chip untuk menyisipkan nilai dari dokumen (nomor, pihak, total…). Placeholder asing ditolak — dokumen resmi tidak boleh terbit dengan <code>{"{{apa_saja}}"}</code> mentah.</span>
       </div>

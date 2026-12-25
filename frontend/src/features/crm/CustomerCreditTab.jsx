@@ -122,7 +122,7 @@ export default function CustomerCreditTab({ customer, currentUser, selectedEntit
       <section className="mb-3" aria-labelledby="customer-credit-effective-title">
         <h4 id="customer-credit-effective-title" className="mb-1.5 text-fs-13 font-bold text-kn-text">Profil kredit yang berlaku</h4>
         {eff.limit_source === "kedaluwarsa" && (
-          <p className="mb-2 flex items-start gap-1.5 rounded-lg border border-kn-divider bg-kn-warning-soft px-3 py-2 text-fs-12 text-kn-warning-text"
+          <p className="mb-2 flex items-start gap-1.5 rounded-lg bg-kn-warning-soft px-3 py-2 text-fs-12 text-kn-warning-text"
             data-testid="customer-credit-expired">
             <AlertTriangle size={14} aria-hidden="true" className="mt-0.5 shrink-0" />
             Plafon khusus berakhir {formatDate(eff.limit_valid_until)} — sekarang memakai bawaan PT.

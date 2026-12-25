@@ -20,12 +20,12 @@ export default class ErrorBoundary extends Component {
   render() {
     if (!this.state.error) return this.props.children;
     return (
-      <div data-testid="view-error-boundary" className="m-6 rounded-lg border border-[#F2C4C4] bg-[#FFF5F5] p-5">
-        <p className="text-[14px] font-bold text-[#B42318]">Layar ini gagal ditampilkan</p>
-        <p className="mt-1 text-[12.5px] text-[#3C3C43]">
+      <div data-testid="view-error-boundary" className="m-6 rounded-lg bg-kn-danger-soft p-5">
+        <p className="text-fs-14 font-bold text-kn-danger-text">Layar ini gagal ditampilkan</p>
+        <p className="mt-1 text-fs-13 text-kn-neutral">
           Terjadi kesalahan saat merender halaman. Menu lain tetap bisa dipakai — pindah halaman atau coba lagi.
         </p>
-        <p data-testid="view-error-message" className="mt-2 break-all font-mono text-[11px] text-[#6B6B73]">
+        <p data-testid="view-error-message" className="mt-2 break-all font-mono text-fs-12 text-kn-text-2">
           {String(this.state.error?.message || this.state.error)}
         </p>
         <button

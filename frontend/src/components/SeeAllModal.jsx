@@ -29,7 +29,7 @@ export function SeeAllFooter({
       data-testid={testId}
       onClick={onClick}
       className={className
-        || "flex w-full items-center justify-center gap-1.5 border-t border-dashed border-[#E0E4EA] bg-[#FAFBFC] px-3 py-2 text-[11.5px] font-semibold transition-colors hover:bg-[#F2F6FC]"}
+        || "flex w-full items-center justify-center gap-1.5 border-t border-dashed border-kn-divider bg-kn-neutral-soft px-3 py-2 text-fs-12 font-semibold transition-colors hover:bg-kn-action-soft"}
       style={style || { color: accent }}
     >
       Menampilkan {shown} dari {total} {label} · Lihat semua →
@@ -42,7 +42,7 @@ export default function SeeAllModal({
   rows = [], renderRow, rowText, pageSize = 10, testId = "see-all",
   emptyText = "Tidak ada baris yang cocok dengan pencarian.",
   searchPlaceholder = "Cari nomor, nama, atau keterangan…",
-  listClassName = "divide-y divide-[#F4F5F7]",
+  listClassName = "divide-y divide-kn-divider",
   footerNote = null,
 }) {
   const [q, setQ] = useState("");
@@ -85,7 +85,7 @@ export default function SeeAllModal({
         onClick={(e) => e.stopPropagation()}
       >
         {/* KEPALA — judul + jumlah + pencarian, menempel saat isi di-scroll */}
-        <div className="sticky top-0 z-10 rounded-t-xl border-b border-[#EFF0F2] bg-white px-4 py-3">
+        <div className="sticky top-0 z-10 rounded-t-xl border-b border-kn-divider bg-white px-4 py-3">
           <div className="flex items-start justify-between gap-3">
             <div className="flex min-w-0 items-center gap-2">
               {Icon && (
@@ -96,16 +96,16 @@ export default function SeeAllModal({
               )}
               <div className="min-w-0">
                 <h3 data-testid={`${testId}-title`}
-                  className="flex items-center gap-2 text-[13.5px] font-bold leading-tight text-[#1C1C1E]">
+                  className="flex items-center gap-2 text-fs-13 font-bold leading-tight text-kn-text">
                   {/* UAT 24 Okt (audit UI tahap 2) — G0-01: judul papan panjang terpotong di HP → maks 2 baris. */}
                   <span className="line-clamp-2 sm:line-clamp-1">{title}</span>
                   <span data-testid={`${testId}-count`}
-                    className="shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-bold tabular-nums"
+                    className="shrink-0 rounded-full px-2 py-0.5 text-fs-12 font-bold tabular-nums"
                     style={{ background: `${accent}14`, color: accent }}>
                     {rows.length}
                   </span>
                 </h3>
-                {subtitle && <p className="mt-0.5 truncate text-[11px] text-[#6B6B73]">{subtitle}</p>}
+                {subtitle && <p className="mt-0.5 truncate text-fs-12 text-kn-text-2">{subtitle}</p>}
               </div>
             </div>
             <button type="button" className="icon-button shrink-0" aria-label="Tutup"
@@ -115,13 +115,13 @@ export default function SeeAllModal({
           </div>
           <div className="relative mt-2">
             <Search size={13}
-              className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[#9A9BA3]" />
+              className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-kn-text-2" />
             <input
               value={q}
               onChange={(e) => { setQ(e.target.value); setPage(1); }}
               data-testid={`${testId}-search`}
               placeholder={searchPlaceholder}
-              className="w-full rounded-lg border border-[#E5E5EA] bg-[#FAFBFC] py-1.5 pl-8 pr-3 text-[12px] outline-none transition-colors focus:border-[#0058CC] focus:bg-white"
+              className="w-full rounded-lg border border-kn-divider bg-kn-neutral-soft py-1.5 pl-8 pr-3 text-fs-12 outline-none transition-colors focus:border-kn-action focus:bg-white"
             />
           </div>
         </div>
@@ -129,9 +129,9 @@ export default function SeeAllModal({
         {/* BADAN — daftar berhalaman */}
         <div className="max-h-[55vh] overflow-y-auto" data-testid={`${testId}-body`}>
           {slice.length === 0 ? (
-            <div className="px-4 py-10 text-center text-[11.5px] text-[#6B6B73]"
+            <div className="px-4 py-10 text-center text-fs-12 text-kn-text-2"
               data-testid={`${testId}-empty`}>
-              <Inbox size={22} className="mx-auto mb-1.5 text-[#D6D6DB]" />
+              <Inbox size={22} className="mx-auto mb-1.5 text-kn-text-2" />
               {emptyText}
             </div>
           ) : (
@@ -140,13 +140,13 @@ export default function SeeAllModal({
         </div>
 
         {/* KAKI — info rentang + paginasi, menempel di bawah */}
-        <div className="sticky bottom-0 rounded-b-xl border-t border-[#EFF0F2] bg-[#FAFBFC] px-4 py-2.5">
+        <div className="sticky bottom-0 rounded-b-xl border-t border-kn-divider bg-kn-neutral-soft px-4 py-2.5">
           {footerNote}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[11px] tabular-nums text-[#6B6B73]" data-testid={`${testId}-info`}>
+            <span className="text-fs-12 tabular-nums text-kn-text-2" data-testid={`${testId}-info`}>
               {filtered.length === 0 ? "0 baris" : (
-                <>Menampilkan <b className="text-[#1C1C1E]">{from}–{to}</b> dari{" "}
-                  <b className="text-[#1C1C1E]">{filtered.length}</b>
+                <>Menampilkan <b className="text-kn-text">{from}–{to}</b> dari{" "}
+                  <b className="text-kn-text">{filtered.length}</b>
                   {q ? ` hasil (${rows.length} total)` : ""}</>
               )}
             </span>
@@ -155,17 +155,17 @@ export default function SeeAllModal({
                 <button type="button" data-testid={`${testId}-prev`}
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
                   disabled={cur <= 1}
-                  className="inline-flex items-center gap-1 rounded-md border border-[#E5E5EA] bg-white px-2 py-1 text-[11px] font-semibold text-[#3C3C43] hover:bg-[#F2F2F7] disabled:cursor-not-allowed disabled:opacity-40">
+                  className="inline-flex items-center gap-1 rounded-md border border-kn-divider bg-white px-2 py-1 text-fs-12 font-semibold text-kn-neutral hover:bg-kn-neutral-soft disabled:cursor-not-allowed disabled:opacity-40">
                   <ChevronLeft size={12} /> Sebelumnya
                 </button>
                 <span data-testid={`${testId}-page`}
-                  className="whitespace-nowrap px-1.5 text-[11px] font-semibold tabular-nums text-[#6B6B73]">
+                  className="whitespace-nowrap px-1.5 text-fs-12 font-semibold tabular-nums text-kn-text-2">
                   Hal {cur} / {totalPages}
                 </span>
                 <button type="button" data-testid={`${testId}-next`}
                   onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                   disabled={cur >= totalPages}
-                  className="inline-flex items-center gap-1 rounded-md border border-[#E5E5EA] bg-white px-2 py-1 text-[11px] font-semibold text-[#3C3C43] hover:bg-[#F2F2F7] disabled:cursor-not-allowed disabled:opacity-40">
+                  className="inline-flex items-center gap-1 rounded-md border border-kn-divider bg-white px-2 py-1 text-fs-12 font-semibold text-kn-neutral hover:bg-kn-neutral-soft disabled:cursor-not-allowed disabled:opacity-40">
                   Berikutnya <ChevronRight size={12} />
                 </button>
               </div>

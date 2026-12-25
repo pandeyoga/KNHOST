@@ -38,15 +38,15 @@ export const MasterGovernancePanel = () => {
   if (!pv) return error ? <div data-testid="mg-error" className="catalog-alert error">{error}</div> : null;
   const nPicked = Object.values(picked).filter(Boolean).length;
   return (
-    <section data-testid="master-governance-panel" className="section-card space-y-3 p-3 text-[12px]">
-      <h3 className="flex items-center gap-1.5 text-[13px] font-bold"><ShieldCheck size={15} /> Tata kelola master (preview legacy)</h3>
-      <p className="text-[#6B6B73]">{pv.product_count} produk · kosong {pv.missing.length} · tidak kanonik {pv.non_canonical.length} · konflik {pv.conflicts.length} · kandidat duplikat {pv.duplicate_candidates.length}. Standar penamaan: {pv.policy.naming_standard}.</p>
+    <section data-testid="master-governance-panel" className="section-card space-y-3 p-3 text-fs-12">
+      <h3 className="flex items-center gap-1.5 text-fs-13 font-bold"><ShieldCheck size={15} /> Tata kelola master (preview legacy)</h3>
+      <p className="text-kn-text-2">{pv.product_count} produk · kosong {pv.missing.length} · tidak kanonik {pv.non_canonical.length} · konflik {pv.conflicts.length} · kandidat duplikat {pv.duplicate_candidates.length}. Standar penamaan: {pv.policy.naming_standard}.</p>
       {pv.proposals.length > 0 && (
         <div data-testid="mg-proposals" className="space-y-1">
           {pv.proposals.map((p) => (
             <label key={key(p)} data-testid={`mg-proposal-${p.product_id}-${p.field}`} className="flex items-center gap-2">
               <input type="checkbox" checked={!!picked[key(p)]} onChange={(e) => setPicked({ ...picked, [key(p)]: e.target.checked })} />
-              <span className="font-mono">{p.sku}</span> {p.field}: <s>{p.from || "∅"}</s> → <b>{p.to}</b> <span className="text-[#8E8E93]">({p.reason})</span>
+              <span className="font-mono">{p.sku}</span> {p.field}: <s>{p.from || "∅"}</s> → <b>{p.to}</b> <span className="text-kn-text-2">({p.reason})</span>
             </label>
           ))}
           <div className="flex gap-2">

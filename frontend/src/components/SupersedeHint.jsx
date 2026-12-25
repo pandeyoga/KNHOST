@@ -29,7 +29,7 @@ export function SupersedeHintList({ hints = [], pickable = [], onPick, testId = 
   if (!hints.length) return null;
   const pickMap = new Map((pickable || []).map((p) => [p.id, p]));
   return (
-    <div data-testid={testId} className="space-y-1 rounded-lg bg-[#FFF6E5] px-3 py-2 text-left text-[11.5px] text-[#8C4A00]">
+    <div data-testid={testId} className="space-y-1 rounded-lg bg-kn-warning-soft px-3 py-2 text-left text-fs-12 text-kn-warning-text">
       {hints.map((h) => {
         const t = h.superseded_by;
         const target = t && pickMap.get(t.id);
@@ -37,7 +37,7 @@ export function SupersedeHintList({ hints = [], pickable = [], onPick, testId = 
           <div key={h.product_id} data-testid={`${testId}-${h.sku}`} className="flex flex-wrap items-center gap-1.5">
             <span>SKU <b className="font-mono">{h.sku}</b> {t ? <>digantikan oleh <b className="font-mono">{t.sku}</b>{t.name ? ` — ${t.name}` : ""}</> : "sudah digantikan (pengganti tidak ditemukan)"}.</span>
             {target && onPick && (
-              <button type="button" data-testid={`${testId}-pick-${t.sku}`} className="secondary-button !py-0.5 text-[11px]" onClick={() => onPick(target)}>
+              <button type="button" data-testid={`${testId}-pick-${t.sku}`} className="secondary-button !py-0.5 text-fs-12" onClick={() => onPick(target)}>
                 <ArrowRight size={12} /> Pilih {t.sku}
               </button>
             )}

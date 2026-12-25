@@ -96,7 +96,7 @@ export default function CashAccountField({ entityId, cashType = "", value, onCha
   const jenis = CASH_TYPE_LABEL[cashType] || "kas/bank";
   return (
     <div className={className} data-testid={testId}>
-      <label className="text-fs-12 font-bold uppercase tracking-wide text-kn-text-2">{label}</label>
+      <label className="text-fs-12 font-semibold text-kn-text-2">{label}</label>
       <KNSelect data-testid={`${testId}-select`} className="field" value={value || ""}
         onValueChange={(v) => onChange?.(v)} options={options} disabled={state !== "pilih"}
         placeholder={state === "memuat" ? "Memuat rekening…" : "Pilih rekening"} />

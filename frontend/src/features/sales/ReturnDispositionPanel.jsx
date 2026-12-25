@@ -85,7 +85,7 @@ export function DispositionActionBar({ returnId, imgs, stage, sel, rows, onDone,
   if (stage === "supplier_dispose_failed") {
     // AUD-RET-01 — buang BS terhenti di tengah: lanjutkan langkah yang tertinggal (alasan & foto memakai keputusan awal)
     return (
-      <div className="mt-2 space-y-2 rounded-lg border border-kn-divider bg-kn-danger-soft p-3" data-testid="disposition-actions">
+      <div className="mt-2 space-y-2 rounded-lg bg-kn-danger-soft p-3" data-testid="disposition-actions">
         <p className="text-fs-14">Buang BS sebelumnya terhenti di tengah. Melanjutkan hanya menyelesaikan langkah yang tertinggal, jurnal dan stok tidak dihitung dua kali.</p>
         <div className="flex items-center gap-2">
           {btn("dispose", "Lanjutkan buang BS", "disposition-dispose-resume")}

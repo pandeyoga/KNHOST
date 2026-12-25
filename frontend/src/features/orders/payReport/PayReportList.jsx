@@ -223,7 +223,7 @@ export default function PayReportList({ reports = [], canDecide = false, canCrea
 
   return (
     <div className="space-y-2" data-testid="pay-report-list">
-      <p className="text-fs-12 font-bold uppercase tracking-wide text-kn-text-2">Laporan bayar</p>
+      <p className="text-fs-12 font-semibold text-kn-text-2">Laporan bayar</p>
       <ErrorNotice message={error} onDismiss={() => setError("")} testId="pay-report-error" />
       {info && <p className="notice-bar info text-fs-12" data-testid="pay-report-notice">{info}</p>}
       <ul className="space-y-2">

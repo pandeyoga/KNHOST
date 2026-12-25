@@ -119,7 +119,7 @@ function UnitSummary({ summary }) {
     <div className="flex flex-wrap gap-2" data-testid="return-timeline-summary">
       {summary.per_unit.map((g) => (
         <div key={g.unit} className="rounded-lg border border-kn-divider bg-white px-2.5 py-1.5 text-fs-12" data-testid={`timeline-unit-${g.unit}`}>
-          <b className="uppercase">{g.unit}</b> · klaim {formatQty(g.claimed)} · lolos QC {formatQty(g.accepted)} · diselesaikan {formatQty(g.settled)} · {g.rolls} roll
+          <b>{g.unit}</b> · klaim {formatQty(g.claimed)} · lolos QC {formatQty(g.accepted)} · diselesaikan {formatQty(g.settled)} · {g.rolls} roll
         </div>
       ))}
       <span className="self-center text-fs-12 text-kn-text-2">{summary.value_basis}</span>

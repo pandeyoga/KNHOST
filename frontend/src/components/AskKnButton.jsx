@@ -46,12 +46,12 @@ export function AskKnButton({ type, id, label, className = "secondary-button", b
         <button type="button" className={className} data-testid={`ask-kn-${type}`}><Sparkles size={13} aria-hidden="true" /> {buttonLabel}</button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="max-w-[320px]">
-        <DropdownMenuLabel className="text-[11px]">Tanyakan tentang {label || id}</DropdownMenuLabel>
+        <DropdownMenuLabel className="text-fs-12">Tanyakan tentang {label || id}</DropdownMenuLabel>
         {(PRESETS[type] || []).map((q, i) => (
-          <DropdownMenuItem key={i} className="text-[12px]" onSelect={() => go(q)} data-testid={`ask-kn-${type}-q-${i}`}>{q}</DropdownMenuItem>
+          <DropdownMenuItem key={i} className="text-fs-12" onSelect={() => go(q)} data-testid={`ask-kn-${type}-q-${i}`}>{q}</DropdownMenuItem>
         ))}
         <DropdownMenuSeparator />
-        <DropdownMenuItem className="text-[12px] font-medium" onSelect={() => go("")} data-testid={`ask-kn-${type}-custom`}>
+        <DropdownMenuItem className="text-fs-12 font-medium" onSelect={() => go("")} data-testid={`ask-kn-${type}-custom`}>
           <PenLine size={13} className="mr-1.5" /> Tulis pertanyaan sendiri…
         </DropdownMenuItem>
       </DropdownMenuContent>

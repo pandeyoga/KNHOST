@@ -223,13 +223,13 @@ export default function ReturnSettleModal({ ret, open, onClose, onSettle }) {
 
       {/* R3 — Lokasi gudang penerimaan (owner tetap = entitas SO) */}
       {movesStock && physLocs.length > 0 && (
-        <div className="rounded-md border border-kn-divider bg-kn-action-soft p-2.5 mb-3 text-fs-12" data-testid="settle-physical-location">
+        <div className="rounded-md bg-kn-action-soft p-2.5 mb-3 text-fs-12" data-testid="settle-physical-location">
           <Warehouse size={13} className="inline mr-1" /> Roll masuk karantina di <b>lokasi fisik hasil scan</b>: {physNames.join(", ") || "—"}.
           Untuk memindah barang, scan Kirim → Tiba di panel Perjalanan Retur.
         </div>
       )}
       {movesStock && !physLocs.length && (
-        <div className="rounded-md border border-kn-divider bg-kn-action-soft p-2.5 mb-3" data-testid="settle-destination">
+        <div className="rounded-md bg-kn-action-soft p-2.5 mb-3" data-testid="settle-destination">
           <label className="flex items-center gap-1.5 text-fs-12 font-semibold text-kn-action mb-1.5">
             <Warehouse size={13} /> Lokasi Gudang Penerimaan Retur
           </label>
@@ -254,7 +254,7 @@ export default function ReturnSettleModal({ ret, open, onClose, onSettle }) {
 
       {/* R5.3 — Akun Kas/Bank untuk refund TUNAI (hanya relevan bila order dibayar tunai) */}
       {outcome === "refund" && (
-        <div className="rounded-md border border-kn-divider bg-kn-action-soft p-2.5 mb-3" data-testid="settle-refund-account-box">
+        <div className="rounded-md bg-kn-action-soft p-2.5 mb-3" data-testid="settle-refund-account-box">
           <label className="flex items-center gap-1.5 text-fs-12 font-semibold text-kn-action mb-1.5">
             <Coins size={13} /> Akun Kas/Bank Pengembalian Dana Tunai
           </label>

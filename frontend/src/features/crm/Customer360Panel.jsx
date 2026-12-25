@@ -294,19 +294,19 @@ function MiniModal({ title, icon, children, footer, onClose, testId }) {
   return (
     <div className="modal-overlay" data-testid={testId} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="modal-card" style={{ maxWidth: 440, width: "92vw" }}>
-        <div className="flex items-center justify-between px-4 py-3 border-b border-[#EFF0F2]">
-          <div className="flex items-center gap-2">{icon}<h2 className="text-[14px] font-bold">{title}</h2></div>
+        <div className="flex items-center justify-between px-4 py-3 border-b border-kn-divider">
+          <div className="flex items-center gap-2">{icon}<h2 className="text-fs-14 font-bold">{title}</h2></div>
           <button onClick={onClose} className="icon-button" aria-label="Tutup"><X size={16} /></button>
         </div>
         <div className="p-4 space-y-3">{children}</div>
-        {footer && <div className="flex justify-end gap-2 border-t border-[#EFF0F2] px-4 py-3">{footer}</div>}
+        {footer && <div className="flex justify-end gap-2 border-t border-kn-divider px-4 py-3">{footer}</div>}
       </div>
     </div>
   );
 }
 
 const MLabel = ({ children, req = false, optional = false }) => (
-  <label className="mb-1 block text-[11px] font-semibold text-[#4A4B53]">{children}{req && <span className="text-red-500"> *</span>}{optional && <span className="font-normal text-[#9A9BA3]"> (opsional)</span>}</label>
+  <label className="mb-1 block text-fs-12 font-semibold text-kn-neutral">{children}{req && <span className="text-red-500"> *</span>}{optional && <span className="font-normal text-kn-text-2"> (opsional)</span>}</label>
 );
 
 function FollowupModal({ customer, onClose, onDone, onError }) {
@@ -329,7 +329,7 @@ function FollowupModal({ customer, onClose, onDone, onError }) {
     } catch (e) { onError?.(apiErrorText(e, "Gagal menyimpan tindak lanjut.")); } finally { setBusy(false); }
   }
   return (
-    <MiniModal title="Catat Tindak Lanjut Penagihan" icon={<PhoneCall size={16} className="text-[#0058CC]" />} onClose={onClose} testId="followup-modal"
+    <MiniModal title="Catat Tindak Lanjut Penagihan" icon={<PhoneCall size={16} className="text-kn-action" />} onClose={onClose} testId="followup-modal"
       footer={<>
         <button onClick={onClose} className="secondary-button">Batal</button>
         <button data-testid="followup-submit" disabled={busy || !note.trim()} onClick={go} className="primary-button">{busy ? "Menyimpan…" : "Simpan"}</button>

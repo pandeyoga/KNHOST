@@ -120,11 +120,11 @@ export default function LocationFields({
   const kelas = touch ? "field field-touch" : "field";
   const grid = compact ? "grid gap-2 sm:grid-cols-2" : "grid gap-3 sm:grid-cols-2";
   const L = ({ children, req = required }) => (labelStyle === "caps"
-    ? <label className="text-[10px] font-bold uppercase tracking-wide text-[#6B6B73]">{children}</label>
-    : <label className="mb-1 block text-[11px] font-semibold text-[#4A4B53]">{children}{req && <span className="text-red-500"> *</span>}</label>);
+    ? <label className="text-fs-12 font-semibold text-kn-text-2">{children}</label>
+    : <label className="mb-1 block text-fs-12 font-semibold text-kn-neutral">{children}{req && <span className="text-red-500"> *</span>}</label>);
   const Err = ({ at }) => (errAt === at
-    ? <p data-testid={`${testId}-error`} className="mt-0.5 text-[11px] text-[#C0392B]">{err}</p> : null);
-  const toggleCls = "text-[10.5px] font-semibold text-[#0058CC] hover:underline";
+    ? <p data-testid={`${testId}-error`} className="mt-0.5 text-fs-12 text-kn-danger-text">{err}</p> : null);
+  const toggleCls = "text-fs-12 font-semibold text-kn-action hover:underline";
 
   return (
     <div data-testid={`${testId}-fields`} className="col-span-full space-y-2">
@@ -162,7 +162,7 @@ export default function LocationFields({
             </div>
             {typingNow ? (
               <div className="relative">
-                <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[#9A9BA3]" />
+                <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-kn-text-2" />
                 <input data-testid={`${testId}-postal-quick`} className={`${kelas} !pl-8`} inputMode="numeric" aria-label="Kode pos"
                   placeholder="Ketik 5 angka — wilayah terisi otomatis" value={quick} onChange={(e) => applyQuick(e.target.value)} />
               </div>
@@ -170,7 +170,7 @@ export default function LocationFields({
               <KNSelect data-testid={`${testId}-postal`} className={kelas} searchable disabled={!value.city_code} value={value.postal_code || ""} onValueChange={(v) => change({ postal_code: v })}
                 options={postalOptions} placeholder={value.city_code ? "Pilih kode pos" : "Pilih kota dahulu"} />
             )}
-            {quickMsg && <p data-testid={`${testId}-postal-quick-msg`} className="mt-0.5 text-[10.5px] text-[#6B6B73]">{quickMsg}</p>}
+            {quickMsg && <p data-testid={`${testId}-postal-quick-msg`} className="mt-0.5 text-fs-12 text-kn-text-2">{quickMsg}</p>}
             <Err at="postal" />
           </div>}
           {luarNegeri && !negaraTampil && (

@@ -88,7 +88,7 @@ export default function CustomerPenaltyRule({ customerId, entityId, currentUser,
             </div>
           )}
           {!data.waiver && data.expired_waiver && (
-            <p className="mb-2 flex items-start gap-1.5 rounded-lg border border-kn-divider bg-kn-warning-soft px-3 py-2 text-fs-12 text-kn-warning-text"
+            <p className="mb-2 flex items-start gap-1.5 rounded-lg bg-kn-warning-soft px-3 py-2 text-fs-12 text-kn-warning-text"
               data-testid="customer-penalty-expired">
               <CalendarClock size={14} aria-hidden="true" className="mt-0.5 shrink-0" />
               Bebas denda berakhir {data.expired_waiver.valid_until ? formatDate(data.expired_waiver.valid_until) : "—"} — sekarang ikut PT.

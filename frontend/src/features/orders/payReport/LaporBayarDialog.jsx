@@ -205,7 +205,7 @@ export default function LaporBayarDialog({ order, shortfall = 0, camera = false,
         </div>
 
         {beda && (
-          <div className="rounded-md border border-kn-divider bg-kn-warning-soft px-3 py-2" data-testid="lapor-bayar-mismatch">
+          <div className="rounded-md bg-kn-warning-soft px-3 py-2" data-testid="lapor-bayar-mismatch">
             <p className="text-fs-12 font-semibold text-kn-warning-text">
               Rekening ini berbeda dari rekening pada instruksi bayar pesanan{chosen ? ` (dipilih: ${chosen.name})` : ""}.
             </p>

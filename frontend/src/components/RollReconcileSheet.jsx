@@ -63,18 +63,18 @@ export default function RollReconcileSheet({ open, productId, entityId, targetQt
     <div className="fixed inset-x-0 top-0 z-[150] flex items-end justify-center sm:items-center" style={{ height: "var(--kn-vvh, 100dvh)" }} data-testid="roll-reconcile-sheet">
       <div className="absolute inset-0 bg-black/40" onClick={onClose} />
       <div className="relative z-10 flex w-full max-w-md flex-col rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl" style={{ maxHeight: "calc(var(--kn-vvh, 100dvh) * 0.92)" }}>
-        <div className="flex items-center justify-between border-b border-[#EFF0F2] px-4 py-3">
+        <div className="flex items-center justify-between border-b border-kn-divider px-4 py-3">
           <div>
-            <h3 className="text-[14px] font-bold text-[#1C1C1E]">Genapkan ke Roll Utuh</h3>
-            <p className="text-[11px] text-[#6B6B73]">Diminta <b className="tabular-nums">{formatQty(targetQty)} {baseUnit}</b> — pilih pembulatan roll.</p>
+            <h3 className="text-fs-14 font-bold text-kn-text">Genapkan ke Roll Utuh</h3>
+            <p className="text-fs-12 text-kn-text-2">Diminta <b className="tabular-nums">{formatQty(targetQty)} {baseUnit}</b> — pilih pembulatan roll.</p>
           </div>
-          <button data-testid="reconcile-close" onClick={onClose} className="text-[#6B6B73]" aria-label="Tutup"><X size={18} /></button>
+          <button data-testid="reconcile-close" onClick={onClose} className="text-kn-text-2" aria-label="Tutup"><X size={18} /></button>
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3">
-          {loading && <div data-testid="reconcile-loading" className="flex items-center justify-center gap-2 py-8 text-[12px] text-[#6B6B73]"><Loader2 size={15} className="animate-spin" /> Menghitung opsi roll…</div>}
-          {error && <div data-testid="reconcile-error" className="py-6 text-center text-[12px] text-[#C0392B]">{error}</div>}
-          {!loading && !error && keys.length === 0 && <div data-testid="reconcile-empty" className="py-6 text-center text-[12px] text-[#8E8E93]">Tidak ada roll tersedia untuk produk ini.</div>}
+          {loading && <div data-testid="reconcile-loading" className="flex items-center justify-center gap-2 py-8 text-fs-12 text-kn-text-2"><Loader2 size={15} className="animate-spin" /> Menghitung opsi roll…</div>}
+          {error && <div data-testid="reconcile-error" className="py-6 text-center text-fs-12 text-kn-danger-text">{error}</div>}
+          {!loading && !error && keys.length === 0 && <div data-testid="reconcile-empty" className="py-6 text-center text-fs-12 text-kn-text-2">Tidak ada roll tersedia untuk produk ini.</div>}
 
           {!loading && !error && keys.map((k) => {
             const opt = options[k]; const m = META[k]; const Icon = m.icon; const on = pick === k;
@@ -83,38 +83,38 @@ export default function RollReconcileSheet({ open, productId, entityId, targetQt
             return (
               <button key={k} type="button" data-testid={`reconcile-option-${k}`} onClick={() => !locked && setPick(k)} disabled={locked}
                 title={locked ? "Potong roll hanya untuk peran ber-izin order.exact_cut" : undefined}
-                className={`mb-2 block w-full rounded-lg border px-3 py-2.5 text-left transition disabled:opacity-50 ${on ? "border-[#0058CC] ring-1 ring-[#0058CC]" : "border-[#E5E5EA] hover:border-[#9A9BA3]"}`}>
+                className={`mb-2 block w-full rounded-lg border px-3 py-2.5 text-left transition disabled:opacity-50 ${on ? "border-kn-action ring-1 ring-kn-action" : "border-kn-divider hover:border-kn-field-border"}`}>
                 <div className="flex items-center gap-2">
                   <span className="flex h-6 w-6 items-center justify-center rounded-full" style={{ background: m.bg, color: m.tone }}><Icon size={13} /></span>
-                  <span className="text-[12.5px] font-bold text-[#1C1C1E]">{labelOpsi(k, opt, baseUnit)}</span>
-                  {k === "exact_cut" && <span className="rounded-full bg-[#FBEAE8] px-1.5 py-0.5 text-[9px] font-bold text-[#A8221A]">opsi terakhir</span>}
+                  <span className="text-fs-13 font-bold text-kn-text">{labelOpsi(k, opt, baseUnit)}</span>
+                  {k === "exact_cut" && <span className="rounded-full bg-kn-danger-soft px-1.5 py-0.5 text-fs-12 font-bold text-kn-danger-text">opsi terakhir</span>}
                   <span className="ml-auto text-right">
-                    <span className="block text-[13px] font-bold tabular-nums" style={{ color: m.tone }}>{formatQty(opt.total_qty)} {baseUnit}</span>
+                    <span className="block text-fs-13 font-bold tabular-nums" style={{ color: m.tone }}>{formatQty(opt.total_qty)} {baseUnit}</span>
                     {typeof opt.delta === "number" && Math.abs(opt.delta) > 0.01 && (
-                      <span className="block text-[10px] tabular-nums text-[#8E8E93]">{opt.delta > 0 ? "+" : ""}{formatQty(opt.delta)} vs minta</span>
+                      <span className="block text-fs-12 tabular-nums text-kn-text-2">{opt.delta > 0 ? "+" : ""}{formatQty(opt.delta)} vs minta</span>
                     )}
                   </span>
                 </div>
                 <div className="mt-1 flex items-center justify-between pl-8">
-                  <span className="text-[10.5px] text-[#6B6B73]">{rincianOpsi(k, opt, baseUnit)}</span>
-                  <span className="text-[11.5px] font-semibold tabular-nums text-[#1C1C1E]">{formatCurrency(subtotal)}</span>
+                  <span className="text-fs-12 text-kn-text-2">{rincianOpsi(k, opt, baseUnit)}</span>
+                  <span className="text-fs-12 font-semibold tabular-nums text-kn-text">{formatCurrency(subtotal)}</span>
                 </div>
                 {/* roll chips */}
                 <div className="mt-1.5 flex flex-wrap gap-1 pl-8">
                   {(opt.snapshot || []).slice(0, 8).map((r) => (
-                    <span key={r.roll_id} className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[9px] ${r.cut ? "bg-[#FBEAE8] text-[#A8221A]" : r.is_cross_entity ? "bg-[#FFF3E0] text-[#9A5B00]" : "bg-[#EEF1F4] text-[#3C3C43]"}`}>
+                    <span key={r.roll_id} className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-fs-12 ${r.cut ? "bg-kn-danger-soft text-kn-danger-text" : r.is_cross_entity ? "bg-kn-warning-soft text-kn-warning-text" : "bg-kn-neutral-soft text-kn-neutral"}`}>
                       {r.roll_no}{r.cut ? ` (potong ${formatQty(r.length)})` : ` ${formatQty(r.length)}`}{r.is_cross_entity ? " ⇄" : ""}
                     </span>
                   ))}
-                  {(opt.snapshot || []).length > 8 && <span className="text-[9px] text-[#8E8E93]">+{opt.snapshot.length - 8} lagi</span>}
+                  {(opt.snapshot || []).length > 8 && <span className="text-fs-12 text-kn-text-2">+{opt.snapshot.length - 8} lagi</span>}
                 </div>
               </button>
             );
           })}
         </div>
 
-        <div className="flex-shrink-0 border-t border-[#EFF0F2] px-4 pt-3" style={{ paddingBottom: "calc(12px + env(safe-area-inset-bottom))" }}>
-          <p data-testid="reconcile-summary" className="mb-2 text-[11px] text-[#6B6B73]">
+        <div className="flex-shrink-0 border-t border-kn-divider px-4 pt-3" style={{ paddingBottom: "calc(12px + env(safe-area-inset-bottom))" }}>
+          <p data-testid="reconcile-summary" className="mb-2 text-fs-12 text-kn-text-2">
             {chosen?.lot_short ? <>Jumlah tetap <b className="tabular-nums">{formatQty(chosen.total_qty)} {baseUnit}</b>. Bagi kiriman, campur lot, atau tunggu dipilih saat checkout.</> : chosen ? <>Final <b className="tabular-nums">{chosen.roll_count} roll · {formatQty(chosen.total_qty)} {baseUnit}</b> · selisih <b className="tabular-nums">{chosen.delta > 0 ? "+" : ""}{formatQty(chosen.delta || 0)}</b> vs diminta {formatQty(targetQty)}</> : "Pilih salah satu opsi pembulatan — qty faktur mengikuti hasil final."}
           </p>
           <button data-testid="reconcile-confirm" disabled={!chosen} onClick={confirm} className="primary-button w-full justify-center py-2.5 disabled:opacity-50">

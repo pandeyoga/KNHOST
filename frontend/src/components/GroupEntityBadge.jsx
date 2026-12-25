@@ -36,7 +36,7 @@ export default function GroupEntityBadge({ partner, className = "", size = "sm" 
       data-group-entity={short}
       title={`${partner.name || short} adalah badan usaha di dalam grup Anda. Pembelian dari ${short} dicatat lewat menu Antar Entitas supaya dokumennya kembar di kedua badan usaha dan margin grup ikut dieliminasi.`}
       className={`inline-flex items-center gap-1 rounded border border-violet-200 bg-violet-50 font-semibold text-violet-700 whitespace-nowrap ${
-        size === "sm" ? "px-1.5 py-[1px] text-[9.5px]" : "px-2 py-0.5 text-[11px]"
+        size === "sm" ? "px-1.5 py-[1px] text-fs-12" : "px-2 py-0.5 text-fs-12"
       } ${className}`}
     >
       <Building2 size={size === "sm" ? 9 : 11} /> Entitas grup
@@ -60,10 +60,10 @@ export function GroupEntityNotice({ partner, docLabel = "PO biasa", onOpenInterc
       <div className="flex items-start gap-2">
         <Building2 size={14} className="mt-0.5 flex-shrink-0 text-violet-600" />
         <div className="min-w-0 flex-1">
-          <p className="text-[11.5px] font-bold text-violet-800">
+          <p className="text-fs-12 font-bold text-violet-800">
             {partner.name} adalah badan usaha di dalam grup Anda
           </p>
-          <p className="mt-0.5 text-[10.5px] leading-relaxed text-violet-900/80">
+          <p className="mt-0.5 text-fs-12 leading-relaxed text-violet-900/80">
             Pembelian dari {short} <b>tidak dicatat sebagai {docLabel}</b>. Pakai menu{" "}
             <b>Antar Entitas</b> supaya satu transaksi melahirkan dokumen kembar di kedua
             badan usaha, harganya diambil dari kontrak internal, PPN &amp; faktur pajaknya
@@ -78,7 +78,7 @@ export function GroupEntityNotice({ partner, docLabel = "PO biasa", onOpenInterc
               url.searchParams.set("view", "interco-transactions");
               window.location.assign(url.toString());
             }}
-            className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-violet-600 px-2 py-1 text-[10.5px] font-semibold text-white hover:bg-violet-700"
+            className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-violet-600 px-2 py-1 text-fs-12 font-semibold text-white hover:bg-violet-700"
           >
             Buka Antar Entitas <ArrowRight size={11} />
           </button>

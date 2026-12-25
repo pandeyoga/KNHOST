@@ -57,16 +57,16 @@ function SignaturePad({ onChange }) {
   return (
     <div className="grid gap-1">
       <div className="flex items-center justify-between">
-        <span className="text-[11px] font-bold uppercase tracking-[0.03em] text-[#6B6B73]">Bubuhkan Tanda Tangan</span>
-        <button type="button" onClick={clear} className="flex items-center gap-1 text-[11px] text-[#6B6B73] hover:text-[#C0392B]" data-testid="esign-clear"><Eraser size={12} /> Bersihkan</button>
+        <span className="text-fs-12 font-semibold text-kn-text-2">Bubuhkan Tanda Tangan</span>
+        <button type="button" onClick={clear} className="flex items-center gap-1 text-fs-12 text-kn-text-2 hover:text-kn-danger-text" data-testid="esign-clear"><Eraser size={12} /> Bersihkan</button>
       </div>
       <canvas
         ref={canvasRef} width={460} height={170}
         onMouseDown={start} onMouseMove={move} onMouseUp={end} onMouseLeave={end}
-        className="w-full touch-none rounded-lg border border-dashed border-[#B9C0CC] bg-[#FBFCFE] cursor-crosshair"
+        className="w-full touch-none rounded-lg border border-dashed border-kn-field-border bg-kn-neutral-soft cursor-crosshair"
         data-testid="esign-canvas"
       />
-      <p className="text-[10.5px] text-[#9A9BA3]">Gambar tanda tangan menggunakan mouse / sentuhan.</p>
+      <p className="text-fs-12 text-kn-text-2">Gambar tanda tangan menggunakan mouse / sentuhan.</p>
     </div>
   );
 }
@@ -162,22 +162,22 @@ export default function ESignModal({ open, onClose, doc, currentUser, onSigned }
       title="Tanda Tangan Elektronik" subtitle={`${doc?.label || ""} · ${doc?.number || doc?.source_id || ""}`}
       footer={footer}>
       <div>
-        {err && <div className="notice-bar danger mb-3 !py-1.5"><span className="text-[11.5px]">{err}</span></div>}
+        {err && <div className="notice-bar danger mb-3 !py-1.5"><span className="text-fs-12">{err}</span></div>}
 
         {step === "form" && (
           <div className="grid gap-3">
             <div className="grid gap-2 sm:grid-cols-2">
               <div className="grid gap-1">
-                <label className="text-[11px] font-bold uppercase tracking-[0.03em] text-[#6B6B73]">Nama Penandatangan</label>
+                <label className="text-fs-12 font-semibold text-kn-text-2">Nama Penandatangan</label>
                 <input className="form-input" value={signerName} onChange={(e) => setSignerName(e.target.value)} data-testid="esign-signer-name" />
               </div>
               <div className="grid gap-1">
-                <label className="text-[11px] font-bold uppercase tracking-[0.03em] text-[#6B6B73]">Jabatan / Peran</label>
+                <label className="text-fs-12 font-semibold text-kn-text-2">Jabatan / Peran</label>
                 <input className="form-input" value={signerRole} onChange={(e) => setSignerRole(e.target.value)} placeholder="mis. Manager" data-testid="esign-signer-role" />
               </div>
             </div>
             <div className="grid gap-1">
-              <label className="text-[11px] font-bold uppercase tracking-[0.03em] text-[#6B6B73]">Kontak (opsional)</label>
+              <label className="text-fs-12 font-semibold text-kn-text-2">Kontak (opsional)</label>
               <input className="form-input" value={signerContact} onChange={(e) => setSignerContact(e.target.value)} placeholder="No. HP / email penandatangan" data-testid="esign-signer-contact" />
             </div>
             <SignaturePad onChange={setSignature} />
@@ -186,15 +186,15 @@ export default function ESignModal({ open, onClose, doc, currentUser, onSigned }
 
         {step === "otp" && (
           <div className="grid gap-3">
-            <div className="rounded-lg bg-[#EFF4FF] px-3 py-2 text-[11.5px] text-[#0058CC]">
+            <div className="rounded-lg bg-kn-action-soft px-3 py-2 text-fs-12 text-kn-action">
               {reqInfo?.message || "Kode OTP telah dikirim."}
               {reqInfo?.reveal_code && (
                 <span className="ml-1 font-semibold"> Kode simulasi: <b data-testid="esign-otp-hint">{reqInfo.reveal_code}</b></span>
               )}
             </div>
             <div className="grid gap-1">
-              <label className="text-[11px] font-bold uppercase tracking-[0.03em] text-[#6B6B73]">Kode OTP</label>
-              <input className="form-input text-center text-[18px] font-mono tracking-[0.4em]" maxLength={6}
+              <label className="text-fs-12 font-semibold text-kn-text-2">Kode OTP</label>
+              <input className="form-input text-center text-fs-20 font-mono tracking-[0.4em]" maxLength={6}
                 value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} data-testid="esign-otp-input" />
             </div>
           </div>
@@ -203,16 +203,16 @@ export default function ESignModal({ open, onClose, doc, currentUser, onSigned }
         {step === "done" && result && (
           <div className="grid gap-3 text-center">
             <div className="flex flex-col items-center gap-1 pt-1">
-              <CheckCircle2 size={44} className="text-[#1F7A45]" />
-              <h4 className="text-[15px] font-bold">Dokumen Ditandatangani</h4>
-              <p className="text-[12px] text-[#6B6B73]">Oleh {result.signer_name} · {String(result.signed_at).slice(0, 19).replace("T", " ")}</p>
+              <CheckCircle2 size={44} className="text-kn-success-text" />
+              <h4 className="text-fs-16 font-bold">Dokumen Ditandatangani</h4>
+              <p className="text-fs-12 text-kn-text-2">Oleh {result.signer_name} · {String(result.signed_at).slice(0, 19).replace("T", " ")}</p>
             </div>
-            <div className="rounded-lg border border-[#EDEEF1] bg-[#FAFBFC] px-3 py-2 text-left">
-              <p className="text-[10.5px] uppercase tracking-wide text-[#9A9BA3]">Kode Verifikasi</p>
-              <p className="text-[20px] font-bold font-mono text-[#0058CC]" data-testid="esign-result-code">{result.verification_code}</p>
+            <div className="rounded-lg border border-kn-divider bg-kn-neutral-soft px-3 py-2 text-left">
+              <p className="text-fs-12 text-kn-text-2">Kode Verifikasi</p>
+              <p className="text-fs-20 font-bold font-mono text-kn-action" data-testid="esign-result-code">{result.verification_code}</p>
               <div className="mt-1 flex items-center gap-2">
-                <a href={result.verify_url} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-[11.5px] text-[#0058CC] hover:underline" data-testid="esign-verify-link"><ExternalLink size={12} /> Buka halaman verifikasi</a>
-                <button type="button" onClick={copyLink} className="flex items-center gap-1 text-[11.5px] text-[#6B6B73] hover:text-[#0058CC]"><Copy size={12} /> {copied ? "Tersalin" : "Salin tautan"}</button>
+                <a href={result.verify_url} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-fs-12 text-kn-action hover:underline" data-testid="esign-verify-link"><ExternalLink size={12} /> Buka halaman verifikasi</a>
+                <button type="button" onClick={copyLink} className="flex items-center gap-1 text-fs-12 text-kn-text-2 hover:text-kn-action"><Copy size={12} /> {copied ? "Tersalin" : "Salin tautan"}</button>
               </div>
             </div>
           </div>

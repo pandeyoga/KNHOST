@@ -18,7 +18,7 @@ export default function ScopeReadOnlyBanner({ entities = [], onPick, flash = 0 }
       key={flash}
       className={`scope-readonly-banner${flash ? " scope-readonly-flash" : ""}`}
     >
-      <Eye size={14} className="shrink-0 text-[#8C4A00]" />
+      <Eye size={14} className="shrink-0 text-kn-warning-text" />
       <div className="min-w-0 flex-1">
         <p className="scope-readonly-title">
           Anda sedang melihat gabungan <strong>semua badan usaha</strong> — mode ini hanya untuk melihat.

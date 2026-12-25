@@ -56,10 +56,10 @@ describe("dialog batal", () => {
     expect(onDone.mock.calls[0][0]).not.toMatch(/dibatalkan, stok/);
   });
 
-  test("tidak wajib setuju: tombol lama 'Ya, Batalkan SO'", async () => {
+  test("tidak wajib setuju: tombol lama 'Ya, batalkan pesanan'", async () => {
     mockGet.mockResolvedValue({ data: { needs_approval: false, basis: [], can_self_approve: false, amount: 0 } });
     await render(<CancelOrderDialog order={{ ...PESANAN, paid_total: 0 }} onClose={() => {}} onDone={() => {}} />);
-    expect(teks(q("cancel-order-confirm"))).toBe("Ya, Batalkan SO");
+    expect(teks(q("cancel-order-confirm"))).toBe("Ya, batalkan pesanan");
     expect(q("cancel-order-approval-note")).toBeNull();
   });
 

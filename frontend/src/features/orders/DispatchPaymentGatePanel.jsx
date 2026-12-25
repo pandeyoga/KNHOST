@@ -13,7 +13,9 @@
  * `pembayaran.sales_terima_tunai` mengizinkan, selain itu disembunyikan (LB-T8, R15 M3). `camera` = mode HP.
  */
 import { useCallback, useEffect, useState } from "react";
-import { Loader2, ShieldAlert, ShieldCheck } from "lucide-react";
+import { ShieldAlert, ShieldCheck } from "lucide-react";
+import Button from "../../components/Button";
+import ErrorNotice from "../../components/ErrorNotice";
 import axios, { API } from "../../services/apiClient";
 import { can } from "../../config/roles";
 import { formatCurrency, formatDate } from "../../utils/formatters";
@@ -45,10 +47,9 @@ const teksBatas = (dueAt) => {
 export function GateSummary({ gate, testPrefix = "gate", held = false }) {
   if (!gate?.applies) return null;
   const rel = gate.released;
-  const tone = gate.blocked ? "border-[#F5C2C0] bg-[#FFF4F3] text-[#8E1F17]"
-    : rel ? "border-[#FFE2B8] bg-[#FFF7EC] text-[#8C4A00]" : "border-[#BFE6CC] bg-[#F1FBF4] text-[#126E2C]";
+  const tone = gate.blocked ? "bg-kn-danger-soft text-kn-danger-text" : rel ? "bg-kn-warning-soft text-kn-warning-text" : "bg-kn-success-soft text-kn-success-text";
   return (
-    <div className={`rounded-lg border p-2.5 text-[11px] ${tone}`} data-testid={`${testPrefix}-summary`}>
+    <div className={`rounded-lg p-2.5 text-fs-13 ${tone}`} data-testid={`${testPrefix}-summary`}>
       <p className="flex items-center gap-1.5 font-semibold" data-testid={`${testPrefix}-state`}>
         {gate.blocked ? <ShieldAlert size={13} /> : <ShieldCheck size={13} />}
         {gate.blocked ? "Tertahan — belum dibayar sesuai termin" : rel ? "Boleh kirim — pengecualian berizin" : "Boleh kirim — termin terpenuhi"}
@@ -64,7 +65,7 @@ export function GateSummary({ gate, testPrefix = "gate", held = false }) {
         </p>
       )}
       {gate.blocked && (
-        <p className="mt-0.5 text-[10.5px]" data-testid={`${testPrefix}-hint`}>
+        <p className="mt-0.5 text-fs-12" data-testid={`${testPrefix}-hint`}>
           {/* R21 — tertahan sebelum gudang: sales melapor bayar, Finance memutus (bukan "Uang Masuk" yang ditolak server). */}
           {held
             ? "Sales: Lapor bayar dengan bukti transfer — Finance mengecek lalu menerima. Atau pemegang izin “Kirim tanpa lunas” memberi pengecualian dengan alasan."
@@ -159,28 +160,25 @@ export default function DispatchPaymentGatePanel({ orderId, currentUser, onChang
         <div className="space-y-1">
           {!mode && (
             gate.blocked
-              ? <button type="button" className="secondary-button !py-1 !text-[11px]" data-testid={`${testPrefix}-release-open`}
-                        onClick={() => setMode("release")}>Beri pengecualian kirim</button>
-              : <button type="button" className="secondary-button !py-1 !text-[11px] !text-[#A8221A]" data-testid={`${testPrefix}-revoke-open`}
-                        onClick={() => setMode("revoke")}>Cabut pengecualian</button>
+              ? <Button kecil testId={`${testPrefix}-release-open`} onClick={() => setMode("release")}>Beri pengecualian kirim</Button>
+              : <Button kecil className="text-kn-danger-text" testId={`${testPrefix}-revoke-open`} onClick={() => setMode("revoke")}>Cabut pengecualian</Button>
           )}
           {mode && (
-            <div className="space-y-1 rounded border border-[#E5EEFB] bg-white p-1.5">
-              <input className="field w-full !py-1 text-[11px]" value={reason} data-testid={`${testPrefix}-reason`}
+            <div className="space-y-2">
+              <input className="field w-full" aria-label="Alasan" value={reason} data-testid={`${testPrefix}-reason`}
                      onChange={(e) => setReason(e.target.value)}
                      placeholder={mode === "release" ? "Alasan pengecualian (min. 5 huruf) — mis. pelanggan transfer, bukti menyusul" : "Alasan mencabut (min. 5 huruf)"} />
-              <div className="flex gap-1">
-                <button type="button" className="primary-button !py-1 !text-[11px]" disabled={busy || reason.trim().length < 5}
-                        data-testid={`${testPrefix}-confirm`} onClick={send}>
-                  {busy && <Loader2 size={12} className="animate-spin" />} {mode === "release" ? "Simpan pengecualian" : "Cabut"}
-                </button>
-                <button type="button" className="secondary-button !py-1 !text-[11px]" onClick={() => { setMode(""); setReason(""); setErr(""); }}>Batal</button>
+              <div className="flex gap-2">
+                <Button kecil jenis="utama" sibuk={busy} disabled={reason.trim().length < 5} testId={`${testPrefix}-confirm`} onClick={send}>
+                  {mode === "release" ? "Simpan pengecualian" : "Cabut"}
+                </Button>
+                <Button kecil onClick={() => { setMode(""); setReason(""); setErr(""); }}>Batal</Button>
               </div>
             </div>
           )}
         </div>
       )}
-      {err && <p className="text-[10.5px] text-[#A8221A]" data-testid={`${testPrefix}-error`}>{err}</p>}
+      <ErrorNotice message={err} testId={`${testPrefix}-error`} />
     </div>
   );
 }

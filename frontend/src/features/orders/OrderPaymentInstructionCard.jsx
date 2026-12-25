@@ -68,7 +68,7 @@ export default function OrderPaymentInstructionCard({ order }) {
         <dd data-testid="order-receiving-account" className="font-semibold text-kn-text break-words">{accLabel}</dd>
       </dl>
       <div className="border-t border-kn-divider pt-2">
-        <p className="mb-1.5 flex items-center gap-1.5 text-fs-12 font-bold uppercase tracking-wide text-kn-action">
+        <p className="mb-1.5 flex items-center gap-1.5 text-fs-12 font-semibold text-kn-action">
           <Landmark size={13} /> Instruksi Pembayaran
         </p>
         {state.loading ? (

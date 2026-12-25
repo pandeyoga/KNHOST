@@ -30,31 +30,31 @@ export function PeggingModal({ roll, onCancel, onConfirm }) {
   return (
     <div data-testid="pegging-modal" className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" {...overlayDismiss(onCancel)}>
       <div className="w-full max-w-md rounded-lg bg-white shadow-xl" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between border-b border-[#EFF0F2] px-4 py-3">
+        <div className="flex items-center justify-between border-b border-kn-divider px-4 py-3">
           <div className="flex items-center gap-2">
-            <Anchor size={16} className="text-[#6B219A]" />
-            <h3 className="text-[13px] font-bold text-[#1C1C1E]">Pegging Roll {roll.roll_no}</h3>
+            <Anchor size={16} className="text-kn-special-text" />
+            <h3 className="text-fs-13 font-bold text-kn-text">Pegging Roll {roll.roll_no}</h3>
           </div>
           <button className="icon-button" onClick={onCancel} aria-label="Tutup"><X size={14} /></button>
         </div>
         <div className="space-y-3 px-4 py-3">
-          <div className="rounded-md border border-[#EFF0F2] bg-[#FAFBFC] p-2.5 text-[11px] text-[#3C3C43]">
-            <p><span className="text-[#8E8E93]">Produk:</span> <span className="font-semibold">{roll.product_name}</span> ({roll.sku})</p>
-            <p><span className="text-[#8E8E93]">Lot:</span> <span className="font-mono">{roll.lot}</span> · <span className="text-[#8E8E93]">Gudang:</span> {roll.warehouse_name} · <span className="text-[#8E8E93]">Pemilik:</span> {roll.owner_entity_name}</p>
-            <p><span className="text-[#8E8E93]">Sisa:</span> <span className="font-bold tabular-nums">{roll.length_remaining} {roll.unit}</span></p>
+          <div className="rounded-md border border-kn-divider bg-kn-neutral-soft p-2.5 text-fs-12 text-kn-neutral">
+            <p><span className="text-kn-text-2">Produk:</span> <span className="font-semibold">{roll.product_name}</span> ({roll.sku})</p>
+            <p><span className="text-kn-text-2">Lot:</span> <span className="font-mono">{roll.lot}</span> · <span className="text-kn-text-2">Gudang:</span> {roll.warehouse_name} · <span className="text-kn-text-2">Pemilik:</span> {roll.owner_entity_name}</p>
+            <p><span className="text-kn-text-2">Sisa:</span> <span className="font-bold tabular-nums">{roll.length_remaining} {roll.unit}</span></p>
           </div>
-          <div className="grid gap-1 text-[11px] font-semibold text-[#6B6B73]">
+          <div className="grid gap-1 text-fs-12 font-semibold text-kn-text-2">
             Pelanggan (entitas {roll.owner_entity_name})
             <PelangganSelect testId="pegging-customer-select" value={customerId} label="— Pilih Pelanggan —"
               daftar={{ for_order: true, ...(roll.owner_entity_id ? { entity_id: roll.owner_entity_id } : {}) }} onSelect={(c) => setCustomerId(c?.id || "")} />
           </div>
-          <label className="grid gap-1 text-[11px] font-semibold text-[#6B6B73]">
+          <label className="grid gap-1 text-fs-12 font-semibold text-kn-text-2">
             Catatan (opsional)
             <input data-testid="pegging-note-input" className="field" placeholder="cth: tahan untuk PO besar" value={note} onChange={(e) => setNote(e.target.value)} />
           </label>
-          {err && <p data-testid="pegging-error" className="text-[11px] font-semibold text-[#A8221A]">{err}</p>}
+          {err && <p data-testid="pegging-error" className="text-fs-12 font-semibold text-kn-danger-text">{err}</p>}
         </div>
-        <div className="flex justify-end gap-2 border-t border-[#EFF0F2] px-4 py-3">
+        <div className="flex justify-end gap-2 border-t border-kn-divider px-4 py-3">
           <button data-testid="pegging-cancel" className="secondary-button" onClick={onCancel}>Batal</button>
           <button data-testid="pegging-confirm" className="primary-button" disabled={busy || !customerId} onClick={submit}>
             <Anchor size={13} /> {busy ? "Memproses…" : "Peg ke Customer"}

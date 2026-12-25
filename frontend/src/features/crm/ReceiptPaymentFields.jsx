@@ -145,7 +145,7 @@ export default function ReceiptPaymentFields({
       )}
 
       {beda.length > 0 && (
-        <div className="rounded-md border border-kn-divider bg-kn-warning-soft px-3 py-2" data-testid="ar-receipt-mismatch">
+        <div className="rounded-md bg-kn-warning-soft px-3 py-2" data-testid="ar-receipt-mismatch">
           {beda.map((o) => (
             <p key={o.order_id} className="flex items-start gap-1.5 text-fs-12 font-semibold text-kn-warning-text">
               <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" />

@@ -89,7 +89,7 @@ const SelectItem = React.forwardRef(({ className, children, ...props }, ref) => 
     className={cn(
       // UAT 24 Okt (audit UI tahap 2) — G0-04: sorotan keyboard/kursor netral (abu). Dulu `focus:bg-accent` = hijau
       // penuh, sama dengan kesan "terpilih" → butir pertama tampak terpilih padahal ✓ di butir lain. Terpilih = ✓ + tebal biru.
-      "relative flex w-full cursor-default select-none items-center rounded-sm py-1.5 pl-2 pr-8 text-sm outline-none focus:bg-[#F2F2F7] data-[state=checked]:font-semibold data-[state=checked]:text-[#0058CC] data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+      "relative flex w-full cursor-default select-none items-center rounded-sm py-1.5 pl-2 pr-8 text-sm outline-none focus:bg-kn-neutral-soft data-[state=checked]:font-semibold data-[state=checked]:text-kn-action data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
       className
     )}
     {...props}>

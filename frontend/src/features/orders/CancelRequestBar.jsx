@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Hourglass } from "lucide-react";
+import Button from "../../components/Button";
 import axios, { API } from "../../services/apiClient";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency, formatDateTime } from "../../utils/formatters";
@@ -36,37 +37,36 @@ export default function CancelRequestBar({ order, perms, userId = "", onDone }) 
 
   return (
     <div className="notice-bar warning flex-col items-stretch gap-1.5" data-testid="cancel-request-bar">
-      <div className="flex items-center gap-1.5 text-[12px] font-bold"><Hourglass size={13} /> Menunggu persetujuan {jenis}</div>
-      <p className="text-[11px]">
+      <div className="flex items-center gap-1.5 text-fs-12 font-bold"><Hourglass size={13} /> Menunggu persetujuan {jenis}</div>
+      <p className="text-fs-12">
         Diajukan {req.requested_by || "-"}{req.requested_at ? `, ${formatDateTime(req.requested_at)}` : ""}
         {Number(req.amount) > 0 ? ` · nilai ${formatCurrency(req.amount)}` : ""}.
         {" "}Alasan: {req.reason || "-"}.{alasan.length ? ` Perlu persetujuan karena ${alasan.join(" dan ")}.` : ""}
         {" "}Stok tetap dipesan dan pengiriman ditahan sampai diputus.
       </p>
-      {error && <p className="text-[11px] text-[#9B1C1C]" data-testid="cancel-request-error">{error}</p>}
+      {error && <p className="text-fs-12 text-kn-danger-text" data-testid="cancel-request-error">{error}</p>}
       {bolehMemutus && (
-        <textarea data-testid="cancel-request-note" className="field w-full" rows={2}
+        <textarea data-testid="cancel-request-note" className="textarea" rows={2}
           placeholder="Catatan keputusan (wajib bila menolak)" value={note} onChange={(e) => setNote(e.target.value)} />
       )}
       <div className="flex flex-wrap justify-end gap-2">
         {bolehMemutus && (
           <>
-            <button data-testid="cancel-request-reject" className="secondary-button text-red-600"
-              disabled={busy || note.trim().length < 1}
+            <Button testId="cancel-request-reject" className="text-kn-danger-text" disabled={busy || note.trim().length < 1}
               onClick={() => jalan("decision", { decision: "reject", note: note.trim() }, "permintaan ditolak, pesanan berjalan seperti biasa.")}>
               Tolak
-            </button>
-            <button data-testid="cancel-request-approve" className="primary-button" disabled={busy}
+            </Button>
+            <Button testId="cancel-request-approve" jenis="utama" disabled={busy}
               onClick={() => jalan("decision", { decision: "approve", note: note.trim() }, `permintaan ${jenis} disetujui dan dijalankan.`, true)}>
               Setujui
-            </button>
+            </Button>
           </>
         )}
         {bolehTarik && (
-          <button data-testid="cancel-request-withdraw" className="secondary-button" disabled={busy}
+          <Button testId="cancel-request-withdraw" disabled={busy}
             onClick={() => jalan("withdraw", undefined, "permintaan ditarik, pesanan berjalan seperti biasa.")}>
             Tarik
-          </button>
+          </Button>
         )}
       </div>
     </div>
