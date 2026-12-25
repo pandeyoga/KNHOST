@@ -1,7 +1,7 @@
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 from services.text_normalize import PhoneStr
-from core_utils import MoneyDecimal, OptMoneyDecimal, OptQtyDecimal, QtyDecimal, new_id
+from core_utils import IsianLebar, MoneyDecimal, OptMoneyDecimal, OptQtyDecimal, QtyDecimal, new_id
 from schemas_crm import (  # noqa: F401 — re-export CRM schemas (KN_17)
     ContactInfo, PaymentProfile, CustomerReassign, SalesTargetCreate, IncentiveTier,
     SalesIncentiveCreate, CreditOverrideCreate, CreditOverrideDecision, CollectionFollowupCreate,
@@ -235,7 +235,7 @@ class ProductPayload(BaseModel):
     price: MoneyDecimal = Field(0, ge=0)
     harga_pokok: MoneyDecimal = Field(0, ge=0)
     gramasi: QtyDecimal = Field(0, ge=0)
-    lebar: QtyDecimal = Field(0, ge=0)                 # Sub-fase 1.13 — lebar kain (meter), utk konversi kg (catch-weight)
+    lebar: Optional[IsianLebar] = 0                    # Sub-fase 1.13 — lebar kain (meter), utk konversi kg (catch-weight)
     kg_per_meter: QtyDecimal = Field(0, ge=0)          # Fase 8 — faktor catch-weight eksplisit (kg/m); 0 = turunkan dari gramasi×lebar
     reorder_point: QtyDecimal = Field(0, ge=0)         # Depth #2b — ambang batas saran beli (0 = nonaktif)
     reorder_qty: QtyDecimal = Field(0, ge=0)           # Depth #2b — qty saran beli per replenishment (0 = pakai gap)
@@ -275,7 +275,7 @@ class ProductTemplateCreate(BaseModel):
     base_price: MoneyDecimal = Field(0.0, ge=0)
     harga_pokok: MoneyDecimal = Field(0.0, ge=0)
     gramasi: QtyDecimal = Field(0.0, ge=0)
-    lebar: QtyDecimal = Field(0.0, ge=0)
+    lebar: Optional[IsianLebar] = 0.0                  # angka atau bersatuan ("1,5 m", "60 inci")
     # G5-D (O12-3, menunggu MD) — angka "yard per kg" yang biasa dipakai untuk artikel ini (opsional; 0 = tidak dipakai).
     yard_per_kg: QtyDecimal = Field(0.0, ge=0)
     supplier: str = "Internal"            # KODE — induk baru: diisi nama master pemasok (`supplier_id`), isian ini diabaikan
@@ -307,7 +307,7 @@ class ProductTemplatePatch(BaseModel):
     base_price: OptMoneyDecimal = Field(None, ge=0)
     harga_pokok: OptMoneyDecimal = Field(None, ge=0)
     gramasi: OptQtyDecimal = Field(None, ge=0)
-    lebar: OptQtyDecimal = Field(None, ge=0)
+    lebar: Optional[IsianLebar] = None
     yard_per_kg: OptQtyDecimal = Field(None, ge=0)   # G5-D (O12-3) — 0 = tidak dipakai
     supplier: Optional[str] = None
     sku_prefix: Optional[str] = None      # KODE — induk berkode baru: tidak bisa diubah (400 KODE_TETAP)

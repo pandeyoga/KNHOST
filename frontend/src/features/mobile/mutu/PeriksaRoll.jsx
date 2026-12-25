@@ -10,7 +10,7 @@ import ErrorNotice from "../../../components/ErrorNotice";
 import { GradeLoadNote } from "../../../hooks/useGrades";
 import { apiErrorText } from "../../../utils/apiError";
 import { formatQty } from "../../../utils/formatters";
-import DuaHasil, { bawaKeLayar, useJeda } from "../../inspections/DuaHasil";
+import DuaHasil, { BelumDiisi, bawaKeLayar, useJeda } from "../../inspections/DuaHasil";
 import IkutTersimpan from "../../inspections/IkutTersimpan";
 import { KEADAAN as NAMA_KEADAAN, kalimatTahanan } from "../../inspections/isianHasil";
 import Qc2FateFields, { qc2Problem, useQc2Spk } from "../../inspections/Qc2FateFields";
@@ -102,6 +102,7 @@ export default function PeriksaRoll({ user, doc, line, meta, grade, aturan, urut
   const { usulan, putus } = useUsulan(doc, line, isi.cacat);
   const dua = useQc2Spk(doc, true, line);
   const [galat, setGalat] = useState("");
+  const [minta, setMinta] = useState(0);
   const [sibuk, setSibuk] = useState(false);
   const berputusan = aturan.isQc4 || aturan.isRandom;
   const retur = aturan.isReturnCustomer;
@@ -112,11 +113,11 @@ export default function PeriksaRoll({ user, doc, line, meta, grade, aturan, urut
   const klaim = retur && line.claim ? [line.claim.reason, line.claim.condition === "damaged" && "dilaporkan rusak", line.claim.hangtag_missing && "hangtag hilang", line.claim.cut_by_customer && "sudah dipotong"].filter(Boolean).join(", ") : "";
   const pilihanGrade = grade.grades.map((g) => ({ key: g.code, label: usulan?.grade === g.code ? `${g.code}, usulan` : g.code }));
 
+  const nasibKurang = dua ? qc2Problem(isi.nasib, String(isi.jumlah).replace(",", ".")) : "";
+  const belum = !meta?.grade_auto && !isi.grade ? { di: "grade", pesan: "Pilih grade roll dulu." } : nasibKurang ? { di: "nasib", pesan: nasibKurang } : null;
   const simpan = async (timpa = false) => {
     setGalat("");
-    if (!meta?.grade_auto && !isi.grade) { setGalat("Pilih grade roll dulu."); return; }
-    const kurang = dua ? qc2Problem(isi.nasib, String(isi.jumlah).replace(",", ".")) : "";
-    if (kurang) { setGalat(kurang); return; }
+    if (belum) { setMinta((n) => n + 1); return; }
     setSibuk(true);
     try { onTersimpan(await f.simpan(susun, timpa)); }
     catch (e) { if (!e.beda) setGalat(apiErrorText(e, e.message || "Hasil roll ini belum tersimpan. Coba lagi.")); setSibuk(false); }
@@ -148,9 +149,10 @@ export default function PeriksaRoll({ user, doc, line, meta, grade, aturan, urut
       {retur && <div><p className="field-label">Keadaan barang</p><ChipSaring label="Keadaan barang" testId="hp-periksa-keadaan" pilihan={KEADAAN} nilai={isi.kondisi} onPilih={(v) => ubah({ kondisi: v })} /></div>}
       <div><p className="field-label">Grade{meta?.grade_auto ? ", kosong berarti mengikuti usulan" : ""}</p>
         <ChipSaring label="Grade" testId="hp-periksa-grade" pilihan={pilihanGrade} nilai={isi.grade} onPilih={(v) => ubah((x) => ({ grade: x.grade === v && meta?.grade_auto ? "" : v }))} />
-        <GradeLoadNote error={grade.error} testId="hp-periksa-grade-galat" /></div>
+        <GradeLoadNote error={grade.error} testId="hp-periksa-grade-galat" />
+        <BelumDiisi belum={belum} ke={minta} di="grade" testId="hp-periksa-galat" /></div>
       {berputusan && <div><p className="field-label">Hasil roll ini</p><ChipSaring label="Hasil roll ini" testId="hp-periksa-putusan" pilihan={PUTUSAN} nilai={isi.putusan || "terima"} onPilih={(v) => ubah({ putusan: v })} /></div>}
-      {dua && <div className="m-card p-3"><Qc2FateFields value={isi.nasib} onChange={(v) => ubah({ nasib: v })} actualQty={String(isi.jumlah).replace(",", ".")} /></div>}
+      {dua && <div className="m-card p-3"><Qc2FateFields value={isi.nasib} onChange={(v) => ubah({ nasib: v })} actualQty={String(isi.jumlah).replace(",", ".")} minta={minta} belum={belum} /></div>}
       <label className="block"><span className="field-label">Catatan</span>
         <textarea className="kn-input-touch" rows={2} value={isi.catatan} onChange={(e) => ubah({ catatan: e.target.value })} placeholder="Boleh kosong" data-testid="hp-periksa-catatan" /></label>
       <IkutTersimpan part="qc" isi={{ ...isi.titipan, decision: isi.putusan }} kunci={titipan} onKosongkan={() => ubah({ titipan: {}, ...(berputusan ? {} : { putusan: "" }) })} testId="hp-periksa-ikut" />

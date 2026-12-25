@@ -89,9 +89,9 @@ def _parse_csv_or_xlsx(content: bytes, filename: str) -> Tuple[List[str], List[D
 _KOLOM_UKURAN = (("gramasi", ("gramasi", "gsm")), ("lebar", ("lebar", "width")))   # isian → judul kolom di berkas
 
 
-def _validate_and_enrich_product(row: Dict[str, str], idx: int) -> Tuple[Optional[Dict], Optional[str]]:
+def _validate_and_enrich_product(row: Dict[str, str], idx: int, existing: Optional[Dict[str, Any]] = None) -> Tuple[Optional[Dict], Optional[str]]:
     """Validate a product row. Returns (product_dict, error_msg). KODE — `sku` kosong = baris BARU (kode dibuat dari
-    kolom pt/category/asal/pemasok); `sku` terisi = memperbarui produk ber-SKU / ber-kode lama itu."""
+    kolom pt/category/asal/pemasok); `sku` terisi = memperbarui produk ber-SKU / ber-kode lama itu (`existing`)."""
     errors = []
     sku = (row.get("sku") or "").strip()
     name = (row.get("name") or "").strip()
@@ -133,7 +133,7 @@ def _validate_and_enrich_product(row: Dict[str, str], idx: int) -> Tuple[Optiona
         for k in keys:
             raw = row.get(k, "") or raw
         try:   # G3-C — lebar: "150", "150 cm", dan "1,5" semuanya sah (`lebar_isian`)
-            prod[num_field] = lebar_isian(raw) if num_field == "lebar" else parse_decimal(str(raw).strip() or 0)
+            prod[num_field] = lebar_isian(raw, (existing or {}).get("lebar")) if num_field == "lebar" else parse_decimal(str(raw).strip() or 0)
         except ValueError as exc:
             return None, f"Baris {idx + 2}: {exc if num_field == 'lebar' else f'{num_field} harus angka (mis. 180,5)'}"
     try:
@@ -343,10 +343,9 @@ async def import_products(
         raise HTTPException(status_code=400, detail="File kosong atau format tidak dikenal")
     ctx = await entity_ctx(request)
     results = {"total": len(rows), "created": 0, "updated": 0, "errors": [], "dry_run": dry_run, "kode_baru": []}
-    parsed = [(idx, row, *_validate_and_enrich_product(row, idx)) for idx, row in enumerate(rows)]
     # T-04: satu query $in untuk semua SKU (bukan find_one per baris).
-    skus = list({p["sku"] for _, _, p, err in parsed if not err and p["sku"]})
-    by_sku = await _produk_per_kode(skus)
+    by_sku = await _produk_per_kode(sorted({k for row in rows if (k := (row.get("sku") or "").strip())}))
+    parsed = [(idx, row, *_validate_and_enrich_product(row, idx, by_sku.get((row.get("sku") or "").strip()))) for idx, row in enumerate(rows)]
     kelompok: Dict[str, List[Tuple[int, Dict[str, str], Dict[str, Any]]]] = {}
     for idx, row, product_data, error in parsed:
         if error:
@@ -378,7 +377,7 @@ async def import_products(
         # G3-C — kolom ukuran yang kosong di berkas tidak menghapus ukuran yang sudah tercatat.
         kosong = {f for f, keys in _KOLOM_UKURAN if not any(str(row.get(k) or "").strip() for k in keys)}
         update = {**existing, **{k: v for k, v in product_data.items() if k not in kosong}}
-        _dr.stamp_domain_defaults(update, source="import_csv")   # kelengkapannya dinilai dari hasil gabungan, bukan dari barisnya saja
+        _dr.stamp_domain_defaults(update, source="import_csv", existing=existing)   # kelengkapannya dinilai dari hasil gabungan, bukan dari barisnya saja
         if existing.get('media'):
             update['image'] = existing.get('image', '')
         try:
