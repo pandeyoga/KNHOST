@@ -203,6 +203,8 @@ async def receive(task_id: str, to_warehouse_id: str, actor: Dict[str, Any], sco
         raise HTTPException(status_code=400, detail={
             "code": "CUTTING_DEST_OTHER_OWNER",
             "message": f"Lokasi {wh.get('name', dst)} bukan gudang milik/terbuka untuk pemilik roll — hasil potong tidak boleh pindah ke PT lain."})
+    if dst != src:   # G7-T2 — tujuan yang sudah dinonaktifkan ditolak, seperti pintu pindah barang lainnya
+        await wss.assert_melayani(dst, [owner], action="menerima hasil potong di sana", field_label="Lokasi tujuan")
     now = now_iso()
     if dst != src:
         trf = await _handoff_transfer(task, roll, wh, actor)
