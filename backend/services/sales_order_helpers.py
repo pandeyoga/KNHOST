@@ -288,11 +288,13 @@ TRANSITION_STAMPS = {"approved": (("approved_at", "approved_by"),),
 async def so_transition(
     order_id: str, expected_from: List[str], new_status: str,
     actor_name: str, action: str, extra_data: Dict[str, Any] = {}, *, lepas_kunci: bool = True,
-    rincian: Optional[Dict[str, Any]] = None
+    rincian: Optional[Dict[str, Any]] = None, kunci: Optional[Dict[str, Any]] = None
 ) -> Dict[str, Any]:
     """Transisi status SO terkontrol + audit. 409 yang MEMANDU bila status tak sesuai.
     `lepas_kunci=False` (G7-T): kunci saga pemanggil dibiarkan, langkahnya masih ada sesudah status berganti.
-    `rincian` (G2-C) = isi tambahan catatan auditnya; pemanggil tidak menulis catatan kedua untuk peristiwa yang sama."""
+    `rincian` (G2-C) = isi tambahan catatan auditnya; pemanggil tidak menulis catatan kedua untuk peristiwa yang sama.
+    `kunci` (P2-B) = `atomic_claim.kunci_baru(…)` yang dipasang di tulisan status ini juga: akibatnya diteruskan penyapu bila
+    servernya mati. Menggantikan kunci permintaan ini sendiri; pesanan yang dipegang proses lain → 409."""
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     if not order:
         raise HTTPException(status_code=404, detail="Order tidak ditemukan")
@@ -334,8 +336,15 @@ async def so_transition(
     # mencabut `saga_lock` bila endpoint pemanggil mengklaimnya (T-01 Opsi B).
     from services import alokasi_pesanan as ap   # G1-D — batal / tutup sisa: roll tahanan lot ikut dilepas
     # G2-C — entri yang ikut ditutup harus masih menunggu: putusan yang baru masuk tidak ditimpa "dibatalkan".
-    order = await ap.simpan_pesanan({"id": order_id, "status": {"$in": expected_from}, **so_approvals.masih_seperti(order if closed else {})},
-                                    {"$set": update_data, **({"$unset": {"saga_lock": ""}} if lepas_kunci else {})})
+    syarat = {"id": order_id, "status": {"$in": expected_from}, **so_approvals.masih_seperti(order if closed else {})}
+    if kunci:
+        from services import atomic_claim, pegangan
+        syarat[f"{atomic_claim.LOCK}.token"] = {"$in": [None, pegangan.token("sales_orders", order_id) or None]}
+        update_data[atomic_claim.LOCK] = kunci
+        lepas_kunci = False
+    order = await ap.simpan_pesanan(syarat, {"$set": update_data, **({"$unset": {"saga_lock": ""}} if lepas_kunci else {})})
+    if not order and kunci and await db.sales_orders.find_one({"id": order_id, "status": {"$in": expected_from}}, {"_id": 1}):
+        await atomic_claim.tolak_kalah("sales_orders", order_id)
     if not order:
         raise HTTPException(status_code=409, detail={
             "code": "INVALID_TRANSITION",

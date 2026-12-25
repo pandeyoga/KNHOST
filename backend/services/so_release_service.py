@@ -99,10 +99,7 @@ async def try_release(order_id: str, actor: Dict[str, Any]) -> Optional[Dict[str
         await db.sales_orders.update_one({"id": order_id}, {"$set": {"release.waiting": "bayar",
                                                                     "updated_at": now_iso()}})
         return {"released": False, "waiting": "bayar"}
-    await db.sales_orders.update_one({"id": order_id}, {"$set": {"release.released_at": now_iso(),
-                                                                "release.released_by": actor.get("name", "")},
-                                                       "$unset": {"release.waiting": ""}})
-    return out
+    return out   # `release.released_at/by` ditulis pintunya (`so_lifecycle_service._akibat_lepas`)
 
 
 async def review_and_release(order_id: str, actor: Dict[str, Any], note: str = "", hold: bool = False) -> Dict[str, Any]:

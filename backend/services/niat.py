@@ -66,6 +66,7 @@ PELANJUT_KUNCI: Dict[str, str] = {
     "release_reservation": "services.lepas_reservasi:lanjutkan_lepas_semua",   # G7-T2, kembali ke draf
     "reservation_expire": "services.inventory_service:lanjutkan_kedaluwarsa",   # G7-T2
     "outbound_tasks_from_order": "services.fulfillment_status:lanjutkan_tugas",   # G7-T2
+    "order_confirm": "services.so_lifecycle_service:lanjutkan_lepas",   # P2-B, statusnya beserta semua tugas ambilnya
     "sample_cut": "services.sample_sale_service:lanjutkan_potong",   # G7-T2
     "complete": "services.production_service:lanjutkan_selesai",   # G7-T2, hasil produksi
     "initial_registration_approve": "services.initial_registration_approve:lanjutkan",   # G7-T2

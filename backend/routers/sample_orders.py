@@ -17,7 +17,7 @@ from dependencies import audit, has_permission, require_permission
 from entity_scope import assert_active_entity_access, entity_ctx, resolve_list_scope
 from services import sales_ownership, so_approvals
 from services import pintu_status
-from services.fulfillment_status import create_outbound_tasks_for_order, recompute_so_status
+from services import fulfillment_status
 from services.sales_order_helpers import norm_backorder, so_transition
 from services.sample_sale_service import SAMPLE_LIMITS
 from services.work_desk_service import _age_days, _lines_of, _queue, _row
@@ -307,6 +307,9 @@ async def confirm_sample(order_id: str, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "sample_order", "confirm")
     order = await _load(order_id, request)
     if order.get("status") == "confirmed":
+        if await fulfillment_status.kurang_tugas(order):   # P2-B — dulu tugas yang tidak sempat lahir tidak pernah dilengkapi
+            await fulfillment_status.lahirkan_tugas(order_id, actor)
+            order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
         return order
     if order.get("sample_billing") == "paid" and order.get("sample_payment_status") != "approved" and not (
             order.get("status") == "approved" and await _tuntaskan_bayar(order, actor)):
@@ -314,12 +317,11 @@ async def confirm_sample(order_id: str, request: Request) -> Dict[str, Any]:
         raise HTTPException(status_code=409, detail={"code": "SAMPLE_PAYMENT_PENDING", "message": (
             _pesan_ditolak(order, entri) if entri.get("status") == "rejected" else
             f"{order['number']} sample berbayar — pembayaran belum disetujui Finance/Admin Sample.")})
-    await so_transition(order_id, ["approved"], "confirmed", actor["name"], "sample_forwarded_to_warehouse",
-                        {"forwarded_by": actor["name"]}, rincian={"number": order["number"]})
-    tasks = await create_outbound_tasks_for_order(order_id, actor["name"])
-    await recompute_so_status(order_id)
+    from services.so_lifecycle_service import lepas_ke_gudang
+    await lepas_ke_gudang(order_id, actor, dari=["approved"], catatan="sample_forwarded_to_warehouse",
+                          isian={"forwarded_by": actor["name"]}, rincian={"number": order["number"]})
     final = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
-    final["tasks_created"] = len(tasks)
+    final["tasks_created"] = await db.wms_tasks.count_documents({"order_id": order_id, "flow_type": "outbound"})
     return final
 
 
