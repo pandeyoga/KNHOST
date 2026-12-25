@@ -150,7 +150,7 @@ async def lahirkan_tugas(order_id: str, actor: Dict[str, Any]) -> List[Dict[str,
     tidak dibuat dua kali, dan pesanan lama yang tugasnya kurang dilengkapi (P2-B)."""
     from services import atomic_claim as saga
     from services import niat
-    from services.kunci_pesanan import kunci_pesanan
+    from services.pesanan_tuntas import kunci_pesanan   # jumlahnya dibaca di sini: koreksi yang terhenti dituntaskan dulu
     async with kunci_pesanan(order_id, "membuat tugas ambil"):
         kunci = await saga.claim("sales_orders", order_id, "outbound_tasks_from_order", actor=actor["name"], niat={"pelaku": niat.pelaku(actor)})
         return await niat.jalankan("sales_orders", kunci, _lahirkan_tugas)
@@ -158,7 +158,7 @@ async def lahirkan_tugas(order_id: str, actor: Dict[str, Any]) -> List[Dict[str,
 
 async def lanjutkan_tugas(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> List[Dict[str, Any]]:
     from services import niat
-    from services.kunci_pesanan import kunci_pesanan
+    from services.pesanan_tuntas import kunci_pesanan
     async with kunci_pesanan(doc["id"], "meneruskan tugas ambil"):
         return await niat.teruskan("sales_orders", doc, "outbound_tasks_from_order", _lahirkan_tugas)
 

@@ -2,16 +2,18 @@
 pdf_engine.py — Mesin render PDF asli (server-side) untuk semua dokumen bisnis.
 
 Alur: context ternormalisasi + template config + branding entitas
-      → Jinja2 (MASTER_TEMPLATE) → HTML → engine PDF (WeasyPrint→Playwright→reportlab).
+      → Jinja2 (MASTER_TEMPLATE) → HTML → engine PDF (WeasyPrint→Playwright; keduanya tidak ada = galat).
 
 Dipakai oleh services/pdf_service.py. Semua dokumen memakai SATU master template
 yang dikendalikan oleh `cfg` (template config) sehingga bisa dikustomisasi penuh.
 """
 from __future__ import annotations
-import io
+import logging
 from decimal import Decimal, ROUND_HALF_UP
 from jinja2 import Environment, BaseLoader, select_autoescape
 from markupsafe import Markup
+
+logger = logging.getLogger("pdf_engine")
 
 # ─── Format uang & terbilang (Bahasa Indonesia) ──────────────────────────────
 # FASE G-0 — mata uang aktif untuk dokumen yang sedang dirender. Diisi `pdf_service`
@@ -429,6 +431,7 @@ def render_html(cfg: dict, branding: dict, doc: dict) -> str:
 
 # ─── Engine PDF (fallback chain) ─────────────────────────────────────────────
 _ENGINE_CACHE: dict = {}
+TANPA_MESIN = "Mesin cetak PDF di server ini belum terpasang lengkap, jadi PDF tidak bisa dibuat. Hubungi Admin aplikasi."
 
 
 def render_pdf(html: str) -> tuple[bytes, str]:
@@ -441,7 +444,7 @@ def render_pdf(html: str) -> tuple[bytes, str]:
             return pdf, "weasyprint"
     except Exception as e:  # noqa: BLE001
         _ENGINE_CACHE["weasyprint_error"] = str(e)
-    # 2) Playwright chromium
+    # 2) Playwright chromium (hanya di mesin pengembang)
     try:
         from playwright.sync_api import sync_playwright
         with sync_playwright() as p:
@@ -454,11 +457,6 @@ def render_pdf(html: str) -> tuple[bytes, str]:
             return pdf, "playwright"
     except Exception as e:  # noqa: BLE001
         _ENGINE_CACHE["playwright_error"] = str(e)
-    # 3) reportlab minimal
-    from reportlab.pdfgen import canvas
-    from reportlab.lib.pagesizes import A4
-    buf = io.BytesIO()
-    c = canvas.Canvas(buf, pagesize=A4)
-    c.drawString(72, 800, "PDF fallback (reportlab).")
-    c.save()
-    return buf.getvalue(), "reportlab"
+    # Dulu di sini lahir satu halaman bertuliskan "PDF fallback": berkasnya tampak jadi dan bisa terkirim ke pelanggan.
+    logger.error("[pdf_engine] tidak ada mesin cetak yang jalan: %s", _ENGINE_CACHE)
+    raise RuntimeError(TANPA_MESIN)

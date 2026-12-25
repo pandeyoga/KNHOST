@@ -30,6 +30,7 @@ ASLI = {
     "services/kendala_ambil.py": "pelanjut putusan barang kurangnya sendiri",
     "services/koreksi_sesudah_retur.py": "dipanggil pembungkusnya",
     "services/backorder_service.py": "mengisi kekurangan stok, tidak membaca harga; dipanggil saat kunci dilepas",
+    "services/transfer_receipt_service.py": "roll pesanan tiba di gudang lain, tidak membaca harga; satu pesanan yang terhenti tidak boleh menahan satu truk",
     "services/roll_ditolak_pesanan.py": "mengganti roll yang ditahan mutu, tidak membaca harga; roll yang berpindah dinilai lagi di tulisannya",
     "services/outbound_task_state.py": "tugas gudang berpindah status, dinilai lagi di tulisannya",
     "routers/wms.py": "tugas gudang berpindah status, dinilai lagi di tulisannya",

@@ -133,7 +133,9 @@ def _kerjakan(html: str, batas: float) -> bytes:
     if berhenti or lewat.is_set():
         hentikan()
     if status != BERES:
-        raise RuntimeError(isi.decode("utf-8", "replace"))
+        from services.pdf_engine import TANPA_MESIN
+        sebab = isi.decode("utf-8", "replace")
+        raise PdfTertunda(sebab) if sebab == TANPA_MESIN else RuntimeError(sebab)
     return isi
 
 
