@@ -77,6 +77,16 @@ def di_karantina(roll: Optional[Dict[str, Any]]) -> bool:
     return r.get("status") == "quarantine" or (r.get("status") == "blocked" and (r.get("hold") or {}).get("prev_status") == "quarantine")
 
 
+def pesan_bukan_karantina(roll: Dict[str, Any]) -> str:
+    """P2-C — kenapa roll retur ini belum bisa ditarik lagi; "" = bebas di karantina."""
+    no = roll.get("roll_no") or roll.get("id")
+    if roll.get("status") == "quarantine":
+        return ""
+    if di_karantina(roll):
+        return f"Roll {no} sedang ditahan. Lepas tahanannya dulu, lalu ulangi."
+    return f"Roll {no} sudah tidak di karantina (status '{roll.get('status')}')."
+
+
 def is_unvalued(roll: Optional[Dict[str, Any]]) -> bool:
     """Roll karantina retur yang BELUM dinilai (sebelum settle) — tidak boleh dilepas/dipindah kepemilikan/diretur."""
     return state_of(roll) == "received" and di_karantina(roll)

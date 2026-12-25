@@ -44,6 +44,13 @@ async def stok_gagal(ret: Dict[str, Any], roll_id: str, roll_no: str = "") -> st
                                    gudang=loc.get("warehouse_name") or "gudang itu")
 
 
+async def nilai_tertunda(ret: Dict[str, Any], roll_id: str) -> bool:
+    """P2-C — uangnya sudah diproses dan rollnya sudah di gudang, tetapi nilainya masih dalam perjalanan (pendaratannya ditunda)."""
+    di = ((ret.get("roll_locations") or {}).get(roll_id) or {}).get("stage")
+    return di in ("received", "arrived") and bool(await db.return_transit_values.find_one(
+        {"return_id": ret["id"], "roll_id": roll_id, "status": "open"}, {"_id": 1}))
+
+
 def ringkas(fate: Optional[Dict[str, Any]], nilai_terlihat: bool) -> Optional[Dict[str, Any]]:
     """Dokumen nasib untuk layar; nilai uang hanya bila `nilai_terlihat` (`costing.view`)."""
     if not fate or nilai_terlihat:
@@ -69,7 +76,8 @@ async def list_fates(ret: Dict[str, Any], nilai_terlihat: bool) -> Dict[str, Any
         if f and f.get("status") == "done":
             blocked = "NASIB_SUDAH_DITERAPKAN"
         elif not f and not await stock_roll(ret["id"], rid):   # RQC-FIX T4 — penerimaan stok gagal: pindai ulang
-            blocked = "PENERIMAAN_STOK_GAGAL" if await stok_gagal(ret, rid) else "UANG_PELANGGAN_BELUM_DIPROSES"
+            blocked = "PENERIMAAN_STOK_GAGAL" if await stok_gagal(ret, rid) else "NILAI_BELUM_MASUK" if await nilai_tertunda(ret, rid) \
+                else "UANG_PELANGGAN_BELUM_DIPROSES"
         else:
             blocked = "" if ln.get("grade_after") else "HASIL_QC_BELUM_ADA"
         no = ln.get("roll_no") or (f or {}).get("roll_no") or await roll_no_of(rid)

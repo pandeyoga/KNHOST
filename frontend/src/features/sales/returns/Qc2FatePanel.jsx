@@ -25,6 +25,7 @@ const TAHAN = {
   UANG_PELANGGAN_BELUM_DIPROSES: "Menunggu Finance memproses uang pelanggan untuk roll ini.",
   HASIL_QC_BELUM_ADA: "Belum diperiksa di SPK QC retur.",
   NASIB_SUDAH_DITERAPKAN: "Sudah diterapkan.",
+  NILAI_BELUM_MASUK: "Nilainya belum masuk persediaan: tekan Lanjutkan di Posting Gagal.",
   // RQC-FIX T4 — pindai diterima tercatat tetapi stok karantina retur gagal dibuat
   PENERIMAAN_STOK_GAGAL: "Tercatat diterima tetapi belum masuk stok karantina: pindai terima ulang roll ini di gudang yang sama.",
 };

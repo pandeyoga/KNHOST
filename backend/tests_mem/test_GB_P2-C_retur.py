@@ -6,6 +6,7 @@
 4  draf dokumen pajak ikut batal bersama notanya, dan draf dokumen yang sudah batal tidak bisa diterbitkan
 5  ongkir pelanggan dihitung ulang dari biaya kiriman terkini sesudah potongannya dibalik
 6  roll yang ditandai hilang lalu ketemu bisa diterima lagi
+7–9  diskon tidak melebihi nilai barang; pesan saat roll ditahan dan saat nilainya tertunda; 10  bulan tertutup
 
 Dua orang bersamaan dan server mati di tengah di MongoDB asli: `scripts/uji_mati/retur.py` (balik, hilang)."""
 from __future__ import annotations
@@ -13,6 +14,7 @@ from __future__ import annotations
 import pytest
 
 from core_utils import now_iso
+from pembantu import buka_periode, tutup_periode
 from pembantu_g6c import NILAI, akun, pesanan
 from pembantu_g6c_mati import _larik, disapu, dunia, h_sales, mesin, tiap_titik  # noqa: F401  — fixture
 from pembantu_rqc import (KIRIMAN, KSC, ambil, balik, buat_kiriman, buat_qc2, pindai, proses_uang, roll_retur, setujui, tandai_hilang,
@@ -281,3 +283,75 @@ async def test_6_mati_di_tiap_tulisan(klien, kepala_admin, h_sales, db, dunia, m
                 "transit": sorted(x["status"] for x in t), "pindai": [e["stage"] for e in d["journey_events"]],
                 "jurnal": sorted([j["source_type"] async for j in db_.journal_entries.find({"source_id": {"$in": ids}})])}
     await tiap_titik(db, mesin, siapkan, lambda c: _ketemu(klien, kepala_admin, c["id"], c["roll"][0]), disapu, lihat=lihat)
+
+
+# ═══ Ringan ══════════════════════════════════════════════════════════════════════════════════════════════════════════
+async def test_7_diskon_tidak_melebihi_nilai_barang(klien, kepala_admin, h_sales, db, dunia):  # noqa: F811
+    so = await pesanan(db, dunia, bayar=1.0)
+    ret = await _retur(klien, h_sales, kepala_admin, dunia, so, so["kode"][:1])
+
+    async def putus(*baris):
+        return await klien.post(f"/api/sales-returns/{ret}/compensation", headers=kepala_admin, json={"note": "diskon hasil QC", "lines": [
+            {"kind": "discount", "product_id": dunia["produk"], "qty": q, "amount": n, "evidence_ids": []} for q, n in baris]})
+    r = await putus((40, 2_000_001))          # 40 yd × 50.000
+    assert r.status_code == 400 and "melebihi nilai barang" in r.text, r.text
+    r = await putus((10, 100_000), (20, 300_000))
+    assert r.status_code == 400 and "dua kali" in r.text, r.text
+    assert (await putus((40, 2_000_000))).status_code == 200
+
+
+@pytest.mark.parametrize("cara", ["per_roll", "utuh"])
+async def test_8_pesan_balik_saat_roll_returnya_ditahan(klien, kepala_admin, h_sales, db, dunia, cara):  # noqa: F811
+    so = await pesanan(db, dunia, bayar=1.0)
+    if cara == "utuh":
+        ret = await _retur_lama(klien, db, kepala_admin, dunia, so)
+    else:
+        ret = await _retur(klien, h_sales, kepala_admin, dunia, so)
+        await pindai(klien, kepala_admin, ret, "received", [dunia["rolls"][k]["roll_no"] for k in so["kode"]], dunia["gdj"])
+        await _uang(klien, kepala_admin, dunia, ret, {r: "store_credit" for r in so["roll"]})
+    x = await db.inventory_rolls.find_one({"return_id": ret, "origin_type": "return"})
+    await db.inventory_rolls.update_one({"id": x["id"]}, {"$set": {"status": "blocked", "hold": {"prev_status": "quarantine"}}})
+    r = await balik(klien, kepala_admin, ret)
+    assert r.status_code in (400, 409) and "Lepas tahanannya" in r.text, r.text
+    await db.inventory_rolls.update_one({"id": x["id"]}, {"$set": {"status": "quarantine"}, "$unset": {"hold": ""}})
+    assert (await balik(klien, kepala_admin, ret)).status_code == 200
+
+
+async def test_9_nasib_saat_nilainya_tertunda_bulan_terkunci(klien, kepala_admin, h_sales, db, dunia):  # noqa: F811
+    from services.book_date import tanggal_buku
+    so = await pesanan(db, dunia, bayar=1.0)
+    roll = so["roll"][0]
+    ret = await _retur(klien, h_sales, kepala_admin, dunia, so)
+    await _uang(klien, kepala_admin, dunia, ret, {r: "store_credit" for r in so["roll"]})
+    tutup = await tutup_periode(KSC, tanggal_buku()[:7])
+    try:
+        await pindai(klien, kepala_admin, ret, "received", dunia["rolls"][so["kode"][0]]["roll_no"], dunia["gdj"])
+    finally:
+        await buka_periode(tutup["id"])
+    r = await klien.post(f"/api/sales-returns/{ret}/qc2/rolls/{roll}/fate", headers=kepala_admin, json={})
+    assert r.status_code == 409 and "Posting Gagal" in r.text, r.text
+    r = await klien.get(f"/api/sales-returns/{ret}/qc2/fates", headers=kepala_admin)
+    assert {x["roll_id"]: x["blocked"] for x in r.json()["items"]} == {
+        roll: "NILAI_BELUM_MASUK", so["roll"][1]: "UANG_PELANGGAN_BELUM_DIPROSES"}
+
+
+async def test_10_uang_mundur_dari_bulan_tertutup(klien, kepala_admin, h_sales, db, dunia):  # noqa: F811
+    """Sama dengan pintu kas lain: bulan yang sudah ditutup tidak berubah di buku besar, pembaliknya bertanggal hari ini, dan saldo kas
+    menurut daftar kas = menurut buku besar."""
+    from services.posting_registry import tanggal_pembalik
+    so = await pesanan(db, dunia, bayar=1.0)
+    ret = await _retur(klien, h_sales, kepala_admin, dunia, so)
+    awal = await akun(db)
+    await _uang(klien, kepala_admin, dunia, ret, {r: "refund" for r in so["roll"]})
+    q = {"source_type": "sales_return", "source_id": {"$regex": ret}}
+    await db.journal_entries.update_many(q, {"$set": {"date": "2025-01-15"}})
+    await db.cash_transactions.update_many({"ref_id": {"$regex": ret}}, {"$set": {"txn_date": "2025-01-15"}})
+    tutup = await tutup_periode(KSC, "2025-01")
+    try:
+        assert (await balik(klien, kepala_admin, ret)).status_code == 200
+    finally:
+        await buka_periode(tutup["id"])
+    assert tanggal_pembalik("2025-01-15") == ""      # = hari ini, aturan semua pintu batal kas
+    pembalik = [j["date"][:7] async for j in db.journal_entries.find({"source_type": "sales_return_reversal", "source_id": {"$regex": ret}})]
+    assert pembalik and "2025-01" not in pembalik and await akun(db) == awal
+    assert await db.cash_transactions.count_documents({"ref_id": {"$regex": ret}, "status": {"$ne": "void"}}) == 0

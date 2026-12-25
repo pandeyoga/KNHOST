@@ -2217,10 +2217,11 @@ async def reverse_settlement(return_id: str, actor: str, reason: str = "") -> Di
             "lakukan koreksi manual di jurnal.")
     rolls = await db.inventory_rolls.find(
         {"return_id": return_id, "origin_type": "return"}, {"_id": 0}).to_list(500)
+    from services.return_intake_service import pesan_bukan_karantina
     for r in rolls:
         rlabel = r.get("roll_no") or r.get("id")
-        if r.get("status") != "quarantine":
-            raise ValueError(f"Roll {rlabel} sudah tidak di karantina (status '{r.get('status')}'). Reversal dibatalkan.")
+        if pesan_bukan_karantina(r):
+            raise ValueError(pesan_bukan_karantina(r))
         if r.get("committed_to") or r.get("reserved_ref") or r.get("earmarked_for"):
             raise ValueError(f"Roll {rlabel} sudah dipesan/dikomit ke transaksi lain. Reversal dibatalkan.")
         if round(float(r.get("length_remaining", 0) or 0), 2) != round(float(r.get("length", 0) or 0), 2):

@@ -762,6 +762,7 @@ async def reverse_all(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str,
     from services import kas_void_klaim as kvk
     from services import return_identity_service as _rid
     from services import store_credit_service as _sc
+    from services.return_intake_service import pesan_bukan_karantina
     from services.roll_service import rebuild_balance
     rid = ret["id"]
     qc2 = qflow.is_qc2(ret)   # RQC-T5 — P14: diblokir sesudah nasib QC; status kembali `approved`; transit ikut dibalik
@@ -775,8 +776,8 @@ async def reverse_all(ret: Dict[str, Any], actor: str, reason: str) -> Dict[str,
     rolls = await db.inventory_rolls.find({"return_id": rid, "origin_type": "return"}, {"_id": 0}).to_list(500)
     for r in rolls:
         lbl = r.get("roll_no") or r.get("id")
-        if r.get("status") != "quarantine":
-            raise RollSettlementError(f"Roll {lbl} sudah tidak di karantina (status '{r.get('status')}').")
+        if pesan_bukan_karantina(r):
+            raise RollSettlementError(pesan_bukan_karantina(r))
         if r.get("committed_to") or r.get("reserved_ref") or r.get("earmarked_for"):
             raise RollSettlementError(f"Roll {lbl} sudah dipesan/dikomit ke transaksi lain.")
     events = [e for e in ret.get("settlements") or [] if e.get("status") == "done"]

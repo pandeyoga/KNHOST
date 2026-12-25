@@ -7,7 +7,7 @@ dikonversi otomatis lewat master UoM. Customer menerima potongan baik; kompensas
 """
 from typing import Any, Dict, List, Optional
 
-from core_utils import new_id, now_iso
+from core_utils import new_id, now_iso, rupiah
 from db import db
 from services import pintu_status
 from services.harga_berlaku import harga_banyak, harga_item, harga_pesanan
@@ -98,6 +98,7 @@ async def decide(ret: Dict[str, Any], lines: List[Dict[str, Any]], note: str, ac
         raise ValueError("Catatan keputusan Finance wajib (min. 5 karakter)")
     pv = {(r["product_id"], r.get("roll_id", "")): r for r in (await preview(ret))["cutloss"]}
     out: List[Dict[str, Any]] = []
+    harga = None
     for ln in lines or []:
         kind, pid = ln.get("kind"), ln.get("product_id", "")
         it = _item(ret, pid)
@@ -112,6 +113,13 @@ async def decide(ret: Dict[str, Any], lines: List[Dict[str, Any]], note: str, ac
                 raise ValueError("Diskon: qty cacat dan nominal rupiah wajib > 0")
             if qty > float(it.get("quantity_returned", 0) or 0) + 1e-6:
                 raise ValueError("Qty diskon melebihi qty retur item")
+            if any(x["kind"] == kind and x["product_id"] == pid for x in out):   # P2-C — yang dibayar hanya satu baris per barang
+                raise ValueError(f"Diskon {it.get('product_name', '')} tertulis dua kali. Gabungkan jadi satu baris.")
+            harga = harga if harga is not None else await harga_pesanan(await db.sales_orders.find_one({"id": ret["order_id"]}, {"_id": 0}) or {})
+            nilai = round(sum(float(x.get("quantity_returned", 0) or 0) * harga_item(harga, x)
+                              for x in ret.get("items") or [] if x.get("product_id") == pid), 2)
+            if 0 < nilai < amount:
+                raise ValueError(f"Diskon {rupiah(amount)} melebihi nilai barang yang diretur ({rupiah(nilai)} sebelum PPN).")
         else:
             raise ValueError("Jenis kompensasi tidak dikenal (cutloss | discount)")
         out.append({"kind": kind, "product_id": pid, "product_name": it.get("product_name", ""), "unit": it.get("unit", ""),
