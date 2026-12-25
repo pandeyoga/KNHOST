@@ -46,6 +46,10 @@ Kelas `primary-button` / `secondary-button` / `danger-button` / `ghost-button` =
 - Kolom angka **wajib** `align: "right"`. Satu sel satu baris; keterangan panjang `wrap: true` (paling banyak satu kolom).
 - Sel paling lebar 260 px, sisanya "…" dan teks utuh saat disorot. Kolom yang boleh lebih sempit/lebar: `lebar: 210` (px). Di kartu HP kolom keterangan yang perlu terbaca utuh (alasan, pesan galat): `mobileWrap: true` = selebar baris dan turun baris.
 - Usahakan muat 1.094 px (layar 1366 dengan bilah sisi): gabungkan kolom yang jarang berisi, jangan mengandalkan geser samping.
+- Tabel yang tetap lebih lebar dari tempatnya (tablet, 1366) menyesuaikan diri (`useKolomMuat`): teks dirapatkan, lalu kolom kurang
+  penting dilipat dan namanya disebut di atas tabel ("Kolom dilipat: … Tampilkan semua"), baru kemudian digeser dengan tanda. Yang dilipat
+  lebih dulu: `mobile: "hidden"`, lalu `priority` terbesar. Kolom pertama, `title`/`amount`/`badge`, status, isian, dan Aksi tidak pernah
+  dilipat; kolom lain yang wajib tampak: `tetap: true`. Tulis `priority` supaya urutannya bukan tebakan.
 - HP: `title` + `amount` di baris pertama, `subtitle` + `badge` di baris kedua; sisanya `field` (urut `priority`) atau `hidden`.
 - Tombol per baris: `actions={(r) => …}`, paling banyak dua, `kecil`. Aksi lain ada di jendela rincian.
 - Lebih dari dua aksi: satu `Button kecil` + `RowMenu label testId items=[{key,label,icon?,onClick,bahaya?,disabled?,title?}]` (titik tiga);

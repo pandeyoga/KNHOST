@@ -56,8 +56,9 @@ IMPACT: List[Tuple[str, List[str], bool]] = [
     ("/api/rfid/", ["wms", "inventory"], False),
 ]
 # P1-E (G-9) — barang tidak sesuai yang dilaporkan atau diputus mengubah daftar Persetujuan, Meja Gudang, dan lencananya.
-IMPACT += [(f"/api/{arah}/tasks/{{}}/{aksi}", ["approvals"], False) for arah in ("inbound", "outbound")
-           for aksi in ("escalate", "resolve-escalation", "reopen-escalation")]
+IMPACT += [(f"/api/{jalur}", ["approvals"], False) for jalur in (
+    "inbound/tasks/{}/escalate", "inbound/tasks/{}/resolve-escalation",
+    "outbound/tasks/{}/escalate", "outbound/tasks/{}/resolve-escalation", "outbound/tasks/{}/reopen-escalation")]
 # GRG — C5 "Keluar · Makloon" menulis daftar kirim & sesi cek muat makloon → panel daftar kirim web (`makloon-orders`)
 # ikut seketika. `/api/handheld/presence` tetap hanya `presence` (baris `ganti` di atas berhenti lebih dulu).
 IMPACT += [("/api/handheld/", ["makloon-orders"], False)]
