@@ -16,6 +16,7 @@ import { can } from "../../config/roles";
 import { notifySuccess } from "../../utils/feedback";
 import { formatCurrency, formatQty } from "../../utils/formatters";
 import SiteSelect from "../../components/SiteSelect";
+import { IsiHppPerkiraan, TandaPerkiraan } from "../catalog/HargaPokok";
 
 const NEGO_STATUS = { pending: "Menunggu Manajer", approved: "Disetujui", rejected: "Ditolak", superseded: "Diganti pengajuan baru", cancelled: "Lanjut harga normal" };
 const BASIS_TONE = { parent_grade_a: "bg-[#EAF2FF] text-[#0058CC]", pic: "bg-[#F3E8FF] text-[#6B21A8]", cost_margin: "bg-[#FFF4E5] text-[#B45309]", negotiated: "bg-[#E9F7EF] text-[#1B7F4B]" };
@@ -205,8 +206,10 @@ function RincianBiaya({ it }) {
   if (it?.cost_kind !== "makloon" && !it?.cost_incomplete && !lama) return null;
   return (
     <span className="block text-fs-12 text-[color:var(--kn-text-2)]" data-testid="od-price-cost-rinci">
+      {it.cost_estimated && <span className="mr-1"><TandaPerkiraan testId="od-price-cost-perkiraan" /></span>}
       {it.cost_kind === "makloon" && <>bahan {bagian(it.material_cost_unit)} + jasa {bagian(it.service_cost_unit)}</>}
       {it.cost_incomplete && <span className="block font-semibold text-[color:var(--kn-warning-text)]" data-testid="od-price-cost-kurang">{it.cost_note}. Laba belum bisa dihitung.</span>}
+      {it.cost_missing_product_id && <IsiHppPerkiraan bahan={{ product_id: it.cost_missing_product_id }} testId="od-price-isi-hpp" />}
       {lama && <span className="block font-semibold text-[color:var(--kn-warning-text)]" data-testid="od-price-cost-ganti">{beli ? "Mengikuti harga beli di PO" : "Dihitung ulang karena jalurnya diganti sesudah harga dikunci"} (saat dikunci {lama.cost_price ? `Rp ${fmtNum(lama.cost_price)}` : "belum ada"}).</span>}
     </span>
   );

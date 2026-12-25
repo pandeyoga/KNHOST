@@ -12,7 +12,6 @@
  *        categoryOptions, onSave, onCancel, addConv, updateConv, removeConv
  */
 import MoneyInput from "../../../components/MoneyInput";
-import { formatCurrency } from "../../../utils/formatters";
 import { AlertTriangle, CheckCircle2, Info, Plus, Save, XCircle } from "lucide-react";
 import DecimalInput from "../../../components/DecimalInput";
 import KNSelect from "../../../components/KNSelect";
@@ -23,6 +22,7 @@ import { uomSelectOptions } from "../../../utils/uomCatalog";        // FASE U
 import useCatalogMasters from "../../../hooks/useCatalogMasters";
 import { parseDecimal } from "../../../utils/decimalInput";
 import { useEntityScope } from "../../../context/EntityScopeContext";
+import HargaPokok from "../../catalog/HargaPokok";   // G1-H
 import ScopedRulesSection from "../../settings/config/ScopedRulesSection";   // KF-T5
 
 const TEXT_FIELDS = [
@@ -34,8 +34,6 @@ const MASTER_SELECT_FIELDS = [["motif", "Motif", "motifOptions"], ["supplier", "
 const MONEY_FIELDS = [
   ["price", "Harga jual dasar (per satuan dasar)", "Harga acuan untuk pesanan/penawaran BARU. Pesanan yang sudah dibuat tetap memakai harga saat dibuat. Harga per badan usaha & per pelanggan diatur di tab Harga."],
 ];
-const HPP_SOURCE_LABEL = { roll: "rata-rata tertimbang roll (dari PO/penerimaan)", roll_partial: "rata-rata roll (sebagian roll belum ber-cost)",
-  harga_pokok: "cadangan HPP lama — belum ada penerimaan PO", price: "belum ada PO — sementara memakai harga jual", none: "belum ada penerimaan PO" };
 
 export default function ProductMasterForm({
   product, setProduct, editingProductId, productError, saving = false,
@@ -115,17 +113,8 @@ export default function ProductMasterForm({
               value={product[key] ?? ""} onChange={(v) => set({ [key]: v })} />
             <span className="text-[10px] font-normal text-[#8E8E93]">{hint}</span></label>
         ))}
-        <div className="grid gap-1 text-[11px] font-semibold text-[#3C3C43]" data-testid="admin-product-hpp-readonly">
-          <span>Harga pokok (HPP) — otomatis dari pembelian</span>
-          <div className="field flex items-center justify-between bg-[#F7F8FA] text-[#1C1C1E]" aria-readonly="true">
-            <span data-testid="admin-product-hpp-value">{Number(product.hpp) > 0 ? formatCurrency(product.hpp) : "Belum ada penerimaan PO"}</span>
-            <span className="text-[10px] font-normal text-[#8E8E93]">{HPP_SOURCE_LABEL[product.hpp_source] || ""}</span>
-          </div>
-          <span className="text-[10px] font-normal text-[#8E8E93]">
-            Tidak bisa diisi manual. HPP terbentuk dari harga PO pembelian nyata + landed cost saat barang diterima (rata-rata tertimbang per roll); jurnal HPP memakai cost roll aktual.
-          </span>
-        </div>
       </div>
+      {editingProductId && <HargaPokok productId={editingProductId} nilai={product.hpp_perkiraan} onChange={(v) => set({ hpp_perkiraan: v })} />}
 
       {/* ── Panel domain tekstil (Fase A) ─────────────────────────────────── */}
       <div data-testid="admin-product-domain-panel"

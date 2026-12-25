@@ -26,7 +26,8 @@ from services import uom_rules_service as uomr
 logger = logging.getLogger(__name__)
 
 #: Keterangan biaya yang ikut disimpan saat harga dikunci (disamarkan bersama `cost_price`, `nominal_registry`).
-KUNCI = ("cost_kind", "material_cost_unit", "service_cost_unit", "cost_incomplete", "cost_note")
+#: `cost_estimated` = bahannya dinilai dengan HPP perkiraan: laba tampil bertanda perkiraan, tetapi biayanya bukan harga pokok.
+KUNCI = ("cost_kind", "material_cost_unit", "service_cost_unit", "cost_incomplete", "cost_note", "cost_estimated", "cost_missing_product_id")
 #: Pemenang sample → jalur pemenuhannya.
 JALUR_PEMENANG = {"makloon": "makloon", "supplier": "purchase"}
 BORONGAN = ("lot", "lumpsum", "custom")
@@ -67,11 +68,19 @@ async def harga_beli(n: Dict[str, Any], prod: Dict[str, Any], satuan: str) -> Tu
         return None, f"harga kontraknya per {per}, sedangkan aturan 1 {per} = berapa {satuan} belum ada"
 
 
-def _belum_lengkap(jenis: str, kurang: List[str], bahan: Optional[float] = None, jasa: Optional[float] = None) -> Dict[str, Any]:
+def pasti(biaya: Dict[str, Any]) -> bool:
+    """Biaya yang boleh menjadi harga pokok SKU: lengkap, dan tidak memakai HPP perkiraan."""
+    return not biaya.get("cost_incomplete") and not biaya.get("cost_estimated")
+
+
+def _belum_lengkap(jenis: str, kurang: List[str], bahan: Optional[float] = None, jasa: Optional[float] = None, *,
+                   perkiraan: str = "", tanpa_harga: str = "") -> Dict[str, Any]:
     alasan = "; ".join(dict.fromkeys(k for k in kurang if k))
     return {"cost_price": round((bahan or 0) + (jasa or 0), 2), "cost_kind": jenis, "material_cost_unit": bahan,
             "service_cost_unit": jasa, "cost_incomplete": bool(alasan),
-            "cost_note": f"Biaya belum lengkap: {alasan}" if alasan else ""}
+            "cost_estimated": bool(perkiraan), "cost_missing_product_id": tanpa_harga,
+            "cost_note": f"Biaya belum lengkap: {alasan}" if alasan else
+            f"Bahan {perkiraan} dihitung dengan HPP perkiraan, belum harga pokok nyata" if perkiraan else ""}
 
 
 async def biaya_barang(n: Dict[str, Any], prod: Optional[Dict[str, Any]], entity_id: str) -> Dict[str, Any]:
@@ -91,7 +100,7 @@ async def biaya_barang(n: Dict[str, Any], prod: Optional[Dict[str, Any]], entity
     if r["jasa"] is None and n.get("partner_kind") != "supplier":   # harga pemasok barang jadi bukan ongkos jasa
         kontrak = await cs.get_contract(n["contract_id"]) if n.get("contract_id") else None
         r["jasa"] = await _jasa_pemenang(harga, qty, prod, kontrak)
-    return _belum_lengkap("makloon", r["kurang"], r["bahan"], r["jasa"])
+    return _belum_lengkap("makloon", r["kurang"], r["bahan"], r["jasa"], perkiraan=r.get("perkiraan", ""), tanpa_harga=r.get("tanpa_harga", ""))
 
 
 async def _jasa_pemenang(harga: float, qty: float, prod: Optional[Dict[str, Any]],
@@ -115,21 +124,22 @@ async def samakan_dengan_jalur(od_id: str, key: str, jalur: str, actor: Dict[str
     di baris pesanan penjualan dihitung ulang; harga jual ke pelanggan tetap. Menjadi rugi → pemberitahuan rugi terkirim.
 
     `cost_at_lock` menyimpan biaya saat dikunci: kembali ke jalur itu = kembali ke angka itu. Biaya yang belum lengkap saat
-    dikunci bukan patokan: dihitung lagi begitu datanya ada, walau jalurnya sama. Yang sudah lengkap tidak bergeser."""
+    dikunci, atau yang memakai HPP perkiraan, bukan patokan: dihitung lagi begitu datanya ada, walau jalurnya sama. Yang sudah
+    lengkap tidak bergeser."""
     from services import special_order_fulfillment as ful
     k = await _harga_terkunci(od_id, key, jalur)
     tuju = "makloon" if k and lewat_makloon(k["n"]) else "kontrak"
     sama = bool(k) and tuju == ("kontrak" if k["jenis"] == "beli" else k["jenis"])
-    if not k or (sama and not k["lama"].get("cost_incomplete")):
+    if not k or (sama and pasti(k["lama"])):
         return
     prod = await db.products.find_one({"id": k["n"]["product_id"]}, {"_id": 0})
-    biaya = {**{x: None for x in KUNCI}, **k["awal"]} if k["awal"]["cost_kind"] == tuju and not k["awal"].get("cost_incomplete") else \
+    biaya = {**{x: None for x in KUNCI}, **k["awal"]} if k["awal"]["cost_kind"] == tuju and pasti(k["awal"]) else \
         await biaya_barang(k["n"], prod, k["od"].get("entity_id") or "")
     if sama:
-        if all(biaya.get(x) == k["lama"].get(x) for x in ("cost_price", "cost_incomplete", "cost_note")):
+        if all((biaya.get(x) or None) == (k["lama"].get(x) or None) for x in ("cost_price", "cost_incomplete", "cost_note")):
             return
         await _terapkan(k, biaya, actor, sebab="Biaya dilengkapi", catatan=(
-            f"Item {k['n'].get('line_no') or 1}: biaya barang yang belum lengkap saat harga dikunci dihitung ulang, harga jual ke pelanggan tetap."))
+            f"Item {k['n'].get('line_no') or 1}: biaya barang yang belum pasti saat harga dikunci dihitung ulang, harga jual ke pelanggan tetap."))
         return
     await _terapkan(k, biaya, actor, sebab="Jalur diganti", catatan=(
         f"Item {k['n'].get('line_no') or 1} dipenuhi lewat {ful.ROUTE_LABEL['makloon' if lewat_makloon(k['n']) else 'purchase']}, "
@@ -144,7 +154,7 @@ async def pakai_harga_beli(od_id: str, key: str, harga: float, nomor_po: List[st
     if not k:
         return
     tercatat = float(k["lama"].get("cost_price") or 0)
-    if k["jenis"] != "makloon" and not k["lama"].get("cost_incomplete") and abs(tercatat - harga) < 0.5:   # beda pembulatan satuan
+    if k["jenis"] != "makloon" and pasti(k["lama"]) and abs(tercatat - harga) < 0.5:   # beda pembulatan satuan
         harga = tercatat
     else:
         await _terapkan(k, {**{x: None for x in KUNCI}, "cost_price": harga, "cost_kind": "beli", "cost_incomplete": False, "cost_note": ""},
@@ -229,7 +239,7 @@ async def _terapkan(k: Dict[str, Any], biaya: Dict[str, Any], actor: Dict[str, A
 async def _turunkan(k: Dict[str, Any], baris: Dict[str, Any], *, awal: float) -> None:
     """Harga pokok SKU dan biaya baris pesanan penjualan mengikuti `baris` (harga terkunci satu barang)."""
     od, n, idx, per_barang = k["od"], k["n"], k["idx"], k["idx"] is not None
-    lengkap, biaya = not baris.get("cost_incomplete"), float(baris.get("cost_price") or 0)
+    lengkap, biaya = pasti(baris), float(baris.get("cost_price") or 0)
     kembar = [baris if i == idx else x for i, x in enumerate(od["pricing"]["items"])] if per_barang else [baris]
     pokok = {x.get("cost_price") for x in kembar if (x.get("product_id") or n["product_id"]) == n["product_id"]}
     if lengkap and biaya > 0 and len(pokok) == 1:   # sama dengan kunci harga: biaya separuh atau dua biaya berbeda bukan harga pokok

@@ -201,7 +201,7 @@ async def save_product(product, *, actor="System", existing=None, entity_id="", 
     async with family_lock(parent["id"], actor=actor):
         # Revalidate after claim: editor/archive cannot change parent between check and write.
         parent = await prepare(doc, actor)
-        for field in ('price', 'harga_pokok', 'gramasi', 'lebar', 'kg_per_meter'):
+        for field in ('price', 'harga_pokok', 'hpp_perkiraan', 'gramasi', 'lebar', 'kg_per_meter'):
             if doc.get(field) is not None:
                 doc[field] = catalog_rules.finite_number(doc[field], field)
         if strict:

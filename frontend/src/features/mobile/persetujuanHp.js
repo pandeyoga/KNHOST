@@ -67,7 +67,7 @@ export const barisKhusus = (s, dasar = {}) => ({ id: s.id, jenis: "special_order
   judul: s.customer_name || dasar.judul || "Pesanan khusus", ket: [s.number, s.custom_item?.description].filter(Boolean).join(" · "),
   nilai: dasar.nilai ?? (Number(s.total_amount) > 0 ? s.total_amount : null), hari: dasar.hari ?? hariSejak(s.created_at), dok: s });
 /** Butir antrean lintas tahap (`/approvals/my-queue`) → baris HP, dipakai bila ringkasan antrean tidak terbaca. */
-export const barisTahap = (it) => ({ id: it.id, jenis: it.stage || "tahap", nama: STAGE_META[it.stage]?.label || it.stage_label || "Dokumen lain", view: it.view, row: it, dok: it,
+export const barisTahap = (it) => ({ id: it.id, jenis: it.stage || "tahap", nama: (it.doc_type === "makloon_order" && it.doc_label) || STAGE_META[it.stage]?.label || it.stage_label || "Dokumen lain", view: it.view, row: it, dok: it,
   putus: TAHAP_DI_SINI.includes(it.stage) ? "tahap" : "", judul: it.title || it.customer_name || it.doc_number || it.number || "Dokumen", nomor: it.doc_number || it.number || "",
   ket: [it.doc_number || it.number, it.customer_name].filter((x) => x && x !== it.title).join(" · "), nilai: Number(it.amount) > 0 ? it.amount : null, hari: hariSejak(it.requested_at || it.created_at) });
 

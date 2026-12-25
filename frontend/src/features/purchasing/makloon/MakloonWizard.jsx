@@ -17,7 +17,9 @@ import { fetchEnum, fetchStages, FALLBACK_BASIS_LABELS } from "./makloonApi";
 import { MATERIAL_FLOW_BADGE, NEXT_ACTION_LABELS } from "../../../constants/makloonVocab";
 import FormModal from "../../../components/FormModal";
 import { canCurrent } from "../../../config/roles";
+import { apiErrorText } from "../../../utils/apiError";
 import MakloonChainCheck from "./MakloonChainCheck";   // G2-E — rantai artikel di ringkasan
+import { IsiHppPerkiraan } from "../../catalog/HargaPokok";
 import PelangganSelect from "../../crm/picker/PelangganSelect";
 
 const MODE_OPTS = [
@@ -46,6 +48,7 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
   const [stageOptions, setStageOptions] = useState([]);   // FASE T — dari master
   const [basisOptions, setBasisOptions] = useState([]);
   const [err, setErr] = useState("");
+  const [tanpaHpp, setTanpaHpp] = useState(prefill?.bahan_tanpa_hpp || null);   // G1-H — bahan yang harga pokoknya kosong
 
   const [head, setHead] = useState({
     mode: "process_only", material_product_id: "", material_name: "", material_unit: "",
@@ -376,7 +379,7 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
       setErr("Belum ada resep/yield — isi alasan qty bahan manual di langkah Bahan & Gudang."); setStage(1); return;
     }
     setSaving(true);
-    setErr("");
+    setErr(""); setTanpaHpp(null);
     const payload = buildPayload();
     try {
       // FASE E — bila wizard dibuka dari baris PR, order dibuat lewat endpoint realisasi
@@ -387,8 +390,8 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
         : await axios.post(`${API}/makloon-orders`, payload);
       onSaved?.(prContext?.pr_id ? res.data.makloon_order : res.data);
     } catch (e) {
-      const detail = e.response?.data?.detail || "Gagal membuat order makloon.";
-      setErr(typeof detail === "string" ? detail : JSON.stringify(detail));
+      setTanpaHpp(e.response?.data?.detail?.bahan?.[0] || null);
+      setErr(apiErrorText(e, "Gagal membuat order makloon."));
       setSaving(false);
     }
   };
@@ -429,6 +432,14 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
           ))}
         </div>
 
+        {tanpaHpp && (
+          <div className="notice-bar warning" data-testid="wizard-tanpa-hpp">
+            <div>
+              <p>{tanpaHpp.name}{tanpaHpp.sku ? ` (${tanpaHpp.sku})` : ""} belum punya harga pokok, jadi nilai order ini belum bisa dihitung.</p>
+              <IsiHppPerkiraan bahan={tanpaHpp} onBuka={onClose} testId="wizard-isi-hpp" />
+            </div>
+          </div>
+        )}
         {stage === 1 && !prContext?.pr_id && (
           <div className="rounded-lg border border-kn-divider bg-kn-action-soft p-3" data-testid="wizard-route-fill">
             <p className="mb-2 text-fs-12 font-semibold text-kn-action">Isi dari rute produk (disarankan)</p>

@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
 
-from core_utils import DEFAULT_ENTITY_ID, rupiah
+from core_utils import DEFAULT_ENTITY_ID, now_iso, rupiah
 from db import db
 from services.config_service import build_approval_chain, current_pending_level
 
@@ -98,7 +98,7 @@ async def keputusan(pr: Dict[str, Any], actor: Dict[str, Any]) -> Optional[Dict[
     return {"can_approve": boleh["approve"], "can_reject": boleh["reject"], "waiting_for": await penunggu(pr), "message": alasan}
 
 
-async def _jaga(pr: Dict[str, Any], actor: Dict[str, Any], action: str) -> Dict[str, Any]:
+async def jaga(pr: Dict[str, Any], actor: Dict[str, Any], action: str) -> Dict[str, Any]:
     """Izin, Aturan Persetujuan jenjang berjalan, dan aturan dua orang: 403 bila ditolak (penolakannya dicatat)."""
     from dependencies import denied, has_permission
     from services import approval_matrix_service as amx
@@ -115,6 +115,15 @@ async def _jaga(pr: Dict[str, Any], actor: Dict[str, Any], action: str) -> Dict[
     return ev
 
 
+async def tandatangani(pr: Dict[str, Any], actor: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], Optional[Dict[str, Any]], List[Dict[str, Any]]]:
+    """(rantai sesudah tanda tangan pelaku, jenjang yang ditandatanganinya, jenjang yang masih menunggu orang lain)."""
+    chain, kini, sisa = await giliran(pr, actor)
+    for x in [kini] if sisa else chain:   # jenjang terakhir (atau Admin): semua yang tersisa
+        if x.get("status") != "approved":
+            x.update({"status": "approved", "approved_by": actor.get("name", "Admin"), "approved_by_id": actor.get("id", ""), "approved_at": now_iso()})
+    return chain, kini, sisa
+
+
 async def _muat(pr_id: str) -> Dict[str, Any]:
     pr = await db.purchase_requisitions.find_one({"id": pr_id}, {"_id": 0})
     if not pr:
@@ -129,7 +138,7 @@ async def setujui(pr_id: str, actor: Dict[str, Any], notes: str = "") -> Dict[st
     from services import approval_matrix_service as amx
     from services import purchase_requisition_service as svc
     pr = await _muat(pr_id)
-    ev = await _jaga(pr, actor, "approve")
+    ev = await jaga(pr, actor, "approve")
     doc = await svc.approve_requisition(pr_id, actor, notes=notes)
     await amx.record(stage=TAHAP, action="approve", actor=actor, doc=pr, entity_id=pr.get("entity_id", ""), level=ev.get("level", 1),
                      level_label=ev.get("level_label", ""), outcome="disetujui", note=notes or "", enforced=ev.get("enforced", True))
@@ -144,7 +153,7 @@ async def tolak(pr_id: str, actor: Dict[str, Any], notes: str = "") -> Dict[str,
     from services import approval_matrix_service as amx
     from services import purchase_requisition_service as svc
     pr = await _muat(pr_id)
-    ev = await _jaga(pr, actor, "reject")
+    ev = await jaga(pr, actor, "reject")
     doc = await svc.reject_requisition(pr_id, actor, reason=notes)
     await amx.record(stage=TAHAP, action="reject", actor=actor, doc=pr, entity_id=pr.get("entity_id", ""), level=ev.get("level", 1),
                      level_label=ev.get("level_label", ""), outcome="ditolak", note=notes or "", enforced=ev.get("enforced", True))
@@ -164,7 +173,7 @@ async def halangan_langsung_setuju(pr: Dict[str, Any], actor: Dict[str, Any], *,
         if otomatis:
             return f"{tunggu} Sesudah disetujui, tekan Realisasi di pesanannya."
         try:
-            await _jaga(pr, actor, "approve")   # menolak dengan jejaknya
+            await jaga(pr, actor, "approve")   # menolak dengan jejaknya
         except HTTPException as exc:
             sebab = exc.detail if izin else "Anda belum punya akses menyetujui permintaan pembelian. Sesudah disetujui, ulangi realisasi."
             raise HTTPException(status_code=exc.status_code, detail=f"{tunggu} {sebab}", headers=exc.headers) from exc
