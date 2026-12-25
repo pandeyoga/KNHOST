@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional
 from core_utils import now_iso
 from db import db
 from services import gl_service
+from services.book_date import tanggal_buku   # PK-37
 
 TYPES = {"customer_return": "Ongkir retur dari customer", "qc_trip": "Perjalanan Jakarta–Rancamalang (QC)",
          "replacement_shipping": "Kirim barang pengganti"}
@@ -129,6 +130,12 @@ def _sig(entity: str, lines: List[Dict[str, Any]]) -> tuple:
 
 def acuan(ret: Dict[str, Any], jenis: str) -> Dict[str, Any]:
     return {"return_id": ret["id"], "return_number": ret.get("number", ""), "cost_type": jenis}
+
+
+async def _reverse(je: Dict[str, Any], reason: str, actor: Dict[str, Any]) -> None:
+    # PK-36 — dokumen ini pemilik jurnalnya (ongkir ditagih ke pelanggan = Dr piutang): bukan pembalikan manual (P10).
+    # PK-37 — tanggal buku WIB.
+    await gl_service.reverse_entry(je["id"], tanggal_buku(), reason, actor, periksa_akun_kontrol=False)
 
 
 async def sisip_jurnal(ret: Dict[str, Any], x: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:

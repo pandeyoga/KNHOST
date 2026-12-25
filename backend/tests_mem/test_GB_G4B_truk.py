@@ -29,6 +29,15 @@ async def _siap(db, akun, sesi, kepala_admin, tmp_path_factory):
     mp.undo()
 
 
+@pytest.fixture(autouse=True)
+async def _truk_lepas(_siap):
+    """Uji yang merah di tengah jalan tidak menahan truk dan sopirnya bagi uji sesudahnya."""
+    yield
+    db = BAG["db"]
+    await db.perjalanan_kirim.update_many({"status": {"$in": ["disusun", "berangkat"]}}, {"$set": {"status": "batal"}})
+    await db.fleet_vehicles.update_many({}, {"$set": {"status": "available"}})
+
+
 async def _dunia():
     w = await dunia_rqc(BAG["db"])
     return w, await BAG["sesi"](w["sales"])

@@ -86,14 +86,13 @@ async def _lepas_klaim(je: Dict[str, Any], sejak: str) -> None:
 
 
 async def _balik(je: Dict[str, Any], alasan: str, actor: Dict[str, Any], sejak: str) -> None:
-    """Balik tepat sekali; pembalik yang sudah terbit tetapi belum ditandai cukup ditandai. PK-36 — dokumen ini pemilik jurnalnya, bukan
-    pembalikan manual (P10)."""
+    """Balik tepat sekali; pembalik yang sudah terbit tetapi belum ditandai cukup ditandai."""
     ada = await gl_service.reversal_of(je)
     if ada:
         await gl_service._tandai_dibalik(je["id"], ada, alasan, actor.get("name", "system"), {"reversed": {"$ne": True}})
         return
     await _lepas_klaim(je, sejak)
-    await gl_service.reverse_entry(je["id"], tanggal_buku(), alasan, actor, periksa_akun_kontrol=False)
+    await rl._reverse(je, alasan, actor)
 
 
 async def _kerjakan(ret: Dict[str, Any], rows: List[Dict[str, Any]], alasan: str, actor: Dict[str, Any], sejak: str, tetap: Iterable[str] = ()) -> None:
