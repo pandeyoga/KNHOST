@@ -1,6 +1,6 @@
 # G4-A — Rencana kirim, logistik final, ongkir, surat jalan per armada, HP sopir
 
-Status: `implemented_pending_review` (jalur uang dan stok). Cabang `kerja/G4-A`; putaran 2 di atas `ceda13ff`.
+Status: `implemented_pending_review` (jalur uang dan stok). Cabang `kerja/G4-A`; putaran 2, cabang bersama digabung sampai `6f5a19ee`.
 
 ## Yang berubah untuk pengguna
 1. **Satu pesanan bisa dipecah menjadi beberapa kiriman sejak checkout** (komputer dan HP): tiap kiriman punya barang, cara (kirim/ambil), alamat,
@@ -15,8 +15,7 @@ Status: `implemented_pending_review` (jalur uang dan stok). Cabang `kerja/G4-A`;
    ditanggung pelanggan masuk ke tagihan pesanan, atau menjadi nota tersendiri bila fakturnya sudah terbit.
 6. **Logistik › Ekspedisi**: master ekspedisi dan layanannya. Kendaraan dari Armada dan dari Aset dibaca lewat satu daftar; datanya tidak dipindah.
 7. **HP Sopir**: perjalanan berurutan, isi truk per surat jalan, foto muatan, berangkat, tiba, serah terima dengan foto dan nama penerima, gagal
-   kirim beralasan, dan jemput barang retur. Sopir melihat kiriman yang ditugaskan kepadanya, untuk PT mana pun, dan **hanya itu** (sejak putaran 2).
-8. **HP Sales**: keadaan tiap kiriman di rincian pesanan.
+   kirim beralasan, dan jemput barang retur. Sopir melihat kiriman yang ditugaskan kepadanya, untuk PT mana pun, dan **hanya itu** (sejak putaran 2). HP Sales menampilkan keadaan tiap kiriman.
 
 ## Putaran 2 (temuan peninjau)
 * **Truk tidak terkunci lagi**: surat jalan dicocokkan per kiriman, dan kiriman yang belum ada barangnya bisa dikeluarkan dari perjalanan.
@@ -42,15 +41,16 @@ Status: `implemented_pending_review` (jalur uang dan stok). Cabang `kerja/G4-A`;
 * "Faktur sudah terbit" = faktur pajak terbit, faktur ditandatangani, atau pesanan sudah dibayar; ongkir sesudahnya menjadi nota tersendiri.
 * Batal surat jalan ditolak bila sudah berangkat atau diterima, ada retur, faktur pajaknya terbit, pembayarannya menunjuk surat itu, atau
   periodenya sudah ditutup. Ditolak juga bila harganya sudah dikoreksi lewat nota kredit yang mengurangi piutang surat itu.
+* Pagar "gudang melayani PT pemilik barang" tidak dipasang saat mengirim keluar (`audit_warehouse_scope`, 3 pembebasan beralasan): stok bisa
+  terkurung dan truk dua gudang tertolak. Petugasnya tetap dibatasi gudang tempatnya bekerja.
 * Pesanan sample tidak dipecah. Barang yang dipilih per roll tidak dipotong untuk dibagi ke dua kiriman.
 * Tiap nomor surat jalan = satu baris tagihan dengan jatuh tempo sendiri, jadi kiriman yang dipecah punya beberapa jatuh tempo.
 
 ## Bukti uji (putaran 2)
-* Backend, pohon akhir: @@N@@. Unit tetangga (pajak, cetak, PT lain, penyimpanan foto) 286 dari 287; satu merah adalah hitungan jenis foto yang
-  sudah dibetulkan di ujung bersama (`78b98522`). Layar: 186 uji di 16 berkas lulus.
+* Pohon gabungan akhir: backend 96 uji lulus (semua uji G4-A, pagar G8-B, riwayat pesanan G2-B), layar 111 uji di 11 berkas lulus. Unit tetangga (sebelum gabung) 286 dari 287; satu merah (hitungan jenis foto) sudah dibetulkan di `78b98522`.
 * MongoDB asli: skenario tiap butir, balapan, dan uji mati (terbit 70 titik, batal 30, kirim ulang 11) lulus; tidak ada jurnal atau nomor ganda.
 * Peramban 1366 dan 390 px, dari checkout sampai serah terima sopir, `scrollWidth` diukur: tidak ada yang meluber.
-* Uji merah lebih dulu hanya ada untuk skenario peninjau; uji tetapnya ditulis bersama atau sesudah perbaikannya.
+* Uji merah lebih dulu hanya ada untuk skenario peninjau; uji tetapnya ditulis bersama atau sesudah perbaikannya. Peramban sebelum gabung.
 
 ## Belum
 * **Menunggu pemilik**: sopir dibatasi ke tugasnya sendiri, sedangkan keputusan 2 Sep 2026 "melihat seluas PT". Petugas gudang masih melihat
