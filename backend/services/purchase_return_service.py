@@ -742,6 +742,7 @@ async def supplier_rejected_goods_back(return_id: str, actor: str, regrade: List
         "supplier_rejected_rolls": rows, "partial_goods_back_at": now, "partial_goods_back_by": actor,
         "partial_goods_back_notes": notes,
         "goods_back_regraded": int(ret.get("goods_back_regraded") or 0) + regraded, "updated_at": now}))
+    await hak_roll.sesudah_fakta({"product_id": pid, "owner_entity_id": eid} for pid, _, eid in segments)
     return safe_doc(await db.purchase_returns.find_one({"id": return_id}, {"_id": 0}))
 
 
@@ -851,6 +852,7 @@ async def goods_back(return_id: str, actor: str, regrade: List[Dict[str, Any]] =
     await db.purchase_returns.update_one({"id": return_id}, _saga.finish_set({
         "supplier_status": prs.GOODS_BACK, "goods_back_at": now, "goods_back_by": actor,
         "goods_back_notes": notes, "goods_back_regraded": regraded, "updated_at": now}))
+    await hak_roll.sesudah_fakta({"product_id": pid, "owner_entity_id": eid} for pid, _, eid in segments)
     return safe_doc(await db.purchase_returns.find_one({"id": return_id}, {"_id": 0}))
 
 

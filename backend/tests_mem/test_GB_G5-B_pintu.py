@@ -164,6 +164,8 @@ async def test_server_mati_di_tengah_pengisian_tidak_memegang_dua_kali(klien, db
     """A 300: 100 sudah dipegang, 200 baru tiba, lalu server mati saat 200 itu diisikan."""
     from services import alokasi_pesanan as ap, atomic_claim as saga, backorder_service as bo, niat
     monkeypatch.setattr(saga, "JEDA_TUNGGU", ())
+    batas = niat.batas_basi   # umur kuncinya dianggap sudah lewat
+    monkeypatch.setattr(niat, "batas_basi", lambda menit=0: batas(menit) if menit else _tua(now_iso(), -1))
     po = await _po(db, siap, 300, "2027-01-05")
     a = await _pending(klien, h, siap["a"], siap, 300)
     await _sales(db, a)
@@ -193,20 +195,19 @@ async def test_server_mati_di_tengah_pengisian_tidak_memegang_dua_kali(klien, db
     ambil = 120 if cara == "jumlah" else 200
     assert so[saga.LOCK]["action"] == bo.AKSI_ISI and await _dipegang(db, siap, a) == 100 + ambil, "bukti keadaan tengah jalannya"
     await db.order_work_locks.delete_many({})
-    await db.sales_orders.update_one({"id": a["id"]}, {"$set": {f"{saga.LOCK}.started_at": _tua(so[saga.LOCK]["started_at"])}})
     for _ in range(2):   # disapu dua kali: hasilnya sama
         hasil = await niat.sapu()
         assert not hasil["sisa"], hasil
         so = await db.sales_orders.find_one({"id": a["id"]}, {"_id": 0})
         tercatat = round(sum(x["quantity"] for x in so["allocations"]), 2)
-        assert saga.LOCK not in so and await _dipegang(db, siap, a) == tercatat == so["items"][0]["reserved_qty"] == 100 + ambil
+        assert saga.LOCK not in so and await _dipegang(db, siap, a) == tercatat == so["items"][0]["reserved_qty"] == 300, "yang tersisa ikut terisi"
         assert await _mutasi(db, a) == tercatat, "mutasi tahan dan lepasnya ikut seimbang"
     assert not await _kabar(db, a)
 
 
-def _tua(iso: str) -> str:
+def _tua(iso: str, menit: int = 30) -> str:
     from datetime import datetime, timedelta
-    return (datetime.fromisoformat(iso) - timedelta(minutes=30)).isoformat()
+    return (datetime.fromisoformat(iso) - timedelta(minutes=menit)).isoformat()
 
 
 async def _dipegang(db, siap, so) -> float:
@@ -250,7 +251,8 @@ async def test_roll_yang_lepas_ditawarkan_ke_pending_tertua(klien, db, h, siap, 
     a = await _pending(klien, h, siap["a"], siap, 300)
     b = await _pending(klien, h, siap["b"], siap, 250)
     c = await _pending(klien, h, siap["x"], siap, 100)
-    await _tiba(klien, h, db, siap, po, 300)
+    for n in (100, 200):   # dua roll: basis data tiruan tidak bisa memotong roll yang sudah dipegang (satu roll diuji di yang asli)
+        await _tiba(klien, h, db, siap, po, n)
     assert await _lihat(klien, h, a) == (300, 0, 0) and await _lihat(klien, h, b) == (0, 0, 250)
     if cara == "batal":
         await _kirim(klien, h, f"/sales-orders/{a['id']}/cancel", {"reason": "toko tidak jadi"})
@@ -261,7 +263,7 @@ async def test_roll_yang_lepas_ditawarkan_ke_pending_tertua(klien, db, h, siap, 
 
 
 async def test_tutup_sisa_memindahkan_janji_ke_yang_menunggu(klien, db, h, siap, akun, monkeypatch):
-    """A 100 sudah dikirim 40, 20 dijanjikan dari PO 100; B 100 kebagian 80. Sisa A ditutup → 20 itu milik B."""
+    """A 100: dikirim 40, 40 dipegang, 20 dijanjikan dari PO 100; B 100 kebagian 80. Sisa A ditutup → B memegang 40, 60 dari PO."""
     from services import alokasi_pesanan as ap
     bt = import_module("test_BTP4_tutup_sisa")
     k = await bt._kirim_sebagian(klien, db, {"h": h, "pid": siap["pid"], "wid": siap["wh"], "sales": await akun("sales")}, monkeypatch, backorder=20.0)
@@ -272,7 +274,7 @@ async def test_tutup_sisa_memindahkan_janji_ke_yang_menunggu(klien, db, h, siap,
     assert (await _ikatan(db, a), await _ikatan(db, b)) == ([(po, 20)], [(po, 80)])
     r = await klien.post(f"/api/sales-orders/{a['id']}/close-remaining", headers=h, json={"reason": "toko tidak menunggu lagi"})
     assert r.status_code == 200, r.text
-    assert await _ikatan(db, a) == [] and await _ikatan(db, b) == [(po, 100)]
+    assert await _ikatan(db, a) == [] and await _ikatan(db, b) == [(po, 60)] and await _lihat(klien, h, b) == (40, 60, 0)
 
 
 # ── butir 5: selama dipindah ke gudang simpan ───────────────────────────────────────────────────────────────────────
