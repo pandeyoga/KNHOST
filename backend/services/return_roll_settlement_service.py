@@ -119,9 +119,9 @@ async def roll_rows(ret: Dict[str, Any]) -> List[Dict[str, Any]]:
     return rows
 
 
-async def _net_price(order: Dict[str, Any], pid: str) -> float:
-    from services.harga_berlaku import harga_pesanan
-    return (await harga_pesanan(order)).get(pid, 0.0)
+async def _net_price(order: Dict[str, Any], pid: str, roll_id: str) -> float:
+    from services.harga_berlaku import harga_item, harga_pesanan
+    return harga_item(await harga_pesanan(order), {"product_id": pid, "roll_ids": [roll_id]})
 
 
 async def _bagi_uang(ret: Dict[str, Any], order: Dict[str, Any], group_net: Dict[str, float], net: float, ppn: float,
@@ -248,11 +248,11 @@ async def plan_event(ret: Dict[str, Any], decisions: List[Dict[str, Any]], payou
         if oc == "reject":
             continue
         item = {"product_id": row["product_id"], "product_name": row["product_name"], "unit": row["unit"],
-                "condition": row["condition"], "reason": OUTCOMES[oc]["label"]}
+                "condition": row["condition"], "reason": OUTCOMES[oc]["label"], "roll_ids": [row["roll_id"]]}
         if OUTCOMES[oc]["stock"]:
             item["quantity_returned"] = row["actual_qty"]
         elif oc == "cutloss":
-            price = await _net_price(order, row["product_id"])
+            price = await _net_price(order, row["product_id"], row["roll_id"])
             item.update(quantity_returned=row["cut_qty"], credit_amount=round(row["cut_qty"] * price, 2))
         else:
             line = next(x for x in comp_lines if x.get("product_id") == row["product_id"] and x.get("kind") == "discount")
@@ -457,12 +457,13 @@ async def _harga_ulang(ret: Dict[str, Any], order: Dict[str, Any], plan: Dict[st
     items = []
     for p in pakai:
         item = {"product_id": p["product_id"], "product_name": p["product_name"], "unit": p["unit"],
-                "condition": p["condition"], "reason": p["outcome_label"], "quantity_returned": p["credit_qty"]}
+                "condition": p["condition"], "reason": p["outcome_label"], "quantity_returned": p["credit_qty"],
+                "roll_ids": [p["roll_id"]]}
         if OUTCOMES[p["outcome"]]["stock"]:
             item["quantity_returned"] = p["qty_stock"]
         elif p["outcome"] == "cutloss":
             item.update(quantity_returned=p["qty_cut"],
-                        credit_amount=round(p["qty_cut"] * await _net_price(order, p["product_id"]), 2))
+                        credit_amount=round(p["qty_cut"] * await _net_price(order, p["product_id"], p["roll_id"]), 2))
         else:
             item["credit_amount"] = p["credit_amount"]
         items.append(item)

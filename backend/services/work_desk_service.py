@@ -85,9 +85,8 @@ async def return_claim_values(returns: List[Dict[str, Any]]) -> Dict[str, float]
     diisi → Rp0). Harga = harga satuan baris SO untuk produk itu (sebelum PPN); `total_refund` tetap menang bila ada."""
     # Audit pola Lurik (23 Okt, uji layar) — qty retur dalam SATUAN DASAR (yard/kg); dulu dikali harga baris SO
     # per satuan pesanan (mis. per meter) → antrean Manajer/Finance/Admin Sales menulis nilai ±9% lebih besar.
-    from services.harga_berlaku import harga_banyak
-    prices = {(oid, pid): h for oid, per in (await harga_banyak([r.get("order_id") or "" for r in returns])).items()
-              for pid, h in per.items()}
+    from services.harga_berlaku import harga_banyak, harga_item
+    prices = await harga_banyak([r.get("order_id") or "" for r in returns])
     out: Dict[str, float] = {}
     for r in returns:
         if float(r.get("total_refund") or 0) > 0:
@@ -96,7 +95,7 @@ async def return_claim_values(returns: List[Dict[str, Any]]) -> Dict[str, float]
         total = 0.0
         for it in r.get("items") or []:
             qty = float(it.get("quantity_returned") or it.get("quantity") or it.get("qty") or 0)
-            price = float(it.get("price") or it.get("unit_price") or prices.get((r.get("order_id"), it.get("product_id")), 0))
+            price = float(it.get("price") or it.get("unit_price") or harga_item(prices.get(r.get("order_id") or "") or {}, it))
             total += qty * price
         out[r["id"]] = round(total, 2)
     return out

@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional
 from core_utils import new_id, now_iso
 from db import db
 from services import pintu_status
-from services.harga_berlaku import harga_banyak, harga_pesanan
+from services.harga_berlaku import harga_banyak, harga_item, harga_pesanan
 
 QC_UNIT = "yard"
 
@@ -23,8 +23,7 @@ async def sisipkan_perkiraan_nilai(daftar: List[Dict[str, Any]]) -> List[Dict[st
     harga = await harga_banyak([d.get("order_id") or "" for d in belum])
     for d in belum:
         per = harga.get(d.get("order_id") or "") or {}
-        nilai = sum(round(float(it.get("quantity_returned", 0) or 0) * per.get(it.get("product_id") or "", 0.0), 2)
-                    for it in d.get("items") or [])
+        nilai = sum(round(float(it.get("quantity_returned", 0) or 0) * harga_item(per, it), 2) for it in d.get("items") or [])
         if nilai > 0:
             d["estimated_value"] = round(nilai, 2)
     return daftar
@@ -84,7 +83,7 @@ async def preview(ret: Dict[str, Any]) -> Dict[str, Any]:
     harga = await harga_pesanan(await db.sales_orders.find_one({"id": ret["order_id"]}, {"_id": 0}) or {})
     rows: List[Dict[str, Any]] = []
     for c in ret.get("cutloss") or []:
-        price = harga.get(c["product_id"], 0.0)
+        price = harga_item(harga, {"product_id": c["product_id"], "roll_ids": [c.get("roll_id") or ""]})
         rows.append({**c, "kind": "cutloss", "qty": c["qty_base"], "unit_price": price,
                      "amount": round(c["qty_base"] * price, 2)})
     return {"cutloss": rows, "compensation": ret.get("compensation") or {},

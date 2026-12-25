@@ -10,12 +10,12 @@ Jenis return: retur | bs (Barang Sisa) | penggantian
 import functools
 import logging
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from fastapi import HTTPException
 
 from db import db
-from services import pintu_status
+from services import baris_pesanan, pintu_status
 from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + ukuran)
 from core_utils import now_iso, new_id, rupiah, next_doc_number
 from services.book_date import tanggal_buku
@@ -176,20 +176,22 @@ async def next_credit_note_number(entity_id: Optional[str] = None) -> str:
                                  entity_id=entity_id or None, scheme="shared", kind="cn_retur")
 
 
-def _consume_lines(lines: List[List[float]], qty: float) -> float:
-    """CX-11 — ambil `qty` dari baris SO produk ini berurutan; kembalikan nilai neto yang terpakai.
-    Qty melebihi sisa baris dinilai dengan harga baris terakhir (retur > jual ditolak di hulu)."""
-    value, left = 0.0, qty
-    for ln in lines:
-        if left <= 1e-9:
-            break
-        take = min(ln[0], left)
+def _consume_lines(lines: List[List[Any]], qty: float, milik: Iterable[Tuple[str, float]] = ()) -> Tuple[float, Dict[str, Any]]:
+    """CX-11 — ambil `qty` dari baris SO produk ini: baris asal rollnya (`milik`) dulu, lalu berurutan. → (nilai neto yang terpakai,
+    {"baris": [{line_id, qty}]} untuk barang yang ada di beberapa baris). Qty melebihi sisa baris dinilai dengan harga baris
+    asalnya, atau baris terakhir (retur > jual ditolak di hulu)."""
+    milik = list(milik)
+    value, per = 0.0, {}
+    ambil = baris_pesanan.urai([(ln[2], ln[0]) for ln in lines], qty, milik)
+    for ln, take in zip(lines, ambil):
         value += take * ln[1]
         ln[0] -= take
-        left -= take
+        if ln[2] and take > 1e-9:
+            per[ln[2]] = round(per.get(ln[2], 0.0) + take, 4)
+    left = qty - sum(ambil)
     if left > 1e-9 and lines:
-        value += left * lines[-1][1]
-    return value
+        value += left * next((ln[1] for ln in lines for lid, _q in milik[-1:] if ln[2] == lid), lines[-1][1])
+    return value, {"baris": [{"line_id": k, "qty": v} for k, v in per.items()]} if per else {}
 
 
 async def _post_cn_gl(ret: Dict[str, Any], cn: Dict[str, Any], *, raise_on_fail: bool = False) -> Dict[str, Any]:
@@ -307,12 +309,12 @@ async def _cn_figures(ret: Dict[str, Any], items: List[Dict] = None, post_stock:
     from services import harga_berlaku as hb   # G6-C — harga yang sama dengan perkiraan di layar dan pesanan pengganti
     raw_order = await db.sales_orders.find_one({"id": ret["order_id"]}, {"_id": 0}) or {}
     order = await hb.pesanan_berlaku(raw_order)
-    lines_by_pid = hb.baris_berlaku(order)   # CX-11 — [qty_dasar, harga neto] per BARIS SO
-    # CX-11 — qty yang sudah dikreditkan (CN lain atas order ini) mengonsumsi baris SO lebih dulu (FIFO).
-    async for cn in db.credit_notes.find({"order_id": ret["order_id"], "status": {"$ne": "void"}},
-                                         {"_id": 0, "lines": 1}):
-        for ln in cn.get("lines", []):
-            _consume_lines(lines_by_pid.get(ln.get("product_id"), []), float(ln.get("quantity", 0) or 0))
+    lines_by_pid = hb.baris_berlaku(order)   # CX-11 — [qty_dasar, harga neto, id baris] per BARIS SO
+    per_roll = await baris_pesanan.baris_roll(raw_order)   # P2-C — roll dikreditkan dengan harga barisnya sendiri
+    # CX-11 — barang yang sudah dikreditkan nota retur lain mengurangi barisnya lebih dulu.
+    from services.credit_note_service import barang_diretur
+    for ln in await barang_diretur(ret["order_id"]):
+        _consume_lines(lines_by_pid.get(ln["product_id"], []), ln["qty"], ln["baris"])
 
     src_items = items if items is not None else ret.get("items", [])
     lines: List[Dict[str, Any]] = []
@@ -324,14 +326,12 @@ async def _cn_figures(ret: Dict[str, Any], items: List[Dict] = None, post_stock:
         qty = float(item.get("quantity_returned", 0) or 0)
         if qty <= 0:
             continue
-        if item.get("credit_amount") is not None:   # LN-092 — nilai kompensasi diputus Finance
-            line_net = round(float(item["credit_amount"]), 2)
-            unit_price = round(line_net / qty, 4)
-        elif pid in lines_by_pid:
-            line_net = round(_consume_lines(lines_by_pid[pid], qty), 2)
-            unit_price = round(line_net / qty, 4)
-        else:
-            unit_price = line_net = 0.0   # barang di luar pesanan asal tidak punya harga
+        isi, tetap = lines_by_pid.get(pid, []), item.get("credit_amount")
+        nilai, asal = _consume_lines(isi if tetap is None else [list(b) for b in isi], qty, baris_pesanan.milik_retur(item, per_roll))
+        if tetap is not None:   # LN-092 — nilai kompensasi diputus Finance; barang lain di nota ini tetap mendapat barisnya
+            nilai = float(tetap)
+        line_net = round(nilai, 2)   # barang di luar pesanan asal tidak punya harga: 0
+        unit_price = round(line_net / qty, 4)
         net += line_net
         # COGS reversal hanya bila barang benar-benar masuk stok (post_stock) & kondisi bukan rusak.
         if post_stock and item.get("condition", "ok") != "damaged":
@@ -341,7 +341,7 @@ async def _cn_figures(ret: Dict[str, Any], items: List[Dict] = None, post_stock:
             sources.append(src)
         lines.append({"product_id": pid, "product_name": item.get("product_name", ""),
                       "quantity": round(qty, 2), "unit": item.get("unit") or "",   # satuan dasar (dinormalisasi)
-                      "unit_price": unit_price, "line_total": line_net,
+                      "unit_price": unit_price, "line_total": line_net, **asal,
                       "reason": item.get("reason", ""), "condition": item.get("condition", "ok")})
 
     net = round(net, 2)

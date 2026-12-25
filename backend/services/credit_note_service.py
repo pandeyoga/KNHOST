@@ -244,14 +244,15 @@ def _barang_kembali(note: Dict[str, Any], baris: Dict[str, Any]) -> bool:
 
 async def barang_diretur(order_id: str) -> List[Dict[str, Any]]:
     """G6-B putaran 4 — barang pesanan ini yang uang returnya SUDAH dihitung, dari baris nota returnya sendiri (yang juga dipakai
-    `return_service._cn_figures` untuk mengurangi baris pesanan): {credit_note_id, credit_note_number, product_id, roll_id, qty}, qty dalam
-    satuan dasar, urut terbit. Satu-satunya pembaca; retur yang uangnya belum diproses belum termasuk (masih ditagih penuh)."""
+    `return_service._cn_figures` untuk mengurangi baris pesanan): {credit_note_id, credit_note_number, product_id, roll_id, qty, baris}, qty
+    dalam satuan dasar, urut terbit; `baris` = [(id baris, jumlah)] bila barangnya ada di beberapa baris pesanan. Satu-satunya pembaca; retur yang uangnya belum diproses belum termasuk (masih ditagih penuh)."""
     out = []
     async for cn in db.credit_notes.find({"order_id": order_id, "status": {"$ne": "void"}}, {"_id": 0}).sort([("created_at", 1), ("id", 1)]):
         if note_kind(cn) != "credit_note" or note_source(cn) not in SUMBER_RETUR:
             continue
         out += [{"credit_note_id": cn["id"], "credit_note_number": cn.get("number", ""), "product_id": ln.get("product_id") or "",
-                 "roll_id": ln.get("roll_id") or "", "qty": float(ln.get("quantity") or 0)}
+                 "roll_id": ln.get("roll_id") or "", "qty": float(ln.get("quantity") or 0),
+                 "baris": [(b["line_id"], float(b["qty"])) for b in ln.get("baris") or []]}
                 for ln in cn.get("lines") or [] if float(ln.get("quantity") or 0) > 0 and _barang_kembali(cn, ln)]
     return out
 

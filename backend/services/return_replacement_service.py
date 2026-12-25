@@ -17,6 +17,7 @@ from fastapi import HTTPException
 from core_utils import new_id, now_iso
 from db import db
 from services import atomic_claim as saga
+from services import baris_pesanan
 from services import price_approval_service as pas
 from services import return_state as st
 from services.book_date import hari_ini
@@ -99,7 +100,8 @@ async def obligation(ret: Dict[str, Any]) -> List[Dict[str, Any]]:
     sesudah itu, harga yang sekarang. Barang yang sama tidak pernah menimbulkan tagihan."""
     from services import harga_berlaku as hb
     order = await db.sales_orders.find_one({"id": ret["order_id"]}, {"_id": 0}) or {}
-    sekarang = hb.baris_berlaku(await hb.pesanan_berlaku(order))
+    per_roll = await hb.harga_pesanan(order) if baris_pesanan.ada_kembar(order) else {}
+    tertinggi = {pid: max(b[1] for b in isi) for pid, isi in hb.baris_berlaku(await hb.pesanan_berlaku(order)).items()}
     kredit = await _nilai_dikreditkan(ret)
     ex = _exchange_rolls(ret) if ret.get("roll_outcomes") else None
     rows = []
@@ -122,7 +124,8 @@ async def obligation(ret: Dict[str, Any]) -> List[Dict[str, Any]]:
             f, conv_err = await _yard_factor(prod), ""
         except Exception as e:  # noqa: BLE001 — faktor yard belum ada di master produk/UoM
             f, conv_err = 0.0, str(getattr(e, "detail", e))
-        price = max((h for _q, h in sekarang.get(pid) or []), default=0.0)
+        rids = isi.get("roll_ids") or it.get("roll_ids") or []
+        price = hb.harga_item(per_roll, {"product_id": pid, "roll_ids": rids}) if any(r in per_roll for r in rids) else tertinggi.get(pid, 0.0)
         qty_k, net_k, _g = kredit.get(pid) or (0.0, 0.0, 0.0)
         if qty_k > 0:
             price = min(price, net_k / qty_k) if price > 0 else net_k / qty_k
