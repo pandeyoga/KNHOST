@@ -89,6 +89,8 @@ def sample_next_step(o: Dict[str, Any]) -> Dict[str, Any]:
     if o.get("sample_payment_status") == "reapproval_required":
         return {"step": "Persetujuan ULANG bayar sample (tagihan berubah sesudah potong)", "roles": ["sample_admin", "finance"],
                 "action": "Setujui Bayar"}
+    if st == "waiting_approval" and o.get("sample_payment_status") == "approved":   # G2-C — bayarnya beres, nilainya belum
+        return {"step": "Persetujuan nilai pesanan", "roles": ["manager"], "action": "Setujui pesanan"}
     if st == "waiting_approval":
         return {"step": "Persetujuan pembayaran sample", "roles": ["sample_admin", "finance"], "action": "Setujui Bayar"}
     if st in ("approved", "reserved"):

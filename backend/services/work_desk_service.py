@@ -1076,15 +1076,16 @@ async def finance_desk(actor: Dict[str, Any], scope: Dict[str, Any],
                                       "status": {"$nin": ["cancelled", "expired"]}},
                                      {"_id": 0, "id": 1, "number": 1, "customer_name": 1, "grand_total": 1,
                                       "created_at": 1, "sample_payment_status": 1, "entity_id": 1,
-                                      "sample_billing": 1, "paid_total": 1}).sort("created_at", 1).to_list(None)
+                                      "sample_billing": 1, "paid_total": 1, "pending_approvals": 1}).sort("created_at", 1).to_list(None)
+    from services.so_approvals import bayar_sampel_ditolak as _tolak   # G2-C — yang ditolak dibuka, bukan disetujui dari baris
     queues.append(_queue(
         "sample_acc_bayar", "Sample berbayar — menunggu ACC bayar",
         "Pastikan pembayaran / kesepakatan bayar ada, lalu setujui. Persetujuan ulang muncul bila nilai aktual potong berubah > ±5%.",
         [_row(ref_type="sample_order", ref_id=o["id"], number=o.get("number", ""), title=o.get("customer_name", "—"),
               subtitle="persetujuan ulang (nilai aktual berubah)" if o.get("sample_payment_status") == "reapproval_required" else "sample berbayar baru",
               value=_doc_total(o), age_days=_age_days(o.get("created_at")), at=o.get("created_at"),
-              badge="ACC ulang" if o.get("sample_payment_status") == "reapproval_required" else "ACC bayar",
-              action="Setujui bayar", action_kind="approve_payment", entity_id=o.get("entity_id", ""),
+              badge="bayar ditolak" if _tolak(o) else "ACC ulang" if o.get("sample_payment_status") == "reapproval_required" else "ACC bayar",
+              action="Lihat" if _tolak(o) else "Setujui bayar", action_kind="open" if _tolak(o) else "approve_payment", entity_id=o.get("entity_id", ""),
               # Meja gelombang 2 (Task 7) — dialog setujui bayar di meja memeriksa uang masuk tanpa muat ulang pesanan.
               extra={"sample_billing": o.get("sample_billing") or "", "grand_total": float(o.get("grand_total") or 0),   # sama dengan Meja Sample
                      "paid_total": float(o.get("paid_total") or 0),
