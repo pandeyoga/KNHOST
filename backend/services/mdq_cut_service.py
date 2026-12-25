@@ -13,7 +13,7 @@ from pymongo.errors import DuplicateKeyError
 
 from core_utils import new_id, now_iso
 from db import db
-from services import gl_service as gl
+from services import gl_service as gl, hak_roll
 from services.adaptasi_service import penyesuaian_tanpa_jurnal
 from services.roll_service import rebuild_balance
 from services.uom_service import METER_PER_YARD
@@ -105,6 +105,7 @@ async def cut(ins_id: str, line_id: str, *, cut_yard: float = 0.25, weight_kg: O
         "unit": unit, "lot": roll.get("lot", ""), "roll_id": roll["id"], "qty_rolls": None,
         "source_document": ins_id, "timestamp": now_iso(), **({"adaptasi": True} if tanpa else {})})
     await rebuild_balance(roll["product_id"], roll["warehouse_id"], roll.get("owner_entity_id"))
+    await hak_roll.sesudah_fakta([roll])   # G5-B — rollnya mungkin sudah dijanjikan ke pesanan
     # PK-26 (IV-10) — biaya roll TERMASUK landed cost (`unit_cost`; `base_unit_cost` hanya bila biaya roll kosong).
     value = round(qty * float(roll.get("unit_cost") or roll.get("base_unit_cost") or 0), 2)
     if not tanpa:

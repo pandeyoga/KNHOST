@@ -15,7 +15,7 @@ import { sampleLimit, clampSampleQty, canSample } from "../utils/sampleOrder";
 import SampleKindChooser from "./SampleKindChooser";
 import SalesStockSummary from "./SalesStockSummary";
 import StokSales, { bisaPesanDatang, useAngkaStok } from "./StokSales";
-import { bagiPasokan } from "../utils/pasokan";
+import { bagiPasokan, tersediaVarian } from "../utils/pasokan";
 
 /**
  * ProductQuickView — popup (desktop) detail produk + pemilih varian.
@@ -44,7 +44,8 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
   // Pilih varian default saat popup dibuka.
   useEffect(() => {
     if (!open || variants.length === 0) return;
-    const firstAvail = variants.find((v) => Number(v.available_qty || 0) > 0) || variants[0];
+    const firstAvail = variants.find((v) => Number(v.entity_available_qty || 0) > 0)
+      || variants.find((v) => Number(v.available_qty || 0) > 0) || variants[0];
     setSelectedId(firstAvail.id);
     setQty(1);
     setMode("qty");
@@ -146,14 +147,14 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
               <label className="mb-1 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-[#6B6B73]"><Layers size={11} /> Pilih Varian</label>
               <div className="flex flex-wrap gap-2" data-testid="quickview-variant-list">
                 {variants.map((v) => {
-                  const va = Number(v.available_qty || 0);
+                  const stokV = tersediaVarian(v);
                   const active = v.id === selected?.id;
                   return (
                     <button key={v.id} data-testid={`quickview-variant-${v.id}`} onClick={() => chooseVariant(v)}
                       className={`rounded-lg border px-2.5 py-1.5 text-left transition ${active ? "border-[#0058CC] bg-[#EAF2FF] ring-1 ring-[#0058CC]" : "border-[#E5E5EA] bg-white hover:border-[#9A9BA3]"}`}>
                       <span className="block text-[12px] font-semibold text-[#1C1C1E]">{variantLabel(v)}</span>
-                      <span className={`block text-[10px] ${va <= 0 ? "text-[#A8221A]" : "text-[#6B6B73]"}`}>
-                        {va <= 0 ? "Habis" : `Stok ${formatQty(va)}`} · {formatCurrency(v.price)}
+                      <span className={`block text-[10px] ${stokV.ada ? "text-[#6B6B73]" : "text-[#A8221A]"}`}>
+                        {stokV.teks} · {formatCurrency(v.price)}
                       </span>
                     </button>
                   );
