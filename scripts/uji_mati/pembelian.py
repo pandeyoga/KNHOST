@@ -209,7 +209,7 @@ def lihat_khusus(mdb, c):
 
 
 def lihat_harga_khusus(mdb, c):
-    """Pesanan penjualannya lahir sesudah harga terkunci; yang terputus di antaranya dilahirkan orang lewat "Jadikan Pesanan Penjualan"."""
+    """Pesanan penjualannya lahir sesudah harga terkunci; yang terputus di antaranya dilahirkan orang lewat "Ubah ke Pesanan Penjualan"."""
     x = lihat_khusus(mdb, c)
     return {"od": x["od"][:4], "harga": x["harga"], "so": len(x["so"]) < 2}
 
@@ -221,9 +221,10 @@ def siap_rekening(aksi):
         no, pm = uid("rek"), {k: lama.get(k) for k in ("purposes", "payment_method_codes")}
         c = {"ch": uid("bac"), "no": no, "rek": ""}
         if aksi == "ubah":
-            c["rek"] = (yield ("POST", "/bank-accounts", {"name": f"Uji {no}", "account_type": "bank", "cash_type": "kas_besar", "bank_name": "BCA",
-                                                          "account_number": no, "entity_id": KSC, "opening_balance": 1_000_000}))["id"]
-            isi = {"holder_name": ("", "PT Uji"), "opening_balance": (1_000_000, 1_500_000)}
+            baru = (yield ("POST", "/bank-accounts", {"name": f"Uji {no}", "account_type": "bank", "cash_type": "kas_besar", "bank_name": "BCA",
+                                                          "account_number": no, "entity_id": KSC, "opening_balance": 1_000_000}))
+            c["rek"] = baru["id"]
+            isi = {"holder_name": (baru["holder_name"], "PT Uji Baru"), "opening_balance": (1_000_000, 1_500_000)}
         else:
             isi = {k: (None, v) for k, v in {
                 "name": f"Uji {no}", "account_type": "bank", "cash_type": "kas_besar", "bank_name": "BCA", "account_number": no, "entity_id": KSC, "currency": "IDR",
