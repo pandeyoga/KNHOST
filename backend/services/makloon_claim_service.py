@@ -19,7 +19,7 @@ import logging
 from typing import Any, Dict, List, Optional
 
 import domain_registry as dr
-from core_utils import now_iso, parse_decimal, safe_doc, rupiah
+from core_utils import now_iso, parse_decimal, qty_num_id, rupiah, safe_doc
 from db import db
 from services import atomic_claim as _saga
 from services import pintu_status
@@ -381,7 +381,7 @@ async def _setujui(order: Dict[str, Any], seq: int, *, actor: str, note: str, wa
         effect["susut_abnormal"] = {**sa, "at": now_iso()}
         if sa["perlakuan"] == "ke_beban" and sa.get("per_roll"):
             effect["accounting_effect"] = "abnormal_loss_expense"
-            effect["note"] = (f"Susut di atas toleransi {sa['abnormal_qty']:g} {step.get('output_unit') or ''} senilai "
+            effect["note"] = (f"Susut di atas toleransi {qty_num_id(sa['abnormal_qty'])} {step.get('output_unit') or ''} senilai "
                               f"{rupiah(sa['value'])} dibebankan sebagai kerugian: nilai roll yang masih ada turun "
                               f"{rupiah(float(sa['inventory_amount']) + float(sa['wip_amount']))}; bagian yang sudah "
                               "terjual tetap di harga pokok penjualan.").replace("  ", " ")
@@ -467,7 +467,7 @@ async def open_from_qc(mko_id: str, seq: int, *, rejected_qty: float, unit: str,
         claim.update({"status": "open", "required": True})
     claim.setdefault("history", []).append(
         {"at": now_iso(), "event": "qc_reject", "actor": actor,
-         "note": f"Tolak QC {entry['qty']:g} {entry['unit']}: {entry['reason']}".strip()})
+         "note": f"Tolak QC {qty_num_id(entry['qty'])} {entry['unit']}: {entry['reason']}".strip()})
     step["claim"] = claim
     await _save(order)
 

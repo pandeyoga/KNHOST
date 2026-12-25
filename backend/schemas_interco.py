@@ -107,6 +107,16 @@ class IntercoReturnLineIn(BaseModel):
     roll_details: Dict[str, ReturnRollDetail] = Field(default_factory=dict)
 
 
+class IntercoReturnRollPick(BaseModel):
+    product_id: str
+    roll_ids: List[str] = Field(default_factory=list)
+
+
+class IntercoReturnRollsIn(BaseModel):
+    """P1-A — roll pengganti retur antar-PT; jumlah tiap barang tetap."""
+    items: List[IntercoReturnRollPick] = Field(default_factory=list)
+
+
 class IntercoReturnCreate(BaseModel):
     """Retur antar-PT atas transaksi yang barangnya SUDAH berpindah."""
     interco_id: str

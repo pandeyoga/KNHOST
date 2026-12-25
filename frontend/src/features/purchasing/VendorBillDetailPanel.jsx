@@ -6,7 +6,7 @@ import { moneyPost } from "../../utils/moneyRequest";
 import { askBillCancel, askBillReject, confirmBillApprove } from "../../utils/moneyConfirm";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import { X, CheckCircle2, AlertTriangle, Wallet, Send, XCircle, Ban } from "lucide-react";
-import { formatCurrency, formatQty } from "../../utils/formatters";
+import { formatCurrency, formatQty, formatDecimal } from "../../utils/formatters";
 import DocumentActionsBar from "../documents/DocumentActionsBar";
 import DocRefsPanel from "../documents/trace/DocRefsPanel";
 import GrnDocVariance from "./GrnDocVariance";
@@ -40,7 +40,7 @@ function MatchPill({ status }) {
   return <StatusBadge tone={tone} icon={icon} label={label} testId="vb-detail-match" />;
 }
 const keterangan = (bill, biaya) => [bill.supplier_name,
-  biaya ? "Tagihan biaya (pemasok non-produk)" : bill.bill_type === "makloon_service" ? "Jasa makloon" : bill.po_number ? `PO ${bill.po_number}` : "Tanpa PO",
+  biaya ? "Tagihan biaya (pemasok non-produk)" : bill.repair_order_id ? `Ongkos perbaikan ${bill.repair_number || ""}`.trim() : bill.bill_type === "makloon_service" ? "Jasa makloon" : bill.po_number ? `PO ${bill.po_number}` : "Tanpa PO",
   !biaya && bill.po_number && (bill.match_mode === "received" ? "basis diterima" : "basis dipesan"),
   bill.supplier_invoice_no && `Faktur ${bill.supplier_invoice_no}`].filter(Boolean).join(" · ");
 
@@ -181,7 +181,7 @@ export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "
                   render: (it) => <Angka v={it.price} nada={it.match?.price_status === "price_variance" ? "perhatian" : ""} /> },
                 { key: "line_total", header: "Jumlah (Rp)", align: "right", mobile: "amount", render: (it) => <Angka v={it.line_total ?? it.subtotal} tebal /> },
               ]} />
-              <KakiTotal butir={[{ label: Number(bill.ppn_rate) > 0 ? `Total termasuk PPN ${bill.ppn_rate}%` : "Total", nilai: bill.grand_total, testId: "vb-detail-total" }]} />
+              <KakiTotal butir={[{ label: Number(bill.ppn_rate) > 0 ? `Total termasuk PPN ${formatDecimal(bill.ppn_rate)}%` : "Total", nilai: bill.grand_total, testId: "vb-detail-total" }]} />
             </div>
           )}
 

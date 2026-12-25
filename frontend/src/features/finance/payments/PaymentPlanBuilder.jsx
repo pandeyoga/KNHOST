@@ -16,6 +16,7 @@ import MoneyInput from "../../../components/MoneyInput";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Loader2, Plus, Trash2, Wand2 } from "lucide-react";
 import KNSelect from "../../../components/KNSelect";
+import DecimalInput from "../../../components/DecimalInput";
 import { createPlan, errText, money, previewPlan, updatePlan } from "./paymentApi";
 import { todayWib } from "../../../utils/formatters";
 import useIntentKey from "../../../hooks/useIntentKey";
@@ -121,8 +122,8 @@ export default function PaymentPlanBuilder({
           <>
             <div className="grid gap-1">
               <label className="kicker">DP %</label>
-              <input data-testid="ppb-dp" className="field !w-[80px]" type="number" value={dpPercent}
-                onChange={(e) => setDpPercent(e.target.value)} />
+              <DecimalInput data-testid="ppb-dp" className="field !w-[80px]" value={dpPercent}
+                onChange={(v) => setDpPercent(v)} />
             </div>
             <div className="grid gap-1">
               <label className="kicker">Jumlah cicilan</label>

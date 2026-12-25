@@ -344,6 +344,11 @@
      "advanced": false
     },
     {
+     "id": "urutan-tutup-buku",
+     "label": "Urutan tutup buku",
+     "advanced": false
+    },
+    {
      "id": "antar-pt",
      "label": "Jual-beli antar-PT",
      "advanced": false
@@ -2108,6 +2113,10 @@
   "periode.kunci_dokumen": [
    "pajak-pembukuan",
    "tutup-buku"
+  ],
+  "periode.tutup_berurutan": [
+   "pajak-pembukuan",
+   "urutan-tutup-buku"
   ],
   "gl.tanggal_jurnal_periodik": [
    "pajak-pembukuan",

@@ -1,6 +1,7 @@
 /** Potongan kecil yang dipakai bersama layar daftar Pembelian (G7-L2). */
 import { usePagedList } from "../../hooks/usePagedList";
 import { formatDatesInText } from "../../utils/formatters";
+import DecimalInput from "../../components/DecimalInput";
 
 /** Isian & angka di dalam tabel: satu gaya untuk teks keterangan di samping lencana. */
 export const Samping = ({ children, perlu = false, testId }) => (children
@@ -8,8 +9,8 @@ export const Samping = ({ children, perlu = false, testId }) => (children
 
 /** Isian angka di dalam baris tabel (`penuh` = selebar kolom form). Nilai dikirim apa adanya, dihitung layarnya. */
 export const Angka = ({ value, onChange, label, testId, penuh = false, ...sisa }) => (
-  <input type="number" inputMode="decimal" aria-label={label} data-testid={testId} value={value} {...sisa}
-    className={`field text-right tabular-nums ${penuh ? "w-full" : "!h-7 !w-24 max-sm:!h-11"}`} onChange={(e) => onChange(e.target.value)} />
+  <DecimalInput aria-label={label} data-testid={testId} value={value} {...sisa}
+    className={`field text-right tabular-nums ${penuh ? "w-full" : "!h-7 !w-24 max-sm:!h-11"}`} onChange={(v) => onChange(v)} />
 );
 
 /** Satu isian berlabel di jendela. */

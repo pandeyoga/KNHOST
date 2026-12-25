@@ -9,7 +9,7 @@ import ErrorNotice from "../../../components/ErrorNotice";
 import StatusBadge from "../../../components/StatusBadge";
 import { apiErrorText } from "../../../utils/apiError";
 import { notifySuccess } from "../../../utils/feedback";
-import { formatDate, todayWib } from "../../../utils/formatters";
+import { formatDate, todayWib, formatQty } from "../../../utils/formatters";
 import Obrolan from "../../kerja/Obrolan";
 import { berangkatDenganTanya, KurangMuat } from "../../logistics/rencana/berangkat";
 import { barangTeks, unggahFoto } from "../../logistics/rencana/rencanaApi";
@@ -101,7 +101,7 @@ const IsiTruk = ({ p }) => (
       <KartuKerja key={m.id} testId={`sopir-muatan-${m.id}`} judul={`${i + 1}. ${m.customer_name}`} pt={m.entity_id} namaPt={m.entity_name}
         lencana={m.surat_jalan.length ? null : <StatusBadge tone="warning" label="Belum siap" />} keterangan={[m.alamat_ringkas || m.tujuan, !m.surat_jalan.length && barangTeks(m.barang)]}>
         {m.surat_jalan.map((s) => <span key={s.id} className="mt-1 block border-t border-kn-divider pt-1" data-testid={`sopir-sj-${s.id}`}>
-          <span className="block kn-hp-info font-semibold">{s.shipment_no}{s.qty_rolls ? `, ${s.qty_rolls} roll` : ""}</span>
+          <span className="block kn-hp-info font-semibold">{s.shipment_no}{s.qty_rolls ? `, ${formatQty(s.qty_rolls)} roll` : ""}</span>
           <span className="block kn-hp-support">{barangTeks(s.barang)}</span></span>)}
         {(m.kurang || []).length > 0 && <span className="mt-1 block border-t border-kn-divider pt-1 kn-hp-info" data-testid={`sopir-kurang-${m.id}`}><span className="block font-semibold">Belum dimuat</span><KurangMuat rows={m.kurang} /></span>}
       </KartuKerja>))}

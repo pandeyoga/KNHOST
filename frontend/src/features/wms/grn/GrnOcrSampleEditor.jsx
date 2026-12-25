@@ -5,6 +5,7 @@ import FormModal from "../../../components/FormModal";
 import { errText, sampleApi } from "./grnApi";
 import KNSelect from "../../../components/KNSelect";
 import KNDatePicker from "../../../components/KNDatePicker";
+import DecimalInput from "../../../components/DecimalInput";
 import useUomConversions from "../../../hooks/useUomConversions";
 import { uomSelectOptions } from "../../../utils/uomCatalog";
 
@@ -62,7 +63,7 @@ export default function GrnOcrSampleEditor({ sample, onClose, onSaved }) {
           {lines.map((l, i) => (
             <div key={i} data-testid={`ocr-sample-line-${i}`} className="cfg-ed-level grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_90px_110px_70px_150px_70px_36px] sm:items-center sm:border-0 sm:p-0">
               <input className="field col-span-2 sm:col-span-1" placeholder="Barang" aria-label={`Barang baris ${i + 1}`} value={l.description} onChange={(e) => set(i, "description", e.target.value)} />
-              <input data-testid={`ocr-sample-line-qty-${i}`} type="number" inputMode="decimal" placeholder="Jumlah" aria-label={`Jumlah baris ${i + 1}`} className="field" value={l.qty} onChange={(e) => set(i, "qty", e.target.value)} />
+              <DecimalInput data-testid={`ocr-sample-line-qty-${i}`} placeholder="Jumlah" aria-label={`Jumlah baris ${i + 1}`} className="field" value={l.qty} onChange={(v) => set(i, "qty", v)} />
               <KNSelect data-testid={`ocr-sample-line-unit-${i}`} className="field" value={l.unit} onValueChange={(v) => set(i, "unit", v)} aria-label="Satuan"
                 options={unitOptions} />
               <input type="number" inputMode="numeric" placeholder="Roll" aria-label={`Roll baris ${i + 1}`} className="field" value={l.rolls} onChange={(e) => set(i, "rolls", e.target.value)} />

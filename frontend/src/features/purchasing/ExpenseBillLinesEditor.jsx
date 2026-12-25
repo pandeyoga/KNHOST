@@ -10,6 +10,7 @@
  */
 import { Plus, Trash2 } from "lucide-react";
 import KNSelect from "../../components/KNSelect";
+import MoneyInput from "../../components/MoneyInput";
 
 export const BARIS_KOSONG = { jenis: "biaya", description: "", expense_account_code: "", amount: "", category: "",
   asset_name: "", serial_number: "", location_id: "", adp_id: "" };
@@ -100,8 +101,8 @@ export default function ExpenseBillLinesEditor({ lines, onChange, akun = [], aku
                   {jenis === "aset" ? "Akun aset kategori" : "Akun aset dalam penyelesaian"}
                 </span>
               )}
-              <input className="field text-right tabular-nums" inputMode="decimal" data-testid={`${testId}-line-amount-${i}`}
-                value={l.amount} onChange={(e) => setBaris(i, "amount", e.target.value)} />
+              <MoneyInput className="field text-right tabular-nums" testId={`${testId}-line-amount-${i}`}
+                value={l.amount} onChange={(v) => setBaris(i, "amount", v)} ribuan showPreview={false} />
               <button type="button" className="icon-button" aria-label={`Hapus baris ${i + 1}`} disabled={lines.length === 1}
                 data-testid={`${testId}-line-remove-${i}`} onClick={() => onChange(lines.filter((_, j) => j !== i))}>
                 <Trash2 size={13} />

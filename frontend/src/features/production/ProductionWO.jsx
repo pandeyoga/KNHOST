@@ -8,6 +8,7 @@ import FormModal from "../../components/FormModal";
 import KNSelect from "../../components/KNSelect";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import StatusBadge from "../../components/StatusBadge";
+import DecimalInput from "../../components/DecimalInput";
 import usePagedRows from "../../hooks/usePagedRows";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency, formatQty } from "../../utils/formatters";
@@ -114,7 +115,7 @@ export function WOCreateModal({ boms, warehouses, balances, onCancel, onCreate }
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label>
             <span className={labelCls}>Jumlah jadi{bom?.output_unit ? ` (${bom.output_unit})` : ""}</span>
-            <input data-testid="wo-qty-input" type="number" min="0" step="0.01" className="field" value={qty} onChange={(e) => setQty(e.target.value)} />
+            <DecimalInput data-testid="wo-qty-input" min="0" className="field" value={qty} onChange={(v) => setQty(v)} />
           </label>
           <div>
             <span className={labelCls}>Gudang produksi</span>

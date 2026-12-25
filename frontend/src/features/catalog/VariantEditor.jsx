@@ -22,8 +22,9 @@ export const VariantEditor = ({ product, template, onClose, onSaved, bolehSorot 
   const [kira, setKira] = useState();   // G1-H — HPP perkiraan yang diketik; undefined = tidak diubah
   const [kiraTerbaca, setKiraTerbaca] = useState(null);
   // P1-C — hanya isian yang diubah yang dikirim; yang sudah diganti orang lain sejak dibuka ditolak server.
-  const dok = useMemo(() => (product?.id ? { ...product, hpp_perkiraan: kiraTerbaca } : null), [product, kiraTerbaca]);
-  const usang = useSimpanUsang(dok, { isiDari, terapkan: (p, terkini) => {
+  const [awal] = useState(product);   // SKU saat dibuka; HPP perkiraannya menyusul begitu terbaca
+  const dok = useMemo(() => (awal?.id ? { ...awal, hpp_perkiraan: kiraTerbaca } : null), [awal, kiraTerbaca]);
+  const usang = useSimpanUsang(dok, { isiDari, kunci: `${awal?.id}|${kiraTerbaca}`, terapkan: (p, terkini) => {
     setF(x => ({ ...x, ...p }));
     if ("hpp_perkiraan" in terkini) setKira(terkini.hpp_perkiraan ?? "");
   } });

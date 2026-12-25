@@ -8,6 +8,10 @@
  */
 import { formatDate } from "../../../utils/formatters";
 
+const TUGAS_GUGUR = ["rejected", "cancelled"];
+/** P1-A — retur yang sudah disetujui dan belum punya tugas gudang yang berjalan (termasuk yang tugasnya ditolak atau ditutup). */
+export const perluTugasGudang = (r) => r?.status === "approved" && (!r.warehouse_transfer_id || TUGAS_GUGUR.includes(r.warehouse_transfer_status));
+
 /** Nada lencana status (`StatusBadge`). */
 export const STATUS_TONE = {
   draft: "neutral", confirmed: "info", shipped: "warning", received: "info", invoiced: "info",
@@ -16,7 +20,7 @@ export const STATUS_TONE = {
 
 export const STATUS_LABEL = {
   draft: "Draf",
-  confirmed: "Dikonfirmasi",
+  confirmed: "Terkonfirmasi",
   shipped: "Dikirim",
   received: "Diterima",
   invoiced: "Difakturkan",
@@ -39,7 +43,7 @@ export const STATUS_FILTERS = [
   { value: "", label: "Semua status" },
   { value: OPEN_STATUS_FILTER, label: "Terbuka (belum lunas)" },
   { value: "draft", label: "Draf" },
-  { value: "confirmed", label: "Dikonfirmasi" },
+  { value: "confirmed", label: "Terkonfirmasi" },
   { value: "shipped", label: "Dikirim" },
   { value: "received", label: "Diterima" },
   { value: "invoiced", label: "Difakturkan" },

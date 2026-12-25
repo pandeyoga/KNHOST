@@ -2,7 +2,7 @@
  * SupplierItemFormModal (FASE E) — tambah/ubah satu barang pemasok: kode dan nama versi pemasok, barang kita, isi satuannya (E-03).
  */
 import MoneyInput from "../../../components/MoneyInput";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { PackageSearch } from "lucide-react";
 import Button from "../../../components/Button";
 import { apiErrorText } from "../../../utils/apiError";
@@ -17,14 +17,16 @@ import ProductSelect from "../../../components/ProductSelect";
 import { useBarangDikenal } from "../../../hooks/useKatalog";
 import useSimpanUsang from "../../../hooks/useSimpanUsang";
 import { angkaKirim } from "../../../utils/isianTertutup";
+import { useSaatBuka } from "../../../hooks/useSaatBuka";
+import { parseDecimal, teksBaku } from "../../../utils/decimalInput";
 import { BELUM_BERUBAH } from "../../../utils/simpanUsang";
 
 const isiDari = (b) => ({
   supplier_id: b.supplier_id || "", product_id: b.product_id || "", supplier_sku: b.supplier_sku || "",
   supplier_item_name: b.supplier_item_name || "", supplier_color: b.supplier_color || "",
   supplier_color_code: b.supplier_color_code || "", internal_color_code: b.internal_color_code || "",
-  supplier_uom: b.supplier_uom || "", conv_factor: String(b.conv_factor ?? "1"), last_price: String(b.last_price ?? ""),
-  moq: String(b.moq ?? ""), lead_time_days: String(b.lead_time_days ?? ""), expected_grade: b.expected_grade || "",
+  supplier_uom: b.supplier_uom || "", conv_factor: teksBaku(b.conv_factor ?? "1"), last_price: teksBaku(b.last_price ?? ""),
+  moq: teksBaku(b.moq ?? ""), lead_time_days: String(b.lead_time_days ?? ""), expected_grade: b.expected_grade || "",
   barcode: b.barcode || "", notes: b.notes || "", status: b.status || "active", label_pattern: b.label_pattern || null,
 });
 /** Badan kiriman dari isian formulir; pola label kosong ({}) = ikut pola pemasoknya. */
@@ -32,8 +34,8 @@ const badan = (f) => ({
   supplier_id: f.supplier_id, product_id: f.product_id, supplier_sku: f.supplier_sku.trim(),
   supplier_item_name: f.supplier_item_name.trim(), supplier_color: f.supplier_color.trim(),
   supplier_color_code: f.supplier_color_code.trim(), internal_color_code: f.internal_color_code.trim(),
-  supplier_uom: f.supplier_uom.trim(), conv_factor: parseFloat(f.conv_factor), last_price: angkaKirim(f.last_price),
-  moq: parseFloat(f.moq) || 0, lead_time_days: parseInt(f.lead_time_days, 10) || 0, expected_grade: f.expected_grade,
+  supplier_uom: f.supplier_uom.trim(), conv_factor: parseDecimal(f.conv_factor), last_price: angkaKirim(f.last_price),
+  moq: parseDecimal(f.moq) || 0, lead_time_days: parseInt(f.lead_time_days, 10) || 0, expected_grade: f.expected_grade,
   barcode: f.barcode.trim(), notes: f.notes, status: f.status, label_pattern: f.label_pattern || {},
 });
 
@@ -60,14 +62,14 @@ export default function SupplierItemFormModal({
     setLabelPattern(pola || DEFAULT_LABEL_PATTERN);
   }, []);
   const usang = useSimpanUsang(isEdit ? editing : null, { isiDari, badan, terapkan: pasang });   // P1-C
-  useEffect(() => { if (editing) pasang(isiDari(editing)); }, [editing, pasang]);
+  useSaatBuka(editing?.id, () => pasang(isiDari(editing)));
 
   const set = (k, v) => setForm((p) => ({ ...p, [k]: v }));
   const [barang, ingatBarang] = useBarangDikenal([form.product_id]);   // G5-D — barang dicari di server
   const product = barang.find((p) => p.id === form.product_id) || null;
   const baseUnit = product?.base_unit || "";
   const convPreview = useMemo(() => {
-    const f = parseFloat(form.conv_factor);
+    const f = parseDecimal(form.conv_factor);
     if (!f || !baseUnit) return "";
     const uom = form.supplier_uom || baseUnit;
     return `1 ${uom} = ${f} ${baseUnit}`;
@@ -77,7 +79,7 @@ export default function SupplierItemFormModal({
     if (!form.supplier_id) { setErr("Pilih pemasoknya dulu."); return; }
     if (!form.product_id) { setErr("Pilih barang kita dulu."); return; }
     if (!form.supplier_sku.trim()) { setErr("Isi kode barang dari pemasok."); return; }
-    if (!(parseFloat(form.conv_factor) > 0)) { setErr("Isi satuan harus lebih dari 0."); return; }
+    if (!(parseDecimal(form.conv_factor) > 0)) { setErr("Isi satuan harus lebih dari 0."); return; }
     const kini = { ...form, label_pattern: ownPattern ? labelPattern : null };
     const { isi, dilihat, ada } = usang.susun(kini);
     if (isEdit && !ada) { setErr(BELUM_BERUBAH); return; }

@@ -16,6 +16,7 @@ import EntityBadge from "../../components/EntityBadge";
 import ErrorNotice from "../../components/ErrorNotice";
 import ConfirmModal from "../../components/ConfirmModal";
 import { formatCurrency } from "../../utils/formatters";
+import { tutupBilaBerhasil } from "../../utils/tutupBilaBerhasil";
 import { EmployeeFormDrawer } from "./EmployeeFormDrawer";
 import Employee360Panel from "./Employee360Panel";
 import { can, roleLabel } from "../../config/roles";
@@ -87,15 +88,11 @@ export default function EmployeesView({ currentUser, selectedEntity }) {
   function openEdit(emp) { setEditEmployee(emp); setDrawerOpen(true); }
 
   async function doDeactivate(emp) {
-    try {
-      await axios.delete(`${API}/hr/employees/${emp.id}`);
+    return tutupBilaBerhasil(() => axios.delete(`${API}/hr/employees/${emp.id}`), () => {
       setNotice(`${emp.name} ditandai keluar.`);
       setDeactivateTarget(null);
       muatUlang();
-    } catch (e) {
-      setError(apiErrorText(e, "Gagal menonaktifkan karyawan."));
-      setDeactivateTarget(null);
-    }
+    }, "Gagal menonaktifkan karyawan.");
   }
 
   const tersaring = Boolean(search || filterDept || filterStatus);

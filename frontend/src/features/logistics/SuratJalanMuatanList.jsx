@@ -17,6 +17,7 @@ import Button from "../../components/Button";
 import StatusBadge from "../../components/StatusBadge";
 import DocumentActionsBar from "../documents/DocumentActionsBar";
 import { openLogistics } from "./logisticsDeepLink";
+import { formatQty } from "../../utils/formatters";
 
 const STAGE_TONE = { "": "neutral", prepared: "info", loaded: "info", in_transit: "warning", delivered: "success",
   failed: "danger" };
@@ -67,7 +68,7 @@ export default function SuratJalanMuatanList({ orderId, warehouseId = "", curren
               </span>
             </p>
             <p className="truncate text-fs-12 text-kn-text-2" data-testid={`${testId}-isi-${r.id}`}>
-              {[r.product_name, r.warehouse_name, r.qty_rolls != null ? `${r.qty_rolls} roll` : "", r.qty_text]
+              {[r.product_name, r.warehouse_name, r.qty_rolls != null ? `${formatQty(r.qty_rolls)} roll` : "", r.qty_text]
                 .filter(Boolean).join(", ")}
             </p>
             {(r.ditolak || []).map((x) => (   // G3-C — ditolak sesudah surat jalannya terbit, truknya belum tercatat jalan

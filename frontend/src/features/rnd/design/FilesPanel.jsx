@@ -2,7 +2,7 @@
 import { Download, Trash2 } from "lucide-react";
 import Button from "../../../components/Button";
 import { downloadFile } from "../../../hooks/useBlobUrl";
-import { formatDate } from "../../../utils/formatters";
+import { formatDate, formatDecimal } from "../../../utils/formatters";
 import { Bagian } from "../../purchasing/daftarBagian";
 import { designFileUrl } from "../rndApi";
 import BerkasGaleri, { hapusBerkas, TombolUnggah } from "./BerkasGaleri";
@@ -17,7 +17,7 @@ const KIND_META = {
   print_png: { label: "PNG cetak", hint: "Paling kecil 600 piksel. Wajib, dicetak di surat perintah proofing.", accept: "image/png" },
 };
 
-const fmtBytes = (n) => { const b = Number(n) || 0; return b < 1024 * 1024 ? `${(b / 1024).toFixed(0)} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`; };
+const fmtBytes = (n) => { const b = Number(n) || 0; return b < 1024 * 1024 ? `${(b / 1024).toFixed(0)} KB` : `${formatDecimal(b / 1024 / 1024, 1)} MB`; };
 
 export default function FilesPanel({ design, kind, canEdit, onDone, onError }) {
   const meta = KIND_META[kind];

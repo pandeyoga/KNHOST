@@ -82,3 +82,26 @@ test("pakai nilai terbaru: hanya isian yang bentrok yang diganti", async () => {
   await klik(q("uji-submit"));
   expect(kiriman[1].isi).toEqual({ catatan: "titip" });
 });
+
+test("layar di belakangnya segar selagi formulir terbuka: isian yang tidak disentuh tidak ikut terkirim (dan mengembalikan simpanan orang lain)", async () => {
+  const kirim = jest.fn();
+  function Layar({ dok, kunci }) {
+    const [f, setF] = useState(() => isiDari(dok));   // seperti `useSaatBuka`: diisi sekali saat dibuka
+    const usang = useSimpanUsang(dok, { isiDari, badan, kunci });
+    return (<>
+      <input data-testid="harga" value={f.harga} onChange={(e) => setF({ ...f, harga: e.target.value })} />
+      <button data-testid="simpan" onClick={() => kirim(usang.susun(f))}>Simpan</button></>);
+  }
+  host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
+  const gambar = (dok, kunci) => act(async () => { root.render(<Layar dok={dok} kunci={kunci} />); });
+  await gambar(DOK);
+  await ketik(q("harga"), "1500");
+  await gambar({ ...DOK, harga: 1200, termin: "NET60" });   // orang lain menyimpan, daftarnya segar sendiri
+  await klik(q("simpan"));
+  expect(kirim).toHaveBeenLastCalledWith({ isi: { harga: 1500 }, dilihat: { harga: 1000 }, ada: true });
+  // Laci yang tetap terpasang: dibuka lagi = acuannya dokumen yang terbaru.
+  await gambar({ ...DOK, harga: 1200 }, false);
+  await gambar({ ...DOK, harga: 1200 }, "s1");
+  await klik(q("simpan"));
+  expect(kirim).toHaveBeenLastCalledWith({ isi: { harga: 1500 }, dilihat: { harga: 1200 }, ada: true });
+});

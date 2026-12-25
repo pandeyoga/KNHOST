@@ -8,9 +8,11 @@ import FormModal from "../../components/FormModal";
 import { Kotak } from "../../components/Kotak";
 import OkNotice from "../../components/OkNotice";
 import PageTabs from "../../components/PageTabs";
+import DecimalInput from "../../components/DecimalInput";
 import { formatDate } from "../../utils/formatters";
 import { LEAVE_TYPE_LABEL, REQ_STATUS, wibToday, countWorkdays } from "./leaveUtils";
 import LeaveRequestFields from "./LeaveRequestFields";
+import { parseDecimal } from "../../utils/decimalInput";
 
 // ESS — kartu Cuti & Lembur Saya (menggantikan placeholder H3 "Sisa Cuti").
 // Fase 3 · P6 (L-03) — isian cuti = komponen yang SAMA dengan Cuti & Izin (HRD) (`LeaveRequestFields`);
@@ -60,7 +62,7 @@ export function MyLeaveCard() {
     finally { setBusy(false); }
   }
   async function submitOt() {
-    const h = parseFloat(otHours);
+    const h = parseDecimal(otHours);
     if (!(h > 0 && h <= 12)) { setErr("Jam lembur harus > 0 dan ≤ 12."); return; }
     setBusy(true); setErr("");
     try {
@@ -135,7 +137,7 @@ export function MyLeaveCard() {
                   <div className="grid gap-1"><label className="field-label">Tanggal <span className="req">*</span></label>
                     <KNDatePicker data-testid="ess-ot-date" value={otDate} onChange={setOtDate} /></div>
                   <div className="grid gap-1"><label className="field-label">Jam (maks 12) <span className="req">*</span></label>
-                    <input data-testid="ess-ot-hours" type="number" step="0.5" min="0" max="12" className="form-input" value={otHours} onChange={(e) => setOtHours(e.target.value)} /></div>
+                    <DecimalInput data-testid="ess-ot-hours" min="0" max="12" className="form-input" value={otHours} onChange={(v) => setOtHours(v)} /></div>
                 </div>
                 <div className="grid gap-1"><label className="field-label">Alasan (opsional)</label>
                   <textarea data-testid="ess-ot-reason" className="form-input" rows="2" value={otReason} onChange={(e) => setOtReason(e.target.value)} placeholder="mis. menyelesaikan stok opname" /></div>

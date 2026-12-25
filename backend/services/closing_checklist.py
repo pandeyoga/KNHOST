@@ -7,8 +7,8 @@ tidak menggagalkan butir lain: galat atau lewat batas waktu → `status="unknown
 Bentuk butir: `{key, label, status, value, detail, link}`; `status` ∈ `ok` · `warning` · `blocking` · `unknown` · `info`
 (ADAPTASI B-5: keterangan tanpa vonis — mis. `stok_cocok` untuk PT bermode adaptasi);
 `link` = `{view, preset}` (layar tujuan + preset `useViewPreset`) atau `None`. `can_close` = tidak ada butir `blocking`.
-Hanya tiga butir yang menghalangi (periode berakhir, tidak bentrok, suspense nol) — ketiganya sudah aturan server
-`close_period` (PK-11, K-15). Butir lain memperingatkan saja; aturan tutup buku di server tidak diubah.
+Hanya empat butir yang menghalangi (periode berakhir, tidak bentrok, bulan sebelumnya, suspense nol) — semuanya aturan
+server `close_period` (PK-11, K-15, P1-A C1). Butir lain memperingatkan saja; aturan tutup buku di server tidak diubah.
 
 Sumber angka tiap butir memakai fungsi pemilik angkanya (`02` D1): `closing_service` (batas periode, bentrok, hari ini
 WIB), `gl_service` (suspense, neraca saldo, rekonsiliasi persediaan, saldo akun per tanggal), `posting_registry`
@@ -78,7 +78,7 @@ def _pick(doc: Dict[str, Any], dotted: str) -> Any:
     return cur
 
 
-# ── 1–3: butir yang menghalangi (aturan server yang sudah ada) ─────────────────────────────────────────────────────
+# ── 1–4: butir yang menghalangi (aturan server yang sudah ada) ─────────────────────────────────────────────────────
 @butir("periode_berakhir", "Periode sudah berakhir")
 async def _periode_berakhir(k: Konteks) -> Dict[str, Any]:
     if k.end < k.today:
@@ -96,6 +96,14 @@ async def _tidak_bentrok(k: Konteks) -> Dict[str, Any]:
                                      "untuk menutup ulang.")
 
 
+@butir("bulan_sebelumnya", "Bulan sebelumnya sudah ditutup")
+async def _bulan_sebelumnya(k: Konteks) -> Dict[str, Any]:
+    lama = await cs.periksa_urutan(k.entity_id, k.period_type, k.period_key, k.start)
+    if not lama:
+        return _hasil("ok", None, "Tidak ada bulan sebelumnya yang berisi jurnal dan masih terbuka.")
+    return _hasil("blocking" if lama["blocks"] else "warning", lama["period_label"], lama["message"])
+
+
 # MN-T2 — dua butir membuka seksinya di layar Tutup Buku (dulu tab Suspense / Rekonsiliasi di Jurnal & Buku Besar).
 @butir("suspense_nol", "Saldo akun penampung nol", {"view": "closing", "preset": {"seksi": "akun-sementara"}})
 async def _suspense_nol(k: Konteks) -> Dict[str, Any]:
@@ -106,7 +114,7 @@ async def _suspense_nol(k: Konteks) -> Dict[str, Any]:
                                      "reklasifikasi dulu di seksi Akun sementara (Tutup Buku).")
 
 
-# ── 4–11: butir peringatan ─────────────────────────────────────────────────────────────────────────────────────────
+# ── 5 dst.: butir peringatan ─────────────────────────────────────────────────────────────────────────────────────────
 @butir("posting_gagal", "Tidak ada jurnal yang gagal diposting", {"view": "posting-failures", "preset": None})
 async def _posting_gagal(k: Konteks) -> Dict[str, Any]:
     from services import posting_registry as reg
@@ -416,7 +424,13 @@ async def _hutang_cocok(k: Konteks) -> Dict[str, Any]:
     teks = " — ".join(f"{vk.LABEL_LEDGER[j]}: buku {rupiah(r['gl_balance'])} · seharusnya {rupiah(r['expected_gl'])} "
                       f"(sisa tagihan {rupiah(r['bills_outstanding'])}) · selisih {rupiah(r['unexplained'])}"
                       for j, r in rincian.items())
-    return {**_hasil("warning" if beda else "ok", len(beda), f"{teks} (keadaan hari ini)."), "rincian": rincian}
+    # P1-A (RP1) — ongkos perbaikan di mitra dari sebelum tagihannya lahir otomatis: sebab selisih yang jalan keluarnya pasti.
+    from services.repair_tagihan_service import ringkas_perlu_tagihan
+    n, nilai_rpr = await ringkas_perlu_tagihan(k.entity_id)
+    teks_rpr = (f" {n} perbaikan di mitra belum punya tagihan ({rupiah(nilai_rpr)}): buat tagihannya di Gudang › Perbaikan, saringan Perlu "
+                "tagihan." if n else "")
+    return {**_hasil("warning" if beda or n else "ok", len(beda), f"{teks} (keadaan hari ini).{teks_rpr}"),
+            "rincian": {**rincian, "perbaikan_perlu_tagihan": {"jumlah": n, "nilai": nilai_rpr}}}
 
 
 # Tinjauan akhir G6 (kursi pihak I-3; rancangan kartu pihak §6, E8) — cek harian buku pembantu G6-D: saldo akun pihak

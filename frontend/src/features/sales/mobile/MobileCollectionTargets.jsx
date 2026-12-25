@@ -9,7 +9,7 @@ import KNSelect from "../../../components/KNSelect";
 import MetricRow from "../../../components/MetricRow";
 import PageTabs from "../../../components/PageTabs";
 import { waUrl } from "../../logistics/logisticsApi";
-import { formatCurrency, formatDate, isMasked, sumMoney } from "../../../utils/formatters";
+import { formatCurrency, formatDate, isMasked, sumMoney, formatPct } from "../../../utils/formatters";
 import { markReminded, TEKS_CO_SALES } from "../../crm/collectionMark";   // satu jalur tandai-diingatkan
 import { PromiseFields, promiseError } from "../../crm/promiseUi";   // CR-T5 — janji bayar wajib bertanggal & bernominal
 import MyIncentiveCard, { bulanIni } from "../../incentive/MyIncentiveCard";   // KM-T5
@@ -59,7 +59,9 @@ function Collection({ selectedEntity }) {
     // Tinjauan G3 (susulan 2, M36 d) — sisa per pesanan tersamar → KPI "Rp ••••", bukan "Rp 0" dari NaN.
     ar: sumMoney((rows || []).map((r) => r.outstanding)),
     overdue: sumMoney((rows || []).filter((r) => r.overdue).map((r) => r.outstanding)),
-    need: (rows || []).filter((r) => (r.overdue || r.due_soon) && !r.reminded).length,
+    // Yang bisa ditindak dari layar ini: tagihan sendiri yang belum diingatkan. Lewat tempo dan segera jatuh tempo dihitung terpisah.
+    need: (rows || []).filter((r) => r.overdue && !r.reminded && r.peran_tagih !== "co_sales").length,
+    segera: (rows || []).filter((r) => r.due_soon && !r.overdue && !r.reminded && r.peran_tagih !== "co_sales").length,
   }), [rows]);
   const mark = async (r) => {
     setBusy(r.order_id); setMsg(null);
@@ -71,8 +73,8 @@ function Collection({ selectedEntity }) {
   return (
     <div className="space-y-2" data-testid="m-collection">
       {rows && <MetricRow items={[
-        { label: "Tagihan sampai 60 hari", value: formatCurrency(t.ar), testId: "m-collection-total" },
-        { label: "Lewat tempo", value: formatCurrency(t.overdue), tone: "var(--kn-danger-text)", testId: "m-collection-overdue", hint: `${t.need} perlu diingatkan`, onClick: () => setMode(mode === "overdue" ? "all" : "overdue"), active: mode === "overdue" },
+        { label: "Tagihan sampai 60 hari", value: formatCurrency(t.ar), testId: "m-collection-total", hint: t.segera ? `${t.segera} segera jatuh tempo` : "" },
+        { label: "Lewat tempo", value: formatCurrency(t.overdue), tone: "var(--kn-danger-text)", testId: "m-collection-overdue", hint: t.need ? `${t.need} perlu diingatkan` : "", onClick: () => setMode(mode === "overdue" ? "all" : "overdue"), active: mode === "overdue" },
       ]} />}
       {/* UAT 24 Okt (audit UI HP) — angka ini sengaja BUKAN total piutang Beranda: daftar tagih hanya memuat pesanan
           yang sudah ber-Surat Jalan (punya jatuh tempo, keputusan Q-05a) dan jatuh tempo ≤ 60 hari. */}
@@ -211,7 +213,7 @@ function KomisiOtomatis({ period, selectedEntity, capaian }) {
         <div className="m-card p-3" data-testid="m-targets-progress">
           <div className="flex items-end justify-between">
             <div><p className="text-fs-14 text-kn-text-2">Pencapaian target penagihan</p>
-              <p className="text-fs-20 font-bold tabular-nums" data-testid="m-targets-pct">{cap.pct.toFixed(1)}%</p></div>
+              <p className="text-fs-20 font-bold tabular-nums" data-testid="m-targets-pct">{formatPct(cap.pct)}</p></div>
             <p className="text-right text-fs-12 m-muted"><span className="whitespace-nowrap">{formatCurrency(cap.uang)}</span><br />dari <span className="whitespace-nowrap">{formatCurrency(cap.target)}</span></p>
           </div>
           <div className="mt-2 h-2 rounded-full bg-kn-neutral-soft"><div className="h-2 rounded-full bg-kn-action" style={{ width: `${pct}%` }} /></div>
@@ -228,7 +230,7 @@ function KomisiOtomatis({ period, selectedEntity, capaian }) {
             tone={c.penerima && c.penerima.dibayar === false ? "text-kn-text-2" : "text-kn-success-text"} testId="m-targets-incentive" />
           <Kpi label="Proyeksi akhir bulan" value={formatCurrency(c.projection_full || 0)} testId="m-targets-projection" />
           <Kpi label="Penjualan" value={formatCurrency(k.total_sales || 0)} testId="m-targets-sales" />
-          <Kpi label="Tertagih" value={`${formatCurrency(k.total_collected || 0)} · ${Number(k.collection_rate || 0).toFixed(0)}%`} testId="m-targets-collected" />
+          <Kpi label="Tertagih" value={`${formatCurrency(k.total_collected || 0)} · ${formatPct(k.collection_rate || 0, 0)}`} testId="m-targets-collected" />
           <Kpi label="Piutang" value={formatCurrency(k.ar_outstanding || 0)} testId="m-targets-ar" />
           <Kpi label="Lewat tempo" value={formatCurrency(k.overdue_amount || 0)} tone="text-kn-danger-text" testId="m-targets-overdue" />
         </div>

@@ -11,7 +11,7 @@
  * bila rekening sudah punya kas atau akun buku besar. Kas kecil punya **dana tetap** (0 = tidak memakai), kas kasir & kas
  * kecil boleh punya **lokasi** kerja (`warehouse_sites`). Ketiganya field peka (`kontrol.ubah_rekening`) di server.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Landmark } from "lucide-react";
 import { API } from "../../services/apiClient";
 import FormModal from "../../components/FormModal";
@@ -22,6 +22,7 @@ import useIntentKey from "../../hooks/useIntentKey";
 import { moneyPatch, moneyPost } from "../../utils/moneyRequest";
 import { apiErrorText } from "../../utils/apiError";
 import useSimpanUsang from "../../hooks/useSimpanUsang";
+import { useSaatBuka } from "../../hooks/useSaatBuka";
 import { usePaymentMethods } from "../../config/paymentMethods";
 import { useSites } from "../../components/SiteSelect";
 import {
@@ -117,7 +118,7 @@ export default function BankAccountForm({ open, account = null, entityId = "", e
   const intent = useIntentKey("rek");
   const pm = usePaymentMethods("", isEdit ? account.entity_id : entityId);
   const pmIn = usePaymentMethods("masuk", isEdit ? account.entity_id : entityId);
-  useEffect(() => { if (open) { setForm(initial(account)); setErr(""); } }, [open, account]);
+  useSaatBuka(open && (account?.id || "baru"), () => { setForm(initial(account)); setErr(""); });
 
   // Cara bayar yang cocok dengan jenis rekening (bank: transfer/giro/QRIS…; kas: tunai). Titipan tidak ber-rekening.
   const served = useMemo(() => pm.methods.filter((m) => m.needs_account === needOf(form.account_type))
@@ -161,7 +162,7 @@ export default function BankAccountForm({ open, account = null, entityId = "", e
     return { ...full, is_active: form.is_active, ...(tunai ? { ...nilaiKas(form), ...(kunciJenis ? { cash_type: undefined } : {}) } : {}) };
   };
   // P1-C — hanya isian yang diubah yang dikirim, beserta nilai yang dilihat saat dibuka.
-  const usang = useSimpanUsang(account, { isiDari: initial, badan, terapkan: (p) => set(p) });
+  const usang = useSimpanUsang(account, { isiDari: initial, badan, kunci: open && (account?.id || "baru"), terapkan: (p) => set(p) });
 
   const submit = async (e) => {
     e?.preventDefault?.();

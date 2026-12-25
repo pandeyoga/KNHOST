@@ -3,10 +3,11 @@ import { useState } from "react";
 import { Check, MapPin, Trash2, AlertTriangle, PenLine, Radio, Printer } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { apiErrorText } from "../../../utils/apiError";
-import { formatQty } from "../../../utils/formatters";
+import { formatQty, formatDecimal } from "../../../utils/formatters";
 import { reprintRollLabel } from "../../../utils/rollLabels";
 import useDomainEnums from "../../../hooks/useDomainEnums";
 import KNSelect from "../../../components/KNSelect";
+import DecimalInput from "../../../components/DecimalInput";
 
 const num = (v) => (v === "" || v === null || v === undefined ? "" : String(v));
 
@@ -121,13 +122,13 @@ export default function ScannedRollRow({ roll, taskUnit, bins = [], tolerance, r
         <div className="mt-1.5 grid grid-cols-[1fr_1fr_1fr_auto_1fr_auto_auto] items-end gap-1.5">
           <label className="block">
             <span className="text-fs-12 font-semibold text-kn-text-2">Aktual ({roll.unit})</span>
-            <input type="number" step="0.01" value={len} onChange={(e) => setLen(e.target.value)}
+            <DecimalInput value={len} onChange={(v) => setLen(v)}
               data-testid={`scanned-roll-length-${roll.id}`}
               className="field w-full" />
           </label>
           <label className="block">
             <span className="text-fs-12 font-semibold text-kn-text-2">Aktual kg</span>
-            <input type="number" step="0.001" value={wt} onChange={(e) => setWt(e.target.value)}
+            <DecimalInput value={wt} onChange={(v) => setWt(v)}
               data-testid={`scanned-roll-weight-${roll.id}`} placeholder="timbang"
               className="field w-full" />
           </label>
@@ -179,9 +180,9 @@ export default function ScannedRollRow({ roll, taskUnit, bins = [], tolerance, r
       )}
       {v && (
         <p className={`mt-1 text-fs-12 ${v.flagged ? "text-kn-danger-text" : "text-kn-success-text"}`}>
-          {v.length_pct != null ? `panjang ${v.length_declared} → ${v.length_actual} (${v.length_pct}%)` : ""}
-          {v.weight_pct != null && v.weight_declared > 0 ? ` · berat ${v.weight_declared} → ${v.weight_actual} kg (${v.weight_pct}%)` : ""}
-          {" "}· toleransi {v.tolerance_pct ?? tolerance}%
+          {v.length_pct != null ? `panjang ${formatQty(v.length_declared)} → ${formatQty(v.length_actual)} (${formatDecimal(v.length_pct)}%)` : ""}
+          {v.weight_pct != null && v.weight_declared > 0 ? ` · berat ${formatQty(v.weight_declared)} → ${formatQty(v.weight_actual)} kg (${formatDecimal(v.weight_pct)}%)` : ""}
+          {" "}· toleransi {formatDecimal(v.tolerance_pct ?? tolerance)}%
         </p>
       )}
       {err && <p data-testid={`scanned-roll-error-${roll.id}`} className="mt-1 text-fs-12 font-semibold text-kn-danger-text">{err}</p>}

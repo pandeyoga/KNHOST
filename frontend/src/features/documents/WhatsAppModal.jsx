@@ -1,12 +1,13 @@
 // WhatsAppModal — kirim dokumen via WhatsApp (mode simulasi) + riwayat pengiriman.
 // Memakai `FormModal` baku (tombol Batal/Kirim di kaki, layar penuh di HP).
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import axios, { API } from "../../services/apiClient";
 import { apiErrorText } from "../../utils/apiError";
 import FormModal from "../../components/FormModal";
 import OkNotice from "../../components/OkNotice";
 import StatusBadge from "../../components/StatusBadge";
 import { formatDateTime } from "../../utils/formatters";
+import { useSaatBuka } from "../../hooks/useSaatBuka";
 import { MessageCircle } from "lucide-react";
 
 const STATUS = { simulated: ["neutral", "Simulasi"], sent: ["success", "Terkirim"], failed: ["danger", "Gagal"] };
@@ -23,31 +24,32 @@ export default function WhatsAppModal({ open, onClose, doc, onSent }) {
   const [recipient, setRecipient] = useState(null);
   const [galatBaca, setGalatBaca] = useState({});   // G2-D — saran nomor & riwayat yang gagal dibaca disebut, tidak ditelan
 
+  const jenisDok = doc?.doc_type || "";
+  const idDok = doc?.source_id || "";
   const loadHistory = useCallback(async () => {
-    if (!doc) return;
+    if (!jenisDok) return;
     try {
-      const r = await axios.get(`${API}/deliveries/${doc.doc_type}/${doc.source_id}`);
+      const r = await axios.get(`${API}/deliveries/${jenisDok}/${idDok}`);
       setHistory(r.data.deliveries || []);
     } catch (e) { setGalatBaca((x) => ({ ...x, riwayat: apiErrorText(e, "Riwayat kirim belum bisa dimuat.") })); }
-  }, [doc]);
+  }, [jenisDok, idDok]);
 
-  useEffect(() => {
-    if (open) {
-      setTo(""); setCaption(doc ? `${doc.label} ${doc.number || ""}`.trim() : "");
-      setMessage(""); setErr(""); setOk(null); setRecipient(null); setGalatBaca({});
-      loadHistory();
-      axios.get(`${API}/deliveries/whatsapp/settings`).then((r) => setSettings(r.data)).catch(() => {});
-      // Auto-isi nomor tujuan dari data pelanggan/pemasok dokumen.
-      if (doc) {
-        axios.get(`${API}/deliveries/whatsapp/recipient/${doc.doc_type}/${doc.source_id}`,
-          { params: { entity_id: doc.entity_id || undefined } })
-          .then((r) => {
-            setRecipient(r.data);
-            if (r.data?.phone) setTo(r.data.phone);
-          }).catch((e) => setGalatBaca((x) => ({ ...x, nomor: apiErrorText(e, "Nomor tujuan belum bisa disarankan.") })));
-      }
+  // P1-D (X2-A W-1) — diisi sekali saat dibuka; `doc` dari induk objek baru setiap digambar ulang.
+  useSaatBuka(open && `${jenisDok}:${idDok}`, () => {
+    setTo(""); setCaption(doc ? `${doc.label} ${doc.number || ""}`.trim() : "");
+    setMessage(""); setErr(""); setOk(null); setRecipient(null); setGalatBaca({});
+    loadHistory();
+    axios.get(`${API}/deliveries/whatsapp/settings`).then((r) => setSettings(r.data)).catch(() => {});
+    // Auto-isi nomor tujuan dari data pelanggan/pemasok dokumen.
+    if (doc) {
+      axios.get(`${API}/deliveries/whatsapp/recipient/${doc.doc_type}/${doc.source_id}`,
+        { params: { entity_id: doc.entity_id || undefined } })
+        .then((r) => {
+          setRecipient(r.data);
+          if (r.data?.phone) setTo(r.data.phone);
+        }).catch((e) => setGalatBaca((x) => ({ ...x, nomor: apiErrorText(e, "Nomor tujuan belum bisa disarankan.") })));
     }
-  }, [open, doc, loadHistory]);
+  });
 
   const send = useCallback(async () => {
     setErr(""); setOk(null);

@@ -10,6 +10,8 @@ import { Isian } from "./daftarBagian";
 import GroupEntityBadge, { isGroupEntityPartner } from "../../components/GroupEntityBadge";
 import ProductSelect from "../../components/ProductSelect";
 import PageTabs from "../../components/PageTabs";
+import DecimalInput from "../../components/DecimalInput";
+import { formatQty } from "../../utils/formatters";
 
 /**
  * RFQCreateModal (Fase 6.1) — buat RFQ dari PR approved atau manual,
@@ -123,7 +125,7 @@ export default function RFQCreateModal({ open, selectedEntity, onClose, onCreate
               {selectedPr && (
                 <div className="mt-2 text-fs-14" data-testid="rfq-pr-items">
                   {(selectedPr.items || []).map((it, i) => (
-                    <div key={i} className="flex justify-between border-b border-kn-row py-1.5"><span>{it.sku || it.description}</span><span className="tabular-nums">{it.quantity} {it.unit}</span></div>
+                    <div key={i} className="flex justify-between border-b border-kn-row py-1.5"><span>{it.sku || it.description}</span><span className="tabular-nums">{formatQty(it.quantity)} {it.unit}</span></div>
                   ))}
                 </div>
               )}
@@ -138,7 +140,7 @@ export default function RFQCreateModal({ open, selectedEntity, onClose, onCreate
                       <ProductSelect value={r.product_id} label="Pilih barang" triggerTestId={`rfq-item-product-${i}`}
                         onSelect={(p) => setRow(i, { product_id: p.id, unit: p.base_unit || "meter" })} />
                     </div>
-                    <input type="number" min="0" value={r.quantity} onChange={(e) => setRow(i, { quantity: e.target.value })} className="field text-right" placeholder="0" aria-label={`Jumlah barang ${i + 1}`} data-testid={`rfq-item-qty-${i}`} />
+                    <DecimalInput min="0" value={r.quantity} onChange={(v) => setRow(i, { quantity: v })} className="field text-right" placeholder="0" aria-label={`Jumlah barang ${i + 1}`} data-testid={`rfq-item-qty-${i}`} />
                     <span className="flex items-center text-fs-14" data-testid={`rfq-item-unit-${i}`} title="Satuan mengikuti data barang">{r.unit || "—"}</span>
                     <IconButton icon={Trash2} label={`Hapus barang ${i + 1}`} disabled={rows.length === 1} onClick={() => delRow(i)} />
                   </div>

@@ -156,13 +156,17 @@ def _langkah(c, aksi):
 
 
 # ── Hasil perbaikan / celup ulang diterima ──
-def siap_perbaikan(jenis):
+def siap_perbaikan(jenis, mitra=False):
     def siap(mdb, w):
         """Tiga roll di perbaikan: satu utuh, satu susut dan ditahan gudang, satu rusak total; biaya 90.000."""
         c = {"roll": [_roll(mdb, w, p) for p in (50, 40, 10)], "tuju": uid("prd"), "w": w}
         p = mdb.products.find_one({"id": w["prd"]})
         mdb.products.insert_one({**{k: v for k, v in p.items() if k != "_id"}, "id": c["tuju"], "sku": c["tuju"].upper(), "code": c["tuju"].upper()})
-        ro = yield ("POST", "/repair-orders", {"kind": jenis, "partner_type": "internal", "roll_ids": c["roll"], "cost": {"basis": "lumpsum", "rate": 90_000},
+        if mitra:
+            c["mitra"] = uid("mak")
+            mdb.makloons.insert_one({"id": c["mitra"], "code": c["mitra"][-8:].upper(), "name": "Mitra " + c["mitra"][-6:], "status": "active", "created_at": kini()})
+        ro = yield ("POST", "/repair-orders", {"kind": jenis, "partner_type": "makloon" if mitra else "internal", "partner_id": c.get("mitra", ""),
+                                               "roll_ids": c["roll"], "cost": {"basis": "lumpsum", "rate": 90_000},
                                                **({"target_product_id": c["tuju"]} if jenis == "celup_ulang" else {})})
         c["ro"] = ro["id"]
         yield ("POST", f"/repair-orders/{c['ro']}/send", {})
@@ -177,11 +181,40 @@ def lihat_perbaikan(mdb, c):
     return {"dok": (ro["status"], kunci(ro), ro.get("total_shrink"), bool(ro.get("journal_id")), len(ro["timeline"]), [bool(x.get("result_roll_id")) for x in ro["lines"]]),
             "roll": sorted((nama[r["product_id"]], r["status"], r["length_remaining"], r["unit_cost"], r["lot"] == "L1", bool(r.get("repair_open")), len(r.get("repair_history") or [])) for r in rolls),
             "mutasi": sorted((nama[m["product_id"]], m["movement_type"], m["quantity"], m["lot"] == "L1") for m in mdb.inventory_movements.find({"source_document": c["ro"]})),
-            "je": uang(mdb, [c["ro"]])["je"]}
+            "je": uang(mdb, [c["ro"], *[b["id"] for b in _tagihan_perbaikan(mdb, c)]])["je"],
+            "tagihan": [(b["status"], b["net_amount"], b.get("ppn_amount"), b["id"] == ro.get("service_bill_id"), "cocok_belum_tuntas" in b)
+                        for b in _tagihan_perbaikan(mdb, c)], "faktur": (ro.get("service_invoice_status"), ro.get("gl_status"))}
+
+
+def _tagihan_perbaikan(mdb, c):
+    return list(mdb.vendor_bills.find({"repair_order_id": c["ro"]}))
 
 
 def _terima_perbaikan(c):
     return f"/repair-orders/{c['ro']}/receive", {"lines": [{"roll_id": r, "qty_out": q, "grade": "A", "dye_lot": "DL-BARU"} for r, q in zip(c["roll"], (50, 37, 0))]}
+
+
+# P1-A (RP1) — ongkos perbaikan di mitra: tagihannya, faktur mitranya, dan dokumen lama yang hutangnya belum bertagihan
+def siap_faktur_perbaikan(mdb, w):
+    c = yield from siap_perbaikan("perbaikan", True)(mdb, w)
+    yield ("PUT", "/config/values", {"items": [{"key": "makloon.toleransi_selisih_faktur_pct", "value": 1, "scope_type": "entity", "scope_id": KSC, "reason": ALASAN}]})
+    yield ("POST", *_terima_perbaikan(c))
+    return c
+
+
+def siap_perbaikan_lama(mdb, w):
+    """Hasil diterima oleh aturan lama: jurnalnya langsung ke Hutang Usaha, tanpa tagihan."""
+    c = yield from siap_perbaikan("perbaikan", True)(mdb, w)
+    yield ("POST", *_terima_perbaikan(c))
+    mdb.vendor_bills.delete_many({"repair_order_id": c["ro"]})
+    mdb.repair_orders.update_one({"id": c["ro"]}, {"$unset": {"service_bill_id": "", "service_invoice_status": ""}})
+    mdb.journal_entries.update_one({"source_type": "repair_order", "source_id": c["ro"], "lines.account_code": "2-1150"},
+                                   {"$set": {"lines.$.account_code": "2-1100"}, "$unset": {"ref": ""}})
+    return c
+
+
+def _cocokkan_perbaikan(c):
+    return f"/repair-orders/{c['ro']}/service-invoice", {"supplier_invoice_no": "INV-" + c["ro"], "net_amount": 90_600, "ppn_amount": 9_900}
 
 
 # ── Pesanan khusus: kode barang, harga terkunci, dan pesanan penjualannya ──
@@ -258,6 +291,9 @@ S = {
     "rekening_buat": (siap_rekening("buat"), _setujui, lihat_rekening),
     "perbaikan_terima": (siap_perbaikan("perbaikan"), _terima_perbaikan, lihat_perbaikan),
     "celup_ulang_terima": (siap_perbaikan("celup_ulang"), _terima_perbaikan, lihat_perbaikan),
+    "perbaikan_mitra_terima": (siap_perbaikan("perbaikan", True), _terima_perbaikan, lihat_perbaikan),
+    "perbaikan_faktur": (siap_faktur_perbaikan, _cocokkan_perbaikan, lihat_perbaikan),
+    "perbaikan_tagihan_lama": (siap_perbaikan_lama, lambda c: (f"/repair-orders/{c['ro']}/service-bill", {}), lihat_perbaikan),
     "spk_batal": (siap_spk_batal, lambda c: (f"/makloon-orders/{c['mko']}/cancel", {"reason": ALASAN}), lihat_spk),
     "bahan_kembali": (siap_bahan_mitra, lambda c: (_langkah(c, "return-material"), {
         "reason": ALASAN, "roll_ids": c["roll"][1:2], "partial": [{"roll_id": c["roll"][0], "qty": 30}]}, "bk" + c["mko"]), lihat_spk),

@@ -18,6 +18,8 @@ import { useBarangDikenal } from "../../../hooks/useKatalog";
 import { unitOptions } from "../../../utils/uom";
 import axios, { API } from "../../../services/apiClient";                  // FASE U — satuan dari master
 import useUomConversions from "../../../hooks/useUomConversions";  // FASE U — memuat katalog
+import { useSaatBuka } from "../../../hooks/useSaatBuka";
+import { parseDecimal } from "../../../utils/decimalInput";
 
 /**
  * POAmendModal — Phase 7.2: form revisi / amandemen Purchase Order.
@@ -81,14 +83,15 @@ export default function POAmendModal({
     setSupplierId(x.supplierId); setSupplierName(x.supplierName); setSupplierContact(x.supplierContact); setSiteId(x.siteId); setEta(x.eta);
     setNotes(x.notes); setOrderDisc(x.orderDisc); setTaxMode(x.taxMode); setItems(x.items);
   };
-  useEffect(() => {
+  // Sekali per versi PO: saat dibuka belum ada yang digabung, dan daftar yang segar sendiri tidak mengusik ketikan.
+  useSaatBuka(`${po.id}|${po.version || 1}`, () => {
     if (dasar.current === po) return;
     const g = gabungRevisi(dasar.current, po, isian);
     dasar.current = po;
     terapkan(g.isian);
     setBentrok({ message: usang?.message || "PO ini baru saja berubah.", digabung: true, daftar: g.bentrok, isian: g.bentrok.map(({ field, label }) => ({ field, label })),
       terkini: Object.fromEntries(g.bentrok.map((b) => [b.field, b.nilai])) });
-  }, [po]); // eslint-disable-line react-hooks/exhaustive-deps
+  });
   const pilihan = { bentrok, tetapSaya: () => setBentrok(null),
     pakaiTerbaru: () => { terapkan(pakaiTerbaru(po, isian, bentrok.daftar)); setBentrok(null); } };
   // G5-D — barang dicari di server; yang disimpan hanya barang pada baris PO ini.
@@ -254,23 +257,23 @@ export default function POAmendModal({
                   </>
                 ); } },
               { key: "quantity", header: "Jumlah", align: "right", render: (r) => <Angka label={`Jumlah ${r.sku}`} testId={`po-amend-item-qty-${r.i}`} min={r.received_qty || 0} value={r.quantity} disabled={r.kunci}
-                title={r.kunci ? alasanKunci : undefined} onChange={(v) => updateItem(r.i, { quantity: parseFloat(v) || 0 })} /> },
+                title={r.kunci ? alasanKunci : undefined} onChange={(v) => updateItem(r.i, { quantity: parseDecimal(v) || 0 })} /> },
               { key: "unit", header: "Satuan", render: (r) => <KNSelect data-testid={`po-amend-item-unit-${r.i}`} value={r.unit} disabled={r.kunci} onValueChange={(v) => updateItem(r.i, { unit: v })} className="field !h-7 !w-24 max-sm:!h-11" options={unitOptionsFor(r.p, r.unit)} /> },
               { key: "price", header: "Harga", align: "right", render: (r) => <MoneyInput testId={`po-amend-item-price-${r.i}`} value={r.price} disabled={r.kunci} title={r.kunci ? alasanKunci : undefined}
                 onChange={(v) => updateItem(r.i, { price: v })} className="field !h-7 !w-28 text-right max-sm:!h-11" /> },
               { key: "disc", header: "Diskon, %", align: "right", render: (r) => <Angka label={`Diskon ${r.sku}`} testId={`po-amend-item-disc-${r.i}`} min="0" max="100" value={r.discount_percent} disabled={r.kunci}
-                title={r.kunci ? alasanKunci : undefined} onChange={(v) => updateItem(r.i, { discount_percent: parseFloat(v) || 0 })} /> },
+                title={r.kunci ? alasanKunci : undefined} onChange={(v) => updateItem(r.i, { discount_percent: parseDecimal(v) || 0 })} /> },
               { key: "received", header: "Diterima", align: "right", render: (r) => <span data-testid={`po-amend-item-received-${r.i}`}>{r.kunci ? fq(r.received_qty) : "—"}</span> },
             ]} actions={(r) => <Button kecil disabled={r.kunci} title={r.kunci ? alasanKunci : undefined} testId={`po-amend-item-remove-${r.i}`} onClick={() => removeItem(r.i)}>Hapus</Button>} />
           )}
           <div className="mt-3 grid grid-cols-2 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_96px_110px_130px_80px_auto]">
             <Isian label="Tambah barang" className="col-span-2 sm:col-span-1"><ProductSelect compact triggerTestId="po-amend-new-product" value={newItem.product_id} label="Pilih barang" supplierId={supplierId} onSelect={handleNewProductSelect}
               valueName={barangBaru ? `${barangBaru.sku} - ${barangBaru.name}${supplierCodesLabel(barangBaru)}` : ""} /></Isian>
-            <Isian label="Jumlah"><Angka penuh testId="po-amend-new-qty" value={newItem.quantity || ""} onChange={(v) => setNewItem({ ...newItem, quantity: parseFloat(v) || 0 })} /></Isian>
+            <Isian label="Jumlah"><Angka penuh testId="po-amend-new-qty" value={newItem.quantity || ""} onChange={(v) => setNewItem({ ...newItem, quantity: parseDecimal(v) || 0 })} /></Isian>
             <Isian label="Satuan"><KNSelect data-testid="po-amend-new-unit" value={newItem.unit} onValueChange={(v) => setNewItem({ ...newItem, unit: v })} className="field"
               options={unitOptionsFor(barangBaru, newItem.unit)} /></Isian>
             <Isian label="Harga"><MoneyInput testId="po-amend-new-price" value={newItem.price || ""} onChange={(v) => setNewItem({ ...newItem, price: v })} className="field text-right" /></Isian>
-            <Isian label="Diskon, %"><Angka penuh testId="po-amend-new-disc" min="0" max="100" value={newItem.discount_percent || ""} onChange={(v) => setNewItem({ ...newItem, discount_percent: parseFloat(v) || 0 })} /></Isian>
+            <Isian label="Diskon, %"><Angka penuh testId="po-amend-new-disc" min="0" max="100" value={newItem.discount_percent || ""} onChange={(v) => setNewItem({ ...newItem, discount_percent: parseDecimal(v) || 0 })} /></Isian>
             <Button testId="po-amend-add-item" onClick={addItem}>Tambahkan</Button>
           </div>
         </Bagian>
@@ -278,7 +281,7 @@ export default function POAmendModal({
         {alasan}
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
           <div className="grid content-start gap-3">
-            <Isian label="Diskon pesanan, %"><Angka penuh testId="po-amend-order-discount" min="0" max="100" value={orderDisc} onChange={(v) => setOrderDisc(parseFloat(v) || 0)} /></Isian>
+            <Isian label="Diskon pesanan, %"><Angka penuh testId="po-amend-order-discount" min="0" max="100" value={orderDisc} onChange={(v) => setOrderDisc(parseDecimal(v) || 0)} /></Isian>
             <Isian label="PPN"><KNSelect data-testid="po-amend-tax-mode" value={taxMode || ""} onValueChange={(v) => setTaxMode(v)} className="field"
               options={[{ value: "", label: "Mengikuti pengaturan" }, { value: "non_ppn", label: "Tanpa PPN (pemasok bukan PKP)" }]} /></Isian>
           </div>

@@ -5,7 +5,7 @@
  * Simpan: `POST /expense-vendors` atau `PATCH /expense-vendors/{id}` (izin `vendor_biaya.create|update`); ubah mengirim hanya
  * isian yang berubah beserta nilai yang dilihat (`useSimpanUsang`).
  */
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Receipt } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import FormModal from "../../../components/FormModal";
@@ -13,6 +13,7 @@ import KNSelect from "../../../components/KNSelect";
 import useSimpanUsang from "../../../hooks/useSimpanUsang";
 import apiErrorText from "../../../utils/apiError";
 import { BELUM_BERUBAH } from "../../../utils/simpanUsang";
+import { useSaatBuka } from "../../../hooks/useSaatBuka";
 import { SupplierBankFields } from "../../purchasing/SupplierBankFields";
 
 const KOSONG = { name: "", npwp: "", pic_name: "", phone: "", email: "", address: "", city: "", goods_type: "",
@@ -37,8 +38,7 @@ export default function ExpenseVendorModal({ open, vendor = null, onClose, onSav
   const [err, setErr] = useState("");
   const [pilihanErr, setPilihanErr] = useState("");
 
-  useEffect(() => {
-    if (!open) return;
+  useSaatBuka(open && (vendor?.id || "baru"), () => {
     setErr("");
     setForm(vendor ? isiDari(vendor) : KOSONG);
     setPilihanErr("");
@@ -49,9 +49,9 @@ export default function ExpenseVendorModal({ open, vendor = null, onClose, onSav
       const gagal = [m, t].filter((x) => x.status === "rejected");
       if (gagal.length) setPilihanErr(apiErrorText(gagal[0].reason, "Pilihan akun/termin belum bisa dimuat."));
     });
-  }, [open, vendor]);
+  });
 
-  const usang = useSimpanUsang(vendor, { isiDari, terapkan: (p) => setForm((f) => ({ ...f, ...p })) });
+  const usang = useSimpanUsang(vendor, { isiDari, kunci: open && (vendor?.id || "baru"), terapkan: (p) => setForm((f) => ({ ...f, ...p })) });
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e?.target ? e.target.value : e }));
 
   async function simpan() {

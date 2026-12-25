@@ -32,7 +32,7 @@ import StatusBadge from "../../../components/StatusBadge";
 import { useEntityScope } from "../../../context/EntityScopeContext";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { apiErrorText } from "../../../utils/apiError";
-import { parseDecimal } from "../../../utils/decimalInput";
+import { parseDecimal, teksBaku } from "../../../utils/decimalInput";
 import { entityShortById } from "../../../utils/entityLabel";
 import { formatDate, todayWib } from "../../../utils/formatters";
 import { confirmMoney, reasonMoney, rupiahText } from "../../../utils/moneyConfirm";
@@ -57,7 +57,7 @@ function Isian({ label, children, hint = "" }) {
 function UmpFormModal({ row, ledger, pihakJenis, pihakId, pihakNama, allPt, onClose, onSaved }) {
   const [meta, setMeta] = useState(null);
   const [jenis, setJenis] = useState(row?.jenis || "uang_muka");
-  const [amount, setAmount] = useState(row ? String(row.amount ?? "") : "");
+  const [amount, setAmount] = useState(row ? teksBaku(row.amount ?? "") : "");
   const [alasan, setAlasan] = useState(row?.alasan || "");
   const [rencana, setRencana] = useState(row?.rencana_tanggal || "");
   const [notes, setNotes] = useState(row?.notes || "");
@@ -127,7 +127,7 @@ function UmpFormModal({ row, ledger, pihakJenis, pihakId, pihakNama, allPt, onCl
 /** Pop-up Bayar / Catat pengembalian / Hanguskan (aksi uang atas UMP yang sudah ada). */
 function UmpUangModal({ mode, row, pihakNama, entities, onClose, onDone }) {
   const sisa = Number(row.sisa ?? row.amount ?? 0);
-  const [amount, setAmount] = useState(mode === "bayar" ? String(row.amount ?? "") : String(sisa || ""));
+  const [amount, setAmount] = useState(mode === "bayar" ? teksBaku(row.amount ?? "") : teksBaku(sisa || ""));
   const [acc, setAcc] = useState("");
   const [accState, setAccState] = useState("memuat");
   const [accDoc, setAccDoc] = useState(null);

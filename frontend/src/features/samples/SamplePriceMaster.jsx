@@ -18,12 +18,13 @@ import { formatCurrency } from "../../utils/formatters";
 import { notifySuccess } from "../../utils/feedback";
 import { BELUM_BERUBAH } from "../../utils/simpanUsang";
 import { Field } from "../rnd/RndField";
+import { parseDecimal, teksBaku } from "../../utils/decimalInput";
 
 const KOLOM_UNDUH = [{ key: "template_name", header: "Induk produk" }, { key: "unit", header: "Satuan" },
   { key: "list_price", header: "Harga daftar", type: "money" }, { key: "price_per_unit", header: "Harga sample", type: "money" }];
 
-const isiDari = (r) => ({ price_per_unit: String(r.price_per_unit || "") });
-const badan = (f) => ({ price_per_unit: parseFloat(f.price_per_unit) || 0 });
+const isiDari = (r) => ({ price_per_unit: teksBaku(r.price_per_unit || "") });
+const badan = (f) => ({ price_per_unit: parseDecimal(f.price_per_unit) || 0 });
 
 export default function SamplePriceMaster({ canEdit, saringan = null }) {
   const [rows, setRows] = useState([]);
@@ -39,7 +40,7 @@ export default function SamplePriceMaster({ canEdit, saringan = null }) {
   }, []);
   useEffect(() => { load(); }, [load]);
   const d = useDaftarLokal(rows, ["template_name", "unit"]);
-  const usang = useSimpanUsang(ubah?.row || null, { isiDari, badan, terapkan: (p) => setUbah((u) => ({ ...u, harga: p.price_per_unit })) });   // P1-C
+  const usang = useSimpanUsang(ubah?.row || null, { isiDari, badan, kunci: ubah?.row?.template_id, terapkan: (p) => setUbah((u) => ({ ...u, harga: p.price_per_unit })) });   // P1-C
   const save = async () => {
     const { isi, dilihat, ada } = usang.susun({ price_per_unit: ubah.harga });
     if (!ada) { setGagal(BELUM_BERUBAH); return; }
@@ -64,7 +65,7 @@ export default function SamplePriceMaster({ canEdit, saringan = null }) {
             { key: "list_price", header: "Harga daftar", align: "right", render: (r) => formatCurrency(r.list_price) },
             { key: "price_per_unit", header: "Harga sample", align: "right", mobile: "amount", render: (r) => (r.price_per_unit > 0 ? formatCurrency(r.price_per_unit) : "Ikut harga daftar") },
           ]}
-          actions={canEdit ? (r) => <Button kecil testId={`sample-price-edit-${r.template_id}`} onClick={() => { setGagal(""); setUbah({ row: r, harga: String(r.price_per_unit || "") }); }}>Ubah harga</Button> : undefined}
+          actions={canEdit ? (r) => <Button kecil testId={`sample-price-edit-${r.template_id}`} onClick={() => { setGagal(""); setUbah({ row: r, harga: teksBaku(r.price_per_unit || "") }); }}>Ubah harga</Button> : undefined}
           footer={<PaginationBar {...d.pager} label="induk produk" testId="sample-price-halaman"
             exportConfig={{ columns: KOLOM_UNDUH, rows: d.pageRows, fetchAll: async () => d.shown, filename: "harga-sample" }} />} />
       </div>

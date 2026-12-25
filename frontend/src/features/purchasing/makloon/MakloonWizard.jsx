@@ -23,6 +23,8 @@ import { IsiHppPerkiraan } from "../../catalog/HargaPokok";
 import PelangganSelect from "../../crm/picker/PelangganSelect";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import { Bagian } from "../../../components/Kotak";
+import DecimalInput from "../../../components/DecimalInput";
+import { parseDecimal, teksBaku } from "../../../utils/decimalInput";
 
 const MODE_OPTS = [
   { value: "process_only", label: "Proses Saja (bahan dari stok)" },
@@ -108,7 +110,7 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
       material_product_id: p.material_product_id || "",
       material_name: p.material_name || "",
       material_unit: p.material_unit || "",
-      material_qty: p.material_qty != null ? String(p.material_qty) : "",
+      material_qty: p.material_qty != null ? teksBaku(p.material_qty) : "",
       from_warehouse_id: p.from_warehouse_id || prev.from_warehouse_id,
       target_warehouse_id: p.target_warehouse_id || p.from_warehouse_id || prev.target_warehouse_id,
       notes: p.notes || prev.notes,
@@ -157,9 +159,9 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
   }, [prefillKey]); // eslint-disable-line
   const fillFromRoute = async () => {
     setErr(""); setRouteNote(""); setRouteWarns([]);
-    if (!routeTarget.product_id || !(parseFloat(routeTarget.qty) > 0)) { setErr("Pilih barang hasil dan isi jumlahnya dulu."); return; }
+    if (!routeTarget.product_id || !(parseDecimal(routeTarget.qty) > 0)) { setErr("Pilih barang hasil dan isi jumlahnya dulu."); return; }
     try {
-      const r = await axios.get(`${API}/makloon-orders/plan-from-route`, { params: { product_id: routeTarget.product_id, qty: parseFloat(routeTarget.qty) } });
+      const r = await axios.get(`${API}/makloon-orders/plan-from-route`, { params: { product_id: routeTarget.product_id, qty: parseDecimal(routeTarget.qty) } });
       if (!r.data.ready) { setErr(r.data.reason || "Rute belum bisa dipakai."); return; }
       applyPayload(r.data.payload);
       const ok = r.data.qty_ready !== false;
@@ -260,7 +262,7 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
 
   const validateStage1 = () => {
     if (!head.material_product_id) return "Produk bahan wajib dipilih.";
-    if (!(parseFloat(head.material_qty) > 0)) return "Qty bahan harus lebih dari 0.";
+    if (!(parseDecimal(head.material_qty) > 0)) return "Qty bahan harus lebih dari 0.";
     if (!head.from_warehouse_id) return "Gudang sumber bahan wajib dipilih.";
     if (head.mode === "buy_process" && !head.supplier_id) return "Supplier bahan wajib dipilih untuk mode Beli + Proses.";
     return "";
@@ -279,7 +281,7 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
       } else if (!s.output_product_id) {
         return `Langkah ${i + 1}: produk hasil (output) wajib dipilih.`;
       }
-      if (parseFloat(s.yield_factor) > 0 && !(s.yield_override_reason || "").trim()) {
+      if (parseDecimal(s.yield_factor) > 0 && !(s.yield_override_reason || "").trim()) {
         return `Langkah ${i + 1}: override yield wajib disertai alasan (bisa diaudit).`;
       }
     }
@@ -297,12 +299,12 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
   const buildPayload = () => ({
     mode: head.mode,
     material_product_id: head.material_product_id,
-    material_qty: parseFloat(head.material_qty) || 0,
+    material_qty: parseDecimal(head.material_qty) || 0,
     material_unit: head.material_unit,
     from_warehouse_id: head.from_warehouse_id,
     target_warehouse_id: head.target_warehouse_id || head.from_warehouse_id,
     supplier_id: head.supplier_id, supplier_name: head.supplier_name,
-    material_price: parseFloat(head.material_price) || 0,
+    material_price: parseDecimal(head.material_price) || 0,
     notes: head.notes,
     route_reason: head.route_reason,
     manual_material_reason: head.manual_material_reason,
@@ -328,7 +330,7 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
         input_product_id: inputId,
         output_product_id: s.output_product_id,
         byproduct_product_id: s.byproduct_product_id || "",
-        byproduct_pct: parseFloat(s.byproduct_pct) || 0,
+        byproduct_pct: parseDecimal(s.byproduct_pct) || 0,
         colors: parseInt(s.colors, 10) || 0,
         repeats: parseInt(s.repeats, 10) || 0,
       };
@@ -336,21 +338,21 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
       // mengunci, nilai dari layar akan diabaikan backend dan hanya menambah
       // peringatan yang membingungkan.
       if (stg?.material_flow === "either") out.material_flow = effectiveFlow(stg, s);
-      if (s.waste_pct !== "" && s.waste_pct != null) out.waste_pct = parseFloat(s.waste_pct);
-      if (s.tolerance_pct !== "" && s.tolerance_pct != null) out.tolerance_pct = parseFloat(s.tolerance_pct);
+      if (s.waste_pct !== "" && s.waste_pct != null) out.waste_pct = parseDecimal(s.waste_pct);
+      if (s.tolerance_pct !== "" && s.tolerance_pct != null) out.tolerance_pct = parseDecimal(s.tolerance_pct);
       if (s.tariff_basis) out.tariff_basis = s.tariff_basis;
-      if (s.tariff_rate !== "" && s.tariff_rate != null) out.tariff_rate = parseFloat(s.tariff_rate);
+      if (s.tariff_rate !== "" && s.tariff_rate != null) out.tariff_rate = parseDecimal(s.tariff_rate);
       if (s.tariff_formula) out.tariff_formula = s.tariff_formula;
-      if (s.ppi !== "" && s.ppi != null) out.ppi = parseFloat(s.ppi);
-      if (parseFloat(s.yield_factor) > 0) {
-        out.yield_factor = parseFloat(s.yield_factor);
+      if (s.ppi !== "" && s.ppi != null) out.ppi = parseDecimal(s.ppi);
+      if (parseDecimal(s.yield_factor) > 0) {
+        out.yield_factor = parseDecimal(s.yield_factor);
         out.yield_override_reason = s.yield_override_reason;
       }
       if ((s.aux_fees || []).length) {
         out.aux_fees = s.aux_fees
-          .filter((f) => parseFloat(f.amount) > 0)
+          .filter((f) => parseDecimal(f.amount) > 0)
           .map((f) => ({ code: f.code || f.label || "biaya", label: f.label || f.code || "Biaya",
-                         basis: f.basis || "lumpsum", amount: parseFloat(f.amount) || 0 }));
+                         basis: f.basis || "lumpsum", amount: parseDecimal(f.amount) || 0 }));
       }
       return out;
     }),
@@ -449,8 +451,8 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
                   label="Pilih barang hasil…" onSelect={(p) => setRouteTarget((t) => ({ ...t, product_id: p.id, name: `${p.sku} · ${p.name}` }))} />
               </Field>
               <Field label="Jumlah hasil">
-                <input data-testid="wizard-route-qty" className="field" value={routeTarget.qty} inputMode="decimal"
-                  onChange={(e) => setRouteTarget((t) => ({ ...t, qty: e.target.value }))} placeholder="mis. 500" />
+                <DecimalInput data-testid="wizard-route-qty" className="field" value={routeTarget.qty}
+                  onChange={(v) => setRouteTarget((t) => ({ ...t, qty: v }))} placeholder="mis. 500" />
               </Field>
               <button type="button" className="primary-button" data-testid="wizard-route-apply" onClick={fillFromRoute}>Isi dari rute utama</button>
             </div>
@@ -477,8 +479,8 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
                 }} />
             </Field>
             <Field label={`Qty Bahan (${head.material_unit || "unit"}) *`}>
-              <input data-testid="wizard-material-qty" className="field" value={head.material_qty}
-                onChange={(e) => ubahJumlahBahan(e.target.value)} placeholder="mis. 200" />
+              <DecimalInput data-testid="wizard-material-qty" className="field" value={head.material_qty}
+                onChange={ubahJumlahBahan} placeholder="mis. 200" />
             </Field>
             <Field label="Gudang Sumber Bahan *">
               <KNSelect data-testid="wizard-from-wh" className="field" value={head.from_warehouse_id}
@@ -591,7 +593,7 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
             <Bagian judul="Rantai proses">
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-1.5 text-fs-12">
-                  <span className="rounded bg-kn-neutral-soft px-2 py-1 font-semibold">{head.material_name} · {formatQty(parseFloat(head.material_qty) || 0)} {head.material_unit}</span>
+                  <span className="rounded bg-kn-neutral-soft px-2 py-1 font-semibold">{head.material_name} · {formatQty(parseDecimal(head.material_qty) || 0)} {head.material_unit}</span>
                   {steps.map((s, i) => {
                     const stg = stageOf(s);
                     const noTr = stg?.changes_stage === false;
@@ -610,7 +612,7 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
                   })}
                 </div>
                 <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-                  <Kpi label="Jumlah langkah" value={String(steps.length)} />
+                  <Kpi label="Jumlah langkah" value={steps.length} />
                   <Kpi label="Mitra terlibat" value={String(partners.size)} />
                   <Kpi label="Perkiraan hasil akhir" value={`${formatQty(finalQty)} ${finalStep?.output_unit || ""}`} tone="var(--kn-action)" />
                   <Kpi label="Rencana ongkos jasa" value={formatCurrency(plannedService)} tone="var(--kn-success-text)" />

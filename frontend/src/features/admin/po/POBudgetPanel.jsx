@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useState } from "react";
 import axios, { API } from "../../../services/apiClient";
 import KNSelect from "../../../components/KNSelect";
-import { formatCurrency } from "../../../utils/formatters";
+import { formatCurrency, formatDecimal } from "../../../utils/formatters";
 import { Bagian, Isian } from "../../purchasing/daftarBagian";
 
 export default function POBudgetPanel({ formData, setFormData, dppAmount = 0, entityId = "" }) {
@@ -69,7 +69,7 @@ export default function POBudgetPanel({ formData, setFormData, dppAmount = 0, en
       {check && (
         <div className={`notice-bar ${nada} mt-3`} data-testid="po-budget-check"><span>{kalimat}
           {check.has_budget
-            ? ` ${check.label} (${check.key}): sisa ${formatCurrency(check.available)} dari ${formatCurrency(check.budget)}, sesudah PO ini ${formatCurrency(check.available_after)}${check.used_pct_after != null ? ` (terpakai ${check.used_pct_after}%)` : ""}.`
+            ? ` ${check.label} (${check.key}): sisa ${formatCurrency(check.available)} dari ${formatCurrency(check.budget)}, sesudah PO ini ${formatCurrency(check.available_after)}${check.used_pct_after != null ? ` (terpakai ${formatDecimal(check.used_pct_after)}%)` : ""}.`
             : ` Belum ada anggaran untuk ${check.key} tahun ${check.year}. ${check.warning || ""}`}</span></div>
       )}
     </Bagian>

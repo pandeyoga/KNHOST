@@ -17,6 +17,7 @@ import Button from "../../components/Button";
 import FormModal from "../../components/FormModal";
 import axios, { API } from "../../services/apiClient";
 import KNSelect from "../../components/KNSelect";
+import DecimalInput from "../../components/DecimalInput";
 import useProcessTypes from "../../hooks/useProcessTypes";
 import useUomConversions from "../../hooks/useUomConversions";
 import { uomSelectOptions } from "../../utils/uomCatalog";
@@ -28,6 +29,7 @@ import { BELUM_BERUBAH } from "../../utils/simpanUsang";
 import useSimpanUsang from "../../hooks/useSimpanUsang";
 import { TARIFF_UNITS } from "./RecipeFormModal";
 import { kodeApi, labelPemasokKode } from "../catalog/kodeProduk";
+import { parseDecimal, teksBaku } from "../../utils/decimalInput";
 
 export default function MakloonFormModal({ open, editTarget, entities = [], terms = [], selectedEntity, onClose, onSaved, onError,
   bolehPemasok = false }) {
@@ -49,9 +51,9 @@ export default function MakloonFormModal({ open, editTarget, entities = [], term
     name: t?.name || "", npwp: t?.npwp || "", pic_name: t?.pic_name || "",
     phone: t?.phone || "", email: t?.email || "", city: t?.city || "", ...pickLoc(t || {}),
     address: t?.address || "", process_types: t?.process_types || [],
-    capacity_per_month: t?.capacity_per_month ? String(t.capacity_per_month) : "",
+    capacity_per_month: t?.capacity_per_month ? teksBaku(t.capacity_per_month) : "",
     capacity_unit: t?.capacity_unit || "yard",
-    default_tariff: t?.default_tariff ? String(t.default_tariff) : "",
+    default_tariff: t?.default_tariff ? teksBaku(t.default_tariff) : "",
     tariff_unit: t?.tariff_unit || "output",
     payment_term_code: t?.payment_term_code || "",
     lead_time_days: t?.lead_time_days != null ? String(t.lead_time_days) : "",
@@ -60,7 +62,7 @@ export default function MakloonFormModal({ open, editTarget, entities = [], term
     supplier_id: t?.supplier_id || "",
   });
   const badan = (f) => ({
-    ...f, capacity_per_month: parseFloat(f.capacity_per_month) || 0, default_tariff: angkaKirim(f.default_tariff),
+    ...f, capacity_per_month: parseDecimal(f.capacity_per_month) || 0, default_tariff: angkaKirim(f.default_tariff),
     lead_time_days: parseInt(f.lead_time_days, 10) || 0,
     supplier_id: bolehPemasok ? f.supplier_id : undefined,   // KODE P-11 — tanpa hak lihat pemasok: tautan tidak disentuh
   });
@@ -128,7 +130,7 @@ export default function MakloonFormModal({ open, editTarget, entities = [], term
           <PilihBanyak label="Mengerjakan" testId="makloon-process-types" awalan="makloon-proc" value={form.process_types} onToggle={toggleProc}
             options={procList.map(({ value, label }) => ({ key: value, label }))} />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Isian label="Kapasitas per bulan"><input data-testid="makloon-capacity-input" type="number" className="field" value={form.capacity_per_month} onChange={set("capacity_per_month")} placeholder="Contoh: 50000" /></Isian>
+            <Isian label="Kapasitas per bulan"><DecimalInput data-testid="makloon-capacity-input" className="field" value={form.capacity_per_month} onChange={(v) => setForm({ ...form, capacity_per_month: v })} placeholder="Contoh: 50000" /></Isian>
             <Isian label="Satuan kapasitas">
               <KNSelect data-testid="makloon-capacity-unit" className="field" value={form.capacity_unit} onValueChange={(v) => setForm({ ...form, capacity_unit: v })}
                 options={capacityUnitOptions} />

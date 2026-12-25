@@ -6,6 +6,7 @@ import KNSelect from "../../components/KNSelect";
 import StatusBadge from "../../components/StatusBadge";
 import { apiErrorText } from "../../utils/apiError";
 import { Angka, Bagian, Isian } from "../purchasing/daftarBagian";
+import { teksBaku } from "../../utils/decimalInput";
 
 const CARA = [{ value: "all", label: "Semua roll" }, { value: "sampling", label: "Sebagian roll" }, { value: "none", label: "Tidak wajib diperiksa" }];
 
@@ -22,7 +23,7 @@ export default function QcPlanPanel({ taskId, onCoverage, onOpenRolls }) {
   useEffect(() => {
     axios.get(`${API}/inbound/qc/tasks/${taskId}/plan`).then((r) => {
       apply(r.data); setMode(r.data.mode || "all");
-      if (r.data.sample_pct) setPct(String(r.data.sample_pct));
+      if (r.data.sample_pct) setPct(teksBaku(r.data.sample_pct));
       if (r.data.sample_min) setMin(String(r.data.sample_min));
     }).catch((e) => setErr(apiErrorText(e, "Cara periksa belum bisa dimuat.")));
   }, [taskId]); // eslint-disable-line

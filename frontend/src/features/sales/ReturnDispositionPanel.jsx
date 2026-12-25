@@ -7,7 +7,7 @@ import Button from "../../components/Button";
 import { Kotak } from "../../components/Kotak";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import StatusBadge from "../../components/StatusBadge";
-import { formatDate } from "../../utils/formatters";
+import { formatDate, formatQty } from "../../utils/formatters";
 import ReturnCameraButton from "./ReturnCameraButton";
 
 const STAGE = {
@@ -37,7 +37,7 @@ export function TabelNasibRoll({ rows, sel, onToggle, testId = "disposition-tabl
           <label className="flex min-h-11 items-center gap-2"><input type="checkbox" className="h-5 w-5 shrink-0" data-testid={`disposition-check-${r.roll_id}`} checked={sel.includes(r.roll_id)} onChange={() => onToggle(r)} />{isi}</label>
         ) : isi;
       } },
-      { key: "qty", header: "Jumlah", align: "right", mobile: "amount", render: (r) => `${r.qty} ${r.unit}` },
+      { key: "qty", header: "Jumlah", align: "right", mobile: "amount", render: (r) => `${formatQty(r.qty)} ${r.unit}` },
       { key: "owner_name", header: "Pemilik", render: (r) => <span data-testid={`disposition-owner-${r.roll_id}`}>{r.owner_name}</span> },
       { key: "asal", header: "Asal", wrap: true, mobileWrap: true, render: (r) => (
         <>{r.seller_name ? `${r.seller_name} ke ${r.buyer_name}, ${r.origin_interco_number}` : "—"}

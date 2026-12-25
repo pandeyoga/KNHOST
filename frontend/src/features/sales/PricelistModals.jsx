@@ -20,6 +20,7 @@ import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency, formatDate, todayWib } from "../../utils/formatters";
 import useSimpanUsang from "../../hooks/useSimpanUsang";
 import { Field } from "../rnd/RndField";
+import { parseDecimal, teksBaku } from "../../utils/decimalInput";
 
 const KOLOM_RIWAYAT = [
   { key: "sell_price", header: "Harga", type: "money" }, { key: "valid_from", header: "Mulai", type: "date" }, { key: "valid_until", header: "Sampai", type: "date" },
@@ -33,7 +34,7 @@ const STATUS_META = {
 
 export function SetPriceModal({ row, entityId, entityName, onClose, onSaved }) {
   const today = todayWib();
-  const [price, setPrice] = useState(row.entity_price != null ? String(row.entity_price) : "");
+  const [price, setPrice] = useState(row.entity_price != null ? teksBaku(row.entity_price) : "");
   const [validFrom, setValidFrom] = useState(today);
   const [validUntil, setValidUntil] = useState("");
   const [note, setNote] = useState("");
@@ -42,13 +43,13 @@ export function SetPriceModal({ row, entityId, entityName, onClose, onSaved }) {
 
   // P1-C — harga PT yang tampil saat layar ini dibuka ikut dikirim: sudah diganti orang lain → diberi tahu dulu.
   const [dilihat] = useState({ sell_price: row.entity_price ?? null });
-  const usang = useSimpanUsang(dilihat, { terapkan: (p) => setPrice(p.sell_price != null ? String(p.sell_price) : "") });
-  const numeric = parseFloat(price);
+  const usang = useSimpanUsang(dilihat, { terapkan: (p) => setPrice(p.sell_price != null ? teksBaku(p.sell_price) : "") });
+  const numeric = parseDecimal(price);
   const diff = Number.isFinite(numeric) ? numeric - Number(row.global_price || 0) : 0;
 
   const save = async () => {
     setLocalError("");
-    const p = parseFloat(price);
+    const p = parseDecimal(price);
     if (!p || p <= 0) { setLocalError("Harga jual harus lebih dari 0."); return; }
     setSaving(true); usang.lupakan();
     try {

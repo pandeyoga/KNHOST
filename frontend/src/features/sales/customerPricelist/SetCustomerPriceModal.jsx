@@ -17,12 +17,14 @@ import { apiErrorText } from "../../../utils/apiError";
 import { Field, Hint } from "../../rnd/RndField";
 import { formatCurrency, formatQty, todayWib } from "../../../utils/formatters";
 import useSimpanUsang from "../../../hooks/useSimpanUsang";
+import { teksBaku } from "../../../utils/decimalInput";
+import { parseMoney } from "../../../utils/parseMoney";
 
 export default function SetCustomerPriceModal({
   row, customer, entityId, onClose, onSaved,
 }) {
   const today = todayWib();
-  const [price, setPrice] = useState(row.customer_price != null ? String(row.customer_price) : "");
+  const [price, setPrice] = useState(row.customer_price != null ? teksBaku(row.customer_price) : "");
   const [validFrom, setValidFrom] = useState(today);
   const [validUntil, setValidUntil] = useState("");
   const [note, setNote] = useState("");
@@ -33,8 +35,8 @@ export default function SetCustomerPriceModal({
 
   // P1-C — harga pelanggan yang tampil saat layar ini dibuka ikut dikirim: sudah diganti orang lain → diberi tahu dulu.
   const [dilihat] = useState({ sell_price: row.customer_price ?? null });
-  const usang = useSimpanUsang(dilihat, { terapkan: (p) => setPrice(p.sell_price != null ? String(p.sell_price) : "") });
-  const numPrice = Number(String(price).replace(/[^\d.,-]/g, "").replace(",", "."));
+  const usang = useSimpanUsang(dilihat, { terapkan: (p) => setPrice(p.sell_price != null ? teksBaku(p.sell_price) : "") });
+  const numPrice = parseMoney(price);
 
   const checkFloor = useCallback(async (value) => {
     setChecking(true);

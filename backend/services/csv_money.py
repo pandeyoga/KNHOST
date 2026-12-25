@@ -19,8 +19,9 @@ konversi ("0,914") bukan rupiah: dibaca `core_utils.parse_decimal`, bukan di sin
 """
 from __future__ import annotations
 
-import math
 import re
+
+from core_utils import baca_angka
 
 
 class RupiahMeragukan(ValueError):
@@ -32,30 +33,18 @@ MERAGUKAN = "tidak jelas ribuan atau pecahan. Tulis titik untuk ribuan dan koma 
 
 
 def parse_money(text: str) -> float:
-    """Angka rupiah dari sel CSV. `ValueError` (alasannya siap ditulis sesudah isi selnya) bila bukan angka atau meragukan."""
-    raw = (text or "").strip().replace(" ", "").replace("Rp", "").replace("rp", "")
-    if not raw:
+    """Angka rupiah dari sel CSV. `ValueError` (alasannya siap ditulis sesudah isi selnya) bila bukan angka atau meragukan.
+    Artinya sama dengan isian layar (`core_utils.baca_angka`); di berkas yang meragukan ditolak karena tidak ada yang melihatnya
+    terbaca berapa: koma berisi tiga angka, koma sebelum titik, dan titik ribuan yang diakhiri titik desimal ("1.400.5")."""
+    raw = (text or "").strip()
+    if not re.sub(r"(?i)rp\.?|\s", "", raw):
         raise ValueError("kosong")
-    if re.search(r",\d{3}(\D|$)|,.*\.", raw):
+    if re.search(r",\d{3}(\D|$)|,.*\.|\.\d{3}\.(?!\d{3}(\D|$))\d", raw):
         raise RupiahMeragukan(MERAGUKAN)
-    if "," in raw and "." in raw:            # 126.540,50
-        raw = raw.replace(".", "").replace(",", ".")
-    elif "," in raw:                          # 126540,5
-        raw = raw.replace(",", ".")
-    elif raw.count(".") > 1:                  # 1.265.400
-        raw = raw.replace(".", "")
-    elif raw.count(".") == 1:
-        head, _, frac = raw.partition(".")
-        kepala = head.lstrip("+-")
-        if len(frac) == 3 and 1 <= len(kepala) <= 3 and kepala.strip("0"):   # 126.540 → ribuan; 60000.125 = desimal
-            raw = head + frac
     try:
-        nilai = float(raw)
+        return baca_angka(raw, uang=True)
     except ValueError:
-        nilai = math.nan
-    if not math.isfinite(nilai):
-        raise ValueError(BUKAN_ANGKA)
-    return nilai
+        raise ValueError(BUKAN_ANGKA) from None
 
 
 def sniff_delimiter(first_line: str) -> str:

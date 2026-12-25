@@ -18,6 +18,7 @@ import ErrorNotice from "../../../components/ErrorNotice";
 import { apiErrorText } from "../../../utils/apiError";
 import { todayWib } from "../../../utils/formatters";
 import ProductSelect from "../../../components/ProductSelect";
+import { parseDecimal } from "../../../utils/decimalInput";
 
 export default function InternalContractWizardModal({
   entities = [], sellerEntityId = "", buyerEntityId = "",
@@ -39,14 +40,14 @@ export default function InternalContractWizardModal({
     .map((e) => ({ value: e.id, label: e.short_name || e.legal_name || e.name || e.id }));
 
   // UAT 24 Okt (audit UI tahap 2) — G1-30: PT lawan tanpa PT sendiri; tombol nonaktif sampai isian wajib lengkap.
-  const canSubmit = !!seller && !!buyer && seller !== buyer && !!productId && parseFloat(rate) > 0 && !!validFrom;
+  const canSubmit = !!seller && !!buyer && seller !== buyer && !!productId && parseDecimal(rate) > 0 && !!validFrom;
 
   const submit = async () => {
     setErr("");
     if (!seller || !buyer) { setErr("PT penjual & pembeli wajib dipilih."); return; }
     if (seller === buyer) { setErr("PT penjual & pembeli harus berbeda."); return; }
     if (!productId) { setErr("Produk wajib dipilih."); return; }
-    const rateNum = parseFloat(rate);
+    const rateNum = parseDecimal(rate);
     if (!rateNum || rateNum <= 0) { setErr("Harga per unit harus > 0."); return; }
     setBusy(true);
     try {

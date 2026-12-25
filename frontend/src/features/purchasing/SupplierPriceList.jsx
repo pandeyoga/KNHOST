@@ -16,6 +16,7 @@ import { adaNilai, angkaKirim } from "../../utils/isianTertutup";
 import { BELUM_BERUBAH } from "../../utils/simpanUsang";
 import useSimpanUsang from "../../hooks/useSimpanUsang";
 import { Angka, Isian, Samping } from "./daftarBagian";
+import { parseDecimal, teksBaku } from "../../utils/decimalInput";
 
 /**
  * SupplierPriceList (Depth #3) — daftar harga beli per pemasok dan barang; dipakai mengisi harga PO/PR otomatis.
@@ -25,14 +26,14 @@ const EMPTY = {
   valid_from: "", valid_until: "", notes: "",
 };
 const isiDari = (en) => ({
-  product_id: en.product_id, price: String(en.price ?? ""), unit: en.unit || "",
-  min_qty: String(en.min_qty ?? "0"), lead_time_days: String(en.lead_time_days ?? "0"),
+  product_id: en.product_id, price: teksBaku(en.price ?? ""), unit: en.unit || "",
+  min_qty: teksBaku(en.min_qty ?? "0"), lead_time_days: String(en.lead_time_days ?? "0"),
   valid_from: (en.valid_from || "").slice(0, 10), valid_until: (en.valid_until || "").slice(0, 10),
   notes: en.notes || "",
 });
 const badan = (f) => ({
   price: angkaKirim(f.price), unit: f.unit || "meter",
-  min_qty: parseFloat(f.min_qty) || 0, lead_time_days: parseInt(f.lead_time_days, 10) || 0,
+  min_qty: parseDecimal(f.min_qty) || 0, lead_time_days: parseInt(f.lead_time_days, 10) || 0,
   valid_from: f.valid_from, valid_until: f.valid_until, notes: f.notes,
 });
 const masa = (en) => (en.valid_from && en.valid_until ? `${formatDate(en.valid_from)} sampai ${formatDate(en.valid_until)}`
@@ -51,7 +52,7 @@ export default function SupplierPriceList({ supplierId, canManage }) {
   const [formErr, setFormErr] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const usang = useSimpanUsang(ubahan, { isiDari, badan, terapkan: (p) => setForm((f) => ({ ...f, ...p })) });   // P1-C
+  const usang = useSimpanUsang(ubahan, { isiDari, badan, kunci: showForm && (editId || "baru"), terapkan: (p) => setForm((f) => ({ ...f, ...p })) });   // P1-C
 
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [supplierId, showInactive]);
 

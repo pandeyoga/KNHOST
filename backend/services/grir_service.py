@@ -147,6 +147,7 @@ MKO_STATUS_LABEL = {"draft": "draf", "in_process": "diproses", "partially_receiv
                     "completed": "selesai", "cancelled": "dibatalkan"}
 #: Petunjuk tindakan baris SPK makloon (sisa GR/IR jasa diselesaikan dengan mencocokkan faktur mitra, bukan kliring).
 MKO_HINT = "Cocokkan faktur di rincian SPK"
+RPR_HINT = "Cocokkan faktur di rincian perbaikannya"   # P1-A
 
 
 async def _makloon_rows(by_mko: Dict[str, Dict[str, Any]], today: str, link_of,
@@ -157,30 +158,36 @@ async def _makloon_rows(by_mko: Dict[str, Dict[str, Any]], today: str, link_of,
         return [], 0.0
     orders = {o["id"]: o async for o in db.makloon_orders.find(
         {"id": {"$in": sorted(by_mko)}}, {"_id": 0, "id": 1, "mko_number": 1, "status": 1, "steps.makloon_name": 1})}
+    perbaikan = {o["id"]: o async for o in db.repair_orders.find(   # P1-A — ongkos perbaikan di mitra yang menunggu faktur
+        {"id": {"$in": sorted(set(by_mko) - set(orders))}}, {"_id": 0, "id": 1, "number": 1, "status": 1, "status_label": 1, "partner_name": 1})}
     waiting: Dict[str, List[str]] = {}
-    async for b in db.vendor_bills.find({"makloon_order_id": {"$in": sorted(orders)}, "status": "awaiting_invoice"},
-                                        {"_id": 0, "makloon_order_id": 1, "bill_number": 1}).sort("bill_number", 1):
-        waiting.setdefault(b["makloon_order_id"], []).append(b.get("bill_number") or "")
+    async for b in db.vendor_bills.find({"$or": [{"makloon_order_id": {"$in": sorted(orders)}}, {"repair_order_id": {"$in": sorted(perbaikan)}}],
+                                         "status": "awaiting_invoice"},
+                                        {"_id": 0, "makloon_order_id": 1, "repair_order_id": 1, "bill_number": 1}).sort("bill_number", 1):
+        waiting.setdefault(b.get("makloon_order_id") or b["repair_order_id"], []).append(b.get("bill_number") or "")
     rows: List[Dict[str, Any]] = []
     unlinked = 0.0
     for mid, g in by_mko.items():
-        o = orders.get(mid)
+        rpr = perbaikan.get(mid)
+        o = orders.get(mid) or rpr
         if not o:
             unlinked += float(g["balance"] or 0)
             continue
-        partners = list(dict.fromkeys(s.get("makloon_name") for s in o.get("steps") or [] if s.get("makloon_name")))
+        partners = [rpr.get("partner_name") or ""] if rpr else list(dict.fromkeys(
+            s.get("makloon_name") for s in o.get("steps") or [] if s.get("makloon_name")))
         age = _age(g["last_receipt_at"] or g["last_activity_at"], today)
         rows.append({
-            "kind": "makloon", "doc_id": mid, "doc_number": o.get("mko_number") or mid,
+            "kind": "makloon", "doc_id": mid, "doc_number": o.get("mko_number") or o.get("number") or mid,
             "po_id": "", "po_number": "", "supplier_name": ", ".join(partners),
             "po_status": o.get("status") or "",
-            "po_status_label": "Makloon · " + MKO_STATUS_LABEL.get(o.get("status") or "", o.get("status") or "—"),
+            "po_status_label": f"Perbaikan · {(rpr.get('status_label') or '—').lower()}" if rpr else
+                               "Makloon · " + MKO_STATUS_LABEL.get(o.get("status") or "", o.get("status") or "—"),
             "received_value": g["received_value"], "billed_value": g["billed_value"],
             "returned_value": g["returned_value"], "cleared_value": g["cleared_value"], "balance": g["balance"],
             "last_receipt_at": g["last_receipt_at"], "age_days": age, "bucket": bucket_of(age, batas),
             "unposted_variance": 0.0, "open_bill_number": "", "awaiting_bills": waiting.get(mid, []),
-            "can_clear": False, "action_hint": MKO_HINT if waiting.get(mid) else "",
-            "link": link_of("makloon_order", o),
+            "can_clear": False, "action_hint": (RPR_HINT if rpr else MKO_HINT) if waiting.get(mid) else "",
+            "link": link_of("repair_order" if rpr else "makloon_order", o),
         })
     return rows, round(unlinked, 2)
 

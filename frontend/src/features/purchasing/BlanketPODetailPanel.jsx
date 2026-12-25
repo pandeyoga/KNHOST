@@ -4,7 +4,7 @@ import axios, { API } from "../../services/apiClient";
 import { askReason } from "../../services/confirmService";
 import { can } from "../../config/roles";
 import { apiErrorText } from "../../utils/apiError";
-import { diffMoney, formatCurrency, formatDate, formatQty } from "../../utils/formatters";
+import { diffMoney, formatCurrency, formatDate, formatQty, formatDecimal } from "../../utils/formatters";
 import Button from "../../components/Button";
 import DetailPopup from "../../components/DetailPopup";
 import ErrorNotice from "../../components/ErrorNotice";
@@ -86,7 +86,7 @@ export default function BlanketPODetailPanel({ blanketId, currentUser, onClose, 
             ["Berlaku", po.valid_from || po.valid_until ? `${po.valid_from ? `${formatDate(po.valid_from)} ` : ""}sampai ${po.valid_until ? formatDate(po.valid_until) : "tanpa batas"}` : "Tanpa batas waktu"],
             ["Gudang", [po.warehouse_name, po.warehouse_city].filter(Boolean).join(", ")],
             ["Kontak pemasok", po.supplier_contact],
-            ["Termin", t?.code ? [t.code, t.net_days && `${t.net_days} hari`, t.dp_percent && `uang muka ${t.dp_percent}%`].filter(Boolean).join(", ") : "Ikut termin pemasok", "blanket-terms-payment"],
+            ["Termin", t?.code ? [t.code, t.net_days && `${t.net_days} hari`, t.dp_percent && `uang muka ${formatDecimal(t.dp_percent)}%`].filter(Boolean).join(", ") : "Ikut termin pemasok", "blanket-terms-payment"],
             ["PPN", { non_ppn: "Tanpa PPN", ppn: "Kena PPN" }[po.tax_mode] || "Ikut pengaturan badan usaha", "blanket-terms-tax"],
             ["Harga", po.price_includes_ppn === true ? "Sudah termasuk PPN" : po.price_includes_ppn === false ? "Belum termasuk PPN" : "Ikut pengaturan badan usaha", "blanket-terms-incl"],
             po.notes && ["Catatan", po.notes],

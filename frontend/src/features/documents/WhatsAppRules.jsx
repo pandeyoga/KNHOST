@@ -17,7 +17,7 @@ import { Plus, Trash2, Zap } from "lucide-react";
 const EVENT_OPTIONS = [
   { value: "created", label: "Dibuat" },
   { value: "approved", label: "Disetujui" },
-  { value: "confirmed", label: "Dikonfirmasi" },
+  { value: "confirmed", label: "Terkonfirmasi" },
   { value: "issued", label: "Diterbitkan" },
   { value: "shipped", label: "Dikirim" },
   { value: "done", label: "Selesai" },

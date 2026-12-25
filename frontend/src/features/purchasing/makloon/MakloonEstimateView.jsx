@@ -19,6 +19,8 @@ import ResponsiveTable from "../../../components/ResponsiveTable";
 import DocLink from "../../documents/preview/DocLink";
 import { formatCurrency, formatDate, formatQty, isMasked } from "../../../utils/formatters";
 import { fetchEstimate, fetchEstimateFromMaterial } from "./makloonApi";
+import DecimalInput from "../../../components/DecimalInput";
+import { parseDecimal } from "../../../utils/decimalInput";
 
 const ARAH = [{ value: "jadi", label: "Dari artikel jadi" }, { value: "bahan", label: "Dari bahan (benang atau greige)" }];
 const rp = (v) => (v == null ? null : formatCurrency(v));
@@ -62,7 +64,7 @@ export default function MakloonEstimateView({ currentUser, selectedEntity }) {
     if (!p?.id) return;
     setLoading(true);
     try {
-      const q = String(qty).trim() === "" ? null : Number(String(qty).replace(",", "."));
+      const q = String(qty).trim() === "" ? null : parseDecimal(qty);
       setData(arah === "jadi" ? await fetchEstimate(p.id) : await fetchEstimateFromMaterial(p.id, q));
       setError("");
     } catch (e) {
@@ -95,7 +97,7 @@ export default function MakloonEstimateView({ currentUser, selectedEntity }) {
           </div>
           {arah === "bahan" && (
             <label className="block"><span className="field-label">Jumlah bahan (kosong = pakai stok)</span>
-              <input className="field w-full" inputMode="decimal" data-testid="estimate-qty" value={qty} onChange={(e) => setQty(e.target.value)} onBlur={() => hitung()} />
+              <DecimalInput className="field w-full" data-testid="estimate-qty" value={qty} onChange={setQty} onBlur={() => hitung()} />
             </label>
           )}
           {semuaPt && <p className="text-fs-13 text-kn-text-2">Pilih satu PT di bilah atas. Perkiraan dihitung per PT.</p>}

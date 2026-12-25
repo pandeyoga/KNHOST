@@ -9,12 +9,13 @@
  * SINGKAT-nya (izin `supplier.update`): satu kode bersama untuk semua salinan PT mitra itu — server mengisi semua
  * salinannya. Identitas lain (nama, NPWP, alamat, status) tetap dari Pengaturan › Perusahaan (PT) › Profil PT.
  */
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Lock } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import apiErrorText from "../../utils/apiError";
 import { BELUM_BERUBAH } from "../../utils/simpanUsang";
 import useSimpanUsang from "../../hooks/useSimpanUsang";
+import { useSaatBuka } from "../../hooks/useSaatBuka";
 import FormModal from "../../components/FormModal";
 import { isGroupEntityPartner } from "../../components/GroupEntityBadge";
 import KNSelect from "../../components/KNSelect";
@@ -75,13 +76,12 @@ export default function SupplierFormModal({ open, target = null, selectedEntity,
   const kunciKode = target ? alasanKunci(target.kode_singkat_kunci) : "";    // "" = boleh diubah
 
   // P1-C — hanya isian yang diubah yang dikirim; isian yang sudah diganti orang lain sejak form dibuka ditolak server.
-  const usang = useSimpanUsang(target, { isiDari, badan, terapkan: (p) => setForm((f) => ({ ...f, ...p })) });
+  const usang = useSimpanUsang(target, { isiDari, badan, kunci: open && (editId || "baru"), terapkan: (p) => setForm((f) => ({ ...f, ...p })) });
 
-  useEffect(() => {
-    if (!open) return;
+  useSaatBuka(open && (editId || "baru"), () => {
     setTried(false); setError("");
     setForm(target ? isiDari(target) : { ...EMPTY_FORM, entity_id: (selectedEntity && selectedEntity !== "all") ? selectedEntity : "" });
-  }, [open, target]); // eslint-disable-line react-hooks/exhaustive-deps
+  });
 
   async function simpanKodeGrup() {
     // KODE P-10 — baris pemasok grup: hanya kode singkat yang dikirim; server mengisi semua salinan PT mitra itu.

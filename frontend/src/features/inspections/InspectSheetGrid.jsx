@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { parseDecimal } from "../../utils/decimalInput";
+import { parseDecimal, tampilAngka, teksBaku } from "../../utils/decimalInput";
 import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
 import { Bagian } from "../purchasing/daftarBagian";
@@ -10,7 +10,8 @@ import { bacaCacat, tulisCacat, tulisKode, TANPA_KODE } from "./kodeCacat";
 import { catatanBaris, fotoTercatat, isiUtuh, kalimatTahanan } from "./isianHasil";
 import { apiText, getInspection, hasilLain, inspectLine, sudahTerlihat } from "./inspectionsApi";
 import KNSelect from "../../components/KNSelect";
-import useGrades, { GradeLoadNote } from "../../hooks/useGrades";   // FIX-8 (UI-49) — galat grade terlihat
+import useGrades, { GradeLoadNote } from "../../hooks/useGrades";
+import DecimalInput from "../../components/DecimalInput";   // FIX-8 (UI-49) — galat grade terlihat
 
 /**
  * Lembar Inspect — Trial 22 Okt 2026 (F5, permintaan pemilik): form QC 4-point MENYERUPAI kertas "DATA HASIL INSPECT".
@@ -25,7 +26,7 @@ import useGrades, { GradeLoadNote } from "../../hooks/useGrades";   // FIX-8 (UI
 const MIN_COLS = 8;            // kertas: 0-15 … 105-120
 /** Kotak melebar mengikuti isinya, supaya kode yang panjang terbaca utuh. */
 const lebarKotak = (isi) => ((isi || "").length > 4 ? { minWidth: `${Math.min(isi.length + 5, 30)}ch` } : undefined);
-const n2 = (v) => (v === "" || v == null || Number.isNaN(Number(v)) ? "" : String(v));
+const n2 = (v) => (v === "" || v == null || Number.isNaN(Number(v)) ? "" : teksBaku(Number(v)));
 
 /** Isi satu kotak → cacatnya dan tulisan yang tidak terbaca. `dikenal` = kode yang boleh berbentuk apa pun (`kodeCacat.js`). */
 export const parseCell = (text, dikenal) => {
@@ -169,7 +170,7 @@ export default function InspectSheetGrid({ doc, meta, editable, onSaved }) {
     const head = Array.from({ length: cols }, (_, i) => `<th>${i * IV}-${(i + 1) * IV}</th>`).join("");
     const body = lines.map((ln) => {
       const r = rows[ln.id] || {}; const p = points(r);
-      return `<tr><td>${aman(ln.roll_no)}</td><td>${aman(r.yards)}</td><td>${r.widthInch ? `${aman(r.widthInch)}"` : ""}</td>${Array.from({ length: cols }, (_, i) => `<td>${aman(r.cells?.[i])}${letakPersis(r, i) ? `<br><small>${letakPersis(r, i)}</small>` : ""}</td>`).join("")}<td>${p}${catatanPoin(r) ? `<br><small>${catatanPoin(r)}</small>` : ""}</td><td>${stdrt(p, r.yards, r.widthInch) ?? ""}</td><td>${aman(r.grade)}</td><td>${aman(r.A)}</td><td>${aman(r.A1)}</td><td>${aman(r.B)}</td><td>${aman(r.repair)}</td><td>${aman(r.remark)}</td></tr>`;
+      return `<tr><td>${aman(ln.roll_no)}</td><td>${aman(tampilAngka(r.yards))}</td><td>${r.widthInch ? `${aman(tampilAngka(r.widthInch))}"` : ""}</td>${Array.from({ length: cols }, (_, i) => `<td>${aman(r.cells?.[i])}${letakPersis(r, i) ? `<br><small>${letakPersis(r, i)}</small>` : ""}</td>`).join("")}<td>${p}${catatanPoin(r) ? `<br><small>${catatanPoin(r)}</small>` : ""}</td><td>${stdrt(p, r.yards, r.widthInch) ?? ""}</td><td>${aman(r.grade)}</td><td>${aman(r.A)}</td><td>${aman(r.A1)}</td><td>${aman(r.B)}</td><td>${aman(r.repair)}</td><td>${aman(r.remark)}</td></tr>`;
     }).join("");
     const w = window.open("", "_blank");
     if (!w) return;
@@ -221,8 +222,8 @@ export default function InspectSheetGrid({ doc, meta, editable, onSaved }) {
               return (
                 <tr key={ln.id} data-testid={`ins-sheet-row-${ln.id}`} className={r.dirty ? "bg-kn-warning-soft" : ""}>
                   <td className={`${cell} whitespace-nowrap font-semibold`}>{ln.roll_no}{ikut(r) && <span className="block font-normal text-kn-text-2" data-testid={`ins-sheet-ikut-${ln.id}`}>{ikut(r)}</span>}</td>
-                  <td className={cell}><input className={inp} readOnly={ro} value={r.yards} onChange={(e) => upd(ln.id, { yards: e.target.value })} data-testid={`ins-sheet-yds-${ln.id}`} /></td>
-                  <td className={cell}><input className={inp} readOnly={ro} value={r.widthInch} onChange={(e) => upd(ln.id, { widthInch: e.target.value })} data-testid={`ins-sheet-width-${ln.id}`} /></td>
+                  <td className={cell}><DecimalInput className={inp} readOnly={ro} value={r.yards} onChange={(v) => upd(ln.id, { yards: v })} data-testid={`ins-sheet-yds-${ln.id}`} /></td>
+                  <td className={cell}><DecimalInput className={inp} readOnly={ro} value={r.widthInch} onChange={(v) => upd(ln.id, { widthInch: v })} data-testid={`ins-sheet-width-${ln.id}`} /></td>
                   {Array.from({ length: cols }, (_, i) => (
                     <td key={i} className={`${cell} ${bacaKotak(r, i).bad.length ? "bg-kn-danger-soft" : ""}`}>
                       <input className={inp} readOnly={ro} list="ins-defect-codes" value={r.cells?.[i] || ""} style={lebarKotak(r.cells?.[i])} data-testid={`ins-sheet-cell-${ln.id}-${i}`}

@@ -10,10 +10,12 @@ import ListToolbar from "../../components/ListToolbar";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import SearchInput from "../../components/SearchInput";
 import StatusBadge from "../../components/StatusBadge";
+import DecimalInput from "../../components/DecimalInput";
 import { apiErrorText } from "../../utils/apiError";
 import { notifySuccess } from "../../utils/feedback";
 import { formatDateTime, formatQty } from "../../utils/formatters";
-import ListLimitNote, { metaFromHeaders } from "../wms/ListLimitNote";   // FIX-7 (B3b LST-01)
+import ListLimitNote, { metaFromHeaders } from "../wms/ListLimitNote";
+import { parseDecimal } from "../../utils/decimalInput";   // FIX-7 (B3b LST-01)
 
 /**
  * Keputusan Eskalasi — tugas gudang (masuk dan keluar) yang jumlahnya tidak cocok dan menunggu keputusan: satu baris per
@@ -203,8 +205,8 @@ export default function ManagerEscalationDashboard() {
             )}
             <label className="block">
               <span className="mb-1 block text-fs-13 font-semibold">Jumlah baru ({selectedTask.unit}), kosongkan bila tidak berubah</span>
-              <input data-testid="esc-adjusted-qty" type="number" step="0.01" className="field w-full" value={resolveData.adjusted_qty || ""}
-                onChange={(e) => setResolveData({ ...resolveData, adjusted_qty: e.target.value ? parseFloat(e.target.value) : null })}
+              <DecimalInput data-testid="esc-adjusted-qty" className="field w-full" value={resolveData.adjusted_qty || ""}
+                onChange={(v) => setResolveData({ ...resolveData, adjusted_qty: v ? parseDecimal(v) : null })}
                 placeholder={`Sekarang ${formatQty(diminta(selectedTask))}`} />
             </label>
             <label className="block">

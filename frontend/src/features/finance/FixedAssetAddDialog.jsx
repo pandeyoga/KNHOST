@@ -11,12 +11,13 @@ import MoneyInput from "../../components/MoneyInput";
 import KNDatePicker from "@/components/KNDatePicker";
 import { useState } from "react";
 import { Plus } from "lucide-react";
-import { todayWib } from "../../utils/formatters";
+import { todayWib, formatDecimal } from "../../utils/formatters";
 import KNSelect from "../../components/KNSelect";
 import FormModal from "../../components/FormModal";
 import CashAccountField, { cashAccountBlocked, cashAccountBlockReason } from "../../components/CashAccountField";   // PK-23
 import { entityFullById } from "../../utils/entityLabel";
 import { MethodFields, normalizeCategories, SchedulePreviewLine, useSchedulePreview } from "./FixedAssetMethodParts";
+import { parseDecimal } from "../../utils/decimalInput";
 
 const FUNDING_FALLBACK = [
   { value: "kas", label: "Dibayar dari kas/bank", available: true, reason: "" },
@@ -53,8 +54,8 @@ export function AddAssetDialog({ meta, entities = [], selectedEntity, busy, erro
       declining_rate_pct: c.rate_pct || "", unit_label: c.unit_label || "" }));
   };
 
-  const biaya = parseFloat(form.acquisition_cost || 0) || 0;
-  const salvage = parseFloat(form.salvage_value || 0) || 0;
+  const biaya = parseDecimal(form.acquisition_cost || 0) || 0;
+  const salvage = parseDecimal(form.salvage_value || 0) || 0;
   const life = parseInt(form.useful_life_months || 0, 10) || 0;
   const salvageBad = form.salvage_value !== "" && biaya > 0 && salvage >= biaya;
   const isKas = form.funding_source === "kas";
@@ -178,7 +179,7 @@ export function AddAssetDialog({ meta, entities = [], selectedEntity, busy, erro
             <label className="grid gap-1">
               <span className="field-label">Nilai Residu (Rp)</span>
               <MoneyInput testId="asset-salvage-input" className="field" value={form.salvage_value}
-                placeholder={cat.salvage_pct ? `kosong = ${cat.salvage_pct}% dari harga perolehan` : "opsional"}
+                placeholder={cat.salvage_pct ? `kosong = ${formatDecimal(cat.salvage_pct)}% dari harga perolehan` : "opsional"}
                 invalid={salvageBad} hint={salvageBad ? "Residu harus lebih kecil dari harga perolehan" : undefined}
                 onChange={(v) => set("salvage_value", v)} />
             </label>

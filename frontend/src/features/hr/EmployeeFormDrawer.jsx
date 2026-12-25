@@ -2,7 +2,7 @@ import KNDatePicker from "@/components/KNDatePicker";
 import apiErrorText from "../../utils/apiError";
 import { BELUM_BERUBAH } from "../../utils/simpanUsang";
 import useSimpanUsang from "@/hooks/useSimpanUsang";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import LocationFields from "@/components/LocationFields";
 const LOC_KEYS = ["country", "country_code", "province", "province_code", "city", "city_code", "district", "district_code", "postal_code"];
 const pickLoc = (o = {}) => Object.fromEntries(LOC_KEYS.map((k) => [k, o[k] || ""]));
@@ -14,6 +14,8 @@ import FormModal from "../../components/FormModal";
 import FormSection from "../../components/FormSection";
 import { Switch } from "@/components/ui/switch";
 import { formatCurrency } from "../../utils/formatters";
+import { useSaatBuka } from "../../hooks/useSaatBuka";
+import { parseDecimal } from "../../utils/decimalInput";
 
 // Fase 3 · P6 (L-03/L-10) — dulu `Sheet` samping (kaki terbalik, satu dinding isian). Kini FormModal baku
 // (layar penuh 1 kolom di HP, Esc/latar aman) dengan 4 bagian bernomor. Isian & testid TIDAK berubah.
@@ -53,8 +55,8 @@ export const FIELD_RIWAYAT = ["base_salary", "allowances", "entity_id"];
 export function badanKaryawan(form, isEdit) {
   const payload = {
     ...form,
-    base_salary: parseFloat(form.base_salary) || 0,
-    allowances: (form.allowances || []).filter((a) => a.name).map((a) => ({ name: a.name, amount: parseFloat(a.amount) || 0 })),
+    base_salary: parseDecimal(form.base_salary) || 0,
+    allowances: (form.allowances || []).filter((a) => a.name).map((a) => ({ name: a.name, amount: parseDecimal(a.amount) || 0 })),
   };
   if (isEdit) FIELD_RIWAYAT.forEach((k) => { delete payload[k]; });
   return payload;
@@ -86,17 +88,16 @@ export function EmployeeFormDrawer({ open, onClose, onSaved, editEmployee, depar
   const petunjuk = (teks) => (tersembunyi ? "Tersembunyi. Isi hanya untuk mengganti" : teks);
   const empTypes = settings?.employment_types || ["tetap", "kontrak", "harian", "borongan"];
 
-  const usang = useSimpanUsang(editEmployee, { isiDari, badan: badanUbah, terapkan: (p) => setForm((f) => ({ ...f, ...p })) });   // P1-C
+  const usang = useSimpanUsang(editEmployee, { isiDari, badan: badanUbah, kunci: open && (editId || "baru"), terapkan: (p) => setForm((f) => ({ ...f, ...p })) });   // P1-C
 
-  useEffect(() => {
-    if (!open) return;
+  useSaatBuka(open && (editId || "baru"), () => {
     if (editEmployee) {
       setForm(isiDari(editEmployee));
     } else {
       setForm({ ...EMPTY, entity_id: defaultEntity && defaultEntity !== "all" ? defaultEntity : "" });
     }
     setError("");
-  }, [open, editEmployee]); // eslint-disable-line
+  });
 
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const deptPositions = positions.filter((p) => p.parent_id === form.department_id);
@@ -104,7 +105,7 @@ export function EmployeeFormDrawer({ open, onClose, onSaved, editEmployee, depar
   const addAllowance = () => set("allowances", [...(form.allowances || []), { name: "", amount: 0 }]);
   const updAllowance = (i, k, v) => {
     const a = [...form.allowances];
-    a[i] = { ...a[i], [k]: k === "amount" ? (parseFloat(v) || 0) : v };
+    a[i] = { ...a[i], [k]: k === "amount" ? (parseDecimal(v) || 0) : v };
     set("allowances", a);
   };
   const delAllowance = (i) => set("allowances", form.allowances.filter((_, idx) => idx !== i));
