@@ -11,7 +11,7 @@ Diukur pada salinan `audit_skala`: 35.740 barang, 40.030 pesanan, 62.583 surat j
 - Unduhan Faktur Keluaran hanya berisi faktur; Retur dan Faktur Masukan menjadi unduhan sendiri. Tugas gudang, permintaan beli, dan retur beli tidak lagi kehilangan nama atau satuan untuk barang di luar 2.000 pertama. Peringatan stok menipis memeriksa semua barang.
 - **Putaran 2.** Papan stok, stok tidak bergerak, margin, induk barang, dan Cocokkan Warna dicari dengan aturan katalog: kode dan nama seperti yang terlihat pembacanya. Kode barang menurut pemasok hanya untuk yang boleh melihat pemasok, juga di unduhan. Dokumen yang jurnalnya gagal atau bulannya terkunci tampil di Posting Gagal dan dicoba lagi tiap aplikasi menyala. Retur beli yang gagal membaca barang punya tombol Coba lagi; isiannya tidak hilang.
 - **Putaran 2, bagian B.** Meja Keuangan, Capaian Insentif, Profitabilitas, Laporan Mutasi, dan arus kas menampilkan isi pertamanya dulu; sisa piutang, estimasi, dan pemeriksaan buku menyusul dengan tulisan "sedang dihitung", bukan nol. Unduhan tetap lengkap. Papan stok untuk sales memuat barang yang sama dengan katalognya; admin, gudang, dan MD tidak berubah. **Simpan pesanan 15 barang ±3 kali lebih cepat**; aturan pembagian barangnya tidak berubah.
-- **Putaran 2, balasan tinjauan.** Semua kotak cari dan semua berkas (Excel, CSV, PDF, cetakan) memakai kode dan nama barang seperti terlihat pembacanya, lewat satu pintu masing-masing; unduhan baru ikut dengan sendirinya. Dijaga INV-CARI-01 dan INV-SAMAR-BERKAS-01 (sudah di `scripts/gate.sh`; baris `memory/INVARIANTS.md` diserahkan ke integrator). Unduhan yang berjalan bersamaan tidak lagi saling membuang salinan sementaranya.
+- **Putaran 2, balasan tinjauan.** Semua kotak cari dan semua berkas (Excel, CSV, PDF, cetakan) memakai kode dan nama barang seperti terlihat pembacanya, lewat satu pintu masing-masing; unduhan baru ikut dengan sendirinya. Dijaga INV-CARI-01 dan INV-SAMAR-BERKAS-01 (sudah di `scripts/gate.sh`; baris `memory/INVARIANTS.md` diserahkan ke integrator). PDF memakai pintu bersama `services/cetak_pdf.py` (G3-A); penyamarannya dipasang di sana. Unduhan yang berjalan bersamaan tidak lagi saling membuang salinan sementaranya.
 ## Angka sebelum dan sesudah
 Detik diambil di mesin yang dipakai bersama (beban 10–40 pada 4 inti), jadi yang dipegang adalah dokumen dibaca, ukuran jawaban, dan detik prosesor (cpu).
 
@@ -30,7 +30,7 @@ Detik diambil di mesin yang dipakai bersama (beban 10–40 pada 4 inti), jadi ya
 | B: Capaian per sales Kanda | 42,3 dtk, cpu 5,7, 135.371 dok | tabel 0,9 dtk, cpu 0,1; sisa piutang menyusul 10,8 dtk |
 | B: Profitabilitas Kanda setahun | awalnya proses mati; lalu 59,6 dtk, 6.223 KB | isi pertama 7,9 dtk (cpu 0,85), 134 KB; Sukacita 3,3 dtk |
 | B: Laporan Mutasi Kanda | 19,5 dtk, 10.539 KB | 1,6 dtk, 9 KB; pemeriksaan buku menyusul 7–8 dtk |
-| B: Simpan pesanan 1 / 5 / 15 barang, 2.000 pesanan menunggu | 3,6 / 7,1–8,5 / 14,6–16,1 dtk; 252 / 636 / 1.595 kueri | 2,2 / 3,0 / 4,3–5,3 dtk; 140 / 240 / 500 kueri; cpu 0,6–0,9 (beban 24) |
+| B: Simpan pesanan 1 / 5 / 15 barang, 2.000 pesanan menunggu | 3,6 / 7,1–8,5 / 14,6–16,1 dtk; 252 / 636 / 1.595 kueri | 2,2 / 2,2–4,0 / 3,8–5,3 dtk; 146 / 266 / 582 kueri; cpu 0,3–1,4 (beban 23, sesudah gabung G5-B putaran 5) |
 | B: Saldo di layar Stok Kanda | 2.719 KB | 840 KB |
 | B: Arus kas tanpa periode; kesehatan pengaturan | 9,7 dtk, cpu 1,26; 29,1 dtk, cpu 8,8 | 3,0 dtk, cpu 0,04; 6,0 dtk, cpu 1,9 (pertama kali) |
 | **Angka yang dulu salah** | | |
@@ -45,7 +45,7 @@ Saldo pelanggan: 150 pasangan toko dan PT sama persis. Pintu status + catatan ke
 - Putaran 1: uji server 338 lulus, 3 gagal (`test_GB_G1-I_harga_nol.py`, merah juga di cabang utama tanpa perubahan unit ini); uji layar 266 lulus. Sebelum gabungan terakhirnya 384 lulus (G5-B, G6-A, G7-T, insentif, unduhan, makloon).
 - Putaran 2, sesudah semua perubahan: uji server **2.036 lulus, 0 gagal** (jalur pesanan, kredit, pengaturan, lot dan kota, makloon, BS, transaksi terhenti, dan uji unit ini), ditambah 487 lulus untuk pencarian, unduhan, cetakan, dan mutasi; pada pohon gabungan 134 lulus lagi (uji unit ini, G5-B, lot, dan cetakan gudang). Uji layar 35 lulus (stok dan data seketika). Batas kueri simpan pesanan merah di kode sebelumnya, hijau sesudahnya.
 - Uji unduhan, cetakan, kotak cari layar, dan unduhan bersamaan: 13 dari 14 merah di kode sebelum perbaikan, semuanya hijau sesudahnya.
-- Uji acak pembagian barang G5-B sesudah percepatan simpan pesanan: 3 benih × 25 putaran aksi bersamaan, 0 temuan.
+- Uji acak pembagian barang G5-B sesudah percepatan simpan pesanan: 7 benih (139 putaran aksi bersamaan), 0 temuan; tiga benih terakhir sesudah gabung G5-B putaran 5. Pada barang dan beban yang sama, G5-B putaran 5 tidak menambah kueri simpan pesanan (selisih 0–1).
 - Penjaga: `verify_to_list_bound` 5 pelanggaran → 0, `verify_pintu_cari` dan `verify_samar_berkas` (baru) lulus, `verify_ui_standard` tanpa pelanggaran baru dari unit ini, `verify_qty_dual` 7 → 7.
 - Peramban, admin, komputer dan HP: Meja, Capaian, Profitabilitas, dan mutasi terbuka tanpa galat dan tanpa geser samping, diambil sebelum gabungan terakhir.
 ## Keputusan yang diambil
@@ -55,4 +55,5 @@ Saldo pelanggan: 150 pasangan toko dan PT sama persis. Pintu status + catatan ke
 ## Belum
 - Syarat "layar awal ≤ 3 detik" **belum terbukti** untuk Beranda Admin, Sales, Manajer, dan Menara Keuangan, dan nyala ulang < 30 detik hanya tercapai di mesin longgar. Di peramban pada beban 20–28 angka utama muncul 20,3 / 4,6 / 13,4 dtk (admin/sales/manajer); kerja prosesornya 0,5–2,6 dtk.
 - Bagian B yang belum ≤ 3 detik pada beban 20–33: isi pertama Profitabilitas Kanda setahun, kesehatan pengaturan yang pertama kali dibuka, dan simpan pesanan 15 barang. Cari teks di daftar pesanan 0,7–1,1 dtk pada beban 18, tetapi 6,9–12,5 dtk pada beban 31.
+- Membatalkan pesanan yang rollnya langsung dibagikan ke banyak Pending bisa lama: 5 barang dengan sampai 50 Pending terisi 12–30 detik, sama sebelum dan sesudah G5-B putaran 5. Pembagiannya berjalan sebelum layar menjawab.
 - Layar Stok tetap memuat paling banyak 2.000 baris saldo dan menandainya. Lembar pembersihan master tetap 20.000 baris dan harga lewat jalur lama 5.000 baris; keduanya ditandai.
