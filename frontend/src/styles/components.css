@@ -931,6 +931,8 @@ thead .col-sticky-end { background: #fff; z-index: 2; }
     height: 100dvh; max-height: 100dvh !important; border-radius: 0 !important; box-shadow: none !important;
     padding-top: calc(56px + env(safe-area-inset-top)) !important; overscroll-behavior: contain;
   }
+  /* Panel yang membawa tombol tutup sendiri (`showClose={false}`) tidak perlu ruang untuk × melayang. */
+  .kn-detail-framed:not(:has(> .kn-detail-close)) .kn-detail-frame { padding-top: calc(12px + env(safe-area-inset-top)) !important; }
   .kn-detail-close { width: 44px !important; height: 44px !important; top: calc(8px + env(safe-area-inset-top)) !important; right: 8px !important; }
 }
 /* Cek layar 14 Nov — sub-bagian form berlatar abu muda (sama dengan blok "Badan usaha tambahan"/"Lini produk" di form akun)

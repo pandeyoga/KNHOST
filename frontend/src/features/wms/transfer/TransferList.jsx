@@ -38,7 +38,7 @@ function Route({ t }) {
         <>
           <b>{t.source_entity_name || "PT belum diisi"}</b> <ArrowRight size={11} className="inline" aria-label="ke" /> <b>{t.dest_entity_name || "PT belum diisi"}</b>
           {(t.source_warehouse_name || t.dest_warehouse_name) && (
-            <span className="block text-fs-12 text-kn-text-2">{gudang(t.source_warehouse_name)} ke {gudang(t.dest_warehouse_name)}</span>
+            <span className="block truncate text-fs-12 text-kn-text-2">{gudang(t.source_warehouse_name)} ke {gudang(t.dest_warehouse_name)}</span>
           )}
         </>
       ) : (

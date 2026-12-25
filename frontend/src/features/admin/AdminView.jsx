@@ -361,7 +361,7 @@ export default function AdminView({
               <div data-testid={`admin-records-empty-${tab}`} className="px-3 py-8 text-center text-fs-12 text-kn-text-2">Belum ada {(tabLabel[tab] || tab).toLowerCase()} {scopeSuffix(scopeEntities, scopeEntityId)}.</div>
             )}
             {visibleRecords.map((row) => (
-              <div data-testid={`admin-record-${tab}-${row.id}`} key={row.id} role="button" tabIndex={0} className="rounded-md border border-kn-divider bg-kn-neutral-soft interactive-card flex flex-col gap-2 p-2.5 md:flex-row md:items-center md:justify-between" onClick={() => onShowDetail(tab === "products"
+              <div data-testid={`admin-record-${tab}-${row.id}`} key={row.id} role="button" tabIndex={0} className="flex cursor-pointer flex-col gap-2 border-b border-kn-row px-2.5 py-2.5 hover:bg-kn-neutral-soft md:flex-row md:items-center md:justify-between" onClick={() => onShowDetail(tab === "products"
                 ? {
                     title: row.name,
                     body: `${row.sku || "SKU —"}${row.category ? ` · ${row.category}` : ""}${row.variant ? ` · ${row.variant}` : ""}${row.description ? ` — ${row.description}` : ""}`,
@@ -379,7 +379,7 @@ export default function AdminView({
                 <div className="min-w-0">
                   <p data-testid={`admin-record-title-${row.id}`} className="text-fs-13 font-semibold truncate">{row.name || row.legal_name || row.code || row.email}</p>
                   <p data-testid={`admin-record-meta-${row.id}`} className="text-fs-12 text-kn-neutral truncate">
-                    {row.sku || row.code || row.role || row.short_name || row.city} • <span className={isInactive(row) ? "text-kn-text-2" : "text-kn-success-text"}>{statusLabel(row)}</span>{tab === "products" ? supplierCodesLabel(row) : ""}
+                    {row.sku || row.code || row.role || row.short_name || row.city}, <span className={isInactive(row) ? "text-kn-text-2" : "text-kn-success-text"}>{statusLabel(row)}</span>{tab === "products" ? supplierCodesLabel(row) : ""}
                   </p>
                   {tab === "products" && (
                     <div data-testid={`admin-product-domain-${row.id}`} className="mt-1 flex flex-wrap items-center gap-1">

@@ -300,7 +300,7 @@ describe("Pindah saldo uang muka pemasok — pratinjau, siapkan, setujui dengan 
     expect(tanya.message.replace(/\u00a0/g, " ")).toContain(`Uang muka pemasok ${rp(2700000)} di Sukacita (2 pemasok)`);
     expect(tanya.message).toContain("dari akun 1-1400 ke akun 1-1410");
     expect(posts("/uang-muka-pemasok/pindah/ent_ksc/siapkan")).toHaveLength(1);
-    expect(notifySuccess).toHaveBeenCalledWith(`Usulan ${USULAN.label} disiapkan — menunggu persetujuan orang lain.`);
+    expect(notifySuccess).toHaveBeenCalledWith(`Usulan ${USULAN.label} disiapkan, menunggu persetujuan orang lain.`);
     expect(gets(URL_PV)).toHaveLength(2);   // dimuat ulang sesudah disiapkan
   });
 

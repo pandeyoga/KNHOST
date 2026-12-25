@@ -99,7 +99,7 @@ export default function OperationsView({
           message={`Barang Masuk Manual dan Barang Keluar Manual belum bisa ditampilkan. ${adaptasi.errorText}`} />
       )}
 
-      <FilterChips value={activeTab} onChange={setWmsTab} testId="wms-tab" ariaLabel="Bagian operasi gudang"
+      <FilterChips className="mb-3" value={activeTab} onChange={setWmsTab} testId="wms-tab" ariaLabel="Bagian operasi gudang"
         options={visibleTabs.map((t) => ({ key: t.id, label: t.label, title: t.desc }))} />
 
       {/* STOK TAB — inventory balances per warehouse + rolls (Roll-as-SSOT) */}

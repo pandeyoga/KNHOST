@@ -1,5 +1,5 @@
 // KM-T5 — kartu "Capaian & Insentif Saya" dan pencabutan layar insentif lama (sisi layar tanpa peramban):
-//  · U13: kartu dengan data U2 — "Insentif Bulanan — Okt 2026", "Rp 2.000.000", "Dibayar bersama gaji November 2026";
+//  · U13: kartu dengan data U2 — "Insentif Bulanan, Okt 2026", "Rp 2.000.000", "Dibayar bersama gaji November 2026";
 //    tanpa kata "Komisi"; angka dasar dari potret; penyesuaian; dibayar; target 0; kosong; memuat; galat; komisi otomatis;
 //  · U14: CRM tanpa sub-tab Kinerja Sales / Skema (Arsip); hub Pengaturan › Penjualan dan SDM › Kinerja & Insentif tanpa
 //    `incentive-rates`; id lama = alias (sales tidak mendapat pintu ke Capaian);
@@ -121,7 +121,7 @@ test("U13 kartu: baris lembar disahkan, dibayar bersama gaji November, tanpa kat
   expect(mockGet).toHaveBeenCalledWith("/api/incentive/me", { params: { period: "2026-11" } });
   const t = txt(host);
   expect(txt(q(host, "my-incentive-title"))).toBe("Capaian & Insentif Saya, November 2026");
-  expect(t).toContain("Insentif Bulanan — Okt 2026");
+  expect(t).toContain("Insentif Bulanan, Okt 2026");
   expect(t).toContain("Rp 2.000.000");
   expect(t).toContain("Dibayar bersama gaji November 2026");
   expect(t).not.toMatch(/Komisi/);

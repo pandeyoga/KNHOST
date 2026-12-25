@@ -278,7 +278,7 @@ export default function BankAccountsView({ selectedEntity, currentUser }) {
       )}
 
       {selected && (
-        <DetailModal onClose={tutupRincian} label="Mutasi rekening bank" testId="bank-ledger-modal">
+        <DetailModal onClose={tutupRincian} label="Mutasi rekening bank" testId="bank-ledger-modal" framed showClose={false}>
           {/* UAT 24 Okt (audit UI tahap 2) — G1-04: kepala + tab + isi satu kartu. */}
           <LedgerPanel ledger={ledger} loading={ledgerLoading} akun={akun} caraBayar={pm} onClose={tutupRincian}
             onMatch={canMatch && canOpen("bank-reconciliation") ? () => bukaCocok({ bank_account_id: selected }) : null}

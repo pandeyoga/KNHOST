@@ -181,7 +181,7 @@ export function PrintJobDetail({ jobId, onClose, onChanged }) {
 export function PrintJobModal({ jobId, onClose, onChanged }) {
   if (!jobId) return null;
   return (
-    <DetailModal open onClose={onClose} size="xl" label="Rincian cetakan" testId="print-job-modal" showClose={false}>
+    <DetailModal open onClose={onClose} size="xl" label="Rincian cetakan" testId="print-job-modal" framed showClose={false}>
       <PrintJobDetail jobId={jobId} onClose={onClose} onChanged={onChanged} />
     </DetailModal>
   );

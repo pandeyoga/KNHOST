@@ -198,8 +198,9 @@ export default function ResponsiveTable({
                 {actions && <td className={aksiCls} onClick={(e) => e.stopPropagation()}>{actions(row)}</td>}
               </tr>
               );
-              return bawah
-                ? <Fragment key={keyOf(rowKey, row, i)}>{baris}<tr className="rt-below"><td colSpan={cols.length + (actions ? 1 : 0)}>{bawah}</td></tr></Fragment>
+              // `below` dipakai → bungkusnya tetap, supaya baris (dan fokus tombolnya) tidak dipasang ulang saat dibuka/ditutup.
+              return below
+                ? <Fragment key={keyOf(rowKey, row, i)}>{baris}{bawah && <tr className="rt-below"><td colSpan={cols.length + (actions ? 1 : 0)}>{bawah}</td></tr>}</Fragment>
                 : baris;
             })}
           </tbody>
