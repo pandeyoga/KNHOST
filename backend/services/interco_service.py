@@ -23,7 +23,7 @@ Keputusan pemilik (mengikat, 2026-07-30):
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime
 import datetime as _dt
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -36,6 +36,7 @@ from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + 
 from config_registry import default_of   # G2-D (05-A5-3) — cadangan = bawaan registry
 from services import config_resolver
 from services import gl_service
+from services.book_date import umur_hari
 from services import roll_cost_history as _cost_history
 from services.costing_service import wac_for_product
 
@@ -1212,23 +1213,11 @@ async def list_accounts(scope_entity_ids: List[str]) -> List[Dict[str, Any]]:
     # G2-D (05-A5-3) — "0 dibaca sistem sebagai 30 hari" (bantuan kunci) = bawaan registry, bukan angka sendiri.
     reminder_days = int(await _config("antar_entitas.settlement_reminder_days")
                         or default_of("antar_entitas.settlement_reminder_days"))
-    today = datetime.now(timezone.utc)
     for r in rows:
         # Umur = sejak AKTIVITAS NYATA terakhir (dokumen/settlement). `updated_at`
         # hanya cadangan untuk baris lama yang belum punya `last_activity_at`.
         upd = r.get("last_activity_at") or r.get("updated_at") or ""
-        aging = 0
-        if upd:
-            try:
-                raw = str(upd)
-                if len(raw) == 10:
-                    raw = f"{raw}T00:00:00+00:00"
-                dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
-                if dt.tzinfo is None:
-                    dt = dt.replace(tzinfo=timezone.utc)
-                aging = max(0, (today - dt).days)
-            except Exception:
-                aging = 0
+        aging = max(0, umur_hari(upd))   # G2-D — hari WIB, sama dengan pengingatnya
         r["aging_days"] = aging
         r["reminder_limit_days"] = reminder_days
         r["reminder_active"] = (r.get("outstanding", 0) > EPS and aging >= reminder_days)

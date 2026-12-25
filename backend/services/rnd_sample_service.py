@@ -39,6 +39,7 @@ from core_utils import (new_id, next_doc_number, now_iso, parse_decimal, safe_do
 from db import db
 from pagination import search_pattern
 from services import pintu_status
+from services.book_date import tanggal_buku
 from services import contract_service, doc_refs_service as refs, rnd_gate
 from services import master_registry as mreg        # FASE S — satu pembaca master jenis
 from services import rnd_spec_service as specs
@@ -218,7 +219,7 @@ def _plus_days(iso_date: str, days: int) -> str:
 
 def _is_overdue(due_date: str, done_at: str = "") -> bool:
     from datetime import date
-    from services.book_date import hari_ini, tanggal_buku
+    from services.book_date import hari_ini
     if not due_date:
         return False
     try:
@@ -1220,10 +1221,10 @@ async def finish_sample(sample_id: str, payload: Dict[str, Any],
         "$set": {"finished_at": at, "finished_by": actor, "finish_note": note,
                  "updated_at": now_iso()},
         "$push": {"timeline": timeline_entry(
-            "finished", f"Sampel fisik diterima ({_tgl_id(at)})", actor, note)}})
+            "finished", f"Sampel fisik diterima ({_tgl_id(tanggal_buku(at))})", actor, note)}})
     await _log_design(cur, actor, "proofing_finished" if _is_proofing_sample(cur) else "sample_finished",
-                      f"{cur.get('number')}: sampel fisik diterima ({_tgl_id(at)})" + (f" — {note}" if note else ""),
-                      sample_status=cur.get("status"), finished_at=str(at)[:10])
+                      f"{cur.get('number')}: sampel fisik diterima ({_tgl_id(tanggal_buku(at))})" + (f" — {note}" if note else ""),
+                      sample_status=cur.get("status"), finished_at=tanggal_buku(at))
     return await get_sample(sample_id)
 
 
