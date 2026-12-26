@@ -16,15 +16,17 @@ Penilaian pemilik: secara keseluruhan tampilan sudah seragam, dan itu baik.
 
 | No | Layar | Catatan pemilik | Terkait |
 |---|---|---|---|
-
 | U-3 | Kualitas › Antrean QC Kedatangan, komputer. Yang ditandai: kepala halaman (tombol menu, nama grup, judul, tanda tanya) | "terlalu besar jadi komposisinya kurang bagus" | Kepala halaman dipakai semua layar komputer |
 | U-4 | Menu samping komputer. Yang ditandai: batang gulir | "terlalu jadul" | Menu samping dipakai semua layar komputer; tabel dan jendela yang bergulir perlu ikut diperiksa |
 | U-5 | Kualitas › Antrean QC Kedatangan, komputer. Yang ditandai: baris cari, saringan, jumlah barang, dan tombol Unduh | "flat karena warna dengan background sama" | Contoh nyata U-2; baris ini dipakai semua layar daftar |
 | U-6 | Kualitas › Antrean QC Kedatangan, komputer. Yang ditandai: kepala tabel | "table seperti ini flat" | Contoh nyata U-2, satu sebab dengan U-5; tabel bersama dipakai semua layar daftar |
 | U-7 | Kualitas › Antrean QC Kedatangan, komputer. Yang ditandai: tampilan kosong di dalam tabel (ikon dan "Tidak ada barang yang menunggu diperiksa…") | "terlalu kecil dan seperti tidak ada section atau element yang membuat jadi seperti table karena flat saja semuanya" | Tampilan kosong dipakai semua layar daftar; satu sebab dengan U-6 |
-| U-8 | Meja MD › Antrean dan Meja Admin Sales › Pantau, komputer | "banyak meja yang kosong, adminsales isi namun kontenya tidak lengkap seperti yang diawal sebelum perubahan kenapa jadi seprti ini ?" | Pertanyaan; sebabnya sedang diperiksa terhadap versi lama |
+| U-8 | Meja MD › Antrean dan Meja Admin Sales › Pantau, komputer | "banyak meja yang kosong, adminsales isi namun kontenya tidak lengkap seperti yang diawal sebelum perubahan kenapa jadi seprti ini ?" | Pertanyaan; sudah diperiksa, lihat pengamatan U-8 |
 | U-9 | Meja Admin Sales › Pantau, komputer. Yang ditandai: kartu Pelacak SO aktif, kartu Keep & Pending, dan baris cari di dalamnya | "cards table dan header table semua tidak ada pembedanya seperti flat background dan latar sama semua putih" | Pola yang sama dengan U-2, U-5, U-6, sekarang juga untuk kartu |
 | U-10 | Pusat Persetujuan › Inbox Persetujuan, komputer. Yang ditandai: daftar jenis persetujuan di kiri dan tabel di kanan | "lihat section menjadi tidak jelas karena tidak ada border flat dan tidak ada perbedaan dengan latar jadi tiap elementnya seperti menyatu semua" | Pola yang sama dengan U-2, U-5, U-6, U-9; berlaku untuk layar dua panel |
+| U-11 | Tanya KN › Laporan, komputer. Yang ditandai: kotak pertanyaan di atas percakapan | "kotak kolom chat malah diatas" | Hanya Tanya KN |
+| U-12 | Daftar produk (Produk & Harga), komputer. Gambarnya hanya baris alat: cari, tiga saringan, Saringan lain, Tabel, Alat data master, Tambah produk | "ukuran dan jenisnya tidak seragam" | Baris alat dipakai semua layar daftar; menguatkan U-5 |
+| U-13 | Satuan & Konversi, komputer. Yang ditandai: kolom "Faktor ke satuan dasar" | "sebenarnya rata kiri atau rata kanan ?" | Aturan: teks rata kiri, angka murni rata kanan |
 
 Pengamatan pelaksana (bukan kata pemilik):
 - U-3: judul "Antrean QC Kedatangan" muncul dua kali, di kepala halaman dan di tab tepat di bawahnya, jadi teks terbesar di layar tidak menambah keterangan. Isi layarnya sendiri kosong, sehingga kepala halaman makin menonjol.
@@ -34,3 +36,10 @@ Pengamatan pelaksana (bukan kata pemilik):
 - U-7: ikonnya kecil, keterangan dan penjelasannya digabung dalam satu kalimat tebal, dan areanya hanya setinggi beberapa baris. Di bawahnya lebih dari separuh layar putih kosong tanpa batas, jadi tidak terlihat bahwa ini tabel yang belum berisi.
 - U-9: halaman, kartu, kepala kartu, baris cari, kepala tabel, dan isi tabel semuanya putih; pembatasnya hanya garis abu-abu tipis. Di layar yang sama ada dua gaya tabel kosong (teks abu-abu biasa di Pelacak SO, ikon dengan teks tebal di Keep & Pending).
 - U-10: daftar kiri dan tabel kanan tidak berbingkai dan tidak punya garis pemisah, padahal fungsinya berbeda (memilih jenis di kiri, bekerja di kanan).
+- U-11: di versi lama kotak pertanyaan berada di bawah percakapan seperti aplikasi obrolan pada umumnya; versi baru memindahkannya ke atas.
+- U-12: dalam satu baris ada lima bentuk: tiga saringan bersudut dan berhuruf berbeda-beda, dua tombol putih yang lebih pendek, satu pilihan "Tabel" yang tampak seperti saringan padahal mengganti bentuk tampilan, dan tombol biru yang lebih tinggi. Tombolnya juga turun ke baris kedua.
+- Sebab bersama U-2, U-5, U-6, U-9, U-10: versi lama memakai latar halaman berwarna dengan kartu putih di atasnya. Versi baru mengganti latar halaman menjadi putih (`.app-shell` di `frontend/src/styles/layout.css`, sejak `f85fc99e`), sedangkan kartu, tabel, dan panel tetap putih, sehingga pembedanya hilang di semua layar sekaligus.
+- U-8: versi lama dan baru dijalankan di atas salinan data uji yang sama. Isi antrean Meja MD, Gudang, dan Finance sama. Meja Admin Sales bertambah satu antrean (barang retur belum kembali), dan satu tagihan bersisa 50 sen tidak lagi ditagih. Yang berubah bentuknya: antrean kosong dulu digambar sebagai kartu besar masing-masing, sekarang dilebur menjadi satu baris nama (`DeskQueueGrid.jsx`). Belum dipastikan: mengapa di aplikasi pemilik Pelacak SO, Keep, dan Pending semuanya nol.
+- U-12: saringan daftar produk memakai gaya sendiri (`features/catalog/CatalogFilters.jsx`), tidak memakai `components/FilterSelect.jsx`. Layar lain yang serupa perlu didata.
+- U-13: isinya kalimat ("1 yard = 0,9144 meter"), bukan angka murni, jadi seharusnya rata kiri. Karena rata kanan, tulisannya menempel ke kolom Sumber. Kolom lain yang berisi kalimat tetapi rata kanan perlu didata.
+- Layar pemilik memakai pembesaran 125%, jadi pemeriksaan tampilan berikutnya memakai ukuran yang sama.
