@@ -71,3 +71,29 @@ Pengamatan pelaksana (bukan kata pemilik):
 - U-20, separuh kanan kosong: ini salah susun, bukan rancangan. Kartu Pelacak SO (`features/sales_admin/SoTrackerCard.jsx`, `self-start`) dibuat untuk susunan dua kolom di meja. Di Kotak Kerja kartu itu berdiri sendiri di dalam `.view-container` yang bersusun ke bawah, jadi lebarnya mengecil mengikuti isinya. Perbaikan: selebar layar bila berdiri sendiri.
 - U-20, bagian bawah kosong: tab ini hanya berisi satu tabel, dan tabelnya nol baris (pola U-7, U-8, U-14, U-15). Usulan: deretan tahap pesanan beserta jumlahnya di atas tabel (tetap tampil walau nol dan bisa diklik sebagai saringan), lalu tabel dengan keadaan kosong yang baku.
 - Pemeriksaan otomatis yang belum ada: kartu atau tabel utama yang lebarnya jauh di bawah lebar layar. Sapuan layar sebelumnya hanya mencari galat dan isi yang terpotong, jadi kasus ini lolos.
+
+## Pola dan rencana (26 Des 2026, menunggu pilihan pemilik)
+
+Pemilik meminta ringkasan pola dan rencana perbaikan. Belum ada kode tampilan yang diubah.
+
+| Pola | Catatan | Sebab | Perbaikan |
+|---|---|---|---|
+| P-1 Putih di atas putih | U-2, U-5, U-6, U-9, U-10 | Latar halaman dibuat putih saat penyeragaman (`styles/layout.css`, `f85fc99e`), sama dengan kartu dan tabel | Latar berwarna lembut; baris saringan, kepala tabel, dan isi tabel menjadi satu kartu; diatur di berkas gaya bersama |
+| P-2 Layar kehilangan bentuk saat kosong | U-7, U-8, U-14, U-15, U-20 | Bagian yang nol disembunyikan atau dikecilkan | Kerangka selalu tampil; satu tampilan kosong baku: ikon, sebab, langkah berikutnya |
+| P-3 Bagian yang belum memakai komponen bersama | U-4, U-12, U-13, U-18 | Gulir bawaan browser, baris alat produk sendiri, 15 berkas menggambar grafik masing-masing | Satu gulir tipis, satu baris alat, satu aturan rata kiri/kanan, satu perangkat grafik |
+| P-4 Susunan tidak mengikuti cara orang bekerja | U-3, U-11, U-16, U-17, U-19 | Tiap layar disusun sendiri tanpa membandingkan layar kembarannya | Kepala halaman satu baris; Tanya KN kotak tulis di bawah; kalender bulan + tahun; Hutang dan Piutang kembar; Pusat Export bertahap |
+
+U-1 ("monoton dan kurang modern") adalah akibat gabungan P-1 sampai P-4.
+
+Arah tampilan yang ditawarkan: A terang; B menu gelap (saran pelaksana); C warna per bagian.
+Contoh dibuat dengan gaya sisipan di atas layar asli dan data uji.
+
+Urutan kerja sesudah arah dipilih:
+1. Dasar bersama: latar, kartu, tabel, kepala halaman, gulir, kalender (U-2 sampai U-6, U-9, U-10, U-12, U-13, U-16).
+2. Tampilan kosong dan kerangka layar (U-7, U-8, U-14, U-15, U-20).
+3. Hutang dan Piutang kembar, Pusat Export, Tanya KN (U-11, U-17, U-19), sekaligus selisih "Lewat jatuh tempo" pada pesanan bertermin.
+4. Perangkat grafik dan layar analitik (U-18); contoh ditunjukkan dulu sebelum dipasang.
+
+Pemeriksa otomatis yang ikut dibuat: latar halaman tidak boleh sama dengan latar kartu; kartu atau tabel utama tidak boleh jauh lebih
+sempit dari layar; grafik hanya lewat perangkat bersama; tampilan kosong hanya lewat komponen baku. Sesudah tiap langkah semua layar
+komputer dan HP difoto ulang dan dibandingkan.
