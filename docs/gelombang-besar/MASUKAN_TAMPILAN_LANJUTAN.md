@@ -29,6 +29,7 @@ Penilaian pemilik: secara keseluruhan tampilan sudah seragam, dan itu baik.
 | U-13 | Satuan & Konversi, komputer. Yang ditandai: kolom "Faktor ke satuan dasar" | "sebenarnya rata kiri atau rata kanan ?" | Aturan: teks rata kiri, angka murni rata kanan |
 | U-14 | Produk & Harga › Koreksi Harga, komputer | "sangat kosong" | Pola yang sama dengan U-7, U-8 |
 | U-15 | R&D › Sample R&D › Papan, komputer | "papan jadi hilang" | Pola yang sama dengan U-7, U-8; papan Permintaan Desain berlaku sama |
+| U-16 | Buat sample, komputer. Yang ditandai: kalender isian tanggal | "harus bisa pilih tahun biar cepat" | Kalender bersama `components/KNDatePicker.jsx`, dipakai di 126 berkas layar |
 
 Pengamatan pelaksana (bukan kata pemilik):
 - U-3: judul "Antrean QC Kedatangan" muncul dua kali, di kepala halaman dan di tab tepat di bawahnya, jadi teks terbesar di layar tidak menambah keterangan. Isi layarnya sendiri kosong, sehingga kepala halaman makin menonjol.
@@ -48,3 +49,4 @@ Pengamatan pelaksana (bukan kata pemilik):
 - Sebab bersama U-7, U-8, U-14, U-15: bagian yang belum berisi disembunyikan, jadi layar tanpa data kehilangan bentuknya. Usulan: kerangka layar (kolom papan, langkah, kartu antrean) tetap tampil dalam ukuran ringkas walau isinya nol.
 - U-14: langkah 2 (pilih dokumen) dan langkah 3 (alasan, terapkan) baru muncul sesudah langkah 1 dihitung. Penjelasan cara kerja yang dulu ada di atas formulir juga sudah dihapus (`features/settings/config/ImpactPicker.jsx`).
 - U-15: kolom papan hanya digambar bila ada sedikitnya satu permintaan (`features/rnd/RndSamplesView.jsx`, `features/design/DesignRequestsView.jsx`). Versi lama juga begitu, tetapi pesan kosongnya masih berupa kartu berikon; sekarang tinggal satu baris teks abu-abu.
+- U-16: kalender hanya punya tombol bulan sebelumnya dan berikutnya, jadi pindah satu tahun perlu 12 kali klik. Usulan: judul "Oktober 2026" menjadi pilihan bulan dan pilihan tahun, dengan tombol panah tetap ada. Pustaka kalendernya sudah mendukung (`captionLayout`), dan rentang tahunnya mengikuti batas tanggal tiap isian.
