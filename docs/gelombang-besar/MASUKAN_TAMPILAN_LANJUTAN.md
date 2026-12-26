@@ -21,6 +21,7 @@ Penilaian pemilik: secara keseluruhan tampilan sudah seragam, dan itu baik.
 | U-4 | Menu samping komputer. Yang ditandai: batang gulir | "terlalu jadul" | Menu samping dipakai semua layar komputer; tabel dan jendela yang bergulir perlu ikut diperiksa |
 | U-5 | Kualitas › Antrean QC Kedatangan, komputer. Yang ditandai: baris cari, saringan, jumlah barang, dan tombol Unduh | "flat karena warna dengan background sama" | Contoh nyata U-2; baris ini dipakai semua layar daftar |
 | U-6 | Kualitas › Antrean QC Kedatangan, komputer. Yang ditandai: kepala tabel | "table seperti ini flat" | Contoh nyata U-2, satu sebab dengan U-5; tabel bersama dipakai semua layar daftar |
+| U-7 | Pesan tanpa gambar, dikirim sesudah U-6; dicatat untuk tabel yang sama sampai pemilik menyebut layar lain | "terlalu kecil dan seperti tidak ada section atau element yang membuat jadi seperti table karena flat saja semuanya" | Menguatkan U-6, ditambah ukuran yang terlalu kecil |
 
 Pengamatan pelaksana (bukan kata pemilik):
 - U-3: judul "Antrean QC Kedatangan" muncul dua kali, di kepala halaman dan di tab tepat di bawahnya, jadi teks terbesar di layar tidak menambah keterangan. Isi layarnya sendiri kosong, sehingga kepala halaman makin menonjol.
