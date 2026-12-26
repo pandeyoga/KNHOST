@@ -97,3 +97,37 @@ Urutan kerja sesudah arah dipilih:
 Pemeriksa otomatis yang ikut dibuat: latar halaman tidak boleh sama dengan latar kartu; kartu atau tabel utama tidak boleh jauh lebih
 sempit dari layar; grafik hanya lewat perangkat bersama; tampilan kosong hanya lewat komponen baku. Sesudah tiap langkah semua layar
 komputer dan HP difoto ulang dan dibandingkan.
+
+## Putaran 2: Arah A yang tidak datar (26 Des 2026, menunggu persetujuan pemilik)
+
+Pemilik condong ke Arah A (terang), tetapi contoh pertama ditolak karena masih datar, terutama kepala tabel dan kotak cari.
+Belum ada kode produk yang berubah. Contoh dibuat di salinan uji.
+
+**Ukuran di aplikasi sekarang (225 layar, lebar 1536):**
+* 184 dari 184 kepala tabel: latar `#FFFFFF`, huruf `#6B6B73` 12 px, sama dengan warna halaman.
+* 130 dari 194 baris alat campur: 75 campur tinggi (36 dan 28 px), 115 campur warna garis (`#8A8A8E` dan `#D1D1D6`).
+  Paling parah `md-products` dan `product-templates`: tinggi 28, 32, 34, 36 px dan empat ukuran huruf.
+* Di Piutang: kartu, tabel, kotak isian, dan tombol tanpa bayangan; `.rt` dan `.kn-toolbar` tanpa warna latar.
+* Kepala halaman dan tab memakan 115 px.
+* Garis kotak isian sudah setara sistem lain; yang membuat datar adalah latar halaman, kepala tabel, dan bayangan.
+
+**Aturan rancangan (berlaku bila disetujui):**
+
+| Bagian | Nilai |
+|---|---|
+| Halaman | `#E8EDF5` |
+| Kartu | putih, garis `#C9D3E1`, sudut 12 px, bayangan tipis; baris alat, tabel, dan nomor halaman satu kartu |
+| Baris alat dan kepala kartu | `#F2F5FA` |
+| Kepala tabel | `#DDE6F2`, huruf `#1F304D` 12,5 px tebal (kontras 10,5:1), garis bawah 2 px `#B4C2D8`, pemisah kolom pendek |
+| Kotak isian | 36 px, sudut 9 px, garis `#7C8AA3` (3,5:1), bayangan ke dalam |
+| Kotak cari | ikon biru dalam ubin, tanda tombol `/`, keadaan dipakai dan terisi berwarna biru |
+| Saringan | tulisan gelap tebal; yang sedang dipakai berlatar biru muda dengan tombol hapus |
+| Kepala halaman | satu baris 50 px, tab menempel di bawahnya, total 90 px |
+| Batang gulir | satu bentuk tipis |
+| Rata | tulisan kiri, angka yang dibandingkan kanan, judul kolom mengikuti isinya |
+| Kosong | rangka tabel, papan, antrean, dan langkah tetap tampil |
+
+**Keputusan yang masih milik pemilik:** kepala tabel biru muda (saran) atau biru tua; pilihan Tabel/Kartu di Produk pindah ke
+"Saringan lain"; susunan tab Hutang/Piutang.
+
+**Belum dikerjakan:** contoh layar HP untuk arah ini.
