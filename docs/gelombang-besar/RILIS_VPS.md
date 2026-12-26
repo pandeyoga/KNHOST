@@ -1,10 +1,16 @@
 # Langkah rilis di VPS
 
-**Rancangan. Belum boleh dijalankan** sampai pemilik mengizinkan versi baru masuk ke `main` dan latihan terakhir lulus.
+Pemilik mengizinkan versi baru masuk ke `main` pada 26 Des 2026, dan latihan terakhir lulus.
 Semua perintah dijalankan pemilik di VPS, satu per satu. Selama langkah 2 sampai 5, jangan ada yang memasukkan stok:
 kalau stok berubah di tengah jalan, perbandingannya tidak lagi berarti.
 
 ## 1. Cadangan dan catatan versi lama
+
+Kolom `Avail` harus sedikitnya 10G, karena server dibangun ulang di mesin yang sama.
+
+```bash
+df -h /
+```
 
 ```bash
 cd /opt/kainnusantara && bash deploy/backup.sh

@@ -3,7 +3,9 @@ FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 TZ=Asia/Jakarta
 
+# Pango dan huruf dipakai WeasyPrint (`services/pdf_engine.py`); tanpa ini tidak ada dokumen PDF yang bisa dibuat.
 RUN apt-get update && apt-get install -y --no-install-recommends curl build-essential libffi-dev tzdata \
+      libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core fonts-liberation \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app/backend

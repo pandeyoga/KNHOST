@@ -332,6 +332,7 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 25 Des — migrasi bentuk riwayat lot (`scripts/migrate_lot_status_history_keys.py`) selalu dilewati di VPS karena folder `scripts/` tidak ikut ke gambar. Dibiarkan: penulis riwayat di versi lama sudah memakai bentuk baru.
 - 26 Des (pemeriksaan versi rilis, `6d47c484`) — server 10.755 lulus dan 4 merah yang sudah dibetulkan sesudah suite mulai; layar 4.399 lulus; uji mati di tengah, balapan, dan urutan acak 22 berkas lulus, satu uji lagi (Ganti Roll saat server membeku) macet karena alat ujinya: "server kedua" menunggu antrean di memori `pembagian._giliran` milik server yang beku. Alatnya dibetulkan (`_bekukan_jam` mengosongkannya), ujinya lulus; di VPS hanya ada satu proses, jadi aplikasinya tidak kena; 33 berkas uji yang memakai alat itu diulang di `71a1681b`: 499 lulus; 225 layar komputer dan 874 tampilan HP untuk 13 peran tanpa galat; perintah potret stok berhasil dari dalam gambar server.
 - 26 Des (gate statik) — merah yang tersisa bukan uang, stok, atau akses: istilah campuran 96, pola tampilan memuat/kosong, enam salah alarm `verify_create_modal`, batas angka 5 (lama), ukuran berkas 2. Dikerjakan sesudah rilis.
+- 26 Des (rilis) — pemilik mengizinkan pustaka huruf PDF di `deploy/Dockerfile.backend` dan versi baru masuk ke `main`. Gambar server dibangun dari berkas itu, dinyalakan di atas salinan data versi lama: siap 14 detik, stok sama persis, masuk per peran jalan, 35 jenis dokumen tercetak utuh (dua lagi tidak punya contoh data).
 
 ## Temuan di luar unit
 
