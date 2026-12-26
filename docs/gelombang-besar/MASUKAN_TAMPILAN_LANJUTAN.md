@@ -17,3 +17,7 @@ Penilaian pemilik: secara keseluruhan tampilan sudah seragam, dan itu baik.
 | No | Layar | Catatan pemilik | Terkait |
 |---|---|---|---|
 
+| U-3 | Kualitas › Antrean QC Kedatangan, komputer. Yang ditandai: kepala halaman (tombol menu, nama grup, judul, tanda tanya) | "terlalu besar jadi komposisinya kurang bagus" | Kepala halaman dipakai semua layar komputer |
+
+Pengamatan pelaksana (bukan kata pemilik):
+- U-3: judul "Antrean QC Kedatangan" muncul dua kali, di kepala halaman dan di tab tepat di bawahnya, jadi teks terbesar di layar tidak menambah keterangan. Isi layarnya sendiri kosong, sehingga kepala halaman makin menonjol.
