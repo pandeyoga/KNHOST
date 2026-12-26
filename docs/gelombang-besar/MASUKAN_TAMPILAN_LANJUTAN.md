@@ -27,6 +27,8 @@ Penilaian pemilik: secara keseluruhan tampilan sudah seragam, dan itu baik.
 | U-11 | Tanya KN › Laporan, komputer. Yang ditandai: kotak pertanyaan di atas percakapan | "kotak kolom chat malah diatas" | Hanya Tanya KN |
 | U-12 | Daftar produk (Produk & Harga), komputer. Gambarnya hanya baris alat: cari, tiga saringan, Saringan lain, Tabel, Alat data master, Tambah produk | "ukuran dan jenisnya tidak seragam" | Baris alat dipakai semua layar daftar; menguatkan U-5 |
 | U-13 | Satuan & Konversi, komputer. Yang ditandai: kolom "Faktor ke satuan dasar" | "sebenarnya rata kiri atau rata kanan ?" | Aturan: teks rata kiri, angka murni rata kanan |
+| U-14 | Produk & Harga › Koreksi Harga, komputer | "sangat kosong" | Pola yang sama dengan U-7, U-8 |
+| U-15 | R&D › Sample R&D › Papan, komputer | "papan jadi hilang" | Pola yang sama dengan U-7, U-8; papan Permintaan Desain berlaku sama |
 
 Pengamatan pelaksana (bukan kata pemilik):
 - U-3: judul "Antrean QC Kedatangan" muncul dua kali, di kepala halaman dan di tab tepat di bawahnya, jadi teks terbesar di layar tidak menambah keterangan. Isi layarnya sendiri kosong, sehingga kepala halaman makin menonjol.
@@ -43,3 +45,6 @@ Pengamatan pelaksana (bukan kata pemilik):
 - U-12: saringan daftar produk memakai gaya sendiri (`features/catalog/CatalogFilters.jsx`), tidak memakai `components/FilterSelect.jsx`. Layar lain yang serupa perlu didata.
 - U-13: isinya kalimat ("1 yard = 0,9144 meter"), bukan angka murni, jadi seharusnya rata kiri. Karena rata kanan, tulisannya menempel ke kolom Sumber. Kolom lain yang berisi kalimat tetapi rata kanan perlu didata.
 - Layar pemilik memakai pembesaran 125%, jadi pemeriksaan tampilan berikutnya memakai ukuran yang sama.
+- Sebab bersama U-7, U-8, U-14, U-15: bagian yang belum berisi disembunyikan, jadi layar tanpa data kehilangan bentuknya. Usulan: kerangka layar (kolom papan, langkah, kartu antrean) tetap tampil dalam ukuran ringkas walau isinya nol.
+- U-14: langkah 2 (pilih dokumen) dan langkah 3 (alasan, terapkan) baru muncul sesudah langkah 1 dihitung. Penjelasan cara kerja yang dulu ada di atas formulir juga sudah dihapus (`features/settings/config/ImpactPicker.jsx`).
+- U-15: kolom papan hanya digambar bila ada sedikitnya satu permintaan (`features/rnd/RndSamplesView.jsx`, `features/design/DesignRequestsView.jsx`). Versi lama juga begitu, tetapi pesan kosongnya masih berupa kartu berikon; sekarang tinggal satu baris teks abu-abu.
