@@ -86,8 +86,10 @@ async def _tuakan(db):
 
 
 def _bekukan_jam():
-    """Pegangan yang sedang dipegang tidak berdetak selama 11 menit, dan tidak berdetak lagi selama uji ini menunggu."""
-    from services import pegangan
+    """Pegangan yang sedang dipegang tidak berdetak selama 11 menit, dan tidak berdetak lagi selama uji ini menunggu. Antrean di memori
+    (`pembagian._giliran`) milik proses yang beku; yang meneruskan adalah proses lain dengan memorinya sendiri."""
+    from services import pegangan, pembagian
+    pembagian._giliran.clear()
     for lk in list(pegangan._semua):
         for p in lk.isi:
             p.mono, p.jam, p.lahir = p.mono - 660, p.jam - 660, p.lahir - pegangan.DETAK_PALING_LAMA
