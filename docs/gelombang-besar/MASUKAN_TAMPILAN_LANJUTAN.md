@@ -19,7 +19,9 @@ Penilaian pemilik: secara keseluruhan tampilan sudah seragam, dan itu baik.
 
 | U-3 | Kualitas › Antrean QC Kedatangan, komputer. Yang ditandai: kepala halaman (tombol menu, nama grup, judul, tanda tanya) | "terlalu besar jadi komposisinya kurang bagus" | Kepala halaman dipakai semua layar komputer |
 | U-4 | Menu samping komputer. Yang ditandai: batang gulir | "terlalu jadul" | Menu samping dipakai semua layar komputer; tabel dan jendela yang bergulir perlu ikut diperiksa |
+| U-5 | Kualitas › Antrean QC Kedatangan, komputer. Yang ditandai: baris cari, saringan, jumlah barang, dan tombol Unduh | "flat karena warna dengan background sama" | Contoh nyata U-2; baris ini dipakai semua layar daftar |
 
 Pengamatan pelaksana (bukan kata pemilik):
 - U-3: judul "Antrean QC Kedatangan" muncul dua kali, di kepala halaman dan di tab tepat di bawahnya, jadi teks terbesar di layar tidak menambah keterangan. Isi layarnya sendiri kosong, sehingga kepala halaman makin menonjol.
 - U-4: yang tampil batang gulir bawaan Windows, tebal, berwarna abu-abu tua, lengkap dengan panah atas dan bawah, dan jalurnya memisahkan menu dari isi halaman.
+- U-5: halaman, baris cari, kepala tabel, dan isi tabel semuanya putih; pemisahnya hanya garis tipis. Kotak cari dan saringan juga lebih tinggi dan bergaris lebih gelap daripada tombol Unduh di baris yang sama.
