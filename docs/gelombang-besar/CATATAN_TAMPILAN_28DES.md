@@ -182,3 +182,9 @@ Kata pemilik: "apa maksudnya galeri uji ulang ?". Foto: `t34_uji_ulang.png`.
 * Uji Ulang memakai layar Sample R&D yang sama (`RndSamplesView` dengan tujuan `revalidation`), jadi tiga tampilannya ikut terbawa tanpa ditimbang gunanya.
 * Kesalahan isi: di Galeri, saringan tujuan bawaannya "Semua tujuan" (`galleryPurpose` = `all`), jadi Galeri di Uji Ulang menampilkan sample produk baru juga; isinya sama dengan Galeri di Sample R&D. Kalimat kosongnya pun memakai kalimat sample baru.
 * Usul: Uji Ulang cukup Daftar (barang, pemasok, alasan uji, hasil, keputusan); fotonya dilihat di rincian. Galeri hanya di Sample R&D.
+
+## T-35. Laporan R&D: tombol KPI Desainer salah tempat
+Kata pemilik: "di rnd kenapa ada KPI designer ?". Foto: `t35_kpi_desainer.png`.
+* Sebab: sisa susunan lama. Dulu desain bagian dari R&D dan laporan ini memuat tabel "Desainer Teratas". Desain lalu mendapat menu sendiri (Desainer, KPI Desainer); tabelnya dihapus dan diganti tombol pintas ke sana (`RndReportsView.jsx`), padahal cukup dihapus.
+* Usul: tombolnya dihapus. KPI Desainer tetap di menu Desainer. "Atur target hari" tetap, karena mengatur batas hari ronde R&D, tetapi masuk ke bilah tabelnya supaya tidak melayang.
+* Pola: tombol pintas di kepala halaman yang membawa ke menu lain (juga "Resep produksi sendiri", T-28). Semua tombol sejenis diperiksa dengan satu pertanyaan: apakah orang di layar ini memang butuh ke sana untuk menyelesaikan pekerjaannya.
