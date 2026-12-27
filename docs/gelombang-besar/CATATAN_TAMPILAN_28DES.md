@@ -54,3 +54,6 @@ Kata pemilik: "flat tidak rapih". Foto: `t15_informasi_produk.png`. Yang terliha
 ## T-16. Pustaka Warna, Riwayat labdip di atas rincian warna
 Kata pemilik: "ui ux yang buruk tidak rapih". Foto: `t16_popup_bertumpuk.png`. Yang terlihat: jendela kedua muncul di atas jendela pertama, lebih lebar dari yang di bawahnya, menutupi isi yang baru dibuka, dan isinya hanya satu kalimat "Belum pernah ada labdip"; keduanya menggelap dua kali. Seharusnya riwayatnya tampil di jendela yang sama (sebagai bagian), dan bila kosong cukup satu baris.
 Ditemukan bersamanya: banyak warna di pustaka memakai warna pengganti abu yang sama (#B8B2A7), sehingga Basil, Cappuccino, dan Asphal tampil abu seolah itu warna aslinya. Yang belum diisi harus terlihat "belum diisi".
+
+## T-17. Harga per Pelanggan
+Dikirim tanpa keterangan. Foto: `t17_harga_pelanggan.png`. Yang terlihat: layar kosong seluruhnya dengan perintah "Pilih pelanggan dulu" yang melayang di latar; batang alat hanya berisi satu kotak; kotak carinya beda gaya dari kotak cari lain (tanpa kotak biru di ikonnya); tab yang sedang ditunjuk tetikus ("Kategori") tampil hampir sama dengan tab yang aktif, jadi seperti dua tab aktif (juga terlihat di foto Pusat Persetujuan dan Produk & Varian). Dari sisi pemakaian: layar tidak memberi tahu pelanggan mana yang sudah punya harga khusus.
