@@ -37,7 +37,8 @@ export default function WarehouseDetail({ warehouse: w, site, owners, entityName
             <dd>{cekMuat ? (
               <KNSelect data-testid={`wh-lc-policy-${w.id}`} value={w.loading_check_policy || "optional"} aria-label="Cek muat sebelum kirim" onValueChange={cekMuat} className="field w-full"
                 options={[{ value: "optional", label: "Opsional" }, { value: "required", label: "Wajib sebelum kirim" }]} />
-            ) : (w.loading_check_policy === "required" ? "Wajib" : "Opsional")}</dd>
+            ) : (w.loading_check_policy === "required" ? "Wajib" : "Opsional")}
+              <span className="mt-1 block text-fs-12 text-kn-text-2">Berlaku untuk pesanan, bahan makloon, dan pindah gudang. Perbaikan dan retur ke pemasok belum memakai cek muat.</span></dd>
           </div>
         </dl>
         <section>

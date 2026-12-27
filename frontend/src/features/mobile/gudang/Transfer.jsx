@@ -95,8 +95,6 @@ function Rincian({ awal, user, onTutup }) {
   const t = useMuat(`/transfers/${awal.id}`, { topik: LIVE_TOPICS_WMS.transfers });
   const doc = t.data || awal;
   const isi = useMuat(`/transfers/${awal.id}/receipt`, { topik: LIVE_TOPICS_WMS.transfers });
-  const [dimuat, setDimuat] = useState([]);   // roll yang sudah dipindai saat memuat (sebelum dikirim)
-  const [hasilMuat, setHasilMuat] = useState(null);
   const [galat, setGalat] = useState("");
   const [sibuk, setSibuk] = useState("");
   const izin = (a) => can(user?.permissions, "transfer", a);
@@ -121,18 +119,27 @@ function Rincian({ awal, user, onTutup }) {
     setSibuk(kunci); setGalat("");
     try { const r = await fn(); segarkan(); return r ?? true; } catch (e) { setGalat(apiErrorText(e, "Belum berhasil. Coba lagi.")); return null; } finally { setSibuk(""); }
   };
-  const muatRoll = (kode) => {
-    const r = rolls.find((x) => samaKode(x.roll_no, kode) || samaKode(x.roll_id, kode));
-    if (!r) setHasilMuat({ jenis: "gagal", teks: `${kode} bukan bagian transfer ini`, rinci: "Turunkan dari truk." });
-    else if (dimuat.includes(r.roll_id)) setHasilMuat({ jenis: "ganda", teks: `${r.roll_no} sudah dimuat` });
-    else { setDimuat((x) => [...x, r.roll_id]); setHasilMuat({ jenis: "cocok", teks: `${r.roll_no} dimuat`, rinci: `${dimuat.length + 1} dari ${rolls.length} roll` }); }
-  };
+  // PP-03 — roll yang naik truk tersimpan di server begitu dipindai: dua petugas mengisi daftar yang sama, dan hanya roll itu yang berangkat.
+  const ada = new Set(rolls.map((r) => r.roll_id));
+  const dimuat = (doc.muat?.rolls || []).map((x) => x.roll_id).filter((x) => ada.has(x));
+  const jalurMuat = `/transfers/${awal.id}/muat`;
+  const naik = usePindai({
+    cocokAntre: (it) => (String(it.url).includes(jalurMuat) ? it.data?.tambah?.[0] : ""),
+    sudah: (kode) => { const r = rolls.find((x) => samaKode(x.roll_no, kode)); return r && dimuat.includes(r.roll_id) ? `${r.roll_no} sudah dimuat` : ""; },
+    kirim: (kode) => ({ url: `${API}${jalurMuat}`, data: { tambah: [kode], cara: "pindai" }, label: `Muat roll ${kode} ke ${doc.code}` }),
+    berhasil: (d) => {
+      segarkan();
+      const x = d.ditolak?.[0];
+      return x ? { jenis: x.ganda ? "ganda" : "gagal", teks: x.sebab } : { teks: `${d.ditambah?.[0] || "Roll"} dimuat`, rinci: `${d.roll_ids.length} dari ${d.total} roll` };
+    },
+  });
+  const turunkan = (r) => jalan(`turun-${r.roll_id}`, () => axios.post(`${API}${jalurMuat}`, { lepas: [r.roll_id] }));
   const kirim = async () => {
-    const sisa = rolls.length - dimuat.length;
-    if (sisa > 0 && !(await askConfirm({ title: `${sisa} roll belum dipindai`, message: `Semua ${rolls.length} roll tetap tercatat berangkat ke ${doc.dest_warehouse_name}.`, confirmLabel: "Tetap kirim" }))) return;
+    const sisa = rolls.filter((r) => !dimuat.includes(r.roll_id));
+    if (sisa.length && !(await askConfirm({ title: `Kirim ${dimuat.length} roll saja?`, message: `${sisa.length} roll belum dimuat: ${sisa.slice(0, 6).map((r) => r.roll_no).join(", ")}${sisa.length > 6 ? `, dan ${sisa.length - 6} lagi` : ""}. Roll itu tetap di ${doc.source_warehouse_name} dan tidak tertulis di surat jalannya.`, confirmLabel: `Kirim ${dimuat.length} roll` }))) return;
     const urut = ["picking", "staging", "dispatched"];
-    const ok = await jalan("kirim", async () => { for (const s of urut.slice(urut.indexOf(doc.status) + 1)) await axios.post(`${API}/transfers/${doc.id}/status`, { status: s, updated_by: user?.name || "" }); });
-    if (ok) notifySuccess("Transfer dikirim", `${rolls.length} roll menuju ${doc.dest_warehouse_name}.`);
+    const ok = await jalan("kirim", async () => { for (const s of urut.slice(urut.indexOf(doc.status) + 1)) await axios.post(`${API}/transfers/${doc.id}/status`, { status: s, updated_by: user?.name || "", ...(s === "dispatched" ? { roll_ids: dimuat, setuju_kurang: sisa.length > 0 } : {}) }); });
+    if (ok) notifySuccess("Transfer dikirim", `${dimuat.length} roll menuju ${doc.dest_warehouse_name}.`);
   };
   const tidakTiba = async (r) => {
     const reason = await askReason({ title: `${r.roll_no} tidak tiba?`, message: "Dicatat supaya gudang asal mencarinya.", reasonLabel: "Keterangan", confirmLabel: "Catat tidak tiba" });
@@ -141,11 +148,11 @@ function Rincian({ awal, user, onTutup }) {
   const nTiba = rolls.filter(tiba).length;
   const terima = tahap === "terima" && izin("update");
   const kirimSiap = tahap === "kirim" && izin("update");
-  const tanda = (r) => (tahap === "kirim" ? (dimuat.includes(r.roll_id) ? "sudah" : "belum") : tiba(r) ? "sudah" : pindai.belumTerkirim(r.roll_no) ? "antre" : "belum");
+  const tanda = (r) => (tahap === "kirim" ? (dimuat.includes(r.roll_id) ? "sudah" : naik.belumTerkirim(r.roll_no) ? "antre" : "belum") : tiba(r) ? "sudah" : pindai.belumTerkirim(r.roll_no) ? "antre" : "belum");
   return (
     <Subhalaman judul="Transfer" onTutup={onTutup} testId="hp-transfer-rincian">
       {terima && <KotakPindai testId="hp-transfer-terima" terus onKode={pindai.terima} sibuk={pindai.sibuk} hasil={pindai.hasil} />}
-      {kirimSiap && <KotakPindai testId="hp-transfer-muat" terus onKode={muatRoll} hasil={hasilMuat} />}
+      {kirimSiap && <KotakPindai testId="hp-transfer-muat" terus onKode={naik.terima} sibuk={naik.sibuk} hasil={naik.hasil} />}
       <div className="m-card space-y-3 p-3">
         <div className="flex items-center justify-between gap-2"><p className="kn-hp-title">{doc.code}</p><StatusBadge status={doc.status} domain="transfer" /></div>
         <Rinci isi={[["Dari", doc.source_warehouse_name], ["Ke", doc.dest_warehouse_name], ["Barang", (doc.items || []).map((i) => i.product_name).filter(Boolean).join(", ")], ["Catatan", doc.notes]]} />
@@ -161,6 +168,7 @@ function Rincian({ awal, user, onTutup }) {
               {s === "sudah" ? <CheckCircle2 size={22} className="shrink-0 text-kn-success-text" aria-hidden="true" /> : s === "antre" ? <CloudUpload size={22} className="shrink-0 text-kn-warning-text" aria-hidden="true" /> : <Circle size={22} className="shrink-0 text-kn-text-2" aria-hidden="true" />}
               <span className="min-w-0 flex-1"><span className="block kn-hp-info font-semibold">{r.roll_no}</span><span className="block kn-hp-support">{s === "antre" ? "belum terkirim dari HP ini" : r.product_name}</span></span>
               <span className="shrink-0 tabular-nums kn-hp-info">{formatQty(r.length)} {r.unit}</span>
+              {kirimSiap && s === "sudah" && <Button jenis="teks" className="btn-touch shrink-0 !px-2" sibuk={sibuk === `turun-${r.roll_id}`} onClick={() => turunkan(r)} testId={`hp-transfer-turun-${r.roll_no}`}>Turunkan</Button>}
               {terima && s === "belum" && <Button jenis="teks" className="btn-touch shrink-0 !px-2" onClick={() => tidakTiba(r)} testId={`hp-transfer-hilang-${r.roll_no}`}>Tidak tiba</Button>}
             </div>); })}
         </div>
@@ -173,7 +181,7 @@ function Rincian({ awal, user, onTutup }) {
       )}
       {tahap === "lain" && <p className="notice-bar" data-testid="hp-transfer-lain">{JALAN.includes(doc.status) ? `Sedang menuju ${doc.dest_warehouse_name}. Petugas di sana yang menerimanya.` : `Menunggu dikirim dari ${doc.source_warehouse_name}.`}</p>}
       {tahap === "setuju" && !izin("approve") && <p className="notice-bar">Menunggu disetujui Admin Gudang.</p>}
-      {kirimSiap && rolls.length > 0 && <TombolBawah testId="hp-transfer-kirim-bawah"><Button jenis="utama" className="btn-touch btn-primary-cta" icon={Truck} sibuk={sibuk === "kirim"} onClick={kirim} testId="hp-transfer-kirim">Kirim {rolls.length} roll</Button></TombolBawah>}
+      {kirimSiap && rolls.length > 0 && <TombolBawah testId="hp-transfer-kirim-bawah"><Button jenis="utama" className="btn-touch btn-primary-cta" icon={Truck} sibuk={sibuk === "kirim"} disabled={!dimuat.length} onClick={kirim} testId="hp-transfer-kirim">{dimuat.length ? `Kirim ${dimuat.length} roll` : "Pindai roll yang naik dulu"}</Button></TombolBawah>}
     </Subhalaman>
   );
 }

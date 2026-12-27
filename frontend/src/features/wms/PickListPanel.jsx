@@ -17,12 +17,14 @@ import { useLive, useLoadTurn } from "../../hooks/useLiveList";   // DS-T9 — d
 import { LIVE_TOPICS_WMS } from "./liveWmsTopics";
 import RollDitolak, { TandaDitolak, dariDaftar } from "./RollDitolak";   // G3-C
 import KabarQc from "./outbound/KabarQc";   // GQ-1
+import AksiRollAmbil from "./muat/AksiRollAmbil";   // PP-03 — batalkan pindaian, roll rusak
 
 // G3-A — `currentUser` diteruskan ke bar Surat Pengambilan Barang (tombol menurut izin).
 export default function PickListPanel({ task, onPick, currentUser }) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState(null);
   const [nonce, setNonce] = useState(0);
+  const [galat, setGalat] = useState("");
   // DS-T9 — `{quiet}` (sinyal seketika: ambil di handheld, alokasi SO, potong reservasi): daftar diganti tanpa kedip,
   // gagal diam tidak menghapus daftar yang tampil. Giliran muat membuang jawaban tugas sebelumnya / yang sudah basi.
   const loadTurn = useLoadTurn();
@@ -61,10 +63,15 @@ export default function PickListPanel({ task, onPick, currentUser }) {
       )}
       <KabarQc qc={data.qc} testId="outbound-pick-qc" />
       <div className="empty:hidden"><RollDitolak rolls={dariDaftar(rolls)} orderId={task.order_id} onBerubah={() => load({ quiet: true })} testId="outbound-pick-ditolak" /></div>
+      <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="outbound-pick-galat" />
       <ResponsiveTable testId="outbound-pick" rows={rolls} rowKey="id" rowTestId={(r) => `outbound-pick-roll-${r.roll_no}`} empty="Belum ada roll yang disisihkan di gudang ini."
-        actions={(r) => (r.ditolak && !r.ditolak.izin && !r.picked ? null
-          : r.picked ? <StatusBadge tone="success" icon="check">Sudah diambil</StatusBadge>
-            : <Button kecil testId={`outbound-pick-take-${r.roll_no}`} onClick={() => onPick?.(r.roll_no)}>Ambil</Button>)}
+        actions={(r) => (
+          <span className="inline-flex items-center gap-1.5">
+            {r.ditolak && !r.ditolak.izin && !r.picked ? null
+              : r.picked ? <StatusBadge tone="success" icon="check">Sudah diambil</StatusBadge>
+                : <Button kecil testId={`outbound-pick-take-${r.roll_no}`} onClick={() => onPick?.(r.roll_no)}>Ambil</Button>}
+            <AksiRollAmbil r={r} task={task} satuan={data.unit} onGalat={setGalat} onBerubah={() => load({ quiet: true })} testId="outbound-pick-aksi" />
+          </span>)}
         columns={[
           { key: "roll_no", header: "Roll", mobile: "title", render: (r) => <span className="inline-flex items-center gap-1.5"><b>{r.roll_no}</b><TandaDitolak ditolak={r.ditolak} testId={`outbound-pick-ditolak-${r.roll_no}`} />{!r.ditolak && <TandaQcRoll qc={r.qc} testId={`outbound-pick-qc-${r.roll_no}`} />}</span> },
           { key: "lot", header: "Lot", mobile: "subtitle", render: (r) => r.lot || "Belum diisi" },

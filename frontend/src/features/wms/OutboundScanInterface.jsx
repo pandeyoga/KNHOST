@@ -11,7 +11,6 @@ import ErrorNotice from "../../components/ErrorNotice";
 import FilterSelect from "../../components/FilterSelect";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import { apiErrorText } from "../../utils/apiError";
-import { parseDecimal } from "../../utils/decimalInput";
 import { notifySuccess } from "../../utils/feedback";
 import { askConfirm } from "../../services/confirmService";
 import FormModal from "../../components/FormModal";
@@ -19,6 +18,7 @@ import { formatDateShort, formatQty } from "../../utils/formatters";
 import { QcTugas } from "../../components/QcStatusBadge";
 import { Badge, HeldMark } from "./OutboundScanBadges";
 import PanelAmbilKirim from "./outbound/PanelAmbilKirim";
+import { lingkupMuat, namaTruk, panjangRoll } from "./muat/muatTruk";
 import { useLocationScope } from "./LocationScopeBadge";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 import HelpTip from "../../components/HelpTip";
@@ -105,7 +105,6 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
   // ia tertutup pop-up itu sendiri dan operator hanya melihat tombol yang "tidak jalan".
   const [escalateError, setEscalateError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [shipQty, setShipQty] = useState("");          // Sub-fase 1.8 — qty kirim parsial
   const [lastShipment, setLastShipment] = useState(null);
 
   useEffect(() => { fetchTasks(); }, [filterStatus, kerja.param]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -210,49 +209,8 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
     finally { setSubmitting(false); }
   };
 
-  const handleDispatch = async (partial = false) => {
-    if (!selectedTask) return;
-    const picked = Number(selectedTask.picked_qty || 0);
-    const shipped = Number(selectedTask.shipped_qty || 0);
-    const maxShip = Math.round((Math.min(picked, selectedTask.quantity) - shipped) * 100) / 100;
-    if (maxShip <= 0) {
-      setError("Belum ada barang yang sudah diambil. Catat pengambilannya dulu sebelum mengirim.");
-      return;
-    }
-    let qty = maxShip;
-    if (partial) {
-      qty = parseDecimal(shipQty);
-      if (!qty || qty <= 0 || qty > maxShip + 0.01) {
-        setError(`Jumlah kirim harus antara 1 dan ${formatQty(maxShip)} ${selectedTask.unit || ""}.`);
-        return;
-      }
-    }
-    const ok = await askConfirm({
-      title: `Kirim ${formatQty(qty)} ${selectedTask.unit || ""}?`,
-      message: `Surat jalan diterbitkan dan stok keluar dari ${selectedTask.warehouse_name || "gudang"}`
-        + `${qty < maxShip - 0.001 ? ". Sisanya bisa dikirim menyusul" : ""}.`,
-      confirmLabel: "Kirim sekarang",
-      testId: "outbound-dispatch-confirm",
-    });
-    if (!ok) return;
-    setSubmitting(true);
-    try {
-      const res = await axios.post(`${API}/outbound/tasks/${selectedTask.id}/dispatch`, null,
-        qty < maxShip - 0.001 ? { params: { ship_qty: qty } } : {});
-      const sj = res.data?.shipment?.shipment_no;
-      setShipQty("");
-      setLastShipment(res.data?.shipment || null);
-      await fetchTasks();
-      setSelectedTask((cur) => withEnrichment(cur, res.data?.task || null));
-      setError("");
-      notifySuccess("Barang terkirim", sj ? `Surat jalan ${sj}` : "Surat jalan sudah diterbitkan.");
-    } catch (e) { setError(apiErrorText(e, "Gagal mengirim barang.")); }
-    finally { setSubmitting(false); }
-  };
-
   // Trial 22 Okt (F1) — potong sample/catalogue dikerjakan di tab Cutting; paket sample baru tampil di sini setelah
   // hasil potong DITERIMA Admin Cutting (siap kirim). Dulu tugas potong bercampur dengan tugas ambil SO.
-  const readyToShip = (t) => Math.round((Math.min(Number(t.picked_qty || 0), Number(t.quantity || 0)) - Number(t.shipped_qty || 0)) * 100) / 100 > 0;
   const visibleTasks = useMemo(() => {
     const term = q.toLowerCase().trim();
     return (tasks || []).filter((t) => {
@@ -266,22 +224,20 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
     });
   }, [tasks, q, kind, whFilter]);
   const warehousesInList = useMemo(() => warehouseOptions(tasks, whFilter), [tasks, whFilter]);
-  // Trial 22 Okt (A2) — semua tugas kiriman ini di gudang ini yang siap kirim → SATU Surat Jalan.
-  // G1-E (SJ-2, keputusan O13-1) — itulah SATU MUATAN: semua barang yang dipindai untuk truk ini → satu nomor SJ.
-  const siblingsReady = selectedTask ? (tasks || []).filter((t) => t.order_id === selectedTask.order_id
-    && t.warehouse_id === selectedTask.warehouse_id && kirimanTugas(t) === kirimanTugas(selectedTask) && !["dispatched", "cancelled", "escalated"].includes(t.status) && readyToShip(t)) : [];
-  const handleDispatchBatch = async () => {
+  // PP-03 — nama barang satu kiriman di gudang ini, untuk daftar jatah truknya.
+  const namaBarang = Object.fromEntries((selectedTask ? (tasks || []).filter((t) => t.order_id === selectedTask.order_id) : []).map((t) => [t.product_id, t.product_name || t.sku]));
+  // G1-E (SJ-2) dan PP-03 (A08) — satu truk, satu surat jalan: yang dikirim roll yang tampil di layar ini, semuanya atau tidak sama sekali.
+  const handleDispatchBatch = async ({ rolls, truk, perjalanan_id }) => {
     const ok = await askConfirm({
-      title: `Kirim satu muatan ${selectedTask.order_number}?`,
-      message: `${siblingsReady.length} barang yang sudah dipindai di ${selectedTask.warehouse_name || "gudang ini"} naik satu kendaraan`
-        + " dengan satu nomor surat jalan. Daftar rollnya menjadi lampiran.",
+      title: `Kirim ${rolls.length} roll ${selectedTask.order_number}?`,
+      message: `${panjangRoll(rolls)} keluar dari ${selectedTask.warehouse_name || "gudang ini"}${truk ? ` dengan truk ${namaTruk(truk)}` : ""}, satu nomor surat jalan. Isinya hanya roll yang tampil di layar ini.`,
       confirmLabel: "Kirim sekarang", testId: "outbound-dispatch-batch-confirm",
     });
     if (!ok) return;
     setSubmitting(true);
     try {
-      const { data } = await axios.post(`${API}/outbound/so/${selectedTask.order_id}/dispatch-batch`, null, { params: {
-        warehouse_id: selectedTask.warehouse_id, ...(kirimanTugas(selectedTask) ? { rencana_id: kirimanTugas(selectedTask) } : {}) } });
+      const { data } = await axios.post(`${API}/outbound/so/${selectedTask.order_id}/dispatch-batch`, { roll_ids: rolls.map((r) => r.id) },
+        { params: lingkupMuat(selectedTask.warehouse_id, kirimanTugas(selectedTask), perjalanan_id) });
       setLastShipment((data.shipments || [])[0] || null);
       await fetchTasks();
       setError("");
@@ -409,10 +365,9 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
           subtitle={[selectedTask.customer_name, selectedTask.warehouse_name].filter(Boolean).join(" · ")}>
           <div data-testid="outbound-task-panel" className="grid gap-4 text-fs-14">
             {pesan}
-            <PanelAmbilKirim task={selectedTask} user={user} locScope={locScope} submitting={submitting} siblingsReady={siblingsReady} lastShipment={lastShipment}
+            <PanelAmbilKirim key={selectedTask.id} task={selectedTask} user={user} locScope={locScope} submitting={submitting} namaBarang={namaBarang} lastShipment={lastShipment}
               scan={{ code: rollCode, setCode: setRollCode, info: rollInfo, resolve: resolveRoll, camera: cameraActive, startCamera, stopCamera }}
-              shipQty={shipQty} setShipQty={setShipQty}
-              onReload={fetchTasks} onPick={handleScanPick} onDispatch={handleDispatch} onDispatchBatch={handleDispatchBatch} onRelease={handleRelease}
+              onReload={fetchTasks} onPick={handleScanPick} onDispatchBatch={handleDispatchBatch} onRelease={handleRelease}
               onEscalate={() => { stopCamera(); setEscalateError(""); setShowEscalateModal(true); }}
               onSampleCut={(t) => { setTasks((prev) => prev.map((x) => (x.id === t.id ? withEnrichment(x, t) : x))); setSelectedTask((cur) => withEnrichment(cur, t)); loadTurn.dropQuiet(); }}
               onGate={(g) => { setTasks((prev) => prev.map((x) => (x.order_id === selectedTask.order_id ? { ...x, payment_hold: g } : x))); setSelectedTask((t) => ({ ...t, payment_hold: g })); loadTurn.dropQuiet(); }} />

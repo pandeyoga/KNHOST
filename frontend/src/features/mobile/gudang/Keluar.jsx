@@ -9,16 +9,20 @@ import { formatDateTime, formatQty } from "../../../utils/formatters";
 import { QcTugas } from "../../../components/QcStatusBadge";
 import { HeldMark } from "../../wms/OutboundScanBadges";
 import { KeteranganKerja, kirimanTugas, useSaringanKerja } from "../../wms/SaringanKerja";
+import { namaTruk, trukTugas } from "../../wms/muat/muatTruk";
 import { LIVE_TOPICS_MOBILE_TASKS, LIVE_TOPICS_WMS } from "../../wms/liveWmsTopics";
 import { ChipSaring, KartuKerja, Keadaan, Kemajuan, cocokCari, useMuat } from "./bagian";
 import { LipatSaringan } from "./Masuk";
 import Ambil from "./Ambil";
+import { jumlahMuat } from "./jumlahMuat";
 import Muat from "./Muat";
 import { PotongRoll, PotongSample } from "./Potong";
 
 const angka = (v) => Number(v) || 0;
 export const sisaAmbil = (t) => angka(t.quantity) - angka(t.picked_qty);
 export const siapMuat = (t) => t.status !== "escalated" && angka(t.picked_qty) - angka(t.shipped_qty) > 0.001;
+/** Contoh yang sudah dipotong tetapi belum diserahkan ke Admin Cutting: belum boleh berangkat (PG-947). */
+const belumSerah = (t) => t.task_subtype === "sample_cut" && Boolean(t.roll_id) && !t.cutting_handoff?.received_at;
 const urutKirim = (a, b) => (b.terlambat ? 1 : 0) - (a.terlambat ? 1 : 0) || String(a.tanggal_kirim || "9").localeCompare(String(b.tanggal_kirim || "9"));
 
 /** Barang yang baru sebagian diambil: siapa yang terakhir mengambil, supaya tidak dikerjakan dua orang. */
@@ -27,15 +31,19 @@ export const pengambilTerakhir = (t) => {
   return x ? `Terakhir diambil ${x.actor}, ${formatDateTime(x.timestamp)}` : "";
 };
 
-const kunciMuatan = (t) => `${t.order_id}|${t.warehouse_id}|${kirimanTugas(t)}`;
+const kunciMuatan = (t, truk) => [t.order_id, t.warehouse_id, kirimanTugas(t), truk?.perjalanan_id || ""].join("|");
 
-/** Tugas yang sudah diambil dikelompokkan per muatan: satu kiriman di satu gudang = satu surat jalan. */
+/** Tugas yang sudah diambil dikelompokkan per truk (PP-03): satu kiriman di satu gudang di satu truk = satu surat jalan. Barang yang
+ * dibagi ke tiga truk tampil di ketiganya; yang belum masuk perjalanan berdiri sendiri. */
 export function muatanDari(tugas) {
   const m = new Map();
   tugas.filter(siapMuat).forEach((t) => {
-    const k = kunciMuatan(t);
-    if (!m.has(k)) m.set(k, { kunci: k, tugas: [] });
-    m.get(k).tugas.push(t);
+    const semua = trukTugas(t);
+    (semua.length ? semua : [null]).forEach((truk) => {
+      const k = kunciMuatan(t, truk);
+      if (!m.has(k)) m.set(k, { kunci: k, tugas: [], truk });
+      m.get(k).tugas.push(t);
+    });
   });
   return [...m.values()];
 }
@@ -79,7 +87,7 @@ export default function Keluar({ user, buka, muatan, selesaiMuatan }) {
   if (pilih?.jenis === "ambil") {
     const t = tugas.find((x) => x.id === pilih.isi.id) || pilih.isi;
     return <Ambil task={t} user={user} kodeAwal={pilih.kode} onTutup={tutup} onBerubah={segarkan} onPotong={() => { setQ(t.order_number || ""); setBagian("potong"); setPilih(null); }}
-      onMuat={() => setPilih({ jenis: "muat", kunci: kunciMuatan(t), isi: { tugas: [t] } })} />;
+      onMuat={() => { const truk = trukTugas(t)[0] || null; setPilih({ jenis: "muat", kunci: kunciMuatan(t, truk), isi: { tugas: [t], truk } }); }} />;
   }
   if (pilih?.jenis === "muat") {
     return <Muat muatan={muat.find((m) => m.kunci === pilih.kunci) || pilih.isi} user={user} buka={buka} onTutup={tutup} onBerubah={segarkan} />;
@@ -112,11 +120,11 @@ export default function Keluar({ user, buka, muatan, selesaiMuatan }) {
             </KartuKerja>
           ))}
           {aktif === "muat" && muatTampil.map((m) => { const t = m.tugas[0]; return (
-            <KartuKerja key={m.kunci} testId={`hp-muatan-${t.order_id}${t.kiriman_ke ? `-${t.kiriman_ke}` : ""}`} onBuka={() => setPilih({ jenis: "muat", kunci: m.kunci, isi: m })} pt={t.work_entity_id}
+            <KartuKerja key={m.kunci} testId={`hp-muatan-${t.order_id}${t.kiriman_ke ? `-${t.kiriman_ke}` : ""}${m.truk ? `-${m.truk.number}` : ""}`} onBuka={() => setPilih({ jenis: "muat", kunci: m.kunci, isi: m })} pt={t.work_entity_id}
               judul={t.customer_name || t.order_number || "Muatan"}
-              keterangan={[[t.order_number, t.warehouse_name].filter(Boolean).join(" · "), <KeteranganKerja key="k" task={t} arah="keluar" />, t.held_reason && <HeldMark key="h" task={t} />, t.qc && t.qc.status !== "passed" && <QcTugas key="q" task={t} />]}>
+              keterangan={[[t.order_number, t.warehouse_name].filter(Boolean).join(" · "), m.truk && `Truk ${namaTruk(m.truk)}`, m.tugas.some(belumSerah) && <span key="s" className="font-semibold text-kn-warning-text">Contohnya belum diterima Admin Cutting</span>, <KeteranganKerja key="k" task={m.truk ? { ...t, pengantar: "", kurir_rencana: "" } : t} arah="keluar" />, t.held_reason && <HeldMark key="h" task={t} />, t.qc && t.qc.status !== "passed" && <QcTugas key="q" task={t} />]}>
               {m.tugas.map((x) => <span key={x.id} className="flex justify-between gap-2 kn-hp-info"><span className="min-w-0 break-words">{x.product_name}</span>
-                <b className="shrink-0 tabular-nums">{formatQty(angka(x.picked_qty) - angka(x.shipped_qty))} {x.unit}</b></span>)}
+                <b className="shrink-0 tabular-nums">{formatQty(jumlahMuat(x, m.truk))} {x.unit}</b></span>)}
             </KartuKerja>); })}
           {aktif === "potong" && potongTampil.map((t) => (
             <KartuKerja key={t.id} testId={`mw-task-${t.id}`} className={keluar.segar(t.id)} onBuka={() => setPilih({ jenis: "sample", isi: t })} pt={t.work_entity_id}

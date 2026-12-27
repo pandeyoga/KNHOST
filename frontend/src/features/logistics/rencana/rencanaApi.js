@@ -12,16 +12,19 @@ export const tetapkanRencana = (r, isi) => data(axios.post(`${L}/rencana/${r.ord
 export const satuPerjalanan = (id) => data(axios.get(`${L}/perjalanan/${id}`));
 export const simpanPerjalanan = (id, isi) => data(id ? axios.put(`${L}/perjalanan/${id}`, isi) : axios.post(`${L}/perjalanan`, isi));
 export const batalkanPerjalanan = (id, alasan) => data(axios.post(`${L}/perjalanan/${id}/batal`, { alasan }));
-export const terbitkanSJ = (id) => data(axios.post(`${L}/perjalanan/${id}/surat-jalan`));
+/** Muatan perjalanan `p` yang siap dibuatkan surat jalan, beserta roll yang tampil di layarnya (PP-03): persis itulah isinya. */
+export const siapTerbit = (p) => (p?.muatan || []).flatMap((m) => (m.isi_truk || []).filter((g) => g.rolls.length).map((g) => ({ order_id: m.order_id, rencana_id: m.rencana_id, warehouse_id: g.warehouse_id, roll_ids: g.rolls.map((r) => r.id) })));
+export const terbitkanSJ = (p) => data(axios.post(`${L}/perjalanan/${p.id}/surat-jalan`, { muatan: siapTerbit(p) }));
 export const berangkatkan = (id, setujuKurang = false) => data(axios.post(`${L}/perjalanan/${id}/berangkat`, { setuju_kurang: setujuKurang }));
 /** Isian perjalanan yang sudah ada, dengan daftar kiriman `muatan` (mis. satu dikeluarkan). */
-export const isiPerjalanan = (p, muatan) => ({ ...Object.fromEntries(["mode", "tanggal", "vehicle_id", "driver_user_id", "ekspedisi_id", "service_level", "tracking_no", "catatan", "versi"].map((k) => [k, p[k] ?? ""])),
+export const isiPerjalanan = (p, muatan) => ({ ...Object.fromEntries(["mode", "tanggal", "vehicle_id", "driver_user_id", "vehicle_plate", "driver_name", "ekspedisi_id", "service_level", "tracking_no", "catatan", "versi"].map((k) => [k, p[k] ?? ""])),
   alasan: "", jemput: (p.jemput || []).map((j) => j.return_id), muatan: muatan.map((m) => ({ id: m.id, order_id: m.order_id, rencana_id: m.rencana_id, versi: m.versi, baris: m.baris || [] })) });
-export const terbitkanKiriman = (r, gudangId) => data(axios.post(`${L}/surat-jalan/${r.order_id}/terbit`, { warehouse_id: gudangId, rencana_id: r.rencana_id }));
+/** Serah barang yang diambil sendiri dari satu gudang: surat jalannya berisi `rollIds`. Yang naik truk terbit dari perjalanannya. */
+export const terbitkanKiriman = (r, gudangId, rollIds) => data(axios.post(`${L}/surat-jalan/${r.order_id}/terbit`, { warehouse_id: gudangId, rencana_id: r.rencana_id, roll_ids: rollIds }));
 /** Daftar ambil gabungan dan cek siap, untuk kiriman yang dipilih. */
-const pilihan = (rows) => ({ kiriman: rows.map((r) => ({ order_id: r.order_id, rencana_id: r.rencana_id })) });
+const pilihan = (rows, perjalananId = "") => ({ kiriman: rows.map((r) => ({ order_id: r.order_id, rencana_id: r.rencana_id, ...(perjalananId ? { perjalanan_id: perjalananId } : {}) })) });
 export const daftarAmbil = (rows) => data(axios.post(`${L}/trip/picking-list`, pilihan(rows)));
-export const cekSiap = (rows) => data(axios.post(`${L}/trip/check`, pilihan(rows)));
+export const cekSiap = (rows, perjalananId = "") => data(axios.post(`${L}/trip/check`, pilihan(rows, perjalananId)));
 export const cetakDaftarAmbil = (rows) => data(axios.post(`${L}/trip/picking-list/cetak`, pilihan(rows), { responseType: "blob" })).then((isi) => simpanBlob(isi, "daftar-ambil.pdf"));
 export const batalkanSJ = (id, alasan) => data(axios.post(`${L}/surat-jalan/${id}/batal`, { alasan }));
 export const unggahFoto = (id, file) => {
