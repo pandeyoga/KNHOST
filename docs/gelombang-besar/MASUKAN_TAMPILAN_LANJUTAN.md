@@ -195,3 +195,7 @@ dalam tidak ikut diukur; yang itu dijaga pemeriksa kode.
 | Tab Manajer | Persetujuan, Ringkas, Pintasan, Tanya, Lainnya | Persetujuan, Ringkas, Pesanan, Tanya, Lainnya | sama |
 | Tab Sopir | Pengiriman, Lainnya | Hari ini, Semua, Lainnya | sama |
 | QC | belum ada aplikasi HP | Kedatangan, SPK, Pindai, Retur, Lainnya | sama |
+
+Yang ikut dibetulkan di HP saat mengukur: saringan dan tombol di bilah daftar 36 px menjadi 44 px, sama dengan kotak carinya; rentang
+tanggal tidak lagi keluar dari kartu; lonceng sama bentuknya di semua layar; alasan status pesanan terbaca utuh; beranda Finance memakai
+kartu seperti peran lain.

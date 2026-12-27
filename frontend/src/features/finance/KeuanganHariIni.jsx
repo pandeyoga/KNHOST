@@ -12,6 +12,7 @@ import {
   AlertTriangle, CalendarClock, ChevronLeft, ChevronRight, ClipboardList, FileText, HandCoins, Wallet,
 } from "lucide-react";
 import Button from "../../components/Button";
+import { Kotak } from "../../components/Kotak";
 import { formatCurrency, isMasked, NOMINAL_MASK } from "../../utils/formatters";
 
 const IKON = { piutang_lewat_tempo: AlertTriangle, hutang_jatuh_tempo: CalendarClock, faktur_pajak: FileText, uang_masuk: Wallet,
@@ -46,12 +47,10 @@ export function barisHariIni(groups, setoran) {
   return baris.map((b, i) => ({ b, i })).sort((x, y) => urut(x.b) - urut(y.b) || x.i - y.i).map((x) => x.b);
 }
 
-const KEPALA = "border-b border-kn-divider pb-2 text-fs-14 font-semibold text-kn-text-2";
-
 /** Satu pekerjaan: ikon, nama, keterangan, nilai; seluruh baris bisa diketuk. */
 export function BarisHp({ icon: Icon = ClipboardList, judul, ket, nilai, testId, onClick }) {
   return (
-    <button type="button" data-testid={testId} onClick={onClick} className="kn-row-button">
+    <button type="button" data-testid={testId} onClick={onClick} className="kn-row-button last:[&>span]:border-b-0">
       <span className="flex min-h-[64px] items-center gap-3 border-b border-kn-divider py-3">
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-kn-action-soft text-kn-action"><Icon size={20} aria-hidden="true" /></span>
         <span className="min-w-0 flex-1">
@@ -71,20 +70,18 @@ export default function KeuanganHariIni({ groups = [], setoran = null, kosong = 
   const baris = barisHariIni(groups, setoran);
   const masuk = belumDicocokkan(groups);
   return (
-    <div className="grid gap-5" data-testid="fin-hp">
+    <div className="grid gap-3" data-testid="fin-hp">
       <h1 className="sr-only">Keuangan hari ini</h1>
-      <section>
-        <h2 className={KEPALA}>Perlu Anda kerjakan</h2>
+      <Kotak judul="Perlu Anda kerjakan" tepi kelasIsi="px-4">
         {baris.length === 0 && <p className="py-6 text-center text-fs-14 text-kn-text-2" data-testid="fin-hp-kosong">{kosong}</p>}
         {baris.map((b) => (
           <BarisHp key={b.id} icon={IKON[b.id]} judul={b.judul} ket={b.ket} nilai={b.nilai} testId={`fin-hp-${b.id}`} onClick={() => onBuka(b.id)} />
         ))}
-      </section>
+      </Kotak>
       {masuk.length > 0 && (
-        <section data-testid="fin-hp-masuk">
-          <h2 className={KEPALA}>Pembayaran masuk, belum dicocokkan</h2>
+        <Kotak testId="fin-hp-masuk" judul="Pembayaran masuk, belum dicocokkan" tepi kelasIsi="px-4">
           {masuk.map((r) => (
-            <div key={kunci(r)} className="flex items-center gap-3 border-b border-kn-divider py-3" data-testid={`fin-hp-masuk-${kunci(r)}`}>
+            <div key={kunci(r)} className="flex items-center gap-3 border-b border-kn-divider py-3 last:border-b-0" data-testid={`fin-hp-masuk-${kunci(r)}`}>
               <span className="min-w-0 flex-1">
                 <span className="block text-fs-14 font-semibold">{r.title || "Pengirim belum dikenali"}</span>
                 <span className="block text-fs-14 text-kn-text-2">{r._queue === "mutasi_berkode" ? "Mutasi bank" : "Laporan bayar"}{r.order_number || r.number ? `, ${r.order_number || r.number}` : ""}</span>
@@ -95,7 +92,7 @@ export default function KeuanganHariIni({ groups = [], setoran = null, kosong = 
               </span>
             </div>
           ))}
-        </section>
+        </Kotak>
       )}
     </div>
   );

@@ -1101,8 +1101,10 @@ thead .col-sticky-end { background-color: var(--kn-head); z-index: 2; }
 .kn-toolbar-count { padding: 3px 10px; border: 1px solid var(--kn-line); border-radius: 999px; background: var(--kn-surface); font-size: 12px; line-height: 16px; font-weight: 700; color: var(--kn-text); font-variant-numeric: tabular-nums; }
 .kn-toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
 @media (max-width: 640px) {
-  .kn-toolbar > .search-box { flex: 1 1 100%; max-width: none; }
-  .kn-toolbar-actions { margin-left: 0; width: 100%; }
+  /* Ukuran jari: semua kendali bilah 44 px, sama dengan kotak carinya. Jumlah dan tombol berbagi baris bila muat. */
+  .kn-toolbar { --control-h: 44px; }
+  .kn-toolbar > .search-box { flex: 1 1 100%; max-width: none; min-height: var(--control-h); }
+  .kn-toolbar-actions { flex: 1 1 auto; justify-content: flex-end; max-width: 100%; margin-left: 0; }
   .kn-toolbar-actions > .primary-button { flex: 1; }
 }
 

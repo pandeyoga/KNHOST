@@ -38,7 +38,7 @@ export default function PintuUangMasukHp({ perms = {}, selectedEntity }) {
   const jumlah = masuk.reduce((n, x) => n + (Number(x.count) || 0), 0);
   if (!hp || (!jumlah && !(setoran?.total > 0))) return null;
   return (
-    <div className="mb-3" data-testid="uang-masuk-hp">
+    <div className="section-card mb-3 px-4" data-testid="uang-masuk-hp">
       {jumlah > 0 && (
         <BarisHp icon={Wallet} judul="Cocokkan pembayaran masuk" ket={`${jumlah} laporan bayar dan mutasi bank`}
           nilai={formatCurrency(sumMoney(masuk.map((x) => x.total_value)))} testId="uang-masuk-hp-cocokkan" onClick={() => go("finance-desk", DARI)} />
