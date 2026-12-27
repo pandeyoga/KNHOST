@@ -230,3 +230,13 @@ Kata pemilik: "uinya masih buruk". Foto: `t40_susunan_gudang.png`. Yang terlihat
 * Istilahnya campur: "Lemari" berisi "Rack A1", "Rak" berisi "Tingkat 1", "Zone A", dan "bin".
 * **Usul:** kiri daftar zona dan lemari; kanan gambar lemari yang dipilih, baris = tingkat, kolom = bin, warnanya menurut isi (kosong, terisi, penuh). Klik bin untuk melihat roll di dalamnya. Mengubah susunan lewat tombol "Ubah susunan", dengan "Buat banyak sekaligus" (misalnya 1 lemari, 4 tingkat, 6 bin; kodenya terisi sendiri) dan kapasitas untuk banyak bin sekali isi. Aturan isi cukup di zona, diikuti bagian di bawahnya, dan hanya ditandai bila berbeda.
 * Cetak label rak dari layar yang sama (GD-113). Tab "Antrean potong" keluar dari sini ke menu Cutting (A29 dan K06, sudah disetujui); "Stok per alamat" dan "Isi bin" menyatu dengan gambar lemarinya.
+
+## T-41. Gudang tidak per PT (keputusan konsep)
+Kata pemilik: "ini konsep gudang kan tidak per entitas, contoh rancamalang gudang woven itu bisa saja ada barang sukacita, cst dan kanda". Foto: `t41_stok_per_alamat.png` (Lokasi Rak, Stok per alamat: PT aktif Sukacita, saringan "Cipta Sandang", gudang "Gudang Utama Sukacita").
+* **Keputusan pemilik:** gudang adalah tempat, bukan milik satu PT. Satu gudang bisa berisi barang beberapa PT.
+* Datanya sudah begitu: tiap roll mencatat gudangnya dan PT pemiliknya; gudang Rancamalang melayani semua PT dan di data contoh berisi roll tiga PT. Orang gudang (peran gudang) juga sudah melihat semua PT di gudangnya (aturan nomor 21, G3-A).
+* **Yang salah:** untuk Admin dan Manajer, menu Gudang & Logistik ikut PT yang dipilih di kanan atas. Dari 12 layar yang diperiksa di kode, 8 menerima PT itu. Akibatnya gudang tampak kosong (Sukacita 0) padahal berisi barang PT lain, dan dua orang melihat isi gudang yang sama dengan angka berbeda.
+* **Usul:** di menu Gudang & Logistik lingkupnya gudang, untuk semua orang. Bilah kanan atas menampilkan gudang (misalnya "Rancamalang, Gudang Woven"), isinya barang semua PT, dan PT pemilik menjadi kolom serta saringan dengan bawaan "Semua PT". Menu Keuangan, Pembelian, dan Penjualan tetap per PT.
+* Tetap wajib menyebut PT saat barang baru dicatat (Barang Masuk Manual, stok awal), karena pemiliknya harus jelas.
+* Hak lihat tetap berlaku: orang yang hanya boleh melihat satu PT tidak menjadi bisa melihat PT lain lewat menu gudang, kecuali pemegang peran gudang seperti sekarang.
+* **Perlu dijawab pemilik:** "Gudang Utama Sukacita", "Gudang Utama Cipta Sandang", dan "Gudang Utama Kanda Fabric" gudang sungguhan atau hanya bawaan saat PT dibuat. Sekarang ketiganya khusus satu PT dan terpilih lebih dulu di form (misalnya order makloon, foto T-22).
