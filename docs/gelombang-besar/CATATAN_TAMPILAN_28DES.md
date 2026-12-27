@@ -188,3 +188,14 @@ Kata pemilik: "di rnd kenapa ada KPI designer ?". Foto: `t35_kpi_desainer.png`.
 * Sebab: sisa susunan lama. Dulu desain bagian dari R&D dan laporan ini memuat tabel "Desainer Teratas". Desain lalu mendapat menu sendiri (Desainer, KPI Desainer); tabelnya dihapus dan diganti tombol pintas ke sana (`RndReportsView.jsx`), padahal cukup dihapus.
 * Usul: tombolnya dihapus. KPI Desainer tetap di menu Desainer. "Atur target hari" tetap, karena mengatur batas hari ronde R&D, tetapi masuk ke bilah tabelnya supaya tidak melayang.
 * Pola: tombol pintas di kepala halaman yang membawa ke menu lain (juga "Resep produksi sendiri", T-28). Semua tombol sejenis diperiksa dengan satu pertanyaan: apakah orang di layar ini memang butuh ke sana untuk menyelesaikan pekerjaannya.
+
+## T-36. Harga pokok diisi dari layar gudang
+Kata pemilik: "harga bukan di tentukan orang gudang dan ini perpt yang gudang hanya stok saja". Foto: `t36_harga_pokok_gudang.png` (Operasi Gudang, Stok, "485 roll belum punya harga pokok", Lengkapi).
+* **Keputusan pemilik:** harga pokok bukan urusan gudang, ditetapkan per PT; gudang hanya mengurus stok.
+* Sekarang (dibaca di kode, `OpeningCostAlert.jsx`, `inventory.py` `rolls-without-cost` dan `opening-cost`):
+  * Peran gudang bawaan tidak bisa menyimpannya, dan pengingatnya disembunyikan dari petugas yang dibatasi ke gudangnya. Tetapi tempatnya tetap di menu gudang.
+  * Yang bisa menyimpan hanya pemegang izin membuat produk (bawaan: Admin dan MD). **Finance tidak bisa**, padahal pesan di aplikasi menyuruh Finance melengkapinya.
+  * Daftarnya memuat roll semua PT yang boleh dilihat orang itu, bukan PT yang sedang dibuka, dan PT-nya tidak ditulis. Di foto: Sukacita stoknya 0, tetapi 485 roll tampil.
+  * Diisi satu per satu per roll, dan server hanya mengirim 50 roll pertama. 485 roll = 485 kali isi dan simpan.
+* **Usul:** pindah ke Keuangan, per PT. Dikelompokkan per artikel dan warna, satu harga untuk semua roll-nya, disimpan sekaligus. Harga usulan diambil dari kontrak atau PO terakhir. Izin tersendiri untuk mengisi harga pokok (bawaan Finance dan Admin). Pengingat di layar gudang dihapus.
+* Isian harga lain di layar gudang: HPP per satuan di Barang Masuk Manual (tampil bagi pemegang izin harga pokok) ikut dihapus dari sana. Ongkos perbaikan, ongkir, dan biaya kendaraan adalah uang jasa yang memang terjadi di lapangan; dibiarkan kecuali pemilik memutuskan lain.
