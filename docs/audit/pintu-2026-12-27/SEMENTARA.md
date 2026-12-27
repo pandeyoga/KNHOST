@@ -66,6 +66,7 @@
 - Faktur Komersial: cocokkan jumlah roll di dalamnya dengan surat jalan sebelum diberikan ke toko.
 - Bila jumlah nyata **lebih sedikit** dari daftar (roll tidak ikut dimuat, tidak ikut pulang, atau tidak kembali dari perbaikan), jangan menekan Selesai atau Diterima. Aplikasi menganggap semuanya lengkap. Hubungi Admin Gudang dulu.
 - Roll yang **gagal QC sesudah surat jalannya terbit** tidak tertahan oleh aplikasi. Turunkan dari truk dan beri tahu Admin Gudang; jangan mengandalkan tanda merahnya.
+- **Alarm gerbang** dan tugas gudang yang macet tidak dikabarkan ke Admin Gudang; buka layarnya sendiri beberapa kali sehari.
 - **Antar-PT dan pindah gudang** tidak mengirim kabar ke gudang. Kabari gudang asal dan tujuan lewat WhatsApp atau telepon.
 - Jangan menekan **Tandai Diterima** sebelum barang benar-benar diterima, dan jangan membatalkan surat jalan sesudahnya.
 - Bila alamat, tanggal, atau cara kirim berubah sesudah barang disusun ke truk, ubah lewat **Kiriman**, bukan Ubah pesanan, lalu cek isi truknya.
@@ -131,5 +132,7 @@
 ## Angka: layar mana yang dipakai bila berbeda
 - **Hutang jatuh tempo**: pakai layar Hutang, bukan Meja Keuangan; di Meja Keuangan ikut terhitung PO yang belum ditagih atau belum datang.
 - **PPN keluaran dan nilai pembelian**: pakai layar Pajak dan Pembelian, jangan dari jawaban Tanya KN.
+- **Total hutang dan piutang**: jangan dari Tanya KN. Jawabannya bisa hanya menjumlah 30 baris pertama, dan tagihan yang masih lama jatuh temponya tidak disebut.
+- **Tanya KN dengan tanggal**: cek lagi di layarnya. Sebagian pertanyaan mengabaikan tanggal yang Anda sebut.
 - **Pesanan tunai yang sudah terkirim tetapi belum dibayar** tidak muncul di Umur Piutang dan Penagihan; periksa dari kartu pelanggannya.
 - **Stok yang dipesan**: pakai layar Status Stok, bukan berkas unduhan Saldo Stok.
