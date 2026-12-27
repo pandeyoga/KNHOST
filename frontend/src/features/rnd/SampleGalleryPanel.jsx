@@ -8,6 +8,7 @@
 import { useMemo, useState } from "react";
 import { Filter } from "lucide-react";
 import KNSelect from "../../components/KNSelect";
+import usePagedRows from "../../hooks/usePagedRows";
 import SampleTypeCard from "./SampleTypeCard";
 import {
   cardTypeOf, EMPTY_GALLERY_FILTER, galleryMatch, PROOF_OPTS, RESULT_OPTS, SCORE_OPTS, suppliersOf,
@@ -21,6 +22,7 @@ export default function SampleGalleryPanel({ rows, code = "", label = "", loadin
   const set = (k, v) => setG((p) => ({ ...p, [k]: v }));
   const suppliers = useMemo(() => suppliersOf(rows), [rows]);
   const shown = useMemo(() => (rows || []).filter((s) => galleryMatch(s, code, g)), [rows, code, g]);
+  const { pageRows, pager } = usePagedRows(shown, { pageSize: 24, testId: "sample-gallery-pager" });   // enam baris kartu per halaman
   const active = Object.values(g).filter(Boolean).length;
   const what = label ? `sample ${label.toLowerCase()}` : "sample";
 
@@ -55,9 +57,10 @@ export default function SampleGalleryPanel({ rows, code = "", label = "", loadin
           ) : <div data-testid="sample-gallery-empty">{emptyNode}</div>
         ) : (
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4" data-testid="sample-gallery-grid">
-            {shown.map((s) => <SampleTypeCard key={s.id} s={s} code={cardTypeOf(s, code)} onOpen={() => onOpen(s.id, cardTypeOf(s, code))} />)}
+            {pageRows.map((s) => <SampleTypeCard key={s.id} s={s} code={cardTypeOf(s, code)} onOpen={() => onOpen(s.id, cardTypeOf(s, code))} />)}
           </div>
         )}
+        {shown.length > 24 && pager}
     </div>
   );
 }

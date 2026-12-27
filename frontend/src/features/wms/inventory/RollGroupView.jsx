@@ -75,7 +75,7 @@ function RollRows({ base, product, lot, loc }) {
   useEffect(() => { load(1); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="mb-2 ml-6 mt-1 max-sm:ml-0" data-testid={`rg-rolls-${loc.warehouse_id}-${loc.bin_id || "none"}`}>
-      <ResponsiveTable testId={`rg-tabel-${loc.warehouse_id}-${loc.bin_id || "none"}`} rows={rows} rowTestId={(r) => `rg-roll-${r.id}`} what="roll"
+      <ResponsiveTable halaman={false} testId={`rg-tabel-${loc.warehouse_id}-${loc.bin_id || "none"}`} rows={rows} rowTestId={(r) => `rg-roll-${r.id}`} what="roll"
         loading={loading && !rows.length} error={error} onRetry={() => load(1)} empty="Tidak ada roll di tempat ini."
         columns={[
           { key: "roll_no", header: "Nomor roll", mobile: "title", render: (r) => <b>{r.roll_no}</b> },

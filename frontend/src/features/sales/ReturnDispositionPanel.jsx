@@ -30,7 +30,7 @@ const errText = (e) => e.response?.data?.detail?.message || e.response?.data?.de
 /** Tabel roll yang menunggu keputusan tujuannya; dipakai rincian retur dan Retur Masuk antar-PT. */
 export function TabelNasibRoll({ rows, sel, onToggle, testId = "disposition-table" }) {
   return (
-    <ResponsiveTable testId={testId} rowKey="roll_id" what="roll" rows={rows} rowTestId={(r) => `disposition-row-${r.roll_id}`} columns={[
+    <ResponsiveTable testId={testId} rowKey="roll_id" what="roll" terpilih={sel ? (r) => sel.includes(r.roll_id) : undefined} rows={rows} rowTestId={(r) => `disposition-row-${r.roll_id}`} columns={[
       { key: "roll_no", header: "Roll", render: (r) => {
         const isi = <span><b>{r.roll_no || "Roll tanpa nomor"}</b><span className="block text-fs-12 font-normal text-kn-text-2">Grade {r.grade || "belum diisi"}{r.sellable ? "" : ", belum siap jual"}</span></span>;
         return BISA.includes(r.stage) ? (

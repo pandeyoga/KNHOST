@@ -1213,7 +1213,9 @@ button.kn-tree-toggle:hover, button.kn-tree-toggle:focus-visible { background: v
 .kn-papan-kepala { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; padding: 0 12px; background: var(--kn-head); color: var(--kn-head-text); font-size: 12.5px; font-weight: 700; }
 .kn-papan-jumlah { flex: none; min-width: 24px; padding: 2px 7px; border-radius: 999px; background: var(--kn-head-line); font-size: 12px; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
 .kn-papan-isi { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 8px; min-height: 120px; padding: 8px; }
-.kn-papan-nol .kn-papan-isi { min-height: 220px; }
+.kn-papan-nol .kn-papan-isi { min-height: 120px; }
+.kn-papan-gulir { max-height: min(70vh, 760px); overflow-y: auto; }
+.kn-papan-lagi { padding: 0 8px 8px; text-align: center; }
 .kn-papan-slot { display: grid; place-items: center; height: 64px; border: 1px dashed var(--kn-line); border-radius: 10px; font-size: 13px; color: var(--kn-text-2); }
 
 /* Antrean meja yang kosong: kotaknya tetap ada, ringkas, dengan nama dan angka 0 (pemilik 26 Des, U-8). */

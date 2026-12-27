@@ -170,7 +170,7 @@ function TabelKaryawan({ kelompok, total, perms }) {
   const baris = kelompok.flatMap((g) => (g.pd || []).map((p, i) => ({ ...p, pemegang: i === 0 || hp ? nama(g) : "" })));
   const ganda = kelompok.filter((g) => (g.pd || []).length > 1);
   return (
-    <ResponsiveTable testId="umt-employee" rows={baris} rowTestId={(p) => `umt-pd-${p.id}`} what="uang muka karyawan"
+    <ResponsiveTable halaman={false} testId="umt-employee" rows={baris} rowTestId={(p) => `umt-pd-${p.id}`} what="uang muka karyawan"
       columns={[
         { key: "pemegang", header: "Pemegang", mobile: "title", lebar: 170, render: (p) => <span className="font-semibold">{p.pemegang}</span> },
         { key: "number", header: "PD", mobile: "subtitle", render: (p) => <DocLink docType="cash_advance" docId={p.id} number={p.number} perms={perms} testId={`umt-pd-number-${p.id}`} /> },

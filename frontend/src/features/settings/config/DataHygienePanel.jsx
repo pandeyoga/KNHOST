@@ -166,7 +166,7 @@ export default function DataHygienePanel({ isAdmin = false }) {
       {rows.length ? (
         <>
           <div className="mb-2">{srch.toolbar}</div>
-          <ResponsiveTable testId="data-hygiene-table" rows={srch.pageRows} rowTestId={(r) => `data-hygiene-row-${r.id}`} what="catatan perapian" columns={[
+          <ResponsiveTable halaman={false} testId="data-hygiene-table" rows={srch.pageRows} rowTestId={(r) => `data-hygiene-row-${r.id}`} what="catatan perapian" columns={[
             { key: "doc_label", header: "Data", mobile: "title", wrap: true, render: (r) => <><b>{r.doc_label}</b><span className="block text-fs-12 text-kn-text-2">{labels[r.collection] || r.collection}</span></> },
             { key: "changes", header: "Perubahan", wrap: true, mobileWrap: true, render: (r) => <ChangeList changes={r.changes} testId={`data-hygiene-changes-${r.id}`} /> },
             { key: "applied_at", header: "Kapan", mobile: "subtitle", render: (r) => <>{formatDateTime(r.applied_at)}<span className="block text-fs-12 text-kn-text-2">{[r.trigger, r.actor].filter(Boolean).join(", ")}</span></> },

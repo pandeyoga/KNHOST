@@ -43,7 +43,7 @@ export default function TransferSoPicker({ sourceWarehouseId, soId, onSoChange, 
       {soId && (
         <>
           <p className="text-fs-13 text-kn-text-2">Roll yang disisihkan untuk pesanan ini ikut pindah dan tetap disisihkan selama perjalanan.</p>
-          <ResponsiveTable testId="so-rolls" rows={rolls} rowKey="roll_id" rowTestId={(r) => `so-roll-${r.roll_no}`} empty="Tidak ada roll pesanan ini di gudang asal."
+          <ResponsiveTable testId="so-rolls" terpilih={(r) => !!sel[r.roll_id]} rows={rolls} rowKey="roll_id" rowTestId={(r) => `so-roll-${r.roll_no}`} empty="Tidak ada roll pesanan ini di gudang asal."
             columns={[
               { key: "roll_no", header: "Roll", mobile: "title", render: (r) => (
                 <label className="inline-flex items-center gap-2"><input type="checkbox" disabled={!!r.in_transfer} checked={!!sel[r.roll_id]}

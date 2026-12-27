@@ -9,7 +9,7 @@
  */
 import PaginationBar from "./PaginationBar";
 
-export default function KNPager({ page, pageSize, total, onChange, testId = "pager", label = "baris", loading = false }) {
+export default function KNPager({ page, pageSize, total, onChange, testId = "pager", label = "baris", loading = false, catatan = "" }) {
   const pages = Math.max(1, Math.ceil((total || 0) / pageSize));
   if (pages <= 1) return null;
   return (
@@ -17,7 +17,7 @@ export default function KNPager({ page, pageSize, total, onChange, testId = "pag
       <PaginationBar page={page} pageSize={pageSize} total={total || 0} hasMore={page < pages} loading={loading}
         onPrev={() => onChange(Math.max(1, page - 1))} onNext={() => onChange(Math.min(pages, page + 1))}
         onFirst={pages > 2 ? () => onChange(1) : undefined} onLast={pages > 2 ? () => onChange(pages) : undefined}
-        testId={testId} label={label} />
+        testId={testId} label={label} catatan={catatan} />
     </div>
   );
 }

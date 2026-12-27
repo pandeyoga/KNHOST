@@ -33,6 +33,9 @@
  *   · `empty` = kalimatnya ("Belum ada RFQ. Buat dari …"), atau { title, text, actionLabel, onAction, icon }, atau <EmptyState …>. Rupanya
  *     selalu satu bentuk; tombol buat di bilah layar itu ikut tampil di bawah kalimatnya (`hooks/useAksiKosong.js`; `aksiKosong={false}` = jangan)
  *   · FIX-8: `error` (+ `onRetry`; 403 → "tanpa akses") · `filtered` (+ `onReset`) · `what` (kata benda keadaan)
+ *   · HALAMAN OTOMATIS (`hooks/useHalamanOtomatis.jsx`): lebih dari 25 baris dibagi halaman sendiri kecuali `footer` sudah berisi pager.
+ *     `halaman={false}` = jangan (pager-nya di luar tabel, atau dibaca utuh seperti laporan dan susunan bertingkat); `terpilih(row)` =
+ *     baris ini dicentang, supaya jumlah yang dipilih di halaman lain tertulis
  *   · `below(row)` (isi selebar tabel di bawah barisnya, mis. barang sebuah tagihan; di HP di kaki kartunya; kosong = tanpa baris)
  *   · `activeKey` (baris yang rinciannya sedang terbuka disorot) · `testId` (baris: `${testId}-row-${key}`) · `rowTestId(row)` · `rowClassName(row)` · `breakpoint` (bawaan
  *   640) · `mode` ("auto" | "table" | "cards") · `cardFields`.
@@ -46,6 +49,7 @@
  */
 import { Fragment, isValidElement, useRef, useState } from "react";
 import useAksiKosong from "../hooks/useAksiKosong";
+import useHalamanOtomatis, { adaPager } from "../hooks/useHalamanOtomatis";
 import useIsMobile from "../hooks/useIsMobile";
 import useKolomMuat, { namaKolom } from "../hooks/useKolomMuat";
 import EmptyState, { listStateKind } from "./EmptyState";
@@ -153,6 +157,7 @@ export default function ResponsiveTable({
   loading = false, empty, footer = null, testId, rowTestId, rowClassName,
   breakpoint = 640, mode = "auto", cardFields = 4, className = "",
   error = null, onRetry, filtered = false, onReset, what = "data", activeKey, below, aksiKosong = true,
+  halaman = true, terpilih,
 }) {
   const narrow = useIsMobile(breakpoint);
   const cards = mode === "cards" || (mode === "auto" && narrow);
@@ -160,11 +165,18 @@ export default function ResponsiveTable({
   const list = Array.isArray(rows) ? rows : [];
   const tidOf = (row, i) => (rowTestId ? rowTestId(row, i) : (testId ? `${testId}-row-${keyOf(rowKey, row, i)}` : undefined));
   const clickable = typeof onRowClick === "function";
+  const bingkai = useRef(null);
+  // Baris tujuan: yang disorot karena dibuka lewat tautan dokumen (`row-focus`), atau yang rinciannya sedang terbuka.
+  // `mode="cards"` = layar HP asli; di sana daftarnya bertambah lewat "Muat lagi" milik layarnya.
+  const perluHalaman = halaman && mode !== "cards" && !adaPager(footer);
+  const iFokus = perluHalaman && rowClassName ? list.findIndex((r, i) => /\brow-focus\b/.test(rowClassName(r, i) || "")) : -1;
+  const hal = useHalamanOtomatis({ list, kunci: (r, i) => keyOf(rowKey, r, i), aktif: perluHalaman, terpilih, wadah: bingkai, testId,
+    sasaran: iFokus >= 0 ? keyOf(rowKey, list[iFokus], iFokus) : activeKey, label: what === "data" ? "baris" : what });
+  const tampilBaris = hal.baris, awal = hal.awal;
 
   // FIX-8 (B4 §3.10 · KN_37 §6a) — keadaan daftar = `EmptyState` baku: memuat · kosong · hasil saringan kosong ·
   // galat (+ Coba lagi) · tanpa izin (403 ≠ "kosong", B1b UI-49). `empty` (teks/node) tetap judul keadaan kosong.
   const kind = listStateKind({ loading, error, count: list.length, filtered });
-  const bingkai = useRef(null);
   const aksi = useAksiKosong(bingkai, aksiKosong && kind === "empty");
   let state = null;
   if (kind) {
@@ -182,7 +194,7 @@ export default function ResponsiveTable({
   const clsOf = (row, i) => [clickable ? "rt-clickable" : "", activeKey != null && keyOf(rowKey, row, i) === activeKey ? "rt-active" : "",
     rowClassName?.(row, i) || ""].filter(Boolean).join(" ");
   const colCls = (c, extra) => [alignCls(c.align), c.wrap ? "rt-wrap" : "", extra || ""].filter(Boolean).join(" ") || undefined;
-  const muat = useKolomMuat({ cols, aktif: !cards, kunciIsi: `${cols.map((c) => c.key).join()}|${list.length}|${list.length ? `${keyOf(rowKey, list[0], 0)}|${keyOf(rowKey, list[list.length - 1], list.length - 1)}` : kind}` });
+  const muat = useKolomMuat({ cols, aktif: !cards, kunciIsi: `${cols.map((c) => c.key).join()}|${tampilBaris.length}|${tampilBaris.length ? `${keyOf(rowKey, tampilBaris[0], awal)}|${keyOf(rowKey, tampilBaris[tampilBaris.length - 1], awal + tampilBaris.length - 1)}` : kind}` });
   const tampil = muat.lipat.length ? cols.filter((c) => !muat.lipat.includes(c.key)) : cols;
   const aksiCls = `rt-actions${stickyActions || muat.geser ? " rt-sticky" : ""}`;
   const buka = clickable ? kolomBuka(tampil) : null;
@@ -193,10 +205,11 @@ export default function ResponsiveTable({
     const roles = mobileRoles(cols);
     body = state || (
       <div className="rt-cards">
-        {list.map((row, i) => (
-          <Card key={keyOf(rowKey, row, i)} row={row} i={i} columns={cols} roles={roles} actions={actions}
-            onRowClick={onRowClick} tid={tidOf(row, i)} cls={clsOf(row, i)} cardFields={cardFields} below={below?.(row, i)} />
-        ))}
+        {tampilBaris.map((row, n) => {
+          const i = awal + n;
+          return <Card key={keyOf(rowKey, row, i)} row={row} i={i} columns={cols} roles={roles} actions={actions}
+            onRowClick={onRowClick} tid={tidOf(row, i)} cls={clsOf(row, i)} cardFields={cardFields} below={below?.(row, i)} />;
+        })}
       </div>
     );
   } else {
@@ -221,7 +234,8 @@ export default function ResponsiveTable({
           <tbody>
             {state ? (
               <tr className="rt-state-row"><td colSpan={lebarBaris}>{state}</td></tr>
-            ) : list.map((row, i) => {
+            ) : tampilBaris.map((row, n) => {
+              const i = awal + n;   // nomor barisnya di seluruh daftar, bukan di halaman ini
               const bawah = below?.(row, i);
               const baris = (
               <tr key={keyOf(rowKey, row, i)} data-testid={tidOf(row, i)} className={clsOf(row, i) || undefined}
@@ -252,6 +266,7 @@ export default function ResponsiveTable({
     <div ref={bingkai} className={`rt ${cards ? "rt-mode-cards" : "rt-mode-table"} ${className}`.trim()} data-testid={testId}>
       {body}
       {footer}
+      {!state && hal.pager}
     </div>
   );
 }

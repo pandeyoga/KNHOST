@@ -23,6 +23,7 @@
 .tanya-tpl:hover { background: var(--ios-bg); transform: translateX(2px); }
 .tanya-tpl.active { background: var(--kn-ring); }
 .tanya-tpl-title { display: block; font-size: 13px; font-weight: 600; }
+.tanya-tpl:is(:hover, .active) .tanya-tpl-prompt { color: var(--kn-neutral); }   /* di latar yang disorot abu biasa kurang terbaca */
 .tanya-tpl-prompt { display: block; font-size: 12px; color: var(--ios-muted-2); line-height: 1.35; }
 .tanya-ask { padding: var(--sp-3) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-2); }
 .tanya-ask-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
