@@ -1,0 +1,96 @@
+{"id": "A0001", "pekerjaan": "pengguna.ubah", "kelas": "pintu", "ket": "Terapkan usulan peran dari Cek Peran; memakai layanan ubah akun yang sama", "layar": ["settings-role-check"]}
+{"id": "A0002", "pekerjaan": "peran.buat", "kelas": "pintu", "ket": "Buat peran kustom", "layar": ["permission-matrix"]}
+{"id": "A0003", "pekerjaan": "peran.buat", "kelas": "baca", "ket": "Pratinjau menu dan izin peran, tidak menulis", "layar": ["permission-matrix"]}
+{"id": "A0004", "pekerjaan": "peran.hapus", "kelas": "pintu", "ket": "Hapus peran kustom", "layar": ["permission-matrix"]}
+{"id": "A0005", "pekerjaan": "peran.ubah", "kelas": "pintu", "ket": "Ubah tingkat akses, izin rinci, sifat, dan peran dasar", "layar": ["permission-matrix"]}
+{"id": "A0006", "pekerjaan": "peran.ubah", "kelas": "pintu", "ket": "Ikuti izin baru peran dasar yang tertunda", "layar": ["permission-matrix"]}
+{"id": "A0007", "pekerjaan": "pengguna.ubah", "kelas": "pintu", "ket": "Pindahkan semua akun satu peran ke peran lain", "layar": ["permission-matrix"]}
+{"id": "A0008", "pekerjaan": "peran.ubah", "kelas": "pintu", "ket": "Kembalikan peran bawaan ke izin bawaan sistem", "layar": ["permission-matrix"]}
+{"id": "A0009", "pekerjaan": "sistem.hapus", "kelas": "teknis", "ket": "Ganti seluruh data dengan data contoh; hanya Admin, bisa dimatikan di server", "layar": ["admin"]}
+{"id": "A0010", "pekerjaan": "pelanggan.impor", "kelas": "pintu", "ket": "Impor pelanggan dari berkas; ubah pelanggan lama lewat pintu tulis pelanggan", "layar": ["customers-master"], "juga": ["pelanggan.buat", "pelanggan.ubah"]}
+{"id": "A0011", "pekerjaan": "barang.impor", "kelas": "pintu", "ket": "Impor barang: baris ber-SKU mengubah, tanpa SKU membuat", "layar": ["products-master"], "juga": ["barang.buat", "barang.ubah"]}
+{"id": "A0012", "pekerjaan": "gudang.buat", "kelas": "pintu", "ket": "Impor gudang: membuat gudang baru dan mengubah nama atau kota gudang lama", "layar": ["md-warehouses"], "juga": ["gudang.ubah"]}
+{"id": "A0013", "pekerjaan": "peran.ubah", "kelas": "tanpa_pemakai", "ket": "Rute lama yang menimpa seluruh matriks izin. Dicari '/permissions' di frontend/src: hanya dibaca (GET) di hooks/useAppActions.js:252, tidak ada yang menyimpan", "layar": []}
+{"id": "A0043", "pekerjaan": "aturan_persetujuan.ubah", "kelas": "pintu", "ket": "Kembali ke aturan grup (hapus aturan khusus PT)", "layar": ["approval-rules"]}
+{"id": "A0044", "pekerjaan": "aturan_persetujuan.ubah", "kelas": "pintu", "ket": "Simpan siapa boleh menyetujui per jenis, PT, nilai, jenjang", "layar": ["approval-rules"]}
+{"id": "A0045", "pekerjaan": "aturan_persetujuan.ubah", "kelas": "tanpa_pemakai", "ket": "Pintu mati: selalu menjawab sudah pindah (410)", "layar": []}
+{"id": "A0046", "pekerjaan": "aturan_persetujuan.ubah", "kelas": "tanpa_pemakai", "ket": "Pintu mati: selalu menjawab sudah pindah (410)", "layar": []}
+{"id": "A0047", "pekerjaan": "aturan_persetujuan.ubah", "kelas": "tanpa_pemakai", "ket": "Pintu mati: selalu menjawab sudah pindah (410)", "layar": []}
+{"id": "A0052", "pekerjaan": "pengguna.masuk", "kelas": "teknis", "ket": "Masuk ke aplikasi", "layar": []}
+{"id": "A0053", "pekerjaan": "pengguna.masuk", "kelas": "teknis", "ket": "Keluar; mencabut sesi yang dibawa", "layar": []}
+{"id": "A0054", "pekerjaan": "kata_sandi.ubah", "kelas": "pintu", "ket": "Ganti kata sandi sendiri dari Profil Saya", "layar": ["profil"]}
+{"id": "A0151", "pekerjaan": "pesanan.ubah", "kelas": "pintu", "ket": "Koreksi Harga: menulis harga umum barang dan harga baris pesanan yang dicentang", "layar": ["price-corrections"], "juga": ["harga_jual.ubah"]}
+{"id": "A0152", "pekerjaan": "pesanan.ubah", "kelas": "baca", "ket": "Daftar pesanan yang akan berubah; tidak menulis", "layar": ["price-corrections"]}
+{"id": "A0153", "pekerjaan": "pengaturan.ubah", "kelas": "baca", "ket": "Coba dulu dengan nilai lain; tidak menulis", "layar": ["settings-config"]}
+{"id": "A0154", "pekerjaan": "pengaturan.ubah", "kelas": "pintu", "ket": "Simpan nilai pengaturan (satu atau banyak, bisa berjadwal)", "layar": ["settings-config", "settings-cfg-*", "settings-dual-control", "settings-pt-profile", "incentive-scheme"], "juga": ["pemberitahuan.tetapkan"]}
+{"id": "A0155", "pekerjaan": "pengaturan.batal", "kelas": "pintu", "ket": "Batalkan perubahan pengaturan yang belum berlaku", "layar": ["settings-config"]}
+{"id": "A0156", "pekerjaan": "pengaturan.ubah", "kelas": "pintu", "ket": "Kembali mengikuti nilai di atasnya", "layar": ["settings-config", "settings-cfg-*"]}
+{"id": "A0157", "pekerjaan": "pengaturan.ubah", "kelas": "pintu", "ket": "Pakai nilai bawaan sistem", "layar": ["settings-config", "settings-cfg-*"]}
+{"id": "A0236", "pekerjaan": "kirim_pesan.tetapkan", "kelas": "pintu", "ket": "Buat aturan kirim WhatsApp otomatis", "layar": ["document-center"]}
+{"id": "A0237", "pekerjaan": "kirim_pesan.tetapkan", "kelas": "pintu", "ket": "Hapus aturan kirim WhatsApp otomatis", "layar": ["document-center"]}
+{"id": "A0238", "pekerjaan": "kirim_pesan.tetapkan", "kelas": "pintu", "ket": "Ubah atau matikan aturan kirim otomatis", "layar": ["document-center"]}
+{"id": "A0239", "pekerjaan": "kirim_pesan.kirim", "kelas": "pintu", "ket": "Kirim dokumen lewat WhatsApp dari jendela Kirim WhatsApp", "layar": ["document-center", "rincian dokumen"]}
+{"id": "A0240", "pekerjaan": "kirim_pesan.pasang", "kelas": "pintu", "ket": "Pengaturan WhatsApp untuk kirim dokumen: mode simulasi, aktif, dan sambungan lama", "layar": ["document-center"]}
+{"id": "A0295", "pekerjaan": "nomor_dokumen.ubah", "kelas": "baca", "ket": "Contoh nomor berikutnya", "layar": ["settings-doc-numbering", "settings-pt-profile"]}
+{"id": "A0296", "pekerjaan": "nomor_dokumen.ubah", "kelas": "pintu", "ket": "Kembali ke format di atasnya", "layar": ["settings-doc-numbering"]}
+{"id": "A0297", "pekerjaan": "nomor_dokumen.ubah", "kelas": "pintu", "ket": "Simpan format nomor per jenis dan PT", "layar": ["settings-doc-numbering"]}
+{"id": "A0298", "pekerjaan": "templat.ubah", "kelas": "tanpa_pemakai", "ket": "Buat templat dasar lewat rute lama. Layar Template Dokumen memakai /entity-masters/document-templates (EntityMasterKindPanel.jsx:154-200); hooks/useAppActions.js hanya memanggil adminPatch untuk products", "layar": []}
+{"id": "A0299", "pekerjaan": "templat.ubah", "kelas": "tanpa_pemakai", "ket": "Nonaktifkan templat dasar lewat rute lama. Layar Template Dokumen memakai /entity-masters/document-templates (EntityMasterKindPanel.jsx:154-200); hooks/useAppActions.js hanya memanggil adminPatch untuk products", "layar": []}
+{"id": "A0300", "pekerjaan": "templat.ubah", "kelas": "tanpa_pemakai", "ket": "Ubah templat dasar lewat rute lama. Layar Template Dokumen memakai /entity-masters/document-templates (EntityMasterKindPanel.jsx:154-200); hooks/useAppActions.js hanya memanggil adminPatch untuk products", "layar": []}
+{"id": "A0301", "pekerjaan": "templat.ubah", "kelas": "baca", "ket": "Pratinjau templat dasar atas satu pesanan; tidak menulis", "layar": ["pdf-templates"]}
+{"id": "A0302", "pekerjaan": "barang.cetak", "kelas": "pintu", "ket": "Buat label produk 80 x 50 mm lalu dicetak peramban", "layar": ["document-center"]}
+{"id": "A0303", "pekerjaan": "dokumen.cetak", "kelas": "tanpa_pemakai", "ket": "Mesin cetak pesanan lama. Dicari 'documents/generate' di frontend/src: hanya disebut di komentar; tombol cetak memakai /pdf/render", "layar": []}
+{"id": "A0304", "pekerjaan": "dokumen.gabung", "kelas": "teknis", "ket": "Susun ulang hubungan antar dokumen lama (aman diulang)", "layar": ["doc-trace"]}
+{"id": "A0309", "pekerjaan": "badan_usaha.buat", "kelas": "pintu", "ket": "Buat PT baru lengkap dengan bagan akun dan pemasok antar-PT", "layar": ["settings-pt-profile"]}
+{"id": "A0310", "pekerjaan": "badan_usaha.nonaktifkan", "kelas": "tanpa_pemakai", "ket": "Arsipkan lewat DELETE; layar memakai POST /archive (entityApi.js:65). Isinya sama", "layar": []}
+{"id": "A0311", "pekerjaan": "badan_usaha.ubah", "kelas": "pintu", "ket": "Ubah profil PT; status PKP dan status arsip ditolak di sini", "layar": ["settings-pt-profile"]}
+{"id": "A0312", "pekerjaan": "badan_usaha.nonaktifkan", "kelas": "pintu", "ket": "Arsipkan PT dengan alasan", "layar": ["settings-pt-profile"]}
+{"id": "A0313", "pekerjaan": "badan_usaha.buat", "kelas": "langkah", "ket": "Ulangi langkah penyiapan PT yang gagal", "layar": ["settings-pt-readiness"]}
+{"id": "A0314", "pekerjaan": "badan_usaha.aktifkan", "kelas": "pintu", "ket": "Aktifkan kembali PT", "layar": ["settings-pt-profile"]}
+{"id": "A0315", "pekerjaan": "badan_usaha.tetapkan", "kelas": "pintu", "ket": "Ubah status PKP dengan tanggal berlaku dan alasan", "layar": ["settings-pt-profile"]}
+{"id": "A0316", "pekerjaan": "badan_usaha.tetapkan", "kelas": "pintu", "ket": "Batalkan perubahan PKP yang terjadwal", "layar": ["settings-pt-profile"]}
+{"id": "A0323", "pekerjaan": "dokumen.tanda_tangan", "kelas": "langkah", "ket": "Minta kode OTP penanda tangan", "layar": ["document-center", "rincian dokumen"]}
+{"id": "A0324", "pekerjaan": "dokumen.tanda_tangan", "kelas": "pintu", "ket": "Cocokkan OTP dan simpan tanda tangan", "layar": ["document-center", "rincian dokumen"]}
+{"id": "A0579", "pekerjaan": "sistem.pasang", "kelas": "pintu", "ket": "Simpan kunci layanan AI dan batas pemakaian Gemini", "layar": ["admin"]}
+{"id": "A0580", "pekerjaan": "sistem.pasang", "kelas": "langkah", "ket": "Uji kunci Gemini", "layar": ["admin"]}
+{"id": "A0581", "pekerjaan": "sistem.pasang", "kelas": "langkah", "ket": "Uji kunci OpenAI", "layar": ["admin"]}
+{"id": "A0582", "pekerjaan": "kirim_pesan.pasang", "kelas": "pintu", "ket": "Simpan sambungan WhatsApp tunggal", "layar": ["admin"]}
+{"id": "A0583", "pekerjaan": "kirim_pesan.pasang", "kelas": "pintu", "ket": "Pilih satu dari dua sambungan lama", "layar": ["admin"]}
+{"id": "A0584", "pekerjaan": "kirim_pesan.pasang", "kelas": "langkah", "ket": "Kirim pesan uji", "layar": ["admin"]}
+{"id": "A0763", "pekerjaan": "pengguna.kenalkan", "kelas": "tanpa_pemakai", "ket": "Dicari 'onboarding' di frontend/src: tidak ada satu berkas pun", "layar": []}
+{"id": "A0764", "pekerjaan": "pengguna.kenalkan", "kelas": "tanpa_pemakai", "ket": "Dicari 'onboarding' di frontend/src: tidak ada satu berkas pun", "layar": []}
+{"id": "A0800", "pekerjaan": "templat.ubah", "kelas": "pintu", "ket": "Simpan logo, kop, cap, dan gambar tanda tangan PT", "layar": ["pdf-templates"]}
+{"id": "A0801", "pekerjaan": "templat.ubah", "kelas": "pintu", "ket": "Pilih sumber identitas kop: Profil PT atau teks lama", "layar": ["pdf-templates"], "juga": ["badan_usaha.ubah"]}
+{"id": "A0802", "pekerjaan": "templat.ubah", "kelas": "baca", "ket": "Pratinjau rancangan", "layar": ["pdf-templates"]}
+{"id": "A0803", "pekerjaan": "templat.ubah", "kelas": "tanpa_pemakai", "ket": "Periksa kode isian naskah saat mengetik. Dicari 'validate-script' di frontend/src: tidak ada", "layar": []}
+{"id": "A0804", "pekerjaan": "templat.ubah", "kelas": "pintu", "ket": "Kembalikan templat ke bawaan", "layar": ["pdf-templates"]}
+{"id": "A0805", "pekerjaan": "templat.ubah", "kelas": "pintu", "ket": "Simpan templat cetak per jenis, untuk semua PT atau satu PT", "layar": ["pdf-templates"]}
+{"id": "A0808", "pekerjaan": "berkas.pindahkan", "kelas": "teknis", "ket": "Simpan pengaturan Cloudflare untuk penyimpanan foto", "layar": ["admin"]}
+{"id": "A0809", "pekerjaan": "berkas.pindahkan", "kelas": "teknis", "ket": "Nyalakan atau matikan untuk penyimpanan foto", "layar": ["admin"]}
+{"id": "A0810", "pekerjaan": "berkas.pindahkan", "kelas": "teknis", "ket": "Kosongkan salinan di server untuk penyimpanan foto", "layar": ["admin"]}
+{"id": "A0811", "pekerjaan": "berkas.pindahkan", "kelas": "teknis", "ket": "Pindahkan foto lama untuk penyimpanan foto", "layar": ["admin"]}
+{"id": "A0812", "pekerjaan": "berkas.pindahkan", "kelas": "teknis", "ket": "Uji sambungan untuk penyimpanan foto", "layar": ["admin"]}
+{"id": "A1152", "pekerjaan": "tampilan_daftar.simpan", "kelas": "langkah", "ket": "Simpan saringan daftar tersimpan milik pengguna", "layar": ["semua daftar"]}
+{"id": "A1153", "pekerjaan": "tampilan_daftar.simpan", "kelas": "langkah", "ket": "Hapus saringan daftar tersimpan milik pengguna", "layar": ["semua daftar"]}
+{"id": "A1154", "pekerjaan": "tampilan_daftar.simpan", "kelas": "langkah", "ket": "Ubah saringan daftar tersimpan milik pengguna", "layar": ["semua daftar"]}
+{"id": "A1155", "pekerjaan": "sistem.jadwalkan", "kelas": "pintu", "ket": "Jalankan satu atau semua tugas terjadwal sekarang", "layar": ["scheduler"]}
+{"id": "A1156", "pekerjaan": "pemberitahuan.tetapkan", "kelas": "pintu", "ket": "Jam tiap pengingat, pemakaian WhatsApp untuk pengingat, dan eskalasi", "layar": ["scheduler", "settings-whatsapp"], "juga": ["kirim_pesan.pasang"]}
+{"id": "A1157", "pekerjaan": "pemberitahuan.kirim", "kelas": "pintu", "ket": "Kirim ulang pesan pengingat yang gagal", "layar": ["settings-whatsapp"]}
+{"id": "A1158", "pekerjaan": "kirim_pesan.pasang", "kelas": "langkah", "ket": "Kirim pesan uji dari layar WhatsApp", "layar": ["settings-whatsapp"]}
+{"id": "A1159", "pekerjaan": "syarat_bayar.ubah", "kelas": "tanpa_pemakai", "ket": "Buat syarat bayar lewat rute lama. Layar Master per PT memakai /entity-masters/payment-terms (EntityMasterKindPanel.jsx:122-200); layar lain hanya membaca /payment-terms", "layar": []}
+{"id": "A1160", "pekerjaan": "syarat_bayar.ubah", "kelas": "tanpa_pemakai", "ket": "Nonaktifkan syarat bayar lewat rute lama. Layar Master per PT memakai /entity-masters/payment-terms (EntityMasterKindPanel.jsx:122-200); layar lain hanya membaca /payment-terms", "layar": []}
+{"id": "A1161", "pekerjaan": "syarat_bayar.ubah", "kelas": "tanpa_pemakai", "ket": "Ubah syarat bayar lewat rute lama. Layar Master per PT memakai /entity-masters/payment-terms (EntityMasterKindPanel.jsx:122-200); layar lain hanya membaca /payment-terms", "layar": []}
+{"id": "A1162", "pekerjaan": "syarat_bayar.ubah", "kelas": "tanpa_pemakai", "ket": "Buat khusus PT syarat bayar lewat rute lama. Layar Master per PT memakai /entity-masters/payment-terms (EntityMasterKindPanel.jsx:122-200); layar lain hanya membaca /payment-terms", "layar": []}
+{"id": "A1163", "pekerjaan": "pengaturan.ubah", "kelas": "tanpa_pemakai", "ket": "Pintu mati: selalu menjawab sudah pindah (410)", "layar": []}
+{"id": "A1292", "pekerjaan": "pengguna.buat", "kelas": "pintu", "ket": "Buat akun, boleh tertaut karyawan", "layar": ["settings-accounts"], "juga": ["kata_sandi.ubah"]}
+{"id": "A1293", "pekerjaan": "pengguna.nonaktifkan", "kelas": "pintu", "ket": "Nonaktifkan akun dan cabut sesinya", "layar": ["settings-accounts"]}
+{"id": "A1294", "pekerjaan": "pengguna.ubah", "kelas": "pintu", "ket": "Ubah akun: peran, PT, karyawan, lini, lokasi, kata sandi, asisten", "layar": ["settings-accounts"], "juga": ["kata_sandi.ubah"]}
+{"id": "A1295", "pekerjaan": "pengguna.aktifkan", "kelas": "pintu", "ket": "Aktifkan kembali akun", "layar": ["settings-accounts"]}
+{"id": "A1296", "pekerjaan": "kata_sandi.ubah", "kelas": "pintu", "ket": "Setel ulang kata sandi oleh Admin", "layar": ["settings-accounts"]}
+{"id": "A1297", "pekerjaan": "pengguna.cabut", "kelas": "pintu", "ket": "Keluarkan akun dari semua perangkat", "layar": ["settings-accounts"]}
+{"id": "J030", "pekerjaan": "persetujuan.ingatkan", "kelas": "pintu", "ket": "Pengingat pagi dokumen yang menunggu keputusan; angkanya dari sumber yang sama dengan Pusat Persetujuan", "layar": ["lonceng"]}
+{"id": "J032", "pekerjaan": "sistem.periksa", "kelas": "teknis", "ket": "Melaporkan kunci proses yang tertinggal karena server mati", "layar": ["lonceng"]}
+{"id": "J038", "pekerjaan": "sistem.hapus", "kelas": "teknis", "ket": "Membuang riwayat lama sesuai masa simpan", "layar": []}
+{"id": "J039", "pekerjaan": "berkas.pindahkan", "kelas": "teknis", "ket": "Mengirim foto yang masih di server ke Cloudflare", "layar": []}
+{"id": "J040", "pekerjaan": "berkas.hapus", "kelas": "teknis", "ket": "Membuang foto terhapus sesudah masa simpan", "layar": []}
+{"id": "J059", "pekerjaan": "pengaturan.ubah", "kelas": "pintu", "ket": "Menerapkan perubahan pengaturan yang tanggal berlakunya tiba", "layar": []}

@@ -24,8 +24,8 @@
 | P16 | SDM, gaji, insentif | 92/92 | 25/25 | 26/26 | 41 | 30 | 46 (8) | lengkap |
 | P17 | RFID, handheld, printer | 96/96 | 23/23 | 8/8 | 32 | 28 | 29 (2) | lengkap |
 | P18 | Pengaturan, akses, persetujuan, dokumen | 96/96 | 29/29 | 39/39 | 98 | 39 | 40 (5) | lengkap |
-| P19 | Meja kerja, Kotak Kerja, Tanya KN, laporan | 75/75 | 0/34 | 59/59 | 0 | 0 | 0 (0) | 51 kekurangan |
-| **Jumlah** | | **1393/1393** | **479/513** | **318/318** | **839** | **528** | **717 (141)** | |
+| P19 | Meja kerja, Kotak Kerja, Tanya KN, laporan | 75/75 | 34/34 | 59/59 | 38 | 16 | 37 (1) | lengkap |
+| **Jumlah** | | **1393/1393** | **513/513** | **318/318** | **877** | **544** | **754 (142)** | |
 
 ## Gelombang B dan C: menjalankan lewat tiap pintu
 
