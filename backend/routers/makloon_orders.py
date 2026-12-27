@@ -367,19 +367,36 @@ class PoBahanIn(BaseModel):
     supplier_name: Optional[str] = Field(None, max_length=200)
     material_price: Optional[float] = Field(None, ge=0)
     expected_delivery_date: Optional[str] = Field(None, max_length=10)
+    po_id: str = ""   # diisi = tautkan PO yang sudah dibuat sendiri, bukan membuat yang baru
 
 
 @router.post("/makloon-orders/{mko_id}/material-po")
 async def create_material_po(mko_id: str, request: Request, payload: PoBahanIn = PoBahanIn()) -> Dict[str, Any]:
-    """T-26 — "Buat PO bahan" untuk order Beli + Proses yang PO bahannya belum jadi. Aturannya di `services/makloon_po_bahan.py`."""
+    """T-26 — "Buat PO bahan" untuk order Beli + Proses yang bahannya belum dipesan, atau menautkan PO yang sudah dibuat sendiri.
+    Aturannya di `services/makloon_po_bahan.py`."""
     from services import makloon_po_bahan as mpb
     actor = await require_permission(request, "makloon_order", "create")
     await _assert_access(mko_id, await entity_ctx(request))
-    order = await mpb.buat_lagi(mko_id, payload.model_dump(), actor)
+    if payload.po_id:
+        await require_permission(request, "purchase_order", "view")
+    order = await mpb.buat_lagi(mko_id, payload.model_dump(), actor, payload.po_id)
+    order = (await mpb.tandai([order]))[0]
     await audit(actor.get("name", ""), "makloon_material_po", "makloon_order", mko_id,
-                {"mko_number": order.get("mko_number"), "po_number": order.get("po_number") or "", "gagal": (order.get("po_bahan") or {}).get("gagal") or ""})
-    order["po_bahan_belum"] = mpb.keadaan(order)
+                {"mko_number": order.get("mko_number"), "po_number": order.get("po_number") or "", "ditautkan": bool(payload.po_id), "gagal": bool(order["po_bahan_belum"])})
     return order
+
+
+@router.get("/makloon-orders/{mko_id}/material-po/candidates")
+async def material_po_candidates(mko_id: str, request: Request) -> Dict[str, Any]:
+    """T-26 — PO yang sudah dibuat sendiri dan bisa ditautkan sebagai PO bahan order ini."""
+    from services import makloon_po_bahan as mpb
+    await require_permission(request, "makloon_order", "create")
+    await require_permission(request, "purchase_order", "view")
+    await _assert_access(mko_id, await entity_ctx(request))
+    order = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0}) or {}
+    if not (await mpb.tandai([order]))[0]["po_bahan_belum"]:
+        return {"items": []}
+    return {"items": [{k: v for k, v in c.items() if k != "_baris"} for c in await mpb.calon_po(order)]}
 
 
 @router.get("/makloon-orders/{mko_id}/shipments")

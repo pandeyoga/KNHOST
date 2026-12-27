@@ -1323,11 +1323,11 @@ async def makloon_queues(eq: Dict[str, Any], *, nilai_terlihat: bool) -> List[Di
     # T-26 — order Beli + Proses yang PO bahannya belum jadi. Antreannya hanya muncul bila ada isinya.
     from services import makloon_po_bahan as mpb
     tanpa_po = []
-    for m in await db.makloon_orders.find({**eq, "mode": mpb.BELI, "po_id": {"$in": ["", None]}, "status": "draft"}, {"_id": 0, "timeline": 0}).sort("created_at", 1).to_list(None):
-        if belum := mpb.keadaan(m):
+    for m in await mpb.tandai(await db.makloon_orders.find({**eq, "mode": mpb.BELI, "status": "draft"}, {"_id": 0, "timeline": 0}).sort("created_at", 1).to_list(None)):
+        if belum := m["po_bahan_belum"]:
             tanpa_po.append(_row(ref_type="makloon_order", ref_id=m["id"], number=m.get("mko_number") or "", title=m.get("material_name") or "Bahan",
                                  subtitle=" · ".join(x for x in (f"{wip.angka(m.get('material_qty') or 0)} {m.get('material_unit') or ''} belum dipesan",
-                                                                  belum["isian"]["supplier_name"], "sedang dibuat" if belum["sedang"] else "") if x), value=0,
+                                                                  "sedang dibuat" if belum["sedang"] else "") if x), value=0,
                                  age_days=_age_days(m.get("created_at")), at=m.get("created_at"), badge="PO bahan belum dibuat", action="Buka", action_kind="open",
                                  entity_id=m.get("entity_id", "")))
     return [

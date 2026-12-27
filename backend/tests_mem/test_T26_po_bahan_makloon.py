@@ -106,7 +106,7 @@ async def test_harga_nol_memakai_harga_terakhir_pemasoknya_dan_menyebutnya(klien
     r = await _buat(klien, kepala_admin, await _beli(db, d, material_price=0))
     assert r.status_code == 200, r.text
     (po,) = await _po(db, d)
-    assert po["items"][0]["price"] == 19500 and any("harga terakhir" in w for w in r.json()["warnings"])
+    assert po["items"][0]["price"] == 19500 and any("Barang Pemasok" in w for w in r.json()["warnings"])
 
 
 async def test_pesanan_khusus_berrute_beli_bahan_ditolak_sebelum_pr_nya_lahir(klien, kepala_admin, db, d, monkeypatch):

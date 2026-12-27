@@ -1002,7 +1002,7 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
     if not order.get("pr_id") and not menunggu:
         from services import material_reservation_service as _mres
         await _mres.reserve_for_mko(order, actor_name)
-    return safe_doc({**order, "po_bahan_belum": mpb.keadaan(order)})
+    return safe_doc((await mpb.tandai([order]))[0])
 
 
 async def po_bahan_tertunda(order: Dict[str, Any], isian: Dict[str, Any], pembuat: str) -> Dict[str, str]:
@@ -2958,6 +2958,7 @@ async def lengkapi_daftar_mko(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]
     """Kolom turunan daftar order makloon (dipakai daftar lama dan daftar berhalaman)."""
     from services.book_date import tanggal_buku
     hari_ini = tanggal_buku()
+    await mpb.tandai(rows)
     for r in rows:
         # G7-L2 — mitra & tenggat di daftar = langkah yang sedang/akan dikerjakan (belum diterima); semua sudah diterima
         # → langkah terakhir. Order yang selesai/batal tidak pernah dihitung telat.
@@ -2966,7 +2967,6 @@ async def lengkapi_daftar_mko(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]
         r["mitra_kini"] = kini.get("makloon_name") or ""
         r["tenggat"] = str(kini.get("due_date") or "")[:10]
         r["telat"] = bool(r["tenggat"]) and r["tenggat"] < hari_ini and r.get("status") in ("in_process", "partially_received")
-        r["po_bahan_belum"] = mpb.keadaan(r)
         r["step_count"] = len(r.get("steps", []))
         active = 0.0
         for s in r.get("steps", []):
@@ -3015,7 +3015,7 @@ async def makloon_order_detail(mko_id: str) -> Optional[Dict[str, Any]]:
     o["service_bills"] = await db.vendor_bills.find(
         {"makloon_order_id": mko_id}, {"_id": 0}).sort("created_at", 1).to_list(100)
     o["claim_summary"] = mclaim.summarize(o)
-    o["po_bahan_belum"] = mpb.keadaan(o)
+    await mpb.tandai([o])
     return safe_doc(o)
 
 

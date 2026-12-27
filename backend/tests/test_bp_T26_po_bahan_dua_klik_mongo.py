@@ -1,7 +1,8 @@
 """T-26 lanjutan (28 Des 2026) — PO bahan order makloon di MongoDB ASLI: banyak klik bersamaan, dan proses yang sungguh mati.
 
-Yang hanya bisa dibuktikan di sini: enam permintaan "Buat PO bahan" pada saat yang sama tidak pernah melahirkan dua PO, dan proses yang
-dimatikan (`os._exit`) sesudah ordernya tersimpan, sebelum atau sesudah PO-nya tertulis, diteruskan menjadi tepat satu PO.
+Yang hanya bisa dibuktikan di sini: enam permintaan "Buat PO bahan" pada saat yang sama tidak pernah melahirkan dua PO, juga sesudah PO
+sebelumnya dibatalkan; satu PO tidak pernah tertaut ke dua order; dan proses yang dimatikan (`os._exit`) sesudah ordernya tersimpan, sebelum
+atau sesudah PO-nya tertulis, diteruskan menjadi tepat satu PO. Ekspor server juga dibaca di sini.
 
 Fixture: barang, pemasok, dan order berawalan `TEST_T26` di `DB_NAME` milik server uji, dihapus lagi. Tidak untuk database nyata.
 Jalankan: REACT_APP_BACKEND_URL=<server uji> DB_NAME=<basis datanya> python -m pytest -n 0 tests/test_bp_T26_po_bahan_dua_klik_mongo.py
@@ -63,7 +64,7 @@ async def _sapu_uji():
     await db.purchase_orders.delete_many({"id": {"$in": po}})
     await db.makloon_orders.delete_many({"id": {"$in": mko}})
     await db.products.delete_many({"id": {"$in": [BAHAN, JADI]}})
-    await db.suppliers.delete_many({"id": SUP})
+    await db.suppliers.delete_many({"id": {"$in": [SUP, SUP + "_b"]}})
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -75,7 +76,8 @@ def dunia():
                  "harga_pokok": 20000, "created_at": now}
         await db.products.insert_one({**dasar, "id": BAHAN, "sku": "TEST-T26-M", "name": "Uji T26 bahan", "stage": "pfd"})
         await db.products.insert_one({**dasar, "id": JADI, "sku": "TEST-T26-V", "name": "Uji T26 jadi", "stage": "finished"})
-        await db.suppliers.insert_one({"id": SUP, "name": "Uji T26 Pemasok", "entity_id": KSC, "status": "active", "kind": "goods", "created_at": now})
+        for i in (SUP, SUP + "_b"):
+            await db.suppliers.insert_one({"id": i, "name": "Uji T26 Pemasok", "entity_id": KSC, "status": "active", "kind": "goods", "created_at": now})
     _run(isi())
     yield
     _run(_sapu_uji())
@@ -134,7 +136,8 @@ def test_isian_yang_salah_tidak_menyimpan_apa_pun(kirim):
     async def hitung():
         return await db.makloon_orders.count_documents({"material_product_id": BAHAN}), len(await db.purchase_orders.find({"items.product_id": BAHAN}).to_list(50))
     awal = _run(hitung())
-    for ubah, kata in (({"material_price": 0}, "Harga beli"), ({"supplier_id": "sup_tidak_ada", "supplier_name": ""}, "PO bahannya tidak bisa dibuat"),
+    for ubah, kata in (({"material_price": 0, "supplier_id": SUP + "_b"}, "Harga beli"),   # pemasok yang belum punya riwayat PO
+                        ({"supplier_id": "sup_tidak_ada", "supplier_name": ""}, "PO bahannya tidak bisa dibuat"),
                        ({"from_warehouse_id": ""}, "PO bahannya tidak bisa dibuat")):
         r = kirim("/makloon-orders", **_isi(**ubah))
         assert 400 <= r.status_code < 500 and kata in r.json()["detail"], (ubah, r.text)
@@ -164,3 +167,46 @@ def test_proses_mati_di_antara_order_dan_po_nya(kirim, titik, sudah):
     hasil = _serentak(kirim, oid)
     assert {r.status_code for r in hasil} <= {200, 409} and any(r.status_code == 200 for r in hasil), [(r.status_code, r.text[:200]) for r in hasil]
     _tertaut(oid)
+
+
+def test_enam_klik_sesudah_po_nya_dibatalkan_hanya_satu_po_baru(kirim):
+    oid = kirim("/makloon-orders", **_isi()).json()["id"]
+    lama = _order(oid)["po_id"]
+    _run(db.purchase_orders.update_one({"id": lama}, {"$set": {"status": "cancelled"}}))
+    hasil = _serentak(kirim, oid)
+    assert {r.status_code for r in hasil} <= {200, 409} and any(r.status_code == 200 for r in hasil), [(r.status_code, r.text[:200]) for r in hasil]
+    hidup = [p for p in _po() if p.get("makloon_order_id") == oid and p["status"] != "cancelled"]
+    kini = _order(oid)
+    assert len(hidup) == 1 and kini["po_id"] == hidup[0]["id"] and [x["id"] for x in kini["po_bahan_lama"]] == [lama]
+
+
+def test_satu_po_tidak_pernah_tertaut_ke_dua_order(kirim):
+    order = []
+    for _ in range(3):
+        oid = kirim("/makloon-orders", **_isi()).json()["id"]
+        _run(db.purchase_orders.delete_many({"makloon_order_id": oid}))
+        _run(db.makloon_orders.update_one({"id": oid}, {"$set": {"po_id": "", "po_number": ""}, "$unset": {"po_bahan": ""}}))
+        order.append(oid)
+    r = kirim("/purchase-orders", supplier_id=SUP, entity_id=KSC, warehouse_id=WH, route_reason="uji T26 rute",
+              items=[{"product_id": BAHAN, "quantity": 10, "unit": "yard", "price": 1000, "expected_grade": "A"}])
+    assert r.status_code == 200, r.text
+    po = r.json()["id"]
+    with ThreadPoolExecutor(6) as kolam:
+        hasil = list(kolam.map(lambda o: kirim(f"/makloon-orders/{o}/material-po", po_id=po), order * 2))
+    assert {x.status_code for x in hasil} <= {200, 409}, [(x.status_code, x.text[:200]) for x in hasil]
+    pemilik = [o for o in order if _order(o)["po_id"] == po]
+    assert len(pemilik) == 1 and _run(db.purchase_orders.find_one({"id": po}))["makloon_order_id"] == pemilik[0]
+    assert all("saga_lock" not in _order(o) for o in order)
+
+
+def test_ekspor_server_tidak_memuat_isian_pembelian(kirim):
+    kirim("/makloon-orders", **_isi(material_price=21777))
+    r = kirim("/export-center/quick", dataset="makloon_orders", format="csv")
+    assert r.status_code == 200 and "MKO-" in r.text, (r.status_code, r.text[:200])
+    assert "Uji T26 Pemasok" not in r.text and "21777" not in r.text and SUP not in r.text
+
+
+def test_harga_kosong_memakai_harga_po_terakhir(kirim):
+    kirim("/makloon-orders", **_isi(material_price=1234))
+    r = kirim("/makloon-orders", **_isi(material_price=0))
+    assert r.status_code == 200 and _tertaut(r.json()["id"])["items"][0]["price"] == 1234, r.text[:300]

@@ -116,6 +116,38 @@ test("harga berpecahan tiga angka tidak berubah menjadi ribuan", async () => {
   expect(mockPost.mock.calls[0][1].material_price).toBe(12.345);
 });
 
+const CALON = [{ id: "po_7", po_number: "KSC/PO-7", supplier_name: "Pemasok A", quantity: 120, unit: "yard", warehouse_name: "Rancamalang", status: "pending", created_at: "2026-12-20T00:00:00Z" },
+  { id: "po_8", po_number: "KSC/PO-8", supplier_name: "Pemasok B", quantity: 100, unit: "yard", status: "completed", created_at: "2026-12-21T00:00:00Z" }];
+const denganCalon = (items) => mockGet.mockImplementation((url) => (url.endsWith("/candidates") ? Promise.resolve({ data: { items } }) : Promise.resolve({ data: [] })));
+
+test("PO yang sudah dibuat sendiri: ditawarkan hanya bila ada yang cocok, lalu yang dipilih yang ditautkan", async () => {
+  denganCalon([]);
+  await pasang(<MkoPoBahan order={order()} boleh onDone={() => {}} />);
+  expect(q("mko-po-bahan-buat")).toBeTruthy();
+  expect(q("mko-po-bahan-taut")).toBeNull();
+  document.body.innerHTML = "";
+  denganCalon(CALON);
+  const selesai = [];
+  mockPost.mockImplementation(() => Promise.resolve({ data: { po_number: "KSC/PO-8", po_bahan_belum: null } }));
+  await pasang(<MkoPoBahan order={order()} boleh onDone={(o) => selesai.push([o.po_number, o.ditautkan])} />);
+  await klik("mko-po-bahan-taut");
+  await klik("mko-po-taut-simpan");
+  expect(mockPost).not.toHaveBeenCalled();
+  expect(q("mko-po-taut-modal").textContent).toContain("Pilih PO-nya dulu.");
+  await act(async () => { q("mko-po-taut-po_8").querySelector("input").click(); });
+  await klik("mko-po-taut-simpan");
+  expect(mockPost.mock.calls).toEqual([["/api/makloon-orders/mko_1/material-po", { po_id: "po_8" }]]);
+  expect(selesai).toEqual([["KSC/PO-8", true]]);
+});
+
+test("isian yang tidak tampil untuk akun ini: boleh dikosongkan, dan yang dikirim bukan nol", async () => {
+  await pasang(<MkoPoBahan order={order({ isian: null, sebab: "Sebabnya terlihat oleh yang mengurus pembelian." })} boleh onDone={() => {}} />);
+  await klik("mko-po-bahan-buat");
+  expect(q("mko-po-bahan-modal").textContent).toContain("Kosong = memakai harga semula");
+  await klik("mko-po-bahan-simpan");
+  expect(mockPost.mock.calls[0][1]).toMatchObject({ supplier_id: "", material_price: null });
+});
+
 test("kabar dari halaman lain hanya ada bila PO bahannya belum jadi", () => {
   expect(kabarPoBahan({ mko_number: "KSC/MKO-1", po_bahan_belum: null })).toBe("");
   expect(kabarPoBahan(order())).toMatch(/KSC\/MKO-1 sudah dibuat, tetapi PO bahannya belum\. Anggaran.*Buat PO bahan/);
