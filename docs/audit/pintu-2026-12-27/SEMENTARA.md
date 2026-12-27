@@ -55,6 +55,15 @@
 16. Jangan menekan **Tandai Diterima** sebelum barang benar-benar diterima, dan jangan membatalkan surat jalan sesudahnya.
 17. Bila alamat, tanggal, atau cara kirim berubah sesudah barang disusun ke truk, ubah lewat **Kiriman**, bukan Ubah pesanan, lalu cek isi truknya.
 
+## Retur pelanggan
+- Barang retur yang **dikirim sendiri oleh toko** tidak muncul di layar gudang. Saat barangnya tiba, gudang memberi tahu sales, dan sales yang mencatatnya. Taruh terpisah dan tempel nomor returnya.
+- Roll retur yang **sudah dipotong toko** mendapat nomor baru tanpa label. Cetak dan tempel labelnya sebelum ditaruh di rak; kalau tidak, opname menganggapnya hilang.
+- Periksa barang salah kirim **sebelum** toko dibayar atau dipotong tagihannya; sesudah itu QC tidak bisa menolaknya.
+
+## Stok yang berkurang
+- **Turunkan ke BS** bisa dilakukan satu orang tanpa kabar. Admin Gudang mengecek daftar roll BS baru setiap minggu.
+- **Contoh gratis**: ketik panjang potongnya dan cek sebelum menyimpan; sistem tidak menolak bila satu roll penuh yang dipotong.
+
 ## Keuangan dan SDM
 18. Sebelum membayar ekspedisi, cek apakah fakturnya sudah tercatat di Biaya Masuk **dan** Tagihan Biaya.
 18a. Catat biaya lewat satu cara saja, dan jangan memakai Jurnal manual untuk kas dan bank. Sebelum mencatat dari mutasi bank, cek apakah uangnya sudah tercatat di menu lain.
