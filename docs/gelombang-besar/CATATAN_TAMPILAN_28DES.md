@@ -174,3 +174,11 @@ Kata pemilik: "masih flat". Foto: `t33_galeri_rnd.png`. Yang terlihat: di bawah 
 * Sebab: `SampleGalleryPanel.jsx` tidak dibungkus kartu. Tampilan Daftar di layar yang sama memakai tabel bersama, jadi punya kartu dan kepala biru; Galeri dibuat terpisah dan tidak ikut.
 * Isinya juga dobel: jumlahnya ditulis dua kali ("0 permintaan" dan "0 dari 0 sample"), dan saringannya terbagi di dua baris (lima di bilah, empat lagi di balik tombol).
 * Usul: satu kartu berisi bilah (pilihan Papan, Daftar, Galeri di dalamnya; satu tombol Saringan; satu hitungan) dan isinya. Bentuk kosongnya sama dengan layar lain (T-28), dengan tombol Buat permintaan.
+
+## T-34. Uji Ulang, tampilan Galeri: tidak jelas gunanya
+Kata pemilik: "apa maksudnya galeri uji ulang ?". Foto: `t34_uji_ulang.png`.
+* Uji ulang = memeriksa lagi barang yang sudah dijual, ke pemasok yang berkontrak atau pernah menerima PO. Tidak membuat barang baru; hasil gagal menunggu keputusan penanggung jawab dan tidak menghentikan penjualan.
+* Galeri = sample yang sama, ditampilkan sebagai kartu berfoto bukti hasilnya.
+* Uji Ulang memakai layar Sample R&D yang sama (`RndSamplesView` dengan tujuan `revalidation`), jadi tiga tampilannya ikut terbawa tanpa ditimbang gunanya.
+* Kesalahan isi: di Galeri, saringan tujuan bawaannya "Semua tujuan" (`galleryPurpose` = `all`), jadi Galeri di Uji Ulang menampilkan sample produk baru juga; isinya sama dengan Galeri di Sample R&D. Kalimat kosongnya pun memakai kalimat sample baru.
+* Usul: Uji Ulang cukup Daftar (barang, pemasok, alasan uji, hasil, keputusan); fotonya dilihat di rincian. Galeri hanya di Sample R&D.
