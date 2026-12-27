@@ -148,3 +148,14 @@ Kata pemilik: "rnd tidak perlu ada grade, definisi grade adalah barang yang dibe
 
 ## Contoh rancangan putaran 1
 Tiga layar (T-08, T-11 s.d. T-15, T-18 s.d. T-21) sudah bisa dicoba: https://claude.ai/artifact/3dk1T8GNDr6JRPE2TzKZEE. Menunggu penilaian pemilik. Yang belum diputuskan: artikel yang pernah dibeli tetapi tanpa kontrak yang berlaku, ditolak atau boleh dengan harga terakhir (di contoh masih boleh).
+
+## T-31. Buat sample: warna baru buntu (kerusakan alur)
+Kata pemilik: "saya klik warna baru namun tidak bisa dan button ini tidak ada respon apapun. harusnya bisa dipilih warna baru lalu pilih warna berdasarkan pantone atau kode (dimana belum final nanti finalnya ketika acc hasil)". Foto: `t31_warna_baru.png`.
+* **Tombolnya memang tidak berefek:** "Warna baru dari labdip" hanya membuka kotak yang sudah terbuka (`setShowLabdip(true)`), jadi klik kedua tidak mengubah apa pun (`SpecVariantFields.jsx`).
+* **Alurnya berputar:** warna baru hanya boleh dari labdip yang sudah disetujui, padahal form ini justru dipakai untuk memulai labdipnya.
+* **Isian warna baru sebenarnya sudah ada** (`ColorTargetsEditor.jsx`: nama, warna, kode Pantone, atau dari Pustaka; sampai 10 warna sekaligus), tetapi baru muncul di bagian bawah sesudah "Labdip" dicentang. Jadi warna ditanyakan di dua tempat yang tidak saling tahu.
+* Server sudah mendukung yang diminta pemilik: warna sample bersifat sementara, dan saat labdip disetujui baru menjadi warna di Pustaka Warna (`rnd_flow_service.color_from_labdip`).
+* **Keputusan pemilik:** di Buat sample orang memilih "Warna baru", lalu menentukannya lewat Pantone atau kode. Statusnya sementara; final saat hasilnya di-ACC.
+* **Usul:** satu isian warna saja, di bawah artikel: pilih warna yang ada, atau "Warna baru" (nama, kode Pantone, kode warna, atau foto contoh), bertanda "sementara". Saat ACC: nama dan nomor warna final ditetapkan, lalu varian lahir. Kotak kuning dan isian grade dihapus (T-30).
+* Aplikasi tidak punya daftar warna Pantone; kodenya diketik dan contoh warnanya dipilih sendiri. Daftar resmi Pantone berlisensi.
+* Pesan bertentangan di layar yang sama: "Pilih seluruh atribut varian" (merah) dan "Boleh dipilih nanti".
