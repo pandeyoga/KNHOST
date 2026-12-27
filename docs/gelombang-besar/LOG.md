@@ -341,6 +341,13 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
   Latihan pemasangan `ee5ec103` (gambar backend dan web dibangun dari `main`, di atas salinan data versi lama): menyala 15 detik, `STOK SAMA
   PERSIS`, tujuh peran bisa masuk, PDF rekening pelanggan tercetak, layar komputer dan HP terbuka tanpa galat.
 
+- **27 Des, QC yang diminta sales (GQ-1).** Pemilik: "ya perbaiki, dan kembangkan dan pikirkan bagaimana ux yang baiknya". Petugas QC memutus per roll
+  dan mengirim hasilnya sendiri; roll yang tidak lolos langsung diganti; contoh yang gagal naik menjadi seluruh roll. Rinciannya `hasil/GQ-1.md`.
+  Ada di cabang kerja saja.
+- **27 Des, pemeriksaan semua fitur.** Pemilik: "semua temuan tampung jangan langsung mulai ... karena saya ingin verifikasi dulu semuanya". Gudang,
+  logistik, Tanya KN, WorkHub, handheld, printer, dan reader diperiksa dan ditulis sebagai laporan. Tidak ada yang diperbaiki sebelum pemilik memilih.
+- `tests/test_l05_l06_t1_iter199.py::test_receive_shared_warehouse_ok` gagal juga di kode sebelum GQ-1: persiapan datanya usang.
+
 ## Temuan di luar unit
 
 Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang diperbaiki:
