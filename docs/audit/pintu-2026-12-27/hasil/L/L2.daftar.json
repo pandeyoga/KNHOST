@@ -1,0 +1,3008 @@
+{
+ "lensa": "L2",
+ "judul": "HP dibanding komputer (dan alat pindai)",
+ "cara_membuat": [
+  "Layar = setiap berkas .jsx di frontend/src/features/mobile/** dan frontend/src/features/sales/mobile/** (tanpa __tests__), dihitung skrip.",
+  "Tombol simpan = setiap panggilan yang mengubah data di pohon yang sama, dibaca dari pohon sintaks (AST, @babel/parser): axios/moneyPost/offlinePost/enqueue langsung, kiriman lewat usePindai, fungsi simpan bersama di luar pohon HP, dan komponen bersama di luar pohon HP yang isinya bisa menyimpan. Panggilan bersyarat yang lolos skrip ditambah dengan tangan setelah pencarian pola `(a ? b : c)(` (L2-T229).",
+  "C72 = setiap Activity, setiap jenis tugas di core/TaskKind.java, dan setiap tindakan menulis di core/ApiClient.java dan core/Outbox.java, disusun dengan tangan dari berkas itu.",
+  "Padanan komputer dicari skrip kedua (pemakai komponen, fungsi, atau alamat yang sama di luar pohon HP), lalu dibuka satu per satu; tombol yang memakai komponen bersama dinilai pada komponennya sekali."
+ ],
+ "skrip": "// Penyebut lensa L2: layar HP, tombol simpan HP (langsung, lewat fungsi bersama, lewat komponen bersama), tindakan C72.\nconst fs=require(\"fs\"),path=require(\"path\");\nconst ROOT=\"/home/user/KNHOST\",SRC=ROOT+\"/frontend/src\";\nconst {parse}=require(ROOT+\"/frontend/node_modules/@babel/parser\");\nconst DIRS=[\"features/mobile\",\"features/sales/mobile\"];\nconst semua=[];(function j(d){for(const e of fs.readdirSync(d,{withFileTypes:true})){const f=path.join(d,e.name);if(e.isDirectory()){if(!/__tests__|__mocks__/.test(e.name))j(f);}else if(/\\.jsx?$/.test(e.name)&&!/\\.test\\./.test(e.name))semua.push(f);}})(SRC);\nconst ada=new Set(semua),rel=f=>path.relative(SRC,f);\nconst temukan=(dari,s)=>{let b=s.startsWith(\"@/\")?path.join(SRC,s.slice(2)):s.startsWith(\".\")?path.resolve(path.dirname(dari),s):null;if(!b)return null;for(const k of[\"\",\".js\",\".jsx\",\"/index.js\",\"/index.jsx\"])if(ada.has(b+k))return b+k;return null;};\nconst tel=(n,h,p)=>{if(!n||typeof n!==\"object\")return;if(Array.isArray(n)){for(const x of n)tel(x,h,p);return;}if(typeof n.type!==\"string\")return;h(n,p);for(const k in n)if(!/^(loc|leadingComments|trailingComments|innerComments)$/.test(k)){const v=n[k];if(v&&typeof v===\"object\")tel(v,h,n);}};\nconst info={};\nconst tulis=n=>{if(!/CallExpression$/.test(n.type))return null;const c=n.callee;\n if(c.type===\"MemberExpression\"&&!c.computed&&[\"post\",\"put\",\"patch\",\"delete\"].includes(c.property.name)&&c.object.type===\"Identifier\"&&/axios|api|http|client/i.test(c.object.name)&&c.object.name!==\"grnApi\")return c.property.name.toUpperCase();\n if(c.type===\"MemberExpression\"&&c.object.type===\"Identifier\"&&c.object.name===\"grnApi\"&&[\"post\",\"patch\",\"del\",\"create\",\"createArrival\",\"upload\"].includes(c.property.name))return \"grnApi.\"+c.property.name;\n if(c.type===\"Identifier\"&&/^(moneyPost|moneyPut|moneyPatch|moneyDelete|offlinePost|enqueue)$/.test(c.name))return c.name;return null;};\nfor(const f of semua){const t=fs.readFileSync(f,\"utf8\");let a;try{a=parse(t,{sourceType:\"module\",plugins:[\"jsx\"],errorRecovery:true});}catch(e){continue;}\n const I={impor:{},ekspor:{},t,a,tulis:0,dep:new Set()};info[f]=I;\n for(const s of a.program.body){if(s.type===\"ImportDeclaration\"){const k=temukan(f,s.source.value);if(k){I.dep.add(k);for(const x of s.specifiers)I.impor[x.local.name]={f:k,n:x.type===\"ImportDefaultSpecifier\"?\"default\":x.imported?.name||\"*\"};}}\n  if(s.type===\"ExportNamedDeclaration\"&&s.source){const k=temukan(f,s.source.value);if(k)I.dep.add(k);}\n  const d=s.type===\"ExportNamedDeclaration\"?s.declaration:s.type===\"ExportDefaultDeclaration\"?s.declaration:null;\n  if(d){const nama=s.type===\"ExportDefaultDeclaration\"?\"default\":d.id?.name;const put=(nm,node)=>{let w=0;tel(node,n=>{if(tulis(n))w++;});I.ekspor[nm]=w;};\n   if(d.type===\"VariableDeclaration\")d.declarations.forEach(x=>{if(x.id.name)put(x.id.name,x);});else put(nama,d);}}\n tel(a.program,n=>{if(tulis(n))I.tulis++;});}\nconst memo={};const tutup=(f,lihat=new Set())=>{if(lihat.has(f))return 0;lihat.add(f);let w=info[f]?.tulis||0;if(w)return w;for(const d of info[f]?.dep||[]){w=tutup(d,lihat);if(w)return w;}return 0;};\nconst adaTulis=f=>memo[f]??(memo[f]=tutup(f));\nconst punyaku=f=>DIRS.some(d=>rel(f).startsWith(d+\"/\"));\nconst ABAI=/^components\\/(?!GantiSandi|WaitingQueueBoard|PosisiRetur)|^services\\/(?!approvalDecisions)|^utils\\/|^hooks\\/|^config\\/|^context\\//;\nconst out=[];const layar=[];\nfor(const f of semua.filter(punyaku)){const I=info[f];const b=rel(f);const tumpuk=[];\n if(/\\.jsx$/.test(f))layar.push({jenis:\"layar\",berkas:b});\n const jalan=(n,fn)=>{if(!n||typeof n!==\"object\")return;if(Array.isArray(n)){n.forEach(x=>jalan(x,fn));return;}if(typeof n.type!==\"string\")return;\n  let nm=fn;if(n.type===\"FunctionDeclaration\"&&n.id)nm=/^[A-Z]/.test(n.id.name)||!fn?n.id.name:fn+\".\"+n.id.name;if(n.type===\"VariableDeclarator\"&&n.id.name&&n.init&&/Function/.test(n.init.type))nm=/^[A-Z]/.test(n.id.name)||!fn?n.id.name:fn.split(\".\")[0]+\".\"+n.id.name;\n  const w=tulis(n);const br=n.loc?.start.line;\n  if(w)out.push({jenis:\"tombol\",cara:\"langsung\",berkas:b,baris:br,fungsi:fn,metode:w,alamat:I.t.slice(n.arguments[0]?.start||0,n.arguments[0]?.end||0).replace(/\\s+/g,\" \").slice(0,140)+(w.startsWith(\"grnApi\")?\" \"+I.t.slice(n.arguments[1]?.start||0,n.arguments[1]?.end||0).slice(0,60):\"\")});\n  else if(n.type===\"ObjectProperty\"&&n.key.name===\"kirim\"&&/Function/.test(n.value.type))out.push({jenis:\"tombol\",cara:\"pindai\",berkas:b,baris:br,fungsi:fn,metode:\"offlinePost\",alamat:(I.t.slice(n.start,n.end).match(/url: ?(`[^`]+`)/g)||[]).join(\" \").slice(0,200)});\n  else if(/CallExpression$/.test(n.type)&&n.callee.type===\"Identifier\"&&I.impor[n.callee.name]){const k=I.impor[n.callee.name];if(!punyaku(k.f)&&!/^use[A-Z]/.test(n.callee.name)&&(info[k.f].ekspor[k.n]>0||[\"putuskanBaris\",\"teruskanTerhenti\",\"setujuiOpname\",\"setujuiTransfer\",\"tolakTransfer\",\"kirimHasilPesanan\",\"berangkatDenganTanya\",\"pindahTahap\",\"catatDiingatkan\",\"tolakPermintaanInternal\",\"markReminded\",\"simpanTemuan\",\"tutupBukanRoll\"].includes(n.callee.name)))out.push({jenis:\"tombol\",cara:\"fungsi_bersama\",berkas:b,baris:br,fungsi:fn,metode:\"fn\",alamat:n.callee.name+\" (\"+rel(k.f)+\")\"});}\n  else if(/CallExpression$/.test(n.type)&&n.callee.type===\"MemberExpression\"&&n.callee.object.name===\"regApi\"&&[\"addLine\",\"photo\",\"markWritten\",\"voidLine\",\"rack\"].includes(n.callee.property.name))out.push({jenis:\"tombol\",cara:\"fungsi_bersama\",berkas:b,baris:br,fungsi:fn,metode:\"fn\",alamat:\"regApi.\"+n.callee.property.name});\n  else if(n.type===\"JSXOpeningElement\"&&n.name.type===\"JSXIdentifier\"&&I.impor[n.name.name]){const k=I.impor[n.name.name];if(!punyaku(k.f)&&!ABAI.test(rel(k.f))&&adaTulis(k.f))out.push({jenis:\"tombol\",cara:\"komponen_bersama\",berkas:b,baris:br,fungsi:fn,metode:\"JSX\",alamat:n.name.name+\" (\"+rel(k.f)+\")\"});}\n  for(const k in n)if(!/^(loc|leadingComments|trailingComments|innerComments)$/.test(k)){const v=n[k];if(v&&typeof v===\"object\")jalan(v,nm);}};\n jalan(I.a.program.body,\"\");}\nfs.writeFileSync(__dirname+\"/raw.json\",JSON.stringify({layar,out},null,1));\nconsole.log(layar.length,out.length);const c={};out.forEach(x=>c[x.cara]=(c[x.cara]||0)+1);console.log(c);\nout.forEach((x,i)=>console.log(i,x.cara[0]+(x.cara===\"pindai\"?\"p\":x.cara.split(\"_\")[0][0]),x.berkas.replace(\"features/\",\"\")+\":\"+x.baris,x.fungsi,x.metode,x.alamat));\n",
+ "jumlah": {
+  "layar": 106,
+  "tombol": 230,
+  "c72": 32
+ },
+ "daftar": [
+  {
+   "id": "L2-T000",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/MobileAccountMenu.jsx",
+   "baris": 70,
+   "fungsi": "MobileAccountMenu",
+   "metode": "JSX",
+   "alamat": "JendelaSandi (components/GantiSandi.jsx)"
+  },
+  {
+   "id": "L2-T001",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/MobileAppSwitch.jsx",
+   "baris": 51,
+   "fungsi": "MobileAppSwitch.wrap",
+   "metode": "JSX",
+   "alamat": "DocPreviewHost (features/documents/preview/DocPreviewModal.jsx)"
+  },
+  {
+   "id": "L2-T002",
+   "golongan": "tombol",
+   "cara": "fungsi_bersama",
+   "berkas": "frontend/src/features/mobile/MobileApprovalInbox.jsx",
+   "baris": 192,
+   "fungsi": "MobileApprovalInbox.putuskan",
+   "metode": "fn",
+   "alamat": "teruskanTerhenti (features/manager/JendelaKendala.jsx)"
+  },
+  {
+   "id": "L2-T003",
+   "golongan": "tombol",
+   "cara": "fungsi_bersama",
+   "berkas": "frontend/src/features/mobile/MobileApprovalInbox.jsx",
+   "baris": 194,
+   "fungsi": "MobileApprovalInbox.putuskan",
+   "metode": "fn",
+   "alamat": "putuskanBaris (features/approvals/queueActions.js)"
+  },
+  {
+   "id": "L2-T004",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/MobileApprovalInbox.jsx",
+   "baris": 238,
+   "fungsi": "MobileApprovalInbox",
+   "metode": "JSX",
+   "alamat": "JendelaKendala (features/manager/JendelaKendala.jsx)"
+  },
+  {
+   "id": "L2-T005",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/MobileApprovalInbox.jsx",
+   "baris": 242,
+   "fungsi": "MobileApprovalInbox",
+   "metode": "JSX",
+   "alamat": "ApprovalDecisionModal (features/approvals/ApprovalDecisionModal.jsx)"
+  },
+  {
+   "id": "L2-T006",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/MobileApprovalInbox.jsx",
+   "baris": 246,
+   "fungsi": "MobileApprovalInbox",
+   "metode": "JSX",
+   "alamat": "MyApprovalDecisionModal (features/approvals/MyApprovalDecisionModal.jsx)"
+  },
+  {
+   "id": "L2-T007",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/MobileDriverApp.jsx",
+   "baris": 38,
+   "fungsi": "MobileDriverApp",
+   "metode": "JSX",
+   "alamat": "DriverTodayPanel (features/logistics/DriverTodayPanel.jsx)"
+  },
+  {
+   "id": "L2-T008",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/MobileDriverApp.jsx",
+   "baris": 49,
+   "fungsi": "MobileDriverApp",
+   "metode": "JSX",
+   "alamat": "DeliveryDetailModal (features/logistics/DeliveryDetailModal.jsx)"
+  },
+  {
+   "id": "L2-T009",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/MobileOpsApp.jsx",
+   "baris": 152,
+   "fungsi": "MobileOpsApp",
+   "metode": "JSX",
+   "alamat": "TanyaKnView (features/tanya/TanyaKnView.jsx)"
+  },
+  {
+   "id": "L2-T010",
+   "golongan": "tombol",
+   "cara": "fungsi_bersama",
+   "berkas": "frontend/src/features/mobile/MobileRegistration.jsx",
+   "baris": 129,
+   "fungsi": "FieldForm.save",
+   "metode": "fn",
+   "alamat": "regApi.addLine"
+  },
+  {
+   "id": "L2-T011",
+   "golongan": "tombol",
+   "cara": "fungsi_bersama",
+   "berkas": "frontend/src/features/mobile/MobileRegistration.jsx",
+   "baris": 130,
+   "fungsi": "FieldForm.save",
+   "metode": "fn",
+   "alamat": "regApi.photo"
+  },
+  {
+   "id": "L2-T012",
+   "golongan": "tombol",
+   "cara": "fungsi_bersama",
+   "berkas": "frontend/src/features/mobile/MobileRegistration.jsx",
+   "baris": 140,
+   "fungsi": "FieldForm.written",
+   "metode": "fn",
+   "alamat": "regApi.markWritten"
+  },
+  {
+   "id": "L2-T013",
+   "golongan": "tombol",
+   "cara": "fungsi_bersama",
+   "berkas": "frontend/src/features/mobile/MobileRegistration.jsx",
+   "baris": 144,
+   "fungsi": "FieldForm.remove",
+   "metode": "fn",
+   "alamat": "regApi.voidLine"
+  },
+  {
+   "id": "L2-T014",
+   "golongan": "tombol",
+   "cara": "fungsi_bersama",
+   "berkas": "frontend/src/features/mobile/MobileRegistration.jsx",
+   "baris": 148,
+   "fungsi": "FieldForm.rackDone",
+   "metode": "fn",
+   "alamat": "regApi.rack"
+  },
+  {
+   "id": "L2-T015",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/MobileTaskActions.jsx",
+   "baris": 29,
+   "fungsi": "ReprintRollButton",
+   "metode": "JSX",
+   "alamat": "CetakUlangButton (features/rfid/CetakUlangDialog.jsx)"
+  },
+  {
+   "id": "L2-T016",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/MobileTaskActions.jsx",
+   "baris": 68,
+   "fungsi": "InboundActions.receive",
+   "metode": "offlinePost",
+   "alamat": "`${API}/inbound/tasks/${task.id}/scan-receive`"
+  },
+  {
+   "id": "L2-T017",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/MobileTaskActions.jsx",
+   "baris": 98,
+   "fungsi": "InboundActions.complete",
+   "metode": "offlinePost",
+   "alamat": "`${API}/inbound/tasks/${task.id}/complete`"
+  },
+  {
+   "id": "L2-T018",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/MobileTaskActions.jsx",
+   "baris": 119,
+   "fungsi": "InboundActions",
+   "metode": "JSX",
+   "alamat": "InspectionRequestToggle (features/wms/inbound/InspectionRequestToggle.jsx)"
+  },
+  {
+   "id": "L2-T019",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/MobileTaskActions.jsx",
+   "baris": 129,
+   "fungsi": "InboundActions",
+   "metode": "JSX",
+   "alamat": "ReceiveUomPanel (features/wms/inbound/ReceiveUomPanel.jsx)"
+  },
+  {
+   "id": "L2-T020",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/MobileTaskActions.jsx",
+   "baris": 157,
+   "fungsi": "InboundActions",
+   "metode": "JSX",
+   "alamat": "InspectionRequestToggle (features/wms/inbound/InspectionRequestToggle.jsx)"
+  },
+  {
+   "id": "L2-T021",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/MobileTaskActions.jsx",
+   "baris": 178,
+   "fungsi": "OutboundActions.pick",
+   "metode": "offlinePost",
+   "alamat": "`${API}/outbound/tasks/${task.id}/scan-pick`"
+  },
+  {
+   "id": "L2-T022",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/MobileTaskActions.jsx",
+   "baris": 182,
+   "fungsi": "OutboundActions.dispatch",
+   "metode": "offlinePost",
+   "alamat": "`${API}/outbound/tasks/${task.id}/dispatch`"
+  },
+  {
+   "id": "L2-T023",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/MobileTaskActions.jsx",
+   "baris": 196,
+   "fungsi": "OutboundActions",
+   "metode": "JSX",
+   "alamat": "PickListPanel (features/wms/PickListPanel.jsx)"
+  },
+  {
+   "id": "L2-T024",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/MobileTaskActions.jsx",
+   "baris": 243,
+   "fungsi": "SampleCutActions.cut",
+   "metode": "offlinePost",
+   "alamat": "`${API}/outbound/tasks/${task.id}/cut-sample`"
+  },
+  {
+   "id": "L2-T025",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/antrean/AntreanIsianModal.jsx",
+   "baris": 34,
+   "fungsi": "AntreanIsianModal",
+   "metode": "JSX",
+   "alamat": "DuaHasil (features/inspections/DuaHasil.jsx)"
+  },
+  {
+   "id": "L2-T026",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/bersama/Absen.jsx",
+   "baris": 33,
+   "fungsi": "Absen.catat",
+   "metode": "POST",
+   "alamat": "`${API}/hr/attendance/${keluar ? \"clock-out\" : \"clock-in\"}`"
+  },
+  {
+   "id": "L2-T027",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/bersama/Absen.jsx",
+   "baris": 41,
+   "fungsi": "Absen",
+   "metode": "JSX",
+   "alamat": "KartuSandi (components/GantiSandi.jsx)"
+  },
+  {
+   "id": "L2-T028",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/bersama/Absen.jsx",
+   "baris": 61,
+   "fungsi": "Absen",
+   "metode": "JSX",
+   "alamat": "MyLeaveCard (features/hr/MyLeaveCard.jsx)"
+  },
+  {
+   "id": "L2-T029",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/bersama/Absen.jsx",
+   "baris": 63,
+   "fungsi": "Absen",
+   "metode": "JSX",
+   "alamat": "KartuSandi (components/GantiSandi.jsx)"
+  },
+  {
+   "id": "L2-T030",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/bersama/Tugas.jsx",
+   "baris": 30,
+   "fungsi": "Tugas",
+   "metode": "JSX",
+   "alamat": "TodoDetailPopup (features/todo/TodoDetailPopup.jsx)"
+  },
+  {
+   "id": "L2-T031",
+   "golongan": "tombol",
+   "cara": "fungsi_bersama",
+   "berkas": "frontend/src/features/mobile/bersama/Tugas.jsx",
+   "baris": 35,
+   "fungsi": "Tugas.selesai",
+   "metode": "fn",
+   "alamat": "aksiTugas (features/todo/todoApi.js)"
+  },
+  {
+   "id": "L2-T032",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/bersama/Tugas.jsx",
+   "baris": 58,
+   "fungsi": "Tugas",
+   "metode": "JSX",
+   "alamat": "TodoFormModal (features/todo/TodoFormModal.jsx)"
+  },
+  {
+   "id": "L2-T033",
+   "golongan": "tombol",
+   "cara": "pindai",
+   "berkas": "frontend/src/features/mobile/gudang/Ambil.jsx",
+   "baris": 46,
+   "fungsi": "Ambil",
+   "metode": "offlinePost",
+   "alamat": "url: `${API}${jalur}`"
+  },
+  {
+   "id": "L2-T034",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/Ambil.jsx",
+   "baris": 67,
+   "fungsi": "Ambil.lapor",
+   "metode": "POST",
+   "alamat": "`${API}/outbound/tasks/${task.id}/escalate`"
+  },
+  {
+   "id": "L2-T035",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/Ambil.jsx",
+   "baris": 73,
+   "fungsi": "Ambil.ambilDarurat",
+   "metode": "POST",
+   "alamat": "`${API}${jalur}`"
+  },
+  {
+   "id": "L2-T036",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/gudang/Ambil.jsx",
+   "baris": 93,
+   "fungsi": "Ambil",
+   "metode": "JSX",
+   "alamat": "JendelaKendala (features/manager/JendelaKendala.jsx)"
+  },
+  {
+   "id": "L2-T037",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/gudang/Ambil.jsx",
+   "baris": 96,
+   "fungsi": "Ambil",
+   "metode": "JSX",
+   "alamat": "RollDitolak (features/wms/RollDitolak.jsx)"
+  },
+  {
+   "id": "L2-T038",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/gudang/Ambil.jsx",
+   "baris": 115,
+   "fungsi": "Ambil",
+   "metode": "JSX",
+   "alamat": "TandaDitolak (features/wms/RollDitolak.jsx)"
+  },
+  {
+   "id": "L2-T039",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/gudang/Ambil.jsx",
+   "baris": 132,
+   "fungsi": "Ambil",
+   "metode": "JSX",
+   "alamat": "DocumentActionsBar (features/documents/DocumentActionsBar.jsx)"
+  },
+  {
+   "id": "L2-T040",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/gudang/Bs.jsx",
+   "baris": 41,
+   "fungsi": "Bs",
+   "metode": "JSX",
+   "alamat": "BsTerimaKarungModal (features/inventory/bs/BsTerimaKarungModal.jsx)"
+  },
+  {
+   "id": "L2-T041",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/gudang/Bs.jsx",
+   "baris": 42,
+   "fungsi": "Bs",
+   "metode": "JSX",
+   "alamat": "BsTurunkanModal (features/inventory/bs/BsTurunkanModal.jsx)"
+  },
+  {
+   "id": "L2-T042",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/Kendaraan.jsx",
+   "baris": 36,
+   "fungsi": "Catat.simpan",
+   "metode": "POST",
+   "alamat": "`${API}/vehicle-usage-logs`"
+  },
+  {
+   "id": "L2-T043",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/KirimanRetur.jsx",
+   "baris": 55,
+   "fungsi": "Baru.simpan",
+   "metode": "POST",
+   "alamat": "DASAR"
+  },
+  {
+   "id": "L2-T044",
+   "golongan": "tombol",
+   "cara": "pindai",
+   "berkas": "frontend/src/features/mobile/gudang/KirimanRetur.jsx",
+   "baris": 85,
+   "fungsi": "Rincian",
+   "metode": "offlinePost",
+   "alamat": "url: `${DASAR}/${id}/rolls` url: `${DASAR}/${id}/receive`"
+  },
+  {
+   "id": "L2-T045",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/KirimanRetur.jsx",
+   "baris": 95,
+   "fungsi": "Rincian.berangkat",
+   "metode": "POST",
+   "alamat": "`${DASAR}/${id}/dispatch`"
+  },
+  {
+   "id": "L2-T046",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/KirimanRetur.jsx",
+   "baris": 100,
+   "fungsi": "Rincian.batal",
+   "metode": "POST",
+   "alamat": "`${DASAR}/${id}/cancel`"
+  },
+  {
+   "id": "L2-T047",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/KirimanRetur.jsx",
+   "baris": 120,
+   "fungsi": "Rincian",
+   "metode": "DELETE",
+   "alamat": "`${DASAR}/${id}/rolls/${r.roll_id}`"
+  },
+  {
+   "id": "L2-T048",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/MejaGudang.jsx",
+   "baris": 37,
+   "fungsi": "putuskanTahanan",
+   "metode": "POST",
+   "alamat": "`${API}/inspections/${id}/lines/${l.id}/${lepas ? \"release-hold\" : \"reject-hold\"}`"
+  },
+  {
+   "id": "L2-T049",
+   "golongan": "tombol",
+   "cara": "fungsi_bersama",
+   "berkas": "frontend/src/features/mobile/gudang/MejaGudang.jsx",
+   "baris": 53,
+   "fungsi": "MejaGudang",
+   "metode": "fn",
+   "alamat": "teruskanTerhenti (features/manager/JendelaKendala.jsx)"
+  },
+  {
+   "id": "L2-T050",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/gudang/MejaGudang.jsx",
+   "baris": 97,
+   "fungsi": "MejaGudang",
+   "metode": "JSX",
+   "alamat": "JendelaKendala (features/manager/JendelaKendala.jsx)"
+  },
+  {
+   "id": "L2-T051",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/Muat.jsx",
+   "baris": 71,
+   "fungsi": "Muat.mulai",
+   "metode": "POST",
+   "alamat": "`${API}${dasar}/start`"
+  },
+  {
+   "id": "L2-T052",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/Muat.jsx",
+   "baris": 92,
+   "fungsi": "Muat.pindaiMuat",
+   "metode": "POST",
+   "alamat": "`${API}/outbound/loading-check/${sesi.id}/scan-label`"
+  },
+  {
+   "id": "L2-T053",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/Muat.jsx",
+   "baris": 100,
+   "fungsi": "Muat.selesaiCek",
+   "metode": "POST",
+   "alamat": "`${API}/outbound/loading-check/${sesi.id}/complete`"
+  },
+  {
+   "id": "L2-T054",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/Muat.jsx",
+   "baris": 104,
+   "fungsi": "Muat.batalCek",
+   "metode": "POST",
+   "alamat": "`${API}/outbound/loading-check/${sesi.id}/cancel`"
+  },
+  {
+   "id": "L2-T055",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/Muat.jsx",
+   "baris": 109,
+   "fungsi": "Muat.setujui",
+   "metode": "POST",
+   "alamat": "`${API}${dasar}/override`"
+  },
+  {
+   "id": "L2-T056",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/Muat.jsx",
+   "baris": 113,
+   "fungsi": "Muat.berangkat",
+   "metode": "offlinePost",
+   "alamat": "`${API}/outbound/so/${t.order_id}/dispatch-batch`"
+  },
+  {
+   "id": "L2-T057",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/gudang/Muat.jsx",
+   "baris": 124,
+   "fungsi": "Muat",
+   "metode": "JSX",
+   "alamat": "SuratJalanMuatanList (features/logistics/SuratJalanMuatanList.jsx)"
+  },
+  {
+   "id": "L2-T058",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/gudang/Muat.jsx",
+   "baris": 154,
+   "fungsi": "Muat",
+   "metode": "JSX",
+   "alamat": "RollDitolak (features/wms/RollDitolak.jsx)"
+  },
+  {
+   "id": "L2-T059",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/gudang/Muat.jsx",
+   "baris": 161,
+   "fungsi": "Muat",
+   "metode": "JSX",
+   "alamat": "TandaDitolak (features/wms/RollDitolak.jsx)"
+  },
+  {
+   "id": "L2-T060",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/Muat.jsx",
+   "baris": 171,
+   "fungsi": "Muat",
+   "metode": "POST",
+   "alamat": "`${API}${dasar}/simulate-tags`"
+  },
+  {
+   "id": "L2-T061",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/gudang/Muat.jsx",
+   "baris": 197,
+   "fungsi": "CetakLabelMuatan",
+   "metode": "JSX",
+   "alamat": "PrintRfidButton (features/rfid/PrintRfidDialog.jsx)"
+  },
+  {
+   "id": "L2-T062",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/Opname.jsx",
+   "baris": 45,
+   "fungsi": "putuskanOpname",
+   "metode": "POST",
+   "alamat": "`${API}/cycle-count/sessions/${id}/reject`"
+  },
+  {
+   "id": "L2-T063",
+   "golongan": "tombol",
+   "cara": "fungsi_bersama",
+   "berkas": "frontend/src/features/mobile/gudang/Opname.jsx",
+   "baris": 49,
+   "fungsi": "putuskanOpname",
+   "metode": "fn",
+   "alamat": "setujuiOpname (features/inventory/temuanOpname.js)"
+  },
+  {
+   "id": "L2-T064",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/Opname.jsx",
+   "baris": 71,
+   "fungsi": "Mulai.mulai",
+   "metode": "POST",
+   "alamat": "`${API}/cycle-count/sessions`"
+  },
+  {
+   "id": "L2-T065",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/Opname.jsx",
+   "baris": 72,
+   "fungsi": "Mulai.mulai",
+   "metode": "POST",
+   "alamat": "`${API}/cycle-count/sessions/${s.id}/roll-scope`"
+  },
+  {
+   "id": "L2-T066",
+   "golongan": "tombol",
+   "cara": "fungsi_bersama",
+   "berkas": "frontend/src/features/mobile/gudang/Opname.jsx",
+   "baris": 108,
+   "fungsi": "IsiTemuan.simpan",
+   "metode": "fn",
+   "alamat": "simpanTemuan (features/inventory/temuanOpname.js)"
+  },
+  {
+   "id": "L2-T067",
+   "golongan": "tombol",
+   "cara": "fungsi_bersama",
+   "berkas": "frontend/src/features/mobile/gudang/Opname.jsx",
+   "baris": 120,
+   "fungsi": "IsiTemuan",
+   "metode": "fn",
+   "alamat": "tutupBukanRoll (features/inventory/temuanOpname.js)"
+  },
+  {
+   "id": "L2-T068",
+   "golongan": "tombol",
+   "cara": "pindai",
+   "berkas": "frontend/src/features/mobile/gudang/Opname.jsx",
+   "baris": 149,
+   "fungsi": "Hitung",
+   "metode": "offlinePost",
+   "alamat": "url: `${API}${jalur}`"
+  },
+  {
+   "id": "L2-T069",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/Opname.jsx",
+   "baris": 169,
+   "fungsi": "Hitung.cariLagi",
+   "metode": "POST",
+   "alamat": "`${API}/cycle-count/sessions/${awal.id}/roll-missing-recount`"
+  },
+  {
+   "id": "L2-T070",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/Opname.jsx",
+   "baris": 176,
+   "fungsi": "Hitung.kirim",
+   "metode": "POST",
+   "alamat": "`${API}/cycle-count/sessions/${awal.id}/submit`"
+  },
+  {
+   "id": "L2-T071",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/Opname.jsx",
+   "baris": 189,
+   "fungsi": "Hitung",
+   "metode": "POST",
+   "alamat": "`${API}/cycle-count/sessions/${awal.id}/reopen`"
+  },
+  {
+   "id": "L2-T072",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/gudang/Opname.jsx",
+   "baris": 216,
+   "fungsi": "Hitung",
+   "metode": "JSX",
+   "alamat": "DocumentActionsBar (features/documents/DocumentActionsBar.jsx)"
+  },
+  {
+   "id": "L2-T073",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/gudang/Pengiriman.jsx",
+   "baris": 62,
+   "fungsi": "Pengiriman",
+   "metode": "JSX",
+   "alamat": "DeliveryCreateModal (features/logistics/DeliveryCreateModal.jsx)"
+  },
+  {
+   "id": "L2-T074",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/gudang/Pengiriman.jsx",
+   "baris": 63,
+   "fungsi": "Pengiriman",
+   "metode": "JSX",
+   "alamat": "DeliveryDetailModal (features/logistics/DeliveryDetailModal.jsx)"
+  },
+  {
+   "id": "L2-T075",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/Perbaikan.jsx",
+   "baris": 46,
+   "fungsi": "TerimaHasil.simpan",
+   "metode": "POST",
+   "alamat": "`${API}/repair-orders/${doc.id}/receive`"
+  },
+  {
+   "id": "L2-T076",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/Perbaikan.jsx",
+   "baris": 91,
+   "fungsi": "Perbaikan.jalan",
+   "metode": "POST",
+   "alamat": "`${API}/repair-orders/${r.id}/${jalur}`"
+  },
+  {
+   "id": "L2-T077",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/gudang/Perbaikan.jsx",
+   "baris": 114,
+   "fungsi": "Perbaikan",
+   "metode": "JSX",
+   "alamat": "RepairCreateModal (features/wms/repair/RepairCreateModal.jsx)"
+  },
+  {
+   "id": "L2-T078",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/gudang/Pindai.jsx",
+   "baris": 40,
+   "fungsi": "BagianPindai",
+   "metode": "JSX",
+   "alamat": "AntreanCetakModal (features/rfid/AntreanCetakModal.jsx)"
+  },
+  {
+   "id": "L2-T079",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/gudang/Pindai.jsx",
+   "baris": 62,
+   "fungsi": "BelumTag",
+   "metode": "JSX",
+   "alamat": "PrintRfidButton (features/rfid/PrintRfidDialog.jsx)"
+  },
+  {
+   "id": "L2-T080",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/gudang/Potong.jsx",
+   "baris": 29,
+   "fungsi": "Hasil",
+   "metode": "JSX",
+   "alamat": "PrintRfidButton (features/rfid/PrintRfidDialog.jsx)"
+  },
+  {
+   "id": "L2-T081",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/Potong.jsx",
+   "baris": 56,
+   "fungsi": "PotongSample.potong",
+   "metode": "offlinePost",
+   "alamat": "`${API}${jalur}`"
+  },
+  {
+   "id": "L2-T082",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/Potong.jsx",
+   "baris": 96,
+   "fungsi": "PotongRoll.potong",
+   "metode": "POST",
+   "alamat": "`${API}/inventory/rolls/${baris.roll_id}/reservations/${baris.reservation_id}/cut`"
+  },
+  {
+   "id": "L2-T083",
+   "golongan": "tombol",
+   "cara": "pindai",
+   "berkas": "frontend/src/features/mobile/gudang/Rak.jsx",
+   "baris": 57,
+   "fungsi": "Rak",
+   "metode": "offlinePost",
+   "alamat": "url: `${API}/inventory/putaway`"
+  },
+  {
+   "id": "L2-T084",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/SuratJalan.jsx",
+   "baris": 62,
+   "fungsi": "Baru.simpan",
+   "metode": "grnApi.create",
+   "alamat": "{ partner_type: \"makloon\", partner_id: m.partner_id, warehouse_id: terpilih[0].warehouse_id, po_ids: [], mko_ids: pilih } "
+  },
+  {
+   "id": "L2-T085",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/SuratJalan.jsx",
+   "baris": 63,
+   "fungsi": "Baru.simpan",
+   "metode": "grnApi.createArrival",
+   "alamat": "{ partner_id: m.partner_id, po_ids: pilih } "
+  },
+  {
+   "id": "L2-T086",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/SuratJalan.jsx",
+   "baris": 64,
+   "fungsi": "Baru.simpan",
+   "metode": "POST",
+   "alamat": "`${API}/goods-receipts`"
+  },
+  {
+   "id": "L2-T087",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/SuratJalan.jsx",
+   "baris": 70,
+   "fungsi": "Baru.simpan",
+   "metode": "grnApi.upload",
+   "alamat": "g.id f.file"
+  },
+  {
+   "id": "L2-T088",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/SuratJalan.jsx",
+   "baris": 73,
+   "fungsi": "Baru.simpan",
+   "metode": "grnApi.post",
+   "alamat": "g.id \"read\""
+  },
+  {
+   "id": "L2-T089",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/SuratJalanRinci.jsx",
+   "baris": 52,
+   "fungsi": "Hitung.pindai",
+   "metode": "grnApi.post",
+   "alamat": "grn.id `lines/${l.line_no}/scan-label`"
+  },
+  {
+   "id": "L2-T090",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/SuratJalanRinci.jsx",
+   "baris": 55,
+   "fungsi": "Hitung.tambah",
+   "metode": "grnApi.post",
+   "alamat": "grn.id `lines/${l.line_no}/rolls`"
+  },
+  {
+   "id": "L2-T091",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/SuratJalanRinci.jsx",
+   "baris": 61,
+   "fungsi": "Hitung.selesai",
+   "metode": "grnApi.post",
+   "alamat": "grn.id \"finish-count\""
+  },
+  {
+   "id": "L2-T092",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/SuratJalanRinci.jsx",
+   "baris": 91,
+   "fungsi": "Hitung",
+   "metode": "grnApi.del",
+   "alamat": "grn.id `rolls/${r.id}`"
+  },
+  {
+   "id": "L2-T093",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/gudang/SuratJalanRinci.jsx",
+   "baris": 131,
+   "fungsi": "SuratJalanRinci",
+   "metode": "JSX",
+   "alamat": "GrnReviewPanel (features/wms/grn/GrnReviewPanel.jsx)"
+  },
+  {
+   "id": "L2-T094",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/gudang/SuratJalanRinci.jsx",
+   "baris": 137,
+   "fungsi": "SuratJalanRinci",
+   "metode": "JSX",
+   "alamat": "GrnReconPanel (features/wms/grn/GrnReconPanel.jsx)"
+  },
+  {
+   "id": "L2-T095",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/gudang/Terima.jsx",
+   "baris": 47,
+   "fungsi": "Hasil",
+   "metode": "JSX",
+   "alamat": "PrintRfidButton (features/rfid/PrintRfidDialog.jsx)"
+  },
+  {
+   "id": "L2-T096",
+   "golongan": "tombol",
+   "cara": "pindai",
+   "berkas": "frontend/src/features/mobile/gudang/Terima.jsx",
+   "baris": 81,
+   "fungsi": "Terima",
+   "metode": "offlinePost",
+   "alamat": "url: `${API}${jalur}`"
+  },
+  {
+   "id": "L2-T097",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/Terima.jsx",
+   "baris": 104,
+   "fungsi": "Terima.tambah",
+   "metode": "POST",
+   "alamat": "`${API}/inbound/rolls/${r.roll.id}/confirm-measure`"
+  },
+  {
+   "id": "L2-T098",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/Terima.jsx",
+   "baris": 113,
+   "fungsi": "Terima.ubahRoll",
+   "metode": "DELETE",
+   "alamat": "`${API}/inbound/rolls/${r.id}/scan`"
+  },
+  {
+   "id": "L2-T099",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/Terima.jsx",
+   "baris": 119,
+   "fungsi": "Terima.selesai",
+   "metode": "offlinePost",
+   "alamat": "`${API}/inbound/tasks/${task.id}/complete`"
+  },
+  {
+   "id": "L2-T100",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/Terima.jsx",
+   "baris": 131,
+   "fungsi": "Terima.kurang",
+   "metode": "POST",
+   "alamat": "`${API}/inbound/tasks/${task.id}/escalate`"
+  },
+  {
+   "id": "L2-T101",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/gudang/Terima.jsx",
+   "baris": 165,
+   "fungsi": "Terima",
+   "metode": "JSX",
+   "alamat": "JendelaKendala (features/manager/JendelaKendala.jsx)"
+  },
+  {
+   "id": "L2-T102",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/gudang/Terima.jsx",
+   "baris": 205,
+   "fungsi": "Terima",
+   "metode": "JSX",
+   "alamat": "InspectionRequestToggle (features/wms/inbound/InspectionRequestToggle.jsx)"
+  },
+  {
+   "id": "L2-T103",
+   "golongan": "tombol",
+   "cara": "pindai",
+   "berkas": "frontend/src/features/mobile/gudang/TerimaRetur.jsx",
+   "baris": 59,
+   "fungsi": "Rincian",
+   "metode": "offlinePost",
+   "alamat": "url: `${API}/sales-returns/${awal.id}/journey/scan`"
+  },
+  {
+   "id": "L2-T104",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/TerimaRetur.jsx",
+   "baris": 74,
+   "fungsi": "Rincian.catat",
+   "metode": "POST",
+   "alamat": "`${API}/sales-returns/${awal.id}/milestone`"
+  },
+  {
+   "id": "L2-T105",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/gudang/TerimaRetur.jsx",
+   "baris": 89,
+   "fungsi": "Rincian",
+   "metode": "JSX",
+   "alamat": "KembalikanRetur (features/sales/returns/KembalikanRetur.jsx)"
+  },
+  {
+   "id": "L2-T106",
+   "golongan": "tombol",
+   "cara": "fungsi_bersama",
+   "berkas": "frontend/src/features/mobile/gudang/Transfer.jsx",
+   "baris": 32,
+   "fungsi": "putuskanTransfer",
+   "metode": "fn",
+   "alamat": "tolakTransfer (features/wms/transfer/transferDecision.js)"
+  },
+  {
+   "id": "L2-T107",
+   "golongan": "tombol",
+   "cara": "fungsi_bersama",
+   "berkas": "frontend/src/features/mobile/gudang/Transfer.jsx",
+   "baris": 38,
+   "fungsi": "putuskanTransfer",
+   "metode": "fn",
+   "alamat": "setujuiTransfer (features/wms/transfer/transferDecision.js)"
+  },
+  {
+   "id": "L2-T108",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/Transfer.jsx",
+   "baris": 70,
+   "fungsi": "Ajukan.simpan",
+   "metode": "POST",
+   "alamat": "`${API}/transfers`"
+  },
+  {
+   "id": "L2-T109",
+   "golongan": "tombol",
+   "cara": "pindai",
+   "berkas": "frontend/src/features/mobile/gudang/Transfer.jsx",
+   "baris": 112,
+   "fungsi": "Rincian",
+   "metode": "offlinePost",
+   "alamat": "url: `${API}${jalurTerima}`"
+  },
+  {
+   "id": "L2-T110",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/Transfer.jsx",
+   "baris": 134,
+   "fungsi": "Rincian.kirim",
+   "metode": "POST",
+   "alamat": "`${API}/transfers/${doc.id}/status`"
+  },
+  {
+   "id": "L2-T111",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/gudang/Transfer.jsx",
+   "baris": 139,
+   "fungsi": "Rincian.tidakTiba",
+   "metode": "POST",
+   "alamat": "`${API}/transfers/${doc.id}/exceptions`"
+  },
+  {
+   "id": "L2-T112",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/mutu/CekAcak.jsx",
+   "baris": 25,
+   "fungsi": "useCekAcak",
+   "metode": "POST",
+   "alamat": "`${API}/inspections/random-check`"
+  },
+  {
+   "id": "L2-T113",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/mutu/Kedatangan.jsx",
+   "baris": 52,
+   "fungsi": "Kedatangan.periksa",
+   "metode": "POST",
+   "alamat": "`${API}/inspections/qc-4point`"
+  },
+  {
+   "id": "L2-T114",
+   "golongan": "tombol",
+   "cara": "fungsi_bersama",
+   "berkas": "frontend/src/features/mobile/mutu/Keputusan.jsx",
+   "baris": 63,
+   "fungsi": "Keputusan.kirim",
+   "metode": "fn",
+   "alamat": "finishInspection (features/inspections/inspectionsApi.js)"
+  },
+  {
+   "id": "L2-T115",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/mutu/PeriksaMd.jsx",
+   "baris": 70,
+   "fungsi": "PeriksaMd",
+   "metode": "JSX",
+   "alamat": "BelumDiisi (features/inspections/DuaHasil.jsx)"
+  },
+  {
+   "id": "L2-T116",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/mutu/PeriksaMd.jsx",
+   "baris": 72,
+   "fungsi": "PeriksaMd",
+   "metode": "JSX",
+   "alamat": "BelumDiisi (features/inspections/DuaHasil.jsx)"
+  },
+  {
+   "id": "L2-T117",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/mutu/PeriksaMd.jsx",
+   "baris": 78,
+   "fungsi": "PeriksaMd",
+   "metode": "JSX",
+   "alamat": "MdqCutBox (features/inspections/MdqCutBox.jsx)"
+  },
+  {
+   "id": "L2-T118",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/mutu/PeriksaMd.jsx",
+   "baris": 79,
+   "fungsi": "PeriksaMd",
+   "metode": "JSX",
+   "alamat": "IkutTersimpan (features/inspections/IkutTersimpan.jsx)"
+  },
+  {
+   "id": "L2-T119",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/mutu/PeriksaRoll.jsx",
+   "baris": 72,
+   "fungsi": "CatatanIsian",
+   "metode": "JSX",
+   "alamat": "DuaHasil (features/inspections/DuaHasil.jsx)"
+  },
+  {
+   "id": "L2-T120",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/mutu/PeriksaRoll.jsx",
+   "baris": 158,
+   "fungsi": "PeriksaRoll",
+   "metode": "JSX",
+   "alamat": "BelumDiisi (features/inspections/DuaHasil.jsx)"
+  },
+  {
+   "id": "L2-T121",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/mutu/PeriksaRoll.jsx",
+   "baris": 160,
+   "fungsi": "PeriksaRoll",
+   "metode": "JSX",
+   "alamat": "Qc2FateFields (features/inspections/Qc2FateFields.jsx)"
+  },
+  {
+   "id": "L2-T122",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/mutu/PeriksaRoll.jsx",
+   "baris": 163,
+   "fungsi": "PeriksaRoll",
+   "metode": "JSX",
+   "alamat": "BelumDiisi (features/inspections/DuaHasil.jsx)"
+  },
+  {
+   "id": "L2-T123",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/mutu/PeriksaRoll.jsx",
+   "baris": 164,
+   "fungsi": "PeriksaRoll",
+   "metode": "JSX",
+   "alamat": "IkutTersimpan (features/inspections/IkutTersimpan.jsx)"
+  },
+  {
+   "id": "L2-T124",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/mutu/PindaiMutu.jsx",
+   "baris": 35,
+   "fungsi": "PindaiMutu",
+   "metode": "POST",
+   "alamat": "`${API}/inspections/qc-4point`"
+  },
+  {
+   "id": "L2-T125",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/mutu/SpkRinci.jsx",
+   "baris": 43,
+   "fungsi": "Penugasan",
+   "metode": "POST",
+   "alamat": "`${API}/inspections/${doc.id}/ambil`"
+  },
+  {
+   "id": "L2-T126",
+   "golongan": "tombol",
+   "cara": "fungsi_bersama",
+   "berkas": "frontend/src/features/mobile/mutu/SpkRinci.jsx",
+   "baris": 47,
+   "fungsi": "Penugasan",
+   "metode": "fn",
+   "alamat": "assignInspection (features/inspections/inspectionsApi.js)"
+  },
+  {
+   "id": "L2-T127",
+   "golongan": "tombol",
+   "cara": "fungsi_bersama",
+   "berkas": "frontend/src/features/mobile/mutu/SpkRinci.jsx",
+   "baris": 130,
+   "fungsi": "SpkRinci.kirim",
+   "metode": "fn",
+   "alamat": "kirimHasilPesanan (features/inspections/hasilPesanan.js)"
+  },
+  {
+   "id": "L2-T128",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/mutu/useIsianRoll.js",
+   "baris": 119,
+   "fungsi": "useIsianRoll.simpan",
+   "metode": "enqueue",
+   "alamat": "{ key: baru, method: \"post\", url, data: await titipIsi(kiriman), label, entity_id: doc.entity_id }"
+  },
+  {
+   "id": "L2-T129",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/mutu/useIsianRoll.js",
+   "baris": 128,
+   "fungsi": "useIsianRoll.simpan",
+   "metode": "offlinePost",
+   "alamat": "url"
+  },
+  {
+   "id": "L2-T130",
+   "golongan": "tombol",
+   "cara": "fungsi_bersama",
+   "berkas": "frontend/src/features/mobile/pindai/KartuRoll.jsx",
+   "baris": 45,
+   "fungsi": "useKartuRoll",
+   "metode": "fn",
+   "alamat": "queueScan (utils/offlineQueue.js)"
+  },
+  {
+   "id": "L2-T131",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/pindai/usePindai.js",
+   "baris": 51,
+   "fungsi": "usePindai",
+   "metode": "offlinePost",
+   "alamat": "url"
+  },
+  {
+   "id": "L2-T132",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/pindai/useTindakanRoll.jsx",
+   "baris": 45,
+   "fungsi": "useTindakanRoll.jalankan",
+   "metode": "POST",
+   "alamat": "`${API}/inventory/rolls/${roll.id}/hold`"
+  },
+  {
+   "id": "L2-T133",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/mobile/pindai/useTindakanRoll.jsx",
+   "baris": 49,
+   "fungsi": "useTindakanRoll.jalankan",
+   "metode": "POST",
+   "alamat": "`${API}/inventory/rolls/${roll.id}/release`"
+  },
+  {
+   "id": "L2-T134",
+   "golongan": "tombol",
+   "cara": "fungsi_bersama",
+   "berkas": "frontend/src/features/mobile/pindai/useTindakanRoll.jsx",
+   "baris": 53,
+   "fungsi": "useTindakanRoll.jalankan",
+   "metode": "fn",
+   "alamat": "createQc4point (features/inspections/inspectionsApi.js)"
+  },
+  {
+   "id": "L2-T135",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/pindai/useTindakanRoll.jsx",
+   "baris": 59,
+   "fungsi": "useTindakanRoll",
+   "metode": "JSX",
+   "alamat": "CetakUlangDialog (features/rfid/CetakUlangDialog.jsx)"
+  },
+  {
+   "id": "L2-T136",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/pindai/useTindakanRoll.jsx",
+   "baris": 60,
+   "fungsi": "useTindakanRoll",
+   "metode": "JSX",
+   "alamat": "RollJourneyPopup (features/wms/RollJourneyPopup.jsx)"
+  },
+  {
+   "id": "L2-T137",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/sopir/PerjalananSopir.jsx",
+   "baris": 106,
+   "fungsi": "IsiTruk",
+   "metode": "JSX",
+   "alamat": "KurangMuat (features/logistics/rencana/berangkat.jsx)"
+  },
+  {
+   "id": "L2-T138",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/sopir/PerjalananSopir.jsx",
+   "baris": 127,
+   "fungsi": "PerjalananSopir",
+   "metode": "JSX",
+   "alamat": "Obrolan (features/kerja/Obrolan.jsx)"
+  },
+  {
+   "id": "L2-T139",
+   "golongan": "tombol",
+   "cara": "fungsi_bersama",
+   "berkas": "frontend/src/features/mobile/sopir/PerjalananSopir.jsx",
+   "baris": 143,
+   "fungsi": "PerjalananSopir",
+   "metode": "fn",
+   "alamat": "unggahFoto (features/logistics/rencana/rencanaApi.js)"
+  },
+  {
+   "id": "L2-T140",
+   "golongan": "tombol",
+   "cara": "fungsi_bersama",
+   "berkas": "frontend/src/features/mobile/sopir/PerjalananSopir.jsx",
+   "baris": 145,
+   "fungsi": "PerjalananSopir",
+   "metode": "fn",
+   "alamat": "berangkatDenganTanya (features/logistics/rencana/berangkat.jsx)"
+  },
+  {
+   "id": "L2-T141",
+   "golongan": "tombol",
+   "cara": "fungsi_bersama",
+   "berkas": "frontend/src/features/mobile/sopir/PerjalananSopir.jsx",
+   "baris": 152,
+   "fungsi": "PerjalananSopir",
+   "metode": "fn",
+   "alamat": "berangkatDenganTanya (features/logistics/rencana/berangkat.jsx)"
+  },
+  {
+   "id": "L2-T142",
+   "golongan": "tombol",
+   "cara": "fungsi_bersama",
+   "berkas": "frontend/src/features/mobile/sopir/TujuanSopir.jsx",
+   "baris": 57,
+   "fungsi": "TujuanSopir.sampai",
+   "metode": "fn",
+   "alamat": "addPosition (features/logistics/logisticsApi.js)"
+  },
+  {
+   "id": "L2-T143",
+   "golongan": "tombol",
+   "cara": "fungsi_bersama",
+   "berkas": "frontend/src/features/mobile/sopir/TujuanSopir.jsx",
+   "baris": 58,
+   "fungsi": "TujuanSopir.serahkan",
+   "metode": "fn",
+   "alamat": "transitionDelivery (features/logistics/logisticsApi.js)"
+  },
+  {
+   "id": "L2-T144",
+   "golongan": "tombol",
+   "cara": "fungsi_bersama",
+   "berkas": "frontend/src/features/mobile/sopir/TujuanSopir.jsx",
+   "baris": 62,
+   "fungsi": "TujuanSopir.gagal",
+   "metode": "fn",
+   "alamat": "transitionDelivery (features/logistics/logisticsApi.js)"
+  },
+  {
+   "id": "L2-T145",
+   "golongan": "tombol",
+   "cara": "fungsi_bersama",
+   "berkas": "frontend/src/features/mobile/sopir/TujuanSopir.jsx",
+   "baris": 91,
+   "fungsi": "TujuanSopir",
+   "metode": "fn",
+   "alamat": "uploadPhoto (features/logistics/logisticsApi.js)"
+  },
+  {
+   "id": "L2-T146",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/mobile/sopir/TujuanSopir.jsx",
+   "baris": 96,
+   "fungsi": "TujuanSopir",
+   "metode": "JSX",
+   "alamat": "Obrolan (features/kerja/Obrolan.jsx)"
+  },
+  {
+   "id": "L2-T147",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileAmendments.jsx",
+   "baris": 95,
+   "fungsi": "MobileAmendments",
+   "metode": "JSX",
+   "alamat": "PermintaanPerubahan (features/orders/perubahan/PermintaanPerubahan.jsx)"
+  },
+  {
+   "id": "L2-T148",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileAmendments.jsx",
+   "baris": 98,
+   "fungsi": "MobileAmendments",
+   "metode": "JSX",
+   "alamat": "AmendmentDetailPanel (features/finance/amendments/AmendmentDetailPanel.jsx)"
+  },
+  {
+   "id": "L2-T149",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileArReceipt.jsx",
+   "baris": 52,
+   "fungsi": "MobileArReceipt",
+   "metode": "JSX",
+   "alamat": "ReceivePaymentModal (features/finance/payments/ReceivePaymentModal.jsx)"
+  },
+  {
+   "id": "L2-T150",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileCart.jsx",
+   "baris": 112,
+   "fungsi": "MobileCart",
+   "metode": "JSX",
+   "alamat": "CheckoutDrawer (features/pos/CheckoutDrawer.jsx)"
+  },
+  {
+   "id": "L2-T151",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/sales/mobile/MobileCashHoldingCard.jsx",
+   "baris": 79,
+   "fungsi": "MobileCashHoldingCard.setor",
+   "metode": "moneyPost",
+   "alamat": "`${API}/cash-deposits`"
+  },
+  {
+   "id": "L2-T152",
+   "golongan": "tombol",
+   "cara": "fungsi_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileCollectionTargets.jsx",
+   "baris": 69,
+   "fungsi": "Collection.mark",
+   "metode": "fn",
+   "alamat": "markReminded (features/crm/collectionMark.js)"
+  },
+  {
+   "id": "L2-T153",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/sales/mobile/MobileCollectionTargets.jsx",
+   "baris": 132,
+   "fungsi": "FollowupSheet.go",
+   "metode": "POST",
+   "alamat": "`${API}/customers/${row.customer_id}/followups`"
+  },
+  {
+   "id": "L2-T154",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileCollectionTargets.jsx",
+   "baris": 143,
+   "fungsi": "FollowupSheet",
+   "metode": "JSX",
+   "alamat": "PromiseFields (features/crm/promiseUi.jsx)"
+  },
+  {
+   "id": "L2-T155",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileCustomerForm.jsx",
+   "baris": 29,
+   "fungsi": "MobileCustomerForm",
+   "metode": "JSX",
+   "alamat": "CustomerFormModal (features/crm/CustomerFormModal.jsx)"
+  },
+  {
+   "id": "L2-T156",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileCustomers.jsx",
+   "baris": 155,
+   "fungsi": "MobileCustomerDetail",
+   "metode": "JSX",
+   "alamat": "CustomerCardHead (features/crm/CustomerCardSections.jsx)"
+  },
+  {
+   "id": "L2-T157",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileCustomers.jsx",
+   "baris": 162,
+   "fungsi": "MobileCustomerDetail",
+   "metode": "JSX",
+   "alamat": "BagianRincian (features/crm/rincian/BagianRincian.jsx)"
+  },
+  {
+   "id": "L2-T158",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/sales/mobile/MobileExtraViews.jsx",
+   "baris": 86,
+   "fungsi": "MobileSampleOrders.cancel",
+   "metode": "POST",
+   "alamat": "`${API}/sample-orders/${o.id}/cancel`"
+  },
+  {
+   "id": "L2-T159",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileFieldViews.jsx",
+   "baris": 5,
+   "fungsi": "MobileVisits",
+   "metode": "JSX",
+   "alamat": "KunjunganView (features/kunjungan/KunjunganView.jsx)"
+  },
+  {
+   "id": "L2-T160",
+   "golongan": "tombol",
+   "cara": "fungsi_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileLeads.jsx",
+   "baris": 35,
+   "fungsi": "MobileLeads.move",
+   "metode": "fn",
+   "alamat": "pindahTahap (features/crm/ProspekForm.jsx)"
+  },
+  {
+   "id": "L2-T161",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileLeads.jsx",
+   "baris": 64,
+   "fungsi": "MobileLeads",
+   "metode": "JSX",
+   "alamat": "KabarTerakhir (features/crm/LeadsPipeline.jsx)"
+  },
+  {
+   "id": "L2-T162",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileLeads.jsx",
+   "baris": 82,
+   "fungsi": "MobileLeads",
+   "metode": "JSX",
+   "alamat": "ProspekForm (features/crm/ProspekForm.jsx)"
+  },
+  {
+   "id": "L2-T163",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileLeads.jsx",
+   "baris": 83,
+   "fungsi": "MobileLeads",
+   "metode": "JSX",
+   "alamat": "ProspekGagal (features/crm/ProspekForm.jsx)"
+  },
+  {
+   "id": "L2-T164",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileLeads.jsx",
+   "baris": 84,
+   "fungsi": "MobileLeads",
+   "metode": "JSX",
+   "alamat": "ProspekRincian (features/crm/ProspekRincian.jsx)"
+  },
+  {
+   "id": "L2-T165",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileLeads.jsx",
+   "baris": 85,
+   "fungsi": "MobileLeads",
+   "metode": "JSX",
+   "alamat": "LeadConvertDialog (features/crm/LeadConvertDialog.jsx)"
+  },
+  {
+   "id": "L2-T166",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileMdBeli.jsx",
+   "baris": 113,
+   "fungsi": "MobilePurchaseRequisitions",
+   "metode": "JSX",
+   "alamat": "PrCreateModal (features/purchasing/PrCreateModal.jsx)"
+  },
+  {
+   "id": "L2-T167",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileMdBeli.jsx",
+   "baris": 117,
+   "fungsi": "MobilePurchaseRequisitions",
+   "metode": "JSX",
+   "alamat": "PrDetailPanel (features/purchasing/PurchaseRequisitionDetailPanel.jsx)"
+  },
+  {
+   "id": "L2-T168",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileMdBeli.jsx",
+   "baris": 161,
+   "fungsi": "MobilePoWatch",
+   "metode": "JSX",
+   "alamat": "PODetailPanel (features/admin/po/PODetailPanel.jsx)"
+  },
+  {
+   "id": "L2-T169",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileMdProducts.jsx",
+   "baris": 76,
+   "fungsi": "ProductDetail",
+   "metode": "JSX",
+   "alamat": "VariantEditor (features/catalog/VariantEditor.jsx)"
+  },
+  {
+   "id": "L2-T170",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/sales/mobile/MobileMdViews.jsx",
+   "baris": 140,
+   "fungsi": "DesignDetail.act",
+   "metode": "POST",
+   "alamat": "`${API}/design-requests/${id}/${path}`"
+  },
+  {
+   "id": "L2-T171",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileMdViews.jsx",
+   "baris": 230,
+   "fungsi": "MobileDesignRequests",
+   "metode": "JSX",
+   "alamat": "DesignRequestCreateModal (features/design/DesignRequestCreateModal.jsx)"
+  },
+  {
+   "id": "L2-T172",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/sales/mobile/MobileMdViews.jsx",
+   "baris": 249,
+   "fungsi": "RoundAssess.submit",
+   "metode": "POST",
+   "alamat": "`${API}/rnd/samples/${sample.id}/rounds/${round.id}/assess`"
+  },
+  {
+   "id": "L2-T173",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/sales/mobile/MobileMdViews.jsx",
+   "baris": 275,
+   "fungsi": "SampleDecide.submit",
+   "metode": "POST",
+   "alamat": "`${API}/rnd/samples/${sample.id}/decide`"
+  },
+  {
+   "id": "L2-T174",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileMore.jsx",
+   "baris": 117,
+   "fungsi": "MobileMore",
+   "metode": "JSX",
+   "alamat": "TanyaKnView (features/tanya/TanyaKnView.jsx)"
+  },
+  {
+   "id": "L2-T175",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileMore.jsx",
+   "baris": 121,
+   "fungsi": "MobileMore",
+   "metode": "JSX",
+   "alamat": "DasborPenjualan (features/sales/dashboard/DasborPenjualan.jsx)"
+  },
+  {
+   "id": "L2-T176",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileMore.jsx",
+   "baris": 126,
+   "fungsi": "MobileMore",
+   "metode": "JSX",
+   "alamat": "InternalRequestsView (features/internal_requests/InternalRequestsView.jsx)"
+  },
+  {
+   "id": "L2-T177",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileMore.jsx",
+   "baris": 127,
+   "fungsi": "MobileMore",
+   "metode": "JSX",
+   "alamat": "PriceApprovals (features/sales/PriceApprovals.jsx)"
+  },
+  {
+   "id": "L2-T178",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileMore.jsx",
+   "baris": 130,
+   "fungsi": "MobileMore",
+   "metode": "JSX",
+   "alamat": "EkatalogView (features/sales/ekatalog/EkatalogView.jsx)"
+  },
+  {
+   "id": "L2-T179",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileOrders.jsx",
+   "baris": 157,
+   "fungsi": "MobileOrders",
+   "metode": "JSX",
+   "alamat": "KirimanPesanan (features/orders/kiriman/KirimanPesanan.jsx)"
+  },
+  {
+   "id": "L2-T180",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileOrders.jsx",
+   "baris": 158,
+   "fungsi": "MobileOrders",
+   "metode": "JSX",
+   "alamat": "QcPesanan (features/orders/qc/QcPesanan.jsx)"
+  },
+  {
+   "id": "L2-T181",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileOrders.jsx",
+   "baris": 163,
+   "fungsi": "MobileOrders",
+   "metode": "JSX",
+   "alamat": "OrderLotApproval (features/orders/OrderLotApproval.jsx)"
+  },
+  {
+   "id": "L2-T182",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileOrders.jsx",
+   "baris": 190,
+   "fungsi": "MobileOrders",
+   "metode": "JSX",
+   "alamat": "DocumentActionsBar (features/documents/DocumentActionsBar.jsx)"
+  },
+  {
+   "id": "L2-T183",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileOrders.jsx",
+   "baris": 197,
+   "fungsi": "MobileOrders",
+   "metode": "JSX",
+   "alamat": "SoApprovalsPanel (features/orders/SoApprovalsPanel.jsx)"
+  },
+  {
+   "id": "L2-T184",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileOrders.jsx",
+   "baris": 203,
+   "fungsi": "MobileOrders",
+   "metode": "JSX",
+   "alamat": "DispatchPaymentGatePanel (features/orders/DispatchPaymentGatePanel.jsx)"
+  },
+  {
+   "id": "L2-T185",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileOrders.jsx",
+   "baris": 208,
+   "fungsi": "MobileOrders",
+   "metode": "JSX",
+   "alamat": "AmendmentTrailPanel (features/finance/amendments/AmendmentTrailPanel.jsx)"
+  },
+  {
+   "id": "L2-T186",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileOrders.jsx",
+   "baris": 219,
+   "fungsi": "MobileOrders",
+   "metode": "JSX",
+   "alamat": "PermintaanPerubahan (features/orders/perubahan/PermintaanPerubahan.jsx)"
+  },
+  {
+   "id": "L2-T187",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileOrders.jsx",
+   "baris": 221,
+   "fungsi": "MobileOrders",
+   "metode": "JSX",
+   "alamat": "VerifyOrderDialog (features/sales_admin/VerifyOrderDialog.jsx)"
+  },
+  {
+   "id": "L2-T188",
+   "golongan": "tombol",
+   "cara": "fungsi_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileOrders.jsx",
+   "baris": 225,
+   "fungsi": "MobileOrders",
+   "metode": "fn",
+   "alamat": "releaseOrder (features/sales_admin/workDeskApi.js)"
+  },
+  {
+   "id": "L2-T189",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileOrders.jsx",
+   "baris": 227,
+   "fungsi": "MobileOrders",
+   "metode": "JSX",
+   "alamat": "FulfillmentDecisionDialog (features/sales_admin/FulfillmentDecisionDialog.jsx)"
+  },
+  {
+   "id": "L2-T190",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/sales/mobile/MobilePwa.jsx",
+   "baris": 37,
+   "fungsi": "syncPushSubscription",
+   "metode": "POST",
+   "alamat": "`${API}/push/subscribe`"
+  },
+  {
+   "id": "L2-T191",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/sales/mobile/MobilePwa.jsx",
+   "baris": 46,
+   "fungsi": "dropPushSubscription",
+   "metode": "POST",
+   "alamat": "`${API}/push/unsubscribe`"
+  },
+  {
+   "id": "L2-T192",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/sales/mobile/MobilePwa.jsx",
+   "baris": 153,
+   "fungsi": "MobilePushCard.enable",
+   "metode": "POST",
+   "alamat": "`${API}/push/subscribe`"
+  },
+  {
+   "id": "L2-T193",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/sales/mobile/MobilePwa.jsx",
+   "baris": 164,
+   "fungsi": "MobilePushCard.disable",
+   "metode": "POST",
+   "alamat": "`${API}/push/unsubscribe`"
+  },
+  {
+   "id": "L2-T194",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/sales/mobile/MobilePwa.jsx",
+   "baris": 170,
+   "fungsi": "MobilePushCard.test",
+   "metode": "POST",
+   "alamat": "`${API}/push/test`"
+  },
+  {
+   "id": "L2-T195",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileSalesAdminDesk.jsx",
+   "baris": 244,
+   "fungsi": "MobileSalesAdminDesk",
+   "metode": "JSX",
+   "alamat": "KeepPendingPanel (features/sales_admin/KeepPendingPanel.jsx)"
+  },
+  {
+   "id": "L2-T196",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileSalesAdminDesk.jsx",
+   "baris": 253,
+   "fungsi": "MobileSalesAdminDesk",
+   "metode": "JSX",
+   "alamat": "DeskRowDetail (features/desks/DeskRowDetail.jsx)"
+  },
+  {
+   "id": "L2-T197",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileSalesAdminDesk.jsx",
+   "baris": 257,
+   "fungsi": "MobileSalesAdminDesk",
+   "metode": "JSX",
+   "alamat": "VerifyOrderDialog (features/sales_admin/VerifyOrderDialog.jsx)"
+  },
+  {
+   "id": "L2-T198",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileSalesAdminDesk.jsx",
+   "baris": 263,
+   "fungsi": "MobileSalesAdminDesk",
+   "metode": "JSX",
+   "alamat": "AssignSalesDialog (features/sales_admin/AssignSalesDialog.jsx)"
+  },
+  {
+   "id": "L2-T199",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileSalesAdminDesk.jsx",
+   "baris": 267,
+   "fungsi": "MobileSalesAdminDesk",
+   "metode": "JSX",
+   "alamat": "DormancyDecisionDialog (features/crm/dormancy/DormancyDecisionDialog.jsx)"
+  },
+  {
+   "id": "L2-T200",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileSalesAdminDesk.jsx",
+   "baris": 274,
+   "fungsi": "MobileSalesAdminDesk",
+   "metode": "JSX",
+   "alamat": "ClaimDecisionDialog (features/crm/claims/ClaimDecisionDialog.jsx)"
+  },
+  {
+   "id": "L2-T201",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileSalesAdminDesk.jsx",
+   "baris": 281,
+   "fungsi": "MobileSalesAdminDesk",
+   "metode": "JSX",
+   "alamat": "VerificationDecisionDialog (features/crm/verification/VerificationDecisionDialog.jsx)"
+  },
+  {
+   "id": "L2-T202",
+   "golongan": "tombol",
+   "cara": "fungsi_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileSalesAdminDesk.jsx",
+   "baris": 289,
+   "fungsi": "MobileSalesAdminDesk",
+   "metode": "fn",
+   "alamat": "releaseOrder (features/sales_admin/workDeskApi.js)"
+  },
+  {
+   "id": "L2-T203",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileSalesAdminDesk.jsx",
+   "baris": 293,
+   "fungsi": "MobileSalesAdminDesk",
+   "metode": "JSX",
+   "alamat": "FulfillmentDecisionDialog (features/sales_admin/FulfillmentDecisionDialog.jsx)"
+  },
+  {
+   "id": "L2-T204",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileSalesApp.jsx",
+   "baris": 87,
+   "fungsi": "MobileSalesApp",
+   "metode": "JSX",
+   "alamat": "PosStartGate (features/pos/PosStartGate.jsx)"
+  },
+  {
+   "id": "L2-T205",
+   "golongan": "tombol",
+   "cara": "fungsi_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileSalesApp.jsx",
+   "baris": 92,
+   "fungsi": "MobileSalesApp",
+   "metode": "fn",
+   "alamat": "savePosCtx (features/pos/PosStartGate.jsx)"
+  },
+  {
+   "id": "L2-T206",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileSalesApp.jsx",
+   "baris": 95,
+   "fungsi": "MobileSalesApp",
+   "metode": "JSX",
+   "alamat": "CreateCustomerModal (features/pos/CreateCustomerModal.jsx)"
+  },
+  {
+   "id": "L2-T207",
+   "golongan": "tombol",
+   "cara": "fungsi_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileSalesApp.jsx",
+   "baris": 104,
+   "fungsi": "MobileSalesApp",
+   "metode": "fn",
+   "alamat": "savePosCtx (features/pos/PosStartGate.jsx)"
+  },
+  {
+   "id": "L2-T208",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/sales/mobile/MobileSalesFlows.jsx",
+   "baris": 69,
+   "fungsi": "CustomerFollowupSheet.save",
+   "metode": "POST",
+   "alamat": "`${API}/customers/${customer.id}/followups`"
+  },
+  {
+   "id": "L2-T209",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileSalesFlows.jsx",
+   "baris": 90,
+   "fungsi": "CustomerFollowupSheet",
+   "metode": "JSX",
+   "alamat": "PromiseFields (features/crm/promiseUi.jsx)"
+  },
+  {
+   "id": "L2-T210",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/sales/mobile/MobileSalesFlows.jsx",
+   "baris": 147,
+   "fungsi": "OdCustomerDecision.submit",
+   "metode": "POST",
+   "alamat": "`${API}/special-orders/${od.id}/customer-decision`"
+  },
+  {
+   "id": "L2-T211",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/sales/mobile/MobileSalesFlows.jsx",
+   "baris": 151,
+   "fungsi": "OdCustomerDecision.submit",
+   "metode": "POST",
+   "alamat": "`${API}/special-orders/${od.id}/customer-decision/evidence`"
+  },
+  {
+   "id": "L2-T212",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/sales/mobile/MobileSalesFlows.jsx",
+   "baris": 210,
+   "fungsi": "MobileSpecialOrderDetail.submit",
+   "metode": "POST",
+   "alamat": "`${API}/special-orders/${id}/submit`"
+  },
+  {
+   "id": "L2-T213",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileSalesFlows.jsx",
+   "baris": 246,
+   "fungsi": "MobileSpecialOrderDetail",
+   "metode": "JSX",
+   "alamat": "SpecialOrderItemsPanel (features/sales/SpecialOrderItemsPanel.jsx)"
+  },
+  {
+   "id": "L2-T214",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/sales/mobile/MobileSalesFlows.jsx",
+   "baris": 276,
+   "fungsi": "OdReferences.upload",
+   "metode": "POST",
+   "alamat": "`${API}/special-orders/${od.id}/references`"
+  },
+  {
+   "id": "L2-T215",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/sales/mobile/MobileSalesFlows.jsx",
+   "baris": 315,
+   "fungsi": "MobileReturnActions.submit",
+   "metode": "POST",
+   "alamat": "`${API}/sales-returns/${ret.id}/submit`"
+  },
+  {
+   "id": "L2-T216",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/sales/mobile/MobileSalesFlows.jsx",
+   "baris": 321,
+   "fungsi": "MobileReturnActions.upload",
+   "metode": "POST",
+   "alamat": "`${API}/sales-returns/${ret.id}/attachments`"
+  },
+  {
+   "id": "L2-T217",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileSalesHome.jsx",
+   "baris": 150,
+   "fungsi": "MobileSalesHome",
+   "metode": "JSX",
+   "alamat": "KartuHariIni (features/kunjungan/KartuHariIni.jsx)"
+  },
+  {
+   "id": "L2-T218",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileSalesHome.jsx",
+   "baris": 193,
+   "fungsi": "MobileSalesHome",
+   "metode": "JSX",
+   "alamat": "KeepPendingPanel (features/sales_admin/KeepPendingPanel.jsx)"
+  },
+  {
+   "id": "L2-T219",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileSalesHome.jsx",
+   "baris": 209,
+   "fungsi": "MobileSalesHome",
+   "metode": "JSX",
+   "alamat": "WaitingQueueBoard (components/WaitingQueueBoard.jsx)"
+  },
+  {
+   "id": "L2-T220",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileSalesNative.jsx",
+   "baris": 89,
+   "fungsi": "MobileReturns",
+   "metode": "JSX",
+   "alamat": "KembalikanRetur (features/sales/returns/KembalikanRetur.jsx)"
+  },
+  {
+   "id": "L2-T221",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileSalesNative.jsx",
+   "baris": 99,
+   "fungsi": "MobileReturns",
+   "metode": "JSX",
+   "alamat": "AjukanRetur (features/sales/retur/AjukanRetur.jsx)"
+  },
+  {
+   "id": "L2-T222",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileSalesNative.jsx",
+   "baris": 116,
+   "fungsi": "MobileSpecialOrders",
+   "metode": "JSX",
+   "alamat": "DaftarPesananKhusus (features/sales/DaftarPesananKhusus.jsx)"
+  },
+  {
+   "id": "L2-T223",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileSalesNative.jsx",
+   "baris": 118,
+   "fungsi": "MobileSpecialOrders",
+   "metode": "JSX",
+   "alamat": "CreateSpecialOrderForm (features/sales/CreateSpecialOrderForm.jsx)"
+  },
+  {
+   "id": "L2-T224",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileStockAtp.jsx",
+   "baris": 61,
+   "fungsi": "MobileStockAtp",
+   "metode": "JSX",
+   "alamat": "InternalRequestCreateModal (features/internal_requests/InternalRequestCreateModal.jsx)"
+  },
+  {
+   "id": "L2-T225",
+   "golongan": "tombol",
+   "cara": "komponen_bersama",
+   "berkas": "frontend/src/features/sales/mobile/MobileTokoPicker.jsx",
+   "baris": 10,
+   "fungsi": "MobileTokoPicker",
+   "metode": "JSX",
+   "alamat": "TokoPicker (features/crm/picker/TokoPicker.jsx)"
+  },
+  {
+   "id": "L2-T226",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/sales/mobile/returns/MobileReturnPickup.jsx",
+   "baris": 31,
+   "fungsi": "MobileReturnPickup.kirim",
+   "metode": "POST",
+   "alamat": "`${API}/sales-returns/${ret.id}/qc2/pickup`"
+  },
+  {
+   "id": "L2-T227",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/sales/mobile/returns/MobileReturnPickup.jsx",
+   "baris": 34,
+   "fungsi": "MobileReturnPickup.kirim",
+   "metode": "POST",
+   "alamat": "`${API}/sales-returns/${ret.id}/qc2/return-to-customer`"
+  },
+  {
+   "id": "L2-T228",
+   "golongan": "tombol",
+   "cara": "langsung",
+   "berkas": "frontend/src/features/sales/mobile/returns/ReturnReceiptSlip.jsx",
+   "baris": 14,
+   "fungsi": "ReturnReceiptSlip.catat",
+   "metode": "POST",
+   "alamat": "`${API}/sales-returns/${retId}/qc2/receipt-log`"
+  },
+  {
+   "id": "L2-T229",
+   "golongan": "tombol",
+   "cara": "tambahan_tangan (panggilan bersyarat)",
+   "berkas": "frontend/src/features/mobile/sopir/JemputSopir.jsx",
+   "baris": 26,
+   "fungsi": "catat",
+   "metode": "POST",
+   "alamat": "/logistics/rencana/perjalanan/{}/jemput/{}"
+  },
+  {
+   "id": "L2-L001",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/BilahTabHp.jsx"
+  },
+  {
+   "id": "L2-L002",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/MenuHp.jsx"
+  },
+  {
+   "id": "L2-L003",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/MobileAccountMenu.jsx"
+  },
+  {
+   "id": "L2-L004",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/MobileAppSwitch.jsx"
+  },
+  {
+   "id": "L2-L005",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/MobileApprovalInbox.jsx"
+  },
+  {
+   "id": "L2-L006",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/MobileDriverApp.jsx"
+  },
+  {
+   "id": "L2-L007",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/MobileOpsApp.jsx"
+  },
+  {
+   "id": "L2-L008",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/MobileQualityApp.jsx"
+  },
+  {
+   "id": "L2-L009",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/MobileRegistration.jsx"
+  },
+  {
+   "id": "L2-L010",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/MobileRoleSummary.jsx"
+  },
+  {
+   "id": "L2-L011",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/MobileShell.jsx"
+  },
+  {
+   "id": "L2-L012",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/MobileTaskActions.jsx"
+  },
+  {
+   "id": "L2-L013",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/MobileWarehouseApp.jsx"
+  },
+  {
+   "id": "L2-L014",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/OfflineBanner.jsx"
+  },
+  {
+   "id": "L2-L015",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/RingkasHp.jsx"
+  },
+  {
+   "id": "L2-L016",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/antrean/AntreanIsianModal.jsx"
+  },
+  {
+   "id": "L2-L017",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/antrean/DaftarAntrean.jsx"
+  },
+  {
+   "id": "L2-L018",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/bersama/Absen.jsx"
+  },
+  {
+   "id": "L2-L019",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/bersama/AplikasiKerja.jsx"
+  },
+  {
+   "id": "L2-L020",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/bersama/BarisMenu.jsx"
+  },
+  {
+   "id": "L2-L021",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/bersama/TombolFoto.jsx"
+  },
+  {
+   "id": "L2-L022",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/bersama/Tugas.jsx"
+  },
+  {
+   "id": "L2-L023",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/bersama/bagian.jsx"
+  },
+  {
+   "id": "L2-L024",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/gudang/Absen.jsx"
+  },
+  {
+   "id": "L2-L025",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/gudang/Ambil.jsx"
+  },
+  {
+   "id": "L2-L026",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/gudang/Bs.jsx"
+  },
+  {
+   "id": "L2-L027",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/gudang/Keluar.jsx"
+  },
+  {
+   "id": "L2-L028",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/gudang/Kendaraan.jsx"
+  },
+  {
+   "id": "L2-L029",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/gudang/KirimanRetur.jsx"
+  },
+  {
+   "id": "L2-L030",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/gudang/Masuk.jsx"
+  },
+  {
+   "id": "L2-L031",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/gudang/MejaGudang.jsx"
+  },
+  {
+   "id": "L2-L032",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/gudang/Muat.jsx"
+  },
+  {
+   "id": "L2-L033",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/gudang/Opname.jsx"
+  },
+  {
+   "id": "L2-L034",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/gudang/Pengiriman.jsx"
+  },
+  {
+   "id": "L2-L035",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/gudang/Perbaikan.jsx"
+  },
+  {
+   "id": "L2-L036",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/gudang/PilihGudang.jsx"
+  },
+  {
+   "id": "L2-L037",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/gudang/Pindai.jsx"
+  },
+  {
+   "id": "L2-L038",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/gudang/Potong.jsx"
+  },
+  {
+   "id": "L2-L039",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/gudang/Rak.jsx"
+  },
+  {
+   "id": "L2-L040",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/gudang/Stok.jsx"
+  },
+  {
+   "id": "L2-L041",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/gudang/SuratJalan.jsx"
+  },
+  {
+   "id": "L2-L042",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/gudang/SuratJalanRinci.jsx"
+  },
+  {
+   "id": "L2-L043",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/gudang/Terima.jsx"
+  },
+  {
+   "id": "L2-L044",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/gudang/TerimaRetur.jsx"
+  },
+  {
+   "id": "L2-L045",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/gudang/TombolFoto.jsx"
+  },
+  {
+   "id": "L2-L046",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/gudang/Transfer.jsx"
+  },
+  {
+   "id": "L2-L047",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/gudang/Tugas.jsx"
+  },
+  {
+   "id": "L2-L048",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/gudang/bagian.jsx"
+  },
+  {
+   "id": "L2-L049",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/mutu/BarisRoll.jsx"
+  },
+  {
+   "id": "L2-L050",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/mutu/CekAcak.jsx"
+  },
+  {
+   "id": "L2-L051",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/mutu/DaftarSpk.jsx"
+  },
+  {
+   "id": "L2-L052",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/mutu/Kedatangan.jsx"
+  },
+  {
+   "id": "L2-L053",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/mutu/Keputusan.jsx"
+  },
+  {
+   "id": "L2-L054",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/mutu/PeriksaMd.jsx"
+  },
+  {
+   "id": "L2-L055",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/mutu/PeriksaRoll.jsx"
+  },
+  {
+   "id": "L2-L056",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/mutu/PindaiMutu.jsx"
+  },
+  {
+   "id": "L2-L057",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/mutu/ReturQc.jsx"
+  },
+  {
+   "id": "L2-L058",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/mutu/RincianCacat.jsx"
+  },
+  {
+   "id": "L2-L059",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/mutu/Spk.jsx"
+  },
+  {
+   "id": "L2-L060",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/mutu/SpkRinci.jsx"
+  },
+  {
+   "id": "L2-L061",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/mutu/bagianMutu.jsx"
+  },
+  {
+   "id": "L2-L062",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/notifText.jsx"
+  },
+  {
+   "id": "L2-L063",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/pindai/HasilPindai.jsx"
+  },
+  {
+   "id": "L2-L064",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/pindai/KartuRoll.jsx"
+  },
+  {
+   "id": "L2-L065",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/pindai/KotakPindai.jsx"
+  },
+  {
+   "id": "L2-L066",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/pindai/useTindakanRoll.jsx"
+  },
+  {
+   "id": "L2-L067",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/sopir/JemputSopir.jsx"
+  },
+  {
+   "id": "L2-L068",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/sopir/PerjalananSopir.jsx"
+  },
+  {
+   "id": "L2-L069",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/mobile/sopir/TujuanSopir.jsx"
+  },
+  {
+   "id": "L2-L070",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/MobileAmendments.jsx"
+  },
+  {
+   "id": "L2-L071",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/MobileArReceipt.jsx"
+  },
+  {
+   "id": "L2-L072",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/MobileCart.jsx"
+  },
+  {
+   "id": "L2-L073",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/MobileCashHoldingCard.jsx"
+  },
+  {
+   "id": "L2-L074",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/MobileCatalog.jsx"
+  },
+  {
+   "id": "L2-L075",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/MobileCollectionTargets.jsx"
+  },
+  {
+   "id": "L2-L076",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/MobileCustomerBar.jsx"
+  },
+  {
+   "id": "L2-L077",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/MobileCustomerForm.jsx"
+  },
+  {
+   "id": "L2-L078",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/MobileCustomers.jsx"
+  },
+  {
+   "id": "L2-L079",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/MobileExtraViews.jsx"
+  },
+  {
+   "id": "L2-L080",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/MobileFieldViews.jsx"
+  },
+  {
+   "id": "L2-L081",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/MobileLeads.jsx"
+  },
+  {
+   "id": "L2-L082",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/MobileMdApp.jsx"
+  },
+  {
+   "id": "L2-L083",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/MobileMdBeli.jsx"
+  },
+  {
+   "id": "L2-L084",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/MobileMdProducts.jsx"
+  },
+  {
+   "id": "L2-L085",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/MobileMdViews.jsx"
+  },
+  {
+   "id": "L2-L086",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/MobileMore.jsx"
+  },
+  {
+   "id": "L2-L087",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/MobileNotifSheet.jsx"
+  },
+  {
+   "id": "L2-L088",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/MobileOrderJourney.jsx"
+  },
+  {
+   "id": "L2-L089",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/MobileOrders.jsx"
+  },
+  {
+   "id": "L2-L090",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/MobilePendingQueue.jsx"
+  },
+  {
+   "id": "L2-L091",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/MobilePwa.jsx"
+  },
+  {
+   "id": "L2-L092",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/MobileQuickView.jsx"
+  },
+  {
+   "id": "L2-L093",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/MobileSalesAdminDesk.jsx"
+  },
+  {
+   "id": "L2-L094",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/MobileSalesApp.jsx"
+  },
+  {
+   "id": "L2-L095",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/MobileSalesFlows.jsx"
+  },
+  {
+   "id": "L2-L096",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/MobileSalesHome.jsx"
+  },
+  {
+   "id": "L2-L097",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/MobileSalesNative.jsx"
+  },
+  {
+   "id": "L2-L098",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/MobileStockAtp.jsx"
+  },
+  {
+   "id": "L2-L099",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/MobileTokoPicker.jsx"
+  },
+  {
+   "id": "L2-L100",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/MoreSection.jsx"
+  },
+  {
+   "id": "L2-L101",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/mdMobileParts.jsx"
+  },
+  {
+   "id": "L2-L102",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/returns/KartuReturBelumKembali.jsx"
+  },
+  {
+   "id": "L2-L103",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/returns/MobileReturnPickup.jsx"
+  },
+  {
+   "id": "L2-L104",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/returns/MobileReturnQc2Bar.jsx"
+  },
+  {
+   "id": "L2-L105",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/returns/QrCameraScan.jsx"
+  },
+  {
+   "id": "L2-L106",
+   "golongan": "layar",
+   "berkas": "frontend/src/features/sales/mobile/returns/ReturnReceiptSlip.jsx"
+  },
+  {
+   "id": "L2-C01",
+   "golongan": "c72",
+   "tindakan": "Pasang alat (pindai QR, uji dan simpan)"
+  },
+  {
+   "id": "L2-C02",
+   "golongan": "c72",
+   "tindakan": "Masuk dan mulai sesi"
+  },
+  {
+   "id": "L2-C03",
+   "golongan": "c72",
+   "tindakan": "Beranda: jumlah tugas"
+  },
+  {
+   "id": "L2-C04",
+   "golongan": "c72",
+   "tindakan": "Daftar tugas dan tanda sedang dikerjakan orang lain"
+  },
+  {
+   "id": "L2-C05",
+   "golongan": "c72",
+   "tindakan": "Pindai: datang per perjalanan (putaway)"
+  },
+  {
+   "id": "L2-C06",
+   "golongan": "c72",
+   "tindakan": "Pindai: cek muat pesanan"
+  },
+  {
+   "id": "L2-C07",
+   "golongan": "c72",
+   "tindakan": "Pindai: cek muat contoh"
+  },
+  {
+   "id": "L2-C08",
+   "golongan": "c72",
+   "tindakan": "Pindai: cek muat bahan makloon"
+  },
+  {
+   "id": "L2-C09",
+   "golongan": "c72",
+   "tindakan": "Pindai: transfer masuk"
+  },
+  {
+   "id": "L2-C10",
+   "golongan": "c72",
+   "tindakan": "Pindai: opname"
+  },
+  {
+   "id": "L2-C11",
+   "golongan": "c72",
+   "tindakan": "Pindai: cek hasil cetak label"
+  },
+  {
+   "id": "L2-C12",
+   "golongan": "c72",
+   "tindakan": "Kirim hasil pindai (antrean, bisa tanpa sinyal)"
+  },
+  {
+   "id": "L2-C13",
+   "golongan": "c72",
+   "tindakan": "Selesaikan dokumen"
+  },
+  {
+   "id": "L2-C14",
+   "golongan": "c72",
+   "tindakan": "Ketik nomor roll dan alasan roll tanpa tag"
+  },
+  {
+   "id": "L2-C15",
+   "golongan": "c72",
+   "tindakan": "Keluarkan roll asing dari hitungan"
+  },
+  {
+   "id": "L2-C16",
+   "golongan": "c72",
+   "tindakan": "Batalkan cek muat"
+  },
+  {
+   "id": "L2-C17",
+   "golongan": "c72",
+   "tindakan": "Potong contoh"
+  },
+  {
+   "id": "L2-C18",
+   "golongan": "c72",
+   "tindakan": "Daftar Awal: simpan baris"
+  },
+  {
+   "id": "L2-C19",
+   "golongan": "c72",
+   "tindakan": "Daftar Awal: foto kain"
+  },
+  {
+   "id": "L2-C20",
+   "golongan": "c72",
+   "tindakan": "Daftar Awal: baca label pabrik"
+  },
+  {
+   "id": "L2-C21",
+   "golongan": "c72",
+   "tindakan": "Daftar Awal: rak selesai"
+  },
+  {
+   "id": "L2-C22",
+   "golongan": "c72",
+   "tindakan": "Info roll dan cari roll"
+  },
+  {
+   "id": "L2-C23",
+   "golongan": "c72",
+   "tindakan": "Cetak ulang label"
+  },
+  {
+   "id": "L2-C24",
+   "golongan": "c72",
+   "tindakan": "Ubah data roll"
+  },
+  {
+   "id": "L2-C25",
+   "golongan": "c72",
+   "tindakan": "Tulis tag baru atau ganti tag"
+  },
+  {
+   "id": "L2-C26",
+   "golongan": "c72",
+   "tindakan": "Konfirmasi tag tertulis"
+  },
+  {
+   "id": "L2-C27",
+   "golongan": "c72",
+   "tindakan": "Batalkan dan catat gagal tulis tag"
+  },
+  {
+   "id": "L2-C28",
+   "golongan": "c72",
+   "tindakan": "Barang Keluar Manual"
+  },
+  {
+   "id": "L2-C29",
+   "golongan": "c72",
+   "tindakan": "Antrean kirim: kirim sekarang dan tinjau yang ditolak"
+  },
+  {
+   "id": "L2-C30",
+   "golongan": "c72",
+   "tindakan": "Cari roll dengan sinyal"
+  },
+  {
+   "id": "L2-C31",
+   "golongan": "c72",
+   "tindakan": "Diagnostik dan mode simulasi"
+  },
+  {
+   "id": "L2-C32",
+   "golongan": "c72",
+   "tindakan": "Pekerjaan gudang yang tidak ada di C72"
+  }
+ ]
+}
