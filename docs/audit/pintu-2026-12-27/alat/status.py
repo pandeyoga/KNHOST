@@ -75,9 +75,13 @@ def periksa_d(p):
     g = []; d = baca(A / f"hasil/D/{p}.jsonl", g); f = A / f"hasil/D/{p}.temuan.jsonl"; temuan_ok(baca(f, g) if f.exists() else [], g); sel = defaultdict(set)
     for i, x in enumerate(d, 1):
         if x.get("hasil") not in ("aman", "temuan", "tidak_berlaku", "belum"): g.append(f'baris {i}: hasil "{x.get("hasil")}"')
-        if x.get("kata") not in KATA + ["LP"]: g.append(f'baris {i}: kata "{x.get("kata")}"')
+        ks = x.get("kata") if isinstance(x.get("kata"), list) else [x.get("kata")]
+        if any(q not in KATA + ["LP"] for q in ks): g.append(f'baris {i}: kata "{x.get("kata")}"')
+        if len(ks) > 1 and x.get("hasil") != "tidak_berlaku": g.append(f"baris {i}: beberapa kata hanya boleh untuk tidak_berlaku")
         if x.get("hasil") == "temuan" and not x.get("kunci"): g.append(f"baris {i}: temuan tanpa kunci")
-        sel[x.get("pekerjaan")].add(x.get("kata"))
+        sel[x.get("pekerjaan")].update(ks)
+    a = [json.loads(x) for x in (A / f"hasil/A/{p}.pekerjaan.jsonl").read_text(encoding="utf8").splitlines() if x.strip()]
+    g += [f'pekerjaan belum disentuh: {x["id"]}' for x in a if len(x.get("pintu") or []) > 1 and x.get("nilai") not in ("wajar", "satu_pintu", "disengaja") and x["id"] not in sel]
     g += [f"{k}: kata pandu belum diisi: {', '.join(q for q in KATA if q not in v)}" for k, v in sel.items() if set(KATA) - v and v - {"LP"}]
     return g, d
 

@@ -7,12 +7,13 @@
     j.pulih(); s = j.masuk(...); ...pintu B...; b = j.jejak()
     print(banding(a, b))                      # koleksi dan kolom yang hasilnya berbeda
     j.titik("sudah-dipesan"); ...; j.pulih("sudah-dipesan")   # titik awal sendiri
+    serentak(lambda: a(...), lambda: b(...))  # dua orang bersamaan; j.bunuh(), j.nyala(), j.sapu() = server mati di tengah lalu pulih
 
 `jejak()` = semua dokumen yang ditambah, diubah, atau dihapus sejak pulih terakhir, dengan id, nomor, dan waktu disamakan supaya dua
 pintu bisa dibandingkan. Basis data dasar (`pg_dasar`) tidak pernah ditulis.
 """
 from __future__ import annotations
-import http.cookiejar, json, os, re, shutil, subprocess, time, urllib.error, urllib.request
+import http.cookiejar, json, os, re, shutil, subprocess, threading, time, urllib.error, urllib.request
 import bson
 from collections import defaultdict
 from pathlib import Path
@@ -137,6 +138,34 @@ class Jalur:
             u += [{"op": "hapus", "id": A[i].get("number") or A[i].get("id") or i, "isi": {}} for i in A if i not in B]
             if u: h[k] = u if mentah else [samakan(x) for x in u]
         return h
+
+
+    # ── kejadian lapangan ──
+    def bunuh(j):
+        """Matikan server jalur ini seketika (server mati di tengah pekerjaan)."""
+        os.kill(int((Path(os.environ["KN_JALUR"]) / f"be.{j.n}.pid").read_text()), 9)
+
+    def nyala(j):
+        """Nyalakan lagi server jalur ini; sesi yang ada tetap berlaku."""
+        r = subprocess.run([str(Path(__file__).with_name("jalur.sh")), "nyala", str(j.n)], capture_output=True, text=True); print(r.stdout.strip()[-200:])
+
+    def sapu(j):
+        """Jalankan pelanjut pekerjaan setengah jalan. Penjadwal dimatikan di jalur uji; di server asli ini berjalan sendiri."""
+        e = {**os.environ, "DB_NAME": j.nama, "TZ": "Asia/Jakarta", "KN_DISABLE_SCHEDULER": "1"}
+        for b in Path(os.environ["KN_ENV"]).read_text().splitlines():
+            if "=" in b and not b.startswith("#") and b.split("=", 1)[0] not in ("DB_NAME",): k, v = b.split("=", 1); e.setdefault(k.strip(), v.strip().strip("\"'"))
+        r = subprocess.run([str(Path(os.environ["KN_VENV"]) / "bin/python"), "-c", "import asyncio; from services import niat; print(str(asyncio.run(niat.sapu()))[:600])"], cwd=AKAR / "backend", env=e, capture_output=True, text=True, timeout=200)
+        return (r.stdout.strip() or r.stderr.strip()[-400:])
+
+
+def serentak(*f):
+    """Jalankan beberapa tindakan pada saat yang sama; hasilnya urut seperti masukannya."""
+    h, b = [None] * len(f), threading.Barrier(len(f))
+    def g(i):
+        b.wait()
+        try: h[i] = f[i]()
+        except Exception as e: h[i] = (0, repr(e))
+    t = [threading.Thread(target=g, args=(i,)) for i in range(len(f))]; [x.start() for x in t]; [x.join() for x in t]; return h
 
 
 def samakan(x):
