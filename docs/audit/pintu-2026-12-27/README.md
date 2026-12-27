@@ -16,6 +16,7 @@ Semua keadaan audit ada di folder ini, bukan di ingatan pemeriksanya. Sesi baru 
 | `daftar/` | Daftar induk yang dibuat mesin dari kode: 1.334 aksi simpan, 1.121 rute baca (513 menghitung angka), 59 tugas terjadwal, 318 layar, tempat panggilnya, penulis tiap koleksi, dan `kosakata.json` untuk nama pekerjaan |
 | `PANDUAN_PEMERIKSA.md` | Aturan main pemeriksa: apa yang dicari, cara membedakan yang wajar dari yang merusak, format keluaran |
 | `SKENARIO.md` | Kata pandu dan skenario lapangan untuk jalur yang tidak lancar |
+| `ALUR_LINTAS.md` | 23 alur dari ujung ke ujung untuk gelombang E |
 | `alat/` | Pembuat daftar induk, pembagi paket, papan kemajuan, dan jalur uji yang bisa dipulihkan |
 | `hasil/` | Keluaran tiap gelombang, satu baris per catatan |
 | `LAPORAN.md`, `PINTU_RESMI.md` | Dibuat di akhir: temuan, daftar pintu resmi untuk disetujui pemilik, rancangan aturan dan pemeriksa otomatis |

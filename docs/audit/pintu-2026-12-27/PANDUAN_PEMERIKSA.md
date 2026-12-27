@@ -112,3 +112,59 @@ tandai di baris pekerjaannya `"istilah_baru":true`. Pakai nama kejadian usahanya
 2. Kamu sudah membaca ulang setiap temuan `berat` dan mencoba membantahnya sekali.
 3. Kamu mengembalikan ringkasan **paling banyak 25 baris**: jumlah pekerjaan, jumlah yang pintunya ganda, temuan berat (satu baris masing-masing), hal yang
    tidak bisa dipastikan, dan bagian daftar induk yang menurutmu salah atau kurang.
+
+## 7. Pintu di luar layar komputer
+
+Cari pintu di semua tempat ini, bukan hanya di menu.
+
+| Pintu | Berkas masuk | Yang bisa dilakukan |
+| --- | --- | --- |
+| HP dan PWA | `frontend/src/features/mobile/MobileAppSwitch.jsx` memilih `MobileWarehouseApp`, `MobileQualityApp`, `MobileDriverApp`, `MobileOpsApp`, `sales/mobile/MobileSalesApp.jsx`, `MobileMdApp.jsx`; `public/sw.js`, `manifest.json` | hampir semua kerja harian; form sebagian sama, sebagian versi sendiri |
+| Kiriman HP tanpa sinyal | `utils/offlineQueue.js`, `services/apiClient.js`, `utils/fotoTitipan.js`, `features/mobile/antrean/` | menulis belakangan dengan isi lama |
+| Alat pindai C72 | `routers/handheld.py`, `services/handheld_core.py:34` (sembilan jenis tugas), `middleware/c72-app/` | terima putaway, terima transfer, cek muat, potong sample, opname RFID, daftar awal, ubah data roll, barang keluar manual, tulis tag |
+| Reader gerbang U300 | `routers/rfid_v2.py`, `rfid_v2_ops.py`, `rfid_v2_review.py`, `middleware/u300-agent/` | mengesahkan barang lewat, menutup transaksi gudang, mengunci gerbang |
+| Printer label | `routers/rfid_printers.py`, `routers/label_printer.py`, `middleware/printer-connector/`, dan cetak peramban `utils/rollLabels.js` | label, ganti tag |
+| Tanya KN | `routers/ai_analytics.py`, `ai_assist.py`, `ai_finance_packs.py`; kartu di `services/ai_cards.py:678` dan `ai_actions.py` | 12 kartu uang dan penagihan, draf PO, pengingat; menjawab angka |
+| Kotak Kerja dan obrolan | `routers/kerja.py`, `todo.py`, `services/kotak_kerja_service.py`, `kunci_kerja.py` | mengambil, meneruskan, menutup pekerjaan |
+| Meja per peran | `routers/work_desks.py`, `services/work_desk_service.py`, `role_desk_service.py`, `features/desks/`, `sales_admin/` | memutus langsung dari baris antrean |
+| Pusat Persetujuan | `features/approvals/`, `routers/approvals_matrix.py`, `services/approval_backlog_service.py` | memutus lebih dari 40 jenis |
+| Lonceng dan push | `routers/notifications.py`, `push.py`, `services/turn_notification_service.py:31` | membuka dokumen; menyetujui tagihan langsung dari kabar (`App.js:168`) |
+| Halaman publik | `routers/ekatalog_publik.py`, `routers/esign.py:95` | membaca e-katalog, memeriksa tanda tangan |
+| Impor berkas | `routers/admin.py:293`, `:352`, `:376`; `manual_receipt_import.py`, `customer_prices.py:217`, `pricelist.py:75`, `incentive_rates.py:169`, `bank_reconciliation.py:258`, `client_dataset.py`, `master_governance.py`, `hr_attendance.py:578` | menulis master dan transaksi massal |
+| Unduhan dan cetakan | `routers/export_center.py`, `pdf.py`, `documents.py`, `services/samar_berkas.py`, `cetak_pdf.py` | angka keluar dari aplikasi |
+| Tugas terjadwal | `services/scheduler_service.py:165` (59 tugas) | kedaluwarsa reservasi, denda, penyusutan, draf berulang, kasus, tugas otomatis, terapkan jadwal |
+| Pelanjut sesudah server mati | `services/niat.py`, `saga_lock_watch.py`, `routers/saga_locks.py` | meneruskan aksi setengah jalan |
+| WhatsApp | `routers/deliveries.py:43`, `services/wa/`, `services/wa_connection.py`, tautan `wa.me` di `utils/docLink.js` dan empat layar | mengirim dokumen dan pengingat |
+| Mesin absen | `routers/hr_attendance.py:597` | mencatat hadir |
+| Seed, migrasi, skrip | `backend/bootstrap.py` (79 tulisan saat server menyala), `seed_realistic.py`, `backend/scripts/`, `scripts/fix_data_*`, `migrate_*` | menulis langsung ke basis data |
+
+## 8. Ganda yang sudah diputuskan pemilik
+
+Bukan temuan. Laporkan hanya bila isinya ternyata menyimpang dari keputusan ini.
+
+| Yang tampak ganda | Mengapa sah | Sumber |
+|---|---|---|
+| Kartu Tanya KN untuk kwitansi, bayar, kas, jurnal | Memanggil alamat layar yang sama, dengan sesi dan PT orangnya | `backend/services/ai_cards.py:678`, `backend/services/ai_actions.py:11` |
+| Sapuan RFID di samping opname | Tetap laporan, tidak mengubah stok | `docs/gelombang-besar/KEPUTUSAN.md:24` |
+| Dua angka penjualan: Pesanan dan Terkirim | Dua nama untuk dua hal | `docs/gelombang-besar/KEPUTUSAN.md:8` |
+| Dua angka stok (lokal, grup), tiga untuk sales | Satu service, rincian saat diklik | `docs/audit/2026-11-09-wms-rfid/KEPUTUSAN-KOORDINATOR.md:22`, `docs/gelombang-besar/KEPUTUSAN.md:41` |
+| KPI sales memakai nilai termasuk PPN | Aturan sendiri; tetap perlu nama yang jelas di layar | `scripts/guardrails/verify_definisi_penjualan.py:42` |
+| Bayar tagihan langsung dan lewat kontrabon | Satu service `ap_payment_service`, wajib kunci di semua pintu | `docs/blueprint/01_KEPUTUSAN.md:121` |
+| Kwitansi oleh sales di HP dan oleh Finance | Keputusan pemilik | `docs/blueprint/01_KEPUTUSAN.md:74` |
+| Komisi otomatis dan Lembar Insentif | Beralih per PT | `docs/blueprint/01_KEPUTUSAN.md:60` |
+| Jasa makloon jadi hutang saat faktur atau saat terima | Sakelar per PT | `docs/blueprint/01_KEPUTUSAN.md:148`, `:150` |
+| Faktur pajak per pesanan, surat jalan, atau uang muka | Pengaturan; menunggu konsultan pajak | `docs/blueprint/01_KEPUTUSAN.md:70` |
+| SKU dari Pesanan Khusus dan impor boleh belum lengkap | Ditandai "perlu dilengkapi" dan tidak bisa dijual | `docs/blueprint/01_KEPUTUSAN.md:124` |
+| R&D Produk Baru dan Uji Ulang | Dua tujuan berbeda, diminta pemilik | `docs/uat/2026-10-21/ANALISIS_TEMUAN_UAT_23OKT.md:503` |
+| Resep makloon dan BOM produksi sendiri | Nama diperjelas, langkahnya disatukan di Rute Produk | `docs/uat/2026-10-21/hasil/audit-ui-2/rencana-fase3.md:557`, `docs/blueprint/01_KEPUTUSAN.md:133` |
+| Retur alur lama untuk retur lama | Hidup sampai tidak ada retur lama terbuka | `docs/superpowers/plans/2026-12-16-retur-qc-dua-tahap-hasil.md:260` |
+| Barang Masuk Manual, Keluar Manual, Pendaftaran awal | Hanya masa penyesuaian; tertutup sesudah saldo awal | `docs/operasional/MODE_ADAPTASI.md:33`, `:39` |
+| Ubah data roll dari ERP dan dari C5 | Service yang sama | `docs/operasional/MODE_ADAPTASI.md:51` |
+| Satu kendaraan kirim dua PT menghasilkan kedatangan per PT | Keputusan pemilik | `docs/audit/2026-11-09-wms-rfid/KEPUTUSAN-KOORDINATOR.md:73` |
+| Setiap pengaturan tampil di layar bidangnya dan di Semua pengaturan | Disengaja; kuncinya satu | `docs/audit/konfigurasi-peran-2026-11-13/lampiran/A_pengaturan_ux.md:79` |
+| Alamat layar lama yang membuka layar baru | Tautan, bukan layar | `frontend/src/config/viewAliases.js:1` |
+| Rute lama `/override`, `/amendments`, `/design-gallery/{id}/approve` | Diteruskan ke pintu yang sama | `docs/gelombang-besar/hasil/G6-B.md:46`, `backend/routers/design_gallery.py:463` |
+| Rute yang selalu menjawab "sudah pindah" (410) | Pintu mati: aturan persetujuan, `PUT /settings`, simulasi bayar, transfer antar-PT lama, tandai cocok manual, ubah kredit pelanggan | `routers/{approval_rules,settings,invoices,transfers,bank,customers}.py` |
+| Unduh di daftar dan di Pusat Export | Satu mesin ekspor; kolom bawaan yang berbeda dari layar tetap temuan (GD-141) | `docs/audit/2026-11-09-wms-rfid/KEPUTUSAN-KOORDINATOR.md:55` |
+| Lembar inspeksi dan layar gerbang bertabel sendiri | Meniru kertas dan layar jarak jauh | `docs/gelombang-besar/hasil/G7-L9.md:27` |
+| Slip gaji dan harga pelanggan berstatus menunggu | Cermin dokumen induknya, tidak dihitung dua kali | `scripts/guardrails/verify_approval_queues.py:355` |
