@@ -193,6 +193,7 @@ dalam tidak ikut diukur; yang itu dijaga pemeriksa kode.
 | Tab Sales | Beranda, Katalog, Keranjang, Pesanan, Lainnya | sama | sama |
 | Tab Gudang | Masuk, Keluar, Sample, Pindai, Lainnya | Meja, Masuk, Keluar, Pindai, Lainnya | sama |
 | Tab Manajer | Persetujuan, Ringkas, Pintasan, Tanya, Lainnya | Persetujuan, Ringkas, Pesanan, Tanya, Lainnya | sama |
+| Tab Finance | Persetujuan, Ringkas, Tanya, Lainnya | Hari ini, Uang masuk, Persetujuan, Tanya, Lainnya | sama |
 | Tab Sopir | Pengiriman, Lainnya | Hari ini, Semua, Lainnya | sama |
 | QC | belum ada aplikasi HP | Kedatangan, SPK, Pindai, Retur, Lainnya | sama |
 
