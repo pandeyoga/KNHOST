@@ -1,0 +1,63 @@
+{"id": "A0041", "pekerjaan": "bayar_pemasok.batal", "kelas": "pintu", "ket": "Membatalkan niat bayar yang berhenti sebelum ada uang atau hutang yang berubah", "layar": ["vendor-bills", "contra-bons", "ap-by-supplier", "bank-reconciliation"]}
+{"id": "A0042", "pekerjaan": "bayar_pemasok.selesaikan", "kelas": "pintu", "ket": "Meneruskan pembayaran yang berhenti di tengah lewat tombol Lanjutkan", "layar": ["vendor-bills", "contra-bons", "ap-by-supplier", "bank-reconciliation"]}
+{"id": "A0330", "pekerjaan": "tagihan_biaya.catat", "kelas": "pintu", "ket": "Draf tagihan biaya dari pemasok non-produk; satu baris atau lebih, biaya atau aset", "layar": ["vendor-bills", "expense-vendors"], "juga": ["aset.catat"]}
+{"id": "A0331", "pekerjaan": "tagihan_biaya.ubah", "kelas": "tanpa_pemakai", "ket": "Mengubah draf tagihan biaya. Dicari `expense-bills` dan `axios.patch`/`moneyPatch` di seluruh `frontend/src`: hanya `meta`, POST buat, dan lampiran yang dipanggil. Empat panggilan yang disebut daftar induk ternyata `GET /expense-bills/meta`", "layar": []}
+{"id": "A0332", "pekerjaan": "tagihan_pemasok.setujui", "kelas": "pintu", "ket": "Menyetujui tagihan biaya dari Pusat Persetujuan (alamatnya dikirim server, jadi tidak terbaca mesin)", "layar": ["approvals-inbox", "hp:persetujuan"]}
+{"id": "A0333", "pekerjaan": "tagihan_biaya.catat", "kelas": "langkah", "ket": "Mengunggah foto faktur ke draf tagihan biaya", "layar": ["vendor-bills"]}
+{"id": "A0334", "pekerjaan": "tagihan_biaya.catat", "kelas": "tanpa_pemakai", "ket": "Menghapus lampiran draf. Panggilan di ExpenseBillParts.jsx:40 hanya menyusun alamat untuk melihat gambar, tidak ada tombol hapus", "layar": []}
+{"id": "A0335", "pekerjaan": "tagihan_pemasok.batal", "kelas": "tanpa_pemakai", "ket": "Kembar rute batal tagihan umum; layar memakai `/vendor-bills/{id}/cancel`. Dicari `/cancel` dan alamat rakitan server (`approval_backlog_service`): tidak ada", "layar": []}
+{"id": "A0336", "pekerjaan": "tagihan_pemasok.tolak", "kelas": "tanpa_pemakai", "ket": "Kembar rute tolak tagihan umum; layar memakai `/vendor-bills/{id}/reject`", "layar": []}
+{"id": "A0337", "pekerjaan": "tagihan_pemasok.ajukan", "kelas": "tanpa_pemakai", "ket": "Kembar rute ajukan tagihan umum; layar memakai `/vendor-bills/{id}/submit`", "layar": []}
+{"id": "A0338", "pekerjaan": "pemasok.buat", "kelas": "pintu", "ket": "Menambah pemasok non-produk (sewa, listrik, jasa)", "layar": ["expense-vendors"]}
+{"id": "A0339", "pekerjaan": "pemasok.nonaktifkan", "kelas": "pintu", "ket": "Menonaktifkan pemasok non-produk", "layar": ["expense-vendors"]}
+{"id": "A0340", "pekerjaan": "pemasok.ubah", "kelas": "pintu", "ket": "Mengubah data pemasok non-produk, termasuk mengaktifkan kembali", "layar": ["expense-vendors"], "juga": ["pemasok.aktifkan"]}
+{"id": "A0341", "pekerjaan": "pemasok.ubah", "kelas": "tanpa_pemakai", "ket": "Memindah pemasok dari produk ke non-produk atau sebaliknya. Dicari `vendor-kind` di `frontend/src`: tidak ada", "layar": []}
+{"id": "A0362", "pekerjaan": "aset.catat", "kelas": "pintu", "ket": "Mendaftarkan aset dari kas atau saldo awal; kas keluar dan jurnalnya langsung lahir", "layar": ["fixed-assets"]}
+{"id": "A0363", "pekerjaan": "aset.hitung", "kelas": "pintu", "ket": "Menjalankan penyusutan satu bulan dengan tombol", "layar": ["fixed-assets"]}
+{"id": "A0364", "pekerjaan": "aset.ubah", "kelas": "tanpa_pemakai", "ket": "Mengubah nama, kategori, harga, atau catatan aset. Dicari `patch` di FixedAsset*.jsx: tidak ada; lima panggilan yang disebut daftar induk ternyata GET", "layar": []}
+{"id": "A0365", "pekerjaan": "aset.lepas", "kelas": "langkah", "ket": "Mencatat pelunasan piutang dari aset yang dijual", "layar": ["fixed-assets"]}
+{"id": "A0366", "pekerjaan": "aset.lepas", "kelas": "pintu", "ket": "Menjual atau menghapus aset, penuh atau sebagian", "layar": ["fixed-assets"]}
+{"id": "A0367", "pekerjaan": "aset.ubah", "kelas": "pintu", "ket": "Mengubah umur, nilai sisa, atau metode mulai bulan berikutnya", "layar": ["fixed-assets"]}
+{"id": "A0368", "pekerjaan": "aset.ubah", "kelas": "langkah", "ket": "Memindah lokasi atau pemegang aset di dalam satu PT", "layar": ["fixed-assets"]}
+{"id": "A0369", "pekerjaan": "aset.selesaikan", "kelas": "pintu", "ket": "Aset yang masih dikerjakan dijadikan aset yang mulai disusutkan", "layar": ["fixed-assets"]}
+{"id": "A0370", "pekerjaan": "aset.pindahkan", "kelas": "pintu", "ket": "Memindah aset ke PT lain dalam grup", "layar": ["fixed-assets"]}
+{"id": "A0371", "pekerjaan": "aset.pindahkan", "kelas": "langkah", "ket": "Mencatat pembayaran antar-PT atas aset yang dipindah", "layar": ["fixed-assets"], "juga": ["transaksi_antar_pt.bayar"]}
+{"id": "A0372", "pekerjaan": "aset.ubah", "kelas": "langkah", "ket": "Mencatat pemakaian bulan itu untuk aset yang disusutkan menurut pemakaian", "layar": ["fixed-assets"]}
+{"id": "A0565", "pekerjaan": "faktur_pajak_masukan.catat", "kelas": "pintu", "ket": "Mencatat faktur pajak dari pemasok atas satu tagihan ber-PPN", "layar": ["input-tax"]}
+{"id": "A0566", "pekerjaan": "faktur_pajak_masukan.batal", "kelas": "pintu", "ket": "Membatalkan faktur pajak masukan", "layar": ["input-tax"]}
+{"id": "A0930", "pekerjaan": "berulang.buat", "kelas": "pintu", "ket": "Templat tagihan biaya bulanan", "layar": ["recurring-bills"]}
+{"id": "A0931", "pekerjaan": "berulang.ubah", "kelas": "pintu", "ket": "Mengubah templat tagihan; draf yang sudah lahir tidak berubah", "layar": ["recurring-bills"]}
+{"id": "A0932", "pekerjaan": "berulang.tutup", "kelas": "pintu", "ket": "Mengakhiri templat tagihan", "layar": ["recurring-bills"]}
+{"id": "A0933", "pekerjaan": "berulang.tahan", "kelas": "pintu", "ket": "Menjeda templat tagihan", "layar": ["recurring-bills"]}
+{"id": "A0934", "pekerjaan": "berulang.lepas", "kelas": "pintu", "ket": "Melanjutkan templat tagihan mulai bulan berjalan", "layar": ["recurring-bills"]}
+{"id": "A0935", "pekerjaan": "berulang.buat", "kelas": "pintu", "ket": "Templat jurnal bulanan", "layar": ["recurring-journals"]}
+{"id": "A0936", "pekerjaan": "berulang.ubah", "kelas": "pintu", "ket": "Mengubah templat jurnal", "layar": ["recurring-journals"]}
+{"id": "A0937", "pekerjaan": "berulang.tutup", "kelas": "pintu", "ket": "Mengakhiri templat jurnal", "layar": ["recurring-journals"]}
+{"id": "A0938", "pekerjaan": "berulang.tahan", "kelas": "pintu", "ket": "Menjeda templat jurnal", "layar": ["recurring-journals"]}
+{"id": "A0939", "pekerjaan": "berulang.lepas", "kelas": "pintu", "ket": "Melanjutkan templat jurnal", "layar": ["recurring-journals"]}
+{"id": "A1208", "pekerjaan": "uang_muka_pemasok.pindahkan", "kelas": "langkah", "ket": "Menyiapkan usulan memindah saldo uang muka pemasok ke akunnya sendiri (sekali per PT)", "layar": ["uang-muka-pemasok"]}
+{"id": "A1209", "pekerjaan": "uang_muka_pemasok.pindahkan", "kelas": "pintu", "ket": "Orang kedua menyetujui pemindahan saldo", "layar": ["uang-muka-pemasok"]}
+{"id": "A1210", "pekerjaan": "uang_muka_pemasok.pindahkan", "kelas": "pintu", "ket": "Menolak usulan pemindahan saldo", "layar": ["uang-muka-pemasok"]}
+{"id": "A1224", "pekerjaan": "uang_muka_pemasok.buat", "kelas": "pintu", "ket": "Draf uang muka atau jaminan ke pemasok atau mitra makloon", "layar": ["ap-by-supplier", "expense-vendors", "makloons"]}
+{"id": "A1225", "pekerjaan": "uang_muka_pemasok.ubah", "kelas": "pintu", "ket": "Mengubah draf uang muka", "layar": ["ap-by-supplier", "expense-vendors", "makloons"]}
+{"id": "A1226", "pekerjaan": "uang_muka_pemasok.setujui", "kelas": "pintu", "ket": "Menyetujui uang muka, dari panel pemasok atau Pusat Persetujuan", "layar": ["ap-by-supplier", "expense-vendors", "makloons", "approvals-inbox", "hp:persetujuan"]}
+{"id": "A1227", "pekerjaan": "uang_muka_pemasok.buat", "kelas": "tanpa_pemakai", "ket": "Mengunggah lampiran uang muka. Dicari `attachment`/`lampiran` di features/finance/ap: tidak ada tombolnya", "layar": []}
+{"id": "A1228", "pekerjaan": "uang_muka_pemasok.buat", "kelas": "tanpa_pemakai", "ket": "Menghapus lampiran uang muka; sama, tidak ada tombolnya", "layar": []}
+{"id": "A1229", "pekerjaan": "uang_muka_pemasok.batal", "kelas": "pintu", "ket": "Membatalkan uang muka yang belum dibayar", "layar": ["ap-by-supplier", "expense-vendors", "makloons"]}
+{"id": "A1230", "pekerjaan": "uang_muka_pemasok.hapus", "kelas": "pintu", "ket": "Jaminan yang tidak kembali dibebankan ke biaya", "layar": ["ap-by-supplier", "expense-vendors", "makloons"]}
+{"id": "A1231", "pekerjaan": "uang_muka_pemasok.bayar", "kelas": "pintu", "ket": "Membayar uang muka yang sudah disetujui", "layar": ["ap-by-supplier", "expense-vendors", "makloons"]}
+{"id": "A1232", "pekerjaan": "uang_muka_pemasok.tolak", "kelas": "pintu", "ket": "Menolak uang muka; bisa diperbaiki dan diajukan lagi", "layar": ["ap-by-supplier", "expense-vendors", "makloons"]}
+{"id": "A1233", "pekerjaan": "uang_muka_pemasok.terima", "kelas": "pintu", "ket": "Pemasok mengembalikan uang muka atau jaminan", "layar": ["ap-by-supplier", "expense-vendors", "makloons"]}
+{"id": "A1234", "pekerjaan": "uang_muka_pemasok.ajukan", "kelas": "pintu", "ket": "Mengajukan uang muka untuk disetujui", "layar": ["ap-by-supplier", "expense-vendors", "makloons"]}
+{"id": "A1304", "pekerjaan": "tagihan_pemasok.catat", "kelas": "pintu", "ket": "Tagihan barang dari PO, dicocokkan dengan pesanan dan penerimaan", "layar": ["vendor-bills"], "juga": ["tagihan_pemasok.ajukan"]}
+{"id": "A1305", "pekerjaan": "tagihan_pemasok.setujui", "kelas": "pintu", "ket": "Menyetujui tagihan barang, biaya, atau kampanye; langsung menjadi hutang", "layar": ["vendor-bills", "approvals-inbox", "hp:persetujuan", "lonceng"]}
+{"id": "A1306", "pekerjaan": "tagihan_pemasok.batal", "kelas": "pintu", "ket": "Membatalkan tagihan draf, menunggu, atau sudah menjadi hutang tetapi belum dibayar", "layar": ["vendor-bills"]}
+{"id": "A1307", "pekerjaan": "bayar_pemasok.bayar", "kelas": "pintu", "ket": "Membayar satu tagihan; dipakai form Bayar, Bayar beberapa tagihan, bayar dari mutasi bank, dan kartu Tanya KN", "layar": ["vendor-bills", "ap-by-supplier", "suppliers", "expense-vendors", "bank-reconciliation", "finance-desk", "tanya-kn"], "juga": ["uang_muka_pemasok.potong"]}
+{"id": "A1308", "pekerjaan": "bayar_pemasok.batal", "kelas": "pintu", "ket": "Membatalkan satu pembayaran tagihan, atau potongan uang mukanya", "layar": ["vendor-bills"]}
+{"id": "A1309", "pekerjaan": "tagihan_pemasok.tolak", "kelas": "pintu", "ket": "Menolak tagihan yang menunggu persetujuan", "layar": ["vendor-bills"]}
+{"id": "A1310", "pekerjaan": "tagihan_pemasok.ajukan", "kelas": "pintu", "ket": "Mengajukan draf tagihan barang atau biaya", "layar": ["vendor-bills"]}
+{"id": "J002", "pekerjaan": "tagihan_pemasok.ingatkan", "kelas": "pintu", "ket": "Tiap pagi mengingatkan tagihan yang jatuh tempo; menghitung jatuh temponya sendiri", "layar": ["lonceng"]}
+{"id": "J003", "pekerjaan": "aset.ingatkan", "kelas": "pintu", "ket": "Tiap pagi mengingatkan penyusutan bulan lalu yang belum dijalankan", "layar": ["lonceng"]}
+{"id": "J004", "pekerjaan": "aset.hitung", "kelas": "pintu", "ket": "Penyusutan bulan lalu dijalankan sendiri bila PT menyalakannya", "layar": []}
+{"id": "J026", "pekerjaan": "berulang.terbitkan", "kelas": "pintu", "ket": "Melahirkan draf tagihan dan draf jurnal dari templat", "layar": []}
+{"id": "J058", "pekerjaan": "faktur_pajak.terbitkan", "kelas": "pintu", "ket": "Jaring pengaman draf faktur pajak penjualan; pekerjaan milik P12", "layar": []}
