@@ -1,0 +1,68 @@
+{"id": "A0419", "pekerjaan": "tagihan_pemasok.selesaikan", "kelas": "pintu", "ket": "Menghapus sisa 'barang sudah diterima, belum ditagih' satu PO yang tidak akan pernah ditagih; menerbitkan jurnal selisih harga", "layar": ["gr-ir"]}
+{"id": "A0631", "pekerjaan": "harga_pokok.catat", "kelas": "pintu", "ket": "Mencatat biaya angkut/bea/asuransi untuk PO yang barangnya sudah datang; dibagi ke roll sesudah disetujui", "layar": ["landed-cost"]}
+{"id": "A0632", "pekerjaan": "harga_pokok.setujui", "kelas": "pintu", "ket": "Biaya masuk disetujui: harga pokok roll naik, hutang dan jurnal lahir", "layar": ["landed-cost"]}
+{"id": "A0633", "pekerjaan": "harga_pokok.batal", "kelas": "pintu", "ket": "Hanya draf/menunggu; yang sudah dibebankan tidak bisa dibatalkan", "layar": ["landed-cost"]}
+{"id": "A0634", "pekerjaan": "harga_pokok.bayar", "kelas": "pintu", "ket": "Membayar biaya masuk langsung dari layarnya (kas keluar), tidak lewat pembayaran tagihan pemasok", "layar": ["landed-cost"]}
+{"id": "A0635", "pekerjaan": "harga_pokok.tolak", "kelas": "pintu", "ket": "Menolak biaya masuk yang menunggu persetujuan", "layar": ["landed-cost"]}
+{"id": "A0636", "pekerjaan": "harga_pokok.ajukan", "kelas": "pintu", "ket": "Mengirim draf biaya masuk untuk disetujui", "layar": ["landed-cost"]}
+{"id": "A0828", "pekerjaan": "po.catat", "kelas": "pintu", "ket": "Menandai tahap pengerjaan PO (bukan status PO)", "layar": ["purchasing"]}
+{"id": "A0875", "pekerjaan": "po.buat", "kelas": "pintu", "ket": "Form Buat PO dan Buat PO bahan; pintu yang sama dipakai kartu Draf PO Tanya KN", "layar": ["purchasing", "kartu:Tanya KN"]}
+{"id": "A0876", "pekerjaan": "po.ubah", "kelas": "pintu", "ket": "Revisi PO; persetujuan dinilai ulang", "layar": ["purchasing"]}
+{"id": "A0877", "pekerjaan": "po.setujui", "kelas": "pintu", "ket": "Dipanggil dari Persetujuan Pembelian, Pusat Persetujuan, rincian PO, dan lonceng", "layar": ["purchase-approval", "approvals", "purchasing", "lonceng"]}
+{"id": "A0878", "pekerjaan": "po.buka_lagi", "kelas": "pintu", "ket": "PO ditolak padahal barangnya sudah datang: kembali ke isi yang disetujui atau ditutup sebatas yang diterima", "layar": ["purchasing"]}
+{"id": "A0879", "pekerjaan": "po.tolak", "kelas": "pintu", "ket": "Menolak PO atau menolak perubahannya", "layar": ["purchase-approval", "approvals"]}
+{"id": "A0880", "pekerjaan": "po.tutup", "kelas": "pintu", "ket": "Memutus barang datang kurang: tunggu, revisi, atau tutup PO", "layar": ["purchasing"]}
+{"id": "A0881", "pekerjaan": "kontrak_pemasok.buat", "kelas": "pintu", "ket": "Kontrak Pembelian (jumlah dan plafon), disimpan sebagai PO jenis kontrak", "layar": ["blanket-po"]}
+{"id": "A0882", "pekerjaan": "po.buat", "kelas": "pintu", "ket": "Menarik barang dari Kontrak Pembelian menjadi PO", "layar": ["blanket-po"]}
+{"id": "A0883", "pekerjaan": "kontrak_pemasok.tutup", "kelas": "pintu", "ket": "Menutup Kontrak Pembelian", "layar": ["blanket-po"]}
+{"id": "A0884", "pekerjaan": "po.batal", "kelas": "pintu", "ket": "Membatalkan PO yang barangnya belum masuk", "layar": ["purchasing"]}
+{"id": "A0885", "pekerjaan": "po.tutup", "kelas": "pintu", "ket": "Tombol Tutup PO (sisa tidak ditunggu)", "layar": ["purchasing"]}
+{"id": "A0886", "pekerjaan": "bayar_pemasok.bayar", "kelas": "tanpa_pemakai", "ket": "Pintu mati: selalu menjawab 400 dan menyuruh lewat Tagihan Supplier. Dicari '/pay' ber-purchase-orders di frontend, hasilnya nol", "layar": []}
+{"id": "A0887", "pekerjaan": "permintaan_beli.buat", "kelas": "pintu", "ket": "Form Buat permintaan dan tombol di Saran Beli", "layar": ["purchase-requisitions", "reorder"]}
+{"id": "A0888", "pekerjaan": "po.buat", "kelas": "pintu", "ket": "Gabung beberapa permintaan menjadi satu PO", "layar": ["purchase-requisitions"]}
+{"id": "A0889", "pekerjaan": "permintaan_beli.setujui", "kelas": "pintu", "ket": "Dipanggil dari jendela permintaan (alamat dirakit) dan panel persetujuan", "layar": ["purchase-requisitions", "approvals"]}
+{"id": "A0890", "pekerjaan": "permintaan_beli.batal", "kelas": "pintu", "ket": "Tombol Batalkan di jendela permintaan; alamatnya dirakit saat berjalan (PurchaseRequisitionDetailPanel.jsx:55), jadi daftar mesin menyebutnya tanpa pemakai", "layar": ["purchase-requisitions"]}
+{"id": "A0891", "pekerjaan": "po.buat", "kelas": "pintu", "ket": "Tombol Jadikan PO (semua baris beli)", "layar": ["purchase-requisitions"]}
+{"id": "A0892", "pekerjaan": "permintaan_beli.ubah", "kelas": "pintu", "ket": "Mengubah jumlah satu baris permintaan", "layar": ["purchase-requisitions"]}
+{"id": "A0893", "pekerjaan": "makloon.buat", "kelas": "pintu", "ket": "Baris permintaan berjalur makloon menjadi order makloon", "layar": ["purchase-requisitions", "makloon-orders"]}
+{"id": "A0894", "pekerjaan": "po.buat", "kelas": "pintu", "ket": "Panel pemenuhan per baris: sebagian baris menjadi PO", "layar": ["purchase-requisitions"]}
+{"id": "A0895", "pekerjaan": "permintaan_beli.tolak", "kelas": "pintu", "ket": "Menolak permintaan", "layar": ["purchase-requisitions", "approvals"]}
+{"id": "A0896", "pekerjaan": "permintaan_beli.ajukan", "kelas": "pintu", "ket": "Tombol Ajukan di jendela permintaan; alamatnya dirakit saat berjalan (PurchaseRequisitionDetailPanel.jsx:55), daftar mesin menyebutnya tanpa pemakai", "layar": ["purchase-requisitions"]}
+{"id": "A0897", "pekerjaan": "retur_beli.buat", "kelas": "pintu", "ket": "Form Retur ke Supplier; selalu alur langsung, tanpa langkah kirim dan jawaban pemasok", "layar": ["purchase-returns"]}
+{"id": "A0898", "pekerjaan": "retur_beli.hapus", "kelas": "pintu", "ket": "Menghapus draf retur", "layar": ["purchase-returns"]}
+{"id": "A0899", "pekerjaan": "retur_beli.setujui", "kelas": "pintu", "ket": "Retur langsung: stok keluar dan nota debit terbit. Retur lewat pemasok: rollnya ditahan", "layar": ["purchase-returns", "approvals"]}
+{"id": "A0900", "pekerjaan": "retur_beli.unggah_bukti", "kelas": "langkah", "ket": "Foto bukti per roll", "layar": ["purchase-returns"]}
+{"id": "A0901", "pekerjaan": "retur_beli.terima", "kelas": "pintu", "ket": "Barang yang ditolak pemasok kembali ke gudang", "layar": ["purchase-returns"]}
+{"id": "A0902", "pekerjaan": "retur_beli.tolak", "kelas": "pintu", "ket": "Menolak retur; retur dari tolak QC: barangnya kembali sebagai rusak", "layar": ["purchase-returns", "approvals"]}
+{"id": "A0903", "pekerjaan": "retur_beli.batal", "kelas": "pintu", "ket": "Membatalkan retur yang sudah final", "layar": ["purchase-returns"]}
+{"id": "A0904", "pekerjaan": "retur_beli.periksa", "kelas": "pintu", "ket": "Terima/tolak per roll sebelum retur disetujui", "layar": ["purchase-returns"]}
+{"id": "A0905", "pekerjaan": "retur_beli.kirim", "kelas": "pintu", "ket": "Barang retur berangkat ke pemasok (hanya alur lewat pemasok)", "layar": ["purchase-returns"]}
+{"id": "A0906", "pekerjaan": "retur_beli.ajukan", "kelas": "pintu", "ket": "Mengirim draf retur untuk disetujui", "layar": ["purchase-returns"]}
+{"id": "A0907", "pekerjaan": "retur_beli.putuskan", "kelas": "pintu", "ket": "Jawaban pemasok: diterima (nota debit atau uang kembali)", "layar": ["purchase-returns"]}
+{"id": "A0908", "pekerjaan": "retur_beli.putuskan", "kelas": "pintu", "ket": "Jawaban pemasok: ditolak", "layar": ["purchase-returns"]}
+{"id": "A0909", "pekerjaan": "retur_beli.terima", "kelas": "pintu", "ket": "Roll yang ditolak pemasok sebagian kembali ke gudang", "layar": ["purchase-returns"]}
+{"id": "A1045", "pekerjaan": "penawaran_pemasok.buat", "kelas": "pintu", "ket": "Membuat permintaan harga dari permintaan beli atau manual", "layar": ["rfq"]}
+{"id": "A1046", "pekerjaan": "po.buat", "kelas": "pintu", "ket": "Memilih pemenang penawaran: PO lahir dan daftar harga pemasok berubah", "layar": ["rfq"]}
+{"id": "A1047", "pekerjaan": "penawaran_pemasok.batal", "kelas": "pintu", "ket": "Membatalkan permintaan harga", "layar": ["rfq"]}
+{"id": "A1048", "pekerjaan": "penawaran_pemasok.catat", "kelas": "pintu", "ket": "Mencatat harga yang ditawarkan satu pemasok", "layar": ["rfq"]}
+{"id": "A1049", "pekerjaan": "penawaran_pemasok.kirim", "kelas": "pintu", "ket": "Menandai permintaan harga sudah dikirim", "layar": ["rfq"]}
+{"id": "A1211", "pekerjaan": "kontrak_pemasok.buat", "kelas": "pintu", "ket": "Kontrak Harga (beli, makloon, antar-PT)", "layar": ["supplier-contracts", "interco-contracts"]}
+{"id": "A1212", "pekerjaan": "pengaturan.ubah", "kelas": "tanpa_pemakai", "ket": "Pintu lama kebijakan kontrak makloon. Pemanggilnya sudah dihapus dari makloonApi.js (catatan baris 34) dan tombol di layar membuka Pusat Pengaturan; rutenya masih menulis pengaturan", "layar": []}
+{"id": "A1213", "pekerjaan": "kontrak_pemasok.buat", "kelas": "tanpa_pemakai", "ket": "Hanya mencari kontrak yang berlaku. Fungsi resolveContract di makloonApi.js:15 tidak dipanggil berkas mana pun", "layar": []}
+{"id": "A1214", "pekerjaan": "kontrak_pemasok.buat", "kelas": "baca", "ket": "Simulasi tarif; tidak menulis", "layar": ["supplier-contracts"]}
+{"id": "A1215", "pekerjaan": "kontrak_pemasok.hapus", "kelas": "pintu", "ket": "Menghapus kontrak harga yang belum dipakai", "layar": ["supplier-contracts"]}
+{"id": "A1216", "pekerjaan": "kontrak_pemasok.ubah", "kelas": "pintu", "ket": "Mengubah kontrak harga dan toleransinya", "layar": ["supplier-contracts"]}
+{"id": "A1217", "pekerjaan": "kontrak_pemasok.tutup", "kelas": "pintu", "ket": "Menghentikan atau mengaktifkan lagi kontrak harga", "layar": ["supplier-contracts"]}
+{"id": "A1218", "pekerjaan": "barang_pemasok.buat", "kelas": "pintu", "ket": "Mendaftarkan kode barang versi pemasok, satuan, dan harga terakhirnya", "layar": ["supplier-items"]}
+{"id": "A1219", "pekerjaan": "barang_pemasok.buat", "kelas": "pintu", "ket": "Impor tempel CSV", "layar": ["supplier-items"]}
+{"id": "A1220", "pekerjaan": "barang_pemasok.buat", "kelas": "pintu", "ket": "Impor berkas CSV/XLSX", "layar": ["supplier-items"]}
+{"id": "A1221", "pekerjaan": "barang_pemasok.hapus", "kelas": "pintu", "ket": "Menghapus yang belum pernah dipakai", "layar": ["supplier-items"]}
+{"id": "A1222", "pekerjaan": "barang_pemasok.ubah", "kelas": "pintu", "ket": "Mengubah kode, satuan, harga terakhir", "layar": ["supplier-items"]}
+{"id": "A1223", "pekerjaan": "barang_pemasok.periksa", "kelas": "pintu", "ket": "Menyatakan pasangan warna yang meragukan sudah benar", "layar": ["supplier-items"]}
+{"id": "A1235", "pekerjaan": "barang_pemasok.tetapkan", "kelas": "pintu", "ket": "Menonaktifkan satu harga di daftar harga pemasok", "layar": ["suppliers"]}
+{"id": "A1236", "pekerjaan": "barang_pemasok.tetapkan", "kelas": "pintu", "ket": "Mengubah harga di daftar harga pemasok", "layar": ["suppliers"]}
+{"id": "A1237", "pekerjaan": "pemasok.buat", "kelas": "pintu", "ket": "Mendaftarkan pemasok barang", "layar": ["suppliers"]}
+{"id": "A1238", "pekerjaan": "pemasok.nonaktifkan", "kelas": "pintu", "ket": "Tombol Nonaktifkan di daftar pemasok", "layar": ["suppliers"]}
+{"id": "A1239", "pekerjaan": "pemasok.ubah", "kelas": "pintu", "ket": "Mengubah data pemasok; server juga menerima status aktif/nonaktif tetapi layar tidak punya tombolnya", "layar": ["suppliers"]}
+{"id": "A1240", "pekerjaan": "barang_pemasok.tetapkan", "kelas": "pintu", "ket": "Menambah harga beli di daftar harga pemasok", "layar": ["suppliers"]}
+{"id": "J014", "pekerjaan": "pemberitahuan.kirim", "kelas": "pintu", "ket": "Menyusul kabar 'Barang PO datang' yang terlewat; pengirimannya fungsi yang sama dengan kabar saat penerimaan selesai, tidak dobel dalam sehari", "layar": ["lonceng"]}
