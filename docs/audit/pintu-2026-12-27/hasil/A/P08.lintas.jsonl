@@ -1,0 +1,14 @@
+{"pekerjaan": "pesanan.ubah", "modul_lain": "P02", "hubungan": "Opname per roll mengurangi panjang roll yang sudah dipesan tanpa memberi tahu pesanannya", "bukti": ["backend/services/stock_count_roll_service.py:437"]}
+{"pekerjaan": "barang_ditahan.tahan", "modul_lain": "P02", "hubungan": "Tahan dan Proses menurut jumlah membelah roll di catatan", "bukti": ["backend/services/stock_bucket_service.py:135"]}
+{"pekerjaan": "perbaikan.kirim", "modul_lain": "P10", "hubungan": "Roll yang sedang diperbaiki memakai tanda 'diproses' yang bisa ditutup dari Stok terinci", "bukti": ["backend/services/repair_order_service.py:28", "backend/services/stock_bucket_service.py:293"]}
+{"pekerjaan": "perbaikan.terima", "modul_lain": "P10", "hubungan": "Penerimaan hasil perbaikan menerima roll dengan keadaan apa pun asal masih tercatat di dokumennya", "bukti": ["backend/services/repair_order_service.py:588"]}
+{"pekerjaan": "barang_ditahan.tahan", "modul_lain": "P10", "hubungan": "Tahan roll dan koreksi grade ditulis dari layar mutu", "bukti": ["backend/routers/qc_inspection.py:131"]}
+{"pekerjaan": "potong.potong", "modul_lain": "P10", "hubungan": "Potong untuk uji mutu membukukan sendiri susutnya", "bukti": ["backend/services/mdq_cut_service.py:117"]}
+{"pekerjaan": "potong.potong", "modul_lain": "P04", "hubungan": "Potong sample dan ambil bahan R&D mengurangi roll dengan aturan sendiri", "bukti": ["backend/services/sample_sale_service.py:460"]}
+{"pekerjaan": "barang_masuk_manual.selesaikan", "modul_lain": "P07", "hubungan": "Barang Masuk Manual melahirkan roll dengan aturan yang lebih ketat dari Tambah stok", "bukti": ["backend/services/manual_receipt_service.py:297"]}
+{"pekerjaan": "pindah_antar_gudang_perintah.terima", "modul_lain": "P07", "hubungan": "Perintah simpan memindahkan roll antar gudang di lokasi yang sama tanpa persetujuan", "bukti": ["backend/services/putaway_order_service.py:196"]}
+{"pekerjaan": "barang_keluar.pindai", "modul_lain": "P09", "hubungan": "Alamat lama tugas gudang masih bisa memajukan tugas keluar tanpa layar", "bukti": ["backend/routers/wms.py:286"]}
+{"pekerjaan": "pindah_gudang.terima", "modul_lain": "P17", "hubungan": "C72 dan gerbang RFID menerima pindah gudang; yang batal di jalan tidak muncul di C72", "bukti": ["backend/services/handheld_tasks.py:118"]}
+{"pekerjaan": "gerbang.catat", "modul_lain": "P17", "hubungan": "Bacaan gerbang menggerakkan pindah gudang", "bukti": ["backend/services/gate_txn_service.py:39"]}
+{"pekerjaan": "jurnal.buat", "modul_lain": "P15", "hubungan": "Tambah stok tidak dibukukan; pemantau selisih persediaan yang menemukannya", "bukti": ["backend/services/inventory_drift_watch.py:1"]}
+{"pekerjaan": "opname.setujui", "modul_lain": "P18", "hubungan": "Diputus juga dari Pusat Persetujuan dan meja kerja", "bukti": ["frontend/src/features/approvals/approvalInboxData.js:68"]}

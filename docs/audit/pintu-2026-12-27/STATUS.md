@@ -14,7 +14,7 @@
 | P06 | Pembelian dan pemasok | 68/68 | 26/26 | 12/12 | 50 | 28 | 49 (14) | lengkap |
 | P07 | Penerimaan barang | 62/62 | 13/13 | 9/9 | 24 | 23 | 46 (8) | lengkap |
 | P08 | Stok, lokasi, opname, pindah gudang, potong | 65/65 | 34/34 | 15/15 | 51 | 38 | 39 (7) | lengkap |
-| P09 | Barang keluar dan pengiriman | 59/59 | 0/22 | 12/12 | 30 | 29 | 42 (11) | 4 kekurangan |
+| P09 | Barang keluar dan pengiriman | 59/59 | 22/22 | 12/12 | 30 | 29 | 43 (11) | lengkap |
 | P10 | Mutu, perbaikan, makloon, produksi | 75/75 | 25/25 | 25/25 | 47 | 24 | 32 (11) | lengkap |
 | P11 | Retur penjualan | 68/68 | 19/19 | 8/8 | 36 | 21 | 32 (5) | lengkap |
 | P12 | Piutang, uang masuk, faktur | 59/59 | 22/22 | 7/7 | 58 | 37 | 33 (8) | lengkap |
@@ -25,7 +25,7 @@
 | P17 | RFID, handheld, printer | 96/96 | 23/23 | 8/8 | 32 | 28 | 29 (2) | lengkap |
 | P18 | Pengaturan, akses, persetujuan, dokumen | 0/96 | 0/29 | 0/39 | 0 | 0 | 0 (0) | belum |
 | P19 | Meja kerja, Kotak Kerja, Tanya KN, laporan | 0/75 | 0/34 | 0/59 | 0 | 0 | 0 (0) | belum |
-| **Jumlah** | | **712/1393** | **188/513** | **123/318** | **429** | **284** | **383 (86)** | |
+| **Jumlah** | | **712/1393** | **210/513** | **123/318** | **429** | **284** | **384 (86)** | |
 
 ## Gelombang B dan C: menjalankan lewat tiap pintu
 

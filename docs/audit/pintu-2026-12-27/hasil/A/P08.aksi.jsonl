@@ -1,0 +1,65 @@
+{"id": "A0086", "pekerjaan": "barang_bs.buat", "kelas": "pintu", "ket": "Membuat jenis BS (karung kiloan) baru dari layar Stok BS", "layar": ["stock-bs"]}
+{"id": "A0087", "pekerjaan": "barang_bs.terima", "kelas": "pintu", "ket": "Mencatat karung BS: hasil makloon atau stok BS lama. Sumber 'stok lama' juga menambah stok tanpa dokumen barang datang", "layar": ["stock-bs", "hp:gudang/Bs"], "juga": ["stok.catat"]}
+{"id": "A0088", "pekerjaan": "barang_bs.ajukan", "kelas": "pintu", "ket": "Mengajukan penghapusan BS; barangnya langsung ditahan sampai diputuskan", "layar": ["stock-bs", "hp:gudang/Bs"]}
+{"id": "A0089", "pekerjaan": "barang_bs.hapus", "kelas": "pintu", "ket": "Menyetujui atau menolak penghapusan BS; disetujui = keluar stok dan dibukukan", "layar": ["stock-bs", "hp:gudang/Bs"]}
+{"id": "A0090", "pekerjaan": "barang_bs.tetapkan", "kelas": "pintu", "ket": "Menurunkan roll menjadi BS (tetap roll, atau jadi karung kiloan)", "layar": ["stock-bs", "hp:gudang/Bs"]}
+{"id": "A0091", "pekerjaan": "barang_bs.ubah", "kelas": "pintu", "ket": "Menurunkan nilai roll yang sudah BS tetapi nilainya masih harga penuh", "layar": ["stock-bs", "hp:gudang/Bs"]}
+{"id": "A0217", "pekerjaan": "gudang.ubah", "kelas": "pintu", "ket": "Menandai gudang mana yang bisa memotong; dibuka dari Meja Cutting, bukan dari Data gudang", "layar": ["sample-orders"]}
+{"id": "A0218", "pekerjaan": "potong.terima", "kelas": "pintu", "ket": "Admin Cutting menerima hasil potong satu pesanan sekaligus", "layar": ["sample-orders"]}
+{"id": "A0219", "pekerjaan": "potong.terima", "kelas": "pintu", "ket": "Admin Cutting menerima hasil potong satu tugas; bila gedungnya beda dibuatkan pindah gudang", "layar": ["sample-orders"]}
+{"id": "A0220", "pekerjaan": "opname.buat", "kelas": "pintu", "ket": "Membuka sesi opname", "layar": ["operations", "hp:gudang/Opname"]}
+{"id": "A0221", "pekerjaan": "opname.setujui", "kelas": "pintu", "ket": "Menyetujui hasil hitung; stok langsung dibetulkan (per barang atau per roll)", "layar": ["operations", "hp:gudang/Opname", "approval-inbox", "warehouse-admin-desk", "todo-tasks"]}
+{"id": "A0222", "pekerjaan": "opname.hitung", "kelas": "pintu", "ket": "Menambah barang yang dihitung (cara per barang), hanya di komputer", "layar": ["operations"]}
+{"id": "A0223", "pekerjaan": "opname.hitung", "kelas": "pintu", "ket": "Mengisi jumlah hasil hitung satu barang, hanya di komputer", "layar": ["operations"]}
+{"id": "A0224", "pekerjaan": "opname.tolak", "kelas": "pintu", "ket": "Menolak hasil hitung", "layar": ["operations", "hp:gudang/Opname", "approval-inbox", "warehouse-admin-desk", "todo-tasks"]}
+{"id": "A0225", "pekerjaan": "opname.buka_lagi", "kelas": "pintu", "ket": "Membuka lagi opname yang ditolak supaya dihitung ulang", "layar": ["operations", "hp:gudang/Opname", "warehouse-admin-desk"]}
+{"id": "A0226", "pekerjaan": "opname.setujui", "kelas": "pintu", "ket": "Menerapkan hasil opname per roll tanpa menunggu tombol Setujui sesi (menuntaskan yang tertinggal)", "layar": ["operations"]}
+{"id": "A0227", "pekerjaan": "opname.hitung", "kelas": "langkah", "ket": "Menandai roll yang tidak ketemu sudah dicari ulang", "layar": ["operations", "hp:gudang/Opname"]}
+{"id": "A0228", "pekerjaan": "opname.hitung", "kelas": "pintu", "ket": "Memindai roll dalam opname; di HP bisa tanpa sinyal lalu dikirim belakangan", "layar": ["operations", "hp:gudang/Opname"]}
+{"id": "A0229", "pekerjaan": "opname.hitung", "kelas": "langkah", "ket": "Mengisi barang dan PT untuk roll temuan yang kodenya tidak dikenal", "layar": ["operations", "hp:gudang/Opname"]}
+{"id": "A0230", "pekerjaan": "opname.hitung", "kelas": "langkah", "ket": "Memilih bagian gudang yang dihitung dan memotret daftar roll yang seharusnya ada", "layar": ["operations", "hp:gudang/Opname"]}
+{"id": "A0231", "pekerjaan": "opname.kirim", "kelas": "pintu", "ket": "Mengirim hasil hitung untuk disetujui", "layar": ["operations", "hp:gudang/Opname"]}
+{"id": "A0616", "pekerjaan": "stok.catat", "kelas": "pintu", "ket": "Tombol Tambah stok: membuat satu roll langsung tersedia dijual", "layar": ["operations"]}
+{"id": "A0617", "pekerjaan": "penempatan_rak.tetapkan", "kelas": "pintu", "ket": "Menaruh satu roll di rak", "layar": ["wms-locations", "hp:gudang/Rak"]}
+{"id": "A0618", "pekerjaan": "roll.ubah", "kelas": "pintu", "ket": "Ubah data roll: panjang, lot, grade, rak. Panjang 0 = roll keluar dari stok", "layar": ["operations", "hp:gudang/Pindai", "qc-inspection", "inspections"], "juga": ["stok.hapus", "penempatan_rak.tetapkan", "lot.tetapkan"]}
+{"id": "A0619", "pekerjaan": "penempatan_rak.tetapkan", "kelas": "pintu", "ket": "Membetulkan alamat roll yang raknya sudah tidak ada; boleh dikosongkan", "layar": ["wms-locations"]}
+{"id": "A0620", "pekerjaan": "harga_pokok.tetapkan", "kelas": "pintu", "ket": "Mengisi harga pokok roll yang masih kosong", "layar": ["operations"]}
+{"id": "A0621", "pekerjaan": "potong.potong", "kelas": "pintu", "ket": "Mengonfirmasi potongan roll untuk pesanan: panjang jadi, sisa, dan yang terbuang", "layar": ["wms-cutting", "wms-locations", "hp:gudang/Potong", "hp:gudang/Keluar"]}
+{"id": "A0622", "pekerjaan": "potong.periksa", "kelas": "pintu", "ket": "Memindai label potongan sebelum dimuat", "layar": ["wms-cutting", "wms-locations"]}
+{"id": "A0674", "pekerjaan": "lot.buat", "kelas": "pintu", "ket": "Membuat lot, boleh sekalian memasukkan roll", "layar": ["inventory-lots"]}
+{"id": "A0675", "pekerjaan": "lot.gabung", "kelas": "pintu", "ket": "Menggabungkan beberapa lot menjadi satu; semua rollnya pindah lot", "layar": ["inventory-lots"], "juga": ["lot.tetapkan"]}
+{"id": "A0676", "pekerjaan": "pengaturan.ubah", "kelas": "tanpa_pemakai", "ket": "Menyimpan setelan lot. Layar memakai Pusat Pengaturan (frontend/src/features/inventory/lots/lotApi.js), tidak ada layar, alat C72, atau middleware yang memanggil alamat ini", "layar": []}
+{"id": "A0677", "pekerjaan": "lot.ubah", "kelas": "pintu", "ket": "Mengubah keterangan lot: lot pemasok, lot celup, catatan", "layar": ["inventory-lots"]}
+{"id": "A0678", "pekerjaan": "lot.cetak", "kelas": "pintu", "ket": "Menyiapkan dan mencatat cetak label lot", "layar": ["inventory-lots"]}
+{"id": "A0679", "pekerjaan": "lot.tetapkan", "kelas": "pintu", "ket": "Rework: roll dipindah ke lot anak dan tahap prosesnya diganti", "layar": ["inventory-lots"]}
+{"id": "A0680", "pekerjaan": "lot.tetapkan", "kelas": "pintu", "ket": "Menautkan roll ke lot, dipakai tombol betulkan roll tanpa lot", "layar": ["inventory-lots"]}
+{"id": "A0681", "pekerjaan": "lot.bagi", "kelas": "pintu", "ket": "Memisahkan sebagian roll ke lot baru", "layar": ["inventory-lots"], "juga": ["lot.tetapkan"]}
+{"id": "A0682", "pekerjaan": "lot.ubah", "kelas": "pintu", "ket": "Mengganti status lot. Keterangan saja: tidak menahan roll", "layar": ["inventory-lots"]}
+{"id": "A0718", "pekerjaan": "barang_keluar_manual.buat", "kelas": "pintu", "ket": "Membuat draf Barang Keluar Manual", "layar": ["operations"]}
+{"id": "A0719", "pekerjaan": "barang_keluar_manual.ubah", "kelas": "pintu", "ket": "Mengubah draf Barang Keluar Manual", "layar": ["operations"]}
+{"id": "A0720", "pekerjaan": "barang_keluar_manual.batal", "kelas": "pintu", "ket": "Membatalkan Barang Keluar Manual", "layar": ["operations"]}
+{"id": "A0721", "pekerjaan": "barang_keluar_manual.selesaikan", "kelas": "pintu", "ket": "Mencatat Barang Keluar Manual: rollnya keluar stok", "layar": ["operations"]}
+{"id": "A1274", "pekerjaan": "pindah_gudang.ajukan", "kelas": "pintu", "ket": "Mengajukan pindah gudang; rollnya langsung dikunci", "layar": ["operations", "hp:gudang/Transfer"]}
+{"id": "A1275", "pekerjaan": "pindah_gudang.ajukan", "kelas": "tanpa_pemakai", "ket": "Pindah antar-PT cara lama, selalu menjawab sudah pindah (410). Dicari di layar, HP, C72, dan middleware: tidak ada pemakai", "layar": []}
+{"id": "A1276", "pekerjaan": "pindah_gudang.batal", "kelas": "pintu", "ket": "Membatalkan pindah gudang; yang sudah di jalan menunggu diterima kembali di gudang asal", "layar": ["operations"]}
+{"id": "A1277", "pekerjaan": "pindah_gudang.setujui", "kelas": "pintu", "ket": "Menyetujui pindah gudang", "layar": ["operations", "hp:gudang/Transfer", "warehouse-admin-desk", "md-desk", "todo-tasks"]}
+{"id": "A1278", "pekerjaan": "pindah_gudang.catat", "kelas": "pintu", "ket": "Melaporkan masalah saat menerima (hilang, salah roll, rusak)", "layar": ["operations", "hp:gudang/Transfer"]}
+{"id": "A1279", "pekerjaan": "pindah_gudang.putuskan", "kelas": "pintu", "ket": "Menyelesaikan masalah: kembalikan ke gudang asal atau tutup dengan catatan", "layar": ["operations"]}
+{"id": "A1280", "pekerjaan": "pindah_gudang.terima", "kelas": "pintu", "ket": "Menerima roll di gudang tujuan", "layar": ["operations", "hp:gudang/Transfer"]}
+{"id": "A1281", "pekerjaan": "pindah_gudang.tolak", "kelas": "pintu", "ket": "Menolak pindah gudang", "layar": ["operations", "hp:gudang/Transfer", "warehouse-admin-desk", "md-desk", "todo-tasks"]}
+{"id": "A1282", "pekerjaan": "pindah_gudang.berangkatkan", "kelas": "pintu", "ket": "Memajukan status: disiapkan, siap muat, berangkat. HP melakukannya sekaligus", "layar": ["operations", "hp:gudang/Transfer"]}
+{"id": "A1318", "pekerjaan": "gudang.buat", "kelas": "pintu", "ket": "Membuat lokasi (alamat) gudang", "layar": ["md-warehouses"]}
+{"id": "A1319", "pekerjaan": "gudang.susun", "kelas": "pintu", "ket": "Mengisi contoh susunan lokasi dan gudang (tombol di Data gudang)", "layar": ["md-warehouses"]}
+{"id": "A1320", "pekerjaan": "gudang.hapus", "kelas": "pintu", "ket": "Menghapus lokasi", "layar": ["md-warehouses"]}
+{"id": "A1321", "pekerjaan": "gudang.ubah", "kelas": "tanpa_pemakai", "ket": "Mengubah nama atau kota lokasi. Layar Lokasi gudang hanya punya tambah dan hapus (frontend/src/features/wms/warehouses/warehouseApi.js tidak memanggilnya); dicari juga di HP, C72, middleware", "layar": []}
+{"id": "A1322", "pekerjaan": "gudang.buat", "kelas": "pintu", "ket": "Membuat gudang", "layar": ["md-warehouses"]}
+{"id": "A1323", "pekerjaan": "gudang.nonaktifkan", "kelas": "pintu", "ket": "Menonaktifkan gudang", "layar": ["md-warehouses"]}
+{"id": "A1324", "pekerjaan": "gudang.ubah", "kelas": "pintu", "ket": "Mengubah gudang; juga bisa menyalakan atau mematikan gudang", "layar": ["md-warehouses"], "juga": ["gudang.aktifkan", "gudang.nonaktifkan"]}
+{"id": "A1325", "pekerjaan": "gudang.susun", "kelas": "pintu", "ket": "Menyusun zona, lemari, tingkat, dan rak", "layar": ["wms-locations"]}
+{"id": "A1327", "pekerjaan": "stok.catat", "kelas": "tanpa_pemakai", "ket": "Tugas gudang manual; arah masuk langsung membuat roll siap jual. Dicari di layar komputer, HP, C72, dan middleware: hanya diteruskan ke OperationsView yang tidak memakainya, selebihnya uji", "layar": []}
+{"id": "A1328", "pekerjaan": "barang_keluar.buat", "kelas": "tanpa_pemakai", "ket": "Membuat tugas ambil barang dari pesanan (cara lama). Dicari di layar komputer, HP, C72, dan middleware: hanya diteruskan ke OperationsView yang tidak memakainya, selebihnya uji", "layar": []}
+{"id": "A1329", "pekerjaan": "barang_keluar.ubah", "kelas": "tanpa_pemakai", "ket": "Memajukan tahap tugas gudang (cara lama). Dicari di layar komputer, HP, C72, dan middleware: hanya diteruskan ke OperationsView yang tidak memakainya, selebihnya uji", "layar": []}
+{"id": "A1330", "pekerjaan": "barang_keluar.pindai", "kelas": "tanpa_pemakai", "ket": "Memindai barang di tugas gudang (cara lama). Dicari di layar komputer, HP, C72, dan middleware: hanya diteruskan ke OperationsView yang tidak memakainya, selebihnya uji", "layar": []}
+{"id": "A1331", "pekerjaan": "tugas.ambil", "kelas": "pintu", "ket": "Mengambil alih tugas ambil barang dari petugas lain", "layar": ["wms-outbound"]}
+{"id": "J007", "pekerjaan": "tugas.ingatkan", "kelas": "baca", "ket": "Hanya memberi kabar tugas gudang yang terbuka terlalu lama; tidak mengubah tugasnya", "layar": []}
+{"id": "J031", "pekerjaan": "stok.periksa", "kelas": "baca", "ket": "Hanya membandingkan nilai fisik roll dengan pembukuan lalu memberi kabar", "layar": []}

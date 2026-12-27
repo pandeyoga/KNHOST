@@ -1,0 +1,15 @@
+{"id": "cs-stock-analytics", "pekerjaan": [], "ket": "Hanya membaca: umur, perputaran, dan nilai stok"}
+{"id": "inventory-board", "pekerjaan": [], "ket": "Papan stok: tersedia, dipesan, akan datang per barang; hanya membaca"}
+{"id": "inventory-lots", "pekerjaan": ["lot.buat", "lot.gabung", "lot.bagi", "lot.tetapkan", "lot.ubah", "lot.cetak"], "ket": "Daftar lot, silsilah, dan tarik kembali. Lima tombolnya memindahkan roll ke lot lain"}
+{"id": "md-warehouses", "pekerjaan": ["gudang.buat", "gudang.ubah", "gudang.hapus", "gudang.nonaktifkan", "gudang.aktifkan", "gudang.susun"], "ket": "Lokasi dan gudang; susunan rak ada di layar Lokasi Rak"}
+{"id": "operations", "pekerjaan": ["stok.catat", "roll.ubah", "stok.hapus", "harga_pokok.tetapkan", "barang_keluar_manual.buat", "barang_keluar_manual.selesaikan", "pindah_gudang.ajukan", "pindah_gudang.setujui", "pindah_gudang.berangkatkan", "pindah_gudang.terima", "pindah_gudang.batal", "pindah_gudang.putuskan", "opname.buat", "opname.hitung", "opname.setujui"], "ket": "Operasi Gudang: saldo, roll, mutasi, barang masuk dan keluar manual, pindah gudang, opname, kesehatan data"}
+{"id": "stock-bs", "pekerjaan": ["barang_bs.buat", "barang_bs.terima", "barang_bs.tetapkan", "barang_bs.ubah", "barang_bs.ajukan", "barang_bs.hapus"], "ket": "Stok BS: karung dan roll BS, terima karung, turunkan, hapus, jual"}
+{"id": "stock-buckets", "pekerjaan": ["barang_ditahan.tahan", "barang_ditahan.lepas", "stok.proses"], "ket": "Stok terinci: Tahan, Lepas, Proses, Selesai menurut jumlah. Tab Diproses juga memuat roll yang sedang diperbaiki"}
+{"id": "wms-cutting", "pekerjaan": ["potong.potong", "potong.periksa"], "ket": "Potong untuk pesanan dan sample, cek label potongan. Terima hasil potong ada di Meja Cutting (layar Pesanan Sample)"}
+{"id": "hp:gudang/Bs", "pekerjaan": ["barang_bs.terima", "barang_bs.tetapkan", "barang_bs.ubah", "barang_bs.ajukan", "barang_bs.hapus"], "ket": "Memakai jendela isian yang sama dengan komputer"}
+{"id": "hp:gudang/Opname", "pekerjaan": ["opname.buat", "opname.hitung", "opname.kirim", "opname.setujui", "opname.tolak", "opname.buka_lagi"], "ket": "Hanya cara per roll; sesi per barang diarahkan ke layar komputer"}
+{"id": "hp:gudang/PilihGudang", "pekerjaan": [], "ket": "Bagian layar untuk memilih gudang kerja; tidak mengubah data"}
+{"id": "hp:gudang/Potong", "pekerjaan": ["potong.potong"], "ket": "Potong roll pesanan dan potong sample dalam satu daftar"}
+{"id": "hp:gudang/Stok", "pekerjaan": [], "ket": "Mencari barang dan roll; hanya membaca"}
+{"id": "hp:gudang/TombolFoto", "pekerjaan": [], "ket": "Tombol foto yang dipakai layar lain; bukan layar sendiri"}
+{"id": "hp:gudang/Transfer", "pekerjaan": ["pindah_gudang.ajukan", "pindah_gudang.setujui", "pindah_gudang.tolak", "pindah_gudang.berangkatkan", "pindah_gudang.terima", "pindah_gudang.catat"], "ket": "Pindah gudang di HP. Tidak ada batal, dan yang batal di jalan tidak bisa diterima kembali di sini"}
