@@ -33,12 +33,12 @@
 
 ## Gelombang D: jalur tidak lancar
 
-1868 catatan. aman: 982, temuan: 596, belum: 172, tidak_berlaku: 118
+2018 catatan. aman: 1081, temuan: 624, belum: 186, tidak_berlaku: 127
 
 ## Gelombang E: lintas modul
 
-482 catatan. lancar: 206, temuan: 109, -: 63, cocok: 47, buntu: 28, selisih: 27, belum: 2
+539 catatan. lancar: 217, temuan: 131, -: 77, cocok: 56, buntu: 28, selisih: 28, belum: 2
 
 ## Gelombang F: dibantah pemeriksa lain
 
-210 catatan. ketemu: 100, sebagian: 90, terlewat: 10, sudah_tidak_ada: 10
+355 catatan. ketemu: 174, sebagian: 143, terlewat: 23, sudah_tidak_ada: 15
