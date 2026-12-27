@@ -16,6 +16,12 @@ EMAIL = "admin@kainnusantara.id"
 PASSWORD = "demo12345"
 
 
+def _isi_ulang_jurnal():
+    """PP-02: tombol sinkron manual ditutup; pengisian ulangnya dipanggil lewat layanannya, sama dengan saat aplikasi dinyalakan."""
+    from isi_ulang_jurnal_uji import isi_ulang
+    return isi_ulang()
+
+
 # ─────────────────────────── Fixtures ───────────────────────────
 
 @pytest.fixture(scope="session")
@@ -152,9 +158,8 @@ class TestFlow2_GoodsReceipt_GL:
         TestFlow2_GoodsReceipt_GL._state["gr_value"] = expected_value
 
     def test_e_idempotency_check(self, s):
-        """Reposting task yg sama tidak menduplikat JE (via /api/gl/sync)."""
-        r = s.post(f"{API}/gl/sync", json={}, timeout=60)
-        assert r.status_code == 200, r.text
+        """Reposting task yg sama tidak menduplikat JE (pengisian ulang saat aplikasi dinyalakan)."""
+        _isi_ulang_jurnal()
 
         task_id = TestFlow2_GoodsReceipt_GL._state["task_id"]
         entries = _get_je_for_source(s, "goods_receipt", task_id)
@@ -273,7 +278,7 @@ class TestFlow3_VendorBill_GL:
         # Kas keluar → cash_transaction; JE tentangnya via cash_transaction source_type.
         time.sleep(1.0)
         # Trigger sync jaga idempotency
-        s.post(f"{API}/gl/sync", json={}, timeout=60)
+        _isi_ulang_jurnal()
 
     def test_f_trial_balance_no_debit_ap(self, s):
         """Setelah bayar lunas, akun Hutang (2-1100) untuk bill ini net ~0."""
@@ -363,11 +368,8 @@ class TestFlow5_Regresi:
         assert abs(assets - liab_eq) < 100.0, f"BS not balanced: assets={assets}, liab+eq={liab_eq}"
 
     def test_d_gl_sync_idempotent(self, s):
-        r1 = s.post(f"{API}/gl/sync", json={}, timeout=60)
-        assert r1.status_code == 200
-        r2 = s.post(f"{API}/gl/sync", json={}, timeout=60)
-        assert r2.status_code == 200
-        body2 = r2.json()
+        _isi_ulang_jurnal()
+        body2 = _isi_ulang_jurnal()
         total = body2.get("total", body2.get("posted", 0))
         assert total == 0, f"Second sync should be no-op, got total={total}"
 

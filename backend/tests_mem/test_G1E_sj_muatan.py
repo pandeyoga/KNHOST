@@ -436,14 +436,11 @@ async def test_G1E_U12_jalur_sj_lama_dialihkan_ke_cetakan_baru(siap, db, klien, 
         r = await klien.get(f"/api/outbound/so/{so['id']}/surat-jalan", headers=kepala_admin, params=params)
         assert r.status_code == 307, r.text[:200]
         assert r.headers["location"] == f"/api/pdf/render/delivery_note/{so['id']}?format=html&download=false"
-    # 3) tombol lama "Surat Jalan" (mesin dokumen lama, berharga & bersubtotal) → 410 berpenjelasan
+    # 3) mesin dokumen lama (berharga & bersubtotal) → 410 berpenjelasan; PP-02: untuk semua jenis dokumennya
     r = await klien.post("/api/documents/generate", headers=kepala_admin,
                          json={"document_type": "surat_jalan", "source_id": so["id"]})
-    assert r.status_code == 410 and "Surat Jalan per muatan" in r.json()["detail"]
-    for params in ({"document_type": "surat_jalan"}, {}):
+    assert r.status_code == 410 and "Pusat Dokumen" in r.json()["detail"]
+    for params in ({"document_type": "surat_jalan"}, {}, {"document_type": "invoice"}):
         assert (await klien.get(f"/api/documents/preview/{so['id']}", headers=kepala_admin,
                                 params=params)).status_code == 410
     assert await db.generated_documents.count_documents({"document_type": "surat_jalan"}) == 0
-    # dokumen lain di mesin lama tidak ikut pensiun
-    assert (await klien.get(f"/api/documents/preview/{so['id']}", headers=kepala_admin,
-                            params={"document_type": "invoice"})).status_code == 200

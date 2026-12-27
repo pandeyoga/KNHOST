@@ -17,14 +17,19 @@ print("journey scan", c, str(o)[:250])
 print("delta counts after scan:", kn.delta(before, kn.counts(kn.WATCH)))
 r = kn.db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0})
 print("roll after scan", r["status"], r["warehouse_id"], r.get("journey"))
-# inspeksi lewat jalur retur
-c, o = kn.call("wh.admin", "POST", f"/sales-returns/{RID}/inspect/start", {}, entity=ENT, quiet=True)
-print("inspect start", c, str(o)[:200] if c != 200 else o.get("status"))
+# inspeksi lewat SPK QC retur (pintu di dokumen retur ditutup PP-02)
 spk = kn.db.inspections.find_one({"ref_doc_id": RID, "kind": "return_customer", "status": {"$in": ["draft", "assigned", "in_progress"]}}, {"_id": 0})
 print("SPK retur:", spk and (spk["number"], spk["status"]))
-c, o = kn.call("wh.admin", "POST", f"/sales-returns/{RID}/inspect/complete",
-               {"inspections": [{"index": 0, "grade": "A", "condition": "ok", "accepted_qty": roll.get("length_remaining") or 0}]}, entity=ENT, quiet=True)
-print("inspect complete", c, str(o)[:300] if c != 200 else o.get("status"))
+if spk["status"] == "draft":
+    c, o = kn.call("wh.admin", "POST", f"/inspections/{spk['id']}/assign",
+                   {"assigned_to": kn.db.users.find_one({"email": "qc@kainnusantara.id"})["id"], "bagian": "QC"}, entity=ENT, quiet=True)
+    print("tugaskan", c, str(o)[:200] if c != 200 else o.get("status"))
+for ln in spk["lines"]:
+    c, o = kn.call("qc", "POST", f"/inspections/{spk['id']}/lines/{ln['id']}/inspect",
+                   {"part": "qc", "defects": [], "grade": "A", "condition": "ok", "actual_qty": roll.get("length_remaining") or 0}, entity=ENT, quiet=True)
+    print("isi baris", c, str(o)[:200] if c != 200 else "ok")
+c, o = kn.call("qc", "POST", f"/inspections/{spk['id']}/finish", {"decision": "terima", "remark": "uji alur"}, entity=ENT, quiet=True)
+print("tutup SPK", c, str(o)[:300] if c != 200 else o.get("status"))
 c, o = kn.call("manager", "POST", f"/sales-returns/{RID}/settle", {"outcome": "store_credit", "return_warehouse_id": RETUR,
                "decision_note": "ACC manajer"}, entity=ENT, quiet=True)
 print("settle", c, str(o)[:300] if c != 200 else (o.get("status"), o.get("stock_adjusted")))

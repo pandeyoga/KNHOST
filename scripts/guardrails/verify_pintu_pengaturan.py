@@ -136,18 +136,19 @@ def fungsi_hidup(srv: D.Server) -> Set[Tuple[str, str]]:
     return hidup
 
 
-def dibaca_layar(layar: D.Layar, k: str) -> bool:
-    p = k.split("."); pola = re.compile(r"\b" + r"\s*\??\.\s*".join(map(re.escape, p[-2:])) + r"\b")
-    return any(k in t or pola.search(t) for t in layar.teks.values())
+def dibaca_layar(layar: D.Layar, k: str, tunggal: bool = False) -> bool:
+    """`tunggal` = nama isiannya milik satu pengaturan saja, jadi `settings?.employment_types` di layar cukup jelas menunjuk pengaturan itu."""
+    p = k.split("."); pola = [r"\b" + r"\s*\??\.\s*".join(map(re.escape, p[-2:])) + r"\b"] + [r"\bsettings\s*\??\.\s*" + re.escape(p[-1]) + r"\b"] * tunggal
+    return any(k in t or re.search("|".join(pola), t) for t in layar.teks.values())
 
 
 def nilai(srv: D.Server, layar: D.Layar) -> Tuple[Dict[str, Masalah], Dict[str, dict], dict, set]:
-    K = kunci_terdaftar(srv); B = pembaca(srv, K); hidup = fungsi_hidup(srv); h = {}
+    K = kunci_terdaftar(srv); B = pembaca(srv, K); hidup = fungsi_hidup(srv); h = {}; ujung = [k.split(".")[-1] for k in K]
     for k, v in K.items():
         if not v["aktif"]:
             continue
         b = B.get(k, set())
-        if b & hidup or dibaca_layar(layar, k):
+        if b & hidup or dibaca_layar(layar, k, ujung.count(k.split(".")[-1]) == 1):
             continue
         h[k] = Masalah(f"Pengaturan '{v['label']}' tampil dan bisa diubah, tetapi " + ("tidak dibaca kode mana pun." if not b else f"hanya dibaca {', '.join('.'.join(x) for x in sorted(b))} yang tidak pernah dipanggil."),
                        v["di"], "services/config_resolver.py (value_of), dipanggil dari pintu pekerjaan yang diatur",
@@ -193,17 +194,18 @@ def cetak_sebagian(k: D.Keadaan) -> int:
 def uji_diri() -> int:
     srv = D.Server({
         "config_catalog_x.py": 'A = "p.nama"\nE("a.dibaca", label="A", consumers=("services/s.py:f",))\nE("a.mati", label="B")\nE("a.yatim", label="C")\nE("a.tak_dipakai", label="D", status="not_used")\n'
-                               'E("kontrol.kas.min", label="E")\nE("ui.lipat", label="F")\nE("alokasi.mode", label="G")\nE("meja.kuning", label="H")\nE("p.nama", label="I")\nE("lot.jejak", label="J", consumers=("services/s.py",))\n',
+                               'E("kontrol.kas.min", label="E")\nE("ui.lipat", label="F")\nE("alokasi.mode", label="G")\nE("meja.kuning", label="H")\nE("p.nama", label="I")\nE("lot.jejak", label="J", consumers=("services/s.py",))\n'
+                               'E("sdm.jenis", label="K")\nE("sdm.kembar", label="L")\nE("lain.kembar", label="M")\n',
         "services/s.py": 'K1, K2 = "meja.kuning", "lain"\nclass Hitung:\n    async def jalan(self):\n        return await value_of("p.nama")\nasync def f():\n    await value_of("a.dibaca"); await value_of(f"kontrol.{aksi}.min"); s["alokasi"]["mode"]; await value_of(K1); return Hitung()\n'
                          "async def simpan_setelan(payload):\n    for k in ('jejak', 'lain'):\n        baru[k] = payload.get(k)\n"
                          'async def tidak_pernah_dipanggil():\n    return await value_of("a.mati")\n',
         "routers/r.py": 'from fastapi import APIRouter\nfrom services import s\nrouter = APIRouter(prefix="/api")\n@router.post("/x")\nasync def x():\n    await s.f(); await s.simpan_setelan({})\n@router.post("/y")\nasync def y(): ...\n'})
-    lay = D.Layar({"App.js": "const a = settings?.ui?.lipat !== false;"})
+    lay = D.Layar({"App.js": "const a = settings?.ui?.lipat !== false; const b = settings?.jenis || []; const c = settings?.kembar;"})
     kini, K, B, _ = nilai(srv, lay); k = D.Keadaan(srv, lay, {})
     s = sebagian_pintu(srv, K, B, {}, {"POST /api/x": {"kelas": "pintu", "pekerjaan": ["q.buat"]}, "POST /api/y": {"kelas": "pintu", "pekerjaan": ["q.buat"]}})
-    baru = periksa(k, {"a.mati": "", "lot.jejak": ""}).baru
+    baru = periksa(k, {"a.mati": "", "lot.jejak": "", "sdm.kembar": "", "lain.kembar": ""}).baru
     return D.uji("INV-PINTU-05", "pengaturan yang tidak dibaca (merah dan hijau)", [
-        ("yang tidak dibaca dan yang pembacanya mati", sorted(kini), ["a.mati", "a.yatim", "lot.jejak"]),
+        ("yang tidak dibaca dan yang pembacanya mati", sorted(kini), ["a.mati", "a.yatim", "lain.kembar", "lot.jejak", "sdm.kembar"]),
         ("bunyi pesannya membedakan keduanya", "tidak pernah dipanggil" in kini["a.mati"].apa and "mana pun" in kini["a.yatim"].apa, True),
         ("masalah lama tidak menahan, yang baru menahan dengan caranya", len(baru) == 1 and all(x in str(baru[0]) for x in ("'C'", "value_of", "not_used")), True),
         ("semua sudah tercatat = hijau", periksa(k, {q: "" for q in kini}).baru, []),

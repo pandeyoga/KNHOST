@@ -99,7 +99,7 @@ async def test_KPT3_U1_peran_owner_ditolak(klien, kepala_admin, db):
     r = await klien.post("/api/approval-rules", headers=kepala_admin,
                          json={"doc_type": "purchase_order", "min_amount": 0, "required_role": "owner"})
     assert r.status_code == 410, r.text   # KP-T4 — jalur tulis lama dimatikan
-    assert _detail(r).startswith("Aturan Persetujuan kini diatur per jenis dokumen"), _detail(r)
+    assert "diatur di layar Aturan Persetujuan" in _detail(r), _detail(r)
     assert await db.approval_rules.count_documents({}) == n0
     # KP-T4 — peran yang tidak ada tetap ditolak di jalur baru.
     r = await klien.put("/api/approval-policies/purchase_order", headers=kepala_admin, json={
@@ -115,7 +115,7 @@ async def test_KPT3_U2_jenis_diskon_ditolak(klien, kepala_admin, db):
     r = await klien.post("/api/approval-rules", headers=kepala_admin,
                          json={"doc_type": "discount", "min_amount": 0, "max_amount": 10})
     assert r.status_code == 410, r.text   # KP-T4 — jalur tulis lama dimatikan
-    assert _detail(r).startswith("Aturan Persetujuan kini diatur per jenis dokumen"), _detail(r)
+    assert "diatur di layar Aturan Persetujuan" in _detail(r), _detail(r)
     for jenis in ("discount", "invoice"):   # KP-T4 — jenis tak dikenal ditolak di jalur baru
         r = await klien.put(f"/api/approval-policies/{jenis}", headers=kepala_admin,
                             json={"entity_id": "all", "reason": "uji KP-T3", "levels": []})

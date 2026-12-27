@@ -104,10 +104,10 @@ if line and addr:
 print("\n[BE-4] salesadmin verify → confirm tanpa manajer")
 if so:
     sid = so["id"]
-    r = requests.post(f"{BASE}/api/sales-orders/{sid}/verify", headers=sadmin, timeout=60, json={"note": "QA iter281"})
-    chk("POST verify 200", r.status_code == 200, r.text[:400])
-    r = requests.post(f"{BASE}/api/sales-orders/{sid}/confirm", headers=sadmin, timeout=60, json={})
-    chk("POST confirm 200", r.status_code == 200, r.text[:400])
+    r = requests.post(f"{BASE}/api/sales-orders/{sid}/review-release", headers=sadmin, timeout=60, json={"note": "QA iter281", "hold": True})
+    chk("periksa pesanan 200", r.status_code == 200, r.text[:400])
+    r = requests.post(f"{BASE}/api/sales-orders/{sid}/review-release", headers=sadmin, timeout=60, json={})
+    chk("lepas ke gudang 200", r.status_code == 200, r.text[:400])
     d = requests.get(f"{BASE}/api/sales-orders/{sid}", headers=sadmin, timeout=30).json()
     d = d.get("order") or d
     print("   status akhir:", d.get("status"))

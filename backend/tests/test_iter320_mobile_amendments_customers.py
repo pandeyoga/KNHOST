@@ -12,6 +12,7 @@ import os
 import time
 import pytest
 import requests
+from koreksi_pesanan_uji import koreksi
 
 BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "").rstrip("/")
 assert BASE_URL, "REACT_APP_BACKEND_URL missing"
@@ -81,10 +82,9 @@ def test_amendment_preview_impact(sales_session):
         "doc_type": "sales_order",
         "doc_id": sid,
         "reason_code": "qty_adjustment",
-        "changes": [{"product_id": pid, "field": "qty",
-                     "old_value": old_qty, "new_value": new_qty}],
+        "changes": [{"product_id": pid, "field": "quantity", "to": new_qty}],
     }
-    r = sales_session.post(f"{BASE_URL}/api/amendments/preview", json=payload)
+    r = koreksi(sales_session.post, f"{BASE_URL}/api", payload, aksi="change-preview")
     # If preview endpoint uses a slightly different schema, be tolerant
     assert r.status_code in (200, 422), r.text
     if r.status_code == 200:

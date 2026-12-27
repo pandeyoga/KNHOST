@@ -248,10 +248,10 @@ def main() -> int:  # noqa: C901 — POC linear supaya terbaca sebagai bukti
 
     # ══════════════════════════════════════════════════════════════════════
     head("D3 · Serah hasil WAJIB menunjuk artwork nyata di Galeri badan usaha yang sama")
-    r = dsg.post(f"{BASE}/api/design-requests/{dsr_id}/deliver", headers=h(ENT_A),
+    r = dsg.post(f"{BASE}/api/design-requests/{dsr_id}/link-design", headers=h(ENT_A),
                  timeout=30, json={"gallery_id": "dsgn_tidak_ada"})
-    ok(r.status_code == 400 and "galeri" in r.text.lower(),
-       "serah hasil dengan artwork FIKTIF ditolak 400 + menuntun ke Galeri",
+    ok(r.status_code == 400 and "tidak ditemukan" in r.text.lower(),
+       "menautkan artwork FIKTIF ditolak 400",
        f"HTTP {r.status_code} · {r.text[:100]}")
 
     # desainer mengunggah karyanya SENDIRI (pintu `design_request.deliver` di galeri)
@@ -273,7 +273,7 @@ def main() -> int:  # noqa: C901 — POC linear supaya terbaca sebagai bukti
     if r.status_code == 200:
         art_b = r.json()
         created_gallery.append(art_b["id"])
-        r2 = dsg.post(f"{BASE}/api/design-requests/{dsr_id}/deliver", headers=h(ENT_A),
+        r2 = dsg.post(f"{BASE}/api/design-requests/{dsr_id}/link-design", headers=h(ENT_A),
                       timeout=30, json={"gallery_id": art_b["id"]})
         ok(r2.status_code == 400 and "badan usaha lain" in r2.text.lower(),
            "artwork milik badan usaha LAIN ditolak sebagai hasil serah",
@@ -282,12 +282,27 @@ def main() -> int:  # noqa: C901 — POC linear supaya terbaca sebagai bukti
         ok(False, "prasyarat: artwork PT B bisa dibuat untuk uji pagar",
            f"HTTP {r.status_code} {r.text[:120]}")
 
-    r = dsg.post(f"{BASE}/api/design-requests/{dsr_id}/deliver", headers=h(ENT_A),
-                 timeout=30, json={"gallery_id": art["id"], "note": "versi 1"})
+    r = dsg.post(f"{BASE}/api/design-requests/{dsr_id}/link-design", headers=h(ENT_A),
+                 timeout=30, json={"gallery_id": art["id"]})
+    ok(r.status_code == 200 and art["id"] in (r.json().get("gallery_ids") or []),
+       "desainer menautkan artwork-nya ke permintaan ini", f"HTTP {r.status_code} · {r.text[:100]}")
+    # desainer mengunggah berkas artwork ronde 1 lalu MENGAJUKAN (pending_approval)
+    r = dsg.post(f"{BASE}/api/design-gallery/{art['id']}/files-kind/artwork",
+                 timeout=30, files={"file": (f"poc-{tag}-r1.png", _PNG_1PX, "image/png")},
+                 headers={**h(ENT_A), "Content-Type": None})
+    ok(r.status_code == 200, "desainer mengunggah berkas artwork ronde 1",
+       f"HTTP {r.status_code} · {r.text[:100]}")
+    r = dsg.post(f"{BASE}/api/design-gallery/{art['id']}/lifecycle/submit", headers=h(ENT_A),
+                 timeout=30, json={"note": "ronde 1"})
+    ok(r.status_code == 200 and r.json().get("status") == "pending_approval",
+       "desainer mengajukan desain → `pending_approval`", f"HTTP {r.status_code} · {r.text[:100]}")
+    r = dsg.get(f"{BASE}/api/design-requests/{dsr_id}", headers=h(ENT_A), timeout=30)
     ok(r.status_code == 200 and r.json()["status"] == "delivered"
        and art["id"] in (r.json().get("gallery_ids") or []),
-       "serah hasil sah → status `delivered` + artwork tercatat di `gallery_ids[]`",
-       f"HTTP {r.status_code} · versi={r.json().get('versions')}")
+       "sesudah diajukan, permintaannya `delivered` + artwork tercatat di `gallery_ids[]`",
+       f"HTTP {r.status_code} · {r.json().get('status')}")
+    r = dsg.post(f"{BASE}/api/design-requests/{dsr_id}/deliver", headers=h(ENT_A), timeout=30, json={"gallery_id": art["id"]})
+    ok(r.status_code == 410, "serah hasil cara lama ditutup (PP-02)", f"HTTP {r.status_code}")
 
     g = db.design_gallery.find_one({"id": art["id"]}, {"_id": 0})
     ok((g or {}).get("request_id") == dsr_id and (g or {}).get("request_number"),
@@ -325,17 +340,6 @@ def main() -> int:  # noqa: C901 — POC linear supaya terbaca sebagai bukti
     ok(r.status_code == 400 and "design studio" in r.text.lower(),
        "pintu lama `/reject` di permintaan ditolak 400 — keputusan hanya lewat Design Studio",
        f"HTTP {r.status_code} · {r.text[:100]}")
-
-    # desainer mengunggah berkas artwork ronde 1 lalu MENGAJUKAN (pending_approval)
-    r = dsg.post(f"{BASE}/api/design-gallery/{art['id']}/files-kind/artwork",
-                 timeout=30, files={"file": (f"poc-{tag}-r1.png", _PNG_1PX, "image/png")},
-                 headers={**h(ENT_A), "Content-Type": None})
-    ok(r.status_code == 200, "desainer mengunggah berkas artwork ronde 1",
-       f"HTTP {r.status_code} · {r.text[:100]}")
-    r = dsg.post(f"{BASE}/api/design-gallery/{art['id']}/lifecycle/submit", headers=h(ENT_A),
-                 timeout=30, json={"note": "ronde 1"})
-    ok(r.status_code == 200 and r.json().get("status") == "pending_approval",
-       "desainer mengajukan desain → `pending_approval`", f"HTTP {r.status_code} · {r.text[:100]}")
 
     r = mgr.post(f"{BASE}/api/design-gallery/{art['id']}/lifecycle/request-revision",
                  headers=h(ENT_A), timeout=30, json={"note": ""})

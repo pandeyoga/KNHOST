@@ -43,6 +43,12 @@ PASS, FAIL = [], []
 SUFFIX = os.urandom(2).hex().upper()
 
 
+def _atur(s, kelompok, isi):
+    """Simpan lewat Pusat Pengaturan (cara lama per modul ditutup PP-02)."""
+    return s.put(f"{BASE}/config/values", json={"items": [
+        {"key": f"{kelompok}.{k}", "value": v, "scope_type": "global", "scope_id": "", "reason": "uji POC"} for k, v in isi.items()]}, timeout=30)
+
+
 def check(story, cond, detail=""):
     (PASS if cond else FAIL).append(f"{story} — {detail}")
     print(f"{'✅' if cond else '❌'} {story}" + (f"  ·  {detail}" if detail else ""))
@@ -228,15 +234,14 @@ def us5_tolerance(admin, sales):
     check("US-5a pengaturan toleransi terbaca",
           "warn_pct" in cur and "block_pct" in cur,
           f"peringatan {cur.get('warn_pct')}% · blokir {cur.get('block_pct')}%")
-    bad = admin.put(f"{BASE}/uom-conversions/settings",
-                    json={"warn_pct": "9", "block_pct": "3"}, timeout=30)
+    bad = _atur(admin, "uom", {"warn_pct": 9, "block_pct": 3})
     check("US-5b batas tidak logis (peringatan > blokir) ditolak 400", bad.status_code == 400,
           f"HTTP {bad.status_code}: {str(bad.text)[:90]}")
-    up = admin.put(f"{BASE}/uom-conversions/settings",
-                   json={"warn_pct": "1,5", "block_pct": "3", "allow_override": True}, timeout=30)
-    check("US-5c admin mengubah toleransi (desimal koma diterima)",
-          up.status_code == 200 and abs(float(up.json().get("warn_pct", 0)) - 1.5) < 1e-6,
-          f"peringatan {up.json().get('warn_pct')}% · blokir {up.json().get('block_pct')}%")
+    up = _atur(admin, "uom", {"warn_pct": 1.5, "block_pct": 3, "allow_override": True})
+    kini = admin.get(f"{BASE}/uom-conversions/settings", timeout=30).json()
+    check("US-5c admin mengubah toleransi lewat Pusat Pengaturan",
+          up.status_code == 200 and abs(float(kini.get("warn_pct", 0)) - 1.5) < 1e-6,
+          f"peringatan {kini.get('warn_pct')}% · blokir {kini.get('block_pct')}%")
     v_ok = admin.post(f"{BASE}/uom-conversions/check-variance",
                       json={"expected": "100", "actual": "101"}, timeout=30).json()
     v_warn = admin.post(f"{BASE}/uom-conversions/check-variance",
@@ -250,8 +255,7 @@ def us5_tolerance(admin, sales):
     check("US-5e pesan selisih menjelaskan angka & tindakan",
           "%" in str(v_block.get("message", "")) and "blokir" in str(v_block.get("message", "")).lower(),
           str(v_block.get("message"))[:110])
-    forbidden = sales.put(f"{BASE}/uom-conversions/settings",
-                          json={"warn_pct": "10"}, timeout=30)
+    forbidden = _atur(sales, "uom", {"warn_pct": 10})
     check("US-10a role tanpa izin uom:update → 403 (toleransi)",
           forbidden.status_code == 403, f"HTTP {forbidden.status_code}")
     forbidden2 = sales.post(f"{BASE}/uom-conversions/rules", json={
@@ -262,9 +266,8 @@ def us5_tolerance(admin, sales):
     check("US-10c role operasional tetap BISA membaca aturan (transparansi)",
           readable.status_code == 200, f"HTTP {readable.status_code}")
     # kembalikan ke default agar POC berulang & gate stabil
-    admin.put(f"{BASE}/uom-conversions/settings",
-              json={"warn_pct": "2", "block_pct": "5", "allow_override": True,
-                    "precision": 2}, timeout=30)
+    _atur(admin, "uom", {"warn_pct": 2, "block_pct": 5, "allow_override": True,
+                    "precision": 2})
 
 
 def us6_documents(admin, prod):

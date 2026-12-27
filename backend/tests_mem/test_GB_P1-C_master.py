@@ -47,8 +47,7 @@ MASTER = [
     ("/api/product-templates/ptpl_u", "product_templates", "base_price", 61_000, 59_000, "description", "catatan", False),
     ("/api/makloons/mk_u", "makloons", "default_tariff", 2_600, 2_400, "notes", "catatan", True),
     ("/api/supplier-contracts/ctr_u", "supplier_contracts", "tariff_rate", 2_800, 2_700, "notes", "catatan", False),
-    ("/api/pricelist/epr_u", "entity_prices", "sell_price", 61_000, 59_000, "note", "catatan", False),
-    ("/api/customer-prices/cpr_u", "customer_prices", "sell_price", 61_000, 60_500, "note", "catatan", False),
+    # Harga per PT dan harga per pelanggan: baris lama tidak ditimpa lagi (PP-02); penandanya diuji di pembuatan harganya.
     ("/api/bank-accounts/bank_u", "bank_accounts", "account_number", "222", "333", "note", "catatan", False),
     ("/api/expense-vendors/sup_u", "suppliers", "bank", _rek("222"), _rek("333"), "notes", "catatan", False),
     ("/api/supplier-items/si_u", "supplier_items", "last_price", 31_000, 29_000, "notes", "catatan", False),

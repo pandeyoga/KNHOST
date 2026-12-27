@@ -30,21 +30,16 @@ countries = c.json() if c.status_code == 200 else []
 check(len(countries) > 0 and (countries[0].get("code") == "ID" or countries[0].get("name") == "Indonesia"),
       "Indonesia berada di posisi pertama", detail=str(countries[:2]))
 
-# --- 2) POST /api/wilayah/validate valid ---
+# --- 2) alamat diperiksa saat data disimpan (PP-02: alamat periksa tersendiri ditutup) ---
 v = s.post(f"{API}/wilayah/validate", json={"city": "Bandung", "postal_code": "40115"})
-check(v.status_code == 200, "POST /wilayah/validate {city:Bandung, postal:40115} 200", f"status={v.status_code} body={v.text[:120]}")
-vd = v.json() if v.status_code == 200 else {}
-check(vd.get("valid") is True and vd.get("city") == "Kota Bandung" and vd.get("location_status") == "verified",
-      "validate → valid, Kota Bandung, verified", detail=str(vd))
-
-# --- 3) POST /api/wilayah/validate inkonsisten ---
-v2 = s.post(f"{API}/wilayah/validate", json={"province": "Jawa Barat", "city": "Kota Bandung", "postal_code": "10110"})
-check(v2.status_code == 400 and "bukan kode pos wilayah Kota Bandung" in v2.text,
-      "validate {Jabar,Bandung,10110} → 400 pesan menuntun", detail=f"{v2.status_code} {v2.text[:120]}")
+check(v.status_code == 410, "POST /wilayah/validate ditutup → 410", f"status={v.status_code} body={v.text[:120]}")
 
 # --- 4) Pelanggan kode pos 4 angka ---
 base = {"name": f"TEST_LOKX {tag}", "pic_name": "Tester", "phone": "081200001111", "address": "Jl. Uji",
         "type": "Retail", "assigned_sales_id": "user_sales_01", "entity_id": "ent_ksc"}
+v2 = s.post(f"{API}/customers", json={**base, "province": "Jawa Barat", "city": "Kota Bandung", "postal_code": "10110"})
+check(v2.status_code == 400 and "bukan kode pos wilayah Kota Bandung" in v2.text,
+      "pelanggan {Jabar,Bandung,10110} → 400 pesan menuntun", detail=f"{v2.status_code} {v2.text[:120]}")
 bad = s.post(f"{API}/customers", json={**base, "postal_code": "1234"})
 check(bad.status_code == 400 and "5 angka" in bad.text, "Pelanggan postal '1234' → 400 pesan '5 angka'",
       detail=f"{bad.status_code} {bad.text[:120]}")

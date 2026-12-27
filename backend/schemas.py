@@ -833,6 +833,42 @@ from schemas_return_rolls import (  # noqa: E402,F401
     ReturnRollDetail as SalesReturnRollDetail, ReturnRollDecisionIn, ReturnRollDecisionsIn)
 
 
+class SalesReturnItem(BaseModel):
+    product_id:         str
+    product_name:       str = ""
+    quantity_returned: float = Field(..., ge=0)
+    unit:               str = "meter"
+    reason:             str = ""
+    condition:          str = "ok"   # ok | damaged
+    # FASE U — DUA SATUAN: jumlah gulungan (roll) di samping ukuran (`quantity`+`unit`).
+    # `None` = dokumen/baris ini tidak menyebut jumlah roll (dokumen LAMA tampil "—",
+    # BUKAN "0 roll" yang menyesatkan). Diisi manual saat memesan (rencana), atau
+    # DIHITUNG dari roll nyata saat penerimaan/pengiriman/retur (lihat §U.D rencana).
+    qty_rolls: Optional[int] = Field(None, ge=0)
+    roll_ids: List[str] = []                        # L08 LN-080 — roll terkirim yang diklaim
+    roll_qtys: Dict[str, float] = {}                # klaim per roll (kosong = seluruh panjang terkirim)
+    roll_details: Dict[str, SalesReturnRollDetail] = {}   # alasan/kondisi/checklist PER ROLL
+
+
+class SalesReturnCreate(BaseModel):
+    order_id:     str
+    return_type:  str = "retur"      # retur | bs | penggantian | komplain | garansi (F3 RMA)
+    items:        list[SalesReturnItem]
+    notes:        str = ""
+    entity_id:    str = ""
+    submit_now:   bool = False       # True = langsung pending_approval
+    # FASE I — SEBAB keluhan (master `complaint_reasons`, berlapis per badan usaha).
+    # Bukan teks bebas: "barang kembali" tanpa sebab tidak bisa dihitung, dan tiga
+    # pertanyaan pemilik (supplier mana yang paling sering bermasalah · keluhan mana
+    # yang berujung klaim · apakah inspeksi menyetujui keluhan) mustahil dijawab.
+    complaint_code: str = ""
+    complaint_note: str = ""
+    # LN-083 — kondisi barang yang memengaruhi kelayakan (aturan KLR-08 masih pending/asumsi).
+    hangtag_missing: bool = False
+    cut_by_customer: bool = False
+    replacement_proof: bool = False
+
+
 class SalesReturnDecision(BaseModel):
     notes: str = ""
     # Keputusan per roll ikut ACC (butuh izin `sales_return.decide_rolls`) — roll ditolak keluar dari retur.

@@ -56,6 +56,11 @@ DINAMIS: Dict[Pair, Tuple[str, str]] = {
        for a in ("view", "override_default")},
     **{("rnd", f"{a}_{t}"): ("routers/rnd.py", "async def _require_typed(")
        for a in ("assess", "decide") for t in ("labdip", "handfeel", "proofing")},
+    # PP-02 — templat dokumen hanya ditulis pintu master berlapis (`/entity-masters/document-templates`): aksinya mengikuti operasinya.
+    **{("template", a): ("services/entity_master_service.py", '"document-templates": ("template", "")') for a in ("create", "update", "delete")},
+    # PP-02 — `PUT /hr/settings` ditutup, jadi hak ini tidak membuka apa pun lagi. Disimpan karena pemindahan KP-T8 (dijalankan pemilik, H3)
+    # membacanya untuk memberi `integration.manage`; hapus bersama baris ini sesudah pemindahan itu dijalankan.
+    ("hr", "manage_settings"): ("../scripts/migrate_kpt8_rahasia.py", '"manage_settings" in hr'),
     ("sales_return", "split_cutloss"): ("routers/sales_return_exceptions.py", '"split_cutloss")'),
     ("period", "backdate"): ("routers/gl.py", '"backdate" in matrix'),
     ("ai_template", "*"): ("routers/ai_analytics.py", 'has_permission(user, "ai_template", tpl["id"])'),

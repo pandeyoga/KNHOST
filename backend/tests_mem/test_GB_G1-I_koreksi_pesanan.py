@@ -54,7 +54,7 @@ async def _pesanan(klien, db, h, pid: str, qty: float) -> Dict[str, Any]:
 
 async def _koreksi(klien, h, oid: str, **isi: Any):
     async with nilai_langsung():   # G6-B — stoknya yang diuji, bukan persetujuan perubahannya
-        return await klien.post(f"/api/sales-orders/{oid}/override", headers=h, json={"note": "uji koreksi pesanan", **isi})
+        return await klien.post(f"/api/sales-orders/{oid}/changes", headers=h, json={"note": "uji koreksi pesanan", **isi})
 
 
 async def test_G1I_P2_1_U1_turun_jumlah_dan_barang_nol(klien, db, kepala_admin):
@@ -121,7 +121,7 @@ async def test_G1I_P2_1_U5_koreksi_sah(klien, db, kepala_admin):
                        add_items=[{"product_id": c, "quantity": 50}, {"product_id": d, "quantity": 20}])
     assert r.status_code == 200, r.text
     assert await _pegang(db, so["id"]) == {a: 100.0, c: 50.0, d: 20.0}
-    assert {i["product_id"]: i["quantity"] for i in r.json()["order"]["items"]} == {a: 100.0, c: 50.0, d: 20.0}
+    assert {i["product_id"]: i["quantity"] for i in (await db.sales_orders.find_one({"id": so["id"]}))["items"]} == {a: 100.0, c: 50.0, d: 20.0}
     # hapus baris lalu tambah lagi barang yang sama dalam satu koreksi
     r = await _koreksi(klien, kepala_admin, so["id"], lines=[{"product_id": c, "remove": True}],
                        add_items=[{"product_id": c, "quantity": 30}])

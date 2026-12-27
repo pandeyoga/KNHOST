@@ -60,7 +60,7 @@ async def run(c: Ctx) -> str:
     b = await _backorder_so(c, pb)
     pc = await _short_product(c, {pb["id"]})
     cc = await _backorder_so(c, pc)
-    await sa.post(f"/sales-orders/{cc['id']}/verify", {"note": "[CONTOH P04] lengkap"}, entity=KANDA)
+    await sa.post(f"/sales-orders/{cc['id']}/review-release", {"note": "[CONTOH P04] lengkap", "hold": True}, entity=KANDA)
     from services import config_resolver as resolver
     await resolver.set_value("sales.keep_max_age_days", 3, scope_type="entity", scope_id=KANDA,
                              actor="sistem (data contoh P04)", actor_id="", reason="[CONTOH P04] batas Keep 3 hari")

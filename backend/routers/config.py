@@ -423,6 +423,26 @@ async def _tolak_usang(items: List[ConfigValueIn]) -> None:
         raise simpan_usang.galat_usang(usang, terkini)
 
 
+#: PP-02: (batas bawah, batas atas) yang tidak boleh terbalik. Dulu hanya diperiksa cara lama `/uom-conversions/settings`.
+PASANGAN_BATAS = (("uom.warn_pct", "uom.block_pct"),)
+
+
+async def _periksa_pasangan(items: List[ConfigValueIn]) -> None:
+    """Nilai baru dinilai bersama pasangannya yang berlaku di cakupan yang sama, sebelum satu butir pun ditulis."""
+    for bawah, atas in PASANGAN_BATAS:
+        for lingkup in {(it.scope_type, it.scope_id) for it in items if it.key in (bawah, atas)}:
+            baru = {it.key: it.value for it in items if (it.scope_type, it.scope_id) == lingkup}
+            ctx = {"entity_id": lingkup[1] if lingkup[0] == "entity" else ""}
+            try:
+                kecil, besar = [float(str(baru[k] if k in baru else await resolver.value_of(k, ctx)).replace(",", ".")) for k in (bawah, atas)]
+            except ValueError:   # bukan angka: `set_value` menolaknya dengan kalimatnya sendiri
+                continue
+            if kecil > besar:
+                raise HTTPException(status_code=400, detail=(
+                    f"“{registry.require(bawah)['label']}” ({kecil:g}) tidak boleh lebih besar dari “{registry.require(atas)['label']}” ({besar:g}). "
+                    "Ubah keduanya sekaligus, atau yang satu lagi lebih dulu."))
+
+
 def _satu_penyimpan():
     """Pemeriksaan `dilihat` dan tulisannya tidak diselingi simpanan pengaturan orang lain."""
     return kunci_pesanan("pengaturan", "menyimpan pengaturan", sebutan="Pengaturan ini")
@@ -446,6 +466,7 @@ async def _tulis_semua(payload: ConfigBulkValuesIn, request: Request, actor: Dic
         if entry and not _may_edit(entry, actor, perms):
             raise HTTPException(status_code=403, detail=_perm_error(entry))
     await _tolak_usang(payload.items)
+    await _periksa_pasangan(payload.items)
     saved: List[Dict[str, Any]] = []
     for item in payload.items:
         entry = registry.get(item.key)

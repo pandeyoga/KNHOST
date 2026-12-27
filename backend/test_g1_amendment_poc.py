@@ -22,6 +22,8 @@ import sys
 
 import requests
 
+from tests.koreksi_pesanan_uji import koreksi
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from poc_stock_guard import restore_stock, snapshot_stock  # noqa: E402
 
@@ -137,11 +139,10 @@ def main() -> int:
                        json={"data": {"grand_total": 1, "total_amount": 1,
                                       "items": [], "notes": "coba edit senyap"}})
     after = requests.get(f"{BASE}/sales-orders/{so['id']}", headers=H(admin), timeout=30).json()
-    ok(r.status_code == 200 and abs(float(after["grand_total"]) - before_total) < 0.01,
-       "PATCH biasa TIDAK mengubah nominal (field uang diabaikan server)",
-       f"tetap Rp {float(after['grand_total']):,.0f}")
-    ok(len(after.get("items") or []) == len(so.get("items") or []),
-       "PATCH biasa TIDAK bisa mengosongkan/mengganti item")
+    ok(r.status_code == 410 and abs(float(after["grand_total"]) - before_total) < 0.01,
+       "ubah langsung cara lama ditutup (PP-02); nominal tidak berubah", f"tetap Rp {float(after['grand_total']):,.0f}")
+    ok(len(after.get("items") or []) == len(so.get("items") or []) and after.get("notes") != "coba edit senyap",
+       "tidak ada isian pesanan yang ikut berubah")
 
     # ── TEST 2 ────────────────────────────────────────────────────────────
     head("TEST 2 — LABEL ALASAN configurable & WAJIB dipilih")
@@ -149,12 +150,12 @@ def main() -> int:
     codes = {x["code"] for x in reasons}
     ok(len(reasons) >= 5, f"{len(reasons)} label alasan tersedia", ", ".join(sorted(codes))[:80])
 
-    r = requests.post(f"{BASE}/amendments/preview", headers=H(admin), timeout=30, json={
+    r = koreksi(requests.post, BASE, aksi="change-preview", headers=H(admin), timeout=30, json={
         "doc_type": "sales_order", "doc_id": so["id"], "reason_code": "",
         "changes": [{"product_id": so["items"][0]["product_id"], "field": "price", "to": p0 - 1000}]})
     ok(r.status_code == 200, "pratinjau boleh tanpa alasan (hanya menghitung dampak)")
 
-    r = requests.post(f"{BASE}/amendments", headers=H(admin), timeout=30, json={
+    r = koreksi(requests.post, BASE, headers=H(admin), timeout=30, json={
         "doc_type": "sales_order", "doc_id": so["id"], "reason_code": "",
         "changes": [{"product_id": so["items"][0]["product_id"], "field": "price", "to": p0 - 1000}]})
     ok(r.status_code == 400 and "alasan" in r.text.lower(),
@@ -171,7 +172,7 @@ def main() -> int:
     # ── TEST 3 ────────────────────────────────────────────────────────────
     head("TEST 3 — DAMPAK dihitung & dijelaskan sebelum dikirim (Rp & %)")
     pid = so["items"][0]["product_id"]
-    r = requests.post(f"{BASE}/amendments/preview", headers=H(admin), timeout=30, json={
+    r = koreksi(requests.post, BASE, aksi="change-preview", headers=H(admin), timeout=30, json={
         "doc_type": "sales_order", "doc_id": so["id"], "reason_code": "price_correction",
         "changes": [{"product_id": pid, "field": "price", "to": p0 * 0.9}]})
     pv = r.json()
@@ -198,7 +199,7 @@ def main() -> int:
     ok(cfg_set(admin, "amendment.require_note_above", 100000000),
        "set ambang wajib-catatan tinggi dulu")
 
-    r = requests.post(f"{BASE}/amendments", headers=H(admin), timeout=40, json={
+    r = koreksi(requests.post, BASE, headers=H(admin), timeout=40, json={
         "doc_type": "sales_order", "doc_id": so["id"], "reason_code": "price_correction",
         "changes": [{"product_id": pid, "field": "price", "to": p0 - 1000}],
         "note": "koreksi kecil"})
@@ -234,13 +235,13 @@ def main() -> int:
     ok(cfg_set(admin, "amendment.require_note_above", 100000),
        "catatan wajib di atas Rp 100.000")
 
-    r = requests.post(f"{BASE}/amendments", headers=H(sales), timeout=40, json={
+    r = koreksi(requests.post, BASE, headers=H(sales), timeout=40, json={
         "doc_type": "sales_order", "doc_id": so["id"], "reason_code": "customer_negotiation",
         "changes": [{"product_id": pid, "field": "price", "to": p0 - 20000}]})
     ok(r.status_code == 400 and "penjelasan" in r.text.lower(),
        "usulan besar TANPA catatan DITOLAK", r.json().get("detail", "")[:70])
 
-    r = requests.post(f"{BASE}/amendments", headers=H(sales), timeout=40, json={
+    r = koreksi(requests.post, BASE, headers=H(sales), timeout=40, json={
         "doc_type": "sales_order", "doc_id": so["id"], "reason_code": "customer_negotiation",
         "changes": [{"product_id": pid, "field": "price", "to": p0 - 20000}],
         "note": "Pelanggan minta penyesuaian karena keterlambatan kirim."})
@@ -265,7 +266,7 @@ def main() -> int:
     ok(r.status_code == 403, "warehouse TIDAK boleh memutus")
 
     # Kontrol ganda: manager mengusulkan lalu mencoba menyetujui sendiri.
-    r = requests.post(f"{BASE}/amendments", headers=H(manager), timeout=40, json={
+    r = koreksi(requests.post, BASE, headers=H(manager), timeout=40, json={
         "doc_type": "sales_order", "doc_id": so["id"], "reason_code": "qty_adjustment",
         "changes": [{"product_id": pid, "field": "quantity", "to": 12}],
         "note": "Pelanggan menambah 2 unit."})
@@ -327,7 +328,7 @@ def main() -> int:
         print(f"    {Y}catatan: faktur pajak {fkt.status_code} "
               f"(status order '{st2}') — {fkt.text[:120]}{X}")
     _created["tax_invoices"].append(so2["id"])
-    pv_chk = requests.post(f"{BASE}/amendments/preview", headers=H(admin), timeout=30, json={
+    pv_chk = koreksi(requests.post, BASE, aksi="change-preview", headers=H(admin), timeout=30, json={
         "doc_type": "sales_order", "doc_id": so2["id"], "reason_code": "price_correction",
         "changes": [{"product_id": so2["items"][0]["product_id"], "field": "price",
                      "to": p2 - 10000}]}).json()
@@ -336,7 +337,7 @@ def main() -> int:
        f"HTTP {fkt.status_code} · {pv_chk.get('issued_reason', '')}")
 
     pid2 = so2["items"][0]["product_id"]
-    r = requests.post(f"{BASE}/amendments/preview", headers=H(admin), timeout=30, json={
+    r = koreksi(requests.post, BASE, aksi="change-preview", headers=H(admin), timeout=30, json={
         "doc_type": "sales_order", "doc_id": so2["id"], "reason_code": "price_correction",
         "changes": [{"product_id": pid2, "field": "price", "to": p2 - 10000}]})
     pv2 = r.json()
@@ -344,7 +345,7 @@ def main() -> int:
     ok(pv2.get("method") == "credit_note",
        "metode otomatis = NOTA KREDIT (nilai turun)", pv2.get("method_label", ""))
 
-    r = requests.post(f"{BASE}/amendments", headers=H(admin), timeout=40, json={
+    r = koreksi(requests.post, BASE, headers=H(admin), timeout=40, json={
         "doc_type": "sales_order", "doc_id": so2["id"], "reason_code": "price_correction",
         "changes": [{"product_id": pid2, "field": "price", "to": p2 - 10000}],
         "note": "Harga tercatat lebih tinggi dari kesepakatan."})
@@ -387,7 +388,7 @@ def main() -> int:
            "dokumen asal menunjuk balik ke notanya (jejak dua arah)")
 
     # Nota Debit untuk kenaikan nilai.
-    r = requests.post(f"{BASE}/amendments", headers=H(admin), timeout=40, json={
+    r = koreksi(requests.post, BASE, headers=H(admin), timeout=40, json={
         "doc_type": "sales_order", "doc_id": so2["id"], "reason_code": "qty_adjustment",
         "changes": [{"product_id": pid2, "field": "quantity", "to": 6}],
         "note": "Pelanggan menambah 1 unit."})
@@ -412,36 +413,36 @@ def main() -> int:
 
     # ── TEST 7 ────────────────────────────────────────────────────────────
     head("TEST 7 — RBAC & validasi masukan")
-    r = requests.post(f"{BASE}/amendments", headers=H(warehouse), timeout=30, json={
+    r = koreksi(requests.post, BASE, headers=H(warehouse), timeout=30, json={
         "doc_type": "sales_order", "doc_id": so["id"], "reason_code": "price_correction",
         "changes": [{"product_id": pid, "field": "price", "to": 1}]})
     ok(r.status_code == 403, "warehouse TIDAK boleh mengusulkan amandemen")
 
-    r = requests.post(f"{BASE}/amendments/preview", headers=H(admin), timeout=30, json={
+    r = koreksi(requests.post, BASE, aksi="change-preview", headers=H(admin), timeout=30, json={
         "doc_type": "sales_order", "doc_id": so["id"], "reason_code": "price_correction",
         "changes": [{"product_id": pid, "field": "unit_cost", "to": 1}]})
     ok(r.status_code == 400 and "field" in r.text.lower(),
        "field di luar daftar yang boleh dikoreksi DITOLAK", r.json().get("detail", "")[:70])
 
-    r = requests.post(f"{BASE}/amendments/preview", headers=H(admin), timeout=30, json={
+    r = koreksi(requests.post, BASE, aksi="change-preview", headers=H(admin), timeout=30, json={
         "doc_type": "sales_order", "doc_id": so["id"], "reason_code": "price_correction",
         "changes": [{"product_id": "prod_tidak_ada", "field": "price", "to": 1}]})
     ok(r.status_code == 400, "baris produk yang tidak ada DITOLAK")
 
-    r = requests.post(f"{BASE}/amendments/preview", headers=H(admin), timeout=30, json={
+    r = koreksi(requests.post, BASE, aksi="change-preview", headers=H(admin), timeout=30, json={
         "doc_type": "sales_order", "doc_id": so["id"], "reason_code": "price_correction",
         "changes": []})
     ok(r.status_code == 400 and "perubahan" in r.text.lower(),
        "usulan tanpa perubahan DITOLAK")
 
-    r = requests.post(f"{BASE}/amendments/preview", headers=H(admin), timeout=30, json={
+    r = koreksi(requests.post, BASE, aksi="change-preview", headers=H(admin), timeout=30, json={
         "doc_type": "vendor_bill", "doc_id": so["id"], "reason_code": "price_correction",
         "changes": [{"product_id": pid, "field": "price", "to": 1}]})
     ok(r.status_code == 400 and "belum didukung" in r.text.lower(),
        "jenis dokumen yang belum didukung ditolak dengan jelas")
 
     # Kejujuran mesin: perubahan yang tidak berdampak TIDAK boleh "berhasil" diam-diam.
-    r = requests.post(f"{BASE}/amendments/preview", headers=H(admin), timeout=30, json={
+    r = koreksi(requests.post, BASE, aksi="change-preview", headers=H(admin), timeout=30, json={
         "doc_type": "sales_order", "doc_id": so["id"], "reason_code": "discount_grant",
         "changes": [{"product_id": pid, "field": "discount_percent", "to": 10}]})
     detail = (r.json() or {}).get("detail", "") if r.status_code == 400 else ""
@@ -481,7 +482,7 @@ def main() -> int:
     so3 = make_order(admin, qty=4.0)
     p3 = float(so3["items"][0]["price"])
     pid3 = so3["items"][0]["product_id"]
-    r = requests.post(f"{BASE}/amendments", headers=H(admin), timeout=40, json={
+    r = koreksi(requests.post, BASE, headers=H(admin), timeout=40, json={
         "doc_type": "sales_order", "doc_id": so3["id"], "reason_code": "price_correction",
         "changes": [{"product_id": pid3, "field": "price", "to": p3 - 50000}]})
     a = r.json()
@@ -493,7 +494,7 @@ def main() -> int:
 
     ok(cfg_set(admin, "amendment.approval_threshold_amount", 1),
        "turunkan ambang jadi Rp 1")
-    r = requests.post(f"{BASE}/amendments", headers=H(admin), timeout=40, json={
+    r = koreksi(requests.post, BASE, headers=H(admin), timeout=40, json={
         "doc_type": "sales_order", "doc_id": so3["id"], "reason_code": "price_correction",
         "changes": [{"product_id": pid3, "field": "price", "to": p0 - 1000}]})
     b = r.json()

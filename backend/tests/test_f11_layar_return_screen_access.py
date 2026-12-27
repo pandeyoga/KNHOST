@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 import requests
 from pymongo import MongoClient
+import spk_retur_uji
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.demo_api import DEMO_PASSWORD  # noqa: E402 — sandi akun peran seed (ikut perubahan F-01)
@@ -173,7 +174,7 @@ def test_operator_flow_scan_then_qc_from_screen_endpoints(hs, pool):
     assert rid in {d["id"] for d in requests.get(f"{BASE}/sales-returns", headers=hs["wh"]).json()["items"]}
     assert requests.get(f"{BASE}/sales-returns/{rid}", headers=hs["wh"]).status_code == 200
     assert _scan(hs["wh"], rid, "received", [no], JKT).status_code == 200            # Gudang Jakarta: TRM
-    r = requests.post(f"{BASE}/sales-returns/{rid}/inspect/start", headers=hs["qc"], json={})
+    r = spk_retur_uji.mulai(requests, BASE, DB, rid, headers=hs["qc"])
     assert r.status_code == 200, r.text                                               # QC mulai
     assert not (_keys(r.json()) & MONEY_KEYS)
     listed = {d["id"]: d["status"] for d in requests.get(f"{BASE}/sales-returns", headers=hs["qc"]).json()["items"]}
@@ -181,10 +182,9 @@ def test_operator_flow_scan_then_qc_from_screen_endpoints(hs, pool):
     assert _scan(hs["wh"], rid, "dispatched", [no], JKT, RCM_QC).status_code == 200  # SJ ke area QC
     assert requests.get(f"{BASE}/sales-returns/{rid}", headers=hs["whr"]).status_code == 200
     assert _scan(hs["whr"], rid, "arrived", [no], RCM_QC).status_code == 200         # Rancamalang: TBA
-    r = requests.post(f"{BASE}/sales-returns/{rid}/inspect/complete", headers=hs["qc"],
-                      json={"inspections": [{"index": 0, "grade": "A", "condition": "ok"}]})
+    r = spk_retur_uji.selesai(requests, BASE, DB, rid, headers=hs["qc"])
     assert r.status_code == 200, r.text                                               # QC selesai
-    assert r.json()["status"] == "inspected" and not (_keys(r.json()) & MONEY_KEYS)
+    assert not (_keys(r.json()) & MONEY_KEYS)
     d = requests.get(f"{BASE}/sales-returns/{rid}", headers=hs["qc"])                 # hasil QC tetap terbaca
     assert d.status_code == 200 and d.json()["status"] == "inspected", d.text
     assert requests.get(f"{BASE}/sales-returns/{rid}/timeline", headers=hs["qc"]).status_code == 200

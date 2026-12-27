@@ -253,23 +253,23 @@ def step_design(db, adm: httpx.Client) -> None:
         "created_at": "2026-08-01T00:00:00+00:00", "updated_at": "2026-08-01T00:00:00+00:00"})
 
     before = backlog(adm)
-    r = adm.post(f"/api/design-gallery/{gid}/approve", json={"note": "coba"})
-    ok(r.status_code == 400 and ("ajukan" in r.text.lower() or "diajuk" in r.text.lower()),
+    r = adm.post(f"/api/design-gallery/{gid}/lifecycle/approve", json={"note": "coba", "score": 1})
+    ok(r.status_code == 400 and ("ajukan" in r.text.lower() or "diajuk" in r.text.lower() or "diperbolehkan dari" in r.text.lower()),
        "W6 desain DRAF ditolak saat disahkan + pesan menuntun", f"HTTP {r.status_code}")
 
-    r = adm.post(f"/api/design-gallery/{gid}/submit")
+    r = adm.post(f"/api/design-gallery/{gid}/lifecycle/submit", json={})
     ok(r.status_code == 400 and "kode" in r.text.lower(),
        "W6 Ajukan menuntut KODE lebih dulu (bukan menumpuk di antrean penyetuju)",
        r.text[:90])
 
     db.design_gallery.update_one({"id": gid}, {"$set": {"code": "DSG-POC-67"}})
-    r = adm.post(f"/api/design-gallery/{gid}/submit")
+    r = adm.post(f"/api/design-gallery/{gid}/lifecycle/submit", json={})
     ok(r.status_code == 400 and "berkas" in r.text.lower(),
        "W6 Ajukan menuntut minimal 1 BERKAS artwork", r.text[:90])
 
     db.design_gallery.update_one({"id": gid}, {"$set": {
         "files": [{"id": "f1", "filename": "motif.png", "path": "x", "content_type": "image/png"}]}})
-    r = adm.post(f"/api/design-gallery/{gid}/submit")
+    r = adm.post(f"/api/design-gallery/{gid}/lifecycle/submit", json={})
     ok(r.status_code == 200 and r.json().get("status") == "pending_approval",
        "W6 lengkap → diajukan (pending_approval)", f"HTTP {r.status_code}")
     after = backlog(adm)
@@ -277,14 +277,14 @@ def step_design(db, adm: httpx.Client) -> None:
        "W6 antrean `design_gallery` naik tepat 1",
        f"{q_count(before, 'design_gallery')} → {q_count(after, 'design_gallery')}")
 
-    r = adm.post(f"/api/design-gallery/{gid}/reject", json={"reason": "Warna belum sesuai brief"})
-    ok(r.status_code == 200 and r.json().get("status") == "draft",
-       "W6 tolak dengan alasan → kembali ke draf", f"HTTP {r.status_code}")
+    r = adm.post(f"/api/design-gallery/{gid}/lifecycle/request-revision", json={"note": "Warna belum sesuai brief"})
+    ok(r.status_code == 200 and r.json().get("status") == "revision",
+       "W6 minta revisi dengan alasan → ronde baru terbuka", f"HTTP {r.status_code}")
     doc = db.design_gallery.find_one({"id": gid}, {"_id": 0})
     ok("Warna belum sesuai" in str(doc.get("reject_reason") or ""),
        "W6 alasan tersimpan di dokumen desainnya")
-    adm.post(f"/api/design-gallery/{gid}/submit")
-    r = adm.post(f"/api/design-gallery/{gid}/approve", json={"note": "siap produksi"})
+    adm.post(f"/api/design-gallery/{gid}/lifecycle/submit", json={})
+    r = adm.post(f"/api/design-gallery/{gid}/lifecycle/approve", json={"note": "siap produksi", "score": 2})
     ok(r.status_code == 200 and r.json().get("status") == "approved",
        "W6 desain yang diajukan bisa disahkan", f"HTTP {r.status_code}")
 
@@ -372,9 +372,9 @@ def step_guards() -> None:
     ok(not sisa, "W9 nol pembebasan bertanda 'UTANG ALUR' yang tersisa", str(sisa))
     ok(all(k in vaq.DOOR_QUEUE for k in (
         "hr_payroll.py::/api/hr/payroll/runs/{run_id}/approve",
-        "design_gallery.py::/api/design-gallery/{gallery_id}/approve",
+        "design_studio.py::/api/design-gallery/{gallery_id}/lifecycle/approve",
         "payment_variance.py::/api/payment-variances/receipt/{receipt_id}/decide",
-        "work_desks.py::/api/sales-orders/{order_id}/verify")),
+        "so_release.py::/api/sales-orders/{order_id}/review-release")),
        "W9 keempat pintu itu sekarang DIPETAKAN ke antreannya")
     for script, label in ((["python", "scripts/guardrails/verify_approval_queues.py"],
                            "INV-APPR-01 (tiap pintu punya antrean)"),

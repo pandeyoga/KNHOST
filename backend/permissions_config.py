@@ -892,6 +892,14 @@ for _mods in DEFAULT_PERMISSIONS.values():
     for _res, _act in CRT1_REMOVED_PAIRS:
         if _act in (_mods.get(_res) or []):
             _mods[_res] = [a for a in _mods[_res] if a != _act]
+# PP-02 — hak yang satu-satunya pemeriksanya adalah alamat lama yang sudah ditutup (hapus satuan, hapus pesanan khusus).
+# Tidak ada tombol yang memakainya. `hr.manage_settings` juga tidak diperiksa alamat mana pun lagi, tetapi disimpan: pemindahan KP-T8 yang
+# dijalankan pemilik (H3) masih membacanya untuk memberi `integration.manage`. Matriks tersimpan dibersihkan sekali (`pp02:jalan-lama`), sama seperti CR-T1.
+PP02_REMOVED_PAIRS = (("uom", "delete"), ("order", "delete"))
+for _mods in DEFAULT_PERMISSIONS.values():
+    for _res, _act in PP02_REMOVED_PAIRS:
+        if _act in (_mods.get(_res) or []):
+            _mods[_res] = [a for a in _mods[_res] if a != _act]
 
 # ═══════════════════════════════════════════════════════════════════════════
 # AG-T2 (K-45) — Asisten Keuangan: bertanya soal jurnal, laporan, piutang, hutang, kas, periode, antar-PT, pajak, dan

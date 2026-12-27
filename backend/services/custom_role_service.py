@@ -4,6 +4,7 @@ Sumber kebenaran izin tetap `permission_settings.matrix` (dibaca `dependencies.p
 Berkas ini menerjemahkan 3 tingkat per modul (none/view/manage) ke matriks aksi, dan menjaga
 registry peran (`role_registry.ROLES`) tetap memuat peran kustom yang tersimpan di basis data.
 """
+import functools
 import hashlib
 import json
 import re
@@ -58,6 +59,17 @@ async def _save_matrix(matrix: Dict[str, Any]) -> None:
         {"id": "default"}, {"$set": {"matrix": matrix, "updated_at": now_iso()}, "$inc": {"version": 1}}, upsert=True)
     from services.field_visibility import invalidate
     invalidate()
+
+
+def _bergiliran(simpan):
+    """PP-02: matriks hak akses satu dokumen untuk semua peran, jadi penyimpannya bergiliran: yang kedua membaca hasil yang pertama
+    (versi yang dilihatnya sudah lama = ditolak), bukan menimpanya. Dulu hanya dijaga cara lama `PUT /api/permissions`."""
+    @functools.wraps(simpan)
+    async def bungkus(*args, **kwargs):
+        from services.kunci_pesanan import kunci_pesanan
+        async with kunci_pesanan("hak-akses", "menyimpan hak akses", sebutan="Hak akses peran"):
+            return await simpan(*args, **kwargs)
+    return bungkus
 
 
 async def _users_by_role(active: bool = True) -> Dict[str, int]:
@@ -670,6 +682,19 @@ async def migrate_crt1_catalog() -> Dict[str, Any]:
         alasan="CR-T1 — plafon & blokir kredit kini lewat pengajuan profil kredit (izin credit_profile)")
 
 
+PP02_MIGRATION_ID = "pp02:jalan-lama"
+
+
+async def migrate_pp02_catalog() -> Dict[str, Any]:
+    """PP-02 — sekali jalan (`pp02:jalan-lama`): hak yang hanya diperiksa alamat lama yang sudah ditutup (`PP02_REMOVED_PAIRS`) dibuang
+    dari matriks tersimpan. Tidak ada akses yang berubah: tidak ada tombol maupun alamat hidup yang memeriksanya. Tanpa ini editor
+    peran mengirim balik pasangan yang tidak dikenal katalog dan simpannya ditolak."""
+    from permissions_config import PP02_REMOVED_PAIRS
+    return await _buang_pasangan_tersimpan(
+        PP02_MIGRATION_ID, PP02_REMOVED_PAIRS, (), pelaku="Sistem (migrasi PP-02)",
+        alasan="PP-02 — jalan lama yang memeriksa hak ini sudah ditutup")
+
+
 PK22_MIGRATION_ID = "pk22:izin-penggajian"
 
 
@@ -1014,6 +1039,7 @@ def _slug(label: str) -> str:
     return f"cr_{s or 'peran'}"
 
 
+@_bergiliran
 async def create_custom(payload: Dict[str, Any]) -> Dict[str, Any]:
     await sync_registry()
     label = _clean_label(payload.get("label", ""))
@@ -1053,6 +1079,7 @@ async def create_custom(payload: Dict[str, Any]) -> Dict[str, Any]:
     return await get_role(rid)
 
 
+@_bergiliran
 async def update_role(rid: str, payload: Dict[str, Any]) -> Dict[str, Any]:
     await sync_registry()
     if rid in LOCKED_ROLES:
@@ -1149,6 +1176,7 @@ async def update_role(rid: str, payload: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+@_bergiliran
 async def reset_builtin(rid: str) -> Dict[str, Any]:
     await sync_registry()
     if rid in LOCKED_ROLES or rid not in DEFAULT_PERMISSIONS:
@@ -1165,6 +1193,7 @@ async def reset_builtin(rid: str) -> Dict[str, Any]:
     return await get_role(rid)
 
 
+@_bergiliran
 async def follow_base(rid: str, resources: Optional[List[str]] = None, *, dry_run: bool = False) -> Dict[str, Any]:
     """PR-T9 — tambahkan izin baru peran dasar yang tertunda (`custom_roles.pending_defaults`) ke peran kustom.
 
@@ -1204,6 +1233,7 @@ async def follow_base(rid: str, resources: Optional[List[str]] = None, *, dry_ru
     return out
 
 
+@_bergiliran
 async def delete_custom(rid: str) -> Dict[str, Any]:
     await sync_registry()
     if rid not in reg.ROLES or not reg.ROLES[rid].get("custom"):

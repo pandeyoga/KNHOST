@@ -42,9 +42,9 @@ def H(token, entity="ent_ksc"):
 # ---------- F-02 / F-03 / F-04: GL sync ----------
 class TestGlSync:
     def test_gl_sync_shape_and_no_vendor_bill_repost(self, admin_token):
-        r = requests.post(f"{BASE}/gl/sync", headers=H(admin_token), timeout=180)
-        assert r.status_code == 200, r.text[:400]
-        d = r.json()
+        assert requests.post(f"{BASE}/gl/sync", headers=H(admin_token), timeout=180).status_code == 410   # PP-02
+        from isi_ulang_jurnal_uji import isi_ulang
+        d = isi_ulang()
         for k in ["sales_orders", "cash_transactions", "vendor_bills", "sales_cogs", "skipped_closed", "errors"]:
             assert k in d, f"missing key {k} in {d}"
         assert d["vendor_bills"] == 0, f"vendor bills re-posted: {d}"
@@ -193,11 +193,9 @@ class TestCycleCountScope:
 # ---------- U-02: document print HTML ----------
 class TestDocumentPrint:
     def test_generate_and_print(self, admin_token):
+        """PP-02: cetakan cara lama ditutup dan menunjuk Pusat Dokumen; kertas dan unduhannya lewat Pusat Dokumen."""
         r = requests.post(f"{BASE}/documents/generate", headers=H(admin_token),
                           json={"document_type": "invoice", "source_id": "so_001"}, timeout=60)
-        assert r.status_code == 200, r.text[:300]
-        doc_id = r.json().get("id")
-        assert doc_id, r.text[:300]
-        p = requests.get(f"{BASE}/documents/{doc_id}/print", headers=H(admin_token), timeout=60)
-        assert p.status_code == 200, p.text[:300]
-        assert "text/html" in p.headers.get("content-type", ""), p.headers.get("content-type")
+        p = requests.get(f"{BASE}/documents/doc_apa_saja/print", headers=H(admin_token), timeout=60)
+        for j in (r, p):
+            assert j.status_code == 410 and "Pusat Dokumen" in j.json()["detail"], j.text[:300]

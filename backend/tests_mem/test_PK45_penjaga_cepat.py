@@ -95,7 +95,7 @@ async def test_PK45_U1_patch_sales_tidak_mengubah_plafon_dan_status(klien, db, u
 # CR-T1 (perilaku SENGAJA diubah) — jalur sementara PK-45 `PUT /api/customers/{id}/credit` kini dijawab 410: plafon &
 # blokir hanya lewat pengajuan profil kredit (uji pengganti: `test_CRT1_profil_kredit.py` U2–U13). Tiga pemanggil yang dulu
 # diuji di sini (Sales tanpa izin = U2, Finance berizin = U3/U4, Finance PT lain = U6) kini sama-sama 410 dan data tetap.
-PESAN_410 = "Plafon dan blokir kredit diubah lewat pengajuan perubahan kredit."
+PESAN_410 = "Plafon dan blokir kredit sekarang diubah lewat pengajuan"
 
 
 async def test_PK45_U2_U3_U4_U6_jalur_kredit_lama_410(klien, db, uji):
@@ -105,7 +105,7 @@ async def test_PK45_U2_U3_U4_U6_jalur_kredit_lama_410(klien, db, uji):
                    (uji["fin_k"], {"credit_limit": 1, "status": "blocked", "reason": "uji pt lain"})):
         r = await klien.put("/api/customers/cus_s/credit", headers=h, json=isi)
         assert r.status_code == 410, r.text
-        assert r.json()["detail"] == PESAN_410
+        assert PESAN_410 in r.json()["detail"]
     c = await _pelanggan(db)
     assert (c["credit_limit"], c["status"]) == (5_000_000, "blocked")
     assert await jumlah("audit_logs", {"action": "customer_credit_changed", "entity_id": "cus_s"}) == 0

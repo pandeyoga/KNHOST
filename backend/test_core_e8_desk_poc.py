@@ -260,8 +260,8 @@ def a_ownership(s1, s2, sa):
     check("Admin Sales bisa membuka pesanan sales mana pun (dia pemilik alurnya)",
           sa.get(f"/api/sales-orders/{punya_ayu}").status_code == 200)
 
-    rp = s2.patch(f"/api/sales-orders/{punya_ayu}", json={"data": {"notes": "coba"}})
-    check("BUKTI-MERAH: sales MENYUNTING pesanan rekan → 403", rp.status_code == 403,
+    rp = s2.post(f"/api/sales-orders/{punya_ayu}/changes", json={"header": {"notes": "coba"}, "note": "poc sunting rekan"})
+    check("BUKTI-MERAH: sales MENYUNTING pesanan rekan → ditolak", rp.status_code in (403, 404),
           f"HTTP {rp.status_code}")
 
     # Laporan adalah pintu belakang yang paling mudah terlupakan. Invarian yang benar
@@ -403,10 +403,8 @@ def d_finance_desk(fin, sa, s1):
     check("Finance boleh MELIHAT pesanan (dia menagihnya)", isinstance(o, list) and o)
     # K-FIN-01 — Finance kini boleh mengonfirmasi & memverifikasi pesanan seperti Manajer (dulu BUKTI-MERAH 403). Diuji
     # pada pesanan yang TIDAK ADA (izin lolos → 404) supaya POC tidak mengubah pesanan demo.
-    check("K-FIN-01: Finance mengonfirmasi pesanan → izin lolos (404, pesanan tak ada)",
-          fin.post("/api/sales-orders/so_poc_tidak_ada/confirm").status_code == 404)
-    check("K-FIN-01: Finance memverifikasi pesanan → izin lolos (404, pesanan tak ada)",
-          fin.post("/api/sales-orders/so_poc_tidak_ada/verify", json={"note": ""}).status_code == 404)
+    check("K-FIN-01: Finance memeriksa & melepas pesanan → izin lolos (404, pesanan tak ada)",
+          fin.post("/api/sales-orders/so_poc_tidak_ada/review-release", json={"note": ""}).status_code == 404)
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -436,16 +434,14 @@ def e_verify(sa, adm, s1):
     check("kredit ditandai TIDAK menghalangi (itu keputusan manajer)",
           not next(c for c in pre["checks"] if c["id"] == "kredit")["blocking"])
     check("BUKTI-MERAH: sales lapangan tidak punya wewenang verifikasi",
-          s1.post(f"/api/sales-orders/{target}/verify",
-                  json={"note": ""}).status_code == 403)
+          s1.post(f"/api/sales-orders/{target}/review-release",
+                  json={"note": "", "hold": True}).status_code == 403)
 
     # BUKTI-MERAH: alamat dilubangi → verifikasi WAJIB ditolak dengan daftar.
     asli = sa.get(f"/api/sales-orders/{target}").json().get("shipping_address") or {}
-    adm.patch(f"/api/sales-orders/{target}",
-              json={"data": {"notes": "poc-e8"}})       # pemanasan: pastikan patch hidup
     import asyncio as _a
     _a.run(_poke_address(target, {}))
-    bad = sa.post(f"/api/sales-orders/{target}/verify", json={"note": "poc"})
+    bad = sa.post(f"/api/sales-orders/{target}/review-release", json={"note": "poc", "hold": True})
     det = bad.json().get("detail", {})
     check("BUKTI-MERAH: pesanan tanpa alamat/penerima DITOLAK verifikasi (409)",
           bad.status_code == 409, f"HTTP {bad.status_code}")
@@ -454,11 +450,11 @@ def e_verify(sa, adm, s1):
           and "Alamat" in str(det.get("message", "")), str(det)[:90])
     _a.run(_poke_address(target, asli))
 
-    ok = sa.post(f"/api/sales-orders/{target}/verify", json={"note": "POC E-8"})
+    ok = sa.post(f"/api/sales-orders/{target}/review-release", json={"note": "POC E-8", "hold": True})   # periksa saja, tahan dulu
     check(f"verifikasi {nomor} BERHASIL setelah lengkap", ok.status_code == 200,
           f"HTTP {ok.status_code}")
     if ok.status_code == 200:
-        rec = ok.json()["verification"]
+        rec = ok.json()["order"]["verification"]
         check("verifikasi mencatat SIAPA & KAPAN (jejak, bukan cap stempel)",
               rec.get("by") and rec.get("at") and rec.get("by_role") == "sales_admin",
               f"{rec.get('by')} · {rec.get('by_role')}")
@@ -478,21 +474,34 @@ def e_verify(sa, adm, s1):
     check(f"bawaan sakelar `{CFG_VERIFY}` = HIDUP (T1 audit training)",
           _cfg_value(adm, CFG_VERIFY) in (True, "true", 1), str(_cfg_value(adm, CFG_VERIFY)))
     if kandidat:
-        blocked = sa.post(f"/api/sales-orders/{kandidat['ref_id']}/confirm")
-        check("bawaan HIDUP: konfirmasi pesanan belum terverifikasi DITOLAK 409",
-              blocked.status_code == 409, f"HTTP {blocked.status_code}")
-        check("penolakannya MENUNTUN ke antrean yang benar",
-              "Meja Admin Sales" in str(blocked.json().get("detail", "")),
-              str(blocked.json().get("detail", ""))[:80])
+        # PP-02 — "Konfirmasi" cara lama ditutup. Tombol yang ada memeriksa dulu di langkah yang sama, jadi gerbangnya dinilai dari
+        # layanannya (pelepasan otomatis memanggilnya): pesanan yang belum diperiksa tidak pernah lolos.
+        tutup = sa.post(f"/api/sales-orders/{kandidat['ref_id']}/confirm")
+        check("konfirmasi cara lama ditutup (410) dan menunjuk tombol penggantinya",
+              tutup.status_code == 410 and "Meja Admin Sales" in str(tutup.json().get("detail", "")), f"HTTP {tutup.status_code}")
+        check("bawaan HIDUP: pesanan yang belum diperiksa ditolak gerbang, pesannya menunjuk Meja Admin Sales",
+              "Meja Admin Sales" in _a.run(_gerbang_periksa(kandidat["ref_id"])))
         r_off = cfg_set(adm, CFG_VERIFY, False)
-        check("sakelar bisa dimatikan dari Pusat Pengaturan", r_off.status_code == 200,
-              f"HTTP {r_off.status_code}")
-        check("setelah sakelar dimatikan, konfirmasi tidak lagi tertahan gerbang verifikasi",
-              sa.post(f"/api/sales-orders/{kandidat['ref_id']}/confirm").status_code != 409)
+        check("sakelar bisa dimatikan dari Pusat Pengaturan", r_off.status_code == 200, f"HTTP {r_off.status_code}")
+        check("setelah sakelar dimatikan, gerbang pemeriksaan tidak lagi menahan", _a.run(_gerbang_periksa(kandidat["ref_id"])) == "")
         cfg_set(adm, CFG_VERIFY, True)
     else:
         check("kandidat 'siap dikonfirmasi & belum diverifikasi' tersedia untuk uji sakelar",
               False, "tidak ada kandidat")
+
+
+async def _gerbang_periksa(order_id) -> str:
+    """Kalimat penolakan gerbang pemeriksaan untuk pesanan itu; "" = tidak menahan. Dibaca lewat layanannya, tanpa menulis."""
+    from fastapi import HTTPException
+    from db import db as _db
+    from services import config_resolver, so_verify_service
+    getattr(config_resolver, "invalidate", lambda *_: None)()
+    order = await _db.sales_orders.find_one({"id": order_id}, {"_id": 0})
+    try:
+        await so_verify_service.assert_ready_to_confirm(order)
+    except HTTPException as exc:
+        return str(exc.detail)
+    return ""
 
 
 async def _poke_address(order_id, value):

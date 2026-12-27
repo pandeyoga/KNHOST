@@ -179,8 +179,8 @@ async def pesanan_bs_api(klien, h: Dict[str, str], db, ent: str, cus: Dict[str, 
     await db.sales_orders.update_one({"id": so_id}, {"$set": {
         "status": "approved", "verification": {"status": "verified"}, "admin_verified": True,
         "approval_required": False, "pending_approvals": []}})
-    r = await klien.post(f"/api/sales-orders/{so_id}/confirm", headers=h)
-    assert r.status_code == 200, r.text
+    r = await klien.post(f"/api/sales-orders/{so_id}/review-release", headers=h, json={})
+    assert r.status_code == 200 and r.json()["released"] is True, r.text
     return await db.sales_orders.find_one({"id": so_id}, {"_id": 0})
 
 

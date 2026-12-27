@@ -347,10 +347,13 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
 - **INV-PINTU-01: setiap alamat simpan terdaftar pada satu pekerjaan, dan pekerjaan yang sudah punya pintu tidak mendapat pintu lagi.** Buku daftar `pekerjaan.json` (811
   pekerjaan, 89 pintunya sudah disetujui pemilik) dan `rute.json`; cari dengan `verify_pintu_pekerjaan.py --cari <kata>`. Cukup didaftarkan, tanpa izin: pintu
   pertama pekerjaan yang belum punya pintu, pintu baru yang menggantikan pintu lama di perubahan yang sama (P2), alamat baru di pintu resmi yang sudah disetujui, dan langkah tambahan
-  pada dokumen yang sama. Pintu tambahan butuh `izin`; pekerjaan baru butuh `disetujui_pemilik` dan kartu (`docs/kartu/TEMPLAT.md`). Layar kedua yang mengirim alamat yang sama juga ditahan. Pemeriksa: `verify_pintu_pekerjaan.py`. Utang: 252 pekerjaan berpintu ganda dengan aturan berbeda.
-- **INV-PINTU-02: tidak ada alamat simpan tanpa pemakai.** Pintu lama ditutup di perubahan yang melahirkan penggantinya (P2). Pemeriksa: `verify_pintu_alamat_yatim.py`. Utang: 117.
+  pada dokumen yang sama. Pintu tambahan butuh `izin`; pekerjaan baru butuh `disetujui_pemilik` dan kartu (`docs/kartu/TEMPLAT.md`). Layar kedua yang mengirim alamat yang sama juga ditahan. Pemeriksa: `verify_pintu_pekerjaan.py`. Utang: 247 pekerjaan berpintu ganda dengan aturan berbeda.
+- **INV-PINTU-02: tidak ada alamat simpan tanpa pemakai.** Pintu lama ditutup di perubahan yang melahirkan penggantinya (P2). Yang ditutup
+  tidak punya rute lagi: ia tertulis di `backend/alamat_ditutup.py` beserta jalan penggantinya, dijawab 410 dengan kalimat itu tanpa membaca atau menulis apa pun, dan tiap panggilan
+  masuk log ("alamat ditutup dipanggil"). Pemeriksa: `verify_pintu_alamat_yatim.py` (juga menahan alamat yang tertulis ditutup tetapi punya rute lagi);
+  `tests_mem/test_PP02_alamat_ditutup.py` membuktikan semuanya menjawab 410 dan tidak ada rute hidup yang ikut tertutup. Utang: 41 (117 sebelum PP-02); alasan tiap alamat di `docs/kartu/bukti/PP-02_ALAMAT.md`.
 - **INV-PINTU-03: uang dan stok yang bisa dicatat bisa dibatalkan.** Jenis kas baru wajib punya pembatal lewat `kas_void_klaim`; pekerjaan baru mengisi `batal`; alamat baru yang
-  menyentuh kas, jurnal, atau roll wajib menjawab cara batalnya. Pemeriksa: `verify_pintu_tanpa_batal.py`. Utang: 17 jenis kas, 41 pekerjaan, dan 87 alamat yang cara batalnya
+  menyentuh kas, jurnal, atau roll wajib menjawab cara batalnya. Pemeriksa: `verify_pintu_tanpa_batal.py`. Utang: 17 jenis kas, 41 pekerjaan, dan 86 alamat yang cara batalnya
   belum dinilai. Isi pembatalnya (semua yang ditulis kembali) dibuktikan uji maju lalu mundur di `tests_mem`.
 - **INV-PINTU-04: kolom penting hanya ditulis pintunya** (`kolom_penting.json`: panjang, grade, gudang, pemilik, harga pokok, kelahiran roll; status dan sisa tagihan pemasok; harga
   barang; tahap; dan lainnya, 26 kelompok). Titipan `roll_state.transition(extra_set=…)` dihitung sebagai tulisan pemanggilnya. Pemeriksa: `verify_pintu_penulis_kolom.py`. Utang: 109 fungsi.
@@ -358,7 +361,8 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   `verify_pintu_pengaturan.py`. Utang: 5.
 - **INV-PINTU-06: satu nama angka, satu hasil di semua tempat.** Tabel banding `angka.json`. Pemeriksa: `verify_pintu_angka_sama.py` (kelengkapan, statik; `--jalankan` di server uji).
   Utang: 73 angka tanpa pembanding.
-- **INV-PINTU-07: pesan penolakan menyebut nama yang ada di layar.** Pemeriksa: `verify_pintu_pesan_penolakan.py`. Utang: 10. Bahwa pembacanya boleh membukanya dibuktikan uji peran.
+- **INV-PINTU-07: pesan penolakan menyebut nama yang ada di layar.** Pemeriksa: `verify_pintu_pesan_penolakan.py`. Termasuk kalimat jalan pengganti di
+  `alamat_ditutup.py`. Utang: 10. Bahwa pembacanya boleh membukanya dibuktikan uji peran.
 - **INV-PINTU-08: garis dasar dan buku daftar tidak dilonggarkan diam-diam.** Garis dasar yang bertambah dibanding versi mana pun di riwayat git = ditahan; izin, persetujuan, dan alasan
   tanpa tanggal jawaban pemilik = ditahan; sisanya ditulis paling atas untuk dibaca pemilik. Pemeriksa yang diperluas memakai nama garis dasar baru. Pemeriksa: `verify_pintu_penjaga.py`.
 - **INV-STATUS-01, catatan:** hijau 0 hanya untuk 25 koleksi di `doc_status_registry`. Tagihan pemasok, kontrabon, opname kas, dan antar-PT belum terdaftar di sana; sementara itu

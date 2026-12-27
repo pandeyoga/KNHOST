@@ -155,7 +155,7 @@ async def test_KFT2_U8_put_settings_lama_410_tanpa_menulis(klien, kepala_admin, 
     r = await klien.put("/api/settings", headers=kepala_admin,
                         json={"scope": "global", "returns": {"customer_window_days": 5}})
     assert r.status_code == 410, r.text
-    assert _detail(r) == "Pengaturan kini disimpan lewat Pusat Pengaturan."
+    assert "diubah di Pusat Pengaturan" in _detail(r)
     assert await db.system_settings.find_one({"scope": "global"}, {"_id": 0}) == sebelum
 
 

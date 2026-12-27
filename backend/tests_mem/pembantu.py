@@ -130,3 +130,13 @@ async def buka_sumber_hutang(*pt: str) -> None:
         await resolver.set_value("aset.sumber_hutang_tanpa_tagihan", True, scope_type="entity", scope_id=eid,
                                  actor="uji", reason="fixture uji: sumber hutang lama")
 
+
+
+async def koreksi_pesanan(klien, *, headers: Dict[str, str], json: Dict[str, Any], aksi: str = "changes"):
+    """Koreksi pesanan lewat pintunya ("Ubah pesanan", `POST /api/sales-orders/{id}/changes`). `json` = isian ringkas per barang
+    (`doc_id`, `reason_code`, `changes: [{product_id, field, to}]`, `order_discount_percent`, `note`), bentuk cara lama `/amendments`
+    yang ditutup PP-02. `aksi="change-preview"` = dampaknya saja, tanpa menulis."""
+    from services.permintaan_perubahan_service import dari_bentuk_lama
+    isi = dari_bentuk_lama(json.get("changes") or [], json.get("order_discount_percent"))
+    return await klien.post(f"/api/sales-orders/{json['doc_id']}/{aksi}", headers=headers,
+                            json={**isi, **{k: json[k] for k in ("reason_code", "note") if json.get(k)}})

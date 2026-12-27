@@ -2,7 +2,7 @@
 
 Akses: permission module "accounting" (admin/manager). Respons OBJEK/ARRAY
 telanjang (kontrak KN3). Jurnal otomatis diturunkan dari SSOT (sales_orders,
-cash_transactions) via /api/gl/sync — idempotent.
+cash_transactions) saat dokumennya dicatat; yang gagal diulang di Posting Gagal.
 """
 import re
 from typing import Any, Dict, List, Optional

@@ -7,6 +7,13 @@ import os
 import requests
 import sys
 from datetime import datetime
+from tests import spk_retur_uji
+
+
+def basis_data():
+    from pymongo import MongoClient
+    return MongoClient(os.environ["MONGO_URL"])[os.environ["DB_NAME"]]
+
 
 BASE_URL = os.environ["REACT_APP_BACKEND_URL"] + "/api"
 TEST_USER = {"email": "admin@kainnusantara.id", "password": "demo12345"}
@@ -158,24 +165,13 @@ class StoreCreditComprehensiveTester:
                 return False
             
             # Start inspection
-            r = requests.post(f"{BASE_URL}/sales-returns/{ret_id}/inspect/start", 
-                            headers=self.get_headers(), timeout=10)
+            r = spk_retur_uji.mulai(requests, BASE_URL, basis_data(), ret_id, headers=self.get_headers())
             if r.status_code != 200:
                 print(f"  ⚠️  Cannot start inspection: {r.status_code}")
                 return False
             
             # Complete inspection
-            insp_payload = {
-                "inspections": [{
-                    "index": 0,
-                    "defects": [{"point_value": 1, "count": 1}],
-                    "condition": "ok",
-                    "accepted_qty": 2
-                }],
-                "notes": "Test inspection"
-            }
-            r = requests.post(f"{BASE_URL}/sales-returns/{ret_id}/inspect/complete", 
-                            json=insp_payload, headers=self.get_headers(), timeout=10)
+            r = spk_retur_uji.selesai(requests, BASE_URL, basis_data(), ret_id, headers=self.get_headers())
             if r.status_code != 200:
                 print(f"  ⚠️  Cannot complete inspection: {r.status_code}")
                 return False

@@ -196,7 +196,7 @@ class SpecialOrderTester:
         assert len(pending) > 0, "No pending_approval orders found"
     
     def test_update_draft_order(self):
-        """Test updating draft order (PATCH)"""
+        """PP-02: ubah langsung ditutup (tidak ada layarnya); isinya tidak berubah"""
         payload = {
             "notes": "Updated notes for draft order",
             "expected_delivery": (datetime.now() + timedelta(days=35)).strftime("%Y-%m-%d")
@@ -207,10 +207,9 @@ class SpecialOrderTester:
             json=payload,
             headers={"Authorization": f"Bearer {self.sales_token}"}
         )
-        assert res.status_code == 200, f"Failed to update: {res.status_code} - {res.text}"
-        data = res.json()
-        
-        assert data["notes"] == payload["notes"], "Notes not updated"
+        assert res.status_code == 410, f"Seharusnya ditutup: {res.status_code} - {res.text}"
+        data = requests.get(f"{API_BASE}/special-orders/{self.test_order_id_draft}", headers={"Authorization": f"Bearer {self.sales_token}"}).json()
+        assert data.get("notes") != payload["notes"], "Catatan berubah lewat cara lama"
     
     def test_approve_special_order(self):
         """Test approving special order (manager/admin only)"""
@@ -316,16 +315,14 @@ class SpecialOrderTester:
         assert data["reject_reason"] == "Budget tidak mencukupi", "Wrong reject reason"
     
     def test_delete_draft_order(self):
-        """Test soft deleting draft order (admin only)"""
+        """PP-02: hapus ditutup (tidak ada layarnya); barang yang batal dibatalkan di rincian pesanan khususnya"""
         res = requests.delete(
             f"{API_BASE}/special-orders/{self.test_order_id_draft}",
             headers={"Authorization": f"Bearer {self.admin_token}"}
         )
-        assert res.status_code == 200, f"Failed to delete: {res.status_code} - {res.text}"
-        data = res.json()
-        
-        assert data["status"] == "cancelled", f"Expected cancelled, got {data['status']}"
-        assert "cancelled_by" in data, "No cancelled_by field"
+        assert res.status_code == 410, f"Seharusnya ditutup: {res.status_code} - {res.text}"
+        data = requests.get(f"{API_BASE}/special-orders/{self.test_order_id_draft}", headers={"Authorization": f"Bearer {self.admin_token}"}).json()
+        assert data["status"] != "cancelled", "Pesanan khusus batal lewat cara lama"
     
     def test_invalid_status_transition(self):
         """Test invalid status transition (should fail)"""

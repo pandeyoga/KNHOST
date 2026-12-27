@@ -286,18 +286,14 @@ def test_lifecycle_full(admin_h, created_design):
 
 # ── COLORWAY ───────────────────────────────────────────────────────
 def test_colorway_flow(admin_h, created_design, color_ids):
+    """PP-02: isian varian warna ditutup (tidak ada layarnya); varian warna diunggah sebagai berkas desain."""
     gid = created_design["id"]
-    # bad color id
     r = requests.post(f"{BASE}/api/design-gallery/{gid}/colorways", headers=admin_h,
-                      json={"name": "TEST_bad", "colors": [{"color_id": "col_fake_xxx"}]}, timeout=30)
-    assert r.status_code == 400
-
-    r = requests.post(f"{BASE}/api/design-gallery/{gid}/colorways", headers=admin_h,
-                      json={"name": "TEST_cw1", "colors": [{"color_id": color_ids[0], "role": "primary"}]},
-                      timeout=30)
+                      json={"name": "TEST_cw1", "colors": [{"color_id": color_ids[0], "role": "primary"}]}, timeout=30)
+    assert r.status_code == 410 and "Berkas" in r.json()["detail"], r.text
+    r = requests.post(f"{BASE}/api/design-gallery/{gid}/files-kind/colorway", headers={k: v for k, v in admin_h.items() if k.lower() != "content-type"},
+                      files={"file": ("cw1.png", _png_bytes(), "image/png")}, timeout=60)
     assert r.status_code == 200, r.text
-    cw = r.json()
-    assert re.match(r"^BDI-SLR-AO-\d{3}-CW01$", cw["code"]), cw["code"]
 
 
 # ── FEEDBACK sides ────────────────────────────────────────────────

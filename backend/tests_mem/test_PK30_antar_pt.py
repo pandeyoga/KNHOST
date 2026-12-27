@@ -37,8 +37,6 @@ ROOT = Path(__file__).resolve().parents[2]
 PESAN_403 = ("Anda belum punya akses untuk mengubah harga atau PPN antar-PT di luar kontrak. Minta Admin menambahkan "
              "akses 'Transaksi Antar Badan Usaha'.")
 PESAN_ALASAN = "Alasan mengubah harga atau PPN wajib diisi (minimal 5 huruf)."
-PESAN_410 = ("Transfer antar-PT lewat jalur ini sudah ditutup. Buat Permintaan Internal dari keranjang, atau transaksi "
-             "di menu Antar-PT.")
 PESAN_409_LAMA = ("Transfer antar-PT ini dibuat lewat jalur lama yang sudah ditutup. Tolak transfer ini, lalu buat "
                   "Permintaan Internal atau transaksi Antar-PT.")
 
@@ -435,7 +433,7 @@ async def test_PK30_U7_jalur_lama_410(klien, kepala_admin, db, siap):
         "source_entity_id": KSC, "dest_entity_id": KANDA,
         "items": [{"product_id": P1, "quantity": 10, "unit": "meter"}], "notes": "uji PK-30"})
     assert r.status_code == 410, r.text
-    assert r.json()["detail"] == PESAN_410
+    assert "menu Antar-PT" in r.json()["detail"]
     assert await db.warehouse_transfers.count_documents({}) == n0
     roll = await db.inventory_rolls.find_one({"id": rid}, {"_id": 0})
     assert roll["status"] == "available" and not roll.get("reserved_ref")

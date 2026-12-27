@@ -99,9 +99,9 @@ def test_cut_sample_tag_unknown_and_reason_required(ctx):
         if pa.get("status") != "approved":
             requests.post(f"{BASE}/sales-orders/{oid}/approvals/{pa['id']}/decide",
                           json={"decision": "approve", "note": "uji"}, headers=mgr, timeout=15)
-    requests.post(f"{BASE}/sales-orders/{oid}/verify", json={"note": "uji"}, headers=ctx["admin"], timeout=15)
+    requests.post(f"{BASE}/sales-orders/{oid}/review-release", json={"note": "uji", "hold": True}, headers=ctx["admin"], timeout=15)
     requests.post(f"{BASE}/sales-orders/{oid}/approve", headers=mgr, timeout=15)
-    requests.post(f"{BASE}/sales-orders/{oid}/confirm", headers=ctx["admin"], timeout=30)
+    requests.post(f"{BASE}/sales-orders/{oid}/review-release", json={}, headers=ctx["admin"], timeout=30)
 
     task = db.wms_tasks.find_one({"order_id": oid, "task_subtype": "sample_cut"}, {"_id": 0})
     assert task, "sample_cut task belum dibuat"

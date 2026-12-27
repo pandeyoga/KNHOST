@@ -11,6 +11,7 @@ import sys
 import uuid
 import pytest
 import requests
+from koreksi_pesanan_uji import koreksi
 
 def _load_backend_url():
     v = os.environ.get("REACT_APP_BACKEND_URL")
@@ -125,7 +126,7 @@ class TestE01SalesOwnership:
         original = rows[0].get("sales_name")
         r2 = requests.patch(f"{API}/sales-orders/{oid}", headers=_hdr(tokens["sales"]),
                             json={"sales_name": "TEST_HACKED"})
-        # Either 200 (ignored) or 400/403. Verify persistence:
+        assert r2.status_code == 410, r2.text[:200]          # PP-02: ubah langsung ditutup; "Ubah pesanan" tidak mengenal nama sales
         r3 = requests.get(f"{API}/sales-orders/{oid}", headers=_hdr(tokens["sales"]))
         assert r3.status_code == 200
         assert r3.json().get("sales_name") == original, "sales role must not change sales_name"
@@ -135,11 +136,9 @@ class TestE01SalesOwnership:
 class TestE02AmendmentGuard:
     def test_sales_amendment_on_other_order_forbidden(self, tokens, e9_order):
         target_id = e9_order["id"]  # not Ayu's
-        r = requests.post(f"{API}/amendments/preview", headers=_hdr(tokens["sales"]),
-                          json={"doc_type": "sales_order", "doc_id": target_id, "changes": []})
+        r = koreksi(requests.post, API, aksi="change-preview", headers=_hdr(tokens["sales"]), json={"doc_type": "sales_order", "doc_id": target_id, "changes": []})
         assert r.status_code in (403, 404), f"expected 403/404 got {r.status_code}: {r.text[:200]}"
-        r2 = requests.post(f"{API}/amendments", headers=_hdr(tokens["sales"]),
-                           json={"doc_type": "sales_order", "doc_id": target_id, "changes": [], "reason": "TEST_"})
+        r2 = koreksi(requests.post, API, headers=_hdr(tokens["sales"]), json={"doc_type": "sales_order", "doc_id": target_id, "changes": [], "reason": "TEST_"})
         assert r2.status_code in (403, 404)
         r3 = requests.get(f"{API}/amendments/doc/sales_order/{target_id}", headers=_hdr(tokens["sales"]))
         assert r3.status_code in (403, 404)
@@ -149,16 +148,14 @@ class TestE02AmendmentGuard:
 class TestE03PriceGuards:
     def test_preview_price_zero_rejected(self, tokens, e9_order):
         oid = e9_order["id"]
-        r = requests.post(f"{API}/amendments/preview", headers=_hdr(tokens["admin"]),
-                          json={"doc_type": "sales_order", "doc_id": oid,
+        r = koreksi(requests.post, API, aksi="change-preview", headers=_hdr(tokens["admin"]), json={"doc_type": "sales_order", "doc_id": oid,
                                 "changes": [{"product_id": "prod_e9_demo_rantai",
                                              "field": "price", "to": 0}]})
         assert r.status_code == 400, f"expected 400 for price 0 got {r.status_code}: {r.text[:300]}"
 
     def test_preview_below_floor_requires_approval(self, tokens, e9_order, below_floor_price):
         oid = e9_order["id"]
-        r2 = requests.post(f"{API}/amendments/preview", headers=_hdr(tokens["admin"]),
-                           json={"doc_type": "sales_order", "doc_id": oid,
+        r2 = koreksi(requests.post, API, aksi="change-preview", headers=_hdr(tokens["admin"]), json={"doc_type": "sales_order", "doc_id": oid,
                                  "changes": [{"product_id": E9_PRODUCT,
                                               "field": "price", "to": below_floor_price}]})
         assert r2.status_code == 200, r2.text[:300]
@@ -171,12 +168,11 @@ class TestE04cDoubleApprove:
     def test_double_approve_rejected(self, tokens, e9_order, below_floor_price):
         # Create a fresh amendment that will require approval (below-floor price)
         oid = e9_order["id"]
-        r = requests.post(f"{API}/amendments", headers=_hdr(tokens["admin"]),
-                          json={"doc_type": "sales_order", "doc_id": oid,
+        r = koreksi(requests.post, API, headers=_hdr(tokens["admin"]), json={"doc_type": "sales_order", "doc_id": oid,
                                 "changes": [{"product_id": E9_PRODUCT,
                                              "field": "price", "to": below_floor_price}],
                                 "reason_code": "price_correction",
-                                "reason": "TEST_double_approve"})
+                                "note": "TEST_double_approve"})
         if r.status_code != 200:
             pytest.skip(f"could not create amendment: {r.status_code} {r.text[:200]}")
         amd = r.json()
@@ -296,9 +292,7 @@ class TestE17WmsInboundGrnMode:
     def test_inbound_in_grn_entity_conflict(self, tokens):
         r = requests.post(f"{API}/wms/tasks", headers=_hdr(tokens["warehouse"]),
                           json={"type": "inbound", "product_id": "prod_x", "qty": 1})
-        # Might be 400 (validation) if payload is thin, or 409 in grn-mode entity.
-        # Just ensure it doesn't 500.
-        assert r.status_code < 500, r.text[:200]
+        assert r.status_code == 410 and "Barang Masuk Manual" in r.text, r.text[:200]   # PP-02: tugas gudang tidak dibuat dari luar pintunya
 
 
 # ============================================================ E12 unit

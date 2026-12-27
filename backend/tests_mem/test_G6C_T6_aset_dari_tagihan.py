@@ -46,7 +46,7 @@ async def _tagihan_posting(klien, h, vid, lines):
     r = await klien.post("/api/expense-bills", headers=h, json=_isi(vid, lines))
     assert r.status_code == 200, r.text
     bid = r.json()["id"]
-    r = await klien.post(f"/api/expense-bills/{bid}/submit", headers=h)
+    r = await klien.post(f"/api/vendor-bills/{bid}/submit", headers=h)
     assert r.status_code == 200 and r.json()["status"] == "posted", r.text
     return bid
 
@@ -113,7 +113,7 @@ async def test_G6C_T6_U5_batal_tagihan_aset_sudah_disusutkan_409(klien, db, pt):
     r = await klien.post("/api/fixed-assets/run-depreciation", headers=pt["h"], json={"period": "2026-11",
                                                                                      "asset_id": a["id"]})
     assert r.json()["posted"] == 1, r.text
-    r = await klien.post(f"/api/expense-bills/{bid}/cancel", headers=pt["h"], json={"notes": "salah dealer mobil"})
+    r = await klien.post(f"/api/vendor-bills/{bid}/cancel", headers=pt["h"], json={"notes": "salah dealer mobil"})
     assert r.status_code == 409 and "disusutkan" in r.json()["detail"], r.text
     assert (await db.vendor_bills.find_one({"id": bid}))["status"] == "posted"
     assert await db.journal_entries.count_documents({"source_type": "vendor_bill_reversal", "source_id": bid}) == 0
@@ -143,7 +143,7 @@ async def test_G6C_T6_U7_batal_tagihan_aset_batal(klien, db, pt):
     bid = await _tagihan_posting(klien, pt["h"], pt["vid"], [ASET])
     aid = (await db.fin_fixed_assets.find_one({"acquisition_bill.bill_id": bid}, {"_id": 0}))["id"]
     sebelum = (await klien.get("/api/fixed-assets/summary", headers=pt["h"])).json()
-    r = await klien.post(f"/api/expense-bills/{bid}/cancel", headers=pt["h"], json={"notes": "dealer batal kirim"})
+    r = await klien.post(f"/api/vendor-bills/{bid}/cancel", headers=pt["h"], json={"notes": "dealer batal kirim"})
     assert r.status_code == 200 and r.json()["status"] == "cancelled", r.text
     a = await db.fin_fixed_assets.find_one({"id": aid}, {"_id": 0})
     assert a["status"] == "cancelled"

@@ -72,6 +72,12 @@ YARN_QTY = 200.0             # kg tersedia untuk POC
 PASS, FAIL = [], []
 
 
+def _atur(s, kelompok, isi):
+    """Simpan lewat Pusat Pengaturan (cara lama per modul ditutup PP-02)."""
+    return s.put(f"{API}/config/values", json={"items": [
+        {"key": f"{kelompok}.{k}", "value": v, "scope_type": "global", "scope_id": "", "reason": "uji POC"} for k, v in isi.items()]}, timeout=30)
+
+
 def ok(m):
     PASS.append(m)
     print(f"  \u2705 [PASS] {m}")
@@ -221,12 +227,10 @@ async def main():  # noqa: C901 — satu skrip POC lengkap (protokol repo)
            f"mode kontrak {pol['contract_mode']} · penyetuju {pol['claim_approval_roles']})")
     else:
         bad(f"Kebijakan makloon tidak lengkap: {r.status_code} {r.text[:200]}")
-    r = s.put(f"{API}/supplier-contracts/policy",
-              json={"variance_tolerance_pct": 3, "contract_mode": "warn", "auto_claim": True},
-              timeout=30)   # KP-T4 — penyetuju klaim kini di Aturan Persetujuan (jenis `makloon_claim`)
+    r = _atur(s, "makloon", {"variance_tolerance_pct": 3, "contract_mode": "warn", "auto_claim": True})   # KP-T4 — penyetuju klaim kini di Aturan Persetujuan (jenis `makloon_claim`)
     ok("Admin dapat mengubah kebijakan makloon tanpa deploy") if r.ok else \
         bad(f"Admin gagal ubah kebijakan: {r.status_code} {r.text[:200]}")
-    r = s_sales.put(f"{API}/supplier-contracts/policy", json={"variance_tolerance_pct": 50}, timeout=30)
+    r = _atur(s_sales, "makloon", {"variance_tolerance_pct": 50})
     ok("Sales DITOLAK mengubah kebijakan makloon (403)") if r.status_code == 403 else \
         bad(f"Sales seharusnya 403, dapat {r.status_code}")
 
@@ -684,7 +688,7 @@ async def main():  # noqa: C901 — satu skrip POC lengkap (protokol repo)
 
     # ══════════════════════════════════════════════════════════════════════
     head("TEST 14 — Mode kontrak: `block` menolak order tanpa kontrak · `warn` memberi peringatan")
-    s.put(f"{API}/supplier-contracts/policy", json={"contract_mode": "block"}, timeout=30)
+    _atur(s, "makloon", {"contract_mode": "block"})
     single = [{"process_type": "tenun", "makloon_id": MK_NOCT, "input_product_id": P_YARN,
                "output_product_id": P_GREY}]
     r = s.post(f"{API}/makloon-orders", json={**payload, "material_qty": 5,
@@ -692,7 +696,7 @@ async def main():  # noqa: C901 — satu skrip POC lengkap (protokol repo)
     ok("Mode `block`: order tanpa kontrak aktif DITOLAK 400 dengan pesan yang bisa ditindak") \
         if r.status_code == 400 and "kontrak" in r.text.lower() else \
         bad(f"Mode block seharusnya 400, dapat {r.status_code} {r.text[:200]}")
-    s.put(f"{API}/supplier-contracts/policy", json={"contract_mode": "warn"}, timeout=30)
+    _atur(s, "makloon", {"contract_mode": "warn"})
     r = s.post(f"{API}/makloon-orders", json={**payload, "material_qty": 5,
                                               "notes": f"{MARK} warn", "steps": single}, timeout=30)
     ow = r.json() if r.ok else {}

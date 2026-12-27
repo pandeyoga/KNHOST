@@ -111,14 +111,14 @@ async def test_arahan_tercetak_di_po_dan_spk_makloon(klien, db, kepala_admin, d)
     assert ARAHAN in _semua_teks(surat) and INTERNAL not in _semua_teks(surat) and "kirim bertahap" in surat["notes"]
 
 
-async def test_arahan_bisa_diubah_selagi_draf_dan_ikut_pesanan_ubah_motif(klien, db, kepala_admin, d):
+async def test_arahan_ikut_pesanan_ubah_motif(klien, db, kepala_admin, d):
     art = {"id": uid("dsg"), "code": f"G6A-{uid('x')[-4:]}", "title": "Kawung", "status": "approved", "version": 1, "approved_version": 1,
            "entity_id": KSC, "files": [], "created_at": "2026-01-01T00:00:00+00:00"}
     await db.design_gallery.insert_one(dict(art))
     od = await _pesan(klien, kepala_admin, d, {"source_type": "approved_artwork", "source_design_id": art["id"],
-                                               "request_types": ["printing"], "color_targets": []}, submit_for_approval=False)
-    r = await klien.patch(f"/api/special-orders/{od['id']}", headers=kepala_admin, json={"arahan": ARAHAN})
-    assert r.status_code == 200 and r.json()["arahan"] == ARAHAN, r.text
+                                               "request_types": ["printing"], "color_targets": []}, submit_for_approval=False, arahan=ARAHAN)
+    r = await klien.patch(f"/api/special-orders/{od['id']}", headers=kepala_admin, json={"arahan": "diganti lewat cara lama"})
+    assert r.status_code == 410, r.text   # PP-02: tidak ada tombolnya
     r = await klien.post(f"/api/special-orders/{od['id']}/redesign", headers=kepala_admin, json={
         "item_id": od["items"][0]["id"], "reason": "motif diperbesar"})
     assert r.status_code == 200 and r.json()["arahan"] == ARAHAN, r.text

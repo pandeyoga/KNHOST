@@ -111,12 +111,12 @@ def mk_so(rolls, who=ADM, ent=E, purchase_mode="roll", qty=None, extra=None, ite
 
 def to_confirmed(so_id, ent=E):
     s = so_doc(so_id)["status"]
-    api("POST", f"/sales-orders/{so_id}/verify", ent=ent, body={"note": "audit B2b"}, note="verifikasi admin")
+    api("POST", f"/sales-orders/{so_id}/review-release", ent=ent, body={"note": "audit B2b", "hold": True}, note="verifikasi admin")
     if s in ("reserved", "waiting_stock"):
         api("POST", f"/sales-orders/{so_id}/submit-for-approval", ent=ent, note="ajukan")
     if so_doc(so_id)["status"] == "waiting_approval":
         api("POST", f"/sales-orders/{so_id}/approve", ent=ent, note="setujui")
-    c, js = api("POST", f"/sales-orders/{so_id}/confirm", ent=ent, note="konfirmasi")
+    c, js = api("POST", f"/sales-orders/{so_id}/review-release", ent=ent, body={}, note="lepas ke gudang")
     print("   status SO:", so_doc(so_id)["status"])
     return c
 
@@ -282,10 +282,10 @@ def s_anom03():
     fr = free_rolls(PID, E, WH, n=2, min_len=10)
     _, _, so = mk_so([], purchase_mode="qty", qty=round(fr[0]["length_remaining"] + fr[1]["length_remaining"], 2) - 1)
     to_confirmed(so)
-    api("POST", f"/sales-orders/{so}/verify", ent=E, body={"note": ""})
-    ctx = api("GET", f"/sales-orders/{so}/override-context", ent=E)
+    api("POST", f"/sales-orders/{so}/review-release", ent=E, body={"note": "", "hold": True})
+    ctx = api("GET", f"/sales-orders/{so}/change-context", ent=E)
     q0 = so_doc(so)["items"][0]["quantity"]
-    step("override qty +20", so, lambda: api("POST", f"/sales-orders/{so}/override", ent=E, body={
+    step("ubah pesanan qty +20", so, lambda: api("POST", f"/sales-orders/{so}/changes", ent=E, body={
         "header": {"notes": "uji"}, "lines": [{"product_id": PID, "quantity": q0 + 20}], "add_items": [],
         "note": "uji override B2b naik"}))
     held = list(DB.inventory_rolls.find({"reserved_ref.id": so}, {"_id": 0, "id": 1, "status": 1, "length_remaining": 1}))

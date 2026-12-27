@@ -239,7 +239,6 @@ def test_admin_get_by_id_both_entities(tokens):
 # ── 10. Summary & blanket endpoints tidak 500 ───────────────────────────────
 SUMMARY_ENDPOINTS = [
     "/vendor-bills/payables/summary",
-    "/purchase-orders/payables/summary",
     "/cash-transactions/summary",
     "/purchase-orders/blanket",
 ]

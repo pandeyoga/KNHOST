@@ -76,7 +76,6 @@ UBAH = [
     ("DELETE", "/api/inventory/rolls/{i}/earmark", None, "inventory_rolls", "roll"),
     ("POST", "/api/special-orders/{i}/approve", {}, "special_orders", "od"),
     ("POST", "/api/special-orders/{i}/reject", {"reason": "uji pagar", "notes": "uji"}, "special_orders", "od"),
-    ("DELETE", "/api/special-orders/{i}", None, "special_orders", "od"),
 ]
 
 

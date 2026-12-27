@@ -18,6 +18,7 @@ import requests
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_f11_layar_return_screen_access as base  # noqa: E402
 from test_f11_layar_return_screen_access import hs, pool  # noqa: E402,F401 — fixture modul dipakai ulang
+import spk_retur_uji
 
 BASE, JKT = base.BASE, base.JKT
 PNG = (b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89"
@@ -60,11 +61,10 @@ def test_antrean_retur_terima_qc_di_meja_gudang_mengikuti_langkah(hs, pool, whad
     assert adm and _row(adm, rid)
     assert base._scan(hs["wh"], rid, "received", [roll["roll_no"]], JKT).status_code == 200
     assert _row(_queue(hs["wh"]), rid)["subtitle"] == "Barang sudah di gudang — menunggu QC"
-    assert requests.post(f"{BASE}/sales-returns/{rid}/inspect/start", headers=hs["qc"], json={}).status_code == 200
+    assert spk_retur_uji.mulai(requests, BASE, base.DB, rid, headers=hs["qc"]).status_code == 200
     row = _row(_queue(hs["wh"]), rid)
     assert row["subtitle"] == "Sedang diperiksa QC" and row["badge"] == "inspecting"
-    r = requests.post(f"{BASE}/sales-returns/{rid}/inspect/complete", headers=hs["qc"],
-                      json={"inspections": [{"index": 0, "grade": "A", "condition": "ok"}]})
+    r = spk_retur_uji.selesai(requests, BASE, base.DB, rid, headers=hs["qc"])
     assert r.status_code == 200, r.text
     assert _row(_queue(hs["wh"]), rid) is None                          # inspected → keluar dari antrean
 

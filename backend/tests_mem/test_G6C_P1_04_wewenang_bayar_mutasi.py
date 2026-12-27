@@ -95,10 +95,10 @@ async def test_G6C_P1_04_U1_ajukan_ulang_tanpa_izin_bayar_berhenti(klien, db, pt
     r = await klien.post(f"{BASE}/{lid}/catat", headers=pt["a"], json=_isi(pt["vid"]))
     assert r.status_code == 200 and r.json()["hasil"] == "diajukan", r.text
     bid = (await db.bank_statement_lines.find_one({"id": lid}))["dari_mutasi"]["doc_id"]
-    r = await klien.post(f"/api/expense-bills/{bid}/reject", headers=pt["c"], json={"notes": "nomor faktur kurang"})
+    r = await klien.post(f"/api/vendor-bills/{bid}/reject", headers=pt["c"], json={"notes": "nomor faktur kurang"})
     assert r.status_code == 200, r.text
     await _batas(pt["id"], 5_000_000)
-    r = await klien.post(f"/api/expense-bills/{bid}/submit", headers=pt["b"])
+    r = await klien.post(f"/api/vendor-bills/{bid}/submit", headers=pt["b"])
     assert r.status_code == 200 and r.json()["status"] == "posted", r.text
     await _menunggu_pembayar(db, klien, pt, lid, bid)
     # pengaju tanpa izin bayar tidak bisa menyelesaikannya dari baris

@@ -83,7 +83,7 @@ describe("Buku Besar › Jurnal", () => {
     const host = await mount(<AppNavProvider role={u.role} onNavigateTo={jest.fn()}>
       <GeneralLedger selectedEntity="ent_ksc" entities={[]} /></AppNavProvider>);
     expect(!!q(host, "gl-new-journal")).toBe(tampil);
-    expect(!!q(host, "gl-sync")).toBe(tampil);
+    expect(q(host, "gl-sync")).toBeNull();   // PP-02: jurnal yang gagal terbit diulang di Posting Gagal, bukan lewat tombol sinkron
     await act(async () => { q(host, "gl-journal-row-je_1").dispatchEvent(new MouseEvent("click", { bubbles: true })); });
     await flush();
     expect(q(document.body, "gl-journal-detail")).not.toBeNull();

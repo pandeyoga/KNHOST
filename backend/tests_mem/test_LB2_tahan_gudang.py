@@ -147,13 +147,18 @@ async def test_periksa_lepas_menunggu_bayar_tanpa_409(klien, db, siap):
     assert (await _so(db, so["id"]))["status"] == "approved"
 
 
-async def test_confirm_lama_409_pemandu(klien, db, siap):
+async def test_periksa_lepas_menunggu_bayar_dan_layanan_menolak(klien, db, siap):
+    """PP-02 — "Konfirmasi" cara lama (409) ditutup; "Periksa & lepas" menunggu bayar, dan layanannya sendiri tetap menolak."""
+    from services.so_lifecycle_service import confirm_core
     so = await _pesan(klien, db, siap)
-    r = await klien.post(f"/api/sales-orders/{so['id']}/verify", headers=siap["h"], json={"note": "uji LB-2"})
+    r = await klien.post(f"/api/sales-orders/{so['id']}/review-release", headers=siap["h"], json={"note": "uji LB-2", "hold": True})
     assert r.status_code == 200, r.text
     await _ajukan(klien, siap, so["id"])
-    r = await klien.post(f"/api/sales-orders/{so['id']}/confirm", headers=siap["h"])
-    assert (r.status_code, r.json().get("detail")) == (409, PESAN), r.text
+    r = await klien.post(f"/api/sales-orders/{so['id']}/review-release", headers=siap["h"], json={})
+    assert (r.status_code, r.json()["released"], r.json()["release_state"]["waiting"]) == (200, False, "bayar"), r.text
+    with pytest.raises(HTTPException) as galat:
+        await confirm_core(so["id"], {"id": "u", "name": "Uji", "role": "admin"})
+    assert (galat.value.status_code, galat.value.detail) == (409, PESAN)
     assert (await _so(db, so["id"]))["status"] == "approved"
     assert await _tugas_keluar(db, so["id"]) == 0
 

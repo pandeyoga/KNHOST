@@ -380,9 +380,9 @@ async def test_PMT3_U13_periode_tertutup_lalu_jurnal_gagal_diulang(klien, db, si
     assert gagal, "jurnal kas tidak dipaksa gagal"
     rid = r.json()["id"]
     assert r.json()["gl_status"] == "failed"
-    r = await klien.post(f"/api/ar-receipts/{rid}/repost", headers=siap["h"])
+    r = await klien.post(f"/api/finance/posting-failures/ar_receipt/{rid}/retry", headers=siap["h"])
     assert r.status_code == 200, r.text
-    assert r.json()["gl_status"] == "posted"
+    assert (await db.ar_receipts.find_one({"id": rid}))["gl_status"] == "posted"
     kas = await db.cash_transactions.find({"ref_type": "ar_receipt", "ref_id": rid}, {"_id": 0}).to_list(None)
     assert len(kas) == 1 and kas[0]["account_id"] == siap["A"]
     je = await db.journal_entries.count_documents({"source_type": "cash_transaction", "source_id": kas[0]["id"],

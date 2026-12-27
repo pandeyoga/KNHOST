@@ -413,10 +413,10 @@ class BankTester:
             r = self.session.post(f"{API}/cash-transactions/unknown_txn/reconcile", 
                                 json={"reconciled": True},
                                 headers=self.headers(self.admin_token), timeout=30)
-            if r.status_code != 404:
-                bad(f"POST /api/cash-transactions/unknown_txn/reconcile returned {r.status_code}, expected 404")
+            if r.status_code != 410:
+                bad(f"POST /api/cash-transactions/unknown_txn/reconcile returned {r.status_code}, expected 410")
                 return False
-            ok("POST /api/cash-transactions/unknown_txn/reconcile => 404")
+            ok("POST /api/cash-transactions/unknown_txn/reconcile => 410")
             
             return True
         except Exception as e:

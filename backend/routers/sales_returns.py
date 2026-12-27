@@ -11,7 +11,7 @@ from services import approval_policy_service as _aps   # KP-T4 — satu tabel ke
 from dependencies import require_permission, require_any_permission, audit, has_permission
 from core_utils import now_iso, new_id, strip_cost_fields, COST_SAFE_ROLES
 from entity_scope import cakupan_daftar, entity_ctx, pt_dokumen
-from schemas import (SalesReturnDecision, ReturnRollDecisionsIn,
+from schemas import (SalesReturnCreate, SalesReturnDecision, ReturnRollDecisionsIn,
                      SalesReturnSettle, QuarantineReleaseInput,
                      RollOwnershipTransferInput, SalesToPurchaseReturnInput)
 # FASE I.F — bentuk masukan tonggak waktu & kode keluhan hidup satu tempat bersama
@@ -170,6 +170,62 @@ async def get_credit_note(cn_id: str, request: Request) -> Dict[str, Any]:
 
 
 # ─── CREATE ──────────────────────────────────────────────────────────────────
+
+@router.post("/sales-returns")
+async def create_return(
+    request: Request,
+    payload: SalesReturnCreate,
+) -> Dict[str, Any]:
+    user = await require_permission(request, "sales_return", "create")
+
+    order = await db.sales_orders.find_one({"id": payload.order_id})
+    if not order:
+        raise HTTPException(status_code=404, detail=f"Pesanan {payload.order_id} tidak ditemukan")
+
+    allowed_statuses = {
+        "confirmed", "partially_picked", "picked",
+        "partially_shipped", "shipped", "done"
+    }
+    if order.get("status") not in allowed_statuses:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Return hanya bisa dibuat dari pesanan yang sudah dikonfirmasi. Status: {order.get('status')}"
+        )
+
+    entity_id = payload.entity_id or order.get("entity_id", "")
+    await owner_scope.pagari(order, "sales_orders", await entity_ctx(request))
+    if payload.submit_now:   # L08 LN-080-T03 — dokumen baru belum punya lampiran
+        try:
+            await evidence.assert_evidence({"entity_id": entity_id, "attachments": []}, "submit")
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=f"{e} Simpan sebagai draf dulu.")
+    from services.return_rolls_service import order_lock
+    try:
+      async with order_lock(payload.order_id):
+        doc = await return_service.create_return(
+            order_id=payload.order_id,
+            return_type=payload.return_type,
+            items=[item.dict() for item in payload.items],
+            notes=payload.notes,
+            entity_id=entity_id,
+            created_by=user.get("name", user.get("email", "")),
+            submit_now=payload.submit_now,
+            complaint_code=payload.complaint_code,
+            complaint_note=payload.complaint_note,
+            hangtag_missing=payload.hangtag_missing,
+            cut_by_customer=payload.cut_by_customer,
+            replacement_proof=payload.replacement_proof,
+        )
+    except ValueError as e:
+        # R1-06 — retur melebihi batas / jenis tak valid → 400 dgn pesan jelas (bukan 500).
+        raise HTTPException(status_code=400, detail=str(e))
+    # P14 — `created_by` berisi nama (tidak unik); id pembuat dipakai pagar kepemilikan retur.
+    await db.sales_returns.update_one({"id": doc["id"]}, {"$set": {"created_by_id": user.get("id", "")}})
+    doc["created_by_id"] = user.get("id", "")
+    await audit(user.get("name", ""), "sales_return_created", "sales_return", doc["id"],
+                {"number": doc["number"], "order_id": payload.order_id, "type": payload.return_type})
+    return doc
+
 
 @router.get("/sales-returns/returnable")
 async def returnable_items(request: Request, order_id: str = Query(...)) -> Dict[str, Any]:

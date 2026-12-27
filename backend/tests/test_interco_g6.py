@@ -182,13 +182,13 @@ def test_08_gl_entries_balanced_and_correct_accounts(client):
 
 def test_09_ship_receive_invoice_cycle(client):
     sid = STATE["seller_id"]
-    r = client.post(f"{BASE}/api/interco/transactions/{sid}/ship", json={"note": "kirim"})
+    # PP-02: kirim & terima mengikuti gudang — buat tugas gudang, gudang menyetujuinya
+    r = client.post(f"{BASE}/api/interco/transactions/{sid}/warehouse-task", json={"note": "kirim"})
     assert r.status_code == 200, r.text
-    assert r.json()["seller"]["status"] == "shipped"
-
-    r = client.post(f"{BASE}/api/interco/transactions/{sid}/receive", json={"note": "terima"})
+    r = client.post(f"{BASE}/api/transfers/{r.json()['id']}/approve", json={"approved_by": "Budi Santoso"})
     assert r.status_code == 200, r.text
-    assert r.json()["seller"]["status"] == "received"
+    r = client.get(f"{BASE}/api/interco/transactions/{sid}")
+    assert r.json()["seller"]["status"] == r.json()["buyer"]["status"] == "received"
 
     r = client.post(f"{BASE}/api/interco/transactions/{sid}/invoice", json={"note": "faktur"})
     assert r.status_code == 200, r.text

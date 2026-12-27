@@ -74,8 +74,6 @@ _PENGGANTI: Dict[str, Tuple[str, ...]] = {
         "POST /api/sales-orders/{order_id}/override-preview", "POST /api/amendments", "POST /api/amendments/preview",),
     "Pesanan khusus tidak diubah atau dihapus lewat cara ini. Barang yang batal dibatalkan di rincian pesanan khususnya.": (
         "PATCH /api/special-orders/{order_id}", "DELETE /api/special-orders/{order_id}",),
-    "Retur sekarang diajukan lewat formulir retur di menu Retur.": (
-        "POST /api/sales-returns", "POST /api/sales-returns-precheck",),
     "Mutu barang retur sekarang diperiksa di SPK Inspeksi, menu Kualitas.": (
         "POST /api/sales-returns/{return_id}/inspect/start", "POST /api/sales-returns/{return_id}/inspect/complete",),
     "Plafon dan blokir kredit sekarang diubah lewat pengajuan di bagian Kredit pelanggannya.": (

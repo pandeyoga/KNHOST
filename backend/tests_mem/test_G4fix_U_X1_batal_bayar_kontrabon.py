@@ -47,7 +47,7 @@ async def _kontrabon_lunas(klien, db, s):
             "vendor_id": s["vid"], "supplier_invoice_no": f"INV-X1-{s['n']}", "bill_date": tanggal_buku(),
             "lines": BARIS, "tax_mode": "non_ppn"})
         assert r.status_code == 200, r.text
-        r = await klien.post(f"/api/expense-bills/{r.json()['id']}/submit", headers=s["h"])
+        r = await klien.post(f"/api/vendor-bills/{r.json()['id']}/submit", headers=s["h"])
         assert r.status_code == 200 and r.json()["status"] == "posted", r.text
         ids.append(r.json()["id"])
     r = await klien.post("/api/contra-bons", headers=s["h"], json={

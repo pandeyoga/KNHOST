@@ -39,7 +39,7 @@ async def _tagihan(klien, pt, baris, tgl):
     r = await klien.post("/api/expense-bills", headers=pt["h"], json={
         "vendor_id": pt["vid"], "bill_date": tgl, "tax_mode": "non_ppn", "lines": [baris]})
     assert r.status_code == 200, r.text
-    r = await klien.post(f"/api/expense-bills/{r.json()['id']}/submit", headers=pt["h"])
+    r = await klien.post(f"/api/vendor-bills/{r.json()['id']}/submit", headers=pt["h"])
     assert r.status_code == 200 and r.json()["status"] == "posted", r.text
     return r.json()
 

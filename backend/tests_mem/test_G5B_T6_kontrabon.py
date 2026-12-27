@@ -87,7 +87,7 @@ async def test_G5B_T6_U2_kontrabon_biaya_memotong_1420_tanpa_jaminan(klien, kepa
         "lines": [{"description": "Jasa kebersihan bulanan", "expense_account_code": "6-4100", "amount": 700000}],
         "tax_mode": "ppn", "ppn_amount": 77000})
     bid = r.json()["id"]
-    assert (await klien.post(f"/api/expense-bills/{bid}/submit", headers=kepala_admin)).json()["status"] == "posted"
+    assert (await klien.post(f"/api/vendor-bills/{bid}/submit", headers=kepala_admin)).json()["status"] == "posted"
     r = await klien.post("/api/contra-bons", headers=kepala_admin, json={
         "supplier_id": siap["vid"], "entity_id": KSC, "bills": [{"bill_id": bid}]})
     cb = r.json()

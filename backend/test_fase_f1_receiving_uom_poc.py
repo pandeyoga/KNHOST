@@ -215,11 +215,17 @@ def inbound_task(s, po_id, product_id):
     return hits[0] if hits else None
 
 
+def _atur(s, kelompok, isi):
+    """Simpan lewat Pusat Pengaturan (cara lama per modul ditutup PP-02)."""
+    return s.put(f"{API}/config/values", json={"items": [
+        {"key": f"{kelompok}.{k}", "value": v, "scope_type": "global", "scope_id": "", "reason": "uji POC"} for k, v in isi.items()]}, timeout=30)
+
+
 def set_policy(s, **kw):
-    r = s.put(f"{API}/receiving/uom-settings", json=kw, timeout=30)
+    r = _atur(s, "receiving", kw)
     if r.status_code != 200:
         raise RuntimeError(f"set policy gagal {r.status_code}: {r.text[:200]}")
-    return r.json()
+    return s.get(f"{API}/receiving/uom-settings", timeout=30).json()
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -533,7 +539,7 @@ async def run():
         ok("Mode `optional`: satuan supplier tersedia tapi default tetap satuan KN")
     else:
         bad(f"Mode optional salah: default={o['default_uom']} opts={len(o['options'])}")
-    r = s.put(f"{API}/receiving/uom-settings", json={"supplier_uom_input_mode": "ngawur"}, timeout=30)
+    r = _atur(s, "receiving", {"supplier_uom_input_mode": "ngawur"})
     if r.status_code == 400:
         ok("Mode tak dikenal ditolak 400 (kebijakan tidak bisa dirusak)")
     else:
@@ -547,7 +553,7 @@ async def run():
         ok("Warehouse BOLEH melihat opsi satuan (dia yang menerima barang)")
     else:
         bad(f"Warehouse ditolak melihat opsi satuan: {r.status_code}")
-    r = wh.put(f"{API}/receiving/uom-settings", json={"supplier_uom_input_mode": "off"}, timeout=30)
+    r = _atur(wh, "receiving", {"supplier_uom_input_mode": "off"})
     if r.status_code == 403:
         ok("Warehouse DITOLAK 403 mengubah kebijakan penerimaan (hanya admin/manager)")
     else:

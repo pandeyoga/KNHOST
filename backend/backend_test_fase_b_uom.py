@@ -24,6 +24,12 @@ PASS, FAIL = [], []
 TEST_SUFFIX = datetime.now().strftime("%H%M%S")
 
 
+def _atur(s, kelompok, isi):
+    """Simpan lewat Pusat Pengaturan (cara lama per modul ditutup PP-02)."""
+    return s.put(f"{API}/config/values", json={"items": [
+        {"key": f"{kelompok}.{k}", "value": v, "scope_type": "global", "scope_id": "", "reason": "uji"} for k, v in isi.items()]}, timeout=30)
+
+
 def ok(m):
     PASS.append(m)
     print(f"  ✅ [PASS] {m}")
@@ -348,7 +354,7 @@ class UomTester:
             return False
     
     def test_settings(self):
-        """Test GET+PUT /api/uom-conversions/settings"""
+        """Test GET /api/uom-conversions/settings + simpan lewat Pusat Pengaturan"""
         info("Testing UOM Settings...")
         try:
             # Get current settings
@@ -361,32 +367,19 @@ class UomTester:
             ok(f"Settings retrieved (warn={current.get('warn_pct')}%, block={current.get('block_pct')}%)")
             
             # Test invalid settings (warn > block)
-            r = self.session.put(
-                f"{API}/uom-conversions/settings",
-                json={"warn_pct": "9", "block_pct": "3"},
-                timeout=30
-            )
+            r = _atur(self.session, "uom", {"warn_pct": 9, "block_pct": 3})
             if r.status_code == 400:
                 ok(f"Invalid settings rejected (warn > block)")
             else:
                 bad(f"Invalid settings not rejected: {r.status_code}")
             
-            # Test valid settings with decimal comma
-            r = self.session.put(
-                f"{API}/uom-conversions/settings",
-                json={
-                    "warn_pct": "1,5",
-                    "block_pct": "3",
-                    "allow_override": True,
-                    "precision": 2
-                },
-                timeout=30
-            )
+            # Test valid settings
+            r = _atur(self.session, "uom", { "warn_pct": 1.5, "block_pct": 3, "allow_override": True, "precision": 2 })
             if r.status_code == 200:
-                data = r.json()
+                data = self.session.get(f"{API}/uom-conversions/settings", timeout=30).json()
                 warn = float(data.get("warn_pct", 0))
                 if abs(warn - 1.5) < 0.01:
-                    ok(f"Settings updated with decimal comma (1,5 → {warn})")
+                    ok(f"Settings updated through Pusat Pengaturan ({warn})")
                 else:
                     bad(f"Settings warn_pct incorrect: {warn}")
             else:
@@ -394,16 +387,7 @@ class UomTester:
                 return False
             
             # Restore default settings
-            r = self.session.put(
-                f"{API}/uom-conversions/settings",
-                json={
-                    "warn_pct": "2",
-                    "block_pct": "5",
-                    "allow_override": True,
-                    "precision": 2
-                },
-                timeout=30
-            )
+            r = _atur(self.session, "uom", { "warn_pct": 2, "block_pct": 5, "allow_override": True, "precision": 2 })
             if r.status_code == 200:
                 ok(f"Settings restored to default")
             else:
@@ -599,11 +583,7 @@ class UomTester:
                 bad(f"{self.role} rule creation not forbidden: {r.status_code}")
             
             # Test 2: Cannot update settings
-            r = self.session.put(
-                f"{API}/uom-conversions/settings",
-                json={"warn_pct": "10"},
-                timeout=30
-            )
+            r = _atur(self.session, "uom", {"warn_pct": 10})
             if r.status_code == 403:
                 ok(f"{self.role} cannot update settings (403)")
             else:

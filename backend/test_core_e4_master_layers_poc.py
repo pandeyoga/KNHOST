@@ -314,9 +314,8 @@ def main() -> int:
             orders = admin.get(f"{BASE}/api/sales-orders", headers=h(b_id), timeout=30).json()
             order = next((o for o in orders if o.get("entity_id") == b_id), None)
             if order:
-                pv = admin.get(f"{BASE}/api/documents/preview/{order['id']}",
-                               params={"document_type": "surat_jalan"},
-                               headers=h(b_id), timeout=60)
+                pv = admin.post(f"{BASE}/api/document-templates/{t_ovr['id']}/preview",
+                                json={"source_id": order["id"]}, headers=h(b_id), timeout=60)
                 body = pv.text if pv.status_code == 200 else ""
                 ok(pv.status_code == 200 and kop in body,
                    f"cetak Surat Jalan {order.get('order_number', order['id'])} "

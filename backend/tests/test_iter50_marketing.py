@@ -327,17 +327,19 @@ def test_assets_keys(admin_h):
 
 
 def test_analytics_sep_2026(admin_h):
-    r = requests.get(f"{BASE}/api/marketing/analytics?month=2026-09", headers=admin_h, timeout=30)
+    """PP-02: angka kinerja dibaca dari dasbor pemasaran, satu sumber dengan layarnya."""
+    r = requests.get(f"{BASE}/api/marketing/dashboard?month=2026-09", headers=admin_h, timeout=30)
     assert r.status_code == 200, r.text
     j = r.json()
-    assert j["published"] >= 1
+    assert j["kpi"]["published"] >= 1
     ig = j["by_platform"].get("instagram") or {}
     assert ig.get("reach", 0) >= 3400
-    assert isinstance(j["engagement_rate_pct"], (int, float))
+    assert isinstance(j["kpi"]["engagement_rate_pct"], (int, float))
 
 
 def test_analytics_campaign_filter(admin_h, campaign_id):
     r = requests.get(f"{BASE}/api/marketing/analytics?campaign_id={campaign_id}", headers=admin_h, timeout=30)
+    assert r.status_code == 410 and "Marketing & Sosmed" in r.json()["detail"]
+    r = requests.get(f"{BASE}/api/marketing/posts?campaign_id={campaign_id}", headers=admin_h, timeout=30)
     assert r.status_code == 200
-    j = r.json()
-    assert j["posts_total"] >= 1
+    assert len(r.json() if isinstance(r.json(), list) else r.json()["items"]) >= 1

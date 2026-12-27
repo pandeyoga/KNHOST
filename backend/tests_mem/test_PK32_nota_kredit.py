@@ -43,7 +43,7 @@ from typing import Any, Dict, List, Tuple
 import pytest
 
 from core_utils import now_iso
-from pembantu import AKTOR_UJI, saldo_akun
+from pembantu import koreksi_pesanan, AKTOR_UJI, saldo_akun
 
 pytestmark = pytest.mark.anyio
 
@@ -149,7 +149,7 @@ async def kirim(db, dunia, so: dict, qty: float, *, penutup: bool) -> dict:
 
 async def koreksi(klien, h1, h2, so: dict, harga_baru: float, pid: str):
     """Amandemen harga lewat API, disetujui akun kedua. → (jawaban putusan, id amandemen)."""
-    r = await klien.post("/api/amendments", headers=h1, json={
+    r = await koreksi_pesanan(klien, headers=h1, json={
         "doc_type": "sales_order", "doc_id": so["id"], "reason_code": "price_correction", "note": "uji PK-32",
         "changes": [{"product_id": pid, "field": "price", "to": harga_baru}]})
     assert r.status_code == 200, r.text
@@ -309,7 +309,7 @@ async def test_PK32_U2_koreksi_melebihi_nilai_pesanan_ditolak(klien, kepala_admi
     sebelum = await db.credit_notes.count_documents({"order_id": so["id"]})
     # G6-B putaran 4 (keputusan: koreksi tidak berlaku untuk barang yang sudah diretur) — semua barangnya sudah diretur, jadi
     # ditolak sejak diajukan; dulu baru ditolak batas nota saat disetujui. Batas notanya sendiri tetap dijaga di bawah.
-    r = await klien.post("/api/amendments", headers=kepala_admin, json={
+    r = await koreksi_pesanan(klien, headers=kepala_admin, json={
         "doc_type": "sales_order", "doc_id": so["id"], "reason_code": "price_correction", "note": "uji PK-32",
         "changes": [{"product_id": dunia["pid"], "field": "price", "to": 7_500}]})
     assert r.status_code == 400 and "sudah diretur semua" in r.json()["detail"], r.text
@@ -342,7 +342,7 @@ async def test_PK32_U3_U4_dibayar_sebelum_kirim_lalu_kirim(klien, kepala_admin, 
         assert await jurnal(db, "amendment_credit_note", n["id"]) == []
         assert not await db.store_credit_ledger.find_one({"ref_type": "credit_note", "ref_id": n["id"]})
     else:
-        r = await klien.post("/api/amendments", headers=kepala_admin, json={
+        r = await koreksi_pesanan(klien, headers=kepala_admin, json={
             "doc_type": "sales_order", "doc_id": so["id"], "reason_code": "price_correction", "note": "uji PK-32",
             "changes": [{"product_id": dunia["pid"], "field": "price", "to": 8_000}]})
         assert r.status_code == 200 and (r.json()["status"], r.json()["method"]) == ("pending_approval", "re_derive"), r.text
