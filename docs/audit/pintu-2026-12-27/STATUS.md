@@ -29,7 +29,7 @@
 
 ## Gelombang B dan C: menjalankan lewat tiap pintu
 
-581 catatan. terbukti: 437, sama: 78, beda: 59, tidak_bisa: 4, terbantah: 3
+599 catatan. terbukti: 448, sama: 80, beda: 64, tidak_bisa: 4, terbantah: 3
 
 ## Gelombang D: jalur tidak lancar
 
