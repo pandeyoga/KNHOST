@@ -103,6 +103,17 @@
 - Periksa lembur dua kali sebelum menyetujui; tidak bisa dibatalkan.
 - Satu orang satu cara absen, HP atau sidik jari. Dipakai dua-duanya di pagi yang sama, sistem membacanya sebagai masuk dan pulang.
 
+## Tutup bulan Desember dan akhir tahun
+- **Susutkan semua aset sebelum** bulannya ditutup; sesudah itu tidak bisa lagi.
+- Selisih opname 31 Desember disetujui **paling lambat 31 Desember**; kalau disetujui Januari, bebannya masuk Januari.
+- Kas Desember yang salah dibetulkan **sebelum** ganti bulan. Kalau dianulir di Januari, saldo Desembernya berbeda dari neraca.
+- Daftar periksa tutup bulan tidak menyebut hal berikut, jadi cek sendiri: roll yang masih di truk, roll yang menunggu QC, titipan bank yang belum jelas, surat jalan yang belum difakturkan, dan selisih kas.
+- Penjualan antar-PT: selesaikan kirim dan terimanya di bulan yang sama.
+
+## Alat gerbang, label, dan tag
+- Gerbang **masuk** harus sudah terhubung ke gudangnya di Data gudang. Kalau belum, lampunya hijau tetapi rollnya **tidak masuk stok**. Cocokkan jumlah roll di stok sesudah truk pertama.
+- Sesudah memotong roll, cek panjang di label dengan yang di layar. Label yang sudah antre di printer mencetak panjang lama.
+
 ## Untuk yang menyetujui (Manajer, Finance, Admin)
 - Jangan menyetujui dari **lonceng**. Buka dokumennya, muat ulang layarnya, baca jumlah dan harganya, baru tekan Setujui. Isinya bisa sudah diubah sejak kabarnya dikirim.
 - Tagihan pemasok disetujui dari layar **Tagihan Pemasok**; hanya di sana ada peringatan bila harganya di atas PO.
