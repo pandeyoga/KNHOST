@@ -103,3 +103,14 @@ Kata pemilik: "greige bisa jadi kg dimana hasilnya adalah yard untuk finished go
 * **Keputusan pemilik:** satuan tiap tahap diambil dari master barangnya. Benang kg; greige kg atau yard; barang jadi yard. Konversinya antara berat dan panjang, jadi pertanyaan rumus di T-24 dianggap terjawab: lewat berat (gramasi x lebar, atau angka "yard per kg" barang), bukan nomor benang.
 * Diuji langsung ke mesin hitung (`makloon_calc_service.estimate_output`; barang jadi 160 g/m2 x 1,48 m; susut celup 5%, tenun 3%, angka contoh). Untuk 1.000 yard jadi: greige bersatuan kg butuh 227,9 kg; greige bersatuan yard (150 g/m2 x 1,6 m) butuh 1.038,6 yard; benangnya sama, 235,0 kg. Mesin sudah mengikuti satuan master.
 * **Celah:** greige bersatuan yard tanpa gramasi dan lebar tetap diberi angka, memakai 1 yard greige = 1 yard jadi dikurangi susut (1.052,6 yard pada contoh ini), hanya dengan peringatan; benangnya tidak bisa dihitung. Usul: gramasi dan lebar (atau yard per kg) wajib untuk greige bersatuan yard, diminta di tempat, tidak ditebak.
+
+## T-27. Tiga tab yang bukan pekerjaan membeli di Pesanan Pembelian
+Kata pemilik: "ketiga tab ini sepertinya tidak seharusnya ada di menu pembelian ini jadinya rancu". Yang ditandai: Kinerja Mitra Makloon, Klaim Selisih Makloon, Biaya Masuk. Foto: `t27_tab_pembelian.png`.
+* Sebab: menu ini mencampur tiga jenis hal: membuat pesanan (PO, Kontrak, Order Makloon), menyelesaikan masalah sesudah barang datang (klaim), dan melihat nilai mitra atau membebankan biaya. Biaya Masuk dulu ada di Hutang lalu dipindah ke sini (MN-T1) karena dianggap pembebanan biaya, bukan hutang. Kinerja dan Klaim hanya ditaruh di dekat Order Makloon.
+* **Usul tempat baru (belum disetujui):**
+  1. Klaim Selisih Makloon ke Retur, digabung dengan tab Klaim Pemasok menjadi "Klaim Pemasok & Mitra", dengan saringan jenis. Klaim retur ke mitra makloon memang sudah ada di tab itu. Admin Gudang harus tetap bisa membukanya (sekarang punya tab klaim makloon, tetapi tidak punya tab Klaim Pemasok).
+  2. Kinerja Mitra Makloon ke rincian mitranya, di Master Pembelian, Mitra Makloon; daftar mitra mendapat kolom nilai. Rekap semua mitra dibuka dari daftar itu. Finance dan MD yang sekarang melihat rekap ini tidak punya menu Master Pembelian, jadi jalannya harus disiapkan.
+  3. Biaya Masuk ke Keuangan, Hutang, sebagai jenis tagihan, sejalan dengan A12 yang sudah disetujui (bayarnya dipindah ke Hutang). Membuatnya tetap bisa dari rincian PO atau penerimaan lewat tombol. Hub Hutang sudah 6 tab (batas), jadi berupa jenis di dalam Tagihan, bukan tab baru.
+* Hasilnya Pesanan Pembelian tinggal tiga tab: PO, Kontrak Pembelian, Order Makloon.
+* Alamat lama, tautan (LinkCard, notifikasi, Pusat Persetujuan), izin peran, dan panduan harus ikut diarahkan.
+* Terlihat juga di foto: tab yang hanya dilewati kursor (Kontrak Pembelian) tampak seperti tab yang sedang dibuka; sama dengan T-17.
