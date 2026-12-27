@@ -350,7 +350,7 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   Layar kedua yang mengirim alamat yang sama juga ditahan. Pemeriksa: `verify_pintu_pekerjaan.py`. Utang: 252 pekerjaan berpintu ganda dengan aturan berbeda.
 - **INV-PINTU-02: tidak ada alamat simpan tanpa pemakai.** Pintu lama ditutup di perubahan yang melahirkan penggantinya (P2). Pemeriksa: `verify_pintu_alamat_yatim.py`. Utang: 117.
 - **INV-PINTU-03: uang dan stok yang bisa dicatat bisa dibatalkan.** Jenis kas baru wajib punya pembatal lewat `kas_void_klaim`; pekerjaan baru mengisi `batal`; alamat baru yang
-  menyentuh kas, jurnal, atau roll wajib menjawab cara batalnya. Pemeriksa: `verify_pintu_tanpa_batal.py`. Utang: 17 jenis kas, 41 pekerjaan, dan 117 alamat yang cara batalnya
+  menyentuh kas, jurnal, atau roll wajib menjawab cara batalnya. Pemeriksa: `verify_pintu_tanpa_batal.py`. Utang: 17 jenis kas, 41 pekerjaan, dan 87 alamat yang cara batalnya
   belum dinilai. Isi pembatalnya (semua yang ditulis kembali) dibuktikan uji maju lalu mundur di `tests_mem`.
 - **INV-PINTU-04: kolom penting hanya ditulis pintunya** (`kolom_penting.json`: panjang, grade, gudang, pemilik, harga pokok, kelahiran roll; status dan sisa tagihan pemasok; harga
   barang; tahap; dan lainnya, 26 kelompok). Titipan `roll_state.transition(extra_set=…)` dihitung sebagai tulisan pemanggilnya. Pemeriksa: `verify_pintu_penulis_kolom.py`. Utang: 109 fungsi.

@@ -9,8 +9,8 @@ TIGA PEMERIKSAAN:
      `kas_void_klaim` di layanan yang membuat X atau yang menyebut "X". Kas yang boleh dibatalkan langsung dari Transaksi Kas = "manual".
   P  pekerjaan: setiap baris buku daftar ber-`uang_stok` harus mengisi `batal`: {"lewat": pekerjaan} yang punya alamat hidup, atau
      {"tidak_perlu": alasan} yang disetujui pemilik. {"tidak_ada": …} = masalah lama yang harus turun.
-  T  alamat simpan BARU yang menyentuh kas, jurnal, atau roll dan pekerjaannya belum bertanda `uang_stok` = menahan, supaya pertanyaan "bagaimana
-     membatalkannya" selalu dijawab saat lahir.
+  T  alamat simpan yang baru menyentuh kas, jurnal, atau roll dan pekerjaannya belum bertanda `uang_stok` = menahan, supaya pertanyaan "bagaimana
+     membatalkannya" selalu dijawab saat lahir. Alamat yang pekerjaannya sendiri pembatalan tidak ditanya.
 
 TIDAK MENANGKAP: pembatalan yang ada tetapi tidak mengembalikan semuanya (mis. PPN masukan tertinggal, PG-516), dan pembatalan yang ada di server tetapi
 tidak punya tombol (PG-370; terlihat di verify_pintu_alamat_yatim). Keduanya butuh uji maju lalu mundur di basis data.
@@ -125,9 +125,9 @@ def dekat(srv: D.Server, k, n: int = 3) -> Set[Tuple[str, str]]:
 
 
 def tanpa_tanda(k: D.Keadaan) -> Dict[str, Masalah]:
-    h, ingat = {}, {}; srv = k.srv
+    h, ingat = {}, {}; srv = k.srv; mundur = {(p.get("batal") or {}).get("lewat") for p in k.kerja.values()}
     for q, r in k.simpan.items():
-        if any(k.kerja.get(i, {}).get("uang_stok") for i in k.rute.get(q, {}).get("pekerjaan", ())):
+        if any(k.kerja.get(i, {}).get("uang_stok") or i in mundur or i.partition(".")[2].startswith("batal") for i in k.rute.get(q, {}).get("pekerjaan", ())):
             continue
         kena = set()
         for t in dekat(srv, (r.modul, r.fungsi)):
@@ -177,6 +177,7 @@ def uji_diri() -> int:
         ("batalnya tidak punya alamat hidup", sorted(kerja_tanpa_batal(k(tanpa))), ["kerja|x.bayar", "kerja|y.bayar"]),
         ("alamat uang tanpa tanda", sorted(tanpa_tanda(k())), ["POST /api/jual"]),
         ("sesudah bertanda hijau", sorted(tanpa_tanda(k(kerja={**K, "w.lihat": {"nama": "W", "uang_stok": True}}))), []),
+        ("pembatalan tidak ditanya cara batalnya", [sorted(tanpa_tanda(D.Keadaan(k().srv, D.Layar({}), {"pekerjaan": {**K, "w.batal": {"nama": "Batal W"}}, "rute": {**R, "POST /api/jual": {"kelas": "pintu", "pekerjaan": [i]}}}))) for i in ("x.batal", "w.batal")], [[], []]),
         ("masalah lama tidak menahan", periksa(k(), dasar).baru, []),
         ("jenis kas baru tanpa pembatal menahan, pesannya menyebut pintunya", len(baru) == 1 and all(x in str(baru[0]) for x in ("sumbangan", "kas_void_klaim", "tombol di dokumen asalnya")), True)])
 
