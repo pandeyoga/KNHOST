@@ -1,0 +1,76 @@
+{"id": "A0241", "pekerjaan": "desain.buat", "kelas": "pintu", "ket": "Tombol Desain baru; kode dibuat otomatis dari kategori", "layar": ["rnd-designs"]}
+{"id": "A0242", "pekerjaan": "desain.cabut", "kelas": "pintu", "ket": "Lepas desain dari satu induk barang; semua variannya ikut dilepas", "layar": ["product-templates"]}
+{"id": "A0243", "pekerjaan": "desain.nonaktifkan", "kelas": "tanpa_pemakai", "ket": "Menghapus desain untuk selamanya. Dicari dengan tangan di frontend/src, middleware, dan alat pindai: hanya ada fungsi pembungkus di rndApi.js yang tidak pernah dipanggil (deleteDesign)", "layar": []}
+{"id": "A0244", "pekerjaan": "desain.ubah", "kelas": "pintu", "ket": "Ubah judul, kategori, tag, ulangan; juga peruntukan barang. Server masih menerima isian status", "layar": ["rnd-designs"], "juga": ["desain.setujui"]}
+{"id": "A0245", "pekerjaan": "desain.unggah", "kelas": "tanpa_pemakai", "ket": "Gambar arahan buatan AI. Tidak ada tombol di layar mana pun (dicari: ai-illustrate)", "layar": []}
+{"id": "A0246", "pekerjaan": "desain.setujui", "kelas": "tanpa_pemakai", "ket": "Rute lama, diteruskan ke pintu halaman desain. Dicari dengan tangan di frontend/src, middleware, dan alat pindai: hanya ada fungsi pembungkus di rndApi.js yang tidak pernah dipanggil (approveDesign)", "layar": []}
+{"id": "A0247", "pekerjaan": "desain.ubah", "kelas": "tanpa_pemakai", "ket": "Tag otomatis oleh AI; tidak ada tombolnya (dicari: autotag)", "layar": []}
+{"id": "A0248", "pekerjaan": "kepemilikan_desain.ajukan", "kelas": "pintu", "ket": "Ajukan klaim pelanggan; alamatnya dirakit di DesignOwnershipPanel.jsx:87", "layar": ["rnd-designs"]}
+{"id": "A0249", "pekerjaan": "kepemilikan_desain.putuskan", "kelas": "pintu", "ket": "Setujui atau tolak klaim; alamat dirakit di DesignOwnershipPanel.jsx:84", "layar": ["rnd-designs"], "juga": ["kepemilikan_desain.tetapkan"]}
+{"id": "A0250", "pekerjaan": "desain.unggah", "kelas": "tanpa_pemakai", "ket": "Unggah lama tanpa jenis berkas dan tanpa nama pengunggah. Dicari dengan tangan di frontend/src, middleware, dan alat pindai: hanya ada fungsi pembungkus di rndApi.js yang tidak pernah dipanggil (uploadDesignFile)", "layar": []}
+{"id": "A0251", "pekerjaan": "desain.unggah", "kelas": "langkah", "ket": "Hapus satu berkas desain", "layar": ["rnd-designs"]}
+{"id": "A0252", "pekerjaan": "desain.ubah", "kelas": "tanpa_pemakai", "ket": "Komentar pada gambar AI; tidak ada layarnya", "layar": []}
+{"id": "A0253", "pekerjaan": "desain.ubah", "kelas": "tanpa_pemakai", "ket": "Hapus komentar gambar AI; tidak ada layarnya", "layar": []}
+{"id": "A0254", "pekerjaan": "kepemilikan_desain.tetapkan", "kelas": "pintu", "ket": "Khususkan untuk satu pelanggan; alamat dirakit di DesignOwnershipPanel.jsx:88", "layar": ["rnd-designs"]}
+{"id": "A0255", "pekerjaan": "kepemilikan_desain.lepas", "kelas": "pintu", "ket": "Lepas untuk semua pelanggan; alamat dirakit di DesignOwnershipPanel.jsx:89", "layar": ["rnd-designs"]}
+{"id": "A0256", "pekerjaan": "desain.pasang", "kelas": "pintu", "ket": "Tautkan desain ke induk barang; dipanggil dari katalog dan dari halaman desain", "layar": ["product-templates", "rnd-designs"]}
+{"id": "A0257", "pekerjaan": "kinerja_desainer.hitung", "kelas": "tanpa_pemakai", "ket": "Hapus nilai bintang. Dicari dengan tangan di frontend/src, middleware, dan alat pindai: hanya ada fungsi pembungkus di rndApi.js yang tidak pernah dipanggil (unrateDesign)", "layar": []}
+{"id": "A0258", "pekerjaan": "kinerja_desainer.hitung", "kelas": "tanpa_pemakai", "ket": "Beri nilai bintang 1-5. Dicari dengan tangan di frontend/src, middleware, dan alat pindai: hanya ada fungsi pembungkus di rndApi.js yang tidak pernah dipanggil (rateDesign)", "layar": []}
+{"id": "A0259", "pekerjaan": "desain.tolak", "kelas": "tanpa_pemakai", "ket": "Rute lama minta revisi, diteruskan ke pintu halaman desain; tidak ada layarnya", "layar": []}
+{"id": "A0260", "pekerjaan": "desain.ajukan", "kelas": "tanpa_pemakai", "ket": "Rute lama ajukan, diteruskan ke pintu halaman desain; tidak ada layarnya", "layar": []}
+{"id": "A0261", "pekerjaan": "desain.perbaiki", "kelas": "tanpa_pemakai", "ket": "Naik versi cara lama, aturannya lebih longgar. Dicari dengan tangan di frontend/src, middleware, dan alat pindai: hanya ada fungsi pembungkus di rndApi.js yang tidak pernah dipanggil (bumpDesignVersion)", "layar": []}
+{"id": "A0262", "pekerjaan": "permintaan_desain.buat", "kelas": "pintu", "ket": "Form Minta desain baru, sama di komputer dan HP", "layar": ["design-requests", "hp:md/Desain"]}
+{"id": "A0263", "pekerjaan": "permintaan_desain.ubah", "kelas": "pintu", "ket": "Layar hanya memakainya untuk mengisi kategori yang masih kosong", "layar": ["design-requests", "md-desk"]}
+{"id": "A0264", "pekerjaan": "desain.setujui", "kelas": "pintu", "ket": "ACC di permintaan; ditolak server bila desainnya sudah ada di halaman desain", "layar": ["design-requests", "md-desk", "hp:md/Desain"]}
+{"id": "A0265", "pekerjaan": "permintaan_desain.tetapkan", "kelas": "pintu", "ket": "Tugaskan desainer dan tenggat", "layar": ["design-requests", "md-desk", "hp:md/Desain"]}
+{"id": "A0266", "pekerjaan": "permintaan_desain.batal", "kelas": "pintu", "ket": "Batalkan permintaan dengan alasan", "layar": ["design-requests", "md-desk", "hp:md/Desain"]}
+{"id": "A0267", "pekerjaan": "desain.buat", "kelas": "pintu", "ket": "Unggah hasil atau Buat tanpa berkas dari permintaan; desain dibuat dan ditautkan. Tidak dipakai di HP (daftar induk menyebut HP)", "layar": ["design-requests", "md-desk"], "juga": ["kepemilikan_desain.tetapkan"]}
+{"id": "A0268", "pekerjaan": "desain.ajukan", "kelas": "tanpa_pemakai", "ket": "Serah hasil cara lama: menunjuk desain di galeri. deliverDesignRequest dan galleryOptions tidak pernah dipanggil; HP hanya memanggil assign, reject, approve, submit, cancel", "layar": []}
+{"id": "A0269", "pekerjaan": "desain.ajukan", "kelas": "pintu", "ket": "Tautkan desain yang sudah ada; status permintaan mengikuti desainnya. Tidak dipakai di HP", "layar": ["design-requests", "md-desk"], "juga": ["desain.buat", "kepemilikan_desain.tetapkan"]}
+{"id": "A0270", "pekerjaan": "permintaan_desain.buat", "kelas": "langkah", "ket": "Unggah gambar contoh; ikut disalin ke desain yang tertaut", "layar": ["design-requests", "hp:md/Desain"]}
+{"id": "A0271", "pekerjaan": "permintaan_desain.ubah", "kelas": "langkah", "ket": "Hapus gambar contoh dari permintaan", "layar": ["design-requests"]}
+{"id": "A0272", "pekerjaan": "desain.tolak", "kelas": "pintu", "ket": "Minta revisi di permintaan; ditolak server bila desainnya sudah ada di halaman desain", "layar": ["design-requests", "md-desk", "hp:md/Desain"]}
+{"id": "A0273", "pekerjaan": "desain.buat", "kelas": "langkah", "ket": "Tandai dikerjakan. Tidak dipakai di HP", "layar": ["design-requests", "md-desk"]}
+{"id": "A0274", "pekerjaan": "permintaan_desain.ajukan", "kelas": "pintu", "ket": "Ajukan draf; form selalu langsung mengajukan, jadi hanya untuk draf lama", "layar": ["design-requests", "hp:md/Desain"]}
+{"id": "A0275", "pekerjaan": "desain.ubah", "kelas": "tanpa_pemakai", "ket": "Varian warna desain (tambah). Dicari dengan tangan di frontend/src, middleware, dan alat pindai: hanya ada fungsi pembungkus di rndApi.js yang tidak pernah dipanggil", "layar": []}
+{"id": "A0276", "pekerjaan": "desain.ubah", "kelas": "tanpa_pemakai", "ket": "Varian warna desain (hapus). Dicari dengan tangan di frontend/src, middleware, dan alat pindai: hanya ada fungsi pembungkus di rndApi.js yang tidak pernah dipanggil", "layar": []}
+{"id": "A0277", "pekerjaan": "desain.ubah", "kelas": "tanpa_pemakai", "ket": "Varian warna desain (ubah). Dicari dengan tangan di frontend/src, middleware, dan alat pindai: hanya ada fungsi pembungkus di rndApi.js yang tidak pernah dipanggil", "layar": []}
+{"id": "A0278", "pekerjaan": "desain.ubah", "kelas": "langkah", "ket": "Kirim pesan di tab Percakapan", "layar": ["rnd-designs"]}
+{"id": "A0279", "pekerjaan": "desain.unggah", "kelas": "pintu", "ket": "Unggah berkas menurut jenisnya: karya, contoh, mockup, warna, berkas asli, PNG cetak", "layar": ["rnd-designs", "design-requests", "md-desk"]}
+{"id": "A0280", "pekerjaan": "desain.aktifkan", "kelas": "pintu", "ket": "Aktifkan untuk produksi", "layar": ["rnd-designs"]}
+{"id": "A0281", "pekerjaan": "desain.setujui", "kelas": "pintu", "ket": "Setujui dan beri nilai 0-2; permintaan ikut disetujui, proofing pesanan khusus lahir", "layar": ["rnd-designs"]}
+{"id": "A0282", "pekerjaan": "desain.nonaktifkan", "kelas": "pintu", "ket": "Arsipkan dengan alasan", "layar": ["rnd-designs"]}
+{"id": "A0283", "pekerjaan": "desain.tahan", "kelas": "pintu", "ket": "Tahan desain yang sudah ACC", "layar": ["rnd-designs"]}
+{"id": "A0284", "pekerjaan": "desain.lepas", "kelas": "pintu", "ket": "Lepas penahanan", "layar": ["rnd-designs"]}
+{"id": "A0285", "pekerjaan": "desain.buka_lagi", "kelas": "pintu", "ket": "Buka kembali desain arsip menjadi draf", "layar": ["rnd-designs"]}
+{"id": "A0286", "pekerjaan": "desain.tolak", "kelas": "pintu", "ket": "Minta revisi di halaman desain; ronde baru dibuka otomatis", "layar": ["rnd-designs"], "juga": ["desain.perbaiki"]}
+{"id": "A0287", "pekerjaan": "desain.selesaikan", "kelas": "langkah", "ket": "Kembalikan berkas final yang kurang", "layar": ["rnd-designs"]}
+{"id": "A0288", "pekerjaan": "desain.setujui", "kelas": "langkah", "ket": "Tandai mulai menilai", "layar": ["rnd-designs"]}
+{"id": "A0289", "pekerjaan": "desain.ajukan", "kelas": "pintu", "ket": "Ajukan karya; dari halaman desain dan dari jendela permintaan", "layar": ["rnd-designs", "design-requests", "md-desk"]}
+{"id": "A0290", "pekerjaan": "desain.selesaikan", "kelas": "pintu", "ket": "Serahkan berkas final (mockup, berkas asli, PNG cetak)", "layar": ["rnd-designs"]}
+{"id": "A0291", "pekerjaan": "desain.perbaiki", "kelas": "pintu", "ket": "Buat versi baru dari desain aktif", "layar": ["rnd-designs"]}
+{"id": "A0292", "pekerjaan": "desain.ubah", "kelas": "langkah", "ket": "Centang kertas cetak per ronde; hanya catatan", "layar": ["rnd-designs"]}
+{"id": "A0293", "pekerjaan": "kategori_desain.buat", "kelas": "pintu", "ket": "Tambah kategori motif atau kategori desain", "layar": ["rnd-designs"]}
+{"id": "A0294", "pekerjaan": "kategori_desain.ubah", "kelas": "pintu", "ket": "Aktifkan atau matikan kategori", "layar": ["rnd-designs"]}
+{"id": "A0728", "pekerjaan": "akun_sosmed.buat", "kelas": "pintu", "ket": "Daftarkan akun sosial media", "layar": ["mkt-accounts"]}
+{"id": "A0729", "pekerjaan": "akun_sosmed.ubah", "kelas": "pintu", "ket": "Ubah atau matikan akun sosial media", "layar": ["mkt-accounts"]}
+{"id": "A0730", "pekerjaan": "kampanye.buat", "kelas": "pintu", "ket": "Kampanye baru dengan masa dan anggaran", "layar": ["mkt-campaigns"]}
+{"id": "A0731", "pekerjaan": "kampanye.ubah", "kelas": "pintu", "ket": "Ubah atau arsipkan kampanye", "layar": ["mkt-campaigns"]}
+{"id": "A0732", "pekerjaan": "biaya_kampanye.catat", "kelas": "pintu", "ket": "Catat biaya: kas langsung keluar dan dijurnal", "layar": ["mkt-campaigns"]}
+{"id": "A0733", "pekerjaan": "biaya_kampanye.batal", "kelas": "pintu", "ket": "Batalkan biaya: kas dan jurnal dibalik", "layar": ["mkt-campaigns"]}
+{"id": "A0734", "pekerjaan": "tagihan_biaya.buat", "kelas": "pintu", "ket": "Tagihan vendor kampanye tanpa PO, menunggu persetujuan", "layar": ["mkt-campaigns"], "juga": ["biaya_kampanye.catat"]}
+{"id": "A0735", "pekerjaan": "tagihan_biaya.setujui", "kelas": "pintu", "ket": "Setujui tagihan kampanye dari layar Kampanye", "layar": ["mkt-campaigns"]}
+{"id": "A0736", "pekerjaan": "tagihan_biaya.tolak", "kelas": "pintu", "ket": "Tolak tagihan kampanye dari layar Kampanye", "layar": ["mkt-campaigns"]}
+{"id": "A0737", "pekerjaan": "konten.buat", "kelas": "pintu", "ket": "Konten baru, juga sesudah memilih templat", "layar": ["mkt-calendar"]}
+{"id": "A0738", "pekerjaan": "konten.batal", "kelas": "pintu", "ket": "Hapus konten yang belum tayang, tanpa alasan", "layar": ["mkt-calendar"]}
+{"id": "A0739", "pekerjaan": "konten.ubah", "kelas": "pintu", "ket": "Ubah isi konten, termasuk jadwal dan penanggung jawab", "layar": ["mkt-calendar"], "juga": ["konten.jadwalkan"]}
+{"id": "A0740", "pekerjaan": "konten.ubah", "kelas": "langkah", "ket": "Unggah gambar atau video", "layar": ["mkt-calendar"]}
+{"id": "A0741", "pekerjaan": "konten.ubah", "kelas": "langkah", "ket": "Hapus gambar atau video", "layar": ["mkt-calendar"]}
+{"id": "A0742", "pekerjaan": "konten.buat", "kelas": "pintu", "ket": "Duplikat konten", "layar": ["mkt-calendar"]}
+{"id": "A0743", "pekerjaan": "konten.catat", "kelas": "pintu", "ket": "Catat angka performa sesudah tayang", "layar": ["mkt-calendar"]}
+{"id": "A0744", "pekerjaan": "konten.jadwalkan", "kelas": "pintu", "ket": "Geser konten ke hari lain di tampilan Minggu", "layar": ["mkt-calendar"]}
+{"id": "A0745", "pekerjaan": "konten.setujui", "kelas": "pintu", "ket": "Satu tombol alur: ajukan, setujui, kembalikan, jadwalkan, tandai tayang, batal", "layar": ["mkt-calendar"], "juga": ["konten.ajukan", "konten.ubah", "konten.jadwalkan", "konten.terbitkan", "konten.batal"]}
+{"id": "A0746", "pekerjaan": "templat_konten.buat", "kelas": "pintu", "ket": "Simpan konten sebagai templat", "layar": ["mkt-calendar"]}
+{"id": "A0747", "pekerjaan": "templat_konten.hapus", "kelas": "pintu", "ket": "Hapus templat", "layar": ["mkt-calendar"]}
+{"id": "A0748", "pekerjaan": "konten.buat", "kelas": "langkah", "ket": "Menghitung berapa kali templat dipakai", "layar": ["mkt-calendar"]}
+{"id": "J012", "pekerjaan": "konten.ingatkan", "kelas": "pintu", "ket": "Mengingatkan penanggung jawab konten terjadwal yang hampir atau sudah lewat jamnya", "layar": ["lonceng", "whatsapp"]}

@@ -21,11 +21,11 @@
 | P13 | Hutang, uang keluar, aset | 63/63 | 18/18 | 8/8 | 42 | 30 | 42 (14) | lengkap |
 | P14 | Kas dan bank | 93/93 | 26/26 | 14/14 | 60 | 30 | 36 (12) | lengkap |
 | P15 | Buku besar, pajak, tutup buku, antar-PT | 76/76 | 41/41 | 19/19 | 40 | 28 | 30 (7) | lengkap |
-| P16 | SDM, gaji, insentif | 92/92 | 0/25 | 26/26 | 41 | 30 | 46 (8) | 4 kekurangan |
+| P16 | SDM, gaji, insentif | 92/92 | 25/25 | 26/26 | 41 | 30 | 46 (8) | lengkap |
 | P17 | RFID, handheld, printer | 96/96 | 23/23 | 8/8 | 32 | 28 | 29 (2) | lengkap |
 | P18 | Pengaturan, akses, persetujuan, dokumen | 96/96 | 29/29 | 39/39 | 98 | 39 | 40 (5) | lengkap |
 | P19 | Meja kerja, Kotak Kerja, Tanya KN, laporan | 75/75 | 0/34 | 59/59 | 0 | 0 | 0 (0) | 51 kekurangan |
-| **Jumlah** | | **1393/1393** | **454/513** | **318/318** | **839** | **528** | **717 (141)** | |
+| **Jumlah** | | **1393/1393** | **479/513** | **318/318** | **839** | **528** | **717 (141)** | |
 
 ## Gelombang B dan C: menjalankan lewat tiap pintu
 
