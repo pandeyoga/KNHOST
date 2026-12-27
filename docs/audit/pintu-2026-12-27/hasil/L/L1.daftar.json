@@ -1,0 +1,3387 @@
+{
+"cara": "Penyebut lensa L1: semua cetakan, unduhan, pesan keluar, halaman publik, dan teks aturan berangka.\n\nCara jalan (dari akar repo): python docs/audit/pintu-2026-12-27/hasil/L/L1.daftar.py > docs/audit/pintu-2026-12-27/hasil/L/L1.daftar.json\nTujuh kelompok, enam pertama dibaca skrip dari kode:\n  R = jenis cetak di DOC_REGISTRY (backend/services/pdf_resolvers.py)\n  S = rute server yang membalas berkas/halaman (PDF, HTML, CSV, XLSX, ZPL), tanpa rute yang hanya mengembalikan lampiran unggahan\n  D = dataset Pusat Export\n  K = cetakan/unduhan yang dirakit di layar (printHTML, openPrint, window.print, buildCsv/exportConfig, .txt)\n  P = pesan keluar ke orang luar atau WhatsApp/email/push, dan naskah yang disalin\n  T = teks berisi angka aturan (hari, %, jam, kg, yard, \"minimal/maksimal N\") di backend dan layar yang BUKAN pesan \"alasan minimal N huruf\"\n  H = halaman publik (ditulis tangan sesudah membaca App.js dan main router)",
+"jumlah": 562,
+"per_jenis": {
+"cetak_registri": 37,
+"rute_berkas": 55,
+"dataset_ekspor": 97,
+"cetak_unduh_layar": 137,
+"pesan_keluar": 32,
+"teks_aturan": 201,
+"halaman_publik": 3
+},
+"items": [
+{
+"id": "R-sales_order",
+"jenis": "cetak_registri",
+"nama": "Pesanan Penjualan",
+"asal": "backend/services/pdf_resolvers.py:2378"
+},
+{
+"id": "R-quotation",
+"jenis": "cetak_registri",
+"nama": "Penawaran",
+"asal": "backend/services/pdf_resolvers.py:2379"
+},
+{
+"id": "R-purchase_order",
+"jenis": "cetak_registri",
+"nama": "Pesanan Pembelian",
+"asal": "backend/services/pdf_resolvers.py:2380"
+},
+{
+"id": "R-vendor_bill",
+"jenis": "cetak_registri",
+"nama": "Tagihan Supplier",
+"asal": "backend/services/pdf_resolvers.py:2381"
+},
+{
+"id": "R-contra_bon",
+"jenis": "cetak_registri",
+"nama": "Tanda Terima Kontrabon",
+"asal": "backend/services/pdf_resolvers.py:2382"
+},
+{
+"id": "R-ar_receipt",
+"jenis": "cetak_registri",
+"nama": "Kwitansi Penerimaan",
+"asal": "backend/services/pdf_resolvers.py:2383"
+},
+{
+"id": "R-sales_return",
+"jenis": "cetak_registri",
+"nama": "Nota Retur Jual",
+"asal": "backend/services/pdf_resolvers.py:2384"
+},
+{
+"id": "R-purchase_return",
+"jenis": "cetak_registri",
+"nama": "Nota Retur Beli",
+"asal": "backend/services/pdf_resolvers.py:2385"
+},
+{
+"id": "R-interco_return",
+"jenis": "cetak_registri",
+"nama": "Nota Retur / Kredit Antar-PT",
+"asal": "backend/services/pdf_resolvers.py:2386"
+},
+{
+"id": "R-makloon_spk",
+"jenis": "cetak_registri",
+"nama": "SPK Makloon",
+"asal": "backend/services/pdf_resolvers.py:2387"
+},
+{
+"id": "R-makloon_sj",
+"jenis": "cetak_registri",
+"nama": "Surat Jalan Kirim Bahan Makloon",
+"asal": "backend/services/pdf_resolvers.py:2388"
+},
+{
+"id": "R-special_order",
+"jenis": "cetak_registri",
+"nama": "Pesanan Khusus",
+"asal": "backend/services/pdf_resolvers.py:2389"
+},
+{
+"id": "R-transfer",
+"jenis": "cetak_registri",
+"nama": "Surat Jalan Transfer",
+"asal": "backend/services/pdf_resolvers.py:2391"
+},
+{
+"id": "R-cycle_count",
+"jenis": "cetak_registri",
+"nama": "Stock Opname",
+"asal": "backend/services/pdf_resolvers.py:2395"
+},
+{
+"id": "R-picking_list",
+"jenis": "cetak_registri",
+"nama": "Surat Pengambilan Barang",
+"asal": "backend/services/pdf_resolvers.py:2398"
+},
+{
+"id": "R-delivery_note",
+"jenis": "cetak_registri",
+"nama": "Rekap Pengiriman",
+"asal": "backend/services/pdf_resolvers.py:2404"
+},
+{
+"id": "R-shipment",
+"jenis": "cetak_registri",
+"nama": "Surat Jalan",
+"asal": "backend/services/pdf_resolvers.py:2409"
+},
+{
+"id": "R-manual_issue",
+"jenis": "cetak_registri",
+"nama": "Surat Jalan Barang Keluar Manual",
+"asal": "backend/services/pdf_resolvers.py:2420"
+},
+{
+"id": "R-delivery_manifest",
+"jenis": "cetak_registri",
+"nama": "Manifest Kendaraan",
+"asal": "backend/services/pdf_resolvers.py:2428"
+},
+{
+"id": "R-trip_recap",
+"jenis": "cetak_registri",
+"nama": "Surat Rekap Perjalanan",
+"asal": "backend/services/pdf_resolvers.py:2432"
+},
+{
+"id": "R-put_away",
+"jenis": "cetak_registri",
+"nama": "Daftar Put-Away",
+"asal": "backend/services/pdf_resolvers.py:2434"
+},
+{
+"id": "R-md_sample_work_order",
+"jenis": "cetak_registri",
+"nama": "Surat Perintah Kerja Sampel R&D",
+"asal": "backend/services/pdf_resolvers.py:2435"
+},
+{
+"id": "R-po_receipt",
+"jenis": "cetak_registri",
+"nama": "Bukti Terima per PO",
+"asal": "backend/services/pdf_resolvers.py:2437"
+},
+{
+"id": "R-goods_receipt",
+"jenis": "cetak_registri",
+"nama": "Bukti Kedatangan Barang (GRN)",
+"asal": "backend/services/pdf_resolvers.py:2438"
+},
+{
+"id": "R-purchase_requisition",
+"jenis": "cetak_registri",
+"nama": "Permintaan Pembelian",
+"asal": "backend/services/pdf_resolvers.py:2439"
+},
+{
+"id": "R-invoice",
+"jenis": "cetak_registri",
+"nama": "Faktur Komersial",
+"asal": "backend/services/pdf_resolvers.py:2440"
+},
+{
+"id": "R-tax_invoice",
+"jenis": "cetak_registri",
+"nama": "Faktur Pajak",
+"asal": "backend/services/pdf_resolvers.py:2444"
+},
+{
+"id": "R-rfq",
+"jenis": "cetak_registri",
+"nama": "Permintaan Penawaran (RFQ)",
+"asal": "backend/services/pdf_resolvers.py:2445"
+},
+{
+"id": "R-landed_cost",
+"jenis": "cetak_registri",
+"nama": "Voucher Biaya Masuk",
+"asal": "backend/services/pdf_resolvers.py:2446"
+},
+{
+"id": "R-credit_note",
+"jenis": "cetak_registri",
+"nama": "Nota Kredit / Debit Penjualan",
+"asal": "backend/services/pdf_resolvers.py:2452"
+},
+{
+"id": "R-penalty",
+"jenis": "cetak_registri",
+"nama": "Nota Denda Keterlambatan",
+"asal": "backend/services/pdf_resolvers.py:2456"
+},
+{
+"id": "R-journal_entry",
+"jenis": "cetak_registri",
+"nama": "Voucher Jurnal",
+"asal": "backend/services/pdf_resolvers.py:2460"
+},
+{
+"id": "R-fund_transfer",
+"jenis": "cetak_registri",
+"nama": "Bukti Pindah Dana",
+"asal": "backend/services/pdf_resolvers.py:2462"
+},
+{
+"id": "R-cash_voucher_out",
+"jenis": "cetak_registri",
+"nama": "Bukti Kas Keluar (BKK)",
+"asal": "backend/services/pdf_resolvers.py:2466"
+},
+{
+"id": "R-cash_voucher_in",
+"jenis": "cetak_registri",
+"nama": "Bukti Kas Masuk (BKM)",
+"asal": "backend/services/pdf_resolvers.py:2468"
+},
+{
+"id": "R-payment_plan",
+"jenis": "cetak_registri",
+"nama": "Rencana Pembayaran",
+"asal": "backend/services/pdf_resolvers.py:2470"
+},
+{
+"id": "R-inspection_spk",
+"jenis": "cetak_registri",
+"nama": "SPK Inspeksi & QC",
+"asal": "backend/services/pdf_resolvers.py:2474"
+},
+{
+"id": "S-admin:435",
+"jenis": "rute_berkas",
+"nama": "GET /api/master-data/export-products",
+"asal": "backend/routers/admin.py:435"
+},
+{
+"id": "S-admin:452",
+"jenis": "rute_berkas",
+"nama": "GET /api/master-data/export-yarn",
+"asal": "backend/routers/admin.py:452"
+},
+{
+"id": "S-admin:476",
+"jenis": "rute_berkas",
+"nama": "GET /api/master-data/export-customers",
+"asal": "backend/routers/admin.py:476"
+},
+{
+"id": "S-admin:504",
+"jenis": "rute_berkas",
+"nama": "GET /api/master-data/export-warehouses",
+"asal": "backend/routers/admin.py:504"
+},
+{
+"id": "S-ai_analytics:297",
+"jenis": "rute_berkas",
+"nama": "GET /api/ai/results/{result_id}/export.xlsx",
+"asal": "backend/routers/ai_analytics.py:297"
+},
+{
+"id": "S-ai_analytics:307",
+"jenis": "rute_berkas",
+"nama": "GET /api/ai/export.xlsx",
+"asal": "backend/routers/ai_analytics.py:307"
+},
+{
+"id": "S-ai_finance_packs:105",
+"jenis": "rute_berkas",
+"nama": "GET /api/ai/finance/closing-pack/{pack_id}/export.xlsx",
+"asal": "backend/routers/ai_finance_packs.py:105"
+},
+{
+"id": "S-client_dataset:13",
+"jenis": "rute_berkas",
+"nama": "GET /api/client-dataset/template",
+"asal": "backend/routers/client_dataset.py:13"
+},
+{
+"id": "S-color_library:55",
+"jenis": "rute_berkas",
+"nama": "GET /api/color-library/customer-colors/{customer_id}/card",
+"asal": "backend/routers/color_library.py:55"
+},
+{
+"id": "S-credit_desk:109",
+"jenis": "rute_berkas",
+"nama": "GET /api/customers/{customer_id}/statement.pdf",
+"asal": "backend/routers/credit_desk.py:109"
+},
+{
+"id": "S-credit_desk:156",
+"jenis": "rute_berkas",
+"nama": "GET /api/customers/{customer_id}/statement/combined.pdf",
+"asal": "backend/routers/credit_desk.py:156"
+},
+{
+"id": "S-customer_prices:179",
+"jenis": "rute_berkas",
+"nama": "GET /api/customer-prices/export",
+"asal": "backend/routers/customer_prices.py:179"
+},
+{
+"id": "S-dasbor_penjualan:118",
+"jenis": "rute_berkas",
+"nama": "GET /api/penjualan/unduh",
+"asal": "backend/routers/dasbor_penjualan.py:118"
+},
+{
+"id": "S-documents:145",
+"jenis": "rute_berkas",
+"nama": "GET /api/documents/trace/{doc_type}/{doc_id}/print",
+"asal": "backend/routers/documents.py:145"
+},
+{
+"id": "S-documents:364",
+"jenis": "rute_berkas",
+"nama": "GET /api/documents/{doc_id}/print",
+"asal": "backend/routers/documents.py:364"
+},
+{
+"id": "S-documents:376",
+"jenis": "rute_berkas",
+"nama": "POST /api/document-templates/{template_id}/preview",
+"asal": "backend/routers/documents.py:376"
+},
+{
+"id": "S-documents:411",
+"jenis": "rute_berkas",
+"nama": "GET /api/documents/preview/{order_id}",
+"asal": "backend/routers/documents.py:411"
+},
+{
+"id": "S-ekatalog:143",
+"jenis": "rute_berkas",
+"nama": "GET /api/ekatalog/{katalog_id}/pdf",
+"asal": "backend/routers/ekatalog.py:143"
+},
+{
+"id": "S-ekatalog_publik:41",
+"jenis": "rute_berkas",
+"nama": "GET /api/katalog/{token}",
+"asal": "backend/routers/ekatalog_publik.py:41"
+},
+{
+"id": "S-export_center:192",
+"jenis": "rute_berkas",
+"nama": "POST /api/export-center/quick",
+"asal": "backend/routers/export_center.py:192"
+},
+{
+"id": "S-export_center:245",
+"jenis": "rute_berkas",
+"nama": "POST /api/export-center/tabel",
+"asal": "backend/routers/export_center.py:245"
+},
+{
+"id": "S-export_center:302",
+"jenis": "rute_berkas",
+"nama": "GET /api/export-center/jobs/{job_id}/download",
+"asal": "backend/routers/export_center.py:302"
+},
+{
+"id": "S-finance_analytics:61",
+"jenis": "rute_berkas",
+"nama": "GET /api/finance/profitability/export.xlsx",
+"asal": "backend/routers/finance_analytics.py:61"
+},
+{
+"id": "S-financial_statements:105",
+"jenis": "rute_berkas",
+"nama": "GET /api/finance/equity-changes",
+"asal": "backend/routers/financial_statements.py:105"
+},
+{
+"id": "S-financial_statements:134",
+"jenis": "rute_berkas",
+"nama": "GET /api/finance/income-statement/export.csv",
+"asal": "backend/routers/financial_statements.py:134"
+},
+{
+"id": "S-financial_statements:164",
+"jenis": "rute_berkas",
+"nama": "GET /api/finance/balance-sheet/export.csv",
+"asal": "backend/routers/financial_statements.py:164"
+},
+{
+"id": "S-financial_statements:234",
+"jenis": "rute_berkas",
+"nama": "GET /api/finance/cash-flow/export.csv",
+"asal": "backend/routers/financial_statements.py:234"
+},
+{
+"id": "S-financial_statements:274",
+"jenis": "rute_berkas",
+"nama": "GET /api/finance/equity-changes/export.csv",
+"asal": "backend/routers/financial_statements.py:274"
+},
+{
+"id": "S-hr_payroll:317",
+"jenis": "rute_berkas",
+"nama": "GET /api/hr/payroll/runs/{run_id}/transfer-list/export",
+"asal": "backend/routers/hr_payroll.py:317"
+},
+{
+"id": "S-hr_payroll:576",
+"jenis": "rute_berkas",
+"nama": "GET /api/hr/payslips/{slip_id}/pdf",
+"asal": "backend/routers/hr_payroll.py:576"
+},
+{
+"id": "S-inbound_receiving_extra:231",
+"jenis": "rute_berkas",
+"nama": "GET /api/inbound/po/{po_id}/receiving-goods-document",
+"asal": "backend/routers/inbound_receiving_extra.py:231"
+},
+{
+"id": "S-incentive:316",
+"jenis": "rute_berkas",
+"nama": "GET /api/incentive/achievement/export",
+"asal": "backend/routers/incentive.py:316"
+},
+{
+"id": "S-incentive:539",
+"jenis": "rute_berkas",
+"nama": "GET /api/incentive/sheets/{sheet_id}/export",
+"asal": "backend/routers/incentive.py:539"
+},
+{
+"id": "S-incentive_rates:160",
+"jenis": "rute_berkas",
+"nama": "GET /api/incentive-rates/export",
+"asal": "backend/routers/incentive_rates.py:160"
+},
+{
+"id": "S-inspections:192",
+"jenis": "rute_berkas",
+"nama": "GET /api/inspections/export",
+"asal": "backend/routers/inspections.py:192"
+},
+{
+"id": "S-inspections:583",
+"jenis": "rute_berkas",
+"nama": "GET /api/inspections/{ins_id}/pdf",
+"asal": "backend/routers/inspections.py:583"
+},
+{
+"id": "S-label_printer:21",
+"jenis": "rute_berkas",
+"nama": "POST /api/labels/generate",
+"asal": "backend/routers/label_printer.py:21"
+},
+{
+"id": "S-label_printer:82",
+"jenis": "rute_berkas",
+"nama": "POST /api/labels/preview",
+"asal": "backend/routers/label_printer.py:82"
+},
+{
+"id": "S-logistics:221",
+"jenis": "rute_berkas",
+"nama": "POST /api/logistics/trip/picking-list/cetak",
+"asal": "backend/routers/logistics.py:221"
+},
+{
+"id": "S-manual_receipt_import:31",
+"jenis": "rute_berkas",
+"nama": "GET /api/inventory/manual-receipts/import/template",
+"asal": "backend/routers/manual_receipt_import.py:31"
+},
+{
+"id": "S-marketing:416",
+"jenis": "rute_berkas",
+"nama": "GET /api/marketing/calendar.pdf",
+"asal": "backend/routers/marketing.py:416"
+},
+{
+"id": "S-master_governance:49",
+"jenis": "rute_berkas",
+"nama": "GET /api/master-governance/cleanup/sheet",
+"asal": "backend/routers/master_governance.py:49"
+},
+{
+"id": "S-movement_report:26",
+"jenis": "rute_berkas",
+"nama": "GET /api/inventory/movement-report/summary",
+"asal": "backend/routers/movement_report.py:26"
+},
+{
+"id": "S-outbound_picking_extra:43",
+"jenis": "rute_berkas",
+"nama": "GET /api/shipments/{shipment_id}/surat-jalan",
+"asal": "backend/routers/outbound_picking_extra.py:43"
+},
+{
+"id": "S-outbound_picking_extra:59",
+"jenis": "rute_berkas",
+"nama": "GET /api/outbound/so/{order_id}/surat-jalan",
+"asal": "backend/routers/outbound_picking_extra.py:59"
+},
+{
+"id": "S-pdf:140",
+"jenis": "rute_berkas",
+"nama": "GET /api/pdf/render/{doc_type}/{source_id}",
+"asal": "backend/routers/pdf.py:140"
+},
+{
+"id": "S-pdf:391",
+"jenis": "rute_berkas",
+"nama": "POST /api/pdf/preview",
+"asal": "backend/routers/pdf.py:391"
+},
+{
+"id": "S-pricelist:62",
+"jenis": "rute_berkas",
+"nama": "GET /api/pricelist/export",
+"asal": "backend/routers/pricelist.py:62"
+},
+{
+"id": "S-rfid:710",
+"jenis": "rute_berkas",
+"nama": "GET /api/rfid/print-jobs/{job_id}/zpl",
+"asal": "backend/routers/rfid.py:710"
+},
+{
+"id": "S-rnd:983",
+"jenis": "rute_berkas",
+"nama": "GET /api/rnd/reports/designer-kpi/export",
+"asal": "backend/routers/rnd.py:983"
+},
+{
+"id": "S-rnd:1012",
+"jenis": "rute_berkas",
+"nama": "GET /api/rnd/reports/designer-kpi/report",
+"asal": "backend/routers/rnd.py:1012"
+},
+{
+"id": "S-supplier_card_lists:150",
+"jenis": "rute_berkas",
+"nama": "GET /api/suppliers/{supplier_id}/statement.pdf",
+"asal": "backend/routers/supplier_card_lists.py:150"
+},
+{
+"id": "S-supplier_contracts:257",
+"jenis": "rute_berkas",
+"nama": "GET /api/makloon-claims/recap.xlsx",
+"asal": "backend/routers/supplier_contracts.py:257"
+},
+{
+"id": "S-supplier_items:101",
+"jenis": "rute_berkas",
+"nama": "GET /api/supplier-items/import-template",
+"asal": "backend/routers/supplier_items.py:101"
+},
+{
+"id": "S-tax_invoices:131",
+"jenis": "rute_berkas",
+"nama": "GET /api/tax-invoices/{fkt_id}/document",
+"asal": "backend/routers/tax_invoices.py:131"
+},
+{
+"id": "D-sales_orders",
+"jenis": "dataset_ekspor",
+"nama": "Pesanan Penjualan (SO)",
+"asal": "backend/services/export_registry.py:96"
+},
+{
+"id": "D-sales_order_items",
+"jenis": "dataset_ekspor",
+"nama": "Baris Pesanan Penjualan",
+"asal": "backend/services/export_registry.py:114"
+},
+{
+"id": "D-customers",
+"jenis": "dataset_ekspor",
+"nama": "Pelanggan",
+"asal": "backend/services/export_registry.py:132"
+},
+{
+"id": "D-sales_returns",
+"jenis": "dataset_ekspor",
+"nama": "Retur Penjualan",
+"asal": "backend/services/export_registry.py:139"
+},
+{
+"id": "D-special_orders",
+"jenis": "dataset_ekspor",
+"nama": "Pesanan Khusus",
+"asal": "backend/services/export_registry.py:147"
+},
+{
+"id": "D-shipments",
+"jenis": "dataset_ekspor",
+"nama": "Pengiriman (Surat Jalan)",
+"asal": "backend/services/export_registry.py:162"
+},
+{
+"id": "D-inventory_rolls",
+"jenis": "dataset_ekspor",
+"nama": "Roll Stok",
+"asal": "backend/services/export_registry.py:171"
+},
+{
+"id": "D-inventory_movements",
+"jenis": "dataset_ekspor",
+"nama": "Mutasi Stok",
+"asal": "backend/services/export_registry.py:191"
+},
+{
+"id": "D-inventory_lots",
+"jenis": "dataset_ekspor",
+"nama": "LOT Persediaan",
+"asal": "backend/services/export_registry.py:228"
+},
+{
+"id": "D-warehouse_transfers",
+"jenis": "dataset_ekspor",
+"nama": "Transfer Gudang",
+"asal": "backend/services/export_registry.py:243"
+},
+{
+"id": "D-products",
+"jenis": "dataset_ekspor",
+"nama": "Produk & Varian",
+"asal": "backend/services/export_registry.py:260"
+},
+{
+"id": "D-suppliers",
+"jenis": "dataset_ekspor",
+"nama": "Pemasok",
+"asal": "backend/services/export_registry.py:269"
+},
+{
+"id": "D-expense_vendors",
+"jenis": "dataset_ekspor",
+"nama": "Pemasok non-produk",
+"asal": "backend/services/export_registry.py:279"
+},
+{
+"id": "D-purchase_orders",
+"jenis": "dataset_ekspor",
+"nama": "Pesanan Pembelian (PO)",
+"asal": "backend/services/export_registry.py:302"
+},
+{
+"id": "D-vendor_bills",
+"jenis": "dataset_ekspor",
+"nama": "Tagihan Pemasok",
+"asal": "backend/services/export_registry.py:316"
+},
+{
+"id": "D-ar_receipts",
+"jenis": "dataset_ekspor",
+"nama": "Uang Masuk (Kwitansi AR)",
+"asal": "backend/services/export_registry.py:342"
+},
+{
+"id": "D-cash_transactions",
+"jenis": "dataset_ekspor",
+"nama": "Transaksi Kas & Bank",
+"asal": "backend/services/export_registry.py:354"
+},
+{
+"id": "D-fund_transfers",
+"jenis": "dataset_ekspor",
+"nama": "Pindah Dana",
+"asal": "backend/services/export_registry.py:363"
+},
+{
+"id": "D-cash_out_requests",
+"jenis": "dataset_ekspor",
+"nama": "Pengajuan Kas Keluar",
+"asal": "backend/services/export_registry.py:377"
+},
+{
+"id": "D-cash_counts",
+"jenis": "dataset_ekspor",
+"nama": "Opname Kas",
+"asal": "backend/services/export_registry.py:391"
+},
+{
+"id": "D-journal_entries",
+"jenis": "dataset_ekspor",
+"nama": "Jurnal Umum",
+"asal": "backend/services/export_registry.py:406"
+},
+{
+"id": "D-makloon_orders",
+"jenis": "dataset_ekspor",
+"nama": "Order Makloon",
+"asal": "backend/services/export_registry.py:414"
+},
+{
+"id": "D-design_requests",
+"jenis": "dataset_ekspor",
+"nama": "Permintaan Desain",
+"asal": "backend/services/export_registry.py:427"
+},
+{
+"id": "D-hr_employees",
+"jenis": "dataset_ekspor",
+"nama": "Karyawan",
+"asal": "backend/services/export_registry.py:435"
+},
+{
+"id": "D-sales_finance",
+"jenis": "dataset_ekspor",
+"nama": "Analitik Penjualan → Kas per SO",
+"asal": "backend/services/export_registry_more.py:75"
+},
+{
+"id": "D-cash_allocations",
+"jenis": "dataset_ekspor",
+"nama": "Kas Diterima per Alokasi SO",
+"asal": "backend/services/export_registry_more.py:79"
+},
+{
+"id": "D-sales_report",
+"jenis": "dataset_ekspor",
+"nama": "Rapor Sales (atribusi split)",
+"asal": "backend/services/export_registry_more.py:90"
+},
+{
+"id": "D-designer_report",
+"jenis": "dataset_ekspor",
+"nama": "Rapor Designer (per versi)",
+"asal": "backend/services/export_registry_more.py:107"
+},
+{
+"id": "D-interco_transactions",
+"jenis": "dataset_ekspor",
+"nama": "Transaksi Antar-PT (per sisi)",
+"asal": "backend/services/export_registry_more.py:125"
+},
+{
+"id": "D-interco_settlements",
+"jenis": "dataset_ekspor",
+"nama": "Pembayaran Antar-PT",
+"asal": "backend/services/export_registry_more.py:131"
+},
+{
+"id": "D-interco_accounts",
+"jenis": "dataset_ekspor",
+"nama": "Saldo Antar-PT per Pasangan",
+"asal": "backend/services/export_registry_more.py:134"
+},
+{
+"id": "D-business_entities",
+"jenis": "dataset_ekspor",
+"nama": "Badan Usaha",
+"asal": "backend/services/export_registry_more.py:137"
+},
+{
+"id": "D-color_library",
+"jenis": "dataset_ekspor",
+"nama": "Pustaka Warna",
+"asal": "backend/services/export_registry_more.py:139"
+},
+{
+"id": "D-product_templates",
+"jenis": "dataset_ekspor",
+"nama": "Template Produk (Artikel)",
+"asal": "backend/services/export_registry_more.py:141"
+},
+{
+"id": "D-entity_prices",
+"jenis": "dataset_ekspor",
+"nama": "Harga Jual per Badan Usaha",
+"asal": "backend/services/export_registry_more.py:144"
+},
+{
+"id": "D-credit_overrides",
+"jenis": "dataset_ekspor",
+"nama": "Izin Kredit",
+"asal": "backend/services/export_registry_more.py:147"
+},
+{
+"id": "D-sales_targets",
+"jenis": "dataset_ekspor",
+"nama": "Target Sales",
+"asal": "backend/services/export_registry_more.py:152"
+},
+{
+"id": "D-tax_invoices",
+"jenis": "dataset_ekspor",
+"nama": "Faktur Pajak Keluaran",
+"asal": "backend/services/export_registry_more.py:156"
+},
+{
+"id": "D-tax_invoice_returns",
+"jenis": "dataset_ekspor",
+"nama": "Retur Faktur Pajak Keluaran",
+"asal": "backend/services/export_registry_more.py:162"
+},
+{
+"id": "D-tax_invoices_in",
+"jenis": "dataset_ekspor",
+"nama": "Faktur Pajak Masukan",
+"asal": "backend/services/export_registry_more.py:166"
+},
+{
+"id": "D-credit_notes",
+"jenis": "dataset_ekspor",
+"nama": "Nota Kredit",
+"asal": "backend/services/export_registry_more.py:169"
+},
+{
+"id": "D-contra_bons",
+"jenis": "dataset_ekspor",
+"nama": "Kontrabon",
+"asal": "backend/services/export_registry_more.py:172"
+},
+{
+"id": "D-landed_cost_vouchers",
+"jenis": "dataset_ekspor",
+"nama": "Landed Cost",
+"asal": "backend/services/export_registry_more.py:174"
+},
+{
+"id": "D-bank_accounts",
+"jenis": "dataset_ekspor",
+"nama": "Rekening Kas & Bank",
+"asal": "backend/services/export_registry_more.py:176"
+},
+{
+"id": "D-gl_accounts",
+"jenis": "dataset_ekspor",
+"nama": "Bagan Akun (COA)",
+"asal": "backend/services/export_registry_more.py:179"
+},
+{
+"id": "D-payment_variance_decisions",
+"jenis": "dataset_ekspor",
+"nama": "Keputusan Selisih Bayar",
+"asal": "backend/services/export_registry_more.py:182"
+},
+{
+"id": "D-doc_amendments",
+"jenis": "dataset_ekspor",
+"nama": "Amandemen Dokumen",
+"asal": "backend/services/export_registry_more.py:188"
+},
+{
+"id": "D-purchase_requisitions",
+"jenis": "dataset_ekspor",
+"nama": "Permintaan Pembelian (PR)",
+"asal": "backend/services/export_registry_more.py:192"
+},
+{
+"id": "D-rfqs",
+"jenis": "dataset_ekspor",
+"nama": "RFQ / Penawaran",
+"asal": "backend/services/export_registry_more.py:195"
+},
+{
+"id": "D-purchase_returns",
+"jenis": "dataset_ekspor",
+"nama": "Retur Pembelian",
+"asal": "backend/services/export_registry_more.py:196"
+},
+{
+"id": "D-supplier_contracts",
+"jenis": "dataset_ekspor",
+"nama": "Kontrak Mitra & Pemasok",
+"asal": "backend/services/export_registry_more.py:201"
+},
+{
+"id": "D-supplier_items",
+"jenis": "dataset_ekspor",
+"nama": "Barang Pemasok",
+"asal": "backend/services/export_registry_more.py:204"
+},
+{
+"id": "D-makloons",
+"jenis": "dataset_ekspor",
+"nama": "Mitra Makloon",
+"asal": "backend/services/export_registry_more.py:207"
+},
+{
+"id": "D-material_reservations",
+"jenis": "dataset_ekspor",
+"nama": "Komitmen Bahan Makloon",
+"asal": "backend/services/export_registry_more.py:210"
+},
+{
+"id": "D-goods_receipts",
+"jenis": "dataset_ekspor",
+"nama": "Kedatangan Barang (GRN)",
+"asal": "backend/services/export_registry_more.py:215"
+},
+{
+"id": "D-wms_tasks",
+"jenis": "dataset_ekspor",
+"nama": "Tugas Gudang",
+"asal": "backend/services/export_registry_more.py:223"
+},
+{
+"id": "D-inventory_balances",
+"jenis": "dataset_ekspor",
+"nama": "Saldo Stok per Gudang",
+"asal": "backend/services/export_registry_more.py:235"
+},
+{
+"id": "D-warehouses",
+"jenis": "dataset_ekspor",
+"nama": "Gudang",
+"asal": "backend/services/export_registry_more.py:242"
+},
+{
+"id": "D-warehouse_sites",
+"jenis": "dataset_ekspor",
+"nama": "Lokasi Gudang",
+"asal": "backend/services/export_registry_more.py:245"
+},
+{
+"id": "D-cycle_count_sessions",
+"jenis": "dataset_ekspor",
+"nama": "Sesi Stock Opname",
+"asal": "backend/services/export_registry_more.py:246"
+},
+{
+"id": "D-inspections",
+"jenis": "dataset_ekspor",
+"nama": "Inspeksi & QC",
+"asal": "backend/services/export_registry_more.py:250"
+},
+{
+"id": "D-rfid_tags",
+"jenis": "dataset_ekspor",
+"nama": "Tag RFID",
+"asal": "backend/services/export_registry_more.py:257"
+},
+{
+"id": "D-rfid_reads",
+"jenis": "dataset_ekspor",
+"nama": "Pembacaan RFID",
+"asal": "backend/services/export_registry_more.py:264"
+},
+{
+"id": "D-mfg_work_orders",
+"jenis": "dataset_ekspor",
+"nama": "Work Order Produksi",
+"asal": "backend/services/export_registry_more.py:270"
+},
+{
+"id": "D-md_specs",
+"jenis": "dataset_ekspor",
+"nama": "Spesifikasi Produk R&D",
+"asal": "backend/services/export_registry_more.py:272"
+},
+{
+"id": "D-md_samples",
+"jenis": "dataset_ekspor",
+"nama": "Permintaan Sample R&D",
+"asal": "backend/services/export_registry_more.py:273"
+},
+{
+"id": "D-design_gallery",
+"jenis": "dataset_ekspor",
+"nama": "Galeri Desain",
+"asal": "backend/services/export_registry_more.py:274"
+},
+{
+"id": "D-hr_attendance",
+"jenis": "dataset_ekspor",
+"nama": "Presensi",
+"asal": "backend/services/export_registry_more.py:277"
+},
+{
+"id": "D-hr_leave_requests",
+"jenis": "dataset_ekspor",
+"nama": "Cuti",
+"asal": "backend/services/export_registry_more.py:280"
+},
+{
+"id": "D-hr_leave_balances",
+"jenis": "dataset_ekspor",
+"nama": "Saldo Cuti",
+"asal": "backend/services/export_registry_more.py:283"
+},
+{
+"id": "D-hr_overtime",
+"jenis": "dataset_ekspor",
+"nama": "Lembur",
+"asal": "backend/services/export_registry_more.py:286"
+},
+{
+"id": "D-hr_kpi",
+"jenis": "dataset_ekspor",
+"nama": "KPI Karyawan",
+"asal": "backend/services/export_registry_more.py:289"
+},
+{
+"id": "D-hr_visits",
+"jenis": "dataset_ekspor",
+"nama": "Kunjungan Sales",
+"asal": "backend/services/export_registry_more.py:292"
+},
+{
+"id": "D-hr_org_units",
+"jenis": "dataset_ekspor",
+"nama": "Struktur Organisasi",
+"asal": "backend/services/export_registry_more.py:301"
+},
+{
+"id": "D-hr_payroll_runs",
+"jenis": "dataset_ekspor",
+"nama": "Proses Penggajian",
+"asal": "backend/services/export_registry_more.py:303"
+},
+{
+"id": "D-hr_payslips",
+"jenis": "dataset_ekspor",
+"nama": "Slip Gaji",
+"asal": "backend/services/export_registry_more.py:305"
+},
+{
+"id": "D-design_sales",
+"jenis": "dataset_ekspor",
+"nama": "Penjualan per Desain",
+"asal": "backend/services/export_registry_more.py:366"
+},
+{
+"id": "D-return_grade_impairments",
+"jenis": "dataset_ekspor",
+"nama": "Kerugian Turun Grade Retur",
+"asal": "backend/services/export_registry_more.py:375"
+},
+{
+"id": "D-interco_returns",
+"jenis": "dataset_ekspor",
+"nama": "Retur Antar-PT (per sisi)",
+"asal": "backend/services/export_registry_more.py:380"
+},
+{
+"id": "D-roll_cost_history",
+"jenis": "dataset_ekspor",
+"nama": "Riwayat Nilai Roll",
+"asal": "backend/services/export_registry_more.py:386"
+},
+{
+"id": "D-store_credit_ledger",
+"jenis": "dataset_ekspor",
+"nama": "Mutasi Kredit Toko Pelanggan",
+"asal": "backend/services/export_registry_more.py:393"
+},
+{
+"id": "D-mdq_cuts",
+"jenis": "dataset_ekspor",
+"nama": "Potongan MD Quality",
+"asal": "backend/services/export_registry_more.py:396"
+},
+{
+"id": "D-price_approvals",
+"jenis": "dataset_ekspor",
+"nama": "Persetujuan Harga",
+"asal": "backend/services/export_registry_more.py:398"
+},
+{
+"id": "D-logistics_deliveries",
+"jenis": "dataset_ekspor",
+"nama": "Pengiriman Logistik",
+"asal": "backend/services/export_registry_more.py:401"
+},
+{
+"id": "D-po_variance_tasks",
+"jenis": "dataset_ekspor",
+"nama": "Tugas Selisih Penerimaan PO",
+"asal": "backend/services/export_registry_more.py:408"
+},
+{
+"id": "D-journal_proposals",
+"jenis": "dataset_ekspor",
+"nama": "Usulan Jurnal Manual",
+"asal": "backend/services/export_registry_more.py:422"
+},
+{
+"id": "D-ekatalog",
+"jenis": "dataset_ekspor",
+"nama": "E-katalog Pelanggan",
+"asal": "backend/services/export_registry_more.py:432"
+},
+{
+"id": "D-visit_plans",
+"jenis": "dataset_ekspor",
+"nama": "Rencana Kunjungan Sales",
+"asal": "backend/services/export_registry_more.py:443"
+},
+{
+"id": "D-sales_visits",
+"jenis": "dataset_ekspor",
+"nama": "Riwayat Kunjungan Sales",
+"asal": "backend/services/export_registry_more.py:448"
+},
+{
+"id": "D-crm_leads",
+"jenis": "dataset_ekspor",
+"nama": "Prospek",
+"asal": "backend/services/export_registry_more.py:456"
+},
+{
+"id": "D-putaway_orders",
+"jenis": "dataset_ekspor",
+"nama": "Perintah Simpan ke Rak (PA)",
+"asal": "backend/services/export_registry_wms.py:23"
+},
+{
+"id": "D-repair_orders",
+"jenis": "dataset_ekspor",
+"nama": "Perbaikan Roll (celup/finishing ulang)",
+"asal": "backend/services/export_registry_wms.py:33"
+},
+{
+"id": "D-rfid_print_jobs",
+"jenis": "dataset_ekspor",
+"nama": "Job Cetak Label RFID/QR",
+"asal": "backend/services/export_registry_wms.py:38"
+},
+{
+"id": "D-rfid_incidents",
+"jenis": "dataset_ekspor",
+"nama": "Insiden RFID (alarm gerbang)",
+"asal": "backend/services/export_registry_wms.py:44"
+},
+{
+"id": "D-rfid_devices",
+"jenis": "dataset_ekspor",
+"nama": "Perangkat RFID (reader/gate/printer)",
+"asal": "backend/services/export_registry_wms.py:52"
+},
+{
+"id": "D-rfid_passages",
+"jenis": "dataset_ekspor",
+"nama": "Lintasan Gerbang RFID",
+"asal": "backend/services/export_registry_wms.py:57"
+},
+{
+"id": "D-rfid_cycle_counts",
+"jenis": "dataset_ekspor",
+"nama": "Opname RFID (hasil)",
+"asal": "backend/services/export_registry_wms.py:64"
+},
+{
+"id": "K-components/LabelPrinterModal.jsx:71",
+"jenis": "cetak_unduh_layar",
+"nama": "link.download = `label_${product.sku}_${format}_${Date.now()}.txt`;",
+"asal": "frontend/src/components/LabelPrinterModal.jsx:71"
+},
+{
+"id": "K-features/admin/AdminAuditList.jsx:120",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: KOLOM_UNDUH, rows: list.items, fetchAll: list.fetchAll, filename:",
+"asal": "frontend/src/features/admin/AdminAuditList.jsx:120"
+},
+{
+"id": "K-features/admin/AdminView.jsx:416",
+"jenis": "cetak_unduh_layar",
+"nama": "exportSpec={{ tabel: true }} exportConfig={{ columns: MASTER_PRODUCT_CSV, rows: prodList.i",
+"asal": "frontend/src/features/admin/AdminView.jsx:416"
+},
+{
+"id": "K-features/admin/AdminView.jsx:421",
+"jenis": "cetak_unduh_layar",
+"nama": "exportSpec={{ tabel: true }} exportConfig={{ columns: MASTER_CUSTOMER_CSV, rows: custList.",
+"asal": "frontend/src/features/admin/AdminView.jsx:421"
+},
+{
+"id": "K-features/admin/CategoryManager.jsx:205",
+"jenis": "cetak_unduh_layar",
+"nama": "<PaginationBar {...daftar.pager} label=\"kategori\" testId=\"category-pager\" exportConfig={{ ",
+"asal": "frontend/src/features/admin/CategoryManager.jsx:205"
+},
+{
+"id": "K-features/admin/PurchaseOrderManagement.jsx:346",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: KOLOM_UNDUH_PO, rows: pos, fetchAll: paged.fetchAll, filename: \"p",
+"asal": "frontend/src/features/admin/PurchaseOrderManagement.jsx:346"
+},
+{
+"id": "K-features/admin/uom/UomConversionView.jsx:201",
+"jenis": "cetak_unduh_layar",
+"nama": "<PaginationBar {...daftar.pager} label=\"aturan\" testId=\"uom-rules-pager\" exportConfig={{ f",
+"asal": "frontend/src/features/admin/uom/UomConversionView.jsx:201"
+},
+{
+"id": "K-features/approvals/ApprovalInbox.jsx:224",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: INBOX_CSV_COLUMNS, rows: d.pageRows, fetchAll: async () => filter",
+"asal": "frontend/src/features/approvals/ApprovalInbox.jsx:224"
+},
+{
+"id": "K-features/approvals/ApprovalQueuePanel.jsx:115",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: CSV, rows: d.pageRows, fetchAll: async () => d.shown, filename: `",
+"asal": "frontend/src/features/approvals/ApprovalQueuePanel.jsx:115"
+},
+{
+"id": "K-features/approvals/MyApprovalsPanel.jsx:196",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: CSV, rows: d.pageRows, fetchAll: async () => d.shown, filename: \"",
+"asal": "frontend/src/features/approvals/MyApprovalsPanel.jsx:196"
+},
+{
+"id": "K-features/approvals/myApprovalsParts.jsx:96",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ filename: \"jejak-persetujuan\", rows: d.pageRows, fetchAll: async () => row",
+"asal": "frontend/src/features/approvals/myApprovalsParts.jsx:96"
+},
+{
+"id": "K-features/catalog/CatalogWorkspace.jsx:160",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={canExport ? { columns: KOLOM_UNDUH, rows: items, filename: \"produk\", fetchAl",
+"asal": "frontend/src/features/catalog/CatalogWorkspace.jsx:160"
+},
+{
+"id": "K-features/costing/CostingView.jsx:100",
+"jenis": "cetak_unduh_layar",
+"nama": "exportSpec={{ tabel: true }} exportConfig={{ columns: KOLOM_UNDUH, rows, fetchAll: daftar.",
+"asal": "frontend/src/features/costing/CostingView.jsx:100"
+},
+{
+"id": "K-features/crm/ARReceiptsHistory.jsx:219",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: receiptCsvColumns(pm.labelOf, pm.isCash), rows: rows, fetchAll: p",
+"asal": "frontend/src/features/crm/ARReceiptsHistory.jsx:219"
+},
+{
+"id": "K-features/crm/CollectionWorklist.jsx:168",
+"jenis": "cetak_unduh_layar",
+"nama": "footer={view.length > 0 ? <PaginationBar {...h.bar} testId=\"collection-pager\" label=\"tagih",
+"asal": "frontend/src/features/crm/CollectionWorklist.jsx:168"
+},
+{
+"id": "K-features/crm/CreditOverridesPanel.jsx:136",
+"jenis": "cetak_unduh_layar",
+"nama": "<PaginationBar {...h.bar} testId=\"overrides-pager\" label=\"izin\" exportConfig={{ columns: [",
+"asal": "frontend/src/features/crm/CreditOverridesPanel.jsx:136"
+},
+{
+"id": "K-features/crm/CreditProfileRequestsPanel.jsx:97",
+"jenis": "cetak_unduh_layar",
+"nama": "footer={tampil.length > 0 ? <PaginationBar {...h.bar} testId=\"credit-requests-pager\" label",
+"asal": "frontend/src/features/crm/CreditProfileRequestsPanel.jsx:97"
+},
+{
+"id": "K-features/crm/CustomerList.jsx:146",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: CSV_COLUMNS, rows: paged.items, fetchAll: paged.fetchAll, filenam",
+"asal": "frontend/src/features/crm/CustomerList.jsx:146"
+},
+{
+"id": "K-features/crm/LeadsPipeline.jsx:99",
+"jenis": "cetak_unduh_layar",
+"nama": "footer={<PaginationBar {...propHalaman(h)} label=\"prospek\" testId=\"lead-halaman\" exportCon",
+"asal": "frontend/src/features/crm/LeadsPipeline.jsx:99"
+},
+{
+"id": "K-features/crm/OmnichannelInteractions.jsx:112",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: KOLOM_UNDUH, rows: d.pageRows, fetchAll: async () => d.shown, fil",
+"asal": "frontend/src/features/crm/OmnichannelInteractions.jsx:112"
+},
+{
+"id": "K-features/crm/movement/CustomerMovementView.jsx:82",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: KOLOM_TOKO, rows: stores.items, fetchAll: stores.fetchAll, filena",
+"asal": "frontend/src/features/crm/movement/CustomerMovementView.jsx:82"
+},
+{
+"id": "K-features/crm/movement/CustomerMovementView.jsx:99",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: KOLOM_PINDAH, rows: moves.items, fetchAll: moves.fetchAll, filena",
+"asal": "frontend/src/features/crm/movement/CustomerMovementView.jsx:99"
+},
+{
+"id": "K-features/design/DesignRequestsView.jsx:217",
+"jenis": "cetak_unduh_layar",
+"nama": "footer={<PaginationBar testId=\"dsr-pager\" label=\"permintaan\" {...propHalaman(paged)} expor",
+"asal": "frontend/src/features/design/DesignRequestsView.jsx:217"
+},
+{
+"id": "K-features/documents/DocumentCenter.jsx:159",
+"jenis": "cetak_unduh_layar",
+"nama": "<PaginationBar {...d.pager} label=\"dokumen\" testId=\"document-center-pager\" exportConfig={{",
+"asal": "frontend/src/features/documents/DocumentCenter.jsx:159"
+},
+{
+"id": "K-features/documents/LabelProduk.jsx:32",
+"jenis": "cetak_unduh_layar",
+"nama": "const cetak = () => { const w = bingkai.current?.contentWindow; w?.focus(); w?.print(); };",
+"asal": "frontend/src/features/documents/LabelProduk.jsx:32"
+},
+{
+"id": "K-features/export/CoveragePanel.jsx:44",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: CSV, rows: d.pageRows, fetchAll: async () => d.shown, filename: \"",
+"asal": "frontend/src/features/export/CoveragePanel.jsx:44"
+},
+{
+"id": "K-features/export/JobsPanel.jsx:83",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: CSV, rows: d.pageRows, fetchAll: async () => d.shown, filename: \"",
+"asal": "frontend/src/features/export/JobsPanel.jsx:83"
+},
+{
+"id": "K-features/export/TemplatesPanel.jsx:75",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: CSV, rows: d.pageRows, fetchAll: async () => d.shown, filename: \"",
+"asal": "frontend/src/features/export/TemplatesPanel.jsx:75"
+},
+{
+"id": "K-features/finance/ARAgingView.jsx:267",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: [",
+"asal": "frontend/src/features/finance/ARAgingView.jsx:267"
+},
+{
+"id": "K-features/finance/BankAccountsView.jsx:272",
+"jenis": "cetak_unduh_layar",
+"nama": "<PaginationBar {...h.bar} testId=\"bank-pager\" label=\"rekening\" exportConfig={{ columns: CS",
+"asal": "frontend/src/features/finance/BankAccountsView.jsx:272"
+},
+{
+"id": "K-features/finance/CreditDeskView.jsx:225",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: CSV_COLUMNS[queue], rows, fetchAll: fetchAllRows, filename: `antr",
+"asal": "frontend/src/features/finance/CreditDeskView.jsx:225"
+},
+{
+"id": "K-features/finance/CustomerCreditView.jsx:219",
+"jenis": "cetak_unduh_layar",
+"nama": "footer={rows.length > 0 ? <PaginationBar {...h.bar} testId=\"cc-pager\" label=\"pelanggan\" ex",
+"asal": "frontend/src/features/finance/CustomerCreditView.jsx:219"
+},
+{
+"id": "K-features/finance/GeneralLedger.jsx:329",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: JOURNAL_CSV_COLUMNS, rows: paged.items, fetchAll: paged.fetchAll,",
+"asal": "frontend/src/features/finance/GeneralLedger.jsx:329"
+},
+{
+"id": "K-features/finance/JournalProposalsPanel.jsx:138",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: PROPOSAL_CSV_COLUMNS, rows: paged.items, fetchAll: paged.fetchAll",
+"asal": "frontend/src/features/finance/JournalProposalsPanel.jsx:138"
+},
+{
+"id": "K-features/finance/TaxInvoices.jsx:321",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: CSV_FAKTUR, rows: daftar.items, fetchAll: daftar.fetchAll, filena",
+"asal": "frontend/src/features/finance/TaxInvoices.jsx:321"
+},
+{
+"id": "K-features/finance/TaxOutputRecon.jsx:136",
+"jenis": "cetak_unduh_layar",
+"nama": "onClick={() => downloadCsv(csvFilename(`pencocokan-ppn-keluaran-${period}`, \"all\"), buildC",
+"asal": "frontend/src/features/finance/TaxOutputRecon.jsx:136"
+},
+{
+"id": "K-features/finance/ap/APBySupplierView.jsx:220",
+"jenis": "cetak_unduh_layar",
+"nama": "<PaginationBar {...h.bar} testId=\"ap-party-pager\" label=\"pemasok\" exportConfig={{ columns:",
+"asal": "frontend/src/features/finance/ap/APBySupplierView.jsx:220"
+},
+{
+"id": "K-features/finance/ap/APSupplierDetail.jsx:173",
+"jenis": "cetak_unduh_layar",
+"nama": "footer={<PaginationBar {...h.bar} testId=\"ap-detail-bills-pager\" label=\"tagihan\" exportCon",
+"asal": "frontend/src/features/finance/ap/APSupplierDetail.jsx:173"
+},
+{
+"id": "K-features/finance/ap/ExpenseVendorsView.jsx:106",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: CSV, rows: paged.items, fetchAll: paged.fetchAll, filename: \"vend",
+"asal": "frontend/src/features/finance/ap/ExpenseVendorsView.jsx:106"
+},
+{
+"id": "K-features/finance/bank/ReconHoldingPanel.jsx:202",
+"jenis": "cetak_unduh_layar",
+"nama": "footer={items.length > 0 ? <PaginationBar {...h.bar} testId=\"recon-holding-pager\" label=\"t",
+"asal": "frontend/src/features/finance/bank/ReconHoldingPanel.jsx:202"
+},
+{
+"id": "K-features/finance/bank/ReconLinesTable.jsx:292",
+"jenis": "cetak_unduh_layar",
+"nama": "footer={rows.length > 0 ? <PaginationBar {...h.bar} testId=\"recon-pager\" label=\"mutasi\" ex",
+"asal": "frontend/src/features/finance/bank/ReconLinesTable.jsx:292"
+},
+{
+"id": "K-features/finance/cases/CaseInboxTable.jsx:41",
+"jenis": "cetak_unduh_layar",
+"nama": "<PaginationBar {...h.bar} testId=\"case-inbox-pager\" label=\"kasus\" exportConfig={{ columns:",
+"asal": "frontend/src/features/finance/cases/CaseInboxTable.jsx:41"
+},
+{
+"id": "K-features/finance/cashcount/CashCountsView.jsx:223",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: CSV, rows, fetchAll: paged.fetchAll, filename: \"opname-kas\" }}",
+"asal": "frontend/src/features/finance/cashcount/CashCountsView.jsx:223"
+},
+{
+"id": "K-features/finance/cashholding/CashHoldingsView.jsx:258",
+"jenis": "cetak_unduh_layar",
+"nama": "footer={rows.length > 0 ? <PaginationBar {...h.bar} testId=\"cth-pager\" label=\"baris\" expor",
+"asal": "frontend/src/features/finance/cashholding/CashHoldingsView.jsx:258"
+},
+{
+"id": "K-features/finance/cashholding/CashHoldingsView.jsx:339",
+"jenis": "cetak_unduh_layar",
+"nama": "testId=\"cth-holdings-pager\" label=\"kwitansi\" exportConfig={{ rows: data.items, filename: \"",
+"asal": "frontend/src/features/finance/cashholding/CashHoldingsView.jsx:339"
+},
+{
+"id": "K-features/finance/cashout/CashOutPendingSection.jsx:167",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: CSV, rows, fetchAll: paged.fetchAll, filename: \"pengajuan-kas-kel",
+"asal": "frontend/src/features/finance/cashout/CashOutPendingSection.jsx:167"
+},
+{
+"id": "K-features/finance/fundtransfer/FundTransfersView.jsx:192",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: CSV, rows, fetchAll: paged.fetchAll, filename: \"pindah-dana\" }}",
+"asal": "frontend/src/features/finance/fundtransfer/FundTransfersView.jsx:192"
+},
+{
+"id": "K-features/finance/payments/PaymentPlansView.jsx:194",
+"jenis": "cetak_unduh_layar",
+"nama": "<PaginationBar {...h.bar} testId=\"pp-pager\" label=\"baris\" exportConfig={{ columns: [",
+"asal": "frontend/src/features/finance/payments/PaymentPlansView.jsx:194"
+},
+{
+"id": "K-features/finance/recurring/RecurringTemplatesView.jsx:123",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: CSV, rows: paged.items, fetchAll: paged.fetchAll, filename: jenis",
+"asal": "frontend/src/features/finance/recurring/RecurringTemplatesView.jsx:123"
+},
+{
+"id": "K-features/home/ManagerHome.jsx:173",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: CSV_TIM, rows: tim.pageRows, fetchAll: async () => tim.shown, fil",
+"asal": "frontend/src/features/home/ManagerHome.jsx:173"
+},
+{
+"id": "K-features/home/SalesHome.jsx:200",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: CSV_PELANGGAN, rows: pelanggan.pageRows, fetchAll: async () => pe",
+"asal": "frontend/src/features/home/SalesHome.jsx:200"
+},
+{
+"id": "K-features/hr/AttendanceView.jsx:245",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: CSV_KEHADIRAN, rows: harian.items, fetchAll: harian.fetchAll, fil",
+"asal": "frontend/src/features/hr/AttendanceView.jsx:245"
+},
+{
+"id": "K-features/hr/EmployeesView.jsx:142",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: CSV_KARYAWAN, rows: daftar.items, fetchAll: daftar.fetchAll, file",
+"asal": "frontend/src/features/hr/EmployeesView.jsx:142"
+},
+{
+"id": "K-features/hr/LeaveView.jsx:232",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: CSV_CUTI, rows: daftar.items, fetchAll: daftar.fetchAll, filename",
+"asal": "frontend/src/features/hr/LeaveView.jsx:232"
+},
+{
+"id": "K-features/hr/OvertimeView.jsx:154",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: CSV_LEMBUR, rows: daftar.items, fetchAll: daftar.fetchAll, filena",
+"asal": "frontend/src/features/hr/OvertimeView.jsx:154"
+},
+{
+"id": "K-features/hr/PayrollRunsView.jsx:309",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: CSV_PROSES_GAJI, rows: daftar.items, fetchAll: daftar.fetchAll, f",
+"asal": "frontend/src/features/hr/PayrollRunsView.jsx:309"
+},
+{
+"id": "K-features/hr/PayslipsView.jsx:107",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: CSV_SLIP, rows: daftar.items, fetchAll: daftar.fetchAll, filename",
+"asal": "frontend/src/features/hr/PayslipsView.jsx:107"
+},
+{
+"id": "K-features/inspections/InspectSheetGrid.jsx:180",
+"jenis": "cetak_unduh_layar",
+"nama": "<p>Poin: 1 = s.d. 3\" · 2 = 3-6\" · 3 = 6-9\" · 4 = &gt;9\"/lubang · Kode: ${aman(legenda)}</p",
+"asal": "frontend/src/features/inspections/InspectSheetGrid.jsx:180"
+},
+{
+"id": "K-features/inspections/InspectionsView.jsx:218",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: CSV_COLUMNS, rows: paged.items, fetchAll: paged.fetchAll, filenam",
+"asal": "frontend/src/features/inspections/InspectionsView.jsx:218"
+},
+{
+"id": "K-features/interco_prices/InternalPriceBulkPanel.jsx:102",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: KOLOM_UNDUH, rows: d.pageRows, fetchAll: async () => d.shown, fil",
+"asal": "frontend/src/features/interco_prices/InternalPriceBulkPanel.jsx:102"
+},
+{
+"id": "K-features/internal_requests/InternalRequestsView.jsx:102",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: KOLOM_UNDUH, rows: daftar.pageRows, fetchAll: async () => daftar.",
+"asal": "frontend/src/features/internal_requests/InternalRequestsView.jsx:102"
+},
+{
+"id": "K-features/inventory/InventoryStatusBoard.jsx:145",
+"jenis": "cetak_unduh_layar",
+"nama": "exportSpec={{ tabel: true }} exportConfig={{ columns: KOLOM_UNDUH, rows, fetchAll: daftar.",
+"asal": "frontend/src/features/inventory/InventoryStatusBoard.jsx:145"
+},
+{
+"id": "K-features/inventory/StockAnalyticsView.jsx:274",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: kolomCsv(labels, valueHidden), rows: d.pageRows, fetchAll: async ",
+"asal": "frontend/src/features/inventory/StockAnalyticsView.jsx:274"
+},
+{
+"id": "K-features/inventory/bs/BsPenghapusanView.jsx:130",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: hapusCsvKolom(lihatNilai), rows: paged.items, fetchAll: paged.fet",
+"asal": "frontend/src/features/inventory/bs/BsPenghapusanView.jsx:130"
+},
+{
+"id": "K-features/inventory/bs/BsStokList.jsx:146",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: csvKolom, rows: paged.items, fetchAll: paged.fetchAll, filename: ",
+"asal": "frontend/src/features/inventory/bs/BsStokList.jsx:146"
+},
+{
+"id": "K-features/inventory/lots/LotsView.jsx:259",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: lotCsvColumns, rows: lots,",
+"asal": "frontend/src/features/inventory/lots/LotsView.jsx:259"
+},
+{
+"id": "K-features/kerja/DaftarTugas.jsx:61",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ filename: tim ? \"tugas-tim\" : \"tugas-selesai\", rows, fetchAll: h.fetchAll,",
+"asal": "frontend/src/features/kerja/DaftarTugas.jsx:61"
+},
+{
+"id": "K-features/kunjungan/RiwayatKunjungan.jsx:71",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: csv, rows: h.items, fetchAll: h.fetchAll, filename: \"kunjungan-sa",
+"asal": "frontend/src/features/kunjungan/RiwayatKunjungan.jsx:71"
+},
+{
+"id": "K-features/logistics/rencana/EkspedisiPanel.jsx:90",
+"jenis": "cetak_unduh_layar",
+"nama": "footer={<PaginationBar {...propHalaman(h)} label=\"ekspedisi\" testId=\"ekspedisi-halaman\" ex",
+"asal": "frontend/src/features/logistics/rencana/EkspedisiPanel.jsx:90"
+},
+{
+"id": "K-features/logistics/rencana/OngkirPanel.jsx:51",
+"jenis": "cetak_unduh_layar",
+"nama": "footer={<PaginationBar {...propHalaman(h)} label=\"ongkir\" testId=\"ongkir-halaman\" exportCo",
+"asal": "frontend/src/features/logistics/rencana/OngkirPanel.jsx:51"
+},
+{
+"id": "K-features/logistics/rencana/PerjalananPanel.jsx:51",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: UNDUH, rows: h.items, fetchAll: h.fetchAll, filename: \"perjalanan",
+"asal": "frontend/src/features/logistics/rencana/PerjalananPanel.jsx:51"
+},
+{
+"id": "K-features/logistics/rencana/RencanaKirimPanel.jsx:82",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: UNDUH, rows: h.items, fetchAll: h.fetchAll, filename: \"rencana-ki",
+"asal": "frontend/src/features/logistics/rencana/RencanaKirimPanel.jsx:82"
+},
+{
+"id": "K-features/manager/ManagerDashboard.jsx:132",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: CSV_DIAM, rows: barisDiam, fetchAll: stok.fetchAll, filename: \"st",
+"asal": "frontend/src/features/manager/ManagerDashboard.jsx:132"
+},
+{
+"id": "K-features/mobile/gudang/KirimanRetur.jsx:33",
+"jenis": "cetak_unduh_layar",
+"nama": "printHTML(`Daftar kiriman ${m.number}`, `<h1>Daftar kiriman retur ${aman(m.number)}</h1>",
+"asal": "frontend/src/features/mobile/gudang/KirimanRetur.jsx:33"
+},
+{
+"id": "K-features/orders/OrdersView.jsx:209",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: CSV_COLUMNS, rows: filteredOrders, fetchAll: paged.fetchAll, file",
+"asal": "frontend/src/features/orders/OrdersView.jsx:209"
+},
+{
+"id": "K-features/purchasing/BlanketPOView.jsx:78",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ filename: \"kontrak-pembelian\", columns: CSV, rows: h.items, fetchAll: h.fe",
+"asal": "frontend/src/features/purchasing/BlanketPOView.jsx:78"
+},
+{
+"id": "K-features/purchasing/CashManagementView.jsx:563",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: CASH_CSV_COLUMNS, rows: txns, fetchAll: paged.fetchAll, filename:",
+"asal": "frontend/src/features/purchasing/CashManagementView.jsx:563"
+},
+{
+"id": "K-features/purchasing/GrIrView.jsx:231",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: CSV, rows, fetchAll: ambilSemua, filename: \"barang-diterima-belum",
+"asal": "frontend/src/features/purchasing/GrIrView.jsx:231"
+},
+{
+"id": "K-features/purchasing/InputTaxView.jsx:203",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: KOLOM_CSV, rows: daftar.items, fetchAll: daftar.fetchAll, filenam",
+"asal": "frontend/src/features/purchasing/InputTaxView.jsx:203"
+},
+{
+"id": "K-features/purchasing/LandedCostView.jsx:134",
+"jenis": "cetak_unduh_layar",
+"nama": "footer={<PaginationBar testId=\"lc-pager\" label=\"dokumen\" {...propHalaman(h)} exportConfig=",
+"asal": "frontend/src/features/purchasing/LandedCostView.jsx:134"
+},
+{
+"id": "K-features/purchasing/MakloonOrdersView.jsx:90",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ filename: \"order-makloon\", columns: KOLOM_UNDUH_ORDER_MAKLOON, rows: h.ite",
+"asal": "frontend/src/features/purchasing/MakloonOrdersView.jsx:90"
+},
+{
+"id": "K-features/purchasing/MakloonsView.jsx:93",
+"jenis": "cetak_unduh_layar",
+"nama": "footer={<PaginationBar testId=\"makloon-pager\" label=\"mitra\" {...propHalaman(h)} exportConf",
+"asal": "frontend/src/features/purchasing/MakloonsView.jsx:93"
+},
+{
+"id": "K-features/purchasing/ProcessRecipesView.jsx:98",
+"jenis": "cetak_unduh_layar",
+"nama": "footer={<PaginationBar testId=\"recipe-pager\" label=\"resep\" {...propHalaman(h)} exportConfi",
+"asal": "frontend/src/features/purchasing/ProcessRecipesView.jsx:98"
+},
+{
+"id": "K-features/purchasing/PurchaseApprovalView.jsx:218",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: CSV, rows: d.pageRows, fetchAll: async () => d.shown, filename: \"",
+"asal": "frontend/src/features/purchasing/PurchaseApprovalView.jsx:218"
+},
+{
+"id": "K-features/purchasing/PurchaseRequisitions.jsx:147",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ filename: \"permintaan-pembelian\", columns: KOLOM_UNDUH_PR, rows: h.items, ",
+"asal": "frontend/src/features/purchasing/PurchaseRequisitions.jsx:147"
+},
+{
+"id": "K-features/purchasing/PurchaseReturns.jsx:559",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: CSV_COLUMNS, rows: filtered,",
+"asal": "frontend/src/features/purchasing/PurchaseReturns.jsx:559"
+},
+{
+"id": "K-features/purchasing/RFQView.jsx:98",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ filename: \"rfq\", columns: CSV, rows: h.items, fetchAll: h.fetchAll }} />} ",
+"asal": "frontend/src/features/purchasing/RFQView.jsx:98"
+},
+{
+"id": "K-features/purchasing/SuppliersView.jsx:101",
+"jenis": "cetak_unduh_layar",
+"nama": "footer={<PaginationBar testId=\"supplier-pager\" label=\"pemasok\" {...propHalaman(h)} exportC",
+"asal": "frontend/src/features/purchasing/SuppliersView.jsx:101"
+},
+{
+"id": "K-features/purchasing/VendorBillsView.jsx:406",
+"jenis": "cetak_unduh_layar",
+"nama": "<PaginationBar {...h.bar} testId=\"vb-aging-pager\" label=\"tagihan\" exportConfig={{ columns:",
+"asal": "frontend/src/features/purchasing/VendorBillsView.jsx:406"
+},
+{
+"id": "K-features/purchasing/VendorBillsView.jsx:410",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: CSV_COLUMNS, rows: filtered, fetchAll: paged.fetchAll, filename: ",
+"asal": "frontend/src/features/purchasing/VendorBillsView.jsx:410"
+},
+{
+"id": "K-features/purchasing/contrabon/ContraBonListTable.jsx:47",
+"jenis": "cetak_unduh_layar",
+"nama": "<PaginationBar {...h.bar} testId=\"contrabon-pager\" label=\"kontrabon\" exportConfig={{ colum",
+"asal": "frontend/src/features/purchasing/contrabon/ContraBonListTable.jsx:47"
+},
+{
+"id": "K-features/purchasing/contrabon/ExchangeSchedulesTab.jsx:78",
+"jenis": "cetak_unduh_layar",
+"nama": "footer={rows.length > 0 ? <PaginationBar {...h.bar} testId=\"cb-sched-pager\" label=\"pemasok",
+"asal": "frontend/src/features/purchasing/contrabon/ExchangeSchedulesTab.jsx:78"
+},
+{
+"id": "K-features/purchasing/contrabon/UnbilledReceiptsTab.jsx:64",
+"jenis": "cetak_unduh_layar",
+"nama": "<PaginationBar {...h.bar} testId=\"cb-unbilled-pager\" label=\"pesanan pembelian\" exportConfi",
+"asal": "frontend/src/features/purchasing/contrabon/UnbilledReceiptsTab.jsx:64"
+},
+{
+"id": "K-features/purchasing/contracts/ContractsView.jsx:144",
+"jenis": "cetak_unduh_layar",
+"nama": "footer={<PaginationBar testId=\"contracts-pager\" label=\"kontrak\" {...propHalaman(h)} export",
+"asal": "frontend/src/features/purchasing/contracts/ContractsView.jsx:144"
+},
+{
+"id": "K-features/purchasing/supplier-items/SupplierItemsView.jsx:100",
+"jenis": "cetak_unduh_layar",
+"nama": "footer={<PaginationBar testId=\"supplier-items-pager\" label=\"barang\" {...propHalaman(h)} ex",
+"asal": "frontend/src/features/purchasing/supplier-items/SupplierItemsView.jsx:100"
+},
+{
+"id": "K-features/rfid/PrinterQueuePanel.jsx:247",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: FOLLOW_UP_CSV_COLUMNS, rows: fp.pageRows, fetchAll: async () => f",
+"asal": "frontend/src/features/rfid/PrinterQueuePanel.jsx:247"
+},
+{
+"id": "K-features/rfid/PrinterQueuePanel.jsx:274",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: JOB_CSV_COLUMNS, rows: jp.pageRows, fetchAll: async () => shown, ",
+"asal": "frontend/src/features/rfid/PrinterQueuePanel.jsx:274"
+},
+{
+"id": "K-features/rnd/RndSpecsView.jsx:105",
+"jenis": "cetak_unduh_layar",
+"nama": "footer={<PaginationBar testId=\"rnd-specs-pager\" label=\"spesifikasi\" {...propHalaman(h)} ex",
+"asal": "frontend/src/features/rnd/RndSpecsView.jsx:105"
+},
+{
+"id": "K-features/sales/CocokkanWarnaTab.jsx:81",
+"jenis": "cetak_unduh_layar",
+"nama": "exportSpec={{ tabel: true }} exportConfig={{ columns: KOLOM_UNDUH, rows: daftar.items, fet",
+"asal": "frontend/src/features/sales/CocokkanWarnaTab.jsx:81"
+},
+{
+"id": "K-features/sales/ColorLibraryView.jsx:165",
+"jenis": "cetak_unduh_layar",
+"nama": "<PaginationBar {...daftar.pager} label=\"warna\" testId=\"color-library-pager\" exportConfig={",
+"asal": "frontend/src/features/sales/ColorLibraryView.jsx:165"
+},
+{
+"id": "K-features/sales/CustomerPricelistView.jsx:140",
+"jenis": "cetak_unduh_layar",
+"nama": "exportSpec={{ tabel: true }} exportConfig={{ columns: KOLOM_UNDUH, rows, fetchAll: daftar.",
+"asal": "frontend/src/features/sales/CustomerPricelistView.jsx:140"
+},
+{
+"id": "K-features/sales/DaftarPesananKhusus.jsx:104",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: UNDUH, rows: d.pageRows, fetchAll: async () => d.shown, filename:",
+"asal": "frontend/src/features/sales/DaftarPesananKhusus.jsx:104"
+},
+{
+"id": "K-features/sales/PenjualanSayaView.jsx:205",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: tab === \"outstanding\" && pilihOut === \"pelanggan\"",
+"asal": "frontend/src/features/sales/PenjualanSayaView.jsx:205"
+},
+{
+"id": "K-features/sales/PriceApprovals.jsx:340",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: CSV, rows: d.pageRows, fetchAll: async () => d.shown, filename: \"",
+"asal": "frontend/src/features/sales/PriceApprovals.jsx:340"
+},
+{
+"id": "K-features/sales/PricelistModals.jsx:148",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: KOLOM_RIWAYAT, rows: d.pageRows, fetchAll: async () => records, f",
+"asal": "frontend/src/features/sales/PricelistModals.jsx:148"
+},
+{
+"id": "K-features/sales/PricelistView.jsx:212",
+"jenis": "cetak_unduh_layar",
+"nama": "exportSpec={{ tabel: true }} exportConfig={{ columns: KOLOM_UNDUH, rows, fetchAll: daftar.",
+"asal": "frontend/src/features/sales/PricelistView.jsx:212"
+},
+{
+"id": "K-features/sales/SalesReturns.jsx:301",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: operator ? CSV_COLUMNS.filter((c) => c.key !== \"credit_note_numbe",
+"asal": "frontend/src/features/sales/SalesReturns.jsx:301"
+},
+{
+"id": "K-features/sales/SupplierColorsTab.jsx:51",
+"jenis": "cetak_unduh_layar",
+"nama": "<PaginationBar {...daftar.pager} label=\"warna\" testId=\"supplier-color-pager\" exportConfig=",
+"asal": "frontend/src/features/sales/SupplierColorsTab.jsx:51"
+},
+{
+"id": "K-features/sales/ekatalog/EkatalogView.jsx:79",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: CSV, rows: h.items, fetchAll: h.fetchAll, filename: \"e-katalog\" }",
+"asal": "frontend/src/features/sales/ekatalog/EkatalogView.jsx:79"
+},
+{
+"id": "K-features/sales/mobile/MobileMdBeli.jsx:111",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ filename: \"permintaan-pembelian\", columns: KOLOM_UNDUH_PR, rows: h.items, ",
+"asal": "frontend/src/features/sales/mobile/MobileMdBeli.jsx:111"
+},
+{
+"id": "K-features/sales/mobile/MobileMdBeli.jsx:157",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ filename: \"pesanan-pembelian\", columns: KOLOM_UNDUH_PO, rows: h.items, fet",
+"asal": "frontend/src/features/sales/mobile/MobileMdBeli.jsx:157"
+},
+{
+"id": "K-features/sales/mobile/MobileMdProducts.jsx:121",
+"jenis": "cetak_unduh_layar",
+"nama": "exportSpec={{ tabel: true }} exportConfig={{ columns: MASTER_PRODUCT_CSV, rows: daftar.ite",
+"asal": "frontend/src/features/sales/mobile/MobileMdProducts.jsx:121"
+},
+{
+"id": "K-features/sales/mobile/MobileMdViews.jsx:228",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ filename: \"permintaan-desain\", columns: KOLOM_UNDUH_DSR, rows: h.items, fe",
+"asal": "frontend/src/features/sales/mobile/MobileMdViews.jsx:228"
+},
+{
+"id": "K-features/sales/mobile/returns/ReturnReceiptSlip.jsx:17",
+"jenis": "cetak_unduh_layar",
+"nama": "const cetak = () => { window.print(); catat(\"cetak\"); };",
+"asal": "frontend/src/features/sales/mobile/returns/ReturnReceiptSlip.jsx:17"
+},
+{
+"id": "K-features/sales/returns/ReturnClaimsTab.jsx:60",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns, rows, fetchAll: paged.fetchAll, filename: \"klaim-pemasok\" }} />} ",
+"asal": "frontend/src/features/sales/returns/ReturnClaimsTab.jsx:60"
+},
+{
+"id": "K-features/sales/returns/ReturnManifestsTab.jsx:75",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns, rows, fetchAll: paged.fetchAll, filename: \"kiriman-retur\" }} />} ",
+"asal": "frontend/src/features/sales/returns/ReturnManifestsTab.jsx:75"
+},
+{
+"id": "K-features/sales_admin/KeepPendingPanel.jsx:102",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ ...unduh, filename: `${keadaan === \"belum\" ? \"belum-diverifikasi\" : keadaa",
+"asal": "frontend/src/features/sales_admin/KeepPendingPanel.jsx:102"
+},
+{
+"id": "K-features/samples/SamplePriceMaster.jsx:70",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: KOLOM_UNDUH, rows: d.pageRows, fetchAll: async () => d.shown, fil",
+"asal": "frontend/src/features/samples/SamplePriceMaster.jsx:70"
+},
+{
+"id": "K-features/settings/entities/AccountList.jsx:252",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: accountCsvColumns, rows,",
+"asal": "frontend/src/features/settings/entities/AccountList.jsx:252"
+},
+{
+"id": "K-features/tanya/TanyaActions.jsx:73",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: CSV, rows: data.items, fetchAll: async () => (await Promise.all(A",
+"asal": "frontend/src/features/tanya/TanyaActions.jsx:73"
+},
+{
+"id": "K-features/todo/TemplatTugas.jsx:53",
+"jenis": "cetak_unduh_layar",
+"nama": "testId=\"todo-pager\" label=\"templat\" exportSpec={null} exportConfig={{ filename: \"templat-t",
+"asal": "frontend/src/features/todo/TemplatTugas.jsx:53"
+},
+{
+"id": "K-features/wms/InventoryStockView.jsx:413",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: ROLL_CSV_COLUMNS, rows: rollsPaged.items,",
+"asal": "frontend/src/features/wms/InventoryStockView.jsx:413"
+},
+{
+"id": "K-features/wms/inventory/MovementReport.jsx:337",
+"jenis": "cetak_unduh_layar",
+"nama": "legacyCsv={async () => downloadCsv(csvFilename(\"mutasi-persediaan\", \"page\"), buildCsv(rows",
+"asal": "frontend/src/features/wms/inventory/MovementReport.jsx:337"
+},
+{
+"id": "K-features/wms/manual/RollStockPicker.jsx:113",
+"jenis": "cetak_unduh_layar",
+"nama": "exportConfig={{ columns: CSV_KOLOM, rows, fetchAll: paged.fetchAll, filename: \"roll-tersed",
+"asal": "frontend/src/features/wms/manual/RollStockPicker.jsx:113"
+},
+{
+"id": "K-utils/docPrint.js:45",
+"jenis": "cetak_unduh_layar",
+"nama": "printHTML",
+"asal": "frontend/src/utils/docPrint.js:45"
+},
+{
+"id": "K-utils/docPrint.js:93",
+"jenis": "cetak_unduh_layar",
+"nama": "printCashAdvance",
+"asal": "frontend/src/utils/docPrint.js:93"
+},
+{
+"id": "K-utils/docPrint.js:138",
+"jenis": "cetak_unduh_layar",
+"nama": "printTandaTerima",
+"asal": "frontend/src/utils/docPrint.js:138"
+},
+{
+"id": "K-utils/docPrint.js:160",
+"jenis": "cetak_unduh_layar",
+"nama": "printSettlement",
+"asal": "frontend/src/utils/docPrint.js:160"
+},
+{
+"id": "K-utils/docPrint.js:257",
+"jenis": "cetak_unduh_layar",
+"nama": "printPaymentVoucher",
+"asal": "frontend/src/utils/docPrint.js:257"
+},
+{
+"id": "K-utils/docPrint.js:258",
+"jenis": "cetak_unduh_layar",
+"nama": "printReceivedVoucher",
+"asal": "frontend/src/utils/docPrint.js:258"
+},
+{
+"id": "K-utils/docPrint.js:261",
+"jenis": "cetak_unduh_layar",
+"nama": "printPurchaseRequisition",
+"asal": "frontend/src/utils/docPrint.js:261"
+},
+{
+"id": "K-utils/rollLabels.js:23",
+"jenis": "cetak_unduh_layar",
+"nama": "printSampleLabel",
+"asal": "frontend/src/utils/rollLabels.js:23"
+},
+{
+"id": "K-utils/rollLabels.js:36",
+"jenis": "cetak_unduh_layar",
+"nama": "printSampleLabels",
+"asal": "frontend/src/utils/rollLabels.js:36"
+},
+{
+"id": "K-utils/rollLabels.js:87",
+"jenis": "cetak_unduh_layar",
+"nama": "printInboundRollLabels",
+"asal": "frontend/src/utils/rollLabels.js:87"
+},
+{
+"id": "K-utils/rollLabels.js:110",
+"jenis": "cetak_unduh_layar",
+"nama": "printRollLabelsBulk",
+"asal": "frontend/src/utils/rollLabels.js:110"
+},
+{
+"id": "K-utils/rollLabels.js:118",
+"jenis": "cetak_unduh_layar",
+"nama": "printCutChildLabels",
+"asal": "frontend/src/utils/rollLabels.js:118"
+},
+{
+"id": "K-utils/rollLabels.js:132",
+"jenis": "cetak_unduh_layar",
+"nama": "reprintRollLabel",
+"asal": "frontend/src/utils/rollLabels.js:132"
+},
+{
+"id": "P-components/LabelPrinterModal.jsx:56",
+"jenis": "pesan_keluar",
+"nama": "navigator.clipboard.writeText(labelData.content).then(() => {",
+"asal": "frontend/src/components/LabelPrinterModal.jsx:56"
+},
+{
+"id": "P-features/crm/CustomerStatementTab.jsx:162",
+"jenis": "pesan_keluar",
+"nama": "setNotice((await copyText(r.data.text)) ? \"Naskah pengingat sudah disalin. Tempel di pesan ke pelanggan.\"",
+"asal": "frontend/src/features/crm/CustomerStatementTab.jsx:162"
+},
+{
+"id": "P-features/documents/trace/DocTraceView.jsx:82",
+"jenis": "pesan_keluar",
+"nama": "try { await navigator.clipboard.writeText(url); notifySuccess(`Tautan jejak ${nomor} disalin.`); }",
+"asal": "frontend/src/features/documents/trace/DocTraceView.jsx:82"
+},
+{
+"id": "P-features/finance/CreditDeskView.jsx:146",
+"jenis": "pesan_keluar",
+"nama": "const ok = await copyText(r.data.text);",
+"asal": "frontend/src/features/finance/CreditDeskView.jsx:146"
+},
+{
+"id": "P-features/finance/creditDeskParts.jsx:202",
+"jenis": "pesan_keluar",
+"nama": "if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); return true; }",
+"asal": "frontend/src/features/finance/creditDeskParts.jsx:202"
+},
+{
+"id": "P-features/inventory/lots/LotActionModals.jsx:390",
+"jenis": "pesan_keluar",
+"nama": "await navigator.clipboard.writeText(out?.content || \"\");",
+"asal": "frontend/src/features/inventory/lots/LotActionModals.jsx:390"
+},
+{
+"id": "P-features/logistics/DeliveryDetailModal.jsx:132",
+"jenis": "pesan_keluar",
+"nama": "<a data-testid=\"logistics-detail-wa\" href={waUrl(d.receiver_phone)} target=\"_blank\" rel=\"noopener noreferrer\" ",
+"asal": "frontend/src/features/logistics/DeliveryDetailModal.jsx:132"
+},
+{
+"id": "P-features/logistics/DriverTodayPanel.jsx:85",
+"jenis": "pesan_keluar",
+"nama": "href={waUrl(d.receiver_phone, `Halo${d.receiver_name_hint ? ` ${d.receiver_name_hint}` : \"\"}, saya ${\"sopir\"} ",
+"asal": "frontend/src/features/logistics/DriverTodayPanel.jsx:85"
+},
+{
+"id": "P-features/logistics/PickupHandoverPanel.jsx:38",
+"jenis": "pesan_keluar",
+"nama": "{d.receiver_phone && <a data-testid=\"pickup-code-wa\" href={waUrl(d.receiver_phone, waText)} target=\"_blank\" re",
+"asal": "frontend/src/features/logistics/PickupHandoverPanel.jsx:38"
+},
+{
+"id": "P-features/logistics/logisticsApi.js:71",
+"jenis": "pesan_keluar",
+"nama": "return `https://wa.me/${p}${text ? `?text=${encodeURIComponent(text)}` : \"\"}`;",
+"asal": "frontend/src/features/logistics/logisticsApi.js:71"
+},
+{
+"id": "P-features/mobile/sopir/TujuanSopir.jsx:37",
+"jenis": "pesan_keluar",
+"nama": "{telepon && <a className=\"secondary-button btn-touch justify-center\" href={waUrl(telepon, pesan)} target=\"_bla",
+"asal": "frontend/src/features/mobile/sopir/TujuanSopir.jsx:37"
+},
+{
+"id": "P-features/orders/OrderPaymentInstructionCard.jsx:13",
+"jenis": "pesan_keluar",
+"nama": "if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); return true; }",
+"asal": "frontend/src/features/orders/OrderPaymentInstructionCard.jsx:13"
+},
+{
+"id": "P-features/orders/OrderPaymentInstructionCard.jsx:57",
+"jenis": "pesan_keluar",
+"nama": "const ok = await salinTeks(state.data?.text || \"\");",
+"asal": "frontend/src/features/orders/OrderPaymentInstructionCard.jsx:57"
+},
+{
+"id": "P-features/orders/OrderWindow.jsx:29",
+"jenis": "pesan_keluar",
+"nama": "if (await copyDocLink(order.number)) notifySuccess(`Tautan ${order.number} disalin`, \"Tempel di WhatsApp atau ",
+"asal": "frontend/src/features/orders/OrderWindow.jsx:29"
+},
+{
+"id": "P-features/orders/OrderWindow.jsx:46",
+"jenis": "pesan_keluar",
+"nama": "href={waShareLink(order.number, \"Pesanan\")} target=\"_blank\" rel=\"noreferrer\"><Share2 size={16} aria-hidden=\"tr",
+"asal": "frontend/src/features/orders/OrderWindow.jsx:46"
+},
+{
+"id": "P-features/sales/ekatalog/EkatalogDetail.jsx:62",
+"jenis": "pesan_keluar",
+"nama": "await navigator.clipboard.writeText(d.tautan);",
+"asal": "frontend/src/features/sales/ekatalog/EkatalogDetail.jsx:62"
+},
+{
+"id": "P-features/sales/ekatalog/ekatalogApi.js:26",
+"jenis": "pesan_keluar",
+"nama": "export const tautanBagikan = (d, tanggal) => `https://wa.me/?text=${encodeURIComponent(teksBagikan(d, tanggal)",
+"asal": "frontend/src/features/sales/ekatalog/ekatalogApi.js:26"
+},
+{
+"id": "P-features/sales/mobile/MobileCollectionTargets.jsx:106",
+"jenis": "pesan_keluar",
+"nama": "{r.customer_phone && <a className=\"btn-secondary min-h-touch\" href={waUrl(r.customer_phone)} target=\"_blank\" r",
+"asal": "frontend/src/features/sales/mobile/MobileCollectionTargets.jsx:106"
+},
+{
+"id": "P-features/sales/mobile/MobileCustomers.jsx:64",
+"jenis": "pesan_keluar",
+"nama": "{c.phone && <a className=\"icon-button\" href={waUrl(c.phone)} target=\"_blank\" rel=\"noreferrer\" aria-label={`Wha",
+"asal": "frontend/src/features/sales/mobile/MobileCustomers.jsx:64"
+},
+{
+"id": "P-features/sales/mobile/MobileSalesFlows.jsx:49",
+"jenis": "pesan_keluar",
+"nama": "<a href={`https://wa.me/${waNumber(phone)}`} target=\"_blank\" rel=\"noreferrer\" className=\"secondary-button flex",
+"asal": "frontend/src/features/sales/mobile/MobileSalesFlows.jsx:49"
+},
+{
+"id": "P-features/sales/mobile/returns/ReturnReceiptSlip.jsx:18",
+"jenis": "pesan_keluar",
+"nama": "const kirimWa = () => { window.open(waLink(receipt.customer_phone, teks), \"_blank\", \"noopener\"); catat(\"wa\"); ",
+"asal": "frontend/src/features/sales/mobile/returns/ReturnReceiptSlip.jsx:18"
+},
+{
+"id": "P-features/sales/mobile/returns/qc2Text.js:26",
+"jenis": "pesan_keluar",
+"nama": "return `https://wa.me/${d}?text=${encodeURIComponent(text)}`;",
+"asal": "frontend/src/features/sales/mobile/returns/qc2Text.js:26"
+},
+{
+"id": "P-utils/docLink.js:8",
+"jenis": "pesan_keluar",
+"nama": "return `https://wa.me/?text=${encodeURIComponent(text)}`;",
+"asal": "frontend/src/utils/docLink.js:8"
+},
+{
+"id": "P-utils/docLink.js:12",
+"jenis": "pesan_keluar",
+"nama": "try { await navigator.clipboard.writeText(url); return true; } catch { return false; }",
+"asal": "frontend/src/utils/docLink.js:12"
+},
+{
+"id": "P-services/credit_desk_service.py:451",
+"jenis": "pesan_keluar",
+"nama": "reminder_text",
+"asal": "backend/services/credit_desk_service.py:451"
+},
+{
+"id": "P-services/delivery_service.py:173",
+"jenis": "pesan_keluar",
+"nama": "res = await provider.send_document(",
+"asal": "backend/services/delivery_service.py:173"
+},
+{
+"id": "P-services/digest_service.py:191",
+"jenis": "pesan_keluar",
+"nama": "compose_digest",
+"asal": "backend/services/digest_service.py:191"
+},
+{
+"id": "P-services/esign_service.py:99",
+"jenis": "pesan_keluar",
+"nama": "send_res = await ch.send(",
+"asal": "backend/services/esign_service.py:99"
+},
+{
+"id": "P-services/wa_alert_service.py:180",
+"jenis": "pesan_keluar",
+"nama": "res = await provider.send_template(",
+"asal": "backend/services/wa_alert_service.py:180"
+},
+{
+"id": "P-services/wa_alert_service.py:185",
+"jenis": "pesan_keluar",
+"nama": "res = await provider.send_message(",
+"asal": "backend/services/wa_alert_service.py:185"
+},
+{
+"id": "P-services/wa_alert_service.py:153",
+"jenis": "pesan_keluar",
+"nama": "compose_text",
+"asal": "backend/services/wa_alert_service.py:153"
+},
+{
+"id": "P-routers/credit_desk.py:213",
+"jenis": "pesan_keluar",
+"nama": "customer_reminder_text",
+"asal": "backend/routers/credit_desk.py:213"
+},
+{
+"id": "T-routers/ai_analytics.py:369",
+"jenis": "teks_aturan",
+"nama": "Maksimal 50 template pribadi",
+"asal": "backend/routers/ai_analytics.py:369"
+},
+{
+"id": "T-routers/ai_analytics.py:408",
+"jenis": "teks_aturan",
+"nama": "Maksimal 20 jadwal per pengguna",
+"asal": "backend/routers/ai_analytics.py:408"
+},
+{
+"id": "T-routers/ai_finance_packs.py:27",
+"jenis": "teks_aturan",
+"nama": "Isi lembar ini sudah tidak tersimpan (hasil disimpan 30 hari). Buat paket baru.",
+"asal": "backend/routers/ai_finance_packs.py:27"
+},
+{
+"id": "T-routers/design_studio.py:334",
+"jenis": "teks_aturan",
+"nama": ") — minimal 600 px di sisi terpendek supaya pattern terbaca saat dicetak.",
+"asal": "backend/routers/design_studio.py:334"
+},
+{
+"id": "T-routers/export_center.py:310",
+"jenis": "teks_aturan",
+"nama": "Masa unduh habis (24 jam). Jalankan ulang export.",
+"asal": "backend/routers/export_center.py:310"
+},
+{
+"id": "T-routers/export_center.py:132",
+"jenis": "teks_aturan",
+"nama": "· unduh di Pusat Export, tab Riwayat unduhan (24 jam).",
+"asal": "backend/routers/export_center.py:132"
+},
+{
+"id": "T-routers/export_center.py:139",
+"jenis": "teks_aturan",
+"nama": "· unduh di Pusat Export, tab Riwayat unduhan (24 jam).",
+"asal": "backend/routers/export_center.py:139"
+},
+{
+"id": "T-routers/reporting.py:348",
+"jenis": "teks_aturan",
+"nama": "Pesanan 30 hari",
+"asal": "backend/routers/reporting.py:348"
+},
+{
+"id": "T-routers/rfid_v2.py:62",
+"jenis": "teks_aturan",
+"nama": "Request maksimal 1 MB.",
+"asal": "backend/routers/rfid_v2.py:62"
+},
+{
+"id": "T-routers/sample_orders.py:195",
+"jenis": "teks_aturan",
+"nama": "Selesai (7 hari)",
+"asal": "backend/routers/sample_orders.py:195"
+},
+{
+"id": "T-routers/scheduler.py:182",
+"jenis": "teks_aturan",
+"nama": "Batas waktu eskalasi harus 1–72 jam.",
+"asal": "backend/routers/scheduler.py:182"
+},
+{
+"id": "T-routers/supplier_contracts.py:250",
+"jenis": "teks_aturan",
+"nama": "rows_offset minimal 0 dan rows_limit 1-1.000.",
+"asal": "backend/routers/supplier_contracts.py:250"
+},
+{
+"id": "T-services/ai_finance_reports.py:268",
+"jenis": "teks_aturan",
+"nama": "31–60 hari",
+"asal": "backend/services/ai_finance_reports.py:268"
+},
+{
+"id": "T-services/ai_finance_reports.py:269",
+"jenis": "teks_aturan",
+"nama": "61–90 hari",
+"asal": "backend/services/ai_finance_reports.py:269"
+},
+{
+"id": "T-services/ai_finance_tools.py:329",
+"jenis": "teks_aturan",
+"nama": "31–60 hari",
+"asal": "backend/services/ai_finance_tools.py:329"
+},
+{
+"id": "T-services/ai_finance_tools.py:330",
+"jenis": "teks_aturan",
+"nama": "61–90 hari",
+"asal": "backend/services/ai_finance_tools.py:330"
+},
+{
+"id": "T-services/ai_insights.py:93",
+"jenis": "teks_aturan",
+"nama": "Produk apa yang akan habis dalam 2 minggu ke depan dan berapa saran jumlah pesan ulangnya? Siapkan draf PO.",
+"asal": "backend/services/ai_insights.py:93"
+},
+{
+"id": "T-services/ai_insights.py:52",
+"jenis": "teks_aturan",
+"nama": "turun 7 hari terakhir dibanding 4 minggu sebelumnya? Rinci per pelanggan.",
+"asal": "backend/services/ai_insights.py:52"
+},
+{
+"id": "T-services/ai_insights.py:89",
+"jenis": "teks_aturan",
+"nama": "Berdasarkan rata-rata penjualan 12 minggu:",
+"asal": "backend/services/ai_insights.py:89"
+},
+{
+"id": "T-services/ai_insights.py:49",
+"jenis": "teks_aturan",
+"nama": "7 hari terakhir",
+"asal": "backend/services/ai_insights.py:49"
+},
+{
+"id": "T-services/ai_insights.py:74",
+"jenis": "teks_aturan",
+"nama": "pelanggan terlambat > 30 hari. Terbesar:",
+"asal": "backend/services/ai_insights.py:74"
+},
+{
+"id": "T-services/ai_tools.py:627",
+"jenis": "teks_aturan",
+"nama": "Rata-rata mingguan 12 minggu (bobot 60% ke 4 minggu terakhir) × horizon; saran = perkiraan + stok pengaman 1 minggu − tersedia − dalam PO",
+"asal": "backend/services/ai_tools.py:627"
+},
+{
+"id": "T-services/ai_tools.py:253",
+"jenis": "teks_aturan",
+"nama": "Stok tidak bergerak > 90 hari",
+"asal": "backend/services/ai_tools.py:253"
+},
+{
+"id": "T-services/analytics_facts.py:393",
+"jenis": "teks_aturan",
+"nama": "Bangun ulang 90 hari (",
+"asal": "backend/services/analytics_facts.py:393"
+},
+{
+"id": "T-services/analytics_time.py:41",
+"jenis": "teks_aturan",
+"nama": "7 hari terakhir",
+"asal": "backend/services/analytics_time.py:41"
+},
+{
+"id": "T-services/analytics_time.py:42",
+"jenis": "teks_aturan",
+"nama": "30 hari terakhir",
+"asal": "backend/services/analytics_time.py:42"
+},
+{
+"id": "T-services/cashflow_forecast_service.py:29",
+"jenis": "teks_aturan",
+"nama": "31–60 hari",
+"asal": "backend/services/cashflow_forecast_service.py:29"
+},
+{
+"id": "T-services/cashflow_forecast_service.py:30",
+"jenis": "teks_aturan",
+"nama": "61–90 hari",
+"asal": "backend/services/cashflow_forecast_service.py:30"
+},
+{
+"id": "T-services/client_dataset_service.py:68",
+"jenis": "teks_aturan",
+"nama": "Maksimal 5.000 baris per impor.",
+"asal": "backend/services/client_dataset_service.py:68"
+},
+{
+"id": "T-services/commission_rate_service.py:462",
+"jenis": "teks_aturan",
+"nama": "Berkas terlalu besar (maksimal 5 MB).",
+"asal": "backend/services/commission_rate_service.py:462"
+},
+{
+"id": "T-services/commission_rules.py:123",
+"jenis": "teks_aturan",
+"nama": "wajib punya satu baris yang mulai dari 0%.",
+"asal": "backend/services/commission_rules.py:123"
+},
+{
+"id": "T-services/config_service.py:90",
+"jenis": "teks_aturan",
+"nama": "Kredit NET 7 Hari",
+"asal": "backend/services/config_service.py:90"
+},
+{
+"id": "T-services/config_service.py:91",
+"jenis": "teks_aturan",
+"nama": "Kredit NET 14 Hari",
+"asal": "backend/services/config_service.py:91"
+},
+{
+"id": "T-services/config_service.py:92",
+"jenis": "teks_aturan",
+"nama": "Kredit NET 30 Hari",
+"asal": "backend/services/config_service.py:92"
+},
+{
+"id": "T-services/config_service.py:93",
+"jenis": "teks_aturan",
+"nama": "DP 50% + Pelunasan",
+"asal": "backend/services/config_service.py:93"
+},
+{
+"id": "T-services/config_service.py:97",
+"jenis": "teks_aturan",
+"nama": "Tempo 2 Bulan (NET 60)",
+"asal": "backend/services/config_service.py:97"
+},
+{
+"id": "T-services/config_service.py:98",
+"jenis": "teks_aturan",
+"nama": "Tempo 3 Bulan (NET 90)",
+"asal": "backend/services/config_service.py:98"
+},
+{
+"id": "T-services/customer_service.py:75",
+"jenis": "teks_aturan",
+"nama": "Setiap anggota sales tim harus punya split insentif > 0%.",
+"asal": "backend/services/customer_service.py:75"
+},
+{
+"id": "T-services/data_fix_guard.py:169",
+"jenis": "teks_aturan",
+"nama": "DB produksi wajib bukti backup < 24 jam: `--backup-file <jalur atau nama berkas>` (keluaran deploy/backup.sh) atau `--backup-confirmed \"<nama berkas &",
+"asal": "backend/services/data_fix_guard.py:169"
+},
+{
+"id": "T-services/data_fix_guard.py:168",
+"jenis": "teks_aturan",
+"nama": "operator menyatakan backup < 24 jam ada; berkas tidak diperiksa skrip",
+"asal": "backend/services/data_fix_guard.py:168"
+},
+{
+"id": "T-services/design_gallery_service.py:498",
+"jenis": "teks_aturan",
+"nama": "Ukuran file desain asli melebihi batas 50 MB.",
+"asal": "backend/services/design_gallery_service.py:498"
+},
+{
+"id": "T-services/ekatalog_halaman.py:53",
+"jenis": "teks_aturan",
+"nama": "(function(){ var d=document,b=d.body,jalur=location.pathname.replace(/\\/+$/,''),tombol=d.getElementById('tanya'),dasar=tombol.getAttribute('data-wa');",
+"asal": "backend/services/ekatalog_halaman.py:53"
+},
+{
+"id": "T-services/entity_provisioning_service.py:32",
+"jenis": "teks_aturan",
+"nama": "Persen kepemilikan harus lebih dari 0 dan paling banyak 100.",
+"asal": "backend/services/entity_provisioning_service.py:32"
+},
+{
+"id": "T-services/export_engine.py:446",
+"jenis": "teks_aturan",
+"nama": "Kelompokkan maksimal 3 kolom",
+"asal": "backend/services/export_engine.py:446"
+},
+{
+"id": "T-services/home_service.py:422",
+"jenis": "teks_aturan",
+"nama": "Tugas barang masuk terbuka > 2 hari",
+"asal": "backend/services/home_service.py:422"
+},
+{
+"id": "T-services/home_service.py:425",
+"jenis": "teks_aturan",
+"nama": "Tugas barang keluar terbuka > 2 hari",
+"asal": "backend/services/home_service.py:425"
+},
+{
+"id": "T-services/home_service.py:428",
+"jenis": "teks_aturan",
+"nama": "Tugas gudang lain terbuka > 2 hari",
+"asal": "backend/services/home_service.py:428"
+},
+{
+"id": "T-services/home_service.py:431",
+"jenis": "teks_aturan",
+"nama": "Perintah Kerja dirilis > 3 hari",
+"asal": "backend/services/home_service.py:431"
+},
+{
+"id": "T-services/incentive_achievement.py:42",
+"jenis": "teks_aturan",
+"nama": "Rentang tanggal paling panjang 366 hari.",
+"asal": "backend/services/incentive_achievement.py:42"
+},
+{
+"id": "T-services/incentive_facts.py:830",
+"jenis": "teks_aturan",
+"nama": "Bangun ulang 90 hari (",
+"asal": "backend/services/incentive_facts.py:830"
+},
+{
+"id": "T-services/incentive_sheet_service.py:74",
+"jenis": "teks_aturan",
+"nama": "Satu lembar paling banyak 500 baris.",
+"asal": "backend/services/incentive_sheet_service.py:74"
+},
+{
+"id": "T-services/inventory_service.py:31",
+"jenis": "teks_aturan",
+"nama": "FIX-3b (ANOM-06, keputusan K-B2b-12) — kedaluwarsa reservasi (masa reservasi menurut pengaturan, bawaan 3 hari) HANYA untuk pesanan yang belum disetuj",
+"asal": "backend/services/inventory_service.py:31"
+},
+{
+"id": "T-services/makloon_calc_service.py:101",
+"jenis": "teks_aturan",
+"nama": "TIDAK mengubah kain — hanya biaya jasanya yang dibayar. Susut dipaksa 0% dan yield 1, jadi qty keluar = qty masuk (",
+"asal": "backend/services/makloon_calc_service.py:101"
+},
+{
+"id": "T-services/marketing_ext.py:258",
+"jenis": "teks_aturan",
+"nama": "</tbody></table> <h2>Daftar rinci konten</h2> <table class=\"list\"><thead><tr><th style=\"width:12%\">Tanggal · Jam</th><th style=\"width:14%\">Platform · ",
+"asal": "backend/services/marketing_ext.py:258"
+},
+{
+"id": "T-services/marketing_ext.py:260",
+"jenis": "teks_aturan",
+"nama": "<th style=\"width:12%\">Kampanye</th><th style=\"width:10%\">PIC</th><th style=\"width:8%\">Status</th></tr></thead> <tbody>",
+"asal": "backend/services/marketing_ext.py:260"
+},
+{
+"id": "T-services/mdq_cut_service.py:33",
+"jenis": "teks_aturan",
+"nama": "Panjang potong MDQ harus > 0 dan ≤ 5 yard.",
+"asal": "backend/services/mdq_cut_service.py:33"
+},
+{
+"id": "T-services/pdf_resolvers.py:1063",
+"jenis": "teks_aturan",
+"nama": "1) Periksa jumlah, warna, dan kondisi kain saat penerimaan. 2) Barang yang sudah dipotong tidak dapat diklaim/retur. 3) Klaim/retur maksimal 7 hari se",
+"asal": "backend/services/pdf_resolvers.py:1063"
+},
+{
+"id": "T-services/permintaan_perubahan_service.py:421",
+"jenis": "teks_aturan",
+"nama": "Diskon pesanan harus antara 0 dan 100 persen.",
+"asal": "backend/services/permintaan_perubahan_service.py:421"
+},
+{
+"id": "T-services/permintaan_perubahan_service.py:415",
+"jenis": "teks_aturan",
+"nama": "harus antara 0 dan 100 persen.",
+"asal": "backend/services/permintaan_perubahan_service.py:415"
+},
+{
+"id": "T-services/product_media_service.py:20",
+"jenis": "teks_aturan",
+"nama": "Foto wajib berisi data dan maksimal 10 MB.",
+"asal": "backend/services/product_media_service.py:20"
+},
+{
+"id": "T-services/product_media_service.py:32",
+"jenis": "teks_aturan",
+"nama": "Berkas harus foto JPG, PNG atau WEBP yang valid, maksimal 25 megapiksel.",
+"asal": "backend/services/product_media_service.py:32"
+},
+{
+"id": "T-services/recurring_template_service.py:144",
+"jenis": "teks_aturan",
+"nama": "Jatuh tempo 0–365 hari sesudah tanggal tagihan (0 = ikut termin pemasok).",
+"asal": "backend/services/recurring_template_service.py:144"
+},
+{
+"id": "T-services/rfid_v2_service.py:69",
+"jenis": "teks_aturan",
+"nama": "Gabungan manifest maksimal 2000 roll per lintasan.",
+"asal": "backend/services/rfid_v2_service.py:69"
+},
+{
+"id": "T-services/rnd_kpi_service.py:85",
+"jenis": "teks_aturan",
+"nama": "30 hari terakhir",
+"asal": "backend/services/rnd_kpi_service.py:85"
+},
+{
+"id": "T-services/rnd_kpi_service.py:86",
+"jenis": "teks_aturan",
+"nama": "90 hari terakhir",
+"asal": "backend/services/rnd_kpi_service.py:86"
+},
+{
+"id": "T-services/sales_order_helpers.py:49",
+"jenis": "teks_aturan",
+"nama": "Setiap anggota sales tim harus punya split insentif > 0%.",
+"asal": "backend/services/sales_order_helpers.py:49"
+},
+{
+"id": "T-services/saringan_gudang.py:26",
+"jenis": "teks_aturan",
+"nama": "7 hari ke depan",
+"asal": "backend/services/saringan_gudang.py:26"
+},
+{
+"id": "T-services/scheduler_service.py:171",
+"jenis": "teks_aturan",
+"nama": "Tagihan supplier terposting yang jatuh tempo dalam batas hari yang diatur (bawaan 7 hari) atau sudah lewat (berdasarkan termin pembayaran supplier).",
+"asal": "backend/services/scheduler_service.py:171"
+},
+{
+"id": "T-services/scheduler_service.py:243",
+"jenis": "teks_aturan",
+"nama": "Ingatkan piutang tepat pada hari yang diatur (bawaan H-3, H-1, hari-H, dan H+1; melengkapi 'Piutang Jatuh Tempo' yang memindai umur piutang lama). Pen",
+"asal": "backend/services/scheduler_service.py:243"
+},
+{
+"id": "T-services/scheduler_service.py:266",
+"jenis": "teks_aturan",
+"nama": "Ingatkan pembuat pengajuan dana (PD) yang uangnya sudah cair sehari sebelum LPJ jatuh tempo dan saat LPJ lewat tenggat tanpa diajukan. Tenggat dicatat",
+"asal": "backend/services/scheduler_service.py:266"
+},
+{
+"id": "T-services/scheduler_service.py:274",
+"jenis": "teks_aturan",
+"nama": "Ingatkan pemegang izin catat progres makloon bila kain di mitra mendekati tenggat langkahnya (tenggat = tanggal kirim + lead time kontrak/mitra; berap",
+"asal": "backend/services/scheduler_service.py:274"
+},
+{
+"id": "T-services/scheduler_service.py:322",
+"jenis": "teks_aturan",
+"nama": "Round sample labdip/proofing yang masih berjalan tetapi sudah lewat tenggat diberitahukan ke manager setiap hari; bila keterlambatannya sudah mencapai",
+"asal": "backend/services/scheduler_service.py:322"
+},
+{
+"id": "T-services/scheduler_service.py:358",
+"jenis": "teks_aturan",
+"nama": "Aksi multi-koleksi yang diklaim lalu mati di tengah meninggalkan `saga_lock` pada dokumen induk: aksi ulang ditolak 409 sampai admin melepasnya. Sebel",
+"asal": "backend/services/scheduler_service.py:358"
+},
+{
+"id": "T-services/scheduler_service.py:373",
+"jenis": "teks_aturan",
+"nama": "Ganti grade roll memindah roll ke varian grade-nya dalam dua langkah; bila proses terhenti sesudah langkah pertama (server mati / galat), roll membawa",
+"asal": "backend/services/scheduler_service.py:373"
+},
+{
+"id": "T-services/scheduler_service.py:380",
+"jenis": "teks_aturan",
+"nama": "Antrean label (QR/RFID) yang menunggu melewati batas menit yang diatur (bawaan 30) di gudang tanpa printer online (heartbeat > 5 menit) diberitahukan ",
+"asal": "backend/services/scheduler_service.py:380"
+},
+{
+"id": "T-services/scheduler_service.py:395",
+"jenis": "teks_aturan",
+"nama": "Jaring pengaman pekerja latar transaksi gate (tiba putaway, terima transfer, bukti keluar per trip): lintasan yang transaksinya masih menunggu, gagal ",
+"asal": "backend/services/scheduler_service.py:395"
+},
+{
+"id": "T-services/scheduler_service.py:410",
+"jenis": "teks_aturan",
+"nama": "Riwayat job penjadwal (berhasil > 30 hari, gagal > 90 hari), kotak keluar WhatsApp (> 90 hari) dan klaim ringkasan harian (> 30 hari) dihapus bertahap",
+"asal": "backend/services/scheduler_service.py:410"
+},
+{
+"id": "T-services/scheduler_service.py:439",
+"jenis": "teks_aturan",
+"nama": "Fakta Penjualan Analitik (bangun ulang 90 hari)",
+"asal": "backend/services/scheduler_service.py:439"
+},
+{
+"id": "T-services/scheduler_service.py:440",
+"jenis": "teks_aturan",
+"nama": "Membangun ulang fakta penjualan 90 hari terakhir setiap malam sebagai jaring pengaman.",
+"asal": "backend/services/scheduler_service.py:440"
+},
+{
+"id": "T-services/scheduler_service.py:461",
+"jenis": "teks_aturan",
+"nama": "Fakta Insentif (bangun ulang 90 hari)",
+"asal": "backend/services/scheduler_service.py:461"
+},
+{
+"id": "T-services/scheduler_service.py:462",
+"jenis": "teks_aturan",
+"nama": "Membangun ulang fakta insentif 90 hari terakhir setiap malam sebagai jaring pengaman, lalu mencocokkan tiga bulan pesanan secara bergiliran sampai sel",
+"asal": "backend/services/scheduler_service.py:462"
+},
+{
+"id": "T-services/special_order_phase2.py:681",
+"jenis": "teks_aturan",
+"nama": "Margin harus 0–500%.",
+"asal": "backend/services/special_order_phase2.py:681"
+},
+{
+"id": "T-services/special_order_phase2.py:349",
+"jenis": "teks_aturan",
+"nama": "Margin harus 0–500%.",
+"asal": "backend/services/special_order_phase2.py:349"
+},
+{
+"id": "T-services/stock_count_roll_service.py:215",
+"jenis": "teks_aturan",
+"nama": "Baris ini sedang diproses pemroses lain (atau proses sebelumnya terhenti < 2 menit lalu) — finalisasi lagi sebentar lagi.",
+"asal": "backend/services/stock_count_roll_service.py:215"
+},
+{
+"id": "T-services/storage_service.py:85",
+"jenis": "teks_aturan",
+"nama": "Ukuran file melebihi batas 10 MB.",
+"asal": "backend/services/storage_service.py:85"
+},
+{
+"id": "T-services/supplier_item_service.py:487",
+"jenis": "teks_aturan",
+"nama": "harga per cone 1,89 kg",
+"asal": "backend/services/supplier_item_service.py:487"
+},
+{
+"id": "T-services/tugas_otomatis.py:133",
+"jenis": "teks_aturan",
+"nama": ": tenggat harus 0 sampai 90 hari.",
+"asal": "backend/services/tugas_otomatis.py:133"
+},
+{
+"id": "T-services/vendor_bill_service.py:280",
+"jenis": "teks_aturan",
+"nama": "31–60 hari",
+"asal": "backend/services/vendor_bill_service.py:280"
+},
+{
+"id": "T-services/vendor_bill_service.py:281",
+"jenis": "teks_aturan",
+"nama": "61–90 hari",
+"asal": "backend/services/vendor_bill_service.py:281"
+},
+{
+"id": "T-services/work_desk_service.py:1021",
+"jenis": "teks_aturan",
+"nama": "Tagihan pemasok (dengan atau tanpa PO) dan PO yang belum ditagih, belum lunas, lewat / ≤7 hari menuju jatuh tempo bayar.",
+"asal": "backend/services/work_desk_service.py:1021"
+},
+{
+"id": "T-services/work_desk_service.py:1131",
+"jenis": "teks_aturan",
+"nama": "Pastikan pembayaran / kesepakatan bayar ada, lalu setujui. Persetujuan ulang muncul bila nilai aktual potong berubah > ±5%.",
+"asal": "backend/services/work_desk_service.py:1131"
+},
+{
+"id": "T-components/AskKnButton.jsx:8",
+"jenis": "teks_aturan",
+"nama": "customer: [\"Kenapa penjualan pelanggan ini naik/turun 3 bulan terakhir?\", \"Berapa piutang pelanggan ini dan mana yang lewat jatuh t",
+"asal": "frontend/src/components/AskKnButton.jsx:8"
+},
+{
+"id": "T-components/AskKnButton.jsx:9",
+"jenis": "teks_aturan",
+"nama": "product: [\"Bagaimana tren penjualan produk ini 12 minggu terakhir?\", \"Berapa perkiraan kebutuhan produk ini 6 minggu ke depan",
+"asal": "frontend/src/components/AskKnButton.jsx:9"
+},
+{
+"id": "T-components/AskKnButton.jsx:13",
+"jenis": "teks_aturan",
+"nama": "retur ini terjadi dan sampai tahap apa penanganannya?\", \"Berapa nilai retur pelanggan ini 6 bulan terakhir?\", \"Apa yang perlu dilakukan selanjutnya un",
+"asal": "frontend/src/components/AskKnButton.jsx:13"
+},
+{
+"id": "T-components/AskKnButton.jsx:14",
+"jenis": "teks_aturan",
+"nama": "ini dan apakah nota debitnya sudah terbit?\", \"Berapa sering kita meretur ke supplier ini 6 bulan terakhir?\"],",
+"asal": "frontend/src/components/AskKnButton.jsx:14"
+},
+{
+"id": "T-components/KNMonthPicker.jsx:38",
+"jenis": "teks_aturan",
+"nama": "<div  role=\"listbox\" aria-label=\"Pilih bulan (12 bulan selalu tersedia, tidak pernah kosong)\">",
+"asal": "frontend/src/components/KNMonthPicker.jsx:38"
+},
+{
+"id": "T-components/SampleKindChooser.jsx:23",
+"jenis": "teks_aturan",
+"nama": "title={!canCreate ? \"Tidak punya izin membuat pesanan sample\" : catOk ? \"1 yard per warna dan 2 yard untuk soft copy\" : \"Katalog hanya untuk kain wov",
+"asal": "frontend/src/components/SampleKindChooser.jsx:23"
+},
+{
+"id": "T-components/WaitingQueueBoard.jsx:45",
+"jenis": "teks_aturan",
+"nama": "{days === 0 ? \"< 1 hari\" : `${days} hari`}",
+"asal": "frontend/src/components/WaitingQueueBoard.jsx:45"
+},
+{
+"id": "T-data/tours/salesTours.js:28",
+"jenis": "teks_aturan",
+"nama": "\"Klik salah satu produk di grid POS untuk menambahkannya ke keranjang dengan qty default 1 meter.\",",
+"asal": "frontend/src/data/tours/salesTours.js:28"
+},
+{
+"id": "T-features/admin/PenyimpananFotoPanel.jsx:179",
+"jenis": "teks_aturan",
+"nama": "to sudah di Cloudflare${berjalan ? \", sedang dikirim.\" : \". Sisanya dikirim otomatis tiap 10 menit.\"}`",
+"asal": "frontend/src/features/admin/PenyimpananFotoPanel.jsx:179"
+},
+{
+"id": "T-features/admin/scheduler/SchedulerPolicy.jsx:31",
+"jenis": "teks_aturan",
+"nama": "lalu dikirim seketika lewat WhatsApp walau cara kirimnya ringkasan harian. Diperiksa tiap 2 jam oleh pengingat Eskalasi.\";",
+"asal": "frontend/src/features/admin/scheduler/SchedulerPolicy.jsx:31"
+},
+{
+"id": "T-features/approvals/queueActions.js:29",
+"jenis": "teks_aturan",
+"nama": "export const lamaTunggu = (days) => (Number(days) > 0 ? `${days} hari` : \"< 1 hari\");",
+"asal": "frontend/src/features/approvals/queueActions.js:29"
+},
+{
+"id": "T-features/catalog/GenerateVariants.jsx:45",
+"jenis": "teks_aturan",
+"nama": "{count > 200 && <p  >Maksimal 200 kombinasi per proses. Persempit pilihan.</p>}",
+"asal": "frontend/src/features/catalog/GenerateVariants.jsx:45"
+},
+{
+"id": "T-features/crm/CollectionWorklist.jsx:112",
+"jenis": "teks_aturan",
+"nama": "ue: formatCurrency(totals.outstanding), hint: `${rows.length} tagihan, sampai jatuh tempo 60 hari ke depan`,",
+"asal": "frontend/src/features/crm/CollectionWorklist.jsx:112"
+},
+{
+"id": "T-features/crm/CustomerSalesTeam.jsx:12",
+"jenis": "teks_aturan",
+"nama": "if (t.some((m) => Number(m.split_pct) <= 0)) return \"Setiap anggota harus punya split > 0%.\";",
+"asal": "frontend/src/features/crm/CustomerSalesTeam.jsx:12"
+},
+{
+"id": "T-features/crm/rincian/RingkasanBelanja.jsx:95",
+"jenis": "teks_aturan",
+"nama": "b && { nama: \"12 bulan terakhir\", nilai: formatCurrency(b.nilai), testId: \"customer-belanja-",
+"asal": "frontend/src/features/crm/rincian/RingkasanBelanja.jsx:95"
+},
+{
+"id": "T-features/crm/rincian/RingkasanBelanja.jsx:110",
+"jenis": "teks_aturan",
+"nama": "{adaBulan ? <BelanjaBulanan bulan={b.bulan} /> : <Pesan>Belum ada pesanan dalam 12 bulan terakhir.</Pesan>}",
+"asal": "frontend/src/features/crm/rincian/RingkasanBelanja.jsx:110"
+},
+{
+"id": "T-features/crm/statementRange.js:13",
+"jenis": "teks_aturan",
+"nama": "{ value: \"3_bulan\", label: \"3 bulan\" },",
+"asal": "frontend/src/features/crm/statementRange.js:13"
+},
+{
+"id": "T-features/crm/statementRange.js:14",
+"jenis": "teks_aturan",
+"nama": "{ value: \"12_bulan\", label: \"12 bulan\" },",
+"asal": "frontend/src/features/crm/statementRange.js:14"
+},
+{
+"id": "T-features/designer/DesignScoreTrendChart.jsx:17",
+"jenis": "teks_aturan",
+"nama": "{ value: \"3\", label: \"3 bulan terakhir\" },",
+"asal": "frontend/src/features/designer/DesignScoreTrendChart.jsx:17"
+},
+{
+"id": "T-features/designer/DesignScoreTrendChart.jsx:18",
+"jenis": "teks_aturan",
+"nama": "{ value: \"6\", label: \"6 bulan terakhir\" },",
+"asal": "frontend/src/features/designer/DesignScoreTrendChart.jsx:18"
+},
+{
+"id": "T-features/designer/DesignScoreTrendChart.jsx:19",
+"jenis": "teks_aturan",
+"nama": "{ value: \"12\", label: \"12 bulan terakhir\" },",
+"asal": "frontend/src/features/designer/DesignScoreTrendChart.jsx:19"
+},
+{
+"id": "T-features/designer/DesignerKpiTrendChart.jsx:22",
+"jenis": "teks_aturan",
+"nama": "{ value: \"3\", label: \"3 bulan terakhir\" },",
+"asal": "frontend/src/features/designer/DesignerKpiTrendChart.jsx:22"
+},
+{
+"id": "T-features/designer/DesignerKpiTrendChart.jsx:23",
+"jenis": "teks_aturan",
+"nama": "{ value: \"6\", label: \"6 bulan terakhir\" },",
+"asal": "frontend/src/features/designer/DesignerKpiTrendChart.jsx:23"
+},
+{
+"id": "T-features/designer/DesignerKpiTrendChart.jsx:24",
+"jenis": "teks_aturan",
+"nama": "{ value: \"12\", label: \"12 bulan terakhir\" },",
+"asal": "frontend/src/features/designer/DesignerKpiTrendChart.jsx:24"
+},
+{
+"id": "T-features/designer/designerMeta.js:11",
+"jenis": "teks_aturan",
+"nama": "{ value: \"30d\", label: \"30 hari terakhir\" },",
+"asal": "frontend/src/features/designer/designerMeta.js:11"
+},
+{
+"id": "T-features/designer/designerMeta.js:12",
+"jenis": "teks_aturan",
+"nama": "{ value: \"90d\", label: \"90 hari terakhir\" },",
+"asal": "frontend/src/features/designer/designerMeta.js:12"
+},
+{
+"id": "T-features/export/JobsPanel.jsx:65",
+"jenis": "teks_aturan",
+"nama": "Id={(j) => `export-job-${j.id}`} empty=\"Belum ada berkas. Berkas yang Anda buat tersimpan 24 jam dan hanya bisa diunduh oleh Anda.\"",
+"asal": "frontend/src/features/export/JobsPanel.jsx:65"
+},
+{
+"id": "T-features/finance/ARAgingJadwal.jsx:31",
+"jenis": "teks_aturan",
+"nama": "if (ln.hari_lewat === 0) return \"0 hari\";",
+"asal": "frontend/src/features/finance/ARAgingJadwal.jsx:31"
+},
+{
+"id": "T-features/finance/CustomerCreditView.jsx:209",
+"jenis": "teks_aturan",
+"nama": "render: (r) => (r.oldest_days > 0 ? `${r.oldest_days} hari` : r.orders.length ? \"< 1 hari\" : \"\") },",
+"asal": "frontend/src/features/finance/CustomerCreditView.jsx:209"
+},
+{
+"id": "T-features/finance/FinanceTowerParts.jsx:96",
+"jenis": "teks_aturan",
+"nama": "{ key: \"b1_30\", name: lbl.b1_30 || \"1–30 hari\", value: a.b1_30 || 0, color: WARNA_UMUR[1] },",
+"asal": "frontend/src/features/finance/FinanceTowerParts.jsx:96"
+},
+{
+"id": "T-features/finance/FinanceTowerParts.jsx:97",
+"jenis": "teks_aturan",
+"nama": "{ key: \"b31_60\", name: lbl.b31_60 || \"31–60 hari\", value: a.b31_60 || 0, color: WARNA_UMUR[2] },",
+"asal": "frontend/src/features/finance/FinanceTowerParts.jsx:97"
+},
+{
+"id": "T-features/finance/FinanceTowerParts.jsx:98",
+"jenis": "teks_aturan",
+"nama": "{ key: \"b61_90\", name: lbl.b61_90 || \"61–90 hari\", value: a.b61_90 || 0, color: WARNA_UMUR[3] },",
+"asal": "frontend/src/features/finance/FinanceTowerParts.jsx:98"
+},
+{
+"id": "T-features/finance/FinanceTowerParts.jsx:99",
+"jenis": "teks_aturan",
+"nama": "{ key: \"b90_plus\", name: lbl.b90_plus || \"> 90 hari\", value: a.b90_plus || 0, color: WARNA_UMUR[4] },",
+"asal": "frontend/src/features/finance/FinanceTowerParts.jsx:99"
+},
+{
+"id": "T-features/finance/FinanceTowerParts.jsx:111",
+"jenis": "teks_aturan",
+"nama": "const UMUR_HUTANG = [[\"not_due\", \"Belum jatuh tempo\"], [\"1-30\", \"1–30 hari\"], [\"31-60\", \"31–60 hari\"], [\"61-90\", \"61–90 hari\"], [\">90\", \"> 90 ha",
+"asal": "frontend/src/features/finance/FinanceTowerParts.jsx:111"
+},
+{
+"id": "T-features/finance/PeriodUnlockView.jsx:39",
+"jenis": "teks_aturan",
+"nama": "return m >= 1 ? `${m} menit lagi` : \"kurang dari 1 menit\";",
+"asal": "frontend/src/features/finance/PeriodUnlockView.jsx:39"
+},
+{
+"id": "T-features/finance/agingBuckets.js:70",
+"jenis": "teks_aturan",
+"nama": "{ key: \"b1_30\", label: \"1–30 hari\" },",
+"asal": "frontend/src/features/finance/agingBuckets.js:70"
+},
+{
+"id": "T-features/finance/agingBuckets.js:71",
+"jenis": "teks_aturan",
+"nama": "{ key: \"b31_60\", label: \"31–60 hari\" },",
+"asal": "frontend/src/features/finance/agingBuckets.js:71"
+},
+{
+"id": "T-features/finance/agingBuckets.js:72",
+"jenis": "teks_aturan",
+"nama": "{ key: \"b61_90\", label: \"61–90 hari\" },",
+"asal": "frontend/src/features/finance/agingBuckets.js:72"
+},
+{
+"id": "T-features/finance/agingBuckets.js:73",
+"jenis": "teks_aturan",
+"nama": "{ key: \"b90_plus\", label: \"> 90 hari\" },",
+"asal": "frontend/src/features/finance/agingBuckets.js:73"
+},
+{
+"id": "T-features/finance/ap/apPartyApi.js:16",
+"jenis": "teks_aturan",
+"nama": "{ key: \"1-30\", label: \"1–30 hari\" },",
+"asal": "frontend/src/features/finance/ap/apPartyApi.js:16"
+},
+{
+"id": "T-features/finance/ap/apPartyApi.js:17",
+"jenis": "teks_aturan",
+"nama": "{ key: \"31-60\", label: \"31–60 hari\" },",
+"asal": "frontend/src/features/finance/ap/apPartyApi.js:17"
+},
+{
+"id": "T-features/finance/ap/apPartyApi.js:18",
+"jenis": "teks_aturan",
+"nama": "{ key: \"61-90\", label: \"61–90 hari\" },",
+"asal": "frontend/src/features/finance/ap/apPartyApi.js:18"
+},
+{
+"id": "T-features/finance/ap/apPartyApi.js:19",
+"jenis": "teks_aturan",
+"nama": "{ key: \">90\", label: \"> 90 hari\" },",
+"asal": "frontend/src/features/finance/ap/apPartyApi.js:19"
+},
+{
+"id": "T-features/finance/ap/apPartyApi.js:44",
+"jenis": "teks_aturan",
+"nama": "{ value: \"lewat60\", label: \"Lewat lebih dari 60 hari\" },",
+"asal": "frontend/src/features/finance/ap/apPartyApi.js:44"
+},
+{
+"id": "T-features/finance/cases/caseApi.js:90",
+"jenis": "teks_aturan",
+"nama": "return left < 1 ? \"Kurang dari 1 jam\" : `Sisa ${humanAge(left)}`;",
+"asal": "frontend/src/features/finance/cases/caseApi.js:90"
+},
+{
+"id": "T-features/home/ManagerHome.jsx:176",
+"jenis": "teks_aturan",
+"nama": "<Kotak judul={`Kinerja desainer (${designers.period_label || \"30 hari\"})`}",
+"asal": "frontend/src/features/home/ManagerHome.jsx:176"
+},
+{
+"id": "T-features/home/ManagerHome.jsx:189",
+"jenis": "teks_aturan",
+"nama": "d) => `manager-home-designer-${d.designer}`} empty=\"Belum ada putaran sample yang disetor 30 hari terakhir.\"",
+"asal": "frontend/src/features/home/ManagerHome.jsx:189"
+},
+{
+"id": "T-features/home/SalesHome.jsx:132",
+"jenis": "teks_aturan",
+"nama": "hint: \"Pelanggan saya · lewat ≥ 1 hari, sama dengan layar Piutang\" },",
+"asal": "frontend/src/features/home/SalesHome.jsx:132"
+},
+{
+"id": "T-features/home/SalesHome.jsx:186",
+"jenis": "teks_aturan",
+"nama": "<h3 >Komisi 6 bulan terakhir</h3>",
+"asal": "frontend/src/features/home/SalesHome.jsx:186"
+},
+{
+"id": "T-features/home/SalesHome.jsx:188",
+"jenis": "teks_aturan",
+"nama": "<Grafik  label=\"Komisi 6 bulan terakhir\" data={history} x=\"period\" tinggi={170} tabel={false}",
+"asal": "frontend/src/features/home/SalesHome.jsx:188"
+},
+{
+"id": "T-features/home/SalesHome.jsx:190",
+"jenis": "teks_aturan",
+"nama": "sa dimuat. Muat ulang halaman untuk mencoba lagi.</Pesan> : <Pesan>Belum ada komisi dalam 6 bulan terakhir. Komisi terbentuk saat pembayaran pelanggan",
+"asal": "frontend/src/features/home/SalesHome.jsx:190"
+},
+{
+"id": "T-features/hr/Employee360Panel.jsx:112",
+"jenis": "teks_aturan",
+"nama": "30 hari terakhir: <b >{summ.present || 0} hadir</b>, {summ.late || 0} telat,",
+"asal": "frontend/src/features/hr/Employee360Panel.jsx:112"
+},
+{
+"id": "T-features/hr/LiveTrackingView.jsx:192",
+"jenis": "teks_aturan",
+"nama": "<span ><Titik aktif /> Aktif (kurang dari 10 menit)</span>",
+"asal": "frontend/src/features/hr/LiveTrackingView.jsx:192"
+},
+{
+"id": "T-features/hr/OvertimeView.jsx:47",
+"jenis": "teks_aturan",
+"nama": "if (!(h > 0 && h <= 12)) { setErr(\"Jam lembur harus lebih dari 0 dan paling banyak 12.\"); return; }",
+"asal": "frontend/src/features/hr/OvertimeView.jsx:47"
+},
+{
+"id": "T-features/hr/OvertimeView.jsx:67",
+"jenis": "teks_aturan",
+"nama": "<div ><label >Jam (paling banyak 12) <span >*</span></label>",
+"asal": "frontend/src/features/hr/OvertimeView.jsx:67"
+},
+{
+"id": "T-features/hr/PayslipsView.jsx:53",
+"jenis": "teks_aturan",
+"nama": "PPh 21 bulan ini {rp(slip.pph21_month)} atas bruto sebulan {rp(slip.pph21_month_de",
+"asal": "frontend/src/features/hr/PayslipsView.jsx:53"
+},
+{
+"id": "T-features/incentive/CapaianView.jsx:393",
+"jenis": "teks_aturan",
+"nama": "<p  >Pilih tanggal awal dan akhir (paling panjang 366 hari).</p>",
+"asal": "frontend/src/features/incentive/CapaianView.jsx:393"
+},
+{
+"id": "T-features/inventory/StockBucketsView.jsx:51",
+"jenis": "teks_aturan",
+"nama": "const RUMUS = \"Siap dijanjikan = tersedia + barang akan datang (sampai 14 hari) dikurangi pesanan yang menunggu stok, dihitung per barang dan \"",
+"asal": "frontend/src/features/inventory/StockBucketsView.jsx:51"
+},
+{
+"id": "T-features/inventory/lots/LotDetailPanel.jsx:115",
+"jenis": "teks_aturan",
+"nama": "testId: \"lot-action-split\", disabled: rolls.length < 2, title: rolls.length < 2 ? \"Butuh paling sedikit 2 roll\" : undefined, onClick: onSplit },",
+"asal": "frontend/src/features/inventory/lots/LotDetailPanel.jsx:115"
+},
+{
+"id": "T-features/kunjungan/TanggalCepat.jsx:5",
+"jenis": "teks_aturan",
+"nama": "const CEPAT = [[1, \"Besok\"], [3, \"3 hari lagi\"], [7, \"Minggu depan\"]];",
+"asal": "frontend/src/features/kunjungan/TanggalCepat.jsx:5"
+},
+{
+"id": "T-features/manager/JendelaKendala.jsx:108",
+"jenis": "teks_aturan",
+"nama": "diteruskan sendiri dalam 10 menit. Tombol di bawah meneruskannya sekarang, atau membukanya lagi bila be",
+"asal": "frontend/src/features/manager/JendelaKendala.jsx:108"
+},
+{
+"id": "T-features/manager/ManagerDashboard.jsx:84",
+"jenis": "teks_aturan",
+"nama": "{ testId: \"kpi-nilai-pesanan-30-hari\", label: \"Nilai pesanan 30 hari\", value: nilai(\"monthly_revenue\", formatCurrency), hint: \"Tanpa PPN d",
+"asal": "frontend/src/features/manager/ManagerDashboard.jsx:84"
+},
+{
+"id": "T-features/mobile/MobileRoleSummary.jsx:46",
+"jenis": "teks_aturan",
+"nama": "selesai: \"Selesai (7 hari)\",",
+"asal": "frontend/src/features/mobile/MobileRoleSummary.jsx:46"
+},
+{
+"id": "T-features/orders/payReport/payReportApi.js:57",
+"jenis": "teks_aturan",
+"nama": "if (file.size > BUKTI_MAKS_BYTE) return \"Bukti terlalu besar (maksimal 10 MB).\";",
+"asal": "frontend/src/features/orders/payReport/payReportApi.js:57"
+},
+{
+"id": "T-features/pos/SalesTeamEditor.jsx:45",
+"jenis": "teks_aturan",
+"nama": "if (t.some((m) => Number(m.split_pct) <= 0)) return \"Setiap anggota harus punya split > 0%.\";",
+"asal": "frontend/src/features/pos/SalesTeamEditor.jsx:45"
+},
+{
+"id": "T-features/purchasing/GrIrView.jsx:52",
+"jenis": "teks_aturan",
+"nama": "{ key: \"0-30\", label: \"0–30 hari\" }, { key: \"31-60\", label: \"31–60 hari\" },",
+"asal": "frontend/src/features/purchasing/GrIrView.jsx:52"
+},
+{
+"id": "T-features/purchasing/GrIrView.jsx:53",
+"jenis": "teks_aturan",
+"nama": "{ key: \"61-90\", label: \"61–90 hari\" }, { key: \">90\", label: \"Lebih dari 90 hari\" },",
+"asal": "frontend/src/features/purchasing/GrIrView.jsx:53"
+},
+{
+"id": "T-features/purchasing/VendorBillsView.jsx:77",
+"jenis": "teks_aturan",
+"nama": "const AP_LABELS = { not_due: \"Belum jatuh tempo\", \"1-30\": \"1–30 hari\", \"31-60\": \"31–60 hari\", \"61-90\": \"61–90 hari\", \">90\": \"> 90 hari\" };",
+"asal": "frontend/src/features/purchasing/VendorBillsView.jsx:77"
+},
+{
+"id": "T-features/purchasing/contrabon/ContraBonsView.jsx:249",
+"jenis": "teks_aturan",
+"nama": "heduled_value)}{summary.due_soon_count ? <> · <span >{summary.due_soon_count} jatuh tempo 7 hari ini</span></> : \"\"}</>,",
+"asal": "frontend/src/features/purchasing/contrabon/ContraBonsView.jsx:249"
+},
+{
+"id": "T-features/purchasing/contrabon/PaymentScheduleModal.jsx:92",
+"jenis": "teks_aturan",
+"nama": "Tanggal ini yang dipakai KPI “jatuh tempo ≤ 7 hari” dan proyeksi arus kas.",
+"asal": "frontend/src/features/purchasing/contrabon/PaymentScheduleModal.jsx:92"
+},
+{
+"id": "T-features/purchasing/contrabon/contraBonApi.js:74",
+"jenis": "teks_aturan",
+"nama": "if (n === 1) return \"1 hari\";",
+"asal": "frontend/src/features/purchasing/contrabon/contraBonApi.js:74"
+},
+{
+"id": "T-features/purchasing/contracts/ContractsView.jsx:132",
+"jenis": "teks_aturan",
+"nama": "{ label: \"Berakhir 30 hari lagi\", value: h.raw?.segera_berakhir ?? 0, testId: \"contracts-metric-",
+"asal": "frontend/src/features/purchasing/contracts/ContractsView.jsx:132"
+},
+{
+"id": "T-features/rfid/RfidSecurityPanel.jsx:73",
+"jenis": "teks_aturan",
+"nama": "{ label: \"Bacaan ditolak, 30 hari\", value: formatQty(shrink.totals.red_reads), tone: \"var(--kn-danger-t",
+"asal": "frontend/src/features/rfid/RfidSecurityPanel.jsx:73"
+},
+{
+"id": "T-features/rfid/RfidSecurityPanel.jsx:105",
+"jenis": "teks_aturan",
+"nama": "<h3 >Per gudang, 30 hari terakhir</h3>",
+"asal": "frontend/src/features/rfid/RfidSecurityPanel.jsx:105"
+},
+{
+"id": "T-features/rfid/RfidTagsView.jsx:140",
+"jenis": "teks_aturan",
+"nama": "message: `Tag baru dibuat untuk roll yang belum punya, paling banyak 200 roll sekali klik (${totalTxt} roll belum bertag). Pembatalannya han",
+"asal": "frontend/src/features/rfid/RfidTagsView.jsx:140"
+},
+{
+"id": "T-features/rfid/U300Operations.jsx:143",
+"jenis": "teks_aturan",
+"nama": "if (file.size > 1000000) { setAksiError(\"Profil maksimal 1 MB.\"); return; }",
+"asal": "frontend/src/features/rfid/U300Operations.jsx:143"
+},
+{
+"id": "T-features/rnd/design/DateQuickNav.jsx:15",
+"jenis": "teks_aturan",
+"nama": "{ key: \"today\", label: \"Hari ini\" }, { key: \"7d\", label: \"7 hari\" }, { key: \"30d\", label: \"30 hari\" },",
+"asal": "frontend/src/features/rnd/design/DateQuickNav.jsx:15"
+},
+{
+"id": "T-features/rnd/design/designFilters.js:24",
+"jenis": "teks_aturan",
+"nama": "{ value: \"1\", label: \"1 kali revisi atau lebih\" }, { value: \"2\", label: \"2 kali revisi atau lebih\"",
+"asal": "frontend/src/features/rnd/design/designFilters.js:24"
+},
+{
+"id": "T-features/sales/SalesPortal.jsx:223",
+"jenis": "teks_aturan",
+"nama": ": sampleMode ? \"Keranjang pesanan sample, hanya bahan sample, paling banyak 5 yard woven atau 2 kg knitting per bahan.\"",
+"asal": "frontend/src/features/sales/SalesPortal.jsx:223"
+},
+{
+"id": "T-features/sales/SpecialOrderChainPanel.jsx:87",
+"jenis": "teks_aturan",
+"nama": "return Number.isFinite(d) ? (d < 1 ? \"< 1 hari\" : `${d} hari`) : \"\";",
+"asal": "frontend/src/features/sales/SpecialOrderChainPanel.jsx:87"
+},
+{
+"id": "T-features/sales/dashboard/Perubahan.jsx:10",
+"jenis": "teks_aturan",
+"nama": "if (Number(pct) === 0) return <span >{ringkas ? \"0%\" : \"tidak berubah\"}</span>;",
+"asal": "frontend/src/features/sales/dashboard/Perubahan.jsx:10"
+},
+{
+"id": "T-features/sales/dashboard/penjualanApi.js:12",
+"jenis": "teks_aturan",
+"nama": "ini\", label: \"Hari ini\" }, { key: \"kemarin\", label: \"Kemarin\" }, { key: \"7_hari\", label: \"7 hari terakhir\" },",
+"asal": "frontend/src/features/sales/dashboard/penjualanApi.js:12"
+},
+{
+"id": "T-features/sales/dashboard/penjualanApi.js:13",
+"jenis": "teks_aturan",
+"nama": "{ key: \"30_hari\", label: \"30 hari terakhir\" }, { key: \"bulan_ini\", label: \"Bulan ini\" },",
+"asal": "frontend/src/features/sales/dashboard/penjualanApi.js:13"
+},
+{
+"id": "T-features/sales/dashboard/penjualanApi.js:16",
+"jenis": "teks_aturan",
+"nama": "{ key: \"tahun_lalu\", label: \"Tahun lalu\" }, { key: \"12_bulan\", label: \"12 bulan terakhir\" },",
+"asal": "frontend/src/features/sales/dashboard/penjualanApi.js:16"
+},
+{
+"id": "T-features/sales/mobile/MobileCollectionTargets.jsx:76",
+"jenis": "teks_aturan",
+"nama": "{ label: \"Tagihan sampai 60 hari\", value: formatCurrency(t.ar), testId: \"m-collection-total\", hint: t.",
+"asal": "frontend/src/features/sales/mobile/MobileCollectionTargets.jsx:76"
+},
+{
+"id": "T-features/sales/mobile/MobileCollectionTargets.jsx:82",
+"jenis": "teks_aturan",
+"nama": "Pesanan yang sudah dikirim dan jatuh tempo paling lama 60 hari lagi. Seluruh piutang ada di Beranda.",
+"asal": "frontend/src/features/sales/mobile/MobileCollectionTargets.jsx:82"
+},
+{
+"id": "T-features/sales/mobile/MobileCollectionTargets.jsx:248",
+"jenis": "teks_aturan",
+"nama": "<p >6 bulan terakhir</p>",
+"asal": "frontend/src/features/sales/mobile/MobileCollectionTargets.jsx:248"
+},
+{
+"id": "T-features/sales/mobile/MobileExtraViews.jsx:142",
+"jenis": "teks_aturan",
+"nama": "_waiting == null ? \"\" : `${it.days_waiting > 0 ? `${it.days_waiting} hari` : \"kurang dari 1 hari\"}`) },",
+"asal": "frontend/src/features/sales/mobile/MobileExtraViews.jsx:142"
+},
+{
+"id": "T-features/sales/mobile/MobileSalesHome.jsx:125",
+"jenis": "teks_aturan",
+"nama": "label: \"Lewat Jatuh Tempo\", value: isi(formatCurrency(kpi.overdue_amount)), hint: \"Lewat 1 hari atau lebih\", tone: data && Number(kpi.overdue_amount) ",
+"asal": "frontend/src/features/sales/mobile/MobileSalesHome.jsx:125"
+},
+{
+"id": "T-features/sales/mobile/MobileSalesHome.jsx:181",
+"jenis": "teks_aturan",
+"nama": "{!tanpaMesin && <Bagian judul=\"Komisi 6 bulan terakhir\" >",
+"asal": "frontend/src/features/sales/mobile/MobileSalesHome.jsx:181"
+},
+{
+"id": "T-features/sales/mobile/MobileSalesHome.jsx:185",
+"jenis": "teks_aturan",
+"nama": "<Grafik  label=\"Komisi 6 bulan terakhir\" data={history} namaX={(r) => monthLabel(r.period)} tinggi={",
+"asal": "frontend/src/features/sales/mobile/MobileSalesHome.jsx:185"
+},
+{
+"id": "T-features/sales/mobile/MobileSalesHome.jsx:188",
+"jenis": "teks_aturan",
+"nama": ": <p  >Belum ada komisi dalam 6 bulan terakhir. Komisi terbentuk saat pembayaran pelanggan masuk.</p>}",
+"asal": "frontend/src/features/sales/mobile/MobileSalesHome.jsx:188"
+},
+{
+"id": "T-features/sales_admin/workDeskApi.js:242",
+"jenis": "teks_aturan",
+"nama": "return { cls: BADGE_TONE.mute, label: \"< 1 hari\" };",
+"asal": "frontend/src/features/sales_admin/workDeskApi.js:242"
+},
+{
+"id": "T-features/samples/CatalogueCreateModal.jsx:64",
+"jenis": "teks_aturan",
+"nama": "<FormModal open={open} onClose={onClose} title=\"Buat sample katalog\" subtitle=\"1 yard tiap warna yang ada, ditambah 2 yard untuk satu warna soft\"",
+"asal": "frontend/src/features/samples/CatalogueCreateModal.jsx:64"
+},
+{
+"id": "T-features/samples/CatalogueCreateModal.jsx:98",
+"jenis": "teks_aturan",
+"nama": "? `. Tidak ada: ${preview.unavailable.join(\", \")}` : \"\"}. Pilih satu warna untuk ditambah 2 yard.</p>",
+"asal": "frontend/src/features/samples/CatalogueCreateModal.jsx:98"
+},
+{
+"id": "T-features/settings/config/SagaLocksPanel.jsx:83",
+"jenis": "teks_aturan",
+"nama": "if (ins.active) { setErr(\"Kunci masih aktif (proses mungkin masih berjalan) — tunggu 5 menit atau sampai tercatat gagal.\"); return; }",
+"asal": "frontend/src/features/settings/config/SagaLocksPanel.jsx:83"
+},
+{
+"id": "T-features/settings/entities/EntityDetailDrawer.jsx:73",
+"jenis": "teks_aturan",
+"nama": "const OWNERSHIP_MESSAGE = \"Persen kepemilikan harus lebih dari 0 dan paling banyak 100.\";",
+"asal": "frontend/src/features/settings/entities/EntityDetailDrawer.jsx:73"
+},
+{
+"id": "T-features/settings/entities/EntityWizard.jsx:65",
+"jenis": "teks_aturan",
+"nama": "const OWNERSHIP_MESSAGE = \"Persen kepemilikan harus lebih dari 0 dan paling banyak 100.\";",
+"asal": "frontend/src/features/settings/entities/EntityWizard.jsx:65"
+},
+{
+"id": "T-features/settings/entities/RoleDangerDialog.jsx:27",
+"jenis": "teks_aturan",
+"nama": "i akan berpindah ke peran “${x?.targetLabel || \"—\"}” dan langsung mengikuti hak aksesnya (paling lama 1 menit). Peran asal menjadi kosong dan bisa dih",
+"asal": "frontend/src/features/settings/entities/RoleDangerDialog.jsx:27"
+},
+{
+"id": "T-features/settings/entities/RoleEditorDrawer.jsx:176",
+"jenis": "teks_aturan",
+"nama": "es peran “${res.label}” disimpan. ${res.users} akun terpengaruh — berlaku otomatis dalam ≤1 menit.`;",
+"asal": "frontend/src/features/settings/entities/RoleEditorDrawer.jsx:176"
+},
+{
+"id": "T-features/settings/entities/RoleEditorDrawer.jsx:231",
+"jenis": "teks_aturan",
+"nama": "\"Perubahan berlaku otomatis untuk yang sedang masuk (paling lama 1 menit atau saat muat ulang) — tidak perlu \"",
+"asal": "frontend/src/features/settings/entities/RoleEditorDrawer.jsx:231"
+},
+{
+"id": "T-features/settings/masters/masterFieldsConfig.js:184",
+"jenis": "teks_aturan",
+"nama": "{ key: \"name\", label: \"Nama\", required: true, placeholder: \"Kredit NET 45 Hari\" },",
+"asal": "frontend/src/features/settings/masters/masterFieldsConfig.js:184"
+},
+{
+"id": "T-features/tanya/TanyaCostView.jsx:12",
+"jenis": "teks_aturan",
+"nama": "const RANGES = [[7, \"7 hari\"], [30, \"30 hari\"], [90, \"90 hari\"]];",
+"asal": "frontend/src/features/tanya/TanyaCostView.jsx:12"
+},
+{
+"id": "T-features/tanya/TanyaInsights.jsx:31",
+"jenis": "teks_aturan",
+"nama": "{items?.length === 0 && <div  >Tidak ada anomali 7 hari terakhir.</div>}",
+"asal": "frontend/src/features/tanya/TanyaInsights.jsx:31"
+},
+{
+"id": "T-features/tanya/tanyaFormat.js:5",
+"jenis": "teks_aturan",
+"nama": "last_90d: \"3 bulan\", ytd: \"Tahun ini\",",
+"asal": "frontend/src/features/tanya/tanyaFormat.js:5"
+},
+{
+"id": "T-features/wms/grn/GrnOcrSamplesPanel.jsx:24",
+"jenis": "teks_aturan",
+"nama": "+ \"surat jalan 98%, jumlah dan satuan 95%. Contoh ditambah dari kedatangan yang sudah di",
+"asal": "frontend/src/features/wms/grn/GrnOcrSamplesPanel.jsx:24"
+},
+{
+"id": "T-features/wms/grn/SupplierVariancePanel.jsx:10",
+"jenis": "teks_aturan",
+"nama": "const RANGES = [[\"90\", \"3 bulan terakhir\"], [\"180\", \"6 bulan terakhir\"], [\"365\", \"12 bulan terakhir\"]",
+"asal": "frontend/src/features/wms/grn/SupplierVariancePanel.jsx:10"
+},
+{
+"id": "T-features/wms/manual/ManualReceiptImport.jsx:404",
+"jenis": "teks_aturan",
+"nama": "{namaGudang && ` · masuk ke ${namaGudang}`} · pratinjau berlaku 30 menit",
+"asal": "frontend/src/features/wms/manual/ManualReceiptImport.jsx:404"
+},
+{
+"id": "T-features/wms/manual/parseLengths.js:69",
+"jenis": "teks_aturan",
+"nama": "if (jumlah < 1) return gagal(`Jumlah roll pada \"${b}\" minimal 1.`);",
+"asal": "frontend/src/features/wms/manual/parseLengths.js:69"
+},
+{
+"id": "T-utils/keepPending.js:30",
+"jenis": "teks_aturan",
+"nama": "const teks = jam < 1 ? \"Kurang dari 1 jam lagi\" : jam < 48 ? `${Math.floor(jam)} jam lagi` : `${Math.floor(jam",
+"asal": "frontend/src/utils/keepPending.js:30"
+},
+{
+"id": "H-katalog",
+"jenis": "halaman_publik",
+"nama": "Halaman e-katalog untuk pelanggan /katalog/{token}",
+"asal": "backend/routers/ekatalog_publik.py:41"
+},
+{
+"id": "H-verify",
+"jenis": "halaman_publik",
+"nama": "Halaman periksa tanda tangan /verify-document/{kode}",
+"asal": "backend/routers/esign.py:95"
+},
+{
+"id": "H-jejak",
+"jenis": "halaman_publik",
+"nama": "QR Jejak Dokumen di setiap cetakan /jejak-dokumen/{jenis}/{id}",
+"asal": "backend/services/pdf_service.py:721"
+}
+]
+}
