@@ -1,32 +1,41 @@
 /**
- * lapisan — urutan tumpukan jendela: yang TERAKHIR dibuka selalu tampil paling atas.
+ * lapisan — SATU pengatur tumpukan untuk semua jendela: yang TERAKHIR dibuka selalu tampil paling atas, di komputer dan HP.
  *
- * Dulu tiap jendela memakai angka `z-index` tetap (form 60, pertanyaan 90, rincian 120). Akibatnya pertanyaan "Yakin?" atau form yang
- * dibuka dari jendela rincian muncul DI BELAKANG jendela itu, dan layar menambal sendiri dengan angka lepas (150, 180, 200).
- * Sekarang angkanya dihitung saat jendela dibuka: 10 di atas lapisan tertinggi yang sedang terbuka.
+ * Dulu ada dua pengatur (berkas ini mulai dari 60, `overlayStack.js` mulai dari 1000 lewat pengamat DOM) ditambah angka tetap di
+ * beberapa jendela. Jendela yang tidak dikenal salah satunya kalah diam-diam: pemilih kain dasar (245) muncul di belakang form (1002)
+ * sambil mengunci form itu (T-29). Sekarang tiap jendela meminta angkanya di sini, dan tidak ada yang menulis angka sendiri.
  *
  *   const z = useZLapis(open);            // di dalam komponen jendela
  *   <div className="modal-overlay …" style={{ zIndex: z }}>
+ *
+ * Jendela bawaan pustaka (`components/ui/dialog.jsx`: BaseFabricPicker, CommandPalette, TanyaDialogs) memakai pintu yang sama.
+ *
+ * Urutan seluruh layar, dari bawah: isi halaman, bilah, dan tombol mengambang (< 1000) · jendela (1000 ke atas, menurut waktu dibuka)
+ * · pemberitahuan (9000, `ui/toast.jsx`) · panduan (9998 ke atas, `GuidedTour.jsx`) · daftar pilihan, kalender, dan menu
+ * (100000, `styles/components.css`). Dijaga `scripts/guardrails/verify_satu_lapisan.py` (INV-UI-19) dan `scripts/ui/uji_lapisan.js`.
  */
-import { useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 
-/** Penanda lapisan yang ikut dihitung: jendela bersama & lembar HP. */
-const PENANDA = ".modal-overlay, .m-sheet-wrap, [data-lapis]";
+const DASAR = 1000;
+const JARAK = 2;
+const terbuka = new Map();   // jendela yang sedang terpasang → angkanya
+let puncak = DASAR;
 
-export function zTertinggi(dasar = 60) {
-  if (typeof document === "undefined") return dasar;
-  let tinggi = dasar - 10;
-  document.querySelectorAll(PENANDA).forEach((el) => {
-    const n = Number.parseInt(window.getComputedStyle(el).zIndex, 10);
-    if (Number.isFinite(n) && n > tinggi) tinggi = n;
-  });
-  return tinggi + 10;
-}
-
-/** Angka lapisan untuk satu jendela; dihitung sekali saat dibuka dan tetap selama terbuka. */
-export function useZLapis(open, dasar = 60) {
-  const z = useRef(null);
-  if (!open) z.current = null;
-  else if (z.current === null) z.current = zTertinggi(dasar);
-  return z.current ?? dasar;
+/**
+ * Angka lapisan untuk satu jendela: di atas semua jendela yang terbuka saat itu, dan tetap selama ia terbuka.
+ * Angkanya turun lagi begitu jendela di atasnya ditutup, jadi buka-tutup seharian tidak pernah menyentuh pemberitahuan dan panduan.
+ */
+export function useZLapis(open = true) {
+  const ref = useRef(null);
+  if (!open) ref.current = null;
+  else if (ref.current === null) { puncak += JARAK; ref.current = puncak; }
+  const z = ref.current;
+  useLayoutEffect(() => {
+    if (z === null) return undefined;
+    const jendela = {};
+    terbuka.set(jendela, z);
+    puncak = Math.max(puncak, z);
+    return () => { terbuka.delete(jendela); puncak = Math.max(DASAR, ...terbuka.values()); };
+  }, [z]);
+  return z ?? undefined;
 }

@@ -132,7 +132,7 @@ anak dan akan menganggapnya panel di bawah daftar.
 - Tombol Batal buatan layar: `footer={({ tutup }) => <><Button onClick={tutup}>Batal</Button>…</>}`. Jangan memanggil `onClose` langsung.
 - Sesudah berhasil menyimpan, panggil penutup milik layar sendiri (bukan `tutup`) supaya tidak bertanya.
 - Lapisan melayang lain (panel, lembar) wajib `useEscapeClose(buka, tutup)`; dengan itu Kembali di HP ikut menutup lapisan teratas.
-- Urutan tumpukan dihitung sendiri (`useZLapis` di `utils/lapisan.js`): yang dibuka belakangan di atas. Jangan menulis `z-[…]` pada jendela.
+- Urutan tumpukan dihitung sendiri (`useZLapis` di `utils/lapisan.js`): yang dibuka belakangan di atas, juga jendela bawaan pustaka (`ui/dialog`). Jangan menulis `z-[…]` pada jendela (`verify_satu_lapisan.py`).
 
 ## 9b. Layar langkah dan layar pengaturan
 - Urutan kerja bernomor (tutup buku): `LangkahList langkah=[{key,judul,keadaan,ringkas,aksi,isi}]`; `keadaan` "" | "success" | "warning" | "danger".

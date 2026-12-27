@@ -258,6 +258,10 @@ STATIK=(
   # fase capture, dan mengalah bila ada lapisan Radix terbuka.
   "guard:escape_layers SELF-TEST (bukti-merah + anti tuduh palsu, 13 kasus)|python scripts/guardrails/verify_escape_layers.py --self-test"
   "guard:escape_layers (INV-UI-10, Esc menutup lapisan teratas saja)|python scripts/guardrails/verify_escape_layers.py"
+  # Des 2026 (T-29) — pemilih kain dasar muncul di belakang form karena ada dua pengatur lapisan ditambah angka tetap. Sekarang satu:
+  # `utils/lapisan.useZLapis`, juga untuk jendela bawaan pustaka. Bukti di peramban: `scripts/ui/uji_lapisan.js` (komputer dan `--hp`).
+  "guard:satu_lapisan SELF-TEST (dua arah, 15 kasus)|python scripts/guardrails/verify_satu_lapisan.py --self-test"
+  "guard:satu_lapisan (INV-UI-19, jendela yang dibuka terakhir selalu di atas)|python scripts/guardrails/verify_satu_lapisan.py"
   # FASE 3 · P1 (26 Okt 2026) — penggabungan layar duplikat & rombakan tata letak (audit UI tahap 2).
   # INV-UI-11/12 = RATCHET: pop-up buatan sendiri (`modal-card`/`fixed inset-0`) dan tab/pil buatan sendiri
   # per berkas hanya boleh TURUN (baseline di scripts/guardrails/baselines/*.json; P8 mengencangkan `--update`).

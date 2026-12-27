@@ -43,7 +43,8 @@ Yang SENGAJA tidak dituduh:
   * kata "Escape" di komentar/dokumentasi;
   * pendengar `keydown` untuk hal LAIN (mis. `Ctrl+K` pembuka menu, navigasi panah)
     di berkas yang tidak menyebut `Escape`;
-  * komponen Radix/shadcn bawaan (`components/ui/**`) — Esc-nya diurus Radix.
+  * komponen Radix/shadcn bawaan (`components/ui/**`) — Esc-nya diurus Radix, kecuali jendelanya (`ui/dialog.jsx`), yang ikut tumpukan
+    ini dan dijaga `verify_satu_lapisan.py` (INV-UI-19).
 
 Jalankan:
     python scripts/guardrails/verify_escape_layers.py
