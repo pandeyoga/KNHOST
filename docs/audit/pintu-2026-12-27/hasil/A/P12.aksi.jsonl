@@ -1,0 +1,59 @@
+{"id": "A0048", "pekerjaan": "denda.hitung", "kelas": "pintu", "ket": "Tombol Buat nota denda di rincian umur piutang: semua jadwal telat satu pelanggan di PT yang boleh dilihat", "layar": ["ar-aging"]}
+{"id": "A0049", "pekerjaan": "uang_masuk.catat", "kelas": "pintu", "ket": "Satu form Terima pembayaran untuk semua tombol (Piutang, Penagihan, kartu pelanggan, rincian pesanan, gerbang kirim, Meja Keuangan, HP sales, kartu Tanya KN); juga Terima titipan dan keputusan selisih saat menyimpan", "layar": ["collection-worklist", "ar-aging", "customer-card", "orders", "finance-desk", "hp:sales/MobileArReceipt", "tanya_kn:ar_receipt_create"]}
+{"id": "A0050", "pekerjaan": "gagal_posting.perbaiki", "kelas": "tanpa_pemakai", "ket": "Mengulang jurnal kwitansi yang gagal. Dicari di frontend/src dengan kata '/repost' dan 'ar-receipts': tidak ada pemanggil; layar memakai Posting Gagal (A lain, posting-failures/retry)", "layar": []}
+{"id": "A0051", "pekerjaan": "uang_masuk.batal", "kelas": "pintu", "ket": "Batalkan penerimaan dari Riwayat penerimaan", "layar": ["collection-worklist"]}
+{"id": "A0162", "pekerjaan": "kontrabon.buat", "kelas": "pintu", "ket": "Wizard buat kontrabon (satu pemasok, beberapa tagihan)", "layar": ["contra-bons"]}
+{"id": "A0163", "pekerjaan": "kontrabon.ingatkan", "kelas": "pintu", "ket": "Menjalankan pengingat tukar faktur sekarang; fungsi yang sama dengan tugas J020", "layar": ["contra-bons"]}
+{"id": "A0164", "pekerjaan": "kontrabon.setujui", "kelas": "pintu", "ket": "Menyetujui kontrabon terverifikasi (jenjang nilai dan dua orang)", "layar": ["contra-bons", "approvals"]}
+{"id": "A0165", "pekerjaan": "kontrabon.batal", "kelas": "pintu", "ket": "Membatalkan kontrabon yang belum pernah dibayar", "layar": ["contra-bons"]}
+{"id": "A0166", "pekerjaan": "kontrabon.putuskan", "kelas": "pintu", "ket": "Memutus selisih tagihan dengan PO/penerimaan di kontrabon", "layar": ["contra-bons", "approvals"]}
+{"id": "A0167", "pekerjaan": "kontrabon.potong", "kelas": "pintu", "ket": "Menambah potongan (nota debit retur, uang muka, klaim) ke kontrabon; dipakai wizard dan rincian", "layar": ["contra-bons"]}
+{"id": "A0168", "pekerjaan": "kontrabon.potong", "kelas": "langkah", "ket": "Mencabut potongan dari kontrabon", "layar": ["contra-bons"]}
+{"id": "A0169", "pekerjaan": "kontrabon.tahan", "kelas": "pintu", "ket": "Menyengketakan kontrabon", "layar": ["contra-bons"]}
+{"id": "A0170", "pekerjaan": "kontrabon.bayar", "kelas": "pintu", "ket": "Bayar kontrabon dari form Bayar pemasok dan kartu Tanya KN", "layar": ["contra-bons", "accounts-payable", "finance-desk", "tanya_kn:contra_bon_pay"]}
+{"id": "A0171", "pekerjaan": "kontrabon.bayar", "kelas": "pintu", "ket": "Bayar kontrabon dari baris mutasi bank keluar", "layar": ["bank-reconciliation"]}
+{"id": "A0172", "pekerjaan": "kontrabon.batal_bayar", "kelas": "pintu", "ket": "Membatalkan satu pembayaran kontrabon", "layar": ["contra-bons"]}
+{"id": "A0173", "pekerjaan": "kontrabon.jadwalkan", "kelas": "pintu", "ket": "Mengisi rencana tanggal bayar kontrabon", "layar": ["contra-bons"]}
+{"id": "A0174", "pekerjaan": "kontrabon.ajukan", "kelas": "pintu", "ket": "Mengajukan kontrabon untuk diverifikasi (rincian dan akhir wizard)", "layar": ["contra-bons"]}
+{"id": "A0175", "pekerjaan": "kontrabon.periksa", "kelas": "pintu", "ket": "Memverifikasi kontrabon", "layar": ["contra-bons", "approvals"]}
+{"id": "A0176", "pekerjaan": "kontrabon.tetapkan_jadwal", "kelas": "pintu", "ket": "Mengatur jadwal tukar faktur satu pemasok", "layar": ["contra-bons"]}
+{"id": "A0353", "pekerjaan": "kasus_keuangan.buat", "kelas": "pintu", "ket": "Membuat kasus keuangan dengan tangan (daftar Kasus, dana titipan bank)", "layar": ["finance-cases", "bank-reconciliation"]}
+{"id": "A0354", "pekerjaan": "kasus_keuangan.buat", "kelas": "pintu", "ket": "Tombol pindai: fungsi yang sama dengan tugas J019", "layar": ["finance-cases"]}
+{"id": "A0355", "pekerjaan": "kasus_keuangan.tetapkan", "kelas": "pintu", "ket": "Menugaskan penanggung jawab kasus", "layar": ["finance-cases"]}
+{"id": "A0356", "pekerjaan": "kasus_keuangan.batal", "kelas": "pintu", "ket": "Membatalkan penyelesaian kasus yang tertunda. Daftar induk kosong karena alamatnya dirakit: CaseDetailPanel.jsx:55 dan :159", "layar": ["finance-cases"]}
+{"id": "A0357", "pekerjaan": "kasus_keuangan.selesaikan", "kelas": "langkah", "ket": "Meneruskan penyelesaian kasus yang tertunda. Daftar induk kosong karena alamatnya dirakit: CaseDetailPanel.jsx:143", "layar": ["finance-cases"]}
+{"id": "A0358", "pekerjaan": "kasus_keuangan.catat", "kelas": "langkah", "ket": "Catatan dan bukti di kasus", "layar": ["finance-cases"]}
+{"id": "A0359", "pekerjaan": "kasus_keuangan.tolak", "kelas": "pintu", "ket": "Menutup kasus tanpa tindakan", "layar": ["finance-cases"]}
+{"id": "A0360", "pekerjaan": "kasus_keuangan.buka_lagi", "kelas": "pintu", "ket": "Membuka lagi kasus yang belum melahirkan dokumen", "layar": ["finance-cases"]}
+{"id": "A0361", "pekerjaan": "kasus_keuangan.selesaikan", "kelas": "pintu", "ket": "Menyelesaikan kasus: alokasi titipan, kembalikan dana, pindah alokasi, biaya bank, uang di karyawan, salah PT, batalkan kwitansi giro, refund saldo", "layar": ["finance-cases"]}
+{"id": "A0623", "pekerjaan": "uang_masuk.catat", "kelas": "tanpa_pemakai", "ket": "Pintu mati: selalu menjawab 410 'sudah tidak dipakai' (routers/invoices.py:34). Tidak ada pemanggil di frontend/src", "layar": []}
+{"id": "A0783", "pekerjaan": "rencana_bayar.susun", "kelas": "pintu", "ket": "Menyusun rencana cicilan pesanan", "layar": ["orders"]}
+{"id": "A0784", "pekerjaan": "rencana_bayar.susun", "kelas": "baca", "ket": "Pratinjau jadwal, tidak menyimpan", "layar": ["orders"]}
+{"id": "A0785", "pekerjaan": "rencana_bayar.ubah", "kelas": "pintu", "ket": "Mengubah baris, denda, atau catatan rencana cicilan", "layar": ["orders"]}
+{"id": "A0786", "pekerjaan": "denda.hitung", "kelas": "pintu", "ket": "Tombol Hitung denda satu rencana di rincian pesanan", "layar": ["orders"]}
+{"id": "A0787", "pekerjaan": "rencana_bayar.batal", "kelas": "tanpa_pemakai", "ket": "Membatalkan rencana cicilan. Daftar induk menunjuk paymentApi.js:73, tetapi fungsi voidPlan di situ tidak dipanggil layar mana pun (dicari 'voidPlan' di frontend/src)", "layar": []}
+{"id": "A0788", "pekerjaan": "denda.ubah", "kelas": "pintu", "ket": "Mengubah nominal denda", "layar": ["orders", "payment-plans"]}
+{"id": "A0789", "pekerjaan": "denda.terbitkan", "kelas": "pintu", "ket": "Menerbitkan nota denda (rincian pesanan, Rencana & Denda, Meja Keuangan)", "layar": ["orders", "payment-plans", "finance-desk"]}
+{"id": "A0790", "pekerjaan": "denda.bayar", "kelas": "pintu", "ket": "Mencatat pembayaran denda", "layar": ["orders", "payment-plans"]}
+{"id": "A0791", "pekerjaan": "denda.hapus", "kelas": "pintu", "ket": "Membebaskan denda", "layar": ["orders", "payment-plans"]}
+{"id": "A0792", "pekerjaan": "uang_masuk.lapor", "kelas": "pintu", "ket": "Lapor titipan: sales melaporkan transfer tanpa pesanan", "layar": ["customer-card", "hp:sales"]}
+{"id": "A0793", "pekerjaan": "uang_masuk.lapor", "kelas": "langkah", "ket": "Unggah bukti laporan bayar", "layar": ["orders", "customer-card", "hp:sales"]}
+{"id": "A0794", "pekerjaan": "uang_masuk.catat", "kelas": "pintu", "ket": "Finance menekan Terima di laporan bayar; kwitansi terbit dari laporan", "layar": ["orders", "finance-desk", "customer-card"]}
+{"id": "A0795", "pekerjaan": "uang_masuk.tolak_laporan", "kelas": "pintu", "ket": "Finance menolak laporan bayar", "layar": ["orders", "finance-desk", "customer-card"]}
+{"id": "A0796", "pekerjaan": "uang_masuk.lapor", "kelas": "pintu", "ket": "Lapor bayar: sales melaporkan pelanggan sudah transfer untuk pesanan yang wajib bayar dulu", "layar": ["orders", "hp:sales"]}
+{"id": "A0797", "pekerjaan": "selisih_bayar.hitung", "kelas": "baca", "ket": "Menakar selisih sebelum kwitansi disimpan", "layar": ["collection-worklist", "orders", "hp:sales"]}
+{"id": "A0798", "pekerjaan": "selisih_bayar.putuskan", "kelas": "pintu", "ket": "Memutus selisih dari antrean Selisih Bayar atau Pusat Persetujuan", "layar": ["payment-plans", "approvals", "finance-desk"]}
+{"id": "A0799", "pekerjaan": "selisih_bayar.batal", "kelas": "pintu", "ket": "Menganulir keputusan selisih", "layar": ["payment-plans"]}
+{"id": "A1245", "pekerjaan": "faktur_pajak.terbitkan", "kelas": "pintu", "ket": "Terbitkan faktur per pesanan (rincian pesanan, Meja Keuangan)", "layar": ["orders", "finance-desk"]}
+{"id": "A1246", "pekerjaan": "faktur_pajak.susun_draf", "kelas": "pintu", "ket": "Bangun ulang draf satu masa dari layar Pencocokan PPN", "layar": ["tax-output-recon"]}
+{"id": "A1247", "pekerjaan": "faktur_pajak.batal", "kelas": "pintu", "ket": "Batalkan faktur dari daftar Faktur Keluaran", "layar": ["tax-invoices"]}
+{"id": "A1248", "pekerjaan": "faktur_pajak.buang_draf", "kelas": "pintu", "ket": "Buang draf faktur", "layar": ["tax-invoices"]}
+{"id": "A1249", "pekerjaan": "faktur_pajak.terbitkan", "kelas": "pintu", "ket": "Terbitkan draf faktur (per surat jalan, ongkir, dokumen retur)", "layar": ["tax-invoices"]}
+{"id": "A1250", "pekerjaan": "faktur_pajak.isi_nomor", "kelas": "pintu", "ket": "Isi atau ubah NSFP", "layar": ["tax-invoices"]}
+{"id": "A1251", "pekerjaan": "faktur_pajak.ganti", "kelas": "pintu", "ket": "Terbitkan faktur pengganti", "layar": ["tax-invoices"]}
+{"id": "J001", "pekerjaan": "penagihan.ingatkan", "kelas": "pintu", "ket": "Tiap pagi 08.00: kabar piutang lewat tempo ke manajer dan penagih", "layar": ["lonceng"]}
+{"id": "J016", "pekerjaan": "penagihan.ingatkan", "kelas": "pintu", "ket": "Tiap pagi 07.55: kabar H-3, H-1, hari H, H+1 per pesanan ke penagih dan pemegang izin kwitansi", "layar": ["lonceng"]}
+{"id": "J018", "pekerjaan": "denda.hitung", "kelas": "pintu", "ket": "Tiap pagi 07.45: denda semua jadwal aktif", "layar": []}
+{"id": "J019", "pekerjaan": "kasus_keuangan.buat", "kelas": "pintu", "ket": "Tiap pagi 08.25: kasus titipan menganggur dan kwitansi kembar, naikkan yang telat", "layar": []}
+{"id": "J020", "pekerjaan": "kontrabon.ingatkan", "kelas": "pintu", "ket": "Tiap pagi 07.30: jadwal tukar faktur dan kontrabon yang terlalu lama", "layar": ["lonceng"]}
+{"id": "J046", "pekerjaan": "piutang.hitung", "kelas": "teknis", "ket": "Tiap 00.10: menghitung ulang saldo piutang tersimpan per pelanggan per PT", "layar": []}

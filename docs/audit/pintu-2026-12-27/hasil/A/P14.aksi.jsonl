@@ -1,0 +1,93 @@
+{"id": "A0055", "pekerjaan": "rekening.setujui", "kelas": "pintu", "ket": "Orang kedua menyetujui atau menolak perubahan rekening; hanya terpakai bila PT mewajibkan dua orang", "layar": ["bank-accounts"]}
+{"id": "A0056", "pekerjaan": "rekening.buat", "kelas": "pintu", "ket": "Menambah rekening kas/bank beserta saldo awalnya; kas lama tanpa rekening ikut ditetapkan otomatis", "layar": ["bank-accounts"]}
+{"id": "A0057", "pekerjaan": "rekening.tetapkan", "kelas": "pintu", "ket": "Finance memilih rekening untuk kas lama yang belum punya rekening", "layar": ["bank-accounts"]}
+{"id": "A0058", "pekerjaan": "rekening.ubah", "kelas": "pintu", "ket": "Mengubah atau menonaktifkan rekening, termasuk saldo awal dan dana tetap", "layar": ["bank-accounts"]}
+{"id": "A0059", "pekerjaan": "rekonsiliasi_bank.cocokkan", "kelas": "tanpa_pemakai", "ket": "Selalu menjawab \"sudah pindah\" (410) sesudah izin diperiksa; tidak ada layar yang memanggil (dicari kata \"/reconcile\" di frontend/src)", "layar": []}
+{"id": "A0060", "pekerjaan": "rekonsiliasi_bank.cocokkan", "kelas": "pintu", "ket": "Cocokkan otomatis satu rekening; juga menjalankan kwitansi otomatis dari mutasi", "layar": ["bank-reconciliation"]}
+{"id": "A0061", "pekerjaan": "rekonsiliasi_bank.susun", "kelas": "pintu", "ket": "Simpan bentuk berkas mutasi per bank", "layar": ["bank-reconciliation", "bank-recon-rules"]}
+{"id": "A0062", "pekerjaan": "rekonsiliasi_bank.susun", "kelas": "pintu", "ket": "Hapus bentuk berkas mutasi", "layar": ["bank-reconciliation", "bank-recon-rules"]}
+{"id": "A0063", "pekerjaan": "rekonsiliasi_bank.impor", "kelas": "tanpa_pemakai", "ket": "Impor baris mutasi yang sudah terstruktur; tidak dipanggil layar (hanya import-file yang dipanggil ReconImportPanel.jsx:98), dipakai data contoh dan uji", "layar": []}
+{"id": "A0064", "pekerjaan": "rekonsiliasi_bank.impor", "kelas": "pintu", "ket": "Impor berkas atau teks mutasi; kwitansi otomatis ikut berjalan sesudahnya", "layar": ["bank-reconciliation"]}
+{"id": "A0065", "pekerjaan": "rekonsiliasi_bank.catat", "kelas": "pintu", "ket": "Tombol cepat Catat biaya bank / Catat bunga bank dari baris mutasi", "layar": ["bank-reconciliation"]}
+{"id": "A0066", "pekerjaan": "kas.catat", "kelas": "pintu", "ket": "Satu pop-up untuk sepuluh jenis: biaya bank, biaya, prive, bunga, pendapatan lain, pindah dana, setor pajak, setoran gaji, tagihan biaya baru; tiap jenis berakhir di layanan yang berbeda", "layar": ["bank-reconciliation"]}
+{"id": "A0067", "pekerjaan": "kas.batal", "kelas": "pintu", "ket": "Batalkan pencatatan dari mutasi: kasnya, atau dokumennya (Pindah Dana, setor pajak, setoran gaji, tagihan biaya)", "layar": ["bank-reconciliation"]}
+{"id": "A0068", "pekerjaan": "kas.batal_ajuan", "kelas": "pintu", "ket": "Pengaju menarik pengajuan biaya dari mutasi. Daftar induk menulis tanpa pemanggil; ternyata dipanggil ReconLinesTable.jsx:191", "layar": ["bank-reconciliation"]}
+{"id": "A0069", "pekerjaan": "kas.setujui", "kelas": "pintu", "ket": "Orang kedua menyetujui biaya dari mutasi. Daftar induk menulis tanpa pemanggil; ternyata dipanggil ReconLinesTable.jsx:179", "layar": ["bank-reconciliation"]}
+{"id": "A0070", "pekerjaan": "kas.tolak", "kelas": "pintu", "ket": "Orang kedua menolak biaya dari mutasi. Daftar induk menulis tanpa pemanggil; ternyata dipanggil ReconLinesTable.jsx:186", "layar": ["bank-reconciliation"]}
+{"id": "A0071", "pekerjaan": "uang_masuk.tahan", "kelas": "pintu", "ket": "Titipkan uang masuk yang belum diketahui pemiliknya: kas masuk dan hutang titipan tercatat", "layar": ["bank-reconciliation"]}
+{"id": "A0072", "pekerjaan": "uang_masuk.catat", "kelas": "pintu", "ket": "Titipan dibagikan ke pesanan pelanggan; piutang turun tanpa kwitansi", "layar": ["bank-reconciliation"]}
+{"id": "A0073", "pekerjaan": "uang_masuk.lepas", "kelas": "pintu", "ket": "Batalkan titipan yang belum dibagi. Daftar induk menulis tanpa pemanggil; ternyata dipanggil ReconHoldingPanel.jsx:169", "layar": ["bank-reconciliation"]}
+{"id": "A0074", "pekerjaan": "rekonsiliasi_bank.abaikan", "kelas": "pintu", "ket": "Baris mutasi dikeluarkan dari hitungan tanpa kas dan tanpa alasan", "layar": ["bank-reconciliation"]}
+{"id": "A0075", "pekerjaan": "kas.catat", "kelas": "langkah", "ket": "Unggah bukti di baris mutasi sebelum dicatat", "layar": ["bank-reconciliation"]}
+{"id": "A0076", "pekerjaan": "kas.catat", "kelas": "langkah", "ket": "Hapus bukti di baris mutasi", "layar": ["bank-reconciliation"]}
+{"id": "A0077", "pekerjaan": "rekonsiliasi_bank.cocokkan", "kelas": "pintu", "ket": "Cocokkan satu mutasi ke satu kas (juga Terima usulan)", "layar": ["bank-reconciliation"]}
+{"id": "A0078", "pekerjaan": "rekonsiliasi_bank.cocokkan", "kelas": "pintu", "ket": "Satu mutasi dipecah ke beberapa kas", "layar": ["bank-reconciliation"]}
+{"id": "A0079", "pekerjaan": "uang_masuk.catat", "kelas": "pintu", "ket": "Kwitansi dari baris mutasi, atau menerima laporan bayar bersama mutasinya", "layar": ["bank-reconciliation", "finance-desk"]}
+{"id": "A0080", "pekerjaan": "rekonsiliasi_bank.buka_lagi", "kelas": "pintu", "ket": "Baris yang diabaikan dikembalikan ke antrean", "layar": ["bank-reconciliation"]}
+{"id": "A0081", "pekerjaan": "rekonsiliasi_bank.lepas", "kelas": "pintu", "ket": "Lepas tautan mutasi; untuk biaya/bunga/pendapatan dari mutasi sekaligus membatalkan kas dan jurnalnya, tanpa alasan", "layar": ["bank-reconciliation"]}
+{"id": "A0082", "pekerjaan": "uang_masuk.batal", "kelas": "pintu", "ket": "Batalkan kwitansi yang lahir dari mutasi, beralasan", "layar": ["bank-reconciliation"]}
+{"id": "A0083", "pekerjaan": "rekonsiliasi_bank.cocokkan", "kelas": "pintu", "ket": "Beberapa mutasi digabung ke satu kas", "layar": ["bank-reconciliation"]}
+{"id": "A0084", "pekerjaan": "rekonsiliasi_bank.impor", "kelas": "baca", "ket": "Pratinjau isi berkas mutasi, tidak menulis", "layar": ["bank-reconciliation"]}
+{"id": "A0085", "pekerjaan": "rekonsiliasi_bank.putuskan", "kelas": "pintu", "ket": "Setujui, tolak, atau hentikan aturan cocok yang ditawarkan sistem", "layar": ["bank-reconciliation", "bank-recon-rules"]}
+{"id": "A0097", "pekerjaan": "kas.catat", "kelas": "pintu", "ket": "Catat kas masuk atau keluar dengan tangan; di atas batas menjadi pengajuan orang kedua", "layar": ["cash-management"]}
+{"id": "A0098", "pekerjaan": "kas.batal", "kelas": "pintu", "ket": "Anulir kas manual; kas yang lahir dari dokumen lain ditolak dan diarahkan ke dokumennya", "layar": ["cash-management"]}
+{"id": "A0099", "pekerjaan": "rekening.pindahkan", "kelas": "pintu", "ket": "Orang kedua menyetujui pindah saldo kas ke akun per rekening (sekali per PT)", "layar": ["kas-per-rekening"]}
+{"id": "A0100", "pekerjaan": "rekening.tolak", "kelas": "pintu", "ket": "Menolak usulan pindah saldo kas", "layar": ["kas-per-rekening"]}
+{"id": "A0101", "pekerjaan": "rekening.pindahkan", "kelas": "langkah", "ket": "Menyiapkan usulan pindah saldo kas per PT", "layar": ["kas-per-rekening"]}
+{"id": "A0102", "pekerjaan": "uang_muka_karyawan.selesaikan", "kelas": "langkah", "ket": "Membuat draf laporan pertanggungjawaban (LPJ)", "layar": ["petty-cash"]}
+{"id": "A0103", "pekerjaan": "uang_muka_karyawan.selesaikan", "kelas": "langkah", "ket": "Mengubah draf LPJ", "layar": ["petty-cash"]}
+{"id": "A0104", "pekerjaan": "uang_muka_karyawan.selesaikan", "kelas": "pintu", "ket": "LPJ disetujui: beban tercatat, uang muka ditutup", "layar": ["petty-cash"]}
+{"id": "A0105", "pekerjaan": "uang_muka_karyawan.selesaikan", "kelas": "langkah", "ket": "Unggah nota LPJ", "layar": ["petty-cash"]}
+{"id": "A0106", "pekerjaan": "uang_muka_karyawan.selesaikan", "kelas": "langkah", "ket": "Hapus nota LPJ", "layar": ["petty-cash"]}
+{"id": "A0107", "pekerjaan": "penggantian_biaya.bayar", "kelas": "pintu", "ket": "Bayar kelebihan belanja LPJ ke karyawan", "layar": ["petty-cash"]}
+{"id": "A0108", "pekerjaan": "uang_muka_karyawan.tolak_lpj", "kelas": "pintu", "ket": "LPJ ditolak beralasan", "layar": ["petty-cash"]}
+{"id": "A0109", "pekerjaan": "uang_muka_karyawan.buka_lagi", "kelas": "pintu", "ket": "LPJ yang ditolak dibuka lagi oleh pembuatnya", "layar": ["petty-cash"]}
+{"id": "A0110", "pekerjaan": "uang_muka_karyawan.terima", "kelas": "pintu", "ket": "Terima sisa uang muka dari karyawan sesudah LPJ dijurnal", "layar": ["petty-cash"]}
+{"id": "A0111", "pekerjaan": "uang_muka_karyawan.selesaikan", "kelas": "langkah", "ket": "LPJ diajukan; menunggu persetujuan", "layar": ["petty-cash"]}
+{"id": "A0112", "pekerjaan": "uang_muka_karyawan.ajukan", "kelas": "langkah", "ket": "Membuat draf pengajuan dana (PD)", "layar": ["petty-cash"]}
+{"id": "A0113", "pekerjaan": "uang_muka_karyawan.ajukan", "kelas": "langkah", "ket": "Mengubah draf PD", "layar": ["petty-cash"]}
+{"id": "A0114", "pekerjaan": "uang_muka_karyawan.setujui", "kelas": "pintu", "ket": "Menyetujui PD per jenjang (atasan, pimpinan, keuangan)", "layar": ["petty-cash"]}
+{"id": "A0115", "pekerjaan": "uang_muka_karyawan.batal", "kelas": "pintu", "ket": "Batalkan PD yang uangnya belum cair", "layar": ["petty-cash"]}
+{"id": "A0116", "pekerjaan": "uang_muka_karyawan.bayar", "kelas": "pintu", "ket": "Uang PD dicairkan dari rekening terpilih", "layar": ["petty-cash"]}
+{"id": "A0117", "pekerjaan": "uang_muka_karyawan.tolak", "kelas": "pintu", "ket": "PD ditolak beralasan", "layar": ["petty-cash"]}
+{"id": "A0118", "pekerjaan": "uang_muka_karyawan.ajukan", "kelas": "pintu", "ket": "PD diajukan; batas PD terbuka per orang diperiksa", "layar": ["petty-cash"]}
+{"id": "A0119", "pekerjaan": "kas_kecil.tetapkan", "kelas": "tanpa_pemakai", "ket": "Ubah kategori beban lewat rute lama; layar Kategori Beban memakai /entity-masters/expense-categories (dicari \"expense-categories/\" di frontend/src: tidak ada PATCH)", "layar": []}
+{"id": "A0120", "pekerjaan": "opname_kas.hitung", "kelas": "pintu", "ket": "Hitung uang fisik; selisih sampai Rp 5.000 langsung dibukukan penghitungnya", "layar": ["cash-counts", "bank-accounts"]}
+{"id": "A0121", "pekerjaan": "opname_kas.setujui", "kelas": "pintu", "ket": "Orang kedua memutus selisih: selisih kas atau piutang karyawan", "layar": ["cash-counts"]}
+{"id": "A0122", "pekerjaan": "opname_kas.batal", "kelas": "pintu", "ket": "Batalkan putusan selisih; kas penyesuaiannya dibalik", "layar": ["cash-counts"]}
+{"id": "A0123", "pekerjaan": "opname_kas.tolak", "kelas": "pintu", "ket": "Hitungan ditolak, harus dihitung ulang", "layar": ["cash-counts"]}
+{"id": "A0124", "pekerjaan": "setoran_kas.ajukan", "kelas": "pintu", "ket": "Sales mengajukan setoran tunai yang dipegangnya sendiri", "layar": ["hp:sales/Titipan"]}
+{"id": "A0125", "pekerjaan": "setoran_kas.batal", "kelas": "tanpa_pemakai", "ket": "Penyetor menarik setorannya yang belum diputus; tidak ada tombolnya (dicari \"cash-deposits\" di frontend/src: hanya buat, terima, tolak, dan baca)", "layar": []}
+{"id": "A0126", "pekerjaan": "setoran_kas.terima", "kelas": "pintu", "ket": "Kasir atau Finance menerima setoran ke rekening kas/bank", "layar": ["cash-holdings"]}
+{"id": "A0127", "pekerjaan": "setoran_kas.tolak", "kelas": "pintu", "ket": "Setoran ditolak beralasan; tunai tetap di tangan sales", "layar": ["cash-holdings"]}
+{"id": "A0128", "pekerjaan": "kas.setujui", "kelas": "pintu", "ket": "Orang kedua menyetujui kas keluar manual; kas baru terbit", "layar": ["cash-management"]}
+{"id": "A0129", "pekerjaan": "kas.batal_ajuan", "kelas": "pintu", "ket": "Pengaju menarik pengajuan kas keluar manual", "layar": ["cash-management"]}
+{"id": "A0130", "pekerjaan": "kas.tolak", "kelas": "pintu", "ket": "Pengajuan kas keluar manual ditolak", "layar": ["cash-management"]}
+{"id": "A0131", "pekerjaan": "kas.terbitkan", "kelas": "pintu", "ket": "Buat bukti kas keluar/masuk dari satu atau beberapa kas", "layar": ["cash-management"]}
+{"id": "A0132", "pekerjaan": "kas.terbitkan", "kelas": "pintu", "ket": "Buat bukti kas dari baris mutasi yang sudah tercocok", "layar": ["bank-reconciliation"]}
+{"id": "A0133", "pekerjaan": "kas.batal_bukti", "kelas": "pintu", "ket": "Batalkan bukti kas; kasnya tetap", "layar": ["cash-management"]}
+{"id": "A0375", "pekerjaan": "pindah_dana.buat", "kelas": "pintu", "ket": "Pindah uang antar dua rekening satu PT, boleh dengan biaya transfer dan dua tahap", "layar": ["fund-transfers"]}
+{"id": "A0376", "pekerjaan": "pindah_dana.setujui", "kelas": "pintu", "ket": "Orang kedua menyetujui Pindah Dana (bila PT mewajibkan)", "layar": ["fund-transfers"]}
+{"id": "A0377", "pekerjaan": "pindah_dana.batal", "kelas": "pintu", "ket": "Batalkan Pindah Dana; semua kasnya dibalik", "layar": ["fund-transfers"]}
+{"id": "A0378", "pekerjaan": "pindah_dana.terima", "kelas": "pintu", "ket": "Uang yang di jalan diterima rekening tujuan", "layar": ["fund-transfers"]}
+{"id": "A0818", "pekerjaan": "kas.catat", "kelas": "langkah", "ket": "Membuat draf pengeluaran kas kecil", "layar": ["petty-cash"]}
+{"id": "A0819", "pekerjaan": "kas.catat", "kelas": "langkah", "ket": "Mengubah draf pengeluaran kas kecil", "layar": ["petty-cash"]}
+{"id": "A0820", "pekerjaan": "kas.batal", "kelas": "pintu", "ket": "Anulir pengeluaran kas kecil yang sudah tercatat", "layar": ["petty-cash"]}
+{"id": "A0821", "pekerjaan": "kas.setujui", "kelas": "pintu", "ket": "Orang kedua menyetujui pengeluaran kas kecil", "layar": ["petty-cash"]}
+{"id": "A0822", "pekerjaan": "kas.batal_ajuan", "kelas": "pintu", "ket": "Batalkan draf atau pengajuan pengeluaran kas kecil", "layar": ["petty-cash"]}
+{"id": "A0823", "pekerjaan": "kas.catat", "kelas": "pintu", "ket": "Pengeluaran kas kecil dicatat: kas dan jurnal terbit, atau menjadi pengajuan", "layar": ["petty-cash"]}
+{"id": "A0824", "pekerjaan": "kas.catat", "kelas": "langkah", "ket": "Unggah nota pengeluaran kas kecil", "layar": ["petty-cash"]}
+{"id": "A0825", "pekerjaan": "kas.catat", "kelas": "langkah", "ket": "Hapus nota pengeluaran kas kecil. Daftar induk menulis tanpa pemanggil; dipanggil kasKecilDokumenParts.jsx:121 (alamat dirakit)", "layar": ["petty-cash"]}
+{"id": "A0826", "pekerjaan": "kas.tolak", "kelas": "pintu", "ket": "Pengeluaran kas kecil ditolak", "layar": ["petty-cash"]}
+{"id": "A0827", "pekerjaan": "kas_kecil.isi_ulang", "kelas": "pintu", "ket": "Isi ulang dana tetap: nominal dihitung sistem, hasilnya Pindah Dana bertanda", "layar": ["petty-cash", "bank-accounts"]}
+{"id": "A0940", "pekerjaan": "penggantian_biaya.ajukan", "kelas": "langkah", "ket": "Membuat draf klaim reimbursement", "layar": ["petty-cash"]}
+{"id": "A0941", "pekerjaan": "penggantian_biaya.ajukan", "kelas": "langkah", "ket": "Mengubah draf klaim", "layar": ["petty-cash"]}
+{"id": "A0942", "pekerjaan": "penggantian_biaya.ajukan", "kelas": "pintu", "ket": "Klaim diajukan", "layar": ["petty-cash"]}
+{"id": "A0943", "pekerjaan": "penggantian_biaya.batal", "kelas": "pintu", "ket": "Anulir klaim yang sudah disetujui tetapi belum dibayar", "layar": ["petty-cash"]}
+{"id": "A0944", "pekerjaan": "penggantian_biaya.setujui", "kelas": "pintu", "ket": "Klaim disetujui: beban dan hutang ke karyawan tercatat; jalur gaji masuk antrean penggajian", "layar": ["petty-cash"]}
+{"id": "A0945", "pekerjaan": "penggantian_biaya.batal", "kelas": "pintu", "ket": "Batalkan klaim yang belum disetujui", "layar": ["petty-cash"]}
+{"id": "A0946", "pekerjaan": "penggantian_biaya.bayar", "kelas": "pintu", "ket": "Finance membayar klaim dari kas atau bank", "layar": ["petty-cash"]}
+{"id": "A0947", "pekerjaan": "penggantian_biaya.ajukan", "kelas": "langkah", "ket": "Unggah nota klaim", "layar": ["petty-cash"]}
+{"id": "A0948", "pekerjaan": "penggantian_biaya.ajukan", "kelas": "langkah", "ket": "Hapus nota klaim. Daftar induk menulis tanpa pemanggil; dipanggil kasKecilDokumenParts.jsx:121 (alamat dirakit)", "layar": ["petty-cash"]}
+{"id": "A0949", "pekerjaan": "penggantian_biaya.tolak", "kelas": "pintu", "ket": "Klaim ditolak", "layar": ["petty-cash"]}
+{"id": "J021", "pekerjaan": "uang_muka_karyawan.ingatkan", "kelas": "pintu", "ket": "Mengingatkan pembuat dan pemegang uang sehari sebelum LPJ jatuh tempo dan saat lewat; tidak mengubah uang", "layar": ["otomatis"]}
