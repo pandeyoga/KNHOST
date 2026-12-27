@@ -1,32 +1,31 @@
 #!/usr/bin/env python3
-"""(d) INV-PINTU-04 — kolom penting hanya ditulis di pintunya.
+"""INV-PINTU-04: kolom penting hanya ditulis di pintunya.
 
-KENAPA. 199 temuan (38 berat) lahir karena aturan dipasang di tombol, sedangkan tulisannya bisa dilakukan dari mana saja. Pemeriksa yang ada menjaga
-status roll dan status dokumen bernomor; panjang, grade, gudang, pemilik, harga pokok, tahap, dan sisa tagihan tidak dijaga siapa pun.
+KENAPA. 199 temuan audit 27 Des 2026 (38 berat) lahir karena aturan dipasang di tombol, sedangkan tulisannya bisa dilakukan dari mana saja. Pemeriksa yang
+sudah ada menjaga status roll dan status dokumen bernomor; panjang, grade, gudang, pemilik, harga pokok, tahap, dan sisa tagihan tidak dijaga siapa pun.
 
 APA YANG DIHITUNG. Setiap tulisan langsung ke basis data (`db.<koleksi>.update/replace/find_one_and_update/bulk_write`, `pintu_status.*`) yang `$set`,
-`$inc`, `$setOnInsert`, atau pipelinenya memuat kolom di `registri/kolom_penting.json`, di luar berkas/fungsi pintunya. Kolom `lahir` = penyisipan
-dokumen baru (`insert_*`). Isian yang dirakit di fungsi yang sama, di fungsi pembantu, dan yang dititipkan ke `roll_state.transition(extra_set=…)`
-ikut dibaca (yang terakhir lolos dari verify_roll_status_writer).
+`$inc`, `$setOnInsert`, atau pipelinenya memuat kolom di `data/satu_pintu/kolom_penting.json`, di luar berkas atau fungsi pintunya. Kolom `lahir` =
+penyisipan dokumen baru (`insert_*`). Isian yang dirakit di fungsi yang sama, di fungsi pembantu, dan yang dititipkan ke
+`roll_state.transition(extra_set=…)` ikut dibaca (yang terakhir lolos dari verify_roll_status_writer).
 Isian yang datang dari pemanggil dan tidak terbaca dilaporkan sebagai "tidak terbaca", tidak dituduh.
 
-RATCHET per (kolom, fungsi): fungsi baru yang menulis kolom penting = merah walau berkasnya sudah punya penulis lain.
+MENAHAN per (kolom, fungsi): fungsi baru yang menulis kolom penting ditahan walau berkasnya sudah punya penulis lain. Fungsi yang hanya berganti nama di
+modul yang sama tidak ditahan.
 
 TIDAK MENANGKAP: tulisan lewat pintu tetapi dengan aturan yang salah, tulisan yang kolomnya baru diketahui saat berjalan, dan skrip di luar aplikasi.
 
-Pakai: python periksa_penulis_kolom.py [--daftar] [--awal] [--rapikan] [--json] [--self-test]
+Pakai: python scripts/guardrails/verify_pintu_penulis_kolom.py [--daftar] [--rapikan] [--self-test]
 """
 from __future__ import annotations
 
 import ast
-import json
-import sys
 from collections import Counter, defaultdict
-from typing import Dict, List, Set, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
-import _dasar as D
-from _dasar import Guard
-from verify_roll_status_writer import _Fn  # noqa: E402  (scripts/guardrails)
+import _satu_pintu as D
+from _satu_pintu import Bagian, Hasil, Masalah
+from verify_roll_status_writer import _Fn
 
 SETEL = {"$set", "$setOnInsert", "$inc", "$min", "$max", "$mul", "$addFields"}
 
@@ -111,7 +110,7 @@ class Isian:
         if node is None or dalam > 4:
             return [("?", n)]
         lain = Isian(self.srv, tujuan, _Fn(node)); h = []
-        for r in ast.walk(node):
+        for r in D.simpul(node):
             if isinstance(r, ast.Return) and r.value is not None:
                 h += lain.pasangan(r.value, dalam + 2)
         return h or [("?", n)]
@@ -151,7 +150,7 @@ def tulisan(srv: D.Server) -> List[Tuple[str, str, Tuple[str, str], int, Set[str
             isi = isi or Isian(srv, k, _Fn(node))
             if op == "bulk_write":
                 kol: Set[str] = set()
-                for x in ast.walk(node):
+                for x in D.simpul(node):
                     if isinstance(x, ast.Call) and getattr(x.func, "id", getattr(x.func, "attr", "")) in ("UpdateOne", "UpdateMany", "ReplaceOne", "InsertOne") and x.args:
                         kol |= isi.kolom(x.args[1] if len(x.args) > 1 else x.args[0], "update_one")
                 h.append((c, op, k, call.lineno, kol or {"?"})); continue
@@ -164,7 +163,7 @@ def tulisan(srv: D.Server) -> List[Tuple[str, str, Tuple[str, str], int, Set[str
                 continue
             h.append((c, op, k, call.lineno, isi.kolom(a, op)))
         # `roll_state.transition(..., extra_set={"length_remaining": 0})`: statusnya lewat pintu, tetapi kolom lain ditulis pemanggilnya
-        for n in ast.walk(node):
+        for n in D.simpul(node):
             if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "transition" and isinstance(n.func.value, ast.Name) \
                     and k[0] != "services.roll_state":
                 i = srv.imp[k[0]].get(n.func.value.id) or srv._impor(node, k[0]).get(n.func.value.id)
@@ -181,7 +180,8 @@ def tulisan(srv: D.Server) -> List[Tuple[str, str, Tuple[str, str], int, Set[str
     return h
 
 
-def nilai(srv: D.Server, aturan: Dict[str, dict]) -> Tuple[Dict[str, str], Counter, Counter]:
+def nilai(srv: D.Server, aturan: Dict[str, dict]) -> Tuple[Dict[str, Masalah], Counter, Counter]:
+    """→ (tulisan di luar pintu, jumlah fungsinya per kolom, jumlah tulisan yang tidak terbaca per kolom)."""
     kini, per, buta = {}, Counter(), Counter()
     menurut = defaultdict(list)
     for nama, a in aturan.items():
@@ -199,26 +199,30 @@ def nilai(srv: D.Server, aturan: Dict[str, dict]) -> Tuple[Dict[str, str], Count
                 kena = bool(set(a["kolom"]) & kol)
                 if not kena and "?" in kol:
                     buta[nama] += 1
-            if kena:
-                k = f"{nama}|{m}.{f}"
-                if k not in kini:
-                    per[nama] += 1
-                kini[k] = f"{srv.pohon[m][0]}:{baris} menulis {', '.join(sorted(set(a['kolom']) & kol)) or 'dokumen baru'}; pintunya {', '.join(a['pintu']) or 'BELUM ADA'}"
+            q = f"{nama}|{m}.{f}"
+            if kena and q not in kini:
+                per[nama] += 1
+                kini[q] = Masalah(f"{m}.{f} " + (f"membuat {a.get('awam', nama)} di luar pintunya." if a["kolom"] == ["lahir"] else f"mengubah {a.get('awam', nama)} di luar pintunya ({', '.join(sorted(set(a['kolom']) & kol))})."),
+                                  f"{srv.pohon[m][0]}:{baris}", a.get("resmi") or ", ".join(a["pintu"]) or "belum ada satu fungsinya",
+                                  "Panggil pintunya. Kalau pintunya belum punya fungsi yang cocok, tambahkan di sana, bukan di sini." if a["pintu"] else
+                                  "Pintunya belum dibuat, jadi jangan menambah penulis lagi: panggil fungsi yang sudah menulisnya, atau buat pintunya dulu dan pindahkan yang lama ke sana.",
+                                  ", ".join(sorted(set(a["kolom"]) & kol)))
     return kini, per, buta
 
 
-def jalan(arg: List[str]) -> int:
-    srv = D.server(); aturan = D.muat_registri("kolom_penting.json")["isi"]; kini, per, buta = nilai(srv, aturan)
-    g = Guard("INV-PINTU-04", "kolom penting hanya ditulis di pintunya")
-    if "--json" not in arg:
-        for n, a in aturan.items():
-            print(f"  {n:34} {per[n]:3} fungsi di luar pintu · {buta[n]:3} tulisan tidak terbaca · pintu {a['keadaan']}: {', '.join(a['pintu']) or '-'}")
-    return D.jalankan(g, "penulis_kolom", kini, "Fungsi yang menulis kolom penting di luar pintunya. Hanya boleh menyusut.", arg,
-                      "Panggil pintunya. Bila pintunya belum punya fungsi yang cocok, tambahkan di sana, bukan di sini.", sum(per.values()) + len(aturan))
+def periksa(k: D.Keadaan, dasar: Optional[Dict[str, str]] = None) -> Hasil:
+    kini, per, buta = nilai(k.srv, k.kolom)
+    b = Bagian("penulis_kolom", kini, "Fungsi yang menulis kolom penting di luar pintunya. Hanya boleh menyusut.", dasar)
+    for q in b.baru:   # kolom yang pintunya belum ada: sebut penulis yang sudah ada supaya tidak lahir satu lagi
+        nama = q.split("|")[0]; lama = [x.split("|")[1] for x in b.dasar if x.startswith(nama + "|")]
+        if not k.kolom[nama]["pintu"] and lama:
+            kini[q].pintu += "; yang sudah menulisnya: " + ", ".join(lama[:3])
+    return Hasil("INV-PINTU-04", "kolom penting hanya ditulis di pintunya", [b], len(k.srv.fn),
+                 [f"{len(k.kolom)} kelompok kolom · " + " · ".join(f"{n} {per[n]}" for n in k.kolom if per[n]),
+                  f"tulisan yang isinya tidak terbaca (dilaporkan, tidak dituduh): {sum(buta.values())}"])
 
 
 def uji_diri() -> int:
-    g = Guard("INV-PINTU-04 SELF-TEST", "penulis kolom penting (dua arah)")
     A = {"grade": {"koleksi": "inventory_rolls", "kolom": ["grade"], "pintu": ["services.grade"], "keadaan": "ada"},
          "terima": {"koleksi": "purchase_orders", "kolom": ["items.received_qty"], "pintu": [], "keadaan": "belum"},
          "lahir": {"koleksi": "inventory_rolls", "kolom": ["lahir"], "pintu": ["services.lahir.buat"], "keadaan": "ada"},
@@ -238,12 +242,15 @@ def uji_diri() -> int:
         ("status lewat pintu_status", 'from services import pintu_status\nasync def f():\n    await pintu_status.tulis("sales_orders", {}, {"$set": {"status": "x"}})\n', "services/x.py", []),
         ("status langsung", 'async def f():\n    await db.sales_orders.update_one({}, {"$set": {"status": "x"}})\n', "services/x.py", ["status|services.x.f"]),
     ]
-    for n, src, berkas, harap in kasus:
-        g.bump(); dapat = sorted(nilai(D.Server({berkas: src, "services/pintu_status.py": "async def tulis(*a): ...\n", "services/roll_state.py": "async def transition(*a, **k): ...\n"}), A)[0])
-        if dapat != harap:
-            g.add(f"kasus '{n}': diharapkan {harap}, dapat {dapat}")
-    return g.finish()
+    bantu = {"services/pintu_status.py": "async def tulis(*a): ...\n", "services/roll_state.py": "async def transition(*a, **k): ...\n"}
+    hasil = [(n, sorted(nilai(D.Server({berkas: src, **bantu}), A)[0]), harap) for n, src, berkas, harap in kasus]
+    k = lambda *f: D.Keadaan(D.Server({"services/x.py": "".join(f'async def {n}():\n    await db.inventory_rolls.update_one({{}}, {{"$set": {{"grade": "B"}}}})\n' for n in f), **bantu}), D.Layar({}),  # noqa: E731
+                             {"kolom_penting": {"grade": {**A["grade"], "awam": "mutu roll", "resmi": "putusan di SPK Inspeksi"}}})
+    dasar = {"grade|services.x.lama": ""}; baru = periksa(k("lama", "kilat"), dasar).baru
+    return D.uji("INV-PINTU-04", "penulis kolom penting (merah dan hijau)", hasil + [
+        ("penulis lama tidak menahan", periksa(k("lama"), dasar).baru, []), ("fungsi yang berganti nama tidak menahan", periksa(k("nama_baru"), dasar).baru, []),
+        ("penulis kedua di berkas yang sama menahan, pesannya menyebut pintunya", len(baru) == 1 and all(x in str(baru[0]) for x in ("services.x.kilat", "mutu roll", "putusan di SPK Inspeksi", "Panggil pintunya")), True)])
 
 
 if __name__ == "__main__":
-    sys.exit(uji_diri() if "--self-test" in sys.argv else jalan(sys.argv[1:]))
+    D.utama(periksa, uji_diri)

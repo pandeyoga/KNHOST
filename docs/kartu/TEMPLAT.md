@@ -4,11 +4,11 @@
 > kartu Tanya KN, impor, atau angka baru. Pemeriksa menolak kartu yang bagiannya hilang atau masih berisi `(isi)`. Satu kartu paling banyak satu layar.
 
 ## 1. Pekerjaannya
-id: (isi, `objek.kerja` dari registri)
+id: (isi, `objek.kerja` dari buku daftar)
 Kejadian usahanya: (isi, satu kalimat; bukan nama layar)
 
 ## 2. Sudah ada?
-Perintah yang dijalankan: `python scripts/guardrails/satu_pintu/periksa_pekerjaan.py --cari (isi)`
+Perintah yang dijalankan: `python scripts/guardrails/verify_pintu_pekerjaan.py --cari (isi)`
 Yang ditemukan dan mengapa bukan pekerjaan yang sama: (isi)
 
 ## 3. Pintu resminya
@@ -29,7 +29,7 @@ Yang dikembalikan: (isi, daftar yang sama dengan yang ditulis saat maju)
 Alamat, tombol, dan layar yang dihapus: (isi; bila tidak ada cara lama, tulis "tidak ada" dan bukti pencariannya)
 
 ## 8. Angka yang terpengaruh
-Nama angka dari `registri/angka.json` dan uji bandingnya: (isi)
+Nama angka dari `scripts/guardrails/data/satu_pintu/angka.json` dan uji bandingnya: (isi)
 
 ## 9. Jalur tidak lancar
 Dibatalkan, ditolak, baru sebagian, diubah belakangan, dua orang bersamaan, mati di tengah, data lama, bulan sudah ditutup: (isi, satu baris masing-masing atau nama ujinya)

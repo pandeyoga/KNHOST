@@ -180,6 +180,12 @@ STATIK=(
   # memanggil `entity_ctx` (LUNAK) — begitu `entity_ctx` dihapus, endpoint tanpa auth
   # pun tetap dinilai lolos. Self-test menjaga kedua arah itu tetap terkunci.
   "guard:auth_coverage SELF-TEST (bukti-merah penjaga auth)|python scripts/guardrails/verify_auth_coverage.py --self-test"
+  # PP-01 (keputusan pemilik P1–P4, 28 Des 2026) — INV-PINTU-01…08. Satu pekerjaan satu pintu: alamat simpan, pekerjaan, dan
+  # layar pengirim dicocokkan dengan buku daftar `scripts/guardrails/data/satu_pintu/`. MENAHAN hanya masalah baru; masalah lama
+  # tercatat di `baselines/satu_pintu/` dan hanya boleh turun. Delapan pemeriksa dalam satu proses (±27 s, kode dibaca sekali),
+  # diletakkan di awal supaya jalan bersamaan dengan yang lain. Satu saja: `verify_pintu_<nama>.py`.
+  "guard:satu_pintu SELF-TEST (INV-PINTU-01…08, tiap pemeriksa bisa memerah dan tidak salah tuduh)|python scripts/guardrails/verify_satu_pintu.py --self-test"
+  "guard:satu_pintu (INV-PINTU-01…08, satu pekerjaan satu pintu)|python scripts/guardrails/verify_satu_pintu.py"
   "validate_compliance (file/naming/docs/api/env)|python scripts/validate_compliance.py"
   "check_nav_map (navigasi vs SSOT)|python scripts/check_nav_map.py"
   "guard:modal_dismiss (INV-UI-01, modal auto-close)|python scripts/guardrails/verify_modal_dismiss.py"

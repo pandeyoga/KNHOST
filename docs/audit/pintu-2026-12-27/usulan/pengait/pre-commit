@@ -2,13 +2,13 @@
 # Satu pintu, sebelum commit: hanya yang cepat (registri pekerjaan dan penjaga garis dasar), dan hanya bila kode aplikasinya berubah.
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 1
-git diff --cached --name-only --diff-filter=ACMRD | grep -qE '^(backend/(routers|services|config_|server)|frontend/src/|scripts/guardrails/satu_pintu/)' || exit 0
+git diff --cached --name-only --diff-filter=ACMRD | grep -qE '^(backend/(routers|services|config_|server)|frontend/src/|scripts/guardrails/(verify_pintu_|verify_satu_pintu|_satu_pintu|data/satu_pintu/|baselines/satu_pintu/))' || exit 0
 PY="$(command -v python3 || command -v python)" || { echo "satu pintu: python tidak ada, dilewati; pemeriksaan penuh jalan sebelum push"; exit 0; }
-"$PY" scripts/guardrails/satu_pintu/jalankan_semua.py --hanya pekerjaan,penjaga && exit 0
+"$PY" scripts/guardrails/verify_satu_pintu.py --hanya pekerjaan,penjaga && exit 0
 cat <<'T'
 
 Commit ditahan: ada pekerjaan yang lahir di luar pintunya.
-  · cari pintunya:  python scripts/guardrails/satu_pintu/periksa_pekerjaan.py --cari <kata>
+  · cari pintunya:  python scripts/guardrails/verify_pintu_pekerjaan.py --cari <kata>
   · pintu baru atau pekerjaan baru hanya dengan jawaban pemilik; JANGAN menambah garis dasar.
 T
 exit 1

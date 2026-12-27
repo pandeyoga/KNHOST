@@ -1,6 +1,5 @@
 {
-"_catatan": "pekerjaan|alamat yang sudah ada saat dipasang; hanya boleh menyusut",
-"jumlah": 1988,
+"_catatan": "pekerjaan|alamat yang sudah ada saat dipasang. Hanya boleh menyusut.",
 "butir": {
 "absen.catat|POST /api/hr/attendance/clock-in": "",
 "absen.catat|POST /api/hr/attendance/clock-out": "",

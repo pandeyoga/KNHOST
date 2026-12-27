@@ -40,6 +40,35 @@ terakhir dijaga oleh Anda: setiap "pekerjaan baru" muncul di daftar yang harus A
 
 ---
 
+## 0. Keadaan pemasangan (PP-01, 28 Des 2026)
+
+Pemilik menyetujui P1 sampai P4. Kedelapan pemeriksa sudah pindah dari `alat/pemeriksa/` ke `scripts/guardrails/` dan terdaftar di `scripts/gate.sh`. Bagian 3 di bawah
+mencatat angka purwarupanya; angka yang berlaku ada di `memory/INVARIANTS.md` dan keluaran `python scripts/guardrails/verify_satu_pintu.py`.
+
+| Nama di dokumen ini | Nama terpasang (`scripts/guardrails/`) |
+|---|---|
+| `jalankan_semua` | `verify_satu_pintu.py` (semuanya, satu proses) |
+| (a) `periksa_pekerjaan` | `verify_pintu_pekerjaan.py`, juga `--cari <kata>` |
+| (b) `periksa_alamat_yatim` | `verify_pintu_alamat_yatim.py` |
+| (c) `periksa_tanpa_batal` | `verify_pintu_tanpa_batal.py` |
+| (d) `periksa_penulis_kolom` | `verify_pintu_penulis_kolom.py` |
+| (e) `periksa_pengaturan` | `verify_pintu_pengaturan.py` |
+| (f) `uji_angka_sama` | `verify_pintu_angka_sama.py` |
+| (g) `periksa_pesan_penolakan` | `verify_pintu_pesan_penolakan.py` |
+| (h) `periksa_penjaga` | `verify_pintu_penjaga.py` |
+| `registri/` | `data/satu_pintu/` |
+| `garis_dasar/` | `baselines/satu_pintu/` |
+| `usulan/KARTU_PEKERJAAN.md` | `docs/kartu/TEMPLAT.md` |
+
+**Seandainya sudah terpasang** (`python alat/putar_ulang.py`). Dari 20 commit terakhir yang menyentuh kode aplikasi, satu ditahan: `6b94c892`, permintaan QC di pesanan. Alamatnya
+memang cara ke-11 untuk membuat SPK periksa; dua penahanan lainnya di commit itu hilang sendiri 25 menit kemudian saat layarnya menyusul. Ditambah 14 commit lebih lama yang
+kebanyakan menambah alamat simpan, sesudah didaftarkan ada 29 penahanan: 16 pintu tambahan, 4 tulisan di luar pintu atau tanpa cara batal, dan 9 yang hanya karena server dikirim lebih dulu dari
+layarnya. Empat dari 16 pintu tambahan itu langkah di dokumen yang sama, jadi cukup ditulis `langkah`. Lima jenis salah tuduh yang ditemukan sudah dibetulkan dan masing-masing punya kasus
+di `--self-test`.
+
+Belum dipasang, menunggu pemilik: bagian AGENTS.md, pengait git dan Claude Code, serta pemeriksaan di GitHub (`usulan/`, jalurnya sudah disesuaikan). Selama itu penjaganya
+hanya menahan bila gate dijalankan.
+
 ## 1. Mengapa aturan tertulis tidak cukup: buktinya
 
 | Bukti | Sumber |

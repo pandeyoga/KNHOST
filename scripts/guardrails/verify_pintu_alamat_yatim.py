@@ -1,77 +1,67 @@
 #!/usr/bin/env python3
-"""(b) INV-PINTU-02 — tidak ada alamat simpan tanpa pemakai: cara lama ditutup di perubahan yang sama dengan lahirnya cara baru.
+"""INV-PINTU-02: tidak ada alamat simpan tanpa pemakai. Cara lama ditutup di perubahan yang sama dengan lahirnya cara baru (keputusan pemilik P2).
 
-KENAPA. Dari 30 Nov sampai 27 Des 241 alamat simpan baru dibuat dan tidak satu pun ditutup. Alamat yang tidak dipakai layar tetap menerima perintah
+KENAPA. Dari 30 Nov sampai 27 Des 2026 241 alamat simpan baru dibuat dan tidak satu pun ditutup. Alamat yang tidak dipakai layar tetap menerima perintah
 dengan aturan lama yang lebih longgar (PG-271: 100 yard siap jual tanpa PO, tanpa alasan, tanpa jurnal).
 
 APA YANG DIHITUNG. Setiap alamat simpan yang tidak dipanggil atau disebut oleh: layar (`frontend/src`), alat (`middleware/`), atau jalur yang dikirim
 server ke layar (mis. `"path": f"/cash-counts/{id}/approve"` di antrean persetujuan). Uji, seed, dan skrip pemeriksa TIDAK dihitung sebagai pemakai.
-Alamat yang memang dipanggil pihak luar (webhook, alat yang sumbernya tidak di repo ini) ditulis beserta alasannya di `registri/pemakai_luar.json`.
-
-RATCHET per alamat: alamat yatim baru = merah. Alamat yang ditutup dicabut dari garis dasar dengan --rapikan.
+Alamat yang memang dipanggil pihak luar (webhook, alat yang sumbernya tidak di repo ini) ditulis beserta alasannya di `data/satu_pintu/pemakai_luar.json`.
+Yang sudah dipastikan orang tidak punya pemakai (`kelas: tanpa_pemakai` di rute.json, audit 27 Des) ikut dihitung walau mesin ragu.
 
 TIDAK MENANGKAP: alamat yang fungsinya masih disebut di layar tetapi tombolnya sudah tidak ada (pemeriksa hanya melihat teks kode), dan alamat lama yang
-masih punya tombol. Yang kedua dijaga (a) lewat jumlah pintu per pekerjaan.
+masih punya tombol. Yang kedua dijaga verify_pintu_pekerjaan lewat jumlah pintu per pekerjaan.
 
-Pakai: python periksa_alamat_yatim.py [--daftar] [--awal] [--rapikan] [--json] [--mesin] [--self-test]
+Pakai: python scripts/guardrails/verify_pintu_alamat_yatim.py [--daftar] [--rapikan] [--self-test]
 """
 from __future__ import annotations
 
 import ast
 import re
-import sys
 from collections import Counter
-from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 
-import _dasar as D
-from _dasar import Guard
+import _satu_pintu as D
+from _satu_pintu import Bagian, Hasil, Masalah
 
 #: daftar aturan yang menyebut alamat tanpa memanggilnya
 DAFTAR_ATURAN = re.compile(r"^(idempotency|login_only_endpoints|nominal_registry|entity_write_guard|server|live_middleware|penjaga_isian|services\.isian_tersembunyi|permissions_config|access_modules)$")
-ALAT = re.compile(r"\.(py|kt|java|js|ts|go|cs|html)$")
+
+
+ALAMAT = re.compile(r"(?:POST |PUT |PATCH |DELETE )?/[a-z][\w{}/.-]*")
+
+
+def _alamat_di(t: ast.Module) -> Set[str]:
+    lewati, h = set(), set()
+    for n in D.simpul(t):
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Module)):
+            if n.body and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant):
+                lewati.add(id(n.body[0].value))
+            for d in getattr(n, "decorator_list", ()):
+                lewati |= {id(x) for x in D.simpul(d)}
+    for n in D.simpul(t):
+        s = None
+        if isinstance(n, ast.JoinedStr):
+            s = "".join(v.value if isinstance(v, ast.Constant) else "{}" for v in n.values)
+        elif isinstance(n, ast.Constant) and isinstance(n.value, str) and "/" in n.value[:8]:
+            s = re.sub(r"\{\w+\}", "{}", n.value)
+        if s and id(n) not in lewati and s.count("/") > 1 and ALAMAT.fullmatch(s):
+            h.add(D.Layar.rapikan(s.split(" ")[-1]))
+    return h
 
 
 def dari_server(srv: D.Server) -> Set[str]:
     """Alamat yang dirakit server lalu dikirim ke layar (nilai kamus atau argumen, bukan penanda rute dan bukan uraian)."""
-    h = set()
-    for m, (_, t) in srv.pohon.items():
-        if DAFTAR_ATURAN.match(m):
-            continue
-        lewati = set()
-        for n in ast.walk(t):
-            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Module)):
-                if n.body and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant):
-                    lewati.add(id(n.body[0].value))
-                for d in getattr(n, "decorator_list", ()):
-                    lewati |= {id(x) for x in ast.walk(d)}
-        for n in ast.walk(t):
-            if id(n) in lewati:
-                continue
-            s = None
-            if isinstance(n, ast.JoinedStr):
-                s = "".join(v.value if isinstance(v, ast.Constant) else "{}" for v in n.values)
-            elif isinstance(n, ast.Constant) and isinstance(n.value, str):
-                s = re.sub(r"\{\w+\}", "{}", n.value)
-            if s and re.fullmatch(r"(?:POST |PUT |PATCH |DELETE )?/[a-z][\w{}/.-]*", s) and s.count("/") > 1:
-                h.add(D.Layar.rapikan(s.split(" ")[-1]))
-    return h
+    return set().union(*(D.ingat(t, "alamat", _alamat_di) for m, (_, t) in srv.pohon.items() if not DAFTAR_ATURAN.match(m)))
+
+
+def _kode_di(t: ast.Module) -> Set[str]:
+    return {n.value.replace("_", "-") for n in D.simpul(t) if isinstance(n, ast.Constant) and isinstance(n.value, str) and re.fullmatch(r"[a-z]+([-_][a-z0-9]+)+", n.value)}
 
 
 def kode_server(srv: D.Server) -> Set[str]:
     """Kode langkah yang dikirim layanan ke layar lalu dirangkai menjadi alamat (`start-review`, `return-final`)."""
-    return {n.value.replace("_", "-") for m, (_, t) in srv.pohon.items() if m.startswith(("services.", "routers.")) for n in ast.walk(t)
-            if isinstance(n, ast.Constant) and isinstance(n.value, str) and re.fullmatch(r"[a-z]+([-_][a-z0-9]+)+", n.value)}
-
-
-def pemakai_alat(akar: Optional[Path] = None) -> Dict[str, str]:
-    """Teks tiap aplikasi alat di middleware/ (tanpa uji dan simulator)."""
-    akar = akar or D.AKAR / "middleware"; h = {}
-    if akar.exists():
-        for app in sorted(p for p in akar.iterdir() if p.is_dir()):
-            h[app.name] = "\n".join(p.read_text(encoding="utf-8", errors="ignore") for p in sorted(app.rglob("*"))
-                                    if p.is_file() and ALAT.search(p.name) and not re.search(r"/(tests?|simulator|docs|androidTest|evidence)/", str(p)))
-    return h
+    return set().union(*(D.ingat(t, "kode", _kode_di) for m, (_, t) in srv.pohon.items() if m.startswith(("services.", "routers."))))
 
 
 def dipakai_alat(alamat: str, alat: Dict[str, str]) -> str:
@@ -183,57 +173,57 @@ def yatim(rute: List[D.Rute], layar: D.Layar, server: Set[str], alat: Dict[str, 
             butuh = _cocok_longgar(rs, u)
             if butuh is None:
                 continue
-            if all(q.replace("_", "-") in dekat(f) or q.replace("_", "-") in kode for q in butuh):
+            # Kode langkah dari server hanya bukti bila awal alamatnya tertulis di pemanggilnya (`/retur/${id}/${langkah}`). Tanpa itu, kata apa pun
+            # yang kebetulan sama di server akan membebaskan alamat baru.
+            langkah = kode if any("{}" not in q for q in u) else ()
+            if all(q.replace("_", "-") in dekat(f) or q.replace("_", "-") in langkah for q in butuh):
                 kena = True; break
         if not kena:
             h[r.kunci] = f"{r.berkas}:{r.baris} {r.fungsi}"
     return h
 
 
-def jalan(arg: List[str]) -> int:
-    srv, layar = D.server(), D.layar(); rute = srv.rute()
-    luar = D.muat_registri("pemakai_luar.json").get("isi", {})
-    kini = yatim(rute, layar, dari_server(srv), pemakai_alat(), luar, kode_server(srv))
-    # Yang sudah dipastikan orang tidak punya pemakai (audit 27 Des) tetap dihitung walau mesin ragu karena layar merakit alamatnya saat berjalan.
-    tangan = {k for k, r in D.muat_registri("rute.json").get("isi", {}).items() if r["kelas"] == "tanpa_pemakai"}
-    mesin = set(kini)
-    for r in rute:
-        if r.kunci in tangan and r.kunci not in kini and r.kunci not in luar:
-            kini[r.kunci] = f"{r.berkas}:{r.baris} {r.fungsi} (dipastikan audit)"
-    if "--mesin" in arg:
-        kini = {k: v for k, v in kini.items() if k in mesin}
-    g = Guard("INV-PINTU-02", "tidak ada alamat simpan tanpa pemakai (cara lama yang masih hidup)")
-    buta = [f"{f}:{b}" for f, b, _, u in layar.panggilan() if not u]
-    print(f"  {sum(r.metode != 'GET' for r in rute)} alamat simpan diperiksa · {len(layar.teks)} berkas layar · {len(luar)} dipakai pihak luar · {len(buta)} panggilan layar yang alamatnya tidak terbaca")
-    print(f"  tanpa pemakai: {len(kini)} = ditemukan mesin {len(mesin)} + hanya terlihat orang {len(kini) - len(mesin & set(kini))}")
-    return D.jalankan(g, "alamat_yatim", kini, "Alamat simpan tanpa pemakai saat dipasang (cara lama). Hanya boleh menyusut.", arg,
-                      "Alamat ini tidak dipanggil siapa pun. Pakai dari layar, atau hapus. Bila dipanggil pihak luar, tulis di registri/pemakai_luar.json beserta siapa.", len(rute))
+def periksa(k: D.Keadaan, dasar: Optional[Dict[str, str]] = None) -> Hasil:
+    mesin = yatim(k.rute_kode, k.layar, dari_server(k.srv), k.alat, k.luar, kode_server(k.srv)); kini = {}
+    orang = {q for q, r in k.rute.items() if r["kelas"] == "tanpa_pemakai" and q in k.simpan and q not in k.luar} - set(mesin)
+    for q in [*mesin, *sorted(orang)]:
+        r = k.simpan[q]; i = next((i for i in k.rute.get(q, {}).get("pekerjaan", ()) if i in k.kerja), "")
+        kini[q] = Masalah(f"{q} menerima simpanan tetapi tidak dipanggil layar, alat, atau server mana pun.", f"{r.berkas}:{r.baris} {r.fungsi}",
+                          f"{k.kerja[i]['nama']}: {k.pintu_resmi(i)}" if i else "",
+                          "Hubungkan ke tombolnya di perubahan ini, atau hapus alamatnya. Kalau yang memanggil pihak luar (alat, webhook), tulis siapa dan buktinya di "
+                          f"{D.BUKU}/pemakai_luar.json.", catat=f"{r.modul}.{r.fungsi}")
+    buta = sum(not u for _, _, _, u in k.layar.panggilan())
+    return Hasil("INV-PINTU-02", "tidak ada alamat simpan tanpa pemakai (cara lama yang masih hidup)",
+                 [Bagian("alamat_yatim", kini, "Alamat simpan tanpa pemakai saat dipasang (cara lama). Hanya boleh menyusut.", dasar)], len(k.simpan),
+                 [f"{len(k.simpan)} alamat simpan · {len(k.layar.teks)} berkas layar · {len(k.luar)} dipakai pihak luar · {buta} panggilan layar yang alamatnya tidak terbaca",
+                  f"tanpa pemakai: {len(kini)} = ditemukan mesin {len(mesin)} + hanya dipastikan orang {len(orang)}"])
 
 
 def uji_diri() -> int:
-    g = Guard("INV-PINTU-02 SELF-TEST", "alamat simpan tanpa pemakai (dua arah)")
     srv = D.Server({"routers/a.py": 'from fastapi import APIRouter\nrouter = APIRouter(prefix="/api")\n'
                     + "".join(f'@router.{m}("{p}")\nasync def f{i}():\n    """lihat /lama/{{id}}/simpan"""\n' for i, (m, p) in enumerate(
-                        [("post", "/dok/{id}/klaim/putus"), ("post", "/dok/{id}/hapus-semua"), ("post", "/a"), ("get", "/a"), ("post", "/lama/{id}/simpan"), ("post", "/kas/{id}/approve"), ("patch", "/b/{id}"), ("get", "/b/{id}"), ("post", "/alat/{id}/mulai"), ("post", "/hook")])),
-                    "services/q.py": 'def antre(i):\n    return {"path": f"/kas/{i}/approve"}\n'})
-    lay = D.Layar({"A.jsx": 'axios.post(`${API}/a`, x); axios.get(`${API}/b/${id}`); const s = "/b/{id}";',
-                   "features/d/D.jsx": 'const post = (p, b) => axios.post(`${API}/dok/${id}/${p}`, b); post("klaim/putus", {});',
-                   "features/d/dApi.js": "export const hapus = (id) =>\n  axios.post(`${API}/dok/${id}/hapus-semua`);\n"})
-    dapat = set(yatim(srv.rute(), lay, dari_server(srv), {"c72": 'val u = "/alat/" + id + "/mulai"'}, {"POST /api/hook": "bank"}))
-    for n, benar in [
-        ("cara lama tanpa pemakai tertangkap, walau disebut di uraian", "POST /api/lama/{id}/simpan" in dapat),
-        ("ubah yang alamatnya hanya dibaca layar tertangkap", "PATCH /api/b/{id}" in dapat),
-        ("dipanggil layar tidak dituduh", "POST /api/a" not in dapat), ("dikirim server ke layar tidak dituduh", "POST /api/kas/{id}/approve" not in dapat),
-        ("dipakai alat tidak dituduh", "POST /api/alat/{id}/mulai" not in dapat), ("pihak luar terdaftar tidak dituduh", "POST /api/hook" not in dapat), ("ekor alamat yang dititipkan dari berkas yang sama tidak dituduh", "POST /api/dok/{id}/klaim/putus" not in dapat),
-        ("dipanggil hanya dari pembantu kirim yang tidak dipakai siapa pun = yatim", "POST /api/dok/{id}/hapus-semua" in dapat), ("jumlahnya tepat", len(dapat) == 3)]:
-        g.bump()
-        if not benar:
-            g.add(f"kasus '{n}' gagal: {sorted(dapat)}")
-    d = D.GarisDasar("_uji_"); d.butir = {"x": ""}; g.bump()
-    if d.banding({"y": ""}) != (["y"], ["x"]):
-        g.add("garis dasar per butir salah")
-    return g.finish()
+                        [("post", "/dok/{id}/klaim/putus"), ("post", "/dok/{id}/hapus-semua"), ("post", "/a"), ("get", "/a"), ("post", "/lama/{id}/simpan"), ("post", "/kas/{id}/approve"), ("patch", "/b/{id}"), ("get", "/b/{id}"), ("post", "/alat/{id}/mulai"), ("post", "/hook"), ("post", "/retur-kilat")])),
+                    "services/q.py": 'JENIS = "retur_kilat"\ndef antre(i):\n    return {"path": f"/kas/{i}/approve"}\n'})
+    layar = {"A.jsx": 'axios.post(`${API}/a`, x); axios.get(`${API}/b/${id}`); const s = "/b/{id}";',
+             "Umum.jsx": "export const kirim = (alamat, b) => axios.post(`${alamat}`, b);",
+             "features/d/D.jsx": 'const post = (p, b) => axios.post(`${API}/dok/${id}/${p}`, b); post("klaim/putus", {});',
+             "features/d/dApi.js": "export const hapus = (id) =>\n  axios.post(`${API}/dok/${id}/hapus-semua`);\n"}
+    k = lambda **x: D.Keadaan(srv, D.Layar({**layar, **x.pop("layar", {})}), {"pemakai_luar": {"POST /api/hook": "bank"}, "rute": x.pop("rute", {}), "pekerjaan": x.pop("kerja", {})},  # noqa: E731
+                              {"c72": 'val u = "/alat/" + id + "/mulai"'})
+    dapat = set(periksa(k(), {}).bagian[0].kini); lama = "POST /api/lama/{id}/simpan"
+    kerja = {"dok.simpan": {"nama": "Menyimpan dokumen", "pintu_resmi": "Form dokumen", "rute_resmi": ["POST /api/a"], "pintu": []}}
+    pesan = str(periksa(k(rute={lama: {"kelas": "pintu", "pekerjaan": ["dok.simpan"]}}, kerja=kerja), {"PATCH /api/b/{id}": "", "POST /api/dok/{id}/hapus-semua": "", "POST /api/retur-kilat": ""}).baru[0])
+    return D.uji("INV-PINTU-02", "alamat simpan tanpa pemakai (merah dan hijau)", [
+        ("cara lama tanpa pemakai tertangkap, walau disebut di uraian", lama in dapat, True),
+        ("ubah yang alamatnya hanya dibaca layar tertangkap", "PATCH /api/b/{id}" in dapat, True),
+        ("dipanggil hanya dari pembantu kirim yang tidak dipakai siapa pun = yatim", "POST /api/dok/{id}/hapus-semua" in dapat, True),
+        ("dipanggil layar, dikirim server, dipakai alat, pihak luar, dan ekor alamat yang dititipkan tidak dituduh", len(dapat), 4),
+        ("nama alamat yang kebetulan sama dengan kata di server tidak membebaskannya", "POST /api/retur-kilat" in dapat, True),
+        ("yang sudah tercatat tidak menahan, walau nama isiannya berganti", periksa(k(), {q.replace("{id}", "{x}"): "" for q in dapat}).baru, []),
+        ("yang baru menahan dan menyebut pintu resminya", all(x in pesan for x in (lama, "Form dokumen (POST /api/a)", "hapus alamatnya")), True),
+        ("sesudah dihubungkan ke tombol menjadi hijau", lama in periksa(k(layar={"Z.jsx": "moneyPost(`${API}/lama/${id}/simpan`, b, k);"}), {}).bagian[0].kini, False),
+        ("yang dipastikan orang tetap dihitung", "POST /api/a" in periksa(k(rute={"POST /api/a": {"kelas": "tanpa_pemakai", "pekerjaan": []}}), {}).bagian[0].kini, True)])
 
 
 if __name__ == "__main__":
-    sys.exit(uji_diri() if "--self-test" in sys.argv else jalan(sys.argv[1:]))
+    D.utama(periksa, uji_diri)

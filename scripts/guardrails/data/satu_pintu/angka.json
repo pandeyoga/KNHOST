@@ -59,7 +59,9 @@
     "PG-487",
     "PG-494",
     "PG-495",
-    "PG-679"
+    "PG-679",
+    "PG-1079",
+    "PG-1223"
    ],
    "uji": [
     {
@@ -109,7 +111,9 @@
    "temuan": [
     "PG-485",
     "PG-502",
-    "PG-503"
+    "PG-503",
+    "PG-1084",
+    "PG-1101"
    ],
    "uji": []
   },
@@ -296,7 +300,10 @@
     "PG-633",
     "PG-634",
     "PG-704",
-    "PG-707"
+    "PG-707",
+    "PG-1220",
+    "PG-1245",
+    "PG-1247"
    ],
    "uji": [
     {
@@ -503,7 +510,9 @@
     "PG-341",
     "PG-342",
     "PG-355",
-    "PG-686"
+    "PG-686",
+    "PG-955",
+    "PG-1246"
    ],
    "uji": [
     {
@@ -661,7 +670,11 @@
     "PG-086",
     "PG-105",
     "PG-106",
-    "PG-109"
+    "PG-109",
+    "PG-764",
+    "PG-766",
+    "PG-767",
+    "PG-768"
    ],
    "uji": []
   },
@@ -748,7 +761,8 @@
     "Memakai jam perangkat, bukan tanggal WIB"
    ],
    "temuan": [
-    "PG-132"
+    "PG-132",
+    "PG-798"
    ],
    "uji": []
   },
@@ -906,7 +920,9 @@
    "temuan": [
     "PG-217",
     "PG-224",
-    "PG-260"
+    "PG-260",
+    "PG-826",
+    "PG-1230"
    ],
    "uji": []
   },
@@ -941,7 +957,9 @@
     "Kontrabon menghitung per barang, tagihan per baris PO dikurangi yang sudah ditagih"
    ],
    "temuan": [
-    "PG-533"
+    "PG-533",
+    "PG-1121",
+    "PG-1323"
    ],
    "uji": []
   },
@@ -996,7 +1014,9 @@
     "PG-523",
     "PG-535",
     "PG-536",
-    "PG-537"
+    "PG-537",
+    "PG-1122",
+    "PG-1171"
    ],
    "uji": [
     {
@@ -1118,7 +1138,9 @@
     "PG-512",
     "PG-516",
     "PG-589",
-    "PG-590"
+    "PG-590",
+    "PG-1082",
+    "PG-1231"
    ],
    "uji": []
   },
@@ -1184,7 +1206,8 @@
     "PG-563",
     "PG-566",
     "PG-573",
-    "PG-706"
+    "PG-706",
+    "PG-1141"
    ],
    "uji": [
     {
@@ -1281,7 +1304,9 @@
    "temuan": [
     "PG-588",
     "PG-682",
-    "PG-685"
+    "PG-685",
+    "PG-1228",
+    "PG-1229"
    ],
    "uji": []
   },
@@ -1351,7 +1376,9 @@
     "Draf eliminasi memakai saldo penuh yang sudah dieliminasi otomatis"
    ],
    "temuan": [
-    "PG-587"
+    "PG-587",
+    "PG-1157",
+    "PG-1162"
    ],
    "uji": []
   },
@@ -1608,7 +1635,8 @@
    "temuan": [
     "PG-614",
     "PG-635",
-    "PG-639"
+    "PG-639",
+    "PG-1192"
    ],
    "uji": []
   },
@@ -1934,7 +1962,8 @@
     "Lingkup PT berbeda antara komputer dan alat pindai"
    ],
    "temuan": [
-    "PG-324"
+    "PG-324",
+    "PG-1232"
    ],
    "uji": []
   },
@@ -1982,7 +2011,9 @@
    "temuan": [
     "PG-331",
     "PG-439",
-    "PG-712"
+    "PG-712",
+    "PG-1226",
+    "PG-1330"
    ],
    "uji": []
   },
@@ -2040,7 +2071,9 @@
     "PG-693",
     "PG-695",
     "PG-696",
-    "PG-698"
+    "PG-698",
+    "PG-750",
+    "PG-1233"
    ],
    "uji": []
   },
@@ -2060,7 +2093,8 @@
     "Sejak dibuat atau sejak diajukan"
    ],
    "temuan": [
-    "PG-257"
+    "PG-257",
+    "PG-1250"
    ],
    "uji": []
   },
@@ -2143,7 +2177,9 @@
     "Tanda kurang dan lebih dibalik di layar hitung"
    ],
    "temuan": [
-    "PG-287"
+    "PG-287",
+    "PG-883",
+    "PG-907"
    ],
    "uji": []
   },
@@ -2517,7 +2553,10 @@
     "HP memakai subtotal sebelum PPN untuk memeriksa kredit"
    ],
    "temuan": [
-    "PG-044"
+    "PG-044",
+    "PG-736",
+    "PG-737",
+    "PG-739"
    ],
    "uji": []
   },
@@ -2753,7 +2792,8 @@
     "Tiga angka penjualan dibandingkan dengan satu target"
    ],
    "temuan": [
-    "PG-634"
+    "PG-634",
+    "PG-1227"
    ],
    "uji": []
   },

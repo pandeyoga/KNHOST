@@ -1,0 +1,10 @@
+{
+"_catatan": "Pengaturan aktif yang tidak dibaca. Hanya boleh menyusut.",
+"butir": {
+"docref.require_parent": "Pengaturan 'Dokumen turunan wajib punya dokumen asal' tampil dan bisa diubah, tetapi hanya dibaca services.doc_refs_service.parent_required yang tidak pernah dipanggil.",
+"lot.alias_mode": "Pengaturan 'Nama lot versi kita (alias)' tampil dan bisa diubah, tetapi tidak dibaca kode mana pun.",
+"lot.alias_unique_scope": "Pengaturan 'Nama lot versi kita tak boleh kembar di' tampil dan bisa diubah, tetapi tidak dibaca kode mana pun.",
+"lot.auto_create_on_receiving": "Pengaturan 'Buat lot otomatis saat penerimaan' tampil dan bisa diubah, tetapi tidak dibaca kode mana pun.",
+"uom.require_trail": "Pengaturan 'Wajib simpan jejak konversi' tampil dan bisa diubah, tetapi tidak dibaca kode mana pun."
+}
+}

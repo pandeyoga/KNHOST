@@ -1,21 +1,20 @@
 #!/usr/bin/env python3
-"""(e) INV-PINTU-05 — kunci Pusat Pengaturan yang tampil harus dibaca mesin, dan oleh semua pintu pekerjaannya.
+"""INV-PINTU-05: kotak di Pusat Pengaturan yang tampil harus dibaca kode yang benar-benar dipanggil.
 
-KENAPA. Kotaknya tersedia dan nilainya tersimpan, jadi orang mengira aturannya berjalan (17 temuan). Pemeriksa lama (`audit_config_wiring.py --strict`)
-hanya memastikan nama kuncinya TERTULIS di fungsi yang didaftarkan. Fungsi itu sendiri bisa tidak pernah dipanggil, dan berkas yang didaftarkan tanpa
-nama fungsi cukup menyebut kata yang sama di mana saja.
+KENAPA. Kotaknya tersedia dan nilainya tersimpan, jadi orang mengira aturannya berjalan (17 temuan audit 27 Des 2026). Pemeriksa lama
+(`audit_config_wiring.py --strict`) hanya memastikan nama kuncinya TERTULIS di fungsi yang didaftarkan. Fungsi itu sendiri bisa tidak pernah dipanggil, dan
+berkas yang didaftarkan tanpa nama fungsi cukup menyebut kata yang sama di mana saja.
 
-MERAH:
-  E1  kunci aktif yang tidak dibaca fungsi mana pun di server maupun layar;
-  E2  semua fungsi yang membacanya mati: tidak terjangkau dari alamat, tugas terjadwal, atau awal server menyala.
-KUNING (tidak menggagalkan, `--sebagian`):
-  E3  pengaturan dibaca langsung di satu pintu, tetapi pintu lain pekerjaan yang sama tidak bisa mencapainya sama sekali. Ini calon, bukan tuduhan:
-      sebagian memang langkah yang berbeda.
+MENAHAN bila sebuah kunci aktif:
+  E1  tidak dibaca fungsi mana pun di server maupun layar;
+  E2  hanya dibaca fungsi yang mati: tidak terjangkau dari alamat, tugas terjadwal, atau awal server menyala.
+BAHAN CARI SAJA, tidak pernah menahan (`--sebagian`): pengaturan dibaca di satu pintu, tetapi pintu lain pekerjaan yang sama tidak bisa mencapainya. Dari
+14 contoh yang diperiksa tangan, 10 ternyata memang langkah yang berbeda.
 
 TIDAK MENANGKAP: nilai yang dibaca lalu disimpan ke dokumen dan tidak dipakai lagi (PG-382), angka yang ditulis tetap di layar padahal ada
 pengaturannya (PG-151, 308, 356), dan isian data induk yang tidak dibaca (PG-048, 456). Untuk itu perlu uji "ubah nilainya, hasilnya harus berubah".
 
-Pakai: python periksa_pengaturan.py [--daftar] [--sebagian] [--awal] [--rapikan] [--json] [--self-test]
+Pakai: python scripts/guardrails/verify_pintu_pengaturan.py [--daftar] [--sebagian] [--rapikan] [--self-test]
 """
 from __future__ import annotations
 
@@ -23,10 +22,10 @@ import ast
 import re
 import sys
 from collections import defaultdict
-from typing import Dict, List, Set, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
-import _dasar as D
-from _dasar import Guard, X, Y
+import _satu_pintu as D
+from _satu_pintu import Bagian, Hasil, Masalah
 
 KATALOG = re.compile(r"^(config_catalog\w*|config_registry)$")
 BUKAN = re.compile(r"^(config_|services\.config_(health|resolver|impact|store|values|write|admin)|routers\.(settings|config)|bootstrap$|permissions|input_rules)")
@@ -38,10 +37,10 @@ def kunci_terdaftar(srv: D.Server) -> Dict[str, dict]:
     for m, (rel, t) in srv.pohon.items():
         if not KATALOG.match(m):
             continue
-        for n in ast.walk(t):
+        for n in D.simpul(t):
             if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "E" and n.args and isinstance(n.args[0], ast.Constant):
                 kw = {k.arg: k.value for k in n.keywords}
-                teks = lambda x: [y.value for y in ast.walk(kw[x]) if isinstance(y, ast.Constant) and isinstance(y.value, str)] if x in kw else []  # noqa: E731
+                teks = lambda x: [y.value for y in D.simpul(kw[x]) if isinstance(y, ast.Constant) and isinstance(y.value, str)] if x in kw else []  # noqa: E731
                 h[n.args[0].value] = {"label": "".join(teks("label")), "aktif": (teks("status") or ["active"])[0] == "active", "konsumen": teks("consumers"), "di": f"{rel}:{n.lineno}"}
     return h
 
@@ -61,14 +60,14 @@ def pembaca(srv: D.Server, kunci: Dict[str, dict]) -> Dict[str, Set[Tuple[str, s
                 sasaran = n.targets if isinstance(n, ast.Assign) else [n.target]
                 pasangan = [(a, b) for g in sasaran for a, b in (zip(g.elts, n.value.elts) if isinstance(g, ast.Tuple) and isinstance(n.value, ast.Tuple) else [(g, n.value)])]
                 for g, v in pasangan:
-                    ks = {x.value for x in ast.walk(v) if isinstance(x, ast.Constant) and isinstance(x.value, str) and x.value in kunci}
+                    ks = {x.value for x in D.simpul(v) if isinstance(x, ast.Constant) and isinstance(x.value, str) and x.value in kunci}
                     if ks and isinstance(g, ast.Name) and g.id not in DAFTAR:
                         tetap[m][g.id] |= ks
     for (m, f), node in srv.fn.items():
         if BUKAN.search(m) or KATALOG.match(m):
             continue
         kata, dipakai, k0 = set(), set(), (m, f)   # dipakai = `cfg.get("x")` atau `cfg["x"]`, bukan sekadar disebut (daftar isian saat menyimpan setelan)
-        for x in ast.walk(node):
+        for x in D.simpul(node):
             if isinstance(x, ast.Call) and getattr(x.func, "attr", "") == "get" and x.args and isinstance(x.args[0], ast.Constant):
                 dipakai.add(x.args[0].value)
             elif isinstance(x, ast.Subscript) and isinstance(x.ctx, ast.Load) and isinstance(x.slice, ast.Constant):
@@ -107,7 +106,7 @@ def fungsi_hidup(srv: D.Server) -> Set[Tuple[str, str]]:
     hidup: Set[Tuple[str, str]] = set()
 
     def rujukan(node, m):
-        for x in ast.walk(node):
+        for x in D.simpul(node):
             k = None
             if isinstance(x, ast.Name):
                 i = srv.imp[m].get(x.id); k = (i[1], i[2]) if i and i[0] == "nama" else (m, x.id)
@@ -127,7 +126,7 @@ def fungsi_hidup(srv: D.Server) -> Set[Tuple[str, str]]:
         if k in hidup or k not in srv.fn:
             continue
         hidup.add(k); tumpuk += [q for q in srv.panggil(k) if q not in hidup]
-        for x in ast.walk(srv.fn[k]):   # kelas yang dipakai → semua metodenya
+        for x in D.simpul(srv.fn[k]):   # kelas yang dipakai → semua metodenya
             if isinstance(x, ast.Name):
                 i = srv.imp[k[0]].get(x.id); tumpuk += kelas.get((i[1], i[2]) if i and i[0] == "nama" else (k[0], x.id), ())
             elif isinstance(x, ast.Attribute) and isinstance(x.value, ast.Name):
@@ -142,7 +141,7 @@ def dibaca_layar(layar: D.Layar, k: str) -> bool:
     return any(k in t or pola.search(t) for t in layar.teks.values())
 
 
-def nilai(srv: D.Server, layar: D.Layar) -> Tuple[Dict[str, str], Dict[str, dict], dict, set]:
+def nilai(srv: D.Server, layar: D.Layar) -> Tuple[Dict[str, Masalah], Dict[str, dict], dict, set]:
     K = kunci_terdaftar(srv); B = pembaca(srv, K); hidup = fungsi_hidup(srv); h = {}
     for k, v in K.items():
         if not v["aktif"]:
@@ -150,7 +149,9 @@ def nilai(srv: D.Server, layar: D.Layar) -> Tuple[Dict[str, str], Dict[str, dict
         b = B.get(k, set())
         if b & hidup or dibaca_layar(layar, k):
             continue
-        h[k] = f"'{v['label']}' ({v['di']}): " + ("tidak dibaca kode mana pun" if not b else f"hanya dibaca {', '.join('.'.join(x) for x in sorted(b))} yang tidak pernah dipanggil")
+        h[k] = Masalah(f"Pengaturan '{v['label']}' tampil dan bisa diubah, tetapi " + ("tidak dibaca kode mana pun." if not b else f"hanya dibaca {', '.join('.'.join(x) for x in sorted(b))} yang tidak pernah dipanggil."),
+                       v["di"], "services/config_resolver.py (value_of), dipanggil dari pintu pekerjaan yang diatur",
+                       f"Baca `{k}` di pintu pekerjaannya, atau beri `status=\"not_used\"` beserta alasannya supaya tidak tampil sebagai kotak yang bekerja.")
     return h, K, B, hidup
 
 
@@ -175,22 +176,21 @@ def sebagian_pintu(srv: D.Server, K, B, kerja: dict, rute: dict) -> List[Tuple[s
     return h
 
 
-def jalan(arg: List[str]) -> int:
-    srv = D.server(); kini, K, B, hidup = nilai(srv, D.layar())
-    g = Guard("INV-PINTU-05", "kunci Pusat Pengaturan yang tampil harus dibaca mesin")
-    if "--json" not in arg:
-        print(f"  {len(K)} kunci, aktif {sum(v['aktif'] for v in K.values())} · fungsi hidup {len(hidup)}/{len(srv.fn)} · tidak dibaca {len(kini)}")
-    if "--sebagian" in arg:
-        s = sebagian_pintu(srv, K, B, D.muat_registri("pekerjaan.json")["isi"], D.muat_registri("rute.json")["isi"])
-        print(f"  {Y}calon 'pengaturan hanya berlaku di sebagian pintu': {len(s)} pasangan di {len({x[0] for x in s})} pekerjaan{X}")
-        for i, k, ya, tidak in s:
-            print(f"   {i} · {k} ({K[k]['label']})\n      dibaca: {', '.join(ya[:2])}\n      TIDAK terjangkau: {', '.join(tidak[:3])}{' …' if len(tidak) > 3 else ''}")
-    return D.jalankan(g, "pengaturan_tak_dibaca", kini, "Kunci aktif yang tidak dibaca mesin. Hanya boleh menyusut.", arg,
-                      "Sambungkan ke aturannya, atau beri status not_used beserta alasan supaya tidak tampil sebagai sakelar yang bekerja.", len(K))
+def periksa(k: D.Keadaan, dasar: Optional[Dict[str, str]] = None) -> Hasil:
+    kini, K, _, hidup = nilai(k.srv, k.layar)
+    return Hasil("INV-PINTU-05", "pengaturan yang tampil harus dibaca kode yang dipanggil", [Bagian("pengaturan_tak_dibaca", kini, "Pengaturan aktif yang tidak dibaca. Hanya boleh menyusut.", dasar)], len(K),
+                 [f"{len(K)} kunci, aktif {sum(v['aktif'] for v in K.values())} · fungsi yang terjangkau {len(hidup)} dari {len(k.srv.fn)}"])
+
+
+def cetak_sebagian(k: D.Keadaan) -> int:
+    _, K, B, _ = nilai(k.srv, k.layar); s = sebagian_pintu(k.srv, K, B, k.kerja, k.rute)
+    print(f"  {D.Y}calon 'pengaturan hanya berlaku di sebagian pintu': {len(s)} pasangan di {len({x[0] for x in s})} pekerjaan. Bahan cari, bukan tuduhan.{D.X}")
+    for i, q, ya, tidak in s:
+        print(f"   {i} · {q} ({K[q]['label']})\n      dibaca: {', '.join(ya[:2])}\n      tidak terjangkau: {', '.join(tidak[:3])}{' …' if len(tidak) > 3 else ''}")
+    return 0
 
 
 def uji_diri() -> int:
-    g = Guard("INV-PINTU-05 SELF-TEST", "pengaturan yang tidak dibaca (dua arah)")
     srv = D.Server({
         "config_catalog_x.py": 'A = "p.nama"\nE("a.dibaca", label="A", consumers=("services/s.py:f",))\nE("a.mati", label="B")\nE("a.yatim", label="C")\nE("a.tak_dipakai", label="D", status="not_used")\n'
                                'E("kontrol.kas.min", label="E")\nE("ui.lipat", label="F")\nE("alokasi.mode", label="G")\nE("meja.kuning", label="H")\nE("p.nama", label="I")\nE("lot.jejak", label="J", consumers=("services/s.py",))\n',
@@ -199,16 +199,18 @@ def uji_diri() -> int:
                          'async def tidak_pernah_dipanggil():\n    return await value_of("a.mati")\n',
         "routers/r.py": 'from fastapi import APIRouter\nfrom services import s\nrouter = APIRouter(prefix="/api")\n@router.post("/x")\nasync def x():\n    await s.f(); await s.simpan_setelan({})\n@router.post("/y")\nasync def y(): ...\n'})
     lay = D.Layar({"App.js": "const a = settings?.ui?.lipat !== false;"})
-    kini, K, B, _ = nilai(srv, lay)
+    kini, K, B, _ = nilai(srv, lay); k = D.Keadaan(srv, lay, {})
     s = sebagian_pintu(srv, K, B, {}, {"POST /api/x": {"kelas": "pintu", "pekerjaan": ["q.buat"]}, "POST /api/y": {"kelas": "pintu", "pekerjaan": ["q.buat"]}})
-    for n, dapat, harap in [("yang tidak dibaca dan yang pembacanya mati", sorted(kini), ["a.mati", "a.yatim", "lot.jejak"]),
-                            ("bunyi pesannya membedakan keduanya", "tidak pernah dipanggil" in kini.get("a.mati", "") and "mana pun" in kini.get("a.yatim", ""), True),
-                            ("pengaturan yang hanya dibaca satu pintu jadi calon", any(x[1] == "a.dibaca" and x[3] == ["POST /api/y"] for x in s), True)]:
-        g.bump()
-        if dapat != harap:
-            g.add(f"kasus '{n}': diharapkan {harap}, dapat {dapat}")
-    return g.finish()
+    baru = periksa(k, {"a.mati": "", "lot.jejak": ""}).baru
+    return D.uji("INV-PINTU-05", "pengaturan yang tidak dibaca (merah dan hijau)", [
+        ("yang tidak dibaca dan yang pembacanya mati", sorted(kini), ["a.mati", "a.yatim", "lot.jejak"]),
+        ("bunyi pesannya membedakan keduanya", "tidak pernah dipanggil" in kini["a.mati"].apa and "mana pun" in kini["a.yatim"].apa, True),
+        ("masalah lama tidak menahan, yang baru menahan dengan caranya", len(baru) == 1 and all(x in str(baru[0]) for x in ("'C'", "value_of", "not_used")), True),
+        ("semua sudah tercatat = hijau", periksa(k, {q: "" for q in kini}).baru, []),
+        ("pengaturan yang hanya dibaca satu pintu jadi calon", any(x[1] == "a.dibaca" and x[3] == ["POST /api/y"] for x in s), True)])
 
 
 if __name__ == "__main__":
-    sys.exit(uji_diri() if "--self-test" in sys.argv else jalan(sys.argv[1:]))
+    if "--sebagian" in sys.argv:
+        sys.exit(cetak_sebagian(D.kini()))
+    D.utama(periksa, uji_diri)
