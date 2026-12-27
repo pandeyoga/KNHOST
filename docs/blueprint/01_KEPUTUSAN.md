@@ -149,3 +149,7 @@ temuan review berikutnya.
 | K-81 | Tagihan jasa tarif borongan (K-68) | **Sekali di langkah terakhir** — satu tagihan jasa seluruh SPK saat hasil akhir diterima; langkah antara tidak ditagih sendiri | Jawaban pemilik 16 Nov — MP-T4b |
 | K-82 | Menyalakan "jasa makloon menjadi hutang saat faktur" (K-80, titik henti H5) | **Semua PT** — bawaan registri `makloon.jasa_jadi_hutang` = `saat_faktur` (berlaku juga untuk PT baru); "saat terima" tetap bisa dipilih per PT dengan alasan; tagihan jasa yang sudah lahir tidak berubah (mode dipotret di tagihan). Celah sesudahnya ditutup: GR/IR per SPK makloon di Hutang › GR/IR, potong tagihan susut di mitra dari tagihan yang menunggu faktur | Pemilik 16 Nov: "ya nyalakan semua pt, sisakan celah bereskan" — MP-T4b |
 
+## F. Jawaban pemilik 28 Des 2026: audit pintu ganda
+
+63 jawaban, semuanya terisi: 30 usul pintu resmi disetujui (A01 sampai A30), 29 pertanyaan usaha (C01 sampai C29), dan 4 pertanyaan tentang penjaga (P1 sampai P4).
+Isi lengkap dan catatan aslinya: `docs/audit/pintu-2026-12-27/KEPUTUSAN_PEMILIK.md`. Sebut dengan nomor A, C, atau P-nya. Bila bertentangan dengan keputusan di atas, jawaban 28 Des yang berlaku.

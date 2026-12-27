@@ -1,0 +1,322 @@
+{
+ "A01": {
+  "jawab": "setuju",
+  "isi": "**Kedatangan** saja: foto surat jalan, hitung per roll, putuskan selisihnya, tutup.",
+  "soal": "Barang dari pemasok datang"
+ },
+ "A02": {
+  "jawab": "setuju",
+  "isi": "**Barang Masuk Manual** untuk barang datang tanpa PO. **Pendaftaran awal** untuk stok lama di rak. Yang ditemukan lebih saat dihitung: **Opname**.",
+  "soal": "Menambah stok tanpa PO"
+ },
+ "A03": {
+  "jawab": "setuju",
+  "isi": "**Hitung per roll**, dipindai di HP atau komputer.",
+  "soal": "Opname"
+ },
+ "A04": {
+  "jawab": "setuju",
+  "isi": "**Tahan per roll** dari kartu roll atau SPK. Kain yang dikerjakan lewat **Perbaikan** atau perintah kerja produksi.",
+  "soal": "Menahan kain dan menandai sedang dikerjakan"
+ },
+ "A05": {
+  "jawab": "setuju",
+  "isi": "**Pindah Gudang** untuk beda lokasi. **Perintah simpan** hanya di dalam satu lokasi.",
+  "soal": "Memindahkan kain ke gedung lain"
+ },
+ "A06": {
+  "jawab": "setuju",
+  "isi": "Hilang: **Opname**. Rusak: **Turunkan ke BS**. Dipakai sendiri: **Barang Keluar Manual**. Salah ukur: **Ubah data roll**. Batas nilai dan orang keduanya satu.",
+  "soal": "Kain hilang, rusak, atau salah ukur"
+ },
+ "A07": {
+  "jawab": "setuju",
+  "isi": "**Susun perjalanan** di Rencana kirim, juga untuk satu toko. Sopir melihat satu layar **Perjalanan**.",
+  "soal": "Siapa yang membawa barangnya"
+ },
+ "A08": {
+  "jawab": "setuju",
+  "isi": "**Terbitkan dari perjalanan**. Isinya roll yang dicek muat untuk truk itu. **Kirim satu muatan** hanya untuk ambil sendiri.",
+  "soal": "Menerbitkan surat jalan"
+ },
+ "A09": {
+  "jawab": "setuju",
+  "isi": "Sales: **Atur kiriman**. Logistik: **Tetapkan pengiriman**.",
+  "soal": "Mengganti alamat, tanggal, atau cara kirim"
+ },
+ "A10": {
+  "jawab": "setuju",
+  "isi": "**Bukti terima di pengirimannya**, per roll: diterima, ditolak, tidak ada. Pesanan selesai sendiri sesudah semua kiriman berbukti. Ambil sendiri: **Serahkan dengan kode**.",
+  "soal": "Menyatakan barang sudah diterima toko"
+ },
+ "A11": {
+  "jawab": "setuju",
+  "isi": "**Armada** di Pengiriman. Kilometer dan biaya truk antar terisi dari perjalanannya; menu Kendaraan untuk pemakaian lain.",
+  "soal": "Data mobil dan catatan pemakaiannya"
+ },
+ "A12": {
+  "jawab": "setuju",
+  "isi": "**Satu catatan ongkir**: pilih kirim ke pelanggan, barang masuk, atau retur. Dibayar dari catatan itu.",
+  "soal": "Mencatat dan membayar ongkir"
+ },
+ "A13": {
+  "jawab": "setuju",
+  "isi": "**Harga per PT** satu-satunya tempat mengganti harga, untuk satu PT atau semuanya sekaligus. Harga pesanan yang sudah jalan hanya lewat **Ubah pesanan**, dengan persetujuan.",
+  "soal": "Harga jual"
+ },
+ "A14": {
+  "jawab": "setuju",
+  "isi": "Harga seterusnya: **Harga per Pelanggan**. Harga untuk satu pesanan: **Ajukan harga khusus** di pesanannya. Memutus: **Pusat Persetujuan**.",
+  "soal": "Harga khusus satu toko"
+ },
+ "A15": {
+  "jawab": "setuju",
+  "isi": "**Lepas roll**, satu atau semua. Pesanannya tetap hidup sebagai Pending.",
+  "soal": "Melepas roll pesanan"
+ },
+ "A16": {
+  "jawab": "setuju",
+  "isi": "**Ubah** dan **Batalkan** di pesanan khususnya, untuk satu barang atau semua. Pesanan penjualan, desain, sample, permintaan beli, dan PO-nya ikut diputus.",
+  "soal": "Mengubah dan membatalkan pesanan khusus"
+ },
+ "A17": {
+  "jawab": "setuju",
+  "isi": "**Pesanan**, dengan saringan Keep, Pending, dan Menunggu bayar.",
+  "soal": "Layar Penjualan Saya"
+ },
+ "A18": {
+  "jawab": "setuju",
+  "isi": "**Pusat Persetujuan**. Jendelanya selalu menampilkan isi terbaru, selisih harga, dan tombol Tolak dengan alasan.",
+  "soal": "Menyetujui PO, tagihan, dan yang lain"
+ },
+ "A19": {
+  "jawab": "setuju",
+  "isi": "**Form Buat PO**, terisi dari permintaan, kontrak, penawaran, pesanan khusus, atau Tanya KN.",
+  "soal": "Membuat PO"
+ },
+ "A20": {
+  "jawab": "setuju",
+  "isi": "**Satu layar kontrak**: harga saja, atau harga dan jumlah. Yang tidak berkontrak: **daftar harga pemasok**.",
+  "soal": "Harga beli dan kontrak pemasok"
+ },
+ "A21": {
+  "jawab": "setuju",
+  "isi": "**Retur ke Supplier**: pilih roll, ditahan, dikirim, pemasok menjawab, baru hutang dipotong. Harganya harga PO sesudah diskon.",
+  "soal": "Mengembalikan barang ke pemasok"
+ },
+ "A22": {
+  "jawab": "setuju",
+  "isi": "**SPK Inspeksi**: tiap roll punya hasil dan putusan sendiri.",
+  "soal": "Memutus mutu barang datang"
+ },
+ "A23": {
+  "jawab": "setuju",
+  "isi": "Terima: **Kedatangan**, sama seperti barang pemasok. Kirim: **menurut daftar kirim**.",
+  "soal": "Kirim bahan dan terima hasil makloon"
+ },
+ "A24": {
+  "jawab": "setuju",
+  "isi": "Barangnya tetap sama sesudah kembali: **Perbaikan**. Hasilnya menjadi barang lain: **order makloon**.",
+  "soal": "Celup ulang dan perbaikan"
+ },
+ "A25": {
+  "jawab": "setuju",
+  "isi": "Tunai kecil: **Kas Kecil**. Lewat bank: **Catat dari mutasi**. Ada faktur, aset, atau kampanye: **Tagihan biaya**.",
+  "soal": "Mencatat biaya dan membeli aset"
+ },
+ "A26": {
+  "jawab": "setuju",
+  "isi": "Memakai: **form Terima pembayaran**. Mengembalikan dan memutus selisih: **Selisih Bayar**. Satu batas, bisa dibatalkan.",
+  "soal": "Uang pelanggan yang kita pegang"
+ },
+ "A27": {
+  "jawab": "setuju",
+  "isi": "**Form Terima pembayaran**. Laporan bayar, titipan, dan mutasi bank mengisi form itu lebih dulu.",
+  "soal": "Mencatat uang masuk dari pelanggan"
+ },
+ "A28": {
+  "jawab": "setuju",
+  "isi": "**Pengajuan cuti**, oleh karyawan atau HR.",
+  "soal": "Mencatat cuti dan izin"
+ },
+ "A29": {
+  "jawab": "setuju",
+  "isi": "Layar barunya masing-masing.",
+  "soal": "Tujuh layar lama yang isinya sudah ada di tempat lain"
+ },
+ "A30": {
+  "jawab": "setuju",
+  "isi": "Laporan: **Pusat Export**. WhatsApp: **Integrasi**. Pengingat: **Aturan Pengingat**, satu baris per pengingat. Persetujuan: **satu tabel per jenis dokumen**.",
+  "soal": "Satu hal diatur di beberapa layar"
+ },
+ "C01": {
+  "jawab": "ikut saran",
+  "isi": "Barang dan uangnya belum jalan: ikut berubah, orangnya dikabari. Sudah jalan: ditahan, dan layarnya menunjukkan apa yang harus dibereskan dulu.",
+  "soal": "Satu dokumen diubah atau dibatalkan, padahal sudah ada lanjutannya (pesanan punya PO, PO punya tagihan, truk punya surat jalan). Apa yang terjadi?"
+ },
+ "C02": {
+  "jawab": "ikut saran",
+  "isi": "Boleh, sesudah cadangan. Tanpa itu, pengunci anti-ganda bisa gagal dipasang karena data kembarnya sudah ada.",
+  "soal": "Bolehkah kami memeriksa data nyata, hanya membaca, untuk mencari uang dan barang yang terlanjur tercatat dua kali?"
+ },
+ "C03": {
+  "jawab": "ikut saran",
+  "isi": "Satu batas untuk semua pintu: di atas Rp1.000.000 menunggu orang kedua, sama dengan kas keluar. Dihitung dari nilai sebelum turun. Bisa diatur atau dimatikan per PT untuk tim kecil. Manajer dan Finance dikabari.",
+  "soal": "Mulai nilai berapa pengurangan stok harus dilihat orang kedua (BS, hilang, terbuang, salah ukur, potong lebih)?"
+ },
+ "C04": {
+  "jawab": "ikut saran",
+  "isi": "Roll utuh, jumlah roll sama. Selisih panjangnya ditagih atau dikembalikan. Berlaku untuk roll yang ditolak QC, tidak ketemu, dan pengganti retur.",
+  "soal": "Pesanan yang dibeli per roll: penggantinya harus roll utuh, atau boleh potongan asal jumlah yard-nya sama?"
+ },
+ "C05": {
+  "jawab": "ikut saran",
+  "isi": "Sopir mencatat per roll. Bagian yang ditolak atau gagal ditahan dulu dari tagihan dan jatuh tempo, sales dikabari, lalu diputus: dikirim ulang atau dibatalkan.",
+  "soal": "Toko hanya menerima sebagian roll, atau barang gagal diantar. Bagaimana tagihannya?"
+ },
+ "C06": {
+  "jawab": "catatan",
+  "isi": "Pengaturan uang muka pesanan khusus: bawaan per PT, bisa ditetapkan lain per pelanggan (wajib dengan persen, atau tidak wajib).",
+  "catatan": "barang khusus ini special order kah ? dari pesanan khusus kah ? jika iya maka ada dua treatment berbeda ada yang harus dp ada pula yang tidak tergantung customer jadi saya ingin ini bisa di konfigurasi",
+  "soal": "Barang khusus: wajib uang muka sebelum bahannya dibeli?"
+ },
+ "C07": {
+  "jawab": "ikut saran",
+  "isi": "Saat membatalkan, layar menawarkan melepas motif dan barangnya; manajer yang memutus. Barang yang sudah datang tidak boleh terkunci selamanya.",
+  "soal": "Kapan barang khusus yang pesanannya batal boleh dijual ke toko lain?"
+ },
+ "C08": {
+  "jawab": "Cukup dikabarkan",
+  "isi": "Rekening langsung berlaku. Manajer dan Finance dikabari, dan form bayar menandai rekening yang baru diganti.",
+  "soal": "Rekening bank pemasok diganti: perlu orang kedua?"
+ },
+ "C09": {
+  "jawab": "Ada",
+  "isi": "Lembur melewati tengah malam dan shift malam dihitung sampai pagi. Pengaturannya siap walau belum ada yang memakai.",
+  "catatan": "ada yang lembur namun shift langsung belum ada karena security itu dari outsourcing, namun saya ingin system sudah ready jika nanti ada",
+  "soal": "Adakah karyawan yang bekerja melewati tengah malam (satpam, shift malam)?"
+ },
+ "C10": {
+  "jawab": "catatan",
+  "isi": "Pengaturan bukti: tidak wajib (bawaan), wajib semua, atau wajib di atas nominal.",
+  "catatan": "bisa di konfigurasi beserta nominal, bisa wajib semua atau dengan batas. default tidak wajib.",
+  "soal": "Uang keluar dan uang masuk: wajib foto bukti?"
+ },
+ "C11": {
+  "jawab": "catatan",
+  "isi": "Pengaturan batas hari, terpisah untuk pelanggan dan pemasok, dan angka itu yang tercetak. Yang lewat batas tetap bisa diretur dan hanya diberi tanda.",
+  "catatan": "bisa di konfigurasi harinya semua default sesuaikan namun untuk di retur tetap bisa di override jika pun saya set hari tersebut dan sudah lewat, diberikan penanda saja",
+  "soal": "Batas hari retur dan klaim: berapa?"
+ },
+ "C12": {
+  "jawab": "Boleh, berapa pun nilainya",
+  "isi": "Satu orang boleh mengesahkan tagihan yang cocok, tanpa batas nilai.",
+  "soal": "Tagihan pemasok yang jumlah dan harganya cocok: boleh disahkan satu orang?"
+ },
+ "C13": {
+  "jawab": "ikut saran",
+  "isi": "Tetap saat surat jalan terbit, seperti sekarang. Daftar periksa tutup buku menyebut barang yang masih di truk, dan antar-PT mengikuti aturan yang sama.",
+  "soal": "Barang masih di truk pada 31 Desember: penjualan Desember atau Januari?"
+ },
+ "C14": {
+  "jawab": "Tidak, selalu lapor",
+  "isi": "Berapa pun kurangnya, petugas melapor kendala.",
+  "soal": "Barang datang kurang sedikit (98 dari 100): boleh diselesaikan petugas tanpa lapor kendala?"
+ },
+ "C15": {
+  "jawab": "ikut saran",
+  "isi": "Boleh sebagai bawaan (tim kecil, sesuai jawaban Anda 13 Nov), tetapi bisa dikunci per gudang.",
+  "soal": "Yang menghitung barang datang boleh juga memutus kelebihannya sendiri?"
+ },
+ "C16": {
+  "jawab": "Diperingatkan dan minta alasan",
+  "isi": "Diperingatkan dan minta alasan",
+  "soal": "Harga jual di bawah harga pokok (harga PT dan harga antar-PT): ditahan?"
+ },
+ "C17": {
+  "jawab": "ikut saran",
+  "isi": "Tahun saat dihitung, selama Desember belum ditutup. Sejalan dengan K-13.",
+  "soal": "Selisih opname yang dihitung 31 Desember tetapi disetujui Januari: beban tahun lama atau tahun baru?"
+ },
+ "C18": {
+  "jawab": "ikut saran",
+  "isi": "Sales baru mengurus pesanannya. Omzet dan piutangnya tetap milik sales yang membuat (K-21).",
+  "soal": "Toko pindah ke sales lain: pesanan yang belum terkirim ikut pindah?"
+ },
+ "C19": {
+  "jawab": "ikut saran",
+  "isi": "Menunggu cair; manajer boleh melepas dengan alasan. Insentif dan batas kredit sudah menganggap giro belum cair bukan uang (K-20, K-31).",
+  "soal": "Giro yang belum cair: boleh melepas pesanan bayar di muka ke gudang?"
+ },
+ "C20": {
+  "jawab": "ikut saran",
+  "isi": "Sama dengan batas kelebihan PO, dengan alasan.",
+  "soal": "Hasil makloon lebih banyak dari perkiraan: mulai berapa persen harus disetujui?"
+ },
+ "C21": {
+  "jawab": "Tidak",
+  "isi": "Tidak",
+  "soal": "Kas kecil boleh minus?"
+ },
+ "C22": {
+  "jawab": "ikut saran",
+  "isi": "Ya. K-75 sudah mewajibkan surat jalan untuk semua barang keluar.",
+  "soal": "Sample dari R&D untuk pelanggan: perlu surat jalan?"
+ },
+ "C23": {
+  "jawab": "Cukup daftar roll untuk dibawa",
+  "isi": "Cukup daftar roll untuk dibawa",
+  "soal": "Pindah gedung di dalam satu lokasi: perlu surat jalan?"
+ },
+ "C24": {
+  "jawab": "ikut saran",
+  "isi": "Ditanya di form; bawaannya ya bila nama pelanggannya diisi.",
+  "soal": "Pelanggan minta motif lewat permintaan desain biasa: motifnya khusus untuk dia?"
+ },
+ "C25": {
+  "jawab": "ikut saran",
+  "isi": "Ya untuk caption dan gambar. Mengganti jam tayang tidak perlu.",
+  "soal": "Konten yang sudah disetujui diubah isinya: harus disetujui lagi?"
+ },
+ "C26": {
+  "jawab": "ikut saran",
+  "isi": "Ya, bila yang mendaftarkan tidak memegang izin mengesahkan gaji.",
+  "soal": "Gaji pertama karyawan baru: perlu disahkan?"
+ },
+ "C27": {
+  "jawab": "ikut saran",
+  "isi": "Hijau bila dokumennya sah.",
+  "soal": "Barang keluar manual dan retur ke pemasok yang lewat gerbang RFID: boleh hijau?"
+ },
+ "C28": {
+  "jawab": "Diputus manajer satu per satu",
+  "isi": "Manajer memutus dan keputusannya tercatat: ditagih kembali ke toko, atau dibukukan sebagai kerugian.",
+  "catatan": "ya ini diputuskan oleh manager dan dicatat keputusanya bisa bayar kembali customernya atau menjadi kerugian.",
+  "soal": "Pemeriksaan retur menemukan rusaknya karena toko, padahal uangnya sudah dikembalikan. Bagaimana?"
+ },
+ "C29": {
+  "jawab": "Tidak boleh",
+  "isi": "Tidak ada pencatatan uang di HP sopir.",
+  "soal": "Bolehkah sopir menerima uang dari toko?"
+ },
+ "P1": {
+  "jawab": "ikut saran",
+  "isi": "Menahan, tetapi hanya untuk masalah baru. Masalah lama dicatat dan jumlahnya hanya boleh turun.",
+  "soal": "Pemeriksa otomatis menahan kode yang membuat pintu kedua, atau cukup memperingatkan?"
+ },
+ "P2": {
+  "jawab": "ikut saran",
+  "isi": "Ya. Fitur pengganti belum dianggap selesai sebelum yang lama ditutup.",
+  "soal": "Pintu lama wajib ditutup bersamaan dengan lahirnya pintu baru?"
+ },
+ "P3": {
+  "jawab": "ikut saran",
+  "isi": "Uang keluar, uang masuk, dan stok masuk; sekitar 20 pekerjaan dulu.",
+  "soal": "Mulai menyetujui pintu resmi dari pekerjaan mana?"
+ },
+ "P4": {
+  "jawab": "ikut saran",
+  "isi": "Ya, sesudah versi baru terpasang. Setelah privat, server perlu kunci baca; langkahnya saya pandu.",
+  "soal": "Kode aplikasi masih bisa dibaca siapa pun di internet. Dijadikan privat?"
+ }
+}
