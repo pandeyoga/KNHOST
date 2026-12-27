@@ -159,3 +159,12 @@ Kata pemilik: "saya klik warna baru namun tidak bisa dan button ini tidak ada re
 * **Usul:** satu isian warna saja, di bawah artikel: pilih warna yang ada, atau "Warna baru" (nama, kode Pantone, kode warna, atau foto contoh), bertanda "sementara". Saat ACC: nama dan nomor warna final ditetapkan, lalu varian lahir. Kotak kuning dan isian grade dihapus (T-30).
 * Aplikasi tidak punya daftar warna Pantone; kodenya diketik dan contoh warnanya dipilih sendiri. Daftar resmi Pantone berlisensi.
 * Pesan bertentangan di layar yang sama: "Pilih seluruh atribut varian" (merah) dan "Boleh dipilih nanti".
+
+## T-32. R&D untuk artikel yang belum ada
+Kata pemilik: "lalu bisa rnd yang dilakukan yang belum ada artikelnya, artikel baru".
+* Sekarang (dibaca di kode): permintaan sample boleh disimpan tanpa memilih artikel, tetapi form tidak menawarkan "Artikel baru". Saat hasilnya di-ACC, server menolak (`INDUK_WAJIB`): artikelnya harus dibuat dulu di Produk & Harga, lalu dipilih di spesifikasinya.
+* Membuat artikel butuh pemasok karena kodenya memuat kode pemasok, padahal pemasok baru diketahui sesudah pemenang sample dipilih. Jadi artikel memang tidak bisa dibuat dengan benar di awal.
+* **Permintaan pemilik:** R&D bisa dimulai untuk artikel yang belum ada.
+* **Usul:** di Buat sample ada pilihan "Artikel yang ada" atau "Artikel baru". Artikel baru cukup diisi nama sementara, kategori, jenis kain, gramasi, lebar, dan susunannya; belum punya kode. Saat ACC, pemenangnya menentukan pemasok, lalu artikel, kode, dan warna pertamanya dibuat sekaligus lewat pintu pembuat artikel yang sudah ada (bukan pintu baru). Sample yang gagal tidak meninggalkan artikel kosong di katalog.
+* Urutan yang sudah berlaku tetap: handfeel dulu, lalu labdip; keduanya boleh dalam satu permintaan.
+* Harus dicek saat dikerjakan: nama artikel kembar dengan yang sudah ada, dan satu permintaan dengan beberapa warna tidak boleh melahirkan beberapa artikel.
