@@ -38,3 +38,6 @@ Kata pemilik: "sangat berantakan panjang kebawah tidak ada paginasi". Foto: `t11
 * Tiap kartu mengulang hal yang sama (Rp 0, Produksi, tanpa foto) dan memakan sekitar 90 piksel, padahal yang membedakan hanya warna, stok, dan harga.
 * Sisi kanan tanpa kartu: judul, tersedia, warna, galeri, dan dua tombol melayang di latar.
 * Keterangan artikel memuat catatan kerja internal dari berkas persiapan (nomor batch, "PERKIRAAN", kode BARANG-BARU).
+
+## T-12. Produk & Varian, kepala rincian artikel
+Kata pemilik: "flat". Foto: `t12_kepala_artikel.png`. Yang terlihat: nama artikel, kode, status, dan dua tombolnya melayang di latar, sedangkan ringkasannya baru mulai di kartu di bawahnya; seharusnya satu kesatuan. Warna ditulis dua kali: 29 keping di kartu ringkasan, lalu 29 kartu varian di bawah. Judul varian ("Warna 39 · Grade A") sama besar dengan judul artikelnya, jadi tidak jelas mana yang utama. Kode dan harga Rp 0 tampil lebih menonjol daripada stoknya.
