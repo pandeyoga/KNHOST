@@ -60,11 +60,15 @@ def pintu_kini(kerja: dict, rute: dict) -> Dict[str, Set[str]]:
 
 
 def pemanggil(layar: D.Layar, rute_kode: List[D.Rute]) -> Dict[str, Set[str]]:
+    """alamat → berkas layar yang memanggilnya. Hanya yang seluruh ruas tetapnya terbaca; alamat yang langkahnya dirakit saat berjalan
+    (`/x/${id}/${langkah}`) tidak dihitung, supaya tidak menuduh dari tebakan."""
     c = D.Pencocok([r for r in rute_kode if r.metode != "GET"]); h = defaultdict(set)
+    ruas = lambda a: [q for q in re.sub(r"^/api", "", a).strip("/").split("/") if q]  # noqa: E731
     for f, _, m, us in layar.panggilan():
         for u in us:
             for r in c.cari(m, u):
-                h[r.kunci].add(f)
+                if all(a.startswith("{") or a == b for a, b in zip(ruas(r.alamat), ruas(u))):
+                    h[r.kunci].add(f)
     return h
 
 

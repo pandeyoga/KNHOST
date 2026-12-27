@@ -64,6 +64,15 @@
 ## Pengaturan
 21. Jangan memilih "Langsung tersedia" untuk *Status lot saat baru diterima*: penerimaan lewat QC akan gagal. (kode)
 
+## Gaji dan absensi (penting untuk gaji Desember dan pergantian tahun)
+- **Jangan beralih ke Lembar Insentif** sebelum komisi Desember selesai dihitung dan dibayar; komisinya bisa hilang.
+- Setujui **semua** lembur, reimbursement, dan komisi **sebelum** gaji diposting. Yang disetujui sesudahnya tidak terbayar walau layarnya berkata masuk perhitungan.
+- Hitung gaji Desember **sebelum** menandai karyawan keluar di bulan Januari. Yang keluar bulan lalu: periksa tanggalnya, karena sistem memakai tanggal hari ini.
+- Kenaikan gaji atau pindah PT "mulai bulan depan": simpan **sesudah** gaji bulan ini diposting. Untuk karyawan tanpa riwayat gaji, perubahannya langsung berlaku hari ini.
+- Setor BPJS lewat menunya, jangan lewat kas keluar biasa.
+- Periksa lembur dua kali sebelum menyetujui; tidak bisa dibatalkan.
+- Satu orang satu cara absen, HP atau sidik jari. Dipakai dua-duanya di pagi yang sama, sistem membacanya sebagai masuk dan pulang.
+
 ## Angka: layar mana yang dipakai bila berbeda
 - **Hutang jatuh tempo**: pakai layar Hutang, bukan Meja Keuangan; di Meja Keuangan ikut terhitung PO yang belum ditagih atau belum datang.
 - **PPN keluaran dan nilai pembelian**: pakai layar Pajak dan Pembelian, jangan dari jawaban Tanya KN.

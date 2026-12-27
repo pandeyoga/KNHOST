@@ -1,0 +1,3737 @@
+{
+ "_catatan": "Dari hasil/B/angka.jsonl. `uji` = dua atau lebih tempat yang harus menampilkan angka SAMA pada PT dan tanggal yang sama. `ambil`: jalur JSON, jumlah(x[].y), dan tambah (+). Kosong = belum diisi. Lima yang terisi disusun dari membaca kode dan BELUM pernah dijalankan ke basis data.",
+ "isi": {
+  "Piutang pelanggan (yang belum dibayar)": {
+   "sumber": "ar_aging_service (umur piutang per surat jalan, per PT)",
+   "tempat": [
+    {
+     "id": "B0057",
+     "alamat": "GET /api/ar/aging"
+    },
+    {
+     "id": "B0058",
+     "alamat": "GET /api/ar/aging/{customer_id}"
+    },
+    {
+     "id": "B0061",
+     "alamat": "GET /api/ar-receipts/open-orders"
+    },
+    {
+     "id": "B0165",
+     "alamat": "GET /api/customers/{customer_id}/net-position"
+    },
+    {
+     "id": "B0180",
+     "alamat": "GET /api/customers/{customer_id}/360"
+    },
+    {
+     "id": "B0198",
+     "alamat": "GET /api/customers/{customer_id}/balance"
+    },
+    {
+     "id": "B0199",
+     "alamat": "GET /api/customers/{customer_id}/billing-schedule"
+    },
+    {
+     "id": "B0208",
+     "alamat": "GET /api/customers/{customer_id}/card/summary"
+    },
+    {
+     "id": "B0228",
+     "alamat": "GET /api/customers"
+    },
+    {
+     "id": "B0708",
+     "alamat": "GET /api/penjualan-saya/outstanding"
+    }
+   ],
+   "tempat_layar": [
+    "L-P01-1",
+    "L-P12-2",
+    "J001"
+   ],
+   "beda_audit": [
+    "Daftar pelanggan ikut menghitung pesanan yang belum dikirim dan membuang pesanan tunai; kartu pelanggan sebaliknya",
+    "Kabar pagi menjumlah semua PT, layarnya satu PT",
+    "Form pembayaran memakai seluruh sisa pesanan, Penagihan memakai yang sudah dikirim"
+   ],
+   "temuan": [
+    "PG-487",
+    "PG-494",
+    "PG-495",
+    "PG-679"
+   ],
+   "uji": [
+    {
+     "alamat": "GET /api/ar/aging",
+     "ambil": "totals.total"
+    },
+    {
+     "alamat": "GET /api/finance/tower",
+     "ambil": "ar.outstanding"
+    },
+    {
+     "alamat": "GET /api/ar/aging",
+     "ambil": "jumlah(customers[].outstanding)"
+    }
+   ]
+  },
+  "Tagihan yang perlu ditagih": {
+   "sumber": "ar_aging_service dengan satu jarak hari dari pengaturan",
+   "tempat": [
+    {
+     "id": "B0166",
+     "alamat": "GET /api/customers/{customer_id}/reminder-text"
+    },
+    {
+     "id": "B0173",
+     "alamat": "GET /api/collection-reminders"
+    },
+    {
+     "id": "B0174",
+     "alamat": "GET /api/collection-worklist"
+    },
+    {
+     "id": "B1091",
+     "alamat": "GET /api/visit-plans/suggestions"
+    }
+   ],
+   "tempat_layar": [
+    "L-P01-2",
+    "L-P01-3",
+    "L-P12-1"
+   ],
+   "beda_audit": [
+    "Jarak hari 60 (Penagihan), 30 (Meja Admin Sales), 3 (Kredit & Plafon)",
+    "Komputer menghitung yang telat dan yang dekat jatuh tempo, HP hanya yang telat",
+    "Pesanan bersama ikut di komputer, tidak di HP"
+   ],
+   "temuan": [
+    "PG-485",
+    "PG-502",
+    "PG-503"
+   ],
+   "uji": []
+  },
+  "Sisa batas kredit dan status kredit": {
+   "sumber": "credit_gate (gerbang kredit)",
+   "tempat": [
+    {
+     "id": "B0164",
+     "alamat": "GET /api/customers/{customer_id}/exposure"
+    },
+    {
+     "id": "B0181",
+     "alamat": "GET /api/customers/{customer_id}/credit-status"
+    },
+    {
+     "id": "B0228",
+     "alamat": "GET /api/customers"
+    },
+    {
+     "id": "B0058",
+     "alamat": "GET /api/ar/aging/{customer_id}"
+    }
+   ],
+   "tempat_layar": [
+    "L-P12-3",
+    "L-P02-2"
+   ],
+   "beda_audit": [
+    "Giro belum cair dan titipan hanya dihitung di gerbang kredit",
+    "Keranjang HP memakai nilai sebelum PPN, checkout sesudah PPN"
+   ],
+   "temuan": [
+    "PG-044",
+    "PG-050"
+   ],
+   "uji": []
+  },
+  "Uang pelanggan yang ada di kita (uang muka, titipan, saldo kredit)": {
+   "sumber": "Satu ringkasan server: uang muka pesanan + titipan + saldo kredit, per PT",
+   "tempat": [
+    {
+     "id": "B0056",
+     "alamat": "GET /api/ar/advance-report"
+    },
+    {
+     "id": "B0060",
+     "alamat": "GET /api/ar-receipts/deposit"
+    },
+    {
+     "id": "B0169",
+     "alamat": "GET /api/customers/{customer_id}/statement/combined"
+    },
+    {
+     "id": "B1003",
+     "alamat": "GET /api/store-credit"
+    },
+    {
+     "id": "B1006",
+     "alamat": "GET /api/store-credit/open-orders"
+    }
+   ],
+   "tempat_layar": [
+    "L-P01-4",
+    "L-P11-3",
+    "L-P11-4",
+    "L-P11-5",
+    "L-P14-8"
+   ],
+   "beda_audit": [
+    "Dua saldo berbeda untuk kelebihan uang, tergantung pintu masuknya",
+    "Dijumlah ulang di tiga layar",
+    "Namanya Deposit, Titipan, dan Saldo"
+   ],
+   "temuan": [
+    "PG-492",
+    "PG-505"
+   ],
+   "uji": []
+  },
+  "Penjualan: Pesanan dan Terkirim": {
+   "sumber": "penjualan (satu definisi Pesanan dan Terkirim)",
+   "tempat": [
+    {
+     "id": "B0189",
+     "alamat": "GET /api/sales/kpi"
+    },
+    {
+     "id": "B0190",
+     "alamat": "GET /api/sales/leaderboard"
+    },
+    {
+     "id": "B0191",
+     "alamat": "GET /api/sales/my-rank"
+    },
+    {
+     "id": "B0208",
+     "alamat": "GET /api/customers/{customer_id}/card/summary"
+    },
+    {
+     "id": "B0218",
+     "alamat": "GET /api/customer-movement/summary"
+    },
+    {
+     "id": "B0235",
+     "alamat": "GET /api/penjualan/dokumen"
+    },
+    {
+     "id": "B0237",
+     "alamat": "GET /api/penjualan/rincian"
+    },
+    {
+     "id": "B0238",
+     "alamat": "GET /api/penjualan/ringkasan"
+    },
+    {
+     "id": "B0239",
+     "alamat": "GET /api/penjualan/tren"
+    },
+    {
+     "id": "B0240",
+     "alamat": "GET /api/penjualan/unduh"
+    },
+    {
+     "id": "B0255",
+     "alamat": "GET /api/design-gallery/{gallery_id}/usage"
+    },
+    {
+     "id": "B0390",
+     "alamat": "GET /api/home/admin"
+    },
+    {
+     "id": "B0393",
+     "alamat": "GET /api/home/sales"
+    },
+    {
+     "id": "B0458",
+     "alamat": "GET /api/incentive/achievement"
+    },
+    {
+     "id": "B0459",
+     "alamat": "GET /api/incentive/achievement/export"
+    },
+    {
+     "id": "B0460",
+     "alamat": "GET /api/incentive/achievement/sources"
+    },
+    {
+     "id": "B0463",
+     "alamat": "GET /api/incentive/me"
+    },
+    {
+     "id": "B0819",
+     "alamat": "GET /api/reports/order-velocity"
+    },
+    {
+     "id": "B0820",
+     "alamat": "GET /api/reports/reservation-funnel"
+    },
+    {
+     "id": "B0822",
+     "alamat": "GET /api/reports/summary"
+    },
+    {
+     "id": "B0823",
+     "alamat": "GET /api/reports/top-customers"
+    },
+    {
+     "id": "B0924",
+     "alamat": "GET /api/sales-orders/stats/summary"
+    }
+   ],
+   "tempat_layar": [
+    "L-P02-4"
+   ],
+   "beda_audit": [
+    "Tab Semua di layar Pesanan ikut menjumlah pesanan batal",
+    "Target dibandingkan dengan tiga angka penjualan",
+    "Pesanan hari ini di Laporan ikut menghitung yang batal dan sample",
+    "Retur di dua unduhan selalu nol"
+   ],
+   "temuan": [
+    "PG-171",
+    "PG-463",
+    "PG-633",
+    "PG-634",
+    "PG-704",
+    "PG-707"
+   ],
+   "uji": [
+    {
+     "alamat": "GET /api/penjualan/ringkasan",
+     "ambil": "kartu.pesanan.nilai"
+    },
+    {
+     "alamat": "GET /api/penjualan/tren?ukuran=pesanan",
+     "ambil": "jumlah(titik[].nilai)"
+    }
+   ]
+  },
+  "Pesanan yang menunggu barang (Pending)": {
+   "sumber": "keep_pending (kekurangan tercatat)",
+   "tempat": [
+    {
+     "id": "B0712",
+     "alamat": "GET /api/penjualan-saya/ringkasan"
+    },
+    {
+     "id": "B0924",
+     "alamat": "GET /api/sales-orders/stats/summary"
+    },
+    {
+     "id": "B0933",
+     "alamat": "GET /api/sales/keep-pending"
+    },
+    {
+     "id": "B0998",
+     "alamat": "GET /api/stock/pending-so"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [
+    "Seluruhnya menunggu, sebagian menunggu, atau punya kekurangan tercatat",
+    "Kelompok Menunggu bayar selalu 0"
+   ],
+   "temuan": [
+    "PG-680",
+    "PG-681"
+   ],
+   "uji": []
+  },
+  "Kekurangan pesanan yang harus dibeli": {
+   "sumber": "fulfillment_plan_service (kekurangan per barang, satuan stok)",
+   "tempat": [
+    {
+     "id": "B0342",
+     "alamat": "GET /api/fulfillment/wizard/{so_id}"
+    },
+    {
+     "id": "B0930",
+     "alamat": "GET /api/sales-orders/{order_id}/restock-state"
+    },
+    {
+     "id": "B0990",
+     "alamat": "GET /api/special-orders/{order_id}/fulfillment"
+    },
+    {
+     "id": "B1117",
+     "alamat": "GET /api/sales-admin/orders/{order_id}/fulfillment"
+    },
+    {
+     "id": "B1118",
+     "alamat": "GET /api/sales-admin/orders/{order_id}/fulfillment-plan"
+    }
+   ],
+   "tempat_layar": [
+    "L-P04-5"
+   ],
+   "beda_audit": [
+    "Kekurangan dihitung dalam satuan stok tetapi ditulis dengan satuan jual",
+    "Pesanan khusus membeli menurut jumlahnya sendiri, syarat Siap menurut pesanan penjualan"
+   ],
+   "temuan": [
+    "PG-129",
+    "PG-225",
+    "PG-251"
+   ],
+   "uji": []
+  },
+  "Stok tersedia dan siap dijanjikan": {
+   "sumber": "stock_figures",
+   "tempat": [
+    {
+     "id": "B0241",
+     "alamat": "GET /api/dashboard"
+    },
+    {
+     "id": "B0534",
+     "alamat": "GET /api/internal-requests-availability/{product_id}"
+    },
+    {
+     "id": "B0537",
+     "alamat": "GET /api/internal-requests/{req_id}/sources"
+    },
+    {
+     "id": "B0540",
+     "alamat": "GET /api/inventory/balances"
+    },
+    {
+     "id": "B0553",
+     "alamat": "GET /api/inventory/rolls/available"
+    },
+    {
+     "id": "B0556",
+     "alamat": "GET /api/inventory/status-board"
+    },
+    {
+     "id": "B0557",
+     "alamat": "GET /api/inventory/stock-analytics"
+    },
+    {
+     "id": "B0560",
+     "alamat": "GET /api/products/katalog"
+    },
+    {
+     "id": "B0600",
+     "alamat": "GET /api/lots"
+    },
+    {
+     "id": "B0660",
+     "alamat": "GET /api/master-governance/cleanup/sheet"
+    },
+    {
+     "id": "B0729",
+     "alamat": "GET /api/pos/site-stock"
+    },
+    {
+     "id": "B0755",
+     "alamat": "GET /api/product-templates/{template_id}/summary"
+    },
+    {
+     "id": "B0766",
+     "alamat": "GET /api/products/{product_id}/stock-breakdown"
+    },
+    {
+     "id": "B0824",
+     "alamat": "GET /api/reports/warehouse-utilization"
+    },
+    {
+     "id": "B0932",
+     "alamat": "GET /api/sales-orders/{order_id}/items/{product_id}/roll-candidates"
+    },
+    {
+     "id": "B0934",
+     "alamat": "GET /api/sales/stock-summary"
+    },
+    {
+     "id": "B0995",
+     "alamat": "GET /api/stock/atp"
+    },
+    {
+     "id": "B0996",
+     "alamat": "GET /api/stock/buckets"
+    },
+    {
+     "id": "B1000",
+     "alamat": "GET /api/stock/figures"
+    },
+    {
+     "id": "B1001",
+     "alamat": "GET /api/stock/figures/{product_id}"
+    },
+    {
+     "id": "B1095",
+     "alamat": "GET /api/warehouse-sites/{site_id}/stock-tree"
+    },
+    {
+     "id": "B1101",
+     "alamat": "GET /api/warehouses/{warehouse_id}/stock-tree"
+    },
+    {
+     "id": "B0614",
+     "alamat": "GET /api/makloon-perkiraan"
+    },
+    {
+     "id": "B0615",
+     "alamat": "GET /api/makloon-perkiraan/dari-bahan"
+    },
+    {
+     "id": "B0630",
+     "alamat": "GET /api/makloon-wip/rantai-artikel/{product_id}"
+    }
+   ],
+   "tempat_layar": [
+    "L-P02-5",
+    "L-P08-1",
+    "L-P08-2",
+    "L-P08-4",
+    "L-P08-6"
+   ],
+   "beda_audit": [
+    "Lokasi Rak tidak mengurangi janji pesanan dan cadangan makloon",
+    "Tersedia masih memuat roll yang disisihkan untuk pelanggan",
+    "Disaring per PT atau gudang, pesanan yang menunggu tidak dikurangkan",
+    "Tanya KN memakai sisa panjang roll siap jual",
+    "Rantai artikel makloon tidak dikurangi yang dijanjikan"
+   ],
+   "temuan": [
+    "PG-322",
+    "PG-339",
+    "PG-340",
+    "PG-341",
+    "PG-342",
+    "PG-355",
+    "PG-686"
+   ],
+   "uji": [
+    {
+     "alamat": "GET /api/inventory/balances?product_id={barang}",
+     "ambil": "jumlah([].available_qty)"
+    },
+    {
+     "alamat": "GET /api/products/{barang}/stock-breakdown",
+     "ambil": "jumlah(balances[].available_qty)"
+    }
+   ]
+  },
+  "Stok menipis": {
+   "sumber": "stock_figures + batas per barang per PT",
+   "tempat": [
+    {
+     "id": "B0390",
+     "alamat": "GET /api/home/admin"
+    },
+    {
+     "id": "B0542",
+     "alamat": "GET /api/inventory/low-stock-summary"
+    },
+    {
+     "id": "B0780",
+     "alamat": "GET /api/purchase-requisitions/reorder-suggestions"
+    },
+    {
+     "id": "B0822",
+     "alamat": "GET /api/reports/summary"
+    }
+   ],
+   "tempat_layar": [
+    "lonceng_stok_menipis"
+   ],
+   "beda_audit": [
+    "Semua PT atau per PT",
+    "barang yang belum pernah punya stok ikut atau tidak",
+    "batas umum atau titik pesan"
+   ],
+   "temuan": [
+    "PG-683"
+   ],
+   "uji": []
+  },
+  "Stok tidak bergerak": {
+   "sumber": "B0821 (tanpa mutasi selama N hari)",
+   "tempat": [
+    {
+     "id": "B0821",
+     "alamat": "GET /api/reports/stock-aging"
+    }
+   ],
+   "tempat_layar": [
+    "tanya_kn_slow_stock"
+   ],
+   "beda_audit": [
+    "Tanya KN memakai umur roll, Laporan memakai mutasi terakhir"
+   ],
+   "temuan": [
+    "PG-684"
+   ],
+   "uji": []
+  },
+  "Belum ditaruh di rak": {
+   "sumber": "B0547",
+   "tempat": [
+    {
+     "id": "B0547",
+     "alamat": "GET /api/inventory/putaway/queue"
+    },
+    {
+     "id": "B1098",
+     "alamat": "GET /api/warehouses/{warehouse_id}/locations"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [
+    "Papan Manajer memasukkan roll yang raknya sudah dihapus"
+   ],
+   "temuan": [
+    "PG-305"
+   ],
+   "uji": []
+  },
+  "Barang yang ditahan": {
+   "sumber": "roll_hold_service + inspection_service, satu daftar",
+   "tempat": [
+    {
+     "id": "B0394",
+     "alamat": "GET /api/home/warehouse"
+    },
+    {
+     "id": "B0489",
+     "alamat": "GET /api/inspections"
+    },
+    {
+     "id": "B0491",
+     "alamat": "GET /api/inspections/hp/ringkas"
+    }
+   ],
+   "tempat_layar": [
+    "L-P08-6",
+    "L-P10-3"
+   ],
+   "beda_audit": [
+    "Tab Ditahan hanya memuat tahanan menurut jumlah",
+    "SPK tetap tertulis ditahan walau rollnya sudah dilepas lewat kartu roll"
+   ],
+   "temuan": [
+    "PG-317",
+    "PG-319"
+   ],
+   "uji": []
+  },
+  "Harga jual yang berlaku": {
+   "sumber": "harga efektif (khusus, langganan, PT, umum)",
+   "tempat": [
+    {
+     "id": "B0220",
+     "alamat": "GET /api/customer-prices"
+    },
+    {
+     "id": "B0224",
+     "alamat": "GET /api/customer-prices/quote"
+    },
+    {
+     "id": "B0739",
+     "alamat": "GET /api/pricelist"
+    },
+    {
+     "id": "B0752",
+     "alamat": "GET /api/product-templates"
+    },
+    {
+     "id": "B0762",
+     "alamat": "GET /api/products"
+    },
+    {
+     "id": "B0969",
+     "alamat": "GET /api/sample-quote"
+    }
+   ],
+   "tempat_layar": [
+    "L-P03-1",
+    "L-P03-2"
+   ],
+   "beda_audit": [
+    "Harga umum dipakai walau PT punya harga sendiri",
+    "HP tidak menyebut jumlah minimum",
+    "Daftar artikel menghitung harga nol"
+   ],
+   "temuan": [
+    "PG-081",
+    "PG-086",
+    "PG-105",
+    "PG-106",
+    "PG-109"
+   ],
+   "uji": []
+  },
+  "Harga pokok pembanding": {
+   "sumber": "HPP rata-rata tertimbang per PT",
+   "tempat": [
+    {
+     "id": "B0739",
+     "alamat": "GET /api/pricelist"
+    },
+    {
+     "id": "B0755",
+     "alamat": "GET /api/product-templates/{template_id}/summary"
+    },
+    {
+     "id": "B0762",
+     "alamat": "GET /api/products"
+    },
+    {
+     "id": "B0786",
+     "alamat": "GET /api/purchase-returns/source-rolls"
+    }
+   ],
+   "tempat_layar": [
+    "L-P03-4"
+   ],
+   "beda_audit": [
+    "Form harga PT membaca isian harga pokok lama",
+    "Nota debit memakai nilai roll beserta ongkos, harga PO, atau rata-rata polos"
+   ],
+   "temuan": [
+    "PG-086",
+    "PG-091",
+    "PG-211",
+    "PG-242"
+   ],
+   "uji": []
+  },
+  "Potongan harga khusus": {
+   "sumber": "Dihitung server saat diajukan",
+   "tempat": [
+    {
+     "id": "B0736",
+     "alamat": "GET /api/price-approvals/stats/summary"
+    }
+   ],
+   "tempat_layar": [
+    "L-P02-6",
+    "L-P02-7",
+    "L-P03-3",
+    "L-P18-4"
+   ],
+   "beda_audit": [
+    "Pembandingnya harga umum, harga di pesanan, atau batas bawah"
+   ],
+   "temuan": [
+    "PG-014"
+   ],
+   "uji": []
+  },
+  "Sample yang terlambat": {
+   "sumber": "B0912 (tenggat lewat dan belum disetor)",
+   "tempat": [
+    {
+     "id": "B0132",
+     "alamat": "GET /api/color-library"
+    },
+    {
+     "id": "B0895",
+     "alamat": "GET /api/rnd/reports/designer-kpi"
+    },
+    {
+     "id": "B0912",
+     "alamat": "GET /api/rnd/sla/board"
+    }
+   ],
+   "tempat_layar": [
+    "L-P04-1",
+    "L-P04-2",
+    "L-P04-3"
+   ],
+   "beda_audit": [
+    "Tanda terlambat baru ditulis saat hasil disetor",
+    "Memakai jam perangkat, bukan tanggal WIB"
+   ],
+   "temuan": [
+    "PG-132"
+   ],
+   "uji": []
+  },
+  "Kinerja desainer": {
+   "sumber": "kpi desainer (B0895), orang = yang ditugaskan",
+   "tempat": [
+    {
+     "id": "B0261",
+     "alamat": "GET /api/design/reports/by-designer"
+    },
+    {
+     "id": "B0262",
+     "alamat": "GET /api/design/reports/mine"
+    },
+    {
+     "id": "B0895",
+     "alamat": "GET /api/rnd/reports/designer-kpi"
+    },
+    {
+     "id": "B0896",
+     "alamat": "GET /api/rnd/reports/designer-kpi/export"
+    },
+    {
+     "id": "B0897",
+     "alamat": "GET /api/rnd/reports/designer-kpi/report"
+    },
+    {
+     "id": "B0898",
+     "alamat": "GET /api/rnd/reports/designer-kpi/trend"
+    },
+    {
+     "id": "B0899",
+     "alamat": "GET /api/rnd/reports/my-kpi"
+    }
+   ],
+   "tempat_layar": [
+    "L-P05-3",
+    "export_designer_report"
+   ],
+   "beda_audit": [
+    "Menurut pembuat desain, yang ditugaskan, atau yang membuka ronde",
+    "Tiga pembagi persen disetujui",
+    "Hari kalender ditulis hari kerja"
+   ],
+   "temuan": [
+    "PG-172",
+    "PG-173",
+    "PG-174",
+    "PG-175",
+    "PG-190"
+   ],
+   "uji": []
+  },
+  "Biaya kampanye": {
+   "sumber": "marketing_cost_service",
+   "tempat": [
+    {
+     "id": "B0647",
+     "alamat": "GET /api/marketing/campaigns"
+    },
+    {
+     "id": "B0648",
+     "alamat": "GET /api/marketing/campaigns/budget-summary"
+    },
+    {
+     "id": "B0649",
+     "alamat": "GET /api/marketing/campaigns/{cid}/costs"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [
+    "Biaya dari kas, kas kecil, tagihan biaya, dan reimburse tidak ikut"
+   ],
+   "temuan": [
+    "PG-159"
+   ],
+   "uji": []
+  },
+  "Konten sebulan": {
+   "sumber": "marketing_ext._month_query",
+   "tempat": [
+    {
+     "id": "B0643",
+     "alamat": "GET /api/marketing/accounts"
+    },
+    {
+     "id": "B0644",
+     "alamat": "GET /api/marketing/analytics"
+    },
+    {
+     "id": "B0646",
+     "alamat": "GET /api/marketing/calendar.pdf"
+    },
+    {
+     "id": "B0650",
+     "alamat": "GET /api/marketing/dashboard"
+    }
+   ],
+   "tempat_layar": [
+    "L-P05-5",
+    "L-P05-6"
+   ],
+   "beda_audit": [
+    "Kalender menghitung konten batal",
+    "Analitik lama menghitung sendiri"
+   ],
+   "temuan": [
+    "PG-191",
+    "PG-192"
+   ],
+   "uji": []
+  },
+  "Belanja dan nilai PO satu pemasok": {
+   "sumber": "Daftar PO (total akhir, tanpa kontrak payung, batal, dan ditolak)",
+   "tempat": [
+    {
+     "id": "B0722",
+     "alamat": "GET /api/purchase-orders/board"
+    },
+    {
+     "id": "B0769",
+     "alamat": "GET /api/purchase-orders/status-counts"
+    },
+    {
+     "id": "B0770",
+     "alamat": "GET /api/purchase-orders/{po_id}"
+    },
+    {
+     "id": "B0775",
+     "alamat": "GET /api/purchase-orders/{po_id}/close-settlement"
+    },
+    {
+     "id": "B1039",
+     "alamat": "GET /api/suppliers/{supplier_id}"
+    },
+    {
+     "id": "B1040",
+     "alamat": "GET /api/suppliers/{supplier_id}/360"
+    },
+    {
+     "id": "B1043",
+     "alamat": "GET /api/suppliers/{supplier_id}/scorecard"
+    }
+   ],
+   "tempat_layar": [
+    "L-P06-1",
+    "L-P06-3"
+   ],
+   "beda_audit": [
+    "Batas 50, 200, atau 1.000 PO",
+    "Kontrak payung dan tarikannya dihitung dua kali",
+    "Sebelum atau sesudah diskon dan PPN",
+    "Dibayar dan sisa di rincian PO dari isian yang tidak pernah diisi lagi (tidak tampil di layar)"
+   ],
+   "temuan": [
+    "PG-217",
+    "PG-224",
+    "PG-260"
+   ],
+   "uji": []
+  },
+  "Barang diterima belum ditagih": {
+   "sumber": "grir_service (dari jurnal)",
+   "tempat": [
+    {
+     "id": "B0131",
+     "alamat": "GET /api/finance/closing/wip-makloon"
+    },
+    {
+     "id": "B0157",
+     "alamat": "GET /api/contra-bons/unbilled-receipts"
+    },
+    {
+     "id": "B0375",
+     "alamat": "GET /api/finance/gr-ir"
+    },
+    {
+     "id": "B0775",
+     "alamat": "GET /api/purchase-orders/{po_id}/close-settlement"
+    },
+    {
+     "id": "B1080",
+     "alamat": "GET /api/purchase-orders/{po_id}/billing-context"
+    }
+   ],
+   "tempat_layar": [
+    "L-P13-3"
+   ],
+   "beda_audit": [
+    "Kontrabon menghitung per barang, tagihan per baris PO dikurangi yang sudah ditagih"
+   ],
+   "temuan": [
+    "PG-533"
+   ],
+   "uji": []
+  },
+  "Hutang ke pemasok": {
+   "sumber": "vendor_bill_service.bill_financials + jatuh tempo di tagihan",
+   "tempat": [
+    {
+     "id": "B0318",
+     "alamat": "GET /api/finance/cashflow-forecast"
+    },
+    {
+     "id": "B0321",
+     "alamat": "GET /api/finance/tower"
+    },
+    {
+     "id": "B1017",
+     "alamat": "GET /api/suppliers/{supplier_id}/net-position"
+    },
+    {
+     "id": "B1018",
+     "alamat": "GET /api/suppliers/{supplier_id}/statement"
+    },
+    {
+     "id": "B1040",
+     "alamat": "GET /api/suppliers/{supplier_id}/360"
+    },
+    {
+     "id": "B1082",
+     "alamat": "GET /api/vendor-bills/payables/by-supplier"
+    },
+    {
+     "id": "B1083",
+     "alamat": "GET /api/vendor-bills/payables/by-supplier/{supplier_id}"
+    },
+    {
+     "id": "B1084",
+     "alamat": "GET /api/vendor-bills/payables/summary"
+    }
+   ],
+   "tempat_layar": [
+    "tanya_kn_hutang",
+    "lonceng_ap_due"
+   ],
+   "beda_audit": [
+    "Lonceng menghitung jatuh tempo sendiri",
+    "Tanya KN ikut menghitung tagihan yang belum disetujui",
+    "Biaya Masuk tidak ada di daftar hutang",
+    "Kontrabon berpotongan baru dianggap terpakai bila lunas"
+   ],
+   "temuan": [
+    "PG-518",
+    "PG-523",
+    "PG-535",
+    "PG-536",
+    "PG-537"
+   ],
+   "uji": [
+    {
+     "alamat": "GET /api/vendor-bills/payables/summary",
+     "ambil": "total_outstanding"
+    },
+    {
+     "alamat": "GET /api/vendor-bills/payables/by-supplier",
+     "ambil": "totals.outstanding"
+    },
+    {
+     "alamat": "GET /api/vendor-bills/payables/by-supplier",
+     "ambil": "jumlah(rows[].outstanding)"
+    },
+    {
+     "alamat": "GET /api/finance/tower",
+     "ambil": "ap.outstanding"
+    }
+   ]
+  },
+  "Uang muka pemasok": {
+   "sumber": "supplier_advance (sisa per dokumen)",
+   "tempat": [
+    {
+     "id": "B0154",
+     "alamat": "GET /api/contra-bons/prepare"
+    },
+    {
+     "id": "B1008",
+     "alamat": "GET /api/uang-muka-pemasok/pindah/{entity_id}/pratinjau"
+    },
+    {
+     "id": "B1009",
+     "alamat": "GET /api/uang-muka/terbuka"
+    },
+    {
+     "id": "B1032",
+     "alamat": "GET /api/supplier-prepayments"
+    },
+    {
+     "id": "B1034",
+     "alamat": "GET /api/supplier-prepayments/tersedia"
+    }
+   ],
+   "tempat_layar": [
+    "L-P13-2"
+   ],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Penyusutan aset": {
+   "sumber": "Mesin penyusutan per aset",
+   "tempat": [
+    {
+     "id": "B0337",
+     "alamat": "GET /api/fixed-assets"
+    },
+    {
+     "id": "B0339",
+     "alamat": "GET /api/fixed-assets/schedule-preview"
+    },
+    {
+     "id": "B0340",
+     "alamat": "GET /api/fixed-assets/summary"
+    },
+    {
+     "id": "B0341",
+     "alamat": "GET /api/fixed-assets/{asset_id}"
+    }
+   ],
+   "tempat_layar": [
+    "L-P13-1",
+    "L-P13-6"
+   ],
+   "beda_audit": [
+    "Lonceng menghitung aset yang belum waktunya disusutkan"
+   ],
+   "temuan": [
+    "PG-520"
+   ],
+   "uji": []
+  },
+  "PPN dan pajak satu masa": {
+   "sumber": "Rekap faktur (B0488) dan akun pajak, dengan selisih yang dijelaskan",
+   "tempat": [
+    {
+     "id": "B0431",
+     "alamat": "GET /api/hr/payroll/remittances/outstanding"
+    },
+    {
+     "id": "B0488",
+     "alamat": "GET /api/tax/vat-summary"
+    },
+    {
+     "id": "B1046",
+     "alamat": "GET /api/tax/summary"
+    },
+    {
+     "id": "B1047",
+     "alamat": "GET /api/sales-orders/{order_id}/tax-invoice"
+    },
+    {
+     "id": "B1051",
+     "alamat": "GET /api/tax/output-reconciliation"
+    },
+    {
+     "id": "B1054",
+     "alamat": "GET /api/tax/remittances/outstanding"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [
+    "Menurut faktur atau menurut akun hutang",
+    "Faktur masukan dari tagihan batal tetap dihitung",
+    "PPh yang direkam tidak menjadi kewajiban"
+   ],
+   "temuan": [
+    "PG-512",
+    "PG-516",
+    "PG-589",
+    "PG-590"
+   ],
+   "uji": []
+  },
+  "Saldo kas dan bank": {
+   "sumber": "bank_service._balance per rekening, dicocokkan ke buku besar",
+   "tempat": [
+    {
+     "id": "B0070",
+     "alamat": "GET /api/bank-accounts"
+    },
+    {
+     "id": "B0071",
+     "alamat": "GET /api/bank-accounts/kas-lama"
+    },
+    {
+     "id": "B0072",
+     "alamat": "GET /api/bank-accounts/position"
+    },
+    {
+     "id": "B0074",
+     "alamat": "GET /api/bank-accounts/{account_id}/ledger"
+    },
+    {
+     "id": "B0083",
+     "alamat": "GET /api/bank-reconciliation/summary"
+    },
+    {
+     "id": "B0096",
+     "alamat": "GET /api/cash-transactions/summary"
+    },
+    {
+     "id": "B0110",
+     "alamat": "GET /api/cash-counts/{count_id}"
+    },
+    {
+     "id": "B0318",
+     "alamat": "GET /api/finance/cashflow-forecast"
+    },
+    {
+     "id": "B0321",
+     "alamat": "GET /api/finance/tower"
+    },
+    {
+     "id": "B0720",
+     "alamat": "GET /api/kas-kecil/dana-tetap"
+    },
+    {
+     "id": "B0721",
+     "alamat": "GET /api/kas-kecil/dana-tetap/{account_id}"
+    }
+   ],
+   "tempat_layar": [
+    "L-P14-1",
+    "L-P14-2"
+   ],
+   "beda_audit": [
+    "Per rekening, per jenis kas, atau dari jurnal",
+    "Jurnal bertanggal besok ikut di satu layar, tidak di layar lain",
+    "Mutasi yang diabaikan dibuang dari selisih"
+   ],
+   "temuan": [
+    "PG-548",
+    "PG-563",
+    "PG-566",
+    "PG-573",
+    "PG-706"
+   ],
+   "uji": [
+    {
+     "alamat": "GET /api/bank-accounts/position",
+     "ambil": "gl_total"
+    },
+    {
+     "alamat": "GET /api/finance/tower",
+     "ambil": "cash.total"
+    },
+    {
+     "alamat": "GET /api/cash-transactions/summary",
+     "ambil": "kas_besar.balance + kas_kecil.balance + kas_kasir.balance"
+    }
+   ]
+  },
+  "Uang pelanggan di tangan karyawan": {
+   "sumber": "cash_holding_service",
+   "tempat": [
+    {
+     "id": "B0111",
+     "alamat": "GET /api/cash-deposits"
+    },
+    {
+     "id": "B0112",
+     "alamat": "GET /api/cash-holdings"
+    },
+    {
+     "id": "B0113",
+     "alamat": "GET /api/cash-holdings/me/summary"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [
+    "Yang diakui lewat Kasus Keuangan tidak ikut"
+   ],
+   "temuan": [
+    "PG-569"
+   ],
+   "uji": []
+  },
+  "Laba dan marjin": {
+   "sumber": "Laba-rugi (B0335) untuk rentang yang sama",
+   "tempat": [
+    {
+     "id": "B0129",
+     "alamat": "GET /api/finance/closing/preview"
+    },
+    {
+     "id": "B0149",
+     "alamat": "GET /api/finance/consolidation/summary"
+    },
+    {
+     "id": "B0319",
+     "alamat": "GET /api/finance/profitability"
+    },
+    {
+     "id": "B0320",
+     "alamat": "GET /api/finance/profitability/export.xlsx"
+    },
+    {
+     "id": "B0321",
+     "alamat": "GET /api/finance/tower"
+    },
+    {
+     "id": "B0322",
+     "alamat": "GET /api/finance/bi"
+    },
+    {
+     "id": "B0333",
+     "alamat": "GET /api/finance/equity-changes"
+    },
+    {
+     "id": "B0335",
+     "alamat": "GET /api/finance/income-statement"
+    },
+    {
+     "id": "B0336",
+     "alamat": "GET /api/finance/income-statement/export.csv"
+    },
+    {
+     "id": "B0348",
+     "alamat": "GET /api/gl/consolidation"
+    }
+   ],
+   "tempat_layar": [
+    "tanya_kn_laba"
+   ],
+   "beda_audit": [
+    "Sampai hari ini atau sampai 31 Desember",
+    "Eliminasi grup sampai tanggal terpilih, labanya setahun penuh",
+    "Modal saat pesanan dibuat atau saat barang keluar"
+   ],
+   "temuan": [
+    "PG-588",
+    "PG-682",
+    "PG-685"
+   ],
+   "uji": []
+  },
+  "Neraca dan neraca saldo": {
+   "sumber": "Neraca (sampai tanggal terpilih)",
+   "tempat": [
+    {
+     "id": "B0329",
+     "alamat": "GET /api/finance/balance-sheet"
+    },
+    {
+     "id": "B0330",
+     "alamat": "GET /api/finance/balance-sheet/export.csv"
+    },
+    {
+     "id": "B0334",
+     "alamat": "GET /api/finance/equity-changes/export.csv"
+    },
+    {
+     "id": "B0355",
+     "alamat": "GET /api/gl/summary"
+    },
+    {
+     "id": "B0357",
+     "alamat": "GET /api/gl/trial-balance"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [
+    "Neraca saldo tanpa tanggal memuat jurnal bertanggal besok"
+   ],
+   "temuan": [
+    "PG-706"
+   ],
+   "uji": []
+  },
+  "Utang piutang antar-PT": {
+   "sumber": "interco (saldo per pasangan) dikurangi eliminasi otomatis",
+   "tempat": [
+    {
+     "id": "B0148",
+     "alamat": "GET /api/finance/consolidation/ic-candidates"
+    },
+    {
+     "id": "B0518",
+     "alamat": "GET /api/interco/summary"
+    },
+    {
+     "id": "B0524",
+     "alamat": "GET /api/interco/charges"
+    },
+    {
+     "id": "B0529",
+     "alamat": "GET /api/interco/non-trade/{from_entity_id}/{to_entity_id}"
+    },
+    {
+     "id": "B0506",
+     "alamat": "GET /api/interco/margin-by-product"
+    },
+    {
+     "id": "B0507",
+     "alamat": "GET /api/interco/margin-report"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [
+    "Draf eliminasi memakai saldo penuh yang sudah dieliminasi otomatis"
+   ],
+   "temuan": [
+    "PG-587"
+   ],
+   "uji": []
+  },
+  "Nilai retur penjualan": {
+   "sumber": "Nota kredit; perkiraan memakai rumus yang sama termasuk PPN",
+   "tempat": [
+    {
+     "id": "B0935",
+     "alamat": "GET /api/sales-returns/{return_id}/compensation"
+    },
+    {
+     "id": "B0938",
+     "alamat": "GET /api/sales-returns/{return_id}/replacement"
+    },
+    {
+     "id": "B0939",
+     "alamat": "GET /api/credit-notes"
+    },
+    {
+     "id": "B0942",
+     "alamat": "GET /api/sales-returns"
+    },
+    {
+     "id": "B0948",
+     "alamat": "GET /api/sales-returns/{return_id}"
+    },
+    {
+     "id": "B0951",
+     "alamat": "GET /api/sales-returns/{return_id}/roll-settlement"
+    }
+   ],
+   "tempat_layar": [
+    "L-P11-6"
+   ],
+   "beda_audit": [
+    "Perkiraan sebelum PPN, nota sesudah PPN, di kolom yang sama",
+    "Kolom total retur tidak pernah diisi, jadi HP sales hanya menulis panjang kain",
+    "Kompensasi cacat tampil tetapi tidak ikut dihitung"
+   ],
+   "temuan": [
+    "PG-457",
+    "PG-462",
+    "PG-463"
+   ],
+   "uji": []
+  },
+  "Retur yang sudah selesai": {
+   "sumber": "Selesai = uang dan barangnya selesai",
+   "tempat": [
+    {
+     "id": "B0947",
+     "alamat": "GET /api/sales-returns/status-counts"
+    },
+    {
+     "id": "B0952",
+     "alamat": "GET /api/sales-returns/{return_id}/timeline"
+    }
+   ],
+   "tempat_layar": [
+    "L-P11-1",
+    "L-P11-2",
+    "L-P11-7"
+   ],
+   "beda_audit": [
+    "Selesai dihitung dari uangnya saja"
+   ],
+   "temuan": [
+    "PG-458"
+   ],
+   "uji": []
+  },
+  "Klaim ke pemasok": {
+   "sumber": "return_supplier_claim_service",
+   "tempat": [
+    {
+     "id": "B0827",
+     "alamat": "GET /api/sales-returns-claims"
+    },
+    {
+     "id": "B0828",
+     "alamat": "GET /api/sales-returns-claims/{claim_id}"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [
+    "Retur beli yang lahir memakai nilai buku roll, bukan harga klaim"
+   ],
+   "temuan": [
+    "PG-214"
+   ],
+   "uji": []
+  },
+  "Pengiriman: menunggu, terlambat, terkirim": {
+   "sumber": "logistics_service (status kiriman, hari WIB)",
+   "tempat": [
+    {
+     "id": "B0575",
+     "alamat": "GET /api/logistics/dashboard"
+    },
+    {
+     "id": "B0576",
+     "alamat": "GET /api/logistics/deliveries"
+    },
+    {
+     "id": "B0578",
+     "alamat": "GET /api/logistics/deliveries/{delivery_id}/manifest"
+    },
+    {
+     "id": "B0583",
+     "alamat": "GET /api/logistics/history"
+    },
+    {
+     "id": "B0585",
+     "alamat": "GET /api/logistics/shipments/unassigned"
+    },
+    {
+     "id": "B0586",
+     "alamat": "GET /api/logistics/summary"
+    },
+    {
+     "id": "B0594",
+     "alamat": "GET /api/logistics/perjalanan"
+    },
+    {
+     "id": "B0595",
+     "alamat": "GET /api/logistics/perjalanan/{perjalanan_id}"
+    },
+    {
+     "id": "B0597",
+     "alamat": "GET /api/logistics/rencana"
+    },
+    {
+     "id": "B0598",
+     "alamat": "GET /api/logistics/rencana/{order_id}/{rencana_id}"
+    },
+    {
+     "id": "B0676",
+     "alamat": "GET /api/outbound/filter-options"
+    },
+    {
+     "id": "B0678",
+     "alamat": "GET /api/outbound/tasks"
+    },
+    {
+     "id": "B0813",
+     "alamat": "GET /api/sales-orders/{order_id}/rencana-kirim"
+    }
+   ],
+   "tempat_layar": [
+    "L-P09-1",
+    "L-P09-2",
+    "L-P09-4",
+    "L-P09-5",
+    "L-P09-7",
+    "tanya_kn_pengiriman"
+   ],
+   "beda_audit": [
+    "Terlambat memakai tanggal kirim, perkiraan tiba, atau umur tugas",
+    "Gagal kirim disebut sedang diantar atau sudah selesai",
+    "Hari dipotong menurut UTC atau WIB",
+    "Dihitung per barang, per surat jalan, atau per pengiriman"
+   ],
+   "temuan": [
+    "PG-386",
+    "PG-388",
+    "PG-401",
+    "PG-403",
+    "PG-404",
+    "PG-448",
+    "PG-711"
+   ],
+   "uji": []
+  },
+  "Ongkir": {
+   "sumber": "ongkir_service",
+   "tempat": [
+    {
+     "id": "B0583",
+     "alamat": "GET /api/logistics/history"
+    },
+    {
+     "id": "B0588",
+     "alamat": "GET /api/logistics/ongkir"
+    },
+    {
+     "id": "B0589",
+     "alamat": "GET /api/logistics/ongkir/rancang"
+    },
+    {
+     "id": "B0590",
+     "alamat": "GET /api/logistics/ongkir/{biaya_id}"
+    }
+   ],
+   "tempat_layar": [
+    "L-P09-6"
+   ],
+   "beda_audit": [
+    "Riwayat menjumlah isian Biaya kirim, bukan ongkir yang dicatat"
+   ],
+   "temuan": [
+    "PG-393",
+    "PG-405"
+   ],
+   "uji": []
+  },
+  "Kendaraan": {
+   "sumber": "Armada, satu plat satu mobil",
+   "tempat": [
+    {
+     "id": "B0581",
+     "alamat": "GET /api/logistics/fleet/availability"
+    }
+   ],
+   "tempat_layar": [
+    "L-P09-3",
+    "vehicle_logs_summary"
+   ],
+   "beda_audit": [
+    "Mobil yang didaftarkan dua PT terhitung dua",
+    "Rekap bersaring hanya 2.000 catatan"
+   ],
+   "temuan": [
+    "PG-379",
+    "PG-399"
+   ],
+   "uji": []
+  },
+  "Karyawan, kehadiran, lembur": {
+   "sumber": "hr_payroll (aturan gaji)",
+   "tempat": [
+    {
+     "id": "B0404",
+     "alamat": "GET /api/hr/summary"
+    },
+    {
+     "id": "B0405",
+     "alamat": "GET /api/hr/analytics/summary"
+    },
+    {
+     "id": "B0408",
+     "alamat": "GET /api/hr/attendance/recap"
+    },
+    {
+     "id": "B0425",
+     "alamat": "GET /api/hr/payroll/overtime-impact"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [
+    "Hari tanpa catatan tidak dihitung",
+    "Tiga arti lembur",
+    "Ringkasan karyawan memuat yang sudah keluar (tidak tampil sebagai headcount di layar)"
+   ],
+   "temuan": [
+    "PG-614",
+    "PG-635",
+    "PG-639"
+   ],
+   "uji": []
+  },
+  "Sisa cuti": {
+   "sumber": "hr_leave_service.recompute_balance",
+   "tempat": [
+    {
+     "id": "B0415",
+     "alamat": "GET /api/hr/leave-balance/me"
+    },
+    {
+     "id": "B0419",
+     "alamat": "GET /api/hr/leave-requests/me"
+    }
+   ],
+   "tempat_layar": [
+    "L-P16-1"
+   ],
+   "beda_audit": [
+    "Hari kerja Senin sampai Jumat, kalender PT, atau shift",
+    "Saldo tersimpan tidak ikut berubah saat jatahnya diatur ulang"
+   ],
+   "temuan": [
+    "PG-628",
+    "PG-637"
+   ],
+   "uji": []
+  },
+  "Skor KPI karyawan": {
+   "sumber": "Dihitung server",
+   "tempat": [
+    {
+     "id": "B0414",
+     "alamat": "GET /api/hr/kpi/me"
+    }
+   ],
+   "tempat_layar": [
+    "L-P16-2"
+   ],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Komisi dan insentif sales": {
+   "sumber": "Mesin komisi atau Lembar Insentif, sesuai sumber PT",
+   "tempat": [
+    {
+     "id": "B0186",
+     "alamat": "GET /api/sales/commission"
+    },
+    {
+     "id": "B0187",
+     "alamat": "GET /api/sales/commission-history"
+    },
+    {
+     "id": "B0188",
+     "alamat": "GET /api/sales/incentive/gl-status"
+    },
+    {
+     "id": "B0463",
+     "alamat": "GET /api/incentive/me"
+    }
+   ],
+   "tempat_layar": [
+    "L-P16-3"
+   ],
+   "beda_audit": [
+    "Akrual dari tombol dan dari gaji ke angka berbeda",
+    "Dua arti proyeksi"
+   ],
+   "temuan": [
+    "PG-604",
+    "PG-627"
+   ],
+   "uji": []
+  },
+  "Kunjungan sales": {
+   "sumber": "kunjungan_rencana (hanya yang selesai)",
+   "tempat": [
+    {
+     "id": "B0445",
+     "alamat": "GET /api/hr/visits/mine"
+    },
+    {
+     "id": "B0446",
+     "alamat": "GET /api/hr/visits/summary"
+    },
+    {
+     "id": "B1088",
+     "alamat": "GET /api/sales-visits"
+    },
+    {
+     "id": "B1090",
+     "alamat": "GET /api/visit-plans"
+    },
+    {
+     "id": "B1092",
+     "alamat": "GET /api/visit-plans/team"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [
+    "Kunjungan yang belum selesai ikut dihitung di sebagian layar"
+   ],
+   "temuan": [
+    "PG-064"
+   ],
+   "uji": []
+  },
+  "Tindak lanjut pelanggan": {
+   "sumber": "tindak_lanjut",
+   "tempat": [
+    {
+     "id": "B1087",
+     "alamat": "GET /api/follow-ups"
+    },
+    {
+     "id": "B1091",
+     "alamat": "GET /api/visit-plans/suggestions"
+    },
+    {
+     "id": "B1092",
+     "alamat": "GET /api/visit-plans/team"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [
+    "Tanggal di catatan penagihan tidak dibaca"
+   ],
+   "temuan": [
+    "PG-484"
+   ],
+   "uji": []
+  },
+  "Gaji yang harus ditransfer": {
+   "sumber": "Slip gaji",
+   "tempat": [
+    {
+     "id": "B0429",
+     "alamat": "GET /api/hr/payroll/pay-queue"
+    },
+    {
+     "id": "B0434",
+     "alamat": "GET /api/hr/payroll/runs/{run_id}/transfer-list"
+    },
+    {
+     "id": "B0435",
+     "alamat": "GET /api/hr/payroll/runs/{run_id}/transfer-list/export"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [
+    "Rekening dipotret saat slip dihitung"
+   ],
+   "temuan": [
+    "PG-621"
+   ],
+   "uji": []
+  },
+  "Bacaan dan alarm gerbang": {
+   "sumber": "Gabungan gerbang lama dan U300",
+   "tempat": [
+    {
+     "id": "B0860",
+     "alamat": "GET /api/rfid/shrinkage-report"
+    },
+    {
+     "id": "B0861",
+     "alamat": "GET /api/rfid/summary"
+    },
+    {
+     "id": "B0874",
+     "alamat": "GET /api/rfid/v2/ops/devices/{device_id}"
+    },
+    {
+     "id": "B0879",
+     "alamat": "GET /api/rfid/v2/ops/devices/{device_id}/sessions"
+    },
+    {
+     "id": "B0880",
+     "alamat": "GET /api/rfid/v2/ops/doc-sessions/{source_type}/{source_id}"
+    },
+    {
+     "id": "B0883",
+     "alamat": "GET /api/rfid/v2/ops/devices/{device_id}/kiosk"
+    },
+    {
+     "id": "B0885",
+     "alamat": "GET /api/rfid/v2/ops/reviews/summary"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [
+    "Angka hari ini dan alarm hanya dari gerbang cara lama"
+   ],
+   "temuan": [
+    "PG-645"
+   ],
+   "uji": []
+  },
+  "Alat RFID yang menyala": {
+   "sumber": "Umur kabar terakhir (B0842)",
+   "tempat": [
+    {
+     "id": "B0842",
+     "alamat": "GET /api/rfid/device-health"
+    },
+    {
+     "id": "B0861",
+     "alamat": "GET /api/rfid/summary"
+    },
+    {
+     "id": "B0874",
+     "alamat": "GET /api/rfid/v2/ops/devices/{device_id}"
+    }
+   ],
+   "tempat_layar": [
+    "L-P17-2",
+    "L-P17-4"
+   ],
+   "beda_audit": [
+    "Status tersimpan tidak pernah basi"
+   ],
+   "temuan": [
+    "PG-651"
+   ],
+   "uji": []
+  },
+  "Roll belum bertag": {
+   "sumber": "B0863",
+   "tempat": [
+    {
+     "id": "B0797",
+     "alamat": "GET /api/wms/health-dashboard"
+    },
+    {
+     "id": "B0861",
+     "alamat": "GET /api/rfid/summary"
+    },
+    {
+     "id": "B0863",
+     "alamat": "GET /api/rfid/untagged-rolls"
+    }
+   ],
+   "tempat_layar": [
+    "L-P17-1",
+    "L-P17-5"
+   ],
+   "beda_audit": [
+    "Layar membulatkan jadi 5.000+ dan lebih dari 500",
+    "Tag yang chipnya belum ditulis dihitung sudah bertag"
+   ],
+   "temuan": [
+    "PG-643",
+    "PG-659"
+   ],
+   "uji": []
+  },
+  "Letak terakhir tag": {
+   "sumber": "Semua bacaan (gerbang, alat pindai)",
+   "tempat": [
+    {
+     "id": "B0848",
+     "alamat": "GET /api/rfid/locations"
+    }
+   ],
+   "tempat_layar": [
+    "L-P17-3"
+   ],
+   "beda_audit": [
+    "Hanya gerbang cara lama yang mengisinya"
+   ],
+   "temuan": [
+    "PG-653"
+   ],
+   "uji": []
+  },
+  "Cek muat: berapa yang harus terbaca": {
+   "sumber": "Per kiriman",
+   "tempat": [
+    {
+     "id": "B0386",
+     "alamat": "GET /api/handheld/tasks"
+    },
+    {
+     "id": "B0388",
+     "alamat": "GET /api/handheld/tasks/{kind}/{doc_id}/expected"
+    },
+    {
+     "id": "B0677",
+     "alamat": "GET /api/outbound/so/{order_id}/loading-check"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [
+    "Alat pindai menghitung seluruh pesanan, komputer dan HP satu kiriman"
+   ],
+   "temuan": [
+    "PG-359"
+   ],
+   "uji": []
+  },
+  "Hasil opname": {
+   "sumber": "stock_count_service",
+   "tempat": [
+    {
+     "id": "B0233",
+     "alamat": "GET /api/cycle-count/sessions/{session_id}"
+    },
+    {
+     "id": "B0234",
+     "alamat": "GET /api/cycle-count/sessions/{session_id}/roll-reconcile"
+    },
+    {
+     "id": "B0840",
+     "alamat": "GET /api/rfid/cycle-counts"
+    }
+   ],
+   "tempat_layar": [
+    "L-P08-5"
+   ],
+   "beda_audit": [
+    "Lingkup PT berbeda antara komputer dan alat pindai"
+   ],
+   "temuan": [
+    "PG-324"
+   ],
+   "uji": []
+  },
+  "Jumlah tugas di menu": {
+   "sumber": "Jumlah server = isi daftarnya",
+   "tempat": [
+    {
+     "id": "B0367",
+     "alamat": "GET /api/goods-receipts/mode"
+    },
+    {
+     "id": "B0387",
+     "alamat": "GET /api/handheld/tasks/summary"
+    },
+    {
+     "id": "B0396",
+     "alamat": "GET /api/wms/hp/ringkas"
+    },
+    {
+     "id": "B0450",
+     "alamat": "GET /api/inbound/tasks"
+    },
+    {
+     "id": "B0491",
+     "alamat": "GET /api/inspections/hp/ringkas"
+    },
+    {
+     "id": "B0565",
+     "alamat": "GET /api/kerja/kotak"
+    },
+    {
+     "id": "B0815",
+     "alamat": "GET /api/repair-orders"
+    },
+    {
+     "id": "B1058",
+     "alamat": "GET /api/todo/tasks"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [
+    "Lencana menghitung yang ditolak, dibatalkan, atau semua gudang",
+    "Isi daftarnya disaring lain"
+   ],
+   "temuan": [
+    "PG-331",
+    "PG-439",
+    "PG-712"
+   ],
+   "uji": []
+  },
+  "Yang menunggu persetujuan": {
+   "sumber": "approval_backlog_service, dihitung per dokumen",
+   "tempat": [
+    {
+     "id": "B0033",
+     "alamat": "GET /api/ai/actions"
+    },
+    {
+     "id": "B0256",
+     "alamat": "GET /api/design-requests"
+    },
+    {
+     "id": "B0390",
+     "alamat": "GET /api/home/admin"
+    },
+    {
+     "id": "B0392",
+     "alamat": "GET /api/home/manager"
+    },
+    {
+     "id": "B0565",
+     "alamat": "GET /api/kerja/kotak"
+    },
+    {
+     "id": "B0822",
+     "alamat": "GET /api/reports/summary"
+    },
+    {
+     "id": "B0982",
+     "alamat": "GET /api/approvals/backlog"
+    }
+   ],
+   "tempat_layar": [
+    "L-P05-1",
+    "L-P18-1",
+    "L-P18-3",
+    "L-P19-1",
+    "L-P19-3"
+   ],
+   "beda_audit": [
+    "Per butir atau per dokumen",
+    "Empat, delapan, atau lebih dari 40 jenis",
+    "Semua orang atau milik saya",
+    "Pesanan baru dihitung sebelum atau sesudah diteruskan Admin Sales"
+   ],
+   "temuan": [
+    "PG-046",
+    "PG-168",
+    "PG-169",
+    "PG-687",
+    "PG-688",
+    "PG-693",
+    "PG-695",
+    "PG-696",
+    "PG-698"
+   ],
+   "uji": []
+  },
+  "Lama menunggu keputusan": {
+   "sumber": "Sejak diajukan",
+   "tempat": [
+    {
+     "id": "B1116",
+     "alamat": "GET /api/sales-admin/desk"
+    }
+   ],
+   "tempat_layar": [
+    "L-P18-2",
+    "approvals_queue_board"
+   ],
+   "beda_audit": [
+    "Sejak dibuat atau sejak diajukan"
+   ],
+   "temuan": [
+    "PG-257"
+   ],
+   "uji": []
+  },
+  "Antrean meja per peran": {
+   "sumber": "work_desk_service, satu daftar per meja",
+   "tempat": [
+    {
+     "id": "B0391",
+     "alamat": "GET /api/home/finance"
+    },
+    {
+     "id": "B0394",
+     "alamat": "GET /api/home/warehouse"
+    },
+    {
+     "id": "B1112",
+     "alamat": "GET /api/desks/me"
+    },
+    {
+     "id": "B1114",
+     "alamat": "GET /api/finance/desk"
+    },
+    {
+     "id": "B1115",
+     "alamat": "GET /api/md/desk"
+    },
+    {
+     "id": "B1116",
+     "alamat": "GET /api/sales-admin/desk"
+    },
+    {
+     "id": "B1120",
+     "alamat": "GET /api/warehouse-admin/desk"
+    }
+   ],
+   "tempat_layar": [
+    "L-P15-4",
+    "L-P19-1",
+    "L-P19-2"
+   ],
+   "beda_audit": [
+    "Kotak Kerja berhenti di 100 dokumen",
+    "Meja Keuangan mengambil tiga antrean dari sumber lain",
+    "Terkirim sebagian tidak ikut"
+   ],
+   "temuan": [
+    "PG-691",
+    "PG-692",
+    "PG-693",
+    "PG-694",
+    "PG-697"
+   ],
+   "uji": []
+  },
+  "Selisih penerimaan barang": {
+   "sumber": "goods_receipt_close_service.compute_recon",
+   "tempat": [
+    {
+     "id": "B0366",
+     "alamat": "GET /api/goods-receipts/doc-variance"
+    },
+    {
+     "id": "B0452",
+     "alamat": "GET /api/inbound/qc/queue"
+    },
+    {
+     "id": "B0456",
+     "alamat": "GET /api/inbound/tasks/{task_id}/scanned-rolls"
+    }
+   ],
+   "tempat_layar": [
+    "L-P07-1",
+    "L-P07-2",
+    "L-P07-3",
+    "L-P07-4",
+    "L-P07-5"
+   ],
+   "beda_audit": [
+    "Selisih dari Terima per PO tidak ikut",
+    "Tanda kurang dan lebih dibalik di layar hitung"
+   ],
+   "temuan": [
+    "PG-287"
+   ],
+   "uji": []
+  },
+  "Mutu label pemasok": {
+   "sumber": "inbound_scan_label",
+   "tempat": [
+    {
+     "id": "B0455",
+     "alamat": "GET /api/inbound/scan-label/stats"
+    },
+    {
+     "id": "B0672",
+     "alamat": "GET /api/ocr-samples/runs/{run_id}"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [
+    "Roll yang diketik ikut sebagai dipindai"
+   ],
+   "temuan": [
+    "PG-274"
+   ],
+   "uji": []
+  },
+  "Perintah simpan yang terbuka": {
+   "sumber": "putaway_order_service",
+   "tempat": [
+    {
+     "id": "B0796",
+     "alamat": "GET /api/putaway-orders/{order_id}"
+    },
+    {
+     "id": "B0797",
+     "alamat": "GET /api/wms/health-dashboard"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [
+    "Yang tiba sebagian tidak dihitung terbuka"
+   ],
+   "temuan": [
+    "PG-307"
+   ],
+   "uji": []
+  },
+  "Stok BS": {
+   "sumber": "bs_stok",
+   "tempat": [
+    {
+     "id": "B0089",
+     "alamat": "GET /api/bs/stok"
+    }
+   ],
+   "tempat_layar": [
+    "L-P08-3"
+   ],
+   "beda_audit": [
+    "HP menghitung dari 200 baris pertama"
+   ],
+   "temuan": [
+    "PG-354"
+   ],
+   "uji": []
+  },
+  "Lot: roll aktif dan yang keluar": {
+   "sumber": "lot_service",
+   "tempat": [
+    {
+     "id": "B0600",
+     "alamat": "GET /api/lots"
+    },
+    {
+     "id": "B0603",
+     "alamat": "GET /api/lots/stats"
+    },
+    {
+     "id": "B0607",
+     "alamat": "GET /api/lots/{lot_id}/recall"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [
+    "Roll terkirim dihitung aktif",
+    "Keluar selalu 0"
+   ],
+   "temuan": [
+    "PG-322",
+    "PG-323"
+   ],
+   "uji": []
+  },
+  "Kinerja mitra makloon": {
+   "sumber": "partner_scorecard per PT",
+   "tempat": [
+    {
+     "id": "B0611",
+     "alamat": "GET /api/makloon-hasil/aturan"
+    },
+    {
+     "id": "B0618",
+     "alamat": "GET /api/makloon-orders/claims/stats"
+    },
+    {
+     "id": "B0635",
+     "alamat": "GET /api/makloons/{makloon_id}"
+    },
+    {
+     "id": "B0636",
+     "alamat": "GET /api/makloons/{makloon_id}/scorecard"
+    },
+    {
+     "id": "B1020",
+     "alamat": "GET /api/makloon-claims/recap"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [
+    "200 SPK semua PT atau PT aktif",
+    "Usulan yang ditolak tidak pernah terhitung"
+   ],
+   "temuan": [
+    "PG-427",
+    "PG-435"
+   ],
+   "uji": []
+  },
+  "Kain di mitra makloon": {
+   "sumber": "makloon_wip_service.langkah_di_mitra",
+   "tempat": [
+    {
+     "id": "B0616",
+     "alamat": "GET /api/makloon-orders"
+    },
+    {
+     "id": "B0621",
+     "alamat": "GET /api/makloon-orders/{mko_id}/material-ledger"
+    },
+    {
+     "id": "B0629",
+     "alamat": "GET /api/makloon-wip"
+    },
+    {
+     "id": "B0609",
+     "alamat": "GET /api/makloon-orders/{mko_id}/steps/{seq}/issue-plan"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [
+    "Buku bahan mencari nama status lain"
+   ],
+   "temuan": [
+    "PG-436"
+   ],
+   "uji": []
+  },
+  "Berapa roll yang wajib diperiksa": {
+   "sumber": "Pengaturan contoh (B0495)",
+   "tempat": [
+    {
+     "id": "B0495",
+     "alamat": "GET /api/inspections/{ins_id}"
+    },
+    {
+     "id": "B0798",
+     "alamat": "GET /api/inbound/qc/tasks/{task_id}/plan"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [
+    "Pilihan per barang datang atau persen dari Pengaturan"
+   ],
+   "temuan": [
+    "PG-432"
+   ],
+   "uji": []
+  },
+  "Perkiraan hasil makloon": {
+   "sumber": "makloon_order_service.step_forward_estimate",
+   "tempat": [
+    {
+     "id": "B0610",
+     "alamat": "GET /api/makloon-orders/{mko_id}/steps/{seq}/roll-suggestion"
+    },
+    {
+     "id": "B0614",
+     "alamat": "GET /api/makloon-perkiraan"
+    },
+    {
+     "id": "B0615",
+     "alamat": "GET /api/makloon-perkiraan/dari-bahan"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [
+    "Resep memakai hasil per satuan dan susut, Wizard memakai gramasi, lebar, dan kontrak"
+   ],
+   "temuan": [
+    "PG-440"
+   ],
+   "uji": []
+  },
+  "Grade dan poin cacat": {
+   "sumber": "grade_service",
+   "tempat": [
+    {
+     "id": "B0376",
+     "alamat": "GET /api/master/grades"
+    }
+   ],
+   "tempat_layar": [
+    "L-P10-1",
+    "L-P10-2"
+   ],
+   "beda_audit": [
+    "Layar memakai batas umum, server memakai batas di daftar grade"
+   ],
+   "temuan": [
+    "PG-353"
+   ],
+   "uji": []
+  },
+  "Jumlah pengguna dan dokumen terbuka satu PT": {
+   "sumber": "entity_lifecycle_service",
+   "tempat": [
+    {
+     "id": "B0008",
+     "alamat": "GET /api/access/roles"
+    },
+    {
+     "id": "B0287",
+     "alamat": "GET /api/entities"
+    },
+    {
+     "id": "B0289",
+     "alamat": "GET /api/entities/{entity_id}"
+    },
+    {
+     "id": "B0291",
+     "alamat": "GET /api/entities/{entity_id}/deactivation-impact"
+    },
+    {
+     "id": "B0292",
+     "alamat": "GET /api/entities/{entity_id}/readiness"
+    },
+    {
+     "id": "B0293",
+     "alamat": "GET /api/entities/{entity_id}/tax-status/preview"
+    },
+    {
+     "id": "B1074",
+     "alamat": "GET /api/users/count"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [
+    "PT utama saja atau termasuk yang ditugaskan",
+    "Pesanan kedaluwarsa dihitung terbuka",
+    "Batas hari menurut jam UTC di pratinjau PKP"
+   ],
+   "temuan": [
+    "PG-582"
+   ],
+   "uji": []
+  },
+  "Barang yang sering dibeli": {
+   "sumber": "Hanya pesanan yang hidup",
+   "tempat": [
+    {
+     "id": "B0723",
+     "alamat": "GET /api/pos/best-sellers"
+    },
+    {
+     "id": "B0725",
+     "alamat": "GET /api/pos/frequently-bought-together"
+    },
+    {
+     "id": "B0727",
+     "alamat": "GET /api/pos/recommendations"
+    },
+    {
+     "id": "B0728",
+     "alamat": "GET /api/pos/sections"
+    },
+    {
+     "id": "B0923",
+     "alamat": "GET /api/sales-orders/frequent-products"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [
+    "Sering dibeli ikut menghitung pesanan batal"
+   ],
+   "temuan": [
+    "PG-705"
+   ],
+   "uji": []
+  },
+  "Rekening koran": {
+   "sumber": "party_statement_service (dari jurnal)",
+   "tempat": [
+    {
+     "id": "B0167",
+     "alamat": "GET /api/customers/{customer_id}/statement"
+    },
+    {
+     "id": "B0168",
+     "alamat": "GET /api/customers/{customer_id}/statement.pdf"
+    },
+    {
+     "id": "B0169",
+     "alamat": "GET /api/customers/{customer_id}/statement/combined"
+    },
+    {
+     "id": "B0170",
+     "alamat": "GET /api/customers/{customer_id}/statement/combined.pdf"
+    },
+    {
+     "id": "B1018",
+     "alamat": "GET /api/suppliers/{supplier_id}/statement"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Kontrabon yang menunggu": {
+   "sumber": "contra_bon_service",
+   "tempat": [
+    {
+     "id": "B0151",
+     "alamat": "GET /api/contra-bons/bank-line-candidates/{line_id}"
+    },
+    {
+     "id": "B0156",
+     "alamat": "GET /api/contra-bons/summary"
+    },
+    {
+     "id": "B0391",
+     "alamat": "GET /api/home/finance"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [
+    "Kabar menjumlah semua PT"
+   ],
+   "temuan": [
+    "PG-541",
+    "PG-692"
+   ],
+   "uji": []
+  },
+  "Total keranjang dan pesanan": {
+   "sumber": "Hitungan server (B0920)",
+   "tempat": [
+    {
+     "id": "B0675",
+     "alamat": "GET /api/sales-orders/{order_id}/change-context"
+    },
+    {
+     "id": "B0920",
+     "alamat": "GET /api/sales-orders/{order_id}"
+    }
+   ],
+   "tempat_layar": [
+    "L-P02-1",
+    "L-P02-2",
+    "L-P02-3"
+   ],
+   "beda_audit": [
+    "HP memakai subtotal sebelum PPN untuk memeriksa kredit"
+   ],
+   "temuan": [
+    "PG-044"
+   ],
+   "uji": []
+  },
+  "Yang wajib dibayar sebelum kirim": {
+   "sumber": "pay_hold_service",
+   "tempat": [
+    {
+     "id": "B0685",
+     "alamat": "GET /api/sales-orders/{order_id}/payment-instruction"
+    },
+    {
+     "id": "B0688",
+     "alamat": "GET /api/payment-plans/by-doc/{doc_type}/{doc_id}"
+    },
+    {
+     "id": "B0698",
+     "alamat": "GET /api/payment-variances/receipt/{receipt_id}"
+    },
+    {
+     "id": "B0926",
+     "alamat": "GET /api/sales-orders/{order_id}/dispatch-payment-gate"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [
+    "Selisih bayar memakai seluruh sisa pesanan"
+   ],
+   "temuan": [
+    "PG-495"
+   ],
+   "uji": []
+  },
+  "Nilai persediaan dan mutasi": {
+   "sumber": "stock_ledger dicocokkan ke buku besar",
+   "tempat": [
+    {
+     "id": "B0349",
+     "alamat": "GET /api/gl/inventory-drift-explain"
+    },
+    {
+     "id": "B0350",
+     "alamat": "GET /api/gl/inventory-reconciliation"
+    },
+    {
+     "id": "B0358",
+     "alamat": "GET /api/gl/zero-cost-rolls"
+    },
+    {
+     "id": "B0552",
+     "alamat": "GET /api/inventory/rolls-without-cost"
+    },
+    {
+     "id": "B0664",
+     "alamat": "GET /api/inventory/movement-report/check"
+    },
+    {
+     "id": "B0666",
+     "alamat": "GET /api/inventory/movement-report/summary"
+    },
+    {
+     "id": "B0667",
+     "alamat": "GET /api/inventory/stock-card"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Pesanan khusus per keadaan": {
+   "sumber": "B0987",
+   "tempat": [
+    {
+     "id": "B0987",
+     "alamat": "GET /api/special-orders"
+    },
+    {
+     "id": "B0988",
+     "alamat": "GET /api/special-orders/{order_id}"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Pesanan sample per tahap": {
+   "sumber": "B0966",
+   "tempat": [
+    {
+     "id": "B0963",
+     "alamat": "GET /api/sample-orders/desk"
+    },
+    {
+     "id": "B0966",
+     "alamat": "GET /api/sample-orders/stats/summary"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Biaya AI": {
+   "sumber": "ai_usage",
+   "tempat": [
+    {
+     "id": "B0031",
+     "alamat": "GET /api/ai/usage"
+    },
+    {
+     "id": "B0032",
+     "alamat": "GET /api/ai/usage/daily"
+    },
+    {
+     "id": "B0370",
+     "alamat": "GET /api/goods-receipts/usage"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Jumlah barang per kategori": {
+   "sumber": "products per kategori",
+   "tempat": [
+    {
+     "id": "B0122",
+     "alamat": "GET /api/product-categories"
+    },
+    {
+     "id": "B0282",
+     "alamat": "GET /api/ekatalog/pilihan"
+    },
+    {
+     "id": "B0561",
+     "alamat": "GET /api/products/katalog/saringan"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Barang tanpa harga antar-PT": {
+   "sumber": "B0532",
+   "tempat": [
+    {
+     "id": "B0531",
+     "alamat": "GET /api/interco/prices/missing"
+    },
+    {
+     "id": "B0532",
+     "alamat": "GET /api/interco/prices/summary"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Realisasi anggaran": {
+   "sumber": "budget_service",
+   "tempat": [
+    {
+     "id": "B0092",
+     "alamat": "GET /api/finance/budget-vs-actual"
+    }
+   ],
+   "tempat_layar": [
+    "L-P15-1"
+   ],
+   "beda_audit": [
+    "Biaya dari mutasi dan jurnal manual tidak diperiksa saat dicatat"
+   ],
+   "temuan": [
+    "PG-581"
+   ],
+   "uji": []
+  },
+  "Jejak dokumen": {
+   "sumber": "relasi dokumen",
+   "tempat": [
+    {
+     "id": "B0277",
+     "alamat": "GET /api/documents/trace/{doc_type}/{doc_id}"
+    },
+    {
+     "id": "B0278",
+     "alamat": "GET /api/documents/trace/{doc_type}/{doc_id}/print"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Capaian insentif": {
+   "sumber": "capaian (B0458)",
+   "tempat": [
+    {
+     "id": "B0458",
+     "alamat": "GET /api/incentive/achievement"
+    },
+    {
+     "id": "B0459",
+     "alamat": "GET /api/incentive/achievement/export"
+    },
+    {
+     "id": "B0460",
+     "alamat": "GET /api/incentive/achievement/sources"
+    },
+    {
+     "id": "B0464",
+     "alamat": "GET /api/incentive/reconciliation"
+    },
+    {
+     "id": "B0468",
+     "alamat": "GET /api/incentive/sheets/{sheet_id}"
+    },
+    {
+     "id": "B0469",
+     "alamat": "GET /api/incentive/sheets/{sheet_id}/export"
+    },
+    {
+     "id": "B0470",
+     "alamat": "GET /api/incentive/switch-readiness"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [
+    "Tiga angka penjualan dibandingkan dengan satu target"
+   ],
+   "temuan": [
+    "PG-634"
+   ],
+   "uji": []
+  },
+  "Prospek berjalan, menjadi pelanggan, persentase berhasil": {
+   "sumber": "crm_omnichannel_service.pipeline_stats",
+   "tempat": [
+    {
+     "id": "B0197",
+     "alamat": "GET /api/crm/pipeline-stats"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Daftar toko dan statusnya pada periode": {
+   "sumber": "customer_movement.daftar_toko",
+   "tempat": [
+    {
+     "id": "B0217",
+     "alamat": "GET /api/customer-movement/stores"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Hari sejak belanja di pemilih toko": {
+   "sumber": "customer_picker.cari_toko",
+   "tempat": [
+    {
+     "id": "B0219",
+     "alamat": "GET /api/customer-picker"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Dokumen yang akan dipindah saat gabung": {
+   "sumber": "customer_merge_refs.hitung",
+   "tempat": [
+    {
+     "id": "B0229",
+     "alamat": "GET /api/customers/{customer_id}/merge-preview"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Kemajuan sesi: rak selesai, roll terdaftar, belum dikenali, tag belum ditulis": {
+   "sumber": "initial_registration_service.progress",
+   "tempat": [
+    {
+     "id": "B0480",
+     "alamat": "GET /api/registration/sessions/{sid}"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Selisih stok lama dan hasil daftar": {
+   "sumber": "initial_registration_plan.reconcile",
+   "tempat": [
+    {
+     "id": "B0484",
+     "alamat": "GET /api/registration/sessions/{sid}/reconcile"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Jumlah permintaan antar-PT per status": {
+   "sumber": "internal_request_service.list_requests",
+   "tempat": [
+    {
+     "id": "B0533",
+     "alamat": "GET /api/internal-requests"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Barang pengganti yang ada stoknya": {
+   "sumber": "pos_recommendation_service.substitutes",
+   "tempat": [
+    {
+     "id": "B0730",
+     "alamat": "GET /api/pos/substitutes"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Kemajuan QC pesanan": {
+   "sumber": "qc_pesanan",
+   "tempat": [
+    {
+     "id": "B0803",
+     "alamat": "GET /api/sales-orders/{order_id}/qc-request"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Nilai yang dibatalkan dan alasan perlu persetujuan": {
+   "sumber": "so_cancel_service.needs_approval",
+   "tempat": [
+    {
+     "id": "B0925",
+     "alamat": "GET /api/sales-orders/{order_id}/cancel-check"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Yang dilepas, sisa, dan calon penerima": {
+   "sumber": "lepas_reservasi.tujuan",
+   "tempat": [
+    {
+     "id": "B0927",
+     "alamat": "GET /api/sales-orders/{order_id}/items/{product_id}/release-rolls/tujuan"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Tahap perjalanan pesanan": {
+   "sumber": "order_journey",
+   "tempat": [
+    {
+     "id": "B0928",
+     "alamat": "GET /api/sales-orders/{order_id}/journey"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Jumlah barang umum dan versi pemasok per warna": {
+   "sumber": "color_service.list_customer_colors",
+   "tempat": [
+    {
+     "id": "B0133",
+     "alamat": "GET /api/color-library/customer-colors"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Jumlah data yang dirapikan otomatis": {
+   "sumber": "data_hygiene_service.summary",
+   "tempat": [
+    {
+     "id": "B0244",
+     "alamat": "GET /api/data-hygiene/summary"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Data yang kota/kecamatannya belum lengkap": {
+   "sumber": "data_hygiene_service.unverified_locations",
+   "tempat": [
+    {
+     "id": "B0245",
+     "alamat": "GET /api/data-hygiene/unverified-locations"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Dipakai di berapa dokumen": {
+   "sumber": "master_usage_service.usage",
+   "tempat": [
+    {
+     "id": "B0663",
+     "alamat": "GET /api/master/usage/{kind}/{mid}"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Riwayat pembelian per kedatangan": {
+   "sumber": "product_traceability.product_purchase_history",
+   "tempat": [
+    {
+     "id": "B0756",
+     "alamat": "GET /api/products/{product_id}/purchase-history"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Artikel belum diatur sumber restocknya": {
+   "sumber": "restock_source_service.list_articles",
+   "tempat": [
+    {
+     "id": "B0826",
+     "alamat": "GET /api/restock-sources"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Berat per meter di form Data SKU": {
+   "sumber": "ProductMasterForm.jsx",
+   "tempat": [],
+   "tempat_layar": [
+    "L-P03-5"
+   ],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Riwayat labdip per warna": {
+   "sumber": "rnd_sample_service.labdip_history",
+   "tempat": [
+    {
+     "id": "B0891",
+     "alamat": "GET /api/rnd/labdip-history"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Barang belum boleh dijual": {
+   "sumber": "routers.rnd.lifecycle_board",
+   "tempat": [
+    {
+     "id": "B0892",
+     "alamat": "GET /api/rnd/lifecycle-board"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Jumlah anggota per divisi R&D": {
+   "sumber": "rnd_org_service.list_divisions",
+   "tempat": [
+    {
+     "id": "B0916",
+     "alamat": "GET /api/rnd/divisions"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Harga final pesanan khusus": {
+   "sumber": "special_order_phase2.pricing_preview",
+   "tempat": [
+    {
+     "id": "B0993",
+     "alamat": "GET /api/special-orders/{order_id}/pricing"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Panjang per warna sample katalog": {
+   "sumber": "CatalogueCreateModal",
+   "tempat": [],
+   "tempat_layar": [
+    "L-P04-4"
+   ],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Daftar desain dan tanda sudah diproduksi": {
+   "sumber": "design_gallery_service.list_gallery",
+   "tempat": [
+    {
+     "id": "B0251",
+     "alamat": "GET /api/design-gallery"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Semua yang ACC": {
+   "sumber": "designFilters.statusCounts",
+   "tempat": [],
+   "tempat_layar": [
+    "L-P05-2"
+   ],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Status kampanye: berjalan, belum mulai, selesai, arsip": {
+   "sumber": "tahapKampanye",
+   "tempat": [],
+   "tempat_layar": [
+    "L-P05-4"
+   ],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Nilai permintaan yang bisa digabung": {
+   "sumber": "pr_sourcing_service.merge_suggestions",
+   "tempat": [
+    {
+     "id": "B0779",
+     "alamat": "GET /api/purchase-requisitions/merge-suggestions"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Sisa permintaan yang belum dibeli": {
+   "sumber": "pr_sourcing_service.sourcing_view",
+   "tempat": [
+    {
+     "id": "B0784",
+     "alamat": "GET /api/purchase-requisitions/{pr_id}/sourcing"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Pratinjau pembagian biaya masuk": {
+   "sumber": "LandedCostCreateModal",
+   "tempat": [],
+   "tempat_layar": [
+    "L-P06-2"
+   ],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Nilai yang dipilih di Saran Beli": {
+   "sumber": "ReorderSuggestions",
+   "tempat": [],
+   "tempat_layar": [
+    "L-P06-4"
+   ],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Meja Cutting: menunggu dan terlambat": {
+   "sumber": "cutting_service.desk",
+   "tempat": [
+    {
+     "id": "B0230",
+     "alamat": "GET /api/cutting/desk"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Roll dikelompokkan": {
+   "sumber": "routers/inventory roll-groups",
+   "tempat": [
+    {
+     "id": "B0550",
+     "alamat": "GET /api/inventory/roll-groups"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Jejak satu roll": {
+   "sumber": "roll_timeline_service.roll_info",
+   "tempat": [
+    {
+     "id": "B0555",
+     "alamat": "GET /api/inventory/rolls/{roll_id}/journey-timeline"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Pesanan yang rollnya ada di gudang asal": {
+   "sumber": "transfer_receipt_service.so_options",
+   "tempat": [
+    {
+     "id": "B1062",
+     "alamat": "GET /api/transfers/so-options"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Penerimaan pindah gudang": {
+   "sumber": "transfer_receipt_service.summary",
+   "tempat": [
+    {
+     "id": "B1065",
+     "alamat": "GET /api/transfers/{transfer_id}/receipt"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Isi gudang per PT": {
+   "sumber": "warehouse_scope_service.occupancy_report",
+   "tempat": [
+    {
+     "id": "B1099",
+     "alamat": "GET /api/warehouses/{warehouse_id}/occupancy"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Roll yang harus diambil untuk satu tugas": {
+   "sumber": "outbound_picking.task_pick_list",
+   "tempat": [
+    {
+     "id": "B0679",
+     "alamat": "GET /api/outbound/tasks/{task_id}/pick-list"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Surat jalan ke berapa dari satu pesanan, dan isinya": {
+   "sumber": "shipment_load_service.loads_for_order",
+   "tempat": [
+    {
+     "id": "B0682",
+     "alamat": "GET /api/shipments/loads"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Biaya SPK makloon: bahan, jasa, HPP per satuan": {
+   "sumber": "makloon_order_service._recompute_status_and_costing",
+   "tempat": [
+    {
+     "id": "B0620",
+     "alamat": "GET /api/makloon-orders/{mko_id}"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Ringkasan produksi: BOM, perintah kerja, hasil, nilai": {
+   "sumber": "production_service.summary",
+   "tempat": [
+    {
+     "id": "B0759",
+     "alamat": "GET /api/production/summary"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Pesanan yang kehilangan barang bila roll ditahan": {
+   "sumber": "hak_roll.terdampak",
+   "tempat": [
+    {
+     "id": "B0801",
+     "alamat": "GET /api/inventory/rolls/{roll_id}/janji-terdampak"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Selisih faktur mitra di jendela Cocokkan faktur": {
+   "sumber": "MkoInvoiceMatchModal selisih",
+   "tempat": [],
+   "tempat_layar": [
+    "L-P10-4"
+   ],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Retur masuk dari PT lain yang wajib diterima, dan roll menunggu keputusan": {
+   "sumber": "return_disposition_service.inbox",
+   "tempat": [
+    {
+     "id": "B0829",
+     "alamat": "GET /api/return-dispositions/inbox"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Batas retur ke pemasok yang hampir habis": {
+   "sumber": "return_disposition_service.summary",
+   "tempat": [
+    {
+     "id": "B0830",
+     "alamat": "GET /api/return-dispositions/summary"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Kerugian turun mutu barang retur": {
+   "sumber": "return_grade_impairment.compute",
+   "tempat": [
+    {
+     "id": "B0833",
+     "alamat": "GET /api/sales-returns/{return_id}/grade-impairments"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Jumlah yang masih bisa diretur": {
+   "sumber": "return_rolls_service.returnable",
+   "tempat": [
+    {
+     "id": "B0943",
+     "alamat": "GET /api/sales-returns/eligible-orders"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Uang yang tersangkut di kasus": {
+   "sumber": "finance_case_service.stats",
+   "tempat": [
+    {
+     "id": "B0327",
+     "alamat": "GET /api/finance-cases/stats"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Tagihan terbuka pemasok (penahan ubah jenis)": {
+   "sumber": "expense_vendor_service.pratinjau_ubah_jenis",
+   "tempat": [
+    {
+     "id": "B0310",
+     "alamat": "GET /api/suppliers/{supplier_id}/vendor-kind/preview"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Subtotal tagihan baru sebelum PPN": {
+   "sumber": "VendorBillCreateModal.grossTotal",
+   "tempat": [],
+   "tempat_layar": [
+    "L-P13-4"
+   ],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "DPP, PPN, dan total tagihan biaya baru": {
+   "sumber": "ExpenseBillModal.hitungTagihan",
+   "tempat": [],
+   "tempat_layar": [
+    "L-P13-5"
+   ],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Skor calon pasangan mutasi": {
+   "sumber": "bank_recon_service.candidates",
+   "tempat": [
+    {
+     "id": "B0078",
+     "alamat": "GET /api/bank-reconciliation/lines/{line_id}/candidates"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Mutasi yang kena aturan cocok": {
+   "sumber": "bank_recon_service.rule_matches",
+   "tempat": [
+    {
+     "id": "B0082",
+     "alamat": "GET /api/bank-reconciliation/rules/{rule_id}/matches"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Pratinjau pindah saldo per rekening": {
+   "sumber": "cash_account_cutover_service.pratinjau",
+   "tempat": [
+    {
+     "id": "B0098",
+     "alamat": "GET /api/kas-per-rekening/{entity_id}/pratinjau"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Hutang penggantian biaya karyawan": {
+   "sumber": "cash_advance_service.reimburse_payables",
+   "tempat": [
+    {
+     "id": "B0100",
+     "alamat": "GET /api/cash-advance-settlements/reimburse-payables"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Total belanja dan sisa LPJ": {
+   "sumber": "SettlementForm",
+   "tempat": [],
+   "tempat_layar": [
+    "L-P14-3"
+   ],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Total klaim reimbursement": {
+   "sumber": "ReimbursementView",
+   "tempat": [],
+   "tempat_layar": [
+    "L-P14-4"
+   ],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Total pengajuan dana": {
+   "sumber": "CashAdvanceForm",
+   "tempat": [],
+   "tempat_layar": [
+    "L-P14-5"
+   ],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Total mutasi yang dipilih": {
+   "sumber": "ReconLinesTable",
+   "tempat": [],
+   "tempat_layar": [
+    "L-P14-6"
+   ],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Total bukti kas gabungan": {
+   "sumber": "BuktiKasView",
+   "tempat": [],
+   "tempat_layar": [
+    "L-P14-7"
+   ],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Arus kas": {
+   "sumber": "cash_flow_service.cash_flow_statement",
+   "tempat": [
+    {
+     "id": "B0331",
+     "alamat": "GET /api/finance/cash-flow"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Unduhan arus kas": {
+   "sumber": "cash_flow_service.cash_flow_statement",
+   "tempat": [
+    {
+     "id": "B0332",
+     "alamat": "GET /api/finance/cash-flow/export.csv"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Barang yang masih bisa diretur": {
+   "sumber": "interco_return_service.returnable",
+   "tempat": [
+    {
+     "id": "B0522",
+     "alamat": "GET /api/interco/transactions/{interco_id}/returnable"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Total pelunasan dan pengembalian dana antar-PT": {
+   "sumber": "IntercoSettlementModal",
+   "tempat": [],
+   "tempat_layar": [
+    "L-P15-2"
+   ],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Perkiraan nilai transaksi antar-PT baru": {
+   "sumber": "IntercoCreateModal",
+   "tempat": [],
+   "tempat_layar": [
+    "L-P15-3"
+   ],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Total tunjangan di Profil Saya": {
+   "sumber": "EmployeeSelfService.totalAllowance",
+   "tempat": [],
+   "tempat_layar": [
+    "L-P16-4"
+   ],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Label menunggu per gudang": {
+   "sumber": "routers/rfid.printer_status",
+   "tempat": [
+    {
+     "id": "B0855",
+     "alamat": "GET /api/rfid/printer-status"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Jejak kerja per akun dan usulan peran": {
+   "sumber": "role_reality_service.build_report",
+   "tempat": [
+    {
+     "id": "B0005",
+     "alamat": "GET /api/access/role-reality"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Ringkasan peran: batas persetujuan dan jumlah aksi per modul": {
+   "sumber": "role_insight_service.role_summary",
+   "tempat": [
+    {
+     "id": "B0011",
+     "alamat": "GET /api/access/roles/{rid}/summary"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Nilai pengaturan yang berlaku dan asalnya": {
+   "sumber": "config_resolver.resolve_group",
+   "tempat": [
+    {
+     "id": "B0140",
+     "alamat": "GET /api/config/effective"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Nomor dokumen berikutnya": {
+   "sumber": "doc_numbering_service.preview",
+   "tempat": [
+    {
+     "id": "B0268",
+     "alamat": "GET /api/doc-numbering"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Isi cetakan dokumen: nilai, pajak, terbilang": {
+   "sumber": "pdf_service.render_document",
+   "tempat": [
+    {
+     "id": "B0703",
+     "alamat": "GET /api/pdf/render/{doc_type}/{source_id}"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Jumlah foto di server dan di Cloudflare": {
+   "sumber": "berkas_awan.ringkasan",
+   "tempat": [
+    {
+     "id": "B0713",
+     "alamat": "GET /api/admin/integrations/penyimpanan-foto"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Isi ringkasan harian per peran": {
+   "sumber": "digest_service.preview_digest",
+   "tempat": [
+    {
+     "id": "B0971",
+     "alamat": "GET /api/scheduler/digest-preview"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Pengingat jalan hari ini, gagal, dan belum dibaca": {
+   "sumber": "scheduler_service.summary",
+   "tempat": [
+    {
+     "id": "B0975",
+     "alamat": "GET /api/scheduler/summary"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Isi tabel angka Tanya KN": {
+   "sumber": "ai_analytics.facts_status",
+   "tempat": [
+    {
+     "id": "B0019",
+     "alamat": "GET /api/ai/facts/status"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Cakupan data Pusat Export": {
+   "sumber": "export_center.get_coverage",
+   "tempat": [
+    {
+     "id": "B0311",
+     "alamat": "GET /api/export-center/coverage"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Kabar belum dibaca": {
+   "sumber": "notifications.unread_count",
+   "tempat": [
+    {
+     "id": "B0669",
+     "alamat": "GET /api/notifications/unread-count"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  },
+  "Pelacak pesanan": {
+   "sumber": "so_tracker_service.so_tracker",
+   "tempat": [
+    {
+     "id": "B1113",
+     "alamat": "GET /api/desks/so-tracker"
+    }
+   ],
+   "tempat_layar": [],
+   "beda_audit": [],
+   "temuan": [],
+   "uji": []
+  }
+ }
+}

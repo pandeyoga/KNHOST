@@ -1,6 +1,6 @@
 {
 "_catatan": "alamat|berkas layar yang memanggilnya saat dipasang",
-"jumlah": 1435,
+"jumlah": 1436,
 "butir": {
 "DELETE /api/access/roles/{rid}|features/settings/entities/entityApi.js": "",
 "DELETE /api/ai/my-templates/{template_id}|features/tanya/tanyaApi.js": "",
@@ -1435,6 +1435,7 @@
 "PUT /api/sample-prices/{template_id}|features/samples/SamplePriceMaster.jsx": "",
 "PUT /api/saved-views/{view_id}|hooks/useSavedViews.js": "",
 "PUT /api/scheduler/settings|features/admin/scheduler/SchedulerView.jsx": "",
+"PUT /api/stock/my-site|features/pos/PosStartGate.jsx": "",
 "PUT /api/suppliers/{supplier_id}/invoice-exchange|features/purchasing/contrabon/ExchangeScheduleModal.jsx": "",
 "PUT /api/warehouses/{warehouse_id}/structure|features/wms/LocationPutawayView.jsx": ""
 }
