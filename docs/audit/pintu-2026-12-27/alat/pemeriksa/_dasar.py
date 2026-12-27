@@ -11,6 +11,7 @@ Kenapa kuncinya nama pelanggaran, bukan jumlah: jumlah bisa tetap sama walau sat
 from __future__ import annotations
 
 import ast
+import gc
 import json
 import os
 import re
@@ -107,6 +108,7 @@ class Server:
 
     def __init__(self, sumber: Optional[Dict[str, str]] = None):
         """`sumber` = {berkas: isi} untuk uji diri; tanpa itu membaca backend/."""
+        gc.disable()   # ±1.000 pohon dibuat sekali dan dipakai sampai selesai
         self.pohon: Dict[str, Tuple[str, ast.Module]] = {}
         self.teks: Dict[str, str] = {}
         isi = sumber.items() if sumber is not None else ((str(p.relative_to(BE)), p.read_text(encoding="utf-8")) for p in sorted(BE.rglob("*.py"))
@@ -160,6 +162,20 @@ class Server:
         i = self.imp.get(m, {}).get(nama)
         return self.teks_konstan(i[1], i[2], dalam + 1) if i and i[0] == "nama" and dalam < 4 else None
 
+    def teks_dari(self, a: ast.AST, m: str) -> Optional[str]:
+        """Teks tetap: `"…"`, `BASE`, `BASE + "/x"`, `f"{BASE}/{{id}}"`. None bila ada bagian yang baru diketahui saat berjalan."""
+        if isinstance(a, ast.Constant):
+            return a.value if isinstance(a.value, str) else None
+        if isinstance(a, ast.Name):
+            return self.teks_konstan(m, a.id)
+        if isinstance(a, ast.BinOp) and isinstance(a.op, ast.Add):
+            x, y = self.teks_dari(a.left, m), self.teks_dari(a.right, m)
+            return None if x is None or y is None else x + y
+        if isinstance(a, ast.JoinedStr):
+            b = [self.teks_dari(v.value if isinstance(v, ast.FormattedValue) else v, m) for v in a.values]
+            return None if None in b else "".join(b)
+        return None
+
     def rute(self) -> List[Rute]:
         """Rute dari penanda `@router.post("…")` beserta awalan pemasangnya. Dicocokkan dengan aplikasi yang dirakit: lihat BACA_DULU.md."""
         awalan, sisip = defaultdict(dict), []
@@ -186,8 +202,7 @@ class Server:
             for d in n.decorator_list:
                 if isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute) and d.func.attr in METODE + ("get",) and isinstance(d.func.value, ast.Name) \
                         and d.args and (d.func.value.id in awalan.get(m, {}) or (m == "server" and d.func.value.id == "app")):
-                    a = d.args[0]
-                    s = a.value if isinstance(a, ast.Constant) else self.teks_konstan(m, a.id) if isinstance(a, ast.Name) else None
+                    s = self.teks_dari(d.args[0], m)
                     if s is None:
                         continue
                     alamat = awalan.get(m, {}).get(d.func.value.id, "") + s; k = (d.func.attr.upper(), alamat)
@@ -438,7 +453,7 @@ class Layar:
 
     @staticmethod
     def rapikan(u: str) -> str:
-        u = re.sub(r"[?#].*$", "", u); u = re.sub(r"^\{\}(?=/)", "", u); u = re.sub(r"^/?api(?=/)", "", u)
+        u = re.sub(r"[?#].*$", "", u); u = re.sub(r"^\{\}(?=/)", "", u); u = re.sub(r"(?<!^)//", "/{}/", u); u = re.sub(r"^/?api(?=/)", "", u)
         return ("/" + u.strip("/")) if u.strip("/") else ""
 
     def panggilan(self) -> List[Tuple[str, int, str, List[str]]]:

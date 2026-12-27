@@ -45,6 +45,11 @@
 18. Sebelum membayar ekspedisi, cek apakah fakturnya sudah tercatat di Biaya Masuk **dan** Tagihan Biaya.
 18a. Catat biaya lewat satu cara saja, dan jangan memakai Jurnal manual untuk kas dan bank. Sebelum mencatat dari mutasi bank, cek apakah uangnya sudah tercatat di menu lain.
 18b. Bila ada laporan bayar dari sales, tekan **Terima** di laporan itu; jangan membuat kwitansi sendiri. Kelebihan bayar dikembalikan lewat **Selisih Bayar** saja.
+18c. Tagihan dari PO yang punya **diskon** atau harga termasuk PPN: ketik ulang nilainya sesuai faktur pemasok. Diskonnya hilang saat PO menjadi tagihan, tetapi layarnya menulis "cocok bersih".
+18d. Pemasok yang punya **nota debit** (barangnya sudah diretur): bayar lewat **Kontrabon** dan centang potongannya. Lewat bayar langsung, tagihannya dibayar penuh.
+18e. Pemasok yang punya **uang muka**: di Kontrabon, centang uang mukanya sendiri; tidak ada peringatan bila lupa.
+18f. Tagihan bulanan (listrik, sewa): cek apakah draf otomatisnya sudah ada sebelum mencatat fakturnya.
+18g. Antar-PT: jangan melunasi sebelum barang dikirim, periksa jumlahnya sebelum membayar (tidak bisa dibatalkan), dan batalkan faktur dari transaksinya, bukan dari layar Faktur Pajak.
 19. Target sales: isi target **bulanan** saja, baca capaian dari layar Capaian. (kode)
 20. Setujui lembur sebelum gaji bulan itu dibukukan. (kode)
 
