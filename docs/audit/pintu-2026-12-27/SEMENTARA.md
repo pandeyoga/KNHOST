@@ -63,3 +63,9 @@
 
 ## Pengaturan
 21. Jangan memilih "Langsung tersedia" untuk *Status lot saat baru diterima*: penerimaan lewat QC akan gagal. (kode)
+
+## Angka: layar mana yang dipakai bila berbeda
+- **Hutang jatuh tempo**: pakai layar Hutang, bukan Meja Keuangan; di Meja Keuangan ikut terhitung PO yang belum ditagih atau belum datang.
+- **PPN keluaran dan nilai pembelian**: pakai layar Pajak dan Pembelian, jangan dari jawaban Tanya KN.
+- **Pesanan tunai yang sudah terkirim tetapi belum dibayar** tidak muncul di Umur Piutang dan Penagihan; periksa dari kartu pelanggannya.
+- **Stok yang dipesan**: pakai layar Status Stok, bukan berkas unduhan Saldo Stok.

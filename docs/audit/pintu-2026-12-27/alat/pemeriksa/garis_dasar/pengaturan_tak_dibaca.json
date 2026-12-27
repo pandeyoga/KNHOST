@@ -1,0 +1,9 @@
+{
+"_catatan": "Kunci aktif yang tidak dibaca mesin. Hanya boleh menyusut.",
+"jumlah": 3,
+"butir": {
+"docref.require_parent": "'Dokumen turunan wajib punya dokumen asal' (backend/config_catalog_documents.py:33): hanya dibaca services.doc_refs_service.parent_required yang tidak pernah dipanggil",
+"lot.alias_mode": "'Nama lot versi kita (alias)' (backend/config_catalog_ops.py:125): tidak dibaca kode mana pun",
+"lot.alias_unique_scope": "'Nama lot versi kita tak boleh kembar di' (backend/config_catalog_ops.py:136): tidak dibaca kode mana pun"
+}
+}
