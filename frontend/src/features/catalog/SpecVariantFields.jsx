@@ -19,9 +19,13 @@ export function newOptionCode(label, used) {
   return `${base}${Date.now() % 1000}`;
 }
 
+const JALAN_WARNA_BARU = "Untuk warna yang belum pernah dibuat: buat dulu permintaan sample labdip di Sample R&D; sesudah ACC, warnanya bisa dipilih di sini.";
+
 /**
  * SpecVariantFields — pemilih induk produk + kombinasi varian untuk spesifikasi R&D.
- * Props: `initial` · `onChange(selection)` · `onInherit(patch)` · `mode` ("create" bawaan | "edit").
+ * Props: `initial` · `onChange(selection)` · `onInherit(patch)` · `mode` ("create" bawaan | "edit") · `jalanWarnaBaru` (petunjuk di
+ *   bawah daftar labdip ACC; bawaannya untuk form tanpa pilihan jenis sample) · `indukMenyusul` (form ini boleh disimpan tanpa induk: warna
+ *   baru dibuat labdipnya dulu, lalu induk dan variannya dipilih di spesifikasinya).
  *
  * Fase 3 · P3 (permintaan P6, D-24c) — `mode="edit"`: form "Ubah spesifikasi" memuat pilihan TERSIMPAN
  *   `initial = { templateId, variantOptions, newAxisValues, specId, productId? }` (dari dokumen spesifikasi:
@@ -30,7 +34,7 @@ export function newOptionCode(label, used) {
  *   `onInherit` (lebar/grade) baru dipanggil bila pengguna MENGUBAH pilihan sumbu atau mengganti induk. Varian yang
  *   sudah ditautkan ke spesifikasi INI (`spec_id === specId`) tidak dianggap "sudah dipakai".
  */
-export const SpecVariantFields = ({ initial, onChange, onInherit, mode = "create" }) => {
+export const SpecVariantFields = ({ initial, onChange, onInherit, mode = "create", jalanWarnaBaru = JALAN_WARNA_BARU, indukMenyusul = false }) => {
   const editing = mode === "edit";
   // Varian "dipakai" — kecuali varian milik spesifikasi yang sedang diubah sendiri.
   const isTaken = (v) => taken(v) && !(editing && initial?.specId && v.spec_id === initial.specId);
@@ -149,6 +153,7 @@ export const SpecVariantFields = ({ initial, onChange, onInherit, mode = "create
     return { value: o.code, label: `${o.label}${o.isNew ? " · BARU (dari labdip)" : ""}${done ? ` · sudah ada (SKU ${hit.sku})` : ""}`, disabled: done };
   });
   const allTaken = Boolean(family && axes.length) && (family.variants || []).filter(isTaken).length >= axes.reduce((n, a) => n * Math.max(a.options.length, 1), 1);
+  const tawarkanLabdip = !showLabdip && axes.some(a => a.key === "color");   // kotaknya sudah terbuka = tombolnya tidak berefek lagi
   const takenTarget = family && (family.variants || []).find(v => axes.length && axes.every(a => v.variant_options?.[a.key] === choices[a.key]));
 
   return <section data-testid="spec-variant-link" aria-busy={loading} className="space-y-3 rounded-md border border-kn-divider bg-white p-3">
@@ -170,8 +175,9 @@ export const SpecVariantFields = ({ initial, onChange, onInherit, mode = "create
       )}
     </div>)}</div>}
     {showLabdip && (
-      <div className="rounded border border-kn-divider bg-white p-2 text-fs-12" data-testid="spec-labdip-colors">
-        {labdipColors === null ? "Memuat warna labdip ACC…" : !labdipColors.length ? "Belum ada warna dari labdip yang ACC." : (
+      <div className="space-y-2 rounded border border-kn-divider bg-white p-2 text-fs-12" data-testid="spec-labdip-colors">
+        {/* Tanpa induk, warna labdip tidak punya sumbu untuk ditaruh: daftarnya tidak ditampilkan supaya tidak ada klik yang diam. */}
+        {family && (labdipColors === null ? <p>Memuat warna labdip ACC…</p> : !labdipColors.length ? <p>Belum ada warna dari labdip yang ACC.</p> : (
           <div className="grid gap-1">
             {labdipColors.map(c => (
               <button key={c.color_id} type="button" data-testid={`spec-labdip-color-${c.color_id}`} onClick={() => pickLabdipColor(c)}
@@ -181,7 +187,11 @@ export const SpecVariantFields = ({ initial, onChange, onInherit, mode = "create
               </button>
             ))}
           </div>
-        )}
+        ))}
+        <p className="text-kn-text-2" data-testid="spec-labdip-petunjuk">
+          {jalanWarnaBaru}{indukMenyusul && (family ? " Kosongkan dulu induk produknya." : "")}
+          {indukMenyusul && " Induk dan warnanya dipilih di spesifikasinya sesudah labdipnya ACC."}
+        </p>
       </div>
     )}
     {family && !initial?.productId && (takenTarget && isTaken(takenTarget) || allTaken) && (
@@ -194,12 +204,12 @@ export const SpecVariantFields = ({ initial, onChange, onInherit, mode = "create
               Uji ulang SKU {takenTarget.sku}
             </button>
           )}
-          {(axes.some(a => a.key === "color")) && (
+          {tawarkanLabdip && (
             <button type="button" className="secondary-button !h-7 !text-fs-12" data-testid="spec-exit-new-color" onClick={() => setShowLabdip(true)}>
               Warna baru dari labdip
             </button>
           )}
-          <span className="self-center text-fs-12">atau tambah nilai sumbu di Produk &amp; Harga → Master Katalog (Ubah induk).</span>
+          <span className="self-center text-fs-12">{tawarkanLabdip || (takenTarget && isTaken(takenTarget)) ? "atau tambah" : "Tambah"} nilai sumbu di Produk &amp; Harga, Produk &amp; Varian (Ubah induk).</span>
         </div>
       </div>
     )}

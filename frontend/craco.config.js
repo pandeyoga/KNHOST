@@ -72,6 +72,18 @@ let webpackConfig = {
         webpackConfig.plugins.push(healthPluginInstance);
       }
 
+      // Penanda akun contoh di layar masuk (nama sama dengan `KN_DEMO_DATA` di server): bawaan MATI. Ditulis sebagai nilai tetap
+      // supaya cabang matinya dibuang saat build, jadi sandi contoh tidak ikut ke berkas yang dipasang.
+      if (process.env.REACT_APP_KN_DEMO_DATA === undefined) {
+        webpackConfig.plugins.push(new (require("webpack").DefinePlugin)({ "process.env.REACT_APP_KN_DEMO_DATA": JSON.stringify("false") }));
+      } else if (process.env.REACT_APP_KN_DEMO_DATA === "true") {
+        // Hasil build yang sengaja memuat akun contoh diberi tanda, supaya pemeriksanya bisa membedakannya dari sandi yang bocor.
+        const { Compilation, sources } = require("webpack");
+        webpackConfig.plugins.push({ apply: (compiler) => compiler.hooks.thisCompilation.tap("KnAkunContoh", (hasil) => hasil.hooks.processAssets.tap(
+          { name: "KnAkunContoh", stage: Compilation.PROCESS_ASSETS_STAGE_ADDITIONAL },
+          () => hasil.emitAsset("akun-contoh.txt", new sources.RawSource("Dibangun dengan REACT_APP_KN_DEMO_DATA=true: memuat akun contoh. Jangan dipasang.\n")))) });
+      }
+
       // Suppress benign "Failed to parse source map" warnings from 3rd-party
       // packages (mis. @zxing/browser yang merujuk file .ts yang tidak ikut di-publish).
       webpackConfig.ignoreWarnings = [

@@ -11,7 +11,7 @@ Drawdown dihitung LIVE dari PO anak (po_type='call_off', parent_po_id, status �
 basis GROSS (Σ qty×price) konsisten dgn invarian total_amount. Cache disimpan untuk display.
 Service ini TIDAK membuat PO anak (hindari import siklik); router meng-orkestrasi pembuatan.
 """
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
 
@@ -185,6 +185,25 @@ async def _aggregate_calloffs(blanket_id: str, *, kecuali: str = ""):
             qty_by_prod[it["product_id"]] = qty_by_prod.get(it["product_id"], 0.0) + float(it.get("quantity", 0) or 0)
         value_called += float(co.get("total_amount", 0) or 0)
     return qty_by_prod, round(value_called, 2), calloffs
+
+
+async def berjalan(supplier_id: str, product_id: str, entity_id: str) -> Optional[Tuple[Dict[str, Any], Dict[str, Any]]]:
+    """PP-07 — (kontrak berjumlah, barisnya) milik pemasok ini yang masih berlaku dan masih bersisa untuk barang itu; yang paling dulu
+    berakhir lebih dulu dihabiskan. None = tidak ada."""
+    if not (supplier_id and product_id):
+        return None
+    hari = _today_iso()
+    saring: Dict[str, Any] = {"po_type": "blanket", "status": "active", "supplier_id": supplier_id, "contract_items.product_id": product_id}
+    if entity_id:
+        saring["entity_id"] = entity_id
+    rows = [b async for b in db.purchase_orders.find(saring, {"_id": 0})
+            if not (b.get("valid_from") and b["valid_from"] > hari) and not (b.get("valid_until") and b["valid_until"] < hari)]
+    for b in sorted(rows, key=lambda r: (r.get("valid_until") or "9999", r.get("created_at") or "")):
+        draw = await recompute_blanket_drawdown(b, persist=False)
+        ci = next((i for i in draw["contract_items"] if i["product_id"] == product_id and i["remaining_qty"] > EPS), None)
+        if draw["contract_status"] == "active" and ci:
+            return b, ci
+    return None
 
 
 def _derive_status(blanket: Dict[str, Any], items_enriched: List[Dict[str, Any]], value_called: float) -> str:

@@ -53,6 +53,7 @@ PELANJUT_KUNCI: Dict[str, str] = {
     "makloon_receive_step": "services.makloon_order_service:lanjutkan_terima_hasil",   # KB-06
     "makloon_record_service": "services.makloon_order_service:lanjutkan_catat_jasa",   # KB-06
     "mko_setujui": "services.makloon_persetujuan:lanjutkan_setujui",   # G1-H, order makloon yang disetujui (PO bahan, cadangan)
+    "mko_po_bahan": "services.makloon_po_bahan:lanjutkan",   # T-26, order Beli + Proses yang tersimpan sebelum PO bahannya jadi
     "mko_claim_approve": "services.makloon_claim_service:lanjutkan_setuju",   # G2-C, tagihan dipotong sebelum ordernya tersimpan
     "order_cancel": "services.so_cancel_service:lanjutkan_batal",   # SKM-01
     "rencana_ubah": "services.rencana_ubah:lanjutkan",   # G4-A

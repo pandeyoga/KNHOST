@@ -49,7 +49,7 @@ Sanity-check UI cepat tanpa jebakan timeout. **Jalankan:**
    pernah idle → hang/timeout. Pakai `domcontentloaded` + `wait_for_selector`.
 2. Login **bukan** `input[type=email]`. Pakai `data-testid`:
    `login-email-input`, `login-password-input`, `login-submit-button`,
-   atau 1-klik `demo-login-admin-button` (juga -sales/-manager/-warehouse). Password semua = `demo12345`.
+   atau 1-klik `demo-login-admin-button` (juga -sales/-manager/-warehouse; hanya bila `REACT_APP_KN_DEMO_DATA=true`). Sandinya di `AGENTS.md`.
 3. Sidebar item = `nav-<id>`, grup = `nav-group-toggle-<groupId>`; highlight aktif = class `active`.
 4. POS = `nav-sales`; kartu 1 tombol `add-to-cart-button-<id>` → popup
    `product-quickview` → `quickview-add-button` → `floating-cart-button` →

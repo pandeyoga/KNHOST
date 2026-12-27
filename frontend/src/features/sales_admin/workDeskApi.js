@@ -117,6 +117,7 @@ export const QUEUE_META = {
   // G3-A (N10-04) — langkah makloon yang kainnya di mitra dan tenggatnya lewat / tinggal beberapa hari.
   makloon_tenggat:     { icon: CalendarClock,  tone: "var(--kn-danger-text)",  bg: "var(--kn-danger-soft)" },
   makloon_faktur:      { icon: FileSignature,  tone: "var(--kn-warning-text)", bg: "var(--kn-warning-soft)" },
+  makloon_tanpa_po:    { icon: AlertTriangle,  tone: "var(--kn-danger-text)",  bg: "var(--kn-danger-soft)" },   // T-26
   po_bahan:            { icon: PackageSearch,  tone: "var(--kn-success-text)", bg: "var(--kn-success-soft)" },
   eskalasi_keputusan:  { icon: AlertTriangle,  tone: "var(--kn-danger-text)",  bg: "var(--kn-danger-soft)" },
 };

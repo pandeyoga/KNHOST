@@ -283,7 +283,7 @@ async def inventory_status_board(
             visible_entity_ids=terlihat,
             cross_entity_detail=ctx.is_cross_entity,
             registered_only=True,   # K-04 — definisi tunggal "Tersedia": gudang terdaftar saja
-            segs=segs, product_ids=barang,
+            segs=segs, product_ids=barang, pt_dikenal=ctx.allowed_entity_ids,
         )
         # FIX-1 (B3a SCP-2) — petugas berpagar lokasi dulu melihat RINCIAN gudang di luar lokasinya (Soreang melihat
         # RCM-RETUR milik Kanda, padahal /inventory/balances menyembunyikannya). Rincian per gudang kini dipangkas ke

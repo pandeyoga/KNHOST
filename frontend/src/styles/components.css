@@ -731,7 +731,7 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 #root table tr.kn-pager-row td { padding: 0 12px; background: var(--kn-side); border-top: 1px solid var(--kn-divider); }
 
 /* Dropdown ber-portal (Radix Select/Popover/Menu) selalu DI ATAS pop-up mana pun
-   (pop-up kini ditumpuk dinamis mulai z 1000 oleh utils/overlayStack.js). */
+   (pop-up kini ditumpuk dinamis mulai z 1000 oleh utils/lapisan.js). */
 [data-radix-popper-content-wrapper] { z-index: 100000 !important; }
 
 /* Pop-up: isi tidak boleh meluber ke kolom sebelah / keluar layar (keluhan "tumpang tindih"). */

@@ -773,6 +773,7 @@
   "POST /api/makloon-orders/{mko_id}/claim/approve": {"kelas": "pintu", "pekerjaan": ["klaim_makloon.putuskan"]},
   "POST /api/makloon-orders/{mko_id}/claim/reject": {"kelas": "pintu", "pekerjaan": ["klaim_makloon.putuskan"]},
   "POST /api/makloon-orders/{mko_id}/issue": {"kelas": "pintu", "pekerjaan": ["makloon.kirim"]},
+  "POST /api/makloon-orders/{mko_id}/material-po": {"kelas": "langkah", "pekerjaan": ["makloon.buat"]},
   "POST /api/makloon-orders/{mko_id}/receive": {"kelas": "pintu", "pekerjaan": ["hasil_makloon.terima"]},
   "POST /api/makloon-orders/{mko_id}/record-service": {"kelas": "pintu", "pekerjaan": ["makloon.catat"]},
   "POST /api/makloon-orders/{mko_id}/reject": {"kelas": "pintu", "pekerjaan": ["makloon.putuskan", "makloon.batal"]},

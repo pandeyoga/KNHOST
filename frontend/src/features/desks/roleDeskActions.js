@@ -193,6 +193,7 @@ const NAMA_KERJA = {
     "disetujui · belum direalisasi": { nama: "Buat PO", izin: ["purchase_order", "create"] },
     lihat: "Lihat permintaan",
   },
+  makloon_tanpa_po: { lihat: "Buat PO bahan" },
   makloon_jalan: { lihat: "Lihat SPK" },
   makloon_tenggat: { lihat: "Tindak lanjuti" },
   makloon_faktur: { lihat: "Lihat tagihan" },

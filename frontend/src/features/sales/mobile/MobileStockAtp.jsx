@@ -8,6 +8,7 @@ import ListToolbar from "../../../components/ListToolbar";
 import SearchInput from "../../../components/SearchInput";
 import { can } from "../../../config/roles";
 import { formatQty } from "../../../utils/formatters";
+import { sebutPtLain } from "../../../utils/ptLain";
 import InternalRequestCreateModal from "../../internal_requests/InternalRequestCreateModal";
 import { displaySku, maskedSkuTitle } from "../../pos/skuDisplay";
 import StockFigures from "../../../components/StockFigures";
@@ -78,7 +79,7 @@ function StockCard({ r, canRequest, onRequest }) {
       {(r.total_pending_demand || 0) > 0 && <p className="mt-1 text-fs-14 text-kn-warning-text">Permintaan tertunda {formatQty(r.total_pending_demand)} {r.unit}</p>}
       {r.has_intercompany_opportunity && (
         <div className="mt-2 flex items-center justify-between gap-2 border-t border-kn-divider pt-2" data-testid={`m-stock-interco-${r.product_id}`}>
-          <span className="text-fs-14 text-kn-text">PT lain punya {formatQty(r.other_entities_available || 0)} {r.unit}</span>
+          <span className="text-fs-14 text-kn-text">Bisa diminta dari {sebutPtLain(r)}</span>
           {canRequest && <Button onClick={onRequest} testId={`m-stock-request-${r.product_id}`}>Minta</Button>}
         </div>
       )}

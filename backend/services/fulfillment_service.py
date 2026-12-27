@@ -320,6 +320,7 @@ async def status_board(
     registered_only: bool = False,
     segs: Optional[List[Dict[str, Any]]] = None,
     product_ids: Optional[List[str]] = None,
+    pt_dikenal: Optional[List[str]] = None,
 ) -> List[Dict[str, Any]]:
     """Inventory Status Board: ringkasan per produk (on_hand/available/reserved/
     incoming/atp) + breakdown per entitas & gudang + indikator peluang inter-entitas.
@@ -334,6 +335,8 @@ async def status_board(
         sebagai **`global_total`** (agregat tanpa rincian entitas/gudang) supaya
         isyarat "tersedia di PT lain" tetap ada tanpa membocorkan angka per gudang.
       * `cross_entity_detail=True` (admin/manager) → rincian penuh seperti sebelumnya.
+      * T-43 — `other_entities_available` = yang bisa dipesan dari PT di luar yang dibuka (rumus angka sales, `tidak_dibagikan(umum=True)`).
+        `pt_lain` = PT pemiliknya, hanya PT yang ditugaskan pada pembacanya (`pt_dikenal`; lintas PT = semua).
     """
     if product_id:
         product_ids = [product_id]
@@ -346,6 +349,12 @@ async def status_board(
     entities = await _entity_map()
     supply = await build_supply_index(product_ids, registered_only=registered_only, segs=segs)
 
+    from services.stock_figures import tidak_dibagikan
+    tertahan: Dict[tuple, float] = {}   # T-43 — terhitung Tersedia, tetapi tidak bisa dipesan toko mana pun
+    for r in await tidak_dibagikan([p for p, ents in supply.items() if any(e["available"] > EPS for e in ents.values())], umum=True):
+        k = (r["product_id"], r["owner_entity_id"])
+        tertahan[k] = tertahan.get(k, 0.0) + r["qty"]
+
     rows: List[Dict[str, Any]] = []
     kosong: Optional[Dict[str, Any]] = None   # G5-D — baris barang tanpa stok dan tanpa barang datang; isinya sama untuk semua
     for i, (pid, prod) in enumerate(products.items()):
@@ -355,7 +364,7 @@ async def status_board(
         if not ents and kosong:
             rows.append({**kosong, "product_id": pid, "sku": prod.get("sku", ""), "product_name": prod.get("name", ""),
                          "unit": prod.get("base_unit", "meter"), "image": prod.get("image", ""),
-                         "global_total": dict(kosong["global_total"]), "by_entity": []})
+                         "global_total": dict(kosong["global_total"]), "by_entity": [], "pt_lain": []})
             continue
         by_entity: List[Dict[str, Any]] = []
         totals = {"on_hand": 0.0, "available": 0.0, "reserved": 0.0, "incoming": 0.0, "atp": 0.0,
@@ -371,10 +380,16 @@ async def status_board(
                 group_total[k] += _ent.get(k, 0)
             if _ent["available"] > EPS:
                 group_entities_with_stock += 1
+        lain = 0.0
+        pt_lain: List[Dict[str, Any]] = []
         for eid, ent in ents.items():
-            if owner_entity_id and owner_entity_id != "all" and eid != owner_entity_id:
-                continue
-            if visible_entity_ids is not None and eid not in visible_entity_ids:
+            if (owner_entity_id and owner_entity_id != "all" and eid != owner_entity_id) or (
+                    visible_entity_ids is not None and eid not in visible_entity_ids):
+                bisa = round(max(ent["available"] - tertahan.get((pid, eid), 0.0), 0.0), 2)
+                if bisa > EPS:
+                    lain += bisa
+                    if cross_entity_detail or eid in (pt_dikenal or []):
+                        pt_lain.append({"entity_id": eid, "entity_name": _entity_label(entities, eid), "available": bisa})
                 continue
             by_wh = []
             for wid, wh in ent["warehouses"].items():
@@ -428,9 +443,9 @@ async def status_board(
                                     - totals["committed"] - totals["makloon_reserved"], 0.0), 2),
             "entities_with_stock": (entities_with_stock if cross_entity_detail
                                     else group_entities_with_stock),
-            # Isyarat "tersedia di entitas lain" TANPA membocorkan angka per gudang.
-            "has_intercompany_opportunity": group_entities_with_stock > 1 and (
-                group_total["available"] - totals["available"] > EPS),
+            # Isyarat "tersedia di entitas lain" TANPA membocorkan angka per gudang: menyala bila di luar PT yang dibuka ada stok yang
+            # bisa dipesan, juga bila hanya SATU PT lain yang punya (T-43). Searah dengan `other_entities_available`.
+            "has_intercompany_opportunity": lain > EPS,
             "global_total": {
                 "on_hand": round(group_total["on_hand"], 2),
                 "available": round(group_total["available"], 2),
@@ -440,8 +455,8 @@ async def status_board(
                 "available_rolls": int(group_total["available_rolls"]),
                 "entities_with_stock": group_entities_with_stock,
             },
-            "other_entities_available": round(
-                max(group_total["available"] - totals["available"], 0), 2),
+            "other_entities_available": round(lain, 2),
+            "pt_lain": sorted(pt_lain, key=lambda x: -x["available"]),
             "detail_scope": "group" if cross_entity_detail else "own_entity",
             "by_entity": by_entity,
         })

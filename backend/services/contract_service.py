@@ -217,7 +217,7 @@ def _validate_core(doc: Dict[str, Any]) -> None:
 
 
 async def create_contract(payload: Dict[str, Any], *, entity_id: str,
-                          actor: str = "") -> Dict[str, Any]:
+                          actor: str = "", periksa_saja: bool = False) -> Dict[str, Any]:
     ctype = (payload.get("contract_type") or "makloon").strip().lower()
     partner_id = payload.get("partner_id") or ""
     psnap = await _partner_snapshot(ctype, partner_id)
@@ -263,6 +263,8 @@ async def create_contract(payload: Dict[str, Any], *, entity_id: str,
         "updated_at": now_iso(), "updated_by": actor,
     }
     _validate_core(doc)
+    if periksa_saja:   # T-31 — sah atau tidaknya diketahui sebelum barangnya lahir
+        return doc
     doc["contract_number"] = await next_contract_number(entity_id)
     await db[COLL].insert_one(dict(doc))
     return safe_doc(doc)

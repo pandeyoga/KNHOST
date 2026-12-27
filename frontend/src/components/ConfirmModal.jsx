@@ -43,7 +43,7 @@ import { hasilAksi } from "@/utils/tutupBilaBerhasil";
  *    sehingga Enter langsung bekerja bagi pengguna keyboard.
  *  · **Backdrop pakai `overlayDismiss()`** (INV-UI-01: memilih opsi dropdown ber-portal
  *    Radix tidak boleh menutup dialog).
- *  · **Selalu di lapisan paling atas** (z-index inline 90 > `.modal-overlay` 60), karena
+ *  · **Selalu di lapisan paling atas** (dibuka terakhir, `utils/lapisan`), karena
  *    dialog ini hampir selalu muncul DI ATAS modal lain — mis. "Batalkan transfer?" yang
  *    ditekan dari dalam modal detail transfer. Tanpa ini, pertanyaannya bersembunyi di
  *    belakang modal induk dan tombol tampak mati.

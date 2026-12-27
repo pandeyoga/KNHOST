@@ -90,6 +90,11 @@ def _harga_pic(dok: Dict[str, Any], _badan: Dict[str, Any], _letak: Dict[str, st
     return dok.get("pricing_input")
 
 
+def _isian_po_bahan(dok: Dict[str, Any], _badan: Dict[str, Any], _letak: Dict[str, str]) -> Any:
+    """Isian PO bahan order makloon yang dipakai bila formulirnya dikirim kosong oleh yang tidak melihatnya."""
+    return (dok.get("po_bahan") or {}).get("isian") or {}
+
+
 def _baris_pesanan(dok: Dict[str, Any], _badan: Dict[str, Any], _letak: Dict[str, str]) -> Any:
     return {"lines": dok.get("items") or []}
 
@@ -104,6 +109,7 @@ DAFTAR: Tuple[Rute, ...] = (
     Rute("PATCH", "/api/suppliers/{id}", "suppliers"),
     Rute("PATCH", "/api/makloons/{id}", "makloons"),
     Rute("PATCH", "/api/process-recipes/{id}", "process_recipes"),
+    Rute("POST", "/api/makloon-orders/{id}/material-po", "makloon_orders", TIDAK, _isian_po_bahan, ketikan_lolos=True),
     Rute("PATCH", "/api/production/boms/{id}", "mfg_boms"),
     Rute("PATCH", "/api/products/{id}", "products"),
     Rute("PATCH", "/api/product-templates/{id}", "product_templates"),
