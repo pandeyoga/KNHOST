@@ -47,6 +47,8 @@
 15b. Pesanan yang dibagi ke beberapa truk: terbitkan surat jalan lewat komputer, satu truk satu kali, dan hitung rollnya. Satu tekan di HP menerbitkan surat jalan semua truk, termasuk truk besok.
 15c. Jangan mengubah isi truk sesudah surat jalannya terbit.
 15d. Bila toko hanya menerima sebagian, minta sopir menelepon Admin Gudang sebelum menekan Serahkan; aplikasi hanya mengenal "semua" atau "gagal".
+15h. Sebelum menerbitkan surat jalan, pastikan semua **potongan sudah dicek labelnya** di HP. Kalau penerbitannya gagal, jangan diulang atau dibatalkan sendiri: sebagian roll bisa sudah keluar dari stok. Laporkan ke Admin.
+15i. Faktur Komersial: cocokkan jumlah roll di dalamnya dengan surat jalan sebelum diberikan ke toko.
 15e. Bila jumlah nyata **lebih sedikit** dari daftar (roll tidak ikut dimuat, tidak ikut pulang, atau tidak kembali dari perbaikan), jangan menekan Selesai atau Diterima. Aplikasi menganggap semuanya lengkap. Hubungi Admin Gudang dulu.
 15f. Roll yang **gagal QC sesudah surat jalannya terbit** tidak tertahan oleh aplikasi. Turunkan dari truk dan beri tahu Admin Gudang; jangan mengandalkan tanda merahnya.
 15g. **Antar-PT dan pindah gudang** tidak mengirim kabar ke gudang. Kabari gudang asal dan tujuan lewat WhatsApp atau telepon.
