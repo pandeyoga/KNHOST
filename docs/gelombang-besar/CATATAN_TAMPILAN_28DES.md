@@ -199,3 +199,11 @@ Kata pemilik: "harga bukan di tentukan orang gudang dan ini perpt yang gudang ha
   * Diisi satu per satu per roll, dan server hanya mengirim 50 roll pertama. 485 roll = 485 kali isi dan simpan.
 * **Usul:** pindah ke Keuangan, per PT. Dikelompokkan per artikel dan warna, satu harga untuk semua roll-nya, disimpan sekaligus. Harga usulan diambil dari kontrak atau PO terakhir. Izin tersendiri untuk mengisi harga pokok (bawaan Finance dan Admin). Pengingat di layar gudang dihapus.
 * Isian harga lain di layar gudang: HPP per satuan di Barang Masuk Manual (tampil bagi pemegang izin harga pokok) ikut dihapus dari sana. Ongkos perbaikan, ongkir, dan biaya kendaraan adalah uang jasa yang memang terjadi di lapangan; dibiarkan kecuali pemilik memutuskan lain.
+
+## T-37. Perkiraan Hasil Jadi: tampak belum selesai
+Kata pemilik: "ini seperti belum selesai". Foto: `t37_perkiraan_hasil.png`. Yang terlihat: dua isian melayang di latar, tanpa kartu, dan sisa layar kosong sampai satu artikel dipilih.
+* Hitungannya sudah ada (permintaan pemilik 29 Nov, N12-01: "punya benang atau greige A, jadi berapa A"), dari stok, kain di mitra, dan PO bahan yang belum datang. Yang belum selesai adalah layarnya.
+* Tidak akan memberi angka selama artikelnya belum punya BOM atau rute (`makloon_perkiraan_service.py`); di data contoh belum ada satu pun. Orang memilih artikel lalu hanya mendapat kalimat penolakan.
+* Pada arah "Dari bahan", pemilih bahannya juga tidak disaring: barang jadi ikut muncul (sama dengan T-22).
+* **Usul:** begitu dibuka langsung berisi daftar semua artikel ber-BOM dengan jumlah yang masih bisa dibuat dan bahan yang kurang; klik untuk rinciannya. Artikel tanpa BOM ditampilkan terpisah dengan tombol membuatnya. Pindah dari Gudang ke Pembelian, Pengadaan, di sebelah Saran Beli, karena yang memakainya bagian pembelian dan MD. Hitungan yang sama tampil di form order makloon (T-24).
+* Nama tab di menu ini memakai istilah dalam: "ATP", "Multi-Bucket", "Silsilah". Diganti kata sehari-hari saat menu gudang dirapikan.
