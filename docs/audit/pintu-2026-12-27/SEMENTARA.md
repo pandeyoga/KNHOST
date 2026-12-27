@@ -13,7 +13,8 @@
 6. Jangan mengopname roll yang sudah dipesan atau sedang di perbaikan tanpa memberi tahu sales; pesanannya tidak ikut berubah.
 7. Jangan menekan **Selesai** di Stok terinci, tab Diproses, untuk kain yang masih di tempat celup atau perbaikan.
 8. Saat mengubah data roll, baca lagi angkanya sebelum menyimpan: 2510 yang seharusnya 25,10 langsung menjadi stok. Jangan mengubah panjang roll menjadi 0 lewat Ubah data roll. Laporkan ke Admin Gudang.
-9. HP gudang dan sopir dipakai **saat ada sinyal**; cek hasilnya sesudah menyimpan. (kode)
+9. HP gudang dan sopir dipakai **saat ada sinyal**. Tanpa sinyal, serah terima, foto, berangkat, cek muat, dan potong roll **tidak tersimpan** walau layarnya menulis akan dikirim nanti.
+   Kalau terpaksa, catat di kertas lalu isi ulang sesudah tersambung.
 10. Batalkan pindah gudang **hanya** bila truknya belum jalan.
 
 ## Pembelian
@@ -33,6 +34,10 @@
 
 ## Pengiriman
 15. Kirim lewat **Rencana kirim → Susun perjalanan**. Satu pengiriman untuk satu toko.
+15a. Sebelum menekan Berangkatkan di HP, cek jumlah roll di layar, lalu cocokkan dengan surat jalan yang terbit; roll yang baru diambil rekan bisa ikut tertulis.
+15b. Pesanan yang dibagi ke beberapa truk: terbitkan surat jalan lewat komputer, satu truk satu kali, dan hitung rollnya. Satu tekan di HP menerbitkan surat jalan semua truk, termasuk truk besok.
+15c. Jangan mengubah isi truk sesudah surat jalannya terbit.
+15d. Bila toko hanya menerima sebagian, minta sopir menelepon Admin Gudang sebelum menekan Serahkan; aplikasi hanya mengenal "semua" atau "gagal".
 16. Jangan menekan **Tandai Diterima** sebelum barang benar-benar diterima, dan jangan membatalkan surat jalan sesudahnya.
 17. Bila alamat, tanggal, atau cara kirim berubah sesudah barang disusun ke truk, ubah lewat **Kiriman**, bukan Ubah pesanan, lalu cek isi truknya.
 
