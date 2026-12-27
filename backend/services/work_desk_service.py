@@ -1695,25 +1695,28 @@ async def warehouse_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
               extra={"expected_delivery_date": p.get("expected_delivery_date", "")}, entity_id=p.get("entity_id", "")) for p in pos],
         action_label="Terima barang", owner="warehouse_admin", value_label=TOTAL_LABEL))
 
-    # 3b — Cek UI UAT v3 (S6): pesanan yang minta QC sebelum kirim tetapi belum punya SPK QC pesanan. Dulu Admin Gudang
-    # baru tahu saat Kirim ditolak "menunggu SPK QC pesanan" — tidak ada pengingat untuk membuat SPK-nya.
+    # 3b — GQ-1: pesanan yang barangnya menunggu hasil QC permintaan sales. SPK-nya lahir sendiri (`qc_pesanan`), jadi barisnya
+    # menyebut sudah sampai mana dan membuka SPK itu; "Buat SPK QC" hanya untuk pesanan lama yang SPK-nya belum terbit.
+    from services import qc_pesanan
     qso = await db.sales_orders.find(
-        {**await saring_antrean(scope, "sales_orders"), "qc_request.mode": {"$in": ["full", "sampling"]}, "qc_request.status": {"$ne": "passed"},
-         "status": {"$in": ["confirmed", "partially_picked", "picked", "packing", "packed", "partially_shipped"]}},
+        {**await saring_antrean(scope, "sales_orders"), "qc_request.mode": {"$in": list(qc_pesanan.MODE)}, "qc_request.status": {"$ne": "passed"},
+         "qc_request.ringkas.total": {"$ne": 0}, "status": {"$in": list(qc_pesanan.AKTIF)}},
         {"_id": 0, "id": 1, "number": 1, "customer_name": 1, "qc_request": 1, "created_at": 1, "grand_total": 1, "entity_id": 1}).to_list(None)
-    open_spk = set(await db.inspections.distinct(
-        "ref_doc_id", {"kind": "sales_order", "ref_doc_id": {"$in": [o["id"] for o in qso]},
-                       "status": {"$nin": ["done", "closed", "cancelled"]}})) if qso else set()
+    spk_qc: Dict[str, Dict[str, Any]] = {}
+    async for d in db.inspections.find({"kind": "sales_order", "ref_doc_id": {"$in": [o["id"] for o in qso]}, "status": {"$in": list(qc_pesanan.BUKA)}},
+                                       {"_id": 0, "id": 1, "number": 1, "ref_doc_id": 1, "assigned_name": 1}).sort("created_at", 1):
+        spk_qc.setdefault(d["ref_doc_id"], d)
     queues.append(_queue(
-        "qc_pesanan", "Pesanan minta QC — SPK belum dibuat",
-        "Kirim tertahan sampai SPK QC pesanan selesai & diterima. QC & Inspeksi → [Buat SPK Inspeksi] → jenis "
-        "'QC Permintaan Pesanan (SO)' → pilih pesanan → tugaskan petugas QC.",
+        "qc_pesanan", "Pesanan menunggu hasil QC",
+        "Sales meminta barangnya diperiksa dulu. Barang belum bisa dimuat sebelum petugas QC mengirim hasilnya.",
         [_row(ref_type="sales_order", ref_id=o["id"], number=o.get("number", ""), title=o.get("customer_name", "—"),
-              subtitle=("QC seluruh roll" if (o.get("qc_request") or {}).get("mode") == "full"
-                        else f"QC sampling {float((o.get('qc_request') or {}).get('sample_pct') or 10):g}%"),
-              value=0, age_days=_age_days(o.get("created_at")), at=o.get("created_at"), badge="perlu SPK QC", action="Buat SPK QC", action_kind="create_qc_spk",
-              extra={"link_view": "inspections"}, entity_id=o.get("entity_id", "")) for o in qso if o["id"] not in open_spk],
-        action_label="Buat SPK QC", owner="warehouse_admin", value_kind="count", value_label="Pesanan"))
+              subtitle=qc_pesanan.kalimat_antrean(o, spk_qc.get(o["id"])),
+              value=0, age_days=_age_days(o.get("created_at")), at=o.get("created_at"), entity_id=o.get("entity_id", ""),
+              **({"badge": "ada yang tidak lolos" if (o["qc_request"].get("ringkas") or {}).get("ditolak") else "sedang diperiksa" if spk_qc[o["id"]].get("assigned_name") else "belum ada petugas",
+                  "action": "Buka SPK QC", "action_kind": "open",
+                  "extra": {"link_view": "inspections", "inspection_id": spk_qc[o["id"]]["id"], "inspection_number": spk_qc[o["id"]].get("number", "")}} if o["id"] in spk_qc else
+                 {"badge": "perlu SPK QC", "action": "Buat SPK QC", "action_kind": "create_qc_spk", "extra": {"link_view": "inspections"}})) for o in qso],
+        action_label="Buka SPK QC", owner="warehouse_admin", value_kind="count", value_label="Pesanan"))
 
     # 4 — SPK inspeksi belum ditugaskan
     ins = await db.inspections.find(

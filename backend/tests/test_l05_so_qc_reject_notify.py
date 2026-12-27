@@ -6,7 +6,7 @@ import pytest
 import requests
 from pymongo import MongoClient
 
-from tests.test_l05_so_qc_retest_t1 import BASE, CUST, ADDR, ENT, PROD, _finish, admin  # noqa: F401
+from tests.test_l05_so_qc_retest_t1 import BASE, CUST, ADDR, ENT, PROD, _dikerjakan, _finish, _spk_qc, admin  # noqa: F401
 
 DB = MongoClient(os.environ["MONGO_URL"])[os.environ["DB_NAME"]]
 
@@ -17,7 +17,7 @@ def so(admin):  # noqa: F811
         "customer_id": CUST, "shipping_address_id": ADDR, "entity_id": ENT, "qc_request": "full",
         "items": [{"product_id": PROD, "quantity": 10.0, "unit": "yard", "base_quantity": 10.0}]}, headers=admin, timeout=120)
     assert r.status_code == 200, r.text[:300]
-    doc = r.json()
+    doc = _dikerjakan(admin, r.json())
     dlv = f"dlv_t_{uuid.uuid4().hex[:6]}"
     DB.logistics_deliveries.insert_one({"id": dlv, "number": "DLV-TEST", "order_id": doc["id"], "order_number": doc["number"],
                               "entity_id": ENT, "status": "prepared", "mode": "expedition", "created_at": "2099-01-01"})
@@ -47,7 +47,7 @@ def _qc_status(admin, sid):  # noqa: F811
 
 
 def test_notification_sent_to_qc_users(so):
-    notes = list(DB.notifications.find({"type": "so_qc_requested", "ref": {"$regex": f"^so_qc:{so['id']}#"}}, {"_id": 0}))
+    notes = list(DB.notifications.find({"type": "so_qc_requested", "ref": {"$regex": f"^so_qc:{so['id']}:"}}, {"_id": 0}))
     assert notes, "petugas QC tidak menerima notifikasi"
     assert all(n["recipient_user"] and n["entity_id"] == ENT for n in notes)
     assert so["number"] in notes[0]["title"]
@@ -56,13 +56,13 @@ def test_notification_sent_to_qc_users(so):
 def test_badge_and_reject_after_pass_blocks(admin, so):  # noqa: F811
     sid = so["id"]
     assert _qc_status(admin, sid) == "required"
-    s1 = requests.post(f"{BASE}/inspections", json={"kind": "sales_order", "ref_doc_id": sid}, headers=admin, timeout=30)
-    assert s1.status_code == 200, s1.text[:300]
-    assert _finish(admin, s1.json(), "terima").status_code == 200
+    assert _finish(admin, _spk_qc(admin, sid), "terima").status_code == 200
     assert _qc_status(admin, sid) == "passed"
     s2 = requests.post(f"{BASE}/inspections", json={"kind": "sales_order", "ref_doc_id": sid}, headers=admin, timeout=30)
     assert s2.status_code == 200, s2.text[:300]
     assert _finish(admin, s2.json(), "tolak").status_code == 200
     a = _advance(admin, so)
     assert a.status_code == 400 and "meminta QC" in a.text, a.text[:300]
-    assert _qc_status(admin, sid) == "failed"
+    # GQ-1 — roll yang ditolak keluar dan gantinya menunggu diperiksa: "required", bukan berhenti di "failed"
+    assert _qc_status(admin, sid) in ("required", "failed")
+    assert DB.sales_orders.find_one({"id": sid})["qc_request"]["tolakan"]

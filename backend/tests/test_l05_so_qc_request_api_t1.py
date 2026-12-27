@@ -77,9 +77,10 @@ def test_sampling_stored_by_sales_admin(created):
 def test_full_flow_ref_docs_spk_dispatch(admin, created):
     r = _create(admin, qc_request="full")
     assert r.status_code == 200, r.text[:300]
-    so = r.json()
+    from tests.test_l05_so_qc_retest_t1 import _dikerjakan
+    created.append(r.json()["id"])
+    so = _dikerjakan(admin, r.json())
     sid = so["id"]
-    created.append(sid)
     qr = DB.sales_orders.find_one({"id": sid})["qc_request"]
     assert qr["mode"] == "full" and qr["status"] == "required"
     # ref-docs list includes it, excludes 'none' SO
@@ -100,11 +101,10 @@ def test_full_flow_ref_docs_spk_dispatch(admin, created):
     print("outbound dispatch:", d.status_code, d.text[:200])
     assert d.status_code == 400 and "meminta QC" in d.text
     # SPK
-    s = requests.post(f"{BASE}/inspections", json={"kind": "sales_order", "ref_doc_id": sid}, headers=admin, timeout=30)
-    print("spk:", s.status_code, s.text[:200])
+    s = DB.inspections.find_one({"kind": "sales_order", "ref_doc_id": sid, "status": "draft"}, {"_id": 0})   # GQ-1 — lahir sendiri
     if reserved:
-        assert s.status_code == 200
-        assert {ln["roll_id"] for ln in s.json()["lines"]} == {x["id"] for x in reserved if x["status"] == "reserved"}
+        assert s and requests.post(f"{BASE}/inspections", json={"kind": "sales_order", "ref_doc_id": sid}, headers=admin, timeout=30).status_code == 400
+        assert {ln["roll_id"] for ln in s["lines"]} == {x["id"] for x in reserved if x["status"] == "reserved"}
     # bypass probe: generic advance endpoint (reported, not asserted)
     a = requests.post(f"{BASE}/wms/tasks/{tid}/advance", headers=admin, timeout=60)
     print("ADVANCE BYPASS PROBE:", a.status_code, a.text[:300])

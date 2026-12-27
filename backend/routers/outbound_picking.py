@@ -86,13 +86,13 @@ async def list_outbound_tasks(request: Request, status: str = None, warehouse_id
     so_ids = list(set(t.get("order_id") for t in tasks if t.get("order_id")))
     # Cek UI UAT v3 — dulu to_list(100) memotong pesanan bila tugas > 100 SO → nama pelanggan kosong di panel.
     orders = {o["id"]: o for o in await db.sales_orders.find(
-        {"id": {"$in": so_ids}}, {"_id": 0, "id": 1, "customer_name": 1, "total_amount": 1, "backorders": 1}).to_list(len(so_ids) or 1)}
+        {"id": {"$in": so_ids}}, {"_id": 0, "id": 1, "customer_name": 1, "total_amount": 1, "backorders": 1, "qc_request": 1}).to_list(len(so_ids) or 1)}
     from services.fulfillment_status import open_backorder_qty
     
     # F-10 — status termin CBD/DP per SO: alasan tahan tampil di daftar & panel kirim (bukan baru ketahuan saat klik).
     from services import dispatch_payment_gate as _gate
     holds = await _gate.holds_for_orders(so_ids)
-    from services import so_cancel_service   # BTP-3 — tanda tahan; SATU kueri untuk seluruh halaman
+    from services import qc_pesanan, so_cancel_service   # BTP-3 — tanda tahan; SATU kueri untuk seluruh halaman
     held = await so_cancel_service.held_orders(so_ids)
     for task in tasks:
         if task.get("order_id"):
@@ -103,6 +103,7 @@ async def list_outbound_tasks(request: Request, status: str = None, warehouse_id
             task["so_backorder_qty"] = open_backorder_qty(order, task.get("product_id", ""))
             hold = holds.get(task["order_id"])
             task["payment_hold"] = hold if hold and hold["applies"] else None
+            task["qc"] = qc_pesanan.ringkas_simpanan(order)
             task["held_reason"] = so_cancel_service.HELD_LABEL if task["order_id"] in held else None
     from services.work_labels import label_rows
     await label_rows(tasks)
@@ -160,11 +161,15 @@ async def task_pick_list(task_id: str, request: Request) -> Dict[str, Any]:
     rolls = [r for r in rolls if r["id"] not in lain]
     from services.roll_ditolak_pesanan import tanda_banyak   # G3-C — roll pesanan ini yang ditolak MD Quality/QC
     ditolak = await tanda_banyak(r["id"] for r in rolls)
+    from services import qc_pesanan   # GQ-1 — roll mana yang menunggu, lulus, atau tidak lolos QC permintaan sales
+    qc = await qc_pesanan.untuk_layar(await db.sales_orders.find_one({"id": task.get("order_id")}, {"_id": 0}) or {}) or {}
+    per_qc = qc.pop("per", {})
+    qc.pop("rolls", None)
     from services.roll_service import pending_cuts
     cuts = [c for c in await pending_cuts(task.get("order_id"))
             if c["product_id"] == task.get("product_id") and c["warehouse_id"] == task.get("warehouse_id")]
     return {"task_id": task_id, "order_id": task.get("order_id"), "unit": task.get("unit") or "",
-            "rolls": [{**r, "picked": r["id"] in picked, "ditolak": ditolak.get(r["id"])} for r in rolls],
+            "rolls": [{**r, "picked": r["id"] in picked, "ditolak": ditolak.get(r["id"]), "qc": per_qc.get(r["id"], "")} for r in rolls], "qc": qc or None,
             "pending_cuts": [{"roll_no": c["roll_no"], "lot": c.get("lot", ""), "qty": c["qty"]} for c in cuts]}
 
 
@@ -605,6 +610,8 @@ async def start_loading_check(order_id: str, request: Request, warehouse_id: Opt
         raise HTTPException(status_code=404, detail="SO tidak ditemukan")
     await pastikan_akses(so, "sales_orders", ctx)
     warehouse_id = await _gudang_muat(ctx, warehouse_id, order_id=order_id)
+    from services import qc_pesanan
+    await qc_pesanan.pastikan_muat(order_id, warehouse_id, rencana_id)   # GQ-1
     sess = await _lc.start(order_id, _resolve_scope_ids(ctx, None), actor["name"], warehouse_id, rencana_id)
     await audit(actor["name"], "loading_check_started", "sales_order", order_id,
                 {"session_id": sess["id"], "expected": len(sess.get("expected", [])),

@@ -1217,6 +1217,24 @@ E("qc.petugas_ambil_sendiri", group="kualitas", section="inspeksi", type="bool",
   example="Hidup → petugas membuka SPK yang belum ditugaskan, menekan Ambil, lalu langsung memeriksa",
   consumers=("services/inspection_service.py:ambil_sendiri",), permission=("settings", "manage"), bertanggal=False, risk="low")
 
+# GQ-1 — QC yang diminta sales untuk satu pesanan (`services/qc_pesanan.py`).
+E("qc.pesanan_sebelum_muat", group="kualitas", section="inspeksi", type="bool", default=True,
+  scopes=("global", "entity"),
+  label="Barang menunggu lulus QC sebelum dimuat",
+  help="Hidup (bawaan): pesanan yang meminta QC baru bisa dipindah ke area muat dan dicek muat setelah rollnya lulus. Mati: barang "
+       "boleh disiapkan di area muat dulu. Surat jalannya tetap menunggu hasil QC, apa pun pilihannya.",
+  impact="Bila mati, barang yang tidak lolos QC bisa sudah telanjur ada di area muat dan harus dikeluarkan lagi.",
+  example="Hidup → gudang menekan Siap muat untuk pesanan yang 2 rollnya belum diperiksa, lalu diberi tahu roll mana yang ditunggu",
+  consumers=("services/qc_pesanan.py:pastikan_muat",), permission=("settings", "manage"), bertanggal=False, risk="low")
+E("qc.pesanan_contoh_gagal_semua", group="kualitas", section="inspeksi", type="bool", default=True,
+  scopes=("global", "entity"),
+  label="Contoh tidak lolos, semua roll diperiksa",
+  help="Berlaku untuk pesanan yang meminta QC contoh. Hidup (bawaan): satu roll contoh tidak lolos membuat semua roll pesanan itu "
+       "diperiksa sebelum dikirim. Mati: hanya roll yang tidak lolos yang diganti, dan satu roll lain diperiksa sebagai gantinya.",
+  impact="Bila mati, cacat yang ada di banyak roll bisa lolos karena hanya sebagian yang diperiksa.",
+  example="Hidup → contoh 2 dari 4 roll, satu tidak lolos: rollnya diganti dan 3 roll sisanya ikut diperiksa",
+  consumers=("services/qc_pesanan.py:keadaan",), permission=("settings", "manage"), bertanggal=False, risk="medium")
+
 # G3-C — kode di kertas "DATA HASIL INSPECT". Kepanjangan tiap kode belum ditetapkan pemilik, jadi artinya sengaja kosong.
 E("qc.defect_codes", group="kualitas", section="inspeksi", type="table", row_shape="list", value_format="kode_cacat",
   scopes=("global", "entity"), permission=("settings", "manage"), bertanggal=False,

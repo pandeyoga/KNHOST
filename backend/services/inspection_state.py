@@ -44,7 +44,7 @@ TRANSITIONS: Dict[str, Dict[str, tuple]] = {
 }
 
 EVENT_ACTION = {"assigned": "assign", "taken": "take", "started": "start", "finished": "finish", "reopened": "reopen",
-                "closed": "close_unneeded", "random_check_closed": "close_lines", "qc4_closed": "close_lines",
+                "closed": "close_unneeded", "random_check_closed": "close_lines", "qc4_closed": "close_lines", "qc_pesanan_closed": "close_lines",
                 "hold_released": "hold_line", "hold_rejected": "hold_line"}
 
 

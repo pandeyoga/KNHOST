@@ -58,12 +58,27 @@ def _finish(h, doc, decision):
                          headers=h, timeout=30)
 
 
+def _dikerjakan(h, so):
+    """Pesanan sampai ke gudang. Bila PT-nya mewajibkan verifikasi, pesanan baru masih `reserved` dan SPK QC-nya memang belum terbit."""
+    if DB.sales_orders.find_one({"id": so["id"]})["status"] == "reserved":
+        requests.post(f"{BASE}/sales-orders/{so['id']}/verify", json={}, headers=h, timeout=60)
+        r = requests.post(f"{BASE}/sales-orders/{so['id']}/confirm", json={}, headers=h, timeout=120)
+        assert r.status_code == 200, r.text[:300]
+    return so
+
+
+def _spk_qc(h, sid):
+    """GQ-1 — SPK QC pesanan lahir sendiri saat pesanannya dikerjakan gudang; yang sudah ada dipakai, bukan dibuat lagi."""
+    ada = DB.inspections.find_one({"kind": "sales_order", "ref_doc_id": sid, "status": {"$in": ["draft", "assigned", "in_progress"]}}, {"_id": 0})
+    return ada or requests.post(f"{BASE}/inspections", json={"kind": "sales_order", "ref_doc_id": sid}, headers=h, timeout=30).json()
+
+
 def test_real_cut_length_full_flow(admin, ctx):
     r = requests.post(f"{BASE}/sales-orders", json={
         "customer_id": CUST, "shipping_address_id": ADDR, "entity_id": ENT, "qc_request": "full",
         "items": [{"product_id": PROD, "quantity": 10.0, "unit": "yard", "base_quantity": 10.0}]}, headers=admin, timeout=120)
     assert r.status_code == 200, r.text[:300]
-    so = r.json()
+    so = _dikerjakan(admin, r.json())
     sid = so["id"]
     ctx["ids"].append(sid)
     ctx["sid"] = sid
@@ -90,9 +105,7 @@ def test_real_cut_length_full_flow(admin, ctx):
     assert a.status_code == 400 and "meminta QC" in a.text, a.text[:300]
     assert DB.wms_tasks.find_one({"id": tid})["status"] == "staging"
     # SPK with the cut roll
-    s = requests.post(f"{BASE}/inspections", json={"kind": "sales_order", "ref_doc_id": sid}, headers=admin, timeout=30)
-    assert s.status_code == 200, s.text[:300]
-    doc = s.json()
+    doc = _spk_qc(admin, sid)
     assert doc["ref_doc_number"] == number
     assert {ln["roll_id"] for ln in doc["lines"]} == {a["id"] for a in alloc}
     f = _finish(admin, doc, "terima")
@@ -101,7 +114,7 @@ def test_real_cut_length_full_flow(admin, ctx):
     assert sid not in [o["value"] for o in _refdocs(admin)]
     d2 = requests.post(f"{BASE}/outbound/tasks/{tid}/dispatch", headers=admin, timeout=60)
     print("dispatch after QC:", d2.status_code, d2.text[:300])
-    assert "meminta QC" not in d2.text and "belum di-QC" not in d2.text
+    assert "meminta QC" not in d2.text and "belum diperiksa" not in d2.text
     ctx["dispatched"] = d2.status_code == 200
 
 
@@ -116,15 +129,13 @@ def test_reallocation_relists_and_resets(admin, ctx):
     DB.inventory_rolls.update_one({"id": extra["id"]}, {"$set": {"status": "reserved", "reserved_ref": {"type": "sales_order", "id": sid}}})
     print("SO state:", DB.sales_orders.find_one({"id": sid}, {"_id": 0, "status": 1, "qc_request.status": 1}),
           "extra:", extra["id"], DB.inventory_rolls.find_one({"id": extra["id"]}, {"_id": 0, "status": 1, "reserved_ref": 1}))
-    assert sid in [o["value"] for o in _refdocs(admin)]
     a = requests.post(f"{BASE}/wms/tasks/{ctx['tid']}/advance", headers=admin, timeout=60)
-    assert a.status_code == 400 and "belum di-QC" in a.text, a.text[:300]
+    assert a.status_code == 400 and "belum diperiksa" in a.text, a.text[:300]
+    doc = _spk_qc(admin, sid)
     assert DB.sales_orders.find_one({"id": sid})["qc_request"]["status"] == "required"
-    s = requests.post(f"{BASE}/inspections", json={"kind": "sales_order", "ref_doc_id": sid}, headers=admin, timeout=30)
-    assert s.status_code == 200, s.text[:300]
-    assert extra["id"] in {ln["roll_id"] for ln in s.json()["lines"]}
-    assert _finish(admin, s.json(), "terima").status_code == 200
+    assert extra["id"] in {ln["roll_id"] for ln in doc["lines"]}
+    assert _finish(admin, doc, "terima").status_code == 200
     assert sid not in [o["value"] for o in _refdocs(admin)]
     d = requests.post(f"{BASE}/outbound/tasks/{ctx['tid']}/dispatch", headers=admin, timeout=60)
     print("dispatch after re-QC:", d.status_code, d.text[:300])
-    assert "meminta QC" not in d.text and "belum di-QC" not in d.text
+    assert "meminta QC" not in d.text and "belum diperiksa" not in d.text

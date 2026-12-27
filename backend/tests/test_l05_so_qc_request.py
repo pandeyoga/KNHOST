@@ -1,4 +1,5 @@
-"""L05 LN-050-T01 — Request QC dari checkout SO: hanya kebutuhan relevan muncul, dispatch menunggu QC yang diwajibkan."""
+"""L05 LN-050-T01 — Request QC dari checkout SO: hanya kebutuhan relevan muncul, dispatch menunggu QC yang diwajibkan.
+GQ-1: gerbang dan SPK-nya pindah ke `services/qc_pesanan.py`; roll yang ditolak ditahan dan keluar dari pesanan."""
 import asyncio
 import os
 import uuid
@@ -22,15 +23,21 @@ def _h():
 def _guard(so_id):
     import sys
     sys.path.insert(0, "/app/backend")
-    from services import loading_check_service as lc
+    from services import qc_pesanan
 
     async def run():
         try:
-            await lc.qc_request_guard(so_id)
+            await qc_pesanan.pastikan(so_id, [])
             return None
         except Exception as exc:  # noqa: BLE001
             return getattr(exc, "detail", str(exc))
     return _LOOP.run_until_complete(run())
+
+
+def _selaraskan(so_id):
+    """Alokasi diubah langsung di database oleh uji ini; di aplikasi, setiap pintu yang mengubahnya memanggil ini sendiri."""
+    from services import qc_pesanan
+    _LOOP.run_until_complete(qc_pesanan.selaraskan(so_id))
 
 
 @pytest.fixture()
@@ -97,7 +104,7 @@ def test_full_qc_blocks_until_passed_and_covers_new_allocation(so_factory):
     extra = DB.inventory_rolls.find_one({"status": "available", "owner_entity_id": "ent_ksc"}, {"_id": 0})
     DB.inventory_rolls.update_one({"id": extra["id"]}, {"$set": {"status": "reserved", "reserved_ref": {"type": "sales_order", "id": sid}}})
     try:
-        assert "belum di-QC" in (_guard(sid) or "")                     # alokasi berubah → QC lagi
+        assert "belum diperiksa" in (_guard(sid) or "")                     # alokasi berubah → QC lagi
     finally:
         DB.inventory_rolls.replace_one({"id": extra["id"]}, extra)
 
@@ -108,8 +115,11 @@ def test_sampling_and_rejected_blocks(so_factory):
     doc = _spk(h, sid).json()
     assert len(doc["lines"]) == 2                                          # ceil(3 × 34%) = 2
     assert _finish(h, doc, "tolak").status_code == 200
-    assert DB.sales_orders.find_one({"id": sid})["qc_request"]["status"] == "failed"
+    qr = DB.sales_orders.find_one({"id": sid})["qc_request"]
+    assert qr["status"] == "required" and len(qr["tolakan"]) == 2          # yang ditolak keluar; sisanya harus diperiksa
     assert "meminta QC" in (_guard(sid) or "")
+    for ln in doc["lines"]:
+        assert DB.inventory_rolls.find_one({"id": ln["roll_id"]})["status"] == "blocked"
 
 
 def test_cut_length_reservation_and_relisting_after_reallocation(so_factory):
@@ -127,9 +137,10 @@ def test_cut_length_reservation_and_relisting_after_reallocation(so_factory):
         assert not listed()
         extra = DB.inventory_rolls.find_one({"status": "available", "owner_entity_id": "ent_ksc", "id": {"$ne": cut["id"]}}, {"_id": 0})
         DB.inventory_rolls.update_one({"id": extra["id"]}, {"$set": {"status": "reserved", "reserved_ref": {"type": "sales_order", "id": sid}}})
+        _selaraskan(sid)
         try:
             assert listed()                                                   # alokasi berubah → muncul lagi di pemilih
-            assert "belum di-QC" in (_guard(sid) or "")
+            assert "belum diperiksa" in (_guard(sid) or "")
         finally:
             DB.inventory_rolls.replace_one({"id": extra["id"]}, extra)
     finally:

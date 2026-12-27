@@ -310,6 +310,11 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
 - **INV-MUAT-01 — roll yang naik truk hanya yang lolos cek muat kiriman itu.** Izin berangkat tanpa cek berlaku untuk satu kiriman, bukan seluruh
   pesanan. Pintu `loading_check_service.roll_siap`. Satu kendaraan atau sopir hanya di satu kiriman yang berjalan
   (`kendaraan_service.sambil_pegang_armada`). Pemeriksa: `scripts/guardrails/verify_cek_muat.py`; uji `tests_mem/test_GB_P1-B_muat.py`, `…_armada.py`.
+- **INV-QC-PESANAN-01 — barang yang QC-nya diminta sales baru dimuat dan berangkat setelah rollnya lulus, dan hasilnya tidak bisa diundi ulang.**
+  SPK lahir sendiri saat pesanannya dikerjakan gudang, satu per gudang, dan mengikuti roll yang dipegang pesanan. Petugas QC memutus per roll dan
+  mengirim hasilnya sendiri; roll yang tidak lolos ditahan, diganti, dan gantinya diperiksa. Contoh yang tidak lolos membuat semua roll diperiksa.
+  Satu pintu `services/qc_pesanan.py` (baca `keadaan`; tulis `selaraskan`, `putuskan`, `ubah`; gerbang `pastikan`). Pemeriksa:
+  `scripts/guardrails/verify_qc_pesanan.py`. Uji: `tests_mem/test_GQ1_qc_pesanan.py`.
 - **INV-PERM-03 — hak yang ditanyakan layar ada di katalog izin.** Pemeriksa: `scripts/guardrails/verify_izin_layar.py`.
 - **INV-USANG-01 — simpanan yang dibuat dari angka lama tidak menimpa yang baru.** Harga, rekening, dan termin membawa nilai yang dilihat
   (`dilihat`); berbeda dari yang tersimpan = 409 dengan angka terbaru. Pintu `services/simpan_usang.py`, layar `useSimpanUsang`. Pemeriksa:

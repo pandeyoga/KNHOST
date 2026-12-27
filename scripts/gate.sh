@@ -872,6 +872,10 @@ if [ $AUTH_READY -eq 1 ]; then
   # dalam kunci pesanan saat surat jalan terbit.
   run_gate "guard:cek_muat SELF-TEST (bukti-merah dua arah)" "python scripts/guardrails/verify_cek_muat.py --self-test"
   run_gate "guard:cek_muat (INV-MUAT-01, roll yang naik truk diperiksa per kiriman)" "python scripts/guardrails/verify_cek_muat.py"
+  # INV-QC-PESANAN-01 (GQ-1, 27 Des 2026) — QC yang diminta sales: SPK lahir dan mengikuti pesanannya, roll yang tidak lolos ditahan
+  # dan diganti, barangnya menunggu hasil sebelum dimuat.
+  run_gate "guard:qc_pesanan SELF-TEST (bukti-merah dua arah)" "python scripts/guardrails/verify_qc_pesanan.py --self-test"
+  run_gate "guard:qc_pesanan (INV-QC-PESANAN-01, QC permintaan sales satu pintu)" "python scripts/guardrails/verify_qc_pesanan.py"
   # D2 (2026-08-25) — POC PERILAKU untuk Papan PO Custom. Papan ini lahir sesi
   # 2026-08-24 dan hijau di seluruh gate, lalu audit mandiri menemukan 6 cacat yang
   # tak satu pun tertangkap: buktinya hanya penjaga statik/HTTP terhadap data demo

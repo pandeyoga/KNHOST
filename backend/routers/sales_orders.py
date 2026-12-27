@@ -875,16 +875,6 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     if any(it.get("sample_cut_status") == "awaiting_internal" for it in order["items"]):
         from services import sample_sale_service as _smpi   # L06 LN-061-T01 — ownership dulu
         await _smpi.request_internal_supply(order, actor)
-    if _qc_mode != "none":   # L05 — petugas QC entitas ini diberi tahu ada pesanan yang menunggu QC
-        from services.notification_service import create_addressed
-        _qr = order["qc_request"]
-        _qlabel = "QC seluruh roll" if _qc_mode == "full" else "QC sampling %g%%" % _qr["sample_pct"]
-        await create_addressed(
-            permission=("qc", "inspect"), entity_id=entity_id, notif_type="so_qc_requested",
-            ref=f"so_qc:{order_id}", severity="warning", link="inspections",
-            title=f"Pesanan {number} meminta QC sebelum kirim",
-            body=(f"{customer['name']} · {_qlabel} — diminta {actor.get('name', '')}. "
-                  "Buat SPK QC pesanan; pengiriman tertahan sampai lulus."))
     # FASE G-4 — pesanan yang lahir dari Special Order menaut ke sumbernya (dua arah).
     if order.get("source_special_order_id"):
         from services import doc_refs_service as _refs

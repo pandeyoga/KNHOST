@@ -320,6 +320,9 @@ async def advance_task(task_id: str, request: Request, expected_status: Optional
     if task["flow_type"] == "outbound":   # BTP-3 (A2-4) — tahan selama permintaan batal/tutup sisa menunggu
         from services import so_cancel_service
         await so_cancel_service.assert_not_pending(task.get("order_id"))
+        if next_stage == "staging":   # GQ-1 — area muat hanya untuk barang yang sudah lulus QC permintaan sales
+            from services import qc_pesanan
+            await qc_pesanan.pastikan_muat(task.get("order_id") or "", task.get("warehouse_id"), task.get("rencana_id") or "", task_id)
     update_data = {"status": next_stage, "updated_at": now_iso()}
     # Sub-fase 1.8 — outbound mencapai 'dispatched': delegasi ke shipment_service
     # (SSOT-safe: roll committed→in_transit_sales + catat shipment, BUKAN $inc balance).

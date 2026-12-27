@@ -175,6 +175,8 @@ def test_qc_notification_to_qc_user(admin, created_sos):
     assert r.status_code == 200, r.text[:300]
     so = r.json()
     created_sos.append(so["id"])
+    from tests.test_l05_so_qc_retest_t1 import _dikerjakan
+    _dikerjakan(admin, so)      # GQ-1 — petugas QC dikabari saat SPK-nya lahir, yaitu begitu pesanannya dikerjakan gudang
     time.sleep(0.5)
     qc = _login("qc@kainnusantara.id")
     notes = requests.get(f"{BASE}/notifications", headers=qc, timeout=30).json()

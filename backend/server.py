@@ -280,6 +280,8 @@ app.include_router(_so_override.router)
 app.include_router(_order_changes.router)
 from routers import rencana_kirim as _rencana_kirim  # noqa: E402 — G4-A kiriman per pesanan (sisi sales)
 app.include_router(_rencana_kirim.router)
+from routers import qc_pesanan as _qc_pesanan  # noqa: E402 — GQ-1 permintaan QC satu pesanan (sisi sales)
+app.include_router(_qc_pesanan.router)
 from routers import gl_mappings as _gl_mappings  # noqa: E402 — GL-01 pemetaan akun terpusat
 app.include_router(_gl_mappings.router)
 from routers import kontrol as _kontrol  # noqa: E402 — KF-T6 aturan kontrol "harus dua orang" per PT

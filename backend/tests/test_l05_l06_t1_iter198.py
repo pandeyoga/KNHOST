@@ -48,13 +48,14 @@ def test_qc_request_notifies_qc_user_via_api(admin, created):
     r = _so(admin, created, qc_request="full",
             items=[{"product_id": PROD, "quantity": 3.0, "unit": "yard", "base_quantity": 3.0}])
     assert r.status_code == 200, r.text[:300]
-    so = r.json()
+    from tests.test_l05_so_qc_retest_t1 import _dikerjakan
+    so = _dikerjakan(admin, r.json())
     qc = _login("qc@kainnusantara.id")
     notes = requests.get(f"{BASE}/notifications", headers=qc, timeout=30).json()
     mine = [n for n in notes if n.get("type") == "so_qc_requested" and so["number"] in n.get("title", "")]
     assert len(mine) == 1, [n.get("title") for n in notes[:5]]
     assert mine[0]["link"] == "inspections"
-    recips = {n["recipient_user"] for n in DB.notifications.find({"type": "so_qc_requested", "ref": {"$regex": f"^so_qc:{so['id']}#"}})}
+    recips = {n["recipient_user"] for n in DB.notifications.find({"type": "so_qc_requested", "ref": {"$regex": f"^so_qc:{so['id']}:"}})}
     qc_uid = DB.users.find_one({"email": "qc@kainnusantara.id"})["id"]
     assert qc_uid in recips
     # sales (no qc.inspect) must NOT see it

@@ -413,51 +413,6 @@ async def _tanpa_label(rolls: List[Dict[str, Any]]) -> List[str]:
     return [r.get("roll_no", "") for r in rolls if r.get("rfid_tag_id") not in active]
 
 
-async def so_alloc_rolls(order_id: str) -> List[Dict[str, Any]]:
-    """Roll alokasi TERBARU sebuah SO: roll utuh (`reserved_ref`) + roll potong (`length_reservations`)."""
-    # Cek UI UAT v3 (S6) — termasuk roll yang SUDAH diambil/dikemas (belum terkirim): dulu hanya 'reserved', sehingga
-    # SPK QC pesanan tidak bisa dibuat setelah gudang mengambil barang, padahal kirim menunggu QC (buntu).
-    return await db.inventory_rolls.find(
-        {"$or": [{"reserved_ref.id": order_id, "status": {"$in": EXPECTED_STATUSES}},
-                 {"length_reservations": {"$elemMatch": {"ref.id": order_id, "status": {"$in": ["reserved", "committed"]}}}}]},
-        {"_id": 0}).to_list(2000)
-
-
-async def qc_uncovered(order_id: str) -> List[str]:
-    """Roll alokasi terbaru yang belum tercakup SPK QC pesanan yang lulus (mode seluruh)."""
-    docs = await db.inspections.find({"kind": "sales_order", "ref_doc_id": order_id, "status": {"$in": ["done", "closed"]}},
-                                     {"_id": 0, "decision": 1, "lines.roll_id": 1}).sort("finished_at", 1).to_list(50)
-    latest: Dict[str, bool] = {}   # keputusan TERAKHIR per roll — QC ulang yang ditolak membatalkan lulus lama
-    for d in docs:
-        for ln in d.get("lines") or []:
-            latest[ln.get("roll_id")] = d.get("decision") in ("terima", "turun_grade")
-    return [r["id"] for r in await so_alloc_rolls(order_id) if not latest.get(r["id"])]
-
-
-async def qc_request_guard(order_id: str) -> None:
-    """L05 LN-050-T01 — SO yang minta QC di checkout tidak boleh berangkat sebelum SPK QC pesanan selesai & lulus,
-    dan (mode seluruh) semua roll alokasi terbaru sudah diperiksa."""
-    so = await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "qc_request": 1, "number": 1})
-    qr = (so or {}).get("qc_request") or {}
-    if qr.get("mode") not in ("full", "sampling"):
-        return
-    docs = await db.inspections.find({"kind": "sales_order", "ref_doc_id": order_id, "status": {"$in": ["done", "closed"]}},
-                                     {"_id": 0, "decision": 1, "lines.roll_id": 1, "finished_at": 1}
-                                     ).sort("finished_at", -1).to_list(50)
-    passed = [d for d in docs if d.get("decision") in ("terima", "turun_grade")]
-    # Keputusan TERAKHIR yang menentukan: QC ulang yang ditolak membatalkan kelulusan sebelumnya.
-    if not passed or qr.get("status") == "failed" or (docs and docs[0].get("decision") not in ("terima", "turun_grade")):
-        raise HTTPException(status_code=400, detail=(
-            f"Pesanan {so.get('number', '')} meminta QC ({'seluruh roll' if qr['mode'] == 'full' else 'sampling'}) — "
-            "kirim menunggu SPK QC pesanan selesai & diterima."))
-    if qr["mode"] == "full":
-        missing = await qc_uncovered(order_id)
-        if missing:
-            await db.sales_orders.update_one({"id": order_id}, {"$set": {"qc_request.status": "required"}})
-            raise HTTPException(status_code=400, detail=(
-                f"{len(missing)} roll alokasi terbaru belum di-QC (alokasi berubah sesudah QC) — buat SPK QC pesanan lagi."))
-
-
 async def dispatch_guard(order_id: Optional[str], warehouse_id: Optional[str] = None, rencana_id: str = "", task_id: str = "") -> None:
     """Semua syarat berangkat, untuk satu kiriman (`rencana_id`), satu tugas (`task_id`), atau seluruh yang siap di gudang ini.
     Penerbitnya mengulang `pastikan_muat` di dalam kunci pesanan (`cek_muat=True`)."""
@@ -474,7 +429,6 @@ async def dispatch_guard(order_id: Optional[str], warehouse_id: Optional[str] = 
     # BTP-3 (A2-4) — pesanan yang sedang diajukan batal/tutup sisa tidak boleh berangkat sebelum diputus.
     from services import so_cancel_service
     await so_cancel_service.assert_not_pending(order_id)
-    await qc_request_guard(order_id)
     from services.cutting_service import pending_handoffs   # L06 LN-061 — potong → Admin Cutting → kirim
     waiting = await pending_handoffs(order_id, rencana_id, task_id)
     if waiting:
@@ -487,10 +441,11 @@ async def dispatch_guard(order_id: Optional[str], warehouse_id: Optional[str] = 
 async def pastikan_muat(order_id: str, warehouse_id: Optional[str] = None, rencana_id: str = "", task_id: str = "") -> None:
     """Blokir bila ada roll ditahan, cek muat masih terbuka / tidak cocok / tidak mencakup rollnya (RF-06), atau wajib tapi tidak ada
     (RF-04). Hanya roll yang memang berangkat sekarang yang dinilai; tiap kiriman memakai hasilnya sendiri."""
-    from services import roll_ditolak_pesanan   # G3-C — roll yang sudah disiapkan lalu ditolak MD Quality/QC
+    from services import qc_pesanan, roll_ditolak_pesanan   # G3-C — roll yang sudah disiapkan lalu ditolak MD Quality/QC
     so = await _pesanan(order_id)
     rolls = await roll_siap(order_id, warehouse_id, rencana_id, task_id, so)
     await roll_ditolak_pesanan.periksa_kirim(order_id, warehouse_id, [r["id"] for r in rolls if r["pasti"]])
+    await qc_pesanan.pastikan(order_id, rolls, warehouse_id)   # GQ-1 — QC yang diminta sales, dinilai per roll yang berangkat
     per: Dict[str, List[Dict[str, Any]]] = {}
     for r in rolls:
         per.setdefault(r["rencana_id"], []).append(r)
@@ -604,6 +559,7 @@ async def _gate_validates_out(warehouse_id: Optional[str]) -> bool:
 
 
 async def status_for_order(order_id: str, warehouse_id: Optional[str] = None, rencana_id: str = "") -> Dict[str, Any]:
+    from services import qc_pesanan
     so = await _pesanan(order_id)
     rid = _kiriman(so, rencana_id)
     open_sess = await db.rfid_verify_sessions.find_one(_open_q(order_id, warehouse_id, rid), {"_id": 0}, sort=[("created_at", -1)])
@@ -633,6 +589,7 @@ async def status_for_order(order_id: str, warehouse_id: Optional[str] = None, re
             # P1-B — roll yang naik truk sekarang, dan yang belum tercakup hasil atau izin terakhir
             "rolls": [{"id": r["id"], "roll_no": r.get("roll_no", ""), "task_id": r["task_id"]} for r in rolls], "roll_susulan": roll_susulan(last, rolls),
             "ditolak": await _ditolak(rolls),
+            "qc_sebab": await qc_pesanan.penghalang(order_id, rolls, warehouse_id) if rolls else "",   # GQ-1 — kalimat yang sama dengan penolakan server
             # PREP-D2 — gedung bergate: cek muat handheld opsional (cadangan), gate OUT memvalidasi per trip.
             # FIX-3b (RFID-12) — hanya bila reader OUT sehat; selain itu alasan ditampilkan.
             **await _gate_view(warehouse_id)}

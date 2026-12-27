@@ -214,13 +214,14 @@ def _bertingkat(datar: Dict[str, Any]) -> Dict[str, Any]:
 
 
 async def pasang(roll_id: str, pemilik: str, reason: str, actor: Dict[str, Any], spk: str = "",
-                 syarat: Optional[Callable[[Dict[str, Any]], None]] = None) -> Dict[str, Any]:
+                 syarat: Optional[Callable[[Dict[str, Any]], None]] = None, pesanan: str = "") -> Dict[str, Any]:
     """Pasang (atau perbarui) tahanan satu pemilik; tahanan pemilik lain tidak disentuh. `syarat(roll)` melempar `ValueError` bila
-    roll yang terbaru tidak boleh ditahan. Tahanan MD Quality lahir bersama hasilnya (`tulis_mutu`)."""
+    roll yang terbaru tidak boleh ditahan. Tahanan MD Quality lahir bersama hasilnya (`tulis_mutu`). `pesanan` = tidak lolos QC yang
+    diminta pesanan itu: rollnya diganti sendiri di sana walau sudah disiapkan (`roll_ditolak_pesanan`)."""
     def rancang(roll: Dict[str, Any]) -> Dict[str, Any]:
         if syarat:
             syarat(roll)
-        isi = {"reason": reason, "by": actor.get("name", ""), "by_id": actor.get("id", ""), "at": now_iso(), **({"spk": spk} if spk else {})}
+        isi = {"reason": reason, "by": actor.get("name", ""), "by_id": actor.get("id", ""), "at": now_iso(), **({"spk": spk} if spk else {}), **({"pesanan": pesanan} if pesanan else {})}
         return {"ada": {**aktif(roll), pemilik: isi}, "catatan": reason, "aksi": ("hold", "hold"), "sebab": f"ditahan: {reason}"}
     return await _tulis(roll_id, rancang, actor)
 

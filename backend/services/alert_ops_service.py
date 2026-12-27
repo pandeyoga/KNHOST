@@ -333,7 +333,9 @@ async def job_backorder_ready() -> Dict[str, Any]:
     from services import hak_roll, pembagian
     from services.backorder_service import isi_yang_tertunda
     from services.roll_ditolak_pesanan import susulkan
+    from services import qc_pesanan
     await susulkan()   # G3-C — roll ditahan yang masih dipegang pesanan (pesanannya terkunci atau servernya mati saat ditolak)
+    await qc_pesanan.susulkan()   # GQ-1 — hasil QC pesanan yang akibatnya belum tuntas, dan SPK yang tertinggal dari pesanannya
     tertunda = await isi_yang_tertunda()   # G1-D
     await _segarkan_ikatan()
     terlewat = {(pt, pid) for _, pid, pt in (await hak_roll.hitung(None)).pemilik()}

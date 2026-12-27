@@ -862,30 +862,12 @@ async def create(payload: Dict[str, Any], actor: Dict[str, Any],
                 raise InspectionError("Sebagian roll pengganti tidak ditemukan / di luar badan usaha ini.")
             lines = await _lines_from_rolls(rolls)
         line_code = line_code or str(ret.get("line_code") or "")
-    elif kind == KIND_SALES_ORDER:
-        so = await db.sales_orders.find_one({"id": ref_id}, {"_id": 0, "id": 1, "number": 1, "entity_id": 1,
-                                                          "customer_id": 1, "customer_name": 1, "qc_request": 1})
-        if not so:
-            raise InspectionError("Pesanan (SO) tidak ditemukan.")
-        qr = so.get("qc_request") or {}
-        if qr.get("mode") not in ("full", "sampling"):
-            raise InspectionError("Pesanan ini tidak meminta QC saat checkout — tidak ada kebutuhan QC.")
-        dup = await db[COLL].find_one({"kind": KIND_SALES_ORDER, "ref_doc_id": so["id"],
-                                       "status": {"$nin": [STATUS_DONE, STATUS_CLOSED, "cancelled"]}}, {"_id": 0, "number": 1})
-        if dup:
-            raise InspectionError(f"SPK QC pesanan {dup.get('number')} masih berjalan — selesaikan dulu.")
-        from services.loading_check_service import so_alloc_rolls
-        rolls = await so_alloc_rolls(so["id"])
-        if not rolls:
-            raise InspectionError("Belum ada roll teralokasi untuk pesanan ini — alokasikan dulu.")
-        if qr["mode"] == "sampling":
-            import math
-            import random
-            n = max(1, math.ceil(len(rolls) * float(qr.get("sample_pct") or 10) / 100))
-            rolls = random.sample(rolls, min(n, len(rolls)))
-        ref_type, ref_number = "sales_order", so.get("number", "")
-        customer = (so.get("customer_id", ""), so.get("customer_name", ""))
-        lines = await _lines_from_rolls(rolls)
+    elif kind == KIND_SALES_ORDER:   # GQ-1 — SPK-nya lahir dan mengikuti pesanan lewat satu pintu
+        from services import qc_pesanan
+        so = await db.sales_orders.find_one({"id": ref_id}, {"_id": 0, "entity_id": 1})
+        if not so or (so.get("entity_id") or "") != entity_id:
+            raise InspectionError("Pesanan (SO) tidak ditemukan di badan usaha ini.")
+        return await qc_pesanan.buat(ref_id, payload, actor)
     elif kind == KIND_RETURN_SUPPLIER:
         if not ref_id:
             raise InspectionError("Sebutkan nomor retur pembelian yang mau diperiksa.")
@@ -1513,6 +1495,9 @@ async def finish(ins_id: str, decision: str, remark: str,
     """Tutup inspeksi dengan KEPUTUSAN. `tolak` wajib ber-alasan (tersimpan di dokumen).
     F-14 — SPK penerimaan PO: keputusan ini sekaligus memutus karantina (`_release_quarantine`)."""
     doc = await _load(ins_id)
+    if doc.get("kind") == KIND_SALES_ORDER:   # GQ-1 — putusan per roll, tahanan, ganti roll, dan SPK gantinya: satu pintu
+        from services import qc_pesanan
+        return await qc_pesanan.putuskan(ins_id, decision, remark, actor)
     from services import return_qc2_bandung as _rqb   # RQC-T7 — SPK retur qc2: tutup tanpa mengubah status retur
     qc2_ret = await _rqb.spk_return(doc)
     if qc2_ret and _rqb.nothing_to_qc(qc2_ret, doc.get("lines") or []):   # tak ada roll tersisa → "tidak diperlukan"
@@ -1625,11 +1610,6 @@ async def finish(ins_id: str, decision: str, remark: str,
     # FASE I.F — `sales_returns.inspect_done_at` DITURUNKAN dari sini, tidak pernah
     # diketik: dua tanggal "inspeksi selesai" yang bisa berbeda adalah kelas bug
     # yang paling sering menipu di repo ini.
-    if doc.get("kind") == KIND_SALES_ORDER and doc.get("ref_doc_id"):   # L05 LN-050-T01
-        await db.sales_orders.update_one({"id": doc["ref_doc_id"], "qc_request.mode": {"$in": ["full", "sampling"]}}, {"$set": {
-            "qc_request.status": "passed" if dec in ("terima", "turun_grade") else "failed",
-            "qc_request.inspection_id": doc["id"], "qc_request.inspection_number": doc.get("number", ""),
-            "qc_request.decided_at": now_iso()}})
     # L05 LN-050-T02 — SPK PENGGANTI tidak boleh menandai barang retur sudah diinspeksi.
     if doc.get("ref_doc_type") == "sales_return" and doc.get("ref_doc_id") and doc.get("kind") == KIND_RETURN_CUSTOMER:
         from services import return_service as _ret
@@ -1853,30 +1833,12 @@ async def _close_qc_4point(doc: Dict[str, Any], dec: str, actor: Dict[str, Any])
     (`roll_ditolak_pesanan`, G3-C putaran 5); sudah berangkat → sales dan MD Quality dikabari; status lain → ditandai gagal
     untuk diputus manual. Roll lulus tidak disentuh (grade 4-point sudah ditulis saat baris diperiksa)."""
     from services import roll_ditolak_pesanan as rdt
-    from services import roll_hold_service as rh
-    from services.roll_service import RELEASABLE_HELD_STATUSES
     lulus = 0
-
-    def bisa(roll: Dict[str, Any]) -> None:
-        if roll.get("status") not in (*rh.HOLDABLE_STATUSES, rh.HOLD_STATUS, *RELEASABLE_HELD_STATUSES):
-            raise ValueError(roll.get("status") or "-")
     for ln in doc.get("lines") or []:
         failed = dec == "tolak" or str(ln.get("decision") or "") == "tolak"
         result = "lulus"
         if failed and ln.get("roll_id"):
-            note = ln.get("qc_remark") or ln.get("remark") or ""
-            reason = f"{QC4_HOLD_PREFIX} — SPK {doc.get('number', '')}" + (f": {note}" if note else "")
-            try:
-                roll = await rh.pasang(ln["roll_id"], rh.QC, reason, actor, doc.get("number", ""), bisa)
-                result = "ditahan saat lepas karantina" if roll.get("status") == "quarantine" else "ditahan"
-            except ValueError as exc:
-                await db.inventory_rolls.update_one({"id": ln["roll_id"]}, {"$set": {"qc_failed": {
-                    "reason": reason, "spk": doc.get("number", ""), "at": now_iso()}}})
-                if str(exc) in rdt.BERANGKAT:
-                    await rdt.kabari_berangkat(await db.inventory_rolls.find_one({"id": ln["roll_id"]}, {"_id": 0}) or {}, rdt.SEBAB[rh.QC], note)
-                    result = "gagal — roll sudah dikirim, sales dan MD Quality dikabari"
-                else:
-                    result = f"gagal — roll berstatus {exc}, putuskan manual"
+            result = await rdt.tahan_gagal_qc(ln["roll_id"], ln.get("qc_remark") or ln.get("remark") or "", actor, doc.get("number", ""))
         lulus += result == "lulus"
         await _set_baris(doc["id"], "close_lines", ln["id"], {"hold": failed, "qc4_result": result})
     await _save(doc, "qc4_closed", f"QC 4-point ditutup: {lulus} lulus, {len(doc.get('lines') or []) - lulus} gagal", actor)
@@ -1885,7 +1847,7 @@ async def _close_qc_4point(doc: Dict[str, Any], dec: str, actor: Dict[str, Any])
 async def reopen(ins_id: str, reason: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     doc = await _load(ins_id)
     _assert_status(doc, (STATUS_DONE,), "dibuka kembali")
-    if doc.get("kind") in (KIND_RANDOM_CHECK, KIND_QC_4POINT):
+    if doc.get("kind") in (KIND_RANDOM_CHECK, KIND_QC_4POINT, KIND_SALES_ORDER):
         raise InspectionError("SPK QC yang sudah ditutup tidak bisa dibuka — buat SPK QC baru.")
     if doc.get("quarantine_result"):   # F-14 — stok sudah dilepas/diretur oleh keputusan SPK ini
         raise InspectionError(

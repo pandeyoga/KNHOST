@@ -44,6 +44,7 @@ TANDA = {rh.MD: "Ditolak MD Quality", rh.QC: "Gagal QC 4 poin", rh.ACAK: "Gagal 
          rh.TRANSFER: "Ditahan aturan gudang"}
 SEBAB = {rh.MD: "ditolak MD Quality", rh.QC: "gagal QC 4 poin", rh.ACAK: "gagal periksa acak", rh.GUDANG: "ditahan gudang",
          rh.TRANSFER: "ditahan aturan gudang tujuan"}
+QC_PESANAN = ("Tidak lolos QC pesanan", "tidak lolos QC pesanan")      # GQ-1 — tahanan QC yang lahir dari SPK QC pesanan
 KOLOM = {**rh.KOLOM_BACA, "roll_no": 1, "izin_kirim": 1, "reserved_ref": 1}
 #: Sedang mengurus roll yang ditolak: kunci pesanan yang lepas di dalamnya tidak memulai putaran baru.
 _mengurus: ContextVar[bool] = ContextVar("mengurus_roll_ditolak", default=False)
@@ -64,7 +65,12 @@ def tanda(roll: Dict[str, Any], order_id: str = "") -> Optional[Dict[str, Any]]:
     p = next(iter(ada), rh.GUDANG)
     oid = order_id or (roll.get("reserved_ref") or {}).get("id") or ""
     izin = izin_sah(roll, oid)
-    return {"label": TANDA[p], "alasan": _alasan(ada.get(p) or {}), "izin": {k: izin.get(k) or "" for k in ("by", "at", "reason")} if izin else None}
+    return {"label": _kata(p, ada.get(p))[0], "alasan": _alasan(ada.get(p) or {}), "izin": {k: izin.get(k) or "" for k in ("by", "at", "reason")} if izin else None}
+
+
+def _kata(pemilik: str, tahanan: Optional[Dict[str, Any]]) -> Tuple[str, str]:
+    """(tanda di layar, sebab di kalimat kabar) satu tahanan."""
+    return QC_PESANAN if (tahanan or {}).get("pesanan") else (TANDA[pemilik], SEBAB[pemilik])
 
 
 def _alasan(tahanan: Dict[str, Any]) -> str:
@@ -123,6 +129,28 @@ async def tangani(roll_id: str, actor: Optional[Dict[str, Any]] = None, *, tungg
         await _urus(oid, roll_id, actor, TUNGGU if tunggu is None else tunggu)
 
 
+async def tahan_gagal_qc(roll_id: str, note: str, actor: Dict[str, Any], spk: str, pesanan: str = "") -> str:
+    """Satu roll tidak lolos QC (SPK QC 4 poin, atau SPK QC `pesanan`): tersedia, disisihkan, atau dipegang pesanan → ditahan dan
+    pemakainya diurus; masih karantina → ditahan saat karantinanya dilepas; sudah berangkat → sales dan MD Quality dikabari; status
+    lain → ditandai gagal untuk diputus orang. → kalimat hasilnya untuk baris SPK. Aman diulang."""
+    from services.roll_service import RELEASABLE_HELD_STATUSES
+
+    def bisa(roll: Dict[str, Any]) -> None:
+        if roll.get("status") not in (*rh.HOLDABLE_STATUSES, rh.HOLD_STATUS, *RELEASABLE_HELD_STATUSES):
+            raise ValueError(roll.get("status") or "-")
+    awal = f"{QC_PESANAN[0]} ({spk})" if pesanan else f"{rh.QC4_HOLD_PREFIX} — SPK {spk}"
+    reason = awal + (f": {note}" if note else "")
+    try:
+        roll = await rh.pasang(roll_id, rh.QC, reason, actor, spk, bisa, pesanan)
+        return "ditahan saat lepas karantina" if roll.get("status") == "quarantine" else "ditahan"
+    except ValueError as exc:
+        await db.inventory_rolls.update_one({"id": roll_id}, {"$set": {"qc_failed": {"reason": reason, "spk": spk, "at": now_iso()}}})
+        if str(exc) not in BERANGKAT:
+            return f"gagal — roll berstatus {exc}, putuskan manual"
+        await kabari_berangkat(await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0}) or {}, QC_PESANAN[1] if pesanan else SEBAB[rh.QC], note)
+        return "gagal — roll sudah dikirim, sales dan MD Quality dikabari"
+
+
 async def _urus(order_id: str, roll_id: str, actor: Dict[str, Any], tunggu: float) -> None:
     from services.atomic_claim import sedang_dikunci
     penanda = _mengurus.set(True)
@@ -170,13 +198,17 @@ async def _satu_kali(order_id: str, roll_id: str, actor: Dict[str, Any], ganti: 
         return None
     rencana = _rencana(order, roll, bagian)
     tugas = await _tugas(order_id, roll, rencana, ganti)
+    if tugas is None and not ganti and any(v.get("pesanan") == order_id for v in rh.aktif(roll).values()):
+        ganti = True      # GQ-1 — tidak lolos QC pesanan ini sendiri: gantinya tidak menunggu gudang menekan Ganti roll
+        tugas = await _tugas(order_id, roll, rencana, ganti)
     if tugas is None:
         await _kabari_disiapkan(order, roll)
         return None
     t = tanda(roll, order_id)
+    p = next(iter(rh.aktif(roll)), rh.GUDANG)
     entri = {"id": new_id("rdt"), "roll_id": roll_id, "roll_no": roll.get("roll_no") or roll_id, "product_id": roll.get("product_id"),
              "warehouse_id": roll.get("warehouse_id"), "qty": round(sum(b["qty"] for b in bagian), 2), "unit": roll.get("unit") or "",
-             "lot": roll.get("lot") or "", "tanda": t["label"], "sebab": SEBAB[next(iter(rh.aktif(roll)), rh.GUDANG)], "alasan": t["alasan"],
+             "lot": roll.get("lot") or "", "tanda": t["label"], "sebab": _kata(p, rh.aktif(roll).get(p))[1], "alasan": t["alasan"],
              "diambil": bool(ganti), "pada": now_iso(), "oleh": actor.get("name") or "", "kabar": False}
     pelaku = {k: actor.get(k) for k in ("id", "name", "role") if actor.get(k)}
     terkunci = await saga.claim_tunggu("sales_orders", order_id, AKSI, precondition={"status": order["status"]}, actor=actor.get("name") or "",
@@ -553,7 +585,7 @@ def _bahan(roll: Dict[str, Any]) -> Tuple[str, str, str]:
     """(nomor roll, sebab, alasan) untuk kalimat kabar."""
     ada = rh.aktif(roll)
     p = next(iter(ada), rh.GUDANG)
-    return roll.get("roll_no") or roll["id"], SEBAB[p], _alasan(ada.get(p) or {})
+    return roll.get("roll_no") or roll["id"], _kata(p, ada.get(p))[1], _alasan(ada.get(p) or {})
 
 
 async def _kabari_diganti(order: Dict[str, Any], e: Dict[str, Any]) -> None:
