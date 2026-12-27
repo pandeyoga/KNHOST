@@ -1,0 +1,1495 @@
+{
+ "kelompok": [
+  {
+   "nama": "Piutang pelanggan (yang belum dibayar)",
+   "anggota": [
+    "B0057",
+    "B0058",
+    "B0061",
+    "B0165",
+    "B0180",
+    "B0198",
+    "B0199",
+    "B0208",
+    "B0228",
+    "B0708",
+    "L-P01-1",
+    "L-P12-2",
+    "J001"
+   ],
+   "rumus_berbeda": [
+    "Daftar pelanggan ikut menghitung pesanan yang belum dikirim dan membuang pesanan tunai; kartu pelanggan sebaliknya",
+    "Kabar pagi menjumlah semua PT, layarnya satu PT",
+    "Form pembayaran memakai seluruh sisa pesanan, Penagihan memakai yang sudah dikirim"
+   ],
+   "sumber_usulan": "ar_aging_service (umur piutang per surat jalan, per PT)",
+   "temuan": [
+    "P01:laporan.lihat|B0228~B0165|angka_beda",
+    "P12:selisih_bayar.hitung|B0698~B0057|angka_beda",
+    "P12:selisih_bayar.hitung|A0797~A0049|angka_beda:semua_pt",
+    "P12:penagihan.ingatkan|J001~B0057|angka_beda"
+   ]
+  },
+  {
+   "nama": "Tagihan yang perlu ditagih",
+   "anggota": [
+    "B0166",
+    "B0173",
+    "B0174",
+    "B1091",
+    "L-P01-2",
+    "L-P01-3",
+    "L-P12-1"
+   ],
+   "rumus_berbeda": [
+    "Jarak hari 60 (Penagihan), 30 (Meja Admin Sales), 3 (Kredit & Plafon)",
+    "Komputer menghitung yang telat dan yang dekat jatuh tempo, HP hanya yang telat",
+    "Pesanan bersama ikut di komputer, tidak di HP"
+   ],
+   "sumber_usulan": "ar_aging_service dengan satu jarak hari dari pengaturan",
+   "temuan": [
+    "P01:penagihan.catat|komputer~hp|angka_beda",
+    "P01:penagihan.ingatkan|B0173~B0166|angka_beda",
+    "P01:penagihan.ingatkan|A0183~A0180|tidak_saling_tahu"
+   ]
+  },
+  {
+   "nama": "Sisa batas kredit dan status kredit",
+   "anggota": [
+    "B0164",
+    "B0181",
+    "B0228",
+    "B0058",
+    "L-P12-3",
+    "L-P02-2"
+   ],
+   "rumus_berbeda": [
+    "Giro belum cair dan titipan hanya dihitung di gerbang kredit",
+    "Keranjang HP memakai nilai sebelum PPN, checkout sesudah PPN"
+   ],
+   "sumber_usulan": "credit_gate (gerbang kredit)",
+   "temuan": [
+    "P01:batas_kredit.putuskan|B0228~B0181|angka_beda",
+    "P02:pesanan.buat|keranjang_hp~checkout|angka_beda"
+   ]
+  },
+  {
+   "nama": "Uang pelanggan yang ada di kita (uang muka, titipan, saldo kredit)",
+   "anggota": [
+    "B0056",
+    "B0060",
+    "B0169",
+    "B1003",
+    "B1006",
+    "L-P01-4",
+    "L-P11-3",
+    "L-P11-4",
+    "L-P11-5",
+    "L-P14-8"
+   ],
+   "rumus_berbeda": [
+    "Dua saldo berbeda untuk kelebihan uang, tergantung pintu masuknya",
+    "Dijumlah ulang di tiga layar",
+    "Namanya Deposit, Titipan, dan Saldo"
+   ],
+   "sumber_usulan": "Satu ringkasan server: uang muka pesanan + titipan + saldo kredit, per PT",
+   "temuan": [
+    "P01:saldo_titipan.lihat|customer-credit~kartu|nama_beda",
+    "P12:saldo_titipan.terima|A0361~A0049|nama_beda"
+   ]
+  },
+  {
+   "nama": "Penjualan: Pesanan dan Terkirim",
+   "anggota": [
+    "B0189",
+    "B0190",
+    "B0191",
+    "B0208",
+    "B0218",
+    "B0235",
+    "B0237",
+    "B0238",
+    "B0239",
+    "B0240",
+    "B0255",
+    "B0390",
+    "B0393",
+    "B0458",
+    "B0459",
+    "B0460",
+    "B0463",
+    "B0819",
+    "B0820",
+    "B0822",
+    "B0823",
+    "B0924",
+    "L-P02-4"
+   ],
+   "rumus_berbeda": [
+    "Tab Semua di layar Pesanan ikut menjumlah pesanan batal",
+    "Target dibandingkan dengan tiga angka penjualan",
+    "Pesanan hari ini di Laporan ikut menghitung yang batal dan sample",
+    "Retur di dua unduhan selalu nol"
+   ],
+   "sumber_usulan": "penjualan (satu definisi Pesanan dan Terkirim)",
+   "temuan": [
+    "P02:pesanan.periksa|B0921~B0238|angka_beda",
+    "P16:target.ubah|A0541~B0393|angka_beda",
+    "P16:target.ubah|B0393~B0458|angka_beda:persen",
+    "P19:laporan.periksa|beranda~hp~laporan|nama_beda:hari_ini",
+    "P05:kepemilikan_desain.putuskan|B0255~export_design_sales|angka_beda",
+    "P11:retur_jual.setujui|B0942~unduhan|angka_beda:unduhan"
+   ]
+  },
+  {
+   "nama": "Pesanan yang menunggu barang (Pending)",
+   "anggota": [
+    "B0712",
+    "B0924",
+    "B0933",
+    "B0998"
+   ],
+   "rumus_berbeda": [
+    "Seluruhnya menunggu, sebagian menunggu, atau punya kekurangan tercatat",
+    "Kelompok Menunggu bayar selalu 0"
+   ],
+   "sumber_usulan": "keep_pending (kekurangan tercatat)",
+   "temuan": [
+    "P02:pesanan.periksa|B0712~B0926|angka_beda",
+    "P02:pesanan.periksa|B0924~B0712~B0933|angka_beda"
+   ]
+  },
+  {
+   "nama": "Kekurangan pesanan yang harus dibeli",
+   "anggota": [
+    "B0342",
+    "B0930",
+    "B0990",
+    "B1117",
+    "B1118",
+    "L-P04-5"
+   ],
+   "rumus_berbeda": [
+    "Kekurangan dihitung dalam satuan stok tetapi ditulis dengan satuan jual",
+    "Pesanan khusus membeli menurut jumlahnya sendiri, syarat Siap menurut pesanan penjualan"
+   ],
+   "sumber_usulan": "fulfillment_plan_service (kekurangan per barang, satuan stok)",
+   "temuan": [
+    "P02:permintaan_beli.buat|A1094~A1333|angka_beda",
+    "P04:pesanan_khusus.ubah|ubah pesanan~pengadaan pesanan khusus|tidak_saling_tahu:jumlah",
+    "P02:permintaan_beli.buat|A1094~A1333|aturan_beda"
+   ]
+  },
+  {
+   "nama": "Stok tersedia dan siap dijanjikan",
+   "anggota": [
+    "B0241",
+    "B0534",
+    "B0537",
+    "B0540",
+    "B0553",
+    "B0556",
+    "B0557",
+    "B0560",
+    "B0600",
+    "B0660",
+    "B0729",
+    "B0755",
+    "B0766",
+    "B0824",
+    "B0932",
+    "B0934",
+    "B0995",
+    "B0996",
+    "B1000",
+    "B1001",
+    "B1095",
+    "B1101",
+    "B0614",
+    "B0615",
+    "B0630",
+    "L-P02-5",
+    "L-P08-1",
+    "L-P08-2",
+    "L-P08-4",
+    "L-P08-6"
+   ],
+   "rumus_berbeda": [
+    "Lokasi Rak tidak mengurangi janji pesanan dan cadangan makloon",
+    "Tersedia masih memuat roll yang disisihkan untuk pelanggan",
+    "Disaring per PT atau gudang, pesanan yang menunggu tidak dikurangkan",
+    "Tanya KN memakai sisa panjang roll siap jual",
+    "Rantai artikel makloon tidak dikurangi yang dijanjikan"
+   ],
+   "sumber_usulan": "stock_figures",
+   "temuan": [
+    "P02:stok.periksa|B0996~B0995|angka_beda",
+    "P08:stok.periksa|akan_datang~pindah_gudang|angka_beda",
+    "P08:stok.periksa|tersedia~pilih_roll|angka_beda",
+    "P08:stok.periksa|pohon_rak~saldo|angka_beda",
+    "P08:lot.ubah|sisa_tersedia~saldo|angka_beda",
+    "P19:laporan.periksa|tanya_kn~stok|angka_beda:tersedia",
+    "B:angka|rantai_makloon~perkiraan_hasil|angka_beda"
+   ]
+  },
+  {
+   "nama": "Stok menipis",
+   "anggota": [
+    "B0390",
+    "B0542",
+    "B0780",
+    "B0822",
+    "lonceng_stok_menipis"
+   ],
+   "rumus_berbeda": [
+    "Semua PT atau per PT",
+    "barang yang belum pernah punya stok ikut atau tidak",
+    "batas umum atau titik pesan"
+   ],
+   "sumber_usulan": "stock_figures + batas per barang per PT",
+   "temuan": [
+    "P19:laporan.periksa|lonceng~beranda~saran_beli~tanya_kn|angka_beda:menipis"
+   ]
+  },
+  {
+   "nama": "Stok tidak bergerak",
+   "anggota": [
+    "B0821",
+    "tanya_kn_slow_stock"
+   ],
+   "rumus_berbeda": [
+    "Tanya KN memakai umur roll, Laporan memakai mutasi terakhir"
+   ],
+   "sumber_usulan": "B0821 (tanpa mutasi selama N hari)",
+   "temuan": [
+    "P19:laporan.periksa|tanya_kn~laporan|angka_beda:diam"
+   ]
+  },
+  {
+   "nama": "Belum ditaruh di rak",
+   "anggota": [
+    "B0547",
+    "B1098"
+   ],
+   "rumus_berbeda": [
+    "Papan Manajer memasukkan roll yang raknya sudah dihapus"
+   ],
+   "sumber_usulan": "B0547",
+   "temuan": [
+    "P08:penempatan_rak.tetapkan|papan_manajer~lokasi_rak|angka_beda"
+   ]
+  },
+  {
+   "nama": "Barang yang ditahan",
+   "anggota": [
+    "B0394",
+    "B0489",
+    "B0491",
+    "L-P08-6",
+    "L-P10-3"
+   ],
+   "rumus_berbeda": [
+    "Tab Ditahan hanya memuat tahanan menurut jumlah",
+    "SPK tetap tertulis ditahan walau rollnya sudah dilepas lewat kartu roll"
+   ],
+   "sumber_usulan": "roll_hold_service + inspection_service, satu daftar",
+   "temuan": [
+    "P02:stok.tahan|A1199~tahan_roll|aturan_beda",
+    "P10:barang_ditahan.lepas|A0928~A0576|tidak_saling_tahu"
+   ]
+  },
+  {
+   "nama": "Harga jual yang berlaku",
+   "anggota": [
+    "B0220",
+    "B0224",
+    "B0739",
+    "B0752",
+    "B0762",
+    "B0969",
+    "L-P03-1",
+    "L-P03-2"
+   ],
+   "rumus_berbeda": [
+    "Harga umum dipakai walau PT punya harga sendiri",
+    "HP tidak menyebut jumlah minimum",
+    "Daftar artikel menghitung harga nol"
+   ],
+   "sumber_usulan": "harga efektif (khusus, langganan, PT, umum)",
+   "temuan": [
+    "P03:harga_jual.tetapkan|costing~pricelist|angka_beda:margin",
+    "P03:harga_jual.tetapkan|A0151~A0841|angka_beda:harga_sekarang",
+    "P03:harga_jual.tetapkan|kartu_sku~pricelist~harga_khusus|nama_beda",
+    "P03:harga_pelanggan.tetapkan|hp~komputer|angka_beda",
+    "B:angka|daftar_induk~kepala_artikel|angka_beda"
+   ]
+  },
+  {
+   "nama": "Harga pokok pembanding",
+   "anggota": [
+    "B0739",
+    "B0755",
+    "B0762",
+    "B0786",
+    "L-P03-4"
+   ],
+   "rumus_berbeda": [
+    "Form harga PT membaca isian harga pokok lama",
+    "Nota debit memakai nilai roll beserta ongkos, harga PO, atau rata-rata polos"
+   ],
+   "sumber_usulan": "HPP rata-rata tertimbang per PT",
+   "temuan": [
+    "P03:harga_pt.tetapkan|A0841~B0762|angka_beda:harga_pokok",
+    "P03:harga_jual.tetapkan|costing~pricelist|angka_beda:margin",
+    "P06:retur_beli.buat|A0897~A0520|hasil_beda:nilai_nota",
+    "B:angka|form_retur~server|angka_beda:rata_rata"
+   ]
+  },
+  {
+   "nama": "Potongan harga khusus",
+   "anggota": [
+    "B0736",
+    "L-P02-6",
+    "L-P02-7",
+    "L-P03-3",
+    "L-P18-4"
+   ],
+   "rumus_berbeda": [
+    "Pembandingnya harga umum, harga di pesanan, atau batas bawah"
+   ],
+   "sumber_usulan": "Dihitung server saat diajukan",
+   "temuan": [
+    "P03:harga_khusus.ajukan|A0832~A1075|angka_beda"
+   ]
+  },
+  {
+   "nama": "Sample yang terlambat",
+   "anggota": [
+    "B0132",
+    "B0895",
+    "B0912",
+    "L-P04-1",
+    "L-P04-2",
+    "L-P04-3"
+   ],
+   "rumus_berbeda": [
+    "Tanda terlambat baru ditulis saat hasil disetor",
+    "Memakai jam perangkat, bukan tanggal WIB"
+   ],
+   "sumber_usulan": "B0912 (tenggat lewat dan belum disetor)",
+   "temuan": [
+    "P04:contoh_rnd.ingatkan|sample R&D~laporan~papan pengingat|angka_beda"
+   ]
+  },
+  {
+   "nama": "Kinerja desainer",
+   "anggota": [
+    "B0261",
+    "B0262",
+    "B0895",
+    "B0896",
+    "B0897",
+    "B0898",
+    "B0899",
+    "L-P05-3",
+    "export_designer_report"
+   ],
+   "rumus_berbeda": [
+    "Menurut pembuat desain, yang ditugaskan, atau yang membuka ronde",
+    "Tiga pembagi persen disetujui",
+    "Hari kalender ditulis hari kerja"
+   ],
+   "sumber_usulan": "kpi desainer (B0895), orang = yang ditugaskan",
+   "temuan": [
+    "P05:kinerja_desainer.hitung|export_designer_report~B0895|angka_beda",
+    "P05:kinerja_desainer.hitung|B0895~B0261|angka_beda:orang",
+    "P05:kinerja_desainer.hitung|A0258~B0261|pintu_buntu",
+    "P05:kinerja_desainer.hitung|B0895~B0261|angka_beda:persen",
+    "P05:kinerja_desainer.hitung|B0262~B0261|nama_beda"
+   ]
+  },
+  {
+   "nama": "Biaya kampanye",
+   "anggota": [
+    "B0647",
+    "B0648",
+    "B0649"
+   ],
+   "rumus_berbeda": [
+    "Biaya dari kas, kas kecil, tagihan biaya, dan reimburse tidak ikut"
+   ],
+   "sumber_usulan": "marketing_cost_service",
+   "temuan": [
+    "P05:biaya_kampanye.catat|A0732~A0330|tidak_saling_tahu"
+   ]
+  },
+  {
+   "nama": "Konten sebulan",
+   "anggota": [
+    "B0643",
+    "B0644",
+    "B0646",
+    "B0650",
+    "L-P05-5",
+    "L-P05-6"
+   ],
+   "rumus_berbeda": [
+    "Kalender menghitung konten batal",
+    "Analitik lama menghitung sendiri"
+   ],
+   "sumber_usulan": "marketing_ext._month_query",
+   "temuan": [
+    "P05:kinerja_konten.hitung|B0644~B0650|cara_lama",
+    "B:angka|kalender_konten~dasbor|angka_beda"
+   ]
+  },
+  {
+   "nama": "Belanja dan nilai PO satu pemasok",
+   "anggota": [
+    "B0722",
+    "B0769",
+    "B0770",
+    "B0775",
+    "B1039",
+    "B1040",
+    "B1043",
+    "L-P06-1",
+    "L-P06-3"
+   ],
+   "rumus_berbeda": [
+    "Batas 50, 200, atau 1.000 PO",
+    "Kontrak payung dan tarikannya dihitung dua kali",
+    "Sebelum atau sesudah diskon dan PPN",
+    "Dibayar dan sisa di rincian PO dari isian yang tidak pernah diisi lagi (tidak tampil di layar)"
+   ],
+   "sumber_usulan": "Daftar PO (total akhir, tanpa kontrak payung, batal, dan ditolak)",
+   "temuan": [
+    "P06:pemasok.ubah|B1043~B0767|angka_beda:total_belanja",
+    "P06:po.ubah|L-P06-1|angka_beda:perkiraan_total",
+    "B:angka|kartu_pemasok~barang_pemasok|angka_beda:harga_terakhir"
+   ]
+  },
+  {
+   "nama": "Barang diterima belum ditagih",
+   "anggota": [
+    "B0131",
+    "B0157",
+    "B0375",
+    "B0775",
+    "B1080",
+    "L-P13-3"
+   ],
+   "rumus_berbeda": [
+    "Kontrabon menghitung per barang, tagihan per baris PO dikurangi yang sudah ditagih"
+   ],
+   "sumber_usulan": "grir_service (dari jurnal)",
+   "temuan": [
+    "P13:tagihan_pemasok.catat|A1304~A0162|aturan_beda:tiga_arah"
+   ]
+  },
+  {
+   "nama": "Hutang ke pemasok",
+   "anggota": [
+    "B0318",
+    "B0321",
+    "B1017",
+    "B1018",
+    "B1040",
+    "B1082",
+    "B1083",
+    "B1084",
+    "tanya_kn_hutang",
+    "lonceng_ap_due"
+   ],
+   "rumus_berbeda": [
+    "Lonceng menghitung jatuh tempo sendiri",
+    "Tanya KN ikut menghitung tagihan yang belum disetujui",
+    "Biaya Masuk tidak ada di daftar hutang",
+    "Kontrabon berpotongan baru dianggap terpakai bila lunas"
+   ],
+   "sumber_usulan": "vendor_bill_service.bill_financials + jatuh tempo di tagihan",
+   "temuan": [
+    "P13:tagihan_pemasok.ingatkan|J002~B1084|angka_beda:jatuh_tempo",
+    "P13:tagihan_pemasok.ingatkan|tanya_kn~B1084|angka_beda:hutang",
+    "P13:tagihan_pemasok.ingatkan|A0162~J002|tidak_saling_tahu:kontrabon",
+    "P13:tagihan_pemasok.ingatkan|A0631~B1084|tidak_saling_tahu:biaya_masuk",
+    "P13:bayar_pemasok.bayar|A0170~B1084|angka_beda:nota_debit_sebagian"
+   ]
+  },
+  {
+   "nama": "Uang muka pemasok",
+   "anggota": [
+    "B0154",
+    "B1008",
+    "B1009",
+    "B1032",
+    "B1034",
+    "L-P13-2"
+   ],
+   "rumus_berbeda": [],
+   "sumber_usulan": "supplier_advance (sisa per dokumen)",
+   "temuan": []
+  },
+  {
+   "nama": "Penyusutan aset",
+   "anggota": [
+    "B0337",
+    "B0339",
+    "B0340",
+    "B0341",
+    "L-P13-1",
+    "L-P13-6"
+   ],
+   "rumus_berbeda": [
+    "Lonceng menghitung aset yang belum waktunya disusutkan"
+   ],
+   "sumber_usulan": "Mesin penyusutan per aset",
+   "temuan": [
+    "P13:aset.ingatkan|J003~tutup_buku|angka_beda"
+   ]
+  },
+  {
+   "nama": "PPN dan pajak satu masa",
+   "anggota": [
+    "B0431",
+    "B0488",
+    "B1046",
+    "B1047",
+    "B1051",
+    "B1054"
+   ],
+   "rumus_berbeda": [
+    "Menurut faktur atau menurut akun hutang",
+    "Faktur masukan dari tagihan batal tetap dihitung",
+    "PPh yang direkam tidak menjadi kewajiban"
+   ],
+   "sumber_usulan": "Rekap faktur (B0488) dan akun pajak, dengan selisih yang dijelaskan",
+   "temuan": [
+    "P15:pajak.bayar|B1054~B1046|angka_beda",
+    "P15:pajak.catat|A1243~A1256|tidak_saling_tahu",
+    "P13:tagihan_pemasok.batal|A1306~A0566|batal_beda:faktur_pajak",
+    "P13:faktur_pajak_masukan.catat|A0565~A0708|hasil_beda:dpp_makloon"
+   ]
+  },
+  {
+   "nama": "Saldo kas dan bank",
+   "anggota": [
+    "B0070",
+    "B0071",
+    "B0072",
+    "B0074",
+    "B0083",
+    "B0096",
+    "B0110",
+    "B0318",
+    "B0321",
+    "B0720",
+    "B0721",
+    "L-P14-1",
+    "L-P14-2"
+   ],
+   "rumus_berbeda": [
+    "Per rekening, per jenis kas, atau dari jurnal",
+    "Jurnal bertanggal besok ikut di satu layar, tidak di layar lain",
+    "Mutasi yang diabaikan dibuang dari selisih"
+   ],
+   "sumber_usulan": "bank_service._balance per rekening, dicocokkan ke buku besar",
+   "temuan": [
+    "P14:kas.catat|A0097~A0383|hasil_beda",
+    "P14:kas_kecil.isi_ulang|A0827~A0375|tidak_saling_tahu",
+    "P14:rekonsiliasi_bank.abaikan|A0074~A0065|angka_beda",
+    "P14:rekening.ubah|L-P14-1~B0096|nama_beda",
+    "P15:laporan.periksa|B0321~B0329~B0357|angka_beda"
+   ]
+  },
+  {
+   "nama": "Uang pelanggan di tangan karyawan",
+   "anggota": [
+    "B0111",
+    "B0112",
+    "B0113"
+   ],
+   "rumus_berbeda": [
+    "Yang diakui lewat Kasus Keuangan tidak ikut"
+   ],
+   "sumber_usulan": "cash_holding_service",
+   "temuan": [
+    "P14:setoran_kas.terima|A0361~A0126|tidak_saling_tahu"
+   ]
+  },
+  {
+   "nama": "Laba dan marjin",
+   "anggota": [
+    "B0129",
+    "B0149",
+    "B0319",
+    "B0320",
+    "B0321",
+    "B0322",
+    "B0333",
+    "B0335",
+    "B0336",
+    "B0348",
+    "tanya_kn_laba"
+   ],
+   "rumus_berbeda": [
+    "Sampai hari ini atau sampai 31 Desember",
+    "Eliminasi grup sampai tanggal terpilih, labanya setahun penuh",
+    "Modal saat pesanan dibuat atau saat barang keluar"
+   ],
+   "sumber_usulan": "Laba-rugi (B0335) untuk rentang yang sama",
+   "temuan": [
+    "P15:konsolidasi.tetapkan|B0149:tahun~B0149:tanggal|angka_beda",
+    "P15:laporan.periksa|B0321~B0322|angka_beda",
+    "P19:laporan.periksa|tanya_kn~profitabilitas|angka_beda:laba"
+   ]
+  },
+  {
+   "nama": "Neraca dan neraca saldo",
+   "anggota": [
+    "B0329",
+    "B0330",
+    "B0334",
+    "B0355",
+    "B0357"
+   ],
+   "rumus_berbeda": [
+    "Neraca saldo tanpa tanggal memuat jurnal bertanggal besok"
+   ],
+   "sumber_usulan": "Neraca (sampai tanggal terpilih)",
+   "temuan": [
+    "P15:laporan.periksa|B0321~B0329~B0357|angka_beda"
+   ]
+  },
+  {
+   "nama": "Utang piutang antar-PT",
+   "anggota": [
+    "B0148",
+    "B0518",
+    "B0524",
+    "B0529",
+    "B0506",
+    "B0507"
+   ],
+   "rumus_berbeda": [
+    "Draf eliminasi memakai saldo penuh yang sudah dieliminasi otomatis"
+   ],
+   "sumber_usulan": "interco (saldo per pasangan) dikurangi eliminasi otomatis",
+   "temuan": [
+    "P15:konsolidasi.tetapkan|A0159~otomatis|hasil_beda"
+   ]
+  },
+  {
+   "nama": "Nilai retur penjualan",
+   "anggota": [
+    "B0935",
+    "B0938",
+    "B0939",
+    "B0942",
+    "B0948",
+    "B0951",
+    "L-P11-6"
+   ],
+   "rumus_berbeda": [
+    "Perkiraan sebelum PPN, nota sesudah PPN, di kolom yang sama",
+    "Kolom total retur tidak pernah diisi, jadi HP sales hanya menulis panjang kain",
+    "Kompensasi cacat tampil tetapi tidak ikut dihitung"
+   ],
+   "sumber_usulan": "Nota kredit; perkiraan memakai rumus yang sama termasuk PPN",
+   "temuan": [
+    "P11:retur_jual.setujui|B0942~B0939|angka_beda",
+    "P11:retur_jual.setujui|B0942~unduhan|angka_beda:unduhan",
+    "P11:penyelesaian_retur.bayar|A1131~A1126|pintu_buntu"
+   ]
+  },
+  {
+   "nama": "Retur yang sudah selesai",
+   "anggota": [
+    "B0947",
+    "L-P11-1",
+    "L-P11-2",
+    "B0952",
+    "L-P11-7"
+   ],
+   "rumus_berbeda": [
+    "Selesai dihitung dari uangnya saja"
+   ],
+   "sumber_usulan": "Selesai = uang dan barangnya selesai",
+   "temuan": [
+    "P11:penyelesaian_retur.selesaikan|L-P11-1~B0952|nama_beda:selesai"
+   ]
+  },
+  {
+   "nama": "Klaim ke pemasok",
+   "anggota": [
+    "B0827",
+    "B0828"
+   ],
+   "rumus_berbeda": [
+    "Retur beli yang lahir memakai nilai buku roll, bukan harga klaim"
+   ],
+   "sumber_usulan": "return_supplier_claim_service",
+   "temuan": [
+    "P11:klaim_retur.kirim|A0962~A0963|hasil_beda"
+   ]
+  },
+  {
+   "nama": "Pengiriman: menunggu, terlambat, terkirim",
+   "anggota": [
+    "B0575",
+    "B0576",
+    "B0578",
+    "B0583",
+    "B0585",
+    "B0586",
+    "B0594",
+    "B0595",
+    "B0597",
+    "B0598",
+    "B0676",
+    "B0678",
+    "B0813",
+    "L-P09-1",
+    "L-P09-2",
+    "L-P09-4",
+    "L-P09-5",
+    "L-P09-7",
+    "tanya_kn_pengiriman"
+   ],
+   "rumus_berbeda": [
+    "Terlambat memakai tanggal kirim, perkiraan tiba, atau umur tugas",
+    "Gagal kirim disebut sedang diantar atau sudah selesai",
+    "Hari dipotong menurut UTC atau WIB",
+    "Dihitung per barang, per surat jalan, atau per pengiriman"
+   ],
+   "sumber_usulan": "logistics_service (status kiriman, hari WIB)",
+   "temuan": [
+    "P09:kiriman.gagal|antrean~A0644|tidak_saling_tahu",
+    "P09:kiriman.terima|hitung_tanya_kn|angka_beda",
+    "P09:kiriman.ubah|terlambat|angka_beda",
+    "P09:kiriman.terima|hari_riwayat|angka_beda",
+    "P09:barang_retur.kirim|A0668~antrean_sj|tidak_saling_tahu",
+    "P19:meja.periksa|beranda~gudang|angka_beda:terlambat",
+    "B:angka|antrean_kirim~buat_pengiriman|angka_beda:500"
+   ]
+  },
+  {
+   "nama": "Ongkir",
+   "anggota": [
+    "B0583",
+    "B0588",
+    "B0589",
+    "B0590",
+    "L-P09-6"
+   ],
+   "rumus_berbeda": [
+    "Riwayat menjumlah isian Biaya kirim, bukan ongkir yang dicatat"
+   ],
+   "sumber_usulan": "ongkir_service",
+   "temuan": [
+    "P09:ongkir.catat|A0637~A0652|angka_beda",
+    "P09:ongkir.catat|A0652~hitung_layar|aturan_kembar"
+   ]
+  },
+  {
+   "nama": "Kendaraan",
+   "anggota": [
+    "B0581",
+    "L-P09-3",
+    "vehicle_logs_summary"
+   ],
+   "rumus_berbeda": [
+    "Mobil yang didaftarkan dua PT terhitung dua",
+    "Rekap bersaring hanya 2.000 catatan"
+   ],
+   "sumber_usulan": "Armada, satu plat satu mobil",
+   "temuan": [
+    "P09:kendaraan.catat|A0645~A1301|tidak_saling_tahu",
+    "P09:catatan_kendaraan.catat|rekap|angka_beda"
+   ]
+  },
+  {
+   "nama": "Karyawan, kehadiran, lembur",
+   "anggota": [
+    "B0404",
+    "B0405",
+    "B0408",
+    "B0425"
+   ],
+   "rumus_berbeda": [
+    "Hari tanpa catatan tidak dihitung",
+    "Tiga arti lembur",
+    "Ringkasan karyawan memuat yang sudah keluar (tidak tampil sebagai headcount di layar)"
+   ],
+   "sumber_usulan": "hr_payroll (aturan gaji)",
+   "temuan": [
+    "P16:absen.catat|A0453~A0457|hasil_beda:telat",
+    "P16:absen.catat|B0405~B0408|angka_beda",
+    "P16:lembur.ajukan|B0408~B0405|angka_beda"
+   ]
+  },
+  {
+   "nama": "Sisa cuti",
+   "anggota": [
+    "B0415",
+    "B0419",
+    "L-P16-1"
+   ],
+   "rumus_berbeda": [
+    "Hari kerja Senin sampai Jumat, kalender PT, atau shift",
+    "Saldo tersimpan tidak ikut berubah saat jatahnya diatur ulang"
+   ],
+   "sumber_usulan": "hr_leave_service.recompute_balance",
+   "temuan": [
+    "P16:jadwal_kerja.tetapkan|A0490~A0480~A0466|aturan_beda",
+    "P16:cuti.tetapkan|A0154~B0415|angka_beda"
+   ]
+  },
+  {
+   "nama": "Skor KPI karyawan",
+   "anggota": [
+    "B0414",
+    "L-P16-2"
+   ],
+   "rumus_berbeda": [],
+   "sumber_usulan": "Dihitung server",
+   "temuan": []
+  },
+  {
+   "nama": "Komisi dan insentif sales",
+   "anggota": [
+    "B0186",
+    "B0187",
+    "B0188",
+    "B0463",
+    "L-P16-3"
+   ],
+   "rumus_berbeda": [
+    "Akrual dari tombol dan dari gaji ke angka berbeda",
+    "Dua arti proyeksi"
+   ],
+   "sumber_usulan": "Mesin komisi atau Lembar Insentif, sesuai sumber PT",
+   "temuan": [
+    "P16:insentif.hitung|B0186~B0393|angka_beda",
+    "P16:insentif.catat|A0186~A0504|hasil_beda"
+   ]
+  },
+  {
+   "nama": "Kunjungan sales",
+   "anggota": [
+    "B0445",
+    "B0446",
+    "B1088",
+    "B1090",
+    "B1092"
+   ],
+   "rumus_berbeda": [
+    "Kunjungan yang belum selesai ikut dihitung di sebagian layar"
+   ],
+   "sumber_usulan": "kunjungan_rencana (hanya yang selesai)",
+   "temuan": [
+    "P16:kunjungan.catat|B0446~B0445|angka_beda"
+   ]
+  },
+  {
+   "nama": "Tindak lanjut pelanggan",
+   "anggota": [
+    "B1087",
+    "B1091",
+    "B1092"
+   ],
+   "rumus_berbeda": [
+    "Tanggal di catatan penagihan tidak dibaca"
+   ],
+   "sumber_usulan": "tindak_lanjut",
+   "temuan": [
+    "P12:penagihan.catat|A0183~A1311|tidak_saling_tahu"
+   ]
+  },
+  {
+   "nama": "Gaji yang harus ditransfer",
+   "anggota": [
+    "B0429",
+    "B0434",
+    "B0435"
+   ],
+   "rumus_berbeda": [
+    "Rekening dipotret saat slip dihitung"
+   ],
+   "sumber_usulan": "Slip gaji",
+   "temuan": [
+    "P16:gaji.bayar|A0503~A0448|tidak_saling_tahu"
+   ]
+  },
+  {
+   "nama": "Bacaan dan alarm gerbang",
+   "anggota": [
+    "B0860",
+    "B0861",
+    "B0874",
+    "B0879",
+    "B0880",
+    "B0883",
+    "B0885"
+   ],
+   "rumus_berbeda": [
+    "Angka hari ini dan alarm hanya dari gerbang cara lama"
+   ],
+   "sumber_usulan": "Gabungan gerbang lama dan U300",
+   "temuan": [
+    "P17:gerbang.catat|A0990~A1028|angka_beda"
+   ]
+  },
+  {
+   "nama": "Alat RFID yang menyala",
+   "anggota": [
+    "B0842",
+    "B0861",
+    "B0874",
+    "L-P17-2",
+    "L-P17-4"
+   ],
+   "rumus_berbeda": [
+    "Status tersimpan tidak pernah basi"
+   ],
+   "sumber_usulan": "Umur kabar terakhir (B0842)",
+   "temuan": [
+    "P17:perangkat.catat|B0861~B0842|angka_beda"
+   ]
+  },
+  {
+   "nama": "Roll belum bertag",
+   "anggota": [
+    "B0797",
+    "B0861",
+    "B0863",
+    "L-P17-1",
+    "L-P17-5"
+   ],
+   "rumus_berbeda": [
+    "Layar membulatkan jadi 5.000+ dan lebih dari 500",
+    "Tag yang chipnya belum ditulis dihitung sudah bertag"
+   ],
+   "sumber_usulan": "B0863",
+   "temuan": [
+    "P17:tag_rfid.pasang|L-P17-1~B0861|angka_beda:belum_tag",
+    "P17:tag_rfid.pasang|A1001~A1000~A0525~otomatis_terima~A0992~A0442|hasil_beda"
+   ]
+  },
+  {
+   "nama": "Letak terakhir tag",
+   "anggota": [
+    "B0848",
+    "L-P17-3"
+   ],
+   "rumus_berbeda": [
+    "Hanya gerbang cara lama yang mengisinya"
+   ],
+   "sumber_usulan": "Semua bacaan (gerbang, alat pindai)",
+   "temuan": [
+    "P17:tag_rfid.pindai|A0990~A1028~A0423|tidak_saling_tahu:lokasi"
+   ]
+  },
+  {
+   "nama": "Cek muat: berapa yang harus terbaca",
+   "anggota": [
+    "B0386",
+    "B0388",
+    "B0677"
+   ],
+   "rumus_berbeda": [
+    "Alat pindai menghitung seluruh pesanan, komputer dan HP satu kiriman"
+   ],
+   "sumber_usulan": "Per kiriman",
+   "temuan": [
+    "P17:barang_keluar.muat|A0774~A0445|hasil_beda"
+   ]
+  },
+  {
+   "nama": "Hasil opname",
+   "anggota": [
+    "B0233",
+    "B0234",
+    "B0840",
+    "L-P08-5"
+   ],
+   "rumus_berbeda": [
+    "Lingkup PT berbeda antara komputer dan alat pindai"
+   ],
+   "sumber_usulan": "stock_count_service",
+   "temuan": [
+    "P17:opname.pindai|A0979~A0445|hasil_beda"
+   ]
+  },
+  {
+   "nama": "Jumlah tugas di menu",
+   "anggota": [
+    "B0367",
+    "B0387",
+    "B0396",
+    "B0450",
+    "B0491",
+    "B0565",
+    "B0815",
+    "B1058"
+   ],
+   "rumus_berbeda": [
+    "Lencana menghitung yang ditolak, dibatalkan, atau semua gudang",
+    "Isi daftarnya disaring lain"
+   ],
+   "sumber_usulan": "Jumlah server = isi daftarnya",
+   "temuan": [
+    "P19:meja.periksa|hp_lencana~hp_daftar|angka_beda:tugas",
+    "P10:perbaikan.terima|hitung_hp~daftar_hp|angka_beda",
+    "P17:pindah_gudang.terima|A1280~A0423~gerbang|pintu_buntu:kembali"
+   ]
+  },
+  {
+   "nama": "Yang menunggu persetujuan",
+   "anggota": [
+    "B0033",
+    "B0256",
+    "B0390",
+    "B0392",
+    "B0565",
+    "B0822",
+    "B0982",
+    "L-P05-1",
+    "L-P18-1",
+    "L-P18-3",
+    "L-P19-1",
+    "L-P19-3"
+   ],
+   "rumus_berbeda": [
+    "Per butir atau per dokumen",
+    "Empat, delapan, atau lebih dari 40 jenis",
+    "Semua orang atau milik saya",
+    "Pesanan baru dihitung sebelum atau sesudah diteruskan Admin Sales"
+   ],
+   "sumber_usulan": "approval_backlog_service, dihitung per dokumen",
+   "temuan": [
+    "P18:pesanan.setujui|approval-inbox~backlog|angka_beda",
+    "P18:rekening.setujui|A0055~approval-inbox|tidak_saling_tahu",
+    "P19:meja.periksa|kotak_kerja~pusat_persetujuan|tidak_saling_tahu",
+    "P19:meja.periksa|kotak_kerja~pusat_persetujuan|angka_beda:pesanan",
+    "P19:meja.periksa|kotak_kerja~meja_peran|angka_beda:satuan",
+    "P19:meja.periksa|tanya_kn~pusat_persetujuan|angka_beda:jenis",
+    "P19:meja.periksa|beranda~pusat_persetujuan|angka_beda:saya",
+    "P05:desain.setujui|antrean_permintaan~antrean_desain|angka_beda",
+    "P05:desain.setujui|A0288~antrean_desain|tidak_saling_tahu"
+   ]
+  },
+  {
+   "nama": "Lama menunggu keputusan",
+   "anggota": [
+    "B1116",
+    "L-P18-2",
+    "approvals_queue_board"
+   ],
+   "rumus_berbeda": [
+    "Sejak dibuat atau sejak diajukan"
+   ],
+   "sumber_usulan": "Sejak diajukan",
+   "temuan": [
+    "P18:po.setujui|approval-inbox~backlog|angka_beda:umur"
+   ]
+  },
+  {
+   "nama": "Antrean meja per peran",
+   "anggota": [
+    "B0391",
+    "B0394",
+    "B1112",
+    "B1114",
+    "B1115",
+    "B1116",
+    "B1120",
+    "L-P15-4",
+    "L-P19-1",
+    "L-P19-2"
+   ],
+   "rumus_berbeda": [
+    "Kotak Kerja berhenti di 100 dokumen",
+    "Meja Keuangan mengambil tiga antrean dari sumber lain",
+    "Terkirim sebagian tidak ikut"
+   ],
+   "sumber_usulan": "work_desk_service, satu daftar per meja",
+   "temuan": [
+    "P19:meja.periksa|kotak_kerja~pusat_persetujuan|angka_beda:batas100",
+    "P19:meja.periksa|kotak_kerja~meja_peran|angka_beda:satuan",
+    "P19:meja.periksa|kotak_kerja~meja_keuangan|tidak_saling_tahu:kontrabon",
+    "P19:meja.periksa|kotak_kerja~meja_keuangan|pintu_buntu:uang_muka",
+    "P19:meja.periksa|meja_gudang~kotak_kerja|tidak_saling_tahu:sisa_kirim"
+   ]
+  },
+  {
+   "nama": "Selisih penerimaan barang",
+   "anggota": [
+    "B0366",
+    "B0452",
+    "B0456",
+    "L-P07-1",
+    "L-P07-2",
+    "L-P07-3",
+    "L-P07-4",
+    "L-P07-5"
+   ],
+   "rumus_berbeda": [
+    "Selisih dari Terima per PO tidak ikut",
+    "Tanda kurang dan lebih dibalik di layar hitung"
+   ],
+   "sumber_usulan": "goods_receipt_close_service.compute_recon",
+   "temuan": [
+    "P07:barang_datang.terima|A0399~A0514|tidak_saling_tahu"
+   ]
+  },
+  {
+   "nama": "Mutu label pemasok",
+   "anggota": [
+    "B0455",
+    "B0672"
+   ],
+   "rumus_berbeda": [
+    "Roll yang diketik ikut sebagai dipindai"
+   ],
+   "sumber_usulan": "inbound_scan_label",
+   "temuan": [
+    "P07:barang_datang.hitung|A0410~A0408~A0526|angka_beda"
+   ]
+  },
+  {
+   "nama": "Perintah simpan yang terbuka",
+   "anggota": [
+    "B0796",
+    "B0797"
+   ],
+   "rumus_berbeda": [
+    "Yang tiba sebagian tidak dihitung terbuka"
+   ],
+   "sumber_usulan": "putaway_order_service",
+   "temuan": [
+    "P07:pindah_antar_gudang_perintah.terima|A0916~A0913|angka_beda"
+   ]
+  },
+  {
+   "nama": "Stok BS",
+   "anggota": [
+    "B0089",
+    "L-P08-3"
+   ],
+   "rumus_berbeda": [
+    "HP menghitung dari 200 baris pertama"
+   ],
+   "sumber_usulan": "bs_stok",
+   "temuan": [
+    "B:angka|hp_bs~stok_bs|angka_beda"
+   ]
+  },
+  {
+   "nama": "Lot: roll aktif dan yang keluar",
+   "anggota": [
+    "B0600",
+    "B0603",
+    "B0607"
+   ],
+   "rumus_berbeda": [
+    "Roll terkirim dihitung aktif",
+    "Keluar selalu 0"
+   ],
+   "sumber_usulan": "lot_service",
+   "temuan": [
+    "P08:lot.ubah|sisa_tersedia~saldo|angka_beda",
+    "P08:lot.ubah|tarik_kembali~kirim|angka_beda"
+   ]
+  },
+  {
+   "nama": "Kinerja mitra makloon",
+   "anggota": [
+    "B0611",
+    "B0618",
+    "B0635",
+    "B0636",
+    "B1020"
+   ],
+   "rumus_berbeda": [
+    "200 SPK semua PT atau PT aktif",
+    "Usulan yang ditolak tidak pernah terhitung"
+   ],
+   "sumber_usulan": "partner_scorecard per PT",
+   "temuan": [
+    "P10:mitra_makloon.ubah|B0636~B0635|angka_beda",
+    "P10:klaim_makloon.putuskan|A0697~saringan|nama_beda"
+   ]
+  },
+  {
+   "nama": "Kain di mitra makloon",
+   "anggota": [
+    "B0616",
+    "B0621",
+    "B0629",
+    "B0609"
+   ],
+   "rumus_berbeda": [
+    "Buku bahan mencari nama status lain"
+   ],
+   "sumber_usulan": "makloon_wip_service.langkah_di_mitra",
+   "temuan": [
+    "P10:makloon.kirim|B0621~status|angka_beda"
+   ]
+  },
+  {
+   "nama": "Berapa roll yang wajib diperiksa",
+   "anggota": [
+    "B0495",
+    "B0798"
+   ],
+   "rumus_berbeda": [
+    "Pilihan per barang datang atau persen dari Pengaturan"
+   ],
+   "sumber_usulan": "Pengaturan contoh (B0495)",
+   "temuan": [
+    "P10:qc_kedatangan.periksa|A0924~sampling_rule|aturan_kembar"
+   ]
+  },
+  {
+   "nama": "Perkiraan hasil makloon",
+   "anggota": [
+    "B0610",
+    "B0614",
+    "B0615"
+   ],
+   "rumus_berbeda": [
+    "Resep memakai hasil per satuan dan susut, Wizard memakai gramasi, lebar, dan kontrak"
+   ],
+   "sumber_usulan": "makloon_order_service.step_forward_estimate",
+   "temuan": [
+    "P10:resep.buat|A0847~A0692|angka_beda"
+   ]
+  },
+  {
+   "nama": "Grade dan poin cacat",
+   "anggota": [
+    "L-P10-1",
+    "L-P10-2",
+    "B0376"
+   ],
+   "rumus_berbeda": [
+    "Layar memakai batas umum, server memakai batas di daftar grade"
+   ],
+   "sumber_usulan": "grade_service",
+   "temuan": [
+    "P10:roll.tetapkan|prediksi_layar~grade_from_points|angka_beda"
+   ]
+  },
+  {
+   "nama": "Jumlah pengguna dan dokumen terbuka satu PT",
+   "anggota": [
+    "B0008",
+    "B0287",
+    "B0289",
+    "B0291",
+    "B0292",
+    "B0293",
+    "B1074"
+   ],
+   "rumus_berbeda": [
+    "PT utama saja atau termasuk yang ditugaskan",
+    "Pesanan kedaluwarsa dihitung terbuka",
+    "Batas hari menurut jam UTC di pratinjau PKP"
+   ],
+   "sumber_usulan": "entity_lifecycle_service",
+   "temuan": [
+    "B:angka|arsip_pt~pusat_persetujuan|angka_beda"
+   ]
+  },
+  {
+   "nama": "Barang yang sering dibeli",
+   "anggota": [
+    "B0723",
+    "B0725",
+    "B0727",
+    "B0728",
+    "B0923"
+   ],
+   "rumus_berbeda": [
+    "Sering dibeli ikut menghitung pesanan batal"
+   ],
+   "sumber_usulan": "Hanya pesanan yang hidup",
+   "temuan": [
+    "P02:pesanan.periksa|B0923~B0727|angka_beda"
+   ]
+  },
+  {
+   "nama": "Rekening koran",
+   "anggota": [
+    "B0167",
+    "B0168",
+    "B0169",
+    "B0170",
+    "B1018"
+   ],
+   "rumus_berbeda": [],
+   "sumber_usulan": "party_statement_service (dari jurnal)",
+   "temuan": []
+  },
+  {
+   "nama": "Kontrabon yang menunggu",
+   "anggota": [
+    "B0151",
+    "B0156",
+    "B0391"
+   ],
+   "rumus_berbeda": [
+    "Kabar menjumlah semua PT"
+   ],
+   "sumber_usulan": "contra_bon_service",
+   "temuan": [
+    "P12:kontrabon.ingatkan|J020~B0154|angka_beda",
+    "P19:meja.periksa|kotak_kerja~meja_keuangan|tidak_saling_tahu:kontrabon"
+   ]
+  },
+  {
+   "nama": "Total keranjang dan pesanan",
+   "anggota": [
+    "B0675",
+    "B0920",
+    "L-P02-1",
+    "L-P02-2",
+    "L-P02-3"
+   ],
+   "rumus_berbeda": [
+    "HP memakai subtotal sebelum PPN untuk memeriksa kredit"
+   ],
+   "sumber_usulan": "Hitungan server (B0920)",
+   "temuan": [
+    "P02:pesanan.buat|keranjang_hp~checkout|angka_beda"
+   ]
+  },
+  {
+   "nama": "Yang wajib dibayar sebelum kirim",
+   "anggota": [
+    "B0685",
+    "B0688",
+    "B0698",
+    "B0926"
+   ],
+   "rumus_berbeda": [
+    "Selisih bayar memakai seluruh sisa pesanan"
+   ],
+   "sumber_usulan": "pay_hold_service",
+   "temuan": [
+    "P12:selisih_bayar.hitung|B0698~B0057|angka_beda"
+   ]
+  },
+  {
+   "nama": "Nilai persediaan dan mutasi",
+   "anggota": [
+    "B0349",
+    "B0350",
+    "B0358",
+    "B0552",
+    "B0664",
+    "B0666",
+    "B0667"
+   ],
+   "rumus_berbeda": [],
+   "sumber_usulan": "stock_ledger dicocokkan ke buku besar",
+   "temuan": []
+  },
+  {
+   "nama": "Pesanan khusus per keadaan",
+   "anggota": [
+    "B0987",
+    "B0988"
+   ],
+   "rumus_berbeda": [],
+   "sumber_usulan": "B0987",
+   "temuan": []
+  },
+  {
+   "nama": "Pesanan sample per tahap",
+   "anggota": [
+    "B0963",
+    "B0966"
+   ],
+   "rumus_berbeda": [],
+   "sumber_usulan": "B0966",
+   "temuan": []
+  },
+  {
+   "nama": "Biaya AI",
+   "anggota": [
+    "B0031",
+    "B0032",
+    "B0370"
+   ],
+   "rumus_berbeda": [],
+   "sumber_usulan": "ai_usage",
+   "temuan": []
+  },
+  {
+   "nama": "Jumlah barang per kategori",
+   "anggota": [
+    "B0122",
+    "B0282",
+    "B0561"
+   ],
+   "rumus_berbeda": [],
+   "sumber_usulan": "products per kategori",
+   "temuan": []
+  },
+  {
+   "nama": "Barang tanpa harga antar-PT",
+   "anggota": [
+    "B0531",
+    "B0532"
+   ],
+   "rumus_berbeda": [],
+   "sumber_usulan": "B0532",
+   "temuan": []
+  },
+  {
+   "nama": "Realisasi anggaran",
+   "anggota": [
+    "B0092",
+    "L-P15-1"
+   ],
+   "rumus_berbeda": [
+    "Biaya dari mutasi dan jurnal manual tidak diperiksa saat dicatat"
+   ],
+   "sumber_usulan": "budget_service",
+   "temuan": [
+    "P15:anggaran.periksa|A0066~A0383~A0097|aturan_beda"
+   ]
+  },
+  {
+   "nama": "Jejak dokumen",
+   "anggota": [
+    "B0277",
+    "B0278"
+   ],
+   "rumus_berbeda": [],
+   "sumber_usulan": "relasi dokumen",
+   "temuan": []
+  },
+  {
+   "nama": "Capaian insentif",
+   "anggota": [
+    "B0458",
+    "B0459",
+    "B0460",
+    "B0464",
+    "B0468",
+    "B0469",
+    "B0470"
+   ],
+   "rumus_berbeda": [
+    "Tiga angka penjualan dibandingkan dengan satu target"
+   ],
+   "sumber_usulan": "capaian (B0458)",
+   "temuan": [
+    "P16:target.ubah|B0393~B0458|angka_beda:persen"
+   ]
+  }
+ ]
+}

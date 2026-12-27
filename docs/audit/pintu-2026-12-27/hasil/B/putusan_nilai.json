@@ -1,0 +1,6 @@
+{
+ "barang.cetak": {
+  "nilai": "merusak",
+  "sebab": "Tiap paket hanya melihat satu pintu; berdua ternyata mencetak dua label berbeda, dan yang dari Pusat Dokumen tidak punya kode yang bisa dipindai."
+ }
+}

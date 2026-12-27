@@ -1,0 +1,1309 @@
+{
+ "harga_khusus.ajukan": [
+  [
+   "P02:harga_khusus.ajukan:Minta harga khusus saat checkout",
+   "P03:harga_khusus.ajukan:Checkout, Minta harga khusus"
+  ],
+  [
+   "P02:harga_khusus.ajukan:Ajukan harga khusus di rincian pesanan dan HP",
+   "P03:harga_khusus.ajukan:Detail pesanan, form harga khusus"
+  ],
+  [
+   "P02:harga_khusus.ajukan:Harga nego di Pesanan Khusus",
+   "P03:harga_khusus.ajukan:Nego harga pesanan khusus"
+  ],
+  [
+   "P02:harga_khusus.ajukan:Layar Persetujuan Harga (harga langganan)",
+   "P03:harga_khusus.ajukan:Harga Khusus, Ajukan harga"
+  ]
+ ],
+ "harga_khusus.setujui": [
+  [
+   "P18:harga_khusus.setujui:Layar Harga Khusus",
+   "P03:harga_khusus.setujui:Harga Khusus, Setujui"
+  ],
+  [
+   "P18:harga_khusus.setujui:Pusat Persetujuan di komputer (jendela)",
+   "P03:harga_khusus.setujui:Pusat Persetujuan, meja, dan HP"
+  ]
+ ],
+ "koreksi_pesanan.putuskan": [
+  [
+   "P02:koreksi_pesanan.putuskan:Koreksi & Amandemen",
+   "P18:koreksi_pesanan.setujui:Pusat Amandemen"
+  ]
+ ],
+ "permintaan_antar_pt.tolak": [
+  [
+   "P02:permintaan_antar_pt.tolak:Tombol Tolak",
+   "P18:permintaan_antar_pt.putuskan:Layar Permintaan Internal"
+  ]
+ ],
+ "pesanan.lepas": [
+  [
+   "P02:pesanan.lepas:Konfirmasi cara lama",
+   "P04:pesanan.lepas:Konfirmasi pesanan"
+  ],
+  [
+   "P02:pesanan.lepas:Barang Pesanan Khusus tiba, dikonfirmasi sistem",
+   "P04:pesanan.lepas:Barang pesanan khusus diterima atau lulus QC (otomatis)"
+  ],
+  [
+   "P02:pesanan.lepas:Lepas ke gudang (sesudah ditahan dulu)",
+   "P04:pesanan.lepas:Periksa dan lepas (Admin Sales)"
+  ]
+ ],
+ "pesanan.periksa": [
+  [
+   "P19:pesanan.periksa:Periksa & lepas ke gudang",
+   "P18:pesanan.periksa:Layar Meja Admin Sales"
+  ]
+ ],
+ "pesanan.setujui": [
+  [
+   "P02:pesanan.setujui:Tombol Setujui di rincian pesanan",
+   "P18:pesanan.setujui:Tombol Setujui di rincian pesanan"
+  ],
+  [
+   "P02:pesanan.setujui:Setujui per permintaan di rincian pesanan",
+   "P18:pesanan.setujui:Panel Persetujuan di rincian pesanan"
+  ],
+  [
+   "P02:pesanan.setujui:Pusat Persetujuan (jendela dan sekali tekan)",
+   "P18:pesanan.setujui:Pusat Persetujuan di komputer (jendela)"
+  ],
+  [
+   "P02:pesanan.setujui:Persetujuan di HP",
+   "P18:pesanan.setujui:Persetujuan di HP (jendela)"
+  ],
+  [
+   "P02:pesanan.setujui:Meja per peran",
+   "P18:pesanan.setujui:Beranda Sales; Meja Saya (antrean Pesanan menunggu ACC)"
+  ]
+ ],
+ "pesanan.ubah": [
+  [
+   "P02:pesanan.ubah:Ubah pesanan (komputer dan HP)",
+   "P03:koreksi_pesanan.ajukan:Permintaan perubahan pesanan",
+   "P18:pesanan.ubah:Permintaan perubahan pesanan"
+  ],
+  [
+   "P03:koreksi_pesanan.ajukan:Koreksi Harga, centang pesanan",
+   "P18:pesanan.ubah:Koreksi Harga (daftar dampak)"
+  ],
+  [
+   "P02:pesanan.ubah:Harga khusus yang disetujui",
+   "P18:pesanan.ubah:Harga khusus yang disetujui",
+   "P03:koreksi_pesanan.ajukan:Harga khusus untuk pesanan ini"
+  ]
+ ],
+ "batas_kredit.ajukan": [
+  [
+   "P01:batas_kredit.ajukan:Ajukan perubahan di bagian Kredit",
+   "P12:batas_kredit.ubah:Ajukan perubahan kredit"
+  ],
+  [
+   "P01:batas_kredit.ajukan:Usulan plafon di form Pelanggan baru",
+   "P12:batas_kredit.ubah:Plafon diisi saat pelanggan dibuat"
+  ]
+ ],
+ "batas_kredit.putuskan": [
+  [
+   "P01:batas_kredit.putuskan:Kredit & Plafon",
+   "P18:batas_kredit.putuskan:Meja Kredit dan rincian pelanggan"
+  ]
+ ],
+ "izin_kredit.ajukan": [
+  [
+   "P01:izin_kredit.ajukan:Ajukan izin kredit di kartu pelanggan, checkout, dan keranjang HP",
+   "P12:batas_kredit.ajukan:Ajukan izin di kartu pelanggan atau Meja Kredit",
+   "P02:batas_kredit.ajukan:Dari checkout atau kartu pelanggan"
+  ],
+  [
+   "P01:izin_kredit.ajukan:Minta persetujuan kredit di panel Persetujuan pesanan (komputer dan HP)",
+   "P02:batas_kredit.ajukan:Dari rincian pesanan dan HP",
+   "P12:batas_kredit.ajukan:Minta persetujuan kredit di rincian pesanan"
+  ]
+ ],
+ "izin_kredit.putuskan": [
+  [
+   "P01:izin_kredit.putuskan:Setujui di panel Persetujuan pesanan",
+   "P02:batas_kredit.putuskan:Di pesanan dan Pusat Persetujuan"
+  ],
+  [
+   "P01:izin_kredit.putuskan:Kredit & Plafon dan Pusat Persetujuan",
+   "P18:batas_kredit.setujui:Daftar Izin Kredit"
+  ],
+  [
+   "P18:batas_kredit.setujui:Meja Kredit",
+   "P02:batas_kredit.putuskan:Di Meja Kredit dan HP"
+  ]
+ ],
+ "pelanggan.periksa": [
+  [
+   "P01:pelanggan.periksa:Putuskan foto toko di Meja Admin Sales",
+   "P18:pelanggan.periksa:Layar Meja Admin Sales"
+  ]
+ ],
+ "barang.impor": [
+  [
+   "P01:barang.impor:Impor CSV produk",
+   "P18:barang.impor:Impor di Master Produk"
+  ]
+ ],
+ "gambar_barang.pasang": [
+  [
+   "P03:gambar_barang.pasang:Kartu SKU, unggah foto",
+   "P05:gambar_barang.pasang:Unggah di galeri varian"
+  ],
+  [
+   "P03:gambar_barang.pasang:Kartu SKU, ambil dari desain",
+   "P05:gambar_barang.pasang:Ambil dari desain R&D"
+  ],
+  [
+   "P03:gambar_barang.pasang:Kartu SKU, gambar model AI",
+   "P05:gambar_barang.pasang:Buat mockup AI"
+  ],
+  [
+   "P03:gambar_barang.pasang:Impor produk, kolom foto",
+   "P05:gambar_barang.pasang:Kolom foto pada impor produk"
+  ],
+  [
+   "P03:gambar_barang.pasang:Data SKU, alamat gambar",
+   "P05:gambar_barang.pasang:Isian alamat gambar pada Ubah produk"
+  ]
+ ],
+ "rute.buat": [
+  [
+   "P03:resep.buat:Tab Rute di artikel",
+   "P04:resep.buat:Tab Rute di Data barang"
+  ]
+ ],
+ "varian.buat": [
+  [
+   "P03:varian.buat:Produk & Varian, SKU baru",
+   "P04:barang.buat:Data barang"
+  ],
+  [
+   "P03:varian.buat:Persetujuan spesifikasi R&D",
+   "P04:barang.buat:Persetujuan spesifikasi"
+  ],
+  [
+   "P03:varian.buat:Pesanan khusus lama, buat SKU",
+   "P04:barang.buat:Buat SKU produk dari pesanan khusus lama"
+  ]
+ ],
+ "varian.terbitkan": [
+  [
+   "P03:varian.terbitkan:R&D, Rilis ke produksi",
+   "P04:barang.aktifkan:Rilis di rincian spesifikasi, rincian sample, atau daftar barang"
+  ],
+  [
+   "P03:varian.terbitkan:Data SKU, Rilis ke produksi (SKU tanpa spesifikasi)",
+   "P04:barang.aktifkan:Ubah tahap barang tanpa spesifikasi"
+  ],
+  [
+   "P03:varian.terbitkan:Membuka atau merealisasikan permintaan beli pesanan khusus (otomatis)",
+   "P04:barang.aktifkan:Ikut saat halaman PR pesanan khusus dibuka atau dijadikan PO"
+  ]
+ ],
+ "contoh_rnd.putuskan": [
+  [
+   "P04:contoh_rnd.putuskan:Pilih pemenang (komputer)",
+   "P18:contoh_rnd.putuskan:Layar Permintaan Sample"
+  ],
+  [
+   "P04:contoh_rnd.putuskan:Putuskan pemenang (HP MD)",
+   "P18:contoh_rnd.putuskan:HP Merchandiser"
+  ]
+ ],
+ "pesanan_contoh.potong": [
+  [
+   "P04:pesanan_contoh.potong:Potong satu baris (komputer)",
+   "P17:potong.selesaikan:Komputer: Potong sample"
+  ],
+  [
+   "P04:pesanan_contoh.potong:Potong di HP gudang",
+   "P17:potong.selesaikan:HP: Potong"
+  ],
+  [
+   "P04:pesanan_contoh.potong:Alat pindai C72",
+   "P17:potong.selesaikan:Alat pindai: Potong sampel"
+  ]
+ ],
+ "pesanan_khusus.jadwalkan": [
+  [
+   "P04:pesanan_khusus.jadwalkan:Isi perkiraan di permintaan desain, sample, atau PO",
+   "P02:pesanan_khusus.jadwalkan:Baris Perkiraan selesai di desain, sample R&D, dan PO"
+  ]
+ ],
+ "pesanan_khusus.setujui": [
+  [
+   "P04:pesanan_khusus.setujui:Tombol Setujui di rincian",
+   "P18:pesanan_khusus.setujui:Rincian pesanan khusus"
+  ],
+  [
+   "P04:pesanan_khusus.setujui:Kotak persetujuan di HP",
+   "P18:pesanan_khusus.setujui:Persetujuan di HP (dialog Tolak dan Setujui)"
+  ],
+  [
+   "P04:pesanan_khusus.setujui:Matriks divisi di Pusat Persetujuan",
+   "P18:pesanan_khusus.setujui:Pusat Persetujuan di komputer (tombol Setujui saja di Jenis lain; Tolak ada di tab Matriks divisi)"
+  ]
+ ],
+ "spesifikasi.setujui": [
+  [
+   "P04:spesifikasi.setujui:Setujui dan buat barang di rincian spesifikasi",
+   "P18:spesifikasi.setujui:Layar Spesifikasi"
+  ],
+  [
+   "P04:spesifikasi.setujui:Matriks divisi di Pusat Persetujuan",
+   "P18:spesifikasi.setujui:Pusat Persetujuan di komputer (tab Matriks divisi; di Jenis lain hanya tautan)"
+  ]
+ ],
+ "tim_rnd.tetapkan": [
+  [
+   "P05:tim_rnd.tetapkan:Tim R&D",
+   "P04:karyawan.tetapkan:Penempatan tim R&D"
+  ]
+ ],
+ "desain.setujui": [
+  [
+   "P05:desain.setujui:Setujui dan beri nilai di halaman desain",
+   "P18:desain.setujui:Layar Master Desain"
+  ],
+  [
+   "P05:desain.setujui:Rute lama setujui",
+   "P18:desain.setujui:Rute lama"
+  ],
+  [
+   "P05:desain.setujui:Setujui desain di jendela permintaan",
+   "P18:permintaan_desain.setujui:Layar Permintaan Desain"
+  ],
+  [
+   "P18:permintaan_desain.setujui:Pusat Persetujuan di komputer (tautan)",
+   "P18:desain.setujui:Pusat Persetujuan di komputer (tautan)"
+  ],
+  [
+   "P18:permintaan_desain.setujui:Persetujuan di HP (tautan)",
+   "P18:desain.setujui:Persetujuan di HP (tautan)"
+  ]
+ ],
+ "kepemilikan_desain.putuskan": [
+  [
+   "P05:kepemilikan_desain.putuskan:Setujui atau Tolak klaim",
+   "P18:desain.putuskan:Layar Master Desain"
+  ]
+ ],
+ "barang_pemasok.buat": [
+  [
+   "P06:barang_pemasok.buat:Simpan dari surat jalan saat terima barang",
+   "P07:barang_pemasok.buat:Simpan ke katalog dari baris surat jalan"
+  ],
+  [
+   "P06:barang_pemasok.buat:Form Barang Pemasok",
+   "P07:barang_pemasok.buat:Barang pemasok"
+  ]
+ ],
+ "biaya_masuk.setujui": [
+  [
+   "P06:harga_pokok.setujui:Setujui",
+   "P18:harga_pokok.setujui:Layar Biaya Masuk"
+  ]
+ ],
+ "pemasok.buat": [
+  [
+   "P06:pemasok.buat:Form pemasok non-produk (Keuangan)",
+   "P13:pemasok.buat:Tambah pemasok non-produk"
+  ],
+  [
+   "P06:pemasok.buat:Form pemasok barang",
+   "P13:pemasok.buat:Tambah pemasok barang"
+  ]
+ ],
+ "pemasok.nonaktifkan": [
+  [
+   "P06:pemasok.nonaktifkan:Tombol Nonaktifkan",
+   "P13:pemasok.nonaktifkan:Nonaktifkan pemasok barang"
+  ],
+  [
+   "P06:pemasok.nonaktifkan:Nonaktifkan pemasok non-produk",
+   "P13:pemasok.nonaktifkan:Nonaktifkan pemasok non-produk"
+  ]
+ ],
+ "pemasok.ubah": [
+  [
+   "P06:pemasok.ubah:Form pemasok",
+   "P07:pemasok.ubah:Formulir pemasok",
+   "P13:pemasok.ubah:Ubah pemasok barang"
+  ],
+  [
+   "P07:pemasok.ubah:Rute pola label (tanpa layar)",
+   "P06:pemasok.ubah:Pola label di layar terima barang"
+  ],
+  [
+   "P06:pemasok.ubah:Ubah jenis barang/non-produk",
+   "P13:pemasok.ubah:Ubah jenis pemasok (hanya di server)"
+  ]
+ ],
+ "permintaan_beli.buat": [
+  [
+   "P06:permintaan_beli.buat:Form Buat permintaan",
+   "P04:permintaan_beli.buat:Permintaan pembelian baru (manual)"
+  ],
+  [
+   "P06:permintaan_beli.buat:Ulangi/restock dari pesanan",
+   "P02:permintaan_beli.buat:Minta beli di rincian pesanan"
+  ],
+  [
+   "P06:permintaan_beli.buat:Meja Admin Sales: beli ke pemasok",
+   "P02:permintaan_beli.buat:Keputusan pemenuhan di Meja Admin Sales dan HP"
+  ],
+  [
+   "P06:permintaan_beli.buat:Wizard pemenuhan (rute server tanpa layar)",
+   "P02:permintaan_beli.buat:Wizard pemenuhan cara lama"
+  ],
+  [
+   "P04:permintaan_beli.buat:Buat PR per barang di panel Pemenuhan",
+   "P06:permintaan_beli.buat:Pesanan khusus"
+  ]
+ ],
+ "permintaan_beli.setujui": [
+  [
+   "P06:permintaan_beli.setujui:Panel persetujuan",
+   "P18:permintaan_beli.setujui:Pusat Persetujuan di komputer (tab Matriks divisi; di Jenis lain hanya tautan)"
+  ],
+  [
+   "P06:permintaan_beli.setujui:Jendela permintaan",
+   "P18:permintaan_beli.setujui:Rincian permintaan beli (tombol Tolak)"
+  ]
+ ],
+ "po.batal": [
+  [
+   "P06:po.batal:Batalkan PO",
+   "P04:po.batal:Batal di halaman PO"
+  ],
+  [
+   "P04:po.batal:Batalkan dokumen di panel Pemenuhan",
+   "P06:po.batal:Batalkan dokumen di pesanan khusus"
+  ]
+ ],
+ "po.buat": [
+  [
+   "P04:po.buat:Realisasi per barang",
+   "P06:po.buat:Realisasi pesanan khusus"
+  ],
+  [
+   "P06:po.buat:Pemenuhan per baris",
+   "P04:po.buat:Realisasi PR di halaman Permintaan Pembelian"
+  ],
+  [
+   "P06:po.buat:Form Buat PO",
+   "P04:po.buat:PO baru diketik",
+   "P19:po.buat:Layar PO"
+  ],
+  [
+   "P06:po.buat:Jadikan PO dari permintaan",
+   "P19:po.buat:Dari permintaan beli / Saran Beli"
+  ],
+  [
+   "P06:po.buat:Kartu Draf PO",
+   "P19:po.buat:Kartu Draf PO Tanya KN"
+  ]
+ ],
+ "po.setujui": [
+  [
+   "P06:po.setujui:Persetujuan Pembelian",
+   "P18:po.setujui:Layar Persetujuan Pembelian"
+  ],
+  [
+   "P06:po.setujui:Pusat Persetujuan",
+   "P18:po.setujui:Pusat Persetujuan di komputer (jendela)"
+  ],
+  [
+   "P06:po.setujui:Lonceng",
+   "P18:po.setujui:Tombol Setujui di lonceng komputer"
+  ]
+ ],
+ "retur_beli.buat": [
+  [
+   "P06:retur_beli.buat:Form Retur ke Supplier",
+   "P11:klaim_retur.kirim:Retur Beli baru"
+  ],
+  [
+   "P06:retur_beli.buat:Diteruskan dari retur pelanggan",
+   "P11:klaim_retur.kirim:Teruskan ke pemasok di rincian (alur lama)"
+  ]
+ ],
+ "retur_beli.setujui": [
+  [
+   "P06:retur_beli.setujui:Layar retur",
+   "P18:retur_beli.setujui:Layar Retur Pembelian"
+  ],
+  [
+   "P06:retur_beli.setujui:Pusat Persetujuan",
+   "P18:retur_beli.setujui:Pusat Persetujuan di komputer (jendela)"
+  ]
+ ],
+ "penempatan_rak.tetapkan": [
+  [
+   "P07:penempatan_rak.tetapkan:Pindai rak saat menerima",
+   "P08:penempatan_rak.tetapkan:Rak saat memindai barang datang"
+  ],
+  [
+   "P07:penempatan_rak.tetapkan:Lokasi Rak: belum ditempatkan",
+   "P08:penempatan_rak.tetapkan:Taruh di rak"
+  ],
+  [
+   "P07:penempatan_rak.tetapkan:Rak di HP",
+   "P08:penempatan_rak.tetapkan:Taruh di rak lewat HP"
+  ]
+ ],
+ "pindah_antar_gudang_perintah.terima": [
+  [
+   "P07:pindah_antar_gudang_perintah.terima:Catat muatan",
+   "P17:pindah_antar_gudang_perintah.terima:Muatan tiba (komputer)"
+  ],
+  [
+   "P07:pindah_antar_gudang_perintah.terima:Selesaikan",
+   "P17:pindah_antar_gudang_perintah.terima:Konfirmasi tiba dan tutup (komputer)"
+  ],
+  [
+   "P07:pindah_antar_gudang_perintah.terima:Alat genggam C72",
+   "P17:pindah_antar_gudang_perintah.terima:Masuk Putaway di alat pindai"
+  ],
+  [
+   "P07:pindah_antar_gudang_perintah.terima:Gerbang RFID",
+   "P17:pindah_antar_gudang_perintah.terima:Gerbang masuk"
+  ]
+ ],
+ "barang_bs.hapus": [
+  [
+   "P08:barang_bs.hapus:Setujui atau tolak di Stok BS",
+   "P18:barang_bs.setujui:Layar Barang BS"
+  ]
+ ],
+ "barang_ditahan.lepas": [
+  [
+   "P10:barang_ditahan.lepas:Lepas di Stok Multi-Bucket",
+   "P02:stok.lepas:Lepas di Stok terinci",
+   "P08:barang_ditahan.lepas:Lepas di tab Ditahan"
+  ],
+  [
+   "P10:barang_ditahan.lepas:Lepas dari kartu roll atau pindai HP",
+   "P02:stok.lepas:Lepas tahanan roll",
+   "P08:barang_ditahan.lepas:Lepas satu roll",
+   "P09:barang_ditahan.lepas:Lepas tahanan roll dari kartu roll atau MD Quality"
+  ],
+  [
+   "P10:barang_ditahan.lepas:Lepas di baris SPK",
+   "P18:barang_ditahan.putuskan:Layar Inspeksi",
+   "P19:barang_ditahan.putuskan:SPK inspeksi di komputer"
+  ],
+  [
+   "P18:barang_ditahan.putuskan:HP Meja Gudang",
+   "P19:barang_ditahan.putuskan:Meja Gudang di HP"
+  ]
+ ],
+ "barang_ditahan.tahan": [
+  [
+   "P02:stok.tahan:Tahan di Stok terinci (menurut jumlah)",
+   "P08:barang_ditahan.tahan:Tahan menurut jumlah",
+   "P10:barang_ditahan.tahan:Tahan per jumlah di Stok Multi-Bucket"
+  ],
+  [
+   "P10:barang_ditahan.tahan:Tahan roll dari kartu roll atau pindai HP",
+   "P02:stok.tahan:Tahan roll di layar stok",
+   "P08:barang_ditahan.tahan:Tahan satu roll"
+  ],
+  [
+   "P10:barang_ditahan.tahan:Otomatis dari hasil periksa warna, handfeel, cacat, atau cek acak",
+   "P08:barang_ditahan.tahan:Ditahan saat inspeksi"
+  ]
+ ],
+ "barang_keluar_manual.selesaikan": [
+  [
+   "P17:barang_keluar_manual.buat:Komputer: Barang keluar manual",
+   "P08:barang_keluar_manual.buat:Barang Keluar Manual di komputer",
+   "P08:barang_keluar_manual.selesaikan:Catat di komputer"
+  ],
+  [
+   "P17:barang_keluar_manual.buat:Alat pindai: Barang keluar",
+   "P08:barang_keluar_manual.buat:Barang Keluar Manual di C72",
+   "P08:barang_keluar_manual.selesaikan:Kirim langsung dari C72"
+  ]
+ ],
+ "gudang.buat": [
+  [
+   "P08:gudang.buat:Gudang baru",
+   "P18:gudang.buat:Tombol Gudang baru"
+  ]
+ ],
+ "opname.setujui": [
+  [
+   "P08:opname.setujui:Setujui, opname per barang",
+   "P18:opname.setujui:Layar Opname"
+  ],
+  [
+   "P18:opname.setujui:Pusat Persetujuan di komputer (jendela)",
+   "P08:opname.setujui:Setujui dari Pusat Persetujuan dan meja"
+  ],
+  [
+   "P08:opname.setujui:Setujui di HP",
+   "P18:opname.setujui:Tolak dari layar Opname di HP"
+  ]
+ ],
+ "pindah_gudang.setujui": [
+  [
+   "P08:pindah_gudang.setujui:Setujui di komputer",
+   "P18:pindah_gudang.setujui:Layar Transfer",
+   "P19:pindah_gudang.setujui:Transfer gudang"
+  ],
+  [
+   "P18:pindah_gudang.setujui:Pusat Persetujuan di komputer (tombol Setujui saja)",
+   "P19:pindah_gudang.setujui:Pusat Persetujuan › jenis lain"
+  ],
+  [
+   "P18:pindah_gudang.setujui:Persetujuan di HP (tombol Setujui saja)",
+   "P19:pindah_gudang.setujui:HP: tab Persetujuan"
+  ],
+  [
+   "P18:pindah_gudang.setujui:Beranda Gudang (tombol Setujui); Meja Gudang (Setujui dan Tolak)",
+   "P19:pindah_gudang.setujui:Meja Gudang (komputer dan HP)"
+  ]
+ ],
+ "pindah_gudang.terima": [
+  [
+   "P17:pindah_gudang.terima:Terima per roll (komputer)",
+   "P08:pindah_gudang.terima:Terima di komputer"
+  ],
+  [
+   "P17:pindah_gudang.terima:Transfer di HP",
+   "P08:pindah_gudang.terima:Terima di HP"
+  ],
+  [
+   "P17:pindah_gudang.terima:Transfer masuk di alat pindai",
+   "P08:pindah_gudang.terima:Terima di C72"
+  ],
+  [
+   "P17:pindah_gudang.terima:Gerbang masuk (gedung bermode gerbang)",
+   "P08:pindah_gudang.terima:Terlihat gerbang RFID"
+  ]
+ ],
+ "potong.potong": [
+  [
+   "P08:potong.potong:Potong untuk uji mutu",
+   "P10:roll.potong:Potong contoh di SPK"
+  ]
+ ],
+ "roll.ubah": [
+  [
+   "P08:roll.ubah:Ubah data roll di jejak barang",
+   "P17:roll.ubah:Ubah data roll (komputer)"
+  ],
+  [
+   "P08:roll.ubah:Ubah data roll di C72",
+   "P17:roll.ubah:Ubah data roll (alat pindai)"
+  ],
+  [
+   "P08:roll.ubah:Koreksi grade tanpa inspeksi",
+   "P17:roll.ubah:Koreksi grade di pemeriksaan mutu"
+  ]
+ ],
+ "stok.proses": [
+  [
+   "P02:stok.proses:Proses / Selesai di Stok terinci",
+   "P08:stok.proses:Tombol Proses"
+  ],
+  [
+   "P02:stok.proses:Perbaikan barang",
+   "P08:stok.proses:Kirim ke perbaikan"
+  ]
+ ],
+ "stok_awal.catat": [
+  [
+   "P01:stok_awal.catat:Daftar Awal di HP",
+   "P17:stok_awal.catat:HP: Pendaftaran awal"
+  ],
+  [
+   "P01:stok_awal.catat:Daftar Awal di alat pindai C5",
+   "P17:stok_awal.catat:Alat pindai: Daftar Awal"
+  ]
+ ],
+ "stok_awal.setujui": [
+  [
+   "P01:stok_awal.setujui:Setujui hitungan lalu setujui nilai",
+   "P18:stok.setujui:Pendaftaran Awal"
+  ]
+ ],
+ "barang_keluar.perbaiki": [
+  [
+   "P09:barang_keluar.perbaiki:Roll tidak ketemu di HP atau Laporkan kendala di komputer, lalu Putuskan",
+   "P18:barang_keluar.putuskan:Layar Eskalasi Gudang"
+  ]
+ ],
+ "barang_keluar.periksa": [
+  [
+   "P09:barang_keluar.periksa:Cek muat di komputer",
+   "P17:barang_keluar.muat:Cek muat di komputer"
+  ],
+  [
+   "P09:barang_keluar.periksa:Cek muat di HP gudang",
+   "P17:barang_keluar.muat:Muat di HP"
+  ],
+  [
+   "P09:barang_keluar.periksa:Cek muat dengan alat C5",
+   "P17:barang_keluar.muat:Keluar SO di alat pindai"
+  ],
+  [
+   "P09:barang_keluar.periksa:Setujui tanpa cek muat",
+   "P17:barang_keluar.muat:Izin berangkat tanpa cek"
+  ],
+  [
+   "P09:barang_keluar.periksa:Gerbang RFID membaca truknya sesudah surat jalan terbit",
+   "P17:barang_keluar.muat:Gerbang keluar (gedung bermode gerbang)"
+  ]
+ ],
+ "kiriman.terima": [
+  [
+   "P09:kiriman.terima:Tandai Diterima (Selesai) di rincian pesanan",
+   "P02:pesanan.terima:Tandai Diterima di rincian pesanan"
+  ],
+  [
+   "P09:kiriman.terima:Serah terima dengan kode (diambil sendiri)",
+   "P02:pesanan.terima:Serah terima ambil sendiri dengan kode"
+  ],
+  [
+   "P09:kiriman.terima:Serahkan barang di HP sopir",
+   "P02:pesanan.terima:Bukti serah terima sopir atau logistik"
+  ]
+ ],
+ "kiriman.ubah": [
+  [
+   "P09:kiriman.ubah:Atur kiriman di rincian pesanan (sales)",
+   "P02:kiriman.ubah:Kiriman di rincian pesanan"
+  ],
+  [
+   "P09:kiriman.ubah:Ubah pesanan, bagian Pengiriman (sales atau Admin Sales)",
+   "P02:kiriman.ubah:Ubah pesanan, bagian Pengiriman"
+  ],
+  [
+   "P09:kiriman.ubah:Tetapkan pengiriman di papan Rencana kirim (logistik)",
+   "P02:kiriman.ubah:Logistik menetapkan pengiriman"
+  ],
+  [
+   "P09:kiriman.ubah:Isian saat menyusun atau mengubah perjalanan",
+   "P02:kiriman.ubah:Menyusun truk (tanggal dan kurir ikut ditetapkan)"
+  ]
+ ],
+ "ongkir.bayar": [
+  [
+   "P09:ongkir.bayar:Buat tagihan ekspedisi dari catatan ongkir",
+   "P14:ongkir.bayar:Ongkir pengiriman › Tagihan ekspedisi"
+  ],
+  [
+   "P09:ongkir.bayar:Bayar dari kas kecil dari catatan ongkir",
+   "P14:ongkir.bayar:Ongkir pengiriman › Bayar dari kas kecil"
+  ],
+  [
+   "P09:ongkir.bayar:Pengeluaran kas kecil diketik langsung",
+   "P14:ongkir.bayar:Kas Kecil › Pengeluaran"
+  ]
+ ],
+ "ongkir.catat": [
+  [
+   "P09:ongkir.catat:Catat ongkir di perjalanan atau pengiriman",
+   "P11:ongkir.catat:Ongkir perjalanan atau pengiriman"
+  ],
+  [
+   "P09:ongkir.catat:Ongkir retur di rincian retur (termasuk kirim barang pengganti)",
+   "P11:ongkir.catat:Panel Ongkir retur (alur lama)"
+  ],
+  [
+   "P09:ongkir.catat:Biaya kiriman ke Rancamalang",
+   "P11:ongkir.catat:Biaya kiriman retur"
+  ]
+ ],
+ "hasil_makloon.terima": [
+  [
+   "P07:hasil_makloon.terima:Kedatangan Barang (makloon)",
+   "P10:hasil_makloon.terima:Menutup Kedatangan Barang"
+  ],
+  [
+   "P07:hasil_makloon.terima:Terima Hasil di order makloon",
+   "P10:hasil_makloon.terima:Terima hasil di layar SPK (cara lama)"
+  ]
+ ],
+ "inspeksi.buat": [
+  [
+   "P10:inspeksi.buat:Permintaan QC di pesanan penjualan",
+   "P02:inspeksi.ajukan:Kartu QC di rincian pesanan dan HP"
+  ],
+  [
+   "P10:inspeksi.buat:Tombol Buat SPK",
+   "P11:inspeksi.terbitkan:Inspeksi baru"
+  ],
+  [
+   "P10:inspeksi.buat:Buat SPK dari retur",
+   "P11:inspeksi.terbitkan:Terbitkan SPK QC"
+  ],
+  [
+   "P10:inspeksi.buat:Periksa 4 titik dari antrean, SPK MD Quality, atau roll",
+   "P07:inspeksi.ajukan:SPK periksa 4 titik"
+  ]
+ ],
+ "inspeksi.periksa": [
+  [
+   "P10:inspeksi.periksa:Isian per roll, lembar periksa, dan HP di dalam SPK",
+   "P11:inspeksi.periksa:SPK inspeksi (komputer)"
+  ]
+ ],
+ "klaim_makloon.putuskan": [
+  [
+   "P10:klaim_makloon.putuskan:Layar Klaim Makloon",
+   "P18:klaim_makloon.setujui:Layar Klaim Makloon"
+  ],
+  [
+   "P10:klaim_makloon.putuskan:Pusat Persetujuan",
+   "P18:klaim_makloon.setujui:Pusat Persetujuan di komputer (tab Matriks divisi; di Jenis lain hanya tautan)"
+  ]
+ ],
+ "makloon.buat": [
+  [
+   "P10:makloon.buat:Realisasi permintaan beli",
+   "P06:makloon.buat:Dari baris permintaan beli"
+  ],
+  [
+   "P10:makloon.buat:Wizard SPK",
+   "P06:makloon.buat:Wizard makloon"
+  ]
+ ],
+ "makloon.putuskan": [
+  [
+   "P10:makloon.putuskan:Pusat Persetujuan",
+   "P18:makloon.setujui:Matriks divisi"
+  ]
+ ],
+ "perbaikan.kirim": [
+  [
+   "P08:perbaikan.kirim:Kirim ke perbaikan",
+   "P10:perbaikan.kirim:Kirim (komputer dan HP)"
+  ]
+ ],
+ "qc_kedatangan.putuskan": [
+  [
+   "P10:qc_kedatangan.putuskan:Jendela keputusan lama di Antrean QC",
+   "P07:qc_kedatangan.putuskan:Layar QC kedatangan"
+  ],
+  [
+   "P10:qc_kedatangan.putuskan:Menutup SPK (komputer dan HP)",
+   "P07:qc_kedatangan.putuskan:Tutup SPK inspeksi"
+  ]
+ ],
+ "susut_makloon.putuskan": [
+  [
+   "P10:susut_makloon.putuskan:Rincian SPK",
+   "P18:makloon.putuskan:Layar Order Makloon"
+  ]
+ ],
+ "barang_retur.ambil": [
+  [
+   "P09:barang_retur.ambil:Sopir di perjalanan: foto dan bawa, atau tidak terambil",
+   "P11:barang_retur.ambil:Sopir menjemput di perjalanan"
+  ],
+  [
+   "P09:barang_retur.ambil:Sales di HP: ambil barang (dibawa sendiri, armada, atau ekspedisi)",
+   "P11:barang_retur.ambil:Sales memindai yang dibawa (HP)"
+  ],
+  [
+   "P09:barang_retur.ambil:Panel Pengembalian barang di retur alur lama: tandai sudah dijemput",
+   "P11:barang_retur.ambil:Panel Pengembalian barang (alur lama)"
+  ],
+  [
+   "P09:barang_retur.ambil:Kiriman Retur antar gudang yang mengambil dari toko atau pemegang",
+   "P11:barang_retur.ambil:Kiriman retur dengan asal toko"
+  ]
+ ],
+ "barang_retur.kirim": [
+  [
+   "P09:barang_retur.kirim:Sopir menyerahkan lagi barang yang masih di truk",
+   "P11:barang_retur.kirim:Sopir mengembalikan"
+  ],
+  [
+   "P09:barang_retur.kirim:Gudang atau sales mencatat sudah dikembalikan",
+   "P11:barang_retur.kirim:Kembalikan ke pelanggan (gudang)"
+  ],
+  [
+   "P09:barang_retur.kirim:Kirim balik roll Diskon atau Tolak",
+   "P11:barang_retur.kirim:Surat jalan kembali (alur lama)"
+  ]
+ ],
+ "retur_antar_pt.buat": [
+  [
+   "P11:barang_retur.pindahkan:Kembalikan ke PT pemasok (Tujuan barang retur)",
+   "P15:retur_antar_pt.buat:Keputusan retur pelanggan: kembalikan ke PT pemasok"
+  ],
+  [
+   "P11:barang_retur.pindahkan:Retur Antar-PT",
+   "P15:retur_antar_pt.buat:Retur di rincian transaksi"
+  ]
+ ],
+ "retur_antar_pt.setujui": [
+  [
+   "P15:retur_antar_pt.setujui:Daftar retur",
+   "P18:retur_antar_pt.setujui:Layar Antar-PT, bagian Retur"
+  ],
+  [
+   "P15:retur_antar_pt.setujui:Pusat Persetujuan",
+   "P18:retur_antar_pt.setujui:Pusat Persetujuan di komputer (tombol Setujui saja)"
+  ]
+ ],
+ "retur_jual.setujui": [
+  [
+   "P11:retur_jual.setujui:Rincian retur",
+   "P18:retur_jual.setujui:Layar Retur"
+  ],
+  [
+   "P11:retur_jual.setujui:Pusat Persetujuan dan Meja Kerja",
+   "P18:retur_jual.setujui:Pusat Persetujuan di komputer (jendela)"
+  ],
+  [
+   "P11:retur_jual.setujui:Persetujuan di HP",
+   "P18:retur_jual.setujui:Persetujuan di HP (jendela)"
+  ]
+ ],
+ "faktur_pajak.batal": [
+  [
+   "P12:faktur_pajak.batal:Batalkan faktur di Faktur Keluaran",
+   "P15:faktur_pajak.batal:Batalkan faktur di Faktur Pajak"
+  ],
+  [
+   "P12:faktur_pajak.batal:Batalkan faktur antar-PT",
+   "P15:faktur_pajak.batal:Batalkan pasangan di layar Antar-PT"
+  ]
+ ],
+ "faktur_pajak.susun_draf": [
+  [
+   "P12:faktur_pajak.susun_draf:Pemulih harian",
+   "P13:faktur_pajak.terbitkan:Tugas malam memulihkan draf"
+  ]
+ ],
+ "faktur_pajak.terbitkan": [
+  [
+   "P12:faktur_pajak.terbitkan:Faktur antar-PT",
+   "P15:faktur_pajak.terbitkan:Faktur pajak antar-PT"
+  ],
+  [
+   "P12:faktur_pajak.terbitkan:Terbitkan draf (per surat jalan, ongkir, dokumen retur)",
+   "P15:faktur_pajak.terbitkan:Faktur pajak pelanggan (terbit dan ganti)"
+  ]
+ ],
+ "penagihan.catat": [
+  [
+   "P01:penagihan.catat:Tindak lanjut di Penagihan (komputer) dan Umur piutang",
+   "P12:penagihan.catat:Tindak lanjut di Penagihan"
+  ],
+  [
+   "P01:penagihan.catat:Catat hasil di Penagihan HP",
+   "P12:penagihan.catat:Tindak lanjut di HP sales (daftar tagih dan kartu toko)"
+  ],
+  [
+   "P01:penagihan.catat:Catat tindak lanjut di kartu pelanggan (komputer, HP)",
+   "P12:penagihan.catat:Tindak lanjut di kartu pelanggan dan rincian Piutang"
+  ],
+  [
+   "P01:penagihan.catat:Kartu Tanya KN",
+   "P12:penagihan.catat:Kartu Tanya KN Catat tindak lanjut dan Catat janji bayar"
+  ]
+ ],
+ "penagihan.ingatkan": [
+  [
+   "P12:penagihan.ingatkan:Tandai sudah diingatkan",
+   "P01:penagihan.ingatkan:Tandai diingatkan (Penagihan, HP, Meja Keuangan, Meja Admin Sales, Tanya KN)",
+   "P19:penagihan.ingatkan:Meja Admin Sales / Pelanggan: Catat sudah ditagih"
+  ],
+  [
+   "P12:penagihan.ingatkan:Kartu Tanya KN Tandai sudah diingatkan",
+   "P19:penagihan.ingatkan:Kartu Tanya KN: Tandai sudah diingatkan"
+  ]
+ ],
+ "saldo_titipan.pakai": [
+  [
+   "P11:saldo_titipan.bayar:Pakai saldo",
+   "P12:saldo_kredit.pakai:Pakai saldo di layar Titipan dan Saldo",
+   "P14:saldo_titipan.catat:Titipan & Saldo Pelanggan (alamat lama advance-report)"
+  ],
+  [
+   "P11:saldo_titipan.bayar:Otomatis saat pesanan pengganti dibuat",
+   "P12:saldo_kredit.pakai:Otomatis ke pesanan pengganti retur"
+  ]
+ ],
+ "selisih_bayar.putuskan": [
+  [
+   "P12:selisih_bayar.putuskan:Antrean Selisih Bayar dan Pusat Persetujuan",
+   "P18:selisih_bayar.putuskan:Layar Rencana Pembayaran"
+  ]
+ ],
+ "uang_masuk.batal": [
+  [
+   "P12:uang_masuk.batal:Batalkan penerimaan di Riwayat penerimaan",
+   "P14:uang_masuk.batal:Lepas mutasi lalu batal kwitansi"
+  ],
+  [
+   "P12:uang_masuk.batal:Batalkan kwitansi dari mutasi",
+   "P14:uang_masuk.batal:Batalkan kwitansi dari mutasi"
+  ]
+ ],
+ "uang_masuk.catat": [
+  [
+   "P12:uang_masuk.catat:Form Terima pembayaran (satu form di Piutang, Penagihan, kartu pelanggan, rincian pesanan, gerbang kirim, Meja Keuangan, HP sales)",
+   "P14:uang_masuk.catat:Uang Masuk (kwitansi) lalu dicocokkan"
+  ],
+  [
+   "P12:uang_masuk.catat:Catat sebagai kwitansi dari mutasi bank",
+   "P14:uang_masuk.catat:Kwitansi dari mutasi / terima laporan bayar"
+  ],
+  [
+   "P12:uang_masuk.catat:Kwitansi otomatis saat mutasi diimpor atau Cocokkan otomatis",
+   "P14:uang_masuk.catat:Kwitansi otomatis saat impor / cocokkan"
+  ],
+  [
+   "P12:uang_masuk.catat:Titipan dana bank dialokasikan ke pesanan",
+   "P14:uang_masuk.catat:Titipkan lalu Alokasikan"
+  ]
+ ],
+ "uang_masuk.putuskan": [
+  [
+   "P18:uang_masuk.putuskan:Meja Keuangan",
+   "P12:uang_masuk.tolak_laporan:Tombol Tolak"
+  ]
+ ],
+ "kontrabon.periksa": [
+  [
+   "P18:kontrabon.periksa:Rincian Kontrabon",
+   "P12:kontrabon.periksa:Memverifikasi kontrabon"
+  ]
+ ],
+ "kontrabon.putuskan": [
+  [
+   "P12:kontrabon.putuskan:Memutus selisih di kontrabon",
+   "P18:kontrabon.putuskan:Jendela keputusan di Kontrabon"
+  ]
+ ],
+ "kontrabon.setujui": [
+  [
+   "P18:kontrabon.setujui:Rincian Kontrabon",
+   "P12:kontrabon.setujui:Menyetujui kontrabon"
+  ]
+ ],
+ "tagihan_biaya.catat": [
+  [
+   "P13:tagihan_biaya.catat:Tagihan vendor kampanye",
+   "P05:tagihan_biaya.buat:Tagihan vendor kampanye"
+  ],
+  [
+   "P13:tagihan_biaya.catat:Buat tagihan biaya",
+   "P05:tagihan_biaya.buat:Tagihan biaya"
+  ]
+ ],
+ "tagihan_pemasok.setujui": [
+  [
+   "P13:tagihan_pemasok.setujui:Daftar dan rincian Tagihan",
+   "P05:tagihan_biaya.setujui:Setujui di layar Tagihan pemasok",
+   "P18:tagihan_pemasok.setujui:Layar Tagihan Pemasok",
+   "P18:tagihan_biaya.setujui:Layar Tagihan Pemasok"
+  ],
+  [
+   "P13:tagihan_pemasok.setujui:Layar kampanye",
+   "P05:tagihan_biaya.setujui:Setujui di layar Kampanye",
+   "P18:tagihan_pemasok.setujui:Layar Kampanye"
+  ],
+  [
+   "P18:tagihan_pemasok.setujui:Pusat Persetujuan di komputer (tombol Setujui saja)",
+   "P05:tagihan_biaya.setujui:Pusat Persetujuan dan lonceng",
+   "P13:tagihan_pemasok.setujui:Pusat Persetujuan komputer dan HP",
+   "P18:tagihan_biaya.setujui:Pusat Persetujuan di komputer (tombol Setujui saja)"
+  ],
+  [
+   "P18:tagihan_pemasok.setujui:Tombol Setujui di lonceng (tagihan kampanye)",
+   "P13:tagihan_pemasok.setujui:Lonceng (hanya tagihan kampanye)"
+  ],
+  [
+   "P18:tagihan_pemasok.setujui:Persetujuan di HP (tombol Setujui saja)",
+   "P18:tagihan_biaya.setujui:Persetujuan di HP (tombol Setujui saja)"
+  ],
+  [
+   "P18:tagihan_pemasok.setujui:Beranda Finance (tombol)",
+   "P18:tagihan_biaya.setujui:Meja Keuangan (antrean tagihan biaya)"
+  ],
+  [
+   "P10:tagihan_pemasok.setujui:Rincian SPK makloon",
+   "P13:tagihan_pemasok.setujui:Selisih faktur makloon atau perbaikan",
+   "P18:tagihan_pemasok.setujui:Order Makloon dan Perbaikan (selisih faktur jasa)"
+  ]
+ ],
+ "tagihan_pemasok.tolak": [
+  [
+   "P13:tagihan_pemasok.tolak:Tolak di rincian Tagihan",
+   "P05:tagihan_biaya.tolak:Tolak di layar Tagihan pemasok"
+  ],
+  [
+   "P13:tagihan_pemasok.tolak:Tolak di layar kampanye",
+   "P05:tagihan_biaya.tolak:Tolak di layar Kampanye"
+  ]
+ ],
+ "uang_muka_pemasok.pindahkan": [
+  [
+   "P13:uang_muka_pemasok.pindahkan:Pindah saldo uang muka pemasok",
+   "P18:akun.putuskan:Layar Pindah Saldo Uang Muka Pemasok"
+  ]
+ ],
+ "uang_muka_pemasok.setujui": [
+  [
+   "P13:uang_muka_pemasok.setujui:Panel uang muka",
+   "P18:uang_muka_pemasok.setujui:Layar Hutang per Pemasok"
+  ],
+  [
+   "P18:uang_muka_pemasok.setujui:Pusat Persetujuan di komputer (tombol Setujui saja)",
+   "P13:uang_muka_pemasok.setujui:Pusat Persetujuan komputer dan HP"
+  ]
+ ],
+ "biaya.bayar": [
+  [
+   "P13:biaya.bayar:Tagihan biaya lalu Bayar",
+   "P14:kas.catat:Tagihan biaya lalu dibayar"
+  ],
+  [
+   "P13:biaya.bayar:Kas keluar manual",
+   "P14:kas.catat:Transaksi Kas (kas keluar manual)"
+  ],
+  [
+   "P13:biaya.bayar:Catat biaya dari mutasi bank",
+   "P14:kas.catat:Rekonsiliasi › Catat dari mutasi › Biaya"
+  ],
+  [
+   "P13:biaya.bayar:Pengeluaran kas kecil",
+   "P14:kas.catat:Kas Kecil › Pengeluaran"
+  ],
+  [
+   "P13:biaya.bayar:Penggantian uang karyawan",
+   "P14:kas.catat:Reimbursement karyawan"
+  ],
+  [
+   "P13:biaya.bayar:Kartu Tanya KN kas manual",
+   "P14:kas.catat:Kartu Tanya KN catat kas manual"
+  ]
+ ],
+ "kas.setujui": [
+  [
+   "P14:kas.setujui:Pengajuan kas keluar manual",
+   "P18:kas.setujui:Layar Transaksi Kas"
+  ],
+  [
+   "P14:kas.setujui:Pengajuan pengeluaran kas kecil",
+   "P18:kas_kecil.setujui:Layar Kas Kecil"
+  ],
+  [
+   "P14:kas.setujui:Pengajuan catat dari mutasi",
+   "P18:rekonsiliasi_bank.setujui:Rekonsiliasi Bank"
+  ]
+ ],
+ "opname_kas.setujui": [
+  [
+   "P18:opname_kas.setujui:Layar Opname Kas",
+   "P14:opname_kas.setujui:Setujui",
+   "P14:opname_kas.tolak:Tolak"
+  ]
+ ],
+ "penggantian_biaya.setujui": [
+  [
+   "P14:penggantian_biaya.setujui:Setujui klaim",
+   "P18:penggantian_biaya.setujui:Layar Kas Kecil"
+  ]
+ ],
+ "pindah_dana.setujui": [
+  [
+   "P14:pindah_dana.setujui:Setujui",
+   "P18:pindah_dana.setujui:Layar Pindah Dana"
+  ]
+ ],
+ "rekening.pindahkan": [
+  [
+   "P14:rekening.pindahkan:Siapkan lalu setujui",
+   "P14:rekening.tolak:Tolak",
+   "P18:akun.setujui:Layar Akun per Rekening"
+  ]
+ ],
+ "rekening.setujui": [
+  [
+   "P14:rekening.setujui:Panel perubahan menunggu",
+   "P18:rekening.setujui:Rekening dan Saldo"
+  ]
+ ],
+ "setoran_kas.terima": [
+  [
+   "P12:setoran_kas.terima:Terima setoran titipan",
+   "P14:setoran_kas.terima:Titipan Sales › Terima setoran"
+  ],
+  [
+   "P12:setoran_kas.terima:Kasus rekening pribadi karyawan, langkah 2",
+   "P14:setoran_kas.terima:Kasus Keuangan › Catat setoran karyawan"
+  ]
+ ],
+ "uang_muka_karyawan.setujui": [
+  [
+   "P14:uang_muka_karyawan.setujui:Setujui",
+   "P18:uang_muka_karyawan.setujui:Layar Uang Muka"
+  ]
+ ],
+ "badan_usaha.tetapkan": [
+  [
+   "P18:badan_usaha.tetapkan:Ubah status PKP di Profil PT",
+   "P15:badan_usaha.ubah:Ubah status PKP di profil PT"
+  ]
+ ],
+ "gagal_posting.perbaiki": [
+  [
+   "P15:gagal_posting.perbaiki:Ulang di Posting Gagal",
+   "P12:gagal_posting.perbaiki:Posting Gagal"
+  ]
+ ],
+ "jurnal.catat": [
+  [
+   "P15:jurnal.catat:Usulan disetujui orang kedua",
+   "P18:jurnal.setujui:Layar Buku Besar"
+  ]
+ ],
+ "pajak.bayar": [
+  [
+   "P14:pajak.bayar:Setor pajak",
+   "P15:pajak.bayar:Setor pajak"
+  ],
+  [
+   "P14:pajak.bayar:Catat dari mutasi › Setor pajak",
+   "P15:pajak.bayar:Catat dari mutasi bank"
+  ],
+  [
+   "P14:pajak.bayar:Transaksi Kas (ditolak bila katanya setor pajak)",
+   "P15:pajak.bayar:Kas manual (ditolak bila berkata setor PPN atau PPh)"
+  ]
+ ],
+ "periode.buka_lagi": [
+  [
+   "P15:periode.buka_lagi:Usul Buka Periode lalu disetujui",
+   "P18:periode.setujui:Layar Buka Periode"
+  ]
+ ],
+ "transaksi_antar_pt.setujui": [
+  [
+   "P15:transaksi_antar_pt.setujui:Konfirmasi",
+   "P18:transaksi_antar_pt.setujui:Layar Antar-PT"
+  ]
+ ],
+ "cuti.putuskan": [
+  [
+   "P16:cuti.putuskan:Setujui/Tolak di Cuti & Izin (Pusat Persetujuan membuka layar ini)",
+   "P18:cuti.setujui:Layar Cuti"
+  ]
+ ],
+ "gaji.setujui": [
+  [
+   "P16:gaji.setujui:Ajukan, Sahkan, Kembalikan di Proses Gaji (Pusat Persetujuan membuka layar ini)",
+   "P18:gaji.setujui:Layar Proses Gaji"
+  ]
+ ],
+ "gaji.tetapkan": [
+  [
+   "P16:gaji.tetapkan:Ajukan lalu sahkan di Riwayat Kompensasi",
+   "P18:komponen_gaji.setujui:Riwayat Kompensasi di kartu karyawan"
+  ]
+ ],
+ "insentif.catat": [
+  [
+   "P16:insentif.catat:Bukukan akrual komisi",
+   "P01:insentif.catat:Bukukan akrual komisi"
+  ]
+ ],
+ "insentif.setujui": [
+  [
+   "P16:insentif.setujui:Sahkan/Kembalikan di rincian lembar (Pusat Persetujuan membuka layar ini)",
+   "P18:insentif.setujui:Layar Lembar Insentif"
+  ]
+ ],
+ "karyawan.nonaktifkan": [
+  [
+   "P16:karyawan.nonaktifkan:Nonaktifkan akun",
+   "P18:pengguna.nonaktifkan:Nonaktifkan di Akun"
+  ],
+  [
+   "P16:karyawan.nonaktifkan:Tombol Tandai keluar",
+   "P18:pengguna.nonaktifkan:Tandai keluar atau ubah status di data karyawan"
+  ]
+ ],
+ "lembur.putuskan": [
+  [
+   "P16:lembur.putuskan:Setujui/Tolak di Lembur (Pusat Persetujuan membuka layar ini)",
+   "P18:lembur.setujui:Layar Lembur"
+  ]
+ ],
+ "masukan_gaji.catat": [
+  [
+   "P16:masukan_gaji.catat:Tambah masukan (diketik)",
+   "P18:komponen_gaji.putuskan:Masukan Gaji"
+  ]
+ ],
+ "cetak.periksa": [
+  [
+   "P17:cetak.periksa:Cek nomor label roll potongan",
+   "P08:potong.periksa:Pindai label potongan"
+  ],
+  [
+   "P17:cetak.periksa:Komputer: tab cetak dan cek label",
+   "P08:potong.periksa:Terbaca saat cek RFID"
+  ]
+ ],
+ "tag_rfid.pasang": [
+  [
+   "P17:tag_rfid.pasang:Otomatis saat roll diterima",
+   "P07:tag_rfid.pasang:Otomatis saat roll lahir"
+  ],
+  [
+   "P17:tag_rfid.pasang:Tombol tag di pindai penerimaan (komputer)",
+   "P07:tag_rfid.pasang:Tag RFID di baris roll"
+  ],
+  [
+   "P17:tag_rfid.pasang:Pasang tag / Pasang tag otomatis (komputer)",
+   "P07:tag_rfid.pasang:RFID Hub"
+  ]
+ ],
+ "pengaturan.ubah": [
+  [
+   "P18:pengaturan.ubah:Semua pengaturan dan halaman aturan per urusan",
+   "P07:pengaturan.ubah:Pusat Pengaturan"
+  ],
+  [
+   "P18:pengaturan.ubah:Rute lama satuan penerimaan",
+   "P07:pengaturan.ubah:Rute aturan satuan (tanpa layar)"
+  ]
+ ],
+ "pengguna.ubah": [
+  [
+   "P18:pengguna.ubah:Pilihan Akun tertaut di formulir karyawan",
+   "P16:karyawan.pasang:Tautkan ke Akun Pengguna di form karyawan"
+  ],
+  [
+   "P18:pengguna.ubah:Formulir akun",
+   "P16:karyawan.pasang:Ubah akun"
+  ],
+  [
+   "P18:pengguna.ubah:Terapkan usulan di Cek Peran",
+   "P16:karyawan.pasang:Ganti peran massal dan usulan peran"
+  ]
+ ],
+ "tanya_kn.putuskan": [
+  [
+   "P19:tanya_kn.putuskan:Tab Tindakan",
+   "P18:tanya_kn.setujui:Layar Tanya KN"
+  ]
+ ]
+}

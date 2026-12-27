@@ -1,0 +1,639 @@
+{
+ "bawaan": {
+  "cara_lama": "lama",
+  "aturan_beda": "aturan",
+  "batal_beda": "ikut",
+  "tidak_saling_tahu": "ikut",
+  "angka_beda": "angka",
+  "aturan_kembar": "aturan",
+  "isian_ulang": "nomor",
+  "pintu_buntu": "buntu",
+  "nama_beda": "nama",
+  "hasil_beda": "isi"
+ },
+ "pola": [
+  {
+   "kode": "aturan",
+   "judul": "Aturannya dipasang di tombolnya, bukan di tempat hasilnya dicatat",
+   "sebab": "Setiap layar membawa penjaganya sendiri: izin, alasan, batas nilai, orang kedua, anggaran, dan akibat lanjutannya. Begitu ada tombol kedua untuk pekerjaan yang sama, penjaga itu harus ditulis lagi, dan biasanya ada yang tertinggal.",
+   "contoh": [
+    [
+     "P12:saldo_titipan.kembalikan|A0798~A0361|aturan_beda",
+     "Rp20 juta ditolak lewat Selisih bayar, tetapi keluar lewat Kasus Keuangan oleh satu orang finance."
+    ],
+    [
+     "P03:koreksi_pesanan.ajukan|A0151~A0766|hasil_beda",
+     "Harga pesanan yang sudah disepakati ditimpa tanpa persetujuan dan tanpa kabar ke sales."
+    ],
+    [
+     "P07:barang_datang.terima|A0399~A0514|hasil_beda",
+     "Cara lama tidak membuat tugas untuk sisa barang; kirimannya besok ditolak di semua pintu."
+    ],
+    [
+     "P08:stok.catat|A0616~A0725~A0221|aturan_beda",
+     "Sekali tekan menambah 100 kg siap jual tanpa alasan, nomor dokumen, dan pembukuan."
+    ]
+   ],
+   "perbaikan": "Satu pekerjaan, satu fungsi di server yang memeriksa semua syarat dan mengerjakan semua akibatnya. Layar, HP, Tanya KN, dan tugas otomatis hanya memanggilnya. Pemeriksa otomatis menolak kode yang menulis stok, uang, atau status di luar fungsi itu."
+  },
+  {
+   "kode": "ikut",
+   "judul": "Satu catatan berubah, catatan yang bergantung padanya tidak ikut berubah",
+   "sebab": "Pesanan, truk, sample, desain, tagihan, kontrabon, dan kasus saling menunjuk, tetapi perubahan di satu sisi hanya ditulis di sisi itu. Pasangannya tetap berjalan dengan isi lama, atau buntu karena menunjuk sesuatu yang sudah batal. Termasuk benda yang sama yang dicatat di dua daftar, seperti dua macam Tahan dan dua macam saldo pelanggan.",
+   "contoh": [
+    [
+     "P09:kiriman.ubah|A0950~A0766|hasil_beda",
+     "Tujuan dan tanggal diganti sales, truknya tetap berangkat ke alamat lama tiga hari lebih cepat."
+    ],
+    [
+     "P10:perbaikan.terima|A1202~A0953|hasil_beda",
+     "Kain yang masih di tempat celup bisa dijual."
+    ],
+    [
+     "P13:tagihan_pemasok.batal|A1306~A0566|batal_beda:faktur_pajak",
+     "Tagihannya batal, PPN masukannya tetap diklaim."
+    ],
+    [
+     "P04:pesanan_khusus.batal|batal pesanan penjualan~pesanan khusus|tidak_saling_tahu",
+     "Barang khusus masih bisa dibelikan PO untuk pesanan yang sudah batal."
+    ]
+   ],
+   "perbaikan": "Setiap pekerjaan mengumumkan 'ini berubah' dan 'ini batal' di satu tempat; semua yang bergantung padanya terdaftar di sana dan wajib menjawab: ikut berubah, ikut batal, atau menahan. Satu benda hanya punya satu tempat mencatat keadaannya."
+  },
+  {
+   "kode": "tanpa_batal",
+   "judul": "Bisa dicatat, tidak bisa dibatalkan atau dibetulkan",
+   "sebab": "Pintu maju dibuat, pintu mundurnya tidak. Pesan penolakannya sering menyuruh 'batalkan lewat dokumen asalnya', padahal di sana tombolnya tidak ada. Orang lalu membuat catatan palsu atau jurnal tangan supaya angkanya cocok.",
+   "contoh": [
+    [
+     "P12:saldo_titipan.kembalikan|A0799~A0361|batal_beda",
+     "Transfer pengembalian yang gagal tetap tercatat keluar Rp4 juta; Kas, Kasus, dan admin sama-sama ditolak."
+    ],
+    [
+     "P14:uang_masuk.batal|A0072~A0082|batal_beda",
+     "Titipan bank yang salah alamat membuat pesanan orang lain lunas selamanya."
+    ],
+    [
+     "P07:barang_datang.terima|A0399~A0514|batal_beda",
+     "Jumlah barang datang yang salah hitung tidak bisa dikoreksi di PO-nya; tagihan 250 yard lolos untuk 240 yard."
+    ],
+    [
+     "P15:transaksi_antar_pt.bayar|A0594~A0609~A0605~A0371|batal_beda",
+     "Bayar antar-PT yang salah tidak punya jalan kembali."
+    ]
+   ],
+   "perbaikan": "Tidak ada tombol catat tanpa pasangan batalnya. Untuk setiap pekerjaan uang dan stok, pembatalannya ditulis dan diuji bersamaan: semua yang ditulis saat maju dikembalikan saat mundur, dengan alasan dan orang kedua yang sama."
+  },
+  {
+   "kode": "nomor",
+   "judul": "Tiap pintu tidak membawa nomor asalnya, jadi hal yang sama dicatat dua kali atau diketik ulang",
+   "sebab": "Dokumen berikutnya tidak diberi tahu dari mana asalnya: tagihan tidak tahu catatan ongkirnya, kwitansi tidak tahu laporan bayarnya, mutasi bank tidak tahu kas yang sudah ada. Sistem tidak bisa melihat bahwa itu hal yang sama, dan orang mengetik lagi isian yang sudah pernah diisi.",
+   "contoh": [
+    [
+     "P12:uang_masuk.catat|A0049~A0794|aturan_beda",
+     "Uang Rp3 juta menjadi dua kwitansi, pesanannya tercatat terbayar Rp6 juta."
+    ],
+    [
+     "P09:ongkir.bayar|A0659~A0330|tidak_saling_tahu",
+     "Satu perjalanan ditagih dan disahkan dua kali, Rp400.000 untuk ongkir Rp200.000."
+    ],
+    [
+     "C/P12:saldo_titipan.kembalikan|A0361~A0798|tidak_saling_tahu",
+     "Kelebihan Rp4 juta dikembalikan dua kali, Rp8 juta keluar."
+    ],
+    [
+     "P14:pajak.bayar|A0066~A1256|tidak_saling_tahu",
+     "Setoran pajak dari menu dicatat lagi dari baris banknya."
+    ]
+   ],
+   "perbaikan": "Setiap catatan uang dan barang wajib menyimpan nomor asalnya, dan sistem menolak catatan kedua untuk asal yang sama. Bila asalnya belum diketahui, tawarkan calon yang cocok lebih dulu sebelum membuat catatan baru. Semua tombol simpan memakai tanda kirim sekali."
+  },
+  {
+   "kode": "isi",
+   "judul": "Tiap pintu mengisi harga, satuan, gudang, tanggal, dan grade menurut caranya sendiri",
+   "sebab": "Dokumen yang sama dirakit ulang di setiap pintu. Yang tidak diketik orang diisi dengan tebakan masing-masing: harga jual dijadikan harga beli, satuan ditukar tanpa mengubah jumlah, gudang pertama yang ada, tanggal hari ini, grade A.",
+   "contoh": [
+    [
+     "P06:permintaan_beli.buat|saran_beli~form_pr|hasil_beda:satuan",
+     "Kurang 400 yard menjadi permintaan 400 roll, Rp1,3 miliar, seharusnya sekitar Rp22 juta."
+    ],
+    [
+     "P06:po.buat|A0891~A0875|hasil_beda:harga",
+     "PO dari permintaan memakai harga jual Rp95.000, harga belinya Rp54.864."
+    ],
+    [
+     "P08:opname.setujui|A0221~A0226|hasil_beda",
+     "Opname mengurangi roll yang masih ada di rak, bukan roll yang hilang."
+    ],
+    [
+     "D/P07:barang_datang.terima|A0517~A0526~A0514|hasil_beda:campur_ketik_pindai",
+     "Barang datang 250 yard, yang masuk stok hanya 150."
+    ]
+   ],
+   "perbaikan": "Satu perakit per dokumen yang mengisi harga, satuan, gudang, termin, dan tanggal dari sumber yang sama, lalu dipakai semua pintu. Harga beli tidak pernah diisi dari harga jual; bila tidak diketahui dibiarkan kosong dan wajib diisi orang."
+  },
+  {
+   "kode": "buntu",
+   "judul": "Tombolnya ada tetapi selalu ditolak, atau pesannya menyuruh ke jalan yang tidak ada",
+   "sebab": "Layar tidak tahu syarat yang dipakai server, dan pesan penolakan ditulis tanpa memastikan jalan keluarnya benar-benar ada. Orang berputar dari satu layar ke layar lain tanpa bisa menyelesaikan pekerjaannya.",
+   "contoh": [
+    [
+     "P02:cadangan_roll.lepas|A1093~A1091|pintu_buntu",
+     "Sekali Lepas reservasi, pesanan jadi draf yang tidak bisa dijalankan dari mana pun."
+    ],
+    [
+     "P10:qc_kedatangan.putuskan|A0572~gerbang_bs|pintu_buntu",
+     "Kain BS dari pemasok tidak bisa diterima: alasannya wajib, kotaknya tidak tersedia."
+    ],
+    [
+     "P09:kiriman.buat|A0771~A0662|pintu_buntu",
+     "Surat jalan yang sudah terbit tidak bisa naik truk mana pun lewat perjalanan."
+    ],
+    [
+     "P18:kirim_pesan.kirim|A0239~wa_otomatis|pintu_buntu",
+     "Layar menulis dokumen terkirim, pelanggan hanya menerima nama berkasnya."
+    ]
+   ],
+   "perbaikan": "Server yang sama menjawab 'boleh atau tidak, dan bila tidak, lewat mana', lalu layar menampilkan tombol menurut jawaban itu. Setiap pesan penolakan menyebut pintu yang diuji otomatis bisa dibuka oleh peran yang membacanya."
+  },
+  {
+   "kode": "antrean",
+   "judul": "Yang menunggu keputusan tidak berada di satu daftar, dan jendela keputusannya tidak seragam",
+   "sebab": "Pusat Persetujuan, Kotak Kerja, beranda, lonceng, dan HP masing-masing mengumpulkan antreannya sendiri. Ada jenis yang tidak tampil di mana pun, ada yang tampil dua kali, dan sebagian tombol menyetujui tanpa memperlihatkan isi yang terbaru.",
+   "contoh": [
+    [
+     "P06:po.setujui|A0877_persetujuan~A0877_pusat|aturan_beda:versi",
+     "PO dilihat Rp10 juta, yang disetujui sudah Rp100 juta."
+    ],
+    [
+     "P18:po.setujui|lonceng~A0877|aturan_beda",
+     "Lonceng menyetujui sekali tekan dengan nilai yang bisa sudah lama."
+    ],
+    [
+     "P18:rekening.setujui|A0055~approval-inbox|tidak_saling_tahu",
+     "Tujuh jenis keputusan, termasuk rekening bank dan kenaikan gaji, tidak muncul di Pusat Persetujuan."
+    ],
+    [
+     "P19:meja.periksa|kotak_kerja~pusat_persetujuan|tidak_saling_tahu",
+     "Kotak Kerja berkata 'semua yang menunggu Anda', isinya hanya empat jenis."
+    ]
+   ],
+   "perbaikan": "Satu daftar antrean di server untuk semua jenis; setiap layar hanya menyaringnya. Satu jendela keputusan: menampilkan isi terbaru, meminta alasan yang sama, bisa menolak, dan menolak bila isinya sudah berubah."
+  },
+  {
+   "kode": "hp",
+   "judul": "HP, alat pindai, dan gerbang dibuat sebagai aplikasi kedua",
+   "sebab": "Pekerjaan yang sama ditulis ulang untuk alat lain dengan isian yang lebih sedikit dan lingkup yang berbeda. Yang tidak ada isiannya diisi diam-diam atau ditolak server.",
+   "contoh": [
+    [
+     "P17:barang_keluar.muat|A0774~A0445|hasil_beda",
+     "Alat pindai mengecek muat seluruh pesanan, padahal truknya hanya membawa sebagian."
+    ],
+    [
+     "P04:contoh_rnd.putuskan|komputer~hp|isian_ulang:hp",
+     "Harga borongan mitra tersimpan sebagai harga per satuan karena HP tidak menanyakannya."
+    ],
+    [
+     "P05:desain.setujui|A0264~A0281|pintu_buntu",
+     "ACC desain di HP selalu ditolak."
+    ],
+    [
+     "P08:pindah_gudang.terima|A1276~hp~c72|pintu_buntu",
+     "Barang pindahan yang batal di jalan hanya bisa diterima kembali dari komputer."
+    ]
+   ],
+   "perbaikan": "Daftar isian dan pilihan tiap pekerjaan dikirim dari server; komputer, HP, dan alat pindai menampilkan daftar yang sama dengan bentuk berbeda. Bila satu alat memang tidak bisa, ia mengatakannya dan menunjuk pintu yang bisa."
+  },
+  {
+   "kode": "lama",
+   "judul": "Pintu lama tidak ditutup sesudah pintu baru dibuat",
+   "sebab": "Setiap perbaikan menambah pintu, yang lama dibiarkan untuk berjaga-jaga. Alamatnya masih menerima perintah dengan aturan lama yang lebih longgar, dan kadang masih punya tombol.",
+   "contoh": [
+    [
+     "P07:barang_masuk_manual.catat|A1327~A0722~A0616|cara_lama",
+     "Alamat lama melahirkan 100 yard siap jual tanpa PO, tanpa jurnal, walau pintu resminya sudah ditutup."
+    ],
+    [
+     "P18:pengaturan.ubah|A0676~A0154|cara_lama",
+     "Alamat lama setelan lot, makloon, penerimaan, SDM, dan gaji masih mengubah nilai tanpa riwayat."
+    ],
+    [
+     "P07:barang_datang.terima|A0393~A0514~A0517~A0526|cara_lama",
+     "Dua cara terima barang terbuka bersamaan untuk PO yang sama."
+    ],
+    [
+     "P10:inspeksi.periksa|A0925~A0573|cara_lama",
+     "Jendela periksa mutu lama menyimpan hasil yang tidak dibaca SPK-nya."
+    ]
+   ],
+   "perbaikan": "Pintu baru belum dianggap selesai sebelum pintu lamanya ditutup atau diarahkan. Pemeriksa otomatis mendaftar semua alamat yang tidak dipanggil layar atau alat mana pun dan menolak bila jumlahnya bertambah."
+  },
+  {
+   "kode": "angka",
+   "judul": "Angka yang sama dihitung di banyak tempat",
+   "sebab": "Tiap layar, unduhan, kabar, dan Tanya KN menulis rumusnya sendiri: ada yang membuang pesanan batal, ada yang tidak; ada yang satu PT, ada yang semua; ada yang berhenti di 100 atau 500 baris.",
+   "contoh": [
+    [
+     "P13:tagihan_pemasok.ingatkan|J002~B1084|angka_beda:jatuh_tempo",
+     "Lonceng menagih hutang menurut tanggal yang dihitungnya sendiri, bukan jatuh tempo di tagihan."
+    ],
+    [
+     "P19:po.buat|tanya_kn~saran_beli|angka_beda",
+     "Tanya KN menyarankan pesan lagi barang yang PO-nya masih berjalan."
+    ],
+    [
+     "P01:batas_kredit.putuskan|B0228~B0181|angka_beda",
+     "Toko tertulis Sehat di daftar, tertahan saat pesanannya dibuat."
+    ],
+    [
+     "P16:target.ubah|B0393~B0458|angka_beda:persen",
+     "Satu target dibandingkan dengan tiga angka penjualan."
+    ]
+   ],
+   "perbaikan": "Satu nama angka, satu fungsi di server, satu kalimat penjelas. Layar tidak menghitung ulang. Daftar angka di hasil audit ini menjadi daftar resminya, dan pemeriksa otomatis membandingkan hasil dua tempat yang memakai nama sama."
+  },
+  {
+   "kode": "setelan",
+   "judul": "Isian dan pengaturan disimpan, tetapi tidak ada yang membacanya",
+   "sebab": "Kotaknya tersedia dan nilainya tersimpan, jadi orang mengira aturannya berjalan. Bagian yang seharusnya memakainya membaca tempat lain, atau angkanya ditulis mati di layar.",
+   "contoh": [
+    [
+     "P01:termin_pelanggan.tetapkan|A0214~A0179|aturan_beda",
+     "Cara bayar yang diisi di data pelanggan tidak pernah dipakai saat pesanan dibuat."
+    ],
+    [
+     "P18:templat.ubah|A0319~A0805|pintu_buntu",
+     "Kop dan tata letak dasar yang diatur tidak mengubah cetakan apa pun."
+    ],
+    [
+     "P02:kiriman.kirim|A1075~pintu_kirim|aturan_beda",
+     "'Boleh kirim sebagian' dimatikan, pengiriman sebagian tetap jalan."
+    ],
+    [
+     "P18:kirim_pesan.tetapkan|A0236~wa_otomatis|pintu_buntu",
+     "Aturan kirim WhatsApp otomatis bisa dibuat untuk pemicu yang tidak pernah jalan."
+    ]
+   ],
+   "perbaikan": "Pengaturan hanya boleh tampil bila ada yang membacanya, dan itu diperiksa otomatis: ubah nilainya, hasilnya harus berubah. Isian yang tidak dipakai dihapus dari layar."
+  },
+  {
+   "kode": "nama",
+   "judul": "Satu hal punya banyak nama, atau satu nama dipakai untuk hal berbeda",
+   "sebab": "Nama ditulis di tiap layar tanpa daftar bersama, sehingga orang tidak tahu dua layar membicarakan hal yang sama, atau mengira dua hal berbeda itu sama.",
+   "contoh": [
+    [
+     "P02:cadangan_roll.lepas|A1093~A1172|nama_beda",
+     "'Lepas' berarti maju ke gudang di satu tombol dan membuang pesanan di tombol sebelahnya."
+    ],
+    [
+     "P11:penyelesaian_retur.batal|A1123|nama_beda",
+     "'Batalkan retur' di alur baru hanya membatalkan uangnya."
+    ],
+    [
+     "P09:surat_jalan.terbitkan|A0771~A0665|nama_beda",
+     "'Barang terkirim' berarti surat jalan terbit, belum tentu truknya jalan."
+    ],
+    [
+     "P11:penyelesaian_retur.selesaikan|L-P11-1~B0952|nama_beda:selesai",
+     "Retur tertulis Selesai padahal barangnya masih di toko."
+    ]
+   ],
+   "perbaikan": "Satu kamus nama untuk pekerjaan, status, dan angka; layar mengambil tulisannya dari sana. Kata kerja yang berakibat berbeda tidak boleh sama."
+  }
+ ],
+ "temuan": {
+  "P02:pesanan.setujui|A1081~A1164|hasil_beda:wa": "aturan",
+  "P02:pesanan.setujui|A1081~A1164|hasil_beda:pesanan_khusus": "aturan",
+  "P04:pesanan.lepas|barang khusus tiba~konfirmasi pesanan|aturan_beda": "aturan",
+  "P02:permintaan_beli.buat|A1094~A1333|aturan_beda": "aturan",
+  "P03:koreksi_pesanan.ajukan|A0151~A0766|hasil_beda": "aturan",
+  "P03:harga_jual.tetapkan|A0874:titik_restock~A0874:harga|hasil_beda": "aturan",
+  "P03:harga_jual.tetapkan|A0151~A0874|hasil_beda": "aturan",
+  "P05:gambar_barang.pasang|A0011~A0850|aturan_beda": "aturan",
+  "P01:prospek.selesaikan|A0191~A0192|hasil_beda": "aturan",
+  "P03:varian.terbitkan|A0894~A1070|hasil_beda": "aturan",
+  "P03:varian.hapus|A0754~A0207|tidak_saling_tahu": "aturan",
+  "P02:pesanan.tutup|kendala_ambil~A1085|aturan_beda": "aturan",
+  "P02:permintaan_antar_pt.setujui|A0614~A1333|aturan_beda": "aturan",
+  "P09:kiriman.terima|A0644~A1092|hasil_beda": "aturan",
+  "P10:produksi.selesaikan|A0870~A0699|hasil_beda": "aturan",
+  "P06:barang_pemasok.tetapkan|A0891~A0875|hasil_beda:harga_terakhir": "aturan",
+  "P07:barang_datang.terima|A0399~A0514|hasil_beda": "aturan",
+  "P07:barang_datang.putuskan|A0399~A0514~A0880|tidak_saling_tahu": "aturan",
+  "P06:retur_beli.buat|A0897~A1114|hasil_beda:alur": "aturan",
+  "P06:retur_beli.buat|A0897~A0520|hasil_beda:permintaan_dibuka": "aturan",
+  "P08:perbaikan.kirim|A0679~A0955|hasil_beda": "aturan",
+  "P09:barang_keluar.ambil|A0782~daftar_ambil|aturan_beda": "aturan",
+  "P12:uang_masuk.catat|A0072~A0079|hasil_beda": "aturan",
+  "P11:barang_retur.pindahkan|A0964~A0587|tidak_saling_tahu": "aturan",
+  "P13:bayar_pemasok.bayar|A1307~A0170|hasil_beda:nota_debit": "aturan",
+  "P13:bayar_pemasok.selesaikan|A0042~A1307|hasil_beda": "aturan",
+  "P13:uang_muka_pemasok.potong|A1307~A0167|aturan_beda:kontrabon": "aturan",
+  "P14:kas_kecil.tetapkan|A0119~A0319|cara_lama": "aturan",
+  "P12:denda.hapus|A0788~A0791|cara_lama": "aturan",
+  "P15:gagal_posting.perbaiki|A0390~A0831|hasil_beda": "aturan",
+  "P16:cuti.ajukan|A0480~A0457|hasil_beda": "aturan",
+  "P16:absen.catat|A0453~A0457|hasil_beda:telat": "aturan",
+  "P18:pemberitahuan.tetapkan|ringkasan_harian~A0154|hasil_beda": "aturan",
+  "P18:pemberitahuan.tetapkan|A1156~A0154|tidak_saling_tahu:riwayat": "aturan",
+  "P17:tag_rfid.pasang|A1001~A1000~A0525~otomatis_terima~A0992~A0442|hasil_beda": "aturan",
+  "P17:tag_rfid.ubah|A1018~A0442~A1002|hasil_beda:riwayat": "aturan",
+  "P17:tag_rfid.pasang|A0441~A0992|tidak_saling_tahu:antrean": "aturan",
+  "P17:label_roll.cetak|A0999~cetak_browser|hasil_beda": "aturan",
+  "P06:po.ubah|A0876~A0885|aturan_beda:kedatangan_dihitung": "aturan",
+  "D/P07:barang_datang.terima|A0526~A0514|hasil_beda:roll_tertinggal": "aturan",
+  "D/P07:barang_datang.terima|A0876~A0399~A0514|hasil_beda:harga_belum_disetujui": "aturan",
+  "P14:kas.catat|A0097~A0823|isian_ulang": "aturan",
+  "P11:kiriman_retur.berangkatkan|A1117~A0970|hasil_beda": "aturan",
+  "P13:tagihan_pemasok.tolak|A1309~A0336|hasil_beda": "aturan",
+  "C/P06:po.buat|A0891~A0875|hasil_beda:kabar_gudang": "aturan",
+  "C/P08:perbaikan.terima|A0953~A1202|hasil_beda:dijual_dua_kali": "aturan",
+  "P10:perbaikan.terima|A0953~A0572|aturan_beda": "aturan",
+  "P10:perbaikan.terima|A0953~grade_service|hasil_beda": "aturan",
+  "P03:warna.buat|A0143~A1053|hasil_beda": "aturan",
+  "P02:harga_khusus.ajukan|A1075~A0840|aturan_beda:bukti": "aturan",
+  "P11:barang_retur.putuskan|A1141~A0090~A0951|tidak_saling_tahu": "aturan",
+  "C/P09:kiriman.buat|A0637~A0644|aturan_beda:kendaraan_pt_lain": "aturan",
+  "P08:gudang.nonaktifkan|A1323~A1320|aturan_beda": "aturan",
+  "P08:opname.setujui|A0226~A0221|aturan_beda:roll_dipesan": "aturan",
+  "P19:unduhan.ekspor|A0342~tanya_kn|aturan_beda:tanya": "aturan",
+  "P14:kas.catat|A0097~A0383|hasil_beda": "aturan",
+  "P02:pesanan.lepas|A1173~A1334|aturan_beda": "aturan",
+  "P10:mitra_makloon.buat|A0715~tambah_cepat|isian_ulang": "aturan",
+  "P09:perjalanan.berangkatkan|A0665~A0644|aturan_beda": "aturan",
+  "P05:desain.pasang|A0256~A0874|aturan_beda": "aturan",
+  "P05:kepemilikan_desain.tetapkan|A0249~A1177|aturan_beda": "aturan",
+  "P15:gagal_posting.perbaiki|A0390~isi_ulang_saat_menyala|hasil_beda": "aturan",
+  "P16:iuran_gaji.bayar|A0497~A0097|hasil_beda": "aturan",
+  "P04:barang.buat|persetujuan spesifikasi~kode dari pesanan khusus|cara_lama": "lama",
+  "P05:desain.setujui|A0244~A0281|aturan_beda:status": "lama",
+  "P17:gerbang.catat|A0990~A1028|cara_lama": "lama",
+  "P15:gagal_posting.perbaiki|A0390~A0831|cara_lama": "lama",
+  "P10:qc_kedatangan.putuskan|A0572~A0520|hasil_beda": "lama",
+  "P10:inspeksi.periksa|A0925~A0573|cara_lama": "lama",
+  "P10:produksi.selesaikan|A1201~A0870|cara_lama": "lama",
+  "P02:pesanan.batal|A1145~A1082|hasil_beda": "ikut",
+  "P02:pesanan.ubah|A0766~harga_nego|hasil_beda": "ikut",
+  "P04:contoh_rnd.serahkan|sample R&D~pesanan sample|cara_lama:tanya": "ikut",
+  "P08:barang_ditahan.tahan|A0927~A1199|hasil_beda": "ikut",
+  "P02:stok.tahan|A1199~tahan_roll|aturan_beda": "ikut",
+  "P08:opname.setujui|A0226~A0955|tidak_saling_tahu": "ikut",
+  "P10:perbaikan.terima|A1202~A0953|hasil_beda": "ikut",
+  "P09:kiriman.ubah|A0950~A0766|hasil_beda": "ikut",
+  "P09:kiriman.ubah|A0638~A0670|hasil_beda": "ikut",
+  "P09:kiriman.kirim_ulang|A0644~A0662|hasil_beda": "ikut",
+  "P12:rencana_bayar.ubah|A0785~A0783|hasil_beda": "ikut",
+  "P12:saldo_titipan.terima|A0361~A0049|nama_beda": "ikut",
+  "P13:tagihan_pemasok.batal|A1306~A0566|batal_beda:faktur_pajak": "ikut",
+  "P16:insentif.bayar|A0499~A0533|hasil_beda:peralihan": "ikut",
+  "P16:karyawan.pasang|A0448~A1294~A0007|hasil_beda": "ikut",
+  "P16:karyawan.nonaktifkan|A0447~A1293|tidak_saling_tahu": "ikut",
+  "P01:pelanggan.gabung|A0216~A0214|isian_ulang": "ikut",
+  "P02:kiriman.ubah|A0766~A0950|isian_ulang": "ikut",
+  "P12:denda.ubah|A0788~J018|tidak_saling_tahu": "ikut",
+  "P14:kas.batal|A0098~A0387|hasil_beda": "ikut",
+  "P09:kiriman.gagal|antrean~A0644|tidak_saling_tahu": "ikut",
+  "P11:saldo_titipan.batal|A1205~A1107|tidak_saling_tahu": "ikut",
+  "P16:cuti.tetapkan|A0154~B0415|angka_beda": "ikut",
+  "P16:absen.catat|A0453~A0482|tidak_saling_tahu": "ikut",
+  "P02:cadangan_roll.lepas|A1093~A1172|nama_beda": "ikut",
+  "C/P11:barang_retur.terima|A0971~A1117|hasil_beda:gudang_lain": "ikut",
+  "C/P06:barang_pemasok.tetapkan|A0891~A0875|angka_beda:satuan_harga_terakhir": "ikut",
+  "P06:po.tutup|A0885~A0899|nama_beda:alasan_tutup": "ikut",
+  "P16:lembur.putuskan|A0487~A0499|hasil_beda": "ikut",
+  "P15:transaksi_antar_pt.bayar|A0594~A1277|hasil_beda": "ikut",
+  "P06:harga_pokok.batal|A0633|pintu_buntu": "tanpa_batal",
+  "P04:pesanan_khusus.batal|batal barang~batal seluruhnya|pintu_buntu": "tanpa_batal",
+  "P04:pesanan_khusus.ubah|ubah draf~layar|pintu_buntu": "tanpa_batal",
+  "P05:konten.batal|A0738~A0745|pintu_buntu": "tanpa_batal",
+  "P05:permintaan_desain.ubah|A0263~A0266|pintu_buntu": "tanpa_batal",
+  "P07:barang_datang.hitung|A0517~A0408~A0526|batal_beda": "tanpa_batal",
+  "P07:barang_datang.terima|A0399~A0514|batal_beda": "tanpa_batal",
+  "P07:pindah_antar_gudang_perintah.batal|A0917~A0918|pintu_buntu": "tanpa_batal",
+  "P08:gudang.ubah|A1321|pintu_buntu": "tanpa_batal",
+  "P08:pindah_gudang.putuskan|A1279~A0226|pintu_buntu": "tanpa_batal",
+  "P09:surat_jalan.batal|A0673~A0771|pintu_buntu": "tanpa_batal",
+  "P11:barang_retur.putuskan|A1141~A1124|batal_beda": "tanpa_batal",
+  "P12:denda.bayar|A0790~A0051|pintu_buntu": "tanpa_batal",
+  "P12:kasus_keuangan.selesaikan|A0361~A0051|pintu_buntu": "tanpa_batal",
+  "P14:uang_masuk.batal|A0072~A0082|batal_beda": "tanpa_batal",
+  "P12:rencana_bayar.batal|A0787~A0785|pintu_buntu": "tanpa_batal",
+  "P12:saldo_titipan.kembalikan|A0799~A0361|batal_beda": "tanpa_batal",
+  "P13:aset.catat|A0362~A1306|batal_beda:tanpa_pintu": "tanpa_batal",
+  "P13:aset.ubah|A0364~A0367|pintu_buntu": "tanpa_batal",
+  "P13:bayar_pemasok.batal|A1308~A0172|batal_beda:potongan": "tanpa_batal",
+  "P13:bayar_pemasok.batal|A1308~A0634|batal_beda:tanpa_pintu": "tanpa_batal",
+  "P13:tagihan_biaya.ubah|A0331~A1310|pintu_buntu": "tanpa_batal",
+  "P13:tagihan_pemasok.batal|A1306~A0708|batal_beda:faktur_mitra": "tanpa_batal",
+  "P14:opname_kas.setujui|A0121~A0097|pintu_buntu": "tanpa_batal",
+  "P14:penggantian_biaya.batal|A0943~A0098|pintu_buntu": "tanpa_batal",
+  "P14:setoran_kas.batal|A0126~A0051|pintu_buntu": "tanpa_batal",
+  "P14:uang_muka_karyawan.batal|A0115~A0102|pintu_buntu": "tanpa_batal",
+  "P14:uang_muka_karyawan.batal|A0116~A0820|batal_beda": "tanpa_batal",
+  "P15:transaksi_antar_pt.bayar|A0594~A0609~A0605~A0371|batal_beda": "tanpa_batal",
+  "P17:gerbang.putuskan|A1037~A1038|pintu_buntu": "tanpa_batal",
+  "P16:lembur.putuskan|A0487~A0483|batal_beda": "tanpa_batal",
+  "P11:barang_retur.ambil|A1135~A1122|pintu_buntu:rencana": "tanpa_batal",
+  "P02:permintaan_antar_pt.buat|A0612~A1333|tidak_saling_tahu": "nomor",
+  "C/P02:pesanan.buat|sample_katalog~checkout|aturan_beda:kirim_ulang": "nomor",
+  "P13:tagihan_biaya.catat|A0631~A0330|tidak_saling_tahu:faktur_dobel": "nomor",
+  "P06:permintaan_beli.buat|A0887~A1094|aturan_beda:permintaan_ganda": "nomor",
+  "P06:po.buat|A0875~A0891|tidak_saling_tahu:permintaan_terbuka": "nomor",
+  "P06:po.buat|A0875~A0891|aturan_beda:klik_ganda": "nomor",
+  "P07:barang_datang.catat|A0393|aturan_beda": "nomor",
+  "P07:surat_jalan_pemasok.catat|A0418~A0514~A0722|aturan_beda": "nomor",
+  "P07:barang_masuk_manual.catat|A0725~A0399|hasil_beda": "nomor",
+  "P01:stok_awal.catat|A0555~A0433|aturan_beda": "nomor",
+  "P09:ongkir.bayar|A0659~A0330|tidak_saling_tahu": "nomor",
+  "P09:ongkir.catat|A0652~A1106|hasil_beda": "nomor",
+  "P12:denda.hitung|A0783~J018|hasil_beda": "nomor",
+  "P12:uang_masuk.catat|A0049~A0794|aturan_beda": "nomor",
+  "P12:uang_masuk.catat|A0072~A0794|aturan_beda:titipan_bank": "nomor",
+  "P14:rekonsiliasi_bank.catat|A0066~A0375|tidak_saling_tahu": "nomor",
+  "P14:pajak.bayar|A0066~A1256|tidak_saling_tahu": "nomor",
+  "P14:rekonsiliasi_bank.impor|A0064~A0063|hasil_beda": "nomor",
+  "P14:kas_kecil.isi_ulang|A0827~A0375|tidak_saling_tahu": "nomor",
+  "P15:transaksi_antar_pt.buat|A0595~A0614~A1332|hasil_beda": "nomor",
+  "P16:insentif.bayar|A0533~A0499|tidak_saling_tahu:kembar": "nomor",
+  "P16:masukan_gaji.catat|A0494~A0116|tidak_saling_tahu:kasbon": "nomor",
+  "P05:permintaan_desain.buat|konten~A0262|tidak_saling_tahu": "nomor",
+  "P17:perangkat.buat|A0981~gerbang_gedung|isian_ulang": "nomor",
+  "P18:pemberitahuan.tetapkan|A1156~A0154|isian_ulang": "nomor",
+  "C/P12:saldo_titipan.kembalikan|A0361~A0798|tidak_saling_tahu": "nomor",
+  "P13:tagihan_pemasok.catat|A1304~belum_ditagih|isian_ulang:po": "nomor",
+  "P18:pesanan.setujui|approval-inbox~backlog|angka_beda": "antrean",
+  "P18:batas_kredit.setujui|approval-inbox~A0181|aturan_beda": "antrean",
+  "P04:spesifikasi.setujui|rincian spesifikasi~pusat persetujuan|pintu_buntu": "antrean",
+  "P05:desain.setujui|antrean_permintaan~antrean_desain|angka_beda": "antrean",
+  "P05:desain.setujui|A0288~antrean_desain|tidak_saling_tahu": "antrean",
+  "P05:konten.setujui|A0745~antrean|tidak_saling_tahu": "antrean",
+  "P18:permintaan_beli.setujui|approval-inbox~hp|tidak_saling_tahu": "antrean",
+  "P06:po.setujui|A0877_daftar|tidak_saling_tahu:300_po": "antrean",
+  "P06:po.setujui|A0877_persetujuan~A0877_pusat|aturan_beda:versi": "antrean",
+  "P18:po.setujui|A0879~approval-inbox|aturan_beda:alasan": "antrean",
+  "P18:po.setujui|approval-inbox~purchase-approval|nama_beda": "antrean",
+  "P18:po.setujui|approval-inbox~backlog|angka_beda:umur": "antrean",
+  "P18:po.setujui|lonceng~A0877|aturan_beda": "antrean",
+  "P07:barang_datang.putuskan|A0404~A0515|tidak_saling_tahu": "antrean",
+  "P18:opname.setujui|papan~A0221|pintu_buntu": "antrean",
+  "P18:pindah_gudang.setujui|papan~A1277|pintu_buntu": "antrean",
+  "P18:kontrabon.setujui|approval-inbox~contra-bons|pintu_buntu": "antrean",
+  "P13:tagihan_pemasok.setujui|A1305~pusat_persetujuan|pintu_buntu:sendiri": "antrean",
+  "P18:rekening.setujui|A0055~approval-inbox|tidak_saling_tahu": "antrean",
+  "P19:meja.periksa|meja_gudang~kotak_kerja|tidak_saling_tahu:sisa_kirim": "antrean",
+  "P19:meja.periksa|tanya_kn~pusat_persetujuan|angka_beda:jenis": "antrean",
+  "P19:meja.periksa|beranda~pusat_persetujuan|angka_beda:saya": "antrean",
+  "P19:meja.periksa|hp_sales~pusat_persetujuan|tidak_saling_tahu:pantau": "antrean",
+  "P19:meja.periksa|kotak_kerja~pusat_persetujuan|tidak_saling_tahu": "antrean",
+  "P19:meja.periksa|kotak_kerja~pusat_persetujuan|angka_beda:pesanan": "antrean",
+  "P19:meja.periksa|kotak_kerja~pusat_persetujuan|angka_beda:batas100": "antrean",
+  "P19:meja.periksa|kotak_kerja~meja_peran|angka_beda:satuan": "antrean",
+  "P19:meja.periksa|kotak_kerja~meja_keuangan|tidak_saling_tahu:kontrabon": "antrean",
+  "P19:meja.periksa|kotak_kerja~meja_keuangan|pintu_buntu:uang_muka": "antrean",
+  "P19:pemberitahuan.kirim|J010~J041|tidak_saling_tahu:dobel": "antrean",
+  "C/P02:koreksi_pesanan.putuskan|A0039~A0840|tidak_saling_tahu:kabar": "antrean",
+  "P19:meja.periksa|hp_lencana~hp_daftar|angka_beda:tugas": "antrean",
+  "P02:pesanan.batal|hp_sales~A1082|pintu_buntu": "hp",
+  "P01:prospek.ubah|hp~komputer|aturan_beda": "hp",
+  "P16:kunjungan.catat|A0510~A0511|hasil_beda": "hp",
+  "P03:harga_pelanggan.tetapkan|hp~komputer|angka_beda": "hp",
+  "P04:contoh_rnd.periksa|komputer~hp|pintu_buntu": "hp",
+  "P04:contoh_rnd.putuskan|komputer~hp|isian_ulang:hp": "hp",
+  "P04:contoh_rnd.putuskan|uji ulang komputer~uji ulang hp|pintu_buntu": "hp",
+  "P05:desain.setujui|A0264~A0281|pintu_buntu": "hp",
+  "P05:permintaan_desain.batal|A0266~hp|pintu_buntu": "hp",
+  "P07:barang_datang.batal|A0398|pintu_buntu": "hp",
+  "P07:barang_datang.catat|A0393~A0394~A0413|hasil_beda": "hp",
+  "P07:barang_datang.putuskan|A0515|pintu_buntu": "hp",
+  "P07:barang_datang.terima|A0514|pintu_buntu": "hp",
+  "P17:pindah_antar_gudang_perintah.terima|A0915~A0423|tidak_saling_tahu": "hp",
+  "P19:barang_ditahan.putuskan|hp~komputer|hasil_beda": "hp",
+  "P17:opname.pindai|A0979~A0445|hasil_beda": "hp",
+  "P08:pindah_gudang.terima|A1276~hp~c72|pintu_buntu": "hp",
+  "P17:pindah_gudang.terima|A1280~A0423~gerbang|aturan_beda:rak": "hp",
+  "P17:pindah_gudang.terima|A1280~A0423~gerbang|hasil_beda:rusak": "hp",
+  "P17:pindah_gudang.terima|A1280~A0423|aturan_beda:label": "hp",
+  "P09:barang_keluar.lepas|A0779~hp_keluar|pintu_buntu": "hp",
+  "P17:barang_keluar.muat|A0774~A0445|hasil_beda": "hp",
+  "P17:barang_keluar.muat|A0774~A0445|aturan_beda:qc": "hp",
+  "P17:barang_keluar.muat|A0767~A0445|pintu_buntu:batal": "hp",
+  "P10:perbaikan.batal|hp_perbaikan|pintu_buntu": "hp",
+  "P10:perbaikan.terima|A0953~hp_perbaikan|aturan_beda": "hp",
+  "P11:barang_retur.ambil|A0667~A1138|hasil_beda": "hp",
+  "P16:absen.catat|A0453~A0511|aturan_beda:sinyal": "hp",
+  "P19:meja.periksa|kotak_kerja~hp_gudang|pintu_buntu:hp": "hp",
+  "P19:tugas.selesaikan|A1267~hp_lingkaran|pintu_buntu": "hp",
+  "P01:termin_pelanggan.tetapkan|A0214~A0179|aturan_beda": "setelan",
+  "P01:termin_pelanggan.tetapkan|A0179~checkout|pintu_buntu:termin_bawaan": "setelan",
+  "P03:satuan.tetapkan|A1285~A1188|pintu_buntu": "setelan",
+  "P03:satuan.tetapkan|A1286~A1291|cara_lama": "setelan",
+  "P04:pesanan_contoh.buat|form katalog~pengaturan|angka_beda": "setelan",
+  "P06:kontrak_pemasok.buat|A1211~A0881|isian_ulang:termin": "setelan",
+  "P07:pindah_antar_gudang_perintah.terima|A0918~A0919|aturan_kembar": "setelan",
+  "P02:stok.periksa|B0996~pengaturan|nama_beda": "setelan",
+  "P02:kiriman.kirim|A1075~pintu_kirim|aturan_beda": "setelan",
+  "P10:inspeksi.periksa|A0925~A0573|aturan_beda:sakelar": "setelan",
+  "P11:penyelesaian_retur.bayar|A0975~A1126|tidak_saling_tahu:kebijakan": "setelan",
+  "P11:retur_jual.setujui|A1104~A1105|pintu_buntu": "setelan",
+  "P14:kas.batal|alasan_min|aturan_kembar": "setelan",
+  "P18:kirim_pesan.kirim|A0239~pesan_tambahan|pintu_buntu:pesan": "setelan",
+  "P18:kirim_pesan.pasang|A0582~A0240|tidak_saling_tahu": "setelan",
+  "P18:kirim_pesan.tetapkan|A0236~wa_otomatis|pintu_buntu": "setelan",
+  "P18:templat.ubah|A0319~A0805|pintu_buntu": "setelan",
+  "P03:harga_khusus.setujui|A1075~A0835|hasil_beda:satuan": "isi",
+  "P03:koreksi_pesanan.ajukan|A0766~A1075|hasil_beda:harga_khusus": "isi",
+  "P03:harga_pelanggan.tetapkan|A0835~A0207|hasil_beda": "isi",
+  "P03:harga_pt.tetapkan|A0842~A0841|hasil_beda": "isi",
+  "P03:varian.ubah|A0874:kartu_sku~A0874:data_sku|isian_ulang": "isi",
+  "P04:pesanan_contoh.buat|checkout~sample katalog|isian_ulang": "isi",
+  "P02:pesanan.buat|pesanan_bs~checkout|pintu_buntu": "isi",
+  "C/P02:pesanan.buat|pesanan_khusus~checkout|pintu_buntu": "isi",
+  "C/P02:pesanan.buat|A1075~pesanan_khusus|aturan_beda:kredit": "isi",
+  "P04:pesanan_khusus.ajukan|pesanan khusus~pesanan biasa|pintu_buntu:uang muka": "isi",
+  "P04:pesanan_khusus.putuskan|revisi banyak barang|hasil_beda": "isi",
+  "P18:barang.cetak|A0302~label_rfid|pintu_buntu": "isi",
+  "P08:harga_pokok.tetapkan|A0616~A0620|isian_ulang": "isi",
+  "P03:varian.buat|A0864~A0872|aturan_beda:tahap_awal": "isi",
+  "P06:po.buat|A0891~A0875|hasil_beda:termin": "isi",
+  "P06:po.buat|A0882~A0875|aturan_beda:termasuk_ppn": "isi",
+  "P06:permintaan_beli.buat|saran_beli~form_pr|hasil_beda:satuan": "isi",
+  "P06:po.buat|kartu_tanya_kn~A0875|hasil_beda:satuan": "isi",
+  "P06:po.buat|A0891~A0875|hasil_beda:harga": "isi",
+  "P06:po.buat|A1046~A0891|hasil_beda:satuan_dasar": "isi",
+  "P06:po.ubah|A0876~A0875|hasil_beda:harga_tambahan": "isi",
+  "P06:retur_beli.buat|A0897~A0520|hasil_beda:nilai_nota": "isi",
+  "P06:po.buat|A1046~A0875|hasil_beda:gudang": "isi",
+  "P19:po.buat|tanya_kn~layar_po|isian_ulang:gudang": "isi",
+  "P06:barang_pemasok.tetapkan|A1046~A1240|hasil_beda:masa_berlaku": "isi",
+  "P07:barang_datang.hitung|A0517~A0514|isian_ulang": "isi",
+  "P07:barang_datang.terima|A0399~A0514~A0725|aturan_beda": "isi",
+  "P07:barang_datang.terima|A0393~A0405~A0399|hasil_beda": "isi",
+  "P08:opname.setujui|A0221~A0226|hasil_beda": "isi",
+  "P08:opname.setujui|A0226~hp_stok|hasil_beda:kode_rak": "isi",
+  "P08:pindah_gudang.putuskan|A1279~A1280|batal_beda": "isi",
+  "P08:pindah_gudang.terima|A0919~A1280|hasil_beda": "isi",
+  "C/P08:stok.catat|A0616~A0221|angka_beda:harga_pokok": "isi",
+  "P09:catatan_kendaraan.catat|A1298~hp_kendaraan|aturan_beda": "isi",
+  "P09:kiriman.buat|A0637~A0662|hasil_beda": "isi",
+  "P10:makloon.kirim|A0698~A0687|hasil_beda": "isi",
+  "P10:hasil_makloon.terima|A0699~A0399|hasil_beda:warna": "isi",
+  "P11:klaim_retur.kirim|A0962~A0963|hasil_beda": "isi",
+  "P12:denda.bayar|A0790~A0049|aturan_beda": "isi",
+  "P15:faktur_pajak.terbitkan|A0603~A1251|aturan_beda": "isi",
+  "P12:uang_masuk.catat|A0049~kartu_tanya_kn|isian_ulang": "isi",
+  "P13:faktur_pajak_masukan.catat|A0565~A0708|hasil_beda:dpp_makloon": "isi",
+  "P13:tagihan_biaya.catat|A0330~A0734|hasil_beda:tanggal": "isi",
+  "P13:tagihan_pemasok.catat|A1304~po|tidak_saling_tahu:syarat_po": "isi",
+  "P13:tagihan_pemasok.catat|A0708~A1304|hasil_beda:jatuh_tempo_mitra": "isi",
+  "P14:kas.catat|A0097~A0823|hasil_beda": "isi",
+  "P14:kas.terima|A0097~A0066|hasil_beda": "isi",
+  "P14:ongkir.bayar|A1106~A0654|hasil_beda": "isi",
+  "P15:transaksi_antar_pt.bayar|A0594~A0609~A0371|aturan_beda": "isi",
+  "P16:karyawan.nonaktifkan|A0447~A0448|hasil_beda": "isi",
+  "P16:absen.catat|A0453~bootstrap|hasil_beda:nomor_mesin": "isi",
+  "P16:lokasi_absen.ubah|A0463~bootstrap|hasil_beda": "isi",
+  "P16:insentif.catat|A0186~A0504|hasil_beda": "isi",
+  "P05:permintaan_desain.buat|A0262~A1177|hasil_beda": "isi",
+  "P18:dokumen.cetak|cetak_terima_lama~po_receipt|hasil_beda:penerimaan": "isi",
+  "P18:dokumen.cetak|cetak_faktur_lama~cetak_pdf|hasil_beda": "isi",
+  "P07:pindah_antar_gudang_perintah.kirim|A0920~A0916~A0919|hasil_beda": "isi",
+  "P07:barang_datang.putuskan|A0516~A0514|hasil_beda": "isi",
+  "D/P07:barang_datang.putuskan|A0400|hasil_beda:tolak_lebih_buang_semua": "isi",
+  "D/P07:barang_datang.terima|A0517~A0526~A0514|hasil_beda:campur_ketik_pindai": "isi",
+  "C/P08:perbaikan.terima|A0953~A0226|batal_beda:harga_pokok": "isi",
+  "P19:unduhan.ekspor|A0345~csv_layar|hasil_beda": "isi",
+  "P02:harga_khusus.ajukan|A1168~A0840|aturan_beda:baris_kembar": "isi",
+  "P14:kas.terima|A0030~A0097|aturan_beda": "isi",
+  "P05:kinerja_desainer.hitung|A0258~B0261|pintu_buntu": "angka",
+  "P02:pesanan.periksa|B0712~B0926|angka_beda": "angka",
+  "P02:pesanan.periksa|B0924~B0712~B0933|angka_beda": "angka",
+  "P10:klaim_makloon.putuskan|A0697~saringan|nama_beda": "angka",
+  "P19:meja.periksa|beranda~gudang|angka_beda:terlambat": "angka",
+  "P07:barang_datang.terima|A0399~A0514|tidak_saling_tahu": "angka",
+  "P04:contoh_rnd.kirim|meja MD~sample R&D|nama_beda": "nama",
+  "P04:pesanan_khusus.kunci|meja admin sales~panel harga|nama_beda": "nama",
+  "P05:desain.setujui|status~status|nama_beda": "nama",
+  "P05:kinerja_desainer.hitung|B0262~B0261|nama_beda": "nama",
+  "P11:penyelesaian_retur.batal|A1123|nama_beda": "nama",
+  "P11:penyelesaian_retur.selesaikan|L-P11-1~B0952|nama_beda:selesai": "nama",
+  "P08:pindah_gudang.batal|pesan~akibat|hasil_beda": "nama",
+  "P08:gudang.ubah|A0217~A1324|nama_beda": "nama",
+  "P14:rekening.ubah|L-P14-1~B0096|nama_beda": "nama",
+  "P09:surat_jalan.terbitkan|A0771~A0665|nama_beda": "nama",
+  "P11:saldo_titipan.bayar|store-credit~A0361|pintu_buntu:tunai": "buntu",
+  "P13:tagihan_pemasok.catat|A0631~A1304|pintu_buntu:ppn_biaya_masuk": "buntu",
+  "P18:kirim_pesan.kirim|A0239~wa_otomatis|pintu_buntu": "buntu",
+  "P18:kirim_pesan.kirim|orders~A0239|hasil_beda:tautan_dalam": "buntu",
+  "P16:cuti.tetapkan|A0479~A0154|pintu_buntu": "buntu",
+  "P16:insentif.bayar|A0533~A0532|pintu_buntu": "buntu",
+  "P16:absen.catat|A0454~A0457~A0455|pintu_buntu": "buntu",
+  "P14:kas.catat|A0097~A0077|pintu_buntu": "buntu",
+  "P14:setoran_kas.ajukan|A0124~A0097|pintu_buntu": "buntu",
+  "P15:transaksi_antar_pt.kirim|A0594~A0604|pintu_buntu": "buntu",
+  "C/P11:perjalanan.ubah|A0660~A1117|pintu_buntu:jemput_tiba": "buntu",
+  "P02:pesanan.tutup|A1085~A0766|pintu_buntu": "buntu",
+  "P01:batas_kredit.ajukan|A0213~A0179|pintu_buntu": "buntu",
+  "P04:pesanan_contoh.batal|admin sample~rincian pesanan|pintu_buntu": "buntu",
+  "P09:barang_keluar.perbaiki|A0775~A0781|hasil_beda": "buntu"
+ }
+}
