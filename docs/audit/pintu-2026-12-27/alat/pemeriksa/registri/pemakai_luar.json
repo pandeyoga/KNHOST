@@ -1,0 +1,8 @@
+{
+ "_catatan": "Alamat simpan yang dipanggil dari luar repo atau dari halaman yang dirakit server. Nilai = siapa yang memanggil dan di mana buktinya.",
+ "isi": {
+  "POST /api/katalog/{token}/jejak": "halaman e-katalog publik yang dirakit backend/services/ekatalog_halaman.py:77 (fetch di dalam HTML)",
+  "POST /api/hr/attendance/ingest": "DUGAAN, belum dipastikan pemilik: agen penarik mesin absen di kantor (uraian rutenya menyebut ZKTeco); sumbernya tidak ada di repo",
+  "POST /api/rfid/heartbeat": "DUGAAN, belum dipastikan pemilik: perantara reader RFID cara lama (kunci X-Device-Key); tidak ada pemanggilnya di middleware/"
+ }
+}

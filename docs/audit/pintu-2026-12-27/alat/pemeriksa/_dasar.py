@@ -178,6 +178,8 @@ class Server:
 
     def rute(self) -> List[Rute]:
         """Rute dari penanda `@router.post("…")` beserta awalan pemasangnya. Dicocokkan dengan aplikasi yang dirakit: lihat BACA_DULU.md."""
+        if hasattr(self, "_rute"):
+            return self._rute
         awalan, sisip = defaultdict(dict), []
         for m, (_, t) in self.pohon.items():
             for n in ast.walk(t):
@@ -197,7 +199,7 @@ class Server:
         for m, induk, (am, an) in sisip:
             if an in awalan.get(am, {}) and awalan[am][an] == "":
                 awalan[am][an] = awalan[m].get(induk, "")
-        h, lihat = [], set()
+        h, lihat = [], set(); self._rute = h
         for (m, nama), n in self.fn.items():
             for d in n.decorator_list:
                 if isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute) and d.func.attr in METODE + ("get",) and isinstance(d.func.value, ast.Name) \
@@ -358,7 +360,7 @@ API = re.compile(r"^(API|BASE|API_BASE|API_URL|BACKEND_URL|BACKEND)$")
 
 
 class Layar:
-    PANGGIL = re.compile(r"\b(?:(?P<klien>\w*(?:[aA]xios|[aA]pi|[hH]ttp|[cC]lient)\w*)\.(?P<m>post|put|patch|delete|get|del)|(?P<uang>moneyPost|moneyPut|moneyPatch|moneyDelete|offlinePost))\s*\(")
+    PANGGIL = re.compile(r"\b(?:(?P<klien>\w*(?:[aA]xios|[aA]pi|[hH]ttp|[cC]lient)\w*)\.(?P<m>post|put|patch|delete|get|del)|(?P<uang>moneyPost|moneyPut|moneyPatch|moneyDelete|offlinePost))\s*(?:\?\.)?\(")
     UANG = {"moneyPost": "POST", "moneyPut": "PUT", "moneyPatch": "PATCH", "moneyDelete": "DELETE", "offlinePost": "POST"}
 
     def __init__(self, sumber: Optional[Dict[str, str]] = None):
@@ -458,7 +460,9 @@ class Layar:
 
     def panggilan(self) -> List[Tuple[str, int, str, List[str]]]:
         """[(berkas, baris, METODE, [alamat])] untuk setiap panggilan simpan. Alamat kosong = tidak terbaca."""
-        h = []
+        if hasattr(self, "_pg"):
+            return self._pg
+        h = self._pg = []
         for f, s in self.teks.items():
             if f.endswith(("utils/moneyRequest.js", "utils/offlineQueue.js", "services/apiClient.js")):
                 continue
@@ -473,15 +477,14 @@ class Layar:
                 h.append((f, s.count("\n", 0, m.start()) + 1, metode, u))
         return h
 
-    def alamat_disebut(self) -> Dict[str, Set[str]]:
-        """alamat (berbentuk `/a/{}/b`) → berkas yang menuliskannya di mana saja kecuali sebagai argumen GET."""
-        h = defaultdict(set)
+    def alamat_disebut(self, mati: Iterable[Tuple[str, int]] = ()) -> Dict[str, Set[str]]:
+        """alamat (berbentuk `/a/{}/b`) → berkas yang menuliskannya di mana saja, kecuali sebagai argumen GET atau di baris `mati`."""
+        h = defaultdict(set); mati = set(mati)
         for f, s in self.teks.items():
-            for m in re.finditer(r"[\"'`]", s):
-                pass
             for m in re.finditer(r"`(?:\\.|[^`\\])*`|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'", s):
                 t = m.group(0)
-                if "/" not in t or re.search(r"\.get\(\s*$", s[max(0, m.start() - 12): m.start()]):
+                if "/" not in t or re.search(r"\.get\(\s*$", s[max(0, m.start() - 12): m.start()]) \
+                        or (mati and (f, s.count("\n", 0, m.start()) + 1) in mati):
                     continue
                 for u in self.urai(f, t):
                     if re.match(r"^(\{\})?/?[a-z]", u):
@@ -489,6 +492,22 @@ class Layar:
                         if r:
                             h[r].add(f)
         return h
+
+
+_sekali: Dict[str, object] = {}
+
+
+def server() -> Server:
+    """Satu indeks untuk semua pemeriksa dalam satu proses (`jalankan_semua.py`)."""
+    if "server" not in _sekali:
+        _sekali["server"] = Server()
+    return _sekali["server"]
+
+
+def layar() -> Layar:
+    if "layar" not in _sekali:
+        _sekali["layar"] = Layar()
+    return _sekali["layar"]
 
 
 class Pencocok:

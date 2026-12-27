@@ -109,11 +109,11 @@ def jalan(argumen: List[str]) -> int:
         h = sorted(((len(w & (kata(p["nama"]) | kata(i) | {x for d in p.get("pintu", []) for x in kata(d["nama"])})), i) for i, p in kerja.items()), reverse=True)
         for n, i in h[:8]:
             if n:
-                p = kerja[i]; print(f"{i}: {p['nama']}\n   pintu resmi: {p['pintu_resmi'] or '(belum ditetapkan)'} {' · '.join(p['rute_resmi'][:3])}\n   dibatalkan lewat: {p.get('batal') or '(BELUM ADA)'}")
+                p = kerja[i]; print(f"{i}: {p['nama']}\n   pintu resmi: {p['pintu_resmi'] or '(belum ditetapkan)'} {' · '.join(p['rute_resmi'][:3])}\n   dibatalkan lewat: {(p.get('batal') or {}).get('lewat') or (p.get('batal') or {}).get('tidak_perlu') or ('BELUM ADA' if p.get('uang_stok') else '-')}")
                 for d in p.get("pintu", []):
                     print(f"     - {d['nama']} [{d['layar']}] {' · '.join(d['rute'][:2])} → {d['inti']}")
         return 0
-    srv = D.Server(); r = srv.rute(); layar = D.Layar(); pg = pemanggil(layar, r)
+    srv = D.server(); r = srv.rute(); layar = D.layar(); pg = pemanggil(layar, r)
     kode = {x.kunci for x in r if x.metode != "GET"}; tempat = {x.kunci: f"{x.berkas}:{x.baris}" for x in r}
     dp, dk, dl = D.GarisDasar("pekerjaan_pintu"), D.GarisDasar("pekerjaan_id"), D.GarisDasar("pekerjaan_pemanggil")
     kini_p = {f"{i}|{k}": "" for i, ks in pintu_kini(kerja, rute).items() for k in ks}; kini_l = {f"{k}|{f}": "" for k, fs in pg.items() for f in fs}

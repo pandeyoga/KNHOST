@@ -7,18 +7,12 @@
 import collections
 import glob
 import json
-import re
 import sys
 
 import _dasar as D
 
 A = D.SINI.parents[1]
 baca = lambda p: [json.loads(x) for x in open(A / p, encoding="utf-8")]  # noqa: E731
-#: kerja yang membalik kerja lain pada objek yang sama
-PEMBALIK = ("batal", "batal_bayar", "buka_lagi", "lepas", "cabut", "hapus", "kembalikan", "kembalikan_dana", "batal_ajuan", "batal_bukti")
-MAJU = ("buat", "catat", "terima", "bayar", "kirim", "terbitkan", "setujui", "putuskan", "selesaikan", "tetapkan", "berangkatkan", "potong", "cairkan", "pakai",
-        "pindahkan", "ambil", "tutup", "cocokkan", "proses", "serahkan", "perbaiki", "muat", "gabung", "bagi", "ganti", "isi_ulang")
-
 
 def tulis(nama, data, catatan):
     D.REG_DIR.mkdir(exist_ok=True)
@@ -49,12 +43,11 @@ def main():
     for k, r in rute.items():
         for i in r["pekerjaan"]:
             kerja.setdefault(i, {"nama": i.replace(".", ": ").replace("_", " "), "bidang": "lain", "nilai": "belum_dinilai", "pintu_resmi": "", "rute_resmi": [], "disetujui_pemilik": "", "pintu": []})
-    per_objek = collections.defaultdict(dict)
-    for i in kerja:
-        o, _, k = i.partition("."); per_objek[o][k] = i
+    kur = json.load(open(D.REG_DIR / "_kurasi_batal.json", encoding="utf-8"))
     for i, p in kerja.items():
-        o, _, k = i.partition(".")
-        p["batal"] = next((per_objek[o][b] for b in PEMBALIK if b in per_objek[o] and b != k), "") if k in MAJU else "bukan_pekerjaan_maju"
+        p["uang_stok"] = any(i in kur[x] for x in ("tidak_ada", "tidak_perlu", "lewat"))
+        p["batal"] = ({"lewat": kur["lewat"][i]} if i in kur["lewat"] else {"tidak_ada": kur["tidak_ada"][i]} if i in kur["tidak_ada"]
+                      else {"tidak_perlu": kur["tidak_perlu"][i]} if i in kur["tidak_perlu"] else {})
     tulis("pekerjaan.json", kerja, "Satu pekerjaan usaha = satu baris. pintu_resmi masih USULAN audit sampai disetujui_pemilik terisi (tanggal). Menambah baris = memperkenalkan pekerjaan baru: wajib kartu pekerjaan dan persetujuan pemilik.")
     tulis("rute.json", rute, "Setiap alamat simpan wajib ada di sini dan menunjuk pekerjaan yang ada di pekerjaan.json.")
 

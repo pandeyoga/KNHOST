@@ -13,15 +13,16 @@ RATCHET per alamat: alamat yatim baru = merah. Alamat yang ditutup dicabut dari 
 TIDAK MENANGKAP: alamat yang fungsinya masih disebut di layar tetapi tombolnya sudah tidak ada (pemeriksa hanya melihat teks kode), dan alamat lama yang
 masih punya tombol. Yang kedua dijaga (a) lewat jumlah pintu per pekerjaan.
 
-Pakai: python periksa_alamat_yatim.py [--daftar] [--awal] [--rapikan] [--json] [--self-test]
+Pakai: python periksa_alamat_yatim.py [--daftar] [--awal] [--rapikan] [--json] [--mesin] [--self-test]
 """
 from __future__ import annotations
 
 import ast
 import re
 import sys
+from collections import Counter
 from pathlib import Path
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Optional, Set, Tuple
 
 import _dasar as D
 from _dasar import Guard
@@ -57,6 +58,12 @@ def dari_server(srv: D.Server) -> Set[str]:
     return h
 
 
+def kode_server(srv: D.Server) -> Set[str]:
+    """Kode langkah yang dikirim layanan ke layar lalu dirangkai menjadi alamat (`start-review`, `return-final`)."""
+    return {n.value.replace("_", "-") for m, (_, t) in srv.pohon.items() if m.startswith(("services.", "routers.")) for n in ast.walk(t)
+            if isinstance(n, ast.Constant) and isinstance(n.value, str) and re.fullmatch(r"[a-z]+([-_][a-z0-9]+)+", n.value)}
+
+
 def pemakai_alat(akar: Optional[Path] = None) -> Dict[str, str]:
     """Teks tiap aplikasi alat di middleware/ (tanpa uji dan simulator)."""
     akar = akar or D.AKAR / "middleware"; h = {}
@@ -69,16 +76,18 @@ def pemakai_alat(akar: Optional[Path] = None) -> Dict[str, str]:
 
 def dipakai_alat(alamat: str, alat: Dict[str, str]) -> str:
     """Nama alat yang memuat seluruh ruas tetap alamat ini sebagai teks (alamat di Kotlin/Java dirakit sepotong-sepotong)."""
-    ruas = [q for q in re.split(r"\{[^}]*\}", re.sub(r"^/api", "", alamat)) if q.strip("/")]
+    ruas = [q.strip("/") for q in re.split(r"\{[^}]*\}", re.sub(r"^/api", "", alamat)) if q.strip("/")]
+    p = ruas[0].split("/") if ruas else []; awal = {"/".join(p[i:]) for i in range(max(1, len(p) - 1))}   # alat sering menyimpan awalan alamatnya di setelan
+    ada = lambda q, t: re.search(r"[\"'`/}]" + re.escape(q) + r"(?=[\"'`/?$]|\Z)", t)  # noqa: E731
     for nama, t in alat.items():
-        if ruas and all(re.search(r"[\"'`/}]" + re.escape(q.strip("/")) + r"(?=[\"'`/?$]|\Z)", t) for q in ruas):
+        if ruas and any(ada(q, t) for q in awal) and all(ada(q, t) for q in ruas[1:]):
             return nama
     return ""
 
 
 def _cocok_longgar(r: List[str], u: List[str]) -> Optional[List[str]]:
     """Ruas rute `r` lawan alamat layar `u` yang sebagian dirakit saat berjalan. `{}` pertama dan terakhir boleh mewakili beberapa ruas.
-    Hasil: ruas tetap yang TIDAK terbukti dari alamat itu (harus ditemukan sebagai teks di dekat pemanggilnya), atau None bila tidak cocok."""
+    Hasil: potongan alamat yang TIDAK terbukti dari alamat itu (harus ditemukan sebagai teks di dekat pemanggilnya), atau None bila tidak cocok."""
     def telusur(i, j):
         if j == len(u):
             return [] if i == len(r) else None
@@ -95,31 +104,71 @@ def _cocok_longgar(r: List[str], u: List[str]) -> Optional[List[str]]:
                     return None
             sisa = telusur(i + n, j + 1)
             if sisa is not None:
-                return [q for q in bagian if not q.startswith("{") and q != u[j]] + sisa
+                baru = re.sub(r"(/\{\})+$", "", "/".join("{}" if q.startswith("{") else q for q in bagian))
+                return ([baru] if "{}" in u[j] and baru.strip("{}/") else []) + sisa
         return None
     return telusur(0, 0)
 
 
-def yatim(rute: List[D.Rute], layar: D.Layar, server: Set[str], alat: Dict[str, str], luar: Dict[str, str]) -> Dict[str, str]:
+DEFINISI = re.compile(r"(?m)^(?:export\s+)?(?:const|(?:async\s+)?function)\s+(\w+)|^\s{2}(\w+):\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*=>")
+
+
+def fungsi_mati(layar: D.Layar) -> Dict[Tuple[str, int], str]:
+    """(berkas, baris) panggilan yang berada di pembantu kirim yang namanya tidak pernah disebut lagi di mana pun."""
+    n: Counter = Counter()
+    for t in layar.teks.values():
+        n.update(re.findall(r"(?<![\w/-])\w+(?![\w-])", t))
+    h = {}
+    for f, b, _, _ in layar.panggilan():
+        t = layar.teks[f]; akhir = sum(len(x) + 1 for x in t.split("\n")[: b]); d = None
+        for d in DEFINISI.finditer(t, 0, akhir):
+            pass
+        nama = d and (d.group(1) or d.group(2))
+        if nama and n[nama] == 1:
+            h[(f, b)] = nama
+    return h
+
+
+def yatim(rute: List[D.Rute], layar: D.Layar, server: Set[str], alat: Dict[str, str], luar: Dict[str, str],
+          kode: Set[str] = frozenset()) -> Dict[str, str]:
     simpan = [r for r in rute if r.metode != "GET"]; c, semua = D.Pencocok(simpan), D.Pencocok(rute); pakai: Set[str] = set()
     ruas = lambda a: [q for q in re.sub(r"^/api", "", a).strip("/").split("/") if q]  # noqa: E731
-    tetangga: Dict[str, str] = {}
+    tetangga: Dict[str, Set[str]] = {}
 
-    def dekat(f: str) -> str:
-        """Teks berkas-berkas di folder yang sama; pembantu umum (hooks/, utils/, services/, components/) dilihat di seluruh layar."""
-        d = f.rsplit("/", 1)[0] if "/" in f and f.startswith("features/") else ""
-        if d not in tetangga:
-            tetangga[d] = "\n".join(t for g, t in layar.teks.items() if g.startswith(d))
-        return tetangga[d]
+    potong: Dict[str, Set[str]] = {}
 
-    dirakit = []
-    for f, _, m, us in layar.panggilan():
+    def potongan(g: str) -> Set[str]:
+        if g not in potong:
+            h: Set[str] = set(); t = "\n".join("" if (g, i) in mati else x for i, x in enumerate(layar.teks[g].split("\n"), 1))
+            for m in re.finditer(r"`((?:\\.|[^`\\])*)`|\"((?:\\.|[^\"\\\n])*)\"|'((?:\\.|[^'\\\n])*)'", t):
+                q = re.sub(r"\$\{[^}]*\}", "{}", m.group(1) or m.group(2) or m.group(3) or "")
+                if " " not in q and len(q) > 1:
+                    p = [x for x in q.replace("_", "-").split("/") if x]; h |= {"/".join(p[i:j]) for i in range(len(p)) for j in range(i + 1, len(p) + 1)}
+            potong[g] = h | {x.replace("_", "-") for x in re.findall(r"\b([a-z][\w]*)\s*:", t)}
+        return potong[g]
+
+    def dekat(f: str) -> Set[str]:
+        """Potongan alamat yang tertulis di dekat pemanggilnya: seluruh folder untuk `features/…`, berkasnya sendiri untuk pembantu umum, dan
+        folder yang mengimpornya (alamat dasar sering dititipkan: `<Lampiran dasar={…}>`). `"klaim/putus"` menghasilkan klaim/putus, klaim, dan
+        putus; `${id}` menjadi `{}`; nama kunci kamus (`approve: …`) ikut dihitung; `_` dianggap sama dengan `-`."""
+        if f not in tetangga:
+            d = f.rsplit("/", 1)[0] + "/" if f.startswith("features/") else f; dasar = "/" + f.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+            folder = {d} | {g.rsplit("/", 1)[0] + "/" if g.startswith("features/") else g for g, t in layar.teks.items() if dasar + '"' in t}
+            tetangga[f] = set().union(*(potongan(g) for g in layar.teks if any(g.startswith(x) for x in folder)))
+        return tetangga[f]
+
+    dirakit = []; mati = fungsi_mati(layar)
+    for f, b, m, us in layar.panggilan():
+        if (f, b) in mati:
+            continue
         for u in us or ["/{}"]:
             tepat = [r for r in c.cari(m, u) if all(a.startswith("{") or a == b for a, b in zip(ruas(r.alamat), ruas(u)))]
             pakai |= {r.kunci for r in tepat}
             if "{}" in u:
                 dirakit.append((f, m, ruas(u)))
-    for u in list(layar.alamat_disebut()) + sorted(server):
+            if not tepat:   # `${url}/lampiran`, `${jenis.endpoint}/${id}`: awalannya dititipkan dari luar
+                dirakit.append((f, m, ["{}", *ruas(u)]))
+    for u in list(layar.alamat_disebut(mati)) + sorted(server):
         # alamat yang juga punya rute baca dan hanya disebut bukan bukti dipakai menyimpan, kecuali satu-satunya metode
         baca = {r.alamat for r in semua.cari("GET", u)}
         pakai |= {r.kunci for r in c.cari(None, u) if r.alamat not in baca and all(a.startswith("{") or a == b for a, b in zip(ruas(r.alamat), ruas(u)))}
@@ -129,13 +178,12 @@ def yatim(rute: List[D.Rute], layar: D.Layar, server: Set[str], alat: Dict[str, 
             continue
         rs = ruas(r.alamat); kena = False
         for f, m, u in dirakit:
-            if m != r.metode or (len(u) > len(rs)):
+            if m != r.metode or len(u) > len(rs):
                 continue
             butuh = _cocok_longgar(rs, u)
             if butuh is None:
                 continue
-            t = dekat(f); gabung = "/".join(butuh)
-            if not butuh or re.search(r"[\"'`/]" + re.escape(gabung) + r"[\"'`/$]", t) or all(re.search(r"[\"'`/]" + re.escape(q) + r"[\"'`/$]|\b" + re.escape(q) + r"\s*:", t) for q in butuh):
+            if all(q.replace("_", "-") in dekat(f) or q.replace("_", "-") in kode for q in butuh):
                 kena = True; break
         if not kena:
             h[r.kunci] = f"{r.berkas}:{r.baris} {r.fungsi}"
@@ -143,12 +191,21 @@ def yatim(rute: List[D.Rute], layar: D.Layar, server: Set[str], alat: Dict[str, 
 
 
 def jalan(arg: List[str]) -> int:
-    srv, layar = D.Server(), D.Layar(); rute = srv.rute()
+    srv, layar = D.server(), D.layar(); rute = srv.rute()
     luar = D.muat_registri("pemakai_luar.json").get("isi", {})
-    kini = yatim(rute, layar, dari_server(srv), pemakai_alat(), luar)
+    kini = yatim(rute, layar, dari_server(srv), pemakai_alat(), luar, kode_server(srv))
+    # Yang sudah dipastikan orang tidak punya pemakai (audit 27 Des) tetap dihitung walau mesin ragu karena layar merakit alamatnya saat berjalan.
+    tangan = {k for k, r in D.muat_registri("rute.json").get("isi", {}).items() if r["kelas"] == "tanpa_pemakai"}
+    mesin = set(kini)
+    for r in rute:
+        if r.kunci in tangan and r.kunci not in kini and r.kunci not in luar:
+            kini[r.kunci] = f"{r.berkas}:{r.baris} {r.fungsi} (dipastikan audit)"
+    if "--mesin" in arg:
+        kini = {k: v for k, v in kini.items() if k in mesin}
     g = Guard("INV-PINTU-02", "tidak ada alamat simpan tanpa pemakai (cara lama yang masih hidup)")
     buta = [f"{f}:{b}" for f, b, _, u in layar.panggilan() if not u]
     print(f"  {sum(r.metode != 'GET' for r in rute)} alamat simpan diperiksa · {len(layar.teks)} berkas layar · {len(luar)} dipakai pihak luar · {len(buta)} panggilan layar yang alamatnya tidak terbaca")
+    print(f"  tanpa pemakai: {len(kini)} = ditemukan mesin {len(mesin)} + hanya terlihat orang {len(kini) - len(mesin & set(kini))}")
     return D.jalankan(g, "alamat_yatim", kini, "Alamat simpan tanpa pemakai saat dipasang (cara lama). Hanya boleh menyusut.", arg,
                       "Alamat ini tidak dipanggil siapa pun. Pakai dari layar, atau hapus. Bila dipanggil pihak luar, tulis di registri/pemakai_luar.json beserta siapa.", len(rute))
 
@@ -160,14 +217,15 @@ def uji_diri() -> int:
                         [("post", "/dok/{id}/klaim/putus"), ("post", "/dok/{id}/hapus-semua"), ("post", "/a"), ("get", "/a"), ("post", "/lama/{id}/simpan"), ("post", "/kas/{id}/approve"), ("patch", "/b/{id}"), ("get", "/b/{id}"), ("post", "/alat/{id}/mulai"), ("post", "/hook")])),
                     "services/q.py": 'def antre(i):\n    return {"path": f"/kas/{i}/approve"}\n'})
     lay = D.Layar({"A.jsx": 'axios.post(`${API}/a`, x); axios.get(`${API}/b/${id}`); const s = "/b/{id}";',
-                   "features/d/D.jsx": 'const post = (p, b) => axios.post(`${API}/dok/${id}/${p}`, b); post("klaim/putus", {});'})
+                   "features/d/D.jsx": 'const post = (p, b) => axios.post(`${API}/dok/${id}/${p}`, b); post("klaim/putus", {});',
+                   "features/d/dApi.js": "export const hapus = (id) =>\n  axios.post(`${API}/dok/${id}/hapus-semua`);\n"})
     dapat = set(yatim(srv.rute(), lay, dari_server(srv), {"c72": 'val u = "/alat/" + id + "/mulai"'}, {"POST /api/hook": "bank"}))
     for n, benar in [
         ("cara lama tanpa pemakai tertangkap, walau disebut di uraian", "POST /api/lama/{id}/simpan" in dapat),
         ("ubah yang alamatnya hanya dibaca layar tertangkap", "PATCH /api/b/{id}" in dapat),
         ("dipanggil layar tidak dituduh", "POST /api/a" not in dapat), ("dikirim server ke layar tidak dituduh", "POST /api/kas/{id}/approve" not in dapat),
         ("dipakai alat tidak dituduh", "POST /api/alat/{id}/mulai" not in dapat), ("pihak luar terdaftar tidak dituduh", "POST /api/hook" not in dapat), ("ekor alamat yang dititipkan dari berkas yang sama tidak dituduh", "POST /api/dok/{id}/klaim/putus" not in dapat),
-        ("ekor yang tidak disebut di mana pun tertangkap", "POST /api/dok/{id}/hapus-semua" in dapat), ("jumlahnya tepat", len(dapat) == 3)]:
+        ("dipanggil hanya dari pembantu kirim yang tidak dipakai siapa pun = yatim", "POST /api/dok/{id}/hapus-semua" in dapat), ("jumlahnya tepat", len(dapat) == 3)]:
         g.bump()
         if not benar:
             g.add(f"kasus '{n}' gagal: {sorted(dapat)}")
