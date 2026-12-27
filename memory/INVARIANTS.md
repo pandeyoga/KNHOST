@@ -355,12 +355,26 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   (`components/ui/dialog.jsx`). Tidak ada jendela yang menulis angkanya sendiri. Urutan layar: jendela, pemberitahuan, panduan, lalu daftar
   pilihan. Pemeriksa: `scripts/guardrails/verify_satu_lapisan.py`; bukti titik tengahnya terlihat di komputer dan HP: `scripts/ui/uji_lapisan.js`.
   Uji: `components/__tests__/lapisanSatuPengatur.test.js`.
-- **INV-RND-WARNA-01 — barang yang lahir dari labdip berwarna sama dengan labdipnya.** Varian yang warnanya beda dari labdip spesifikasinya
-  ditolak saat ACC dengan menyebut kedua warnanya, sebelum kontrak lahir. Sama = kode, nama, atau Pantone-nya sama; labdip tanpa nama warna
-  tidak dibandingkan. Satu aturan untuk menyimpan dan ACC: `rnd_flow_service.warna_beda`. Uji: `tests_mem/test_T31_warna_labdip_varian.py`.
+- **INV-RND-WARNA-01 — barang yang lahir dari labdip berwarna sama dengan labdipnya.** Dibandingkan lewat id Pustaka, lalu nomor Pantone, lalu
+  nama yang sudah dirapikan (`rnd_flow_service.banding_warna`). Beda = ditolak dengan menyebut kedua warnanya, sebelum apa pun lahir. Mungkin
+  sama ("NAVY" dan "NAVY 5A", nama yang hanya kode, nama sama tetapi Pantone beda, hanya nomor Pantone) = ditegaskan orangnya sekali dan
+  tersimpan di spesifikasinya. Acuannya satu untuk layar, pemeriksaan di muka, dan ACC (`acuan_warna`): labdip yang sedang diputus, lalu yang
+  menang, yang ACC, yang terbaru; labdip yang warnanya bukan lagi warna target sekarang tidak menentukan apa pun. Uji:
+  `tests_mem/test_T31_warna_labdip_varian.py`, `tests_mem/test_T31_warna_tegas_dan_kontrak.py`.
+- **INV-RND-KONTRAK-01 — kontrak harga pemenang lahir bersama barangnya.** Pemenang yang barangnya belum ada menyimpan syaratnya dulu
+  (`decision.contract_pending`, tanpa pemasok dan harga); kontraknya dibuat saat SKU-nya lahir (`rnd_sample_service._lahirkan_kontrak`, aman
+  diulang). Sah tidaknya diperiksa sebelum barangnya lahir.
 - **INV-MKO-PO-01 — order makloon "Beli + Proses" tidak pernah diam-diam tanpa PO bahan** (T-26, 28 Des 2026). Isian PO-nya diperiksa dengan
-  pemeriksa PO itu sendiri sebelum order disimpan; harga 0 dicarikan dari kontrak, harga terakhir, atau daftar harga pemasoknya, dan ditolak
-  bila tidak ada (tidak pernah harga jual). Ordernya tersimpan lebih dulu sambil memegang kunci `mko_po_bahan`; mati di tengah → diteruskan
-  penyapu niat. Yang tetap gagal bertanda "PO bahan belum dibuat" (dihitung, jadi order lama ikut terlihat) di daftar, rincian, dan meja, dan
-  dibuat lagi lewat satu tombol yang tidak pernah melahirkan dua PO. Satu pintu: `services/makloon_po_bahan.py`. Uji:
-  `tests_mem/test_T26_po_bahan_makloon.py`, `tests/test_bp_T26_po_bahan_dua_klik_mongo.py` (MongoDB asli), `makloon/__tests__/mkoPoBahan.test.js`.
+  pemeriksa PO itu sendiri sebelum order disimpan; harga 0 dicarikan `harga_beli.cari` dan ditolak dengan sebabnya bila tidak ada (tidak
+  pernah harga jual). Ordernya tersimpan lebih dulu sambil memegang kunci `mko_po_bahan`; mati di tengah → diteruskan penyapu niat. Yang
+  bahannya tidak (lagi) dipesan (PO gagal dibuat, ditolak, atau dibatalkan) bertanda "PO bahan belum dibuat" di daftar, rincian, dan meja
+  (`tandai`, dihitung, jadi order lama ikut). Tombolnya membuat PO baru (yang lama tercatat di `po_bahan_lama`) atau menautkan PO yang sudah
+  dibuat sendiri: PT dan barang sama, jumlah cukup, belum milik order lain. Klik bersamaan tetap satu PO, dan satu PO tetap satu order. Satu
+  pintu: `services/makloon_po_bahan.py`. Uji: `tests_mem/test_T26_po_bahan_makloon.py`, `tests_mem/test_T26_po_bahan_lanjut.py`,
+  `tests/test_bp_T26_po_bahan_dua_klik_mongo.py` (MongoDB asli), `makloon/__tests__/mkoPoBahan.test.js`.
+- **INV-BELI-TUTUP-01 — isi pembelian di dokumen yang bukan PO hanya untuk yang boleh melihat PO.** Satu saringan untuk semua jawaban JSON:
+  `services/beli_tertutup.py`, dipasang di `redaksi_respons`. Isian PO bahan hanya dibaca `makloon_po_bahan`; riwayat, peringatan, ekspor,
+  cetakan, dan Tanya KN tidak memuatnya. Uji: `tests_mem/test_T26_po_bahan_lanjut.py`.
+- **INV-HARGA-BELI-01 — harga beli dicari di satu tempat.** `harga_beli.cari` (PP-07): kontrak, Kontrak Pembelian, lalu yang terbaru di antara PO
+  sah terakhir ke pemasok itu di PT yang sama dan daftar harganya; harga jual dan HPP tidak pernah. Selalu per satuan yang diminta, termasuk
+  dari bal dan roll menurut isi PO itu sendiri; yang tidak bisa dihitung kosong beserta sebabnya.

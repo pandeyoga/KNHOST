@@ -11,7 +11,8 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List, Optional
+import unicodedata
+from typing import Any, Dict, List, Optional, Tuple
 
 from core_utils import new_id, now_iso
 from db import db
@@ -212,47 +213,125 @@ async def _next_kn_code(name: str) -> str:
 NAMA_WARNA_LABDIP = "Warna labdip"
 
 
+SAMA, RAGU, BEDA = "sama", "ragu", "beda"
+
+
 def _baku(v: Any) -> str:
     return " ".join(str(v or "").casefold().split())
 
 
-async def warna_beda(target: Dict[str, Any], barang: Dict[str, Any]) -> bool:
-    """Apakah warna target (labdip atau Pustaka) BUKAN warna varian `barang` (sesudah `catalog_rules.combination`)? SATU aturan untuk
-    menyimpan spesifikasi dan untuk ACC-nya. Sama = kode, nama, atau Pantone-nya sama: kode pilihan warna induk jarang sama dengan kode
-    Pustaka walau warnanya satu. Warna tanpa nama tidak bisa dibandingkan, jadi tidak dianggap beda."""
-    target = target or {}
-    pilihan = {_baku(barang.get(k)) for k in ("color_code", "color_name")} | {_baku((barang.get("variant_options") or {}).get("color"))}
-    pilihan.discard("")
-    pantone = pantone_of(target)
-    if not (barang.get("variant_options") or {}).get("color") or _baku(target.get("name")) in ("", _baku(NAMA_WARNA_LABDIP), _baku(pantone)):
-        return False
-    if {_baku(target.get("code")), _baku(target.get("name"))} & pilihan:
-        return False
-    if pantone:
+def _rapi(v: Any) -> str:
+    """Nama warna untuk dibandingkan: tanpa beda huruf besar, tanda baca, dan spasi ("Biru-Dongker" = "BIRU  DONGKER")."""
+    return " ".join(re.sub(r"[^\w]+|_+", " ", unicodedata.normalize("NFKC", str(v or "")).casefold()).split())
+
+
+def _tanpa_kode(nama: str) -> str:
+    """Nama tanpa kode pabriknya ("navy 5a" → "navy"). "" = isinya hanya kode ("10", "a 1"), jadi tidak menyebut warna."""
+    return " ".join(k for k in nama.split() if len(k) > 1 and not any(h.isdigit() for h in k))
+
+
+def _nomor_pantone(v: Any) -> str:
+    """Nomor Pantone tanpa akhiran bahannya: 19-4027 TCX (kain) dan 19-4027 TPX (kertas) = warna yang sama."""
+    return re.sub(r"\s*(TCX|TPX|TPG|TN|TSX)$", "", " ".join(str(v or "").upper().replace("PANTONE", "").split()))
+
+
+async def _pustaka_varian(barang: Dict[str, Any]) -> Dict[str, Any]:
+    """Warna Pustaka milik varian: kode pilihannya memang kode Pustaka. {} = belum terhubung. `color_id` rancangan produk tidak dibaca:
+    isinya disalin dari warna targetnya sendiri. `pustaka_id` = id yang memang milik warna itu (membandingkan dua warna target)."""
+    kode = [k for k in (barang.get("color_code"), (barang.get("variant_options") or {}).get("color")) if k]
+    saring = {"id": barang["pustaka_id"]} if barang.get("pustaka_id") else {"code": {"$in": kode}} if kode else None
+    return (await db.color_library.find_one(saring, {"_id": 0}) if saring else None) or {}
+
+
+async def banding_warna(target: Dict[str, Any], barang: Dict[str, Any]) -> str:
+    """Apakah warna target (labdip atau Pustaka) = warna varian `barang` (sesudah `catalog_rules.combination`)? SATU aturan untuk menyimpan
+    spesifikasi, memutus pemenang, dan ACC: id Pustaka, lalu Pantone, lalu nama yang sudah dirapikan.
+      * SAMA — juga bila warnanya tidak bernama (contoh foto saja): tidak ada yang bisa dibandingkan;
+      * RAGU — namanya sama tanpa kode pabriknya ("NAVY" dan "NAVY 5A"), salah satunya hanya berupa kode, atau namanya sama tetapi
+        Pantone-nya beda, atau yang diketahui hanya nomor Pantone-nya: orangnya yang menegaskan;
+      * BEDA — selain itu."""
+    target, pilihan = target or {}, (barang.get("variant_options") or {}).get("color")
+    if not pilihan:
+        return SAMA
+    pustaka = await _pustaka_varian(barang)
+    if target.get("color_id") and target["color_id"] == pustaka.get("id"):
+        return SAMA
+    kode = {_baku(barang.get("color_code")), _baku(pilihan)} - {""}
+    if _baku(target.get("code")) in kode:
+        return SAMA
+    pantone, milik = pantone_of(target), pantone_of(pustaka)
+    if pantone and milik and _nomor_pantone(pantone) == _nomor_pantone(milik):
+        return SAMA
+    nama_varian = {_rapi(barang.get("color_name")), _rapi(barang.get("color_code")), _rapi(pilihan)} - {""}
+    if pantone and not milik:
         async for c in db.color_library.find({"pantone_code": pantone}, {"_id": 0, "code": 1, "name": 1}):
-            if {_baku(c.get("code")), _baku(c.get("name"))} & pilihan:
-                return False
-    return True
+            if _baku(c.get("code")) in kode or _rapi(c.get("name")) in nama_varian:
+                return SAMA
+    nama = _rapi(target.get("name"))
+    if nama and nama in nama_varian:
+        return RAGU if pantone and milik else SAMA
+    if not pantone and nama in ("", _rapi(NAMA_WARNA_LABDIP)):
+        return SAMA
+    if nama in ("", _rapi(NAMA_WARNA_LABDIP), _rapi(pantone)):   # hanya nomor Pantone
+        return BEDA if milik else RAGU
+    dasar, dasar_varian = _tanpa_kode(nama), _tanpa_kode(_rapi(barang.get("color_name") or barang.get("color_code") or pilihan))
+    return RAGU if not dasar or not dasar_varian or dasar == dasar_varian else BEDA
+
+
+def _sebut(nama: Any, kode: Any) -> str:
+    return f"“{str(nama or kode or '').strip()}”" + (f" ({kode})" if kode and nama and _baku(kode) != _baku(nama) else "")
 
 
 def pesan_warna_beda(target: Dict[str, Any], barang: Dict[str, Any], sumber: str = "Warna labdip") -> str:
-    def sebut(nama: Any, kode: Any) -> str:
-        return f"“{str(nama or kode or '').strip()}”" + (f" ({kode})" if kode and nama and _baku(kode) != _baku(nama) else "")
-    return (f"{sumber} {sebut(target.get('name'), target.get('code'))} berbeda dari varian yang dipilih, "
-            f"{sebut(barang.get('color_name'), (barang.get('variant_options') or {}).get('color'))}. "
+    return (f"{sumber} {_sebut(target.get('name'), target.get('code'))} berbeda dari varian yang dipilih, "
+            f"{_sebut(barang.get('color_name'), (barang.get('variant_options') or {}).get('color'))}. "
             f"Pilih varian berwarna {str(target.get('name') or target.get('code')).strip()} di spesifikasinya.")
 
 
-async def warna_labdip_spesifikasi(spec_id: str) -> Dict[str, Any]:
-    """Warna yang diuji labdip spesifikasi ini: labdip terbaru yang sudah punya hasil ACC, atau yang terbaru bila belum ada. {} = tanpa labdip.
-    Yang dibatalkan dan uji ulang barang lama tidak menentukan warnanya."""
-    if not spec_id:
-        return {}
-    rows = await db.md_samples.find({"spec_id": spec_id, "status": {"$ne": "cancelled"}, "purpose": {"$ne": "revalidation"},
+def pesan_warna_ragu(target: Dict[str, Any], barang: Dict[str, Any], sumber: str = "Warna labdip") -> str:
+    return (f"{sumber} {_sebut(target.get('name'), target.get('code'))}, sedangkan varian yang dipilih "
+            f"{_sebut(barang.get('color_name'), (barang.get('variant_options') or {}).get('color'))}. Pastikan keduanya memang warna yang sama.")
+
+
+def catat_tegas(target: Dict[str, Any], barang: Dict[str, Any], pelaku: str) -> Dict[str, Any]:
+    """Penegasan orang bahwa warna ini = varian itu; disimpan di spesifikasi supaya tidak ditanyakan lagi."""
+    return {"warna": _rapi(target.get("name")), "varian": (barang.get("variant_options") or {}).get("color") or "", "by": pelaku, "at": now_iso()}
+
+
+def sudah_ditegaskan(spec: Dict[str, Any], target: Dict[str, Any], barang: Dict[str, Any]) -> bool:
+    t = (spec or {}).get("warna_ditegaskan") or {}
+    return bool(t) and (t.get("warna"), t.get("varian")) == (_rapi(target.get("name")), (barang.get("variant_options") or {}).get("color") or "")
+
+
+def _jenis(sample: Dict[str, Any]) -> List[str]:
+    return list(sample.get("sample_types") or []) or [sample.get("sample_type") or ""]
+
+
+async def acuan_warna(spec: Dict[str, Any], sample: Optional[Dict[str, Any]] = None) -> Tuple[Dict[str, Any], str]:
+    """(warna yang harus sama dengan variannya, sebutannya di pesan) untuk satu spesifikasi. SATU jawaban untuk layar, pemeriksaan di muka,
+    dan ACC-nya. `sample` = sample yang sedang diputus.
+
+    * Labdip yang sedang diputus → warnanya sendiri.
+    * Selain itu labdip spesifikasinya: yang menang, lalu yang punya hasil ACC, lalu yang terbaru; yang dibatalkan dan uji ulang barang lama
+      tidak ikut. Labdip yang warnanya bukan lagi warna target sekarang (milik sample yang diputus, atau spesifikasinya) = labdip lama:
+      tidak menentukan apa pun. Semuanya lama → warna target sekarang.
+    * Tanpa labdip → {} (tidak ada yang dibandingkan)."""
+    if sample and "labdip" in _jenis(sample) and sample.get("purpose") != "revalidation" and sample.get("status") != "decided":
+        return (await warna_labdip_nanti(sample) or sample.get("color_target") or {}), "Warna labdip"
+    if not (spec or {}).get("id"):
+        return {}, ""
+    rows = await db.md_samples.find({"spec_id": spec["id"], "status": {"$ne": "cancelled"}, "purpose": {"$ne": "revalidation"},
                                      "$or": [{"sample_types": "labdip"}, {"sample_type": "labdip"}]},
-                                    {"_id": 0, "color_target": 1, "rounds.result": 1, "created_at": 1}).sort("created_at", -1).to_list(50)
-    acc = [r for r in rows if any(x.get("result") == "acc" for x in r.get("rounds") or [])]
-    return ((acc or rows or [{}])[0].get("color_target")) or {}
+                                    {"_id": 0, "color_target": 1, "rounds.result": 1, "created_at": 1, "status": 1, "decision.decided_at": 1}).to_list(50)
+    kini = (sample or {}).get("color_target") or spec.get("color_target") or {}
+    rows.sort(key=lambda r: (r.get("status") == "decided", str((r.get("decision") or {}).get("decided_at") or ""),
+                             any(x.get("result") == "acc" for x in r.get("rounds") or []), str(r.get("created_at") or "")), reverse=True)
+    for r in rows:
+        ct = r.get("color_target") or {}
+        if not kini or await banding_warna(ct, {"pustaka_id": kini.get("color_id"), "color_code": kini.get("code"), "color_name": kini.get("name"),
+                                                "variant_options": {"color": kini.get("code") or kini.get("name")}}) != BEDA:
+            return ct, "Warna labdip"
+    return (kini, "Warna target") if rows else ({}, "")
 
 
 async def _warna_pantone_sama(pantone: str) -> Optional[Dict[str, Any]]:

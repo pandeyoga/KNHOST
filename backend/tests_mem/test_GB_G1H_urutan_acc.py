@@ -106,11 +106,13 @@ async def test_spesifikasi_belum_lengkap_tetap_mencatat_pemenang(klien, kepala_a
     r = await _putus(klien, kepala_admin, s, d)
     assert r.status_code == 200, r.text
     dec = (await db.md_samples.find_one({"id": s["smp"]}, {"_id": 0}))["decision"]
-    assert "Kode SKU" in dec["master_error"] and dec["contract_id"]
+    assert "Kode SKU" in dec["master_error"] and "contract_pending" in dec      # T-31: kontraknya menunggu barangnya
+    assert (await _keadaan(db, s))["kontrak"] == 0
 
 
 async def test_acc_gagal_sesudah_pemeriksaan_tidak_mengunci_sample(klien, kepala_admin, db, d, monkeypatch):
-    """Keadaan berubah di antara pemeriksaan dan ACC: pemenang & kontrak tetap tercatat utuh, alasannya disimpan."""
+    """Keadaan berubah di antara pemeriksaan dan ACC: pemenangnya tetap tercatat utuh dan alasannya disimpan; kontraknya
+    menunggu barangnya lahir (T-31), jadi tidak ada kontrak tanpa barang."""
     from fastapi import HTTPException
     from services import rnd_spec_service as specs
     s = await _sample(db, d)
@@ -121,7 +123,7 @@ async def test_acc_gagal_sesudah_pemeriksaan_tidak_mengunci_sample(klien, kepala
     r = await _putus(klien, kepala_admin, s, d)
     assert r.status_code == 200, r.text
     k = await _keadaan(db, s)
-    assert (k["status"], k["terkunci"], k["kontrak"]) == ("decided", False, 1)
+    assert (k["status"], k["terkunci"], k["kontrak"]) == ("decided", False, 0)
     assert "diarsipkan" in (await db.md_samples.find_one({"id": s["smp"]}, {"_id": 0}))["decision"]["master_error"]
 
 

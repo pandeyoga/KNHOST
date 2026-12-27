@@ -29,7 +29,7 @@ async function send(item, action, form) {
   const approve = action === "approve";
   if (item.stage === "design_acc") {
     return approve
-      ? approveSpec(item.id, { sku: skuKirimAcc(item.kode_sku, form.sku), name: form.name.trim(), note: form.note })
+      ? approveSpec(item.id, { sku: skuKirimAcc(item.kode_sku, form.sku), name: form.name.trim(), note: form.note, warna_sama: form.warnaSama })
       : rejectSpec(item.id, { reason: form.reason });
   }
   if (orderMakloon(item)) {
@@ -50,12 +50,12 @@ async function send(item, action, form) {
 
 /** `modal` = `{ item, action: "approve"|"reject" }` | null. `onDone(text)` setelah tersimpan; `onFailed(e)` opsional bila gagal. */
 export default function MyApprovalDecisionModal({ modal, requesterText = (v) => v, onClose, onDone, onFailed }) {
-  const [form, setForm] = useState({ sku: "", name: "", note: "", reason: "" });
+  const [form, setForm] = useState({ sku: "", name: "", note: "", reason: "", warnaSama: false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const item = modal?.item;
   useSaatBuka(modal && `${item?.id || item?.number || ""}|${item?.stage || ""}|${item?.step_seq ?? ""}|${modal.action}`, () => {
-    setForm({ sku: "", name: modal.item?.title || "", note: "", reason: "" });
+    setForm({ sku: "", name: modal.item?.title || "", note: "", reason: "", warnaSama: false });
     setError("");
   });
   if (!modal) return null;
@@ -63,7 +63,7 @@ export default function MyApprovalDecisionModal({ modal, requesterText = (v) => 
   const approve = modal.action === "approve";
   const needSku = approve && item.stage === "design_acc";
   const canSubmit = approve
-    ? (!needSku || bolehAccSku(item.kode_sku, form.sku))
+    ? (!needSku || bolehAccSku(item.kode_sku, form.sku, form.warnaSama))
     : form.reason.trim().length >= REASON_MIN_LENGTH;   // K-14 (26 Okt): alasan minimum seragam 5 huruf
 
   async function submit() {
@@ -88,7 +88,7 @@ export default function MyApprovalDecisionModal({ modal, requesterText = (v) => 
       <div className="grid gap-2.5">
         {needSku && (
           <>
-            <KodeSkuAcc kodeSku={item.kode_sku} sku={form.sku} onSku={(v) => setForm({ ...form, sku: v })}
+            <KodeSkuAcc kodeSku={item.kode_sku} warnaSama={form.warnaSama} onWarnaSama={(v) => setForm({ ...form, warnaSama: v })} sku={form.sku} onSku={(v) => setForm({ ...form, sku: v })}
               inputTestId="my-approvals-sku" testId="my-approvals-kode-sku" placeholder="mis. KN-RAYON-PARANG" />
             <label className="grid gap-1 text-fs-12 font-semibold text-kn-text">
               Nama produk

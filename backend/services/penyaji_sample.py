@@ -30,7 +30,7 @@ CATATAN_DALAM: Dict[str, Tuple[str, ...]] = {
     "": ("perkiraan_alasan",), "timeline": ("catatan_internal",), "rounds": ("over_limit_reason",), "material_issues": ("note",),
     "decision": ("note", "required_tests_override"), "pic_decision": ("reason", "scope")}
 BIAYA: Dict[str, Tuple[str, ...]] = {
-    "": ("cost_total",), "rounds": ("cost",), "material_issues": ("cost", "unit_cost"), "decision": ("price",)}
+    "": ("cost_total",), "rounds": ("cost",), "material_issues": ("cost", "unit_cost"), "decision": ("price", "contract_pending", "contract_error")}
 #: Catatan dalam yang dikenali dari kuncinya, di dokumen apa pun.
 ALASAN_DALAM: Dict[str, Tuple[str, ...]] = {
     "required_tests_override": ("reason",), "release_tests_override": ("reason",), "pic_decision": ("reason", "scope")}

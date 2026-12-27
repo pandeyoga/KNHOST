@@ -27,6 +27,17 @@ test.each(["otomatis", "wajib", "konsep"])("ACC mode %s: sebabnya tampil dan tom
   expect(q("acc-warna-beda").textContent).toMatch(/Biru Dongker.*Hitam/);
 });
 
+test.each(["otomatis", "wajib", "konsep"])("ACC mode %s: warna yang mungkin sama ditegaskan orangnya dulu, isian kodenya tetap ada", async (mode) => {
+  const k = { mode, sku: "X-1", induk_nama: "Ceruty", induk_kode: "KF", warna_ragu: "Warna labdip “NAVY”, sedangkan varian yang dipilih “NAVY 5A” (N5AX). Pastikan keduanya memang warna yang sama." };
+  expect([bolehAccSku(k, "KODE-1"), bolehAccSku(k, "KODE-1", true), bolehAccSku({ ...k, warna_beda: BEDA }, "KODE-1", true)]).toEqual([false, true, false]);
+  const klik = [];
+  await tampil(<KodeSkuAcc kodeSku={k} testId="acc" onWarnaSama={(v) => klik.push(v)} />);
+  expect(q("acc-warna-ragu").textContent).toMatch(/NAVY.*NAVY 5A/);
+  expect(q(`acc-${mode}`)).toBeTruthy();
+  await act(async () => { q("acc-warna-sama").click(); });
+  expect(klik).toEqual([true]);
+});
+
 const SPEK = { id: "spec_1", number: "SPEC-1", title: "Uji", template_id: "tpl_1", target_product_id: "prd_1", variant_options: { color: "HTM" }, variant_attrs: { color: "Hitam" },
   new_axis_values: {}, target: {}, color_target: { name: "Biru Dongker" } };
 
