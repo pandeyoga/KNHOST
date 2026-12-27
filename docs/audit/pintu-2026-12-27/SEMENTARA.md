@@ -38,6 +38,10 @@
     Harga jual diganti lewat **Harga per PT**, bukan di kartu barang: harga PT selalu menang. Sesudah mengganti, cek harganya di POS.
     Jangan memakai **Koreksi Harga** untuk pesanan yang sudah terkirim atau berfaktur: totalnya berubah tanpa nota dan tanpa kabar ke sales.
     Jangan mengganti **isi per roll** atau aturan satuan barang selama PO barang itu masih berjalan.
+    **Plafon kredit Rp0 berarti TANPA BATAS**, bukan "tidak boleh utang". Untuk toko yang tidak boleh utang, pilih cara bayar di muka di setiap pesanannya; jangan mengisi plafon 0.
+    Pesanan yang menunggu persetujuan manajer gugur sesudah **3 hari** tanpa kabar. Ingatkan manajernya sendiri.
+    Minta ubah pesanan yang sudah di gudang: **telepon gudangnya juga**. Gudang tidak ditahan dan tidak diberi tahu selama permintaannya menunggu.
+    Bila pesanan batal atau dikurangi, kabari MD; permintaan belinya tetap jalan.
 14a. Jangan menekan **Lepas reservasi**: pesanannya tidak bisa dijalankan lagi, hanya bisa dibatalkan.
 14b. Batalkan sample yang sudah dibayar dari **rincian pesanan**, bukan dari layar Pesanan Sample.
 14c. Kirim pesanan dari HP **saat ada sinyal**; pesanan yang tertunda memakai harga saat terkirim.

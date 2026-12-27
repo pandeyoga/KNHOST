@@ -33,7 +33,7 @@
 
 ## Gelombang D: jalur tidak lancar
 
-2868 catatan. aman: 1569, temuan: 845, belum: 272, tidak_berlaku: 182
+3026 catatan. aman: 1645, temuan: 885, belum: 303, tidak_berlaku: 193
 
 ## Gelombang E: lintas modul
 
