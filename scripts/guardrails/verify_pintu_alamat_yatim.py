@@ -173,7 +173,10 @@ def yatim(rute: List[D.Rute], layar: D.Layar, server: Set[str], alat: Dict[str, 
             butuh = _cocok_longgar(rs, u)
             if butuh is None:
                 continue
-            if all(q.replace("_", "-") in dekat(f) or q.replace("_", "-") in kode for q in butuh):
+            # Kode langkah dari server hanya bukti bila awal alamatnya tertulis di pemanggilnya (`/retur/${id}/${langkah}`). Tanpa itu, kata apa pun
+            # yang kebetulan sama di server akan membebaskan alamat baru.
+            langkah = kode if any("{}" not in q for q in u) else ()
+            if all(q.replace("_", "-") in dekat(f) or q.replace("_", "-") in langkah for q in butuh):
                 kena = True; break
         if not kena:
             h[r.kunci] = f"{r.berkas}:{r.baris} {r.fungsi}"
@@ -199,21 +202,23 @@ def periksa(k: D.Keadaan, dasar: Optional[Dict[str, str]] = None) -> Hasil:
 def uji_diri() -> int:
     srv = D.Server({"routers/a.py": 'from fastapi import APIRouter\nrouter = APIRouter(prefix="/api")\n'
                     + "".join(f'@router.{m}("{p}")\nasync def f{i}():\n    """lihat /lama/{{id}}/simpan"""\n' for i, (m, p) in enumerate(
-                        [("post", "/dok/{id}/klaim/putus"), ("post", "/dok/{id}/hapus-semua"), ("post", "/a"), ("get", "/a"), ("post", "/lama/{id}/simpan"), ("post", "/kas/{id}/approve"), ("patch", "/b/{id}"), ("get", "/b/{id}"), ("post", "/alat/{id}/mulai"), ("post", "/hook")])),
-                    "services/q.py": 'def antre(i):\n    return {"path": f"/kas/{i}/approve"}\n'})
+                        [("post", "/dok/{id}/klaim/putus"), ("post", "/dok/{id}/hapus-semua"), ("post", "/a"), ("get", "/a"), ("post", "/lama/{id}/simpan"), ("post", "/kas/{id}/approve"), ("patch", "/b/{id}"), ("get", "/b/{id}"), ("post", "/alat/{id}/mulai"), ("post", "/hook"), ("post", "/retur-kilat")])),
+                    "services/q.py": 'JENIS = "retur_kilat"\ndef antre(i):\n    return {"path": f"/kas/{i}/approve"}\n'})
     layar = {"A.jsx": 'axios.post(`${API}/a`, x); axios.get(`${API}/b/${id}`); const s = "/b/{id}";',
+             "Umum.jsx": "export const kirim = (alamat, b) => axios.post(`${alamat}`, b);",
              "features/d/D.jsx": 'const post = (p, b) => axios.post(`${API}/dok/${id}/${p}`, b); post("klaim/putus", {});',
              "features/d/dApi.js": "export const hapus = (id) =>\n  axios.post(`${API}/dok/${id}/hapus-semua`);\n"}
     k = lambda **x: D.Keadaan(srv, D.Layar({**layar, **x.pop("layar", {})}), {"pemakai_luar": {"POST /api/hook": "bank"}, "rute": x.pop("rute", {}), "pekerjaan": x.pop("kerja", {})},  # noqa: E731
                               {"c72": 'val u = "/alat/" + id + "/mulai"'})
     dapat = set(periksa(k(), {}).bagian[0].kini); lama = "POST /api/lama/{id}/simpan"
     kerja = {"dok.simpan": {"nama": "Menyimpan dokumen", "pintu_resmi": "Form dokumen", "rute_resmi": ["POST /api/a"], "pintu": []}}
-    pesan = str(periksa(k(rute={lama: {"kelas": "pintu", "pekerjaan": ["dok.simpan"]}}, kerja=kerja), {"PATCH /api/b/{id}": "", "POST /api/dok/{id}/hapus-semua": ""}).baru[0])
+    pesan = str(periksa(k(rute={lama: {"kelas": "pintu", "pekerjaan": ["dok.simpan"]}}, kerja=kerja), {"PATCH /api/b/{id}": "", "POST /api/dok/{id}/hapus-semua": "", "POST /api/retur-kilat": ""}).baru[0])
     return D.uji("INV-PINTU-02", "alamat simpan tanpa pemakai (merah dan hijau)", [
         ("cara lama tanpa pemakai tertangkap, walau disebut di uraian", lama in dapat, True),
         ("ubah yang alamatnya hanya dibaca layar tertangkap", "PATCH /api/b/{id}" in dapat, True),
         ("dipanggil hanya dari pembantu kirim yang tidak dipakai siapa pun = yatim", "POST /api/dok/{id}/hapus-semua" in dapat, True),
-        ("dipanggil layar, dikirim server, dipakai alat, pihak luar, dan ekor alamat yang dititipkan tidak dituduh", len(dapat), 3),
+        ("dipanggil layar, dikirim server, dipakai alat, pihak luar, dan ekor alamat yang dititipkan tidak dituduh", len(dapat), 4),
+        ("nama alamat yang kebetulan sama dengan kata di server tidak membebaskannya", "POST /api/retur-kilat" in dapat, True),
         ("yang sudah tercatat tidak menahan, walau nama isiannya berganti", periksa(k(), {q.replace("{id}", "{x}"): "" for q in dapat}).baru, []),
         ("yang baru menahan dan menyebut pintu resminya", all(x in pesan for x in (lama, "Form dokumen (POST /api/a)", "hapus alamatnya")), True),
         ("sesudah dihubungkan ke tombol menjadi hijau", lama in periksa(k(layar={"Z.jsx": "moneyPost(`${API}/lama/${id}/simpan`, b, k);"}), {}).bagian[0].kini, False),

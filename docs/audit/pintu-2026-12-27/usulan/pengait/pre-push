@@ -4,10 +4,10 @@ set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 1
 POHON="$(git rev-parse 'HEAD^{tree}')"; CATAT="$(git rev-parse --git-path satu_pintu_lulus)"
 grep -qxF "$POHON" "$CATAT" 2>/dev/null && exit 0
-if ! git diff --quiet HEAD -- backend frontend/src scripts/guardrails/satu_pintu; then
+if ! git diff --quiet HEAD -- backend frontend/src scripts/guardrails; then
   echo "satu pintu: ada perubahan yang belum di-commit; yang diperiksa harus sama dengan yang dikirim. Commit atau simpan dulu."; exit 1
 fi
 PY="$(command -v python3 || command -v python)" || { echo "satu pintu: python tidak ada. Jalankan push dari dalam container backend."; exit 1; }
-"$PY" scripts/guardrails/satu_pintu/jalankan_semua.py --acuan origin/main && { echo "$POHON" >> "$CATAT"; exit 0; }
+"$PY" scripts/guardrails/verify_satu_pintu.py --acuan origin/main && { echo "$POHON" >> "$CATAT"; exit 0; }
 echo; echo "Push ditahan. Perbaiki yang BARU; utang lama tidak menahan. Bila pemeriksanya yang salah, perbaiki pemeriksa beserta --self-test-nya."
 exit 1

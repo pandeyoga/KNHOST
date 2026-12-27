@@ -143,11 +143,11 @@ def periksa(k: D.Keadaan, dasar: Dict[str, Dict[str, str]] = None, ada_kartu=kar
             return q in p.get("rute_resmi", ()) or i in kerja.baru
         return k.rute.get(q, {}).get("kelas") == "langkah" and dokumen(q) in {dokumen(x.split("|")[1]) for x in lama_pintu if x.startswith(i + "|")}
     pintu = Bagian("pekerjaan_pintu", butir, "pekerjaan|alamat yang sudah ada saat dipasang. Hanya boleh menyusut.", lama_pintu, sah=pintu_sah)
-    pg = pemanggil(k); awal = d("pekerjaan_pemanggil"); per: Dict[str, List[str]] = defaultdict(list)
+    pg = pemanggil(k); awal = d("pekerjaan_pemanggil"); per: Dict[str, List[str]] = {}
     for b in awal:
-        q, f = b.split("|"); per[D.polos(q)].append(f)
+        q, f = b.split("|"); per.setdefault(D.polos(q), []).append(f)
     panggil = Bagian("pekerjaan_pemanggil", {f"{q}|{f}": Masalah(
-        f"Layar kedua mengirim {q} sendiri.", f"frontend/src/{f}", "formulir atau pembantu kirim yang sudah ada: " + (", ".join(sorted(set(per[D.polos(q)]))[:3]) or "-")
+        f"Layar kedua mengirim {q} sendiri.", f"frontend/src/{f}", "formulir atau pembantu kirim yang sudah ada: " + (", ".join(sorted(per.get(D.polos(q), ()))[:3]))
         + "".join(f"; pekerjaannya {k.kerja[i]['nama']}, pintunya {k.pintu_resmi(i)}" for i in k.rute.get(q, {}).get("pekerjaan", ())[:1] if i in k.kerja),
         "Buka formulir yang sama atau pindahkan kirimannya ke satu pembantu yang dipakai keduanya; jangan menulis panggilan kedua.", catat="") for q, fs in pg.items() for f in fs},
         "alamat|berkas layar yang memanggilnya. Boleh pindah berkas, tidak boleh bertambah.", awal, sah=lambda b: D.polos(b.split("|")[0]) not in per)
@@ -213,6 +213,7 @@ def uji_diri() -> int:
         ("terdaftar sebagai pintu kedua", j(kilat, rute=daftar("POST /api/retur-kilat", "retur.buat")), ["Pintu"]),
         ("disebut langkah padahal dokumennya lain", j(kilat, rute=daftar("POST /api/retur-kilat", "retur.buat", "langkah")), ["Pintu"]),
         ("langkah pada dokumen yang sama tidak ditahan", j(foto, rute=daftar("POST /api/retur/{id}/foto", "retur.buat", "langkah")), []),
+        ("tombol untuk langkah baru itu tidak disangka layar kedua", j(foto, lay={**layar, "F.jsx": "axios.post(`${API}/retur/${id}/foto`, b)"}, rute=daftar("POST /api/retur/{id}/foto", "retur.buat", "langkah")), []),
         ("pintu kedua dengan izin pemilik", j(kilat, rute=daftar("POST /api/retur-kilat", "retur.buat"), kerja={**kerja, "retur.buat": {**kerja["retur.buat"], "izin": {"POST /api/retur-kilat": "2026-12-30 pemilik: boleh"}}}), []),
         ("izin tanpa tanggal tidak berlaku", j(kilat, rute=daftar("POST /api/retur-kilat", "retur.buat"), kerja={**kerja, "retur.buat": {**kerja["retur.buat"], "izin": {"POST /api/retur-kilat": "perlu"}}}), ["Pintu"]),
         ("pintu baru yang menggantikan pintu lama tidak ditahan", j(pindah, lay={"B.jsx": layar["B.jsx"]}, rute=daftar("POST /api/retur/ajukan", "retur.buat")), []),

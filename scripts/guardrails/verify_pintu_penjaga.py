@@ -29,7 +29,6 @@ import _satu_pintu as D
 from _satu_pintu import Hasil, Masalah, X, Y
 
 TANGGAL = re.compile(r"^20\d\d-\d\d-\d\d\b.{6,}")
-FOLDER = (D.DASAR_DIR, D.REG_DIR)
 TANYA = "Tanya pemilik dengan kata sehari-hari, lalu tulis jawabannya diawali tanggal, mis. \"2026-12-30 pemilik: boleh, dipakai saat mati listrik\"."
 
 
@@ -124,10 +123,10 @@ def nilai_buku(lama: Dict[str, Optional[dict]], kini: Dict[str, dict]) -> Tuple[
 
 
 def periksa(k: D.Keadaan = None, acuan: str = "") -> Hasil:
-    kini = {n: {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in sorted(n.glob("*.json"))} for n in FOLDER}
+    folder = (D.DASAR_DIR, D.REG_DIR); kini = {n: {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in sorted(n.glob("*.json"))} for n in folder}
     dasar = {n: d["butir"] for n, d in kini[D.DASAR_DIR].items()}; buku = {n: d["isi"] for n, d in kini[D.REG_DIR].items()}
-    jalur = {n: (f / f"{n}.json").relative_to(D.AKAR).as_posix() for f in FOLDER for n in kini[f]}
-    riwayat = _git("log", "-n", "80", "--format=%H", "HEAD", "--", *(f.relative_to(D.AKAR).as_posix() for f in FOLDER)); salah: List[Masalah] = []
+    jalur = {n: (f / f"{n}.json").relative_to(D.AKAR).as_posix() for f in folder for n in kini[f]}
+    riwayat = _git("log", "-n", "80", "--format=%H", "HEAD", "--", *(f.relative_to(D.AKAR).as_posix() for f in folder)); salah: List[Masalah] = []
     if riwayat is None:
         salah.append(Masalah("Riwayat git tidak terbaca, jadi tidak bisa dipastikan garis dasarnya tidak bertambah.", str(D.AKAR), "", "Jalankan dari salinan repo yang lengkap (`git log` harus jalan)."))
     ref = next((r for r in ([acuan] if acuan else ["origin/main", "main"]) if _git("rev-parse", "--verify", "-q", r + "^{commit}")), "")

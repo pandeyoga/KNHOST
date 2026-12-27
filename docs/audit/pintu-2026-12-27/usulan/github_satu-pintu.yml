@@ -27,8 +27,8 @@ jobs:
         with:
           python-version: "3.11"
       - name: Pemeriksanya sendiri masih bisa memerah
-        run: python scripts/guardrails/satu_pintu/jalankan_semua.py --self-test
+        run: python scripts/guardrails/verify_satu_pintu.py --self-test
       - name: Satu pekerjaan, satu pintu
         run: |
           ACUAN="${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}"
-          python scripts/guardrails/satu_pintu/jalankan_semua.py --acuan "$ACUAN" --ringkas "$GITHUB_STEP_SUMMARY"
+          python scripts/guardrails/verify_satu_pintu.py --acuan "$ACUAN" --ringkas "$GITHUB_STEP_SUMMARY"
