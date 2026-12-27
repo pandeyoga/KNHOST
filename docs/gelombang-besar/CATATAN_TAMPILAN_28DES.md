@@ -207,3 +207,10 @@ Kata pemilik: "ini seperti belum selesai". Foto: `t37_perkiraan_hasil.png`. Yang
 * Pada arah "Dari bahan", pemilih bahannya juga tidak disaring: barang jadi ikut muncul (sama dengan T-22).
 * **Usul:** begitu dibuka langsung berisi daftar semua artikel ber-BOM dengan jumlah yang masih bisa dibuat dan bahan yang kurang; klik untuk rinciannya. Artikel tanpa BOM ditampilkan terpisah dengan tombol membuatnya. Pindah dari Gudang ke Pembelian, Pengadaan, di sebelah Saran Beli, karena yang memakainya bagian pembelian dan MD. Hitungan yang sama tampil di form order makloon (T-24).
 * Nama tab di menu ini memakai istilah dalam: "ATP", "Multi-Bucket", "Silsilah". Diganti kata sehari-hari saat menu gudang dirapikan.
+
+## T-38. Barang BS: bagian atasnya tidak rapi
+Kata pemilik: "tidak rapih". Foto: `t38_barang_bs.png`. Yang terlihat: enam baris bertumpuk di latar sebelum tabel (pilihan Stok BS/Penghapusan, keterangan PT, tombol, kotak cari, saringan bentuk, saringan keadaan), semuanya rata kiri dan sisi kanannya kosong; tabelnya baru mulai di tengah layar. Kalimat kosongnya tertimpa garis baris tabel.
+* Sebab: `BarangBsView.jsx` dan `BsStokList.jsx` menyusun bagian atasnya sendiri, tidak memakai bilah bersama (`ListToolbar`) seperti Biaya Masuk atau Laporan R&D.
+* "Angka untuk Sukacita Textile" mengulang PT yang sudah tertulis di kanan atas. Komponen itu (`EntityScopeBanner`) dipakai di 35 berkas.
+* Usul: satu bilah menempel di tabel: kotak cari, satu saringan Bentuk, satu saringan Keadaan, jumlah barang, lalu tombol Turunkan ke BS dan Terima karung di kanan. Stok BS dan Penghapusan menjadi tab dalam. Keterangan PT hanya tampil bila datanya mencakup lebih dari satu PT.
+* Layar lain yang menaruh deretan saringan lepas di atas tabel tanpa bilah bersama (9, dari pencarian kode, belum dilihat satu per satu): `inventory/bs/BsStokList.jsx`, `tanya/TanyaActions.jsx`, `sales/ReturnRollsPanel.jsx`, `purchasing/Supplier360Panel.jsx`, `purchasing/Makloon360Panel.jsx`, `pdf/PdfEditorTabs.jsx`, `inventory/bs/BsPenghapusanView.jsx`, `hr/MyPayslipCard.jsx`, `crm/rincian/DaftarBagian.jsx`.
