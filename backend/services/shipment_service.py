@@ -89,7 +89,9 @@ async def _kirim(task: Dict[str, Any], ship_qty: Optional[float], actor_name: st
             status_code=400,
             detail="Belum ada qty ter-pick yang siap dikirim (pick dulu sebelum dispatch).")
 
-    qty = max_ship if (ship_qty is None or float(ship_qty) <= 0) else round(float(ship_qty), 2)
+    if ship_qty is not None and float(ship_qty) <= 0:      # PG-1018 — nol atau minus bukan "kirim semua"
+        raise HTTPException(status_code=400, detail="Jumlah kirim harus lebih dari nol.")
+    qty = max_ship if ship_qty is None else round(float(ship_qty), 2)
     if qty > max_ship + EPS:
         raise HTTPException(
             status_code=400,
@@ -109,6 +111,7 @@ async def _kirim(task: Dict[str, Any], ship_qty: Optional[float], actor_name: st
         "wms_tasks", task["id"], "dispatch", actor=actor_name, precondition={"status": {"$nin": list(NON_DISPATCHABLE)}},
         niat={"shipment_id": (muat or {}).get("shipment_id") or new_id("shp"), "qty": qty, **kiriman, "batch_id": batch_id,
               "roll_ids": list((muat or {}).get("roll_ids") or []), "perjalanan_id": (muat or {}).get("perjalanan_id") or "",
+              "daftar_truk": bool((muat or {}).get("daftar_truk")),
               "shipment_no": shipment_no or "", "actor": actor_name, "waktu": now_iso()})
     # G7-T (SKM-01) — pesanan yang sedang/sudah dibatalkan tidak dikirim (pembatalan memeriksa kebalikannya).
     batal = await db.sales_orders.find_one({"id": task.get("order_id") or "__none__", "$or": [
@@ -174,6 +177,7 @@ async def _jalankan_kirim(fresh: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[s
             "warehouse_id": task["warehouse_id"], "warehouse_name": task.get("warehouse_name", ""),
             "warehouse_city": task.get("warehouse_city", ""),
             "rencana_id": niat.get("rencana_id") or "", "perjalanan_id": niat.get("perjalanan_id") or "",   # G4-A
+            **({"daftar_truk": True} if niat.get("daftar_truk") else {}),   # PP-03 — rollnya dari daftar truk itu, satu surat jalan per truk
             "fulfillment_method": niat.get("fulfillment_method") or "kirim", "rencana_tanggal": niat.get("rencana_tanggal") or "",
             **await digantikan_oleh(task["id"], res["rolls"]),
             "ship_to": niat["ship_to"],   # alamat tujuan saat berangkat — cetakan tidak ikut berubah bila alamat diganti nanti
@@ -290,9 +294,8 @@ async def _sesudah_kirim(shipment: Dict[str, Any], actor_name: str) -> None:
     shipment["billing_status"] = await _bss.after_shipment_journal(shipment)
 
 
-async def dispatch_order_batch(order_id: str, warehouse_id: str, actor_name: str, rencana_id: str = "", *,
-                               cek_muat: bool = False) -> Dict[str, Any]:
-    """Trial 22 Okt (A2) — kirim SEMUA tugas pesanan ini di satu gudang yang siap kirim, atau satu kirimannya (`rencana_id`). Satu
-    armada = satu nomor Surat Jalan; pesanan yang dipecah atau dibawa beberapa armada menerbitkan satu nomor per armada (G4-A, `terbit_sj`)."""
+async def dispatch_order_batch(order_id: str, warehouse_id: str, actor_name: str, rencana_id: str = "", *, perjalanan_id: str = "",
+                               roll_ids: Optional[List[str]] = None, cek_muat: bool = False) -> Dict[str, Any]:
+    """Satu muatan = satu nomor Surat Jalan (`terbit_sj`). Dari layar (`cek_muat=True`) truk dan daftar rollnya wajib disebut."""
     from services.terbit_sj import terbitkan
-    return await terbitkan(order_id, warehouse_id, {"name": actor_name}, rencana_id=rencana_id, cek_muat=cek_muat)
+    return await terbitkan(order_id, warehouse_id, {"name": actor_name}, rencana_id=rencana_id, perjalanan_id=perjalanan_id, roll_ids=roll_ids, cek_muat=cek_muat)

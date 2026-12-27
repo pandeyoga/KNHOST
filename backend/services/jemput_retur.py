@@ -57,7 +57,9 @@ async def siap(cakupan: Dict[str, Any], perjalanan_id: str = "") -> List[Dict[st
 
 
 async def susun(ids: List[str], perjalanan_id: str, semula: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Titik jemput perjalanan ini; yang sudah tercatat hasilnya tidak bisa dikeluarkan. Dipanggil di bawah kunci pesanannya."""
+    """Titik jemput perjalanan ini; yang sudah tercatat hasilnya tidak bisa dikeluarkan. Dipanggil di bawah kunci pesanannya. Titik yang
+    memang sudah ada di perjalanan ini tidak dinilai ulang (PG-396): sebagian barangnya boleh sudah tiba di gudang lewat jalan lain, dan
+    mengganti sopir atau tanggal tetap bisa. Sudah tiba semua → titiknya keluar sendiri."""
     lama = {j["return_id"]: j for j in semula}
     ids = list(dict.fromkeys(str(i) for i in ids if i))
     out = [j for j in semula if j["status"] != "rencana"]
@@ -66,13 +68,27 @@ async def susun(ids: List[str], perjalanan_id: str, semula: List[Dict[str, Any]]
         if any(j["return_id"] == rid for j in out):
             continue
         r = await db[COLL].find_one({"$and": [{"id": rid}, SIAP]}, _BACA)
+        if not r and rid in lama:
+            if await _masih_di_pelanggan(rid):
+                out.append(lama[rid])
+            continue
         if not r:
-            raise rk.galat("JEMPUT_BERUBAH", "Ada barang retur yang sudah tidak perlu dijemput. Muat ulang daftarnya.", 409)
+            nomor = (await db[COLL].find_one({"id": rid}, {"_id": 0, "number": 1}) or {}).get("number") or "itu"
+            raise rk.galat("JEMPUT_BERUBAH", f"Barang retur {nomor} sudah tidak perlu dijemput: sudah tiba di gudang, atau returnya batal. Keluarkan dari pilihan.", 409)
         if rid in lain:
             raise rk.galat("SUDAH_DIJADWALKAN", f"Barang retur {r.get('number', '')} sudah dijemput perjalanan {lain[rid]}.", 409)
         out.append({**_isi(r), **({k: v for k, v in lama[rid].items() if k in ("status", "tiba_pada")} if rid in lama else {}),
                     "status": "rencana", "dijadwalkan_pada": (lama.get(rid) or {}).get("dijadwalkan_pada") or now_iso()})
     return out
+
+
+async def _masih_di_pelanggan(return_id: str) -> bool:
+    """Masih ada roll retur ini yang belum sampai di gudang. Retur yang ditolak atau batal tidak dijemput lagi."""
+    r = await db[COLL].find_one({"id": return_id}, {"_id": 0, "status": 1, "goods_counts": 1, "items": 1, "goods_arrived_at": 1, "flow": 1}) or {}
+    if not r or r.get("status") in ("rejected", "cancelled"):
+        return False
+    hitung = (r.get("goods_counts") or {}).get("at_customer")
+    return hitung > 0 if hitung is not None else not r.get("goods_arrived_at")
 
 
 async def lengkapi(perjalanan: List[Dict[str, Any]]) -> List[Dict[str, Any]]:

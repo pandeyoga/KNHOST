@@ -254,13 +254,16 @@ async def receive(task_id: str, to_warehouse_id: str, actor: Dict[str, Any], sco
     return safe_doc(claimed)
 
 
-async def pending_handoffs(order_id: str, rencana_id: str = "", task_id: str = "") -> List[str]:
+async def pending_handoffs(order_id: str, rencana_id: str = "", task_id: str = "", roll_ids: Any = None) -> List[str]:
     """Hasil potong sample yang belum diserahkan ke Admin Cutting. P1-B — `rencana_id` / `task_id`: hanya yang ikut kiriman atau tugas
-    itu; sample di kiriman lain tidak menahan kiriman yang sudah siap."""
+    itu; sample di kiriman lain tidak menahan kiriman yang sudah siap. `roll_ids` (PP-03) = roll yang benar-benar berangkat dengan truk ini."""
     from services import rencana_kirim as rk
     rows = await db.wms_tasks.find({"order_id": order_id, "task_subtype": "sample_cut", "roll_id": {"$nin": ["", None]},
                                     "status": {"$nin": ["cancelled"]}, "cutting_handoff.received_at": {"$exists": False}},
-                                   {"_id": 0, "id": 1, "child_roll_no": 1, "rencana_id": 1}).to_list(200)
+                                   {"_id": 0, "id": 1, "child_roll_no": 1, "rencana_id": 1, "roll_id": 1}).to_list(200)
+    if roll_ids is not None:
+        naik = set(roll_ids)
+        rows = [r for r in rows if r["roll_id"] in naik]
     if rows and rencana_id:
         so = await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "rencana_kirim": 1}) or {}
         rows = [r for r in rows if rk.id_kiriman(so, r) in ("", rencana_id)]

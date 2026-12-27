@@ -2096,19 +2096,10 @@ async def set_order_rolls_status(order_id: str, new_status: str) -> int:
 SHIPPABLE_STATUSES = ["committed", "packed", "picked", "reserved"]
 
 
-async def ship_order_rolls(order_id: str, product_id: str, warehouse_id: str, qty: float,
-                           roll_ids: Optional[List[str]] = None, shipment_id: str = "") -> Dict[str, Any]:
-    """Kirim (dispatch) `qty` dari roll milik order utk segmen product×warehouse:
-    committed/picked/packed/reserved → in_transit_sales (FEFO, split bila parsial).
-    SSOT-safe (KN_15 §10): TIDAK pernah $inc balance — on_hand turun otomatis karena
-    in_transit_sales adalah bucket TRANSIT (bukan fisik). rebuild_balance dipanggil.
-    Return: {shipped: float, rolls: [{roll_id, lot, length, unit}]}.
-
-    G7-T (UANG-06) — `shipment_id`: roll yang berangkat membawa id surat jalannya dan mutasinya ber-id tetap, jadi kirim
-    yang mati di tengah bisa diulang: roll yang sudah berangkat dihitung, bukan dikirim dua kali."""
-    qty = round(float(qty), 2)
-    if qty <= 0:
-        return {"shipped": 0.0, "rolls": []}
+async def _rencana_kirim(order_id: str, product_id: str, warehouse_id: str, qty: float, roll_ids: Optional[List[str]] = None,
+                         shipment_id: str = "") -> List[Dict[str, Any]]:
+    """Roll mana yang berangkat untuk `qty` ini, sudah lolos semua syaratnya. Hanya membaca: dipakai `angkat_roll` (memeriksa seluruh
+    isi truk sebelum roll pertama bergerak) dan `ship_order_rolls`. Yang sudah berangkat dengan surat jalan ini ikut disebut."""
     sudah = await db.inventory_rolls.find(
         {"reserved_ref.id": order_id, "ship_ref": shipment_id, "status": "in_transit_sales"},
         {"_id": 0}).to_list(None) if shipment_id else []
@@ -2122,9 +2113,7 @@ async def ship_order_rolls(order_id: str, product_id: str, warehouse_id: str, qt
     else:
         kids = [k for k in await unverified_cut_children(order_id, product_id, warehouse_id) if k["id"] in set(roll_ids)]
         if kids:
-            raise HTTPException(status_code=409, detail=(
-                f"Roll anak {', '.join(sorted(k['roll_no'] or k['id'] for k in kids))} belum ber-tag/terverifikasi — "
-                "cetak tag RFID baru & selesaikan verifikasi sebelum muat/kirim."))
+            raise HTTPException(status_code=409, detail=pesan_potongan(kids))
     held = await db.inventory_rolls.find(
         {"reserved_ref.id": order_id, "product_id": product_id, "warehouse_id": warehouse_id,
          "status": {"$in": SHIPPABLE_STATUSES}, "length_remaining": {"$gt": 0}}, {"_id": 0},
@@ -2148,7 +2137,6 @@ async def ship_order_rolls(order_id: str, product_id: str, warehouse_id: str, qt
         raise HTTPException(
             status_code=409,
             detail=f"Roll commit untuk order tak cukup dikirim (tersedia {round(total_avail,2)} dari {qty}).")
-    remaining = qty
     # FIX-3b (STM-OUT-5) — kirim = ROLL UTUH. Dulu kirim < panjang roll memecah roll diam-diam: roll anak berangkat
     # TANPA tag & tanpa jejak potong (lolos gerbang identitas WM-02). Rencana dihitung dulu (tanpa tulisan) supaya
     # penolakan tidak meninggalkan setengah roll berangkat.
@@ -2165,24 +2153,72 @@ async def ship_order_rolls(order_id: str, product_id: str, warehouse_id: str, qt
                 "potong (roll anak bertag sendiri)."))
         plan.append(roll)
         left = round(left - rlen, 4)
-    moved: List[Dict[str, Any]] = []
-    _ref = {"type": "sales_order", "id": order_id}
-    for roll in plan:   # FIX-3b — CAS per roll; kalah di tengah → roll yang sudah dipindah dikembalikan
-        if roll["status"] == "in_transit_sales":
+    return plan
+
+
+def pesan_potongan(kids: List[Dict[str, Any]]) -> str:
+    """Hasil potong yang label barunya belum dicek. Dipakai cek siap, cek muat, dan surat jalan, supaya sebabnya sama di ketiganya."""
+    return (f"Hasil potong {', '.join(sorted(k['roll_no'] or k['id'] for k in kids))} belum berlabel atau belum dicek labelnya. "
+            "Cetak label barunya dan selesaikan pemeriksaannya sebelum dimuat.")
+
+
+async def _berangkatkan(order_id: str, plan: List[Dict[str, Any]]) -> None:
+    """Roll di `plan` (masing-masing membawa `_sj`, id surat jalannya) → `in_transit_sales`, semua atau tidak satu pun. Yang sudah
+    berangkat dilewati. Roll dikelompokkan menurut keadaan yang dibaca, jadi pesanan 1.000 roll tidak ditulis satu per satu."""
+    ref = {"type": "sales_order", "id": order_id}
+    grup: Dict[tuple, List[str]] = {}
+    for r in plan:
+        if r["status"] != "in_transit_sales":
+            grup.setdefault((r["status"], r.get("tahanan_rev"), r["_sj"]), []).append(r["id"])
+    pindah: List[tuple] = []
+    kini = now_iso()
+    for (status, rev, sj), ids in grup.items():
+        # tolakan yang masuk sesudah dibaca (`tahanan_rev` berubah) ikut menghentikannya
+        n = await _rs.transition(ids, "in_transit_sales", from_=status, reason="dikirim (Surat Jalan)", action="ship", ref=ref,
+                                 extra_filter={"reserved_ref.id": order_id, "tahanan_rev": rev},
+                                 extra_set={"shipped_at": kini, **({"ship_ref": sj} if sj else {})}, rebuild=False)
+        pindah.append((status, sj, ids))
+        if n == len(ids):
             continue
-        ok = await _rs.transition(roll["id"], "in_transit_sales", from_=roll["status"], reason="dikirim (Surat Jalan)",
-                                  action="ship", ref=_ref,   # tolakan yang masuk sesudah dibaca di atas ikut menghentikannya
-                                  extra_filter={"reserved_ref.id": order_id, "tahanan_rev": roll.get("tahanan_rev")},
-                                  extra_set={"shipped_at": now_iso(), **({"ship_ref": shipment_id} if shipment_id else {})},
-                                  rebuild=False)
-        if not ok:
-            for m in moved:
-                await _rs.transition(m["id"], m["status"], from_="in_transit_sales", action="ship_rollback",
-                                     reason="kirim dibatalkan — roll lain berubah bersamaan", ref=_ref,
-                                     unset=["shipped_at", "ship_ref"], rebuild=False)
-            raise HTTPException(status_code=409, detail=(
-                f"Roll {roll.get('roll_no') or roll['id']} berubah saat dikirim — muat ulang lalu kirim lagi."))
-        moved.append(roll)
+        tetap = {r["id"]: r async for r in db.inventory_rolls.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "roll_no": 1, "status": 1, "shipped_at": 1})}
+        kalah = [r.get("roll_no") or i for i in ids if (r := tetap.get(i) or {}).get("status") != "in_transit_sales" or r.get("shipped_at") != kini]
+        for s, j, isi in pindah:
+            await _rs.transition(isi, s, from_="in_transit_sales", action="ship_rollback", ref=ref,
+                                 reason="kirim dibatalkan — roll lain berubah bersamaan",
+                                 extra_filter={"reserved_ref.id": order_id, "shipped_at": kini, **({"ship_ref": j} if j else {})},
+                                 unset=["shipped_at", "ship_ref"], rebuild=False)
+        raise HTTPException(status_code=409, detail=(
+            f"Roll {', '.join(kalah[:4]) or ids[0]} berubah saat dikirim — muat ulang lalu kirim lagi."))
+
+
+async def angkat_roll(order_id: str, baris: List[Dict[str, Any]]) -> None:
+    """PP-03 (PG-981) — seluruh isi satu truk keluar gudang bersama-sama, sebelum surat jalan pertamanya ditulis. `baris` =
+    `[{product_id, warehouse_id, qty, roll_ids, shipment_id}]`. Semua barang diperiksa dulu; satu yang belum boleh jalan → tidak ada
+    satu roll pun yang bergerak. Aman diulang: roll yang sudah berangkat dengan surat jalannya dilewati, dan `ship_order_rolls`
+    menuntaskan mutasi serta saldonya."""
+    plan: List[Dict[str, Any]] = []
+    for b in baris:
+        plan += [{**r, "_sj": b["shipment_id"]} for r in await _rencana_kirim(
+            order_id, b["product_id"], b["warehouse_id"], round(float(b["qty"]), 2), b["roll_ids"], b["shipment_id"])]
+    await _berangkatkan(order_id, plan)
+
+
+async def ship_order_rolls(order_id: str, product_id: str, warehouse_id: str, qty: float,
+                           roll_ids: Optional[List[str]] = None, shipment_id: str = "") -> Dict[str, Any]:
+    """Kirim (dispatch) `qty` dari roll milik order utk segmen product×warehouse:
+    committed/picked/packed/reserved → in_transit_sales (FEFO, split bila parsial).
+    SSOT-safe (KN_15 §10): TIDAK pernah $inc balance — on_hand turun otomatis karena
+    in_transit_sales adalah bucket TRANSIT (bukan fisik). rebuild_balance dipanggil.
+    Return: {shipped: float, rolls: [{roll_id, lot, length, unit}]}.
+
+    G7-T (UANG-06) — `shipment_id`: roll yang berangkat membawa id surat jalannya dan mutasinya ber-id tetap, jadi kirim
+    yang mati di tengah bisa diulang: roll yang sudah berangkat dihitung, bukan dikirim dua kali."""
+    qty = round(float(qty), 2)
+    if qty <= 0:
+        return {"shipped": 0.0, "rolls": []}
+    plan = await _rencana_kirim(order_id, product_id, warehouse_id, qty, roll_ids, shipment_id)
+    await _berangkatkan(order_id, [{**r, "_sj": shipment_id} for r in plan])
+    remaining = qty
     shipped_rolls: List[Dict[str, Any]] = []
     segments = set()
     for roll in plan:
@@ -2300,10 +2336,31 @@ async def _ambil_untuk_transfer(roll: Dict[str, Any], butuh: float, ref: Dict[st
     return await insert_child_roll(child, asli) if induk else None
 
 
+def roll_utuh_terdekat(rolls: List[Dict[str, Any]], jumlah: float) -> List[Dict[str, Any]]:
+    """PP-03 (PG-1167) — roll utuh, urut yang diberikan, yang jumlahnya paling dekat dengan `jumlah`. Roll tidak pernah dibelah di catatan
+    supaya angkanya pas: gulungan yang sama tidak boleh punya dua pemilik. [] = satu roll pun lebih panjang dari jumlahnya."""
+    pilih: List[Dict[str, Any]] = []
+    sisa = float(jumlah)
+    lewat: List[Dict[str, Any]] = []
+    for r in rolls:
+        n = float(r["length_remaining"])
+        if n <= sisa + 0.01:
+            pilih.append(r)
+            sisa = round(sisa - n, 4)
+        else:
+            lewat.append(r)
+        if sisa <= 0.01:
+            return pilih
+    tambah = min(lewat, key=lambda r: float(r["length_remaining"]), default=None)
+    if tambah and pilih and float(tambah["length_remaining"]) - sisa <= sisa:      # lebih sedikit lebih dekat daripada kurang
+        pilih.append(tambah)
+    return pilih
+
+
 async def reserve_rolls_for_transfer(
     product_id: str, source_entity_id: str, quantity: float, transfer_id: str,
     roll_ids: Optional[List[str]] = None, prefer_origin_type: str = "",
-    usable_for_entity: str = "", whole_rolls: bool = False,
+    usable_for_entity: str = "", whole_rolls: bool = False, utuh: bool = False,
 ) -> List[Dict[str, Any]]:
     """Reservasi roll milik entitas SUMBER (B) untuk inter-company transfer (FEFO, split).
     Set status=reserved, reserved_ref={type:'transfer', id:transfer_id} agar B tak dobel-jual.
@@ -2317,6 +2374,9 @@ async def reserve_rolls_for_transfer(
     Tanpa keduanya, pemilihan FEFO per produk **mengirim roll bagus ke PT lain dan
     meninggalkan roll cacat di gudang sendiri** — nilainya beda, gradenya beda, dan
     pelanggan berikutnya yang menanggung akibatnya.
+
+    `utuh` (PP-03) — sistem yang memilih, tetapi hanya roll utuh (`roll_utuh_terdekat`); jumlah dokumennya mengikuti panjang rollnya,
+    sama dengan bila rollnya dipilih orang.
     """
     ref = {"type": "transfer", "id": transfer_id}
     q: Dict[str, Any] = {
@@ -2360,8 +2420,17 @@ async def reserve_rolls_for_transfer(
     else:
         # FEFO: lot tertua (created_at) dulu, roll besar dulu
         rolls.sort(key=lambda r: (r.get("created_at", ""), -float(r.get("length_remaining", 0))))
+    if utuh and not wanted:
+        rolls = [r for r in rolls if not r.get("physical_length")]      # sebagian sudah dijanjikan ke pesanan: tidak bisa pindah utuh
 
     total = sum(float(r["length_remaining"]) for r in rolls)
+    if utuh and not wanted and total + 0.01 >= quantity:
+        rolls = roll_utuh_terdekat(rolls, quantity)
+        if not rolls:
+            raise HTTPException(status_code=409, detail=(
+                f"Tidak ada roll utuh sepanjang {quantity:g} atau kurang. Roll tidak dibelah di catatan: pilih rollnya di transaksi ini (dikirim utuh), "
+                "atau potong dulu rollnya di gudang."))
+        quantity = total = sum(float(r["length_remaining"]) for r in rolls)
     if total + 0.01 < quantity:
         raise HTTPException(
             status_code=409,
@@ -2766,6 +2835,29 @@ async def dispatch_wh_transfer_rolls(transfer_id: str, source_document: str = ""
     for p, w, o in segments:
         await rebuild_balance(p, w, o)
     return {"moved_qty": round(moved, 2), "rolls": len({r["id"] for r in held} | set(jalan))}
+
+
+async def tinggalkan_transfer(transfer_id: str, roll_ids: List[str], lanjut: bool = False) -> int:
+    """PP-03 (PG-918) — roll yang tidak naik truk pindah gudang lepas dari dokumennya, tanpa pernah tercatat di perjalanan: tersedia
+    lagi di gudang asal, atau tetap dipegang pesanannya. `lanjut` = diteruskan sesudah server mati: saldonya dihitung ulang."""
+    ref = {"type": "wh_transfer", "id": transfer_id}
+    rows = await db.inventory_rolls.find({"id": {"$in": list(roll_ids)}}, {"_id": 0}).to_list(None)
+    segmen = {(r["product_id"], r["warehouse_id"], r["owner_entity_id"]) for r in rows} if lanjut else set()
+    n = 0
+    for r in rows:
+        if r["status"] not in ("reserved", "committed") or not owned_by_transfer(r, transfer_id):
+            continue
+        cas = {k: v for k, v in held_cas(r).items() if k not in ("id", "status")}
+        if (r.get("reserved_ref") or {}).get("type") == "wh_transfer":
+            ok = await _rs.transition(r["id"], "available", from_=r["status"], reason="tidak ikut dimuat, tetap di gudang asal", action="transfer_left_behind", ref=ref,
+                                      extra_filter=cas, extra_set={"reserved_ref": None, "transfer_ref": None}, rebuild=False)
+        else:      # milik pesanan: hanya penanda pindahnya yang dilepas
+            ok = (await db.inventory_rolls.update_one({"id": r["id"], "status": r["status"], **cas}, {"$set": {"transfer_ref": None, "updated_at": now_iso()}})).modified_count
+        n += bool(ok)
+        segmen.add((r["product_id"], r["warehouse_id"], r["owner_entity_id"]))
+    for p, w, o in segmen:
+        await rebuild_balance(p, w, o)
+    return n
 
 
 async def receive_wh_transfer_rolls(transfer_id: str, dest_warehouse_id: str, source_document: str = "") -> Dict[str, Any]:

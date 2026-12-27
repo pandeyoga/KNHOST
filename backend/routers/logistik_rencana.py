@@ -13,7 +13,7 @@ from db import db
 from dependencies import audit, require_permission
 from entity_scope import cakupan_daftar, entity_ctx, pastikan_akses
 from pagination import envelope, get_page_params
-from schemas_kirim import AlasanIn, BerangkatIn, EkspedisiIn, PerjalananIn, TerbitSJIn, TetapkanIn
+from schemas_kirim import AlasanIn, BerangkatIn, EkspedisiIn, PerjalananIn, TerbitSJIn, TerbitTrukIn, TetapkanIn
 from services import (batal_sj, ekspedisi_service, jemput_niat, jemput_retur, kendaraan_service, owner_scope, papan_kirim, perjalanan_service,
                       rencana_ubah, terbit_sj)
 from services.lingkup_gudang import boleh_di_gudang, wajib_di_gudang
@@ -138,37 +138,38 @@ async def batalkan_perjalanan(perjalanan_id: str, payload: AlasanIn, request: Re
 
 
 @router.post("/perjalanan/{perjalanan_id}/surat-jalan")
-async def terbitkan_perjalanan(perjalanan_id: str, request: Request) -> Dict[str, Any]:
-    """Terbitkan surat jalan semua kiriman yang barangnya sudah siap untuk armada ini (satu nomor per kiriman). Petugas satu
-    gudang hanya menerbitkan barang gudangnya; barang gudang lain disebut di `belum` dan diterbitkan petugas gudang itu."""
+async def terbitkan_perjalanan(perjalanan_id: str, request: Request, payload: Optional[TerbitTrukIn] = None) -> Dict[str, Any]:
+    """Terbitkan surat jalan semua kiriman yang barangnya sudah siap untuk truk ini (satu nomor per kiriman). `muatan` = roll yang tampil di
+    layar penekannya (`rinci.muatan[].isi_truk`): roll yang ditambah orang lain sesudahnya tidak ikut. Petugas satu gudang hanya
+    menerbitkan barang gudangnya; barang gudang lain disebut di `belum` dan diterbitkan petugas gudang itu."""
     actor = await require_permission(request, "logistics", "manage")
     await require_permission(request, "wms", "update")
     p = await _perjalanan(perjalanan_id, request, gudang_barang=True)
     ctx = await entity_ctx(request)
-    from services import loading_check_service as lc
     from services.handheld_tasks import wh_names
-    terbit, belum = [], []
+    dilihat = {(m.order_id, m.rencana_id, m.warehouse_id): m.roll_ids for m in (payload.muatan if payload else [])}
+    terbit, belum, sisa = [], [], []
     for m in p["muatan"]:
+        sebut = {"order_id": m["order_id"], "order_number": m["order_number"], "customer_name": m["customer_name"]}
         for wid in await perjalanan_service.gudang_siap(m):
             if not await boleh_di_gudang(ctx, wid):
                 gudang = (await wh_names([wid])).get(wid) or "gudang lain"
-                belum.append({"order_id": m["order_id"], "order_number": m["order_number"], "customer_name": m["customer_name"],
-                              "sebab": f"Barangnya di {gudang}. Petugas gudang itu yang menerbitkan surat jalannya."})
+                belum.append({**sebut, "sebab": f"Barangnya di {gudang}. Petugas gudang itu yang menerbitkan surat jalannya."})
                 continue
             try:
-                await lc.dispatch_guard(m["order_id"], wid, m["rencana_id"])
-                r = await terbit_sj.terbitkan(m["order_id"], wid, actor, rencana_id=m["rencana_id"], perjalanan_id=perjalanan_id, cek_muat=True)
+                r = await terbit_sj.terbitkan(m["order_id"], wid, actor, rencana_id=m["rencana_id"], perjalanan_id=perjalanan_id,
+                                              roll_ids=dilihat.get((m["order_id"], m["rencana_id"], wid)), cek_muat=True)
             except HTTPException as exc:      # satu toko tertahan tidak menahan toko lain; sebabnya ditampilkan
-                if not await perjalanan_service.gudang_siap(m):     # orang lain baru saja menerbitkannya: tidak ada yang tertinggal
-                    continue
                 d = exc.detail
-                belum.append({"order_id": m["order_id"], "order_number": m["order_number"], "customer_name": m["customer_name"],
-                              "sebab": d.get("message") if isinstance(d, dict) else str(d)})
+                if isinstance(d, dict) and d.get("code") == "SJ_SUDAH_TERBIT":     # orang lain baru saja menerbitkannya, atau sisanya untuk truk lain
+                    continue
+                belum.append({**sebut, "sebab": d.get("message") if isinstance(d, dict) else str(d), "kode": d.get("code", "") if isinstance(d, dict) else ""})
                 continue
             terbit += r["surat_jalan"]
+            sisa += [{**sebut, "roll_no": x.get("roll_no"), "product_name": x.get("product_name"), "panjang": x.get("panjang"), "satuan": x.get("satuan")} for x in r["sisa"]]
             await audit(actor["name"], "outbound_dispatched_batch", "sales_order", m["order_id"],
                         {"shipment_no": [x["shipment_no"] for x in r["surat_jalan"]], "perjalanan": p["number"], "qty": r["qty"]})
-    return {"terbit": [{k: v for k, v in x.items() if k != "shipments"} for x in terbit], "belum": belum,
+    return {"terbit": [{k: v for k, v in x.items() if k != "shipments"} for x in terbit], "belum": belum, "sisa": sisa,
             "perjalanan": await perjalanan_service.rinci(perjalanan_id)}
 
 
@@ -253,23 +254,13 @@ async def _perjalanan_petugas(perjalanan_id: str, request: Request, actor: Dict[
 
 
 # ── surat jalan ─────────────────────────────────────────────────────────────────────────────────────────────────────
-@router.post("/surat-jalan/{order_id}/rancang")
-async def rancang_surat_jalan(order_id: str, payload: TerbitSJIn, request: Request) -> Dict[str, Any]:
-    """Pratinjau: roll mana naik armada mana (tidak menulis apa pun)."""
-    await require_permission(request, "logistics", "view")
-    await _pesanan(order_id, request)
-    await wajib_di_gudang(await entity_ctx(request), payload.warehouse_id, "melihat barang di gudang ini")
-    return await terbit_sj.rancang(order_id, payload.warehouse_id, rencana_id=payload.rencana_id, muat=payload.muat or None)
-
-
 @router.post("/surat-jalan/{order_id}/terbit")
 async def terbitkan_surat_jalan(order_id: str, payload: TerbitSJIn, request: Request) -> Dict[str, Any]:
+    """Serahkan barang yang diambil sendiri. Kiriman yang naik truk diterbitkan dari truknya (`terbit_sj` yang menolaknya)."""
     actor = await require_permission(request, "wms", "update")
     await _pesanan(order_id, request)
     await wajib_di_gudang(await entity_ctx(request), payload.warehouse_id, "mengirim barang dari gudang ini")
-    from services import loading_check_service as lc
-    await lc.dispatch_guard(order_id, payload.warehouse_id, payload.rencana_id)
-    r = await terbit_sj.terbitkan(order_id, payload.warehouse_id, actor, rencana_id=payload.rencana_id, muat=payload.muat or None, cek_muat=True)
+    r = await terbit_sj.terbitkan(order_id, payload.warehouse_id, actor, rencana_id=payload.rencana_id, roll_ids=payload.roll_ids, cek_muat=True)
     await audit(actor["name"], "outbound_dispatched_batch", "sales_order", order_id,
                 {"shipment_no": [x["shipment_no"] for x in r["surat_jalan"]], "lines": r["lines"], "qty": r["qty"]})
     return r

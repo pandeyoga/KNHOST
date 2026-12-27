@@ -231,13 +231,15 @@ async def untuk_muat(order_id: str, berangkat: List[Dict[str, Any]], warehouse_i
             "tahan_muat": await _aturan("qc.pesanan_sebelum_muat", so.get("entity_id") or "")}
 
 
-async def pastikan_muat(order_id: str, warehouse_id: Optional[str] = None, rencana_id: str = "", task_id: str = "") -> None:
-    """Sebelum barang dipindah ke area muat atau dicek muat (`qc.pesanan_sebelum_muat`); surat jalannya selalu dijaga `pastikan`."""
+async def pastikan_muat(order_id: str, warehouse_id: Optional[str] = None, rencana_id: str = "", task_id: str = "",
+                        rolls: Optional[List[Dict[str, Any]]] = None) -> None:
+    """Sebelum barang dipindah ke area muat atau dicek muat (`qc.pesanan_sebelum_muat`); surat jalannya selalu dijaga `pastikan`.
+    `rolls` = isi truk yang hendak dicek, bila sudah diketahui."""
     so = await _pesanan(order_id)
     if not diminta(so) or not await _aturan("qc.pesanan_sebelum_muat", so.get("entity_id") or ""):
         return
     from services.loading_check_service import roll_siap
-    await pastikan(order_id, await roll_siap(order_id, warehouse_id, rencana_id, task_id, so), warehouse_id)
+    await pastikan(order_id, rolls if rolls is not None else await roll_siap(order_id, warehouse_id, rencana_id, task_id, so), warehouse_id)
 
 
 async def untuk_layar(so: Dict[str, Any]) -> Optional[Dict[str, Any]]:

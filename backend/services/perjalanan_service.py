@@ -14,6 +14,9 @@ Truk yang isinya kurang dari rencananya baru berangkat sesudah petugasnya menyet
 Gudang asal (`warehouse_id`) = yang dipilih petugasnya, atau terisi sendiri dari surat jalan pertamanya (`isi_gudang`,
 `gudang_otomatis`). Yang masih kosong terlihat oleh semua petugas gudang.
 
+Roll yang naik truk ini ada di `muatan[].roll` dan hanya ditulis `daftar_muat` (PP-03). Selama surat jalannya berlaku, isi truk tidak bisa
+dikurangi di bawah surat jalan itu: batalkan dulu surat jalannya.
+
 Menulis muatan selalu di bawah kunci semua pesanan yang terlibat, dan jumlahnya dihitung ulang di dalam kunci: dua orang
 yang memuat kiriman yang sama ke dua truk tidak bisa sama-sama berhasil melebihi isinya.
 """
@@ -27,7 +30,7 @@ from pymongo import ReturnDocument
 
 from core_utils import new_id, next_doc_number, now_iso
 from db import db
-from services import kirim_ulang, muat_truk, pintu_status
+from services import daftar_muat, kirim_ulang, muat_truk, pintu_status
 from services import rencana_kirim as rk
 from services.doc_events import catat_di_pesanan
 from services.pesanan_tuntas import kunci_pesanan
@@ -170,7 +173,11 @@ async def _pengangkut(isi: Dict[str, Any], perjalanan_id: str = "", lama: Option
         if isi.get("vehicle_id"):
             v = await kendaraan_service.boleh_dipakai(str(isi["vehicle_id"]), perjalanan_id, tanggal=kendaraan_service.BEBAS if tetap("vehicle_id") else tgl)
             out.update({"vehicle_id": v["id"], "vehicle_plate": v["plate"]})
-        if isi.get("driver_user_id"):
+        else:      # PP-03 — truk sewaan: nomor polisinya diketik, karena tidak ada di daftar kendaraan kita
+            out["vehicle_plate"] = " ".join(str(isi.get("vehicle_plate") or "").upper().split())[:20]
+        if not isi.get("driver_user_id"):
+            out["driver_name"] = " ".join(str(isi.get("driver_name") or "").split())[:60]
+        else:
             u = await lg.sopir_sah(str(isi["driver_user_id"]))
             if not tetap("driver_user_id"):
                 await lg.sopir_kosong(u["id"], "", perjalanan_id, tanggal=tgl)
@@ -256,7 +263,9 @@ async def _susun_muatan(masukan: List[Dict[str, Any]], perjalanan_id: str, semul
             sisa = max(0.0, float(b["qty"]) - dibawa - pakai / faktor)
             sisa_semua += sisa
             minta = sum(x["qty"] for x in baris if x["line_id"] == b["line_id"])
-            if minta > sisa + rk.EPS:
+            tetap = any(x["order_id"] == order["id"] and x["rencana_id"] == r["id"] and any(y["line_id"] == b["line_id"] and y["qty"] >= minta - rk.EPS for y in x.get("baris") or [])
+                        for x in semula)
+            if minta > sisa + rk.EPS and not tetap:      # truk lain boleh membawa lebih kurang dari satu roll; mengganti sopir tidak menagihnya di sini
                 di = ", ".join(dict.fromkeys(y["perjalanan"] for y in lain))
                 if gagal:
                     raise rk.galat("GAGAL_DIBAWA_UTUH", f"{nama} gagal kirim. Barangnya dibawa utuh menurut surat jalannya, jadi pilih Bawa "
@@ -271,8 +280,29 @@ async def _susun_muatan(masukan: List[Dict[str, Any]], perjalanan_id: str, semul
         out.append({"id": m.get("id") or new_id("mu"), "order_id": order["id"], "order_number": order.get("number", ""),
                     "customer_name": order.get("customer_name", ""), "entity_id": order.get("entity_id", ""),
                     "rencana_id": r["id"], "tujuan": r["alamat_ringkas"], "kota": r["kota"], "baris": baris, "urut": urut,
+                    **({"roll": roll} if (roll := next((x.get("roll") for x in semula if x["order_id"] == order["id"] and x["rencana_id"] == r["id"]), None)) else {}),
                     **({"kirim_ulang": [x["id"] for x in gagal]} if gagal and not baris else {})})
     return out
+
+
+async def _tidak_di_bawah_sj(lama: Dict[str, Any], muatan: List[Dict[str, Any]]) -> None:
+    """PP-03 (PG-976) — jumlah yang dibawa tidak boleh lebih kecil daripada surat jalan yang sudah terbit untuk truk ini."""
+    for m in muatan:
+        sj = await daftar_muat.terbit(m["order_id"], m["rencana_id"], [lama["id"]])
+        if not sj or not m["baris"]:
+            continue
+        r = rk.satu(await db.sales_orders.find_one({"id": m["order_id"]}, {"_id": 0}), m["rencana_id"])
+        semula = next((x for x in lama["muatan"] if x["order_id"] == m["order_id"] and x["rencana_id"] == m["rencana_id"]), {}).get("baris") or []
+        dulu, baru = daftar_muat.jatah(r, semula), daftar_muat.jatah(r, m["baris"])
+        per: Dict[str, List[Any]] = {}
+        for s in sj:
+            per.setdefault(s["product_id"], [0.0, s.get("unit") or "", s["shipment_no"]])[0] += float(s.get("qty") or 0)
+        for pid, (jumlah, satuan, nomor) in per.items():
+            turun = not semula or baru.get(pid, 0.0) < dulu.get(pid, 0.0) - rk.EPS
+            if turun and jumlah > baru.get(pid, 0.0) + rk.EPS:
+                from core_utils import qty_num_id
+                raise rk.galat("SJ_SUDAH_TERBIT", f"Surat jalan {nomor} ({m['order_number']}) untuk truk ini memuat {qty_num_id(round(jumlah, 2))} {satuan}. Batalkan dulu surat "
+                                                  "jalannya, baru kurangi isi truknya.", 409)
 
 
 def _isi_truk(muatan: List[Any], jemput: List[Any]) -> str:
@@ -296,7 +326,13 @@ async def simpan(isi: Dict[str, Any], actor: Dict[str, Any], perjalanan_id: str 
     ids |= set(await jemput_retur.pesanan_dari(mau_jemput))
     angkut = await _pengangkut(isi, perjalanan_id, lama)
     async with kunci_pesanan(ids - {""}, "menyusun perjalanan"):
+        if lama:      # daftar rollnya bisa bertambah selagi menunggu kunci
+            from services.terbit_sj import pastikan_tuntas
+            await pastikan_tuntas(perjalanan_id)
+            lama = await ambil(perjalanan_id)
         muatan = await _susun_muatan(masukan, perjalanan_id, (lama or {}).get("muatan") or [])
+        if lama:
+            await _tidak_di_bawah_sj(lama, muatan)
         jemput = await jemput_retur.susun(mau_jemput, perjalanan_id, semula)
         if not muatan and not jemput:
             raise rk.galat("MUATAN_KOSONG", "Pilih paling sedikit satu kiriman atau satu barang retur yang dijemput.")
@@ -400,6 +436,8 @@ async def batal(perjalanan_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[
     if p["status"] == "batal":
         return label(p)
     async with kunci_pesanan({m["order_id"] for m in p["muatan"]}, "membatalkan perjalanan"):
+        from services.terbit_sj import pastikan_tuntas
+        await pastikan_tuntas(perjalanan_id)
         if await db.shipments.find_one({"perjalanan_id": perjalanan_id, "status": {"$nin": ["cancelled", "void"]}}, {"_id": 1}):
             raise rk.galat("SJ_SUDAH_TERBIT", "Surat jalan untuk perjalanan ini sudah terbit. Batalkan dulu surat jalannya.", 409)
         res = await pintu_status.tulis(COLL, {"id": perjalanan_id, "status": "disusun"}, {
@@ -497,7 +535,7 @@ async def daftar(ctx: Any, *, status: str = "", dari: str = "", sampai: str = ""
 
 
 def _ringkas(p: Dict[str, Any]) -> Dict[str, Any]:
-    return {**{k: v for k, v in p.items() if k not in ("photos",)}, "armada": sebut(p), "jumlah_kiriman": len(p.get("muatan") or []),
+    return {**{k: v for k, v in p.items() if k not in ("photos",)}, "muatan": [{k: v for k, v in m.items() if k != "roll"} for m in p.get("muatan") or []], "armada": sebut(p), "jumlah_kiriman": len(p.get("muatan") or []),
             "jemput": p.get("jemput") or [], "jumlah_jemput": len(p.get("jemput") or []),
             "jumlah_foto": len(p.get("photos") or []), "kota": list(dict.fromkeys(m["kota"] for m in p.get("muatan") or [] if m.get("kota")))}
 
@@ -537,6 +575,7 @@ async def rinci(perjalanan_id: str, *, pts: Optional[Iterable[str]] = None, pesa
     pt = await entity_names(m.get("entity_id") for m in p["muatan"])   # sopir bisa membawa barang PT di luar penugasannya
     muatan = []
     for m in sorted(p["muatan"], key=lambda x: x.get("urut") or 0):
+        m = {k: v for k, v in m.items() if k != "roll"}      # daftarnya tampil lewat `isi_truk`
         r = next((x for x in per.get(m["order_id"]) or [] if x["id"] == m["rencana_id"]), None)
         surat = [{**{k: x[k] for k in ("id", "shipment_no", "qty_text", "qty_rolls", "created_at", "logistics_id")},
                   "dikirim_ulang": x["logistics_id"] in ulang, "pindah": x["id"] in pindah,
@@ -550,6 +589,7 @@ async def rinci(perjalanan_id: str, *, pts: Optional[Iterable[str]] = None, pesa
         muatan.append({**m, "entity_name": pt.get(m.get("entity_id"), ""), "ada": bool(r), **{k: baca[k] for k in (
             "keadaan", "keadaan_label", "versi", "jumlah", "tanggal", "kalimat", "alamat_ringkas", "ke", "dari", "status", "gagal") if k in baca},
                        "hasil": jadi, "barang": _barang_muatan(m, r, disusun), "semua_barang": _barang_muatan({}, r, disusun), "surat_jalan": surat,
+                       "isi_truk": await _isi_roll(orders.get(m["order_id"]), m, perjalanan_id, sj.get((m["order_id"], m["rencana_id"]), [])) if disusun else [],
                        "kurang": (m.get("kurang") or []) if not disusun else await muat_truk.kurang(m, perjalanan_id) if surat else []})
     from services import logistics_service as lg
     from services import jemput_retur, ongkir_service
@@ -559,6 +599,28 @@ async def rinci(perjalanan_id: str, *, pts: Optional[Iterable[str]] = None, pesa
                 s.get("logistics_status") in BELUM_JALAN and status.get(s.get("logistics_id")) == "in_transit" for rows in sj.values() for s in rows)),
             "bisa_catat_ongkir": bool(muatan and await ongkir_service.kiriman_truk(perjalanan_id)),
             "siap_berangkat": disusun and bool(muatan or p.get("jemput")) and all(m["surat_jalan"] for m in muatan)}
+
+
+async def _isi_roll(order: Optional[Dict[str, Any]], m: Dict[str, Any], perjalanan_id: str, sj: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """PP-03 — roll yang akan tertulis di surat jalan muatan ini, per gudang yang surat jalannya belum terbit. Layar mengirim daftar yang
+    sama saat menekan Terbitkan, jadi roll yang ditambah orang lain sesudahnya tidak ikut diam-diam."""
+    from services.handheld_tasks import wh_names
+    r = rk.satu(order, m["rencana_id"]) if order else None
+    if not r:
+        return []
+    terbit = {s.get("warehouse_id") for s in sj if s.get("daftar_truk") and s.get("perjalanan_id") == perjalanan_id}
+    gudang = [w for w in await gudang_siap(m) if w not in terbit]
+    nama, barang = await wh_names(gudang), {b["product_id"]: b["product_name"] for b in r["baris"]}
+    out = []
+    for w in gudang:
+        x = await daftar_muat.isi(order, r, w, perjalanan_id)
+        jumlah: Dict[str, float] = {}
+        for z in x["rolls"]:
+            jumlah[z.get("unit") or ""] = round(jumlah.get(z.get("unit") or "", 0.0) + float(z.get("length_remaining") or 0), 2)
+        out.append({"warehouse_id": w, "gudang": nama.get(w, ""), "sumber": x["sumber"], "calon": len(x["calon"]) - len(x["rolls"]), "jumlah": [{"qty": q, "unit": u} for u, q in jumlah.items()],
+                    "rolls": [{"id": z["id"], "roll_no": z.get("roll_no") or "", "product_name": barang.get(z["product_id"], ""), "panjang": round(float(z.get("length_remaining") or 0), 2),
+                               "satuan": z.get("unit") or ""} for z in x["rolls"]]})
+    return out
 
 
 def _barang_muatan(m: Dict[str, Any], r: Optional[Dict[str, Any]], disusun: bool) -> List[Dict[str, Any]]:
@@ -644,6 +706,7 @@ async def berangkat(perjalanan_id: str, actor: Dict[str, Any], *, setuju_kurang:
         except ValueError as exc:
             raise rk.galat("ARMADA_SALAH", str(exc), 409)
         if p["status"] == "disusun":
+            await _tidak_melebihi_jatah(p)
             tertinggal = {m["id"]: x for m in p["muatan"] if (x := await muat_truk.kurang(m, perjalanan_id))}
             if tertinggal and not setuju_kurang:
                 daftar_ = [{"order_id": m["order_id"], "order_number": m["order_number"], "customer_name": m["customer_name"], **x}
@@ -678,6 +741,25 @@ async def berangkat(perjalanan_id: str, actor: Dict[str, Any], *, setuju_kurang:
         if p["vehicle_id"] and (jalan or not kirim):      # hanya menjemput retur: tidak ada pengiriman yang menandai kendaraannya
             await fleet_service.mark_on_trip(p["vehicle_id"], perjalanan_id)
     return label(await ambil(perjalanan_id))
+
+
+async def _tidak_melebihi_jatah(p: Dict[str, Any]) -> None:
+    """PP-03 (PG-976) — surat jalan yang memuat jauh lebih banyak daripada yang direncanakan naik truk ini (isi truknya dikurangi sesudah
+    surat jalannya terbit, di versi lama) tidak dibawa berangkat."""
+    from core_utils import qty_num_id
+    for m in p["muatan"]:
+        if not m.get("baris"):
+            continue
+        order = await db.sales_orders.find_one({"id": m["order_id"]}, {"_id": 0}) or {}
+        r = rk.satu(order, m["rencana_id"]) if order else None
+        batas = daftar_muat.jatah(r, m["baris"]) if r else {}
+        for pid, b in batas.items():
+            sj = [s for s in await db.shipments.find({"perjalanan_id": p["id"], "order_id": m["order_id"], "rencana_id": {"$in": [m["rencana_id"], "", None]}, "product_id": pid,
+                                                      "status": {"$nin": ["cancelled", "void"]}}, {"_id": 0, "shipment_no": 1, "qty": 1, "unit": 1, "rolls": 1}).to_list(None)]
+            jumlah = round(sum(float(s.get("qty") or 0) for s in sj), 2)
+            if daftar_muat.melebihi(jumlah, b, [float(x.get("length") or 0) for s in sj for x in s.get("rolls") or []]):
+                raise rk.galat("LEBIH_JATAH", f"{m['order_number']}: surat jalan {', '.join(dict.fromkeys(s['shipment_no'] for s in sj))} memuat {qty_num_id(jumlah)} {sj[0].get('unit') or ''}, "
+                                              f"sedangkan truk ini direncanakan membawa {qty_num_id(b)}. Batalkan surat jalannya lalu terbitkan lagi, atau ubah jumlahnya di perjalanan.", 409)
 
 
 async def masih_di_jalan(perjalanan_id: str) -> bool:

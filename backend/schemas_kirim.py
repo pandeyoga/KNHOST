@@ -44,6 +44,8 @@ class PerjalananIn(BaseModel):
     mode: str = "own_fleet"
     vehicle_id: str = ""
     driver_user_id: str = ""
+    vehicle_plate: str = Field("", max_length=20)      # truk sewaan; diabaikan bila `vehicle_id` diisi
+    driver_name: str = Field("", max_length=60)        # sopir tanpa akun; diabaikan bila `driver_user_id` diisi
     ekspedisi_id: str = ""
     service_level: str = ""
     tracking_no: str = ""
@@ -64,10 +66,22 @@ class BerangkatIn(BaseModel):
 
 
 class TerbitSJIn(BaseModel):
-    """Menerbitkan surat jalan. `muat` = {id perjalanan: [id roll]} bila petugas memilih sendiri rollnya."""
+    """Menyerahkan barang yang diambil sendiri. `roll_ids` = roll yang tampil di layar penekannya."""
     warehouse_id: str
     rencana_id: str = ""
-    muat: Dict[str, List[str]] = Field(default_factory=dict)
+    roll_ids: Optional[List[str]] = Field(None, max_length=5000)
+
+
+class MuatanSJIn(BaseModel):
+    order_id: str
+    rencana_id: str
+    warehouse_id: str
+    roll_ids: List[str] = Field(default_factory=list, max_length=5000)
+
+
+class TerbitTrukIn(BaseModel):
+    """Menerbitkan surat jalan satu truk: roll tiap muatan yang tampil di layar penekannya."""
+    muatan: List[MuatanSJIn] = Field(default_factory=list, max_length=240)
 
 
 class EkspedisiIn(BaseModel):
