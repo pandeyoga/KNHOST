@@ -451,10 +451,11 @@ export function TanyaActionCard({ proposalId, initial = null, onChanged }) {
           awal={awalDariKartu(pos[form], periksa[form], qty, form)} onClose={() => setForm(null)}
           kirim={async (isi) => {
             const cek = { ...periksa, [form]: isi };
-            setPeriksa(cek);
-            if (pos.length > 1) { setForm(null); return; }
-            const d = await confirmAction(proposalId, edits(cek));   // penolakannya (mis. butuh alasan) tampil di formnya
-            setForm(null); setDoc(d);
+            // Satu PO: langsung disetujui, dan penolakannya (mis. butuh alasan) tampil di formnya. Beberapa PO: disetujui bersama di kartunya.
+            const d = pos.length === 1 ? await confirmAction(proposalId, edits(cek)) : null;
+            setPeriksa(cek); setForm(null);
+            if (!d) return;
+            setDoc(d);
             toast(d.status === "failed" ? { title: "Tindakan gagal", description: d.message || d.error || "", variant: "destructive" } : { title: "Tindakan dijalankan" });
           }} />
       )}

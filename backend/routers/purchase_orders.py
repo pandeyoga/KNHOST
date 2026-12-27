@@ -458,7 +458,7 @@ async def _assert_material_only(payload: PurchaseOrderCreate, entity_id: str) ->
 
 @router.get("/purchase-orders/resolve-sourcing")
 async def resolve_po_sourcing(request: Request, supplier_id: str = "", product_id: str = "",
-                              qty: float = 0.0, unit: str = "",
+                              qty: float = 0.0, unit: str = "", perkiraan: float = 0.0,
                               entity_id: str = "") -> Dict[str, Any]:
     """FASE F-2 — pratinjau sumber harga PO manual untuk 1 baris (dipakai POCreateForm).
 
@@ -480,7 +480,8 @@ async def resolve_po_sourcing(request: Request, supplier_id: str = "", product_i
     from services import harga_beli
     from services.pr_sourcing_service import permintaan_disetujui
     prod = await db.products.find_one({"id": product_id}, {"_id": 0}) or {}
-    src = await harga_beli.cari(supplier_id=supplier_id, product_id=product_id, qty=float(qty or 0), unit=unit or "", entity_id=eid, prod=prod)
+    src = await harga_beli.cari(supplier_id=supplier_id, product_id=product_id, qty=float(qty or 0), unit=unit or "", entity_id=eid, prod=prod,
+                                perkiraan=max(perkiraan, 0.0))   # yang diketik orang di permintaannya: jalan terakhir, ditandai begitu
     # PP-07 — harganya per satuan yang sedang dipilih di form (`unit`), dengan harga aslinya di sebelahnya. Kosong = belum ada, dan
     # `note` menyebut sebabnya. Permintaan yang belum dibeli ikut disebut supaya barangnya tidak dibeli dua kali.
     return {**{k: src[k] for k in ("price", "unit", "source", "source_price", "source_unit", "source_ref", "contract_id", "contract_number", "blanket_id",

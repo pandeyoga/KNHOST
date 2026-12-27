@@ -474,18 +474,8 @@ def _belum_jadi_po(it: Dict[str, Any]) -> float:
 #: Kolom barang yang dipakai saran beli: isi baris, konversi satuan (`uom_service`), dan tahap barang (`rnd_gate`).
 #: Titik pesan menambah `titik_pesan.KOLOM`.
 _KOLOM_SARAN = {k: 1 for k in (
-    "id", "sku", "name", "base_unit", "supplier", "supplier_id", "template_id", "price", "harga_pokok", "status", "lifecycle", "uom_conversions",
+    "id", "sku", "name", "base_unit", "supplier", "supplier_id", "template_id", "price", "harga_pokok", "status", "lifecycle", "stage", "uom_conversions",
     "gramasi", "lebar", "lebar_inch", "kg_per_meter", "dibuat_dari", "needs_review", "needs_review_reasons")}
-
-
-async def _alasan_jalur(p: Dict[str, Any], entity_id: str) -> str:
-    """Kalimat pemeriksa jalur bila membeli jadi barang ini butuh alasan ("" = tidak). Ditampilkan Saran Beli sebelum disimpan."""
-    from services import restock_source_service as rss
-    try:
-        await rss.check_lines([(p, "purchase")], reason="", entity_id="" if entity_id == "all" else entity_id, where="Permintaan")
-        return ""
-    except rss.RestockRouteError as exc:
-        return str(exc)
 
 
 async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None, *,
@@ -580,6 +570,9 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None, 
     pantau = [p for p in products if not p.get("bs_kiloan") and (_tp.berlaku(p, bawaan)[0] > 0 or float((velocity.get(p["id"]) or {}).get("avg_daily") or 0) > 0)]
     pemasok = await pemasok_barang.untuk(pantau, entity_id or "")
     pt_harga = entity_id if entity_id and entity_id != "all" else ""
+    from services import restock_source_service as rss
+    butuh = await rss.butuh_alasan(pantau, pt_harga)
+    bahan = await harga_beli.muat({pid: x["id"] for pid, x in pemasok.items()}, pt_harga) if pemasok else None
     rows = []
     rop_candidates = []
     for p in products:
@@ -607,7 +600,7 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None, 
             # kekurangan 400 yard diminta 400 roll. Harga yang belum diketahui kosong; harga pokok hanya taksiran nilainya.
             pref, dasar = pemasok.get(pid, {}), p.get("base_unit") or "meter"
             pref_id = pref.get("id", "")
-            src = await harga_beli.cari(supplier_id=pref_id, product_id=pid, qty=suggested, unit=dasar, entity_id=pt_harga, prod=p, engine=mesin) if pref_id else {}
+            src = await harga_beli.cari(supplier_id=pref_id, product_id=pid, qty=suggested, unit=dasar, entity_id=pt_harga, prod=p, engine=mesin, bahan=bahan) if pref_id else {}
             est_price, lead = float(src.get("price") or 0), int(src.get("lead_time_days") or 0) or int(pref.get("lead_time_days") or 0)
             sumber = src.get("source", "") if est_price > 0 else ("harga_pokok" if float(p.get("harga_pokok") or 0) > 0 else "")
             est_price = est_price or float(p.get("harga_pokok") or 0)
@@ -620,10 +613,10 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None, 
                 "existing_prs": existing_prs.get(pid, []),  # R1-05 — badge "Sudah ada PR #…"
                 "reorder_point": rop, "reorder_qty": roq, "suggested_qty": suggested,
                 "est_price": round(est_price, 2),
-                "price_source": sumber, "route_reason_needed": bool(await _alasan_jalur(p, entity_id or "")),
+                "price_source": sumber, "route_reason_needed": pid in butuh,
                 "lead_time_days": lead, "expected_arrival_date": eta,
                 "preferred_supplier_id": pref_id,
-                "preferred_supplier_name": pref.get("name", p.get("supplier", "")),
+                "preferred_supplier_name": pref.get("name", ""),   # PP-07 — hanya pemasok yang dikenal; tulisan nama di data barang tidak ditampilkan sebagai pemasoknya
                 "avg_daily_sold": round(avg_daily, 3),
                 "suggested_rop": suggested_rop,
                 "rop_source": "manual" if _tp.sendiri(p) else "bawaan",
@@ -646,7 +639,7 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None, 
                 "suggested_rop": suggested_rop,
                 "suggested_qty": round(max(suggested_rop - projected, 0.0), 2),
                 "preferred_supplier_id": pref_id,
-                "preferred_supplier_name": pref.get("name", p.get("supplier", "")),
+                "preferred_supplier_name": pref.get("name", ""),
                 "below_suggested": projected <= suggested_rop,
             })
 

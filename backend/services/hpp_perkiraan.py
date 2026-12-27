@@ -39,19 +39,35 @@ async def _baris_berlaku(po: Dict[str, Any], prod: Dict[str, Any]) -> List[Dict[
     return out
 
 
-async def baris_po_terakhir(prod: Dict[str, Any], entity_id: str, *, supplier_id: str = "", kecuali_po: str = "") -> Optional[Tuple[Dict[str, Any], Dict[str, Any]]]:
+#: PO yang isinya bisa menjadi "harga terakhir", dan urutannya.
+SARING_PO: Dict[str, Any] = {"status": {"$nin": ["cancelled", "rejected", "draft"]}, "po_type": {"$ne": "blanket"}}
+URUT_PO = [("created_at", -1), ("id", 1)]
+
+
+def _berharga(it: Dict[str, Any]) -> bool:
+    return float(it.get("quantity") or 0) > 0 and float(it.get("price", it.get("unit_price")) or 0) > 0
+
+
+async def baris_po_terakhir(prod: Dict[str, Any], entity_id: str, *, supplier_id: str = "", kecuali_po: str = "",
+                            pos: Optional[List[Dict[str, Any]]] = None) -> Optional[Tuple[Dict[str, Any], Dict[str, Any]]]:
     """(PO, barisnya) terakhir yang memesan barang ini di PT itu dan isinya berlaku; `supplier_id` = hanya ke pemasok itu. Pembaca
-    tunggal "harga terakhir": penilaian order, isian form PO (`harga_beli`), dan kartu pemasok."""
-    saring: Dict[str, Any] = {"items.product_id": prod["id"], "status": {"$nin": ["cancelled", "rejected", "draft"]}, "po_type": {"$ne": "blanket"}}
+    tunggal "harga terakhir": penilaian order, isian form PO (`harga_beli`), dan kartu pemasok. `pos` = PO-nya yang sudah dibaca
+    pemanggil massal dengan `SARING_PO`, yang terbaru dulu (`harga_beli.muat`)."""
+    if pos is not None:
+        for po in pos:
+            if it := next((i for i in await _baris_berlaku(po, prod) if _berharga(i)), None):
+                return po, it
+        return None
+    saring: Dict[str, Any] = {"items.product_id": prod["id"], **SARING_PO}
     if entity_id:
         saring["entity_id"] = entity_id
     if supplier_id:
         saring["supplier_id"] = supplier_id
     if kecuali_po:
         saring["id"] = {"$ne": kecuali_po}
-    async for po in db.purchase_orders.find(saring, {"_id": 0}).sort([("created_at", -1), ("id", 1)]):
+    async for po in db.purchase_orders.find(saring, {"_id": 0}).sort(URUT_PO):
         for it in await _baris_berlaku(po, prod):
-            if float(it.get("quantity") or 0) > 0 and float(it.get("price", it.get("unit_price")) or 0) > 0:
+            if _berharga(it):
                 return po, it
     return None
 

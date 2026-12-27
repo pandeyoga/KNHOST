@@ -10,6 +10,8 @@ export const formKosong = () => ({
 
 const sisa = (it) => Math.round((Number(it.quantity || 0) - Number(it.realized_qty || 0)) * 1000) / 1000;
 export const barisBeli = (pr) => (pr.items || []).filter((it) => (it.fulfillment_mode || "purchase") !== "makloon" && it.product_id && sisa(it) > 0.0005);
+const DIKETIK = ["input", "biaya_pesanan", ""];   // sama dengan `pr_sourcing_service.PERKIRAAN_SAH`: taksiran dari harga pokok atau harga jual tidak ikut
+const taksir = (it) => (DIKETIK.includes(it.est_price_source || "") ? Number(it.est_price) || 0 : 0);
 const satu = (xs) => { const u = [...new Set(xs.filter(Boolean))]; return u.length === 1 ? u[0] : ""; };
 
 /** Permintaan → isi form. `pilih` = nomor baris per permintaan ({id: [1, 2]}); kosong = semua baris beli yang masih terbuka. Harganya dibiarkan
@@ -21,6 +23,7 @@ export function dariPermintaan(prs, pilih = {}) {
       qty_rolls: 0, unit_factor: it.unit_factor || null, unit_factor_to: it.unit_factor_to || "", expected_grade: "", pr: [] };
     r.quantity = Math.round((r.quantity + sisa(it)) * 1000) / 1000;
     r.qty_rolls = r.qty_rolls === null || it.qty_rolls == null || it.qty_rolls === "" ? null : r.qty_rolls + Math.round(Number(it.qty_rolls) * sisa(it) / Number(it.quantity || 1));
+    r.perkiraan = r.perkiraan || taksir(it);   // dipakai pencari harga bila harga pemasoknya belum ada
     r.sisa = r.quantity;
     r.satuanBeda = r.satuanBeda || r.unit !== it.unit;
     r.pr.push({ pr_id: pr.id, number: pr.number, line_no: it.line_no, sisa: sisa(it) });

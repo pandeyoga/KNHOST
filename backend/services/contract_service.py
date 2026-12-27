@@ -441,15 +441,16 @@ async def milik_produk(product_id: str, *, process_type: str = "", entity_id: st
 async def resolve_active(*, partner_id: str, contract_type: str = "makloon",
                          process_type: str = "", product_id: str = "",
                          input_product_id: str = "", entity_id: str = "",
-                         at: str = "") -> Optional[Dict[str, Any]]:
-    """Kontrak aktif paling spesifik untuk (mitra × proses × produk) pada tanggal `at`."""
+                         at: str = "", rows: Optional[List[Dict[str, Any]]] = None) -> Optional[Dict[str, Any]]:
+    """Kontrak aktif paling spesifik untuk (mitra × proses × produk) pada tanggal `at`. `rows` = kontrak mitra itu yang sudah dibaca
+    pemanggil massal dengan saringan yang sama (`harga_beli.muat`)."""
     if not partner_id:
         return None
     flt: Dict[str, Any] = {"contract_type": contract_type, "partner_id": partner_id,
                            "status": "active"}
     if entity_id:
         flt["entity_id"] = {"$in": [entity_id, "", None]}
-    rows = await db[COLL].find(flt, {"_id": 0}).to_list(500)
+    rows = await db[COLL].find(flt, {"_id": 0}).to_list(500) if rows is None else rows
     best, best_score = None, -1
     for r in rows:
         if not berlaku(r, at):

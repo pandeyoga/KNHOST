@@ -126,7 +126,7 @@ export default function ReorderSuggestions({ selectedEntity = "all" }) {
     { key: "eta", header: "Perkiraan tiba", align: "right", priority: 6,
       render: (r) => <span data-testid={`reorder-eta-${r.product_id}`}>{r.expected_arrival_date
         ? <>{formatDateShort(r.expected_arrival_date)}<Samping>{r.lead_time_days} hari</Samping></> : "—"}</span> },
-    { key: "preferred_supplier_name", header: "Pemasok", priority: 7, lebar: 160 },
+    { key: "preferred_supplier_name", header: "Pemasok", priority: 7, lebar: 160, render: (r) => r.preferred_supplier_name || <span className="text-kn-text-2">Belum ada</span> },
   ];
 
   return (
@@ -147,7 +147,7 @@ export default function ReorderSuggestions({ selectedEntity = "all" }) {
             <div className="flex flex-wrap items-center gap-2" data-testid="reorder-pr-target">
               {perluAlasan.length > 0 && <input data-testid="reorder-route-reason" className="field w-56" value={alasanJalur} onChange={(e) => setAlasanJalur(e.target.value)}
                 aria-label="Alasan membeli jadi" placeholder="Alasan membeli jadi" title={`${perluAlasan.map((r) => r.product_name).join(", ")} biasanya dibuat di makloon`} />}
-              <SiteSelect testId="reorder-site" value={siteId} onChange={setSiteId} entityId={selectedEntity !== "all" ? selectedEntity : ""} showReceiving={false} />
+              <SiteSelect label="" testId="reorder-site" value={siteId} onChange={setSiteId} entityId={selectedEntity !== "all" ? selectedEntity : ""} showReceiving={false} />
               <Button jenis="utama" icon={ShoppingCart} testId="reorder-create-pr" sibuk={busy} onClick={createPR}>
                 Buat permintaan ({terpilih.length})
               </Button>
@@ -190,7 +190,7 @@ function RincianSaran({ r, onClose, onSaved }) {
         [`Diminta${r.existing_prs?.length ? ` (${r.existing_prs.join(", ")})` : ""}`, dgSatuan(r.on_request, r)],
         ["Proyeksi stok", dgSatuan(r.projected, r)], ["Titik restock", dgSatuan(r.reorder_point, r), `reorder-rp-${r.product_id}`],
         ["Kekurangan", dgSatuan(kurang(r), r)], ["Perkiraan harga", r.est_price ? `${formatCurrency(r.est_price)} / ${r.unit}` : ""],
-        ["Pemasok", r.preferred_supplier_name],
+        ["Pemasok", r.preferred_supplier_name || "Belum ada"],
       ]} />
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Isian label={`Titik restock (${r.unit})`}>

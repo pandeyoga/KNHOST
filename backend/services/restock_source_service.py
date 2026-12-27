@@ -41,9 +41,23 @@ async def _templates(ids: Iterable[str]) -> Dict[str, Dict[str, Any]]:
         {"id": {"$in": ids}}, {"_id": 0, "id": 1, "name": 1, "restock_source": 1})}
 
 
+async def butuh_alasan(products: List[Dict[str, Any]], entity_id: str, *, route: str = "purchase", where: str = "Permintaan") -> Dict[str, str]:
+    """{id barang: kalimatnya} untuk barang yang jalurnya butuh alasan (atau belum diatur), dengan pemeriksa yang sama (`check_lines`)."""
+    kumpul: Dict[str, str] = {}
+    await check_lines([(p, route) for p in products], reason="", entity_id=entity_id, where=where, kumpul=kumpul)
+    return kumpul
+
+
+def _tolak(p: Dict[str, Any], pesan: str, kumpul: Optional[Dict[str, str]]) -> None:
+    if kumpul is None:
+        raise RestockRouteError(pesan)
+    kumpul[p.get("id") or ""] = pesan
+
+
 async def check_lines(lines: List[Tuple[Dict[str, Any], str]], *, reason: str, entity_id: str,
-                      where: str) -> Dict[str, Any]:
-    """lines = [(product, route)] route ∈ purchase|makloon. Raise RestockRouteError bila jalur tidak sah."""
+                      where: str, kumpul: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+    """lines = [(product, route)] route ∈ purchase|makloon. Raise RestockRouteError bila jalur tidak sah. `kumpul` = penolakannya
+    dikumpulkan per barang, bukan dilempar (`butuh_alasan`)."""
     from services import product_route_service as _routes
     reason = (reason or "").strip()
     out: List[Dict[str, Any]] = []
@@ -51,10 +65,11 @@ async def check_lines(lines: List[Tuple[Dict[str, Any], str]], *, reason: str, e
     # MP-T1 (b) — rute utama artikel di PT ini lebih dulu (berlaku untuk semua tahap); `restock_source` hanya cadangan
     # untuk artikel yang belum punya rute.
     legacy: List[Tuple[Dict[str, Any], str]] = []
+    jalur = await _routes.modes_for_products([p for p, _ in lines if p], entity_id) if entity_id else {}
     for p, route in lines:
         if not p:
             continue
-        primary, modes = await _routes.modes_for_product(p, entity_id) if entity_id else ("", [])
+        primary, modes = jalur.get(p.get("id") or "", ("", []))
         if not primary:
             if applies(p):
                 legacy.append((p, route))
@@ -65,12 +80,10 @@ async def check_lines(lines: List[Tuple[Dict[str, Any], str]], *, reason: str, e
         if route != primary:
             lbl = ROUTE_LABEL.get(primary, "produksi sendiri")
             if not reason:
-                if route in modes:
-                    raise RestockRouteError(f"{where}: {art} punya rute {lbl} (utama) dan "
-                                            f"{ROUTE_LABEL.get(route, route)} — tulis alasan memilih jalur "
-                                            f"{ROUTE_LABEL.get(route, route)}.")
-                raise RestockRouteError(f"{where}: rute utama {art} adalah {lbl} — tulis alasan memilih jalur "
-                                        f"{ROUTE_LABEL.get(route, route)}.")
+                _tolak(p, f"{where}: {art} punya rute {lbl} (utama) dan {ROUTE_LABEL.get(route, route)} — tulis alasan memilih jalur "
+                          f"{ROUTE_LABEL.get(route, route)}." if route in modes else
+                       f"{where}: rute utama {art} adalah {lbl} — tulis alasan memilih jalur {ROUTE_LABEL.get(route, route)}.", kumpul)
+                continue
             row["reason"] = reason
             row["deviation"] = route not in modes
             if row["deviation"]:
@@ -97,22 +110,25 @@ async def check_lines(lines: List[Tuple[Dict[str, Any], str]], *, reason: str, e
             msg = (f"{where}: sumber restock artikel {art} belum diatur — minta MD mengisi di "
                    "Master Produk › Sumber Restock.")
             if policy == "block":
-                raise RestockRouteError(msg)
+                _tolak(p, msg, kumpul)
+                continue
             warnings.append(msg)
         elif (mode == "supplier" and route == "makloon") or (mode == "makloon" and route == "purchase"):
             # L01 LN-013 (keputusan owner 2026-10-16) — sumber restock = DEFAULT/rekomendasi, bukan
             # larangan. Menyimpang dari default boleh, asal alasan ditulis dan tercatat di dokumen.
             default = ROUTE_LABEL["purchase" if mode == "supplier" else "makloon"]
             if not reason:
-                raise RestockRouteError(f"{where}: default artikel {art} adalah {default} — tulis alasan "
-                                        f"memilih jalur {ROUTE_LABEL.get(route, route)}.")
+                _tolak(p, f"{where}: default artikel {art} adalah {default} — tulis alasan "
+                          f"memilih jalur {ROUTE_LABEL.get(route, route)}.", kumpul)
+                continue
             row.update({"reason": reason, "deviation": True, "default_route": default})
             warnings.append(f"{where}: artikel {art} memakai jalur {ROUTE_LABEL.get(route, route)} "
                             f"(menyimpang dari default {default}) — alasan: {reason}")
         elif mode == "both":
             if not reason:
-                raise RestockRouteError(f"{where}: artikel {art} bisa dari supplier atau makloon — "
-                                        f"tulis alasan memilih jalur {ROUTE_LABEL.get(route, route)}.")
+                _tolak(p, f"{where}: artikel {art} bisa dari supplier atau makloon — "
+                          f"tulis alasan memilih jalur {ROUTE_LABEL.get(route, route)}.", kumpul)
+                continue
             row["reason"] = reason
         out.append(row)
     return {"routes": out, "warnings": warnings, "policy": policy, "checked_at": now_iso()}

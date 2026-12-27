@@ -48,7 +48,7 @@ export default function BuatPOModal({ user, selectedEntity = "", prs = null, pil
     const cari = (formData.items || []).filter((i) => !i.diketik);
     if (!formData.supplier_id || !cari.length) return undefined;
     let hidup = true;
-    Promise.all(cari.map((i) => cariHarga({ pemasok: formData.supplier_id, barang: i.product_id, jumlah: parseDecimal(i.quantity), satuan: i.unit, pt })
+    Promise.all(cari.map((i) => cariHarga({ pemasok: formData.supplier_id, barang: i.product_id, jumlah: parseDecimal(i.quantity), satuan: i.unit, pt, perkiraan: i.perkiraan })
       .then((h) => [i.product_id, h]).catch(() => [i.product_id, null]))).then((hasil) => {
       if (!hidup) return;
       const per = Object.fromEntries(hasil);

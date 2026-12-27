@@ -321,3 +321,30 @@ async def test_pt_kontrak_menentukan_gudangnya(klien, kepala_admin, sesi, db):
     r = await klien.post("/api/purchase-orders/blanket", headers=kepala_admin, json={**isi, "supplier_id": ksc["sup"]})
     assert r.status_code == 400 and "khusus badan usaha lain" in r.json()["detail"], r.text
 
+
+
+async def test_dibaca_sekaligus_sama_dengan_satu_per_satu(klien, kepala_admin, db, d):
+    """Saran Beli membaca bahan harga semua barangnya sekaligus: hasilnya persis hasil pencarian satu per satu."""
+    from services import harga_beli, restock_source_service as rss
+    a, b, c, e, f, g = [await barang(db, **({"sumber": "both"} if i == 5 else {})) for i in range(6)]
+    await kontrak(db, d, a, harga=100_000, per="kg", termin="NET60", moq=50)
+    await po_lama(db, d, b, harga=60_000, unit="meter", diskon=3)
+    await po_lama(db, d, b, harga=90_000, unit="meter", status="cancelled", hari=1)
+    await db.supplier_price_lists.insert_many([
+        {"id": uid("spl"), "supplier_id": d["sup"], "product_id": c, "price": 70_000, "unit": "yard", "min_qty": 0, "currency": "IDR", "status": "active", "created_at": "2026-12-01T00:00:00+00:00"},
+        {"id": uid("spl"), "supplier_id": d["sup"], "product_id": e, "price": 5, "unit": "yard", "min_qty": 0, "currency": "USD", "status": "active", "created_at": "2026-12-01T00:00:00+00:00"}])
+    r = await klien.post("/api/purchase-orders/blanket", headers=kepala_admin, json={"supplier_id": d["sup"], "warehouse_id": d["simpan"], "items": [{"product_id": f, "contract_qty": 100, "contract_price": 40_000}]})
+    assert r.status_code == 200, r.text
+    r = await klien.post("/api/supplier-items", headers=kepala_admin, json={"supplier_id": d["sup"], "product_id": g, "supplier_sku": uid("K"), "supplier_uom": "meter", "conv_factor": YARD_PER_METER, "last_price": 60_000})
+    assert r.status_code == 200, r.text
+    semua = (a, b, c, e, f, g)
+    bahan = await harga_beli.muat({p: d["sup"] for p in semua}, d["pt"])
+    sumber = []
+    for p in semua:
+        satu = await harga_beli.cari(supplier_id=d["sup"], product_id=p, qty=400, entity_id=d["pt"])
+        assert await harga_beli.cari(supplier_id=d["sup"], product_id=p, qty=400, entity_id=d["pt"], bahan=bahan) == satu
+        sumber.append(satu["source"])
+    assert sumber == ["contract", "last_po", "price_list", "", "blanket", "supplier_item"]
+    # jalur yang butuh alasan juga dinilai sekaligus
+    butuh = await rss.butuh_alasan([p async for p in db.products.find({"id": {"$in": list(semua)}}, {"_id": 0})], d["pt"])
+    assert set(butuh) == {g} and "tulis alasan" in butuh[g]

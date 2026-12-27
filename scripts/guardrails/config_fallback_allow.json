@@ -65,13 +65,6 @@
    "alasan": "Garis dasar KF-T8: cadangan `or 0` ≠ bawaan 2.0, hanya terpakai bila nilai tersimpan kosong/None. Ganti dengan `config_registry.default_of`, lalu hapus butir ini."
   },
   {
-   "file": "backend/routers/purchase_orders.py",
-   "key": "purchasing.price_deviation_approval_percent",
-   "line_text": "settings.get(\"purchasing\", {}).get(\"price_deviation_approval_percent\", 10.0)",
-   "jenis": "sama_bawaan",
-   "alasan": "Garis dasar KF-T8: `or 10.0` = bawaan registry dan arti 0 tertulis di penjelasan kunci (\"Isi 0 dibaca sistem sebagai …\"); ganti dengan `or config_registry.default_of(\"purchasing.price_deviation_approval_percent\")`, lalu hapus butir ini."
-  },
-  {
    "file": "backend/routers/sales_orders.py",
    "key": "inventory.min_cut_qty",
    "line_text": "await value_of(\"inventory.min_cut_qty\", {\"entity_id\": entity_id}) or 0",

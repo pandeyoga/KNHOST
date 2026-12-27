@@ -69,13 +69,14 @@ def _saat(x: Any) -> datetime:
         return datetime.min.replace(tzinfo=timezone.utc)
 
 
-async def harga_terakhir(prod: Dict[str, Any], supplier_id: str, entity_id: str, *, kecuali_po: str = "") -> Optional[Dict[str, Any]]:
+async def harga_terakhir(prod: Dict[str, Any], supplier_id: str, entity_id: str, *, kecuali_po: str = "",
+                         pos: Optional[List[Dict[str, Any]]] = None) -> Optional[Dict[str, Any]]:
     """Harga di PO sah terakhir ke pemasok ini: {harga, per, diskon, termasuk_ppn, rujukan, po_id, tanggal}, per satuan PO-nya.
     PO yang batal, ditolak, atau belum pernah disetujui tidak dihitung (`hpp_perkiraan.baris_po_terakhir`)."""
     from services.hpp_perkiraan import baris_po_terakhir
     if not (prod.get("id") and supplier_id):
         return None
-    ketemu = await baris_po_terakhir(prod, entity_id, supplier_id=supplier_id, kecuali_po=kecuali_po)
+    ketemu = await baris_po_terakhir(prod, entity_id, supplier_id=supplier_id, kecuali_po=kecuali_po, pos=pos)
     if not ketemu:
         return None
     po, it = ketemu
@@ -93,10 +94,36 @@ def _kosong(satuan: str) -> Dict[str, Any]:
             "lead_time_days": 0, "moq": 0.0, "moq_unit": "", "below_moq": False}
 
 
+async def muat(pasangan: Dict[str, str], entity_id: str = "") -> Dict[str, Any]:
+    """Bahan `cari` untuk banyak barang sekaligus ({id barang: id pemasok}), dibaca dalam beberapa kueri saja. Aturannya tetap satu, di
+    `cari`; ini hanya mengganti pembacaan satu per satu (Saran Beli)."""
+    from services.hpp_perkiraan import SARING_PO, URUT_PO
+    pids, sids = sorted(pasangan), sorted(set(pasangan.values()))
+    pt: Dict[str, Any] = {"entity_id": {"$in": [entity_id, "", None]}} if entity_id else {}
+    punya = {(s, p) for p, s in pasangan.items()}
+    m: Dict[str, Any] = {"barang": {}, "kontrak": {}, "po": {}, "daftar": {}, "jatah": set(), "pemasok": {}}
+    async for r in db.supplier_items.find({"supplier_id": {"$in": sids}, "product_id": {"$in": pids}, "status": "active", **pt}, {"_id": 0}).sort("updated_at", -1):
+        m["barang"].setdefault((r["supplier_id"], r["product_id"]), r)
+    async for r in db.supplier_contracts.find({"contract_type": "purchase", "partner_id": {"$in": sids}, "status": "active", **pt}, {"_id": 0}):
+        m["kontrak"].setdefault(r["partner_id"], []).append(r)
+    async for r in db.supplier_price_lists.find({"supplier_id": {"$in": sids}, "product_id": {"$in": pids}, "status": "active"}, {"_id": 0}):
+        m["daftar"].setdefault((r["supplier_id"], r["product_id"]), []).append(r)
+    async for r in db.purchase_orders.find({"po_type": "blanket", "status": "active", "supplier_id": {"$in": sids}, "contract_items.product_id": {"$in": pids}},
+                                           {"_id": 0, "contract_items.product_id": 1}):
+        m["jatah"] |= {i["product_id"] for i in r["contract_items"]}
+    async for po in db.purchase_orders.find({**SARING_PO, "supplier_id": {"$in": sids}, "items.product_id": {"$in": pids}, **({"entity_id": entity_id} if entity_id else {})},
+                                            {"_id": 0, "timeline": 0, "amendments": 0, "payments": 0}).sort(URUT_PO):
+        for pid in {i.get("product_id") for i in po.get("items") or []}:
+            if (po["supplier_id"], pid) in punya:
+                m["po"].setdefault((po["supplier_id"], pid), []).append(po)
+    m["pemasok"] = {s["id"]: s async for s in db.suppliers.find({"id": {"$in": sids}}, {"_id": 0, "id": 1, "lead_time_days": 1})}
+    return m
+
+
 async def cari(*, supplier_id: str, product_id: str, qty: float = 0.0, unit: str = "", entity_id: str = "", prod: Optional[Dict[str, Any]] = None,
-               perkiraan: float = 0.0, kecuali_po: str = "", engine: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+               perkiraan: float = 0.0, kecuali_po: str = "", engine: Optional[Dict[str, Any]] = None, bahan: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Harga beli satu barang per `unit` (kosong = satuan dasarnya) dan semua yang ikut dari kesepakatannya: nomor kontrak, kode
-    pemasok, termin, lama kirim, paling sedikit pesan, dan apakah harganya sudah termasuk PPN. Hanya membaca."""
+    pemasok, termin, lama kirim, paling sedikit pesan, dan apakah harganya sudah termasuk PPN. Hanya membaca. `bahan` = hasil `muat`."""
     prod = prod or await db.products.find_one({"id": product_id}, {"_id": 0}) or {}
     dasar = prod.get("base_unit") or "meter"
     satuan = (unit or "").strip() or dasar
@@ -104,7 +131,8 @@ async def cari(*, supplier_id: str, product_id: str, qty: float = 0.0, unit: str
     explain: List[str] = out["explain"]
     if not supplier_id or not prod:
         return out
-    barang = await sis.resolve_for_product(supplier_id=supplier_id, product_id=prod["id"], entity_id=entity_id)
+    kunci = (supplier_id, prod["id"])
+    barang = bahan["barang"].get(kunci) if bahan else await sis.resolve_for_product(supplier_id=supplier_id, product_id=prod["id"], entity_id=entity_id)
     if barang:
         out.update(supplier_item_id=barang["id"], supplier_sku=barang.get("supplier_sku", ""), supplier_item_name=barang.get("supplier_item_name", ""),
                    supplier_uom=barang.get("supplier_uom", ""), supplier_conv_factor=barang.get("conv_factor", 0),
@@ -131,7 +159,8 @@ async def cari(*, supplier_id: str, product_id: str, qty: float = 0.0, unit: str
         return True
 
     # 1. kontrak harga
-    kontrak = await cs.resolve_active(partner_id=supplier_id, contract_type="purchase", product_id=prod["id"], entity_id=entity_id)
+    kontrak = await cs.resolve_active(partner_id=supplier_id, contract_type="purchase", product_id=prod["id"], entity_id=entity_id,
+                                      rows=bahan["kontrak"].get(supplier_id, []) if bahan else None)
     if kontrak:
         nomor = kontrak.get("contract_number", "")
         tarif, per = float(parse_decimal(kontrak.get("tariff_rate"), 2)), str(kontrak.get("tariff_basis") or dasar).strip().lower()
@@ -150,7 +179,7 @@ async def cari(*, supplier_id: str, product_id: str, qty: float = 0.0, unit: str
             await pakai("contract", tarif, per, nomor, f"Harga dari kontrak {nomor}: {rupiah(tarif)} / {per}")
     # 2. kontrak berjumlah
     from services.blanket_po_service import berjalan
-    jatah = await berjalan(supplier_id, prod["id"], entity_id)
+    jatah = await berjalan(supplier_id, prod["id"], entity_id) if not bahan or prod["id"] in bahan["jatah"] else None
     if jatah and not out["source"]:
         b, ci = jatah
         out.update(blanket_id=b["id"], blanket_number=b.get("po_number", ""), blanket_unit=ci["unit"], blanket_remaining=ci["remaining_qty"],
@@ -163,8 +192,12 @@ async def cari(*, supplier_id: str, product_id: str, qty: float = 0.0, unit: str
     # 3. harga terakhir atau daftar harga, yang lebih baru
     if not out["source"]:
         from services.supplier_service import resolve_price
-        akhir = await harga_terakhir(prod, supplier_id, entity_id, kecuali_po=kecuali_po)
-        daftar = await resolve_price(supplier_id, prod["id"], qty, qty_unit=satuan)
+        akhir = await harga_terakhir(prod, supplier_id, entity_id, kecuali_po=kecuali_po, pos=bahan["po"].get(kunci, []) if bahan else None)
+        entri = bahan["daftar"].get(kunci, []) if bahan else await db.supplier_price_lists.find(
+            {"supplier_id": supplier_id, "product_id": prod["id"], "status": "active"}, {"_id": 0}).to_list(100)
+        daftar = await resolve_price(supplier_id, prod["id"], qty, qty_unit=satuan, muat={
+            "produk": prod, "entri": entri, "pemasok": bahan["pemasok"].get(supplier_id) if bahan else await db.suppliers.find_one(
+                {"id": supplier_id}, {"_id": 0, "lead_time_days": 1}) if entri else None})
         daftar = daftar if daftar.get("found") and float(daftar.get("price") or 0) > 0 else None
         if daftar and not (akhir and _saat(akhir["tanggal"]) >= _saat(daftar["entered_at"])):
             out["lead_time_days"] = out["lead_time_days"] or int(daftar.get("lead_time_days") or 0)
@@ -181,8 +214,7 @@ async def cari(*, supplier_id: str, product_id: str, qty: float = 0.0, unit: str
                     out["masalah"] = ""
                 except uomr.UomRuleError:
                     pass
-        elif daftar is None and await db.supplier_price_lists.find_one({"supplier_id": supplier_id, "product_id": prod["id"], "status": "active",
-                                                                       "currency": {"$nin": ["IDR", "", None]}}, {"_id": 1}):
+        elif any((e.get("currency") or "IDR") != "IDR" for e in entri):
             explain.append("Daftar harga pemasok ini bermata uang asing, belum bisa dipakai untuk PO rupiah.")
     # 4. catatan lama di Barang Pemasok
     if not out["source"] and barang and float(parse_decimal(barang.get("last_price") or 0, 2)) > 0 and (barang.get("currency") or "IDR") == "IDR":

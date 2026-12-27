@@ -508,24 +508,28 @@ async def segarkan_harga_terakhir(supplier_id: str, product_ids: Any) -> None:
     """PP-07 — `last_price`, `usage_count`, dan `last_used_at` Barang Pemasok = salinan dari PO yang sah, dibaca ulang tiap PO-nya lahir,
     disetujui, diubah, atau batal. Harganya dalam SATUAN PEMASOK (dulu harga per satuan permintaan ditulis apa adanya ke kolom ini).
     Barang yang belum pernah di-PO tidak disentuh: catatan lamanya masih dipakai (`harga_beli`)."""
-    from services.harga_beli import harga_terakhir, ke_satuan
-    from services.uom_rules_service import UomRuleError
     rows = await db[COLL].find({"supplier_id": supplier_id, "product_id": {"$in": [p for p in product_ids if p]}}, {"_id": 0}).to_list(None)
     for r in rows:
-        prod = await db.products.find_one({"id": r["product_id"]}, {"_id": 0})
-        pakai = await dipakai_po(r)
-        akhir = await harga_terakhir(prod, supplier_id, r.get("entity_id") or "") if prod else None
-        upd: Dict[str, Any] = {"usage_count": pakai}
-        if akhir:
-            satuan = r.get("supplier_uom") or prod.get("base_unit") or ""
-            upd.update({"last_used_at": akhir["tanggal"], "last_price_po_id": akhir["po_id"], "last_price_po": akhir["rujukan"], "last_price_at": akhir["tanggal"]})
-            try:
-                upd["last_price"] = await ke_satuan(prod, akhir["harga"], akhir["per"], satuan, barang_pemasok=r)
-            except UomRuleError:   # tidak bisa dihitung ke satuan pemasok: harga lamanya bukan harga PO ini, jadi dikosongkan
-                upd["last_price"] = 0.0
-        elif r.get("last_price_po_id"):   # PO yang mengisinya batal dan tidak ada PO lain: tidak ada harga terakhir lagi
-            upd.update({"last_price": 0.0, "last_price_po_id": "", "last_price_po": "", "last_price_at": ""})
-        await db[COLL].update_one({"id": r["id"]}, {"$set": upd})
+        await db[COLL].update_one({"id": r["id"]}, {"$set": await isi_dari_po(r)})
+
+
+async def isi_dari_po(r: Dict[str, Any]) -> Dict[str, Any]:
+    """Kolom Barang Pemasok yang disalin dari PO yang sah, dihitung tanpa menulis (dipakai juga `scripts/backfill_harga_terakhir_pemasok.py`)."""
+    from services.harga_beli import harga_terakhir, ke_satuan
+    from services.uom_rules_service import UomRuleError
+    prod = await db.products.find_one({"id": r["product_id"]}, {"_id": 0})
+    akhir = await harga_terakhir(prod, r["supplier_id"], r.get("entity_id") or "") if prod else None
+    upd: Dict[str, Any] = {"usage_count": await dipakai_po(r)}
+    if akhir:
+        satuan = r.get("supplier_uom") or prod.get("base_unit") or ""
+        upd.update({"last_used_at": akhir["tanggal"], "last_price_po_id": akhir["po_id"], "last_price_po": akhir["rujukan"], "last_price_at": akhir["tanggal"]})
+        try:
+            upd["last_price"] = await ke_satuan(prod, akhir["harga"], akhir["per"], satuan, barang_pemasok=r)
+        except UomRuleError:   # tidak bisa dihitung ke satuan pemasok: harga lamanya bukan harga PO ini, jadi dikosongkan
+            upd["last_price"] = 0.0
+    elif r.get("last_price_po_id"):   # PO yang mengisinya batal dan tidak ada PO lain: tidak ada harga terakhir lagi
+        upd.update({"last_price": 0.0, "last_price_po_id": "", "last_price_po": "", "last_price_at": ""})
+    return upd
 
 
 async def dipakai_po(item: Dict[str, Any]) -> int:
