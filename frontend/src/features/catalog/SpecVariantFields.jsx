@@ -19,9 +19,12 @@ export function newOptionCode(label, used) {
   return `${base}${Date.now() % 1000}`;
 }
 
+const JALAN_WARNA_BARU = "Buat dulu permintaan sample labdip untuk warna itu di Sample R&D; sesudah ACC, warnanya bisa dipilih di sini.";
+
 /**
  * SpecVariantFields — pemilih induk produk + kombinasi varian untuk spesifikasi R&D.
- * Props: `initial` · `onChange(selection)` · `onInherit(patch)` · `mode` ("create" bawaan | "edit").
+ * Props: `initial` · `onChange(selection)` · `onInherit(patch)` · `mode` ("create" bawaan | "edit") · `jalanWarnaBaru` (kalimat di kotak
+ *   warna labdip bila belum ada labdip yang ACC; bawaannya untuk form tanpa pilihan jenis sample).
  *
  * Fase 3 · P3 (permintaan P6, D-24c) — `mode="edit"`: form "Ubah spesifikasi" memuat pilihan TERSIMPAN
  *   `initial = { templateId, variantOptions, newAxisValues, specId, productId? }` (dari dokumen spesifikasi:
@@ -30,7 +33,7 @@ export function newOptionCode(label, used) {
  *   `onInherit` (lebar/grade) baru dipanggil bila pengguna MENGUBAH pilihan sumbu atau mengganti induk. Varian yang
  *   sudah ditautkan ke spesifikasi INI (`spec_id === specId`) tidak dianggap "sudah dipakai".
  */
-export const SpecVariantFields = ({ initial, onChange, onInherit, mode = "create" }) => {
+export const SpecVariantFields = ({ initial, onChange, onInherit, mode = "create", jalanWarnaBaru = JALAN_WARNA_BARU }) => {
   const editing = mode === "edit";
   // Varian "dipakai" — kecuali varian milik spesifikasi yang sedang diubah sendiri.
   const isTaken = (v) => taken(v) && !(editing && initial?.specId && v.spec_id === initial.specId);
@@ -149,6 +152,7 @@ export const SpecVariantFields = ({ initial, onChange, onInherit, mode = "create
     return { value: o.code, label: `${o.label}${o.isNew ? " · BARU (dari labdip)" : ""}${done ? ` · sudah ada (SKU ${hit.sku})` : ""}`, disabled: done };
   });
   const allTaken = Boolean(family && axes.length) && (family.variants || []).filter(isTaken).length >= axes.reduce((n, a) => n * Math.max(a.options.length, 1), 1);
+  const tawarkanLabdip = !showLabdip && axes.some(a => a.key === "color");   // kotaknya sudah terbuka = tombolnya tidak berefek lagi
   const takenTarget = family && (family.variants || []).find(v => axes.length && axes.every(a => v.variant_options?.[a.key] === choices[a.key]));
 
   return <section data-testid="spec-variant-link" aria-busy={loading} className="space-y-3 rounded-md border border-kn-divider bg-white p-3">
@@ -171,7 +175,7 @@ export const SpecVariantFields = ({ initial, onChange, onInherit, mode = "create
     </div>)}</div>}
     {showLabdip && (
       <div className="rounded border border-kn-divider bg-white p-2 text-fs-12" data-testid="spec-labdip-colors">
-        {labdipColors === null ? "Memuat warna labdip ACC…" : !labdipColors.length ? "Belum ada warna dari labdip yang ACC." : (
+        {labdipColors === null ? "Memuat warna labdip ACC…" : !labdipColors.length ? `Belum ada warna dari labdip yang ACC. ${jalanWarnaBaru}` : (
           <div className="grid gap-1">
             {labdipColors.map(c => (
               <button key={c.color_id} type="button" data-testid={`spec-labdip-color-${c.color_id}`} onClick={() => pickLabdipColor(c)}
@@ -194,12 +198,12 @@ export const SpecVariantFields = ({ initial, onChange, onInherit, mode = "create
               Uji ulang SKU {takenTarget.sku}
             </button>
           )}
-          {(axes.some(a => a.key === "color")) && (
+          {tawarkanLabdip && (
             <button type="button" className="secondary-button !h-7 !text-fs-12" data-testid="spec-exit-new-color" onClick={() => setShowLabdip(true)}>
               Warna baru dari labdip
             </button>
           )}
-          <span className="self-center text-fs-12">atau tambah nilai sumbu di Produk &amp; Harga → Master Katalog (Ubah induk).</span>
+          <span className="self-center text-fs-12">{tawarkanLabdip || (takenTarget && isTaken(takenTarget)) ? "atau tambah" : "Tambah"} nilai sumbu di Produk &amp; Harga, Produk &amp; Varian (Ubah induk).</span>
         </div>
       </div>
     )}

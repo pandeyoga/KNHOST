@@ -67,10 +67,14 @@ export default function SampleSpecFields({ sp, setSp, catalog, setCatalog, f, se
   );
   const angka = (label, k, tid, contoh) => <Isian label={label}><Angka penuh min="0" step="any" testId={`${testPrefix}-${tid}`} value={sp[k]} onChange={(v) => setSpec(k, v)} placeholder={contoh} /></Isian>;
 
+  // T-31 — induk yang sudah dipilih menuntut semua atributnya terisi, termasuk warna, jadi dikosongkan dulu bila warnanya memang baru.
+  const jalanWarnaBaru = setColorTargets ? `${isLabdip ? "Isi" : "Centang Labdip di atas, lalu isi"} warna barunya di bagian "Warna yang dituju" di bawah, `
+    + "dan kosongkan dulu induk produknya (dipilih lagi sebelum sample disetujui)." : undefined;
+
   return (
     <div className={`grid gap-5 ${locked ? "pointer-events-none opacity-60" : ""}`} data-testid={`${testPrefix}-fields`}>
       <Bagian judul="Induk barang dan varian">
-        <SpecVariantFields onChange={setCatalog} onInherit={(patch) => setSp((p) => ({ ...p, ...patch }))} {...(catalogExtras || {})} />
+        <SpecVariantFields onChange={setCatalog} onInherit={(patch) => setSp((p) => ({ ...p, ...patch }))} jalanWarnaBaru={jalanWarnaBaru} {...(catalogExtras || {})} />
         {catalog.invalid && <p className="mt-1 text-fs-12 text-kn-danger-text" data-testid={`${testPrefix}-combination-error`}>{catalog.invalid}</p>}
         <p className="mt-1 text-fs-12 text-kn-text-2">Boleh dipilih nanti, asal sebelum sample disetujui. Barang barunya menjadi varian dari induk ini.</p>
       </Bagian>
