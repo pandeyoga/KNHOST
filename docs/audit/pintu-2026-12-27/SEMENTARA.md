@@ -27,6 +27,12 @@
     Sebelum membayar, cocokkan nilai tagihan dengan PO **terbaru**.
     Rekening bank pemasok yang baru diganti dikonfirmasi orang kedua ke pemasok lewat nomor yang sudah dikenal.
 
+## Makloon dan grade
+- Hasil makloon datang bertahap: **centang "Terima sebagian" di setiap truk kecuali yang terakhir**. Kalau lupa, sisanya tidak bisa dicatat dari mana pun.
+- Roll **grade B** (dari makloon, atau dari pemasok untuk artikel berkode lama) bisa tercatat atau terkirim sebagai grade A. Pisahkan di rak dan cek label sebelum dikirim.
+- Mitra makloon berhenti di tengah: jangan memindahkan sisa bahannya sendiri di aplikasi. Hubungi Admin dulu.
+- Retur ke pemasok: jangan memotong nota debitnya di Kontrabon sebelum **pemasok setuju**, dan selesaikan sebelum bulannya ditutup.
+
 ## Penjualan
     Harga jual diganti lewat **Harga per PT**, bukan di kartu barang: harga PT selalu menang. Sesudah mengganti, cek harganya di POS.
     Jangan memakai **Koreksi Harga** untuk pesanan yang sudah terkirim atau berfaktur: totalnya berubah tanpa nota dan tanpa kabar ke sales.
