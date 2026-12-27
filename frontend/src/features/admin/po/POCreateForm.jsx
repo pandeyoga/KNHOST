@@ -3,7 +3,7 @@ import Button from "../../../components/Button";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import { Bagian, DaftarNilai, Isian, Samping } from "../../purchasing/daftarBagian";
 import { useEffect, useState } from "react";
-import { formatCurrency, formatDecimal, formatQty, todayWib } from "../../../utils/formatters";
+import { formatCurrency, formatDecimal, formatQty, isMasked, NOMINAL_MASK_RP, todayWib } from "../../../utils/formatters";
 import axios, { API } from "../../../services/apiClient";
 import { computeOrderPreview } from "../../../utils/pricing";
 import KNSelect from "../../../components/KNSelect";
@@ -14,7 +14,7 @@ import UomConvertHint from "../../../components/UomConvertHint";
 import useUomConversions from "../../../hooks/useUomConversions";
 import useDomainEnums from "../../../hooks/useDomainEnums";
 import { parseDecimal } from "../../../utils/decimalInput";
-import { cariHarga, kalimatHarga } from "./hargaBeli";
+import { adaHarga, cariHarga, kalimatHarga } from "./hargaBeli";
 import POBudgetPanel from "./POBudgetPanel";
 import ProductColorChip from "../../../components/ProductColorChip";
 import ProductSelect from "../../../components/ProductSelect";
@@ -155,13 +155,15 @@ export default function POCreateForm({
   const ubahBaris = (k, isi) => setFormData({ ...formData, items: formData.items.map((it, i) => (i === k ? { ...it, ...isi } : it)) });
   const lewat = formData.expected_delivery_date && formData.expected_delivery_date < todayWib();
   const satuan = newItem.unit || selBaseUnit;
+  const tersamar = formData.items.some((i) => isMasked(i.price));   // harga tidak tampil untuk akun ini: totalnya juga
+  const uang = (n) => (tersamar ? NOMINAL_MASK_RP : formatCurrency(n));
   const ringkas = [
-    ["Subtotal", formatCurrency(pricing.gross), "summary-subtotal"],
-    pricing.itemDisc > 0 && ["Diskon barang", `− ${formatCurrency(pricing.itemDisc)}`, "summary-item-discount"],
-    pricing.oda > 0 && ["Diskon pesanan", `− ${formatCurrency(pricing.oda)}`, "summary-order-discount"],
-    ["DPP", formatCurrency(pricing.dpp), "summary-dpp"],
-    [`PPN${pricing.rate > 0 ? ` ${formatDecimal(pricing.rate)}%` : ""}`, pricing.noTax ? "—" : formatCurrency(pricing.ppn), "summary-ppn"],
-    ["Total", formatCurrency(pricing.grand), "summary-grand-total"],
+    ["Subtotal", uang(pricing.gross), "summary-subtotal"],
+    pricing.itemDisc > 0 && ["Diskon barang", `− ${uang(pricing.itemDisc)}`, "summary-item-discount"],
+    pricing.oda > 0 && ["Diskon pesanan", `− ${uang(pricing.oda)}`, "summary-order-discount"],
+    ["DPP", uang(pricing.dpp), "summary-dpp"],
+    [`PPN${pricing.rate > 0 ? ` ${formatDecimal(pricing.rate)}%` : ""}`, pricing.noTax ? "—" : uang(pricing.ppn), "summary-ppn"],
+    ["Total", uang(pricing.grand), "summary-grand-total"],
   ].filter(Boolean);
   return (
     <div data-testid="create-po-form" className="grid gap-5">
@@ -234,7 +236,7 @@ export default function POCreateForm({
           Minta diperiksa dulu di gedung inspeksi sesudah datang
         </label>
         <UomConvertHint testId="po-uom-hint" productId={newItem.product_id} baseUnit={selBaseUnit} qty={newItem.quantity} unit={satuan} suffix={num(newItem.price) > 0 ? ` · harga per ${satuan}` : ""} />
-        {asal && kalimatHarga(asal) && <p data-testid="po-price-hint" data-sumber={asal.source} className={`mt-1 text-fs-12 ${asal.price > 0 ? "text-kn-text-2" : "text-kn-warning-text"}`}>{kalimatHarga(asal)}</p>}
+        {asal && kalimatHarga(asal) && <p data-testid="po-price-hint" data-sumber={asal.source} className={`mt-1 text-fs-12 ${adaHarga(asal.price) ? "text-kn-text-2" : "text-kn-warning-text"}`}>{kalimatHarga(asal)}</p>}
         {asal?.below_moq && <p data-testid="po-moq-warning" className="mt-1 text-fs-12 text-kn-warning-text">Jumlahnya di bawah pesanan paling sedikit, {formatQty(asal.moq)} {asal.moq_unit}.</p>}
         {asal?.price > 0 && num(newItem.price) > asal.price && (
           <p data-testid="po-price-warning" className="mt-1 text-fs-12 text-kn-warning-text">Harga di atas yang tercatat ({formatCurrency(asal.price)}). PO mungkin perlu disetujui dulu.</p>
@@ -251,12 +253,13 @@ export default function POCreateForm({
                 {r.qty_rolls != null && <Samping testId={`po-item-qty-${r.i}`}>{formatQty(r.qty_rolls)} roll</Samping>}</> },
               { key: "price", header: "Harga per satuan", align: "right", mobileWrap: true, lebar: 170, render: (r) => <>
                 <DecimalInput data-testid={`po-item-price-${r.i}`} aria-label={`Harga ${r.p?.name || r.p?.sku || ""}`} min={0} placeholder="Belum ada" value={r.price} onChange={(v) => ubahBaris(r.i, { price: v, diketik: true })} />
-                {!r.diketik && r.asal && <Samping testId={`po-item-price-source-${r.i}`} perlu={!(r.asal.price > 0)}>{r.asal.price > 0 ? r.asal.source_label : r.asal.note}</Samping>}</> },
+                {!r.diketik && r.asal && <Samping testId={`po-item-price-source-${r.i}`} perlu={!adaHarga(r.asal.price)}>{adaHarga(r.asal.price) ? r.asal.source_label : r.asal.note}</Samping>}</> },
               { key: "disc", header: "Diskon", align: "right", render: (r) => <span data-testid={`po-item-disc-${r.i}`}>{clampPct(r.discount_percent) > 0 ? `${clampPct(r.discount_percent)}%` : "—"}</span> },
               { key: "grade", header: "Grade", render: (r) => (r.pr?.length
                 ? <KNSelect data-testid={`po-item-grade-${r.i}`} className="field" value={r.expected_grade || ""} placeholder="Pilih" options={gradeOptions} onValueChange={(v) => ubahBaris(r.i, { expected_grade: v })} />
                 : <span data-testid={`po-item-grade-${r.i}`}>{r.expected_grade || "—"}</span>) },
               { key: "total", header: "Subtotal", align: "right", render: (r) => {
+                if (isMasked(r.price)) return <b data-testid={`po-item-linetotal-${r.i}`}>{r.price}</b>;
                 const sub = round2(num(r.price) * num(r.quantity));   // KN-D19
                 return <b data-testid={`po-item-linetotal-${r.i}`}>{formatCurrency(round2(sub - (pricing.allowItem ? sub * clampPct(r.discount_percent) / 100 : 0)))}</b>; } },
             ]} actions={(r) => <Button kecil testId={`remove-item-${r.i}`} onClick={() => onRemoveItem(r.i)}>Hapus</Button>} />

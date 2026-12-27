@@ -1,5 +1,6 @@
 /** PP-07 — isi awal form Buat PO dan bentuk kirimannya. Form yang sama dipakai PO yang diketik, dari permintaan (satu atau beberapa), dan draf Tanya KN. */
 import { parseDecimal } from "../../../utils/decimalInput";
+import { isMasked } from "../../../utils/formatters";
 
 export const formKosong = () => ({
   supplier_id: "", supplier_name: "", supplier_contact: "", warehouse_id: "", ship_to_site_id: "", items: [], expected_delivery_date: "", notes: "",
@@ -33,7 +34,8 @@ export function dariPermintaan(prs, pilih = {}) {
 
 const KOLOM = ["product_id", "quantity", "unit", "price", "discount_percent", "expected_grade", "qty_rolls", "unit_factor", "unit_factor_to", "inspection_requested"];
 const baris = (it) => ({ ...Object.fromEntries(KOLOM.filter((k) => it[k] !== undefined).map((k) => [k, it[k]])),
-  quantity: parseDecimal(it.quantity) || 0, price: parseDecimal(it.price) || 0, discount_percent: Number(it.discount_percent) || 0,
+  quantity: parseDecimal(it.quantity) || 0, discount_percent: Number(it.discount_percent) || 0,
+  price: isMasked(it.price) ? 0 : parseDecimal(it.price) || 0,   // yang tidak tampil untuk akun ini diisi server
   ...(it.unit_factor ? {} : { unit_factor: null }) });
 
 /** Isi form → isi permintaan ke server; `pr_refs` ada bila PO-nya memenuhi permintaan. */

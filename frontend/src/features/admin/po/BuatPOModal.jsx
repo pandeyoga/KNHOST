@@ -3,7 +3,7 @@
  * Tanya KN. Isinya sudah terisi dari asalnya; orangnya memeriksa lalu menyimpan.
  *
  * `prs` = permintaan yang dipenuhi (`pilih` = nomor baris per permintaan) · `awal` = isi lain · `kirim(isi)` = pengganti simpan (kartu Tanya KN menyetujui
- * kartunya sendiri) · `onSaved(po, hasil)`.
+ * kartunya sendiri) · `galatAwal` = penolakan yang membuka form ini lagi · `onSaved(po, hasil)`.
  */
 import { useEffect, useMemo, useState } from "react";
 import axios, { API } from "../../../services/apiClient";
@@ -14,13 +14,13 @@ import FormModal from "../../../components/FormModal";
 import { AlasanPO, useAlasanPO } from "../../purchasing/AlasanLebih";
 import { AlasanPemasok } from "../../purchasing/PemasokPesananKhusus";
 import POCreateForm from "./POCreateForm";
-import { cariHarga } from "./hargaBeli";
+import { adaHarga, cariHarga } from "./hargaBeli";
 import { dariPermintaan, formKosong, kirimanPO } from "./isiPO";
 
 const BARIS_KOSONG = { product_id: "", quantity: 0, unit: "", price: "", discount_percent: 0, expected_grade: "", qty_rolls: "", unit_factor: "" };
 
 export default function BuatPOModal({ user, selectedEntity = "", prs = null, pilih = null, awal = null, stage = "", kirim = null, judul = "", tombol = "Simpan PO", buyerSlot = null,
-  pemasokTetap = false, pemasokAwal = null, onClose, onSaved }) {
+  pemasokTetap = false, pemasokAwal = null, galatAwal = null, onClose, onSaved }) {
   const pt = prs?.[0]?.entity_id || selectedEntity;
   const [formData, setFormData] = useState(() => (prs ? { ...dariPermintaan(prs, pilih || {}), ...(pemasokAwal ? { supplier_id: pemasokAwal.id, supplier_name: pemasokAwal.name } : {}) } : { ...formKosong(), created_by: user?.name || "", ...(awal || {}) }));
   const [asalPr, setAsalPr] = useState(prs || []);
@@ -38,6 +38,9 @@ export default function BuatPOModal({ user, selectedEntity = "", prs = null, pil
     axios.get(`${API}/suppliers`).then((r) => setSuppliers(Array.isArray(r.data) ? r.data : [])).catch(() => setSuppliers([]));
     axios.get(`${API}/payment-terms`).then((r) => setTerms(Array.isArray(r.data) ? r.data.filter((t) => t.active !== false) : [])).catch(() => setTerms([]));
   }, []);
+
+  // Dibuka lagi karena server meminta alasan: isian alasannya langsung tampil.
+  useEffect(() => { if (galatAwal) setError(alasan.galat(galatAwal, "PO belum tersimpan.")); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // Harga baris yang belum diketik orang dicari dari pemasoknya: saat form dibuka, pemasoknya diganti, atau satuannya diganti.
   const kunciHarga = JSON.stringify([formData.supplier_id, (formData.items || []).filter((i) => !i.diketik).map((i) => [i.product_id, i.unit])]);
@@ -70,7 +73,7 @@ export default function BuatPOModal({ user, selectedEntity = "", prs = null, pil
     if (!newItem.product_id || !(parseDecimal(newItem.quantity) > 0)) { setError("Pilih barangnya dan isi jumlahnya."); return; }
     if (formData.items.some((i) => i.product_id === newItem.product_id)) { setError("Barang itu sudah ada di daftar. Ubah jumlahnya di barisnya."); return; }
     if (!newItem.expected_grade) { setError("Pilih grade yang dipesan."); return; }   // Fase A · D-19 — server juga menolak
-    if (!(parseDecimal(newItem.price) > 0)) { setError(newItem.asal?.note || "Harga dari pemasok ini belum ada. Isi harganya dulu."); return; }
+    if (!adaHarga(newItem.price)) { setError(newItem.asal?.note || "Harga dari pemasok ini belum ada. Isi harganya dulu."); return; }
     setError("");
     const p = products.find((x) => x.id === newItem.product_id);
     setFormData({ ...formData, ...(formData.price_includes_ppn === null && typeof newItem.asal?.price_includes_ppn === "boolean" ? { price_includes_ppn: newItem.asal.price_includes_ppn } : {}),
@@ -97,7 +100,7 @@ export default function BuatPOModal({ user, selectedEntity = "", prs = null, pil
     if (!formData.supplier_id && !formData.supplier_name) { setError("Pilih pemasoknya dulu."); return; }
     if (!formData.ship_to_site_id) { setError("Pilih lokasi kirimnya dulu."); return; }   // P9 — gudang penerimaan diturunkan server
     if (!formData.items.length) { setError("Tambahkan paling sedikit satu barang."); return; }
-    const kurang = formData.items.find((i) => !(parseDecimal(i.price) > 0));
+    const kurang = formData.items.find((i) => !adaHarga(i.price));
     if (kurang) { setError(kurang.asal?.note || `Isi dulu harga ${kurang.name || kurang.sku}.`); return; }
     const isi = { ...kirimanPO(formData), ...alasan.kirim, ...(asalPr.length ? { supplier_reason: alasanPemasok.trim() || alasan.kirim.supplier_reason } : {}) };
     setError(""); setMenyimpan(true);

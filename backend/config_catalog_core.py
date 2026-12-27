@@ -688,7 +688,7 @@ E("purchasing.price_deviation_approval_percent", group="pembelian", section="mem
        "dibaca sistem sebagai 10%.",
   impact="Menentukan PO mana yang tertahan menunggu persetujuan karena harga naik, dan sejauh mana nilai order makloon boleh melewati PR yang sudah disetujui.",
   example="Harga acuan Rp 100.000 · PO Rp 115.000 (+15%) · ambang 10% → wajib persetujuan",
-  consumers=("routers/purchase_orders.py", "services/pr_sourcing_service.py"), risk="high")
+  consumers=("services/po_persetujuan.py:batas_penyimpangan",), risk="high")
 
 # AS-01 (catatan demo 2026-09) — persetujuan NILAI manajer setelah Admin Sales DITIADAKAN.
 E("sales.require_so_validation", group="penjualan", section="alur-pesanan", type="bool",
@@ -760,7 +760,7 @@ E("purchasing.require_supplier_master", group="pembelian", section="memesan", ty
   help="Bila aktif, PO tidak boleh diisi nama pemasok bebas; harus memilih dari daftar pemasok.",
   impact="Pembuatan PO tanpa pemasok terdaftar ditolak, supaya data pemasok rapi dan tagihannya bisa dicocokkan.",
   example="Aktif → PO tanpa pemasok terdaftar ditolak",
-  consumers=("routers/purchase_orders.py:_create_po_core",), risk="medium")
+  consumers=("services/po_susun.py:pemasok_sah",), risk="medium")
 
 E("purchasing.qc_on_receipt", group="penerimaan", section="menerima", type="bool", default=True,
   scopes=("global", "entity"),

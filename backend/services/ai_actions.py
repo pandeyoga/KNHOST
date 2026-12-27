@@ -245,7 +245,10 @@ _BARIS = ("quantity", "unit", "price", "discount_percent", "expected_grade", "qt
 
 
 def _apply_edits(pos: List[Dict[str, Any]], edits: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Isi form yang diperiksa orangnya (barang tetap barang di kartunya; pemasoknya juga). Barang berjumlah nol tidak dipesan."""
+    """Isi kartu sesudah disentuh orangnya. Barisnya menyebut barangnya = isi form Buat PO yang lengkap: barang yang dikeluarkan tidak
+    dipesan, yang ditambahkan ikut dipesan. Tanpa itu = hanya jumlah yang diganti di kartunya. Pemasoknya tetap; jumlah nol tidak dipesan."""
+    for ke, po in enumerate(pos):
+        po["ke"] = ke   # urutannya di kartu, juga sesudah PO yang dikosongkan dikeluarkan
     for pi, po in enumerate((edits or {}).get("pos") or []):
         if pi >= len(pos):
             break
@@ -253,11 +256,15 @@ def _apply_edits(pos: List[Dict[str, Any]], edits: Optional[Dict[str, Any]]) -> 
             if po.get(k) is not None:
                 pos[pi][k] = po[k]
         baris = {x["product_id"]: x for x in pos[pi]["items"]}
-        for ii, it in enumerate(po.get("items") or []):
-            tuju = baris.get(it.get("product_id")) if it.get("product_id") else pos[pi]["items"][ii] if ii < len(pos[pi]["items"]) else None
-            for k in _BARIS if tuju is not None else ():
+        if form := [it for it in po.get("items") or [] if it.get("product_id")]:
+            pos[pi]["items"] = [baris.get(it["product_id"]) or {"product_id": it["product_id"], "product_name": "", "quantity": 0.0} for it in form]
+        for tuju, it in zip(pos[pi]["items"], form or po.get("items") or []):
+            harga_kartu = tuju.get("price")
+            for k in _BARIS:
                 if it.get(k) is not None:
                     tuju[k] = max(0.0, float(it[k])) if k == "quantity" else it[k]
+            if not float(tuju.get("price") or 0) > 0:   # harga yang tidak tampil untuk pembukanya dikirim nol: harga kartunya yang berlaku
+                tuju["price"] = harga_kartu or 0.0
     for po in pos:
         po["items"] = [i for i in po["items"] if i["quantity"] > 0]
     return [po for po in pos if po["items"]]
@@ -275,7 +282,11 @@ async def _po_siap(doc, user, edits) -> List[Dict[str, Any]]:
         raise HTTPException(status_code=400, detail="Semua qty nol — tidak ada PO yang dibuat")
     # PP-07 — yang belum lengkap ditolak di sini, selagi kartunya masih bisa dilengkapi (kartu yang gagal tidak bisa diulang).
     from services.pr_sourcing_service import permintaan_disetujui
+    nama = {p["id"]: p.get("name") or p.get("sku") or "" async for p in db.products.find(
+        {"id": {"$in": [i["product_id"] for po in pos for i in po["items"] if not i.get("product_name")]}}, {"_id": 0, "id": 1, "name": 1, "sku": 1})}
     for po in pos:
+        for i in po["items"]:
+            i["product_name"] = i.get("product_name") or nama.get(i["product_id"]) or i["product_id"]
         if not (po.get("ship_to_site_id") or po.get("warehouse_id")):
             raise HTTPException(status_code=400, detail=f"Pilih dulu lokasi kirim PO {po['supplier_name']}.")
         for i in po["items"]:
@@ -286,7 +297,7 @@ async def _po_siap(doc, user, edits) -> List[Dict[str, Any]]:
         if not po.get("pr_refs") and not str(po.get("separate_reason") or "").strip():
             terbuka = await permintaan_disetujui([i["product_id"] for i in po["items"]], doc["entity_id"])
             if terbuka:
-                raise HTTPException(status_code=409, detail={"code": "PERMINTAAN_TERBUKA", "permintaan": terbuka, "message": (
+                raise HTTPException(status_code=409, detail={"code": "PERMINTAAN_TERBUKA", "po_ke": po["ke"], "permintaan": terbuka, "message": (
                     "Barang ini sudah diminta dan belum dibeli: " + "; ".join(f"{t['number']} {t['sku']} {t['sisa']:g} {t['unit']}" for t in terbuka[:5])
                     + ". Buka form PO-nya, lalu pilih memenuhi permintaan itu atau tulis alasan mengapa PO ini terpisah.")})
     return pos
@@ -297,7 +308,8 @@ async def _exec_po(doc, user, pos, simpan: Simpan, token: str = "") -> None:
     kunci idempotensi `<id kartu>:<urutan>`; pemanggilan `_create_po_core` langsung dicabut. PT = header PT kartu (tidak
     dikirim di isi permintaan, N1). Hasil sebagian AG-T1 tetap: tiap nomor PO disimpan sebelum PO berikutnya."""
     from schemas_purchasing import POItemCreate
-    from services.ai_self_api import SelfApi
+    from services.ai_self_api import SelfApi, SelfApiError
+    ulang = f":{doc['percobaan']}" if doc.get("percobaan") else ""   # isinya berubah sesudah alasannya dilengkapi: kunci baru
     api = SelfApi(None, token=token, entity_header=doc["entity_id"], read_only=False, card_id=doc["id"])
     try:
         for urutan, g in enumerate(pos):
@@ -306,7 +318,11 @@ async def _exec_po(doc, user, pos, simpan: Simpan, token: str = "") -> None:
                     "items": [POItemCreate(product_id=i["product_id"], **{k: i[k] for k in _BARIS if i.get(k) is not None}).model_dump() for i in g["items"]]}
             # Memenuhi permintaan → pintu permintaan ke PO; selain itu pintu form Buat PO. Isiannya sama.
             alamat = "/api/purchase-requisitions/realize-many" if g.get("pr_refs") else "/api/purchase-orders"
-            po = await api.call("POST", alamat, json=body if g.get("pr_refs") else {**body, "created_by": user.get("name", "")}, idempotency_key=f"{doc['id']}:{urutan}")
+            try:
+                po = await api.call("POST", alamat, json=body if g.get("pr_refs") else {**body, "created_by": user.get("name", "")}, idempotency_key=f"{doc['id']}:{urutan}{ulang}")
+            except SelfApiError as exc:
+                exc.isi = {**exc.isi, "po_ke": g["ke"]} if exc.isi else {}
+                raise
             po = po.get("po") or po
             await simpan(po.get("po_number") or po.get("id"))   # langsung tersimpan sebelum PO berikutnya
     finally:
@@ -390,6 +406,11 @@ async def confirm(pid: str, user: Dict[str, Any], edits: Optional[Dict[str, Any]
         else:
             await _exec_reminders(doc, user, simpan)
     except Exception as exc:  # noqa: BLE001 — galat pelaksana dicatat di kartu (status `failed`), bukan dilempar
+        if not done and getattr(exc, "status", 0) == 409 and getattr(exc, "isi", None):
+            # PP-07 — pintunya meminta alasan (kode) dan belum ada yang tercatat: kartunya tetap menunggu supaya alasannya bisa diisi.
+            await db.ai_action_proposals.update_one({"id": pid, "status": "running"}, {
+                "$set": {"status": "pending", "updated_at": now_iso()}, "$unset": {"started_at": "", "result": ""}, "$inc": {"percobaan": 1}})
+            raise HTTPException(status_code=409, detail=exc.isi) from exc
         error = _galat(exc)[:500]
     # 7. selesai: confirmed, atau failed dengan galat asli + yang sudah jadi
     selesai = now_iso()

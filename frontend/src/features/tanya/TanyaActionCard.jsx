@@ -14,6 +14,8 @@ import { confirmAction, dismissAction, fetchAction, secondAction } from "./tanya
 import StatusBadge from "../../components/StatusBadge";
 import DecimalInput from "../../components/DecimalInput";
 import BuatPOModal from "../admin/po/BuatPOModal";   // PP-07 — form PO yang sama dengan layar pembelian
+import { adaHarga } from "../admin/po/hargaBeli";
+import { apiErrorText } from "../../utils/apiError";
 
 // AG-T1 — status kartu = ikon + teks + warna (KN_37 §1 butir 3). `failed` dan `expired` tidak bisa diulang.
 // Label lewat `docStatusLabel` (peta lokal kartu didahulukan) → kode status tak dikenal tidak pernah tampil mentah.
@@ -54,7 +56,7 @@ export function StatusPill({ status, labels = STATUS_LABEL, testId = "tanya-acti
 function PoLines({ pos, qty, setQty, editable, periksa, onPeriksa }) {
   return pos.map((asal, pi) => {
     const cek = periksa[pi];
-    const po = cek ? { ...asal, ...cek, items: asal.items.map((it) => ({ ...it, ...(cek.items || []).find((x) => x.product_id === it.product_id) })).filter((it) => !cek.items || cek.items.some((x) => x.product_id === it.product_id)) } : asal;
+    const po = cek ? { ...asal, ...cek, items: cek.items.map((x) => ({ product_name: "Barang tambahan", ...asal.items.find((it) => it.product_id === x.product_id), ...x })) } : asal;
     return (
     <div key={pi} className="tanya-action-po" data-testid={`tanya-action-po-${pi}`}>
       <div className="tanya-action-po-head">{po.supplier_name} · {cek ? "sudah diperiksa di form PO" : `dikirim ke ${asal.ship_to_site_name || asal.warehouse_name || "belum dipilih"}`}
@@ -67,7 +69,7 @@ function PoLines({ pos, qty, setQty, editable, periksa, onPeriksa }) {
               aria-label={`Jumlah ${it.product_name}`}
               onChange={(v) => setQty((q) => ({ ...q, [`${pi}-${ii}`]: v }))} data-testid={`tanya-action-qty-${pi}-${ii}`} />
           ) : <b>{formatQty(it.quantity)}</b>}
-          <span className="tanya-action-unit">{it.unit} × {Number(it.price) > 0 ? formatCurrency(it.price) : "harga belum ada"}</span>
+          <span className="tanya-action-unit">{it.unit} × {adaHarga(it.price) ? formatCurrency(it.price) : "harga belum ada"}</span>
         </div>
       ))}
       {editable && !cek && (asal.open_requests || []).length > 0 && (
@@ -313,7 +315,9 @@ function ActionCardV2({ doc, setDoc, proposalId, onChanged }) {
       else if (d.status === "awaiting_second") toast({ title: "Kartu menunggu persetujuan orang kedua" });   // AG-T5
       else toast({ title: okMsg });
     } catch (e) {
-      toast({ title: "Gagal", description: e?.response?.data?.detail || "", variant: "destructive" });
+      const d = e?.response?.data?.detail;
+      if (d?.code && d.po_ke !== undefined) { setGalatForm(e); setForm(d.po_ke); return; }   // PO-nya butuh alasan: formnya dibuka lagi
+      toast({ title: "Gagal", description: apiErrorText(e, ""), variant: "destructive" });
       if (e?.response?.status === 409) fetchAction(proposalId).then(done).catch(() => {});   // status terkini
     } finally { setBusy(false); }
   };
@@ -394,6 +398,7 @@ export function TanyaActionCard({ proposalId, initial = null, onChanged }) {
   const [qty, setQty] = useState({});
   const [periksa, setPeriksa] = useState({});   // PP-07 — isi form Buat PO yang sudah diperiksa, per PO di kartu ini
   const [form, setForm] = useState(null);
+  const [galatForm, setGalatForm] = useState(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { fetchAction(proposalId).then(setDoc).catch(() => setDoc({ missing: true })); }, [proposalId]);
   if (!doc) return <div className="tanya-stream-block"><Loader2 className="h-4 w-4 animate-spin inline" /> Memuat kartu…</div>;
@@ -407,7 +412,7 @@ export function TanyaActionCard({ proposalId, initial = null, onChanged }) {
   const pos = doc.payload?.pos || [];
   // Draf yang belum lengkap, atau barangnya sudah diminta, diperiksa dulu di form Buat PO.
   const belum = doc.type === "draft_po" && pos.some((po, pi) => !periksa[pi] && ("open_requests" in po)
-    && (!(po.ship_to_site_id || po.warehouse_id) || po.items.some((it) => !(Number(it.price) > 0) || !it.expected_grade) || (po.open_requests || []).length > 0));
+    && (!(po.ship_to_site_id || po.warehouse_id) || po.items.some((it) => !adaHarga(it.price) || !it.expected_grade) || (po.open_requests || []).length > 0));
   const edits = (cek = periksa) => ({ pos: (doc.payload.pos || []).map((po, pi) => cek[pi] || ({ items: po.items.map((it, ii) => ({ quantity: Number(qty[`${pi}-${ii}`] ?? it.quantity) })) })) });
   const act = async (fn, okMsg) => {
     setBusy(true);
@@ -417,7 +422,9 @@ export function TanyaActionCard({ proposalId, initial = null, onChanged }) {
       if (d.status === "failed") toast({ title: "Tindakan gagal", description: d.message || d.error || "", variant: "destructive" });
       else toast({ title: okMsg });
     } catch (e) {
-      toast({ title: "Gagal", description: e?.response?.data?.detail || "", variant: "destructive" });
+      const d = e?.response?.data?.detail;
+      if (d?.code && d.po_ke !== undefined) { setGalatForm(e); setForm(d.po_ke); return; }   // PO-nya butuh alasan: formnya dibuka lagi
+      toast({ title: "Gagal", description: apiErrorText(e, ""), variant: "destructive" });
       if (e?.response?.status === 409) fetchAction(proposalId).then(setDoc).catch(() => {});   // tampilkan status terkini
     } finally { setBusy(false); }
   };
@@ -431,7 +438,7 @@ export function TanyaActionCard({ proposalId, initial = null, onChanged }) {
         PT: {ptName}{pending && doc.expires_at ? ` · berlaku sampai ${formatDateTime(doc.expires_at)}` : ""}
       </p>
       {doc.reason && <p className="tanya-note" data-testid="tanya-action-reason">{doc.reason}</p>}
-      {doc.type === "draft_po" ? <PoLines pos={doc.payload.pos} qty={qty} setQty={setQty} editable={pending && !wrongPt} periksa={periksa} onPeriksa={setForm} /> : <Reminders items={doc.payload.reminders} />}
+      {doc.type === "draft_po" ? <PoLines pos={doc.payload.pos} qty={qty} setQty={setQty} editable={pending && !wrongPt} periksa={periksa} onPeriksa={(i) => { setGalatForm(null); setForm(i); }} /> : <Reminders items={doc.payload.reminders} />}
       {pending ? (
         <div className="tanya-answer-actions tanya-action-buttons">
           <Button jenis="utama" kecil sibuk={busy} disabled={wrongPt || belum} title={belum ? "Periksa dulu di form PO" : undefined} testId="tanya-action-confirm" onClick={() => act(() => confirmAction(proposalId, doc.type === "draft_po" ? edits() : null), "Tindakan dijalankan")}>{doc.type === "draft_po" ? "Setujui & buat PO" : "Setujui & kirim ke sales"}</Button>
@@ -440,12 +447,15 @@ export function TanyaActionCard({ proposalId, initial = null, onChanged }) {
         </div>
       ) : <Outcome doc={doc} />}
       {form !== null && pos[form] && (
-        <BuatPOModal selectedEntity={doc.entity_id} pemasokTetap judul={`Periksa draf PO ${pos[form].supplier_name}`} tombol={pos.length > 1 ? "Pakai isi ini" : "Setujui & buat PO"}
+        <BuatPOModal key={form} galatAwal={galatForm} selectedEntity={doc.entity_id} pemasokTetap judul={`Periksa draf PO ${pos[form].supplier_name}`} tombol={pos.length > 1 ? "Pakai isi ini" : "Setujui & buat PO"}
           awal={awalDariKartu(pos[form], periksa[form], qty, form)} onClose={() => setForm(null)}
           kirim={async (isi) => {
             const cek = { ...periksa, [form]: isi };
-            setPeriksa(cek); setForm(null);
-            if (pos.length === 1) await act(() => confirmAction(proposalId, edits(cek)), "Tindakan dijalankan");
+            setPeriksa(cek);
+            if (pos.length > 1) { setForm(null); return; }
+            const d = await confirmAction(proposalId, edits(cek));   // penolakannya (mis. butuh alasan) tampil di formnya
+            setForm(null); setDoc(d);
+            toast(d.status === "failed" ? { title: "Tindakan gagal", description: d.message || d.error || "", variant: "destructive" } : { title: "Tindakan dijalankan" });
           }} />
       )}
     </section>

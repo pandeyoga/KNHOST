@@ -256,3 +256,58 @@ async def test_harga_menang_menjadi_daftar_harga_berlaku(klien, kepala_admin, db
         assert r.status_code == 200, r.text
     aktif = [x async for x in db.supplier_price_lists.find({"supplier_id": d["sup"], "product_id": pid, "status": "active"})]
     assert [(x["price"], x["unit"], (x.get("valid_until") or "")[:10]) for x in aktif] == [(48_000, "yard", "2027-12-31")], aktif
+
+
+# ═══ kartu Tanya KN (PG-205, 235, 241) ═══════════════════════════════════════════════════════════════════════════════
+async def _kartu(klien, h, d, *baris):
+    r = await klien.post("/api/ai/tools/propose_action", headers=h, json={"action_type": "draft_po", "reason": uid("uji"), "supplier_id": d["sup"],
+                                                                        "items": [{"product_id": p, "quantity": q} for p, q in baris]})
+    assert r.status_code == 200, r.text
+    return r.json()["proposal_id"]
+
+
+async def _setuju(klien, h, pid, d, *baris, **isi):
+    return await klien.post(f"/api/ai/actions/{pid}/confirm", headers=h, json={"edits": {"pos": [{"ship_to_site_id": d["situs"], "items": [
+        {"product_id": p, "quantity": q, "unit": "yard", "price": harga, "expected_grade": "A"} for p, q, harga in baris], **isi}]}})
+
+
+async def test_kartu_tanya_kn_memakai_isi_form_yang_diperiksa(klien, kepala_admin, db, d):
+    """Barang yang dikeluarkan di form tidak dipesan, yang ditambahkan ikut, dan harga yang tidak tampil (nol) memakai harga kartunya."""
+    a, b, c = [await barang(db) for _ in range(3)]
+    for p in (a, b, c):
+        await kontrak(db, d, p, harga=50_000, per="yard")
+    pid = await _kartu(klien, kepala_admin, d, (a, 10), (b, 20))
+    r = await _setuju(klien, kepala_admin, pid, d, (a, 15, 0), (c, 5, 7_000))
+    assert r.status_code == 200 and r.json()["status"] == "confirmed", r.text
+    po = await db.purchase_orders.find_one({"po_number": r.json()["result"][0]})
+    assert [(i["product_id"], i["quantity"], i["price"]) for i in po["items"]] == [(a, 15, 50_000), (c, 5, 7_000)]
+
+
+async def test_kartu_tanya_kn_menanyakan_alasan_lalu_bisa_dilanjutkan(klien, kepala_admin, db, d, monkeypatch):
+    import routers.purchase_orders as po_mod
+    from fastapi import HTTPException
+    pid_barang = await barang(db)
+    await kontrak(db, d, pid_barang, harga=50_000, per="yard")
+    pr = await permintaan(klien, kepala_admin, d, pid_barang, qty=30)
+    kartu = await _kartu(klien, kepala_admin, d, (pid_barang, 10))
+    r = await _setuju(klien, kepala_admin, kartu, d, (pid_barang, 10, 0))
+    assert r.status_code == 409 and (r.json()["detail"]["code"], r.json()["detail"]["po_ke"]) == ("PERMINTAAN_TERBUKA", 0) and pr["number"] in r.json()["detail"]["message"], r.text
+    # pintu PO-nya sendiri meminta alasan: kartunya tetap menunggu, lalu berhasil sesudah alasannya diisi
+    asli, n = po_mod._create_po_core, []
+
+    async def minta(payload, actor, **kw):
+        n.append(payload.over_reason)
+        if not payload.over_reason:
+            raise HTTPException(status_code=409, detail={"code": "LEBIH_KEBUTUHAN", "message": "lebih 10 yard"})
+        return await asli(payload, actor, **kw)
+    monkeypatch.setattr(po_mod, "_create_po_core", minta)
+    r = await _setuju(klien, kepala_admin, kartu, d, (pid_barang, 10, 0), separate_reason="contoh toko")
+    assert r.status_code == 409 and r.json()["detail"] == {"code": "LEBIH_KEBUTUHAN", "message": "lebih 10 yard", "po_ke": 0}, r.text
+    assert (await db.ai_action_proposals.find_one({"id": kartu}))["status"] == "pending"
+    r = await _setuju(klien, kepala_admin, kartu, d, (pid_barang, 10, 0), separate_reason="contoh toko", over_reason="cadangan")
+    assert r.status_code == 200 and r.json()["status"] == "confirmed" and n == ["", "cadangan"], r.text
+    # memenuhi permintaannya dari kartu: PO-nya mengurangi permintaan itu
+    kartu = await _kartu(klien, kepala_admin, d, (pid_barang, 30))
+    r = await _setuju(klien, kepala_admin, kartu, d, (pid_barang, 30, 0), pr_refs=[{"pr_id": pr["id"], "line_nos": [1]}])
+    assert r.status_code == 200 and r.json()["status"] == "confirmed", r.text
+    assert (await db.purchase_requisitions.find_one({"id": pr["id"]}))["status"] == "converted"
