@@ -31,3 +31,10 @@ Kata pemilik: "buruk dan tidak konsisten". Foto: `t10_pesanan_sample.png`.
 * Kotak pertama sebenarnya sisa: isinya hanya penunjuk ke Gudang › Cutting. Antrean potong sample sekarang tampil di tiga tempat (tab ini, Meja Sample, Cutting). Audit pintu ganda baru mencatat dua (S16, dijawab lewat A29: antrean potong hanya di Cutting). Tab ini perlu ikut.
 * Tiap kotak kosong setinggi kira-kira 550 piksel, jadi empat antrean kosong memakan dua layar.
 * Tombol bantuan dan muat ulang melayang sendiri di kanan atas, di luar batang alat. Judul berulang: "Pesanan Sample > Pesanan Sample (SOS)".
+
+## T-11. Produk & Varian, rincian artikel (CERUTY, 29 varian)
+Kata pemilik: "sangat berantakan panjang kebawah tidak ada paginasi". Foto: `t11_produk_varian.webp`.
+* 29 kartu varian berderet ke bawah di kolom kiri, tanpa kotak cari, halaman, atau gulir sendiri. Rincian di kanan berhenti di atas, jadi memilih varian ke-20 membuat orang harus menggulir naik untuk melihat hasilnya, dan sisa layarnya kosong.
+* Tiap kartu mengulang hal yang sama (Rp 0, Produksi, tanpa foto) dan memakan sekitar 90 piksel, padahal yang membedakan hanya warna, stok, dan harga.
+* Sisi kanan tanpa kartu: judul, tersedia, warna, galeri, dan dua tombol melayang di latar.
+* Keterangan artikel memuat catatan kerja internal dari berkas persiapan (nomor batch, "PERKIRAAN", kode BARANG-BARU).
