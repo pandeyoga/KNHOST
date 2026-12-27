@@ -129,6 +129,16 @@ def _shipped_by_product(tasks: List[Dict[str, Any]]) -> Dict[str, float]:
     return out
 
 
+def _roll_terkirim(tasks: List[Dict[str, Any]]) -> Dict[str, int]:
+    """{barang: jumlah roll yang benar-benar berangkat}, dari pindaian kirim tugasnya."""
+    out: Dict[str, set] = {}
+    for t in tasks:
+        if t.get("status") != "cancelled":
+            out.setdefault(t.get("product_id") or "", set()).update(
+                r for e in t.get("scan_log") or [] if e.get("scan_type") == "dispatch" for r in e.get("rolls") or [])
+    return {k: len(v) for k, v in out.items() if v}
+
+
 async def _blockers(order: Dict[str, Any], shipped: Dict[str, float]) -> List[str]:
     """Penolak §5.6 langkah 1 + §7 butir 9 (dibaca tanpa tulisan)."""
     st = order.get("status") or ""
@@ -196,10 +206,11 @@ async def _blockers(order: Dict[str, Any], shipped: Dict[str, float]) -> List[st
 
 
 # ── Rencana (murni, tanpa tulisan) ───────────────────────────────────────────────────────────────────────────────────
-def _baris_baru(items: List[Dict[str, Any]],
-                shipped: Dict[str, float]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    """(baris yang tetap — jumlah turun ke terkirim, baris terkirim 0 yang keluar)."""
+def _baris_baru(items: List[Dict[str, Any]], shipped: Dict[str, float],
+                roll: Optional[Dict[str, int]] = None) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """(baris yang tetap — jumlah dan rollnya turun ke terkirim, baris terkirim 0 yang keluar)."""
     tetap, keluar = [], []
+    satu = {p for p in {i.get("product_id") for i in items} if sum(1 for i in items if i.get("product_id") == p) == 1}
     for it in items:
         b, s = _base(it), round(shipped.get(it.get("product_id") or "", 0.0), 2)
         if s <= EPS:
@@ -211,6 +222,9 @@ def _baris_baru(items: List[Dict[str, Any]],
         jual_per_dasar = float(it.get("quantity") or 0) / b if b > 0 else 1.0   # pola outbound_picking (sell_per_base)
         n["base_quantity"] = s
         n["quantity"] = round(s * jual_per_dasar, PRESISI_JUMLAH_JUAL)
+        if n.get("qty_rolls") not in (None, "") and it.get("product_id") in satu and (roll or {}).get(it["product_id"]):   # PP-03 (PG-744)
+            n.setdefault("qty_rolls_ordered_original", it["qty_rolls"])
+            n["qty_rolls"] = roll[it["product_id"]]
         if "reserved_qty" in n:   # invarian L4-BO: base_qty == reserved + backorder + interco
             n["reserved_qty"] = s
         for k in ("backorder_qty", "intercompany_pending_qty"):
@@ -313,7 +327,7 @@ async def _rencana(order: Dict[str, Any]) -> Dict[str, Any]:
                             "remaining_value": round(before - after, 2), "excess_to_deposit": excess, "paid": paid}
     if blockers:
         return plan
-    tetap, keluar = _baris_baru(items, shipped)
+    tetap, keluar = _baris_baru(items, shipped, _roll_terkirim(tasks))
     from services.config_service import compute_order_pricing
     from services.tax_config_service import potret_dokumen
     priced = await compute_order_pricing(

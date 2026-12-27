@@ -2556,7 +2556,8 @@ async def _create_warehouse_task_locked(seller: Dict[str, Any], buyer: Dict[str,
                 it["product_id"], seller["seller_entity_id"],
                 float(it["quantity"]), transfer_id,
                 roll_ids=it.get("preferred_roll_ids") or None,
-                usable_for_entity=seller.get("buyer_entity_id") or "", whole_rolls=bool(it.get("preferred_roll_ids")))
+                usable_for_entity=seller.get("buyer_entity_id") or "", whole_rolls=bool(it.get("preferred_roll_ids")),
+                utuh=not it.get("preferred_roll_ids"))   # PP-03 (PG-1167) — satu gulungan satu pemilik, juga di catatan
             roll_refs = [{
                 "roll_id": r["id"], "roll_no": r.get("roll_no"), "lot": r.get("lot"),
                 "warehouse_id": r.get("warehouse_id"),

@@ -7,7 +7,7 @@ from services import approval_policy_service as _aps   # KP-T4 — satu tabel ke
 from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + ukuran)
 from dependencies import require_permission, audit
 from core_utils import new_id, now_iso, safe_doc, next_doc_number
-from schemas import (TransferCreate, TransferApprove, TransferReject, TransferStatusUpdate,
+from schemas import (TransferCreate, TransferApprove, TransferMuatIn, TransferReject, TransferStatusUpdate,
                      TransferReceiveIn, TransferExceptionIn, TransferExceptionResolveIn)
 from services import transfer_receipt_service as trs   # P03 — transfer terkait SO + penerimaan aktual
 from entity_scope import entity_ctx, resolve_scope_ids
@@ -15,9 +15,9 @@ from services import line_scope              # FASE L — pagar & penyaring lini
 from services.roll_service import (
     execute_ownership_transfer, release_transfer_rolls,
     resolve_stock_owner, reserve_rolls_for_wh_transfer, dispatch_wh_transfer_rolls,
-    release_wh_transfer_rolls, transfer_held_rolls,
+    release_wh_transfer_rolls, tinggalkan_transfer, transfer_held_rolls,
 )
-from services import gl_service
+from services import gl_service, muat_pindah
 from services.alokasi_pesanan import pindahan_berubah
 
 router = APIRouter(prefix="/api")
@@ -679,6 +679,8 @@ async def _tuntaskan_pindahan(transfer: Dict[str, Any], n: Dict[str, Any]) -> Di
     if n["roll"] == "lepas":   # roll yang tertahan (reserved ATAU in_transit_transfer) → available di gudang asal
         await (release_transfer_rolls if antar_pt else release_wh_transfer_rolls)(transfer_id, lanjut=lanjut)
     elif n["roll"] == "kirim":   # reserved → in_transit_transfer (keluar dari gudang sumber; komitmen SO tetap)
+        if n["set_akhir"].get("tertinggal"):   # PP-03 — yang tidak naik truk lepas dari dokumennya dulu
+            await tinggalkan_transfer(transfer_id, [x["roll_id"] for x in n["set_akhir"]["tertinggal"]], lanjut=lanjut)
         await dispatch_wh_transfer_rolls(transfer_id, source_document=f"transfer_{transfer['code']}", lanjut=lanjut)
     updated = await db.warehouse_transfers.find_one_and_update(
         {"id": transfer_id}, _saga.finish_set({**n["set_akhir"], "updated_at": now_iso()}),
@@ -688,21 +690,18 @@ async def _tuntaskan_pindahan(transfer: Dict[str, Any], n: Dict[str, Any]) -> Di
     return safe_doc(updated)
 
 
+@router.post("/transfers/{transfer_id}/muat")
+async def muat_transfer(transfer_id: str, payload: TransferMuatIn, request: Request) -> Dict[str, Any]:
+    """PP-03 (PG-918) — roll yang naik truk pindah gudang; yang tidak tercatat tetap di gudang asal saat truknya berangkat."""
+    actor = await require_permission(request, "transfer", "update")
+    await _guard_transfer(request, transfer_id, side="source")
+    return await muat_pindah.ubah(transfer_id, actor, **payload.model_dump())
+
+
 @router.post("/transfers/{transfer_id}/status")
 async def update_transfer_status(transfer_id: str, payload: TransferStatusUpdate, request: Request) -> Dict[str, Any]:
-    """
-    Update transfer status (workflow progression).
-    
-    Valid transitions:
-    - approved → picking
-    - picking → staging
-    - staging → dispatched
-    - dispatched → completed
-    Batal/setujui/tolak TIDAK lewat sini (lihat _DEDICATED_STATUS_ROUTES).
-    
-    Inventory impact:
-    - dispatched: reduce source warehouse on_hand, increase in_transit
-    - completed: reduce source in_transit, increase dest on_hand
+    """Maju satu tahap: approved → picking → staging → dispatched → completed. Setujui, tolak, dan batal punya alamat sendiri
+    (`_DEDICATED_STATUS_ROUTES`). `dispatched` = roll yang dimuat keluar dari gudang asal; yang tidak dimuat tetap di sana (PP-03).
     """
     actor = await require_permission(request, "transfer", "update")
     if payload.status in _DEDICATED_STATUS_ROUTES:
@@ -737,10 +736,13 @@ async def update_transfer_status(transfer_id: str, payload: TransferStatusUpdate
     # T-01 Opsi B (INV-ATOMIC-01) — klaim sebelum roll dipindah (dispatch/receive).
     # Roll-as-SSOT (KN_15 §9 / KN_16 §7) — transfer antar-gudang memindahkan ROLL,
     # BUKAN $inc balance. Balance selalu di-rebuild dari rolls oleh roll_service.
+    kirim = new_status == "dispatched" and transfer.get("transfer_kind") != "inter_entity"
+    # PP-03 (PG-918) — hanya roll yang tercatat dimuat yang berangkat; daftarnya berubah selagi ditekan → 409 dari syaratnya.
+    isi = await muat_pindah.rancang(transfer, payload.roll_ids, payload.setuju_kurang) if kirim else {}
     return await _kunci_pindahan(
-        transfer_id, f"transfer_status:{new_status}", {"status": current_status}, actor, set_akhir={"status": new_status},
-        roll="kirim" if new_status == "dispatched" and transfer.get("transfer_kind") != "inter_entity" else "",
-        jejak=("transfer_status_changed", {"from": current_status, "to": new_status, "updated_by": payload.updated_by}))
+        transfer_id, f"transfer_status:{new_status}", {"status": current_status, **({"muat": transfer.get("muat")} if kirim else {})}, actor,
+        set_akhir={"status": new_status, **isi}, roll="kirim" if kirim else "",
+        jejak=("transfer_status_changed", {"from": current_status, "to": new_status, "updated_by": payload.updated_by, "tertinggal": [x.get("roll_no") for x in isi.get("tertinggal") or []]}))
 
 
 @router.delete("/transfers/{transfer_id}")

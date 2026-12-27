@@ -461,6 +461,25 @@ async def _simulasi_menyala(entity_id: str) -> bool:
         return False
 
 
+async def tolak_kirim_langsung(mko_id: str, seq: int, warehouse_id: str) -> None:
+    """PP-03 (PG-410, A23) — kirim langsung hanya bila belum ada daftar kirim. Daftarnya sudah dicek muat, jadi memilih roll lain di
+    sini membuat catatan dan isi truk berbeda. Gudang yang mewajibkan cek muat selalu lewat daftar kirim (PG-987)."""
+    plan = await aktif_untuk(mko_id, seq)
+    plan = await sinkron(plan) if plan else None
+    if (plan or {}).get("status") in AKTIF:
+        ids, qty = akan_dikirim(plan)
+        tahap = {"loading": "sedang dicek muat", "checked": "sudah dicek muat"}.get(plan["status"], "sudah disusun")
+        _galat(409, "ADA_DAFTAR_KIRIM", f"Langkah ini punya daftar kirim {plan.get('nomor') or ''} yang {tahap}: {len(ids)} roll, {qty_num_id(qty)} {plan.get('unit') or ''}. "
+                                        "Kirim bahan menurut daftar itu, atau batalkan daftarnya dulu.")
+    await _wajib_dicek(warehouse_id)
+
+
+async def _wajib_dicek(warehouse_id: str) -> None:
+    from services.loading_check_service import wajib_cek
+    if await wajib_cek(warehouse_id):
+        _galat(409, "WAJIB_CEK_MUAT", "Gudang ini mewajibkan cek muat sebelum barang keluar. Susun daftar kirimnya, cek muat dengan alat pindai, lalu kirim menurut daftar itu.")
+
+
 async def _periksa_cek(plan: Dict[str, Any]) -> None:
     """Daftar `checked` (spec §7.3, nama field `check` §8.1): hasil sah, ada roll terbaca, roll tidak berubah."""
     c = plan.get("check") or {}
@@ -536,6 +555,8 @@ async def kirim(mko_id: str, seq: int, *, actor: Dict[str, Any], can_approve: bo
     order, step = await _spk_langkah(mko_id, seq)
     if plan["status"] == "checked":
         await _periksa_cek(plan)
+    else:
+        await _wajib_dicek(plan.get("warehouse_id") or "")
     ids, _ = akan_dikirim(plan)
     if not ids:
         _galat(409, "TIDAK_ADA_ROLL_TERBACA", T_TIDAK_TERBACA)
@@ -544,7 +565,7 @@ async def kirim(mko_id: str, seq: int, *, actor: Dict[str, Any], can_approve: bo
     try:
         order = await issue_step(mko_id, seq, from_warehouse_id=plan.get("warehouse_id") or "", roll_ids=ids,
                                  actor_name=by, can_approve_deviation=bool(can_approve),
-                                 deviation_reason=alasan_selisih or "", pre_approval=plan.get("approval"))
+                                 deviation_reason=alasan_selisih or "", pre_approval=plan.get("approval"), dari_daftar=True)
     except HTTPException as exc:
         if exc.status_code != 409:
             raise
