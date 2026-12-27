@@ -136,3 +136,15 @@ Kata pemilik: "ketika saaya klik artikel hasil malah muncul tabnya dibelakang, l
 * Isian "hasil per bahan" di resep tidak pernah dipakai order (`resolve_shrink_yield`: resep "tidak pernah yield"), tetapi tetap diminta.
 * Koreksi audit: L9 butir B04 menilai keduanya "tidak menyalin". Itu keliru untuk susut dan barang sisa.
 * **Usul:** Resep Makloon dan Rute Produk menjadi satu "BOM Makloon" per barang (bahan, urutan proses, mitra). Susut dan barang sisa hanya ditulis di satu tempat; angka khusus mitra ditulis di kontraknya. Menu Aturan Hasil Makloon ditutup sesudah isinya dipindahkan.
+
+## T-30. Grade tidak diminta sebelum barang datang (keputusan)
+Kata pemilik: "rnd tidak perlu ada grade, definisi grade adalah barang yang dibeli hasilnya bagaimana. tetap mengharapkan a, grading itu ketika barangnya datang buat kita request grade apa". Foto: `t30_sample_grade.png` (Buat sample R&D: grade wajib dipilih, "Pilih seluruh atribut varian", tombol simpan mati).
+* **Keputusan pemilik:** grade adalah hasil pemeriksaan barang yang datang, bukan permintaan. Semua yang dibuat sebelum barang datang selalu mengharapkan A dan tidak menampilkan isian grade.
+* **Menggantikan D-19** (25 Jul 2026: "Tidak ada grade default saat PO, user WAJIB memilih grade per item"). Server menolak PO tanpa grade di jalur manusia, jadi aturannya harus diubah di sana, bukan hanya disembunyikan di layar.
+* **Isian grade lain sebelum barang datang (dibaca di kode):** form PO (`POCreateForm.jsx`, wajib), Barang Pemasok (`SupplierItemFormModal.jsx`, "grade yang dijanjikan"), spesifikasi R&D (`SpecFormModal.jsx`), sample R&D (`SpecVariantFields.jsx`), dan form produk (`ProductMasterForm.jsx`).
+* Barang BS dan grade lain tetap lahir sebagai varian saat hasil pemeriksaan menetapkannya (P-13), bukan dibuat di depan.
+* Perbandingan "dipesan A, datang B" tetap ada; dasarnya selalu A.
+* Di foto juga: peringatan "Semua kombinasi induk ini sudah menjadi SKU" menyuruh ke "Master Katalog", nama menu yang tidak ada lagi; sekarang Produk & Varian.
+
+## Contoh rancangan putaran 1
+Tiga layar (T-08, T-11 s.d. T-15, T-18 s.d. T-21) sudah bisa dicoba: https://claude.ai/artifact/3dk1T8GNDr6JRPE2TzKZEE. Menunggu penilaian pemilik. Yang belum diputuskan: artikel yang pernah dibeli tetapi tanpa kontrak yang berlaku, ditolak atau boleh dengan harga terakhir (di contoh masih boleh).
