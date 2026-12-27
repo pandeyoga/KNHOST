@@ -19,6 +19,7 @@ import FilterChips from "../../../components/FilterChips";
 import FocusNotice from "../../../components/FocusNotice";
 import EntityScopeBanner from "../../../components/EntityScopeBanner";
 import EntityGatedButton, { EntityGateNote } from "../../../components/EntityGatedButton";
+import EmptyState from "../../../components/EmptyState";
 import useFocusDoc from "../../../hooks/useFocusDoc";
 import useViewPreset from "../../../hooks/useViewPreset";
 import { useAppNav } from "../../../context/AppNavContext";
@@ -66,7 +67,7 @@ export default function BarangBsView({ currentUser, selectedEntity = "all", focu
     else if (p.bagian === "stok") setBagian("stok");
   });
 
-  if (!bolehLihat) return <div className="empty-state" data-testid="bs-no-access">{TEKS_TANPA_AKSES}</div>;
+  if (!bolehLihat) return <EmptyState kind="forbidden" testId="bs-no-access" title={TEKS_TANPA_AKSES} text="" />;
   const muatUlang = () => setSegar((n) => n + 1);
   const bukaModal = (nama) => (terpilih) => { setBarang(terpilih); setModal(nama); };
   const pesananJadi = (o) => {

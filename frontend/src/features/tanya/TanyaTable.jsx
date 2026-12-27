@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Download, Loader2 } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table";
+import EmptyState from "../../components/EmptyState";
 import { toast } from "../../hooks/use-toast";
 import { downloadXlsx } from "./tanyaApi";
 import { formatValue } from "./tanyaFormat";
@@ -30,7 +31,7 @@ export function TanyaTable({ result, spec = {} }) {
         </Button>
       </div>
       {rows.length === 0 ? (
-        <div className="tanya-empty" data-testid="tanya-table-empty">Tidak ada data pada periode ini.</div>
+        <EmptyState compact testId="tanya-table-empty" title="Tidak ada data pada periode ini." />
       ) : (
         <div className="tanya-table-scroll">
           <Table className="data-table">

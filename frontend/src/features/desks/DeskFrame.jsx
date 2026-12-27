@@ -15,6 +15,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import PageTabs from "../../components/PageTabs";
+import EmptyState from "../../components/EmptyState";
 import { usePageHelp } from "../../context/PageHelpContext";
 import { MUAT_ULANG_EVENT } from "../../utils/refreshSignal";
 import { pageStateKey, readDeskState, useDeskScrollRestore, writeDeskState } from "./deskSession";
@@ -71,7 +72,7 @@ export default function DeskFrame({
           {isEmptyNode(pantau) && pantauLoading ? (
             <p data-testid={`${p}-pantau-loading`} role="status" className="py-6 text-center text-fs-13 text-kn-text-2">Memuat pantauan…</p>
           ) : isEmptyNode(pantau) ? (
-            <p data-testid={`${p}-pantau-empty`} className="py-6 text-center text-fs-13 text-kn-text-2">Tidak ada pantauan untuk meja ini.</p>
+            <EmptyState testId={`${p}-pantau-empty`} title="Tidak ada pantauan untuk meja ini." />
           ) : pantau}
         </div>
       )}

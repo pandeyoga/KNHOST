@@ -9,6 +9,7 @@
  * disetujui; akun kas lama = saldo sekarang. Kolom "Dipindah dari" / "Sisa" (hitungan pindah) tidak dipakai di sana.
  */
 import ResponsiveTable from "../../../components/ResponsiveTable";
+import EmptyState from "../../../components/EmptyState";
 import { formatCurrency } from "../../../utils/formatters";
 import { jenisKas } from "./cutoverShared";
 
@@ -110,7 +111,7 @@ export function TabelAkunLama({ pv }) {
 
 export function TabelJurnal({ pv }) {
   const rows = pv?.baris_jurnal || [];
-  if (!rows.length) return <p className="text-fs-13 text-kn-text-2" data-testid="ps-journal-empty">Tidak ada saldo yang perlu dipindah.</p>;
+  if (!rows.length) return <EmptyState compact testId="ps-journal-empty" title="Tidak ada saldo yang perlu dipindah." />;
   // Kas & Bank 4 — rencana jurnal pindah saldo uang muka pemasok tanpa keterangan per baris: kolomnya tidak dipasang kosong.
   const ket = rows.some((b) => b.description);
   return (

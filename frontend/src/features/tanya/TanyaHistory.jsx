@@ -5,6 +5,7 @@ import { toast } from "../../hooks/use-toast";
 import { deleteSession, fetchSessions } from "./tanyaApi";
 import { fmtDateTime } from "./tanyaFormat";
 import SearchInput from "@/components/SearchInput";
+import EmptyState from "../../components/EmptyState";
 
 function SessionRow({ s, active, onOpen, onDelete }) {
   const [confirm, setConfirm] = useState(false);
@@ -46,7 +47,7 @@ export function TanyaHistory({ activeId, refreshKey, onOpen, onNew, onDeleted })
       <Button className="w-full" onClick={onNew} data-testid="tanya-new-chat"><MessageSquarePlus className="h-4 w-4" /> Percakapan baru</Button>
       <SearchInput value={q} onChange={setQ} placeholder="Cari percakapan" testId="tanya-history-search" className="!max-w-none" />
       {items === null && <div className="tanya-loading"><Loader2 className="h-4 w-4 animate-spin" /> Memuat riwayat…</div>}
-      {items?.length === 0 && <div className="tanya-note" data-testid="tanya-history-empty">{q ? "Tidak ada percakapan yang cocok." : "Belum ada percakapan."}</div>}
+      {items?.length === 0 && <EmptyState compact kind={q ? "filtered" : "empty"} text="" testId="tanya-history-empty" title={q ? "Tidak ada percakapan yang cocok." : "Belum ada percakapan."} />}
       {items?.map((s) => <SessionRow key={s.id} s={s} active={s.id === activeId} onOpen={onOpen} onDelete={remove} />)}
     </div>
   );

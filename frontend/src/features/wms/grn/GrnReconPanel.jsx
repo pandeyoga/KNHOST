@@ -4,6 +4,7 @@ import { askReason } from "../../../services/confirmService";
 import { ErrorBox } from "./GrnBits";
 import { ACTION_LABEL, KIND_LABEL, allowedActions, errText, grnApi } from "./grnApi";
 import Button from "../../../components/Button";
+import EmptyState from "../../../components/EmptyState";
 import QtyDual from "../../../components/QtyDual";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
@@ -99,8 +100,8 @@ export default function GrnReconPanel({ grn, onChange, canReview, canClose }) {
           : PRE_RECON.includes(grn.status) ? <PendingRecon lines={lines} />
           // UAT 24 Okt (audit UI tahap 2) — GRN batal tanpa baris dulu berpesan hijau "Tidak ada selisih — cocok".
           : !lines.length || ["cancelled", "rejected"].includes(grn.status)
-            ? <p data-testid="grn-recon-neutral" className="text-fs-12 text-kn-text-2">{!lines.length ? "Belum ada baris untuk dicocokkan." : `Dokumen ${grn.status === "rejected" ? "ditolak" : "dibatalkan"}, tidak ada yang dicocokkan.`}</p>
-          : <p className="flex items-center gap-1 text-fs-12 text-kn-success-text"><CheckCircle2 size={13} /> Tidak ada selisih. Surat jalan cocok dengan hitungan fisik.</p>}
+            ? <EmptyState compact testId="grn-recon-neutral" title={!lines.length ? "Belum ada baris untuk dicocokkan." : `Dokumen ${grn.status === "rejected" ? "ditolak" : "dibatalkan"}, tidak ada yang dicocokkan.`} />
+          : <EmptyState compact icon={CheckCircle2} title="Tidak ada selisih. Surat jalan cocok dengan hitungan fisik." />}
       </div>
       {results && (
         <ul data-testid="grn-close-results" className="space-y-0.5 text-fs-13">

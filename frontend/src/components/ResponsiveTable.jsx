@@ -30,6 +30,8 @@
  * Props lain: `rows` · `rowKey` (nama field atau fungsi; bawaan "id") · `onRowClick(row)` · `actions(row)`
  *   (kolom terakhir di desktop, kaki kartu di HP; `actionsHeader` bawaan "Aksi"; kolom aksi selalu menempel kanan saat tabel
  *   bergulir, `stickyActions` = menempel walau muat) · `loading` · `empty` · `footer` (pager — di LUAR wadah gulir, P-05)
+ *   · `empty` = kalimatnya ("Belum ada RFQ. Buat dari …"), atau { title, text, actionLabel, onAction, icon }, atau <EmptyState …>. Rupanya
+ *     selalu satu bentuk; tombol buat di bilah layar itu ikut tampil di bawah kalimatnya (`hooks/useAksiKosong.js`; `aksiKosong={false}` = jangan)
  *   · FIX-8: `error` (+ `onRetry`; 403 → "tanpa akses") · `filtered` (+ `onReset`) · `what` (kata benda keadaan)
  *   · `below(row)` (isi selebar tabel di bawah barisnya, mis. barang sebuah tagihan; di HP di kaki kartunya; kosong = tanpa baris)
  *   · `activeKey` (baris yang rinciannya sedang terbuka disorot) · `testId` (baris: `${testId}-row-${key}`) · `rowTestId(row)` · `rowClassName(row)` · `breakpoint` (bawaan
@@ -42,7 +44,8 @@
  * Des 2026 — KEPALA TABEL SELALU ADA: memuat / kosong / galat tampil sebagai satu baris di dalam tabel, jadi kolomnya tetap
  * terbaca dan halaman tidak melompat saat data datang. Di HP keadaan itu tampil tanpa tabel.
  */
-import { Fragment, useState } from "react";
+import { Fragment, isValidElement, useRef, useState } from "react";
+import useAksiKosong from "../hooks/useAksiKosong";
 import useIsMobile from "../hooks/useIsMobile";
 import useKolomMuat, { namaKolom } from "../hooks/useKolomMuat";
 import EmptyState, { listStateKind } from "./EmptyState";
@@ -62,6 +65,17 @@ function keyOf(rowKey, row, i) {
   if (typeof rowKey === "function") return rowKey(row, i);
   const k = row?.[rowKey];
   return k === undefined || k === null || k === "" ? `row-${i}` : k;
+}
+
+const teksDari = (n) => (n == null || typeof n === "boolean" ? "" : Array.isArray(n) ? (n.every((x) => x == null || typeof x !== "object") ? n.map(teksDari).join("") : n) : typeof n === "object" ? n : String(n));
+
+/** Pesan kosong dari layar → isi `EmptyState`. Bungkus buatan layar (<p>, <span>) diambil kalimat dan nama ujinya saja. */
+function isiKosong(empty) {
+  if (empty == null || typeof empty !== "object" || Array.isArray(empty)) return { title: empty };
+  if (!isValidElement(empty)) return empty;
+  if (empty.type === EmptyState) return empty.props;
+  if (typeof empty.type === "string") return { testId: empty.props["data-testid"], title: teksDari(empty.props.children) };
+  return { title: empty };
 }
 
 /** Peran tiap kolom di kartu HP. */
@@ -130,9 +144,9 @@ function Card({ row, i, columns, roles, actions, onRowClick, tid, cls, cardField
 
 export default function ResponsiveTable({
   columns = [], rows = [], rowKey = "id", onRowClick, actions, actionsHeader = "Aksi", stickyActions = false,
-  loading = false, empty = "Tidak ada data.", footer = null, testId, rowTestId, rowClassName,
+  loading = false, empty, footer = null, testId, rowTestId, rowClassName,
   breakpoint = 640, mode = "auto", cardFields = 4, className = "",
-  error = null, onRetry, filtered = false, onReset, what = "data", activeKey, below,
+  error = null, onRetry, filtered = false, onReset, what = "data", activeKey, below, aksiKosong = true,
 }) {
   const narrow = useIsMobile(breakpoint);
   const cards = mode === "cards" || (mode === "auto" && narrow);
@@ -144,19 +158,18 @@ export default function ResponsiveTable({
   // FIX-8 (B4 §3.10 · KN_37 §6a) — keadaan daftar = `EmptyState` baku: memuat · kosong · hasil saringan kosong ·
   // galat (+ Coba lagi) · tanpa izin (403 ≠ "kosong", B1b UI-49). `empty` (teks/node) tetap judul keadaan kosong.
   const kind = listStateKind({ loading, error, count: list.length, filtered });
+  const bingkai = useRef(null);
+  const aksi = useAksiKosong(bingkai, aksiKosong && kind === "empty");
   let state = null;
   if (kind) {
     const tid = kind === "loading" ? "loading" : kind === "empty" || kind === "filtered" ? "empty" : "error";
-    // `empty` berupa elemen buatan layar (ikon/teks sendiri) dirender apa adanya untuk keadaan kosong — tidak dibungkus
-    // EmptyState kedua (ikon ganda / <div> di dalam <p>); memuat/galat/tanpa izin tetap EmptyState baku.
-    const custom = (kind === "empty" || kind === "filtered") && empty !== null && typeof empty === "object";
+    const pesan = kind === "empty" || kind === "filtered" ? isiKosong(empty) : {};
+    // Hasil saringan kosong bukan "belum ada …": kalimat keadaan kosong milik layar diganti kalimat saringan + tombol reset.
+    const { compact: _rapat, ...isi } = kind === "filtered" && isValidElement(empty) && empty.type === EmptyState ? { testId: pesan.testId } : pesan;
     state = (
       <div className="rt-state" data-testid={testId ? `${testId}-${tid}` : undefined}>
-        {custom ? empty : (
-          <EmptyState kind={kind} what={what} compact error={error} onRetry={onRetry} onReset={onReset}
-            testId={testId ? `${testId}-state` : undefined}
-            title={kind === "empty" || kind === "filtered" ? empty : undefined} />
-        )}
+        <EmptyState kind={kind} what={what} error={error} onRetry={onRetry} onReset={onReset} testId={testId ? `${testId}-state` : undefined}
+          {...(kind === "empty" && !isi.onAction && aksi ? { actionLabel: aksi.label, onAction: aksi.tekan } : null)} {...isi} />
       </div>
     );
   }
@@ -229,7 +242,7 @@ export default function ResponsiveTable({
   }
 
   return (
-    <div className={`rt ${cards ? "rt-mode-cards" : "rt-mode-table"} ${className}`.trim()} data-testid={testId}>
+    <div ref={bingkai} className={`rt ${cards ? "rt-mode-cards" : "rt-mode-table"} ${className}`.trim()} data-testid={testId}>
       {body}
       {footer}
     </div>

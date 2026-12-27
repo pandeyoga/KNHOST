@@ -27,6 +27,7 @@ import { useAppNav } from "../../context/AppNavContext";
 import useViewPreset from "../../hooks/useViewPreset";
 import { WRITE_BLOCK_HINT } from "../../utils/writeScope";
 import { usePtBelumDipilih } from "../../components/EntityGatedButton";
+import EmptyState from "../../components/EmptyState";
 import SampleFormModal from "./SampleFormModal";
 import PicQueuePanel from "./PicQueuePanel";
 import SampleDetailPanel from "./SampleDetailPanel";
@@ -168,10 +169,8 @@ export default function RndSamplesView({ currentUser, selectedEntity, focus, onF
       : typeLbl ? `Belum ada sample ${typeLbl.toLowerCase()}. Buat permintaan, lalu kirim ke pemasok.`
         : "Belum ada permintaan sample. Buat permintaan, lalu kirim ke satu atau beberapa pemasok untuk dibandingkan.";
   const emptyNode = (
-    <div className="px-4 py-10 text-center text-fs-14 text-kn-text-2" data-testid="rnd-samples-empty">
-      <p>{hasFilter ? "Tidak ada permintaan yang cocok dengan saringan." : kosong}</p>
-      {hasFilter && <button type="button" className="link-button mt-1" data-testid="rnd-samples-clear" onClick={resetFilters}>Hapus saringan</button>}
-    </div>
+    <EmptyState testId="rnd-samples-empty" kind={hasFilter ? "filtered" : "empty"} what="permintaan" title={hasFilter ? undefined : kosong} onReset={resetFilters}
+      actionLabel={canCreate && scopeWritable ? createLabel : undefined} onAction={canCreate && scopeWritable ? () => setShowForm(true) : undefined} />
   );
   const kartu = (key, label, tid) => ({ label, value: counts[key] || 0, testId: `rnd-samples-kpi-${tid}`, active: statusFilter === key,
     tone: key === TERLAMBAT ? "var(--kn-danger-text)" : undefined, onClick: () => setStatusFilter(statusFilter === key ? "" : key) });
@@ -212,7 +211,7 @@ export default function RndSamplesView({ currentUser, selectedEntity, focus, onF
         <SampleListTable rows={filtered} types={types} onOpen={(id) => openSample(id)} ujiUlang={purpose === "revalidation"} semuaPT={!selectedEntity || selectedEntity === "all"}
           loading={loading} filtered={hasFilter} onReset={resetFilters} empty={kosong} />
       ) : loading ? (
-        <p data-testid="rnd-samples-loading" className="py-10 text-center text-fs-14 text-kn-text-2">Memuat permintaan sample…</p>
+        <EmptyState kind="loading" what="permintaan sample" testId="rnd-samples-loading" />
       ) : (
         <SampleBoard rows={filtered} kosong={emptyNode} types={types} statusFilter={statusFilter} onOpen={(id) => openSample(id)} onShowList={() => setMode("list")} />
       )}

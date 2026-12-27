@@ -11,6 +11,11 @@
  * Pakai `listStateKind({ loading, error, count, filtered })` untuk memilih keadaan dari state layar, atau beri
  * `kind` langsung. `asRow` + `colSpan` → dibungkus `<tr><td>` untuk tabel mentah.
  *
+ * SATU BENTUK (pemilik 28 Des 2026, T-27/T-28/T-33/T-38; penjaga INV-UI-19): ikon di dalam ubin, satu kalimat, bila perlu satu baris
+ * penjelasan, lalu tombol tindakannya. Kalimat pertama `title` ditebalkan dan sisanya menjadi penjelasan, jadi layar cukup menulis satu
+ * teks. Di luar kartu ia menggambar kartunya sendiri (`styles/standard.css`), supaya tidak melayang di latar halaman. `compact` = ukuran
+ * kecil untuk pemilih dan kotak di dalam kartu; bentuknya tetap sama.
+ *
  * Props: kind · what (kata benda, mis. "transfer") · title · text · error (objek/teks galat) · onRetry · onReset ·
  * actionLabel + onAction (satu tombol biasa untuk keadaan kosong) · icon (ikon keadaan kosong) · compact · asRow · colSpan · testId ·
  * children (isi tambahan).
@@ -39,6 +44,13 @@ function errorText(error, fallback) {
     return permissionDeniedText(error.message) || error.message || fallback;
   }
   return apiErrorText(error, fallback);
+}
+
+/** "Belum ada biaya masuk. Buat dari PO …" → kalimat pertama = judul, sisanya = penjelasan. */
+export function pisahKalimat(teks) {
+  if (typeof teks !== "string") return [teks, undefined];
+  const m = /^([^]{10,}?[.?!])\s+(?=[A-Z“"(])([^]+)$/.exec(teks.trim());
+  return m ? [m[1], m[2]] : [teks, undefined];
 }
 
 const ICON = { loading: Loader2, empty: Inbox, filtered: SearchX, error: AlertTriangle, forbidden: Lock };
@@ -70,11 +82,15 @@ export default function EmptyState({
     head = head || first || `Anda tidak punya akses ke ${what}.`;
     body = body ?? "Ini bukan daftar kosong. Akun Anda tidak berhak melihat data ini. Minta admin menambah izin bila diperlukan.";
   }
+  if (!body) {
+    const [awal, sisa] = pisahKalimat(head);
+    if (sisa) { head = `${awal} `; body = sisa; }   // spasi: pembaca layar dan salinan teks tetap membaca dua kalimat
+  }
   const node = (
     <div className={`kn-empty is-${k}${compact ? " kn-empty-compact" : ""}`} data-testid={testId} data-kind={k}
       role={k === "loading" ? "status" : k === "error" || k === "forbidden" ? "alert" : undefined}
       aria-live={k === "loading" ? "polite" : undefined}>
-      <span className="kn-empty-icon"><Icon size={compact ? 16 : 20} className={k === "loading" ? "animate-spin" : ""} aria-hidden="true" /></span>
+      <span className="kn-empty-icon"><Icon size={compact ? 18 : 24} className={k === "loading" ? "animate-spin" : ""} aria-hidden="true" /></span>
       <p className="kn-empty-title">{head}</p>
       {body ? <p className="kn-empty-text">{body}</p> : null}
       {children}

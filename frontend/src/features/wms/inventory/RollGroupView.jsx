@@ -14,6 +14,7 @@ import { formatQty, RollStatusBadge, rollStatusLabel, MakloonLockBadge } from ".
 import ErrorNotice from "../../../components/ErrorNotice";
 import Button from "../../../components/Button";
 import ResponsiveTable from "../../../components/ResponsiveTable";
+import EmptyState from "../../../components/EmptyState";
 
 const PAGE = 50;
 const fmtLen = (v, unit) => `${formatQty(v)} ${unit === "campuran" ? "(satuan campuran)" : unit || ""}`.trim();
@@ -165,7 +166,7 @@ export default function RollGroupView({ params, search }) {
       </p>
       {g.error && <ErrorNotice message={g.error} onRetry={g.reload} testId="rg-error" />}
       {!g.loading && !g.error && g.rows.length === 0 && (
-        <p className="py-6 text-center text-fs-12 text-kn-text-2" data-testid="rg-empty">Tidak ada roll fisik untuk saringan ini.</p>
+        <EmptyState compact kind="filtered" testId="rg-empty" title="Tidak ada roll fisik untuk saringan ini." text="" />
       )}
       <div className="divide-y divide-kn-divider">
         {g.rows.map((p) => (

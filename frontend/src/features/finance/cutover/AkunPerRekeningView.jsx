@@ -39,6 +39,7 @@ import { SetujuiModal, SiapkanModal } from "./PindahSaldoModals";
 import { KasTanpaRekening, TabelAkunLama, TabelJurnal, TabelRekening } from "./PindahSaldoTables";
 import { ALASAN_MIN, alasanTidakBisaSiapkan, rekeningBerselisih, statusUsulan, tombolTertunda } from "./cutoverShared";
 import { Bagian } from "../../../components/Kotak";
+import EmptyState from "../../../components/EmptyState";
 
 export const TEKS_BANTU = "Sebelum memakai akun buku besar per rekening, saldo kas tiap rekening dipindah dari akun kas "
   + "lama (1-1100 / 1-1110) ke akun rekening masing-masing. Pratinjau di bawah tidak menulis apa pun. Siapkan membuat "
@@ -262,7 +263,7 @@ function PostingTertunda({ pv, go, canOpen }) {
 }
 
 function DaftarUsulan({ rows, sibuk, canJournal, onSetujui, onTolak, onLanjutkan, onJurnal }) {
-  if (!rows.length) return <p className="text-fs-13 text-kn-text-2" data-testid="ps-proposals-empty">Belum ada usulan pindah saldo untuk PT ini.</p>;
+  if (!rows.length) return <EmptyState compact testId="ps-proposals-empty" title="Belum ada usulan pindah saldo untuk PT ini." />;
   const waktu = (oleh, pada) => <span title={pada ? formatDateTime(pada) : undefined}>{oleh || "—"}{pada ? `, ${formatDate(pada)}` : ""}</span>;
   return (
     <ResponsiveTable testId="ps-proposals" rows={rows} rowTestId={(u) => `ps-proposal-${u.id}`} what="usulan" columns={[

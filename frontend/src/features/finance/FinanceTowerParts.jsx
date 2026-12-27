@@ -130,7 +130,7 @@ export function TopArPanel({ ar, onOpen, perms }) {
   return (
     <Panel title="Piutang terbesar" icon={Users} testId="tower-top-ar"
       actions={<PanelLink onClick={onOpen} label="Buka Piutang" testId="tower-top-ar-open" />}>
-      {rows.length === 0 ? <p className="text-fs-12 text-kn-text-2 py-3 text-center">Tidak ada piutang.</p> : (
+      {rows.length === 0 ? <EmptyState compact title="Tidak ada piutang." /> : (
         <div className="space-y-1.5">
           {rows.map((c, i) => (
             <div key={i} data-testid={`tower-ar-row-${i}`} className="flex items-center justify-between gap-2 text-fs-12 border-b border-kn-divider last:border-0 pb-1.5">
@@ -152,7 +152,7 @@ export function TopApPanel({ ap, onOpen, perms }) {
   return (
     <Panel title="Hutang terbesar" icon={Truck} testId="tower-top-ap"
       actions={<PanelLink onClick={onOpen} label="Buka Tagihan Pemasok" testId="tower-top-ap-open" />}>
-      {rows.length === 0 ? <p className="text-fs-12 text-kn-text-2 py-3 text-center">Tidak ada hutang.</p> : (
+      {rows.length === 0 ? <EmptyState compact title="Tidak ada hutang." /> : (
         <div className="space-y-1.5">
           {rows.map((b, i) => (
             <div key={i} data-testid={`tower-ap-row-${i}`} className="flex items-center justify-between gap-2 text-fs-12 border-b border-kn-divider last:border-0 pb-1.5">

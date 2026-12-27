@@ -65,13 +65,13 @@
 
 /* Tombol di dalam baris tabel selalu ukuran kecil (28 px) supaya baris tetap 40 px. */
 @media (min-width: 641px) {
-  table tbody td :is(.primary-button, .secondary-button, .danger-button, .ghost-button, .btn-primary, .btn-secondary, .btn-danger):not(.btn-touch) {
+  table tbody :where(tr:not(.rt-state-row)) > td :is(.primary-button, .secondary-button, .danger-button, .ghost-button, .btn-primary, .btn-secondary, .btn-danger):not(.btn-touch) {
     min-height: var(--control-h-sm); padding: 0 10px; font-size: 12px; line-height: 16px; border-radius: 8px;
   }
   table tbody td .icon-button:not(.btn-touch) { width: var(--control-h-sm); height: var(--control-h-sm); border-radius: 8px; }
   /* Tombol biasa di baris: biru lembut tanpa bayangan, supaya terbaca sebagai aksi baris, bukan kotak kosong. */
-  table tbody td :is(.secondary-button, .btn-secondary):not(:disabled) { background: var(--kn-action-soft); border-color: transparent; box-shadow: none; color: var(--kn-tile-icon); }
-  table tbody td :is(.secondary-button, .btn-secondary):not(:disabled):hover { border-color: var(--kn-action); }
+  table tbody :where(tr:not(.rt-state-row)) > td :is(.secondary-button, .btn-secondary):not(:disabled) { background: var(--kn-action-soft); border-color: transparent; box-shadow: none; color: var(--kn-tile-icon); }
+  table tbody :where(tr:not(.rt-state-row)) > td :is(.secondary-button, .btn-secondary):not(:disabled):hover { border-color: var(--kn-action); }
 }
 /* HP: sasaran tekan minimal 44 px. */
 @media (max-width: 640px) {
@@ -669,12 +669,6 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 
 .text-muted { color: var(--kn-text-2); }   /* FIX-4 — dulu #8E8E93 (3,26:1) */
 
-/* Keadaan kosong/memuat lama — rupa sama dengan `EmptyState` (tanpa kotak putus-putus). Layar baru memakai komponennya. */
-.empty-state, .loading-state {
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
-  padding: 32px 16px; text-align: center; color: var(--kn-text-2); font-size: 13px; line-height: 18px;
-}
-
 .feature-badge {
   display: inline-flex; align-items: center; gap: 4px;
   padding: 2px 8px;
@@ -896,16 +890,12 @@ thead .col-sticky-end { background-color: var(--kn-head); z-index: 2; }
 .entity-gated-note { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 8px 12px; font-size: 12px;
   line-height: 16px; color: var(--kn-text); background: var(--kn-neutral-soft); border: 1px solid var(--kn-divider);
   border-radius: var(--r-md, 10px); }
-/* Kosong, memuat, galat: tetap berbentuk tabel. Garis baris samar di belakang pesannya, setinggi daftar yang pendek. */
-.rt-mode-table .rt-state {
-  display: grid; align-content: center; min-height: 336px;
-  background: radial-gradient(closest-side, var(--kn-surface) 58%, transparent) center / 720px 300px no-repeat, repeating-linear-gradient(var(--kn-surface) 0 41px, var(--kn-row) 41px 42px);
-}
+/* Kosong, memuat, galat: tetap berbentuk tabel. Tingginya lima baris (bukan setengah layar) dengan garis baris samar di kiri dan kanan;
+   kalimatnya di atas alas putih, jadi tidak pernah tertimpa garis (T-38). Bentuk kalimat dan ikonnya milik `.kn-empty` (standard.css). */
+.rt-state { display: grid; place-items: center; overflow: hidden; }
+.rt-mode-table .rt-state { min-height: 210px; background: repeating-linear-gradient(var(--kn-surface) 0 41px, var(--kn-row) 41px 42px); }
 :is(.section-card, .kn-modal-card, .kn-detail-frame, .kn-jendela-panel) .rt-mode-table .rt-state { min-height: 168px; }
-.rt-state .kn-empty-icon { width: 52px; height: 52px; border: 1px solid var(--kn-tile); border-radius: 14px; background: var(--kn-action-soft); color: var(--kn-action); }
-.rt-state .kn-empty-icon svg { width: 24px; height: 24px; }
-.rt-state .kn-empty-title { font-size: 16px; line-height: 24px; }
-.rt-state { padding: 20px 16px; text-align: center; color: var(--kn-text-2); font-size: 13px; }
+.rt-mode-table .rt-state > .kn-empty { min-height: 126px; padding: 8px 24px; background: var(--kn-surface); box-shadow: 0 0 20px 20px var(--kn-surface); }
 .rt-cards { display: grid; grid-template-columns: minmax(0, 1fr); }
 .rt-card { display: grid; gap: 2px; min-width: 0; padding: 10px 14px; background: var(--kn-surface); border-bottom: 1px solid var(--kn-row); }
 .rt-card:last-child { border-bottom: 0; }

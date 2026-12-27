@@ -16,6 +16,7 @@ import { errMsg } from "./configApi";
 import Button from "../../../components/Button";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
+import EmptyState from "../../../components/EmptyState";
 import { formatDateTime } from "../../../utils/formatters";
 
 const FIELD_LABEL = { name: "Nama", pic_name: "Nama PIC", phone: "Telepon/WA", full_name: "Nama lengkap", addresses: "Alamat (penerima/telepon)", contacts: "Kontak (nama/telepon)" };
@@ -176,7 +177,7 @@ export default function DataHygienePanel({ isAdmin = false }) {
             ? <Button kecil icon={LockOpen} sibuk={acting === `unlock-${r.id}`} testId={`data-hygiene-unlock-${r.id}`} onClick={() => unlock(r)}>Buka kunci</Button>
             : <Button kecil icon={Undo2} sibuk={acting === r.id} testId={`data-hygiene-revert-${r.id}`} onClick={() => revert(r)}>Kembalikan</Button>) : undefined} />
         </>
-      ) : (!busy && <p className="cfg-hint-sm" data-testid="data-hygiene-empty">Belum ada catatan perapian{coll ? " untuk koleksi ini" : ""}.</p>)}
+      ) : (!busy && <EmptyState testId="data-hygiene-empty" title={`Belum ada catatan perapian${coll ? " untuk koleksi ini" : ""}.`} />)}
     </section>
   );
 }

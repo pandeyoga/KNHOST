@@ -7,6 +7,7 @@ import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
 import LoadingLine from "../../../components/LoadingLine";
 import ErrorNotice from "../../../components/ErrorNotice";
+import EmptyState from "../../../components/EmptyState";
 import { moneyPost } from "../../../utils/moneyRequest";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { perluTugasGudang } from "./intercoApi";
@@ -96,7 +97,7 @@ export default function IntercoReturnInbox({ entityId, canAct }) {
       </div>
       <div>
         <h3 className="mb-2 text-fs-14 font-semibold">Roll menunggu keputusan ({data.counts.rolls || 0})</h3>
-        {!data.cases.length && <p className="text-fs-14 text-kn-text-2" data-testid="ic-inbox-cases-empty">Tidak ada roll yang menunggu keputusan disimpan, diretur ke pemasok, atau dibuang.</p>}
+        {!data.cases.length && <EmptyState testId="ic-inbox-cases-empty" title="Tidak ada roll yang menunggu keputusan." text="Roll retur antar-PT yang perlu disimpan, diretur ke pemasok, atau dibuang tampil di sini." />}
         <div className="space-y-3">{data.cases.map((c) => <CaseCard key={c.return_id} c={c} canAct={canAct} onDone={load} />)}</div>
       </div>
     </div>

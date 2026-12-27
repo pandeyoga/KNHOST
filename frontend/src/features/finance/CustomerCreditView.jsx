@@ -29,6 +29,7 @@ import ResponsiveTable from "../../components/ResponsiveTable";
 import SearchInput from "../../components/SearchInput";
 import StatusBadge from "../../components/StatusBadge";
 import EntityBadge from "../../components/EntityBadge";
+import EmptyState from "../../components/EmptyState";
 import useViewPreset from "../../hooks/useViewPreset";
 import DocLink from "../documents/preview/DocLink";
 import { Angka, useHalaman } from "./tabelUang";
@@ -155,10 +156,8 @@ export default function CustomerCreditView({ currentUser, selectedEntity = "all"
 
   if (!bacaTitipan && !bacaSaldo) {
     return (
-      <div className="empty-state" data-testid="customer-credit-no-access">
-        Anda belum punya akses untuk melihat titipan maupun saldo pelanggan. Minta Admin menambahkan akses
-        &apos;Uang Masuk, Piutang &amp; Faktur Pajak&apos;.
-      </div>
+      <EmptyState kind="forbidden" testId="customer-credit-no-access" title="Anda belum punya akses untuk melihat titipan maupun saldo pelanggan."
+        text="Minta Admin menambahkan akses 'Uang Masuk, Piutang & Faktur Pajak'." />
     );
   }
 
