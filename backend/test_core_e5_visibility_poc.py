@@ -127,8 +127,11 @@ async def build_fixture():
 
     # (b) ROLL PEGGING di dua badan usaha (E5.2). Roll dikloning dari roll nyata
     #     supaya seluruh field domain (snapshot produk, satuan, dst) sah.
+    #     Barangnya BUKAN barang papan stok: roll ini disisihkan untuk satu pelanggan dan ditulis tanpa `rebuild_balance`,
+    #     jadi pada barang yang sama saldo buatan di (a) tidak memuatnya, keadaan yang tidak ada di data sungguhan
+    #     (T-43: yang disisihkan dikurangkan dari "Ada di PT lain").
     base_roll = await db.inventory_rolls.find_one(
-        {"owner_entity_id": ENT_A, "status": "available"}, {"_id": 0})
+        {"owner_entity_id": ENT_A, "status": "available", "product_id": {"$ne": pid}}, {"_id": 0})
     if base_roll:
         ear = {"type": "customer", "id": f"{TAG}_demand", "note": "fixture POC E-5"}
         for fid, owner, key in ((FIX_ROLL_PEG_A, ENT_A, "peg_a"),
