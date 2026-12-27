@@ -1,0 +1,141 @@
+{"id":"A0014","metode":"POST","alamat":"/api/ai/analyze-change","kode":"backend/routers/ai_analytics.py:74","uraian":""}
+{"id":"A0016","metode":"POST","alamat":"/api/ai/facts/rebuild","kode":"backend/routers/ai_analytics.py:95","uraian":""}
+{"id":"A0021","metode":"POST","alamat":"/api/ai/query","kode":"backend/routers/ai_analytics.py:69","uraian":""}
+{"id":"A0027","metode":"POST","alamat":"/api/ai/snapshots/run","kode":"backend/routers/ai_analytics.py:491","uraian":""}
+{"id":"A0029","metode":"POST","alamat":"/api/ai/tools/{tool}","kode":"backend/routers/ai_analytics.py:135","uraian":""}
+{"id":"A0045","metode":"POST","alamat":"/api/approval-rules","kode":"backend/routers/approval_rules.py:110","uraian":"KP-T4 — dimatikan (410): aturan baru dibuat di `PUT /api/approval-policies/{doc_kind}`."}
+{"id":"A0046","metode":"DELETE","alamat":"/api/approval-rules/{rule_id}","kode":"backend/routers/approval_rules.py:135","uraian":"KP-T4 — dimatikan (410): hapus aturan khusus PT di `DELETE /api/approval-policies/{doc_kind}`."}
+{"id":"A0047","metode":"PATCH","alamat":"/api/approval-rules/{rule_id}","kode":"backend/routers/approval_rules.py:128","uraian":"KP-T4 — dimatikan (410): ubah aturan di `PUT /api/approval-policies/{doc_kind}`."}
+{"id":"A0050","metode":"POST","alamat":"/api/ar-receipts/{receipt_id}/repost","kode":"backend/routers/ar_receipts.py:173","uraian":"FN-10 — ulangi jurnal kas kwitansi berstatus gl_status=failed (idempotent)."}
+{"id":"A0059","metode":"POST","alamat":"/api/cash-transactions/{txn_id}/reconcile","kode":"backend/routers/bank.py:222","uraian":"PK-21 — dulu menandai transaksi kas terekonsiliasi ya/tidak tanpa mutasi bank (angka kedua yang tidak sejalan"}
+{"id":"A0063","metode":"POST","alamat":"/api/bank-reconciliation/import","kode":"backend/routers/bank_reconciliation.py:259","uraian":""}
+{"id":"A0068","metode":"POST","alamat":"/api/bank-reconciliation/lines/{line_id}/catat/batal-ajuan","kode":"backend/routers/bank_reconciliation.py:595","uraian":""}
+{"id":"A0069","metode":"POST","alamat":"/api/bank-reconciliation/lines/{line_id}/catat/setujui","kode":"backend/routers/bank_reconciliation.py:568","uraian":"Orang kedua menyetujui pengajuan catat dari mutasi (di atas `kontrol.catat_mutasi`): kas + jurnal + tautan."}
+{"id":"A0070","metode":"POST","alamat":"/api/bank-reconciliation/lines/{line_id}/catat/tolak","kode":"backend/routers/bank_reconciliation.py:582","uraian":""}
+{"id":"A0073","metode":"POST","alamat":"/api/bank-reconciliation/lines/{line_id}/holding/cancel","kode":"backend/routers/bank_reconciliation.py:740","uraian":""}
+{"id":"A0119","metode":"PATCH","alamat":"/api/expense-categories/{code}","kode":"backend/routers/cash_advances.py:36","uraian":""}
+{"id":"A0125","metode":"POST","alamat":"/api/cash-deposits/{dep_id}/cancel","kode":"backend/routers/cash_holdings.py:125","uraian":"Penyetor membatalkan setorannya sendiri yang belum diputus (titipan tidak berubah)."}
+{"id":"A0194","metode":"DELETE","alamat":"/api/customers/{customer_id}/addresses/{address_id}","kode":"backend/routers/customer_addresses.py:226","uraian":""}
+{"id":"A0195","metode":"PATCH","alamat":"/api/customers/{customer_id}/addresses/{address_id}","kode":"backend/routers/customer_addresses.py:145","uraian":""}
+{"id":"A0200","metode":"POST","alamat":"/api/ar/balances/rebuild","kode":"backend/routers/customer_balances.py:92","uraian":"Bangun ulang saldo piutang tersimpan semua pelanggan satu PT (hitung ulang penuh; hanya yang berbeda ditulis)."}
+{"id":"A0215","metode":"PUT","alamat":"/api/customers/{customer_id}/credit","kode":"backend/routers/customers.py:179","uraian":"CR-T1 (D8) — jalur sementara PK-45 dimatikan: plafon dan blokir kredit diubah lewat pengajuan perubahan kredit"}
+{"id":"A0245","metode":"POST","alamat":"/api/design-gallery/{gallery_id}/ai-illustrate","kode":"backend/routers/design_gallery.py:366","uraian":"Buat ilustrasi ARAHAN (mockup/modifikasi) — tersimpan sebagai berkas `ai_illustration`"}
+{"id":"A0247","metode":"POST","alamat":"/api/design-gallery/{gallery_id}/autotag","kode":"backend/routers/design_gallery.py:350","uraian":"Trigger AI auto-tag. Bila AI nonaktif → 200 {enabled:false} (BUKAN error)."}
+{"id":"A0248","metode":"POST","alamat":"/api/design-gallery/{gallery_id}/claims","kode":"backend/routers/design_gallery.py:192","uraian":""}
+{"id":"A0249","metode":"POST","alamat":"/api/design-gallery/{gallery_id}/claims/{claim_id}/decide","kode":"backend/routers/design_gallery.py:206","uraian":""}
+{"id":"A0252","metode":"POST","alamat":"/api/design-gallery/{gallery_id}/files/{file_id}/comments","kode":"backend/routers/design_gallery.py:384","uraian":"Komentar pada ilustrasi AI — desainer, admin, manajer (diskusi arahan tercatat di desain)."}
+{"id":"A0253","metode":"DELETE","alamat":"/api/design-gallery/{gallery_id}/files/{file_id}/comments/{comment_id}","kode":"backend/routers/design_gallery.py:400","uraian":"G-6 — hapus komentar sendiri pada ilustrasi AI (admin: siapa pun)."}
+{"id":"A0254","metode":"POST","alamat":"/api/design-gallery/{gallery_id}/ownership/customer","kode":"backend/routers/design_gallery.py:235","uraian":"Penetapan langsung oleh Manajer (tanpa klaim) — mis. kesepakatan tertulis dengan pelanggan."}
+{"id":"A0255","metode":"POST","alamat":"/api/design-gallery/{gallery_id}/ownership/white","kode":"backend/routers/design_gallery.py:222","uraian":""}
+{"id":"A0259","metode":"POST","alamat":"/api/design-gallery/{gallery_id}/reject","kode":"backend/routers/design_gallery.py:452","uraian":"Jalur lama — P16: = `lifecycle/request-revision` (izin penilai `rnd.assess`, alasan wajib)."}
+{"id":"A0260","metode":"POST","alamat":"/api/design-gallery/{gallery_id}/submit","kode":"backend/routers/design_gallery.py:445","uraian":"Jalur lama — P16: diteruskan ke siklus Studio (`lifecycle/submit`) agar aturannya satu."}
+{"id":"A0299","metode":"DELETE","alamat":"/api/document-templates/{template_id}","kode":"backend/routers/documents.py:326","uraian":""}
+{"id":"A0300","metode":"PATCH","alamat":"/api/document-templates/{template_id}","kode":"backend/routers/documents.py:306","uraian":""}
+{"id":"A0303","metode":"POST","alamat":"/api/documents/generate","kode":"backend/routers/documents.py:341","uraian":""}
+{"id":"A0308","metode":"POST","alamat":"/api/katalog/{token}/jejak","kode":"backend/routers/ekatalog_publik.py:70","uraian":""}
+{"id":"A0321","metode":"POST","alamat":"/api/enums/products/validate","kode":"backend/routers/enums.py:105","uraian":"Pratinjau validasi kelengkapan domain produk (dipakai form sebelum simpan)."}
+{"id":"A0332","metode":"POST","alamat":"/api/expense-bills/{bill_id}/approve","kode":"backend/routers/expense_bills.py:74","uraian":""}
+{"id":"A0335","metode":"POST","alamat":"/api/expense-bills/{bill_id}/cancel","kode":"backend/routers/expense_bills.py:86","uraian":""}
+{"id":"A0336","metode":"POST","alamat":"/api/expense-bills/{bill_id}/reject","kode":"backend/routers/expense_bills.py:80","uraian":""}
+{"id":"A0337","metode":"POST","alamat":"/api/expense-bills/{bill_id}/submit","kode":"backend/routers/expense_bills.py:67","uraian":"Ajukan draf: ≤ batas dua orang → diposting pengajunya; di atas → menunggu persetujuan orang kedua."}
+{"id":"A0341","metode":"POST","alamat":"/api/suppliers/{supplier_id}/vendor-kind","kode":"backend/routers/expense_vendors.py:137","uraian":""}
+{"id":"A0356","metode":"POST","alamat":"/api/finance-cases/{case_id}/intent/cancel","kode":"backend/routers/finance_cases.py:201","uraian":"G5 perbaikan akhir (NB-R6) — cabut penyelesaian tertunda yang belum berefek (alasan wajib)."}
+{"id":"A0357","metode":"POST","alamat":"/api/finance-cases/{case_id}/intent/resume","kode":"backend/routers/finance_cases.py:186","uraian":"G5 perbaikan akhir (NB-R6) — teruskan penyelesaian tertunda (niat `pending`) dari rincian kasus."}
+{"id":"A0373","metode":"POST","alamat":"/api/fulfillment/wizard/{so_id}/create-interco","kode":"backend/routers/fulfillment.py:43","uraian":""}
+{"id":"A0374","metode":"POST","alamat":"/api/fulfillment/wizard/{so_id}/create-pr","kode":"backend/routers/fulfillment.py:54","uraian":""}
+{"id":"A0400","metode":"POST","alamat":"/api/goods-receipts/{grn_id}/discrepancies/{key}/resolve","kode":"backend/routers/goods_receipts.py:309","uraian":""}
+{"id":"A0406","metode":"DELETE","alamat":"/api/goods-receipts/{grn_id}/lines/{line_no}","kode":"backend/routers/goods_receipts.py:265","uraian":""}
+{"id":"A0407","metode":"PATCH","alamat":"/api/goods-receipts/{grn_id}/lines/{line_no}","kode":"backend/routers/goods_receipts.py:259","uraian":""}
+{"id":"A0408","metode":"POST","alamat":"/api/goods-receipts/{grn_id}/lines/{line_no}/rolls","kode":"backend/routers/goods_receipts.py:284","uraian":""}
+{"id":"A0410","metode":"POST","alamat":"/api/goods-receipts/{grn_id}/lines/{line_no}/scan-label","kode":"backend/routers/goods_receipts.py:277","uraian":""}
+{"id":"A0417","metode":"DELETE","alamat":"/api/goods-receipts/{grn_id}/rolls/{roll_id}","kode":"backend/routers/goods_receipts.py:291","uraian":""}
+{"id":"A0423","metode":"POST","alamat":"/api/handheld/batches","kode":"backend/routers/handheld.py:366","uraian":""}
+{"id":"A0429","metode":"POST","alamat":"/api/handheld/identify","kode":"backend/routers/handheld.py:341","uraian":"Identitas tag asing (roll lain saat cek muat dsb.) — hanya membaca."}
+{"id":"A0430","metode":"POST","alamat":"/api/handheld/manual-issues","kode":"backend/routers/handheld.py:466","uraian":"Roll diterima → BKL roll utuh lewat `manual_issue_service` (posting langsung; kontrol dua orang \"2\" → draf)."}
+{"id":"A0431","metode":"POST","alamat":"/api/handheld/manual-issues/preview","kode":"backend/routers/handheld.py:458","uraian":"EPC tumpukan → roll diterima / ditolak + alasan, per artikel. Hanya membaca."}
+{"id":"A0432","metode":"POST","alamat":"/api/handheld/presence","kode":"backend/routers/handheld.py:313","uraian":"Penanda \"sedang dikerjakan\" (bukan kunci): alat memanggil saat dokumen dibuka, berkala, dan saat ditutup."}
+{"id":"A0433","metode":"POST","alamat":"/api/handheld/registration/{sid}/epc-pool","kode":"backend/routers/handheld.py:518","uraian":""}
+{"id":"A0434","metode":"POST","alamat":"/api/handheld/registration/{sid}/label-decode","kode":"backend/routers/handheld.py:533","uraian":""}
+{"id":"A0435","metode":"POST","alamat":"/api/handheld/registration/{sid}/lines/mark-written","kode":"backend/routers/handheld.py:527","uraian":""}
+{"id":"A0436","metode":"POST","alamat":"/api/handheld/registration/{sid}/racks/{rack_id}","kode":"backend/routers/handheld.py:540","uraian":""}
+{"id":"A0437","metode":"POST","alamat":"/api/handheld/rolls/{roll_id}/correct","kode":"backend/routers/handheld.py:417","uraian":"ADAPTASI P4 — Ubah data roll (izin `inventory.correct_roll`); `Idempotency-Key` wajib; 409 = data terbaru."}
+{"id":"A0438","metode":"POST","alamat":"/api/handheld/rolls/{roll_id}/reprint-label","kode":"backend/routers/handheld.py:424","uraian":"ADAPTASI P4 — Cetak ulang label (izin `wms.print`; roll ber-tag hidup → ganti tag, EPC baru) → nomor job + status printer."}
+{"id":"A0439","metode":"POST","alamat":"/api/handheld/session/end","kode":"backend/routers/handheld.py:283","uraian":""}
+{"id":"A0440","metode":"POST","alamat":"/api/handheld/session/start","kode":"backend/routers/handheld.py:269","uraian":""}
+{"id":"A0441","metode":"POST","alamat":"/api/handheld/tag-writes","kode":"backend/routers/handheld.py:486","uraian":""}
+{"id":"A0442","metode":"POST","alamat":"/api/handheld/tag-writes/{write_id}/confirm","kode":"backend/routers/handheld.py:494","uraian":""}
+{"id":"A0443","metode":"POST","alamat":"/api/handheld/tag-writes/{write_id}/fail","kode":"backend/routers/handheld.py:502","uraian":""}
+{"id":"A0444","metode":"POST","alamat":"/api/handheld/tasks/cutting/{task_id}/cut","kode":"backend/routers/handheld.py:384","uraian":""}
+{"id":"A0445","metode":"POST","alamat":"/api/handheld/tasks/{kind}/{doc_id}/complete","kode":"backend/routers/handheld.py:376","uraian":""}
+{"id":"A0472","metode":"POST","alamat":"/api/hr/compensation/{row_id}/cancel","kode":"backend/routers/hr_compensation.py:112","uraian":""}
+{"id":"A0479","metode":"POST","alamat":"/api/hr/leave-balances/set","kode":"backend/routers/hr_leave.py:129","uraian":""}
+{"id":"A0509","metode":"PUT","alamat":"/api/hr/payroll/settings","kode":"backend/routers/hr_payroll.py:61","uraian":"IX-06 — tulis lewat resolver kanonik ke lapisan yang DIPILIH (entitas aktif / global)."}
+{"id":"A0521","metode":"PUT","alamat":"/api/receiving/uom-settings","kode":"backend/routers/inbound_receiving_extra.py:82","uraian":""}
+{"id":"A0528","metode":"PUT","alamat":"/api/suppliers/{supplier_id}/label-pattern","kode":"backend/routers/inbound_scan_label.py:78","uraian":""}
+{"id":"A0623","metode":"POST","alamat":"/api/sales-orders/{order_id}/simulate-payment","kode":"backend/routers/invoices.py:35","uraian":"PK-19 (SL-05, IA-07) — \"Simulasi bayar\" DIMATIKAN: dulu menulis dokumen faktur utuh ke `payments[]` dengan izin"}
+{"id":"A0630","metode":"POST","alamat":"/api/labels/preview","kode":"backend/routers/label_printer.py:83","uraian":"Generate label command with custom data (not tied to specific product)."}
+{"id":"A0657","metode":"POST","alamat":"/api/logistics/ongkir/{biaya_id}/tagih/batal","kode":"backend/routers/logistik_ongkir.py:153","uraian":""}
+{"id":"A0658","metode":"POST","alamat":"/api/logistics/ongkir/{biaya_id}/tagih/rancang","kode":"backend/routers/logistik_ongkir.py:135","uraian":""}
+{"id":"A0671","metode":"POST","alamat":"/api/logistics/surat-jalan/{order_id}/rancang","kode":"backend/routers/logistik_rencana.py:257","uraian":"Pratinjau: roll mana naik armada mana (tidak menulis apa pun)."}
+{"id":"A0755","metode":"POST","alamat":"/api/products/{product_id}/rename","kode":"backend/routers/master_governance.py:129","uraian":""}
+{"id":"A0763","metode":"POST","alamat":"/api/onboarding/reset","kode":"backend/routers/onboarding.py:81","uraian":""}
+{"id":"A0764","metode":"POST","alamat":"/api/onboarding/{task_id}/complete","kode":"backend/routers/onboarding.py:66","uraian":""}
+{"id":"A0803","metode":"POST","alamat":"/api/pdf/templates/validate-script","kode":"backend/routers/pdf.py:343","uraian":"Peringatan token asing HIDUP saat mengetik (tanpa menyimpan)."}
+{"id":"A0825","metode":"DELETE","alamat":"/api/kas-kecil/pengeluaran/{doc_id}/lampiran/{att_id}","kode":"backend/routers/petty_expenses.py:139","uraian":""}
+{"id":"A0829","metode":"POST","alamat":"/api/pos/featured/{product_id}","kode":"backend/routers/pos.py:124","uraian":"Klien lama: menandai satu barang \"unggulan\" (UAT 24 Okt P12.3). Layar baru memakai `/api/etalase/*`; tanda ini tetap"}
+{"id":"A0859","metode":"POST","alamat":"/api/product-templates/detach","kode":"backend/routers/product_templates.py:161","uraian":""}
+{"id":"A0860","metode":"POST","alamat":"/api/product-templates/resolve-orphans","kode":"backend/routers/product_templates.py:58","uraian":"Migrasi idempoten: setiap produk (varian) mendapat induk hidup (tak ada `template_id` yatim)."}
+{"id":"A0863","metode":"POST","alamat":"/api/product-templates/{template_id}/assign","kode":"backend/routers/product_templates.py:150","uraian":""}
+{"id":"A0886","metode":"POST","alamat":"/api/purchase-orders/{po_id}/pay","kode":"backend/routers/purchase_orders_extra.py:93","uraian":"P0-B (SSOT AP) — Pembayaran PO DINONAKTIFKAN."}
+{"id":"A0890","metode":"POST","alamat":"/api/purchase-requisitions/{pr_id}/cancel","kode":"backend/routers/purchase_requisitions.py:228","uraian":""}
+{"id":"A0896","metode":"POST","alamat":"/api/purchase-requisitions/{pr_id}/submit","kode":"backend/routers/purchase_requisitions.py:188","uraian":""}
+{"id":"A0931","metode":"PATCH","alamat":"/api/recurring-bills/{tid}","kode":"backend/routers/recurring_templates.py:84","uraian":""}
+{"id":"A0932","metode":"POST","alamat":"/api/recurring-bills/{tid}/end","kode":"backend/routers/recurring_templates.py:102","uraian":""}
+{"id":"A0933","metode":"POST","alamat":"/api/recurring-bills/{tid}/pause","kode":"backend/routers/recurring_templates.py:90","uraian":""}
+{"id":"A0934","metode":"POST","alamat":"/api/recurring-bills/{tid}/resume","kode":"backend/routers/recurring_templates.py:96","uraian":""}
+{"id":"A0936","metode":"PATCH","alamat":"/api/recurring-journals/{tid}","kode":"backend/routers/recurring_templates.py:129","uraian":""}
+{"id":"A0937","metode":"POST","alamat":"/api/recurring-journals/{tid}/end","kode":"backend/routers/recurring_templates.py:147","uraian":""}
+{"id":"A0938","metode":"POST","alamat":"/api/recurring-journals/{tid}/pause","kode":"backend/routers/recurring_templates.py:135","uraian":""}
+{"id":"A0939","metode":"POST","alamat":"/api/recurring-journals/{tid}/resume","kode":"backend/routers/recurring_templates.py:141","uraian":""}
+{"id":"A0948","metode":"DELETE","alamat":"/api/kas-kecil/reimbursement/{doc_id}/lampiran/{att_id}","kode":"backend/routers/reimbursements.py:163","uraian":""}
+{"id":"A0958","metode":"POST","alamat":"/api/repair-orders/{ro_id}/service-invoice/approve","kode":"backend/routers/repair_orders.py:242","uraian":"Setujui selisih faktur mitra di atas toleransi."}
+{"id":"A0959","metode":"POST","alamat":"/api/repair-orders/{ro_id}/service-invoice/reject","kode":"backend/routers/repair_orders.py:249","uraian":"Tolak selisih faktur mitra (alasan wajib); tagihannya kembali menunggu faktur."}
+{"id":"A0974","metode":"POST","alamat":"/api/sales-returns/{return_id}/qc2/ongkir/{entry_id}/billed","kode":"backend/routers/return_manifests.py:226","uraian":"Finance menandai ongkir pelanggan `perlu_ditagih` sudah ditagih lewat nota debit (rujukan wajib, P9)."}
+{"id":"A0980","metode":"POST","alamat":"/api/rfid/device-jobs/{job_id}/ack","kode":"backend/routers/rfid.py:863","uraian":""}
+{"id":"A0987","metode":"POST","alamat":"/api/rfid/heartbeat","kode":"backend/routers/rfid.py:847","uraian":""}
+{"id":"A0990","metode":"POST","alamat":"/api/rfid/ingest","kode":"backend/routers/rfid.py:829","uraian":"Device fisik (gate/handheld) kirim batch EPC. Auth: header X-Device-Key."}
+{"id":"A1005","metode":"POST","alamat":"/api/rfid/device-jobs/claim","kode":"backend/routers/rfid_printers.py:97","uraian":""}
+{"id":"A1006","metode":"POST","alamat":"/api/rfid/device-jobs/{job_id}/attempts/{attempt_id}/renew","kode":"backend/routers/rfid_printers.py:111","uraian":""}
+{"id":"A1007","metode":"POST","alamat":"/api/rfid/device-jobs/{job_id}/attempts/{attempt_id}/results","kode":"backend/routers/rfid_printers.py:126","uraian":""}
+{"id":"A1008","metode":"POST","alamat":"/api/rfid/device-jobs/{job_id}/attempts/{attempt_id}/start","kode":"backend/routers/rfid_printers.py:119","uraian":""}
+{"id":"A1014","metode":"POST","alamat":"/api/rfid/printer-agent/telemetry","kode":"backend/routers/rfid_printers.py:91","uraian":""}
+{"id":"A1016","metode":"POST","alamat":"/api/rfid/printers/recover-effects","kode":"backend/routers/rfid_printers.py:508","uraian":""}
+{"id":"A1022","metode":"POST","alamat":"/api/rfid/v2/device/telemetry","kode":"backend/routers/rfid_v2.py:110","uraian":""}
+{"id":"A1023","metode":"POST","alamat":"/api/rfid/v2/events","kode":"backend/routers/rfid_v2.py:104","uraian":""}
+{"id":"A1024","metode":"PUT","alamat":"/api/rfid/v2/ops/devices/{device_id}/config","kode":"backend/routers/rfid_v2.py:127","uraian":""}
+{"id":"A1028","metode":"POST","alamat":"/api/rfid/v2/passages/{passage_id}/close","kode":"backend/routers/rfid_v2.py:121","uraian":""}
+{"id":"A1030","metode":"POST","alamat":"/api/rfid/v2/ops/devices/{device_id}/gate-parameters","kode":"backend/routers/rfid_v2_ops.py:129","uraian":""}
+{"id":"A1031","metode":"PUT","alamat":"/api/rfid/v2/ops/devices/{device_id}/protocol","kode":"backend/routers/rfid_v2_ops.py:113","uraian":""}
+{"id":"A1036","metode":"POST","alamat":"/api/rfid/v2/ops/health/check","kode":"backend/routers/rfid_v2_ops.py:207","uraian":""}
+{"id":"A1037","metode":"POST","alamat":"/api/rfid/v2/ops/crossings/move","kode":"backend/routers/rfid_v2_review.py:196","uraian":""}
+{"id":"A1038","metode":"POST","alamat":"/api/rfid/v2/ops/crossings/release","kode":"backend/routers/rfid_v2_review.py:182","uraian":""}
+{"id":"A1111","metode":"DELETE","alamat":"/api/sales-returns/{return_id}/attachments/{att_id}","kode":"backend/routers/sales_returns.py:1329","uraian":""}
+{"id":"A1115","metode":"POST","alamat":"/api/sales-returns/{return_id}/inspect/complete","kode":"backend/routers/sales_returns.py:503","uraian":""}
+{"id":"A1116","metode":"POST","alamat":"/api/sales-returns/{return_id}/inspect/start","kode":"backend/routers/sales_returns.py:484","uraian":""}
+{"id":"A1121","metode":"POST","alamat":"/api/sales-returns/{return_id}/relocate","kode":"backend/routers/sales_returns.py:1421","uraian":"Dinonaktifkan (L08 LN-081): roll tidak boleh berpindah gudang lewat satu klik."}
+{"id":"A1136","metode":"POST","alamat":"/api/sales-returns-precheck","kode":"backend/routers/sales_returns_qc2.py:85","uraian":""}
+{"id":"A1160","metode":"DELETE","alamat":"/api/payment-terms/{term_id}","kode":"backend/routers/settings.py:151","uraian":"Nonaktifkan syarat bayar. Baris khusus badan usaha dilepas total (kembali global)."}
+{"id":"A1161","metode":"PATCH","alamat":"/api/payment-terms/{term_id}","kode":"backend/routers/settings.py:125","uraian":""}
+{"id":"A1162","metode":"POST","alamat":"/api/payment-terms/{term_id}/override","kode":"backend/routers/settings.py:139","uraian":"Buat salinan syarat bayar ini khusus badan usaha aktif (FASE E-4 · E4.3)."}
+{"id":"A1163","metode":"PUT","alamat":"/api/settings","kode":"backend/routers/settings.py:64","uraian":"KF-T2 (standar §5 D8) — jalur lama DIMATIKAN: dulu menimpa dokumen `system_settings` langsung, tanpa baris"}
+{"id":"A1169","metode":"POST","alamat":"/api/sales-orders/{order_id}/override","kode":"backend/routers/so_override.py:57","uraian":""}
+{"id":"A1170","metode":"POST","alamat":"/api/sales-orders/{order_id}/override-preview","kode":"backend/routers/so_override.py:47","uraian":"G1-D — baca saja: roll di kota lain yang akan dilepas bila isian ini disimpan (pesanan jadi ambil sendiri). Layar"}
+{"id":"A1226","metode":"POST","alamat":"/api/supplier-prepayments/{ump_id}/approve","kode":"backend/routers/supplier_prepayments.py:118","uraian":""}
+{"id":"A1227","metode":"POST","alamat":"/api/supplier-prepayments/{ump_id}/attachments","kode":"backend/routers/supplier_prepayments.py:205","uraian":""}
+{"id":"A1228","metode":"DELETE","alamat":"/api/supplier-prepayments/{ump_id}/attachments/{att_id}","kode":"backend/routers/supplier_prepayments.py:225","uraian":""}
+{"id":"A1229","metode":"POST","alamat":"/api/supplier-prepayments/{ump_id}/cancel","kode":"backend/routers/supplier_prepayments.py:130","uraian":""}
+{"id":"A1232","metode":"POST","alamat":"/api/supplier-prepayments/{ump_id}/reject","kode":"backend/routers/supplier_prepayments.py:124","uraian":""}
+{"id":"A1234","metode":"POST","alamat":"/api/supplier-prepayments/{ump_id}/submit","kode":"backend/routers/supplier_prepayments.py:110","uraian":"Ajukan: potret kontrol dua orang; SELALU menunggu Setujui (G5-B putaran 1, R1.3). Tidak butuh orang kedua →"}
+{"id":"A1275","metode":"POST","alamat":"/api/transfers/inter-company","kode":"backend/routers/transfers.py:386","uraian":"PK-30 (IC-09) — DITUTUP. Dulu kasir memindah stok antar-PT di sini (izin `order.create`) tanpa harga & tanpa"}
+{"id":"A1288","metode":"PUT","alamat":"/api/uom-conversions/settings","kode":"backend/routers/uom_conversions.py:130","uraian":""}
+{"id":"A1326","metode":"POST","alamat":"/api/wilayah/validate","kode":"backend/routers/wilayah.py:53","uraian":""}
