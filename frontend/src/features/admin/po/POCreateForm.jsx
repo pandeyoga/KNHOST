@@ -1,7 +1,7 @@
 import KNDatePicker from "@/components/KNDatePicker";
 import Button from "../../../components/Button";
 import ResponsiveTable from "../../../components/ResponsiveTable";
-import { Bagian, DaftarNilai, Isian, Samping } from "../../purchasing/daftarBagian";
+import { Bagian, DaftarNilai, Isian } from "../../purchasing/daftarBagian";
 import { useEffect, useState } from "react";
 import { formatCurrency, formatDecimal, formatQty, isMasked, NOMINAL_MASK_RP, todayWib } from "../../../utils/formatters";
 import axios, { API } from "../../../services/apiClient";
@@ -20,6 +20,20 @@ import ProductColorChip from "../../../components/ProductColorChip";
 import ProductSelect from "../../../components/ProductSelect";
 import GroupEntityBadge, { GroupEntityNotice, isGroupEntityPartner }
   from "../../../components/GroupEntityBadge";
+
+/** Keterangan di bawah baris: permintaan asalnya, jumlah rollnya, dan dari mana harganya. Tidak ditaruh di samping isian supaya tidak bertumpuk. */
+function CatatanBaris({ r }) {
+  const harga = r.diketik ? "" : kalimatHarga(r.asal);
+  const ragu = !adaHarga(r.asal?.price) || r.asal?.source === "pr_estimate";
+  const bagian = [
+    r.pr?.length > 0 && <span key="pr" data-testid={`po-item-pr-${r.i}`} className={r.satuanBeda ? "text-kn-warning-text" : ""}>
+      {r.satuanBeda ? "Satuannya beda antar permintaan. Buat PO-nya sendiri-sendiri." : r.pr.map((x) => `${x.number} sisa ${formatQty(x.sisa)} ${r.unit}`).join(", ")}</span>,
+    r.qty_rolls != null && <span key="roll" data-testid={`po-item-qty-${r.i}`}>{formatQty(r.qty_rolls)} roll</span>,
+    r.inspection_requested && <span key="periksa" data-testid={`po-item-inspection-${r.i}`}>Minta diperiksa dulu</span>,
+    harga && <span key="harga" data-testid={`po-item-price-source-${r.i}`} className={ragu ? "text-kn-warning-text" : ""}>{harga}</span>,
+  ].filter(Boolean);
+  return bagian.length ? <p className="flex flex-wrap gap-x-4 gap-y-1 text-fs-12 text-kn-text-2">{bagian}</p> : null;
+}
 
 /**
  * POCreateForm — isi jendela "Buat pesanan pembelian" (kerangka dan simpannya `BuatPOModal`), dipakai semua pintu PO (PP-07).
@@ -245,15 +259,11 @@ export default function POCreateForm({
         {formData.items.length > 0 && (
           <div className="mt-3">
             <ResponsiveTable testId="po-items" what="barang" rows={formData.items.map((it, i) => ({ ...it, i, p: products.find((pr) => pr.id === it.product_id) || it }))} rowKey="i" rowTestId={(r) => `po-item-row-${r.i}`} columns={[
-              { key: "p", header: "Barang", mobile: "title", lebar: 240, render: (r) => <>{r.p?.sku} — {r.p?.name}<ProductColorChip product={r.p} supplierId={formData.supplier_id} compact className="ml-1" />
-                {r.inspection_requested && <Samping testId={`po-item-inspection-${r.i}`}>minta diperiksa</Samping>}
-                {r.pr?.length > 0 && <Samping testId={`po-item-pr-${r.i}`} perlu={r.satuanBeda}>{r.satuanBeda ? "satuannya beda antar permintaan" : r.pr.map((x) => `${x.number} sisa ${formatQty(x.sisa)} ${r.unit}`).join(", ")}</Samping>}</> },
-              { key: "qty", header: "Jumlah", align: "right", mobile: "subtitle", mobileWrap: true, lebar: 140, render: (r) => <>
-                <DecimalInput data-testid={`po-item-qty-input-${r.i}`} aria-label={`Jumlah ${r.p?.name || r.p?.sku || ""}`} min={0} suffix={r.unit} value={r.quantity} onChange={(v) => ubahBaris(r.i, { quantity: v })} />
-                {r.qty_rolls != null && <Samping testId={`po-item-qty-${r.i}`}>{formatQty(r.qty_rolls)} roll</Samping>}</> },
-              { key: "price", header: "Harga per satuan", align: "right", mobileWrap: true, lebar: 150, render: (r) => <>
-                <DecimalInput data-testid={`po-item-price-${r.i}`} aria-label={`Harga ${r.p?.name || r.p?.sku || ""}`} min={0} placeholder="Belum ada" value={r.price} onChange={(v) => ubahBaris(r.i, { price: v, diketik: true })} />
-                {!r.diketik && adaHarga(r.asal?.price) && <Samping testId={`po-item-price-source-${r.i}`} perlu={r.asal.source === "pr_estimate"}>{r.asal.source_label}</Samping>}</> },
+              { key: "p", header: "Barang", mobile: "title", lebar: 240, render: (r) => <>{r.p?.sku} — {r.p?.name}<ProductColorChip product={r.p} supplierId={formData.supplier_id} compact className="ml-1" /></> },
+              { key: "qty", header: "Jumlah", align: "right", mobile: "subtitle", mobileWrap: true, lebar: 140, render: (r) => (
+                <DecimalInput data-testid={`po-item-qty-input-${r.i}`} aria-label={`Jumlah ${r.p?.name || r.p?.sku || ""}`} min={0} suffix={r.unit} value={r.quantity} onChange={(v) => ubahBaris(r.i, { quantity: v })} />) },
+              { key: "price", header: "Harga per satuan", align: "right", mobileWrap: true, lebar: 150, render: (r) => (
+                <DecimalInput data-testid={`po-item-price-${r.i}`} aria-label={`Harga ${r.p?.name || r.p?.sku || ""}`} min={0} placeholder="Belum ada" value={r.price} onChange={(v) => ubahBaris(r.i, { price: v, diketik: true })} />) },
               { key: "disc", header: "Diskon", align: "right", lebar: 80, render: (r) => <span data-testid={`po-item-disc-${r.i}`}>{clampPct(r.discount_percent) > 0 ? `${clampPct(r.discount_percent)}%` : "—"}</span> },
               { key: "grade", header: "Grade", lebar: 150, render: (r) => (r.pr?.length
                 ? <KNSelect data-testid={`po-item-grade-${r.i}`} className="field" value={r.expected_grade || ""} placeholder="Pilih" options={gradeOptions} onValueChange={(v) => ubahBaris(r.i, { expected_grade: v })} />
@@ -262,7 +272,7 @@ export default function POCreateForm({
                 if (isMasked(r.price)) return <b data-testid={`po-item-linetotal-${r.i}`}>{r.price}</b>;
                 const sub = round2(num(r.price) * num(r.quantity));   // KN-D19
                 return <b data-testid={`po-item-linetotal-${r.i}`}>{formatCurrency(round2(sub - (pricing.allowItem ? sub * clampPct(r.discount_percent) / 100 : 0)))}</b>; } },
-            ]} below={(r) => (!r.diketik && r.asal && !adaHarga(r.asal.price) && r.asal.note ? <p data-testid={`po-item-price-note-${r.i}`} className="text-fs-12 text-kn-warning-text">{r.asal.note}</p> : null)}
+            ]} below={(r) => <CatatanBaris r={r} />}
               actions={(r) => <Button kecil testId={`remove-item-${r.i}`} onClick={() => onRemoveItem(r.i)}>Hapus</Button>} />
           </div>
         )}

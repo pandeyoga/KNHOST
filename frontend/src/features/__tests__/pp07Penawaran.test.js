@@ -7,7 +7,7 @@ jest.mock("../../services/apiClient", () => ({ __esModule: true, API: "/api",
   default: { get: (...a) => mockApi.get(...a), post: (...a) => mockApi.post(...a), defaults: { headers: { common: {} } } } }));
 jest.mock("../../components/KNSelect", () => ({ __esModule: true, default: ({ options = [], value, onValueChange, "data-testid": id }) => (
   <select data-testid={id} value={value} onChange={(e) => onValueChange(e.target.value)}><option value="" />{options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>) }));
-jest.mock("../../services/confirmService", () => ({ __esModule: true, askConfirm: jest.fn(() => Promise.resolve(true)) }));
+jest.mock("../../services/confirmService", () => ({ __esModule: true, askConfirm: () => Promise.resolve(true) }));
 jest.mock("../documents/DocumentActionsBar", () => ({ __esModule: true, default: () => null }));
 
 import RFQDetailPanel from "../purchasing/RFQDetailPanel";
@@ -28,7 +28,7 @@ const kiriman = () => mockApi.post.mock.calls.filter((c) => c[0].endsWith("/awar
 let akar;
 beforeEach(async () => {
   window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
-  mockApi.get.mockImplementation((u) => Promise.resolve({ data: u.includes("/rfqs/r1") ? RFQ : [] }));
+  mockApi.get.mockImplementation((u) => Promise.resolve({ data: u.endsWith("/compare") ? { suppliers: [], price_map: {}, lowest_per_line: {} } : u.includes("/rfqs/r1") ? RFQ : [] }));
   mockApi.post.mockResolvedValue({ data: { pos: [] } });
   const host = document.createElement("div"); document.body.appendChild(host); akar = createRoot(host);
   await act(async () => { akar.render(<RFQDetailPanel rfqId="r1" currentUser={{ permissions: { rfq: ["view", "update", "approve", "award"] } }} onClose={() => {}} />); });
