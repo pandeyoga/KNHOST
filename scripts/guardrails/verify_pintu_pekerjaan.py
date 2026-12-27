@@ -47,6 +47,12 @@ def dokumen(k: str) -> str:
     return "/".join(r[:n])
 
 
+def satu_dokumen(q: str, lama: Set[str]) -> bool:
+    """`…/trip/picking-list/cetak` adalah langkah di `…/trip/picking-list`; awalan satu ruas (`hr`) terlalu umum untuk disebut satu dokumen."""
+    a = dokumen(q)
+    return any(a == b or min(a, b, key=len).count("/") > 0 and max(a, b, key=len).startswith(min(a, b, key=len) + "/") for b in lama)
+
+
 def mirip(k: D.Keadaan, i: str, nama: str, n: int = 3) -> List[str]:
     """Pekerjaan yang namanya mirip `nama`, dengan pintu resminya."""
     o, _, aksi = i.partition("."); a = kata(nama) | kata(o); h = []
@@ -136,7 +142,7 @@ def periksa(k: D.Keadaan, dasar: Dict[str, Dict[str, str]] = None, ada_kartu=kar
             for q in qs:
                 butir[f"{i}|{q}"] = Masalah(f"Pintu tambahan untuk pekerjaan '{p['nama']}': {q}. Pekerjaan ini sudah punya {max(1, len(p['pintu']))} cara.", tempat[q], k.pintu_resmi(i),
                                             "Panggil pintu resminya, bukan membuat jalan baru. Bila yang baru ini penggantinya, tutup pintu lamanya di perubahan yang sama. "
-                                            + (f"Bila ini hanya langkah di dokumen yang sama, tulis kelas langkah di {D.BUKU}/rute.json. " if dokumen(q) in dok_lama[i] else "")
+                                            + (f"Bila ini hanya langkah di dokumen yang sama, tulis kelas langkah di {D.BUKU}/rute.json. " if satu_dokumen(q, dok_lama[i]) else "")
                                             + "Bila dua-duanya perlu ada, tanya pemilik, lalu tulis jawabannya di `izin` pekerjaan ini.", catat="")
 
     def pintu_sah(b: str) -> bool:
@@ -147,7 +153,7 @@ def periksa(k: D.Keadaan, dasar: Dict[str, Dict[str, str]] = None, ada_kartu=kar
             return True
         if q in p.get("rute_resmi", ()) and TANGGAL.match(p.get("disetujui_pemilik") or "") or i in kerja.baru:   # pintu resminya; pekerjaan baru yang belum disetujui sudah ditahan R4
             return True
-        return k.rute.get(q, {}).get("kelas") == "langkah" and dokumen(q) in dok_lama[i]
+        return k.rute.get(q, {}).get("kelas") == "langkah" and satu_dokumen(q, dok_lama[i])
     pintu = Bagian("pekerjaan_pintu", butir, "pekerjaan|alamat yang sudah ada saat dipasang. Hanya boleh menyusut.", lama_pintu, sah=pintu_sah)
     per_alamat: Dict[str, List[str]] = defaultdict(list)   # satu alamat yang menyentuh beberapa pekerjaan cukup ditahan sekali
     for b in pintu.baru:
@@ -243,6 +249,7 @@ def uji_diri() -> int:
         ("pintu kedua untuk pekerjaan yang baru disetujui", j(foto, kerja={**kerja, "retur.tukar": lengkap}, rute=daftar("POST /api/retur/{id}/foto", "retur.tukar")), ["Pintu"]),
         ("layar kedua mengirim alamat yang sama", j(lay={**layar, "C.jsx": layar["A.jsx"]}), ["Layar"]),
         ("kiriman pindah berkas bukan layar kedua", j(lay={"C.jsx": layar["A.jsx"], "B.jsx": layar["B.jsx"]}), []),
+        ("satu dokumen: alamat bertingkat ya, sekadar satu modul tidak", [satu_dokumen("POST /api/logistics/trip/picking-list/cetak", {"logistics/trip"}), satu_dokumen("POST /api/hr/leave/{id}/x", {"hr"}), satu_dokumen("POST /api/hr/leave/{id}/x", {"hr/leave"})], [True, False, True]),
         ("kartu kosong ditolak", len(kartu_kurang("## 1. Pekerjaannya\nid: (isi)\n## 3. Pintu resminya\nservices/x.py:f\n")), 9),
         ("kartu lengkap diterima", kartu_kurang("".join(f"## {b}\nisi\n" for b in BAGIAN)), []),
     ])
