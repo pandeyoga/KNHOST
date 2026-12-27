@@ -27,7 +27,9 @@
     "P01:laporan.lihat|B0228~B0165|angka_beda",
     "P12:selisih_bayar.hitung|B0698~B0057|angka_beda",
     "P12:selisih_bayar.hitung|A0797~A0049|angka_beda:semua_pt",
-    "P12:penagihan.ingatkan|J001~B0057|angka_beda"
+    "P12:penagihan.ingatkan|J001~B0057|angka_beda",
+    "B:lama|T-12|angka_beda",
+    "L/L1:faktur_jual.cetak|cetak_faktur~layar_tagihan|angka_beda:nota_debit"
    ]
   },
   {
@@ -50,7 +52,9 @@
    "temuan": [
     "P01:penagihan.catat|komputer~hp|angka_beda",
     "P01:penagihan.ingatkan|B0173~B0166|angka_beda",
-    "P01:penagihan.ingatkan|A0183~A0180|tidak_saling_tahu"
+    "P01:penagihan.ingatkan|A0183~A0180|tidak_saling_tahu",
+    "L/L6:penagihan.periksa|kartu_pelanggan~umur_piutang~meja_keuangan|angka_beda:tunai_terkirim",
+    "L/L6:penagihan.periksa|meja_keuangan~umur_piutang|angka_beda:cicilan"
    ]
   },
   {
@@ -138,7 +142,10 @@
     "P16:target.ubah|B0393~B0458|angka_beda:persen",
     "P19:laporan.periksa|beranda~hp~laporan|nama_beda:hari_ini",
     "P05:kepemilikan_desain.putuskan|B0255~export_design_sales|angka_beda",
-    "P11:retur_jual.setujui|B0942~unduhan|angka_beda:unduhan"
+    "P11:retur_jual.setujui|B0942~unduhan|angka_beda:unduhan",
+    "L/L6:unduhan.ekspor|rapor_sales~dasbor_penjualan|angka_beda:batal",
+    "B:lama|T-13|angka_beda",
+    "B:lama|T-01|angka_beda"
    ]
   },
   {
@@ -229,7 +236,9 @@
     "P08:stok.periksa|pohon_rak~saldo|angka_beda",
     "P08:lot.ubah|sisa_tersedia~saldo|angka_beda",
     "P19:laporan.periksa|tanya_kn~stok|angka_beda:tersedia",
-    "B:angka|rantai_makloon~perkiraan_hasil|angka_beda"
+    "B:angka|rantai_makloon~perkiraan_hasil|angka_beda",
+    "L/L6:stok.periksa|stok_terinci~status_stok~rincian_barang|angka_beda:akan_datang",
+    "L/L6:unduhan.ekspor|saldo_stok~layar_saldo|angka_beda:dipesan"
    ]
   },
   {
@@ -321,7 +330,11 @@
     "P03:harga_jual.tetapkan|A0151~A0841|angka_beda:harga_sekarang",
     "P03:harga_jual.tetapkan|kartu_sku~pricelist~harga_khusus|nama_beda",
     "P03:harga_pelanggan.tetapkan|hp~komputer|angka_beda",
-    "B:angka|daftar_induk~kepala_artikel|angka_beda"
+    "B:angka|daftar_induk~kepala_artikel|angka_beda",
+    "L/L1:barang.cetak|label_produk~harga_pt|angka_beda:harga",
+    "C/P03:harga_jual.tetapkan|A1188~A0840|angka_beda:pesanan_khusus",
+    "C/P03:harga_jual.tetapkan|sample~checkout|angka_beda:harga_umum",
+    "C/P03:harga_jual.tetapkan|A0874~A0841|tidak_saling_tahu:harga_pt_menang"
    ]
   },
   {
@@ -378,7 +391,8 @@
    ],
    "sumber_usulan": "B0912 (tenggat lewat dan belum disetor)",
    "temuan": [
-    "P04:contoh_rnd.ingatkan|sample R&D~laporan~papan pengingat|angka_beda"
+    "P04:contoh_rnd.ingatkan|sample R&D~laporan~papan pengingat|angka_beda",
+    "L/L6:contoh_rnd.ingatkan|pustaka_warna~riwayat_labdip|angka_beda:semua_jenis"
    ]
   },
   {
@@ -466,7 +480,9 @@
    "temuan": [
     "P06:pemasok.ubah|B1043~B0767|angka_beda:total_belanja",
     "P06:po.ubah|L-P06-1|angka_beda:perkiraan_total",
-    "B:angka|kartu_pemasok~barang_pemasok|angka_beda:harga_terakhir"
+    "B:angka|kartu_pemasok~barang_pemasok|angka_beda:harga_terakhir",
+    "L/L6:pemasok.periksa|kartu_pemasok_skor~daftar_po|angka_beda:semua_pt",
+    "L/L6:laporan.periksa|tanya_kn~daftar_po|angka_beda:kontrak_payung"
    ]
   },
   {
@@ -484,7 +500,8 @@
    ],
    "sumber_usulan": "grir_service (dari jurnal)",
    "temuan": [
-    "P13:tagihan_pemasok.catat|A1304~A0162|aturan_beda:tiga_arah"
+    "P13:tagihan_pemasok.catat|A1304~A0162|aturan_beda:tiga_arah",
+    "L/L9:tagihan_pemasok.catat|kontrabon_belum_ditagih~gr-ir|angka_beda:dua_hitungan"
    ]
   },
   {
@@ -513,7 +530,9 @@
     "P13:tagihan_pemasok.ingatkan|tanya_kn~B1084|angka_beda:hutang",
     "P13:tagihan_pemasok.ingatkan|A0162~J002|tidak_saling_tahu:kontrabon",
     "P13:tagihan_pemasok.ingatkan|A0631~B1084|tidak_saling_tahu:biaya_masuk",
-    "P13:bayar_pemasok.bayar|A0170~B1084|angka_beda:nota_debit_sebagian"
+    "P13:bayar_pemasok.bayar|A0170~B1084|angka_beda:nota_debit_sebagian",
+    "L/L6:tagihan_pemasok.ingatkan|meja_keuangan~hutang_pemasok|angka_beda:po_belum_datang",
+    "E/E7:periode.tutup|hutang_cocok~buku_pembantu_cocok|angka_beda:biaya_masuk"
    ]
   },
   {
@@ -568,7 +587,9 @@
     "P15:pajak.bayar|B1054~B1046|angka_beda",
     "P15:pajak.catat|A1243~A1256|tidak_saling_tahu",
     "P13:tagihan_pemasok.batal|A1306~A0566|batal_beda:faktur_pajak",
-    "P13:faktur_pajak_masukan.catat|A0565~A0708|hasil_beda:dpp_makloon"
+    "P13:faktur_pajak_masukan.catat|A0565~A0708|hasil_beda:dpp_makloon",
+    "L/L6:faktur_pajak.cocokkan|pencocokan_ppn~tab_ppn|angka_beda:setoran",
+    "L/L6:laporan.periksa|tanya_kn~pusat_pajak|angka_beda:ppn"
    ]
   },
   {
@@ -599,7 +620,8 @@
     "P14:kas_kecil.isi_ulang|A0827~A0375|tidak_saling_tahu",
     "P14:rekonsiliasi_bank.abaikan|A0074~A0065|angka_beda",
     "P14:rekening.ubah|L-P14-1~B0096|nama_beda",
-    "P15:laporan.periksa|B0321~B0329~B0357|angka_beda"
+    "P15:laporan.periksa|B0321~B0329~B0357|angka_beda",
+    "E/E7:kas.batal|A0098~A0140|angka_beda:buku_kas_bulan_lalu"
    ]
   },
   {
@@ -641,7 +663,9 @@
    "temuan": [
     "P15:konsolidasi.tetapkan|B0149:tahun~B0149:tanggal|angka_beda",
     "P15:laporan.periksa|B0321~B0322|angka_beda",
-    "P19:laporan.periksa|tanya_kn~profitabilitas|angka_beda:laba"
+    "P19:laporan.periksa|tanya_kn~profitabilitas|angka_beda:laba",
+    "L/L6:laporan.periksa|margin_barang~margin_pasangan|angka_beda",
+    "L/L6:laporan.periksa|neraca~laba_rugi~beranda_keuangan|angka_beda:laba_berjalan"
    ]
   },
   {
@@ -676,7 +700,9 @@
    ],
    "sumber_usulan": "interco (saldo per pasangan) dikurangi eliminasi otomatis",
    "temuan": [
-    "P15:konsolidasi.tetapkan|A0159~otomatis|hasil_beda"
+    "P15:konsolidasi.tetapkan|A0159~otomatis|hasil_beda",
+    "D/P15:transaksi_antar_pt.bayar|saldo~jadwal_bayar|angka_beda:volume",
+    "D/P15:periode.tutup|daftar_periksa~A0605|angka_beda"
    ]
   },
   {
@@ -770,7 +796,8 @@
     "P09:kiriman.terima|hari_riwayat|angka_beda",
     "P09:barang_retur.kirim|A0668~antrean_sj|tidak_saling_tahu",
     "P19:meja.periksa|beranda~gudang|angka_beda:terlambat",
-    "B:angka|antrean_kirim~buat_pengiriman|angka_beda:500"
+    "B:angka|antrean_kirim~buat_pengiriman|angka_beda:500",
+    "B:lama|L-26|angka_beda"
    ]
   },
   {
@@ -825,7 +852,8 @@
    "temuan": [
     "P16:absen.catat|A0453~A0457|hasil_beda:telat",
     "P16:absen.catat|B0405~B0408|angka_beda",
-    "P16:lembur.ajukan|B0408~B0405|angka_beda"
+    "P16:lembur.ajukan|B0408~B0405|angka_beda",
+    "C/P16:karyawan.pindahkan|A0469~A0499|angka_beda:upah_lembur"
    ]
   },
   {
@@ -1018,7 +1046,8 @@
    ],
    "sumber_usulan": "stock_count_service",
    "temuan": [
-    "P17:opname.pindai|A0979~A0445|hasil_beda"
+    "P17:opname.pindai|A0979~A0445|hasil_beda",
+    "B:lama|SG-10|angka_beda"
    ]
   },
   {
@@ -1041,7 +1070,8 @@
    "temuan": [
     "P19:meja.periksa|hp_lencana~hp_daftar|angka_beda:tugas",
     "P10:perbaikan.terima|hitung_hp~daftar_hp|angka_beda",
-    "P17:pindah_gudang.terima|A1280~A0423~gerbang|pintu_buntu:kembali"
+    "P17:pindah_gudang.terima|A1280~A0423~gerbang|pintu_buntu:kembali",
+    "L/L5:laporan.periksa|beranda~lonceng|angka_beda:tugas_tertunda"
    ]
   },
   {
@@ -1076,7 +1106,9 @@
     "P19:meja.periksa|tanya_kn~pusat_persetujuan|angka_beda:jenis",
     "P19:meja.periksa|beranda~pusat_persetujuan|angka_beda:saya",
     "P05:desain.setujui|antrean_permintaan~antrean_desain|angka_beda",
-    "P05:desain.setujui|A0288~antrean_desain|tidak_saling_tahu"
+    "P05:desain.setujui|A0288~antrean_desain|tidak_saling_tahu",
+    "C/P19:meja.periksa|pusat_persetujuan~wewenang|angka_beda:semua_orang",
+    "L/L4:pesanan.periksa|sales-admin-desk~approval-inbox|angka_beda:diperiksa"
    ]
   },
   {
@@ -1091,7 +1123,8 @@
    ],
    "sumber_usulan": "Sejak diajukan",
    "temuan": [
-    "P18:po.setujui|approval-inbox~backlog|angka_beda:umur"
+    "P18:po.setujui|approval-inbox~backlog|angka_beda:umur",
+    "L/L9:meja.periksa|selisih_bayar~meja~kontrabon|aturan_kembar:umur_hari"
    ]
   },
   {
@@ -1140,7 +1173,9 @@
    ],
    "sumber_usulan": "goods_receipt_close_service.compute_recon",
    "temuan": [
-    "P07:barang_datang.terima|A0399~A0514|tidak_saling_tahu"
+    "P07:barang_datang.terima|A0399~A0514|tidak_saling_tahu",
+    "B:lama|SG-05|angka_beda",
+    "D/P07:barang_datang.putuskan|A0400|angka_beda:klaim_tertinggal"
    ]
   },
   {
@@ -1362,7 +1397,10 @@
    ],
    "sumber_usulan": "Hitungan server (B0920)",
    "temuan": [
-    "P02:pesanan.buat|keranjang_hp~checkout|angka_beda"
+    "P02:pesanan.buat|keranjang_hp~checkout|angka_beda",
+    "L/L1:pesanan.cetak|cetak_so~layar_so|angka_beda:diskon",
+    "L/L2:pesanan.periksa|hp_sales~komputer_pesanan|angka_beda:diskon_baris",
+    "B:lama|SK-14|angka_beda"
    ]
   },
   {
@@ -1488,7 +1526,8 @@
    ],
    "sumber_usulan": "capaian (B0458)",
    "temuan": [
-    "P16:target.ubah|B0393~B0458|angka_beda:persen"
+    "P16:target.ubah|B0393~B0458|angka_beda:persen",
+    "L/L6:laporan.periksa|beranda_sales~beranda_manajer~capaian|angka_beda:tertagih"
    ]
   }
  ]

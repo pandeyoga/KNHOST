@@ -1,0 +1,1730 @@
+{
+"P02:cadangan_roll.kunci|A1090~A1075|aturan_beda": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"barang_salah_kirim"
+]
+},
+"P02:cadangan_roll.lepas|A1093~A1091|pintu_buntu": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"stok"
+]
+},
+"P04:pesanan.lepas|barang khusus tiba~konfirmasi pesanan|aturan_beda": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"barang_salah_kirim"
+]
+},
+"P02:pesanan.tutup|A1085~A0766|pintu_buntu": {
+"kelompok": "normal",
+"menyangkut": [
+"uang"
+]
+},
+"P01:termin_pelanggan.tetapkan|A0214~A0179|aturan_beda": {
+"kelompok": "normal",
+"menyangkut": [
+"uang"
+]
+},
+"P04:contoh_rnd.batal|batal di R&D~batal dari pesanan khusus|tidak_saling_tahu": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"waktu"
+]
+},
+"P04:contoh_rnd.putuskan|komputer~hp|isian_ulang:hp": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang"
+]
+},
+"P04:pesanan_khusus.batal|batal pesanan penjualan~pesanan khusus|tidak_saling_tahu": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"P04:pesanan_khusus.terbitkan|otomatis~tombol|pintu_buntu": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"P04:pesanan_khusus.ubah|ubah pesanan~pengadaan pesanan khusus|tidak_saling_tahu:jumlah": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"P04:pesanan_khusus.ubah|satu barang~banyak barang|aturan_beda:hapus": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"P04:spesifikasi.tolak|tolak~lengkapi lagi|pintu_buntu": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"waktu"
+]
+},
+"P05:desain.pasang|A0256~A0874|aturan_beda": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"barang_salah_kirim"
+]
+},
+"P05:desain.setujui|A0281~A1181|tidak_saling_tahu": {
+"kelompok": "normal",
+"menyangkut": [
+"barang_salah_kirim"
+]
+},
+"P05:kepemilikan_desain.lepas|A0255~A1187|batal_beda": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"stok"
+]
+},
+"P06:po.buat|A0875~A0891|tidak_saling_tahu:permintaan_terbuka": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"P06:po.buat|kartu_tanya_kn~A0875|hasil_beda:satuan": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"P19:po.buat|tanya_kn~saran_beli|angka_beda": {
+"kelompok": "normal",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"P06:po.setujui|A0877_persetujuan~A0877_pusat|aturan_beda:versi": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang"
+]
+},
+"P18:po.setujui|lonceng~A0877|aturan_beda": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang"
+]
+},
+"P06:po.ubah|A0876~A0885|aturan_beda:kedatangan_dihitung": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"stok"
+]
+},
+"P06:retur_beli.buat|A0897~A0520|hasil_beda:permintaan_dibuka": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"stok"
+]
+},
+"P07:barang_datang.hitung|A0517~A0408~A0526|batal_beda": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"stok"
+]
+},
+"P07:barang_datang.terima|A0399~A0514|aturan_beda": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"P07:barang_datang.terima|A0399~A0514|hasil_beda": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"stok"
+]
+},
+"P10:barang_ditahan.tolak|A0575~A0520|pintu_buntu": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"P08:opname.setujui|A0221~A0226|hasil_beda": {
+"kelompok": "normal",
+"menyangkut": [
+"stok"
+]
+},
+"P08:opname.setujui|A0226~A0221|aturan_beda:roll_dipesan": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"stok",
+"barang_salah_kirim"
+]
+},
+"P08:opname.setujui|A0226~A0955|tidak_saling_tahu": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"C/P08:roll.ubah|A0926~A0090|aturan_beda:bs_dipesan": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"P09:barang_keluar.perbaiki|A0775~A0781|hasil_beda": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"P17:barang_keluar.muat|A0774~A0445|hasil_beda": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"waktu"
+]
+},
+"P09:kiriman.buat|A0637~A0662|hasil_beda": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"P09:kiriman.buat|A0771~A0662|pintu_buntu": {
+"kelompok": "normal",
+"menyangkut": [
+"waktu"
+]
+},
+"P09:kiriman.terima|A0644~A1092|hasil_beda": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"P09:kiriman.ubah|A0638~A0670|hasil_beda": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"barang_salah_kirim"
+]
+},
+"P09:kiriman.ubah|A0670~layar_alasan|pintu_buntu": {
+"kelompok": "normal",
+"menyangkut": [
+"uang"
+]
+},
+"P09:kiriman.ubah|A0950~A0766|hasil_beda": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"barang_salah_kirim"
+]
+},
+"P14:ongkir.bayar|A1106~A0654|hasil_beda": {
+"kelompok": "normal",
+"menyangkut": [
+"uang"
+]
+},
+"P09:barang_keluar.ambil|A0782~daftar_ambil|aturan_beda": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"stok"
+]
+},
+"P10:hasil_makloon.terima|A0699~A0399|hasil_beda:warna": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang"
+]
+},
+"P08:perbaikan.kirim|A0679~A0955|hasil_beda": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"C/P08:perbaikan.terima|A0953~A1202|hasil_beda:dijual_dua_kali": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"stok"
+]
+},
+"P10:perbaikan.terima|A0953~A0572|aturan_beda": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"stok",
+"barang_salah_kirim"
+]
+},
+"P10:produksi.selesaikan|A0870~A0699|hasil_beda": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"P10:qc_kedatangan.putuskan|A0520~hp_kedatangan|pintu_buntu": {
+"kelompok": "normal",
+"menyangkut": [
+"stok"
+]
+},
+"P10:qc_kedatangan.putuskan|A0572~A0520|hasil_beda": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"stok"
+]
+},
+"P10:qc_kedatangan.putuskan|A0572~gerbang_bs|pintu_buntu": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"stok"
+]
+},
+"C/P10:inspeksi.periksa|A0925~A0573|aturan_beda:siapa": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"stok"
+]
+},
+"P11:barang_retur.putuskan|A1141~A0090~A0951|tidak_saling_tahu": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"stok"
+]
+},
+"P11:barang_retur.putuskan|A1141~A1124|batal_beda": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"P13:tagihan_biaya.ubah|A0331~A1310|pintu_buntu": {
+"kelompok": "normal",
+"menyangkut": [
+"uang"
+]
+},
+"P15:transaksi_antar_pt.bayar|A0594~A0609~A0371|aturan_beda": {
+"kelompok": "normal",
+"menyangkut": [
+"uang"
+]
+},
+"P15:konsolidasi.tetapkan|A0159~otomatis|hasil_beda": {
+"kelompok": "normal",
+"menyangkut": [
+"uang"
+]
+},
+"P16:insentif.catat|A0186~A0504|hasil_beda": {
+"kelompok": "normal",
+"menyangkut": [
+"uang"
+]
+},
+"P16:karyawan.nonaktifkan|A0447~A0448|hasil_beda": {
+"kelompok": "normal",
+"menyangkut": [
+"uang"
+]
+},
+"P17:tag_rfid.pasang|A1001~A1000~A0525~otomatis_terima~A0992~A0442|hasil_beda": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"waktu"
+]
+},
+"P17:cetak.periksa|A1003~A0442|tidak_saling_tahu": {
+"kelompok": "normal",
+"menyangkut": [
+"waktu"
+]
+},
+"P18:kirim_pesan.kirim|A0239~wa_otomatis|pintu_buntu": {
+"kelompok": "normal",
+"menyangkut": [
+"waktu"
+]
+},
+"P18:templat.ubah|A0319~A0805|pintu_buntu": {
+"kelompok": "normal",
+"menyangkut": [
+"waktu"
+]
+},
+"C/P02:cadangan_roll.kunci|A0766~A1093|hasil_beda": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"stok"
+]
+},
+"E/E2:cadangan_roll.kunci|A0572~A0766|hasil_beda:grade_b_ke_pesanan_a": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"barang_salah_kirim"
+]
+},
+"E/E6:harga_khusus.setujui|A0835~A0834|aturan_beda:isi_berubah": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"E/E1:pesanan.ubah|A0766~A0950|aturan_beda:per_kiriman": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"waktu"
+]
+},
+"E/E1:pesanan.ubah|A0766~A1090|pintu_buntu:per_roll": {
+"kelompok": "normal",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"D/P03:satuan.tetapkan|A0874~A0517|hasil_beda:po_berjalan": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"E/E3:pesanan_khusus.batal|A1187~A0874|pintu_buntu:terkunci_pelanggan": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"C/P04:pesanan_khusus.putuskan|acc labdip~acc proofing|aturan_beda": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang",
+"barang_salah_kirim"
+]
+},
+"E/E3:pesanan_khusus.putuskan|A1181~A1191|tidak_saling_tahu:warna_revisi": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"barang_salah_kirim"
+]
+},
+"L/L3:kontrak_pemasok.buat|A0881~A0875|hasil_beda:harga_jual": {
+"kelompok": "normal",
+"menyangkut": [
+"uang"
+]
+},
+"D/P06:pemasok.ubah|A1239|aturan_beda:rekening": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang"
+]
+},
+"C/P06:permintaan_beli.buat|saran_beli~form_pr|pintu_buntu:alasan_jalur": {
+"kelompok": "normal",
+"menyangkut": [
+"waktu"
+]
+},
+"E/E6:permintaan_beli.setujui|A0889~A0892|aturan_beda:isi_berubah": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"C/P06:po.buat|A0875|angka_beda:harga_ganti_satuan": {
+"kelompok": "normal",
+"menyangkut": [
+"uang"
+]
+},
+"C/P06:po.buat|A0882~A0875|pintu_buntu:pt_kontrak": {
+"kelompok": "normal",
+"menyangkut": [
+"waktu"
+]
+},
+"L/L1:po.cetak|cetak_po~layar_po|hasil_beda": {
+"kelompok": "normal",
+"menyangkut": [
+"uang",
+"barang_salah_kirim"
+]
+},
+"D/P06:po.tutup|A0885~A0899|batal_beda:ganti_barang_membuka_sisa": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"B:lama|FS-17|hasil_beda": {
+"kelompok": "normal",
+"menyangkut": [
+"stok"
+]
+},
+"L/L5:barang_datang.terima|pengaturan~selesaikan_terima|pintu_buntu:status_lot": {
+"kelompok": "normal",
+"menyangkut": [
+"stok"
+]
+},
+"L/L7b:barang_datang.terima|A0899~A0514|hasil_beda:putusan_qc_terbawa": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"D/P07:pindah_antar_gudang_perintah.batal|A0918~A0920|hasil_beda:sudah_jalan": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"stok"
+]
+},
+"E/E4:barang_bs.tetapkan|A0090~A0089|aturan_beda:nilai_hilang_lebih_dulu": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"E/E5:barang_ditahan.tahan|A1056~A0669|tidak_saling_tahu:gagal_sesudah_surat_jalan": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"stok",
+"barang_salah_kirim"
+]
+},
+"D/P08:opname.hitung|A0227~A0222|hasil_beda:lebih_20000": {
+"kelompok": "normal",
+"menyangkut": [
+"stok"
+]
+},
+"D/P08:opname.hitung|A0228~A0230|pintu_buntu:aplikasi_tertahan": {
+"kelompok": "normal",
+"menyangkut": [
+"waktu"
+]
+},
+"D/P08:opname.setujui|A0221~A0226|aturan_beda:janji_potong": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"stok",
+"barang_salah_kirim"
+]
+},
+"D/P08:pindah_gudang.batal|A1276~A1280|hasil_beda:tiba_di_tujuan": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"stok"
+]
+},
+"L/L8:pindah_gudang.berangkatkan|hp_transfer~komputer_transfer~A0782|aturan_beda:roll_tidak_dimuat": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"stok"
+]
+},
+"L/L5:pindah_gudang.terima|J008~A1276|tidak_saling_tahu:pesanan_gugur": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"stok"
+]
+},
+"E/E4:potong.potong|A1150~A1075|aturan_beda:contoh_tanpa_batas": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"D/P08:roll.ubah|A0618~A0226|aturan_beda:panjang_tak_wajar": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"L/L7:stok.pakai|A0807~A0870~A1199~A0955~A1150~antar_pt|aturan_beda:disisihkan": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"E/E1:barang_keluar.perbaiki|A0775~A1090|hasil_beda:pengganti_potongan": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"stok",
+"barang_salah_kirim"
+]
+},
+"L/L8:kiriman.gagal|A0673~A1276~A1280|aturan_beda:kembali_tanpa_dihitung": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"stok"
+]
+},
+"D/P09:kiriman.terima|hp_sopir|pintu_buntu:tanpa_sinyal": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"waktu"
+]
+},
+"D/P09:kiriman.terima|hp_sopir~A0644|pintu_buntu:sebagian": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"D/P09:perjalanan.ubah|A0663~A0669|batal_beda:kurangi_sesudah_sj": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"stok",
+"barang_salah_kirim"
+]
+},
+"D/P09:surat_jalan.terbitkan|A0771|hasil_beda:semua_truk_sekaligus": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"stok",
+"barang_salah_kirim"
+]
+},
+"D/P09:surat_jalan.terbitkan|A0771~A0669|hasil_beda:bagi_truk_terpotong": {
+"kelompok": "normal",
+"menyangkut": [
+"stok",
+"barang_salah_kirim"
+]
+},
+"D/P09:surat_jalan.terbitkan|A0771~A0782|hasil_beda:roll_rekan_ikut": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"stok",
+"barang_salah_kirim"
+]
+},
+"D/P09:surat_jalan.terbitkan|A0771~antrean_hp|aturan_beda:ditolak_belakangan": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"barang_salah_kirim"
+]
+},
+"E/E1:surat_jalan.terbitkan|A0669~A0672~A0771|hasil_beda:terbit_separuh": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"D/P07:hasil_makloon.terima|A0694~A0399|batal_beda:kiriman_ditahan": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"E/E2:hasil_makloon.terima|A0399~A0412~A0699|pintu_buntu:lupa_sebagian": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"E/E2:hasil_makloon.terima|A0399~A0699|hasil_beda:grade_b_hilang": {
+"kelompok": "normal",
+"menyangkut": [
+"uang",
+"stok",
+"barang_salah_kirim"
+]
+},
+"E/E2:makloon.ubah|A0706~A0694~A0699~A0707|pintu_buntu:mitra_berhenti": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"L/L8:perbaikan.kirim|A0955~cetak_sj_makloon~cetak_sj|aturan_beda:tanpa_surat_jalan": {
+"kelompok": "normal",
+"menyangkut": [
+"waktu"
+]
+},
+"C/P10:perbaikan.tagih|hp_perbaikan~A0957~A0956|pintu_buntu": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang"
+]
+},
+"L/L8:perbaikan.terima|A0953~A0412~A1280|pintu_buntu:kembali_sebagian": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"L/L8:perbaikan.terima|A0953~A0703~A0089|aturan_beda:hilang_tanpa_persetujuan": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"E/E4:barang_retur.terima|A1117~A0621|hasil_beda:potongan_tanpa_label": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"E/E4:barang_retur.terima|A1117~daftar_gudang|pintu_buntu:belum_dibawa": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"stok"
+]
+},
+"E/E5:retur_antar_pt.terima|A0964~A0587|hasil_beda:turun_mutu_menggantung": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"D/P12:selisih_bayar.putuskan|A0049~A0361|hasil_beda:belum_dikirim": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"D/P12:uang_masuk.catat|A0049~hp_antrean|tidak_saling_tahu:tanpa_sinyal": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"D/P13:tagihan_biaya.catat|A0330~J026|tidak_saling_tahu:draf_bulanan": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"C/P13:tagihan_pemasok.catat|A0708~A1304|aturan_beda:ppn_mitra": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang",
+"pajak"
+]
+},
+"E/E6:tagihan_pemasok.setujui|A1305~approval-inbox|aturan_beda:selisih_harga": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang"
+]
+},
+"C/P15:konsolidasi.tetapkan|pinjaman~jual_beli|hasil_beda": {
+"kelompok": "normal",
+"menyangkut": [
+"uang"
+]
+},
+"C/P15:transaksi_antar_pt.kirim|A1332~A1277|tidak_saling_tahu": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"stok",
+"barang_salah_kirim"
+]
+},
+"D/P16:gaji.batal|A0508~A0499|hasil_beda:pajak_setahun": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"pajak"
+]
+},
+"C/P16:gaji.tetapkan|A0471~A0499|hasil_beda:tanpa_riwayat": {
+"kelompok": "normal",
+"menyangkut": [
+"uang"
+]
+},
+"D/P16:insentif.bayar|A0499~A0470|hasil_beda:pindah_pt": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"D/P16:karyawan.nonaktifkan|A0447~A0499|hasil_beda:gaji_bulan_lalu": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"D/P16:karyawan.pindahkan|A0470~A0499|hasil_beda:digaji_dua_pt": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"E/E6:harga_khusus.setujui|approval-inbox~hp|aturan_beda:isi": {
+"kelompok": "tergantung_pintu"
+},
+"E/E6:izin_kredit.putuskan|approval-inbox~credit-overrides|aturan_beda:isi": {
+"kelompok": "tergantung_pintu"
+},
+"E/E6:meja.periksa|approval-inbox~hp|pintu_buntu:isi_baris": {
+"kelompok": "normal"
+},
+"L/L2:masukan_pelanggan.catat|hp_sales~komputer_pesanan|pintu_buntu": {
+"kelompok": "tergantung_pintu"
+},
+"B:lama|R-06|pintu_buntu": {
+"kelompok": "normal"
+},
+"D/P03:satuan.tetapkan|A0874~A1285|aturan_beda:batas": {
+"kelompok": "tergantung_pintu"
+},
+"D/P03:varian.nonaktifkan|A0874~penegakan_rnd|aturan_beda": {
+"kelompok": "tergantung_pintu"
+},
+"D/P06:po.ubah|A0876~A0877|aturan_beda:pengubah_menyetujui": {
+"kelompok": "tergantung_pintu"
+},
+"D/P06:retur_beli.buat|A0897|aturan_beda:tanpa_bukti": {
+"kelompok": "tergantung_pintu"
+},
+"C/P06:po.buat|A0875~A0891|aturan_beda:jumlah_nol": {
+"kelompok": "tergantung_pintu"
+},
+"B:lama|FS-10|angka_beda": {
+"kelompok": "tergantung_pintu"
+},
+"B:lama|L-18|pintu_buntu": {
+"kelompok": "tergantung_pintu"
+},
+"D/P15:transaksi_antar_pt.bayar|A0594~A0609~A0097|aturan_beda:orang_kedua": {
+"kelompok": "tergantung_pintu"
+},
+"E/E5:transaksi_antar_pt.buat|A0614~A0595~A1332|aturan_beda:di_bawah_harga_pokok": {
+"kelompok": "normal"
+},
+"E/E7:transaksi_antar_pt.kirim|A0597~A1277|hasil_beda:beda_bulan": {
+"kelompok": "normal"
+},
+"D/P16:gaji.bayar|A0503|hasil_beda:tunai_dan_bank": {
+"kelompok": "normal"
+},
+"C/P16:gaji.hitung|A0499~A0457|hasil_beda:belum_terjadi": {
+"kelompok": "normal"
+},
+"L/L3:transaksi_antar_pt.buat|A0595~A0606~A0587|aturan_beda:tanggal": {
+"kelompok": "normal"
+},
+"D/P09:kiriman.buat|A0662~A0637|aturan_beda:sopir_lepas": {
+"kelompok": "tergantung_pintu"
+},
+"C/P03:koreksi_pesanan.ajukan|A0151~menu|pintu_buntu": {
+"kelompok": "tergantung_pintu"
+},
+"L/L1:laporan.periksa|tanya_kn~paket_tutup_buku|nama_beda:umur_piutang": {
+"kelompok": "normal"
+},
+"B:lama|L-11|aturan_beda": {
+"kelompok": "tergantung_pintu"
+},
+"L/L3:bayar_pemasok.bayar|A1237~A1307|isian_ulang:rekening_pemasok": {
+"kelompok": "normal"
+},
+"L/L3:faktur_pajak_masukan.catat|A1304~A0565|isian_ulang": {
+"kelompok": "normal"
+},
+"D/P13:bayar_pemasok.bayar|A1307~A0823|aturan_beda:bukti_transfer": {
+"kelompok": "normal"
+},
+"E/E1:cadangan_roll.ganti|A1090~layar|aturan_beda:lebih_dari_pesanan": {
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"E/E1:pesanan.tutup|A1085~A0644|hasil_beda:urutan": {
+"menyangkut": [
+"waktu"
+]
+},
+"C/P04:spesifikasi.setujui|bersama pemenang~pengajuan otomatis|aturan_beda:dua_orang": {
+"menyangkut": [
+"waktu"
+]
+},
+"B:lama|W-02|tidak_saling_tahu": {
+"menyangkut": [
+"waktu"
+]
+},
+"L/L1:makloon.cetak|cetak_spk~cetak_rfq|aturan_beda:pesaing": {
+"menyangkut": [
+"waktu"
+]
+},
+"L/L8:perjalanan.susun|kirim_pelanggan~pindah_gudang~perintah_simpan~makloon~perbaikan|aturan_beda:sopir_mobil": {
+"menyangkut": [
+"waktu"
+]
+},
+"L/L4:persetujuan.ingatkan|kas_keluar~uang_lain|tidak_saling_tahu:kabar_uang": {
+"menyangkut": [
+"waktu"
+]
+},
+"L/L4:cuti.ajukan|A0480~hr-leave|tidak_saling_tahu:kabar": {
+"menyangkut": [
+"waktu"
+]
+},
+"E/E1:cadangan_roll.lepas|A1091|tidak_saling_tahu:sales_asal": {
+"menyangkut": [
+"stok"
+]
+},
+"E/E2:pesanan.batal|A1082~A0766~A0894|tidak_saling_tahu:po_tetap": {
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"E/E3:rute_barang.tetapkan|pemenang_sample~rute_artikel|hasil_beda": {
+"menyangkut": [
+"waktu"
+]
+},
+"D/P11:klaim_retur.kirim|A0963~A0966|aturan_beda:batas_pemasok": {
+"menyangkut": [
+"uang"
+]
+},
+"D/P07:barang_datang.terima|A0393~A0402~A0418|pintu_buntu:dokumen_menyusul": {
+"menyangkut": [
+"stok"
+]
+},
+"D/P12:titipan_bank.pakai|A0072~A0049|pintu_buntu:lebih_bayar": {
+"menyangkut": [
+"uang"
+]
+},
+"D/P15:transaksi_antar_pt.buat|A0595~A0614~A0604|pintu_buntu:stok": {
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"D/P06:tagihan_pemasok.catat|A1304|pintu_buntu:satu_faktur_dua_po": {
+"menyangkut": [
+"uang"
+]
+},
+"L/L2:uang_masuk.catat|hp_kartu_pelanggan~hp_kartu_pesanan|aturan_beda:lapor_bayar": {
+"menyangkut": [
+"waktu"
+]
+},
+"L/L4:uang_masuk.catat|A0049~A0794|tidak_saling_tahu:kabar_sales": {
+"menyangkut": [
+"waktu"
+]
+},
+"L/L1:faktur_jual.cetak|document-center~rincian_pesanan|aturan_beda:batal": {
+"menyangkut": [
+"uang"
+]
+},
+"L/L1:dokumen.cetak|cetak_layar~cetak_pdf|hasil_beda:kop": {
+"menyangkut": [
+"waktu"
+]
+},
+"E/E7:opname.setujui|A0221~A0140|hasil_beda:tanggal_opname": {
+"menyangkut": [
+"uang"
+]
+},
+"D/P07:barang_datang.catat|A0393~A0722|pintu_buntu:barang_tanpa_po": {
+"menyangkut": [
+"stok"
+]
+},
+"L/L4:opname.tolak|A0224~opname_kas|tidak_saling_tahu:kabar": {
+"menyangkut": [
+"waktu"
+]
+},
+"L/L5:laporan.lihat|daftar_status~kamus|aturan_kembar:nama_status": {
+"menyangkut": [
+"waktu"
+]
+},
+"L/L1:unduhan.ekspor|csv_layar~csv_layar|hasil_beda:angka_teks": {
+"menyangkut": [
+"waktu"
+]
+},
+"L/L8:kiriman.gagal|hp_sopir_kiriman~hp_sopir_jemput|tidak_saling_tahu:barang_di_truk": {
+"menyangkut": [
+"stok"
+]
+},
+"L/L2:barang_datang.hitung|hp_terima~hp_terima_tanpa_sinyal|hasil_beda:grade": {
+"menyangkut": [
+"stok"
+]
+},
+"B:lama|G-34|aturan_beda": {
+"menyangkut": [
+"stok"
+]
+},
+"L/L1:barang.cetak|label_produk~harga_pt|angka_beda:harga": {
+"menyangkut": [
+"waktu"
+]
+},
+"L/L1:retur_beli.cetak|cetak_retur_beli~layar_retur_beli|hasil_beda:nilai": {
+"menyangkut": [
+"waktu"
+]
+},
+"E/E1:ambil_sendiri.selesaikan|A0641|aturan_beda:tunai_belum_bayar": {
+"menyangkut": [
+"uang"
+]
+},
+"L/L8:gerbang.catat|A1028~kiriman_gagal|pintu_buntu:gagal_kirim": {
+"menyangkut": [
+"waktu"
+]
+},
+"L/L4:kiriman.terima|A0644~lonceng|hasil_beda:semua_sales": {
+"menyangkut": [
+"waktu"
+]
+},
+"C/P06:po.buat|A1046~A0875|aturan_beda:jalur_makloon": {
+"menyangkut": [
+"uang"
+]
+},
+"D/P07:barang_datang.putuskan|A0400~A0516~A0517|aturan_beda:orang_yang_sama": {
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"E/E5:surat_jalan.terbitkan|A0669~A1056|aturan_beda:gagal_belum_ditutup": {
+"menyangkut": [
+"barang_salah_kirim"
+]
+},
+"D/P09:kiriman.kirim_ulang|A0644~A0670|pintu_buntu:alamat_salah": {
+"menyangkut": [
+"barang_salah_kirim"
+]
+},
+"D/P09:kiriman.buat|A0662~A0669|aturan_beda:alamat_lama": {
+"menyangkut": [
+"barang_salah_kirim"
+]
+},
+"P03:harga_khusus.ubah|A0834~A0207|tidak_saling_tahu": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang"
+]
+},
+"P02:pesanan.batal|A1145~A1082|hasil_beda": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"C/P02:pesanan.buat|pesanan_khusus~checkout|pintu_buntu": {
+"kelompok": "normal",
+"menyangkut": [
+"uang"
+]
+},
+"P03:koreksi_pesanan.ajukan|A0151~A0766|aturan_beda": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang",
+"pajak"
+]
+},
+"P03:koreksi_pesanan.ajukan|A0151~A0766|hasil_beda": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"P03:harga_pelanggan.tetapkan|A0835~A0207|hasil_beda": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang"
+]
+},
+"P03:harga_pt.tetapkan|A0842~A0841|hasil_beda": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang"
+]
+},
+"P03:varian.gabung|A0751~A0207|tidak_saling_tahu": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"P04:barang.buat|persetujuan spesifikasi~kode dari pesanan khusus|cara_lama": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang"
+]
+},
+"P04:pesanan_khusus.batal|batal barang~batal seluruhnya|pintu_buntu": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"waktu"
+]
+},
+"P04:pesanan_khusus.kunci|satu barang~banyak barang|aturan_beda": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang"
+]
+},
+"P05:biaya_kampanye.catat|A0732~A0097|aturan_beda": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang"
+]
+},
+"P05:kepemilikan_desain.tetapkan|A0249~A1177|aturan_beda": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"waktu"
+]
+},
+"C/P06:barang_pemasok.tetapkan|A0891~A0875|angka_beda:satuan_harga_terakhir": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"P06:harga_pokok.batal|A0633|pintu_buntu": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"P06:permintaan_beli.buat|saran_beli~form_pr|hasil_beda:satuan": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang"
+]
+},
+"P06:po.batal|A0884~A0885|aturan_beda:tagihan": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"P06:po.buat|A0891~A0875|hasil_beda:harga": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"P06:po.buat|A1046~A0891|hasil_beda:satuan_dasar": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"stok"
+]
+},
+"P06:po.ubah|A0876~A0875|hasil_beda:harga_tambahan": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang"
+]
+},
+"P06:retur_beli.buat|A0897~A0520|hasil_beda:nilai_nota": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang"
+]
+},
+"P06:retur_beli.buat|A0897~A1114|hasil_beda:alur": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang"
+]
+},
+"P11:klaim_retur.kirim|A0962~A0963|hasil_beda": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang"
+]
+},
+"P11:klaim_retur.kirim|A0963~A0964|aturan_beda:antar_pt": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"P07:barang_datang.hitung|A0410~A0526|aturan_beda": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"stok"
+]
+},
+"D/P07:barang_datang.terima|A0517~A0526~A0514|hasil_beda:campur_ketik_pindai": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"D/P07:barang_datang.terima|A0526~A0514|hasil_beda:roll_tertinggal": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"stok"
+]
+},
+"D/P07:barang_datang.terima|A0876~A0399~A0514|hasil_beda:harga_belum_disetujui": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"P07:barang_datang.terima|A0393~A0405~A0399|hasil_beda": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"stok"
+]
+},
+"P07:barang_datang.terima|A0399~A0514|batal_beda": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"P07:barang_masuk_manual.catat|A1327~A0722~A0616|cara_lama": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"P08:barang_ditahan.tahan|A0927~A1199|hasil_beda": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"stok"
+]
+},
+"P08:stok.catat|A0616~A0725~A0221|aturan_beda": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"stok"
+]
+},
+"P09:ongkir.bayar|A0659~A0330|tidak_saling_tahu": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"P09:ongkir.catat|A0652~A1106|hasil_beda": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"P11:ongkir.tagih|A0974|pintu_buntu": {
+"kelompok": "normal",
+"menyangkut": [
+"uang"
+]
+},
+"P09:surat_jalan.batal|A0673~A0771|pintu_buntu": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"P09:surat_jalan.batal|A0673~A1092|batal_beda": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"P10:klaim_makloon.ajukan|A0572~A0695|pintu_buntu": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"P10:makloon.kirim|A0698~A0687|hasil_beda": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"stok"
+]
+},
+"P10:perbaikan.terima|A0953~grade_service|hasil_beda": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"P10:perbaikan.terima|A1202~A0953|hasil_beda": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"P12:denda.bayar|A0790~A0051|pintu_buntu": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"P12:denda.ubah|A0788~J018|tidak_saling_tahu": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"P15:faktur_pajak.batal|A0602~A1247~A0566|batal_beda": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"pajak"
+]
+},
+"C/P12:saldo_titipan.kembalikan|A0361~A0798|tidak_saling_tahu": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"P12:saldo_titipan.kembalikan|A0798~A0361|aturan_beda": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang"
+]
+},
+"P12:saldo_titipan.kembalikan|A0799~A0361|batal_beda": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"P14:uang_masuk.batal|A0072~A0082|batal_beda": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"P12:uang_masuk.catat|A0049~A0794|aturan_beda": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"P12:uang_masuk.catat|A0072~A0079|hasil_beda": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"P13:aset.catat|A0362~A0330|aturan_beda:kas": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang",
+"pajak"
+]
+},
+"P13:aset.catat|A0362~A1306|batal_beda:tanpa_pintu": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"P13:bayar_pemasok.batal|A1308~A0634|batal_beda:tanpa_pintu": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"P13:bayar_pemasok.bayar|A0170~A1307|aturan_beda:orang_kedua": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang"
+]
+},
+"P13:bayar_pemasok.bayar|A1307~A0170|hasil_beda:nota_debit": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang"
+]
+},
+"P13:faktur_pajak_masukan.catat|A0565~A0708|hasil_beda:dpp_makloon": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"pajak"
+]
+},
+"P13:tagihan_biaya.catat|A0330~A0734|aturan_beda:ppn": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang",
+"pajak"
+]
+},
+"P13:tagihan_biaya.catat|A0631~A0330|tidak_saling_tahu:faktur_dobel": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"P13:tagihan_pemasok.batal|A1306~A0566|batal_beda:faktur_pajak": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"pajak"
+]
+},
+"P13:tagihan_pemasok.catat|A1304~po|tidak_saling_tahu:syarat_po": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"pajak"
+]
+},
+"P13:tagihan_pemasok.ingatkan|J002~B1084|angka_beda:jatuh_tempo": {
+"kelompok": "normal",
+"menyangkut": [
+"uang"
+]
+},
+"P13:uang_muka_pemasok.potong|A1307~A0167|aturan_beda:kontrabon": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang"
+]
+},
+"P13:bayar_pemasok.batal|A1308~A0172|batal_beda:potongan": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"D/P06:tagihan_pemasok.catat|A1304~A1307|aturan_beda:bayar_sebelum_barang": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"P14:kas.catat|A0097~A0077|pintu_buntu": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"P14:kas.catat|A0097~A0383|hasil_beda": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang"
+]
+},
+"P14:kas.batal|A0098~A0387|hasil_beda": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"P14:opname_kas.setujui|A0121~A0097|pintu_buntu": {
+"kelompok": "normal",
+"menyangkut": [
+"uang"
+]
+},
+"P14:penggantian_biaya.batal|A0943~A0098|pintu_buntu": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"P14:rekonsiliasi_bank.catat|A0066~A0375|tidak_saling_tahu": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang"
+]
+},
+"P14:setoran_kas.batal|A0126~A0051|pintu_buntu": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"P14:uang_muka_karyawan.batal|A0115~A0102|pintu_buntu": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"P14:uang_muka_karyawan.batal|A0116~A0820|batal_beda": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"C/P14:pindah_dana.buat|A0361~A0066|tidak_saling_tahu": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"P15:gagal_posting.perbaiki|A0390~isi_ulang_saat_menyala|hasil_beda": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang",
+"pajak"
+]
+},
+"P14:pajak.bayar|A0066~A1256|tidak_saling_tahu": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"pajak"
+]
+},
+"P15:transaksi_antar_pt.bayar|A0594~A0609~A0605~A0371|batal_beda": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"P15:transaksi_antar_pt.kirim|A0594~A0604|pintu_buntu": {
+"kelompok": "normal",
+"menyangkut": [
+"uang"
+]
+},
+"P15:transaksi_antar_pt.kirim|A1281~A0604|tidak_saling_tahu": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"P16:absen.catat|A0454~A0457~A0455|pintu_buntu": {
+"kelompok": "normal",
+"menyangkut": [
+"uang"
+]
+},
+"P16:insentif.bayar|A0499~A0533|hasil_beda:peralihan": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang"
+]
+},
+"P16:iuran_gaji.bayar|A0497~A0097|hasil_beda": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"pajak"
+]
+},
+"P16:lembur.putuskan|A0487~A0483|batal_beda": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"P16:lembur.putuskan|A0487~A0499|hasil_beda": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"P16:masukan_gaji.batal|A0496~A0533|batal_beda": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"P16:gaji.hitung|A0499~A0458|tidak_saling_tahu": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"C/P03:harga_jual.tetapkan|A0874~A0841|tidak_saling_tahu:harga_pt_menang": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"uang"
+]
+},
+"D/P06:po.buat|A1046~A0890|tidak_saling_tahu:permintaan_batal": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"D/P06:po.ubah|A0876~A1304|hasil_beda:ganti_pemasok_sesudah_terima": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"D/P06:po.ubah|A0876~A1304|tidak_saling_tahu:tagihan_lama": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"E/E2:retur_beli.batal|A0903~kontrabon|pintu_buntu:nota_sudah_dipotong": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"D/P06:retur_beli.buat|A0897|hasil_beda:tanpa_roll": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"E/E2:retur_beli.putuskan|A0907~A0899|hasil_beda:bulan_tutup": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"D/P07:surat_jalan_pemasok.catat|A0699~A0418|aturan_beda:makloon_dobel": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"D/P08:opname.setujui|A0221~A0221|aturan_beda:dua_sesi_serentak": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"D/P08:opname.setujui|A0226~pengiriman|pintu_buntu:roll_sudah_keluar": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"stok"
+]
+},
+"E/E5:pindah_gudang.catat|A1278~A1276|pintu_buntu:kurang_saat_kembali": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"stok"
+]
+},
+"L/L7:perbaikan.terima|A0953~ganti_varian_grade|hasil_beda:identitas_roll": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"stok"
+]
+},
+"D/P12:uang_masuk.catat|A0079~A0049|tidak_saling_tahu:kas_sama": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"D/P13:tagihan_pemasok.setujui|A1305~A0899|tidak_saling_tahu:retur_saat_menunggu": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"D/P14:pindah_dana.buat|A0066~A0375|tidak_saling_tahu:sisi_lawan": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"D/P14:setoran_kas.terima|A0126~A0079|tidak_saling_tahu:mutasi": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"D/P15:transaksi_antar_pt.bayar|A0594~A0590|batal_beda": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+},
+"C/P16:karyawan.pindahkan|A0469~A0486|tidak_saling_tahu:lembur": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang"
+]
+}
+}
