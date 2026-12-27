@@ -97,3 +97,9 @@ Kata pemilik: "selanjutnya harus ada konversi dari benang jadinya berapa misalka
 
 ## T-25. Order makloon: jumlah hasil tanpa satuan
 Kata pemilik: "selain itu hasil kok tidak ada satuanya ?". Kotak "Jumlah hasil" memang tidak menulis satuan apa pun, dan "Qty Bahan (unit)" serta "Rp/unit" memakai kata "unit". Semua isian jumlah dan harga wajib menulis satuannya dari barang yang dipilih, dan bisa diganti dengan konversi (yard, meter, kg, roll). Cari isian jumlah tanpa satuan di layar lain.
+
+## T-26. Satuan bahan mengikuti master barangnya (keputusan)
+Kata pemilik: "greige bisa jadi kg dimana hasilnya adalah yard untuk finished goodsnya tergantung master dari greigenya. benang juga satuan kg ke greige bisa jadi yard".
+* **Keputusan pemilik:** satuan tiap tahap diambil dari master barangnya. Benang kg; greige kg atau yard; barang jadi yard. Konversinya antara berat dan panjang, jadi pertanyaan rumus di T-24 dianggap terjawab: lewat berat (gramasi x lebar, atau angka "yard per kg" barang), bukan nomor benang.
+* Diuji langsung ke mesin hitung (`makloon_calc_service.estimate_output`; barang jadi 160 g/m2 x 1,48 m; susut celup 5%, tenun 3%, angka contoh). Untuk 1.000 yard jadi: greige bersatuan kg butuh 227,9 kg; greige bersatuan yard (150 g/m2 x 1,6 m) butuh 1.038,6 yard; benangnya sama, 235,0 kg. Mesin sudah mengikuti satuan master.
+* **Celah:** greige bersatuan yard tanpa gramasi dan lebar tetap diberi angka, memakai 1 yard greige = 1 yard jadi dikurangi susut (1.052,6 yard pada contoh ini), hanya dengan peringatan; benangnya tidak bisa dihitung. Usul: gramasi dan lebar (atau yard per kg) wajib untuk greige bersatuan yard, diminta di tempat, tidak ditebak.
