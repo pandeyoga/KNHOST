@@ -149,7 +149,7 @@ export default function SupplierPriceList({ supplierId, canManage }) {
         {canManage && <Button testId="add-price-entry-button" onClick={openCreate}>Tambah harga</Button>}
       </div>
 
-      <FormModal open={showForm && canManage} onClose={() => { setShowForm(false); setEditId(null); }} size="md" testId="price-entry-form"
+      <FormModal open={showForm && canManage} onClose={() => { setShowForm(false); setUbahan(null); }} size="md" testId="price-entry-form"
         title={editId ? "Ubah harga beli" : "Tambah harga beli"} busy={busy} error={formErr}
         onSubmit={handleSubmit} submitLabel="Simpan" submitTestId="submit-price-entry-button" cancelTestId="cancel-price-entry-button">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

@@ -2494,6 +2494,13 @@ async def run_bootstrap() -> None:
     except Exception as exc:  # noqa: BLE001 — jangan gagalkan startup
         import logging
         logging.getLogger("bootstrap").warning("[KODE] penyapu ganti varian grade dilewati: %s", exc)
+    try:   # GQ-1 — pesanan yang QC-nya sudah lulus di versi lama tidak tertahan sesudah pemasangan
+        from services.qc_pesanan import siapkan_data_lama
+        if _n := await siapkan_data_lama():
+            print(f"[bootstrap] GQ-1 permintaan QC pesanan lama disiapkan: {_n}")
+    except Exception as exc:  # noqa: BLE001 — jangan gagalkan startup; job "Barang Pending Siap" mengulangnya
+        import logging
+        logging.getLogger("bootstrap").warning("[GQ-1] permintaan QC pesanan lama belum disiapkan: %s", exc)
     # FASE E-7 (E7.2/E7.7) — setiap badan usaha melihat badan usaha grup LAIN sebagai
     # pemasok bertipe "Entitas grup" (jangkar navigasi + dasar pagar PO/SO). Idempotent.
     try:

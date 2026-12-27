@@ -354,6 +354,9 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
   pesanan 1000 roll ini bisa di hari itu dengan banyak armada dan bisa partial hari berbeda". (3) Ragu soal susunan halaman gudang dan pengiriman: "tempat inputnya
   apakah terpecah pecah atau saling berjauhan". (4) "saya ingin deploy dulu yang terkini", lalu laporan lengkap semua yang ditampung, bergambar. Butir 1 sampai 3 diuji
   dan ditampung; belum ada yang diperbaiki.
+- **27 Des, tinjauan GQ-1 oleh yang bukan pembuatnya.** Tiga hal menahan rilis dan sudah dibetulkan: rincian SPK pesanan yang selesai merusak layar, pesanan lama yang
+  sudah lulus QC contoh tertahan sesudah pemasangan, dan roll cacat yang belum dikirim hasilnya ikut berangkat bila QC dibatalkan. Pemeriksa baru: INV-NAMA-01.
+  Rincian dan yang masih ditampung: `hasil/GQ-1.md`.
 
 ## Temuan di luar unit
 

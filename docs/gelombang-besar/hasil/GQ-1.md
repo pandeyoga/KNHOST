@@ -52,4 +52,24 @@ Status: `implemented_pending_review`. Asalnya: S1 sampai S6 di `PENERIMAAN_OCR_D
 ## Yang belum
 
 * Cek muat dengan alat pindai RFID tidak menyebut QC di layarnya; server tetap menolak keberangkatannya.
-* Belum ditinjau oleh yang bukan pembuatnya.
+
+## Tinjauan oleh yang bukan pembuatnya, 27 Des
+
+Tiga hal menahan rilis dan sudah dibetulkan, masing-masing dengan uji yang gagal dulu:
+
+1. **Rincian SPK pesanan yang sudah selesai merusak layar** di komputer, juga tepat sesudah hasil dikirim. Sebabnya satu nama (`can`) lupa diimpor; build dan
+   uji yang ada tidak menangkapnya. Pemeriksa baru INV-NAMA-01 (`verify_nama_layar.py`) kini memeriksa semua layar. Ia menemukan satu lagi: menutup jendela harga beli
+   di kartu pemasok juga merusak layar, dan itu juga dibetulkan.
+2. **Pesanan lama yang QC contohnya sudah lulus** tertahan sesudah pemasangan sampai job pertama jalan (dua jam). Sekarang disiapkan saat server menyala.
+3. **Roll yang sudah ditandai tidak lolos tetapi hasilnya belum dikirim** ikut berangkat bila sales membatalkan QC. Sekarang roll itu ditahan dan diganti dulu, juga bila
+   servernya mati di tengah pembatalan.
+
+Ditampung, belum dibetulkan (tidak menghasilkan stok atau uang yang salah):
+
+* Hasil satu SPK dikirim sekaligus; sebagian roll belum bisa dilepas lebih dulu.
+* Mengirim hasil 200 roll dengan 10 yang ditolak memakan sekitar 32 detik.
+* Bila server mati saat hasil dikirim, penggantian rollnya menyusul 10 sampai 20 menit kemudian.
+* Pesanan contoh lama yang sudah terkirim sebagian diminta satu contoh lagi.
+* Pengganti roll yang ditolak bisa memotong roll utuh.
+* Sesudah pindah gudang, satu pesanan bisa punya dua SPK.
+* Pesanan contoh (sample) tidak menampilkan bagian QC di rinciannya.

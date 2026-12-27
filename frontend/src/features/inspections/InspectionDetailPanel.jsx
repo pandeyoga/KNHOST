@@ -11,6 +11,7 @@ import ErrorNotice from "../../components/ErrorNotice";
 import StatusBadge from "../../components/StatusBadge";   // FIX-8 — lencana status baku
 import KNSelect from "../../components/KNSelect";
 import QtyDual from "../../components/QtyDual";
+import { can } from "../../config/roles";
 import { askConfirm, askReason } from "../../services/confirmService";
 import { notifySuccess } from "../../utils/feedback";
 import { formatDate, formatQty } from "../../utils/formatters";

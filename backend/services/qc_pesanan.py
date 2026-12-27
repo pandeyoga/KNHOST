@@ -414,21 +414,45 @@ async def putuskan(ins_id: str, decision: str, remark: str, actor: Dict[str, Any
             tanpa = [ln.get("roll_no") or "-" for ln in tolak if len(alasan_baris(ln, note)) < minim]
             if tanpa:
                 raise ins.InspectionError(f"Tulis alasan roll yang tidak lolos ({', '.join(tanpa[:5])}), minimal {minim} huruf. Sales dan gudang membaca alasan ini.")
-            dec = "tolak" if len(tolak) == len(lines) else "terima_sebagian" if tolak else "turun_grade" if dec == "turun_grade" else "terima"
-            waktu = now_iso()
-            await ins._save(doc, "finished", f"Hasil dikirim: {len(lines) - len(tolak)} lolos, {len(tolak)} tidak lolos", actor, note, status=ins.STATUS_DONE,
-                            decision=dec, decision_label=ins.DECISIONS[dec], remark=note, reject_reason=note if dec == "tolak" else "", finished_at=waktu,
-                            decided_by=actor.get("name", ""), decided_at=waktu, per_roll=True, efek_pesanan="jalan")
+            await _simpan_hasil(doc, "turun_grade" if dec == "turun_grade" else "terima", len(tolak), note, actor)
             await _teruskan(order_id)
     finally:
         _diam.reset(penanda)
     return safe_doc(await db.inspections.find_one({"id": ins_id}, {"_id": 0}))
 
 
+async def _simpan_hasil(doc: Dict[str, Any], lolos: str, n_tolak: int, note: str, actor: Dict[str, Any], keterangan: str = "") -> None:
+    """Tulis hasil per roll satu SPK; akibatnya dikerjakan `_teruskan`, atau `susulkan` bila prosesnya mati sesudah ini."""
+    from services import inspection_service as ins
+    n, waktu = len(doc.get("lines") or []), now_iso()
+    dec = "tolak" if n_tolak == n else "terima_sebagian" if n_tolak else lolos
+    await ins._save(doc, "finished", f"Hasil dikirim: {n - n_tolak} lolos, {n_tolak} tidak lolos", actor, keterangan or note, status=ins.STATUS_DONE,
+                    decision=dec, decision_label=ins.DECISIONS[dec], remark=note, reject_reason=note if dec == "tolak" else "", finished_at=waktu,
+                    decided_by=actor.get("name", ""), decided_at=waktu, per_roll=True, efek_pesanan="jalan")
+
+
+async def _kirim_tolakan(order_id: str, keterangan: str) -> None:
+    """Permintaan QC hendak dibatalkan, padahal ada roll yang sudah dinyatakan tidak lolos dan hasilnya belum dikirim: hasil itu dikirim
+    atas nama petugasnya, supaya roll cacatnya ditahan dan diganti. Roll yang belum diperiksa keluar dari SPK dan tetap milik pesanan.
+    Dikerjakan SEBELUM permintaannya dihapus: bila putus di tengah, gerbang kirim masih menahan dan `susulkan` meneruskannya."""
+    from services import inspection_service as ins
+    for d in await spk_buka(order_id):
+        tolak = [ln for ln in d.get("lines") or [] if ln.get("qc_at") and ln.get("decision") == "tolak"]
+        if tolak:
+            await _keluarkan(d, [ln for ln in d["lines"] if not ln.get("qc_at")])
+            await _simpan_hasil(await ins._load(d["id"]), "terima", len(tolak), "", {"name": tolak[0].get("qc_by") or "QC"}, keterangan)
+    async for d in _belum_tuntas(order_id):                # termasuk sisa percobaan sebelumnya yang putus
+        await _efek(d)
+
+
+def _belum_tuntas(order_id: str) -> Any:
+    return db.inspections.find({"kind": "sales_order", "ref_doc_id": order_id, "status": "done", "efek_pesanan": "jalan"}, {"_id": 0}).sort("finished_at", 1)
+
+
 async def _teruskan(order_id: str) -> None:
     """Akibat hasil yang sudah tersimpan. Tidak menggagalkan hasilnya: yang belum tuntas tetap menahan barangnya dan diulang job."""
     try:
-        async for doc in db.inspections.find({"kind": "sales_order", "ref_doc_id": order_id, "status": "done", "efek_pesanan": "jalan"}, {"_id": 0}).sort("finished_at", 1):
+        async for doc in _belum_tuntas(order_id):
             await _efek(doc)
         await _selaraskan(order_id)
     except Exception:  # noqa: BLE001 — lihat docstring
@@ -470,6 +494,13 @@ async def susulkan(order_ids: Optional[Iterable[str]] = None) -> int:
     except Exception:  # noqa: BLE001 — dicoba lagi pada putaran berikutnya
         logger.exception("[qc_pesanan] belum semua SPK QC pesanan mengikuti pesanannya")
     return n
+
+
+async def siapkan_data_lama() -> int:
+    """Saat server menyala: permintaan QC dari versi sebelum GQ-1 belum punya ringkasan dan daftar roll contoh, jadi pesanan yang contohnya
+    sudah lulus terbaca "belum diperiksa" dan tertahan. Sekali per pesanan; putaran berikutnya tidak menemukan apa-apa. → jumlahnya."""
+    ids = [o["id"] async for o in db.sales_orders.find({"qc_request.mode": {"$in": list(MODE)}, "qc_request.ringkas": {"$exists": False}, "status": {"$in": list(AKTIF)}}, {"_id": 0, "id": 1})]
+    return await susulkan(ids) if ids else 0
 
 
 async def _ulang_efek(order_id: str) -> None:
@@ -533,33 +564,39 @@ async def ubah(order_id: str, mode: str, sample_pct: float, alasan: str, actor: 
         raise HTTPException(status_code=400, detail="Pilih QC seluruh roll, QC contoh, atau tanpa QC.")
     if mode == "sampling" and not 1 <= float(sample_pct or 0) <= 100:
         raise HTTPException(status_code=400, detail="Besar contoh antara 1% dan 100%.")
-    async with kunci_pesanan(KUNCI + order_id, "mengubah permintaan QC", sebutan=SEBUTAN):
-        so = await _pesanan(order_id)
-        if sebab := tak_bisa_diubah(so):
-            raise HTTPException(status_code=409, detail=sebab)
-        lama = so.get("qc_request") or {"mode": "none"}
-        sama = lama.get("mode") == mode and (mode != "sampling" or float(lama.get("sample_pct") or 10) == float(sample_pct))
-        if sama:
-            return so
-        siapa = {"oleh": actor.get("name") or "", "at": now_iso()}
-        if mode == "none":
-            why = require_reason(alasan, label="Alasan membatalkan QC")
-            baru = {**{k: lama[k] for k in ("tolakan", "naik") if lama.get(k)}, "mode": "none", "status": "not_required", "dibatalkan": {**siapa, "alasan": why, "semula": sebutan_mode(lama)}}
-        else:
-            why = (alasan or "").strip()
-            baru = {k: v for k, v in lama.items() if k in ("contoh", "tolakan", "naik", "inspection_id", "inspection_number", "decided_at")}
-            baru.update({"mode": mode, "sample_pct": float(sample_pct or 10), "status": "required", "requested_by": siapa["oleh"], "requested_at": siapa["at"]})
-        res = await db.sales_orders.update_one({"id": order_id, "status": so.get("status"), "qc_request.mode": lama.get("mode") if so.get("qc_request") else None},
-                                               {"$set": {"qc_request": baru, "updated_at": now_iso()}})
-        if not res.matched_count:
-            raise HTTPException(status_code=409, detail="Pesanan ini baru saja berubah. Muat ulang lalu coba lagi.")
-        if mode == "none":
-            await _tutup(await spk_buka(order_id), f"Permintaan QC dibatalkan: {why}", actor)
-        else:
-            await _selaraskan(order_id)
-        dari = sebutan_mode(lama) if lama.get("mode") in MODE else "Tanpa QC"
-        ke = sebutan_mode(baru) if mode != "none" else "Tanpa QC"
-        await rdt._catat(so, "Permintaan QC diubah", f"{dari} menjadi {ke}" + (f": {why}" if why else ""), actor)
+    penanda = _diam.set(True)
+    try:
+        async with kunci_pesanan(KUNCI + order_id, "mengubah permintaan QC", sebutan=SEBUTAN):
+            so = await _pesanan(order_id)
+            if sebab := tak_bisa_diubah(so):
+                raise HTTPException(status_code=409, detail=sebab)
+            lama = so.get("qc_request") or {"mode": "none"}
+            sama = lama.get("mode") == mode and (mode != "sampling" or float(lama.get("sample_pct") or 10) == float(sample_pct))
+            if sama:
+                return so
+            siapa = {"oleh": actor.get("name") or "", "at": now_iso()}
+            if mode == "none":
+                why = require_reason(alasan, label="Alasan membatalkan QC")
+                await _kirim_tolakan(order_id, f"Permintaan QC dibatalkan sales: {why}")
+                so = await _pesanan(order_id)              # mengganti roll bisa mengubah keadaan pesanannya
+                baru = {**{k: lama[k] for k in ("tolakan", "naik") if lama.get(k)}, "mode": "none", "status": "not_required", "dibatalkan": {**siapa, "alasan": why, "semula": sebutan_mode(lama)}}
+            else:
+                why = (alasan or "").strip()
+                baru = {k: v for k, v in lama.items() if k in ("contoh", "tolakan", "naik", "inspection_id", "inspection_number", "decided_at")}
+                baru.update({"mode": mode, "sample_pct": float(sample_pct or 10), "status": "required", "requested_by": siapa["oleh"], "requested_at": siapa["at"]})
+            res = await db.sales_orders.update_one({"id": order_id, "status": so.get("status"), "qc_request.mode": lama.get("mode") if so.get("qc_request") else None},
+                                                   {"$set": {"qc_request": baru, "updated_at": now_iso()}})
+            if not res.matched_count:
+                raise HTTPException(status_code=409, detail="Pesanan ini baru saja berubah. Muat ulang lalu coba lagi.")
+            if mode == "none":
+                await _tutup(await spk_buka(order_id), f"Permintaan QC dibatalkan: {why}", actor)
+            else:
+                await _selaraskan(order_id)
+            dari = sebutan_mode(lama) if lama.get("mode") in MODE else "Tanpa QC"
+            ke = sebutan_mode(baru) if mode != "none" else "Tanpa QC"
+            await rdt._catat(so, "Permintaan QC diubah", f"{dari} menjadi {ke}" + (f": {why}" if why else ""), actor)
+    finally:
+        _diam.reset(penanda)
     return await _pesanan(order_id)
 
 

@@ -314,7 +314,10 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   SPK lahir sendiri saat pesanannya dikerjakan gudang, satu per gudang, dan mengikuti roll yang dipegang pesanan. Petugas QC memutus per roll dan
   mengirim hasilnya sendiri; roll yang tidak lolos ditahan, diganti, dan gantinya diperiksa. Contoh yang tidak lolos membuat semua roll diperiksa.
   Satu pintu `services/qc_pesanan.py` (baca `keadaan`; tulis `selaraskan`, `putuskan`, `ubah`; gerbang `pastikan`). Pemeriksa:
-  `scripts/guardrails/verify_qc_pesanan.py`. Uji: `tests_mem/test_GQ1_qc_pesanan.py`.
+  `scripts/guardrails/verify_qc_pesanan.py`. Uji: `tests_mem/test_GQ1_qc_pesanan.py`. Roll yang sudah dinyatakan tidak lolos tetap ditahan
+  walaupun sales membatalkan QC sebelum hasilnya dikirim; permintaan dari versi lama disiapkan `siapkan_data_lama` saat server menyala.
+- **INV-NAMA-01 — setiap nama yang dipakai layar diimpor atau dibuat di berkasnya.** Nama yang lupa diimpor lolos build lalu merusak seluruh
+  layar saat barisnya dijalankan. Pemeriksa: `scripts/guardrails/verify_nama_layar.py` (ESLint `no-undef`), dengan `--self-test`.
 - **INV-PERM-03 — hak yang ditanyakan layar ada di katalog izin.** Pemeriksa: `scripts/guardrails/verify_izin_layar.py`.
 - **INV-USANG-01 — simpanan yang dibuat dari angka lama tidak menimpa yang baru.** Harga, rekening, dan termin membawa nilai yang dilihat
   (`dilihat`); berbeda dari yang tersimpan = 409 dengan angka terbaru. Pintu `services/simpan_usang.py`, layar `useSimpanUsang`. Pemeriksa:

@@ -449,6 +449,54 @@ async def test_tolakan_tidak_hilang_karena_permintaannya_dibatalkan(klien, db, d
     assert buruk not in await dipegang(db, so["id"]) and (await db.inventory_rolls.find_one({"id": buruk}))["status"] == "blocked"
 
 
+async def test_dibatalkan_sebelum_hasil_dikirim_roll_yang_tidak_lolos_tetap_ditahan(klien, db, d):
+    """Petugas sudah menandai satu roll tidak lolos tetapi belum mengirim hasil, lalu sales membatalkan QC: roll itu tidak berangkat."""
+    pid = await barang(db, d, "Kain Tolak Belum Kirim", rol=(50, 50, 50, 50))
+    so = await pesan(klien, db, d, [(pid, 150)], qc_request="full")
+    await ambil_semua(klien, db, d, so["id"])
+    doc, = await spk(db, so["id"])
+    buruk, belum = doc["lines"][0]["roll_id"], doc["lines"][2]["roll_id"]
+    await periksa(klien, d, doc, tolak=(buruk,), lewati=(belum,))
+    r = await klien.put(f"/api/sales-orders/{so['id']}/qc-request", headers=d["h_sales"], json={"mode": "none", "reason": "Toko minta cepat dikirim saja"})
+    assert r.status_code == 200, r.text
+    assert buruk not in await dipegang(db, so["id"]) and (await db.inventory_rolls.find_one({"id": buruk}))["status"] == "blocked"
+    assert belum in await dipegang(db, so["id"]), "yang belum diperiksa tetap milik pesanan"
+    akhir, = await spk(db, so["id"], terbuka=False)
+    assert akhir["status"] == "done" and akhir["efek_pesanan"] == "selesai" and {ln["roll_id"] for ln in akhir["lines"]} == {x["roll_id"] for x in doc["lines"]} - {belum}
+    ganti, = await dipegang(db, so["id"]) - {x["roll_id"] for x in doc["lines"]}
+    t = next(t for t in await tugas(db, so["id"]) if t["picked_qty"] < t["quantity"])
+    assert (await klien.post(f"/api/outbound/tasks/{t['id']}/scan-pick", headers=d["h_gdg"], params={"roll_id": ganti})).status_code == 200
+    assert (await berangkat(klien, d, so["id"])).status_code == 200
+    assert (await db.inventory_rolls.find_one({"id": buruk}))["status"] == "blocked"
+
+
+@pytest.mark.parametrize("lanjut", ["job", "ulang"])
+@pytest.mark.parametrize("titik", ["tahan_gagal_qc", "tangani"])
+async def test_server_mati_saat_membatalkan_qc_roll_cacat_tetap_tertahan(klien, db, d, monkeypatch, titik, lanjut):
+    """Prosesnya mati ketika roll yang tidak lolos sedang ditahan atau diganti: barangnya belum boleh berangkat, dan job menuntaskannya."""
+    from services import qc_pesanan, roll_ditolak_pesanan as rdt
+    pid = await barang(db, d, f"Kain Mati Batal {titik} {lanjut}", rol=(50, 50, 50))
+    so = await pesan(klien, db, d, [(pid, 100)], qc_request="full")
+    await ambil_semua(klien, db, d, so["id"])
+    doc, = await spk(db, so["id"])
+    buruk = doc["lines"][0]["roll_id"]
+    await periksa(klien, d, doc, tolak=(buruk,))
+
+    async def mati(*a, **k):
+        raise RuntimeError("server mati")
+    with monkeypatch.context() as m:
+        m.setattr(rdt, titik, mati)
+        with pytest.raises(RuntimeError):
+            await qc_pesanan.ubah(so["id"], "none", 0, "Toko minta cepat dikirim saja", {"name": "Sales"})
+    assert qr(await so_kini(db, so["id"]))["mode"] == "full" and (await berangkat(klien, d, so["id"])).status_code in (400, 409)
+    if lanjut == "job":
+        await qc_pesanan.susulkan()
+    else:      # sales menekan Batalkan sekali lagi sebelum job sempat jalan
+        await qc_pesanan.ubah(so["id"], "none", 0, "Toko minta cepat dikirim saja", {"name": "Sales"})
+        assert qr(await so_kini(db, so["id"]))["mode"] == "none"
+    assert buruk not in await dipegang(db, so["id"]) and (await db.inventory_rolls.find_one({"id": buruk}))["status"] == "blocked"
+
+
 # ── batal & data lama ────────────────────────────────────────────────────────
 async def test_pesanan_batal_menutup_spk_dan_tidak_lahir_lagi(klien, db, d):
     from services import qc_pesanan
@@ -475,3 +523,20 @@ async def test_hasil_lama_tetap_berlaku(klien, db, d, putusan, boleh):
     await qc_pesanan.selaraskan(so["id"])
     assert len(await spk(db, so["id"])) == (0 if boleh else 1), "yang dulu ditolak tetapi tidak pernah ditahan diperiksa ulang"
     assert (await berangkat(klien, d, so["id"])).status_code == (200 if boleh else 400)
+
+
+async def test_contoh_yang_lulus_di_versi_lama_boleh_dimuat_sesudah_pemasangan(klien, db, d):
+    """Versi lama tidak menyimpan daftar roll contoh. Tanpa disiapkan saat server menyala, pesanan yang sudah lulus tertahan."""
+    from services import qc_pesanan
+    pid = await barang(db, d, "Kain Contoh Lama", rol=(50, 50, 50))
+    so = await pesan(klien, db, d, [(pid, 150)])
+    await ambil_semua(klien, db, d, so["id"])
+    await db.sales_orders.update_one({"id": so["id"]}, {"$set": {"qc_request": {"mode": "sampling", "sample_pct": 10, "status": "passed"}}})
+    await db.inspections.insert_one({"id": pk.uid("ins"), "number": "INS-LAMA-CONTOH", "kind": "sales_order", "ref_doc_type": "sales_order", "ref_doc_id": so["id"],
+                                     "entity_id": KSC, "status": "done", "decision": "terima", "finished_at": now_iso(), "created_at": now_iso(),
+                                     "lines": [{"id": pk.uid("ln"), "roll_id": sorted(await dipegang(db, so["id"]))[0], "inspected_at": now_iso()}]})
+    assert await qc_pesanan.siapkan_data_lama() >= 1
+    assert qr(await so_kini(db, so["id"]))["status"] == "passed" and await spk(db, so["id"]) == []
+    assert await qc_pesanan.siapkan_data_lama() == 0, "sekali jalan"
+    r = await berangkat(klien, d, so["id"])
+    assert r.status_code == 200, r.text

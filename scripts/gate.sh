@@ -183,6 +183,8 @@ STATIK=(
   "validate_compliance (file/naming/docs/api/env)|python scripts/validate_compliance.py"
   "check_nav_map (navigasi vs SSOT)|python scripts/check_nav_map.py"
   "guard:modal_dismiss (INV-UI-01, modal auto-close)|python scripts/guardrails/verify_modal_dismiss.py"
+  "guard:nama_layar SELF-TEST (bukti-merah nama yang lupa diimpor)|python scripts/guardrails/verify_nama_layar.py --self-test"
+  "guard:nama_layar (INV-NAMA-01, nama yang dipakai layar ada)|python scripts/guardrails/verify_nama_layar.py"
   # FE-02 (review 2026-10-20) — KNSelect hanya menerima onValueChange; onChange dibuang diam-diam.
   "guard:knselect_contract (FE-02, pilihan wajib onValueChange)|python scripts/guardrails/verify_knselect_contract.py"
   # FE-03 — katalog modul akses (menu peran kustom) wajib selaras dengan menu/hub/tab frontend.

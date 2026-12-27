@@ -33,7 +33,9 @@ export default [
     settings: { react: { version: "detect" } },
     rules: {
       // Sintaks & kesalahan nyata = ERROR (yang benar-benar merusak build).
-      "no-undef": "off",            // CRA/craco sudah menangani resolusi global
+      // Nama yang lupa diimpor lolos build dan baru merusak layar saat barisnya dijalankan (27 Des 2026: jendela SPK QC pesanan).
+      // Dijalankan `scripts/guardrails/verify_nama_layar.py`.
+      "no-undef": "error",
       "no-unused-vars": "off",      // ditangani review manual; terlalu berisik di repo besar
       "no-empty": "off",
       "no-useless-escape": "off",
@@ -41,5 +43,9 @@ export default [
       "react/jsx-no-undef": "error",
       "react-hooks/rules-of-hooks": "error",
     },
+  },
+  {
+    files: ["src/**/__tests__/**/*.{js,jsx}", "src/**/*.test.{js,jsx}", "src/**/testing/**/*.{js,jsx}", "src/setupTests.js"],
+    languageOptions: { globals: { ...globals.jest } },
   },
 ];
