@@ -69,10 +69,12 @@
 - Roll yang **gagal QC sesudah surat jalannya terbit** tidak tertahan oleh aplikasi. Turunkan dari truk dan beri tahu Admin Gudang; jangan mengandalkan tanda merahnya.
 - **Alarm gerbang** dan tugas gudang yang macet tidak dikabarkan ke Admin Gudang; buka layarnya sendiri beberapa kali sehari.
 - **Antar-PT dan pindah gudang** tidak mengirim kabar ke gudang. Kabari gudang asal dan tujuan lewat WhatsApp atau telepon.
+- Kiriman yang dibagi **dua truk**: HP gudang bisa menyebut truk pertama untuk semua barang. Pakai isi truk di Rencana kirim sebagai patokan muat.
 - Jangan menekan **Tandai Diterima** sebelum barang benar-benar diterima, dan jangan membatalkan surat jalan sesudahnya.
 - Bila alamat, tanggal, atau cara kirim berubah sesudah barang disusun ke truk, ubah lewat **Kiriman**, bukan Ubah pesanan, lalu cek isi truknya.
 
 ## Retur pelanggan
+- Sebelum mengajukan retur, pastikan rollnya memang **sudah sampai di toko**. Roll yang masih di gudang atau di truk juga bisa diretur, padahal barangnya tetap diantar.
 - Barang retur yang **dikirim sendiri oleh toko** tidak muncul di layar gudang. Saat barangnya tiba, gudang memberi tahu sales, dan sales yang mencatatnya. Taruh terpisah dan tempel nomor returnya.
 - Roll retur yang **sudah dipotong toko** mendapat nomor baru tanpa label. Cetak dan tempel labelnya sebelum ditaruh di rak; kalau tidak, opname menganggapnya hilang.
 - Periksa barang salah kirim **sebelum** toko dibayar atau dipotong tagihannya; sesudah itu QC tidak bisa menolaknya.
