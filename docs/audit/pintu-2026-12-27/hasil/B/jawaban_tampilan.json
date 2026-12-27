@@ -1,0 +1,192 @@
+{
+ "U01": {
+  "jawab": "catatan",
+  "isi": "Artikelnya tetap satu. Pemasok berbeda menjadi varian berbeda di artikel yang sama.",
+  "soal": "Kain yang sama dibeli dari pemasok kedua yang juga punya kontrak. Jadi artikel baru, atau tetap satu artikel?",
+  "catatan": "jadikan varian saja, jadi artikelnya sama namun supplier berbeda = varian berbeda"
+ },
+ "U02": {
+  "jawab": "Boleh dengan harga terakhir",
+  "isi": "Boleh dibeli dengan harga terakhir, ditandai \"tanpa kontrak\". Barang yang belum pernah dibeli dari pemasok itu dan tidak punya kontrak tetap ditolak (T-20).",
+  "soal": "Barang pernah dibeli dari pemasok itu, tetapi kontraknya tidak ada atau sudah habis. Boleh dibeli?",
+  "catatan": "boleh harga terakhir"
+ },
+ "U03": {
+  "jawab": "Ada",
+  "isi": "Jalur celup lalu printing dibuatkan, dengan satu tahap di antaranya: sudah dicelup, belum dicetak.",
+  "soal": "Ada kain yang dicelup dulu, lalu dicetak (printing)?",
+  "catatan": "kalau data yang sudah masuk saya tidak tau tapi ada yang dicelup dan ada yang di cetak makanya ada PFD dan PFP, jadi ada yang dicep dulu lalu di cetak juga ada"
+ },
+ "U04": {
+  "jawab": "Tidak ada",
+  "isi": "Menu produksi sendiri disembunyikan lewat pengaturan, tidak dihapus.",
+  "soal": "Ada PT yang memproduksi sendiri, tidak lewat mitra makloon?",
+  "catatan": "untuk sekarang belum ada"
+ },
+ "U05": {
+  "jawab": "ditunda",
+  "isi": "Belum diputus. Ketiga gudang dibiarkan.",
+  "soal": "Gudang Utama Sukacita, Gudang Utama Cipta Sandang, dan Gudang Utama Kanda Fabric: gudang sungguhan?",
+  "catatan": "akan saya jawab dulu nanti"
+ },
+ "U06": {
+  "jawab": "saran",
+  "isi": "Klaim Selisih Makloon ke Retur, Kinerja Mitra ke data mitranya, Biaya Masuk ke Keuangan, bagian Hutang. Pesanan Pembelian tinggal PO, Kontrak, dan Order Makloon.",
+  "soal": "Tiga tab di Pesanan Pembelian dipindah ke mana?"
+ },
+ "U07": {
+  "jawab": "saran",
+  "isi": "Satu BOM Makloon per barang. Angka susut khusus mitra ditulis di kontraknya. Menu Aturan Hasil Makloon ditutup sesudah isinya dipindahkan.",
+  "soal": "Susut makloon sekarang bisa diisi di lima tempat. Dijadikan satu?"
+ },
+ "U08": {
+  "jawab": "saran",
+  "isi": "Finance, dan Admin sebagai cadangan. Gudang tidak lagi melihat isiannya.",
+  "soal": "Siapa yang mengisi harga pokok per PT?"
+ },
+ "U09": {
+  "jawab": "saran",
+  "isi": "Pindah isi halaman selalu lewat tab di bilah putih paling atas. Tab kedua menempel di kartunya. Kartu angka di bawah tab. Pil bulat tidak dipakai sebagai tab.",
+  "soal": "Satu aturan tab untuk semua layar?"
+ },
+ "U10": {
+  "jawab": "saran",
+  "isi": "Hapus. Fotonya dilihat saat barisnya dibuka. Galeri tetap ada di Sample R&D.",
+  "soal": "Galeri di Uji Ulang dihapus, cukup Daftar?"
+ },
+ "U11": {
+  "jawab": "saran",
+  "isi": "Pindahkan, di sebelah Saran Beli. Yang memakainya bagian pembelian dan MD sebelum memesan bahan.",
+  "soal": "Perkiraan Hasil Jadi dipindah dari Gudang ke Pembelian, bagian Pengadaan?"
+ },
+ "U12": {
+  "jawab": "saran",
+  "isi": "Lanjutkan. Susunannya juga dipakai untuk layar lain yang sejenis.",
+  "soal": "Contoh rancangan Produk & Varian, Meja Admin Sales, dan Permintaan Pembelian: dilanjutkan?"
+ },
+ "U13": {
+  "jawab": "saran",
+  "isi": "Yang menahan barang keluar, lalu yang menahan uang masuk, lalu sisanya. Di dalam tiap kelompok, yang paling lama menunggu di atas.",
+  "soal": "Di Meja Admin Sales, pekerjaan mana yang tampil paling atas?"
+ },
+ "U14": {
+  "jawab": "saran",
+  "isi": "Ya, dan masih bisa diubah.",
+  "soal": "Saat membeli, yard terisi sendiri dari jumlah roll dikali rata-rata panjang roll?"
+ },
+ "U15": {
+  "jawab": "belum",
+  "isi": "",
+  "soal": "Ada barang jadi yang tidak dicelup dan tidak dicetak, misalnya kain putih atau kain dari benang berwarna?"
+ },
+ "U16": {
+  "jawab": "saran",
+  "isi": "Boleh. Tenunnya jadi satu, dibagi per warna saat celup, dan hasilnya diterima per warna.",
+  "soal": "Satu order makloon boleh untuk beberapa warna?"
+ },
+ "U17": {
+  "jawab": "saran",
+  "isi": "Jasa mitra boleh jalan dengan tarif sementara dan alasan. Bahan yang dibeli mengikuti U02: berkontrak, atau pernah dibeli dengan harga terakhir.",
+  "soal": "Mitra makloon yang belum punya kontrak, ordernya boleh jalan?"
+ },
+ "U18": {
+  "jawab": "saran",
+  "isi": "Boleh. Penerimaannya dicatat dari surat jalan pemasok dan konfirmasi penenun.",
+  "soal": "Benang boleh dikirim pemasok langsung ke penenun, tanpa lewat gudang?"
+ },
+ "U19": {
+  "jawab": "saran",
+  "isi": "Lanjutkan.",
+  "soal": "Contoh rancangan Buat order makloon: dilanjutkan?"
+ },
+ "U20": {
+  "jawab": "saran",
+  "isi": "Tunggu warna pertama ACC. Kalau labdipnya gagal, tidak ada artikel kosong di katalog.",
+  "soal": "Artikel baru yang baru lolos handfeel, warnanya belum: artikelnya langsung dibuat?"
+ },
+ "U21": {
+  "jawab": "saran",
+  "isi": "Mengikuti U01: menjadi varian baru di artikel yang sama, berkode pemasok pemenang. Teks sarannya masih menyebut \"artikel baru\", ditulis sebelum U01 dijawab.",
+  "soal": "Warna baru untuk CERUTY milik Gistex ternyata dimenangkan pemasok lain. Bagaimana?"
+ },
+ "U22": {
+  "jawab": "saran",
+  "isi": "Satu pemenang untuk semua. Warna yang belum lolos lanjut ke ronde berikutnya.",
+  "soal": "Beberapa warna diuji sekaligus: satu pemenang untuk semua warna, atau boleh beda per warna?"
+ },
+ "U23": {
+  "jawab": "saran",
+  "isi": "Lanjutkan.",
+  "soal": "Contoh rancangan Buat sample dan Putuskan hasil: dilanjutkan?"
+ },
+ "C30": {
+  "jawab": "saran",
+  "isi": "Tidak boleh utang. Tanpa batas dipilih lewat pilihan tersendiri, bukan dengan angka nol.",
+  "soal": "Plafon kredit toko diisi Rp0. Artinya tidak boleh utang, atau tanpa batas?"
+ },
+ "C31": {
+  "jawab": "saran",
+  "isi": "Ditahan seperti pesanan baru. Izin kreditnya menyebut nilai dan hanya berlaku sampai nilai itu.",
+  "soal": "Toko menambah barang di pesanan lama sampai melewati plafonnya. Ditahan, atau cukup manajer diberi peringatan?"
+ },
+ "C32": {
+  "jawab": "saran",
+  "isi": "Batas tersendiri: ditahan paling lama 7 hari selama menunggu, manajer diingatkan tiap hari, dan sales dikabari sebelum barangnya lepas.",
+  "soal": "Pesanan menunggu keputusan manajer lebih dari 3 hari. Barangnya tetap ditahan, atau lepas?"
+ },
+ "C33": {
+  "jawab": "saran",
+  "isi": "Dihitung ulang tanpa PPN mulai tanggal berhentinya, dan faktur pajak tidak bisa diterbitkan sesudah tanggal itu. Tanyakan dulu ke konsultan pajak Anda.",
+  "soal": "Kalau suatu saat sebuah PT berhenti menjadi PKP, pesanan yang sudah disepakati dengan PPN diapakan?"
+ },
+ "C34": {
+  "jawab": "saran",
+  "isi": "Diterima dulu dan ditandai menunggu pengajuan, supaya barangnya tidak tergeletak tanpa catatan.",
+  "soal": "Barang retur datang ke gudang, padahal salesnya belum mengajukan. Boleh diterima?"
+ },
+ "C35": {
+  "jawab": "saran",
+  "isi": "Kembali ke pemeriksa mutu. Hak menagih ke pemasok tidak hilang hanya karena satu dokumen ditolak.",
+  "soal": "Retur ke pemasok ditolak manajer. Barang cacatnya diapakan?"
+ },
+ "C36": {
+  "jawab": "saran",
+  "isi": "Satu tombol \"Pemakaian sendiri\" yang disetujui manajer, dengan nama beban tersendiri.",
+  "soal": "Kain dipakai sendiri, misalnya untuk pajangan toko atau contoh di kantor. Siapa yang menyetujui?"
+ },
+ "C37": {
+  "jawab": "saran",
+  "isi": "Kalau ada, rollnya diberi tanda titipan: tidak ikut dijual dan tidak ikut dinilai. Kalau tidak ada, dilewati.",
+  "soal": "Adakah kain milik orang lain yang dititipkan di gudang (titipan toko atau pemasok)?"
+ },
+ "C38": {
+  "jawab": "saran",
+  "isi": "Kalau sering atau kadang, dibuatkan jalannya: barang tidak dicatat lewat gudang, dan surat jalannya menyebut tempat asal yang benar.",
+  "soal": "Pernahkah pemasok mengirim langsung ke tempat celup, atau tempat celup mengirim langsung ke toko?"
+ },
+ "C39": {
+  "jawab": "saran",
+  "isi": "Kalau ada, dibuatkan dokumen saling hapus yang disetujui dua pihak. Kalau tidak ada, dilewati.",
+  "soal": "Adakah toko yang juga menjadi pemasok, sehingga tagihannya bisa saling dihapus?"
+ },
+ "C40": {
+  "jawab": "saran",
+  "isi": "Dua macam: yang untuk pelanggan tanpa nama pemasok.",
+  "soal": "Kartu Warna diberikan ke pelanggan, atau hanya untuk orang dalam?"
+ },
+ "C41": {
+  "jawab": "saran",
+  "isi": "Cukup dua, sesuai yang benar-benar menyetujui di layar. Bentuk lama yang enam dihapus.",
+  "soal": "Permintaan Pembelian yang dicetak: perlu enam tanda tangan, atau cukup dua?"
+ },
+ "C42": {
+  "jawab": "saran",
+  "isi": "Cukup dikabarkan, supaya aturannya sama dengan rekening pemasok: karyawannya, Manajer, dan Finance dikabari, dan daftar transfer gaji menandai rekening yang baru diganti sebelum disahkan.",
+  "soal": "Rekening gaji karyawan diganti: perlu orang kedua, atau cukup dikabarkan seperti rekening pemasok?"
+ },
+ "C43": {
+  "jawab": "saran",
+  "isi": "Sejak barang diterima toko, sesuai tulisan di surat jalan yang ditandatangani toko. Bila tanggal terimanya belum dicatat, dipakai tanggal surat jalan.",
+  "soal": "Batas hari retur dihitung sejak surat jalan terbit atau sejak barang diterima toko?"
+ }
+}

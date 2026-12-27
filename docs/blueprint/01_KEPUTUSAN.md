@@ -153,3 +153,13 @@ temuan review berikutnya.
 
 63 jawaban, semuanya terisi: 30 usul pintu resmi disetujui (A01 sampai A30), 29 pertanyaan usaha (C01 sampai C29), dan 4 pertanyaan tentang penjaga (P1 sampai P4).
 Isi lengkap dan catatan aslinya: `docs/audit/pintu-2026-12-27/KEPUTUSAN_PEMILIK.md`. Sebut dengan nomor A, C, atau P-nya. Bila bertentangan dengan keputusan di atas, jawaban 28 Des yang berlaku.
+
+### Jawaban kedua, 28 Des 2026 (U01 sampai U23, C30 sampai C43)
+
+Isi lengkap: bagian "Jawaban kedua" di `docs/audit/pintu-2026-12-27/KEPUTUSAN_PEMILIK.md`. Yang mengubah keputusan lama:
+* **U01** mengganti "satu pemasok per artikel" (R-9, 22 Des) dan kode artikel yang memuat kode pemasok (P-1 sampai P-14): artikel tetap satu, pemasok berbeda = varian berbeda.
+* **U02** melunakkan T-20: tanpa kontrak yang berlaku boleh dibeli dengan harga terakhir, asalkan pernah dibeli dari pemasok itu.
+* **T-30** mengganti D-19 (grade wajib dipilih di PO): selalu mengharapkan A.
+* **T-41** gudang adalah tempat, bukan milik satu PT; menu gudang berlingkup gudang.
+* **U03** jalur makloon celup lalu printing ditambahkan. **U04** menu produksi sendiri disembunyikan.
+Belum dijawab: **U15** (barang jadi tanpa celup dan tanpa printing). Ditunda pemilik: **U05** (tiga "Gudang Utama").

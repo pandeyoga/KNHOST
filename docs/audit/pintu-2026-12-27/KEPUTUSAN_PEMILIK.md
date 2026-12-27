@@ -80,3 +80,47 @@
 | A28 | Mencatat cuti dan izin | **Pengajuan cuti**, oleh karyawan atau HR. |
 | A29 | Tujuh layar lama yang isinya sudah ada di tempat lain | Layar barunya masing-masing. |
 | A30 | Satu hal diatur di beberapa layar | Laporan: **Pusat Export**. WhatsApp: **Integrasi**. Pengingat: **Aturan Pengingat**, satu baris per pengingat. Persetujuan: **satu tabel per jenis dokumen**. |
+
+## Jawaban kedua, 28 Desember 2026: putaran lihat tampilan dan sisa audit
+
+> U01 sampai U04 dijawab lewat obrolan dan menggantikan "ikut saran" yang tercatat lebih dulu di halaman. Versi mesin: `hasil/B/jawaban_tampilan.json`.
+
+| No | Pertanyaan | Jawaban | Artinya di aplikasi |
+|---|---|---|---|
+| U01 | Kain yang sama dibeli dari pemasok kedua yang juga punya kontrak. Jadi artikel baru, atau tetap satu artikel? | lihat artinya | Artikelnya tetap satu. Pemasok berbeda menjadi varian berbeda di artikel yang sama. |
+| U02 | Barang pernah dibeli dari pemasok itu, tetapi kontraknya tidak ada atau sudah habis. Boleh dibeli? | Boleh dengan harga terakhir | Boleh dibeli dengan harga terakhir, ditandai "tanpa kontrak". Barang yang belum pernah dibeli dari pemasok itu dan tidak punya kontrak tetap ditolak (T-20). |
+| U03 | Ada kain yang dicelup dulu, lalu dicetak (printing)? | Ada | Jalur celup lalu printing dibuatkan, dengan satu tahap di antaranya: sudah dicelup, belum dicetak. |
+| U04 | Ada PT yang memproduksi sendiri, tidak lewat mitra makloon? | Tidak ada | Menu produksi sendiri disembunyikan lewat pengaturan, tidak dihapus. |
+| U05 | Gudang Utama Sukacita, Gudang Utama Cipta Sandang, dan Gudang Utama Kanda Fabric: gudang sungguhan? | **Ditunda pemilik** | Belum diputus. Ketiga gudang dibiarkan. |
+| U06 | Tiga tab di Pesanan Pembelian dipindah ke mana? | Ikut saran | Klaim Selisih Makloon ke Retur, Kinerja Mitra ke data mitranya, Biaya Masuk ke Keuangan, bagian Hutang. Pesanan Pembelian tinggal PO, Kontrak, dan Order Makloon. |
+| U07 | Susut makloon sekarang bisa diisi di lima tempat. Dijadikan satu? | Ikut saran | Satu BOM Makloon per barang. Angka susut khusus mitra ditulis di kontraknya. Menu Aturan Hasil Makloon ditutup sesudah isinya dipindahkan. |
+| U08 | Siapa yang mengisi harga pokok per PT? | Ikut saran | Finance, dan Admin sebagai cadangan. Gudang tidak lagi melihat isiannya. |
+| U09 | Satu aturan tab untuk semua layar? | Ikut saran | Pindah isi halaman selalu lewat tab di bilah putih paling atas. Tab kedua menempel di kartunya. Kartu angka di bawah tab. Pil bulat tidak dipakai sebagai tab. |
+| U10 | Galeri di Uji Ulang dihapus, cukup Daftar? | Ikut saran | Hapus. Fotonya dilihat saat barisnya dibuka. Galeri tetap ada di Sample R&D. |
+| U11 | Perkiraan Hasil Jadi dipindah dari Gudang ke Pembelian, bagian Pengadaan? | Ikut saran | Pindahkan, di sebelah Saran Beli. Yang memakainya bagian pembelian dan MD sebelum memesan bahan. |
+| U12 | Contoh rancangan Produk & Varian, Meja Admin Sales, dan Permintaan Pembelian: dilanjutkan? | Ikut saran | Lanjutkan. Susunannya juga dipakai untuk layar lain yang sejenis. |
+| U13 | Di Meja Admin Sales, pekerjaan mana yang tampil paling atas? | Ikut saran | Yang menahan barang keluar, lalu yang menahan uang masuk, lalu sisanya. Di dalam tiap kelompok, yang paling lama menunggu di atas. |
+| U14 | Saat membeli, yard terisi sendiri dari jumlah roll dikali rata-rata panjang roll? | Ikut saran | Ya, dan masih bisa diubah. |
+| U15 | Ada barang jadi yang tidak dicelup dan tidak dicetak, misalnya kain putih atau kain dari benang berwarna? | **Belum dijawab** |  |
+| U16 | Satu order makloon boleh untuk beberapa warna? | Ikut saran | Boleh. Tenunnya jadi satu, dibagi per warna saat celup, dan hasilnya diterima per warna. |
+| U17 | Mitra makloon yang belum punya kontrak, ordernya boleh jalan? | Ikut saran | Jasa mitra boleh jalan dengan tarif sementara dan alasan. Bahan yang dibeli mengikuti U02: berkontrak, atau pernah dibeli dengan harga terakhir. |
+| U18 | Benang boleh dikirim pemasok langsung ke penenun, tanpa lewat gudang? | Ikut saran | Boleh. Penerimaannya dicatat dari surat jalan pemasok dan konfirmasi penenun. |
+| U19 | Contoh rancangan Buat order makloon: dilanjutkan? | Ikut saran | Lanjutkan. |
+| U20 | Artikel baru yang baru lolos handfeel, warnanya belum: artikelnya langsung dibuat? | Ikut saran | Tunggu warna pertama ACC. Kalau labdipnya gagal, tidak ada artikel kosong di katalog. |
+| U21 | Warna baru untuk CERUTY milik Gistex ternyata dimenangkan pemasok lain. Bagaimana? | Ikut saran | Mengikuti U01: menjadi varian baru di artikel yang sama, berkode pemasok pemenang. Teks sarannya masih menyebut "artikel baru", ditulis sebelum U01 dijawab. |
+| U22 | Beberapa warna diuji sekaligus: satu pemenang untuk semua warna, atau boleh beda per warna? | Ikut saran | Satu pemenang untuk semua. Warna yang belum lolos lanjut ke ronde berikutnya. |
+| U23 | Contoh rancangan Buat sample dan Putuskan hasil: dilanjutkan? | Ikut saran | Lanjutkan. |
+| C30 | Plafon kredit toko diisi Rp0. Artinya tidak boleh utang, atau tanpa batas? | Ikut saran | Tidak boleh utang. Tanpa batas dipilih lewat pilihan tersendiri, bukan dengan angka nol. |
+| C31 | Toko menambah barang di pesanan lama sampai melewati plafonnya. Ditahan, atau cukup manajer diberi peringatan? | Ikut saran | Ditahan seperti pesanan baru. Izin kreditnya menyebut nilai dan hanya berlaku sampai nilai itu. |
+| C32 | Pesanan menunggu keputusan manajer lebih dari 3 hari. Barangnya tetap ditahan, atau lepas? | Ikut saran | Batas tersendiri: ditahan paling lama 7 hari selama menunggu, manajer diingatkan tiap hari, dan sales dikabari sebelum barangnya lepas. |
+| C33 | Kalau suatu saat sebuah PT berhenti menjadi PKP, pesanan yang sudah disepakati dengan PPN diapakan? | Ikut saran | Dihitung ulang tanpa PPN mulai tanggal berhentinya, dan faktur pajak tidak bisa diterbitkan sesudah tanggal itu. Tanyakan dulu ke konsultan pajak Anda. |
+| C34 | Barang retur datang ke gudang, padahal salesnya belum mengajukan. Boleh diterima? | Ikut saran | Diterima dulu dan ditandai menunggu pengajuan, supaya barangnya tidak tergeletak tanpa catatan. |
+| C35 | Retur ke pemasok ditolak manajer. Barang cacatnya diapakan? | Ikut saran | Kembali ke pemeriksa mutu. Hak menagih ke pemasok tidak hilang hanya karena satu dokumen ditolak. |
+| C36 | Kain dipakai sendiri, misalnya untuk pajangan toko atau contoh di kantor. Siapa yang menyetujui? | Ikut saran | Satu tombol "Pemakaian sendiri" yang disetujui manajer, dengan nama beban tersendiri. |
+| C37 | Adakah kain milik orang lain yang dititipkan di gudang (titipan toko atau pemasok)? | Ikut saran | Kalau ada, rollnya diberi tanda titipan: tidak ikut dijual dan tidak ikut dinilai. Kalau tidak ada, dilewati. |
+| C38 | Pernahkah pemasok mengirim langsung ke tempat celup, atau tempat celup mengirim langsung ke toko? | Ikut saran | Kalau sering atau kadang, dibuatkan jalannya: barang tidak dicatat lewat gudang, dan surat jalannya menyebut tempat asal yang benar. |
+| C39 | Adakah toko yang juga menjadi pemasok, sehingga tagihannya bisa saling dihapus? | Ikut saran | Kalau ada, dibuatkan dokumen saling hapus yang disetujui dua pihak. Kalau tidak ada, dilewati. |
+| C40 | Kartu Warna diberikan ke pelanggan, atau hanya untuk orang dalam? | Ikut saran | Dua macam: yang untuk pelanggan tanpa nama pemasok. |
+| C41 | Permintaan Pembelian yang dicetak: perlu enam tanda tangan, atau cukup dua? | Ikut saran | Cukup dua, sesuai yang benar-benar menyetujui di layar. Bentuk lama yang enam dihapus. |
+| C42 | Rekening gaji karyawan diganti: perlu orang kedua, atau cukup dikabarkan seperti rekening pemasok? | Ikut saran | Cukup dikabarkan, supaya aturannya sama dengan rekening pemasok: karyawannya, Manajer, dan Finance dikabari, dan daftar transfer gaji menandai rekening yang baru diganti sebelum disahkan. |
+| C43 | Batas hari retur dihitung sejak surat jalan terbit atau sejak barang diterima toko? | Ikut saran | Sejak barang diterima toko, sesuai tulisan di surat jalan yang ditandatangani toko. Bila tanggal terimanya belum dicatat, dipakai tanggal surat jalan. |
