@@ -44,3 +44,6 @@ Kata pemilik: "flat". Foto: `t12_kepala_artikel.png`. Yang terlihat: nama artike
 
 ## T-13. Produk & Varian, kartu ringkasan artikel
 Kata pemilik: "tidak rapih". Foto: `t13_kartu_artikel.png`. Yang terlihat: lima jenis isi ditumpuk tanpa garis bantu yang sama (tiga angka, paragraf, warna, grade, desain); paragraf catatan kerja memakan tempat paling besar; 29 keping warna tidak diurutkan dan membungkus ke baris kedua; satu keping grade "A" berdiri sendiri; angka lebar ditulis "1.48 m" (titik), seharusnya "1,48 m"; sisa kartu di kanan kosong.
+
+## T-14. Produk & Varian, tab dalam dan rincian varian
+Kata pemilik: "flat". Foto: `t14_tab_dan_rincian_varian.png`. Yang terlihat: tab dalam (Varian & galeri, Informasi produk, dan lainnya) hanya tulisan di latar; seluruh rincian varian di kanan tanpa kartu; tiga kotak Warna internal, supplier, customer warnanya sama dengan latar dan isinya hampir kosong; galeri kosong menjadi kotak abu besar dan keterangannya terpisah di sebelahnya; stok ditulis tiga kali (di kartu kiri, di bawah judul, di kotak Tersedia); "Cakupan saya 0 roll" berwarna merah padahal barangnya ada, milik PT lain (pemilik sedang melihat sebagai Sukacita, barangnya milik Cipta Sandang).
