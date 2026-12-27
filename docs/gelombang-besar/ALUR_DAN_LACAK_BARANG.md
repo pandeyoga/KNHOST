@@ -1,5 +1,7 @@
 # Alur barang dan pelacakannya (dibahas dengan pemilik, 27 Des 2026)
 
+> **Ditampung (pemilik, 27 Des 2026: "tampung dulu semua").** Belum dikerjakan; angka 90/180 hari dan aturan pindai masih usul.
+
 Status: **rancangan arah, belum dikerjakan.** Angka diukur di kode `ee5ec103`.
 
 ## Keputusan pemilik (27 Des)
