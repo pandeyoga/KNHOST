@@ -54,7 +54,7 @@ def sel(x):
 def awam(x):
     """Nama pintu dari pemeriksa kode memakai kata teknis; di dokumen untuk pemilik ditulis sehari-hari."""
     for a, b in ((r"\bcara lama put /\S+", "Setelan cara lama"), (r"\b(rute|alamat) (lama|kembar)\b", r"Jalan \2"), (r"\((alamat lama, )?(rute |hanya )?(tanpa layar|tanpa tombol|di server|server saja)[^)]*\)", "(tanpa tombol)"),
-                 (r"\((server saja|di server)[^)]*\)", "(tanpa tombol)"), (r"\blewat rute\b", "lewat jalan"), (r"\brute (server|tugas|baris|pola)\b", r"jalan \1"), (r"\s*/\S+$", "")):
+                 (r"\((server saja|di server)[^)]*\)", "(tanpa tombol)"), (r"\(rute server tanpa layar\)", "(tanpa tombol)"), (r"\blewat rute\b", "lewat jalan"), (r"\brute (server|tugas|baris|pola)\b", r"jalan \1"), (r"\s*/\S+$", "")):
         x = re.sub(a, b, x, flags=re.I)
     return x[:1].upper() + x[1:]
 
@@ -131,7 +131,8 @@ def tulis_pintu(pintu, P, T, C):
          f"Dari pintu yang bukan pintu resmi: {H['ditutup']} ditutup, {H['jalan_pintas']} menjadi jalan pintas, {H['tetap']} tetap. Data lama tidak dihapus.", "",
          "Contoh jawaban: *\"A semua setuju, kecuali A17 tetap. C01 sampai C08 ikut saran.\"*", "",
          "Empat pertanyaan tentang penjaganya ada di `PENCEGAHAN.md` dan tidak diulang di sini.", "", f"## Bagian A. Yang perlu Anda putuskan ({len(P['a'])})", "",
-         "Huruf dan angka dalam kurung (K, S, N) adalah nomor di daftar fitur kembar. Menyetujui sebuah baris berarti menyetujui nomor itu juga.", ""]
+         "Huruf dan angka dalam kurung (K, S, N) adalah nomor di daftar fitur kembar. Menyetujui sebuah baris berarti menyetujui nomor itu juga.", "",
+         "Bila ingin bertahap, mulai dari A01, A07, A08, dan A10 (dipakai tiap hari), lalu A25, A26, dan A27 (uang).", ""]
     for tim in dict.fromkeys(a["tim"] for a in P["a"]):
         b += [f"### {tim}", ""]
         for a in (x for x in P["a"] if x["tim"] == tim):
@@ -219,7 +220,7 @@ def tulis_paket(paket, T, lama):
     kecil = [p for p in paket if p["besar"] == "kecil" and p["berat"]]
     b += ["", "**Cara membaca**", "", "* **Menunggu** menyebut nomor di `PINTU_RESMI.md`. Yang menunggu jawaban Anda hanya mencabut tombol lamanya. Membetulkan aturannya boleh mulai lebih dulu, dengan saran sebagai isian awal yang bisa diubah.",
           "* **Sesudah** menyebut paket yang harus selesai lebih dulu.", "* **Besar** adalah besar pekerjaannya: kecil, sedang, besar. Bukan perkiraan waktu.",
-          f"* {len(tiap)} temuan berat di Tahap 2 juga terasa di hari biasa ({no(tiap)}). Letaknya di sana karena sumbernya sama dengan kejadian lapangan, dan hampir semuanya tombol buntu, bukan angka yang salah.",
+          f"* {len(tiap)} temuan berat di Tahap 2 juga terasa di hari biasa ({no(tiap)}). Letaknya di sana karena sumbernya sama dengan kejadian lapangan, dan kebanyakan berupa tombol buntu, bukan angka yang salah.",
           "* Setiap paket dipasang bersama pemeriksa otomatisnya. Tanpa itu paketnya belum dianggap selesai.",
           f"* Pekerjaan kecil yang menutup temuan berat dan boleh diselipkan lebih dulu: {', '.join(p['no'] for p in kecil)}.",
           "* Sampai paketnya terpasang, tim memakai cara di `SEMENTARA.md`. Untuk gaji Desember dan pergantian tahun, bagian gaji di sana penting dibaca sekarang.", "", "## Ringkasan urutan", "", "| No | Paket | Berat | Semua | Besar | Sesudah | Menunggu |", "|---|---|---|---|---|---|---|"]
