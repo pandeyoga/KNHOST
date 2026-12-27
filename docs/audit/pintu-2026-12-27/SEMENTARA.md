@@ -47,6 +47,9 @@
 - Bila **jumlah atau warnanya berubah**, cek PO dan surat ke pencelup; keduanya tetap memakai jumlah dan warna lama.
 - Jangan mengunci harga sebelum kode barangnya sudah ada.
 - Pesanan khusus satu barang tidak bisa dibatalkan dari menu mana pun; jangan membatalkan sample-nya di R&D sebagai jalan pintas.
+- **Motif direvisi:** surat perintah ke pemasok masih bisa membawa gambar versi lama. Cek gambarnya sebelum dikirim, dan kirim gambar terbaru sendiri.
+- Pemenang penawaran yang harganya **per kg**: ubah dulu ke harga per yard. Aplikasi menyimpannya sebagai per yard walau layarnya menulis per kg.
+- Batalkan barang dan Realisasi pengadaan jangan ditekan bersamaan oleh dua orang; barang yang batal ikut terbeli.
 - Ongkos borongan per lot diisi dari **komputer**, bukan HP; di HP tersimpan per yard.
 - Untuk toko yang wajib bayar di muka atau kreditnya tertahan: pastikan pesanannya benar-benar terbentuk sebelum bahannya dibeli.
 
