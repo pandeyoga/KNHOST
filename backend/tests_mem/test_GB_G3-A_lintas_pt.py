@@ -44,7 +44,8 @@ async def uji(klien, kepala_admin, db, akun, sesi):
     await db.suppliers.insert_one({"id": "sup_glpt", "name": "Pemasok Lintas", "status": "active", "is_active": True})
     for e in PTS:
         so, po = f"so_glpt_{e}", f"po_glpt_{e}"
-        await db.customers.insert_one({"id": f"cus_glpt_{e}", "name": f"Toko {e}", "entity_id": e, "status": "active"})
+        await db.customers.insert_one({"id": f"cus_glpt_{e}", "name": f"Toko {e}", "entity_id": e, "status": "active", "addresses": [
+            {"id": f"adr_glpt_{e}", "label": "Toko", "recipient_name": f"Toko {e}", "phone": "6281200000001", "address": "Jl. Uji No. 1", "city": "Bandung", "is_default": True}]})
         await db.sales_orders.insert_one({"id": so, "number": f"SO-GLPT-{e}", "entity_id": e, "customer_id": f"cus_glpt_{e}",
                                           "customer_name": f"Toko {e}", "status": "confirmed", "total_amount": JUAL * 40, "items": [
                                               {"product_id": KAIN, "product_name": "Kain Lintas", "quantity": 40.0, "unit": "meter", "base_quantity": 40.0,
@@ -117,8 +118,10 @@ async def test_ambil_lalu_kirim(klien, db, uji, ent):
     h = uji["petugas"]
     t = _ok(await klien.post(f"/api/outbound/tasks/tk_glpt_{ent}/scan-pick", params={"roll_id": f"RL_JUAL_{ent}".upper()}, headers=h))
     assert t["status"] == "packing" and t["entity_id"] == ent
-    r = _ok(await klien.post(f"/api/outbound/tasks/tk_glpt_{ent}/dispatch", headers=h))
-    assert r["shipment"]["entity_id"] == ent, "surat jalan milik PT pesanannya"
+    from tests_mem import pembantu_kirim as pk
+    d = {"h_gdg": h, "h_log": uji["admin"], "wid": WH}      # PP-03 (A08): lewat truknya
+    r = _ok(await pk.kirim_muatan(klien, d, t["order_id"], h=h))
+    assert r["shipments"][0]["entity_id"] == ent, "surat jalan milik PT pesanannya"
     assert not {MODAL, JUAL} & set(_angka(r))
     assert await _seimbang(db, ent) >= 1, "jurnal keluar barang di buku PT-nya"
     roll = await db.inventory_rolls.find_one({"id": f"rl_jual_{ent}"}, {"_id": 0})

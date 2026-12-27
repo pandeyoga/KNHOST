@@ -93,9 +93,7 @@ test("tombol kirim: QC menahan seluruh muatan; per barang hanya bila rollnya sen
   const cek = (qc) => ({ rolls: [{ id: "r1", roll_no: "RL-1", task_id: "t1" }, { id: "r2", roll_no: "RL-2", task_id: "t2" }], ditolak: [], untagged_rolls: [], qc });
   const qc = { sebab: "Roll RL-2 belum lulus QC yang diminta sales.", semua: true, per: { r1: "lulus", r2: "belum" } };
   expect(sebabBelumBolehKirim({ task: { id: "t1" }, cekMuat: cek(qc) })).toBe(qc.sebab);
-  expect(sebabBelumBolehKirim({ task: { id: "t1" }, cekMuat: cek(qc), satuTugas: true })).toBe("");
-  expect(sebabBelumBolehKirim({ task: { id: "t2" }, cekMuat: cek(qc), satuTugas: true })).toContain("RL-2");
-  expect(sebabBelumBolehKirim({ task: { id: "t1" }, cekMuat: cek({ ...qc, semua: false }), satuTugas: true })).toBe(qc.sebab);   // contoh mewakili semuanya
+  expect(sebabBelumBolehKirim({ task: { id: "t2" }, cekMuat: cek({ ...qc, semua: false }) })).toBe(qc.sebab);   // PP-03: satu barang belum boleh jalan → seluruh truknya menunggu
   expect(sebabBelumBolehKirim({ task: { id: "t1" }, cekMuat: cek(null) })).toBe("");
 });
 

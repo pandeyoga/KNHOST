@@ -15,6 +15,7 @@ import uuid
 
 import pytest
 import requests
+from tests.kirim_muatan import kirim_tugas  # noqa: E402 — PP-03 (A08): kirim per barang ditutup
 from pymongo import MongoClient
 from _plg_pegang import pegang  # PLG R-T14c
 
@@ -128,14 +129,16 @@ def test_potong_alokasi_menunjuk_anak_pick_dari_daftar_satu_sj_penuh(u):
                             params={"actual_qty": r["length"], "roll_id": r["roll_id"]})
         assert c == 200, (r["roll_no"], b)
     for t in tl:
-        c, b = u["wh"].call("POST", f"/outbound/tasks/{t['id']}/dispatch")
+        r = kirim_tugas(DB, BASE, u["wh"].h, t["id"])
+        c, b = r.status_code, r.json()
         if c != 200:   # loading check tanpa perangkat RFID → override Admin Gudang (alur UAT)
             c2, b2 = u["whadm"].call("POST", f"/outbound/so/{so['id']}/loading-check/override",
                                      {"reason": "uji F-05 tanpa perangkat RFID - validasi manual"})
             assert c2 == 200, b2
-            c, b = u["wh"].call("POST", f"/outbound/tasks/{t['id']}/dispatch")
+            r = kirim_tugas(DB, BASE, u["wh"].h, t["id"])
+            c, b = r.status_code, r.json()
         assert c == 200, b
-        assert b["task"]["status"] == "dispatched", b["task"]
+        assert DB.wms_tasks.find_one({"id": t["id"]})["status"] == "dispatched"
         assert abs(b["shipment"]["qty"] - t["quantity"]) < 0.01, b["shipment"]
     sj = list(DB.shipments.find({"order_id": so["id"]}, {"_id": 0, "qty": 1, "task_id": 1}))
     assert len(sj) == len(tl), sj                               # satu SJ per tugas, tanpa SJ sisa

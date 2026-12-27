@@ -4,6 +4,7 @@ import uuid
 
 import pytest
 import requests
+from tests.kirim_muatan import kirim_muatan  # noqa: E402 — PP-03 (A08): kirim per barang ditutup
 from pymongo import MongoClient
 
 BASE = os.environ["REACT_APP_BACKEND_URL"].rstrip("/") + "/api"
@@ -97,9 +98,11 @@ def test_full_flow_ref_docs_spk_dispatch(admin, created):
                              "order_id": sid, "order_number": so.get("order_number", ""), "product_id": PROD,
                              "warehouse_id": "wh_jakarta", "quantity": 10, "picked_qty": 10, "shipped_qty": 0,
                              "unit": "yard", "_test_l05": True})
-    d = requests.post(f"{BASE}/outbound/tasks/{tid}/dispatch", headers=admin, timeout=60)
+    st = requests.get(f"{BASE}/outbound/so/{sid}/loading-check", params={"warehouse_id": "wh_jakarta"}, headers=admin, timeout=60).json()
+    assert "meminta QC" in ((st.get("qc") or {}).get("sebab") or ""), st.get("qc")
+    d = kirim_muatan(BASE, admin, sid, "wh_jakarta")
     print("outbound dispatch:", d.status_code, d.text[:200])
-    assert d.status_code == 400 and "meminta QC" in d.text
+    assert d.status_code in (400, 409) and DB.wms_tasks.find_one({"id": tid})["status"] == "staging"
     # SPK
     s = DB.inspections.find_one({"kind": "sales_order", "ref_doc_id": sid, "status": "draft"}, {"_id": 0})   # GQ-1 — lahir sendiri
     if reserved:

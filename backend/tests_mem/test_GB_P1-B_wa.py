@@ -5,7 +5,7 @@ import pytest
 
 from core_utils import now_iso
 from services import pdf_service as pdfsvc
-from tests_mem.pembantu_kirim import ambil_semua, barang, buat_dunia, pesan, sj, uid
+from tests_mem.pembantu_kirim import ambil_semua, barang, buat_dunia, kirim_muatan, pesan, sj, uid
 
 WA = "/api/deliveries/whatsapp"
 
@@ -29,7 +29,7 @@ def tanpa_pdf(monkeypatch):
 async def surat(klien, db, d, **alamat):
     so = await pesan(klien, db, d, [(await barang(db, d, "Katun WA", rol=(50,)), 50)])
     await ambil_semua(klien, db, d, so["id"])
-    r = await klien.post(f"/api/outbound/so/{so['id']}/dispatch-batch", headers=d["h_gdg"], params={"warehouse_id": d["wid"]})
+    r = await kirim_muatan(klien, d, so['id'])
     assert r.status_code == 200, r.text
     s, = await sj(db, so["id"])
     if alamat:

@@ -64,7 +64,8 @@ async def _truk(klien, db, d, *so_barang, ditanggung="kn", i=0, berangkat=True, 
     p = await pk.perjalanan(klien, d, armada(d, i), muatan)
     for so in so_barang if pindai else ():
         await ambil_semua(klien, db, d, so["id"])
-    x = await _post(klien, d["h_log"], f"{OK}/{p['id']}/surat-jalan")
+    await pk.isi_sesuai_jatah(klien, d, p["id"])
+    x = (await pk.terbit_truk(klien, d, p["id"])).json()
     assert not x["belum"], x
     if berangkat:
         await _jalan(klien, d, p)

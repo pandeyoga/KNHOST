@@ -34,7 +34,7 @@ async def _kiriman(klien, d, so):
 
 
 async def _terbit(klien, d, pid, h=None):
-    r = await klien.post(f"{OK}/{pid}/surat-jalan", headers=h or d["h_log"])
+    r = await pk.terbit_truk(klien, d, pid, h=h or d["h_log"], status=None)
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -336,6 +336,7 @@ async def test_surat_jalan_pengganti_hanya_bila_rollnya_sama(klien, db, d):
     r = (await _kiriman(klien, d, so))[0]
     p2 = await pk.perjalanan(klien, d, armada(d, 1, driver_user_id=""), [_muat(so, r, baris=[{"line_id": a, "qty": 40}])])
     await ambil_semua(klien, db, d, so["id"])
+    await pk.muat_truk(klien, d, so["id"], {p1["id"]: [60], p2["id"]: [40]})
     await _terbit(klien, d, p1["id"])
     satu = (await sj(db, so["id"]))[0]
     x = await klien.post(f"/api/logistics/surat-jalan/{satu['id']}/batal", headers=d["h_log"], json={"alasan": "Salah muat barang"})

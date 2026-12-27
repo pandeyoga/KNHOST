@@ -51,7 +51,7 @@ async def test_petugas_hanya_dari_gudangnya(klien, db, d):
     so, r = await _siap(klien, db, d, "Pagar Satu", KSC, d["wid"])
     h = d["h"][d["lain"]]
     isi = {"warehouse_id": d["wid"], "rencana_id": r["id"]}
-    for jalan, badan in ((f"{LG}/surat-jalan/{so['id']}/rancang", isi), (f"{LG}/surat-jalan/{so['id']}/terbit", isi),
+    for jalan, badan in ((f"{LG}/surat-jalan/{so['id']}/terbit", isi), (f"/api/outbound/so/{so['id']}/loading-check/rolls", isi),
                          (f"{LG}/perjalanan", {**armada(d, warehouse_id=d["wid"]), "muatan": [_muat(so, r)]})):
         x = await klien.post(jalan, headers=h, json=badan)
         assert x.status_code == 403 and "Gudang Kopo A" in x.text, (jalan, x.status_code, x.text)
@@ -59,7 +59,7 @@ async def test_petugas_hanya_dari_gudangnya(klien, db, d):
     # menyebut gudangnya sendiri untuk barang gudang lain: tidak ada tugas ambil di sana, jadi tidak ada yang keluar
     x = await klien.post(f"{LG}/surat-jalan/{so['id']}/terbit", headers=h, json={**isi, "warehouse_id": d["lain"]})
     assert x.status_code in (400, 409) and not await sj(db, so["id"]), x.text
-    x = await klien.post(f"{LG}/surat-jalan/{so['id']}/terbit", headers=d["h"][d["wid"]], json=isi)
+    x = await pk.kirim_muatan(klien, d, so["id"], h=d["h"][d["wid"]])
     assert x.status_code == 200 and len(await sj(db, so["id"])) == 1, x.text
 
 
@@ -71,10 +71,9 @@ async def test_stok_tidak_terkurung_di_gudang_khusus_pt_lain(klien, db, d):
     await db.warehouses.update_one({"id": d["lain"]}, {"$set": {"sharing_mode": "dedicated", "entity_ids": [KSC]}})
     try:
         p = await pk.perjalanan(klien, d, armada(d, warehouse_id=d["wid"]), [_muat(so, r), _muat(so2, r2)])
-        x = await klien.post(f"{LG}/surat-jalan/{so['id']}/rancang", headers=d["h"][d["wid"]], json={"warehouse_id": d["wid"], "rencana_id": r["id"]})
-        assert x.status_code == 200, x.text
+        assert len((await pk.layar_muat(klien, d, so["id"], h=d["h"][d["wid"]]))["rolls"]) == 1
         for w, s in ((d["wid"], so), (d["lain"], so2)):
-            x = await klien.post(f"{LG}/perjalanan/{p['id']}/surat-jalan", headers=d["h"][w])
+            x = await pk.terbit_truk(klien, d, p["id"], h=d["h"][w])
             assert x.status_code == 200 and len(x.json()["terbit"]) == 1 and len(await sj(db, s["id"])) == 1, x.text
     finally:
         await db.warehouses.update_many({"id": {"$in": [d["wid"], d["lain"]]}}, {"$unset": {"sharing_mode": "", "entity_ids": ""}})

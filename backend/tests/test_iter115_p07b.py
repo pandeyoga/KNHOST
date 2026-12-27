@@ -14,6 +14,7 @@ from datetime import datetime, timezone, timedelta
 
 import pytest
 import requests
+from tests.kirim_muatan import kirim_muatan  # noqa: E402 — PP-03 (A08): kirim per barang ditutup
 from motor.motor_asyncio import AsyncIOMotorClient
 
 def _base():
@@ -244,8 +245,8 @@ class TestRF04WarehousePolicy:
              "status": {"$nin": ["dispatched", "cancelled", "completed"]}},
             {"_id": 0, "id": 1}))
         assert task, "no dispatchable task for SO-0003/wh_jakarta"
-        r = requests.post(f"{BASE}/api/outbound/tasks/{task['id']}/dispatch",
-                          headers=_hdr(tokens["admin"]), json={}, timeout=20)
+        assert task["id"]
+        r = kirim_muatan(f"{BASE}/api", _hdr(tokens["admin"]), self.SO, self.WH)
         assert r.status_code == 400, r.text
         assert "mewajibkan Final Loading Check" in r.text
 

@@ -95,8 +95,45 @@ def ambil(oid, ent="ent_ksc"):
 
 
 def lewati_cek_muat(oid, ent="ent_ksc"):
-    return post(f"/outbound/so/{oid}/loading-check/override",
-                {"reason": "uji titik mati tanpa tag RFID dicek manual"}, u="manager", ent=ent)
+    """Izin berangkat tanpa cek, diberikan per gudang dan per kiriman seperti dari layar (izin tanpa gudang tidak berlaku untuk pesanan
+    yang dipecah)."""
+    r = [x["id"] for x in mdb.sales_orders.find_one({"id": oid}).get("rencana_kirim") or [] if x.get("status") != "batal"]
+    hasil = [post(f"/outbound/so/{oid}/loading-check/override", {"reason": "uji titik mati tanpa tag RFID dicek manual", "warehouse_id": w, "rencana_id": k}, u="manager", ent=ent)
+             for w in sorted({t["warehouse_id"] for t in tugas(oid)}) for k in (r if len(r) > 1 else [""])]
+    return next((h for h in hasil if h[0] == 200), hasil[-1])
+
+
+LOG = {"u": "wh.admin"}
+
+
+def susun_truk(oid, ent="ent_ksc", baris=None, rencana_id="", **kw):
+    """Perjalanan untuk satu kiriman pesanan ini (kendaraan menyusul). → id perjalanan."""
+    r = next(x for x in wajib(get(f"/sales-orders/{oid}/rencana-kirim", ent=ent), "rencana")["rencana"] if not rencana_id or x["id"] == rencana_id)
+    tgl = max(str(r.get("tanggal") or ""), hari(0))
+    p = wajib(post("/logistics/perjalanan", {"mode": "own_fleet", "tanggal": tgl, "alasan": "ikut truk uji", "muatan": [
+        {"order_id": oid, "rencana_id": r["id"], "versi": r["versi"], **({"baris": baris} if baris else {})}], **kw}, ent=ent, **LOG), "perjalanan")
+    return p["id"]
+
+
+def isi_truk(pjl, ent="ent_ksc"):
+    """Yang dikirim tombol Terbitkan: roll yang tampil di rincian perjalanannya."""
+    p = wajib(get(f"/logistics/perjalanan/{pjl}", ent=ent, **LOG), "lihat perjalanan")
+    return {"muatan": [{"order_id": m["order_id"], "rencana_id": m["rencana_id"], "warehouse_id": g["warehouse_id"], "roll_ids": [x["id"] for x in g["rolls"]]}
+                       for m in p["muatan"] for g in m["isi_truk"]]}
+
+
+def terbit(oid, ent="ent_ksc"):
+    """Kirim semua kiriman pesanan ini yang barangnya sudah diambil: tiap kiriman satu perjalanan."""
+    for r in wajib(get(f"/sales-orders/{oid}/rencana-kirim", ent=ent), "rencana")["rencana"]:
+        ada = mdb.perjalanan_kirim.find_one({"status": "disusun", "muatan": {"$elemMatch": {"order_id": oid, "rencana_id": r["id"]}}})
+        sudah = ada and mdb.shipments.find_one({"perjalanan_id": ada["id"], "status": {"$ne": "cancelled"}})
+        if sudah:      # satu truk satu surat jalan: sisanya naik truk berikutnya
+            mdb.perjalanan_kirim.update_one({"id": ada["id"]}, {"$set": {"status": "selesai"}})
+            ada = None
+        pjl = ada["id"] if ada else susun_truk(oid, ent, rencana_id=r["id"])
+        h = wajib(post(f"/logistics/perjalanan/{pjl}/surat-jalan", isi_truk(pjl, ent), ent=ent, **LOG), "surat jalan")
+        if h["belum"]:
+            raise RuntimeError(("surat jalan", h["belum"]))
 
 
 def siap_kirim(n=1, **k):
@@ -111,7 +148,7 @@ def siap_kirim(n=1, **k):
 
 def kirim(n=1, **k):
     so, rs, t = siap_kirim(n, **k)
-    wajib(post(f"/outbound/tasks/{t['id']}/dispatch", {}, ent=k.get("ent", "ent_ksc")), "kirim")
+    terbit(so["id"], k.get("ent", "ent_ksc"))
     return mdb.sales_orders.find_one({"id": so["id"]}, {"_id": 0}), rs
 
 

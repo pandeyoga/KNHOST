@@ -27,7 +27,6 @@ jest.mock("../../components/KNSelect", () => {
 });
 jest.mock("../documents/DocumentActionsBar", () => (p) => (
   <span data-testid={`dab-${p.docType}-${p.sourceId}`} data-number={p.number} data-label={p.label} />));
-jest.mock("../wms/LoadingCheckPanel", () => () => null);
 jest.mock("../wms/SampleCutPanel", () => () => null);
 jest.mock("../wms/PickListPanel", () => () => null);
 jest.mock("../orders/DispatchPaymentGatePanel", () => () => null);
@@ -106,6 +105,9 @@ test("(b) Ambil & Kirim: dua barang siap → 'Kirim satu muatan' memanggil kirim
     { ...base, id: "t2", product_id: "p2", product_name: "Katun", sku: "K1", quantity: 100, picked_qty: 100 }];
   mockGet.mockImplementation((url) => {
     if (url.startsWith("/api/outbound/tasks")) return Promise.resolve({ data: TASKS });
+    // PP-03 (A08): isi suratnya = roll yang tampil, bukan jumlah tugas yang siap
+    if (url.endsWith("/loading-check")) return Promise.resolve({ data: { sumber: "semua", perjalanan_id: "pj1", truk: [{ perjalanan_id: "pj1", number: "JLN-1", armada: "D 1 AA" }], calon: [], jatah: {}, sj_terbit: [],
+      rolls: [{ id: "r1", roll_no: "RL-1", product_id: "p1", panjang: 200, satuan: "yard" }, { id: "r2", roll_no: "RL-2", product_id: "p2", panjang: 100, satuan: "yard" }] } });
     return Promise.resolve({ data: url.includes("saved-views") ? [] : {} });
   });
   mockPost.mockResolvedValue({ data: { shipment_no: "KSC/SJ-00103", lines: 2, qty: 300, unit: "yard",
@@ -114,13 +116,13 @@ test("(b) Ambil & Kirim: dua barang siap → 'Kirim satu muatan' memanggil kirim
   await act(async () => { q("outbound-task-t1").click(); });
   await tick();
   const btn = q("dispatch-batch-t1");
-  expect(teks(btn)).toBe("Kirim satu muatan, 2 barang");
+  expect(teks(btn)).toBe("Kirim 2 roll");
   expect(btn.className).toContain("primary-button");
   expect(q("dispatch-batch-hint-t1")).not.toBeNull();
   await act(async () => { btn.click(); });
   await tick();
-  expect(mockConfirm.mock.calls[0][0].title).toBe("Kirim satu muatan KSC/SO-1?");
-  expect(mockPost).toHaveBeenCalledWith("/api/outbound/so/so1/dispatch-batch", null, { params: { warehouse_id: "wh1" } });
+  expect(mockConfirm.mock.calls[0][0].title).toBe("Kirim 2 roll KSC/SO-1?");
+  expect(mockPost).toHaveBeenCalledWith("/api/outbound/so/so1/dispatch-batch", { roll_ids: ["r1", "r2"] }, { params: { warehouse_id: "wh1", perjalanan_id: "pj1" } });
 });
 
 

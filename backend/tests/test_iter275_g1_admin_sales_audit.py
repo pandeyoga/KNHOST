@@ -18,6 +18,7 @@ CATATAN: tes ini AUDIT — beberapa assert sengaja longgar; deviasi dicatat di l
 import os
 import pytest
 import requests
+from tests.kirim_muatan import kirim_muatan  # noqa: E402 — PP-03 (A08): kirim per barang ditutup
 
 
 def _base():
@@ -255,10 +256,9 @@ class TestAlurA:
         r = requests.post(f"{BASE}/api/outbound/tasks/{tid}/scan-pick?actual_qty={qty}",
                           headers=H(T["warehouse"]), timeout=90)
         assert r.status_code == 200, f"scan-pick: {r.status_code} {r.text[:300]}"
-        d = requests.post(f"{BASE}/api/outbound/tasks/{tid}/dispatch",
-                          headers=H(T["warehouse"]), timeout=90)
+        d = kirim_muatan(f"{BASE}/api", H(T["warehouse"]), STATE["so_a"], task["warehouse_id"])
         assert d.status_code == 200, f"dispatch: {d.status_code} {d.text[:300]}"
-        STATE["shipment_no"] = (d.json().get("shipment") or {}).get("shipment_no")
+        STATE["shipment_no"] = d.json().get("shipment_no")
         assert STATE["shipment_no"], "Surat Jalan tidak terbit"
         sj = requests.get(f"{BASE}/api/outbound/so/{STATE['so_a']}/surat-jalan",
                           headers=H(T["salesadmin"]), timeout=60)

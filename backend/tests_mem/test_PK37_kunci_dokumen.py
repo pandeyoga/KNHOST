@@ -111,14 +111,18 @@ async def b04_bayar_biaya_masuk(db) -> List[Kasus]:
 
 
 async def b05_surat_jalan(db) -> List[Kasus]:
-    so, tid = uid("so"), uid("tsk")
-    await db.sales_orders.insert_one({"id": so, "number": f"SO/{so}", "entity_id": KSC, "status": "confirmed",
-                                      "customer_id": "cus_x", "items": [], "grand_total": 0})
+    so, tid, rid = uid("so"), uid("tsk"), uid("roll")
+    await db.sales_orders.insert_one({"id": so, "number": f"SO/{so}", "entity_id": KSC, "status": "confirmed", "fulfillment_method": "ambil",
+                                      "customer_id": "cus_x", "items": [{"product_id": "prd_pk37", "product_name": "Kain", "quantity": 10, "unit": "meter"}], "grand_total": 0})
+    await db.rfid_tags.insert_one({"id": f"tag_{rid}", "epc": f"E2{rid}", "status": "active", "roll_id": rid})
+    await db.inventory_rolls.insert_one({"id": rid, "roll_no": rid, "product_id": "prd_pk37", "warehouse_id": "wh_pk37", "owner_entity_id": KSC, "status": "picked",
+                                         "reserved_ref": {"type": "sales_order", "id": so}, "rfid_tag_id": f"tag_{rid}", "length_remaining": 10, "unit": "meter"})
     await db.wms_tasks.insert_one({
         "id": tid, "flow_type": "outbound", "status": "picked", "order_id": so, "order_number": f"SO/{so}",
         "product_id": "prd_pk37", "warehouse_id": "wh_pk37", "entity_id": KSC, "quantity": 10, "picked_qty": 10,
-        "shipped_qty": 0, "unit": "meter"})
-    return [Kasus("kirim", "POST", f"/api/outbound/tasks/{tid}/dispatch", "surat jalan", "wms_tasks", tid)]
+        "shipped_qty": 0, "unit": "meter", "scan_log": [{"id": "s1", "scan_type": "pick", "roll_id": rid, "actual_qty": 10}]})
+    return [Kasus("kirim", "POST", f"/api/outbound/so/{so}/dispatch-batch?warehouse_id=wh_pk37", "surat jalan", "wms_tasks", tid,      # PP-03: satu pintu kirim
+                  json={"roll_ids": [rid]})]
 
 
 async def b06_penerimaan_barang(db) -> List[Kasus]:

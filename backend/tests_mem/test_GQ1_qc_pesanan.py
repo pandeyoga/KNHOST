@@ -75,7 +75,7 @@ async def lulus(klien, db, d, oid: str) -> None:
 
 
 async def berangkat(klien, d, oid: str):
-    return await klien.post(f"/api/outbound/so/{oid}/dispatch-batch", headers=d["h_gdg"], params={"warehouse_id": d["wid"]})
+    return await pk.kirim_muatan(klien, d, oid)
 
 
 async def layar_muat(klien, d, oid: str) -> dict:

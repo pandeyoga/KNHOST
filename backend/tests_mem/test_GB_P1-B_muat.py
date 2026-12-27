@@ -64,8 +64,8 @@ async def _izinkan(klien, d, so, rid="", status=200, **kw):
 
 
 async def _berangkat(klien, d, so, rid=""):
-    return await klien.post(f"/api/outbound/so/{so['id']}/dispatch-batch", headers=d["h_gdg"],
-                            params={"warehouse_id": d["wid"], **({"rencana_id": rid} if rid else {})})
+    """PP-03 (A08) — lewat truknya: kiriman yang belum punya truk disusunkan perjalanannya dulu."""
+    return await pk.kirim_muatan(klien, d, so["id"], rid=rid)
 
 
 async def test_yang_diharapkan_hanya_roll_yang_sudah_diambil(klien, db, d):
@@ -110,9 +110,10 @@ async def test_izin_satu_kiriman_tidak_membebaskan_kiriman_lain(klien, db, d):
     assert len(lc["manifest"]) == 2, "hanya dua roll yang dilihat penyetujunya"
     assert (await _berangkat(klien, d, so, r2)).status_code == 200
     await ambil_semua(klien, db, d, so["id"], rencana_id=r1)
-    for rid in (r1, ""):
-        x = await _berangkat(klien, d, so, rid)
-        assert x.status_code == 400 and "belum bertag" in x.text, x.text
+    x = await _berangkat(klien, d, so, r1)
+    assert x.status_code == 400 and "belum bertag" in x.text, x.text
+    x = await klien.post(f"/api/outbound/so/{so['id']}/dispatch-batch", headers=d["h_gdg"], params={"warehouse_id": d["wid"]}, json={"roll_ids": []})
+    assert x.status_code in (400, 409) and len(await sj(db, so["id"])) == 1, "tanpa menyebut kirimannya juga tidak lolos"
     k1 = await _keadaan(klien, d, so, r1)
     assert k1["last_result"] is None and sorted(k1["untagged_rolls"]) == await _nomor(db, so, r1)
     await _izinkan(klien, d, so, r1)
@@ -124,12 +125,17 @@ async def test_dua_izin_dua_kiriman_berlaku_bersama(klien, db, d):
     so, r1, r2 = await _dua_kiriman(klien, db, d)
     await ambil_semua(klien, db, d, so["id"])
     await _izinkan(klien, d, so, r2)
-    x = await _berangkat(klien, d, so)
-    assert x.status_code == 400, "berangkat sekaligus menuntut semua kirimannya"
+    x = await _berangkat(klien, d, so, r1)
+    assert x.status_code == 400, "kiriman pertama belum diizinkan"
     await _izinkan(klien, d, so, r1)
     assert (await _keadaan(klien, d, so, r2))["last_result"]["result"] == "override"
-    x = await _berangkat(klien, d, so)
-    assert x.status_code == 200, x.text
+    # PP-03 (A08): dua kiriman = dua truk. Satu tombol untuk keduanya sekaligus ditolak; masing-masing berangkat dengan truknya
+    x = await klien.post(f"/api/outbound/so/{so['id']}/dispatch-batch", headers=d["h_gdg"], params={"warehouse_id": d["wid"]},
+                         json={"roll_ids": [e["roll_id"] for al in (await so_kini(db, so["id"]))["allocations"] for e in al["rolls"]]})
+    assert x.status_code == 409 and not await sj(db, so["id"]), x.text
+    for rid in (r1, r2):
+        x = await _berangkat(klien, d, so, rid)
+        assert x.status_code == 200, x.text
     assert {b["rencana_id"] for b in await sj(db, so["id"])} == {r1, r2}
 
 
@@ -217,26 +223,32 @@ async def test_roll_yang_diambil_selagi_surat_jalan_terbit_ikut_diperiksa(klien,
     mp = pytest.MonkeyPatch()
     mp.setattr(lcs, "dispatch_guard", lalu_ada_yang_mengambil)
     try:
-        t, = await tugas(db, so["id"])
-        x = await klien.post(f"/api/outbound/tasks/{t['id']}/dispatch", headers=d["h_gdg"])
-        assert sekali and x.status_code == 400, x.text
         x = await _berangkat(klien, d, so)
-        assert x.status_code == 400, x.text
     finally:
         mp.undo()
-    assert await sj(db, so["id"]) == []
+    # PP-03 (A08): yang berangkat hanya roll di layar penekannya. Roll susulan tetap di gudang, tidak terbawa
+    satu, dua = [e["roll_id"] for e in so["allocations"][0]["rolls"]]
+    assert sekali and x.status_code == 200, x.text
+    assert [y["roll_id"] for s in await sj(db, so["id"]) for y in s["rolls"]] == [satu]
+    r = await db.inventory_rolls.find_one({"id": dua})
+    assert (r["status"], r["warehouse_id"]) == ("picked", d["wid"]) or r["status"] in ("committed", "staged"), r["status"]
 
 
 async def test_kirim_satu_barang_hanya_menilai_barang_itu(klien, db, d):
     a, b = await barang(db, d, "Katun Berlabel", rol=(50,)), await barang(db, d, "Katun Polos", rol=(50,))
     await _tanpa_label(db, b)
     so = await pesan(klien, db, d, [(a, 50), (b, 50)])
+    # PP-03 (A08): kirim per barang ditutup. Dua barang yang berangkat sendiri-sendiri = dua truk, dan tiap truk menilai muatannya sendiri
+    truk = {}
+    for p in (a, b):
+        r, = await pk.kiriman(klien, d, so["id"])
+        truk[p] = (await pk.susun_truk(klien, d, so["id"], r, baris=[{"line_id": p, "qty": 50}]))["id"]
     await ambil_semua(klien, db, d, so["id"])
-    per = {t["product_id"]: t for t in await tugas(db, so["id"])}
-    x = await klien.post(f"/api/outbound/tasks/{per[b]['id']}/dispatch", headers=d["h_gdg"])
+    x = await pk.kirim_muatan(klien, d, so["id"], pj=truk[b])
     assert x.status_code == 400 and "1 roll belum bertag" in x.text, x.text
-    x = await klien.post(f"/api/outbound/tasks/{per[a]['id']}/dispatch", headers=d["h_gdg"])
+    x = await pk.kirim_muatan(klien, d, so["id"], pj=truk[a])
     assert x.status_code == 200, x.text
+    assert [s["product_id"] for s in await sj(db, so["id"])] == [a]
 
 
 async def test_periksa_siap_dan_surat_jalan_perjalanan_per_kiriman(klien, db, d):
@@ -251,7 +263,7 @@ async def test_periksa_siap_dan_surat_jalan_perjalanan_per_kiriman(klien, db, d)
     rr = {x["id"]: x for x in (await pk.rencana(klien, d, so["id"]))["rencana"]}
     p = await pk.perjalanan(klien, d, pk.armada(d, driver_user_id=""), [
         {"order_id": so["id"], "rencana_id": x, "versi": rr[x]["versi"]} for x in (r1, r2)])
-    x = (await klien.post(f"/api/logistics/perjalanan/{p['id']}/surat-jalan", headers=d["h_log"])).json()
+    x = (await pk.terbit_truk(klien, d, p['id'], h=d["h_log"], status=None)).json()
     assert [t["rencana_id"] for t in x["terbit"]] == [r2] and len(x["belum"]) == 1 and "bertag" in x["belum"][0]["sebab"], x
 
 
@@ -269,8 +281,9 @@ async def test_alat_baca_menghitung_roll_yang_sudah_diambil(klien, db, d):
 
         def can(self, *_):
             return True
-    baris = {x["doc_id"]: x for x in await ht._list_outbound(Ctx(), "outbound_so", 100)}[f"{so['id']}~{d['wid']}"]
-    assert baris["expected_count"] == 2 and baris["ready"], baris
+    per = {x["doc_id"]: x for x in await ht._list_outbound(Ctx(), "outbound_so", 100)}
+    baris, lain = per[ht.gabung_doc(so["id"], d["wid"], "", r2)], per[ht.gabung_doc(so["id"], d["wid"], "", r1)]      # PP-03: satu baris per kiriman
+    assert baris["expected_count"] == 2 and baris["ready"] and lain["expected_count"] == 0 and not lain["ready"], (baris, lain)
 
 
 async def test_potongan_sample_kiriman_lain_tidak_menahan(db, d):

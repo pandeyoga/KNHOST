@@ -13,6 +13,7 @@ import sys
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from tests.kirim_muatan import kirim_tugas  # noqa: E402 — PP-03 (A08): kirim per barang ditutup
 import test_f10_cbd_dp_dispatch_gate as base  # noqa: E402 — Api + koneksi DB
 
 DB = base.DB
@@ -69,7 +70,8 @@ def _dispatch(u, so, task):
     u["wh"].call("POST", f"/inventory/rolls/{kid}/verify-identity", {"scanned_code": roll["roll_no"]})
     u["whadm"].call("POST", f"/outbound/so/{so['id']}/loading-check/override",
                     {"reason": "uji F-15 tanpa perangkat RFID - validasi manual"})
-    return u["wh"].call("POST", f"/outbound/tasks/{task['id']}/dispatch")
+    r = kirim_tugas(DB, base.BASE, u["wh"].h, task["id"])
+    return r.status_code, r.json()
 
 
 def test_selisih_dalam_toleransi_disesuaikan_otomatis(u):

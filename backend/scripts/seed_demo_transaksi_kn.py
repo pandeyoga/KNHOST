@@ -22,7 +22,7 @@ load_dotenv(ROOT / ".env")
 
 from core_utils import now_iso  # noqa: E402
 from db import db  # noqa: E402
-from scripts.demo_api import Api, ApiError  # noqa: E402
+from scripts.demo_api import Api, ApiError, kirim_muatan  # noqa: E402
 
 KSC, KANDA = "ent_ksc", "ent_kanda"
 MAIL = "@kainnusantara.id"
@@ -295,8 +295,8 @@ async def push_so(c: Ctx, so: Dict[str, Any], entity: str, upto: str, sa_key: st
         # Roll demo belum bertag RFID → Final Loading Check lewat pengecualian berizin (tercatat audit).
         await mgr.post(f"/outbound/so/{oid}/loading-check/override",
                        {"reason": "Data demo: roll belum bertag RFID, muatan dicek manual"}, entity=entity)
-        for t in await db.wms_tasks.find({"order_id": oid, "flow_type": "outbound"}, {"_id": 0, "id": 1}).to_list(50):
-            await wu.post(f"/outbound/tasks/{t['id']}/dispatch", {}, entity=entity)
+        for wid in sorted(await db.wms_tasks.distinct("warehouse_id", {"order_id": oid, "flow_type": "outbound"})):
+            await kirim_muatan(wu, oid, wid, entity)
     if upto == "delivered":
         await sa.post(f"/sales-orders/{oid}/mark-delivered", {}, entity=entity)
     return await db.sales_orders.find_one({"id": oid}, {"_id": 0})

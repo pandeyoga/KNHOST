@@ -218,6 +218,42 @@ test("kiriman tanpa barang dikeluarkan dari truk; sebabnya terlihat sebelum mene
     muatan: [{ id: "m1", order_id: "so1", rencana_id: "rk1", versi: 3, baris: [{ line_id: "p1", qty: 60 }] }] }));
 });
 
+// ── PP-03: satu truk, satu daftar roll, satu surat jalan ──
+const roll = (n) => ({ id: `r${n}`, roll_no: `RL-${n}`, product_name: "Kain A", panjang: 50, satuan: "yard" });
+const MUAT = { id: "m3", urut: 1, ada: true, dari: 1, order_id: "so3", rencana_id: "rk3", versi: 1, order_number: "SO-3", customer_name: "Toko Tiga", keadaan: "siap", entity_id: "ent_ksc", barang: [], surat_jalan: [] };
+const GUDANG = { warehouse_id: "w1", gudang: "Gudang Kopo", calon: 0, jumlah: [], sumber: "semua", rolls: [roll(1), roll(2)] };
+
+test("terbitkan surat jalan mengirim roll yang tampil di rincian truknya", async () => {
+  jawab["/logistics/perjalanan/pjl1"] = { ...PERJALANAN, siap_berangkat: false, muatan: [{ ...MUAT, isi_truk: [GUDANG] }] };
+  axios.post.mockImplementation((url) => Promise.resolve({ data: url.endsWith("/check") ? { rows: [] } : { terbit: [{}], belum: [], sisa: [] } }));
+  await pasang(<PerjalananRinci id="pjl1" currentUser={LOGISTIK} canManage canUpdate onClose={() => {}} />); await wait(20);
+  expect(q("rinci-roll-1").textContent).toMatch(/2 roll siap naik dari Gudang Kopo, 100 yard.*RL-1, RL-2/);
+  await klik("perjalanan-terbit"); await wait(20);
+  expect(axios.post).toHaveBeenCalledWith("/api/logistics/perjalanan/pjl1/surat-jalan", { muatan: [{ order_id: "so3", rencana_id: "rk3", warehouse_id: "w1", roll_ids: ["r1", "r2"] }] });
+});
+
+test("pesanan dibagi beberapa truk: belum bisa terbit sebelum gudang memilih rollnya, dan bisa dipilih dari sini", async () => {
+  jawab["/logistics/perjalanan/pjl1"] = { ...PERJALANAN, siap_berangkat: false, muatan: [{ ...MUAT, isi_truk: [{ ...GUDANG, sumber: "belum_dipilih", calon: 4, rolls: [] }] }] };
+  jawab["/outbound/so/so3/loading-check"] = { sumber: "belum_dipilih", perjalanan_id: "pjl1", rolls: [], calon: [roll(1), roll(2)], jatah: { p1: 50 }, sj_terbit: [], truk: [{ perjalanan_id: "pjl1", number: "JLN-1", armada: "D 1 AB", tanggal: "" }, { perjalanan_id: "x", number: "JLN-9" }] };
+  axios.post.mockResolvedValue({ data: { rows: [], ditambah: ["RL-1"], ditolak: [] } });
+  await pasang(<PerjalananRinci id="pjl1" currentUser={LOGISTIK} canManage canUpdate onClose={() => {}} />); await wait(20);
+  expect(q("perjalanan-terbit").disabled).toBe(true); expect(q("perjalanan-petunjuk").textContent).toMatch(/Pilih dulu roll/);
+  await klik("rinci-pilih-roll-1"); await wait(20);
+  expect(q("pilih-roll-isi-truk")).toBeNull();                       // jendela ini untuk truk ini saja
+  await act(async () => { q("pilih-roll-isi-roll-RL-1").querySelector("input").click(); }); await wait(20);
+  expect(axios.post).toHaveBeenCalledWith("/api/outbound/so/so3/loading-check/rolls", { warehouse_id: "w1", rencana_id: "rk3", perjalanan_id: "pjl1", tambah: ["r1"] });
+});
+
+test("truk sewaan dan sopir tanpa akun cukup diketik", async () => {
+  jawab["/logistics/kendaraan"] = [{ id: "v1", plate: "D 1 AB", status: "available" }]; jawab["/logistics/drivers"] = [{ id: "u1", name: "Pak Asep" }];
+  axios.post.mockResolvedValue({ data: { number: "JLN-1" } });
+  await pasang(<PerjalananForm kiriman={[BARIS]} onClose={() => {}} onSaved={() => {}} />);
+  await ubah("perjalanan-plat", "D 9 ZZ"); await ubah("perjalanan-nama-sopir", "Pak Ujang");
+  expect(q("perjalanan-tanpa-akun").textContent).toMatch(/tidak muncul di HP sopirnya/);
+  await klik("perjalanan-form-submit");
+  expect(axios.post).toHaveBeenCalledWith("/api/logistics/perjalanan", expect.objectContaining({ vehicle_id: "", vehicle_plate: "D 9 ZZ", driver_user_id: "", driver_name: "Pak Ujang" }));
+});
+
 test("gagal kirim: dibawa truk lain dengan surat jalan yang sama, atau surat jalannya dibatalkan", async () => {
   jawab["/logistics/kendaraan"] = [{ id: "v2", plate: "D 2 CD", status: "available" }]; jawab["/logistics/drivers"] = [{ id: "u2", name: "Pak Budi" }];
   jawab["/logistics/perjalanan/pjl1"] = { ...PERJALANAN, status: "selesai", siap_berangkat: false, muatan: [{ ...PERJALANAN.muatan[0], rencana_id: "rk1", versi: 5, keadaan: "gagal", hasil: { keadaan: "gagal", alasan: "Toko tutup", lanjutan: "" },
@@ -236,6 +272,7 @@ test("ambil sendiri dari papan: surat jalan terbit, pengambilan disiapkan, lalu 
   const siap = { ...RINCI, cara: "ambil", keadaan: "siap", bisa_dimuat: false, surat_jalan: [], pengiriman: [] };
   const terbit = { ...siap, keadaan: "sj", surat_jalan: [{ id: "sh1", shipment_no: "SJ-1", shipment_ids: ["sh1"], logistics_id: "" }] };
   jawab["/logistics/rencana/so1/rk1"] = siap;
+  jawab["/outbound/so/so1/loading-check"] = { sumber: "semua", rolls: [{ id: "r1" }, { id: "r2" }], calon: [], truk: [] };
   jawab["/logistics/deliveries/lg1"] = { id: "lg1", mode: "self_pickup", status: "prepared", customer_name: "Toko Maju", order_number: "SO-1", pickup_code: "AB12CD" };
   axios.post.mockImplementation((url) => {
     if (url.endsWith("/check")) return Promise.resolve({ data: { rows: jawab["/logistics/rencana/so1/rk1"] === siap ? [CEK.rows[0]] : [] } });
@@ -247,7 +284,7 @@ test("ambil sendiri dari papan: surat jalan terbit, pengambilan disiapkan, lalu 
   setAccessContext({ role: "gudang_uji", permissions: { wms: ["update"], logistics: ["view", "manage", "update"] } });
   await pasang(<SerahAmbil baris={{ ...BARIS, cara: "ambil", keadaan: "siap" }} canManage canUpdate onClose={() => {}} />); await wait(20);
   await klik("serah-ambil-siapkan"); await wait(40);
-  expect(axios.post).toHaveBeenCalledWith("/api/logistics/surat-jalan/so1/terbit", { warehouse_id: "w1", rencana_id: "rk1" });
+  expect(axios.post).toHaveBeenCalledWith("/api/logistics/surat-jalan/so1/terbit", { warehouse_id: "w1", rencana_id: "rk1", roll_ids: ["r1", "r2"] });      // PP-03: roll yang sudah diambil, disebut satu per satu
   expect(axios.post).toHaveBeenCalledWith("/api/logistics/deliveries", { mode: "self_pickup", shipment_ids: ["sh1"] });
   expect(q("serah-ambil-siapkan")).toBeNull(); expect(q("pickup-code").textContent).toBe("AB12CD");
   await ubah("pickup-input-code", "AB12CD"); await ubah("pickup-input-name", "Ibu Sari"); await klik("pickup-submit"); await wait(20);
