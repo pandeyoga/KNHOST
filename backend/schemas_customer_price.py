@@ -1,6 +1,6 @@
 """F1b — Skema **Daftar Harga per Pelanggan** (dipisah dari `schemas.py` agar tidak
 membengkak; aturan repo: skema baru ke modul sendiri)."""
-from typing import List, Optional
+from typing import List
 
 from pydantic import BaseModel, Field
 
@@ -15,13 +15,6 @@ class CustomerPriceCreate(BaseModel):
     valid_until: str = ""        # kosong = tanpa kadaluarsa
     is_listed: bool = True
     note: str = ""
-
-
-class CustomerPricePatch(BaseModel):
-    sell_price: Optional[float] = Field(None, ge=0)
-    valid_until: Optional[str] = None
-    is_listed: Optional[bool] = None
-    note: Optional[str] = None
 
 
 class CustomerPriceImportRow(BaseModel):

@@ -95,7 +95,7 @@ async def try_release(order_id: str, actor: Dict[str, Any]) -> Optional[Dict[str
         return {"released": False, "waiting": "batal"}
     except MenungguBayar:
         # Jalur anggun "Periksa & lepas": pesanan pindah ke tahap "Bayar dicek Finance" dan dilepas otomatis sesudah
-        # tahan dibuka (`pay_hold_service.clear_if_paid` → `auto_release`). Rute lama `/confirm` tetap menerima 409.
+        # tahan dibuka (`pay_hold_service.clear_if_paid` → `auto_release`). `confirm_core` sendiri tetap menolak 409.
         await db.sales_orders.update_one({"id": order_id}, {"$set": {"release.waiting": "bayar",
                                                                     "updated_at": now_iso()}})
         return {"released": False, "waiting": "bayar"}
@@ -112,6 +112,10 @@ async def review_and_release(order_id: str, actor: Dict[str, Any], note: str = "
         raise HTTPException(status_code=409, detail=(
             f"Pesanan {order.get('number')} sudah dilepas/ditutup (status {order.get('status')})."))
     if (order.get("verification") or {}).get("status") != "verified":
+        # PP-02 (PG-025): siapa yang boleh memeriksa kelengkapan mengikuti izin `order.verify` dan Aturan Persetujuan jenis ini.
+        # Dulu hanya dijaga di cara lama `/verify` yang tidak punya tombol, jadi pembatasannya tidak berpengaruh.
+        from services.approval_policy_service import assert_can_decide
+        await assert_can_decide("so_verify", order.get("entity_id") or None, 0.0, actor)
         try:
             await ver.verify(order, actor, note)
         except ver.VerifyError as exc:

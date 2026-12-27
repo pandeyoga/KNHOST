@@ -220,22 +220,3 @@ async def archive_customer_address(customer_id: str, address_id: str, request: R
 @router.post("/customers/{customer_id}/addresses/{address_id}/restore")
 async def restore_customer_address(customer_id: str, address_id: str, request: Request) -> Dict[str, Any]:
     return await _arsip(customer_id, address_id, request, arsipkan=False)
-
-
-@router.delete("/customers/{customer_id}/addresses/{address_id}")
-async def delete_customer_address(customer_id: str, address_id: str, request: Request) -> Dict[str, Any]:
-    actor, _ = await _muat(customer_id, request)
-
-    async def _hapus(customer):
-        daftar = customer.get("addresses") or []
-        alamat = _cari(customer, address_id, arsip_boleh=True)
-        if await db.sales_orders.find_one({"shipping_address_id": address_id}, {"_id": 0, "id": 1}):
-            raise _galat(409, "ALAMAT_DIPAKAI", "Alamat ini dipakai pesanan, jadi tidak bisa dihapus.")
-        if alamat.get("is_primary"):
-            raise _galat(409, "ALAMAT_UTAMA", "Jadikan alamat lain sebagai alamat utama dulu.")
-        return [a for a in daftar if a.get("id") != address_id], alamat
-
-    alamat = await _ubah_daftar(customer_id, _hapus)
-    await audit(actor["name"], "customer_address_changed", "customer", customer_id,
-                {"aksi": "hapus", "address_id": address_id}, before={"alamat": alamat})
-    return await _hasil(customer_id)

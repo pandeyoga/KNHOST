@@ -261,32 +261,13 @@ async def update_entity(entity_id: str, payload: GenericPatch,
     return out
 
 
-@router.delete("/entities/{entity_id}")
-async def archive_entity(entity_id: str, request: Request,
-                         force: bool = Query(False),
-                         reason: str = Query("")) -> Dict[str, Any]:
-    """E1.6 — ARSIPKAN (bukan hapus). 409 + rincian bila masih terpakai.
-
-    `force=true` hanya untuk admin dan wajib beralasan. Setelah diarsipkan:
-    kunci-tulis (semua POST/PATCH ke badan usaha itu 409), data lama tetap
-    terbaca admin, pengguna yang badan usaha utamanya ini diblokir masuk.
-    """
-    actor = await require_permission(request, "entity", "delete")
-    result = await lifecycle.archive_entity(entity_id, actor, reason=reason, force=force)
-    await audit(actor["name"], "entity_archived", "business_entity", entity_id,
-                {"reason": reason, "forced": force,
-                 "sessions_revoked": result.get("sessions_revoked", 0)},
-                scope_entity_id=entity_id)
-    out = await _entity_out(result)
-    out["sessions_revoked"] = result.get("sessions_revoked", 0)
-    out["impact"] = result.get("impact")
-    return out
-
-
 @router.post("/entities/{entity_id}/archive")
 async def archive_entity_post(entity_id: str, body: EntityArchiveBody,
                               request: Request) -> Dict[str, Any]:
-    """Varian POST dengan body (alasan panjang) — perilaku identik DELETE."""
+    """E1.6 — ARSIPKAN (bukan hapus). 409 + rincian bila masih terpakai.
+
+    `force` hanya untuk admin dan wajib beralasan. Setelah diarsipkan: kunci-tulis (semua POST/PATCH ke badan usaha itu 409),
+    data lama tetap terbaca admin, pengguna yang badan usaha utamanya ini diblokir masuk."""
     actor = await require_permission(request, "entity", "delete")
     result = await lifecycle.archive_entity(entity_id, actor, reason=body.reason,
                                             force=body.force)
@@ -296,6 +277,7 @@ async def archive_entity_post(entity_id: str, body: EntityArchiveBody,
                 scope_entity_id=entity_id)
     out = await _entity_out(result)
     out["sessions_revoked"] = result.get("sessions_revoked", 0)
+    out["impact"] = result.get("impact")
     return out
 
 

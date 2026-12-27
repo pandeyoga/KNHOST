@@ -58,6 +58,21 @@ async def _assert_no_alias_clash(aliases: List[str], code: str, skip_id: str = "
                             detail="Alias tidak boleh sama dengan kode satuannya sendiri.")
 
 
+async def _assert_boleh_nonaktif(uom_id: str) -> None:
+    """FASE U: satuan yang MASIH DIPAKAI dokumen tidak boleh dinonaktifkan. Dokumen lama akan menyebut satuan yang tidak ada lagi di
+    kosakata: pemilih satuan tidak menawarkannya dan faktornya tak terselesaikan (INV-UOM-02). PP-02: dulu hanya dijaga di cara lama
+    `DELETE /uoms/{id}`; mengubah statusnya lewat pintu ini lolos."""
+    cur = await db.uoms.find_one({"id": uom_id}, {"_id": 0}) or {}
+    if (cur.get("status") or "active") != "active":
+        return
+    usage = await uom_service.count_unit_usage([w for w in [cur.get("code"), cur.get("name"), *(cur.get("aliases") or [])] if w])
+    if usage:
+        rinci = ", ".join(f"{k} {v}" for k, v in sorted(usage.items()))
+        raise HTTPException(status_code=409, detail=(
+            f"Satuan {cur.get('code')} masih dipakai {sum(usage.values())} dokumen ({rinci}). Nonaktifkan sesudah dokumen itu tidak "
+            "memakainya lagi. Kalau tidak, angka di dokumen lama kehilangan satuannya."))
+
+
 async def _assert_used_identity_unchanged(uom_id: str, data: Dict[str, Any]) -> None:
     """P18 MASTER-01 — satuan yang dipakai dokumen: kode, jenis, faktor & alias lama terkunci."""
     cur = await db.uoms.find_one({"id": uom_id}, {"_id": 0}) or {}
@@ -77,7 +92,6 @@ async def _assert_used_identity_unchanged(uom_id: str, data: Dict[str, Any]) -> 
             f"Satuan {cur.get('code')} masih dipakai {sum(usage.values())} dokumen ({rinci}); "
             f"{what} tidak dapat diubah karena angka dokumen lama akan berubah arti. "
             f"Buat satuan baru bila perlu."))
-
 
 
 @router.get("/uoms")
@@ -146,6 +160,8 @@ async def update_uom(uom_id: str, payload: GenericPatch, request: Request) -> Di
     if "factor_per_document" in data:
         data["factor_per_document"] = bool(data["factor_per_document"])
     await _assert_used_identity_unchanged(uom_id, data)
+    if data.get("status") == "inactive":
+        await _assert_boleh_nonaktif(uom_id)
     data["updated_at"] = now_iso()
     uom = await db.uoms.find_one_and_update(
         {"id": uom_id}, {"$set": data},
@@ -155,34 +171,4 @@ async def update_uom(uom_id: str, payload: GenericPatch, request: Request) -> Di
         raise HTTPException(status_code=404, detail="UOM tidak ditemukan")
     uom_service.invalidate_vocab()
     await audit(actor["name"], "uom_updated", "uom", uom_id, uom)
-    return uom
-
-
-@router.delete("/uoms/{uom_id}")
-async def delete_uom(uom_id: str, request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "uom", "delete")
-    cur = await db.uoms.find_one({"id": uom_id}, {"_id": 0})
-    if not cur:
-        raise HTTPException(status_code=404, detail="UOM tidak ditemukan")
-    # FASE U — satuan yang MASIH DIPAKAI dokumen tidak boleh dinonaktifkan (aturan yang
-    # sama dengan tahap proses di FASE T). Kalau dibiarkan: dokumen lama menyebut satuan
-    # yang tak ada lagi di kosakata → pemilih satuan tidak menawarkannya, faktor tak
-    # terselesaikan, dan gate INV-UOM-02 memerah karena data yang SUDAH tersimpan.
-    words = [cur.get("code"), cur.get("name")] + list(cur.get("aliases") or [])
-    usage = await uom_service.count_unit_usage([w for w in words if w])
-    if usage:
-        total = sum(usage.values())
-        rinci = ", ".join(f"{k} {v}" for k, v in sorted(usage.items()))
-        raise HTTPException(
-            status_code=409,
-            detail=(f"Satuan {cur.get('code')} masih dipakai {total} dokumen ({rinci}). "
-                    f"Nonaktifkan hanya setelah dokumen itu tidak memakainya lagi — "
-                    f"kalau tidak, angka di dokumen lama kehilangan satuannya."))
-    uom = await db.uoms.find_one_and_update(
-        {"id": uom_id},
-        {"$set": {"status": "inactive", "updated_at": now_iso()}},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER
-    )
-    uom_service.invalidate_vocab()
-    await audit(actor["name"], "uom_deactivated", "uom", uom_id, uom)
     return uom

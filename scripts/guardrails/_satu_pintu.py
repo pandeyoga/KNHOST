@@ -230,6 +230,14 @@ def sumber_layar() -> Dict[str, str]:
     return {r: p.read_text(encoding="utf-8", errors="ignore") for p in sorted([*FE.rglob("*.jsx"), *FE.rglob("*.js")]) if bukan_uji(r := p.relative_to(FE).as_posix())}
 
 
+def ditutup(srv: "Server") -> Dict[str, str]:
+    """"METODE alamat" → jalan penggantinya, dari daftar di `backend/alamat_ditutup.py` (dibaca sebagai teks; tidak menjalankan aplikasinya)."""
+    for n in srv.pohon.get("alamat_ditutup", ("", ast.Module(body=[], type_ignores=[])))[1].body:
+        if isinstance(n, ast.AnnAssign) and getattr(n.target, "id", "") == "_PENGGANTI":
+            return {q: jalan for jalan, daftar in ast.literal_eval(n.value).items() for q in daftar}
+    return {}
+
+
 # ── server ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 class Rute:
     __slots__ = ("metode", "alamat", "modul", "fungsi", "berkas", "baris")

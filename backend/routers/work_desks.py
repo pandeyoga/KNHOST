@@ -14,7 +14,6 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 
 from db import db
-from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
 from core_utils import safe_doc
 from dependencies import require_any_permission, require_permission, permission_matrix, audit
 from entity_scope import entity_ctx, resolve_list_scope
@@ -26,10 +25,6 @@ from services import desk_queue_access as _dqa   # G2-C2 — pintu meja = salah 
 from services.lingkup_gudang import CakupanMeja, gudang_petugas   # G3-A
 
 router = APIRouter(prefix="/api")
-
-
-class VerifyIn(BaseModel):
-    note: str = ""
 
 
 class FulfillmentIn(BaseModel):
@@ -126,23 +121,6 @@ async def verification_preview(order_id: str, request: Request) -> Dict[str, Any
     await require_permission(request, "order", "view")
     order = await _order_in_scope(request, order_id)
     return await verify_svc.preview(order)
-
-
-@router.post("/sales-orders/{order_id}/verify")
-async def verify_order(order_id: str, payload: VerifyIn, request: Request) -> Dict[str, Any]:
-    """E8.13 — verifikasi ADMINISTRATIF (bukan persetujuan nilai)."""
-    actor = await require_permission(request, "order", "verify")
-    order = await _order_in_scope(request, order_id)
-    await _aps.guard_door("so_verify", actor, doc=order)   # KP-T4 — Aturan Persetujuan
-    try:
-        res = await verify_svc.verify(order, actor, note=payload.note)
-    except verify_svc.VerifyError as exc:
-        raise HTTPException(status_code=409,
-                            detail={"message": str(exc), "checks": exc.checks}) from exc
-    await audit(actor.get("name", ""), "sales_order_verified", "sales_orders", order_id,
-                {"number": order.get("number"), "warnings": res.get("warnings", [])},
-                reason=payload.note or "")
-    return res
 
 
 @router.get("/sales-admin/orders/{order_id}/fulfillment")

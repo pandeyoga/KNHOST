@@ -11,7 +11,6 @@ from dependencies import require_permission, audit
 from entity_scope import assert_write_entity, entity_ctx
 from core_utils import new_id, now_iso, safe_doc, parse_decimal
 import domain_registry as _dr        # Fase A · R7 — SSOT domain (stamp defaults)
-from schemas import PermissionUpdate
 from permissions_config import DEFAULT_PERMISSIONS
 from services.demo_seed_service import run_demo_seed
 from role_registry import roles_in_category  # PR-T4 — kategori kerja dari sifat peran
@@ -520,32 +519,6 @@ async def get_permissions(request: Request) -> Dict[str, Any]:
     record = safe_doc(await db.permission_settings.find_one({"id": "default"}, {"_id": 0}))
     return {"matrix": record.get("matrix", DEFAULT_PERMISSIONS) if record else DEFAULT_PERMISSIONS,
             "version": int((record or {}).get("version") or 0)}
-
-
-@router.put("/permissions")
-async def update_permissions(payload: PermissionUpdate, request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "permission", "update")
-    # AUTH-05 — tanpa versi, dua admin yang menyimpan bersamaan saling menimpa seluruh matriks.
-    if payload.version is None:
-        raise HTTPException(status_code=400, detail="Versi matriks izin wajib dikirim — muat ulang halaman lalu simpan lagi.")
-    prev = await db.permission_settings.find_one({"id": "default"}, {"_id": 0}) or {}
-    own = actor.get("role")
-    if own != "admin" and (payload.matrix or {}).get(own) != (prev.get("matrix") or {}).get(own):
-        raise HTTPException(status_code=403, detail="Anda tidak bisa mengubah hak akses peran Anda sendiri — minta Admin.")
-    match = [{"version": payload.version}] + ([{"version": {"$exists": False}}] if payload.version == 0 else [])
-    res = await db.permission_settings.update_one(
-        {"id": "default", "$or": match},
-        {"$set": {"matrix": payload.matrix, "updated_at": now_iso()}, "$inc": {"version": 1}},
-        upsert=not prev)
-    if not res.matched_count and not res.upserted_id:
-        raise HTTPException(status_code=409, detail="Matriks izin sudah diubah admin lain sejak Anda membukanya. Muat ulang lalu ulangi perubahan Anda.")
-    from services.field_visibility import invalidate
-    invalidate()
-    from services.custom_role_service import sync_registry   # PR-T2 — himpunan COST_SAFE_ROLES ikut matriks baru
-    await sync_registry()
-    await audit(actor["name"], "permissions_updated", "permission_settings", "default", payload.matrix,
-                before=prev.get("matrix"))
-    return {"matrix": payload.matrix, "version": payload.version + 1}
 
 
 # =============================================================================

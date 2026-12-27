@@ -24,8 +24,7 @@ from services import hr_payroll_service as pay
 from services import hr_service
 from services import cetak_pdf
 from services.hr_payroll_pdf import payslip_pdf_bytes
-from schemas_hr_payroll import (PayrollRunInput, PayRunInput, HrSettingsUpdate,
-                               PayrollRejectInput, PayrollReasonInput, RemittanceInput,
+from schemas_hr_payroll import (PayrollRunInput, PayRunInput, PayrollRejectInput, PayrollReasonInput, RemittanceInput,
                                PayComponentCreate, PayComponentPatch, PayInputCreate, PayInputCancel)
 from services import gl_service as _gl
 from services import hr_remittance_service as _rem
@@ -55,63 +54,6 @@ async def get_payroll_settings(request: Request):
     ctx = await entity_ctx(request)
     cfg = await hr_service.get_hr_settings(ctx.active_entity_id)
     return {k: cfg.get(k) for k in SETTINGS_KEYS + ("entity_id", "entity_overrides")}
-
-
-@router.put("/hr/payroll/settings")
-async def update_payroll_settings(request: Request, body: HrSettingsUpdate):
-    """IX-06 — tulis lewat resolver kanonik ke lapisan yang DIPILIH (entitas aktif / global)."""
-    actor = await require_permission(request, "hr", "manage_payroll")
-    import config_registry as registry
-    from services import config_resolver as resolver
-    ctx = await entity_ctx(request)
-    patch = {k: v for k, v in (body.settings or {}).items() if k in SETTINGS_KEYS}
-    if not patch:
-        raise HTTPException(status_code=400, detail="Tidak ada field statutory yang valid untuk diperbarui.")
-    if body.scope == "global":
-        if not ctx.is_cross_entity:
-            raise HTTPException(status_code=403, detail="Nilai grup (global) hanya dapat diubah peran lintas badan usaha.")
-        scope_type, scope_id = "global", ""
-    elif body.scope == "entity":
-        if ctx.view_all or not ctx.active_entity_id:
-            raise HTTPException(status_code=400, detail="Pilih satu badan usaha aktif untuk menyimpan nilai khususnya.")
-        scope_type, scope_id = "entity", ctx.active_entity_id
-    else:
-        raise HTTPException(status_code=400, detail="scope harus 'entity' atau 'global'.")
-    items: list = []
-
-    def walk(prefix: str, val):
-        key = f"hr.{prefix}"
-        if registry.get(key):
-            items.append((key, val))
-        elif isinstance(val, dict) and val:
-            for k, v in val.items():
-                walk(f"{prefix}.{k}", v)
-        else:
-            raise HTTPException(status_code=400, detail=f"Field '{prefix}' tidak dikenal di Pusat Pengaturan.")
-    for k, v in patch.items():
-        walk(k, v)
-    for key, val in items:
-        entry = registry.get(key)
-        if scope_type not in (entry.get("scopes") or []):
-            raise HTTPException(status_code=400, detail=f"'{key}' tidak bisa diatur pada level {scope_type}.")
-        try:
-            registry.coerce(entry, val)  # validasi semua sebelum satu pun ditulis
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=f"{entry['label']}: {exc}") from exc
-    saved = []
-    for key, val in items:
-        try:
-            row = await resolver.set_value(key, val, scope_type=scope_type, scope_id=scope_id,
-                                           actor=actor.get("name", ""), actor_id=actor.get("id", ""),
-                                           reason=body.reason or "Setelan payroll")
-        except resolver.ConfigWriteError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        saved.append({"key": key, "value": row["value"]})
-    await audit(actor["name"], "hr.payroll.settings_update", "config_values", scope_id or "global",
-                {"scope": f"{scope_type}:{scope_id or '-'}", "saved": saved})
-    cfg = await hr_service.get_hr_settings(ctx.active_entity_id)
-    return {**{k: cfg.get(k) for k in SETTINGS_KEYS + ("entity_id", "entity_overrides")},
-            "saved_scope": {"scope_type": scope_type, "scope_id": scope_id}}
 
 
 # ───────────────────────── Payroll Runs ─────────────────────────

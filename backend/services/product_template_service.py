@@ -794,15 +794,3 @@ async def generate_variants(template_id: str, data: Dict[str, Any], *, actor, en
 
 
 # ─── Assign / detach produk existing ─────────────────────────────────────────
-
-async def assign_products(template_id: str, product_ids: List[str]) -> Dict[str, Any]:
-    tpl = await db.product_templates.find_one({"id": template_id}, {"_id": 0})
-    if not tpl:
-        raise ValueError("Template tidak ditemukan")
-    from fastapi import HTTPException
-    raise HTTPException(409, "Pemindahan massal tanpa pemetaan atribut dilarang. Gunakan Tautkan SKU lama pada induk tujuan dan pilih seluruh atribut.")
-
-
-async def detach_products(product_ids: List[str]) -> Dict[str, Any]:
-    from fastapi import HTTPException
-    raise HTTPException(409, "Setiap SKU wajib memiliki induk. Pelepasan tanpa induk pengganti tidak diizinkan.")

@@ -468,8 +468,6 @@ async def submit_for_approval(order_id: str, request: Request) -> Dict[str, Any]
     return await submit_core(order, actor)
 
 
-
-
 async def advance_so_if_all_approved(order_id: str, actor_name: str) -> Optional[Dict[str, Any]]:
     """F5 — SO naik ke Approved HANYA bila SEMUA pending_approvals = approved."""
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
@@ -599,18 +597,6 @@ async def _setujui_pesanan(order: Dict[str, Any], actor: Dict[str, Any]) -> tupl
         return result, False
     finally:
         await _saga.release("sales_orders", order_id, kunci)
-
-
-@router.post("/sales-orders/{order_id}/confirm")
-async def confirm_order(order_id: str, request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "order", "confirm")
-    _pre = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
-    if _pre:
-        await owner_scope.pagari(_pre, "sales_orders", await entity_ctx(request), ubah=True)  # IDOR
-    from services.so_lifecycle_service import confirm_core
-    return await confirm_core(order_id, actor)
-
-
 
 
 @router.post("/sales-orders/{order_id}/mark-delivered")

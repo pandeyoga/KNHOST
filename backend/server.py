@@ -17,7 +17,7 @@ from entity_write_guard import EntityWriteGuardMiddleware
 from routers import (
     auth, users, dashboard, katalog, products, customers, customer_addresses, warehouses, uoms,
     inventory, sales_orders_extra, sales_orders, invoices, wms, documents, admin,
-    reporting, audit, cycle_count, onboarding, label_printer, transfers,
+    reporting, audit, cycle_count, label_printer, transfers,
     po_board,        # FASE P — papan PO per lini (urutan pendaftaran penting)
 
     purchase_orders_extra, purchase_orders, inbound_receiving_extra, inbound_receiving, inbound_scan_label, goods_receipts, ocr_samples, outbound_picking_extra, outbound_picking,
@@ -222,7 +222,7 @@ app.add_middleware(
 for module in [
     auth, users, dashboard, katalog, products, customers, customer_addresses, warehouses, uoms,
     inventory, sales_orders_extra, sales_orders, invoices, wms, documents, admin,
-    reporting, audit, cycle_count, onboarding, label_printer, transfers,
+    reporting, audit, cycle_count, label_printer, transfers,
     # FASE P — papan PO per lini. DIDAFTARKAN SEBELUM `purchase_orders` supaya
     # `GET /purchase-orders/board` tidak ditelan `GET /purchase-orders/{po_id}`
     # (pola yang sama dengan `purchase_orders_extra` untuk `/blanket`).
@@ -262,7 +262,6 @@ from routers import payment_reports as _payment_reports  # noqa: E402 — LB-T1 
 app.include_router(_payment_reports.router)
 from routers import access_roles as _access_roles  # noqa: E402
 app.include_router(_access_roles.router)
-from routers import so_override as _so_override  # noqa: E402 — 2026-10 override SO Admin
 from routers import order_changes as _order_changes  # noqa: E402 — G6-B satu pintu "Permintaan perubahan" pesanan
 from routers import sales_p04 as _sales_p04  # noqa: E402 — P04 Keep/Pending, grade pelanggan
 app.include_router(_sales_p04.router)
@@ -276,7 +275,6 @@ from routers import movement_report as _movement_report  # noqa: E402 — ADAPTA
 app.include_router(_movement_report.router)
 from routers import hp_gudang as _hp_gudang  # noqa: E402 — G3-B kartu roll & jumlah pekerjaan HP gudang
 app.include_router(_hp_gudang.router)
-app.include_router(_so_override.router)
 app.include_router(_order_changes.router)
 from routers import rencana_kirim as _rencana_kirim  # noqa: E402 — G4-A kiriman per pesanan (sisi sales)
 app.include_router(_rencana_kirim.router)
@@ -514,6 +512,12 @@ from routers import manual_issue as _manual_issue  # noqa: E402 — ADAPTASI P1b
 app.include_router(_manual_issue.router)
 from routers import penyimpanan_foto as _penyimpanan_foto  # G9-A — penyimpanan foto di Cloudflare (bawaan mati)
 app.include_router(_penyimpanan_foto.router)
+
+
+# PP-02: alamat lama yang sudah ditutup dijawab 410 dengan jalan penggantinya (tab yang belum dimuat ulang, antrean HP, skrip lama).
+from starlette.exceptions import HTTPException as _GalatHttp  # noqa: E402
+import alamat_ditutup  # noqa: E402
+app.add_exception_handler(_GalatHttp, alamat_ditutup.jawab)
 
 
 @app.get("/api/")

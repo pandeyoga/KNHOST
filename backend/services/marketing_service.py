@@ -331,44 +331,6 @@ async def search_assets(q: str, entity_id: str) -> Dict[str, List[Dict[str, Any]
 
 
 # ─── Analitik ────────────────────────────────────────────────────────────────
-async def analytics(scope: Dict[str, Any], month: str = "", campaign_id: str = "") -> Dict[str, Any]:
-    q: Dict[str, Any] = {**scope, "status": {"$ne": "cancelled"}}
-    if month:
-        q["publish_at"] = {"$gte": f"{month}-01", "$lt": _next_month(month)}
-    if campaign_id:
-        q["campaign_id"] = campaign_id
-    rows = await db.mkt_posts.find(q, {"_id": 0}).to_list(2000)
-    by_status: Dict[str, int] = {}
-    by_platform: Dict[str, Dict[str, float]] = {}
-    totals = {k: 0.0 for k in METRIC_FIELDS}
-    published = 0
-    for r in rows:
-        by_status[r["status"]] = by_status.get(r["status"], 0) + 1
-        m = r.get("metrics") or {}
-        if r["status"] == "published":
-            published += 1
-            for k in METRIC_FIELDS:
-                totals[k] += float(m.get(k) or 0)
-        for pl in r.get("platforms") or []:
-            b = by_platform.setdefault(pl, {"posts": 0, "published": 0, "reach": 0.0, "engagement": 0.0, "clicks": 0.0})
-            b["posts"] += 1
-            if r["status"] == "published":
-                b["published"] += 1
-                b["reach"] += float(m.get("reach") or 0)
-                b["engagement"] += sum(float(m.get(k) or 0) for k in ("likes", "comments", "shares", "saves"))
-                b["clicks"] += float(m.get("clicks") or 0)
-    eng = sum(totals[k] for k in ("likes", "comments", "shares", "saves"))
-    top = sorted([r for r in rows if r["status"] == "published"],
-                 key=lambda r: sum(float((r.get("metrics") or {}).get(k) or 0) for k in ("likes", "comments", "shares", "saves")), reverse=True)[:5]
-    now = datetime.now(WIB)
-    overdue = [r for r in rows if r["status"] == "scheduled" and r.get("publish_at") and r["publish_at"] < now.strftime("%Y-%m-%dT%H:%M")]
-    return {"month": month, "posts_total": len(rows), "published": published, "by_status": by_status, "by_platform": by_platform,
-            "totals": totals, "engagement_total": eng,
-            "engagement_rate_pct": round(eng / totals["reach"] * 100, 2) if totals["reach"] else 0.0,
-            "top_posts": [{"id": r["id"], "title": r["title"], "platforms": r.get("platforms"), "metrics": r.get("metrics"), "publish_at": r.get("publish_at")} for r in top],
-            "overdue": [{"id": r["id"], "title": r["title"], "publish_at": r.get("publish_at"), "pic_name": r.get("pic_name")} for r in overdue]}
-
-
 def _next_month(month: str) -> str:
     y, m = int(month[:4]), int(month[5:7])
     return f"{y + 1}-01-01" if m == 12 else f"{y}-{m + 1:02d}-01"

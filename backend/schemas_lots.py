@@ -71,15 +71,6 @@ class LotAttachRollsIn(BaseModel):
     keep_lot_string: bool = False
 
 
-class LotSettingsIn(BaseModel):
-    """D-27 — penegakan lot bisa dikonfigurasi tanpa deploy."""
-    enforcement_mode: Optional[str] = None       # warn | block
-    require_supplier_lot: Optional[bool] = None
-    require_dye_lot: Optional[bool] = None
-    auto_create_on_receiving: Optional[bool] = None
-    status_on_receipt: Optional[str] = None
-
-
 class LotLabelIn(BaseModel):
     format: str = "zpl"                          # zpl | escpos
     qty: int = Field(1, ge=1, le=50)

@@ -125,15 +125,6 @@ async def supersede_hint(request: Request, q: str = "") -> List[Dict[str, Any]]:
     return await ps.hints(q, visible_query(actor))
 
 
-@router.post("/products/{product_id}/rename")
-async def product_rename(product_id: str, payload: Dict[str, Any], request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "product", "update")
-    p = await mg.rename_product(product_id, str(payload.get("name") or ""), str(payload.get("reason") or ""), actor)
-    await audit(actor["name"], "product_renamed", "product", product_id, {"name": p.get("name")},
-                reason=str(payload.get("reason") or ""))
-    return p
-
-
 # ─── P01 IMP-14 — jejak pemakaian & hapus permanen master yang belum dipakai ───
 @router.get("/master/usage/{kind}/{mid}")
 async def master_usage(kind: str, mid: str, request: Request) -> Dict[str, Any]:

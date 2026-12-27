@@ -692,45 +692,6 @@ async def confirm(interco_id: str, actor_user: Dict[str, Any]) -> Dict[str, Any]
     return out
 
 
-async def ship(interco_id: str, actor: str) -> Dict[str, Any]:
-    doc = await db[COLL_ICT].find_one({"id": interco_id}, {"_id": 0})
-    if not doc:
-        raise IntercoError("Transaksi tidak ditemukan.")
-    if doc["status"] != "confirmed":
-        raise IntercoError("Hanya transaksi terkonfirmasi yang bisa dikirim.")
-    async with kunci_pasangan(doc["pair_id"], "interco_ship", actor, status=("confirmed",)):
-        await _set_pair_status(doc["pair_id"], "shipped", actor,
-                               {"shipped_at": now_iso(), "shipped_by": actor})
-    return await get_by_pair(doc["pair_id"])
-
-
-async def receive(interco_id: str, actor: str) -> Dict[str, Any]:
-    doc = await db[COLL_ICT].find_one({"id": interco_id}, {"_id": 0})
-    if not doc:
-        raise IntercoError("Transaksi tidak ditemukan.")
-    if doc["status"] not in ("confirmed", "shipped"):
-        raise IntercoError(
-            "Transaksi harus dikonfirmasi lebih dulu sebelum barangnya bisa diterima "
-            f"(status sekarang: {STATUS_LABEL.get(doc['status'], doc['status'])}).")
-    # Penerimaan MENGGERAKKAN persediaan pembeli (transit → persediaan). Karena itu
-    # ia hanya sah bila barangnya benar-benar berpindah lewat tugas gudang — kalau
-    # tidak, GL persediaan naik untuk barang yang tidak ada di gudang mana pun.
-    task = await db.warehouse_transfers.find_one(
-        {"interco_pair_id": doc["pair_id"], "status": "completed"},
-        {"_id": 0, "code": 1})
-    if not task:
-        raise IntercoError(
-            "Barangnya belum berpindah di gudang. Terbitkan **Tugas Gudang** dan minta "
-            "gudang menyetujuinya — status 'Diterima' akan tercatat otomatis beserta "
-            "jurnal penerimaan (persediaan pembeli naik saat barangnya benar-benar ada).")
-    async with kunci_pasangan(doc["pair_id"], "interco_receive", actor, status=("confirmed", "shipped")):
-        await _set_pair_status(doc["pair_id"], "received", actor,
-                               {"received_at": now_iso(), "received_by": actor})
-        await post_gl_on_delivery(doc["pair_id"], actor)
-    await _sync_group_elimination(doc["pair_id"])
-    return await get_by_pair(doc["pair_id"])
-
-
 async def invoice(interco_id: str, actor: str) -> Dict[str, Any]:
     doc = await db[COLL_ICT].find_one({"id": interco_id}, {"_id": 0})
     if not doc:

@@ -134,34 +134,6 @@ async def confirm_ict(interco_id: str, payload: IntercoActionIn,
     return res
 
 
-@router.post("/interco/transactions/{interco_id}/ship")
-async def ship_ict(interco_id: str, payload: IntercoActionIn,
-                  request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "interco", "ship")
-    await guard_party(request, await ics.get_one(interco_id), label="Transaksi antar-PT")
-    try:
-        res = await ics.ship(interco_id, actor.get("name", ""))
-    except ics.IntercoError as exc:
-        raise _fail(exc) from exc
-    await audit(actor.get("name", ""), "interco_transaction_shipped",
-                "interco_transaction", interco_id, {"note": payload.note})
-    return res
-
-
-@router.post("/interco/transactions/{interco_id}/receive")
-async def receive_ict(interco_id: str, payload: IntercoActionIn,
-                      request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "interco", "receive")
-    await guard_party(request, await ics.get_one(interco_id), label="Transaksi antar-PT")
-    try:
-        res = await ics.receive(interco_id, actor.get("name", ""))
-    except ics.IntercoError as exc:
-        raise _fail(exc) from exc
-    await audit(actor.get("name", ""), "interco_transaction_received",
-                "interco_transaction", interco_id, {"note": payload.note})
-    return res
-
-
 @router.post("/interco/transactions/{interco_id}/invoice")
 async def invoice_ict(interco_id: str, payload: IntercoActionIn,
                      request: Request) -> Dict[str, Any]:

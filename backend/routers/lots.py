@@ -17,11 +17,11 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, HTTPException, Request
 
 from db import db
-from dependencies import audit, current_user, require_permission
+from dependencies import audit, require_permission
 from entity_scope import assert_entity_access, cakupan_daftar, entity_ctx, pastikan_akses, proyeksi_pagar, resolve_list_scope
 from pagination import envelope, get_page_params, is_paged
 from schemas_lots import (LotAttachRollsIn, LotCreateIn, LotLabelIn, LotMergeIn,
-                          LotPatchIn, LotReworkIn, LotSettingsIn, LotSplitIn,
+                          LotPatchIn, LotReworkIn, LotSplitIn,
                           LotStatusIn)
 from services import lot_service as ls
 from services import warehouse_scope_service as whscope
@@ -93,26 +93,6 @@ async def lot_settings(request: Request) -> Dict[str, Any]:
     await require_permission(request, "inventory", "view")
     ctx = await entity_ctx(request)
     return await ls.get_settings(ctx.active_entity_id)
-
-
-async def _setting_editor(request: Request) -> Dict[str, Any]:
-    """PR-T2 — pemeriksa yang sama dengan `PUT /api/config/values` untuk kunci `lot.enforcement_mode`."""
-    from routers.config import require_setting_edit
-    return await require_setting_edit(request, "lot.enforcement_mode")
-
-
-@router.put("/lots/settings")
-async def update_lot_settings(payload: LotSettingsIn, request: Request) -> Dict[str, Any]:
-    await current_user(request)
-    actor = await _setting_editor(request)
-    try:
-        doc = await ls.update_settings(payload.model_dump(exclude_none=True),
-                                       actor.get("name", ""))
-    except ls.LotError as exc:
-        raise _err(exc) from exc
-    await audit(actor.get("name", ""), "lot_settings_updated", "system_settings", "lot",
-                doc, "Fase C — penegakan lot (D-27)")
-    return doc
 
 
 @router.get("/lots/unassigned-rolls")

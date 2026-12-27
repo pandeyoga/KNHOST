@@ -1,5 +1,5 @@
 """Skema input HRD H4 — Payroll."""
-from typing import Any, Dict, List, Optional
+from typing import Any, List, Optional
 from pydantic import BaseModel, Field
 
 
@@ -14,12 +14,6 @@ class PayRunInput(BaseModel):
     account_id: str = ""               # rekening sumber berperuntukan Gaji; kosong = satu-satunya rekening gaji PT
     paid_date: str = ""                # TTTT-BB-HH; kosong = hari ini (WIB); tidak boleh sebelum tanggal jurnal gaji
     cash_account: Optional[str] = None  # PY-T4 — TIDAK dibaca lagi (dulu kode akun kas); diterima demi klien lama
-
-
-class HrSettingsUpdate(BaseModel):
-    settings: Dict[str, Any]
-    scope: str = "entity"      # IX-06 — "entity" (badan usaha aktif) | "global" (peran lintas PT)
-    reason: str = ""
 
 
 class PayrollRejectInput(BaseModel):

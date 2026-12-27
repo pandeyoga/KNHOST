@@ -12,7 +12,6 @@ per PT) dan membentuk aturan bawaan SO/PO/PR selama tabel kebijakan belum punya 
 """
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, Field
 from db import db
 from dependencies import require_permission
 from entity_scope import assert_entity_access, entity_ctx, resolve_requested_entity, resolve_scope_ids
@@ -26,42 +25,11 @@ router = APIRouter(prefix="/api")
 VALID_DOC_TYPES = list(APPROVAL_DOC_TYPES)
 _MODUL = "'Pusat Pengaturan'"   # PR-T5 — modul pemilik `settings` (dulu modul gabungan)
 PESAN_LIHAT = f"Anda belum punya akses untuk melihat aturan persetujuan. Minta Admin menambahkan akses {_MODUL}."
-PESAN_UBAH = f"Anda belum punya akses untuk mengubah aturan persetujuan. Minta Admin menambahkan akses {_MODUL}."
 PESAN_DISKON = "Jenis aturan 'Diskon (%)' sudah tidak dipakai. Potongan harga diatur lewat Harga Khusus."
 PESAN_JENIS = f"Jenis dokumen tidak dikenal. Pilihan: {', '.join(APPROVAL_DOC_TYPES.values())}."
 # KP-T4 — jalur tulis lama dimatikan (D8): siapa menyetujui apa kini satu tabel per jenis dokumen
 # (`PUT /api/approval-policies/{doc_kind}`). Baris `approval_rules` tetap terbaca (riwayat, Master per PT) dan hanya
 # membentuk aturan bawaan selama tabel kebijakan belum punya baris.
-PESAN_PINDAH = ("Aturan Persetujuan kini diatur per jenis dokumen di Pengaturan › Persetujuan › Aturan Persetujuan "
-                "(siapa menyetujui apa, mulai nominal berapa).")
-
-
-def _pindah() -> HTTPException:
-    return HTTPException(status_code=410, detail=PESAN_PINDAH)
-
-
-class ApprovalRuleCreate(BaseModel):
-    doc_type: str = Field(..., description="Jenis dokumen (sales_order, purchase_order, purchase_requisition)")
-    min_amount: float = Field(0, ge=0, description="Batas bawah rentang (inklusif)")
-    max_amount: Optional[float] = Field(None, description="Batas atas rentang (eksklusif); kosong = tanpa batas")
-    required_role: str = Field("", description="Peran penyetuju; '' = tanpa persetujuan (lolos otomatis)")
-    sort: int = Field(default=1, ge=1, description="Urutan evaluasi (kecil = lebih dulu)")
-    active: bool = Field(default=True)
-    description: str = Field(default="")
-    entity_id: str = Field(default="all", description="'all' = berlaku semua entitas (warisan grup)")
-
-
-class ApprovalRuleUpdate(BaseModel):
-    doc_type: Optional[str] = None
-    min_amount: Optional[float] = Field(None, ge=0)
-    max_amount: Optional[float] = None
-    required_role: Optional[str] = None
-    sort: Optional[int] = Field(None, ge=1)
-    active: Optional[bool] = None
-    description: Optional[str] = None
-    entity_id: Optional[str] = None
-
-
 def _validate_doc_type(doc_type: Optional[str]) -> None:
     if doc_type is None or doc_type in VALID_DOC_TYPES:
         return
@@ -106,13 +74,6 @@ async def effective_approval_tiers(request: Request, entity_id: str = "",
             "doc_types": [await effective_tiers(k, ent) for k in kinds]}
 
 
-@router.post("/approval-rules")
-async def create_approval_rule(payload: ApprovalRuleCreate, request: Request) -> Dict[str, Any]:
-    """KP-T4 — dimatikan (410): aturan baru dibuat di `PUT /api/approval-policies/{doc_kind}`."""
-    await require_permission(request, "settings", "manage", PESAN_UBAH)
-    raise _pindah()
-
-
 @router.get("/approval-rules/{rule_id}")
 async def get_approval_rule(rule_id: str, request: Request) -> Dict[str, Any]:
     await require_permission(request, "settings", "view", PESAN_LIHAT)
@@ -122,17 +83,3 @@ async def get_approval_rule(rule_id: str, request: Request) -> Dict[str, Any]:
     if rule.get("entity_id") not in (None, "", "all"):
         assert_entity_access(rule, "approval_rules", await entity_ctx(request))
     return _with_label(rule)
-
-
-@router.patch("/approval-rules/{rule_id}")
-async def update_approval_rule(rule_id: str, payload: ApprovalRuleUpdate, request: Request) -> Dict[str, Any]:
-    """KP-T4 — dimatikan (410): ubah aturan di `PUT /api/approval-policies/{doc_kind}`."""
-    await require_permission(request, "settings", "manage", PESAN_UBAH)
-    raise _pindah()
-
-
-@router.delete("/approval-rules/{rule_id}")
-async def delete_approval_rule(rule_id: str, request: Request) -> Dict[str, str]:
-    """KP-T4 — dimatikan (410): hapus aturan khusus PT di `DELETE /api/approval-policies/{doc_kind}`."""
-    await require_permission(request, "settings", "manage", PESAN_UBAH)
-    raise _pindah()

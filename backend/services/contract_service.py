@@ -69,32 +69,6 @@ async def get_settings(entity_id: str = "") -> Dict[str, Any]:
     return await policy_settings(SETTINGS_SCOPE, DEFAULT_SETTINGS, entity_id)
 
 
-async def update_settings(payload: Dict[str, Any], actor: str = "") -> Dict[str, Any]:
-    cur = await get_settings()
-    nxt = {k: cur[k] for k in DEFAULT_SETTINGS}
-    mode = (payload.get("contract_mode") or "").strip().lower()
-    if mode:
-        if mode not in ("off", "warn", "block"):
-            raise ContractError("Mode kontrak harus 'off', 'warn', atau 'block'.")
-        nxt["contract_mode"] = mode
-    for key in ("variance_tolerance_pct", "default_shrinkage_pct"):
-        if payload.get(key) is not None:
-            val = parse_decimal(payload[key])
-            if val < 0 or val > 100:
-                raise ContractError(f"{key} harus 0–100 persen.")
-            nxt[key] = val
-    for flag in ("auto_claim", "require_output_product", "require_yield_reason"):
-        if payload.get(flag) is not None:
-            nxt[flag] = bool(payload[flag])
-    if payload.get("claim_approval_roles") is not None:
-        # KP-T4 — penyetuju klaim makloon diatur di Aturan Persetujuan (jenis `makloon_claim`); nilai tersimpan di sini
-        # hanya membentuk baris bawaan dan tidak bisa diubah lagi.
-        raise ContractError("Penyetuju klaim makloon kini diatur di Pengaturan › Persetujuan › Aturan Persetujuan.")
-    nxt.update({"scope": SETTINGS_SCOPE, "updated_at": now_iso(), "updated_by": actor})
-    await db.system_settings.update_one({"scope": SETTINGS_SCOPE}, {"$set": nxt}, upsert=True)
-    return await get_settings()
-
-
 async def ensure_defaults(actor: str = "bootstrap") -> bool:
     """Pasang kebijakan makloon default bila belum ada (idempoten)."""
     if await db.system_settings.find_one({"scope": SETTINGS_SCOPE}, {"_id": 1}):

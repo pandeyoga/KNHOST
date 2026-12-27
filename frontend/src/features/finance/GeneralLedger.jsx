@@ -18,7 +18,7 @@ import { RefreshCw, FileStack, Scale, BookOpen, Plus, ArrowLeft, ArrowRight } fr
 import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
 import PaginationBar, { propHalaman } from "../../components/PaginationBar";
-import Button, { IconButton } from "../../components/Button";
+import { IconButton } from "../../components/Button";
 import DateRangeFilter from "../../components/DateRangeFilter";
 import EmptyState from "../../components/EmptyState";
 import ListToolbar from "../../components/ListToolbar";
@@ -37,9 +37,6 @@ import DesktopOnlyNotice from "../../components/DesktopOnlyNotice";
 import EntityScopeBanner from "../../components/EntityScopeBanner";
 import PageTabs from "../../components/PageTabs";
 import { SOURCE_LABELS, sourceLabel } from "./glSourceLabels";
-import { askConfirm } from "../../services/confirmService";
-import useIntentKey from "../../hooks/useIntentKey";
-import { moneyPost } from "../../utils/moneyRequest";
 import useViewPreset from "../../hooks/useViewPreset";
 import { useAppNav } from "../../context/AppNavContext";
 import useJournalActions, { izinAkuntansi } from "./useJournalActions";   // PK-43 — anulir/balik dari tab Jurnal & Buku Besar
@@ -119,7 +116,6 @@ export default function GeneralLedger({ selectedEntity, entities = [], focusDoc,
   const [summary, setSummary] = useState(null);
   const [accounts, setAccounts] = useState([]);
   const [error, setError] = useState("");
-  const [syncing, setSyncing] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [notice, setNotice] = useState("");
   const [ledgerCode, setLedgerCode] = useState(() => preset?.code || "");
@@ -129,9 +125,6 @@ export default function GeneralLedger({ selectedEntity, entities = [], focusDoc,
   const openSource = onOpenDocument ? (link) => onOpenDocument({ ...link, origin: { view: "general-ledger",
     preset: tab === "ledger" && ledgerCode ? { tab: "ledger", code: ledgerCode, ...ledgerRange,
       ...(fromReport ? { from: "financial-statements", fromTab: fromReport.tab } : {}) } : { tab } } }) : undefined;
-  // PK-12 — kunci idempotensi untuk tulis ke /gl/ (kirim ulang setelah koneksi putus diputar ulang server).
-  const syncIntent = useIntentKey("glsync");
-
   // PK-36 — bagan akun PT yang sedang dibuka: tanda `manual_allowed` (akun kontrol) mengikuti pengaturan & pemetaan
   // PT itu; "Semua PT" → lapisan global.
   const accEntity = selectedEntity && selectedEntity !== "all" ? selectedEntity : "";
@@ -153,27 +146,6 @@ export default function GeneralLedger({ selectedEntity, entities = [], focusDoc,
 
   const [refreshKey, setRefreshKey] = useState(0);
   const refreshAll = () => { setRefreshKey((k) => k + 1); loadMeta(); };
-
-  const runSync = async () => {
-    // G1-16 — Sinkronkan memposting jurnal otomatis untuk transaksi yang belum berjurnal → konfirmasi dulu.
-    if (!(await askConfirm({
-      title: "Sinkronkan jurnal otomatis?",
-      message: "Penjualan & transaksi kas yang belum berjurnal akan diposting ke buku besar sekarang. "
-        + "Jurnal yang sudah ada tidak diubah.",
-      confirmLabel: "Sinkronkan",
-    }))) return;
-    setSyncing(true); setError(""); setNotice("");
-    try {
-      const res = await syncIntent.send({ aksi: "sync" }, (k) => moneyPost(`${API}/gl/sync`, undefined, k));
-      const r = res.data || {};
-      setNotice(`Sinkron selesai: ${r.total || 0} jurnal baru (penjualan ${r.sales_orders || 0}, kas ${r.cash_transactions || 0}).`);
-      refreshAll();
-    } catch (e) {
-      setError(apiErrorText(e, "Gagal sinkronisasi jurnal."));
-    } finally {
-      setSyncing(false);
-    }
-  };
 
   return (
     <div data-testid="gl-view">
@@ -216,7 +188,7 @@ export default function GeneralLedger({ selectedEntity, entities = [], focusDoc,
 
           {tab === "journal" && <JournalTab refreshKey={refreshKey} onChanged={refreshAll} onError={setError} entities={entities} selectedEntity={selectedEntity}
             sources={summary?.sources} voidCount={summary?.void_count || 0} onNotice={setNotice}
-            onCreate={() => setShowModal(true)} onSync={runSync} syncing={syncing} focusJe={focusJe} onFocusShown={() => setFocusJe(null)} onOpenDocument={openSource} />}
+            onCreate={() => setShowModal(true)} focusJe={focusJe} onFocusShown={() => setFocusJe(null)} onOpenDocument={openSource} />}
           {tab === "trial" && <TrialBalanceTab refreshKey={refreshKey} onError={setError} selectedEntity={selectedEntity}
             onDrill={(p) => { setTab("ledger"); setLedgerCode(p.code); setLedgerRange({ start: p.start || "", end: p.end || "" }); }} />}
           {tab === "ledger" && <LedgerTab accounts={accounts} refreshKey={refreshKey} code={ledgerCode} setCode={setLedgerCode} onError={setError}
@@ -240,7 +212,7 @@ export default function GeneralLedger({ selectedEntity, entities = [], focusDoc,
 
 // ─── JURNAL TAB ──────────────────────────────────────────────────────────────
 function JournalTab({ refreshKey, onChanged, onError, entities = [], selectedEntity, focusJe, onFocusShown,
-  sources = null, voidCount = 0, onNotice, onOpenDocument, onCreate, onSync, syncing = false }) {
+  sources = null, voidCount = 0, onNotice, onOpenDocument, onCreate }) {
   // KF-T6 — saringan "Menunggu persetujuan": usulan jurnal manual yang menunggu orang kedua.
   const [pendingView, setPendingView] = useState(false);
   // G1-26 — opsi sumber dari jenis yang benar-benar ada di buku (dulu hanya Manual/Penjualan/Kas).
@@ -285,8 +257,6 @@ function JournalTab({ refreshKey, onChanged, onError, entities = [], selectedEnt
         )}
         actions={(
           <>
-            {/* Pelatihan 18 Nov (F16) — Finance (lihat saja, K-09) tidak melihat tombol yang pasti ditolak. */}
-            {izinAkuntansi("manage") && <Button testId="gl-sync" onClick={onSync} sibuk={syncing} title="Buat jurnal untuk transaksi yang belum berjurnal">Sinkronkan</Button>}
             {izinAkuntansi("create") && (
               <EntityGatedButton selectedEntity={selectedEntity} what="membuat jurnal" hint={false} aria-describedby="gl-new-journal-scope-note"
                 data-testid="gl-new-journal" className="primary-button" onClick={onCreate}><Plus size={16} aria-hidden="true" /> Buat jurnal</EntityGatedButton>
@@ -314,7 +284,7 @@ function JournalTab({ refreshKey, onChanged, onError, entities = [], selectedEnt
           rowTestId={(je) => `gl-journal-row-${je.id}`}
           empty={disaring ? undefined : (
             <EmptyState testId="gl-journal-empty" title="Belum ada jurnal."
-              text="Jurnal muncul sendiri dari transaksi; transaksi lama yang belum berjurnal dibuatkan lewat Sinkronkan." />
+              text="Jurnal muncul sendiri dari transaksi. Yang gagal terbit ada di Posting Gagal." />
           )}
           columns={[
             { key: "number", header: "Nomor", mobile: "subtitle", render: (je) => <b className="text-kn-action">{je.number}</b> },

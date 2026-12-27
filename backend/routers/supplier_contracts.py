@@ -14,11 +14,11 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from db import db
-from dependencies import audit, current_user, require_permission
+from dependencies import audit, require_permission
 from entity_scope import entity_ctx, resolve_list_scope, resolve_requested_entity
 from pagination import halaman_berstatus, is_paged, merge_query
 from services.cari_dokumen import saring_cari
-from schemas_contracts import (ContractStatusIn, MakloonPolicyIn, SupplierContractCreate,
+from schemas_contracts import (ContractStatusIn, SupplierContractCreate,
                                SupplierContractPatch, TariffPreviewIn)
 from services import contract_service as cs
 from services import simpan_usang
@@ -86,26 +86,6 @@ async def get_policy(request: Request) -> Dict[str, Any]:
     await require_permission(request, "supplier_contract", "view")
     ctx = await entity_ctx(request)
     return await cs.get_settings(ctx.active_entity_id)
-
-
-async def _setting_editor(request: Request) -> Dict[str, Any]:
-    """PR-T2 — pemeriksa yang sama dengan `PUT /api/config/values` untuk kunci `makloon.contract_mode`."""
-    from routers.config import require_setting_edit
-    return await require_setting_edit(request, "makloon.contract_mode")
-
-
-@router.put("/supplier-contracts/policy")
-async def update_policy(payload: MakloonPolicyIn, request: Request) -> Dict[str, Any]:
-    await current_user(request)
-    actor = await _setting_editor(request)
-    try:
-        out = await cs.update_settings(payload.model_dump(exclude_none=True),
-                                       actor=actor.get("name", ""))
-    except cs.ContractError as exc:
-        raise _err(exc) from exc
-    await audit(actor.get("name", ""), "makloon_policy_updated", "settings", "makloon",
-                payload.model_dump(exclude_none=True))
-    return out
 
 
 @router.post("/supplier-contracts/resolve")

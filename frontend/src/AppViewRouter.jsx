@@ -109,7 +109,6 @@ export default function AppViewRouter(props) {
     releaseReservation, markDelivered, generateDocument, generateLabel,
     approvePurchaseOrder, adminCreate, adminPatch, adminDelete, importMaster, exportMaster,
     seedDemo, previewTemplate,
-    createInboundTask, createOutboundTasks, scanTask, advanceTask,
   } = actions;
 
   // Master-data CRUD props (AdminView dipakai ulang di beberapa domain hub via `only`).
@@ -463,7 +462,7 @@ export default function AppViewRouter(props) {
       {activeView === "rfq" && <RFQView currentUser={user} selectedEntity={selectedEntity} {...focusDocProps} />}
       {activeView === "purchase-requisitions" && <PurchaseRequisitions currentUser={user} selectedEntity={selectedEntity} focusDoc={focusDoc} onClearFocus={() => setFocusDoc(null)} />}
       {activeView === "reorder" && <ReorderSuggestions currentUser={user} selectedEntity={selectedEntity} />}
-      {activeView === "operations" && <OperationsView data={data} entities={entities} selectedEntity={selectedEntity} onGenerateLabel={generateLabel} onCreateInboundTask={createInboundTask} onCreateOutboundTasks={createOutboundTasks} onScanTask={scanTask} onAdvanceTask={advanceTask} onShowDetail={setActiveDetail} onNavigate={(target) => onNavSelect(target, target)} token={token} user={user} defaultTab={wmsInitialTab} focusDoc={focusDoc} onClearFocus={() => setFocusDoc(null)} onOpenDocument={openDocument} />}
+      {activeView === "operations" && <OperationsView data={data} entities={entities} selectedEntity={selectedEntity} onGenerateLabel={generateLabel} onShowDetail={setActiveDetail} onNavigate={(target) => onNavSelect(target, target)} token={token} user={user} defaultTab={wmsInitialTab} focusDoc={focusDoc} onClearFocus={() => setFocusDoc(null)} onOpenDocument={openDocument} />}
       {/* 23 Okt — menu Kualitas: dua tab hub (antrean & SPK) tanpa tab-dalam-tab; "Putuskan di SPK" membuka tab SPK. */}
       {activeView === "qc-inspection" && <QcHubView key="qc-queue" bare initial="queue" currentUser={user} selectedEntity={selectedEntity}
         onOpenSpk={(spk) => openDocument({ view: "inspections", nav_id: "quality-hub", focus_type: "inspection", focus_id: spk.id, number: spk.number || "" })} />}

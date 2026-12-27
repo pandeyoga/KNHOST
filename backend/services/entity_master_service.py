@@ -241,9 +241,9 @@ LAYERED_COLLECTIONS: Tuple[str, ...] = tuple(s.collection for s in MASTERS.value
 # layar khususnya ("satu data → satu izin"), sehingga dapat diatur per peran di matriks izin.
 # Aksi kosong = mengikuti operasi (create/update/delete). Jenis tanpa entri tetap settings.manage.
 WRITE_PERMISSION: Dict[str, Tuple[str, str]] = {
-    "payment-terms": ("entity", ""),                   # = /payment-terms (entity.create/update/delete)
-    "expense-categories": ("cash_settlement", "manage"),  # = PATCH /expense-categories/{code}
-    "document-templates": ("template", ""),            # = /document-templates
+    "payment-terms": ("entity", ""),                   # entity.create/update/delete
+    "expense-categories": ("cash_settlement", "manage"),
+    "document-templates": ("template", ""),
     "product-lines": ("product", ""),                  # master produk (MD)
     "process-stages": ("process_recipe", ""),          # tahapan dipakai resep proses
     "sample-types": ("rnd", "manage"),                 # jenis sampling R&D
@@ -417,11 +417,43 @@ async def _assert_key_free(s: MasterSpec, key_value: Any, entity_id: str,
             detail=f"{s.label}: '{key_value}' sudah ada pada lapisan {where}.")
 
 
-def _validasi(s: MasterSpec, data: Dict[str, Any], *, baru: bool) -> Dict[str, Any]:
-    """Pemeriksaan isian per jenis master (PM-T1: cara bayar). Jenis lain diteruskan apa adanya."""
+#: PP-02: batas angka syarat pembayaran. Dulu hanya diperiksa cara lama `/payment-terms`; layar Master per PT menerima DP 999%.
+BATAS_ANGKA: Dict[str, Tuple[Tuple[str, str, Optional[float]], ...]] = {
+    "payment-terms": (("net_days", "Jatuh tempo (hari)", None), ("dp_percent", "DP %", 100), ("installment_count", "Jumlah angsuran", None)),
+}
+
+
+def _periksa_angka(kind: str, data: Dict[str, Any]) -> None:
+    for kunci, sebutan, paling_besar in BATAS_ANGKA.get(kind, ()):
+        nilai = data.get(kunci)
+        if nilai in (None, ""):
+            continue
+        try:
+            angka = float(nilai)
+        except (TypeError, ValueError):
+            angka = -1.0
+        if not 0 <= angka <= (float("inf") if paling_besar is None else paling_besar) or angka == float("inf"):
+            raise HTTPException(status_code=422, detail=f"{sebutan} harus angka " + (
+                f"0 sampai {paling_besar}." if paling_besar is not None else "0 atau lebih."))
+
+
+async def _validasi(s: MasterSpec, data: Dict[str, Any], pemilik: str, *, lama: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Pemeriksaan isian per jenis master (PM-T1: cara bayar; PP-02: akun kategori biaya, angka syarat pembayaran, status).
+    Jenis lain diteruskan apa adanya. `pemilik` = PT pemilik barisnya; `lama` = baris yang diubah (kosong saat membuat)."""
+    _periksa_angka(s.kind, data)
+    if s.active_field == "status":
+        from services import master_status
+        await master_status.periksa(s.collection, data, (lama or {}).get("id", ""))
     if s.kind == "payment-methods":
         from services.payment_method_service import validasi_baris
-        return validasi_baris(data, baru=baru)
+        return validasi_baris(data, baru=lama is None)
+    if s.kind == "expense-categories" and "account_code" in data:
+        # PP-02 (PG-572): dulu hanya cara lama yang memeriksa akunnya, dan persediaan pun diterima. Akun yang salah baru ketahuan
+        # saat pengeluaran ditolak atau pertanggungjawaban gagal dijurnal. Akun lama yang tidak diubah tetap boleh disimpan.
+        kode = str(data["account_code"] or "").strip()
+        if kode != str((lama or {}).get("account_code") or "").strip():
+            from services.expense_vendor_service import akun_beban
+            data = {**data, "account_code": await akun_beban(kode, None if pemilik in GLOBAL_VALUES else pemilik)}
     return data
 
 
@@ -431,7 +463,7 @@ async def create(kind: str, data: Dict[str, Any], ctx: EntityContext) -> Dict[st
         raise HTTPException(status_code=400,
                             detail=f"{s.label} dikelola di layarnya sendiri.")
     target = _target_entity_for_write(ctx, data.get("entity_id"))
-    payload = _validasi(s, {k: v for k, v in data.items() if k in s.fields}, baru=True)
+    payload = await _validasi(s, {k: v for k, v in data.items() if k in s.fields}, target)
     key_value = payload.get(s.key_field)
     if key_value in (None, ""):
         raise HTTPException(status_code=422, detail=f"Field '{s.key_field}' wajib diisi.")
@@ -624,7 +656,7 @@ async def patch(kind: str, doc_id: str, data: Dict[str, Any],
     upd = {k: v for k, v in (data or {}).items() if k in s.fields}
     if not upd:
         raise HTTPException(status_code=422, detail="Tidak ada field yang bisa diubah.")
-    upd = _validasi(s, upd, baru=False)
+    upd = await _validasi(s, upd, doc.get("entity_id") or GLOBAL_ID, lama=doc)
     if s.key_field in upd and upd[s.key_field] != doc.get(s.key_field):
         await _assert_key_free(s, upd[s.key_field],
                                doc.get("entity_id") or GLOBAL_ID, exclude_id=doc_id)

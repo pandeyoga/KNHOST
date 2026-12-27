@@ -376,19 +376,8 @@ def _build_transfer_doc(transfer_id, code, payload, prefer_owner, ctx, items_out
 
 
 #: PK-30 (IC-09) — jalur transfer antar-PT harga pokok dari kasir ditutup; jalur resmi = Permintaan Internal / Antar-PT.
-PESAN_JALUR_LAMA_DITUTUP = ("Transfer antar-PT lewat jalur ini sudah ditutup. Buat Permintaan Internal dari keranjang, "
-                            "atau transaksi di menu Antar-PT.")
 PESAN_TRANSFER_LAMA = ("Transfer antar-PT ini dibuat lewat jalur lama yang sudah ditutup. Tolak transfer ini, lalu buat "
                        "Permintaan Internal atau transaksi Antar-PT.")
-
-
-@router.post("/transfers/inter-company")
-async def create_inter_company_transfer(request: Request) -> Dict[str, Any]:
-    """PK-30 (IC-09) — DITUTUP. Dulu kasir memindah stok antar-PT di sini (izin `order.create`) tanpa harga & tanpa
-    dokumen antar-PT; saat disetujui terbit jurnal harga pokok 1-1250/2-1250 di luar layar Saldo Antar-PT. Kini selalu
-    410 sesudah pemeriksaan izin; tidak menulis apa pun (isi permintaan diabaikan, roll tidak direservasi)."""
-    await require_permission(request, "order", "create")
-    raise HTTPException(status_code=410, detail=PESAN_JALUR_LAMA_DITUTUP)
 
 
 @router.get("/transfers/so-options")

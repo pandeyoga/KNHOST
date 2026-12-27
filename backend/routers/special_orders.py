@@ -651,7 +651,6 @@ async def redesign_special_order(order_id: str, payload: RedesignBody, request: 
     return doc
 
 
-
 @router.post("/special-orders/{order_id}/customer-decision")
 async def customer_decision(order_id: str, payload: CustomerDecisionBody, request: Request) -> Dict[str, Any]:
     """Fase 2 — ACC / revisi / tolak PELANGGAN atas sample (revisi → sample R&D baru otomatis)."""
@@ -1629,81 +1628,3 @@ async def convert_special_order_to_so(order_id: str, request: Request) -> Dict[s
 
     so_updated = await db.special_orders.find_one({"id": order_id}, {"_id": 0})
     return {"special_order": safe_doc(so_updated), "sales_order": sales_order}
-
-
-@router.patch("/special-orders/{order_id}")
-
-async def patch_special_order(
-    order_id: str,
-    payload: Dict[str, Any],
-    request: Request
-) -> Dict[str, Any]:
-    """Partial update special order (draft only).
-    
-    Allowed fields: arahan, notes, expected_delivery, custom_item fields
-    """
-    await require_permission(request, "order", "update")
-    user = await current_user(request)
-    
-    ctx = await entity_ctx(request)
-    special_order = await db.special_orders.find_one({"id": order_id}, {"_id": 0})
-    if not special_order:
-        raise HTTPException(status_code=404, detail="Special order tidak ditemukan")
-    assert_entity_access(special_order, "special_orders", ctx)  # S#074 IDOR
-    if special_order["status"] != "draft":
-        raise HTTPException(
-            status_code=400,
-            detail="Hanya special order dengan status draft yang dapat diedit"
-        )
-    
-    # Allowed updates
-    allowed_fields = ["arahan", "notes", "expected_delivery"]
-    updates = {k: v for k, v in payload.items() if k in allowed_fields}
-    
-    if not updates:
-        raise HTTPException(status_code=400, detail="Tidak ada field yang dapat diupdate")
-    
-    updates["updated_at"] = now_iso()
-    updates["updated_by"] = user["email"]
-    
-    result = await pintu_status.ambil("special_orders", {"id": order_id}, {"$set": updates}, hanya_dari="draft")
-    
-    result.pop("_id", None)
-    return result
-
-
-@router.delete("/special-orders/{order_id}")
-
-async def delete_special_order(
-    order_id: str,
-    request: Request
-) -> Dict[str, Any]:
-    """Soft delete special order (draft only)."""
-    await require_permission(request, "order", "delete")
-    user = await current_user(request)
-    
-    await _od_or_404(order_id, request)   # G1-E — ada & milik PT yang ditugaskan ke pengguna
-    special_order = await db.special_orders.find_one({"id": order_id}, {"_id": 0})
-    if not special_order:
-        raise HTTPException(status_code=404, detail="Special order tidak ditemukan")
-    
-    if special_order["status"] != "draft":
-        raise HTTPException(
-            status_code=400,
-            detail="Hanya special order dengan status draft yang dapat dihapus"
-        )
-    
-    result = await pintu_status.ambil(
-        "special_orders", {"id": order_id},
-        {
-            "$set": {
-                "status": "cancelled",
-                "cancelled_at": now_iso(),
-                "cancelled_by": user["email"],
-                "updated_at": now_iso()
-            }
-        }, hanya_dari="draft"
-    )
-    
-    result.pop("_id", None)
-    return result
