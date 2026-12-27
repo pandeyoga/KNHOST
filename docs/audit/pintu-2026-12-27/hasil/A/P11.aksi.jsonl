@@ -1,0 +1,68 @@
+{"id": "A0961", "pekerjaan": "klaim_retur.batal", "kelas": "pintu", "ket": "Finance membatalkan draf klaim ke pemasok, alasan wajib", "layar": ["return-claims"]}
+{"id": "A0962", "pekerjaan": "klaim_retur.periksa", "kelas": "pintu", "ket": "Finance memeriksa dan mengubah harga klaim per roll serta ongkirnya", "layar": ["return-claims"]}
+{"id": "A0963", "pekerjaan": "klaim_retur.kirim", "kelas": "pintu", "ket": "Klaim diteruskan: dibuatkan retur beli, atau ditandai sudah diurus manual", "layar": ["return-claims"]}
+{"id": "A0964", "pekerjaan": "barang_retur.putuskan", "kelas": "pintu", "ket": "Tujuan barang retur tahap 1: simpan di PT ini atau kembalikan ke PT pemasok", "layar": ["returns", "interco-returns"]}
+{"id": "A0965", "pekerjaan": "barang_retur.putuskan", "kelas": "langkah", "ket": "Unggah foto bukti sebelum membuang barang", "layar": ["returns", "interco-returns"]}
+{"id": "A0966", "pekerjaan": "barang_retur.putuskan", "kelas": "pintu", "ket": "Tujuan barang retur tahap 2: simpan, retur ke pemasok, atau buang dengan foto", "layar": ["returns", "interco-returns"], "juga": ["klaim_retur.kirim"]}
+{"id": "A0967", "pekerjaan": "kiriman_retur.buat", "kelas": "pintu", "ket": "Membuat kiriman barang retur ke Rancamalang", "layar": ["return-manifests", "hp:gudang/KirimanRetur"]}
+{"id": "A0968", "pekerjaan": "kiriman_retur.batal", "kelas": "pintu", "ket": "Membatalkan kiriman yang belum berangkat, rollnya lepas", "layar": ["return-manifests", "hp:gudang/KirimanRetur"]}
+{"id": "A0969", "pekerjaan": "ongkir.catat", "kelas": "pintu", "ket": "Biaya kiriman retur dicatat dan dibagi ke retur di dalamnya", "layar": ["return-manifests"]}
+{"id": "A0970", "pekerjaan": "kiriman_retur.berangkatkan", "kelas": "pintu", "ket": "Kiriman berangkat; roll tercatat dalam perjalanan", "layar": ["return-manifests", "hp:gudang/KirimanRetur"], "juga": ["barang_retur.ambil"]}
+{"id": "A0971", "pekerjaan": "barang_retur.terima", "kelas": "pintu", "ket": "Kiriman diterima di Rancamalang lewat pindai per roll (juga di HP; daftar induk hanya menyebut komputer)", "layar": ["return-manifests", "hp:gudang/KirimanRetur"]}
+{"id": "A0972", "pekerjaan": "kiriman_retur.muat", "kelas": "pintu", "ket": "Roll dipindai masuk ke kiriman", "layar": ["return-manifests", "hp:gudang/KirimanRetur"]}
+{"id": "A0973", "pekerjaan": "kiriman_retur.muat", "kelas": "langkah", "ket": "Mengeluarkan satu roll dari kiriman yang belum berangkat", "layar": ["return-manifests", "hp:gudang/KirimanRetur"]}
+{"id": "A0974", "pekerjaan": "ongkir.tagih", "kelas": "tanpa_pemakai", "ket": "Menandai ongkir pelanggan sudah ditagih. Diperiksa: cari 'billed', 'ongkir_pelanggan', 'ongkir_entries' di seluruh frontend/src; hanya antreannya yang tampil, tidak ada tombolnya", "layar": []}
+{"id": "A0975", "pekerjaan": "kebijakan_retur.buat", "kelas": "pintu", "ket": "Membuat kebijakan retur", "layar": ["return-policies"]}
+{"id": "A0976", "pekerjaan": "kebijakan_retur.nonaktifkan", "kelas": "pintu", "ket": "Menonaktifkan kebijakan retur", "layar": ["return-policies"]}
+{"id": "A0977", "pekerjaan": "kebijakan_retur.ubah", "kelas": "pintu", "ket": "Mengubah kebijakan retur", "layar": ["return-policies"]}
+{"id": "A1097", "pekerjaan": "penyelesaian_retur.tetapkan", "kelas": "baca", "ket": "Simulasi potongan cacat, tidak menyimpan", "layar": ["return-policies"]}
+{"id": "A1098", "pekerjaan": "penyelesaian_retur.tetapkan", "kelas": "baca", "ket": "Simulasi diskon, tidak menyimpan", "layar": ["return-policies"]}
+{"id": "A1099", "pekerjaan": "penyelesaian_retur.tetapkan", "kelas": "pintu", "ket": "Menarik kembali keputusan nilai kompensasi", "layar": ["returns"]}
+{"id": "A1100", "pekerjaan": "penyelesaian_retur.tetapkan", "kelas": "pintu", "ket": "Menetapkan nilai kompensasi per barang (diskon atau potong cacat)", "layar": ["returns"]}
+{"id": "A1101", "pekerjaan": "penyelesaian_retur.tetapkan", "kelas": "langkah", "ket": "Mencatat panjang bagian cacat sebagai dasar kompensasi", "layar": ["returns"]}
+{"id": "A1102", "pekerjaan": "barang_retur.kirim", "kelas": "pintu", "ket": "Surat jalan untuk potongan yang masih baik, kembali ke pelanggan (alur lama)", "layar": ["returns"]}
+{"id": "A1103", "pekerjaan": "barang_retur.putuskan", "kelas": "pintu", "ket": "Memecah roll retur menjadi bagian baik dan bagian cacat", "layar": ["returns"]}
+{"id": "A1104", "pekerjaan": "retur_jual.setujui", "kelas": "langkah", "ket": "Mengajukan pengecualian (lewat batas, kondisi, diskon tanpa barang)", "layar": ["returns"]}
+{"id": "A1105", "pekerjaan": "retur_jual.setujui", "kelas": "pintu", "ket": "Memutus pengecualian retur", "layar": ["returns"]}
+{"id": "A1106", "pekerjaan": "ongkir.catat", "kelas": "pintu", "ket": "Ongkir retur per retur (alur lama; terkunci di alur baru)", "layar": ["returns"]}
+{"id": "A1107", "pekerjaan": "penyelesaian_retur.terbitkan", "kelas": "pintu", "ket": "Membuat pesanan pengganti yang dibayar dari saldo retur", "layar": ["returns"]}
+{"id": "A1108", "pekerjaan": "retur_jual.ajukan", "kelas": "tanpa_pemakai", "ket": "Pengajuan cara lama. Semua pemanggil di daftar induk ternyata membaca daftar (GET); tidak ada axios.post ke '/sales-returns' di frontend/src", "layar": []}
+{"id": "A1109", "pekerjaan": "retur_jual.setujui", "kelas": "pintu", "ket": "Menyetujui retur, sekaligus terima atau tolak per roll", "layar": ["returns", "approval-inbox", "md-desk", "warehouse-admin-desk", "hp:MobileApprovalInbox"]}
+{"id": "A1110", "pekerjaan": "retur_jual.unggah_bukti", "kelas": "langkah", "ket": "Unggah foto atau berkas bukti", "layar": ["returns", "interco-returns"]}
+{"id": "A1111", "pekerjaan": "retur_jual.unggah_bukti", "kelas": "tanpa_pemakai", "ket": "Menghapus lampiran. Diperiksa: tidak ada axios.delete ke '/attachments/' retur jual di frontend/src", "layar": []}
+{"id": "A1112", "pekerjaan": "retur_jual.hapus", "kelas": "pintu", "ket": "Membuang draf retur", "layar": ["returns"]}
+{"id": "A1113", "pekerjaan": "retur_jual.ubah", "kelas": "pintu", "ket": "Mengubah sebab keluhan; penanggung ongkir ikut berubah", "layar": ["returns"]}
+{"id": "A1114", "pekerjaan": "klaim_retur.kirim", "kelas": "pintu", "ket": "Teruskan ke pemasok langsung dari rincian retur (alur lama)", "layar": ["returns"]}
+{"id": "A1115", "pekerjaan": "inspeksi.periksa", "kelas": "tanpa_pemakai", "ket": "Menutup QC per barang tanpa SPK. Diperiksa: cari 'inspect/complete' di frontend/src, tidak ada", "layar": []}
+{"id": "A1116", "pekerjaan": "inspeksi.periksa", "kelas": "tanpa_pemakai", "ket": "Memulai QC per barang tanpa SPK. Diperiksa: cari 'inspect/start' di frontend/src, tidak ada", "layar": []}
+{"id": "A1117", "pekerjaan": "barang_retur.terima", "kelas": "pintu", "ket": "Pindai terima di gudang; di komputer juga pindai kirim dan tiba antar gudang", "layar": ["returns", "hp:gudang/TerimaRetur"], "juga": ["kiriman_retur.berangkatkan"]}
+{"id": "A1118", "pekerjaan": "barang_retur.terima", "kelas": "pintu", "ket": "Menandai barang tanpa nomor roll sudah sampai", "layar": ["returns", "hp:gudang/TerimaRetur"]}
+{"id": "A1119", "pekerjaan": "barang_retur.putuskan", "kelas": "pintu", "ket": "Melepas roll dari karantina: masuk stok atau dibuang (alur lama)", "layar": ["returns"]}
+{"id": "A1120", "pekerjaan": "retur_jual.tolak", "kelas": "pintu", "ket": "Menolak seluruh retur", "layar": ["returns", "approval-inbox", "md-desk", "warehouse-admin-desk", "hp:MobileApprovalInbox"]}
+{"id": "A1121", "pekerjaan": "barang_retur.pindahkan", "kelas": "tanpa_pemakai", "ket": "Selalu menjawab ditolak (409); pintu mati. Diperiksa: cari 'relocate' di frontend/src, tidak ada", "layar": []}
+{"id": "A1122", "pekerjaan": "barang_retur.ambil", "kelas": "pintu", "ket": "Cara barang kembali dan tanda sudah dikirim (panel Pengembalian barang, alur lama)", "layar": ["returns"]}
+{"id": "A1123", "pekerjaan": "penyelesaian_retur.batal", "kelas": "pintu", "ket": "Membalik uang retur yang sudah diproses", "layar": ["returns"]}
+{"id": "A1124", "pekerjaan": "barang_retur.buka_lagi", "kelas": "pintu", "ket": "Membatalkan roll yang sudah dibuang (hanya alur lama)", "layar": ["returns"]}
+{"id": "A1125", "pekerjaan": "retur_jual.tolak", "kelas": "pintu", "ket": "Terima atau tolak per roll; semua roll ditolak = returnya ditolak", "layar": ["returns", "approval-inbox"]}
+{"id": "A1126", "pekerjaan": "penyelesaian_retur.bayar", "kelas": "pintu", "ket": "Memproses uang per roll: refund, saldo, tukar, atau diskon", "layar": ["returns"]}
+{"id": "A1127", "pekerjaan": "barang_retur.kirim", "kelas": "pintu", "ket": "Surat jalan kembali ke pelanggan untuk roll yang tetap milik pelanggan (alur lama)", "layar": ["returns"]}
+{"id": "A1128", "pekerjaan": "penyelesaian_retur.bayar", "kelas": "baca", "ket": "Pratinjau nilai per roll", "layar": ["returns"]}
+{"id": "A1129", "pekerjaan": "penyelesaian_retur.selesaikan", "kelas": "pintu", "ket": "Tombol Lengkapi: meneruskan penyelesaian yang berhenti di tengah", "layar": ["returns"]}
+{"id": "A1130", "pekerjaan": "barang_retur.pindahkan", "kelas": "pintu", "ket": "Memindahkan roll retur ke PT lain", "layar": ["returns"]}
+{"id": "A1131", "pekerjaan": "penyelesaian_retur.bayar", "kelas": "pintu", "ket": "Memproses uang per barang (alur lama), termasuk diskon dari foto", "layar": ["returns"]}
+{"id": "A1132", "pekerjaan": "penyelesaian_retur.bayar", "kelas": "baca", "ket": "Pratinjau nilai per barang", "layar": ["returns"]}
+{"id": "A1133", "pekerjaan": "inspeksi.terbitkan", "kelas": "pintu", "ket": "Terbitkan SPK QC dari rincian retur bila yang otomatis gagal", "layar": ["returns"]}
+{"id": "A1134", "pekerjaan": "retur_jual.ajukan", "kelas": "pintu", "ket": "Mengajukan draf retur yang sudah ada", "layar": ["returns", "hp:MobileAppSwitch"]}
+{"id": "A1135", "pekerjaan": "retur_jual.ajukan", "kelas": "pintu", "ket": "Formulir retur satu halaman, sama di komputer dan HP", "layar": ["returns", "orders", "hp:MobileAppSwitch"]}
+{"id": "A1136", "pekerjaan": "retur_jual.ajukan", "kelas": "tanpa_pemakai", "ket": "Pengajuan lewat cek barang (cara peralihan). Diperiksa: hanya disebut di komentar, tidak ada pemanggil di frontend/src", "layar": []}
+{"id": "A1137", "pekerjaan": "barang_retur.kirim", "kelas": "pintu", "ket": "Kembalikan barang titipan ke pelanggan dari gudang", "layar": ["returns", "hp:gudang/TerimaRetur"]}
+{"id": "A1138", "pekerjaan": "barang_retur.ambil", "kelas": "pintu", "ket": "Sales memindai roll yang dibawa dari toko", "layar": ["hp:MobileAppSwitch"]}
+{"id": "A1139", "pekerjaan": "barang_retur.ambil", "kelas": "langkah", "ket": "Mencatat tanda terima sudah diberikan ke toko", "layar": ["hp:MobileAppSwitch"]}
+{"id": "A1140", "pekerjaan": "barang_retur.kirim", "kelas": "pintu", "ket": "Sales mengembalikan roll ke toko", "layar": ["hp:MobileAppSwitch"]}
+{"id": "A1141", "pekerjaan": "barang_retur.putuskan", "kelas": "pintu", "ket": "Terapkan nasib roll sesudah QC: stok, potong, atau dibuang", "layar": ["returns"], "juga": ["klaim_retur.buat"]}
+{"id": "A1142", "pekerjaan": "barang_retur.catat", "kelas": "pintu", "ket": "Roll yang dicatat hilang ternyata ketemu", "layar": ["returns"]}
+{"id": "A1143", "pekerjaan": "barang_retur.catat", "kelas": "pintu", "ket": "Menandai roll hilang di perjalanan", "layar": ["returns"]}
+{"id": "A1204", "pekerjaan": "saldo_titipan.ubah", "kelas": "pintu", "ket": "Menambah atau mengurangi saldo pelanggan dengan tangan", "layar": ["store-credit", "customer-credit"]}
+{"id": "A1205", "pekerjaan": "saldo_titipan.batal", "kelas": "pintu", "ket": "Membalik satu baris saldo (pemakaian atau penyesuaian)", "layar": ["store-credit", "customer-credit"]}
+{"id": "A1206", "pekerjaan": "saldo_titipan.bayar", "kelas": "pintu", "ket": "Memakai saldo untuk membayar pesanan", "layar": ["store-credit", "customer-credit"]}
+{"id": "J053", "pekerjaan": "klaim_retur.ingatkan", "kelas": "pintu", "ket": "Pengingat otomatis sebelum batas retur ke pemasok habis", "layar": []}
