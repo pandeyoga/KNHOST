@@ -102,6 +102,15 @@
 - Periksa lembur dua kali sebelum menyetujui; tidak bisa dibatalkan.
 - Satu orang satu cara absen, HP atau sidik jari. Dipakai dua-duanya di pagi yang sama, sistem membacanya sebagai masuk dan pulang.
 
+## Untuk yang menyetujui (Manajer, Finance, Admin)
+- Jangan menyetujui dari **lonceng**. Buka dokumennya, muat ulang layarnya, baca jumlah dan harganya, baru tekan Setujui. Isinya bisa sudah diubah sejak kabarnya dikirim.
+- Tagihan pemasok disetujui dari layar **Tagihan Pemasok**; hanya di sana ada peringatan bila harganya di atas PO.
+- Harga khusus: bandingkan dengan harga pokok sebelum menyetujui; batasnya tidak dihitung ulang bila angkanya diubah.
+- Cara bayar "Tunai saja" di kartu pelanggan **tidak dipakai** saat pesanan dibuat. Pilih cara bayarnya di pesanan.
+- "Kirim lewat WhatsApp" tidak mengirim berkasnya. Unduh PDF-nya, lalu kirim sendiri.
+- Karyawan pindah gudang atau berhenti: selesaikan dulu tugas, opname, dan pindah gudang atas namanya. Sesudah pindah, orang lain tidak bisa melanjutkannya.
+- Toko pindah sales: sales baru tidak bisa membuka pesanan yang sedang berjalan. Selesaikan dulu atau minta Admin Sales yang memegang.
+
 ## Angka: layar mana yang dipakai bila berbeda
 - **Hutang jatuh tempo**: pakai layar Hutang, bukan Meja Keuangan; di Meja Keuangan ikut terhitung PO yang belum ditagih atau belum datang.
 - **PPN keluaran dan nilai pembelian**: pakai layar Pajak dan Pembelian, jangan dari jawaban Tanya KN.
