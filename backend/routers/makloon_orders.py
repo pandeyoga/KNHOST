@@ -360,6 +360,28 @@ async def reject_order(mko_id: str, payload: OrderDecisionIn, request: Request) 
     return await _putuskan(mpj.tolak, mko_id, payload, request, actor)
 
 
+class PoBahanIn(BaseModel):
+    """Yang dibetulkan sebelum PO bahannya dibuat lagi. Tidak dikirim = memakai isian saat ordernya dibuat; harga 0 = dicarikan dari
+    kontrak atau harga terakhir pemasoknya."""
+    supplier_id: Optional[str] = None
+    supplier_name: Optional[str] = Field(None, max_length=200)
+    material_price: Optional[float] = Field(None, ge=0)
+    expected_delivery_date: Optional[str] = Field(None, max_length=10)
+
+
+@router.post("/makloon-orders/{mko_id}/material-po")
+async def create_material_po(mko_id: str, request: Request, payload: PoBahanIn = PoBahanIn()) -> Dict[str, Any]:
+    """T-26 — "Buat PO bahan" untuk order Beli + Proses yang PO bahannya belum jadi. Aturannya di `services/makloon_po_bahan.py`."""
+    from services import makloon_po_bahan as mpb
+    actor = await require_permission(request, "makloon_order", "create")
+    await _assert_access(mko_id, await entity_ctx(request))
+    order = await mpb.buat_lagi(mko_id, payload.model_dump(), actor)
+    await audit(actor.get("name", ""), "makloon_material_po", "makloon_order", mko_id,
+                {"mko_number": order.get("mko_number"), "po_number": order.get("po_number") or "", "gagal": (order.get("po_bahan") or {}).get("gagal") or ""})
+    order["po_bahan_belum"] = mpb.keadaan(order)
+    return order
+
+
 @router.get("/makloon-orders/{mko_id}/shipments")
 async def list_shipments(mko_id: str, request: Request) -> Dict[str, Any]:
     """MP-T5a (K-75) — surat jalan kirim bahan per pengiriman langkah (daftar roll)."""

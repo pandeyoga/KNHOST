@@ -358,3 +358,9 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
 - **INV-RND-WARNA-01 — barang yang lahir dari labdip berwarna sama dengan labdipnya.** Varian yang warnanya beda dari labdip spesifikasinya
   ditolak saat ACC dengan menyebut kedua warnanya, sebelum kontrak lahir. Sama = kode, nama, atau Pantone-nya sama; labdip tanpa nama warna
   tidak dibandingkan. Satu aturan untuk menyimpan dan ACC: `rnd_flow_service.warna_beda`. Uji: `tests_mem/test_T31_warna_labdip_varian.py`.
+- **INV-MKO-PO-01 — order makloon "Beli + Proses" tidak pernah diam-diam tanpa PO bahan** (T-26, 28 Des 2026). Isian PO-nya diperiksa dengan
+  pemeriksa PO itu sendiri sebelum order disimpan; harga 0 dicarikan dari kontrak, harga terakhir, atau daftar harga pemasoknya, dan ditolak
+  bila tidak ada (tidak pernah harga jual). Ordernya tersimpan lebih dulu sambil memegang kunci `mko_po_bahan`; mati di tengah → diteruskan
+  penyapu niat. Yang tetap gagal bertanda "PO bahan belum dibuat" (dihitung, jadi order lama ikut terlihat) di daftar, rincian, dan meja, dan
+  dibuat lagi lewat satu tombol yang tidak pernah melahirkan dua PO. Satu pintu: `services/makloon_po_bahan.py`. Uji:
+  `tests_mem/test_T26_po_bahan_makloon.py`, `tests/test_bp_T26_po_bahan_dua_klik_mongo.py` (MongoDB asli), `makloon/__tests__/mkoPoBahan.test.js`.

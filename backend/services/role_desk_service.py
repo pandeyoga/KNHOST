@@ -40,7 +40,7 @@ SUMBER_ANTREAN: Dict[str, tuple] = {
     # G3-A (keputusan pemilik M43 a) — antrean kasir di Meja Saya pemegang izin kas (tidak ada di tata letak bawaan).
     "kas": ("opname_kas_jatuh_tempo",),
     # G3-A (N10-04) — antrean makloon Meja MD untuk pengelola makloon tanpa kategori (tidak ada di tata letak bawaan).
-    "makloon": ("makloon_jalan", "makloon_tenggat"),
+    "makloon": ("makloon_tanpa_po", "makloon_jalan", "makloon_tenggat"),
 }
 #: Urutan sumber pada tata letak `rakit` (sama dengan urutan tata letak bawaan yang memuatnya).
 URUTAN_SUMBER = tuple(s for s in SUMBER_ANTREAN if s != "tugas")   # sumber berizin KERJA saja (rakit)

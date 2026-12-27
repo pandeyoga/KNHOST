@@ -1266,7 +1266,7 @@ def _dqa_pegang(perms: Optional[Dict[str, Any]], res: str, act: str) -> bool:
 
 
 async def makloon_queues(eq: Dict[str, Any], *, nilai_terlihat: bool) -> List[Dict[str, Any]]:
-    """G3-A (N10-04) — dua antrean makloon (Meja MD & sumber `makloon` Meja Saya), dari baris posisi yang SAMA dengan layar
+    """G3-A (N10-04) — antrean makloon (Meja MD & sumber `makloon` Meja Saya), dari baris posisi yang SAMA dengan layar
     Stok di Mitra (`makloon_wip_service.langkah_di_mitra`):
 
     * `makloon_jalan` — satu baris per SPK berjalan (`in_process`/`partially_received`). Umur = hari sejak langkah yang
@@ -1320,7 +1320,20 @@ async def makloon_queues(eq: Dict[str, Any], *, nilai_terlihat: bool) -> List[Di
                 extra={"seq": x["seq"], "due_date": x["due_date"], "sisa_hari": x["sisa_hari"],
                        "status_tenggat": x["status_tenggat"]}, entity_id=m.get("entity_id", "")))
     tenggat.sort(key=lambda r: (r["sisa_hari"], r["number"], r["seq"]))
+    # T-26 — order Beli + Proses yang PO bahannya belum jadi. Antreannya hanya muncul bila ada isinya.
+    from services import makloon_po_bahan as mpb
+    tanpa_po = []
+    for m in await db.makloon_orders.find({**eq, "mode": mpb.BELI, "po_id": {"$in": ["", None]}, "status": "draft"}, {"_id": 0, "timeline": 0}).sort("created_at", 1).to_list(None):
+        if belum := mpb.keadaan(m):
+            tanpa_po.append(_row(ref_type="makloon_order", ref_id=m["id"], number=m.get("mko_number") or "", title=m.get("material_name") or "Bahan",
+                                 subtitle=" · ".join(x for x in (f"{wip.angka(m.get('material_qty') or 0)} {m.get('material_unit') or ''} belum dipesan",
+                                                                  belum["isian"]["supplier_name"], "sedang dibuat" if belum["sedang"] else "") if x), value=0,
+                                 age_days=_age_days(m.get("created_at")), at=m.get("created_at"), badge="PO bahan belum dibuat", action="Buka", action_kind="open",
+                                 entity_id=m.get("entity_id", "")))
     return [
+        *([_queue("makloon_tanpa_po", "Bahan makloon belum dipesan",
+                  "Ordernya sudah tersimpan, tetapi PO bahannya gagal dibuat. Buka ordernya, lalu tekan Buat PO bahan.",
+                  tanpa_po, action_label="Buka", owner="md", value_kind="count", value_label="Order")] if tanpa_po else []),
         _queue("makloon_jalan", "SPK makloon berjalan",
                "Pekerjaan di mitra makloon yang belum selesai diterima. Kejar mitra sesuai tahap berjalan.",
                jalan, action_label="Buka", owner="md", value_label="Nilai bahan di mitra", total=nilai_terlihat),

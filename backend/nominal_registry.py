@@ -128,12 +128,12 @@ ANTREAN: Dict[Tuple[str, str], Optional[Tuple[str, ...]]] = {
     ("me", "kiriman"): None, ("me", "eskalasi_keputusan"): None,
     # G3-A (06-D1) — Meja Saya dirakit dari izin: antrean kasir & makloon ikut masuk lewat sumbernya.
     ("me", "opname_kas_jatuh_tempo"): ("kas_bank",),
-    ("me", "makloon_jalan"): ("harga_pokok",), ("me", "makloon_tenggat"): ("harga_pokok",),
+    ("me", "makloon_jalan"): ("harga_pokok",), ("me", "makloon_tenggat"): ("harga_pokok",), ("me", "makloon_tanpa_po"): None,
     # Meja MD (`/api/md/desk`, pintu `design_request.view`)
     ("md", "desain"): None, ("md", "sample"): None, ("md", "od_pemenuhan"): None, ("md", "acuan"): None,
     ("md", "pr"): ("harga_beli",), ("md", "po_bahan"): ("harga_beli",),
     # G3-A (N10-04) — `makloon_jalan` kini bernilai bahan di mitra (nilai WIP = harga pokok), `makloon_tenggat` baru.
-    ("md", "makloon_jalan"): ("harga_pokok",), ("md", "makloon_tenggat"): ("harga_pokok",),
+    ("md", "makloon_jalan"): ("harga_pokok",), ("md", "makloon_tenggat"): ("harga_pokok",), ("md", "makloon_tanpa_po"): None,
     ("md", "makloon_faktur"): ("harga_beli", "hutang"),
     # Meja Admin Gudang (`/api/warehouse-admin/desk`, pintu `wms.view`)
     ("warehouse_admin", "sj_belum_diangkut"): None, ("warehouse_admin", "outbound"): None,

@@ -34,6 +34,7 @@ import ForwardModal from "./makloon/MkoForwardModal";   // MP-T4a — teruskan k
 import InvoiceMatchModal from "./makloon/MkoInvoiceMatchModal";   // MP-T4b (K-78) — faktur mitra → hutang
 import SelisihFakturPutus from "./makloon/MkoSelisihFakturPutus";   // G6-B (O9-2) — selisih faktur di atas toleransi
 import MkoStepDeadline from "./makloon/MkoStepDeadline";   // G2-F — tenggat · janji kirim · progres
+import MkoPoBahan from "./makloon/MkoPoBahan";   // T-26 — PO bahan yang belum jadi
 import MkoPersetujuan, { bolehDiulang } from "./makloon/MkoPersetujuan";   // G1-H — order di atas batas persetujuan
 import { IssueModal, ReceiveModal, RecordServiceModal } from "./makloon/MkoStepModals";   // Fase 4 · R3 (L-03)
 import { Bagian, DaftarNilai } from "./daftarBagian";
@@ -173,6 +174,7 @@ export default function MakloonOrderDetailPanel({ mkoId, currentUser, onBack, on
       <div className="space-y-4">
         {!orderLive && <p className="notice-bar" data-testid="mko-cancelled-note"><span>Order ini dibatalkan{data.cancel_reason ? `: ${data.cancel_reason}` : ""}. SPK tidak bisa ditandatangani atau dikirim.</span></p>}
         <MkoPersetujuan order={data} onError={setGalat} onDone={(teks) => { setGalat(""); setKabar(teks); segar(); }} />
+        <MkoPoBahan order={data} boleh={canSetPartner} onDone={(o) => { setGalat(""); setKabar(`PO bahan ${o.po_number} dibuat.`); segar(); }} />
         {/* T7 — hasil kurang dari perkiraan: SPK belum selesai sampai klaim selisihnya diputus. */}
         {data.completion_hold?.message && <p className="notice-bar danger" data-testid="mko-completion-hold"><span><b>SPK belum bisa selesai.</b> {data.completion_hold.message}</span></p>}
         {/* FASE T (3b) & KODE M-8 — peringatan yang tidak memblokir tetap terlihat oleh yang mengerjakan SPK. */}
