@@ -43,6 +43,13 @@ Kelas `primary-button` / `secondary-button` / `danger-button` / `ghost-button` =
   footer={<PaginationBar … />} />
 ```
 - Kepala tabel selalu ada; memuat/kosong/saringan kosong/galat sudah ditangani — jangan menulis "Memuat…" sendiri.
+- `empty` = satu teks. Kalimat pertamanya ditebalkan, sisanya menjadi penjelasan. Boleh juga `{ title, text, actionLabel, onAction }`. Tombol buat yang ada di
+  bilah atau kepala layar itu ikut tampil di bawah kalimatnya tanpa ditulis lagi (`aksiKosong={false}` bila tidak diinginkan). Jangan menyembunyikan bilah atau
+  tabel saat datanya kosong.
+- **Halaman otomatis:** daftar yang dimuat semua dan lebih dari 25 baris dibagi halaman sendiri, kecuali `footer` sudah berisi pager. Unduhan, jumlah, dan pilihan tetap
+  memakai semua baris. Tulis `halaman={false}` hanya untuk: pager di luar tabel, laporan berlajur, dan daftar bertingkat. Daftar bercentang: `terpilih={(r) => …}`
+  supaya "3 dipilih, 2 di halaman lain" tertulis. Tabel isian dan cetakan tidak dibagi.
+- Baris yang membuka rincian: nomor atau namanya otomatis biru; jangan memberi tanda sendiri.
 - Kolom angka **wajib** `align: "right"`. Satu sel satu baris; keterangan panjang `wrap: true` (paling banyak satu kolom).
 - Sel paling lebar 260 px, sisanya "…" dan teks utuh saat disorot. Kolom yang boleh lebih sempit/lebar: `lebar: 210` (px). Di kartu HP kolom keterangan yang perlu terbaca utuh (alasan, pesan galat): `mobileWrap: true` = selebar baris dan turun baris.
 - Usahakan muat 1.094 px (layar 1366 dengan bilah sisi): gabungkan kolom yang jarang berisi, jangan mengandalkan geser samping.
@@ -108,6 +115,7 @@ lencana kedua. Di tabel pesanan, status bayar ditulis sebagai teks: `<PaymentBad
 
 ## 8. Kosong, galat, berhasil
 - Di luar tabel: `<EmptyState title="Belum ada retur." text="Retur dibuat dari pesanan yang sudah dikirim." actionLabel="Buat retur" onAction={buat} />` — sebab + **satu** tombol.
+  Bentuknya sama dengan di tabel; di luar kartu ia menggambar kartunya sendiri. `compact` untuk pemilih dan kotak kecil. Jangan menulis "Belum ada …" di `<p>`.
 - Gagal menyimpan/memuat: `<ErrorNotice message={galat} onRetry={ulang} />` (menempel di layar; objek galat boleh langsung dikirim).
 - Berhasil: `notifySuccess("Pesanan disimpan")`. Tidak ada `alert`/toast untuk galat.
 
@@ -154,7 +162,18 @@ Jarak antarbagian 12–16 px (`gap-3`/`gap-4`). Bagian dipisah garis tipis, buka
 - Grafik hanya lewat `components/Grafik.jsx` (`Grafik`, `GrafikPorsi`); warnanya dari `utils/warnaGrafik.js`. Jangan mengimpor recharts.
   `<Grafik data x="bulan" seri={[{ key, nama, jenis: "batang" | "garis" | "luas", ringkas: "jumlah" }]} label="…" testId="…" />`
 - Tanggal hanya lewat `KNDatePicker`, `KNDateTimePicker`, `DateRangeFilter`.
+- `<table>` telanjang tidak diwarnai: kepala biru tua hanya untuk `.data-table`. Warna `components/ui/` (kalender, saklar, menu) merujuk token `--kn-*` di `src/index.css`.
+- Papan: sepuluh kartu teratas per kolom, sisanya lewat "Lihat semua" dan bergulir di kolomnya.
 - Pemeriksa: `verify_ui_satu_bentuk.py` (kode) dan `scripts/ui/ukur_bentuk.js` (ukuran nyata di peramban).
+
+## 10c. Rapi saat kosong dan saat banyak (INV-UI-19)
+Layar baru dilihat pada tiga keadaan data dan tiga ukuran sebelum dinyatakan selesai:
+```bash
+docker exec -i kn-mongo mongosh --quiet --eval 'var DB="uji_x", MODE="kosong"' --file /dev/stdin < scripts/ui/data_keadaan.js   # atau MODE="banyak"
+ALAMAT=http://127.0.0.1:3000 SANDI=… node scripts/ui/ukur_keadaan.js --keadaan kosong --layar process-recipes --foto /tmp/foto
+```
+Yang diukur: bentuk kosong, daftar tanpa batas, judul berulang, tab yang ditunjuk, tanda baris, stok 0 merah, koma desimal, isian terpotong, dan kontras 4,5:1 di layar
+**dan** di semua yang muncul sesudah diklik. Penjaga kodenya `scripts/guardrails/verify_ui_keadaan.py`.
 
 ## 11. HP
 - Semua layar komputer harus bisa dibuka di 390 px tanpa geser samping. Tabel, bilah, dan jendela sudah menyesuaikan diri.

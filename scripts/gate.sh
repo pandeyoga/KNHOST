@@ -284,6 +284,10 @@ STATIK=(
   # kepala layar HP, dan grafik digambar di satu tempat. Tanpa garis dasar: satu pelanggaran = merah.
   "guard:ui_satu_bentuk SELF-TEST (dua arah, 24 kasus)|python scripts/guardrails/verify_ui_satu_bentuk.py --self-test"
   "guard:ui_satu_bentuk (INV-UI-18, satu bentuk untuk layar, jendela, dan HP)|python scripts/guardrails/verify_ui_satu_bentuk.py"
+  # 28 Des 2026 (pemilik: "flat kosong", "panjang kebawah tidak ada paginasi", nama hari kalender tidak terbaca) — satu bentuk kosong, daftar panjang
+  # dibagi halaman sekali saja, dan pesan kosong berupa teks biasa hanya boleh TURUN (baselines/ui_kosong_teks.json). Ukuran nyata: scripts/ui/ukur_keadaan.js.
+  "guard:ui_keadaan SELF-TEST (dua arah, 15 kasus)|python scripts/guardrails/verify_ui_keadaan.py --self-test"
+  "guard:ui_keadaan (INV-UI-19, rapi saat kosong dan saat banyak)|python scripts/guardrails/verify_ui_keadaan.py"
   # Des 2026 (unit G5-A) — satu definisi angka penjualan: penjumlahan nilai pesanan/terkirim baru di luar
   # `services/definisi_penjualan.py` ditolak; yang bukan angka penjualan terdaftar dengan alasannya.
   "guard:definisi_penjualan SELF-TEST (dua arah, 17 kasus)|python scripts/guardrails/verify_definisi_penjualan.py --self-test"
