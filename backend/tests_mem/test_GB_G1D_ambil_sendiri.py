@@ -79,24 +79,32 @@ async def dikirim(klien, db, h, gudang_kota):  # noqa: F811
             "header": {"fulfillment_method": "ambil", "pickup_date": BESOK, "fulfillment_site_id": g["rcm"]}}
 
 
-async def _ubah(klien, h, x, jalan="override", **isi):
+async def _ubah(klien, h, x, jalan="changes", **isi):
     return await klien.post(f"/api/sales-orders/{x['id']}/{jalan}", headers=h, json={
         "header": x["header"], "note": "toko mau ambil sendiri", **isi})
+
+
+def _kira(r):
+    """Perkiraan roll kota lain di pratinjau "Ubah pesanan", dalam bentuk hasilnya: dilepas, diganti, menunggu."""
+    assert r.status_code == 200, r.text
+    stok = r.json()["stock"]; baris = {b["product_id"]: b for b in stok["lines"]}
+    return [{"product_id": b["product_id"], "message": b["message"], "released_qty": b["quantity"], "waiting_lot": baris[b["product_id"]]["waiting_lot"],
+             "replaced_qty": baris[b["product_id"]]["reserved_more"], "waiting_qty": baris[b["product_id"]]["waiting"]}
+            for b in (stok["other_city"] or {}).get("lines") or []]
 
 
 # ── kirim → ambil sendiri ───────────────────────────────────────────────────────────────────────────────────────────
 async def test_jadi_ambil_melepas_kota_lain_dan_mencari_gantinya(klien, db, h, dikirim):
     x, g, pid = dikirim, dikirim["g"], dikirim["pid"]
-    r = await _ubah(klien, h, x, "override-preview")                      # sebelum disimpan: dampak disebut, tidak ada yang berubah
-    assert r.status_code == 200, r.text
-    (d,) = r.json()["city_impact"]
+    r = await _ubah(klien, h, x, "change-preview")                      # sebelum disimpan: dampak disebut, tidak ada yang berubah
+    (d,) = _kira(r)
     assert (d["product_id"], d["released_qty"], d["replaced_qty"], d["waiting_qty"]) == (pid, 60, 40, 20)
     assert d["message"].endswith("60 yard dari Jakarta akan dilepas, 40 tersedia di Bandung, 20 menunggu barang.")
     assert await _per_gudang(db, x["id"], pid) == {g["w_jkt"]: 60}
 
     r = await _ubah(klien, h, x)
     assert r.status_code == 200, r.text
-    (d,) = r.json()["city_impact"]
+    (d,) = r.json()["city_result"]
     assert (d["released_qty"], d["replaced_qty"], d["waiting_qty"]) == (60, 40, 20)
     assert d["message"].endswith("60 yard dari Jakarta dilepas, 40 diganti dari Bandung, 20 menunggu barang.")
     assert await _per_gudang(db, x["id"], pid) == {g["w_rcm"]: 40}
@@ -108,9 +116,9 @@ async def test_jadi_ambil_melepas_kota_lain_dan_mencari_gantinya(klien, db, h, d
 async def test_jadi_ambil_sekaligus_menambah_jumlah(klien, db, h, dikirim):
     x, g, pid = dikirim, dikirim["g"], dikirim["pid"]
     baris = [{"product_id": pid, "quantity": 100}]
-    (p,) = (await _ubah(klien, h, x, "override-preview", lines=baris)).json()["city_impact"]
+    (p,) = _kira(await _ubah(klien, h, x, "change-preview", lines=baris))
     async with nilai_langsung():   # G6-B — rollnya yang diuji, bukan persetujuan perubahannya
-        (d,) = (await _ubah(klien, h, x, lines=baris)).json()["city_impact"]
+        (d,) = (await _ubah(klien, h, x, lines=baris)).json()["city_result"]
     assert [(k["released_qty"], k["replaced_qty"], k["waiting_qty"]) for k in (p, d)] == [(60, 40, 60)] * 2
     assert await _per_gudang(db, x["id"], pid) == {g["w_rcm"]: 40}
 
@@ -124,7 +132,7 @@ async def test_tambah_jumlah_saat_jadi_ambil_memakai_kota_tempat_ambil(klien, db
     x = {"id": sid, "header": {"fulfillment_method": "ambil", "pickup_date": BESOK, "fulfillment_site_id": g["rcm"]}}
     async with nilai_langsung():
         r = await _ubah(klien, h, x, lines=[{"product_id": pid, "quantity": 80}])
-    assert r.status_code == 200 and r.json()["city_impact"] == []
+    assert r.status_code == 200 and not r.json().get("city_result"), r.text
     assert await _per_gudang(db, sid, pid) == {g["w_rcm"]: 30}
 
 
@@ -137,9 +145,10 @@ async def test_ganti_dari_kota_ambil_tetap_mengikuti_aturan_lot(klien, db, h, gu
     assert r.status_code == 200, r.text
     await _roll(db, pid, g["w_srg"], 50, lot="L2")
     x = {"id": r.json()["id"], "header": {"fulfillment_method": "ambil", "pickup_date": BESOK, "fulfillment_site_id": g["rcm"]}}
-    p = (await _ubah(klien, h, x, "override-preview")).json()["city_impact"][0]
-    d = (await _ubah(klien, h, x)).json()["city_impact"][0]
-    assert [(k["released_qty"], k["replaced_qty"], k["waiting_qty"], k["other_lot_qty"]) for k in (p, d)] == [(30, 0, 30, 30)] * 2
+    p = _kira(await _ubah(klien, h, x, "change-preview"))[0]
+    d = (await _ubah(klien, h, x)).json()["city_result"][0]
+    assert [(k["released_qty"], k["replaced_qty"], k["waiting_qty"]) for k in (p, d)] == [(30, 0, 30)] * 2
+    assert p["waiting_lot"] is True and d["other_lot_qty"] == 30
     assert "lot berbeda" in p["message"] and "persetujuan toko" in p["message"]
     assert await _per_gudang(db, x["id"], pid) == {g["w_rcm"]: 30}
     tahan = (await _so(db, x["id"]))["backorders"][0]["lot_hold"]           # 30 menunggu toko; lot L2 sendiri ada 50
@@ -153,10 +162,9 @@ async def test_baris_beli_per_roll_di_kota_lain_ditolak_dengan_jalan_keluar(klie
                                                    "roll_lines": [{"roll_id": rid, "take_qty": 50}]})
     assert r.status_code == 200, r.text
     x = {"id": r.json()["id"], "header": {"fulfillment_method": "ambil", "pickup_date": BESOK, "fulfillment_site_id": g["rcm"]}}
-    p = await _ubah(klien, h, x, "override-preview")
-    assert p.json()["city_impact"][0]["blocked"] is True
-    r = await _ubah(klien, h, x)
-    assert r.status_code == 400 and "Jakarta" in r.json()["detail"] and "Ganti Roll" in r.json()["detail"]
+    for jalan in ("change-preview", "changes"):
+        r = await _ubah(klien, h, x, jalan)
+        assert r.status_code == 400 and "Jakarta" in r.text and "Ganti Roll" in r.text, r.text
     assert await _per_gudang(db, x["id"], pid) == {g["w_jkt"]: 50} and (await _so(db, x["id"]))["fulfillment_method"] == "kirim"
 
 

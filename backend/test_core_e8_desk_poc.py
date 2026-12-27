@@ -418,8 +418,10 @@ def e_verify(sa, adm, s1):
           f"{antrean['count']} pesanan")
     if not antrean["count"]:
         return
-    target = antrean["rows"][0]["ref_id"]
-    nomor = antrean["rows"][0]["number"]
+    # yang sudah pernah diperiksa (ditahan) tidak diperiksa ulang tombolnya: ambil yang benar-benar belum
+    baris = next((b for b in antrean["rows"] if not sa.get(f"/api/sales-orders/{b['ref_id']}/verification").json().get("verification")),
+                 antrean["rows"][0])
+    target, nomor = baris["ref_id"], baris["number"]
 
     pv = sa.get(f"/api/sales-orders/{target}/verification")
     check("pratinjau daftar periksa tersedia sebelum menekan Verifikasi",

@@ -60,10 +60,10 @@ def _pick_sales_order(sales_session):
     if r.status_code != 200:
         return None
     rows = r.json() if isinstance(r.json(), list) else r.json().get("items") or r.json().get("data") or []
-    for row in rows:
-        if row.get("items"):
+    for row in rows:   # belum disiapkan gudang dan dibeli per jumlah: yang lain jumlahnya memang tidak bisa diubah di sini
+        if row.get("items") and row["items"][0].get("purchase_mode") != "roll" and row.get("status") in ("reserved", "waiting_stock", "waiting_approval", "approved"):
             return row
-    return rows[0] if rows else None
+    return None
 
 
 def test_amendment_preview_impact(sales_session):

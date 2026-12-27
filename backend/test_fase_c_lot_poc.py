@@ -269,7 +269,7 @@ async def main():  # noqa: C901 — satu skrip POC lengkap (sesuai protokol repo
     else:
         bad(f"GR lengkap ditolak di mode block: {r.status_code} {r.text[:200]}")
     back = _atur(s, "lot", {"enforcement_mode": "warn"})
-    if back.status_code == 200 and back.json()["enforcement_mode"] == "warn":
+    if back.status_code == 200 and s.get(f"{API}/lots/settings", timeout=30).json()["enforcement_mode"] == "warn":
         ok("Pengaturan dapat dikembalikan ke warn tanpa deploy")
     else:
         bad(f"Gagal kembali ke warn: {back.status_code} {back.text[:150]}")

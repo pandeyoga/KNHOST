@@ -290,8 +290,8 @@ class TestFakturPajak:
         order, _ = created_order
         # Konfirmasi order dulu (kalau belum). Coba beberapa transisi.
         # Status mungkin masih pending — coba confirm.
-        for act in ["submit-for-approval", "approve", "verify", "confirm"]:
-            s.post(f"{BASE_URL}/api/sales-orders/{order['id']}/{act}", timeout=20)
+        for act in ["submit-for-approval", "approve", "review-release"]:
+            s.post(f"{BASE_URL}/api/sales-orders/{order['id']}/{act}", json={}, timeout=20)
         # Untuk uji ini KODE TRANSAKSI TIDAK dikirim.
         # NOTE: schema default = "01"; hanya null yang trigger fallback "04".
         # Kirim eksplisit null via JSON.

@@ -115,11 +115,11 @@ def test_pending_note_blocks_same_key_but_not_other_field(H, disc_on):
     assert a1["status"] == "pending_approval" and a1["method"] == "credit_note"
     for path in ("/amendments/preview", "/amendments"):
         r2 = _post(H, path, _body(so["id"], _ch("price", round(IT["price"] * 0.8, 2))))
-        assert r2.status_code == 409 and "menunggu persetujuan" in r2.text, r2.text[:300]
+        assert r2.status_code == (400 if path.endswith("preview") else 409) and "menunggu persetujuan" in r2.text, r2.text[:300]
     assert DB.doc_amendments.count_documents({"doc_id": so["id"]}) == 1
     # field lain (diskon baris) juga diblokir: satu nota pending per pesanan
     r3 = _post(H, "/amendments/preview", _body(so["id"], _ch("discount_percent", 5)))
-    assert r3.status_code == 409 and "menunggu persetujuan" in r3.text, r3.text[:300]
+    assert r3.status_code == 400 and "menunggu persetujuan" in r3.text, r3.text[:300]
 
 
 def test_reject_frees_key(H):
@@ -203,7 +203,7 @@ def test_order_discount_credit_note_and_repeat_blocked(H, disc_on):
     r3 = _post(H, "/amendments", _body(so["id"], odp=20)).json()
     assert r3["status"] == "pending_approval" and r3["changes"][0]["from"] == 10
     r4 = _post(H, "/amendments/preview", _body(so["id"], odp=25))
-    assert r4.status_code == 409 and "menunggu persetujuan" in r4.text, r4.text[:300]
+    assert r4.status_code == 400 and "menunggu persetujuan" in r4.text, r4.text[:300]
 
 
 # --- cross-field: price & discount on same line, both pending, approved sequentially ---

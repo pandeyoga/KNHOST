@@ -158,8 +158,13 @@ def main() -> int:
     r = koreksi(requests.post, BASE, headers=H(admin), timeout=30, json={
         "doc_type": "sales_order", "doc_id": so["id"], "reason_code": "",
         "changes": [{"product_id": so["items"][0]["product_id"], "field": "price", "to": p0 - 1000}]})
-    ok(r.status_code == 400 and "alasan" in r.text.lower(),
-       "USULAN tanpa label alasan DITOLAK", r.json().get("detail", "")[:70])
+    # G6-B — di "Ubah pesanan" label alasan boleh dikosongkan: diisi alasan bawaan jenis perubahannya, tidak pernah kosong di catatannya
+    tanpa = r.json()
+    ok(r.status_code == 200 and bool(tanpa.get("reason_label")) and tanpa.get("status") == "pending_approval",
+       "USULAN tanpa label alasan diberi alasan bawaan yang terbaca", str(tanpa.get("reason_label") or tanpa)[:70])
+    if tanpa.get("id"):   # ditolak supaya tidak menahan usulan berikutnya
+        _created["amendments"].append(tanpa["id"])
+        requests.post(f"{BASE}/amendments/{tanpa['id']}/decision", headers=H(manager), timeout=30, json={"action": "reject", "note": "uji POC"})
 
     r = requests.put(f"{BASE}/amendment-reasons", headers=H(admin), timeout=30, json={
         "code": "poc_g1_reason", "label": "Alasan Uji POC G-1",
@@ -317,7 +322,7 @@ def main() -> int:
     # Jadikan "terbit" lewat jalur NYATA: konfirmasi order lalu terbitkan Faktur Pajak.
     # T1 audit training 2026-06: gerbang verifikasi Admin Sales bawaan HIDUP →
     # ajukan → ACC → verifikasi → konfirmasi.
-    for path in ("submit-for-approval", "approve", "verify", "confirm"):
+    for path in ("submit-for-approval", "approve", "review-release"):
         requests.post(f"{BASE}/sales-orders/{so2['id']}/{path}", headers=H(admin),
                       timeout=40, json={})
     st2 = requests.get(f"{BASE}/sales-orders/{so2['id']}", headers=H(admin),

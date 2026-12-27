@@ -129,6 +129,28 @@ async def test_toleransi_satuan_tidak_boleh_terbalik(klien, kepala_admin):
     assert r.status_code == 200, r.text
 
 
+async def test_PG025_batas_pemeriksa_berlaku_di_tombolnya(klien, db, kepala_admin, akun, sesi):
+    """Dulu Aturan Persetujuan "Verifikasi administratif pesanan" hanya dijaga jalan yang tidak punya tombol."""
+    h = {**kepala_admin, "X-Entity-Id": KSC}
+    await db.sales_orders.insert_one({"id": "so_pp02", "number": "KSC/SO-PP02", "entity_id": KSC, "status": "reserved", "items": [],
+                                      "customer_name": "Uji", "shipping_address": {}, "pending_approvals": []})
+    adm_sales = await sesi(await akun("sales_admin"))
+    lepas = "/api/sales-orders/so_pp02/review-release"
+    r = await klien.put("/api/approval-policies/so_verify", headers=h, json={
+        "entity_id": KSC, "expected_version": 0, "reason": "uji PP-02",
+        "levels": [{"level": 1, "tiers": [{"min_amount": 0, "roles": ["finance"]}]}]})
+    assert r.status_code == 200, r.text
+    r = await klien.post(lepas, headers=adm_sales, json={"hold": True})
+    assert r.status_code == 403 and "Finance" in r.text, r.text
+    assert not (await db.sales_orders.find_one({"id": "so_pp02"})).get("verification")
+    r = await klien.post(lepas, headers=await sesi(await akun("finance")), json={"hold": True})
+    assert r.status_code == 409 and r.json()["detail"]["checks"], r.text          # lolos batasnya; yang menahan tinggal isian pesanannya
+    r = await klien.delete("/api/approval-policies/so_verify", headers=h, params={"entity_id": KSC, "reason": "uji PP-02 selesai"})
+    assert r.status_code == 200, r.text
+    r = await klien.post(lepas, headers=adm_sales, json={"hold": True})
+    assert r.status_code == 409 and r.json()["detail"]["checks"], r.text
+
+
 async def test_PG165_status_desain_tidak_lewat_isian_biasa(klien, db, kepala_admin):
     h = {**kepala_admin, "X-Entity-Id": KSC}
     await db.design_gallery.insert_one({"id": "dsgn_pp02", "title": "Uji PP-02", "code": "UJI-PP02", "entity_id": KSC, "status": "draft",

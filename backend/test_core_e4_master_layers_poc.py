@@ -273,15 +273,16 @@ def main() -> int:
         if r.status_code == 200:
             cat_ovr = r.json()
             CLEANUP.append(("expense_categories", cat_ovr["id"]))
+            akun = "6-4900" if cat_glob.get("account_code") != "6-4900" else "6-4100"   # PP-02: hanya akun beban yang ada di bagan
             admin.patch(f"{BASE}/api/entity-masters/expense-categories/{cat_ovr['id']}",
-                        json={"data": {"account_code": "6-9999"}}, headers=h(b_id), timeout=30)
+                        json={"data": {"account_code": akun}}, headers=h(b_id), timeout=30)
             eff_cat_b = find(effective(admin, "expense-categories", b_id),
                              "code", cat_glob.get("code"))
             eff_cat_a = find(effective(admin, "expense-categories", a_id),
                              "code", cat_glob.get("code"))
-            ok(eff_cat_b.get("account_code") == "6-9999",
+            ok(eff_cat_b.get("account_code") == akun,
                f"kategori biaya '{cat_glob.get('code')}' di {b_name} memetakan ke akun override")
-            ok(eff_cat_a.get("account_code") != "6-9999",
+            ok(eff_cat_a.get("account_code") != akun,
                f"kategori yang sama di {a_name} TETAP memakai akun global",
                f"dapat {eff_cat_a.get('account_code')}")
             # endpoint nyata yang dipakai layar kas kecil

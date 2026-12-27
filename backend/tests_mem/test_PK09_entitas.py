@@ -276,7 +276,7 @@ async def test_U11_gabungan_pajak_hanya_pt_ditugaskan(klien, db, kepala_admin, s
 async def test_U12_aksi_antar_pt_pihak_lain_404(klien, db, siap):
     h, base = siap["akb"], "/api/interco/transactions/ict_ac"
     j0 = await _jejak(db)
-    panggilan = [("confirm", {"note": ""}), ("ship", {"note": ""}), ("receive", {"note": ""}), ("invoice", {"note": ""}),
+    panggilan = [("confirm", {"note": ""}), ("invoice", {"note": ""}),   # kirim & terima ditutup PP-02
                  ("cancel", {"note": ""}), ("warehouse-task", {"note": ""}), ("tax-invoice", {"nsfp": ""}),
                  ("tax-invoice/replace", {"reason": "uji"}), ("tax-invoice/cancel", {"reason": "uji"})]
     kode = [(a, (await klien.post(f"{base}/{a}", headers=h, json=b)).status_code) for a, b in panggilan]
