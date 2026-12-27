@@ -9,7 +9,7 @@ bawaan peran pembuat order makloon tidak memegang keduanya, jadi tidak bisa menu
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
 
@@ -39,17 +39,32 @@ async def _baris_berlaku(po: Dict[str, Any], prod: Dict[str, Any]) -> List[Dict[
     return out
 
 
+async def baris_po_terakhir(prod: Dict[str, Any], entity_id: str, *, supplier_id: str = "", kecuali_po: str = "") -> Optional[Tuple[Dict[str, Any], Dict[str, Any]]]:
+    """(PO, barisnya) terakhir yang memesan barang ini di PT itu dan isinya berlaku; `supplier_id` = hanya ke pemasok itu. Pembaca
+    tunggal "harga terakhir": penilaian order, isian form PO (`harga_beli`), dan kartu pemasok."""
+    saring: Dict[str, Any] = {"items.product_id": prod["id"], "status": {"$nin": ["cancelled", "rejected", "draft"]}, "po_type": {"$ne": "blanket"}}
+    if entity_id:
+        saring["entity_id"] = entity_id
+    if supplier_id:
+        saring["supplier_id"] = supplier_id
+    if kecuali_po:
+        saring["id"] = {"$ne": kecuali_po}
+    async for po in db.purchase_orders.find(saring, {"_id": 0}).sort([("created_at", -1), ("id", 1)]):
+        for it in await _baris_berlaku(po, prod):
+            if float(it.get("quantity") or 0) > 0 and float(it.get("price", it.get("unit_price")) or 0) > 0:
+                return po, it
+    return None
+
+
 async def _harga_po(prod: Dict[str, Any], entity_id: str) -> Optional[Dict[str, Any]]:
     """Harga PO terakhir barang ini di PT itu yang isinya berlaku, per satuan dasar barangnya."""
-    kursor = db.purchase_orders.find({"items.product_id": prod["id"], "entity_id": entity_id, "status": {"$nin": ["cancelled", "rejected", "draft"]}},
-                                     {"_id": 0}).sort([("created_at", -1), ("id", 1)])
-    async for po in kursor:
-        for it in await _baris_berlaku(po, prod):
-            jumlah = float(it.get("quantity") or 0)
-            dasar, harga = float(it.get("quantity_base") or 0) or jumlah, float(it.get("price", it.get("unit_price")) or 0)
-            if dasar > 0 and harga > 0:
-                return {"harga": round(harga * jumlah / dasar, 2), "sumber": "po", "rujukan": po.get("po_number") or "", "tanggal": str(po.get("created_at") or "")}
-    return None
+    ketemu = await baris_po_terakhir(prod, entity_id)
+    if not ketemu:
+        return None
+    po, it = ketemu
+    jumlah = float(it.get("quantity") or 0)
+    dasar, harga = float(it.get("quantity_base") or 0) or jumlah, float(it.get("price", it.get("unit_price")) or 0)
+    return {"harga": round(harga * jumlah / dasar, 2), "sumber": "po", "rujukan": po.get("po_number") or "", "tanggal": str(po.get("created_at") or "")}
 
 
 async def _harga_kontrak(prod: Dict[str, Any], entity_id: str) -> Optional[Dict[str, Any]]:
