@@ -32,6 +32,9 @@ Status: `implemented_pending_review`. Asalnya: S1 sampai S6 di `PENERIMAAN_OCR_D
 * Gate cepat pada kode akhir: tujuh merah lama yang sama dengan main. Satu merah baru, indeks kunci pengaturan belum diperbarui sesudah kunci QC
   ditambah; sudah dibuat ulang dan pemeriksanya hijau.
 
+* Seluruh kelompok uji server yang menyentuh jalur ini lulus, termasuk uji "server mati di tengah koreksi pesanan" (29 uji, dipecah per uji karena
+  masing-masing sampai lima menit).
+
 ## Dampak ke fitur lain
 
 * Daftar pesanan sales: alasan pesanan tertahan (menunggu QC, sebagian pending) kini tampil lebih dulu, sebelumnya terpotong di kolom sempit.
