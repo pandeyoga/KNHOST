@@ -20,7 +20,8 @@
 ## Pembelian
 11. Buat PO lewat **formulir PO**, lalu periksa harga dan satuannya. Hindari Saran Beli dan Draf PO dari Tanya KN: yard bisa menjadi roll.
 12. Jangan mengganti satuan di formulir PO tanpa mengisi ulang harganya.
-13. Isi harga di Kontrak Pembelian sendiri; yang terisi otomatis adalah harga jual. (kode)
+13. Isi harga di Kontrak Pembelian sendiri; yang terisi otomatis adalah harga jual. Kontrak lama yang terlanjur memakai harga jual: saat menarik barang, ketik harga yang benar dan isi alasannya.
+    Cetakan PO tidak memuat **gudang tujuan**; tulis sendiri di pesan ke pemasok.
 14. Jangan menerima barang untuk PO yang perubahan harganya **masih menunggu persetujuan**.
 
     Jangan mengganti pemasok di PO yang sebagian barangnya sudah datang; tutup sisanya, lalu buat PO baru.
@@ -87,11 +88,11 @@
 18j. Tunai yang diterima sales di HP: kirim saat ada sinyal, dan Finance tidak mencatatnya sendiri. **Setoran lewat ATM** dicatat sebagai setoran saja, bukan kwitansi baru.
 18k. Jangan **menghapus sisa tagihan** sebelum barangnya dikirim.
 18l. Baca lagi **tahun** di kotak tanggal; tanggal tahun depan masih diterima.
-19. Target sales: isi target **bulanan** saja, baca capaian dari layar Capaian. (kode)
-20. Setujui lembur sebelum gaji bulan itu dibukukan. (kode)
+19. Target sales: isi target **bulanan** saja, baca capaian dari layar Capaian.
+20. Setujui lembur sebelum gaji bulan itu dibukukan.
 
 ## Pengaturan
-21. Jangan memilih "Langsung tersedia" untuk *Status lot saat baru diterima*: penerimaan lewat QC akan gagal. (kode)
+21. Jangan memilih "Langsung tersedia" untuk *Status lot saat baru diterima*: penerimaan lewat QC akan gagal.
 
 ## Gaji dan absensi (penting untuk gaji Desember dan pergantian tahun)
 - **Jangan beralih ke Lembar Insentif** sebelum komisi Desember selesai dihitung dan dibayar; komisinya bisa hilang.
