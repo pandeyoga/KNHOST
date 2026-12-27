@@ -222,3 +222,11 @@ Kata pemilik: "ini apa bedanya dengan di makloon ?". Foto: `t39_bom_inhouse.png`
 * Judul menu juga tidak cocok dengan isinya: namanya BOM, yang pertama terbuka Perintah kerja; letaknya di Gudang; ada tautan "Resep makloon" ke menu lain (pola T-35).
 * **Usul:** satu BOM per barang (T-29), dan tiap langkahnya memilih dikerjakan mitra atau dikerjakan sendiri. Menu ini tinggal Perintah kerja, bernama "Produksi Sendiri". Bila tidak ada PT yang memproduksi sendiri, menunya disembunyikan lewat pengaturan, bukan dihapus.
 * **Perlu dijawab pemilik:** apakah ada PT yang memproduksi sendiri.
+
+## T-40. Lokasi Rak, tab Susunan gudang: tampilan buruk
+Kata pemilik: "uinya masih buruk". Foto: `t40_susunan_gudang.png`. Yang terlihat: semua bagian gudang berupa kotak isian yang menjorok tidak lurus, tombolnya jauh di ujung kanan, "Aturan isi" diulang di tiap baris, tidak tampak mana yang terisi; pemilih gudang melayang di kanan atas; tujuh tab dalam.
+* Sebab: layar ini selalu dalam keadaan mengubah (`StructureEditor.jsx`), padahal sehari-hari orang hanya mau melihat susunan dan isinya. Susunannya digambar sebagai deretan isian, bukan sebagai gudang.
+* Zona, lemari, rak, dan bin ditambah dan dinamai satu per satu; tidak ada cara membuat banyak sekaligus. Di data contoh satu gudang punya 285 bin, jadi 285 kali tambah dan ketik.
+* Istilahnya campur: "Lemari" berisi "Rack A1", "Rak" berisi "Tingkat 1", "Zone A", dan "bin".
+* **Usul:** kiri daftar zona dan lemari; kanan gambar lemari yang dipilih, baris = tingkat, kolom = bin, warnanya menurut isi (kosong, terisi, penuh). Klik bin untuk melihat roll di dalamnya. Mengubah susunan lewat tombol "Ubah susunan", dengan "Buat banyak sekaligus" (misalnya 1 lemari, 4 tingkat, 6 bin; kodenya terisi sendiri) dan kapasitas untuk banyak bin sekali isi. Aturan isi cukup di zona, diikuti bagian di bawahnya, dan hanya ditandai bila berbeda.
+* Cetak label rak dari layar yang sama (GD-113). Tab "Antrean potong" keluar dari sini ke menu Cutting (A29 dan K06, sudah disetujui); "Stok per alamat" dan "Isi bin" menyatu dengan gambar lemarinya.
