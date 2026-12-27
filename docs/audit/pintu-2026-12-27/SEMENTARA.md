@@ -41,6 +41,14 @@
 14b. Batalkan sample yang sudah dibayar dari **rincian pesanan**, bukan dari layar Pesanan Sample.
 14c. Kirim pesanan dari HP **saat ada sinyal**; pesanan yang tertunda memakai harga saat terkirim.
 
+## Pesanan khusus dan desain
+- Membatalkan pesanan penjualan **tidak** membatalkan pesanan khusus, permintaan beli, atau PO-nya. Beri tahu MD dan Pembelian langsung, lalu cek PO-nya sendiri.
+- Bila **jumlah atau warnanya berubah**, cek PO dan surat ke pencelup; keduanya tetap memakai jumlah dan warna lama.
+- Jangan mengunci harga sebelum kode barangnya sudah ada.
+- Pesanan khusus satu barang tidak bisa dibatalkan dari menu mana pun; jangan membatalkan sample-nya di R&D sebagai jalan pintas.
+- Ongkos borongan per lot diisi dari **komputer**, bukan HP; di HP tersimpan per yard.
+- Untuk toko yang wajib bayar di muka atau kreditnya tertahan: pastikan pesanannya benar-benar terbentuk sebelum bahannya dibeli.
+
 ## Pengiriman
 15. Kirim lewat **Rencana kirim → Susun perjalanan**. Satu pengiriman untuk satu toko.
 15a. Sebelum menekan Berangkatkan di HP, cek jumlah roll di layar, lalu cocokkan dengan surat jalan yang terbit; roll yang baru diambil rekan bisa ikut tertulis.
