@@ -1,6 +1,7 @@
 # Langkah rilis di VPS
 
 Pemilik mengizinkan versi baru masuk ke `main` pada 26 Des 2026, dan latihan terakhir lulus.
+Pada 27 Des 2026 pemilik mengizinkan tampilan baru (Arah A) masuk juga. Langkahnya sama, baik versi 26 Des sudah terpasang maupun belum.
 Semua perintah dijalankan pemilik di VPS, satu per satu. Selama langkah 2 sampai 5, jangan ada yang memasukkan stok:
 kalau stok berubah di tengah jalan, perbandingannya tidak lagi berarti.
 

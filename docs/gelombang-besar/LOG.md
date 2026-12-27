@@ -334,6 +334,11 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - 26 Des (gate statik) — merah yang tersisa bukan uang, stok, atau akses: istilah campuran 96, pola tampilan memuat/kosong, enam salah alarm `verify_create_modal`, batas angka 5 (lama), ukuran berkas 2. Dikerjakan sesudah rilis.
 - 26 Des (rilis) — pemilik mengizinkan pustaka huruf PDF di `deploy/Dockerfile.backend` dan versi baru masuk ke `main`. Gambar server dibangun dari berkas itu, dinyalakan di atas salinan data versi lama: siap 14 detik, stok sama persis, masuk per peran jalan, 35 jenis dokumen tercetak utuh (dua lagi tidak punya contoh data).
 
+- **27 Des 2026, izin pemilik ("Masukkan ke main"):** tampilan Arah A masuk ke `main`: kepala tabel biru tua, satu bentuk untuk semua layar, jendela, dan HP, satu perangkat grafik, serta pemeriksa INV-UI-18. Dua angka ikut dibetulkan: lewat jatuh tempo per cicilan dan umur hutang di Posisi Keuangan. Izin ini hanya untuk isi itu.
+  Uji: 4.412 uji layar lulus di pohon akhir. Gate cepat harus dijalankan dengan `MONGO_URL`; tanpanya 11 pemeriksaan pengaturan gagal tanpa pernah
+  berjalan. Dijalankan dengan benar: 11 itu lulus. Tujuh tetap merah dan isinya sama dengan `main` `9a7d1125`: `validate_compliance`, `check_nav_map`,
+  `create_modal`, `ux_audit`, `ref_unlink`, `audit_i18n_id`, `numeric_bounds`.
+
 ## Temuan di luar unit
 
 Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang diperbaiki:
