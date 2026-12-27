@@ -90,7 +90,7 @@ export default function StokSales({ stok, rincian = false, qty = 0, onPesanDatan
     <section data-testid={testId} className={`rounded-lg border border-kn-divider p-3 ${className}`.trim()}>
       <div className="grid grid-cols-3 divide-x divide-kn-divider">
         <Angka label="Tersedia" nilai={q(tersedia.qty)} ket={`${formatQty(tersedia.rolls || 0)} roll`} testId={`${testId}-tersedia`}
-          warna={tersedia.qty > 0 ? "text-kn-success-text" : "text-kn-danger-text"} />
+          warna={tersedia.qty > 0 ? "text-kn-success-text" : "text-kn-text-2"} />
         <Angka label="Dipesan" nilai={q(dipesan.qty)} testId={`${testId}-dipesan`} />
         <Angka label="Akan datang" nilai={q(datang.qty)} testId={`${testId}-datang`}
           ket={datang.qty > 0 ? `bebas, ${teksKapan(datang)}` : "yang masih bebas"}

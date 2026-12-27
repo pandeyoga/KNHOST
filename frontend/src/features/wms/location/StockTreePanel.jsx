@@ -52,7 +52,7 @@ export default function StockTreePanel({ whId, ownerOptions = [], owner: pt = ""
           options={[{ key: "", label: "Semua PT" }, ...ownerOptions.map((o) => ({ key: o.value, label: o.label }))]} />
         <HelpTip testId="stock-tree-help" text="Dihitung dari saldo roll. Angka zona, lemari, dan rak adalah jumlah isinya. Kain yang ditahan pemeriksaan tidak dihitung tersedia. Ketuk nama untuk membuka isinya." />
       </ListToolbar>
-      <ResponsiveTable testId="stock-tree" rows={rows} rowTestId={(n) => `st-node-${n.id}`} what="stok per alamat" loading={!data && !err} error={err} onRetry={load}
+      <ResponsiveTable halaman={false} testId="stock-tree" rows={rows} rowTestId={(n) => `st-node-${n.id}`} what="stok per alamat" loading={!data && !err} error={err} onRetry={load}
         cardFields={6} columns={[
           { key: "name", header: "Alamat", mobile: "title", lebar: 340, render: (n) => (
             <span className="inline-flex items-center gap-1" style={{ paddingLeft: n.depth * 16 }} title={n.address || undefined}>

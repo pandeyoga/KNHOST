@@ -13,6 +13,7 @@ import { TanyaSummaryCards, TanyaTable } from "./TanyaTable";
 import { downloadAnswerXlsx, fetchResult } from "./tanyaApi";
 import { splitAnswer } from "./tanyaFormat";
 import StatusBadge from "../../components/StatusBadge";
+import EmptyState from "../../components/EmptyState";
 
 function Block({ block, result }) {
   if (!result) return null;
@@ -159,7 +160,7 @@ export function TanyaAnswer({ answer, entityLabel, onFollowup, aiEnabled, onSave
       {extra.map((r) => <TanyaTable key={r.result_id} result={r} />)}
       {isTpl && answer.data.blocks.map((b, i) => <Block key={i} block={b} result={results[b.result_id]} />)}
       {isTpl && !answer.data.blocks.length && (
-        <div className="tanya-empty" data-testid="tanya-answer-empty">Template ini belum menghasilkan data untuk peran/periode Anda.</div>
+        <EmptyState compact testId="tanya-answer-empty" title="Templat ini belum menghasilkan data untuk peran dan periode Anda." />
       )}
       {warnings.length > 0 && (
         <ul className="tanya-warnings" data-testid="tanya-warnings">

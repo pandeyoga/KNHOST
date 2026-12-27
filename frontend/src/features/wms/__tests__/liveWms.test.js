@@ -205,7 +205,10 @@ describe("TransferManagement", () => {
       },
     });
     const host = await mount(<TransferManagement user={{ name: "Gita" }} />);
+    await klik(q(host, "transfer-list-halaman-last"));          // daftar panjang dibagi 25 baris per halaman (INV-UI-19)
     await klik(q(host, "transfer-list-limit-more"));
+    expect(q(host, "transfer-card-b0")).not.toBeNull();          // lanjut ke halaman yang memuat baris barunya
+    await klik(q(host, "transfer-list-halaman-last"));
     expect(q(host, "transfer-card-b29")).not.toBeNull();
 
     await kirim(["transfers"]);

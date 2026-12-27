@@ -23,6 +23,7 @@
 .tanya-tpl:hover { background: var(--ios-bg); transform: translateX(2px); }
 .tanya-tpl.active { background: var(--kn-ring); }
 .tanya-tpl-title { display: block; font-size: 13px; font-weight: 600; }
+.tanya-tpl:is(:hover, .active) .tanya-tpl-prompt { color: var(--kn-neutral); }   /* di latar yang disorot abu biasa kurang terbaca */
 .tanya-tpl-prompt { display: block; font-size: 12px; color: var(--ios-muted-2); line-height: 1.35; }
 .tanya-ask { padding: var(--sp-3) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-2); }
 .tanya-ask-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
@@ -52,7 +53,7 @@
 .tanya-verify.ok { color: var(--kn-success-text); }
 .tanya-verify.bad { color: var(--kn-danger-text); }
 .tanya-meta { font-size: 12px; color: var(--ios-muted-2); border-top: 1px dashed var(--solid-line); padding-top: var(--sp-3); }
-.tanya-empty, .tanya-error { padding: var(--sp-5); font-size: 13px; color: var(--ios-muted-2); }
+.tanya-error { padding: var(--sp-5); font-size: 13px; color: var(--ios-muted-2); }
 .tanya-loading { display: flex; align-items: center; gap: 8px; padding: var(--sp-5); color: var(--ios-muted-2); font-size: 13px; }
 .tanya-dim { opacity: .55; transition: opacity .2s; }
 @media (max-width: 900px) {
@@ -317,11 +318,14 @@ body.tanya-open [data-testid="help-tours-button"] span { display: none; }
 /* M3 (pemilik 16 Nov: "UI AI dibuat full saja jangan card card begini; history chat bisa di-hide") — desktop:
    satu bidang kerja setinggi layar; panel kiri = kolom bergaris pemisah (bukan kartu), bisa disembunyikan; percakapan
    tanpa bingkai kartu; keterangan aturan = satu baris kecil di bawah bidang kerja. */
-.tanya-page.full { gap: var(--sp-2); min-height: 560px; height: calc(100dvh - var(--topbar-h) - 44px); }
+.tanya-page.full { gap: var(--sp-2); min-height: 560px; height: calc(100dvh - var(--topbar-h) - 40px); }
+/* Bidang kerja setinggi layar: ruang aman bawah halaman tidak diperlukan, jadi halamannya tidak ikut bergulir (T-04). */
+#main-content:has(.tanya-page.full) { padding-bottom: 20px; }
 .tanya-page.full .tanya-layout { position: relative; gap: 0; align-items: stretch; background: #fff; border: 1px solid var(--solid-line);
-  border-radius: var(--r-lg); overflow: hidden; flex: 1; min-height: 0; }
+  border-radius: var(--r-lg); overflow: hidden; flex: 1; min-height: 0;
+  grid-template-rows: minmax(0, 1fr); }   /* daftar laporan yang panjang bergulir sendiri, tidak mendorong kotak pertanyaan keluar (T-04) */
 .tanya-page.full .tanya-layout.side-hidden { grid-template-columns: minmax(0, 1fr); }
-.tanya-page.full .tanya-side { position: static; max-height: none; height: 100%; border-right: 1px solid var(--solid-line);
-  border-radius: 0; box-shadow: none; background: var(--kn-neutral-soft, #FAFBFC); padding: var(--sp-4) var(--sp-3) var(--sp-4) var(--sp-4); }
+.tanya-page.full .tanya-side { position: static; max-height: none; height: 100% !important; border-right: 1px solid var(--solid-line);
+  border-radius: 0; box-shadow: none; background: var(--kn-surface); padding: var(--sp-4) var(--sp-3) var(--sp-4) var(--sp-4); }
 .tanya-page.full .tanya-main { height: 100%; min-height: 0; overflow-y: auto; gap: 0; }
 .tanya-page.full .tanya-main > .tanya-chat { flex: 1; min-height: 0; height: 100% !important; border: 0; border-radius: 0; }

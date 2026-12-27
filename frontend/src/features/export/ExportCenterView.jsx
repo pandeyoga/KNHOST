@@ -13,6 +13,7 @@ import KNDatePicker from "../../components/KNDatePicker";
 import KNSelect from "../../components/KNSelect";
 import OkNotice from "../../components/OkNotice";
 import PageTabs from "../../components/PageTabs";
+import EmptyState from "../../components/EmptyState";
 import { can } from "../../config/roles";
 import { askText } from "../../services/confirmService";
 import ColumnPicker from "./ColumnPicker";
@@ -187,7 +188,7 @@ export default function ExportCenterView({ selectedEntity, currentUser }) {
       {tab === "coverage" && awasi && <CoveragePanel />}
       {tab === "templates" && <TemplatesPanel refreshKey={tplKey} onUse={openTemplate} siap={!!meta} onRan={() => setJobsKey((k) => k + 1)} />}
       {tab === "builder" && !meta && !error && <div className="h-64 animate-pulse rounded-xl bg-kn-neutral-soft" role="status" aria-label="Memuat pilihan data" />}
-      {tab === "builder" && meta && !meta.datasets.length && <p className="py-10 text-center text-fs-14 text-kn-text-2" data-testid="export-empty">Belum ada data yang boleh diunduh dengan hak akses Anda.</p>}
+      {tab === "builder" && meta && !meta.datasets.length && <EmptyState testId="export-empty" title="Belum ada data yang boleh diunduh dengan hak akses Anda." />}
       {tab === "builder" && meta?.datasets.length > 0 && (
         <section>
           <ol className="section-card grid grid-cols-3" aria-label="Langkah membuat berkas" data-testid="export-steps">

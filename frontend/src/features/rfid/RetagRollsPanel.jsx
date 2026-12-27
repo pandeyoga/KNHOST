@@ -103,7 +103,7 @@ export default function RetagRollsPanel({ whId }) {
       <p className="text-fs-13 text-kn-text-2" data-testid="rfid-retag-summary">{selectionSummary(selected, rows)}
         {selected.length > 0 && <Button jenis="teks" kecil className="ml-2" testId="rfid-retag-clear" onClick={() => setSelected([])}>Kosongkan pilihan</Button>}</p>
       {meta?.truncated && <p className="text-fs-12 text-kn-warning-text" data-testid="rfid-retag-truncated">Hanya {meta.limit} roll pertama yang tampil. Persempit pencarian.</p>}
-      <ResponsiveTable testId="rfid-retag-table" rows={shown} rowKey="id" rowTestId={(r) => `rfid-retag-row-${r.id}`} what="roll bertag" loading={st.loading} error={st.error} onRetry={() => load()}
+      <ResponsiveTable testId="rfid-retag-table" terpilih={(r) => selPos.has(r.id)} rows={shown} rowKey="id" rowTestId={(r) => `rfid-retag-row-${r.id}`} what="roll bertag" loading={st.loading} error={st.error} onRetry={() => load()}
         filtered={filtering} onReset={() => setFilter(NO_RETAG_FILTER)} empty="Tidak ada roll bertag yang cocok." columns={[
           { key: "pilih", header: "Pilih", mobile: "title", render: (r) => (
             <label className="inline-flex items-center gap-2"><input type="checkbox" checked={selPos.has(r.id)} disabled={!!r.blocked} onChange={() => toggle(r.id)} aria-label={`Pilih roll ${r.roll_no}`} />

@@ -24,8 +24,8 @@ export const FamilyHero = ({ family, summary, children }) => {
   const facts = [
     { label: "Varian", value: `${family.variant_count || 0} SKU`, testId: "hero-fact-sku" },
     { label: "Harga jual", value: min > 0 ? (max > min ? `${formatCurrency(min)} – ${formatCurrency(max)}` : formatCurrency(min)) : "", testId: "hero-fact-price" },
-    { label: "Gramasi", value: family.gramasi ? `${family.gramasi} gsm` : "", testId: "hero-fact-gsm" },
-    { label: "Lebar", value: family.lebar ? `${family.lebar} m` : "", testId: "hero-fact-width" },
+    { label: "Gramasi", value: family.gramasi ? `${formatQty(family.gramasi)} gsm` : "", testId: "hero-fact-gsm" },
+    { label: "Lebar", value: family.lebar ? `${formatQty(family.lebar)} m` : "", testId: "hero-fact-width" },
     // FIX-2 (B3a STK-1) — angkanya memang Tersedia (K-04), PT aktif. Nol tidak dipajang (stok per SKU tetap di panel SKU).
     { label: "Tersedia (PT aktif)", value: rolls || available ? `${rolls} roll · ${formatQty(available)} ${family.base_unit}` : "", testId: "hero-fact-stock" },
     { label: "Foto disetujui", value: totalMedia ? String(totalMedia) : "", testId: "hero-fact-media" },

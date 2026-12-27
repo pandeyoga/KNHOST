@@ -4,30 +4,32 @@
 
 @layer base {
   :root {
-    --background: 217 39% 94%;
-    --foreground: 218 45% 16%;
-    --card: 0 0% 100%;
-    --card-foreground: 218 45% 16%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 218 45% 16%;
-    --primary: 211 100% 50%;
-    --primary-foreground: 0 0% 100%;
-    --secondary: 240 5% 92%;
-    --secondary-foreground: 240 6% 10%;
-    --muted: 240 6% 93%;
-    --muted-foreground: 240 4% 34%;
-    --accent: 144 67% 46%;
-    --accent-foreground: 0 0% 100%;
-    --destructive: 3 100% 59%;
-    --destructive-foreground: 0 0% 100%;
-    --border: 216 31% 87%;
-    --input: 218 17% 56%;
-    --ring: 211 100% 50%;
-    --chart-1: 211 100% 50%;
-    --chart-2: 144 67% 46%;
-    --chart-3: 36 100% 50%;
-    --chart-4: 277 70% 60%;
-    --chart-5: 3 100% 59%;
+    /* Komponen `components/ui/` membaca nama-nama ini. Isinya HANYA merujuk ke token `--kn-*` (styles/tokens.css): satu palet untuk
+       semua layar. Dulu nilainya warna sendiri (biru #007AFF, hijau #34C759), jadi hari ini di kalender hijau (T-21, 28 Des 2026). */
+    --background: var(--kn-page);
+    --foreground: var(--kn-text);
+    --card: var(--kn-surface);
+    --card-foreground: var(--kn-text);
+    --popover: var(--kn-surface);
+    --popover-foreground: var(--kn-text);
+    --primary: var(--kn-action);
+    --primary-foreground: var(--kn-surface);
+    --secondary: var(--kn-neutral-soft);
+    --secondary-foreground: var(--kn-text);
+    --muted: var(--kn-neutral-soft);
+    --muted-foreground: var(--kn-text-2);
+    --accent: var(--kn-action-soft);
+    --accent-foreground: var(--kn-action);
+    --destructive: var(--kn-danger);
+    --destructive-foreground: var(--kn-surface);
+    --border: var(--kn-divider);
+    --input: var(--kn-field-border);
+    --ring: var(--kn-focus);
+    --chart-1: var(--kn-seri-1);
+    --chart-2: var(--kn-seri-2);
+    --chart-3: var(--kn-seri-3);
+    --chart-4: var(--kn-seri-4);
+    --chart-5: var(--kn-seri-5);
     --radius: 12px;   /* kartu 12 · isian dan tombol 9 · jendela 18 (Arah A, Des 2026) */
   }
 
@@ -46,7 +48,7 @@
 
   button, input, select, textarea { font-family: 'Manrope', sans-serif; }
 
-  ::selection { background: rgba(0, 88, 204, .18); }
+  ::selection { background: var(--kn-ring); }
 
   /* Bilah gulir: satu bentuk tipis di semua layar dan jendela. */
   * { scrollbar-width: thin; scrollbar-color: var(--kn-button-border) transparent; }

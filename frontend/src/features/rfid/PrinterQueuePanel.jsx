@@ -225,7 +225,7 @@ export default function PrinterQueuePanel({ whId }) {
       {follow.length > 0 && (
         <section data-testid="printer-follow-up" className="space-y-2">
           <h3 className="text-fs-14 font-bold">Label yang perlu diputuskan ({follow.length})</h3>
-          <ResponsiveTable testId="printer-follow-up-list" rows={fp.pageRows} rowKey={(r) => `${r.job_id}-${r.item_id}`} rowTestId={(r) => `printer-follow-up-${r.item_id}`} what="label"
+          <ResponsiveTable halaman={false} testId="printer-follow-up-list" rows={fp.pageRows} rowKey={(r) => `${r.job_id}-${r.item_id}`} rowTestId={(r) => `printer-follow-up-${r.item_id}`} what="label"
             columns={[
               { key: "roll_no", header: "Roll", render: (r) => <><b>{r.roll_no}</b><span className="block font-mono text-fs-12 text-kn-text-2">{epcTail(r.epc)}</span></> },
               { key: "reason", header: "Alasan", mobile: "badge", render: (r) => <><Pill color={r.reason === "failed" ? "red" : "orange"}>{FOLLOW_UP_REASON[r.reason] || r.reason}</Pill>
@@ -253,7 +253,7 @@ export default function PrinterQueuePanel({ whId }) {
           <FilterSelect testId="printer-jobs-filter" ariaLabel="Saring status cetakan" value={filter} onChange={(k) => { setFilter(k); jp.setPage(1); }}
             options={FILTERS.map((f) => ({ key: f.key, label: f.label, count: countOf(f) }))} />
         </ListToolbar>
-        <ResponsiveTable testId="printer-jobs-list" rows={jp.pageRows} rowKey="id" rowTestId={(j) => `printer-job-${j.id}`} what="cetakan" loading={loading && !jobs.length}
+        <ResponsiveTable halaman={false} testId="printer-jobs-list" rows={jp.pageRows} rowKey="id" rowTestId={(j) => `printer-job-${j.id}`} what="cetakan" loading={loading && !jobs.length}
           filtered={filter !== "all"} onReset={() => setFilter("all")} empty="Tidak ada cetakan." onRowClick={(j) => setOpenJob(j.id)} columns={[
             { key: "job_number", header: "Cetakan", render: (j) => <><b>{j.job_number}</b>{j.source_label && <span className="block text-fs-12 text-kn-text-2" data-testid={`printer-job-source-${j.id}`}>{j.source_label}</span>}</> },
             { key: "status", header: "Status", mobile: "badge", wrap: true, lebar: 240, render: (j) => {

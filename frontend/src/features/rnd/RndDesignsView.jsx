@@ -21,6 +21,7 @@ import LineFilter from "../../components/LineFilter";
 import { ListToolbar, MetricRow, PageHeader, SearchInput } from "../../components/ListPageParts";
 import OkNotice from "../../components/OkNotice";
 import PageTabs from "../../components/PageTabs";
+import EmptyState from "../../components/EmptyState";
 import { can } from "../../config/roles";
 import { useAppNav } from "../../context/AppNavContext";
 import useIsMobile from "../../hooks/useIsMobile";
@@ -161,12 +162,12 @@ export default function RndDesignsView({ currentUser, selectedEntity, focus, onF
       </ListToolbar>
 
       {loading ? (
-        <p className="py-10 text-center text-fs-14 text-kn-text-2" data-testid="rnd-designs-loading">Memuat desain…</p>
+        <EmptyState kind="loading" what="desain" testId="rnd-designs-loading" />
       ) : filtered.length === 0 ? (
-        <div className="px-4 py-10 text-center text-fs-14 text-kn-text-2" data-testid="rnd-designs-empty">
-          {disaring ? <><p>Tidak ada desain yang cocok dengan saringan.</p><button type="button" className="link-button mt-1" data-testid="rnd-designs-clear" onClick={resetFilters}>Hapus saringan</button></>
-            : gallery ? <p data-testid="gallery-empty">Belum ada desain yang ACC. Desain tampil di sini sesudah disetujui.</p> : <p>Belum ada desain. Buat desain baru, kodenya terbentuk sendiri.</p>}
-        </div>
+        <EmptyState testId={gallery && !disaring ? "gallery-empty" : "rnd-designs-empty"} kind={disaring ? "filtered" : "empty"} what="desain" onReset={resetFilters}
+          title={disaring ? undefined : gallery ? "Belum ada desain yang ACC." : "Belum ada desain."}
+          text={disaring ? undefined : gallery ? "Desain tampil di sini sesudah disetujui." : "Kodenya terbentuk sendiri saat desain dibuat."}
+          actionLabel={canCreate && !gallery ? "Buat desain" : undefined} onAction={canCreate && !gallery ? () => setModal({ mode: "create" }) : undefined} />
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4" data-testid={gallery ? "gallery-grid" : "design-grid"}>
           {pageRows.map((d) => (gallery ? <ShowcaseCard key={d.id} g={d} onOpen={() => setOpenId(d.id)} /> : <DesignCard key={d.id} d={d} onOpen={() => setOpenId(d.id)} />))}

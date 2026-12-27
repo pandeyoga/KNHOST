@@ -8,7 +8,9 @@ tempat dan layar tidak boleh menggambarnya sendiri. INV-UI-11/15 menghitung sisa
 garis dasar, jadi satu pelanggaran = merah:
 
   tabel     `<table>` hanya di komponen tabel bersama; layar memakai ResponsiveTable
-  kepala    warna `thead`/`th` hanya di styles/components.css, lewat token `--kn-head`; `<thead>`/`<th>` tidak berwarna sendiri
+  kepala    warna `thead`/`th` hanya di styles/components.css, lewat token `--kn-head`; `<thead>`/`<th>` tidak berwarna sendiri. Aturannya
+            hanya untuk tabel data (`.data-table`): `<table>` telanjang tidak diwarnai, supaya kalender tidak ikut biru tua (T-21)
+  palet     src/index.css (warna `components/ui/`) hanya merujuk token `--kn-*`; tidak ada palet kedua
   token     nilai warna biru tua ditulis sekali, di styles/tokens.css
   cari      ikon Search di samping `<input>`, atau `<input>` yang petunjuknya "Cari …" = kotak cari buatan sendiri; pakai SearchInput
   grafik    recharts hanya di components/Grafik.jsx; layar memberi angka dan nama, bukan sumbu, tooltip, dan warna
@@ -60,6 +62,7 @@ RE_RECHARTS = re.compile(r"from\s+[\"']recharts")
 RE_RINCIAN = re.compile(r"<DetailModal\b")
 RE_BLOK = re.compile(r"([^{}]+)\{([^{}]*)\}")
 RE_PILIH_KEPALA = re.compile(r"(?<![\w-])(?:thead|th)(?![\w-])")
+RE_KELAS_KEPALA = re.compile(r"\.(?:data-table|kn-tabel-polos|kn-kepala-baris|rt|col-sticky-end)(?![\w-])")
 RE_WARNA = re.compile(r"(?:^|;)\s*(?:background(?:-color)?|color)\s*:\s*([^;]+)")
 
 
@@ -116,6 +119,26 @@ def periksa_css(nama: str, text: str, token: str) -> list:
     return s
 
 
+def periksa_kepala_global(text: str) -> list:
+    """Aturan di components.css yang mewarnai kepala SEMUA `<table>`, bukan hanya tabel data."""
+    css = re.sub(r"/\*.*?\*/", " ", text, flags=re.S)
+    s = []
+    for sel, isi in RE_BLOK.findall(css):
+        if not (RE_PILIH_KEPALA.search(sel) and RE_WARNA.search(isi)):
+            continue
+        for satu in re.split(r",(?![^()]*\))", sel):
+            if RE_PILIH_KEPALA.search(satu) and not RE_KELAS_KEPALA.search(satu):
+                s.append(f"[kepala] `{' '.join(satu.split())[:80]}` mengenai semua <table>; batasi ke `.data-table`")
+    return s
+
+
+def periksa_palet(text: str) -> list:
+    """Isi `:root` di src/index.css: warna apa pun selain var(--kn-*) = palet kedua."""
+    css = re.sub(r"/\*.*?\*/", " ", text, flags=re.S)
+    return [f"[palet] `{n}: {v.strip()}` bukan token; pakai var(--kn-…)" for n, v in re.findall(r"(--[\w-]+)\s*:\s*([^;]+);", css)
+            if n != "--radius" and not re.fullmatch(r"var\(--kn-[\w-]+\)", v.strip())]
+
+
 def main() -> int:
     g = Guard("INV-UI-18", "satu bentuk untuk semua layar, jendela, dan HP")
     n = 0
@@ -137,9 +160,12 @@ def main() -> int:
         if "kn-modal-head" not in baca(rel):
             g.add(f"{rel} — [jendela] tidak memakai kepala bersama `kn-modal-head`")
     utama = re.sub(r"/\*.*?\*/", " ", baca("styles/components.css"), flags=re.S)
-    kepala = [isi for sel, isi in RE_BLOK.findall(utama) if ".data-table thead th" in sel or re.search(r"#root.*table thead", sel)]
-    if sum("var(--kn-head)" in isi for isi in kepala) < 2:
-        g.add("styles/components.css — [kepala] aturan kepala tabel (kelas `.data-table` dan tabel lain) tidak memakai var(--kn-head)")
+    if not any("var(--kn-head)" in isi for sel, isi in RE_BLOK.findall(utama) if ".data-table thead th" in sel):
+        g.add("styles/components.css — [kepala] aturan kepala `.data-table` tidak memakai var(--kn-head)")
+    for x in periksa_kepala_global(baca("styles/components.css")):
+        g.add(f"styles/components.css — {x}")
+    for x in periksa_palet(baca("index.css")):
+        g.add(f"index.css — {x}")
     hp = re.sub(r"/\*.*?\*/", " ", baca("styles/mobile.css"), flags=re.S)
     if not any("var(--kn-head)" in isi for sel, isi in RE_BLOK.findall(hp) if ".m-appbar" in sel and ".topbar" in sel):
         g.add("styles/mobile.css — [hp] kepala layar HP tidak memakai var(--kn-head)")
@@ -178,6 +204,10 @@ def self_test() -> int:
     cek("CSS lain mengatur lebar th = hijau", not css(".x thead th { white-space: normal; }"))
     cek("warna biru tua ditulis ulang = merah", bool(css(".x { background: #23385c; }")))
     cek("kelas bernama mirip (.kn-thumb) = hijau", not css(".kn-thumb { background: #fff; }"))
+    cek("semua <table> diwarnai = merah", bool(periksa_kepala_global(':where(:is(#root, [role="dialog"]) table thead) th { color: var(--kn-head-text); }')))
+    cek("hanya tabel data diwarnai = hijau", not periksa_kepala_global(".data-table thead th { color: var(--kn-head-text); }"))
+    cek("palet kedua = merah", bool(periksa_palet(":root { --accent: 144 67% 46%; }")))
+    cek("nama yang merujuk token = hijau", not periksa_palet(":root { --accent: var(--kn-action-soft); --radius: 12px; }"))
     print("SELF-TEST", "GAGAL" if gagal else "lolos")
     return 1 if gagal else 0
 

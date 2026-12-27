@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import Button from "../../components/Button";
 import { Kotak } from "../../components/Kotak";
+import EmptyState from "../../components/EmptyState";
 import { formatCurrency, isMasked, NOMINAL_MASK } from "../../utils/formatters";
 
 const IKON = { piutang_lewat_tempo: AlertTriangle, hutang_jatuh_tempo: CalendarClock, faktur_pajak: FileText, uang_masuk: Wallet,
@@ -73,7 +74,7 @@ export default function KeuanganHariIni({ groups = [], setoran = null, kosong = 
     <div className="grid gap-3" data-testid="fin-hp">
       <h1 className="sr-only">Keuangan hari ini</h1>
       <Kotak judul="Perlu Anda kerjakan" tepi kelasIsi="px-4">
-        {baris.length === 0 && <p className="py-6 text-center text-fs-14 text-kn-text-2" data-testid="fin-hp-kosong">{kosong}</p>}
+        {baris.length === 0 && <EmptyState compact testId="fin-hp-kosong" title={kosong} />}
         {baris.map((b) => (
           <BarisHp key={b.id} icon={IKON[b.id]} judul={b.judul} ket={b.ket} nilai={b.nilai} testId={`fin-hp-${b.id}`} onClick={() => onBuka(b.id)} />
         ))}

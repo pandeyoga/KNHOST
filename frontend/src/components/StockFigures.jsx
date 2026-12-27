@@ -25,7 +25,9 @@ import StokSales from "./StokSales";
 import { formatQty } from "../utils/formatters";
 
 const STATE_TEXT = { habis: "Habis", rendah: "Stok rendah", ada: "Tersedia" };
-const STATE_CLS = { habis: "text-kn-danger-text", rendah: "text-kn-warning-text", ada: "text-kn-success-text" };
+/* Angka 0 tidak merah (T-14): kosong di PT atau lokasi ini bukan kesalahan, dan barangnya sering ada di PT lain (angka grup di bawahnya).
+   Kata "Habis" baru merah bila seluruh grup memang kosong. */
+const STATE_CLS = { habis: "text-kn-text-2", rendah: "text-kn-warning-text", ada: "text-kn-success-text" };
 export const FIGURE_HINTS = {
   local: "Tersedia di cakupan kerja Anda: PT aktif × lokasi kerja (POS: lokasi jualan; gudang: lokasi tugas).",
   global: "Tersedia benar-benar total: semua PT dan semua gudang aktif.",
@@ -133,7 +135,7 @@ export default function StockFigures({
           title={FIGURE_HINTS.available}>
           {title} <Info size={big ? 14 : 12} className="text-kn-text-2" aria-hidden="true" />
           {showState && (
-            <span data-testid={`${testId}-state`} className={`ml-1 font-semibold ${STATE_CLS[state]}`}>· {STATE_TEXT[state]}</span>
+            <span data-testid={`${testId}-state`} className={`ml-1 font-semibold ${state === "habis" && global && stateOf(global.qty) === "habis" ? "text-kn-danger-text" : STATE_CLS[state]}`}>· {STATE_TEXT[state]}</span>
           )}
         </span>
         {ids.length > 0 && <ChevronRight size={big ? 18 : 14} className="text-kn-text-2" aria-hidden="true" />}

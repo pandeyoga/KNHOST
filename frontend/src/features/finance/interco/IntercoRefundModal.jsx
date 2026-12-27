@@ -151,7 +151,7 @@ export default function IntercoRefundModal({ entities = [], presetPayerEntityId 
           </label>
         </div>
 
-        <ResponsiveTable testId="interco-refund-candidates" what="transaksi" loading={loading} rows={candidates} rowTestId={(d) => `interco-refund-row-${d.id}`}
+        <ResponsiveTable testId="interco-refund-candidates" terpilih={(d) => Boolean(picked[d.id])} what="transaksi" loading={loading} rows={candidates} rowTestId={(d) => `interco-refund-row-${d.id}`}
           empty={<p className="py-6 text-center text-fs-14 text-kn-text-2" data-testid="interco-refund-empty">
             {payer && payee ? "Tidak ada transaksi bersisa pengembalian dana untuk pasangan PT ini." : "Pilih kedua PT dulu."}</p>} columns={[
           { key: "number", header: "Transaksi", render: (d) => (

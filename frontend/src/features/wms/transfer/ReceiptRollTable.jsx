@@ -12,7 +12,7 @@ export function ReceiptRollTable({ rows = [], picked, setPicked, editable }) {
   const bisa = (r) => editable && r.state === "in_transit";
   const adaPilihan = rows.some(bisa);
   return (
-    <ResponsiveTable testId="transfer-receipt-table" rows={rows} rowKey="roll_id" rowTestId={(r) => `receipt-row-${r.roll_no}`} what="roll" cardFields={6}
+    <ResponsiveTable testId="transfer-receipt-table" terpilih={(r) => !!picked[r.roll_id]?.on} rows={rows} rowKey="roll_id" rowTestId={(r) => `receipt-row-${r.roll_no}`} what="roll" cardFields={6}
       columns={[
         { key: "roll_no", header: "Roll", mobile: "title", render: (r) => (
           <label className="inline-flex items-center gap-2">

@@ -5,6 +5,7 @@ import DetailModal from "../../components/DetailModal";
 import FilterChips from "../../components/FilterChips";
 import PaginationBar from "../../components/PaginationBar";
 import ResponsiveTable from "../../components/ResponsiveTable";
+import EmptyState from "../../components/EmptyState";
 import { formatCurrency, formatDateTime } from "../../utils/formatters";
 import { kpiValueParts } from "../finance/financeShared";
 import { CARD_STATUS_LABEL, StatusPill, TanyaActionCard, statusKartu } from "./TanyaActionCard";
@@ -61,7 +62,7 @@ export function TanyaActions({ refreshKey, initialBox = "mine" }) {
         </div>
       )}
       {data && data.items.length === 0 && (
-        <div className="tanya-actions-state" data-testid="tanya-actions-empty">Belum ada kartu tindakan.</div>
+        <EmptyState testId="tanya-actions-empty" title="Belum ada kartu tindakan." />
       )}
       {data && data.items.length > 0 && (<>
         <p className="tanya-actions-count" data-testid="tanya-actions-count">{data.total} kartu</p>
