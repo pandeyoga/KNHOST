@@ -54,6 +54,7 @@
 - Pemenang penawaran yang harganya **per kg**: ubah dulu ke harga per yard. Aplikasi menyimpannya sebagai per yard walau layarnya menulis per kg.
 - Batalkan barang dan Realisasi pengadaan jangan ditekan bersamaan oleh dua orang; barang yang batal ikut terbeli.
 - Ongkos borongan per lot diisi dari **komputer**, bukan HP; di HP tersimpan per yard.
+- Toko yang **tidak dikenai PPN**: Pesanan Khusus tetap menagih PPN dan tidak bisa dibetulkan. Cek PPN-nya sebelum harga dikunci.
 - Untuk toko yang wajib bayar di muka atau kreditnya tertahan: pastikan pesanannya benar-benar terbentuk sebelum bahannya dibeli.
 
 ## Pengiriman
@@ -106,6 +107,8 @@
 - Hitung gaji Desember **sebelum** menandai karyawan keluar di bulan Januari. Yang keluar bulan lalu: periksa tanggalnya, karena sistem memakai tanggal hari ini.
 - Kenaikan gaji atau pindah PT "mulai bulan depan": simpan **sesudah** gaji bulan ini diposting. Untuk karyawan tanpa riwayat gaji, perubahannya langsung berlaku hari ini.
 - Setor BPJS lewat menunya, jangan lewat kas keluar biasa.
+- Karyawan baru yang tanggal masuknya **mundur**: rapelnya tidak dihitung. Tambahkan sendiri di Masukan Bulanan.
+- Rekening gaji yang baru diganti dicocokkan langsung dengan karyawannya sebelum gaji dibayar.
 - Periksa lembur dua kali sebelum menyetujui; tidak bisa dibatalkan.
 - Satu orang satu cara absen, HP atau sidik jari. Dipakai dua-duanya di pagi yang sama, sistem membacanya sebagai masuk dan pulang.
 
