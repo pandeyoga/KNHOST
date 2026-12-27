@@ -50,3 +50,7 @@ Kata pemilik: "flat". Foto: `t14_tab_dan_rincian_varian.png`. Yang terlihat: tab
 
 ## T-15. Produk & Varian, tab Informasi produk
 Kata pemilik: "flat tidak rapih". Foto: `t15_informasi_produk.png`. Yang terlihat: empat kartu dua kolom dengan tinggi berbeda, meninggalkan dua lubang abu besar di kiri (sepola dengan T-01); judul bagian huruf besar biru tanpa kepala kartu, beda dari kotak di layar lain; warna ditulis untuk ketiga kalinya dan tiap keping menulis namanya dua kali ("42C 42C", grade "A XA"); satu kalimat "Tidak ada" memakai kartu sendiri dengan huruf lebih besar dari isi lain; istilah campur ("Finished (Jadi — dyed/printed)", "woven", "umum", "Kain dasar (master data)"); catatan kerja tampil lagi; tombol "Kebijakan produk baru" melayang di bawah.
+
+## T-16. Pustaka Warna, Riwayat labdip di atas rincian warna
+Kata pemilik: "ui ux yang buruk tidak rapih". Foto: `t16_popup_bertumpuk.png`. Yang terlihat: jendela kedua muncul di atas jendela pertama, lebih lebar dari yang di bawahnya, menutupi isi yang baru dibuka, dan isinya hanya satu kalimat "Belum pernah ada labdip"; keduanya menggelap dua kali. Seharusnya riwayatnya tampil di jendela yang sama (sebagai bagian), dan bila kosong cukup satu baris.
+Ditemukan bersamanya: banyak warna di pustaka memakai warna pengganti abu yang sama (#B8B2A7), sehingga Basil, Cappuccino, dan Asphal tampil abu seolah itu warna aslinya. Yang belum diisi harus terlihat "belum diisi".
