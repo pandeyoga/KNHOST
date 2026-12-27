@@ -734,6 +734,7 @@
 "GET /sales-orders/*/payment-instruction": {"salah_satu": [], "semua": [["order", "view"]]},
 "GET /sales-orders/*/payment-reports": {"salah_satu": [], "semua": [["order", "view"]]},
 "GET /sales-orders/*/pod-progress": {"salah_satu": [["order", "view"], ["logistics", "view"]], "semua": []},
+"GET /sales-orders/*/qc-request": {"salah_satu": [], "semua": [["order", "view"]]},
 "GET /sales-orders/*/rencana-kirim": {"salah_satu": [], "semua": [["order", "view"]]},
 "GET /sales-orders/*/restock-state": {"salah_satu": [], "semua": [["order", "view"]]},
 "GET /sales-orders/*/tax-invoice": {"salah_satu": [], "semua": [["tax_invoice", "create"]]},

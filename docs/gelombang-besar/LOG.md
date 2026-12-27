@@ -350,6 +350,10 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - **27 Des, semua pemeriksaan selesai.** 1.173 aktivitas dicek: gudang 528, logistik 187, Tanya KN 164, WorkHub 83, handheld 63, printer 60, reader 88. Laporan:
   `DAFTAR_FITUR_GUDANG.md`, `DAFTAR_FITUR_LOGISTIK.md`, `TANYA_KN_KEMAMPUAN.md`, `WORKHUB_KEKURANGAN.md`, `ALAT_HANDHELD_PRINTER_GERBANG.md`. Nomor temuan
   (GD, LG, AI, WH, HH, PR, RD) tetap. **Belum ada yang boleh dikerjakan sebelum pemilik memutus per nomor.**
+- **27 Des, permintaan baru pemilik.** (1) Foto surat jalan "bisa sampai lebih dari 5 halaman jangan batasi". (2) "pengiriman bisa lebih dari 1 kali, bayangkan
+  pesanan 1000 roll ini bisa di hari itu dengan banyak armada dan bisa partial hari berbeda". (3) Ragu soal susunan halaman gudang dan pengiriman: "tempat inputnya
+  apakah terpecah pecah atau saling berjauhan". (4) "saya ingin deploy dulu yang terkini", lalu laporan lengkap semua yang ditampung, bergambar. Butir 1 sampai 3 diuji
+  dan ditampung; belum ada yang diperbaiki.
 
 ## Temuan di luar unit
 
