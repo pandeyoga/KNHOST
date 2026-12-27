@@ -67,8 +67,12 @@ def pembaca(srv: D.Server, kunci: Dict[str, dict]) -> Dict[str, Set[Tuple[str, s
     for (m, f), node in srv.fn.items():
         if BUKAN.search(m) or KATALOG.match(m):
             continue
-        kata, k0 = set(), (m, f)
+        kata, dipakai, k0 = set(), set(), (m, f)   # dipakai = `cfg.get("x")` atau `cfg["x"]`, bukan sekadar disebut (daftar isian saat menyimpan setelan)
         for x in ast.walk(node):
+            if isinstance(x, ast.Call) and getattr(x.func, "attr", "") == "get" and x.args and isinstance(x.args[0], ast.Constant):
+                dipakai.add(x.args[0].value)
+            elif isinstance(x, ast.Subscript) and isinstance(x.ctx, ast.Load) and isinstance(x.slice, ast.Constant):
+                dipakai.add(x.slice.value)
             if isinstance(x, ast.Constant) and isinstance(x.value, str):
                 kata.add(x.value)
                 if x.value in kunci:
@@ -85,10 +89,10 @@ def pembaca(srv: D.Server, kunci: Dict[str, dict]) -> Dict[str, Set[Tuple[str, s
                     i = srv.imp[m].get(getattr(x.value, "id", "")); mm, nn = (i[1], x.attr) if i and i[0] == "mod" else ("", "")
                 for k in tetap.get(mm, {}).get(nn, ()):
                     baca[k].add(k0)
-        for w in kata & set(per_daun):   # kamus setelan lama: s["allocation"]["lot_mode"], cfg.get("alias_mode")
+        for w in dipakai & set(per_daun):   # kamus setelan lama: s["allocation"]["lot_mode"], cfg.get("alias_mode")
             for k in per_daun[w]:
                 p = k.split("."); milik = {c.split(":")[0].removesuffix(".py").replace("/", ".") for c in kunci[k]["konsumen"]}
-                if len(p) > 1 and (p[-2] in kata or m in milik):
+                if len(p) > 1 and (p[-2] in kata or m in milik or len(per_daun[w]) == 1):
                     baca[k].add(k0)
     return baca
 
@@ -151,7 +155,7 @@ def nilai(srv: D.Server, layar: D.Layar) -> Tuple[Dict[str, str], Dict[str, dict
 
 
 def sebagian_pintu(srv: D.Server, K, B, kerja: dict, rute: dict) -> List[Tuple[str, str, List[str], List[str]]]:
-    lama, srv.PRASARANA = srv.PRASARANA, re.compile(r"^(auth|db|request_context|core_utils|pagination|services\.(doc_events|audit))$"); srv._tutup = {}
+    lama, srv.PRASARANA = srv.PRASARANA, re.compile(r"^(dependencies|auth|db|request_context|core_utils|pagination|idempotency|entity_scope|services\.(doc_events|audit))$"); srv._tutup = {}
     R = {r.kunci: (r.modul, r.fungsi) for r in srv.rute()}; pintu = defaultdict(set); h = []
     for k, r in rute.items():
         if r["kelas"] == "pintu" and k in R:
@@ -189,14 +193,15 @@ def uji_diri() -> int:
     g = Guard("INV-PINTU-05 SELF-TEST", "pengaturan yang tidak dibaca (dua arah)")
     srv = D.Server({
         "config_catalog_x.py": 'A = "p.nama"\nE("a.dibaca", label="A", consumers=("services/s.py:f",))\nE("a.mati", label="B")\nE("a.yatim", label="C")\nE("a.tak_dipakai", label="D", status="not_used")\n'
-                               'E("kontrol.kas.min", label="E")\nE("ui.lipat", label="F")\nE("alokasi.mode", label="G")\nE("meja.kuning", label="H")\nE("p.nama", label="I")\n',
+                               'E("kontrol.kas.min", label="E")\nE("ui.lipat", label="F")\nE("alokasi.mode", label="G")\nE("meja.kuning", label="H")\nE("p.nama", label="I")\nE("lot.jejak", label="J", consumers=("services/s.py",))\n',
         "services/s.py": 'K1, K2 = "meja.kuning", "lain"\nclass Hitung:\n    async def jalan(self):\n        return await value_of("p.nama")\nasync def f():\n    await value_of("a.dibaca"); await value_of(f"kontrol.{aksi}.min"); s["alokasi"]["mode"]; await value_of(K1); return Hitung()\n'
+                         "async def simpan_setelan(payload):\n    for k in ('jejak', 'lain'):\n        baru[k] = payload.get(k)\n"
                          'async def tidak_pernah_dipanggil():\n    return await value_of("a.mati")\n',
-        "routers/r.py": 'from fastapi import APIRouter\nfrom services import s\nrouter = APIRouter(prefix="/api")\n@router.post("/x")\nasync def x():\n    await s.f()\n@router.post("/y")\nasync def y(): ...\n'})
+        "routers/r.py": 'from fastapi import APIRouter\nfrom services import s\nrouter = APIRouter(prefix="/api")\n@router.post("/x")\nasync def x():\n    await s.f(); await s.simpan_setelan({})\n@router.post("/y")\nasync def y(): ...\n'})
     lay = D.Layar({"App.js": "const a = settings?.ui?.lipat !== false;"})
     kini, K, B, _ = nilai(srv, lay)
     s = sebagian_pintu(srv, K, B, {}, {"POST /api/x": {"kelas": "pintu", "pekerjaan": ["q.buat"]}, "POST /api/y": {"kelas": "pintu", "pekerjaan": ["q.buat"]}})
-    for n, dapat, harap in [("yang tidak dibaca dan yang pembacanya mati", sorted(kini), ["a.mati", "a.yatim"]),
+    for n, dapat, harap in [("yang tidak dibaca dan yang pembacanya mati", sorted(kini), ["a.mati", "a.yatim", "lot.jejak"]),
                             ("bunyi pesannya membedakan keduanya", "tidak pernah dipanggil" in kini.get("a.mati", "") and "mana pun" in kini.get("a.yatim", ""), True),
                             ("pengaturan yang hanya dibaca satu pintu jadi calon", any(x[1] == "a.dibaca" and x[3] == ["POST /api/y"] for x in s), True)]:
         g.bump()

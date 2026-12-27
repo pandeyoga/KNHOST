@@ -46,6 +46,11 @@ TULIS = {"insert_one", "insert_many", "update_one", "update_many", "find_one_and
          "delete_one", "delete_many", "find_one_and_delete", "bulk_write"}
 
 
+def kelompok(nama: str, k: str) -> str:
+    """Butir yang boleh saling menggantikan. `penulis_kolom`: kolom + modul (fungsinya boleh berganti nama); lainnya: butir itu sendiri."""
+    return k.rsplit(".", 1)[0] if nama.startswith("penulis_kolom") else k
+
+
 # ── garis dasar per butir ───────────────────────────────────────────────────────────────────────────────────────────────
 class GarisDasar:
     """{"_catatan":…, "butir": {kunci: keterangan}}. Butir baru = merah. Butir yang sudah beres = pengingat, dicabut `--rapikan`."""
@@ -55,7 +60,14 @@ class GarisDasar:
         self.butir: Dict[str, str] = json.loads(self.berkas.read_text(encoding="utf-8"))["butir"] if self.berkas.exists() else {}
 
     def banding(self, kini: Dict[str, str]) -> Tuple[List[str], List[str]]:
-        return sorted(set(kini) - set(self.butir)), sorted(set(self.butir) - set(kini))
+        """→ (baru, sudah beres). Fungsi yang hanya berganti nama di modul yang sama bukan pelanggaran baru."""
+        baru, beres = sorted(set(kini) - set(self.butir)), sorted(set(self.butir) - set(kini))
+        self.ganti_nama = {}
+        for k in list(baru):
+            lama = next((b for b in beres if b not in self.ganti_nama.values() and kelompok(self.nama, b) == kelompok(self.nama, k)), None)
+            if lama:
+                self.ganti_nama[k] = lama; baru.remove(k)
+        return baru, [b for b in beres if b not in self.ganti_nama.values()]
 
     def tulis(self, butir: Dict[str, str], catatan: str) -> None:
         DASAR_DIR.mkdir(exist_ok=True)
@@ -76,7 +88,7 @@ def jalankan(g: Guard, nama: str, kini: Dict[str, str], catatan: str, argumen: L
             print(f"{R}garis dasar {nama} sudah ada; --awal hanya untuk pemasangan pertama.{X}"); return 1
         d.tulis(kini, catatan); print(f"{G}garis dasar {nama}: {len(kini)} butir → {d.berkas}{X}"); return 0
     if "--rapikan" in argumen:
-        sisa = {k: v for k, v in d.butir.items() if k in kini}
+        d.banding(kini); sisa = {k: v for k, v in kini.items() if k in d.butir or k in d.ganti_nama}
         d.tulis(sisa, catatan); print(f"{G}garis dasar {nama}: {len(d.butir)} → {len(sisa)}{X}"); return 0
     g.bump(berkas_diperiksa)
     baru, beres = d.banding(kini)

@@ -47,6 +47,21 @@ def mirip(i: str, nama: str, kerja: dict, n: int = 4) -> List[str]:
     return [x for _, x in sorted(h, reverse=True)[:n]]
 
 
+BAGIAN = ["1. Pekerjaannya", "2. Sudah ada?", "3. Pintu resminya", "4. Siapa lagi yang memanggil", "5. Yang ikut berubah", "6. Cara membatalkannya", "7. Cara lama yang ditutup",
+          "8. Angka yang terpengaruh", "9. Jalur tidak lancar", "10. Yang belum pasti"]
+
+
+def kartu_kurang(isi: str) -> List[str]:
+    """Bagian kartu pekerjaan yang hilang, kosong, atau masih `(isi…)`."""
+    bagian = {b.split("\n", 1)[0].strip(): b.partition("\n")[2].strip() for b in re.split(r"(?m)^## ", isi)[1:]}
+    return [b for b in BAGIAN if not any(j.startswith(b) and t and "(isi" not in t for j, t in bagian.items())]
+
+
+def kartu_sah(p: str) -> bool:
+    q = D.AKAR / p
+    return q.exists() and not kartu_kurang(q.read_text(encoding="utf-8"))
+
+
 def pintu_kini(kerja: dict, rute: dict) -> Dict[str, Set[str]]:
     h = defaultdict(set)
     for k, r in rute.items():
@@ -73,7 +88,7 @@ def pemanggil(layar: D.Layar, rute_kode: List[D.Rute]) -> Dict[str, Set[str]]:
 
 
 def nilai(kode: Set[str], tempat: Dict[str, str], kerja: dict, rute: dict, panggil: Dict[str, Set[str]], dasar_pintu: Dict[str, str], dasar_kerja: Dict[str, str],
-          dasar_panggil: Dict[str, str], ada_berkas=lambda p: (D.AKAR / p).exists()) -> List[Tuple[str, str]]:
+          dasar_panggil: Dict[str, str], ada_berkas=kartu_sah) -> List[Tuple[str, str]]:
     m: List[Tuple[str, str]] = []
     for k in sorted(kode - set(rute)):
         m.append(("R1", f"{k} ({tempat.get(k, '')}) belum terdaftar. Pekerjaan apa ini? Cari dulu: `--cari <kata>`. Bila pekerjaannya sudah ada, panggil pintu resminya, jangan buat alamat baru."))
@@ -88,7 +103,7 @@ def nilai(kode: Set[str], tempat: Dict[str, str], kerja: dict, rute: dict, pangg
     for i, p in sorted(kerja.items()):
         if i not in dasar_kerja and not (p.get("disetujui_pemilik") and p.get("kartu") and ada_berkas(p["kartu"])):
             s = mirip(i, p["nama"], kerja)
-            m.append(("R4", f"pekerjaan baru '{i}' ({p['nama']}) belum punya kartu dan persetujuan pemilik." + (" Mirip dengan: " + " · ".join(s) if s else "")))
+            m.append(("R4", f"pekerjaan baru '{i}' ({p['nama']}) belum punya kartu yang lengkap (`kartu`: berkas docs/kartu/….md) dan persetujuan pemilik." + (" Mirip dengan: " + " · ".join(s) if s else "")))
     for i, ks in sorted(pintu_kini(kerja, rute).items()):
         if i not in dasar_kerja:
             continue
@@ -170,6 +185,8 @@ def uji_diri() -> int:
         ("pekerjaan baru dengan kartu dan persetujuan", j(kerja={**kerja, "retur.ajukan": p("x", disetujui_pemilik="2026-12-30", kartu="k.md")}), []),
         ("layar kedua memanggil alamat yang sama", j(panggil={**pg, "POST /api/retur": {"A.jsx", "C.jsx"}}), ["R5"]),
         ("panggilan pindah berkas bukan pintu baru", j(panggil={**pg, "POST /api/retur": {"C.jsx"}}), []),
+        ("kartu kosong ditolak", len(kartu_kurang("## 1. Pekerjaannya\nid: (isi)\n## 3. Pintu resminya\nservices/x.py:f\n")), 9),
+        ("kartu lengkap diterima", kartu_kurang("".join(f"## {b}\nisi\n" for b in BAGIAN)), []),
         ("nama mirip disebut", "retur.buat" in " ".join(mirip("retur.ajukan", "Mengajukan retur baru", kerja)), True),
     ]
     for n, dapat, harap in kasus:

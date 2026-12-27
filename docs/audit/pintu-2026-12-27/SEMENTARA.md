@@ -41,6 +41,9 @@
 15b. Pesanan yang dibagi ke beberapa truk: terbitkan surat jalan lewat komputer, satu truk satu kali, dan hitung rollnya. Satu tekan di HP menerbitkan surat jalan semua truk, termasuk truk besok.
 15c. Jangan mengubah isi truk sesudah surat jalannya terbit.
 15d. Bila toko hanya menerima sebagian, minta sopir menelepon Admin Gudang sebelum menekan Serahkan; aplikasi hanya mengenal "semua" atau "gagal".
+15e. Bila jumlah nyata **lebih sedikit** dari daftar (roll tidak ikut dimuat, tidak ikut pulang, atau tidak kembali dari perbaikan), jangan menekan Selesai atau Diterima. Aplikasi menganggap semuanya lengkap. Hubungi Admin Gudang dulu.
+15f. Roll yang **gagal QC sesudah surat jalannya terbit** tidak tertahan oleh aplikasi. Turunkan dari truk dan beri tahu Admin Gudang; jangan mengandalkan tanda merahnya.
+15g. **Antar-PT dan pindah gudang** tidak mengirim kabar ke gudang. Kabari gudang asal dan tujuan lewat WhatsApp atau telepon.
 16. Jangan menekan **Tandai Diterima** sebelum barang benar-benar diterima, dan jangan membatalkan surat jalan sesudahnya.
 17. Bila alamat, tanggal, atau cara kirim berubah sesudah barang disusun ke truk, ubah lewat **Kiriman**, bukan Ubah pesanan, lalu cek isi truknya.
 
@@ -53,6 +56,7 @@
 18e. Pemasok yang punya **uang muka**: di Kontrabon, centang uang mukanya sendiri; tidak ada peringatan bila lupa.
 18f. Tagihan bulanan (listrik, sewa): cek apakah draf otomatisnya sudah ada sebelum mencatat fakturnya.
 18g. Antar-PT: jangan melunasi sebelum barang dikirim, periksa jumlahnya sebelum membayar (tidak bisa dibatalkan), dan batalkan faktur dari transaksinya, bukan dari layar Faktur Pajak.
+     Untuk antar-PT pilih **roll-nya satu per satu**, bukan menurut jumlah; roll yang sudah disisihkan untuk pelanggan bisa ikut terbawa.
 18h. Di Rekonsiliasi, bila baris mutasi sudah **mengusulkan** kwitansi atau transaksi yang ada, pakai usulan itu. Jangan menekan "Catat sebagai kwitansi" atau "Titipkan"; uangnya tercatat dua kali.
 18i. **Pindah Dana** dicatat satu orang, dari satu sisi saja. Jangan mencatat sisi masuknya lagi dari mutasi bank.
 18j. Tunai yang diterima sales di HP: kirim saat ada sinyal, dan Finance tidak mencatatnya sendiri. **Setoran lewat ATM** dicatat sebagai setoran saja, bukan kwitansi baru.

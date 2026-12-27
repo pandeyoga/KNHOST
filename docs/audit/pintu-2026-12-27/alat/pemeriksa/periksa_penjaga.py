@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from collections import Counter
 from typing import Dict, List, Optional, Tuple
 
 import _dasar as D
@@ -32,8 +33,11 @@ def nilai(lama: Dict[str, Optional[dict]], kini: Dict[str, dict]) -> Tuple[List[
         if a is None:
             continue   # pemasangan pertama
         if "butir" in d:
-            for k in sorted(set(d["butir"]) - set(a["butir"])):
-                merah.append(f"garis dasar {nama} bertambah: {k}")
+            punya = Counter(D.kelompok(nama, k) for k in a["butir"])
+            for k in sorted(d["butir"], key=lambda k: (k not in a["butir"], k)):
+                punya[D.kelompok(nama, k)] -= 1
+                if punya[D.kelompok(nama, k)] < 0:
+                    merah.append(f"garis dasar {nama} bertambah: {k}")
         elif nama == "pekerjaan.json":
             for i, p in d["isi"].items():
                 q = a["isi"].get(i)
@@ -71,8 +75,8 @@ def jalan(arg: List[str]) -> int:
 def uji_diri() -> int:
     g = Guard("INV-PINTU-08 SELF-TEST", "penjaga penjaga (dua arah)")
     p = lambda **k: {"nama": "Retur", "pintu_resmi": "Form retur", **k}  # noqa: E731
-    lama = {"a.json": {"butir": {"x": "", "y": ""}}, "pekerjaan.json": {"isi": {"r": p()}}, "baru.json": None}
-    for n, kini, harap in [("sama", lama | {"baru.json": {"butir": {"z": ""}}}, (0, 0)), ("garis dasar menyusut", {"a.json": {"butir": {"x": ""}}}, (0, 0)), ("garis dasar bertambah", {"a.json": {"butir": {"x": "", "z": ""}}}, (1, 0)),
+    lama = {"penulis_kolom.json": {"butir": {"roll.grade|services.x.f": ""}}, "a.json": {"butir": {"x": "", "y": ""}}, "pekerjaan.json": {"isi": {"r": p()}}, "baru.json": None}
+    for n, kini, harap in [("sama, dan pemasangan pertama tidak dituduh", lama | {"baru.json": {"butir": {"z": ""}}}, (0, 0)), ("garis dasar menyusut", {"a.json": {"butir": {"x": ""}}}, (0, 0)), ("fungsi berganti nama", {"penulis_kolom.json": {"butir": {"roll.grade|services.x.baru": ""}}}, (0, 0)), ("penulis kedua di modul yang sama", {"penulis_kolom.json": {"butir": {"roll.grade|services.x.f": "", "roll.grade|services.x.g": ""}}}, (1, 0)), ("garis dasar bertambah", {"a.json": {"butir": {"x": "", "z": ""}}}, (1, 0)),
                            ("izin pintu tambahan terlihat", {"pekerjaan.json": {"isi": {"r": p(izin={"POST /x": "sebab"})}}}, (0, 1)), ("pekerjaan baru terlihat", {"pekerjaan.json": {"isi": {"r": p(), "s": p()}}}, (0, 1))]:
         g.bump(); m, k = nilai(lama, kini)
         if (len(m), len(k)) != harap:
