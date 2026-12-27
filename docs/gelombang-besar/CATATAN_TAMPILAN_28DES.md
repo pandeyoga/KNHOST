@@ -57,3 +57,10 @@ Ditemukan bersamanya: banyak warna di pustaka memakai warna pengganti abu yang s
 
 ## T-17. Harga per Pelanggan
 Dikirim tanpa keterangan. Foto: `t17_harga_pelanggan.png`. Yang terlihat: layar kosong seluruhnya dengan perintah "Pilih pelanggan dulu" yang melayang di latar; batang alat hanya berisi satu kotak; kotak carinya beda gaya dari kotak cari lain (tanpa kotak biru di ikonnya); tab yang sedang ditunjuk tetikus ("Kategori") tampil hampir sama dengan tab yang aktif, jadi seperti dua tab aktif (juga terlihat di foto Pusat Persetujuan dan Produk & Varian). Dari sisi pemakaian: layar tidak memberi tahu pelanggan mana yang sudah punya harga khusus.
+
+## T-18. Buat permintaan pembelian, memilih barang
+Kata pemilik: "beli sudah pasti grade a lalu kalau bisa ui uxnya pilih artikel, ini artikel dan varianya juga muncul". Foto: `t18_pilih_barang.png`.
+* **Keputusan pemilik:** pembelian selalu grade A. Grade tidak ditanyakan dan tidak ditulis di pemilih pembelian; barang BS dan grade lain tidak tampil di sana.
+* **Permintaan:** pilih artikel, lalu variannya langsung muncul.
+* Yang terlihat: kotak berlabel "Artikel" membuka daftar **SKU**, jadi CERUTY muncul 29 kali; sesudah memilih satu, kotak "Warna" masih harus dipilih lagi, lalu "Tambah barang", diulang untuk tiap warna. Barisnya mengulang "Woven, Finished, yard". "BS Kiloan Campur" ada di urutan pertama. Jendelanya juga di atas jendela lain (sepola dengan T-16), dan daftarnya tanpa halaman (sepola dengan T-11).
+* Usul: satu pemilih bersama untuk semua pembelian (permintaan, PO, penawaran, kontrak): artikel di kiri, seluruh warnanya di kanan dengan stok, sedang dipesan, dan kotak jumlah per warna; satu kali Tambah untuk banyak warna.
