@@ -1,0 +1,3540 @@
+{
+ "cara": "Penyebut L8 dibuat dua arah. (1) Dari usaha: 26 kejadian berpindah tangan atau tempat yang disebut tugas dipecah menjadi `kejadian`, tiap pintunya (komputer, HP, alat pindai C72, gerbang, akibat otomatis) menjadi satu baris `pintu`. (2) Dari kode: `aksi` = semua aksi simpan di daftar induk yang pekerjaannya memindahkan kain atau menyimpan buktinya (saringan nama pekerjaan di hasil gelombang A), `mutasi` = semua jenis mutasi stok yang ditulis kode (pencarian movement_type di services dan routers), `cetakan` = jenis cetak pengiring barang di DOC_REGISTRY, `gerbang` = jenis dokumen yang dikenal gate_evaluator, `c72` = jenis tugas KINDS. Skrip menolak selesai bila ada aksi, mutasi, atau kunci temuan yang tidak terhubung ke baris. Jalankan: python docs/audit/pintu-2026-12-27/hasil/L/L8.alat/l8_tulis.py (--tulis untuk menyimpan); nomor baris bukti dicari ulang dari kode tiap kali dijalankan.",
+ "jumlah": {
+  "kejadian": 34,
+  "pintu": 90,
+  "aksi": 174,
+  "aksi_luar": 26,
+  "mutasi": 45,
+  "cetakan": 15,
+  "gerbang": 9,
+  "c72": 10
+ },
+ "kejadian": [
+  {
+   "id": "K01",
+   "nama": "Barang datang dari pemasok",
+   "arah": "masuk",
+   "jenis_kiriman": "pembelian"
+  },
+  {
+   "id": "K02",
+   "nama": "Barang pemasok ditolak di pintu, truknya pulang",
+   "arah": "keluar",
+   "jenis_kiriman": "pembelian"
+  },
+  {
+   "id": "K03",
+   "nama": "Hasil makloon datang dari mitra",
+   "arah": "masuk",
+   "jenis_kiriman": "makloon"
+  },
+  {
+   "id": "K04",
+   "nama": "Kirim bahan ke mitra makloon",
+   "arah": "keluar",
+   "jenis_kiriman": "makloon"
+  },
+  {
+   "id": "K05",
+   "nama": "Bahan kembali dari mitra, atau hilang di mitra",
+   "arah": "masuk",
+   "jenis_kiriman": "makloon"
+  },
+  {
+   "id": "K06",
+   "nama": "Kirim kain ke tempat perbaikan",
+   "arah": "keluar",
+   "jenis_kiriman": "perbaikan"
+  },
+  {
+   "id": "K07",
+   "nama": "Kain kembali dari perbaikan",
+   "arah": "masuk",
+   "jenis_kiriman": "perbaikan"
+  },
+  {
+   "id": "K08",
+   "nama": "Pindah gudang: barang berangkat",
+   "arah": "keluar",
+   "jenis_kiriman": "antar gudang sendiri"
+  },
+  {
+   "id": "K09",
+   "nama": "Pindah gudang: barang tiba atau kembali",
+   "arah": "masuk",
+   "jenis_kiriman": "antar gudang sendiri"
+  },
+  {
+   "id": "K10",
+   "nama": "Perintah simpan antar gedung: berangkat",
+   "arah": "keluar",
+   "jenis_kiriman": "antar gedung satu lokasi"
+  },
+  {
+   "id": "K11",
+   "nama": "Perintah simpan antar gedung: tiba",
+   "arah": "masuk",
+   "jenis_kiriman": "antar gedung satu lokasi"
+  },
+  {
+   "id": "K12",
+   "nama": "Menaruh atau memindah roll di rak",
+   "arah": "di dalam gudang",
+   "jenis_kiriman": "semua"
+  },
+  {
+   "id": "K13",
+   "nama": "Mengambil roll dari rak untuk pesanan",
+   "arah": "di dalam gudang",
+   "jenis_kiriman": "pelanggan"
+  },
+  {
+   "id": "K14",
+   "nama": "Memotong roll dan menyerahkan potongannya",
+   "arah": "di dalam gudang",
+   "jenis_kiriman": "pelanggan, sample, mutu"
+  },
+  {
+   "id": "K15",
+   "nama": "Memuat ke mobil (cek muat)",
+   "arah": "keluar",
+   "jenis_kiriman": "pelanggan"
+  },
+  {
+   "id": "K16",
+   "nama": "Surat jalan terbit (barang keluar dari buku)",
+   "arah": "keluar",
+   "jenis_kiriman": "pelanggan"
+  },
+  {
+   "id": "K17",
+   "nama": "Truk atau kiriman berangkat ke pelanggan",
+   "arah": "keluar",
+   "jenis_kiriman": "pelanggan"
+  },
+  {
+   "id": "K18",
+   "nama": "Barang diserahkan ke toko",
+   "arah": "keluar",
+   "jenis_kiriman": "pelanggan"
+  },
+  {
+   "id": "K19",
+   "nama": "Barang diserahkan ke ekspedisi",
+   "arah": "keluar",
+   "jenis_kiriman": "pelanggan, retur, retur pemasok"
+  },
+  {
+   "id": "K20",
+   "nama": "Pelanggan mengambil sendiri",
+   "arah": "keluar",
+   "jenis_kiriman": "pelanggan"
+  },
+  {
+   "id": "K21",
+   "nama": "Gagal kirim, barang dibawa pulang",
+   "arah": "masuk",
+   "jenis_kiriman": "pelanggan"
+  },
+  {
+   "id": "K22",
+   "nama": "Barang retur dibawa dari toko",
+   "arah": "masuk",
+   "jenis_kiriman": "retur pelanggan"
+  },
+  {
+   "id": "K23",
+   "nama": "Barang retur tiba di gudang (dijemput atau diantar toko)",
+   "arah": "masuk",
+   "jenis_kiriman": "retur pelanggan"
+  },
+  {
+   "id": "K24",
+   "nama": "Kiriman retur ke gudang retur: berangkat",
+   "arah": "keluar",
+   "jenis_kiriman": "retur pelanggan"
+  },
+  {
+   "id": "K25",
+   "nama": "Kiriman retur tiba di gudang retur",
+   "arah": "masuk",
+   "jenis_kiriman": "retur pelanggan"
+  },
+  {
+   "id": "K26",
+   "nama": "Barang retur dikembalikan ke toko",
+   "arah": "keluar",
+   "jenis_kiriman": "retur pelanggan"
+  },
+  {
+   "id": "K27",
+   "nama": "Retur ke pemasok berangkat",
+   "arah": "keluar",
+   "jenis_kiriman": "retur pembelian"
+  },
+  {
+   "id": "K28",
+   "nama": "Barang yang ditolak pemasok kembali",
+   "arah": "masuk",
+   "jenis_kiriman": "retur pembelian"
+  },
+  {
+   "id": "K29",
+   "nama": "Sample keluar dan kembali",
+   "arah": "keluar dan masuk",
+   "jenis_kiriman": "sample"
+  },
+  {
+   "id": "K30",
+   "nama": "Barang antar-PT dan retur antar-PT",
+   "arah": "ganti pemilik",
+   "jenis_kiriman": "antar-PT"
+  },
+  {
+   "id": "K31",
+   "nama": "Karung dan roll BS: masuk, dijual, dibuang",
+   "arah": "masuk dan keluar",
+   "jenis_kiriman": "BS"
+  },
+  {
+   "id": "K32",
+   "nama": "Barang Keluar Manual",
+   "arah": "keluar",
+   "jenis_kiriman": "tanpa pesanan"
+  },
+  {
+   "id": "K33",
+   "nama": "Lewat gerbang",
+   "arah": "masuk dan keluar",
+   "jenis_kiriman": "semua"
+  },
+  {
+   "id": "K34",
+   "nama": "Bahan ke produksi sendiri dan barang jadinya",
+   "arah": "di dalam gudang",
+   "jenis_kiriman": "produksi"
+  }
+ ],
+ "pintu": [
+  {
+   "id": "L8-K01-1",
+   "kejadian": "K01",
+   "media": "komputer",
+   "item": "Barang datang dari pemasok › komputer: Kedatangan Barang",
+   "aksi": [
+    "A0393",
+    "A0394",
+    "A0399",
+    "A0401",
+    "A0402",
+    "A0404",
+    "A0405",
+    "A0407",
+    "A0408",
+    "A0410",
+    "A0411",
+    "A0413",
+    "A0415",
+    "A0416",
+    "A0417",
+    "A0418"
+   ]
+  },
+  {
+   "id": "L8-K01-2",
+   "kejadian": "K01",
+   "media": "HP",
+   "item": "Barang datang dari pemasok › HP: Foto surat jalan dan hitung",
+   "aksi": [
+    "A0393",
+    "A0394",
+    "A0404",
+    "A0408",
+    "A0410",
+    "A0417"
+   ]
+  },
+  {
+   "id": "L8-K01-3",
+   "kejadian": "K01",
+   "media": "komputer",
+   "item": "Barang datang dari pemasok › komputer: Terima per PO (cara lama)",
+   "aksi": [
+    "A0514",
+    "A0517",
+    "A0522",
+    "A0524",
+    "A0526"
+   ]
+  },
+  {
+   "id": "L8-K01-4",
+   "kejadian": "K01",
+   "media": "HP",
+   "item": "Barang datang dari pemasok › HP: Terima",
+   "aksi": [
+    "A0514",
+    "A0517",
+    "A0522",
+    "A0524",
+    "A0526"
+   ]
+  },
+  {
+   "id": "L8-K01-5",
+   "kejadian": "K01",
+   "media": "komputer",
+   "item": "Barang datang dari pemasok › komputer: Barang Masuk Manual dan impornya",
+   "aksi": [
+    "A0722",
+    "A0723",
+    "A0725",
+    "A0726"
+   ]
+  },
+  {
+   "id": "L8-K01-6",
+   "kejadian": "K01",
+   "media": "komputer",
+   "item": "Barang datang dari pemasok › komputer: Tambah stok",
+   "aksi": [
+    "A0616",
+    "A1327"
+   ]
+  },
+  {
+   "id": "L8-K02-1",
+   "kejadian": "K02",
+   "media": "komputer",
+   "item": "Barang pemasok ditolak di pintu, truknya pulang › komputer: Tolak kedatangan",
+   "aksi": [
+    "A0414"
+   ]
+  },
+  {
+   "id": "L8-K02-2",
+   "kejadian": "K02",
+   "media": "komputer dan HP",
+   "item": "Barang pemasok ditolak di pintu, truknya pulang › komputer dan HP: Cara lama: lapor kendala",
+   "aksi": [
+    "A0407"
+   ]
+  },
+  {
+   "id": "L8-K03-1",
+   "kejadian": "K03",
+   "media": "komputer dan HP",
+   "item": "Hasil makloon datang dari mitra › komputer dan HP: Kedatangan Barang (makloon)",
+   "aksi": [
+    "A0399",
+    "A0412",
+    "A0393"
+   ]
+  },
+  {
+   "id": "L8-K03-2",
+   "kejadian": "K03",
+   "media": "komputer",
+   "item": "Hasil makloon datang dari mitra › komputer: Terima Hasil di order makloon",
+   "aksi": [
+    "A0699",
+    "A0712"
+   ]
+  },
+  {
+   "id": "L8-K03-3",
+   "kejadian": "K03",
+   "media": "komputer",
+   "item": "Hasil makloon datang dari mitra › komputer: Teruskan dari mitra ke mitra berikutnya",
+   "aksi": [
+    "A0702"
+   ]
+  },
+  {
+   "id": "L8-K04-1",
+   "kejadian": "K04",
+   "media": "komputer",
+   "item": "Kirim bahan ke mitra makloon › komputer: Kirim menurut daftar kirim (dari kantor)",
+   "aksi": [
+    "A0683",
+    "A0685",
+    "A0686",
+    "A0687"
+   ]
+  },
+  {
+   "id": "L8-K04-2",
+   "kejadian": "K04",
+   "media": "alat pindai",
+   "item": "Kirim bahan ke mitra makloon › alat pindai: C72 Keluar · Makloon (cek muat)",
+   "aksi": [
+    "A0445"
+   ]
+  },
+  {
+   "id": "L8-K04-3",
+   "kejadian": "K04",
+   "media": "komputer",
+   "item": "Kirim bahan ke mitra makloon › komputer: Issue bahan langsung",
+   "aksi": [
+    "A0698"
+   ]
+  },
+  {
+   "id": "L8-K05-1",
+   "kejadian": "K05",
+   "media": "komputer",
+   "item": "Bahan kembali dari mitra, atau hilang di mitra › komputer: Bahan kembali",
+   "aksi": [
+    "A0707"
+   ]
+  },
+  {
+   "id": "L8-K05-2",
+   "kejadian": "K05",
+   "media": "komputer",
+   "item": "Bahan kembali dari mitra, atau hilang di mitra › komputer: Catat bahan hilang di mitra",
+   "aksi": [
+    "A0703"
+   ]
+  },
+  {
+   "id": "L8-K06-1",
+   "kejadian": "K06",
+   "media": "komputer",
+   "item": "Kirim kain ke tempat perbaikan › komputer: Kirim barang",
+   "aksi": [
+    "A0955",
+    "A0679"
+   ]
+  },
+  {
+   "id": "L8-K06-2",
+   "kejadian": "K06",
+   "media": "HP",
+   "item": "Kirim kain ke tempat perbaikan › HP: Perbaikan: Kirim",
+   "aksi": [
+    "A0955"
+   ]
+  },
+  {
+   "id": "L8-K07-1",
+   "kejadian": "K07",
+   "media": "komputer",
+   "item": "Kain kembali dari perbaikan › komputer: Terima hasil",
+   "aksi": [
+    "A0953",
+    "A1202"
+   ]
+  },
+  {
+   "id": "L8-K07-2",
+   "kejadian": "K07",
+   "media": "HP",
+   "item": "Kain kembali dari perbaikan › HP: Terima kembali",
+   "aksi": [
+    "A0953"
+   ]
+  },
+  {
+   "id": "L8-K07-3",
+   "kejadian": "K07",
+   "media": "komputer dan HP",
+   "item": "Kain kembali dari perbaikan › komputer dan HP: Terima barang kembali (perbaikan dibatalkan)",
+   "aksi": [
+    "A0954",
+    "A0952"
+   ]
+  },
+  {
+   "id": "L8-K08-1",
+   "kejadian": "K08",
+   "media": "komputer",
+   "item": "Pindah gudang: barang berangkat › komputer: Maju bertahap sampai Berangkat",
+   "aksi": [
+    "A1282"
+   ]
+  },
+  {
+   "id": "L8-K08-2",
+   "kejadian": "K08",
+   "media": "HP",
+   "item": "Pindah gudang: barang berangkat › HP: Transfer: Kirim",
+   "aksi": [
+    "A1282"
+   ]
+  },
+  {
+   "id": "L8-K08-3",
+   "kejadian": "K08",
+   "media": "komputer",
+   "item": "Pindah gudang: barang berangkat › komputer: Batalkan yang sudah di jalan",
+   "aksi": [
+    "A1276"
+   ]
+  },
+  {
+   "id": "L8-K09-1",
+   "kejadian": "K09",
+   "media": "komputer",
+   "item": "Pindah gudang: barang tiba atau kembali › komputer: Terima per roll",
+   "aksi": [
+    "A1280",
+    "A1278",
+    "A1279"
+   ]
+  },
+  {
+   "id": "L8-K09-2",
+   "kejadian": "K09",
+   "media": "HP",
+   "item": "Pindah gudang: barang tiba atau kembali › HP: Transfer: terima",
+   "aksi": [
+    "A1280",
+    "A1278"
+   ]
+  },
+  {
+   "id": "L8-K09-3",
+   "kejadian": "K09",
+   "media": "alat pindai",
+   "item": "Pindah gudang: barang tiba atau kembali › alat pindai: C72 Transfer masuk",
+   "aksi": [
+    "A0423"
+   ]
+  },
+  {
+   "id": "L8-K09-4",
+   "kejadian": "K09",
+   "media": "gerbang",
+   "item": "Pindah gudang: barang tiba atau kembali › gerbang: Gerbang masuk U300",
+   "aksi": [
+    "A1028"
+   ]
+  },
+  {
+   "id": "L8-K10-1",
+   "kejadian": "K10",
+   "media": "komputer",
+   "item": "Perintah simpan antar gedung: berangkat › komputer: Kirim",
+   "aksi": [
+    "A0920",
+    "A0917"
+   ]
+  },
+  {
+   "id": "L8-K11-1",
+   "kejadian": "K11",
+   "media": "komputer",
+   "item": "Perintah simpan antar gedung: tiba › komputer: Catat muatan tiba atau Selesaikan",
+   "aksi": [
+    "A0916",
+    "A0918",
+    "A0919",
+    "A0923"
+   ]
+  },
+  {
+   "id": "L8-K11-2",
+   "kejadian": "K11",
+   "media": "alat pindai",
+   "item": "Perintah simpan antar gedung: tiba › alat pindai: C72 Masuk · Putaway",
+   "aksi": [
+    "A0423"
+   ]
+  },
+  {
+   "id": "L8-K11-3",
+   "kejadian": "K11",
+   "media": "gerbang",
+   "item": "Perintah simpan antar gedung: tiba › gerbang: Gerbang masuk U300",
+   "aksi": [
+    "A1028"
+   ]
+  },
+  {
+   "id": "L8-K12-1",
+   "kejadian": "K12",
+   "media": "HP",
+   "item": "Menaruh atau memindah roll di rak › HP: Rak",
+   "aksi": [
+    "A0617"
+   ]
+  },
+  {
+   "id": "L8-K12-2",
+   "kejadian": "K12",
+   "media": "komputer",
+   "item": "Menaruh atau memindah roll di rak › komputer: Lokasi Rak, betulkan alamat, pindai rak saat menerima",
+   "aksi": [
+    "A0617",
+    "A0619",
+    "A0523"
+   ]
+  },
+  {
+   "id": "L8-K13-1",
+   "kejadian": "K13",
+   "media": "HP",
+   "item": "Mengambil roll dari rak untuk pesanan › HP: Ambil",
+   "aksi": [
+    "A0782"
+   ]
+  },
+  {
+   "id": "L8-K13-2",
+   "kejadian": "K13",
+   "media": "komputer",
+   "item": "Mengambil roll dari rak untuk pesanan › komputer: Barang Keluar: pindai atau tekan Ambil",
+   "aksi": [
+    "A0782",
+    "A1330"
+   ]
+  },
+  {
+   "id": "L8-K13-3",
+   "kejadian": "K13",
+   "media": "alat pindai",
+   "item": "Mengambil roll dari rak untuk pesanan › alat pindai: C72",
+   "aksi": []
+  },
+  {
+   "id": "L8-K14-1",
+   "kejadian": "K14",
+   "media": "HP",
+   "item": "Memotong roll dan menyerahkan potongannya › HP: Potong",
+   "aksi": [
+    "A0621",
+    "A1150",
+    "A1149"
+   ]
+  },
+  {
+   "id": "L8-K14-2",
+   "kejadian": "K14",
+   "media": "komputer",
+   "item": "Memotong roll dan menyerahkan potongannya › komputer: Potong pesanan, sample, dan cek label potongan",
+   "aksi": [
+    "A0621",
+    "A0622",
+    "A1149",
+    "A1150"
+   ]
+  },
+  {
+   "id": "L8-K14-3",
+   "kejadian": "K14",
+   "media": "alat pindai",
+   "item": "Memotong roll dan menyerahkan potongannya › alat pindai: C72 Potong sampel",
+   "aksi": [
+    "A0444"
+   ]
+  },
+  {
+   "id": "L8-K14-4",
+   "kejadian": "K14",
+   "media": "komputer",
+   "item": "Memotong roll dan menyerahkan potongannya › komputer: Admin Cutting menerima hasil potong",
+   "aksi": [
+    "A0218",
+    "A0219"
+   ]
+  },
+  {
+   "id": "L8-K14-5",
+   "kejadian": "K14",
+   "media": "komputer",
+   "item": "Memotong roll dan menyerahkan potongannya › komputer: Potong contoh uji MD Quality",
+   "aksi": [
+    "A0574"
+   ]
+  },
+  {
+   "id": "L8-K15-1",
+   "kejadian": "K15",
+   "media": "HP",
+   "item": "Memuat ke mobil (cek muat) › HP: Muat ke truk",
+   "aksi": [
+    "A0767",
+    "A0768",
+    "A0770",
+    "A0772",
+    "A0773",
+    "A0774"
+   ]
+  },
+  {
+   "id": "L8-K15-2",
+   "kejadian": "K15",
+   "media": "komputer",
+   "item": "Memuat ke mobil (cek muat) › komputer: Cek muat dan izin tanpa cek",
+   "aksi": [
+    "A0767",
+    "A0768",
+    "A0769",
+    "A0770",
+    "A0772",
+    "A0773",
+    "A0774"
+   ]
+  },
+  {
+   "id": "L8-K15-3",
+   "kejadian": "K15",
+   "media": "alat pindai",
+   "item": "Memuat ke mobil (cek muat) › alat pindai: C72 Keluar · SO",
+   "aksi": [
+    "A0445"
+   ]
+  },
+  {
+   "id": "L8-K16-1",
+   "kejadian": "K16",
+   "media": "HP",
+   "item": "Surat jalan terbit (barang keluar dari buku) › HP: Muat: Berangkatkan",
+   "aksi": [
+    "A0771"
+   ]
+  },
+  {
+   "id": "L8-K16-2",
+   "kejadian": "K16",
+   "media": "komputer",
+   "item": "Surat jalan terbit (barang keluar dari buku) › komputer: Barang Keluar dan rincian perjalanan",
+   "aksi": [
+    "A0669",
+    "A0672",
+    "A0771",
+    "A0777"
+   ]
+  },
+  {
+   "id": "L8-K17-1",
+   "kejadian": "K17",
+   "media": "HP",
+   "item": "Truk atau kiriman berangkat ke pelanggan › HP: Sopir: Berangkat",
+   "aksi": [
+    "A0665",
+    "A0666"
+   ]
+  },
+  {
+   "id": "L8-K17-2",
+   "kejadian": "K17",
+   "media": "komputer",
+   "item": "Truk atau kiriman berangkat ke pelanggan › komputer: Rincian perjalanan: Berangkat",
+   "aksi": [
+    "A0665",
+    "A0666",
+    "A0662"
+   ]
+  },
+  {
+   "id": "L8-K17-3",
+   "kejadian": "K17",
+   "media": "komputer dan HP gudang",
+   "item": "Truk atau kiriman berangkat ke pelanggan › komputer dan HP gudang: Rincian satu pengiriman: Dimuat, Berangkat",
+   "aksi": [
+    "A0637",
+    "A0639",
+    "A0642",
+    "A0644"
+   ]
+  },
+  {
+   "id": "L8-K18-1",
+   "kejadian": "K18",
+   "media": "HP",
+   "item": "Barang diserahkan ke toko › HP: Sopir: Serahkan",
+   "aksi": [
+    "A0644",
+    "A0639",
+    "A0642"
+   ]
+  },
+  {
+   "id": "L8-K18-2",
+   "kejadian": "K18",
+   "media": "komputer dan HP gudang",
+   "item": "Barang diserahkan ke toko › komputer dan HP gudang: Rincian pengiriman: Terkirim",
+   "aksi": [
+    "A0644",
+    "A0639"
+   ]
+  },
+  {
+   "id": "L8-K18-3",
+   "kejadian": "K18",
+   "media": "komputer",
+   "item": "Barang diserahkan ke toko › komputer: Pesanan: Tandai Diterima",
+   "aksi": [
+    "A1092"
+   ]
+  },
+  {
+   "id": "L8-K19-1",
+   "kejadian": "K19",
+   "media": "komputer dan HP",
+   "item": "Barang diserahkan ke ekspedisi › komputer dan HP: Perjalanan atau pengiriman ekspedisi",
+   "aksi": [
+    "A0665",
+    "A0644",
+    "A0637"
+   ]
+  },
+  {
+   "id": "L8-K19-2",
+   "kejadian": "K19",
+   "media": "komputer",
+   "item": "Barang diserahkan ke ekspedisi › komputer: Retur ke pemasok lewat ekspedisi",
+   "aksi": [
+    "A0905"
+   ]
+  },
+  {
+   "id": "L8-K20-1",
+   "kejadian": "K20",
+   "media": "komputer dan HP gudang",
+   "item": "Pelanggan mengambil sendiri › komputer dan HP gudang: Serah terima dengan kode",
+   "aksi": [
+    "A0641",
+    "A0637"
+   ]
+  },
+  {
+   "id": "L8-K20-2",
+   "kejadian": "K20",
+   "media": "komputer",
+   "item": "Pelanggan mengambil sendiri › komputer: Pesanan: Tandai Diterima",
+   "aksi": [
+    "A1092"
+   ]
+  },
+  {
+   "id": "L8-K21-1",
+   "kejadian": "K21",
+   "media": "HP",
+   "item": "Gagal kirim, barang dibawa pulang › HP: Sopir: Tidak bisa diserahkan",
+   "aksi": [
+    "A0644"
+   ]
+  },
+  {
+   "id": "L8-K21-2",
+   "kejadian": "K21",
+   "media": "komputer",
+   "item": "Gagal kirim, barang dibawa pulang › komputer: Barang kembali: batalkan surat jalannya",
+   "aksi": [
+    "A0673"
+   ]
+  },
+  {
+   "id": "L8-K21-3",
+   "kejadian": "K21",
+   "media": "komputer",
+   "item": "Gagal kirim, barang dibawa pulang › komputer: Kirim ulang dengan truk lain, atau jadwalkan ulang",
+   "aksi": [
+    "A0662",
+    "A0644"
+   ]
+  },
+  {
+   "id": "L8-K21-4",
+   "kejadian": "K21",
+   "media": "gerbang",
+   "item": "Gagal kirim, barang dibawa pulang › gerbang: Gerbang masuk dan keluar",
+   "aksi": [
+    "A1028",
+    "A0990"
+   ]
+  },
+  {
+   "id": "L8-K22-1",
+   "kejadian": "K22",
+   "media": "HP",
+   "item": "Barang retur dibawa dari toko › HP: Sopir: Foto dan bawa barang",
+   "aksi": [
+    "A0667"
+   ]
+  },
+  {
+   "id": "L8-K22-2",
+   "kejadian": "K22",
+   "media": "HP",
+   "item": "Barang retur dibawa dari toko › HP: Sales: Ambil barang retur",
+   "aksi": [
+    "A1138",
+    "A1139"
+   ]
+  },
+  {
+   "id": "L8-K22-3",
+   "kejadian": "K22",
+   "media": "komputer",
+   "item": "Barang retur dibawa dari toko › komputer: Retur alur lama: tandai sudah dijemput",
+   "aksi": [
+    "A1122"
+   ]
+  },
+  {
+   "id": "L8-K23-1",
+   "kejadian": "K23",
+   "media": "HP",
+   "item": "Barang retur tiba di gudang (dijemput atau diantar toko) › HP: Terima retur",
+   "aksi": [
+    "A1117",
+    "A1118"
+   ]
+  },
+  {
+   "id": "L8-K23-2",
+   "kejadian": "K23",
+   "media": "komputer",
+   "item": "Barang retur tiba di gudang (dijemput atau diantar toko) › komputer: Pindai di rincian retur",
+   "aksi": [
+    "A1117",
+    "A1118"
+   ]
+  },
+  {
+   "id": "L8-K23-3",
+   "kejadian": "K23",
+   "media": "alat pindai",
+   "item": "Barang retur tiba di gudang (dijemput atau diantar toko) › alat pindai: C72",
+   "aksi": []
+  },
+  {
+   "id": "L8-K23-4",
+   "kejadian": "K23",
+   "media": "komputer",
+   "item": "Barang retur tiba di gudang (dijemput atau diantar toko) › komputer: Roll dinyatakan hilang di perjalanan, atau ketemu",
+   "aksi": [
+    "A1142",
+    "A1143"
+   ]
+  },
+  {
+   "id": "L8-K24-1",
+   "kejadian": "K24",
+   "media": "HP",
+   "item": "Kiriman retur ke gudang retur: berangkat › HP: Kiriman retur",
+   "aksi": [
+    "A0967",
+    "A0970",
+    "A0972",
+    "A0973"
+   ]
+  },
+  {
+   "id": "L8-K24-2",
+   "kejadian": "K24",
+   "media": "komputer",
+   "item": "Kiriman retur ke gudang retur: berangkat › komputer: Kiriman retur dan pindai \"kirim ke gudang lain\"",
+   "aksi": [
+    "A0967",
+    "A0970",
+    "A0972",
+    "A0973",
+    "A1117"
+   ]
+  },
+  {
+   "id": "L8-K24-3",
+   "kejadian": "K24",
+   "media": "gerbang",
+   "item": "Kiriman retur ke gudang retur: berangkat › gerbang: Gerbang keluar gudang asal",
+   "aksi": [
+    "A1028",
+    "A0990"
+   ]
+  },
+  {
+   "id": "L8-K25-1",
+   "kejadian": "K25",
+   "media": "HP dan komputer",
+   "item": "Kiriman retur tiba di gudang retur › HP dan komputer: Pindai roll yang tiba",
+   "aksi": [
+    "A0971",
+    "A1117"
+   ]
+  },
+  {
+   "id": "L8-K26-1",
+   "kejadian": "K26",
+   "media": "HP",
+   "item": "Barang retur dikembalikan ke toko › HP: Sopir: Foto dan serahkan",
+   "aksi": [
+    "A0668"
+   ]
+  },
+  {
+   "id": "L8-K26-2",
+   "kejadian": "K26",
+   "media": "komputer, HP gudang, HP sales",
+   "item": "Barang retur dikembalikan ke toko › komputer, HP gudang, HP sales: Kembalikan ke pelanggan, kirim balik roll atau potongan",
+   "aksi": [
+    "A1102",
+    "A1127",
+    "A1137",
+    "A1140"
+   ]
+  },
+  {
+   "id": "L8-K27-1",
+   "kejadian": "K27",
+   "media": "komputer",
+   "item": "Retur ke pemasok berangkat › komputer: Kirim ke pemasok",
+   "aksi": [
+    "A0905",
+    "A0963",
+    "A1114",
+    "A0966"
+   ]
+  },
+  {
+   "id": "L8-K27-2",
+   "kejadian": "K27",
+   "media": "komputer",
+   "item": "Retur ke pemasok berangkat › komputer: Retur langsung (disetujui) dan tolak QC",
+   "aksi": [
+    "A0899",
+    "A0520",
+    "A0572",
+    "A0089"
+   ]
+  },
+  {
+   "id": "L8-K27-3",
+   "kejadian": "K27",
+   "media": "gerbang",
+   "item": "Retur ke pemasok berangkat › gerbang: Gerbang keluar",
+   "aksi": [
+    "A1028"
+   ]
+  },
+  {
+   "id": "L8-K28-1",
+   "kejadian": "K28",
+   "media": "komputer",
+   "item": "Barang yang ditolak pemasok kembali › komputer: Barang kembali ke gudang (semua atau sebagian)",
+   "aksi": [
+    "A0901",
+    "A0909",
+    "A0907",
+    "A0908"
+   ]
+  },
+  {
+   "id": "L8-K29-1",
+   "kejadian": "K29",
+   "media": "komputer dan HP",
+   "item": "Sample keluar dan kembali › komputer dan HP: Pesanan sample sampai surat jalan",
+   "aksi": [
+    "A0771"
+   ]
+  },
+  {
+   "id": "L8-K29-2",
+   "kejadian": "K29",
+   "media": "komputer",
+   "item": "Sample keluar dan kembali › komputer: R&D: Ambil bahan",
+   "aksi": [
+    "A1056"
+   ]
+  },
+  {
+   "id": "L8-K29-3",
+   "kejadian": "K29",
+   "media": "komputer",
+   "item": "Sample keluar dan kembali › komputer: R&D: kirim ke pemasok, sampel fisik diterima, serahkan ke pelanggan atau arsip",
+   "aksi": [
+    "A1054",
+    "A1055",
+    "A1058",
+    "A1062",
+    "A1063"
+   ]
+  },
+  {
+   "id": "L8-K30-1",
+   "kejadian": "K30",
+   "media": "komputer",
+   "item": "Barang antar-PT dan retur antar-PT › komputer: Tugas gudang antar-PT disetujui",
+   "aksi": [
+    "A0593",
+    "A0599",
+    "A0600",
+    "A0604"
+   ]
+  },
+  {
+   "id": "L8-K31-1",
+   "kejadian": "K31",
+   "media": "komputer dan HP",
+   "item": "Karung dan roll BS: masuk, dijual, dibuang › komputer dan HP: Karung BS masuk",
+   "aksi": [
+    "A0087"
+   ]
+  },
+  {
+   "id": "L8-K31-2",
+   "kejadian": "K31",
+   "media": "komputer dan HP",
+   "item": "Karung dan roll BS: masuk, dijual, dibuang › komputer dan HP: Karung atau roll BS dijual",
+   "aksi": [
+    "A0771"
+   ]
+  },
+  {
+   "id": "L8-K31-3",
+   "kejadian": "K31",
+   "media": "komputer",
+   "item": "Karung dan roll BS: masuk, dijual, dibuang › komputer: Dibuang: penghapusan BS dan buang roll retur",
+   "aksi": [
+    "A0089",
+    "A0965",
+    "A0966",
+    "A1141",
+    "A1124"
+   ]
+  },
+  {
+   "id": "L8-K32-1",
+   "kejadian": "K32",
+   "media": "komputer",
+   "item": "Barang Keluar Manual › komputer: Barang Keluar Manual",
+   "aksi": [
+    "A0718",
+    "A0721"
+   ]
+  },
+  {
+   "id": "L8-K32-2",
+   "kejadian": "K32",
+   "media": "alat pindai",
+   "item": "Barang Keluar Manual › alat pindai: C72 Barang keluar",
+   "aksi": [
+    "A0430"
+   ]
+  },
+  {
+   "id": "L8-K33-1",
+   "kejadian": "K33",
+   "media": "gerbang",
+   "item": "Lewat gerbang › gerbang: U300 keluar: surat jalan, transfer, perintah simpan, bahan makloon, perbaikan",
+   "aksi": [
+    "A1023",
+    "A1028",
+    "A1035"
+   ]
+  },
+  {
+   "id": "L8-K33-2",
+   "kejadian": "K33",
+   "media": "gerbang",
+   "item": "Lewat gerbang › gerbang: Cara lama dan penanganannya di komputer",
+   "aksi": [
+    "A0988",
+    "A0989",
+    "A0990",
+    "A0991",
+    "A1027",
+    "A1029",
+    "A1037",
+    "A1038",
+    "A1039",
+    "A1042",
+    "A1043",
+    "A1044"
+   ]
+  },
+  {
+   "id": "L8-K34-1",
+   "kejadian": "K34",
+   "media": "komputer",
+   "item": "Bahan ke produksi sendiri dan barang jadinya › komputer: Selesaikan perintah kerja",
+   "aksi": [
+    "A0870"
+   ]
+  }
+ ],
+ "aksi": [
+  {
+   "id": "A0087",
+   "pekerjaan": "barang_bs.terima",
+   "kelas": "pintu",
+   "alamat": "POST /api/bs/karung",
+   "kode": "backend/routers/bs.py:153",
+   "baris": [
+    "L8-K31-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0089",
+   "pekerjaan": "barang_bs.hapus",
+   "kelas": "pintu",
+   "alamat": "POST /api/bs/penghapusan/{doc_id}/putuskan",
+   "kode": "backend/routers/bs.py:309",
+   "baris": [
+    "L8-K27-2",
+    "L8-K31-3"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0218",
+   "pekerjaan": "potong.terima",
+   "kelas": "pintu",
+   "alamat": "POST /api/cutting/orders/{order_id}/receive",
+   "kode": "backend/routers/cutting.py:69",
+   "baris": [
+    "L8-K14-4"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0219",
+   "pekerjaan": "potong.terima",
+   "kelas": "pintu",
+   "alamat": "POST /api/cutting/tasks/{task_id}/receive",
+   "kode": "backend/routers/cutting.py:59",
+   "baris": [
+    "L8-K14-4"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0393",
+   "pekerjaan": "barang_datang.catat",
+   "kelas": "pintu",
+   "alamat": "POST /api/goods-receipts",
+   "kode": "backend/routers/goods_receipts.py:32",
+   "baris": [
+    "L8-K01-1",
+    "L8-K01-2",
+    "L8-K03-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0394",
+   "pekerjaan": "barang_datang.catat",
+   "kelas": "pintu",
+   "alamat": "POST /api/goods-receipts/arrival",
+   "kode": "backend/routers/goods_receipts.py:45",
+   "baris": [
+    "L8-K01-1",
+    "L8-K01-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0397",
+   "pekerjaan": "barang_datang.catat",
+   "kelas": "baca",
+   "alamat": "POST /api/goods-receipts/photo-check",
+   "kode": "backend/routers/goods_receipts.py:54",
+   "baris": [],
+   "luar": "periksa mutu foto, tidak memindahkan kain"
+  },
+  {
+   "id": "A0399",
+   "pekerjaan": "barang_datang.terima",
+   "kelas": "pintu",
+   "alamat": "POST /api/goods-receipts/{grn_id}/close",
+   "kode": "backend/routers/goods_receipts.py:315",
+   "baris": [
+    "L8-K01-1",
+    "L8-K03-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0404",
+   "pekerjaan": "barang_datang.hitung",
+   "kelas": "langkah",
+   "alamat": "POST /api/goods-receipts/{grn_id}/finish-count",
+   "kode": "backend/routers/goods_receipts.py:297",
+   "baris": [
+    "L8-K01-1",
+    "L8-K01-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0408",
+   "pekerjaan": "barang_datang.hitung",
+   "kelas": "pintu",
+   "alamat": "POST /api/goods-receipts/{grn_id}/lines/{line_no}/rolls",
+   "kode": "backend/routers/goods_receipts.py:284",
+   "baris": [
+    "L8-K01-1",
+    "L8-K01-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0410",
+   "pekerjaan": "barang_datang.hitung",
+   "kelas": "pintu",
+   "alamat": "POST /api/goods-receipts/{grn_id}/lines/{line_no}/scan-label",
+   "kode": "backend/routers/goods_receipts.py:277",
+   "baris": [
+    "L8-K01-1",
+    "L8-K01-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0412",
+   "pekerjaan": "hasil_makloon.terima",
+   "kelas": "langkah",
+   "alamat": "POST /api/goods-receipts/{grn_id}/mko-partial",
+   "kode": "backend/routers/goods_receipts.py:327",
+   "baris": [
+    "L8-K03-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0414",
+   "pekerjaan": "barang_datang.tolak",
+   "kelas": "pintu",
+   "alamat": "POST /api/goods-receipts/{grn_id}/reject",
+   "kode": "backend/routers/goods_receipts.py:339",
+   "baris": [
+    "L8-K02-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0415",
+   "pekerjaan": "barang_datang.hitung",
+   "kelas": "langkah",
+   "alamat": "POST /api/goods-receipts/{grn_id}/reopen-count",
+   "kode": "backend/routers/goods_receipts.py:303",
+   "baris": [
+    "L8-K01-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0416",
+   "pekerjaan": "barang_datang.terima",
+   "kelas": "langkah",
+   "alamat": "POST /api/goods-receipts/{grn_id}/return-to-reconcile",
+   "kode": "backend/routers/goods_receipts.py:333",
+   "baris": [
+    "L8-K01-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0417",
+   "pekerjaan": "barang_datang.hitung",
+   "kelas": "langkah",
+   "alamat": "DELETE /api/goods-receipts/{grn_id}/rolls/{roll_id}",
+   "kode": "backend/routers/goods_receipts.py:291",
+   "baris": [
+    "L8-K01-1",
+    "L8-K01-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0418",
+   "pekerjaan": "barang_datang.hitung",
+   "kelas": "langkah",
+   "alamat": "POST /api/goods-receipts/{grn_id}/start-count",
+   "kode": "backend/routers/goods_receipts.py:271",
+   "baris": [
+    "L8-K01-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0423",
+   "pekerjaan": "pindah_gudang.terima",
+   "kelas": "pintu",
+   "alamat": "POST /api/handheld/batches",
+   "kode": "backend/routers/handheld.py:366",
+   "baris": [
+    "L8-K09-3",
+    "L8-K11-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0430",
+   "pekerjaan": "barang_keluar_manual.buat",
+   "kelas": "pintu",
+   "alamat": "POST /api/handheld/manual-issues",
+   "kode": "backend/routers/handheld.py:466",
+   "baris": [
+    "L8-K32-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0431",
+   "pekerjaan": "barang_keluar_manual.buat",
+   "kelas": "baca",
+   "alamat": "POST /api/handheld/manual-issues/preview",
+   "kode": "backend/routers/handheld.py:458",
+   "baris": [],
+   "luar": "pratinjau"
+  },
+  {
+   "id": "A0444",
+   "pekerjaan": "potong.selesaikan",
+   "kelas": "pintu",
+   "alamat": "POST /api/handheld/tasks/cutting/{task_id}/cut",
+   "kode": "backend/routers/handheld.py:384",
+   "baris": [
+    "L8-K14-3"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0445",
+   "pekerjaan": "barang_keluar.muat",
+   "kelas": "pintu",
+   "alamat": "POST /api/handheld/tasks/{kind}/{doc_id}/complete",
+   "kode": "backend/routers/handheld.py:376",
+   "baris": [
+    "L8-K04-2",
+    "L8-K15-3"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0514",
+   "pekerjaan": "barang_datang.terima",
+   "kelas": "pintu",
+   "alamat": "POST /api/inbound/tasks/{task_id}/complete",
+   "kode": "backend/routers/inbound_receiving.py:357",
+   "baris": [
+    "L8-K01-3",
+    "L8-K01-4"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0517",
+   "pekerjaan": "barang_datang.hitung",
+   "kelas": "pintu",
+   "alamat": "POST /api/inbound/tasks/{task_id}/scan-receive",
+   "kode": "backend/routers/inbound_receiving.py:84",
+   "baris": [
+    "L8-K01-3",
+    "L8-K01-4"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0519",
+   "pekerjaan": "barang_datang.hitung",
+   "kelas": "baca",
+   "alamat": "POST /api/inbound/tasks/{task_id}/preview-uom",
+   "kode": "backend/routers/inbound_receiving_extra.py:60",
+   "baris": [],
+   "luar": "pratinjau satuan"
+  },
+  {
+   "id": "A0520",
+   "pekerjaan": "qc_kedatangan.putuskan",
+   "kelas": "pintu",
+   "alamat": "POST /api/inbound/tasks/{task_id}/qc-decision",
+   "kode": "backend/routers/inbound_receiving_extra.py:147",
+   "baris": [
+    "L8-K27-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0522",
+   "pekerjaan": "barang_datang.hitung",
+   "kelas": "langkah",
+   "alamat": "POST /api/inbound/rolls/{roll_id}/confirm-measure",
+   "kode": "backend/routers/inbound_scan_label.py:160",
+   "baris": [
+    "L8-K01-3",
+    "L8-K01-4"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0523",
+   "pekerjaan": "penempatan_rak.tetapkan",
+   "kelas": "pintu",
+   "alamat": "POST /api/inbound/rolls/{roll_id}/putaway",
+   "kode": "backend/routers/inbound_scan_label.py:245",
+   "baris": [
+    "L8-K12-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0524",
+   "pekerjaan": "barang_datang.hitung",
+   "kelas": "langkah",
+   "alamat": "DELETE /api/inbound/rolls/{roll_id}/scan",
+   "kode": "backend/routers/inbound_scan_label.py:302",
+   "baris": [
+    "L8-K01-3",
+    "L8-K01-4"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0526",
+   "pekerjaan": "barang_datang.hitung",
+   "kelas": "pintu",
+   "alamat": "POST /api/inbound/tasks/{task_id}/scan-label",
+   "kode": "backend/routers/inbound_scan_label.py:141",
+   "baris": [
+    "L8-K01-3",
+    "L8-K01-4"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0572",
+   "pekerjaan": "qc_kedatangan.putuskan",
+   "kelas": "pintu",
+   "alamat": "POST /api/inspections/{ins_id}/finish",
+   "kode": "backend/routers/inspections.py:429",
+   "baris": [
+    "L8-K27-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0574",
+   "pekerjaan": "roll.potong",
+   "kelas": "pintu",
+   "alamat": "POST /api/inspections/{ins_id}/lines/{line_id}/mdq-cut",
+   "kode": "backend/routers/inspections.py:640",
+   "baris": [
+    "L8-K14-5"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0593",
+   "pekerjaan": "retur_antar_pt.kirim",
+   "kelas": "pintu",
+   "alamat": "POST /api/interco/returns/{ret_id}/warehouse-task",
+   "kode": "backend/routers/interco.py:500",
+   "baris": [
+    "L8-K30-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0599",
+   "pekerjaan": "transaksi_antar_pt.kirim",
+   "kelas": "tanpa_pemakai",
+   "alamat": "POST /api/interco/transactions/{interco_id}/receive",
+   "kode": "backend/routers/interco.py:152",
+   "baris": [
+    "L8-K30-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0600",
+   "pekerjaan": "transaksi_antar_pt.kirim",
+   "kelas": "tanpa_pemakai",
+   "alamat": "POST /api/interco/transactions/{interco_id}/ship",
+   "kode": "backend/routers/interco.py:138",
+   "baris": [
+    "L8-K30-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0604",
+   "pekerjaan": "transaksi_antar_pt.kirim",
+   "kelas": "pintu",
+   "alamat": "POST /api/interco/transactions/{interco_id}/warehouse-task",
+   "kode": "backend/routers/interco.py:207",
+   "baris": [
+    "L8-K30-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0616",
+   "pekerjaan": "stok.catat",
+   "kelas": "pintu",
+   "alamat": "POST /api/inventory/initial-stock",
+   "kode": "backend/routers/inventory.py:885",
+   "baris": [
+    "L8-K01-6"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0617",
+   "pekerjaan": "penempatan_rak.tetapkan",
+   "kelas": "pintu",
+   "alamat": "POST /api/inventory/putaway",
+   "kode": "backend/routers/inventory.py:166",
+   "baris": [
+    "L8-K12-1",
+    "L8-K12-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0618",
+   "pekerjaan": "roll.ubah",
+   "kelas": "pintu",
+   "alamat": "POST /api/inventory/rolls/{roll_id}/correct",
+   "kode": "backend/routers/inventory.py:62",
+   "baris": [],
+   "luar": "ubah data roll, kain diam (lihat gelombang A)"
+  },
+  {
+   "id": "A0619",
+   "pekerjaan": "penempatan_rak.tetapkan",
+   "kelas": "pintu",
+   "alamat": "POST /api/inventory/rolls/{roll_id}/fix-location",
+   "kode": "backend/routers/inventory.py:209",
+   "baris": [
+    "L8-K12-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0621",
+   "pekerjaan": "potong.potong",
+   "kelas": "pintu",
+   "alamat": "POST /api/inventory/rolls/{roll_id}/reservations/{reservation_id}/cut",
+   "kode": "backend/routers/inventory.py:1047",
+   "baris": [
+    "L8-K14-1",
+    "L8-K14-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0622",
+   "pekerjaan": "potong.periksa",
+   "kelas": "pintu",
+   "alamat": "POST /api/inventory/rolls/{roll_id}/verify-identity",
+   "kode": "backend/routers/inventory.py:1087",
+   "baris": [
+    "L8-K14-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0637",
+   "pekerjaan": "kiriman.buat",
+   "kelas": "pintu",
+   "alamat": "POST /api/logistics/deliveries",
+   "kode": "backend/routers/logistics.py:308",
+   "baris": [
+    "L8-K17-3",
+    "L8-K19-1",
+    "L8-K20-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0639",
+   "pekerjaan": "bukti_terima.unggah_bukti",
+   "kelas": "langkah",
+   "alamat": "POST /api/logistics/deliveries/{delivery_id}/photos",
+   "kode": "backend/routers/logistics.py:373",
+   "baris": [
+    "L8-K17-3",
+    "L8-K18-1",
+    "L8-K18-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0640",
+   "pekerjaan": "bukti_terima.unggah_bukti",
+   "kelas": "langkah",
+   "alamat": "DELETE /api/logistics/deliveries/{delivery_id}/photos/{photo_id}",
+   "kode": "backend/routers/logistics.py:401",
+   "baris": [],
+   "luar": "hapus foto"
+  },
+  {
+   "id": "A0641",
+   "pekerjaan": "ambil_sendiri.selesaikan",
+   "kelas": "pintu",
+   "alamat": "POST /api/logistics/deliveries/{delivery_id}/pickup-handover",
+   "kode": "backend/routers/logistics.py:340",
+   "baris": [
+    "L8-K20-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0642",
+   "pekerjaan": "kiriman.catat",
+   "kelas": "langkah",
+   "alamat": "POST /api/logistics/deliveries/{delivery_id}/positions",
+   "kode": "backend/routers/logistics.py:414",
+   "baris": [
+    "L8-K17-3",
+    "L8-K18-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0643",
+   "pekerjaan": "kiriman.catat",
+   "kelas": "langkah",
+   "alamat": "DELETE /api/logistics/deliveries/{delivery_id}/positions/{pos_id}",
+   "kode": "backend/routers/logistics.py:427",
+   "baris": [],
+   "luar": "hapus posisi"
+  },
+  {
+   "id": "A0644",
+   "pekerjaan": "kiriman.terima",
+   "kelas": "pintu",
+   "alamat": "POST /api/logistics/deliveries/{delivery_id}/transition",
+   "kode": "backend/routers/logistics.py:441",
+   "baris": [
+    "L8-K17-3",
+    "L8-K18-1",
+    "L8-K18-2",
+    "L8-K19-1",
+    "L8-K21-1",
+    "L8-K21-3"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0662",
+   "pekerjaan": "kiriman.buat",
+   "kelas": "pintu",
+   "alamat": "POST /api/logistics/perjalanan",
+   "kode": "backend/routers/logistik_rencana.py:98",
+   "baris": [
+    "L8-K17-2",
+    "L8-K21-3"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0665",
+   "pekerjaan": "perjalanan.berangkatkan",
+   "kelas": "pintu",
+   "alamat": "POST /api/logistics/perjalanan/{perjalanan_id}/berangkat",
+   "kode": "backend/routers/logistik_rencana.py:235",
+   "baris": [
+    "L8-K17-1",
+    "L8-K17-2",
+    "L8-K19-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0666",
+   "pekerjaan": "bukti_terima.unggah_bukti",
+   "kelas": "langkah",
+   "alamat": "POST /api/logistics/perjalanan/{perjalanan_id}/foto",
+   "kode": "backend/routers/logistik_rencana.py:176",
+   "baris": [
+    "L8-K17-1",
+    "L8-K17-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0667",
+   "pekerjaan": "barang_retur.ambil",
+   "kelas": "pintu",
+   "alamat": "POST /api/logistics/perjalanan/{perjalanan_id}/jemput/{return_id}",
+   "kode": "backend/routers/logistik_rencana.py:209",
+   "baris": [
+    "L8-K22-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0668",
+   "pekerjaan": "barang_retur.kirim",
+   "kelas": "pintu",
+   "alamat": "POST /api/logistics/perjalanan/{perjalanan_id}/jemput/{return_id}/kembalikan",
+   "kode": "backend/routers/logistik_rencana.py:222",
+   "baris": [
+    "L8-K26-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0669",
+   "pekerjaan": "surat_jalan.terbitkan",
+   "kelas": "pintu",
+   "alamat": "POST /api/logistics/perjalanan/{perjalanan_id}/surat-jalan",
+   "kode": "backend/routers/logistik_rencana.py:141",
+   "baris": [
+    "L8-K16-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0671",
+   "pekerjaan": "surat_jalan.terbitkan",
+   "kelas": "tanpa_pemakai",
+   "alamat": "POST /api/logistics/surat-jalan/{order_id}/rancang",
+   "kode": "backend/routers/logistik_rencana.py:257",
+   "baris": [],
+   "luar": "pratinjau tanpa pemakai"
+  },
+  {
+   "id": "A0672",
+   "pekerjaan": "surat_jalan.terbitkan",
+   "kelas": "pintu",
+   "alamat": "POST /api/logistics/surat-jalan/{order_id}/terbit",
+   "kode": "backend/routers/logistik_rencana.py:266",
+   "baris": [
+    "L8-K16-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0673",
+   "pekerjaan": "surat_jalan.batal",
+   "kelas": "pintu",
+   "alamat": "POST /api/logistics/surat-jalan/{shipment_id}/batal",
+   "kode": "backend/routers/logistik_rencana.py:279",
+   "baris": [
+    "L8-K21-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0675",
+   "pekerjaan": "lot.gabung",
+   "kelas": "pintu",
+   "alamat": "POST /api/lots/merge",
+   "kode": "backend/routers/lots.py:314",
+   "baris": [],
+   "luar": "gabung lot, kain diam"
+  },
+  {
+   "id": "A0679",
+   "pekerjaan": "lot.tetapkan",
+   "kelas": "pintu",
+   "alamat": "POST /api/lots/{lot_id}/rework",
+   "kode": "backend/routers/lots.py:335",
+   "baris": [
+    "L8-K06-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0680",
+   "pekerjaan": "lot.tetapkan",
+   "kelas": "pintu",
+   "alamat": "POST /api/lots/{lot_id}/rolls",
+   "kode": "backend/routers/lots.py:276",
+   "baris": [],
+   "luar": "tautkan lot, kain diam"
+  },
+  {
+   "id": "A0681",
+   "pekerjaan": "lot.bagi",
+   "kelas": "pintu",
+   "alamat": "POST /api/lots/{lot_id}/split",
+   "kode": "backend/routers/lots.py:294",
+   "baris": [],
+   "luar": "bagi lot, kain diam"
+  },
+  {
+   "id": "A0683",
+   "pekerjaan": "makloon.kirim",
+   "kelas": "langkah",
+   "alamat": "POST /api/makloon-orders/{mko_id}/steps/{seq}/issue-plan",
+   "kode": "backend/routers/makloon_daftar_kirim.py:73",
+   "baris": [
+    "L8-K04-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0684",
+   "pekerjaan": "makloon.kirim",
+   "kelas": "langkah",
+   "alamat": "POST /api/makloon-orders/{mko_id}/steps/{seq}/issue-plan/approve",
+   "kode": "backend/routers/makloon_daftar_kirim.py:105",
+   "baris": [],
+   "luar": "persetujuan selisih"
+  },
+  {
+   "id": "A0685",
+   "pekerjaan": "makloon.kirim",
+   "kelas": "langkah",
+   "alamat": "POST /api/makloon-orders/{mko_id}/steps/{seq}/issue-plan/cancel",
+   "kode": "backend/routers/makloon_daftar_kirim.py:88",
+   "baris": [
+    "L8-K04-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0686",
+   "pekerjaan": "makloon.kirim",
+   "kelas": "langkah",
+   "alamat": "POST /api/makloon-orders/{mko_id}/steps/{seq}/issue-plan/check/cancel",
+   "kode": "backend/routers/makloon_daftar_kirim.py:96",
+   "baris": [
+    "L8-K04-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0687",
+   "pekerjaan": "makloon.kirim",
+   "kelas": "pintu",
+   "alamat": "POST /api/makloon-orders/{mko_id}/steps/{seq}/issue-plan/issue",
+   "kode": "backend/routers/makloon_daftar_kirim.py:114",
+   "baris": [
+    "L8-K04-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0698",
+   "pekerjaan": "makloon.kirim",
+   "kelas": "pintu",
+   "alamat": "POST /api/makloon-orders/{mko_id}/issue",
+   "kode": "backend/routers/makloon_orders.py:387",
+   "baris": [
+    "L8-K04-3"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0699",
+   "pekerjaan": "hasil_makloon.terima",
+   "kelas": "pintu",
+   "alamat": "POST /api/makloon-orders/{mko_id}/receive",
+   "kode": "backend/routers/makloon_orders.py:424",
+   "baris": [
+    "L8-K03-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0702",
+   "pekerjaan": "makloon.kirim",
+   "kelas": "pintu",
+   "alamat": "POST /api/makloon-orders/{mko_id}/steps/{seq}/forward",
+   "kode": "backend/routers/makloon_orders.py:207",
+   "baris": [
+    "L8-K03-3"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0703",
+   "pekerjaan": "susut_makloon.catat",
+   "kelas": "pintu",
+   "alamat": "POST /api/makloon-orders/{mko_id}/steps/{seq}/material-loss",
+   "kode": "backend/routers/makloon_orders.py:623",
+   "baris": [
+    "L8-K05-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0707",
+   "pekerjaan": "makloon.terima",
+   "kelas": "pintu",
+   "alamat": "POST /api/makloon-orders/{mko_id}/steps/{seq}/return-material",
+   "kode": "backend/routers/makloon_orders.py:661",
+   "baris": [
+    "L8-K05-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0712",
+   "pekerjaan": "hasil_makloon.terima",
+   "kelas": "pintu",
+   "alamat": "POST /api/makloon-orders/{mko_id}/steps/{seq}/tutup-kiriman",
+   "kode": "backend/routers/makloon_orders.py:446",
+   "baris": [
+    "L8-K03-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0718",
+   "pekerjaan": "barang_keluar_manual.buat",
+   "kelas": "pintu",
+   "alamat": "POST /api/inventory/manual-issues",
+   "kode": "backend/routers/manual_issue.py:105",
+   "baris": [
+    "L8-K32-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0721",
+   "pekerjaan": "barang_keluar_manual.selesaikan",
+   "kelas": "pintu",
+   "alamat": "POST /api/inventory/manual-issues/{issue_id}/post",
+   "kode": "backend/routers/manual_issue.py:176",
+   "baris": [
+    "L8-K32-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0722",
+   "pekerjaan": "barang_masuk_manual.catat",
+   "kelas": "pintu",
+   "alamat": "POST /api/inventory/manual-receipts",
+   "kode": "backend/routers/manual_receipt.py:109",
+   "baris": [
+    "L8-K01-5"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0723",
+   "pekerjaan": "barang_masuk_manual.catat",
+   "kelas": "langkah",
+   "alamat": "PUT /api/inventory/manual-receipts/{receipt_id}",
+   "kode": "backend/routers/manual_receipt.py:155",
+   "baris": [
+    "L8-K01-5"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0725",
+   "pekerjaan": "barang_masuk_manual.catat",
+   "kelas": "pintu",
+   "alamat": "POST /api/inventory/manual-receipts/{receipt_id}/post",
+   "kode": "backend/routers/manual_receipt.py:167",
+   "baris": [
+    "L8-K01-5"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0726",
+   "pekerjaan": "barang_masuk_manual.catat",
+   "kelas": "pintu",
+   "alamat": "POST /api/inventory/manual-receipts/import/confirm",
+   "kode": "backend/routers/manual_receipt_import.py:46",
+   "baris": [
+    "L8-K01-5"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0727",
+   "pekerjaan": "barang_masuk_manual.catat",
+   "kelas": "langkah",
+   "alamat": "POST /api/inventory/manual-receipts/import/preview",
+   "kode": "backend/routers/manual_receipt_import.py:39",
+   "baris": [],
+   "luar": "pratinjau impor"
+  },
+  {
+   "id": "A0767",
+   "pekerjaan": "barang_keluar.periksa",
+   "kelas": "langkah",
+   "alamat": "POST /api/outbound/loading-check/{session_id}/cancel",
+   "kode": "backend/routers/outbound_picking.py:637",
+   "baris": [
+    "L8-K15-1",
+    "L8-K15-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0768",
+   "pekerjaan": "barang_keluar.periksa",
+   "kelas": "pintu",
+   "alamat": "POST /api/outbound/loading-check/{session_id}/complete",
+   "kode": "backend/routers/outbound_picking.py:704",
+   "baris": [
+    "L8-K15-1",
+    "L8-K15-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0769",
+   "pekerjaan": "barang_keluar.periksa",
+   "kelas": "langkah",
+   "alamat": "POST /api/outbound/loading-check/{session_id}/scan",
+   "kode": "backend/routers/outbound_picking.py:622",
+   "baris": [
+    "L8-K15-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0770",
+   "pekerjaan": "barang_keluar.periksa",
+   "kelas": "langkah",
+   "alamat": "POST /api/outbound/loading-check/{session_id}/scan-label",
+   "kode": "backend/routers/outbound_picking.py:650",
+   "baris": [
+    "L8-K15-1",
+    "L8-K15-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0771",
+   "pekerjaan": "surat_jalan.terbitkan",
+   "kelas": "pintu",
+   "alamat": "POST /api/outbound/so/{order_id}/dispatch-batch",
+   "kode": "backend/routers/outbound_picking.py:517",
+   "baris": [
+    "L8-K16-1",
+    "L8-K16-2",
+    "L8-K29-1",
+    "L8-K31-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0772",
+   "pekerjaan": "barang_keluar.periksa",
+   "kelas": "pintu",
+   "alamat": "POST /api/outbound/so/{order_id}/loading-check/override",
+   "kode": "backend/routers/outbound_picking.py:668",
+   "baris": [
+    "L8-K15-1",
+    "L8-K15-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0773",
+   "pekerjaan": "barang_keluar.periksa",
+   "kelas": "teknis",
+   "alamat": "POST /api/outbound/so/{order_id}/loading-check/simulate-tags",
+   "kode": "backend/routers/outbound_picking.py:686",
+   "baris": [
+    "L8-K15-1",
+    "L8-K15-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0774",
+   "pekerjaan": "barang_keluar.periksa",
+   "kelas": "langkah",
+   "alamat": "POST /api/outbound/so/{order_id}/loading-check/start",
+   "kode": "backend/routers/outbound_picking.py:604",
+   "baris": [
+    "L8-K15-1",
+    "L8-K15-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0777",
+   "pekerjaan": "surat_jalan.terbitkan",
+   "kelas": "pintu",
+   "alamat": "POST /api/outbound/tasks/{task_id}/dispatch",
+   "kode": "backend/routers/outbound_picking.py:486",
+   "baris": [
+    "L8-K16-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0782",
+   "pekerjaan": "barang_keluar.ambil",
+   "kelas": "pintu",
+   "alamat": "POST /api/outbound/tasks/{task_id}/scan-pick",
+   "kode": "backend/routers/outbound_picking.py:248",
+   "baris": [
+    "L8-K13-1",
+    "L8-K13-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0870",
+   "pekerjaan": "produksi.selesaikan",
+   "kelas": "pintu",
+   "alamat": "POST /api/production/work-orders/{wo_id}/complete",
+   "kode": "backend/routers/production.py:202",
+   "baris": [
+    "L8-K34-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0871",
+   "pekerjaan": "produksi.terbitkan",
+   "kelas": "pintu",
+   "alamat": "POST /api/production/work-orders/{wo_id}/release",
+   "kode": "backend/routers/production.py:190",
+   "baris": [],
+   "luar": "merilis perintah kerja"
+  },
+  {
+   "id": "A0899",
+   "pekerjaan": "retur_beli.setujui",
+   "kelas": "pintu",
+   "alamat": "POST /api/purchase-returns/{return_id}/approve",
+   "kode": "backend/routers/purchase_returns.py:204",
+   "baris": [
+    "L8-K27-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0901",
+   "pekerjaan": "retur_beli.terima",
+   "kelas": "pintu",
+   "alamat": "POST /api/purchase-returns/{return_id}/goods-back",
+   "kode": "backend/routers/purchase_returns.py:360",
+   "baris": [
+    "L8-K28-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0905",
+   "pekerjaan": "retur_beli.kirim",
+   "kelas": "pintu",
+   "alamat": "POST /api/purchase-returns/{return_id}/ship-to-supplier",
+   "kode": "backend/routers/purchase_returns.py:241",
+   "baris": [
+    "L8-K19-2",
+    "L8-K27-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0907",
+   "pekerjaan": "retur_beli.putuskan",
+   "kelas": "pintu",
+   "alamat": "POST /api/purchase-returns/{return_id}/supplier-accept",
+   "kode": "backend/routers/purchase_returns.py:260",
+   "baris": [
+    "L8-K28-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0908",
+   "pekerjaan": "retur_beli.putuskan",
+   "kelas": "pintu",
+   "alamat": "POST /api/purchase-returns/{return_id}/supplier-reject",
+   "kode": "backend/routers/purchase_returns.py:345",
+   "baris": [
+    "L8-K28-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0909",
+   "pekerjaan": "retur_beli.terima",
+   "kelas": "pintu",
+   "alamat": "POST /api/purchase-returns/{return_id}/supplier-rejected-goods-back",
+   "kode": "backend/routers/purchase_returns.py:295",
+   "baris": [
+    "L8-K28-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0916",
+   "pekerjaan": "pindah_antar_gudang_perintah.terima",
+   "kelas": "pintu",
+   "alamat": "POST /api/putaway-orders/{order_id}/arrival-trips",
+   "kode": "backend/routers/putaway_orders.py:262",
+   "baris": [
+    "L8-K11-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0917",
+   "pekerjaan": "pindah_antar_gudang_perintah.batal",
+   "kelas": "pintu",
+   "alamat": "POST /api/putaway-orders/{order_id}/cancel-draft",
+   "kode": "backend/routers/putaway_orders.py:252",
+   "baris": [
+    "L8-K10-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0918",
+   "pekerjaan": "pindah_antar_gudang_perintah.terima",
+   "kelas": "pintu",
+   "alamat": "POST /api/putaway-orders/{order_id}/close",
+   "kode": "backend/routers/putaway_orders.py:277",
+   "baris": [
+    "L8-K11-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0919",
+   "pekerjaan": "pindah_antar_gudang_perintah.terima",
+   "kelas": "pintu",
+   "alamat": "POST /api/putaway-orders/{order_id}/confirm-arrival",
+   "kode": "backend/routers/putaway_orders.py:145",
+   "baris": [
+    "L8-K11-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0920",
+   "pekerjaan": "pindah_antar_gudang_perintah.kirim",
+   "kelas": "pintu",
+   "alamat": "POST /api/putaway-orders/{order_id}/dispatch",
+   "kode": "backend/routers/putaway_orders.py:136",
+   "baris": [
+    "L8-K10-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0923",
+   "pekerjaan": "pindah_antar_gudang_perintah.terima",
+   "kelas": "pintu",
+   "alamat": "POST /api/putaway-orders/{order_id}/resolve-exception",
+   "kode": "backend/routers/putaway_orders.py:159",
+   "baris": [
+    "L8-K11-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0952",
+   "pekerjaan": "perbaikan.batal",
+   "kelas": "pintu",
+   "alamat": "POST /api/repair-orders/{ro_id}/cancel",
+   "kode": "backend/routers/repair_orders.py:170",
+   "baris": [
+    "L8-K07-3"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0953",
+   "pekerjaan": "perbaikan.terima",
+   "kelas": "pintu",
+   "alamat": "POST /api/repair-orders/{ro_id}/receive",
+   "kode": "backend/routers/repair_orders.py:157",
+   "baris": [
+    "L8-K07-1",
+    "L8-K07-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0954",
+   "pekerjaan": "perbaikan.terima",
+   "kelas": "pintu",
+   "alamat": "POST /api/repair-orders/{ro_id}/receive-back",
+   "kode": "backend/routers/repair_orders.py:187",
+   "baris": [
+    "L8-K07-3"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0955",
+   "pekerjaan": "perbaikan.kirim",
+   "kelas": "pintu",
+   "alamat": "POST /api/repair-orders/{ro_id}/send",
+   "kode": "backend/routers/repair_orders.py:145",
+   "baris": [
+    "L8-K06-1",
+    "L8-K06-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0963",
+   "pekerjaan": "klaim_retur.kirim",
+   "kelas": "pintu",
+   "alamat": "POST /api/sales-returns-claims/{claim_id}/forward",
+   "kode": "backend/routers/return_claims.py:122",
+   "baris": [
+    "L8-K27-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0964",
+   "pekerjaan": "barang_retur.putuskan",
+   "kelas": "pintu",
+   "alamat": "POST /api/sales-returns/{return_id}/disposition/internal",
+   "kode": "backend/routers/return_disposition.py:91",
+   "baris": [],
+   "luar": "keputusan tujuan; pindahnya lewat retur antar-PT"
+  },
+  {
+   "id": "A0965",
+   "pekerjaan": "barang_retur.putuskan",
+   "kelas": "langkah",
+   "alamat": "POST /api/sales-returns/{return_id}/disposition/photos",
+   "kode": "backend/routers/return_disposition.py:116",
+   "baris": [
+    "L8-K31-3"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0966",
+   "pekerjaan": "barang_retur.putuskan",
+   "kelas": "pintu",
+   "alamat": "POST /api/sales-returns/{return_id}/disposition/supplier",
+   "kode": "backend/routers/return_disposition.py:96",
+   "baris": [
+    "L8-K27-1",
+    "L8-K31-3"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0967",
+   "pekerjaan": "kiriman_retur.buat",
+   "kelas": "pintu",
+   "alamat": "POST /api/sales-returns-manifests",
+   "kode": "backend/routers/return_manifests.py:155",
+   "baris": [
+    "L8-K24-1",
+    "L8-K24-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0970",
+   "pekerjaan": "kiriman_retur.berangkatkan",
+   "kelas": "pintu",
+   "alamat": "POST /api/sales-returns-manifests/{manifest_id}/dispatch",
+   "kode": "backend/routers/return_manifests.py:184",
+   "baris": [
+    "L8-K24-1",
+    "L8-K24-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0971",
+   "pekerjaan": "barang_retur.terima",
+   "kelas": "pintu",
+   "alamat": "POST /api/sales-returns-manifests/{manifest_id}/receive",
+   "kode": "backend/routers/return_manifests.py:192",
+   "baris": [
+    "L8-K25-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0972",
+   "pekerjaan": "kiriman_retur.muat",
+   "kelas": "pintu",
+   "alamat": "POST /api/sales-returns-manifests/{manifest_id}/rolls",
+   "kode": "backend/routers/return_manifests.py:168",
+   "baris": [
+    "L8-K24-1",
+    "L8-K24-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0973",
+   "pekerjaan": "kiriman_retur.muat",
+   "kelas": "langkah",
+   "alamat": "DELETE /api/sales-returns-manifests/{manifest_id}/rolls/{roll_id}",
+   "kode": "backend/routers/return_manifests.py:176",
+   "baris": [
+    "L8-K24-1",
+    "L8-K24-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0986",
+   "pekerjaan": "gerbang.catat",
+   "kelas": "teknis",
+   "alamat": "POST /api/rfid/gate/simulate",
+   "kode": "backend/routers/rfid.py:546",
+   "baris": [],
+   "luar": "simulasi"
+  },
+  {
+   "id": "A0988",
+   "pekerjaan": "gerbang.putuskan",
+   "kelas": "pintu",
+   "alamat": "POST /api/rfid/incidents/{incident_id}/acknowledge",
+   "kode": "backend/routers/rfid.py:889",
+   "baris": [
+    "L8-K33-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0989",
+   "pekerjaan": "gerbang.putuskan",
+   "kelas": "pintu",
+   "alamat": "POST /api/rfid/incidents/{incident_id}/resolve",
+   "kode": "backend/routers/rfid.py:900",
+   "baris": [
+    "L8-K33-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0990",
+   "pekerjaan": "gerbang.catat",
+   "kelas": "pintu",
+   "alamat": "POST /api/rfid/ingest",
+   "kode": "backend/routers/rfid.py:829",
+   "baris": [
+    "L8-K21-4",
+    "L8-K24-3",
+    "L8-K33-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0991",
+   "pekerjaan": "gerbang.putuskan",
+   "kelas": "pintu",
+   "alamat": "POST /api/rfid/passages/{passage_id}/acknowledge",
+   "kode": "backend/routers/rfid.py:532",
+   "baris": [
+    "L8-K33-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A0998",
+   "pekerjaan": "penempatan_rak.tetapkan",
+   "kelas": "pintu",
+   "alamat": "POST /api/rfid/rolls/set-routing",
+   "kode": "backend/routers/rfid.py:782",
+   "baris": [],
+   "luar": "mengganti tahap roll"
+  },
+  {
+   "id": "A1023",
+   "pekerjaan": "gerbang.catat",
+   "kelas": "langkah",
+   "alamat": "POST /api/rfid/v2/events",
+   "kode": "backend/routers/rfid_v2.py:104",
+   "baris": [
+    "L8-K33-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1027",
+   "pekerjaan": "gerbang.putuskan",
+   "kelas": "pintu",
+   "alamat": "POST /api/rfid/v2/passages/{passage_id}/acknowledge",
+   "kode": "backend/routers/rfid_v2.py:242",
+   "baris": [
+    "L8-K33-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1028",
+   "pekerjaan": "gerbang.catat",
+   "kelas": "pintu",
+   "alamat": "POST /api/rfid/v2/passages/{passage_id}/close",
+   "kode": "backend/routers/rfid_v2.py:121",
+   "baris": [
+    "L8-K09-4",
+    "L8-K11-3",
+    "L8-K21-4",
+    "L8-K24-3",
+    "L8-K27-3",
+    "L8-K33-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1029",
+   "pekerjaan": "gerbang.putuskan",
+   "kelas": "pintu",
+   "alamat": "POST /api/rfid/v2/ops/devices/{device_id}/gate-latch/acknowledge",
+   "kode": "backend/routers/rfid_v2_ops.py:96",
+   "baris": [
+    "L8-K33-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1034",
+   "pekerjaan": "gerbang.catat",
+   "kelas": "teknis",
+   "alamat": "POST /api/rfid/v2/ops/devices/{device_id}/simulate",
+   "kode": "backend/routers/rfid_v2_ops.py:184",
+   "baris": [],
+   "luar": "simulasi"
+  },
+  {
+   "id": "A1035",
+   "pekerjaan": "gerbang.tutup",
+   "kelas": "pintu",
+   "alamat": "POST /api/rfid/v2/ops/doc-sessions/{source_type}/{source_id}/close",
+   "kode": "backend/routers/rfid_v2_ops.py:76",
+   "baris": [
+    "L8-K33-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1037",
+   "pekerjaan": "gerbang.putuskan",
+   "kelas": "tanpa_pemakai",
+   "alamat": "POST /api/rfid/v2/ops/crossings/move",
+   "kode": "backend/routers/rfid_v2_review.py:196",
+   "baris": [
+    "L8-K33-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1038",
+   "pekerjaan": "gerbang.putuskan",
+   "kelas": "tanpa_pemakai",
+   "alamat": "POST /api/rfid/v2/ops/crossings/release",
+   "kode": "backend/routers/rfid_v2_review.py:182",
+   "baris": [
+    "L8-K33-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1039",
+   "pekerjaan": "gerbang.putuskan",
+   "kelas": "pintu",
+   "alamat": "POST /api/rfid/v2/ops/reviews/{case_id}/acknowledge-latch",
+   "kode": "backend/routers/rfid_v2_review.py:137",
+   "baris": [
+    "L8-K33-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1040",
+   "pekerjaan": "gerbang.putuskan",
+   "kelas": "pintu",
+   "alamat": "POST /api/rfid/v2/ops/reviews/{case_id}/dismiss",
+   "kode": "backend/routers/rfid_v2_review.py:128",
+   "baris": [],
+   "luar": "menutup kasus gerbang"
+  },
+  {
+   "id": "A1041",
+   "pekerjaan": "gerbang.putuskan",
+   "kelas": "pintu",
+   "alamat": "POST /api/rfid/v2/ops/reviews/{case_id}/retry",
+   "kode": "backend/routers/rfid_v2_review.py:147",
+   "baris": [],
+   "luar": "mengulang kasus gerbang"
+  },
+  {
+   "id": "A1042",
+   "pekerjaan": "gerbang.putuskan",
+   "kelas": "pintu",
+   "alamat": "POST /api/rfid/v2/ops/reviews/{case_id}/rolls/accept",
+   "kode": "backend/routers/rfid_v2_review.py:98",
+   "baris": [
+    "L8-K33-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1043",
+   "pekerjaan": "gerbang.putuskan",
+   "kelas": "pintu",
+   "alamat": "POST /api/rfid/v2/ops/reviews/{case_id}/rolls/reject",
+   "kode": "backend/routers/rfid_v2_review.py:108",
+   "baris": [
+    "L8-K33-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1044",
+   "pekerjaan": "gerbang.putuskan",
+   "kelas": "pintu",
+   "alamat": "POST /api/rfid/v2/ops/reviews/{case_id}/rolls/rescan",
+   "kode": "backend/routers/rfid_v2_review.py:119",
+   "baris": [
+    "L8-K33-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1054",
+   "pekerjaan": "contoh_rnd.serahkan",
+   "kelas": "pintu",
+   "alamat": "POST /api/rnd/samples/{sample_id}/deliver",
+   "kode": "backend/routers/rnd.py:891",
+   "baris": [
+    "L8-K29-3"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1055",
+   "pekerjaan": "contoh_rnd.terima",
+   "kelas": "pintu",
+   "alamat": "POST /api/rnd/samples/{sample_id}/finish",
+   "kode": "backend/routers/rnd.py:873",
+   "baris": [
+    "L8-K29-3"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1056",
+   "pekerjaan": "contoh_rnd.ambil",
+   "kelas": "pintu",
+   "alamat": "POST /api/rnd/samples/{sample_id}/issue-material",
+   "kode": "backend/routers/rnd.py:833",
+   "baris": [
+    "L8-K29-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1058",
+   "pekerjaan": "contoh_rnd.kirim",
+   "kelas": "langkah",
+   "alamat": "POST /api/rnd/samples/{sample_id}/rounds",
+   "kode": "backend/routers/rnd.py:627",
+   "baris": [
+    "L8-K29-3"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1062",
+   "pekerjaan": "contoh_rnd.kirim",
+   "kelas": "pintu",
+   "alamat": "POST /api/rnd/samples/{sample_id}/send",
+   "kode": "backend/routers/rnd.py:608",
+   "baris": [
+    "L8-K29-3"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1063",
+   "pekerjaan": "contoh_rnd.kirim",
+   "kelas": "pintu",
+   "alamat": "POST /api/rnd/samples/{sample_id}/send-batch",
+   "kode": "backend/routers/rnd.py:477",
+   "baris": [
+    "L8-K29-3"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1092",
+   "pekerjaan": "pesanan.terima",
+   "kelas": "pintu",
+   "alamat": "POST /api/sales-orders/{order_id}/mark-delivered",
+   "kode": "backend/routers/sales_orders_extra.py:617",
+   "baris": [
+    "L8-K18-3",
+    "L8-K20-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1102",
+   "pekerjaan": "barang_retur.kirim",
+   "kelas": "pintu",
+   "alamat": "POST /api/sales-returns/{return_id}/cutloss/{ctl_id}/return-shipment",
+   "kode": "backend/routers/sales_return_exceptions.py:230",
+   "baris": [
+    "L8-K26-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1103",
+   "pekerjaan": "barang_retur.putuskan",
+   "kelas": "pintu",
+   "alamat": "POST /api/sales-returns/{return_id}/cutloss/{ctl_id}/split",
+   "kode": "backend/routers/sales_return_exceptions.py:221",
+   "baris": [],
+   "luar": "membelah roll retur di gudang"
+  },
+  {
+   "id": "A1114",
+   "pekerjaan": "klaim_retur.kirim",
+   "kelas": "pintu",
+   "alamat": "POST /api/sales-returns/{return_id}/create-purchase-return",
+   "kode": "backend/routers/sales_returns.py:1145",
+   "baris": [
+    "L8-K27-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1117",
+   "pekerjaan": "barang_retur.terima",
+   "kelas": "pintu",
+   "alamat": "POST /api/sales-returns/{return_id}/journey/scan",
+   "kode": "backend/routers/sales_returns.py:1366",
+   "baris": [
+    "L8-K23-1",
+    "L8-K23-2",
+    "L8-K24-2",
+    "L8-K25-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1118",
+   "pekerjaan": "barang_retur.terima",
+   "kelas": "pintu",
+   "alamat": "POST /api/sales-returns/{return_id}/milestone",
+   "kode": "backend/routers/sales_returns.py:560",
+   "baris": [
+    "L8-K23-1",
+    "L8-K23-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1119",
+   "pekerjaan": "barang_retur.putuskan",
+   "kelas": "pintu",
+   "alamat": "POST /api/sales-returns/{return_id}/quarantine/release",
+   "kode": "backend/routers/sales_returns.py:1059",
+   "baris": [],
+   "luar": "keputusan karantina"
+  },
+  {
+   "id": "A1121",
+   "pekerjaan": "barang_retur.pindahkan",
+   "kelas": "tanpa_pemakai",
+   "alamat": "POST /api/sales-returns/{return_id}/relocate",
+   "kode": "backend/routers/sales_returns.py:1421",
+   "baris": [],
+   "luar": "pintu mati (409)"
+  },
+  {
+   "id": "A1122",
+   "pekerjaan": "barang_retur.ambil",
+   "kelas": "pintu",
+   "alamat": "PUT /api/sales-returns/{return_id}/return-shipment",
+   "kode": "backend/routers/sales_returns.py:542",
+   "baris": [
+    "L8-K22-3"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1127",
+   "pekerjaan": "barang_retur.kirim",
+   "kelas": "pintu",
+   "alamat": "POST /api/sales-returns/{return_id}/roll-settlement/back-shipment",
+   "kode": "backend/routers/sales_returns.py:916",
+   "baris": [
+    "L8-K26-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1130",
+   "pekerjaan": "barang_retur.pindahkan",
+   "kelas": "pintu",
+   "alamat": "POST /api/sales-returns/{return_id}/rolls/{roll_id}/transfer-ownership",
+   "kode": "backend/routers/sales_returns.py:1115",
+   "baris": [],
+   "luar": "ganti pemilik, kain diam"
+  },
+  {
+   "id": "A1137",
+   "pekerjaan": "barang_retur.kirim",
+   "kelas": "pintu",
+   "alamat": "POST /api/sales-returns/{return_id}/kembalikan",
+   "kode": "backend/routers/sales_returns_qc2.py:160",
+   "baris": [
+    "L8-K26-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1138",
+   "pekerjaan": "barang_retur.ambil",
+   "kelas": "pintu",
+   "alamat": "POST /api/sales-returns/{return_id}/qc2/pickup",
+   "kode": "backend/routers/sales_returns_qc2.py:135",
+   "baris": [
+    "L8-K22-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1139",
+   "pekerjaan": "barang_retur.ambil",
+   "kelas": "langkah",
+   "alamat": "POST /api/sales-returns/{return_id}/qc2/receipt-log",
+   "kode": "backend/routers/sales_returns_qc2.py:179",
+   "baris": [
+    "L8-K22-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1140",
+   "pekerjaan": "barang_retur.kirim",
+   "kelas": "pintu",
+   "alamat": "POST /api/sales-returns/{return_id}/qc2/return-to-customer",
+   "kode": "backend/routers/sales_returns_qc2.py:146",
+   "baris": [
+    "L8-K26-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1141",
+   "pekerjaan": "barang_retur.putuskan",
+   "kelas": "pintu",
+   "alamat": "POST /api/sales-returns/{return_id}/qc2/rolls/{roll_id}/fate",
+   "kode": "backend/routers/sales_returns_qc2.py:253",
+   "baris": [
+    "L8-K31-3"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1142",
+   "pekerjaan": "barang_retur.catat",
+   "kelas": "pintu",
+   "alamat": "POST /api/sales-returns/{return_id}/qc2/rolls/{roll_id}/found",
+   "kode": "backend/routers/sales_returns_qc2.py:209",
+   "baris": [
+    "L8-K23-4"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1143",
+   "pekerjaan": "barang_retur.catat",
+   "kelas": "pintu",
+   "alamat": "POST /api/sales-returns/{return_id}/qc2/rolls/{roll_id}/lost",
+   "kode": "backend/routers/sales_returns_qc2.py:192",
+   "baris": [
+    "L8-K23-4"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1149",
+   "pekerjaan": "pesanan_contoh.potong",
+   "kelas": "pintu",
+   "alamat": "POST /api/outbound/so/{order_id}/cut-samples",
+   "kode": "backend/routers/sample_sales.py:99",
+   "baris": [
+    "L8-K14-1",
+    "L8-K14-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1150",
+   "pekerjaan": "pesanan_contoh.potong",
+   "kelas": "pintu",
+   "alamat": "POST /api/outbound/tasks/{task_id}/cut-sample",
+   "kode": "backend/routers/sample_sales.py:83",
+   "baris": [
+    "L8-K14-1",
+    "L8-K14-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1201",
+   "pekerjaan": "stok.proses",
+   "kelas": "pintu",
+   "alamat": "POST /api/stock/wip/start",
+   "kode": "backend/routers/stock_buckets.py:102",
+   "baris": [],
+   "luar": "menandai proses, kain diam"
+  },
+  {
+   "id": "A1202",
+   "pekerjaan": "stok.proses",
+   "kelas": "pintu",
+   "alamat": "POST /api/stock/wip/{wip_id}/complete",
+   "kode": "backend/routers/stock_buckets.py:114",
+   "baris": [
+    "L8-K07-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1276",
+   "pekerjaan": "pindah_gudang.batal",
+   "kelas": "pintu",
+   "alamat": "DELETE /api/transfers/{transfer_id}",
+   "kode": "backend/routers/transfers.py:747",
+   "baris": [
+    "L8-K08-3"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1278",
+   "pekerjaan": "pindah_gudang.catat",
+   "kelas": "pintu",
+   "alamat": "POST /api/transfers/{transfer_id}/exceptions",
+   "kode": "backend/routers/transfers.py:434",
+   "baris": [
+    "L8-K09-1",
+    "L8-K09-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1279",
+   "pekerjaan": "pindah_gudang.putuskan",
+   "kelas": "pintu",
+   "alamat": "POST /api/transfers/{transfer_id}/exceptions/{exc_id}/resolve",
+   "kode": "backend/routers/transfers.py:444",
+   "baris": [
+    "L8-K09-1"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1280",
+   "pekerjaan": "pindah_gudang.terima",
+   "kelas": "pintu",
+   "alamat": "POST /api/transfers/{transfer_id}/receive",
+   "kode": "backend/routers/transfers.py:422",
+   "baris": [
+    "L8-K09-1",
+    "L8-K09-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1282",
+   "pekerjaan": "pindah_gudang.berangkatkan",
+   "kelas": "pintu",
+   "alamat": "POST /api/transfers/{transfer_id}/status",
+   "kode": "backend/routers/transfers.py:692",
+   "baris": [
+    "L8-K08-1",
+    "L8-K08-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1327",
+   "pekerjaan": "stok.catat",
+   "kelas": "tanpa_pemakai",
+   "alamat": "POST /api/wms/tasks",
+   "kode": "backend/routers/wms.py:113",
+   "baris": [
+    "L8-K01-6"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "A1330",
+   "pekerjaan": "barang_keluar.pindai",
+   "kelas": "tanpa_pemakai",
+   "alamat": "POST /api/wms/tasks/{task_id}/scan",
+   "kode": "backend/routers/wms.py:257",
+   "baris": [
+    "L8-K13-2"
+   ],
+   "luar": ""
+  },
+  {
+   "id": "J036",
+   "pekerjaan": "gerbang.catat",
+   "kelas": "teknis",
+   "alamat": "JOB ",
+   "kode": "",
+   "baris": [],
+   "luar": "penerus gerbang"
+  },
+  {
+   "id": "J037",
+   "pekerjaan": "gerbang.catat",
+   "kelas": "teknis",
+   "alamat": "JOB ",
+   "kode": "",
+   "baris": [],
+   "luar": "arsip gerbang"
+  }
+ ],
+ "mutasi": [
+  {
+   "jenis": "bucket_move",
+   "jumlah_tulisan": 1,
+   "kejadian": "judul mutasi, bukan kejadian"
+  },
+  {
+   "jenis": "cut_waste",
+   "jumlah_tulisan": 2,
+   "kejadian": "K14"
+  },
+  {
+   "jenis": "cutloss_return_customer",
+   "jumlah_tulisan": 1,
+   "kejadian": "K26"
+  },
+  {
+   "jenis": "cycle_count_adjustment",
+   "jumlah_tulisan": 2,
+   "kejadian": "di luar (opname)"
+  },
+  {
+   "jenis": "goods_back",
+   "jumlah_tulisan": 1,
+   "kejadian": "K28"
+  },
+  {
+   "jenis": "hold",
+   "jumlah_tulisan": 1,
+   "kejadian": "di luar (tahan)"
+  },
+  {
+   "jenis": "hold_release",
+   "jumlah_tulisan": 1,
+   "kejadian": "di luar (tahan)"
+  },
+  {
+   "jenis": "inbound_receiving",
+   "jumlah_tulisan": 1,
+   "kejadian": "K01, K03"
+  },
+  {
+   "jenis": "initial_stock",
+   "jumlah_tulisan": 2,
+   "kejadian": "K01"
+  },
+  {
+   "jenis": "manual_receipt",
+   "jumlah_tulisan": 1,
+   "kejadian": "K01"
+  },
+  {
+   "jenis": "mdq_cut",
+   "jumlah_tulisan": 1,
+   "kejadian": "K14"
+  },
+  {
+   "jenis": "outbound_ship",
+   "jumlah_tulisan": 1,
+   "kejadian": "K16"
+  },
+  {
+   "jenis": "outbound_ship_cancelled",
+   "jumlah_tulisan": 1,
+   "kejadian": "K21"
+  },
+  {
+   "jenis": "production_consume",
+   "jumlah_tulisan": 3,
+   "kejadian": "K34"
+  },
+  {
+   "jenis": "production_consume_reversal",
+   "jumlah_tulisan": 1,
+   "kejadian": "K34"
+  },
+  {
+   "jenis": "putaway",
+   "jumlah_tulisan": 1,
+   "kejadian": "K12"
+  },
+  {
+   "jenis": "qc_reject_return",
+   "jumlah_tulisan": 1,
+   "kejadian": "K27"
+  },
+  {
+   "jenis": "qc_return_rejected_back",
+   "jumlah_tulisan": 1,
+   "kejadian": "K28"
+  },
+  {
+   "jenis": "release_reservation",
+   "jumlah_tulisan": 9,
+   "kejadian": "di luar (cadangan)"
+  },
+  {
+   "jenis": "repair_cancel",
+   "jumlah_tulisan": 1,
+   "kejadian": "K07"
+  },
+  {
+   "jenis": "repair_ganti_keluar",
+   "jumlah_tulisan": 1,
+   "kejadian": "K07"
+  },
+  {
+   "jenis": "repair_loss",
+   "jumlah_tulisan": 1,
+   "kejadian": "K07"
+  },
+  {
+   "jenis": "repair_send",
+   "jumlah_tulisan": 1,
+   "kejadian": "K06"
+  },
+  {
+   "jenis": "reservation",
+   "jumlah_tulisan": 4,
+   "kejadian": "di luar (cadangan)"
+  },
+  {
+   "jenis": "return_cutloss_intake",
+   "jumlah_tulisan": 1,
+   "kejadian": "K23"
+  },
+  {
+   "jenis": "return_disposal",
+   "jumlah_tulisan": 4,
+   "kejadian": "K31"
+  },
+  {
+   "jenis": "return_out",
+   "jumlah_tulisan": 1,
+   "kejadian": "K27"
+  },
+  {
+   "jenis": "return_out_reversal",
+   "jumlah_tulisan": 1,
+   "kejadian": "K28"
+  },
+  {
+   "jenis": "return_qc_adjust",
+   "jumlah_tulisan": 1,
+   "kejadian": "K23"
+  },
+  {
+   "jenis": "return_quarantine_in",
+   "jumlah_tulisan": 2,
+   "kejadian": "K23, K25"
+  },
+  {
+   "jenis": "return_reversal_out",
+   "jumlah_tulisan": 2,
+   "kejadian": "K26"
+  },
+  {
+   "jenis": "roll_correction",
+   "jumlah_tulisan": 2,
+   "kejadian": "di luar (ubah data roll)"
+  },
+  {
+   "jenis": "roll_cut",
+   "jumlah_tulisan": 1,
+   "kejadian": "K14"
+  },
+  {
+   "jenis": "sample_cut",
+   "jumlah_tulisan": 1,
+   "kejadian": "K14"
+  },
+  {
+   "jenis": "sample_issue",
+   "jumlah_tulisan": 1,
+   "kejadian": "K29"
+  },
+  {
+   "jenis": "subcon_consume",
+   "jumlah_tulisan": 1,
+   "kejadian": "K03"
+  },
+  {
+   "jenis": "subcon_issue",
+   "jumlah_tulisan": 3,
+   "kejadian": "K04"
+  },
+  {
+   "jenis": "subcon_issue_rollback",
+   "jumlah_tulisan": 1,
+   "kejadian": "K05"
+  },
+  {
+   "jenis": "subcon_split",
+   "jumlah_tulisan": 1,
+   "kejadian": "K05"
+  },
+  {
+   "jenis": "transfer_cancelled",
+   "jumlah_tulisan": 2,
+   "kejadian": "K09"
+  },
+  {
+   "jenis": "transfer_in",
+   "jumlah_tulisan": 2,
+   "kejadian": "K09, K11"
+  },
+  {
+   "jenis": "transfer_out",
+   "jumlah_tulisan": 1,
+   "kejadian": "K08, K10"
+  },
+  {
+   "jenis": "wip_complete",
+   "jumlah_tulisan": 1,
+   "kejadian": "K07"
+  },
+  {
+   "jenis": "wip_start",
+   "jumlah_tulisan": 1,
+   "kejadian": "di luar (tanda proses)"
+  },
+  {
+   "jenis": "writeoff_reversal",
+   "jumlah_tulisan": 1,
+   "kejadian": "K31"
+  }
+ ],
+ "cetakan": [
+  {
+   "jenis": "shipment",
+   "nama": "Surat Jalan",
+   "daftar_roll": "ya, lampiran",
+   "tanda_tangan": "gudang, pengemudi, pelanggan",
+   "sopir_mobil": "ya",
+   "kejadian": "K16"
+  },
+  {
+   "jenis": "delivery_manifest",
+   "nama": "Manifest Kendaraan",
+   "daftar_roll": "nomor roll per surat jalan",
+   "tanda_tangan": "gudang, sopir",
+   "sopir_mobil": "ya",
+   "kejadian": "K17"
+  },
+  {
+   "jenis": "trip_recap",
+   "nama": "Surat Rekap Perjalanan",
+   "daftar_roll": "jumlah roll",
+   "tanda_tangan": "gudang, sopir",
+   "sopir_mobil": "ya",
+   "kejadian": "K17"
+  },
+  {
+   "jenis": "transfer",
+   "nama": "Surat Jalan Transfer",
+   "daftar_roll": "ya",
+   "tanda_tangan": "pengirim, pengangkut, penerima (nama kosong)",
+   "sopir_mobil": "tidak",
+   "kejadian": "K08, K30"
+  },
+  {
+   "jenis": "makloon_sj",
+   "nama": "Surat Jalan Kirim Bahan Makloon",
+   "daftar_roll": "ya",
+   "tanda_tangan": "penerima, pengirim, pembuat",
+   "sopir_mobil": "tidak",
+   "kejadian": "K04"
+  },
+  {
+   "jenis": "manual_issue",
+   "nama": "Surat Jalan Barang Keluar Manual",
+   "daftar_roll": "ya, lampiran",
+   "tanda_tangan": "gudang, pengemudi, penerima",
+   "sopir_mobil": "bila diisi",
+   "kejadian": "K32"
+  },
+  {
+   "jenis": "purchase_return",
+   "nama": "Nota Retur Beli",
+   "daftar_roll": "TIDAK, hanya jumlah",
+   "tanda_tangan": "dibuat, disetujui",
+   "sopir_mobil": "kurir bila diisi",
+   "kejadian": "K27"
+  },
+  {
+   "jenis": "picking_list",
+   "nama": "Surat Pengambilan Barang",
+   "daftar_roll": "ya",
+   "tanda_tangan": "-",
+   "sopir_mobil": "-",
+   "kejadian": "K13"
+  },
+  {
+   "jenis": "goods_receipt",
+   "nama": "Bukti Kedatangan Barang",
+   "daftar_roll": "ya",
+   "tanda_tangan": "ya",
+   "sopir_mobil": "plat dari surat",
+   "kejadian": "K01"
+  },
+  {
+   "jenis": "po_receipt",
+   "nama": "Bukti Terima per PO",
+   "daftar_roll": "ya",
+   "tanda_tangan": "ya",
+   "sopir_mobil": "tidak",
+   "kejadian": "K01"
+  },
+  {
+   "jenis": "put_away",
+   "nama": "Daftar Put-Away",
+   "daftar_roll": "ya",
+   "tanda_tangan": "-",
+   "sopir_mobil": "-",
+   "kejadian": "K12"
+  },
+  {
+   "jenis": "(cetak layar) kiriman retur",
+   "nama": "Daftar kiriman retur",
+   "daftar_roll": "ya",
+   "tanda_tangan": "garis pengirim dan penerima",
+   "sopir_mobil": "ya",
+   "kejadian": "K24"
+  },
+  {
+   "jenis": "(cetak layar) tanda terima retur",
+   "nama": "Tanda terima pengambilan retur",
+   "daftar_roll": "ya",
+   "tanda_tangan": "-",
+   "sopir_mobil": "pemegang",
+   "kejadian": "K22"
+  },
+  {
+   "jenis": "(tidak ada) perbaikan",
+   "nama": "Surat jalan perbaikan",
+   "daftar_roll": "TIDAK ADA",
+   "tanda_tangan": "-",
+   "sopir_mobil": "-",
+   "kejadian": "K06"
+  },
+  {
+   "jenis": "(tidak ada) perintah simpan",
+   "nama": "Daftar perintah simpan",
+   "daftar_roll": "TIDAK ADA",
+   "tanda_tangan": "-",
+   "sopir_mobil": "-",
+   "kejadian": "K10"
+  }
+ ],
+ "gerbang": [
+  {
+   "dokumen": "surat jalan pelanggan",
+   "keluar": "hijau sekali; truk kedua merah",
+   "masuk": "merah (juga saat dibawa pulang)",
+   "kejadian": "K17, K21"
+  },
+  {
+   "dokumen": "pindah gudang",
+   "keluar": "hijau",
+   "masuk": "hijau di tujuan; kembali ke asal merah",
+   "kejadian": "K08, K09"
+  },
+  {
+   "dokumen": "perintah simpan",
+   "keluar": "hijau",
+   "masuk": "hijau",
+   "kejadian": "K10, K11"
+  },
+  {
+   "dokumen": "bahan makloon",
+   "keluar": "hijau",
+   "masuk": "hijau hanya bila order dibatalkan",
+   "kejadian": "K04, K05"
+  },
+  {
+   "dokumen": "perbaikan",
+   "keluar": "hijau",
+   "masuk": "hijau di gudang asal",
+   "kejadian": "K06, K07"
+  },
+  {
+   "dokumen": "hasil makloon dan barang pemasok",
+   "keluar": "tidak berlaku",
+   "masuk": "belum bertag",
+   "kejadian": "K01, K03"
+  },
+  {
+   "dokumen": "retur pelanggan",
+   "keluar": "merah (karantina)",
+   "masuk": "keterangan bila gudang asalnya sama, selain itu merah",
+   "kejadian": "K23, K24"
+  },
+  {
+   "dokumen": "retur ke pemasok",
+   "keluar": "merah (karantina)",
+   "masuk": "-",
+   "kejadian": "K27"
+  },
+  {
+   "dokumen": "barang keluar manual",
+   "keluar": "merah (sudah keluar); menunggu keputusan pemilik",
+   "masuk": "-",
+   "kejadian": "K32"
+  }
+ ],
+ "c72": [
+  {
+   "tugas": "putaway_in",
+   "kejadian": "K11"
+  },
+  {
+   "tugas": "outbound_so",
+   "kejadian": "K15"
+  },
+  {
+   "tugas": "outbound_sample",
+   "kejadian": "K15"
+  },
+  {
+   "tugas": "outbound_makloon",
+   "kejadian": "K04"
+  },
+  {
+   "tugas": "transfer_in",
+   "kejadian": "K09"
+  },
+  {
+   "tugas": "cutting",
+   "kejadian": "K14"
+  },
+  {
+   "tugas": "cycle_count",
+   "kejadian": "di luar (opname)"
+  },
+  {
+   "tugas": "print_verify",
+   "kejadian": "di luar (label)"
+  },
+  {
+   "tugas": "registration",
+   "kejadian": "di luar (stok awal)"
+  },
+  {
+   "tugas": "barang keluar manual",
+   "kejadian": "K32"
+  }
+ ]
+}
