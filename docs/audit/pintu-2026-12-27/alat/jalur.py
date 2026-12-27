@@ -184,8 +184,10 @@ def ringkas(jejak):
                 "kolom": sorted({q for u in v if u["op"] == "ubah" for q in u["isi"]})} for k, v in jejak.items()}
 
 
-def banding(a, b, nama=("A", "B")):
-    """Beda hasil dua pintu, per koleksi dan kolom. Kosong = keadaan akhirnya sama."""
+CATATAN = {"audit_logs", "number_sequences", "doc_events", "users", "customer_balances", "inventory_balances", "idempotency", "fact_sales_lines"}   # ikut berubah di hampir semua pekerjaan
+def banding(a, b, nama=("A", "B"), inti=False):
+    """Beda hasil dua pintu, per koleksi dan kolom. Kosong = keadaan akhirnya sama. `inti=True` melewati catatan pendamping (jejak, nomor urut, saldo turunan)."""
+    if inti: a, b = ({k: v for k, v in x.items() if k not in CATATAN} for x in (a, b))
     b_ = defaultdict(list); f = lambda v: json.dumps(v, ensure_ascii=False, sort_keys=True, default=str)
     for k in sorted(set(a) | set(b)):
         x, y = a.get(k, []), b.get(k, [])
