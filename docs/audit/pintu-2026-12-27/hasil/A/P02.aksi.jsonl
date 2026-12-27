@@ -1,0 +1,67 @@
+{"id": "A0035", "pekerjaan": "koreksi_pesanan.tetapkan", "kelas": "pintu", "ket": "Daftar alasan koreksi (nama, aktif, wajib catatan) yang muncul di Ubah pesanan dan izin kredit", "layar": ["amendment-reasons"]}
+{"id": "A0036", "pekerjaan": "pesanan.ubah", "kelas": "tanpa_pemakai", "ket": "Cara lama mengusulkan koreksi harga/jumlah; diteruskan ke pintu yang sama dengan Ubah pesanan. Dicek: tidak ada `axios.post(.../amendments)` di layar, komentar amendmentApi.js menyebut sudah pindah, tidak dipakai middleware/Tanya KN", "layar": []}
+{"id": "A0037", "pekerjaan": "pesanan.ubah", "kelas": "tanpa_pemakai", "ket": "Pratinjau koreksi cara lama; dicek sama dengan A0036", "layar": []}
+{"id": "A0038", "pekerjaan": "pesanan.unggah_bukti", "kelas": "langkah", "ket": "Foto bukti permintaan toko untuk satu permintaan perubahan", "layar": ["orders", "amendments", "hp:sales/Pesanan"]}
+{"id": "A0039", "pekerjaan": "koreksi_pesanan.putuskan", "kelas": "pintu", "ket": "Menyetujui atau menolak permintaan perubahan pesanan; setuju = pesanan, stok, dan nota langsung berubah", "layar": ["amendments", "orders", "approval-inbox", "hp:persetujuan"]}
+{"id": "A0040", "pekerjaan": "nota_kredit.putuskan", "kelas": "pintu", "ket": "Finance mengoreksi nilai, menerbitkan, atau membatalkan nota kredit karena satu barang Pesanan Khusus batal", "layar": ["amendments", "orders"]}
+{"id": "A0305", "pekerjaan": "ekatalog.buat", "kelas": "pintu", "ket": "Membuat tautan e-katalog", "layar": ["ekatalog", "hp:sales/E-katalog"]}
+{"id": "A0306", "pekerjaan": "ekatalog.cabut", "kelas": "pintu", "ket": "Mencabut tautan e-katalog", "layar": ["ekatalog", "hp:sales/E-katalog"]}
+{"id": "A0307", "pekerjaan": "ekatalog.ubah", "kelas": "pintu", "ket": "Memperbarui isi dan harga e-katalog memakai data sekarang", "layar": ["ekatalog", "hp:sales/E-katalog"]}
+{"id": "A0308", "pekerjaan": "ekatalog.catat", "kelas": "pintu", "ket": "Halaman publik mencatat dibuka dan barang yang dilihat pelanggan; dipanggil skrip halaman katalog (services/ekatalog_halaman.py:77), jadi daftar induk yang kosong keliru", "layar": ["publik:e-katalog"]}
+{"id": "A0325", "pekerjaan": "etalase.buat", "kelas": "pintu", "ket": "Membuat bagian sorotan baru", "layar": ["etalase"]}
+{"id": "A0326", "pekerjaan": "etalase.hapus", "kelas": "pintu", "ket": "Menghapus bagian sorotan", "layar": ["etalase"]}
+{"id": "A0327", "pekerjaan": "etalase.ubah", "kelas": "pintu", "ket": "Mengubah nama, masa tayang, nyala/mati, dan isi satu bagian sorotan", "layar": ["etalase"]}
+{"id": "A0328", "pekerjaan": "etalase.ubah", "kelas": "pintu", "ket": "Memilih bagian sorotan dari form barang", "layar": ["admin:barang"]}
+{"id": "A0329", "pekerjaan": "etalase.susun", "kelas": "pintu", "ket": "Mengurutkan bagian sorotan", "layar": ["etalase"]}
+{"id": "A0373", "pekerjaan": "permintaan_antar_pt.buat", "kelas": "tanpa_pemakai", "ket": "Cara lama membuat transaksi antar-PT untuk kekurangan pesanan. Dicek: kata `fulfillment/wizard` tidak ada di frontend dan middleware", "layar": []}
+{"id": "A0374", "pekerjaan": "permintaan_beli.buat", "kelas": "tanpa_pemakai", "ket": "Cara lama membuat permintaan beli untuk kekurangan pesanan. Dicek sama dengan A0373", "layar": []}
+{"id": "A0612", "pekerjaan": "permintaan_antar_pt.buat", "kelas": "pintu", "ket": "Meminta barang ke PT lain (dari layar Permintaan Internal dan dari jendela checkout)", "layar": ["internal-requests", "sales"]}
+{"id": "A0613", "pekerjaan": "permintaan_antar_pt.batal", "kelas": "pintu", "ket": "Pengaju atau penindak membatalkan permintaannya", "layar": ["internal-requests"]}
+{"id": "A0614", "pekerjaan": "permintaan_antar_pt.setujui", "kelas": "pintu", "ket": "Memilih PT sumber dan menjadikannya transaksi jual beli antar-PT", "layar": ["internal-requests"]}
+{"id": "A0615", "pekerjaan": "permintaan_antar_pt.tolak", "kelas": "pintu", "ket": "Menolak permintaan ke PT lain", "layar": ["internal-requests"]}
+{"id": "A0765", "pekerjaan": "pesanan.ubah", "kelas": "baca", "ket": "Pratinjau perubahan: selisih nilai, stok, faktur, siapa yang menyetujui; tidak menulis", "layar": ["orders", "hp:sales/Pesanan"]}
+{"id": "A0766", "pekerjaan": "pesanan.ubah", "kelas": "pintu", "ket": "Ubah pesanan: barang, jumlah, harga, diskon, alamat, cara, tanggal, termin, cara bayar", "layar": ["orders", "hp:sales/Pesanan", "amendments"]}
+{"id": "A0806", "pekerjaan": "stok.lepas", "kelas": "pintu", "ket": "Melepas patokan roll untuk pelanggan", "layar": ["inventory"]}
+{"id": "A0807", "pekerjaan": "stok.tahan", "kelas": "pintu", "ket": "Mematok roll untuk pelanggan (rute juga menerima pesanan, tetapi layarnya hanya pelanggan)", "layar": ["inventory"]}
+{"id": "A0817", "pekerjaan": "pesanan_khusus.jadwalkan", "kelas": "pintu", "ket": "Divisi desain, R&D, atau pembelian mengisi perkiraan selesai; tanggal janji ke toko ikut bergeser", "layar": ["rnd-samples", "design-requests", "purchase-orders", "hp:md"]}
+{"id": "A0829", "pekerjaan": "etalase.ubah", "kelas": "tanpa_pemakai", "ket": "Tanda unggulan cara lama. Dicek: `pos/featured` tidak ada di frontend; layar memakai /etalase", "layar": []}
+{"id": "A0929", "pekerjaan": "inspeksi.ajukan", "kelas": "pintu", "ket": "Sales meminta, mengubah, atau membatalkan QC untuk pesanannya", "layar": ["orders", "hp:sales/Pesanan"]}
+{"id": "A0950", "pekerjaan": "kiriman.ubah", "kelas": "pintu", "ket": "Kiriman: membagi, menggabung, mengganti alamat, cara, dan tanggal", "layar": ["orders", "hp:sales/Pesanan"]}
+{"id": "A1075", "pekerjaan": "pesanan.buat", "kelas": "pintu", "ket": "Membuat pesanan (checkout, Pesanan BS, pesanan katalog/sample)", "layar": ["sales", "stock-bs", "sample-orders", "hp:sales/Keranjang", "hp:antrean tanpa sinyal"]}
+{"id": "A1076", "pekerjaan": "pesanan.ubah", "kelas": "tanpa_pemakai", "ket": "Mengubah nama sales, kebijakan kirim, dan catatan langsung. Dicek: tidak ada `axios.patch` ke /sales-orders di frontend; semua yang tercatat hanya alamat GET/POST yang mirip", "layar": []}
+{"id": "A1077", "pekerjaan": "batas_kredit.periksa", "kelas": "pintu", "ket": "Periksa ulang kredit pesanan yang ditahan; lolos = tahanan dilepas", "layar": ["orders", "credit-overrides"]}
+{"id": "A1078", "pekerjaan": "pesanan.buat", "kelas": "baca", "ket": "Pratinjau stok PT sendiri, PT lain, dan yang akan datang di checkout", "layar": ["sales"]}
+{"id": "A1079", "pekerjaan": "pesanan.buat", "kelas": "baca", "ket": "Pratinjau lot dan kota di checkout", "layar": ["sales"]}
+{"id": "A1080", "pekerjaan": "pesanan.buat", "kelas": "baca", "ket": "Menghitung pilihan genap roll untuk jumlah yang diketik", "layar": ["sales", "hp:sales/Katalog"]}
+{"id": "A1081", "pekerjaan": "pesanan.setujui", "kelas": "pintu", "ket": "Tombol Setujui di rincian pesanan", "layar": ["orders"]}
+{"id": "A1082", "pekerjaan": "pesanan.batal", "kelas": "pintu", "ket": "Membatalkan, atau mengajukan pembatalan bila sudah dibayar/disiapkan", "layar": ["orders", "hp:sales/Pesanan (hanya sesudah harga ditolak)"]}
+{"id": "A1083", "pekerjaan": "pesanan.batal", "kelas": "pintu", "ket": "Memutus permintaan batal atau tutup sisa; setuju = langsung dijalankan", "layar": ["orders"]}
+{"id": "A1084", "pekerjaan": "pesanan.batal", "kelas": "langkah", "ket": "Menarik kembali permintaan batal/tutup sisa", "layar": ["orders"]}
+{"id": "A1085", "pekerjaan": "pesanan.tutup", "kelas": "pintu", "ket": "Menutup sisa pesanan yang dikirim sebagian", "layar": ["orders"]}
+{"id": "A1086", "pekerjaan": "pesanan.lepas", "kelas": "tanpa_pemakai", "ket": "Konfirmasi cara lama. Dicek: `confirmOrder` di workDeskApi.js tidak diimpor siapa pun; `onConfirm` dikirim ke rincian pesanan tetapi tidak pernah dipanggil", "layar": []}
+{"id": "A1087", "pekerjaan": "kiriman.setujui", "kelas": "pintu", "ket": "Izin mengirim walau termin belum dibayar", "layar": ["orders", "operations", "hp:sales/Pesanan"]}
+{"id": "A1088", "pekerjaan": "kiriman.setujui", "kelas": "pintu", "ket": "Mencabut izin kirim tanpa lunas", "layar": ["orders", "operations", "hp:sales/Pesanan"]}
+{"id": "A1089", "pekerjaan": "cadangan_roll.ubah", "kelas": "pintu", "ket": "Memperpanjang batas tahan barang", "layar": ["keep-pending"]}
+{"id": "A1090", "pekerjaan": "cadangan_roll.kunci", "kelas": "pintu", "ket": "Ganti roll satu barang pesanan", "layar": ["orders"]}
+{"id": "A1091", "pekerjaan": "cadangan_roll.lepas", "kelas": "pintu", "ket": "Melepas sebagian roll, bisa langsung diberikan ke pesanan lain", "layar": ["orders"]}
+{"id": "A1092", "pekerjaan": "pesanan.terima", "kelas": "pintu", "ket": "Tandai diterima dari rincian pesanan", "layar": ["orders"]}
+{"id": "A1093", "pekerjaan": "cadangan_roll.lepas", "kelas": "pintu", "ket": "Melepas semua barang; pesanannya kembali jadi draf", "layar": ["orders", "keep-pending"]}
+{"id": "A1094", "pekerjaan": "permintaan_beli.buat", "kelas": "pintu", "ket": "Minta beli dari rincian pesanan (repeat/restock)", "layar": ["orders"]}
+{"id": "A1095", "pekerjaan": "pesanan.ajukan", "kelas": "pintu", "ket": "Sales menekan Jadikan pesanan jalan; pesanan diajukan untuk disetujui", "layar": ["keep-pending"]}
+{"id": "A1096", "pekerjaan": "pelanggan.tetapkan", "kelas": "pintu", "ket": "Aturan mutu per pelanggan: grade paling rendah, yang diutamakan, terima BS", "layar": ["sales-admin-desk"]}
+{"id": "A1164", "pekerjaan": "pesanan.setujui", "kelas": "pintu", "ket": "Memutus satu permintaan persetujuan di pesanan: nilai, kredit, harga khusus, stok makloon, bayar sample", "layar": ["orders", "approval-inbox", "md-desk", "hp:persetujuan", "hp:sales/Pesanan"]}
+{"id": "A1165", "pekerjaan": "pesanan.unggah_bukti", "kelas": "langkah", "ket": "Bukti untuk satu permintaan persetujuan", "layar": ["orders", "hp:sales/Pesanan"]}
+{"id": "A1166", "pekerjaan": "cadangan_roll.setujui", "kelas": "pintu", "ket": "Mencatat toko setuju lot berbeda; sisanya langsung dicoba diisi", "layar": ["orders", "hp:sales/Pesanan"]}
+{"id": "A1167", "pekerjaan": "batas_kredit.ajukan", "kelas": "pintu", "ket": "Minta izin kredit dari rincian pesanan", "layar": ["orders", "hp:sales/Pesanan"]}
+{"id": "A1168", "pekerjaan": "harga_khusus.ajukan", "kelas": "pintu", "ket": "Harga nego untuk barang Pesanan Khusus", "layar": ["special-orders"]}
+{"id": "A1169", "pekerjaan": "pesanan.ubah", "kelas": "tanpa_pemakai", "ket": "Ubah pesanan cara lama; diteruskan ke pintu Ubah pesanan. Dicek: `/override` pesanan tidak ada di frontend", "layar": []}
+{"id": "A1170", "pekerjaan": "pesanan.ubah", "kelas": "tanpa_pemakai", "ket": "Pratinjau kota cara lama. Dicek: `override-preview` tidak ada di frontend", "layar": []}
+{"id": "A1171", "pekerjaan": "harga_khusus.batal", "kelas": "pintu", "ket": "Harga khusus ditolak lalu sales lanjut dengan harga normal", "layar": ["orders", "special-orders", "hp:sales/Pesanan"]}
+{"id": "A1172", "pekerjaan": "pesanan.lepas", "kelas": "pintu", "ket": "Lepas ke gudang pesanan yang tadinya ditahan dulu", "layar": ["orders", "sales-admin-desk", "hp:sales/Pesanan", "hp:meja admin sales"]}
+{"id": "A1173", "pekerjaan": "pesanan.lepas", "kelas": "pintu", "ket": "Periksa & lepas ke gudang (atau tahan dulu)", "layar": ["orders", "sales-admin-desk", "keep-pending", "hp:sales/Pesanan", "hp:meja admin sales"]}
+{"id": "A1199", "pekerjaan": "stok.tahan", "kelas": "pintu", "ket": "Menahan sejumlah stok menurut jumlah (yard/kg)", "layar": ["stock-buckets"]}
+{"id": "A1200", "pekerjaan": "stok.lepas", "kelas": "pintu", "ket": "Melepas tahanan menurut jumlah", "layar": ["stock-buckets"]}
+{"id": "A1201", "pekerjaan": "stok.proses", "kelas": "pintu", "ket": "Menandai sejumlah stok sedang dikerjakan di gudang", "layar": ["stock-buckets"]}
+{"id": "A1202", "pekerjaan": "stok.proses", "kelas": "pintu", "ket": "Menandai pengerjaan selesai, stok kembali tersedia", "layar": ["stock-buckets"]}
+{"id": "J008", "pekerjaan": "pesanan.batal", "kelas": "pintu", "ket": "Penjadwal menggugurkan pesanan yang lewat batas tahan atau batas bayar", "layar": ["jadwal"]}
+{"id": "J015", "pekerjaan": "cadangan_roll.kunci", "kelas": "pintu", "ket": "Penjadwal mengisi barang Pending yang tertunda dan mengabari sales", "layar": ["jadwal"]}

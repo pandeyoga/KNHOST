@@ -1,0 +1,21 @@
+{"pekerjaan": "pesanan.batal", "modul_lain": "P04", "hubungan": "Batal dari layar Sample harus memakai pintu batal pesanan", "bukti": ["backend/routers/sample_orders.py:336", "backend/services/so_cancel_service.py:385"]}
+{"pekerjaan": "pesanan.batal", "modul_lain": "P12", "hubungan": "Uang muka pesanan batal menjadi titipan pelanggan", "bukti": ["backend/services/ar_receipt_service.py:505"]}
+{"pekerjaan": "pesanan.batal", "modul_lain": "P09", "hubungan": "Pesanan batal harus keluar dari truk yang sedang disusun", "bukti": ["backend/services/turunan_pesanan.py:21", "backend/services/perjalanan_service.py:638"]}
+{"pekerjaan": "kiriman.ubah", "modul_lain": "P09", "hubungan": "Perubahan kiriman harus sampai ke perjalanan truk dan logistik", "bukti": ["backend/services/rencana_ubah.py:255", "backend/services/perjalanan_service.py:379"]}
+{"pekerjaan": "pesanan.terima", "modul_lain": "P09", "hubungan": "Tandai Diterima dan bukti serah terima menutup pesanan yang sama", "bukti": ["backend/services/so_delivery_service.py:7", "backend/services/logistics_service.py:717"]}
+{"pekerjaan": "pesanan.tutup", "modul_lain": "P09", "hubungan": "Putusan barang kurang di gudang mengubah jumlah dan nilai pesanan", "bukti": ["backend/services/kendala_ambil.py:269", "backend/routers/outbound_picking.py:465"]}
+{"pekerjaan": "pesanan.lepas", "modul_lain": "P04", "hubungan": "Barang Pesanan Khusus tiba mengonfirmasi pesanan tanpa pintu pelepasan", "bukti": ["backend/services/special_order_phase2.py:904"]}
+{"pekerjaan": "pesanan.lepas", "modul_lain": "P19", "hubungan": "Verifikasi administratif di meja kerja vs Periksa & lepas", "bukti": ["backend/routers/work_desks.py:136"]}
+{"pekerjaan": "harga_khusus.ajukan", "modul_lain": "P04", "hubungan": "Batas biaya nego hanya di layar Pesanan Khusus", "bukti": ["backend/routers/so_approvals.py:176"]}
+{"pekerjaan": "harga_khusus.ajukan", "modul_lain": "P03", "hubungan": "Form harga khusus memakai rute persetujuan harga", "bukti": ["backend/routers/price_approvals.py:384"]}
+{"pekerjaan": "batas_kredit.ajukan", "modul_lain": "P01", "hubungan": "Satu layanan izin kredit, dua layar", "bukti": ["backend/routers/so_approvals.py:290", "frontend/src/features/crm/CreditOverrideModal.jsx:63"]}
+{"pekerjaan": "pesanan.buat", "modul_lain": "P11", "hubungan": "Pengganti retur dibuat lewat fungsi pesanan yang sama", "bukti": ["backend/services/return_replacement_service.py:328"]}
+{"pekerjaan": "cadangan_roll.kunci", "modul_lain": "P01", "hubungan": "Aturan grade pelanggan tidak dipakai saat pencadangan otomatis", "bukti": ["backend/services/sales_p04_service.py:282", "backend/services/roll_service.py:1162"]}
+{"pekerjaan": "cadangan_roll.kunci", "modul_lain": "P07", "hubungan": "Barang datang mengisi pesanan yang menunggu", "bukti": ["backend/services/backorder_service.py:37"]}
+{"pekerjaan": "stok.tahan", "modul_lain": "P08", "hubungan": "Dua cara menahan stok", "bukti": ["backend/services/roll_hold_service.py:10", "backend/services/stock_bucket_service.py:266"]}
+{"pekerjaan": "stok.proses", "modul_lain": "P10", "hubungan": "Proses di Stok terinci berdampingan dengan perbaikan dan produksi", "bukti": ["backend/services/stock_bucket_service.py:283"]}
+{"pekerjaan": "inspeksi.ajukan", "modul_lain": "P10", "hubungan": "Permintaan QC pesanan menerbitkan SPK sesudah pesanan dilepas", "bukti": ["backend/routers/sales_orders.py:157"]}
+{"pekerjaan": "permintaan_antar_pt.setujui", "modul_lain": "P19", "hubungan": "Keputusan pemenuhan mengesahkan permintaan antar-PT", "bukti": ["backend/services/fulfillment_decision_service.py:275", "backend/routers/work_desks.py:200"]}
+{"pekerjaan": "permintaan_antar_pt.buat", "modul_lain": "P15", "hubungan": "Permintaan menjadi transaksi antar-PT dan hutangnya", "bukti": ["backend/services/internal_request_service.py:433"]}
+{"pekerjaan": "permintaan_beli.buat", "modul_lain": "P06", "hubungan": "Minta beli dari pesanan melahirkan permintaan beli", "bukti": ["backend/services/restock_service.py:165"]}
+{"pekerjaan": "pesanan.setujui", "modul_lain": "P17", "hubungan": "Pusat Persetujuan dan HP memutus lewat pintu yang sama", "bukti": ["backend/routers/so_approvals.py:393"]}

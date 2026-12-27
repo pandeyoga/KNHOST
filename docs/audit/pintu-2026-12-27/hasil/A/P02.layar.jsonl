@@ -1,0 +1,13 @@
+{"id": "amendment-reasons", "pekerjaan": ["koreksi_pesanan.tetapkan"], "ket": "Pengaturan daftar alasan koreksi"}
+{"id": "amendments", "pekerjaan": ["koreksi_pesanan.putuskan", "nota_kredit.putuskan", "pesanan.unggah_bukti"], "ket": "Daftar semua permintaan perubahan pesanan; memutus di jendela rinciannya. Perubahan alamat dan tanggal lewat Kiriman tidak tercatat di sini"}
+{"id": "credit-overrides", "pekerjaan": ["batas_kredit.putuskan", "batas_kredit.periksa", "penagihan.catat", "denda.putuskan"], "ket": "Meja kredit: enam antrean; memutus izin kredit yang sama dengan yang ada di rincian pesanan"}
+{"id": "ekatalog", "pekerjaan": ["ekatalog.buat", "ekatalog.ubah", "ekatalog.cabut"], "ket": "Satu layar yang sama di komputer dan HP sales"}
+{"id": "etalase", "pekerjaan": ["etalase.buat", "etalase.ubah", "etalase.hapus", "etalase.susun"], "ket": "Deretan barang yang ditonjolkan di kasir dan HP"}
+{"id": "internal-requests", "pekerjaan": ["permintaan_antar_pt.buat", "permintaan_antar_pt.setujui", "permintaan_antar_pt.tolak", "permintaan_antar_pt.batal"], "ket": "Permintaan barang ke PT lain; bisa ditautkan ke pesanan"}
+{"id": "keep-pending", "pekerjaan": ["cadangan_roll.ubah", "cadangan_roll.lepas", "pesanan.ajukan", "pesanan.lepas"], "ket": "Barang ditahan dan barang ditunggu; tiga tombol per baris"}
+{"id": "my-sales", "pekerjaan": ["pesanan.periksa"], "ket": "Hanya melihat: pesanan, retur, dan tagihan milik sendiri. Kelompok Menunggu bayar selalu 0"}
+{"id": "orders", "pekerjaan": ["pesanan.ubah", "kiriman.ubah", "inspeksi.ajukan", "pesanan.setujui", "pesanan.lepas", "pesanan.batal", "pesanan.tutup", "pesanan.terima", "cadangan_roll.kunci", "cadangan_roll.lepas", "cadangan_roll.setujui", "harga_khusus.ajukan", "harga_khusus.batal", "batas_kredit.ajukan", "batas_kredit.periksa", "permintaan_beli.buat", "kiriman.setujui", "faktur_pajak.terbitkan"], "ket": "Jendela rincian memuat hampir semua tombol pesanan; alamat dan tanggal kirim bisa diubah dari dua tombol di jendela yang sama"}
+{"id": "sales", "pekerjaan": ["pesanan.buat", "permintaan_antar_pt.buat", "harga_khusus.ajukan", "batas_kredit.ajukan", "pelanggan.buat"], "ket": "Kasir komputer: katalog, keranjang, checkout"}
+{"id": "sales-admin-desk", "pekerjaan": ["pesanan.lepas", "permintaan_beli.buat", "permintaan_antar_pt.setujui", "pelanggan.tetapkan", "penagihan.ingatkan"], "ket": "Antrean Admin Sales; tiap baris satu tindakan"}
+{"id": "sales-dashboard", "pekerjaan": ["laporan.periksa"], "ket": "Hanya melihat angka Pesanan dan Terkirim, dengan saringan dan unduhan"}
+{"id": "sales-home", "pekerjaan": ["laporan.periksa"], "ket": "Beranda sales; hanya melihat dan membuka dokumen"}

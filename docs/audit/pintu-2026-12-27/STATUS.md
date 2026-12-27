@@ -7,7 +7,7 @@
 | Paket | Modul | Aksi | Angka | Layar | Pekerjaan | Pintu ganda | Temuan (berat) | Keadaan |
 |---|---|---|---|---|---|---|---|---|
 | P01 | Pelanggan, prospek, kunjungan | 0/64 | 0/41 | 0/9 | 0 | 0 | 0 (0) | belum |
-| P02 | Pesanan penjualan, koreksi, POS, etalase | 67/67 | 0/45 | 13/13 | 41 | 26 | 45 (8) | 4 kekurangan |
+| P02 | Pesanan penjualan, koreksi, POS, etalase | 67/67 | 45/45 | 13/13 | 41 | 26 | 48 (7) | lengkap |
 | P03 | Barang, harga, dan data induk | 0/81 | 0/35 | 0/16 | 0 | 0 | 0 (0) | belum |
 | P04 | Pesanan khusus, sample, R&D | 0/58 | 0/19 | 0/11 | 0 | 0 | 0 (0) | belum |
 | P05 | Desain dan pemasaran | 0/76 | 0/16 | 0/8 | 0 | 0 | 0 (0) | belum |
@@ -25,7 +25,7 @@
 | P17 | RFID, handheld, printer | 96/96 | 23/23 | 8/8 | 32 | 28 | 29 (2) | lengkap |
 | P18 | Pengaturan, akses, persetujuan, dokumen | 0/96 | 0/29 | 0/39 | 0 | 0 | 0 (0) | belum |
 | P19 | Meja kerja, Kotak Kerja, Tanya KN, laporan | 0/75 | 0/34 | 0/59 | 0 | 0 | 0 (0) | belum |
-| **Jumlah** | | **712/1393** | **210/513** | **123/318** | **429** | **284** | **384 (86)** | |
+| **Jumlah** | | **712/1393** | **255/513** | **123/318** | **429** | **284** | **387 (85)** | |
 
 ## Gelombang B dan C: menjalankan lewat tiap pintu
 

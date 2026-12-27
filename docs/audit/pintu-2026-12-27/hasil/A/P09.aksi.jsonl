@@ -1,0 +1,59 @@
+{"id": "A0637", "pekerjaan": "kiriman.buat", "kelas": "pintu", "ket": "Surat jalan yang sudah terbit diberi pengantar (ekspedisi, armada sendiri, diambil sendiri); boleh beberapa pesanan satu PT dalam satu pengiriman", "layar": ["logistics", "hp:gudang/Pengiriman", "wms-outbound", "warehouse-admin-desk"]}
+{"id": "A0638", "pekerjaan": "kiriman.ubah", "kelas": "pintu", "ket": "Mengubah isian satu pengiriman: tujuan, perkiraan tiba, resi, biaya, armada. Tidak menyentuh surat jalan maupun rencana sales", "layar": ["logistics", "hp:gudang/Pengiriman"]}
+{"id": "A0639", "pekerjaan": "bukti_terima.unggah_bukti", "kelas": "langkah", "ket": "Foto muat atau foto serah terima satu pengiriman", "layar": ["logistics", "hp:gudang/Pengiriman", "hp:sopir/TujuanSopir"]}
+{"id": "A0640", "pekerjaan": "bukti_terima.unggah_bukti", "kelas": "langkah", "ket": "Hapus foto selama barangnya belum terkirim", "layar": ["logistics", "hp:gudang/Pengiriman"]}
+{"id": "A0641", "pekerjaan": "ambil_sendiri.selesaikan", "kelas": "pintu", "ket": "Serah terima ke pengambil: kode harus cocok, nama pengambil wajib", "layar": ["logistics", "hp:gudang/Pengiriman"]}
+{"id": "A0642", "pekerjaan": "kiriman.catat", "kelas": "langkah", "ket": "Catat posisi kendaraan; tombol Sudah tiba di HP sopir memakai pintu yang sama", "layar": ["logistics", "hp:gudang/Pengiriman", "hp:sopir/TujuanSopir"]}
+{"id": "A0643", "pekerjaan": "kiriman.catat", "kelas": "langkah", "ket": "Hapus posisi yang salah", "layar": ["logistics", "hp:gudang/Pengiriman"]}
+{"id": "A0644", "pekerjaan": "kiriman.terima", "kelas": "pintu", "ket": "Satu pintu untuk enam langkah kiriman: dimuat, berangkat, terkirim, gagal, dijadwalkan ulang, selesai. Dipakai juga di pekerjaan perjalanan.berangkatkan, kiriman.gagal, kiriman.kirim_ulang, kiriman.tutup", "layar": ["logistics", "hp:gudang/Pengiriman", "hp:sopir/TujuanSopir"]}
+{"id": "A0645", "pekerjaan": "kendaraan.catat", "kelas": "pintu", "ket": "Kendaraan baru di daftar armada kirim", "layar": ["logistics"]}
+{"id": "A0646", "pekerjaan": "kendaraan.catat", "kelas": "pintu", "ket": "Ubah data kendaraan armada kirim", "layar": ["logistics"]}
+{"id": "A0647", "pekerjaan": "kendaraan.nonaktifkan", "kelas": "pintu", "ket": "Tandai perawatan atau tersedia lagi", "layar": ["logistics"]}
+{"id": "A0648", "pekerjaan": "kiriman.susun", "kelas": "langkah", "ket": "Sopir mengatur urutan tujuan di panel Tugas saya hari ini", "layar": ["logistics", "hp:MobileDriverApp"]}
+{"id": "A0649", "pekerjaan": "surat_jalan.periksa", "kelas": "baca", "ket": "Siap tidaknya tiap kiriman dibuatkan surat jalan beserta sebabnya; aturannya sama dengan saat terbit", "layar": ["logistics"]}
+{"id": "A0650", "pekerjaan": "barang_keluar.cetak", "kelas": "baca", "ket": "Daftar ambil gabungan beberapa kiriman, per gudang urut rak", "layar": ["logistics"]}
+{"id": "A0651", "pekerjaan": "barang_keluar.cetak", "kelas": "baca", "ket": "Cetakan daftar ambil gabungan", "layar": ["logistics"]}
+{"id": "A0652", "pekerjaan": "ongkir.catat", "kelas": "pintu", "ket": "Ongkir yang benar-benar dibayar per perjalanan atau pengiriman, dibagi ke tiap toko", "layar": ["logistics"]}
+{"id": "A0653", "pekerjaan": "ongkir.batal", "kelas": "pintu", "ket": "Batalkan catatan ongkir; ditolak bila tagihan, kas kecil, atau tagihan pelanggannya masih berlaku", "layar": ["logistics"]}
+{"id": "A0654", "pekerjaan": "ongkir.bayar", "kelas": "pintu", "ket": "Draf pengeluaran kas kecil dari catatan ongkir", "layar": ["logistics"]}
+{"id": "A0655", "pekerjaan": "ongkir.unggah_bukti", "kelas": "langkah", "ket": "Lampiran bukti ongkir", "layar": ["logistics"]}
+{"id": "A0656", "pekerjaan": "ongkir.tagih", "kelas": "pintu", "ket": "Ongkir tanggungan pelanggan jadi baris faktur atau nota tersendiri", "layar": ["logistics"]}
+{"id": "A0657", "pekerjaan": "ongkir.batal", "kelas": "pintu", "ket": "Batalkan tagihan ongkir ke pelanggan. Dipanggil lewat aksiOngkir(id, 'tagih/batal') di OngkirRinci, jadi daftar induk salah menulis tanpa pemanggil", "layar": ["logistics"]}
+{"id": "A0658", "pekerjaan": "ongkir.tagih", "kelas": "baca", "ket": "Pratinjau tagihan ongkir. Dipanggil lewat aksiOngkir(id, 'tagih/rancang') di OngkirRinci, jadi daftar induk salah menulis tanpa pemanggil", "layar": ["logistics"]}
+{"id": "A0659", "pekerjaan": "ongkir.bayar", "kelas": "pintu", "ket": "Draf tagihan biaya ke ekspedisi dari catatan ongkir", "layar": ["logistics"]}
+{"id": "A0660", "pekerjaan": "ekspedisi.catat", "kelas": "pintu", "ket": "Ekspedisi baru di daftar bersama", "layar": ["logistics"]}
+{"id": "A0661", "pekerjaan": "ekspedisi.catat", "kelas": "pintu", "ket": "Ubah atau nonaktifkan ekspedisi", "layar": ["logistics"]}
+{"id": "A0662", "pekerjaan": "kiriman.buat", "kelas": "pintu", "ket": "Satu truk atau satu serahan ekspedisi membawa beberapa kiriman, boleh beberapa PT; juga pintu kirim ulang dan jemput retur", "layar": ["logistics"]}
+{"id": "A0663", "pekerjaan": "perjalanan.ubah", "kelas": "pintu", "ket": "Ubah perjalanan yang belum berangkat, termasuk mengeluarkan satu kiriman", "layar": ["logistics"]}
+{"id": "A0664", "pekerjaan": "perjalanan.batal", "kelas": "pintu", "ket": "Batalkan perjalanan yang belum bersurat jalan", "layar": ["logistics"]}
+{"id": "A0665", "pekerjaan": "perjalanan.berangkatkan", "kelas": "pintu", "ket": "Semua kiriman di truk berangkat bersama; muatan kurang harus disetujui dulu", "layar": ["logistics", "hp:sopir/PerjalananSopir"]}
+{"id": "A0666", "pekerjaan": "bukti_terima.unggah_bukti", "kelas": "langkah", "ket": "Satu foto muat untuk seluruh truk", "layar": ["logistics", "hp:sopir/PerjalananSopir"]}
+{"id": "A0667", "pekerjaan": "barang_retur.ambil", "kelas": "pintu", "ket": "Sopir mencatat barang retur dibawa (berfoto) atau tidak terambil (beralasan)", "layar": ["logistics", "hp:sopir/JemputSopir"]}
+{"id": "A0668", "pekerjaan": "barang_retur.kirim", "kelas": "pintu", "ket": "Retur yang ditolak diserahkan lagi ke pelanggan oleh sopir; surat jalan kembalinya terbit", "layar": ["logistics", "hp:sopir/JemputSopir"]}
+{"id": "A0669", "pekerjaan": "surat_jalan.terbitkan", "kelas": "pintu", "ket": "Terbitkan surat jalan semua kiriman satu truk; pengirimannya lahir sekaligus", "layar": ["logistics"]}
+{"id": "A0670", "pekerjaan": "kiriman.ubah", "kelas": "pintu", "ket": "Logistik menetapkan alamat, cara, tanggal, kurir, dan penanggung ongkir final", "layar": ["logistics"]}
+{"id": "A0671", "pekerjaan": "surat_jalan.terbitkan", "kelas": "tanpa_pemakai", "ket": "Pratinjau roll mana naik armada mana. Dicari dengan tangan: tidak ada pemanggil 'surat-jalan/.../rancang' di frontend, middleware, maupun service lain; dayanya (memilih roll per armada lewat `muat`) juga tidak dipakai layar", "layar": []}
+{"id": "A0672", "pekerjaan": "surat_jalan.terbitkan", "kelas": "pintu", "ket": "Terbitkan surat jalan satu kiriman; hanya dipakai layar Serahkan untuk pesanan ambil sendiri", "layar": ["logistics"]}
+{"id": "A0673", "pekerjaan": "surat_jalan.batal", "kelas": "pintu", "ket": "Batalkan surat jalan yang belum berangkat; tombolnya hanya ada di rincian perjalanan", "layar": ["logistics"]}
+{"id": "A0767", "pekerjaan": "barang_keluar.periksa", "kelas": "langkah", "ket": "Batalkan cek muat yang masih terbuka", "layar": ["wms-outbound", "hp:gudang/Muat"]}
+{"id": "A0768", "pekerjaan": "barang_keluar.periksa", "kelas": "pintu", "ket": "Selesaikan cek muat; hasilnya menentukan boleh berangkat", "layar": ["wms-outbound", "hp:gudang/Muat"]}
+{"id": "A0769", "pekerjaan": "barang_keluar.periksa", "kelas": "langkah", "ket": "Tempel kode RFID di komputer; dihitung ketikan, bukan bukti (kecuali mode percobaan)", "layar": ["wms-outbound"]}
+{"id": "A0770", "pekerjaan": "barang_keluar.periksa", "kelas": "langkah", "ket": "Roll tanpa tag diterima dengan alasan dan izin khusus", "layar": ["wms-outbound", "hp:gudang/Muat"]}
+{"id": "A0771", "pekerjaan": "surat_jalan.terbitkan", "kelas": "pintu", "ket": "Kirim semua barang satu kiriman di satu gudang dengan satu nomor surat jalan", "layar": ["wms-outbound", "hp:gudang/Muat"]}
+{"id": "A0772", "pekerjaan": "barang_keluar.periksa", "kelas": "pintu", "ket": "Izin berangkat tanpa cek muat, terikat roll yang tampil di layar", "layar": ["wms-outbound", "hp:gudang/Muat"]}
+{"id": "A0773", "pekerjaan": "barang_keluar.periksa", "kelas": "teknis", "ket": "Tag percobaan RFID; hanya jalan bila mode percobaan menyala", "layar": ["wms-outbound", "hp:gudang/Muat"]}
+{"id": "A0774", "pekerjaan": "barang_keluar.periksa", "kelas": "langkah", "ket": "Mulai cek muat untuk satu kiriman", "layar": ["wms-outbound", "hp:gudang/Muat"]}
+{"id": "A0775", "pekerjaan": "barang_keluar.perbaiki", "kelas": "pintu", "ket": "Roll yang ditolak sesudah disiapkan dikeluarkan dan dicarikan gantinya", "layar": ["wms-outbound", "hp:gudang/Ambil", "hp:gudang/Muat"]}
+{"id": "A0776", "pekerjaan": "barang_ditahan.lepas", "kelas": "pintu", "ket": "Roll bertahanan boleh dikirim untuk pesanan ini saja, dengan alasan", "layar": ["wms-outbound", "hp:gudang/Ambil", "hp:gudang/Muat"]}
+{"id": "A0777", "pekerjaan": "surat_jalan.terbitkan", "kelas": "pintu", "ket": "Kirim satu barang (semua atau sebagian) dengan surat jalan sendiri. Hanya dipakai layar komputer: OutboundActions di MobileTaskActions.jsx tidak pernah dirender", "layar": ["wms-outbound"]}
+{"id": "A0778", "pekerjaan": "barang_keluar.perbaiki", "kelas": "langkah", "ket": "Lapor kendala: pengambilan berhenti sampai diputus", "layar": ["wms-outbound", "hp:gudang/Ambil"]}
+{"id": "A0779", "pekerjaan": "barang_keluar.lepas", "kelas": "pintu", "ket": "Tugas ambil yang ditahan sampai tanggal ambil disiapkan lebih awal", "layar": ["wms-outbound"]}
+{"id": "A0780", "pekerjaan": "barang_keluar.perbaiki", "kelas": "langkah", "ket": "Teruskan atau buka lagi putusan kendala yang terhenti", "layar": ["escalations", "hp:gudang/MejaGudang", "hp:MobileApprovalInbox"]}
+{"id": "A0781", "pekerjaan": "barang_keluar.perbaiki", "kelas": "pintu", "ket": "Putuskan kendala ambil: cukup yang ada, ambil lagi, atau jumlah lain", "layar": ["escalations", "hp:gudang/Ambil", "hp:gudang/MejaGudang", "hp:MobileApprovalInbox"]}
+{"id": "A0782", "pekerjaan": "barang_keluar.ambil", "kelas": "pintu", "ket": "Pindai roll yang diambil; jumlah tanpa pindai hanya jalur darurat berizin", "layar": ["wms-outbound", "hp:gudang/Ambil"]}
+{"id": "A1298", "pekerjaan": "catatan_kendaraan.catat", "kelas": "pintu", "ket": "Kilometer, tujuan, dan biaya jalan kendaraan", "layar": ["vehicle-logs", "hp:gudang/Kendaraan"]}
+{"id": "A1299", "pekerjaan": "catatan_kendaraan.catat", "kelas": "langkah", "ket": "Hapus catatan perjalanan kendaraan (benar-benar hilang)", "layar": ["vehicle-logs"]}
+{"id": "A1300", "pekerjaan": "catatan_kendaraan.catat", "kelas": "langkah", "ket": "Ubah catatan perjalanan kendaraan", "layar": ["vehicle-logs"]}
+{"id": "A1301", "pekerjaan": "kendaraan.catat", "kelas": "pintu", "ket": "Kendaraan baru di daftar aset kendaraan", "layar": ["vehicle-logs"]}
+{"id": "A1302", "pekerjaan": "kendaraan.nonaktifkan", "kelas": "pintu", "ket": "Hapus kendaraan aset; dinonaktifkan bila sudah punya catatan perjalanan", "layar": ["vehicle-logs"]}
+{"id": "A1303", "pekerjaan": "kendaraan.catat", "kelas": "pintu", "ket": "Ubah data kendaraan aset, termasuk centang Aktif", "layar": ["vehicle-logs"]}
