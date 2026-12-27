@@ -72,6 +72,12 @@ let webpackConfig = {
         webpackConfig.plugins.push(healthPluginInstance);
       }
 
+      // Penanda akun contoh di layar masuk (nama sama dengan `KN_DEMO_DATA` di server): bawaan MATI. Ditulis sebagai nilai tetap
+      // supaya cabang matinya dibuang saat build, jadi sandi contoh tidak ikut ke berkas yang dipasang.
+      if (process.env.REACT_APP_KN_DEMO_DATA === undefined) {
+        webpackConfig.plugins.push(new (require("webpack").DefinePlugin)({ "process.env.REACT_APP_KN_DEMO_DATA": JSON.stringify("false") }));
+      }
+
       // Suppress benign "Failed to parse source map" warnings from 3rd-party
       // packages (mis. @zxing/browser yang merujuk file .ts yang tidak ikut di-publish).
       webpackConfig.ignoreWarnings = [

@@ -341,3 +341,7 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
 - **INV-STOK-PT-01 — "Ada di PT lain" menyala setiap kali stok tersedia di luar PT yang dibuka lebih dari nol.** Juga bila hanya satu PT lain
   yang punya; stok yang sudah dipesan semua tidak dihitung. Satu pintu `fulfillment_service.status_board`; saringan, kartu angka, dan daftar yang
   diunduh membacanya lewat `papan_stok.TAB`. Uji di MongoDB asli: `tests/test_bp_T43_ada_di_pt_lain_mongo.py`.
+- **INV-MASUK-01 — akun contoh tidak tampil di versi yang dipasang, dan sandinya tidak ikut ke berkasnya.** Isian email dan sandi selalu mulai
+  kosong. Tombol masuk cepat hanya tampil bila layar dibangun dengan `REACT_APP_KN_DEMO_DATA=true` (bawaan mati; dinyalakan
+  `docker-compose.dev.yml`). Sandinya hanya di `config/akunContoh.js`, dimuat layar masuk lewat penanda itu. Pemeriksa:
+  `scripts/guardrails/verify_akun_contoh.py` (kode dan hasil build). Uji: `components/__tests__/layarMasuk.test.js`.

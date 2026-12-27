@@ -21,12 +21,13 @@ from scripts.demo_api import BATCH, DEMO_PASSWORD  # noqa: E402
 
 BASE = os.environ.get("REACT_APP_BACKEND_URL", "http://localhost:8001").rstrip("/") + "/api"
 DB = MongoClient(os.environ.get("MONGO_URL", "mongodb://localhost:27017"))[os.environ.get("DB_NAME", "test_database")]
-LOGIN_SCREEN = ROOT / "frontend" / "src" / "components" / "LoginScreen.jsx"
+# Tombolnya tampil di layar masuk hanya bila `REACT_APP_KN_DEMO_DATA=true` (Des 2026); daftarnya di berkas ini.
+AKUN_CONTOH = ROOT / "frontend" / "src" / "config" / "akunContoh.js"
 BOOTSTRAP_ACCOUNTS = ["admin@kainnusantara.id", "wh.admin@kainnusantara.id"]
 
 
 def _login_screen():
-    src = LOGIN_SCREEN.read_text(encoding="utf-8")
+    src = AKUN_CONTOH.read_text(encoding="utf-8")
     pw = re.search(r'const DEMO_PASSWORD = "([^"]+)"', src)
     return (pw.group(1) if pw else None), re.findall(r'mail: "([^"]+@kainnusantara\.id)"', src)
 

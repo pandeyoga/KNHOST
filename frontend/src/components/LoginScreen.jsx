@@ -1,29 +1,19 @@
 import { useState } from "react";
 import { Layers3, ShieldCheck } from "lucide-react";
 
-// F-01 (uji pra-UAT 2026-10-21) — SATU sandi untuk semua akun seed (bootstrap + data acuan
-// `backend/scripts/demo_api.py` DEMO_PASSWORD); tombol login cepat & petunjuk memakai nilai ini.
-const DEMO_PASSWORD = "demo12345";
+// Tombol masuk cepat akun contoh: hanya di pengembangan dan uji, lewat penanda yang namanya sama dengan penanda server
+// (`KN_DEMO_DATA`) dan bawaannya mati. Penandanya dibaca saat build (`craco.config.js`), jadi sandi contoh tidak ikut ke
+// berkas yang dipasang. Dijaga `scripts/guardrails/verify_akun_contoh.py`.
+const contoh = process.env.REACT_APP_KN_DEMO_DATA === "true" ? require("../config/akunContoh") : null;
 
 /**
  * LoginScreen — role-based auth entry. Extracted from CoreWidgets.jsx so the
  * shared layout primitives stay free of form/grid markup (KN_02 modularity).
  */
 export function LoginScreen({ onLogin, notice }) {
-  const [email, setEmail] = useState("admin@kainnusantara.id");
-  const [password, setPassword] = useState(DEMO_PASSWORD);
-  // `key` dipakai untuk data-testid (STABIL, jangan diterjemahkan) sedangkan
-  // `label` adalah yang DILIHAT pengguna. Sebelumnya keduanya satu nilai, jadi
-  // menerjemahkan tombol otomatis mengubah data-testid dan mematikan skrip uji.
-  const demoUsers = [
-    { key: "admin", label: "Admin", mail: "admin@kainnusantara.id" },
-    { key: "manager", label: "Manajer", mail: "manager@kainnusantara.id" },
-    // FASE E-8 (E8.1) — dua peran baru: pemilik alur pesanan & sisi uang masuk.
-    { key: "sales-admin", label: "Admin Sales", mail: "salesadmin@kainnusantara.id" },
-    { key: "finance", label: "Finance", mail: "finance@kainnusantara.id" },
-    { key: "sales", label: "Sales", mail: "sales@kainnusantara.id" },
-    { key: "warehouse", label: "Gudang", mail: "warehouse@kainnusantara.id" },
-  ];
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const masukCepat = (mail) => { setEmail(mail); setPassword(contoh.DEMO_PASSWORD); onLogin(mail, contoh.DEMO_PASSWORD); };
   return (
     <main data-testid="login-screen" className="app-shell login-screen">
       <section className="login-card">
@@ -32,18 +22,20 @@ export function LoginScreen({ onLogin, notice }) {
           <p className="mt-5 text-fs-12 font-semibold text-kn-action">Akses sesuai peran</p>
           <h1 data-testid="login-title" className="login-title">Kain Nusantara Control Center</h1>
           <p data-testid="login-subtitle" className="login-sub">Masuk sesuai peran Anda — Admin, Manajer, Admin Sales, Finance, Sales, atau Gudang — untuk akses menu dan aksi sesuai izin.</p>
-          <div className="mt-5 grid grid-cols-2 gap-2">
-            {demoUsers.map(({ key, label, mail }) => (
-              <button key={mail} data-testid={`demo-login-${key}-button`} className="secondary-button justify-start"
-                onClick={() => { setEmail(mail); setPassword(DEMO_PASSWORD); onLogin(mail, DEMO_PASSWORD); }}>
-                <ShieldCheck size={14} /> {label}
-              </button>
-            ))}
-          </div>
+          {contoh && (
+            <div className="mt-5 grid grid-cols-2 gap-2">
+              {contoh.AKUN_CONTOH.map(({ key, label, mail }) => (
+                <button key={mail} data-testid={`demo-login-${key}-button`} className="secondary-button justify-start"
+                  onClick={() => masukCepat(mail)}>
+                  <ShieldCheck size={14} /> {label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
         <div className="login-right">
           <h2 className="login-form-title">Masuk</h2>
-          <p data-testid="login-notice" className="login-form-sub">{notice || `Password demo (semua akun): ${DEMO_PASSWORD}`}</p>
+          <p data-testid="login-notice" className="login-form-sub">{notice || (contoh ? `Password demo (semua akun): ${contoh.DEMO_PASSWORD}` : "Isi email dan sandi akun Anda.")}</p>
           <div className="grid gap-3">
             <label className="grid gap-1">
               <span className="text-fs-12 font-semibold text-kn-neutral">Email</span>

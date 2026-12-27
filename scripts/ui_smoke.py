@@ -18,7 +18,7 @@ PELAJARAN PENTING (kenapa testing agent dulu gagal/timeout)
      - data-testid="login-email-input"   (input text biasa)
      - data-testid="login-password-input"
      - data-testid="login-submit-button"
-     - data-testid="demo-login-admin-button" (1-klik admin; juga -sales/-manager/-warehouse)
+     - isian email dan sandi diketik (tombol `demo-login-*` hanya ada bila `REACT_APP_KN_DEMO_DATA=true`)
    Semua user password = demo12345.
 3) Navigasi sidebar: item = data-testid="nav-<id>", grup = data-testid="nav-group-toggle-<groupId>".
    Highlight aktif = class mengandung "active" (turunan dari activeView — Poin 11).
@@ -39,7 +39,9 @@ PASS/FAIL/SKIP per cek. Kalau gagal/timeout => "tidak apa-apa, lanjutkan".
 """
 import argparse
 import os
+import re
 import sys
+from pathlib import Path
 
 # Pastikan browser path ke-set sebelum import playwright (env container ini)
 os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "/pw-browsers")
@@ -56,6 +58,14 @@ GREEN, RED, YELLOW, CYAN, BOLD, RESET = (
 )
 
 results = []  # (status, label, detail)
+
+AKUN = {"sales-admin": "salesadmin@kainnusantara.id"}   # peran lain: <peran>@kainnusantara.id
+
+
+def sandi_contoh() -> str:
+    """Sandi akun contoh: `KN_DEMO_PASS`, atau dari AGENTS.md (satu sandi untuk semua akun seed). Tidak pernah dicetak."""
+    teks = (Path(__file__).resolve().parents[1] / "AGENTS.md").read_text(encoding="utf-8")
+    return os.environ.get("KN_DEMO_PASS") or re.search(r"Login demo:.*?/\s*`([^`]+)`", teks).group(1)
 
 
 def record(status, label, detail=""):
@@ -87,7 +97,7 @@ def run(url: str, role: str, headed: bool, timeout_ms: int):
         # --- 1) LOAD (domcontentloaded, JANGAN networkidle) ---
         try:
             page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
-            page.wait_for_selector("[data-testid='demo-login-admin-button']", timeout=timeout_ms)
+            page.wait_for_selector("[data-testid='login-email-input']", timeout=timeout_ms)
             record("PASS", "Login screen render")
         except PWTimeout:
             record("FAIL", "Login screen render", "timeout (cek service FE)")
@@ -95,9 +105,11 @@ def run(url: str, role: str, headed: bool, timeout_ms: int):
 
         # --- 2) LOGIN (data-testid, bukan type=email) ---
         try:
-            page.click(f"[data-testid='demo-login-{role}-button']")
+            page.fill("[data-testid='login-email-input']", AKUN.get(role, f"{role}@kainnusantara.id"))
+            page.fill("[data-testid='login-password-input']", sandi_contoh())
+            page.click("[data-testid='login-submit-button']")
             page.wait_for_selector("[data-testid='main-navigation']", timeout=timeout_ms)
-            record("PASS", f"Login 1-klik ({role}) + sidebar muncul")
+            record("PASS", f"Login ({role}) + sidebar muncul")
         except PWTimeout:
             record("FAIL", f"Login ({role})", "main-navigation tidak muncul")
             browser.close(); return
