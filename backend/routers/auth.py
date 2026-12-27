@@ -115,10 +115,10 @@ async def _register_failure(identifier: str) -> None:
 
 @router.post("/auth/login")
 async def login(payload: LoginRequest, request: Request, response: Response) -> Dict[str, Any]:
-    email = (payload.email or "").strip()
-    identifier = f"{_client_ip(request)}:{email.lower()}"
+    from services.user_admin_service import akun_untuk_masuk, baku_email, periksa_email
+    email = periksa_email(payload.email)
+    identifier = f"{_client_ip(request)}:{baku_email(email)}"
     await _check_lockout(identifier)
-    from services.user_admin_service import akun_untuk_masuk
     akun = await akun_untuk_masuk(email)   # besar kecil huruf email tidak menentukan (HP menulis huruf pertama besar sendiri)
     cocok = [u for u in akun if verify_password(payload.password, u.get("password_hash", ""))]
     if not cocok:

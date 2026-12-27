@@ -86,3 +86,42 @@ async def test_salah_lima_kali_dikunci_juga_untuk_email_kembar(klien, db):
     for _ in range(5):
         assert (await _masuk(klien, email, "salah")).status_code == 401
     assert (await _masuk(klien, email, sandi)).status_code == 429
+
+
+async def test_huruf_yang_dianggap_sama_oleh_basis_data_memakai_hitungan_yang_sama(klien, db):
+    """Basis data menganggap K (tanda Kelvin) = k dan ſ (s panjang) = s. Hitungannya harus sama, kalau tidak setiap ejaan mendapat jatah
+    salah sendiri."""
+    from services.user_admin_service import baku_email
+    email = f"kasir.{secrets.token_hex(4)}@uji.id"
+    sandi = "Sandi-" + secrets.token_hex(5)
+    await _akun(db, email, sandi)
+    ejaan = [email, email.replace("k", "\u212a"), email.replace("s", "\u017f", 1), email.upper().replace("K", "\u212a"), email.upper()]
+    assert len({baku_email(e) for e in ejaan}) == 1
+    for e in ejaan:
+        assert (await _masuk(klien, e, "salah")).status_code == 401
+    for e in ejaan:
+        assert (await _masuk(klien, e, sandi)).status_code == 429, "jatah salahnya milik akunnya, bukan milik ejaannya"
+
+
+async def test_yang_ditemukan_selalu_yang_dihitung(db):
+    """Apa pun yang cocok di pencarian berhitungan sama dengan ketikannya."""
+    from services.user_admin_service import akun_untuk_masuk, baku_email
+    awal = f"\u00e5\u00df\u03bc{secrets.token_hex(4)}@uji.id"
+    await _akun(db, awal, "x")
+    for ketikan in (awal, awal.upper(), awal.replace("\u00e5", "\u212b"), awal.replace("\u03bc", "\u00b5")):
+        for u in await akun_untuk_masuk(ketikan):
+            assert baku_email(u["email"]) == baku_email(ketikan)
+
+
+@pytest.mark.parametrize("email", ["a\x00b@uji.id", "a" * 250 + "@uji.id", "a\nb@uji.id"])
+async def test_email_yang_tidak_mungkin_ada_ditolak(klien, db, email):
+    r = await _masuk(klien, email, "apa saja")
+    assert r.status_code == 400 and "email" in r.json()["detail"].lower(), (r.status_code, r.text[:200])
+    assert await db.login_attempts.count_documents({"identifier": {"$regex": "uji.id$"}, "count": {"$gt": 100}}) == 0
+
+
+async def test_sandi_aneh_dijawab_tidak_sesuai(klien, db):
+    email, sandi = _baru()
+    await _akun(db, email, sandi)
+    for s in ("a\x00b", "x" * 5000):
+        assert (await _masuk(klien, email, s)).status_code == 401
