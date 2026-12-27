@@ -1,0 +1,174 @@
+[
+ {
+  "no": "U01",
+  "tanya": "Kain yang sama dibeli dari pemasok kedua yang juga punya kontrak. Jadi artikel baru, atau tetap satu artikel?",
+  "pilihan": [
+   "Artikel baru dengan kode pemasok itu",
+   "Tetap satu artikel"
+  ],
+  "saran": "Artikel baru dengan kode pemasok itu. Kode barangnya sudah memuat kode pemasok, jadi harga beli, mutu, dan retur jelas asalnya.",
+  "akibat": "Aturan pemasok dulu tidak bisa dipasang, karena aplikasi tidak tahu artikel itu milik pemasok yang mana.",
+  "lama": "T-20. Sejak 22 Des: satu pemasok per artikel, baru diperingatkan.",
+  "fakta": false
+ },
+ {
+  "no": "U02",
+  "tanya": "Barang pernah dibeli dari pemasok itu, tetapi kontraknya tidak ada atau sudah habis. Boleh dibeli?",
+  "pilihan": [
+   "Ditolak sampai kontraknya dibuat",
+   "Boleh dengan harga terakhir"
+  ],
+  "saran": "Ditolak. Di form yang sama ada tombol untuk membuat atau memperpanjang kontraknya, jadi tidak perlu pindah layar.",
+  "akibat": "Orang tetap bisa membeli tanpa kontrak, dan harganya diketik sendiri.",
+  "lama": "T-20",
+  "fakta": false
+ },
+ {
+  "no": "U03",
+  "tanya": "Ada kain yang dicelup dulu, lalu dicetak (printing)?",
+  "pilihan": [
+   "Ada",
+   "Tidak ada"
+  ],
+  "saran": "Kalau pernah ada, jalurnya dibuat bersama form makloon yang baru.",
+  "akibat": "Aplikasi hanya mengenal dua jalur: celup saja, atau printing saja.",
+  "lama": "T-22",
+  "fakta": true
+ },
+ {
+  "no": "U04",
+  "tanya": "Ada PT yang memproduksi sendiri, tidak lewat mitra makloon?",
+  "pilihan": [
+   "Ada",
+   "Tidak ada"
+  ],
+  "saran": "Kalau tidak ada, menu BOM Produksi In-House disembunyikan. Kalau ada, menunya menjadi Produksi Sendiri dan memakai BOM yang sama dengan makloon.",
+  "akibat": "Ada dua tempat membuat BOM yang membingungkan.",
+  "lama": "T-39",
+  "fakta": true
+ },
+ {
+  "no": "U05",
+  "tanya": "Gudang Utama Sukacita, Gudang Utama Cipta Sandang, dan Gudang Utama Kanda Fabric: gudang sungguhan?",
+  "pilihan": [
+   "Gudang sungguhan",
+   "Hanya bawaan, nonaktifkan",
+   "Sebagian sungguhan, saya tulis di catatan"
+  ],
+  "saran": "Nama seperti itu dibuat otomatis oleh skrip impor stok awal. Kalau hanya bawaan, dinonaktifkan sesudah dipastikan kosong.",
+  "akibat": "Gudang bawaan terus terpilih lebih dulu di form, dan barang bisa tercatat di gudang yang tidak ada.",
+  "lama": "T-41",
+  "fakta": true
+ },
+ {
+  "no": "U06",
+  "tanya": "Tiga tab di Pesanan Pembelian dipindah ke mana?",
+  "pilihan": [
+   "Klaim ke Retur, kinerja ke data mitra, biaya masuk ke Hutang",
+   "Tetap di Pembelian",
+   "Tempat lain, saya tulis di catatan"
+  ],
+  "saran": "Klaim Selisih Makloon ke Retur, Kinerja Mitra ke data mitranya, Biaya Masuk ke Keuangan, bagian Hutang. Pesanan Pembelian tinggal PO, Kontrak, dan Order Makloon.",
+  "akibat": "Menu pembelian tetap bercampur dengan klaim, penilaian mitra, dan tagihan jasa.",
+  "lama": "T-27",
+  "fakta": false
+ },
+ {
+  "no": "U07",
+  "tanya": "Susut makloon sekarang bisa diisi di lima tempat. Dijadikan satu?",
+  "pilihan": [
+   "Satu tempat: di BOM, angka khusus mitra di kontraknya",
+   "Tetap terpisah"
+  ],
+  "saran": "Satu BOM Makloon per barang. Angka susut khusus mitra ditulis di kontraknya. Menu Aturan Hasil Makloon ditutup sesudah isinya dipindahkan.",
+  "akibat": "Angka susut yang sama bisa berbeda di dua tempat, dan orang tidak tahu mana yang dipakai.",
+  "lama": "T-29",
+  "fakta": false
+ },
+ {
+  "no": "U08",
+  "tanya": "Siapa yang mengisi harga pokok per PT?",
+  "pilihan": [
+   "Finance saja",
+   "Finance dan MD",
+   "Finance dan Admin"
+  ],
+  "saran": "Finance, dan Admin sebagai cadangan. Gudang tidak lagi melihat isiannya.",
+  "akibat": "Yang bisa menyimpan sekarang Admin dan MD, sedangkan aplikasi menyuruh Finance.",
+  "lama": "T-36",
+  "fakta": false
+ },
+ {
+  "no": "U09",
+  "tanya": "Satu aturan tab untuk semua layar?",
+  "pilihan": [
+   "Setuju",
+   "Tidak, saya tulis di catatan"
+  ],
+  "saran": "Pindah isi halaman selalu lewat tab di bilah putih paling atas. Tab kedua menempel di kartunya. Kartu angka di bawah tab. Pil bulat tidak dipakai sebagai tab.",
+  "akibat": "Tiga bentuk tab tetap bercampur.",
+  "lama": "T-42",
+  "fakta": false
+ },
+ {
+  "no": "U10",
+  "tanya": "Galeri di Uji Ulang dihapus, cukup Daftar?",
+  "pilihan": [
+   "Hapus galerinya",
+   "Tetap ada"
+  ],
+  "saran": "Hapus. Fotonya dilihat saat barisnya dibuka. Galeri tetap ada di Sample R&D.",
+  "akibat": "Galeri Uji Ulang menampilkan semua sample, termasuk barang baru.",
+  "lama": "T-34",
+  "fakta": false
+ },
+ {
+  "no": "U11",
+  "tanya": "Perkiraan Hasil Jadi dipindah dari Gudang ke Pembelian, bagian Pengadaan?",
+  "pilihan": [
+   "Pindahkan",
+   "Tetap di Gudang"
+  ],
+  "saran": "Pindahkan, di sebelah Saran Beli. Yang memakainya bagian pembelian dan MD sebelum memesan bahan.",
+  "akibat": "Layarnya tetap di menu gudang, padahal orang gudang tidak memakainya.",
+  "lama": "T-37",
+  "fakta": false
+ },
+ {
+  "no": "U12",
+  "tanya": "Contoh rancangan Produk & Varian, Meja Admin Sales, dan Permintaan Pembelian: dilanjutkan?",
+  "pilihan": [
+   "Lanjutkan seperti contoh",
+   "Perlu diubah dulu, saya tulis di catatan"
+  ],
+  "saran": "Lanjutkan. Susunannya juga dipakai untuk layar lain yang sejenis.",
+  "akibat": "Tiga layar itu, dan layar yang mengikutinya, tetap seperti sekarang.",
+  "lama": "Contohnya: claude.ai/artifact/3dk1T8GNDr6JRPE2TzKZEE",
+  "fakta": false
+ },
+ {
+  "no": "U13",
+  "tanya": "Di Meja Admin Sales, pekerjaan mana yang tampil paling atas?",
+  "pilihan": [
+   "Yang menahan barang keluar",
+   "Yang menahan uang masuk",
+   "Yang paling lama menunggu"
+  ],
+  "saran": "Yang menahan barang keluar, lalu yang menahan uang masuk, lalu sisanya. Di dalam tiap kelompok, yang paling lama menunggu di atas.",
+  "akibat": "Sekarang diurutkan menurut umur saja, jadi pesanan yang siap dilepas ke gudang ada di urutan ketujuh.",
+  "lama": "T-08",
+  "fakta": false
+ },
+ {
+  "no": "U14",
+  "tanya": "Saat membeli, yard terisi sendiri dari jumlah roll dikali rata-rata panjang roll?",
+  "pilihan": [
+   "Ya, masih bisa diubah",
+   "Tidak, diketik sendiri"
+  ],
+  "saran": "Ya, dan masih bisa diubah.",
+  "akibat": "Roll dan yard diketik dua kali untuk tiap warna.",
+  "lama": "T-18",
+  "fakta": false
+ }
+]

@@ -253,3 +253,8 @@ Kata pemilik: "aturan tab juga sepertinya belum konsisten". Foto: `t42a_tab_peng
 Terlihat di foto `t42b_tab_stok.png`, bukan keluhan pemilik: CERUTY 15 A Sukacita 0, semua PT 108, tetapi "Ada di PT lain" 0 dan kolom "PT lain" kosong.
 * Sebab: `fulfillment_service.py` (`has_intercompany_opportunity`) baru menyala bila lebih dari satu PT punya stok. Kalau yang punya hanya satu PT lain dan PT yang dibuka kosong, tandanya mati, padahal itulah saat paling dibutuhkan. Saringan "Ada di PT lain" memakai aturan yang sama (`papan_stok.py`).
 * Pembetulan kecil: menyala bila stok tersedia di PT lain lebih dari nol. Tidak mengubah stok.
+
+## Putaran lihat tampilan ditutup sementara (28 Des 2026)
+Kata pemilik: "ya saya cukup sampai sini dulu, mungkin masih banyak. jadi kenapa masih terjadi masalah ui ini ? lalu keputusan apa yang perlu saya jawab". Dibaca sebagai izin memulai perbaikan dari sumbernya di cabang kerja (pertanyaan sebelumnya: "Boleh saya mulai di cabang kerja?"), tidak termasuk masuk ke versi yang dipasang.
+* Dikerjakan sekarang: nomor 1 sampai 4 di `POLA_TAMPILAN_KOSONG.md`, layar masuk, pengatur lapisan jendela (T-29), tombol buntu (T-31, yang kecil), tanda stok PT lain (T-43).
+* Menunggu jawaban: 14 pertanyaan `docs/audit/pintu-2026-12-27/hasil/B/pertanyaan_tampilan.json` (U01 sampai U14) dan C30 sampai C43, semuanya di halaman audit bagian Pertanyaan.

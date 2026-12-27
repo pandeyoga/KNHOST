@@ -87,7 +87,7 @@ a{color:light-dark(#2943a8,#a9b9ff)}
 <section id="s-ringkasan">
 <h2>Yang perlu Anda lakukan</h2>
 <ol class="langkah">
-<li><h3>Jawab {{baru}} pertanyaan baru</h3>Muncul dari pemeriksaan terakhir. Letaknya paling atas di bagian Pertanyaan. Tidak ada yang mengubah jawaban Anda sebelumnya. <a href="#pertanyaan">Buka pertanyaan</a></li>
+<li><h3>Jawab {{baru}} pertanyaan baru</h3>Dari putaran Anda melihat tampilan baru dan dari pemeriksaan terakhir audit. Letaknya paling atas di bagian Pertanyaan. Tidak ada yang mengubah jawaban Anda sebelumnya. <a href="#pertanyaan">Buka pertanyaan</a></li>
 <li><h3>Bagikan aturan sementara ke tim</h3>Berlaku sampai perbaikannya terpasang. Bagian gaji dan tutup Desember mendesak karena tinggal beberapa hari. <a href="#sementara">Buka aturan</a></li>
 <li><h3>Beri tahu kapan perbaikannya dimulai</h3>Tahap 0 dan Tahap 1 siap dikerjakan. Aplikasi yang dipakai tim baru berubah kalau Anda mengizinkan rilisnya. <a href="#urutan">Buka urutannya</a></li>
 </ol>
@@ -188,11 +188,11 @@ const segar=no=>{const e=document.getElementById("k-"+no),v=J[no]||{};if(!e)retu
  $$("[data-j]",e).forEach(b=>b.setAttribute("aria-pressed",b.dataset.j===v.j));const t=$("textarea",e);if(document.activeElement!==t&&t.value!==(v.c||""))t.value=v.c||"";if(v.c||v.j==="ubah"||v.j==="tidak")t.hidden=false;$(".tulis",e).hidden=!t.hidden};
 const bar=()=>["A","C"].forEach(x=>{const d=KEP.filter(k=>k.jenis===x),n=d.filter(k=>J[k.no]?.j).length,e=$(`[data-bar=${x}]`);if(!e.dataset.ada){e.dataset.ada=1;
  e.innerHTML=`<strong></strong><button class="semua"></button><button class="salin">Salin jawaban</button><span class="st" role="status"></span>`}
- $("strong",e).textContent=`${n} dari ${d.length} terjawab`;const b=$(".semua",e);b.hidden=n===d.length;b.textContent=kurung===x?`Ya, isi ${d.length-n} yang kosong`:x==="A"?"Setujui semua yang belum dijawab":"Ikut saran untuk yang belum dijawab"});
+ $("strong",e).textContent=`${n} dari ${d.length} terjawab`;const b=$(".semua",e);const s=d.filter(k=>!k.fakta&&!J[k.no]?.j).length;b.hidden=!s;b.textContent=kurung===x?`Ya, isi ${s} yang kosong`:x==="A"?"Setujui semua yang belum dijawab":"Ikut saran untuk yang belum dijawab"});
 document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const k=b.closest(".kartu[id]"),br=b.closest(".bar");
  if(b.dataset.j&&k)jawab(k.id.slice(2),b.dataset.j);
  else if(b.classList.contains("tulis")){const t=$("textarea",k);t.hidden=false;b.hidden=true;t.focus()}
- else if(b.classList.contains("semua")){const x=br.dataset.bar;if(kurung!==x){kurung=x;bar();return}kurung=null;KEP.filter(q=>q.jenis===x&&!J[q.no]?.j).forEach(q=>{J[q.no]={j:x==="A"?"setuju":"saran",c:J[q.no]?.c||"",t:waktu()};segar(q.no);simpan(q.no)});bar()}
+ else if(b.classList.contains("semua")){const x=br.dataset.bar;if(kurung!==x){kurung=x;bar();return}kurung=null;KEP.filter(q=>q.jenis===x&&!q.fakta&&!J[q.no]?.j).forEach(q=>{J[q.no]={j:x==="A"?"setuju":"saran",c:J[q.no]?.c||"",t:waktu()};segar(q.no);simpan(q.no)});bar()}
  else if(b.classList.contains("salin")){const t=KEP.map(q=>{const v=teks(q),c=J[q.no]?.c;return v||c?`${q.no}: ${v||"(belum dipilih)"}${c?` (${c})`:""}`:""}).filter(Boolean).join("\n");salin(b,t||"Belum ada jawaban")}
  else if(b.dataset.s)salin(b,SEM[+b.dataset.s].judul+"\n"+SEM[+b.dataset.s].butir.map(x=>"- "+x.replace(/\*\*?/g,"")).join("\n"))});
 const salin=async(b,t)=>{const l=b.textContent;try{await navigator.clipboard.writeText(t);b.textContent="Tersalin"}catch{b.textContent="Gagal menyalin"}setTimeout(()=>b.textContent=l,1600)};
@@ -203,11 +203,11 @@ ${k.baris?`<table class="stack"><thead><tr><th>Ditutup</th><th>Dipertahankan</th
 <details><summary>Yang dipindahkan dulu dan siapa yang terdampak</summary><dl><dt>Pindahkan dulu</dt><dd>${md(k.pindahkan)}</dd><dt>Terdampak</dt><dd>${md(k.terdampak)}</dd></dl></details>${k.catatan?`<p class="catatan">${md(k.catatan)}</p>`:""}
 ${kaki(`<button data-j="setuju" aria-pressed="false">Setuju</button><button data-j="tidak" aria-pressed="false">Tidak</button><button data-j="ubah" aria-pressed="false">Setuju dengan perubahan</button>`).replace('id="cat"',`id="cat-${k.no}"`)}</article>`;
 const kartuC=k=>`<article class="kartu" id="k-${k.no}"><span class="no">${k.baru?`<span class="tag berat">Baru</span> `:""}${k.no}${k.temuan?`, menahan ${k.temuan} masalah${k.berat?`, ${k.berat} berat`:""}`:""}</span><h3>${esc(k.tanya)}</h3><dl><dt>Saran</dt><dd class="usul">${md(k.saran)}</dd><dt>Bila dibiarkan</dt><dd>${md(k.akibat)}</dd>${k.lama?`<dt>Keputusan lama</dt><dd>${md(k.lama)}</dd>`:""}</dl>
-${kaki(`<button data-j="saran" aria-pressed="false">Ikut saran</button>`+k.pilihan.map((p,i)=>`<button data-j="p${i}" aria-pressed="false">${esc(p)}</button>`).join("")).replace('id="cat"',`id="cat-${k.no}"`)}</article>`;
+${kaki((k.fakta?"":`<button data-j="saran" aria-pressed="false">Ikut saran</button>`)+k.pilihan.map((p,i)=>`<button data-j="p${i}" aria-pressed="false">${esc(p)}</button>`).join("")).replace('id="cat"',`id="cat-${k.no}"`)}</article>`;
 let SEM=[];const muat=n=>fetch(n).then(r=>{if(!r.ok)throw r.status;return r.json()});
 const gagal=e=>q=>{$(e).innerHTML="<p>Bagian ini gagal dimuat. Muat ulang halamannya.</p>"};
 muat("keputusan.json").then(d=>{KEP=d;const a=d.filter(k=>k.jenis==="A"),c=d.filter(k=>k.jenis==="C").sort((x,y)=>(y.baru?1:0)-(x.baru?1:0));$("#isiA").innerHTML=a.map(kartuA).join("");
- $("#isiC").innerHTML=c.map((k,i)=>(i===0&&k.baru?`<h3 class="blok">Pertanyaan baru</h3>`:k.no==="C01"?`<h3 class="blok">Sudah Anda jawab, masih bisa diubah</h3>`:k.no==="P1"?`<h3 class="blok">Tentang penjaga supaya tidak kambuh</h3>`:"")+kartuC(k)).join("");
+ $("#isiC").innerHTML=c.map((k,i)=>(k.no==="U01"?`<h3 class="blok">Dari putaran Anda melihat tampilan baru</h3>`:k.no==="C30"?`<h3 class="blok">Dari pemeriksaan terakhir audit</h3>`:k.no==="C01"?`<h3 class="blok">Sudah Anda jawab, masih bisa diubah</h3>`:k.no==="P1"?`<h3 class="blok">Tentang penjaga supaya tidak kambuh</h3>`:"")+kartuC(k)).join("");
  $("#tim").innerHTML=`<option value="">Semua tim</option>`+[...new Set(a.map(k=>k.tim))].map(t=>`<option>${esc(t)}</option>`).join("");
  $("#tim").onchange=e=>$$("#isiA .kartu").forEach(k=>k.hidden=e.target.value&&k.dataset.tim!==e.target.value);d.forEach(k=>segar(k.no));bar();buka();hubung()}).catch(gagal("#isiA"));
 const hubung=async()=>{status("Menghubungkan penyimpanan…");let d=null;try{d=await claude.use("db")}catch{}
