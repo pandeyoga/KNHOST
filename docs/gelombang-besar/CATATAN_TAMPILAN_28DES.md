@@ -240,3 +240,16 @@ Kata pemilik: "ini konsep gudang kan tidak per entitas, contoh rancamalang gudan
 * Tetap wajib menyebut PT saat barang baru dicatat (Barang Masuk Manual, stok awal), karena pemiliknya harus jelas.
 * Hak lihat tetap berlaku: orang yang hanya boleh melihat satu PT tidak menjadi bisa melihat PT lain lewat menu gudang, kecuali pemegang peran gudang seperti sekarang.
 * **Perlu dijawab pemilik:** "Gudang Utama Sukacita", "Gudang Utama Cipta Sandang", dan "Gudang Utama Kanda Fabric" gudang sungguhan atau hanya bawaan saat PT dibuat. Sekarang ketiganya khusus satu PT dan terpilih lebih dulu di form (misalnya order makloon, foto T-22).
+
+## T-42. Aturan tab belum konsisten
+Kata pemilik: "aturan tab juga sepertinya belum konsisten". Foto: `t42a_tab_pengiriman.png` (Pengiriman: tab melayang di latar), `t42b_tab_stok.png` (Stok & ATP: tab menempel di bilah putih).
+* Sebab: ada dua bentuk tab resmi, ditentukan cara layarnya dibuat, bukan gunanya. Menu yang terdiri dari beberapa layar memakai tab di bilah putih (38 menu). Layar yang punya bagian di dalamnya memakai tab garis di latar (`PageTabs`, 57 berkas). Bagi pengguna keduanya sama: pindah isi halaman.
+* Ada bentuk ketiga: pil bulat dipakai sebagai tab (Barang BS, Kas Kecil, Pustaka Warna, Operasi Gudang, rincian mitra makloon).
+* Letaknya juga berbeda: di Pengiriman tab di atas kartu angka; di Sample R&D, Produksi, dan Lokasi Rak di bawahnya.
+* **Usul satu aturan:** (1) pindah isi halaman = tab di bilah putih paling atas, bentuk dan letaknya selalu sama, entah layarnya satu atau banyak; (2) bila sudah ada tab itu dan masih perlu pembagian lagi, tab kedua menempel di kepala kartu isinya, tidak pernah melayang; (3) saringan bukan tab dan selalu di bilah tabel; (4) pil bulat tidak dipakai sebagai tab; (5) kartu angka selalu di bawah tab. Paling banyak dua tingkat dan tujuh tab.
+* Pemeriksa otomatis ikut diubah supaya layar baru tidak bisa membuat bentuk lain.
+
+## T-43. "Ada di PT lain" menulis 0 padahal ada (kerusakan)
+Terlihat di foto `t42b_tab_stok.png`, bukan keluhan pemilik: CERUTY 15 A Sukacita 0, semua PT 108, tetapi "Ada di PT lain" 0 dan kolom "PT lain" kosong.
+* Sebab: `fulfillment_service.py` (`has_intercompany_opportunity`) baru menyala bila lebih dari satu PT punya stok. Kalau yang punya hanya satu PT lain dan PT yang dibuka kosong, tandanya mati, padahal itulah saat paling dibutuhkan. Saringan "Ada di PT lain" memakai aturan yang sama (`papan_stok.py`).
+* Pembetulan kecil: menyala bila stok tersedia di PT lain lebih dari nol. Tidak mengubah stok.
