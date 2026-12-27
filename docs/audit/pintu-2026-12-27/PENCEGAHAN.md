@@ -60,6 +60,12 @@ mencatat angka purwarupanya; angka yang berlaku ada di `memory/INVARIANTS.md` da
 | `garis_dasar/` | `baselines/satu_pintu/` |
 | `usulan/KARTU_PEKERJAAN.md` | `docs/kartu/TEMPLAT.md` |
 
+**Seandainya sudah terpasang** (`python alat/putar_ulang.py`). Dari 20 commit terakhir yang menyentuh kode aplikasi, satu ditahan: `6b94c892`, permintaan QC di pesanan. Alamatnya
+memang cara ke-11 untuk membuat SPK periksa; dua penahanan lainnya di commit itu hilang sendiri 25 menit kemudian saat layarnya menyusul. Ditambah 14 commit lebih lama yang
+kebanyakan menambah alamat simpan, sesudah didaftarkan ada 29 penahanan: 16 pintu tambahan, 4 tulisan di luar pintu atau tanpa cara batal, dan 9 yang hanya karena server dikirim lebih dulu dari
+layarnya. Empat dari 16 pintu tambahan itu langkah di dokumen yang sama, jadi cukup ditulis `langkah`. Lima jenis salah tuduh yang ditemukan sudah dibetulkan dan masing-masing punya kasus
+di `--self-test`.
+
 Belum dipasang, menunggu pemilik: bagian AGENTS.md, pengait git dan Claude Code, serta pemeriksaan di GitHub (`usulan/`, jalurnya sudah disesuaikan). Selama itu penjaganya
 hanya menahan bila gate dijalankan.
 
