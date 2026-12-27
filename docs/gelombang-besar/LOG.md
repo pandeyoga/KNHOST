@@ -374,3 +374,5 @@ Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang 
   sebagian roll belum diteruskan sendiri bila server mati di tengah (G7-T2).
 * 27 Des · GQ-1 ditinjau ulang oleh yang bukan pembuatnya: tidak ada yang menahan rilis. Tiga celah tersisa dibetulkan (QC diubah ke contoh, tanda petugas saat
   pembatalan, satu pesanan bermasalah menghentikan yang lain); empat hal ditampung di `hasil/GQ-1.md`.
+* 27 Des · Susunan halaman gudang dan pengiriman, pesanan 1.000 roll, dan foto surat jalan banyak halaman ditelusuri: 94 masalah ditampung di
+  `SUSUNAN_HALAMAN_DAN_1000_ROLL.md`. Belum ada yang diperbaiki; menunggu pilihan pemilik per nomor.
