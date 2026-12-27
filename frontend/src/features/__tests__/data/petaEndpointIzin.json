@@ -820,7 +820,6 @@
 "GET /supplier-prepayments/*/attachments/*": {"salah_satu": [["supplier_prepayment", "view"], ["expense_bill", "view"]], "semua": []},
 "GET /supplier-prepayments/meta": {"salah_satu": [["supplier_prepayment", "create"], ["expense_bill", "create"], ["supplier_prepayment", "view"], ["expense_bill", "view"]], "semua": []},
 "GET /supplier-prepayments/tersedia": {"salah_satu": [["vendor_bill", "pay"], ["expense_bill", "pay"]], "semua": []},
-"GET /supplier-price-list/resolve": {"salah_satu": [], "semua": [["supplier", "view"]]},
 "GET /suppliers": {"salah_satu": [], "semua": [["supplier", "view"]]},
 "GET /suppliers/*": {"salah_satu": [], "semua": [["supplier", "view"]]},
 "GET /suppliers/*/360": {"salah_satu": [], "semua": [["supplier", "view"]]},

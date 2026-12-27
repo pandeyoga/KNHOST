@@ -55,8 +55,8 @@ async def po_hidup(db, produk: str) -> List[Dict[str, Any]]:
                                          {"_id": 0}).sort("created_at", 1).to_list(20)
 
 
-async def beli_dari_pr(klien, h, d, pr_id: str, **isi):
-    return await klien.post("/api/purchase-requisitions/realize-many", headers=h, json={"pr_refs": [{"pr_id": pr_id}], "supplier_id": d["sup"], **isi})
+async def beli_dari_pr(klien, h, d, pr_id: str, line_nos=None, **isi):
+    return await klien.post("/api/purchase-requisitions/realize-many", headers=h, json={"pr_refs": [{"pr_id": pr_id, "line_nos": line_nos or []}], "supplier_id": d["sup"], **isi})
 
 
 async def ubah_jumlah_po(klien, h, po: Dict[str, Any], jumlah: float, **isi):

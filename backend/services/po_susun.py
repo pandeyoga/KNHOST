@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import logging
 from contextlib import asynccontextmanager
-from typing import Any, AsyncIterator, Dict, Iterable, List, Optional
+from typing import Any, AsyncIterator, Dict, Iterable, List, Optional, Tuple
 
 from fastapi import HTTPException
 
@@ -282,6 +282,17 @@ async def rakit(baris: List[Dict[str, Any]], *, entity_id: str, pemasok: Dict[st
 
 
 # ─── Sesudah tersimpan ───────────────────────────────────────────────────────
+async def kiriman_ulang(penanda: Any) -> Tuple[str, Optional[Dict[str, Any]]]:
+    """→ (kunci kirim permintaan ini, PO yang sudah lahir darinya). Prosesnya mati sesudah PO tersimpan, lalu orangnya menekan simpan
+    lagi: PO pertama yang diteruskan, bukan PO kedua. Tanpa kunci kirim = ("", None)."""
+    from services import niat
+    kunci = niat.kunci_niat("purchase_order", penanda)
+    lahir = await db.purchase_orders.find_one({"kunci_kirim": kunci, "status": {"$nin": ["cancelled", "rejected"]}}, {"_id": 0}) if kunci else None
+    if lahir:
+        await sesudah_lahir(lahir)
+    return kunci, lahir
+
+
 async def sesudah_lahir(po: Dict[str, Any]) -> None:
     """Yang mengikuti PO baru: tugas barang masuk atau kabar ke penyetuju, pemakaian kontraknya, dan harga terakhir pemasok. Aman diulang."""
     from routers.purchase_orders import _create_inbound_tasks_for_po

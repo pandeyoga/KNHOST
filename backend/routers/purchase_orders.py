@@ -468,7 +468,7 @@ async def resolve_po_sourcing(request: Request, supplier_id: str = "", product_i
 
     PR-T3 (S7) — dulu cukup login (harga kontrak/terakhir supplier terbaca siapa pun); kini pembuat/pengubah PO.
     """
-    await require_any_permission(request, [("purchase_order", "create"), ("purchase_order", "create_bahan"), ("purchase_order", "update")],
+    await require_any_permission(request, [("purchase_order", "create"), ("purchase_order", "update")],
                                  detail="Anda belum punya akses untuk mengisi harga PO otomatis. Minta Admin "
                                         "menambahkan akses 'Pembelian & Pengadaan'.")
     if not product_id:
@@ -494,7 +494,7 @@ async def resolve_po_sourcing(request: Request, supplier_id: str = "", product_i
 async def _create_po_core(payload: PurchaseOrderCreate, actor: Dict[str, Any], *,
                           po_type: str = "standard", parent: Dict[str, Any] = None,
                           force_approval: bool = False, force_reason: str = "",
-                          extra_note: str = "", active_entity_id: str = DEFAULT_ENTITY_ID) -> Dict[str, Any]:
+                          extra_note: str = "", active_entity_id: str = DEFAULT_ENTITY_ID, kunci_kirim: str = "") -> Dict[str, Any]:
     """PO yang isinya datang dari form: Buat PO, tarikan Kontrak Pembelian, bahan makloon, dan kartu Tanya KN. Baris dan kepalanya
     disusun `services/po_susun.py`, sama dengan PO dari permintaan dan penawaran (PP-07); di sini hanya asal dan urutannya.
 
@@ -502,6 +502,10 @@ async def _create_po_core(payload: PurchaseOrderCreate, actor: Dict[str, Any], *
     from services import po_susun as susun_po, site_receiving_service as srs, uom_rules_service as uomr
     from services import special_order_beli as _odb
     entity_id = payload.entity_id or active_entity_id or DEFAULT_ENTITY_ID
+    if not kunci_kirim:
+        kunci_kirim, lahir = await susun_po.kiriman_ulang(payload.model_dump())
+        if lahir:
+            return safe_doc(lahir)
     # E4.1 / P9 — PO dikirim ke LOKASI: gudang penerimaan lokasi itu yang boleh dipakai PT PO-nya (dulu PT yang sedang aktif).
     tujuan = await srs.resolve_destination(entity_id, payload.ship_to_site_id, payload.warehouse_id)
     pemasok = await susun_po.pemasok_sah(payload.supplier_id, payload.supplier_name, payload.supplier_contact, entity_id=entity_id)
@@ -528,6 +532,7 @@ async def _create_po_core(payload: PurchaseOrderCreate, actor: Dict[str, Any], *
             # P-0 — PO manual tidak punya PR/SO asal; kolomnya tetap ada dan kosong (papan PO membedakannya dari dokumen lama).
             asal={**_pr_sourcing.PO_ORIGIN_EMPTY, "source": "manual", "call_off_note": extra_note if po_type == "call_off" else "",
                   "import_flag": payload.import_flag,   # R0 — None = ikut pemasoknya
+                  **({"kunci_kirim": kunci_kirim} if kunci_kirim else {}),
                   **({"separate_reason": payload.separate_reason.strip()} if payload.separate_reason.strip() else {})})
         async with _odb.ditulis_langsung(po, over_reason=payload.over_reason, supplier_reason=payload.supplier_reason, actor=actor) as _khusus:
             po.update(_khusus)

@@ -100,16 +100,24 @@ def test_d1_d3_pr_tanpa_satuan_pakai_satuan_dasar_dan_harga_dikonversi(yard_prod
     assert b["est_price"] == pytest.approx(p["harga_pokok"] / M_PER_YD, rel=1e-3)   # Rp/yard → Rp/meter
 
 
-def test_d3_harga_master_di_po_dikonversi_ke_satuan_baris(yard_product):
-    from services import pr_sourcing_service as pss
-    p = yard_product
+def test_d3_harga_pemasok_di_po_dikonversi_ke_satuan_baris(yard_product):
+    """PP-07 — harga pokok tidak lagi menjadi harga beli PO (dulu `product_master`); yang dikonversi ke satuan baris adalah harga pemasoknya."""
+    from services import harga_beli, supplier_service
+    p, sup = yard_product, f"sup_uji_{uuid.uuid4().hex[:6]}"
 
     async def go():
-        return await pss.resolve_line_sourcing(supplier_id=f"sup_uji_{uuid.uuid4().hex[:6]}", product_id=p["id"],
-                                               qty=10, entity_id=base.ENT, est_price=0, unit="meter")
-    out = _run(["services.pr_sourcing_service"], go)
-    assert out["source"] == "product_master" and out["unit"] == "meter"
-    assert out["price"] == pytest.approx(p["harga_pokok"] / M_PER_YD, rel=1e-3)
+        kosong = await harga_beli.cari(supplier_id=sup, product_id=p["id"], qty=10, unit="meter", entity_id=base.ENT, prod=p)
+        await supplier_service.db.supplier_price_lists.insert_one({"id": sup, "supplier_id": sup, "product_id": p["id"], "price": 20000, "unit": "yard",
+                                                                   "min_qty": 0, "currency": "IDR", "status": "active"})
+        try:
+            return kosong, await harga_beli.cari(supplier_id=sup, product_id=p["id"], qty=10, unit="meter", entity_id=base.ENT, prod=p)
+        finally:
+            await supplier_service.db.supplier_price_lists.delete_one({"id": sup})
+    kosong, isi = _run(["services.harga_beli", "services.supplier_service", "services.hpp_perkiraan", "services.contract_service",
+                        "services.blanket_po_service", "services.uom_rules_service"], go)
+    assert (kosong["price"], kosong["source"]) == (0, "")
+    assert isi["source"] == "price_list" and isi["unit"] == "meter"
+    assert isi["price"] == pytest.approx(20000 / M_PER_YD, rel=1e-3)
 
 
 def test_d2_hitung_grn_panjang_satuan_sj_dikonversi_ke_satuan_dasar(yard_product, monkeypatch):

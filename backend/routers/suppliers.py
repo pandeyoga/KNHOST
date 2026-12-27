@@ -20,7 +20,7 @@ from services import master_status, nama_pemasok, simpan_usang
 from services import owner_scope   # G1-E — satu pengambil dokumen lewat id (PT + pemilik)
 from pagination import is_paged, get_page_params, build_search, merge_query, fetch_page, envelope
 from schemas import SupplierCreate, SupplierPriceListCreate, GenericPatch
-from services.supplier_service import resolve_price, compute_scorecard, supplier_360
+from services.supplier_service import compute_scorecard, supplier_360
 from services.text_normalize import nama_orang, nama_usaha, phone_id
 from services.wilayah_service import normalize_location, LOCATION_KEYS
 from services.label_decoder_service import normalize_pattern as _normalize_label_pattern
@@ -479,16 +479,6 @@ async def deactivate_supplier_price(entry_id: str, request: Request) -> Dict[str
     await audit(actor["name"], "supplier_price_deactivated", "supplier",
                 entry.get("supplier_id", ""), {"entry_id": entry_id})
     return safe_doc(updated)
-
-
-@router.get("/supplier-price-list/resolve")
-async def resolve_supplier_price(request: Request, supplier_id: str = "",
-                                 product_id: str = "", qty: float = 0.0) -> Dict[str, Any]:
-    """Resolusi harga beli terbaik (auto-isi PO/PR). UOM mengikuti entri/produk."""
-    await require_permission(request, "supplier", "view")
-    if not product_id:
-        raise HTTPException(status_code=400, detail="product_id wajib diisi")
-    return await resolve_price(supplier_id, product_id, qty)
 
 
 @router.get("/suppliers/{supplier_id}/scorecard")

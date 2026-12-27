@@ -695,7 +695,8 @@ Collection:  supplier_items              Prefix: sit_
 Scope:       SCOPED (entity_id)
 Router:      routers/supplier_items.py
 Service:     services/supplier_item_service.py (CRUD + lookup + resolve_for_product
-             + validate_rows/import_rows + csv_template + mark_used)
+             + validate_rows/import_rows + csv_template + segarkan_harga_terakhir (PP-07: `last_price` ditulis dari PO sah terakhir,
+             dalam satuan pemasok; layarnya hanya menampilkan))
 Schema:      schemas_supplier_items.py → SupplierItemCreate, SupplierItemPatch,
              SupplierItemImportRow, SupplierItemImportIn
 Component:   features/purchasing/supplier-items/SupplierItemsView.jsx,
@@ -751,11 +752,11 @@ FASE E — field additive:
   po_ids[], makloon_order_ids[], timeline[]
 Endpoints (FASE E):
   GET  /purchase-requisitions/{id}/sourcing          ringkasan realisasi + aksi per baris
-  POST /purchase-requisitions/{id}/realize-po        realisasi baris `purchase` (boleh sebagian)
+  POST /purchase-requisitions/realize-many           realisasi baris `purchase` dari satu atau beberapa PR (boleh sebagian): form Buat PO
   GET  /purchase-requisitions/{id}/makloon-prefill?line_no=N   payload Wizard Makloon ter-prefill
   POST /purchase-requisitions/{id}/realize-makloon   realisasi 1 baris `makloon` → Order Makloon
-ℹ️ `POST /{id}/convert-to-po` (lama) kini **mendelegasi** ke `realize_to_po` — perilaku lama tetap
-   bila semua baris ber-mode `purchase`. PR jadi `converted` HANYA bila semua baris penuh.
+ℹ️ PP-07 — `convert-to-po` dan `realize-po` ditutup; keduanya diganti `realize-many`. PR jadi `converted` HANYA bila semua baris penuh.
+ℹ️ PP-07 — semua PO disusun `services/po_susun.py`; harga belinya dicari `services/harga_beli.py` (INV-PO-BELI-01).
 ℹ️ PO hasil realisasi membawa jejak sourcing per baris: `contract_id`/`contract_number`,
    `supplier_item_id`/`supplier_sku`/`supplier_item_name`, `price_source`, `sourcing_explain[]`,
    `pr_line_no`; order-level `source_pr_line_nos[]`, `contract_ids[]`.
@@ -4740,7 +4741,7 @@ Key Fields:
 Endpoints:   GET/POST /purchase-requisitions · GET /purchase-requisitions/{id} ·
              GET /purchase-requisitions/reorder-suggestions ·
              POST /{id}/submit · /{id}/approve · /{id}/reject · /{id}/cancel ·
-             POST /{id}/convert-to-po · POST /special-orders/{id}/create-pr (jembatan OD)
+             POST /realize-many · POST /special-orders/{id}/create-pr (jembatan OD)
              POST /sales-orders/{id}/repeat-restock (PS-21 — 1 klik SO → PR + notifikasi MD) ·
              GET  /sales-orders/{id}/restock-state (kandidat restock + pendingan + PR terkait)
              Service PS-21: services/restock_service.py · Component: features/orders/RestockPanel.jsx

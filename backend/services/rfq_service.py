@@ -316,7 +316,7 @@ async def award_rfq(rfq: Dict[str, Any], mode: str, full_supplier_id: str,
 
     from services import special_order_permintaan as _minta
     if not diteruskan:
-        await _periksa_penetapan(rfq, [sup_by_id[sid] for sid in grouped], [ln for lines in grouped.values() for ln in lines], isi)
+        await _periksa_penetapan(rfq, [sup_by_id[sid] for sid in grouped], grouped, isi)
     lanjutan = ((rfq.get(_saga.LOCK) or {}).get("niat") or {}).get("lebih")   # sudah dinilai sebelum prosesnya terhenti
     if lanjutan is not None:
         return await _tetapkan(rfq, mode, full_supplier_id, line_awards, actor, tujuan, grouped, _price_of, lanjutan, isi)
@@ -333,7 +333,7 @@ async def award_rfq(rfq: Dict[str, Any], mode: str, full_supplier_id: str,
         return await _tetapkan(rfq, mode, full_supplier_id, line_awards, actor, tujuan, grouped, _price_of, lebih, isi)
 
 
-async def _periksa_penetapan(rfq: Dict[str, Any], pemenang: List[Dict[str, Any]], lines: List[Dict[str, Any]], isi: Dict[str, Any]) -> None:
+async def _periksa_penetapan(rfq: Dict[str, Any], pemenang: List[Dict[str, Any]], grouped: Dict[str, List[Dict[str, Any]]], isi: Dict[str, Any]) -> None:
     """PP-07 — yang harus benar saat pemenang ditetapkan, sebelum ada PO: permintaannya masih dibutuhkan, penawarannya yang dilihat
     penetapnya, harganya masih diakui pemasok, dan barangnya belum diminta lewat permintaan lain."""
     from fastapi import HTTPException
@@ -353,8 +353,20 @@ async def _periksa_penetapan(rfq: Dict[str, Any], pemenang: List[Dict[str, Any]]
         if s.get("valid_until") and str(s["valid_until"])[:10] < tanggal_buku() and not isi.get("accept_expired"):
             raise HTTPException(status_code=409, detail={"code": "PENAWARAN_LEWAT", "message": (
                 f"Penawaran {s.get('supplier_name')} hanya berlaku sampai {str(s['valid_until'])[:10]}. Minta harga baru, atau pastikan dulu pemasoknya masih mengakui harga itu.")})
+    # Pemasok dan barang SEMUA pemenang diperiksa sebelum PO pertama lahir, supaya tidak ada yang gagal di tengah.
+    from services import po_susun, restock_source_service as rss
+    pt = rfq.get("entity_id") or DEFAULT_ENTITY_ID
+    for sid, lines in grouped.items():
+        pemasok = await po_susun.pemasok_sah(sid, entity_id=pt, sebutan="Pesanan Pembelian (PO) hasil award RFQ")
+        try:
+            await po_susun.periksa_barang(lines, pemasok=pemasok, entity_id=pt, sebutan="PO dari RFQ", periksa_jalur=not rfq.get("pr_id"),
+                                          alasan_jalur=isi.get("route_reason") or rfq.get("route_reason") or "")
+        except HTTPException as exc:
+            if isinstance(exc.__cause__, rss.RestockRouteError):   # layar pemenang menanyakan alasannya
+                raise HTTPException(status_code=409, detail={"code": "ALASAN_JALUR", "message": str(exc.detail)}) from exc
+            raise
     if not rfq.get("pr_id") and not str(isi.get("separate_reason") or "").strip():
-        terbuka = await permintaan_disetujui([ln["product_id"] for ln in lines], rfq.get("entity_id") or DEFAULT_ENTITY_ID)
+        terbuka = await permintaan_disetujui([ln["product_id"] for lines in grouped.values() for ln in lines], pt)
         if terbuka:
             raise HTTPException(status_code=409, detail={"code": "PERMINTAAN_TERBUKA", "permintaan": terbuka, "message": (
                 "Barang ini sudah diminta dan belum dibeli: " + "; ".join(f"{t['number']} {t['sku']} {t['sisa']:g} {t['unit']}" for t in terbuka[:5])

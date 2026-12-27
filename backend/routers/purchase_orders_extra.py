@@ -61,6 +61,10 @@ async def create_call_off(blanket_id: str, payload: CallOffCreate, request: Requ
     """
     actor = await require_permission(request, "purchase_order", "create")
     await owner_scope.ambil_dokumen(request, "purchase_orders", blanket_id, tidak_ada="Blanket PO tidak ditemukan")
+    from services import po_susun
+    kunci, lahir = await po_susun.kiriman_ulang(payload.model_dump())   # sebelum sisanya dibaca: PO pertamanya sudah memakai sisa itu
+    if lahir:
+        return safe_doc(lahir)
     # PP-07 — sisa dibaca dan PO-nya ditulis di bawah satu kunci kontrak: tarikan kedua yang bersamaan membaca sisa sesudah yang pertama.
     async with blanket_po_service.terkunci([blanket_id], actor.get("name", "")):
         prep = await blanket_po_service.prepare_call_off(blanket_id, payload, actor)
@@ -72,7 +76,7 @@ async def create_call_off(blanket_id: str, payload: CallOffCreate, request: Requ
         po = await _create_po_core(   # gudang dan aturannya diperiksa atas nama PT pemilik kontraknya (dulu selalu PT utama)
             prep["po_payload"], actor, po_type="call_off", parent=prep["blanket"],
             force_approval=prep["force_approval"], force_reason=prep["force_reason"],
-            extra_note="; ".join(notes), active_entity_id=prep["blanket"].get("entity_id") or "")
+            extra_note="; ".join(notes), active_entity_id=prep["blanket"].get("entity_id") or "", kunci_kirim=kunci)
     await audit(actor["name"], "po_call_off_created", "purchase_order", po["id"], {
         "po_number": po.get("po_number"), "blanket_id": blanket_id,
         "blanket_po_number": prep["blanket"].get("po_number"),

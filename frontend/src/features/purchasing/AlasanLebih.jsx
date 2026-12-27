@@ -13,6 +13,8 @@ const ISIAN = {
     galat: "Pemasoknya bukan pemenang sample pesanan khusus. Isi alasan memilih pemasok ini, lalu coba lagi." },
   PERMINTAAN_TERBUKA: { label: "Alasan PO ini terpisah *", contoh: "Contoh: tambahan untuk stok pameran",
     galat: "Barangnya sudah diminta dan belum dibeli. Penuhi permintaannya, atau isi alasan mengapa PO ini terpisah, lalu coba lagi." },
+  ALASAN_JALUR: { label: "Alasan membeli jadi *", contoh: "Contoh: makloonnya sedang penuh",
+    galat: "Barang ini biasanya dibuat di makloon. Isi alasan membeli jadi, lalu coba lagi." },
 };
 
 /** `kirim` = alasan untuk `over_reason`; `galat(e, bawaan)` = kalimat galat, sekaligus membuka isiannya bila itu yang diminta. */

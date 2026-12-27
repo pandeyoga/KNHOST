@@ -29,6 +29,7 @@ export default function RFQDetailPanel({ rfqId, currentUser, onClose, onChanged 
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const lebih = useAlasanLebih();
+  const jalur = useAlasanLebih("ALASAN_JALUR");            // penawaran tanpa permintaan, untuk barang yang biasanya dimakloon
   const terpisah = useAlasanLebih("PERMINTAAN_TERBUKA");   // PP-07 — barangnya sudah diminta lewat permintaan lain
   const [lewatOk, setLewatOk] = useState(null);             // penawaran yang masa berlakunya lewat: kalimat servernya, menunggu dipastikan
   const [hargaPpn, setHargaPpn] = useState("");
@@ -78,7 +79,7 @@ export default function RFQDetailPanel({ rfqId, currentUser, onClose, onChanged 
       const d = e?.response?.data?.detail;
       if (d?.code === "PENAWARAN_LEWAT") { setLewatOk(d.message); return; }
       if (d?.code === "PENAWARAN_BERUBAH") await load();
-      setErr((d?.code === terpisah.kode ? terpisah : lebih).galat(e, "Tindakan gagal."));
+      setErr(([terpisah, jalur].find((a) => a.kode === d?.code) || lebih).galat(e, "Tindakan gagal."));
     }
     finally { setBusy(false); }
   }
@@ -112,10 +113,10 @@ export default function RFQDetailPanel({ rfqId, currentUser, onClose, onChanged 
       ? { mode: "full", full_supplier_id: fullSupplier }
       : { mode: "line", line_awards: (rfq.items || []).map((it) => ({ line_id: it.line_id, supplier_id: lineAwards[it.line_id] })) };
     // `seen` = penawaran yang sedang tampil: diubah orang lain di selanya → ditolak dan dimuat ulang, bukan menjadi PO dengan harga lain.
-    const isi = { ...body, over_reason: lebih.kirim, ...(terpisah.kirim ? { separate_reason: terpisah.kirim } : {}), ...(hargaPpn ? { price_includes_ppn: hargaPpn === "yes" } : {}),
+    const isi = { ...body, over_reason: lebih.kirim, ...(terpisah.kirim ? { separate_reason: terpisah.kirim } : {}), ...(jalur.kirim ? { route_reason: jalur.kirim } : {}), ...(hargaPpn ? { price_includes_ppn: hargaPpn === "yes" } : {}),
       ...(lewat === true ? { accept_expired: true } : {}), seen: Object.fromEntries((rfq.suppliers || []).filter((s) => s.quoted_at).map((s) => [s.supplier_id, s.quoted_at])) };
     setLewatOk(null);
-    await action(async () => { await niat.send(isi, (kunci) => axios.post(`${API}/rfqs/${rfqId}/award`, isi, { headers: { "Idempotency-Key": kunci } })); lebih.kosongkan(); terpisah.kosongkan(); },
+    await action(async () => { await niat.send(isi, (kunci) => axios.post(`${API}/rfqs/${rfqId}/award`, isi, { headers: { "Idempotency-Key": kunci } })); [lebih, terpisah, jalur].forEach((a) => a.kosongkan()); },
       "Pemenang dipilih, PO dibuat.");
   }
 
@@ -214,6 +215,7 @@ export default function RFQDetailPanel({ rfqId, currentUser, onClose, onChanged 
                 options={[{ value: "", label: "Ikut pengaturan PPN" }, { value: "no", label: "Belum termasuk PPN" }, { value: "yes", label: "Sudah termasuk PPN" }]} /></Isian>
               <AlasanLebih lebih={lebih} testId="rfq-award-over-reason" />
               <AlasanLebih lebih={terpisah} testId="rfq-award-separate-reason" />
+              <AlasanLebih lebih={jalur} testId="rfq-award-route-reason" />
               {lewatOk && (
                 <div className="notice-bar warning" data-testid="rfq-award-expired"><span className="min-w-0">{lewatOk}</span>
                   <Button kecil testId="rfq-award-expired-ok" sibuk={busy} onClick={() => doAward(true)}>Sudah dipastikan, buat PO</Button></div>

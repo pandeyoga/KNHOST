@@ -598,8 +598,6 @@ def _angka_impor(row: Dict[str, str], currency: str) -> Dict[str, Any]:
     from services import impor_master as impor
     from services.csv_money import RupiahMeragukan
     out: Dict[str, Any] = {}
-    from services.supplier_service import periksa_mata_uang
-    periksa_mata_uang(currency)   # PP-07 — harga beli hanya rupiah
     if (t := impor.isian(row, "conv_factor")):
         if re.fullmatch(r"[1-9]\d{0,2}\.\d{3}", t):   # P1-D — faktor salah 1.000 kali = stok salah; di berkas tidak ada yang melihatnya
             raise ValueError(f"Faktor konversi '{t}' bisa berarti ribuan atau pecahan. Tulis pecahan dengan koma, contoh 1,094.")
@@ -663,6 +661,8 @@ async def validate_rows(rows: List[Dict[str, Any]], *, supplier_id: str,
             pid, sku = impor.isian(row, "product_id"), impor.isian(row, "sku")
             prod = await _resolve_product(pid or ("" if sku or not prev else prev.get("product_id", "")), sku)
             isi: Dict[str, Any] = {k: v for k in _IMPOR_TEKS if (v := impor.isian(row, k))}
+            if isi.get("currency") and isi["currency"].upper() != str((prev or {}).get("currency") or "").upper():
+                _mata_uang(isi["currency"])   # PP-07 — harga beli hanya rupiah; baris lama yang tidak diubah dibiarkan
             isi.update(_angka_impor(row, isi.get("currency") or (prev or {}).get("currency") or "IDR"))
             if prev:
                 if prod["id"] != prev.get("product_id"):

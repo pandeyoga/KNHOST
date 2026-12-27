@@ -86,8 +86,8 @@ export default function CallOffModal({ open, blanket, onClose, onCreated }) {
     setBusy(true); setErr("");
     try {
       const body = {
-        items: analysis.picked.map((p) => ({
-          product_id: p.product_id, quantity: p.quantity, unit: p.unit, price: p.price, discount_percent: 0,
+        items: analysis.picked.map((b) => ({
+          product_id: b.product_id, quantity: b.quantity, unit: b.unit, price: b.price, discount_percent: 0,
         })),
         warehouse_id: warehouseId || "",
         expected_delivery_date: eta,
