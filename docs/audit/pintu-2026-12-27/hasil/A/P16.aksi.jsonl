@@ -1,0 +1,92 @@
+{"id": "A0446", "pekerjaan": "karyawan.buat", "kelas": "pintu", "ket": "Tambah karyawan; gaji, tunjangan, dan PT pertama langsung sah berlaku sejak tanggal masuk", "layar": ["hr-employees"], "juga": ["gaji.tetapkan", "karyawan.pasang"]}
+{"id": "A0447", "pekerjaan": "karyawan.nonaktifkan", "kelas": "pintu", "ket": "Tandai keluar; tanggal keluar diisi hari ini. Akun masuknya tidak disentuh", "layar": ["hr-employees"]}
+{"id": "A0448", "pekerjaan": "karyawan.ubah", "kelas": "pintu", "ket": "Ubah data karyawan. Status, departemen/jabatan, nomor mesin absen, dan akun juga berubah dari sini", "layar": ["hr-employees"], "juga": ["karyawan.nonaktifkan", "karyawan.pindahkan", "karyawan.pasang"]}
+{"id": "A0449", "pekerjaan": "struktur_org.ubah", "kelas": "pintu", "ket": "Tambah departemen atau jabatan", "layar": ["hr-org-units"]}
+{"id": "A0450", "pekerjaan": "struktur_org.ubah", "kelas": "pintu", "ket": "Nonaktifkan departemen/jabatan; ditolak bila masih ada karyawan atau sub-unit", "layar": ["hr-org-units"]}
+{"id": "A0451", "pekerjaan": "struktur_org.ubah", "kelas": "pintu", "ket": "Ubah nama, kode, uraian. Rutenya juga menerima status tanpa pemeriksaan milik A0450 (layar tidak mengirimnya)", "layar": ["hr-org-units"]}
+{"id": "A0452", "pekerjaan": "pengaturan_gaji.ubah", "kelas": "tanpa_pemakai", "ket": "Cara lama mengubah pengaturan gaji (sakelar pajak, BPJS, sumber insentif). Diperiksa: grep 'hr/settings' di frontend hanya GET (EmployeesView.jsx:68); tidak ada di middleware", "layar": []}
+{"id": "A0453", "pekerjaan": "absen.catat", "kelas": "pintu", "ket": "Absen masuk dari HP atau komputer milik sendiri", "layar": ["hr-my-profile", "hp:bersama/Absen", "hp:gudang/Absen"]}
+{"id": "A0454", "pekerjaan": "absen.catat", "kelas": "pintu", "ket": "Absen keluar; hanya mencari absen masuk di tanggal yang sama", "layar": ["hr-my-profile", "hp:bersama/Absen", "hp:gudang/Absen"]}
+{"id": "A0455", "pekerjaan": "absen.catat", "kelas": "pintu", "ket": "Impor CSV mesin sidik jari; digabung dengan yang sudah ada, status dihitung ulang", "layar": ["hr-attendance"], "juga": ["absen.ubah"]}
+{"id": "A0456", "pekerjaan": "absen.catat", "kelas": "pintu", "ket": "Kiriman langsung dari mesin absen lewat token perangkat (tanpa layar; pemakainya agen mesin di kantor). Penanda pemanggil EmployeeSelfService di daftar induk salah", "layar": [], "juga": ["absen.ubah"]}
+{"id": "A0457", "pekerjaan": "absen.catat", "kelas": "pintu", "ket": "HR mengetik absen; menimpa catatan hari itu apa adanya", "layar": ["hr-attendance"], "juga": ["absen.ubah", "cuti.ajukan"]}
+{"id": "A0458", "pekerjaan": "absen.ubah", "kelas": "pintu", "ket": "Layar hanya memakainya untuk menyetujui absen di luar lokasi (status jadi Hadir). Rutenya bisa mengubah jam, tetapi tidak ada layarnya", "layar": ["hr-attendance"]}
+{"id": "A0459", "pekerjaan": "mesin_absen.ubah", "kelas": "pintu", "ket": "Daftarkan mesin absen; token tampil sekali. Dipanggil AttendanceSetupView lewat alamat rakitan", "layar": ["settings-attendance-devices"]}
+{"id": "A0460", "pekerjaan": "mesin_absen.ubah", "kelas": "pintu", "ket": "Nonaktifkan mesin absen (AttendanceSetupView, alamat rakitan)", "layar": ["settings-attendance-devices"]}
+{"id": "A0461", "pekerjaan": "mesin_absen.ubah", "kelas": "pintu", "ket": "Ubah nama/lokasi mesin absen (AttendanceSetupView, alamat rakitan)", "layar": ["settings-attendance-devices"]}
+{"id": "A0462", "pekerjaan": "mesin_absen.ubah", "kelas": "pintu", "ket": "Ganti token mesin absen (AttendanceSetupView, alamat rakitan)", "layar": ["settings-attendance-devices"]}
+{"id": "A0463", "pekerjaan": "lokasi_absen.ubah", "kelas": "pintu", "ket": "Tambah titik lokasi absen (AttendanceSetupView, alamat rakitan)", "layar": ["hr-attendance-setup"]}
+{"id": "A0464", "pekerjaan": "lokasi_absen.ubah", "kelas": "pintu", "ket": "Nonaktifkan titik lokasi absen", "layar": ["hr-attendance-setup"]}
+{"id": "A0465", "pekerjaan": "lokasi_absen.ubah", "kelas": "pintu", "ket": "Ubah titik lokasi absen", "layar": ["hr-attendance-setup"]}
+{"id": "A0466", "pekerjaan": "jadwal_kerja.tetapkan", "kelas": "pintu", "ket": "Tambah shift: jam, toleransi, hari kerja (AttendanceSetupView, alamat rakitan)", "layar": ["hr-attendance-setup"]}
+{"id": "A0467", "pekerjaan": "jadwal_kerja.tetapkan", "kelas": "pintu", "ket": "Nonaktifkan shift; karyawan yang memakainya tetap memakai shift itu", "layar": ["hr-attendance-setup"]}
+{"id": "A0468", "pekerjaan": "jadwal_kerja.tetapkan", "kelas": "pintu", "ket": "Ubah shift", "layar": ["hr-attendance-setup"]}
+{"id": "A0469", "pekerjaan": "karyawan.pindahkan", "kelas": "pintu", "ket": "Sahkan pindah PT; data karyawan ikut pada tanggal berlaku", "layar": ["hr-employees"]}
+{"id": "A0470", "pekerjaan": "karyawan.pindahkan", "kelas": "pintu", "ket": "Tolak usulan pindah PT", "layar": ["hr-employees"]}
+{"id": "A0471", "pekerjaan": "gaji.tetapkan", "kelas": "pintu", "ket": "Sahkan perubahan gaji; bulan yang sudah dibayar menjadi rapel yang menunggu disahkan", "layar": ["hr-employees"]}
+{"id": "A0472", "pekerjaan": "gaji.tetapkan", "kelas": "tanpa_pemakai", "ket": "Batalkan usulan gaji yang masih menunggu. Diperiksa: EmployeeCompensationSection.jsx hanya punya Sahkan dan Tolak; grep '/cancel' di berkas itu kosong", "layar": []}
+{"id": "A0473", "pekerjaan": "gaji.tetapkan", "kelas": "pintu", "ket": "Tolak usulan perubahan gaji", "layar": ["hr-employees"]}
+{"id": "A0474", "pekerjaan": "karyawan.pindahkan", "kelas": "pintu", "ket": "Ajukan pindah PT bertanggal berlaku (dengan departemen dan jabatan)", "layar": ["hr-employees"]}
+{"id": "A0475", "pekerjaan": "gaji.tetapkan", "kelas": "pintu", "ket": "Ajukan perubahan gaji bertanggal berlaku", "layar": ["hr-employees"]}
+{"id": "A0476", "pekerjaan": "kpi_karyawan.catat", "kelas": "pintu", "ket": "Ketik KPI karyawan: metrik, target, aktual", "layar": ["cs-kpi"]}
+{"id": "A0477", "pekerjaan": "kpi_karyawan.catat", "kelas": "pintu", "ket": "Hapus catatan KPI", "layar": ["cs-kpi"]}
+{"id": "A0478", "pekerjaan": "kpi_karyawan.catat", "kelas": "pintu", "ket": "Ubah catatan KPI", "layar": ["cs-kpi"]}
+{"id": "A0479", "pekerjaan": "cuti.tetapkan", "kelas": "tanpa_pemakai", "ket": "Jatah cuti khusus satu karyawan. Diperiksa: grep 'leave-balances/set' di frontend, middleware, scripts kosong; tab Saldo Cuti hanya membaca", "layar": []}
+{"id": "A0480", "pekerjaan": "cuti.ajukan", "kelas": "pintu", "ket": "HR mengajukan cuti/izin untuk karyawan", "layar": ["hr-leave"]}
+{"id": "A0481", "pekerjaan": "cuti.ajukan", "kelas": "pintu", "ket": "Karyawan mengajukan cuti sendiri", "layar": ["hr-my-profile", "hp:bersama/Absen"]}
+{"id": "A0482", "pekerjaan": "cuti.putuskan", "kelas": "pintu", "ket": "Setujui cuti; saldo terpotong dan absen hari itu ditulis Cuti/Izin. Pusat Persetujuan membuka layar ini. Penanda pemanggil EmployeeCompensationSection di daftar induk salah", "layar": ["hr-leave"], "juga": ["absen.catat"]}
+{"id": "A0483", "pekerjaan": "cuti.batal", "kelas": "pintu", "ket": "Batalkan cuti; absen buatan cuti dihapus dan saldo dihitung ulang. Karyawan pemilik juga boleh lewat rute, tetapi layarnya tidak ada", "layar": ["hr-leave"]}
+{"id": "A0484", "pekerjaan": "cuti.putuskan", "kelas": "pintu", "ket": "Tolak cuti", "layar": ["hr-leave"]}
+{"id": "A0485", "pekerjaan": "lembur.ajukan", "kelas": "pintu", "ket": "HR mengajukan lembur untuk karyawan", "layar": ["hr-overtime"]}
+{"id": "A0486", "pekerjaan": "lembur.ajukan", "kelas": "pintu", "ket": "Karyawan mengajukan lembur sendiri", "layar": ["hr-my-profile", "hp:bersama/Absen"]}
+{"id": "A0487", "pekerjaan": "lembur.putuskan", "kelas": "pintu", "ket": "Setujui lembur; dibaca saat slip dihitung. Pusat Persetujuan membuka layar ini", "layar": ["hr-overtime"]}
+{"id": "A0488", "pekerjaan": "lembur.putuskan", "kelas": "pintu", "ket": "Tolak lembur; hanya yang masih menunggu", "layar": ["hr-overtime"]}
+{"id": "A0489", "pekerjaan": "saldo_pajak_karyawan.tetapkan", "kelas": "pintu", "ket": "Isi pajak yang sudah dipotong sebelum memakai aplikasi", "layar": ["hr-employees"]}
+{"id": "A0490", "pekerjaan": "jadwal_kerja.tetapkan", "kelas": "pintu", "ket": "Tambah hari libur PT", "layar": ["hr-holidays"]}
+{"id": "A0491", "pekerjaan": "jadwal_kerja.tetapkan", "kelas": "pintu", "ket": "Hapus hari libur PT", "layar": ["hr-holidays"]}
+{"id": "A0492", "pekerjaan": "komponen_gaji.ubah", "kelas": "pintu", "ket": "Tambah komponen gaji", "layar": ["hr-pay-components"]}
+{"id": "A0493", "pekerjaan": "komponen_gaji.ubah", "kelas": "pintu", "ket": "Ubah komponen gaji", "layar": ["hr-pay-components"]}
+{"id": "A0494", "pekerjaan": "masukan_gaji.catat", "kelas": "pintu", "ket": "Ketik bonus, THR, potongan, atau insentif satu karyawan", "layar": ["hr-pay-inputs"], "juga": ["insentif.bayar"]}
+{"id": "A0495", "pekerjaan": "masukan_gaji.catat", "kelas": "pintu", "ket": "Sahkan masukan yang diketik atau rapel", "layar": ["hr-pay-inputs"]}
+{"id": "A0496", "pekerjaan": "masukan_gaji.batal", "kelas": "pintu", "ket": "Batalkan masukan, termasuk yang datang dari Lembar Insentif, rapel, dan reimbursement", "layar": ["hr-pay-inputs"]}
+{"id": "A0497", "pekerjaan": "iuran_gaji.bayar", "kelas": "pintu", "ket": "Catat setoran BPJS atau PPh 21; satu kas keluar melunasi hutangnya", "layar": ["hr-payroll-remittances"]}
+{"id": "A0498", "pekerjaan": "iuran_gaji.batal", "kelas": "pintu", "ket": "Batalkan setoran yang salah catat", "layar": ["hr-payroll-remittances"]}
+{"id": "A0499", "pekerjaan": "gaji.hitung", "kelas": "pintu", "ket": "Buat proses gaji (reguler, THR, susulan)", "layar": ["hr-payroll-runs"], "juga": ["insentif.bayar"]}
+{"id": "A0500", "pekerjaan": "gaji.hitung", "kelas": "tanpa_pemakai", "ket": "Pratinjau gaji tanpa menyimpan. Diperiksa: grep 'runs/preview' di frontend/src kosong; dipakai uji server saja", "layar": []}
+{"id": "A0501", "pekerjaan": "gaji.setujui", "kelas": "pintu", "ket": "Sahkan penggajian; Pusat Persetujuan membuka layar ini", "layar": ["hr-payroll-runs"]}
+{"id": "A0502", "pekerjaan": "gaji.batal", "kelas": "pintu", "ket": "Batalkan penggajian yang belum diposting", "layar": ["hr-payroll-runs"]}
+{"id": "A0503", "pekerjaan": "gaji.bayar", "kelas": "pintu", "ket": "Bayar gaji: satu kas keluar dari rekening berperuntukan Gaji; popup yang sama di dua layar", "layar": ["hr-payroll-runs", "hr-payroll-remittances"]}
+{"id": "A0504", "pekerjaan": "gaji.terbitkan", "kelas": "pintu", "ket": "Posting jurnal gaji, sekaligus akrual komisi dan tanda bayar Lembar Insentif", "layar": ["hr-payroll-runs"], "juga": ["insentif.catat"]}
+{"id": "A0505", "pekerjaan": "gaji.hitung", "kelas": "pintu", "ket": "Hitung ulang penggajian draf", "layar": ["hr-payroll-runs"]}
+{"id": "A0506", "pekerjaan": "gaji.setujui", "kelas": "pintu", "ket": "Kembalikan ke draf dengan alasan", "layar": ["hr-payroll-runs"]}
+{"id": "A0507", "pekerjaan": "gaji.setujui", "kelas": "langkah", "ket": "Ajukan penggajian untuk disahkan", "layar": ["hr-payroll-runs"]}
+{"id": "A0508", "pekerjaan": "gaji.batal", "kelas": "pintu", "ket": "Anulir gaji yang sudah diposting tetapi belum dibayar; jurnal dibalik", "layar": ["hr-payroll-runs"]}
+{"id": "A0509", "pekerjaan": "pengaturan_gaji.ubah", "kelas": "tanpa_pemakai", "ket": "Cara lama Setup Penggajian. Diperiksa: grep 'hr/payroll/settings' di frontend/src hanya peta izin uji; layarnya sudah dihapus (hubTabs.js)", "layar": []}
+{"id": "A0510", "pekerjaan": "kunjungan.catat", "kelas": "langkah", "ket": "Kirim titik lokasi saat masuk kunjungan dari komputer, untuk peta Lacak Lapangan", "layar": ["hr-visits"]}
+{"id": "A0511", "pekerjaan": "kunjungan.catat", "kelas": "pintu", "ket": "Mulai kunjungan. Dipanggil RencanaMinggu.jsx:106 lewat fungsi kirim (alamat rakitan), juga dari antrean tanpa sinyal", "layar": ["hr-visits", "hp:sales/mobile/Kunjungan"]}
+{"id": "A0512", "pekerjaan": "kunjungan.catat", "kelas": "pintu", "ket": "Selesai kunjungan: hasil, dokumen, tindak lanjut. Dipanggil RencanaMinggu.jsx:114", "layar": ["hr-visits", "hp:sales/mobile/Kunjungan"]}
+{"id": "A0513", "pekerjaan": "kunjungan.catat", "kelas": "langkah", "ket": "Tambah foto kunjungan", "layar": ["hr-visits", "hp:sales/mobile/Kunjungan"]}
+{"id": "A0529", "pekerjaan": "komponen_insentif.ubah", "kelas": "pintu", "ket": "Tambah komponen insentif PT", "layar": ["incentive-rules"]}
+{"id": "A0530", "pekerjaan": "komponen_insentif.ubah", "kelas": "pintu", "ket": "Ubah komponen insentif", "layar": ["incentive-rules"]}
+{"id": "A0531", "pekerjaan": "insentif.hitung", "kelas": "teknis", "ket": "Bangun ulang angka capaian bulan itu (perawatan)", "layar": ["incentive-rules"]}
+{"id": "A0532", "pekerjaan": "insentif.susun", "kelas": "pintu", "ket": "Buat Lembar Insentif; dari daftar lembar atau dari baris Capaian", "layar": ["incentive-sheets", "incentive-capaian"]}
+{"id": "A0533", "pekerjaan": "insentif.setujui", "kelas": "pintu", "ket": "Sahkan lembar; pada PT bermode lembar menjadi beban dan masukan gaji", "layar": ["incentive-sheets"], "juga": ["insentif.bayar"]}
+{"id": "A0534", "pekerjaan": "insentif.batal", "kelas": "pintu", "ket": "Batalkan lembar draf; lembar yang sudah disahkan tidak bisa dibatalkan (koreksi = penyesuaian)", "layar": ["incentive-sheets"]}
+{"id": "A0535", "pekerjaan": "insentif.susun", "kelas": "langkah", "ket": "Tambah baris atau penyesuaian", "layar": ["incentive-sheets"]}
+{"id": "A0536", "pekerjaan": "insentif.susun", "kelas": "langkah", "ket": "Hapus baris", "layar": ["incentive-sheets"]}
+{"id": "A0537", "pekerjaan": "insentif.susun", "kelas": "langkah", "ket": "Isi nominal dan catatan baris", "layar": ["incentive-sheets"]}
+{"id": "A0538", "pekerjaan": "insentif.susun", "kelas": "langkah", "ket": "Ambil ulang angka capaian semua baris", "layar": ["incentive-sheets"]}
+{"id": "A0539", "pekerjaan": "insentif.setujui", "kelas": "pintu", "ket": "Kembalikan lembar ke penyiap", "layar": ["incentive-sheets"]}
+{"id": "A0540", "pekerjaan": "insentif.susun", "kelas": "langkah", "ket": "Ajukan lembar", "layar": ["incentive-sheets"]}
+{"id": "A0541", "pekerjaan": "target.ubah", "kelas": "pintu", "ket": "Simpan target satu sales untuk bulan, triwulan, atau tahun", "layar": ["incentive-setup"]}
+{"id": "A0542", "pekerjaan": "target.ubah", "kelas": "pintu", "ket": "Salin target dari periode sebelumnya", "layar": ["incentive-setup"]}
+{"id": "A0543", "pekerjaan": "tarif_komisi.ubah", "kelas": "pintu", "ket": "Tambah satu tarif (kategori, artikel, varian)", "layar": ["incentive-scheme"]}
+{"id": "A0544", "pekerjaan": "tarif_komisi.ubah", "kelas": "pintu", "ket": "Tarif beberapa artikel sekaligus, dengan alasan", "layar": ["incentive-scheme"]}
+{"id": "A0545", "pekerjaan": "tarif_komisi.ubah", "kelas": "pintu", "ket": "Terapkan Excel tarif, dengan alasan", "layar": ["incentive-scheme"]}
+{"id": "A0546", "pekerjaan": "tarif_komisi.ubah", "kelas": "baca", "ket": "Pratinjau Excel tarif; tidak menulis", "layar": ["incentive-scheme"]}
+{"id": "A0547", "pekerjaan": "insentif.hitung", "kelas": "baca", "ket": "Simulasi komisi dengan tarif coba-coba; tidak menulis", "layar": ["incentive-scheme"]}
+{"id": "A0548", "pekerjaan": "tarif_komisi.ubah", "kelas": "pintu", "ket": "Hapus tarif; komisi memakai tarif di atasnya", "layar": ["incentive-scheme"]}
+{"id": "A0549", "pekerjaan": "tarif_komisi.ubah", "kelas": "pintu", "ket": "Ubah satu tarif", "layar": ["incentive-scheme"]}
+{"id": "J044", "pekerjaan": "insentif.hitung", "kelas": "teknis", "ket": "Memperbarui angka capaian tiap ada perubahan dokumen", "layar": []}
+{"id": "J047", "pekerjaan": "insentif.hitung", "kelas": "teknis", "ket": "Membangun ulang angka capaian 90 hari tiap malam", "layar": []}
+{"id": "J056", "pekerjaan": "gaji.tetapkan", "kelas": "teknis", "ket": "Menyalin gaji, tunjangan, dan PT yang sudah sah ke data karyawan pada tanggal berlaku", "layar": [], "juga": ["karyawan.pindahkan"]}

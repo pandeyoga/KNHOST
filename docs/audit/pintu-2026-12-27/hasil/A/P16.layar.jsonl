@@ -1,0 +1,26 @@
+{"id": "cs-bi-hrd", "pekerjaan": [], "ket": "Hanya membaca: ringkasan karyawan, kehadiran, keluar masuk, biaya gaji, lembur"}
+{"id": "cs-kpi", "pekerjaan": ["kpi_karyawan.catat"], "ket": "KPI diketik tangan; tidak mengambil capaian sales"}
+{"id": "hr-attendance", "pekerjaan": ["absen.catat", "absen.ubah", "cuti.ajukan"], "ket": "Harian, rekap, impor sidik jari; ketik manual juga menawarkan status Cuti dan Izin"}
+{"id": "hr-attendance-setup", "pekerjaan": ["jadwal_kerja.tetapkan", "lokasi_absen.ubah"], "ket": "Tab shift dan lokasi; tab mesin pindah ke Pengaturan > Mesin Absen (settings-attendance-devices)"}
+{"id": "hr-employees", "pekerjaan": ["karyawan.buat", "karyawan.ubah", "karyawan.nonaktifkan", "karyawan.pindahkan", "karyawan.pasang", "gaji.tetapkan", "saldo_pajak_karyawan.tetapkan"], "ket": "Kartu karyawan memuat riwayat gaji, pindah PT, dan saldo awal pajak"}
+{"id": "hr-holidays", "pekerjaan": ["jadwal_kerja.tetapkan"], "ket": "Hari libur per PT; dibaca gaji dan 'belum absen', tidak dibaca cuti"}
+{"id": "hr-leave", "pekerjaan": ["cuti.ajukan", "cuti.putuskan", "cuti.batal"], "ket": "Pengajuan, kalender, saldo (saldo hanya dibaca)"}
+{"id": "hr-live-tracking", "pekerjaan": [], "ket": "Hanya membaca posisi terakhir petugas lapangan"}
+{"id": "hr-my-profile", "pekerjaan": ["absen.catat", "cuti.ajukan", "lembur.ajukan"], "ket": "Milik sendiri: absen, cuti, lembur, slip gaji, capaian. Tidak ada tombol batal cuti"}
+{"id": "hr-org-units", "pekerjaan": ["struktur_org.ubah"], "ket": "Departemen dan jabatan"}
+{"id": "hr-overtime", "pekerjaan": ["lembur.ajukan", "lembur.putuskan"], "ket": "Ajukan, setujui, tolak; yang sudah disetujui tidak bisa dibatalkan"}
+{"id": "hr-pay-components", "pekerjaan": ["komponen_gaji.ubah"], "ket": "Daftar komponen gaji per PT"}
+{"id": "hr-pay-inputs", "pekerjaan": ["masukan_gaji.catat", "masukan_gaji.batal", "insentif.bayar"], "ket": "Masukan bulanan ketikan tangan dan kiriman modul lain"}
+{"id": "hr-payroll-remittances", "pekerjaan": ["gaji.bayar", "iuran_gaji.bayar", "iuran_gaji.batal"], "ket": "Gaji siap dibayar, setoran BPJS dan PPh 21"}
+{"id": "hr-payroll-runs", "pekerjaan": ["gaji.hitung", "gaji.setujui", "gaji.terbitkan", "gaji.bayar", "gaji.batal"], "ket": "Seluruh langkah proses gaji"}
+{"id": "hr-payslips", "pekerjaan": [], "ket": "Alamat lama; membuka Proses Gaji (viewAliases.js)"}
+{"id": "incentive-capaian", "pekerjaan": ["insentif.susun"], "ket": "Angka dasar per sales; bisa langsung membuat lembar"}
+{"id": "incentive-rates", "pekerjaan": ["tarif_komisi.ubah"], "ket": "Alamat lama; membuka Skema & Tarif"}
+{"id": "incentive-rules", "pekerjaan": ["komponen_insentif.ubah", "insentif.hitung"], "ket": "Komponen insentif, arti angka, pencocokan, kesiapan beralih"}
+{"id": "incentive-scheme", "pekerjaan": ["pengaturan_gaji.ubah", "tarif_komisi.ubah", "insentif.catat"], "ket": "Sumber insentif PT, tarif komisi, akrual bulanan, simulasi"}
+{"id": "incentive-schemes", "pekerjaan": ["insentif.bayar"], "ket": "Alamat lama; membuka Skema & Tarif"}
+{"id": "incentive-setup", "pekerjaan": ["target.ubah"], "ket": "Target per sales per bulan, triwulan, tahun"}
+{"id": "incentive-sheets", "pekerjaan": ["insentif.susun", "insentif.setujui", "insentif.batal"], "ket": "Daftar dan rincian Lembar Insentif"}
+{"id": "sales-performance", "pekerjaan": [], "ket": "Alamat lama; membuka Capaian"}
+{"id": "hp:gudang/Absen", "pekerjaan": ["absen.catat"], "ket": "Satu baris yang meneruskan ke layar Absen bersama"}
+{"id": "hp:bersama/Absen", "pekerjaan": ["absen.catat", "cuti.ajukan", "lembur.ajukan"], "ket": "Aplikasi HP gudang dan mutu; HP sales, sopir, dan umum memakai Profil Saya versi komputer"}

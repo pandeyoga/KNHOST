@@ -59,7 +59,14 @@ class Jalur:
     def masuk(j, akun, pt=None): return Sesi(j.port, akun, pt)
 
     def _sama(j, a, b):
-        ha, hb = (M[x].command("dbHash")["collections"] for x in (a, b)); return ha, hb
+        return j._hash(a), j._hash(b)
+
+    def _hash(j, nama):
+        """Sidik isi tiap koleksi. Data dasar tidak pernah berubah, jadi sidiknya disimpan supaya basis data tidak menghitung ulang."""
+        if nama != "pg_dasar": return M[nama].command("dbHash")["collections"]
+        f = Path(os.environ.get("KN_JALUR", "/tmp")) / "sidik_pg_dasar.json"
+        if not f.exists(): f.write_text(json.dumps(M[nama].command("dbHash")["collections"]))
+        return json.loads(f.read_text())
 
     def pulih(j, titik: str = ""):
         """Kembalikan isi basis data ke titik awal (hanya koleksi yang berubah yang ditulis ulang)."""
