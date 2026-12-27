@@ -24,6 +24,10 @@ cd /opt/kainnusantara && git rev-parse HEAD | tee deploy/backups/commit_sebelum.
 
 Cadangan harus selesai tanpa tulisan `GAGAL`. Kalau ada, berhenti di sini.
 
+**Amankan akun contoh sebelum memasang.** Sandi akun contoh pernah ikut tertulis di halaman masuk versi lama, jadi anggap sudah diketahui
+orang. Di aplikasi: Pengaturan, Pengguna & Hak Akses, Akun. Untuk setiap akun contoh (`…@kainnusantara.id`), pilih "Setel ulang sandi" bila
+masih dipakai, atau nonaktifkan bila tidak. Pastikan tiap orang tahu email dan sandinya sendiri, karena sesudah dipasang keduanya harus diketik.
+
 ## 2. Potret stok sebelum rilis (hanya membaca)
 
 ```bash
@@ -56,6 +60,10 @@ Baris `Baris saldo kembar digabung` boleh muncul dan bukan masalah: dua catatan 
 Baris terakhir harus `STOK SAMA PERSIS`. Kalau tertulis `ADA … PERBEDAAN`, kirim hasilnya dan jangan lanjut memakai aplikasi.
 
 ## 5. Coba masuk
+
+Tombol masuk cepat per peran sudah tidak ada, dan isian email serta sandinya kosong. Semua orang mengetik email dan sandinya sendiri;
+besar kecil huruf email tidak berpengaruh, dan salah sandi lima kali mengunci sementara. Kalau sandi akun contoh belum diganti atau akunnya
+belum dinonaktifkan (langkah 1), kerjakan sekarang.
 
 Masuk sebagai Admin, Sales, Gudang, dan Finance, di komputer dan di HP. Buka daftar stok Gudang Woven dan cocokkan beberapa roll.
 Unduh satu PDF, misalnya konfirmasi pesanan, dan pastikan isinya lengkap.
