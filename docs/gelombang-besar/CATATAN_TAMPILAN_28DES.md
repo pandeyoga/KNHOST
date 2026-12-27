@@ -114,3 +114,9 @@ Kata pemilik: "ketiga tab ini sepertinya tidak seharusnya ada di menu pembelian 
 * Hasilnya Pesanan Pembelian tinggal tiga tab: PO, Kontrak Pembelian, Order Makloon.
 * Alamat lama, tautan (LinkCard, notifikasi, Pusat Persetujuan), izin peran, dan panduan harus ikut diarahkan.
 * Terlihat juga di foto: tab yang hanya dilewati kursor (Kontrak Pembelian) tampak seperti tab yang sedang dibuka; sama dengan T-17.
+
+## T-28. Resep Makloon: kosong dan flat
+Kata pemilik: "masih sama flat". Foto: `t28_resep_makloon.png`. Yang terlihat: satu kotak putih polos dengan tulisan di tengah, tanpa judul, tanpa kepala tabel, tanpa kotak cari; tombol "Resep produksi sendiri" melayang sendirian di atas latar; dua pertiga layar kosong.
+* Sebab: `ProcessRecipesView.jsx` membuat kotak kosongnya sendiri (tidak memakai `EmptyState` atau tabel kosong) dan menyembunyikan bilah serta tabelnya selama belum ada resep. Tab sebelahnya, Biaya Masuk (T-27), saat kosong tetap menampilkan bilah, kepala tabel biru tua, dan baris samar. Dua layar bertetangga, dua gaya.
+* Usul: satu bentuk kosong untuk semua daftar, mengikuti Biaya Masuk: bilah dan kepala tabel tetap ada, pesan dan tombol buat di tengah tabel. Tombol "Resep produksi sendiri" masuk ke bilah.
+* Terkait T-22: "BOM" yang dimaksud pemilik untuk makloon sekarang terbagi di Resep Makloon (bahan dan hasil satu proses), Rute Produk (urutan prosesnya), dan Aturan Hasil Makloon (susut per mitra). Audit menilai ketiganya tidak menyalin data yang sama, tetapi orang tetap harus mengisi tiga tempat untuk satu barang. Usul: diisi dari satu tempat, yaitu dari form order makloon atau dari rincian barangnya.
