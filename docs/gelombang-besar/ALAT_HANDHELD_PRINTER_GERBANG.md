@@ -1,6 +1,6 @@
 # Handheld RFID, printer label, dan reader gerbang
 
-> **Ditampung, 27 Des 2026. Laporan saja, tidak ada kode yang diubah.** 189 aktivitas dicek dengan memanggil jalur yang sama persis dengan yang dipakai alatnya:
+> **Ditampung, 27 Des 2026. Laporan saja, tidak ada kode yang diubah.** 211 aktivitas dicek dengan memanggil jalur yang sama persis dengan yang dipakai alatnya:
 > aplikasi handheld C72, penghubung printer CP30EN, dan reader U300 disimulasikan terhadap server. **Alat fisiknya belum dicoba**; daftar uji di gudang ada di
 > bagian akhir. Keputusan lama soal gerbang ada di `docs/rfid/KEPUTUSAN_GATE_RFID.md` dan tidak diubah.
 
@@ -12,18 +12,20 @@
 | Alat pindai: barang masuk | 15 | 7 | 0 | 1 | 7 |
 | Alat pindai: stok | 16 | 4 | 7 | 2 | 3 |
 | Alat pindai: sambungan dan pemakai | 15 | 9 | 5 | 1 | 0 |
-| Mesin printer label | 5 | 4 | 1 | 0 | 0 |
-| Cetak ulang | 5 | 5 | 0 | 0 | 0 |
-| Memilih dan memindah printer | 4 | 2 | 2 | 0 | 0 |
+| Mesin printer label | 8 | 5 | 3 | 0 | 0 |
+| Cetak ulang | 8 | 7 | 1 | 0 | 0 |
+| Memilih dan memindah printer | 7 | 2 | 5 | 0 | 0 |
 | Macet dan putus | 5 | 4 | 1 | 0 | 0 |
 | Mengecek label sesudah cetak | 1 | 1 | 0 | 0 | 0 |
-| Antrean | 1 | 0 | 1 | 0 | 0 |
-| Barang datang | 2 | 1 | 0 | 0 | 1 |
+| Antrean | 4 | 2 | 2 | 0 | 0 |
+| Barang datang | 5 | 3 | 1 | 0 | 1 |
 | Roll dianggap bertag padahal labelnya belum dicetak | 4 | 0 | 1 | 3 | 0 |
 | Hasil potong | 2 | 1 | 1 | 0 | 0 |
-| Barang selain barang datang | 3 | 2 | 0 | 0 | 1 |
+| Barang selain barang datang | 5 | 3 | 1 | 0 | 1 |
 | Isi dan ukuran label | 5 | 1 | 2 | 2 | 0 |
 | Dokumen kertas | 1 | 1 | 0 | 0 | 0 |
+| Roll lama (stok awal) | 3 | 2 | 1 | 0 | 0 |
+| Alat pindai genggam (C5) | 2 | 1 | 1 | 0 | 0 |
 | 1. Pengaturan 3 antena | 12 | 7 | 3 | 1 | 1 |
 | 2. Layar tag terdeteksi | 11 | 4 | 2 | 3 | 2 |
 | 3. Pengenalan barang keluar | 25 | 18 | 3 | 4 | 0 |
@@ -31,7 +33,7 @@
 | 4. Hubungan dengan stok dan dokumen | 4 | 2 | 2 | 0 | 0 |
 | 5. Gangguan dan alarm | 13 | 7 | 4 | 1 | 1 |
 | 6. Keputusan pemilik dibanding kode | 14 | 5 | 7 | 0 | 2 |
-| **Jumlah** | **189** | **97** | **48** | **24** | **20** |
+| **Jumlah** | **211** | **108** | **59** | **24** | **20** |
 
 ## Jawaban untuk tiga pertanyaan
 
@@ -59,9 +61,12 @@ reader gerbang serupa: kodenya 0.5.2, berkas pasangnya 0.5.0 (RD-085).
 **Cetak ulang sudah benar:** satu label saja bisa, kode lama dimatikan, menekan dua kali tidak mencetak dua kali, riwayatnya tercatat, printer bisa dipilih lintas
 gudang, dan cetakan yang macet atau putus bisa dilanjutkan. Kertas habis di tengah cetak juga aman.
 
-**Yang kurang ada di awal, saat barang datang:** label tidak keluar sendiri (PR-023), dan sistem menganggap roll **sudah bertag begitu nomornya dibuat**, walau labelnya
-belum dicetak. Akibatnya roll yang lupa dicetak tidak terlihat di HP (PR-024), truk bisa tertahan menunggu label yang tidak pernah ada (PR-025), atau sebaliknya roll
-tetap berangkat tanpa label (PR-027). Sebabnya satu, gejalanya beberapa.
+**Yang kurang ada di awal, saat barang datang:** label tidak keluar sendiri (PR-035), dan sistem menganggap roll **sudah bertag begitu nomornya dibuat**, walau labelnya
+belum dicetak. Akibatnya roll yang lupa dicetak tidak terlihat di HP (PR-039), truk bisa tertahan menunggu label yang tidak pernah ada (PR-040), atau sebaliknya roll
+tetap berangkat tanpa label (PR-042). Sebabnya satu, gejalanya beberapa.
+
+Selain itu tombol "Cetak label" di beberapa layar hanya membuka jendela peramban untuk label QR biasa, padahal tulisannya "dikirim ke printer" (PR-016, PR-036). Label stok
+lama baru bisa dicetak sesudah sesi daftarnya disetujui, jadi petugas harus kembali ke rak (PR-057).
 
 ### 3. Reader gerbang: sudah tidak ada celah?
 
@@ -119,8 +124,7 @@ Usul urutan: (1) handheld dan gerbang mengenal kiriman, (2) "bertag" hanya sesud
 | HH-004 | Dua orang membuka cek muat dua kiriman dari komputer, lalu alat dipakai | Alat selalu mengambil cek muat yang terakhir dibuka, tanpa menyebut kiriman yang mana | Cek kiriman 1 lalu kiriman 2 dibuka dari komputer. Dua alat sama-sama masuk ke kiriman 2. Roll kiriman 1 yang dipindai dihitung 4 roll asing dan hasil kiriman 2 menjadi bermasalah | Alat menampilkan pilihan kiriman bila ada lebih dari satu cek yang terbuka |
 | HH-033 | Menghitung satu gudang dengan sapuan alat | Perhitungan hanya membaca 20.000 roll pertama. Jakarta punya 22.775 roll, jadi 2.775 roll terakhir tidak pernah dihitung | Jakarta: daftar menulis 69 roll bertag, tetapi begitu dimulai alat hanya menagih 25. Hasil CC00003: 5 roll yang benar ada di Jakarta dilaporkan "Terdaftar di Jakarta — salah lokasi" | Hilangkan batas 20.000; hitung semua roll gudang itu |
 | HH-034 | Opname seluruh gudang di komputer dan HP | Opname gudang dengan lebih dari 20.000 roll tidak lengkap dan tidak memberi tahu | Opname "Uji P7" untuk Jakarta: yang harus ditemukan 20.000 roll, padahal di gudang tercatat 22.775. Roll yang tidak masuk daftar tidak akan pernah dilaporkan hilang | Hilangkan batas 20.000 dan tampilkan peringatan bila daftar terpotong |
-| PR-025 | Memuat roll yang nomor tagnya sudah ada tetapi labelnya belum pernah dicetak | Alat menunggu cip yang tidak pernah ada, dan jalan pengecualian tertutup. Truk tertahan sampai ada yang sadar labelnya belum dicetak, atau kepala menyetujui berangkat tanpa cek. | KSC/SO-00041, RL-15865: sesudah nomor tag dibuat tanpa mencetak label, cek muat tidak lagi menulis "belum bertag" dan tombol cetak label hilang. Memindai nomor rollnya di HP dijawab "terisi saat dibaca alat pembaca label" (dibaca di kode). Admin Gudang mengecualikannya: ditolak "bukan roll tanpa-tag pada sesi ini". Hasil cek: kurang 1. | Di cek muat, perlakukan "label belum pernah dicetak" sama dengan "belum bertag": tampilkan tombol cetak dan izinkan pengecualian beralasan. |
-| PR-027 | Memberangkatkan roll yang nomor tagnya ada, tetapi labelnya belum pernah dicetak | Sistem menganggap roll bertag begitu nomornya dibuat, sehingga pemeriksaan saat berangkat tidak menahannya. Gerbang juga tidak akan membaca roll itu. | KSC/SO-00024 (RL-15820, RL-15821, RL-15822) dan KSC/SO-00059 berangkat walau tidak ada label tercetak untuk rollnya. | Anggap roll bertag hanya bila labelnya sudah terbukti tercetak atau cipnya pernah terbaca alat. |
+| PR-042 | Memberangkatkan roll yang nomor tagnya ada, tetapi labelnya belum pernah dicetak | Sistem menganggap roll bertag begitu nomornya dibuat, sehingga pemeriksaan saat berangkat tidak menahannya. Gerbang juga tidak akan membaca roll itu. | KSC/SO-00024 (RL-15820, RL-15821, RL-15822) dan KSC/SO-00059 berangkat walau tidak ada label tercetak untuk rollnya. | Anggap roll bertag hanya bila labelnya sudah terbukti tercetak atau cipnya pernah terbaca alat. |
 | RD-014 | Melihat tag yang sedang terbaca sebelum rombongan selesai lewat | Permintaan pemilik "UI yang menunjukkan barang atau tag yang terdeteksi" belum terpenuhi untuk bacaan langsung. | Data layar baru muncul sesudah lintasan ditutup. Tidak ada layar daftar tag berjalan di komputer, layar kios, atau reader. | Layar "Tag terbaca sekarang": barang, nomor roll, PT, antena, dBm, jam, status dokumen. |
 | RD-017 | Melihat bacaan dan rombongan hari ini dari reader 3 antena | Tab Kegiatan masih membaca data reader lama. Pemilik akan mengira gate tidak bekerja. | Sesudah puluhan lintasan uji: "Bacaan hari ini 0", "Ditahan hari ini 0", "Belum ada barang yang lewat gerbang", tepat di bawah spanduk MERAH. | Satukan sumber data Kegiatan, angka harian, dan unduhannya dengan reader U300. |
 | RD-019 | Mendengar sirene saat merah | Sirene layar hanya bereaksi pada reader lama. | Layar kios menulis "Sirene menyala". Lintasan merah U300 dikirim saat layar dipantau, jumlah bunyi yang dibuat peramban = 0. Penyebab: penanda merah baru untuk reader U300 tidak disambungkan ke sirene. | Bunyikan sirene saat hasil U300 berubah merah. Lampu/sirene di alat dicek terpisah. |
@@ -194,61 +198,87 @@ Nomor di kolom pertama tetap, dipakai saat memutuskan mana yang dikerjakan.
 | No | Aktivitas | Siapa | Keadaan | Celah | Usul |
 |---|---|---|---|---|---|
 | PR-005 | Mencetak lagi label yang gagal | Petugas gudang | Jalan, ada catatan, sedang | Tiap label gagal menunggu kepala atau admin gudang; di shift tanpa mereka roll itu tidak berlabel. Dirancang begitu dan masih jadi pertanyaan ke pemilik, lihat docs/gelombang-besar (G1-B). | Izinkan petugas mencetak lagi label yang JELAS gagal (cip kosong). Yang hasilnya tidak pasti tetap lewat kepala gudang. |
+| PR-007 | Kertas habis dan baru diganti lewat dari 10 menit | Petugas gudang | Jalan, ada catatan, ringan | Label yang sedang dicetak akan ditandai "tidak pasti" dan harus diputuskan Admin Gudang. | Uji dengan printer asli. |
+| PR-008 | Pita tinta (ribbon) habis di tengah cetakan | Petugas gudang | Jalan, ada catatan, ringan | Belum ada bukti label kosong atau pudar akan ketahuan sistem. | Uji dengan printer asli. |
+
+### Cetak ulang
+
+| No | Aktivitas | Siapa | Keadaan | Celah | Usul |
+|---|---|---|---|---|---|
+| PR-016 | Menekan "Cetak label" pada roll yang sudah bertag | Petugas gudang | Jalan, ada catatan, sedang | Petugas bisa mengira label RFID sudah dicetak, dan riwayat mencatat label yang tidak pernah keluar. | Jadikan cetak ulang RFID tombol utama, dan catat label peramban hanya sesudah petugas menyatakan jadi. |
 
 ### Memilih dan memindah printer
 
 | No | Aktivitas | Siapa | Keadaan | Celah | Usul |
 |---|---|---|---|---|---|
-| PR-012 | Membatalkan cetakan milik orang lain | Petugas gudang | Jalan, ada catatan, ringan | Dirancang begitu: batal milik orang lain butuh kepala gudang. | Biarkan, atau samakan aturan pindah dan batal. |
-| PR-014 | Membuka dialog cetak saat printer yang terakhir dipakai sedang mati | Admin Gudang | Jalan, ada catatan, ringan | Yang terburu-buru menekan cetak ke printer mati dan labelnya menunggu. | Bila printer terakhir mati dan ada yang siap di gudang yang sama, pilih yang siap. |
+| PR-018 | Membatalkan cetakan milik orang lain | Petugas gudang | Jalan, ada catatan, ringan | Dirancang begitu: batal milik orang lain butuh kepala gudang. | Biarkan, atau samakan aturan pindah dan batal. |
+| PR-020 | Membuka dialog cetak saat printer yang terakhir dipakai sedang mati | Admin Gudang | Jalan, ada catatan, ringan | Yang terburu-buru menekan cetak ke printer mati dan labelnya menunggu. | Bila printer terakhir mati dan ada yang siap di gudang yang sama, pilih yang siap. |
+| PR-021 | Mencetak roll di gudang yang belum punya printer tanpa memilih printer tujuan | Petugas gudang Rancamalang | Jalan, ada catatan, ringan | Printer dikaitkan ke satu gudang, bukan ke satu kompleks. | Anggap printer di kompleks yang sama sebagai printer gudang sendiri. |
+| PR-022 | Melihat berapa label yang menunggu sebelum memilih printer | Petugas gudang | Jalan, ada catatan, ringan | Label tanpa printer tujuan ikut dicetak printer gudang itu, tetapi tidak dihitung. | Hitung juga label gudang yang belum punya printer tujuan. |
+| PR-023 | Mencetak ulang roll bertag RFID ke printer khusus label QR | Petugas gudang | Jalan, ada catatan, ringan | Roll yang label RFID-nya rusak bisa berakhir dengan label tanpa cip. Dirancang begitu: jenis label mengikuti printer. | Beri peringatan bila roll bertag akan diberi label tanpa cip. |
 
 ### Macet dan putus
 
 | No | Aktivitas | Siapa | Keadaan | Celah | Usul |
 |---|---|---|---|---|---|
-| PR-017 | Menyatakan label yang ragu-ragu ternyata sudah jadi | Admin Gudang | Jalan, ada catatan, ringan | Tanpa C5, satu-satunya jalan adalah cetak ulang dengan tag baru dan label yang sudah jadi dibuang. Dirancang begitu supaya cip kosong tidak lolos. | Pastikan tiap gudang berprinter punya alat C5. |
+| PR-026 | Menyatakan label yang ragu-ragu ternyata sudah jadi | Admin Gudang | Jalan, ada catatan, ringan | Tanpa C5, satu-satunya jalan adalah cetak ulang dengan tag baru dan label yang sudah jadi dibuang. Dirancang begitu supaya cip kosong tidak lolos. | Pastikan tiap gudang berprinter punya alat C5. |
 
 ### Antrean
 
 | No | Aktivitas | Siapa | Keadaan | Celah | Usul |
 |---|---|---|---|---|---|
-| PR-021 | Mencetak ulang satu label rusak saat ada cetakan besar di depan | Petugas gudang | Jalan, ada catatan, sedang | Tidak ada pilihan "dahulukan". Bila ada cetakan 500 roll barang datang, satu label pengganti untuk truk yang menunggu ikut antre di belakangnya. | Dahulukan cetak ulang 1 sampai 5 label, atau beri tombol "Dahulukan". |
+| PR-030 | Mencetak ulang satu label rusak saat ada cetakan besar di depan | Petugas gudang | Jalan, ada catatan, sedang | Tidak ada pilihan "dahulukan". Bila ada cetakan 500 roll barang datang, satu label pengganti untuk truk yang menunggu ikut antre di belakangnya. | Dahulukan cetak ulang 1 sampai 5 label, atau beri tombol "Dahulukan". |
+| PR-033 | Melihat kapan printer terakhir mengeluarkan label | Admin Gudang | Jalan, ada catatan, ringan | Nilainya hanya diingat selama program menyala, jadi bisa dikira printer tidak pernah bekerja. | Ambil dari riwayat cetak di server. |
 
 ### Barang datang
 
 | No | Aktivitas | Siapa | Keadaan | Celah | Usul |
 |---|---|---|---|---|---|
-| PR-023 | Label keluar sendiri begitu roll diterima | Petugas gudang | Belum ada, sedang | Label bisa lupa dicetak, dan tidak ada pengingat "roll baru belum berlabel" di Kotak Kerja. | Tambahkan pengaturan "cetak otomatis saat selesai terima" per gudang yang punya printer. |
+| PR-035 | Label keluar sendiri begitu roll diterima | Petugas gudang | Belum ada, sedang | Label bisa lupa dicetak, dan tidak ada pengingat "roll baru belum berlabel" di Kotak Kerja. | Tambahkan pengaturan "cetak otomatis saat selesai terima" per gudang yang punya printer. |
+| PR-036 | Menekan "Cetak Label Semua Roll" di pesanan pembelian | Manajer | Jalan, ada catatan, ringan | Tulisannya menyebut printer padahal hanya jendela peramban, dan ada 4 tombol cetak yang mirip berjajar. | Sisakan satu tombol "Cetak label" yang menanyakan jenis dan printernya. |
 
 ### Roll dianggap bertag padahal labelnya belum dicetak
 
 | No | Aktivitas | Siapa | Keadaan | Celah | Usul |
 |---|---|---|---|---|---|
-| PR-025 | Memuat roll yang nomor tagnya sudah ada tetapi labelnya belum pernah dicetak | Petugas gudang, Admin Gudang | Rusak, berat | Alat menunggu cip yang tidak pernah ada, dan jalan pengecualian tertutup. Truk tertahan sampai ada yang sadar labelnya belum dicetak, atau kepala menyetujui berangkat tanpa cek. | Di cek muat, perlakukan "label belum pernah dicetak" sama dengan "belum bertag": tampilkan tombol cetak dan izinkan pengecualian beralasan. |
-| PR-027 | Memberangkatkan roll yang nomor tagnya ada, tetapi labelnya belum pernah dicetak | Petugas gudang | Rusak, berat | Sistem menganggap roll bertag begitu nomornya dibuat, sehingga pemeriksaan saat berangkat tidak menahannya. Gerbang juga tidak akan membaca roll itu. | Anggap roll bertag hanya bila labelnya sudah terbukti tercetak atau cipnya pernah terbaca alat. |
-| PR-024 | Mencari di HP roll yang baru datang dan belum dicetak labelnya | Petugas gudang | Rusak, sedang | Nomor tag dibuat saat roll diterima, jadi sistem menganggap roll sudah bertag walau labelnya belum ada. Roll yang lupa dicetak tidak terlihat dari HP. | Hitung "belum bertag" dari label yang benar-benar sudah tercetak, atau tampilkan tanda "label belum dicetak" di HP dan di daftar. |
-| PR-026 | Mengetahui dari kartu roll apakah labelnya sudah dicetak | Petugas gudang | Jalan, ada catatan, ringan | Petugas tidak tahu label belum pernah ada, dan cetakan pertama tercatat sebagai "Label rusak". | Tulis "Label belum pernah dicetak" di kartu dan ganti tombolnya menjadi "Cetak label". |
+| PR-042 | Memberangkatkan roll yang nomor tagnya ada, tetapi labelnya belum pernah dicetak | Petugas gudang | Rusak, berat | Sistem menganggap roll bertag begitu nomornya dibuat, sehingga pemeriksaan saat berangkat tidak menahannya. Gerbang juga tidak akan membaca roll itu. | Anggap roll bertag hanya bila labelnya sudah terbukti tercetak atau cipnya pernah terbaca alat. |
+| PR-039 | Mencari di HP roll yang baru datang dan belum dicetak labelnya | Petugas gudang | Rusak, sedang | Nomor tag dibuat saat roll diterima, jadi sistem menganggap roll sudah bertag walau labelnya belum ada. Roll yang lupa dicetak tidak terlihat dari HP. | Hitung "belum bertag" dari label yang benar-benar sudah tercetak, atau tampilkan tanda "label belum dicetak" di HP dan di daftar. |
+| PR-040 | Memuat roll yang nomor tagnya sudah ada tetapi labelnya belum pernah dicetak | Petugas gudang, Admin Gudang | Rusak, sedang | Alat menunggu cip yang tidak pernah ada, dan jalan pengecualian tertutup. Truk menunggu sampai ada yang sadar labelnya belum dicetak, atau yang berizin menyetujui berangkat tanpa cek muat. | Di cek muat, perlakukan "label belum pernah dicetak" sama dengan "belum bertag": tampilkan tombol cetak dan izinkan pengecualian beralasan. |
+| PR-041 | Mengetahui dari kartu roll apakah labelnya sudah dicetak | Petugas gudang | Jalan, ada catatan, ringan | Petugas tidak tahu label belum pernah ada, dan cetakan pertama tercatat sebagai "Label rusak". | Tulis "Label belum pernah dicetak" di kartu dan ganti tombolnya menjadi "Cetak label". |
 
 ### Hasil potong
 
 | No | Aktivitas | Siapa | Keadaan | Celah | Usul |
 |---|---|---|---|---|---|
-| PR-029 | Mengganti label roll induk yang ukurannya sudah berkurang | Petugas gudang | Jalan, ada catatan, sedang | Tanda itu hanya terlihat bila riwayat label roll dibuka satu per satu. Tidak ada daftar "label yang perlu dicetak ulang". | Buat daftar roll yang isi labelnya sudah tidak cocok, dan tawarkan cetak label induk langsung sesudah potong. |
+| PR-044 | Mengganti label roll induk yang ukurannya sudah berkurang | Petugas gudang | Jalan, ada catatan, sedang | Tanda itu hanya terlihat bila riwayat label roll dibuka satu per satu. Daftar label yang perlu dicetak ulang hanya ada untuk pergantian kode produk, tidak untuk jumlah. | Buat daftar roll yang isi labelnya sudah tidak cocok, dan tawarkan cetak label induk langsung sesudah potong. |
 
 ### Barang selain barang datang
 
 | No | Aktivitas | Siapa | Keadaan | Celah | Usul |
 |---|---|---|---|---|---|
-| PR-031 | Mencetak label langsung dari dokumen makloon, produksi, atau retur | Petugas gudang | Belum ada, ringan | Petugas harus pindah ke RFID, Cetak & Verifikasi, lalu mencari nomor rollnya satu per satu. | Pasang tombol "Cetak label" yang sama di hasil makloon, hasil produksi, dan penerimaan retur. |
+| PR-046 | Mencetak label langsung dari dokumen makloon, produksi, atau retur | Petugas gudang | Belum ada, ringan | Petugas harus pindah ke RFID, Cetak & Verifikasi, lalu mencari rollnya di sana. | Pasang tombol "Cetak label" yang sama di hasil makloon, hasil produksi, dan penerimaan retur. |
+| PR-049 | Mengganti label sesudah roll berpindah PT | Admin Gudang | Jalan, ada catatan, ringan | Sesudah roll pindah PT, label lama masih menulis kode PT lama dan sistem tidak memberi tanda. | Ikutkan PT dalam pemeriksaan isi label. |
 
 ### Isi dan ukuran label
 
 | No | Aktivitas | Siapa | Keadaan | Celah | Usul |
 |---|---|---|---|---|---|
-| PR-034 | Mencetak label QR di printer 300 dpi | Petugas gudang | Rusak, ringan | Di printer 300 dpi label QR keluar mengecil di pojok kertas 58 × 40. Label RFID tidak kena karena mengikuti pengaturan printer. | Skalakan label QR mengikuti pengaturan dpi printer, seperti label RFID. |
-| PR-036 | Mencetak label QR dari jendela peramban | Petugas gudang | Rusak, ringan | Kode sistem tampil di label, dan angka memakai titik sehingga bisa terbaca lima ribu. | Tulis nama gudang dan angka dengan koma. |
-| PR-035 | Mencetak label roll yang belum punya lot pemasok | Petugas gudang | Jalan, ada catatan, ringan | Dua label roll yang sama bisa berbeda isi. Tulisan LOT-000000 di label printer adalah keputusan pemilik (label versi 3). | Samakan isi label peramban dengan label printer. |
-| PR-037 | Membuat label harga produk dari kartu produk | Petugas gudang | Jalan, ada catatan, ringan | Tidak bisa dikirim ke printer gudang, dan ukurannya bukan 70 × 22 maupun 58 × 40. | Kirim lewat antrean printer yang sama, atau hilangkan bila tidak dipakai. |
+| PR-051 | Mencetak label QR di printer 300 dpi | Petugas gudang | Rusak, ringan | Di printer 300 dpi label QR keluar mengecil di pojok kertas 58 × 40. Label RFID tidak kena karena mengikuti pengaturan printer. | Skalakan label QR mengikuti pengaturan dpi printer, seperti label RFID. |
+| PR-053 | Mencetak label QR dari jendela peramban | Petugas gudang | Rusak, ringan | Kode sistem tampil di label, dan angka memakai titik sehingga bisa terbaca lima ribu. | Tulis nama gudang dan angka dengan koma. |
+| PR-052 | Mencetak label roll yang belum punya lot pemasok | Petugas gudang | Jalan, ada catatan, ringan | Dua label roll yang sama bisa berbeda isi. Tulisan LOT-000000 di label printer adalah keputusan pemilik (label versi 3). | Samakan isi label peramban dengan label printer. |
+| PR-054 | Membuat label harga produk dari kartu produk | Petugas gudang | Jalan, ada catatan, ringan | Tidak bisa dikirim ke printer gudang, dan ukurannya bukan 70 × 22 maupun 58 × 40. | Kirim lewat antrean printer yang sama, atau hilangkan bila tidak dipakai. |
+
+### Roll lama (stok awal)
+
+| No | Aktivitas | Siapa | Keadaan | Celah | Usul |
+|---|---|---|---|---|---|
+| PR-057 | Mencetak label roll lama saat sedang mendaftar di rak | Petugas gudang | Jalan, ada catatan, sedang | Label tidak bisa ditempel saat orang masih berdiri di depan rak; harus kembali sesudah persetujuan. Dirancang begitu, tetapi merepotkan. | Pertimbangkan mencetak label begitu hitungan disetujui gudang. |
+
+### Alat pindai genggam (C5)
+
+| No | Aktivitas | Siapa | Keadaan | Celah | Usul |
+|---|---|---|---|---|---|
+| PR-060 | Mencetak label langsung dari HP tanpa PC printer | Petugas gudang | Jalan, ada catatan, ringan | Roll yang labelnya dicetak dengan cara ini tetap tidak punya cip. | Tulis "tanpa cip" di tombolnya. |
 
 ### 1. Pengaturan 3 antena
 
@@ -382,69 +412,95 @@ Nomor di kolom pertama tetap, dipakai saat memutuskan mana yang dikerjakan.
 | PR-002 | Antrean lama: Label yang sudah menunggu sejak hari lain ikut keluar saat printer dinyalakan | Petugas gudang | komputer, HP | dijalankan |
 | PR-003 | Kertas habis: Kertas habis di tengah cetak 8 label, lalu kertas diganti | Petugas gudang | komputer, HP | dijalankan |
 | PR-004 | Label gagal ditulis: Satu label gagal ditulis cipnya di tengah cetakan | Petugas gudang | komputer, HP | dijalankan |
+| PR-006 | Izin mencetak: Siapa yang boleh mencetak, memutuskan label ragu, dan mengatur printer | Semua peran | komputer, HP | dijalankan |
 
 ### Cetak ulang
 
 | No | Aktivitas | Siapa | Di mana | Cara cek |
 |---|---|---|---|---|
-| PR-006 | Label rusak: Cetak ulang SATU label yang sobek | Petugas gudang | komputer, HP | dijalankan |
-| PR-007 | Label lama: Memindai label lama yang sudah diganti | Petugas gudang | komputer, HP | dijalankan |
-| PR-008 | Riwayat label: Melihat berapa kali label satu roll dicetak dan oleh siapa | Petugas gudang | komputer, HP | dijalankan |
-| PR-009 | Cetak dobel: Menekan tombol cetak dua kali | Petugas gudang | komputer, HP | dijalankan |
-| PR-010 | Dua orang bersamaan: Tiga orang mencetak roll yang sama pada saat yang sama | Petugas gudang, Admin gudang, Manajer | komputer, HP | dijalankan |
+| PR-009 | Label rusak: Cetak ulang SATU label yang sobek | Petugas gudang | komputer, HP | dijalankan |
+| PR-010 | Label lama: Memindai label lama yang sudah diganti | Petugas gudang | komputer, HP | dijalankan |
+| PR-011 | Riwayat label: Melihat berapa kali label satu roll dicetak dan oleh siapa | Petugas gudang | komputer, HP | dijalankan |
+| PR-012 | Cetak dobel: Menekan tombol cetak dua kali | Petugas gudang | komputer, HP | dijalankan |
+| PR-013 | Dua orang bersamaan: Tiga orang mencetak roll yang sama pada saat yang sama | Petugas gudang, Admin gudang, Manajer | komputer, HP | dijalankan |
+| PR-014 | Cetak ulang dari HP: Memindai roll di HP lalu mencetak ulang labelnya | Petugas gudang | HP | dijalankan |
+| PR-015 | Cetak ulang satu barang atau lot: Mencetak ulang semua roll satu PO, lot, atau penerimaan | Petugas gudang | komputer, HP | dibaca kodenya |
 
 ### Memilih dan memindah printer
 
 | No | Aktivitas | Siapa | Di mana | Cara cek |
 |---|---|---|---|---|
-| PR-011 | Pindah printer: Memindahkan label yang masih menunggu ke printer lain | Petugas gudang | komputer, HP | dijalankan |
-| PR-013 | Printer gudang lain: Petugas Rancamalang mencetak di printer Jakarta | Petugas gudang Rancamalang | komputer, HP | dijalankan |
+| PR-017 | Pindah printer: Memindahkan label yang masih menunggu ke printer lain | Petugas gudang | komputer, HP | dijalankan |
+| PR-019 | Printer gudang lain: Petugas Rancamalang mencetak di printer Jakarta | Petugas gudang Rancamalang | komputer, HP | dijalankan |
 
 ### Macet dan putus
 
 | No | Aktivitas | Siapa | Di mana | Cara cek |
 |---|---|---|---|---|
-| PR-015 | Label macet: Satu label macet di tengah cetakan 6 label | Petugas gudang | komputer, HP, alat pindai | dijalankan |
-| PR-016 | PC printer mati: PC penghubung mati mendadak di tengah cetak lalu dinyalakan lagi | Petugas gudang | komputer, HP | dijalankan |
-| PR-018 | Kabel atau jaringan printer putus: Sambungan putus di tengah cetakan, balasan printer dobel, dan cip terbaca salah | Petugas gudang | komputer, HP | dijalankan |
-| PR-019 | Dua PC untuk satu printer: Program penghubung dinyalakan di dua PC untuk printer yang sama | Admin IT | komputer | dijalankan |
+| PR-024 | Label macet: Satu label macet di tengah cetakan 6 label | Petugas gudang | komputer, HP, alat pindai | dijalankan |
+| PR-025 | PC printer mati: PC penghubung mati mendadak di tengah cetak lalu dinyalakan lagi | Petugas gudang | komputer, HP | dijalankan |
+| PR-027 | Kabel atau jaringan printer putus: Sambungan putus di tengah cetakan, balasan printer dobel, dan cip terbaca salah | Petugas gudang | komputer, HP | dijalankan |
+| PR-028 | Dua PC untuk satu printer: Program penghubung dinyalakan di dua PC untuk printer yang sama | Admin IT | komputer | dijalankan |
 
 ### Mengecek label sesudah cetak
 
 | No | Aktivitas | Siapa | Di mana | Cara cek |
 |---|---|---|---|---|
-| PR-020 | Verifikasi cetak di komputer: Mengetik atau menempel kode tag untuk mencocokkan label | Petugas gudang | komputer | dijalankan |
+| PR-029 | Verifikasi cetak di komputer: Mengetik atau menempel kode tag untuk mencocokkan label | Petugas gudang | komputer | dijalankan |
+
+### Antrean
+
+| No | Aktivitas | Siapa | Di mana | Cara cek |
+|---|---|---|---|---|
+| PR-031 | Layar antrean di komputer: Melihat keadaan printer dan label yang perlu diputuskan | Admin Gudang | komputer | dijalankan |
+| PR-032 | Antrean di HP: Melihat label yang menunggu dari HP | Petugas gudang | HP | dijalankan |
 
 ### Barang datang
 
 | No | Aktivitas | Siapa | Di mana | Cara cek |
 |---|---|---|---|---|
-| PR-022 | Selesai terima di HP: Menerima 2 roll di HP lalu mencetak labelnya | Petugas gudang | HP | dijalankan |
+| PR-034 | Selesai terima di HP: Menerima 2 roll di HP lalu mencetak labelnya | Petugas gudang | HP | dijalankan |
+| PR-037 | Cetakan besar: Mengirim 501 label sekaligus lalu membatalkannya | Petugas gudang | komputer, HP | dijalankan |
+| PR-038 | Barang masuk manual: Mencetak label sesudah mencatat barang masuk manual | Petugas gudang | komputer, HP | dibaca kodenya |
 
 ### Hasil potong
 
 | No | Aktivitas | Siapa | Di mana | Cara cek |
 |---|---|---|---|---|
-| PR-028 | Label potongan: Memotong roll lalu mencetak label potongannya | Petugas gudang | komputer, HP | dijalankan |
+| PR-043 | Label potongan: Memotong roll lalu mencetak label potongannya | Petugas gudang | komputer, HP | dijalankan |
 
 ### Barang selain barang datang
 
 | No | Aktivitas | Siapa | Di mana | Cara cek |
 |---|---|---|---|---|
-| PR-030 | Makloon, retur, dan hasil produksi: Mencetak label roll hasil makloon, roll retur, dan roll hasil produksi | Admin Gudang | komputer, HP | dijalankan |
-| PR-032 | Beberapa gudang sekali cetak: Mencetak ulang roll dari dua gudang dalam satu kali tekan | Admin Gudang | komputer, HP | dijalankan |
+| PR-045 | Makloon, retur, dan hasil produksi: Mencetak label roll hasil makloon, roll retur, dan roll hasil produksi | Admin Gudang | komputer, HP | dijalankan |
+| PR-047 | Beberapa gudang sekali cetak: Mencetak ulang roll dari dua gudang dalam satu kali tekan | Admin Gudang | komputer, HP | dijalankan |
+| PR-048 | Karung sisa (BS): Mencetak label karung BS | Admin Gudang | komputer, HP | dijalankan |
 
 ### Isi dan ukuran label
 
 | No | Aktivitas | Siapa | Di mana | Cara cek |
 |---|---|---|---|---|
-| PR-033 | Label RFID 70 × 22 mm: Isi label roll dari printer RFID | Petugas gudang | komputer, HP, alat pindai | dijalankan |
+| PR-050 | Label RFID 70 × 22 mm: Isi label roll dari printer RFID | Petugas gudang | komputer, HP, alat pindai | dijalankan |
 
 ### Dokumen kertas
 
 | No | Aktivitas | Siapa | Di mana | Cara cek |
 |---|---|---|---|---|
-| PR-038 | Dokumen A4: Mencetak surat jalan, surat pengambilan, bukti kedatangan, dan daftar put-away | Petugas gudang | komputer, HP | dijalankan |
+| PR-055 | Dokumen A4: Mencetak surat jalan, surat pengambilan, bukti kedatangan, dan daftar put-away | Petugas gudang | komputer, HP | dijalankan |
+
+### Roll lama (stok awal)
+
+| No | Aktivitas | Siapa | Di mana | Cara cek |
+|---|---|---|---|---|
+| PR-056 | Pendaftaran stok awal: Mendaftarkan 2 roll lama lalu mencetak labelnya | Admin Gudang | komputer, HP | dijalankan |
+| PR-058 | Roll temuan opname: Mencetak label roll yang ditemukan saat opname | Admin Gudang | komputer, HP | dijalankan |
+
+### Alat pindai genggam (C5)
+
+| No | Aktivitas | Siapa | Di mana | Cara cek |
+|---|---|---|---|---|
+| PR-059 | Cetak ulang dari alat: Mencetak ulang dan mencocokkan label memakai alat pindai C5 | Petugas gudang | alat pindai | dibaca kodenya |
 
 ### 1. Pengaturan 3 antena
 
