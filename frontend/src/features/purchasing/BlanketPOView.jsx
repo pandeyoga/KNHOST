@@ -17,7 +17,8 @@ import { Samping, cakupan, useDaftarBerstatus } from "./daftarBagian";
 
 const STATUS = Object.entries(domainLabels("kontrak_po"));
 const BANTUAN = "Harga dan jumlah yang disepakati dengan pemasok untuk satu masa. Barangnya ditarik bertahap: setiap penarikan menjadi "
-  + "PO biasa dengan persetujuan dan penerimaan barang seperti PO lain.";
+  + "PO biasa dengan persetujuan dan penerimaan barang seperti PO lain. PO lain ke pemasok yang sama ikut memakai harga dan sisanya. "
+  + "Untuk harga saja, tanpa jumlah, pakai Kontrak Harga.";
 const persen = (b) => { const cap = Number(b.contract_value_cap || 0); return cap > 0 ? Math.min(100, Math.round((Number(b.value_called || 0) / cap) * 100)) : 0; };
 const tertutup = (b) => [b.value_remaining, b.contract_value_cap, b.value_called].some(isMasked);   // G2-D — nilai disamarkan untuk akun ini
 const sisa = (b) => (tertutup(b) ? NOMINAL_MASK : Number(b.value_remaining ?? Math.max(Number(b.contract_value_cap || 0) - Number(b.value_called || 0), 0)));

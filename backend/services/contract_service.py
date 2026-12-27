@@ -220,6 +220,15 @@ async def create_contract(payload: Dict[str, Any], *, entity_id: str,
                           actor: str = "") -> Dict[str, Any]:
     ctype = (payload.get("contract_type") or "makloon").strip().lower()
     partner_id = payload.get("partner_id") or ""
+    if ctype == "purchase" and partner_id:   # PP-07 — pemasok kontrak baru diperiksa seperti pemasok PO baru
+        from services.po_susun import pemasok_sah
+        from services.supplier_service import periksa_mata_uang
+        if await db.suppliers.find_one({"id": partner_id}, {"_id": 1}):
+            await pemasok_sah(partner_id, entity_id=entity_id, sebutan="kontrak pemasok")
+        try:
+            periksa_mata_uang(payload.get("currency"))
+        except ValueError as exc:
+            raise ContractError(str(exc)) from exc
     psnap = await _partner_snapshot(ctype, partner_id)
     prod = await _product_snapshot(payload.get("product_id") or "")
     from services.supplier_service import tolak_termin_nonaktif

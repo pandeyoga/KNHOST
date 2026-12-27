@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
-import { parseDecimal } from "../../utils/decimalInput";
 import { apiErrorText } from "../../utils/apiError";
 import { bentrokDari } from "../../utils/simpanUsang";
 import { askConfirm, askReason } from "../../services/confirmService";
@@ -9,7 +8,7 @@ import useViewPreset from "../../hooks/useViewPreset";
 import { AskKnButton } from "../../components/AskKnButton";
 import Button from "../../components/Button";
 import { getStatusBadge } from "./po/poUtils";
-import POCreateForm from "./po/POCreateForm";
+import BuatPOModal from "./po/BuatPOModal";   // PP-07 — satu form untuk semua pintu PO
 import { POBuyerEntitySwitch, takePODraft } from "./po/POBuyerEntitySwitch";
 import PODetailPanel from "./po/PODetailPanel";
 import POCompactPanel from "./po/POCompactPanel";
@@ -19,7 +18,6 @@ import POListToolbar, { PAYMENT_KEYS, PO_TABS } from "./po/POListToolbar";   // 
 import DetailPopup from "../../components/DetailPopup";
 import POAmendModal from "./po/POAmendModal";
 import MakloonWizard from "../purchasing/makloon/MakloonWizard";   // MP-T2 (K-59) — satu wizard untuk dua pintu
-import FormModal from "../../components/FormModal";
 import ErrorNotice from "../../components/ErrorNotice";
 import OkNotice from "../../components/OkNotice";
 import { PageHeader } from "../../components/ListPageParts";
@@ -28,7 +26,6 @@ import { usePagedList } from "../../hooks/usePagedList";
 import { can, roleLabel } from "../../config/roles";
 
 import { KOLOM_UNDUH_PO } from "../purchasing/kolomUnduh";
-import { useBarangDikenal } from "../../hooks/useKatalog";
 import { AlasanPO, useAlasanPO } from "../purchasing/AlasanLebih";
 
 
@@ -39,7 +36,7 @@ import { AlasanPO, useAlasanPO } from "../purchasing/AlasanLebih";
  * Create PO → Auto-create inbound tasks → Staff scan & receive.
  *
  * Sub-komponen (colocated di po/):
- *   - POCreateForm    — form buat PO baru
+ *   - BuatPOModal     — jendela buat PO baru (dipakai juga permintaan & Tanya KN)
  *   - PODetailPanel   — panel detail PO dipilih
  *   - poUtils         — getStatusBadge helper
  *   - POListToolbar   — kartu angka + bilah daftar (cari · status · status bayar · terlambat · lini · + Buat)
@@ -59,7 +56,6 @@ export default function PurchaseOrderManagement({ user, selectedEntity, onApprov
   const [selectedPO, setSelectedPO] = useState(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
-  const [creating, setCreating] = useState(false);
   const [amendPO, setAmendPO] = useState(null);  // Phase 7.2 — PO yang sedang direvisi
   const [amending, setAmending] = useState(false);
   const [amendUsang, setAmendUsang] = useState(null);   // P1-C — PO direvisi orang lain sejak formulirnya dibuka
@@ -104,30 +100,16 @@ export default function PurchaseOrderManagement({ user, selectedEntity, onApprov
       .then((pairs) => setPayCounts(Object.fromEntries(pairs)));
   }, [lineFilter, search, pos, selectedEntity, paymentFilter]);
 
-  const emptyForm = {
-    supplier_id: "", supplier_name: "", supplier_contact: "", warehouse_id: "", ship_to_site_id: "",
-    items: [], expected_delivery_date: "", notes: "",
-    order_discount_percent: 0, tax_mode: "",   // P0-1 — diskon order + mode PPN Masukan
-    budget_dimension: "account", budget_key: "",  // R6.3 — tag anggaran (opsional)
-    created_by: user?.name || "Admin",
-  };
-  const [formData, setFormData] = useState(emptyForm);
   // W2-REQ-05 — pulihkan draft PO setelah ganti entitas pembeli dari form (gudang/supplier dipilih ulang per entitas).
+  const [draf, setDraf] = useState(null);
   useEffect(() => {
     const d = takePODraft();
     if (d?.formData && d.to === selectedEntity) {
-      setFormData({ ...emptyForm, ...d.formData, warehouse_id: "", ship_to_site_id: "" });
+      setDraf({ ...d.formData, warehouse_id: "", ship_to_site_id: "", items: (d.formData.items || []).map((i) => ({ ...i, asal: null })) });
       setShowCreateForm(true);
       setNotice("PT pembelinya sudah diganti. Pilih lagi lokasi kirim dan pemasoknya.");
     }
   }, []); // eslint-disable-line
-  // Fase A · PS-09/D-19 — `expected_grade` WAJIB dipilih user (tidak ada default).
-  // FASE U — dua satuan: `qty_rolls` (jumlah gulungan yang DIPESAN — rencana) dan
-  // `unit_factor` (panjang 1 panel PADA PESANAN INI; hanya untuk satuan bertanda
-  // "faktor per dokumen" di master satuan — server menolak yang lain).
-  const [newItem, setNewItem] = useState({ product_id: "", quantity: 0, unit: "meter", price: 0, discount_percent: 0, expected_grade: "", qty_rolls: "", unit_factor: "" });
-  // G5-D — barang dicari di server; yang disimpan hanya barang yang dipakai baris pesanan.
-  const [products, ingatBarang] = useBarangDikenal([newItem.product_id, ...(formData.items || []).map((i) => i.product_id)]);
 
   // Master data (produk/gudang/supplier) hanya untuk form Buat PO/makloon — peran finance
   // tidak punya menu Buat, jadi tidak perlu memanggil endpoint yang memang 403 baginya.
@@ -149,63 +131,14 @@ export default function PurchaseOrderManagement({ user, selectedEntity, onApprov
     } catch (e) { /* non-blocking */ }
   };
 
-  const handleAddItem = () => {
-    if (!newItem.product_id || !(parseDecimal(newItem.quantity) > 0)) {
-      setError("Pilih barangnya dan isi jumlahnya."); return;
-    }
-    // Fase A · D-19 — grade yang diharapkan WAJIB dipilih (server juga menolak).
-    if (!newItem.expected_grade) {
-      setError("Pilih grade yang dipesan."); return;
-    }
-    setError("");
-    const product = products.find((p) => p.id === newItem.product_id);
-    setFormData({
-      ...formData,
-      items: [...formData.items, {
-        ...newItem,
-        price: parseDecimal(newItem.price) > 0 ? newItem.price : product?.price || 0,
-        discount_percent: Number(newItem.discount_percent) || 0,
-        // FASE U — kosong berarti "tidak menyebut jumlah roll" (null), BUKAN 0 roll.
-        qty_rolls: newItem.qty_rolls === "" || newItem.qty_rolls === null
-          ? null : Math.max(0, parseInt(newItem.qty_rolls, 10) || 0),
-        unit_factor: newItem.unit_factor === "" ? null : parseDecimal(newItem.unit_factor),
-        unit_factor_to: newItem.unit_factor ? (product?.base_unit || "yard") : "",
-      }],
-    });
-    setNewItem({ product_id: "", quantity: 0, unit: "meter", price: 0, discount_percent: 0, expected_grade: "" });
-  };
-
-  const handleRemoveItem = (index) => {
-    setFormData({ ...formData, items: formData.items.filter((_, i) => i !== index) });
-  };
-
-  const handleCreatePO = async () => {
-    // UAT 24 Okt (P9) — PO dikirim ke LOKASI; gudang penerimaan diturunkan server.
-    if (!formData.supplier_name || !formData.ship_to_site_id) {
-      setError("Pilih pemasok dan lokasi kirimnya dulu."); return;
-    }
-    if (formData.items.length === 0) {
-      setError("Tambahkan paling sedikit satu barang."); return;
-    }
-    setError("");
-    setCreating(true);
-    try {
-      const res = await axios.post(`${API}/purchase-orders`, { ...formData, ...alasan.kirim });
-      const po = res.data;
-      // R6.3 — tampilkan peringatan anggaran (mode WARN) bila ada.
-      const bWarn = (po.budget_check?.warnings || []).join(" · ");
-      setNotice(`${po.approval_required
-        ? `${po.po_number} dibuat, menunggu persetujuan ${roleLabel(po.required_approval_role)}.`
-        : `${po.po_number} dibuat. Tugas barang masuknya sudah ada di gudang.`}${bWarn ? ` Anggaran: ${bWarn}` : ""}${kalimatKhusus(po)}`);
-      setShowCreateForm(false);
-      setFormData(emptyForm);
-      alasan.kosongkan();
-      fetchPOs();
-    } catch (e) {
-      setError(alasan.galat(e, "PO belum tersimpan. Coba lagi."));
-    } finally {
-      setCreating(false);
-    }
+  const sesudahBuat = (po) => {
+    // R6.3 — tampilkan peringatan anggaran (mode WARN) bila ada.
+    const bWarn = (po.budget_check?.warnings || []).join(" · ");
+    setNotice(`${po.approval_required
+      ? `${po.po_number} dibuat, menunggu persetujuan ${roleLabel(po.required_approval_role)}.`
+      : `${po.po_number} dibuat. Tugas barang masuknya sudah ada di gudang.`}${bWarn ? ` Anggaran: ${bWarn}` : ""}${kalimatKhusus(po)}`);
+    handleCloseForm();
+    fetchPOs();
   };
 
   const handleViewDetail = async (poId) => {
@@ -289,8 +222,7 @@ export default function PurchaseOrderManagement({ user, selectedEntity, onApprov
 
   const handleCloseForm = () => {
     setShowCreateForm(false);
-    setFormData(emptyForm);
-    alasan.kosongkan();
+    setDraf(null);
   };
 
   // Phase 7.2 — submit amandemen PO (re-approval penuh di backend).
@@ -325,7 +257,7 @@ export default function PurchaseOrderManagement({ user, selectedEntity, onApprov
   return (
     <div data-testid="po-management-panel" className="view-container">
       <OkNotice message={notice} onDismiss={() => setNotice("")} testId="po-mgmt-notice" />
-      {error && !showCreateForm && !selectedPO && !amendPO && <ErrorNotice message={error} onRetry={fetchPOs} onDismiss={() => setError("")} testId="po-mgmt-error" />}
+      {error && !selectedPO && !amendPO && <ErrorNotice message={error} onRetry={fetchPOs} onDismiss={() => setError("")} testId="po-mgmt-error" />}
       <PageHeader title={<span data-testid="panel-title">Pesanan Pembelian (PO)</span>}
         help="Pesanan ke pemasok, dari persetujuan, tahap pengerjaan per lini, kedatangan barang, sampai ditagih." />
 
@@ -346,19 +278,11 @@ export default function PurchaseOrderManagement({ user, selectedEntity, onApprov
             exportConfig={{ columns: KOLOM_UNDUH_PO, rows: pos, fetchAll: paged.fetchAll, filename: "pesanan-pembelian" }} />
         )} />
 
-      <FormModal open={showCreateForm} onClose={handleCloseForm} title="Buat pesanan pembelian" size="xl" testId="po-create-modal">
-        <POCreateForm
-          formData={formData} setFormData={setFormData}
-          newItem={newItem} setNewItem={setNewItem}
-          products={products} onProductPicked={ingatBarang} stage={canCreateBahan ? "yarn,grey,pfd,pfp" : ""}
-          warehouses={warehouses} suppliers={suppliers}
-          submitting={creating} error={showCreateForm ? error : ""} alasan={<AlasanPO alasan={alasan} testId="po" />}
-          onSubmit={handleCreatePO} onCancel={handleCloseForm}
-          onAddItem={handleAddItem} onRemoveItem={handleRemoveItem}
-          buyerSlot={<POBuyerEntitySwitch selectedEntity={selectedEntity} entities={buyerEntities}
-            formData={formData} onSwitch={onSwitchEntity} />}
-        />
-      </FormModal>
+      {showCreateForm && (
+        <BuatPOModal user={user} selectedEntity={selectedEntity} awal={draf} stage={canCreateBahan ? "yarn,grey,pfd,pfp" : ""}
+          onClose={handleCloseForm} onSaved={sesudahBuat}
+          buyerSlot={(isi) => <POBuyerEntitySwitch selectedEntity={selectedEntity} entities={buyerEntities} formData={isi} onSwitch={onSwitchEntity} />} />
+      )}
 
       {selectedPO && (
         <DetailPopup open onClose={tutupRincian} testId="po-detail-popup" maxWidth="max-w-5xl" title={selectedPO.po_number || "Pesanan pembelian"}

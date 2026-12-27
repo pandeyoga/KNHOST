@@ -12,7 +12,8 @@ import MoneyInput from "../../components/MoneyInput";
 import KNDatePicker from "@/components/KNDatePicker";
 import FormModal from "../../components/FormModal";
 import axios, { API } from "../../services/apiClient";
-import { formatCurrency } from "../../utils/formatters";
+import { formatCurrency, formatQty } from "../../utils/formatters";
+import useIntentKey from "../../hooks/useIntentKey";
 import { apiErrorText } from "../../utils/apiError";
 import Button, { IconButton } from "../../components/Button";
 import QtyDual from "../../components/QtyDual";   // FASE U — dua satuan
@@ -56,11 +57,16 @@ export default function PrCreateModal({ open = true, warehouses, suppliers, sele
     } catch (e) { setErr(apiErrorText(e, "Warna lain dari artikel ini gagal dimuat. Pilih artikelnya lagi.")); }
   };
   const colorOptions = useMemo(() => colorOptionsOf(varian), [varian]);
+  const [bawaan, setBawaan] = useState(0);
+  useEffect(() => { axios.get(`${API}/settings/effective`).then((r) => setBawaan(Number(r.data?.inventory?.reorder?.jumlah_bawaan) || 0)).catch(() => {}); }, []);
+  // Barang yang sudah diminta dan belum dibeli disebut begitu dipilih, supaya tidak diminta dua kali.
+  const [sudah, setSudah] = useState({});
+  const niat = useIntentKey("permintaan-beli");
   const lineKey = lines.map((l) => l.product_id).join(",");
   useEffect(() => {
     if (!lineKey) { setEligible(null); return; }
     axios.get(`${API}/purchase-requisitions/eligible-suppliers`, { params: { product_ids: lineKey } })
-      .then((r) => setEligible(r.data)).catch(() => setEligible(null));
+      .then((r) => { setEligible(r.data); setSudah(r.data?.open_requests || {}); }).catch(() => setEligible(null));
   }, [lineKey]);
   const supplierChoices = useMemo(() => {
     if (!eligible || showAllSup) return suppliers;
@@ -84,8 +90,8 @@ export default function PrCreateModal({ open = true, warehouses, suppliers, sele
     setLines([...lines, {
       product_id: p.id, sku: p.sku, product_name: p.name, supplier_alias: p.supplier_alias,
       kn_color: p.color_name || p.variant_attrs?.color || "",
-      quantity: p.reorder_qty || 100, unit: p.base_unit || "meter",
-      est_price: Number(p.harga_pokok) || Number(p.price) || 0,   // harga yang disembunyikan ("••••") = kosong
+      // PP-07 — jumlah bawaan sama dengan Saran Beli; harganya dikosongkan supaya dihitung dari pemasoknya (dulu terisi harga jual).
+      quantity: Number(jumlahPesan(p, bawaan)) || "", unit: p.base_unit || "", est_price: "",
       fulfillment_mode: "purchase",
     }]);
     setPickProduct(""); setPickArticle(null); setVarian([]); setErr("");
@@ -113,7 +119,7 @@ export default function PrCreateModal({ open = true, warehouses, suppliers, sele
         preferred_supplier_id: supplierId,
         reason, route_reason: routeReason, over_reason: lebih.kirim, needed_by_date: neededBy, source: "manual", submit_now: submitNow,
       };
-      const res = await axios.post(`${API}/purchase-requisitions`, payload);
+      const res = await niat.send(payload, (kunci) => axios.post(`${API}/purchase-requisitions`, payload, { headers: { "Idempotency-Key": kunci } }));
       onCreated(res.data);
     } catch (e) {
       setErr(lebih.galat(e, "Permintaan belum tersimpan."));
@@ -153,6 +159,7 @@ export default function PrCreateModal({ open = true, warehouses, suppliers, sele
                 <div className="col-span-2 min-w-0 md:col-span-1">
                   <DualName item={l} testId={`pr-line-dualname-${i}`} />
                   <p className="text-fs-12 text-kn-text-2">{l.sku}</p>
+                  {sudah[l.product_id]?.length > 0 && <p className="text-fs-12 text-kn-warning-text" data-testid={`pr-line-sudah-${i}`}>Sudah diminta: {sudah[l.product_id].map((t) => `${t.number}, ${formatQty(t.sisa)} ${t.unit}`).join("; ")}. Belum dibeli.</p>}
                   {/* Angka yang diketik terbaca lagi di sini bersama satuannya. */}
                   <p className="mt-0.5 text-fs-12"><QtyDual rolls={l.qty_rolls === "" ? null : l.qty_rolls} measure={Number(l.quantity) || 0} unit={l.unit} testId={`pr-line-qty-${i}`} />, {formatCurrency((Number(l.est_price) || 0) * (Number(l.quantity) || 0))}</p>
                 </div>
@@ -160,13 +167,13 @@ export default function PrCreateModal({ open = true, warehouses, suppliers, sele
                 <Isian label={`Jumlah, ${l.unit}`}><Angka penuh label="Jumlah" testId={`pr-qty-${i}`} value={l.quantity} onChange={(v) => updLine(i, "quantity", v)} /></Isian>
                 {/* FASE U — jumlah roll pada permintaan adalah rencana, jadi diketik; kosong = tidak disebut (bukan 0 roll). */}
                 <Isian label="Roll"><Angka penuh min="0" label="Jumlah roll" placeholder="Boleh kosong" testId={`pr-rolls-${i}`} value={l.qty_rolls ?? ""} onChange={(v) => updLine(i, "qty_rolls", v)} /></Isian>
-                <Isian label="Perkiraan harga"><MoneyInput testId={`pr-price-${i}`} className="field text-right" value={l.est_price} onChange={(v) => updLine(i, "est_price", v)} /></Isian>
+                <Isian label="Perkiraan harga"><MoneyInput testId={`pr-price-${i}`} className="field text-right" value={l.est_price} placeholder="Ikut pemasok" onChange={(v) => updLine(i, "est_price", v)} /></Isian>
                 <div className="flex justify-end md:pt-5"><IconButton icon={Trash2} label={`Hapus ${l.product_name}`} testId={`pr-hapus-${i}`} onClick={() => rmLine(i)} /></div>
               </div>
             ))}
             <div className="flex items-center justify-between gap-3 border-t border-kn-divider py-2.5 text-fs-14">
               <span className="text-kn-text-2">Perkiraan total{satuan.length === 1 && lines.length > 1 && <>, <QtyDual rolls={jumlahRoll} measure={lines.reduce((n, l) => n + (Number(l.quantity) || 0), 0)} unit={satuan[0]} /></>}</span>
-              <b data-testid="pr-form-total" className="text-fs-16 tabular-nums">{tanpaHarga && !total ? "Ikut daftar harga pemasok" : formatCurrency(total)}</b>
+              <b data-testid="pr-form-total" className="text-fs-16 tabular-nums">{tanpaHarga && !total ? "Dihitung dari harga pemasok" : formatCurrency(total)}</b>
             </div>
           </div>
         )}
@@ -207,6 +214,9 @@ export default function PrCreateModal({ open = true, warehouses, suppliers, sele
     </FormModal>
   );
 }
+
+/** Jumlah sekali pesan yang berlaku: milik barangnya bila ia punya titik pesan sendiri, selain itu bawaan PT (`services/titik_pesan.py`). */
+const jumlahPesan = (p, bawaan) => (p.titik_pesan_sendiri || (Number(p.reorder_point) || 0) !== 300 || (Number(p.reorder_qty) || 0) !== 500 ? Number(p.reorder_qty) || bawaan : bawaan);
 
 /** Opsi warna (varian) dari artikel terpilih: warna KN + warna versi supplier. */
 function colorOptionsOf(varian) {

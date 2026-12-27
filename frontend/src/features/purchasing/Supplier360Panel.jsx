@@ -295,7 +295,7 @@ function PriceHistory({ history }) {
     <Bagian judul="Riwayat harga dari PO" testId="supplier-360-price-history">
       <ResponsiveTable testId="supplier-360-price-history-table" what="barang" rows={history} rowKey="product_id" columns={[
         { key: "product_name", header: "Barang", mobile: "title", lebar: 260, render: (h) => <b>{h.product_name}</b> },
-        { key: "last_price", header: "Harga terakhir", align: "right", render: (h) => money(h.last_price) },
+        { key: "last_price", header: "Harga terakhir", align: "right", render: (h) => <>{money(h.last_price)}{h.last_price_unit && <span className="ml-1 text-fs-12 text-kn-text-2">/ {h.last_price_unit}</span>}</> },
         { key: "entries", header: "Sebelumnya", lebar: 420, render: (h) => h.entries.slice(1, 5).map((e) => `${money(e.price)} (${fmtDate(e.date)})`).join(", ") || "—" },
       ]} />
     </Bagian>

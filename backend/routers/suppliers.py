@@ -359,6 +359,14 @@ async def deactivate_supplier(supplier_id: str, request: Request) -> Dict[str, A
 
 # ─── Depth #3 — Supplier Price-List (koleksi supplier_price_lists, prefix spl_) ─
 
+def _rupiah(mata_uang: Any) -> str:
+    from services.supplier_service import periksa_mata_uang
+    try:
+        return periksa_mata_uang(mata_uang)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @router.get("/suppliers/{supplier_id}/price-list")
 async def list_supplier_price_list(supplier_id: str, request: Request,
                                    include_inactive: bool = False) -> List[Dict[str, Any]]:
@@ -392,6 +400,7 @@ async def create_supplier_price(supplier_id: str, payload: SupplierPriceListCrea
         raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
     if float(payload.price or 0) <= 0:
         raise HTTPException(status_code=400, detail="Harga harus lebih dari 0")
+    currency = _rupiah(payload.currency)
 
     unit = (payload.unit or "").strip() or product.get("base_unit", "meter")
     doc = {
@@ -407,7 +416,7 @@ async def create_supplier_price(supplier_id: str, payload: SupplierPriceListCrea
         "lead_time_days": int(payload.lead_time_days or 0),
         "valid_from": payload.valid_from or "",
         "valid_until": payload.valid_until or "",
-        "currency": payload.currency or "IDR",
+        "currency": currency,
         "entity_id": supplier.get("entity_id", DEFAULT_ENTITY_ID),
         "notes": payload.notes or "",
         "status": "active",
@@ -440,6 +449,10 @@ async def update_supplier_price(entry_id: str, payload: GenericPatch, request: R
     await master_status.periksa("supplier_price_lists", updates, entry_id)
     if "price" in updates:
         updates["price"] = round(float(updates["price"] or 0), 2)
+        if updates["price"] <= 0:   # sama dengan menambah
+            raise HTTPException(status_code=400, detail="Harga harus lebih dari 0")
+    if "currency" in updates:
+        updates["currency"] = _rupiah(updates["currency"])
     if "min_qty" in updates:
         updates["min_qty"] = round(float(updates["min_qty"] or 0), 2)
     if "lead_time_days" in updates:

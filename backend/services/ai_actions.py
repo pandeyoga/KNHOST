@@ -41,56 +41,67 @@ MSG_PROSES_MATI = "Proses berhenti sebelum selesai. Periksa daftar PO sebelum me
 MSG_PROSES_MATI_KARTU = "Proses berhenti sebelum selesai. Periksa dokumennya sebelum meminta kartu baru."
 
 
-async def _warehouse(entity_id: str) -> Dict[str, Any]:
-    from services import warehouse_scope_service as whscope
-    async for wh in db.warehouses.find({"active": {"$ne": False}}, {"_id": 0, "id": 1, "name": 1}).sort("id", 1):
+async def _tujuan(entity_id: str, product_ids: List[str]) -> Dict[str, Any]:
+    """PP-07 — lokasi kirim yang diusulkan: tempat barang ini terakhir dikirim untuk PT ini, atau lokasi bawaan PT-nya. Hanya usulan; di
+    kartunya bisa diganti. Dulu gudang pertama menurut urutan kode dipakai tanpa bertanya."""
+    from services import site_receiving_service as srs
+    akhir = await db.purchase_orders.find_one({"entity_id": entity_id, "items.product_id": {"$in": product_ids}, "status": {"$nin": ["cancelled", "rejected"]},
+                                               "ship_to_site_id": {"$nin": ["", None]}}, {"_id": 0, "ship_to_site_id": 1}, sort=[("created_at", -1)])
+    for sid in dict.fromkeys(x for x in ((akhir or {}).get("ship_to_site_id"), await srs.default_site_for_entity(entity_id)) if x):
         try:
-            await whscope.assert_usable(wh["id"], entity_id, action="menerima barang di sini", field_label="Gudang")
-            return wh
+            return await srs.resolve_destination(entity_id, sid)
         except HTTPException:
             continue
-    raise engine.AnalyticsError("Tidak ada gudang penerimaan yang boleh dipakai entitas ini.")
+    return {"warehouse": {"id": "", "name": ""}, "site_id": "", "site_name": ""}
 
 
 async def _draft_po(args, user, sc, entity_id) -> Dict[str, Any]:
-    from services.pr_sourcing_service import resolve_line_sourcing
-    from services.ai_forecast import _first_supplier
+    """Isian awal form Buat PO per pemasok. Jumlah dan satuannya yang diminta orang; harga dihitung ke satuan itu dan kosong bila belum
+    diketahui (PP-07: dulu 400 yard menjadi 400 meter atau 400 roll karena satuannya diganti satuan harga)."""
+    from services import grade_service, harga_beli, pemasok_barang
+    from services.po_susun import perkiraan_datang
+    from services.pr_sourcing_service import permintaan_disetujui
     if not await sc.allowed((("purchase_order", "create"),)):
         raise engine.AnalyticsError("Anda belum punya akses untuk membuat Pesanan Pembelian (PO), jadi draf PO tidak bisa "
                                     "disiapkan.")
     items = [i for i in (args.get("items") or []) if float(i.get("quantity") or 0) > 0][:MAX_LINES]
     if not items:
         raise engine.AnalyticsError("Draf PO butuh minimal satu barang dengan qty > 0.")
-    prods = {p["id"]: p async for p in db.products.find({"id": {"$in": [i["product_id"] for i in items]}},
-                                                          {"_id": 0, "id": 1, "name": 1, "base_unit": 1})}
+    prods = {p["id"]: p async for p in db.products.find({"id": {"$in": [i["product_id"] for i in items]}}, {"_id": 0})}
     missing = [i["product_id"] for i in items if i["product_id"] not in prods]
     if missing:
         raise engine.AnalyticsError(f"Produk tidak dikenal: {', '.join(missing)} — pakai id dari find_entities/forecast.")
     fixed_sup = args.get("supplier_id") or ""
-    auto = await _first_supplier(list(prods)) if not fixed_sup else {}
-    wh = await _warehouse(entity_id)
+    auto = await pemasok_barang.untuk(prods.values(), entity_id) if not fixed_sup else {}
+    tujuan = await _tujuan(entity_id, list(prods))
     groups: Dict[str, Dict[str, Any]] = {}
     for it in items:
-        sid = fixed_sup or (auto.get(it["product_id"]) or {}).get("supplier_id") or ""
+        prod = prods[it["product_id"]]
+        sid = fixed_sup or (auto.get(it["product_id"]) or {}).get("id") or ""
         if not sid:
-            raise engine.AnalyticsError(f"Supplier untuk {prods[it['product_id']]['name']} belum diketahui — sebutkan supplier_id.")
-        g = groups.setdefault(sid, {"supplier_id": sid, "warehouse_id": wh["id"], "warehouse_name": wh.get("name"), "items": []})
+            raise engine.AnalyticsError(f"Supplier untuk {prod['name']} belum diketahui — sebutkan supplier_id.")
+        g = groups.setdefault(sid, {"supplier_id": sid, "warehouse_id": tujuan["warehouse"]["id"], "warehouse_name": tujuan["warehouse"].get("name", ""),
+                                    "ship_to_site_id": tujuan["site_id"], "ship_to_site_name": tujuan["site_name"], "items": [], "_ikut": []})
         if any(x["product_id"] == it["product_id"] for x in g["items"]):
             continue
-        qty = round(float(it["quantity"]), 2)
-        src = await resolve_line_sourcing(supplier_id=sid, product_id=it["product_id"], qty=qty, entity_id=entity_id,
-                                          unit=it.get("unit") or prods[it["product_id"]].get("base_unit") or "")
-        g["items"].append({"product_id": it["product_id"], "product_name": prods[it["product_id"]]["name"], "quantity": qty,
-                           "unit": src.get("unit") or it.get("unit") or prods[it["product_id"]].get("base_unit") or "meter",
-                           "price": float(src.get("price") or 0), "price_source": src.get("source") or "",
-                           "expected_grade": src.get("expected_grade") or "A"})
-    names = {s["id"]: s.get("name", "") async for s in db.suppliers.find({"id": {"$in": list(groups)}}, {"_id": 0, "id": 1, "name": 1})}
+        qty, satuan = round(float(it["quantity"]), 2), it.get("unit") or prod.get("base_unit") or "meter"
+        src = await harga_beli.cari(supplier_id=sid, product_id=prod["id"], qty=qty, unit=satuan, entity_id=entity_id, prod=prod)
+        g["items"].append({"product_id": prod["id"], "product_name": prod["name"], "sku": prod.get("sku", ""), "quantity": qty, "unit": satuan,
+                           "price": float(src["price"]), "price_source": src["source"], "price_note": harga_beli.SUMBER[src["source"]] if src["price"] > 0
+                           else harga_beli.pesan_belum_ada(src, prod), "discount_percent": src["discount_percent"],
+                           "expected_grade": src["expected_grade"] or grade_service.resolve_expected_grade("", prod, allow_derive=True)["grade"]})
+        g["_ikut"].append({"_ikut": {"lama_kirim": src["lead_time_days"]}})
+    pemasok = {s["id"]: s async for s in db.suppliers.find({"id": {"$in": list(groups)}}, {"_id": 0})}
     for sid, g in groups.items():
-        if sid not in names:
+        if sid not in pemasok:
             raise engine.AnalyticsError(f"Supplier {sid} tidak ditemukan.")
-        g["supplier_name"] = names[sid]
-    rows = [{"supplier": g["supplier_name"], "product": i["product_name"], "quantity": i["quantity"], "unit": i["unit"],
-             "price": i["price"], "value": round(i["quantity"] * i["price"], 2)} for g in groups.values() for i in g["items"]]
+        g["supplier_name"] = pemasok[sid].get("name", "")
+        g["expected_delivery_date"] = perkiraan_datang("", g.pop("_ikut"), {"doc": pemasok[sid]})
+        g["open_requests"] = await permintaan_disetujui([i["product_id"] for i in g["items"]], entity_id)
+    rows = [{"supplier": g["supplier_name"], "product": i["product_name"], "quantity": i["quantity"], "unit": i["unit"], "price": i["price"] or None,
+             "price_note": i["price_note"], "value": round(i["quantity"] * i["price"], 2) or None, "ship_to": g["ship_to_site_name"],
+             "already_requested": [f"{t['number']} {t['sisa']:g} {t['unit']}" for t in g["open_requests"] if t["product_id"] == i["product_id"]]}
+            for g in groups.values() for i in g["items"]]
     return {"pos": list(groups.values()), "rows": rows}
 
 
@@ -227,11 +238,26 @@ async def load(pid: str, user: Dict[str, Any]) -> Dict[str, Any]:
     return doc
 
 
+#: Isian kepala form Buat PO yang boleh diganti di kartu sebelum disetujui.
+_KEPALA = ("ship_to_site_id", "expected_delivery_date", "notes", "payment_term_code", "tax_mode", "price_includes_ppn", "order_discount_percent",
+           "budget_dimension", "budget_key", "route_reason", "over_reason", "supplier_reason", "separate_reason", "pr_refs")
+_BARIS = ("quantity", "unit", "price", "discount_percent", "expected_grade", "qty_rolls", "unit_factor", "unit_factor_to", "inspection_requested")
+
+
 def _apply_edits(pos: List[Dict[str, Any]], edits: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Isi form yang diperiksa orangnya (barang tetap barang di kartunya; pemasoknya juga). Barang berjumlah nol tidak dipesan."""
     for pi, po in enumerate((edits or {}).get("pos") or []):
+        if pi >= len(pos):
+            break
+        for k in _KEPALA:
+            if po.get(k) is not None:
+                pos[pi][k] = po[k]
+        baris = {x["product_id"]: x for x in pos[pi]["items"]}
         for ii, it in enumerate(po.get("items") or []):
-            if pi < len(pos) and ii < len(pos[pi]["items"]) and it.get("quantity") is not None:
-                pos[pi]["items"][ii]["quantity"] = max(0.0, float(it["quantity"]))
+            tuju = baris.get(it.get("product_id")) if it.get("product_id") else pos[pi]["items"][ii] if ii < len(pos[pi]["items"]) else None
+            for k in _BARIS if tuju is not None else ():
+                if it.get(k) is not None:
+                    tuju[k] = max(0.0, float(it[k])) if k == "quantity" else it[k]
     for po in pos:
         po["items"] = [i for i in po["items"] if i["quantity"] > 0]
     return [po for po in pos if po["items"]]
@@ -247,6 +273,22 @@ async def _po_siap(doc, user, edits) -> List[Dict[str, Any]]:
     pos = _apply_edits(copy.deepcopy(doc["payload"]["pos"]), edits)
     if not pos:
         raise HTTPException(status_code=400, detail="Semua qty nol — tidak ada PO yang dibuat")
+    # PP-07 — yang belum lengkap ditolak di sini, selagi kartunya masih bisa dilengkapi (kartu yang gagal tidak bisa diulang).
+    from services.pr_sourcing_service import permintaan_disetujui
+    for po in pos:
+        if not (po.get("ship_to_site_id") or po.get("warehouse_id")):
+            raise HTTPException(status_code=400, detail=f"Pilih dulu lokasi kirim PO {po['supplier_name']}.")
+        for i in po["items"]:
+            if not float(i.get("price") or 0) > 0:
+                raise HTTPException(status_code=400, detail=i.get("price_note") or f"Isi dulu harga {i['product_name']}.")
+            if not i.get("expected_grade"):
+                raise HTTPException(status_code=400, detail=f"Pilih dulu grade {i['product_name']}.")
+        if not po.get("pr_refs") and not str(po.get("separate_reason") or "").strip():
+            terbuka = await permintaan_disetujui([i["product_id"] for i in po["items"]], doc["entity_id"])
+            if terbuka:
+                raise HTTPException(status_code=409, detail={"code": "PERMINTAAN_TERBUKA", "permintaan": terbuka, "message": (
+                    "Barang ini sudah diminta dan belum dibeli: " + "; ".join(f"{t['number']} {t['sku']} {t['sisa']:g} {t['unit']}" for t in terbuka[:5])
+                    + ". Buka form PO-nya, lalu pilih memenuhi permintaan itu atau tulis alasan mengapa PO ini terpisah.")})
     return pos
 
 
@@ -259,12 +301,13 @@ async def _exec_po(doc, user, pos, simpan: Simpan, token: str = "") -> None:
     api = SelfApi(None, token=token, entity_header=doc["entity_id"], read_only=False, card_id=doc["id"])
     try:
         for urutan, g in enumerate(pos):
-            body = {"supplier_id": g["supplier_id"], "warehouse_id": g["warehouse_id"], "created_by": user.get("name", ""),
-                    "notes": f"Disiapkan Tanya KN · {doc.get('reason') or doc['title']}"[:480],
-                    "items": [POItemCreate(product_id=i["product_id"], quantity=i["quantity"], unit=i["unit"],
-                                           price=i["price"], expected_grade=i.get("expected_grade") or "A").model_dump()
-                              for i in g["items"]]}
-            po = await api.call("POST", "/api/purchase-orders", json=body, idempotency_key=f"{doc['id']}:{urutan}")
+            body = {**{k: g[k] for k in _KEPALA if g.get(k) is not None}, "supplier_id": g["supplier_id"], "warehouse_id": "" if g.get("ship_to_site_id") else g.get("warehouse_id", ""),
+                    "notes": (g.get("notes") or f"Disiapkan Tanya KN · {doc.get('reason') or doc['title']}")[:480],
+                    "items": [POItemCreate(product_id=i["product_id"], **{k: i[k] for k in _BARIS if i.get(k) is not None}).model_dump() for i in g["items"]]}
+            # Memenuhi permintaan → pintu permintaan ke PO; selain itu pintu form Buat PO. Isiannya sama.
+            alamat = "/api/purchase-requisitions/realize-many" if g.get("pr_refs") else "/api/purchase-orders"
+            po = await api.call("POST", alamat, json=body if g.get("pr_refs") else {**body, "created_by": user.get("name", "")}, idempotency_key=f"{doc['id']}:{urutan}")
+            po = po.get("po") or po
             await simpan(po.get("po_number") or po.get("id"))   # langsung tersimpan sebelum PO berikutnya
     finally:
         await api.aclose()

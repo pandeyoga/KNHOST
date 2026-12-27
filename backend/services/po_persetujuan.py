@@ -10,6 +10,9 @@ from typing import Any, Dict, List, Optional
 from services.config_service import build_approval_chain, get_effective_settings
 
 MENUNGGU = "waiting_approval"
+#: PP-07 — ikut berubah saat pemasok atau tanggal datangnya diganti. Potret PO yang mulai menunggu sebelum aturan ini tidak memuatnya:
+#: yang tidak ada di potret berarti tidak pernah diubah, jadi dibiarkan (`po_penolakan._kembalikan`).
+KOLOM_BAYAR = ("payment_term_code", "payment_term", "payment_due_date", "price_includes_ppn")
 #: Semua yang ditimpa saat PO diubah. Selama perubahannya menunggu persetujuan, isi sebelumnya disimpan utuh di `isi_berlaku`
 #: supaya menolak perubahan mengembalikan PO persis seperti yang disetujui.
 KOLOM_ISI = ("supplier_id", "supplier_name", "supplier_contact", "supplier_npwp", "warehouse_id", "warehouse_name", "warehouse_city",
@@ -18,7 +21,7 @@ KOLOM_ISI = ("supplier_id", "supplier_name", "supplier_contact", "supplier_npwp"
              "grand_total", "tax_mode", "expected_delivery_date", "notes", "approval_required", "required_approval_role", "approval_status",
              "approval_chain", "approval_level_current", "approval_levels_total", "approval_amount", "approval_reason", "price_deviation",
              "perkiraan_selesai", "perkiraan_sebab", "perkiraan_alasan", "perkiraan_at", "call_off_note",
-             "over_need", "supplier_reason")   # G7-T3 — izin membeli lebih dan alasan pemasok perubahan yang ditolak ikut gugur
+             *KOLOM_BAYAR, "over_need", "supplier_reason")   # G7-T3 — izin membeli lebih dan alasan pemasok perubahan yang ditolak ikut gugur
 
 
 async def batas_penyimpangan(entity_id: str) -> float:
@@ -29,9 +32,10 @@ async def batas_penyimpangan(entity_id: str) -> float:
 
 
 async def nilai(entity_id: str, total_amount: float, supplier_id: str, items: List[Dict[str, Any]], *,
-                periksa_harga: bool = True) -> Dict[str, Any]:
+                periksa_harga: bool = True, paksa: str = "") -> Dict[str, Any]:
     """`{approval_chain, needs_approval, required_role, approval_reason, price_deviation}`. `periksa_harga=False`: harganya hasil
-    penawaran yang dimenangkan, jadi tidak dibandingkan dengan daftar harga."""
+    penawaran yang dimenangkan, jadi tidak dibandingkan dengan daftar harga. `paksa` = sebab persetujuan yang berlaku berapa pun
+    nilainya (mis. tarikan yang melewati sisa kontraknya)."""
     from services.supplier_service import assess_price_deviation
 
     appr = await build_approval_chain("purchase_order", total_amount, entity_id)
@@ -39,10 +43,10 @@ async def nilai(entity_id: str, total_amount: float, supplier_id: str, items: Li
     batas = await batas_penyimpangan(entity_id)
     deviasi = await assess_price_deviation(supplier_id, items, batas) if supplier_id and periksa_harga else \
         {"flagged": False, "threshold_pct": batas, "max_deviation_pct": 0.0, "items": []}
-    if deviasi["flagged"]:
+    for sebab in (["price_deviation"] if deviasi["flagged"] else []) + ([paksa] if paksa else []):
         if not chain:
             chain = (await build_approval_chain("purchase_order", total_amount, entity_id, force_level1_role="manager"))["approval_chain"]
-        perlu, alasan = True, "+".join(x for x in (alasan, "price_deviation") if x)
+        perlu, alasan = True, "+".join(x for x in (alasan, sebab) if x)
     return {"approval_chain": chain, "needs_approval": perlu, "approval_reason": alasan, "price_deviation": deviasi,
             "required_role": (chain[0]["required_role"] if chain else "manager") if perlu else appr["required_role"]}
 
@@ -111,11 +115,10 @@ async def nilai_perubahan(po: Dict[str, Any], baru: Dict[str, Any], entity_id: s
         terima, jumlah = float(i.get("received_qty") or 0), float(i.get("quantity") or 0)
         if terima > 0 and abs(jumlah - terima) <= 0.001 and abs(jumlah - dulu.get(i.get("sku"), 0)) > 0.001:
             alasan.append("qty_to_received")
-    lebih: List[str] = []
-    if po.get("po_type") == "call_off":   # kenaikan melewati sisa kontrak wajib disetujui, sama dengan call-off baru yang berlebih
-        from services.blanket_po_service import lebih_dari_kontrak
-        lebih = await lebih_dari_kontrak(po, baru, dulu, float((yang_berlaku(po) or po).get("total_amount") or 0))
-        alasan += ["blanket_overcall"] if lebih else []
+    # Kenaikan melewati sisa kontrak wajib disetujui, sama dengan tarikan baru yang berlebih; juga untuk PO biasa yang memakai kontraknya.
+    from services.blanket_po_service import lebih_dari_kontrak
+    lebih: List[str] = await lebih_dari_kontrak(po, baru, dulu, float((yang_berlaku(po) or po).get("total_amount") or 0))
+    alasan += ["blanket_overcall"] if lebih else []
     tertunda = po.get("status") == MENUNGGU and not _dikembalikan(baru, yang_berlaku(po))
     if tertunda:
         alasan += str(po.get("approval_reason") or "").split("+")

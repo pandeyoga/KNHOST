@@ -4,7 +4,7 @@ Koleksi kanonik: `rfqs` (prefix rfq_, nomor RFQ-NNNNN).
 Alur: create (PR/manual) → send → quote (per supplier) → compare → award → PO.
 Status: draft → open → awarded | cancelled.
 """
-from typing import Any, Dict, List
+from typing import Any, Dict
 from fastapi import APIRouter, HTTPException, Request
 from db import db
 from services import pintu_status
@@ -13,7 +13,7 @@ from services import pintu_status
 # tanpa pemakai dan terbaca `validate_compliance` sebagai import mati).
 from dependencies import require_permission, audit
 from core_utils import new_id, now_iso, safe_doc, timeline_entry, rupiah
-from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access
+from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access, resolve_requested_entity
 from pagination import halaman_baris, is_paged
 from schemas import RFQCreate, RFQQuoteSubmit, RFQAward, RFQDecision
 from services.lingkup_gudang import bekerja_per_gudang
@@ -76,8 +76,8 @@ async def create_rfq(payload: RFQCreate, request: Request) -> Dict[str, Any]:
     """Buat RFQ dari PR approved (tarik item) atau standalone manual."""
     actor = await require_permission(request, "rfq", "create")
     ctx = await entity_ctx(request)
-    entity_id = payload.entity_id or ctx.active_entity_id
-    pr_id, pr_number = "", ""
+    entity_id = resolve_requested_entity(ctx, payload.entity_id)
+    pr_id, pr_number, pr = "", "", {}
     raw_items = [it.dict() for it in payload.items]
 
     if payload.source == "pr":
@@ -86,6 +86,7 @@ async def create_rfq(payload: RFQCreate, request: Request) -> Dict[str, Any]:
         pr = await db.purchase_requisitions.find_one({"id": payload.pr_id}, {"_id": 0})
         if not pr:
             raise HTTPException(status_code=404, detail="PR tidak ditemukan")
+        assert_entity_access(pr, "purchase_requisitions", ctx)
         if pr.get("status") != "approved":
             raise HTTPException(status_code=400, detail=f"Hanya PR approved (status: {pr.get('status')})")
         if any(not it.get("product_id") for it in pr.get("items", [])):
@@ -98,7 +99,7 @@ async def create_rfq(payload: RFQCreate, request: Request) -> Dict[str, Any]:
                 f"Semua barang {pr['number']} sudah dibeli atau lewat jalur makloon, jadi tidak ada yang perlu ditawarkan."))
         # FASE U — dua satuan ikut turun dari PR (rencana jumlah roll tidak hilang di RFQ).
         raw_items = [{"product_id": it["product_id"], "quantity": q, "pr_line_no": it.get("line_no"),
-                      "unit": it.get("unit", "meter"), "note": it.get("notes", ""), "qty_rolls": rolls,
+                      "unit": it.get("unit") or "", "note": it.get("notes", ""), "qty_rolls": rolls,
                       **({"unit_factor": it["unit_factor"],
                           "unit_factor_to": it.get("unit_factor_to", "")}
                          if it.get("unit_factor") else {})} for it, q, rolls in sisa]
@@ -107,17 +108,21 @@ async def create_rfq(payload: RFQCreate, request: Request) -> Dict[str, Any]:
 
     if not raw_items:
         raise HTTPException(status_code=400, detail="Minimal 1 item dibutuhkan")
-    if not payload.warehouse_id:
-        raise HTTPException(status_code=400, detail="Gudang tujuan wajib dipilih")
-    # E4.1 — gudang tujuan penerimaan harus boleh dipakai badan usaha ini.
-    from services import warehouse_scope_service as whscope
-    warehouse = await whscope.assert_usable(payload.warehouse_id, entity_id,
-                                           action="menerima barang di sini",
-                                           field_label="Gudang tujuan")
+    # PP-07 — lokasi dan tanggal butuhnya ikut permintaannya bila tidak diganti; gudangnya gudang penerimaan lokasi itu.
+    from services import restock_source_service as rss, site_receiving_service as srs
+    ganti = payload.ship_to_site_id or payload.warehouse_id
+    tujuan = await srs.resolve_destination(entity_id, payload.ship_to_site_id if ganti else pr.get("ship_to_site_id", ""), payload.warehouse_id if ganti else pr.get("warehouse_id", ""))
+    warehouse = tujuan["warehouse"]
+    if not pr:   # barang yang biasanya dimakloon: alasannya ditulis di sini, bukan sesudah penawaran terkumpul
+        prods = {p["id"]: p async for p in db.products.find({"id": {"$in": [it["product_id"] for it in raw_items]}}, {"_id": 0})}
+        try:
+            await rss.check_lines([(prods.get(it["product_id"]), "purchase") for it in raw_items], reason=payload.route_reason, entity_id=entity_id, where="RFQ")
+        except rss.RestockRouteError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     try:
-        items = await build_items_from_products(raw_items)
-        suppliers = await build_suppliers(payload.supplier_ids)
+        items = await build_items_from_products(raw_items, entity_id)
+        suppliers = await build_suppliers(payload.supplier_ids, entity_id)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -129,8 +134,9 @@ async def create_rfq(payload: RFQCreate, request: Request) -> Dict[str, Any]:
         "entity_id": entity_id, "source": payload.source,
         "pr_id": pr_id, "pr_number": pr_number,
         "warehouse_id": warehouse["id"], "warehouse_name": warehouse.get("name", ""),
+        "ship_to_site_id": tujuan["site_id"], "ship_to_site_name": tujuan["site_name"], "route_reason": payload.route_reason.strip(),
         "status": "draft", "items": items, "suppliers": suppliers,
-        "needed_by_date": payload.needed_by_date or "", "due_date": payload.due_date or "",
+        "needed_by_date": payload.needed_by_date or pr.get("needed_by_date") or "", "due_date": payload.due_date or "",
         "notes": payload.notes or "", "award": {},
         "timeline": [timeline_entry("created", "RFQ dibuat",
                      actor_name, f"{len(items)} item · {len(suppliers)} supplier diundang")],
@@ -228,7 +234,9 @@ async def award(rfq_id: str, payload: RFQAward, request: Request) -> Dict[str, A
         raise HTTPException(status_code=400, detail="Belum ada penawaran masuk")
     try:
         result = await award_rfq(rfq, payload.mode, payload.full_supplier_id or "",
-                                 [la.dict() for la in (payload.line_awards or [])], actor, payload.over_reason)
+                                 [la.dict() for la in (payload.line_awards or [])], actor, payload.over_reason, isi={
+                                     "price_includes_ppn": payload.price_includes_ppn, "route_reason": payload.route_reason, "separate_reason": payload.separate_reason,
+                                     "accept_expired": payload.accept_expired, "seen": payload.seen})
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     await audit(actor["name"], "rfq_awarded", "rfq", rfq_id,

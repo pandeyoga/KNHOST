@@ -122,7 +122,7 @@ async def test_po_dari_pr_dan_rfq_menjalankan_dua_jenjang(klien, kepala_admin, d
     await _aturan("purchase_order", (25 * JT, [orang["satu"]]), (50 * JT, [orang["dua"]]))
     w = await _pemasok(db, d, harga=48000)
     pr = await _pr(klien, kepala_admin, d, (w["v"], 1500))
-    r = await klien.post(f"/api/purchase-requisitions/{pr['id']}/realize-po", headers=kepala_admin, json={"supplier_id": d["sup"], "warehouse_id": d["wh"]})
+    r = await klien.post("/api/purchase-requisitions/realize-many", headers=kepala_admin, json={"pr_refs": [{"pr_id": pr['id']}], "supplier_id": d["sup"], "warehouse_id": d["wh"]})
     assert r.status_code == 200, r.text
     dari_pr = r.json()["po"]
     from services import rfq_service

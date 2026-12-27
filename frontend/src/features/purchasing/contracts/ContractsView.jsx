@@ -118,7 +118,7 @@ export default function ContractsView({ currentUser, selectedEntity, focusDoc, o
   return (
     <div data-testid="supplier-contracts-view" className="view-container">
       <PageHeader title={<span data-testid="contracts-title">Kontrak Harga</span>}
-        help="Tarif, susut wajar, dan masa berlaku yang disepakati dengan mitra makloon dan pemasok. Dipakai otomatis saat membuat order makloon dan PO."
+        help="Tarif, susut wajar, dan masa berlaku yang disepakati dengan mitra makloon dan pemasok. Dipakai otomatis saat membuat order makloon dan PO. Bila jumlahnya juga disepakati, pakai Kontrak Pembelian."
         actions={<>
           {/* D-23 — harga antar-PT diisi di satu layar; manajer & gudang memakai tab `supplier-internal-prices`. */}
           {antarPt && <Button testId="contracts-internal-link" onClick={() => go(canOpen("internal-prices") ? "internal-prices" : "supplier-internal-prices")}>

@@ -45,8 +45,8 @@ async def _pr_disetujui(klien, kepala, d, qty_rolls):
 
 async def test_A2_U1_konversi_membawa_rencana_roll(klien, kepala_admin, dunia, db):
     pr = await _pr_disetujui(klien, kepala_admin, dunia, 10)
-    r = await klien.post(f"/api/purchase-requisitions/{pr['id']}/convert-to-po", headers=kepala_admin,
-                         json={"supplier_id": dunia["sup"], "warehouse_id": dunia["wh"]})
+    r = await klien.post("/api/purchase-requisitions/realize-many", headers=kepala_admin,
+                         json={"pr_refs": [{"pr_id": pr['id']}], "supplier_id": dunia["sup"], "warehouse_id": dunia["wh"]})
     assert r.status_code == 200, r.text
     po = await db.purchase_orders.find_one({"id": r.json()["po"]["id"]}, {"_id": 0})
     assert po["items"][0]["qty_rolls"] == 10
@@ -56,8 +56,8 @@ async def test_A2_U1_konversi_membawa_rencana_roll(klien, kepala_admin, dunia, d
 async def test_A2_U2_realisasi_sebagian_sebanding(klien, kepala_admin, dunia, db):
     pr = await _pr_disetujui(klien, kepala_admin, dunia, 10)
     await db.purchase_requisitions.update_one({"id": pr["id"]}, {"$set": {"items.0.realized_qty": 400}})
-    r = await klien.post(f"/api/purchase-requisitions/{pr['id']}/realize-po", headers=kepala_admin,
-                         json={"supplier_id": dunia["sup"], "warehouse_id": dunia["wh"]})
+    r = await klien.post("/api/purchase-requisitions/realize-many", headers=kepala_admin,
+                         json={"pr_refs": [{"pr_id": pr['id']}], "supplier_id": dunia["sup"], "warehouse_id": dunia["wh"]})
     assert r.status_code == 200, r.text
     po = await db.purchase_orders.find_one({"id": r.json()["po"]["id"]}, {"_id": 0})
     assert po["items"][0]["quantity"] == 600
@@ -66,8 +66,8 @@ async def test_A2_U2_realisasi_sebagian_sebanding(klien, kepala_admin, dunia, db
 
 async def test_A2_U3_tanpa_rencana_tetap_kosong(klien, kepala_admin, dunia, db):
     pr = await _pr_disetujui(klien, kepala_admin, dunia, None)
-    r = await klien.post(f"/api/purchase-requisitions/{pr['id']}/convert-to-po", headers=kepala_admin,
-                         json={"supplier_id": dunia["sup"], "warehouse_id": dunia["wh"]})
+    r = await klien.post("/api/purchase-requisitions/realize-many", headers=kepala_admin,
+                         json={"pr_refs": [{"pr_id": pr['id']}], "supplier_id": dunia["sup"], "warehouse_id": dunia["wh"]})
     assert r.status_code == 200, r.text
     po = await db.purchase_orders.find_one({"id": r.json()["po"]["id"]}, {"_id": 0})
     assert po["items"][0]["qty_rolls"] is None

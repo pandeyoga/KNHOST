@@ -11,6 +11,8 @@ const ISIAN = {
     galat: "Pembeliannya melebihi kebutuhan pesanan khusus. Isi alasan membeli lebih, lalu coba lagi." },
   BUKAN_PEMENANG: { label: "Alasan memilih pemasok ini *", contoh: "Contoh: pemenangnya kehabisan benang",
     galat: "Pemasoknya bukan pemenang sample pesanan khusus. Isi alasan memilih pemasok ini, lalu coba lagi." },
+  PERMINTAAN_TERBUKA: { label: "Alasan PO ini terpisah *", contoh: "Contoh: tambahan untuk stok pameran",
+    galat: "Barangnya sudah diminta dan belum dibeli. Penuhi permintaannya, atau isi alasan mengapa PO ini terpisah, lalu coba lagi." },
 };
 
 /** `kirim` = alasan untuk `over_reason`; `galat(e, bawaan)` = kalimat galat, sekaligus membuka isiannya bila itu yang diminta. */
@@ -27,14 +29,18 @@ export function useAlasanLebih(kode = "LEBIH_KEBUTUHAN") {
   return { kode, pesan, alasan, setAlasan, galat, kosongkan, kirim: alasan.trim() };
 }
 
-/** PO yang diketik atau ditarik dari kontrak: kedua alasannya, siap disebar ke isian yang dikirim. */
+/** PO yang diketik atau ditarik dari kontrak: alasan-alasannya, siap disebar ke isian yang dikirim. PP-07 — juga barang yang sudah diminta lewat
+    permintaan yang belum dibeli. */
 export function useAlasanPO() {
   const lebih = useAlasanLebih();
   const pemasok = useAlasanLebih("BUKAN_PEMENANG");
+  const terpisah = useAlasanLebih("PERMINTAAN_TERBUKA");
+  const semua = [lebih, pemasok, terpisah];
   return {
-    lebih, pemasok, kirim: { over_reason: lebih.kirim, supplier_reason: pemasok.kirim },
-    galat: (e, bawaan) => (e?.response?.data?.detail?.code === "BUKAN_PEMENANG" ? pemasok : lebih).galat(e, bawaan),
-    kosongkan: () => { lebih.kosongkan(); pemasok.kosongkan(); },
+    lebih, pemasok, terpisah,
+    kirim: { over_reason: lebih.kirim, supplier_reason: pemasok.kirim, ...(terpisah.kirim ? { separate_reason: terpisah.kirim } : {}) },
+    galat: (e, bawaan) => (semua.find((a) => a.kode === e?.response?.data?.detail?.code) || lebih).galat(e, bawaan),
+    kosongkan: () => semua.forEach((a) => a.kosongkan()),
   };
 }
 
@@ -52,5 +58,6 @@ export function AlasanLebih({ lebih, testId, className = "" }) {
 }
 
 export function AlasanPO({ alasan, testId }) {
-  return <><AlasanLebih lebih={alasan.pemasok} testId={`${testId}-supplier-reason`} /><AlasanLebih lebih={alasan.lebih} testId={`${testId}-over-reason`} /></>;
+  return <><AlasanLebih lebih={alasan.pemasok} testId={`${testId}-supplier-reason`} /><AlasanLebih lebih={alasan.lebih} testId={`${testId}-over-reason`} />
+    <AlasanLebih lebih={alasan.terpisah} testId={`${testId}-separate-reason`} /></>;
 }

@@ -56,7 +56,7 @@ async def po_hidup(db, produk: str) -> List[Dict[str, Any]]:
 
 
 async def beli_dari_pr(klien, h, d, pr_id: str, **isi):
-    return await klien.post(f"/api/purchase-requisitions/{pr_id}/realize-po", headers=h, json={"supplier_id": d["sup"], **isi})
+    return await klien.post("/api/purchase-requisitions/realize-many", headers=h, json={"pr_refs": [{"pr_id": pr_id}], "supplier_id": d["sup"], **isi})
 
 
 async def ubah_jumlah_po(klien, h, po: Dict[str, Any], jumlah: float, **isi):

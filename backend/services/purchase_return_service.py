@@ -1317,8 +1317,8 @@ async def _po_item_price(po, prod) -> float:
             return round(price * q / qb, 2)
         line_unit = it.get("unit") or base
         if base and line_unit and line_unit.lower() != base.lower():
-            from services.pr_sourcing_service import price_in_unit
-            return await price_in_unit(prod, price, line_unit, base)
+            from services.harga_beli import ke_satuan
+            return await ke_satuan(prod, price, line_unit, base)
         return price
     return 0.0
 

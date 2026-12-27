@@ -3,44 +3,33 @@
  *
  * Satu PR sering campur: sebagian barang dibeli jadi (`purchase`), sebagian diproses
  * lewat mitra (`makloon`). Panel ini menampilkan progres realisasi per baris dan
- * menyediakan dua aksi: **Realisasi ke PO** (boleh sebagian baris) dan
+ * menyediakan dua aksi: **Buat PO** (semua baris beli, atau yang dipilih; membuka form Buat PO yang sudah terisi) dan
  * **Buat Order Makloon** (1 klik → Wizard Makloon ter-prefill dari Resep Proses).
  */
 import { useCallback, useEffect, useState } from "react";
 import { Boxes, RefreshCw, ShoppingCart } from "lucide-react";
-import KNDatePicker from "@/components/KNDatePicker";
 import { apiErrorText } from "../../utils/apiError";
 import { formatQty } from "../../utils/formatters";
 import Button, { IconButton } from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
-import FormModal from "../../components/FormModal";
-import { GroupEntityNotice, isGroupEntityPartner, supplierOptionLabel } from "../../components/GroupEntityBadge";
-import KNSelect from "../../components/KNSelect";
 import ResponsiveTable from "../../components/ResponsiveTable";
-import SiteSelect from "../../components/SiteSelect";
 import StatusBadge from "../../components/StatusBadge";
-import { CentangBaris, Isian, Samping } from "./daftarBagian";
+import { CentangBaris, Samping } from "./daftarBagian";
+import BuatPOModal from "../admin/po/BuatPOModal";
 import MakloonWizard from "./makloon/MakloonWizard";
-import { AlasanPemasok, denganPeringatan } from "./PemasokPesananKhusus";
-import { AlasanLebih, useAlasanLebih } from "./AlasanLebih";
-import { FULFILLMENT_META, makloonPrefill, prSourcing, realizePo, REALIZATION_META } from "./supplier-items/supplierItemsApi";
+import { denganPeringatan } from "./PemasokPesananKhusus";
+import { FULFILLMENT_META, makloonPrefill, prSourcing, REALIZATION_META } from "./supplier-items/supplierItemsApi";
 
 const NADA = { open: "neutral", partially_realized: "warning", realized: "success" };
 
-export default function PrSourcingPanel({ pr, suppliers, warehouses, onChanged, reload }) {
+export default function PrSourcingPanel({ pr, onChanged, reload }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [picked, setPicked] = useState([]);            // line_no baris purchase terpilih
   const [showPo, setShowPo] = useState(false);
-  const [supplierId, setSupplierId] = useState(pr.preferred_supplier_id || "");
-  const lebih = useAlasanLebih();
-  const [alasan, setAlasan] = useState("");   // G1-H — pemasok bukan pemenang sample pesanan khusus
-  const [siteId, setSiteId] = useState(pr.ship_to_site_id || "");
-  const [expDate, setExpDate] = useState("");
   const [wizard, setWizard] = useState(null);         // { lineNo, prefill }
-  const [poErr, setPoErr] = useState("");             // Fase 4 · R3 — galat pop-up realisasi (tampil di pop-up)
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -56,32 +45,12 @@ export default function PrSourcingPanel({ pr, suppliers, warehouses, onChanged, 
   useEffect(() => { load(); }, [load, pr.status, pr.po_number]);   // sesudah PR dijadikan PO, pemenuhannya ikut terbaru
 
   const lines = data?.lines || [];
-  // FASE E-7 (E7.2) — pemasok terpilih pada modal realisasi (lencana + tombol mati).
-  const selectedSupplier = (suppliers || []).find((s) => s.id === supplierId) || null;
-  const supplierIsGroupEntity = isGroupEntityPartner(selectedSupplier);
   const summary = data?.summary || {};
   const openPurchase = lines.filter((l) => l.fulfillment_mode === "purchase" && l.remaining_qty > 0);
   const canAct = pr.status === "approved" || pr.status === "converted";
 
   function toggle(lineNo) {
     setPicked((prev) => (prev.includes(lineNo) ? prev.filter((n) => n !== lineNo) : [...prev, lineNo]));
-  }
-
-  async function doRealizePo() {
-    if (!supplierId) { setPoErr("Pilih pemasoknya dulu."); return; }
-    setBusy(true); setPoErr("");
-    try {
-      const res = await realizePo(pr.id, {
-        supplier_id: supplierId, ship_to_site_id: siteId, warehouse_id: siteId ? "" : (pr.warehouse_id || ""),
-        line_nos: picked, expected_delivery_date: expDate, supplier_reason: alasan.trim(), over_reason: lebih.kirim,
-      });
-      onChanged?.(denganPeringatan(`${res.po.po_number} dibuat.`, res), res);
-      setShowPo(false); setPicked([]); lebih.kosongkan();
-      await load();
-      reload?.(pr.id);
-    } catch (e) {
-      setPoErr(lebih.galat(e, "PO tidak bisa dibuat."));
-    } finally { setBusy(false); }
   }
 
   async function openWizard(lineNo) {
@@ -132,37 +101,15 @@ export default function PrSourcingPanel({ pr, suppliers, warehouses, onChanged, 
         <div className="kn-toolbar mt-2">
           <span className="text-fs-14 text-kn-text-2">{picked.length > 0 ? `${picked.length} baris dipilih.` : `Tanpa pilihan, semua ${openPurchase.length} baris beli masuk satu PO.`}</span>
           <div className="kn-toolbar-actions">
-            <Button icon={ShoppingCart} testId="pr-realize-po-open" onClick={() => { setPoErr(""); setShowPo(true); }}>Buat PO dari baris ini</Button>
+            <Button jenis="utama" icon={ShoppingCart} testId="pr-realize-po-open" onClick={() => setShowPo(true)}>{picked.length ? "Buat PO dari baris terpilih" : "Buat PO"}</Button>
           </div>
         </div>
       )}
 
-      <FormModal open={showPo} onClose={() => setShowPo(false)} size="sm" icon={ShoppingCart} testId="pr-realize-po-modal"
-        title={`Buat PO dari ${pr.number}`}
-        subtitle="Harga diambil dari kontrak pembelian bila ada, lalu perkiraan permintaan, barang pemasok, daftar harga, terakhir data barang."
-        busy={busy} error={poErr}
-        footer={(
-          <div className="kn-modal-actions">
-            <Button disabled={busy} onClick={() => setShowPo(false)}>Batal</Button>
-            <Button jenis="utama" testId="pr-realize-confirm" sibuk={busy} disabled={supplierIsGroupEntity} onClick={doRealizePo}
-              title={supplierIsGroupEntity ? `${selectedSupplier?.name} adalah PT di dalam grup. Pakai menu Antar PT.` : undefined}>
-              {supplierIsGroupEntity ? "Pakai menu Antar PT" : "Buat PO"}</Button>
-          </div>
-        )}>
-        <div className="grid gap-3">
-          <Isian label="Pemasok *">
-            <KNSelect data-testid="pr-realize-supplier" className="field" value={supplierId} searchable
-              onValueChange={setSupplierId} placeholder="Pilih pemasok" options={suppliers.map((s) => ({ value: s.id, label: supplierOptionLabel(s) }))} />
-          </Isian>
-          {isGroupEntityPartner(selectedSupplier) && <GroupEntityNotice partner={selectedSupplier} docLabel="PO dari permintaan ini" />}
-          <AlasanPemasok prs={[pr]} value={alasan} onChange={setAlasan} testId="pr-realize-supplier-reason" />
-          <AlasanLebih lebih={lebih} testId="pr-realize-over-reason" />
-          <SiteSelect testId="pr-realize-site" value={siteId} onChange={setSiteId} entityId={pr.entity_id || ""} />
-          <Isian label="Perkiraan tanggal terima"><KNDatePicker data-testid="pr-sourcing-exp-date" value={expDate} onChange={setExpDate} /></Isian>
-          <p className="text-fs-14 text-kn-text-2">Baris yang masuk: <b data-testid="pr-realize-lines">
-            {(picked.length > 0 ? picked : openPurchase.map((l) => l.line_no)).join(", ")}</b></p>
-        </div>
-      </FormModal>
+      {showPo && (
+        <BuatPOModal prs={[pr]} pilih={picked.length ? { [pr.id]: picked } : null} onClose={() => setShowPo(false)}
+          onSaved={(po, hasil) => { onChanged?.(denganPeringatan(`${po.po_number} dibuat.`, hasil), hasil); setShowPo(false); setPicked([]); load(); reload?.(pr.id); }} />
+      )}
 
       {/* Wizard Makloon ter-prefill dari baris PR */}
       {wizard && (

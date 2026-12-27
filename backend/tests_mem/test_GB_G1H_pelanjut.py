@@ -103,8 +103,8 @@ async def test_po_dari_tombol_di_pesanan_memakai_harga_pemenang(klien, kepala_ad
 async def test_tautkan_po_diulang_tidak_menggandakan(klien, kepala_admin, db, d):
     from services import special_order_beli as beli
     x = await _beli(db, d)
-    r = await klien.post(f"/api/purchase-requisitions/{x['pr']}/realize-po", headers=kepala_admin,
-                         json={"supplier_id": d["sup2"], "warehouse_id": d["wh"], "supplier_reason": ALASAN})
+    r = await klien.post("/api/purchase-requisitions/realize-many", headers=kepala_admin,
+                         json={"pr_refs": [{"pr_id": x['pr']}], "supplier_id": d["sup2"], "warehouse_id": d["wh"], "supplier_reason": ALASAN})
     assert r.status_code == 200 and any("bukan pemenang" in w for w in r.json()["warnings"]), r.text
     sebelum = await _lihat_pr(db, [x])
     riwayat = len((await _od(db, x["od"]))["status_history"])

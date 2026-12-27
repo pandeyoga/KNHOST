@@ -1082,7 +1082,7 @@ async def _spawn_material_po(payload, mat_snap, qty, entity_id, actor_name, mko_
                                 unit=payload.get("material_unit") or mat_snap["base_unit"],   # dijaga require_unit
                                 price=float(payload.get("material_price") or 0), expected_grade=mutu["grade"])],
             expected_delivery_date=payload.get("expected_delivery_date") or "",
-            notes=CATATAN_PO_BAHAN + mko_id, entity_id=entity_id,
+            notes=CATATAN_PO_BAHAN + mko_id, entity_id=entity_id, separate_reason=CATATAN_PO_BAHAN + mko_id,
             created_by=actor_name)
         po = await _create_po_core(po_payload, {"name": actor_name}, active_entity_id=entity_id)
         await db.purchase_orders.update_one({"id": po["id"]},

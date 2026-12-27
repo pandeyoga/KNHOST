@@ -72,8 +72,8 @@ async def _setujui(db, pr_id):
 
 
 async def _jadi_po(klien, h, d, pr_id, sup="", **isi):
-    return await klien.post(f"/api/purchase-requisitions/{pr_id}/convert-to-po", headers=h,
-                            json={"supplier_id": sup or d["sup"], "warehouse_id": d["wh"], **isi})
+    return await klien.post("/api/purchase-requisitions/realize-many", headers=h,
+                            json={"pr_refs": [{"pr_id": pr_id}], "supplier_id": sup or d["sup"], "warehouse_id": d["wh"], **isi})
 
 
 async def _terima(klien, h, db, d, po_id, v, qty=100):

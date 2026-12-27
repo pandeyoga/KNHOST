@@ -42,7 +42,7 @@ class ReturnPolicyInput(BaseModel):
 class POItemCreate(BaseModel):
     product_id: str
     quantity: QtyDecimal = Field(..., ge=0)                # PS-15/R5 — terima "10,5" & "10.5"
-    unit: str = "meter"
+    unit: str = ""                                         # kosong = satuan dasar barangnya (PP-07; dulu ditebak meter)
     price: MoneyDecimal = Field(0.0, ge=0)
     discount_percent: MoneyDecimal = Field(0, ge=0, le=100)  # P0-1 — diskon per item dari supplier (0–100%)
     # Fase A · PS-09/D-19 — grade yang diharapkan WAJIB dipilih (tidak ada default).
@@ -86,6 +86,7 @@ class PurchaseOrderCreate(BaseModel):
     route_reason: str = ""                 # P05 DEC-07 — alasan jalur untuk artikel 'supplier atau makloon'
     over_reason: str = ""             # G7-T3 — wajib bila pembeliannya melebihi kebutuhan pesanan khusus
     supplier_reason: str = ""         # G7-T3 — wajib bila pemasoknya bukan pemenang sample pesanan khusus
+    separate_reason: str = Field("", max_length=300)   # PP-07 — wajib bila barangnya sudah diminta tetapi PO ini tidak memenuhi permintaannya
 
 
 class POStagePatch(BaseModel):
@@ -117,6 +118,9 @@ class PurchaseOrderAmend(BaseModel):
     order_discount_percent: Optional[float] = Field(None, ge=0, le=100)
     tax_mode: Optional[str] = None
     over_reason: str = ""             # G7-T3 — wajib bila PO dinaikkan melebihi kebutuhan pesanan khusus
+    route_reason: str = ""            # P05 DEC-07 — alasan membeli jadi untuk barang tambahan; kosong = alasan revisinya
+    payment_term_code: Optional[str] = None   # PP-07 — None = tetap; pemasok diganti → termin pemasok barunya
+    price_includes_ppn: Optional[bool] = None  # PP-07 — None = tetap
     expected_version: Optional[int] = None   # P1-C — versi PO saat layarnya dibuka; sudah direvisi orang lain → 409
     amended_by: str = "Admin"
 
@@ -167,6 +171,7 @@ class CallOffCreate(BaseModel):
     route_reason: str = ""             # G7-L2 — alasan membeli barang yang biasa dibuat di makloon (sama dengan PO biasa)
     over_reason: str = ""              # G7-T3 — sama dengan PO biasa
     supplier_reason: str = ""          # G7-T3 — sama dengan PO biasa
+    separate_reason: str = Field("", max_length=300)   # PP-07 — sama dengan PO biasa
     order_discount_percent: float = Field(0, ge=0, le=100)
     tax_mode: str = ""
     created_by: str = "Admin"
@@ -393,7 +398,7 @@ class InputTaxInvoiceCancel(BaseModel):
 class RFQItemInput(BaseModel):
     product_id: str
     quantity: float = Field(..., ge=0)
-    unit: str = "meter"
+    unit: str = ""                    # kosong = satuan dasar barangnya
     note: str = ""
     line_id: str = ""
     # FASE U — DUA SATUAN: jumlah gulungan (roll) di samping ukuran (`quantity`+`unit`).
@@ -413,7 +418,9 @@ class RFQCreate(BaseModel):
     pr_id: str = ""                   # bila source=pr
     title: str = ""
     entity_id: str = ""
-    warehouse_id: str
+    ship_to_site_id: str = ""         # PP-07 — lokasi kirim; kosong = ikut permintaannya
+    warehouse_id: str = ""
+    route_reason: str = Field("", max_length=300)   # P05 DEC-07 — alasan membeli jadi barang yang biasanya dimakloon
     items: List[RFQItemInput] = []    # diabaikan bila source=pr (ditarik dari PR)
     supplier_ids: List[str] = []      # supplier yang diundang
     needed_by_date: str = ""
@@ -448,6 +455,11 @@ class RFQAward(BaseModel):
     full_supplier_id: str = ""        # bila mode=full
     line_awards: List[RFQLineAward] = []  # bila mode=line
     over_reason: str = ""             # G7-T3 — wajib bila pembeliannya melebihi kebutuhan pesanan khusus
+    price_includes_ppn: Optional[bool] = None   # PP-07 — harga penawarannya sudah termasuk PPN? None = ikut pengaturan
+    route_reason: str = Field("", max_length=300)
+    separate_reason: str = Field("", max_length=300)
+    accept_expired: bool = False      # penawaran yang masa berlakunya lewat sudah dipastikan ke pemasoknya
+    seen: Dict[str, str] = {}         # pemasok → `quoted_at` penawaran yang tampil di layar penetapnya
 
 
 class RFQDecision(BaseModel):
@@ -658,27 +670,21 @@ class PRRef(BaseModel):
 
 
 class PRRealizeManyIn(BaseModel):
-    """UAT 24 Okt (P15.1) — gabung beberapa PR (badan usaha, lokasi & supplier sama) menjadi SATU PO."""
+    """PP-07 — satu-satunya pintu simpan "permintaan → PO": satu atau beberapa PR (badan usaha, lokasi & supplier sama), semua barisnya atau
+    yang dipilih, menjadi SATU PO. Isiannya form Buat PO yang sudah terisi dari permintaannya."""
     pr_refs: List[PRRef] = Field(default_factory=list)
-    supplier_id: str = ""
-    ship_to_site_id: str = ""
-    expected_delivery_date: str = ""
+    supplier_id: str = ""             # kosong = pemasok yang disebut permintaannya
+    ship_to_site_id: str = ""         # kosong = lokasi permintaannya
+    warehouse_id: str = ""
+    expected_delivery_date: str = ""  # kosong = tanggal dibutuhkan di permintaannya
     notes: str = ""
-    supplier_reason: str = ""         # G1-H — wajib bila pemasoknya bukan pemenang sample pesanan khusus
-    over_reason: str = ""             # G1-H — wajib bila pembeliannya melebihi kebutuhan pesanan khusus
-
-
-class PRRealizePoIn(BaseModel):
-    """Realisasi baris PR ber-mode `purchase` menjadi SATU Purchase Order.
-
-    `line_nos` kosong = semua baris `purchase` yang masih terbuka (perilaku
-    kompatibel dengan `convert-to-po` lama)."""
-    supplier_id: str = ""             # wajib (atau pakai preferred_supplier_id PR)
-    ship_to_site_id: str = ""         # UAT 24 Okt (P9) — lokasi kirim; default = lokasi PR
-    warehouse_id: str = ""            # default = warehouse PR
-    line_nos: List[int] = Field(default_factory=list)
-    expected_delivery_date: str = ""
-    notes: str = ""
+    items: List[POItemCreate] = Field(default_factory=list)   # yang diubah di form, per barang; harga 0 = dicari server
+    order_discount_percent: float = Field(0, ge=0, le=100)
+    tax_mode: str = ""
+    payment_term_code: str = ""
+    price_includes_ppn: Optional[bool] = None
+    budget_dimension: str = ""
+    budget_key: str = ""
     supplier_reason: str = ""         # G1-H — wajib bila pemasoknya bukan pemenang sample pesanan khusus
     over_reason: str = ""             # G1-H — wajib bila pembeliannya melebihi kebutuhan pesanan khusus
 

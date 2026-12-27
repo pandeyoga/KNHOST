@@ -12,7 +12,7 @@ from services import pintu_status
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
 from dependencies import require_permission, audit
 from core_utils import now_iso, safe_doc, timeline_entry
-from entity_scope import entity_ctx, resolve_list_scope
+from entity_scope import entity_ctx, resolve_list_scope, resolve_requested_entity
 from pagination import halaman_baris, is_paged
 from services import niat
 from services.atomic_claim import LOCK, kunci_baru, tolak_kalah
@@ -31,6 +31,7 @@ router = APIRouter(prefix="/api")
 async def create_blanket_po(payload: BlanketPOCreate, request: Request) -> Dict[str, Any]:
     """P2 — buat kontrak Blanket/Contract PO (1.c qty per item + plafon nilai). Tanpa inbound task."""
     actor = await require_permission(request, "purchase_order", "create")
+    payload.entity_id = resolve_requested_entity(await entity_ctx(request), payload.entity_id)
     blanket = await blanket_po_service.create_blanket(payload, actor)
     await audit(actor["name"], "blanket_po_created", "purchase_order", blanket["id"], {
         "po_number": blanket["po_number"], "supplier": blanket.get("supplier_name"),
@@ -60,17 +61,18 @@ async def create_call_off(blanket_id: str, payload: CallOffCreate, request: Requ
     """
     actor = await require_permission(request, "purchase_order", "create")
     await owner_scope.ambil_dokumen(request, "purchase_orders", blanket_id, tidak_ada="Blanket PO tidak ditemukan")
-    prep = await blanket_po_service.prepare_call_off(blanket_id, payload, actor)
-    notes = []
-    if prep["has_override"]:
-        notes.append(f"override harga: {prep['price_override_reason']}")
-    if prep["force_approval"]:
-        notes.append("over-call: " + "; ".join(prep["over_items"]))
-    po = await _create_po_core(
-        prep["po_payload"], actor, po_type="call_off", parent=prep["blanket"],
-        force_approval=prep["force_approval"], force_reason=prep["force_reason"],
-        extra_note="; ".join(notes))
-    await blanket_po_service.recompute_blanket_drawdown(prep["blanket"], persist=True)
+    # PP-07 — sisa dibaca dan PO-nya ditulis di bawah satu kunci kontrak: tarikan kedua yang bersamaan membaca sisa sesudah yang pertama.
+    async with blanket_po_service.terkunci([blanket_id], actor.get("name", "")):
+        prep = await blanket_po_service.prepare_call_off(blanket_id, payload, actor)
+        notes = []
+        if prep["has_override"]:
+            notes.append(f"override harga: {prep['price_override_reason']}")
+        if prep["force_approval"]:
+            notes.append("over-call: " + "; ".join(prep["over_items"]))
+        po = await _create_po_core(   # gudang dan aturannya diperiksa atas nama PT pemilik kontraknya (dulu selalu PT utama)
+            prep["po_payload"], actor, po_type="call_off", parent=prep["blanket"],
+            force_approval=prep["force_approval"], force_reason=prep["force_reason"],
+            extra_note="; ".join(notes), active_entity_id=prep["blanket"].get("entity_id") or "")
     await audit(actor["name"], "po_call_off_created", "purchase_order", po["id"], {
         "po_number": po.get("po_number"), "blanket_id": blanket_id,
         "blanket_po_number": prep["blanket"].get("po_number"),
@@ -206,6 +208,8 @@ async def akibat_tutup(po: Dict[str, Any], actor: Dict[str, Any], reason: str) -
     from services.special_order_perkiraan import segarkan_dokumen
     await samakan_realisasi_po(po_id, actor_name=actor["name"], alasan=reason or "")
     await samakan_catatan_pesanan(po, actor_name=actor["name"], event="ditutup-kurang")
+    from services.po_susun import sesudah_berubah
+    await sesudah_berubah(po)   # PP-07
     await segarkan_dokumen(po)
     await kedatangan_berubah(po)   # G5-B — yang tidak jadi datang bukan lagi janji ke pesanan yang menunggu
 
@@ -350,3 +354,5 @@ async def akibat_batal(updated_po: Dict[str, Any], actor: Dict[str, Any]) -> Non
     from services.special_order_perkiraan import segarkan_dokumen
     await segarkan_dokumen(updated_po)   # G6-A — perkiraan pesanan khususnya dihitung ulang saat itu juga
     await kedatangan_berubah(updated_po)   # G5-B
+    from services.po_susun import sesudah_berubah
+    await sesudah_berubah(updated_po)   # PP-07 — harga PO batal bukan harga terakhir, dan jatah kontraknya kembali

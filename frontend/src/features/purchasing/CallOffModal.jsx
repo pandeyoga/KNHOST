@@ -3,6 +3,7 @@ import KNDatePicker from "@/components/KNDatePicker";
 import MoneyInput from "@/components/MoneyInput";
 import axios, { API } from "../../services/apiClient";
 import { PackagePlus } from "lucide-react";
+import useIntentKey from "../../hooks/useIntentKey";
 import FormModal from "../../components/FormModal";
 import { formatCurrency, formatQty, isMasked, NOMINAL_MASK } from "../../utils/formatters";
 import KNSelect from "../../components/KNSelect";
@@ -76,6 +77,7 @@ export default function CallOffModal({ open, blanket, onClose, onCreated }) {
     return { picked, hasOverride, qtyOverItems, valueOver, overCall, totalValue, valueRemaining };
   }, [items, rows, blanket]);
 
+  const niat = useIntentKey("tarik-kontrak");   // tekan lagi sesudah jaringan putus = tarikan yang sama
   async function submit() {
     if (analysis.picked.length === 0) { setErr("Isi jumlah yang ditarik, minimal satu barang."); return; }
     if (analysis.hasOverride && !overrideReason.trim()) {
@@ -93,7 +95,7 @@ export default function CallOffModal({ open, blanket, onClose, onCreated }) {
         price_override_reason: overrideReason.trim(),
         route_reason: routeReason.trim(), ...alasan.kirim,
       };
-      const r = await axios.post(`${API}/purchase-orders/${blanket.id}/call-off`, body);
+      const r = await niat.send(body, (kunci) => axios.post(`${API}/purchase-orders/${blanket.id}/call-off`, body, { headers: { "Idempotency-Key": kunci } }));
       onCreated?.(r.data);
     } catch (e) {
       setErr(alasan.galat(e, "PO penarikan tidak bisa dibuat."));

@@ -129,7 +129,8 @@ export default function DecideModal({ sample, reasons, onClose, onConfirm, busy,
               <Field label={isMakloon && tariffMode === "borongan" ? "Harga per lot *" : "Harga per satuan *"}>
                 <MoneyInput className="field" testId="decide-price" value={price} onChange={(v) => setPrice(v)} placeholder="0" />
               </Field>
-              <Field label="Satuan pemasok"><input className="field" data-testid="decide-supplier-uom" value={supplierUom} onChange={(e) => setSupplierUom(e.target.value)} placeholder="meter" /></Field>
+              <Field label="Satuan pemasok"><KNSelect className="field" data-testid="decide-supplier-uom" value={supplierUom} onValueChange={setSupplierUom} placeholder="Satuan barangnya"
+                options={[...new Set([sample.unit, "yard", "meter", "kg", "roll"].filter(Boolean))].map((u) => ({ value: u, label: u }))} /></Field>
               <Field label="Kode barang di pemasok">
                 <input className="field" data-testid="decide-supplier-sku" value={supplierSku} onChange={(e) => setSupplierSku(e.target.value)} placeholder="Boleh kosong" />
               </Field>

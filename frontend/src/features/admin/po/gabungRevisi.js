@@ -9,7 +9,7 @@ import { formatCurrency, formatDate, formatDecimal, isMasked } from "../../../ut
 export const isianRevisi = (po) => ({
   supplierId: po.supplier_id || "", supplierName: po.supplier_name || "", supplierContact: po.supplier_contact || "",
   siteId: po.ship_to_site_id || "", eta: String(po.expected_delivery_date || "").slice(0, 10), notes: po.notes || "",
-  orderDisc: isMasked(po.order_discount_percent) ? 0 : Number(po.order_discount_percent || 0), taxMode: po.tax_mode || "",
+  orderDisc: isMasked(po.order_discount_percent) ? 0 : Number(po.order_discount_percent || 0), taxMode: po.tax_mode || "", termin: po.payment_term_code || "", hargaPpn: po.price_includes_ppn === true ? "yes" : po.price_includes_ppn === false ? "no" : "",
   items: (po.items || []).map((it) => ({
     product_id: it.product_id, sku: it.sku, product_name: it.product_name, quantity: Number(it.quantity || 0), unit: it.unit || "meter",
     price: isMasked(it.price) ? it.price : Number(it.price || 0),
@@ -22,7 +22,8 @@ const ISIAN = [
   ["supplierId", "Pemasok", (po) => po.supplier_name], ["supplierName", "Nama pemasok"], ["supplierContact", "Kontak pemasok"],
   ["siteId", "Lokasi kirim", (po) => po.ship_to_site_name || po.warehouse_name], ["eta", "Perkiraan datang", (po, v) => formatDate(v)],
   ["notes", "Catatan"], ["orderDisc", "Diskon pesanan", (po, v) => `${formatDecimal(v)}%`],
-  ["taxMode", "PPN", (po, v) => (v === "non_ppn" ? "Tanpa PPN" : "Mengikuti pengaturan")],
+  ["taxMode", "PPN", (po, v) => (v === "non_ppn" ? "Tanpa PPN" : "Mengikuti pengaturan")], ["termin", "Termin bayar"],
+  ["hargaPpn", "Harga termasuk PPN", (po, v) => ({ yes: "Sudah termasuk", no: "Belum termasuk" }[v] || "Mengikuti pengaturan")],
 ];
 const KOLOM = [
   ["quantity", "Jumlah", (v, b) => `${formatDecimal(v)} ${b.unit}`], ["unit", "Satuan", (v) => v],

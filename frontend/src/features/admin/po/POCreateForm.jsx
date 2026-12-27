@@ -3,18 +3,18 @@ import Button from "../../../components/Button";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import { Bagian, DaftarNilai, Isian, Samping } from "../../purchasing/daftarBagian";
 import { useEffect, useState } from "react";
-import { formatCurrency, formatDecimal } from "../../../utils/formatters";
+import { formatCurrency, formatDecimal, formatQty, todayWib } from "../../../utils/formatters";
 import axios, { API } from "../../../services/apiClient";
 import { computeOrderPreview } from "../../../utils/pricing";
 import KNSelect from "../../../components/KNSelect";
 import SiteSelect from "../../../components/SiteSelect";
 import { supplierCodesLabel } from "../../../utils/productSearch";   // MD-08
 import DecimalInput from "../../../components/DecimalInput";
-import QtyDual from "../../../components/QtyDual";
 import UomConvertHint from "../../../components/UomConvertHint";
 import useUomConversions from "../../../hooks/useUomConversions";
 import useDomainEnums from "../../../hooks/useDomainEnums";
 import { parseDecimal } from "../../../utils/decimalInput";
+import { cariHarga, kalimatHarga } from "./hargaBeli";
 import POBudgetPanel from "./POBudgetPanel";
 import ProductColorChip from "../../../components/ProductColorChip";
 import ProductSelect from "../../../components/ProductSelect";
@@ -22,15 +22,15 @@ import GroupEntityBadge, { GroupEntityNotice, isGroupEntityPartner }
   from "../../../components/GroupEntityBadge";
 
 /**
- * POCreateForm — isi jendela "Buat pesanan pembelian" (kerangkanya `FormModal` milik PurchaseOrderManagement).
- * Props: formData, setFormData, newItem, setNewItem,
- *        products, warehouses, onSubmit, onCancel, onAddItem, onRemoveItem
- * Depth #3 — auto-isi harga & unit dari price-list supplier saat produk dipilih.
+ * POCreateForm — isi jendela "Buat pesanan pembelian" (kerangka dan simpannya `BuatPOModal`), dipakai semua pintu PO (PP-07).
+ * Harga dicari server menurut pemasok, barang, jumlah, dan SATUAN yang sedang dipilih; yang belum diketahui dibiarkan kosong.
+ * Baris dari permintaan (`it.pr`) memakai satuan permintaannya dan jumlahnya tidak melebihi sisanya.
  */
 export default function POCreateForm({
   formData, setFormData,
   newItem, setNewItem,
-  products, onProductPicked, stage = "", warehouses, suppliers = [],
+  products, onProductPicked, stage = "", suppliers = [], terms = [], pt = "",
+  terbuka = [], onPenuhi, pemasokTetap = false, tombol = "Simpan PO",
   onSubmit, onCancel,
   onAddItem, onRemoveItem,
   submitting = false,
@@ -47,10 +47,8 @@ export default function POCreateForm({
   // Fase A · PS-09/D-19 — opsi grade dari registry; TIDAK ada nilai default.
   const { options: enumOptions } = useDomainEnums();
   const gradeOptions = enumOptions("grade");
-  const [priceHint, setPriceHint] = useState("");
-  const [priceRef, setPriceRef] = useState(0);   // harga acuan (untuk warning deviasi)
-  const [priceSource, setPriceSource] = useState("");  // FASE F-2 — sumber harga (contract/last/master)
-  const [priceBelowMoq, setPriceBelowMoq] = useState(false);  // FASE F-2 — di bawah MOQ kontrak
+  const dariPr = (formData.permintaan || []).length > 0;
+  const asal = newItem.asal || null;   // harga yang ditemukan untuk barang yang sedang diisi, per satuan yang dipilih
   // P0-1 — config pajak efektif (PPN Masukan) untuk estimasi breakdown live.
   const [taxCfg, setTaxCfg] = useState({ ppn_rate: 12, ppn_mode: "excluded", is_pkp: true, dpp_nilai_lain: false });
   const [purchasingCfg, setPurchasingCfg] = useState({});   // KN-D19 — sakelar diskon pembelian
@@ -86,7 +84,7 @@ export default function POCreateForm({
     const p = computeOrderPreview(
       formData.items.map((it) => ({ price: num(it.price), quantity: num(it.quantity), discount_percent: clampPct(it.discount_percent) })),
       formData.order_discount_percent,
-      { purchasing: purchasingCfg, tax: taxCfg },
+      { purchasing: purchasingCfg, tax: { ...taxCfg, ...(typeof formData.price_includes_ppn === "boolean" ? { ppn_mode: formData.price_includes_ppn ? "included" : "excluded" } : {}) } },
       { cfgSection: "purchasing", taxOverride: formData.tax_mode === "non_ppn" ? "non_ppn" : undefined },
     );
     const noTax = !p.isPkp || p.ppnRate <= 0;
@@ -106,47 +104,27 @@ export default function POCreateForm({
     } else {
       setFormData({ ...formData, supplier_id: "", supplier_name: "" });
     }
-    setPriceHint(""); setPriceRef(0);
+    if (newItem.product_id) resolveItemPrice({ ...newItem }, v);
   }
 
-  // Depth #3 — resolusi harga supplier untuk auto-isi item (per produk & qty).
-  async function resolveItemPrice(productId, qty, baseUnit) {
-    if (!productId) { setPriceHint(""); setPriceRef(0); setPriceSource(""); setPriceBelowMoq(false); return; }
+  /** Harga barang yang sedang diisi, per satuan yang dipilih. Yang diketik orang tidak ditimpa kecuali satuannya diganti: angkanya milik satuan lama. */
+  async function resolveItemPrice(item, pemasok = formData.supplier_id, timpa = false) {
+    if (!item.product_id) return;
     try {
-      // FASE F-2 — resolver terpadu (kontrak pembelian → harga terakhir → master).
-      const res = await axios.get(`${API}/purchase-orders/resolve-sourcing`, {
-        params: { supplier_id: formData.supplier_id || "", product_id: productId, qty: qty || 0, unit: baseUnit || "" },
-      });
-      const r = res.data || {};
-      setPriceSource(r.source || "");
-      setPriceRef(["contract", "price_list", "supplier_item"].includes(r.source) ? Number(r.price) || 0 : 0);
-      if (r.price > 0) {
-        setNewItem((cur) => ({ ...cur, price: r.price, unit: r.unit || cur.unit || baseUnit }));
-        const map = {
-          contract: `Harga kontrak ${r.contract_number}: ${formatCurrency(r.price)} / ${r.unit}`,
-          supplier_item: `Harga beli terakhir${r.supplier_sku ? ` (${r.supplier_sku})` : ""}: ${formatCurrency(r.price)} / ${r.unit}`,
-          price_list: `Harga dari daftar harga pemasok: ${formatCurrency(r.price)} / ${r.unit}`,
-          product_master: `Harga acuan di data barang: ${formatCurrency(r.price)} / ${r.unit}`,
-        };
-        let hint = map[r.source] || `Harga acuan: ${formatCurrency(r.price)} / ${r.unit}`;
-        setPriceHint(hint);
-        setPriceBelowMoq(!!r.below_moq);
-      } else {
-        setPriceHint(""); setPriceSource(""); setPriceBelowMoq(false);
-      }
-    } catch { /* diam: auto-isi opsional */ }
+      const h = await cariHarga({ pemasok, barang: item.product_id, jumlah: num(item.quantity), satuan: item.unit, pt });
+      setNewItem((cur) => (cur.product_id !== item.product_id || (cur.unit || "") !== (item.unit || "") ? cur : { ...cur, asal: h, unit: cur.unit || h.unit,
+        ...(!cur.diketik || timpa ? { price: h.price || "", diketik: false, discount_percent: h.discount_percent || cur.discount_percent || 0 } : {}) }));
+    } catch { /* isian harga tetap bisa diketik */ }
   }
 
   function handleItemProductSelect(prod) {
     const v = prod?.id || "";
     onProductPicked?.(prod);
-    const baseUnit = prod?.base_unit || newItem.unit || "meter";
     // Default grade dari master produk (bisa diganti) — dulu kosong tanpa label,
     // pengguna baru tahu wajib saat "Tambah Item" ditolak.
-    const defGrade = newItem.expected_grade || prod?.default_grade || prod?.grade || "";
-    setNewItem({ ...newItem, product_id: v, unit: baseUnit, expected_grade: defGrade });
-    if (!v) { setPriceHint(""); return; }
-    resolveItemPrice(v, newItem.quantity, baseUnit);
+    const item = { ...newItem, product_id: v, unit: prod?.base_unit || "", price: "", diketik: false, asal: null, expected_grade: prod?.default_grade || prod?.grade || "" };
+    setNewItem(item);
+    resolveItemPrice(item);
   }
 
   const { unitOptions: uomUnitOptions, perDocFactorUnits } = useUomConversions();
@@ -166,15 +144,16 @@ export default function POCreateForm({
     return opts;
   })();
 
-  function handleItemQtyChange(e) {
-    const raw = e.target.value;
-    const qty = num(raw);
-    setNewItem({ ...newItem, quantity: raw });
-    if (newItem.product_id) {
-      const prod = products.find((p) => p.id === newItem.product_id);
-      resolveItemPrice(newItem.product_id, qty, prod?.base_unit || newItem.unit || "meter");
-    }
+  function handleItemQtyChange(v) {   // jumlah hanya memilih tingkat harganya; satuan dan harga yang diketik tidak berubah
+    setNewItem({ ...newItem, quantity: v });
+    resolveItemPrice({ ...newItem, quantity: v });
   }
+  function handleItemUnitChange(v) {
+    setNewItem({ ...newItem, unit: v });
+    resolveItemPrice({ ...newItem, unit: v }, formData.supplier_id, true);
+  }
+  const ubahBaris = (k, isi) => setFormData({ ...formData, items: formData.items.map((it, i) => (i === k ? { ...it, ...isi } : it)) });
+  const lewat = formData.expected_delivery_date && formData.expected_delivery_date < todayWib();
   const satuan = newItem.unit || selBaseUnit;
   const ringkas = [
     ["Subtotal", formatCurrency(pricing.gross), "summary-subtotal"],
@@ -191,29 +170,39 @@ export default function POCreateForm({
       {supplierIsGroupEntity && <GroupEntityNotice partner={selectedSupplier} />}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Isian label="Pemasok">
-          <KNSelect data-testid="supplier-master-select" value={formData.supplier_id || ""} onValueChange={handleSupplierSelect} className="field" placeholder="Pilih pemasok" searchable
-            options={[{ value: "", label: "Belum ada di daftar, isi namanya sendiri" }, ...activeSuppliers.map((s) => ({
+          <KNSelect data-testid="supplier-master-select" value={formData.supplier_id || ""} onValueChange={handleSupplierSelect} disabled={pemasokTetap} className="field" placeholder="Pilih pemasok" searchable
+            options={[...(dariPr || pemasokTetap ? [] : [{ value: "", label: "Belum ada di daftar, isi namanya sendiri" }]), ...activeSuppliers.map((s) => ({
               value: s.id,
               // E7.2 — badan usaha grup ditandai SEJAK di daftar pilihan.
               label: `${s.code} · ${s.name}${isGroupEntityPartner(s) ? ", PT di dalam grup" : ""}` }))]} />
           {selectedSupplier && isGroupEntityPartner(selectedSupplier) && <span className="mt-1 block"><GroupEntityBadge partner={selectedSupplier} /></span>}
         </Isian>
-        {!formData.supplier_id && (
+        {!formData.supplier_id && !dariPr && (
           <Isian label="Nama pemasok"><input data-testid="supplier-name-input" type="text" value={formData.supplier_name} className="field"
             onChange={(e) => setFormData({ ...formData, supplier_name: e.target.value })} /></Isian>
         )}
         <Isian label="Kontak pemasok"><input data-testid="supplier-contact-input" type="text" value={formData.supplier_contact} className="field" placeholder="Boleh kosong"
           onChange={(e) => setFormData({ ...formData, supplier_contact: e.target.value })} /></Isian>
         {/* UAT 24 Okt (P9) — PO dikirim ke LOKASI; barang masuk lewat gudang penerimaan lokasi itu. */}
-        <SiteSelect testId="po-ship-to-site" value={formData.ship_to_site_id} onChange={(v) => setFormData({ ...formData, ship_to_site_id: v, warehouse_id: "" })} />
-        <Isian label="Perkiraan datang"><KNDatePicker data-testid="delivery-date-input" value={formData.expected_delivery_date} onChange={(v) => setFormData({ ...formData, expected_delivery_date: v })} /></Isian>
-        <Isian label="Alasan membeli jadi"><input data-testid="po-route-reason-input" value={formData.route_reason || ""} className="field" placeholder="Wajib bila barangnya juga bisa dibuat di makloon"
-          onChange={(e) => setFormData({ ...formData, route_reason: e.target.value })} /></Isian>
+        <SiteSelect testId="po-ship-to-site" entityId={pt && pt !== "all" ? pt : ""} value={formData.ship_to_site_id} onChange={(v) => setFormData({ ...formData, ship_to_site_id: v, warehouse_id: "" })} />
+        <Isian label="Perkiraan datang"><KNDatePicker data-testid="delivery-date-input" value={formData.expected_delivery_date} onChange={(v) => setFormData({ ...formData, expected_delivery_date: v })} />
+          {lewat && <span data-testid="po-date-past" className="mt-1 block text-fs-12 text-kn-warning-text">Tanggal ini sudah lewat. Isi tanggal datang yang baru.</span>}</Isian>
+        <Isian label="Termin bayar"><KNSelect data-testid="po-payment-term" className="field" value={formData.payment_term_code || ""} onValueChange={(v) => setFormData({ ...formData, payment_term_code: v })}
+          options={[{ value: "", label: "Ikut kontrak atau pemasoknya" }, ...terms.map((t) => ({ value: t.code, label: [t.code, t.name].filter(Boolean).join(", ") }))]} /></Isian>
+        {!dariPr && <Isian label="Alasan membeli jadi"><input data-testid="po-route-reason-input" value={formData.route_reason || ""} className="field" placeholder="Wajib bila barangnya juga bisa dibuat di makloon"
+          onChange={(e) => setFormData({ ...formData, route_reason: e.target.value })} /></Isian>}
         <Isian label="Catatan" className="sm:col-span-2"><textarea data-testid="po-notes-input" value={formData.notes} className="field" rows={2} placeholder="Boleh kosong"
           onChange={(e) => setFormData({ ...formData, notes: e.target.value })} /></Isian>
       </div>
 
       <Bagian judul="Barang">
+        {terbuka.length > 0 && (
+          <div className="notice-bar warning mb-3" data-testid="po-open-requests">
+            <span className="min-w-0">Sudah diminta dan belum dibeli: {terbuka.map((t) => `${t.number} ${t.sku} ${formatQty(t.sisa)} ${t.unit}`).join("; ")}.</span>
+            {onPenuhi && <Button kecil testId="po-fulfil-requests" onClick={() => onPenuhi(terbuka)}>Penuhi permintaan itu</Button>}
+          </div>
+        )}
+        {!dariPr && <>
         <div className="grid grid-cols-2 items-end gap-3 sm:grid-cols-6">
           <Isian label="Pilih barang" className="col-span-2 sm:col-span-4">
             <ProductSelect compact triggerTestId="item-product-select" value={newItem.product_id} label="Pilih barang" stage={stage} supplierId={formData.supplier_id} onSelect={handleItemProductSelect}
@@ -222,12 +211,12 @@ export default function POCreateForm({
           <Isian label="Grade" className="col-span-2">
             <KNSelect data-testid="item-expected-grade-select" value={newItem.expected_grade || ""} onValueChange={(v) => setNewItem({ ...newItem, expected_grade: v })} className="field" placeholder="Pilih grade" options={gradeOptions} />
           </Isian>
-          <Isian label="Jumlah"><DecimalInput data-testid="item-qty-input" min={0} value={newItem.quantity} onChange={(v) => handleItemQtyChange({ target: { value: v } })} /></Isian>
-          <Isian label="Satuan"><KNSelect data-testid="item-unit-select" value={satuan} onValueChange={(v) => setNewItem({ ...newItem, unit: v })} className="field" options={unitOptions} /></Isian>
+          <Isian label="Jumlah"><DecimalInput data-testid="item-qty-input" min={0} value={newItem.quantity} onChange={handleItemQtyChange} /></Isian>
+          <Isian label="Satuan"><KNSelect data-testid="item-unit-select" value={satuan} onValueChange={handleItemUnitChange} className="field" options={unitOptions} /></Isian>
           {/* FASE U — DUA SATUAN: jumlah roll boleh kosong = "tidak menyebut jumlah roll" (tampil "—", bukan 0). */}
           <Isian label="Jumlah roll"><input data-testid="item-qty-rolls-input" type="number" min="0" placeholder="Boleh kosong" value={newItem.qty_rolls ?? ""} className="field text-right"
             onChange={(e) => setNewItem({ ...newItem, qty_rolls: e.target.value })} /></Isian>
-          <Isian label={`Harga per ${satuan}`}><DecimalInput data-testid="item-price-input" min={0} value={newItem.price} onChange={(v) => setNewItem({ ...newItem, price: v })} /></Isian>
+          <Isian label={`Harga per ${satuan}`}><DecimalInput data-testid="item-price-input" min={0} value={newItem.price} placeholder="Belum ada" onChange={(v) => setNewItem({ ...newItem, price: v, diketik: true })} /></Isian>
           <Isian label="Diskon, %"><DecimalInput data-testid="item-discount-input" min="0" max="100" disabled={!pricing.allowItem} className="field text-right"
             title={pricing.allowItem ? undefined : "Diskon barang dimatikan di Pengaturan Pembelian"} value={pricing.allowItem ? newItem.discount_percent : 0}
             onChange={(v) => setNewItem({ ...newItem, discount_percent: parseDecimal(v) || 0 })} /></Isian>
@@ -245,20 +234,28 @@ export default function POCreateForm({
           Minta diperiksa dulu di gedung inspeksi sesudah datang
         </label>
         <UomConvertHint testId="po-uom-hint" productId={newItem.product_id} baseUnit={selBaseUnit} qty={newItem.quantity} unit={satuan} suffix={num(newItem.price) > 0 ? ` · harga per ${satuan}` : ""} />
-        {priceHint && <p data-testid="po-price-hint" data-sumber={priceSource} className="mt-1 text-fs-12 text-kn-text-2">{priceHint}</p>}
-        {priceBelowMoq && <p data-testid="po-moq-warning" className="mt-1 text-fs-12 text-kn-warning-text">Jumlahnya di bawah pesanan paling sedikit di kontrak.</p>}
-        {priceRef > 0 && num(newItem.price) > priceRef && (
-          <p data-testid="po-price-warning" className="mt-1 text-fs-12 text-kn-warning-text">Harga di atas daftar harga ({formatCurrency(priceRef)}). PO mungkin perlu disetujui dulu.</p>
+        {asal && kalimatHarga(asal) && <p data-testid="po-price-hint" data-sumber={asal.source} className={`mt-1 text-fs-12 ${asal.price > 0 ? "text-kn-text-2" : "text-kn-warning-text"}`}>{kalimatHarga(asal)}</p>}
+        {asal?.below_moq && <p data-testid="po-moq-warning" className="mt-1 text-fs-12 text-kn-warning-text">Jumlahnya di bawah pesanan paling sedikit, {formatQty(asal.moq)} {asal.moq_unit}.</p>}
+        {asal?.price > 0 && num(newItem.price) > asal.price && (
+          <p data-testid="po-price-warning" className="mt-1 text-fs-12 text-kn-warning-text">Harga di atas yang tercatat ({formatCurrency(asal.price)}). PO mungkin perlu disetujui dulu.</p>
         )}
+        </>}
         {formData.items.length > 0 && (
           <div className="mt-3">
-            <ResponsiveTable testId="po-items" what="barang" rows={formData.items.map((it, i) => ({ ...it, i, p: products.find((pr) => pr.id === it.product_id) }))} rowKey="i" rowTestId={(r) => `po-item-row-${r.i}`} columns={[
+            <ResponsiveTable testId="po-items" what="barang" rows={formData.items.map((it, i) => ({ ...it, i, p: products.find((pr) => pr.id === it.product_id) || it }))} rowKey="i" rowTestId={(r) => `po-item-row-${r.i}`} columns={[
               { key: "p", header: "Barang", mobile: "title", lebar: 280, render: (r) => <>{r.p?.sku} — {r.p?.name}<ProductColorChip product={r.p} supplierId={formData.supplier_id} compact className="ml-1" />
-                {r.inspection_requested && <Samping testId={`po-item-inspection-${r.i}`}>minta diperiksa</Samping>}</> },
-              { key: "qty", header: "Jumlah", align: "right", mobile: "subtitle", render: (r) => <QtyDual rolls={r.qty_rolls} measure={r.quantity} unit={r.unit} factor={r.unit_factor} factorTo={r.unit_factor_to} testId={`po-item-qty-${r.i}`} /> },
-              { key: "price", header: "Harga", align: "right", render: (r) => formatCurrency(r.price) },
+                {r.inspection_requested && <Samping testId={`po-item-inspection-${r.i}`}>minta diperiksa</Samping>}
+                {r.pr?.length > 0 && <Samping testId={`po-item-pr-${r.i}`} perlu={r.satuanBeda}>{r.satuanBeda ? "satuannya beda antar permintaan" : r.pr.map((x) => `${x.number} sisa ${formatQty(x.sisa)} ${r.unit}`).join(", ")}</Samping>}</> },
+              { key: "qty", header: "Jumlah", align: "right", mobile: "subtitle", mobileWrap: true, lebar: 170, render: (r) => <>
+                <DecimalInput data-testid={`po-item-qty-input-${r.i}`} aria-label={`Jumlah ${r.p?.name || r.p?.sku || ""}`} min={0} suffix={r.unit} value={r.quantity} onChange={(v) => ubahBaris(r.i, { quantity: v })} />
+                {r.qty_rolls != null && <Samping testId={`po-item-qty-${r.i}`}>{formatQty(r.qty_rolls)} roll</Samping>}</> },
+              { key: "price", header: "Harga per satuan", align: "right", mobileWrap: true, lebar: 170, render: (r) => <>
+                <DecimalInput data-testid={`po-item-price-${r.i}`} aria-label={`Harga ${r.p?.name || r.p?.sku || ""}`} min={0} placeholder="Belum ada" value={r.price} onChange={(v) => ubahBaris(r.i, { price: v, diketik: true })} />
+                {!r.diketik && r.asal && <Samping testId={`po-item-price-source-${r.i}`} perlu={!(r.asal.price > 0)}>{r.asal.price > 0 ? r.asal.source_label : r.asal.note}</Samping>}</> },
               { key: "disc", header: "Diskon", align: "right", render: (r) => <span data-testid={`po-item-disc-${r.i}`}>{clampPct(r.discount_percent) > 0 ? `${clampPct(r.discount_percent)}%` : "—"}</span> },
-              { key: "grade", header: "Grade", render: (r) => <span data-testid={`po-item-grade-${r.i}`}>{r.expected_grade || "—"}</span> },
+              { key: "grade", header: "Grade", render: (r) => (r.pr?.length
+                ? <KNSelect data-testid={`po-item-grade-${r.i}`} className="field" value={r.expected_grade || ""} placeholder="Pilih" options={gradeOptions} onValueChange={(v) => ubahBaris(r.i, { expected_grade: v })} />
+                : <span data-testid={`po-item-grade-${r.i}`}>{r.expected_grade || "—"}</span>) },
               { key: "total", header: "Subtotal", align: "right", render: (r) => {
                 const sub = round2(num(r.price) * num(r.quantity));   // KN-D19
                 return <b data-testid={`po-item-linetotal-${r.i}`}>{formatCurrency(round2(sub - (pricing.allowItem ? sub * clampPct(r.discount_percent) / 100 : 0)))}</b>; } },
@@ -276,6 +273,9 @@ export default function POCreateForm({
                 onChange={(v) => setFormData({ ...formData, order_discount_percent: parseDecimal(v) || 0 })} /></Isian>
               <Isian label="PPN"><KNSelect data-testid="po-tax-mode-select" value={formData.tax_mode || ""} onValueChange={(v) => setFormData({ ...formData, tax_mode: v })} className="field"
                 options={[{ value: "", label: taxCfg.is_pkp ? `PPN ${formatDecimal(taxCfg.ppn_rate)}%, mengikuti pengaturan` : "Tanpa PPN (bukan PKP)" }, { value: "non_ppn", label: "Tanpa PPN (pemasok bukan PKP)" }]} /></Isian>
+              {!pricing.noTax && <Isian label="Harga dari pemasok"><KNSelect data-testid="po-price-incl" className="field" value={formData.price_includes_ppn === true ? "yes" : formData.price_includes_ppn === false ? "no" : ""}
+                onValueChange={(v) => setFormData({ ...formData, price_includes_ppn: v === "" ? null : v === "yes" })}
+                options={[{ value: "", label: "Ikut pengaturan" }, { value: "no", label: "Belum termasuk PPN" }, { value: "yes", label: "Sudah termasuk PPN" }]} /></Isian>}
             </div>
             <Bagian judul="Perkiraan total" testId="po-pricing-summary"><DaftarNilai kolom={1} isi={ringkas} /></Bagian>
           </div>
@@ -293,7 +293,7 @@ export default function POCreateForm({
         {/* E7.2 — tombol DIMATIKAN, bukan dibiarkan gagal di server; pita di atas memberi satu klik ke jalan yang benar. */}
         <Button jenis="utama" testId="submit-po-button" sibuk={submitting} disabled={supplierIsGroupEntity} onClick={onSubmit}
           title={supplierIsGroupEntity ? `${selectedSupplier?.name} adalah badan usaha di dalam grup. Catat pembeliannya lewat menu Antar Entitas.` : undefined}>
-          {supplierIsGroupEntity ? "Pakai menu Antar PT" : "Simpan PO"}
+          {supplierIsGroupEntity ? "Pakai menu Antar PT" : tombol}
         </Button>
       </div>
       </div>

@@ -58,6 +58,7 @@ async def list_supplier_items(request: Request, q: str = "", supplier_id: str = 
                      ("status", status), ("review_status", review_status)):
         if val:
             flt[key] = val
+    flt = await sis.termasuk_tanpa_pt(flt)
     if is_paged(request):
         # `status=perlu` = perlu diperiksa: ditandai saat impor, atau konversi satuannya janggal (dihitung dari master satuan).
         flt.pop("status", None)
@@ -74,7 +75,7 @@ async def supplier_item_stats(request: Request, supplier_id: str = "",
     flt = resolve_list_scope("supplier_items", {}, ctx, entity_id)
     if supplier_id:
         flt["supplier_id"] = supplier_id
-    return await sis.stats(flt)
+    return await sis.stats(await sis.termasuk_tanpa_pt(flt))
 
 
 @router.get("/supplier-items/lookup")
