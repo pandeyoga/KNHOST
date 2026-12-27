@@ -338,6 +338,8 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
   Uji: 4.412 uji layar lulus di pohon akhir. Gate cepat harus dijalankan dengan `MONGO_URL`; tanpanya 11 pemeriksaan pengaturan gagal tanpa pernah
   berjalan. Dijalankan dengan benar: 11 itu lulus. Tujuh tetap merah dan isinya sama dengan `main` `9a7d1125`: `validate_compliance`, `check_nav_map`,
   `create_modal`, `ux_audit`, `ref_unlink`, `audit_i18n_id`, `numeric_bounds`.
+  Latihan pemasangan `ee5ec103` (gambar backend dan web dibangun dari `main`, di atas salinan data versi lama): menyala 15 detik, `STOK SAMA
+  PERSIS`, tujuh peran bisa masuk, PDF rekening pelanggan tercetak, layar komputer dan HP terbuka tanpa galat.
 
 ## Temuan di luar unit
 
