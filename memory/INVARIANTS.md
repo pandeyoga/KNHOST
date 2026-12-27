@@ -345,6 +345,9 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   kosong. Tombol masuk cepat hanya tampil bila layar dibangun dengan `REACT_APP_KN_DEMO_DATA=true` (bawaan mati; dinyalakan
   `docker-compose.dev.yml`). Sandinya hanya di `config/akunContoh.js`, dimuat layar masuk lewat penanda itu. Pemeriksa:
   `scripts/guardrails/verify_akun_contoh.py` (kode dan hasil build). Uji: `components/__tests__/layarMasuk.test.js`.
+- **INV-MASUK-02 — besar kecil huruf email tidak menentukan, dan email yang kembar tidak ditebak.** Satu arti "email yang sama" untuk membuat
+  akun dan masuk: `user_admin_service.email_sama`. Dua akun aktif yang hanya beda huruf besar ditolak dengan jalan keluarnya, hanya kepada
+  orang yang sandinya cocok; salah sandi lima kali mengunci apa pun hurufnya. Uji: `tests_mem/test_masuk_huruf_email.py`.
 - **INV-UI-19 — jendela yang dibuka terakhir selalu tampil paling atas, dan Esc menutup yang teratas saja.** Satu pintu lapisan
   `utils/lapisan.useZLapis` dan satu pintu Esc `utils/escapeLayers.useEscapeClose`, juga untuk jendela bawaan pustaka
   (`components/ui/dialog.jsx`). Tidak ada jendela yang menulis angkanya sendiri. Urutan layar: jendela, pemberitahuan, panduan, lalu daftar

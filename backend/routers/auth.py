@@ -118,10 +118,17 @@ async def login(payload: LoginRequest, request: Request, response: Response) -> 
     email = (payload.email or "").strip()
     identifier = f"{_client_ip(request)}:{email.lower()}"
     await _check_lockout(identifier)
-    user = safe_doc(await db.users.find_one({"email": email, "status": "active"}, {"_id": 0}))
-    if not user or not verify_password(payload.password, user.get("password_hash", "")):
+    from services.user_admin_service import akun_untuk_masuk
+    akun = await akun_untuk_masuk(email)   # besar kecil huruf email tidak menentukan (HP menulis huruf pertama besar sendiri)
+    cocok = [u for u in akun if verify_password(payload.password, u.get("password_hash", ""))]
+    if not cocok:
         await _register_failure(identifier)
-        raise HTTPException(status_code=401, detail="Email atau password tidak sesuai")
+        raise HTTPException(status_code=401, detail="Email atau sandi tidak sesuai")
+    if len(akun) > 1:   # hanya beda huruf besar: tidak ditebak. Dijawab hanya bila sandinya cocok, supaya email terdaftar tidak bocor
+        raise HTTPException(status_code=409, detail=(
+            "Ada dua akun aktif dengan email ini yang hanya berbeda huruf besar kecilnya, jadi belum bisa masuk. "
+            "Minta Admin mengganti email atau menonaktifkan salah satunya di Pengaturan, Pengguna & Hak Akses, Akun."))
+    user = safe_doc(cocok[0])
     await db.login_attempts.delete_one({"identifier": identifier})
     # FASE E-1 (E1.6) — badan usaha utama sudah DIARSIPKAN → tidak boleh masuk.
     # Pesannya menyebut nama badan usahanya supaya pengguna tahu harus minta apa ke
