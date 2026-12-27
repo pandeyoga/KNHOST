@@ -10,7 +10,8 @@ Status: **rancangan arah, belum dikerjakan.** Angka diukur di kode `ee5ec103`.
 | 3 | Satu tempat mencari barang | Ya, harus dipermudah |
 | 4 | Barang di luar gudang: jelas pemegangnya | Ya, harus jelas |
 | 5 | Tahap "sudah diambil" dan "sudah dikemas" | Ya, harus diperjelas |
-| 6 | Barang yang sudah dipesan dan sudah diterima pelanggan tetap bisa dikenali (retur), tanpa menjadi beban saat data menumpuk | Diminta; rancangan di bawah menunggu persetujuan |
+| 6 | Batas waktu tampil barang terkirim | "Perpanjang, jangan 30 hari, tetap di batas yang aman" → usul angka di bagian Batas waktu |
+| 7 | Barang yang sudah dipesan dan sudah diterima pelanggan tetap bisa dikenali (retur), tanpa menjadi beban saat data menumpuk | Diminta; rancangan di bawah menunggu persetujuan |
 
 ## Butir 1: sebabnya
 Laporan Mutasi sudah punya kolom Pelaku, Dari, Ke. Dari 545 mutasi fisik di data contoh, 8 terisi pelakunya dan 0 terisi asal/tujuannya.
@@ -18,7 +19,7 @@ Penulis lama (`roll_service`: `outbound_ship`, `transfer_out`, `transfer_in`, da
 kolom itu; `movement_service.record_movement` yang lengkap baru dipakai 8 tempat. `status_history` pengiriman berisi "Sistem", padahal surat
 jalannya menyimpan pembuatnya.
 
-## Butir 6: hasil ukur
+## Butir 7: hasil ukur
 Data tiruan: 504 ribu roll terkirim (+46 ribu di gudang), 1,09 juta mutasi, 49 ribu surat jalan, 504 ribu pindaian HP, 1 juta bacaan RFID.
 Semuanya ±0,7 GB di disk.
 
@@ -46,3 +47,28 @@ layar HP sudah).
    Tidak mengubah logika gerbang (`docs/rfid/KEPUTUSAN_GATE_RFID.md` tetap berlaku).
 6. Dua indeks yang kurang, dan `eligible-orders` hanya membaca pesanan yang masih dalam batas retur atau yang dicari.
 7. Pemeriksa otomatis: mutasi tanpa pelaku/asal/tujuan ditolak; penulis langsung di luar pintu ditolak.
+
+## Batas waktu (usul, menunggu persetujuan)
+Pembetulan: batas retur pelanggan yang berlaku **21 hari** (`returns.customer_window_days`, bisa diubah 1–365), bukan 30. Lewat batas masih bisa
+diajukan, tetapi butuh foto, alasan, dan persetujuan khusus. Batas klaim ke pemasok terpisah, juga 21 hari (`returns.supplier_window_days`).
+
+| Umur sejak surat jalan | Tampil di daftar "masih bisa diretur" | Retur |
+|---|---|---|
+| s.d. 90 hari | ya | biasa |
+| 91–180 hari | ya | foto, alasan, persetujuan khusus (mekanisme yang sudah ada) |
+| lebih dari 180 hari | tidak; ketemu lewat pindai atau cari | sama dengan 91–180 hari |
+
+Ukuran daftar di data tiruan (±420 roll terkirim sehari): 30 hari 13 ribu roll/23 ms · 90 hari 38 ribu/43 ms · 180 hari 77 ribu/81 ms · 365 hari
+154 ribu/159 ms · semuanya 504 ribu/473 ms (waktu menjumlah di basis data; membuka satu halaman tetap 5 ms).
+
+## Yang dilihat petugas gudang (dicoba dengan akun contoh)
+* Petugas gudang: semua PT, hanya gudang di lokasinya. Rancamalang melihat 20.414 roll fisik milik tiga PT. Pelanggan tampil, harga "••••".
+* Admin Gudang dan QC: semua lokasi, semua PT. Sopir: tidak bisa membuka stok.
+* **Celah 1:** roll yang sedang MENUJU gudangnya ditolak saat dipindai ("Data di luar lokasi tugas Anda"), karena roll masih tercatat di gudang
+  asal. Terbukti: RL-15837 (retur SRET-00027 menuju Rancamalang) dan RL-10125 (KANDA/TRF-00001 dari Soreang). Dokumen returnya sendiri terbuka.
+* **Celah 2:** roll yang sudah pindah ke gudang lain tidak bisa lagi dibuka riwayatnya oleh gudang lamanya (pagar `roll_info` dan `cari_roll`).
+* **Celah 3:** roll terkirim tercampur di daftar roll komputer (Jakarta: 311 roll).
+
+Usul: **pindai dan daftar memakai aturan berbeda.** Daftar tetap per lokasi. Pindai/ketik nomor lengkap oleh orang gudang membuka kartu dan
+riwayat roll mana pun (tanpa harga), menyebut posisi dan tujuannya, dan menawarkan tombol terima bila memang menuju gudangnya. Mengubah data
+tetap hanya di gudangnya sendiri.
