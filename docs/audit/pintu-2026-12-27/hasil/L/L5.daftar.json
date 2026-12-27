@@ -1,0 +1,377 @@
+{
+ "lensa": "L5 aturan, daftar pilihan, dan label yang ditulis di lebih dari satu tempat",
+ "penyebut": {
+  "K": {
+   "arti": "Semua kunci Pusat Pengaturan (config_registry.all_entries), termasuk yang ditandai tidak dipakai",
+   "jumlah": 651
+  },
+  "M": {
+   "arti": "Data induk dan kosakata yang punya salinan di kode",
+   "jumlah": 37
+  },
+  "A": {
+   "arti": "Angka batas di kode server dan layar: semua tetapan bernama, panjang alasan, hari, persen, rupiah, dan cadangan pengaturan",
+   "jumlah": 1383
+  },
+  "T": {
+   "arti": "Kalimat di layar yang menyebut angka bersatuan (hari, jam, %, huruf, Rp)",
+   "jumlah": 280
+  },
+  "D": {
+   "arti": "Daftar pilihan yang isinya sama persis di dua berkas atau lebih",
+   "jumlah": 1000
+  },
+  "S": {
+   "arti": "Nama status di kueri yang tidak ada di kamus status dokumennya",
+   "jumlah": 45
+  }
+ },
+ "di_luar_baris": {
+  "daftar_hanya_di_satu_berkas": 5134,
+  "ket": "Daftar yang hanya ada di satu berkas dihitung, tidak ditulis per baris. Daftar yang mirip tetapi tidak sama persis dicari lewat kosakata, nama tetapan yang sama, dan perbandingan label; bukan satu per satu"
+ },
+ "cara_membuat": [
+  "Kunci: memuat config_registry tanpa basis data, lalu mencari kunci utuh dan pasangan induk+daun per fungsi (ast)",
+  "Angka dan daftar server: ast atas 1.024 berkas Python (tanpa uji, benih, skrip)",
+  "Angka, daftar, label layar: @babel/parser atas 1.729 berkas",
+  "Kueri status: ast atas panggilan db.<koleksi> untuk koleksi yang ada di doc_status_registry (432 syarat status; isi $elemMatch dilewati)",
+  "Pilihan enum tiap pengaturan dicocokkan dengan nama yang dikenal pembacanya"
+ ],
+ "cara_kolom": {
+  "dibuka": "kode pemakainya dibuka",
+  "baris": "baris dan isinya dibaca di daftar, pemakainya tidak dibuka",
+  "skrip": "dinilai aturan skrip"
+ },
+ "status_asing": [
+  [
+   "credit_notes",
+   "$nin",
+   "cancelled",
+   "services/sales_force_service.py",
+   594
+  ],
+  [
+   "credit_notes",
+   "$nin",
+   "voided",
+   "services/sales_force_service.py",
+   594
+  ],
+  [
+   "makloon_orders",
+   "$nin",
+   "closed",
+   "services/special_order_tutup_sisa.py",
+   70
+  ],
+  [
+   "makloon_orders",
+   "$nin",
+   "done",
+   "services/special_order_tutup_sisa.py",
+   70
+  ],
+  [
+   "makloon_orders",
+   "$nin",
+   "received",
+   "services/special_order_tutup_sisa.py",
+   70
+  ],
+  [
+   "purchase_orders",
+   "$in",
+   "approved",
+   "services/ai_forecast.py",
+   19
+  ],
+  [
+   "purchase_orders",
+   "$in",
+   "approved",
+   "services/ai_insights.py",
+   100
+  ],
+  [
+   "purchase_orders",
+   "$in",
+   "approved",
+   "services/roll_service.py",
+   440
+  ],
+  [
+   "purchase_orders",
+   "$in",
+   "created",
+   "services/roll_service.py",
+   440
+  ],
+  [
+   "purchase_orders",
+   "$in",
+   "partially_received",
+   "services/ai_forecast.py",
+   19
+  ],
+  [
+   "purchase_orders",
+   "$in",
+   "partially_received",
+   "services/ai_insights.py",
+   100
+  ],
+  [
+   "purchase_orders",
+   "$in",
+   "sent",
+   "services/ai_forecast.py",
+   19
+  ],
+  [
+   "purchase_orders",
+   "$in",
+   "sent",
+   "services/ai_insights.py",
+   100
+  ],
+  [
+   "purchase_orders",
+   "$in",
+   "sent",
+   "services/roll_service.py",
+   440
+  ],
+  [
+   "sales_orders",
+   "$in",
+   "dispatched",
+   "services/work_desk_service.py",
+   716
+  ],
+  [
+   "sales_orders",
+   "$in",
+   "packed",
+   "services/qc_pesanan.py",
+   525
+  ],
+  [
+   "sales_orders",
+   "$in",
+   "packed",
+   "services/work_desk_service.py",
+   759
+  ],
+  [
+   "sales_orders",
+   "$in",
+   "packing",
+   "services/qc_pesanan.py",
+   525
+  ],
+  [
+   "sales_orders",
+   "$in",
+   "packing",
+   "services/work_desk_service.py",
+   759
+  ],
+  [
+   "sales_returns",
+   "$in",
+   "pending_process",
+   "services/work_desk_service.py",
+   473
+  ],
+  [
+   "sales_returns",
+   "$in",
+   "quarantine",
+   "services/work_desk_service.py",
+   473
+  ],
+  [
+   "shipments",
+   "$nin",
+   "batal",
+   "services/interco_elimination_engine.py",
+   177
+  ],
+  [
+   "shipments",
+   "$nin",
+   "draft",
+   "services/ongkir_retur_niat.py",
+   188
+  ],
+  [
+   "shipments",
+   "$nin",
+   "draft",
+   "services/return_policy_service.py",
+   313
+  ],
+  [
+   "shipments",
+   "$nin",
+   "rejected",
+   "services/interco_elimination_engine.py",
+   177
+  ],
+  [
+   "shipments",
+   "$nin",
+   "voided",
+   "services/ar_allocation_service.py",
+   134
+  ],
+  [
+   "shipments",
+   "$nin",
+   "voided",
+   "services/ar_receipt_service.py",
+   623
+  ],
+  [
+   "shipments",
+   "$nin",
+   "voided",
+   "services/so_delivery_service.py",
+   24
+  ],
+  [
+   "shipments",
+   "$nin",
+   "voided",
+   "services/so_delivery_service.py",
+   65
+  ],
+  [
+   "special_orders",
+   "$in",
+   "approved",
+   "services/special_order_phase2.py",
+   1002
+  ],
+  [
+   "special_orders",
+   "$nin",
+   "closed",
+   "services/pasokan_bebas.py",
+   101
+  ],
+  [
+   "special_orders",
+   "$nin",
+   "completed",
+   "services/pasokan_bebas.py",
+   101
+  ],
+  [
+   "special_orders",
+   "$nin",
+   "completed",
+   "services/work_desk_service.py",
+   1397
+  ],
+  [
+   "wms_tasks",
+   "$in",
+   "pending",
+   "services/alert_service.py",
+   371
+  ],
+  [
+   "wms_tasks",
+   "$in",
+   "pending",
+   "services/work_desk_service.py",
+   1648
+  ],
+  [
+   "wms_tasks",
+   "$nin",
+   "delivered",
+   "services/cutting_service.py",
+   215
+  ],
+  [
+   "wms_tasks",
+   "$nin",
+   "delivered",
+   "services/cutting_service.py",
+   234
+  ],
+  [
+   "wms_tasks",
+   "$nin",
+   "done",
+   "routers/rfid.py",
+   183
+  ],
+  [
+   "wms_tasks",
+   "$nin",
+   "done",
+   "services/cutting_service.py",
+   215
+  ],
+  [
+   "wms_tasks",
+   "$nin",
+   "done",
+   "services/cutting_service.py",
+   234
+  ],
+  [
+   "wms_tasks",
+   "$nin",
+   "done",
+   "services/lingkup_gudang.py",
+   384
+  ],
+  [
+   "wms_tasks",
+   "$nin",
+   "done",
+   "services/location_service.py",
+   162
+  ],
+  [
+   "wms_tasks",
+   "$nin",
+   "shipped",
+   "routers/rfid.py",
+   183
+  ],
+  [
+   "wms_tasks",
+   "$nin",
+   "shipped",
+   "services/cutting_service.py",
+   215
+  ],
+  [
+   "wms_tasks",
+   "$nin",
+   "shipped",
+   "services/cutting_service.py",
+   234
+  ]
+ ],
+ "ringkas": {
+  "A:beda": 43,
+  "A:sama": 637,
+  "A:tidak_relevan": 703,
+  "D:beda": 132,
+  "D:sama": 868,
+  "K:beda": 55,
+  "K:sama": 555,
+  "K:tidak_relevan": 41,
+  "M:beda": 11,
+  "M:sama": 26,
+  "S:beda": 45,
+  "T:beda": 2,
+  "T:sama": 278
+ }
+}
