@@ -1,7 +1,11 @@
 {
 "_catatan": "Jenis kas dan pekerjaan uang/stok yang belum bisa dibatalkan. Hanya boleh menyusut.",
-"jumlah": 54,
+"jumlah": 57,
 "butir": {
+"kas|?backend/services/ap_payment_service.py:_insert_cash": "jenis kasnya dirakit saat berjalan dan layanannya tidak punya pembatal; pastikan dengan tangan",
+"kas|?backend/services/finance_case_actions.py:_cash_txn": "jenis kasnya dirakit saat berjalan dan layanannya tidak punya pembatal; pastikan dengan tangan",
+"kas|?backend/services/hr_payroll_pay.py:_kas_bayar": "jenis kasnya dirakit saat berjalan dan layanannya tidak punya pembatal; pastikan dengan tangan",
+"kas|?backend/services/interco_money_service.py:twin_cash": "jenis kasnya dirakit saat berjalan dan layanannya tidak punya pembatal; pastikan dengan tangan",
 "kas|cash_advance": "kas jenis 'cash_advance' lahir di backend/services/cash_advance_service.py:472, tidak ada pembatalnya",
 "kas|cash_advance_return": "kas jenis 'cash_advance_return' lahir di backend/services/cash_advance_service.py:1655, tidak ada pembatalnya",
 "kas|cash_deposit": "kas jenis 'cash_deposit' lahir di backend/services/cash_holding_service.py:422, tidak ada pembatalnya",
@@ -10,7 +14,6 @@
 "kas|fixed_asset_disposal_receipt": "kas jenis 'fixed_asset_disposal_receipt' lahir di backend/services/fixed_asset_service.py:1919, tidak ada pembatalnya",
 "kas|landed_cost": "kas jenis 'landed_cost' lahir di backend/routers/landed_cost.py:421, tidak ada pembatalnya",
 "kas|penalty": "kas jenis 'penalty' lahir di backend/services/penalty_service.py:773, tidak ada pembatalnya",
-"kas|petty_expense": "kas jenis 'petty_expense' lahir di backend/services/petty_expense_service.py:580, tidak ada pembatalnya",
 "kas|reimburse_payable": "kas jenis 'reimburse_payable' lahir di backend/services/cash_advance_service.py:1555, tidak ada pembatalnya",
 "kas|reimbursement_claim": "kas jenis 'reimbursement_claim' lahir di backend/services/reimbursement_service.py:975, tidak ada pembatalnya",
 "kas|supplier_prepayment": "kas jenis 'supplier_prepayment' lahir di backend/services/supplier_prepayment_service.py:535, tidak ada pembatalnya",

@@ -53,6 +53,11 @@
 18e. Pemasok yang punya **uang muka**: di Kontrabon, centang uang mukanya sendiri; tidak ada peringatan bila lupa.
 18f. Tagihan bulanan (listrik, sewa): cek apakah draf otomatisnya sudah ada sebelum mencatat fakturnya.
 18g. Antar-PT: jangan melunasi sebelum barang dikirim, periksa jumlahnya sebelum membayar (tidak bisa dibatalkan), dan batalkan faktur dari transaksinya, bukan dari layar Faktur Pajak.
+18h. Di Rekonsiliasi, bila baris mutasi sudah **mengusulkan** kwitansi atau transaksi yang ada, pakai usulan itu. Jangan menekan "Catat sebagai kwitansi" atau "Titipkan"; uangnya tercatat dua kali.
+18i. **Pindah Dana** dicatat satu orang, dari satu sisi saja. Jangan mencatat sisi masuknya lagi dari mutasi bank.
+18j. Tunai yang diterima sales di HP: kirim saat ada sinyal, dan Finance tidak mencatatnya sendiri. **Setoran lewat ATM** dicatat sebagai setoran saja, bukan kwitansi baru.
+18k. Jangan **menghapus sisa tagihan** sebelum barangnya dikirim.
+18l. Baca lagi **tahun** di kotak tanggal; tanggal tahun depan masih diterima.
 19. Target sales: isi target **bulanan** saja, baca capaian dari layar Capaian. (kode)
 20. Setujui lembur sebelum gaji bulan itu dibukukan. (kode)
 

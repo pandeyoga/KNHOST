@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""(e) INV-PINTU-05 — kunci Pusat Pengaturan yang tampil harus dibaca mesin, dan oleh semua pintu pekerjaannya.
+
+KENAPA. Kotaknya tersedia dan nilainya tersimpan, jadi orang mengira aturannya berjalan (17 temuan). Pemeriksa lama (`audit_config_wiring.py --strict`)
+hanya memastikan nama kuncinya TERTULIS di fungsi yang didaftarkan. Fungsi itu sendiri bisa tidak pernah dipanggil, dan berkas yang didaftarkan tanpa
+nama fungsi cukup menyebut kata yang sama di mana saja.
+
+MERAH:
+  E1  kunci aktif yang tidak dibaca fungsi mana pun di server maupun layar;
+  E2  semua fungsi yang membacanya mati: tidak terjangkau dari alamat, tugas terjadwal, atau awal server menyala.
+KUNING (tidak menggagalkan, `--sebagian`):
+  E3  pengaturan dibaca langsung di satu pintu, tetapi pintu lain pekerjaan yang sama tidak bisa mencapainya sama sekali. Ini calon, bukan tuduhan:
+      sebagian memang langkah yang berbeda.
+
+TIDAK MENANGKAP: nilai yang dibaca lalu disimpan ke dokumen dan tidak dipakai lagi (PG-382), angka yang ditulis tetap di layar padahal ada
+pengaturannya (PG-151, 308, 356), dan isian data induk yang tidak dibaca (PG-048, 456). Untuk itu perlu uji "ubah nilainya, hasilnya harus berubah".
+
+Pakai: python periksa_pengaturan.py [--daftar] [--sebagian] [--awal] [--rapikan] [--json] [--self-test]
+"""
+from __future__ import annotations
+
+import ast
+import re
+import sys
+from collections import defaultdict
+from typing import Dict, List, Set, Tuple
+
+import _dasar as D
+from _dasar import Guard, X, Y
+
+KATALOG = re.compile(r"^(config_catalog\w*|config_registry)$")
+BUKAN = re.compile(r"^(config_|services\.config_(health|resolver|impact|store|values|write|admin)|routers\.(settings|config)|bootstrap$|permissions|input_rules)")
+DAFTAR = {"DEFAULT_GLOBAL_SETTINGS"}
+
+
+def kunci_terdaftar(srv: D.Server) -> Dict[str, dict]:
+    h = {}
+    for m, (rel, t) in srv.pohon.items():
+        if not KATALOG.match(m):
+            continue
+        for n in ast.walk(t):
+            if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "E" and n.args and isinstance(n.args[0], ast.Constant):
+                kw = {k.arg: k.value for k in n.keywords}
+                teks = lambda x: [y.value for y in ast.walk(kw[x]) if isinstance(y, ast.Constant) and isinstance(y.value, str)] if x in kw else []  # noqa: E731
+                h[n.args[0].value] = {"label": "".join(teks("label")), "aktif": (teks("status") or ["active"])[0] == "active", "konsumen": teks("consumers"), "di": f"{rel}:{n.lineno}"}
+    return h
+
+
+def pembaca(srv: D.Server, kunci: Dict[str, dict]) -> Dict[str, Set[Tuple[str, str]]]:
+    """kunci → fungsi yang menyebutnya: utuh, lewat konstanta modul, f-string `"kontrol.{aksi}.x"`, atau induk+daun dari kamus setelan lama."""
+    baca, tetap = defaultdict(set), defaultdict(lambda: defaultdict(set))
+    kepala = {k.split(".")[0] for k in kunci}
+    per_daun = defaultdict(list)
+    for k in kunci:
+        per_daun[k.split(".")[-1]].append(k)
+    for m, (_, t) in srv.pohon.items():
+        if KATALOG.match(m):
+            continue
+        for n in t.body:
+            if isinstance(n, (ast.Assign, ast.AnnAssign)) and n.value is not None:
+                sasaran = n.targets if isinstance(n, ast.Assign) else [n.target]
+                pasangan = [(a, b) for g in sasaran for a, b in (zip(g.elts, n.value.elts) if isinstance(g, ast.Tuple) and isinstance(n.value, ast.Tuple) else [(g, n.value)])]
+                for g, v in pasangan:
+                    ks = {x.value for x in ast.walk(v) if isinstance(x, ast.Constant) and isinstance(x.value, str) and x.value in kunci}
+                    if ks and isinstance(g, ast.Name) and g.id not in DAFTAR:
+                        tetap[m][g.id] |= ks
+    for (m, f), node in srv.fn.items():
+        if BUKAN.search(m) or KATALOG.match(m):
+            continue
+        kata, k0 = set(), (m, f)
+        for x in ast.walk(node):
+            if isinstance(x, ast.Constant) and isinstance(x.value, str):
+                kata.add(x.value)
+                if x.value in kunci:
+                    baca[x.value].add(k0)
+            elif isinstance(x, ast.JoinedStr) and x.values and isinstance(x.values[0], ast.Constant) and str(x.values[0].value).split(".")[0] in kepala:
+                pola = "".join(re.escape(str(v.value)) if isinstance(v, ast.Constant) else r"[^.]+" for v in x.values)
+                for k in kunci:
+                    if re.fullmatch(pola, k):
+                        baca[k].add(k0)
+            elif isinstance(x, (ast.Name, ast.Attribute)):
+                if isinstance(x, ast.Name):
+                    i = srv.imp[m].get(x.id); mm, nn = (i[1], i[2]) if i and i[0] == "nama" else (m, x.id)
+                else:
+                    i = srv.imp[m].get(getattr(x.value, "id", "")); mm, nn = (i[1], x.attr) if i and i[0] == "mod" else ("", "")
+                for k in tetap.get(mm, {}).get(nn, ()):
+                    baca[k].add(k0)
+        for w in kata & set(per_daun):   # kamus setelan lama: s["allocation"]["lot_mode"], cfg.get("alias_mode")
+            for k in per_daun[w]:
+                p = k.split("."); milik = {c.split(":")[0].removesuffix(".py").replace("/", ".") for c in kunci[k]["konsumen"]}
+                if len(p) > 1 and (p[-2] in kata or m in milik):
+                    baca[k].add(k0)
+    return baca
+
+
+def fungsi_hidup(srv: D.Server) -> Set[Tuple[str, str]]:
+    """Terjangkau dari alamat mana pun, dari `server.py`, penjadwal, atau dirujuk di tingkat modul (kamus kerja, daftar tugas)."""
+    kelas = defaultdict(set)
+    for m, f in srv.fn:
+        if "." in f:
+            kelas[(m, f.split(".")[0])].add((m, f))
+    tumpuk = [(r.modul, r.fungsi) for r in srv.rute()] + [k for k in srv.fn if k[0] == "server" or "scheduler" in k[0]]
+    hidup: Set[Tuple[str, str]] = set()
+
+    def rujukan(node, m):
+        for x in ast.walk(node):
+            k = None
+            if isinstance(x, ast.Name):
+                i = srv.imp[m].get(x.id); k = (i[1], i[2]) if i and i[0] == "nama" else (m, x.id)
+            elif isinstance(x, ast.Attribute) and isinstance(x.value, ast.Name):
+                i = srv.imp[m].get(x.value.id) or srv._impor(node, m).get(x.value.id) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) else srv.imp[m].get(x.value.id)
+                k = (i[1], x.attr) if i and i[0] == "mod" else None
+            if k in srv.fn:
+                yield k
+            if k in kelas:
+                yield from kelas[k]
+    for m, (_, t) in srv.pohon.items():
+        for n in t.body:
+            if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Import, ast.ImportFrom)):
+                tumpuk += rujukan(n, m)
+    while tumpuk:
+        k = tumpuk.pop()
+        if k in hidup or k not in srv.fn:
+            continue
+        hidup.add(k); tumpuk += [q for q in srv.panggil(k) if q not in hidup]
+        for x in ast.walk(srv.fn[k]):   # kelas yang dipakai → semua metodenya
+            if isinstance(x, ast.Name):
+                i = srv.imp[k[0]].get(x.id); tumpuk += kelas.get((i[1], i[2]) if i and i[0] == "nama" else (k[0], x.id), ())
+            elif isinstance(x, ast.Attribute) and isinstance(x.value, ast.Name):
+                i = srv.imp[k[0]].get(x.value.id)
+                if i and i[0] == "mod":
+                    tumpuk += kelas.get((i[1], x.attr), ())
+    return hidup
+
+
+def dibaca_layar(layar: D.Layar, k: str) -> bool:
+    p = k.split("."); pola = re.compile(r"\b" + r"\s*\??\.\s*".join(map(re.escape, p[-2:])) + r"\b")
+    return any(k in t or pola.search(t) for t in layar.teks.values())
+
+
+def nilai(srv: D.Server, layar: D.Layar) -> Tuple[Dict[str, str], Dict[str, dict], dict, set]:
+    K = kunci_terdaftar(srv); B = pembaca(srv, K); hidup = fungsi_hidup(srv); h = {}
+    for k, v in K.items():
+        if not v["aktif"]:
+            continue
+        b = B.get(k, set())
+        if b & hidup or dibaca_layar(layar, k):
+            continue
+        h[k] = f"'{v['label']}' ({v['di']}): " + ("tidak dibaca kode mana pun" if not b else f"hanya dibaca {', '.join('.'.join(x) for x in sorted(b))} yang tidak pernah dipanggil")
+    return h, K, B, hidup
+
+
+def sebagian_pintu(srv: D.Server, K, B, kerja: dict, rute: dict) -> List[Tuple[str, str, List[str], List[str]]]:
+    lama, srv.PRASARANA = srv.PRASARANA, re.compile(r"^(auth|db|request_context|core_utils|pagination|services\.(doc_events|audit))$"); srv._tutup = {}
+    R = {r.kunci: (r.modul, r.fungsi) for r in srv.rute()}; pintu = defaultdict(set); h = []
+    for k, r in rute.items():
+        if r["kelas"] == "pintu" and k in R:
+            for i in r["pekerjaan"]:
+                pintu[i].add(k)
+    for i, ks in sorted(pintu.items()):
+        if len(ks) < 2:
+            continue
+        for k, b in B.items():
+            if not K[k]["aktif"]:
+                continue
+            ya = {q for q in ks if ({R[q]} | srv.panggil(R[q])) & b}
+            tidak = {q for q in ks if ya and not srv.jangkau(R[q]) & b}
+            if tidak:
+                h.append((i, k, sorted(ya), sorted(tidak)))
+    srv.PRASARANA, srv._tutup = lama, {}
+    return h
+
+
+def jalan(arg: List[str]) -> int:
+    srv = D.server(); kini, K, B, hidup = nilai(srv, D.layar())
+    g = Guard("INV-PINTU-05", "kunci Pusat Pengaturan yang tampil harus dibaca mesin")
+    if "--json" not in arg:
+        print(f"  {len(K)} kunci, aktif {sum(v['aktif'] for v in K.values())} · fungsi hidup {len(hidup)}/{len(srv.fn)} · tidak dibaca {len(kini)}")
+    if "--sebagian" in arg:
+        s = sebagian_pintu(srv, K, B, D.muat_registri("pekerjaan.json")["isi"], D.muat_registri("rute.json")["isi"])
+        print(f"  {Y}calon 'pengaturan hanya berlaku di sebagian pintu': {len(s)} pasangan di {len({x[0] for x in s})} pekerjaan{X}")
+        for i, k, ya, tidak in s:
+            print(f"   {i} · {k} ({K[k]['label']})\n      dibaca: {', '.join(ya[:2])}\n      TIDAK terjangkau: {', '.join(tidak[:3])}{' …' if len(tidak) > 3 else ''}")
+    return D.jalankan(g, "pengaturan_tak_dibaca", kini, "Kunci aktif yang tidak dibaca mesin. Hanya boleh menyusut.", arg,
+                      "Sambungkan ke aturannya, atau beri status not_used beserta alasan supaya tidak tampil sebagai sakelar yang bekerja.", len(K))
+
+
+def uji_diri() -> int:
+    g = Guard("INV-PINTU-05 SELF-TEST", "pengaturan yang tidak dibaca (dua arah)")
+    srv = D.Server({
+        "config_catalog_x.py": 'A = "p.nama"\nE("a.dibaca", label="A", consumers=("services/s.py:f",))\nE("a.mati", label="B")\nE("a.yatim", label="C")\nE("a.tak_dipakai", label="D", status="not_used")\n'
+                               'E("kontrol.kas.min", label="E")\nE("ui.lipat", label="F")\nE("alokasi.mode", label="G")\nE("meja.kuning", label="H")\nE("p.nama", label="I")\n',
+        "services/s.py": 'K1, K2 = "meja.kuning", "lain"\nclass Hitung:\n    async def jalan(self):\n        return await value_of("p.nama")\nasync def f():\n    await value_of("a.dibaca"); await value_of(f"kontrol.{aksi}.min"); s["alokasi"]["mode"]; await value_of(K1); return Hitung()\n'
+                         'async def tidak_pernah_dipanggil():\n    return await value_of("a.mati")\n',
+        "routers/r.py": 'from fastapi import APIRouter\nfrom services import s\nrouter = APIRouter(prefix="/api")\n@router.post("/x")\nasync def x():\n    await s.f()\n@router.post("/y")\nasync def y(): ...\n'})
+    lay = D.Layar({"App.js": "const a = settings?.ui?.lipat !== false;"})
+    kini, K, B, _ = nilai(srv, lay)
+    s = sebagian_pintu(srv, K, B, {}, {"POST /api/x": {"kelas": "pintu", "pekerjaan": ["q.buat"]}, "POST /api/y": {"kelas": "pintu", "pekerjaan": ["q.buat"]}})
+    for n, dapat, harap in [("yang tidak dibaca dan yang pembacanya mati", sorted(kini), ["a.mati", "a.yatim"]),
+                            ("bunyi pesannya membedakan keduanya", "tidak pernah dipanggil" in kini.get("a.mati", "") and "mana pun" in kini.get("a.yatim", ""), True),
+                            ("pengaturan yang hanya dibaca satu pintu jadi calon", any(x[1] == "a.dibaca" and x[3] == ["POST /api/y"] for x in s), True)]:
+        g.bump()
+        if dapat != harap:
+            g.add(f"kasus '{n}': diharapkan {harap}, dapat {dapat}")
+    return g.finish()
+
+
+if __name__ == "__main__":
+    sys.exit(uji_diri() if "--self-test" in sys.argv else jalan(sys.argv[1:]))

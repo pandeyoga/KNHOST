@@ -29,15 +29,15 @@
 
 ## Gelombang B dan C: menjalankan lewat tiap pintu
 
-746 catatan. terbukti: 569, sama: 93, beda: 76, tidak_bisa: 4, terbantah: 4
+763 catatan. terbukti: 580, sama: 97, beda: 78, tidak_bisa: 4, terbantah: 4
 
 ## Gelombang D: jalur tidak lancar
 
-1465 catatan. aman: 797, temuan: 483, belum: 95, tidak_berlaku: 90
+1741 catatan. aman: 925, temuan: 551, belum: 155, tidak_berlaku: 110
 
 ## Gelombang E: lintas modul
 
-51 catatan. lancar: 33, temuan: 5, -: 5, cocok: 3, buntu: 3, selisih: 2
+80 catatan. lancar: 45, temuan: 12, -: 9, cocok: 7, selisih: 4, buntu: 3
 
 ## Gelombang F: dibantah pemeriksa lain
 

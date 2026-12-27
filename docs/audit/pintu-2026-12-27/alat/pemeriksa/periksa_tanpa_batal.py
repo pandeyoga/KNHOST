@@ -50,8 +50,8 @@ def jenis_kas(srv: D.Server) -> Tuple[Dict[str, List[str]], Dict[str, Set[str]],
                 if v:
                     lahir[v].append(tempat)
                 elif not k[0].endswith("cash_ledger"):
-                    buta.append(tempat)
-            elif f in VOID and isinstance(c.func, ast.Attribute) and isinstance(c.func.value, ast.Name) and _impor(srv, k, c.func.value.id).endswith("kas_void_klaim"):
+                    buta.append(f"{srv.pohon[k[0]][0]}:{k[1]}")
+            elif f in VOID and "kas_void_klaim" in _impor(srv, k, c.func.value.id if isinstance(c.func, ast.Attribute) and isinstance(c.func.value, ast.Name) else f):
                 pembatal[k[0]] |= {n.value for n in ast.walk(node) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
     return lahir, pembatal, buta
 
@@ -63,6 +63,9 @@ def kas_tanpa_batal(srv: D.Server) -> Tuple[Dict[str, str], List[str]]:
         if x == "manual" or asal & set(pembatal) or any(x in teks for teks in pembatal.values()):
             continue
         h[f"kas|{x}"] = f"kas jenis '{x}' lahir di {', '.join(tempat)}, tidak ada pembatalnya"
+    for t in buta:
+        if t.split(":")[0].removeprefix("backend/").removesuffix(".py").replace("/", ".") not in pembatal:
+            h[f"kas|?{t}"] = "jenis kasnya dirakit saat berjalan dan layanannya tidak punya pembatal; pastikan dengan tangan"
     return h, buta
 
 
@@ -136,7 +139,7 @@ def uji_diri() -> int:
         "services/b.py": 'from services.cash_ledger import create_cash\nasync def bayar():\n    await create_cash(ref_type="denda")\n',
         "services/c.py": 'from services import cash_ledger\nasync def bayar():\n    await cash_ledger.create_cash(ref_type="pajak")\nasync def lain(r):\n    await cash_ledger.create_cash(ref_type=r)\n',
         "services/d.py": 'from services import kas_void_klaim as kv\nasync def void():\n    q = {"ref_type": "pajak"}\n    await kv.void_dokumen(q)\n',
-        "services/cash_ledger.py": "async def create_cash(**k): ...\n", "services/kas_void_klaim.py": "async def batal_kas(x): ...\nasync def void_dokumen(x): ...\n",
+        "services/cash_ledger.py": "async def create_cash(**k): ...\n", "services/f.py": 'from services import cash_ledger\nfrom services.kas_void_klaim import batal_kas\nasync def bayar():\n    await cash_ledger.create_cash(ref_type="kecil")\nasync def batal():\n    await batal_kas("x")\n', "services/kas_void_klaim.py": "async def batal_kas(x): ...\nasync def void_dokumen(x): ...\n",
         "routers/r.py": 'from fastapi import APIRouter\nfrom services import e\nrouter = APIRouter(prefix="/api")\n@router.post("/jual")\nasync def j():\n    await e.jual()\n@router.post("/catatan")\nasync def c():\n    await db.catatan.insert_one({})\n',
         "services/e.py": "async def jual():\n    await db.cash_transactions.insert_one({})\n"})
     kas, buta = kas_tanpa_batal(srv)
@@ -144,7 +147,7 @@ def uji_diri() -> int:
          "z.potong": {"nama": "Z", "uang_stok": True, "batal": {"tidak_perlu": "sudah dipotong"}}, "w.lihat": {"nama": "W"}}
     R = {"POST /x/batal": {"kelas": "pintu", "pekerjaan": ["x.batal"]}, "POST /api/jual": {"kelas": "pintu", "pekerjaan": ["w.lihat"]}}
     for n, dapat, harap in [
-        ("kas tanpa pembatal", sorted(kas), ["kas|denda"]), ("jenis yang tidak terbaca dilaporkan", len(buta), 1),
+        ("kas tanpa pembatal", sorted(kas), ["kas|?backend/services/c.py:lain", "kas|denda"]), ("jenis yang tidak terbaca dilaporkan", len(buta), 1),
         ("pekerjaan tanpa batal", sorted(kerja_tanpa_batal(K, R, {"POST /x/batal"})), ["kerja|y.bayar"]),
         ("batalnya tidak punya alamat hidup", sorted(kerja_tanpa_batal(K, R, set())), ["kerja|x.bayar", "kerja|y.bayar"]),
         ("alamat uang tanpa tanda", sorted(tanpa_tanda(srv, K, R)), ["POST /api/jual"]),

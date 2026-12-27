@@ -1,0 +1,285 @@
+{
+ "_catatan": "Kolom yang salah tulisnya berarti uang, stok, atau pekerjaan salah. pintu = modul atau modul.fungsi yang boleh menulis. keadaan: ada (sudah berlaku hari ini) · usulan (usulan audit, belum disetujui pemilik/belum dibuat) · belum ada.",
+ "isi": {
+  "roll.status": {
+   "koleksi": "inventory_rolls",
+   "kolom": [
+    "status"
+   ],
+   "pintu": [
+    "services.roll_state"
+   ],
+   "keadaan": "ada",
+   "keterangan": "juga dijaga verify_roll_status_writer"
+  },
+  "roll.panjang": {
+   "koleksi": "inventory_rolls",
+   "kolom": [
+    "length_remaining",
+    "length_initial"
+   ],
+   "pintu": [
+    "services.roll_service"
+   ],
+   "keadaan": "usulan",
+   "keterangan": "potong, koreksi, opname, retur, dan proses masing-masing mengurangi panjang sendiri"
+  },
+  "roll.grade": {
+   "koleksi": "inventory_rolls",
+   "kolom": [
+    "grade"
+   ],
+   "pintu": [
+    "services.grade_service"
+   ],
+   "keadaan": "usulan",
+   "keterangan": "usulan audit untuk roll.tetapkan: grade_service.set_roll_grade"
+  },
+  "roll.gudang_rak": {
+   "koleksi": "inventory_rolls",
+   "kolom": [
+    "warehouse_id",
+    "bin_id"
+   ],
+   "pintu": [
+    "services.location_service"
+   ],
+   "keadaan": "usulan"
+  },
+  "roll.pemilik": {
+   "koleksi": "inventory_rolls",
+   "kolom": [
+    "owner_entity_id"
+   ],
+   "pintu": [
+    "services.interco_service"
+   ],
+   "keadaan": "usulan"
+  },
+  "roll.harga_pokok": {
+   "koleksi": "inventory_rolls",
+   "kolom": [
+    "unit_cost",
+    "base_unit_cost",
+    "landed_cost_total"
+   ],
+   "pintu": [],
+   "keadaan": "belum ada"
+  },
+  "roll.lahir": {
+   "koleksi": "inventory_rolls",
+   "kolom": [
+    "lahir"
+   ],
+   "pintu": [
+    "services.roll_service"
+   ],
+   "keadaan": "usulan"
+  },
+  "pesanan.status": {
+   "koleksi": "sales_orders",
+   "kolom": [
+    "status",
+    "stage"
+   ],
+   "pintu": [
+    "pintu_status"
+   ],
+   "keadaan": "ada"
+  },
+  "pesanan.nilai": {
+   "koleksi": "sales_orders",
+   "kolom": [
+    "grand_total",
+    "total_amount",
+    "items"
+   ],
+   "pintu": [
+    "services.so_override_service"
+   ],
+   "keadaan": "usulan",
+   "keterangan": "usulan audit untuk pesanan.ubah"
+  },
+  "pesanan.terbayar": {
+   "koleksi": "sales_orders",
+   "kolom": [
+    "paid_total",
+    "payment_status",
+    "payments"
+   ],
+   "pintu": [
+    "services.ar_allocation_service"
+   ],
+   "keadaan": "ada"
+  },
+  "pesanan.lahir": {
+   "koleksi": "sales_orders",
+   "kolom": [
+    "lahir"
+   ],
+   "pintu": [
+    "routers.sales_orders"
+   ],
+   "keadaan": "ada"
+  },
+  "tagihan_pemasok.status": {
+   "koleksi": "vendor_bills",
+   "kolom": [
+    "status",
+    "approval_status"
+   ],
+   "pintu": [
+    "pintu_status"
+   ],
+   "keadaan": "belum ada",
+   "keterangan": "vendor_bills tidak terdaftar di doc_status_registry, jadi verify_pintu_status hijau 0 tanpa pernah melihatnya"
+  },
+  "tagihan_pemasok.terbayar": {
+   "koleksi": "vendor_bills",
+   "kolom": [
+    "amount_paid",
+    "payments",
+    "outstanding"
+   ],
+   "pintu": [
+    "services.ap_payment_service"
+   ],
+   "keadaan": "usulan"
+  },
+  "tagihan_pemasok.lahir": {
+   "koleksi": "vendor_bills",
+   "kolom": [
+    "lahir"
+   ],
+   "pintu": [],
+   "keadaan": "belum ada",
+   "keterangan": "enam layanan membuat tagihan dengan isian masing-masing"
+  },
+  "po.status": {
+   "koleksi": "purchase_orders",
+   "kolom": [
+    "status",
+    "approval_status"
+   ],
+   "pintu": [
+    "pintu_status"
+   ],
+   "keadaan": "ada"
+  },
+  "po.diterima": {
+   "koleksi": "purchase_orders",
+   "kolom": [
+    "items.received_qty"
+   ],
+   "pintu": [
+    "services.inbound_complete_service"
+   ],
+   "keadaan": "usulan"
+  },
+  "po.lahir": {
+   "koleksi": "purchase_orders",
+   "kolom": [
+    "lahir"
+   ],
+   "pintu": [
+    "routers.purchase_orders"
+   ],
+   "keadaan": "usulan",
+   "keterangan": "usulan audit untuk po.buat: _create_po_core"
+  },
+  "barang.harga": {
+   "koleksi": "products",
+   "kolom": [
+    "price",
+    "harga_pokok",
+    "standard_cost"
+   ],
+   "pintu": [],
+   "keadaan": "belum ada"
+  },
+  "barang.tahap": {
+   "koleksi": "products",
+   "kolom": [
+    "lifecycle",
+    "status"
+   ],
+   "pintu": [
+    "services.product_variant_service"
+   ],
+   "keadaan": "usulan"
+  },
+  "pelanggan.pemegang": {
+   "koleksi": "customers",
+   "kolom": [
+    "assigned_sales_id",
+    "entity_id"
+   ],
+   "pintu": [
+    "services.customer_ownership"
+   ],
+   "keadaan": "ada"
+  },
+  "pelanggan.deposit": {
+   "koleksi": "customers",
+   "kolom": [
+    "deposit_balance"
+   ],
+   "pintu": [
+    "services.customer_deposit_service"
+   ],
+   "keadaan": "ada"
+  },
+  "antar_pt.status": {
+   "koleksi": "interco_transactions",
+   "kolom": [
+    "status"
+   ],
+   "pintu": [
+    "services.interco_service"
+   ],
+   "keadaan": "usulan"
+  },
+  "antar_pt.terbayar": {
+   "koleksi": "interco_transactions",
+   "kolom": [
+    "settled_amount"
+   ],
+   "pintu": [
+    "services.interco_service"
+   ],
+   "keadaan": "ada"
+  },
+  "kontrabon.status": {
+   "koleksi": "contra_bons",
+   "kolom": [
+    "status"
+   ],
+   "pintu": [
+    "services.contra_bon_service"
+   ],
+   "keadaan": "usulan"
+  },
+  "denda.terbayar": {
+   "koleksi": "penalties",
+   "kolom": [
+    "paid_amount",
+    "status"
+   ],
+   "pintu": [
+    "services.penalty_service"
+   ],
+   "keadaan": "ada"
+  },
+  "kas.lahir": {
+   "koleksi": "cash_transactions",
+   "kolom": [
+    "lahir"
+   ],
+   "pintu": [
+    "services.cash_ledger"
+   ],
+   "keadaan": "ada",
+   "keterangan": "juga dijaga verify_cash_single_door"
+  }
+ }
+}
