@@ -338,3 +338,6 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
 - **INV-BARIS-01 — barang yang sama di dua baris pesanan dihitung per baris.** Kirim, tagih, jurnal, dan pajak memakai tanda baris (`line_id`), bukan
   hanya `product_id`. Porsi satu kiriman lewat `porsi_kiriman`. Berlaku juga untuk nota kredit retur, pengganti retur, dan harga khusus.
   Pemeriksa: `scripts/guardrails/verify_baris_pesanan.py`. Uji: `test_GB_P1-G_baris_kembar.py`, `test_GB_P2-C_baris_retur.py`.
+- **INV-STOK-PT-01 — "Ada di PT lain" menyala setiap kali stok tersedia di luar PT yang dibuka lebih dari nol.** Juga bila hanya satu PT lain
+  yang punya; stok yang sudah dipesan semua tidak dihitung. Satu pintu `fulfillment_service.status_board`; saringan, kartu angka, dan daftar yang
+  diunduh membacanya lewat `papan_stok.TAB`. Uji di MongoDB asli: `tests/test_bp_T43_ada_di_pt_lain_mongo.py`.

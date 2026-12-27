@@ -428,9 +428,9 @@ async def status_board(
                                     - totals["committed"] - totals["makloon_reserved"], 0.0), 2),
             "entities_with_stock": (entities_with_stock if cross_entity_detail
                                     else group_entities_with_stock),
-            # Isyarat "tersedia di entitas lain" TANPA membocorkan angka per gudang.
-            "has_intercompany_opportunity": group_entities_with_stock > 1 and (
-                group_total["available"] - totals["available"] > EPS),
+            # Isyarat "tersedia di entitas lain" TANPA membocorkan angka per gudang: menyala bila di luar PT yang dibuka ada stok
+            # tersedia, juga bila hanya SATU PT lain yang punya (T-43). Searah dengan `other_entities_available`.
+            "has_intercompany_opportunity": group_total["available"] - totals["available"] > EPS,
             "global_total": {
                 "on_hand": round(group_total["on_hand"], 2),
                 "available": round(group_total["available"], 2),
