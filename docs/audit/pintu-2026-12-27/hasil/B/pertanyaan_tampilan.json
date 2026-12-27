@@ -233,5 +233,54 @@
   "lama": "T-22 sampai T-28",
   "fakta": false,
   "contoh": "https://claude.ai/artifact/LQqFrvB4tbE5cAVj4cdr7B"
+ },
+ {
+  "no": "U20",
+  "tanya": "Artikel baru yang baru lolos handfeel, warnanya belum: artikelnya langsung dibuat?",
+  "pilihan": [
+   "Tunggu warna pertama ACC",
+   "Langsung dibuat"
+  ],
+  "saran": "Tunggu warna pertama ACC. Kalau labdipnya gagal, tidak ada artikel kosong di katalog.",
+  "akibat": "Katalog bisa berisi artikel tanpa satu warna pun.",
+  "lama": "T-32",
+  "fakta": false
+ },
+ {
+  "no": "U21",
+  "tanya": "Warna baru untuk CERUTY milik Gistex ternyata dimenangkan pemasok lain. Bagaimana?",
+  "pilihan": [
+   "Menjadi artikel baru berkode pemasok pemenang",
+   "Tidak boleh, pemenangnya harus Gistex"
+  ],
+  "saran": "Menjadi artikel baru berkode pemasok pemenang, sejalan dengan saran U01.",
+  "akibat": "Warnanya masuk ke artikel berkode Gistex padahal barangnya dari pemasok lain.",
+  "lama": "T-20, T-31",
+  "fakta": false
+ },
+ {
+  "no": "U22",
+  "tanya": "Beberapa warna diuji sekaligus: satu pemenang untuk semua warna, atau boleh beda per warna?",
+  "pilihan": [
+   "Satu pemenang untuk semua",
+   "Boleh beda per warna"
+  ],
+  "saran": "Satu pemenang untuk semua. Warna yang belum lolos lanjut ke ronde berikutnya.",
+  "akibat": "Kalau beda per warna, satu artikel terpecah menjadi beberapa artikel menurut pemasoknya.",
+  "lama": "T-31",
+  "fakta": false
+ },
+ {
+  "no": "U23",
+  "tanya": "Contoh rancangan Buat sample dan Putuskan hasil: dilanjutkan?",
+  "pilihan": [
+   "Lanjutkan seperti contoh",
+   "Perlu diubah dulu, saya tulis di catatan"
+  ],
+  "saran": "Lanjutkan.",
+  "akibat": "Buat sample tetap seperti sekarang, dan warna baru tetap buntu.",
+  "lama": "T-30 sampai T-32",
+  "fakta": false,
+  "contoh": "https://claude.ai/artifact/BeES6bvCDbYSViaG6KpPvv"
  }
 ]
