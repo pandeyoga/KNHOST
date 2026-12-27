@@ -15,6 +15,7 @@ function Tanda({ doc, line, bagian, antrean }) {
   if (line.md_quality_decision?.action === "reject") return <StatusBadge status="rejected">Ditolak</StatusBadge>;
   if (line.hold && line.random_check_result !== "lulus" && doc.kind !== "random_check") return <StatusBadge status="hold" tone="danger" icon="lock">Ditahan</StatusBadge>;
   if (line.decision === "tolak") return <StatusBadge status="failed" tone="danger">Tidak lolos</StatusBadge>;
+  if (doc.kind === "sales_order" && sudahDiperiksa(line, bagian)) return <StatusBadge status="passed" tone="success">Lolos</StatusBadge>;   // GQ-1
   if (sudahDiperiksa(line, bagian)) return <StatusBadge status="done" tone="success">Sudah</StatusBadge>;
   return <StatusBadge tone="neutral">Belum</StatusBadge>;
 }
@@ -24,6 +25,7 @@ export default function BarisRoll({ doc, line, bagian, antrean = [], onBuka }) {
     <>
       <span className="min-w-0 flex-1"><span className="block kn-hp-info font-semibold">{line.roll_no || line.article || "Barang tanpa nomor roll"}</span>
         <span className="block kn-hp-support">{[`${formatQty(line.quantity)} ${line.unit || ""}`.trim(), line.roll_no && line.article].filter(Boolean).join(" · ")}</span>
+        {doc.kind === "sales_order" && line.decision === "tolak" && (line.qc_remark || line.remark) && <span className="block kn-hp-support">{line.qc_remark || line.remark}</span>}
         {hasilRoll(line) && <span className="block kn-hp-support" data-testid={`hp-roll-hasil-${line.roll_no || "barang"}`}>{hasilRoll(line)}</span>}</span>
       <Tanda doc={doc} line={line} bagian={bagian} antrean={antrean} />
       {onBuka && <ChevronRight size={18} className="shrink-0 text-kn-text-2" aria-hidden="true" />}

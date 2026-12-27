@@ -589,7 +589,7 @@ async def status_for_order(order_id: str, warehouse_id: Optional[str] = None, re
             # P1-B — roll yang naik truk sekarang, dan yang belum tercakup hasil atau izin terakhir
             "rolls": [{"id": r["id"], "roll_no": r.get("roll_no", ""), "task_id": r["task_id"]} for r in rolls], "roll_susulan": roll_susulan(last, rolls),
             "ditolak": await _ditolak(rolls),
-            "qc_sebab": await qc_pesanan.penghalang(order_id, rolls, warehouse_id) if rolls else "",   # GQ-1 — kalimat yang sama dengan penolakan server
+            "qc": await qc_pesanan.untuk_muat(order_id, rolls, warehouse_id),   # GQ-1 — kalimat yang sama dengan penolakan server
             # PREP-D2 — gedung bergate: cek muat handheld opsional (cadangan), gate OUT memvalidasi per trip.
             # FIX-3b (RFID-12) — hanya bila reader OUT sehat; selain itu alasan ditampilkan.
             **await _gate_view(warehouse_id)}

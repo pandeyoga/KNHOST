@@ -11,10 +11,12 @@ import DocumentActionsBar from "../documents/DocumentActionsBar";
 import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
 import ResponsiveTable from "../../components/ResponsiveTable";
+import { TandaQcRoll } from "../../components/QcStatusBadge";
 import StatusBadge from "../../components/StatusBadge";
 import { useLive, useLoadTurn } from "../../hooks/useLiveList";   // DS-T9 — data seketika
 import { LIVE_TOPICS_WMS } from "./liveWmsTopics";
 import RollDitolak, { TandaDitolak, dariDaftar } from "./RollDitolak";   // G3-C
+import KabarQc from "./outbound/KabarQc";   // GQ-1
 
 // G3-A — `currentUser` diteruskan ke bar Surat Pengambilan Barang (tombol menurut izin).
 export default function PickListPanel({ task, onPick, currentUser }) {
@@ -57,13 +59,14 @@ export default function PickListPanel({ task, onPick, currentUser }) {
           Potong dulu {cuts.map((c) => `${c.roll_no} (${formatQty(c.qty)} ${data.unit})`).join(", ")} di tab Cutting, lalu cek labelnya.
         </p>
       )}
+      <KabarQc qc={data.qc} testId="outbound-pick-qc" />
       <div className="empty:hidden"><RollDitolak rolls={dariDaftar(rolls)} orderId={task.order_id} onBerubah={() => load({ quiet: true })} testId="outbound-pick-ditolak" /></div>
       <ResponsiveTable testId="outbound-pick" rows={rolls} rowKey="id" rowTestId={(r) => `outbound-pick-roll-${r.roll_no}`} empty="Belum ada roll yang disisihkan di gudang ini."
         actions={(r) => (r.ditolak && !r.ditolak.izin && !r.picked ? null
           : r.picked ? <StatusBadge tone="success" icon="check">Sudah diambil</StatusBadge>
             : <Button kecil testId={`outbound-pick-take-${r.roll_no}`} onClick={() => onPick?.(r.roll_no)}>Ambil</Button>)}
         columns={[
-          { key: "roll_no", header: "Roll", mobile: "title", render: (r) => <span className="inline-flex items-center gap-1.5"><b>{r.roll_no}</b><TandaDitolak ditolak={r.ditolak} testId={`outbound-pick-ditolak-${r.roll_no}`} /></span> },
+          { key: "roll_no", header: "Roll", mobile: "title", render: (r) => <span className="inline-flex items-center gap-1.5"><b>{r.roll_no}</b><TandaDitolak ditolak={r.ditolak} testId={`outbound-pick-ditolak-${r.roll_no}`} />{!r.ditolak && <TandaQcRoll qc={r.qc} testId={`outbound-pick-qc-${r.roll_no}`} />}</span> },
           { key: "lot", header: "Lot", mobile: "subtitle", render: (r) => r.lot || "Belum diisi" },
           { key: "rak", header: "Rak", mobile: "badge", render: (r) => r.bin_code || r.location_code || "Belum diisi" },
           { key: "panjang", header: "Panjang", align: "right", mobile: "amount", render: (r) => `${formatQty(r.length_remaining)} ${r.unit || data.unit || ""}` },

@@ -12,6 +12,7 @@ export function aturanSpk(doc, meta, permissions) {
   const isRandom = doc.kind === "random_check";
   // Trial 22 Okt (E9) — SPK QC 4-point tersendiri; SPK penerimaan baru = MD Quality saja (`md_only`).
   const isQc4 = doc.kind === "qc_4point";
+  const isPesanan = doc.kind === "sales_order";   // GQ-1 — QC yang diminta sales: petugas mengirim hasilnya sendiri, tanpa keputusan kedua
   const mdOnly = Boolean(doc.md_only);
   // F-14 (keputusan owner Q-03a) — SPK penerimaan PO: keputusan ini SEKALIGUS memutus karantina.
   // + SPK hasil makloon BER-TUGAS QC (karantina hasil langkah terakhir Order Makloon) — keputusan yang sama.
@@ -25,12 +26,12 @@ export function aturanSpk(doc, meta, permissions) {
   const canMdq = isMdKind && Boolean(meta?.can_md_quality);
   const canQc = Boolean(meta?.can_qc) || canInspectAll;
   return {
-    isRandom, isQc4, mdOnly, isMakloonQc, isPoReceipt, isReturnCustomer, isMdKind, canInspectAll, canMdq, canQc,
+    isRandom, isQc4, isPesanan, perRoll: isRandom || isQc4 || isPesanan, mdOnly, isMakloonQc, isPoReceipt, isReturnCustomer, isMdKind, canInspectAll, canMdq, canQc,
     canInspect: canInspectAll || canQc,
     canAssign: can(permissions, "inspection", "assign"),   // FE-04
     canDecide: can(permissions, "inspection", "decide") || ((isRandom || isPoReceipt || isQc4 || isReturnCustomer) && Boolean(meta?.can_qc_release))
       // UAT 24 Okt (P11.6, keputusan pemilik) — MD Quality boleh menutup SPK MD-nya sendiri.
-      || (mdOnly && Boolean(meta?.can_md_quality_decide)),
+      || (mdOnly && Boolean(meta?.can_md_quality_decide)) || (isPesanan && canQc),
     canReleaseHold: !isRandom && (Boolean(meta?.can_release_hold) || (isMdKind && Boolean(meta?.can_md_quality_decide))),
     // Ambang panjang alasan datang dari SERVER (`policy.min_reason_length`), bukan ditebak layar: server menolak alasan pendek
     // dengan 400, jadi pop-up harus memakai angka yang SAMA — kalau tidak, tombolnya bisa ditekan untuk aturan yang sudah

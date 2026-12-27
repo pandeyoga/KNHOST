@@ -25,9 +25,10 @@ import { aturanSpk, pilihanDisposisi, tahananSpk } from "./aturanSpk";
 import {
   apiText, assignInspection, finishInspection, INS_DECISION_LABEL,
   INS_KIND_LABEL,
-  createQc4point, rejectHold, releaseHold, reopenInspection, startInspection,
+  createInspection, createQc4point, rejectHold, releaseHold, reopenInspection, startInspection,
 } from "./inspectionsApi";
 import useIntentKey from "../../hooks/useIntentKey";
+import { kalimatHasil, kirimHasilPesanan, ringkasHasil } from "./hasilPesanan";   // GQ-1 — QC yang diminta sales
 
 export default function InspectionDetailPanel({ doc, meta, currentUser, onChanged }) {
   const [busy, setBusy] = useState(false);
@@ -38,7 +39,7 @@ export default function InspectionDetailPanel({ doc, meta, currentUser, onChange
   const [decision, setDecision] = useState("");
   const [lineOpen, setLineOpen] = useState(null);
   const [linePart, setLinePart] = useState("");
-  const { isRandom, isQc4, mdOnly, isMakloonQc, isPoReceipt, isMdKind, canInspectAll, canMdq, canQc, canInspect, canAssign, canDecide,
+  const { isRandom, isQc4, isPesanan, mdOnly, isMakloonQc, isPoReceipt, isMdKind, canInspectAll, canMdq, canQc, canInspect, canAssign, canDecide,
     canReleaseHold, minAlasan, open } = aturanSpk(doc, meta, currentUser?.permissions);
   const [disposition, setDisposition] = useState("");
   const [remedy, setRemedy] = useState("");              // FIX-6 (D2) — replace | bill_cut
@@ -114,6 +115,26 @@ export default function InspectionDetailPanel({ doc, meta, currentUser, onChange
       `SPK ditutup: ${INS_DECISION_LABEL[decision] || decision}.`);
   }
 
+  /** GQ-1 — hasil pesanan: putusannya sudah ada di tiap roll, jadi cukup dikirim. */
+  async function kirimPesanan() {
+    setBusy(true); setErr("");
+    try {
+      const fresh = await kirimHasilPesanan(doc);
+      if (fresh) { notifySuccess("Hasil QC terkirim", `${doc.ref_doc_number || doc.number}, sales dan gudang dikabari`); onChanged?.(fresh); }
+    } catch (e) { setErr(apiText(e, "Hasilnya belum terkirim. Coba lagi.")); } finally { setBusy(false); }
+  }
+
+  /** Pesanan yang sudah lulus diperiksa sekali lagi: server menerbitkan SPK baru dan barangnya menunggu hasilnya. */
+  async function periksaUlang() {
+    if (!(await askConfirm({ title: `Periksa ulang ${doc.ref_doc_number || "pesanan ini"}?`, message: "SPK baru dibuat untuk roll pesanan ini. Barangnya belum boleh berangkat sampai hasilnya dikirim.", confirmLabel: "Periksa ulang" }))) return;
+    setBusy(true); setErr("");
+    try {
+      const baru = await createInspection({ kind: "sales_order", ref_doc_id: doc.ref_doc_id });
+      notifySuccess("SPK periksa ulang dibuat", baru?.number || "");
+      if (baru?.id) onChanged?.(baru);
+    } catch (e) { setErr(apiText(e, "SPK periksa ulang belum dibuat. Coba lagi.")); } finally { setBusy(false); }
+  }
+
   async function bukaKembali() {
     const alasan = await askReason({
       title: `Buka kembali ${doc.number}?`,
@@ -155,7 +176,10 @@ export default function InspectionDetailPanel({ doc, meta, currentUser, onChange
   const sumber = [INS_KIND_LABEL[doc.kind] || doc.kind, doc.ref_doc_number && `dari ${doc.ref_doc_number}`, doc.supplier_name, doc.customer_name].filter(Boolean).join(", ");
   const bisaMulai = canInspect && ["draft", "assigned"].includes(doc.status);
   const bisaTutup = canDecide && ["assigned", "in_progress"].includes(doc.status);
-  const bisaBuka = canDecide && doc.status === "done" && !isRandom && !doc.quarantine_result;
+  const bisaBuka = canDecide && doc.status === "done" && !isRandom && !isPesanan && !doc.quarantine_result;
+  const kirimHasil = isPesanan && bisaTutup;
+  const hasil = isPesanan ? ringkasHasil(lines) : null;
+  const bisaUlang = isPesanan && doc.status === "done" && Boolean(doc.ref_doc_id) && can(currentUser?.permissions, "inspection", "create");
   const h = doc.quarantine_result;
 
   return (
@@ -225,7 +249,7 @@ export default function InspectionDetailPanel({ doc, meta, currentUser, onChange
       )}
 
       <InspectionLinesTable doc={doc} lines={lines} open={open} busy={busy} mdOnly={mdOnly} isMdKind={isMdKind}
-        isRandom={isRandom} isQc4={isQc4} canMdq={canMdq} canQc={canQc} canInspectAll={canInspectAll}
+        isRandom={isRandom} isQc4={isQc4} isPesanan={isPesanan} canMdq={canMdq} canQc={canQc} canInspectAll={canInspectAll}
         canReleaseHold={canReleaseHold} onOpenLine={bukaBaris} onRelease={lepasTahanan} onReject={tolakBarang} />
 
       {canAssign && open && (
@@ -239,7 +263,10 @@ export default function InspectionDetailPanel({ doc, meta, currentUser, onChange
         </Bagian>
       )}
 
-      {bisaTutup && (
+      {kirimHasil && lines.length > 0 && (
+        <p className={`notice-bar ${hasil.belum.length ? "info" : hasil.tolak.length ? "warning" : "success"}`} data-testid="ins-hasil-pesanan"><span>{kalimatHasil(lines)}</span></p>
+      )}
+      {bisaTutup && !isPesanan && (
         <Bagian judul="Keputusan akhir">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Isian label="Keputusan"><KNSelect data-testid="ins-decision-select" value={decision} onValueChange={setDecision} options={decisionOptions} className="field" placeholder="Pilih keputusan" /></Isian>
@@ -280,12 +307,15 @@ export default function InspectionDetailPanel({ doc, meta, currentUser, onChange
 
       <InspectionHistory doc={doc} />
 
-      {(bisaMulai || bisaTutup || bisaBuka) && (
+      {(bisaMulai || bisaTutup || bisaBuka || bisaUlang) && (
         <KakiPanel>
           {bisaBuka && <Button testId="ins-reopen-button" disabled={busy} onClick={bukaKembali}>Buka kembali</Button>}
           {bisaMulai && <Button testId="ins-start-button" disabled={busy || !doc.assigned_to} title={!doc.assigned_to ? "Tugaskan petugasnya dulu" : undefined}
             onClick={() => run(() => startInspection(doc.id), "Pemeriksaan dimulai.")}>Mulai periksa</Button>}
-          {bisaTutup && (
+          {bisaUlang && <Button testId="ins-ulang-button" disabled={busy} onClick={periksaUlang}>Periksa ulang</Button>}
+          {kirimHasil && <Button jenis="utama" testId="ins-kirim-hasil" sibuk={busy} disabled={!lines.length || hasil.belum.length > 0}
+            title={hasil.belum.length ? `${hasil.belum.length} roll belum diperiksa` : undefined} onClick={kirimPesanan}>Kirim hasil</Button>}
+          {bisaTutup && !isPesanan && (
             <Button jenis="utama" testId="ins-finish-button" onClick={tutupDenganKeputusan}
               disabled={busy || !decision || (needsDisposition && !disposition) || partialMissing
                 || (needsRemedy && !!remedyProblem(remedy, remedyReason)) || (acceptAllWithHeld && acceptHoldBlocked)}

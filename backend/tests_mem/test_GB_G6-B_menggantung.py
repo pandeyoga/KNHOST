@@ -36,6 +36,7 @@ ASLI = {
     "routers/wms.py": "tugas gudang berpindah status, dinilai lagi di tulisannya",
     "services/gl_service.py": "kuncinya saldo awal persediaan satu PT",
     "services/inspection_service.py": "kuncinya baris SPK",
+    "services/qc_pesanan.py": "kuncinya QC satu pesanan, bukan pesanannya; tidak membaca harga, dan roll gantinya lewat roll_ditolak_pesanan",
     "services/bank_service.py": "kuncinya rekening",
     "routers/config.py": "kuncinya layar pengaturan",
     "routers/sample_sales.py": "kuncinya harga sample satu artikel",

@@ -388,6 +388,7 @@ export function docLinkTarget(doc) {
 
 export function rowLink(row, queueId = "", desk = "sales_admin") {
   // Cek UI UAT v3 (S6) — "Pesanan minta QC — SPK belum dibuat": buka QC & Inspeksi (tempat [Buat SPK Inspeksi]).
+  if (row?.inspection_id) return { view: "inspections", nav_id: "quality-hub", focus_type: "inspection", focus_id: row.inspection_id, number: row.inspection_number || "", tab: undefined };   // GQ-1
   if (row?.link_view === "inspections") return { view: "inspections", nav_id: "wms-operations", focus_type: "", focus_id: "", number: "", tab: undefined };
   if (desk === "md" || desk === "warehouse_admin" || desk === "me") {
     // G3-A (M43 a) — antrean kasir di Meja Saya: tujuan sama dengan baris Meja Keuangan (Opname Kas tersaring rekening).

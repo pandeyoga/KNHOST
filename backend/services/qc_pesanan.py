@@ -185,17 +185,12 @@ def _sebut(rolls: List[Dict[str, Any]], kata: str) -> str:
     return f"{len(rolls)} roll {kata} ({nos})"
 
 
-async def penghalang(order_id: str, berangkat: Iterable[Dict[str, Any]], warehouse_id: Optional[str] = None) -> str:
+def _penghalang(so: Dict[str, Any], k: Dict[str, Any], berangkat: Iterable[Dict[str, Any]], warehouse_id: Optional[str]) -> str:
     """Kalimat kenapa barang yang hendak dimuat atau berangkat belum lulus QC yang diminta sales; "" = tidak ada halangan. Seluruh
-    roll: tiap roll yang berangkat harus lulus. Contoh: contoh gudang itu harus lulus semua, dan tidak ada roll yang ditolak ikut
-    naik. Pesanannya dibaca di sini: bacaan pemanggil yang tidak membawa `qc_request` akan terlihat seperti pesanan tanpa QC."""
-    so = await _pesanan(order_id)
-    if not diminta(so):
-        return ""
-    k = await keadaan(so)
+    roll: tiap roll yang berangkat harus lulus. Contoh: contoh gudang itu harus lulus semua, dan tidak ada roll yang ditolak ikut naik."""
     ikut = {r["id"] for r in berangkat}
     di_gudang = [r for r in k["rolls"] if not warehouse_id or r.get("warehouse_id") == warehouse_id]
-    semua = so["qc_request"]["mode"] == "full" or k["naik"]
+    semua = _semua(so, k)
     dinilai = [r for r in di_gudang if r["id"] in ikut or (not semua and r["id"] in k["wajib"])] if ikut else di_gudang
     ditolak = [r for r in dinilai if k["per"][r["id"]] == "ditolak"]
     belum = [r for r in dinilai if k["per"][r["id"]] == "belum"]
@@ -207,11 +202,27 @@ async def penghalang(order_id: str, berangkat: Iterable[Dict[str, Any]], warehou
     return f"Pesanan {so.get('number', '')} meminta QC sebelum dikirim. " + (f"{', '.join(kalimat)}." if kalimat else "Belum ada roll yang diperiksa.")
 
 
+def _semua(so: Dict[str, Any], k: Dict[str, Any]) -> bool:
+    return so["qc_request"]["mode"] == "full" or k["naik"]
+
+
 async def pastikan(order_id: str, berangkat: Iterable[Dict[str, Any]], warehouse_id: Optional[str] = None) -> None:
-    """400 bila `penghalang` ada isinya. Dipanggil setiap surat jalan pesanan hendak terbit."""
-    sebab = await penghalang(order_id, berangkat, warehouse_id)
-    if sebab:
+    """400 bila barang yang hendak dimuat atau berangkat belum lulus QC yang diminta sales. Dipanggil setiap surat jalan pesanan hendak
+    terbit. Pesanannya dibaca di sini: bacaan pemanggil yang tidak membawa `qc_request` akan terlihat seperti pesanan tanpa QC."""
+    so = await _pesanan(order_id)
+    if diminta(so) and (sebab := _penghalang(so, await keadaan(so), berangkat, warehouse_id)):
         raise HTTPException(status_code=400, detail=sebab)
+
+
+async def untuk_muat(order_id: str, berangkat: List[Dict[str, Any]], warehouse_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """Keadaan QC untuk layar muat: `sebab` = kalimat yang sama dengan penolakan `pastikan`, `semua` = tiap roll dinilai sendiri (bukan
+    contoh), `tahan_muat` = cek muat pun menunggu. None = pesanan ini tidak meminta QC."""
+    so = await _pesanan(order_id)
+    if not diminta(so):
+        return None
+    k = await keadaan(so)
+    return {"sebab": _penghalang(so, k, berangkat, warehouse_id) if berangkat else "", "semua": _semua(so, k), "per": {r["id"]: k["per"].get(r["id"], "") for r in berangkat},
+            "tahan_muat": await _aturan("qc.pesanan_sebelum_muat", so.get("entity_id") or "")}
 
 
 async def pastikan_muat(order_id: str, warehouse_id: Optional[str] = None, rencana_id: str = "", task_id: str = "") -> None:
@@ -231,7 +242,8 @@ async def untuk_layar(so: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return {"mode": qr["mode"], "sebutan": sebutan_mode(qr), "status": _status(k["ringkas"], qr), "ringkas": k["ringkas"], "naik": k["naik"], "per": k["per"],
             "tolakan": k["tolakan"][:10], "spk": [{x: d.get(x) or "" for x in ("id", "number", "status", "assigned_name", "warehouse_id")} | {
                 "roll": len(d.get("lines") or []), "diperiksa": sum(1 for ln in d.get("lines") or [] if ln.get("qc_at"))} for d in k["buka"]],
-            "rolls": [{"roll_id": r["id"], "roll_no": r.get("roll_no") or "", "warehouse_id": r.get("warehouse_id") or "", "qc": k["per"][r["id"]]} for r in k["rolls"]]}
+            "rolls": [{"roll_id": r["id"], "roll_no": r.get("roll_no") or "", "warehouse_id": r.get("warehouse_id") or "", "panjang": r.get("length_remaining") or 0,
+                       "unit": r.get("unit") or "", "qc": k["per"][r["id"]]} for r in k["rolls"]]}
 
 
 def ringkas_simpanan(so: Dict[str, Any]) -> Optional[Dict[str, Any]]:

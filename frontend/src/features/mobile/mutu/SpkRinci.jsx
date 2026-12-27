@@ -17,6 +17,7 @@ import { apiErrorText } from "../../../utils/apiError";
 import { notifySuccess } from "../../../utils/feedback";
 import { formatDate } from "../../../utils/formatters";
 import { aturanSpk } from "../../inspections/aturanSpk";
+import { kalimatHasil, kirimHasilPesanan } from "../../inspections/hasilPesanan";   // GQ-1
 import { kalimatTahanan } from "../../inspections/isianHasil";
 import { assignInspection, rejectHold, releaseHold } from "../../inspections/inspectionsApi";
 import { useAntrean } from "../antrean/DaftarAntrean";
@@ -107,7 +108,7 @@ export default function SpkRinci({ id, lineId = "", langsung = false, user, onTu
       const nomor = kini.roll_no || "Barang";
       if (tercatat) notifySuccess(`${nomor} memakai hasil yang sudah tercatat`);
       else notifySuccess(antre ? `${nomor} tersimpan di HP` : `${nomor} tersimpan`, antre ? "Dikirim begitu ada sinyal." : ln?.hold && doc.kind !== "random_check" ? kalimatTahanan(meta, doc, true) : ln?.grade_after ? `Grade ${ln.grade_after}` : "");
-      if (berikut) buka(berikut, bagian); else setLayar(diperiksa && !antre && !adaAntreanSpk(antrean, id) ? { putus: true } : null);
+      if (berikut) buka(berikut, bagian); else setLayar(diperiksa && !aturan.isPesanan && !antre && !adaAntreanSpk(antrean, id) ? { putus: true } : null);
     };
     return <Layar key={`${kini.id}:${bagian}`} user={user} doc={doc} line={kini} meta={meta} grade={grade} aturan={aturan} urut={`Roll ${lines.indexOf(kini) + 1} dari ${lines.length}`}
       tombol={berikut ? "Simpan, lanjut roll berikutnya" : "Simpan hasil"} antre={antreanRoll(antrean, id, kini.id, bagian)} onTersimpan={tersimpan} onTutup={() => setLayar(null)}
@@ -118,9 +119,19 @@ export default function SpkRinci({ id, lineId = "", langsung = false, user, onTu
   const sisa = boleh.flatMap((b) => belum(b).map((ln) => [ln, b]));
   const ambang = doc.sampling?.part ? doc.sampling : null;
   const dicek = ambang ? ambang.checked : lines.filter((ln) => ln.inspected_at).length;
-  const bolehPutus = diperiksa && dicek > 0 && (!ambang || ambang.checked >= ambang.required_rolls);
+  const bolehPutus = diperiksa && !aturan.isPesanan && dicek > 0 && (!ambang || ambang.checked >= ambang.required_rolls);
   const menungguKirim = adaAntreanSpk(antrean, id);
   const putuskan = bolehPutus && !menungguKirim;
+  const semuaDicek = lines.length > 0 && lines.every((ln) => ln.qc_at);
+  const kirimHasil = aturan.isPesanan && diperiksa && semuaDicek && !menungguKirim;   // GQ-1 — putusannya sudah ada di tiap roll
+  const kirim = async () => {
+    setSibuk(true); setGalat("");
+    try {
+      const d = await kirimHasilPesanan(doc);
+      if (d) { notifySuccess("Hasil QC terkirim", "Sales dan gudang sudah dikabari."); onSelesai(); return; }
+    } catch (e) { setGalat(apiErrorText(e, "Hasilnya belum terkirim. Coba lagi.")); }
+    setSibuk(false);
+  };
   const ditahan = aturan.canReleaseHold ? lines.filter((ln) => ln.hold && ln.md_quality_decision?.action !== "reject") : [];
   const alasanTahanan = async (ln, lepas) => {
     const alasan = await askReason({ title: `${lepas ? "Lepas tahanan" : "Tolak"} ${ln.roll_no || "barang ini"}?`, reasonMinLength: aturan.minAlasan, confirmLabel: lepas ? "Lepas tahanan" : "Tolak barang",
@@ -151,7 +162,10 @@ export default function SpkRinci({ id, lineId = "", langsung = false, user, onTu
       <div className="m-card px-3" data-testid="hp-spk-roll">{lines.map((ln) => <BarisRoll key={ln.id} doc={doc} line={ln} bagian={bagianUtama} antrean={antrean} onBuka={aturan.berjalan && boleh.length ? () => buka(ln) : null} />)}</div>
       {doc.kind === "return_customer" && doc.ref_doc_id && <ReturnTimeline ret={{ id: doc.ref_doc_id, updated_at: doc.updated_at }} ringkas />}
       {menungguKirim && diperiksa && <p className="kn-hp-support" data-testid="hp-spk-tunggu-kirim">{lines.some((ln) => boleh.some((b) => perluUlang(antreanRoll(antrean, id, ln.id, b)))) ? "Ada roll yang perlu diperiksa ulang. Buka rollnya dan pilih hasil yang dipakai; sesudah itu keputusan bisa diambil."
-        : "Keputusan bisa diambil sesudah semua hasil di HP ini terkirim."}</p>}
+        : aturan.isPesanan ? "Hasilnya bisa dikirim ke sales sesudah semua roll di HP ini sampai ke server." : "Keputusan bisa diambil sesudah semua hasil di HP ini terkirim."}</p>}
+      {aturan.isPesanan && diperiksa && semuaDicek && <p className={`notice-bar ${lines.some((ln) => ln.decision === "tolak") ? "warning" : "success"}`} data-testid="hp-spk-hasil"><span>{kalimatHasil(lines)}</span></p>}
+      {kirimHasil && sisa.length === 0 && (
+        <TombolBawah testId="hp-spk-bawah-kirim"><Button jenis="utama" className="btn-touch btn-primary-cta" sibuk={sibuk} onClick={kirim} testId="hp-spk-kirim">Kirim hasil</Button></TombolBawah>)}
       {aturan.berjalan && (sisa.length > 0 || putuskan) && (
         <TombolBawah testId="hp-spk-bawah">
           {putuskan && <Button jenis={sisa.length ? "biasa" : "utama"} className="btn-touch btn-primary-cta" onClick={() => setLayar({ putus: true })} testId="hp-spk-putuskan">Putuskan</Button>}

@@ -110,11 +110,16 @@ function barisGudang(row, queueId, perms) {
   // `POST /inspections/{id}/assign` — `inspection.assign` (backend/routers/inspections.py:236); membaca SPK
   // (`GET /inspections/{id}`, `/inspections/meta`) butuh salah satu izin lihat `_VIEW_ANY` (inspections.py:57).
   if (queueId === "spk" && row.ref_type === "inspection" && can(perms, "inspection", "assign")
-      && (can(perms, "inspection", "view") || can(perms, "md_quality", "view") || can(perms, "qc", "view"))) {
+      && bisaLihatSpk(perms)) {
     return { ...row, action_kind: "assign_inspection" };
   }
+  // GQ-1 — pesanan yang menunggu hasil QC: SPK-nya sudah ada, dibuka di jendela yang sama (petugas, hasil per roll).
+  if (queueId === "qc_pesanan" && row.inspection_id && bisaLihatSpk(perms)) return { ...row, action_kind: "assign_inspection" };
   return undefined;
 }
+
+/** SPK-nya bisa dibuka akun ini? `GET /inspections/{id}` dan `/inspections/meta` menerima salah satu izin lihat (`_VIEW_ANY`). */
+const bisaLihatSpk = (perms) => can(perms, "inspection", "view") || can(perms, "md_quality", "view") || can(perms, "qc", "view");
 
 function barisRoleDesk(row, queueId, desk, perms) {
   if (desk === "warehouse_admin") {

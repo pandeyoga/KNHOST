@@ -61,7 +61,7 @@ export function isianAwal(line, bagian, kiriman = null) {
   };
 }
 
-/** Isi `POST …/inspect` untuk bagian cacat 4 poin. `berputusan` = SPK yang memutus tiap roll (cacat 4 poin, periksa acak). */
+/** Isi `POST …/inspect` untuk bagian cacat 4 poin. `berputusan` = SPK yang memutus tiap roll (cacat 4 poin, periksa acak, diminta sales). */
 export const kirimanQc = (isi, { berputusan = false, retur = false, dua = false } = {}) => isiUtuh("qc", {
   ...isi.titipan, defects: isi.cacat, inspect_length_yard: angka(isi.panjang), gsm_actual: angka(isi.gramasi), width_actual: angka(isi.lebar),
   grade: isi.grade, remark: isi.catatan.trim(), decision: isi.putusan || (berputusan ? "terima" : ""), photos: isi.foto,

@@ -86,13 +86,13 @@ async def list_outbound_tasks(request: Request, status: str = None, warehouse_id
     so_ids = list(set(t.get("order_id") for t in tasks if t.get("order_id")))
     # Cek UI UAT v3 — dulu to_list(100) memotong pesanan bila tugas > 100 SO → nama pelanggan kosong di panel.
     orders = {o["id"]: o for o in await db.sales_orders.find(
-        {"id": {"$in": so_ids}}, {"_id": 0, "id": 1, "customer_name": 1, "total_amount": 1, "backorders": 1, "qc_request": 1}).to_list(len(so_ids) or 1)}
+        {"id": {"$in": so_ids}}, {"_id": 0, "id": 1, "customer_name": 1, "total_amount": 1, "backorders": 1}).to_list(len(so_ids) or 1)}
     from services.fulfillment_status import open_backorder_qty
     
     # F-10 — status termin CBD/DP per SO: alasan tahan tampil di daftar & panel kirim (bukan baru ketahuan saat klik).
     from services import dispatch_payment_gate as _gate
     holds = await _gate.holds_for_orders(so_ids)
-    from services import qc_pesanan, so_cancel_service   # BTP-3 — tanda tahan; SATU kueri untuk seluruh halaman
+    from services import so_cancel_service   # BTP-3 — tanda tahan; SATU kueri untuk seluruh halaman
     held = await so_cancel_service.held_orders(so_ids)
     for task in tasks:
         if task.get("order_id"):
@@ -103,7 +103,6 @@ async def list_outbound_tasks(request: Request, status: str = None, warehouse_id
             task["so_backorder_qty"] = open_backorder_qty(order, task.get("product_id", ""))
             hold = holds.get(task["order_id"])
             task["payment_hold"] = hold if hold and hold["applies"] else None
-            task["qc"] = qc_pesanan.ringkas_simpanan(order)
             task["held_reason"] = so_cancel_service.HELD_LABEL if task["order_id"] in held else None
     from services.work_labels import label_rows
     await label_rows(tasks)

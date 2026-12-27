@@ -1,26 +1,34 @@
-/** L05 LN-050-T01 — Request QC di checkout: tidak / seluruh roll / sampling. Kirim menunggu QC bila diminta. */
+/**
+ * L05 LN-050-T01 — permintaan QC sebelum kirim: tanpa QC, seluruh roll, atau contoh. Dipakai checkout (komputer dan HP) dan jendela
+ * Minta QC di rincian pesanan. Barangnya menunggu hasil petugas QC; aturannya di `backend/services/qc_pesanan.py`.
+ */
 import DecimalInput from "./DecimalInput";
 
-const OPTS = [["none", "Tanpa QC"], ["full", "QC seluruh roll"], ["sampling", "QC sampling"]];
+const PILIHAN = [
+  { key: "none", label: "Tanpa QC", rinci: "Barang langsung disiapkan dan dikirim." },
+  { key: "full", label: "Seluruh roll", rinci: "Semua roll pesanan ini diperiksa. Roll yang tidak lolos diganti sebelum dikirim." },
+  { key: "sampling", label: "Contoh", rinci: "Sebagian roll saja, paling sedikit satu per gudang. Bila ada yang tidak lolos, semua roll ikut diperiksa." },
+];
 
-export default function QcRequestPicker({ value, onChange }) {
+export default function QcRequestPicker({ value, onChange, judul = "QC sebelum kirim", tanpaNone = false, polos = false }) {
   const v = value || { mode: "none", pct: 10 };
+  const pilihan = tanpaNone ? PILIHAN.filter((p) => p.key !== "none") : PILIHAN;
+  const kini = PILIHAN.find((p) => p.key === v.mode) || PILIHAN[0];
   return (
-    <div className="grid gap-1.5 rounded-xl border border-kn-divider p-2.5" data-testid="checkout-qc-request">
-      <p className="text-fs-12 font-semibold text-kn-text-2">Request QC sebelum kirim</p>
-      <div className="flex flex-wrap gap-1.5">
-        {OPTS.map(([k, label]) => (
-          <button key={k} type="button" data-testid={`checkout-qc-${k}`} onClick={() => onChange({ ...v, mode: k })}
-            className={`rounded-full px-2.5 py-1 text-fs-12 font-semibold ${v.mode === k ? "bg-kn-action text-white" : "bg-kn-neutral-soft text-kn-neutral"}`}>{label}</button>
+    <div className={`grid gap-2 ${polos ? "" : "rounded-lg border border-kn-divider bg-white p-3"}`} data-testid="checkout-qc-request" role="group" aria-label={judul}>
+      {judul && <p className="text-fs-13 font-semibold text-kn-text">{judul}</p>}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {pilihan.map((p) => (
+          <button key={p.key} type="button" data-testid={`checkout-qc-${p.key}`} aria-pressed={v.mode === p.key} onClick={() => onChange({ ...v, mode: p.key })}
+            className={`min-h-8 rounded-md border px-3 py-1 text-fs-13 font-semibold ${v.mode === p.key ? "border-kn-action bg-kn-action text-white" : "border-kn-border bg-white text-kn-text"}`}>{p.label}</button>
         ))}
         {v.mode === "sampling" && (
-          <label className="flex items-center gap-1 text-fs-12">
-            <DecimalInput min="1" max="100" className="field !w-16 !py-0.5" value={v.pct}
-              onChange={(pct) => onChange({ ...v, pct })} data-testid="checkout-qc-pct" />% roll
+          <label className="flex items-center gap-1.5 text-fs-13 text-kn-text">
+            <DecimalInput min="1" max="100" className="field !w-20" value={v.pct} onChange={(pct) => onChange({ ...v, pct })} data-testid="checkout-qc-pct" aria-label="Besar contoh dalam persen" />% dari roll
           </label>
         )}
       </div>
-      {v.mode !== "none" && <p className="text-fs-12 text-kn-warning-text" data-testid="checkout-qc-note">Pengiriman ditahan sampai SPK QC pesanan selesai & diterima.</p>}
+      <p className="text-fs-12 text-kn-text-2" data-testid="checkout-qc-note">{kini.rinci}{v.mode !== "none" && " Barang menunggu hasilnya."}</p>
     </div>
   );
 }

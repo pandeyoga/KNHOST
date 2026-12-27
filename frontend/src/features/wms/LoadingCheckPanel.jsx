@@ -32,6 +32,7 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId, rencanaId = 
   const [simMode, setSimMode] = useState(false);
   const [untaggedNow, setUntaggedNow] = useState([]);
   const [ditolak, setDitolak] = useState([]);
+  const [qc, setQc] = useState(null);   // GQ-1 — QC yang diminta sales; belum lulus = cek muat ikut menunggu
   const [gateOut, setGateOut] = useState(false);   // PREP-D2 — gedung bergate: cek muat handheld = cadangan
   const [gateReason, setGateReason] = useState("");   // FIX-3b (RFID-12) — reader OUT tidak sehat → cek muat wajib
   const [cancelReason, setCancelReason] = useState("");
@@ -58,6 +59,7 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId, rencanaId = 
       setSimMode(!!r.data.rfid_simulation);
       setUntaggedNow(r.data.untagged_rolls || []);
       setDitolak(r.data.ditolak || []);
+      setQc(r.data.qc || null);
       setRolls(r.data.rolls || []);
       setSusulan(r.data.roll_susulan || []);
       setGateOut(!!r.data.gate_out_primary);
@@ -177,7 +179,7 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId, rencanaId = 
 
       {!session ? (
         <div className="flex flex-wrap items-center gap-2">
-          <Button testId="lc-start" sibuk={busy} onClick={start}>{lastResult ? "Ulangi cek muat" : "Mulai cek muat"}</Button>
+          <Button testId="lc-start" sibuk={busy} disabled={Boolean(qc?.sebab && qc.tahan_muat)} title={qc?.tahan_muat ? qc.sebab || undefined : undefined} onClick={start}>{lastResult ? "Ulangi cek muat" : "Mulai cek muat"}</Button>
           {/* A1 — izin tanpa cek = `wms.approve` di server; hanya akun berizin yang melihat isiannya. */}
           {canCurrent("wms", "approve") ? rolls.length > 0 && (<>
             <input data-testid="lc-override-reason" value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)}

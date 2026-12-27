@@ -19,6 +19,8 @@ import DocumentActionsBar from "../../documents/DocumentActionsBar";
 import { LIVE_TOPICS_WMS } from "../../wms/liveWmsTopics";
 import JendelaKendala, { terhenti } from "../../manager/JendelaKendala";
 import { rincianKirim } from "../../wms/SaringanKerja";
+import { TandaQcRoll } from "../../../components/QcStatusBadge";
+import KabarQc from "../../wms/outbound/KabarQc";   // GQ-1
 import RollDitolak, { TandaDitolak, dariDaftar } from "../../wms/RollDitolak";
 import KotakPindai from "../pindai/KotakPindai";
 import usePindai, { samaKode } from "../pindai/usePindai";
@@ -90,6 +92,7 @@ export default function Ambil({ task, user, kodeAwal, onTutup, onBerubah, onMuat
       )}
       {putus && <JendelaKendala task={{ ...task, task_type: "outbound" }} onClose={() => setPutus(false)} onSelesai={() => { setPutus(false); daftar.muat({ quiet: true }); onBerubah?.(); }} />}
       <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="hp-ambil-galat" />
+      <KabarQc qc={daftar.data?.qc} testId="hp-ambil-qc" />
       <RollDitolak hp rolls={dariDaftar(rolls)} orderId={task.order_id} onBerubah={() => { daftar.muat({ quiet: true }); onBerubah?.(); }} testId="hp-ambil-ditolak" />
       {potong.length > 0 && (
         <div className="notice-bar warning space-y-2" data-testid="hp-ambil-potong">
@@ -109,7 +112,7 @@ export default function Ambil({ task, user, kodeAwal, onTutup, onBerubah, onMuat
                 : <Circle size={24} className="shrink-0 text-kn-text-2" aria-hidden="true" />}
               <span className="min-w-0 flex-1"><span className="block kn-hp-info font-semibold">{r.roll_no}</span>
                 <span className="block kn-hp-support">{[(r.bin_code || r.location_code) ? `rak ${r.bin_code || r.location_code}` : "belum punya rak", r.lot && `lot ${r.lot}`, s === "antre" && "belum terkirim"].filter(Boolean).join(" · ")}</span>
-                <TandaDitolak ditolak={r.ditolak} testId={`hp-ambil-tanda-${r.roll_no}`} /></span>
+                <TandaDitolak ditolak={r.ditolak} testId={`hp-ambil-tanda-${r.roll_no}`} />{!r.ditolak && <TandaQcRoll qc={r.qc} testId={`hp-ambil-qc-${r.roll_no}`} />}</span>
               <span className="shrink-0 tabular-nums kn-hp-info">{formatQty(r.length_remaining)} {r.unit || satuan}</span>
             </button>); })}
         </div>

@@ -226,7 +226,7 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
     const row = shown?._raw || shown;
     rememberRowEntity(row);
     try {
-      const [doc, meta] = await Promise.all([getInspection(row.ref_id), inspectionsMeta(row.entity_id || selectedEntity)]);
+      const [doc, meta] = await Promise.all([getInspection(row.inspection_id || row.ref_id), inspectionsMeta(row.entity_id || selectedEntity)]);
       if (!doc) throw new Error("SPK tidak ditemukan.");
       setGudang({ kind: "spk_assign", doc, meta });
     } catch (e) {

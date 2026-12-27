@@ -1,3 +1,11 @@
+/** GQ-1 — QC yang diminta sales (`cekMuat.qc`). Satu barang saja: roll barang lain tidak menahannya, kecuali yang diminta contohnya. */
+function sebabQc({ qc, rolls = [] }, task, satuTugas) {
+  if (!qc?.sebab) return "";
+  if (!satuTugas || !qc.semua) return qc.sebab;
+  const belum = rolls.filter((r) => r.task_id === task?.id && ["belum", "ditolak"].includes(qc.per?.[r.id])).map((r) => r.roll_no);
+  return belum.length ? `Roll ${belum.join(", ")} belum lulus QC yang diminta sales.` : "";
+}
+
 /**
  * Sebab tombol kirim PASTI ditolak server, dari data yang sudah ada di layar (urutannya sama dengan `dispatch_guard` di
  * `backend/services/loading_check_service.py`). Kosong = boleh dicoba; server tetap penentu, mis. kewajiban cek muat per gudang.
@@ -7,6 +15,8 @@ export function sebabBelumBolehKirim({ task, cekMuat, satuTugas = false }) {
   if (task?.payment_hold?.blocked) return task.payment_hold.message || "Pesanan ini belum dibayar sesuai syarat bayarnya.";
   if (task?.held_reason) return `${task.held_reason}.`.replace("..", ".");
   if (!cekMuat) return "";
+  const qc = sebabQc(cekMuat, task, satuTugas);
+  if (qc) return qc;
   const lain = new Set((satuTugas ? cekMuat.rolls || [] : []).filter((r) => r.task_id && r.task_id !== task?.id).map((r) => r.roll_no));
   const ikut = (nomor) => (nomor || []).filter((no) => !lain.has(no));
   const tahan = (cekMuat.ditolak || []).filter((r) => !r.izin && !lain.has(r.roll_no)).map((r) => r.roll_no);

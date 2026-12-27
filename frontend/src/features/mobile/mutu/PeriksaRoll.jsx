@@ -12,6 +12,7 @@ import { apiErrorText } from "../../../utils/apiError";
 import { formatQty } from "../../../utils/formatters";
 import DuaHasil, { BelumDiisi, bawaKeLayar, useJeda } from "../../inspections/DuaHasil";
 import IkutTersimpan from "../../inspections/IkutTersimpan";
+import { alasanKurang, PUTUSAN_PESANAN } from "../../inspections/hasilPesanan";   // GQ-1
 import { KEADAAN as NAMA_KEADAAN, kalimatTahanan } from "../../inspections/isianHasil";
 import Qc2FateFields, { qc2Problem, useQc2Spk } from "../../inspections/Qc2FateFields";
 import { ChipSaring, Subhalaman, TombolBawah } from "../bersama/bagian";
@@ -23,6 +24,7 @@ import { teksBaku } from "../../../utils/decimalInput";
 
 const KEADAAN = Object.entries(NAMA_KEADAAN).map(([key, label]) => ({ key, label }));
 const PUTUSAN = [{ key: "terima", label: "Lolos" }, { key: "tolak", label: "Tidak lolos, tahan" }];
+const PUTUSAN_SALES = PUTUSAN_PESANAN.map((p) => ({ key: p.value, label: p.label }));
 
 /** Total poin dan grade usulan menurut server. `null` = belum terbaca (memuat atau tanpa sinyal). */
 export function useUsulan(doc, line, cacat) {
@@ -105,7 +107,8 @@ export default function PeriksaRoll({ user, doc, line, meta, grade, aturan, urut
   const [galat, setGalat] = useState("");
   const [minta, setMinta] = useState(0);
   const [sibuk, setSibuk] = useState(false);
-  const berputusan = aturan.isQc4 || aturan.isRandom;
+  const berputusan = aturan.perRoll;
+  const gagalPesanan = aturan.isPesanan && isi.putusan === "tolak";      // sales dan gudang membaca alasannya, jadi wajib diisi
   const retur = aturan.isReturnCustomer;
   const banyak = isi.cacat.reduce((n, d) => n + (Number(d.count) || 0), 0);
   const dirinci = isi.cacat.filter((d) => !polos(d)).reduce((n, d) => n + (Number(d.count) || 0), 0);
@@ -115,7 +118,8 @@ export default function PeriksaRoll({ user, doc, line, meta, grade, aturan, urut
   const pilihanGrade = grade.grades.map((g) => ({ key: g.code, label: usulan?.grade === g.code ? `${g.code}, usulan` : g.code }));
 
   const nasibKurang = dua ? qc2Problem(isi.nasib, teksBaku(isi.jumlah)) : "";
-  const belum = !meta?.grade_auto && !isi.grade ? { di: "grade", pesan: "Pilih grade roll dulu." } : nasibKurang ? { di: "nasib", pesan: nasibKurang } : null;
+  const belum = !meta?.grade_auto && !isi.grade ? { di: "grade", pesan: "Pilih grade roll dulu." } : nasibKurang ? { di: "nasib", pesan: nasibKurang }
+    : gagalPesanan && alasanKurang(isi.putusan, isi.catatan, aturan.minAlasan) ? { di: "catatan", pesan: alasanKurang(isi.putusan, isi.catatan, aturan.minAlasan) } : null;
   const simpan = async (timpa = false) => {
     setGalat("");
     if (belum) { setMinta((n) => n + 1); return; }
@@ -152,10 +156,11 @@ export default function PeriksaRoll({ user, doc, line, meta, grade, aturan, urut
         <ChipSaring label="Grade" testId="hp-periksa-grade" pilihan={pilihanGrade} nilai={isi.grade} onPilih={(v) => ubah((x) => ({ grade: x.grade === v && meta?.grade_auto ? "" : v }))} />
         <GradeLoadNote error={grade.error} testId="hp-periksa-grade-galat" />
         <BelumDiisi belum={belum} ke={minta} di="grade" testId="hp-periksa-galat" /></div>
-      {berputusan && <div><p className="field-label">Hasil roll ini</p><ChipSaring label="Hasil roll ini" testId="hp-periksa-putusan" pilihan={PUTUSAN} nilai={isi.putusan || "terima"} onPilih={(v) => ubah({ putusan: v })} /></div>}
+      {berputusan && <div><p className="field-label">Hasil roll ini</p><ChipSaring label="Hasil roll ini" testId="hp-periksa-putusan" pilihan={aturan.isPesanan ? PUTUSAN_SALES : PUTUSAN} nilai={isi.putusan || "terima"} onPilih={(v) => ubah({ putusan: v })} /></div>}
       {dua && <div className="m-card p-3"><Qc2FateFields value={isi.nasib} onChange={(v) => ubah({ nasib: v })} actualQty={teksBaku(isi.jumlah)} minta={minta} belum={belum} /></div>}
-      <label className="block"><span className="field-label">Catatan</span>
-        <textarea className="kn-input-touch" rows={2} value={isi.catatan} onChange={(e) => ubah({ catatan: e.target.value })} placeholder="Boleh kosong" data-testid="hp-periksa-catatan" /></label>
+      <label className="block"><span className="field-label">{gagalPesanan ? "Kenapa tidak lolos" : "Catatan"}</span>
+        <textarea className="kn-input-touch" rows={2} value={isi.catatan} onChange={(e) => ubah({ catatan: e.target.value })} placeholder={gagalPesanan ? "Contoh: garis lusi putus sepanjang dua meter" : "Boleh kosong"} data-testid="hp-periksa-catatan" /></label>
+      <BelumDiisi belum={belum} ke={minta} di="catatan" testId="hp-periksa-alasan-kurang" />
       <IkutTersimpan part="qc" isi={{ ...isi.titipan, decision: isi.putusan }} kunci={titipan} onKosongkan={() => ubah({ titipan: {}, ...(berputusan ? {} : { putusan: "" }) })} testId="hp-periksa-ikut" />
       <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="hp-periksa-galat" />
       <BawahIsian f={f} tombol={tombol} sibuk={sibuk} onSimpan={simpan} testId="hp-periksa" />

@@ -73,8 +73,14 @@ def _kata(pemilik: str, tahanan: Optional[Dict[str, Any]]) -> Tuple[str, str]:
     return QC_PESANAN if (tahanan or {}).get("pesanan") else (TANDA[pemilik], SEBAB[pemilik])
 
 
+def _awalan_pesanan(spk: str) -> str:
+    return f"{QC_PESANAN[0]} ({spk})"
+
+
 def _alasan(tahanan: Dict[str, Any]) -> str:
-    return str(tahanan.get("reject_reason") or tahanan.get("reason") or "").strip()
+    """Alasannya saja: kata "tidak lolos QC pesanan" sudah disebut tandanya (`_kata`), jadi tidak diulang di kabar dan layar."""
+    a = str(tahanan.get("reject_reason") or tahanan.get("reason") or "").strip()
+    return a.removeprefix(_awalan_pesanan(tahanan.get("spk") or "")).lstrip(": ").strip() if tahanan.get("pesanan") else a
 
 
 async def tanda_banyak(roll_ids: Iterable[str]) -> Dict[str, Dict[str, Any]]:
@@ -138,7 +144,7 @@ async def tahan_gagal_qc(roll_id: str, note: str, actor: Dict[str, Any], spk: st
     def bisa(roll: Dict[str, Any]) -> None:
         if roll.get("status") not in (*rh.HOLDABLE_STATUSES, rh.HOLD_STATUS, *RELEASABLE_HELD_STATUSES):
             raise ValueError(roll.get("status") or "-")
-    awal = f"{QC_PESANAN[0]} ({spk})" if pesanan else f"{rh.QC4_HOLD_PREFIX} — SPK {spk}"
+    awal = _awalan_pesanan(spk) if pesanan else f"{rh.QC4_HOLD_PREFIX} — SPK {spk}"
     reason = awal + (f": {note}" if note else "")
     try:
         roll = await rh.pasang(roll_id, rh.QC, reason, actor, spk, bisa, pesanan)

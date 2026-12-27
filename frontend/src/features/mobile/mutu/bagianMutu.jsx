@@ -14,7 +14,7 @@ import { KartuKerja, useMuat } from "../bersama/bagian";
 
 /** Nama jenis SPK yang muat di kartu HP; jenis lain memakai nama lengkapnya. */
 const JENIS = { po_receipt: "Penerimaan PO", makloon_output: "Hasil makloon", return_customer: "Retur pelanggan", return_supplier: "Retur ke pemasok",
-  replacement: "Barang pengganti", random_check: "Periksa acak", sales_order: "Permintaan pesanan", qc_4point: "Cacat 4 poin" };
+  replacement: "Barang pengganti", random_check: "Periksa acak", sales_order: "Diminta sales", qc_4point: "Cacat 4 poin" };
 export const jenisSpk = (d) => JENIS[d.kind] || INS_KIND_LABEL[d.kind] || d.kind;
 /** Judul kartu: pihaknya; pemeriksaan cacat dan periksa acak tidak punya pihak, jadi barangnya. */
 export const pihakSpk = (d) => d.customer_name || d.supplier_name || (["qc_4point", "random_check"].includes(d.kind) && (d.lines || [])[0]?.article) || d.ref_doc_number || jenisSpk(d);

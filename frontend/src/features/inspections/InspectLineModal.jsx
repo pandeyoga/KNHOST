@@ -25,6 +25,7 @@ import { Angka, Bagian, Isian } from "../purchasing/daftarBagian";
 import { API } from "../../services/apiClient";
 import DuaHasil, { BelumDiisi } from "./DuaHasil";
 import IkutTersimpan from "./IkutTersimpan";
+import { alasanKurang, PUTUSAN_PESANAN } from "./hasilPesanan";   // GQ-1
 import { catatanBaris, fotoTercatat, isiUtuh, kalimatTahanan, KEADAAN, nilaiBaris } from "./isianHasil";
 import MdqCutBox from "./MdqCutBox";
 import { apiText, getInspection, hasilLain, inspectLine, sudahTerlihat, INS_COLOR_LABEL, INS_HANDFEEL_LABEL } from "./inspectionsApi";
@@ -52,7 +53,8 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
   const showQuality = part !== "qc";
   const showQc = part !== "md_quality";
   const isReturn = doc?.kind === "return_customer";
-  const berputusan = showQc && ["qc_4point", "random_check"].includes(doc?.kind);   // SPK yang memutus tiap roll
+  const pesanan = doc?.kind === "sales_order";          // GQ-1 — QC yang diminta sales
+  const berputusan = showQc && (pesanan || ["qc_4point", "random_check"].includes(doc?.kind));   // SPK yang memutus tiap roll
   const [counts, setCounts] = useState(KOSONG);
   const [ivRows, setIvRows] = useState([]);
   const [inspectLen, setInspectLen] = useState("");
@@ -141,8 +143,11 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
     ...(showQuality ? { color_result: form.color_result, handfeel_result: form.handfeel_result, handfeel_score: angka(form.handfeel_score), delta_e: angka(form.delta_e) } : {}),
     remark: form.remark.trim(), photos: foto,
   });
+  const minAlasan = Number(policy.min_reason_length) || 15;
+  const gagalPesanan = pesanan && form.decision === "tolak";
   const nasibKurang = qc2 && showQc ? qc2Problem(qc2v, form.actual_qty) : "";   // RQC-T13
-  const belum = (line?.roll_id || isReturn) && showQc && !gradeAuto && !form.grade ? { di: "grade", pesan: "Pilih grade roll dulu." } : nasibKurang ? { di: "nasib", pesan: nasibKurang } : null;
+  const belum = (line?.roll_id || isReturn) && showQc && !gradeAuto && !form.grade ? { di: "grade", pesan: "Pilih grade roll dulu." } : nasibKurang ? { di: "nasib", pesan: nasibKurang }
+    : pesanan && alasanKurang(form.decision, form.remark, minAlasan) ? { di: "catatan", pesan: alasanKurang(form.decision, form.remark, minAlasan) } : null;
   async function simpan(timpa = false) {
     if (!line || (lain && !timpa)) return;
     setErr("");
@@ -245,7 +250,7 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
         )}
         {qc2 && showQc && <Qc2FateFields value={qc2v} onChange={setQc2v} actualQty={form.actual_qty} minta={minta} belum={belum} />}
 
-        {berputusan && <div className="sm:w-64"><Isian label="Hasil roll ini"><KNSelect data-testid="ins-line-decision" className="field" searchable={false} value={form.decision || "terima"} onValueChange={(v) => set({ decision: v })} options={PUTUSAN} /></Isian></div>}
+        {berputusan && <div className="sm:w-64"><Isian label="Hasil roll ini"><KNSelect data-testid="ins-line-decision" className="field" searchable={false} value={form.decision || "terima"} onValueChange={(v) => set({ decision: v })} options={pesanan ? PUTUSAN_PESANAN : PUTUSAN} /></Isian></div>}
         {foto.length > 0 && (
           <div><span className="field-label">Foto yang ikut tersimpan</span>
             <span className="flex flex-wrap gap-2" data-testid="ins-line-foto">{foto.map((f, i) => (
@@ -254,7 +259,8 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
           </div>)}
         {showQc && <IkutTersimpan part="qc" isi={{ ...titipan, decision: form.decision }} kunci={["yard_split", "repair_note", ...(berputusan ? [] : ["decision"])]}
           onKosongkan={() => { setTitipan({}); if (!berputusan) set({ decision: "" }); }} testId="ins-line-ikut" />}
-        <Isian label="Catatan"><textarea data-testid="ins-line-remark" className="field" rows={2} placeholder="Contoh: warna lebih tua di 2 meter awal" value={form.remark} onChange={(e) => set({ remark: e.target.value })} /></Isian>
+        <Isian label={gagalPesanan ? "Kenapa tidak lolos" : "Catatan"}><textarea data-testid="ins-line-remark" className="field" rows={2} placeholder="Contoh: warna lebih tua di 2 meter awal" value={form.remark} onChange={(e) => set({ remark: e.target.value })} /></Isian>
+        <BelumDiisi belum={belum} ke={minta} di="catatan" testId="ins-line-alasan-kurang" />
         {showQuality && akanDitahan && (
           <p data-testid="ins-will-hold-warning" className="notice-bar warning"><span>Barang ini akan ditahan. Roll belum boleh masuk rak sampai MD Quality atau manajer melepasnya.</span></p>
         )}

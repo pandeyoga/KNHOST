@@ -78,10 +78,10 @@ async def berangkat(klien, d, oid: str):
     return await klien.post(f"/api/outbound/so/{oid}/dispatch-batch", headers=d["h_gdg"], params={"warehouse_id": d["wid"]})
 
 
-async def sebab_muat(klien, d, oid: str) -> str:
+async def layar_muat(klien, d, oid: str) -> dict:
     r = await klien.get(f"/api/outbound/so/{oid}/loading-check", headers=d["h_gdg"], params={"warehouse_id": d["wid"]})
     assert r.status_code == 200, r.text
-    return r.json()["qc_sebab"]
+    return r.json()["qc"]
 
 
 async def kabar(db, jenis: str, oid: str, **saring) -> list:
@@ -117,6 +117,7 @@ async def test_pesanan_tanpa_qc_tidak_disentuh(klien, db, d):
     so = await pesan(klien, db, d, [(pid, 50)])
     await ambil_semua(klien, db, d, so["id"])
     assert await spk(db, so["id"], terbuka=False) == [] and "ringkas" not in qr(await so_kini(db, so["id"]))
+    assert await layar_muat(klien, d, so["id"]) is None
     assert (await berangkat(klien, d, so["id"])).status_code == 200
 
 
@@ -127,7 +128,9 @@ async def test_petugas_qc_mengirim_hasil_dan_pesanan_lulus(klien, db, d):
     await ambil_semua(klien, db, d, so["id"])
     x = await berangkat(klien, d, so["id"])
     assert x.status_code == 400 and "meminta QC" in x.text and "2 roll belum diperiksa" in x.text, x.text
-    assert await sebab_muat(klien, d, so["id"]) == x.json()["detail"], "layar muat menyebut sebab yang sama sebelum tombolnya ditekan"
+    m = await layar_muat(klien, d, so["id"])
+    assert m["sebab"] == x.json()["detail"], "layar muat menyebut sebab yang sama sebelum tombolnya ditekan"
+    assert m["semua"] and m["tahan_muat"] and set(m["per"].values()) == {"belum"} and len(m["per"]) == 2
     doc, = await spk(db, so["id"])
     a, b = [ln["roll_id"] for ln in doc["lines"]]
     await periksa(klien, d, doc, lewati=(b,))
@@ -140,7 +143,7 @@ async def test_petugas_qc_mengirim_hasil_dan_pesanan_lulus(klien, db, d):
     assert (r["status"], r["inspection_id"], r["ringkas"]["lulus"]) == ("passed", doc["id"], 2)
     ks = await kabar(db, "so_qc_lulus", so["id"])
     assert [n for n in ks if n["recipient_user"] == d["sales"]["id"]] and [n for n in ks if n["recipient_role"] == "warehouse_admin"]
-    assert await spk(db, so["id"]) == [] and await sebab_muat(klien, d, so["id"]) == ""
+    assert await spk(db, so["id"]) == [] and (await layar_muat(klien, d, so["id"]))["sebab"] == ""
     x = await berangkat(klien, d, so["id"])
     assert x.status_code == 200, x.text
 
@@ -225,6 +228,9 @@ async def test_roll_yang_sudah_diambil_ditolak_diganti_sendiri_dan_gantinya_dipe
     assert x.status_code == 200 and x.json()["decision"] == "terima_sebagian", x.text
     pegang = await dipegang(db, so["id"])
     assert buruk not in pegang and baik in pegang and len(pegang) == 2, "gudang tidak perlu menekan Ganti roll"
+    no = (await db.inventory_rolls.find_one({"id": buruk}))["roll_no"]
+    isi = [n["body"] async for n in db.notifications.find({"body": {"$regex": f"{no}.*Gantinya"}})]
+    assert isi and all(x.lower().count("tidak lolos qc pesanan") == 1 for x in isi), f"kabarnya menyebut sebabnya sekali: {isi[:1]}"
     ganti, = pegang - {baik}
     lagi, = await spk(db, so["id"])
     assert [ln["roll_id"] for ln in lagi["lines"]] == [ganti], "yang sudah lulus tidak diperiksa dua kali"
@@ -376,6 +382,8 @@ async def test_daftar_ambil_menandai_dan_area_muat_menunggu(klien, db, d):
     assert x["qc"]["status"] == "required" and x["qc"]["spk"][0]["number"] and {r["qc"] for r in x["rolls"]} == {"belum"}
     baris = next(b for b in (await klien.get("/api/outbound/tasks", headers=d["h_gdg"], params={"order_id": so["id"]})).json() if b["id"] == t["id"])
     assert baris["qc"]["status"] == "required"
+    hp = next(b for b in (await klien.get("/api/wms/tasks", headers=d["h_gdg"], params={"jenis": "keluar"})).json() if b["id"] == t["id"])
+    assert hp["qc"] == baris["qc"], "kartu di HP dan baris di komputer membaca keadaan yang sama"
     await ambil_semua(klien, db, d, so["id"])
     maju = lambda: klien.post(f"/api/wms/tasks/{t['id']}/advance", headers=d["h_gdg"])  # noqa: E731
     r = await maju()

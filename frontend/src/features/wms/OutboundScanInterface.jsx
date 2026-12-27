@@ -16,6 +16,7 @@ import { notifySuccess } from "../../utils/feedback";
 import { askConfirm } from "../../services/confirmService";
 import FormModal from "../../components/FormModal";
 import { formatDateShort, formatQty } from "../../utils/formatters";
+import { QcTugas } from "../../components/QcStatusBadge";
 import { Badge, HeldMark } from "./OutboundScanBadges";
 import PanelAmbilKirim from "./outbound/PanelAmbilKirim";
 import { useLocationScope } from "./LocationScopeBadge";
@@ -394,6 +395,7 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
               {t.held_reason ? <HeldMark task={t} />
                 : t.payment_hold?.blocked ? <StatusBadge tone="danger" icon="lock" testId={`outbound-task-payment-hold-${t.id}`}>Belum dibayar</StatusBadge>
                   : <Badge status={t.status} />}
+              {!["dispatched", "cancelled", "completed"].includes(t.status) && <QcTugas task={t} />}
               {Number(t.so_backorder_qty || 0) > 0 && (
                 <span title={`Pesanan masih kurang ${formatQty(t.so_backorder_qty)} ${t.unit}, menunggu barang masuk`} data-testid={`outbound-task-backorder-${t.id}`}>
                   <StatusBadge tone="info" icon="clock">Kurang {formatQty(t.so_backorder_qty)}</StatusBadge>

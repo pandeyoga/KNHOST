@@ -28,8 +28,17 @@ function Grade({ ln }) {
   );
 }
 
+/** GQ-1 — putusan petugas atas satu roll pesanan; yang tidak lolos menyebut alasannya. */
+function HasilRoll({ ln }) {
+  if (!ln.qc_at) return <StatusBadge tone="neutral" testId={`ins-line-hasil-${ln.id}`}>Belum diperiksa</StatusBadge>;
+  const gagal = ln.decision === "tolak";
+  return (
+    <span className="inline-grid gap-0.5"><StatusBadge status={gagal ? "failed" : "passed"} testId={`ins-line-hasil-${ln.id}`}>{gagal ? "Tidak lolos" : "Lolos"}</StatusBadge>
+      {gagal && <span className="text-fs-12 text-kn-text-2">{ln.qc_remark || ln.remark}</span>}</span>);
+}
+
 export default function InspectionLinesTable({
-  doc, lines, open, busy, mdOnly, isMdKind, isRandom, isQc4,
+  doc, lines, open, busy, mdOnly, isMdKind, isRandom, isQc4, isPesanan = false,
   canMdq, canQc, canInspectAll, canReleaseHold, onOpenLine, onRelease, onReject,
 }) {
   const berjalan = ["assigned", "in_progress"].includes(doc.status);
@@ -40,10 +49,10 @@ export default function InspectionLinesTable({
         <Button kecil testId={`ins-line-mdq-${ln.id}`} onClick={() => onOpenLine(ln, "md_quality")}>{ln.md_quality_at ? "Ubah MD Quality" : "MD Quality"}</Button>
       )}
       {/* Cek UI UAT v3 (S6) — SPK QC pesanan / retur: petugas QC mendapat QC 4 titik bila "Isi hasil" tidak ada. */}
-      {canQc && ln.roll_id && !mdOnly && (isMdKind || isRandom || isQc4 || !canInspectAll) && berjalan && (
-        <Button kecil testId={`ins-line-qc-${ln.id}`} onClick={() => onOpenLine(ln, "qc")}>{ln.qc_at ? "Ubah 4 titik" : "Isi 4 titik"}</Button>
+      {canQc && ln.roll_id && !mdOnly && (isMdKind || isRandom || isQc4 || isPesanan || !canInspectAll) && berjalan && (
+        <Button kecil testId={`ins-line-qc-${ln.id}`} onClick={() => onOpenLine(ln, "qc")}>{isPesanan ? (ln.qc_at ? "Ubah hasil" : "Periksa") : ln.qc_at ? "Ubah 4 titik" : "Isi 4 titik"}</Button>
       )}
-      {canInspectAll && !isMdKind && !isRandom && !isQc4 && open && doc.status !== "draft" && (
+      {canInspectAll && !isMdKind && !isRandom && !isQc4 && !isPesanan && open && doc.status !== "draft" && (
         <Button kecil testId={`ins-line-inspect-${ln.id}`} onClick={() => onOpenLine(ln, "")}>{ln.inspected_at ? "Ubah hasil" : "Isi hasil"}</Button>
       )}
       {ln.hold && canReleaseHold && ln.md_quality_decision?.action !== "reject" && (
@@ -63,7 +72,8 @@ export default function InspectionLinesTable({
         empty="Belum ada barangnya. Biasanya karena roll penerimaannya belum dibuat."
         columns={[
           { key: "roll_no", header: "Roll", mobile: "title", render: (ln) => <b>{ln.roll_no || ln.sku || "—"}</b> },
-          { key: "hold", header: "Keadaan", mobile: "badge", render: (ln) => (ln.hold || ln.random_check_result || ln.md_quality_decision?.action === "reject" ? (
+          ...(isPesanan ? [{ key: "hasil", header: "Hasil", mobile: "badge", render: (ln) => <HasilRoll ln={ln} /> }] : []),
+          { key: "hold", header: "Keadaan", mobile: isPesanan ? undefined : "badge", render: (ln) => (ln.hold || ln.random_check_result || ln.md_quality_decision?.action === "reject" ? (
             <span className="inline-flex gap-1">
               {ln.hold && <StatusBadge status="hold" tone="danger" icon="lock" testId={`ins-line-hold-${ln.id}`}>Ditahan</StatusBadge>}
               {ln.random_check_result && <StatusBadge status={ln.random_check_result === "lulus" ? "passed" : "failed"} testId={`ins-line-rc-${ln.id}`}>{ln.random_check_result === "lulus" ? "Lulus cek acak" : "Gagal cek acak"}</StatusBadge>}
@@ -73,8 +83,8 @@ export default function InspectionLinesTable({
           { key: "quantity", header: "Jumlah", align: "right", mobile: "amount", render: (ln) => <QtyDual rolls={ln.qty_rolls} measure={ln.quantity} unit={ln.unit} testId={`ins-line-qty-${ln.id}`} compact /> },
           { key: "points", header: "Poin", align: "right", render: (ln) => (ln.points_snapshot == null ? "—" : formatQty(ln.points_snapshot)) },
           { key: "grade", header: "Grade", render: (ln) => <Grade ln={ln} /> },
-          { key: "color", header: "Warna", render: (ln) => <StatusBadge tone={LEGACY_TONE[resultPill(ln.color_result)]}>{INS_COLOR_LABEL[ln.color_result] || "Belum diperiksa"}</StatusBadge> },
-          { key: "handfeel", header: "Handfeel", render: (ln) => <StatusBadge tone={LEGACY_TONE[resultPill(ln.handfeel_result)]}>{INS_HANDFEEL_LABEL[ln.handfeel_result] || "Belum diperiksa"}</StatusBadge> },
+          ...(isPesanan ? [] : [{ key: "color", header: "Warna", render: (ln) => <StatusBadge tone={LEGACY_TONE[resultPill(ln.color_result)]}>{INS_COLOR_LABEL[ln.color_result] || "Belum diperiksa"}</StatusBadge> },
+          { key: "handfeel", header: "Handfeel", render: (ln) => <StatusBadge tone={LEGACY_TONE[resultPill(ln.handfeel_result)]}>{INS_HANDFEEL_LABEL[ln.handfeel_result] || "Belum diperiksa"}</StatusBadge> }]),
           ...(lines.some((ln) => fotoBaris(doc, ln).length) ? [{ key: "foto", header: "Foto", render: (ln) => <AttachmentGallery items={fotoBaris(doc, ln)} size={36} testId={`ins-line-foto-${ln.id}`} emptyText="—" /> }] : []),
           { key: "oleh", header: "Diperiksa oleh", render: (ln) => [ln.md_quality_by && `${ln.md_quality_by} (MDQ)`, ln.qc_by && `${ln.qc_by} (QC)`].filter(Boolean).join(", ") },
         ]}

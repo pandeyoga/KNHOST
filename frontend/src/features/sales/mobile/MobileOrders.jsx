@@ -26,9 +26,11 @@ import SearchInput from "../../../components/SearchInput";
 import { useDaftarLanjut } from "../../../hooks/useKatalog";
 import { formatCurrency, formatDateShort, formatQty } from "../../../utils/formatters";
 import { StagePill, SubStatusChips } from "../../../components/SoStatusBadges";
+import { kabarQcPesanan } from "../../../components/QcStatusBadge";
 import { bisaDiretur, hasPartialBackorder, isBackorderSo, isClosedSo, visibleSubs } from "../../orders/soStatusView";
 import { can } from "../../../config/roles";
 import KirimanPesanan, { bisaAturKiriman } from "../../orders/kiriman/KirimanPesanan";   // G4-A — status tiap kiriman
+import QcPesanan from "../../orders/qc/QcPesanan";   // GQ-1 — QC yang diminta sales
 import { subStatusLabel } from "../../../utils/soStatus";
 import { KEADAAN } from "../../../utils/keepPending";
 import { isSalesAdminLayout } from "../../mobile/mobileLayout";
@@ -129,6 +131,7 @@ export default function MobileOrders({ orders = KOSONG, loading, onBrowse, onRef
                       {/* Fase 4 · R1 — "Pending" = status Menunggu stok SAJA; SO di tahap lain yang bersisa kurang stok = "Sebagian Pending". */}
                       {isBackorderSo(o) && <span className="text-kn-warning-text" data-testid={`mobile-order-backorder-chip-${o.id}`}>{KEADAAN.pending}</span>}
                       {hasPartialBackorder(o) && <span className="text-kn-warning-text" data-testid={`mobile-order-partial-stock-chip-${o.id}`}>{subStatusLabel("sebagian_menunggu_stok")}</span>}
+                      {kabarQcPesanan(o) && <span className={kabarQcPesanan(o).kelas} data-testid={`mobile-order-qc-${o.id}`}>{kabarQcPesanan(o).teks}</span>}
                     </span>
                     <SubStatusChips subs={visibleSubs(o)} testIdPrefix={`mobile-order-sub-${o.id}`} className="mt-0.5" />
                   </span>
@@ -152,6 +155,7 @@ export default function MobileOrders({ orders = KOSONG, loading, onBrowse, onRef
                       : o.shipping_address && !((o.rencana_kirim || []).length > 1) && <p className="mt-1.5 text-fs-14 text-kn-text-2">{teksAlamat(o.shipping_address) ? `Kirim ke: ${[o.shipping_address.recipient_name, teksAlamat(o.shipping_address)].filter(Boolean).join(" · ")}` : "Alamat kirim belum diisi"}</p>}
                     {tempatPesanan(o).kota && <p className="text-fs-14 text-kn-text-2" data-testid={`mobile-order-city-${o.id}`}>Lokasi: {tempatPesanan(o).kota}</p>}
                     <div className="mt-2"><KirimanPesanan order={o} bolehUbah={bisaAturKiriman(user?.permissions, can, o)} onChanged={onRefresh} testId={`mobile-order-kiriman-${o.id}`} /></div>
+                    <div className="mt-2 empty:hidden"><QcPesanan order={o} onChanged={onRefresh} testId={`mobile-order-qc-kartu-${o.id}`} /></div>
                     {o.payment_term_name && <p className="text-fs-14 text-kn-text-2">Termin: {o.payment_term_name}</p>}
                     {(isBackorderSo(o) || hasPartialBackorder(o)) && (
                       <div className="mt-2 rounded-md bg-kn-warning-soft p-2"><PasokanPesanan order={o} testId={`mobile-order-pasokan-${o.id}`} /></div>

@@ -17,6 +17,7 @@ import SuratJalanMuatanList from "../../logistics/SuratJalanMuatanList";
 import { PrintRfidButton } from "../../rfid/PrintRfidDialog";
 import { LIVE_TOPICS_WMS } from "../../wms/liveWmsTopics";
 import { kirimanTugas, rincianKirim } from "../../wms/SaringanKerja";
+import { TandaQcRoll } from "../../../components/QcStatusBadge";
 import RollDitolak, { TandaDitolak } from "../../wms/RollDitolak";
 import KotakPindai from "../pindai/KotakPindai";
 import { samaKode } from "../pindai/usePindai";
@@ -131,6 +132,8 @@ export default function Muat({ muatan, user, buka, onTutup, onBerubah }) {
   const nAda = barisCek.filter((b) => b.ada).length;
   const ditolak = d.ditolak || [];
   const tertahan = ditolak.filter((x) => !x.izin).length;
+  const qcSebab = d.qc?.sebab || "";                       // GQ-1 — QC yang diminta sales belum selesai
+  const rollQc = qcSebab ? (d.rolls || []).filter((r) => d.qc.per?.[r.id]) : [];
   return (
     <Subhalaman judul="Muat ke truk" onTutup={onTutup} testId="hp-muat">
       {sesi && <KotakPindai testId="hp-muat-pindai" terus onKode={pindaiMuat} sibuk={sibuk === "pindai"} hasil={hasil} />}
@@ -142,6 +145,12 @@ export default function Muat({ muatan, user, buka, onTutup, onBerubah }) {
         </div>
       </div>
       <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="hp-muat-galat" />
+      {qcSebab && (
+        <section className="space-y-2" data-testid="hp-muat-qc">
+          <p className="notice-bar warning"><span>{qcSebab} Barang bisa dimuat begitu petugas QC mengirim hasilnya.</span></p>
+          {rollQc.length > 0 && <div className="m-card px-3">{rollQc.map((r) => (
+            <div key={r.id} className="m-list-row min-h-touch"><span className="flex-1 kn-hp-info">{r.roll_no}</span><TandaQcRoll qc={d.qc.per[r.id]} testId={`hp-muat-qc-${r.roll_no}`} /></div>))}</div>}
+        </section>)}
       <RollDitolak hp rolls={ditolak} orderId={t.order_id} onBerubah={async () => { await cek.muat({ quiet: true }); onBerubah?.(); }} testId="hp-muat-ditolak" />
       {sesi ? (
         <section className="m-card px-3" data-testid="hp-muat-cek">
@@ -160,13 +169,13 @@ export default function Muat({ muatan, user, buka, onTutup, onBerubah }) {
           {belumTag.length > 0 && !terakhir?.baik && <p className="kn-hp-info" data-testid="hp-muat-belum-tag">{belumTag.length} roll belum bertag: {belumTag.slice(0, 5).join(", ")}{belumTag.length > 5 ? `, dan ${belumTag.length - 5} lagi` : ""}. Cetak labelnya sebelum berangkat.</p>}
           {belumTag.length > 0 && !terakhir?.baik && <CetakLabelMuatan tugas={muatan.tugas} nomor={belumTag} onSelesai={() => cek.muat({ quiet: true })} />}
           {d.rfid_simulation && belumTag.length > 0 && <Button className="btn-touch w-full" sibuk={sibuk === "tag"} onClick={() => jalan("tag", () => axios.post(`${API}${dasar}/simulate-tags`, { warehouse_id: gudang }))} testId="hp-muat-tag-latihan">Buat label latihan</Button>}
-          <Button className="btn-touch w-full" icon={ScanLine} sibuk={sibuk === "cek"} onClick={mulai} testId="hp-muat-cek-mulai">{terakhir ? "Cek muat lagi" : "Cek roll saat naik truk"}</Button>
+          <Button className="btn-touch w-full" icon={ScanLine} sibuk={sibuk === "cek"} disabled={Boolean(qcSebab && d.qc.tahan_muat)} onClick={mulai} testId="hp-muat-cek-mulai">{terakhir ? "Cek muat lagi" : "Cek roll saat naik truk"}</Button>
           {!terakhir?.baik && izin("approve") && (d.rolls || []).length > 0 && <Button jenis="teks" className="btn-touch w-full" sibuk={sibuk === "setuju"} onClick={setujui} testId="hp-muat-setujui">Setujui tanpa cek muat</Button>}
         </section>
       )}
       <TombolBawah testId="hp-muat-bawah">
         {sesi ? <Button jenis="utama" className="btn-touch btn-primary-cta" sibuk={sibuk === "selesai"} disabled={!nAda} onClick={selesaiCek} testId="hp-muat-cek-selesai">Selesai cek {nAda} roll</Button>
-          : <Button jenis="utama" className="btn-touch btn-primary-cta" icon={Truck} sibuk={sibuk === "berangkat"} disabled={tertahan > 0} onClick={berangkat} testId="hp-muat-berangkat">{tertahan ? `${tertahan} roll ditolak` : "Berangkatkan"}</Button>}
+          : <Button jenis="utama" className="btn-touch btn-primary-cta" icon={Truck} sibuk={sibuk === "berangkat"} disabled={tertahan > 0 || Boolean(qcSebab)} onClick={berangkat} testId="hp-muat-berangkat">{tertahan ? `${tertahan} roll ditolak` : qcSebab ? "Menunggu hasil QC" : "Berangkatkan"}</Button>}
       </TombolBawah>
     </Subhalaman>
   );

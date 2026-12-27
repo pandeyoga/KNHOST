@@ -57,6 +57,7 @@ export const TYPE_LABEL = {
   // 2026-09 — giliran Anda: dokumen berpindah tahap → peran berikutnya diberi tahu
   turn: "Giliran Anda",
   so_qc_requested: "Permintaan QC pesanan",
+  so_qc_lulus: "QC pesanan lulus",
   // 2026-11 — Lapor Bayar CBD & DP (LB-T3..T5): laporan masuk → Finance; putusan → pelapor; batas bayar → sales & admin.
   lapor_bayar_masuk: "Lapor bayar masuk",
   lapor_bayar_diterima: "Lapor bayar diterima",
