@@ -3,6 +3,11 @@
 > **Diminta pemilik 27 Des 2026.** Seluruh fitur tanpa terkecuali, khusus mencari satu pekerjaan yang terbagi ke beberapa pintu, sebelum perbaikan dilanjutkan.
 > Audit ini **hanya membaca dan menguji di salinan data contoh**. Tidak ada kode aplikasi yang diubah. Versi yang diaudit: `511d1439` (sama dengan `main`).
 
+## Keadaan akhir (28 Des 2026)
+Semua gelombang selesai. Mulai baca dari `KEPUTUSAN_PEMILIK.md` (63 jawaban pemilik), `PINTU_RESMI.md` (C30 sampai C43 belum dijawab), `PAKET_PERBAIKAN.md` (urutan kerja), `PENCEGAHAN.md` (penjaga), dan `SEMENTARA.md` (aturan tim).
+Angka: `hasil/B/RINGKASAN.md`. Seberapa banyak yang terlewat: `hasil/F/recall4.jsonl` (11 dari 27 tertangkap lengkap), jadi setiap modul dibaca ulang saat diperbaiki.
+Halaman untuk pemilik dibuat dengan `python alat/halaman/buat.py <folder>`. Kode aplikasi belum diubah; perbaikan menunggu perintah pemilik.
+
 ## Melanjutkan dari sini
 
 Semua keadaan audit ada di folder ini, bukan di ingatan pemeriksanya. Sesi baru cukup:

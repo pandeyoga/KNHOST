@@ -133,7 +133,10 @@
     "PG-986",
     "PG-987",
     "PG-1018",
-    "PG-1167"
+    "PG-1167",
+    "PG-1428",
+    "PG-1386",
+    "PG-1426"
    ],
    "dampak": "Penjualan, makloon, pindah gudang, alat pindai, piutang",
    "besar": "besar",
@@ -163,7 +166,7 @@
    "tahap": 1,
    "nama": "Barang datang masuk stok persis seperti yang dihitung",
    "sumber": "Satu penutup penerimaan dipakai dua cara lama dan baru, dengan isian berbeda. Yang diketik dan yang dipindai tidak dijumlah, dan gudangnya diambil dari PO.",
-   "dirasakan": "250 yard yang datang menjadi 250 yard di stok, di gudang yang benar. Sisanya otomatis menunggu kiriman berikutnya. Roll yang dipindai rekan di saat terakhir ikut masuk.",
+   "dirasakan": "250 yard yang datang menjadi 250 yard di stok, di gudang yang benar. Kurang berapa pun, petugas melapor kendala, dari cara menghitung mana pun. Sisanya otomatis menunggu kiriman berikutnya. Roll yang dipindai rekan di saat terakhir ikut masuk.",
    "temuan": [
     "PG-262",
     "PG-263",
@@ -186,7 +189,8 @@
     "PG-887",
     "PG-889",
     "PG-890",
-    "PG-899"
+    "PG-899",
+    "PG-1410"
    ],
    "dampak": "Pembelian, mutu, hutang, stok",
    "besar": "besar",
@@ -196,7 +200,7 @@
     "kurang_2",
     "hitung_putus"
    ],
-   "pemeriksa": "Uji: enam cara menghitung menghasilkan stok, PO, dan pembukuan yang sama; dua petugas bersamaan",
+   "pemeriksa": "Uji: enam cara menghitung menghasilkan stok, PO, dan pembukuan yang sama; 98 dari 100 diminta lapor kendala di keenamnya; dua petugas bersamaan",
    "sumber_kode": [
     "backend/services/inbound_complete_service.py",
     "backend/services/goods_receipt_close_service.py",
@@ -392,7 +396,7 @@
    "tahap": 1,
    "nama": "Harga yang disimpan adalah harga yang dipakai",
    "sumber": "Mulai berlakunya harga dicatat dengan dua cara, dan harga PT diam-diam menang atas harga umum.",
-   "dirasakan": "Harga yang diganti langsung dipakai di pesanan berikutnya. Setiap layar menulis harga mana yang berlaku. Menggabung barang tidak menghilangkan harga toko.",
+   "dirasakan": "Harga yang diganti langsung dipakai di pesanan berikutnya. Setiap layar menulis harga mana yang berlaku. Harga di bawah harga pokok diperingatkan dan diminta alasannya. Menggabung barang tidak menghilangkan harga toko.",
    "temuan": [
     "PG-072",
     "PG-073",
@@ -482,7 +486,7 @@
    "tahap": 1,
    "nama": "Cara bayar dan PPN toko dibaca di semua pesanan",
    "sumber": "Pesanan membaca cara bayar bawaan PT, bukan yang diisi di kartu toko. Pilihan tanpa PPN hanya ada di kasir.",
-   "dirasakan": "Toko tunai mendapat pesanan tunai. Pesanan khusus untuk toko bayar di muka tidak lagi berhenti di tengah.",
+   "dirasakan": "Toko tunai mendapat pesanan tunai. Uang muka pesanan khusus diatur per PT dan bisa dibedakan per pelanggan, jadi toko bayar di muka tidak lagi berhenti di tengah.",
    "temuan": [
     "PG-005",
     "PG-048",
@@ -584,7 +588,7 @@
    "tahap": 1,
    "nama": "Isi tagihan pemasok diperiksa satu aturan",
    "sumber": "Tagihan barang, jasa makloon, kampanye, dan biaya punya pemeriksa sendiri-sendiri. Diskon PO tidak ikut, PPN tidak dibatasi, dan barang yang belum datang bisa ditagih penuh.",
-   "dirasakan": "Tagihan dari PO terisi diskon dan PPN yang benar. PPN yang salah ketik ditolak. Barang yang belum datang tidak menjadi hutang. Penyetuju selalu melihat selisihnya.",
+   "dirasakan": "Tagihan dari PO terisi diskon dan PPN yang benar. PPN yang salah ketik ditolak. Barang yang belum datang tidak menjadi hutang. Tagihan yang cocok boleh disahkan satu orang berapa pun nilainya; yang berselisih menunggu, dan penyetujunya selalu melihat selisihnya.",
    "temuan": [
     "PG-512",
     "PG-513",
@@ -608,8 +612,7 @@
     "PG-1131",
     "PG-1132",
     "PG-1133",
-    "PG-1352",
-    "PG-1354"
+    "PG-1352"
    ],
    "dampak": "Pembelian, makloon, pemasaran, pajak",
    "besar": "sedang",
@@ -671,9 +674,9 @@
   {
    "kunci": "orang_kedua",
    "tahap": 1,
-   "nama": "Satu aturan orang kedua untuk semua uang keluar",
+   "nama": "Satu aturan orang kedua untuk uang keluar, dan kabar untuk rekening yang diganti",
    "sumber": "Batas dan orang kedua dipasang di tombolnya. Tombol yang lupa dipasangi mengeluarkan uang berapa pun.",
-   "dirasakan": "Uang keluar di atas batas selalu menunggu orang kedua, dari layar mana pun. Rekening pemasok yang diganti juga.",
+   "dirasakan": "Uang keluar di atas batas selalu menunggu orang kedua, dari layar mana pun. Rekening pemasok yang diganti langsung berlaku, tetapi Manajer dan Finance dikabari dan form bayar menandainya.",
    "temuan": [
     "PG-154",
     "PG-507",
@@ -698,7 +701,8 @@
    "butuh": [],
    "tunggu": [
     "A25",
-    "rekening"
+    "rekening",
+    "rekening_gaji"
    ],
    "pemeriksa": "Kode yang mengeluarkan kas tanpa bertanya ke aturan orang kedua ditolak",
    "sumber_kode": [
@@ -776,7 +780,7 @@
    "tahap": 1,
    "nama": "Retur ke pemasok lewat satu jalan",
    "sumber": "Lima pintu melahirkan retur, tiga cara menghitung harganya, dan hanya satu yang menunggu jawaban pemasok.",
-   "dirasakan": "Roll yang keluar adalah roll yang dipilih, harganya harga PO bersih, dan hutang turun sesudah pemasok setuju. Kekurangannya dibuka lagi untuk dibeli.",
+   "dirasakan": "Roll yang keluar adalah roll yang dipilih, harganya harga PO bersih, dan hutang turun sesudah pemasok setuju. Kekurangannya dibuka lagi untuk dibeli. Batas harinya diatur; yang lewat batas tetap bisa diretur dan diberi tanda.",
    "temuan": [
     "PG-211",
     "PG-212",
@@ -1099,7 +1103,7 @@
    "tahap": 1,
    "nama": "Dokumen yang dikirim sama dengan isinya",
    "sumber": "Kirim WhatsApp membuang berkasnya, templat lama tidak dipakai mesin cetak, dan cetakan PO tidak memuat syaratnya.",
-   "dirasakan": "Pelanggan menerima berkasnya. Yang diubah di templat benar-benar tercetak. PO memuat diskon, termin, gudang tujuan, dan penyetuju.",
+   "dirasakan": "Pelanggan menerima berkasnya. Yang diubah di templat benar-benar tercetak. PO memuat diskon, termin, gudang tujuan, dan penyetuju. Batas hari retur di surat jalan sama dengan pengaturannya.",
    "temuan": [
     "PG-661",
     "PG-662",
@@ -1125,7 +1129,9 @@
    "butuh": [],
    "tunggu": [
     "A29",
-    "A30"
+    "A30",
+    "batas_retur_hitung",
+    "batas_retur"
    ],
    "pemeriksa": "Uji: isi cetakan dibandingkan dengan isi dokumennya; kiriman tanpa berkas dianggap gagal",
    "sumber_kode": [
@@ -1288,8 +1294,7 @@
     "PG-752",
     "PG-1256",
     "PG-1259",
-    "PG-1260",
-    "PG-1264"
+    "PG-1260"
    ],
    "dampak": "Gudang, pengiriman, piutang",
    "besar": "sedang",
@@ -1509,7 +1514,8 @@
     "PG-731",
     "PG-732",
     "PG-1166",
-    "PG-1254"
+    "PG-1254",
+    "PG-1383"
    ],
    "dampak": "Pembelian, pengiriman, pesanan khusus, titipan, antar-PT",
    "besar": "sedang",
@@ -1593,7 +1599,7 @@
    "tahap": 2,
    "nama": "Harga pesanan khusus dikunci hanya bila semuanya siap",
    "sumber": "Pesanan satu barang dan banyak barang diperiksa dengan aturan berbeda, dan keputusan pelanggan berlaku untuk barang yang belum digambar.",
-   "dirasakan": "Barang khusus baru dibeli sesudah pelanggan setuju, barangnya punya kode, dan tokonya boleh memesan. Kalau pesanannya gagal terbentuk, tombol ulangnya terlihat.",
+   "dirasakan": "Barang khusus baru dibeli sesudah pelanggan setuju, barangnya punya kode, dan uang mukanya masuk bila toko itu diwajibkan. Toko yang tidak diwajibkan langsung jalan. Kalau pesanannya gagal terbentuk, tombol ulangnya terlihat.",
    "temuan": [
     "PG-098",
     "PG-124",
@@ -1622,7 +1628,7 @@
    "tunggu": [
     "dp_khusus"
    ],
-   "pemeriksa": "Uji: satu dan dua barang melewati pemeriksaan yang sama; pembelian menolak bila pesanannya belum jadi",
+   "pemeriksa": "Uji: satu dan dua barang melewati pemeriksaan yang sama; pembelian menolak bila pesanannya belum jadi; uang muka wajib, tidak wajib, dan yang dibedakan per pelanggan",
    "sumber_kode": [
     "backend/services/special_order_phase2.py",
     "backend/routers/special_orders.py",
@@ -1946,8 +1952,8 @@
    "kunci": "retur_jual",
    "tahap": 2,
    "nama": "Retur pelanggan tuntas sampai rak dan pembukuan",
-   "sumber": "Alur dua tahap hanya mengenal barang yang dibawa sales atau truk, dan nilai barang yang turun mutu tidak ikut saat pindah PT.",
-   "dirasakan": "Retur yang diantar toko tampil di gudang. Roll yang salah dibuang bisa dihidupkan. Retur ke PT penjual tidak meninggalkan saldo minus.",
+   "sumber": "Alur dua tahap hanya mengenal barang yang dibawa sales atau truk, dan nilai barang yang turun mutu tidak ikut saat pindah PT. Roll yang belum diserahkan pun bisa diajukan retur.",
+   "dirasakan": "Retur yang diantar toko tampil di gudang. Hanya roll yang sudah diserahkan yang bisa diretur. Roll yang salah dibuang bisa dihidupkan. Bila rusaknya ternyata karena toko, manajer memutus ditagih kembali atau menjadi kerugian, dan putusannya tercatat. Retur ke PT penjual tidak meninggalkan saldo minus.",
    "temuan": [
     "PG-442",
     "PG-1053",
@@ -1963,7 +1969,8 @@
     "PG-1064",
     "PG-1069",
     "PG-1070",
-    "PG-1339"
+    "PG-1339",
+    "PG-1447"
    ],
    "dampak": "Gudang, antar-PT, pembukuan",
    "besar": "sedang",
@@ -2173,7 +2180,7 @@
    "tahap": 2,
    "nama": "Buku besar dan saldo rekening tidak bisa berjalan sendiri",
    "sumber": "Jurnal manual dan balik jurnal bisa menyentuh kas tanpa mengubah rekeningnya. Kas keluar biasa mengenali pajak hanya dari kata-katanya.",
-   "dirasakan": "Angka Kas & Bank selalu sama dengan saldo rekening. Setoran BPJS hanya lewat menunya.",
+   "dirasakan": "Angka Kas & Bank selalu sama dengan saldo rekening. Setoran BPJS hanya lewat menunya. Kas kecil tidak bisa minus. Bukti foto diatur per PT: tidak wajib (bawaan), wajib semua, atau wajib di atas nominal.",
    "temuan": [
     "PG-548",
     "PG-549",
@@ -2366,7 +2373,7 @@
    "tahap": 2,
    "nama": "Absen melewati tengah malam",
    "sumber": "Absen dihitung per tanggal, bukan per shift.",
-   "dirasakan": "Yang masuk malam dan pulang pagi tercatat satu hari kerja yang benar.",
+   "dirasakan": "Yang lembur melewati tengah malam tercatat sampai pagi di satu hari kerja. Shift malam penuh sudah siap walau belum ada yang memakai.",
    "temuan": [
     "PG-602",
     "PG-610",
@@ -2402,7 +2409,7 @@
    "tahap": 3,
    "nama": "Gudang: penerimaan dan rak",
    "sumber": "Pintu lama masih punya tombol, atau tiap layar menulis aturannya sendiri.",
-   "dirasakan": "Satu cara terima di komputer dan HP. Kabar dan sisa PO terlihat di meja gudang.",
+   "dirasakan": "Satu cara terima di komputer dan HP. Kabar dan sisa PO terlihat di meja gudang. Pindah gedung di satu lokasi cukup dengan daftar roll.",
    "temuan": [],
    "dampak": "Pembelian, mutu",
    "besar": "sedang",
@@ -2544,7 +2551,9 @@
     "periksa_pekerjaan",
     "periksa_alamat_yatim"
    ],
-   "masalah_lama": [],
+   "masalah_lama": [
+    "domain MS-04"
+   ],
    "bidang": [
     "barang_harga"
    ]
@@ -2651,7 +2660,7 @@
    "tahap": 3,
    "nama": "Retur pelanggan",
    "sumber": "Pintu lama masih punya tombol, atau tiap layar menulis aturannya sendiri.",
-   "dirasakan": "Satu formulir, satu daftar barang tiba, satu jadwal jemput.",
+   "dirasakan": "Satu formulir, satu daftar barang tiba, satu jadwal jemput. Batas hari retur pelanggan diatur; yang lewat batas tetap bisa diajukan dan diberi tanda.",
    "temuan": [],
    "dampak": "Gudang, pengiriman",
    "besar": "sedang",
@@ -2660,7 +2669,8 @@
    ],
    "tunggu": [
     "batas_retur",
-    "retur_toko"
+    "retur_toko",
+    "batas_retur_hitung"
    ],
    "pemeriksa": "Jumlah pintu berbeda aturan di modul ini turun, dan tidak ada jalan lama yang tertinggal",
    "sumber_kode": [],
@@ -2736,7 +2746,7 @@
    "tahap": 3,
    "nama": "Kas dan bank",
    "sumber": "Pintu lama masih punya tombol, atau tiap layar menulis aturannya sendiri.",
-   "dirasakan": "Setiap jenis biaya punya satu pintu yang jelas.",
+   "dirasakan": "Setiap jenis biaya punya satu pintu yang jelas, dan setiap form uang punya tempat bukti yang mengikuti pengaturan yang sama.",
    "temuan": [],
    "dampak": "Hutang, SDM",
    "besar": "sedang",
@@ -2964,7 +2974,25 @@
     "PG-1375",
     "PG-1380",
     "PG-1382",
-    "PG-1330"
+    "PG-1330",
+    "PG-1489",
+    "PG-1427",
+    "PG-1500",
+    "PG-1487",
+    "PG-1488",
+    "PG-1457",
+    "PG-1462",
+    "PG-1392",
+    "PG-1497",
+    "PG-1461",
+    "PG-1478",
+    "PG-1477",
+    "PG-1491",
+    "PG-1498",
+    "PG-1499",
+    "PG-1501",
+    "PG-1389",
+    "PG-1460"
    ],
    "dampak": "Semua modul",
    "besar": "besar",
@@ -2989,8 +3017,8 @@
    "kunci": "nama",
    "tahap": 4,
    "nama": "Satu nama untuk satu hal",
-   "sumber": "Nama ditulis di tiap layar tanpa daftar bersama.",
-   "dirasakan": "Lepas, Selesai, Terkirim, dan Batalkan berarti sama di semua layar.",
+   "sumber": "Nama dan tulisan keadaan dibuat di tiap layar tanpa daftar bersama, dan tidak semua layar membaca keadaan dari dokumennya.",
+   "dirasakan": "Dikirim, Terkirim, Diterima, Selesai, dan Batalkan berarti sama di semua layar, kabar, dan cetakan. Yang baru sebagian ditulis sebagian.",
    "temuan": [
     "PG-106",
     "PG-149",
@@ -3018,15 +3046,64 @@
     "PG-1248",
     "PG-1252",
     "PG-1323",
-    "PG-1342"
+    "PG-1342",
+    "PG-1387",
+    "PG-1388",
+    "PG-1390",
+    "PG-1429",
+    "PG-1438",
+    "PG-1465",
+    "PG-1394",
+    "PG-1441",
+    "PG-1437",
+    "PG-1486",
+    "PG-1442",
+    "PG-1443",
+    "PG-1472",
+    "PG-1401",
+    "PG-1400",
+    "PG-1440",
+    "PG-1449",
+    "PG-1435",
+    "PG-1432",
+    "PG-1395",
+    "PG-1448",
+    "PG-1431",
+    "PG-1405",
+    "PG-1408",
+    "PG-1469",
+    "PG-1423",
+    "PG-1446",
+    "PG-1450",
+    "PG-1455",
+    "PG-1453",
+    "PG-1404",
+    "PG-1415",
+    "PG-1451",
+    "PG-1406",
+    "PG-1445",
+    "PG-1391",
+    "PG-1035",
+    "PG-1436",
+    "PG-1452",
+    "PG-1393",
+    "PG-1412",
+    "PG-1414",
+    "PG-1413",
+    "PG-1433",
+    "PG-1459",
+    "PG-1409",
+    "PG-1444",
+    "PG-1470",
+    "PG-1439"
    ],
    "dampak": "Semua modul",
-   "besar": "kecil",
+   "besar": "sedang",
    "butuh": [
     "penjaga"
    ],
    "tunggu": [],
-   "pemeriksa": "Kata kerja yang berakibat berbeda tidak boleh sama",
+   "pemeriksa": "Kata kerja yang berakibat berbeda tidak boleh sama; tulisan keadaan yang tidak diambil dari kamusnya ditolak",
    "sumber_kode": [],
    "pemeriksa_kode": [
     "verify_nama_layar",
@@ -3036,12 +3113,45 @@
    "bidang": []
   },
   {
+   "masalah_lama": [],
+   "bidang": [],
+   "kunci": "cari",
+   "tahap": 4,
+   "nama": "Satu cara mencari di semua kotak cari",
+   "sumber": "Tiap kotak cari menulis sendiri apa yang dicarinya dan bagaimana mencocokkannya.",
+   "dirasakan": "Nomor HP, nomor roll, label pemasok, kode lama, dan nomor dokumen ditemukan di mana pun diketik, juga dengan huruf kecil atau spasi di ujungnya.",
+   "temuan": [
+    "PG-949",
+    "PG-1474",
+    "PG-1398",
+    "PG-1397",
+    "PG-1476",
+    "PG-1421",
+    "PG-1399",
+    "PG-1424"
+   ],
+   "dampak": "Semua modul",
+   "besar": "sedang",
+   "butuh": [],
+   "tunggu": [],
+   "pemeriksa": "Kotak cari yang tidak memakai pencari bersama ditolak; uji: satu kata dicari di semua kotak",
+   "sumber_kode": [
+    "backend/pagination.py",
+    "backend/services/katalog_service.py"
+   ],
+   "pemeriksa_kode": [
+    "uji_cari_sama(baru)"
+   ]
+  },
+  {
    "kunci": "luar_foto",
    "tahap": 4,
    "nama": "Foto surat jalan yang tebal terbaca utuh",
    "sumber": "Pembaca foto berhenti di 5 halaman, di batas panjang jawaban, atau sesudah 60 detik.",
    "dirasakan": "Surat jalan 20 halaman terbaca semua. Halaman yang gagal disebut namanya. Memotret halaman dua kali tidak menggandakan roll.",
-   "temuan": [],
+   "temuan": [
+    "PG-1411"
+   ],
    "dampak": "Penerimaan",
    "besar": "besar",
    "butuh": [],
@@ -3060,7 +3170,9 @@
    "nama": "Gerbang RFID bisa dipercaya sebelum dipakai harian",
    "sumber": "Gerbang belum bisa membedakan truk, sinyal lemah, dan dua pintu yang bersebelahan.",
    "dirasakan": "Layar gerbang menunjukkan barang yang lewat dan yang belum. Dua truk tidak tercampur.",
-   "temuan": [],
+   "temuan": [
+    "PG-1473"
+   ],
    "dampak": "Pengiriman, alat pindai, printer",
    "besar": "besar",
    "butuh": [],
@@ -3082,8 +3194,10 @@
    "tahap": 4,
    "nama": "Layar gudang dan kirim untuk pesanan besar",
    "sumber": "Layar disusun untuk pesanan kecil. Pesanan 133 roll membuat tombol dan daftarnya hilang dari pandangan.",
-   "dirasakan": "Satu halaman menceritakan semua truk satu pesanan. Muatan diisi per roll. Sopir tahu semua gudang jemputnya.",
-   "temuan": [],
+   "dirasakan": "Satu halaman menceritakan semua truk satu pesanan. Muatan diisi per roll. Sopir tahu semua gudang jemputnya. Sopir tidak menerima uang, jadi HP-nya tidak punya isian uang.",
+   "temuan": [
+    "PG-1430"
+   ],
    "dampak": "Gudang, pengiriman, HP",
    "besar": "besar",
    "butuh": [
@@ -3111,17 +3225,55 @@
   {
    "kunci": "luar_tanya",
    "tahap": 4,
-   "nama": "Laporan siap pakai dan Tanya KN",
-   "sumber": "Judul laporan tidak mengikuti periodenya, dan kalimat Tertinggi hanya menyebut baris pertama.",
-   "dirasakan": "Judul, isi, dan kalimat ringkasannya cocok. Lebih banyak pertanyaan bisa dijawab.",
-   "temuan": [],
-   "dampak": "Laporan, Kotak Kerja",
-   "besar": "sedang",
+   "nama": "Tanya KN dan laporan siap pakai menjawab sama dengan layarnya",
+   "sumber": "Tanya KN punya penyaring, batas baris, dan tulisannya sendiri, tidak memakai yang dipakai layarnya. Yang tidak dikenalnya dijawab kosong, bukan ditolak.",
+   "dirasakan": "Jumlahnya utuh, toko dan tanggal yang diminta benar-benar dipakai, dan jawabannya sama dengan layarnya. Judul, isi, dan kalimat ringkasannya cocok.",
+   "temuan": [
+    "PG-1468",
+    "PG-1467",
+    "PG-1466",
+    "PG-1463",
+    "PG-1482",
+    "PG-1458",
+    "PG-1479",
+    "PG-1484",
+    "PG-1483",
+    "PG-1485",
+    "PG-1396",
+    "PG-1464",
+    "PG-1425",
+    "PG-1454",
+    "PG-1475",
+    "PG-1402",
+    "PG-1403",
+    "PG-1471",
+    "PG-1456",
+    "PG-1496",
+    "PG-1495",
+    "PG-1494",
+    "PG-1480",
+    "PG-1493",
+    "PG-1481",
+    "PG-1490",
+    "PG-488",
+    "PG-685",
+    "PG-686",
+    "PG-701",
+    "PG-709",
+    "PG-1221",
+    "PG-1222",
+    "PG-1223",
+    "PG-1230",
+    "PG-1231",
+    "PG-1247"
+   ],
+   "dampak": "Semua laporan, Kotak Kerja",
+   "besar": "besar",
    "butuh": [
     "angka"
    ],
    "tunggu": [],
-   "pemeriksa": "Uji: judul dan kalimat laporan dibandingkan dengan isinya",
+   "pemeriksa": "Uji: pertanyaan yang sama dijawab tiap alat Tanya KN dan layarnya, lalu dibandingkan; judul dan kalimat laporan dibandingkan dengan isinya",
    "sumber_kode": [],
    "pemeriksa_kode": [],
    "masalah_lama": [
@@ -3133,7 +3285,5 @@
    "bidang": []
   }
  ],
- "menyusul": {
-  "L/L10:barang_keluar.muat|hp_gudang~perjalanan|angka_beda:truk_salah": "isi_sj"
- }
+ "menyusul": {}
 }

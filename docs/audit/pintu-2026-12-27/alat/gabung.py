@@ -10,8 +10,9 @@ Penilaian manusia ada di hasil/B/putusan_*.json (tidak pernah ditulis skrip ini)
   putusan_pintu.json   {baku: [["P02:nama_lama:nama pintu", ...pintu yang sama], ...]}; yang pertama menjadi nama pintunya
   putusan_nilai.json   {baku: {"nilai": .., "sebab": ..}} bila nilai terburuk antar paket tidak tepat
   putusan_temuan.json  gabung [[induk, anggota, ...]], mirip [[..]], pekerjaan {induk: baku}, tambahan [temuan baru gelombang B, termasuk asal masalah_lama],
-                       berat {kode: {berat, alasan}} = berat sesudah dibuktikan, bukti_uji {kode: {hasil, alasan}} bila hitungan otomatis tidak tepat,
+                       berat {kode: {berat, alasan}} = berat sesudah dibuktikan, bukti_uji {kode: {hasil, alasan}} bila hitungan otomatis tidak tepat, atau "disengaja" bila sesuai keputusan pemilik,
                        netral {kode: {judul, ...}} = kalimat pengganti untuk celah akses (rinciannya di luar repo)
+                       perbaiki {kode: {judul, terjadi, ..., sebab}} = kalimat yang dibetulkan menurut hasil uji; sesudah itu temuannya terbukti utuh, sebab-nya menjadi catatan uji
                        tunda [paket] = keluaran yang belum final, mis. ["L10"]: berkasnya dilewati sampai namanya dihapus dari sini; putusan yang sudah menunjuknya boleh ditulis lebih dulu
   putusan_kelas.json   {kode: {kelompok, menyangkut}} bila perkiraan `kira_kelas` tidak tepat
   putusan_masalah_lama.json  masalah yang sudah diketahui sebelum audit dan putusannya masing-masing
@@ -59,7 +60,9 @@ def tulis(nama, baris):
     (B / nama).write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in baris), encoding="utf8")
 
 NAMA, TUJUAN, GEL = putusan("nama"), {}, "ACDELF"   # F selalu terakhir: ukuran yang terlewat, bukan sumber temuan
-UJI = ["terbukti", "terbukti_sebagian", "belum_dijalankan", "terbantah"]
+UJI = ["terbukti", "terbukti_sebagian", "belum_dijalankan", "terbantah", "disengaja"]
+LUAR = {"terbantah", "disengaja"}   # tetap ada di daftar, tidak dihitung
+BERJALAN = {"L10", "L11"}   # lensa yang menemukan dengan menjalankan aplikasinya, bukan membaca kode
 KELOMPOK = {"normal": "Dipakai biasa pun salah", "tergantung_pintu": "Tergantung pintu yang dipakai", "kejadian_lapangan": "Muncul saat ada kejadian di lapangan"}
 MENYANGKUT = {"uang": "Uang", "stok": "Stok", "pajak": "Pajak", "barang_salah_kirim": "Barang salah kirim", "waktu": "Hanya waktu orang"}
 
@@ -171,9 +174,10 @@ def buat_pekerjaan(temuan=()):
 
 # ── 3. temuan ───────────────────────────────────────────────────────────────
 def semua_temuan():
-    d = [x for g in GEL for x in semua("temuan", g)]; P = putusan("temuan"); netral = P.get("netral", {})
+    d = [x for g in GEL for x in semua("temuan", g)]; P = putusan("temuan"); netral = P.get("netral", {}); betul = P.get("perbaiki", {})
     for x in d: x["ref"] = rujuk(x)
     d += [{**x, "_p": "B", "_g": "B", "ref": "B:" + x["kunci"]} for x in P.get("tambahan", [])]
+    d = [{**x, **{f: v for f, v in betul[x["ref"]].items() if f != "sebab"}} if x["ref"] in betul else x for x in d]
     return [{**x, **netral[x["ref"]], "_netral": True} if x["ref"] in netral else x for x in d]
 
 LAPANGAN = re.compile(r"batal|sinyal|bersamaan|serentak|sebagian|rusak|hilang|gagal|terlambat|salah (ketik|tekan|ukur|hitung|kirim)|terlanjur|bulan(nya)? (sudah )?(di)?tutup|pindah PT|berhenti|susulan|sesudah|dua kali|dikembalikan|menolak|ditolak|mogok", re.I)
@@ -190,7 +194,7 @@ def kira_kelas(x):
     return k, sorted(m, key=list(MENYANGKUT).index) or ["waktu"]
 
 def bukti_satu(x, baris):
-    """Hasil pembuktian satu temuan: gelombang C dan E menemukan dengan menjalankan; D hanya bila barisnya ditandai dijalankan; A dan L dibaca dari kode."""
+    """Hasil pembuktian satu temuan: gelombang C dan E menemukan dengan menjalankan; D hanya bila barisnya ditandai dijalankan; A dan L dibaca dari kode, kecuali lensa di BERJALAN."""
     h = set()
     for u in baris:
         s = u.get("hasil"); q = u.get("koreksi"); sebab = str(q.get("sebab") if isinstance(q, dict) else q or "")
@@ -200,7 +204,7 @@ def bukti_satu(x, baris):
     if "terbantah" in h and h & {"terbukti", "terbukti_sebagian"}: return "terbukti_sebagian"
     for s in UJI[:2] + ["terbantah"]:
         if s in h: return s
-    return "terbukti" if x["_g"] in "CE" or x["_g"] == "D" and "kode" not in h else "belum_dijalankan"
+    return "terbukti" if x["_g"] in "CE" or x["_p"] in BERJALAN and "dari kode" not in str(x.get("berkas")) or x["_g"] == "D" and "kode" not in h else "belum_dijalankan"
 
 def buat_temuan():
     P = putusan("temuan"); T = {x["ref"]: x for x in semua_temuan()}; induk = {}
@@ -226,8 +230,10 @@ def buat_temuan():
              "yakin": min((t["yakin"] for t in ang), key=YAKIN.index), "uji": unik(str(t.get("uji") or "") for t in ang), "asal": a}
         if len(a) > 1: b["anggota"] = [{"asal": q, **{s: T[q][s] for s in ("jenis", "berat", "judul", "terjadi", "akibat")}} for q in a[1:]]
         satu = {q: P.get("bukti_uji", {}).get(q, {}).get("hasil") or bukti_satu(T[q], barisnya(q)) for q in a}
+        for q in a:   # kalimatnya sudah dibetulkan menurut hasil uji, jadi yang tertulis sekarang terbukti utuh
+            if P.get("perbaiki", {}).get(q, {}).get("sebab") and satu[q] == "terbukti_sebagian" and q not in P.get("bukti_uji", {}): satu[q] = "terbukti"
         b["bukti_uji"] = satu[r] if satu[r] in UJI[:2] else min(satu.values(), key=UJI.index)
-        catatan = unik(P.get("bukti_uji", {}).get(q, {}).get("alasan") for q in a)
+        catatan = unik(v for q in a for v in (P.get("bukti_uji", {}).get(q, {}).get("alasan"), P.get("perbaiki", {}).get(q, {}).get("sebab")))
         if catatan: b["catatan_uji"] = " · ".join(catatan)
         ganti = [(P["berat"][q], q) for q in a if q in P.get("berat", {})]
         if ganti:   # berat sesudah dibuktikan; berat asal dan alasannya disimpan
@@ -278,11 +284,11 @@ def buat_angka(no):
 def buat_pola(temuan, no):
     P = putusan("pola"); milik = {no[r]: k for r, k in P.get("temuan", {}).items() if r in no}; kel = defaultdict(list)
     for x in temuan: x["pola"] = milik.get(x["no"]) or P["bawaan"][x["jenis"]]
-    bantah = sum(x["bukti_uji"] == "terbantah" for x in temuan); temuan = [x for x in temuan if x["bukti_uji"] != "terbantah"]
+    bantah, sengaja = (sum(x["bukti_uji"] == u for x in temuan) for u in ("terbantah", "disengaja")); temuan = [x for x in temuan if x["bukti_uji"] not in LUAR]
     for x in temuan: kel[x["pola"]].append(x)
     hit = Counter(x["berat"] for x in temuan)
     b = [f'# Mengapa ini terus terjadi: {len(P["pola"])} sebab', "", "> Dibuat skrip (`python alat/gabung.py`) dari `putusan_pola.json`; jangan diubah dengan tangan.", "",
-         f'{len(temuan)} temuan ({hit["berat"]} berat, {hit["sedang"]} sedang, {hit["ringan"]} ringan; {bantah} yang terbantah tidak dihitung) dikelompokkan menurut sebabnya. Satu temuan hanya masuk satu sebab, yaitu yang paling dekat. '
+         f'{len(temuan)} temuan ({hit["berat"]} berat, {hit["sedang"]} sedang, {hit["ringan"]} ringan; {bantah} yang terbantah dan {sengaja} yang memang disengaja tidak dihitung) dikelompokkan menurut sebabnya. Satu temuan hanya masuk satu sebab, yaitu yang paling dekat. '
          "Memperbaiki sebabnya menutup banyak temuan sekaligus dan mencegah yang baru.", "",
          "| Sebab | Temuan | Berat |", "|---|---|---|"]
     urut = sorted(P["pola"], key=lambda p: (-sum(x["berat"] == "berat" for x in kel[p["kode"]]), -len(kel[p["kode"]])))
@@ -305,7 +311,7 @@ def buat_lama(no):
 
 # ── 7. ringkasan ────────────────────────────────────────────────────────────
 def buat_ringkasan(temuan, kerja, lama):
-    T = [x for x in temuan if x["bukti_uji"] != "terbantah"]
+    T = [x for x in temuan if x["bukti_uji"] not in LUAR]
     def tabel(judul, nama, kunci, urut=False):
         n = defaultdict(Counter)
         for x in T:
@@ -315,13 +321,14 @@ def buat_ringkasan(temuan, kerja, lama):
     h, u, ub = Counter(x["berat"] for x in T), Counter(x["bukti_uji"] for x in temuan), Counter(x["bukti_uji"] for x in T if x["berat"] == "berat"); L = Counter(x["putusan"] for x in lama)
     ada = {g: sorted({f.name.split(".")[0] for f in A.glob(f"hasil/{g}/*.temuan.jsonl")}) for g in GEL}
     b = ["# Angka ringkas daftar temuan", "", "> Dibuat skrip (`python alat/gabung.py`); jangan diubah dengan tangan.", "",
-         f'**{len(T)} temuan**: {h["berat"]} berat, {h["sedang"]} sedang, {h["ringan"]} ringan. Digabung dari {sum(len(x["asal"]) for x in temuan)} catatan pemeriksa. {u["terbantah"]} temuan lain terbantah saat dijalankan; tetap ada di daftar, tidak dihitung.', "",
-         "| Pembuktian | Semua | Berat |", "|---|---|---|", f'| Terbukti saat dijalankan | {u["terbukti"]} | {ub["terbukti"]} |', f'| Terbukti sebagian | {u["terbukti_sebagian"]} | {ub["terbukti_sebagian"]} |', f'| Dibaca dari kode, belum dijalankan | {u["belum_dijalankan"]} | {ub["belum_dijalankan"]} |', f'| Terbantah | {u["terbantah"]} | - |', "",
+         f'**{len(T)} temuan**: {h["berat"]} berat, {h["sedang"]} sedang, {h["ringan"]} ringan. Digabung dari {sum(len(x["asal"]) for x in temuan)} catatan pemeriksa. {u["terbantah"]} temuan lain terbantah saat dijalankan dan {u["disengaja"]} memang disengaja menurut keputusan pemilik; tetap ada di daftar, tidak dihitung.', "",
+         "| Pembuktian | Semua | Berat |", "|---|---|---|", f'| Terbukti saat dijalankan | {u["terbukti"]} | {ub["terbukti"]} |', f'| Terbukti sebagian | {u["terbukti_sebagian"]} | {ub["terbukti_sebagian"]} |', f'| Dibaca dari kode, belum dijalankan | {u["belum_dijalankan"]} | {ub["belum_dijalankan"]} |', f'| Terbantah | {u["terbantah"]} | - |', f'| Memang disengaja | {u["disengaja"]} | - |', "",
          f'Pekerjaan di aplikasi: {len(kerja)}, {sum(x["jumlah_pintu"] > 1 for x in kerja)} di antaranya punya lebih dari satu pintu.']
     b += tabel("Per bidang", {k: k.replace("_", " ") for k in BIDANG}, "bidang") + tabel("Per sebab", {p["kode"]: p["judul"] for p in putusan("pola")["pola"]}, "pola", True) + tabel("Kapan munculnya", KELOMPOK, "kelompok")
     b += tabel("Yang disangkut", MENYANGKUT, "menyangkut") + ["", "Satu temuan bisa menyangkut lebih dari satu hal, jadi jumlah tabel ini melebihi jumlah temuan. Kelompok dan yang disangkut untuk temuan sedang dan ringan sebagian besar perkiraan skrip dari kalimatnya; yang berat diperiksa satu per satu."]
     b += ["", "## Berat yang berubah sesudah dibuktikan", "", "| Nomor | Dulu | Sekarang | Alasan |", "|---|---|---|---|"] + [f'| {x["no"]} {x["judul"]} | {x["berat_lama"]} | {x["berat"]} | {x["alasan_berat"]} |' for x in temuan if x.get("berat_lama")]
     b += ["", "## Terbantah saat dijalankan", "", "| Nomor | Yang sebenarnya |", "|---|---|"] + [f'| {x["no"]} {x["judul"]} | {next((d["nyata"] for d in x["dibuktikan"] if d["hasil"] == "terbantah"), x.get("catatan_uji", ""))} |' for x in temuan if x["bukti_uji"] == "terbantah"]
+    b += ["", "## Memang disengaja", "", "| Nomor | Keputusannya |", "|---|---|"] + [f'| {x["no"]} {x["judul"]} | {x.get("catatan_uji", "")} |' for x in temuan if x["bukti_uji"] == "disengaja"]
     b += ["", "## Masalah yang sudah diketahui sebelum audit", "", f'{len(lama)} masalah lama diputus satu per satu di `masalah_lama.jsonl`: {L["tercakup"]} sudah tercakup, {L["ditambahkan"]} ditambahkan ke daftar, {L["sudah_tidak_ada"]} sudah tidak ada, {L["di_luar_audit"]} di luar audit ini (bukan soal pintu ganda, tetap dicatat).']
     b += ["", "## Keluaran yang sudah masuk", ""] + [f'* Gelombang {g}: {", ".join(v)}' for g, v in ada.items() if v]
     (B / "RINGKASAN.md").write_text("\n".join(b) + "\n", encoding="utf8")
@@ -337,7 +344,7 @@ def periksa():
     g += [f"bidang tidak dikenal: {x['id']}" for x in kerja if x["bidang"] not in BIDANG] + [f'{x["no"]}: pekerjaan {x["pekerjaan"]} tidak ada di pekerjaan.jsonl' for x in hasil if x["pekerjaan"] not in id_]
     g += [f"aturan nama tidak terpakai: {k}" for k in NAMA.get("aturan", {}) if not k.endswith("@*") and k not in peta and not ditunda(k)]
     ap = {f'{x["_p"]}:{x["id"]}:{p["nama"]}' for x in semua("pekerjaan") for p in x["pintu"]}; g += [f"putusan pintu tidak dikenal: {c}" for d in putusan("pintu").values() for s in d for c in s if c not in ap]
-    r = {x["ref"] for x in T}; P = putusan("temuan"); g += [f"putusan temuan tidak dikenal: {q}" for d in P.get("gabung", []) + P.get("mirip", []) + [P.get(n, {}) for n in ("berat", "bukti_uji", "netral")] + [putusan("kelas")] for q in d if q not in r and not ditunda(q)]
+    r = {x["ref"] for x in T}; P = putusan("temuan"); g += [f"putusan temuan tidak dikenal: {q}" for d in P.get("gabung", []) + P.get("mirip", []) + [P.get(n, {}) for n in ("berat", "bukti_uji", "netral", "perbaiki")] + [putusan("kelas")] for q in d if q not in r and not ditunda(q)]
     lama = baca(B / "masalah_lama.jsonl"); g += [f'masalah lama {x["sumber"]} tanpa putusan' for x in lama if x["putusan"] not in ("tercakup", "ditambahkan", "sudah_tidak_ada", "di_luar_audit") or x["putusan"] in ("tercakup", "ditambahkan") and not x["temuan"]]
     g += [f"masalah lama dobel: {k}" for k, n in Counter(x["sumber"] for x in lama).items() if n > 1] + [f'{x["no"]}: pola {x.get("pola")} tidak dikenal' for x in hasil if x.get("pola") not in {p["kode"] for p in putusan("pola")["pola"]}]
     ag = baca(B / "angka.jsonl"); ada = {i for x in ag for i in x["anggota"]}; g += [f'angka tidak masuk: {x["id"]}' for x in semua("angka") if x.get("nama") not in ("-", "", None) and x["id"] not in ada]

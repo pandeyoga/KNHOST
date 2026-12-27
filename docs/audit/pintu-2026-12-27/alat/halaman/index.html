@@ -74,8 +74,8 @@ a{color:light-dark(#2943a8,#a9b9ff)}
 </style></head><body>
 <header class="kepala"><div class="w dua">
 <div><h1>{{total}} masalah, tetapi yang harus dibereskan dulu {{sumber}} sumber</h1>
-<p>Audit ini mencari satu hal: pekerjaan yang bisa diselesaikan lewat beberapa layar, dengan aturan atau hasil yang berbeda. Belum ada satu pun yang diperbaiki. Semuanya menunggu jawaban Anda.</p>
-<p>Versi pertama, 28 Desember 2026. Tiga pemeriksaan masih berjalan, jadi angkanya masih bisa bertambah. Jawaban yang sudah Anda isi tidak hilang saat halaman ini diperbarui.</p></div>
+<p>Audit ini mencari satu hal: pekerjaan yang bisa diselesaikan lewat beberapa layar, dengan aturan atau hasil yang berbeda. Belum ada satu pun yang diperbaiki.</p>
+<p>Versi akhir, 28 Desember 2026. Semua pemeriksaan sudah selesai. 63 jawaban Anda sudah tercatat, dan tinggal {{baru}} pertanyaan baru.</p></div>
 <div class="corong" aria-label="Dari semua masalah ke sumbernya">
 <div><b>{{total}}</b><span>masalah ditemukan</span><i style="width:100%"></i></div>
 <div><b>{{berat}}</b><span>berat: stok, uang, atau pajak bisa salah</span><i id="cb"></i></div>
@@ -87,9 +87,9 @@ a{color:light-dark(#2943a8,#a9b9ff)}
 <section id="s-ringkasan">
 <h2>Yang perlu Anda lakukan</h2>
 <ol class="langkah">
-<li><h3>Jawab 8 pertanyaan pertama</h3>Ini yang paling banyak menahan perbaikan. <a href="#pertanyaan">Buka pertanyaan</a></li>
-<li><h3>Setujui 30 usul cara kerja</h3>Tiap usul menyebut satu pintu resmi dan pintu mana yang ditutup. Bila setuju semua, cukup satu tombol, lalu ubah nomor yang tidak cocok. <a href="#cara-kerja">Buka usul</a></li>
+<li><h3>Jawab {{baru}} pertanyaan baru</h3>Muncul dari pemeriksaan terakhir. Letaknya paling atas di bagian Pertanyaan. Tidak ada yang mengubah jawaban Anda sebelumnya. <a href="#pertanyaan">Buka pertanyaan</a></li>
 <li><h3>Bagikan aturan sementara ke tim</h3>Berlaku sampai perbaikannya terpasang. Bagian gaji dan tutup Desember mendesak karena tinggal beberapa hari. <a href="#sementara">Buka aturan</a></li>
+<li><h3>Beri tahu kapan perbaikannya dimulai</h3>Tahap 0 dan Tahap 1 siap dikerjakan. Aplikasi yang dipakai tim baru berubah kalau Anda mengizinkan rilisnya. <a href="#urutan">Buka urutannya</a></li>
 </ol>
 <div class="dua blok"><div>
 <h2>Keadaan sebenarnya</h2>
@@ -100,7 +100,7 @@ a{color:light-dark(#2943a8,#a9b9ff)}
 <li><b>Kapan yang berat muncul:</b> {{lapangan}} saat ada kejadian di lapangan, {{pintu}} tergantung pintu yang dipakai, dan {{biasa}} walau dipakai seperti biasa.</li>
 </ul></div><div>
 <h2>Di mana yang berat</h2><div class="bid" id="bid"></div></div></div>
-<div class="blok"><h2>Tiga sebab di balik separuh masalah</h2>
+<div class="blok"><h2>Tiga sebab yang paling banyak</h2>
 <ul>
 <li><b>Aturannya dipasang di tombolnya</b>, bukan di tempat hasilnya dicatat. Tombol lain untuk pekerjaan yang sama tidak ikut aturan itu. Contoh: batas mutu toko hanya diperiksa saat Ganti roll.</li>
 <li><b>Satu catatan berubah, yang bergantung padanya tidak ikut.</b> Contoh: pesanan khusus batal, bahannya tetap dibelikan.</li>
@@ -117,7 +117,7 @@ a{color:light-dark(#2943a8,#a9b9ff)}
 </section>
 
 <section id="s-pertanyaan"><h2>Pertanyaan usaha</h2>
-<p>Hanya Anda yang tahu jawabannya. Urut dari yang paling menahan perbaikan. Yang belum dijawab boleh dimulai dengan saran sebagai isian awal yang bisa Anda ubah nanti, kecuali yang menyangkut data asli.</p>
+<p>Hanya Anda yang tahu jawabannya. Yang belum dijawab boleh dimulai dengan saran sebagai isian awal yang bisa Anda ubah nanti.</p>
 <div class="bar" data-bar="C"></div><div id="isiC"></div></section>
 
 <section id="s-cara-kerja"><h2>Usul cara kerja per tim</h2>
@@ -150,13 +150,12 @@ a{color:light-dark(#2943a8,#a9b9ff)}
 <li><b>Alur ujung ke ujung.</b> Dari pesanan sampai uang masuk, dari beli sampai bayar, makloon, retur, antar-PT, gaji, dan tutup bulan. Di akhir tiap cerita, stok dan uangnya dicocokkan.</li>
 <li><b>Semua uji memakai salinan data contoh.</b> Data asli Anda tidak disentuh.</li></ul>
 <div class="catatan"><h3>Audit ini belum menangkap semuanya</h3>
-<p>Kemampuannya diukur dengan masalah lama yang sudah diketahui. Dari 40 yang belum pernah dipakai mengukur, 10 tertangkap lengkap, 20 sebagian, dan 10 terlewat. Karena itu tiga pemeriksaan tambahan dijalankan. Masalah lama yang menyangkut pintu ganda juga dimasukkan ke daftar ini, jadi tetap ikut diperbaiki.</p></div>
+<p>Kemampuannya diukur dengan masalah lama yang sudah diketahui. Dari 27 yang belum pernah dipakai mengukur, 11 tertangkap lengkap, 4 sebagian, dan 12 terlewat. Empat dari yang terlewat dulu dinilai berat.</p><p>Jadi isi daftarnya bisa dipercaya, tetapi masih ada masalah lain yang belum terlihat. Masalah lama yang terlewat sudah dimasukkan ke daftar ini. Untuk sisanya, setiap modul dibaca ulang saat diperbaiki dan ditinjau pemeriksa lain, dan kejadian nyata dari tim Anda sangat membantu. </p></div>
 <div class="blok"><h3>Yang belum diuji</h3><ul>
 <li>Data asli Anda. Pertanyaan C02 meminta izin memeriksanya, hanya membaca.</li>
 <li>Alat RFID, printer, dan gerbang sungguhan. Yang dipakai alat tiruan.</li>
 <li>Sebagian besar langkah dijalankan lewat server dengan isian yang sama seperti layarnya. Layar komputer dan HP dibuka untuk bagian tertentu saja.</li></ul></div>
-<div class="blok"><h3>Yang masih berjalan</h3><ul>
-<li>Keadaan barang yang sama tetapi ditulis berbeda di dua layar.</li><li>Jawaban Tanya KN, kabar, dan pengingat dibanding layarnya.</li><li>Pengujian temuan yang baru dibaca dari kode, termasuk 40 yang diambil acak.</li></ul></div>
+<div class="blok"><h3>Seberapa benar temuan yang belum dijalankan</h3><p>40 di antaranya diambil acak lalu diuji. Pada 37, inti masalahnya benar. Pada 3 sisanya, sebagian isinya keliru.</p></div>
 <p class="blok">Celah akses sengaja tidak ditulis di halaman ini. Itu disampaikan terpisah lewat obrolan.</p></section>
 </main>
 <script>
@@ -203,12 +202,12 @@ const kartuA=k=>`<article class="kartu" id="k-${k.no}" data-tim="${esc(k.tim)}">
 ${k.baris?`<table class="stack"><thead><tr><th>Ditutup</th><th>Dipertahankan</th><th>Pindahkan dulu</th></tr></thead><tbody>${k.baris.map(b=>`<tr><td data-l="Ditutup">${esc(b[1])}</td><td data-l="Dipertahankan">${esc(b[2])}</td><td data-l="Pindahkan dulu">${esc(b[3])}</td></tr>`).join("")}</tbody></table>`:""}
 <details><summary>Yang dipindahkan dulu dan siapa yang terdampak</summary><dl><dt>Pindahkan dulu</dt><dd>${md(k.pindahkan)}</dd><dt>Terdampak</dt><dd>${md(k.terdampak)}</dd></dl></details>${k.catatan?`<p class="catatan">${md(k.catatan)}</p>`:""}
 ${kaki(`<button data-j="setuju" aria-pressed="false">Setuju</button><button data-j="tidak" aria-pressed="false">Tidak</button><button data-j="ubah" aria-pressed="false">Setuju dengan perubahan</button>`).replace('id="cat"',`id="cat-${k.no}"`)}</article>`;
-const kartuC=k=>`<article class="kartu" id="k-${k.no}"><span class="no">${k.no}${k.temuan?`, menahan ${k.temuan} masalah${k.berat?`, ${k.berat} berat`:""}`:""}</span><h3>${esc(k.tanya)}</h3><dl><dt>Saran</dt><dd class="usul">${md(k.saran)}</dd><dt>Bila dibiarkan</dt><dd>${md(k.akibat)}</dd>${k.lama?`<dt>Keputusan lama</dt><dd>${md(k.lama)}</dd>`:""}</dl>
+const kartuC=k=>`<article class="kartu" id="k-${k.no}"><span class="no">${k.baru?`<span class="tag berat">Baru</span> `:""}${k.no}${k.temuan?`, menahan ${k.temuan} masalah${k.berat?`, ${k.berat} berat`:""}`:""}</span><h3>${esc(k.tanya)}</h3><dl><dt>Saran</dt><dd class="usul">${md(k.saran)}</dd><dt>Bila dibiarkan</dt><dd>${md(k.akibat)}</dd>${k.lama?`<dt>Keputusan lama</dt><dd>${md(k.lama)}</dd>`:""}</dl>
 ${kaki(`<button data-j="saran" aria-pressed="false">Ikut saran</button>`+k.pilihan.map((p,i)=>`<button data-j="p${i}" aria-pressed="false">${esc(p)}</button>`).join("")).replace('id="cat"',`id="cat-${k.no}"`)}</article>`;
 let SEM=[];const muat=n=>fetch(n).then(r=>{if(!r.ok)throw r.status;return r.json()});
 const gagal=e=>q=>{$(e).innerHTML="<p>Bagian ini gagal dimuat. Muat ulang halamannya.</p>"};
-muat("keputusan.json").then(d=>{KEP=d;const a=d.filter(k=>k.jenis==="A"),c=d.filter(k=>k.jenis==="C");$("#isiA").innerHTML=a.map(kartuA).join("");
- $("#isiC").innerHTML=c.map((k,i)=>(i===0?`<h3 class="blok">Delapan yang paling menahan</h3>`:i===8?`<h3 class="blok">Lainnya</h3>`:k.no==="P1"?`<h3 class="blok">Tentang penjaga supaya tidak kambuh</h3>`:"")+kartuC(k)).join("");
+muat("keputusan.json").then(d=>{KEP=d;const a=d.filter(k=>k.jenis==="A"),c=d.filter(k=>k.jenis==="C").sort((x,y)=>(y.baru?1:0)-(x.baru?1:0));$("#isiA").innerHTML=a.map(kartuA).join("");
+ $("#isiC").innerHTML=c.map((k,i)=>(i===0&&k.baru?`<h3 class="blok">Pertanyaan baru</h3>`:k.no==="C01"?`<h3 class="blok">Sudah Anda jawab, masih bisa diubah</h3>`:k.no==="P1"?`<h3 class="blok">Tentang penjaga supaya tidak kambuh</h3>`:"")+kartuC(k)).join("");
  $("#tim").innerHTML=`<option value="">Semua tim</option>`+[...new Set(a.map(k=>k.tim))].map(t=>`<option>${esc(t)}</option>`).join("");
  $("#tim").onchange=e=>$$("#isiA .kartu").forEach(k=>k.hidden=e.target.value&&k.dataset.tim!==e.target.value);d.forEach(k=>segar(k.no));bar();buka();hubung()}).catch(gagal("#isiA"));
 const hubung=async()=>{status("Menghubungkan penyimpanan…");let d=null;try{d=await claude.use("db")}catch{}

@@ -28,7 +28,21 @@
   "gaji_awal": 26,
   "gerbang": 27,
   "retur_toko": 28,
-  "sopir_uang": 29
+  "sopir_uang": 29,
+  "plafon_nol": 30,
+  "plafon_tambah": 31,
+  "tahan_tunggu": 32,
+  "berhenti_pkp": 33,
+  "retur_tanpa_ajuan": 34,
+  "retur_beli_tolak": 35,
+  "pakai_sendiri": 36,
+  "titipan_barang": 37,
+  "kirim_langsung": 38,
+  "toko_pemasok": 39,
+  "kartu_warna": 40,
+  "ttd_pr": 41,
+  "rekening_gaji": 42,
+  "batas_retur_hitung": 43
  },
  "PP": {
   "penjaga": 1,
@@ -106,6 +120,7 @@
   "luar_tanya": 73,
   "plafon": 74,
   "terputus": 75,
-  "versi_motif": 76
+  "versi_motif": 76,
+  "cari": 77
  }
 }

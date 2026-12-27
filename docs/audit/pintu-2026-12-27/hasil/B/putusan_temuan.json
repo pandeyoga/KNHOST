@@ -550,6 +550,22 @@
   [
    "L/L10:pesanan.periksa|daftar_pesanan~pengiriman|nama_beda:dikirim_sebelum_truk_jalan",
    "L/L10:ambil_sendiri.periksa|pesanan~pengiriman~barang_keluar|nama_beda:dikirim_sebelum_diambil"
+  ],
+  [
+   "B:lama|SH-15|tidak_saling_tahu",
+   "L/L10:spk.periksa|hp_qc_retur~posisi_retur|nama_beda:barang_belum_tiba"
+  ],
+  [
+   "P09:surat_jalan.terbitkan|A0771~A0665|nama_beda",
+   "L/L10:kiriman.periksa|barang_keluar~pengiriman~rincian_pesanan|nama_beda:terkirim_dua_arti"
+  ],
+  [
+   "L/L11:tanya_kn.putuskan|alat_baca~kartu|pintu_buntu:tanpa_kode",
+   "B:lama|T-22|pintu_buntu"
+  ],
+  [
+   "L/L10:dokumen.periksa|tanya_kn~unduhan~layar|nama_beda:kode_dan_tanggal_kemarin",
+   "L/L11:dokumen.periksa|tanya_kn~layar|nama_beda:status_mentah"
   ]
  ],
  "mirip": [
@@ -3023,7 +3039,7 @@
   ],
   [
    "L/L10:surat_jalan.periksa|surat_jalan~kiriman|nama_beda:pengiriman_ke",
-   "L/L10:pesanan.cetak|konfirmasi~surat_pengambilan~rekap~layar|hasil_beda:satu_alamat"
+   "L/L10:pesanan.cetak|konfirmasi~rekap~faktur~layar|hasil_beda:satu_alamat"
   ],
   [
    "L/L10:opname.setujui|hp_meja~meja_gudang~pusat_persetujuan|hasil_beda:selisih_tidak_disebut",
@@ -3067,6 +3083,208 @@
   [
    "L/L10:po.periksa|daftar_po~meja_gudang~terima_per_po|angka_beda:yard_ditambah_kg",
    "D/P06:harga_pokok.catat|A0631|angka_beda:satuan_campur"
+  ],
+  [
+   "L/L10:barang.terima|hp_masuk~kedatangan~daftar_po|angka_beda:roll_sisa",
+   "L/L7b:barang_datang.terima|A0899~A0514|hasil_beda:putusan_qc_terbawa"
+  ],
+  [
+   "L/L10:roll.periksa|hp_pindai~daftar_roll~pindah_gudang|nama_beda:tidak_dikenal_pindah_gudang",
+   "B:lama|SG-16|aturan_beda"
+  ],
+  [
+   "L/L10:roll.periksa|kartu_roll~daftar_roll~pindah_gudang|nama_beda:hilang_tertulis_di_jalan",
+   "L/L10:roll.periksa|kartu_roll~daftar_roll~pengiriman|nama_beda:di_rak_padahal_sudah_keluar",
+   "L/L10:roll.periksa|monitor_gerbang~kartu_roll~daftar_roll|tidak_saling_tahu:alarm_gerbang"
+  ],
+  [
+   "L/L10:roll.periksa|monitor_gerbang~kartu_roll~daftar_roll|tidak_saling_tahu:alarm_gerbang",
+   "P17:gerbang.catat|A0990~A1028|angka_beda"
+  ],
+  [
+   "L/L10:barang_keluar.cetak|surat_pengambilan~pesanan~barang_keluar|angka_beda:dua_kiriman_dihitung_dua_kali",
+   "L/L1:barang_keluar.cetak|cetak_ambil~layar_ambil|hasil_beda"
+  ],
+  [
+   "L/L10:barang_keluar.cetak|surat_pengambilan~pesanan~barang_keluar|angka_beda:dua_kiriman_dihitung_dua_kali",
+   "L/L10:pesanan.cetak|konfirmasi~rekap~faktur~layar|hasil_beda:satu_alamat"
+  ],
+  [
+   "L/L10:kiriman.periksa|kartu_kiriman~surat_jalan~perjalanan_pesanan|nama_beda:sesudah_kirim_ulang",
+   "L/L10:surat_jalan.periksa|rekap_pengiriman~pengiriman|angka_beda:gagal_dihitung_terkirim"
+  ],
+  [
+   "L/L10:makloon.periksa|order_makloon~meja_md|nama_beda:di_mitra",
+   "L/L10:makloon.periksa|daftar_order_makloon~rincian|nama_beda:sebagian_padahal_menunggu_klaim"
+  ],
+  [
+   "L/L10:retur.periksa|daftar_retur~meja_keuangan~kotak_kerja|nama_beda:selesai_qc_atau_uang",
+   "P11:penyelesaian_retur.selesaikan|L-P11-1~B0952|nama_beda:selesai"
+  ],
+  [
+   "L/L10:retur.periksa|meja_admin_sales~daftar_retur|nama_beda:terlambat",
+   "P09:kiriman.ubah|terlambat|angka_beda"
+  ],
+  [
+   "L/L10:faktur_pajak.buat|meja_keuangan~perjalanan_pesanan|nama_beda:siap_sebelum_dikirim",
+   "L/L10:faktur_pajak.periksa|rincian_pesanan~meja_keuangan|nama_beda:opsional",
+   "L/L4:faktur_pajak.terbitkan|A1249~A1245|tidak_saling_tahu:draf"
+  ],
+  [
+   "L/L10:faktur_pajak.buat|meja_keuangan~perjalanan_pesanan|nama_beda:siap_sebelum_dikirim",
+   "D/P18:pengaturan.ubah|A0154~A1245~A1246|pintu_buntu:pemicu_faktur"
+  ],
+  [
+   "L/L10:pesanan.periksa|kotak_kerja~daftar_pesanan~pelacak|nama_beda:giliran_konfirmasi_belum_bayar",
+   "L/L10:laporan_bayar.periksa|daftar_pesanan~hp_pesanan~rincian|nama_beda:sudah_lapor_masih_menunggu_bayar",
+   "L/L4:pemberitahuan.kirim|J041~izin|aturan_beda:penerima_giliran"
+  ],
+  [
+   "L/L10:kedatangan.periksa|terima_per_po~hp_masuk~kedatangan|nama_beda:selesai_dihitung_masih_diterima",
+   "P07:barang_datang.putuskan|A0404~A0515|tidak_saling_tahu"
+  ],
+  [
+   "L/L10:kedatangan.periksa|daftar_kedatangan~selisih_pemasok|nama_beda:ditutup_tanpa_kurang",
+   "C/P07:barang_datang.putuskan|A0516|hasil_beda:catatan_hilang"
+  ],
+  [
+   "L/L10:kedatangan.periksa|terima_per_po~hp_masuk~kedatangan|nama_beda:selesai_dihitung_masih_diterima",
+   "L/L10:kedatangan.periksa|daftar_kedatangan~selisih_pemasok|nama_beda:ditutup_tanpa_kurang"
+  ],
+  [
+   "L/L10:retur_pemasok.periksa|daftar_retur_pemasok~rincian|nama_beda:disetujui_padahal_selesai",
+   "L/L1:retur_beli.cetak|cetak_retur_beli~layar_retur_beli|hasil_beda:nilai"
+  ],
+  [
+   "L/L10:barang.terima|lonceng~daftar_po~masuk|nama_beda:penerimaan_selesai",
+   "L/L10:barang.terima|hp_masuk~kedatangan~daftar_po|angka_beda:roll_sisa"
+  ],
+  [
+   "L/L11:pesanan.batal|lonceng~kotak_kerja|tidak_saling_tahu:giliran_batal",
+   "L/L4:pemberitahuan.kirim|J011~pusat_persetujuan|tidak_saling_tahu:kabar_lama",
+   "L/L4:pemberitahuan.kirim|J041~izin|aturan_beda:penerima_giliran"
+  ],
+  [
+   "L/L11:pemberitahuan.kirim|J011~peran|aturan_beda:rantai_naik",
+   "L/L4:pemberitahuan.kirim|J011~pusat_persetujuan|tidak_saling_tahu:kabar_lama"
+  ],
+  [
+   "L/L11:pelanggan.periksa|pilih_toko~kotak_cari_lain|aturan_beda:hp_dan_kode",
+   "L/L11:dokumen.periksa|rencana_bayar~pesanan|aturan_beda:spasi_ujung",
+   "L/L11:roll.periksa|terima_barang~semua_kotak_cari|pintu_buntu:nomor_pemasok",
+   "L/L11:barang.periksa|barang~barang_masuk~po|aturan_beda:kode_lama",
+   "L/L11:stok.periksa|laporan_mutasi~roll|aturan_beda:nama_barang",
+   "L/L11:dokumen.periksa|tanya_kn~kotak_cari|aturan_beda:nomor",
+   "L/L11:pelanggan.periksa|tanya_kn~kotak_cari|aturan_beda",
+   "B:lama|SG-16|aturan_beda"
+  ],
+  [
+   "L/L11:tagihan_pemasok.periksa|tanya_kn_keuangan~hutang|angka_beda:sisa_lama",
+   "L/L11:tagihan_pemasok.periksa|tanya_kn_keuangan~hutang|angka_beda:jumlah_30_baris",
+   "L/L11:tagihan_pemasok.periksa|tanya_kn_daftar~hutang|aturan_beda:14_hari",
+   "P13:tagihan_pemasok.ingatkan|tanya_kn~B1084|angka_beda:hutang"
+  ],
+  [
+   "L/L11:tagihan_pemasok.periksa|tanya_kn_keuangan~hutang|angka_beda:jumlah_30_baris",
+   "L/L11:stok.periksa|tanya_kn_stok_barang|angka_beda:10_barang",
+   "B:lama|T-01|angka_beda"
+  ],
+  [
+   "L/L11:laporan.periksa|tanya_kn|aturan_beda:dua_periode",
+   "L/L11:laporan.periksa|tanya_kn_laporan~layar|aturan_beda:tanggal_diabaikan",
+   "L/L11:piutang.periksa|tanya_kn_umum~umur_piutang|angka_beda:tanggal_lampau",
+   "B:lama|T-05|angka_beda"
+  ],
+  [
+   "L/L11:laporan.periksa|tanya_kn_daftar~layar|pintu_buntu:saring_toko_gudang",
+   "L/L11:laporan.periksa|tanya_kn~saringan|aturan_beda:tulisan_nilai",
+   "L/L11:persetujuan.periksa|tanya_kn~saringan|angka_beda:po_ikut"
+  ],
+  [
+   "L/L11:uang_masuk.periksa|tanya_kn_daftar~kwitansi|angka_beda:pilihan_toko_diabaikan",
+   "L/L11:retur.periksa|tanya_kn~retur|nama_beda:hanya_nota"
+  ],
+  [
+   "L/L11:pemberitahuan.periksa|lonceng_komputer|pintu_buntu:halaman_kosong",
+   "L/L11:barang_keluar.siapkan|lonceng~barang_keluar|pintu_buntu:layar_stok",
+   "L/L11:pemberitahuan.periksa|dorongan_hp~lonceng|pintu_buntu:tidak_langsung",
+   "B:lama|G-62|pintu_buntu"
+  ],
+  [
+   "L/L11:pemberitahuan.kirim|whatsapp~lonceng|aturan_beda:penerima",
+   "L/L4:pemberitahuan.kirim|lonceng~tautan|pintu_buntu:tersembunyi"
+  ],
+  [
+   "L/L11:pemberitahuan.kirim|petugas_gudang~admin_gudang|tidak_saling_tahu:peran_gudang",
+   "L/L4:kiriman.ubah|A0950~lonceng|tidak_saling_tahu:admin_gudang"
+  ],
+  [
+   "L/L11:pemberitahuan.kirim|petugas_gudang~admin_gudang|tidak_saling_tahu:peran_gudang",
+   "P17:gerbang.catat|A0990~A1028|angka_beda"
+  ],
+  [
+   "L/L11:penagihan.ingatkan|J016~penagih|aturan_beda:satu_tim",
+   "L/L11:penagihan.ingatkan|J001~J016~J011~tanya_kn|hasil_beda:kabar_ganda",
+   "P12:penagihan.ingatkan|J001~B0057|angka_beda"
+  ],
+  [
+   "L/L11:pengguna.cabut|J001~pemilik_toko|tidak_saling_tahu:penerima_nonaktif",
+   "P19:penagihan.ingatkan|A0030~crm_mark|tidak_saling_tahu"
+  ],
+  [
+   "L/L11:laporan.periksa|laporan_siap_pakai~isi|pintu_buntu:tidak_menjawab",
+   "L/L11:laporan.periksa|laporan_siap_pakai~grafik|pintu_buntu:grafik",
+   "L/L11:laporan.periksa|ringkasan_otomatis~tabel|angka_beda:tertinggi",
+   "P19:laporan.periksa|tanya_kn~hr|pintu_buntu:kehadiran"
+  ],
+  [
+   "L/L11:faktur_pajak.periksa|tanya_kn_keuangan~faktur_pajak|angka_beda:tanggal_dibuat",
+   "D/P15:faktur_pajak.terbitkan|A0601~buku|aturan_beda:tanggal"
+  ],
+  [
+   "L/L11:laporan.periksa|tanya_kn_keuangan~status|nama_beda:contoh_status",
+   "L/L11:laporan.periksa|petunjuk_tanya_kn~alat|aturan_beda:contoh_ditolak"
+  ],
+  [
+   "L/L11:piutang.periksa|tanya_kn_daftar~umur_piutang|angka_beda:seluruh_pesanan",
+   "L/L6:penagihan.periksa|meja_keuangan~umur_piutang|angka_beda:cicilan"
+  ],
+  [
+   "L/L10:dasbor_penjualan.periksa|dasbor~penagihan~meja|angka_beda:belum_lunas_nilai_penuh",
+   "L/L6:penagihan.periksa|meja_keuangan~umur_piutang|angka_beda:cicilan"
+  ],
+  [
+   "L/L10:retur_jual.ajukan|form_retur~kiriman~posisi_retur|hasil_beda:belum_diterima_toko",
+   "E/E4:barang_retur.terima|A1117~daftar_gudang|pintu_buntu:belum_dibawa"
+  ],
+  [
+   "B:lama|R-04|aturan_beda",
+   "P17:barang_keluar.muat|A0774~A0445|hasil_beda"
+  ],
+  [
+   "B:lama|L-05|tidak_saling_tahu",
+   "L/L10:barang_keluar.muat|hp_gudang~perjalanan|angka_beda:truk_salah"
+  ],
+  [
+   "B:lama|KS-09|nama_beda",
+   "L/L10:surat_jalan.periksa|surat_jalan~kiriman|nama_beda:pengiriman_ke"
+  ],
+  [
+   "B:lama|W-09|tidak_saling_tahu",
+   "B:lama|W-02|tidak_saling_tahu",
+   "P19:meja.periksa|kotak_kerja~meja_peran|angka_beda:satuan"
+  ],
+  [
+   "B:lama|MS-05|aturan_beda",
+   "P03:varian.buat|A0011~A0872|aturan_beda"
+  ],
+  [
+   "B:lama|FS-07|aturan_beda",
+   "B:lama|FS-15|aturan_beda"
+  ],
+  [
+   "B:lama|MK-04|pintu_buntu",
+   "B:lama|domain|nama_beda"
   ]
  ],
  "pekerjaan": {
@@ -3772,7 +3990,6 @@
    "asal": "masalah_lama",
    "sumber_lama": [
     "domain MS-03",
-    "domain MK-04",
     "C98"
    ]
   },
@@ -3875,8 +4092,7 @@
    "asal": "masalah_lama",
    "sumber_lama": [
     "T-01",
-    "T-02",
-    "T-28"
+    "T-02"
    ]
   },
   {
@@ -4547,6 +4763,253 @@
    "sumber_lama": [
     "C36"
    ]
+  },
+  {
+   "kunci": "lama|SK-08|tidak_saling_tahu",
+   "pekerjaan": "kiriman.periksa",
+   "jenis": "tidak_saling_tahu",
+   "berat": "ringan",
+   "judul": "Truk yang baru diberangkatkan dari tab Perjalanan belum tampak di tab Daftar pengiriman",
+   "pintu": [
+    "Pengiriman: tab Perjalanan",
+    "Pengiriman: tab Daftar pengiriman"
+   ],
+   "seharusnya": "Daftarnya dibaca ulang saat tabnya dibuka dan sesudah ada truk berangkat",
+   "terjadi": "Daftar pengiriman hanya dibaca saat halamannya pertama dibuka, saat saringannya diganti, dan saat rinciannya ditutup. Menekan Berangkat di tab Perjalanan tidak memberi tahu daftar itu, jadi kiriman barunya tidak ada sampai halamannya dimuat ulang",
+   "akibat": "Admin mengira keberangkatannya gagal tersimpan dan mencarinya lagi",
+   "bukti": [
+    "frontend/src/features/logistics/LogisticsView.jsx:95",
+    "frontend/src/features/logistics/LogisticsView.jsx:180"
+   ],
+   "uji": "Berangkatkan satu perjalanan, pindah ke tab Daftar pengiriman",
+   "yakin": "tinggi",
+   "asal": "masalah_lama",
+   "sumber_lama": [
+    "SK-08"
+   ]
+  },
+  {
+   "kunci": "lama|KS-09|nama_beda",
+   "pekerjaan": "surat_jalan.periksa",
+   "jenis": "nama_beda",
+   "berat": "ringan",
+   "judul": "Surat jalan yang sudah dibatalkan tampil tanpa tanda batal di tab Perjalanan pesanan, dengan nomor Pengiriman yang sama dengan penggantinya",
+   "pintu": [
+    "Rincian pesanan: tab Perjalanan",
+    "Surat Jalan"
+   ],
+   "seharusnya": "Yang batal dicoret atau diberi tanda Dibatalkan, seperti di surat jalannya",
+   "terjadi": "Keadaan batalnya ikut terkirim ke layar, tetapi layarnya hanya menulis nomor, barang, dan jumlahnya. Penggantinya memang memakai urutan yang sama, jadi dua baris tertulis Pengiriman ke-1",
+   "akibat": "Sales menyebut nomor pengiriman yang salah ke pelanggan",
+   "bukti": [
+    "frontend/src/features/orders/OrderJourneyPanel.jsx:195",
+    "backend/services/shipment_load_service.py:129"
+   ],
+   "uji": "Batalkan satu surat jalan, terbitkan lagi, buka tab Perjalanan pesanannya",
+   "yakin": "tinggi",
+   "asal": "masalah_lama",
+   "sumber_lama": [
+    "KS-09"
+   ]
+  },
+  {
+   "kunci": "lama|L-05|tidak_saling_tahu",
+   "pekerjaan": "perjalanan.periksa",
+   "jenis": "tidak_saling_tahu",
+   "berat": "sedang",
+   "judul": "HP sopir hanya menyebut satu gudang jemput, padahal muatannya ada di tiga gudang",
+   "pintu": [
+    "Menyusun perjalanan di komputer",
+    "HP gudang",
+    "HP sopir: Perjalanan"
+   ],
+   "seharusnya": "Semua gudang jemput ditulis berurutan, dengan barang yang diambil di tiap gudang",
+   "terjadi": "Perjalanan menyimpan semua gudang muatannya dan memakainya untuk memberi tugas ke tiap gudang. HP sopir hanya menulis satu gudang asal: 'Ambil barang di Jakarta, Gudang Sukacita'. Dua gudang lain tidak disebut",
+   "akibat": "Sopir menunggu di gudang yang salah atau berangkat sebelum menjemput semuanya, dan dua toko tidak menerima barangnya",
+   "bukti": [
+    "frontend/src/features/mobile/sopir/PerjalananSopir.jsx:134",
+    "backend/services/perjalanan_service.py:329",
+    "backend/services/perjalanan_service.py:127"
+   ],
+   "uji": "Susun satu perjalanan dari tiga gudang, buka di HP sopirnya",
+   "yakin": "tinggi",
+   "asal": "masalah_lama",
+   "sumber_lama": [
+    "L-05"
+   ]
+  },
+  {
+   "kunci": "lama|R-04|aturan_beda",
+   "pekerjaan": "gerbang.catat",
+   "jenis": "aturan_beda",
+   "berat": "sedang",
+   "judul": "Gerbang menerima roll dari dua surat jalan sekaligus, sedangkan cek muat menolak roll surat jalan lain",
+   "pintu": [
+    "Cek muat di komputer, HP, dan alat pindai",
+    "Gerbang RFID"
+   ],
+   "seharusnya": "Bila satu lintasan membawa lebih dari satu surat jalan, gerbang kuning dan minta dipilih truknya",
+   "terjadi": "Cek muat dilakukan per kiriman, jadi roll milik kiriman lain ditolak. Gerbang mencocokkan tiap roll ke surat jalan mana pun yang sah: 5 roll untuk satu toko dan 3 roll untuk toko lain lewat bersama, jawabannya hijau 8 dari 8",
+   "akibat": "Kain satu toko bisa naik ke truk toko lain tanpa ditahan gerbang",
+   "bukti": [
+    "backend/services/rfid_v2_policy.py:199",
+    "backend/services/rfid_v2_policy.py:232"
+   ],
+   "uji": "Lewatkan roll dari dua surat jalan dalam satu lintasan",
+   "yakin": "tinggi",
+   "asal": "masalah_lama",
+   "sumber_lama": [
+    "R-04"
+   ]
+  },
+  {
+   "kunci": "lama|T-35|aturan_beda",
+   "pekerjaan": "tanya_kn.kirim",
+   "jenis": "aturan_beda",
+   "berat": "sedang",
+   "judul": "Angka yang tidak cocok dengan sistem ditahan di Tanya KN Keuangan, tetapi tetap ditampilkan di Tanya KN biasa",
+   "pintu": [
+    "Tanya KN",
+    "Tanya KN Keuangan"
+   ],
+   "seharusnya": "Jawaban yang angkanya tidak ada di hasil sistem ditahan di kedua tempat",
+   "terjadi": "Di mode Keuangan pemeriksa angka mengulang jawabannya, lalu menggantinya bila tetap tidak cocok. Di mode biasa hanya diberi tanda di bawah jawabannya. Diuji dengan model pengganti yang sengaja mengarang Rp77.777.777: angkanya tetap tampil",
+   "akibat": "Sesudah asistennya dinyalakan, orang bisa menyalin angka yang salah tanpa membaca tanda kecil di bawahnya",
+   "bukti": [
+    "backend/services/ai_chat_service.py:293",
+    "backend/services/ai_chat_service.py:309"
+   ],
+   "uji": "Tanyakan hal yang sama di dua mode dengan model yang mengarang angka",
+   "yakin": "tinggi",
+   "asal": "masalah_lama",
+   "sumber_lama": [
+    "T-35"
+   ]
+  },
+  {
+   "kunci": "lama|KS-02|aturan_beda",
+   "pekerjaan": "pesanan.buat",
+   "jenis": "aturan_beda",
+   "berat": "sedang",
+   "judul": "Pilihan genapkan yang ditawarkan sistem ditolak sistem saat pesanannya disimpan karena selisih 0,01 yard",
+   "pintu": [
+    "Saran jumlah roll di layar pesanan",
+    "Pemeriksa saat pesanan disimpan"
+   ],
+   "seharusnya": "Pilihan yang ditawarkan selalu bisa disimpan; batas 'dianggap pas' ditulis di satu tempat",
+   "terjadi": "Saran genapkan ke bawah boleh lebih 0,01 yard dari permintaan, sedangkan pemeriksa saat menyimpan menyebut selisih 0,01 sebagai pas. Roll 12.000,01 yard untuk permintaan 12.000 ditawarkan sebagai genapkan ke bawah, lalu ditolak karena cara menggenapkannya tidak sesuai. Nama barangnya tidak disebut",
+   "akibat": "Sales yang sudah memilih roll untuk pesanan besar harus mengulang tanpa tahu barang mana yang salah",
+   "bukti": [
+    "backend/services/roll_service.py:3445",
+    "backend/services/sales_order_helpers.py:162"
+   ],
+   "uji": "Pesan jumlah yang selisih 0,01 dari jumlah roll utuhnya, pilih genapkan ke bawah, simpan",
+   "yakin": "tinggi",
+   "asal": "masalah_lama",
+   "sumber_lama": [
+    "KS-02"
+   ]
+  },
+  {
+   "kunci": "lama|FS-07|aturan_beda",
+   "pekerjaan": "surat_jalan_pemasok.baca",
+   "jenis": "aturan_beda",
+   "berat": "sedang",
+   "judul": "Rincian roll dari foto surat jalan hanya mengenal panjang, padahal layar hitung di sebelahnya sudah mengenal kilogram",
+   "pintu": [
+    "Koreksi bacaan surat jalan",
+    "Hitung per roll di Kedatangan"
+   ],
+   "seharusnya": "Roll kiloan dijumlah, dicocokkan, dan dibetulkan per roll seperti roll yard-an",
+   "terjadi": "Berat tiap roll terbaca dan disimpan, tetapi yang dijumlah dan dinilai hanya panjangnya, jadi setiap surat jalan kiloan ditandai ragu dengan jumlah 0. Kotak koreksinya kosong; mengetik 24,5 untuk satu roll mengganti 20 roll menjadi satu, dan barisnya tertulis Siap",
+   "akibat": "Peringatan yang sungguhan terlewat, dan daftar roll surat jalannya tidak lagi bisa dibandingkan dengan yang datang. Barang yang masuk stok tetap dari hitungan petugas",
+   "bukti": [
+    "backend/services/dn_rules.py:318",
+    "backend/services/dn_rules.py:326",
+    "frontend/src/features/wms/grn/GrnLineRow.jsx:28",
+    "frontend/src/features/wms/grn/GrnCountPanel.jsx:69"
+   ],
+   "uji": "Foto surat jalan kiloan, betulkan berat satu roll, simpan, hitung rollnya",
+   "yakin": "tinggi",
+   "asal": "masalah_lama",
+   "sumber_lama": [
+    "FS-07"
+   ]
+  },
+  {
+   "kunci": "lama|W-09|tidak_saling_tahu",
+   "pekerjaan": "tugas.buat",
+   "jenis": "tidak_saling_tahu",
+   "berat": "ringan",
+   "judul": "Tugas tim yang lahir sendiri untuk Keuangan dan Manajer hanya tampil di Tim saya, tidak di Giliran saya",
+   "pintu": [
+    "Kotak Kerja: Giliran saya",
+    "Kotak Kerja: Tim saya"
+   ],
+   "seharusnya": "Tugas yang memang dikerjakan Keuangan tampil di giliran orangnya",
+   "terjadi": "Keuangan dan Manajer dianggap pengawas, jadi tugas tim seperti terbitkan faktur atau buat PO tidak ditaruh di Giliran saya. Hanya terasa bila aturan tugas otomatisnya dinyalakan; bawaannya mati",
+   "akibat": "Tugas yang sudah dinyalakan bisa tidak dikerjakan siapa pun",
+   "bukti": [
+    "backend/services/todo_service.py:340"
+   ],
+   "uji": "Nyalakan aturan 'pesanan dikirim, terbitkan faktur', buka Kotak Kerja dengan akun Keuangan",
+   "yakin": "tinggi",
+   "asal": "masalah_lama",
+   "sumber_lama": [
+    "W-09"
+   ]
+  },
+  {
+   "kunci": "lama|MS-05|aturan_beda",
+   "pekerjaan": "pesanan.buat",
+   "jenis": "aturan_beda",
+   "berat": "sedang",
+   "judul": "Kain mentah dan benang ditahan bila yang memesan Sales, tetapi lolos bila Admin Sales atau Manajer; PFD dan PFP lolos untuk semua",
+   "pintu": [
+    "Pesanan dibuat Sales",
+    "Pesanan dibuat Admin Sales atau Manajer",
+    "E-katalog"
+   ],
+   "seharusnya": "Hanya bahan jadi yang bisa dijual, kecuali tahapnya dibuka di pengaturan (K-58), dari pintu mana pun",
+   "terjadi": "Pengaturan 'Jenis bahan yang disembunyikan dari Sales' menyaring katalog dan menolak pesanan hanya untuk peran sales; e-katalog menyaringnya untuk semua orang. Admin Sales dan Manajer tetap melihatnya di layar jual dan bisa memesankannya untuk toko. Bawaannya hanya kain mentah dan benang, jadi PFD dan PFP bisa dijual siapa pun",
+   "akibat": "Bahan setengah jadi bisa terjual ke toko karena salah pilih, padahal sudah disiapkan untuk makloon",
+   "bukti": [
+    "backend/services/product_exclusivity.py:55",
+    "backend/services/product_exclusivity.py:91",
+    "backend/services/ekatalog_barang.py:109",
+    "backend/services/rnd_gate.py:99"
+   ],
+   "uji": "Cari kain greige di layar jual sebagai Sales lalu sebagai Admin Sales",
+   "yakin": "tinggi",
+   "asal": "masalah_lama",
+   "sumber_lama": [
+    "domain MS-05"
+   ]
+  },
+  {
+   "kunci": "lama|MK-04|pintu_buntu",
+   "pekerjaan": "resep.buat",
+   "jenis": "pintu_buntu",
+   "berat": "sedang",
+   "judul": "Resep untuk kain PFD dan PFP tidak bisa dibuat karena tahapnya tidak ada di form resep, padahal ada di order makloon",
+   "pintu": [
+    "Form Resep Makloon",
+    "Order makloon (Wizard)"
+   ],
+   "seharusnya": "Form resep memakai daftar tahap yang sama dengan order makloon (K-57)",
+   "terjadi": "Form resep hanya mengenal empat tahap yang ditulis tetap: benang, grey, finished, dan barang sisa. Pilihan bahan dan hasilnya disaring menurut tahap itu, jadi barang PFD atau PFP tidak pernah muncul. Order makloon membaca tahapnya dari data",
+   "akibat": "Proses persiapan celup dan persiapan cetak tidak bisa punya resep; ongkos dan susutnya diketik ulang di tiap order",
+   "bukti": [
+    "frontend/src/components/ProductSelect.jsx:43",
+    "frontend/src/features/purchasing/RecipeFormModal.jsx:16",
+    "frontend/src/features/purchasing/RecipeFormModal.jsx:111"
+   ],
+   "uji": "Buat resep dari grey ke PFD",
+   "yakin": "tinggi",
+   "asal": "masalah_lama",
+   "sumber_lama": [
+    "domain MK-04"
+   ]
   }
  ],
  "dinilai": [
@@ -4971,24 +5434,44 @@
   "E/E7:transaksi_antar_pt.kirim|A0597~A1277|hasil_beda:beda_bulan",
   "L/L10:ambil_sendiri.periksa|pesanan~pengiriman~barang_keluar|nama_beda:dikirim_sebelum_diambil",
   "L/L10:antar_pt.retur|daftar_transaksi~retur_antar_pt|nama_beda:diretur_penuh",
+  "L/L10:barang.terima|hp_masuk~kedatangan~daftar_po|angka_beda:roll_sisa",
+  "L/L10:barang.terima|lonceng~daftar_po~masuk|nama_beda:penerimaan_selesai",
   "L/L10:barang_keluar.ambil|kotak_kerja~barang_keluar|nama_beda:belum_diambil",
+  "L/L10:barang_keluar.cetak|surat_pengambilan~pesanan~barang_keluar|angka_beda:dua_kiriman_dihitung_dua_kali",
   "L/L10:barang_keluar.muat|hp_gudang~perjalanan|angka_beda:truk_salah",
+  "L/L10:barang_keluar.periksa|barang_keluar~kotak_kerja~rencana_kirim~pesanan|nama_beda:sudah_diambil_dari_rak",
+  "L/L10:dasbor_penjualan.periksa|dasbor~penagihan~meja|angka_beda:belum_lunas_nilai_penuh",
+  "L/L10:dokumen.periksa|tanya_kn~unduhan~layar|nama_beda:kode_dan_tanggal_kemarin",
+  "L/L10:faktur_pajak.buat|meja_keuangan~perjalanan_pesanan|nama_beda:siap_sebelum_dikirim",
+  "L/L10:faktur_pajak.periksa|rincian_pesanan~meja_keuangan|nama_beda:opsional",
+  "L/L10:kedatangan.cetak|cetak_grn~rincian_kedatangan|nama_beda:kode_putusan",
+  "L/L10:kedatangan.periksa|daftar_kedatangan~selisih_pemasok|nama_beda:ditutup_tanpa_kurang",
+  "L/L10:kedatangan.periksa|terima_per_po~hp_masuk~kedatangan|nama_beda:selesai_dihitung_masih_diterima",
+  "L/L10:kiriman.periksa|barang_keluar~pengiriman~rincian_pesanan|nama_beda:terkirim_dua_arti",
   "L/L10:kiriman.periksa|daftar_pengiriman~saringan|angka_beda:terlambat",
+  "L/L10:kiriman.periksa|kartu_kiriman~surat_jalan~perjalanan_pesanan|nama_beda:sesudah_kirim_ulang",
   "L/L10:kiriman.terima|lonceng~rincian_pesanan|nama_beda:satu_truk_dari_tiga",
   "L/L10:kiriman_retur.periksa|hp_gudang~kiriman_ke_rancamalang~label|nama_beda:siapa_membawa",
   "L/L10:kontrabon.periksa|daftar_kontrabon|nama_beda:batal_masih_bersisa",
   "L/L10:kotak_kerja.periksa|kotak_kerja~retur|nama_beda:harga_ditolak",
+  "L/L10:laporan_bayar.periksa|daftar_pesanan~hp_pesanan~rincian|nama_beda:sudah_lapor_masih_menunggu_bayar",
+  "L/L10:makloon.periksa|daftar_order_makloon~rincian|nama_beda:sebagian_padahal_menunggu_klaim",
+  "L/L10:makloon.periksa|order_makloon~meja_md|nama_beda:di_mitra",
   "L/L10:opname.setujui|hp_meja~meja_gudang~pusat_persetujuan|hasil_beda:selisih_tidak_disebut",
   "L/L10:perbaikan.periksa|daftar_perbaikan|nama_beda:internal_dikirim",
   "L/L10:perjalanan.periksa|daftar_perjalanan~hp_sopir|nama_beda:selesai_masih_membawa",
   "L/L10:perjalanan.periksa|daftar_perjalanan~rincian_perjalanan|nama_beda:selesai_padahal_gagal",
   "L/L10:perjalanan.periksa|hp_sopir~perjalanan~hp_gudang|nama_beda:belum_siap",
+  "L/L10:permintaan_beli.periksa|daftar~meja_md|nama_beda:belum_direalisasi",
   "L/L10:permintaan_desain.periksa|kotak_kerja~daftar~meja_md|nama_beda:belum_ditugaskan",
-  "L/L10:pesanan.cetak|konfirmasi~surat_pengambilan~rekap~layar|hasil_beda:satu_alamat",
+  "L/L10:permintaan_internal.periksa|daftar~meja_admin_sales|nama_beda:ditindak",
+  "L/L10:pesanan.batalkan|rincian_pesanan~tab_perjalanan~daftar|nama_beda:batal_masih_ditagih",
+  "L/L10:pesanan.cetak|konfirmasi~rekap~faktur~layar|hasil_beda:satu_alamat",
   "L/L10:pesanan.periksa|alokasi~kiriman|angka_beda:roll_per_tugas",
   "L/L10:pesanan.periksa|daftar_pesanan~pengiriman|nama_beda:dikirim_sebelum_truk_jalan",
   "L/L10:pesanan.periksa|daftar~rincian~meja_admin_sales|nama_beda:siap_disahkan",
   "L/L10:pesanan.periksa|hp_beranda~hp_pesanan~beranda|nama_beda:tahap_terlalu_dini",
+  "L/L10:pesanan.periksa|kotak_kerja~daftar_pesanan~pelacak|nama_beda:giliran_konfirmasi_belum_bayar",
   "L/L10:pesanan.periksa|tab_perjalanan~tab_rincian|angka_beda:jam_utc",
   "L/L10:pesanan_khusus.periksa|daftar~jejak_dokumen|nama_beda:tahap",
   "L/L10:pindah_gudang.periksa|daftar~hp_transfer~rincian|angka_beda:jumlah_tiba",
@@ -4997,15 +5480,73 @@
   "L/L10:po.periksa|daftar_po~qc_kedatangan|nama_beda:selesai_belum_qc",
   "L/L10:po.periksa|daftar_po~terima_per_po~hp_meja~meja_gudang|nama_beda:sudah_dihitung",
   "L/L10:rencana_bayar.periksa|dokumen_terkait~jadwal|nama_beda:jadwal_mesin",
+  "L/L10:retur.periksa|daftar_retur~meja_keuangan~kotak_kerja|nama_beda:selesai_qc_atau_uang",
   "L/L10:retur.periksa|daftar_retur~rincian_retur~hp_gudang|nama_beda:sebagian_tiba",
+  "L/L10:retur.periksa|meja_admin_sales~daftar_retur|nama_beda:terlambat",
   "L/L10:retur.periksa|panel_qc_retur~spk~langkah|hasil_beda:nol_saat_memuat",
   "L/L10:retur.periksa|posisi~panel_pengembalian~langkah|nama_beda:di_mana_barangnya",
   "L/L10:retur.terima|hp_gudang~daftar_retur~meja_gudang|nama_beda:harus_diterima_lagi",
+  "L/L10:retur_jual.ajukan|form_retur~kiriman~posisi_retur|hasil_beda:belum_diterima_toko",
+  "L/L10:retur_pemasok.periksa|daftar_retur_pemasok~rincian|nama_beda:disetujui_padahal_selesai",
+  "L/L10:roll.periksa|hp_pindai~daftar_roll~pindah_gudang|nama_beda:tidak_dikenal_pindah_gudang",
+  "L/L10:roll.periksa|kartu_roll~daftar_roll~pengiriman|nama_beda:di_rak_padahal_sudah_keluar",
+  "L/L10:roll.periksa|kartu_roll~daftar_roll~pindah_gudang|nama_beda:hilang_tertulis_di_jalan",
+  "L/L10:roll.periksa|monitor_gerbang~kartu_roll~daftar_roll|tidak_saling_tahu:alarm_gerbang",
   "L/L10:spk.periksa|hp_mutu~daftar_spk|nama_beda:belum_mulai",
   "L/L10:spk.periksa|hp_mutu~meja~daftar_spk|nama_beda:draf",
+  "L/L10:spk.periksa|hp_qc_retur~posisi_retur|nama_beda:barang_belum_tiba",
   "L/L10:stok.periksa|mutasi~pesanan~saldo|angka_beda:reservasi_meter",
   "L/L10:surat_jalan.periksa|rekap_pengiriman~pengiriman|angka_beda:gagal_dihitung_terkirim",
   "L/L10:surat_jalan.periksa|surat_jalan~kiriman|nama_beda:pengiriman_ke",
+  "L/L10:tagihan_pemasok.periksa|rincian_tagihan_makloon|nama_beda:menunggu_faktur_bernomor",
+  "L/L11:barang.periksa|barang~barang_masuk~po|aturan_beda:kode_lama",
+  "L/L11:barang_keluar.siapkan|lonceng~barang_keluar|pintu_buntu:layar_stok",
+  "L/L11:dokumen.periksa|rencana_bayar~pesanan|aturan_beda:spasi_ujung",
+  "L/L11:dokumen.periksa|tanya_kn~kotak_cari|aturan_beda:nomor",
+  "L/L11:dokumen.periksa|tanya_kn~layar|nama_beda:status_mentah",
+  "L/L11:faktur_pajak.periksa|tanya_kn_keuangan~faktur_pajak|angka_beda:tanggal_dibuat",
+  "L/L11:jurnal.periksa|tanya_kn_keuangan~buku_besar|pintu_buntu:nomor_jurnal",
+  "L/L11:kasus_keuangan.periksa|J019~batas_waktu|aturan_beda:langsung_admin",
+  "L/L11:laporan.periksa|laporan_siap_pakai~grafik|pintu_buntu:grafik",
+  "L/L11:laporan.periksa|laporan_siap_pakai~isi|pintu_buntu:tidak_menjawab",
+  "L/L11:laporan.periksa|petunjuk_tanya_kn~alat|aturan_beda:contoh_ditolak",
+  "L/L11:laporan.periksa|ringkasan_otomatis~tabel|angka_beda:tertinggi",
+  "L/L11:laporan.periksa|tanya_kn_daftar~layar|pintu_buntu:saring_toko_gudang",
+  "L/L11:laporan.periksa|tanya_kn_keuangan~layar|nama_beda:kolom",
+  "L/L11:laporan.periksa|tanya_kn_keuangan~status|nama_beda:contoh_status",
+  "L/L11:laporan.periksa|tanya_kn_laporan~layar|aturan_beda:tanggal_diabaikan",
+  "L/L11:laporan.periksa|tanya_kn|aturan_beda:dua_periode",
+  "L/L11:laporan.periksa|tanya_kn~saringan|aturan_beda:tulisan_nilai",
+  "L/L11:pelanggan.periksa|pilih_toko~kotak_cari_lain|aturan_beda:hp_dan_kode",
+  "L/L11:pelanggan.periksa|tanya_kn~kotak_cari|aturan_beda",
+  "L/L11:pemasok.nilai|tanya_kn~kartu_pemasok|angka_beda:kelengkapan",
+  "L/L11:pemberitahuan.kirim|J011~peran|aturan_beda:rantai_naik",
+  "L/L11:pemberitahuan.kirim|isi_kabar|nama_beda:tulisan_mentah",
+  "L/L11:pemberitahuan.kirim|label_tertahan~lonceng|tidak_saling_tahu:sekali_seumur",
+  "L/L11:pemberitahuan.kirim|petugas_gudang~admin_gudang|tidak_saling_tahu:peran_gudang",
+  "L/L11:pemberitahuan.kirim|whatsapp~lonceng|aturan_beda:penerima",
+  "L/L11:pemberitahuan.periksa|dorongan_hp~lonceng|pintu_buntu:tidak_langsung",
+  "L/L11:pemberitahuan.periksa|lonceng_komputer|pintu_buntu:halaman_kosong",
+  "L/L11:penagihan.ingatkan|J001~J016~J011~tanya_kn|hasil_beda:kabar_ganda",
+  "L/L11:penagihan.ingatkan|J016~penagih|aturan_beda:satu_tim",
+  "L/L11:pengguna.cabut|J001~pemilik_toko|tidak_saling_tahu:penerima_nonaktif",
+  "L/L11:peran.ubah|A0005~lonceng|tidak_saling_tahu:kabar_lama",
+  "L/L11:persetujuan.periksa|tanya_kn~saringan|angka_beda:po_ikut",
+  "L/L11:pesanan.batal|lonceng~kotak_kerja|tidak_saling_tahu:giliran_batal",
+  "L/L11:pesanan.periksa|tanya_kn~pesanan|pintu_buntu:batal",
+  "L/L11:piutang.periksa|tanya_kn_daftar~umur_piutang|angka_beda:seluruh_pesanan",
+  "L/L11:piutang.periksa|tanya_kn_umum~umur_piutang|angka_beda:tanggal_lampau",
+  "L/L11:po.buat|tanya_kn_perkiraan|angka_beda:jangka_waktu",
+  "L/L11:retur.periksa|tanya_kn~retur|nama_beda:hanya_nota",
+  "L/L11:roll.periksa|terima_barang~semua_kotak_cari|pintu_buntu:nomor_pemasok",
+  "L/L11:stok.periksa|laporan_mutasi~roll|aturan_beda:nama_barang",
+  "L/L11:stok.periksa|tanya_kn_stok_barang|angka_beda:10_barang",
+  "L/L11:tagihan_pemasok.periksa|tanya_kn_daftar~hutang|aturan_beda:14_hari",
+  "L/L11:tagihan_pemasok.periksa|tanya_kn_keuangan~hutang|angka_beda:jumlah_30_baris",
+  "L/L11:tagihan_pemasok.periksa|tanya_kn_keuangan~hutang|angka_beda:sisa_lama",
+  "L/L11:tanya_kn.putuskan|alat_baca~kartu|pintu_buntu:tanpa_kode",
+  "L/L11:tugas.buat|aturan_ambil_barang~rencana_kirim|tidak_saling_tahu:tenggat",
+  "L/L11:uang_masuk.periksa|tanya_kn_daftar~kwitansi|angka_beda:pilihan_toko_diabaikan",
   "L/L12:absen.catat|A0457~A0453|pintu_buntu:hapus",
   "L/L12:barang_bs.terima|layar_karung~A0089|isian_ulang:rak",
   "L/L12:barang_keluar.muat|layar_komputer~hp_muat|isian_ulang:alasan_tanpa_tag",
@@ -6175,6 +6716,14 @@
   "L/L12:pesanan.lepas|A1173~pesanan_khusus_tiba|hasil_beda:tagihan_uang_muka": {
    "berat": "sedang",
    "alasan": "Dijalankan (F2): surat jalannya tetap menahan sampai dibayar; yang hilang kode bayar dan tagihannya. Temuan induknya tetap berat"
+  },
+  "L/L5:barang_datang.terima|po~makloon|aturan_beda:wajib_lot": {
+   "berat": "ringan",
+   "alasan": "Dijalankan (F2): kain celup tanpa nomor lot justru ditolak dalam aturan apa pun; yang tersisa peringatan yang tetap muncul walau sudah dimatikan"
+  },
+  "P13:tagihan_pemasok.ajukan|A1304~A1310|aturan_beda:orang_kedua": {
+   "berat": "ringan",
+   "alasan": "Jawaban pemilik C12 (28 Des 2026): tagihan yang cocok memang boleh disahkan satu orang berapa pun nilainya; yang tersisa tulisan pengaturannya"
   }
  },
  "bukti_uji": {
@@ -6449,6 +6998,50 @@
   "B:lama|C36|cara_lama": {
    "hasil": "belum_dijalankan",
    "alasan": "Dibaca dari kode di versi yang diaudit"
+  },
+  "B:lama|SK-08|tidak_saling_tahu": {
+   "hasil": "terbukti",
+   "alasan": "Dijalankan di pemeriksaan 27 Des 2026 dan kodenya dibaca ulang di versi yang diaudit"
+  },
+  "B:lama|KS-09|nama_beda": {
+   "hasil": "terbukti",
+   "alasan": "Dijalankan di pemeriksaan 27 Des 2026 dan kodenya dibaca ulang di versi yang diaudit"
+  },
+  "B:lama|L-05|tidak_saling_tahu": {
+   "hasil": "terbukti",
+   "alasan": "Dijalankan di pemeriksaan 27 Des 2026 dan kodenya dibaca ulang di versi yang diaudit. Dulu dinilai berat. Diturunkan: perjalanan baru bisa berangkat sesudah tiap gudang menerbitkan surat jalannya, jadi yang salah petunjuk ke sopirnya, bukan catatan stok atau tagihannya"
+  },
+  "B:lama|R-04|aturan_beda": {
+   "hasil": "terbukti",
+   "alasan": "Dijalankan di pemeriksaan 27 Des 2026 dan kodenya dibaca ulang di versi yang diaudit. Dulu dinilai berat. Diturunkan: cek muat per truk sudah menolak roll kiriman lain lebih dulu, dan aturan kerjanya satu muatan per lintasan (K-RFID-06); gerbang hanya penjaga kedua"
+  },
+  "B:lama|T-35|aturan_beda": {
+   "hasil": "terbukti",
+   "alasan": "Dijalankan di pemeriksaan 27 Des 2026 dan kodenya dibaca ulang di versi yang diaudit"
+  },
+  "B:lama|KS-02|aturan_beda": {
+   "hasil": "terbukti",
+   "alasan": "Dijalankan di pemeriksaan 27 Des 2026 dan kodenya dibaca ulang di versi yang diaudit"
+  },
+  "B:lama|FS-07|aturan_beda": {
+   "hasil": "terbukti",
+   "alasan": "Dijalankan di pemeriksaan 27 Des 2026 dan kodenya dibaca ulang di versi yang diaudit. Dulu dinilai berat. Diturunkan: yang rusak daftar pembandingnya; barang yang masuk stok tetap dari hitungan petugas"
+  },
+  "B:lama|W-09|tidak_saling_tahu": {
+   "hasil": "terbukti",
+   "alasan": "Dijalankan di pemeriksaan 27 Des 2026 dan kodenya dibaca ulang di versi yang diaudit"
+  },
+  "B:lama|MS-05|aturan_beda": {
+   "hasil": "belum_dijalankan",
+   "alasan": "Dibaca di kode versi yang diaudit, belum dijalankan ulang"
+  },
+  "B:lama|MK-04|pintu_buntu": {
+   "hasil": "belum_dijalankan",
+   "alasan": "Dibaca di kode versi yang diaudit, belum dijalankan ulang"
+  },
+  "L/L12:pesanan.tutup|A1085~A0766|aturan_beda:pengurangan_nilai": {
+   "hasil": "disengaja",
+   "alasan": "Keputusan pemilik 25 Nov 2026 (docs/superpowers/specs/2026-11-25-batal-tutup-sisa-pesanan-design.md, A1-1 dan A2-1): batal dan tutup sisa langsung bila belum ada uang masuk dan barangnya belum disiapkan gudang; selain itu perlu persetujuan"
   }
  },
  "netral": {
@@ -6501,10 +7094,170 @@
     "rincian di luar repo"
    ],
    "uji": "Rinciannya di luar repo"
+  },
+  "L/L11:peran.ubah|A0005~lonceng|tidak_saling_tahu:kabar_lama": {
+   "judul": "Lonceng tidak ikut disesuaikan sesudah peran seseorang diganti",
+   "seharusnya": "Disesuaikan seperti saat pindah PT dan pindah gudang",
+   "terjadi": "Isi lonceng sesudah ganti peran tidak mengikuti cara yang dipakai saat pindah PT atau gudang. Rinciannya disimpan di luar repo",
+   "akibat": "Lonceng peran baru penuh pekerjaan lama",
+   "bukti": [
+    "rincian di luar repo"
+   ],
+   "uji": "Rinciannya di luar repo"
   }
  },
- "tunda": [
-  "L10",
-  "L11"
- ]
+ "tunda": [],
+ "perbaiki": {
+  "L/L12:pesanan.putuskan|A1333~A1333|aturan_beda:kirim_ulang": {
+   "terjadi": "Kekurangannya dihitung dulu, lalu dokumennya dibuat, baru putusannya dicatat. Di antaranya pesanan tidak dikunci dan alamatnya tidak dijaga pengaman kirim ulang. Dua orang atau dua tekanan bersamaan sama-sama lolos, dan berurutan pun keputusan kedua untuk kekurangan yang sama tetap diterima",
+   "sebab": "Uji F2: lebih luas dari dugaan awal, keputusan kedua diterima juga bila berurutan"
+  },
+  "L/L12:retur_antar_pt.buat|A0607~karantina|aturan_beda:roll_rusak": {
+   "judul": "Roll dari PT lain yang ternyata rusak tidak bisa dikembalikan ke PT penjualnya",
+   "terjadi": "Hanya roll berstatus bisa dijual yang boleh dipilih. Ganti pemilik antar-PT terjadi di tempat, jadi rollnya baru bisa dicatat rusak saat pindah gudang sesudahnya; sesudah itu rollnya ditahan dan jawabannya \"tidak tersedia\". Harus dilepas dulu seolah bagus",
+   "uji": "Pindahkan gudang roll hasil transaksi antar-PT, catat rusak saat tiba, lalu buat retur antar-PT untuk roll itu",
+   "sebab": "Uji F2: rusaknya baru bisa dicatat saat pindah gudang, bukan saat ganti pemilik"
+  },
+  "L/L12:retur_antar_pt.kembalikan_dana|A0605~faktur_pajak|tidak_saling_tahu:perlu_diganti": {
+   "judul": "Faktur pajak antar-PT yang \"perlu diganti\" tidak masuk Meja Keuangan, daftar periksa tutup buku, maupun layar Faktur Pajak",
+   "terjadi": "Retur atau panjang yang disesuaikan menandai fakturnya, dan tandanya tampil di daftar transaksi Antar-PT saja. Tidak ada kabar, tidak ada di Meja Keuangan dan daftar periksa, dan layar Faktur Pajak tetap menulis Normal. PT lawan juga tidak dikabari saat pembayaran atau pengembaliannya dicatat",
+   "sebab": "Uji F2: tulisan Perlu pengganti juga tampil di daftar transaksi Antar-PT, tidak hanya di rinciannya"
+  },
+  "L/L12:izin_kredit.putuskan|A0181~A1164|pintu_buntu:dicabut": {
+   "terjadi": "Yang bisa diputus hanya pengajuan yang masih menunggu. Sesudah disetujui tidak ada tombol cabut dari pintu mana pun. Masa berlaku bawaannya kosong, artinya tanpa batas, jadi izinnya tidak pernah habis sendiri",
+   "sebab": "Uji F2: pada pengaturan bawaan izinnya tanpa batas waktu"
+  },
+  "L/L12:pesanan.lepas|A1173~pesanan_khusus_tiba|hasil_beda:tagihan_uang_muka": {
+   "akibat": "Uang muka tidak punya tagihan dan kode bayar untuk diberikan ke toko, jadi transfernya harus dicocokkan dengan tangan. Bawaannya pesanan khusus memakai tempo 30 hari, jadi baru terasa bila syarat bayarnya diganti"
+  },
+  "L/L12:retur_beli.setujui|A0899~pusat_persetujuan|aturan_beda:pesanan_terdampak": {
+   "terjadi": "Di layar retur, sebelum setuju muncul daftar pesanan yang masih menunggu barang itu. Di Pusat Persetujuan hanya nomor, judul, dan nilainya. Roll yang sudah dipesan toko tidak bisa diretur dari pintu mana pun, jadi yang kena hanya pesanan yang belum terisi",
+   "akibat": "Manajer menyetujui tanpa tahu ada pesanan yang sedang menunggu barang itu, dan sales mendengarnya dari pelanggan",
+   "uji": "Buat pesanan yang menunggu stok, ajukan retur roll barang yang sama, setujui dari Pusat Persetujuan",
+   "sebab": "Uji F2: jarang, hanya untuk pesanan yang belum terisi; contoh ujinya diganti"
+  },
+  "L/L12:barang_retur.kirim|A1127~A1102|pintu_buntu:batal_kirim_balik": {
+   "terjadi": "Begitu tombolnya ditekan, rollnya langsung tertulis di pelanggan. Pembatalan surat jalan hanya mengurus surat jalan pesanan dan tombolnya hanya ada di perjalanan. Bila alamat batalnya dipanggil, ia berhenti di tengah: surat jalannya batal, rollnya tetap di pelanggan. Hanya untuk retur alur lama; retur dua tahap menolak pintu ini",
+   "sebab": "Uji F2: hanya retur alur lama; di data contoh masih ada 18 yang terbuka"
+  },
+  "L/L12:kasus_keuangan.selesaikan|A0361~batal|batal_beda:semua_penyelesaian": {
+   "akibat": "Salah pilih pesanan atau toko menetap di buku. Membetulkannya perlu jurnal manual, kecuali pindah pesanan dan pakai titipan di toko yang sama"
+  },
+  "L/L12:tagihan_pemasok.ubah|A1304~jatuh_tempo|pintu_buntu:jatuh_tempo": {
+   "terjadi": "Tidak ada tombol maupun alamat untuk mengubahnya. Tagihan yang tanggalnya salah harus dibatalkan lalu dicatat ulang dengan nomor yang sama, dan itu hanya bisa selama belum dibayar"
+  },
+  "L/L12:kas.setujui|A0128~A0069|aturan_beda:batas_nominal": {
+   "akibat": "Terasa bila Aturan Persetujuan kas keluar dipasang: pengeluaran di atas batas direktur bisa disetujui manajer lewat mutasi. Uangnya sudah keluar dari bank sebelum dicatat, jadi yang lolos pengakuan bebannya"
+  },
+  "L/L12:tagihan_pemasok.catat|A1304~baris_po|pintu_buntu:dua_harga": {
+   "terjadi": "Satu baris PO hanya boleh sekali di satu tagihan. Bila pemasok memberi potongan untuk 10 dari 80 roll, harganya ditulis rata-rata, atau tagihannya dipecah dua dengan nomor faktur yang dibedakan",
+   "sebab": "Uji F2: memecah menjadi dua tagihan diterima dan harganya benar, asal nomor fakturnya dibedakan"
+  },
+  "L/L6:faktur_pajak.cocokkan|pencocokan_ppn~tab_ppn|angka_beda:setoran": {
+   "terjadi": "Desember Sukacita: buku besar PPN keluaran Rp 78.364.598 di tab PPN & PPh, Rp 75.484.881 di Pencocokan PPN. Bedanya Rp 2.879.717,50 yaitu Setor PPN masa November (KSC/STP-00002) yang dibayar Desember. Tab PPN sudah mengecualikan setoran; Pencocokan belum, dan menaruhnya sebagai selisih tidak terjelaskan",
+   "sebab": "Uji F2: angkanya diperbarui menurut data contoh sekarang"
+  },
+  "L/L6:tagihan_pemasok.ingatkan|meja_keuangan~hutang_pemasok|angka_beda:po_belum_datang": {
+   "terjadi": "Sukacita: Meja menulis 38 dokumen Rp 948.773.555 tertua 99 hari. Rp 462.137.500 di antaranya sepuluh PO tanpa tagihan yang dihitung penuh. Lima PO belum datang sama sekali (Rp 77.799.500, mis. KSC/PO-00029 tertulis lewat jatuh tempo), dan KSC/PO-00021 ditulis Rp 243.000.000 padahal yang datang baru Rp 103.275.000. Tagihan yang sungguh jatuh tempo dalam batas hari yang sama Rp 486.636.055; yang sudah lewat menurut layar Hutang Rp 336.105.450",
+   "sebab": "Uji F2: bagian \"tagihan yang belum disetujui ikut dijumlah\" tidak terulang dan dihapus dari kalimatnya"
+  },
+  "L/L6:unduhan.ekspor|saldo_stok~layar_saldo|angka_beda:dipesan": {
+   "terjadi": "Layar memakai jumlah yang dipesan (Sukacita 105.176,18), unduhan memakai jumlah yang sudah dialokasikan (503,59; Kanda dan Cipta 0). Karena itu di berkas Fisik dikurangi Tersedia tidak terjelaskan",
+   "sebab": "Uji F2: contoh satu barang di kalimat lama keliru dan dihapus; angka totalnya terbukti"
+  },
+  "L/L5:faktur_pajak.lihat|teks~pengaturan|aturan_kembar:pecahan_dpp": {
+   "judul": "Pecahan DPP nilai lain bisa diatur, tetapi dua layar tetap menulis 11/12, dan cetakan memakai cadangan PPN 11%",
+   "terjadi": "Rincian pesanan dan rincian Faktur Pajak sudah membaca potret pajaknya. Pusat Dokumen dan tombol pengaturan di Pusat Pajak tetap menulis 11/12. Cetakan pesanan, PO, dan nota retur antar-PT menulis 'PPN 11%' bila tarif dokumennya kosong, cetakan faktur menulis 12%",
+   "uji": "Ubah pembilang dan penyebut, buka kedua layar",
+   "sebab": "Uji F2: dua layar, bukan tiga; rincian Faktur Pajak sudah benar"
+  },
+  "L/L7:lot.tetapkan|A0925~A0618|pintu_buntu:isian_lot": {
+   "akibat": "Petugas gudang tidak bisa menyimpan hasil periksanya bila mengisi atau membetulkan lot; ia harus mengosongkan lagi isiannya. Mengisi yang masih kosong pun dihitung perubahan, jadi bila pengaturan mewajibkan lot, pemeriksaan roll yang lotnya belum lengkap tidak bisa disimpan sama sekali.",
+   "sebab": "Uji F2: pemakai jendela ini petugas gudang; QC dan MD Quality memakai SPK"
+  },
+  "L/L7:roll.ubah|A0226~A0618~A0574~A1056~A0870~A0953|hasil_beda:berat_roll": {
+   "sebab": "Uji F2: dijalankan untuk Ubah data roll dan belah roll; penulis lain dibaca dari kode"
+  },
+  "L/L5:barang_datang.terima|po~makloon|aturan_beda:wajib_lot": {
+   "judul": "Pilihan 'Tidak diwajibkan' untuk nomor lot tetap memperingatkan",
+   "seharusnya": "Pilihan 'Tidak diwajibkan' tidak memunculkan peringatan, dan aturan PT dipakai di semua layar",
+   "terjadi": "Pilihan 'Tidak diwajibkan' tidak dikenal pemeriksa: ia hanya membedakan 'tolak', selebihnya memperingatkan. Peringatan di rincian lot memakai aturan grup walau PT-nya punya aturan sendiri. Hasil makloon tanpa nomor lot sudah ditolak dalam aturan apa pun; yang lolos hanya lot pemasok yang kosong",
+   "akibat": "Peringatan tetap muncul walau sudah dimatikan, jadi orang terbiasa mengabaikannya",
+   "uji": "Setel tidak diwajibkan, terima PO tanpa lot, lalu buka rincian lotnya",
+   "sebab": "Uji F2: dugaan bahwa kain celup lolos tanpa nomor celup terbantah; yang tersisa peringatannya"
+  },
+  "B:lama|domain|aturan_kembar": {
+   "terjadi": "Dua tempat di retur menulis grade dan riwayatnya sendiri. Pelakunya tidak ikut tersimpan, dan rugi barang BS masuk akun 5-9500, sedangkan Koreksi grade ke 5-9600",
+   "akibat": "Rugi yang sama terbagi di dua akun, dan riwayatnya tidak menyebut siapa yang mengubah. Kode barang dan nilainya hari ini sudah sama, tetapi aturan baru di pintu grade tidak ikut berlaku di sana",
+   "uji": "Lepas roll retur menjadi BS, bandingkan riwayat dan akun ruginya dengan Koreksi grade",
+   "sebab": "Uji F2: kode barang dan nilai BS ternyata ikut berubah; yang berbeda jejak pelaku dan akun ruginya"
+  },
+  "L/L2:pindah_gudang.terima|hp_transfer~komputer_transfer|pintu_buntu:aturan_gudang": {
+   "terjadi": "Komputer memberi atasan kotak alasan untuk tetap menerima, tombol 'Kembalikan ke gudang asal', dan tombol menutup masalah. HP hanya menulis roll ditolak sampai atasan memutuskan, tanpa tombol keputusan, dan bahkan menyebut roll itu 'tidak tiba'. Jarang: hanya bila aturan gudang atau grade rollnya berubah selagi di jalan",
+   "sebab": "Uji F2: transfer yang sudah melanggar aturan ditolak sejak diajukan"
+  },
+  "L/L8:roll.pindai|A0782~A0919~A1280~A1117~A0953|aturan_beda:tanpa_pindai": {
+   "sebab": "Uji F2: dijalankan untuk ambil, pindah gudang, perintah simpan, dan retur; jalur lain dibaca dari kode"
+  },
+  "L/L2:barang_retur.terima|hp_terima_retur~komputer_retur|tidak_saling_tahu:gagal_masuk_stok": {
+   "terjadi": "Bila pencatatan stok gagal, misalnya server mati di tengah atau dua orang memindai bersamaan, server mengirim pemberitahuan. Komputer menampilkannya dan menyuruh memindai ulang; HP tidak membacanya dan tetap menulis 'diterima' dengan tanda hijau",
+   "uji": "Buat penerimaan stok retur gagal di tengah, pindai dari HP lalu dari komputer",
+   "sebab": "Uji F2: bulan yang ditutup tidak menggagalkannya, jadi contoh itu diganti"
+  },
+  "P05:kepemilikan_desain.lepas|A0255~varian_grade|batal_beda": {
+   "terjadi": "Varian grade baru menyalin pelanggan khususnya tetapi tidak menyalin tanda bahwa kunci itu berasal dari desain. Saat desain dilepas, hanya barang bertanda itu yang dibuka. Nama pelanggan dan daftar pembeli lama juga tidak ikut. Hanya untuk artikel berkode baru; artikel kode lama tidak membuat varian grade sendiri",
+   "sebab": "Uji F2: hanya artikel berkode baru, dan di data contoh belum ada"
+  },
+  "L/L8:perjalanan.susun|kirim_pelanggan~pindah_gudang~perintah_simpan~makloon~perbaikan|aturan_beda:sopir_mobil": {
+   "sebab": "Uji F2: dijalankan untuk tiga dari enam jalur; perintah simpan, retur pemasok, dan Barang Keluar Manual dibaca dari kode"
+  },
+  "L/L1:unduhan.ekspor|csv_layar~csv_layar|hasil_beda:angka_teks": {
+   "sebab": "Uji F2: dijalankan untuk dua daftar; delapan lainnya diperiksa jenis kolomnya"
+  },
+  "P06:kontrak_pemasok.buat|A1211~A0881|nama_beda": {
+   "sebab": "Uji F2: isinya benar; apakah stafnya sungguh salah pilih belum ditanyakan"
+  },
+  "L/L4:kiriman.ubah|A0950~lonceng|tidak_saling_tahu:admin_gudang": {
+   "terjadi": "Kabarnya dialamatkan ke petugas gudang dan ke satu nama peran yang tidak ada di aplikasi. Peran Admin Gudang memakai nama lain, jadi tidak pernah menerimanya. Petugas gudang yang tidak menyimpan barangnya justru ikut dikabari",
+   "sebab": "Uji L11: kabarnya sampai ke petugas gudang, tidak ke Admin Gudang yang menyusun truk"
+  },
+  "L/L4:po.setujui|approval-inbox~hp|angka_beda:300": {
+   "terjadi": "Kedua layar mengambil daftar PO dari semua status lalu menyaring yang menunggu di peramban. Daftarnya dipotong 300 terbaru menurut tanggal buat, jadi semua PO yang menunggu bisa hilang sekaligus. Layarnya menulis isinya belum lengkap, tetapi menyuruh memakai pencarian yang tidak ada di layar itu. HP membaca antrean khusus yang tidak terpotong, sedangkan angka total tetap menghitungnya. Daftar retur pemasok punya batas yang sama pada 500",
+   "sebab": "Uji L11: kelima PO yang menunggu hilang sekaligus; yang benar hanya tab Persetujuan di HP"
+  },
+  "L/L11:penagihan.ingatkan|J016~penagih|aturan_beda:satu_tim": {
+   "terjadi": "KSC/SO-00066 melahirkan enam kabar untuk lima orang: tim penjualan, Keuangan, Manajer, dan Admin. Yang keenam untuk penagihnya sendiri, tetapi lahir tanpa penerima karena penagihnya kosong. Pengingat lewat tempo hanya ke Manajer dan penagih, tidak ke Keuangan"
+  },
+  "D/P06:pemasok.ubah|A1239|aturan_beda:rekening": {
+   "seharusnya": "Rekening baru langsung berlaku, tetapi Manajer dan Finance dikabari, dan form bayar menandai rekening yang baru diganti (jawaban pemilik C08)"
+  },
+  "P04:pesanan_khusus.ajukan|pesanan khusus~pesanan biasa|pintu_buntu:uang muka": {
+   "seharusnya": "Uang muka diatur per PT dan bisa dibedakan per pelanggan: wajib dengan persen, atau tidak wajib. Bila wajib, pembelian bahannya menunggu (jawaban pemilik C06)"
+  },
+  "P13:tagihan_pemasok.ajukan|A1304~A1310|aturan_beda:orang_kedua": {
+   "seharusnya": "Tagihan yang cocok boleh disahkan satu orang berapa pun nilainya (jawaban pemilik C12). Pengaturannya menulis bahwa dua orang hanya untuk tagihan yang berselisih"
+  },
+  "L/L7b:barang_datang.hitung|A0517~A0526~A0522|aturan_beda:batas_cukup": {
+   "seharusnya": "Kurang berapa pun, petugas melapor kendala, dari cara menghitung mana pun (jawaban pemilik C14)",
+   "akibat": "Dengan kiriman yang sama, petugas yang mengetik jumlah melapor kendala, sedangkan yang memindai label bisa menyelesaikannya tanpa laporan. Kekurangannya baru ketahuan bila ada yang membandingkan dengan surat jalan"
+  },
+  "L/L8:pindah_antar_gudang_perintah.cetak|perintah_simpan~cetak_sj_transfer|aturan_beda:tanpa_kertas": {
+   "seharusnya": "Cukup daftar roll yang bisa dibawa dan dicentang saat tiba, tanpa surat jalan (jawaban pemilik C23)"
+  },
+  "P03:harga_pt.tetapkan|A0841~A0207|aturan_beda:di_bawah_hpp": {
+   "seharusnya": "Harga di bawah harga pokok diperingatkan dan diminta alasannya, sama untuk semua lapisan harga (jawaban pemilik C16)"
+  },
+  "E/E5:transaksi_antar_pt.buat|A0614~A0595~A1332|aturan_beda:di_bawah_harga_pokok": {
+   "seharusnya": "Bila harga antar-PT lebih rendah dari harga pokok penjual, layarnya memperingatkan dan minta alasan sebelum disahkan (jawaban pemilik C16)"
+  },
+  "D/P13:bayar_pemasok.bayar|A1307~A0823|aturan_beda:bukti_transfer": {
+   "seharusnya": "Ada tempat melampirkan bukti transfer; wajib atau tidaknya mengikuti pengaturan, bawaannya tidak wajib (jawaban pemilik C10)"
+  },
+  "L/L12:saldo_titipan.kembalikan|A0798~pindah_dana~setoran_kas|pintu_buntu:bukti_transfer": {
+   "seharusnya": "Ada tempat melampirkan bukti transfer atau slip; wajib atau tidaknya mengikuti pengaturan, bawaannya tidak wajib (jawaban pemilik C10)"
+  },
+  "L/L10:faktur_pajak.buat|meja_keuangan~perjalanan_pesanan|nama_beda:siap_sebelum_dikirim": {
+   "akibat": "Faktur pajak bisa terbit penuh untuk barang yang belum dikirim tanpa pembuatnya sadar. Menerbitkannya lebih awal memang boleh dan diatur per PT (K-32), tetapi barisnya tidak menyebut barangnya belum berangkat"
+  }
+ }
 }

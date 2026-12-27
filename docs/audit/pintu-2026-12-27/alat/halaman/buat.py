@@ -9,7 +9,7 @@ SINI = Path(__file__).resolve().parent; A = Path(sys.argv[2]) if len(sys.argv) >
 B = A / "hasil/B"; baris = lambda f: [json.loads(x) for x in (B / f).read_text("utf8").splitlines() if x.strip()]
 P = json.loads((B / "putusan_pintu_resmi.json").read_text("utf8")); NOMOR = json.loads((B / "nomor_keputusan.json").read_text("utf8"))
 kerja = {x["id"]: x for x in baris("pekerjaan.jsonl")}; semua = baris("temuan.jsonl"); paket = baris("paket_perbaikan.jsonl")
-temuan = [t for t in semua if t.get("bukti_uji") != "terbantah"]; berat = {t["no"] for t in temuan if t["berat"] == "berat"}
+temuan = [t for t in semua if t.get("bukti_uji") not in ("terbantah", "disengaja")]; berat = {t["no"] for t in temuan if t["berat"] == "berat"}
 isi = lambda s: re.sub(r"\{n:([\w.]+)\}", lambda m: str(kerja[m[1]]["jumlah_pintu"]), s or "")
 NAMA = dict(penjualan="Penjualan", pelanggan="Pelanggan", barang_harga="Barang & harga", pesanan_khusus_rnd="Pesanan khusus & R&D", desain_pemasaran="Desain & pemasaran", pembelian="Pembelian", penerimaan="Barang datang", stok="Stok & opname", pengiriman="Pengiriman", mutu_makloon="QC & makloon", retur="Retur", piutang="Piutang", hutang="Hutang", kas_bank="Kas & bank", akuntansi_antar_pt="Buku besar & antar-PT", sdm="SDM & gaji", perangkat="RFID & printer", pengaturan_akses="Pengaturan", meja_laporan="Meja & laporan")
 PG = [dict(no=f"P{i}", jenis="C", tanya=t, pilihan=p, saran=s, akibat=a, temuan=0, berat=0, lama="") for i, (t, p, s, a) in enumerate([
@@ -17,6 +17,7 @@ PG = [dict(no=f"P{i}", jenis="C", tanya=t, pilihan=p, saran=s, akibat=a, temuan=
     ("Pintu lama wajib ditutup bersamaan dengan lahirnya pintu baru?", ["Ya, dalam pekerjaan yang sama", "Boleh menyusul"], "Ya. Fitur pengganti belum dianggap selesai sebelum yang lama ditutup.", "Dari 21 pasangan yang kembar atau belum selesai diganti, 15 terjadi karena yang lama ditinggalkan terbuka."),
     ("Mulai menyetujui pintu resmi dari pekerjaan mana?", ["Uang keluar, uang masuk, dan stok masuk", "Pengiriman", "Semua sekaligus"], "Uang keluar, uang masuk, dan stok masuk; sekitar 20 pekerjaan dulu.", "Penjaganya tidak tahu mana yang benar, jadi hanya bisa menahan pintu tambahan."),
     ("Kode aplikasi masih bisa dibaca siapa pun di internet. Dijadikan privat?", ["Ya, sesudah versi baru terpasang", "Ya, sekarang juga", "Tetap terbuka"], "Ya, sesudah versi baru terpasang. Setelah privat, server perlu kunci baca; langkahnya saya pandu.", "Kode, sandi akun contoh, dan daftar kelemahan ini terbaca orang luar.")], 1)]
+SUDAH = 29   # C01-C29 dijawab pemilik 28 Des 2026 (hasil/B/jawaban_pemilik.json); sesudahnya tampil sebagai "Baru"
 def rapi(t): return re.sub(r"\s+", " ", t).strip()
 def keputusan():
     rinci = P["a_rinci"]
@@ -26,7 +27,7 @@ def keputusan():
         yield {"jenis": "A", **d, "gabung": a["gabung"]}
     for c in sorted(P["c"], key=lambda c: NOMOR["C"][c["kunci"]]):
         t = [x for x in dict.fromkeys(c["temuan"])]
-        yield dict(jenis="C", no=f"C{NOMOR['C'][c['kunci']]:02d}", tanya=c["tanya"], pilihan=c["pilihan"], saran=c["saran"], akibat=c["akibat"], lama=c["keputusan_lama"], temuan=len(t), berat=len(berat & set(t)))
+        yield dict(jenis="C", no=f"C{NOMOR['C'][c['kunci']]:02d}", tanya=c["tanya"], pilihan=c["pilihan"], saran=c["saran"], akibat=c["akibat"], lama=c["keputusan_lama"], baru=NOMOR["C"][c["kunci"]] > SUDAH, temuan=len(t), berat=len(berat & set(t)))
     yield from PG
 def kembar():
     ke = {k: a["no"] for a in P["a"] for k in a["gabung"]}; teks = (A / "hasil/L/L9_kembar.md").read_text("utf8")
@@ -49,6 +50,7 @@ bid = Counter(NAMA[t["bidang"]] for t in temuan if t["berat"] == "berat"); rb = 
 sumber = sum(1 for p in paket if p["jumlah"]["berat"])
 v = dict(total=rb(len(temuan)), berat=b["berat"], sedang=b["sedang"], ringan=b["ringan"], terbukti=rb(u["terbukti"]), sebagian=u["terbukti_sebagian"], dibaca=u["belum_dijalankan"], dibaca_berat=sum(1 for t in temuan if t["berat"] == "berat" and t.get("bukti_uji") == "belum_dijalankan"), sumber=sumber, kerja=len(kerja), ganda=sum(1 for x in kerja.values() if x["jumlah_pintu"] > 1), t0=th[0], t1=th[1], t2=th[2], t34=th[3] + th[4], lapangan=sum(1 for t in temuan if t["berat"] == "berat" and t["kelompok"] == "kejadian_lapangan"), biasa=sum(1 for t in temuan if t["berat"] == "berat" and t["kelompok"] == "normal"), pintu=sum(1 for t in temuan if t["berat"] == "berat" and t["kelompok"] == "tergantung_pintu"))
 v["dibaca_berat"] = f"{v['dibaca_berat']} di antaranya berat" if v["dibaca_berat"] else "tidak satu pun berat"
+v["baru"] = sum(1 for n in NOMOR["C"].values() if n > SUDAH)
 v["bidang"] = json.dumps(bid.most_common(), ensure_ascii=False)
 h = (SINI / "index.html").read_text("utf8")
 h = re.sub(r"\{\{(\w+)\}\}", lambda m: str(v[m[1]]), h); (K / "index.html").write_text(h, "utf8")

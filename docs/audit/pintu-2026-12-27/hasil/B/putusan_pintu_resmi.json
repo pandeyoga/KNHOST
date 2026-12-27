@@ -5,7 +5,7 @@
    "no": "A01",
    "tim": "Gudang",
    "judul": "Barang dari pemasok datang",
-   "sekarang": "{n:barang_datang.terima} pintu. Terima per PO dan Kedatangan terbuka bersamaan, di komputer dan di HP. Terima per PO tidak mengecek surat jalan, bisa kehilangan jumlah yang diketik, dan sisa PO-nya tidak bisa diterima lagi.",
+   "sekarang": "7 pintu. Terima per PO dan Kedatangan terbuka bersamaan, di komputer dan di HP. Terima per PO tidak mengecek surat jalan, bisa kehilangan jumlah yang diketik, dan sisa PO-nya tidak bisa diterima lagi.",
    "usul": "**Kedatangan** saja: foto surat jalan, hitung per roll, putuskan selisihnya, tutup.",
    "lainnya": "Terima per PO (komputer dan HP): ditutup. Keputusan Eskalasi: tetap, hanya untuk barang keluar.",
    "pindahkan": "Cetak label dan taruh di rak sesudah selesai. Isian panjang nyata dan mutu untuk roll yang dipindai. Tombol lapor kendala. Tugas yang sudah mulai diisi diselesaikan dengan cara lama.",
@@ -21,7 +21,7 @@
    "no": "A02",
    "tim": "Gudang",
    "judul": "Menambah stok tanpa PO",
-   "sekarang": "{n:stok.catat} pintu. Tombol Tambah stok membuat barang siap jual tanpa alasan, tanpa orang kedua, dan tanpa pembukuan. Sebaliknya, sesudah saldo awal dicatat, barang yang memang datang tanpa PO tidak punya pintu sama sekali.",
+   "sekarang": "7 pintu. Tombol Tambah stok membuat barang siap jual tanpa alasan, tanpa orang kedua, dan tanpa pembukuan. Sebaliknya, sesudah saldo awal dicatat, barang yang memang datang tanpa PO tidak punya pintu sama sekali.",
    "usul": "**Barang Masuk Manual** untuk barang datang tanpa PO. **Pendaftaran awal** untuk stok lama di rak. Yang ditemukan lebih saat dihitung: **Opname**.",
    "lainnya": "Tombol Tambah stok: ditutup. Tugas gudang masuk cara lama: ditutup.",
    "pindahkan": "Barang Masuk Manual boleh dipakai terus. Sesudah masa penyesuaian, barangnya ditahan dulu: belum bisa dijual atau dibayar sampai PO susulannya ada atau alasannya disetujui.",
@@ -35,7 +35,7 @@
    "no": "A03",
    "tim": "Gudang",
    "judul": "Opname",
-   "sekarang": "{n:opname.hitung} cara menghitung dalam satu sesi. Opname per barang hanya tahu jumlahnya kurang, lalu mengurangi roll yang salah. Roll yang hilang tetap tercatat ada.",
+   "sekarang": "3 cara menghitung dalam satu sesi. Opname per barang hanya tahu jumlahnya kurang, lalu mengurangi roll yang salah. Roll yang hilang tetap tercatat ada.",
    "usul": "**Hitung per roll**, dipindai di HP atau komputer.",
    "lainnya": "Opname per barang: ditutup.",
    "pindahkan": "Pendaftaran awal selesai dulu, supaya semua roll punya label. Sesi yang masih terbuka diselesaikan.",
@@ -49,7 +49,7 @@
    "no": "A04",
    "tim": "Gudang",
    "judul": "Menahan kain dan menandai sedang dikerjakan",
-   "sekarang": "{n:barang_ditahan.tahan} cara menahan, {n:barang_ditahan.lepas} cara melepas. Di Stok terinci orang mengetik jumlah, lalu sistem membelah roll yang kainnya masih utuh. Tombol Selesai di sana mengembalikan kain yang masih di tempat celup ke stok jual.",
+   "sekarang": "5 cara menahan, 8 cara melepas. Di Stok terinci orang mengetik jumlah, lalu sistem membelah roll yang kainnya masih utuh. Tombol Selesai di sana mengembalikan kain yang masih di tempat celup ke stok jual.",
    "usul": "**Tahan per roll** dari kartu roll atau SPK. Kain yang dikerjakan lewat **Perbaikan** atau perintah kerja produksi.",
    "lainnya": "Tahan, Lepas, Proses, Selesai di Stok terinci: ditutup.",
    "pindahkan": "Roll yang sekarang ditahan atau diproses menurut jumlah dilepas atau dipindah dulu.",
@@ -63,7 +63,7 @@
    "no": "A05",
    "tim": "Gudang",
    "judul": "Memindahkan kain ke gedung lain",
-   "sekarang": "{n:pindah_gudang.ajukan} pintu. Untuk gedung di lokasi yang sama ada dua jalan: Perintah simpan langsung jalan tanpa persetujuan, Pindah Gudang harus disetujui dan punya surat jalan. Aturannya tergantung tombol yang dipilih.",
+   "sekarang": "5 pintu. Untuk gedung di lokasi yang sama ada dua jalan: Perintah simpan langsung jalan tanpa persetujuan, Pindah Gudang harus disetujui dan punya surat jalan. Aturannya tergantung tombol yang dipilih.",
    "usul": "**Pindah Gudang** untuk beda lokasi. **Perintah simpan** hanya di dalam satu lokasi.",
    "lainnya": "Pindah Gudang untuk gedung di lokasi yang sama: diarahkan ke Perintah simpan. Yang otomatis sesudah potong: tetap, dengan pemeriksaan yang sama.",
    "pindahkan": "Daftar gedung mana yang dianggap satu lokasi.",
@@ -77,7 +77,7 @@
    "no": "A06",
    "tim": "Gudang",
    "judul": "Kain hilang, rusak, atau salah ukur",
-   "sekarang": "{n:stok.hapus} pintu mengurangi stok, {n:barang_bs.tetapkan} pintu menjadikan BS. Satu petugas bisa menghapus nilai puluhan juta. Salah ketik 2510 untuk 25,10 langsung menjadi stok dan laba.",
+   "sekarang": "7 pintu mengurangi stok, 6 pintu menjadikan BS. Satu petugas bisa menghapus nilai puluhan juta. Salah ketik 2510 untuk 25,10 langsung menjadi stok dan laba.",
    "usul": "Hilang: **Opname**. Rusak: **Turunkan ke BS**. Dipakai sendiri: **Barang Keluar Manual**. Salah ukur: **Ubah data roll**. Batas nilai dan orang keduanya satu.",
    "lainnya": "Mengisi panjang 0 di Ubah data roll: ditutup. Koreksi grade tanpa pemeriksaan: ditutup.",
    "pindahkan": "Jawaban {c:batas_stok}.",
@@ -89,7 +89,7 @@
    "no": "A07",
    "tim": "Kirim",
    "judul": "Siapa yang membawa barangnya",
-   "sekarang": "{n:kiriman.buat} pintu. Buat pengiriman menggabung beberapa toko menjadi satu bukti terima, jadi toko yang tutup ikut tercatat menerima. Surat jalan yang terbit lebih dulu tidak bisa naik truk lewat perjalanan. HP sopir punya dua macam layar.",
+   "sekarang": "4 pintu. Buat pengiriman menggabung beberapa toko menjadi satu bukti terima, jadi toko yang tutup ikut tercatat menerima. Surat jalan yang terbit lebih dulu tidak bisa naik truk lewat perjalanan. HP sopir punya dua macam layar.",
    "usul": "**Susun perjalanan** di Rencana kirim, juga untuk satu toko. Sopir melihat satu layar **Perjalanan**.",
    "lainnya": "Buat pengiriman (komputer dan HP): ditutup. Kartu pengiriman satuan di HP sopir: ditutup sesudah yang di jalan selesai. Jadwalkan ulang: diganti Kirim ulang dengan truk lain.",
    "pindahkan": "Truk sewaan, sopir tanpa akun, ekspedisi untuk surat jalan yang sudah terbit, dan ambil sendiri harus bisa di Susun perjalanan. Sekitar 42 surat jalan lama dibereskan.",
@@ -104,7 +104,7 @@
    "no": "A08",
    "tim": "Kirim",
    "judul": "Menerbitkan surat jalan",
-   "sekarang": "{n:surat_jalan.terbitkan} pintu. Satu kali Berangkatkan bisa menerbitkan surat jalan semua truk, termasuk truk besok, dan ikut membawa roll yang baru diambil rekan.",
+   "sekarang": "6 pintu. Satu kali Berangkatkan bisa menerbitkan surat jalan semua truk, termasuk truk besok, dan ikut membawa roll yang baru diambil rekan.",
    "usul": "**Terbitkan dari perjalanan**. Isinya roll yang dicek muat untuk truk itu. **Kirim satu muatan** hanya untuk ambil sendiri.",
    "lainnya": "Kirim semua dan Kirim sebagian per barang: ditutup.",
    "pindahkan": "Kirim satu muatan harus muncul juga untuk pesanan satu barang. Kirim sebagian roll.",
@@ -118,7 +118,7 @@
    "no": "A09",
    "tim": "Kirim",
    "judul": "Mengganti alamat, tanggal, atau cara kirim",
-   "sekarang": "{n:kiriman.ubah} pintu. Yang diganti lewat Ubah pesanan tidak sampai ke truk. Yang diganti di rincian pengiriman berbeda dengan surat jalannya.",
+   "sekarang": "5 pintu. Yang diganti lewat Ubah pesanan tidak sampai ke truk. Yang diganti di rincian pengiriman berbeda dengan surat jalannya.",
    "usul": "Sales: **Atur kiriman**. Logistik: **Tetapkan pengiriman**.",
    "lainnya": "Bagian pengiriman di Ubah pesanan: jalan pintas ke Atur kiriman. Isian tujuan di rincian pengiriman: ditutup.",
    "pindahkan": "Tidak ada.",
@@ -132,7 +132,7 @@
    "no": "A10",
    "tim": "Kirim",
    "judul": "Menyatakan barang sudah diterima toko",
-   "sekarang": "{n:kiriman.terima} pintu. Tandai Diterima di pesanan bisa ditekan walau truknya belum berangkat. Sopir hanya punya Serahkan semua atau gagal.",
+   "sekarang": "4 pintu. Tandai Diterima di pesanan bisa ditekan walau truknya belum berangkat. Sopir hanya punya Serahkan semua atau gagal.",
    "usul": "**Bukti terima di pengirimannya**, per roll: diterima, ditolak, tidak ada. Pesanan selesai sendiri sesudah semua kiriman berbukti. Ambil sendiri: **Serahkan dengan kode**.",
    "lainnya": "Tandai Diterima di pesanan: ditutup. Selesaikan pengiriman: menjadi otomatis. Tandai terkirim di rincian pengiriman: tetap, untuk kiriman lewat ekspedisi.",
    "pindahkan": "Kiriman lama tanpa bukti terima diselesaikan sekali.",
@@ -144,7 +144,7 @@
    "no": "A11",
    "tim": "Kirim",
    "judul": "Data mobil dan catatan pemakaiannya",
-   "sekarang": "Mobil didaftarkan di {n:kendaraan.catat} tempat, jadi mobil yang sudah dijual masih bisa dipilih. Truk yang jalan lewat Pengiriman dicatat lagi di menu Kendaraan.",
+   "sekarang": "Mobil didaftarkan di 2 tempat, jadi mobil yang sudah dijual masih bisa dipilih. Truk yang jalan lewat Pengiriman dicatat lagi di menu Kendaraan.",
    "usul": "**Armada** di Pengiriman. Kilometer dan biaya truk antar terisi dari perjalanannya; menu Kendaraan untuk pemakaian lain.",
    "lainnya": "Tab Data kendaraan: ditutup.",
    "pindahkan": "Jenis dan nama kendaraan, rekap biaya per mobil. Mobil kembar digabung menurut nomor polisi.",
@@ -158,7 +158,7 @@
    "no": "A12",
    "tim": "Kirim",
    "judul": "Mencatat dan membayar ongkir",
-   "sekarang": "{n:ongkir.catat} pintu mencatat, {n:ongkir.bayar} pintu membayar, ditambah Biaya Masuk. Satu perjalanan bisa ditagih dan dibayar dua kali.",
+   "sekarang": "5 pintu mencatat, 6 pintu membayar, ditambah Biaya Masuk. Satu perjalanan bisa ditagih dan dibayar dua kali.",
    "usul": "**Satu catatan ongkir**: pilih kirim ke pelanggan, barang masuk, atau retur. Dibayar dari catatan itu.",
    "lainnya": "Ongkir di retur dan kiriman retur: jalan pintas ke form yang sama. Ongkir yang diketik langsung di kas kecil atau tagihan: ditutup.",
    "pindahkan": "Isian ongkir retur. Bayar biaya masuk dipindah ke Hutang supaya bisa dibatalkan.",
@@ -172,7 +172,7 @@
    "no": "A13",
    "tim": "Penjualan",
    "judul": "Harga jual",
-   "sekarang": "Harga umum bisa diganti dari {n:harga_jual.tetapkan} tempat, tetapi hampir semua barang punya harga PT yang selalu menang. MD mengganti harga, toko tetap dilayani harga lama. Koreksi Harga menimpa harga pesanan yang sudah disepakati.",
+   "sekarang": "Harga umum bisa diganti dari 6 tempat, tetapi hampir semua barang punya harga PT yang selalu menang. MD mengganti harga, toko tetap dilayani harga lama. Koreksi Harga menimpa harga pesanan yang sudah disepakati.",
    "usul": "**Harga per PT** satu-satunya tempat mengganti harga, untuk satu PT atau semuanya sekaligus. Harga pesanan yang sudah jalan hanya lewat **Ubah pesanan**, dengan persetujuan.",
    "lainnya": "Harga di kartu barang: hanya diisi saat barang lahir. Koreksi Harga: jalan pintas ke Harga per PT, tanpa centang pesanan. Ubah Produk di Data SKU: ditutup.",
    "pindahkan": "Pilihan semua PT di Harga per PT. MD diberi menunya.",
@@ -186,7 +186,7 @@
    "no": "A14",
    "tim": "Penjualan",
    "judul": "Harga khusus satu toko",
-   "sekarang": "Harga tetap satu toko bisa lahir dari {n:harga_pelanggan.tetapkan} tempat, lalu saling mematikan. Yang disetujui Rp17.000, yang berlaku bisa Rp15.000.",
+   "sekarang": "Harga tetap satu toko bisa lahir dari 4 tempat, lalu saling mematikan. Yang disetujui Rp17.000, yang berlaku bisa Rp15.000.",
    "usul": "Harga seterusnya: **Harga per Pelanggan**. Harga untuk satu pesanan: **Ajukan harga khusus** di pesanannya. Memutus: **Pusat Persetujuan**.",
    "lainnya": "Layar Pengajuan Harga Khusus: hanya untuk melihat riwayat.",
    "pindahkan": "Harga langganan yang sekarang hanya ada di Harga Khusus.",
@@ -200,7 +200,7 @@
    "no": "A15",
    "tim": "Penjualan",
    "judul": "Melepas roll pesanan",
-   "sekarang": "{n:cadangan_roll.lepas} pintu. Sekali Lepas reservasi, pesanan menjadi draf yang tidak bisa dijalankan dari mana pun. Rollnya bisa terkunci lagi tanpa batas waktu.",
+   "sekarang": "5 pintu. Sekali Lepas reservasi, pesanan menjadi draf yang tidak bisa dijalankan dari mana pun. Rollnya bisa terkunci lagi tanpa batas waktu.",
    "usul": "**Lepas roll**, satu atau semua. Pesanannya tetap hidup sebagai Pending.",
    "lainnya": "Tombol Lepas reservasi: ditutup.",
    "pindahkan": "Pilihan melepas semua roll sekaligus. Pesanan draf yang masih mengunci roll dibereskan.",
@@ -239,7 +239,7 @@
    "no": "A18",
    "tim": "Pembelian",
    "judul": "Menyetujui PO, tagihan, dan yang lain",
-   "sekarang": "PO bisa disetujui dari {n:po.setujui} tempat, tagihan dari {n:tagihan_pemasok.setujui} tempat. Hanya layar Persetujuan Pembelian yang menolak bila isinya berubah. Lonceng menyetujui sekali tekan dengan angka yang bisa sudah lama.",
+   "sekarang": "PO bisa disetujui dari 7 tempat, tagihan dari 9 tempat. Hanya layar Persetujuan Pembelian yang menolak bila isinya berubah. Lonceng menyetujui sekali tekan dengan angka yang bisa sudah lama.",
    "usul": "**Pusat Persetujuan**. Jendelanya selalu menampilkan isi terbaru, selisih harga, dan tombol Tolak dengan alasan.",
    "lainnya": "Persetujuan Pembelian: menjadi riwayat. Lonceng, meja, HP, dan layar dokumen: membuka jendela yang sama. Setujui langsung dari lonceng: ditutup.",
    "pindahkan": "Empat pengaman yang sekarang hanya ada di Persetujuan Pembelian, dan kotak peringatan selisih dari Tagihan Pemasok.",
@@ -253,7 +253,7 @@
    "no": "A19",
    "tim": "Pembelian",
    "judul": "Membuat PO",
-   "sekarang": "{n:po.buat} pintu. Tiap pintu mengisi harga, satuan, gudang, dan termin sendiri: harga jual dipakai sebagai harga beli, yard menjadi roll.",
+   "sekarang": "10 pintu. Tiap pintu mengisi harga, satuan, gudang, dan termin sendiri: harga jual dipakai sebagai harga beli, yard menjadi roll.",
    "usul": "**Form Buat PO**, terisi dari permintaan, kontrak, penawaran, pesanan khusus, atau Tanya KN.",
    "lainnya": "Jadikan PO sekaligus: ditutup, diganti memilih semua baris di pemenuhan. Pintu lain: tetap, tetapi membuka form yang sama.",
    "pindahkan": "Permintaan lama yang belum dijadikan PO tetap bisa diproses.",
@@ -267,7 +267,7 @@
    "no": "A20",
    "tim": "Pembelian",
    "judul": "Harga beli dan kontrak pemasok",
-   "sekarang": "Harga beli satu barang tersimpan di {n:barang_pemasok.tetapkan} tempat. Kontrak Harga dan Kontrak Pembelian sulit dibedakan, dan yang kedua terisi harga jual.",
+   "sekarang": "Harga beli satu barang tersimpan di 7 tempat. Kontrak Harga dan Kontrak Pembelian sulit dibedakan, dan yang kedua terisi harga jual.",
    "usul": "**Satu layar kontrak**: harga saja, atau harga dan jumlah. Yang tidak berkontrak: **daftar harga pemasok**.",
    "lainnya": "Harga di Barang Pemasok: hanya tampil, tidak diketik di sana. Harga terakhir hanya dari PO yang sah.",
    "pindahkan": "Dua daftar kontrak digabung. Harga yang hanya ada di Barang Pemasok dipindah.",
@@ -281,7 +281,7 @@
    "no": "A21",
    "tim": "Pembelian",
    "judul": "Mengembalikan barang ke pemasok",
-   "sekarang": "{n:retur_beli.buat} pintu, tiga cara menghitung harga. Dari form retur, hutang langsung dipotong walau pemasok belum setuju. Kalau pemasok menolak sesudah potongannya dipakai, tidak ada jalan kembali.",
+   "sekarang": "5 pintu, tiga cara menghitung harga. Dari form retur, hutang langsung dipotong walau pemasok belum setuju. Kalau pemasok menolak sesudah potongannya dipakai, tidak ada jalan kembali.",
    "usul": "**Retur ke Supplier**: pilih roll, ditahan, dikirim, pemasok menjawab, baru hutang dipotong. Harganya harga PO sesudah diskon.",
    "lainnya": "Klaim, retur pelanggan, dan tolakan QC: tetap, tetapi masuk ke langkah yang sama.",
    "pindahkan": "Langkah kirim dan jawaban pemasok di layar Retur ke Supplier.",
@@ -293,7 +293,7 @@
    "no": "A22",
    "tim": "Makloon & QC",
    "judul": "Memutus mutu barang datang",
-   "sekarang": "{n:qc_kedatangan.putuskan} tempat memutus, {n:inspeksi.periksa} cara memeriksa. Jendela lama memutus menurut jumlah dengan satu mutu untuk semua, dan bisa menimpa hasil petugas QC.",
+   "sekarang": "2 tempat memutus, 4 cara memeriksa. Jendela lama memutus menurut jumlah dengan satu mutu untuk semua, dan bisa menimpa hasil petugas QC.",
    "usul": "**SPK Inspeksi**: tiap roll punya hasil dan putusan sendiri.",
    "lainnya": "Jendela keputusan lama dan jendela 4 titik lama: ditutup. Antreannya tetap.",
    "pindahkan": "Barang datang tanpa SPK otomatis dibuatkan. Kotak alasan untuk menerima BS. Putusan untuk roll yang SPK-nya sudah ditutup.",
@@ -307,7 +307,7 @@
    "no": "A23",
    "tim": "Makloon & QC",
    "judul": "Kirim bahan dan terima hasil makloon",
-   "sekarang": "{n:hasil_makloon.terima} pintu terima, {n:makloon.kirim} pintu kirim. Surat jalan yang sama bisa dicatat dua kali. Kirim langsung mengabaikan daftar roll yang sudah dicek muat.",
+   "sekarang": "5 pintu terima, 3 pintu kirim. Surat jalan yang sama bisa dicatat dua kali. Kirim langsung mengabaikan daftar roll yang sudah dicek muat.",
    "usul": "Terima: **Kedatangan**, sama seperti barang pemasok. Kirim: **menurut daftar kirim**.",
    "lainnya": "Terima Hasil di order makloon: ditutup. Kirim langsung: hanya bila belum ada daftar kirim.",
    "pindahkan": "Isian yang sekarang hanya ada di order. Tombol membetulkan langkah yang terlanjur ditutup.",
@@ -331,7 +331,7 @@
    "no": "A25",
    "tim": "Keuangan",
    "judul": "Mencatat biaya dan membeli aset",
-   "sekarang": "{n:biaya.bayar} pintu biaya, {n:aset.catat} pintu aset. Biaya yang sama bisa tercatat dua kali. Layar Kampanye dan Tambah aset mengeluarkan uang berapa pun oleh satu orang.",
+   "sekarang": "10 pintu biaya, 4 pintu aset. Biaya yang sama bisa tercatat dua kali. Layar Kampanye dan Tambah aset mengeluarkan uang berapa pun oleh satu orang.",
    "usul": "Tunai kecil: **Kas Kecil**. Lewat bank: **Catat dari mutasi**. Ada faktur, aset, atau kampanye: **Tagihan biaya**.",
    "lainnya": "Transaksi Kas: tetap, hanya untuk modal, prive, dan yang tidak punya layar sendiri. Catat biaya di Kampanye, Tambah aset dari kas, dan jurnal manual ke kas: ditutup.",
    "pindahkan": "Isian kampanye di Tagihan biaya. Tambah aset tetap untuk saldo awal.",
@@ -346,7 +346,7 @@
    "no": "A26",
    "tim": "Keuangan",
    "judul": "Uang pelanggan yang kita pegang",
-   "sekarang": "Dua buku saldo (titipan dan saldo retur) dan {n:saldo_titipan.pakai} pintu memakai. Kelebihan bayar bisa dikembalikan dua kali. Batas di Kasus Keuangan jauh lebih longgar daripada di Selisih Bayar.",
+   "sekarang": "Dua buku saldo (titipan dan saldo retur) dan 6 pintu memakai. Kelebihan bayar bisa dikembalikan dua kali. Batas di Kasus Keuangan jauh lebih longgar daripada di Selisih Bayar.",
    "usul": "Memakai: **form Terima pembayaran**. Mengembalikan dan memutus selisih: **Selisih Bayar**. Satu batas, bisa dibatalkan.",
    "lainnya": "Kasus Keuangan: tetap untuk menyelidiki, tetapi putusannya memanggil pintu yang sama. Pakai saldo di layar lain: jalan pintas.",
    "pindahkan": "Kasus yang masih terbuka diselesaikan.",
@@ -361,7 +361,7 @@
    "no": "A27",
    "tim": "Keuangan",
    "judul": "Mencatat uang masuk dari pelanggan",
-   "sekarang": "{n:uang_masuk.catat} pintu. Uang yang sama bisa menjadi dua kwitansi: dari laporan sales, dari mutasi bank, dan dari form. Titipan bank tidak punya kwitansi dan tidak bisa dibatalkan.",
+   "sekarang": "9 pintu. Uang yang sama bisa menjadi dua kwitansi: dari laporan sales, dari mutasi bank, dan dari form. Titipan bank tidak punya kwitansi dan tidak bisa dibatalkan.",
    "usul": "**Form Terima pembayaran**. Laporan bayar, titipan, dan mutasi bank mengisi form itu lebih dulu.",
    "lainnya": "Laporan bayar yang menunggu harus dijawab, tidak dilompati. Kas masuk manual untuk pelanggan: ditutup.",
    "pindahkan": "Tidak ada.",
@@ -373,7 +373,7 @@
    "no": "A28",
    "tim": "SDM",
    "judul": "Mencatat cuti dan izin",
-   "sekarang": "{n:cuti.ajukan} pintu. Cuti yang ditulis lewat Input absen tidak memotong jatah cuti.",
+   "sekarang": "3 pintu. Cuti yang ditulis lewat Input absen tidak memotong jatah cuti.",
    "usul": "**Pengajuan cuti**, oleh karyawan atau HR.",
    "lainnya": "Status Cuti di Input absen: ditutup; statusnya terisi dari pengajuan yang disetujui.",
    "pindahkan": "Cuti yang terlanjur dicatat lewat absen dibuatkan pengajuannya.",
@@ -709,21 +709,20 @@
    "kunci": "dp_khusus"
   },
   {
-   "tanya": "Rekening bank pemasok atau rekening gaji karyawan diganti: perlu orang kedua?",
+   "tanya": "Rekening bank pemasok diganti: perlu orang kedua?",
    "pilihan": [
     "Ya, baru berlaku sesudah disetujui",
     "Cukup dikabarkan",
     "Tidak"
    ],
-   "saran": "Ya, untuk keduanya. Rekening barunya baru dipakai sesudah disetujui, dan layar bayar serta daftar gaji menandai rekening yang baru diganti.",
-   "akibat": "Satu orang, atau satu pesan WA palsu, cukup untuk membelokkan pembayaran atau gaji sebulan.",
+   "saran": "Ya. Rekening barunya baru dipakai sesudah disetujui, dan form bayar menandai rekening yang baru diganti.",
+   "akibat": "Satu orang, atau satu pesan WA palsu, cukup untuk membelokkan pembayaran.",
    "temuan": [
     "PG-806",
-    "PG-1114",
-    "PG-1364"
+    "PG-1114"
    ],
    "keputusan_lama": "",
-   "asal": "D/P06, L/L12",
+   "asal": "D/P06",
    "kunci": "rekening"
   },
   {
@@ -811,7 +810,7 @@
    "kunci": "bukti"
   },
   {
-   "tanya": "Batas hari retur dan klaim: berapa, dan dihitung dari surat jalan atau dari barang diterima?",
+   "tanya": "Batas hari retur dan klaim: berapa?",
    "pilihan": [
     "7 hari",
     "21 hari",
@@ -1244,6 +1243,36 @@
    "keputusan_lama": "",
    "asal": "L/L1",
    "kunci": "ttd_pr"
+  },
+  {
+   "tanya": "Rekening gaji karyawan diganti: perlu orang kedua, atau cukup dikabarkan seperti rekening pemasok?",
+   "pilihan": [
+    "Cukup dikabarkan, seperti rekening pemasok",
+    "Perlu orang kedua"
+   ],
+   "saran": "Cukup dikabarkan, supaya aturannya sama dengan rekening pemasok: karyawannya, Manajer, dan Finance dikabari, dan daftar transfer gaji menandai rekening yang baru diganti sebelum disahkan.",
+   "akibat": "Gaji sebulan bisa terkirim ke rekening orang lain, dan yang mengesahkan tidak diberi tahu bahwa rekeningnya baru diganti.",
+   "temuan": [
+    "PG-1364"
+   ],
+   "keputusan_lama": "C08, 28 Des: rekening pemasok cukup dikabarkan",
+   "asal": "L/L12, C/F2",
+   "kunci": "rekening_gaji"
+  },
+  {
+   "tanya": "Batas hari retur dihitung sejak surat jalan terbit atau sejak barang diterima toko?",
+   "pilihan": [
+    "Sejak surat jalan terbit, seperti di sistem sekarang",
+    "Sejak barang diterima toko, seperti tulisan di surat jalan"
+   ],
+   "saran": "Sejak barang diterima toko, sesuai tulisan di surat jalan yang ditandatangani toko. Bila tanggal terimanya belum dicatat, dipakai tanggal surat jalan.",
+   "akibat": "Kertasnya menulis sejak diterima, sistemnya menghitung sejak surat jalan terbit. Toko yang jauh kehilangan beberapa hari, dan sales tidak bisa menjelaskan bedanya.",
+   "temuan": [
+    "PG-1006"
+   ],
+   "keputusan_lama": "C11, 28 Des: batas harinya diatur, lewat batas tetap boleh dan hanya diberi tanda",
+   "asal": "L/L1",
+   "kunci": "batas_retur_hitung"
   }
  ],
  "lama": [
@@ -1354,6 +1383,12 @@
    "Angka aturan bisnis bisa diatur, tidak tertulis mati",
    "800 1097 1182 1211",
    "Jatah cuti 12 hari, batas sample, dan pecahan pajak masih tertulis mati"
+  ],
+  [
+   "K-58",
+   "Tahap kain yang boleh dijual diatur per tahap; bawaannya hanya bahan jadi",
+   "1385",
+   "Yang ditahan hanya kain mentah dan benang, dan hanya bila yang memesan Sales"
   ]
  ],
  "nasib": {
@@ -4221,6 +4256,86 @@
    "bagian": "B",
    "resmi": "Tagihan pemasok",
    "aturan": "Jatuh tempo bisa dibetulkan dengan alasan, dan pengingatnya ikut berubah"
+  },
+  "permintaan_antar_pt.periksa": {
+   "bagian": "B",
+   "resmi": "Permintaan Internal",
+   "aturan": "Keadaannya ditulis dengan satu kata di meja, daftar, dan Pusat Persetujuan"
+  },
+  "pesanan.lihat": {
+   "bagian": "B",
+   "resmi": "Rincian pesanan",
+   "aturan": "Dikirim baru sesudah truk berangkat, Diterima sesudah semua kirimannya berbukti, dan yang baru sebagian ditulis sebagian, di semua layar"
+  },
+  "pelanggan.lihat": {
+   "bagian": "B",
+   "resmi": "Pelanggan",
+   "aturan": "Semua kotak cari mengenal nama, kode, nama pemilik, dan nomor HP yang ditulis 08 atau 62"
+  },
+  "barang.periksa": {
+   "bagian": "B",
+   "resmi": "Barang, Katalog, Papan stok",
+   "aturan": "Kode lama dikenal di semua kotak cari barang"
+  },
+  "permintaan_beli.periksa": {
+   "bagian": "B",
+   "resmi": "Permintaan Pembelian",
+   "aturan": "Yang sudah disetujui tetapi belum dibelikan ditulis sama di meja dan di daftarnya"
+  },
+  "barang_datang.periksa": {
+   "bagian": "B",
+   "resmi": "Penerimaan: Kedatangan",
+   "aturan": "Sedang dihitung, menunggu dicocokkan, dan ditutup kurang ditulis sama di semua layar"
+  },
+  "surat_jalan_pemasok.baca": {
+   "bagian": "B",
+   "resmi": "Koreksi bacaan surat jalan",
+   "aturan": "Roll kiloan dijumlah, dicocokkan, dan dibetulkan per roll seperti roll yard-an"
+  },
+  "roll.periksa": {
+   "bagian": "B",
+   "resmi": "Operasi Gudang: Roll",
+   "aturan": "Roll yang sudah keluar, hilang, pindah, atau ditahan gerbang menulis keadaannya yang sekarang; nomor label pemasok bisa dicari"
+  },
+  "barang_keluar.lihat": {
+   "bagian": "B",
+   "resmi": "Barang Keluar",
+   "aturan": "Satu nama untuk barang yang sudah diambil dan menunggu dimuat"
+  },
+  "kiriman.periksa": {
+   "bagian": "B",
+   "resmi": "Pengiriman: Daftar pengiriman",
+   "aturan": "Terkirim berarti sudah diterima toko, di semua layar. Daftarnya dibaca ulang sesudah truk berangkat, dan kiriman yang diganti menyebut penggantinya"
+  },
+  "inspeksi.lihat": {
+   "bagian": "B",
+   "resmi": "Inspeksi: daftar SPK",
+   "aturan": "Yang barangnya belum datang tidak ditawarkan untuk diperiksa, dan keadaannya ditulis sama di HP dan komputer"
+  },
+  "makloon.periksa": {
+   "bagian": "B",
+   "resmi": "Order Makloon: daftar",
+   "aturan": "Bahan di mitra dan menunggu putusan klaim ditulis sama di daftar, rincian, dan meja"
+  },
+  "piutang.periksa": {
+   "bagian": "B",
+   "resmi": "Piutang per Pelanggan",
+   "aturan": "Tanya KN memakai angka layar piutang, termasuk tanggal posisinya"
+  },
+  "uang_masuk.periksa": {
+   "bagian": "B",
+   "resmi": "Penagihan & Penerimaan",
+   "aturan": "Toko yang dipilih selalu dipakai, juga di jawaban Tanya KN"
+  },
+  "jurnal.periksa": {
+   "bagian": "B",
+   "resmi": "Buku Besar",
+   "aturan": "Nomor jurnal yang disebut di jawaban bisa dibuka lagi"
+  },
+  "persetujuan.lihat": {
+   "bagian": "B",
+   "resmi": "Pusat Persetujuan",
+   "aturan": "Saringan toko berlaku untuk semua jenis dokumen"
   }
  },
  "kerja_menyusul": {

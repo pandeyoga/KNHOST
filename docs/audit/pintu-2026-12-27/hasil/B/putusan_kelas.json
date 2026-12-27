@@ -1984,5 +1984,95 @@
 "menyangkut": [
 "waktu"
 ]
+},
+"L/L10:pesanan.periksa|tab_perjalanan~tab_rincian|angka_beda:jam_utc": {
+"menyangkut": [
+"waktu"
+]
+},
+"L/L10:retur_jual.ajukan|form_retur~kiriman~posisi_retur|hasil_beda:belum_diterima_toko": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"uang",
+"barang_salah_kirim"
+]
+},
+"L/L10:barang_keluar.muat|hp_gudang~perjalanan|angka_beda:truk_salah": {
+"kelompok": "normal",
+"menyangkut": [
+"barang_salah_kirim"
+]
+},
+"L/L10:pesanan.cetak|konfirmasi~rekap~faktur~layar|hasil_beda:satu_alamat": {
+"kelompok": "normal",
+"menyangkut": [
+"barang_salah_kirim"
+]
+},
+"B:lama|R-04|aturan_beda": {
+"kelompok": "kejadian_lapangan",
+"menyangkut": [
+"barang_salah_kirim"
+]
+},
+"B:lama|L-05|tidak_saling_tahu": {
+"kelompok": "normal",
+"menyangkut": [
+"barang_salah_kirim"
+]
+},
+"B:lama|FS-07|aturan_beda": {
+"kelompok": "normal",
+"menyangkut": [
+"waktu"
+]
+},
+"B:lama|MS-05|aturan_beda": {
+"kelompok": "tergantung_pintu",
+"menyangkut": [
+"stok"
+]
+},
+"L/L11:barang_keluar.siapkan|lonceng~barang_keluar|pintu_buntu:layar_stok": {
+"menyangkut": [
+"waktu"
+]
+},
+"L/L11:roll.periksa|terima_barang~semua_kotak_cari|pintu_buntu:nomor_pemasok": {
+"menyangkut": [
+"waktu"
+]
+},
+"L/L10:pesanan.periksa|alokasi~kiriman|angka_beda:roll_per_tugas": {
+"menyangkut": [
+"waktu"
+]
+},
+"L/L11:pesanan.periksa|tanya_kn~pesanan|pintu_buntu:batal": {
+"kelompok": "normal"
+},
+"L/L11:laporan.periksa|tanya_kn~saringan|aturan_beda:tulisan_nilai": {
+"kelompok": "normal"
+},
+"L/L11:laporan.periksa|petunjuk_tanya_kn~alat|aturan_beda:contoh_ditolak": {
+"kelompok": "normal"
+},
+"L/L11:laporan.periksa|ringkasan_otomatis~tabel|angka_beda:tertinggi": {
+"menyangkut": [
+"uang"
+]
+},
+"L/L11:jurnal.periksa|tanya_kn_keuangan~buku_besar|pintu_buntu:nomor_jurnal": {
+"menyangkut": [
+"waktu"
+]
+},
+"L/L10:pesanan.batalkan|rincian_pesanan~tab_perjalanan~daftar|nama_beda:batal_masih_ditagih": {
+"menyangkut": [
+"uang"
+]
+},
+"B:lama|KS-02|aturan_beda": {
+"kelompok": "normal"
 }
 }
