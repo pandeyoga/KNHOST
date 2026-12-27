@@ -1,0 +1,64 @@
+{"id": "A0137", "pekerjaan": "barang.impor", "kelas": "pintu", "ket": "Menerapkan isi berkas data awal: tahap, jenis kain, kategori artikel, isian SKU, dan peta barang pemasok", "layar": ["client-dataset-import"], "juga": ["barang_pemasok.impor"]}
+{"id": "A0138", "pekerjaan": "barang.impor", "kelas": "pintu", "ket": "Membatalkan impor data awal: nilai sebelum impor dipulihkan", "layar": ["client-dataset-import"]}
+{"id": "A0139", "pekerjaan": "barang.impor", "kelas": "langkah", "ket": "Unggah berkas lalu dicek tanpa mengubah data induk", "layar": ["client-dataset-import"]}
+{"id": "A0177", "pekerjaan": "batas_kredit.batal", "kelas": "pintu", "ket": "Menarik pengajuan perubahan kredit yang belum diputus", "layar": ["customers-crm", "credit-overrides"]}
+{"id": "A0178", "pekerjaan": "batas_kredit.putuskan", "kelas": "pintu", "ket": "Menyetujui atau menolak perubahan plafon, termin, blokir, dan denda pelanggan", "layar": ["credit-overrides", "customers-crm"]}
+{"id": "A0179", "pekerjaan": "batas_kredit.ajukan", "kelas": "pintu", "ket": "Mengajukan perubahan kredit dari bagian Kredit di kartu pelanggan", "layar": ["customers-crm"], "juga": ["termin_pelanggan.tetapkan"]}
+{"id": "A0180", "pekerjaan": "penagihan.ingatkan", "kelas": "pintu", "ket": "Menandai satu pesanan sudah diingatkan; masa tenang mulai dihitung", "layar": ["collection-worklist", "finance-desk", "sales-admin-desk", "hp:sales/Penagihan", "Tanya KN"]}
+{"id": "A0181", "pekerjaan": "izin_kredit.putuskan", "kelas": "pintu", "ket": "Memutus izin kredit; izin milik pesanan diteruskan ke gerbang persetujuan pesanannya", "layar": ["credit-overrides", "approvals"]}
+{"id": "A0182", "pekerjaan": "izin_kredit.ajukan", "kelas": "pintu", "ket": "Mengajukan izin melewati batas kredit untuk pelanggan atau satu pesanan", "layar": ["customers-crm", "sales", "hp:sales/Keranjang", "orders"]}
+{"id": "A0183", "pekerjaan": "penagihan.catat", "kelas": "pintu", "ket": "Mencatat hasil menagih dan janji bayar", "layar": ["collection-worklist", "customers-crm", "credit-overrides", "ar-aging", "hp:sales/Penagihan", "hp:sales/Pelanggan", "Tanya KN"], "juga": ["tindak_lanjut.jadwalkan"]}
+{"id": "A0184", "pekerjaan": "pelanggan.pindahkan", "kelas": "pintu", "ket": "Mengganti sales pemegang dan/atau PT pengelola toko, atau melepas toko", "layar": ["customers-crm", "sales-admin-desk", "hp:MobileSalesAdminDesk"]}
+{"id": "A0185", "pekerjaan": "insentif.tetapkan", "kelas": "pintu", "ket": "Jenjang komisi per sales per bulan, hanya untuk PT yang memakai strategi bertingkat", "layar": ["incentive-scheme"]}
+{"id": "A0186", "pekerjaan": "insentif.catat", "kelas": "pintu", "ket": "Membukukan akrual komisi sebulan ke buku besar PT", "layar": ["incentive-scheme"]}
+{"id": "A0187", "pekerjaan": "interaksi.catat", "kelas": "pintu", "ket": "Mencatat percakapan dengan pelanggan, boleh sekaligus tanggal tindak lanjut", "layar": ["crm-interactions"], "juga": ["tindak_lanjut.jadwalkan"]}
+{"id": "A0188", "pekerjaan": "interaksi.hapus", "kelas": "pintu", "ket": "Menghapus catatan percakapan; tindak lanjut di catatan yang sama ikut hilang", "layar": ["crm-interactions"]}
+{"id": "A0189", "pekerjaan": "prospek.buat", "kelas": "pintu", "ket": "Mencatat calon pelanggan; di HP bisa tertunda saat tanpa sinyal", "layar": ["crm-leads", "hp:sales/Prospek", "hr-visits"]}
+{"id": "A0190", "pekerjaan": "prospek.tutup", "kelas": "pintu", "ket": "Menghapus prospek beserta riwayat tahapnya", "layar": ["crm-leads", "hp:sales/Prospek"]}
+{"id": "A0191", "pekerjaan": "prospek.ubah", "kelas": "pintu", "ket": "Mengubah isi, pemilik, dan tahap prospek (termasuk Menang dan Kalah)", "layar": ["crm-leads", "hp:sales/Prospek"], "juga": ["prospek.selesaikan", "prospek.tutup"]}
+{"id": "A0192", "pekerjaan": "prospek.selesaikan", "kelas": "pintu", "ket": "Menjadikan prospek pelanggan; catatan, kunjungan, dan rencananya ikut pindah", "layar": ["crm-leads", "hp:sales/Prospek"], "juga": ["pelanggan.buat"]}
+{"id": "A0193", "pekerjaan": "alamat_pelanggan.buat", "kelas": "pintu", "ket": "Menambah alamat kirim atau tagih", "layar": ["customers-crm", "sales", "hp:sales/Pelanggan", "hp:sales/Keranjang"]}
+{"id": "A0194", "pekerjaan": "alamat_pelanggan.hapus", "kelas": "tanpa_pemakai", "ket": "Hapus alamat permanen. Dicari kata 'addresses/' dan 'axios.delete' di frontend/src dan middleware: layar hanya memakai Arsipkan", "layar": []}
+{"id": "A0195", "pekerjaan": "alamat_pelanggan.ubah", "kelas": "pintu", "ket": "Mengubah isi satu alamat; dipanggil dari AlamatForm.jsx:59 (alamatnya dirakit saat berjalan, jadi daftar induk menulis tanpa pemanggil)", "layar": ["customers-crm", "sales", "hp:sales/Pelanggan", "hp:sales/Keranjang"]}
+{"id": "A0196", "pekerjaan": "alamat_pelanggan.nonaktifkan", "kelas": "pintu", "ket": "Mengarsipkan alamat supaya tidak ditawarkan lagi", "layar": ["customers-crm", "hp:sales/Pelanggan"]}
+{"id": "A0197", "pekerjaan": "alamat_pelanggan.ubah", "kelas": "langkah", "ket": "Menetapkan alamat untuk faktur", "layar": ["customers-crm", "hp:sales/Pelanggan"]}
+{"id": "A0198", "pekerjaan": "alamat_pelanggan.ubah", "kelas": "langkah", "ket": "Menetapkan alamat kirim utama", "layar": ["customers-crm", "hp:sales/Pelanggan"]}
+{"id": "A0199", "pekerjaan": "alamat_pelanggan.aktifkan", "kelas": "pintu", "ket": "Memulihkan alamat yang diarsipkan", "layar": ["customers-crm", "hp:sales/Pelanggan"]}
+{"id": "A0200", "pekerjaan": "sistem.perbaiki", "kelas": "teknis", "ket": "Membangun ulang saldo piutang tersimpan satu PT. Tidak ada tombolnya; disebut di pesan scripts/verify_data_integrity.py:3672", "layar": []}
+{"id": "A0201", "pekerjaan": "pelanggan.ajukan", "kelas": "langkah", "ket": "Sales menarik permintaan pegang tokonya", "layar": ["sales", "hp:sales/Keranjang"]}
+{"id": "A0202", "pekerjaan": "pelanggan.pindahkan", "kelas": "pintu", "ket": "Memutus permintaan pegang toko yang tidak punya sales", "layar": ["sales-admin-desk", "hp:MobileSalesAdminDesk"]}
+{"id": "A0203", "pekerjaan": "pelanggan.ajukan", "kelas": "pintu", "ket": "Sales meminta memegang toko yang tidak punya sales", "layar": ["sales", "hp:sales/Keranjang"]}
+{"id": "A0204", "pekerjaan": "pelanggan.pindahkan", "kelas": "pintu", "ket": "Memutus toko yang lama tidak belanja: pertahankan, pindah sales, pindah PT, atau lepas", "layar": ["sales-admin-desk", "hp:MobileSalesAdminDesk"]}
+{"id": "A0205", "pekerjaan": "masukan_pelanggan.catat", "kelas": "pintu", "ket": "Mencatat masukan atau keluhan pelanggan atas satu pesanan", "layar": ["orders"]}
+{"id": "A0206", "pekerjaan": "masukan_pelanggan.selesaikan", "kelas": "pintu", "ket": "Menunjuk penanggung jawab, mencatat, dan menutup masukan pelanggan", "layar": ["orders"]}
+{"id": "A0211", "pekerjaan": "pelanggan.periksa", "kelas": "langkah", "ket": "Mengirim foto depan toko dan lokasi", "layar": ["customers-crm", "sales", "hp:sales/Pelanggan"]}
+{"id": "A0212", "pekerjaan": "pelanggan.periksa", "kelas": "pintu", "ket": "Admin Sales menyetujui atau menolak foto toko", "layar": ["sales-admin-desk", "hp:MobileSalesAdminDesk"]}
+{"id": "A0213", "pekerjaan": "pelanggan.buat", "kelas": "pintu", "ket": "Mendaftarkan toko baru dari satu form yang sama di semua layar", "layar": ["customers-crm", "customers-master", "sales", "hp:sales/Pelanggan", "hp:sales/Keranjang"], "juga": ["batas_kredit.ajukan", "termin_pelanggan.tetapkan"]}
+{"id": "A0214", "pekerjaan": "pelanggan.ubah", "kelas": "pintu", "ket": "Mengubah data toko, termasuk Aktif/Nonaktif", "layar": ["customers-crm", "customers-master", "hp:sales/Pelanggan"], "juga": ["pelanggan.nonaktifkan", "termin_pelanggan.tetapkan"]}
+{"id": "A0215", "pekerjaan": "batas_kredit.ubah", "kelas": "tanpa_pemakai", "ket": "Pintu mati: selalu menjawab bahwa plafon diubah lewat pengajuan. Dicari '/credit' di frontend/src: tidak ada pemanggil", "layar": []}
+{"id": "A0216", "pekerjaan": "pelanggan.gabung", "kelas": "pintu", "ket": "Menggabungkan pelanggan kembar ke pelanggan ini", "layar": ["customers-crm"]}
+{"id": "A0550", "pekerjaan": "stok_awal.catat", "kelas": "langkah", "ket": "Membuat sesi pendaftaran awal gedung", "layar": ["cycle-count"]}
+{"id": "A0551", "pekerjaan": "stok_awal.setujui", "kelas": "pintu", "ket": "Menyetujui nilai dan jurnal; roll baru lahir, roll lama yang tidak terdaftar dihapus", "layar": ["cycle-count"]}
+{"id": "A0552", "pekerjaan": "stok_awal.setujui", "kelas": "langkah", "ket": "Gudang menyetujui hitungan; barisnya terkunci", "layar": ["cycle-count"]}
+{"id": "A0553", "pekerjaan": "stok_awal.catat", "kelas": "baca", "ket": "Memeriksa kode tag sebelum dipakai", "layar": ["cycle-count", "hp:MobileRegistration"]}
+{"id": "A0554", "pekerjaan": "stok_awal.catat", "kelas": "baca", "ket": "Membaca label pemasok menjadi usulan barang dan panjang", "layar": ["cycle-count", "hp:MobileRegistration"]}
+{"id": "A0555", "pekerjaan": "stok_awal.catat", "kelas": "pintu", "ket": "Mendaftarkan satu roll di rak", "layar": ["hp:MobileRegistration"]}
+{"id": "A0556", "pekerjaan": "stok_awal.catat", "kelas": "langkah", "ket": "Menandai tag sudah ditulis", "layar": ["hp:MobileRegistration", "cycle-count"]}
+{"id": "A0557", "pekerjaan": "stok_awal.catat", "kelas": "langkah", "ket": "Membatalkan satu baris roll", "layar": ["cycle-count", "hp:MobileRegistration"]}
+{"id": "A0558", "pekerjaan": "stok_awal.catat", "kelas": "langkah", "ket": "Mengubah baris, terutama menentukan barang yang belum dikenali", "layar": ["cycle-count", "hp:MobileRegistration"]}
+{"id": "A0559", "pekerjaan": "stok_awal.catat", "kelas": "langkah", "ket": "Foto kain yang belum dikenali", "layar": ["hp:MobileRegistration"]}
+{"id": "A0560", "pekerjaan": "stok_awal.catat", "kelas": "langkah", "ket": "Menandai satu rak selesai", "layar": ["cycle-count", "hp:MobileRegistration"]}
+{"id": "A0561", "pekerjaan": "stok_awal.tolak", "kelas": "pintu", "ket": "Menolak sesi: pembekuan dilepas dan semua baris batal", "layar": ["cycle-count"]}
+{"id": "A0562", "pekerjaan": "stok_awal.setujui", "kelas": "langkah", "ket": "Mengembalikan sesi ke petugas", "layar": ["cycle-count"]}
+{"id": "A0563", "pekerjaan": "stok_awal.catat", "kelas": "langkah", "ket": "Memulai sesi dan membekukan area", "layar": ["cycle-count"]}
+{"id": "A0564", "pekerjaan": "stok_awal.catat", "kelas": "langkah", "ket": "Mengajukan sesi untuk disetujui; biaya rata-rata dibekukan", "layar": ["cycle-count"]}
+{"id": "A1311", "pekerjaan": "tindak_lanjut.jadwalkan", "kelas": "pintu", "ket": "Mencatat tindak lanjut bertanggal untuk toko atau prospek", "layar": ["hr-visits", "crm-leads", "hp:sales/Kunjungan", "hp:sales/Prospek"]}
+{"id": "A1312", "pekerjaan": "tindak_lanjut.selesaikan", "kelas": "pintu", "ket": "Menutup satu tindak lanjut dengan hasilnya", "layar": ["hr-visits", "crm-leads", "hp:sales/Kunjungan", "hp:sales/Prospek"]}
+{"id": "A1313", "pekerjaan": "tindak_lanjut.ubah", "kelas": "pintu", "ket": "Mengundur tanggal tindak lanjut; tanggal lamanya tercatat", "layar": ["hr-visits", "crm-leads", "hp:sales/Kunjungan", "hp:sales/Prospek"]}
+{"id": "A1314", "pekerjaan": "kunjungan.jadwalkan", "kelas": "pintu", "ket": "Menaruh toko atau prospek di rencana mingguan", "layar": ["hr-visits", "hp:sales/Kunjungan"]}
+{"id": "A1315", "pekerjaan": "kunjungan.jadwalkan", "kelas": "langkah", "ket": "Mengurutkan rencana satu hari", "layar": ["hr-visits", "hp:sales/Kunjungan"]}
+{"id": "A1316", "pekerjaan": "kunjungan.batal", "kelas": "pintu", "ket": "Membatalkan satu rencana kunjungan", "layar": ["hr-visits", "hp:sales/Kunjungan"]}
+{"id": "A1317", "pekerjaan": "kunjungan.ubah", "kelas": "pintu", "ket": "Mengubah hari, tujuan, atau catatan rencana", "layar": ["hr-visits", "hp:sales/Kunjungan"]}
+{"id": "A1326", "pekerjaan": "sistem.periksa", "kelas": "tanpa_pemakai", "ket": "Memeriksa kota dan kode pos tanpa menyimpan. Dicari 'wilayah/validate' di frontend/src dan middleware: hanya berkas uji yang memanggilnya", "layar": []}
+{"id": "J017", "pekerjaan": "pelanggan.pindahkan", "kelas": "pintu", "ket": "Setiap hari: membuka kasus, mengingatkan, atau langsung melepas toko yang lama tidak belanja (sesuai pengaturan PT)", "layar": []}
+{"id": "J025", "pekerjaan": "tindak_lanjut.jadwalkan", "kelas": "langkah", "ket": "Setiap hari: mengingatkan pemilik tindak lanjut yang jatuh hari itu (sampai dua hari sesudahnya)", "layar": []}
