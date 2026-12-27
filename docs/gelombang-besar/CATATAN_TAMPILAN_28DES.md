@@ -120,3 +120,19 @@ Kata pemilik: "masih sama flat". Foto: `t28_resep_makloon.png`. Yang terlihat: s
 * Sebab: `ProcessRecipesView.jsx` membuat kotak kosongnya sendiri (tidak memakai `EmptyState` atau tabel kosong) dan menyembunyikan bilah serta tabelnya selama belum ada resep. Tab sebelahnya, Biaya Masuk (T-27), saat kosong tetap menampilkan bilah, kepala tabel biru tua, dan baris samar. Dua layar bertetangga, dua gaya.
 * Usul: satu bentuk kosong untuk semua daftar, mengikuti Biaya Masuk: bilah dan kepala tabel tetap ada, pesan dan tombol buat di tengah tabel. Tombol "Resep produksi sendiri" masuk ke bilah.
 * Terkait T-22: "BOM" yang dimaksud pemilik untuk makloon sekarang terbagi di Resep Makloon (bahan dan hasil satu proses), Rute Produk (urutan prosesnya), dan Aturan Hasil Makloon (susut per mitra). Audit menilai ketiganya tidak menyalin data yang sama, tetapi orang tetap harus mengisi tiga tempat untuk satu barang. Usul: diisi dari satu tempat, yaitu dari form order makloon atau dari rincian barangnya.
+
+## T-29. Aturan Hasil Makloon: pemilih artikel muncul di belakang form (kerusakan)
+Kata pemilik: "ketika saaya klik artikel hasil malah muncul tabnya dibelakang, lalu apa bedanya dengan resep maklon". Foto: `t29_jendela_di_belakang.png`.
+* **Diulang di salinan uji:** sama. Lapisan form 1002, lapisan pemilih 245, jadi pemilihnya tertutup form. Selama pemilih terbuka, form di depannya juga tidak bisa diklik.
+* **Sebab:** ada dua pengatur lapisan yang berjalan bersamaan. `utils/lapisan.js` (23 Des, mulai dari 60) dan `utils/overlayStack.js` (lebih lama, mulai dari 1000, menimpa semua `.modal-overlay`). `BaseFabricPicker.jsx` memakai jendela bawaan pustaka dengan angka tetap 245, jadi selalu kalah dari form mana pun. Pola pintu ganda yang sama, kali ini di tampilan.
+* **Tempat lain yang memakai pemilih itu di dalam form:** Tambah atau ubah produk (`FamilyForm`), permintaan sample R&D (`SampleSpecFields`), dan spesifikasi R&D (`SpecFormModal`).
+* **Pembetulan:** satu pengatur lapisan saja, dan pemilih ini memakai jendela bersama. Pemeriksa: buka setiap pemilih dari dalam form dan pastikan ada di atas.
+* Pemilih ini juga salah nama: di isian "Artikel hasil" judulnya "Pilih kain dasar", dan nilai kosongnya "Tidak ada" padahal artinya "semua artikel".
+
+### Beda Resep Makloon dan Aturan Hasil Makloon
+* Resep: bahan apa menjadi barang apa lewat proses apa, mitra yang biasa, ongkosnya, DAN susut serta barang sisanya.
+* Aturan Hasil: susut dan barang sisa per tahap, artikel, dan mitra, dengan tanggal berlaku.
+* **Tumpang tindihnya nyata.** Persen susut bisa diisi di lima tempat: langkah di order, kontrak, aturan hasil, resep, dan susut standar PT. Urutan pemenang bawaan: langkah, kontrak khusus artikel, aturan mitra+artikel, kontrak mitra, aturan mitra, aturan artikel, aturan tahap, resep, susut standar (`makloon_order_service.SUMBER_HASIL`). Di data contoh, tenun di mitra yang sama tertulis 3% di resep dan 2% di aturan; yang dipakai 2%.
+* Isian "hasil per bahan" di resep tidak pernah dipakai order (`resolve_shrink_yield`: resep "tidak pernah yield"), tetapi tetap diminta.
+* Koreksi audit: L9 butir B04 menilai keduanya "tidak menyalin". Itu keliru untuk susut dan barang sisa.
+* **Usul:** Resep Makloon dan Rute Produk menjadi satu "BOM Makloon" per barang (bahan, urutan proses, mitra). Susut dan barang sisa hanya ditulis di satu tempat; angka khusus mitra ditulis di kontraknya. Menu Aturan Hasil Makloon ditutup sesudah isinya dipindahkan.

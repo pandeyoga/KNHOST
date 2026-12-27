@@ -100,7 +100,7 @@ Sekilas mirip, tetapi orangnya, pertanyaannya, atau alatnya berbeda.
 | B01 | Piutang per Pelanggan **dan** Hutang per Pemasok | Uang yang ditagih, dan uang yang harus dibayar | - |
 | B02 | Tagihan **dan** Kontrabon, Hutang per Pemasok | Satu faktur; satu bundel faktur untuk dibayar; rekap per pemasok | - |
 | B03 | Klaim Selisih Makloon **dan** Kinerja Mitra, Stok di Mitra, Perkiraan Hasil, Order Makloon | Memutus klaim; nilai mitra setahun; barang yang sedang di mitra; rencana hasil; ordernya | - |
-| B04 | Resep Makloon **dan** Aturan Hasil Makloon, BOM Produksi, Rute | Bahan dan mitra; susut yang wajar; produksi sendiri; urutan langkah. Saling menunjuk, tidak menyalin | - |
+| B04 | Resep Makloon **dan** Aturan Hasil Makloon, BOM Produksi, Rute | Bahan dan mitra; susut yang wajar; produksi sendiri; urutan langkah. Saling menunjuk, tidak menyalin. **Koreksi 27 Des:** susut dan barang sisa ternyata bisa diisi di Resep dan di Aturan Hasil (juga di kontrak), jadi bagian itu tumpang tindih; lihat T-29 di `docs/gelombang-besar/CATATAN_TAMPILAN_28DES.md` | - |
 | B05 | Kunjungan Sales **dan** Lacak Lapangan | Rencana dan hasil kunjungan; posisi di peta | - |
 | B06 | Laporan keuangan satu PT **dan** Konsolidasi | Satu PT; gabungan sesudah transaksi antar-PT dihapus | - |
 | B07 | Dasbor Penjualan **dan** Laporan Ringkasan | Menilai penjualan; ringkasan semua bagian. Kartu gandanya sudah dibereskan Oktober 2026 | - |
