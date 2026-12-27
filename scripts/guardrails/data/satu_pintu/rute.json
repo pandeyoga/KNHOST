@@ -1,5 +1,5 @@
 {
- "_catatan": "Setiap alamat simpan wajib ada di sini dan menunjuk pekerjaan yang ada di pekerjaan.json.",
+ "_catatan": "Setiap alamat simpan wajib ada di sini dan menunjuk pekerjaan yang ada di pekerjaan.json. kelas: pintu (menyelesaikan pekerjaan), langkah (bagian dari pintu yang sudah ada), baca (POST yang hanya menghitung), teknis (perawatan sistem), tanpa_pemakai (tidak dipanggil siapa pun).",
  "isi": {
   "DELETE /api/access/roles/{rid}": {"kelas": "pintu", "pekerjaan": ["peran.hapus"]},
   "DELETE /api/ai/my-templates/{template_id}": {"kelas": "langkah", "pekerjaan": ["tanya_kn.susun"]},

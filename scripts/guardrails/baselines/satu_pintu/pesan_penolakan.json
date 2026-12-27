@@ -1,0 +1,15 @@
+{
+"_catatan": "Pesan yang menunjuk nama yang tidak ada di layar. Hanya boleh menyusut.",
+"butir": {
+"Ajukan final|services.rnd_flow_service.assert_design_usable": "Desain • sudah disetujui tetapi berkas final belum diajukan. Unggah mockup, file asli, dan gambar cetak (bila belum), lalu tekan \"Ajukan final\" di Studio Desain.",
+"Batas mundur usul buka periode|services.period_unlock_service.request_unlock": "Periode ditutup lebih dari • hari lalu — di luar batas mundur membuka periode. Ubah 'Batas mundur usul buka periode' bila perlu.",
+"Boleh memberi diskon per baris|services.amendment_service.preview": "Diskon per baris sedang DINONAKTIFKAN, jadi perubahan ini tidak akan mengubah nilai dokumen sama sekali. Aktifkan dulu 'Boleh memberi diskon per baris' di Pusat Pengatura",
+"Buat SPK QC 4-point|services.inspection_service._isi_baris": "QC 4-point dikerjakan di SPK QC 4-point tersendiri — buat dari tombol 'Buat SPK QC 4-point' di SPK ini.",
+"Buka round berikutnya|services.rnd_sample_service.send_sample": "Semua kombinasi supplier × jenis yang dipilih sudah punya round pada permintaan ini. Untuk iterasi berikutnya gunakan \"Buka round berikutnya\" pada jenis yang bersangkutan",
+"Larang kirim ulang roll retur ke pelanggan asal|services.return_identity_service.assert_not_origin_customer": "Roll • adalah barang retur (atau turunannya) dari pelanggan ini dan tidak boleh dikirim ulang ke pelanggan yang sama selama kebijakan 'Larang kirim ulang roll retur ke pe",
+"Perlu diverifikasi|services.so_verify_service.assert_ready_to_confirm": "Verifikasi kelengkapan dulu (alamat · syarat bayar · isi pesanan) sebelum pesanan ini dikonfirmasi — buka Meja Admin Sales → antrean “Perlu diverifikasi”.",
+"Punya gate|services.warehouse_profile_service.normalize_gate_config": "Gedung tanpa gate hanya bisa memakai handheld — nyalakan 'Punya gate' dulu bila ingin mode gate.",
+"Set Grade Manual|routers.qc_inspection.inspect": "Inspeksi 4-Point dimatikan di Pengaturan → Kualitas (QC). Tetapkan grade lewat 'Set Grade Manual' pada roll ini, atau aktifkan kembali 'Aktifkan inspeksi 4-Point'.",
+"Supplier tolak|services.purchase_return_service._tolakan_pemasok": "Supplier menolak SEMUA roll — pakai aksi 'Supplier tolak' lalu 'Barang kembali'."
+}
+}

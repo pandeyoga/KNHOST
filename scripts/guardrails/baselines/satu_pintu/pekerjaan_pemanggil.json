@@ -1,6 +1,5 @@
 {
-"_catatan": "alamat|berkas layar yang memanggilnya saat dipasang",
-"jumlah": 1167,
+"_catatan": "alamat|berkas layar yang memanggilnya. Boleh pindah berkas, tidak boleh bertambah.",
 "butir": {
 "DELETE /api/access/roles/{rid}|features/settings/entities/entityApi.js": "",
 "DELETE /api/ai/my-templates/{template_id}|features/tanya/tanyaApi.js": "",

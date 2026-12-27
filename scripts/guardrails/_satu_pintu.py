@@ -1,103 +1,233 @@
-"""Alat bersama pemeriksa "satu pintu" (purwarupa audit 27 Des 2026). Hanya membaca kode; tidak butuh basis data, server, atau Node.
+"""scripts/guardrails/_satu_pintu.py: alat bersama delapan pemeriksa "satu pekerjaan, satu pintu" (INV-PINTU-01…08).
 
-Isi:
-  · AKAR            akar repo (dicari ke atas; `KN_AKAR=/jalur` untuk memeriksa salinan lain, mis. versi lama)
+Hanya membaca kode dan dua folder data; tidak butuh basis data, server, atau Node.
+
   · Server()        semua fungsi backend, rute, dan pohon panggilannya (AST)
   · Layar()         semua panggilan simpan dan teks alamat di layar
-  · GarisDasar      daftar pelanggaran yang sudah ada, SATU BARIS PER PELANGGARAN (bukan jumlah per berkas), hanya boleh menyusut
+  · Bagian          masalah lama, SATU BARIS PER MASALAH (bukan jumlah per berkas), hanya boleh menyusut
+  · Keadaan         kode dan buku daftar pekerjaan (`data/satu_pintu/`) yang dibaca kedelapan pemeriksa
 
-Kenapa kuncinya nama pelanggaran, bukan jumlah: jumlah bisa tetap sama walau satu yang lama dihapus dan satu yang baru dibuat.
+Kenapa kuncinya nama masalah, bukan jumlah: jumlah bisa tetap sama walau satu yang lama dihapus dan satu yang baru dibuat.
+Kode dibaca sekali per proses; jalankan semuanya lewat `verify_satu_pintu.py` supaya tidak membaca delapan kali.
 """
 from __future__ import annotations
 
 import ast
 import gc
 import json
-import os
 import re
 import sys
 from collections import defaultdict
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
-SINI = Path(__file__).resolve().parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _common import C, G, Guard, R, ROOT, X, Y  # noqa: E402,F401
 
-
-def _cari_akar() -> Path:
-    if os.environ.get("KN_AKAR"):
-        return Path(os.environ["KN_AKAR"]).resolve()
-    for p in [SINI, *SINI.parents]:
-        if (p / "backend" / "server.py").exists() and (p / "frontend" / "src").exists():
-            return p
-    raise SystemExit("akar repo tidak ditemukan (set KN_AKAR)")
-
-
-AKAR = _cari_akar()
+AKAR = ROOT
 BE, FE = AKAR / "backend", AKAR / "frontend" / "src"
-REPO_ALAT = next((p for p in [SINI, *SINI.parents] if (p / "scripts" / "guardrails" / "_common.py").exists()), AKAR)
-sys.path.insert(0, str(REPO_ALAT / "scripts" / "guardrails"))
-from _common import C, G, Guard, R, X, Y  # noqa: E402,F401
-
-REG_DIR = SINI / "registri"
-DASAR_DIR = Path(os.environ.get("KN_DASAR") or SINI / "garis_dasar")   # KN_DASAR: untuk memutar ulang riwayat
+REG_DIR = AKAR / "scripts" / "guardrails" / "data" / "satu_pintu"
+DASAR_DIR = AKAR / "scripts" / "guardrails" / "baselines" / "satu_pintu"
 LEWATI = re.compile(r"(^|/)(tests?|tests_mem|tools|scripts|__pycache__)/|(^|/)(test_|backend_test|seed_|_smoke|_fase|conftest)")
 METODE = ("post", "put", "patch", "delete")
 TULIS = {"insert_one", "insert_many", "update_one", "update_many", "find_one_and_update", "replace_one", "find_one_and_replace",
          "delete_one", "delete_many", "find_one_and_delete", "bulk_write"}
+BUKU = "scripts/guardrails/data/satu_pintu"
+RAPIKAN = "python scripts/guardrails/verify_satu_pintu.py --rapikan"
 
 
-def kelompok(nama: str, k: str) -> str:
-    """Butir yang boleh saling menggantikan. `penulis_kolom`: kolom + modul (fungsinya boleh berganti nama); lainnya: butir itu sendiri."""
-    return k.rsplit(".", 1)[0] if nama.startswith("penulis_kolom") else k
+# ── pohon kode ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+class _Simpan:
+    __slots__ = ("isi",)
 
 
-# ── garis dasar per butir ───────────────────────────────────────────────────────────────────────────────────────────────
-class GarisDasar:
-    """{"_catatan":…, "butir": {kunci: keterangan}}. Butir baru = merah. Butir yang sudah beres = pengingat, dicabut `--rapikan`."""
+_BUTUH_SIMPAN = (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 
-    def __init__(self, nama: str):
-        self.nama, self.berkas = nama, DASAR_DIR / f"{nama}.json"
-        self.butir: Dict[str, str] = json.loads(self.berkas.read_text(encoding="utf-8"))["butir"] if self.berkas.exists() else {}
 
-    def banding(self, kini: Dict[str, str]) -> Tuple[List[str], List[str]]:
-        """→ (baru, sudah beres). Fungsi yang hanya berganti nama di modul yang sama bukan pelanggaran baru."""
-        baru, beres = sorted(set(kini) - set(self.butir)), sorted(set(self.butir) - set(kini))
-        self.ganti_nama = {}
+def simpul(node: ast.AST) -> List[ast.AST]:
+    """Sama urutannya dengan `ast.walk`, tetapi diingat per fungsi dan per berkas (tanpa penanda kosong `Load`, `Add`, …). Delapan pemeriksa menelusuri
+    fungsi yang sama berkali-kali; tanpa ini penelusurannya sendiri memakan ±45 dari 63 detik."""
+    s = node.__dict__.get("_simpul")
+    if s is not None:
+        return s.isi
+    h = [node]; tambah = h.append
+    for x in h:
+        for v in x.__dict__.values():
+            k = v.__class__
+            if v is None or k is int or k is str:
+                continue
+            if k is list:
+                for y in v:
+                    if isinstance(y, ast.AST) and y.__dict__:
+                        tambah(y)
+            elif isinstance(v, ast.AST) and v.__dict__:
+                tambah(v)
+    if isinstance(node, _BUTUH_SIMPAN):
+        s = _Simpan(); s.isi = h; node._simpul = s
+    return h
+
+
+def ingat(t: ast.AST, nama: str, hitung):
+    """Hasil hitungan yang hanya bergantung pada satu pohon, disimpan di pohonnya. Pemutar riwayat memakai pohon yang sama untuk berkas yang tidak berubah."""
+    d = t.__dict__.setdefault("_ingat", {})
+    if nama not in d:
+        d[nama] = hitung(t)
+    return d[nama]
+
+
+_urai_ingat: Dict[Tuple[str, str], ast.Module] = {}
+
+
+def urai_py(rel: str, teks: str) -> ast.Module:
+    k = (rel, teks)
+    if k not in _urai_ingat:
+        _urai_ingat[k] = ast.parse(teks)
+    return _urai_ingat[k]
+
+
+def polos(k: str) -> str:
+    """Nama isian di alamat tidak ikut dibandingkan: `/x/{id}/batal` dan `/x/{bid}/batal` adalah alamat yang sama."""
+    return re.sub(r"\{[^{}/]*\}", "{}", k)
+
+
+# ── masalah, garis dasar, dan hasil satu pemeriksa ──────────────────────────────────────────────────────────────────────
+class Masalah:
+    """Satu hal yang salah, ditulis untuk orang yang tidak ikut membuat pemeriksanya: apa, di mana, pintu resminya apa, dan harus bagaimana."""
+    __slots__ = ("apa", "di", "pintu", "lakukan", "catat")
+
+    def __init__(self, apa: str, di: str = "", pintu: str = "", lakukan: str = "", catat: Optional[str] = None):
+        self.apa, self.di, self.pintu, self.lakukan = apa, di, pintu, lakukan
+        self.catat = apa if catat is None else catat   # keterangan di garis dasar; tanpa nomor baris supaya tidak berubah tiap kali kodenya bergeser
+
+    def __str__(self) -> str:
+        return "\n".join([self.apa, *(f"      {n:<16}{v}" for n, v in (("Letaknya", self.di), ("Pintu resminya", self.pintu), ("Yang dilakukan", self.lakukan)) if v)])
+
+
+#: Butir sekelompok boleh saling menggantikan asal jumlahnya tidak bertambah: fungsi yang berganti nama di modul yang sama, pintu baru yang menggantikan
+#: pintu lama di pekerjaan yang sama, dan panggilan yang pindah ke berkas layar lain. Nama garis dasar yang tidak disebut: butir itu sendiri.
+KELOMPOK = {"penulis_kolom": lambda k: k.rsplit(".", 1)[0], "pesan_penolakan": lambda k: k.rsplit(".", 1)[0],
+            "pekerjaan_pintu": lambda k: k.split("|")[0], "pekerjaan_pemanggil": lambda k: k.split("|")[0]}
+
+
+class Bagian:
+    """Masalah yang ada sekarang, dibandingkan dengan garis dasar `baselines/satu_pintu/<nama>.json` ({"butir": {kunci: keterangan}}).
+    `sah(kunci)`: butir di luar garis dasar yang bukan masalah, jadi tidak menahan."""
+
+    def __init__(self, nama: str, kini: Dict[str, Masalah], catatan: str, dasar: Optional[Dict[str, str]] = None, sah=None):
+        self.nama, self.kini, self.catatan, self.kelompok, self.sah = nama, kini, catatan, KELOMPOK.get(nama, lambda k: k), sah or (lambda k: False)
+        self.dasar: Dict[str, str] = dasar if dasar is not None else baca_dasar(nama)
+        self.baru, self.beres, self.ganti = self._banding()
+
+    def _banding(self) -> Tuple[List[str], List[str], Dict[str, str]]:
+        kini, dasar = {polos(k): k for k in self.kini}, {polos(k): k for k in self.dasar}
+        baru = [k for q, k in sorted(kini.items()) if q not in dasar and not self.sah(k)]; beres = [k for q, k in sorted(dasar.items()) if q not in kini]
+        sisa: Dict[str, List[str]] = defaultdict(list); ganti: Dict[str, str] = {}
+        for k in beres:
+            sisa[self.kelompok(k)].append(k)
         for k in list(baru):
-            lama = next((b for b in beres if b not in self.ganti_nama.values() and kelompok(self.nama, b) == kelompok(self.nama, k)), None)
-            if lama:
-                self.ganti_nama[k] = lama; baru.remove(k)
-        return baru, [b for b in beres if b not in self.ganti_nama.values()]
+            if sisa.get(self.kelompok(k)):
+                ganti[k] = sisa[self.kelompok(k)].pop(0); baru.remove(k)
+        return baru, [k for k in beres if k not in ganti.values()], ganti
 
-    def tulis(self, butir: Dict[str, str], catatan: str) -> None:
-        DASAR_DIR.mkdir(exist_ok=True)
-        self.berkas.write_text(json.dumps({"_catatan": catatan, "jumlah": len(butir), "butir": dict(sorted(butir.items()))},
-                                          ensure_ascii=False, indent=0) + "\n", encoding="utf-8")
+    def rapikan(self) -> int:
+        """Cabut yang sudah beres. Tidak pernah menambah masalah; keterangan butir lama dibiarkan supaya diff-nya hanya baris yang dicabut."""
+        lama = {polos(k): v for k, v in self.dasar.items()}
+        isi = {k: lama.get(polos(k), m.catat) for k, m in self.kini.items() if polos(k) in lama or k in self.ganti or self.nama == "pekerjaan_pemanggil" and self.sah(k)}
+        if isi != self.dasar:
+            tulis_dasar(self.nama, isi, self.catatan)
+        return len(isi)
 
 
-def jalankan(g: Guard, nama: str, kini: Dict[str, str], catatan: str, argumen: List[str], perbaikan: str, berkas_diperiksa: int) -> int:
-    """Akhir yang sama untuk semua pemeriksa: --daftar, --awal (sekali saat dipasang), --rapikan (hanya mengurangi), atau membandingkan."""
-    d = GarisDasar(nama)
-    if "--json" in argumen:
-        print(json.dumps(kini, ensure_ascii=False, indent=0)); return 0
-    if "--daftar" in argumen:
-        for k in sorted(kini):
-            print(f"  {k}  — {kini[k]}")
-    if "--awal" in argumen:
-        if d.berkas.exists() and "--paksa" not in argumen:
-            print(f"{R}garis dasar {nama} sudah ada; --awal hanya untuk pemasangan pertama.{X}"); return 1
-        d.tulis(kini, catatan); print(f"{G}garis dasar {nama}: {len(kini)} butir → {d.berkas}{X}"); return 0
-    if "--rapikan" in argumen:
-        d.banding(kini); sisa = {k: v for k, v in kini.items() if k in d.butir or k in d.ganti_nama}
-        d.tulis(sisa, catatan); print(f"{G}garis dasar {nama}: {len(d.butir)} → {len(sisa)}{X}"); return 0
-    g.bump(berkas_diperiksa)
-    baru, beres = d.banding(kini)
-    for k in baru:
-        g.add(f"BARU  {k} — {kini[k]}\n      {perbaikan}")
-    print(f"  {nama}: hari ini {len(kini)} · garis dasar {len(d.butir)} · baru {len(baru)} · sudah beres {len(beres)}")
-    if beres:
-        print(f"  {G}↓{X} {len(beres)} butir sudah tidak ada; jalankan --rapikan supaya tidak bisa kembali: {', '.join(beres[:3])}{' …' if len(beres) > 3 else ''}")
+def baca_dasar(nama: str) -> Dict[str, str]:
+    p = DASAR_DIR / f"{nama}.json"
+    return json.loads(p.read_text(encoding="utf-8"))["butir"] if p.exists() else {}
+
+
+def tulis_dasar(nama: str, butir: Dict[str, str], catatan: str) -> None:
+    DASAR_DIR.mkdir(parents=True, exist_ok=True)
+    (DASAR_DIR / f"{nama}.json").write_text(json.dumps({"_catatan": catatan, "butir": dict(sorted(butir.items()))}, ensure_ascii=False, indent=0) + "\n", encoding="utf-8")
+
+
+class Hasil:
+    """Hasil satu pemeriksa. `salah` = yang selalu menahan (bukan masalah lama yang bisa dicatat); `info` = keterangan yang tidak menahan."""
+
+    def __init__(self, kode: str, judul: str, bagian: List[Bagian], diperiksa: int, info: Iterable[str] = (), salah: Iterable[Masalah] = (), utang: Optional[int] = None):
+        self.kode, self.judul, self.bagian, self.diperiksa, self.info, self.salah = kode, judul, bagian, diperiksa, list(info), list(salah)
+        self.utang = utang if utang is not None else (len(bagian[0].kini) if bagian else 0)   # angka yang dipantau: masalah lama yang masih ada
+
+    @property
+    def baru(self) -> List[Masalah]:
+        return self.salah + [b.kini[k] for b in self.bagian for k in b.baru]
+
+    @property
+    def beres(self) -> List[str]:
+        return [k for b in self.bagian for k in b.beres]
+
+    def cetak(self) -> int:
+        g = Guard(self.kode, self.judul); g.bump(self.diperiksa)
+        for i in self.info:
+            print(f"  {i}")
+        for b in self.bagian:
+            for k, lama in sorted(b.ganti.items()):
+                print(f"  {Y}~{X} {k} menggantikan {lama}")
+        if self.beres:
+            print(f"  {G}↓{X} {len(self.beres)} masalah lama sudah tidak ada: {'; '.join(self.beres[:3])}{' …' if len(self.beres) > 3 else ''}. Kunci supaya tidak kembali: {RAPIKAN}")
+        for m in self.baru:
+            g.add(str(m))
+        return g.finish()
+
+
+def utama(periksa, uji_diri) -> None:
+    """Baris perintah yang sama untuk kedelapan pemeriksa: --self-test · --daftar · --rapikan (--update) · --awal (--init, hanya pemasangan pertama)."""
+    arg = sys.argv[1:]
+    if "--self-test" in arg:
+        sys.exit(uji_diri())
+    h = periksa(kini())
+    if "--daftar" in arg:
+        for b in h.bagian:
+            for k in sorted(b.kini):
+                print(f"  {b.nama}: {k}: {b.kini[k].apa}")
+    if {"--rapikan", "--update"} & set(arg):
+        for b in h.bagian:
+            print(f"  {b.nama}: {len(b.dasar)} → {b.rapikan()}")
+        sys.exit(0)
+    if {"--awal", "--init"} & set(arg):
+        sys.exit(awal([h]))
+    sys.exit(h.cetak())
+
+
+def awal(hasil: List[Hasil]) -> int:
+    """Hanya saat dipasang. Garis dasar yang sudah ada tidak ditimpa; menambahnya bukan cara memperbaiki."""
+    kode = 0
+    for b in (b for h in hasil for b in h.bagian):
+        if (DASAR_DIR / f"{b.nama}.json").exists():
+            print(f"{R}garis dasar {b.nama} sudah ada dan hanya boleh turun; tidak ditimpa.{X}"); kode = 1
+        else:
+            tulis_dasar(b.nama, {k: m.catat for k, m in b.kini.items()}, b.catatan); print(f"{G}garis dasar {b.nama}: {len(b.kini)}{X}")
+    return kode
+
+
+def uji(kode: str, judul: str, kasus: Iterable[Tuple[str, object, object]]) -> int:
+    """Uji diri: [(nama, dapat, harap)]. Setiap pemeriksa wajib punya kasus yang memerah dan kasus yang tidak boleh dituduh."""
+    g = Guard(kode + " SELF-TEST", judul)
+    for n, dapat, harap in kasus:
+        g.bump()
+        if dapat != harap:
+            g.add(f"kasus '{n}': diharapkan {harap}, dapat {dapat}")
     return g.finish()
+
+
+# ── sumber kode ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+def bukan_uji(rel: str) -> bool:
+    return "__tests__" not in rel and "__mocks__" not in rel and ".test." not in rel
+
+
+def sumber_server() -> Dict[str, str]:
+    return {r: p.read_text(encoding="utf-8") for p in sorted(BE.rglob("*.py")) if not LEWATI.search(r := p.relative_to(BE).as_posix())}
+
+
+def sumber_layar() -> Dict[str, str]:
+    return {r: p.read_text(encoding="utf-8", errors="ignore") for p in sorted([*FE.rglob("*.jsx"), *FE.rglob("*.js")]) if bukan_uji(r := p.relative_to(FE).as_posix())}
 
 
 # ── server ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -123,16 +253,15 @@ class Server:
         gc.disable()   # ±1.000 pohon dibuat sekali dan dipakai sampai selesai
         self.pohon: Dict[str, Tuple[str, ast.Module]] = {}
         self.teks: Dict[str, str] = {}
-        isi = sumber.items() if sumber is not None else ((str(p.relative_to(BE)), p.read_text(encoding="utf-8")) for p in sorted(BE.rglob("*.py"))
-                                                         if not LEWATI.search(str(p.relative_to(BE))))
-        for rel, teks in isi:
+        for rel, teks in (sumber if sumber is not None else sumber_server()).items():
             try:
-                t = ast.parse(teks)
+                t = urai_py(rel, teks)
             except SyntaxError as e:
                 print(f"{Y}  dilewati (tidak terbaca): {rel}: {e}{X}"); continue
             m = rel.removesuffix(".py").replace("/", ".").removesuffix(".__init__")
             self.pohon[m] = (f"backend/{rel}", t); self.teks[m] = teks
         self.fn: Dict[Tuple[str, str], ast.AST] = {}
+        self._impor_ingat: Dict[int, dict] = {}   # pohonnya dipegang self.pohon, jadi id-nya tidak dipakai ulang
         self.imp: Dict[str, dict] = {}
         self.konst: Dict[str, Dict[str, str]] = {}
         for m, (_, t) in self.pohon.items():
@@ -154,8 +283,10 @@ class Server:
                 self._daftar(m, n.body, awal)
 
     def _impor(self, node, m):
-        h = {}
-        for n in ast.walk(node):
+        if id(node) in self._impor_ingat:
+            return self._impor_ingat[id(node)]
+        h = self._impor_ingat[id(node)] = {}
+        for n in simpul(node):
             if isinstance(n, ast.Import):
                 for a in n.names:
                     h[a.asname or a.name.split(".")[0]] = ("mod", a.name if a.asname else a.name.split(".")[0])
@@ -194,7 +325,7 @@ class Server:
             return self._rute
         awalan, sisip = defaultdict(dict), []
         for m, (_, t) in self.pohon.items():
-            for n in ast.walk(t):
+            for n in simpul(t):
                 if isinstance(n, ast.Assign) and isinstance(n.value, ast.Call) and getattr(n.value.func, "id", getattr(n.value.func, "attr", "")) == "APIRouter":
                     p = next((k.value.value for k in n.value.keywords if k.arg == "prefix" and isinstance(k.value, ast.Constant)), "")
                     for g in n.targets:
@@ -228,7 +359,7 @@ class Server:
         if k in self._panggil:
             return self._panggil[k]
         m, nama = k; node = self.fn[k]; imp = {**self.imp[m], **self._impor(node, m)}; h = set()
-        for n in ast.walk(node):
+        for n in simpul(node):
             if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name):
                 i = imp.get(n.value.id)
                 if i and i[0] == "mod" and (i[1], n.attr) in self.fn:
@@ -280,12 +411,12 @@ class Server:
     def tulisan(self, k: Tuple[str, str]) -> List[Tuple[str, str, ast.Call]]:
         """[(koleksi, operasi, simpul)] yang ditulis langsung oleh fungsi `k`, termasuk lewat `pintu_status`."""
         m = k[0]; node = self.fn[k]; lokal, h = {}, []; imp = self.imp[m]
-        for n in ast.walk(node):
+        for n in simpul(node):
             if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name):
                 c = self.koleksi(n.value, m, lokal)
                 if c:
                     lokal[n.targets[0].id] = c
-        for n in ast.walk(node):
+        for n in simpul(node):
             if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)):
                 continue
             if n.func.attr in TULIS:
@@ -301,27 +432,12 @@ class Server:
 
 
 # ── layar ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
+_TEKS_ATAU_KOMENTAR = re.compile(r"""'(?:\\.|[^'\\\n])*'?|"(?:\\.|[^"\\\n])*"?|`(?:\\.|[^`\\])*`?|//[^\n]*|/\*.*?(?:\*/|\Z)""", re.S)
+
+
 def tanpa_komentar(s: str) -> str:
     """Kosongkan komentar JS; teks dan nomor baris dipertahankan. Isi string tidak disentuh (`https://…` bukan komentar)."""
-    out, i, n, kut = [], 0, len(s), None
-    while i < n:
-        c = s[i]
-        if kut:
-            out.append(c)
-            if c == "\\" and i + 1 < n:
-                out.append(s[i + 1]); i += 2; continue
-            if c == kut or (c == "\n" and kut != "`"):
-                kut = None
-            i += 1; continue
-        if c in "'\"`":
-            kut = c; out.append(c); i += 1; continue
-        if c == "/" and i + 1 < n and s[i + 1] in "/*":
-            akhir = s.find("\n", i) if s[i + 1] == "/" else s.find("*/", i + 2) + 2
-            if akhir <= 0 or akhir < i:
-                akhir = n
-            out.append(re.sub(r"[^\n]", " ", s[i:akhir])); i = akhir; continue
-        out.append(c); i += 1
-    return "".join(out)
+    return _TEKS_ATAU_KOMENTAR.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)) if m.group(0)[0] == "/" else m.group(0), s)
 
 
 def _potong(s: str, i: int, buka="([{", tutup=")]}") -> int:
@@ -368,6 +484,7 @@ def _potong_kurawal(s: str, i: int) -> int:
     return len(s)
 
 
+_nama_ingat: Dict[str, tuple] = {}   # isi berkas layar → letak nama di dalamnya
 API = re.compile(r"^(API|BASE|API_BASE|API_URL|BACKEND_URL|BACKEND)$")
 
 
@@ -376,20 +493,29 @@ class Layar:
     UANG = {"moneyPost": "POST", "moneyPut": "PUT", "moneyPatch": "PATCH", "moneyDelete": "DELETE", "offlinePost": "POST"}
 
     def __init__(self, sumber: Optional[Dict[str, str]] = None):
-        if sumber is None:
-            sumber = {str(p.relative_to(FE)): p.read_text(encoding="utf-8", errors="ignore") for p in sorted([*FE.rglob("*.jsx"), *FE.rglob("*.js")])
-                      if "__tests__" not in str(p) and ".test." not in p.name and "__mocks__" not in str(p)}
-        self.mentah = sumber
-        self.teks = {f: tanpa_komentar(t) for f, t in sumber.items()}
+        self.teks = {f: tanpa_komentar(t) for f, t in (sumber if sumber is not None else sumber_layar()).items()}
+
+    KONST = re.compile(r"\b(?:const|let|var)\s+(\w+)\s*=\s*(?:\([^()]*\)\s*=>\s*|\w+\s*=>\s*)?")
+    FUNGSI = re.compile(r"\bfunction\s+(\w+)\s*\([^)]*\)\s*\{")
 
     def _nilai(self, f: str, nama: str) -> List[str]:
-        """Isi `const nama = …` / `nama: …` / `function nama() { return … }` di berkas yang sama (cukup untuk pola repo ini)."""
-        s = self.teks[f]; h = []
-        for m in re.finditer(r"\b(?:const|let|var)\s+" + re.escape(nama) + r"\s*=\s*(?:\([^()]*\)\s*=>\s*|\w+\s*=>\s*)?", s):
-            h.append(s[m.end(): _potong(s, m.end())])
-        for m in re.finditer(r"\bfunction\s+" + re.escape(nama) + r"\s*\([^)]*\)\s*\{", s):
-            j = _potong_kurawal(s, m.end() - 1); h += [r.group(1) for r in re.finditer(r"\breturn\s+([^;]+);", s[m.end(): j])]
-        return h
+        """Isi `const nama = …` / `function nama() { return … }` di berkas yang sama (cukup untuk pola repo ini)."""
+        s = self.teks[f]
+        if s not in _nama_ingat:
+            letak: Dict[str, List[Tuple[int, int]]] = defaultdict(list)
+            for jenis, pola in ((0, self.KONST), (1, self.FUNGSI)):
+                for m in pola.finditer(s):
+                    letak[m.group(1)].append((jenis, m.end()))
+            _nama_ingat[s] = (letak, {})
+        letak, isi = _nama_ingat[s]
+        if nama not in isi:
+            h = isi[nama] = []
+            for jenis, i in letak.get(nama, ()):
+                if jenis == 0:
+                    h.append(s[i: _potong(s, i)])
+                else:
+                    h += [r.group(1) for r in re.finditer(r"\breturn\s+([^;]+);", s[i: _potong_kurawal(s, i - 1)])]
+        return isi[nama]
 
     def urai(self, f: str, e: str, dalam: int = 0) -> List[str]:
         """Ekspresi alamat → daftar alamat yang mungkin; bagian yang berubah saat berjalan menjadi `{}`."""
@@ -506,22 +632,6 @@ class Layar:
         return h
 
 
-_sekali: Dict[str, object] = {}
-
-
-def server() -> Server:
-    """Satu indeks untuk semua pemeriksa dalam satu proses (`jalankan_semua.py`)."""
-    if "server" not in _sekali:
-        _sekali["server"] = Server()
-    return _sekali["server"]
-
-
-def layar() -> Layar:
-    if "layar" not in _sekali:
-        _sekali["layar"] = Layar()
-    return _sekali["layar"]
-
-
 class Pencocok:
     """alamat layar → rute server. Ruas `{}` di layar cocok dengan ruas isian server; ruas tetap harus sama."""
 
@@ -560,3 +670,55 @@ class Pencocok:
 def muat_registri(nama: str) -> dict:
     p = REG_DIR / nama
     return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+
+
+def tulis_registri(nama: str, isi: dict, catatan: str) -> None:
+    """Satu baris per butir, urut, supaya perubahan mudah dibaca di diff dan jarang bentrok saat dua cabang digabung."""
+    REG_DIR.mkdir(parents=True, exist_ok=True)
+    baris = ",\n".join(f"  {json.dumps(k, ensure_ascii=False)}: {json.dumps(v, ensure_ascii=False)}" for k, v in sorted(isi.items()))
+    (REG_DIR / nama).write_text('{\n "_catatan": ' + json.dumps(catatan, ensure_ascii=False) + ',\n "isi": {\n' + baris + "\n }\n}\n", encoding="utf-8")
+
+
+class Keadaan:
+    """Semua yang dibaca pemeriksa: kode server, kode layar, aplikasi alat, dan buku daftar. Uji dan pemutar riwayat membuat keadaan lain dari sini."""
+
+    def __init__(self, srv: Server, layar: Layar, buku: Dict[str, dict], alat: Optional[Dict[str, str]] = None):
+        self.srv, self.layar, self.alat = srv, layar, alat or {}
+        self.rute_kode = srv.rute(); self.simpan = {r.kunci: r for r in self.rute_kode if r.metode != "GET"}
+        nama = {polos(k): k for k in self.simpan}; sama = lambda k: nama.get(polos(k), k)   # noqa: E731  (nama isian mengikuti kode)
+        self.rute = {sama(k): v for k, v in buku.get("rute", {}).items()}
+        self.kerja = {i: {**p, "rute_resmi": [sama(k) for k in p.get("rute_resmi", ())], "pintu": [{**d, "rute": [sama(k) for k in d["rute"]]} for d in p.get("pintu", ())],
+                          "izin": {sama(k): v for k, v in (p.get("izin") or {}).items()}} for i, p in buku.get("pekerjaan", {}).items()}
+        self.luar = {sama(k): v for k, v in buku.get("pemakai_luar", {}).items()}
+        self.kolom, self.angka = buku.get("kolom_penting", {}), buku.get("angka", {})
+
+    def pintu_resmi(self, i: str) -> str:
+        """Pintu resmi satu pekerjaan dalam kata sehari-hari, beserta alamatnya."""
+        p = self.kerja.get(i) or {}
+        alamat = [k for k in p.get("rute_resmi", ()) if k in self.simpan][:2]
+        return (p.get("pintu_resmi") or "belum ditetapkan, tanyakan pemilik") + (f" ({', '.join(alamat)})" if alamat else "") + f" [{i}]"
+
+
+def pemakai_alat(akar: Optional[Path] = None) -> Dict[str, str]:
+    """Teks tiap aplikasi alat di middleware/ (tanpa uji dan simulator)."""
+    akar = akar or AKAR / "middleware"; h = {}
+    if akar.exists():
+        for app in sorted(p for p in akar.iterdir() if p.is_dir()):
+            h[app.name] = "\n".join(p.read_text(encoding="utf-8", errors="ignore") for p in sorted(app.rglob("*"))
+                                    if p.is_file() and re.search(r"\.(py|kt|java|js|ts|go|cs|html)$", p.name) and not re.search(r"/(tests?|simulator|docs|androidTest|evidence)/", str(p)))
+    return h
+
+
+BUKU_NAMA = ("pekerjaan", "rute", "pemakai_luar", "kolom_penting", "angka")
+_kini: List[Keadaan] = []
+
+
+def buku() -> Dict[str, dict]:
+    return {n: muat_registri(f"{n}.json").get("isi", {}) for n in BUKU_NAMA}
+
+
+def kini() -> Keadaan:
+    """Keadaan repo ini; dibaca sekali walau dipakai delapan pemeriksa."""
+    if not _kini:
+        _kini.append(Keadaan(Server(), Layar(), buku(), pemakai_alat()))
+    return _kini[0]
