@@ -64,7 +64,21 @@ Tiga hal menahan rilis dan sudah dibetulkan, masing-masing dengan uji yang gagal
 3. **Roll yang sudah ditandai tidak lolos tetapi hasilnya belum dikirim** ikut berangkat bila sales membatalkan QC. Sekarang roll itu ditahan dan diganti dulu, juga bila
    servernya mati di tengah pembatalan.
 
+Ditinjau lagi sesudah perbaikan itu, oleh yang bukan pembuatnya: tidak ada yang menahan rilis. Tiga celah yang tersisa tetap dibetulkan, dengan uji yang
+gagal dulu:
+
+4. **QC diubah dari "seluruh roll" ke "contoh"**: roll susulan yang sudah ditandai tidak lolos, tetapi hasilnya belum dikirim, ikut berangkat. Sekarang roll
+   seperti itu menahan barangnya apa pun jenis permintaannya.
+5. **Petugas menandai tidak lolos tepat saat sales membatalkan QC**: tandanya hilang. Sekarang tanda itu ikut dikirim. Sisa celahnya hanya sesaat sebelum
+   SPK-nya ditutup.
+6. **Satu pesanan yang datanya bermasalah** menghentikan penyiapan QC pesanan lain. Sekarang hanya pesanan itu yang terlewat dan dicatat di log.
+
 Ditampung, belum dibetulkan (tidak menghasilkan stok atau uang yang salah):
+
+* Pesanan sample yang potongannya tidak lolos tidak bisa dipotong ulang; pesanannya harus dibatalkan lalu dibuat lagi.
+* Pesanan contoh lama dari dua gudang diminta satu contoh lagi untuk gudang keduanya.
+* Roll yang dipakai dua pesanan: SPK pesanan kedua baru menyesuaikan saat job berikutnya (tiap dua jam). Kirimnya tetap tertahan sampai sesuai.
+* `verify_nama_layar.py` hanya menulis LEWAT bila tidak ada node, jadi di container backend belum benar-benar memeriksa.
 
 * Hasil satu SPK dikirim sekaligus; sebagian roll belum bisa dilepas lebih dulu.
 * Mengirim hasil 200 roll dengan 10 yang ditolak memakan sekitar 32 detik.

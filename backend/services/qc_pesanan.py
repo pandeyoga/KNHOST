@@ -107,6 +107,10 @@ async def _wariskan(rolls: List[Dict[str, Any]], per: Dict[str, Dict[str, Any]])
         cari = {rid: naik[i] for rid, i in cari.items() if naik.get(i)}
 
 
+def _tidak_lolos(ln: Dict[str, Any]) -> bool:
+    return bool(ln.get("qc_at")) and ln.get("decision") == "tolak"
+
+
 async def spk_buka(order_id: str) -> List[Dict[str, Any]]:
     return await db.inspections.find({"kind": "sales_order", "ref_doc_id": order_id, "status": {"$in": list(BUKA)}}, {"_id": 0}).sort("created_at", 1).to_list(None)
 
@@ -126,6 +130,8 @@ async def keadaan(so: Dict[str, Any], *, pilih: bool = False) -> Dict[str, Any]:
     await _wariskan(rolls, per)
     buka = await spk_buka(oid)
     ulang = {ln.get("roll_id") for d in buka if d.get("ulang") for ln in d.get("lines") or []}
+    # sudah ditandai tidak lolos, hasilnya belum dikirim: menahan barangnya apa pun jenis permintaannya, juga bila bukan roll contoh
+    ulang |= {ln.get("roll_id") for d in buka for ln in d.get("lines") or [] if _tidak_lolos(ln)}
     nilai: Dict[str, str] = {}
     for r in rolls:
         h = per.get(r["id"])
@@ -312,8 +318,8 @@ async def _selaraskan(order_id: str) -> None:
                 buang.append(ln)
             else:
                 sudah.add(rid)
-        await _keluarkan(d, buang)
-        d["lines"] = [ln for ln in d.get("lines") or [] if ln not in buang]
+        keluar = await _keluarkan(d, buang)
+        d["lines"] = [ln for ln in d.get("lines") or [] if ln["id"] not in keluar]
     per_gudang: Dict[str, List[Dict[str, Any]]] = {}
     for i in sorted(perlu - sudah):
         per_gudang.setdefault(rolls[i].get("warehouse_id") or "", []).append(rolls[i])
@@ -360,15 +366,22 @@ async def _tambahkan(doc: Dict[str, Any], lines: List[Dict[str, Any]]) -> bool:
     return bool(ada)
 
 
-async def _keluarkan(doc: Dict[str, Any], lines: List[Dict[str, Any]]) -> None:
+async def _keluarkan(doc: Dict[str, Any], lines: List[Dict[str, Any]]) -> Set[str]:
+    """Baris yang keluar dari SPK. Yang terbaca belum diperiksa tetapi baru saja diisi petugas TIDAK keluar: putusannya jangan hilang.
+    → id baris yang benar-benar keluar."""
     from services import inspection_service as ins
     from services.inspection_state import cas_filter
+    keluar: Set[str] = set()
     for ln in lines:
-        await db.inspections.update_one({**cas_filter(doc["id"], "edit", BUKA), "lines.id": ln["id"]}, {
+        baris = {"id": ln["id"], **({} if ln.get("qc_at") else {"qc_at": {"$in": [None, ""]}})}
+        res = await db.inspections.update_one({**cas_filter(doc["id"], "edit", BUKA), "lines": {"$elemMatch": baris}}, {
             "$pull": {"lines": {"id": ln["id"]}}, "$set": {"updated_at": now_iso()},
             "$push": {"excluded_lines": {**ln, "excluded_at": now_iso(), "excluded_reason": "tidak dipegang pesanan ini lagi, atau tidak perlu diperiksa"}}})
+        if res.modified_count:
+            keluar.add(ln["id"])
     if lines:
         await ins._ringkas(doc["id"])
+    return keluar
 
 
 async def _tutup(docs: Iterable[Dict[str, Any]], alasan: str, aktor: Dict[str, Any]) -> None:
@@ -434,15 +447,22 @@ async def _simpan_hasil(doc: Dict[str, Any], lolos: str, n_tolak: int, note: str
 async def _kirim_tolakan(order_id: str, keterangan: str) -> None:
     """Permintaan QC hendak dibatalkan, padahal ada roll yang sudah dinyatakan tidak lolos dan hasilnya belum dikirim: hasil itu dikirim
     atas nama petugasnya, supaya roll cacatnya ditahan dan diganti. Roll yang belum diperiksa keluar dari SPK dan tetap milik pesanan.
-    Dikerjakan SEBELUM permintaannya dihapus: bila putus di tengah, gerbang kirim masih menahan dan `susulkan` meneruskannya."""
+    Dikerjakan SEBELUM permintaannya dihapus: bila putus di tengah, gerbang kirim masih menahan dan `susulkan` meneruskannya.
+    Mengganti roll bisa beberapa detik dan petugas masih bisa menandai roll lain, jadi diulang sampai tidak ada tolakan baru."""
     from services import inspection_service as ins
-    for d in await spk_buka(order_id):
-        tolak = [ln for ln in d.get("lines") or [] if ln.get("qc_at") and ln.get("decision") == "tolak"]
-        if tolak:
-            await _keluarkan(d, [ln for ln in d["lines"] if not ln.get("qc_at")])
-            await _simpan_hasil(await ins._load(d["id"]), "terima", len(tolak), "", {"name": tolak[0].get("qc_by") or "QC"}, keterangan)
-    async for d in _belum_tuntas(order_id):                # termasuk sisa percobaan sebelumnya yang putus
-        await _efek(d)
+    while True:
+        terkirim = 0
+        for d in await spk_buka(order_id):
+            if any(_tidak_lolos(ln) for ln in d.get("lines") or []):
+                await _keluarkan(d, [ln for ln in d["lines"] if not ln.get("qc_at")])
+                kini = await ins._load(d["id"])
+                tolak = [ln for ln in kini["lines"] if _tidak_lolos(ln)]
+                await _simpan_hasil(kini, "terima", len(tolak), "", {"name": tolak[0].get("qc_by") or "QC"}, keterangan)
+                terkirim += 1
+        async for d in _belum_tuntas(order_id):            # termasuk sisa percobaan sebelumnya yang putus
+            await _efek(d)
+        if not terkirim:
+            return
 
 
 def _belum_tuntas(order_id: str) -> Any:
@@ -489,8 +509,11 @@ async def susulkan(order_ids: Optional[Iterable[str]] = None) -> int:
                 await _ulang_efek(oid)
             q["status"] = {"$in": list(AKTIF)}
         for oid in [o["id"] async for o in db.sales_orders.find(q, {"_id": 0, "id": 1})]:
-            await selaraskan(oid, tunggu=0.5 if order_ids is not None else 1.0)
-            n += 1
+            try:
+                await selaraskan(oid, tunggu=0.5 if order_ids is not None else 1.0)
+                n += 1
+            except Exception:  # noqa: BLE001 — satu pesanan yang datanya bermasalah tidak menghentikan pesanan sesudahnya
+                logger.exception("[qc_pesanan] SPK QC pesanan %s belum mengikuti pesanannya", oid)
     except Exception:  # noqa: BLE001 — dicoba lagi pada putaran berikutnya
         logger.exception("[qc_pesanan] belum semua SPK QC pesanan mengikuti pesanannya")
     return n
