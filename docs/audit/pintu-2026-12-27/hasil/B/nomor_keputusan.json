@@ -103,6 +103,9 @@
   "luar_foto": 70,
   "luar_gerbang": 71,
   "luar_layar": 72,
-  "luar_tanya": 73
+  "luar_tanya": 73,
+  "plafon": 74,
+  "terputus": 75,
+  "versi_motif": 76
  }
 }

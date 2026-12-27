@@ -2,26 +2,26 @@
 
 > Dibuat skrip (`python alat/pintu_resmi.py`) dari `hasil/B/putusan_paket.json`; jangan diubah dengan tangan.
 
-Audit menemukan 1255 masalah, 231 di antaranya berat. Semua yang berat tertutup oleh **49 paket** di Tahap 0 sampai 2. Satu paket di sana adalah satu **sumber**: satu aturan yang bila dibetulkan menutup banyak masalah sekaligus.
+Audit menemukan 1376 masalah, 248 di antaranya berat. Semua yang berat tertutup oleh **52 paket** di Tahap 0 sampai 2. Satu paket di sana adalah satu **sumber**: satu aturan yang bila dibetulkan menutup banyak masalah sekaligus.
 
 Tahap 3 dan 4 (23 paket) mengumpulkan sisanya menurut modul. Isinya masih banyak perbaikan kecil yang berdiri sendiri, jadi jangan dibaca sebagai 23 perbaikan.
 
 | Tahap | Isi | Paket | Berat | Sedang | Ringan |
 |---|---|---|---|---|---|
 | 0 | Penjaga supaya tidak bertambah | 2 | 2 | 8 | 18 |
-| 1 | Stok dan uang yang salah walau dipakai biasa | 22 | 106 | 194 | 50 |
-| 2 | Kejadian lapangan yang paling sering | 26 | 123 | 222 | 34 |
-| 3 | Menutup pintu ganda per modul | 16 | 0 | 220 | 162 |
-| 4 | Sisanya | 7 | 0 | 78 | 38 |
+| 1 | Stok dan uang yang salah walau dipakai biasa | 23 | 111 | 207 | 63 |
+| 2 | Kejadian lapangan yang paling sering | 28 | 135 | 248 | 56 |
+| 3 | Menutup pintu ganda per modul | 16 | 0 | 220 | 184 |
+| 4 | Sisanya | 7 | 0 | 80 | 44 |
 
 **Cara membaca**
 
 * **Menunggu** menyebut nomor di `PINTU_RESMI.md`. Yang menunggu jawaban Anda hanya mencabut tombol lamanya. Membetulkan aturannya boleh mulai lebih dulu, dengan saran sebagai isian awal yang bisa diubah.
 * **Sesudah** menyebut paket yang harus selesai lebih dulu.
 * **Besar** adalah besar pekerjaannya: kecil, sedang, besar. Bukan perkiraan waktu.
-* 12 temuan berat di Tahap 2 juga terasa di hari biasa (PG-007, 156, 361, 364, 417, 550, 576, 579, 602, 604, 722, 1025). Letaknya di sana karena sumbernya sama dengan kejadian lapangan, dan kebanyakan berupa tombol buntu, bukan angka yang salah.
+* 14 temuan berat di Tahap 2 juga terasa di hari biasa (PG-007, 156, 361, 364, 417, 550, 576, 579, 602, 604, 722, 1025, 1283, 1306). Letaknya di sana karena sumbernya sama dengan kejadian lapangan, dan kebanyakan berupa tombol buntu, bukan angka yang salah.
 * Setiap paket dipasang bersama pemeriksa otomatisnya. Tanpa itu paketnya belum dianggap selesai.
-* Pekerjaan kecil yang menutup temuan berat dan boleh diselipkan lebih dulu: PP-09, PP-10, PP-11, PP-22, PP-45, PP-46, PP-49.
+* Pekerjaan kecil yang menutup temuan berat dan boleh diselipkan lebih dulu: PP-09, PP-10, PP-74, PP-11, PP-22, PP-76, PP-45, PP-46, PP-49.
 * Sampai paketnya terpasang, tim memakai cara di `SEMENTARA.md`. Untuk gaji Desember dan pergantian tahun, bagian gaji di sana penting dibaca sekarang.
 
 ## Ringkasan urutan
@@ -32,71 +32,74 @@ Tahap 3 dan 4 (23 paket) mengumpulkan sisanya menurut modul. Isinya masih banyak
 | PP-02 | Tutup jalan lama yang tidak dipakai siapa pun | 2 | 28 | sedang | PP-01 | - |
 | PP-03 | Surat jalan berisi roll yang benar-benar dimuat | 9 | 20 | besar | - | A08, A23 |
 | PP-04 | Barang datang masuk stok persis seperti yang dihitung | 7 | 22 | besar | - | A01, C14, C15 |
-| PP-05 | Daftar besar tidak lagi terpotong diam-diam | 3 | 14 | sedang | - | - |
+| PP-05 | Daftar besar tidak lagi terpotong diam-diam | 3 | 16 | sedang | - | - |
 | PP-06 | Satu roll hanya punya satu pemegang | 9 | 26 | besar | - | A04, A24 |
-| PP-07 | Harga beli, satuan, dan gudang diisi satu cara di semua PO | 12 | 44 | besar | - | A19, A20 |
+| PP-07 | Harga beli, satuan, dan gudang diisi satu cara di semua PO | 13 | 48 | besar | - | A19, A20 |
 | PP-08 | Harga yang disimpan adalah harga yang dipakai | 4 | 28 | sedang | - | A13, A14, C16 |
 | PP-09 | Koreksi Harga berhenti menimpa pesanan | 2 | 6 | kecil | PP-08 | A13 |
-| PP-10 | Cara bayar toko dibaca di semua pesanan | 2 | 5 | kecil | - | C06 |
+| PP-10 | Cara bayar dan PPN toko dibaca di semua pesanan | 3 | 6 | kecil | - | C06 |
+| PP-74 | Plafon kredit berarti sama di semua langkah | 1 | 12 | kecil | - | C30, C31 |
 | PP-11 | Nilai barang masuk memakai isi PO yang sah | 2 | 5 | kecil | - | - |
-| PP-12 | Isi tagihan pemasok diperiksa satu aturan | 6 | 22 | sedang | - | A18, C12 |
+| PP-12 | Isi tagihan pemasok diperiksa satu aturan | 6 | 24 | sedang | - | A18, C12 |
 | PP-13 | Nota debit dan uang muka selalu ditawarkan saat membayar | 4 | 7 | sedang | PP-12 | - |
-| PP-14 | Satu aturan orang kedua untuk semua uang keluar | 4 | 15 | sedang | - | A25, C08 |
-| PP-15 | Satu faktur, satu catatan, satu pembayaran | 8 | 22 | sedang | - | A12, A25, C02 |
-| PP-16 | Retur ke pemasok lewat satu jalan | 7 | 17 | besar | PP-13 | A21, C11 |
+| PP-14 | Satu aturan orang kedua untuk semua uang keluar | 5 | 17 | sedang | - | A25, C08 |
+| PP-15 | Satu faktur, satu catatan, satu pembayaran | 8 | 24 | sedang | - | A12, A25, C02 |
+| PP-16 | Retur ke pemasok lewat satu jalan | 7 | 17 | besar | PP-13 | A21, C11, C35 |
 | PP-17 | Mutu kain tidak berubah sendiri | 4 | 9 | sedang | PP-06 | A22 |
-| PP-18 | Opname membetulkan roll yang benar | 6 | 20 | sedang | PP-05, PP-06 | A03, C17 |
+| PP-18 | Opname membetulkan roll yang benar | 6 | 21 | sedang | PP-05, PP-06 | A03, C17 |
 | PP-19 | Satu kamus status, dibaca semua | 3 | 7 | sedang | - | - |
-| PP-20 | Nomor, label, dan tag ikut rollnya | 4 | 20 | sedang | - | - |
-| PP-21 | Siapa digaji bulan itu, dan dengan gaji berapa | 4 | 9 | sedang | - | C26 |
-| PP-22 | Satu daftar hutang terbuka | 1 | 7 | kecil | - | A29 |
+| PP-20 | Nomor, label, dan tag ikut rollnya | 4 | 23 | sedang | - | - |
+| PP-21 | Siapa digaji bulan itu, dan dengan gaji berapa | 5 | 10 | sedang | - | C26 |
+| PP-22 | Satu daftar hutang terbuka | 1 | 8 | kecil | - | A29 |
 | PP-23 | Laporan grup tidak menghapus dua kali | 2 | 7 | sedang | - | - |
 | PP-24 | Dokumen yang dikirim sama dengan isinya | 3 | 18 | sedang | - | A29, A30 |
-| PP-25 | Pesanan, truk, dan surat jalan selalu sama keadaannya | 8 | 33 | besar | PP-03 | A07, A09, A10, C01 |
+| PP-25 | Pesanan, truk, dan surat jalan selalu sama keadaannya | 8 | 35 | besar | PP-03 | A07, A09, A10, C01 |
 | PP-26 | Yang kurang bisa ditulis kurang | 8 | 23 | besar | PP-25, PP-06 | A10, A23, C04, C05 |
 | PP-27 | Pesanan bisa diubah seperti permintaan toko | 4 | 16 | sedang | - | A13, C04 |
-| PP-28 | Satu gerbang ke gudang, satu jalan kembali | 3 | 14 | sedang | - | A15, C19 |
-| PP-29 | HP jujur saat tanpa sinyal | 2 | 9 | sedang | - | - |
+| PP-28 | Satu gerbang ke gudang, satu jalan kembali | 3 | 15 | sedang | - | A15, C19, C32 |
+| PP-29 | HP jujur saat tanpa sinyal | 2 | 10 | sedang | - | - |
+| PP-75 | Tertekan dua kali atau terputus di tengah, hasilnya tetap satu | 4 | 22 | sedang | - | - |
 | PP-30 | PO yang berubah menarik semua lanjutannya | 8 | 22 | sedang | PP-07, PP-12 | C01 |
 | PP-31 | Pesanan batal, semua yang lahir darinya ikut diputus | 2 | 11 | sedang | PP-30 | A16, C01 |
-| PP-32 | Pesanan khusus diubah dan dibatalkan utuh | 6 | 18 | besar | PP-30 | A16, C01 |
-| PP-33 | Harga pesanan khusus dikunci hanya bila semuanya siap | 6 | 17 | sedang | PP-10 | C06 |
-| PP-34 | Motif dan barang khusus punya satu pemilik yang jelas | 4 | 10 | sedang | PP-32 | C07, C24 |
+| PP-32 | Pesanan khusus diubah dan dibatalkan utuh | 9 | 25 | besar | PP-30 | A16, C01 |
+| PP-33 | Harga pesanan khusus dikunci hanya bila semuanya siap | 6 | 18 | sedang | PP-10 | C06 |
+| PP-34 | Motif dan barang khusus punya satu pemilik yang jelas | 4 | 14 | sedang | PP-32 | C07, C24 |
+| PP-76 | Gambar yang dicetak pemasok adalah versi yang disetujui | 2 | 5 | kecil | PP-34 | C01 |
 | PP-35 | Yang disetujui adalah yang dilihat | 5 | 17 | sedang | - | A14, A18 |
-| PP-36 | Stok tidak bertambah atau berkurang tanpa alasan dan batas | 5 | 16 | sedang | PP-06 | A02, A06, C03 |
+| PP-36 | Stok tidak bertambah atau berkurang tanpa alasan dan batas | 5 | 18 | sedang | PP-06 | A02, A06, C03, C36 |
 | PP-37 | Roll dibagi ke pesanan dengan satu saringan | 3 | 10 | sedang | PP-17 | C04 |
-| PP-38 | Mutu barang datang diputus per roll di SPK | 5 | 12 | sedang | PP-17, PP-05 | A22 |
-| PP-39 | Makloon dan perbaikan di mitra tercatat utuh | 6 | 15 | besar | PP-04, PP-26 | A23, A24, C20 |
-| PP-40 | Retur pelanggan tuntas sampai rak dan pembukuan | 3 | 14 | sedang | PP-06, PP-20 | C28 |
-| PP-41 | Uang yang tercatat selalu bisa dibatalkan dari dokumennya | 10 | 20 | besar | - | - |
-| PP-42 | Baris mutasi bank mencari catatannya dulu | 7 | 15 | sedang | - | A25, A27, C02 |
-| PP-43 | Setiap uang pelanggan punya satu kwitansi | 4 | 16 | sedang | PP-42 | A27, C02 |
+| PP-38 | Mutu barang datang diputus per roll di SPK | 5 | 13 | sedang | PP-17, PP-05 | A22 |
+| PP-39 | Makloon, perbaikan, dan produksi tercatat utuh dan bisa dibatalkan | 8 | 17 | besar | PP-04, PP-26 | A23, A24, C20 |
+| PP-40 | Retur pelanggan tuntas sampai rak dan pembukuan | 3 | 15 | sedang | PP-06, PP-20 | C28, C34 |
+| PP-41 | Uang yang tercatat selalu bisa dibatalkan dari dokumennya | 10 | 22 | besar | - | - |
+| PP-42 | Baris mutasi bank mencari catatannya dulu | 7 | 16 | sedang | - | A25, A27, C02 |
+| PP-43 | Setiap uang pelanggan punya satu kwitansi | 4 | 18 | sedang | PP-42 | A27, C02 |
 | PP-44 | Uang pelanggan dikembalikan sekali, dengan satu batas | 4 | 11 | sedang | PP-43, PP-41 | A26 |
 | PP-45 | Buku besar dan saldo rekening tidak bisa berjalan sendiri | 3 | 9 | kecil | PP-41 | A25, C10, C21 |
-| PP-46 | Faktur pajak batal bersama dokumennya | 2 | 10 | kecil | PP-12 | - |
-| PP-47 | Yang disetujui pasti terbayar di gaji | 9 | 18 | besar | PP-21 | - |
-| PP-48 | Antar-PT: uang dan barang saling tahu | 4 | 8 | sedang | PP-41 | C01, C13 |
+| PP-46 | Faktur pajak batal bersama dokumennya | 3 | 14 | kecil | PP-12 | C33 |
+| PP-47 | Yang disetujui pasti terbayar di gaji | 9 | 19 | besar | PP-21 | - |
+| PP-48 | Antar-PT: uang dan barang saling tahu | 4 | 9 | sedang | PP-41 | C01, C13 |
 | PP-49 | Denda yang sudah disepakati tidak ditimpa | 1 | 4 | kecil | - | - |
 | PP-50 | Absen melewati tengah malam | 1 | 11 | sedang | - | C09 |
 | PP-51 | Gudang: penerimaan dan rak | 0 | 40 | sedang | PP-04 | A01, A05, C23 |
-| PP-52 | Gudang: stok, tahan, potong, pindah | 0 | 37 | sedang | PP-06, PP-18, PP-36 | A02, A03, A04, A05, A06, A29 |
-| PP-53 | Kirim: perjalanan, mobil, ongkir | 0 | 23 | sedang | PP-25, PP-15 | A07, A08, A09, A10, A11, A12 |
-| PP-54 | Penjualan dan pelanggan | 0 | 44 | sedang | PP-28, PP-27 | A15, A17, C18 |
-| PP-55 | Barang, satuan, dan harga | 0 | 36 | sedang | PP-08 | A13, A14, A29 |
-| PP-56 | Pesanan khusus, R&D, desain, pemasaran | 0 | 34 | sedang | PP-32, PP-33, PP-34 | A16, C22, C24, C25 |
-| PP-57 | Pembelian dan pemasok | 0 | 25 | sedang | PP-07, PP-30, PP-16, PP-35 | A12, A18, A19, A20, A21 |
-| PP-58 | Mutu, makloon, produksi | 0 | 18 | sedang | PP-38, PP-39 | A22, A23, A24 |
-| PP-59 | Retur pelanggan | 0 | 24 | sedang | PP-40 | C11, C28 |
-| PP-60 | Piutang dan penagihan | 0 | 20 | sedang | PP-43, PP-44 | A26, A27, C19 |
-| PP-61 | Hutang dan aset | 0 | 15 | kecil | PP-12, PP-13 | A25, A29 |
+| PP-52 | Gudang: stok, tahan, potong, pindah | 0 | 39 | sedang | PP-06, PP-18, PP-36 | A02, A03, A04, A05, A06, A29, C37 |
+| PP-53 | Kirim: perjalanan, mobil, ongkir | 0 | 25 | sedang | PP-25, PP-15 | A07, A08, A09, A10, A11, A12 |
+| PP-54 | Penjualan dan pelanggan | 0 | 42 | sedang | PP-28, PP-27 | A15, A17, C18 |
+| PP-55 | Barang, satuan, dan harga | 0 | 35 | sedang | PP-08 | A13, A14, A29 |
+| PP-56 | Pesanan khusus, R&D, desain, pemasaran | 0 | 42 | sedang | PP-32, PP-33, PP-34 | A16, C22, C24, C25, C40 |
+| PP-57 | Pembelian dan pemasok | 0 | 25 | sedang | PP-07, PP-30, PP-16, PP-35 | A12, A18, A19, A20, A21, C41 |
+| PP-58 | Mutu, makloon, produksi | 0 | 20 | sedang | PP-38, PP-39 | A22, A23, A24, C38 |
+| PP-59 | Retur pelanggan | 0 | 25 | sedang | PP-40 | C11, C28 |
+| PP-60 | Piutang dan penagihan | 0 | 22 | sedang | PP-43, PP-44 | A26, A27, C19 |
+| PP-61 | Hutang dan aset | 0 | 16 | kecil | PP-12, PP-13 | A25, A29, C39 |
 | PP-62 | Kas dan bank | 0 | 9 | sedang | PP-42, PP-45 | A25, C10, C21 |
 | PP-63 | Pembukuan, pajak, antar-PT | 0 | 15 | sedang | PP-48, PP-23 | C13 |
-| PP-64 | SDM | 0 | 23 | sedang | PP-47, PP-21 | A28, C09, C26 |
+| PP-64 | SDM | 0 | 27 | sedang | PP-47, PP-21 | A28, C09, C26 |
 | PP-65 | RFID, alat pindai, printer | 0 | 10 | sedang | PP-20 | C27 |
-| PP-66 | Pengaturan, akun, dokumen | 0 | 9 | kecil | PP-24, PP-02 | A29, A30 |
+| PP-66 | Pengaturan, akun, dokumen | 0 | 12 | kecil | PP-24, PP-02 | A29, A30 |
 | PP-67 | Satu nama angka, satu rumus | 0 | 38 | besar | PP-19, PP-05, PP-22 | - |
-| PP-68 | Satu daftar tunggu dan satu kabar per langkah | 0 | 53 | besar | PP-35 | - |
-| PP-69 | Satu nama untuk satu hal | 0 | 25 | kecil | PP-01 | - |
+| PP-68 | Satu daftar tunggu dan satu kabar per langkah | 0 | 59 | besar | PP-35 | - |
+| PP-69 | Satu nama untuk satu hal | 0 | 27 | kecil | PP-01 | - |
 | PP-70 | Foto surat jalan yang tebal terbaca utuh | 0 | 16 | besar | - | - |
 | PP-71 | Gerbang RFID bisa dipercaya sebelum dipakai harian | 0 | 15 | besar | - | C27 |
 | PP-72 | Layar gudang dan kirim untuk pesanan besar | 0 | 48 | besar | PP-03, PP-25 | C29 |
@@ -155,9 +158,9 @@ Salahnya terjadi tanpa kejadian khusus, atau cukup karena memilih tombol yang la
 
 * **Sumbernya:** Banyak bacaan berhenti di 500, 1.000, atau 20.000 baris. Peringatannya hanya tertulis di catatan server.
 * **Yang dirasakan sesudahnya:** Barang datang 600 roll diperiksa semuanya. Opname gudang besar memuat semua roll dan tidak membuat aplikasi berhenti.
-* **Menutup 14 temuan** (3 berat, 7 sedang, 4 ringan).
+* **Menutup 16 temuan** (3 berat, 7 sedang, 6 ringan).
   * Berat: PG-873, 912, 913
-  * Sedang dan ringan: PG-195, 237, 354, 399, 401, 659, 694, 746, 1118, 1162, 1220
+  * Sedang dan ringan: PG-195, 237, 354, 399, 401, 659, 694, 746, 1118, 1162, 1220, 1301, 1357
 * **Modul lain yang ikut terdampak:** Mutu, stok, persetujuan, laporan, Tanya KN
 * **Sesudah:** -. **Menunggu keputusan:** -. **Besar:** sedang
 * **Pemeriksa otomatisnya:** Bacaan yang menentukan stok, uang, atau putusan wajib lengkap atau gagal dengan pesan
@@ -177,9 +180,9 @@ Salahnya terjadi tanpa kejadian khusus, atau cukup karena memilih tombol yang la
 
 * **Sumbernya:** Tiga tempat merakit PO sendiri-sendiri. Yang tidak diketahui diisi tebakan: harga jual, satuan pemasok, gudang pertama.
 * **Yang dirasakan sesudahnya:** PO dari permintaan, penawaran, kontrak, dan Tanya KN membuka form yang sama dan sudah terisi benar. Harga yang tidak diketahui kosong, tidak ditebak. Barang yang sudah dipesan tidak dibeli dua kali.
-* **Menutup 44 temuan** (12 berat, 23 sedang, 9 ringan).
-  * Berat: PG-198, 200, 202, 203, 204, 205, 209, 805, 807, 809, 810, 811
-  * Sedang dan ringan: PG-216, 217, 218, 219, 220, 227, 228, 229, 230, 231, 232, 233, 234, 235, 241, 246, 251, 254, 256, 819, 825, 827, 829, 830, 834, 835, 837, 861, 863, 864, 865, 866
+* **Menutup 48 temuan** (13 berat, 24 sedang, 11 ringan).
+  * Berat: PG-198, 200, 202, 203, 204, 205, 209, 805, 807, 809, 810, 811, 1280
+  * Sedang dan ringan: PG-216, 217, 218, 219, 220, 227, 228, 229, 230, 231, 232, 233, 234, 235, 241, 246, 251, 254, 256, 819, 825, 827, 829, 830, 834, 835, 837, 861, 863, 864, 865, 866, 1288, 1297, 1322
 * **Modul lain yang ikut terdampak:** Penerimaan, hutang, stok yang akan datang, pesanan khusus, Tanya KN
 * **Sesudah:** -. **Menunggu keputusan:** A19, A20. **Besar:** besar
 * **Pemeriksa otomatisnya:** Uji: PO yang sama dari sepuluh pintu menghasilkan harga, satuan, gudang, dan termin yang sama; kode yang memakai harga jual untuk membeli ditolak
@@ -206,16 +209,27 @@ Salahnya terjadi tanpa kejadian khusus, atau cukup karena memilih tombol yang la
 * **Sesudah:** PP-08. **Menunggu keputusan:** A13. **Besar:** kecil
 * **Pemeriksa otomatisnya:** Harga di pesanan hanya boleh ditulis satu tempat
 
-### PP-10. Cara bayar toko dibaca di semua pesanan
+### PP-10. Cara bayar dan PPN toko dibaca di semua pesanan
 
-* **Sumbernya:** Pesanan membaca cara bayar bawaan PT, bukan yang diisi di kartu toko.
+* **Sumbernya:** Pesanan membaca cara bayar bawaan PT, bukan yang diisi di kartu toko. Pilihan tanpa PPN hanya ada di kasir.
 * **Yang dirasakan sesudahnya:** Toko tunai mendapat pesanan tunai. Pesanan khusus untuk toko bayar di muka tidak lagi berhenti di tengah.
-* **Menutup 5 temuan** (2 berat, 3 sedang, 0 ringan).
-  * Berat: PG-005, 048
+* **Menutup 6 temuan** (3 berat, 3 sedang, 0 ringan).
+  * Berat: PG-005, 048, 1261
   * Sedang dan ringan: PG-023, 024, 060
 * **Modul lain yang ikut terdampak:** Pesanan khusus, piutang
 * **Sesudah:** -. **Menunggu keputusan:** C06. **Besar:** kecil
 * **Pemeriksa otomatisnya:** Uji: ubah cara bayar di kartu toko, lalu buat pesanan dari enam pintu
+
+### PP-74. Plafon kredit berarti sama di semua langkah
+
+* **Sumbernya:** Angka nol di plafon dibaca sebagai tanpa batas. Plafonnya hanya diperiksa saat pesanan baru dibuat, dan izin lewat plafon tidak menyebut sampai nilai berapa.
+* **Yang dirasakan sesudahnya:** Toko yang plafonnya dinolkan benar-benar berhenti utang. Pesanan yang ditambah atau dibuat bersamaan tetap ketahuan bila melewati plafon.
+* **Menutup 12 temuan** (1 berat, 7 sedang, 4 ringan).
+  * Berat: PG-1268
+  * Sedang dan ringan: PG-044, 050, 052, 053, 061, 062, 1255, 1258, 1270, 1271, 1272
+* **Modul lain yang ikut terdampak:** Penjualan, pelanggan, piutang, pesanan khusus
+* **Sesudah:** -. **Menunggu keputusan:** C30, C31. **Besar:** kecil
+* **Pemeriksa otomatisnya:** Setiap langkah yang menaikkan nilai atau melepas pesanan wajib menanyakan plafon ke satu tempat
 
 ### PP-11. Nilai barang masuk memakai isi PO yang sah
 
@@ -232,9 +246,9 @@ Salahnya terjadi tanpa kejadian khusus, atau cukup karena memilih tombol yang la
 
 * **Sumbernya:** Tagihan barang, jasa makloon, kampanye, dan biaya punya pemeriksa sendiri-sendiri. Diskon PO tidak ikut, PPN tidak dibatasi, dan barang yang belum datang bisa ditagih penuh.
 * **Yang dirasakan sesudahnya:** Tagihan dari PO terisi diskon dan PPN yang benar. PPN yang salah ketik ditolak. Barang yang belum datang tidak menjadi hutang. Penyetuju selalu melihat selisihnya.
-* **Menutup 22 temuan** (6 berat, 10 sedang, 6 ringan).
+* **Menutup 24 temuan** (6 berat, 12 sedang, 6 ringan).
   * Berat: PG-512, 513, 517, 533, 1107, 1109
-  * Sedang dan ringan: PG-236, 527, 528, 531, 532, 534, 542, 543, 1116, 1117, 1119, 1120, 1127, 1131, 1132, 1133
+  * Sedang dan ringan: PG-236, 527, 528, 531, 532, 534, 542, 543, 1116, 1117, 1119, 1120, 1127, 1131, 1132, 1133, 1352, 1354
 * **Modul lain yang ikut terdampak:** Pembelian, makloon, pemasaran, pajak
 * **Sesudah:** -. **Menunggu keputusan:** A18, C12. **Besar:** sedang
 * **Pemeriksa otomatisnya:** Uji: tagihan yang sama dari enam pintu ditolak atau diterima dengan alasan yang sama
@@ -254,9 +268,9 @@ Salahnya terjadi tanpa kejadian khusus, atau cukup karena memilih tombol yang la
 
 * **Sumbernya:** Batas dan orang kedua dipasang di tombolnya. Tombol yang lupa dipasangi mengeluarkan uang berapa pun.
 * **Yang dirasakan sesudahnya:** Uang keluar di atas batas selalu menunggu orang kedua, dari layar mana pun. Rekening pemasok yang diganti juga.
-* **Menutup 15 temuan** (4 berat, 9 sedang, 2 ringan).
-  * Berat: PG-154, 507, 510, 806
-  * Sedang dan ringan: PG-027, 477, 544, 584, 585, 600, 836, 845, 1128, 1138, 1160
+* **Menutup 17 temuan** (5 berat, 10 sedang, 2 ringan).
+  * Berat: PG-154, 507, 510, 806, 1364
+  * Sedang dan ringan: PG-027, 477, 544, 584, 585, 600, 836, 845, 1128, 1138, 1160, 1359
 * **Modul lain yang ikut terdampak:** Pemasaran, aset, hutang, pajak, antar-PT, penjualan
 * **Sesudah:** -. **Menunggu keputusan:** A25, C08. **Besar:** sedang
 * **Pemeriksa otomatisnya:** Kode yang mengeluarkan kas tanpa bertanya ke aturan orang kedua ditolak
@@ -265,9 +279,9 @@ Salahnya terjadi tanpa kejadian khusus, atau cukup karena memilih tombol yang la
 
 * **Sumbernya:** Ongkir, biaya masuk, tagihan biaya, dan draf bulanan memeriksa nomor faktur hanya di daftarnya sendiri.
 * **Yang dirasakan sesudahnya:** Faktur ekspedisi atau listrik yang sama ditolak saat dicatat kedua kali. Draf bulanan bisa dibetulkan dan tahu tagihannya sudah ada.
-* **Menutup 22 temuan** (8 berat, 13 sedang, 1 ringan).
+* **Menutup 24 temuan** (8 berat, 14 sedang, 2 ringan).
   * Berat: PG-366, 367, 368, 369, 514, 515, 877, 1106
-  * Sedang dan ringan: PG-159, 299, 376, 393, 394, 405, 454, 820, 821, 988, 1001, 1002, 1033, 1110
+  * Sedang dan ringan: PG-159, 299, 376, 393, 394, 405, 454, 820, 821, 988, 1001, 1002, 1033, 1110, 1308, 1358
 * **Modul lain yang ikut terdampak:** Pengiriman, retur, makloon, kampanye, kas kecil
 * **Sesudah:** -. **Menunggu keputusan:** A12, A25, C02. **Besar:** sedang
 * **Pemeriksa otomatisnya:** Nomor faktur dan nomor surat jalan per pemasok hanya boleh muncul sekali di seluruh sistem
@@ -280,7 +294,7 @@ Salahnya terjadi tanpa kejadian khusus, atau cukup karena memilih tombol yang la
   * Berat: PG-211, 212, 213, 214, 215, 817, 818
   * Sedang dan ringan: PG-242, 243, 244, 846, 847, 848, 851, 852, 854, 1061
 * **Modul lain yang ikut terdampak:** Hutang, retur pelanggan, mutu, pesanan khusus
-* **Sesudah:** PP-13. **Menunggu keputusan:** A21, C11. **Besar:** besar
+* **Sesudah:** PP-13. **Menunggu keputusan:** A21, C11, C35. **Besar:** besar
 * **Pemeriksa otomatisnya:** Uji: roll yang sama diretur dari lima pintu, nota debitnya sama; bulan ditutup di tengah
 
 ### PP-17. Mutu kain tidak berubah sendiri
@@ -298,9 +312,9 @@ Salahnya terjadi tanpa kejadian khusus, atau cukup karena memilih tombol yang la
 
 * **Sumbernya:** Opname per barang tidak tahu roll mana yang hilang, dan penerapannya tidak mengenal roll yang dipesan, dipotong, atau di luar gudang.
 * **Yang dirasakan sesudahnya:** Yang dikurangi adalah roll yang tidak ada. Dua opname tidak membetulkan dua kali. Pengiriman tetap jalan tanpa membuat opname buntu.
-* **Menutup 20 temuan** (6 berat, 8 sedang, 6 ringan).
+* **Menutup 21 temuan** (6 berat, 7 sedang, 8 ringan).
   * Berat: PG-311, 312, 313, 914, 915, 916
-  * Sedang dan ringan: PG-324, 325, 347, 348, 928, 929, 930, 931, 932, 934, 962, 963, 964, 971
+  * Sedang dan ringan: PG-324, 325, 347, 348, 928, 929, 930, 931, 932, 934, 962, 963, 964, 971, 1328
 * **Modul lain yang ikut terdampak:** Penjualan, perbaikan, pembukuan
 * **Sesudah:** PP-05, PP-06. **Menunggu keputusan:** A03, C17. **Besar:** sedang
 * **Pemeriksa otomatisnya:** Uji: dua opname bersamaan, roll dikirim di tengah, roll dipesan sebagian
@@ -320,9 +334,9 @@ Salahnya terjadi tanpa kejadian khusus, atau cukup karena memilih tombol yang la
 
 * **Sumbernya:** Roll yang dipotong, kembali, atau berganti barang lahir dengan nomor baru, tetapi label dan tagnya tetap yang lama.
 * **Yang dirasakan sesudahnya:** Memindai kain di rak selalu menemukan roll yang benar. Tag hanya berlaku bila chipnya sudah ditulis. Potongan yang sudah dicek bisa langsung dimuat.
-* **Menutup 20 temuan** (4 berat, 12 sedang, 4 ringan).
+* **Menutup 23 temuan** (4 berat, 13 sedang, 6 ringan).
   * Berat: PG-643, 644, 1027, 1052
-  * Sedang dan ringan: PG-297, 649, 652, 653, 654, 655, 657, 660, 792, 1065, 1202, 1203, 1204, 1205, 1206, 1207
+  * Sedang dan ringan: PG-297, 649, 652, 653, 654, 655, 657, 660, 792, 1065, 1202, 1203, 1204, 1205, 1206, 1207, 1372, 1373, 1374
 * **Modul lain yang ikut terdampak:** Retur, perbaikan, makloon, cek muat, opname, gerbang
 * **Sesudah:** -. **Menunggu keputusan:** -. **Besar:** sedang
 * **Pemeriksa otomatisnya:** Setiap roll baru wajib menjawab: labelnya ada, atau masuk daftar cetak
@@ -331,8 +345,8 @@ Salahnya terjadi tanpa kejadian khusus, atau cukup karena memilih tombol yang la
 
 * **Sumbernya:** Tanggal keluar, tanggal pindah, dan tanggal mulai gaji dibaca menurut hari tombol ditekan.
 * **Yang dirasakan sesudahnya:** Yang keluar bulan lalu tidak digaji lagi, yang keluar awal bulan tetap mendapat gaji terakhirnya, kenaikan mulai bulan depan tidak dibayar bulan ini, dan yang pindah PT digaji sekali.
-* **Menutup 9 temuan** (4 berat, 4 sedang, 1 ringan).
-  * Berat: PG-606, 1175, 1177, 1179
+* **Menutup 10 temuan** (5 berat, 4 sedang, 1 ringan).
+  * Berat: PG-606, 1175, 1177, 1179, 1365
   * Sedang dan ringan: PG-623, 629, 638, 1190, 1192
 * **Modul lain yang ikut terdampak:** Pajak karyawan, akun pengguna
 * **Sesudah:** -. **Menunggu keputusan:** C26. **Besar:** sedang
@@ -342,9 +356,9 @@ Salahnya terjadi tanpa kejadian khusus, atau cukup karena memilih tombol yang la
 
 * **Sumbernya:** Lonceng, meja, dan Tanya KN menghitung jatuh tempo dan sisa hutang sendiri.
 * **Yang dirasakan sesudahnya:** Yang diingatkan hanya hutang yang benar-benar jatuh tempo, dengan tanggal yang tertulis di tagihannya.
-* **Menutup 7 temuan** (1 berat, 6 sedang, 0 ringan).
+* **Menutup 8 temuan** (1 berat, 7 sedang, 0 ringan).
   * Berat: PG-518
-  * Sedang dan ringan: PG-523, 535, 536, 537, 1121, 1122
+  * Sedang dan ringan: PG-523, 535, 536, 537, 1121, 1122, 1353
 * **Modul lain yang ikut terdampak:** Meja Keuangan, lonceng, Tanya KN, arus kas
 * **Sesudah:** -. **Menunggu keputusan:** A29. **Besar:** kecil
 * **Pemeriksa otomatisnya:** Total hutang dari semua layar dibandingkan setiap hari
@@ -379,9 +393,9 @@ Barang kurang, toko berubah pikiran, truk gagal, transfer salah, orang pindah.
 
 * **Sumbernya:** Surat jalan, pengiriman, dan perjalanan adalah tiga catatan. Perubahan di satu tempat tidak ditulis di dua lainnya.
 * **Yang dirasakan sesudahnya:** Ganti alamat sampai ke sopir dan surat jalannya. Truk yang belum berangkat tidak bisa ditulis diterima. Surat jalan yang salah selalu punya tombol batal.
-* **Menutup 33 temuan** (8 berat, 25 sedang, 0 ringan).
+* **Menutup 35 temuan** (8 berat, 27 sedang, 0 ringan).
   * Berat: PG-360, 361, 362, 363, 364, 365, 370, 371
-  * Sedang dan ringan: PG-020, 372, 381, 383, 384, 385, 386, 387, 389, 390, 391, 392, 395, 982, 989, 990, 991, 992, 993, 994, 996, 998, 1000, 1003, 1004
+  * Sedang dan ringan: PG-020, 372, 381, 383, 384, 385, 386, 387, 389, 390, 391, 392, 395, 982, 989, 990, 991, 992, 993, 994, 996, 998, 1000, 1003, 1004, 1269, 1331
 * **Modul lain yang ikut terdampak:** Penjualan, piutang, stok, HP sopir
 * **Sesudah:** PP-03. **Menunggu keputusan:** A07, A09, A10, C01. **Besar:** besar
 * **Pemeriksa otomatisnya:** Uji: ganti, gagal, kirim ulang, dan batal dari tiap pintu; ketiga catatan dibandingkan
@@ -403,7 +417,7 @@ Barang kurang, toko berubah pikiran, truk gagal, transfer salah, orang pindah.
 * **Yang dirasakan sesudahnya:** Toko mengurangi 5 roll, atau hanya kiriman lusa, langsung bisa diajukan. Permintaan yang menunggu terlihat oleh gudang dan tidak mati karena satu pindaian.
 * **Menutup 16 temuan** (4 berat, 10 sedang, 2 ringan).
   * Berat: PG-007, 721, 722, 1253
-  * Sedang dan ringan: PG-031, 032, 033, 034, 742, 743, 748, 752, 1256, 1258, 1259, 1260
+  * Sedang dan ringan: PG-031, 032, 033, 034, 742, 743, 748, 752, 1256, 1259, 1260, 1264
 * **Modul lain yang ikut terdampak:** Gudang, pengiriman, piutang
 * **Sesudah:** -. **Menunggu keputusan:** A13, C04. **Besar:** sedang
 * **Pemeriksa otomatisnya:** Uji: kurang, tambah, dan ganti pada setiap tahap, per kiriman
@@ -412,23 +426,34 @@ Barang kurang, toko berubah pikiran, truk gagal, transfer salah, orang pindah.
 
 * **Sumbernya:** Pesanan masuk gudang dari 13 pemicu dengan syarat berbeda, dan Lepas reservasi mengembalikannya ke keadaan yang tidak punya jalan keluar.
 * **Yang dirasakan sesudahnya:** Pesanan yang belum disetujui atau sedang diajukan batal tidak pernah sampai ke gudang. Melepas roll tidak mematikan pesanan.
-* **Menutup 14 temuan** (3 berat, 10 sedang, 1 ringan).
+* **Menutup 15 temuan** (3 berat, 11 sedang, 1 ringan).
   * Berat: PG-002, 006, 718
-  * Sedang dan ringan: PG-010, 011, 019, 025, 026, 028, 037, 726, 1008, 1090, 1257
+  * Sedang dan ringan: PG-010, 011, 019, 025, 026, 028, 037, 726, 1008, 1090, 1257, 1263
 * **Modul lain yang ikut terdampak:** Pesanan khusus, piutang, gudang
-* **Sesudah:** -. **Menunggu keputusan:** A15, C19. **Besar:** sedang
+* **Sesudah:** -. **Menunggu keputusan:** A15, C19, C32. **Besar:** sedang
 * **Pemeriksa otomatisnya:** Hanya satu tempat yang boleh membuat tugas ambil; setiap keadaan pesanan wajib punya jalan maju dan jalan batal
 
 ### PP-29. HP jujur saat tanpa sinyal
 
 * **Sumbernya:** Layar berkata akan dikirim nanti, tetapi sebagian besar tombol sopir dan gudang tidak masuk antrean.
 * **Yang dirasakan sesudahnya:** Serah terima, foto, dan gagal kirim tersimpan di HP dan terkirim sendiri. Yang tidak boleh ditunda langsung berkata tidak bisa.
-* **Menutup 9 temuan** (2 berat, 4 sedang, 3 ringan).
+* **Menutup 10 temuan** (2 berat, 4 sedang, 4 ringan).
   * Berat: PG-974, 980
-  * Sedang dan ringan: PG-043, 343, 636, 885, 933, 1019, 1055
+  * Sedang dan ringan: PG-043, 343, 636, 885, 933, 1019, 1055, 1333
 * **Modul lain yang ikut terdampak:** Pengiriman, gudang, retur, absen
 * **Sesudah:** -. **Menunggu keputusan:** -. **Besar:** sedang
 * **Pemeriksa otomatisnya:** Setiap tombol di HP wajib menyatakan: masuk antrean, atau ditolak saat tanpa sinyal
+
+### PP-75. Tertekan dua kali atau terputus di tengah, hasilnya tetap satu
+
+* **Sumbernya:** Penjaga tekan dua kali dan penerus pekerjaan yang terputus hanya dipasang di sebagian tombol. Di tombol lain pekerjaannya berhenti separuh jalan, atau jalan dua kali.
+* **Yang dirasakan sesudahnya:** Sinyal putus atau server mati tidak meninggalkan uang keluar tanpa catatan, kain berkurang tanpa pembukuan, atau dokumen yang menggantung.
+* **Menutup 22 temuan** (4 berat, 5 sedang, 13 ringan).
+  * Berat: PG-1262, 1279, 1304, 1307
+  * Sedang dan ringan: PG-301, 526, 774, 782, 1273, 1275, 1276, 1277, 1285, 1287, 1292, 1296, 1317, 1348, 1362, 1363, 1370, 1378
+* **Modul lain yang ikut terdampak:** Pesanan, pembelian, R&D, desain, kas, pajak, SDM
+* **Sesudah:** -. **Menunggu keputusan:** -. **Besar:** sedang
+* **Pemeriksa otomatisnya:** Setiap tombol yang menulis stok, uang, atau dokumen baru wajib terdaftar di penjaga kirim ulang, dan setiap pekerjaan bertahap punya penerusnya
 
 ### PP-30. PO yang berubah menarik semua lanjutannya
 
@@ -456,9 +481,9 @@ Barang kurang, toko berubah pikiran, truk gagal, transfer salah, orang pindah.
 
 * **Sumbernya:** Pesanan khusus, pesanan penjualan, sample, desain, dan pembeliannya tidak punya satu tempat untuk berubah atau batal bersama.
 * **Yang dirasakan sesudahnya:** Ada tombol Ubah dan Batalkan. Jumlah dan warna baru sampai ke PO. Yang batal tidak terus dibeli.
-* **Menutup 18 temuan** (6 berat, 12 sedang, 0 ringan).
-  * Berat: PG-123, 125, 129, 143, 148, 787
-  * Sedang dan ringan: PG-035, 101, 131, 138, 140, 141, 142, 144, 790, 793, 794, 796
+* **Menutup 25 temuan** (9 berat, 15 sedang, 1 ringan).
+  * Berat: PG-123, 125, 129, 143, 148, 787, 1281, 1282, 1283
+  * Sedang dan ringan: PG-035, 101, 131, 138, 140, 141, 142, 144, 790, 793, 794, 796, 1286, 1291, 1295, 1321
 * **Modul lain yang ikut terdampak:** Pembelian, R&D, desain, penjualan
 * **Sesudah:** PP-30. **Menunggu keputusan:** A16, C01. **Besar:** besar
 * **Pemeriksa otomatisnya:** Uji pasangan: ubah dan batal pada setiap tahap, lalu cek lima dokumen turunannya
@@ -467,9 +492,9 @@ Barang kurang, toko berubah pikiran, truk gagal, transfer salah, orang pindah.
 
 * **Sumbernya:** Pesanan satu barang dan banyak barang diperiksa dengan aturan berbeda, dan keputusan pelanggan berlaku untuk barang yang belum digambar.
 * **Yang dirasakan sesudahnya:** Barang khusus baru dibeli sesudah pelanggan setuju, barangnya punya kode, dan tokonya boleh memesan. Kalau pesanannya gagal terbentuk, tombol ulangnya terlihat.
-* **Menutup 17 temuan** (6 berat, 8 sedang, 3 ringan).
+* **Menutup 18 temuan** (6 berat, 9 sedang, 3 ringan).
   * Berat: PG-098, 124, 127, 128, 156, 786
-  * Sedang dan ringan: PG-013, 096, 133, 139, 145, 146, 147, 152, 797, 801, 802
+  * Sedang dan ringan: PG-013, 096, 133, 139, 145, 146, 147, 152, 797, 801, 802, 1294
 * **Modul lain yang ikut terdampak:** Pembelian, R&D, makloon, desain
 * **Sesudah:** PP-10. **Menunggu keputusan:** C06. **Besar:** sedang
 * **Pemeriksa otomatisnya:** Uji: satu dan dua barang melewati pemeriksaan yang sama; pembelian menolak bila pesanannya belum jadi
@@ -478,12 +503,23 @@ Barang kurang, toko berubah pikiran, truk gagal, transfer salah, orang pindah.
 
 * **Sumbernya:** Kepemilikan motif ditulis dari empat tempat tanpa memeriksa pemilik lama, dan tidak dilepas saat batal.
 * **Yang dirasakan sesudahnya:** Motif milik satu toko tidak bisa direbut atau tertimpa. Barang dari pesanan yang batal bisa dilepas untuk dijual.
-* **Menutup 10 temuan** (4 berat, 5 sedang, 1 ringan).
+* **Menutup 14 temuan** (4 berat, 8 sedang, 2 ringan).
   * Berat: PG-155, 157, 158, 785
-  * Sedang dan ringan: PG-163, 170, 179, 181, 187, 803
+  * Sedang dan ringan: PG-163, 170, 179, 181, 187, 803, 1309, 1311, 1312, 1315
 * **Modul lain yang ikut terdampak:** Desain, penjualan, stok
 * **Sesudah:** PP-32. **Menunggu keputusan:** C07, C24. **Besar:** sedang
 * **Pemeriksa otomatisnya:** Kolom pemilik motif hanya boleh ditulis satu tempat
+
+### PP-76. Gambar yang dicetak pemasok adalah versi yang disetujui
+
+* **Sumbernya:** Berkas gambar motif tidak diberi nomor versi. Yang lama tetap terhitung untuk versi baru, dan proofing yang sedang berjalan tidak diberi tahu.
+* **Yang dirasakan sesudahnya:** Surat perintah ke pemasok selalu memuat gambar versi yang disetujui terakhir, dan motif yang berganti langsung ditandai di proofing serta pesanannya.
+* **Menutup 5 temuan** (2 berat, 1 sedang, 2 ringan).
+  * Berat: PG-1305, 1306
+  * Sedang dan ringan: PG-1310, 1316, 1319
+* **Modul lain yang ikut terdampak:** R&D, pesanan khusus, pembelian
+* **Sesudah:** PP-34. **Menunggu keputusan:** C01. **Besar:** kecil
+* **Pemeriksa otomatisnya:** Setiap berkas motif wajib menyebut versinya, dan yang memakainya wajib membandingkan versi
 
 ### PP-35. Yang disetujui adalah yang dilihat
 
@@ -491,7 +527,7 @@ Barang kurang, toko berubah pikiran, truk gagal, transfer salah, orang pindah.
 * **Yang dirasakan sesudahnya:** Kalau isinya berubah sesudah jendela dibuka, sistem berkata sudah berubah dan menampilkan yang baru. Lonceng tidak lagi menyetujui buta.
 * **Menutup 17 temuan** (5 berat, 8 sedang, 4 ringan).
   * Berat: PG-003, 207, 208, 720, 808
-  * Sedang dan ringan: PG-015, 053, 238, 257, 258, 671, 672, 728, 755, 867, 1233, 1234
+  * Sedang dan ringan: PG-015, 238, 257, 258, 671, 672, 728, 755, 867, 1233, 1234, 1320
 * **Modul lain yang ikut terdampak:** Pembelian, harga, kredit, semua persetujuan
 * **Sesudah:** -. **Menunggu keputusan:** A14, A18. **Besar:** sedang
 * **Pemeriksa otomatisnya:** Setiap tombol putusan wajib membawa versi yang dilihat; tanpa versi ditolak
@@ -500,11 +536,11 @@ Barang kurang, toko berubah pikiran, truk gagal, transfer salah, orang pindah.
 
 * **Sumbernya:** Tambah stok, turun BS, ubah panjang, potong contoh, dan hasil perbaikan masing-masing menulis nilai tanpa batas wajar.
 * **Yang dirasakan sesudahnya:** Salah ketik koma ditahan. Kain bernilai besar tidak bisa hilang oleh satu orang. Setiap tambahan punya alasan dan nilai.
-* **Menutup 16 temuan** (5 berat, 10 sedang, 1 ringan).
+* **Menutup 18 temuan** (5 berat, 12 sedang, 1 ringan).
   * Berat: PG-314, 910, 921, 922, 1029
-  * Sedang dan ringan: PG-111, 292, 337, 338, 788, 789, 879, 945, 946, 952, 953
+  * Sedang dan ringan: PG-111, 292, 337, 338, 788, 789, 879, 945, 946, 952, 953, 1284, 1326
 * **Modul lain yang ikut terdampak:** Penerimaan, sample, perbaikan, pembukuan
-* **Sesudah:** PP-06. **Menunggu keputusan:** A02, A06, C03. **Besar:** sedang
+* **Sesudah:** PP-06. **Menunggu keputusan:** A02, A06, C03, C36. **Besar:** sedang
 * **Pemeriksa otomatisnya:** Kode yang mengubah panjang atau nilai roll tanpa lewat pintunya ditolak; uji angka tidak wajar
 
 ### PP-37. Roll dibagi ke pesanan dengan satu saringan
@@ -522,19 +558,19 @@ Barang kurang, toko berubah pikiran, truk gagal, transfer salah, orang pindah.
 
 * **Sumbernya:** Dua jendela memutus barang yang sama, dan SPK yang sudah ditutup tidak punya jalan lanjut.
 * **Yang dirasakan sesudahnya:** Petugas QC menutup kiriman tanpa pindah layar. Kain BS dari pemasok bisa diterima dengan alasan. Roll yang ditolak punya jalan kembali ke pemasok.
-* **Menutup 12 temuan** (5 berat, 6 sedang, 1 ringan).
+* **Menutup 13 temuan** (5 berat, 7 sedang, 1 ringan).
   * Berat: PG-310, 417, 418, 419, 425
-  * Sedang dan ringan: PG-424, 432, 927, 1036, 1038, 1048, 1050
+  * Sedang dan ringan: PG-424, 432, 927, 1036, 1038, 1048, 1050, 1325
 * **Modul lain yang ikut terdampak:** Penerimaan, retur ke pemasok
 * **Sesudah:** PP-17, PP-05. **Menunggu keputusan:** A22. **Besar:** sedang
 * **Pemeriksa otomatisnya:** Setiap roll karantina wajib punya satu jalan keluar yang bisa dibuka peran QC
 
-### PP-39. Makloon dan perbaikan di mitra tercatat utuh
+### PP-39. Makloon, perbaikan, dan produksi tercatat utuh dan bisa dibatalkan
 
-* **Sumbernya:** Order makloon menganggap satu kali kirim, satu kali terima, satu klaim. Perbaikan ke mitra tidak punya surat jalan.
+* **Sumbernya:** Order makloon menganggap satu kali kirim, satu kali terima, satu klaim. Perbaikan ke mitra tidak punya surat jalan. Hasil makloon dan produksi yang salah dicatat tidak bisa dibatalkan.
 * **Yang dirasakan sesudahnya:** Ongkos warna ikut tertagih. Mitra yang berhenti di tengah bisa diganti. Barang yang belakangan ditolak masih bisa diklaim. Kain yang keluar selalu punya kertas.
-* **Menutup 15 temuan** (6 berat, 9 sedang, 0 ringan).
-  * Berat: PG-408, 409, 1021, 1024, 1025, 1026
+* **Menutup 17 temuan** (8 berat, 9 sedang, 0 ringan).
+  * Berat: PG-408, 409, 1021, 1024, 1025, 1026, 1335, 1336
   * Sedang dan ringan: PG-421, 422, 426, 430, 1030, 1031, 1034, 1043, 1044
 * **Modul lain yang ikut terdampak:** Hutang, stok di mitra, harga pokok
 * **Sesudah:** PP-04, PP-26. **Menunggu keputusan:** A23, A24, C20. **Besar:** besar
@@ -544,20 +580,20 @@ Barang kurang, toko berubah pikiran, truk gagal, transfer salah, orang pindah.
 
 * **Sumbernya:** Alur dua tahap hanya mengenal barang yang dibawa sales atau truk, dan nilai barang yang turun mutu tidak ikut saat pindah PT.
 * **Yang dirasakan sesudahnya:** Retur yang diantar toko tampil di gudang. Roll yang salah dibuang bisa dihidupkan. Retur ke PT penjual tidak meninggalkan saldo minus.
-* **Menutup 14 temuan** (3 berat, 9 sedang, 2 ringan).
+* **Menutup 15 temuan** (3 berat, 10 sedang, 2 ringan).
   * Berat: PG-442, 1053, 1054
-  * Sedang dan ringan: PG-444, 447, 449, 451, 452, 458, 1059, 1060, 1064, 1069, 1070
+  * Sedang dan ringan: PG-444, 447, 449, 451, 452, 458, 1059, 1060, 1064, 1069, 1070, 1339
 * **Modul lain yang ikut terdampak:** Gudang, antar-PT, pembukuan
-* **Sesudah:** PP-06, PP-20. **Menunggu keputusan:** C28. **Besar:** sedang
+* **Sesudah:** PP-06, PP-20. **Menunggu keputusan:** C28, C34. **Besar:** sedang
 * **Pemeriksa otomatisnya:** Setiap retur yang disetujui wajib tampil di satu daftar gudang sampai barangnya diputus
 
 ### PP-41. Uang yang tercatat selalu bisa dibatalkan dari dokumennya
 
 * **Sumbernya:** Kas menolak batal dan menyuruh ke dokumen asalnya, tetapi banyak dokumen tidak punya tombol batal.
 * **Yang dirasakan sesudahnya:** Salah rekening, salah nominal, atau transfer gagal dibetulkan dengan satu tombol, bukan jurnal tangan.
-* **Menutup 20 temuan** (10 berat, 10 sedang, 0 ringan).
+* **Menutup 22 temuan** (10 berat, 10 sedang, 2 ringan).
   * Berat: PG-199, 467, 508, 509, 550, 551, 553, 554, 555, 577
-  * Sedang dan ringan: PG-489, 529, 560, 564, 568, 1092, 1140, 1141, 1184, 1193
+  * Sedang dan ringan: PG-489, 529, 560, 564, 568, 1092, 1140, 1141, 1184, 1193, 1314, 1347
 * **Modul lain yang ikut terdampak:** Hutang, aset, SDM, antar-PT, denda
 * **Sesudah:** -. **Menunggu keputusan:** -. **Besar:** besar
 * **Pemeriksa otomatisnya:** Setiap jenis kas wajib punya pembatalnya, dan setiap pekerjaan uang diuji maju lalu mundur
@@ -566,9 +602,9 @@ Barang kurang, toko berubah pikiran, truk gagal, transfer salah, orang pindah.
 
 * **Sumbernya:** Hanya Pindah Dana yang mencari catatan yang sudah ada. Kwitansi, biaya, pajak, dan setoran langsung membuat catatan kedua.
 * **Yang dirasakan sesudahnya:** Sebelum mencatat, layar menawarkan catatan yang mungkin uang yang sama. Satu uang tidak lagi menjadi dua.
-* **Menutup 15 temuan** (7 berat, 8 sedang, 0 ringan).
+* **Menutup 16 temuan** (7 berat, 8 sedang, 1 ringan).
   * Berat: PG-547, 552, 565, 575, 1078, 1135, 1136
-  * Sedang dan ringan: PG-525, 563, 566, 567, 1112, 1139, 1143, 1144
+  * Sedang dan ringan: PG-525, 563, 566, 567, 1112, 1139, 1143, 1144, 1360
 * **Modul lain yang ikut terdampak:** Piutang, hutang, pajak, setoran sales
 * **Sesudah:** -. **Menunggu keputusan:** A25, A27, C02. **Besar:** sedang
 * **Pemeriksa otomatisnya:** Satu baris mutasi hanya boleh melahirkan atau menunjuk satu catatan
@@ -577,9 +613,9 @@ Barang kurang, toko berubah pikiran, truk gagal, transfer salah, orang pindah.
 
 * **Sumbernya:** Laporan bayar, titipan bank, dan kiriman HP mencatat uang sendiri, tanpa melihat kwitansi yang sudah ada.
 * **Yang dirasakan sesudahnya:** Laporan sales dijawab dulu sebelum kwitansi baru dibuat. Titipan bank punya kwitansi dan bisa dibatalkan.
-* **Menutup 16 temuan** (4 berat, 11 sedang, 1 ringan).
+* **Menutup 18 temuan** (4 berat, 12 sedang, 2 ringan).
   * Berat: PG-473, 474, 475, 1077
-  * Sedang dan ringan: PG-482, 494, 495, 497, 498, 499, 500, 506, 1087, 1088, 1089, 1091
+  * Sedang dan ringan: PG-482, 494, 495, 497, 498, 499, 500, 506, 1087, 1088, 1089, 1091, 1346, 1350
 * **Modul lain yang ikut terdampak:** Penjualan, bank, setoran sales
 * **Sesudah:** PP-42. **Menunggu keputusan:** A27, C02. **Besar:** sedang
 * **Pemeriksa otomatisnya:** Pembayaran di pesanan hanya boleh ditulis lewat kwitansi
@@ -608,22 +644,22 @@ Barang kurang, toko berubah pikiran, truk gagal, transfer salah, orang pindah.
 
 ### PP-46. Faktur pajak batal bersama dokumennya
 
-* **Sumbernya:** Membatalkan tagihan atau faktur antar-PT hanya mengubah satu sisi.
+* **Sumbernya:** Membatalkan tagihan atau faktur antar-PT hanya mengubah satu sisi. Mengganti pengaturan pajak di tengah jalan juga tidak dilihat pesanan yang sudah berjalan.
 * **Yang dirasakan sesudahnya:** Rekap PPN kedua PT selalu cocok, dan tagihan pengganti bisa memakai nomor serinya.
-* **Menutup 10 temuan** (2 berat, 5 sedang, 3 ringan).
-  * Berat: PG-469, 516
-  * Sedang dan ringan: PG-479, 480, 481, 530, 674, 1096, 1098, 1115
+* **Menutup 14 temuan** (3 berat, 8 sedang, 3 ringan).
+  * Berat: PG-469, 516, 1344
+  * Sedang dan ringan: PG-479, 480, 481, 530, 674, 1096, 1098, 1115, 1341, 1361, 1376
 * **Modul lain yang ikut terdampak:** Hutang, antar-PT, pajak
-* **Sesudah:** PP-12. **Menunggu keputusan:** -. **Besar:** kecil
+* **Sesudah:** PP-12. **Menunggu keputusan:** C33. **Besar:** kecil
 * **Pemeriksa otomatisnya:** Faktur pajak yang masih berlaku wajib menunjuk dokumen yang masih berlaku
 
 ### PP-47. Yang disetujui pasti terbayar di gaji
 
 * **Sumbernya:** Lembur, komisi, dan masukan gaji hanya dibaca saat slip dihitung, menurut PT dan pilihan hari itu.
 * **Yang dirasakan sesudahnya:** Yang disetujui terlambat atau tertinggal di PT lama masuk slip berikutnya. Slip yang sudah basi diberi tanda. Komisi tidak hilang saat beralih cara.
-* **Menutup 18 temuan** (9 berat, 8 sedang, 1 ringan).
+* **Menutup 19 temuan** (9 berat, 9 sedang, 1 ringan).
   * Berat: PG-603, 604, 607, 608, 609, 622, 1174, 1176, 1178
-  * Sedang dan ringan: PG-620, 624, 625, 626, 632, 640, 1187, 1188, 1189
+  * Sedang dan ringan: PG-620, 624, 625, 626, 632, 640, 1187, 1188, 1189, 1366
 * **Modul lain yang ikut terdampak:** Insentif, kas, pajak karyawan
 * **Sesudah:** PP-21. **Menunggu keputusan:** -. **Besar:** besar
 * **Pemeriksa otomatisnya:** Setiap lembur, komisi, dan masukan yang disetujui wajib punya slip atau tanda menunggu
@@ -632,9 +668,9 @@ Barang kurang, toko berubah pikiran, truk gagal, transfer salah, orang pindah.
 
 * **Sumbernya:** Lunas, dikirim, dan diretur ditulis di satu kolom status yang saling menimpa.
 * **Yang dirasakan sesudahnya:** Yang sudah dibayar tetap bisa dikirim. Gudang yang menolak bisa diberi tugas baru. Bayar memilih tanggal dan rekening.
-* **Menutup 8 temuan** (4 berat, 4 sedang, 0 ringan).
+* **Menutup 9 temuan** (4 berat, 5 sedang, 0 ringan).
   * Berat: PG-576, 579, 580, 1152
-  * Sedang dan ringan: PG-578, 1161, 1165, 1168
+  * Sedang dan ringan: PG-578, 1161, 1165, 1168, 1340
 * **Modul lain yang ikut terdampak:** Gudang, kas, pajak
 * **Sesudah:** PP-41. **Menunggu keputusan:** C01, C13. **Besar:** sedang
 * **Pemeriksa otomatisnya:** Uji: bayar dulu, tolak gudang, retur, batal, dalam semua urutan
@@ -670,7 +706,7 @@ Dikerjakan sesudah pintu resminya benar. Di sini tombol lamanya dicabut, dan tem
 * **Sumbernya:** Pintu lama masih punya tombol, atau tiap layar menulis aturannya sendiri.
 * **Yang dirasakan sesudahnya:** Satu cara terima di komputer dan HP. Kabar dan sisa PO terlihat di meja gudang.
 * **Menutup 40 temuan** (0 berat, 23 sedang, 17 ringan).
-  * Sedang dan ringan: PG-261, 272, 273, 274, 277, 279, 287, 289, 293, 294, 295, 296, 298, 300, 301, 302, 304, 305, 306, 307, 308, 880, 881, 884, 891, 893, 894, 895, 896, 897, 900, 901, 902, 903, 904, 905, 906, 907, 908, 909
+  * Sedang dan ringan: PG-261, 272, 273, 274, 277, 279, 287, 289, 293, 294, 295, 296, 298, 300, 302, 304, 305, 306, 307, 308, 880, 881, 884, 891, 893, 894, 895, 896, 897, 900, 901, 902, 903, 904, 905, 906, 907, 908, 909, 1324
 * **Modul lain yang ikut terdampak:** Pembelian, mutu
 * **Sesudah:** PP-04. **Menunggu keputusan:** A01, A05, C23. **Besar:** sedang
 * **Pemeriksa otomatisnya:** Jumlah pintu berbeda aturan di modul ini turun, dan tidak ada jalan lama yang tertinggal
@@ -679,18 +715,18 @@ Dikerjakan sesudah pintu resminya benar. Di sini tombol lamanya dicabut, dan tem
 
 * **Sumbernya:** Pintu lama masih punya tombol, atau tiap layar menulis aturannya sendiri.
 * **Yang dirasakan sesudahnya:** Stok terinci dan Tambah stok hilang; satu angka Tersedia di semua layar.
-* **Menutup 37 temuan** (0 berat, 22 sedang, 15 ringan).
-  * Sedang dan ringan: PG-320, 322, 323, 326, 327, 330, 332, 333, 334, 339, 340, 341, 344, 346, 350, 351, 352, 353, 355, 356, 357, 936, 937, 943, 944, 948, 949, 950, 951, 954, 955, 959, 960, 961, 967, 968, 969
+* **Menutup 39 temuan** (0 berat, 22 sedang, 17 ringan).
+  * Sedang dan ringan: PG-320, 322, 323, 326, 327, 330, 332, 333, 334, 339, 340, 341, 344, 346, 350, 351, 352, 353, 355, 356, 357, 936, 937, 943, 944, 948, 949, 950, 951, 954, 955, 959, 960, 961, 967, 968, 969, 1327, 1329
 * **Modul lain yang ikut terdampak:** Penjualan, mutu
-* **Sesudah:** PP-06, PP-18, PP-36. **Menunggu keputusan:** A02, A03, A04, A05, A06, A29. **Besar:** sedang
+* **Sesudah:** PP-06, PP-18, PP-36. **Menunggu keputusan:** A02, A03, A04, A05, A06, A29, C37. **Besar:** sedang
 * **Pemeriksa otomatisnya:** Jumlah pintu berbeda aturan di modul ini turun, dan tidak ada jalan lama yang tertinggal
 
 ### PP-53. Kirim: perjalanan, mobil, ongkir
 
 * **Sumbernya:** Pintu lama masih punya tombol, atau tiap layar menulis aturannya sendiri.
 * **Yang dirasakan sesudahnya:** Satu cara menyusun truk, satu daftar mobil, satu catatan ongkir.
-* **Menutup 23 temuan** (0 berat, 9 sedang, 14 ringan).
-  * Sedang dan ringan: PG-374, 377, 378, 379, 380, 382, 400, 402, 403, 404, 995, 997, 1006, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016, 1017, 1020
+* **Menutup 25 temuan** (0 berat, 9 sedang, 16 ringan).
+  * Sedang dan ringan: PG-374, 377, 378, 379, 380, 382, 400, 402, 403, 404, 995, 997, 1006, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016, 1017, 1020, 1332, 1334
 * **Modul lain yang ikut terdampak:** Penjualan, kas, retur
 * **Sesudah:** PP-25, PP-15. **Menunggu keputusan:** A07, A08, A09, A10, A11, A12. **Besar:** sedang
 * **Pemeriksa otomatisnya:** Jumlah pintu berbeda aturan di modul ini turun, dan tidak ada jalan lama yang tertinggal
@@ -699,8 +735,8 @@ Dikerjakan sesudah pintu resminya benar. Di sini tombol lamanya dicabut, dan tem
 
 * **Sumbernya:** Pintu lama masih punya tombol, atau tiap layar menulis aturannya sendiri.
 * **Yang dirasakan sesudahnya:** Penjualan Saya hilang. Izin kredit, tindak lanjut, dan pindah sales punya satu tempat.
-* **Menutup 44 temuan** (0 berat, 26 sedang, 18 ringan).
-  * Sedang dan ringan: PG-012, 016, 018, 029, 030, 039, 044, 046, 049, 050, 051, 052, 054, 055, 056, 057, 058, 059, 061, 062, 063, 065, 066, 067, 068, 069, 070, 071, 723, 733, 737, 738, 739, 749, 750, 751, 756, 758, 759, 760, 761, 762, 763, 1255
+* **Menutup 42 temuan** (0 berat, 23 sedang, 19 ringan).
+  * Sedang dan ringan: PG-012, 016, 018, 029, 030, 039, 046, 049, 051, 054, 055, 056, 057, 058, 059, 063, 065, 066, 067, 068, 069, 070, 071, 723, 733, 737, 738, 739, 749, 750, 751, 756, 758, 759, 760, 761, 762, 763, 1265, 1266, 1267, 1274
 * **Modul lain yang ikut terdampak:** Piutang, gudang
 * **Sesudah:** PP-28, PP-27. **Menunggu keputusan:** A15, A17, C18. **Besar:** sedang
 * **Pemeriksa otomatisnya:** Jumlah pintu berbeda aturan di modul ini turun, dan tidak ada jalan lama yang tertinggal
@@ -709,8 +745,8 @@ Dikerjakan sesudah pintu resminya benar. Di sini tombol lamanya dicabut, dan tem
 
 * **Sumbernya:** Pintu lama masih punya tombol, atau tiap layar menulis aturannya sendiri.
 * **Yang dirasakan sesudahnya:** Satu form barang, satu daftar harga. Sumber restock diganti rute.
-* **Menutup 36 temuan** (0 berat, 20 sedang, 16 ringan).
-  * Sedang dan ringan: PG-075, 076, 077, 078, 079, 080, 089, 091, 092, 095, 097, 099, 100, 102, 103, 104, 109, 110, 113, 115, 116, 117, 118, 120, 121, 122, 773, 774, 775, 776, 777, 778, 779, 781, 782, 783
+* **Menutup 35 temuan** (0 berat, 19 sedang, 16 ringan).
+  * Sedang dan ringan: PG-075, 076, 077, 078, 079, 080, 089, 091, 092, 095, 097, 099, 100, 102, 103, 104, 109, 110, 113, 115, 116, 117, 118, 120, 121, 122, 773, 775, 776, 777, 778, 779, 781, 783, 1278
 * **Modul lain yang ikut terdampak:** Penjualan, pembelian, R&D
 * **Sesudah:** PP-08. **Menunggu keputusan:** A13, A14, A29. **Besar:** sedang
 * **Pemeriksa otomatisnya:** Jumlah pintu berbeda aturan di modul ini turun, dan tidak ada jalan lama yang tertinggal
@@ -719,10 +755,10 @@ Dikerjakan sesudah pintu resminya benar. Di sini tombol lamanya dicabut, dan tem
 
 * **Sumbernya:** Pintu lama masih punya tombol, atau tiap layar menulis aturannya sendiri.
 * **Yang dirasakan sesudahnya:** ACC desain satu jendela di komputer dan HP. Sample ke pelanggan punya surat jalan.
-* **Menutup 34 temuan** (0 berat, 20 sedang, 14 ringan).
-  * Sedang dan ringan: PG-130, 132, 134, 136, 137, 150, 151, 153, 161, 162, 166, 167, 171, 172, 173, 174, 175, 176, 178, 182, 183, 184, 185, 186, 189, 191, 193, 194, 196, 197, 791, 798, 799, 800
+* **Menutup 42 temuan** (0 berat, 23 sedang, 19 ringan).
+  * Sedang dan ringan: PG-130, 132, 134, 136, 137, 150, 151, 153, 161, 162, 166, 167, 171, 172, 173, 174, 175, 176, 178, 182, 183, 184, 185, 186, 189, 191, 193, 194, 196, 197, 791, 798, 799, 800, 1289, 1290, 1298, 1299, 1300, 1302, 1303, 1313
 * **Modul lain yang ikut terdampak:** Penjualan, pembelian
-* **Sesudah:** PP-32, PP-33, PP-34. **Menunggu keputusan:** A16, C22, C24, C25. **Besar:** sedang
+* **Sesudah:** PP-32, PP-33, PP-34. **Menunggu keputusan:** A16, C22, C24, C25, C40. **Besar:** sedang
 * **Pemeriksa otomatisnya:** Jumlah pintu berbeda aturan di modul ini turun, dan tidak ada jalan lama yang tertinggal
 
 ### PP-57. Pembelian dan pemasok
@@ -732,25 +768,25 @@ Dikerjakan sesudah pintu resminya benar. Di sini tombol lamanya dicabut, dan tem
 * **Menutup 25 temuan** (0 berat, 8 sedang, 17 ringan).
   * Sedang dan ringan: PG-222, 223, 224, 225, 245, 247, 248, 250, 252, 253, 255, 259, 260, 822, 823, 826, 841, 855, 856, 857, 858, 860, 870, 871, 872
 * **Modul lain yang ikut terdampak:** Hutang, gudang
-* **Sesudah:** PP-07, PP-30, PP-16, PP-35. **Menunggu keputusan:** A12, A18, A19, A20, A21. **Besar:** sedang
+* **Sesudah:** PP-07, PP-30, PP-16, PP-35. **Menunggu keputusan:** A12, A18, A19, A20, A21, C41. **Besar:** sedang
 * **Pemeriksa otomatisnya:** Jumlah pintu berbeda aturan di modul ini turun, dan tidak ada jalan lama yang tertinggal
 
 ### PP-58. Mutu, makloon, produksi
 
 * **Sumbernya:** Pintu lama masih punya tombol, atau tiap layar menulis aturannya sendiri.
 * **Yang dirasakan sesudahnya:** Jendela QC lama dan Rework hilang. Petugas mutu menemukan tugasnya di satu tempat.
-* **Menutup 18 temuan** (0 berat, 10 sedang, 8 ringan).
-  * Sedang dan ringan: PG-420, 423, 427, 429, 435, 436, 437, 438, 439, 440, 1032, 1035, 1037, 1039, 1041, 1045, 1049, 1051
+* **Menutup 20 temuan** (0 berat, 11 sedang, 9 ringan).
+  * Sedang dan ringan: PG-420, 423, 427, 429, 435, 436, 437, 438, 439, 440, 1032, 1035, 1037, 1039, 1041, 1045, 1049, 1051, 1337, 1338
 * **Modul lain yang ikut terdampak:** Gudang, hutang
-* **Sesudah:** PP-38, PP-39. **Menunggu keputusan:** A22, A23, A24. **Besar:** sedang
+* **Sesudah:** PP-38, PP-39. **Menunggu keputusan:** A22, A23, A24, C38. **Besar:** sedang
 * **Pemeriksa otomatisnya:** Jumlah pintu berbeda aturan di modul ini turun, dan tidak ada jalan lama yang tertinggal
 
 ### PP-59. Retur pelanggan
 
 * **Sumbernya:** Pintu lama masih punya tombol, atau tiap layar menulis aturannya sendiri.
 * **Yang dirasakan sesudahnya:** Satu formulir, satu daftar barang tiba, satu jadwal jemput.
-* **Menutup 24 temuan** (0 berat, 14 sedang, 10 ringan).
-  * Sedang dan ringan: PG-443, 446, 453, 456, 457, 459, 460, 461, 462, 463, 464, 465, 466, 1056, 1057, 1058, 1066, 1067, 1068, 1071, 1072, 1073, 1074, 1075
+* **Menutup 25 temuan** (0 berat, 14 sedang, 11 ringan).
+  * Sedang dan ringan: PG-443, 446, 453, 456, 457, 459, 460, 461, 462, 463, 464, 465, 466, 1056, 1057, 1058, 1066, 1067, 1068, 1071, 1072, 1073, 1074, 1075, 1343
 * **Modul lain yang ikut terdampak:** Gudang, pengiriman
 * **Sesudah:** PP-40. **Menunggu keputusan:** C11, C28. **Besar:** sedang
 * **Pemeriksa otomatisnya:** Jumlah pintu berbeda aturan di modul ini turun, dan tidak ada jalan lama yang tertinggal
@@ -759,8 +795,8 @@ Dikerjakan sesudah pintu resminya benar. Di sini tombol lamanya dicabut, dan tem
 
 * **Sumbernya:** Pintu lama masih punya tombol, atau tiap layar menulis aturannya sendiri.
 * **Yang dirasakan sesudahnya:** Satu form hasil penagihan. Toko yang baru dihubungi tidak ditagih ulang.
-* **Menutup 20 temuan** (0 berat, 12 sedang, 8 ringan).
-  * Sedang dan ringan: PG-483, 484, 485, 486, 487, 488, 490, 502, 503, 571, 1082, 1084, 1093, 1094, 1095, 1097, 1100, 1101, 1103, 1104
+* **Menutup 22 temuan** (0 berat, 13 sedang, 9 ringan).
+  * Sedang dan ringan: PG-483, 484, 485, 486, 487, 488, 490, 502, 503, 571, 1082, 1084, 1093, 1094, 1095, 1097, 1100, 1101, 1103, 1104, 1345, 1349
 * **Modul lain yang ikut terdampak:** Penjualan, bank
 * **Sesudah:** PP-43, PP-44. **Menunggu keputusan:** A26, A27, C19. **Besar:** sedang
 * **Pemeriksa otomatisnya:** Jumlah pintu berbeda aturan di modul ini turun, dan tidak ada jalan lama yang tertinggal
@@ -769,10 +805,10 @@ Dikerjakan sesudah pintu resminya benar. Di sini tombol lamanya dicabut, dan tem
 
 * **Sumbernya:** Pintu lama masih punya tombol, atau tiap layar menulis aturannya sendiri.
 * **Yang dirasakan sesudahnya:** Barang belum ditagih di satu layar. Tolak berarti satu hal.
-* **Menutup 15 temuan** (0 berat, 9 sedang, 6 ringan).
-  * Sedang dan ringan: PG-520, 524, 526, 538, 539, 540, 541, 546, 1111, 1113, 1114, 1124, 1125, 1126, 1130
+* **Menutup 16 temuan** (0 berat, 8 sedang, 8 ringan).
+  * Sedang dan ringan: PG-520, 524, 538, 539, 540, 541, 546, 1111, 1113, 1114, 1124, 1125, 1126, 1130, 1355, 1356
 * **Modul lain yang ikut terdampak:** Pembelian
-* **Sesudah:** PP-12, PP-13. **Menunggu keputusan:** A25, A29. **Besar:** kecil
+* **Sesudah:** PP-12, PP-13. **Menunggu keputusan:** A25, A29, C39. **Besar:** kecil
 * **Pemeriksa otomatisnya:** Jumlah pintu berbeda aturan di modul ini turun, dan tidak ada jalan lama yang tertinggal
 
 ### PP-62. Kas dan bank
@@ -799,8 +835,8 @@ Dikerjakan sesudah pintu resminya benar. Di sini tombol lamanya dicabut, dan tem
 
 * **Sumbernya:** Pintu lama masih punya tombol, atau tiap layar menulis aturannya sendiri.
 * **Yang dirasakan sesudahnya:** Cuti hanya dari pengajuan. Jatah cuti bisa diatur.
-* **Menutup 23 temuan** (0 berat, 16 sedang, 7 ringan).
-  * Sedang dan ringan: PG-612, 614, 617, 619, 621, 627, 630, 631, 633, 634, 639, 641, 642, 1182, 1183, 1185, 1186, 1191, 1194, 1196, 1197, 1198, 1199
+* **Menutup 27 temuan** (0 berat, 16 sedang, 11 ringan).
+  * Sedang dan ringan: PG-612, 614, 617, 619, 621, 627, 630, 631, 633, 634, 639, 641, 642, 1182, 1183, 1185, 1186, 1191, 1194, 1196, 1197, 1198, 1199, 1367, 1368, 1369, 1371
 * **Modul lain yang ikut terdampak:** Gaji, akun pengguna
 * **Sesudah:** PP-47, PP-21. **Menunggu keputusan:** A28, C09, C26. **Besar:** sedang
 * **Pemeriksa otomatisnya:** Jumlah pintu berbeda aturan di modul ini turun, dan tidak ada jalan lama yang tertinggal
@@ -819,8 +855,8 @@ Dikerjakan sesudah pintu resminya benar. Di sini tombol lamanya dicabut, dan tem
 
 * **Sumbernya:** Pintu lama masih punya tombol, atau tiap layar menulis aturannya sendiri.
 * **Yang dirasakan sesudahnya:** Satu hal diatur di satu layar.
-* **Menutup 9 temuan** (0 berat, 5 sedang, 4 ringan).
-  * Sedang dan ringan: PG-667, 669, 1211, 1212, 1213, 1216, 1217, 1218, 1219
+* **Menutup 12 temuan** (0 berat, 5 sedang, 7 ringan).
+  * Sedang dan ringan: PG-667, 669, 1211, 1212, 1213, 1216, 1217, 1218, 1219, 1377, 1379, 1381
 * **Modul lain yang ikut terdampak:** Semua modul
 * **Sesudah:** PP-24, PP-02. **Menunggu keputusan:** A29, A30. **Besar:** kecil
 * **Pemeriksa otomatisnya:** Jumlah pintu berbeda aturan di modul ini turun, dan tidak ada jalan lama yang tertinggal
@@ -843,8 +879,8 @@ Angka, kabar, nama, dan masalah lama yang bukan soal pintu ganda.
 
 * **Sumbernya:** Antrean dan kabar ditulis di tiap layar dengan nama peran, bukan dari siapa yang boleh mengerjakan.
 * **Yang dirasakan sesudahnya:** Yang menunggu Anda ada di satu daftar, jumlahnya sama di mana pun, dan kabarnya padam sendiri sesudah beres.
-* **Menutup 53 temuan** (0 berat, 46 sedang, 7 ringan).
-  * Sedang dan ringan: PG-168, 169, 177, 281, 448, 687, 688, 689, 691, 692, 693, 696, 697, 698, 699, 700, 713, 714, 715, 717, 729, 741, 795, 804, 828, 831, 842, 859, 925, 935, 939, 940, 985, 999, 1005, 1040, 1042, 1083, 1105, 1145, 1158, 1159, 1181, 1214, 1215, 1235, 1236, 1237, 1238, 1239, 1240, 1241, 1251
+* **Menutup 59 temuan** (0 berat, 48 sedang, 11 ringan).
+  * Sedang dan ringan: PG-168, 169, 177, 281, 448, 687, 688, 689, 691, 692, 693, 696, 697, 698, 699, 700, 713, 714, 715, 717, 729, 741, 795, 804, 828, 831, 842, 859, 925, 935, 939, 940, 985, 999, 1005, 1040, 1042, 1083, 1105, 1145, 1158, 1159, 1181, 1214, 1215, 1235, 1236, 1237, 1238, 1239, 1240, 1241, 1251, 1318, 1330, 1351, 1375, 1380, 1382
 * **Modul lain yang ikut terdampak:** Semua modul
 * **Sesudah:** PP-35. **Menunggu keputusan:** -. **Besar:** besar
 * **Pemeriksa otomatisnya:** Setiap keadaan menunggu wajib punya satu daftar dan satu penerima yang boleh memutusnya
@@ -853,8 +889,8 @@ Angka, kabar, nama, dan masalah lama yang bukan soal pintu ganda.
 
 * **Sumbernya:** Nama ditulis di tiap layar tanpa daftar bersama.
 * **Yang dirasakan sesudahnya:** Lepas, Selesai, Terkirim, dan Batalkan berarti sama di semua layar.
-* **Menutup 25 temuan** (0 berat, 6 sedang, 19 ringan).
-  * Sedang dan ringan: PG-106, 149, 188, 190, 303, 328, 345, 397, 406, 433, 455, 573, 677, 703, 707, 780, 784, 840, 957, 1081, 1099, 1102, 1224, 1248, 1252
+* **Menutup 27 temuan** (0 berat, 6 sedang, 21 ringan).
+  * Sedang dan ringan: PG-106, 149, 188, 190, 303, 328, 345, 397, 406, 433, 455, 573, 677, 703, 707, 780, 784, 840, 957, 1081, 1099, 1102, 1224, 1248, 1252, 1323, 1342
 * **Modul lain yang ikut terdampak:** Semua modul
 * **Sesudah:** PP-01. **Menunggu keputusan:** -. **Besar:** kecil
 * **Pemeriksa otomatisnya:** Kata kerja yang berakibat berbeda tidak boleh sama

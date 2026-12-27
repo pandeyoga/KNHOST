@@ -1,10 +1,6 @@
 {
  "gabung": [
   [
-   "P02:pesanan.batal|A1145~A1082|hasil_beda",
-   "P04:pesanan_contoh.batal|pesanan sample~rincian pesanan|batal_beda"
-  ],
-  [
    "P09:kiriman.ubah|A0950~A0766|hasil_beda",
    "P02:kiriman.ubah|A0766~A0950|tidak_saling_tahu"
   ],
@@ -27,10 +23,6 @@
   [
    "P02:pesanan.setujui|A1081~A1164|hasil_beda:wa",
    "P18:pesanan.setujui|A1081~A1164|hasil_beda"
-  ],
-  [
-   "P04:pesanan.lepas|barang khusus tiba~konfirmasi pesanan|aturan_beda",
-   "P02:pesanan.lepas|barang_pesanan_khusus_tiba~A1173|hasil_beda"
   ],
   [
    "P02:pesanan.lepas|A1173~A1334|aturan_beda",
@@ -174,10 +166,6 @@
    "P03:master_pt.ubah|A0319~A0119|aturan_beda"
   ],
   [
-   "P16:karyawan.nonaktifkan|A0447~A1293|tidak_saling_tahu",
-   "P18:pengguna.nonaktifkan|A1293~A0447|tidak_saling_tahu"
-  ],
-  [
    "P16:karyawan.pasang|A0448~A1294~A0007|hasil_beda",
    "P18:pengguna.ubah|A1294~A0448|hasil_beda"
   ],
@@ -217,12 +205,6 @@
   [
    "L/L4:pesanan.putuskan|A1333~kotak_kerja|tidak_saling_tahu:giliran",
    "E/E3:barang_kurang.penuhi|A1333~A1185|tidak_saling_tahu:sudah_dibeli"
-  ],
-  [
-   "P03:koreksi_pesanan.ajukan|A0151~A0766|hasil_beda",
-   "P18:pesanan.ubah|A0151~A0766|hasil_beda",
-   "P18:pesanan.ubah|A0151~A1164|hasil_beda:harga_khusus",
-   "D/P03:koreksi_pesanan.ajukan|A0151~A0766|aturan_beda:bulan_tutup"
   ],
   [
    "P02:pesanan.ubah|A0766~A1075|aturan_beda:min_potong",
@@ -332,11 +314,6 @@
   [
    "L/L8:pindah_gudang.berangkatkan|hp_transfer~komputer_transfer~A0782|aturan_beda:roll_tidak_dimuat",
    "D/P08:pindah_gudang.berangkatkan|A1282|pintu_buntu:berangkat_sebagian"
-  ],
-  [
-   "P18:pindah_gudang.setujui|papan~A1277|pintu_buntu",
-   "P19:pindah_gudang.setujui|pusat_persetujuan~transfer|hasil_beda",
-   "C/P18:pindah_gudang.setujui|A1277~approval-inbox|pintu_buntu:isi"
   ],
   [
    "L/L2:barang_keluar.ambil|c72~hp_ambil|pintu_buntu",
@@ -513,6 +490,66 @@
   [
    "P18:dokumen.cetak|A0303~cetak_pdf|cara_lama",
    "B:lama|C36|cara_lama"
+  ],
+  [
+   "D/P02:pesanan.batal|A1082~A1094|tidak_saling_tahu:permintaan_beli",
+   "D/P19:pesanan.putuskan|A1333~A0766|tidak_saling_tahu:kekurangan_hilang"
+  ],
+  [
+   "P04:pesanan.lepas|barang khusus tiba~konfirmasi pesanan|aturan_beda",
+   "P02:pesanan.lepas|barang_pesanan_khusus_tiba~A1173|hasil_beda",
+   "L/L12:pesanan.lepas|A1173~pesanan_khusus_tiba|hasil_beda:tagihan_uang_muka"
+  ],
+  [
+   "P03:koreksi_pesanan.ajukan|A0151~A0766|hasil_beda",
+   "P18:pesanan.ubah|A0151~A0766|hasil_beda",
+   "P18:pesanan.ubah|A0151~A1164|hasil_beda:harga_khusus",
+   "D/P03:koreksi_pesanan.ajukan|A0151~A0766|aturan_beda:bulan_tutup",
+   "L/L12:pesanan.ubah|A0151~A0766|hasil_beda:tagihan_tetap_lama"
+  ],
+  [
+   "P02:pesanan.batal|A1145~A1082|hasil_beda",
+   "P04:pesanan_contoh.batal|pesanan sample~rincian pesanan|batal_beda",
+   "D/P04:pesanan_contoh.batal|A1082~A1145|aturan_beda:sudah_ditolak"
+  ],
+  [
+   "P04:pesanan_khusus.terbitkan|otomatis~tombol|pintu_buntu",
+   "D/P04:pesanan_khusus.kunci|A1188~penyapu|pintu_buntu:mati_di_tengah"
+  ],
+  [
+   "D/P05:desain.perbaiki|A0291~cetak_spk_sample|hasil_beda:gambar_lama",
+   "D/P05:desain.perbaiki|A0291~A0290|aturan_beda:berkas_versi_lama"
+  ],
+  [
+   "D/P05:biaya_kampanye.catat|A0732~penyapu|pintu_buntu:mati_di_tengah",
+   "L/L12:biaya_kampanye.catat|A0732~server_mati|pintu_buntu:sedang_diposting"
+  ],
+  [
+   "D/P05:konten.jadwalkan|A0739~A0744|aturan_beda:layar_lama",
+   "L/L12:konten.jadwalkan|A0739~A0744|hasil_beda:riwayat"
+  ],
+  [
+   "P18:pindah_gudang.setujui|papan~A1277|pintu_buntu",
+   "P19:pindah_gudang.setujui|pusat_persetujuan~transfer|hasil_beda",
+   "C/P18:pindah_gudang.setujui|A1277~approval-inbox|pintu_buntu:isi",
+   "L/L12:pindah_gudang.setujui|A1277~pusat_persetujuan|hasil_beda:nama_penyetuju"
+  ],
+  [
+   "P12:saldo_titipan.kembalikan|A0799~A0361|batal_beda",
+   "L/L12:kasus_keuangan.selesaikan|A0361~batal|batal_beda:semua_penyelesaian"
+  ],
+  [
+   "P16:karyawan.nonaktifkan|A0447~A1293|tidak_saling_tahu",
+   "P18:pengguna.nonaktifkan|A1293~A0447|tidak_saling_tahu",
+   "L/L12:karyawan.nonaktifkan|A0447~A1293|aturan_beda:masih_memegang"
+  ],
+  [
+   "D/P17:label_roll.cetak|A0992~A0618|tidak_saling_tahu:isi_lama",
+   "B:lama|H-11|tidak_saling_tahu"
+  ],
+  [
+   "L/L10:pesanan.periksa|daftar_pesanan~pengiriman|nama_beda:dikirim_sebelum_truk_jalan",
+   "L/L10:ambil_sendiri.periksa|pesanan~pengiriman~barang_keluar|nama_beda:dikirim_sebelum_diambil"
   ]
  ],
  "mirip": [
@@ -2502,6 +2539,534 @@
   [
    "L/L9:permintaan_beli.buat|saran_beli~sumber_restock~rute|tidak_saling_tahu:pemasok_dari_nama",
    "P06:permintaan_beli.buat|saran_beli~form_pr|hasil_beda:satuan"
+  ],
+  [
+   "L/L12:cadangan_roll.lepas|A1091~A1093|aturan_beda:alasan_dan_izin",
+   "P02:stok.tahan|A1199~tahan_roll|aturan_beda",
+   "P10:barang_ditahan.lepas|A0576~A0928~A1200|aturan_beda"
+  ],
+  [
+   "L/L12:harga_khusus.ajukan|A0835~A0841|aturan_beda:sudah_lewat",
+   "D/P06:po.buat|A1046|aturan_beda:penawaran_kedaluwarsa"
+  ],
+  [
+   "D/P19:pesanan.putuskan|A1333~A0766|tidak_saling_tahu:kekurangan_hilang",
+   "E/E2:pesanan.batal|A1082~A0766~A0894|tidak_saling_tahu:po_tetap",
+   "P02:permintaan_beli.buat|A1094~A1333|aturan_beda"
+  ],
+  [
+   "L/L12:pesanan.buat|A1075~A1175|aturan_beda:tanpa_ppn",
+   "B:lama|L-11|aturan_beda",
+   "C/P02:pesanan.buat|pesanan_khusus~checkout|pintu_buntu"
+  ],
+  [
+   "L/L12:pesanan.buat|A1075~pesan_lagi|isian_ulang:salin_pesanan",
+   "C/P04:pesanan_khusus.tolak|tolak~ajukan lagi|isian_ulang"
+  ],
+  [
+   "L/L12:pesanan.putuskan|A1333~A1333|aturan_beda:kirim_ulang",
+   "P02:permintaan_antar_pt.buat|A0612~A1333|tidak_saling_tahu",
+   "P06:permintaan_beli.buat|A0374~A1094|cara_lama",
+   "P19:pesanan.putuskan|A1332~A1333|cara_lama"
+  ],
+  [
+   "L/L12:pesanan.tutup|A1085~A0766|aturan_beda:pengurangan_nilai",
+   "P02:pesanan.tutup|kendala_ambil~A1085|aturan_beda",
+   "D/P02:pesanan.ubah|A0766~A0782|aturan_beda:gudang_tidak_ditahan"
+  ],
+  [
+   "D/P02:pesanan.ubah|A0766~A1075|aturan_beda:barang_nonaktif",
+   "P06:po.buat|A0875~A0891|aturan_beda:pemasok_nonaktif"
+  ],
+  [
+   "D/P01:alamat_pelanggan.ubah|A0195~A0950|tidak_saling_tahu:pesanan_berjalan",
+   "D/P09:kiriman.kirim_ulang|A0644~A0670|pintu_buntu:alamat_salah",
+   "P09:kiriman.ubah|A0950~A0766|hasil_beda"
+  ],
+  [
+   "D/P01:batas_kredit.ajukan|A0179~A1075|aturan_beda:nol_tanpa_batas",
+   "D/P02:pesanan.buat|A1075~A1075|aturan_beda:plafon_serentak",
+   "D/P02:pesanan.ubah|A0766~A1075|aturan_beda:plafon"
+  ],
+  [
+   "L/L12:izin_kredit.putuskan|A0181~A1172|aturan_beda:nominal",
+   "D/P02:pesanan.ubah|A0766~A1075|aturan_beda:plafon",
+   "L/L12:izin_kredit.putuskan|A0181~A1164|pintu_buntu:dicabut"
+  ],
+  [
+   "D/P02:pesanan.buat|A1075~A1075|aturan_beda:plafon_serentak",
+   "D/P02:pesanan.ubah|A0766~A1075|aturan_beda:plafon"
+  ],
+  [
+   "D/P02:pesanan.setujui|J008~A1164|pintu_buntu:gugur_saat_menunggu",
+   "P02:pesanan.batal|J008~A1082|tidak_saling_tahu",
+   "D/P02:pesanan.setujui|A0766~A1164|pintu_buntu:tidak_ada_yang_menunggu"
+  ],
+  [
+   "D/P02:pesanan.setujui|A0766~A1164|pintu_buntu:tidak_ada_yang_menunggu",
+   "P19:meja.periksa|kotak_kerja~pusat_persetujuan|angka_beda:pesanan",
+   "P18:pesanan.setujui|approval-inbox~backlog|angka_beda"
+  ],
+  [
+   "D/P02:pesanan.ubah|A0766~A0782|aturan_beda:gudang_tidak_ditahan",
+   "D/P02:pesanan.ubah|A0766~A1084|pintu_buntu:tidak_bisa_ditarik",
+   "D/P02:pesanan.tutup|A1085~kabar_giliran|tidak_saling_tahu:disuruh_lanjut"
+  ],
+  [
+   "L/L12:batas_kredit.putuskan|A0178~server_mati|hasil_beda:plafon_naik_pengajuan_batal",
+   "L/L12:harga_pt.tetapkan|A0841~A0839|hasil_beda:server_mati"
+  ],
+  [
+   "L/L12:pelanggan.gabung|A0204~desain|tidak_saling_tahu:nama_pemilik",
+   "P01:pelanggan.gabung|A0216~A0214|isian_ulang"
+  ],
+  [
+   "L/L12:prospek.selesaikan|A0192~A0213|pintu_buntu:server_mati",
+   "P01:prospek.selesaikan|A0192~toko_lama|pintu_buntu",
+   "P01:prospek.selesaikan|A0191~A0192|hasil_beda"
+  ],
+  [
+   "L/L12:harga_antar_pt.tetapkan|A0610~massal|hasil_beda:berhenti_di_tengah",
+   "P11:retur_jual.setujui|A1109|hasil_beda:setengah",
+   "P03:harga_antar_pt.nonaktifkan|A1217~A0610|batal_beda"
+  ],
+  [
+   "L/L12:harga_pt.tetapkan|A0841~A0839|hasil_beda:server_mati",
+   "D/P03:koreksi_pesanan.ajukan|A0151|pintu_buntu:mati_di_tengah",
+   "P03:harga_pt.tetapkan|A0842~A0841|hasil_beda"
+  ],
+  [
+   "D/P04:contoh_rnd.ambil|A1056~penyapu|hasil_beda:mati_di_tengah",
+   "D/P04:contoh_rnd.ambil|A1056~A1056|aturan_beda:kirim_ulang",
+   "D/P04:contoh_rnd.ambil|A1056~A1052|batal_beda",
+   "E/E4:contoh_rnd.ambil|A1056~A1150|aturan_beda:jumlah_tanpa_batas"
+  ],
+  [
+   "L/L12:contoh_rnd.buat|A1050~A1066~A0262|aturan_beda:kirim_ulang",
+   "L/L12:kirim_pesan.kirim|A0239~A0239|aturan_beda:klik_ganda",
+   "D/P06:permintaan_beli.buat|A0887|aturan_beda:klik_ganda",
+   "C/P02:pesanan.buat|sample_katalog~checkout|aturan_beda:kirim_ulang"
+  ],
+  [
+   "D/P04:contoh_rnd.putuskan|A1062~A1191|aturan_beda:pt_grup",
+   "P04:contoh_rnd.putuskan|komputer~hp|isian_ulang:hp"
+  ],
+  [
+   "D/P04:contoh_rnd.putuskan|A1053~A1191|tidak_saling_tahu:minimum_pesan",
+   "P06:kontrak_pemasok.buat|A1211~A0881|isian_ulang:termin",
+   "D/P04:contoh_rnd.putuskan|A1053~kontrak|angka_beda:satuan"
+  ],
+  [
+   "D/P04:contoh_rnd.putuskan|A1053~kontrak|angka_beda:satuan",
+   "P04:contoh_rnd.putuskan|komputer~hp|isian_ulang:hp",
+   "D/P04:contoh_rnd.putuskan|A1053~kunci_saga|hasil_beda:mati_di_tengah"
+  ],
+  [
+   "D/P04:contoh_rnd.putuskan|A1053~A1052|pintu_buntu:ganti_pemenang",
+   "P04:contoh_rnd.putuskan|komputer~hp|isian_ulang:hp",
+   "D/P04:contoh_rnd.putuskan|A1053~kunci_saga|hasil_beda:mati_di_tengah"
+  ],
+  [
+   "D/P04:contoh_rnd.serahkan|A1054~kembali|pintu_buntu",
+   "P04:contoh_rnd.serahkan|sample R&D~pesanan sample|cara_lama:tanya"
+  ],
+  [
+   "D/P04:pesanan_contoh.batal|A1082~A1150|hasil_beda:potongan",
+   "L/L7:potong.potong|A0621~A1150~A0574~A1056~A0618|aturan_beda:sisa_pendek"
+  ],
+  [
+   "D/P04:pesanan_contoh.buat|A1075~konversi|pintu_buntu:jadi_dibeli",
+   "E/E4:potong.potong|A1150~A1075|aturan_beda:contoh_tanpa_batas"
+  ],
+  [
+   "L/L12:pesanan_khusus.ajukan|A1175~A1075|aturan_beda:tanggal_dan_harga",
+   "D/P04:pesanan_khusus.putuskan|A1181~A1181|aturan_beda:tanggal"
+  ],
+  [
+   "D/P04:pesanan_khusus.batal|A1187~A1191|tidak_saling_tahu:bersamaan",
+   "D/P04:pesanan_khusus.batal|A1187~A1187|aturan_beda:bersamaan",
+   "D/P04:pesanan_khusus.batal|A1187~penyapu|batal_beda:mati_di_tengah",
+   "D/P04:pesanan_khusus.batal|A1187~A0766|pintu_buntu:salah_batal",
+   "P04:pesanan_khusus.batal|batal pesanan penjualan~pesanan khusus|tidak_saling_tahu"
+  ],
+  [
+   "D/P04:pesanan_khusus.buka_lagi|A1198~A1188|pintu_buntu",
+   "P04:pesanan_khusus.terbitkan|otomatis~tombol|pintu_buntu",
+   "P04:pesanan_khusus.batal|batal barang~batal seluruhnya|pintu_buntu"
+  ],
+  [
+   "L/L12:pesanan_khusus.kunci|A1188~A0751|hasil_beda:barang_sudah_ada",
+   "L/L3:spesifikasi.setujui|A1068~A1188|isian_ulang:harga_jual"
+  ],
+  [
+   "L/L12:pesanan_khusus.periksa|A1175~daftar|angka_beda:500",
+   "D/P03:koreksi_pesanan.ajukan|A0151|angka_beda:batas_500",
+   "L/L2:meja.periksa|hp_daftar~komputer_daftar|angka_beda:batas_daftar"
+  ],
+  [
+   "D/P04:pesanan_khusus.putuskan|A1181~A1054|aturan_beda:tanpa_bukti",
+   "C/P04:pesanan_khusus.putuskan|acc labdip~acc proofing|aturan_beda"
+  ],
+  [
+   "L/L12:pesanan_khusus.ubah|A0766~perkiraan_selesai|tidak_saling_tahu:tanggal_dibutuhkan",
+   "P04:pesanan_khusus.jadwalkan|perkiraan~tanggal kirim pesanan|tidak_saling_tahu",
+   "P04:pesanan_khusus.ubah|ubah pesanan~pengadaan pesanan khusus|tidak_saling_tahu:jumlah"
+  ],
+  [
+   "D/P05:desain.perbaiki|A0291~A1050|tidak_saling_tahu:versi_proofing",
+   "D/P05:desain.perbaiki|A0291~cetak_spk_sample|hasil_beda:gambar_lama",
+   "P05:desain.setujui|A0281~A1181|tidak_saling_tahu"
+  ],
+  [
+   "D/P05:desain.setujui|A0281~penyapu|pintu_buntu:mati_di_tengah",
+   "P05:desain.setujui|A0281~A1181|tidak_saling_tahu",
+   "P04:contoh_rnd.batal|batal di R&D~batal dari pesanan khusus|tidak_saling_tahu"
+  ],
+  [
+   "D/P05:desain.setujui|A0279~A0281|aturan_beda:berkas_diganti",
+   "D/P05:desain.perbaiki|A0291~cetak_spk_sample|hasil_beda:gambar_lama"
+  ],
+  [
+   "D/P05:kepemilikan_desain.tetapkan|A0249~penyapu|hasil_beda:mati_di_tengah",
+   "L/L12:kepemilikan_desain.lepas|A0255~barang|pintu_buntu:server_mati",
+   "P05:desain.pasang|A0256~A0874|aturan_beda",
+   "P05:kepemilikan_desain.lepas|A0255~varian_grade|batal_beda"
+  ],
+  [
+   "D/P05:kepemilikan_desain.tetapkan|A0254~A0305|tidak_saling_tahu:ekatalog",
+   "P05:kepemilikan_desain.tetapkan|A0249~A1177|aturan_beda",
+   "P05:permintaan_desain.buat|A0262~A1177|hasil_beda"
+  ],
+  [
+   "D/P05:desain.pasang|A0256~A0242|batal_beda",
+   "D/P05:desain.pasang|A0256~A0283|aturan_beda:ditahan",
+   "P05:desain.pasang|A0256~A0874|aturan_beda"
+  ],
+  [
+   "D/P05:desain.pasang|A0256~A0283|aturan_beda:ditahan",
+   "P05:konten.ubah|bahan~A0254|aturan_beda"
+  ],
+  [
+   "D/P05:biaya_kampanye.catat|A0732~A0734|tidak_saling_tahu:dobel",
+   "P05:biaya_kampanye.catat|A0732~A0330|tidak_saling_tahu",
+   "P05:biaya_kampanye.catat|A0732~A0097|aturan_beda"
+  ],
+  [
+   "D/P05:biaya_kampanye.catat|A0732~A0733|pintu_buntu:pindah_kampanye",
+   "P05:biaya_kampanye.catat|A0732~A0330|tidak_saling_tahu",
+   "P05:biaya_kampanye.catat|A0732~A0097|aturan_beda"
+  ],
+  [
+   "D/P05:konten.jadwalkan|J012~A0739|tidak_saling_tahu:pic_nonaktif",
+   "P05:konten.jadwalkan|A0739~A0745|aturan_beda"
+  ],
+  [
+   "D/P05:konten.jadwalkan|A0739~A0744|aturan_beda:layar_lama",
+   "P05:konten.jadwalkan|A0739~A0745|aturan_beda",
+   "P05:konten.ubah|A0739~A0745|aturan_beda"
+  ],
+  [
+   "L/L12:permintaan_desain.batal|A0266~A0291|tidak_saling_tahu:karya",
+   "P05:permintaan_desain.batal|A1082~A0266|batal_beda",
+   "P04:contoh_rnd.batal|batal di R&D~batal dari pesanan khusus|tidak_saling_tahu"
+  ],
+  [
+   "L/L12:desain.ubah|A0281~tautan_barang|tidak_saling_tahu:peruntukan",
+   "P05:desain.pasang|motif_barang~A0241|tidak_saling_tahu"
+  ],
+  [
+   "D/P04:po.buat|A1191~tolak_pr|tidak_saling_tahu:galat_lama",
+   "P06:po.buat|A0891~A0894|nama_beda:jadikan_po"
+  ],
+  [
+   "L/L12:po.buat|A0875~kartu_ai|aturan_beda:grade",
+   "P19:po.buat|tanya_kn~layar_po|isian_ulang:gudang",
+   "P06:po.buat|kartu_tanya_kn~A0875|hasil_beda:satuan"
+  ],
+  [
+   "L/L12:retur_beli.setujui|A0899~pusat_persetujuan|aturan_beda:pesanan_terdampak",
+   "P18:pindah_gudang.setujui|papan~A1277|pintu_buntu",
+   "E/E6:tagihan_pemasok.setujui|A1305~approval-inbox|aturan_beda:selisih_harga"
+  ],
+  [
+   "D/P19:barang_ditahan.putuskan|A0575~A0576|aturan_beda:tolak_lalu_lepas",
+   "P10:barang_ditahan.lepas|A0576~A0928~A1200|aturan_beda",
+   "P10:barang_ditahan.lepas|A0928~A0576|tidak_saling_tahu"
+  ],
+  [
+   "L/L12:roll.ubah|A0618~A0221|tidak_saling_tahu:sedang_opname",
+   "C/P08:roll.ubah|A0926~A0090|aturan_beda:bs_dipesan"
+  ],
+  [
+   "L/L12:tugas_gudang.periksa|hp_gudang~alat_pindai|angka_beda:transfer",
+   "P08:pindah_gudang.terima|A1276~hp~c72|pintu_buntu",
+   "P10:perbaikan.terima|hitung_hp~daftar_hp|angka_beda"
+  ],
+  [
+   "L/L12:kiriman.buat|A0637~A0662|aturan_beda:rencana_kirim",
+   "P09:kiriman.ubah|A0950~A0766|hasil_beda",
+   "P09:kiriman.buat|kurir_pelanggan|pintu_buntu"
+  ],
+  [
+   "L/L12:kiriman.terima|hp_sopir~kirim_ulang|pintu_buntu:galat_padahal_berhasil",
+   "D/P09:kiriman.terima|hp_sopir|pintu_buntu:tanpa_sinyal",
+   "D/P09:kiriman.terima|A0644|pintu_buntu:batal_terima"
+  ],
+  [
+   "L/L12:hasil_makloon.terima|A0699~A0712|pintu_buntu:batal_penerimaan_akhir",
+   "D/P07:hasil_makloon.terima|A0694~A0399|batal_beda:kiriman_ditahan",
+   "E/E2:hasil_makloon.terima|A0399~A0412~A0699|pintu_buntu:lupa_sebagian",
+   "L/L12:produksi.selesaikan|A0870~batal|pintu_buntu:batal_selesai"
+  ],
+  [
+   "L/L12:produksi.selesaikan|A0870~batal|pintu_buntu:batal_selesai",
+   "P10:produksi.selesaikan|A0870~A0699|hasil_beda",
+   "D/P10:produksi.selesaikan|A0870|hasil_beda:roll_bahan"
+  ],
+  [
+   "L/L12:barang_retur.kirim|A1127~A1102|pintu_buntu:batal_kirim_balik",
+   "P09:barang_retur.kirim|A1127~A0637|pintu_buntu"
+  ],
+  [
+   "L/L12:retur_antar_pt.kembalikan_dana|A0605~faktur_pajak|tidak_saling_tahu:perlu_diganti",
+   "P15:faktur_pajak.terbitkan|A0603~A1251|aturan_beda",
+   "L/L4:faktur_pajak.terbitkan|A1249~A1245|tidak_saling_tahu:draf"
+  ],
+  [
+   "L/L12:faktur_pajak.batal|A0602~A1247|batal_beda:faktur_asal",
+   "P15:faktur_pajak.batal|A0602~A1247~A0566|batal_beda",
+   "P15:faktur_pajak.terbitkan|A0603~A1251|aturan_beda"
+  ],
+  [
+   "L/L12:faktur_pajak.ganti|A1251~server_mati|pintu_buntu:tanpa_pengganti",
+   "P15:faktur_pajak.terbitkan|A0603~A1251|aturan_beda"
+  ],
+  [
+   "L/L12:denda.hapus|A0791~batal|pintu_buntu:kembalikan",
+   "P12:denda.hapus|A0788~A0791|cara_lama"
+  ],
+  [
+   "L/L12:kasus_keuangan.selesaikan|A0361~batal|batal_beda:semua_penyelesaian",
+   "D/P12:uang_masuk.catat|A0361~A0079|pintu_buntu:salah_pt_tak_bisa_balik"
+  ],
+  [
+   "L/L12:uang_masuk.batal|A0051~A0361|tidak_saling_tahu:kasus_giro",
+   "P12:uang_masuk.batal|A0051~A0794|tidak_saling_tahu:laporan",
+   "P12:uang_masuk.batal|A0051~A0361|aturan_beda"
+  ],
+  [
+   "L/L12:uang_masuk.pindahkan|A0361~kwitansi|tidak_saling_tahu:kwitansi_lama",
+   "P12:uang_masuk.batal|A0051~A0794|tidak_saling_tahu:laporan"
+  ],
+  [
+   "L/L12:kontrabon.bayar|mutasi_bank~kontrabon_lama|angka_beda:300",
+   "D/P13:tagihan_pemasok.catat|A1304|pintu_buntu:300_po"
+  ],
+  [
+   "L/L12:faktur_pajak_masukan.catat|A0565~A0565|aturan_beda:satu_tagihan_satu_faktur",
+   "D/P06:tagihan_pemasok.catat|A1304|pintu_buntu:satu_faktur_dua_po"
+  ],
+  [
+   "L/L12:tagihan_biaya.catat|A0330~A0066|aturan_beda:tanpa_nomor",
+   "P13:tagihan_biaya.catat|A0631~A0330|tidak_saling_tahu:faktur_dobel",
+   "D/P13:tagihan_pemasok.catat|A1304|aturan_beda:nomor_mirip"
+  ],
+  [
+   "L/L12:tagihan_pemasok.catat|A1304~baris_po|pintu_buntu:dua_harga",
+   "E/E2:tagihan_pemasok.catat|A1304~A0876|aturan_beda:harga_naik_sesudah_terima"
+  ],
+  [
+   "L/L12:tagihan_pemasok.ubah|A1304~jatuh_tempo|pintu_buntu:jatuh_tempo",
+   "P13:tagihan_pemasok.catat|A1304~po|tidak_saling_tahu:termin",
+   "P13:tagihan_pemasok.ingatkan|J002~B1084|angka_beda:jatuh_tempo"
+  ],
+  [
+   "L/L12:uang_muka_pemasok.buat|A1224~A0361|hasil_beda:jenis_pemasok",
+   "D/P06:po.batal|A0884~A1231|tidak_saling_tahu:uang_muka"
+  ],
+  [
+   "L/L12:kas.setujui|A0128~A0069|aturan_beda:batas_nominal",
+   "P18:rekening.setujui|A0055~approval-inbox|tidak_saling_tahu",
+   "P15:anggaran.periksa|A0066~A0383~A0097|aturan_beda"
+  ],
+  [
+   "L/L12:kas.terima|A0097~A0066|aturan_beda:setoran_modal",
+   "P14:kas.terima|A0097~A0066|hasil_beda"
+  ],
+  [
+   "D/P18:badan_usaha.tetapkan|A0315~pesanan_berjalan|hasil_beda:ppn_sesudah_dicabut",
+   "P13:tagihan_biaya.catat|A0330~A0734|aturan_beda:ppn"
+  ],
+  [
+   "L/L12:jurnal.catat|A0385~server_mati|pintu_buntu:posting",
+   "L/L12:pajak.batal|A1257~server_mati|pintu_buntu:sedang_dibatalkan",
+   "L/L12:biaya_kampanye.catat|A0732~server_mati|pintu_buntu:sedang_diposting"
+  ],
+  [
+   "L/L12:gaji.tetapkan|A0446~A0472|hasil_beda:rapel",
+   "P16:gaji.tetapkan|A0446~A0471|aturan_beda",
+   "P16:lembur.putuskan|A0487~A0499|hasil_beda"
+  ],
+  [
+   "L/L12:absen.catat|A0457~A0453|pintu_buntu:hapus",
+   "P16:cuti.batal|A0482~A0483|batal_beda"
+  ],
+  [
+   "L/L12:cuti.batal|A0483~sebagian|pintu_buntu:sebagian_hari",
+   "L/L12:cuti.batal|A0483~profil_saya|pintu_buntu:karyawan",
+   "L/L12:cuti.batal|A0483~server_mati|pintu_buntu:absen_tertinggal",
+   "P16:cuti.batal|A0482~A0483|batal_beda"
+  ],
+  [
+   "L/L12:karyawan.ubah|A0448~A1230|aturan_beda:rekening_gaji",
+   "D/P06:pemasok.ubah|A1239|aturan_beda:rekening",
+   "P16:gaji.bayar|A0503~A0448|tidak_saling_tahu"
+  ],
+  [
+   "L/L12:lembur.ajukan|A0486~A0454|tidak_saling_tahu:jam_absen",
+   "P16:lembur.ajukan|B0408~B0405|angka_beda",
+   "P16:lembur.putuskan|A0487~A0483|batal_beda"
+  ],
+  [
+   "L/L12:struktur_org.ubah|A0450~layar|pintu_buntu:aktifkan_lagi",
+   "P16:struktur_org.ubah|A0451~A0450|aturan_kembar",
+   "P06:pemasok.aktifkan|A1239|pintu_buntu"
+  ],
+  [
+   "D/P17:label_roll.cetak|A0992~A0618|tidak_saling_tahu:isi_lama",
+   "B:lama|P-08|tidak_saling_tahu"
+  ],
+  [
+   "D/P17:label_roll.cetak|A0992~surat_jalan|tidak_saling_tahu:sudah_jalan",
+   "P17:tag_rfid.pasang|A0441~A0992|tidak_saling_tahu:antrean"
+  ],
+  [
+   "D/P17:tag_rfid.ubah|A1002~A1001|pintu_buntu:tertukar",
+   "P17:tag_rfid.ubah|A1018~A0442~A1002|hasil_beda:riwayat",
+   "P17:tag_rfid.ubah|A1018~A1009~A0442~A1002|aturan_beda"
+  ],
+  [
+   "L/L12:tag_rfid.pasang|A1000~A1001|pintu_buntu:gagal_diam",
+   "P17:tag_rfid.pasang|A1001~A1000~A0525~otomatis_terima~A0992~A0442|hasil_beda"
+  ],
+  [
+   "D/P18:aturan_persetujuan.ubah|A0044~A1164|tidak_saling_tahu:yang_menunggu",
+   "D/P18:aturan_persetujuan.ubah|A0044~A0044|pintu_buntu:tanpa_pemutus",
+   "C/P02:koreksi_pesanan.putuskan|A0039~A0840|tidak_saling_tahu:kabar"
+  ],
+  [
+   "D/P18:pengaturan.ubah|A0154~A1245~A1246|pintu_buntu:pemicu_faktur",
+   "P12:faktur_pajak.terbitkan|A1245~A1249|aturan_beda",
+   "L/L4:faktur_pajak.terbitkan|A1249~A1245|tidak_saling_tahu:draf"
+  ],
+  [
+   "D/P18:pengaturan.ubah|A0154~A0154|tidak_saling_tahu:khusus_pt",
+   "P18:pengaturan.ubah|A0676~A0154|cara_lama"
+  ],
+  [
+   "D/P18:peran.ubah|A0005~kotak_kerja|tidak_saling_tahu:tugas",
+   "E/E6:pengguna.ubah|A1294~A1260|tidak_saling_tahu:tugas_tertinggal",
+   "D/P19:tugas.selesaikan|A1082~A1260|tidak_saling_tahu:ditutup_diam"
+  ],
+  [
+   "L/L12:karyawan.nonaktifkan|A0447~A1293|aturan_beda:masih_memegang",
+   "E/E6:pelanggan.pindahkan|sales-admin-desk~A0184|isian_ulang:satu_per_satu",
+   "B:lama|W-01|tidak_saling_tahu"
+  ],
+  [
+   "L/L12:retur_antar_pt.buat|A0607~karantina|aturan_beda:roll_rusak",
+   "P17:pindah_gudang.terima|A1280~A0423~gerbang|hasil_beda:rusak",
+   "L/L7b:harga_pokok.catat|A1277~A0090|batal_beda:bs_bernilai_lagi"
+  ],
+  [
+   "L/L12:retur_jual.ajukan|A1108~daftar_roll|pintu_buntu:roll_mana",
+   "D/P11:retur_jual.ajukan|A1135~A1112|pintu_buntu:tarik"
+  ],
+  [
+   "L/L12:barang_keluar_manual.catat|A0718~A0618|pintu_buntu:dipakai_sendiri",
+   "P08:stok.hapus|A0618~A0089~A0221|aturan_beda"
+  ],
+  [
+   "L/L12:penagihan.catat|A0183~A0183|aturan_beda:janji_bayar",
+   "P01:penagihan.catat|A0183~uang_masuk|pintu_buntu"
+  ],
+  [
+   "L/L12:berulang.terbitkan|J026~templat|tidak_saling_tahu:gagal_lahir",
+   "D/P13:tagihan_biaya.catat|A0330~J026|tidak_saling_tahu:draf_bulanan"
+  ],
+  [
+   "L/L10:pesanan.periksa|daftar_pesanan~pengiriman|nama_beda:dikirim_sebelum_truk_jalan",
+   "P09:surat_jalan.terbitkan|A0771~A0665|nama_beda",
+   "L/L10:pesanan.periksa|hp_beranda~hp_pesanan~beranda|nama_beda:tahap_terlalu_dini"
+  ],
+  [
+   "L/L10:pesanan.periksa|tab_perjalanan~tab_rincian|angka_beda:jam_utc",
+   "L/L1:dokumen.cetak|blok_tanda_tangan~cetakan|angka_beda:jam"
+  ],
+  [
+   "L/L10:kiriman.terima|lonceng~rincian_pesanan|nama_beda:satu_truk_dari_tiga",
+   "L/L4:kiriman.terima|A0644~lonceng|hasil_beda:semua_sales"
+  ],
+  [
+   "L/L10:barang_keluar.muat|hp_gudang~perjalanan|angka_beda:truk_salah",
+   "P17:barang_keluar.muat|A0774~A0445|hasil_beda",
+   "D/P09:surat_jalan.terbitkan|A0771~A0669|hasil_beda:bagi_truk_terpotong"
+  ],
+  [
+   "L/L10:perjalanan.periksa|hp_sopir~perjalanan~hp_gudang|nama_beda:belum_siap",
+   "B:lama|SK-10|angka_beda"
+  ],
+  [
+   "L/L10:perjalanan.periksa|daftar_perjalanan~rincian_perjalanan|nama_beda:selesai_padahal_gagal",
+   "L/L10:perjalanan.periksa|daftar_perjalanan~hp_sopir|nama_beda:selesai_masih_membawa",
+   "L/L10:surat_jalan.periksa|rekap_pengiriman~pengiriman|angka_beda:gagal_dihitung_terkirim"
+  ],
+  [
+   "L/L10:surat_jalan.periksa|surat_jalan~kiriman|nama_beda:pengiriman_ke",
+   "L/L10:pesanan.cetak|konfirmasi~surat_pengambilan~rekap~layar|hasil_beda:satu_alamat"
+  ],
+  [
+   "L/L10:opname.setujui|hp_meja~meja_gudang~pusat_persetujuan|hasil_beda:selisih_tidak_disebut",
+   "B:lama|SG-10|angka_beda"
+  ],
+  [
+   "L/L10:po.periksa|daftar_po~barang_belum_ditagih~kontrabon|nama_beda:sebagian",
+   "L/L1:po.periksa|cetak_po~unduh_po~layar_po|nama_beda:dibayar_sebagian"
+  ],
+  [
+   "L/L10:kiriman.periksa|daftar_pengiriman~saringan|angka_beda:terlambat",
+   "P09:kiriman.ubah|terlambat|angka_beda"
+  ],
+  [
+   "L/L10:barang_keluar.ambil|kotak_kerja~barang_keluar|nama_beda:belum_diambil",
+   "P19:tugas.selesaikan|kotak_kerja~hp_keluar|tidak_saling_tahu:ambil"
+  ],
+  [
+   "L/L10:pesanan.periksa|daftar~rincian~meja_admin_sales|nama_beda:siap_disahkan",
+   "L/L4:pesanan.periksa|sales-admin-desk~approval-inbox|angka_beda:diperiksa",
+   "C/P02:cadangan_roll.lepas|A1093~rincian|nama_beda:dipesan"
+  ],
+  [
+   "L/L10:po.periksa|daftar_po~terima_per_po~hp_meja~meja_gudang|nama_beda:sudah_dihitung",
+   "L/L10:po.periksa|daftar_po~qc_kedatangan|nama_beda:selesai_belum_qc"
+  ],
+  [
+   "L/L10:antar_pt.retur|daftar_transaksi~retur_antar_pt|nama_beda:diretur_penuh",
+   "D/P15:faktur_pajak.batal|A0603~A0588|pintu_buntu:retur_penuh"
+  ],
+  [
+   "L/L10:retur.periksa|posisi~panel_pengembalian~langkah|nama_beda:di_mana_barangnya",
+   "L/L10:retur.periksa|daftar_retur~rincian_retur~hp_gudang|nama_beda:sebagian_tiba",
+   "L/L10:retur.terima|hp_gudang~daftar_retur~meja_gudang|nama_beda:harus_diterima_lagi",
+   "P11:barang_retur.ambil|A1138~A0662|tidak_saling_tahu"
+  ],
+  [
+   "L/L10:spk.periksa|hp_mutu~daftar_spk|nama_beda:belum_mulai",
+   "L/L10:spk.periksa|hp_mutu~meja~daftar_spk|nama_beda:draf"
+  ],
+  [
+   "L/L10:po.periksa|daftar_po~meja_gudang~terima_per_po|angka_beda:yard_ditambah_kg",
+   "D/P06:harga_pokok.catat|A0631|angka_beda:satuan_campur"
   ]
  ],
  "pekerjaan": {
@@ -4081,6 +4646,18 @@
   "C/P18:po.setujui|kabar_po~aturan_persetujuan|tidak_saling_tahu:manajer",
   "C/P19:meja.periksa|pusat_persetujuan~wewenang|angka_beda:semua_orang",
   "C/P19:penagihan.ingatkan|A0030~sudah_diingatkan|tidak_saling_tahu:dobel_tagih",
+  "D/P01:alamat_pelanggan.ubah|A0195~A0950|tidak_saling_tahu:pesanan_berjalan",
+  "D/P01:batas_kredit.ajukan|A0179~A1075|aturan_beda:nol_tanpa_batas",
+  "D/P01:pelanggan.buat|A0213~A0213|aturan_beda:serentak",
+  "D/P02:pesanan.batal|A1082~A1094|tidak_saling_tahu:permintaan_beli",
+  "D/P02:pesanan.buat|A1075~A1075|aturan_beda:plafon_serentak",
+  "D/P02:pesanan.setujui|A0766~A1164|pintu_buntu:tidak_ada_yang_menunggu",
+  "D/P02:pesanan.setujui|J008~A1164|pintu_buntu:gugur_saat_menunggu",
+  "D/P02:pesanan.tutup|A1085~kabar_giliran|tidak_saling_tahu:disuruh_lanjut",
+  "D/P02:pesanan.ubah|A0766~A0782|aturan_beda:gudang_tidak_ditahan",
+  "D/P02:pesanan.ubah|A0766~A1075|aturan_beda:barang_nonaktif",
+  "D/P02:pesanan.ubah|A0766~A1075|aturan_beda:plafon",
+  "D/P02:pesanan.ubah|A0766~A1084|pintu_buntu:tidak_bisa_ditarik",
   "D/P03:harga_jual.tetapkan|A0011~A0137|batal_beda",
   "D/P03:harga_jual.tetapkan|keranjang~A1075|tidak_saling_tahu:harga_berubah",
   "D/P03:harga_khusus.tolak|A0838~A0839|tidak_saling_tahu:kabar",
@@ -4099,6 +4676,42 @@
   "D/P03:varian.gabung|A0751~opname|tidak_saling_tahu:stok",
   "D/P03:varian.nonaktifkan|A0874~A1075|nama_beda:pesan",
   "D/P03:varian.nonaktifkan|A0874~penegakan_rnd|aturan_beda",
+  "D/P04:contoh_rnd.ambil|A1056~A1052|batal_beda",
+  "D/P04:contoh_rnd.ambil|A1056~A1056|aturan_beda:kirim_ulang",
+  "D/P04:contoh_rnd.ambil|A1056~penyapu|hasil_beda:mati_di_tengah",
+  "D/P04:contoh_rnd.putuskan|A1053~A1052|pintu_buntu:ganti_pemenang",
+  "D/P04:contoh_rnd.putuskan|A1053~A1191|tidak_saling_tahu:minimum_pesan",
+  "D/P04:contoh_rnd.putuskan|A1053~kontrak|angka_beda:satuan",
+  "D/P04:contoh_rnd.putuskan|A1053~kunci_saga|hasil_beda:mati_di_tengah",
+  "D/P04:contoh_rnd.putuskan|A1062~A1191|aturan_beda:pt_grup",
+  "D/P04:contoh_rnd.serahkan|A1054~kembali|pintu_buntu",
+  "D/P04:pesanan_contoh.batal|A1082~A1145|aturan_beda:sudah_ditolak",
+  "D/P04:pesanan_contoh.batal|A1082~A1150|hasil_beda:potongan",
+  "D/P04:pesanan_contoh.buat|A1075~konversi|pintu_buntu:jadi_dibeli",
+  "D/P04:pesanan_khusus.batal|A1174~A1187|aturan_beda:pemegang_toko",
+  "D/P04:pesanan_khusus.batal|A1187~A0766|pintu_buntu:salah_batal",
+  "D/P04:pesanan_khusus.batal|A1187~A1187|aturan_beda:bersamaan",
+  "D/P04:pesanan_khusus.batal|A1187~A1191|tidak_saling_tahu:bersamaan",
+  "D/P04:pesanan_khusus.batal|A1187~penyapu|batal_beda:mati_di_tengah",
+  "D/P04:pesanan_khusus.buka_lagi|A1198~A1188|pintu_buntu",
+  "D/P04:pesanan_khusus.kunci|A1188~penyapu|pintu_buntu:mati_di_tengah",
+  "D/P04:pesanan_khusus.putuskan|A1181~A1054|aturan_beda:tanpa_bukti",
+  "D/P04:pesanan_khusus.putuskan|A1181~A1181|aturan_beda:tanggal",
+  "D/P04:po.buat|A1191~tolak_pr|tidak_saling_tahu:galat_lama",
+  "D/P05:biaya_kampanye.catat|A0732~A0733|pintu_buntu:pindah_kampanye",
+  "D/P05:biaya_kampanye.catat|A0732~A0734|tidak_saling_tahu:dobel",
+  "D/P05:biaya_kampanye.catat|A0732~penyapu|pintu_buntu:mati_di_tengah",
+  "D/P05:desain.pasang|A0256~A0242|batal_beda",
+  "D/P05:desain.pasang|A0256~A0283|aturan_beda:ditahan",
+  "D/P05:desain.perbaiki|A0291~A0290|aturan_beda:berkas_versi_lama",
+  "D/P05:desain.perbaiki|A0291~A1050|tidak_saling_tahu:versi_proofing",
+  "D/P05:desain.perbaiki|A0291~cetak_spk_sample|hasil_beda:gambar_lama",
+  "D/P05:desain.setujui|A0279~A0281|aturan_beda:berkas_diganti",
+  "D/P05:desain.setujui|A0281~penyapu|pintu_buntu:mati_di_tengah",
+  "D/P05:kepemilikan_desain.tetapkan|A0249~penyapu|hasil_beda:mati_di_tengah",
+  "D/P05:kepemilikan_desain.tetapkan|A0254~A0305|tidak_saling_tahu:ekatalog",
+  "D/P05:konten.jadwalkan|A0739~A0744|aturan_beda:layar_lama",
+  "D/P05:konten.jadwalkan|J012~A0739|tidak_saling_tahu:pic_nonaktif",
   "D/P06:barang_pemasok.buat|A1218|aturan_beda:galat_kembar",
   "D/P06:barang_pemasok.tetapkan|A1240~A0875|angka_beda:mata_uang",
   "D/P06:harga_pokok.catat|A0631|angka_beda:satuan_campur",
@@ -4268,6 +4881,18 @@
   "D/P16:karyawan.pindahkan|A0470~A0469|pintu_buntu:batal",
   "D/P16:karyawan.pindahkan|A0470~A0482~A0487|tidak_saling_tahu:menunggu",
   "D/P16:karyawan.pindahkan|A0470~A0499|hasil_beda:digaji_dua_pt",
+  "D/P17:label_roll.cetak|A0992~A0618|tidak_saling_tahu:isi_lama",
+  "D/P17:label_roll.cetak|A0992~surat_jalan|tidak_saling_tahu:sudah_jalan",
+  "D/P17:tag_rfid.ubah|A1002~A1001|pintu_buntu:tertukar",
+  "D/P18:aturan_persetujuan.ubah|A0044~A0044|pintu_buntu:tanpa_pemutus",
+  "D/P18:aturan_persetujuan.ubah|A0044~A1164|tidak_saling_tahu:yang_menunggu",
+  "D/P18:badan_usaha.tetapkan|A0315~pesanan_berjalan|hasil_beda:ppn_sesudah_dicabut",
+  "D/P18:pengaturan.ubah|A0154~A0154|tidak_saling_tahu:khusus_pt",
+  "D/P18:pengaturan.ubah|A0154~A1245~A1246|pintu_buntu:pemicu_faktur",
+  "D/P18:peran.ubah|A0005~kotak_kerja|tidak_saling_tahu:tugas",
+  "D/P19:barang_ditahan.putuskan|A0575~A0576|aturan_beda:tolak_lalu_lepas",
+  "D/P19:pesanan.putuskan|A1333~A0766|tidak_saling_tahu:kekurangan_hilang",
+  "D/P19:tugas.selesaikan|A1082~A1260|tidak_saling_tahu:ditutup_diam",
   "E/E1:ambil_sendiri.selesaikan|A0641|aturan_beda:tunai_belum_bayar",
   "E/E1:barang_keluar.perbaiki|A0775~A1090|hasil_beda:pengganti_potongan",
   "E/E1:cadangan_roll.ganti|A1090~layar|aturan_beda:lebih_dari_pesanan",
@@ -4344,6 +4969,125 @@
   "E/E7:periode.tutup|daftar_periksa~gudang~bank~pajak|tidak_saling_tahu:menggantung",
   "E/E7:periode.tutup|hutang_cocok~buku_pembantu_cocok|angka_beda:biaya_masuk",
   "E/E7:transaksi_antar_pt.kirim|A0597~A1277|hasil_beda:beda_bulan",
+  "L/L10:ambil_sendiri.periksa|pesanan~pengiriman~barang_keluar|nama_beda:dikirim_sebelum_diambil",
+  "L/L10:antar_pt.retur|daftar_transaksi~retur_antar_pt|nama_beda:diretur_penuh",
+  "L/L10:barang_keluar.ambil|kotak_kerja~barang_keluar|nama_beda:belum_diambil",
+  "L/L10:barang_keluar.muat|hp_gudang~perjalanan|angka_beda:truk_salah",
+  "L/L10:kiriman.periksa|daftar_pengiriman~saringan|angka_beda:terlambat",
+  "L/L10:kiriman.terima|lonceng~rincian_pesanan|nama_beda:satu_truk_dari_tiga",
+  "L/L10:kiriman_retur.periksa|hp_gudang~kiriman_ke_rancamalang~label|nama_beda:siapa_membawa",
+  "L/L10:kontrabon.periksa|daftar_kontrabon|nama_beda:batal_masih_bersisa",
+  "L/L10:kotak_kerja.periksa|kotak_kerja~retur|nama_beda:harga_ditolak",
+  "L/L10:opname.setujui|hp_meja~meja_gudang~pusat_persetujuan|hasil_beda:selisih_tidak_disebut",
+  "L/L10:perbaikan.periksa|daftar_perbaikan|nama_beda:internal_dikirim",
+  "L/L10:perjalanan.periksa|daftar_perjalanan~hp_sopir|nama_beda:selesai_masih_membawa",
+  "L/L10:perjalanan.periksa|daftar_perjalanan~rincian_perjalanan|nama_beda:selesai_padahal_gagal",
+  "L/L10:perjalanan.periksa|hp_sopir~perjalanan~hp_gudang|nama_beda:belum_siap",
+  "L/L10:permintaan_desain.periksa|kotak_kerja~daftar~meja_md|nama_beda:belum_ditugaskan",
+  "L/L10:pesanan.cetak|konfirmasi~surat_pengambilan~rekap~layar|hasil_beda:satu_alamat",
+  "L/L10:pesanan.periksa|alokasi~kiriman|angka_beda:roll_per_tugas",
+  "L/L10:pesanan.periksa|daftar_pesanan~pengiriman|nama_beda:dikirim_sebelum_truk_jalan",
+  "L/L10:pesanan.periksa|daftar~rincian~meja_admin_sales|nama_beda:siap_disahkan",
+  "L/L10:pesanan.periksa|hp_beranda~hp_pesanan~beranda|nama_beda:tahap_terlalu_dini",
+  "L/L10:pesanan.periksa|tab_perjalanan~tab_rincian|angka_beda:jam_utc",
+  "L/L10:pesanan_khusus.periksa|daftar~jejak_dokumen|nama_beda:tahap",
+  "L/L10:pindah_gudang.periksa|daftar~hp_transfer~rincian|angka_beda:jumlah_tiba",
+  "L/L10:po.periksa|daftar_po~barang_belum_ditagih~kontrabon|nama_beda:sebagian",
+  "L/L10:po.periksa|daftar_po~meja_gudang~terima_per_po|angka_beda:yard_ditambah_kg",
+  "L/L10:po.periksa|daftar_po~qc_kedatangan|nama_beda:selesai_belum_qc",
+  "L/L10:po.periksa|daftar_po~terima_per_po~hp_meja~meja_gudang|nama_beda:sudah_dihitung",
+  "L/L10:rencana_bayar.periksa|dokumen_terkait~jadwal|nama_beda:jadwal_mesin",
+  "L/L10:retur.periksa|daftar_retur~rincian_retur~hp_gudang|nama_beda:sebagian_tiba",
+  "L/L10:retur.periksa|panel_qc_retur~spk~langkah|hasil_beda:nol_saat_memuat",
+  "L/L10:retur.periksa|posisi~panel_pengembalian~langkah|nama_beda:di_mana_barangnya",
+  "L/L10:retur.terima|hp_gudang~daftar_retur~meja_gudang|nama_beda:harus_diterima_lagi",
+  "L/L10:spk.periksa|hp_mutu~daftar_spk|nama_beda:belum_mulai",
+  "L/L10:spk.periksa|hp_mutu~meja~daftar_spk|nama_beda:draf",
+  "L/L10:stok.periksa|mutasi~pesanan~saldo|angka_beda:reservasi_meter",
+  "L/L10:surat_jalan.periksa|rekap_pengiriman~pengiriman|angka_beda:gagal_dihitung_terkirim",
+  "L/L10:surat_jalan.periksa|surat_jalan~kiriman|nama_beda:pengiriman_ke",
+  "L/L12:absen.catat|A0457~A0453|pintu_buntu:hapus",
+  "L/L12:barang_bs.terima|layar_karung~A0089|isian_ulang:rak",
+  "L/L12:barang_keluar.muat|layar_komputer~hp_muat|isian_ulang:alasan_tanpa_tag",
+  "L/L12:barang_keluar_manual.catat|A0718~A0618|pintu_buntu:dipakai_sendiri",
+  "L/L12:barang_retur.kirim|A1127~A1102|pintu_buntu:batal_kirim_balik",
+  "L/L12:batas_kredit.putuskan|A0178~server_mati|hasil_beda:plafon_naik_pengajuan_batal",
+  "L/L12:bayar_pemasok.bayar|A1308~A0049|pintu_buntu:saling_hapus",
+  "L/L12:berulang.terbitkan|J026~templat|tidak_saling_tahu:gagal_lahir",
+  "L/L12:biaya_kampanye.catat|A0732~server_mati|pintu_buntu:sedang_diposting",
+  "L/L12:cadangan_roll.lepas|A1091~A1093|aturan_beda:alasan_dan_izin",
+  "L/L12:contoh_rnd.buat|A1050~A1066~A0262|aturan_beda:kirim_ulang",
+  "L/L12:cuti.batal|A0483~profil_saya|pintu_buntu:karyawan",
+  "L/L12:cuti.batal|A0483~sebagian|pintu_buntu:sebagian_hari",
+  "L/L12:cuti.batal|A0483~server_mati|pintu_buntu:absen_tertinggal",
+  "L/L12:denda.hapus|A0791~batal|pintu_buntu:kembalikan",
+  "L/L12:desain.ubah|A0281~tautan_barang|tidak_saling_tahu:peruntukan",
+  "L/L12:faktur_pajak.batal|A0602~A1247|batal_beda:faktur_asal",
+  "L/L12:faktur_pajak.ganti|A1251~server_mati|pintu_buntu:tanpa_pengganti",
+  "L/L12:faktur_pajak_masukan.catat|A0565~A0565|aturan_beda:satu_tagihan_satu_faktur",
+  "L/L12:gaji.tetapkan|A0446~A0472|hasil_beda:rapel",
+  "L/L12:harga_antar_pt.tetapkan|A0610~massal|hasil_beda:berhenti_di_tengah",
+  "L/L12:harga_khusus.ajukan|A0835~A0841|aturan_beda:sudah_lewat",
+  "L/L12:harga_pt.tetapkan|A0841~A0839|hasil_beda:server_mati",
+  "L/L12:hasil_makloon.terima|A0699~A0712|pintu_buntu:batal_penerimaan_akhir",
+  "L/L12:izin_kredit.putuskan|A0181~A1164|pintu_buntu:dicabut",
+  "L/L12:izin_kredit.putuskan|A0181~A1172|aturan_beda:nominal",
+  "L/L12:jurnal.catat|A0385~server_mati|pintu_buntu:posting",
+  "L/L12:karyawan.nonaktifkan|A0447~A1293|aturan_beda:masih_memegang",
+  "L/L12:karyawan.tetapkan|divisi_rnd~nama_akun|tidak_saling_tahu:ganti_nama",
+  "L/L12:karyawan.ubah|A0448~A1230|aturan_beda:rekening_gaji",
+  "L/L12:kas.setujui|A0128~A0069|aturan_beda:batas_nominal",
+  "L/L12:kas.terima|A0097~A0066|aturan_beda:setoran_modal",
+  "L/L12:kasus_keuangan.selesaikan|A0361~batal|batal_beda:semua_penyelesaian",
+  "L/L12:kepemilikan_desain.lepas|A0255~barang|pintu_buntu:server_mati",
+  "L/L12:kirim_pesan.kirim|A0239~A0239|aturan_beda:klik_ganda",
+  "L/L12:kiriman.buat|A0637~A0662|aturan_beda:rencana_kirim",
+  "L/L12:kiriman.terima|hp_sopir~kirim_ulang|pintu_buntu:galat_padahal_berhasil",
+  "L/L12:kiriman.ubah|A0950~A0766|pintu_buntu:petunjuk_berlawanan",
+  "L/L12:konten.jadwalkan|A0739~A0744|hasil_beda:riwayat",
+  "L/L12:kontrabon.bayar|mutasi_bank~kontrabon_lama|angka_beda:300",
+  "L/L12:lembur.ajukan|A0486~A0454|tidak_saling_tahu:jam_absen",
+  "L/L12:makloon.kirim|gudang_kita~kirim_langsung|pintu_buntu:tanpa_lewat_gudang",
+  "L/L12:master_pt.ubah|A0319~A0451|aturan_beda:layar_usang",
+  "L/L12:pajak.batal|A1257~server_mati|pintu_buntu:sedang_dibatalkan",
+  "L/L12:pelanggan.gabung|A0204~desain|tidak_saling_tahu:nama_pemilik",
+  "L/L12:penagihan.catat|A0183~A0183|aturan_beda:janji_bayar",
+  "L/L12:penyelesaian_retur.bayar|kabar_sales~nota_retur|nama_beda:saldo_pelanggan",
+  "L/L12:peran.ubah|server_menyala~A0005|tidak_saling_tahu:izin_bawaan",
+  "L/L12:permintaan_desain.batal|A0266~A0291|tidak_saling_tahu:karya",
+  "L/L12:pesanan.buat|A1075~A1175|aturan_beda:tanpa_ppn",
+  "L/L12:pesanan.buat|A1075~pesan_lagi|isian_ulang:salin_pesanan",
+  "L/L12:pesanan.lepas|A1173~pesanan_khusus_tiba|hasil_beda:tagihan_uang_muka",
+  "L/L12:pesanan.putuskan|A1333~A1333|aturan_beda:kirim_ulang",
+  "L/L12:pesanan.tutup|A1085~A0766|aturan_beda:pengurangan_nilai",
+  "L/L12:pesanan.ubah|A0151~A0766|hasil_beda:tagihan_tetap_lama",
+  "L/L12:pesanan_khusus.ajukan|A1175~A1075|aturan_beda:tanggal_dan_harga",
+  "L/L12:pesanan_khusus.kunci|A1188~A0751|hasil_beda:barang_sudah_ada",
+  "L/L12:pesanan_khusus.periksa|A1175~daftar|angka_beda:500",
+  "L/L12:pesanan_khusus.ubah|A0766~perkiraan_selesai|tidak_saling_tahu:tanggal_dibutuhkan",
+  "L/L12:pindah_gudang.setujui|A1277~pusat_persetujuan|hasil_beda:nama_penyetuju",
+  "L/L12:po.buat|A0875~kartu_ai|aturan_beda:grade",
+  "L/L12:po.periksa|rincian_po~barang_belum_ditagih|nama_beda:belum_ditagih",
+  "L/L12:produksi.selesaikan|A0870~batal|pintu_buntu:batal_selesai",
+  "L/L12:prospek.selesaikan|A0192~A0213|pintu_buntu:server_mati",
+  "L/L12:qc_kedatangan.putuskan|A0581~alasan|isian_ulang:tiga_alasan",
+  "L/L12:retur_antar_pt.buat|A0607~karantina|aturan_beda:roll_rusak",
+  "L/L12:retur_antar_pt.kembalikan_dana|A0605~faktur_pajak|tidak_saling_tahu:perlu_diganti",
+  "L/L12:retur_beli.setujui|A0899~pusat_persetujuan|aturan_beda:pesanan_terdampak",
+  "L/L12:retur_jual.ajukan|A1108~daftar_roll|pintu_buntu:roll_mana",
+  "L/L12:roll.ubah|A0618~A0221|tidak_saling_tahu:sedang_opname",
+  "L/L12:saldo_titipan.kembalikan|A0798~pindah_dana~setoran_kas|pintu_buntu:bukti_transfer",
+  "L/L12:stok.catat|A0590~titipan|pintu_buntu:barang_titipan",
+  "L/L12:struktur_org.ubah|A0450~layar|pintu_buntu:aktifkan_lagi",
+  "L/L12:surat_jalan_pemasok.baca|kartu_biaya~grup|angka_beda:sisa_anggaran",
+  "L/L12:tag_rfid.pasang|A1000~A1001|pintu_buntu:gagal_diam",
+  "L/L12:tagihan_biaya.catat|A0330~A0066|aturan_beda:tanpa_nomor",
+  "L/L12:tagihan_pemasok.catat|A1304~baris_po|pintu_buntu:dua_harga",
+  "L/L12:tagihan_pemasok.ubah|A1304~jatuh_tempo|pintu_buntu:jatuh_tempo",
+  "L/L12:tugas_gudang.periksa|hp_gudang~alat_pindai|angka_beda:transfer",
+  "L/L12:uang_masuk.batal|A0051~A0361|tidak_saling_tahu:kasus_giro",
+  "L/L12:uang_masuk.pindahkan|A0361~kwitansi|tidak_saling_tahu:kwitansi_lama",
+  "L/L12:uang_muka_pemasok.buat|A1224~A0361|hasil_beda:jenis_pemasok",
   "L/L1:barang.cetak|label_produk~harga_pt|angka_beda:harga",
   "L/L1:barang_keluar.cetak|cetak_ambil~layar_ambil|hasil_beda",
   "L/L1:dokumen.cetak|blok_tanda_tangan~cetakan|angka_beda:jam",
@@ -5395,6 +6139,42 @@
   "L/L1:barang_keluar.cetak|cetak_ambil~layar_ambil|hasil_beda": {
    "berat": "sedang",
    "alasan": "Dijalankan (F1): kekurangannya tetap tampil di layar tugas dan pesanannya belum selesai diambil; stok dan uang tidak berubah"
+  },
+  "L/L12:pesanan.putuskan|A1333~A1333|aturan_beda:kirim_ulang": {
+   "berat": "berat",
+   "alasan": "Dijalankan (D/P19, F2): dua permintaan beli 302,59 yard langsung disetujui untuk satu kekurangan, dan dua transaksi antar-PT lahir dari keputusan yang sama, pada pengaturan bawaan"
+  },
+  "L/L12:karyawan.ubah|A0448~A1230|aturan_beda:rekening_gaji": {
+   "berat": "berat",
+   "alasan": "Dasarnya disamakan dengan rekening pemasok (PG-806): satu orang bisa mengarahkan uang satu bulan ke rekening lain, dan yang mengesahkan tidak diberi tahu"
+  },
+  "L/L12:faktur_pajak.batal|A0602~A1247|batal_beda:faktur_asal": {
+   "berat": "berat",
+   "alasan": "Dijalankan (F2): PPN keluaran dan masukan Rp387.816 satu transaksi hilang dari laporan dua PT tanpa tanda; sejenis dengan PG-469"
+  },
+  "L/L12:pesanan.buat|A1075~A1175|aturan_beda:tanpa_ppn": {
+   "berat": "berat",
+   "alasan": "Dijalankan (F2): pesanan khusus toko tanpa PPN tetap ditagih PPN Rp825.000 dan tidak ada pintu untuk membetulkannya; hanya mengenai toko tanpa PPN"
+  },
+  "L/L12:produksi.selesaikan|A0870~batal|pintu_buntu:batal_selesai": {
+   "berat": "berat",
+   "alasan": "Dijalankan (F2): salah ketik hasil produksi membuat 1.000 yard yang tidak ada masuk stok, dan membetulkannya membukukan rugi Rp7.938.000 oleh satu orang"
+  },
+  "L/L12:hasil_makloon.terima|A0699~A0712|pintu_buntu:batal_penerimaan_akhir": {
+   "berat": "berat",
+   "alasan": "Dijalankan (F2): stok, nilai persediaan, dan hutang jasa yang salah terima tidak bisa dibatalkan dari pintu mana pun"
+  },
+  "P17:opname.pindai|A0979~A0445|hasil_beda": {
+   "berat": "ringan",
+   "alasan": "Dijalankan (C/P17): hanya terjadi bila manajer atau admin yang memulai dari komputer; orang gudang selalu menghitung semua PT di gudangnya"
+  },
+  "L/L12:gaji.tetapkan|A0446~A0472|hasil_beda:rapel": {
+   "berat": "berat",
+   "alasan": "Dijalankan (F2): setengah bulan gaji karyawan baru tidak pernah dibayar dan tidak ada tanda apa pun, pada pengaturan bawaan"
+  },
+  "L/L12:pesanan.lepas|A1173~pesanan_khusus_tiba|hasil_beda:tagihan_uang_muka": {
+   "berat": "sedang",
+   "alasan": "Dijalankan (F2): surat jalannya tetap menahan sampai dibayar; yang hilang kode bayar dan tagihannya. Temuan induknya tetap berat"
   }
  },
  "bukti_uji": {
@@ -5711,6 +6491,20 @@
     "rincian di luar repo"
    ],
    "uji": "Rinciannya di luar repo"
+  },
+  "D/P04:pesanan_khusus.batal|A1174~A1187|aturan_beda:pemegang_toko": {
+   "judul": "Pemeriksaan pemegang toko di pesanan khusus tidak sama dengan pesanan biasa",
+   "seharusnya": "Semua langkah memeriksa kewenangan yang sama",
+   "terjadi": "Batas kewenangannya tidak sama di semua langkah. Rinciannya disimpan di luar repo",
+   "akibat": "Aturan yang dipasang pemilik tidak berlaku di semua langkah",
+   "bukti": [
+    "rincian di luar repo"
+   ],
+   "uji": "Rinciannya di luar repo"
   }
- }
+ },
+ "tunda": [
+  "L10",
+  "L11"
+ ]
 }

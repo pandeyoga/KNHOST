@@ -140,7 +140,13 @@
   "pesanan.periksa@P02": "laporan.periksa",
   "barang_kurang.penuhi@*": "kekurangan_pesanan.putuskan",
   "bulan.tutup@*": "periode.tutup",
-  "rute_barang.tetapkan@*": "rute.buat"
+  "rute_barang.tetapkan@*": "rute.buat",
+  "antar_pt.retur@L10": "transaksi_antar_pt.periksa",
+  "kotak_kerja.periksa@L10": "meja.periksa",
+  "retur.periksa@L10": "barang_retur.periksa",
+  "retur.terima@L10": "barang_retur.terima",
+  "spk.periksa@L10": "inspeksi.periksa",
+  "barang_keluar_manual.catat@*": "barang_keluar_manual.selesaikan"
  },
  "nama_tampil": {
   "uang_muka_pemasok.pindahkan": "Memindah saldo uang muka pemasok ke akunnya sendiri (sekali per PT)",
@@ -273,7 +279,20 @@
   "gaji.cetak": "Mencetak slip gaji",
   "lokasi_absen.buat": "Membuat lokasi absen",
   "tag_rfid.lepas": "Melepas tag RFID",
-  "dokumen.periksa": "Melihat dan memeriksa dokumen"
+  "dokumen.periksa": "Melihat dan memeriksa dokumen",
+  "pesanan_khusus.periksa": "Melihat daftar pesanan khusus",
+  "surat_jalan_pemasok.baca": "Membaca foto surat jalan pemasok",
+  "tugas_gudang.periksa": "Melihat tugas gudang",
+  "retur_antar_pt.kembalikan_dana": "Mengembalikan uang retur antar-PT",
+  "tagihan_pemasok.ubah": "Mengubah tagihan pemasok",
+  "permintaan_desain.periksa": "Melihat permintaan desain",
+  "pindah_gudang.periksa": "Melihat pindah gudang",
+  "perjalanan.periksa": "Melihat perjalanan",
+  "surat_jalan.periksa": "Melihat surat jalan dan rekap kiriman",
+  "perbaikan.periksa": "Melihat perbaikan",
+  "kiriman_retur.periksa": "Melihat kiriman retur",
+  "rencana_bayar.periksa": "Melihat jadwal pembayaran",
+  "transaksi_antar_pt.periksa": "Melihat transaksi antar-PT"
  },
  "bidang": {
   "pesanan": "penjualan",

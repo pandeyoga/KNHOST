@@ -2,16 +2,16 @@
 
 > Dibuat skrip (`python alat/pintu_resmi.py`) dari `hasil/B/putusan_pintu_resmi.json`; jangan diubah dengan tangan.
 
-Ada **480 pekerjaan** yang bisa dilakukan dari lebih dari satu tempat. Usulnya untuk semua sudah ditulis. Yang perlu Anda jawab hanya Bagian A dan C.
+Ada **484 pekerjaan** yang bisa dilakukan dari lebih dari satu tempat. Usulnya untuk semua sudah ditulis. Yang perlu Anda jawab hanya Bagian A dan C.
 
 | Bagian | Isi | Yang diminta dari Anda |
 |---|---|---|
 | **A** | 30 hal yang mengubah cara kerja orang (89 pekerjaan) | Jawab per nomor: setuju, tidak, atau ubah |
-| **B** | 391 pekerjaan yang layarnya boleh tetap, aturannya disatukan | Tidak perlu dijawab |
-| **C** | 29 pertanyaan usaha lain | Jawab per nomor. C01, C02, C03, C04, C05, C06, C07, C08 paling menahan perbaikan |
+| **B** | 395 pekerjaan yang layarnya boleh tetap, aturannya disatukan | Tidak perlu dijawab |
+| **C** | 41 pertanyaan usaha lain | Jawab per nomor. C01, C02, C03, C04, C05, C06, C07, C08 paling menahan perbaikan |
 
 **Arti nasib pintu lain.** *Ditutup*: tombolnya hilang, alamat lamanya mengantar ke yang baru. *Jalan pintas*: tombolnya tetap, tetapi membuka jendela yang sama. *Tetap*: layarnya sendiri, aturannya satu.
-Dari pintu yang bukan pintu resmi: 144 ditutup, 192 menjadi jalan pintas, 910 tetap. Data lama tidak dihapus.
+Dari pintu yang bukan pintu resmi: 144 ditutup, 192 menjadi jalan pintas, 916 tetap. Data lama tidak dihapus.
 
 Contoh jawaban: *"A semua setuju, kecuali A17 tetap. C01 sampai C08 ikut saran."*
 
@@ -46,7 +46,7 @@ Bila ingin bertahap, mulai dari A01, A07, A08, dan A10 (dipakai tiap hari), lalu
 | Dipindahkan dulu | Barang Masuk Manual boleh dipakai terus. Sesudah masa penyesuaian, barangnya ditahan dulu: belum bisa dijual atau dibayar sampai PO susulannya ada atau alasannya disetujui. |
 | Yang terdampak | Admin dan Admin Gudang. |
 | Catatan | Ini mengubah aturan masa penyesuaian 20 Des, yang menutup Barang Masuk Manual sesudah saldo awal dicatat. |
-| Temuan | 9, 2 berat |
+| Temuan | 10, 2 berat |
 
 **A03. Opname** (K11)
 
@@ -68,7 +68,7 @@ Bila ingin bertahap, mulai dari A01, A07, A08, dan A10 (dipakai tiap hari), lalu
 | Cara lainnya | Tahan, Lepas, Proses, Selesai di Stok terinci: ditutup. |
 | Dipindahkan dulu | Roll yang sekarang ditahan atau diproses menurut jumlah dilepas atau dipindah dulu. |
 | Yang terdampak | Admin Gudang dan manajer. Tolong jawab juga: apakah gudang benar-benar memotong kain saat menekan Proses, dan untuk pekerjaan apa? |
-| Temuan | 12, 3 berat |
+| Temuan | 14, 4 berat |
 
 **A05. Memindahkan kain ke gedung lain** (S13)
 
@@ -91,7 +91,7 @@ Bila ingin bertahap, mulai dari A01, A07, A08, dan A10 (dipakai tiap hari), lalu
 | Dipindahkan dulu | Jawaban C03. |
 | Yang terdampak | Petugas gudang, Admin Gudang, manajer. |
 | Catatan | Selama masa penyesuaian Anda membolehkan Ubah data roll langsung berlaku dengan alasan (20 Des, A-3). Belum tertulis sampai kapan. |
-| Temuan | 10, 3 berat |
+| Temuan | 11, 3 berat |
 
 ### Kirim
 
@@ -104,7 +104,7 @@ Bila ingin bertahap, mulai dari A01, A07, A08, dan A10 (dipakai tiap hari), lalu
 | Cara lainnya | Buat pengiriman (komputer dan HP): ditutup. Kartu pengiriman satuan di HP sopir: ditutup sesudah yang di jalan selesai. Jadwalkan ulang: diganti Kirim ulang dengan truk lain. |
 | Dipindahkan dulu | Truk sewaan, sopir tanpa akun, ekspedisi untuk surat jalan yang sudah terbit, dan ambil sendiri harus bisa di Susun perjalanan. Sekitar 42 surat jalan lama dibereskan. |
 | Yang terdampak | Admin Gudang, petugas gudang, Admin Sales, sopir. |
-| Temuan | 15, 2 berat |
+| Temuan | 16, 2 berat |
 
 **A08. Menerbitkan surat jalan** (K09)
 
@@ -126,7 +126,7 @@ Bila ingin bertahap, mulai dari A01, A07, A08, dan A10 (dipakai tiap hari), lalu
 | Cara lainnya | Bagian pengiriman di Ubah pesanan: jalan pintas ke Atur kiriman. Isian tujuan di rincian pengiriman: ditutup. |
 | Dipindahkan dulu | Tidak ada. |
 | Yang terdampak | Sales, Admin Sales, logistik. Batas waktunya tetap keputusan 24 Des no. 4. |
-| Temuan | 8, 3 berat |
+| Temuan | 9, 3 berat |
 
 **A10. Menyatakan barang sudah diterima toko**
 
@@ -137,7 +137,7 @@ Bila ingin bertahap, mulai dari A01, A07, A08, dan A10 (dipakai tiap hari), lalu
 | Cara lainnya | Tandai Diterima di pesanan: ditutup. Selesaikan pengiriman: menjadi otomatis. Tandai terkirim di rincian pengiriman: tetap, untuk kiriman lewat ekspedisi. |
 | Dipindahkan dulu | Kiriman lama tanpa bukti terima diselesaikan sekali. |
 | Yang terdampak | Sales dan Admin Sales kehilangan tombol Tandai Diterima. Sopir mengisi per roll bila ada yang ditolak. |
-| Temuan | 13, 3 berat |
+| Temuan | 14, 3 berat |
 
 **A11. Data mobil dan catatan pemakaiannya** (K17)
 
@@ -172,7 +172,7 @@ Bila ingin bertahap, mulai dari A01, A07, A08, dan A10 (dipakai tiap hari), lalu
 | Cara lainnya | Harga di kartu barang: hanya diisi saat barang lahir. Koreksi Harga: jalan pintas ke Harga per PT, tanpa centang pesanan. Ubah Produk di Data SKU: ditutup. |
 | Dipindahkan dulu | Pilihan semua PT di Harga per PT. MD diberi menunya. |
 | Yang terdampak | MD, manajer, Admin Sales, sales. |
-| Temuan | 34, 7 berat |
+| Temuan | 36, 7 berat |
 
 **A14. Harga khusus satu toko** (S08)
 
@@ -183,7 +183,7 @@ Bila ingin bertahap, mulai dari A01, A07, A08, dan A10 (dipakai tiap hari), lalu
 | Cara lainnya | Layar Pengajuan Harga Khusus: hanya untuk melihat riwayat. |
 | Dipindahkan dulu | Harga langganan yang sekarang hanya ada di Harga Khusus. |
 | Yang terdampak | Sales, Admin Sales, manajer. |
-| Temuan | 20, 3 berat |
+| Temuan | 21, 3 berat |
 
 **A15. Melepas roll pesanan**
 
@@ -194,7 +194,7 @@ Bila ingin bertahap, mulai dari A01, A07, A08, dan A10 (dipakai tiap hari), lalu
 | Cara lainnya | Tombol Lepas reservasi: ditutup. |
 | Dipindahkan dulu | Pilihan melepas semua roll sekaligus. Pesanan draf yang masih mengunci roll dibereskan. |
 | Yang terdampak | Sales dan Admin Sales. Kalau pesanannya memang tidak jadi, tekan Batal. |
-| Temuan | 5, 1 berat |
+| Temuan | 6, 1 berat |
 
 **A16. Mengubah dan membatalkan pesanan khusus**
 
@@ -205,7 +205,7 @@ Bila ingin bertahap, mulai dari A01, A07, A08, dan A10 (dipakai tiap hari), lalu
 | Cara lainnya | Ubah atau batal dari pesanan penjualannya: jalan pintas ke pesanan khususnya. |
 | Dipindahkan dulu | Dua tombol itu belum ada dan harus dibuat dulu. |
 | Yang terdampak | Sales, MD, R&D, pembelian. |
-| Temuan | 12, 6 berat |
+| Temuan | 19, 8 berat |
 
 **A17. Layar Penjualan Saya** (S03)
 
@@ -240,7 +240,7 @@ Bila ingin bertahap, mulai dari A01, A07, A08, dan A10 (dipakai tiap hari), lalu
 | Cara lainnya | Jadikan PO sekaligus: ditutup, diganti memilih semua baris di pemenuhan. Pintu lain: tetap, tetapi membuka form yang sama. |
 | Dipindahkan dulu | Permintaan lama yang belum dijadikan PO tetap bisa diproses. |
 | Yang terdampak | Pembelian dan MD. PO dari pintu mana pun diperiksa dulu di form sebelum disimpan. |
-| Temuan | 28, 8 berat |
+| Temuan | 30, 8 berat |
 
 **A20. Harga beli dan kontrak pemasok** (S10)
 
@@ -275,7 +275,7 @@ Bila ingin bertahap, mulai dari A01, A07, A08, dan A10 (dipakai tiap hari), lalu
 | Cara lainnya | Jendela keputusan lama dan jendela 4 titik lama: ditutup. Antreannya tetap. |
 | Dipindahkan dulu | Barang datang tanpa SPK otomatis dibuatkan. Kotak alasan untuk menerima BS. Putusan untuk roll yang SPK-nya sudah ditutup. |
 | Yang terdampak | Petugas QC, MD Quality, Admin Gudang. Sejalan dengan keputusan lama: bila ada SPK, diputus di SPK. |
-| Temuan | 13, 4 berat |
+| Temuan | 14, 4 berat |
 
 **A23. Kirim bahan dan terima hasil makloon**
 
@@ -286,7 +286,7 @@ Bila ingin bertahap, mulai dari A01, A07, A08, dan A10 (dipakai tiap hari), lalu
 | Cara lainnya | Terima Hasil di order makloon: ditutup. Kirim langsung: hanya bila belum ada daftar kirim. |
 | Dipindahkan dulu | Isian yang sekarang hanya ada di order. Tombol membetulkan langkah yang terlanjur ditutup. |
 | Yang terdampak | MD, petugas gudang, Admin Gudang. MD tidak lagi mencatat hasil datang dari meja. |
-| Temuan | 13, 5 berat |
+| Temuan | 15, 6 berat |
 
 **A24. Celup ulang dan perbaikan**
 
@@ -310,7 +310,7 @@ Bila ingin bertahap, mulai dari A01, A07, A08, dan A10 (dipakai tiap hari), lalu
 | Cara lainnya | Transaksi Kas: tetap, hanya untuk modal, prive, dan yang tidak punya layar sendiri. Catat biaya di Kampanye, Tambah aset dari kas, dan jurnal manual ke kas: ditutup. |
 | Dipindahkan dulu | Isian kampanye di Tagihan biaya. Tambah aset tetap untuk saldo awal. |
 | Yang terdampak | Finance, pemasaran. Meneruskan keputusan 25 Nov C6 (orang kedua di atas Rp1.000.000) dan 29 Nov F8 (kas manual dibatasi). |
-| Temuan | 22, 9 berat |
+| Temuan | 26, 10 berat |
 
 **A26. Uang pelanggan yang kita pegang** (S04, S06)
 
@@ -321,7 +321,7 @@ Bila ingin bertahap, mulai dari A01, A07, A08, dan A10 (dipakai tiap hari), lalu
 | Cara lainnya | Kasus Keuangan: tetap untuk menyelidiki, tetapi putusannya memanggil pintu yang sama. Pakai saldo di layar lain: jalan pintas. |
 | Dipindahkan dulu | Kasus yang masih terbuka diselesaikan. |
 | Yang terdampak | Finance dan manajer. |
-| Temuan | 9, 4 berat |
+| Temuan | 10, 4 berat |
 
 **A27. Mencatat uang masuk dari pelanggan**
 
@@ -358,7 +358,7 @@ Bila ingin bertahap, mulai dari A01, A07, A08, dan A10 (dipakai tiap hari), lalu
 | Cara lainnya | Semua layar lamanya: ditutup. |
 | Dipindahkan dulu | Lihat tabel di bawah. |
 | Yang terdampak | Admin, MD, Admin Gudang, Finance. |
-| Temuan | 16, 2 berat |
+| Temuan | 17, 2 berat |
 
 | No | Ditutup | Pindah ke | Pindahkan dulu |
 |---|---|---|---|
@@ -488,7 +488,7 @@ Aturannya sudah sama atau bedanya memang disengaja (7): menambah alamat pelangga
 
 Aturannya sudah sama atau bedanya memang disengaja (6): membuat artikel (induk) baru; menghentikan harga khusus satu PT; melepas atau menonaktifkan baris daftar induk; membuat rute artikel (urutan langkah dari bahan sampai barang); membatalkan satu kelompok perbaikan master; mencetak kartu warna.
 
-#### Pesanan khusus dan R&D (26)
+#### Pesanan khusus dan R&D (27)
 
 | Pekerjaan | Pintu | Pintu resmi | Aturan yang disatukan | Ditutup |
 |---|---|---|---|---|
@@ -506,7 +506,7 @@ Aturannya sudah sama atau bedanya memang disengaja (6): membuat artikel (induk) 
 | Membuat spesifikasi barang R&D | 4 | Sekaligus saat membuat sample | Kecocokan dengan induk barang diperiksa seperti di form spesifikasi | - |
 | Menyetujui spesifikasi sehingga barang lahir | 5 | Setujui di rincian spesifikasi | Matriks divisi dan uji wajib diperiksa di semua tombol | - |
 
-Aturannya sudah sama atau bedanya memang disengaja (13): mengingatkan ronde sample yang terlambat; mengirim permintaan sample ke pemasok; meminta contoh kain R&D; menilai hasil ronde sample; menetapkan harga sample per artikel; meneruskan pesanan sample ke gudang; memotong sample dari roll; mencatat keputusan pelanggan atas sample; menyetujui atau menolak pesanan khusus; penyetuju menolak pesanan khusus; mengajukan spesifikasi ke Manajer; menolak spesifikasi; mengubah spesifikasi.
+Aturannya sudah sama atau bedanya memang disengaja (14): mengingatkan ronde sample yang terlambat; mengirim permintaan sample ke pemasok; meminta contoh kain R&D; menilai hasil ronde sample; menetapkan harga sample per artikel; meneruskan pesanan sample ke gudang; memotong sample dari roll; melihat daftar pesanan khusus; mencatat keputusan pelanggan atas sample; menyetujui atau menolak pesanan khusus; penyetuju menolak pesanan khusus; mengajukan spesifikasi ke Manajer; menolak spesifikasi; mengubah spesifikasi.
 
 #### Desain dan pemasaran (21)
 
@@ -560,7 +560,7 @@ Aturannya sudah sama atau bedanya memang disengaja (13): melihat dan memeriksa p
 
 Aturannya sudah sama atau bedanya memang disengaja (3): mencetak perintah simpan antar gedung; memberangkatkan barang ke gedung lain; mengatur cara baca surat jalan satu pemasok.
 
-#### Stok (27)
+#### Stok (28)
 
 | Pekerjaan | Pintu | Pintu resmi | Aturan yang disatukan | Ditutup |
 |---|---|---|---|---|
@@ -573,7 +573,7 @@ Aturannya sudah sama atau bedanya memang disengaja (3): mencetak perintah simpan
 | Mencari satu roll dari kode yang dipindai | 4 | Kartu roll | Mencari roll dari kode dijawab sama di komputer, HP, dan alat pindai | - |
 | Melihat stok: fisik, tersedia, dipesan, akan datang | 8 | Status Stok & ATP | Tersedia, Dipesan, Akan datang, dan Siap dijanjikan punya satu arti di semua layar (S01, K04) | - |
 
-Aturannya sudah sama atau bedanya memang disengaja (19): memutus penghapusan barang BS; melihat barang BS; mencatat karung BS masuk; menurunkan nilai barang BS; mengeluarkan barang tanpa pesanan (Barang Keluar Manual); menyusun rak gudang; membuat lot; mengubah keterangan dan status lot; membuka sesi opname; menghitung ulang opname; mengirim hasil hitung; menolak hasil opname; memberangkatkan pindah gudang; melaporkan masalah saat menerima; mencetak pindah gudang; menolak pindah gudang; admin Cutting menerima hasil potong; menyamakan nilai persediaan di buku besar dengan roll; memakai stok.
+Aturannya sudah sama atau bedanya memang disengaja (20): memutus penghapusan barang BS; melihat barang BS; mencatat karung BS masuk; menurunkan nilai barang BS; mengeluarkan barang tanpa pesanan (Barang Keluar Manual); menyusun rak gudang; membuat lot; mengubah keterangan dan status lot; membuka sesi opname; menghitung ulang opname; mengirim hasil hitung; menolak hasil opname; memberangkatkan pindah gudang; melaporkan masalah saat menerima; mencetak pindah gudang; menolak pindah gudang; admin Cutting menerima hasil potong; menyamakan nilai persediaan di buku besar dengan roll; memakai stok; melihat tugas gudang.
 
 #### Pengiriman (14)
 
@@ -600,7 +600,7 @@ Aturannya sudah sama atau bedanya memang disengaja (6): lembar daftar roll yang 
 
 Aturannya sudah sama atau bedanya memang disengaja (9): menentukan petugas SPK periksa; memutus klaim makloon; membatalkan SPK makloon; membuat SPK makloon; mencetak surat makloon; menyetujui atau menolak SPK makloon; mengubah mitra atau batas selisih satu langkah; membuat tagihan ongkos perbaikan mitra; memutus bahan yang hilang di mitra.
 
-#### Retur pelanggan (19)
+#### Retur pelanggan (20)
 
 | Pekerjaan | Pintu | Pintu resmi | Aturan yang disatukan | Ditutup |
 |---|---|---|---|---|
@@ -615,7 +615,7 @@ Aturannya sudah sama atau bedanya memang disengaja (9): menentukan petugas SPK p
 | Menyetujui atau menolak retur pelanggan | 5 | Rincian retur | Semua tombol membuka jendela yang sama | - |
 | Menolak retur | 3 | Tolak retur | Alasan wajib dan SPK-nya ikut ditutup | - |
 
-Aturannya sudah sama atau bedanya memang disengaja (9): melihat dan memeriksa barang retur; membuat kiriman barang retur; memasukkan roll ke kiriman retur; membatalkan uang retur; meneruskan penyelesaian yang terhenti; membatalkan retur antar-PT; memindahkan kembali barang retur antar-PT; menyetujui retur antar-PT; menerima retur antar-PT.
+Aturannya sudah sama atau bedanya memang disengaja (10): melihat dan memeriksa barang retur; membuat kiriman barang retur; memasukkan roll ke kiriman retur; membatalkan uang retur; meneruskan penyelesaian yang terhenti; membatalkan retur antar-PT; mengembalikan uang retur antar-PT; memindahkan kembali barang retur antar-PT; menyetujui retur antar-PT; menerima retur antar-PT.
 
 #### Piutang dan faktur (30)
 
@@ -635,7 +635,7 @@ Aturannya sudah sama atau bedanya memang disengaja (9): melihat dan memeriksa ba
 
 Aturannya sudah sama atau bedanya memang disengaja (19): menerbitkan nota denda; mencetak faktur penjualan; melihat dan memeriksa faktur penjualan; membuang draf faktur; mencocokkan faktur pajak; mengganti faktur pajak; melihat faktur pajak; membuat draf faktur pajak; membuka kasus keuangan; menyelesaikan kasus; finance memeriksa nota kredit batal barang; menerbitkan nota kredit; melihat dan memeriksa penagihan; mencetak laporan piutang; uang pelanggan menjadi titipan; menganulir keputusan selisih; menutup sisa piutang tanpa uang masuk; menerima atau menolak laporan bayar; menolak uang masuk.
 
-#### Hutang dan aset (29)
+#### Hutang dan aset (30)
 
 | Pekerjaan | Pintu | Pintu resmi | Aturan yang disatukan | Ditutup |
 |---|---|---|---|---|
@@ -656,7 +656,7 @@ Aturannya sudah sama atau bedanya memang disengaja (19): menerbitkan nota denda;
 | Memotongkan uang muka ke tagihan | 3 | Usulan potongan otomatis | Berlaku untuk tagihan, kontrabon, dan makloon | - |
 | Pemasok mengembalikan uang muka | 2 | Catat pengembalian di panel uang muka | Kasus memakai catatan yang sama | - |
 
-Aturannya sudah sama atau bedanya memang disengaja (13): menyusutkan aset bulan ini; membuat templat tagihan atau jurnal bulanan; melanjutkan templat bulanan; menjeda templat bulanan; mengakhiri templat bulanan; mengubah templat bulanan; membayar kontrabon; mengingatkan tukar faktur; memeriksa (verifikasi) kontrabon; menyetujui kontrabon; mencocokkan faktur mitra dengan ongkos jasa; melihat dan memeriksa tagihan pemasok; menyetujui uang muka pemasok.
+Aturannya sudah sama atau bedanya memang disengaja (14): menyusutkan aset bulan ini; membuat templat tagihan atau jurnal bulanan; melanjutkan templat bulanan; menjeda templat bulanan; mengakhiri templat bulanan; mengubah templat bulanan; membayar kontrabon; mengingatkan tukar faktur; memeriksa (verifikasi) kontrabon; menyetujui kontrabon; mencocokkan faktur mitra dengan ongkos jasa; melihat dan memeriksa tagihan pemasok; mengubah tagihan pemasok; menyetujui uang muka pemasok.
 
 #### Kas dan bank (28)
 
@@ -769,16 +769,16 @@ Aturannya sudah sama atau bedanya memang disengaja (5): melihat dan memeriksa do
 
 Aturannya sudah sama atau bedanya memang disengaja (2): memindai peringatan usaha; menyetujui atau mengabaikan kartu tindakan Tanya KN.
 
-## Bagian C. Pertanyaan usaha lain (29)
+## Bagian C. Pertanyaan usaha lain (41)
 
-Urut dari yang menahan perbaikan paling banyak. Bila Anda hanya sempat menjawab delapan, jawab delapan yang pertama. Perbaikan yang menunggunya boleh mulai dengan saran sebagai isian awal yang bisa Anda ubah, kecuali yang menyangkut data nyata.
+Urut dari yang menahan perbaikan paling banyak. Bila Anda hanya sempat menjawab delapan, jawab delapan yang pertama. Pertanyaan yang datang belakangan mendapat nomor di belakang supaya jawaban lama tidak bergeser; di antaranya C30 juga menahan temuan berat. Perbaikan yang menunggunya boleh mulai dengan saran sebagai isian awal yang bisa Anda ubah, kecuali yang menyangkut data nyata.
 
 **C01. Satu dokumen diubah atau dibatalkan, padahal sudah ada lanjutannya (pesanan punya PO, PO punya tagihan, truk punya surat jalan). Apa yang terjadi?**
 
 * Pilihan: Lanjutannya ikut berubah sendiri; Ditahan sampai lanjutannya dibereskan; Dibiarkan, orang diingatkan.
 * Saran: Barang dan uangnya belum jalan: ikut berubah, orangnya dikabari. Sudah jalan: ditahan, dan layarnya menunjukkan apa yang harus dibereskan dulu.
 * Kalau dibiarkan seperti sekarang: Setiap perbaikan harus bertanya sendiri-sendiri, dan pasangan yang belum ditanya tetap berjalan dengan isi lama.
-* Menahan 23 temuan, 17 berat: PG-004, 123, 126, 129, 141, 143, 201, 210, 240, 365, 390, 580, 732, 787, 814, 815, 976, 1021, 1076, 1108, 1152, 1166, 1254
+* Menahan 26 temuan, 18 berat: PG-004, 123, 126, 129, 141, 143, 201, 210, 240, 365, 390, 580, 732, 787, 814, 815, 976, 1021, 1076, 1108, 1152, 1166, 1254, 1269, 1295, 1305
 
 **C02. Bolehkah kami memeriksa data nyata, hanya membaca, untuk mencari uang dan barang yang terlanjur tercatat dua kali?**
 
@@ -815,7 +815,7 @@ Urut dari yang menahan perbaikan paling banyak. Bila Anda hanya sempat menjawab 
 * Pilihan: Wajib, dengan persen yang diatur per PT; Hanya untuk toko yang kreditnya tertahan atau wajib bayar di muka; Tidak wajib.
 * Saran: Wajib, persennya diatur per PT. Manajer boleh melepas dengan alasan.
 * Kalau dibiarkan seperti sekarang: Kain khusus tetap bisa dibeli untuk toko yang kreditnya tertahan.
-* Menahan 4 temuan, 2 berat: PG-005, 023, 128, 139
+* Menahan 5 temuan, 2 berat: PG-005, 023, 128, 139, 1294
 
 **C07. Kapan barang khusus yang pesanannya batal boleh dijual ke toko lain?**
 
@@ -824,12 +824,12 @@ Urut dari yang menahan perbaikan paling banyak. Bila Anda hanya sempat menjawab 
 * Kalau dibiarkan seperti sekarang: Stok menjadi mati: di contoh Rp40.800.000 dan Rp8.640.000.
 * Menahan 3 temuan, 2 berat: PG-157, 170, 785
 
-**C08. Rekening bank pemasok diganti: perlu orang kedua?**
+**C08. Rekening bank pemasok atau rekening gaji karyawan diganti: perlu orang kedua?**
 
 * Pilihan: Ya, baru berlaku sesudah disetujui; Cukup dikabarkan; Tidak.
-* Saran: Ya. Rekening barunya baru dipakai sesudah disetujui, dan form bayar menandai rekening yang baru diganti.
-* Kalau dibiarkan seperti sekarang: Satu orang, atau satu pesan WA palsu, cukup untuk membelokkan pembayaran.
-* Menahan 2 temuan, 1 berat: PG-806, 1114
+* Saran: Ya, untuk keduanya. Rekening barunya baru dipakai sesudah disetujui, dan layar bayar serta daftar gaji menandai rekening yang baru diganti.
+* Kalau dibiarkan seperti sekarang: Satu orang, atau satu pesan WA palsu, cukup untuk membelokkan pembayaran atau gaji sebulan.
+* Menahan 3 temuan, 2 berat: PG-806, 1114, 1364
 
 **C09. Adakah karyawan yang bekerja melewati tengah malam (satpam, shift malam)?**
 
@@ -843,9 +843,9 @@ Urut dari yang menahan perbaikan paling banyak. Bila Anda hanya sempat menjawab 
 * Pilihan: Wajib semua; Wajib di atas batas rupiah; Tidak wajib.
 * Saran: Wajib di atas Rp1.000.000, berlaku untuk pengembalian ke pelanggan, bayar pemasok, Pindah Dana, setoran, dan antar-PT. Batasnya bisa diatur.
 * Kalau dibiarkan seperti sekarang: Transfer yang salah tidak punya bukti untuk ditelusuri.
-* Menahan 4 temuan, 0 berat: PG-558, 1094, 1125, 1160
+* Menahan 5 temuan, 0 berat: PG-558, 1094, 1125, 1160, 1349
 
-**C11. Batas hari retur dan klaim: berapa?**
+**C11. Batas hari retur dan klaim: berapa, dan dihitung dari surat jalan atau dari barang diterima?**
 
 * Pilihan: 7 hari; 21 hari; Angka lain.
 * Saran: Satu angka di Pengaturan untuk pelanggan dan satu untuk pemasok, dan angka itu yang tercetak di surat jalan.
@@ -986,5 +986,91 @@ Urut dari yang menahan perbaikan paling banyak. Bila Anda hanya sempat menjawab 
 * Saran: Boleh, dengan cara yang sama seperti tunai di tangan sales.
 * Kalau dibiarkan seperti sekarang: Uang yang dibawa sopir tidak punya tempat mencatat.
 * Keputusan lama yang berhubungan: 29 Nov D1 mengatur tunai di tangan sales saja.
+
+**C30. Plafon kredit toko diisi Rp0. Artinya tidak boleh utang, atau tanpa batas?**
+
+* Pilihan: Tidak boleh utang; Tanpa batas, seperti sekarang.
+* Saran: Tidak boleh utang. Tanpa batas dipilih lewat pilihan tersendiri, bukan dengan angka nol.
+* Kalau dibiarkan seperti sekarang: Toko yang mau Anda hentikan justru bebas utang: di uji, pesanan Rp11.100.000 langsung lolos sesudah plafonnya dinolkan.
+* Menahan 1 temuan, 1 berat: PG-1268
+
+**C31. Toko menambah barang di pesanan lama sampai melewati plafonnya. Ditahan, atau cukup manajer diberi peringatan?**
+
+* Pilihan: Ditahan seperti pesanan baru; Manajer diberi peringatan saat menyetujui; Dibiarkan.
+* Saran: Ditahan seperti pesanan baru. Izin kreditnya menyebut nilai dan hanya berlaku sampai nilai itu.
+* Kalau dibiarkan seperti sekarang: Pesanan kecil bisa dinaikkan melewati plafon tanpa penyetujunya tahu, sedangkan pesanan baru dengan nilai yang sama ditolak.
+* Keputusan lama yang berhubungan: Pengaturan "Periksa kredit saat nilai pesanan naik" sudah ada, bawaannya mati.
+* Menahan 2 temuan, 0 berat: PG-1258, 1271
+
+**C32. Pesanan menunggu keputusan manajer lebih dari 3 hari. Barangnya tetap ditahan, atau lepas?**
+
+* Pilihan: Tetap ditahan sampai diputus; Lepas sesudah 3 hari, seperti sekarang; Ada batas tersendiri untuk yang menunggu manajer.
+* Saran: Batas tersendiri: ditahan paling lama 7 hari selama menunggu, manajer diingatkan tiap hari, dan sales dikabari sebelum barangnya lepas.
+* Kalau dibiarkan seperti sekarang: Pesanan gugur dan barangnya terjual ke toko lain hanya karena manajernya libur, dan salesnya tidak dikabari.
+* Menahan 2 temuan, 0 berat: PG-021, 1257
+
+**C33. Kalau suatu saat sebuah PT berhenti menjadi PKP, pesanan yang sudah disepakati dengan PPN diapakan?**
+
+* Pilihan: Dihitung ulang tanpa PPN; Dibatalkan dan dibuat baru; Belum akan terjadi, tunda dulu.
+* Saran: Dihitung ulang tanpa PPN mulai tanggal berhentinya, dan faktur pajak tidak bisa diterbitkan sesudah tanggal itu. Tanyakan dulu ke konsultan pajak Anda.
+* Kalau dibiarkan seperti sekarang: PT yang sudah bukan PKP tetap memungut PPN dan menerbitkan faktur pajak untuk pesanan lama.
+* Keputusan lama yang berhubungan: K-08 hanya mengatur tempat mengisi status PKP.
+* Menahan 1 temuan, 0 berat: PG-1361
+
+**C34. Barang retur datang ke gudang, padahal salesnya belum mengajukan. Boleh diterima?**
+
+* Pilihan: Diterima dulu, sales melengkapi pengajuannya; Ditolak dan dibawa pulang.
+* Saran: Diterima dulu dan ditandai menunggu pengajuan, supaya barangnya tidak tergeletak tanpa catatan.
+* Kalau dibiarkan seperti sekarang: Barangnya ada di gudang tetapi tidak tercatat di mana pun.
+* Menahan 1 temuan, 0 berat: PG-1059
+
+**C35. Retur ke pemasok ditolak manajer. Barang cacatnya diapakan?**
+
+* Pilihan: Kembali ke pemeriksa mutu untuk diputus ulang; Dianggap rusak dan menjadi milik kita.
+* Saran: Kembali ke pemeriksa mutu. Hak menagih ke pemasok tidak hilang hanya karena satu dokumen ditolak.
+* Kalau dibiarkan seperti sekarang: Barang cacat pemasok tinggal di gudang dan hanya bisa dijadikan BS bernilai nol.
+* Menahan 1 temuan, 0 berat: PG-854
+
+**C36. Kain dipakai sendiri, misalnya untuk pajangan toko atau contoh di kantor. Siapa yang menyetujui?**
+
+* Pilihan: Manajer menyetujui; Cukup dicatat, tanpa persetujuan; Tidak pernah terjadi.
+* Saran: Satu tombol "Pemakaian sendiri" yang disetujui manajer, dengan nama beban tersendiri.
+* Kalau dibiarkan seperti sekarang: Pemakaian sendiri tercampur dengan kain yang hilang, dan tidak ada yang menyetujui.
+* Menahan 1 temuan, 0 berat: PG-1326
+
+**C37. Adakah kain milik orang lain yang dititipkan di gudang (titipan toko atau pemasok)?**
+
+* Pilihan: Ada; Tidak ada.
+* Saran: Kalau ada, rollnya diberi tanda titipan: tidak ikut dijual dan tidak ikut dinilai. Kalau tidak ada, dilewati.
+* Kalau dibiarkan seperti sekarang: Bila ada, kain titipan bisa terjual dan ikut dihitung sebagai harta PT.
+* Menahan 1 temuan, 0 berat: PG-1329
+
+**C38. Pernahkah pemasok mengirim langsung ke tempat celup, atau tempat celup mengirim langsung ke toko?**
+
+* Pilihan: Sering; Kadang; Tidak pernah.
+* Saran: Kalau sering atau kadang, dibuatkan jalannya: barang tidak dicatat lewat gudang, dan surat jalannya menyebut tempat asal yang benar.
+* Kalau dibiarkan seperti sekarang: Barang harus dicatat seolah lewat gudang, jadi stok gudang memuat barang yang tidak pernah ada di sana.
+* Menahan 1 temuan, 0 berat: PG-1337
+
+**C39. Adakah toko yang juga menjadi pemasok, sehingga tagihannya bisa saling dihapus?**
+
+* Pilihan: Ada; Tidak ada.
+* Saran: Kalau ada, dibuatkan dokumen saling hapus yang disetujui dua pihak. Kalau tidak ada, dilewati.
+* Kalau dibiarkan seperti sekarang: Orang keuangan harus mencatat uang masuk dan keluar yang tidak pernah terjadi.
+* Menahan 1 temuan, 0 berat: PG-1355
+
+**C40. Kartu Warna diberikan ke pelanggan, atau hanya untuk orang dalam?**
+
+* Pilihan: Diberikan ke pelanggan; Hanya untuk orang dalam; Dua macam cetakan.
+* Saran: Dua macam: yang untuk pelanggan tanpa nama pemasok.
+* Kalau dibiarkan seperti sekarang: Pelanggan membaca nama pemasok tiap warna.
+* Menahan 1 temuan, 0 berat: PG-777
+
+**C41. Permintaan Pembelian yang dicetak: perlu enam tanda tangan, atau cukup dua?**
+
+* Pilihan: Cukup dua (peminta dan penyetuju); Tetap enam.
+* Saran: Cukup dua, sesuai yang benar-benar menyetujui di layar. Bentuk lama yang enam dihapus.
+* Kalau dibiarkan seperti sekarang: Dua bentuk cetakan tetap beredar.
+* Menahan 1 temuan, 0 berat: PG-862
 
 Pertanyaan lama di luar audit ini yang masih menunggu Anda (PPN ongkir, data pribadi, cadangan di luar server, titik pesan bawaan, dan lain-lain) tetap di `docs/gelombang-besar/KEPUTUSAN.md`, `docs/gelombang-besar/LOG.md`, dan `docs/rfid/KEPUTUSAN_GATE_RFID.md`.

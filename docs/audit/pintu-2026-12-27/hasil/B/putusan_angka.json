@@ -501,7 +501,8 @@
    "sumber_usulan": "grir_service (dari jurnal)",
    "temuan": [
     "P13:tagihan_pemasok.catat|A1304~A0162|aturan_beda:tiga_arah",
-    "L/L9:tagihan_pemasok.catat|kontrabon_belum_ditagih~gr-ir|angka_beda:dua_hitungan"
+    "L/L9:tagihan_pemasok.catat|kontrabon_belum_ditagih~gr-ir|angka_beda:dua_hitungan",
+    "L/L12:po.periksa|rincian_po~barang_belum_ditagih|nama_beda:belum_ditagih"
    ]
   },
   {
@@ -1071,7 +1072,8 @@
     "P19:meja.periksa|hp_lencana~hp_daftar|angka_beda:tugas",
     "P10:perbaikan.terima|hitung_hp~daftar_hp|angka_beda",
     "P17:pindah_gudang.terima|A1280~A0423~gerbang|pintu_buntu:kembali",
-    "L/L5:laporan.periksa|beranda~lonceng|angka_beda:tugas_tertunda"
+    "L/L5:laporan.periksa|beranda~lonceng|angka_beda:tugas_tertunda",
+    "L/L12:tugas_gudang.periksa|hp_gudang~alat_pindai|angka_beda:transfer"
    ]
   },
   {
