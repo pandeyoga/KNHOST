@@ -24,3 +24,10 @@ Diperiksa di data contoh, 28 Des:
 
 ## T-09. Dasbor Penjualan, bagian bawah
 Kata pemilik: "sama dengan latar seperti tidak ada element ui, flat". Yang terlihat: "Keadaan pesanan sekarang", "Perlu tindakan", dan keterangan rumusnya langsung di latar halaman tanpa kartu; nama dan angkanya terpisah jauh; "Perlu tindakan" tidak punya tanda bisa diklik, sedangkan di sebelahnya ada. Sepola dengan T-02, T-03, dan T-05: bagian halaman tanpa kartu.
+
+## T-10. Pesanan Sample, tab Meja Cutting
+Kata pemilik: "buruk dan tidak konsisten". Foto: `t10_pesanan_sample.png`.
+* Empat kotak antrean dengan dua gaya. Kotak pertama digambar sendiri: kepalanya tanpa warna, ikonnya di kotak biru, kosongnya satu kata "Kosong.", dan di dalamnya ada kartu lagi. Tiga lainnya memakai kartu antrean bersama.
+* Kotak pertama sebenarnya sisa: isinya hanya penunjuk ke Gudang › Cutting. Antrean potong sample sekarang tampil di tiga tempat (tab ini, Meja Sample, Cutting). Audit pintu ganda baru mencatat dua (S16, dijawab lewat A29: antrean potong hanya di Cutting). Tab ini perlu ikut.
+* Tiap kotak kosong setinggi kira-kira 550 piksel, jadi empat antrean kosong memakan dua layar.
+* Tombol bantuan dan muat ulang melayang sendiri di kanan atas, di luar batang alat. Judul berulang: "Pesanan Sample > Pesanan Sample (SOS)".
