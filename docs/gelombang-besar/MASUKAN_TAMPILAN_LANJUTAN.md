@@ -178,3 +178,20 @@ Dua pemeriksa: `scripts/guardrails/verify_ui_satu_bentuk.py` (INV-UI-18) membaca
 
 **Pilihan pelaksana yang bisa diubah pemilik:** kepala layar HP biru tua; letak Tabel/Galeri; nama tab Pusat Export; Hutang dibuka di
 Per Pemasok, kembar dengan Piutang yang dibuka di Per Pelanggan.
+
+**Ukuran nyata di peramban (27 Des, akun Admin, data contoh, 1536 px).** 231 layar dan 234 jendela serta rincian dibuka. Latar, kartu,
+kepala tabel, kotak cari, tinggi bilah, bilah yang menempel ke tabel, dan jarak nomor halaman: semuanya sesuai. Satu jendela tanya
+("Siapkan pindah saldo uang muka pemasok?") sengaja hanya punya tombol Batal, tanpa ×. Jendela yang hanya terbuka lewat langkah lebih
+dalam tidak ikut diukur; yang itu dijaga pemeriksa kode.
+
+## HP: versi lama (24 Des), `main` (26 Des), dan Arah A
+
+| Bagian | Lama | `main` 26 Des | Arah A |
+|---|---|---|---|
+| Kepala layar | Biru muda "Halo, <nama>" | Putih, nama layar, pilihan PT atau gudang, lonceng | Biru tua, isinya sama |
+| Latar dan kartu | Abu muda, kartu tanpa garis | Serba putih, garis tipis | Abu kebiruan, kartu putih bertepi |
+| Tab Sales | Beranda, Katalog, Keranjang, Pesanan, Lainnya | sama | sama |
+| Tab Gudang | Masuk, Keluar, Sample, Pindai, Lainnya | Meja, Masuk, Keluar, Pindai, Lainnya | sama |
+| Tab Manajer | Persetujuan, Ringkas, Pintasan, Tanya, Lainnya | Persetujuan, Ringkas, Pesanan, Tanya, Lainnya | sama |
+| Tab Sopir | Pengiriman, Lainnya | Hari ini, Semua, Lainnya | sama |
+| QC | belum ada aplikasi HP | Kedatangan, SPK, Pindai, Retur, Lainnya | sama |

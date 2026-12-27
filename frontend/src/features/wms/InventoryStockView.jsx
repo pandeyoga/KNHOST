@@ -360,7 +360,8 @@ export default function InventoryStockView({ warehouses = [], entities = [], sel
         />
       </FormModal>
 
-      <div className="grid grid-cols-1 gap-3">
+      {/* Tanpa pembungkus tambahan supaya bilah menempel ke tabelnya (INV-UI-18). */}
+      <>
         {tab === "balances" && (
           <div className="min-w-0">
             <BalancesTable
@@ -436,7 +437,7 @@ export default function InventoryStockView({ warehouses = [], entities = [], sel
             perms={user?.permissions || {}} onClose={() => setSelectedRow(null)} />
           </DetailModal>
         )}
-      </div>
+      </>
 
       <WarehouseStructure warehouses={warehouses} loading={loading} />
 

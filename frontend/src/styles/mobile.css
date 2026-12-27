@@ -22,8 +22,8 @@
 :is(.m-appbar, .app-hp .topbar) :is(.m-act, .title-block .icon-button, .topbar-actions .icon-button) { color: inherit; }
 :is(.m-appbar, .app-hp .topbar) .m-act:active { background: var(--kn-head-line); }
 :is(.m-appbar, .app-hp .topbar) .live-status { color: var(--kn-head-text-2); }
-.m-act .m-badge {
-  position: absolute; top: 4px; right: 2px; display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 999px;
+.m-act .m-badge, .app-hp .notif-badge {
+  position: absolute; top: 4px; right: 2px; display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border: 0; border-radius: 999px;
   background: var(--kn-danger); color: #fff; font-size: 12px; font-weight: 700;
 }
 .m-appbar .entity-switcher, .app-hp .topbar .entity-switcher { flex-shrink: 0; min-width: 0; }
@@ -36,7 +36,7 @@
 .m-appbar .entity-switcher-lokasi[data-semua], .app-hp .topbar .entity-switcher-lokasi[data-semua] { display: none; }
 .app-hp .topbar .topbar-actions { gap: 0; }
 .app-hp #main-content { padding: 12px 16px calc(96px + env(safe-area-inset-bottom)); }
-.app-hp .notif-badge { top: 4px; right: 0; }
+.app-hp .notif-bell svg { width: 22px; height: 22px; }
 /* Penanda sambungan putus di HP = titik saja; kalimatnya tetap terbaca pembaca layar & saat disorot. */
 .m-appbar .live-teks, .app-hp .topbar .live-teks { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 

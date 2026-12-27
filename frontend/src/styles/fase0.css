@@ -85,9 +85,9 @@
   position: absolute; top: -2px; right: -5px;
   min-width: 16px; height: 16px; padding: 0 4px;
   display: inline-flex; align-items: center; justify-content: center;
-  background: var(--ios-red); color: #FFFFFF;
+  background: var(--kn-danger); color: var(--kn-surface);
   font-size: 12px; font-weight: 800; line-height: 1; border-radius: 999px;
-  border: 2px solid #FFFFFF;
+  border: 2px solid var(--kn-surface);
 }
 .notif-panel {
   position: absolute; top: calc(100% + 8px); right: 0; z-index: 60;

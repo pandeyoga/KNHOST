@@ -923,8 +923,10 @@ thead .col-sticky-end { background-color: var(--kn-head); z-index: 2; }
 .rt-card-sub { min-width: 0; flex: 0 0 auto; max-width: 62%; font-size: 14px; line-height: 20px; color: var(--kn-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rt-card-sub > span + span::before { content: " · "; }
 .rt-card-sub:last-child { flex: 1; max-width: none; }
-.rt-card-badges { display: flex; min-width: 0; gap: 4px; }
-.rt-card-badges > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Status dengan alasannya turun ke baris sendiri bila tidak muat, supaya alasannya terbaca utuh. */
+.rt-card-line { flex-wrap: wrap; row-gap: 2px; }
+.rt-card-badges { display: flex; min-width: 0; max-width: 100%; gap: 4px; }
+.rt-card-badges > span { min-width: 0; overflow-wrap: anywhere; }
 .rt-card-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; margin: 4px 0 0; }
 .rt-card-field { min-width: 0; }
 .rt-card-field dt { font-size: 12px; line-height: 16px; color: var(--kn-text-2); }
@@ -1082,7 +1084,7 @@ thead .col-sticky-end { background-color: var(--kn-head); z-index: 2; }
   background: var(--kn-side); border: 1px solid var(--kn-line); border-radius: var(--r-lg); box-shadow: var(--kn-shadow-card);
 }
 /* Bilah tepat di atas tabelnya = satu kartu: cari dan saringan, tabel, lalu halaman. Jarak pembungkusnya (gap/space-y) dinolkan. */
-:is(.view-container, .gap-2, .gap-3, .gap-4) > .kn-toolbar { margin-bottom: 0; }
+:is(.view-container, .gap-2, .gap-3, .gap-4, .cfg-hub, .cfg-group-view) > .kn-toolbar { margin-bottom: 0; }
 .kn-toolbar > .search-box { flex: 1 1 220px; }
 /* Semua isian dan tombol di bilah daftar sama tinggi, dari satu aturan; layar tidak mengatur tingginya sendiri. */
 .kn-toolbar :is(.field, .form-input, .primary-button, .secondary-button, .danger-button, .icon-button):not(.kn-tanya, textarea) { height: var(--control-h); min-height: var(--control-h); padding-top: 0; padding-bottom: 0; }
@@ -1090,9 +1092,9 @@ thead .col-sticky-end { background-color: var(--kn-head); z-index: 2; }
 .kn-toolbar-actions > :is(.link-button, .ghost-button) { min-height: var(--control-h); }
 :is(.kn-toolbar:has(+ .rt, + div > .rt:first-child), div:has(+ .rt) > .kn-toolbar:last-child) { margin-bottom: 0; border-radius: var(--r-lg) var(--r-lg) 0 0; border-bottom: 0; box-shadow: none; }
 .kn-toolbar + .rt.rt, .kn-toolbar + div > .rt.rt:first-child, div:has(> .kn-toolbar:last-child) + .rt.rt { border-top-left-radius: 0; border-top-right-radius: 0; }
-:is(.view-container, .gap-3) > :is(.kn-toolbar:has(+ .rt, + div > .rt:first-child), div:has(+ .rt):has(> .kn-toolbar:last-child)) { margin-bottom: -12px; }
+:is(.view-container, .gap-3, .cfg-group-view) > :is(.kn-toolbar:has(+ .rt, + div > .rt:first-child), div:has(+ .rt):has(> .kn-toolbar:last-child)) { margin-bottom: -12px; }
 .gap-2 > :is(.kn-toolbar:has(+ .rt, + div > .rt:first-child), div:has(+ .rt):has(> .kn-toolbar:last-child)) { margin-bottom: -8px; }
-.gap-4 > :is(.kn-toolbar:has(+ .rt, + div > .rt:first-child), div:has(+ .rt):has(> .kn-toolbar:last-child)) { margin-bottom: -16px; }
+:is(.gap-4, .cfg-hub:not(.cfg-group-view)) > :is(.kn-toolbar:has(+ .rt, + div > .rt:first-child), div:has(+ .rt):has(> .kn-toolbar:last-child)) { margin-bottom: -16px; }
 :is(.space-y-2, .space-y-3, .space-y-4) > :is(.kn-toolbar, div:has(> .kn-toolbar:last-child)) + :is(.rt, div:has(> .rt:first-child)) { margin-top: 0; }
 :is(.section-card, .m-card, .kn-modal-card, .kn-detail-frame, .kn-jendela-panel) .kn-toolbar { border-color: var(--kn-divider); box-shadow: none; }
 :is(.section-card:not(.section-pad), .m-card) > .kn-toolbar { margin-bottom: 0; border-width: 0 0 1px; border-radius: 0; }
