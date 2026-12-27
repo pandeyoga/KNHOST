@@ -28,6 +28,8 @@ Pemilik memerintahkan "mulai saja semua gelombang" tanpa mengubah saran. Sepuluh
   Yang tetap di server hanya folder yang bukan foto (hasil export, antrean, arsip RFID). Berkas hanya bisa dibuka lewat aplikasi yang memeriksa izin.
   Bukti uang yang dihapus dari aplikasi tidak dibuang otomatis dari Cloudflare.
 - Tombol Kembali = layar sebelumnya. Pengguna bisa mengganti sandinya sendiri. Kas maju: 0 hari (pengaturan). Komisi tidak dibukukan sebelum akhir bulan. Antar-PT memakai tanggal dokumen.
+- **Tampilan Arah A (pemilik, 27 Des: kepala tabel biru tua, "ke semua halaman termasuk ke pop up").** Rincian dan daftar pilihan yang
+  bisa diubah: `MASUKAN_TAMPILAN_LANJUTAN.md` › Pemasangan. Penjaganya INV-UI-18.
 
 ## Aturan lama yang diganti
 

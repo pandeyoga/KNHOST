@@ -44,9 +44,9 @@ function DampakLembur({ entityId, onClose }) {
   }, [entityId, period]);
   const rows = data?.rows || [];
   return (
-    <DetailModal open onClose={onClose} size="md" framed label="Dampak lembur dari absensi" testId="cfg-overtime-impact">
+    <DetailModal open onClose={onClose} size="md" framed label="Dampak lembur dari absensi" testId="cfg-overtime-impact" ikon={BarChart3}
+      judul={`Lembur absensi tanpa pengajuan, ${formatPeriod(period)}`}>
       <div className="space-y-3">
-        <h3 className="flex items-center gap-2 text-fs-14 font-semibold"><BarChart3 size={14} className="text-kn-action" aria-hidden="true" />Lembur absensi tanpa pengajuan, {formatPeriod(period)}</h3>
         <p className="text-fs-12 text-kn-text-2">Menit lebih di absensi (sudah disetujui, pada tanggal tanpa pengajuan lembur) dan nilainya. Pada pilihan “Pengajuan yang disetujui saja” menit ini tidak dibayar; pada pilihan absensi, dibayar.</p>
         {state === "loading" ? <p className="text-fs-13 text-kn-text-2" role="status">Menghitung dampak…</p>
           : state === "error" ? <ErrorNotice testId="cfg-overtime-impact-error" message={`Dampak lembur tidak bisa dihitung. ${err}`.trim()} />

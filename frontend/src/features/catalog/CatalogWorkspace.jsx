@@ -136,8 +136,8 @@ export default function CatalogWorkspace({ currentUser, selectedEntity, focus, l
       </>}>
         <SearchInput testId="catalog-search" placeholder="Cari nama, kategori, atau awalan SKU" ariaLabel="Cari produk, kategori, atau awalan SKU" value={query}
           onChange={v => { setPage(0); setQuery(v); }} />
-        <CatalogFilters value={filters} suppliers={lihatPemasok ? suppliers : null} allowedLines={currentUser?.allowed_line_codes} onChange={f => { setPage(0); setFilters(f); }} />
-        <FilterSelect testId="catalog-tampilan" ariaLabel="Tampilan" value={galeri ? "galeri" : "tabel"} onChange={pilihTampilan} options={[{ key: "tabel", label: "Tabel" }, { key: "galeri", label: "Galeri foto" }]} />
+        <CatalogFilters value={filters} suppliers={lihatPemasok ? suppliers : null} allowedLines={currentUser?.allowed_line_codes} onChange={f => { setPage(0); setFilters(f); }}
+          tampilan={<FilterSelect testId="catalog-tampilan" ariaLabel="Tampilan" value={galeri ? "galeri" : "tabel"} onChange={pilihTampilan} options={[{ key: "tabel", label: "Tampilan tabel" }, { key: "galeri", label: "Tampilan galeri foto" }]} />} />
       </ListToolbar>
       {galeri && !loading && items.length > 0
         ? <div className="catalog-grid" data-testid="catalog-galeri">{items.map(t => <article key={t.id} data-testid={`catalog-card-${t.id}`} className="catalog-card">

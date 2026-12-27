@@ -5,7 +5,7 @@
  * minta pindai ulang handheld · akui kunci gate · tutup kasus · ulangi transaksi yang gagal.
  */
 import { useCallback, useEffect, useState } from "react";
-import { Lock, X } from "lucide-react";
+import { Lock } from "lucide-react";
 import Button, { IconButton } from "../../components/Button";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import FormModal from "../../components/FormModal";
@@ -43,7 +43,7 @@ function Evidence({ ev }) {
   );
 }
 
-export default function GateReviewDetail({ caseId, onClose, onChanged }) {
+export default function GateReviewDetail({ caseId, onChanged }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");   // galat MUAT: dihapus muat yang berhasil (juga muat diam per sinyal)
   const [aksiError, setAksiError] = useState("");   // ulasan akhir I3 — "Ulangi transaksi" gagal: sampai ditutup/diulang
@@ -97,7 +97,6 @@ export default function GateReviewDetail({ caseId, onClose, onChanged }) {
         <span className="flex items-center gap-2">
           <Pill color={v.color} testId="gate-review-verdict">{v.short}</Pill>
           <Pill color={open ? "orange" : "green"}>{open ? "Terbuka" : "Selesai"}</Pill>
-          <IconButton icon={X} label="Tutup rincian" onClick={onClose} />
         </span>
       </div>
       <div className="space-y-3">

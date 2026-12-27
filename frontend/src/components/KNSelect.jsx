@@ -31,7 +31,7 @@
  *  · Daftar tanpa opsi nyata menampilkan `emptyText` (bawaan "Belum ada pilihan").
  */
 import React, { useEffect, useState } from "react";
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, X } from "lucide-react";
 import {
   Select,
   SelectContent,
@@ -78,8 +78,18 @@ function useUnknownValue(value, options, unknownLabel, testId) {
   return { unknown, text };
 }
 
+/** Tanda × di pemicu saringan yang sedang aktif (`onHapus`, dipakai FilterSelect): jalan pintas tetikus/sentuh. Papan tombol dan
+ *  pembaca layar memakai pilihan "Semua …" di daftarnya, jadi tanda ini tidak menjadi tombol di dalam tombol. */
+const TandaHapus = ({ onHapus }) => {
+  const tahan = (e) => { e.preventDefault(); e.stopPropagation(); };
+  return (
+    <span className="kn-pilih-hapus" data-hapus-saringan="" title="Hapus saringan ini" aria-hidden="true"
+      onPointerDown={tahan} onClick={(e) => { tahan(e); onHapus(); }}><X size={14} /></span>
+  );
+};
+
 /** Combobox dengan pencarian inline. Kontrak prop sama dengan KNSelect. */
-function KNCombobox({ value, onValueChange, options, className, placeholder, disabled, testId, ariaLabel, emptyText, unknown, unknownText, onSearchChange }) {
+function KNCombobox({ value, onValueChange, options, className, placeholder, disabled, testId, ariaLabel, emptyText, unknown, unknownText, onSearchChange, onHapus }) {
   const [open, setOpen] = useState(false);
   const valueStr = String(value ?? "");
   const selected = options.find((o) => String(o.value ?? "") === valueStr);
@@ -109,7 +119,7 @@ function KNCombobox({ value, onValueChange, options, className, placeholder, dis
           role="combobox"
           aria-expanded={open}
           disabled={disabled}
-          className={className}
+          className={`kn-pilih ${className || ""}`.trim()}
           data-testid={testId}
           aria-label={ariaLabel}
           data-kn-empty={!unknown && (!selected || isBlank(selected.value)) ? "true" : undefined}
@@ -119,7 +129,6 @@ function KNCombobox({ value, onValueChange, options, className, placeholder, dis
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            gap: 8,
             textAlign: "left",
             cursor: disabled ? "not-allowed" : "pointer",
           }}
@@ -144,7 +153,7 @@ function KNCombobox({ value, onValueChange, options, className, placeholder, dis
           </span>
           {/* UAT 24 Okt (audit UI) — ikon sama dengan jalur Radix: pengguna dulu melihat dua gaya dropdown yang
               berbeda hanya karena jumlah opsinya ≥ / < SEARCH_THRESHOLD. */}
-          <ChevronDown className="h-4 w-4 shrink-0 opacity-50" />
+          {onHapus ? <TandaHapus onHapus={onHapus} /> : <ChevronDown className="kn-pilih-panah" />}
         </button>
       </PopoverTrigger>
       <PopoverContent
@@ -198,6 +207,7 @@ function KNCombobox({ value, onValueChange, options, className, placeholder, dis
  * @param {(val: string) => void} onValueChange - callback ("" untuk kosong)
  * @param {Array<{value: string|number, label: string}>} options
  * @param {string} [className]
+ * @param {() => void} [onHapus] menampilkan tanda × di pemicu (saringan yang sedang aktif, lihat FilterSelect)
  * @param {string} [placeholder]
  * @param {boolean} [disabled]
  * @param {boolean} [searchable] - paksa aktif/nonaktif pencarian (override ambang)
@@ -216,6 +226,7 @@ export function KNSelect({
   onValueChange,
   options = [],
   className = "field",
+  onHapus,
   placeholder = "Pilih...",
   disabled = false,
   searchable,
@@ -251,6 +262,7 @@ export function KNSelect({
         unknown={unknown}
         unknownText={unknownText}
         onSearchChange={onSearchChange}
+        onHapus={onHapus}
       />
     );
   }
@@ -292,7 +304,7 @@ export function KNSelect({
 
   return (
     <Select value={safeValue} onValueChange={handleValueChange} disabled={disabled}>
-      <SelectTrigger className={className} data-testid={testId} aria-label={ariaLabel}
+      <SelectTrigger className={className} data-testid={testId} aria-label={ariaLabel} hapus={onHapus ? <TandaHapus onHapus={onHapus} /> : null}
         data-kn-empty={isEmpty ? "true" : undefined} data-kn-unknown={unknown ? "true" : undefined}
         title={unknown ? unknownText : undefined}>
         <SelectValue placeholder={placeholder} />

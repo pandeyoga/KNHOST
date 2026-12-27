@@ -79,3 +79,10 @@ export function bucketColumns(labels) {
     .filter((b) => AGING_KEYS.includes(b.key))
     .map((b) => ({ ...bucketMeta(b.key), key: b.key, label: b.label, short: b.label }));
 }
+
+/** U-17 — "n% dari belum lunas" pada kartu Lewat jatuh tempo, sama untuk Piutang dan Hutang. Persen kecil (> 0, < 1) = "<1"
+ * supaya tidak terbaca 0% (G1-51). */
+export function persenLewat(lewat, total) {
+  const p = Number(total) > 0 ? (Number(lewat || 0) / Number(total)) * 100 : 0;
+  return p > 0 && p < 1 ? "<1" : String(Math.round(p));
+}

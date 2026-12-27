@@ -16,16 +16,14 @@
 import { apiErrorText } from "../../utils/apiError";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ComposedChart, BarChart, Bar, Line, Cell, XAxis, YAxis, CartesianGrid, Tooltip,
-  Legend, ResponsiveContainer,
-} from "recharts";
-import {
   RefreshCw, TrendingUp, Coins, Percent, Boxes, Package, Layers3, Users, UserCog, Building2, Download, Scale,
 } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import Button, { IconButton } from "../../components/Button";
 import DateRangeFilter from "../../components/DateRangeFilter";
 import ErrorNotice from "../../components/ErrorNotice";
+import Grafik from "../../components/Grafik";
+import { WARNA_UANG, warnaTanda } from "../../utils/warnaGrafik";
 import { HelpTip, ListToolbar } from "../../components/ListPageParts";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import KNPager from "../../components/KNPager";
@@ -38,10 +36,7 @@ import { useAppNav } from "../../context/AppNavContext";
 import { canCurrent } from "../../config/roles";
 import CostingView from "../costing/CostingView";
 import ReportTable, { angkaRp } from "./ReportTable";
-import {
-  FC, ytdRangeWib, compactIDR, entityParam, chartTooltip, fmtPct, saveBlob,
-  KpiCard, Panel, EmptyState, formatCurrency,
-} from "./financeShared";
+import { ytdRangeWib, compactIDR, entityParam, fmtPct, saveBlob, KpiCard, Panel, EmptyState, formatCurrency } from "./financeShared";
 
 const DIMS = [
   { id: "by_product", label: "Produk", icon: Package },
@@ -148,9 +143,7 @@ function RealisasiPanel({ selectedEntity }) {
   const pageRows = barisSiap ? (data.rows || []).slice((page - 1) * BARIS - mulai, page * BARIS - mulai) : [];
   const jumlah = data?.dimensi === dim ? data?.jumlah || 0 : 0;
   const pager = <KNPager page={page} pageSize={BARIS} total={jumlah} testId="prof-pager" loading={loading} onChange={(p) => setHal({ params, dim, page: p })} />;
-  const topRows = useMemo(() => (data?.dimensi === dim ? data?.teratas || [] : []).map((r) => ({
-    ...r, short: r.name?.length > 16 ? `${r.name.slice(0, 15)}…` : r.name,
-  })), [data, dim]);
+  const topRows = useMemo(() => (data?.dimensi === dim ? data?.teratas || [] : []), [data, dim]);
   const monthly = data?.monthly || [];
   const est = lain?.estimate?.totals || {};
   const teksEstimasi = lain ? compactIDR(est.revenue || 0) : lain === null ? "sedang dihitung" : "belum termuat";
@@ -222,31 +215,14 @@ function RealisasiPanel({ selectedEntity }) {
           {/* Audit UI 24 Okt (072 HP): kolom grid minmax(0,1fr) supaya isi lebar tidak melebarkan halaman. */}
           <div className="grid grid-cols-[minmax(0,1fr)] lg:grid-cols-2 gap-3 mt-3">
             <Panel title="Pendapatan, HPP, dan marjin tiap bulan" icon={TrendingUp} testId="prof-trend">
-              <ResponsiveContainer width="100%" height={260}>
-                <ComposedChart data={monthly} margin={{ top: 8, right: 8, left: 4, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={FC.grid} />
-                  <XAxis dataKey="label" tick={{ fontSize: 12 }} />
-                  <YAxis tick={{ fontSize: 12 }} tickFormatter={compactIDR} width={52} />
-                  <Tooltip formatter={(v, n) => [formatCurrency(v), n]} {...chartTooltip} />
-                  <Legend wrapperStyle={{ fontSize: 12 }} />
-                  <Bar dataKey="revenue" name="Pendapatan" fill={FC.revenue} radius={[4, 4, 0, 0]} maxBarSize={24} />
-                  <Bar dataKey="cogs" name="HPP" fill={FC.amber} radius={[4, 4, 0, 0]} maxBarSize={24} />
-                  <Line type="linear" dataKey="margin" name="Marjin" stroke={FC.net} strokeWidth={2.5} dot={{ r: 2 }} />
-                </ComposedChart>
-              </ResponsiveContainer>
+              <Grafik testId="prof-grafik-bulan" label="Pendapatan, HPP, dan marjin tiap bulan" data={monthly} judulKolom="Bulan" seri={[
+                { key: "revenue", nama: "Pendapatan", warna: WARNA_UANG.masuk, ringkas: "jumlah" },
+                { key: "cogs", nama: "HPP", warna: WARNA_UANG.hpp, ringkas: "jumlah" },
+                { key: "margin", nama: "Marjin", jenis: "garis", warna: WARNA_UANG.hasil, ringkas: "jumlah" }]} />
             </Panel>
             <Panel title={`Marjin terbesar per ${dimLabel?.toLowerCase()}`} icon={Boxes} testId="prof-topchart">
-              <ResponsiveContainer width="100%" height={260}>
-                <BarChart data={topRows} layout="vertical" margin={{ top: 4, right: 16, left: 8, bottom: 4 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={FC.grid} horizontal={false} />
-                  <XAxis type="number" tick={{ fontSize: 12 }} tickFormatter={compactIDR} />
-                  <YAxis type="category" dataKey="short" tick={{ fontSize: 12 }} width={96} />
-                  <Tooltip formatter={(v, n) => [formatCurrency(v), n]} {...chartTooltip} />
-                  <Bar dataKey="margin" name="Marjin" radius={[0, 4, 4, 0]} maxBarSize={20}>
-                    {topRows.map((r, i) => <Cell key={i} fill={r.margin >= 0 ? FC.net : FC.expense} />)}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
+              <Grafik testId="prof-grafik-top" label={`Marjin terbesar per ${dimLabel?.toLowerCase()}`} data={topRows} x="name" bentuk="datar" nilaiDiUjung tabel={false}
+                lebarNama={150} seri={[{ key: "margin", nama: "Marjin" }]} warnaButir={(r) => warnaTanda(r.margin)} />
             </Panel>
           </div>
         </>

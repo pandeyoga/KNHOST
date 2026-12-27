@@ -83,7 +83,7 @@ export default function SoTrackerCard({
   const buka = (r) => setDetail(trackerRowToDeskRow(r, sisaTagihan));
   const act = (r) => { if (inPlaceActions.includes(r.action)) onOpen?.(r); else buka(r); };
   return (
-    <Kotak tepi className="self-start" testId={p} judul={(
+    <Kotak tepi className="w-full self-start" testId={p} judul={(
       <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <span>Pelacak SO aktif</span>
         <HelpTip testId={`${p}-help`} label="Tentang Pelacak SO"

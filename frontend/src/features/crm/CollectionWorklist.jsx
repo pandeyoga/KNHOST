@@ -96,7 +96,7 @@ export default function CollectionWorklist({ currentUser, selectedEntity, focusD
   const totals = useMemo(() => ({
     // Putaran susulan tinjauan G3 (M36 d) — sisa per pesanan tersamar ("••••") → total "Rp ••••", bukan "Rp 0" dari NaN.
     outstanding: sumMoney(rows.map((r) => r.outstanding)),
-    overdue: sumMoney(rows.filter((r) => r.overdue).map((r) => r.outstanding)),
+    overdue: sumMoney(rows.filter((r) => r.overdue).map((r) => r.overdue_amount)),
     needReminder: rows.filter((r) => (r.overdue || r.due_soon) && !r.reminded).length,
   }), [rows]);
 

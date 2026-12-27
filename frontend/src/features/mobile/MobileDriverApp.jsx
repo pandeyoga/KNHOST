@@ -32,8 +32,8 @@ export default function MobileDriverApp(props) {
     return true;
   };
   const tabs = susunTab(props.user, {
-    delivery: { render: () => (jalan ? <div className="p-3"><PerjalananSopir id={jalan} user={props.user} onTutup={() => setJalan("")} onBerubah={() => perjalanan.muat.muat({ quiet: true })} /></div> : (
-      <div className="p-3 space-y-3" data-testid="mobile-driver-deliveries">
+    delivery: { render: () => (jalan ? <div><PerjalananSopir id={jalan} user={props.user} onTutup={() => setJalan("")} onBerubah={() => perjalanan.muat.muat({ quiet: true })} /></div> : (
+      <div className="space-y-3" data-testid="mobile-driver-deliveries">
         <DaftarPerjalanan muat={perjalanan.muat} jalan={perjalanan.jalan} onBuka={setJalan} />
         <DriverTodayPanel onOpen={setOpenId} refreshKey={tick} tanpaPerjalanan sembunyiKosong={perjalanan.jalan.length > 0} />
       </div>

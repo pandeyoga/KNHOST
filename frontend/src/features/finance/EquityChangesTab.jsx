@@ -5,7 +5,6 @@
  */
 import { apiErrorText } from "../../utils/apiError";
 import { useCallback, useEffect, useState } from "react";
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts";
 import { ArrowRightLeft, Download, Landmark, PiggyBank, RefreshCw, TrendingUp } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import Button, { IconButton } from "../../components/Button";
@@ -13,9 +12,11 @@ import DateRangeFilter from "../../components/DateRangeFilter";
 import EmptyState from "../../components/EmptyState";
 import EntityScopeBanner, { useScopeMeta, scopeFileTag } from "../../components/EntityScopeBanner";
 import ErrorNotice from "../../components/ErrorNotice";
+import Grafik from "../../components/Grafik";
+import { WARNA_UANG } from "../../utils/warnaGrafik";
 import { HelpTip, ListToolbar } from "../../components/ListPageParts";
 import ReportTable from "./ReportTable";
-import { FC, KpiCard, Panel, chartTooltip, compactIDR, entityParam, formatCurrency, saveBlob, ytdRangeWib } from "./financeShared";
+import { KpiCard, Panel, entityParam, formatCurrency, saveBlob, ytdRangeWib } from "./financeShared";
 import { TraceNotice, useLedgerTrace } from "./traceLedger";
 
 export default function EquityChangesTab({ selectedEntity, pemilih = null }) {
@@ -60,8 +61,7 @@ export default function EquityChangesTab({ selectedEntity, pemilih = null }) {
   const chartData = comps
     .filter((c) => c.begin || c.end)
     .map((c) => ({
-      name: c.name?.length > 12 ? `${c.name.slice(0, 11)}…` : c.name,
-      "Saldo Awal": c.begin, "Saldo Akhir": c.end,
+      name: c.name, awal: c.begin, akhir: c.end,
     }));
 
   const rows = !data ? [] : [
@@ -105,17 +105,8 @@ export default function EquityChangesTab({ selectedEntity, pemilih = null }) {
       )}
       {!loading && chartData.length > 0 && (
         <Panel title="Saldo awal dan akhir tiap komponen" icon={PiggyBank} testId="eq-chart" className="mt-3">
-          <ResponsiveContainer width="100%" height={280}>
-            <BarChart data={chartData} margin={{ top: 8, right: 8, left: 4, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke={FC.grid} />
-              <XAxis dataKey="name" tick={{ fontSize: 12 }} interval={0} angle={-20} textAnchor="end" height={64} />
-              <YAxis tick={{ fontSize: 12 }} tickFormatter={compactIDR} width={58} />
-              <Tooltip formatter={(v, n) => [formatCurrency(v), n]} {...chartTooltip} />
-              <Legend wrapperStyle={{ fontSize: 12 }} />
-              <Bar dataKey="Saldo Awal" fill={FC.muted} radius={[4, 4, 0, 0]} maxBarSize={20} />
-              <Bar dataKey="Saldo Akhir" fill={FC.blue} radius={[4, 4, 0, 0]} maxBarSize={20} />
-            </BarChart>
-          </ResponsiveContainer>
+          <Grafik testId="eq-grafik" label="Saldo awal dan akhir tiap komponen" data={chartData} x="name" bentuk="datar" tabel={false} lebarNama={170} seri={[
+            { key: "awal", nama: "Saldo awal", warna: WARNA_UANG.pembanding }, { key: "akhir", nama: "Saldo akhir", warna: WARNA_UANG.masuk }]} />
         </Panel>
       )}
     </div>

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Lock, Search, X } from "lucide-react";
 import Button, { IconButton } from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
+import SearchInput from "../../../components/SearchInput";
 import useTokoPicker from "./useTokoPicker";
 import ClaimRequestDialog from "../claims/ClaimRequestDialog";
 import { batalkanPermintaan } from "../claims/claimsApi";
@@ -92,10 +93,9 @@ export default function TokoPicker({ entityId = "", value = null, onPick, onClea
           className="field flex w-full items-center gap-2 text-left text-kn-text-2 disabled:opacity-50"><Search size={16} aria-hidden="true" /> {label}</button>
       ) : (
         <div className={`rounded-lg border border-kn-divider bg-kn-surface ${compact ? "absolute left-0 top-0 z-30 w-[380px] max-w-[calc(100vw-32px)] shadow-lg" : ""}`}>
-          <div className="flex min-h-touch items-center gap-2 border-b border-kn-divider pl-3 pr-1">
-            <Search size={16} className="shrink-0 text-kn-text-2" aria-hidden="true" />
-            <input data-testid={`${testId}-search`} aria-label="Cari toko" autoFocus={Boolean(label)} className="min-h-touch w-full min-w-0 bg-transparent text-fs-16 outline-none md:text-fs-14" value={q} autoComplete="off"
-              placeholder="Cari nama toko, kode, kota, atau HP" onChange={(e) => setQ(e.target.value)} />
+          <div className="flex items-center gap-2 border-b border-kn-divider p-2">
+            <SearchInput testId={`${testId}-search`} ariaLabel="Cari toko" autoFocus={Boolean(label)} className="min-w-0 flex-1" value={q}
+              placeholder="Cari nama toko, kode, kota, atau HP" onChange={setQ} />
             {(value || label) && <Button jenis="teks" kecil testId={`${testId}-close`} onClick={tutup}>Tutup</Button>}
           </div>
           <ErrorNotice message={error} onRetry={muatUlang} testId={`${testId}-error`} />

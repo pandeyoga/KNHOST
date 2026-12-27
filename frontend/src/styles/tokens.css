@@ -7,14 +7,14 @@
   --ios-orange: #FF9500;
   --ios-red: #FF3B30;
   --ios-purple: #AF52DE;
-  --ios-bg: #F4F5F8;
-  --ios-text: #0B0B0F;
-  --ios-muted: #3C3C43;
-  --ios-muted-2: #6B6B73;
+  --ios-bg: var(--kn-page);
+  --ios-text: var(--kn-text);
+  --ios-muted: var(--kn-neutral);
+  --ios-muted-2: var(--kn-text-2);
   --glass: rgba(255, 255, 255, 0.78);
   --glass-strong: rgba(255, 255, 255, 0.92);
-  --line: rgba(229, 229, 234, 0.92);
-  --solid-line: #E5E5EA;
+  --line: var(--kn-divider);
+  --solid-line: var(--kn-line);
 
   /* 4pt spacing scale (Standar UI Gudang v1: 2 · 4 · 8 · 12 · 16 · 24 · 32 · 48) */
   --sp-0-5: 2px;
@@ -29,13 +29,13 @@
 
   /* Radii (slimmer for dense ERP look) */
   --r-sm: 8px;
-  --r-md: 10px;
-  --r-lg: 14px;
+  --r-md: 9px;
+  --r-lg: 12px;
   --r-xl: 18px;
 
   /* Surface elevations */
-  --shadow-1: 0 1px 2px rgba(20, 28, 45, 0.04), 0 0 0 1px rgba(229,229,234,0.7);
-  --shadow-2: 0 6px 18px rgba(20, 28, 45, 0.06), 0 0 0 1px rgba(229,229,234,0.7);
+  --shadow-1: var(--kn-shadow-card);
+  --shadow-2: 0 6px 18px rgba(22, 35, 58, .10);
   --shadow-3: 0 16px 40px rgba(20, 28, 45, 0.10);
 
   /* ═══ Standar UI Gudang v1 (FIX-4 · docs/KN_37_STANDAR_UI_GUDANG.md · K-B4-02/03) ═══════════════════════════
@@ -50,10 +50,10 @@
   --fs-24: 24px;  --lh-24: 32px;
   --fs-kiosk-40: 40px;  --fs-kiosk-64: 64px;
   /* Warna semantik (latar putih kecuali disebut). */
-  --kn-text: #1C1C1E;
-  --kn-text-2: #6B6B73;          /* teks sekunder = MINIMUM warna teks (5,28:1) */
-  --kn-neutral: #3C3C43;
-  --kn-neutral-soft: #F2F2F5;
+  --kn-text: #16233A;
+  --kn-text-2: #55627A;          /* teks sekunder = MINIMUM warna teks (6,2:1 di putih, 5,2:1 di latar halaman) */
+  --kn-neutral: #33415A;
+  --kn-neutral-soft: #EDF1F7;
   --kn-action: #0058CC;          /* isian tombol utama, tautan, fokus (6,43:1; ganti #007AFF 4,02:1) */
   --kn-action-hover: #004AAD;
   --kn-action-soft: #E6F0FF;
@@ -69,25 +69,44 @@
   --kn-danger-soft: #FDECEC;
   --kn-special-text: #6B219A;
   --kn-special-soft: #F3E8FA;
-  --kn-field-border: #8A8A8E;    /* batas isian (3,44:1 non-teks; ganti #D6D7DC 1,44:1) */
-  --kn-divider: #E5E5EA;         /* garis dekoratif saja, bukan penanda komponen */
+  --kn-field-border: #7C8AA3;    /* batas isian (3,5:1 non-teks) */
+  --kn-divider: #D5DDE9;         /* garis dekoratif di dalam kartu, bukan penanda komponen */
   --kn-focus: #0058CC;
   /* Ukuran sasaran: desktop ≥ 24 px; HP ≥ 48 px, aksi utama/pindai 56 px. */
   --target-desktop-min: 24px;
   --control-h: 36px;  --control-h-sm: 28px;   /* rancangan tampilan Des 2026: kecil = 28 px, muat di baris tabel 40 px */
   --touch-min: 48px;  --touch-primary: 56px;
 
+  /* ═══ Arah A (pemilik 27 Des 2026, docs/gelombang-besar/MASUKAN_TAMPILAN_LANJUTAN.md): halaman, kartu, dan kepala tabel
+     berbeda warna supaya tiap bagian terlihat batasnya. Komputer, jendela, dan HP memakai nilai yang sama. ═══ */
+  --kn-page: #E8EDF5;            /* latar halaman (kartu di atasnya putih) */
+  --kn-line: #C9D3E1;            /* tepi kartu, jendela, bilah */
+  /* Grafik (components/Grafik.jsx): enam seri, pembanding, rugi, dan umur tagihan dari muda ke tua. */
+  --kn-seri-1: #257DE0; --kn-seri-2: #E4611C; --kn-seri-3: #009E80; --kn-seri-4: #B57A00; --kn-seri-5: #D6558C; --kn-seri-6: #6A4CE2;
+  --kn-seri-pembanding: #9AA8BC; --kn-seri-rugi: #D03B3B;
+  --kn-umur-1: #257DE0; --kn-umur-2: #E7A06B; --kn-umur-3: #E4611C; --kn-umur-4: #B5450F; --kn-umur-5: #7F2A06;
+  --kn-head: #23385C;            /* kepala tabel dan kepala layar HP: biru tua (dipilih pemilik) */
+  --kn-head-text: #FFFFFF;       /* 11,7:1 di --kn-head */
+  --kn-head-text-2: #C8D4E8;     /* keterangan di kepala biru tua (7,8:1) */
+  --kn-head-line: #5A7097;       /* pemisah kolom di kepala tabel */
+  --kn-tile: #DFE9F8;            /* ubin ikon (kotak cari, saringan, kepala jendela) */
+  --kn-tile-icon: #0A4DA8;
+  --kn-zebra: #F8FAFD;
+  --kn-shadow-card: 0 1px 2px rgba(22, 35, 58, .07), 0 6px 16px -6px rgba(22, 35, 58, .12);
+  --kn-shadow-button: 0 1px 2px rgba(22, 35, 58, .12);
+  --kn-shadow-field: inset 0 1px 2px rgba(22, 35, 58, .09);
+
   /* ═══ Rancangan tampilan Des 2026 (docs/gelombang-besar/KOMPONEN.md) — satu bentuk untuk komputer & HP ═══ */
   --font-ui: 'Manrope', system-ui, sans-serif;
-  --kn-surface: #FFFFFF;         /* latar halaman, tabel, jendela */
-  --kn-side: #F4F5F8;            /* bilah sisi */
-  --kn-row: #F0F0F3;             /* garis antar-baris tabel */
-  --kn-button-border: #D1D1D6;   /* tepi tombol biasa */
-  --kn-disabled: #F2F2F5;
+  --kn-surface: #FFFFFF;         /* latar kartu, tabel, jendela */
+  --kn-side: #F2F5FA;            /* bilah alat, kepala dan kaki kartu/jendela, baris yang disorot */
+  --kn-row: #DFE5EF;             /* garis antar-baris tabel */
+  --kn-button-border: #AEBACD;   /* tepi tombol biasa */
+  --kn-disabled: #E9EDF4;
   --kn-ring: rgba(0, 88, 204, .16);          /* cincin fokus isian */
-  --kn-shadow-pop: 0 10px 30px rgba(20, 28, 45, .14);
-  --kn-shadow-modal: 0 24px 60px rgba(20, 28, 45, .22);
-  --row-h: 40px;                 /* tinggi baris tabel */
+  --kn-shadow-pop: 0 10px 30px rgba(22, 35, 58, .18);
+  --kn-shadow-modal: 0 24px 60px rgba(22, 35, 58, .30);
+  --row-h: 42px;                 /* tinggi baris tabel */
   /* Nama lama yang dipakai puluhan aturan tetapi dulu TIDAK PERNAH didefinisikan (teks jadi hitam pekat, audit A2). */
   --text: var(--kn-text);
   --text-muted: var(--kn-text-2);
@@ -95,7 +114,7 @@
   --bg-subtle: var(--kn-neutral-soft);
 
   /* Layout */
-  --topbar-h: 56px;
+  --topbar-h: 50px;
   --sidebar-w: 232px;
   --sidebar-w-collapsed: 64px;
   --page-header-h: 52px;

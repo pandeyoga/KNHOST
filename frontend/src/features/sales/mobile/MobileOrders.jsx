@@ -106,7 +106,7 @@ export default function MobileOrders({ orders = KOSONG, loading, onBrowse, onRef
         !(menyaring && daftar.error) && <EmptyState testId="mobile-orders-empty" kind={menyaring ? "filtered" : "empty"} what="pesanan" onReset={() => { setQ(""); setFilter(""); }}
           actionLabel="Buat pesanan" onAction={onBrowse} />
       ) : (
-        <div className="mt-2 divide-y divide-kn-divider border-y border-kn-divider">
+        <div className="kn-daftar mt-3">
           {list.map((o) => {
             const nilai = o.grand_total ?? o.total_amount ?? 0;
             const isOpen = open === o.id;

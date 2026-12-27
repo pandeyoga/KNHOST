@@ -49,16 +49,21 @@ export default function DriverTodayPanel({ onOpen, refreshKey, tanpaPerjalanan =
           {tasks.map((d, i) => {
             const late = d.eta && d.eta < today;
             return (
-              <li key={d.id} data-testid={`driver-task-${d.id}`} className="flex flex-wrap items-stretch gap-2 hover:bg-kn-neutral-soft sm:flex-nowrap">
-                <div className="flex w-9 items-center justify-center text-fs-16 font-bold tabular-nums text-kn-text-2" data-testid={`driver-task-order-${d.id}`}>{i + 1}</div>
-                <button type="button" className="flex-1 text-left py-2 min-w-0" onClick={() => onOpen(d.id)}>
+              <li key={d.id} data-testid={`driver-task-${d.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 hover:bg-kn-neutral-soft sm:flex-nowrap">
+                {/* Urutan tujuan: panah mengapit nomornya, jadi tombol kerja di bawah tetap satu baris rapi di HP. */}
+                <div className="flex w-10 shrink-0 flex-col items-center gap-1">
+                  <IconButton icon={ArrowUp} label="Naikkan urutan" testId={`driver-task-up-${d.id}`} disabled={busy || i === 0} onClick={() => move(i, -1)} />
+                  <span className="text-fs-16 font-bold tabular-nums text-kn-text" data-testid={`driver-task-order-${d.id}`}>{i + 1}</span>
+                  <IconButton icon={ArrowDown} label="Turunkan urutan" testId={`driver-task-down-${d.id}`} disabled={busy || i === tasks.length - 1} onClick={() => move(i, 1)} />
+                </div>
+                <button type="button" className="flex-1 text-left min-w-0" onClick={() => onOpen(d.id)}>
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-fs-14 font-bold text-kn-action">{d.number}</span>
                     <span className="truncate text-fs-14 font-semibold">{d.customer_name}</span>
                     <StatusBadge status={d.status} domain="delivery" label={STATUS_LABEL[d.status]} />
                     {late && <StatusBadge tone="danger" label="Lewat perkiraan tiba" testId={`driver-task-late-${d.id}`} />}
                   </div>
-                  <div className="text-fs-12 text-kn-text-2 mt-0.5 flex items-center gap-1 truncate"><MapPin size={11} className="shrink-0" /> {d.destination || "Tujuan belum diisi"}</div>
+                  <div className="text-fs-12 text-kn-text mt-0.5 flex items-start gap-1"><MapPin size={12} className="mt-0.5 shrink-0" /> <span className="min-w-0 break-words">{d.destination || "Tujuan belum diisi"}</span></div>
                   {d.receiver_phone && (
                     <div className="text-fs-12 text-kn-text mt-0.5 flex items-center gap-1 flex-wrap" data-testid={`driver-task-phone-${d.id}`}>
                       <Phone size={11} className="shrink-0 text-kn-action" /> {d.receiver_name_hint ? `${d.receiver_name_hint}, ` : ""}<span>{d.receiver_phone}</span>
@@ -72,24 +77,20 @@ export default function DriverTodayPanel({ onOpen, refreshKey, tanpaPerjalanan =
                     {d.last_position && <span>Posisi: {d.last_position.location}</span>}
                   </div>
                 </button>
-                <div className="flex items-center gap-1 pr-1.5 pl-1.5 sm:pl-0 pb-1.5 sm:pb-0 w-full sm:w-auto flex-wrap">
+                <div className="grid w-full auto-cols-fr grid-flow-col gap-2 sm:flex sm:w-auto sm:items-center">
                   {d.receiver_phone && (<>
                     <a data-testid={`driver-task-call-${d.id}`} href={telUrl(d.receiver_phone)} onClick={(e) => e.stopPropagation()}
-                      className="secondary-button btn-touch whitespace-nowrap" title={`Telepon ${d.receiver_phone}`}><Phone size={13} /> Telepon</a>
+                      className="secondary-button btn-touch whitespace-nowrap max-sm:!px-2" title={`Telepon ${d.receiver_phone}`}><Phone size={13} /> Telepon</a>
                     <a data-testid={`driver-task-wa-${d.id}`} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}
                       href={waUrl(d.receiver_phone, `Halo${d.receiver_name_hint ? ` ${d.receiver_name_hint}` : ""}, saya ${"sopir"} Kain Nusantara membawa kiriman ${d.number} (${uniqueNos(d).join(", ")}) untuk ${d.customer_name}. Perkiraan tiba sebentar lagi, mohon disiapkan penerimaannya. Terima kasih.`)}
-                      className="secondary-button btn-touch whitespace-nowrap !text-kn-success-text" title="Kirim WhatsApp ke penerima"><MessageCircle size={13} /> WhatsApp</a>
+                      className="secondary-button btn-touch whitespace-nowrap max-sm:!px-2 !text-kn-success-text" title="Kirim WhatsApp ke penerima"><MessageCircle size={13} /> WhatsApp</a>
                   </>)}
                   {d.destination && (
                     <a data-testid={`driver-task-nav-${d.id}`} href={mapsUrl(d.destination)} target="_blank" rel="noopener noreferrer"
-                      className="primary-button btn-touch whitespace-nowrap" title="Buka Google Maps ke alamat tujuan">
+                      className="primary-button btn-touch whitespace-nowrap max-sm:!px-2" title="Buka Google Maps ke alamat tujuan">
                       <Navigation size={13} /> Navigasi
                     </a>
                   )}
-                  <div className="flex flex-col justify-center gap-0.5">
-                    <IconButton icon={ArrowUp} label="Naikkan urutan" testId={`driver-task-up-${d.id}`} disabled={busy || i === 0} onClick={() => move(i, -1)} />
-                    <IconButton icon={ArrowDown} label="Turunkan urutan" testId={`driver-task-down-${d.id}`} disabled={busy || i === tasks.length - 1} onClick={() => move(i, 1)} />
-                  </div>
                 </div>
               </li>
             );

@@ -16,7 +16,7 @@
  *  · Semua PT: tombol bayar mati + alasan tertulis (L4).
  */
 import { useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, Layers, Route, Wallet, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Layers, Route, Wallet } from "lucide-react";
 import { formatCurrency, formatDate } from "../../../utils/formatters";
 import { ListToolbar, MetricRow, SearchInput } from "../../../components/ListPageParts";
 import Button, { IconButton } from "../../../components/Button";
@@ -57,7 +57,7 @@ const Jejak = ({ docType, id, number, testId }) => (
   <IconButton icon={Route} kecil label={`Jejak dokumen ${number}`} testId={testId} onClick={() => openTrace({ docType, docId: id, number })} />
 );
 
-export default function APSupplierDetail({ detail, loading, error, onRetry, onClose, currentUser, allPt, ptName,
+export default function APSupplierDetail({ detail, loading, error, onRetry, currentUser, allPt, ptName,
   onPayOne, onPayMany, notice = "", vendorKind = "" }) {
   const perms = currentUser?.permissions;
   const canPayBill = can(perms, "vendor_bill", "pay");
@@ -109,7 +109,6 @@ export default function APSupplierDetail({ detail, loading, error, onRetry, onCl
             <span className="text-fs-12 text-kn-text-2" data-testid="ap-detail-pt">PT {(detail.entities || []).map((e) => e.label).join(", ")}</span>
           )}
         </div>
-        <IconButton icon={X} label="Tutup" testId="ap-detail-close" onClick={onClose} />
       </div>
       <div className="space-y-3 pt-3">
         {notice && <div className="notice-bar success" role="status" data-testid="ap-detail-notice">{notice}</div>}

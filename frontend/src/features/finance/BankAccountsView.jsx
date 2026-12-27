@@ -20,7 +20,7 @@
  */
 import { apiErrorText } from "../../utils/apiError";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowRight, Landmark, ListChecks, Loader2, Pencil, Plus, RefreshCw, X } from "lucide-react";
+import { ArrowRight, Landmark, ListChecks, Loader2, Pencil, Plus, RefreshCw } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
 import EntityGatedButton from "../../components/EntityGatedButton";   // PK-42 (UX-05)
@@ -278,9 +278,9 @@ export default function BankAccountsView({ selectedEntity, currentUser }) {
       )}
 
       {selected && (
-        <DetailModal onClose={tutupRincian} label="Mutasi rekening bank" testId="bank-ledger-modal" framed showClose={false}>
+        <DetailModal onClose={tutupRincian} label="Mutasi rekening bank" testId="bank-ledger-modal" framed tutupTestId="bank-ledger-close">
           {/* UAT 24 Okt (audit UI tahap 2) — G1-04: kepala + tab + isi satu kartu. */}
-          <LedgerPanel ledger={ledger} loading={ledgerLoading} akun={akun} caraBayar={pm} onClose={tutupRincian}
+          <LedgerPanel ledger={ledger} loading={ledgerLoading} akun={akun} caraBayar={pm}
             onMatch={canMatch && canOpen("bank-reconciliation") ? () => bukaCocok({ bank_account_id: selected }) : null}
             onEdit={canConfigure && akun ? () => { setEditing(akun); setShowForm(true); } : null}
             tabs={canAudit ? (
@@ -349,7 +349,7 @@ function KeteranganRekening({ a, pm }) {
   );
 }
 
-function LedgerPanel({ ledger, loading, akun = null, caraBayar, onClose, onMatch = null, onEdit = null, tabs = null, children = null }) {
+function LedgerPanel({ ledger, loading, akun = null, caraBayar, onMatch = null, onEdit = null, tabs = null, children = null }) {
   return (
     <div data-testid="bank-ledger">
       <div className="mb-3 flex flex-wrap items-start gap-2">
@@ -360,7 +360,6 @@ function LedgerPanel({ ledger, loading, akun = null, caraBayar, onClose, onMatch
         <div className="ml-auto flex flex-wrap items-center gap-2 max-sm:ml-0">
           {!children && onEdit && <Button kecil icon={Pencil} testId="bank-ledger-edit" onClick={onEdit}>Ubah rekening</Button>}
           {!children && onMatch && <Button kecil icon={ArrowRight} testId="bank-ledger-match-link" onClick={onMatch}>Cocokkan di Rekonsiliasi Bank</Button>}
-          <IconButton icon={X} label="Tutup" testId="bank-ledger-close" onClick={onClose} />
         </div>
       </div>
       {tabs}

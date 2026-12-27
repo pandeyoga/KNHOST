@@ -213,8 +213,8 @@ export default function RndSamplesView({ currentUser, selectedEntity, focus, onF
           loading={loading} filtered={hasFilter} onReset={resetFilters} empty={kosong} />
       ) : loading ? (
         <p data-testid="rnd-samples-loading" className="py-10 text-center text-fs-14 text-kn-text-2">Memuat permintaan sample…</p>
-      ) : filtered.length === 0 ? emptyNode : (
-        <SampleBoard rows={filtered} types={types} statusFilter={statusFilter} onOpen={(id) => openSample(id)} onShowList={() => setMode("list")} />
+      ) : (
+        <SampleBoard rows={filtered} kosong={emptyNode} types={types} statusFilter={statusFilter} onOpen={(id) => openSample(id)} onShowList={() => setMode("list")} />
       )}
 
       {showForm && (

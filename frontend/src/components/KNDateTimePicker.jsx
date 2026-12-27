@@ -4,7 +4,7 @@ import { useState } from "react";
 import { format, parseISO, isValid } from "date-fns";
 import { id as localeId } from "date-fns/locale";
 import { CalendarClock, X } from "lucide-react";
-import { Calendar } from "@/components/ui/calendar";
+import Kalender from "./Kalender";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { TimeColumns } from "./KNTimePicker";
 import { todayWib } from "../utils/formatters";
@@ -46,9 +46,7 @@ export default function KNDateTimePicker({ value, onChange, placeholder = "Pilih
       </div>
       <PopoverContent className="w-auto p-0" align="start" data-testid={testId ? `${testId}-popover` : undefined}>
         <div className="flex items-start">
-          <Calendar mode="single" locale={localeId} selected={isValid(selected) ? selected : undefined}
-            defaultMonth={isValid(selected) ? selected : undefined} initialFocus
-            disabled={minD && isValid(minD) ? { before: minD } : undefined}
+          <Kalender className="p-3" value={selected} minD={minD} testId={testId ? `${testId}-kalender` : undefined}
             onSelect={(d) => emit(d ? format(d, "yyyy-MM-dd") : "", time)} />
           <div className="border-l border-kn-divider p-2" data-testid={testId ? `${testId}-time` : undefined}>
             <TimeColumns value={time} testId={testId} onChange={(t) => emit(date || todayWib(), t)} />

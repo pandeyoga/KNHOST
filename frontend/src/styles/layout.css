@@ -1,4 +1,4 @@
-.app-shell { min-height: 100vh; background: var(--kn-surface); color: var(--kn-text); }
+.app-shell { min-height: 100vh; background: var(--kn-page); color: var(--kn-text); }
 
 /* === LAYOUT === */
 .layout-grid {
@@ -12,8 +12,9 @@
   position: sticky;
   top: 0;
   height: 100vh;
-  background: var(--kn-side);
-  border-right: 1px solid var(--kn-divider);
+  background: var(--kn-surface);
+  border-right: 1px solid var(--kn-line);
+  box-shadow: 2px 0 8px -4px rgba(22, 35, 58, .12);
   display: flex;
   flex-direction: column;
   z-index: 30;
@@ -47,12 +48,13 @@
 .sidebar-nav { display: flex; flex: 1; flex-direction: column; gap: 2px; min-height: 0; padding: 0 8px 12px; overflow-y: auto; overscroll-behavior: contain; }
 .sidebar-cari {
   position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; flex-shrink: 0; width: 100%; min-height: var(--control-h);
-  margin-bottom: 8px; padding: 0 10px; border: 1px solid var(--kn-button-border); border-radius: var(--r-md); background: #fff;
-  color: var(--kn-text-2); font-size: 13px; line-height: 18px; text-align: left; cursor: pointer;
+  margin-bottom: 8px; padding: 0 8px 0 6px; border: 1px solid var(--kn-field-border); border-radius: var(--r-md); background: var(--kn-surface);
+  box-shadow: var(--kn-shadow-field); color: var(--kn-text-2); font-size: 13px; line-height: 18px; text-align: left; cursor: pointer;
 }
+.sidebar-cari .kn-tombol-cepat { margin-left: auto; }
 .sidebar-cari:hover { border-color: var(--kn-action); }
 /* Label bagian ("Kerja saya", "Modul") */
-.sidebar-zone { flex-shrink: 0; margin: 12px 0 2px; padding: 0 10px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--kn-text-2); }
+.sidebar-zone { flex-shrink: 0; margin: 12px 0 2px; padding: 0 10px; font-size: 12px; line-height: 16px; font-weight: 700; color: var(--kn-text-2); }
 
 /* \u2500\u2500\u2500 GROUPED NAVIGATION (KN_14 IA) \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */
 .sidebar-group { flex-shrink: 0; margin-bottom: 1px; }
@@ -61,14 +63,14 @@
   background: transparent; color: var(--kn-text); font-size: 13px; line-height: 18px; font-weight: 500; text-align: left; cursor: pointer;
   transition: background-color .12s ease, color .12s ease;
 }
-.sidebar-group-header:hover, .sidebar-item:hover { background: rgba(0, 0, 0, .05); }
+.sidebar-group-header:hover, .sidebar-item:hover { background: var(--kn-neutral-soft); }
 .sidebar-group-header.has-active { font-weight: 700; }
 .sidebar-group-header .group-icon, .sidebar-item > svg { flex-shrink: 0; color: var(--kn-neutral); }
 .sidebar-group-header .group-label { flex: 1; }
 .sidebar-group-header .chevron { flex-shrink: 0; color: var(--kn-text-2); }
-/* Menu yang sedang dibuka: biru lembut + tulisan biru tebal; satu-satunya yang berwarna di bilah sisi. */
-.sidebar-item.active, .sidebar-item.active:hover { background: var(--kn-action-soft); color: var(--kn-action); font-weight: 700; }
-.sidebar-item.active > svg { color: var(--kn-action); }
+/* Menu yang sedang dibuka: biru penuh dengan tulisan putih; satu-satunya yang berwarna di bilah sisi. */
+.sidebar-item.active, .sidebar-item.active:hover { background: var(--kn-action); color: #fff; font-weight: 700; box-shadow: 0 1px 2px rgba(0, 60, 140, .35); }
+.sidebar-item.active :is(svg, .fav-star, .cs-badge-inline) { color: #fff; }
 
 /* EPIC 0 — Grup "Segera Hadir": pemisah visual + header muted (fitur belum live) */
 .sidebar-group.coming-soon-group {
@@ -83,21 +85,34 @@
 .filter-bar .field { min-width: 130px; }
 .filter-bar > .field { width: auto; }   /* pilihan di dalam wadah berlebar tetap memenuhi wadahnya */
 
-/* Kotak cari baku (`components/SearchInput.jsx`): tinggi & tepi sama dengan isian lain. */
+/* Kotak cari baku (`components/SearchInput.jsx`): tinggi & tepi sama dengan isian lain; kaca pembesar di ubin biru, dan tanda
+   "/" = tombol cepat ke kotak cari (hooks/useTombolCari.js). Terisi = tepi biru, supaya terlihat daftar sedang disaring. */
 .search-wrap, .search-box {
-  display: flex; align-items: center; gap: 8px; min-height: var(--control-h); width: 100%; max-width: 340px; padding: 0 10px;
-  background: #fff; border: 1px solid var(--kn-field-border); border-radius: var(--r-md); color: var(--kn-text-2);
+  display: flex; align-items: center; gap: 9px; min-height: var(--control-h); width: 100%; max-width: 340px; padding: 0 8px 0 6px;
+  background: var(--kn-surface); border: 1px solid var(--kn-field-border); border-radius: var(--r-md); box-shadow: var(--kn-shadow-field); color: var(--kn-text-2);
   transition: border-color .14s ease, box-shadow .14s ease;
 }
+.search-box.is-isi { border-color: var(--kn-action); background: var(--kn-action-soft); }
+.search-wrap > svg:first-child, .search-box > svg:first-child, .sidebar-cari > svg:first-child {
+  box-sizing: border-box; flex: none; width: 24px; height: 24px; padding: 5px; border-radius: 6px; background: var(--kn-tile); color: var(--kn-tile-icon); stroke-width: 2.8;
+}
+.kn-tombol-cepat {
+  display: inline-grid; place-items: center; flex: none; min-width: 20px; height: 20px; padding: 0 4px; border: 1px solid var(--kn-line); border-bottom-width: 2px;
+  border-radius: 5px; background: var(--kn-side); color: var(--kn-text-2); font-family: inherit; font-size: 12px; line-height: 16px; font-weight: 700;
+}
+/* Tombol cepat menuju kotak cari bilah daftar, jadi tandanya hanya tampil di sana. */
+:not(.kn-toolbar) > .search-box > .kn-tombol-cepat { display: none; }
+@media (max-width: 900px), (pointer: coarse) { .kn-tombol-cepat { display: none; } }
 .search-wrap:focus-within, .search-box:focus-within { border-color: var(--kn-action); box-shadow: 0 0 0 3px var(--kn-ring); }
-.search-wrap svg, .search-box svg { flex-shrink: 0; color: var(--kn-text-2); }
+:where(.search-wrap, .search-box) :where(svg) { flex-shrink: 0; color: var(--kn-text-2); }
 .search-wrap input, .search-box input {
   flex: 1; min-width: 0; border: 0; background: transparent; outline: none; font-family: inherit; font-size: 13px; line-height: 18px; color: var(--kn-text);
 }
 .search-box button { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; border: 0; background: none; }
 .search-wrap input::placeholder, .search-box input::placeholder { color: var(--kn-text-2); }
 @media (max-width: 640px) {
-  .search-wrap, .search-box { min-height: 48px; max-width: none; }
+  .search-wrap, .search-box { min-height: 48px; max-width: none; padding-inline: 10px 8px; }
+  .search-wrap > svg:first-child, .search-box > svg:first-child { width: 28px; height: 28px; padding: 6px; }
   .search-wrap input, .search-box input { font-size: 16px; line-height: 24px; }
   .search-box button { min-width: 44px; min-height: 44px; margin-right: -10px; }
 }
@@ -151,7 +166,7 @@
 .sidebar-group-items > .sidebar-subheading:first-child { margin-top: 2px; }
 
 /* Akun di kaki bilah sisi: nama, peran, tombol keluar. */
-.sidebar-footer { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--kn-divider); }
+.sidebar-footer { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--kn-line); background: var(--kn-side); }
 .user-chip { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; }
 .user-chip .avatar {
   display: grid; place-items: center; flex-shrink: 0; width: 32px; height: 32px; border-radius: 50%; background: var(--kn-action-soft);
@@ -198,21 +213,25 @@
   min-width: 0;
 }
 
-/* === BILAH ATAS === jejak menu kecil + judul di kiri; pemilih PT, bantuan, lonceng di kanan. Judul boleh dua baris, tidak dipotong. */
+/* === BILAH ATAS === satu baris: jejak menu, judul, bantuan di kiri; pemilih PT dan lonceng di kanan. Jejak yang mengalah lebih
+   dulu bila sempit; judul boleh dua baris, tidak dipotong. Tab menu (HubTabs) menempel di bawahnya dalam pita putih yang sama. */
 .topbar {
-  position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px; min-height: var(--topbar-h); padding: 6px 20px;
-  border-bottom: 1px solid var(--kn-divider); background: var(--kn-surface);
+  position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px; min-height: var(--topbar-h); padding: 5px 20px;
+  border-bottom: 1px solid var(--kn-line); background: var(--kn-surface);
 }
-.topbar .title-block { display: grid; flex: 1 1 0; min-width: 0; }
-.topbar .breadcrumb { min-width: 0; font-size: 12px; line-height: 16px; color: var(--kn-text-2); }
+.layout-grid:has(.hub-tabs-wrap) .topbar { border-bottom-color: transparent; }
+.topbar .title-block { display: flex; flex: 1 1 0; align-items: center; gap: 0; min-width: 0; }
+.topbar .breadcrumb { flex: 0 999 auto; min-width: 0; font-size: 13px; line-height: 20px; color: var(--kn-text-2); }
+.topbar .breadcrumb + div { flex: 0 1 auto; }
+.topbar .breadcrumb + div::before { content: "›"; flex: none; margin-left: 6px; color: var(--kn-text-2); }
 .topbar .crumb-trail { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topbar .crumb-sep { padding: 0 6px; }
-.topbar h1.page-title { margin: 0; font-size: 20px; line-height: 26px; font-weight: 700; color: var(--kn-text); overflow-wrap: anywhere; }
+.topbar h1.page-title { margin: 0; font-size: 16px; line-height: 20px; font-weight: 700; color: var(--kn-text); overflow-wrap: anywhere; }
 .topbar .topbar-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .topbar-notice { margin: 8px 20px 0; }
 @media (max-width: 900px) {
-  .topbar { padding: 6px 12px; }
-  .topbar h1.page-title { font-size: 16px; line-height: 22px; }
+  .topbar { padding: 5px 12px; }
+  .topbar .breadcrumb, .topbar .breadcrumb + div::before { display: none; }
   .topbar-notice { margin: 8px 12px 0; }
 }
 /* Tampilan komputer yang dibuka di HP: judul halaman tidak boleh terjepit pemilih PT ("Semua gudang" tetap ada di menunya). */

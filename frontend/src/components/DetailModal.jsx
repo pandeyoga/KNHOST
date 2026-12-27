@@ -23,14 +23,12 @@ import { useZLapis } from "@/utils/lapisan";
  * tabelnya, semakin jauh. Pengguna menyimpulkan kliknya tidak berfungsi, lalu mengklik
  * baris lain — dan panel di bawah diam-diam berganti isi.
  *
- * KENAPA SHELL INI TIDAK PUNYA KEPALA SENDIRI (beda dari `FormModal`)
- * ------------------------------------------------------------------
- * Kesembilan panel itu SUDAH punya `section-head` sendiri: judul, ringkasan nominal,
- * lencana, tombol aksi kontekstual (mis. "Buat Nota Denda"), dan tombol tutup. Bila
- * shell ini menambahkan kepala lagi, hasilnya dua baris judul dan dua tombol tutup.
- * Jadi ia sengaja hanya menyediakan **lapisan + posisi + perilaku**, dan membiarkan
- * panelnya tetap menjadi kartu yang sudah ada. Akibatnya konversi tiap layar = satu
- * pembungkus, tanpa menyentuh isi panelnya — perubahan kecil, risiko kecil.
+ * KEPALA JENDELA DIGAMBAR DI SINI (`framed`, pemilik 27 Des)
+ * ---------------------------------------------------------
+ * Dulu tiap isi menggambar judul dan tombol tutupnya sendiri, sehingga 35 jendela punya kepala yang berbeda-beda.
+ * Sekarang bilah kepala (`judul`, bawaan = `label`; `ket` di bawahnya; `ikon`; tombol ×) sama dengan `FormModal`, dan isi
+ * tidak menggambar judul jendela atau tombol tutup lagi. Tanpa `framed`, isi memakai kelas `kn-jendela-panel` dengan
+ * kepala `kn-modal-head kn-kepala-panel`.
  *
  * Yang dibereskan di satu tempat (sama seperti `FormModal`, supaya perilaku pop-up di
  * aplikasi ini hanya ada SATU macam):
@@ -42,8 +40,8 @@ import { useZLapis } from "@/utils/lapisan";
  *
  * Dijaga `scripts/guardrails/verify_detail_modal.py` (INV-UI-08).
  *
- * Fase 3 · P1 (L-03/L-04) — di layar ≤640 px pop-up ini LAYAR PENUH (100dvh, sudut lurus). `framed`: kartu
- * sendiri yang bergulir sehingga tombol × tetap terlihat di pojok; tanpa `framed`: panel anak yang bergulir.
+ * Fase 3 · P1 (L-03/L-04) — di layar ≤640 px pop-up ini LAYAR PENUH (100dvh, sudut lurus). `framed`: isi bergulir di bawah
+ * bilah kepala yang tetap di tempat; tanpa `framed`: panel anak yang bergulir.
  * API tidak berubah; gaya di `styles/components.css` (`.kn-detail-*`).
  */
 const SIZES = {
@@ -62,10 +60,11 @@ export default function DetailModal({
   // Sesi #087 — `framed`: panel yang TIDAK punya kartu sendiri (root `grid gap-3`) dibungkus
   // kartu putih di sini; tanpa itu isinya melayang transparan di atas halaman (laporan pemilik).
   framed = false,
-  // UAT 24 Okt (audit UI tahap 2) — G0-07 · P-08: pop-up `framed` dulu tanpa tombol × — penutupan hanya lewat Esc,
-  // klik latar, atau tombol "Tutup" di dasar setelah gulir ±2.600 px di HP. Kini × melayang di pojok kartu
-  // (di luar area gulir, jadi selalu terlihat). `showClose={false}` bila panel sudah punya × sendiri.
-  showClose = true,
+  // Bilah kepala jendela `framed`: `judul` boleh berisi lencana; `tutupTestId` untuk jendela yang tombol tutupnya sudah punya nama uji.
+  judul = null,
+  ket = null,
+  ikon: Ikon = null,
+  tutupTestId = "",
   children,
 }) {
   // Esc menutup lewat tumpukan lapisan (INV-UI-10): pemilih/dropdown di dalam panel
@@ -84,7 +83,7 @@ export default function DetailModal({
 
   return (
     <div
-      className="modal-overlay kn-modal-overlay fixed inset-0 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:items-center" style={{ zIndex: z }}
+      className="modal-overlay kn-modal-overlay fixed inset-0 flex items-start justify-center overflow-y-auto p-4 sm:items-center" style={{ zIndex: z }}
       data-testid={`${testId}-overlay`}
       {...overlayDismiss(onClose)}
     >
@@ -93,22 +92,30 @@ export default function DetailModal({
         aria-modal="true"
         aria-label={label}
         data-testid={testId}
-        className={`kn-detail-modal ${framed ? "kn-detail-framed relative" : ""} w-full ${SIZES[size] || SIZES.xl} my-auto`}
+        className={`kn-detail-modal ${framed ? "kn-detail-framed" : ""} w-full ${SIZES[size] || SIZES.xl} my-auto`}
         onClick={(e) => e.stopPropagation()}
       >
         {framed ? (
-          <>
-            {showClose && typeof onClose === "function" && (
-              <button type="button" aria-label="Tutup" title="Tutup (Esc)" data-testid={`${testId}-close-x`}
-                onClick={onClose}
-                className="kn-detail-close absolute -right-2.5 -top-2.5 z-10 grid h-9 w-9 place-items-center rounded-full border border-kn-divider bg-white text-kn-neutral shadow-md hover:bg-kn-neutral-soft">
-                <X size={16} />
-              </button>
-            )}
-            <div className="kn-detail-frame p-4 max-h-[calc(100dvh-2rem)] overflow-y-auto">
+          <div className="kn-detail-frame flex max-h-[calc(100dvh-2rem)] flex-col">
+            <div className="kn-modal-head">
+              <div className="kn-modal-titles">
+                {Ikon && <span className="kn-modal-icon"><Ikon size={16} aria-hidden="true" /></span>}
+                <div className="min-w-0">
+                  <div className="kn-modal-title flex flex-wrap items-center gap-x-2 gap-y-1">{judul || label}</div>
+                  {ket && <div className="text-fs-13 text-kn-text-2">{ket}</div>}
+                </div>
+              </div>
+              {typeof onClose === "function" && (
+                <button type="button" aria-label="Tutup" title="Tutup (Esc)" data-testid={tutupTestId || `${testId}-close-x`}
+                  onClick={onClose} className="kn-detail-close icon-button shrink-0">
+                  <X size={16} />
+                </button>
+              )}
+            </div>
+            <div className="kn-detail-isi min-h-0 flex-1 overflow-y-auto p-4">
               {children}
             </div>
-          </>
+          </div>
         ) : children}
       </div>
     </div>

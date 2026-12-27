@@ -36,6 +36,7 @@ import MoneyInput from "../../components/MoneyInput";
 import { parseDecimal } from "../../utils/decimalInput";
 import { useAppNav } from "../../context/AppNavContext";
 import Button, { IconButton } from "../../components/Button";
+import SearchInput from "../../components/SearchInput";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import { KakiTotal } from "./tabelUang";
 
@@ -80,8 +81,7 @@ function PartyPicker({ index, types, required, partyType, partyId, onChange }) {
       )}
       {jenis && (
         <>
-          <input data-testid={`je-line-party-q-${index}`} className="field py-1 text-fs-12" value={q}
-            onChange={(e) => setQ(e.target.value)} aria-label={`Cari ${JENIS_PIHAK[jenis] || "pihak"} baris ${index + 1}`}
+          <SearchInput testId={`je-line-party-q-${index}`} value={q} onChange={setQ} ariaLabel={`Cari ${JENIS_PIHAK[jenis] || "pihak"} baris ${index + 1}`}
             placeholder={`Cari ${(JENIS_PIHAK[jenis] || "pihak").toLowerCase()}…`} />
           <KNSelect data-testid={`je-line-party-${index}`} className="field py-1 text-fs-12" value={partyId}
             onValueChange={(v) => onChange({ party_type: jenis, party_id: v })} options={options} searchable

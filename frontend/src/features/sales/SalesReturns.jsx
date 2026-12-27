@@ -307,7 +307,7 @@ export default function SalesReturns({ currentUser, onNavigate, onOpenDocument, 
         )} />
 
       {/* Rincian = jendela di atas daftar (rancangan Des 2026): saringan, halaman, dan posisi gulir daftar tidak hilang. */}
-      <DetailModal open={Boolean(selected)} onClose={tutupRincian} framed size="xl" label={`Rincian ${selected?.number || "retur"}`} testId="return-window">
+      <DetailModal open={Boolean(selected)} onClose={tutupRincian} framed size="xl" label={`Rincian ${selected?.number || "retur"}`} judul="Rincian retur" testId="return-window">
         {selected && (
         <ReturnDetail
           ret={selected}

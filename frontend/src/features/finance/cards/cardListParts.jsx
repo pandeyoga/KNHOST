@@ -1,13 +1,13 @@
 /**
  * cardListParts (G4-A, Kartu Bagian 1 — E1/E3) — bagian bersama DAFTAR kartu pelanggan & pemasok.
  *
- *  · `useTampilKartu(kunci)` — saringan "Tampilkan: Semua | Terbuka" (bawaan Semua: pemilik minta riwayat lama ikut),
+ *  · `useTampilKartu(kunci)` — saringan "Semua status | Masih terbuka" (bawaan Semua: pemilik minta riwayat lama ikut),
  *    tersimpan per sesi di `sessionStorage` `kn_kartu_tampil:<kunci>`; baca/tulis dalam try/catch (jendela privat,
  *    situs diblokir → tetap Semua, tanpa galat).
  *  · `useCardList(endpoint, …)` — daftar berhalaman di SERVER (`hooks/usePagedList`, 10 per halaman, cari terdebounce);
  *    `params[stateParam] = tampil` hanya bila daftar punya saringan; ganti Tampilkan / cari / params → halaman 1.
  *    `hasMore` = `has_more` server bila ada, selain itu dari `total` (jadwal tagihan tidak mengirim `has_more`).
- *  · `CardListBar` — kotak cari + dropdown Tampilkan + "N <label>" (bilah daftar, `04_POLA_UI` §2.A; dropdown, bukan chip).
+ *  · `CardListBar` — bilah daftar baku (`ListToolbar`): kotak cari + dropdown status + "N <label>".
  *  · `CardListBody` — memuat / galat (coba lagi) / kosong ("Belum ada …" atau "Tidak ada … terbuka.") dibedakan.
  *  · `CardListFoot` — `KNPager` (pembungkus `PaginationBar` baku).
  *  · `ItemRow` + `CardItemLines` — baris barang SEBARIS di bawah baris dokumen (`<td colSpan>` menjorok, `PreviewLines
@@ -17,15 +17,15 @@
  * pernah disembunyikan (12-NM-07).
  */
 import { useCallback, useMemo, useState } from "react";
-import KNSelect from "../../../components/KNSelect";
+import FilterSelect from "../../../components/FilterSelect";
 import KNPager from "../../../components/KNPager";
 import ErrorNotice from "../../../components/ErrorNotice";
-import { SearchBox } from "../../../components/ListPageParts";
+import SearchInput from "../../../components/SearchInput";
 import { usePagedList } from "../../../hooks/usePagedList";
 import { PreviewLines } from "../../documents/preview/previewParts";
 
 export const KARTU_PER_HALAMAN = 10;
-export const TAMPIL_OPSI = [{ value: "all", label: "Semua" }, { value: "open", label: "Terbuka" }];
+export const TAMPIL_OPSI = [{ key: "all", label: "Semua status" }, { key: "open", label: "Masih terbuka" }];
 const kunciSesi = (k) => `kn_kartu_tampil:${k}`;
 
 function bacaTampil(kunci) {
@@ -55,12 +55,7 @@ export function useTampilKartu(kunci) {
 }
 
 export function TampilSelect({ value, onChange, testId }) {
-  return (
-    <span className="flex items-center gap-1 text-fs-12 text-kn-text-2">
-      Tampilkan
-      <KNSelect value={value} onValueChange={onChange} options={TAMPIL_OPSI} className="field w-28" data-testid={testId} />
-    </span>
-  );
+  return <FilterSelect value={value} onChange={onChange} options={TAMPIL_OPSI} testId={testId} ariaLabel="Saring status" />;
 }
 
 /** Daftar kartu berhalaman di server. Mengembalikan isi `usePagedList` + `raw` (badan jawaban), `tampil`, `q`. */
@@ -80,15 +75,10 @@ export function useCardList(endpoint, { tampilKey = null, stateParam = "state", 
 
 export function CardListBar({ testId, label, total = 0, q = "", onQ, tampil, onTampil, placeholder = "Cari nomor atau barang", children }) {
   return (
-    <div className="mb-1 flex flex-wrap items-center gap-2" data-testid={`${testId}-bar`}>
-      {onQ ? (
-        <SearchBox value={q} onChange={onQ} placeholder={placeholder} testId={`${testId}-search`}>
-          {onTampil && <TampilSelect value={tampil} onChange={onTampil} testId={`${testId}-tampil`} />}
-        </SearchBox>
-      ) : (
-        onTampil && <div className="filter-bar"><TampilSelect value={tampil} onChange={onTampil} testId={`${testId}-tampil`} /></div>
-      )}
-      <span className="whitespace-nowrap text-fs-12 text-kn-text-2" data-testid={`${testId}-count`}>{total} {label}</span>
+    <div className="kn-toolbar" data-testid={`${testId}-bar`}>
+      {onQ && <SearchInput value={q} onChange={onQ} placeholder={placeholder} testId={`${testId}-search`} />}
+      {onTampil && <TampilSelect value={tampil} onChange={onTampil} testId={`${testId}-tampil`} />}
+      <span className="kn-toolbar-count" data-testid={`${testId}-count`}>{total} {label}</span>
       {children}
     </div>
   );

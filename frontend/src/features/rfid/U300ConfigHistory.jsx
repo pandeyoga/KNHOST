@@ -35,12 +35,8 @@ export default function U300ConfigHistory({ device, open, onClose, isAdmin, onRe
   const rows = data?.versions || [];
   return (
     <DetailModal open={open} onClose={onClose} label={`Riwayat versi profil ${device.name}`} size="lg" framed
-      testId="u300-history">
+      testId="u300-history" ket={data ? `${data.total} versi` : null}>
       <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-fs-18 font-bold">Riwayat versi profil {device.name}</h2>
-          <span className="text-fs-13 text-kn-text-2">{data ? `${data.total} versi` : ""}</span>
-        </div>
         {error && <ErrorNotice message={error} onRetry={load} testId="u300-history-error" />}
         {loading && !data && <div className="h-16 animate-pulse rounded bg-kn-neutral-soft" />}
         {data && data.total === 0 && <p className="text-fs-12 text-kn-text-2">Belum ada versi profil yang diterbitkan.</p>}

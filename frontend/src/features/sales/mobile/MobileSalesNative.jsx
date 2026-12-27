@@ -112,7 +112,7 @@ export function MobileSpecialOrders({ user, focusId = null }) {
   const [kendala, setKendala] = useState("");
   if (openId) return <MobileSpecialOrderDetail id={openId} user={user} kendala={kendala} onBack={() => { setOpenId(null); setKendala(""); }} />;
   return (
-    <div className="p-3" data-testid="m-special-orders">
+    <div data-testid="m-special-orders">
       <DaftarPesananKhusus hp tahap={tahap} onTahap={setTahap} onBuka={(o) => setOpenId(o.id)}
         onBuat={can(user?.permissions, "order", "create") ? () => setBuat(true) : null} />
       {buat && <CreateSpecialOrderForm onCancel={() => setBuat(false)}

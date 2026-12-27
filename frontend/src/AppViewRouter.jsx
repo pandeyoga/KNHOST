@@ -441,7 +441,7 @@ export default function AppViewRouter(props) {
       {activeView === "purchase-returns" && <PurchaseReturns currentUser={user} selectedEntity={selectedEntity} {...focusDocProps} />}
       {activeView === "vendor-bills" && <VendorBillsView currentUser={user} selectedEntity={selectedEntity} {...focusDocProps} onOpenDocument={openDocument} />}
       {activeView === "gr-ir" && <GrIrView />}
-      {/* S5 (pelatihan 18 Nov) — Keuangan › Hutang › Hutang per Pemasok (pasangan Piutang › Saldo & Umur). */}
+      {/* S5 (pelatihan 18 Nov) — Keuangan › Hutang › Per Pemasok (pasangan Piutang › Per Pelanggan). */}
       {activeView === "ap-by-supplier" && <APBySupplierView currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "expense-vendors" && <ExpenseVendorsView currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "recurring-bills" && <RecurringTemplatesView kind="tagihan" currentUser={user} selectedEntity={selectedEntity} />}

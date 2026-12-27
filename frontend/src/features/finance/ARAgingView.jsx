@@ -34,7 +34,7 @@ import useIsMobile from "../../hooks/useIsMobile";
 import { formatCurrency, formatDecimal } from "../../utils/formatters";
 import ARAgingDetail from "./ARAgingDetail";
 // Fase 3 · P4 (D-12 B) — kelompok umur dari util bersama (sama dengan Uang Muka Pelanggan). PK-41 — judul dari server.
-import { bucketColumns } from "./agingBuckets";
+import { bucketColumns, persenLewat } from "./agingBuckets";
 import { Angka, KakiTotal, useHalaman } from "./tabelUang";
 // INV-ROLE-01 — wewenang dibaca dari IZIN, bukan dari daftar nama peran.
 import { can } from "../../config/roles";
@@ -169,9 +169,6 @@ export default function ARAgingView({ selectedEntity, currentUser, focusDoc, onC
       b90_plus: sum("b90_plus"), total: sum("outstanding"), penalty_actual: sum("penalty_actual"), denda: sum("denda") };
   }, [filtered, rows, totals]);
 
-  // G1-51 — persen kecil (> 0 tetapi < 0,5%) tidak dibulatkan menjadi "0%".
-  const overdueRaw = totals.total > 0 ? (totals.overdue / totals.total) * 100 : 0;
-  const overduePct = overdueRaw > 0 && overdueRaw < 1 ? "<1" : Math.round(overdueRaw);
   /**
    * INV-ROLE-01 (AUDIT PERAN 2026-08-15) — dulu `["admin","manager"].includes(role)`.
    * Peran `finance` justru pemegang izin `penalty.issue` (E8.1b: "denda perlu
@@ -218,7 +215,7 @@ export default function ARAgingView({ selectedEntity, currentUser, focusDoc, onC
       <MetricRow testId="ar-kpi" items={[
         { label: "Belum lunas", value: formatCurrency(totals.total), hint: `${totals.customers || 0} pelanggan · ${totals.orders || 0} pesanan`,
           testId: "ar-kpi-total", onClick: () => setKartu("semua"), active: kartu === "semua" },
-        { label: "Lewat jatuh tempo", value: formatCurrency(totals.overdue), hint: `${formatDecimal(overduePct)}% dari belum lunas`,
+        { label: "Lewat jatuh tempo", value: formatCurrency(totals.overdue), hint: `${persenLewat(totals.overdue, totals.total)}% dari belum lunas`,
           tone: "var(--kn-danger-text)", testId: "ar-kpi-overdue", onClick: pilih("lewat"), active: kartu === "lewat" },
         { label: "Belum jatuh tempo", value: formatCurrency(totals.current), hint: "termasuk pesanan belum dikirim",
           testId: "ar-kpi-current", onClick: pilih("belum"), active: kartu === "belum" },
@@ -289,7 +286,7 @@ export default function ARAgingView({ selectedEntity, currentUser, focusDoc, onC
           berada di bawah tabel ringkasan + catatan kaki (di luar pandangan). */}
       {selected && (
         <DetailModal onClose={() => { setSelected(null); setDetail(null); setPaidMsg(""); setAccrueMsg(null); }}
-          label="Rincian piutang pelanggan" testId="ar-aging-detail-modal" framed showClose={false}>
+          label="Rincian piutang pelanggan" testId="ar-aging-detail-modal" framed tutupTestId="ar-aging-detail-close">
           <ARAgingDetail
             detail={detail}
             customerId={selected}
@@ -299,7 +296,6 @@ export default function ARAgingView({ selectedEntity, currentUser, focusDoc, onC
             accruing={accruing === selected}
             onAccrue={() => accrue(selected)}
             onRefresh={() => openDetail(selected)}
-            onClose={() => { setSelected(null); setDetail(null); setPaidMsg(""); setAccrueMsg(null); }}
             accrueNotice={accrueMsg}
             selectedEntity={selectedEntity}
             onPay={(orderId = "") => setPayFor({ orderId })}

@@ -44,7 +44,7 @@ jest.mock("../../components/KNSelect", () => {
 jest.mock("recharts", () => {
   const Pass = ({ children }) => <div>{children}</div>;
   const Nil = () => null;
-  return { ResponsiveContainer: Pass, BarChart: Pass, LineChart: Pass, Bar: Pass, Line: Nil, Cell: Nil,
+  return { ResponsiveContainer: Pass, ComposedChart: Pass, Bar: Pass, Line: Nil, Area: Nil, ReferenceLine: Nil, LabelList: Nil, Cell: Nil,
     XAxis: Nil, YAxis: Nil, CartesianGrid: Nil, Tooltip: Nil };
 });
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;

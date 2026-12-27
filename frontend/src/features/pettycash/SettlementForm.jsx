@@ -157,7 +157,7 @@ export default function SettlementForm({ categories, preselectPd, selectedEntity
           {/* Expense lines */}
           {/* UAT 24 Okt (audit UI tahap 2) — G1-41: kolom tanggal 120→160px (dulu "Min, 25 Okt…" terpotong tanpa tahun). */}
           <div className="rounded-md border border-kn-divider overflow-x-auto">
-            <div className="min-w-[640px] grid grid-cols-[160px_1.5fr_1fr_130px_36px] bg-kn-neutral-soft px-3 py-1.5 text-fs-12 font-bold text-kn-text-2">
+            <div className="min-w-[640px] grid kn-kepala-baris grid-cols-[160px_1.5fr_1fr_130px_36px] px-3 py-2">
               <span>Tanggal</span><span>Uraian</span><span>Kategori</span><span className="text-right">Nominal</span><span></span>
             </div>
             {lines.map((l, i) => (

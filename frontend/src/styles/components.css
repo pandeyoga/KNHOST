@@ -32,7 +32,8 @@
 .btn-primary,
 .primary-button { color: #fff; background: var(--kn-action); }
 .primary-button:hover, .btn-primary:hover { background: var(--kn-action-hover); }
-.secondary-button, .btn-secondary { color: var(--kn-text); background: #fff; border-color: var(--kn-button-border); }
+.primary-button, .btn-primary { box-shadow: 0 1px 2px rgba(0, 60, 140, .35); }
+.secondary-button, .btn-secondary { color: var(--kn-text); background: var(--kn-surface); border-color: var(--kn-button-border); box-shadow: var(--kn-shadow-button); }
 .secondary-button:hover, .btn-secondary:hover { background: var(--kn-side); }
 .btn-danger,
 .danger-button { color: #fff; background: var(--kn-danger); }
@@ -42,13 +43,13 @@
 .icon-button {
   display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
   width: var(--control-h); height: var(--control-h); border-radius: var(--r-md);
-  background: #fff; border: 1px solid var(--kn-button-border); color: var(--kn-neutral);
+  background: var(--kn-surface); border: 1px solid var(--kn-button-border); box-shadow: var(--kn-shadow-button); color: var(--kn-neutral);
   cursor: pointer; transition: background-color .14s ease, color .14s ease;
 }
 .icon-button:hover { background: var(--kn-side); }
 .primary-button:disabled, .secondary-button:disabled, .danger-button:disabled, .ghost-button:disabled,
 .btn-primary:disabled, .btn-secondary:disabled, .btn-danger:disabled, .icon-button:disabled {
-  cursor: not-allowed; background: var(--kn-disabled); color: var(--kn-text-2); border-color: transparent; opacity: 1;
+  cursor: not-allowed; background: var(--kn-disabled); color: var(--kn-text-2); border-color: var(--kn-divider); box-shadow: none; opacity: 1;
 }
 /* Fokus papan tombol: garis 2 px warna aksi, sama untuk semua yang bisa ditekan. */
 .nav-button:focus-visible, .sidebar-item:focus-visible, .interactive-card:focus-visible,
@@ -68,6 +69,9 @@
     min-height: var(--control-h-sm); padding: 0 10px; font-size: 12px; line-height: 16px; border-radius: 8px;
   }
   table tbody td .icon-button:not(.btn-touch) { width: var(--control-h-sm); height: var(--control-h-sm); border-radius: 8px; }
+  /* Tombol biasa di baris: biru lembut tanpa bayangan, supaya terbaca sebagai aksi baris, bukan kotak kosong. */
+  table tbody td :is(.secondary-button, .btn-secondary):not(:disabled) { background: var(--kn-action-soft); border-color: transparent; box-shadow: none; color: var(--kn-tile-icon); }
+  table tbody td :is(.secondary-button, .btn-secondary):not(:disabled):hover { border-color: var(--kn-action); }
 }
 /* HP: sasaran tekan minimal 44 px. */
 @media (max-width: 640px) {
@@ -77,11 +81,15 @@
   .icon-button:not(.btn-touch) { width: 44px; height: 44px; }
 }
 
+/* Tanda tanya bantuan: tanpa kotak dan bayangan, supaya tidak terbaca sebagai tombol aksi. */
+.icon-button.kn-tanya { border-color: transparent; background: transparent; box-shadow: none; }
+
 /* === ISIAN — satu bentuk untuk semua nama kelas isian (dulu enam salinan dengan tepi & tinggi berbeda) ===
-   Batas #8A8A8E (3,44:1, WCAG 1.4.11); petunjuk di dalam isian #6B6B73 (5,28:1). */
+   Batas --kn-field-border (3,5:1, WCAG 1.4.11); petunjuk di dalam isian --kn-text-2. Bayangan dalam yang tipis membedakannya
+   dari tombol: isian masuk ke dalam, tombol menonjol. */
 .field, .input-field, .form-input, .input, .field-input, .form-select, .textarea {
   min-height: var(--control-h); padding: 7px 10px;
-  border: 1px solid var(--kn-field-border); border-radius: var(--r-md); background: #fff; outline: none;
+  border: 1px solid var(--kn-field-border); border-radius: var(--r-md); background: var(--kn-surface); box-shadow: var(--kn-shadow-field); outline: none;
   font-family: inherit; font-size: 13px; line-height: 18px; color: var(--kn-text);
   transition: border-color .14s ease, box-shadow .14s ease;
 }
@@ -93,9 +101,23 @@
   background: var(--kn-disabled); border-color: var(--kn-divider); color: var(--kn-text-2);
 }
 :is(.field, .input-field, .form-input, .input, .field-input, .form-select, .textarea)[aria-invalid="true"] { border-color: var(--kn-danger); }
+/* Pilihan (KNSelect, juga saringan daftar): tulisan tebal dan panah di ubin biru; tersaring = biru lembut dengan tanda hapus. */
+.kn-pilih.kn-pilih { padding-right: 7px; font-weight: 600; font-size: 13px; text-align: left; }
+.kn-pilih[data-kn-empty="true"] { font-weight: 500; }
+/* Saringan daftar: "Semua …" adalah pilihan, bukan isian yang belum diisi. */
+:is(.kn-toolbar, .kn-saring-kartu) .kn-pilih { font-weight: 600; color: var(--kn-text); }
+:is(.kn-toolbar, .kn-saring-kartu) .kn-pilih.is-aktif { color: var(--kn-action); }
+.kn-pilih-panah { box-sizing: border-box; flex: none; width: 18px; height: 18px; margin-left: 8px; padding: 2px; border-radius: 5px; background: var(--kn-tile); color: var(--kn-tile-icon); }
+.kn-pilih:disabled .kn-pilih-panah { opacity: .5; }
+.kn-pilih.is-aktif { border-color: var(--kn-action); background: var(--kn-action-soft); color: var(--kn-action); }
+.kn-pilih-hapus { display: grid; place-items: center; flex: none; width: 22px; height: 22px; margin-left: 6px; border-radius: 6px; color: var(--kn-action); cursor: pointer; }
+.kn-pilih-hapus:hover { background: var(--kn-tile); }
+@media (max-width: 640px) { .kn-pilih-panah { width: 24px; height: 24px; padding: 4px; } .kn-pilih-hapus { width: 36px; height: 36px; margin-block: -8px; } }
 .textarea { width: 100%; resize: vertical; min-height: 72px; box-sizing: border-box; }
 @media (max-width: 640px) {
   :is(.field, .input-field, .form-input, .input, .field-input, .form-select, .textarea) { min-height: 44px; font-size: 16px; line-height: 24px; }
+  /* Huruf 16 px hanya perlu untuk isian ketik (iPhone memperbesar layar bila kurang); pemilih berupa tombol cukup 14 px. */
+  button:is(.field, .form-input) { font-size: 14px; }
 }
 /* EPIC 0 — width default penuh, TAPI 0-specificity via :where() agar utility
    Tailwind (w-[150px], w-28, w-full, dll) MENANG tanpa perlu `!important`.
@@ -137,12 +159,12 @@
 .metric-card, .metric-tile, .stat-card {
   display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: start; align-items: center; column-gap: 8px; row-gap: 4px;
   width: 100%; height: 100%; min-height: 84px; padding: 12px 14px 13px; text-align: left;
-  background: #fff; border: 1px solid var(--kn-divider); border-radius: var(--r-lg); color: var(--kn-text);
+  background: var(--kn-surface); border: 1px solid var(--kn-line); border-radius: var(--r-lg); box-shadow: var(--kn-shadow-card); color: var(--kn-text);
 }
 .metric-tile, .stat-card { display: block; height: auto; min-height: 0; }
 .metric-card .metric-icon {
-  grid-row: 1; width: 28px; height: 28px; border-radius: 999px; display: grid; place-items: center; flex-shrink: 0;
-  background: var(--kn-action-soft); color: var(--kn-action);
+  grid-row: 1; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; flex-shrink: 0;
+  background: var(--kn-tile); color: var(--kn-tile-icon);
 }
 .metric-card .metric-icon svg { width: 15px; height: 15px; }
 /* Pembungkus label+angka+keterangan "dibuka" supaya label sebaris dengan ikon, angka di baris berikutnya. */
@@ -218,12 +240,12 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 .qr-cell.off { background: transparent; }
 
 /* === Section header (dense) === */
-.section-card { background: #fff; border: 1px solid var(--kn-divider); border-radius: var(--r-lg); }
 .section-head {
   display: flex; align-items: center; justify-content: space-between;
   gap: 12px;
   padding: 10px 14px;
-  border-bottom: 1px solid var(--solid-line);
+  border-bottom: 1px solid var(--kn-line);
+  background: var(--kn-side);
 }
 .section-head h2 { font-size: 14px; font-weight: 700; margin: 0; letter-spacing: -0.005em; }
 /* Label kecil huruf kapital — bawaan untuk SEMUA pemakaian `.kicker` (label isian di drawer/wizard
@@ -323,13 +345,14 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 @media (max-width: 900px) { .detail-grid-2col { grid-template-columns: 1fr; } }
 
 .section-card {
-  background: #fff; border: 1px solid var(--line); border-radius: var(--r-lg);
+  background: var(--kn-surface); border: 1px solid var(--kn-line); border-radius: var(--r-lg); box-shadow: var(--kn-shadow-card);
   overflow: hidden;
 }
+:is(.section-card, .kn-modal-body, .kn-sheet-body, .kn-detail-frame) :is(.section-card, .metric-card, .metric-tile, .stat-card) { box-shadow: none; }
 .section-header {
   display: flex; align-items: center; gap: 8px;
   padding: 12px 14px; font-size: 12px; font-weight: 700; color: var(--ios-muted-2);
-  border-bottom: 1px solid var(--kn-divider); background: #fff;
+  border-bottom: 1px solid var(--kn-line); background: var(--kn-side);
 }
 .section-notes {
   padding: 10px 14px; font-size: 13px; color: var(--ios-muted-2);
@@ -410,8 +433,23 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 .pill-purple  { background: rgba(107,33,154,0.10); color: #6B219A; }
 
 /* form-card */
+/* Kepala kartu dua baris (antrean meja). */
+.kn-kepala-kartu { background: var(--kn-side); border-radius: calc(var(--r-lg) - 1px) calc(var(--r-lg) - 1px) 0 0; }
+/* Bagian berjudul (`Bagian` di components/Kotak.jsx). Di halaman = kartu dengan kepala; di jendela = kotak tipis; di dalam kartu = judul saja. */
+.kn-bagian { padding: 12px 14px 14px; background: var(--kn-surface); border: 1px solid var(--kn-line); border-radius: var(--r-lg); box-shadow: var(--kn-shadow-card); }
+.kn-bagian-kepala {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; min-height: 40px;
+  margin: -12px -14px 12px; padding: 6px 14px; border-bottom: 1px solid var(--kn-line); border-radius: calc(var(--r-lg) - 1px) calc(var(--r-lg) - 1px) 0 0; background: var(--kn-side);
+}
+.kn-bagian .rt { border-color: var(--kn-divider); border-radius: 10px; box-shadow: none; }
+:is(.kn-modal-card, .kn-detail-frame, .kn-jendela-panel, .m-sheet) .kn-bagian { border-color: var(--kn-divider); border-radius: 10px; box-shadow: none; }
+:is(.kn-modal-card, .kn-detail-frame, .kn-jendela-panel, .m-sheet) .kn-bagian-kepala { min-height: 36px; padding-block: 4px; border-color: var(--kn-divider); border-radius: 9px 9px 0 0; }
+:is(.section-card, .kn-bagian, .m-card, .form-section, .kn-aturan) .kn-bagian { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+:is(.section-card, .kn-bagian, .m-card, .form-section, .kn-aturan) .kn-bagian-garis { padding-top: 12px; border-top: 1px solid var(--kn-divider); }
+:is(.section-card, .kn-bagian, .m-card, .form-section, .kn-aturan) .kn-bagian-kepala { min-height: 0; margin: 0 0 6px; padding: 0; border: 0; background: none; }
+
 .form-card {
-  background: #fff; border: 1px solid var(--line); border-radius: var(--r-lg);
+  background: var(--kn-surface); border: 1px solid var(--kn-line); border-radius: var(--r-lg); box-shadow: var(--kn-shadow-card);
   padding: 24px; display: flex; flex-direction: column; gap: 20px;
 }
 .form-row-2col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
@@ -421,7 +459,7 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 .form-actions { display: flex; justify-content: flex-end; gap: 10px; padding-top: 8px; }
 .req { color: #FF3B30; }
 /* === TAB — satu bentuk: teks tebal abu, aktif biru dengan garis bawah 2 px === */
-.tab-bar { display: flex; gap: 2px; flex-wrap: wrap; border-bottom: 1px solid var(--kn-divider); margin-bottom: 12px; }
+.tab-bar { display: flex; gap: 2px; flex-wrap: wrap; border-bottom: 1px solid var(--kn-line); margin-bottom: 12px; }
 .tab-button {
   display: inline-flex; align-items: center; gap: 6px; padding: 9px 12px 10px; margin-bottom: -1px;
   font-family: inherit; font-size: 13px; line-height: 18px; font-weight: 700; color: var(--kn-text-2); white-space: nowrap;
@@ -440,7 +478,7 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 .tab-pills { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
 .tab-pill {
   min-height: 28px; padding: 4px 12px; font-family: inherit; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--kn-neutral);
-  background: #fff; border: 1px solid var(--kn-button-border); border-radius: 999px; cursor: pointer; white-space: nowrap;
+  background: var(--kn-surface); border: 1px solid var(--kn-button-border); border-radius: 999px; cursor: pointer; white-space: nowrap;
 }
 .tab-pill:hover { background: var(--kn-side); }
 .tab-pill.active { background: var(--kn-action-soft); color: var(--kn-action); border-color: var(--kn-action); }
@@ -566,17 +604,29 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
    ══════════════════════════════════════════════════════════════════════════ */
 .view-container { display: flex; flex-direction: column; gap: 12px; }
 
-/* === TABEL — tanpa kotak kartu, kepala abu tebal, baris 40 px satu baris teks, garis tipis === */
-.table-wrap, .table-container { width: 100%; max-width: 100%; overflow-x: auto; background: #fff; }
+/* === TABEL — kepala biru tua bertulisan putih (dipilih pemilik 27 Des 2026), baris 42 px satu baris teks, belang tipis ===
+   Aturan kepala di bawah berlaku untuk SEMUA tabel di layar dan jendela; cetakan dan pratinjau dokumen memakai `.kn-tabel-polos`. */
+.table-wrap, .table-container { width: 100%; max-width: 100%; overflow-x: auto; background: var(--kn-surface); }
 .data-table { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 18px; color: var(--kn-text); }
 .data-table thead th {
-  position: sticky; top: 0; z-index: 1; background: #fff; text-align: left; white-space: nowrap;
-  padding: 9px 10px; font-size: 12px; line-height: 16px; font-weight: 700; color: var(--kn-text-2);
-  border-bottom: 1px solid var(--kn-divider);
+  position: sticky; top: 0; z-index: 1; background-color: var(--kn-head); text-align: left; white-space: nowrap;
+  padding: 11px 10px; font-size: 12.5px; line-height: 16px; font-weight: 700; color: var(--kn-head-text);
 }
+/* Daftar isian yang disusun dengan kisi (bukan <table>), mis. baris biaya: kepalanya sama. */
+.kn-kepala-baris { background: var(--kn-head); color: var(--kn-head-text); font-size: 12.5px; line-height: 16px; font-weight: 700; }
+/* Pemisah kolom: garis pendek di tengah kepala. */
+:where(#root, [role="dialog"], .m-shell) :where(table:not(.kn-tabel-polos) > thead > tr) > th + th {
+  background-image: linear-gradient(var(--kn-head-line), var(--kn-head-line)); background-size: 1px 16px; background-position: 0 50%; background-repeat: no-repeat;
+}
+/* Tombol urut, bantuan, dan ikon di kepala ikut putih. */
+table:not(.kn-tabel-polos) > thead > tr > th :is(button, a, svg, span, label):not(input) { color: inherit; }
+table:not(.kn-tabel-polos) > thead > tr > th :is(button, a) { border-color: transparent; background-color: transparent; box-shadow: none; }
+table:not(.kn-tabel-polos) > thead > tr > th :is(button, a):focus-visible { outline-color: #fff; }
+:where(.data-table tbody tr) { background-color: var(--kn-surface); }
+:where(.data-table tbody tr:nth-child(even)) { background-color: var(--kn-zebra); }
 .data-table tbody td { height: var(--row-h); padding: 4px 10px; border-bottom: 1px solid var(--kn-row); vertical-align: middle; }
 .data-table td.tabular-nums, .data-table td.font-mono { white-space: nowrap; }
-.data-table tbody tr:hover { background: var(--kn-side); }
+.data-table tbody tr:hover { background: var(--kn-action-soft); }
 .data-table td.text-right, .data-table th.text-right { text-align: right; }
 
 /* UAT 24 Okt (audit UI, HP 390px) — tabel di layar sempit: GESER HORIZONTAL, bukan diperas.
@@ -676,16 +726,17 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 :where(#root) table { border-collapse: collapse; }
 /* Tabel biasa memakai rupa yang sama dengan `.data-table` (rancangan Des 2026). */
 :where(#root table) :where(th, td) { padding: 6px 10px; vertical-align: middle; }
-:where(#root table thead) th {
-  text-align: left; white-space: nowrap; font-size: 12px; font-weight: 700;
-  color: var(--kn-text-2); background: #fff; border-bottom: 1px solid var(--kn-divider);
+:where(:is(#root, [role="dialog"]) table thead) th {
+  text-align: left; white-space: nowrap; font-size: 12.5px; font-weight: 700;
+  color: var(--kn-head-text); background-color: var(--kn-head);
 }
+#root table.kn-tabel-polos thead th { color: var(--kn-text-2); background: none; border-bottom: 1px solid var(--kn-divider); }
 :where(#root table tbody) tr { border-bottom: 1px solid var(--kn-row); }
 :where(#root table) :where(td.text-right, th.text-right, td.tabular-nums, td.font-mono) { white-space: nowrap; }
 :where(#root table) :where(th.text-right, td.text-right) { text-align: right; }
 :where(#root table) :where(th.text-center, td.text-center) { text-align: center; }
-:where(#root table tfoot) td { border-top: 1px solid var(--kn-divider); background: #fff; font-weight: 700; }
-#root table tr.kn-pager-row td { padding: 0; background: #fff; border-top: 1px solid var(--kn-divider); }
+:where(#root table tfoot) td { border-top: 2px solid var(--kn-line); background: var(--kn-side); font-weight: 700; }
+#root table tr.kn-pager-row td { padding: 0 12px; background: var(--kn-side); border-top: 1px solid var(--kn-divider); }
 
 /* Dropdown ber-portal (Radix Select/Popover/Menu) selalu DI ATAS pop-up mana pun
    (pop-up kini ditumpuk dinamis mulai z 1000 oleh utils/overlayStack.js). */
@@ -739,12 +790,17 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 }
 
 /* ── HubTabs = tab tingkat-1 baku: garis bawah, 13 px tebal (dulu pil hitam membungkus). ── */
-.hub-tabs-wrap { margin-bottom: 12px; }
-.tab-bar.hub-tabs { gap: 2px; margin-bottom: 0; align-items: flex-end; }
+/* Menempel di bawah bilah atas dalam pita putih yang sama (jarak negatif = jarak tepi `#main-content` di App.js). */
+.hub-tabs-wrap { margin: -20px -20px 14px; padding: 0 20px; border-bottom: 1px solid var(--kn-line); background: var(--kn-surface); box-shadow: 0 2px 6px -2px rgba(22, 35, 58, .10); }
+.tab-bar.hub-tabs { gap: 4px; margin-bottom: 0; align-items: flex-end; border-bottom: 0; box-shadow: none; }
+.hub-tabs .tab-button { margin-bottom: 0; padding: 9px 14px 8px; border-radius: 9px 9px 0 0; border-bottom-width: 3px; }
+.hub-tabs .tab-button:hover:not(.active) { background: var(--kn-side); }
+.hub-tabs .tab-button.active { background: var(--kn-action-soft); }
+@media (max-width: 767px) { .hub-tabs-wrap { margin: -16px -16px 12px; padding-inline: 16px; } }
 .hub-tabs-section { display: contents; }
 .hub-tabs-sep { align-self: center; width: 1px; height: 16px; margin: 0 6px; background: var(--line); flex-shrink: 0; }
 .hub-tabs-caption {
-  margin: 4px 0 0; font-size: 12px; font-weight: 700; color: var(--kn-text-2);
+  margin: 0; padding: 4px 0; border-top: 1px solid var(--kn-divider); font-size: 12px; line-height: 16px; font-weight: 700; color: var(--kn-text-2);
 }
 
 /* ── FilterChips — saringan segmen (bukan tab). ──
@@ -753,13 +809,13 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 .filter-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
 .filter-chip {
   display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 4px 11px;
-  border: 1px solid var(--line); border-radius: 999px; background: #fff; color: #3A3A3C;
+  border: 1px solid var(--kn-button-border); border-radius: 999px; background: var(--kn-surface); color: var(--kn-neutral);
   font-size: 12px; font-weight: 600; white-space: nowrap; transition: background-color .15s, border-color .15s, color .15s;
 }
-.filter-chip:hover { border-color: rgba(0,122,255,.45); color: var(--ios-blue-strong); }
+.filter-chip:hover { border-color: var(--kn-action); color: var(--kn-action); }
 .filter-chip.active { background: var(--kn-action-soft); border-color: var(--kn-action); color: var(--kn-action); }
 .filter-chip-count {
-  min-width: 18px; padding: 0 5px; border-radius: 9px; background: #F2F2F7; color: #6B6B73;
+  min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--kn-neutral-soft); color: var(--kn-text-2);
   font-size: 12px; font-weight: 700; line-height: 18px; text-align: center;
 }
 .filter-chip.active .filter-chip-count { background: #fff; color: var(--kn-action); }
@@ -774,7 +830,17 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 
 /* ── ResponsiveTable — kepala tabel SELALU ada (juga saat memuat/kosong/galat); satu baris teks; di ≤640 px baris ringkas
       dua lapis (pihak + angka, lalu nomor + status) dipisah garis tipis, bukan kotak kartu. ── */
-.rt { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.rt {
+  display: flex; flex-direction: column; min-width: 0; overflow: clip; background: var(--kn-surface);
+  border: 1px solid var(--kn-line); border-radius: var(--r-lg); box-shadow: var(--kn-shadow-card);
+}
+/* Di dalam kartu atau jendela: bingkainya sendiri tanpa bayangan; menempel penuh bila kartunya tidak berjarak tepi. */
+:is(.section-card, .m-card, .kn-modal-card, .kn-detail-frame, .kn-jendela-panel, .m-sheet, .form-section) .rt { border-color: var(--kn-divider); border-radius: 10px; box-shadow: none; }
+:is(.section-card:not(.section-pad), .m-card) > .rt { border: 0; border-radius: 0; }
+.rt-foot { padding: 8px 12px; border-top: 1px solid var(--kn-line); background: var(--kn-side); }
+.rt-foot:empty { display: none; }
+.rt-foot > .kn-pager { padding: 0; }
+.rt .kn-pager:not(.rt-foot > .kn-pager, td .kn-pager) { padding: 8px 12px; border-top: 1px solid var(--kn-line); background: var(--kn-side); }
 .rt .data-table tr.rt-clickable { cursor: pointer; }
 .rt .data-table tr.rt-clickable:focus-visible { outline: 2px solid var(--kn-focus); outline-offset: -2px; }
 .rt .data-table td { max-width: var(--rt-cell-max, 260px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -784,7 +850,7 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 .rt .data-table th.rt-actions, .rt .data-table td.rt-actions { text-align: right; white-space: nowrap; max-width: none; overflow: visible; }
 .rt .data-table td.rt-actions > :is(button, a, span, div) { vertical-align: middle; }
 .rt .data-table td.rt-actions > * + :is(button, a, span) { margin-left: 6px; }
-.rt .data-table .rt-sticky { position: sticky; right: 0; background: #fff; box-shadow: -6px 0 8px -6px rgba(0,0,0,.12); }
+.rt .data-table .rt-sticky { position: sticky; right: 0; background-color: inherit; box-shadow: -6px 0 8px -6px rgba(22, 35, 58, .18); }
 /* P1-E — tabel lebih lebar dari tempatnya (hooks/useKolomMuat.js). Dirapatkan: sel teks dan judul boleh lebih sempit, ANGKA
    tetap utuh. Bila masih harus digeser: tepi kanannya memudar (di kiri kolom Aksi yang menempel), jadi angka yang berlanjut di
    baliknya tidak terbaca seolah-olah sudah lengkap. */
@@ -794,7 +860,7 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 .rt .data-table.rt-susun { --rt-cell-max: 120px; }
 .rt .data-table.rt-susun tbody td:not(.rt-num, .rt-actions), .rt .data-table.rt-susun tbody td:not(.rt-num, .rt-actions) :is(span, b) { white-space: normal; overflow-wrap: break-word; }
 .rt .data-table td.rt-num { max-width: none; overflow: visible; }
-.rt-lipat { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; font-size: 12px; line-height: 16px; color: var(--kn-text-2); }
+.rt-lipat { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; padding: 4px 12px; background: var(--kn-side); border-bottom: 1px solid var(--kn-divider); font-size: 12px; line-height: 16px; color: var(--kn-text-2); }
 .rt-lipat .link-button { min-height: 28px; }
 .rt-wadah { position: relative; min-width: 0; }
 .rt-wadah[data-geser]:not(:has(.rt-actions))::after, .rt-wadah[data-geser] .rt-sticky::before {
@@ -811,9 +877,7 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
     linear-gradient(to right, rgba(0,0,0,.22), rgba(0,0,0,0)) left / 12px 100% no-repeat scroll,
     linear-gradient(to left, rgba(0,0,0,.22), rgba(0,0,0,0)) right / 12px 100% no-repeat scroll, #fff;
 }
-.rt .data-table thead .rt-sticky { background: #fff; z-index: 2; }
-.rt .data-table tbody tr:hover .rt-sticky { background: var(--kn-side); }
-.rt .data-table tbody tr.rt-active .rt-sticky { background: var(--kn-action-soft); }
+.rt .data-table thead .rt-sticky { background-color: var(--kn-head); z-index: 2; }
 .rt .data-table tbody tr.rt-state-row:hover { background: transparent; }
 .rt .data-table tbody tr.rt-state-row > td { max-width: none; white-space: normal; padding: 0; border-bottom: 0; }
 /* `below`: isi selebar tabel di bawah barisnya (barang sebuah dokumen), menjorok dan tanpa garis di antaranya. */
@@ -822,9 +886,8 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 .rt .data-table tbody tr.rt-below > td { height: auto; max-width: none; white-space: normal; padding: 0 10px 8px 24px; }
 /* Kolom aksi lekat di kanan untuk tabel biasa (bukan ResponsiveTable): tombol Ubah tetap tampak saat tabel
    lebar bergulir di wadahnya (Penomoran Dokumen KP-T5 — cek visual 14 Nov). */
-.col-sticky-end { position: sticky; right: 0; background: #fff; box-shadow: -6px 0 8px -6px rgba(0,0,0,.12); }
-thead .col-sticky-end { background: #fff; z-index: 2; }
-.data-table tbody tr:hover .col-sticky-end { background: var(--kn-side); }
+.col-sticky-end { position: sticky; right: 0; background-color: inherit; box-shadow: -6px 0 8px -6px rgba(22, 35, 58, .18); }
+thead .col-sticky-end { background-color: var(--kn-head); z-index: 2; }
 /* Tabel bernaskah kolom panjang: judul kolom boleh dua baris agar tabel muat tanpa bergulir di 1280 px. */
 .data-table.head-wrap thead th { white-space: normal; vertical-align: bottom; }
 /* PK-42 (UX-05) — tombol buat yang mati di mode "Semua PT" (`EntityGatedButton`): alasannya tertulis di samping tombol,
@@ -835,11 +898,19 @@ thead .col-sticky-end { background: #fff; z-index: 2; }
 .entity-gated-note { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 8px 12px; font-size: 12px;
   line-height: 16px; color: var(--kn-text); background: var(--kn-neutral-soft); border: 1px solid var(--kn-divider);
   border-radius: var(--r-md, 10px); }
+/* Kosong, memuat, galat: tetap berbentuk tabel. Garis baris samar di belakang pesannya, setinggi daftar yang pendek. */
+.rt-mode-table .rt-state {
+  display: grid; align-content: center; min-height: 336px;
+  background: radial-gradient(closest-side, var(--kn-surface) 58%, transparent) center / 720px 300px no-repeat, repeating-linear-gradient(var(--kn-surface) 0 41px, var(--kn-row) 41px 42px);
+}
+:is(.section-card, .kn-modal-card, .kn-detail-frame, .kn-jendela-panel) .rt-mode-table .rt-state { min-height: 168px; }
+.rt-state .kn-empty-icon { width: 52px; height: 52px; border: 1px solid var(--kn-tile); border-radius: 14px; background: var(--kn-action-soft); color: var(--kn-action); }
+.rt-state .kn-empty-icon svg { width: 24px; height: 24px; }
+.rt-state .kn-empty-title { font-size: 16px; line-height: 24px; }
 .rt-state { padding: 20px 16px; text-align: center; color: var(--kn-text-2); font-size: 13px; }
 .rt-cards { display: grid; grid-template-columns: minmax(0, 1fr); }
-.rt-card { display: grid; gap: 2px; min-width: 0; padding: 10px 12px; background: #fff; border-bottom: 1px solid var(--kn-row); }
-/* Di dalam jendela dan lembar, jarak tepinya sudah ada dari isi jendelanya. */
-:is(.kn-modal-body, .kn-sheet-body, .m-sheet-scroll) .rt-card { padding-inline: 0; }
+.rt-card { display: grid; gap: 2px; min-width: 0; padding: 10px 14px; background: var(--kn-surface); border-bottom: 1px solid var(--kn-row); }
+.rt-card:last-child { border-bottom: 0; }
 .rt-card.rt-clickable { cursor: pointer; }
 .rt-card.rt-clickable:active { background: var(--kn-side); }
 .rt-card-head, .rt-card-line { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-width: 0; }
@@ -870,7 +941,7 @@ thead .col-sticky-end { background: #fff; z-index: 2; }
 /* ── LinkCard — "<Hal> kini dikelola di <Menu › Layar>" + [Buka]. ── */
 .link-card {
   display: flex; align-items: center; gap: 10px; margin: 0; padding: 9px 12px;
-  background: #F5F9FF; border: 1px solid #D6E6FF; border-radius: var(--r-lg); color: #1F1F25; font-size: 12.5px;
+  background: var(--kn-surface); border: 1px solid var(--kn-line); border-radius: var(--r-lg); box-shadow: var(--kn-shadow-card); color: var(--kn-text); font-size: 12.5px;
 }
 .link-card-icon { flex-shrink: 0; color: var(--ios-blue-strong); }
 .link-card-text { flex: 1; min-width: 0; line-height: 1.4; }
@@ -912,9 +983,9 @@ thead .col-sticky-end { background: #fff; z-index: 2; }
 }
 
 /* ── FormSection — bagian form bernomor, bisa dilipat (L-10). ── */
-.form-section { border: 1px solid #EFF0F2; border-radius: var(--r-lg); background: #fff; }
+.form-section { border: 1px solid var(--kn-line); border-radius: var(--r-lg); background: var(--kn-surface); overflow: clip; }
 .form-section + .form-section { margin-top: 10px; }
-.form-section-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; }
+.form-section-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: var(--kn-side); }
 .form-section-toggle {
   display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; padding: 0;
   border: 0; background: none; text-align: left; color: inherit;
@@ -932,7 +1003,7 @@ thead .col-sticky-end { background: #fff; z-index: 2; }
 .form-section-chevron { flex-shrink: 0; color: #8E8E93; transition: transform .15s ease; }
 .form-section.is-closed .form-section-chevron { transform: rotate(-90deg); }
 .form-section-actions { display: flex; flex-shrink: 0; gap: 6px; }
-.form-section-body { padding: 2px 12px 12px; }
+.form-section-body { padding: 12px; border-top: 1px solid var(--kn-line); }
 .form-section-body[hidden] { display: none; }
 
 /* ── MetricRow — nilai 0 netral (L-08). ── */
@@ -965,31 +1036,35 @@ thead .col-sticky-end { background: #fff; z-index: 2; }
   }
   .kn-detail-frame {
     height: 100dvh; max-height: 100dvh !important; border-radius: 0 !important; box-shadow: none !important;
-    padding-top: calc(56px + env(safe-area-inset-top)) !important; overscroll-behavior: contain;
   }
-  /* Panel yang membawa tombol tutup sendiri (`showClose={false}`) tidak perlu ruang untuk × melayang. */
-  .kn-detail-framed:not(:has(> .kn-detail-close)) .kn-detail-frame { padding-top: calc(12px + env(safe-area-inset-top)) !important; }
-  .kn-detail-close { width: 44px !important; height: 44px !important; top: calc(8px + env(safe-area-inset-top)) !important; right: 8px !important; }
+  .kn-detail-frame > .kn-modal-head { flex-shrink: 0; border-radius: 0 !important; padding-top: calc(12px + env(safe-area-inset-top)); }
+  .kn-detail-isi { overscroll-behavior: contain; padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
 }
 /* Cek layar 14 Nov — sub-bagian form berlatar abu muda (sama dengan blok "Badan usaha tambahan"/"Lini produk" di form akun)
    untuk kode baru tanpa hex di JSX. */
-.form-subsection { border: 1px solid #EFF0F2; background: #FAFBFC; border-radius: 6px; padding: 10px; }
+.form-subsection { border: 1px solid var(--kn-divider); background: var(--kn-side); border-radius: var(--r-md); padding: 10px; }
 
 /* ── Jendela baku (FormModal / DetailModal / ConfirmModal) — kepala: judul 16 px + keterangan + tutup; kaki: aksi di kanan. ── */
-.kn-modal-card, .kn-detail-frame { border-radius: var(--r-xl); background: #fff; box-shadow: var(--kn-shadow-modal); }
+.kn-modal-card, .kn-detail-frame, .kn-jendela-panel { border-radius: var(--r-xl); background: var(--kn-surface); box-shadow: var(--kn-shadow-modal); }
+/* Isi jendela tanpa bingkai (panel yang juga dipakai di tempat lain): bergulir sendiri di bawah kepalanya. */
+.kn-jendela-panel { max-height: calc(100dvh - 2rem); overflow-y: auto; }
+.kn-latar-jendela { background: rgba(16, 26, 44, .5); backdrop-filter: blur(2px); }
+.kn-kepala-dialog { margin: -18px -18px 0; padding-right: 48px; }
+.kn-kaki-dialog { margin: 0 -18px -18px; }
+.kn-kepala-panel { position: sticky; top: 0; z-index: 1; border-radius: 0; padding-inline: 16px; }
 .kn-modal-head {
-  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 14px 18px;
-  border-bottom: 1px solid var(--kn-divider); background: #fff; border-radius: var(--r-xl) var(--r-xl) 0 0;
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 12px 18px;
+  border-bottom: 1px solid var(--kn-line); background: var(--kn-side); border-radius: var(--r-xl) var(--r-xl) 0 0;
 }
-.kn-modal-titles { display: flex; min-width: 0; align-items: center; gap: 10px; }
+.kn-modal-titles { display: flex; min-width: 0; min-height: 36px; align-items: center; gap: 10px; }
 .kn-modal-icon {
-  display: grid; place-items: center; flex-shrink: 0; width: 28px; height: 28px; border-radius: 999px;
-  background: var(--kn-action-soft); color: var(--kn-action);
+  display: grid; place-items: center; flex-shrink: 0; width: 30px; height: 30px; border-radius: 9px;
+  background: var(--kn-tile); color: var(--kn-tile-icon);
 }
 .kn-modal-title { margin: 0; font-size: 16px; line-height: 24px; font-weight: 700; color: var(--kn-text); overflow-wrap: anywhere; }
 .kn-modal-subtitle { margin: 0; font-size: 13px; line-height: 18px; color: var(--kn-text-2); }
 .kn-modal-foot {
-  padding: 12px 18px; border-top: 1px solid var(--kn-divider); background: #fff; border-radius: 0 0 var(--r-xl) var(--r-xl);
+  padding: 12px 18px; border-top: 1px solid var(--kn-line); background: var(--kn-side); border-radius: 0 0 var(--r-xl) var(--r-xl);
 }
 .kn-modal-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 /* Tombol yang ditaruh langsung di kaki jendela (tanpa pembungkus) tetap rata kanan dan berjarak. */
@@ -1002,8 +1077,26 @@ thead .col-sticky-end { background: #fff; z-index: 2; }
 @media (max-width: 640px) { .kn-modal-actions > *, .kn-modal-foot:has(> button) > button { flex: 1 1 0; } }
 
 /* ── Bilah daftar baku (ListToolbar): cari · pilihan saringan · jumlah … aksi. Satu tinggi, turun baris bila sempit. ── */
-.kn-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; min-width: 0; }
-.kn-toolbar-count { font-size: 13px; line-height: 18px; color: var(--kn-text-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.kn-toolbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; margin-bottom: 12px; padding: 10px 12px;
+  background: var(--kn-side); border: 1px solid var(--kn-line); border-radius: var(--r-lg); box-shadow: var(--kn-shadow-card);
+}
+/* Bilah tepat di atas tabelnya = satu kartu: cari dan saringan, tabel, lalu halaman. Jarak pembungkusnya (gap/space-y) dinolkan. */
+:is(.view-container, .gap-2, .gap-3, .gap-4) > .kn-toolbar { margin-bottom: 0; }
+.kn-toolbar > .search-box { flex: 1 1 220px; }
+/* Semua isian dan tombol di bilah daftar sama tinggi, dari satu aturan; layar tidak mengatur tingginya sendiri. */
+.kn-toolbar :is(.field, .form-input, .primary-button, .secondary-button, .danger-button, .icon-button):not(.kn-tanya, textarea) { height: var(--control-h); min-height: var(--control-h); padding-top: 0; padding-bottom: 0; }
+.kn-toolbar .icon-button:not(.kn-tanya) { width: var(--control-h); }
+.kn-toolbar-actions > :is(.link-button, .ghost-button) { min-height: var(--control-h); }
+:is(.kn-toolbar:has(+ .rt, + div > .rt:first-child), div:has(+ .rt) > .kn-toolbar:last-child) { margin-bottom: 0; border-radius: var(--r-lg) var(--r-lg) 0 0; border-bottom: 0; box-shadow: none; }
+.kn-toolbar + .rt.rt, .kn-toolbar + div > .rt.rt:first-child, div:has(> .kn-toolbar:last-child) + .rt.rt { border-top-left-radius: 0; border-top-right-radius: 0; }
+:is(.view-container, .gap-3) > :is(.kn-toolbar:has(+ .rt, + div > .rt:first-child), div:has(+ .rt):has(> .kn-toolbar:last-child)) { margin-bottom: -12px; }
+.gap-2 > :is(.kn-toolbar:has(+ .rt, + div > .rt:first-child), div:has(+ .rt):has(> .kn-toolbar:last-child)) { margin-bottom: -8px; }
+.gap-4 > :is(.kn-toolbar:has(+ .rt, + div > .rt:first-child), div:has(+ .rt):has(> .kn-toolbar:last-child)) { margin-bottom: -16px; }
+:is(.space-y-2, .space-y-3, .space-y-4) > :is(.kn-toolbar, div:has(> .kn-toolbar:last-child)) + :is(.rt, div:has(> .rt:first-child)) { margin-top: 0; }
+:is(.section-card, .m-card, .kn-modal-card, .kn-detail-frame, .kn-jendela-panel) .kn-toolbar { border-color: var(--kn-divider); box-shadow: none; }
+:is(.section-card:not(.section-pad), .m-card) > .kn-toolbar { margin-bottom: 0; border-width: 0 0 1px; border-radius: 0; }
+.kn-toolbar-count { padding: 3px 10px; border: 1px solid var(--kn-line); border-radius: 999px; background: var(--kn-surface); font-size: 12px; line-height: 16px; font-weight: 700; color: var(--kn-text); font-variant-numeric: tabular-nums; }
 .kn-toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
 @media (max-width: 640px) {
   .kn-toolbar > .search-box { flex: 1 1 100%; max-width: none; }
@@ -1016,7 +1109,7 @@ thead .col-sticky-end { background: #fff; z-index: 2; }
   display: flex; width: 100%; align-items: center; gap: 10px; min-height: 36px; padding: 6px 10px; border: 0; border-radius: 8px;
   background: none; text-align: left; font-size: 13px; line-height: 18px; color: var(--kn-text); cursor: pointer;
 }
-.kn-menu-item:hover, .kn-menu-item:focus-visible { background: var(--kn-side); outline: none; }
+.kn-menu-item:hover, .kn-menu-item:focus-visible { background: var(--kn-action-soft); outline: none; }
 .kn-menu-item:disabled { color: var(--kn-text-2); cursor: not-allowed; opacity: .6; }
 .kn-menu-item.kn-menu-bahaya { color: var(--kn-danger-text); }
 .kn-menu-item > svg { flex-shrink: 0; }
@@ -1089,7 +1182,7 @@ button.kn-tree-toggle:hover, button.kn-tree-toggle:focus-visible { background: v
 
 /* ── Layar pengaturan: satu baris per aturan, diubah di tempat (AturanList). ── */
 .kn-aturan-judul { margin: 0 0 8px; font-size: 16px; line-height: 24px; font-weight: 700; color: var(--kn-text); }
-.kn-aturan { border: 1px solid var(--kn-divider); border-radius: 12px; }
+.kn-aturan { border: 1px solid var(--kn-line); border-radius: 12px; background: var(--kn-surface); box-shadow: var(--kn-shadow-card); }
 .kn-aturan-butir + .kn-aturan-butir { border-top: 1px solid var(--kn-divider); }
 .kn-aturan-butir.is-buka { background: var(--kn-side); }
 .kn-aturan-butir:first-child { border-radius: 12px 12px 0 0; }
@@ -1108,3 +1201,79 @@ button.kn-tree-toggle:hover, button.kn-tree-toggle:focus-visible { background: v
   .kn-aturan-ubah { min-height: 44px; }
   .kn-aturan-isi { padding: 4px 12px 12px; }
 }
+
+/* Daftar bergaris yang berdiri sendiri di halaman = kotak putih, sama dengan kartu (dulu tembus ke latar halaman). */
+:where(main, .m-shell) :where(ul, ol, div):where(.divide-y.border, .divide-y.rounded-lg) { background-color: var(--kn-surface); }
+:where(main, .m-shell) :where(div, section, article, fieldset, details, form):where(.border.rounded-md, .border.rounded-lg, .border.rounded-xl) { background-color: var(--kn-surface); }
+
+/* Daftar baris yang bukan tabel (mis. pesanan di HP) = satu kartu bergaris pemisah. */
+.kn-daftar { border: 1px solid var(--kn-line); border-radius: var(--r-lg); background: var(--kn-surface); box-shadow: var(--kn-shadow-card); overflow: hidden; }
+.kn-daftar > * { padding-inline: 12px; }
+.kn-daftar > * + * { border-top: 1px solid var(--kn-divider); }
+
+/* Papan bersama (components/Papan.jsx): kepala kolom sewarna kepala tabel, isinya kartu putih di atas strip. */
+.kn-papan { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+@media (min-width: 1024px) { .kn-papan { grid-template-columns: repeat(var(--kolom), minmax(0, 1fr)); } }
+@media (max-width: 1023px) { .kn-papan-sepi { display: none; } }
+.kn-papan-kolom { min-width: 0; border: 1px solid var(--kn-line); border-radius: var(--r-lg); background: var(--kn-side); box-shadow: var(--kn-shadow-card); overflow: hidden; }
+.kn-papan-kepala { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; padding: 0 12px; background: var(--kn-head); color: var(--kn-head-text); font-size: 12.5px; font-weight: 700; }
+.kn-papan-jumlah { flex: none; min-width: 24px; padding: 2px 7px; border-radius: 999px; background: var(--kn-head-line); font-size: 12px; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
+.kn-papan-isi { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 8px; min-height: 120px; padding: 8px; }
+.kn-papan-nol .kn-papan-isi { min-height: 220px; }
+.kn-papan-slot { display: grid; place-items: center; height: 64px; border: 1px dashed var(--kn-line); border-radius: 10px; font-size: 13px; color: var(--kn-text-2); }
+
+/* Antrean meja yang kosong: kotaknya tetap ada, ringkas, dengan nama dan angka 0 (pemilik 26 Des, U-8). */
+.kn-antrean-nol { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 8px 12px; border: 1px solid var(--kn-line); border-radius: var(--r-lg); background: var(--kn-surface); box-shadow: var(--kn-shadow-card); }
+.kn-antrean-nol > svg { flex: none; }
+.kn-antrean-nol b { display: block; font-size: 13px; line-height: 18px; font-weight: 700; color: var(--kn-text); }
+.kn-antrean-nol small { display: block; font-size: 12px; line-height: 16px; color: var(--kn-text-2); }
+
+/* Langkah bernomor (mis. Koreksi Harga): semua langkah terlihat sejak awal, yang belum waktunya redup dan menyebut syaratnya. */
+.kn-langkah-no { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 999px; background: var(--kn-action); color: #fff; font-size: 12px; font-weight: 700; }
+.kn-langkah-tunggu .kn-langkah-no { background: var(--kn-head-line); }
+.kn-langkah-syarat { display: grid; place-items: center; min-height: 72px; padding: 12px; border: 1px dashed var(--kn-line); border-radius: 10px; background: var(--kn-side); font-size: 13px; text-align: center; color: var(--kn-text-2); }
+
+/* Kaki isian bertahap: tombol lanjut selalu terlihat walau isinya panjang. */
+.kn-kaki-langkah { position: sticky; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 10px 12px; border: 1px solid var(--kn-line); border-radius: var(--r-lg); background: var(--kn-side); box-shadow: 0 -4px 12px rgba(22, 35, 58, .08); }
+
+/* Kalender bersama (components/Kalender.jsx): judul = tombol bulan + tombol tahun; pilihannya mengganti isi kalender. */
+.kn-kalender { width: 272px; box-sizing: content-box; }
+.kn-kalender-kepala { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-bottom: 6px; }
+.kn-kalender-judul { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 8px; border-radius: 8px; font-size: 14px; font-weight: 700; color: var(--kn-text); }
+.kn-kalender-judul:hover, .kn-kalender-judul[aria-expanded="true"] { background: var(--kn-tile); color: var(--kn-tile-icon); }
+.kn-kalender-panah { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--kn-line); background: #fff; color: var(--kn-text); }
+.kn-kalender-panah:hover:not(:disabled) { background: var(--kn-side); }
+.kn-kalender-panah:disabled { opacity: .4; }
+.kn-kalender-daftar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; max-height: 252px; overflow-y: auto; padding: 2px; }
+.kn-kalender-sel { height: 40px; border-radius: 8px; border: 1px solid var(--kn-line); background: #fff; font-size: 13px; font-weight: 600; color: var(--kn-text); }
+.kn-kalender-sel:hover:not(:disabled) { background: var(--kn-tile); }
+.kn-kalender-sel[aria-pressed="true"] { background: var(--kn-action); border-color: var(--kn-action); color: #fff; }
+.kn-kalender-sel:disabled { opacity: .4; }
+
+/* ── Grafik (components/Grafik.jsx) ─────────────────────────────────────────────────────────────────────────────────────── */
+.kn-grafik { margin: 0; min-width: 0; }
+.kn-grafik-kepala { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; margin-bottom: 6px; }
+.kn-grafik-aksi { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
+.kn-grafik-ket { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; padding: 0; list-style: none; font-size: 13px; color: var(--kn-text-2); }
+.kn-grafik-ket li { display: inline-flex; align-items: center; gap: 7px; }
+.kn-grafik-ket b { color: var(--kn-text); font-weight: 700; font-variant-numeric: tabular-nums; }
+.kn-grafik-ket i { width: 11px; height: 11px; border-radius: 3px; background: var(--w); flex: none; }
+.kn-grafik-ket i.garis { width: 16px; height: 3px; border-radius: 2px; }
+.kn-grafik-ket i[data-putus] { background: repeating-linear-gradient(90deg, var(--w) 0 5px, transparent 5px 8px); }
+.kn-grafik-tip { min-width: 150px; max-width: 280px; padding: 9px 12px; font-size: 12.5px; line-height: 1.45; color: var(--kn-text);
+  background: var(--kn-surface); border: 1px solid var(--kn-line); border-radius: 10px; box-shadow: 0 8px 22px rgba(24, 38, 66, .16); }
+.kn-grafik-tip-baris { display: grid; grid-template-columns: 9px 1fr auto; align-items: center; gap: 8px; margin-top: 3px; }
+.kn-grafik-tip-baris i { width: 9px; height: 9px; border-radius: 3px; }
+.kn-grafik-tip-baris span { color: var(--kn-text-2); }
+.kn-grafik-tip-baris b { font-variant-numeric: tabular-nums; }
+.kn-grafik-kosong { display: grid; place-items: center; padding: 16px; border-radius: 10px; color: var(--kn-text-2); font-size: 13px; text-align: center;
+  background: repeating-linear-gradient(0deg, transparent 0 43px, var(--kn-divider) 43px 44px); }
+.kn-grafik-kosong p { margin: 0; padding: 6px 14px; background: var(--kn-surface); border: 1px solid var(--kn-line); border-radius: 999px; }
+.kn-grafik-porsi { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
+.kn-grafik-porsi > .recharts-responsive-container { flex: none; }
+.kn-grafik-porsi ul { flex: 1 1 220px; min-width: 0; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.kn-grafik-porsi li { display: grid; grid-template-columns: 11px 1fr auto 52px; align-items: center; gap: 9px; padding: 6px 0; border-bottom: 1px solid var(--kn-divider); }
+.kn-grafik-porsi li:last-child { border-bottom: 0; }
+.kn-grafik-porsi li i { width: 11px; height: 11px; border-radius: 3px; }
+.kn-grafik-porsi li b, .kn-grafik-porsi li em { text-align: right; font-style: normal; font-variant-numeric: tabular-nums; }
+.kn-grafik-porsi li em { color: var(--kn-text-2); }

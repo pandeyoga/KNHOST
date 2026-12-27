@@ -1,6 +1,6 @@
-import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { COST_METRICS, shortDay } from "./tanyaFormat";
-import { GARIS_BANTU, warnaSeri } from "../../utils/warnaGrafik";
+import Grafik from "../../components/Grafik";
+import { warnaSeri } from "../../utils/warnaGrafik";
 
 /** Grafik batang bertumpuk harian: satu seri per fitur / pengguna. */
 export function TanyaCostChart({ title, daily, series, metric, testId }) {
@@ -16,19 +16,9 @@ export function TanyaCostChart({ title, daily, series, metric, testId }) {
       {empty ? (
         <div className="tanya-empty" data-testid={`${testId}-empty`}>Belum ada pemakaian AI di rentang ini.</div>
       ) : (
-        <ResponsiveContainer width="100%" height={260}>
-          <BarChart data={rows} margin={{ top: 8, right: 12, left: 4, bottom: 4 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke={GARIS_BANTU} vertical={false} />
-            <XAxis dataKey="date" tick={{ fontSize: 12 }} minTickGap={12} />
-            <YAxis tick={{ fontSize: 12 }} tickFormatter={(v) => (metric === "usd" ? `$${v}` : v.toLocaleString("id-ID"))} width={56} />
-            <Tooltip formatter={(v, name) => [m.fmt(v), name]} />
-            <Legend wrapperStyle={{ fontSize: 12 }} />
-            {series.map((s, i) => (
-              <Bar key={s.key} dataKey={s.key} name={s.label} stackId="c" fill={warnaSeri(i)}
-                radius={i === series.length - 1 ? [4, 4, 0, 0] : 0} />
-            ))}
-          </BarChart>
-        </ResponsiveContainer>
+        <Grafik testId={`${testId}-grafik`} label={title} data={rows} x="date" tumpuk judulKolom="Tanggal" format={(v) => m.fmt(v)}
+          sumbu={(v) => (metric === "usd" ? `$${v}` : Number(v).toLocaleString("id-ID"))}
+          seri={series.map((s, i) => ({ key: s.key, nama: s.label, warna: warnaSeri(i) }))} />
       )}
     </section>
   );

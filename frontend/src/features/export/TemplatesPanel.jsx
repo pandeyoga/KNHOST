@@ -33,14 +33,14 @@ export default function TemplatesPanel({ onUse, onRan, refreshKey, siap = true }
   };
   const run = (t) => kerjakan(async () => {
     const r = await axios.post(`${API}/export-center/templates/${t.id}/run`);
-    setMsg(`"${t.name}" dijalankan: ${r.data.total_rows.toLocaleString("id-ID")} baris. Unduh di tab Pekerjaan.`);
+    setMsg(`"${t.name}" dijalankan: ${r.data.total_rows.toLocaleString("id-ID")} baris. Unduh di tab Riwayat unduhan.`);
   });
   const runSchedule = (t) => kerjakan(async () => {
     const r = await axios.post(`${API}/export-center/templates/${t.id}/schedule/run-now`);
-    setMsg(`Uji jadwal "${t.name}": ${r.data.total_rows.toLocaleString("id-ID")} baris (${r.data.date_text}). Unduh di tab Pekerjaan.`);
+    setMsg(`Uji jadwal "${t.name}": ${r.data.total_rows.toLocaleString("id-ID")} baris (${r.data.date_text}). Unduh di tab Riwayat unduhan.`);
   }, true);
   const remove = async (t) => {
-    if (!(await askConfirm({ title: `Hapus template "${t.name}"?`, message: t.schedule ? "Jadwalnya ikut berhenti." : "", confirmLabel: "Hapus", danger: true }))) return;
+    if (!(await askConfirm({ title: `Hapus unduhan tersimpan "${t.name}"?`, message: t.schedule ? "Jadwalnya ikut berhenti." : "", confirmLabel: "Hapus", danger: true }))) return;
     kerjakan(() => axios.delete(`${API}/export-center/templates/${t.id}`));
   };
 
@@ -48,8 +48,8 @@ export default function TemplatesPanel({ onUse, onRan, refreshKey, siap = true }
     <div data-testid="export-templates-panel">
       <ErrorNotice message={error} onDismiss={() => setError("")} testId="export-templates-error" />
       <OkNotice message={msg} onDismiss={() => setMsg("")} testId="export-templates-notice" />
-      <ResponsiveTable testId="export-templates" rows={d.pageRows} rowKey="id" what="template" loading={!items && !gagal} error={gagal} onRetry={load}
-        rowTestId={(t) => `export-template-${t.id}`} empty="Belum ada template. Buat berkas, lalu tekan Simpan template di langkah Unduh."
+      <ResponsiveTable testId="export-templates" rows={d.pageRows} rowKey="id" what="unduhan tersimpan" loading={!items && !gagal} error={gagal} onRetry={load}
+        rowTestId={(t) => `export-template-${t.id}`} empty="Belum ada unduhan tersimpan. Buka tab Unduh data, lalu tekan Simpan pilihan ini di langkah Unduh."
         columns={[
           { key: "name", header: "Nama", mobile: "title", lebar: 210, render: (t) => <span className="font-semibold" title={t.name}>{t.name}</span> },
           { key: "dataset_label", header: "Data", mobile: "subtitle", lebar: 160 },
@@ -68,10 +68,10 @@ export default function TemplatesPanel({ onUse, onRan, refreshKey, siap = true }
             { key: "buka", label: "Buka dan ubah", icon: FolderOpen, disabled: !siap, testId: `export-template-use-${t.id}`, onClick: () => onUse(t) },
             { key: "jadwal", label: t.schedule ? "Ubah jadwal" : "Jadwalkan", icon: CalendarClock, testId: `export-template-schedule-edit-${t.id}`, onClick: () => setEditing(t) },
             t.schedule && { key: "uji", label: "Uji jadwal sekarang", icon: PlayCircle, testId: `export-template-schedule-test-${t.id}`, onClick: () => runSchedule(t) },
-            { key: "hapus", label: "Hapus template", icon: Trash2, bahaya: true, testId: `export-template-delete-${t.id}`, onClick: () => remove(t) },
+            { key: "hapus", label: "Hapus", icon: Trash2, bahaya: true, testId: `export-template-delete-${t.id}`, onClick: () => remove(t) },
           ]} />
         </>}
-        footer={(items || []).length > 0 && <PaginationBar {...d.pager} label="template" testId="export-templates-pager"
+        footer={(items || []).length > 0 && <PaginationBar {...d.pager} label="unduhan tersimpan" testId="export-templates-pager"
             exportConfig={{ columns: CSV, rows: d.pageRows, fetchAll: async () => d.shown, filename: "template-export" }} />} />
       {editing && <ScheduleForm tpl={editing} onCancel={() => setEditing(null)} onSaved={() => { setMsg(`Jadwal "${editing.name}" tersimpan.`); setEditing(null); load(); }} />}
     </div>

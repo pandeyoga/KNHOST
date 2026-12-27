@@ -220,7 +220,7 @@ export const PAGE_META = {
   "vehicle-logs":         { kicker: "Aset & GA",      title: "Penggunaan & Biaya Kendaraan" },
   "fixed-assets":         { kicker: "Kas & Aset",     title: "Aset Tetap \u00b7 Penyusutan & Disposal" },
   "cs-pajak":             { kicker: "Keuangan \u00b7 Pajak", title: "Pajak (PPN & PPh)" },
-  "ar-aging":             { kicker: "Keuangan",       title: "Saldo & Umur Piutang" },
+  "ar-aging":             { kicker: "Keuangan",       title: "Piutang per Pelanggan" },
   "advance-report":       { kicker: "Keuangan",       title: "Uang Muka Pelanggan" },
   "store-credit":         { kicker: "Keuangan",       title: "Saldo Pelanggan" },
   "consolidation":        { kicker: "Keuangan",       title: "Konsolidasi Grup · Eliminasi Intercompany" },

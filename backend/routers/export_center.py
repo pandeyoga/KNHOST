@@ -129,14 +129,14 @@ async def _run(job: Dict[str, Any], plan: Dict[str, Any], rows_per_sheet: int) -
             from services.notification_service import create_notification
             await create_notification(
                 notif_type="export_ready", title=f"Unduhan siap: {job['dataset_label']}",
-                body=f"{res['written_rows']:,} baris · {job['format'].upper()} · unduh di Pusat Export → Pekerjaan (24 jam)."
+                body=f"{res['written_rows']:,} baris · {job['format'].upper()} · unduh di Pusat Export, tab Riwayat unduhan (24 jam)."
                 .replace(",", "."), link="export-center", entity_id=(job.get("entity_ids") or [None])[0],
                 recipient_user=job["user_id"], recipient_role="", ref=job["id"], dedupe=False)
         if job.get("trigger") in ("schedule", "manual_schedule"):
             from services.notification_service import create_notification
             await create_notification(
                 notif_type="export_schedule", title=f"Export terjadwal siap: {job['dataset_label']}",
-                body=f"{res['written_rows']:,} baris · {job['date_text']} · unduh di Pusat Export → Pekerjaan (24 jam)."
+                body=f"{res['written_rows']:,} baris · {job['date_text']} · unduh di Pusat Export, tab Riwayat unduhan (24 jam)."
                 .replace(",", "."), link="export-center", entity_id=(job.get("entity_ids") or [None])[0],
                 recipient_user=job["user_id"], recipient_role="", ref=job["id"], dedupe=False)
     except Exception as exc:  # noqa: BLE001 — job gagal dicatat, bukan senyap
@@ -206,7 +206,7 @@ async def quick_export(payload: QuickIn, request: Request) -> Any:
         return JSONResponse(status_code=202, content={
             "mode": "job", "job": job, "total": total, "limit": QUICK_MAX_ROWS,
             "message": (f"{total:,} baris melebihi batas unduh langsung {QUICK_MAX_ROWS:,}. Berkas dibuat di latar — "
-                        "notifikasi dikirim saat siap; unduh di Pusat Export → Pekerjaan.").replace(",", ".")})
+                        "notifikasi dikirim saat siap; unduh di Pusat Export, tab Riwayat unduhan.").replace(",", ".")})
     created = datetime.now(timezone.utc)
     ds = plan["ds"]
     fmt = payload.format

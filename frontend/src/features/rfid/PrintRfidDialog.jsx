@@ -28,7 +28,7 @@ import { canCurrent } from "../../config/roles";
 import LabelPreview from "./LabelPreview";
 import PilihPrinter, { usePrinterTujuan } from "./PilihPrinter";
 import { PrintJobDetail, PrintJobModal } from "./PrinterQueuePanel";
-import { SectionCard, q } from "./rfidShared";
+import { q } from "./rfidShared";
 import { PRINTER_READINESS, PRINTER_STATE, PRINT_ACTION, REPLACE_REASONS, ageText, progressOf } from "./printerLabels";
 
 function PrinterLine({ p }) {
@@ -87,8 +87,8 @@ export default function PrintRfidDialog({ source = "", rollIds = null, title = "
   };
   if (jobId) {
     return (
-      <DetailModal open onClose={onClose} size="xl" label="Progres cetak label RFID" testId="print-rfid-progress" framed showClose={false}>
-        <PrintJobDetail jobId={jobId} onClose={onClose} />
+      <DetailModal open onClose={onClose} size="xl" label="Progres cetak label RFID" testId="print-rfid-progress" framed tutupTestId="print-job-detail-close">
+        <PrintJobDetail jobId={jobId} />
       </DetailModal>
     );
   }
@@ -100,9 +100,9 @@ export default function PrintRfidDialog({ source = "", rollIds = null, title = "
   const allowed = retag ? canApprove : canScan;
   const noteOk = !retag || note.trim().length >= 5;
   return (
-    <DetailModal open onClose={onClose} size="lg" label={title} testId="print-rfid-dialog" framed showClose={false}>
-      <SectionCard testId="print-rfid-confirm" title={`${title}${pv?.source_label ? ` ${pv.source_label}` : ""}`}
-        right={<Button kecil onClick={onClose} testId="print-rfid-close">Tutup</Button>}>
+    <DetailModal open onClose={onClose} size="lg" label={title} testId="print-rfid-dialog" framed tutupTestId="print-rfid-close"
+      judul={`${title}${pv?.source_label ? ` ${pv.source_label}` : ""}`}>
+      <div data-testid="print-rfid-confirm">
         {err && <ErrorNotice message={err} onRetry={pv ? undefined : load} onDismiss={pv ? () => setErr(null) : undefined} testId="print-rfid-error" />}
         {!pv && !err && <p className="text-fs-12 text-kn-text-2" data-testid="print-rfid-loading">Memeriksa roll dan printer…</p>}
         {pv && (
@@ -179,7 +179,7 @@ export default function PrintRfidDialog({ source = "", rollIds = null, title = "
             </div>
           </div>
         )}
-      </SectionCard>
+      </div>
     </DetailModal>
   );
 }

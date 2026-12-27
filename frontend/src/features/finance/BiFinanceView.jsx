@@ -7,34 +7,23 @@
  */
 import { apiErrorText } from "../../utils/apiError";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  ComposedChart, BarChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip,
-  Legend, ResponsiveContainer, Cell,
-} from "recharts";
 import { RefreshCw, Percent, Scale, Activity, Landmark } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
+import Grafik from "../../components/Grafik";
+import { WARNA_UANG } from "../../utils/warnaGrafik";
 import { IconButton } from "../../components/Button";
 import FilterSelect from "../../components/FilterSelect";
 import { MetricRow, PageHeader } from "../../components/ListPageParts";
 import ListToolbar from "../../components/ListToolbar";
 import ResponsiveTable from "../../components/ResponsiveTable";
-import { formatCompactIDR, formatCurrency, formatPct, todayWib } from "../../utils/formatters";
+import { formatCurrency, formatPct, todayWib } from "../../utils/formatters";
 import { yearOptions } from "./financeShared";
 import FinReportLink from "./FinReportLink";
 import EntityScopeBanner from "../../components/EntityScopeBanner";
 import { Angka } from "./tabelUang";
 
 
-const COLOR = {
-  revenue: "var(--kn-success-text)",
-  expense: "var(--kn-danger-text)",
-  net: "var(--kn-action)",
-  neutral: "var(--kn-action)",
-};
-
-// UAT 24 Okt (audit UI tahap 2) — G1-14: salinan lokal compactIDR ("150.0 jt") diganti formatter bersama id-ID.
-const compactIDR = (v) => formatCompactIDR(Number(v || 0));
 
 // Audit UI 24 Okt (092/093): rasio dulu "2722.02x" (desimal titik, tanpa batas). Desimal koma;
 // di atas 50x angka tidak bermakna (kewajiban lancar hampir nol) → "> 50x", angka persis di tooltip.
@@ -47,7 +36,6 @@ const fmtRatio = (v) => {
 };
 const fmtPctId = (v, d = 1) => (v == null ? "—" : `${Number(v).toLocaleString("id-ID", { minimumFractionDigits: d, maximumFractionDigits: d })}%`);
 
-const GAYA_TIP = { fontSize: 12, borderRadius: 8, border: "1px solid var(--kn-divider)" };
 
 const TEKS_ANALISIS = "Tren dan rasio setahun penuh, termasuk jurnal yang sudah dicatat untuk tanggal mendatang dan tanpa "
   + "jurnal penutup. Angka sampai hari ini ada di tab Posisi. Perbandingan PT muncul bila pemilih PT di atas menampilkan "
@@ -132,18 +120,10 @@ export default function BiFinanceView({ selectedEntity }) {
                 <p className="mt-1 text-fs-13 text-kn-text-2">Pilih tahun lain untuk melihat trennya.</p>
               </div>
             ) : (
-              <ResponsiveContainer width="100%" height={280}>
-                <ComposedChart data={monthly} margin={{ top: 8, right: 12, left: 4, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--kn-neutral-soft)" />
-                  <XAxis dataKey="label" tick={{ fontSize: 12 }} />
-                  <YAxis tick={{ fontSize: 12 }} tickFormatter={compactIDR} width={62} />
-                  <Tooltip formatter={(val, name) => [formatCurrency(val), name]} contentStyle={GAYA_TIP} />
-                  <Legend wrapperStyle={{ fontSize: 12 }} />
-                  <Bar dataKey="revenue" name="Pendapatan" fill={COLOR.revenue} radius={[4, 4, 0, 0]} maxBarSize={26} />
-                  <Bar dataKey="expense" name="Beban" fill={COLOR.expense} radius={[4, 4, 0, 0]} maxBarSize={26} />
-                  <Line type="linear" dataKey="net_income" name="Laba bersih" stroke={COLOR.net} strokeWidth={2.5} dot={{ r: 2 }} />
-                </ComposedChart>
-              </ResponsiveContainer>
+              <Grafik testId="bi-grafik-bulanan" label={`Pendapatan, beban, dan laba bersih ${year}`} data={monthly} tinggi={280} judulKolom="Bulan" seri={[
+                { key: "revenue", nama: "Pendapatan", warna: WARNA_UANG.masuk, ringkas: "jumlah" },
+                { key: "expense", nama: "Beban", warna: WARNA_UANG.keluar, ringkas: "jumlah" },
+                { key: "net_income", nama: "Laba bersih", jenis: "garis", warna: WARNA_UANG.hasil, ringkas: "jumlah" }]} />
             )}
           </section>
 
@@ -155,21 +135,8 @@ export default function BiFinanceView({ selectedEntity }) {
               ) : (
                 <div className="grid gap-4 lg:grid-cols-2">
                   <div className="rounded-lg border border-kn-divider p-3" data-testid="bi-entity-chart">
-                    <ResponsiveContainer width="100%" height={Math.max(180, comparison.length * 56)}>
-                      <BarChart data={comparison} layout="vertical" margin={{ top: 4, right: 16, left: 8, bottom: 4 }}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="var(--kn-neutral-soft)" horizontal={false} />
-                        <XAxis type="number" tick={{ fontSize: 12 }} tickFormatter={compactIDR} />
-                        <YAxis type="category" dataKey="name" tick={{ fontSize: 12 }} width={84} />
-                        <Tooltip formatter={(val, name) => [formatCurrency(val), name]} contentStyle={GAYA_TIP} />
-                        <Legend wrapperStyle={{ fontSize: 12 }} />
-                        <Bar dataKey="revenue" name="Pendapatan" fill={COLOR.revenue} radius={[0, 4, 4, 0]} maxBarSize={18} />
-                        <Bar dataKey="net_income" name="Laba bersih" fill={COLOR.net} radius={[0, 4, 4, 0]} maxBarSize={18}>
-                          {comparison.map((r) => (
-                            <Cell key={r.entity_id} fill={r.net_income >= 0 ? COLOR.net : COLOR.expense} />
-                          ))}
-                        </Bar>
-                      </BarChart>
-                    </ResponsiveContainer>
+                    <Grafik testId="bi-grafik-pt" label={`Perbandingan PT ${year}`} data={comparison} x="name" bentuk="datar" tabel={false} seri={[
+                      { key: "revenue", nama: "Pendapatan", warna: WARNA_UANG.masuk }, { key: "net_income", nama: "Laba bersih", warna: WARNA_UANG.hasil }]} />
                   </div>
                   <ResponsiveTable testId="bi-entity-table" rows={comparison} rowKey="entity_id" rowTestId={(r) => `bi-entity-row-${r.entity_id}`}
                     columns={[

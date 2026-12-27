@@ -138,11 +138,12 @@ export default function ConfirmModal({
 
   return (
     <div className="modal-overlay kn-sheet-overlay" style={{ zIndex: z }} data-testid={testId} data-konfirmasi="" {...overlayDismiss(busy ? undefined : onCancel)}>
-      <div className="modal-card small kn-sheet" role="dialog" aria-modal="true" aria-label={title}>
-        <p className="modal-title">{title}</p>
-        {message && <p className="modal-subtitle" data-testid={`${testId}-message`}>{message}</p>}
+      <div className="kn-modal-card kn-sheet flex max-h-[calc(100dvh-2rem)] w-full max-w-[440px] flex-col" role="dialog" aria-modal="true" aria-label={title}>
+        <div className="kn-modal-head shrink-0"><p className="kn-modal-title">{title}</p></div>
+        <div className="kn-sheet-body min-h-0 flex-1 overflow-y-auto px-[18px] py-4">
+        {message && <p className="m-0 text-fs-14 text-kn-text" data-testid={`${testId}-message`}>{message}</p>}
         {withReason && (
-          <div className="grid gap-1.5 mt-2">
+          <div className="mt-3 grid gap-1.5 first:mt-0">
             <label className="text-fs-13 font-semibold text-kn-text" htmlFor={`${testId}-reason`}>
               {reasonLabel}{reasonRequired ? " *" : ""}
             </label>
@@ -220,7 +221,8 @@ export default function ConfirmModal({
           <p className="kn-modal-error mt-2" role="alert"
             data-testid={`${testId}-error`}>{error || galat}</p>
         )}
-        <div className="modal-actions">
+        </div>
+        <div className="kn-modal-foot shrink-0"><div className="kn-modal-actions">
           <button type="button" className={hasChoices ? "secondary-button btn-touch" : "secondary-button"} onClick={onCancel} disabled={busy}
             data-testid={`${testId}-cancel`}>{cancelLabel}</button>
           {!hasChoices && (
@@ -235,7 +237,7 @@ export default function ConfirmModal({
               {busy ? "Memproses…" : confirmLabel}
             </button>
           )}
-        </div>
+        </div></div>
       </div>
     </div>
   );

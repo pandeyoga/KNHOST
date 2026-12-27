@@ -19,10 +19,12 @@
   position: fixed; inset: 0; z-index: 60;
   margin: 0 !important;   /* pembungkus ber-`space-y-*` memberi jarak 12 px ke anaknya: latar gelapnya ikut bergeser turun */
   display: flex; align-items: center; justify-content: center;
-  background: rgba(15, 18, 28, 0.45); backdrop-filter: blur(2px); padding: 20px;
+  background: rgba(16, 26, 44, .5); backdrop-filter: blur(2px); padding: 20px;
 }
+/* Cangkang lama `.modal-card` tidak dipakai layar baru (jendela = FormModal / DetailModal / DetailPopup / ConfirmModal); dijaga
+   `scripts/guardrails/verify_ui_satu_bentuk.py`. */
 .modal-card {
-  background: #fff; border-radius: var(--r-xl);
+  background: var(--kn-surface); border-radius: var(--r-xl);
   width: 100%; max-width: 480px; max-height: 90vh; overflow-y: auto;
   padding: 22px; box-shadow: 0 24px 60px rgba(20, 28, 45, .22);
 }

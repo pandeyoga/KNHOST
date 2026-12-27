@@ -179,6 +179,7 @@ export default function MobileApprovalInbox({ user = null, canPrice = true, canS
   const pertama = tampil[0]?.rows[0]?.id;
   const buka = terbuka ?? pertama;
   const memuat = loading || !!antrean?.memuat;
+  const belumUtuh = !ringkas && !!antrean?.memuat;
 
   const selesai = (b, text) => { setMsg({ ok: true, text }); setTerbuka(null); reload(); onUlangTahap?.(); antrean?.segarkan(b?.jenis); };
   async function putuskan(b, cara) {
@@ -202,11 +203,12 @@ export default function MobileApprovalInbox({ user = null, canPrice = true, canS
   const galat = [...new Set([errors.price, errors.special, gagalTahap, antrean?.gagal].filter(Boolean))];
 
   return (
-    <div className="grid gap-3 px-3 pb-6 pt-3" data-testid="mo-inbox">
-      <p className="kn-hp-support" data-testid="mo-inbox-total"><b className="text-kn-text tabular-nums">{total}</b> menunggu keputusan</p>
+    <div className="grid gap-3" data-testid="mo-inbox">
+      {/* Selama antrean pertama belum datang jumlahnya belum utuh; angka sebagian tidak ditampilkan sebagai angka akhir. */}
+      <p className="kn-hp-support" data-testid="mo-inbox-total">{belumUtuh ? "Menghitung antrean…" : <><b className="text-kn-text tabular-nums">{total}</b> menunggu keputusan</>}</p>
       {papan.length > 1 && (
         <FilterSelect className="!w-full" testId="mo-inbox-jenis" ariaLabel="Jenis persetujuan" value={jenis} onChange={(v) => { setJenis(v || ""); setTerbuka(null); }}
-          options={[{ key: "", label: "Semua jenis", count: total }, ...papan.map((g) => ({ key: g.key, label: g.nama, count: g.jumlah }))]} />
+          options={[{ key: "", label: "Semua jenis", count: belumUtuh ? undefined : total }, ...papan.map((g) => ({ key: g.key, label: g.nama, count: g.jumlah }))]} />
       )}
       {total > 5 && <SearchInput value={q} onChange={(v) => { setQ(v); setTerbuka(""); }} placeholder="Cari nama atau nomor" testId="mo-inbox-cari" className="kn-search-touch" />}
       {msg && (msg.ok ? <OkNotice message={msg.text} onDismiss={() => setMsg(null)} testId="mo-inbox-msg" /> : <ErrorNotice message={msg.text} onDismiss={() => setMsg(null)} testId="mo-inbox-msg" />)}

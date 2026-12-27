@@ -176,7 +176,7 @@ export default function CashAdvanceDetail({ ca, currentUser, entities, onEdit, o
 
           {/* Lines */}
           <div className="rounded-md border border-kn-divider overflow-hidden">
-            <div className="grid grid-cols-[1.6fr_90px_100px_130px_130px] bg-kn-neutral-soft px-3 py-1.5 text-fs-12 font-bold text-kn-text-2">
+            <div className="grid kn-kepala-baris grid-cols-[1.6fr_90px_100px_130px_130px] px-3 py-2">
               <span>Uraian</span><span className="text-right">Qty</span><span>Satuan</span><span className="text-right">Harga</span><span className="text-right">Jumlah</span>
             </div>
             {(ca.lines || []).map((l, i) => (

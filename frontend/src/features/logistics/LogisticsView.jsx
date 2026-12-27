@@ -6,6 +6,7 @@ import ErrorNotice from "../../components/ErrorNotice";
 import FilterSelect from "../../components/FilterSelect";
 import { ListToolbar, PageHeader, SearchInput } from "../../components/ListPageParts";
 import PageTabs from "../../components/PageTabs";
+import useIsMobile from "../../hooks/useIsMobile";
 import useViewPreset from "../../hooks/useViewPreset";
 import { apiErrorText } from "../../utils/apiError";
 import { wibDate } from "../../utils/formatters";
@@ -49,6 +50,7 @@ const saringStatus = (st) => (st === "" ? { active_only: true } : st === SEMUA |
 
 export default function LogisticsView({ currentUser, selectedEntity, focusDelivery, onFocusConsumed }) {
   const role = currentUser?.role;
+  const hp = useIsMobile();
   const canManage = can(currentUser?.permissions || {}, "logistics", "manage");   // Sisir lanjutan gerbang peran (2026-10-21)
   // Meja gelombang 3 · perbaikan akhir (I3) — ubah status/foto/posisi/serah-terima = izin `logistics.update` (pemeriksaan
   // server `routers/logistics.py`), bukan kategori peran. Kategori "sopir" hanya menata tampilan (tab & panel hari ini).
@@ -153,7 +155,8 @@ export default function LogisticsView({ currentUser, selectedEntity, focusDelive
       <PageHeader title="Pengiriman" testId="logistics-header"
         help="Surat jalan yang sudah keluar gudang dibuatkan pengiriman: lewat ekspedisi, armada sendiri, atau diambil pelanggan." />
 
-      {isDriver && <DriverTodayPanel onOpen={setOpenId} refreshKey={tick} />}
+      {/* Di HP sopir sudah punya tab "Hari ini"; tab "Semua" cukup daftarnya. */}
+      {isDriver && !hp && <DriverTodayPanel onOpen={setOpenId} refreshKey={tick} />}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <PageTabs testId="logistics-tabs" className="!mb-0 min-w-0" value={tab} onChange={setTab} ariaLabel="Tab pengiriman"

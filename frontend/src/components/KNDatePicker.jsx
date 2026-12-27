@@ -1,11 +1,11 @@
-// KNDatePicker — pemilih tanggal aplikasi (Popover + Calendar), nilai ISO `YYYY-MM-DD`,
+// KNDatePicker — pemilih tanggal aplikasi (Popover + Kalender), nilai ISO `YYYY-MM-DD`,
 // tampilan Indonesia ("Rab, 03 Sep 2026"). Menggantikan <input type="date"> native yang
 // tampil berbeda per browser & memakai format lokal OS.
 import { useState } from "react";
 import { format, parseISO, isValid } from "date-fns";
 import { id as localeId } from "date-fns/locale";
 import { CalendarDays, X } from "lucide-react";
-import { Calendar } from "@/components/ui/calendar";
+import Kalender from "./Kalender";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 export const formatDateId = (iso, pattern = "EEE, dd MMM yyyy") => {
@@ -22,10 +22,6 @@ export default function KNDatePicker({ value, onChange, placeholder = "Pilih tan
   const selected = value ? parseISO(String(value).slice(0, 10)) : undefined;
   const minD = min ? parseISO(String(min).slice(0, 10)) : null;
   const maxD = max ? parseISO(String(max).slice(0, 10)) : null;
-  const disabledDays = [
-    ...(minD && isValid(minD) ? [{ before: minD }] : []),
-    ...(maxD && isValid(maxD) ? [{ after: maxD }] : []),
-  ];
   // S-14 — gaya kotak dari pemanggil dipasang di tombolnya; dulu di pembungkusnya, jadi tampak kotak di dalam kotak.
   const kelas = String(className || "").split(/\s+/).filter(Boolean);
   const kotak = kelas.filter((k) => KELAS_KOTAK.has(k)).join(" ");
@@ -50,12 +46,10 @@ export default function KNDatePicker({ value, onChange, placeholder = "Pilih tan
       {/* UAT 24 Okt (audit UI tahap 2) — G0-13: di HP kalender menutupi judul/× pop-up atau tombol kaki, di desktop
           menjulur keluar pop-up. Kini dijaga di dalam layar (collisionPadding), tinggi dibatasi & bisa digulir,
           dan lebih rapat di layar sempit. */}
-      <PopoverContent className="w-auto max-h-[min(22rem,70dvh)] overflow-auto p-0" align="start" side="bottom"
+      <PopoverContent className="w-auto max-h-[min(24rem,75dvh)] overflow-auto p-0" align="start" side="bottom"
         avoidCollisions collisionPadding={12} sticky="partial"
         data-testid={testId ? `${testId}-popover` : undefined}>
-        <Calendar className="p-2 sm:p-3" mode="single" locale={localeId} selected={isValid(selected) ? selected : undefined}
-          defaultMonth={isValid(selected) ? selected : undefined} initialFocus
-          disabled={disabledDays.length ? disabledDays : undefined}
+        <Kalender className="p-2 sm:p-3" value={selected} minD={minD} maxD={maxD} testId={testId ? `${testId}-kalender` : undefined}
           onSelect={(d) => { onChange(d ? format(d, "yyyy-MM-dd") : ""); setOpen(false); }} />
       </PopoverContent>
     </Popover>

@@ -14,7 +14,6 @@
  * terhitung dua kali; pagu bulanan akun yang juga punya pagu tahunan ikut dikeluarkan dari jumlah — `by_dimension[].tanpa_ganda`).
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts";
 import { ClipboardList, Info, Plus, RefreshCw, Target, TrendingDown, Wallet } from "lucide-react";
 import { apiErrorText } from "../../utils/apiError";
 import axios, { API } from "../../services/apiClient";
@@ -24,6 +23,8 @@ import EmptyState from "../../components/EmptyState";
 import EntityGatedButton from "../../components/EntityGatedButton";   // PK-42 (UX-05)
 import EntityScopeBanner from "../../components/EntityScopeBanner";
 import ErrorNotice from "../../components/ErrorNotice";
+import Grafik from "../../components/Grafik";
+import { WARNA_UANG } from "../../utils/warnaGrafik";
 import FilterSelect from "../../components/FilterSelect";
 import { HelpTip, ListToolbar, SearchInput } from "../../components/ListPageParts";
 import OkNotice from "../../components/OkNotice";
@@ -33,8 +34,8 @@ import { useEntityScope } from "../../context/EntityScopeContext";
 import { askReason } from "../../services/confirmService";
 import { todayWib } from "../../utils/formatters";
 import { moneyMessage } from "../../utils/moneyConfirm";
-import { FC, KpiCard, Panel, chartTooltip, compactIDR, entityParam, fmtPct, formatCurrency, yearOptions } from "./financeShared";
-import { AlertsStrip, BudgetFormModal, BudgetRulesPanel, BudgetTable, COMMITMENT_HINT, DIM_TABS, STATUS_META, UnbudgetedPanel } from "./BudgetParts";
+import { KpiCard, Panel, entityParam, fmtPct, formatCurrency, yearOptions } from "./financeShared";
+import { MONTH_OPTS, AlertsStrip, BudgetFormModal, BudgetRulesPanel, BudgetTable, COMMITMENT_HINT, DIM_TABS, STATUS_META, UnbudgetedPanel } from "./BudgetParts";
 import { BudgetDetailModal, BudgetEditModal, BudgetHistoryModal } from "./BudgetDialogs";
 import { TraceNotice, useLedgerTrace } from "./traceLedger";   // MN-T3 — realisasi per akun → buku besar
 
@@ -104,11 +105,10 @@ export default function BudgetView({ selectedEntity, currentUser }) {
 
   // PK-39 — mode gabungan: batang diberi nama PT supaya dua PT dengan akun sama tidak tampak sebagai dua batang kembar.
   const combined = !!data?.is_combined;
-  const chartData = useMemo(() => rows.slice(0, 8).map((r) => {
-    const base = (r.label || r.key || "").length > 14 ? `${(r.label || r.key).slice(0, 13)}\u2026` : (r.label || r.key);
-    return { name: combined && r.entity_name ? `${base} · ${r.entity_name}` : base,
-      Anggaran: r.budget, Komitmen: r.committed, Realisasi: r.actual };
-  }), [rows, combined]);
+  // Satu pos bisa punya pagu tahunan dan bulanan: periodenya ikut ditulis supaya batangnya tidak tampak kembar.
+  const chartData = useMemo(() => rows.slice(0, 8).map((r) => ({
+    name: [r.label || r.key, MONTH_OPTS[r.month || 0]?.label, combined && r.entity_name].filter(Boolean).join(" · "),
+    Anggaran: r.budget, Komitmen: r.committed, Realisasi: r.actual })), [rows, combined]);
 
   async function submitForm(form) {
     if (!form.key || !form.amount) { setFormError("Pilih akun/kategori dan isi nominal anggaran."); return false; }
@@ -234,18 +234,9 @@ export default function BudgetView({ selectedEntity, currentUser }) {
       {!loading && <UnbudgetedPanel items={unbudgeted} dimension={tab} keys={keys} showEntity={combined} />}
       {!loading && chartData.length > 0 && (
         <Panel title={`Anggaran, komitmen, dan realisasi ${dimLabel}`} icon={Target} testId="budget-chart" className="mt-3">
-          <ResponsiveContainer width="100%" height={280}>
-            <BarChart data={chartData} margin={{ top: 8, right: 12, left: 4, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke={FC.grid} />
-              <XAxis dataKey="name" tick={{ fontSize: 12 }} interval={0} angle={-12} textAnchor="end" height={50} />
-              <YAxis tick={{ fontSize: 12 }} tickFormatter={compactIDR} width={58} />
-              <Tooltip formatter={(v, n) => [formatCurrency(v), n]} {...chartTooltip} />
-              <Legend wrapperStyle={{ fontSize: 12 }} />
-              <Bar dataKey="Anggaran" fill={FC.muted} radius={[4, 4, 0, 0]} maxBarSize={18} />
-              <Bar dataKey="Komitmen" fill={FC.amber} radius={[4, 4, 0, 0]} maxBarSize={18} />
-              <Bar dataKey="Realisasi" fill={FC.cash} radius={[4, 4, 0, 0]} maxBarSize={18} />
-            </BarChart>
-          </ResponsiveContainer>
+          <Grafik testId="budget-grafik" label={`Anggaran, komitmen, dan realisasi ${dimLabel}`} data={chartData} x="name" bentuk="datar" tabel={false} lebarNama={170} seri={[
+            { key: "Anggaran", nama: "Anggaran", warna: WARNA_UANG.pembanding }, { key: "Komitmen", nama: "Komitmen", warna: WARNA_UANG.hpp },
+            { key: "Realisasi", nama: "Realisasi", warna: WARNA_UANG.masuk }]} />
         </Panel>
       )}
 

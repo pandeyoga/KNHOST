@@ -34,14 +34,16 @@ export function Kotak({ judul, ikon: Ikon = null, bantuan, jumlah, buka, kanan, 
 }
 
 /**
- * Bagian tanpa kotak: judul lalu isinya. Untuk jendela rincian dan layar yang berisi beberapa daftar (kotak di dalam kotak dihindari).
- * `ket` = keterangan kecil di samping judul, `kanan` = tombol kecil atau isian di ujung kanan, `garis` = garis tipis pemisah di atasnya.
+ * Bagian berjudul untuk layar dan jendela yang berisi beberapa daftar atau kelompok isian. Bentuknya mengikuti tempatnya
+ * (`.kn-bagian` di styles/components.css): di halaman = kartu, di jendela = kotak tipis, di dalam kartu lain = judul saja supaya tidak
+ * ada kotak di dalam kotak. `ket` = keterangan kecil di samping judul, `kanan` = tombol kecil atau isian di ujung kanan, `garis` =
+ * garis pemisah di atasnya bila tampil tanpa kotak.
  */
 export function Bagian({ judul, ket, bantuan, kanan, testId, garis = false, className = "", children }) {
   return (
-    <section data-testid={testId} className={`min-w-0 ${garis ? "border-t border-kn-divider pt-3" : ""} ${className}`.trim()}>
+    <section data-testid={testId} className={`kn-bagian min-w-0${garis ? " kn-bagian-garis" : ""} ${className}`.trim()}>
       {(judul || kanan) && (
-        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <div className="kn-bagian-kepala">
           <h4 className="flex min-w-0 flex-wrap items-center gap-x-2 text-fs-14 font-semibold text-kn-text">
             {judul}{ket && <span className="text-fs-13 font-normal text-kn-text-2">{ket}</span>}
             {bantuan && <HelpTip text={bantuan} label={`Tentang ${typeof judul === "string" ? judul : "bagian ini"}`} />}

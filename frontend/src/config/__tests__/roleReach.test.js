@@ -184,10 +184,11 @@ export const ROLE_REACH_SAME_AS = { finance: "manager" };
  *  terjangkau (diperiksa): { peran: { id: "view baru" } } + alasan.
  *  · MN-T1 — SDM › Kinerja & Insentif: tab pertama kini Kinerja Sales (urutan tabel MN-T1); KPI Karyawan tetap tab hub.
  *  · MN-T1 — Kas & Bank untuk Finance: kini memuat Rekening & Saldo (K-09) sebagai tab pertama; Transaksi Kas tetap.
- *  · KM-T2 — SDM › Kinerja & Insentif: tab pertama kini Capaian (spesifikasi KM-T2 "Layar"); Kinerja Sales tetap tab hub. */
+ *  · KM-T2 — SDM › Kinerja & Insentif: tab pertama kini Capaian (spesifikasi KM-T2 "Layar"); Kinerja Sales tetap tab hub.
+ *  · U-17 — Keuangan › Hutang: tab pertama kini Per Pemasok, kembaran Piutang › Per Pelanggan; Tagihan tetap tab hub. */
 export const ROLE_REACH_RELANDED = {
-  admin: { "hr-kpi-hub": "incentive-capaian" },
-  manager: { "hr-kpi-hub": "incentive-capaian" },
+  admin: { "hr-kpi-hub": "incentive-capaian", "accounts-payable": "ap-by-supplier" },
+  manager: { "hr-kpi-hub": "incentive-capaian", "accounts-payable": "ap-by-supplier" },
   // K-FIN-01 — hub yang dulu hanya berisi satu tab Finance kini mendarat di tab pertama Manajer; tab lamanya tetap.
   finance: { "cash-bank": "bank-accounts", "products-pricing": "md-products", "wms-operations": "operations" },
 };

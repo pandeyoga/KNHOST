@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import QCInspection, { quarantineTotals, formatTotals, unitOf } from "../wms/QCInspection";
 import TransferReceiptPanel from "../wms/transfer/TransferReceiptPanel";
 import { statusNeraca } from "../finance/FinancialStatementsParts";
-import { forecastTooltip } from "../finance/CashFlowForecastView";
+import { nilaiProyeksi } from "../finance/CashFlowForecastView";
 
 jest.mock("../../services/apiClient", () => {
   const fn = { get: jest.fn(), post: jest.fn(), patch: jest.fn(), delete: jest.fn() };
@@ -89,7 +89,7 @@ test("FE-12: hanya true = Seimbang; false = Tidak Seimbang; belum diketahui/memu
 
 // ─── FE-13 ───────────────────────────────────────────────────────────────────
 test("FE-13: saldo kumulatif mempertahankan tanda; arus keluar dibaca sebagai besaran", () => {
-  const val = (v, key) => forecastTooltip(v, "seri", { dataKey: key })[0];
+  const val = (v, key) => nilaiProyeksi(v, { key });
   expect(val(-100, "cumulative")).toMatch(/-/);
   expect(val(100, "cumulative")).not.toMatch(/-/);
   expect(val(0, "cumulative")).not.toMatch(/-/);

@@ -210,7 +210,7 @@ export function MobileSpecialOrderDetail({ id, user, kendala = "", onBack }) {
     try { const r = await axios.post(`${API}/special-orders/${id}/submit`); setOd((o) => ({ ...o, ...r.data })); setMsg("Diajukan untuk persetujuan."); load(); }
     catch (e) { setErr(errText(e, "Gagal mengajukan.")); } finally { setBusy(false); }
   };
-  if (!od) return <div className="p-3">{err ? <div className="notice-bar danger">{err}</div> : <p className="text-fs-12 m-muted">Memuat…</p>}</div>;
+  if (!od) return <div>{err ? <div className="notice-bar danger">{err}</div> : <p className="text-fs-12 m-muted">Memuat…</p>}</div>;
   // Pesanan lama tanpa daftar barang: satu barang dari isian lamanya.
   const isi = (od.items || []).length ? od : { ...od, items: [{ ...(od.custom_item || {}), description: od.custom_item?.description || od.custom_item?.name }] };
   const pricing = od.chain?.pricing || {};
@@ -219,7 +219,7 @@ export function MobileSpecialOrderDetail({ id, user, kendala = "", onBack }) {
     .filter(([k]) => od.spec?.[k]).map(([k, l]) => [l, od.spec[k]]).concat(Object.entries(od.custom_item?.specifications || {}));
   const catatan = [["Arahan untuk pembuat", od.arahan], ["Catatan referensi", od.reference_notes], ["Catatan internal", od.notes !== od.reference_notes && od.notes]].filter(([, v]) => v);
   return (
-    <div className="space-y-2 p-3" data-testid="m-od-detail">
+    <div className="space-y-3" data-testid="m-od-detail">
       {!headerBack && <button className="m-subpage-back" onClick={onBack} data-testid="m-od-back"><ArrowLeft size={17} /> Pesanan khusus</button>}
       <div className="m-card p-4">
         <div className="flex items-start justify-between gap-2"><p className="text-fs-16 font-bold text-kn-text">{od.number}</p><StatusPill status={od.status} phase={odPhaseOf(od)} testId="m-od-status" /></div>

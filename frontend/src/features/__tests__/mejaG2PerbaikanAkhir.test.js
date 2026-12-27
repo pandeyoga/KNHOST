@@ -122,5 +122,6 @@ test("tabel panel umum memakai tabel bersama, tanpa kepala kolom buatan sendiri"
   expect(src).toMatch(/import ResponsiveTable from/);
   expect(src).not.toMatch(/<th\b|const TH = /);
   const css = fs.readFileSync(path.join(__dirname, "../../styles/components.css"), "utf8");
-  expect(css).toMatch(/\.data-table thead th \{[^}]*font-size: 12px;[^}]*font-weight: 700/);
+  expect(css).toMatch(/\.data-table thead th \{[^}]*font-size: 12\.5px;[^}]*font-weight: 700/);   // kepala biru tua (pemilik 27 Des)
+  expect(css).toMatch(/\.data-table thead th \{[^}]*background(-color)?: var\(--kn-head\)/);
 });

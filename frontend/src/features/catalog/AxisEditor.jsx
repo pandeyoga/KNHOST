@@ -3,6 +3,7 @@ import { Plus, Trash2, X } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { catalogError } from "./catalogApi";
 import { parseDecimal } from "../../utils/decimalInput";
+import SearchInput from '../../components/SearchInput';
 
 // Cadangan bila konfigurasi (`rnd.variant_axes_*`) belum termuat — urutan = segmen SKU KN:
 // ARTIKEL-ASAL(1)-WARNA(4)-GRADE(2)-CUSTOMER(2)-LOT(2), placeholder X.
@@ -63,7 +64,7 @@ const ColorOptions = ({ selected, onSelect }) => {
   const load = () => axios.get(`${API}/color-library`).then(r => { setColors(r.data); setError(''); }).catch(e => setError(catalogError(e)));
   useEffect(() => { load(); }, []);
   return <div data-testid="axis-color-library" className="space-y-2">
-    <input data-testid="axis-color-search" className="field" placeholder="Cari kode/nama di pustaka warna" value={query} onChange={e => setQuery(e.target.value)} />
+    <SearchInput testId="axis-color-search" placeholder="Cari kode atau nama warna" value={query} onChange={setQuery} />
     {error && <p data-testid="axis-color-error" className="text-fs-12 text-kn-danger-text">{error}<button type="button" data-testid="axis-color-retry" className="ml-2 underline" onClick={load}>Coba lagi</button></p>}
     {!colors && !error && <p data-testid="axis-color-loading" className="text-fs-12 text-kn-text-2">Memuat warna…</p>}
     <div className="grid max-h-44 grid-cols-3 gap-2 overflow-y-auto sm:grid-cols-5">{(colors || []).filter(c => `${c.code} ${c.name}`.toLowerCase().includes(query.toLowerCase())).map(c => <button type="button" key={c.id} data-testid={`axis-color-pick-${c.id}`} className="flex min-h-12 flex-col gap-1 rounded border bg-white p-2 text-left text-fs-12 disabled:opacity-40" disabled={selected.some(o => o.code === c.code)} onClick={() => onSelect(c)}><span className="h-4 w-full rounded-sm border" style={{ background: c.hex }} /><b>{c.code}</b><span>{c.name}</span></button>)}</div>

@@ -82,14 +82,13 @@ export default function BuktiKasModal({ cashId = "", lineId = "", voucherId = ""
 
   const judul = bukti.length === 1 ? `${bukti[0].judul} ${bukti[0].number}` : "Bukti kas";
   return (
-    <DetailModal framed size="lg" label={judul} testId="bukti-kas-modal" onClose={onClose}>
+    <DetailModal framed size="lg" label={judul} testId="bukti-kas-modal" onClose={onClose} ikon={FileText}
+      judul={<span data-testid="bukti-kas-title">Bukti kas</span>}>
       <div className="grid gap-3" data-testid="bukti-kas">
-        <div className="flex flex-wrap items-center gap-2">
-          <FileText size={15} aria-hidden="true" className="text-kn-action" />
-          <h2 className="text-fs-16 font-bold text-kn-text" data-testid="bukti-kas-title">Bukti kas</h2>
-          {belum.length > 0 && izin.buat && state === "siap" && (
-            <Button jenis="utama" kecil icon={FilePlus2} className="ml-auto" testId="bukti-kas-buat" disabled={busy} onClick={buat}>{belum.length > 1 ? ` Buat bukti kas (${belum.length} transaksi)` : " Buat bukti kas"}</Button>)}
-        </div>
+        {belum.length > 0 && izin.buat && state === "siap" && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button jenis="utama" kecil icon={FilePlus2} className="ml-auto" testId="bukti-kas-buat" disabled={busy} onClick={buat}>{belum.length > 1 ? ` Buat bukti kas (${belum.length} transaksi)` : " Buat bukti kas"}</Button>
+          </div>)}
         {state === "galat" && <ErrorNotice testId="bukti-kas-error" message={error} onRetry={load} />}
         {aksiErr && <ErrorNotice testId="bukti-kas-aksi-error" message={aksiErr} onDismiss={() => setAksiErr("")} />}
         {state === "memuat" && <p className="text-fs-12 text-kn-text-2" data-testid="bukti-kas-memuat">Memuat bukti kas…</p>}

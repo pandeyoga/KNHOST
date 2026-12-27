@@ -17,7 +17,7 @@
  * `currentUser` (Buku Besar) tetap memakai cetak cepat.
  */
 import { useEffect, useState } from "react";
-import { ArrowLeftRight, ExternalLink, FileStack, Printer, X } from "lucide-react";
+import { ArrowLeftRight, ExternalLink, FileStack, Printer } from "lucide-react";
 import { AskKnButton } from "../../components/AskKnButton";
 import axios, { API } from "../../services/apiClient";
 import DetailModal from "../../components/DetailModal";
@@ -106,15 +106,9 @@ export default function JournalDetailModal({ je, sourceMeta, entities = [], sele
   };
 
   return (
-    <DetailModal open onClose={onClose} framed showClose={false} size="md" label={`Jurnal ${je.number}`}
-      testId="gl-journal-detail">
-      <div className="sticky -top-4 z-10 -mx-4 -mt-4 mb-3 flex items-center gap-2 border-b border-kn-divider bg-white px-4 py-3">
-        <FileStack size={16} className="shrink-0 text-kn-action" />
-        <h3 className="min-w-0 text-fs-16 font-bold">Jurnal {je.number}</h3>
-        <span className={`text-fs-12 font-bold rounded px-1.5 py-0.5 ${sm.tone}`}>{sm.label}</span>
-        <button type="button" data-testid="gl-journal-detail-close" className="icon-button ml-auto" onClick={onClose} aria-label="Tutup"><X size={15} /></button>
-      </div>
-
+    <DetailModal open onClose={onClose} framed size="md" label={`Jurnal ${je.number}`} ikon={FileStack}
+      judul={<><span>Jurnal {je.number}</span><span className={`rounded px-1.5 py-0.5 text-fs-12 font-bold ${sm.tone}`}>{sm.label}</span></>}
+      testId="gl-journal-detail" tutupTestId="gl-journal-detail-close">
       <ErrorNotice message={err} onDismiss={() => setErr("")} testId="gl-journal-detail-error" />
       <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-fs-12 text-kn-text-2">
         <span className="min-w-0">{formatDate(je.date)}, {je.description}</span>

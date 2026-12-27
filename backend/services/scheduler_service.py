@@ -490,7 +490,7 @@ JOBS: List[Dict[str, Any]] = [
      "kind": "daily", "hour": 7, "minute": 30, "fn": _supplier_deadline_job, "link": "interco-transactions"},
     {"id": "export_schedule_dispatch", "label": "Export Terjadwal (Pusat Export)",
      "description": "Menjalankan template export yang dijadwalkan mingguan/bulanan dengan hak akses pemilik saat itu; "
-                    "file siap diunduh di Pusat Export → Pekerjaan dan pemilik diberi notifikasi.",
+                    "file siap diunduh di Pusat Export, tab Riwayat unduhan dan pemilik diberi notifikasi.",
      "kind": "interval", "interval_minutes": 5, "fn": _expsched.job_export_schedule_dispatch, "link": "export-center"},
     # ── KP-T1 — status PKP bertanggal berlaku (KP-02) ─────────────────────────────────────────────────────
     {"id": "entity_tax_status_due", "label": "Terapkan Perubahan Status PKP Terjadwal",

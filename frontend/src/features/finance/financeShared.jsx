@@ -6,6 +6,7 @@
 import { formatCurrency, formatCompactIDR, formatPct, isMasked, todayWib } from "../../utils/formatters";
 import { ChevronRight } from "lucide-react";
 import { isZeroMetric } from "../../components/ListPageParts";
+import { Kotak } from "../../components/Kotak";
 
 export const FC = {
   revenue: "#1B7F4B", cogs: "#C77700", expense: "#C0392B", net: "#6B219A",
@@ -13,7 +14,6 @@ export const FC = {
   purple: "#6B219A", purpleBg: "#F3EAFB", grid: "#EFF0F2", muted: "#8E8E93",
   ink: "#1C1C1E", amber: "#C77700", blue: "#0058CC", teal: "#0F766E",
 };
-export const PIE = ["#6B219A", "#0058CC", "#1B7F4B", "#C77700", "#0F766E", "#C0392B", "#8E44AD", "#2E86DE"];
 
 // 15 Nov — tanggal acuan laporan = hari ini menurut WIB, dihitung SAAT DIPANGGIL (dipakai di penginisialisasi
 // state, jadi saat layar dipasang). Dulu `NOW = new Date()` di tingkat modul (basi bila aplikasi terbuka melewati
@@ -46,10 +46,6 @@ export function saveBlob(blob, filename) {
   a.href = url; a.download = filename; a.click();
   URL.revokeObjectURL(url);
 }
-
-export const chartTooltip = {
-  contentStyle: { fontSize: 12, borderRadius: 10, border: "1px solid #EFF0F2", boxShadow: "0 4px 14px rgba(0,0,0,.06)" },
-};
 
 /**
  * KPI card: chip ikon + angka.
@@ -107,14 +103,8 @@ export function KpiCard({ label, value, icon: Icon, tone, sub, testId, onClick, 
 
 export function Panel({ title, icon: Icon, actions, children, testId, className = "" }) {
   return (
-    <div className={`rounded-xl border border-kn-divider bg-white ${className}`} data-testid={testId}>
-      <div className="flex items-center gap-2 px-3.5 py-2.5 border-b border-kn-divider">
-        {Icon && <Icon size={14} className="text-kn-action" />}
-        <h4 className="text-fs-14 font-bold text-kn-text">{title}</h4>
-        {actions && <div className="ml-auto flex items-center gap-2">{actions}</div>}
-      </div>
-      <div className="p-3.5">{children}</div>
-    </div>
+    <Kotak judul={title} ikon={Icon} testId={testId} className={className}
+      kanan={actions && <div className="ml-auto flex items-center gap-2">{actions}</div>}>{children}</Kotak>
   );
 }
 

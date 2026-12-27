@@ -67,7 +67,7 @@ export function PrinterHealthCards({ warehouses = [], canConfigure, onProfile, l
 
 const Fakta = ({ judul, children }) => <div><dt className="field-label">{judul}</dt><dd className="space-y-0.5">{children}</dd></div>;
 
-export function PrintJobDetail({ jobId, onClose, onChanged }) {
+export function PrintJobDetail({ jobId, onChanged }) {
   const [job, setJob] = useState(null);
   const [err, setErr] = useState("");   // galat MUAT: dihapus muat yang berhasil
   const [aksiErr, setAksiErr] = useState("");   // ulasan akhir I3 — pratinjau gagal: sampai ditutup/diulang
@@ -113,7 +113,6 @@ export function PrintJobDetail({ jobId, onClose, onChanged }) {
       right={<div className="flex flex-wrap gap-2">
         {job.bisa_pindah && canCurrent("wms", "print") && <Button kecil icon={ArrowRightLeft} testId="print-job-pindah" onClick={() => setPindahOpen(true)}>Pindah printer</Button>}
         {bolehBatal && menunggu > 0 && <Button kecil jenis="bahaya" icon={Ban} testId="print-job-cancel" onClick={() => setCancelOpen(true)}>Batalkan yang menunggu ({menunggu})</Button>}
-        <Button kecil onClick={onClose} testId="print-job-detail-close">Tutup</Button>
       </div>}>
       {err && <ErrorNotice message={err} onRetry={load} />}
       {aksiErr && <ErrorNotice message={aksiErr} onDismiss={() => setAksiErr("")} testId="print-job-action-error" />}
@@ -181,8 +180,8 @@ export function PrintJobDetail({ jobId, onClose, onChanged }) {
 export function PrintJobModal({ jobId, onClose, onChanged }) {
   if (!jobId) return null;
   return (
-    <DetailModal open onClose={onClose} size="xl" label="Rincian cetakan" testId="print-job-modal" framed showClose={false}>
-      <PrintJobDetail jobId={jobId} onClose={onClose} onChanged={onChanged} />
+    <DetailModal open onClose={onClose} size="xl" label="Rincian cetakan" testId="print-job-modal" framed tutupTestId="print-job-detail-close">
+      <PrintJobDetail jobId={jobId} onChanged={onChanged} />
     </DetailModal>
   );
 }

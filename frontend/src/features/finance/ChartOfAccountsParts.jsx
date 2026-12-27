@@ -150,13 +150,8 @@ export function AccountDetailModal({ acc, canAudit, scopeLabel, entities, onClos
   ];
   return (
     // INV-UI-01 — DetailModal memakai overlayDismiss (opsi dropdown ber-portal tidak menutup pop-up); × melayang.
-    <DetailModal onClose={onClose} framed size="md" label={`Akun ${acc.code}`} testId="coa-detail-modal">
-      <div className="flex items-center gap-2 pb-2 pr-6">
-        <BookOpen size={15} className="text-kn-action shrink-0" />
-        <h3 className="font-bold text-fs-14 truncate" data-testid="coa-detail-title">
-          <span className="font-mono tabular-nums text-kn-text-2">{acc.code}</span> · {acc.name}
-        </h3>
-      </div>
+    <DetailModal onClose={onClose} framed size="md" label={`Akun ${acc.code}`} testId="coa-detail-modal" ikon={BookOpen}
+      judul={<span data-testid="coa-detail-title"><span className="tabular-nums text-kn-text-2">{acc.code}</span> {acc.name}</span>}>
       <PageTabs testId="coa-detail-tabs" value={tab} onChange={setTab} ariaLabel="Rincian akun" tabs={[
         { key: "info", label: "Rincian", testId: "coa-detail-tab-info" },
         { key: "history", label: "Riwayat Perubahan", testId: "coa-detail-tab-history", hidden: !canAudit },

@@ -201,7 +201,7 @@ export default function GRCatchWeightModal({ task, product, rolls, setRolls, onS
         </div>
 
         <div className="rounded-md border border-kn-divider overflow-hidden mb-3">
-          <div className="hidden sm:grid grid-cols-[1fr_1fr_1fr_90px_36px] gap-1 px-2 py-1.5 bg-kn-neutral-soft text-fs-12 font-bold text-kn-text-2 border-b border-kn-divider">
+          <div className="hidden sm:grid kn-kepala-baris grid-cols-[1fr_1fr_1fr_90px_36px] gap-1 px-2 py-2">
             <span>Panjang ({baseUnit})</span><span>Berat (kg)</span><span>Dye Lot</span><span>Grade</span><span></span>
           </div>
           {rolls.map((row, i) => (

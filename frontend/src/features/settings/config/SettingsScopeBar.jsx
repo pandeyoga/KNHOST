@@ -65,9 +65,9 @@ export default function SettingsScopeBar({ s, entities = [], jumlah = null, sear
       <ListToolbar testId="cfg-bilah" count={jumlah === null ? "" : `${jumlah} aturan`}
         actions={(
           <>
-            <IconButton icon={RefreshCw} label="Muat ulang" kecil onClick={s.load} disabled={s.loading} testId="cfg-refresh" />
+            <IconButton icon={RefreshCw} label="Muat ulang" onClick={s.load} disabled={s.loading} testId="cfg-refresh" />
             {onRiwayat ? (
-              <Button jenis="teks" kecil icon={History} onClick={onRiwayat} testId="cfg-group-history">Riwayat perubahan</Button>
+              <Button icon={History} onClick={onRiwayat} testId="cfg-group-history">Riwayat perubahan</Button>
             ) : null}
           </>
         )}>

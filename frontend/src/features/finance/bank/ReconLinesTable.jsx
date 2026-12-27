@@ -38,7 +38,7 @@
  * atau buat untuk kas yang belum berbukti (`cash_voucher.create`).
  */
 import { useEffect, useMemo, useState } from "react";
-import { Layers, X } from "lucide-react";
+import { Layers } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { formatCurrency, formatDate } from "../../../utils/formatters";
 import Button, { IconButton } from "../../../components/Button";
@@ -292,11 +292,8 @@ export default function ReconLinesTable({ lines, busy, onAction, onOpenMatch, on
         footer={rows.length > 0 ? <PaginationBar {...h.bar} testId="recon-pager" label="mutasi" exportConfig={{ columns: CSV, ...h.unduh, filename: "mutasi-bank" }} /> : null} />
 
       {buka && (
-        <DetailModal onClose={() => setBukaId("")} framed showClose={false} label="Rincian mutasi bank" testId="recon-line-detail">
-          <div className="mb-3 flex items-center justify-between gap-2 border-b border-kn-divider pb-3">
-            <h2 className="text-fs-18 font-bold">Rincian mutasi bank</h2>
-            <IconButton icon={X} label="Tutup" testId="recon-line-detail-close" onClick={() => setBukaId("")} />
-          </div>
+        <DetailModal onClose={() => setBukaId("")} framed label="Rincian mutasi bank" testId="recon-line-detail"
+          tutupTestId="recon-line-detail-close">
           <RincianMutasi l={buka} busy={busy} izin={izin} aksi={aksi} userId={userId} recordBlockReason={recordBlockReason} />
         </DetailModal>
       )}

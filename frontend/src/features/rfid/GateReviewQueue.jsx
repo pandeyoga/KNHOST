@@ -135,8 +135,8 @@ export default function GateReviewQueue({ whId, devices = [] }) {
       )}
       {openId && (
         <DetailModal open onClose={() => setOpenId(null)} size="xl" label="Rincian antrean periksa gerbang"
-          testId="gate-review-modal" framed showClose={false}>
-          <GateReviewDetail caseId={openId} onClose={() => setOpenId(null)} onChanged={() => load()} />
+          testId="gate-review-modal" framed>
+          <GateReviewDetail caseId={openId} onChanged={() => load()} />
         </DetailModal>
       )}
     </section>

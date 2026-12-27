@@ -95,6 +95,3 @@ export function pesanEskalasi(run) {
   return dibuat > 0 ? `${dibuat} peringatan terkirim: ${run?.detail || ""}`
     : `Tidak ada peringatan baru: ${run?.detail || "semua sudah dikirim hari ini"}. Satu ronde hanya diperingatkan sekali per hari.`;
 }
-
-/** Warna garis tiap desainer di grafik (deret data, jadi bukan warna keadaan); cukup berbeda satu sama lain. */
-export const WARNA_DERET = ["#0058CC", "#1B7F4B", "#B8860B", "#C0392B", "#7E57C2", "#0097A7", "#EF6C00", "#5D4037"];

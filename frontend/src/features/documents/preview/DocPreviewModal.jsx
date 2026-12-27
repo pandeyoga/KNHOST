@@ -27,14 +27,12 @@ export default function DocPreviewModal({ target, onClose, currentUser }) {
   const full = fullRaw && (!nav.previewsEnabled || !fullRaw.view || nav.canOpen(fullRaw.view)) ? fullRaw : null;
 
   return (
-    <DetailModal framed size="md" testId="doc-preview" label={`Pratinjau ${title}`} onClose={onClose}>
+    <DetailModal framed size="md" testId="doc-preview" label={`Pratinjau ${title}`} onClose={onClose}
+      judul={<span data-testid="doc-preview-title">{title}</span>}>
       <div className="grid gap-3">
-        <div className="flex flex-wrap items-center gap-2 pr-6">
-          {depth > 1 && (
-            <button type="button" className="link-button" data-testid="doc-preview-back" onClick={back}>‹ Kembali</button>
-          )}
-          <h2 className="min-w-0 break-words text-fs-16 font-semibold text-kn-text" data-testid="doc-preview-title">{title}</h2>
-        </div>
+        {depth > 1 && (
+          <div><button type="button" className="link-button" data-testid="doc-preview-back" onClick={back}>‹ Kembali</button></div>
+        )}
         {error && <ErrorNotice message={error} onRetry={retry} testId="doc-preview-error" />}
         {loading && <p className="py-6 text-center text-fs-12 text-kn-text-2" role="status" data-testid="doc-preview-loading">Memuat…</p>}
         {doc && Body && <Body doc={doc} push={push} canPush={canPush} currentUser={currentUser} />}

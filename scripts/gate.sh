@@ -278,6 +278,10 @@ STATIK=(
   # dipasang ulang setiap layar induknya digambar ulang.
   "guard:jendela_aman SELF-TEST (dua arah, 15 kasus)|python scripts/guardrails/verify_jendela_aman.py --self-test"
   "guard:jendela_aman (INV-UI-17, jendela tertutup hanya bila berhasil & tidak mengosongkan diri)|python scripts/guardrails/verify_jendela_aman.py"
+  # Des 2026 (pemilik: kepala tabel biru tua, "ke semua halaman termasuk pop up") — tabel, kepala tabel, kotak cari, cangkang jendela,
+  # kepala layar HP, dan grafik digambar di satu tempat. Tanpa garis dasar: satu pelanggaran = merah.
+  "guard:ui_satu_bentuk SELF-TEST (dua arah, 20 kasus)|python scripts/guardrails/verify_ui_satu_bentuk.py --self-test"
+  "guard:ui_satu_bentuk (INV-UI-18, satu bentuk untuk layar, jendela, dan HP)|python scripts/guardrails/verify_ui_satu_bentuk.py"
   # Des 2026 (unit G5-A) — satu definisi angka penjualan: penjumlahan nilai pesanan/terkirim baru di luar
   # `services/definisi_penjualan.py` ditolak; yang bukan angka penjualan terdaftar dengan alasannya.
   "guard:definisi_penjualan SELF-TEST (dua arah, 17 kasus)|python scripts/guardrails/verify_definisi_penjualan.py --self-test"

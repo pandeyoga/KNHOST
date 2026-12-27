@@ -192,7 +192,7 @@ export default function FormModal({
   };
 
   return (
-    <div className="modal-overlay kn-modal-overlay fixed inset-0 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:items-center" style={{ zIndex: z }}
+    <div className="modal-overlay kn-modal-overlay fixed inset-0 flex items-start justify-center overflow-y-auto p-4 sm:items-center" style={{ zIndex: z }}
       data-testid={`${testId}-overlay`} {...overlayDismiss(busy ? undefined : tutup)}>
       <div ref={cardRef} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}
         data-testid={testId}

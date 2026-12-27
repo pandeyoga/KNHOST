@@ -6,18 +6,19 @@ import { lewatLabel, saringanUntuk } from "../finance/ap/apPartyApi";
 
 jest.mock("../../services/apiClient", () => ({ __esModule: true, default: { get: jest.fn() }, API: "/api" }));
 
-test("Menara: bawaan tanpa judul server = empat kolom lama", () => {
-  const d = apAgingData({ aging: { d0_30: 1, d31_60: 2, d61_90: 3, d90_plus: 4 } });
-  expect(d.map((x) => [x.name, x.value])).toEqual([["0-30", 1], ["31-60", 2], ["61-90", 3], [">90", 4]]);
+test("Posisi Keuangan: bawaan tanpa judul server = kelompok yang sama dengan Hutang › Tagihan", () => {
+  const d = apAgingData({ aging: { not_due: 9, "1-30": 1, "31-60": 2, "61-90": 3, ">90": 4 } });
+  expect(d.map((x) => [x.name, x.value])).toEqual(
+    [["Belum jatuh tempo", 9], ["1–30 hari", 1], ["31–60 hari", 2], ["61–90 hari", 3], ["> 90 hari", 4]]);
 });
 
 test("Menara: judul dari server, kolom yang tidak dipakai disembunyikan", () => {
   const d = apAgingData({
-    aging: { d0_30: 1, d31_60: 2, d61_90: 0, d90_plus: 4 },
-    aging_labels: [{ key: "d0_30", label: "0–15 hari" }, { key: "d31_60", label: "16–45 hari" },
-      { key: "d90_plus", label: "> 45 hari" }],
+    aging: { not_due: 9, "1-30": 1, "31-60": 2, "61-90": 0, ">90": 4 },
+    aging_labels: [{ key: "not_due", label: "Belum jatuh tempo" }, { key: "1-30", label: "1–15 hari" }, { key: "31-60", label: "16–45 hari" },
+      { key: ">90", label: "> 45 hari" }],
   });
-  expect(d.map((x) => x.name)).toEqual(["0–15 hari", "16–45 hari", "> 45 hari"]);
+  expect(d.map((x) => x.name)).toEqual(["Belum jatuh tempo", "1–15 hari", "16–45 hari", "> 45 hari"]);
 });
 
 test("GR/IR: pilihan umur dari server, cadangan judul bawaan", () => {

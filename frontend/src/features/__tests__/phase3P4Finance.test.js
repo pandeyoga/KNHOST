@@ -256,13 +256,14 @@ describe("L-08 & kepala panel piutang", () => {
     expect(q(host, "k0").querySelector("span.absolute")).toBeNull();
   });
 
-  test("rincian piutang: judul + × di baris pertama, ringkasan & aksi di baris kedua (membungkus)", async () => {
-    const host = await mount(<ARAgingDetail customerId="c1" loading={false} onClose={() => {}} onAccrue={() => {}}
+  test("rincian piutang: judul, lalu ringkasan & aksi (membungkus); × milik kepala jendela, bukan isi", async () => {
+    const host = await mount(<ARAgingDetail customerId="c1" loading={false} onAccrue={() => {}}
       currentUser={{ permissions: { penalty: ["issue"] } }}
       detail={{ customer_name: "Butik Bali", totals: { total: 100, ar_ledger: 60, exposure: 40 }, items: [] }} />);
     const head = q(host, "ar-aging-detail-head");
     expect(head.className).toContain("flex-wrap");
-    expect(head.children[1].getAttribute("data-testid")).toBe("ar-aging-detail-close");
+    expect(q(host, "ar-aging-detail-close")).toBeNull();
+    expect(host.querySelector('[aria-label="Tutup"]')).toBeNull();
     // PK-42 (UX-18) — "ledger · eksposur" → bahasa sehari-hari "tercatat · belum dikirim".
     expect(q(host, "ar-aging-detail-summary").textContent).toContain("tercatat");
     expect(q(host, "ar-aging-accrue")).not.toBeNull();

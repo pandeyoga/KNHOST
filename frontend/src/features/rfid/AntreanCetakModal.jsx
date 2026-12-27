@@ -27,7 +27,6 @@ export default function AntreanCetakModal({ warehouseId = "", onClose }) {
   useRfidLive(RFID_TOPICS.printer, load);
   return (
     <DetailModal open onClose={onClose} framed size="md" label="Antrean cetak label" testId="antrean-cetak">
-      <h3 className="mb-2 pr-8 text-fs-16 font-bold">Antrean cetak label</h3>
       {err && <ErrorNotice message={err} onRetry={load} testId="antrean-cetak-error" />}
       {memuat && !jobs.length && <EmptyState kind="loading" what="antrean cetak" compact testId="antrean-cetak-memuat" />}
       {!memuat && !err && !jobs.length && <EmptyState kind="empty" what="label yang menunggu dicetak" compact testId="antrean-cetak-kosong" />}

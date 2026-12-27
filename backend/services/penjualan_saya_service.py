@@ -113,6 +113,7 @@ async def baris_outstanding(actor: Dict[str, Any], entity_ids: Optional[List[str
     rows = await collection_worklist(actor, sales_id=str(actor.get("id") or ""), entity_ids=entity_ids)
     return [{"order_id": r["order_id"], "order_number": r.get("order_number"), "customer_id": r.get("customer_id"),
              "customer_name": r.get("customer_name") or "", "outstanding": round(float(r.get("outstanding") or 0), 2),
+             "overdue_amount": round(float(r.get("overdue_amount") or 0), 2),
              "exposure": round(float(r.get("exposure") or 0), 2), "due_date": r.get("due_date"),
              "days_late": int(r.get("days_late") or 0), "overdue": bool(r.get("overdue")),
              "peran_tagih": r.get("peran_tagih"), "sales_name": r.get("sales_name") or "",

@@ -65,10 +65,10 @@ describe("U2 — jumlah tab tampak per hub (admin)", () => {
   });
   test("label tab persis tabel lama → baru", () => {
     expect(labels("finance-tower")).toEqual(["Meja Keuangan", "Pantau", "Posisi", "Analisis"]);
-    expect(labels("ar-aging")).toEqual(["Saldo & Umur", "Penagihan & Penerimaan", "Rencana & Denda",
+    expect(labels("ar-aging")).toEqual(["Per Pelanggan", "Penagihan & Penerimaan", "Rencana & Denda",
       "Titipan & Saldo Pelanggan", "Kredit & Plafon", "Kasus"]);
-    expect(labels("accounts-payable")).toEqual(["Tagihan", "Kontrabon", "Barang Belum Ditagih",   // PK-28
-      "Hutang per Pemasok", "Pemasok Non-produk", "Tagihan Berulang"]);   // S5 (pelatihan 18 Nov) · G4-C (VB-1) · G6-A
+    expect(labels("accounts-payable")).toEqual(["Per Pemasok", "Tagihan", "Kontrabon", "Barang Belum Ditagih",   // U-17 · PK-28
+      "Tagihan Berulang", "Pemasok Non-produk"]);   // G6-A · G4-C (VB-1)
     // PM-T4 — + Titipan Sales (setoran titipan tunai sales).
     expect(labels("cash-bank")).toEqual(["Rekening & Saldo", "Transaksi Kas", "Rekonsiliasi", "Kas Kecil", "Titipan Sales",
       "Pindah Dana"]);   // Kas & Bank 1 (Tugas 6)

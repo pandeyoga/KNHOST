@@ -300,6 +300,13 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   `scripts/guardrails/verify_isian_angka.py`; uji `tests_mem/test_GB_P1D_arti_angka.py`, `test_GB_P1D_impor_barang_masuk.py`.
 - **INV-UI-17 — jendela isian tidak menutup atau mengosongkan diri sebelum server menerima.** Pintu `utils/tutupBilaBerhasil.js`,
   `hooks/useKirim.js`, `hooks/useSaatBuka.js`. Pemeriksa: `scripts/guardrails/verify_jendela_aman.py`.
+- **INV-UI-18 — satu bentuk untuk semua layar, jendela, dan HP.** Kepala tabel biru tua, kartu, kotak cari, kepala jendela, kepala layar HP, dan
+  grafik masing-masing digambar di satu tempat: `styles/tokens.css`, `styles/components.css`, `components/ResponsiveTable.jsx`,
+  `SearchInput.jsx`, cangkang jendela (`FormModal`, `DetailModal`, `ConfirmModal`, `DetailPopup`, `DetailDrawer`, `ui/dialog`), dan
+  `components/Grafik.jsx`. Layar tidak menggambarnya sendiri. Pemeriksa tanpa garis dasar: `scripts/guardrails/verify_ui_satu_bentuk.py`;
+  ukuran nyata di peramban untuk semua layar, rincian, dan jendela: `scripts/ui/ukur_bentuk.js`.
+- **INV-AR-LEWAT-01 — "lewat jatuh tempo" = cicilan yang sudah telat, bukan seluruh sisa pesanan.** Pintu: angka `overdue` per pesanan dari
+  `customer_service`, diteruskan sebagai `overdue_amount`. Uji: `tests_mem/test_UT17_lewat_tempo_sebagian.py`.
 - **INV-MUAT-01 — roll yang naik truk hanya yang lolos cek muat kiriman itu.** Izin berangkat tanpa cek berlaku untuk satu kiriman, bukan seluruh
   pesanan. Pintu `loading_check_service.roll_siap`. Satu kendaraan atau sopir hanya di satu kiriman yang berjalan
   (`kendaraan_service.sambil_pegang_armada`). Pemeriksa: `scripts/guardrails/verify_cek_muat.py`; uji `tests_mem/test_GB_P1-B_muat.py`, `…_armada.py`.

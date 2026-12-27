@@ -333,14 +333,14 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
       <div className="flex max-h-[calc(100dvh-2rem)] flex-col rounded-xl bg-white shadow-2xl">
 
         {/* KEPALA */}
-        <div className="flex items-start justify-between gap-3 rounded-t-xl border-b border-kn-divider px-4 py-3">
+        <div className="kn-modal-head">
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="hidden h-9 w-9 shrink-0 place-items-center rounded-full sm:grid"
               style={{ background: meta?.bg || "var(--kn-action-soft)", color: accent }}>
               <Icon size={16} />
             </span>
             <div className="min-w-0">
-              <h3 className="flex flex-wrap items-center gap-2 text-fs-14 font-semibold text-kn-text"
+              <h3 className="kn-modal-title flex flex-wrap items-center gap-2"
                 data-testid="decision-modal-title">
                 <span className="truncate">{item.title}</span>
                 <span className="rounded px-1.5 py-0.5 text-fs-12 font-medium"

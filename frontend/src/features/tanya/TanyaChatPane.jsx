@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowDown } from "lucide-react";
 import { TanyaChatBox } from "./TanyaChatBox";
 
-/** Tinggi panel = sisa layar dari posisinya (kotak tanya tetap di atas, pesan bergulir di bawahnya). */
+/** Tinggi panel = sisa layar dari posisinya (kotak tanya tetap di bawah, pesan bergulir di atasnya). */
 export function useFillHeight(ref, gap = 16, ready = true) {
   useLayoutEffect(() => {
     const fit = () => {
@@ -17,7 +17,7 @@ export function useFillHeight(ref, gap = 16, ready = true) {
   }, [ref, gap, ready]);
 }
 
-/** Contoh pertanyaan, tepat di bawah kotak tanya; klik = langsung ditanyakan. */
+/** Contoh pertanyaan, tepat di atas kotak tanya; klik = langsung ditanyakan. */
 export function TanyaWelcome({ prompts, onPick }) {
   return (
     <div className="tanya-welcome" data-testid="tanya-empty-state">
@@ -33,7 +33,7 @@ export function TanyaWelcome({ prompts, onPick }) {
   );
 }
 
-/** Panel tanya jawab: satu kotak tanya di atas, percakapan bergulir di bawahnya. */
+/** Panel tanya jawab: percakapan bergulir, kotak tanya tetap di bawah seperti aplikasi obrolan (pemilik 26 Des, U-11). */
 export function TanyaChatPane({ children, scrollKey, composer }) {
   const paneRef = useRef(null);
   const scrollRef = useRef(null);
@@ -53,15 +53,17 @@ export function TanyaChatPane({ children, scrollKey, composer }) {
   };
   return (
     <div className="tanya-chat" ref={paneRef} data-testid="tanya-chat-pane">
-      <div className="tanya-composer-wrap"><div className="tanya-col"><TanyaChatBox {...composer} /></div></div>
-      <div className="tanya-scroll" ref={scrollRef} onScroll={onScroll} data-testid="tanya-chat-scroll">
-        <div className="tanya-col">{children}</div>
+      <div className="tanya-pesan">
+        <div className="tanya-scroll" ref={scrollRef} onScroll={onScroll} data-testid="tanya-chat-scroll">
+          <div className="tanya-col">{children}</div>
+        </div>
+        {!atBottom && (
+          <button type="button" className="tanya-to-bottom" onClick={() => toBottom()} aria-label="Ke pesan terbaru" data-testid="tanya-scroll-bottom">
+            <ArrowDown className="h-4 w-4" />
+          </button>
+        )}
       </div>
-      {!atBottom && (
-        <button type="button" className="tanya-to-bottom" onClick={() => toBottom()} aria-label="Ke pesan terbaru" data-testid="tanya-scroll-bottom">
-          <ArrowDown className="h-4 w-4" />
-        </button>
-      )}
+      <div className="tanya-composer-wrap"><div className="tanya-col"><TanyaChatBox {...composer} /></div></div>
     </div>
   );
 }

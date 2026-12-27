@@ -3,8 +3,6 @@
  * Kirim WhatsApp, Tanda tangan), fakta kunci, tabel baris barang, total, dan catatan. Hanya menggambar; pemanggil menyusun
  * datanya dari yang sudah dimuat. API & testid lama tetap (`testId` = jendela, `record-detail-*`).
  */
-import { X } from "lucide-react";
-import { IconButton } from "../../components/Button";
 import DetailModal from "../../components/DetailModal";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import DocumentActionsBar from "./DocumentActionsBar";
@@ -20,21 +18,13 @@ export default function RecordDetailModal({
   const kolom = itemColumns.map((c, i) => ({ key: c.key || String(i), header: c.label, align: c.align, lebar: i === 0 ? 320 : undefined,
     mobile: i === 0 ? "title" : undefined, render: c.render ? (row) => c.render(row) : undefined }));
   return (
-    <DetailModal open onClose={onClose} framed showClose={false} size="lg" label={title || "Rincian"} testId={testId}>
-      <div className="mb-3 flex items-start justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2.5">
-          {icon && <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-kn-action-soft">{icon}</div>}
-          <div className="min-w-0">
-            <p className="modal-title truncate" data-testid="record-detail-title">{title}</p>
-            <p className="flex flex-wrap items-center gap-2 text-fs-13 text-kn-text-2">
-              {code && <span className="font-semibold text-kn-text">{code}</span>}
-              {statusText && <StatusBadge tone={statusTone === "muted" ? "neutral" : statusTone} label={statusText} testId="record-detail-status" />}
-            </p>
-          </div>
-        </div>
-        <IconButton icon={X} label="Tutup" onClick={onClose} testId="record-detail-close" className="shrink-0" />
-      </div>
-
+    <DetailModal open onClose={onClose} framed size="lg" label={title || "Rincian"} testId={testId} tutupTestId="record-detail-close"
+      judul={<>{icon && <span className="kn-modal-icon">{icon}</span>}<span data-testid="record-detail-title">{title}</span></>}
+      ket={(code || statusText) && (
+        <span className="flex flex-wrap items-center gap-2">
+          {code && <span className="font-semibold text-kn-text">{code}</span>}
+          {statusText && <StatusBadge tone={statusTone === "muted" ? "neutral" : statusTone} label={statusText} testId="record-detail-status" />}
+        </span>)}>
       {docType && sourceId && (
         <DocumentActionsBar docType={docType} sourceId={sourceId} entityId={entityId} className="mb-3"
           number={number || code} label={label} esignable={esignable} currentUser={currentUser}

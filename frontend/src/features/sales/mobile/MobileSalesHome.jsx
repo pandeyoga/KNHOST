@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from "react";
+import Grafik from "../../../components/Grafik";
 import { RefreshCw, ShoppingBag, Sparkles } from "lucide-react";
-import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 import axios, { API } from "../../../services/apiClient";
 import WaitingQueueBoard from "../../../components/WaitingQueueBoard";
 import { boardLook, boardRowLink, boardTitle, isLinkBoard, LINK_BOARD_PRESET, selectWaitingBoards } from "../../../config/waitingBoards";
@@ -46,7 +46,6 @@ const BOARD_SUB = { "price-approvals": "price-status", "special-orders": "specia
 const KREDIT = { ok: "", warning: "Kredit hampir habis", blocked: "Kredit ditahan" };
 
 // Audit UI 24 Okt — label grafik tren komisi (HP Beranda sales).
-const COMPACT = new Intl.NumberFormat("id-ID", { notation: "compact", maximumFractionDigits: 1 });
 const BULAN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
 const monthLabel = (p) => {
   const m = /^(\d{4})-(\d{2})/.exec(String(p || ""));
@@ -183,14 +182,8 @@ export default function MobileSalesHome({ token, user, onNewOrder, onOpenTab, on
         {/* Audit UI 24 Okt (HP Beranda) — grafik datar bernilai 0 dulu berlabel "0k" lima kali & sumbu bulan "05…10";
             kini: tanpa komisi → pesan kosong; sumbu Y ringkas (rb/jt), sumbu X nama bulan. */}
         {riwayat === null && !error ? <EmptyState kind="loading" what="grafik" compact /> : history.some((h) => Number(h.incentive) > 0) ? (
-          <ResponsiveContainer width="100%" height={150}>
-            <LineChart data={history} margin={{ top: 8, right: 6, left: -4, bottom: 0 }}>
-              <XAxis dataKey="period" tick={{ fontSize: 12 }} tickFormatter={monthLabel} />
-              <YAxis tick={{ fontSize: 12 }} tickFormatter={(v) => COMPACT.format(v)} allowDecimals={false} />
-              <Tooltip formatter={(v) => [formatCurrency(v), "Komisi"]} />
-              <Line type="monotone" dataKey="incentive" stroke="var(--kn-action)" strokeWidth={2} dot={{ r: 2 }} />
-            </LineChart>
-          </ResponsiveContainer>
+          <Grafik testId="m-home-trend-grafik" label="Komisi 6 bulan terakhir" data={history} namaX={(r) => monthLabel(r.period)} tinggi={150}
+            tabel={false} seri={[{ key: "incentive", nama: "Komisi", jenis: "luas" }]} />
         ) : !riwayat ? <p className="py-4 text-fs-14 text-kn-text-2" data-testid="m-home-trend-error">Grafik belum bisa dimuat. Ketuk tombol muat ulang untuk mencoba lagi.</p>
           : <p className="py-4 text-fs-14 text-kn-text-2" data-testid="m-home-trend-empty">Belum ada komisi dalam 6 bulan terakhir. Komisi terbentuk saat pembayaran pelanggan masuk.</p>}
       </Bagian>}

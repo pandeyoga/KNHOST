@@ -45,8 +45,8 @@ test("R10 — tinggi kartu = kepala + bilah saring + 5 baris + kaki (tinggi nyat
   expect(DESK_ROW_CLASS).toBe("sm:h-14");                               // 56 px
   expect(TINGGI).toBeDefined();
   // G7-L7: kepala dua baris (64) dan kaki 44 px supaya judul antrean tidak terpotong; tetap satu tinggi untuk semua kartu.
-  // bingkai 2 · kepala 64 · garis 1 + bilah saring py-2 (16) + kontrol h-8 (32) · garis 1 + 5 × 56 · kaki h-11 44
-  expect(Number(TINGGI.match(/\d+/)[0])).toBe(2 + 64 + (1 + 16 + 32) + (1 + PAGE_ROWS * 56) + 44);
+  // bingkai 2 · kepala 64 · garis 1 + bilah saring py-2 (16) + kontrol baku 36 · garis 1 + 5 × 56 · kaki h-11 44
+  expect(Number(TINGGI.match(/\d+/)[0])).toBe(2 + 64 + (1 + 16 + 36) + (1 + PAGE_ROWS * 56) + 44);
 });
 
 test("RF#2 — tinggi tetap di semua keadaan; catatan & muat ulang di kaki", async () => {
@@ -226,9 +226,9 @@ test("huruf: judul 14/600, maks. dua semi-tebal per baris, tanpa font-bold; kont
   expect(q("t-badge-so1").className).toMatch(/text-fs-12/); expect(q("t-badge-so1").className).toMatch(/font-medium/);
   expect(q("t-age-so1").className).toMatch(/text-fs-12/); expect(q("t-age-so1").className).toMatch(/font-medium/);
   expect(q("t-action-so1").className).toMatch(/secondary-button/); expect(q("t-action-so1").className).toMatch(/btn-sm/);
-  expect(q("t-search-q1").closest("label").className).toContain("h-8");
-  expect(q("t-q-q1-status").className).toContain("!h-8");
-  expect(q("t-q-q1-sort").className).toContain("!h-8");
+  // Kontrol saring = komponen baku (cari `search-box`, dropdown `field kn-pilih`), tingginya satu aturan di components.css.
+  expect(q("t-search-q1").closest(".search-box")).not.toBeNull();
+  ["t-q-q1-status", "t-q-q1-sort"].forEach((id) => { expect(q(id).className).toMatch(/\bfield\b/); expect(q(id).className).not.toMatch(/!h-|!py-/); });
 });
 
 test("RF#4 — cari/saring/halaman pulih dari sessionStorage walau baris tiba belakangan", async () => {

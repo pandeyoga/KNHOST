@@ -114,7 +114,7 @@ test("M-7 CustomerFollowupSheet — pilihan pesanan menulis 'sisa Rp •••�
 
 test("M36 d CollectionWorklist — sisa per pesanan tersamar: KPI total & lewat tempo 'Rp ••••'", async () => {
   mockGet.mockImplementation((url) => Promise.resolve({ data: String(url).includes("/collection-reminders") ? [
-    { order_id: "so1", order_number: "SO-1", customer_id: "c1", customer_name: "Toko A", outstanding: MASK,
+    { order_id: "so1", order_number: "SO-1", customer_id: "c1", customer_name: "Toko A", outstanding: MASK, overdue_amount: MASK,
       due_date: "2026-11-01", days_late: 3, overdue: true, sales_name: "Ayu", entity_id: "ent_ksc" }]
     : { items: [], total: 0 } }));
   await mount(<CollectionWorklist currentUser={{ role: "x", permissions: { order: ["view"] } }} selectedEntity="ent_ksc" />);

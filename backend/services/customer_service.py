@@ -550,6 +550,7 @@ async def collection_worklist(
             "customer_phone": c.get("phone", ""),   # G7-L1 — tombol WhatsApp di daftar tagih HP
             "assigned_sales_id": c.get("assigned_sales_id", ""),
             "outstanding": sm["tagih"],   # CR-T2 — sisa baris berjatuh tempo (surat jalan, uang muka, rencana)
+            "overdue_amount": sm["overdue"],   # U-17 — hanya bagian yang jatuh temponya sudah lewat (= Umur Piutang)
             "exposure": sm["exposure"],
             "due_date": sm["due_date"],
             "days_late": sm["max_days"],

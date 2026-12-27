@@ -113,7 +113,7 @@ export default function ExportMenu({
         : await axios.post(`${API}/export-center/quick`, body, { responseType: "blob" });
       if (res.status === 202) {
         const info = JSON.parse(await blobText(res.data));
-        setNotice(info.message || "Ekspor besar diproses di latar — unduh di Pusat Export → Pekerjaan.");
+        setNotice(info.message || "Ekspor besar diproses di latar — unduh di Pusat Export, tab Riwayat unduhan.");
         return;
       }
       const name = fileNameFromDisposition(res.headers?.["content-disposition"]) || exportFileName(label, format);

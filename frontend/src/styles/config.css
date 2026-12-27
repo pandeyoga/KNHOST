@@ -516,8 +516,13 @@
 .cfg-section-title { display: flex; align-items: center; gap: 4px; margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 700;
   color: var(--kn-text); }
 .cfg-section-toggle { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 40px; padding: 6px 12px;
-  border: 1px solid var(--kn-divider); border-radius: 12px; background: #fff; color: var(--kn-text); font-size: 14px;
+  border: 1px solid var(--kn-line); border-radius: 12px; background: #fff; color: var(--kn-text); font-size: 14px;
   font-weight: 700; text-align: left; }
+/* Judul bagian dan barisnya = satu kartu berkepala (dulu judulnya melayang di atas latar halaman). */
+.cfg-section:has(> :is(.cfg-section-title, .cfg-section-toggle[aria-expanded="true"]) + .cfg-cards) { gap: 0; }
+.cfg-section-title:has(+ .cfg-cards) { margin: 0; min-height: 40px; padding: 8px 12px; border: 1px solid var(--kn-line); border-bottom: 0; border-radius: var(--r-lg) var(--r-lg) 0 0; background: var(--kn-side); }
+.cfg-section-toggle[aria-expanded="true"]:has(+ .cfg-cards) { border-bottom: 0; border-radius: var(--r-lg) var(--r-lg) 0 0; background: var(--kn-side); }
+.cfg-section > :is(.cfg-section-title, .cfg-section-toggle) + .cfg-cards { border-radius: 0 0 var(--r-lg) var(--r-lg); }
 .cfg-card-compact { padding-top: 8px; padding-bottom: 8px; }
 .cfg-card-toggle { display: inline-flex; align-items: center; color: var(--kn-neutral); }
 .cfg-example { display: flex; gap: 6px; align-items: flex-start; }
@@ -544,7 +549,7 @@
    dibuka melebar di tempat, tanpa bayangan/kotak sendiri. Dulu: satu kartu besar per pengaturan, panah di baris
    sendiri, nama dan nilai bertumpuk. */
 .cfg-cards {
-  gap: 0; background: #fff; border: 1px solid var(--kn-divider); border-radius: 12px; overflow: visible;
+  gap: 0; background: #fff; border: 1px solid var(--kn-line); border-radius: 12px; box-shadow: var(--kn-shadow-card); overflow: visible;
 }
 .cfg-cards > div + div { border-top: 1px solid var(--kn-divider); }
 .cfg-cards .cfg-card {

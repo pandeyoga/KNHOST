@@ -68,7 +68,7 @@ jest.mock("../hr/MyKpiCard", () => ({ MyKpiCard: () => null }));
 jest.mock("../hr/MyDesignerKpiSection", () => ({ __esModule: true, default: () => null, showMyDesignerKpi: () => false }));
 jest.mock("recharts", () => {
   const P = ({ children }) => <div>{children}</div>;
-  return { LineChart: P, Line: () => null, XAxis: () => null, YAxis: () => null, CartesianGrid: () => null,
+  return { ComposedChart: P, Line: () => null, Area: () => null, ReferenceLine: () => null, XAxis: () => null, YAxis: () => null, CartesianGrid: () => null,
     Tooltip: () => null, ResponsiveContainer: P };
 });
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;

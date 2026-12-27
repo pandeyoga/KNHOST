@@ -205,10 +205,9 @@ export function StockFiguresDetail({ productIds = [], productLabels = {}, city =
       .filter((r) => r.qty > 0.004 || (r.g.qty || 0) > 0.004 || r.key === "available");
   }, [data]);
   return (
-    <DetailModal open onClose={onClose} size="lg" label="Rincian stok" testId={testId} framed>
-      <div className={`p-4 ${txt}`}>
-        <h2 className="text-fs-16 font-bold">Rincian stok{data ? ` ${data.product_name}` : ""}</h2>
-        {data?.sku && <p className="text-fs-12 text-kn-text-2">{data.sku}{unit ? `, satuan ${unit}` : ""}</p>}
+    <DetailModal open onClose={onClose} size="lg" label="Rincian stok" testId={testId} framed
+      judul={`Rincian stok${data ? ` ${data.product_name}` : ""}`} ket={data?.sku ? `${data.sku}${unit ? `, satuan ${unit}` : ""}` : null}>
+      <div className={txt}>
         {productIds.length > 1 && (
           <div className="mt-2 flex flex-wrap gap-1.5" data-testid={`${testId}-variants`}>
             {productIds.map((id) => (

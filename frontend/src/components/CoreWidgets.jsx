@@ -177,6 +177,7 @@ export function Sidebar({ groups = [], activeNavId, activeView, onSelect, user, 
           >
             <Search size={14} aria-hidden="true" />
             <span className="label">Cari menu</span>
+            <kbd className="kn-tombol-cepat" aria-hidden="true">Ctrl K</kbd>
           </button>
 
           {/* Favorit (pin) */}

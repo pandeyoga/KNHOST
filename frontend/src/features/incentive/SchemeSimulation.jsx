@@ -18,6 +18,7 @@ import { useRef, useState } from "react";
 import { Calculator, Plus, Trash2 } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import Button, { IconButton } from "../../components/Button";
+import SearchInput from "../../components/SearchInput";
 import EmptyState from "../../components/EmptyState";
 import ErrorNotice from "../../components/ErrorNotice";
 import KNSelect from "../../components/KNSelect";
@@ -163,9 +164,8 @@ export default function SchemeSimulation({ entityId, roster, rosterAlasan = "" }
           {(terpotong || d.q || d.cari) && (
             <div className="flex flex-wrap items-center gap-2 sm:pl-[188px] text-fs-12 text-kn-text-2">
               {terpotong && <span data-testid={`scheme-sim-draft-capped-${i}`}>{TEKS_ARTIKEL_TERPOTONG}</span>}
-              <input className="field w-[220px]" data-testid={`scheme-sim-draft-search-${i}`} value={d.cari}
-                placeholder="Cari artikel (nama atau kode), tekan Enter" aria-label="Cari artikel tarif percobaan"
-                onChange={(e) => ketikCari(i, e.target.value)}
+              <SearchInput className="w-[300px]" testId={`scheme-sim-draft-search-${i}`} value={d.cari}
+                placeholder="Cari artikel, lalu tekan Enter" ariaLabel="Cari artikel tarif percobaan" onChange={(v) => ketikCari(i, v)}
                 onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); ubahDraf(i, { artikel: "", q: d.cari }); muatArtikel(d.kategori, d.cari); } }} />
             </div>
           )}

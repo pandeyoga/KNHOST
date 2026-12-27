@@ -49,7 +49,7 @@ export default function ScheduleForm({ tpl, onSaved, onCancel }) {
             options={[{ value: "previous", label: minggu ? "Minggu lalu (Senin sampai Minggu)" : "Bulan lalu penuh" }, { value: "as_saved", label: "Sesuai periode tersimpan" }]} onValueChange={isi("period")} /></div>
         <label className="flex min-h-9 items-center gap-2 sm:col-span-2"><input data-testid="export-schedule-active" type="checkbox" checked={f.active} onChange={(e) => isi("active")(e.target.checked)} /> Jadwal aktif</label>
       </div>
-      <p className="mt-3 text-fs-13 text-kn-text-2">Berjalan dengan hak akses Anda saat jadwalnya tiba; bila izinnya dicabut, tidak berjalan. Berkas siap di tab Pekerjaan dan Anda diberi tahu.</p>
+      <p className="mt-3 text-fs-13 text-kn-text-2">Berjalan dengan hak akses Anda saat jadwalnya tiba; bila izinnya dicabut, tidak berjalan. Berkas siap di tab Riwayat unduhan dan Anda diberi tahu.</p>
     </FormModal>
   );
 }

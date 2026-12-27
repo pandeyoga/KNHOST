@@ -146,11 +146,11 @@ export default function ContraBonDetailPanel({ cb, meta, currentUser, entityLabe
   }
 
   return (
-    <div className="bg-white" data-testid="cb-detail-panel">
-      <div className="flex items-start justify-between gap-2 border-b border-kn-divider px-3 py-2.5">
+    <div className="kn-jendela-panel" data-testid="cb-detail-panel">
+      <div className="kn-modal-head kn-kepala-panel">
         <div className="min-w-0">
           <p className="flex flex-wrap items-center gap-1.5">
-            <span className="text-fs-14 font-bold text-kn-text" data-testid="cb-detail-number">
+            <span className="kn-modal-title" data-testid="cb-detail-number">
               {cb.number}
             </span>
             <StatusBadge status={cb.status} {...STATUS_TAMPIL[cb.status]} label={cb.status_label || cb.status} testId="cb-detail-status" />
@@ -173,7 +173,7 @@ export default function ContraBonDetailPanel({ cb, meta, currentUser, entityLabe
         <IconButton icon={X} label="Tutup" testId="cb-detail-close" onClick={onClose} />
       </div>
 
-      <div className="space-y-3 px-3 py-3">
+      <div className="space-y-3 p-4">
         {err && (
           <ErrorNotice message={err} onDismiss={() => setErr("")} testId="cb-detail-error" />
         )}

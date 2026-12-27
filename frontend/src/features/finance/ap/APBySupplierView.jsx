@@ -1,10 +1,10 @@
 /**
- * APBySupplierView (S5, pelatihan keuangan 18 Nov) — Keuangan › Hutang › **Hutang per Pemasok** (view `ap-by-supplier`).
+ * APBySupplierView (S5, pelatihan keuangan 18 Nov) — Keuangan › Hutang › **Per Pemasok** (view `ap-by-supplier`).
  *
  * Permintaan pemilik (kata asli): "untuk hutang piutang saya ingin tambahkan pengelompokan berdasarkan subject yang
  * dibayar atau membayar … ui interface di finance yang viewnya per orang atau suplier di klik muncul semua hutang atau
- * piutangnya dan bisa aksi bayar juga". Sisi piutang = Piutang › Saldo & Umur (`ARAgingView`); layar ini padanannya
- * untuk hutang.
+ * piutangnya dan bisa aksi bayar juga". Sisi piutang = Piutang › Per Pelanggan (`ARAgingView`); layar ini kembarannya
+ * untuk hutang (U-17): kartu angka, bilah, kolom, dan tombol utama di tempat yang sama, dengan kata yang sama.
  *
  * Pola UI §2.A: kartu angka = saringan cepat · bilah daftar (cari · saringan · urutan · jumlah) · tabel baku berhalaman. Satu baris = satu pemasok di satu PT: tagihan terbuka, kelompok umur (sama dengan Hutang ›
  * Tagihan), sisa hutang, jatuh tempo terdekat, potongan belum dipakai. Klik baris / [Rincian] → pop-up rincian
@@ -17,7 +17,7 @@
  * membuka rinciannya — panel Uang Muka di sana: buat, ajukan, bayar yang disetujui, catat pengembalian.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { HandCoins, Loader2, RefreshCw, Truck } from "lucide-react";
+import { Banknote, HandCoins, Loader2, Plus, RefreshCw, Truck } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { useSinyalMuatUlang } from "../../../hooks/useMuatUlang";
 import ErrorNotice from "../../../components/ErrorNotice";
@@ -33,19 +33,42 @@ import { formatCurrency, formatDate } from "../../../utils/formatters";
 import { apiErrorText } from "../../../utils/apiError";
 import { useEntityScope } from "../../../context/EntityScopeContext";
 import { entityShortById } from "../../../utils/entityLabel";
+import { can } from "../../../config/roles";
+import { persenLewat } from "../agingBuckets";
 import { SupplierCardLink } from "../cards/partyCards";
 import { Angka, KakiTotal, useHalaman } from "../tabelUang";
 import PaySupplierModal from "../payments/PaySupplierModal";
+import { TEKS_PILIH_PT } from "../payments/ReceivePaymentModal";
 import APSupplierDetail from "./APSupplierDetail";
 import { BIAYA, USAHA, bolehUmp } from "./supplierPrepaymentShared";
 import PayManyBillsModal from "./PayManyBillsModal";
-import { CSV_PEMASOK, URUTAN, apBucketColumns, filterSupplierRows, lewatLabel, potonganOf, saringanUntuk, sumSupplierRows } from "./apPartyApi";
+import { CSV_PEMASOK, URUTAN, apBucketColumns, filterSupplierRows, potonganOf, saringanUntuk, sumSupplierRows } from "./apPartyApi";
 
 const NADA_UMUR = { "1-30": "perhatian", "31-60": "perhatian", "61-90": "bahaya", ">90": "bahaya" };
 const kunci = (r) => `${r.supplier_id}:${r.entity_id}`;
 /** "2 tagihan · 1 di kontrabon · 1 uang muka dalam proses" */
 const ringkas = (r) => [r.bill_count ? `${r.bill_count} tagihan` : "tanpa tagihan terbuka", r.held_count > 0 && `${r.held_count} di kontrabon`,
   r.ump_proses > 0 && `${r.ump_proses} uang muka dalam proses`].filter(Boolean).join(" · ");
+
+/** U-17 — pintu "Bayar pemasok" di bilah, kembaran "Terima pembayaran" di Piutang: pilih pemasok yang masih punya tagihan,
+ * lalu rinciannya terbuka dengan tagihan siap dicentang dan dibayar. */
+export function PilihPemasokBayar({ rows, allPt, onClose, onPilih }) {
+  const [pilih, setPilih] = useState("");
+  const opsi = (rows || []).filter((r) => Number(r.outstanding || 0) > 0.005).map((r) => ({ value: kunci(r),
+    label: `${r.supplier_name}${allPt && r.entity_label ? ` · ${r.entity_label}` : ""} · ${formatCurrency(r.outstanding)}` }));
+  const dipilih = (rows || []).find((r) => kunci(r) === pilih);
+  return (
+    <FormModal open onClose={onClose} title="Bayar pemasok" icon={Banknote} size="sm" testId="ap-party-pay-pick"
+      submitTestId="ap-party-pay-pick-submit" submitLabel="Lanjut" submitDisabled={!dipilih} onSubmit={() => dipilih && onPilih(dipilih)}>
+      <label className="block text-fs-12">
+        <span className="mb-1 block font-semibold text-kn-text-2">Pemasok</span>
+        <KNSelect data-testid="ap-party-pay-supplier" aria-label="Pemasok" value={pilih} onValueChange={(v) => setPilih(v || "")}
+          options={opsi} searchable className="field" placeholder={opsi.length ? "Pilih pemasok" : "Tidak ada hutang yang belum lunas"} />
+        <span className="mt-1 block text-kn-text-2">Tagihan pemasok itu terbuka. Pilih yang akan dibayar, satu atau beberapa.</span>
+      </label>
+    </FormModal>
+  );
+}
 
 /** G5 perbaikan akhir (I-3) — pilih pemasok (produk atau non-produk yang boleh dilihat) untuk membuka panel Uang Muka. */
 export function PilihPemasokUmp({ onClose, onPilih }) {
@@ -92,7 +115,9 @@ export default function APBySupplierView({ currentUser, selectedEntity }) {
   const [payOne, setPayOne] = useState(null);      // { type, id }
   const [payMany, setPayMany] = useState(null);    // [bill rows]
   const [pilihUmp, setPilihUmp] = useState(false);  // G5 perbaikan akhir (I-3)
+  const [pilihBayar, setPilihBayar] = useState(false);   // U-17
   const perms = currentUser?.permissions;
+  const bisaBayar = can(perms, "vendor_bill", "pay") || can(perms, "contra_bon", "pay");
   const bisaBeriUmp = bolehUmp(perms, USAHA, "create") || bolehUmp(perms, BIAYA, "create");
   const allPt = !selectedEntity || selectedEntity === "all";
   const ptName = entityShortById(entities, selectedEntity, "PT");
@@ -137,9 +162,9 @@ export default function APBySupplierView({ currentUser, selectedEntity }) {
   const bersihkan = () => { setQ(""); setSaring("semua"); };
 
   const kartu = [
-    { k: "semua", label: "Total hutang", value: formatCurrency(tot.outstanding), hint: `${tot.supplier_count || 0} pemasok · ${tot.bill_count || 0} tagihan`, testId: "ap-party-kpi-total" },
-    { k: "lewat", label: "Lewat jatuh tempo", value: formatCurrency(tot.overdue), tone: "var(--kn-danger-text)", testId: "ap-party-kpi-overdue" },
-    { k: "lewat60", label: lewatLabel(data?.aging_batas), value: formatCurrency(Number(tot.aging?.["61-90"] || 0) + Number(tot.aging?.[">90"] || 0)), tone: "var(--kn-danger-text)", testId: "ap-party-kpi-60" },
+    { k: "semua", label: "Belum lunas", value: formatCurrency(tot.outstanding), hint: `${tot.supplier_count || 0} pemasok · ${tot.bill_count || 0} tagihan`, testId: "ap-party-kpi-total" },
+    { k: "lewat", label: "Lewat jatuh tempo", value: formatCurrency(tot.overdue), hint: `${persenLewat(tot.overdue, tot.outstanding)}% dari belum lunas`, tone: "var(--kn-danger-text)", testId: "ap-party-kpi-overdue" },
+    { k: "belum", label: "Belum jatuh tempo", value: formatCurrency(tot.aging?.not_due), testId: "ap-party-kpi-current" },
     { k: "potongan", label: "Potongan belum dipakai", value: formatCurrency(Number(tot.advance || 0) + Number(tot.debit_notes || 0)), hint: "nota debit + uang muka", testId: "ap-party-kpi-credit" },
   ].map(({ k, ...c }) => ({ ...c, active: saring === k, onClick: () => setSaring(saring === k ? "semua" : k) }));
 
@@ -157,6 +182,8 @@ export default function APBySupplierView({ currentUser, selectedEntity }) {
       <ListToolbar testId="ap-party-toolbar" count={`${rows.length} pemasok`} actions={(<>
         <IconButton icon={loading ? Loader2 : RefreshCw} label="Muat ulang" testId="ap-party-refresh" onClick={load} />
         {bisaBeriUmp && <Button icon={HandCoins} testId="ap-party-ump-new" onClick={() => setPilihUmp(true)}>Beri uang muka</Button>}
+        {bisaBayar && <Button jenis="utama" icon={Plus} testId="ap-party-pay-new" disabled={allPt} title={allPt ? TEKS_PILIH_PT : undefined}
+          onClick={() => setPilihBayar(true)}>Bayar pemasok</Button>}
       </>)}>
         <SearchInput testId="ap-party-search" placeholder="Cari pemasok atau PT" value={q} onChange={setQ} />
         <FilterSelect testId="ap-party-filter" ariaLabel="Saringan" value={saring} onChange={(v) => setSaring(v || "semua")}
@@ -178,7 +205,7 @@ export default function APBySupplierView({ currentUser, selectedEntity }) {
           ...cols.map((b) => ({ key: b.key, header: <span className="inline-block min-w-[42px] max-w-[84px] whitespace-normal leading-tight" data-testid={`ap-party-col-${b.key}`}>{b.label}</span>, align: "right", mobileLabel: b.label,
             priority: b.key === "31-60" || b.key === "61-90" ? 1 : undefined,
             render: (r) => <Angka v={r.aging?.[b.key]} nada={NADA_UMUR[b.key]} /> })),
-          { key: "outstanding", header: "Sisa hutang (Rp)", align: "right", mobile: "amount",
+          { key: "outstanding", header: "Belum lunas (Rp)", mobileLabel: "Belum lunas", align: "right", mobile: "amount",
             render: (r) => <Angka v={r.outstanding} tebal testId={`ap-party-total-${r.supplier_id}`} /> },
           { key: "nearest_due", header: "Jatuh tempo", priority: 1, render: (r) => (r.nearest_due ? (
             <span className={r.max_days_past_due > 0 ? "text-kn-danger-text" : ""} title={r.max_days_past_due > 0 ? `Terlama lewat ${r.max_days_past_due} hari` : undefined}>
@@ -189,17 +216,21 @@ export default function APBySupplierView({ currentUser, selectedEntity }) {
         footer={rows.length > 0 ? (<>
           <KakiTotal testId="ap-party-foot" labelTestId="ap-party-foot-label" label={disaring ? `Total yang tampil (${rows.length} pemasok)` : "Total"} butir={[
             ...cols.map((b) => ({ label: b.label, nilai: foot.aging[b.key] })),
-            { label: "Potongan", nilai: foot.potongan }, { label: "Sisa hutang", nilai: foot.outstanding, testId: "ap-party-foot-total" }]} />
+            { label: "Potongan", nilai: foot.potongan }, { label: "Belum lunas", nilai: foot.outstanding, testId: "ap-party-foot-total" }]} />
           <PaginationBar {...h.bar} testId="ap-party-pager" label="pemasok" exportConfig={{ columns: CSV_PEMASOK, ...h.unduh, filename: "hutang-per-pemasok" }} />
         </>) : null} />
 
       {open && (
-        <DetailModal onClose={tutup} label="Rincian hutang pemasok" testId="ap-party-detail-modal" framed showClose={false}>
+        <DetailModal onClose={tutup} label="Rincian hutang pemasok" testId="ap-party-detail-modal" framed tutupTestId="ap-detail-close">
           <APSupplierDetail detail={detail} loading={detailLoading} error={detailError} onRetry={() => loadDetail(open)}
-            onClose={tutup} currentUser={currentUser} allPt={allPt} ptName={allPt ? "" : ptName} notice={notice}
+            currentUser={currentUser} allPt={allPt} ptName={allPt ? "" : ptName} notice={notice}
             vendorKind={open?.vendor_kind || ""}
             onPayOne={(t) => setPayOne(t)} onPayMany={(bills) => setPayMany(bills)} />
         </DetailModal>
+      )}
+      {pilihBayar && (
+        <PilihPemasokBayar rows={data?.rows} allPt={allPt} onClose={() => setPilihBayar(false)}
+          onPilih={(r) => { setPilihBayar(false); buka(r); }} />
       )}
       {pilihUmp && (
         <PilihPemasokUmp onClose={() => setPilihUmp(false)}

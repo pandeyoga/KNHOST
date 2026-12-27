@@ -145,6 +145,17 @@ Nilai hanya di `frontend/src/styles/tokens.css`; di JSX lewat Tailwind: `text-kn
 `border-kn-divider`. Huruf: `text-fs-12` (keterangan) · `-13` (tabel, isian) · `-14` (isi) · `-16` (judul jendela) · `-20` (judul layar, angka).
 Jarak antarbagian 12–16 px (`gap-3`/`gap-4`). Bagian dipisah garis tipis, bukan kotak di dalam kotak.
 
+## 10b. Satu bentuk untuk layar, jendela, dan HP (INV-UI-18)
+- Kepala tabel biru tua hanya dari `ResponsiveTable`; kotak "Cari …" hanya `SearchInput`; kepala jendela digambar cangkangnya (`title`),
+  jadi isi jendela tidak menulis judul atau tombol × sendiri; kepala layar HP digambar `styles/mobile.css`.
+- Bagian di dalam layar atau jendela: `Bagian` (berpita) atau `Kotak` (kartu dengan judul dan tombol). Bilah, tabel, dan nomor halaman
+  menempel jadi satu kartu dengan sendirinya.
+- Kosong bukan alasan menghilangkan kerangka: tabel tetap berkepala, `Papan` tetap berkolom, meja tetap menampilkan kartunya.
+- Grafik hanya lewat `components/Grafik.jsx` (`Grafik`, `GrafikPorsi`); warnanya dari `utils/warnaGrafik.js`. Jangan mengimpor recharts.
+  `<Grafik data x="bulan" seri={[{ key, nama, jenis: "batang" | "garis" | "luas", ringkas: "jumlah" }]} label="…" testId="…" />`
+- Tanggal hanya lewat `KNDatePicker`, `KNDateTimePicker`, `DateRangeFilter`.
+- Pemeriksa: `verify_ui_satu_bentuk.py` (kode) dan `scripts/ui/ukur_bentuk.js` (ukuran nyata di peramban).
+
 ## 11. HP
 - Semua layar komputer harus bisa dibuka di 390 px tanpa geser samping. Tabel, bilah, dan jendela sudah menyesuaikan diri.
 - Target tekan ≥ 44 px, isian 16 px, satu tombol utama menempel di bawah bila layarnya panjang.

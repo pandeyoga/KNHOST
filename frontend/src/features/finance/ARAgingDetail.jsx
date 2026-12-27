@@ -21,7 +21,7 @@
  * `POST /customers/{id}/followups`). Terima pembayaran (beberapa pesanan, titipan) tetap form `ReceivePaymentModal`.
  */
 import { useState } from "react";
-import { BookOpen, ChevronDown, ChevronRight, PhoneCall, Receipt, Wallet, X } from "lucide-react";
+import { BookOpen, ChevronDown, ChevronRight, PhoneCall, Receipt, Wallet } from "lucide-react";
 import Button, { IconButton } from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
 import { Bagian } from "../../components/Kotak";
@@ -46,7 +46,7 @@ const fmtDate = (iso) => formatDate(iso);
 
 const PAY_WHAT = "mencatat pembayaran";
 
-export default function ARAgingDetail({ detail, customerId, loading, currentUser, accruing, onAccrue, onRefresh, onClose,
+export default function ARAgingDetail({ detail, customerId, loading, currentUser, accruing, onAccrue, onRefresh,
   selectedEntity, onPay, notice = "", error = "", accrueNotice = null }) {
   // INV-ROLE-01 — sama seperti di layar induk: izin, bukan nama peran.
   const canAccrue = can(currentUser?.permissions || {}, "penalty", "issue");
@@ -112,7 +112,6 @@ export default function ARAgingDetail({ detail, customerId, loading, currentUser
           <h2 className="min-w-0 break-words text-fs-18 font-bold" data-testid="ar-aging-detail-customer">{detail?.customer_name || "Rincian piutang"}</h2>
           <StoreCreditBadge customerId={customerId} testId="ar-aging-store-credit" />
         </div>
-        <IconButton icon={X} label="Tutup" testId="ar-aging-detail-close" onClick={onClose} />
         {(detail || canAccrue || canPay) && (
           <div className="flex basis-full flex-wrap items-center gap-x-3 gap-y-1.5">
             {detail && (

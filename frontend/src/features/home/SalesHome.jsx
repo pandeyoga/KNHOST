@@ -6,7 +6,7 @@
  *  - K-01: piutang di sini hanya pelanggan milik sales ini.
  */
 import { useCallback, useEffect, useState } from "react";
-import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import Grafik from "../../components/Grafik";
 import { AlertTriangle, ArrowUpRight, Banknote, Receipt, ShoppingBag } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import Button from "../../components/Button";
@@ -185,15 +185,8 @@ export default function SalesHome({ token, onNavigate, onOpenDocument }) {
           )}
           <h3 className="mb-2 mt-4 text-fs-13 font-semibold text-kn-text">Komisi 6 bulan terakhir</h3>
           {history.some((h) => Number(h.incentive) > 0) ? (   /* semua 0 → pesan, bukan grafik datar */
-            <ResponsiveContainer width="100%" height={160}>
-              <LineChart data={history} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--kn-divider)" />
-                <XAxis dataKey="period" tick={{ fontSize: 12 }} />
-                <YAxis tick={{ fontSize: 12 }} width={56} tickFormatter={(v) => `${formatQty(v / 1000)} rb`} />
-                <Tooltip formatter={(v) => [formatCurrency(v), "Komisi"]} />
-                <Line type="linear" dataKey="incentive" stroke="var(--kn-action)" strokeWidth={2} dot={{ r: 2 }} />
-              </LineChart>
-            </ResponsiveContainer>
+            <Grafik testId="sales-home-trend" label="Komisi 6 bulan terakhir" data={history} x="period" tinggi={170} tabel={false}
+              seri={[{ key: "incentive", nama: "Komisi", jenis: "luas" }]} />
           ) : riwayat === null ? <Pesan>Memuat…</Pesan> : riwayat === false ? <Pesan>Grafik belum bisa dimuat. Muat ulang halaman untuk mencoba lagi.</Pesan> : <Pesan>Belum ada komisi dalam 6 bulan terakhir. Komisi terbentuk saat pembayaran pelanggan masuk.</Pesan>}
         </Kotak>
       )}

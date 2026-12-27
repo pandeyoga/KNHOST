@@ -98,7 +98,7 @@ Pemeriksa otomatis yang ikut dibuat: latar halaman tidak boleh sama dengan latar
 sempit dari layar; grafik hanya lewat perangkat bersama; tampilan kosong hanya lewat komponen baku. Sesudah tiap langkah semua layar
 komputer dan HP difoto ulang dan dibandingkan.
 
-## Putaran 2: Arah A yang tidak datar (26 Des 2026, menunggu persetujuan pemilik)
+## Putaran 2: Arah A yang tidak datar (26 Des 2026, disetujui pemilik 27 Des dengan kepala tabel biru tua)
 
 Pemilik condong ke Arah A (terang), tetapi contoh pertama ditolak karena masih datar, terutama kepala tabel dan kotak cari.
 Belum ada kode produk yang berubah. Contoh dibuat di salinan uji.
@@ -118,7 +118,7 @@ Belum ada kode produk yang berubah. Contoh dibuat di salinan uji.
 | Halaman | `#E8EDF5` |
 | Kartu | putih, garis `#C9D3E1`, sudut 12 px, bayangan tipis; baris alat, tabel, dan nomor halaman satu kartu |
 | Baris alat dan kepala kartu | `#F2F5FA` |
-| Kepala tabel | `#DDE6F2`, huruf `#1F304D` 12,5 px tebal (kontras 10,5:1), garis bawah 2 px `#B4C2D8`, pemisah kolom pendek |
+| Kepala tabel | Biru tua `#23385C`, huruf putih 12,5 px tebal, pemisah kolom pendek `#5A7097` (pilihan pemilik 27 Des; contoh awalnya `#DDE6F2`) |
 | Kotak isian | 36 px, sudut 9 px, garis `#7C8AA3` (3,5:1), bayangan ke dalam |
 | Kotak cari | ikon biru dalam ubin, tanda tombol `/`, keadaan dipakai dan terisi berwarna biru |
 | Saringan | tulisan gelap tebal; yang sedang dipakai berlatar biru muda dengan tombol hapus |
@@ -130,4 +130,51 @@ Belum ada kode produk yang berubah. Contoh dibuat di salinan uji.
 **Keputusan yang masih milik pemilik:** kepala tabel biru muda (saran) atau biru tua; pilihan Tabel/Kartu di Produk pindah ke
 "Saringan lain"; susunan tab Hutang/Piutang.
 
-**Belum dikerjakan:** contoh layar HP untuk arah ini.
+Layar HP memakai arah yang sama; lihat bagian Pemasangan.
+
+## Pemasangan ke semua layar, jendela, dan HP (27 Des 2026)
+
+Pemilik: "untuk kepala tabel saya memilih biru tua … bagaimana caranya memastikan ini terimplementasi ke semua halaman termasuk ke pop up ?"
+
+**Cara menjaminnya.** Bentuk digambar di satu tempat, bukan di tiap layar:
+
+| Bagian | Tempatnya | Dipakai |
+|---|---|---|
+| Warna, garis, bayangan | `styles/tokens.css` | semua layar |
+| Tabel dan kepalanya | `components/ResponsiveTable.jsx` | 423 berkas |
+| Kotak cari | `components/SearchInput.jsx` | 234 berkas |
+| Kepala jendela, tombol tutup, badan, kaki | `FormModal`, `DetailModal`, `ConfirmModal`, `DetailPopup`, `DetailDrawer`, `ui/dialog` | semua jendela; isi jendela tidak menggambar judul sendiri |
+| Grafik | `components/Grafik.jsx` | 15 layar; satu-satunya yang memakai recharts |
+| Kalender | `components/Kalender.jsx` | semua isian tanggal |
+| Kepala layar HP | `styles/mobile.css` | semua layar HP |
+
+Dua pemeriksa: `scripts/guardrails/verify_ui_satu_bentuk.py` (INV-UI-18) membaca kode dan merah pada satu pelanggaran saja, ikut
+`scripts/gate.sh`; `scripts/ui/ukur_bentuk.js` membuka setiap layar, rincian, dan jendela di peramban lalu mengukur bentuknya.
+
+**Jawaban per catatan**
+
+| No | Hasil |
+|---|---|
+| U-1, U-2, U-9, U-10 | Latar abu kebiruan, kartu putih bertepi dan berbayangan tipis, kepala bagian berpita |
+| U-3 | Kepala halaman satu baris 50 px |
+| U-4 | Batang gulir tipis di menu, tabel, dan jendela |
+| U-5, U-12 | Bilah cari, tabel, dan nomor halaman jadi satu kartu; semua kendalinya 36 px. Di Produk, pilihan Tabel/Galeri pindah ke "Saringan lain" |
+| U-6 | Kepala tabel biru tua |
+| U-7, U-8, U-14, U-15 | Saat kosong, kerangka tabel, meja, dan papan tetap ada |
+| U-11 | Kotak tulis Tanya KN di bawah percakapan |
+| U-13 | Judul kolom selalu searah isinya |
+| U-16 | Bulan dan tahun dipilih langsung di kalender |
+| U-17 | Hutang dan Piutang kembar: tab, kolom umur, kotak ringkasan. Posisi Keuangan memakai kelompok umur yang sama |
+| U-18 | Satu perangkat grafik: angka total di keterangan, kartu angka saat ditunjuk, "Lihat tabel" |
+| U-19 | Pusat Export disusun ulang menurut pertanyaan pemakai |
+| U-20 | Kartu pelacak memakai lebar penuh |
+
+**Angka yang ikut dibetulkan**
+
+- "Lewat jatuh tempo" di Pelanggan, Penagihan, dan target tagih HP menjumlah seluruh sisa pesanan begitu satu cicilannya telat. Sekarang
+  hanya cicilan yang telat (INV-AR-LEWAT-01).
+- Umur hutang di Posisi Keuangan melebur tagihan yang belum jatuh tempo ke "0–30 hari". Sekarang dari pintu yang sama dengan Hutang ›
+  Tagihan, jadi "Belum jatuh tempo" berdiri sendiri. Jumlah hutangnya tidak berubah.
+
+**Pilihan pelaksana yang bisa diubah pemilik:** kepala layar HP biru tua; letak Tabel/Galeri; nama tab Pusat Export; Hutang dibuka di
+Per Pemasok, kembar dengan Piutang yang dibuka di Per Pelanggan.

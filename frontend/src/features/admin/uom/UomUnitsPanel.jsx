@@ -104,7 +104,7 @@ export default function UomUnitsPanel({ catalog, rules = [], canCreate, canEdit,
           { key: "code", header: "Kode", mobile: "title", render: (r) => <b>{r.code}</b> },
           { key: "label", header: "Nama", mobile: "subtitle" },
           { key: "dimension", header: "Dimensi" },
-          { key: "factor", header: "Faktor ke satuan dasar", align: "right", priority: 1,
+          { key: "factor", header: "Faktor ke satuan dasar", priority: 1,   // kalimat ("1 yard = 0,9144 meter"), jadi rata kiri (U-13)
             render: (r) => (r.factor === null ? "—" : r.factor === 1 && r.source === "Satuan dasar"
               ? "satuan dasar" : `1 ${r.code} = ${fmt(r.factor)} ${r.base}`.trim()) },
           { key: "source", header: "Sumber", mobile: "badge",

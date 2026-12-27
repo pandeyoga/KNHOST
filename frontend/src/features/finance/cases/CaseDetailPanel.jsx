@@ -90,11 +90,11 @@ export default function CaseDetailPanel({ caseData: c, reasons, canResolve, onCl
   const { openDocument } = useAppNav();
 
   return (
-    <div className="bg-white" data-testid="case-detail">
-      <div className="flex items-start justify-between gap-2 border-b border-kn-divider px-4 py-3">
+    <div className="kn-jendela-panel" data-testid="case-detail">
+      <div className="kn-modal-head kn-kepala-panel">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <h3 className="text-fs-14 font-bold text-kn-text">{c.number}</h3>
+            <h3 className="kn-modal-title">{c.number}</h3>
             <StatusBadge status={c.status} {...STATUS_TAMPIL[c.status]} label={STATUS_LABEL[c.status]} testId="case-detail-status" />
             {c.priority === "tinggi" && <StatusBadge status="overdue" label="Prioritas tinggi" />}
           </div>

@@ -12,7 +12,7 @@
  * Testid `roll-journey-popup`, `roll-journey-close`, `roll-journey-head`, `roll-journey-events` tetap.
  */
 import { useCallback, useEffect, useState } from "react";
-import { X, Route, Pencil } from "lucide-react";
+import { Route, Pencil } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import DetailModal from "../../components/DetailModal";
 import PageTabs from "../../components/PageTabs";
@@ -145,12 +145,8 @@ export const RollJourneyPopup = ({ rollId, onClose, ubah = false }) => {
   useEffect(() => { load(); }, [load]);
 
   return (
-    <DetailModal onClose={onClose} size="md" framed showClose={false} label="Jejak Barang" testId="roll-journey-popup">
+    <DetailModal onClose={onClose} size="md" framed label="Jejak Barang" testId="roll-journey-popup" tutupTestId="roll-journey-close" ikon={Route}>
       <div>
-        <div className="mb-2 flex items-center justify-between">
-          <p className="flex items-center gap-1.5 text-fs-14 font-bold"><Route size={15} className="text-kn-action" /> Jejak Barang</p>
-          <button type="button" aria-label="Tutup" data-testid="roll-journey-close" className="icon-button" onClick={onClose}><X size={15} /></button>
-        </div>
         {error && <EmptyState kind="error" what="info roll" error={error} onRetry={load} compact testId="roll-journey-error" />}
         {!data && !error && <EmptyState kind="loading" what="info roll" compact testId="roll-journey-loading" />}
         {data && (

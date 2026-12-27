@@ -118,7 +118,7 @@ async def test_usulan_toko(klien, db, uji):
     from services import kunjungan_usulan as usul
 
     async def tagihan(*_a, **_k):
-        return [{"customer_id": telat["id"], "customer_name": telat["name"], "outstanding": 5_000_000.0, "due_date": hari(-12),
+        return [{"customer_id": telat["id"], "customer_name": telat["name"], "outstanding": 5_000_000.0, "overdue_amount": 3_000_000.0, "due_date": hari(-12),
                  "days_late": 12, "overdue": True, "peran_tagih": "penagih"}]
     asli, usul.collection_worklist = usul.collection_worklist, tagihan
     try:

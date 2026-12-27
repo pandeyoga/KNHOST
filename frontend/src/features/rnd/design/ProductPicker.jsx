@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { X } from "lucide-react";
 import Button from "../../../components/Button";
+import SearchInput from "../../../components/SearchInput";
 import { useDaftarLanjut } from "../../../hooks/useKatalog";
 
 export default function ProductPicker({ value = [], onChange, testId = "design-products" }) {
@@ -28,7 +29,7 @@ export default function ProductPicker({ value = [], onChange, testId = "design-p
       )}
       {!open ? <div><Button kecil testId={`${testId}-add`} onClick={() => setOpen(true)}>{value.length ? "Tambah barang" : "Pilih barang"}</Button></div> : (
         <div className="grid gap-1">
-          <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} data-testid={`${testId}-search`} className="field" aria-label="Cari barang" placeholder="Cari kode atau nama barang" />
+          <SearchInput autoFocus value={q} onChange={setQ} testId={`${testId}-search`} ariaLabel="Cari barang" placeholder="Cari kode atau nama barang" />
           <div className="max-h-44 overflow-auto rounded-md border border-kn-divider">
             {options.map((p) => (
               <button key={p.id} type="button" data-testid={`${testId}-option-${p.sku}`}

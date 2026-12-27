@@ -8,9 +8,9 @@ export default function DetailDrawer({ detail, onClose, onNavigate }) {
     // M18 (pemilik 16 Nov) — dulu kartu melayang di atas tabel. Kini PANEL TETAP setinggi layar di kanan (di layar lebar
     // konten utama diberi ruang — App `xl:pr-[404px]`), bergulir sendiri; di layar sempit tetap lembar kanan.
     <aside data-testid="interactive-detail-drawer"
-      className="fixed bottom-0 right-0 top-[var(--topbar-h)] z-40 w-[min(388px,100vw)] overflow-y-auto border-l border-kn-divider bg-white p-4 no-print"
+      className="fixed bottom-0 right-0 top-[var(--topbar-h)] z-40 w-[min(388px,100vw)] overflow-y-auto border-l border-kn-divider bg-white px-4 pb-4 no-print"
       role="complementary" aria-label="Rincian">
-      <div className="flex items-start justify-between gap-2">
+      <div className="kn-modal-head kn-kepala-panel -mx-4 mb-3">
         <div className="min-w-0">
           <p data-testid="detail-drawer-kicker" className="text-fs-12 font-semibold text-kn-action">Rincian</p>
           <h3 data-testid="detail-drawer-title" className="mt-0.5 text-fs-16 font-bold tracking-tight">{detail.title}</h3>

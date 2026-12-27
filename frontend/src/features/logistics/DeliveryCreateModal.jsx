@@ -3,6 +3,7 @@ import KNDatePicker from "../../components/KNDatePicker";
 import { KeyRound, Truck } from "lucide-react";
 import FormModal from "../../components/FormModal";
 import Button from "../../components/Button";
+import SearchInput from "../../components/SearchInput";
 import KNSelect from "../../components/KNSelect";
 import MoneyInput from "../../components/MoneyInput";
 import ArmadaIsian from "./ArmadaIsian";
@@ -98,8 +99,8 @@ export default function DeliveryCreateModal({ params, onClose, onCreated, presel
           : ships.length === 0 ? <p className="text-fs-12 text-kn-text-2" data-testid="logistics-no-shipments">Semua surat jalan sudah punya pengiriman.</p> : (
           <>
           {ships.length > 8 && (
-            <input data-testid="logistics-ship-search" className="field" placeholder="Cari nomor SJ, pesanan, pelanggan, barang…"
-              aria-label="Cari Surat Jalan" value={shipQ} onChange={(e) => setShipQ(e.target.value)} />
+            <SearchInput testId="logistics-ship-search" placeholder="Cari nomor surat jalan, pesanan, pelanggan, atau barang"
+              ariaLabel="Cari Surat Jalan" value={shipQ} onChange={setShipQ} />
           )}
           <div className="max-h-[200px] overflow-auto rounded-lg border border-kn-divider divide-y divide-kn-divider">
             {shownShips.length === 0 && <p className="px-2.5 py-2 text-fs-12 text-kn-text-2" data-testid="logistics-ship-nomatch">Tidak ada Surat Jalan yang cocok.</p>}

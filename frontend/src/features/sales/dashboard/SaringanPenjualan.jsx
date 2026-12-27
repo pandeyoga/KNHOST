@@ -9,6 +9,7 @@ import FilterSelect from "../../../components/FilterSelect";
 import KNDatePicker from "../../../components/KNDatePicker";
 import KNMultiSelect from "../../../components/KNMultiSelect";
 import KNSelect from "../../../components/KNSelect";
+import ListToolbar from "../../../components/ListToolbar";
 import { todayWib } from "../../../utils/formatters";
 import { DIMENSI, PERIODE, galatTanggal, jumlahSaringan, kueri, pilihanBanding, ubahSaringan, useAmbil, useTunda } from "./penjualanApi";
 
@@ -38,7 +39,7 @@ export default function SaringanPenjualan({ saringan, onSaringan, daftarPt = [],
 
   return (
     <div className="flex flex-col gap-2" data-testid="penjualan-saringan">
-      <div className="flex flex-wrap items-center gap-2">
+      <ListToolbar actions={aksi}>
         <FilterSelect ariaLabel="Periode" testId="penjualan-periode" className="max-sm:!w-[calc(50%-4px)] max-sm:!min-w-0" value={saringan.periode} options={PERIODE}
           onChange={(v) => ubah(v === "bebas" && !saringan.dari ? { periode: v, dari: `${todayWib().slice(0, 8)}01`, sampai: todayWib() } : { periode: v })} />
         {saringan.periode === "bebas" && (
@@ -54,11 +55,10 @@ export default function SaringanPenjualan({ saringan, onSaringan, daftarPt = [],
         <Button icon={SlidersHorizontal} onClick={() => setBuka(!buka)} aria-expanded={buka} testId="penjualan-saringan-buka">
           Saringan{n ? ` (${n})` : ""}
         </Button>
-        {aksi && <div className="ml-auto flex items-center gap-2">{aksi}</div>}
-      </div>
+      </ListToolbar>
       {galat && <p className="text-fs-13 text-kn-danger-text" role="alert" data-testid="penjualan-tanggal-galat">{galat}</p>}
       {buka && (
-        <div className="grid grid-cols-1 gap-3 rounded-lg border border-kn-divider p-3 sm:grid-cols-2 lg:grid-cols-4" data-testid="penjualan-saringan-isi">
+        <div className="section-card section-pad grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4" data-testid="penjualan-saringan-isi">
           {daftarPt.length > 1 && (
             <label className="flex min-w-0 flex-col gap-1">
               <span className="text-fs-12 text-kn-text-2">PT</span>

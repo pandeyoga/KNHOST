@@ -35,9 +35,8 @@ export default function LabdipHistoryModal({ colorId = "", productId = "", label
   const isi = [...rows.map((r) => ({ ...r, kunci: r.round_id })), ...waiting.map((w) => ({ ...w, kunci: `w-${w.sample_id}`, tunggu: true, due_date: w.target_date }))];
   const ringkas = [`${s.samples_shown ?? s.samples ?? 0} permintaan`, `${s.rounds || 0} ronde`, `${s.acc || 0} ACC`, `${s.revisi || 0} revisi`, `${s.tolak || 0} ditolak`, s.best_score != null && `nilai terbaik ${s.best_score}`].filter(Boolean).join(", ");
   return (
-    <DetailModal framed size="lg" onClose={onClose} label="Riwayat labdip" testId="labdip-history-modal">
-      <h3 className="text-fs-16 font-semibold">Riwayat labdip</h3>
-      <p className="text-fs-14 text-kn-text-2" data-testid="labdip-history-label">{label || "—"}</p>
+    <DetailModal framed size="lg" onClose={onClose} label="Riwayat labdip" testId="labdip-history-modal"
+      ket={<span data-testid="labdip-history-label">{label || "—"}</span>}>
       {err && <ErrorNotice message={err} testId="labdip-history-error" />}
       {!data && !err && <p className="mt-4 text-fs-14 text-kn-text-2" data-testid="labdip-history-loading">Memuat</p>}
       {data && isi.length === 0 && <p className="mt-4 text-fs-14 text-kn-text-2" data-testid="labdip-history-empty">Belum pernah ada labdip untuk {label || "warna ini"}.</p>}

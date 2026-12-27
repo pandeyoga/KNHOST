@@ -18,7 +18,7 @@ export default function DetailPopup({
   const z = useZLapis(open);
   if (!open) return null;
   return createPortal(
-    <div className="modal-overlay kn-sheet-overlay fixed inset-0 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:items-center"
+    <div className="modal-overlay kn-sheet-overlay fixed inset-0 flex items-start justify-center overflow-y-auto p-4 sm:items-center"
       style={{ zIndex: z }}
       data-testid={`${testId}-overlay`} {...overlayDismiss(onClose)}>
       <div role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : undefined}

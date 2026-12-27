@@ -27,7 +27,9 @@ import { Plus } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import Button from "../../components/Button";
 import DetailModal from "../../components/DetailModal";
+import EmptyState from "../../components/EmptyState";
 import ErrorNotice from "../../components/ErrorNotice";
+import Papan from "../../components/Papan";
 import FilterSelect from "../../components/FilterSelect";
 import { formatDateId } from "../../components/KNDatePicker";
 import LineFilter from "../../components/LineFilter";
@@ -91,27 +93,15 @@ function BoardCard({ r, onOpen }) {
   );
 }
 
-function Papan({ rows, status, total, onOpen, onDaftar }) {
+function PapanDesain({ rows, status, total, onOpen, onDaftar, kosong }) {
   const isi = (s) => rows.filter((r) => r.status === s);
   // 23 Okt — saringan "Disetujui (ACC)" dulu menampilkan papan kosong: kolom status yang disaring ikut tampil.
   const kolom = DSR_STATUS_LABEL[status] && !DSR_BOARD_ACTIVE.includes(status) ? [...DSR_BOARD_ACTIVE, status] : DSR_BOARD_ACTIVE;
   const luar = rows.filter((r) => !kolom.includes(r.status));
   return (
     <>
-      <div data-testid="dsr-board" style={{ "--kolom": kolom.length }} className="grid grid-cols-[minmax(0,1fr)] gap-2 lg:[grid-template-columns:repeat(var(--kolom),minmax(0,1fr))]">
-        {kolom.map((s) => (
-          <section key={s} data-testid={`dsr-col-${s}`} className={`min-w-0 rounded-lg bg-kn-neutral-soft p-2 ${isi(s).length ? "" : "hidden lg:block"}`}>
-            <h3 className="mb-2 flex items-center justify-between gap-2 text-fs-14 font-semibold">
-              <span className="min-w-0 truncate" title={DSR_STATUS_LABEL[s]}>{DSR_STATUS_LABEL[s]}</span>
-              <span data-testid={`dsr-col-count-${s}`} className="shrink-0 tabular-nums text-kn-text-2">{isi(s).length}</span>
-            </h3>
-            <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
-              {isi(s).map((r) => <BoardCard key={r.id} r={r} onOpen={() => onOpen(r.id)} />)}
-              {isi(s).length === 0 && <p className="text-fs-14 text-kn-text-2">Kosong</p>}
-            </div>
-          </section>
-        ))}
-      </div>
+      <Papan testId="dsr-board" kolomTestId={(s) => `dsr-col-${s}`} jumlahTestId={(s) => `dsr-col-count-${s}`} kosong={kosong}
+        kolom={kolom.map((s) => ({ key: s, label: DSR_STATUS_LABEL[s], isi: isi(s).map((r) => <BoardCard key={r.id} r={r} onOpen={() => onOpen(r.id)} />) }))} />
       {luar.length > 0 && (
         <p data-testid="dsr-board-offboard-note" className="text-fs-14 text-kn-text-2">
           {luar.length} permintaan sudah selesai dan tidak tampil di papan.{" "}
@@ -210,8 +200,9 @@ export default function DesignRequestsView({ currentUser, selectedEntity = "all"
         </SaringHp>
       </ListToolbar>
 
-      {tab === "board" && rows.length > 0 ? (
-        <Papan rows={rows} status={statusFilter} total={paged.total} onOpen={openDetail} onDaftar={() => setTab("list")} />
+      {tab === "board" && !paged.error && !(paged.loading && !rows.length) ? (
+        <PapanDesain rows={rows} status={statusFilter} total={paged.total} onOpen={openDetail} onDaftar={() => setTab("list")}
+          kosong={<EmptyState kind={disaring ? "filtered" : "empty"} what="permintaan desain" title={disaring ? undefined : kosong} onReset={disaring ? kosongkan : undefined} testId="dsr-board-kosong" />} />
       ) : (
         <ResponsiveTable testId="dsr" what="permintaan desain" rows={rows} loading={paged.loading} error={paged.error} onRetry={paged.refresh} filtered={disaring} onReset={kosongkan} empty={kosong}
           onRowClick={(r) => openDetail(r.id)} activeKey={detail?.id}

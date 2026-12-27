@@ -29,7 +29,7 @@ export default function HelpTip({ text, testId, label = "Penjelasan" }) {
   return (
     <span className="relative inline-flex" ref={ref}>
       <button type="button" aria-label={label} aria-expanded={open} data-testid={testId}
-        className="icon-button btn-sm !border-0 !bg-transparent text-kn-neutral hover:text-kn-action"
+        className="icon-button btn-sm kn-tanya text-kn-neutral hover:text-kn-action"
         onClick={() => setOpen((v) => !v)}>
         <HelpCircle size={15} />
       </button>

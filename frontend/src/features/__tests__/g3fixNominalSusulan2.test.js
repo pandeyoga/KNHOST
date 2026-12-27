@@ -58,7 +58,7 @@ test("CapaianView — angka() & selisih untuk nilai tersamar: 'Rp ••••',
   expect(selisihPembanding(10, MASK, "Okt 2026").angka).toBe("Rp ••••");
 });
 
-const BARIS = [{ order_id: "so1", order_number: "SO-1", customer_id: "c1", customer_name: "Toko A", outstanding: MASK,
+const BARIS = [{ order_id: "so1", order_number: "SO-1", customer_id: "c1", customer_name: "Toko A", outstanding: MASK, overdue_amount: MASK,
   due_date: "2026-11-01", days_late: 3, overdue: true, sales_name: "Ayu", entity_id: "ent_ksc" }];
 
 test("MobileCollectionTargets — KPI tagihan & lewat tempo tersamar 'Rp ••••'; janji bayar tidak terisi penanda", async () => {

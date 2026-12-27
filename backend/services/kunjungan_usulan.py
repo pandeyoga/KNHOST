@@ -39,7 +39,8 @@ async def _tagihan(sales: Dict[str, Any], pt: List[str], sampai: int) -> Dict[st
         x = out.setdefault(r["customer_id"], {"lewat": 0.0, "telat": 0, "segera": 0.0, "sisa_hari": None})
         hari = int(r.get("days_late") or 0)
         if hari > 0:
-            x["lewat"] += float(r["outstanding"])
+            # U-17 — hanya bagian yang lewat; sisa pesanan yang belum jatuh tempo bukan "lewat" (dulu ikut terjumlah).
+            x["lewat"] += float(r.get("overdue_amount") or 0)
             x["telat"] = max(x["telat"], hari)
         elif hari >= -jendela:
             x["segera"] += float(r["outstanding"])

@@ -84,11 +84,11 @@ export default function IntercoDetailPanel({ intercoId, currentUser, onClose, ak
   return (
     <div className="bg-white rounded-2xl shadow-xl w-full max-h-[92vh] overflow-hidden flex flex-col"
       data-testid="interco-detail-panel">
-      <div className="flex items-center justify-between px-6 py-4 border-b border-kn-divider">
+      <div className="kn-modal-head kn-kepala-panel">
         <div className="flex items-center gap-3">
           <ArrowRightLeft size={18} className="text-kn-action" />
           <div>
-            <h2 className="text-fs-16 font-semibold text-kn-text">
+            <h2 className="kn-modal-title">
               Rincian transaksi antar-PT
             </h2>
             {pair && (

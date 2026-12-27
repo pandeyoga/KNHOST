@@ -8,6 +8,7 @@ import axios, { API } from "../../services/apiClient";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency, formatQty } from "../../utils/formatters";
 import Button, { IconButton } from "../../components/Button";
+import SearchInput from "../../components/SearchInput";
 import FormModal from "../../components/FormModal";
 import KNDatePicker from "../../components/KNDatePicker";
 import KNSelect from "../../components/KNSelect";
@@ -162,7 +163,7 @@ export default function LandedCostCreateModal({ open, pos, selectedEntity, onClo
       </div>}>
       <div className="space-y-4">
         <Bagian judul="PO yang menanggung biaya" kanan={selectedPoIds.length > 0 && <span className="text-fs-14 text-kn-text-2">{selectedPoIds.length} dipilih</span>}>
-          {pos.length > 6 && <input data-testid="lc-po-search" className="field mb-1.5 w-full" value={poQ} onChange={(e) => setPoQ(e.target.value)} placeholder="Cari nomor PO atau pemasok" aria-label="Cari PO" />}
+          {pos.length > 6 && <SearchInput testId="lc-po-search" className="mb-1.5 w-full" value={poQ} onChange={setPoQ} placeholder="Cari nomor PO atau pemasok" ariaLabel="Cari PO" />}
           <div className="max-h-[220px] overflow-y-auto rounded-md border border-kn-row p-1" data-testid="lc-po-list">
             {shownPos.length === 0 && <p className="px-2 py-2 text-fs-14 text-kn-text-2">{pos.length === 0 ? "Belum ada PO yang barangnya sudah diterima." : `Tidak ada PO yang cocok dengan “${poQ.trim()}”.`}</p>}
             {shownPos.map((p) => (

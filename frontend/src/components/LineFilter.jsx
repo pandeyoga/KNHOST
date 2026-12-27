@@ -32,7 +32,7 @@
  *   …lalu kirim `line` sebagai parameter `?line=` ke endpoint daftarnya.
  */
 import { useCallback, useEffect, useMemo } from "react";
-import KNSelect from "./KNSelect";
+import FilterSelect from "./FilterSelect";
 
 import useDomainEnums from "../hooks/useDomainEnums";
 
@@ -111,12 +111,11 @@ export default function LineFilter({
   const multi = selected.length > 1;
   return (
     <span data-testid={testId} className={`inline-flex items-center gap-1.5 ${className}`}>
-      <KNSelect data-testid={`${testId}-select`} aria-label={label} value={multi ? "__multi" : (selected[0] || "")}
-        onValueChange={(v) => v !== "__multi" && setValue(v || "")}
-        className="field !w-auto min-w-[120px]"
-        options={[{ value: "", label: `Semua ${label.toLowerCase()}` },
-          ...(multi ? [{ value: "__multi", label: `${selected.length} ${label.toLowerCase()} dipilih` }] : []),
-          ...lines.map((o) => ({ value: o.value, label: `${label}: ${o.label}` }))]} />
+      <FilterSelect testId={`${testId}-select`} ariaLabel={label} value={multi ? "__multi" : (selected[0] || "")}
+        onChange={(v) => v !== "__multi" && setValue(v || "")}
+        options={[{ key: "", label: `Semua ${label.toLowerCase()}` },
+          ...(multi ? [{ key: "__multi", label: `${selected.length} ${label.toLowerCase()} dipilih` }] : []),
+          ...lines.map((o) => ({ key: o.value, label: `${label}: ${o.label}` }))]} />
       {allowedSet.size > 0 && (
         <span
           data-testid={`${testId}-restricted`}

@@ -32,24 +32,17 @@ def _lama_grir(d: int) -> str:   # grir_service.bucket_of di 99bf0e7
     return "0-30" if d <= 30 else "31-60" if d <= 60 else "61-90" if d <= 90 else ">90"
 
 
-def _lama_menara(d: int) -> str:   # finance_tower_service._ap_summary di 99bf0e7
-    return "d0_30" if d <= 30 else "d31_60" if d <= 60 else "d61_90" if d <= 90 else "d90_plus"
-
-
 async def _atur(key, nilai, eid):
     from services import config_resolver as resolver
     await resolver.set_value(key, nilai, scope_type="entity", scope_id=eid, reason="uji G2D T4", actor="uji")
 
 
 def test_T4_U1_bawaan_angka_sama():
-    from services import report_basis as rb
-    from services.finance_tower_service import TOWER_AP_KEYS
     from services.grir_service import bucket_labels, bucket_of
     from services.vendor_bill_service import AP_AGING_KEYS, AP_AGING_LABELS, ap_aging_bucket, ap_aging_labels
     for d in UMUR:
         assert ap_aging_bucket(d) == _lama_ap(d), d
         assert bucket_of(d) == _lama_grir(d), d
-        assert rb.kelompok_hari(d, rb.batas_kelompok(None, "ap.aging_buckets", 3), TOWER_AP_KEYS) == _lama_menara(d), d
     assert ap_aging_labels() == [{"key": k, "label": AP_AGING_LABELS[k]} for k in AP_AGING_KEYS]
     assert [x["label"] for x in bucket_labels()] == ["0–30 hari", "31–60 hari", "61–90 hari", "Lebih dari 90 hari"]
 
@@ -103,11 +96,19 @@ async def test_T4_U3_ringkasan_hutang_mengikuti_pengaturan_pt(klien, db, kepala_
     # PT lain tidak ikut berubah.
     from services.vendor_bill_service import batas_umur_hutang
     assert await batas_umur_hutang("ent_ksc") == [30, 60, 90]
-    # Menara Keuangan PT ini.
+    # U-17 (27 Des) — Posisi Keuangan memakai pintu yang sama: tagihan yang belum jatuh tempo punya kelompok sendiri, seperti di
+    # Hutang dan di Piutang. Dulu dilebur ke "0–30 hari", jadi hutang yang belum waktunya dibayar tampak seperti sudah berumur.
+    await db.vendor_bills.insert_one({
+        "id": f"vb_{eid}_3", "entity_id": eid, "bill_number": "VB-G2DT4-3", "supplier_id": "sup_g2dt4",
+        "supplier_name": "Pemasok G2D T4", "status": "posted", "payment_status": "unpaid", "grand_total": 5_000_000,
+        "amount_paid": 0, "due_date": (hari_ini + timedelta(days=9)).isoformat(), "bill_date": hari_ini.isoformat()})
     from services.finance_tower_service import _ap_summary
-    ap = await _ap_summary({"entity_id": eid})
-    assert ap["aging"] == {"d0_30": 0.0, "d31_60": 1_000_000.0, "d61_90": 2_000_000.0, "d90_plus": 0.0}
-    assert [x["label"] for x in ap["aging_labels"]] == ["0–15 hari", "16–45 hari", "46–120 hari", "> 120 hari"]
+    ap, j = await _ap_summary({"entity_id": eid}), await ringkas()
+    assert ap["aging"]["not_due"] == 5_000_000.0
+    assert ap["aging"] == j["aging"] and ap["aging_labels"] == j["aging_labels"]
+    assert ap["outstanding"] == 8_000_000.0
+    assert ap["top"][0] == {"party": "Pemasok G2D T4", "party_id": "sup_g2dt4", "amount": 8_000_000.0, "bill_count": 3,
+                            "days": 100, "number": "VB-G2DT4-1"}
 
 
 async def test_T4_U4_grir_judul_mengikuti_pengaturan(klien, kepala_admin):

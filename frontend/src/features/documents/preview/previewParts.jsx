@@ -28,7 +28,7 @@ export function PreviewLines({ columns = [], rows = [], testId = "doc-preview-li
   const pad = dense ? "py-0.5" : "py-1.5";
   return (
     <div className="overflow-x-auto" data-testid={testId}>
-      <table className={`w-full ${dense ? "text-fs-12" : "text-fs-13"}`}>
+      <table className={`kn-tabel-polos w-full ${dense ? "text-fs-12" : "text-fs-13"}`}>
         <thead>
           <tr className="border-b border-kn-divider">
             {columns.map((c) => (

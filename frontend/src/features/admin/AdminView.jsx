@@ -24,10 +24,13 @@ import HasilImpor, { KAIDAH_IMPOR, ringkasImpor } from "../../components/HasilIm
 import DesktopOnlyNotice from "../../components/DesktopOnlyNotice";
 import ProductMasterForm from "./products/ProductMasterForm";
 import CustomerFormModal from "../crm/CustomerFormModal";
+import ListToolbar from "../../components/ListToolbar";
+import ResponsiveTable from "../../components/ResponsiveTable";
+import SearchInput from "../../components/SearchInput";
 import LineFilter from "../../components/LineFilter";   // FASE L — chip penyaring lini
 import ProductLifecycleCell from "../rnd/ProductLifecycleCell";
 import axios, { API } from "../../services/apiClient";
-import { formatCurrency } from "../../utils/formatters";
+import { formatCurrency, formatQty } from "../../utils/formatters";
 import { useCreditStatus } from "../sales/mobile/MobileCustomerBar";   // M19 — status kredit pelanggan
 import { supplierCodesLabel } from "../../utils/productSearch";   // MD-08
 import { useEntityScope } from "../../context/EntityScopeContext";
@@ -48,6 +51,35 @@ const TAB_SINGULAR = { products: "Produk", customers: "Pelanggan" };
 const tabLabel = Object.fromEntries(ALL_TABS);
 const statusLabel = (row) => ((row.status || (row.active === false ? "inactive" : "active")) === "inactive" ? "Nonaktif" : "Aktif");
 const isInactive = (row) => statusLabel(row) === "Nonaktif";
+
+const Nama = ({ row }) => <b data-testid={`admin-record-title-${row.id}`} className="font-semibold">{row.name || row.legal_name || row.code || row.email}</b>;
+const Status = ({ row }) => <span data-testid={`admin-record-meta-${row.id}`}><StatusBadge tone={isInactive(row) ? "neutral" : "success"} label={statusLabel(row)} /></span>;
+const KOLOM_PELANGGAN = [
+  { key: "name", header: "Nama toko", mobile: "title", lebar: 380, render: (r) => <Nama row={r} /> },
+  { key: "code", header: "Kode", mobile: "subtitle", value: (r) => r.code || r.short_name },
+  { key: "city", header: "Kota" },
+  { key: "segment", header: "Segmen" },
+  { key: "status", header: "Status", mobile: "badge", render: (r) => <Status row={r} /> },
+];
+const kosong = (v, teks) => (v ? v : <span className="text-kn-text-2">{teks}</span>);
+
+/** Isi jendela rincian produk (nilai baku + spesifikasi, tanpa membuka form ubah). */
+function rincianProduk(row) {
+  const benang = [row.yarn_count ? `${row.yarn_count}${row.yarn_count_system ? ` ${row.yarn_count_system}` : ""}` : null, row.yarn_material,
+    row.yarn_ply ? `${row.yarn_ply} ply` : null, row.yarn_twist ? `puntiran ${row.yarn_twist}` : null, row.yarn_dye_status];
+  const kain = [row.fabric_type, Number(row.gramasi) > 0 ? `${row.gramasi} gsm` : null, Number(row.lebar) > 0 ? `lebar ${row.lebar}` : null];
+  return {
+    title: row.name,
+    body: `${row.sku || "SKU —"}${row.category ? ` · ${row.category}` : ""}${row.variant ? ` · ${row.variant}` : ""}${row.description ? ` — ${row.description}` : ""}`,
+    facts: [
+      { label: "Harga Jual", value: Number(row.price) > 0 ? `${formatCurrency(row.price)} / ${row.base_unit || "unit"}` : "Belum diisi" },
+      { label: "HPP (dari pembelian)", value: Number(row.hpp) > 0 ? `${formatCurrency(row.hpp)} / ${row.base_unit || "unit"}` : "Belum ada penerimaan PO" },
+      { label: "Lini · Grade", value: `${row.line_code ? `Lini ${row.line_code}` : "Lini belum diisi"} · Grade ${row.grade || "—"}` },
+      { label: "Spesifikasi", value: (row.stage === "yarn" ? benang : kain).filter(Boolean).join(" · ") || (row.stage === "yarn" ? "benang —" : "—") },
+      { label: "Status", value: `${statusLabel(row)} · tahap ${row.stage || "finished"}` },
+    ],
+  };
+}
 
 /** M19 — plafon & pemakaian kredit pelanggan di laci rincian Master Data (dari mesin gerbang kredit yang sama). */
 function CustomerCreditFact({ row }) {
@@ -224,6 +256,27 @@ export default function AdminView({
   const daftar = { products: prodList, customers: custList }[tab] || null;   // daftar berhalaman tab ini
   const visibleRecords = tab === "products" ? prodList.items : tab === "customers" ? custRows : [];
 
+  const kolomProduk = [
+    { key: "name", header: "Produk", mobile: "title", lebar: 320, render: (r) => <Nama row={r} /> },
+    { key: "sku", header: "Kode", mobile: "subtitle", lebar: 240, render: (r) => <>{r.sku || "—"}{supplierCodesLabel(r)}</> },
+    { key: "stage", header: "Tahap", lebar: 220, render: (r) => (
+      <span data-testid={`admin-product-domain-${r.id}`} className="inline-flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+        <ProductLifecycleCell product={r}
+          canManage={r.spec_id ? can(currentUser?.permissions, "rnd", "decide") : can(currentUser?.permissions, "product", "update")}
+          onPatch={(id, patch) => onAdminPatch("products", id, patch)} onDone={onReload} />
+        {r.stage || "finished"}</span>) },
+    { key: "fabric_type", header: "Jenis kain", render: (r) => kosong(r.fabric_type, "Belum diisi") },
+    { key: "line_code", header: "Lini", render: (r) => <span data-testid={`admin-product-line-${r.id}`}>{kosong(r.line_code, "Belum diisi")}</span> },
+    { key: "grade", header: "Grade" },
+    { key: "gramasi", header: "Gramasi (gsm)", align: "right", render: (r) => (Number(r.gramasi) > 0 ? formatQty(r.gramasi) : "") },
+    { key: "catatan", header: "Catatan", priority: 1, render: (r) => (r.needs_review || r.exclusivity === "sales_tertentu" ? (
+      <span className="inline-flex gap-1">
+        {r.needs_review && <StatusBadge tone="warning" testId={`admin-product-needs-review-${r.id}`} label={Number(r.price) === 0 ? "Harga belum ada" : "Perlu dilengkapi"} />}
+        {r.exclusivity === "sales_tertentu" && <StatusBadge testId={`admin-product-exclusive-${r.id}`} tone="special" icon="tag" label={`Eksklusif, ${(r.owner_sales_ids || []).length} sales`} />}
+      </span>) : "") },
+    { key: "status", header: "Status", mobile: "badge", render: (r) => <Status row={r} /> },
+  ];
+
   const jalankanImpor = async (coba) => {   // hasilnya tetap di panel ini, juga sesudah disimpan (baris yang ditolak terbaca)
     if (!importFile) return;
     setImportLoading(coba ? "periksa" : "simpan");
@@ -251,10 +304,6 @@ export default function AdminView({
           Produk baru dibuat dari Induk Artikel — kode produk dibuat otomatis dari induknya.{" "}
           {onCreateFamily && can(currentUser?.permissions, "product", "create") && <button type="button"
             data-testid="admin-products-create-family" className="link-button" onClick={onCreateFamily}>Buat induk artikel</button>}</p>}
-        {tab !== "products" && (
-          <Button jenis="utama" icon={Plus} className="self-start" testId="toggle-admin-create-form-button" disabled={tab === "customers" && !canWrite} title={tab === "customers" && !canWrite ? writeBlockHint : undefined} onClick={() => setShowCreateForm(true)}>Buat {TAB_SINGULAR[tab] || "Data"}
-          </Button>
-        )}
         {tab === "customers" && !canWrite && <p data-testid="admin-customer-scope-note" className="text-fs-12 text-kn-warning-text">{writeBlockHint}</p>}
         {/* D-05 — satu form pelanggan (CRM) dengan isian lengkap; pelanggan lahir di PT header. */}
         {tab === "customers" && (
@@ -290,11 +339,18 @@ export default function AdminView({
             />
           )}
         </FormModal>
-        <Bagian judul={`Daftar ${tabLabel[tab] || "data"}`} kanan={(
-          <Button kecil testId="admin-toggle-import-export" aria-expanded={showImportExport} onClick={() => setShowImportExport((v) => !v)}>{showImportExport ? "Tutup impor dan ekspor" : "Impor dan ekspor"}</Button>)}>
-          <div>
-          {showImportExport && <div data-testid="admin-import-export-panel" className="mb-3 grid gap-2 border-y border-kn-divider py-3">
-            <p className="text-fs-12 font-semibold text-kn-text-2">Impor dan ekspor {tabLabel[tab] || currentResource}</p>
+        <ListToolbar testId="admin-bilah" count={daftar && !daftar.loading && !daftar.error ? `${formatQty(daftar.total)} ${(tabLabel[tab] || "data").toLowerCase()}` : ""}
+          actions={<>
+            <Button testId="admin-toggle-import-export" aria-expanded={showImportExport} onClick={() => setShowImportExport((v) => !v)}>{showImportExport ? "Tutup impor dan ekspor" : "Impor dan ekspor"}</Button>
+            {tab !== "products" && <Button jenis="utama" icon={Plus} testId="toggle-admin-create-form-button" disabled={tab === "customers" && !canWrite}
+              title={tab === "customers" && !canWrite ? writeBlockHint : undefined} onClick={() => setShowCreateForm(true)}>Buat {(TAB_SINGULAR[tab] || "Data").toLowerCase()}</Button>}
+          </>}>
+          {tab === "products"
+            ? <><SearchInput testId="admin-products-search" value={productQuery} onChange={setProductQuery} placeholder="Cari SKU, nama produk, atau kode pemasok" />
+              <LineFilter value={lineFilter} onChange={setLineFilter} storageKey="admin-products" allowed={currentUser?.allowed_line_codes} testId="admin-products-line-filter" /></>
+            : <SearchInput testId="admin-records-search" value={recordQuery} onChange={setRecordQuery} placeholder={`Cari nama atau kode ${(tabLabel[tab] || tab).toLowerCase()}`} />}
+        </ListToolbar>
+        {showImportExport && <Bagian judul={`Impor dan ekspor ${(tabLabel[tab] || currentResource).toLowerCase()}`}><div data-testid="admin-import-export-panel" className="grid gap-2">
             <p className="text-fs-12 text-kn-text-2">Unggah CSV/XLSX untuk membuat atau memperbarui banyak baris sekaligus. Gunakan <b>Pratinjau</b> dulu untuk melihat dampaknya tanpa menyimpan.</p>
             <p data-testid="admin-import-kaidah" className="text-fs-12 text-kn-text-2">{KAIDAH_IMPOR} Nilai bawaan hanya dipakai untuk data baru.</p>
             {currentResource === "customers" && (
@@ -337,95 +393,33 @@ export default function AdminView({
                 {importPreview.dry_run && <Button jenis="utama" className="mt-1 text-fs-12" testId="confirm-import-button" disabled={!!importLoading} onClick={() => jalankanImpor(false)}>{importLoading === "simpan" ? "Menyimpan…" : "Simpan impor ini"}</Button>}
               </div>
             )}
-          </div>}
-          <div className="grid gap-2">
-            {tab === "products" && (
-              <>
-                <input data-testid="admin-products-search" className="field mb-1" value={productQuery}
-                  onChange={(e) => setProductQuery(e.target.value)}
-                  placeholder="Cari SKU / nama produk atau kode / nama versi supplier…" />
-                <LineFilter value={lineFilter} onChange={setLineFilter} storageKey="admin-products"
-                            allowed={currentUser?.allowed_line_codes} className="mb-1"
-                            testId="admin-products-line-filter" />
-              </>
-            )}
-            {tab !== "products" && (
-              <input data-testid="admin-records-search" className="field mb-1" value={recordQuery}
-                onChange={(e) => setRecordQuery(e.target.value)} placeholder={`Cari ${(tabLabel[tab] || tab).toLowerCase()}…`} />
-            )}
-            {tab === "customers" && <ErrorNotice message={custList.error} onRetry={custList.refresh} testId="admin-customers-error" />}
-            {tab === "products" && <ErrorNotice message={prodList.error} onRetry={prodList.refresh} testId="admin-products-error" />}
-            {tab === "products" && prodList.loading && !prodList.items.length && <p data-testid="admin-products-loading" className="px-3 py-6 text-center text-fs-12 text-kn-text-2">Memuat produk…</p>}
-            {tab === "customers" && custList.loading && <p data-testid="admin-customers-loading" className="px-3 py-6 text-center text-fs-12 text-kn-text-2">Memuat pelanggan…</p>}
-            {visibleRecords.length === 0 && !(daftar && (daftar.loading || daftar.error)) && (
-              <div data-testid={`admin-records-empty-${tab}`} className="px-3 py-8 text-center text-fs-12 text-kn-text-2">Belum ada {(tabLabel[tab] || tab).toLowerCase()} {scopeSuffix(scopeEntities, scopeEntityId)}.</div>
-            )}
-            {visibleRecords.map((row) => (
-              <div data-testid={`admin-record-${tab}-${row.id}`} key={row.id} role="button" tabIndex={0} className="flex cursor-pointer flex-col gap-2 border-b border-kn-row px-2.5 py-2.5 hover:bg-kn-neutral-soft md:flex-row md:items-center md:justify-between" onClick={() => onShowDetail(tab === "products"
-                ? {
-                    title: row.name,
-                    body: `${row.sku || "SKU —"}${row.category ? ` · ${row.category}` : ""}${row.variant ? ` · ${row.variant}` : ""}${row.description ? ` — ${row.description}` : ""}`,
-                    facts: [
-                      { label: "Harga Jual", value: Number(row.price) > 0 ? `${formatCurrency(row.price)} / ${row.base_unit || "unit"}` : "Belum diisi" },
-                      { label: "HPP (dari pembelian)", value: Number(row.hpp) > 0 ? `${formatCurrency(row.hpp)} / ${row.base_unit || "unit"}` : "Belum ada penerimaan PO" },
-                      { label: "Lini · Grade", value: `${row.line_code ? `Lini ${row.line_code}` : "Lini belum diisi"} · Grade ${row.grade || "—"}` },
-                      { label: "Spesifikasi", value: row.stage === "yarn"
-                        ? [row.yarn_count ? `${row.yarn_count}${row.yarn_count_system ? ` ${row.yarn_count_system}` : ""}` : null, row.yarn_material, row.yarn_ply ? `${row.yarn_ply} ply` : null, row.yarn_twist ? `puntiran ${row.yarn_twist}` : null, row.yarn_dye_status].filter(Boolean).join(" · ") || "benang —"
-                        : [row.fabric_type, Number(row.gramasi) > 0 ? `${row.gramasi} gsm` : null, Number(row.lebar) > 0 ? `lebar ${row.lebar}` : null].filter(Boolean).join(" · ") || "—" },
-                      { label: "Status", value: `${statusLabel(row)} · tahap ${row.stage || "finished"}` },
-                    ],
-                  }
-                : masterDetail(row))}>
-                <div className="min-w-0">
-                  <p data-testid={`admin-record-title-${row.id}`} className="text-fs-13 font-semibold truncate">{row.name || row.legal_name || row.code || row.email}</p>
-                  <p data-testid={`admin-record-meta-${row.id}`} className="text-fs-12 text-kn-neutral truncate">
-                    {row.sku || row.code || row.role || row.short_name || row.city}, <span className={isInactive(row) ? "text-kn-text-2" : "text-kn-success-text"}>{statusLabel(row)}</span>{tab === "products" ? supplierCodesLabel(row) : ""}
-                  </p>
-                  {tab === "products" && (
-                    <div data-testid={`admin-product-domain-${row.id}`} className="mt-1 flex flex-wrap items-center gap-1">
-                      <ProductLifecycleCell product={row}
-                        canManage={row.spec_id ? can(currentUser?.permissions, "rnd", "decide") : can(currentUser?.permissions, "product", "update")}
-                        onPatch={(id, patch) => onAdminPatch("products", id, patch)}
-                        onDone={onReload} />
-                      <StatusBadge tone="neutral" label={row.stage || "finished"} />
-                      <StatusBadge tone="neutral" label={row.fabric_type || "Jenis kain belum diisi"} />
-                      {/* FASE L — lini kerja MD; warnanya dibedakan dari `fabric_type`. */}
-                      <StatusBadge testId={`admin-product-line-${row.id}`} tone={row.line_code ? "info" : "neutral"} icon="tag"
-                        label={row.line_code ? `Lini ${row.line_code}` : "Lini belum diisi"} />
-                      <StatusBadge tone="neutral" label={`Grade ${row.grade || "—"}`} />
-                      {Number(row.gramasi) > 0 && <StatusBadge tone="neutral" label={`${row.gramasi} gsm`} />}
-                      {row.needs_review && (
-                        <StatusBadge tone="warning" testId={`admin-product-needs-review-${row.id}`} label={Number(row.price) === 0 ? "Harga belum ada" : "Perlu dilengkapi"} />
-                      )}
-                      {row.exclusivity === "sales_tertentu" && (
-                        <StatusBadge testId={`admin-product-exclusive-${row.id}`} tone="special" icon="tag"
-                          label={`Eksklusif, ${(row.owner_sales_ids || []).length} sales`} />
-                      )}
-                    </div>
-                  )}
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {tab === "products" && <Button testId={`admin-edit-products-${row.id}-button`} onClick={(e) => { e.stopPropagation(); loadProductForEdit(row); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Ubah</Button>}
-                  {tab !== "products" && isInactive(row) && <Button testId={`admin-update-${tab}-${row.id}-button`} onClick={(e) => { e.stopPropagation(); onAdminPatch(tab, row.id, { status: "active" }); }}>Aktifkan</Button>}
-                  {!isInactive(row) && <Button className="!border-kn-divider !text-kn-danger-text hover:!border-kn-divider hover:!bg-kn-danger-soft" testId={`admin-delete-${tab}-${row.id}-button`} onClick={(e) => { e.stopPropagation(); onAdminDelete(tab, row.id); }}>Nonaktifkan</Button>}
-                </div>
-              </div>
-            ))}
-            {tab === "products" && !prodList.error && (
-              <PaginationBar testId="admin-products-pager" label="produk" page={prodList.page} pageSize={prodList.pageSize}
-                total={prodList.total} hasMore={prodList.hasMore} loading={prodList.loading}
-                onPrev={prodList.prev} onNext={prodList.next} onPageSize={prodList.setPageSize}
-                exportSpec={{ tabel: true }} exportConfig={{ columns: MASTER_PRODUCT_CSV, rows: prodList.items, fetchAll: prodList.fetchAll, filename: "produk" }} />
-            )}
-            {tab === "customers" && !custList.error && (
-              <PaginationBar testId="admin-customers-pager" label="pelanggan" page={custList.page} pageSize={custList.pageSize}
-                total={custList.total} hasMore={custList.hasMore} loading={custList.loading}
-                onPrev={custList.prev} onNext={custList.next} onPageSize={custList.setPageSize}
-                exportSpec={{ tabel: true }} exportConfig={{ columns: MASTER_CUSTOMER_CSV, rows: custList.items, fetchAll: custList.fetchAll, filename: "pelanggan" }} />
-            )}
-          </div>
-          </div>
-        </Bagian>
+        </div></Bagian>}
+        {tab === "customers" && <ErrorNotice message={custList.error} onRetry={custList.refresh} testId="admin-customers-error" />}
+        {tab === "products" && <ErrorNotice message={prodList.error} onRetry={prodList.refresh} testId="admin-products-error" />}
+        {!daftar?.error && <ResponsiveTable testId={`admin-${tab}`} rows={visibleRecords} rowTestId={(row) => `admin-record-${tab}-${row.id}`} what={(tabLabel[tab] || tab).toLowerCase()}
+          loading={Boolean(daftar?.loading) && !visibleRecords.length} filtered={Boolean(recordQuery || productQuery || lineFilter)}
+          onReset={() => { setRecordQuery(""); setProductQuery(""); setLineFilter(""); }}
+          empty={`Belum ada ${(tabLabel[tab] || tab).toLowerCase()} ${scopeSuffix(scopeEntities, scopeEntityId)}.`}
+          onRowClick={(row) => onShowDetail(tab === "products" ? rincianProduk(row) : masterDetail(row))}
+          rowClassName={(row) => (isInactive(row) ? "text-kn-text-2" : "")} columns={tab === "products" ? kolomProduk : KOLOM_PELANGGAN}
+          actions={(row) => (
+            <>
+              {tab === "products" && <Button kecil testId={`admin-edit-products-${row.id}-button`} onClick={(e) => { e.stopPropagation(); loadProductForEdit(row); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Ubah</Button>}
+              {tab !== "products" && isInactive(row) && <Button kecil testId={`admin-update-${tab}-${row.id}-button`} onClick={(e) => { e.stopPropagation(); onAdminPatch(tab, row.id, { status: "active" }); }}>Aktifkan</Button>}
+              {!isInactive(row) && <Button kecil className="!text-kn-danger-text hover:!bg-kn-danger-soft" testId={`admin-delete-${tab}-${row.id}-button`} onClick={(e) => { e.stopPropagation(); onAdminDelete(tab, row.id); }}>Nonaktifkan</Button>}
+            </>
+          )}
+          footer={tab === "products" ? (
+            <PaginationBar testId="admin-products-pager" label="produk" page={prodList.page} pageSize={prodList.pageSize}
+              total={prodList.total} hasMore={prodList.hasMore} loading={prodList.loading}
+              onPrev={prodList.prev} onNext={prodList.next} onPageSize={prodList.setPageSize}
+              exportSpec={{ tabel: true }} exportConfig={{ columns: MASTER_PRODUCT_CSV, rows: prodList.items, fetchAll: prodList.fetchAll, filename: "produk" }} />
+          ) : tab === "customers" ? (
+            <PaginationBar testId="admin-customers-pager" label="pelanggan" page={custList.page} pageSize={custList.pageSize}
+              total={custList.total} hasMore={custList.hasMore} loading={custList.loading}
+              onPrev={custList.prev} onNext={custList.next} onPageSize={custList.setPageSize}
+              exportSpec={{ tabel: true }} exportConfig={{ columns: MASTER_CUSTOMER_CSV, rows: custList.items, fetchAll: custList.fetchAll, filename: "pelanggan" }} />
+          ) : null} />}
       </section>
       )}
     </div>

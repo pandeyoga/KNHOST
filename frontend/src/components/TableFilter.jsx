@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
-import { Search } from "lucide-react";
+import FilterSelect from "./FilterSelect";
 import KNSelect from "./KNSelect";
+import SearchInput from "./SearchInput";
 
 /**
  * Trial 22 Okt 2026 (E7, permintaan pemilik) — cari + filter status + urutan yang SERAGAM untuk tabel di semua meja
@@ -37,7 +38,7 @@ export function useTableFilter(rows, { text, status, statusLabel = (s) => s, sor
 }
 
 /**
- * Tinggi nyata bilah: `py-2` (16) + kontrol `h-8` (32) = 48 px — kartu antrean meja menghitung tinggi tetapnya dari sini.
+ * Tinggi nyata bilah: `py-2` (16) + kontrol baku (36) = 52 px — kartu antrean meja menghitung tinggi tetapnya dari sini.
  * `compact` (kartu setengah lebar): di ≥ 640 px tidak membungkus — cari menyusut (`min-w-0 flex-1`), dropdown dibatasi
  * lebarnya dan terpotong; di HP tetap boleh turun baris.
  */
@@ -46,24 +47,20 @@ export default function TableFilterBar({ f, testId, placeholder = "Cari…", onC
   // Dulu deret chip "Semua · Status A · n …" yang memakan baris sendiri dan berbeda dari layar lain.
   const set = (fn) => (v) => { fn(v); onChange?.(); };
   const total = f.statuses.reduce((n, s) => n + s.n, 0);
-  const selectCls = `!h-8 max-sm:!h-11 ${compact ? "!w-auto max-w-[9.5rem] shrink-0" : "!w-auto"} rounded-lg border border-kn-field-border bg-white !px-2 !py-1 text-fs-12`;
+  const muat = compact ? "max-w-[11.5rem] shrink-0" : "";
   return (
     <div data-testid={`${testId}-filter`}
-      className={`flex items-center gap-2 px-3 py-2 ${compact ? "flex-wrap sm:flex-nowrap" : "flex-wrap"}`}>
-      <label className={`flex h-8 max-sm:h-11 flex-1 items-center gap-1.5 rounded-lg border border-kn-field-border bg-white px-2 ${compact ? "min-w-[10rem] sm:min-w-0" : "min-w-[160px]"}`}>
-        <Search size={13} className="shrink-0 text-kn-neutral" />
-        <input data-testid={searchTestId || `${testId}-search`} value={f.q} onChange={(e) => set(f.setQ)(e.target.value)}
-          placeholder={placeholder} aria-label={placeholder} className="w-full min-w-0 bg-transparent text-fs-12 outline-none" />
-      </label>
+      className={`kn-saring-kartu flex items-center gap-2 px-3 py-2 ${compact ? "flex-wrap sm:flex-nowrap" : "flex-wrap"}`}>
+      <SearchInput testId={searchTestId || `${testId}-search`} value={f.q} onChange={set(f.setQ)} placeholder={placeholder}
+        className={`!max-w-none flex-1 ${compact ? "min-w-[10rem] sm:min-w-0" : "min-w-[160px]"}`} />
       {f.statuses.length > 1 && (
-        <KNSelect data-testid={`${testId}-status`} value={f.st} onValueChange={(v) => set(f.setSt)(v || "")} aria-label="Saring status"
-          className={selectCls}
-          options={[{ value: "", label: `Semua status (${total})` },
-            ...f.statuses.map((s) => ({ value: s.key, label: `${s.label} (${s.n})` }))]} />
+        <FilterSelect testId={`${testId}-status`} value={f.st} onChange={(v) => set(f.setSt)(v || "")} ariaLabel="Saring status"
+          className={muat}
+          options={[{ key: "", label: "Semua status", count: total }, ...f.statuses.map((s) => ({ key: s.key, label: s.label, count: s.n }))]} />
       )}
       {f.sorts && Object.keys(f.sorts).length > 1 && (
         <KNSelect data-testid={`${testId}-sort`} value={f.sort} onValueChange={(v) => set(f.setSort)(v)} aria-label="Urutan"
-          className={selectCls}
+          className={`field !w-auto ${muat}`.trim()}
           options={Object.entries(f.sorts).map(([k, v]) => ({ value: k, label: v.label }))} />
       )}
     </div>

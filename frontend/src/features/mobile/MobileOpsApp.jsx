@@ -124,7 +124,7 @@ export default function MobileOpsApp(props) {
         <>
           {/* G5-A — angka penjualan rinci satu ketukan dari Ringkas; menunya juga ada di Lainnya. */}
           {can(perms, "sales_dashboard", "view") && (
-            <div className="px-3 pt-3">
+            <div className="mb-3">
               <Button className="btn-touch w-full" icon={BarChart3} onClick={() => openFull("sales-dashboard", "sales-dashboard")}
                 testId="mobile-open-sales-dashboard">Dasbor Penjualan</Button>
             </div>
@@ -140,7 +140,7 @@ export default function MobileOpsApp(props) {
     const tahap = decidableQueue(semua, pending.specials);
     const waiting = antrean.ringkas ? antrean.ringkas.total : (pending.prices || []).length + (pending.specials || []).length + tahap.length;
     const orangLain = dedupQueue(semua, pending.specials).length - tahap.length;
-    isi.queue = { badge: waiting, render: () => (
+    isi.queue = { badge: !antrean.ringkas && antrean.memuat ? 0 : waiting, render: () => (
       <div data-testid="mo-approvals">
         <MobileApprovalInbox user={user} canPrice={canPrice} canSpecial={canSpecial} focusId={focus} pending={pending} antrean={antrean}
           tahap={tahap} gagalTahap={queue.data ? "" : queue.err} onUlangTahap={queue.reload} bukaLayar={bukaLayar}

@@ -4,12 +4,12 @@
 
 @layer base {
   :root {
-    --background: 240 20% 96%;
-    --foreground: 0 0% 4%;
+    --background: 217 39% 94%;
+    --foreground: 218 45% 16%;
     --card: 0 0% 100%;
-    --card-foreground: 0 0% 4%;
+    --card-foreground: 218 45% 16%;
     --popover: 0 0% 100%;
-    --popover-foreground: 0 0% 4%;
+    --popover-foreground: 218 45% 16%;
     --primary: 211 100% 50%;
     --primary-foreground: 0 0% 100%;
     --secondary: 240 5% 92%;
@@ -20,15 +20,15 @@
     --accent-foreground: 0 0% 100%;
     --destructive: 3 100% 59%;
     --destructive-foreground: 0 0% 100%;
-    --border: 240 6% 90%;
-    --input: 240 6% 90%;
+    --border: 216 31% 87%;
+    --input: 218 17% 56%;
     --ring: 211 100% 50%;
     --chart-1: 211 100% 50%;
     --chart-2: 144 67% 46%;
     --chart-3: 36 100% 50%;
     --chart-4: 277 70% 60%;
     --chart-5: 3 100% 59%;
-    --radius: 14px;   /* FIX-4 — radius baku 8/10/14/18/999 (Standar UI Gudang v1 §2c); dulu 1rem (16 px) */
+    --radius: 12px;   /* kartu 12 · isian dan tombol 9 · jendela 18 (Arah A, Des 2026) */
   }
 
   * { @apply border-border; }
@@ -36,7 +36,7 @@
   body {
     margin: 0;
     font-family: 'Manrope', sans-serif;
-    background: var(--kn-surface);
+    background: var(--kn-page);
     color: var(--kn-text);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -46,7 +46,10 @@
 
   button, input, select, textarea { font-family: 'Manrope', sans-serif; }
 
-  ::selection { background: rgba(0, 122, 255, 0.18); }
+  ::selection { background: rgba(0, 88, 204, .18); }
+
+  /* Bilah gulir: satu bentuk tipis di semua layar dan jendela. */
+  * { scrollbar-width: thin; scrollbar-color: var(--kn-button-border) transparent; }
 }
 
 @layer base {

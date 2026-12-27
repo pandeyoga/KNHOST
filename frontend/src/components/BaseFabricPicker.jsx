@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { Ban, Check, Layers3, Search } from "lucide-react";
+import { Ban, Check, Layers3 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { catalogApi, catalogError } from "../features/catalog/catalogApi";
+import SearchInput from "./SearchInput";
 
 const TYPES = [["", "Semua"], ["woven", "Woven"], ["knit", "Knit"]];
 
@@ -39,16 +40,13 @@ function BaseFabricDialog({ value, excludeId, testId, onClose, onPick, allowedId
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent data-testid={`${testId}-dialog`} closeTestId={`${testId}-close`} overlayClassName="!z-[240]"
         className="!z-[245] flex max-h-[85vh] w-[calc(100%-24px)] max-w-2xl flex-col overflow-hidden bg-white p-0">
-        <div className="border-b border-kn-divider px-4 py-3">
-          <DialogTitle className="text-fs-14 font-bold">Pilih kain dasar dari master data</DialogTitle>
+        <div className="kn-modal-head !block shrink-0">
+          <DialogTitle>Pilih kain dasar dari master data</DialogTitle>
           <DialogDescription className="text-fs-12 text-kn-text-2">Kain polos/woven dari master data yang menjadi sumber bahan (mis. untuk labdip & printing).</DialogDescription>
         </div>
         <div className="space-y-2 border-b border-kn-divider px-4 py-3">
-          <div className="flex items-center gap-2 rounded-lg bg-kn-neutral-soft px-3 py-2">
-            <Search size={14} className="text-kn-text-2" />
-            <input autoFocus data-testid={`${testId}-search`} value={q} onChange={(e) => setQ(e.target.value)}
-              placeholder="Cari nama induk, kategori, atau prefix SKU…" className="w-full bg-transparent text-fs-13 outline-none" />
-          </div>
+          <SearchInput autoFocus testId={`${testId}-search`} value={q} onChange={setQ} className="!max-w-none"
+            placeholder="Cari nama induk, kategori, atau awalan SKU" />
           <div className="flex flex-wrap gap-1.5">
             {TYPES.map(([v, l]) => <button type="button" key={v} data-testid={`${testId}-type-${v || "all"}`} onClick={() => setType(v)}
               className={`rounded-full border px-3 py-1 text-fs-12 font-semibold ${type === v ? "border-kn-action bg-kn-action text-white" : "border-kn-divider bg-white text-kn-neutral"}`}>{l}</button>)}

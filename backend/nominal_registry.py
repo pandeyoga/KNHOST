@@ -315,6 +315,7 @@ KUNCI_KPI_PENJUALAN = KUNCI_PENJUALAN | frozenset({"today", "mtd", "collected_mt
 #: Meja Kredit) TIDAK — tetap kelompok `piutang` (pertanyaan pemilik terbuka).
 KUNCI_PIUTANG_PESANAN = frozenset({"debit", "credit", "balance", "opening_balance", "closing_balance", "outstanding",
                                    "total_outstanding", "amount", "paid_amount", "exposure", "promise_amount",
+                                   "overdue_amount",   # U-17 — bagian lewat jatuh tempo per pesanan
                                    "gross_amount", "net_amount", "dpp_amount", "ppn_amount", "sisa", "tagihan",
                                    "base_amount", "sum",
                                    # putaran terakhir — blok `variance` kwitansi & takaran selisih (`payment_variance_

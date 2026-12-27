@@ -8,14 +8,12 @@
  * boleh membuka layar itu (kartu tampil tanpa tautan, bukan tombol mati).
  */
 import {
-  ComposedChart, BarChart, Bar, Line, Cell, XAxis, YAxis, CartesianGrid, Tooltip,
-  Legend, ResponsiveContainer,
-} from "recharts";
-import {
   ChevronRight, TrendingUp, PieChart as PieIcon, Users, Truck, Scale, Landmark, Percent, PiggyBank,
 } from "lucide-react";
-import { FC, compactIDR, chartTooltip, Panel, EmptyState, formatCurrency } from "./financeShared";
+import { FC, Panel, EmptyState, formatCurrency } from "./financeShared";
 import { isZeroMetric, MetricRow } from "../../components/ListPageParts";
+import Grafik from "../../components/Grafik";
+import { WARNA_UANG, WARNA_UMUR } from "../../utils/warnaGrafik";
 import { CustomerCardLink, SupplierCardLink } from "./cards/partyCards";
 import FinReportLink from "./FinReportLink";
 
@@ -39,18 +37,10 @@ export function MonthlyTrendPanel({ monthly }) {
       {empty ? (
         <EmptyState icon={TrendingUp} title="Belum ada pendapatan atau beban tahun ini" testId="tower-monthly-empty" />
       ) : (
-        <ResponsiveContainer width="100%" height={280}>
-          <ComposedChart data={withExpense} margin={{ top: 8, right: 12, left: 4, bottom: 0 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke={FC.grid} />
-            <XAxis dataKey="label" tick={{ fontSize: 10 }} />
-            <YAxis tick={{ fontSize: 10 }} tickFormatter={compactIDR} width={54} />
-            <Tooltip formatter={(v, n) => [formatCurrency(v), n]} {...chartTooltip} />
-            <Legend wrapperStyle={{ fontSize: 11 }} />
-            <Bar dataKey="revenue" name="Pendapatan" fill={FC.revenue} radius={[4, 4, 0, 0]} maxBarSize={22} />
-            <Bar dataKey="expense" name="Beban" fill={FC.expense} radius={[4, 4, 0, 0]} maxBarSize={22} />
-            <Line type="linear" dataKey="net_income" name="Laba Bersih" stroke={FC.net} strokeWidth={2.5} dot={{ r: 2 }} />
-          </ComposedChart>
-        </ResponsiveContainer>
+        <Grafik testId="tower-grafik" label="Tren bulanan" data={withExpense} tinggi={280} judulKolom="Bulan" seri={[
+          { key: "revenue", nama: "Pendapatan", warna: WARNA_UANG.masuk, ringkas: "jumlah" },
+          { key: "expense", nama: "Beban", warna: WARNA_UANG.keluar, ringkas: "jumlah" },
+          { key: "net_income", nama: "Laba bersih", jenis: "garis", warna: WARNA_UANG.hasil, ringkas: "jumlah" }]} />
       )}
     </Panel>
   );
@@ -91,17 +81,8 @@ export function RatiosStrip({ ratios, openReport = () => undefined }) {
 
 function AgingBars({ data, testId }) {
   return (
-    <ResponsiveContainer width="100%" height={200}>
-      <BarChart data={data} margin={{ top: 8, right: 8, left: 4, bottom: 0 }} data-testid={testId}>
-        <CartesianGrid strokeDasharray="3 3" stroke={FC.grid} />
-        <XAxis dataKey="name" tick={{ fontSize: 10 }} />
-        <YAxis tick={{ fontSize: 10 }} tickFormatter={compactIDR} width={48} />
-        <Tooltip formatter={(v) => formatCurrency(v)} {...chartTooltip} />
-        <Bar dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={36}>
-          {data.map((d, i) => <Cell key={i} fill={d.color} />)}
-        </Bar>
-      </BarChart>
-    </ResponsiveContainer>
+    <Grafik testId={testId} label="Umur tagihan" data={data} x="name" bentuk="datar" nilaiDiUjung tabel={false} lebarNama={124}
+      seri={[{ key: "value", nama: "Sisa tagihan" }]} warnaButir={(r) => r.color} kosong="Tidak ada tagihan yang belum lunas." />
   );
 }
 
@@ -111,11 +92,11 @@ export function ArAgingPanel({ ar, onOpen }) {
   const lbl = Object.fromEntries((ar?.bucket_labels || []).map((b) => [b.key, b.label]));
   const pakai = (k) => !(ar?.bucket_labels || []).length || k in lbl;   // kolom yang tidak dipakai batas PT disembunyikan
   const data = [
-    { key: "current", name: lbl.current || "Belum jatuh tempo", value: a.current || 0, color: FC.revenue },
-    { key: "b1_30", name: lbl.b1_30 || "1–30 hari", value: a.b1_30 || 0, color: FC.teal },
-    { key: "b31_60", name: lbl.b31_60 || "31–60 hari", value: a.b31_60 || 0, color: FC.amber },
-    { key: "b61_90", name: lbl.b61_90 || "61–90 hari", value: a.b61_90 || 0, color: "var(--kn-warning-text)" },
-    { key: "b90_plus", name: lbl.b90_plus || "> 90 hari", value: a.b90_plus || 0, color: FC.expense },
+    { key: "current", name: lbl.current || "Belum jatuh tempo", value: a.current || 0, color: WARNA_UMUR[0] },
+    { key: "b1_30", name: lbl.b1_30 || "1–30 hari", value: a.b1_30 || 0, color: WARNA_UMUR[1] },
+    { key: "b31_60", name: lbl.b31_60 || "31–60 hari", value: a.b31_60 || 0, color: WARNA_UMUR[2] },
+    { key: "b61_90", name: lbl.b61_90 || "61–90 hari", value: a.b61_90 || 0, color: WARNA_UMUR[3] },
+    { key: "b90_plus", name: lbl.b90_plus || "> 90 hari", value: a.b90_plus || 0, color: WARNA_UMUR[4] },
   ].filter((d) => pakai(d.key));
   return (
     <Panel title="Umur piutang" icon={Users} testId="tower-ar-aging"
@@ -125,18 +106,13 @@ export function ArAgingPanel({ ar, onOpen }) {
   );
 }
 
-/** G2-D (4a) — batang umur hutang: judul dari `aging_labels` server (batas `ap.aging_buckets`); tanpa jawaban server =
- * judul batas bawaan. Kolom yang tidak dipakai batas PT disembunyikan. */
+/** Batang umur hutang: kelompok dan judulnya dari `aging_labels` server (batas `ap.aging_buckets`), pintu yang sama dengan
+ *  Hutang › Tagihan, jadi susunannya kembar dengan umur piutang. Tanpa jawaban server = kelompok bawaan. */
+const UMUR_HUTANG = [["not_due", "Belum jatuh tempo"], ["1-30", "1–30 hari"], ["31-60", "31–60 hari"], ["61-90", "61–90 hari"], [">90", "> 90 hari"]];
 export function apAgingData(ap) {
-  const a = ap?.aging || {};
   const lbl = Object.fromEntries((ap?.aging_labels || []).map((b) => [b.key, b.label]));
-  const pakai = (k) => !(ap?.aging_labels || []).length || k in lbl;
-  return [
-    { key: "d0_30", name: lbl.d0_30 || "0-30", value: a.d0_30 || 0, color: FC.teal },
-    { key: "d31_60", name: lbl.d31_60 || "31-60", value: a.d31_60 || 0, color: FC.amber },
-    { key: "d61_90", name: lbl.d61_90 || "61-90", value: a.d61_90 || 0, color: "var(--kn-warning-text)" },
-    { key: "d90_plus", name: lbl.d90_plus || ">90", value: a.d90_plus || 0, color: FC.expense },
-  ].filter((d) => pakai(d.key));
+  return UMUR_HUTANG.map(([key, bawaan], i) => ({ key, name: lbl[key] || bawaan, value: ap?.aging?.[key] || 0, color: WARNA_UMUR[i] }))
+    .filter((d) => !ap?.aging_labels?.length || d.key in lbl);   // kelompok yang tidak dipakai batas PT disembunyikan
 }
 
 export function ApAgingPanel({ ap, onOpen }) {

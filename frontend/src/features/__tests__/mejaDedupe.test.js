@@ -120,5 +120,5 @@ test("RoleDesk: satu dokumen hanya sekali", async () => {
   expect(document.body.querySelectorAll('[data-testid="my-desk-row-so_1"]')).toHaveLength(1);
   // G7-L7: antrean yang jadi kosong dilipat ke kotak "Sudah bersih", tidak lagi kartu besar berangka 0.
   expect(q("my-desk-kosong").contains(q("my-desk-queue-giliran_saya"))).toBe(true);
-  expect(q("my-desk-queue-so_acc").className).toContain("sm:h-[440px]");
+  expect(q("my-desk-queue-so_acc").className).toContain("sm:h-[444px]");
 });

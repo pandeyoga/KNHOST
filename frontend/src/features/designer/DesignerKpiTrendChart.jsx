@@ -8,9 +8,6 @@
  * terikat pada periode tabel di atasnya.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
-} from "recharts";
 import ErrorNotice from "../../components/ErrorNotice";
 import FilterSelect from "../../components/FilterSelect";
 import KNSelect from "../../components/KNSelect";
@@ -18,7 +15,8 @@ import { errMsg } from "../rnd/rndMeta";
 import { designerKpiTrend } from "./designerApi";
 import { actorLabel } from "../../utils/actorLabel";   // audit UI 24 Okt — akun teknis tidak tampil mentah
 import { Kotak } from "../../components/Kotak";
-import { WARNA_DERET } from "./designerMeta";
+import Grafik from "../../components/Grafik";
+import { formatDecimal } from "../../utils/formatters";
 
 const MONTH_OPTIONS = [
   { value: "3", label: "3 bulan terakhir" },
@@ -92,49 +90,9 @@ export default function DesignerKpiTrendChart({ params = {}, testId = "designer-
             </p>
           </div>
         ) : (
-          <div style={{ width: "100%", height: 340 }} data-testid={`${testId}-chart`}>
-            <ResponsiveContainer>
-              <LineChart data={rows} margin={{ top: 8, right: 16, left: -8, bottom: 4 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--kn-divider)" vertical={false} />
-                <XAxis dataKey="month" tick={{ fontSize: 11, fill: "var(--kn-text-2)" }}
-                  axisLine={{ stroke: "var(--kn-divider)" }} tickLine={false} />
-                <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: "var(--kn-text-2)" }}
-                  axisLine={false} tickLine={false} width={38} />
-                <Tooltip
-                  contentStyle={{ fontSize: 12, borderRadius: 10, border: "1px solid var(--kn-divider)" }}
-                  formatter={(v, name) => [v == null ? "—" : v, name]} />
-                <Legend wrapperStyle={{ fontSize: 11.5, paddingTop: 6 }} iconType="plainline" />
-                {series.map((s, idx) => (
-                  <Line
-                    key={s.designer_key || s.designer}
-                    type="monotone"
-                    dataKey={s.designer_key || s.designer}
-                    name={actorLabel(s.designer)}
-                    stroke={WARNA_DERET[idx % WARNA_DERET.length]}
-                    strokeWidth={2.2}
-                    dot={{ r: 2.5 }}
-                    activeDot={{ r: 5 }}
-                    connectNulls
-                    isAnimationActive={false}
-                  />
-                ))}
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-        )}
-
-        {hasData && (
-          <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1"
-            data-testid={`${testId}-avg-legend`}>
-            {series.map((s, idx) => (
-              <span key={s.designer_key || s.designer} className="inline-flex items-center gap-1 text-fs-12 text-kn-text">
-                <span className="inline-block h-2 w-2 rounded-full"
-                  style={{ background: WARNA_DERET[idx % WARNA_DERET.length] }} />
-                {actorLabel(s.designer)}
-                <b className="tabular-nums">rata-rata {s.avg ?? "—"}</b>
-              </span>
-            ))}
-          </div>
+          <Grafik testId={`${testId}-chart`} label="Tren nilai desainer per bulan" data={rows} x="month" judulKolom="Bulan" tinggi={320} semuaTitik
+            rentang={[0, 100]} format={(v) => (v == null ? "–" : formatDecimal(v, 1))} sumbu={(v) => v} seri={series.map((s) => ({
+              key: s.designer_key || s.designer, nama: actorLabel(s.designer), jenis: "garis", ket: `rata-rata ${s.avg == null ? "–" : formatDecimal(s.avg, 1)}` }))} />
         )}
     </Kotak>
   );

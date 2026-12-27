@@ -5,6 +5,7 @@
 import { useState } from "react";
 import { Receipt, Route } from "lucide-react";
 import { IconButton } from "../../components/Button";
+import SearchInput from "../../components/SearchInput";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import StatusBadge from "../../components/StatusBadge";
 import { formatCurrency, formatDate } from "../../utils/formatters";
@@ -88,8 +89,7 @@ export function BillingSchedule({ items, perms }) {
       </div>
       {semua.length > SCHEDULE_FILTER_FROM && (
         <div className="mb-1.5 flex flex-wrap items-center gap-2" data-testid="ar-billing-schedule-filters">
-          <input className="field" type="search" placeholder="Cari pesanan / tagihan…" value={cari}
-            aria-label="Cari jadwal tagihan" data-testid="ar-billing-schedule-search" onChange={(e) => setCari(e.target.value)} />
+          <SearchInput testId="ar-billing-schedule-search" placeholder="Cari pesanan atau tagihan" ariaLabel="Cari jadwal tagihan" value={cari} onChange={setCari} />
           <button type="button" className="filter-chip" aria-pressed={hanyaTelat} data-testid="ar-billing-schedule-overdue"
             onClick={() => setHanyaTelat((v) => !v)}>
             Hanya lewat jatuh tempo

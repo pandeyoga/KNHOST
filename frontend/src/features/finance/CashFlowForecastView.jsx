@@ -6,13 +6,14 @@
  * keterangan bahwa baru tagihan tercatat yang dihitung.
  */
 import { useCallback, useEffect, useState } from "react";
-import { ComposedChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, ReferenceLine } from "recharts";
 import { ArrowDownCircle, ArrowUpCircle, Info, LineChart as LineIcon, RefreshCw, Wallet } from "lucide-react";
 import { apiErrorText } from "../../utils/apiError";
 import axios, { API } from "../../services/apiClient";
 import { IconButton } from "../../components/Button";
 import EntityScopeBanner from "../../components/EntityScopeBanner";
 import ErrorNotice from "../../components/ErrorNotice";
+import Grafik from "../../components/Grafik";
+import { WARNA_UANG } from "../../utils/warnaGrafik";
 import FilterSelect from "../../components/FilterSelect";
 import { HelpTip, ListToolbar } from "../../components/ListPageParts";
 import ResponsiveTable from "../../components/ResponsiveTable";
@@ -20,14 +21,11 @@ import StatusBadge from "../../components/StatusBadge";
 import usePagedRows from "../../hooks/usePagedRows";
 import { formatDate } from "../../utils/formatters";
 import { angkaRp } from "./ReportTable";
-import { FC, KpiCard, Panel, chartTooltip, compactIDR, entityParam, formatCurrency } from "./financeShared";
+import { KpiCard, Panel, entityParam, formatCurrency } from "./financeShared";
 
-/** FE-13 — tooltip mengikuti MAKNA seri: "Keluar (AP)" digambar negatif tetapi dibaca sebagai besaran
- *  (konvensi arus keluar); saldo kumulatif & arus masuk mempertahankan TANDA — defisit tetap negatif. */
-export function forecastTooltip(value, name, item) {
-  const v = Number(value) || 0;
-  return [formatCurrency(item?.dataKey === "outflow" ? Math.abs(v) : v), name];
-}
+/** FE-13 — angka mengikuti MAKNA seri: "Uang keluar" digambar ke bawah tetapi dibaca sebagai besaran; uang masuk dan kas
+ *  sesudahnya mempertahankan TANDA (kas kurang tetap negatif). */
+export const nilaiProyeksi = (v, seri) => formatCurrency(seri?.key === "outflow" ? Math.abs(Number(v) || 0) : Number(v) || 0);
 
 export default function CashFlowForecastView({ selectedEntity }) {
   const [data, setData] = useState(null);
@@ -103,19 +101,10 @@ export default function CashFlowForecastView({ selectedEntity }) {
           </div>
           {hasFlow && (
             <Panel title="Uang masuk, uang keluar, dan kas menurut jatuh tempo" icon={LineIcon} testId="fcst-chart" className="mt-4">
-              <ResponsiveContainer width="100%" height={280}>
-                <ComposedChart data={chartData} margin={{ top: 8, right: 12, left: 4, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={FC.grid} />
-                  <XAxis dataKey="label" tick={{ fontSize: 12 }} />
-                  <YAxis tick={{ fontSize: 12 }} tickFormatter={compactIDR} width={58} />
-                  <Tooltip formatter={forecastTooltip} {...chartTooltip} />
-                  <Legend wrapperStyle={{ fontSize: 12 }} />
-                  <ReferenceLine y={0} stroke={FC.muted} />
-                  <Bar dataKey="inflow" name="Uang masuk" fill={FC.revenue} radius={[4, 4, 0, 0]} maxBarSize={30} />
-                  <Bar dataKey="outflow" name="Uang keluar" fill={FC.expense} radius={[0, 0, 4, 4]} maxBarSize={30} />
-                  <Line type="linear" dataKey="cumulative" name="Kas sesudahnya" stroke={FC.cash} strokeWidth={2.5} dot={{ r: 3 }} />
-                </ComposedChart>
-              </ResponsiveContainer>
+              <Grafik testId="fcst-grafik" label="Proyeksi kas" data={chartData} tinggi={280} tabel={false} format={nilaiProyeksi} seri={[
+                { key: "inflow", nama: "Uang masuk", warna: WARNA_UANG.masuk, ringkas: "jumlah" },
+                { key: "outflow", nama: "Uang keluar", warna: WARNA_UANG.keluar, ringkas: "jumlah" },
+                { key: "cumulative", nama: "Kas sesudahnya", jenis: "garis", warna: WARNA_UANG.hasil, ringkas: "akhir" }]} />
             </Panel>
           )}
         </>

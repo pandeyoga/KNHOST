@@ -96,6 +96,11 @@ export const HUB_TABS = {
   ],
   // MN-T1 — Keuangan › Hutang (dulu Pembelian › Hutang Pemasok). Finance lewat ROLE_NAV (K-17: lihat & bayar).
   "accounts-payable": [
+    // U-17 (pemilik, 27 Des: "hutang dan piutang hakekatnya identik, hanya beda cash in dan cash out") — kedua hub dibuka
+    // dari daftar per pihak dengan susunan sama (kartu angka, bilah, kolom umur, tombol bayar), lalu dokumennya.
+    // S5 (pelatihan 18 Nov, permintaan pemilik "hutang piutang per pihak") — hutang dikelompokkan per pemasok + bayar
+    // satu/beberapa tagihan (pasangan Piutang › Per Pelanggan). Finance di `roles` langsung (lihat & bayar, K-17).
+    { view: "ap-by-supplier",    label: "Per Pemasok",           roles: ["admin", "manager", "finance"] },
     { view: "vendor-bills",      label: "Tagihan",               roles: ["admin", "manager"] },
     // FASE G-7 — kontrabon: satu siklus tukar faktur = satu tanda terima + satu
     // pembayaran. Gudang ikut MELIHAT karena tab "GR Belum Ditagih" adalah pekerjaan
@@ -103,17 +108,14 @@ export const HUB_TABS = {
     { view: "contra-bons",       label: "Kontrabon",             roles: ["admin", "manager", "warehouse"] },
     // PK-28 (IV-03) — sisa GR/IR per PO + umur + kliring. Finance lewat ROLE_NAV (lihat; kliring butuh accounting.manage).
     { view: "gr-ir",             label: "Barang Belum Ditagih", roles: ["admin", "manager"] },
-    // S5 (pelatihan 18 Nov, permintaan pemilik "hutang piutang per pihak") — hutang dikelompokkan per pemasok + bayar
-    // satu/beberapa tagihan (pasangan Piutang › Saldo & Umur). Finance di `roles` langsung (lihat & bayar, K-17).
-    { view: "ap-by-supplier",    label: "Hutang per Pemasok",    roles: ["admin", "manager", "finance"] },
+    // G6-A (VB-3) — templat tagihan biaya berulang (sewa, listrik, jasa rutin): draf lahir tiap bulan. Server:
+    // `expense_bill.view`. Tab ke-6 hub ini (batas L3 — fitur berikutnya di hub Hutang berupa chip).
+    { view: "recurring-bills",   label: "Tagihan Berulang",       roles: ["admin", "manager", "finance"] },
     // G4-C (VB-1, F2/F3) — pemasok non-produk (pemasok biaya) dikelola Keuangan (`vendor_biaya.view`). `roles` = peran
     // bawaan pemegang izin bawaannya (pola tab lain di hub ini; tanpa `roles` model menu statik menampilkannya ke SEMUA
     // peran bawaan, mis. Gudang); peran kustom lewat modul "Pemasok Non-produk & Tagihan Biaya", dan sumber izin layar tetap
     // menyembunyikannya bila izin dicabut.
     { view: "expense-vendors",   label: "Pemasok Non-produk",     roles: ["admin", "manager", "finance"] },
-    // G6-A (VB-3) — templat tagihan biaya berulang (sewa, listrik, jasa rutin): draf lahir tiap bulan. Server:
-    // `expense_bill.view`. Tab ke-6 hub ini (batas L3 — fitur berikutnya di hub Hutang berupa chip).
-    { view: "recurring-bills",   label: "Tagihan Berulang",       roles: ["admin", "manager", "finance"] },
     // MN-T1 — Landed Cost PINDAH ke Pembelian › Pesanan Pembelian (view sama).
   ],
   // L08 LN-080 — menu Retur terpadu: semua arah retur di satu tempat (tiap tab = layar aslinya).
@@ -318,7 +320,7 @@ export const HUB_TABS = {
   ],
   // MN-T1 — Keuangan › Piutang (dulu satu layar + 4 entri Keuangan + 2 sub-tab CRM). Menagih = sales juga.
   "ar-aging": [
-    { view: "ar-aging",          label: "Saldo & Umur",          roles: ["admin", "manager"] },
+    { view: "ar-aging",          label: "Per Pelanggan",         roles: ["admin", "manager"] },
     { view: "collection-worklist", label: "Penagihan & Penerimaan", roles: ["admin", "manager", "sales"] },
     { view: "payment-plans",     label: "Rencana & Denda",       roles: ["admin", "manager"] },
     // Pembungkus Uang Muka Pelanggan + Saldo Kredit (CustomerCreditView); id lama = alias + rute cadangan.

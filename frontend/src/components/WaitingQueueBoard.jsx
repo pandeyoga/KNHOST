@@ -200,17 +200,9 @@ export default function WaitingQueueBoard({
   );
 
   return (
-    <Kotak testId={testIdBase} data-board-mode={mode}>
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          {Icon ? <Icon size={15} className="shrink-0 text-kn-action" aria-hidden="true" /> : null}
-          <h3 className="text-fs-14 font-bold sm:line-clamp-1">
-            {judul} {unreadable ? "" : `(${board.count ?? 0})`}
-          </h3>
-        </div>
-        <Button jenis="teks" kecil className="shrink-0" onClick={go} disabled={!board.view}
-          title={board.view ? undefined : "Layar tujuan belum dikirim server"} testId={gotoTestId || `${testIdBase}-goto`}>{tanpaPanah(gotoLabel)}</Button>
-      </div>
+    <Kotak testId={testIdBase} data-board-mode={mode} ikon={Icon} judul={judul} jumlah={unreadable ? undefined : board.count ?? 0}
+      kanan={<Button jenis="teks" kecil className="shrink-0" onClick={go} disabled={!board.view}
+        title={board.view ? undefined : "Layar tujuan belum dikirim server"} testId={gotoTestId || `${testIdBase}-goto`}>{tanpaPanah(gotoLabel)}</Button>}>
 
       {loading ? (
         <div className="h-16 animate-pulse rounded-lg bg-kn-neutral-soft" />

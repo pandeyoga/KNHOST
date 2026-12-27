@@ -29,12 +29,10 @@ export default function DeskRowDetail({ row, queue: queueProp, testPrefix = "des
   const more = Array.isArray(row._moreActions) ? row._moreActions : [];
 
   return (
-    <DetailModal framed size="md" testId={`${p}-detail`} label={`Rincian ${row.number || row.title || ""}`} onClose={onClose}>
+    <DetailModal framed size="md" testId={`${p}-detail`} label={`Rincian ${row.number || row.title || ""}`} onClose={onClose}
+      judul={<span data-testid={`${p}-detail-title`}>{[row.number, row._judulUtuh || row.title].filter(Boolean).join(" · ")}</span>}
+      ket={sub ? <span data-testid={`${p}-detail-subtitle`}>{sub}</span> : null}>
       <div className="grid gap-3">
-        <div className="pr-6">
-          <h2 data-testid={`${p}-detail-title`} className="text-fs-16 font-semibold text-kn-text break-words">{[row.number, row._judulUtuh || row.title].filter(Boolean).join(" · ")}</h2>
-          {sub && <p data-testid={`${p}-detail-subtitle`} className="text-fs-12 text-kn-text-2">{sub}</p>}
-        </div>
         {Panel
           ? <Panel row={row} queue={queue} currentUser={currentUser} traceEnabled={traceEnabled} testPrefix={p} pt={ptShown} onAction={onAction} onClose={onClose} onOpenFull={onOpenFull} onRowChanged={onRowChanged} />
           : <GenericPanel row={row} queue={queue} p={p} pt={ptShown} />}

@@ -58,7 +58,7 @@ function Collection({ selectedEntity }) {
   const t = useMemo(() => ({
     // Tinjauan G3 (susulan 2, M36 d) — sisa per pesanan tersamar → KPI "Rp ••••", bukan "Rp 0" dari NaN.
     ar: sumMoney((rows || []).map((r) => r.outstanding)),
-    overdue: sumMoney((rows || []).filter((r) => r.overdue).map((r) => r.outstanding)),
+    overdue: sumMoney((rows || []).filter((r) => r.overdue).map((r) => r.overdue_amount)),
     // Yang bisa ditindak dari layar ini: tagihan sendiri yang belum diingatkan. Lewat tempo dan segera jatuh tempo dihitung terpisah.
     need: (rows || []).filter((r) => r.overdue && !r.reminded && r.peran_tagih !== "co_sales").length,
     segera: (rows || []).filter((r) => r.due_soon && !r.overdue && !r.reminded && r.peran_tagih !== "co_sales").length,

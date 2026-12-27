@@ -15,6 +15,7 @@
 import { useState } from "react";
 import Button from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
+import { Bagian } from "../../../components/Kotak";
 import MoneyInput from "../../../components/MoneyInput";
 import ProductSelect from "../../../components/ProductSelect";
 import ResponsiveTable from "../../../components/ResponsiveTable";
@@ -25,13 +26,13 @@ const rp = (v) => `Rp ${idNum(v, 0)}`;
 const beda = (v) => `${v >= 0 ? "+" : ""}${rp(v)}`;
 const warna = (v) => (v >= 0 ? "text-kn-success-text" : "text-kn-danger-text");
 
-/** Satu langkah bernomor. */
-function Langkah({ no, judul, children, testId }) {
+/** Satu langkah bernomor. `syarat` terisi = langkahnya belum bisa dikerjakan; judulnya tetap terlihat beserta apa yang ditunggu
+ *  (pemilik 26 Des, U-14 "sangat kosong"). */
+function Langkah({ no, judul, children, testId, syarat = "" }) {
   return (
-    <section className="space-y-3 border-t border-kn-divider pt-4 first:border-0 first:pt-0" data-testid={testId}>
-      <h3 className="text-fs-16 font-semibold">{no}. {judul}</h3>
-      {children}
-    </section>
+    <Bagian testId={testId} className={syarat ? "kn-langkah-tunggu" : ""} judul={<span className="inline-flex items-center gap-2"><span className="kn-langkah-no" aria-hidden="true">{no}</span>{judul}</span>}>
+      {syarat ? <p className="kn-langkah-syarat" data-testid={`${testId}-syarat`}>{syarat}</p> : <div className="space-y-3">{children}</div>}
+    </Bagian>
   );
 }
 
@@ -114,8 +115,9 @@ export default function ImpactPicker({ selectedEntity, canApply }) {
         )}
       </Langkah>
 
-      {plan && (
-        <Langkah no={2} judul="Pilih dokumen yang ikut dikoreksi" testId="cfg-impact-langkah-2">
+      <Langkah no={2} judul="Pilih dokumen yang ikut dikoreksi" testId="cfg-impact-langkah-2"
+        syarat={plan ? "" : "Pesanan dan tagihan yang memakai harga lama tampil di sini. Tidak ada yang tercentang dari awal; Anda memilih sendiri mana yang ikut berubah."}>
+        {plan && <>
           <p className="text-kn-text-2" data-testid="cfg-impact-policy">{plan.policy}</p>
           {editable.length > 0 && (
             <div className="flex flex-wrap items-center gap-2">
@@ -154,11 +156,11 @@ export default function ImpactPicker({ selectedEntity, canApply }) {
               </ul>
             </div>
           )}
-        </Langkah>
-      )}
+        </>}
+      </Langkah>
 
-      {plan && (
-        <Langkah no={3} judul="Tulis alasan dan terapkan" testId="cfg-impact-langkah-3">
+      <Langkah no={3} judul="Tulis alasan dan terapkan" testId="cfg-impact-langkah-3"
+        syarat={plan ? "" : "Alasan wajib ditulis. Sesudah diterapkan, sistem memeriksa bahwa dokumen yang tidak dicentang tetap sama."}>
           {canApply ? (
             <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
               <label className="block">
@@ -172,8 +174,7 @@ export default function ImpactPicker({ selectedEntity, canApply }) {
           ) : (
             <p className="text-kn-text-2" data-testid="cfg-impact-readonly">Menerapkan koreksi butuh izin mengubah produk. Anda hanya bisa melihat dokumen yang terdampak.</p>
           )}
-        </Langkah>
-      )}
+      </Langkah>
 
       {result && (
         <div className={`notice-bar ${result.untouched_verified ? "success" : "warning"} !block space-y-1`} role="status" data-testid="cfg-impact-result">

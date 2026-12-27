@@ -106,13 +106,13 @@ export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "
     // `modal-overlay` + `.modal-card` sendiri (dua latar, dua penutup). Kini kartu saja: lapisan, Esc, klik latar &
     // layar penuh HP milik DetailModal. Testid `vendor-bill-detail-panel` tetap (pada kartu).
     <div data-testid="vendor-bill-detail-panel"
-      className="mx-auto w-full max-w-[880px] rounded-2xl bg-white shadow-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto">
+      className="kn-jendela-panel mx-auto w-full max-w-[880px]">
       <div>
         {/* Header */}
-        <div className="flex items-start justify-between px-4 py-3 border-b border-kn-divider sticky top-0 bg-white z-10">
+        <div className="kn-modal-head kn-kepala-panel">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-fs-16 font-bold" data-testid="vb-detail-number">{bill.bill_number}</h2>
+              <h2 className="kn-modal-title" data-testid="vb-detail-number">{bill.bill_number}</h2>
               <StatusPill status={bill.status} />
               {!biaya && <MatchPill status={bill.match_status} />}
               <AskKnButton type="vendor_bill" id={bill.id} label={bill.bill_number} />
@@ -205,7 +205,7 @@ export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "
         </div>
 
         {/* Actions footer */}
-        <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-kn-divider sticky bottom-0 bg-white">
+        <div className="kn-modal-foot sticky bottom-0 z-10">
           {bill.status === "draft" && canUpdate && (
             <>
               <button data-testid="vb-action-cancel" onClick={() => cancelBill()} disabled={busy} className="secondary-button"><Ban size={13} /> Batalkan</button>

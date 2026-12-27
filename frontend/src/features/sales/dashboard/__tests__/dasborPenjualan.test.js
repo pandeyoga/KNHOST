@@ -16,10 +16,10 @@ jest.mock("../../../../services/apiClient", () => ({
 jest.mock("recharts", () => {
   const Pass = ({ children }) => <div>{children}</div>;
   const Nil = () => null;
-  const LineChart = ({ children, onClick }) => (
+  const ComposedChart = ({ children, onClick }) => (
     <div><button type="button" data-testid="titik-0" onClick={() => onClick({ activeTooltipIndex: 0 })}>titik</button>{children}</div>);
   const Line = ({ dataKey, strokeDasharray }) => <i data-testid={`garis-${dataKey}`} data-putus={strokeDasharray || ""} />;
-  return { ResponsiveContainer: Pass, LineChart, Line, XAxis: Nil, YAxis: Nil, CartesianGrid: Nil, Tooltip: Nil };
+  return { ResponsiveContainer: Pass, ComposedChart, Line, Area: Line, ReferenceLine: Nil, XAxis: Nil, YAxis: Nil, CartesianGrid: Nil, Tooltip: Nil };
 });
 let mockHp = false;
 jest.mock("../../../../hooks/useIsMobile", () => ({ __esModule: true, default: () => mockHp }));
@@ -123,7 +123,7 @@ test("L2 grafik: garis pembanding putus-putus, klik titik membuka pesanan tangga
   await pasang(layar());
   expect(q("garis-dulu").getAttribute("data-putus")).not.toBe("");
   expect(q("garis-kini").getAttribute("data-putus")).toBe("");
-  expect(q("penjualan-grafik-keterangan").textContent).toMatch(/Pesanan 1 Des 2026.*Pembanding 1 Nov 2026/);
+  expect(q("penjualan-grafik-isi-keterangan").textContent).toMatch(/Pesanan 1 Des 2026.*Pembanding 1 Nov 2026/);
   await klik(q("titik-0"));
   expect(terakhir("/penjualan/dokumen")).toMatch(/periode=bebas&dari=2026-12-01&sampai=2026-12-01/);
   await klik(q("penjualan-dokumen-close"));
@@ -220,7 +220,7 @@ test("L9 pembanding 'bulan lalu' hanya untuk periode paling panjang satu bulan; 
 
 test("L10 tooltip menulis kedua tanggal beserta nilainya; arah naik/turun tertulis, bukan hanya warna", async () => {
   const titik = { ...TREN.titik[0], kini: 5000000, dulu: 4000000 };
-  const host = await pasang(<><IsiTooltip active payload={[{ payload: titik }]} d={TREN} /><Perubahan pct={-12.5} /></>);
+  const host = await pasang(<><IsiTooltip t={titik} d={TREN} /><Perubahan pct={-12.5} /></>);
   expect(host.textContent).toContain("Selasa, 1 Des 2026");
   expect(host.textContent).toContain("Minggu, 1 Nov 2026");
   expect(host.textContent).toMatch(/naik 25%/);

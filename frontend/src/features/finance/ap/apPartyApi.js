@@ -39,6 +39,7 @@ export const saringanUntuk = (batas) => SARINGAN.map((s) => (s.value === "lewat6
 /** Saringan daftar (dropdown + kartu angka). */
 export const SARINGAN = [
   { value: "semua", label: "Semua pemasok" },
+  { value: "belum", label: "Belum jatuh tempo" },
   { value: "lewat", label: "Lewat jatuh tempo" },
   { value: "lewat60", label: "Lewat lebih dari 60 hari" },
   { value: "kontrabon", label: "Ada tagihan di kontrabon" },
@@ -60,6 +61,7 @@ export function filterSupplierRows(rows, { q = "", saring = "semua", urut = "tel
   const kata = String(q || "").trim().toLowerCase();
   let out = (rows || []).filter((r) => !kata
     || `${r.supplier_name || ""} ${r.entity_label || ""}`.toLowerCase().includes(kata));
+  if (saring === "belum") out = out.filter((r) => Number(r.aging?.not_due || 0) > 0.005);
   if (saring === "lewat") out = out.filter((r) => Number(r.overdue || 0) > 0.005);
   if (saring === "lewat60") out = out.filter((r) => lewat60(r) > 0.005);
   if (saring === "kontrabon") out = out.filter((r) => Number(r.held_count || 0) > 0);

@@ -212,7 +212,7 @@ export default function CashAdvanceForm({ record, entities, selectedEntity, curr
           <p className="text-fs-12 font-bold text-kn-text-2 -mb-1">Rincian Biaya <span className="req">*</span></p>
           <div className="rounded-md border border-kn-divider overflow-x-auto">
            <div className="min-w-[640px]">
-            <div className="grid grid-cols-[1.6fr_90px_110px_130px_120px_36px] whitespace-nowrap bg-kn-neutral-soft px-3 py-1.5 text-fs-12 font-bold text-kn-text-2">
+            <div className="grid kn-kepala-baris grid-cols-[1.6fr_90px_110px_130px_120px_36px] whitespace-nowrap px-3 py-2">
               <span>Uraian</span><span className="text-right">Qty</span><span>Satuan</span><span className="text-right">Harga</span><span className="text-right">Jumlah</span><span></span>
             </div>
             {lines.map((l, i) => (

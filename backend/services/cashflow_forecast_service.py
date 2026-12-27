@@ -24,7 +24,7 @@ DEAD_SO = {"cancelled", "draft", "rejected", "expired"}
 NON_AR_METHODS = {"tunai", "cash"}
 
 BUCKETS = [
-    ("overdue", "Jatuh Tempo (Lewat)", -10**9, -1),
+    ("overdue", "Lewat jatuh tempo", -10**9, -1),
     ("d0_30", "0–30 hari", 0, 30),
     ("d31_60", "31–60 hari", 31, 60),
     ("d61_90", "61–90 hari", 61, 90),

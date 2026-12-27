@@ -216,7 +216,7 @@ export default function VendorBillCreateModal({ open, pos, selectedEntity, onClo
               {/* HP: grid baris lebar → gulir samping di dalam kotak, bukan memecah halaman. */}
               <div className="rounded-md border border-kn-divider overflow-x-auto">
                <div className="min-w-[760px]">
-                <div className="grid grid-cols-[26px_1.6fr_82px_82px_92px_104px_120px_84px] whitespace-nowrap px-2.5 py-1.5 bg-kn-neutral-soft text-fs-12 font-bold text-kn-text-2 border-b border-kn-divider">
+                <div className="grid kn-kepala-baris grid-cols-[26px_1.6fr_82px_82px_92px_104px_120px_84px] whitespace-nowrap px-2.5 py-2">
                   <span></span><span>Baris PO · Produk</span><span className="text-right">Dipesan</span>
                   <span className="text-right">Diterima</span><span className="text-right">Sisa Tagih</span>
                   <span className="text-right">Qty Tagih</span><span className="text-right">Harga</span><span>Cocok?</span>

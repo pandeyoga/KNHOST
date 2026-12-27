@@ -90,12 +90,14 @@ export default function MobileRoleSummary({ kind, selectedEntity, onOpen, deskto
   if (!data) return <div className="p-6 text-center text-fs-14 text-kn-text-2">Memuat</div>;
   const tiles = src.tiles(data);
   return (
-    <>
-      <div className="px-4 pt-3 kn-hp-title" data-testid="mo-role-kpi-title">{src.title}</div>
-      <p className="px-4 text-fs-14 text-kn-text-2" data-testid="mo-role-kpi-source">{src.caption}</p>
-      {err && <div className="notice-bar warning m-3" data-testid="mo-role-kpi-error"><span>{err}</span></div>}
+    <div className="space-y-3">
+      <div>
+        <div className="kn-hp-title" data-testid="mo-role-kpi-title">{src.title}</div>
+        <p className="m-0 text-fs-14 text-kn-text-2" data-testid="mo-role-kpi-source">{src.caption}</p>
+      </div>
+      {err && <div className="notice-bar warning" data-testid="mo-role-kpi-error"><span>{err}</span></div>}
       {tiles.length ? (
-        <ul className="m-card m-3 divide-y divide-kn-row" data-testid={`mo-role-kpi-${kind}`}>
+        <ul className="m-card divide-y divide-kn-row" data-testid={`mo-role-kpi-${kind}`}>
           {tiles.map((t) => (
             <li key={t.key} className="flex items-center justify-between gap-3 px-4 py-3" data-testid={`mo-role-kpi-${t.key}`}>
               <span className="min-w-0 text-fs-14">{t.label}{t.hint && <span className="block text-fs-14 text-kn-text-2">{t.hint}</span>}</span>
@@ -105,11 +107,9 @@ export default function MobileRoleSummary({ kind, selectedEntity, onOpen, deskto
         </ul>
       ) : !err && <div className="p-8 text-center text-fs-14 text-kn-text-2" data-testid="mo-role-kpi-empty">Belum ada pekerjaan.</div>}
       {onOpen && (
-        <div className="px-3 pt-1">
-          <Button jenis="utama" className="w-full" testId="mo-role-kpi-open" onClick={() => onOpen(src.open[0], src.open[1])}>{src.openLabel}</Button>
-        </div>
+        <Button jenis="utama" className="w-full" testId="mo-role-kpi-open" onClick={() => onOpen(src.open[0], src.open[1])}>{src.openLabel}</Button>
       )}
       {desktop}
-    </>
+    </div>
   );
 }

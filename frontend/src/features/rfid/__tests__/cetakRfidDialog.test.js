@@ -99,7 +99,7 @@ test("dialog konfirmasi: ringkasan, printer, roll dilewati, pratinjau → Cetak 
   const onCreated = jest.fn();
   await mount(<PrintRfidDialog source="po:po1" onClose={() => {}} onCreated={onCreated} />);
   expect(mockPost).toHaveBeenCalledWith("/api/rfid/print-jobs/preview", { roll_ids: [], source: "po:po1" });
-  expect($("print-rfid-confirm").textContent).toContain("PO-2026-0456");
+  expect($("print-rfid-dialog").textContent).toContain("PO-2026-0456");
   expect($("print-rfid-warehouse").textContent).toBe("Rancamalang Gudang Woven (RCM-WOVEN)");
   expect($("print-rfid-printer-state").textContent).toContain("PC printer terputus");
   expect($("print-rfid-printer-warning").textContent).toContain("label menunggu");

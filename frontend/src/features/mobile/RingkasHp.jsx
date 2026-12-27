@@ -60,7 +60,7 @@ export default function RingkasHp({ selectedEntity, role, ringkas = null, onOpen
   ].filter(Boolean);
 
   return (
-    <div className="grid gap-3 px-3 pb-6 pt-3" data-testid="mo-kpi">
+    <div className="grid gap-3" data-testid="mo-kpi">
       <ErrorNotice message={gagal} onRetry={load} testId="mo-kpi-error" />
       {kartu.length > 0 && <MetricRow testId="mo-kpi-kartu" items={kartu} />}
       <Kotak judul="Stok dan data" testId="mo-kpi-stok">

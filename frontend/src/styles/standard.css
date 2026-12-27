@@ -39,7 +39,7 @@
 /* — Isian sentuh (HP) — */
 .field.field-touch, .kn-input-touch {
   min-height: var(--touch-min); padding: 10px 12px; font-size: var(--fs-16); line-height: var(--lh-16);
-  border: 1px solid var(--kn-field-border); border-radius: 12px; background: #fff; color: var(--kn-text); width: 100%;
+  border: 1px solid var(--kn-field-border); border-radius: 12px; background: var(--kn-surface); box-shadow: var(--kn-shadow-field); color: var(--kn-text); width: 100%;
 }
 .kn-input-touch::placeholder { color: var(--kn-text-2); }
 .kn-input-touch:focus { outline: 2px solid var(--kn-focus); outline-offset: 1px; border-color: var(--kn-action); }
@@ -47,7 +47,7 @@
 /* — Chip sentuh (HP: ≥ 48 px area sentuh; B4 §3.3 chip HP 36 px tampak + jarak) — */
 .kn-chip-touch {
   display: inline-flex; align-items: center; justify-content: center; min-height: var(--touch-min);
-  padding: 8px 14px; border-radius: 999px; border: 1px solid var(--kn-divider); background: #fff;
+  padding: 8px 14px; border-radius: 999px; border: 1px solid var(--kn-button-border); background: var(--kn-surface);
   color: var(--kn-neutral); font-size: var(--fs-14); font-weight: 600;
 }
 .kn-chip-touch[aria-pressed="true"], .kn-chip-touch.is-active {
@@ -105,14 +105,14 @@
 .m-shell .kn-inspect-hint, .m-shell .kn-inspect-err { font-size: var(--fs-14); line-height: var(--lh-14); }
 
 /* — Pager baku (PaginationBar): "1–20 dari 95 pesanan" … [20 per halaman] ‹ Halaman 1 dari 5 › — tanpa kotak — */
-.kn-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 0; }
+.kn-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; }
 .kn-pager-info { font-size: var(--fs-13); line-height: var(--lh-13); color: var(--kn-text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .kn-pager-info strong { font-weight: 500; }
 .kn-pager-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .kn-pager-size { width: auto; min-width: 150px; }
 .kn-pager-btn {
   display: inline-flex; align-items: center; justify-content: center; width: var(--control-h); height: var(--control-h);
-  border: 1px solid var(--kn-button-border); border-radius: var(--r-md); background: #fff; color: var(--kn-neutral);
+  border: 1px solid var(--kn-button-border); border-radius: var(--r-md); background: var(--kn-surface); box-shadow: var(--kn-shadow-button); color: var(--kn-neutral);
 }
 .kn-pager-btn:hover:not(:disabled) { background: var(--kn-side); }
 .kn-pager-btn:disabled { background: var(--kn-disabled); border-color: transparent; color: var(--kn-text-2); cursor: not-allowed; }

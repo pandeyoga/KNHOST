@@ -402,20 +402,18 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
         ...card, testId: `pret-stat-${k}`, active: k !== "all" && tab === k,
         onClick: () => setTab(k !== "all" && tab !== k ? k : "all"),
       }))} />
-      <div className="mt-3">
-        <ListToolbar testId="pret-toolbar" count={`${paged.total ?? 0} retur`}
-          actions={<Button jenis="utama" icon={Plus} testId="create-return-button" onClick={() => { setError(""); setPoGagal(null); setTertahan(false); setShowForm(!showForm); }}>Buat retur</Button>}>
-          <SearchInput testId="pret-search" placeholder="Cari nomor, supplier, PO, atau nota debit" value={search}
-            onChange={setSearch} />
-          <LineFilter value={lineFilter} onChange={setLineFilter} storageKey="purchase-returns"
-                      allowed={currentUser?.allowed_line_codes} testId="pret-line-filter" />
-          <FilterSelect testId="pret-position-filter" ariaLabel="Posisi barang" value={posisi} onChange={setPosisi} options={PILIHAN_POSISI.beli} />
-          <KNSelect data-testid="pret-status-filter" aria-label="Status"
-            className="field w-auto"
-            value={tab} onValueChange={(v) => setTab(v || "all")}
-            options={TABS.map((t) => ({ value: t.key, label: `${t.key === "all" ? "Semua status" : t.label} (${counts[t.key]})` }))} />
-        </ListToolbar>
-      </div>
+      <ListToolbar testId="pret-toolbar" count={`${paged.total ?? 0} retur`}
+        actions={<Button jenis="utama" icon={Plus} testId="create-return-button" onClick={() => { setError(""); setPoGagal(null); setTertahan(false); setShowForm(!showForm); }}>Buat retur</Button>}>
+        <SearchInput testId="pret-search" placeholder="Cari nomor, supplier, PO, atau nota debit" value={search}
+          onChange={setSearch} />
+        <LineFilter value={lineFilter} onChange={setLineFilter} storageKey="purchase-returns"
+                    allowed={currentUser?.allowed_line_codes} testId="pret-line-filter" />
+        <FilterSelect testId="pret-position-filter" ariaLabel="Posisi barang" value={posisi} onChange={setPosisi} options={PILIHAN_POSISI.beli} />
+        <KNSelect data-testid="pret-status-filter" aria-label="Status"
+          className="field w-auto"
+          value={tab} onValueChange={(v) => setTab(v || "all")}
+          options={TABS.map((t) => ({ value: t.key, label: `${t.key === "all" ? "Semua status" : t.label} (${counts[t.key]})` }))} />
+      </ListToolbar>
 
       {/* Create form */}
       {/* FASE P4 — form retur beli menjadi POP-UP (dulu menyelip di atas daftar retur;

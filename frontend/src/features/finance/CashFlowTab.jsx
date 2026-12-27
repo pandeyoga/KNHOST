@@ -9,17 +9,18 @@
  */
 import { apiErrorText } from "../../utils/apiError";
 import { useCallback, useEffect, useState } from "react";
-import { BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from "recharts";
 import { Download, Landmark, RefreshCw, TrendingUp, Wallet, Waves } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import Button, { IconButton } from "../../components/Button";
 import DateRangeFilter from "../../components/DateRangeFilter";
 import EntityScopeBanner, { useScopeMeta, scopeFileTag } from "../../components/EntityScopeBanner";
 import ErrorNotice from "../../components/ErrorNotice";
+import Grafik from "../../components/Grafik";
+import { warnaTanda } from "../../utils/warnaGrafik";
 import { ListToolbar } from "../../components/ListPageParts";
 import StatusBadge from "../../components/StatusBadge";
 import ReportTable from "./ReportTable";
-import { FC, KpiCard, Panel, chartTooltip, compactIDR, entityParam, formatCurrency, saveBlob, ytdRangeWib } from "./financeShared";
+import { KpiCard, Panel, entityParam, formatCurrency, saveBlob, ytdRangeWib } from "./financeShared";
 import { TraceNotice, useLedgerTrace } from "./traceLedger";
 
 /** Baris laporan arus kas: per kelompok, jumlahnya di bawah; lalu kenaikan bersih, kas awal, dan kas akhir. */
@@ -86,10 +87,10 @@ export default function CashFlowTab({ selectedEntity, pemilih = null }) {
   const inv = data?.investing || {};
   const fin = data?.financing || {};
   const waterfall = data ? [
-    { name: "Operasi", value: op.total || 0, fill: FC.revenue },
-    { name: "Investasi", value: inv.total || 0, fill: FC.blue },
-    { name: "Pendanaan", value: fin.total || 0, fill: FC.amber },
-    { name: "Perub. Kas", value: data.net_change || 0, fill: FC.purple },
+    { name: "Operasi", value: op.total || 0 },
+    { name: "Investasi", value: inv.total || 0 },
+    { name: "Pendanaan", value: fin.total || 0 },
+    { name: "Perubahan kas", value: data.net_change || 0 },
   ] : [];
 
   return (
@@ -124,18 +125,8 @@ export default function CashFlowTab({ selectedEntity, pemilih = null }) {
           {!loading && (
             <div className="min-w-0 space-y-3 lg:col-span-2">
               <Panel title="Asal perubahan kas" icon={Waves} testId="cf-chart">
-                <ResponsiveContainer width="100%" height={240}>
-                  <BarChart data={waterfall} margin={{ top: 8, right: 8, left: 4, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke={FC.grid} />
-                    <XAxis dataKey="name" tick={{ fontSize: 12 }} />
-                    <YAxis tick={{ fontSize: 12 }} tickFormatter={compactIDR} width={58} />
-                    <Tooltip formatter={(v) => formatCurrency(v)} {...chartTooltip} />
-                    <ReferenceLine y={0} stroke={FC.muted} />
-                    <Bar dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={44}>
-                      {waterfall.map((d, i) => <Cell key={i} fill={d.value >= 0 ? d.fill : FC.expense} />)}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
+                <Grafik testId="cf-grafik" label="Asal perubahan kas" data={waterfall} x="name" bentuk="datar" nilaiDiUjung tabel={false}
+                  lebarNama={104} seri={[{ key: "value", nama: "Kas" }]} warnaButir={(r) => warnaTanda(r.value)} />
               </Panel>
               {data?.noncash_disclosure?.lines?.length > 0 && (
                 <Panel title={data.noncash_disclosure.label} testId="cf-noncash">
