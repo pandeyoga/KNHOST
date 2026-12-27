@@ -193,7 +193,7 @@ def keadaan(order: Dict[str, Any], po: Optional[Dict[str, Any]] = None) -> Optio
     sedang = kunci.get("action") == AKSI and not saga.terhenti(kunci)
     isian = isi.get("isian") or (kunci.get("niat") or {}).get("isian") or (order.get("approval_request") or {}).get("material_po") or (_isian_dari_po(order, po) if mati else {})
     umum = "Sedang dibuat. Muat ulang sebentar lagi." if sedang else (
-        f"PO bahan {order.get('po_number') or ''} {PO_MATI.get((po or {}).get('status'), 'tidak ditemukan lagi')}, jadi bahannya belum dipesan." if mati else "")
+        f"PO bahan {order.get('po_number') or ''} {PO_MATI.get((po or {}).get('status'), 'tidak ditemukan lagi')}." if mati else "")
     sebab = umum if sedang else " ".join(filter(None, [umum, isi.get("gagal")])) or (
         "Prosesnya terhenti sebelum PO-nya jadi." if isi or kunci.get("action") == AKSI else
         "Sebabnya tidak tercatat. Periksa dulu di Pesanan Pembelian, mungkin PO-nya sudah dibuat sendiri.")
