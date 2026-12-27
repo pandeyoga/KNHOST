@@ -32,7 +32,9 @@ WHITE = (255, 255, 255)
 TOKEN_PAIRS: List[Tuple[str, str, float, str]] = [
     ("--kn-text", "#FFFFFF", 4.5, "teks utama"),
     ("--kn-text-2", "#FFFFFF", 4.5, "teks sekunder (minimum teks)"),
-    ("--kn-text-2", "#F4F5F8", 4.5, "teks sekunder di latar halaman"),
+    ("--kn-text-2", "--kn-page", 4.5, "teks sekunder di latar halaman"),
+    ("--kn-danger-text", "--kn-page", 4.5, "teks bahaya di latar halaman"),
+    ("--kn-head-text", "--kn-head", 4.5, "kepala tabel"),
     ("--kn-text-2", "--kn-neutral-soft", 4.5, "teks sekunder di latar netral"),
     ("--kn-neutral", "--kn-neutral-soft", 4.5, "lencana netral/draf"),
     ("#FFFFFF", "--kn-action", 4.5, "tombol utama (teks putih)"),
@@ -67,6 +69,8 @@ CLASS_RULES: List[Tuple[str, str, str, float]] = [
     (".kn-pager-btn.is-active", "color", "background", 4.5),
     (".field::placeholder", "color", "", 4.5),
     (".text-muted", "color", "", 4.5),
+    (".req", "color", "", 4.5),
+    (".badge-muted", "color", "background", 4.5),
     (".kn-pager-info", "color", "", 4.5),
     (".field", "border", "", 3.0),
     # FIX-8 (tahap 2) — lencana status baku `StatusBadge` (6 nada B4 §3.9) & keadaan daftar `EmptyState`.

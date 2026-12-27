@@ -386,8 +386,8 @@ export default function AdminView({
                 <HasilImpor data={importPreview} testId="import-ubah" />
                 {(importPreview.errors || []).length > 0 && (
                   <div className="mt-1 max-h-24 overflow-auto">
-                    <p className="text-red-700 font-bold inline-flex items-center gap-1"><AlertTriangle size={12} /> {importPreview.errors.length} baris ditolak:</p>
-                    {(importPreview.errors || []).map((e, i) => <p key={i} className="text-red-600 text-fs-12">{e}</p>)}
+                    <p className="text-kn-danger-text font-bold inline-flex items-center gap-1"><AlertTriangle size={12} /> {importPreview.errors.length} baris ditolak:</p>
+                    {(importPreview.errors || []).map((e, i) => <p key={i} className="text-kn-danger-text text-fs-12">{e}</p>)}
                   </div>
                 )}
                 {importPreview.dry_run && <Button jenis="utama" className="mt-1 text-fs-12" testId="confirm-import-button" disabled={!!importLoading} onClick={() => jalankanImpor(false)}>{importLoading === "simpan" ? "Menyimpan…" : "Simpan impor ini"}</Button>}

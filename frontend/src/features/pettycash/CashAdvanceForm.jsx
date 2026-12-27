@@ -222,7 +222,7 @@ export default function CashAdvanceForm({ record, entities, selectedEntity, curr
                 <KNSelect data-testid={`ca-line-satuan-${i}`} className="form-input" value={l.satuan} onValueChange={(v) => updLine(i, "satuan", v)} options={SATUAN_OPTIONS} searchable={false} />
                 <MoneyInput testId={`ca-line-price-${i}`} className="form-input text-right" value={l.unit_price} placeholder="0" onChange={(v) => updLine(i, "unit_price", v)} />
                 <span className="text-fs-12 tabular-nums text-right font-semibold">{formatCurrency((Number(l.qty) || 0) * (Number(l.unit_price) || 0))}</span>
-                <button type="button" className="icon-button text-red-500" onClick={() => rmLine(i)} aria-label="Hapus baris"><Trash2 size={14} /></button>
+                <button type="button" className="icon-button text-kn-danger" onClick={() => rmLine(i)} aria-label="Hapus baris"><Trash2 size={14} /></button>
               </div>
             ))}
             <div className="flex items-center justify-between px-3 py-2 border-t border-kn-divider bg-kn-neutral-soft">

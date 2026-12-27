@@ -33,7 +33,7 @@ export function TanyaTable({ result, spec = {} }) {
         <div className="tanya-empty" data-testid="tanya-table-empty">Tidak ada data pada periode ini.</div>
       ) : (
         <div className="tanya-table-scroll">
-          <Table>
+          <Table className="data-table">
             <TableHeader>
               <TableRow>{cols.map((c) => <TableHead key={c.key} className={c.unit ? "text-right" : ""}>{c.label}</TableHead>)}</TableRow>
             </TableHeader>

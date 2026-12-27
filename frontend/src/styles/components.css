@@ -419,7 +419,7 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 .badge-orange { background: rgba(255,149,0,0.12);  color: #A05000; }
 .badge-purple { background: rgba(175,82,222,0.12); color: #6B1EA0; }
 .badge-blue   { background: rgba(0,122,255,0.10);  color: #004099; }
-.badge-muted  { background: rgba(142,142,147,0.1); color: #6B6B73; }
+.badge-muted  { background: var(--kn-neutral-soft); color: var(--kn-neutral); }
 .badge-red    { background: rgba(255,59,48,0.10);  color: #C62828; }
 .badge-teal   { background: rgba(48,176,199,0.12); color: #0B6E7F; }
 
@@ -427,7 +427,7 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 .pill-danger  { background: rgba(255,59,48,0.10);  color: #C62828; }
 .pill-warning { background: rgba(255,149,0,0.10);  color: #A05000; }
 .pill-success { background: rgba(52,199,89,0.10);  color: #1A7A3A; }
-.pill-muted   { background: rgba(142,142,147,0.1); color: #6B6B73; }
+.pill-muted   { background: var(--kn-neutral-soft); color: var(--kn-neutral); }
 /* FASE F — status informatif (mis. permintaan sample "terkirim ke supplier"). */
 .pill-info    { background: rgba(0,122,255,0.10);  color: #0058CC; }
 .pill-purple  { background: rgba(107,33,154,0.10); color: #6B219A; }
@@ -457,7 +457,7 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 .form-row-3col { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
 @media (max-width: 700px) { .form-row-3col { grid-template-columns: 1fr; } }
 .form-actions { display: flex; justify-content: flex-end; gap: 10px; padding-top: 8px; }
-.req { color: #FF3B30; }
+.req { color: var(--kn-danger-text); }
 /* === TAB — satu bentuk: teks tebal abu, aktif biru dengan garis bawah 2 px === */
 .tab-bar { display: flex; gap: 2px; flex-wrap: wrap; border-bottom: 1px solid var(--kn-line); margin-bottom: 12px; }
 .tab-button {
@@ -605,23 +605,24 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 .view-container { display: flex; flex-direction: column; gap: 12px; }
 
 /* === TABEL — kepala biru tua bertulisan putih (dipilih pemilik 27 Des 2026), baris 42 px satu baris teks, belang tipis ===
-   Aturan kepala di bawah berlaku untuk SEMUA tabel di layar dan jendela; cetakan dan pratinjau dokumen memakai `.kn-tabel-polos`. */
+   Kepala biru tua hanya milik tabel DATA: kelas `.data-table` (dipasang ResponsiveTable). `<table>` lain (kalender, pratinjau dokumen)
+   tidak diwarnai dari sini; dulu semua `<table>` kena, jadi nama hari di kalender tidak terbaca (T-21, INV-UI-19). */
 .table-wrap, .table-container { width: 100%; max-width: 100%; overflow-x: auto; background: var(--kn-surface); }
 .data-table { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 18px; color: var(--kn-text); }
 .data-table thead th {
   position: sticky; top: 0; z-index: 1; background-color: var(--kn-head); text-align: left; white-space: nowrap;
   padding: 11px 10px; font-size: 12.5px; line-height: 16px; font-weight: 700; color: var(--kn-head-text);
 }
-/* Daftar isian yang disusun dengan kisi (bukan <table>), mis. baris biaya: kepalanya sama. */
-.kn-kepala-baris { background: var(--kn-head); color: var(--kn-head-text); font-size: 12.5px; line-height: 16px; font-weight: 700; }
+/* Daftar isian yang disusun dengan kisi (mis. baris biaya) dan lembar isian per sel: kepalanya sama. */
+.kn-kepala-baris, .kn-kepala-baris th { background: var(--kn-head); color: var(--kn-head-text); font-size: 12.5px; line-height: 16px; font-weight: 700; }
 /* Pemisah kolom: garis pendek di tengah kepala. */
-:where(#root, [role="dialog"], .m-shell) :where(table:not(.kn-tabel-polos) > thead > tr) > th + th {
+:where(.data-table > thead > tr) > th + th {
   background-image: linear-gradient(var(--kn-head-line), var(--kn-head-line)); background-size: 1px 16px; background-position: 0 50%; background-repeat: no-repeat;
 }
 /* Tombol urut, bantuan, dan ikon di kepala ikut putih. */
-table:not(.kn-tabel-polos) > thead > tr > th :is(button, a, svg, span, label):not(input) { color: inherit; }
-table:not(.kn-tabel-polos) > thead > tr > th :is(button, a) { border-color: transparent; background-color: transparent; box-shadow: none; }
-table:not(.kn-tabel-polos) > thead > tr > th :is(button, a):focus-visible { outline-color: #fff; }
+.data-table > thead > tr > th :is(button, a, svg, span, label):not(input) { color: inherit; }
+.data-table > thead > tr > th :is(button, a) { border-color: transparent; background-color: transparent; box-shadow: none; }
+.data-table > thead > tr > th :is(button, a):focus-visible { outline-color: var(--kn-head-text); }
 :where(.data-table tbody tr) { background-color: var(--kn-surface); }
 :where(.data-table tbody tr:nth-child(even)) { background-color: var(--kn-zebra); }
 .data-table tbody td { height: var(--row-h); padding: 4px 10px; border-bottom: 1px solid var(--kn-row); vertical-align: middle; }
@@ -724,13 +725,10 @@ table:not(.kn-tabel-polos) > thead > tr > th :is(button, a):focus-visible { outl
    diseragamkan hanya bawaan yang dulu berbeda-beda (padding, perataan, header).
    ══════════════════════════════════════════════════════════════════════════ */
 :where(#root) table { border-collapse: collapse; }
-/* Tabel biasa memakai rupa yang sama dengan `.data-table` (rancangan Des 2026). */
+/* Tabel polos (pratinjau dokumen, lembar isian): jarak sel saja, tanpa warna. Warna kepala hanya untuk `.data-table`. */
 :where(#root table) :where(th, td) { padding: 6px 10px; vertical-align: middle; }
-:where(:is(#root, [role="dialog"]) table thead) th {
-  text-align: left; white-space: nowrap; font-size: 12.5px; font-weight: 700;
-  color: var(--kn-head-text); background-color: var(--kn-head);
-}
-#root table.kn-tabel-polos thead th { color: var(--kn-text-2); background: none; border-bottom: 1px solid var(--kn-divider); }
+/* Juga saat ia berada di dalam baris tabel data (pratinjau barang sebuah tagihan). */
+:is(#root, [role="dialog"]) table.kn-tabel-polos thead th { color: var(--kn-text-2); background: none; border-bottom: 1px solid var(--kn-divider); }
 :where(#root table tbody) tr { border-bottom: 1px solid var(--kn-row); }
 :where(#root table) :where(td.text-right, th.text-right, td.tabular-nums, td.font-mono) { white-space: nowrap; }
 :where(#root table) :where(th.text-right, td.text-right) { text-align: right; }
