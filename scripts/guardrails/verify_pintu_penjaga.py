@@ -8,8 +8,8 @@ MENAHAN:
   · garis dasar yang bertambah dibanding versi mana pun di riwayat git cabang ini dan di cabang acuan (jumlah per kelompok, lihat `_satu_pintu.KELOMPOK`);
   · `izin`, `disetujui_pemilik`, `tidak_perlu` yang baru ditulis tanpa tanggal jawaban pemilik; pemakai luar baru tanpa keterangan siapa;
   · riwayat git tidak terbaca: tanpa itu kenaikan tidak bisa dilihat.
-DITULIS PALING ATAS supaya dibaca pemilik (tidak menahan): pekerjaan baru, pintu tambahan yang diizinkan, persetujuan baru, pekerjaan yang dinyatakan tidak
-perlu dibatalkan, pintu resmi yang diubah, alamat baru yang disebut hanya membaca, teknis, atau langkah, penulis kolom yang ditambahkan, dan pemakai luar.
+DITULIS PALING ATAS supaya dibaca pemilik (tidak menahan): pekerjaan baru, alamat simpan baru, pintu tambahan yang diizinkan, persetujuan baru, pekerjaan yang
+dinyatakan tidak perlu dibatalkan, alamat baru di pintu resmi, pintu yang diganti sebutannya, penulis kolom yang ditambahkan, dan pemakai luar.
 
 Pemeriksa yang diperluas dan menemukan lebih banyak masalah lama memakai nama garis dasar baru, supaya yang lama tetap hanya boleh turun.
 TIDAK MENANGKAP: orang yang menulis tanggal dan "pemilik: setuju" padahal pemilik tidak pernah ditanya. Karena itu daftarnya ditulis paling atas.
@@ -97,14 +97,20 @@ def nilai_buku(lama: Dict[str, Optional[dict]], kini: Dict[str, dict]) -> Tuple[
             elif q.get("disetujui_pemilik") and p.get("pintu_resmi") != q.get("pintu_resmi"):
                 merah.append(Masalah(f"Pintu resmi '{p['nama']}' diubah dari '{q.get('pintu_resmi')}' menjadi '{p.get('pintu_resmi')}', padahal yang lama sudah disetujui pemilik ({q['disetujui_pemilik']}).",
                                      f"{D.BUKU}/pekerjaan.json, baris {i}", q.get("pintu_resmi", ""), "Kembalikan. Kalau memang harus berubah: " + TANYA))
+            tambah = sorted({D.polos(x) for x in p.get("rute_resmi", ())} - {D.polos(x) for x in q.get("rute_resmi", ())}) if q else []
+            if tambah and p.get("disetujui_pemilik"):
+                kuning.append(f"pintu resmi '{p['nama']}' ({p.get('pintu_resmi')}) mendapat alamat baru: {', '.join(tambah)}")
             alasan = (p.get("batal") or {}).get("tidak_perlu")
             if alasan and alasan != (q.get("batal") or {}).get("tidak_perlu"):
                 jawaban(f"dinyatakan TIDAK PERLU bisa dibatalkan: '{p['nama']}'", alasan, f"pekerjaan.json, baris {i}")
     if lama.get("rute"):
         dulu = {D.polos(k): v for k, v in lama["rute"].items()}
         for k, r in kini.get("rute", {}).items():
-            if r["kelas"] in ("baca", "teknis", "langkah") and (dulu.get(D.polos(k)) or {}).get("kelas") != r["kelas"]:
-                kuning.append(f"alamat simpan {k} didaftarkan sebagai '{r['kelas']}', jadi tidak dihitung sebagai pintu baru ({', '.join(r['pekerjaan'])})")
+            q = dulu.get(D.polos(k)); nama = ", ".join(kini.get("pekerjaan", {}).get(i, {}).get("nama", i) for i in r["pekerjaan"])
+            if q is None:
+                kuning.append(f"alamat simpan BARU {k} untuk '{nama}', didaftarkan sebagai {r['kelas']}")
+            elif q["kelas"] != r["kelas"] and r["kelas"] in ("baca", "teknis", "langkah"):
+                kuning.append(f"alamat simpan {k} untuk '{nama}' tadinya {q['kelas']}, sekarang disebut {r['kelas']} sehingga tidak dihitung sebagai pintu")
     if lama.get("pemakai_luar") is not None:
         for k, v in kini.get("pemakai_luar", {}).items():
             if lama["pemakai_luar"].get(k) != v:
@@ -163,7 +169,9 @@ def uji_diri() -> int:
         ("izin tanpa jawaban pemilik menahan", buku(pekerjaan={"r": {**ok, "izin": {"POST /x": "perlu untuk HP"}}}), (1, 1)),
         ("pekerjaan baru terlihat", buku(pekerjaan={"r": ok, "s": p()}), (0, 1)),
         ("pintu resmi yang sudah disetujui diubah", buku(pekerjaan={"r": {**ok, "pintu_resmi": "Tombol lain"}}), (1, 0)),
+        ("alamat baru di pintu resmi terlihat, tidak menahan", buku(pekerjaan={"r": {**ok, "rute_resmi": ["POST /r/kilat"]}}), (0, 1)),
         ("alamat pintu diam-diam disebut hanya membaca", buku(rute={"POST /r/{rid}": {"kelas": "baca", "pekerjaan": ["r"]}}), (0, 1)),
+        ("alamat simpan baru terlihat", buku(rute={**lama["rute"], "POST /s": {"kelas": "langkah", "pekerjaan": ["r"]}}), (0, 1)),
         ("pemakai luar tanpa keterangan", buku(pemakai_luar={"POST /h": "luar"}), (1, 1)),
         ("penulis kolom ditambahkan", buku(kolom_penting={"roll.grade": {"pintu": ["services.g", "services.z"]}}), (0, 1)),
         ("kolom dicabut dari penjagaan", buku(kolom_penting={}), (1, 0))])

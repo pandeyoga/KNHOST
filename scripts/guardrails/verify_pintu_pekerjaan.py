@@ -6,8 +6,9 @@ menulis" tidak bisa ditegakkan selama tidak ada daftar yang bisa dicari mesin. S
 
 MENAHAN bila:
   R1  ada alamat simpan (POST/PUT/PATCH/DELETE) di kode yang belum terdaftar, atau terdaftar pada pekerjaan yang tidak dikenal;
-  R3  sebuah pekerjaan mendapat pintu tambahan. Tidak ditahan: pintu baru yang menggantikan pintu lama di perubahan yang sama, langkah tambahan pada
-      dokumen yang sama (`kelas: langkah`), dan yang barisnya di pekerjaan.json memuat `"izin": {"POST /alamat": "2026-12-30 pemilik: alasan"}`;
+  R3  sebuah pekerjaan mendapat pintu tambahan. Tidak ditahan: pintu pertama pekerjaan yang belum punya pintu, pintu baru yang menggantikan pintu lama di
+      perubahan yang sama, alamat pintu resmi yang sudah disetujui pemilik (`rute_resmi`), langkah tambahan pada dokumen yang sama (`kelas: langkah`),
+      dan yang barisnya di pekerjaan.json memuat `"izin": {"POST /alamat": "2026-12-30 pemilik: alasan"}`;
   R4  ada pekerjaan baru tanpa `disetujui_pemilik` (diawali tanggal) dan `kartu` (berkas docs/kartu/….md yang terisi);
   R5  sebuah alamat simpan dipanggil dari LEBIH BANYAK berkas layar daripada sebelumnya: formulir kedua untuk pekerjaan yang sama.
 MENGINGATKAN SAJA: alamat yang sudah ditutup masih tertulis di buku daftar; `--rapikan` mencabutnya supaya tidak bisa dibuka lagi diam-diam.
@@ -126,23 +127,35 @@ def periksa(k: D.Keadaan, dasar: Dict[str, Dict[str, str]] = None, ada_kartu=kar
         m = kerja.kini[i]; m.pintu = "yang mirip: " + (" | ".join(mirip(k, i, k.kerja[i]["nama"])) or "tidak ada")
         m.lakukan = "Kalau sama dengan yang mirip itu, pakai pintunya dan hapus baris ini. Kalau memang baru: tanya pemilik dengan kata sehari-hari, tulis jawabannya di `disetujui_pemilik` " \
                     "(diawali tanggal), dan isi kartunya di docs/kartu/ (`kartu`)."
-    hidup = pintu_kini(k); lama_pintu = d("pekerjaan_pintu"); butir = {}
+    hidup = pintu_kini(k); lama_pintu = d("pekerjaan_pintu"); butir = {}; dok_lama: Dict[str, Set[str]] = defaultdict(set)
+    for b in lama_pintu:
+        i, q = b.split("|"); dok_lama[i].add(dokumen(q))
     for i, qs in hidup.items():
         if i in k.kerja:
             p = k.kerja[i]
             for q in qs:
                 butir[f"{i}|{q}"] = Masalah(f"Pintu tambahan untuk pekerjaan '{p['nama']}': {q}. Pekerjaan ini sudah punya {max(1, len(p['pintu']))} cara.", tempat[q], k.pintu_resmi(i),
-                                            "Panggil pintu resminya, bukan membuat jalan baru. Kalau pintu baru ini memang penggantinya, tutup pintu lamanya di perubahan yang sama. "
-                                            "Dua-duanya perlu ada: tanya pemilik, lalu tulis jawabannya di `izin` pekerjaan ini.", catat="")
+                                            "Panggil pintu resminya, bukan membuat jalan baru. Bila yang baru ini penggantinya, tutup pintu lamanya di perubahan yang sama. "
+                                            + (f"Bila ini hanya langkah di dokumen yang sama, tulis kelas langkah di {D.BUKU}/rute.json. " if dokumen(q) in dok_lama[i] else "")
+                                            + "Bila dua-duanya perlu ada, tanya pemilik, lalu tulis jawabannya di `izin` pekerjaan ini.", catat="")
 
     def pintu_sah(b: str) -> bool:
         i, q = b.split("|"); p = k.kerja[i]
         if TANGGAL.match(p["izin"].get(q) or ""):
             return True
-        if i not in kerja.dasar:   # pekerjaan baru: pintunya yang disebut saat disetujui; sisanya tertahan bersama R4
-            return q in p.get("rute_resmi", ()) or i in kerja.baru
-        return k.rute.get(q, {}).get("kelas") == "langkah" and dokumen(q) in {dokumen(x.split("|")[1]) for x in lama_pintu if x.startswith(i + "|")}
+        if i in kerja.dasar and not dok_lama[i] and len({dokumen(x) for x in hidup[i]}) == 1:   # pintu pertama pekerjaan yang sudah dikenal
+            return True
+        if q in p.get("rute_resmi", ()) and TANGGAL.match(p.get("disetujui_pemilik") or "") or i in kerja.baru:   # pintu resminya; pekerjaan baru yang belum disetujui sudah ditahan R4
+            return True
+        return k.rute.get(q, {}).get("kelas") == "langkah" and dokumen(q) in dok_lama[i]
     pintu = Bagian("pekerjaan_pintu", butir, "pekerjaan|alamat yang sudah ada saat dipasang. Hanya boleh menyusut.", lama_pintu, sah=pintu_sah)
+    per_alamat: Dict[str, List[str]] = defaultdict(list)   # satu alamat yang menyentuh beberapa pekerjaan cukup ditahan sekali
+    for b in pintu.baru:
+        per_alamat[b.split("|")[1]].append(b)
+    for q, bs in per_alamat.items():
+        utama = pintu.kini[bs[0]]
+        for b in bs[1:]:
+            i = b.split("|")[0]; utama.pintu += f" | {k.kerja[i]['nama']}: {k.pintu_resmi(i)}"; pintu.baru.remove(b)
     pg = pemanggil(k); awal = d("pekerjaan_pemanggil"); per: Dict[str, List[str]] = {}
     for b in awal:
         q, f = b.split("|"); per.setdefault(D.polos(q), []).append(f)
@@ -198,8 +211,8 @@ def uji_diri() -> int:
     dasar = {"pekerjaan_pintu": {"retur.buat|POST /api/retur": "", "retur.batal|POST /api/retur/{id}/batal": ""}, "pekerjaan_id": {i: "" for i in kerja},
              "pekerjaan_pemanggil": {"POST /api/retur|A.jsx": "", "POST /api/retur/{id}/batal|B.jsx": ""}}
 
-    def j(py=dasar_py, lay=layar, kerja=kerja, rute=rute, penuh=False):
-        h = periksa(D.Keadaan(D.Server({"routers/a.py": py}), D.Layar(lay), {"pekerjaan": kerja, "rute": rute}), dasar, ada_kartu=lambda q: True)
+    def j(py=dasar_py, lay=layar, kerja=kerja, rute=rute, penuh=False, dikenal=()):
+        h = periksa(D.Keadaan(D.Server({"routers/a.py": py}), D.Layar(lay), {"pekerjaan": kerja, "rute": rute}), {**dasar, "pekerjaan_id": {**dasar["pekerjaan_id"], **dict.fromkeys(dikenal, "")}}, ada_kartu=lambda q: True)
         return h if penuh else [re.match(r"Alamat|Pintu|Pekerjaan|Layar|\S+ \S+ terdaftar", m.apa).group(0).split()[0] for m in h.baru]
     kilat = dasar_py + '@router.post("/retur-kilat")\nasync def kilat():\n    """Mengajukan retur cepat"""\n'; foto = dasar_py + '@router.post("/retur/{id}/foto")\nasync def foto(): ...\n'
     daftar = lambda q, i, kls="pintu": {**rute, q: {"kelas": kls, "pekerjaan": [i]}}  # noqa: E731
@@ -214,6 +227,11 @@ def uji_diri() -> int:
         ("disebut langkah padahal dokumennya lain", j(kilat, rute=daftar("POST /api/retur-kilat", "retur.buat", "langkah")), ["Pintu"]),
         ("langkah pada dokumen yang sama tidak ditahan", j(foto, rute=daftar("POST /api/retur/{id}/foto", "retur.buat", "langkah")), []),
         ("tombol untuk langkah baru itu tidak disangka layar kedua", j(foto, lay={**layar, "F.jsx": "axios.post(`${API}/retur/${id}/foto`, b)"}, rute=daftar("POST /api/retur/{id}/foto", "retur.buat", "langkah")), []),
+        ("satu alamat untuk dua pekerjaan ditahan sekali", j(kilat, rute={**rute, "POST /api/retur-kilat": {"kelas": "pintu", "pekerjaan": ["retur.buat", "retur.batal"]}}), ["Pintu"]),
+        ("alamat baru pintu resmi yang sudah disetujui pemilik", j(kilat, rute=daftar("POST /api/retur-kilat", "retur.buat"), kerja={**kerja, "retur.buat": P("Mengajukan retur", "POST /api/retur", "POST /api/retur-kilat", disetujui_pemilik="2026-12-28 A21: setuju")}), []),
+        ("disebut pintu resmi tanpa jawaban pemilik tetap ditahan", j(kilat, rute=daftar("POST /api/retur-kilat", "retur.buat"), kerja={**kerja, "retur.buat": P("Mengajukan retur", "POST /api/retur", "POST /api/retur-kilat")}), ["Pintu"]),
+        ("pintu pertama pekerjaan yang sudah dikenal tetapi belum punya pintu", j(kilat, rute=daftar("POST /api/retur-kilat", "retur.cetak"), kerja={**kerja, "retur.cetak": P("Mencetak retur")}, dikenal=["retur.cetak"]), []),
+        ("dua dokumen sekaligus untuk pekerjaan yang belum punya pintu", j(kilat + foto[len(dasar_py):], rute={**daftar("POST /api/retur-kilat", "retur.cetak"), "POST /api/retur/{id}/foto": {"kelas": "pintu", "pekerjaan": ["retur.cetak"]}}, kerja={**kerja, "retur.cetak": P("Mencetak retur")}, dikenal=["retur.cetak"]), ["Pintu", "Pintu"]),
         ("pintu kedua dengan izin pemilik", j(kilat, rute=daftar("POST /api/retur-kilat", "retur.buat"), kerja={**kerja, "retur.buat": {**kerja["retur.buat"], "izin": {"POST /api/retur-kilat": "2026-12-30 pemilik: boleh"}}}), []),
         ("izin tanpa tanggal tidak berlaku", j(kilat, rute=daftar("POST /api/retur-kilat", "retur.buat"), kerja={**kerja, "retur.buat": {**kerja["retur.buat"], "izin": {"POST /api/retur-kilat": "perlu"}}}), ["Pintu"]),
         ("pintu baru yang menggantikan pintu lama tidak ditahan", j(pindah, lay={"B.jsx": layar["B.jsx"]}, rute=daftar("POST /api/retur/ajukan", "retur.buat")), []),
