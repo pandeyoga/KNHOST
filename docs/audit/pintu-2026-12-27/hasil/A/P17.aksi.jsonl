@@ -1,0 +1,96 @@
+{"id": "A0423", "pekerjaan": "pindah_gudang.terima", "kelas": "pintu", "ket": "Alat pindai mengirim hasil baca: terima pindah gudang langsung selesai di sini; tiba di gudang simpan juga; untuk cek muat, opname, cek label dan kirim makloon ini baru setoran bacaan (ditutup lewat A0445); daftar awal menulis baris rollnya", "layar": ["C5/C72"], "juga": ["pindah_antar_gudang_perintah.terima", "stok_awal.catat", "barang_keluar.muat", "opname.pindai", "cetak.periksa", "makloon.kirim"]}
+{"id": "A0424", "pekerjaan": "perangkat.buat", "kelas": "pintu", "ket": "Mendaftarkan alat pindai genggam; kunci dan kode QR tampil sekali", "layar": ["cs-rfid-devices"]}
+{"id": "A0425", "pekerjaan": "perangkat.aktifkan", "kelas": "pintu", "ket": "Mengaktifkan lagi alat pindai yang dicabut", "layar": ["cs-rfid-devices"]}
+{"id": "A0426", "pekerjaan": "perangkat.ubah", "kelas": "pintu", "ket": "Setelan daya baca dan jangkauan gudang alat pindai", "layar": ["cs-rfid-devices"]}
+{"id": "A0427", "pekerjaan": "perangkat.nonaktifkan", "kelas": "pintu", "ket": "Mencabut alat pindai: alasan wajib, kunci dibuang, operator dikeluarkan", "layar": ["cs-rfid-devices"]}
+{"id": "A0428", "pekerjaan": "perangkat.kunci", "kelas": "pintu", "ket": "Mengganti kunci alat pindai dan menampilkan QR baru", "layar": ["cs-rfid-devices"]}
+{"id": "A0429", "pekerjaan": "tag_rfid.pindai", "kelas": "baca", "ket": "Alat pindai menanyakan roll milik siapa tag asing yang terbaca; tidak mengubah apa pun", "layar": ["C5/C72"]}
+{"id": "A0430", "pekerjaan": "barang_keluar_manual.buat", "kelas": "pintu", "ket": "Barang keluar manual dari alat pindai: dokumen dibuat dan langsung disahkan (roll utuh)", "layar": ["C5/C72"]}
+{"id": "A0431", "pekerjaan": "barang_keluar_manual.buat", "kelas": "baca", "ket": "Pratinjau roll yang boleh dan tidak boleh keluar", "layar": ["C5/C72"]}
+{"id": "A0432", "pekerjaan": "tugas.catat", "kelas": "langkah", "ket": "Menandai operator sedang membuka tugas ini supaya terlihat orang lain", "layar": ["C5/C72"]}
+{"id": "A0433", "pekerjaan": "stok_awal.catat", "kelas": "langkah", "ket": "Memesan nomor tag untuk pendaftaran awal", "layar": ["C5/C72"]}
+{"id": "A0434", "pekerjaan": "stok_awal.catat", "kelas": "baca", "ket": "Membaca isi label lama menjadi isian pendaftaran awal", "layar": ["C5/C72"]}
+{"id": "A0435", "pekerjaan": "stok_awal.catat", "kelas": "langkah", "ket": "Menandai tag baris pendaftaran sudah tertulis di chip", "layar": ["C5/C72"]}
+{"id": "A0436", "pekerjaan": "stok_awal.catat", "kelas": "langkah", "ket": "Menandai satu rak selesai dipindai", "layar": ["C5/C72"]}
+{"id": "A0437", "pekerjaan": "roll.ubah", "kelas": "pintu", "ket": "Ubah data roll dari alat pindai; fungsi yang sama dengan komputer", "layar": ["C5/C72"]}
+{"id": "A0438", "pekerjaan": "label_roll.cetak_ulang", "kelas": "pintu", "ket": "Cetak ulang label dari alat pindai; roll bertag mendapat nomor tag baru", "layar": ["C5/C72"], "juga": ["tag_rfid.ubah"]}
+{"id": "A0439", "pekerjaan": "perangkat.catat", "kelas": "langkah", "ket": "Operator keluar dari alat pindai", "layar": ["C5/C72"]}
+{"id": "A0440", "pekerjaan": "perangkat.catat", "kelas": "langkah", "ket": "Operator masuk ke alat pindai", "layar": ["C5/C72"]}
+{"id": "A0441", "pekerjaan": "tag_rfid.pasang", "kelas": "langkah", "ket": "Alat pindai meminta nomor tag sebelum menulis chip", "layar": ["C5/C72"], "juga": ["tag_rfid.ubah"]}
+{"id": "A0442", "pekerjaan": "tag_rfid.pasang", "kelas": "pintu", "ket": "Chip sudah ditulis dan dibaca ulang: tag roll berlaku, tag lama mati", "layar": ["C5/C72"], "juga": ["tag_rfid.ubah"]}
+{"id": "A0443", "pekerjaan": "tag_rfid.pasang", "kelas": "langkah", "ket": "Penulisan chip gagal; nomor tagnya hangus", "layar": ["C5/C72"]}
+{"id": "A0444", "pekerjaan": "potong.selesaikan", "kelas": "pintu", "ket": "Potong sample dari alat pindai", "layar": ["C5/C72"]}
+{"id": "A0445", "pekerjaan": "barang_keluar.muat", "kelas": "pintu", "ket": "Menutup cek muat; jalur yang sama menutup opname RFID, cek label cetak, dan cek muat makloon", "layar": ["C5/C72"], "juga": ["opname.pindai", "cetak.periksa", "makloon.kirim"]}
+{"id": "A0629", "pekerjaan": "barang.cetak", "kelas": "pintu", "ket": "Label barang (kode, nama, harga) dari kartu barang; perintah printer untuk disalin atau diunduh", "layar": ["sales"]}
+{"id": "A0630", "pekerjaan": "barang.cetak", "kelas": "tanpa_pemakai", "ket": "Pratinjau label barang; dicek: tidak ada di daftar/panggilan.jsonl dan pencarian teks di frontend/src, middleware/, scripts/", "layar": []}
+{"id": "A0978", "pekerjaan": "opname.pindai", "kelas": "langkah", "ket": "Mulai opname dengan sapuan RFID", "layar": ["cs-rfid-lokasi"]}
+{"id": "A0979", "pekerjaan": "opname.pindai", "kelas": "pintu", "ket": "Selesai sapuan RFID; hasilnya laporan, stok tidak berubah", "layar": ["cs-rfid-lokasi"]}
+{"id": "A0980", "pekerjaan": "cetak.catat", "kelas": "pintu", "ket": "Cara lama printer melapor sudah mencetak; printer yang sekarang memakai A1007 (di middleware tidak ada yang memanggil ini, hanya skrip uji)", "layar": ["printer cara lama"]}
+{"id": "A0981", "pekerjaan": "perangkat.buat", "kelas": "pintu", "ket": "Mendaftarkan gerbang, pembaca tetap, atau printer", "layar": ["cs-rfid-devices"]}
+{"id": "A0982", "pekerjaan": "perangkat.buat", "kelas": "pintu", "ket": "Membuat perangkat contoh untuk tiap gudang", "layar": ["cs-rfid-devices"]}
+{"id": "A0983", "pekerjaan": "perangkat.nonaktifkan", "kelas": "pintu", "ket": "Menghapus perangkat", "layar": ["cs-rfid-devices"]}
+{"id": "A0984", "pekerjaan": "perangkat.ubah", "kelas": "pintu", "ket": "Ganti nama, lokasi, arah, tanda uji; juga nyala atau nonaktif", "layar": ["cs-rfid-devices"], "juga": ["perangkat.nonaktifkan", "perangkat.aktifkan"]}
+{"id": "A0985", "pekerjaan": "perangkat.kunci", "kelas": "pintu", "ket": "Menerbitkan atau mengganti kunci perangkat", "layar": ["cs-rfid-devices"]}
+{"id": "A0986", "pekerjaan": "gerbang.catat", "kelas": "teknis", "ket": "Simulasi bacaan gerbang; hanya perangkat bertanda uji", "layar": ["cs-rfid-gate"]}
+{"id": "A0987", "pekerjaan": "perangkat.catat", "kelas": "teknis", "ket": "Tanda hidup perangkat cara lama; hanya skrip uji yang memanggil", "layar": []}
+{"id": "A0988", "pekerjaan": "gerbang.putuskan", "kelas": "pintu", "ket": "Mengakui kejadian alarm gerbang cara lama", "layar": ["cs-rfid-gate"]}
+{"id": "A0989", "pekerjaan": "gerbang.putuskan", "kelas": "pintu", "ket": "Menutup kejadian alarm gerbang cara lama", "layar": ["cs-rfid-gate"]}
+{"id": "A0990", "pekerjaan": "gerbang.catat", "kelas": "pintu", "ket": "Bacaan gerbang cara lama masuk; roll dicap sudah keluar begitu terbaca", "layar": ["gerbang cara lama"]}
+{"id": "A0991", "pekerjaan": "gerbang.putuskan", "kelas": "pintu", "ket": "Mengakui alarm lintasan gerbang cara lama supaya layar gerbang terbuka", "layar": ["cs-rfid-gate"]}
+{"id": "A0992", "pekerjaan": "label_roll.cetak", "kelas": "pintu", "ket": "Mengirim label ke antrean printer: label QR, atau label RFID yang sekaligus menulis chip", "layar": ["cs-rfid-tags", "goods-receipts", "inventory-lots", "purchase-orders", "hp:gudang/Terima", "hp:gudang/Pindai"], "juga": ["tag_rfid.pasang"]}
+{"id": "A0993", "pekerjaan": "label_roll.cetak", "kelas": "baca", "ket": "Pratinjau roll mana yang dicetak", "layar": ["cs-rfid-tags"]}
+{"id": "A0994", "pekerjaan": "cetak.catat", "kelas": "pintu", "ket": "Orang menandai label sudah tercetak", "layar": ["cs-rfid-tags"]}
+{"id": "A0995", "pekerjaan": "cetak.periksa", "kelas": "langkah", "ket": "Mulai mencocokkan label tercetak", "layar": ["cs-rfid-tags"]}
+{"id": "A0996", "pekerjaan": "tag_rfid.pindai", "kelas": "teknis", "ket": "Simulasi pindai area; hanya perangkat bertanda uji", "layar": ["cs-rfid-lokasi"]}
+{"id": "A0997", "pekerjaan": "roll.pindai", "kelas": "pintu", "ket": "Jejak pindai roll dari HP yang tadi tanpa sinyal", "layar": ["hp:pindai/KartuRoll"]}
+{"id": "A0998", "pekerjaan": "penempatan_rak.tetapkan", "kelas": "pintu", "ket": "Menetapkan roll langsung ke pesanan atau disimpan dulu", "layar": ["cs-rfid-tags"]}
+{"id": "A0999", "pekerjaan": "label_roll.cetak", "kelas": "pintu", "ket": "Mencatat label yang dicetak dari browser", "layar": ["cs-rfid-tags", "stock-atp"]}
+{"id": "A1000", "pekerjaan": "tag_rfid.pasang", "kelas": "pintu", "ket": "Pasang tag otomatis sampai 200 roll sekali tekan; chip tidak ditulis", "layar": ["cs-rfid-tags"]}
+{"id": "A1001", "pekerjaan": "tag_rfid.pasang", "kelas": "pintu", "ket": "Pasang tag satu roll; chip tidak ditulis", "layar": ["cs-rfid-tags"]}
+{"id": "A1002", "pekerjaan": "tag_rfid.cabut", "kelas": "pintu", "ket": "Lepas tag dari roll", "layar": ["cs-rfid-tags"]}
+{"id": "A1003", "pekerjaan": "cetak.periksa", "kelas": "pintu", "ket": "Selesai mencocokkan label tercetak", "layar": ["cs-rfid-tags"]}
+{"id": "A1004", "pekerjaan": "cetak.periksa", "kelas": "langkah", "ket": "Setoran bacaan ke sesi cek label atau opname RFID", "layar": ["cs-rfid-tags", "cs-rfid-lokasi"], "juga": ["opname.pindai"]}
+{"id": "A1005", "pekerjaan": "cetak.catat", "kelas": "langkah", "ket": "Printer mengambil label dari antrean", "layar": ["printer"]}
+{"id": "A1006", "pekerjaan": "cetak.catat", "kelas": "langkah", "ket": "Printer memperpanjang pegangannya atas antrean", "layar": ["printer"]}
+{"id": "A1007", "pekerjaan": "cetak.catat", "kelas": "pintu", "ket": "Printer melapor hasil cetak dan baca balik chip", "layar": ["printer"]}
+{"id": "A1008", "pekerjaan": "cetak.catat", "kelas": "langkah", "ket": "Printer meminta izin mulai mencetak; label yang tidak sah lagi ditolak di sini", "layar": ["printer"]}
+{"id": "A1009", "pekerjaan": "label_roll.cetak_ulang", "kelas": "pintu", "ket": "Cetak ulang label satu atau banyak roll", "layar": ["cs-rfid-tags", "goods-receipts", "inventory-lots", "purchase-orders", "stock-atp"], "juga": ["tag_rfid.ubah"]}
+{"id": "A1010", "pekerjaan": "label_roll.cetak_ulang", "kelas": "baca", "ket": "Pratinjau cetak ulang", "layar": ["cs-rfid-tags"]}
+{"id": "A1011", "pekerjaan": "cetak.batal", "kelas": "pintu", "ket": "Membatalkan label yang belum dicetak", "layar": ["cs-rfid-tags"]}
+{"id": "A1012", "pekerjaan": "cetak.putuskan", "kelas": "pintu", "ket": "Memutuskan label yang gagal atau tidak pasti: tercetak, gagal, atau cetak ulang", "layar": ["cs-rfid-tags"], "juga": ["label_roll.cetak_ulang"]}
+{"id": "A1013", "pekerjaan": "cetak.pindahkan", "kelas": "pintu", "ket": "Memindahkan label menunggu ke printer lain", "layar": ["cs-rfid-tags"]}
+{"id": "A1014", "pekerjaan": "perangkat.catat", "kelas": "teknis", "ket": "Laporan kesehatan printer", "layar": ["printer"]}
+{"id": "A1015", "pekerjaan": "label_roll.cetak", "kelas": "baca", "ket": "Gambar pratinjau label", "layar": ["cs-rfid-tags"]}
+{"id": "A1016", "pekerjaan": "cetak.catat", "kelas": "tanpa_pemakai", "ket": "Menuntaskan akibat cetak yang tertunda; dicek: tidak ada di daftar/panggilan.jsonl dan pencarian teks di frontend/src, middleware/, scripts/; pekerjaan yang sama berjalan sendiri saat antrean dibuka", "layar": []}
+{"id": "A1017", "pekerjaan": "perangkat.ubah", "kelas": "pintu", "ket": "Setelan printer: ukuran, geseran, jenis label", "layar": ["cs-rfid-tags"]}
+{"id": "A1018", "pekerjaan": "tag_rfid.ubah", "kelas": "pintu", "ket": "Ganti tag banyak roll sekaligus", "layar": ["cs-rfid-tags"]}
+{"id": "A1019", "pekerjaan": "tag_rfid.ubah", "kelas": "baca", "ket": "Pratinjau ganti tag", "layar": ["cs-rfid-tags"]}
+{"id": "A1020", "pekerjaan": "tag_rfid.ubah", "kelas": "pintu", "ket": "Ganti tag satu roll", "layar": ["cs-rfid-tags", "stock-atp"]}
+{"id": "A1021", "pekerjaan": "label_roll.cetak_ulang", "kelas": "pintu", "ket": "Cetak ulang label satu roll", "layar": ["cs-rfid-tags", "stock-atp", "wms-operations"], "juga": ["tag_rfid.ubah"]}
+{"id": "A1022", "pekerjaan": "perangkat.catat", "kelas": "teknis", "ket": "Laporan kesehatan pembaca gerbang", "layar": ["gerbang U300"]}
+{"id": "A1023", "pekerjaan": "gerbang.catat", "kelas": "langkah", "ket": "Bacaan tag satu lintasan masuk bertahap", "layar": ["gerbang U300"]}
+{"id": "A1024", "pekerjaan": "perangkat.ubah", "kelas": "tanpa_pemakai", "ket": "Mengunggah profil gerbang; dipakai teknisi lewat berkas dan perintah, tidak ada layarnya; dicek: tidak ada di daftar/panggilan.jsonl dan pencarian teks di frontend/src, middleware/, scripts/", "layar": []}
+{"id": "A1025", "pekerjaan": "gerbang.pasang", "kelas": "pintu", "ket": "Melepas dokumen dari gerbang", "layar": ["cs-rfid-gate"]}
+{"id": "A1026", "pekerjaan": "gerbang.pasang", "kelas": "pintu", "ket": "Memilih dokumen yang sedang lewat gerbang", "layar": ["cs-rfid-gate"]}
+{"id": "A1027", "pekerjaan": "gerbang.putuskan", "kelas": "pintu", "ket": "Mencatat pemeriksaan satu lintasan; lintasan merah juga membuka kunci", "layar": ["cs-rfid-gate"]}
+{"id": "A1028", "pekerjaan": "gerbang.catat", "kelas": "pintu", "ket": "Lintasan ditutup: hasil hijau, kuning, atau merah; hijau menerima pindah gudang dan barang tiba", "layar": ["gerbang U300"], "juga": ["pindah_gudang.terima", "pindah_antar_gudang_perintah.terima"]}
+{"id": "A1029", "pekerjaan": "gerbang.putuskan", "kelas": "pintu", "ket": "Membuka kunci gerbang dari layar gerbang", "layar": ["cs-rfid-gate"]}
+{"id": "A1030", "pekerjaan": "perangkat.ubah", "kelas": "tanpa_pemakai", "ket": "Menyetel lama tunggu dan batas baca gerbang; dicek: tidak ada di daftar/panggilan.jsonl dan pencarian teks di frontend/src, middleware/, scripts/", "layar": []}
+{"id": "A1031", "pekerjaan": "perangkat.ubah", "kelas": "tanpa_pemakai", "ket": "Memindahkan gerbang dari cara baru ke cara lama atau sebaliknya; dicek: tidak ada di daftar/panggilan.jsonl dan pencarian teks di frontend/src, middleware/, scripts/", "layar": []}
+{"id": "A1032", "pekerjaan": "perangkat.ubah", "kelas": "pintu", "ket": "Menerbitkan setelan radio gerbang", "layar": ["cs-rfid-gate"]}
+{"id": "A1033", "pekerjaan": "perangkat.ubah", "kelas": "baca", "ket": "Pratinjau setelan radio gerbang", "layar": ["cs-rfid-gate"]}
+{"id": "A1034", "pekerjaan": "gerbang.catat", "kelas": "teknis", "ket": "Simulasi lintasan gerbang cara baru; hanya perangkat bertanda uji", "layar": ["cs-rfid-gate"]}
+{"id": "A1035", "pekerjaan": "gerbang.tutup", "kelas": "pintu", "ket": "Menutup urusan satu dokumen di gerbang walau masih ada roll yang belum lewat", "layar": ["cs-rfid-gate"]}
+{"id": "A1036", "pekerjaan": "perangkat.catat", "kelas": "tanpa_pemakai", "ket": "Memeriksa kesehatan semua pembaca sekarang; dicek: tidak ada di daftar/panggilan.jsonl dan pencarian teks di frontend/src, middleware/, scripts/; sudah dikerjakan tugas terjadwal J035", "layar": []}
+{"id": "A1037", "pekerjaan": "gerbang.putuskan", "kelas": "tanpa_pemakai", "ket": "Memindahkan catatan lewat satu roll ke dokumen lain; dicek: tidak ada di daftar/panggilan.jsonl dan pencarian teks di frontend/src, middleware/, scripts/", "layar": []}
+{"id": "A1038", "pekerjaan": "gerbang.putuskan", "kelas": "tanpa_pemakai", "ket": "Membatalkan catatan lewat satu roll; dicek: tidak ada di daftar/panggilan.jsonl dan pencarian teks di frontend/src, middleware/, scripts/", "layar": []}
+{"id": "A1039", "pekerjaan": "gerbang.putuskan", "kelas": "pintu", "ket": "Membuka kunci gerbang dari kasus antrean periksa", "layar": ["cs-rfid-gate"]}
+{"id": "A1040", "pekerjaan": "gerbang.putuskan", "kelas": "pintu", "ket": "Menutup kasus antrean periksa", "layar": ["cs-rfid-gate"]}
+{"id": "A1041", "pekerjaan": "gerbang.putuskan", "kelas": "pintu", "ket": "Mengulang penerimaan yang gagal dari kasus", "layar": ["cs-rfid-gate"]}
+{"id": "A1042", "pekerjaan": "gerbang.putuskan", "kelas": "pintu", "ket": "Menerima roll kasus sebagai lewat atau tiba", "layar": ["cs-rfid-gate"], "juga": ["pindah_gudang.terima", "pindah_antar_gudang_perintah.terima"]}
+{"id": "A1043", "pekerjaan": "gerbang.putuskan", "kelas": "pintu", "ket": "Menolak atau mengabaikan roll kasus", "layar": ["cs-rfid-gate"]}
+{"id": "A1044", "pekerjaan": "gerbang.putuskan", "kelas": "pintu", "ket": "Meminta roll kasus dipindai ulang", "layar": ["cs-rfid-gate"]}
+{"id": "J034", "pekerjaan": "cetak.catat", "kelas": "teknis", "ket": "Memberi tahu kepala gudang bila label tertahan karena printernya mati; tidak mengubah antrean", "layar": []}
+{"id": "J035", "pekerjaan": "perangkat.catat", "kelas": "teknis", "ket": "Memeriksa kesehatan pembaca gerbang dan memberi kabar", "layar": []}
+{"id": "J036", "pekerjaan": "gerbang.catat", "kelas": "teknis", "ket": "Meneruskan penerimaan dari gerbang yang belum tuntas (server mati atau gagal sementara)", "layar": []}
+{"id": "J037", "pekerjaan": "gerbang.catat", "kelas": "teknis", "ket": "Mengarsipkan bukti bacaan gerbang yang sudah lama", "layar": []}

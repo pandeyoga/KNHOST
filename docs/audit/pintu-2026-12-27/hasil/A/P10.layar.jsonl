@@ -1,0 +1,25 @@
+{"id": "inspections", "pekerjaan": ["inspeksi.buat", "inspeksi.tetapkan", "inspeksi.periksa", "qc_kedatangan.putuskan", "stok.periksa", "barang_ditahan.lepas", "barang_ditahan.tolak", "inspeksi.buka_lagi", "roll.potong"], "ket": "Daftar SPK semua jenis; rinciannya tempat memeriksa dan memutus. Tab pertama Pusat QC"}
+{"id": "qc-inspection", "pekerjaan": ["qc_kedatangan.putuskan", "inspeksi.buat", "inspeksi.periksa", "roll.tetapkan", "barang_ditahan.tahan", "barang_ditahan.lepas"], "ket": "Antrean QC barang datang. Bila SPK-nya terbuka, klik membuka SPK. Bila tidak ada SPK terbuka, muncul jendela keputusan lama per jumlah"}
+{"id": "makloon-claim-recap", "pekerjaan": ["klaim_makloon.putuskan", "susut_makloon.putuskan"], "ket": "Rekap klaim dan susut per mitra; memutus bahan hilang yang menunggu"}
+{"id": "makloon-claims", "pekerjaan": ["klaim_makloon.ajukan", "klaim_makloon.putuskan"], "ket": "Daftar selisih hasil per langkah; usul dan putusan sama dengan di rincian SPK"}
+{"id": "makloon-estimate", "pekerjaan": ["makloon.buat"], "ket": "Perkiraan bahan menjadi berapa barang jadi; hanya membaca, bisa lanjut membuat SPK"}
+{"id": "makloon-orders", "pekerjaan": ["makloon.buat", "makloon.putuskan", "makloon.batal", "makloon.ubah", "makloon.kirim", "hasil_makloon.terima", "makloon.catat", "susut_makloon.catat", "klaim_makloon.ajukan", "tagihan_pemasok.cocokkan"], "ket": "Daftar SPK makloon; hampir semua kerja makloon ada di jendela rinciannya, per langkah"}
+{"id": "makloon-wip", "pekerjaan": ["makloon.catat"], "ket": "Posisi kain di mitra dan tenggatnya; mencatat kemajuan"}
+{"id": "makloon-yield-rules", "pekerjaan": ["hasil_makloon.tetapkan"], "ket": "Aturan susut dan hasil bertanggal, dibandingkan dengan hasil nyata"}
+{"id": "makloons", "pekerjaan": ["mitra_makloon.buat", "mitra_makloon.ubah", "mitra_makloon.nonaktifkan"], "ket": "Data mitra makloon dan kartu nilainya"}
+{"id": "process-recipes", "pekerjaan": ["resep.buat", "resep.ubah", "resep.nonaktifkan"], "ket": "Resep makloon: bahan, hasil, susut"}
+{"id": "production", "pekerjaan": ["bom.buat", "bom.ubah", "bom.hapus", "produksi.buat", "produksi.terbitkan", "produksi.selesaikan", "produksi.batal"], "ket": "BOM dan perintah kerja produksi sendiri"}
+{"id": "repair-orders", "pekerjaan": ["perbaikan.buat", "perbaikan.kirim", "perbaikan.terima", "perbaikan.batal", "perbaikan.tagih", "tagihan_pemasok.cocokkan", "tagihan_pemasok.setujui"], "ket": "Perbaikan, celup ulang, finishing ulang; internal atau mitra"}
+{"id": "hp:MobileQualityApp", "pekerjaan": ["inspeksi.buat", "inspeksi.periksa", "qc_kedatangan.putuskan", "stok.periksa"], "ket": "Kerangka aplikasi HP QC dan MD Quality: beranda, kedatangan, SPK, pindai"}
+{"id": "hp:gudang/Perbaikan", "pekerjaan": ["perbaikan.kirim", "perbaikan.terima"], "ket": "Kirim dan terima kembali perbaikan di HP. Tidak bisa membatalkan, dan tidak menanyakan biaya sebenarnya"}
+{"id": "hp:mutu/BarisRoll", "pekerjaan": ["inspeksi.periksa"], "ket": "Satu baris roll di SPK HP; hanya tampilan dan tombol buka"}
+{"id": "hp:mutu/CekAcak", "pekerjaan": ["stok.periksa"], "ket": "Pindai beberapa roll lalu buat SPK cek acak"}
+{"id": "hp:mutu/DaftarSpk", "pekerjaan": ["inspeksi.periksa"], "ket": "Daftar SPK di HP; membuka rinciannya"}
+{"id": "hp:mutu/Kedatangan", "pekerjaan": ["inspeksi.buat", "inspeksi.periksa"], "ket": "Antrean barang datang di HP. Hanya bisa memeriksa dan melihat SPK; barang tanpa SPK terbuka tidak bisa diputus dari sini"}
+{"id": "hp:mutu/Keputusan", "pekerjaan": ["qc_kedatangan.putuskan", "inspeksi.putuskan"], "ket": "Memutus SPK di HP; aturannya sama dengan komputer"}
+{"id": "hp:mutu/PeriksaMd", "pekerjaan": ["inspeksi.periksa", "roll.potong"], "ket": "Isian warna dan handfeel di HP, bisa tanpa sinyal"}
+{"id": "hp:mutu/PeriksaRoll", "pekerjaan": ["inspeksi.periksa"], "ket": "Isian cacat 4 titik di HP, bisa tanpa sinyal"}
+{"id": "hp:mutu/PindaiMutu", "pekerjaan": ["inspeksi.buat", "stok.periksa", "barang_ditahan.tahan", "barang_ditahan.lepas"], "ket": "Pindai roll di aplikasi mutu; kartu rollnya memuat tindakan gudang dan mutu"}
+{"id": "hp:mutu/RincianCacat", "pekerjaan": ["inspeksi.periksa"], "ket": "Rincian letak dan foto satu cacat; bagian dari periksa roll"}
+{"id": "hp:mutu/Spk", "pekerjaan": ["inspeksi.periksa"], "ket": "Membuka satu SPK di HP"}
+{"id": "hp:mutu/SpkRinci", "pekerjaan": ["inspeksi.tetapkan", "inspeksi.periksa", "barang_ditahan.lepas", "barang_ditahan.tolak", "inspeksi.buka_lagi", "qc_kedatangan.putuskan"], "ket": "Rincian SPK di HP; tombolnya mengikuti aturan yang sama dengan komputer (aturanSpk.js)"}

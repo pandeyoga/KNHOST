@@ -1,0 +1,75 @@
+{"id": "A0567", "pekerjaan": "inspeksi.buat", "kelas": "pintu", "ket": "Membuat SPK periksa dengan tangan: barang datang tanpa SPK, retur, barang pengganti, hasil makloon, permintaan sales", "layar": ["inspections", "warehouse-admin-desk", "returns"]}
+{"id": "A0568", "pekerjaan": "inspeksi.buat", "kelas": "pintu", "ket": "Membuat (atau membuka yang sudah ada) SPK periksa cacat 4 titik dari antrean barang datang, SPK MD Quality, atau roll yang dipilih", "layar": ["inspections", "qc-inspection", "hp:mutu/Kedatangan", "hp:mutu/PindaiMutu", "hp:gudang/Pindai"]}
+{"id": "A0569", "pekerjaan": "stok.periksa", "kelas": "pintu", "ket": "Cek acak: roll di gudang ditahan dulu lalu dibuatkan SPK periksa", "layar": ["inspections", "hp:mutu/CekAcak", "hp:mutu/PindaiMutu"]}
+{"id": "A0570", "pekerjaan": "inspeksi.tetapkan", "kelas": "pintu", "ket": "Petugas QC mengambil sendiri SPK yang belum ada petugasnya", "layar": ["hp:mutu/SpkRinci"]}
+{"id": "A0571", "pekerjaan": "inspeksi.tetapkan", "kelas": "pintu", "ket": "Atasan menunjuk petugas SPK", "layar": ["inspections", "warehouse-admin-desk", "hp:mutu/SpkRinci"]}
+{"id": "A0572", "pekerjaan": "qc_kedatangan.putuskan", "kelas": "pintu", "ket": "Menutup SPK dengan keputusan. Untuk barang datang dan hasil makloon sekaligus melepas barangnya ke stok atau menolaknya ke pemasok", "layar": ["inspections", "returns", "hp:mutu/Keputusan"], "juga": ["inspeksi.putuskan", "stok.periksa", "roll.tetapkan"]}
+{"id": "A0573", "pekerjaan": "inspeksi.periksa", "kelas": "pintu", "ket": "Menyimpan hasil periksa satu roll di SPK: cacat, ukuran, grade, warna, handfeel, foto. HP bisa menyimpan tanpa sinyal lalu dikirim belakangan", "layar": ["inspections", "hp:mutu/PeriksaRoll", "hp:mutu/PeriksaMd"], "juga": ["roll.tetapkan", "barang_ditahan.tahan"]}
+{"id": "A0574", "pekerjaan": "roll.potong", "kelas": "pintu", "ket": "MD Quality memotong contoh kecil dari roll yang sedang diperiksa; panjang roll berkurang", "layar": ["inspections", "hp:mutu/PeriksaMd"]}
+{"id": "A0575", "pekerjaan": "barang_ditahan.tolak", "kelas": "pintu", "ket": "Menolak roll yang ditahan MD Quality; rollnya tetap ditahan", "layar": ["inspections", "warehouse-admin-desk", "hp:mutu/SpkRinci"]}
+{"id": "A0576", "pekerjaan": "barang_ditahan.lepas", "kelas": "pintu", "ket": "Melepas roll yang ditahan dari baris SPK-nya", "layar": ["inspections", "warehouse-admin-desk", "hp:mutu/SpkRinci"]}
+{"id": "A0577", "pekerjaan": "inspeksi.buka_lagi", "kelas": "pintu", "ket": "Membuka lagi SPK yang sudah ditutup; ditolak bila barang datangnya sudah diputus lewat SPK itu", "layar": ["inspections", "hp:mutu/SpkRinci"]}
+{"id": "A0578", "pekerjaan": "inspeksi.periksa", "kelas": "langkah", "ket": "Menandai pemeriksaan dimulai", "layar": ["inspections", "hp:mutu/SpkRinci"]}
+{"id": "A0683", "pekerjaan": "makloon.kirim", "kelas": "langkah", "ket": "Menyimpan daftar roll yang akan dikirim ke mitra", "layar": ["makloon-orders"]}
+{"id": "A0684", "pekerjaan": "makloon.kirim", "kelas": "langkah", "ket": "Menyetujui daftar kirim yang selisihnya di luar batas", "layar": ["makloon-orders"]}
+{"id": "A0685", "pekerjaan": "makloon.kirim", "kelas": "langkah", "ket": "Membatalkan daftar kirim", "layar": ["makloon-orders"]}
+{"id": "A0686", "pekerjaan": "makloon.kirim", "kelas": "langkah", "ket": "Membatalkan cek muat daftar kirim yang sedang berjalan", "layar": ["makloon-orders"]}
+{"id": "A0687", "pekerjaan": "makloon.kirim", "kelas": "pintu", "ket": "Mengirim bahan ke mitra persis menurut daftar kirim yang sudah disusun atau dicek muat", "layar": ["makloon-orders"]}
+{"id": "A0688", "pekerjaan": "hasil_makloon.tetapkan", "kelas": "pintu", "ket": "Menyimpan aturan susut dan hasil per tahap, artikel, atau mitra, berlaku mulai tanggal tertentu", "layar": ["makloon-yield-rules"]}
+{"id": "A0689", "pekerjaan": "hasil_makloon.tetapkan", "kelas": "langkah", "ket": "Membatalkan versi aturan yang belum berlaku", "layar": ["makloon-yield-rules"]}
+{"id": "A0690", "pekerjaan": "makloon.buat", "kelas": "pintu", "ket": "Membuat SPK makloon lewat Wizard", "layar": ["makloon-orders", "makloon-estimate"]}
+{"id": "A0691", "pekerjaan": "-", "kelas": "baca", "ket": "Memeriksa rantai langkah dan syarat simpan di Wizard; tidak menulis", "layar": ["makloon-orders"]}
+{"id": "A0692", "pekerjaan": "-", "kelas": "baca", "ket": "Menghitung perkiraan hasil dan ongkos satu langkah di Wizard; tidak menulis", "layar": ["makloon-orders"]}
+{"id": "A0693", "pekerjaan": "makloon.putuskan", "kelas": "pintu", "ket": "Menyetujui SPK makloon yang nilainya melewati batas", "layar": ["makloon-orders", "approval-inbox"]}
+{"id": "A0694", "pekerjaan": "makloon.batal", "kelas": "pintu", "ket": "Membatalkan SPK makloon yang belum ada langkah diterima; bahan di mitra harus dikembalikan tersendiri", "layar": ["makloon-orders"]}
+{"id": "A0695", "pekerjaan": "klaim_makloon.ajukan", "kelas": "pintu", "ket": "Mengusulkan potong bon, ganti rugi, atau terima dengan catatan atas selisih hasil", "layar": ["makloon-orders", "makloon-claims"]}
+{"id": "A0696", "pekerjaan": "klaim_makloon.putuskan", "kelas": "pintu", "ket": "Menyetujui usulan klaim; memotong tagihan jasa atau membuat piutang ke mitra", "layar": ["makloon-orders", "makloon-claims", "approval-inbox"]}
+{"id": "A0697", "pekerjaan": "klaim_makloon.putuskan", "kelas": "pintu", "ket": "Menolak usulan klaim; klaimnya kembali terbuka untuk diusulkan ulang", "layar": ["makloon-orders", "makloon-claims", "approval-inbox"]}
+{"id": "A0698", "pekerjaan": "makloon.kirim", "kelas": "pintu", "ket": "Mengirim bahan ke mitra langsung: menurut jumlah (sistem memilih roll) atau roll yang dicentang", "layar": ["makloon-orders"]}
+{"id": "A0699", "pekerjaan": "hasil_makloon.terima", "kelas": "pintu", "ket": "Menerima hasil makloon langsung di layar SPK (cara lama; tertutup bila PT memakai Kedatangan Barang)", "layar": ["makloon-orders"]}
+{"id": "A0700", "pekerjaan": "makloon.catat", "kelas": "pintu", "ket": "Mencatat jasa tanpa kain berpindah, misalnya pembuatan kasa", "layar": ["makloon-orders"]}
+{"id": "A0701", "pekerjaan": "makloon.putuskan", "kelas": "pintu", "ket": "Menolak SPK makloon yang menunggu persetujuan; SPK baru ikut batal", "layar": ["makloon-orders", "approval-inbox"], "juga": ["makloon.batal"]}
+{"id": "A0702", "pekerjaan": "makloon.kirim", "kelas": "pintu", "ket": "Meneruskan kain dari mitra satu ke mitra berikutnya tanpa lewat gudang: menerima hasil langkah ini dan mengirim bahan langkah berikutnya sekaligus", "layar": ["makloon-orders"], "juga": ["hasil_makloon.terima"]}
+{"id": "A0703", "pekerjaan": "susut_makloon.catat", "kelas": "pintu", "ket": "Mencatat bahan yang susut, rusak, atau hilang di mitra", "layar": ["makloon-orders"]}
+{"id": "A0704", "pekerjaan": "susut_makloon.putuskan", "kelas": "pintu", "ket": "Menyetujui atau menolak bahan hilang yang ditagihkan ke mitra", "layar": ["makloon-orders", "makloon-claim-recap"]}
+{"id": "A0705", "pekerjaan": "hasil_makloon.batal", "kelas": "pintu", "ket": "Membatalkan kiriman sebagian yang masih menunggu kiriman terakhir", "layar": ["makloon-orders"]}
+{"id": "A0706", "pekerjaan": "makloon.ubah", "kelas": "pintu", "ket": "Mengganti atau mengisi mitra satu langkah", "layar": ["makloon-orders"]}
+{"id": "A0707", "pekerjaan": "makloon.terima", "kelas": "pintu", "ket": "Menerima kembali bahan dari mitra untuk SPK yang dibatalkan", "layar": ["makloon-orders"]}
+{"id": "A0708", "pekerjaan": "tagihan_pemasok.cocokkan", "kelas": "pintu", "ket": "Mencocokkan faktur mitra dengan ongkos jasa langkah makloon", "layar": ["makloon-orders"]}
+{"id": "A0709", "pekerjaan": "tagihan_pemasok.setujui", "kelas": "pintu", "ket": "Menyetujui faktur mitra yang nilainya beda dari hitungan sistem", "layar": ["makloon-orders"]}
+{"id": "A0710", "pekerjaan": "tagihan_pemasok.setujui", "kelas": "pintu", "ket": "Menolak faktur mitra yang nilainya beda", "layar": ["makloon-orders"]}
+{"id": "A0711", "pekerjaan": "makloon.ubah", "kelas": "pintu", "ket": "Mengubah batas selisih hasil satu langkah", "layar": ["makloon-orders"]}
+{"id": "A0712", "pekerjaan": "hasil_makloon.terima", "kelas": "pintu", "ket": "Menutup langkah yang hasilnya sudah masuk sedikit demi sedikit, tanpa kiriman tambahan", "layar": ["makloon-orders"]}
+{"id": "A0713", "pekerjaan": "makloon.catat", "kelas": "langkah", "ket": "Mencatat kemajuan pekerjaan mitra (persen, jumlah, janji kirim)", "layar": ["makloon-wip", "makloon-orders"]}
+{"id": "A0714", "pekerjaan": "makloon.catat", "kelas": "langkah", "ket": "Menambah foto atau berkas ke catatan kemajuan", "layar": ["makloon-wip", "makloon-orders"]}
+{"id": "A0715", "pekerjaan": "mitra_makloon.buat", "kelas": "pintu", "ket": "Menambah mitra makloon dari layar Mitra Makloon, atau cepat lima isian dari pemilih mitra", "layar": ["makloons", "makloon-orders"]}
+{"id": "A0716", "pekerjaan": "mitra_makloon.nonaktifkan", "kelas": "pintu", "ket": "Menonaktifkan mitra makloon", "layar": ["makloons"]}
+{"id": "A0717", "pekerjaan": "mitra_makloon.ubah", "kelas": "pintu", "ket": "Mengubah data mitra makloon", "layar": ["makloons"]}
+{"id": "A0846", "pekerjaan": "resep.buat", "kelas": "pintu", "ket": "Membuat resep makloon (bahan jadi hasil, hasil per satuan, susut)", "layar": ["process-recipes"]}
+{"id": "A0847", "pekerjaan": "-", "kelas": "baca", "ket": "Menghitung contoh hasil resep; tidak menulis", "layar": ["process-recipes"]}
+{"id": "A0848", "pekerjaan": "resep.nonaktifkan", "kelas": "pintu", "ket": "Menonaktifkan resep makloon", "layar": ["process-recipes"]}
+{"id": "A0849", "pekerjaan": "resep.ubah", "kelas": "pintu", "ket": "Mengubah resep makloon", "layar": ["process-recipes"]}
+{"id": "A0865", "pekerjaan": "bom.buat", "kelas": "pintu", "ket": "Membuat BOM (daftar bahan) produksi sendiri", "layar": ["production"]}
+{"id": "A0866", "pekerjaan": "bom.hapus", "kelas": "pintu", "ket": "Menghapus BOM yang tidak dipakai perintah kerja terbuka", "layar": ["production"]}
+{"id": "A0867", "pekerjaan": "bom.ubah", "kelas": "pintu", "ket": "Mengubah BOM, menonaktifkannya, atau menjadikannya BOM utama", "layar": ["production"]}
+{"id": "A0868", "pekerjaan": "produksi.buat", "kelas": "pintu", "ket": "Membuat perintah kerja produksi", "layar": ["production"]}
+{"id": "A0869", "pekerjaan": "produksi.batal", "kelas": "pintu", "ket": "Membatalkan perintah kerja yang belum selesai", "layar": ["production"]}
+{"id": "A0870", "pekerjaan": "produksi.selesaikan", "kelas": "pintu", "ket": "Menyelesaikan perintah kerja: bahan habis, satu roll barang jadi lahir sebesar rencana", "layar": ["production"]}
+{"id": "A0871", "pekerjaan": "produksi.terbitkan", "kelas": "pintu", "ket": "Merilis perintah kerja supaya bisa dikerjakan", "layar": ["production"]}
+{"id": "A0924", "pekerjaan": "qc_kedatangan.periksa", "kelas": "langkah", "ket": "Memilih periksa semua atau contoh saja di jendela antrean QC (cara lama)", "layar": ["qc-inspection"]}
+{"id": "A0925", "pekerjaan": "inspeksi.periksa", "kelas": "pintu", "ket": "Mencatat jumlah cacat per roll di jendela antrean QC lama; tidak masuk SPK mana pun", "layar": ["qc-inspection"], "juga": ["roll.tetapkan"]}
+{"id": "A0926", "pekerjaan": "roll.tetapkan", "kelas": "pintu", "ket": "Mengoreksi grade roll tanpa pemeriksaan, dari jendela antrean QC lama", "layar": ["qc-inspection"]}
+{"id": "A0927", "pekerjaan": "barang_ditahan.tahan", "kelas": "pintu", "ket": "Menahan satu roll dari daftar roll, jendela antrean QC lama, atau pindai di HP", "layar": ["operations", "qc-inspection", "hp:gudang/Pindai", "hp:mutu/PindaiMutu"]}
+{"id": "A0928", "pekerjaan": "barang_ditahan.lepas", "kelas": "pintu", "ket": "Melepas satu roll yang ditahan dari kartu rollnya", "layar": ["operations", "qc-inspection", "hp:gudang/Pindai", "hp:mutu/PindaiMutu"]}
+{"id": "A0951", "pekerjaan": "perbaikan.buat", "kelas": "pintu", "ket": "Membuat dokumen perbaikan untuk roll yang dipilih", "layar": ["repair-orders", "hp:gudang/Pindai"]}
+{"id": "A0952", "pekerjaan": "perbaikan.batal", "kelas": "pintu", "ket": "Membatalkan perbaikan; bila barangnya di luar, menunggu barang kembali", "layar": ["repair-orders"]}
+{"id": "A0953", "pekerjaan": "perbaikan.terima", "kelas": "pintu", "ket": "Menerima hasil perbaikan: jumlah, grade, lot, biaya; roll kembali tersedia", "layar": ["repair-orders", "hp:gudang/Perbaikan"]}
+{"id": "A0954", "pekerjaan": "perbaikan.terima", "kelas": "pintu", "ket": "Menerima kembali roll dari perbaikan yang dibatalkan, tanpa hasil", "layar": ["repair-orders", "hp:gudang/Perbaikan"]}
+{"id": "A0955", "pekerjaan": "perbaikan.kirim", "kelas": "pintu", "ket": "Mengirim roll ke perbaikan; roll keluar dari stok jual", "layar": ["repair-orders", "hp:gudang/Perbaikan"]}
+{"id": "A0956", "pekerjaan": "perbaikan.tagih", "kelas": "pintu", "ket": "Membuat tagihan ongkos mitra susulan untuk perbaikan yang belum bertagihan", "layar": ["repair-orders"]}
+{"id": "A0957", "pekerjaan": "tagihan_pemasok.cocokkan", "kelas": "pintu", "ket": "Mencocokkan faktur mitra dengan ongkos perbaikan (jendela yang sama dengan makloon)", "layar": ["repair-orders"]}
+{"id": "A0958", "pekerjaan": "tagihan_pemasok.setujui", "kelas": "pintu", "ket": "Menyetujui faktur ongkos perbaikan yang nilainya beda. Dipanggil dari MkoSelisihFakturPutus.jsx lewat alamat yang dirakit", "layar": ["repair-orders"]}
+{"id": "A0959", "pekerjaan": "tagihan_pemasok.setujui", "kelas": "pintu", "ket": "Menolak faktur ongkos perbaikan yang nilainya beda. Dipanggil dari MkoSelisihFakturPutus.jsx lewat alamat yang dirakit", "layar": ["repair-orders"]}
+{"id": "J006", "pekerjaan": "produksi.ingatkan", "kelas": "teknis", "ket": "Kabar harian perintah kerja yang tertunda atau kurang bahan; tidak mengubah apa pun", "layar": []}
+{"id": "J022", "pekerjaan": "makloon.ingatkan", "kelas": "teknis", "ket": "Kabar harian kain di mitra yang mendekati atau lewat tenggat; tidak mengubah apa pun", "layar": []}
+{"id": "J033", "pekerjaan": "roll.tetapkan", "kelas": "teknis", "ket": "Melanjutkan ganti grade roll yang terhenti di tengah, tiap 10 menit", "layar": []}
