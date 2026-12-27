@@ -23,7 +23,7 @@ import ast
 import re
 import sys
 from collections import defaultdict
-from typing import Dict, List, Set, Tuple
+from typing import Dict, List, Set
 
 import _satu_pintu as D
 from _satu_pintu import Bagian, Hasil, Masalah
@@ -113,8 +113,8 @@ def periksa(k: D.Keadaan, dasar: Dict[str, Dict[str, str]] = None, ada_kartu=kar
         s = mirip_alamat(k, k.simpan[q]); lama = [t for t in tertutup if dokumen(t) == dokumen(q)]
         salah.append(Masalah(f"Alamat simpan baru {q} belum ada di buku daftar pekerjaan.", tempat[q], " | ".join(s) or f"belum ketemu yang mirip; cari dengan {CARI}",
                              (f"Kalau ini hanya {lama[0]} yang berganti nama, ganti namanya di {D.BUKU}/rute.json. " if lama else "")
-                             + "Pekerjaannya sudah ada: hapus alamat ini dan panggil pintu resminya. Ini langkah di dalam pintu itu: daftarkan di "
-                             f"{D.BUKU}/rute.json dengan kelas langkah. Pekerjaan yang benar-benar baru: tanya pemilik dulu, lalu isi docs/kartu/."))
+                             + "Bila pekerjaannya sudah ada, hapus alamat ini dan panggil pintu resminya. Bila ini hanya langkah di dalam pintu itu, daftarkan di "
+                             f"{D.BUKU}/rute.json dengan kelas langkah. Bila pekerjaannya benar-benar baru, tanya pemilik dulu, lalu isi kartunya di docs/kartu/."))
     for q, r in sorted(k.rute.items()):
         asing = [i for i in r["pekerjaan"] if i not in k.kerja]
         if asing or (not r["pekerjaan"] and r["kelas"] == "pintu"):

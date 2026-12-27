@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _common import C, G, Guard, R, ROOT, X, Y  # noqa: E402,F401
+from _common import G, Guard, R, ROOT, X, Y  # noqa: E402
 
 AKAR = ROOT
 BE, FE = AKAR / "backend", AKAR / "frontend" / "src"
@@ -693,10 +693,11 @@ class Keadaan:
         self.kolom, self.angka = buku.get("kolom_penting", {}), buku.get("angka", {})
 
     def pintu_resmi(self, i: str) -> str:
-        """Pintu resmi satu pekerjaan dalam kata sehari-hari, beserta alamatnya."""
-        p = self.kerja.get(i) or {}
-        alamat = [k for k in p.get("rute_resmi", ()) if k in self.simpan][:2]
-        return (p.get("pintu_resmi") or "belum ditetapkan, tanyakan pemilik") + (f" ({', '.join(alamat)})" if alamat else "") + f" [{i}]"
+        """Pintu resmi satu pekerjaan dalam kata sehari-hari, beserta alamatnya. Bila alamatnya belum satu ("beberapa cara tetap ada"), sebut cara yang tetap dipakai."""
+        p = self.kerja.get(i) or {}; hidup = lambda ks: [k for k in ks if k in self.simpan]  # noqa: E731
+        alamat = hidup(p.get("rute_resmi", ()))[:2]; tetap = [] if alamat else [f"{d['nama']} ({k[0]})" for d in p.get("pintu", ()) if d.get("nasib") != "ditutup" for k in [hidup(d["rute"])] if k]
+        return ((p.get("pintu_resmi") or "belum ditetapkan, tanyakan pemilik") + (f" ({', '.join(alamat)})" if alamat else "")
+                + (f"; yang sudah ada: {', '.join(tetap[:3])}" if tetap else "") + f" [{i}]")
 
 
 def pemakai_alat(akar: Optional[Path] = None) -> Dict[str, str]:

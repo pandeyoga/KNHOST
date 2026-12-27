@@ -63,7 +63,7 @@ def periksa(k, dasar):
 
 def main():
     arg = sys.argv[1:]; n = next((a for a in arg if a.isdigit()), "20"); sampai = arg[arg.index("--sampai") + 1] if "--sampai" in arg else "HEAD"
-    buku, alat = D.buku(), D.pemakai_alat(); keluar = []; simpan = {}
+    buku, alat = D.buku(), D.pemakai_alat(); keluar = []
     for rev in git("log", "-n", n, "--no-merges", "--format=%h", sampai, "--", "backend", "frontend/src").decode().split():
         t = time.time(); judul = git("log", "-1", "--format=%cd %s", "--date=format:%d %b %H.%M", rev).decode().strip()
         induk, dikenal, _ = keadaan(rev + "^", buku, alat); dasar = {x: {b.nama: dict.fromkeys(b.kini, "") for b in h.bagian} for x, h in periksa(induk, None).items()}; del induk

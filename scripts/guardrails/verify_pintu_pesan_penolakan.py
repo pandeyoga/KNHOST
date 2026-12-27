@@ -147,7 +147,6 @@ def uji_diri() -> int:
            "    raise HTTPException(409, f\"Pesanan {n} terkunci; tekan 'Ajukan ulang pesanan' dulu.\")\n"
            "    raise Galat(\"Buka menu Pemasok lalu \" + \"tekan Aktifkan Barang.\")\n"
            "    raise Galat(\"Minta Admin membuka PO ini lewat Excel.\")\n")
-    lay = D.Layar({"A.jsx": 'const a = <Button>Transaksi Kas</Button>; const m = { label: "Pemasok" };'})
     k = D.Keadaan(D.Server({"services/x.py": src}), D.Layar({"A.jsx": 'const a = <Button>Transaksi Kas</Button>; const m = { label: "Pemasok" }; const b = <Button>Aktifkan lagi mitra</Button>;'}), {})
     kini, n, _, _ = nilai(k.srv, k.layar); baru = periksa(k, {"Ajukan ulang pesanan|services.x.nama_lama": ""}).baru
     return D.uji("INV-PINTU-07", "pesan penolakan (merah dan hijau)", [
