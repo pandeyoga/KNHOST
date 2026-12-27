@@ -345,9 +345,9 @@ per masalah di `scripts/guardrails/baselines/satu_pintu/` dan hanya boleh turun;
 `scripts/guardrails/data/satu_pintu/` dengan jawaban pemilik dan tanggalnya, bukan dengan menambah garis dasar. Angka "utang" = keadaan saat dipasang. Aturan baru di berkas ini
 wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scripts/gate.sh`. Uji terhadap kode utuh: `tests_mem/test_PP01_satu_pintu.py`.
 - **INV-PINTU-01: setiap alamat simpan terdaftar pada satu pekerjaan, dan pekerjaan yang sudah punya pintu tidak mendapat pintu lagi.** Buku daftar `pekerjaan.json` (811
-  pekerjaan, 89 pintunya sudah disetujui pemilik) dan `rute.json`; cari dengan `verify_pintu_pekerjaan.py --cari <kata>`. Boleh tanpa izin: pintu baru yang menggantikan pintu
-  lama di perubahan yang sama, dan langkah tambahan pada dokumen yang sama. Pintu tambahan butuh `izin`; pekerjaan baru butuh `disetujui_pemilik` dan kartu (`docs/kartu/TEMPLAT.md`).
-  Layar kedua yang mengirim alamat yang sama juga ditahan. Pemeriksa: `verify_pintu_pekerjaan.py`. Utang: 252 pekerjaan berpintu ganda dengan aturan berbeda.
+  pekerjaan, 89 pintunya sudah disetujui pemilik) dan `rute.json`; cari dengan `verify_pintu_pekerjaan.py --cari <kata>`. Cukup didaftarkan, tanpa izin: pintu
+  pertama pekerjaan yang belum punya pintu, pintu baru yang menggantikan pintu lama di perubahan yang sama (P2), alamat baru di pintu resmi yang sudah disetujui, dan langkah tambahan
+  pada dokumen yang sama. Pintu tambahan butuh `izin`; pekerjaan baru butuh `disetujui_pemilik` dan kartu (`docs/kartu/TEMPLAT.md`). Layar kedua yang mengirim alamat yang sama juga ditahan. Pemeriksa: `verify_pintu_pekerjaan.py`. Utang: 252 pekerjaan berpintu ganda dengan aturan berbeda.
 - **INV-PINTU-02: tidak ada alamat simpan tanpa pemakai.** Pintu lama ditutup di perubahan yang melahirkan penggantinya (P2). Pemeriksa: `verify_pintu_alamat_yatim.py`. Utang: 117.
 - **INV-PINTU-03: uang dan stok yang bisa dicatat bisa dibatalkan.** Jenis kas baru wajib punya pembatal lewat `kas_void_klaim`; pekerjaan baru mengisi `batal`; alamat baru yang
   menyentuh kas, jurnal, atau roll wajib menjawab cara batalnya. Pemeriksa: `verify_pintu_tanpa_batal.py`. Utang: 17 jenis kas, 41 pekerjaan, dan 87 alamat yang cara batalnya
