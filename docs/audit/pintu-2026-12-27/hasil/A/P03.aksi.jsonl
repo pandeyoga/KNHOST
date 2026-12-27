@@ -1,0 +1,81 @@
+{"id": "A0134", "pekerjaan": "kategori.buat", "kelas": "pintu", "ket": "Kategori baru; nama, kode, dan kode dua huruf harus unik", "layar": ["md-categories"]}
+{"id": "A0135", "pekerjaan": "kategori.nonaktifkan", "kelas": "pintu", "ket": "Tombol daya di baris kategori; ditolak bila masih dipakai barang", "layar": ["md-categories"]}
+{"id": "A0136", "pekerjaan": "kategori.ubah", "kelas": "pintu", "ket": "Ubah nama (ikut mengganti barang, artikel, komisi, kebijakan retur, gudang), kode, dan status", "layar": ["md-categories"], "juga": ["kategori.nonaktifkan"]}
+{"id": "A0143", "pekerjaan": "warna.buat", "kelas": "pintu", "ket": "Warna baru di Pustaka Warna atau dari jendela pilih warna", "layar": ["color-library", "md-products", "product-templates"]}
+{"id": "A0144", "pekerjaan": "warna.cocokkan", "kelas": "pintu", "ket": "Menetapkan warna pustaka mana untuk satu nama warna di barang; barangnya tidak diubah", "layar": ["color-library"]}
+{"id": "A0145", "pekerjaan": "warna.putuskan", "kelas": "pintu", "ket": "Izin pakai warna milik pelanggan disetujui", "layar": ["color-library"]}
+{"id": "A0146", "pekerjaan": "warna.putuskan", "kelas": "pintu", "ket": "Izin pakai warna milik pelanggan ditolak", "layar": ["color-library"]}
+{"id": "A0147", "pekerjaan": "warna.cabut", "kelas": "pintu", "ket": "Izin pakai warna yang sudah disetujui dicabut", "layar": ["color-library"]}
+{"id": "A0148", "pekerjaan": "warna.nonaktifkan", "kelas": "pintu", "ket": "Tombol nonaktifkan warna; butuh izin khusus pensiun data", "layar": ["color-library"]}
+{"id": "A0149", "pekerjaan": "warna.ubah", "kelas": "pintu", "ket": "Form ubah warna; juga bisa mengganti status dan pemilik eksklusif", "layar": ["color-library"], "juga": ["warna.nonaktifkan"]}
+{"id": "A0150", "pekerjaan": "warna.ajukan", "kelas": "pintu", "ket": "Minta izin memakai warna milik pelanggan", "layar": ["color-library"]}
+{"id": "A0207", "pekerjaan": "harga_pelanggan.tetapkan", "kelas": "pintu", "ket": "Harga langganan satu toko satu barang; di bawah batas menunggu persetujuan", "layar": ["cs-price-list"]}
+{"id": "A0208", "pekerjaan": "harga_pelanggan.tetapkan", "kelas": "pintu", "ket": "Impor CSV harga langganan satu toko", "layar": ["cs-price-list"]}
+{"id": "A0209", "pekerjaan": "harga_pelanggan.nonaktifkan", "kelas": "pintu", "ket": "Nonaktifkan harga langganan; pengajuan yang menunggu ikut batal", "layar": ["cs-price-list"], "juga": ["harga_khusus.hapus"]}
+{"id": "A0210", "pekerjaan": "harga_pelanggan.tetapkan", "kelas": "tanpa_pemakai", "ket": "Ubah nominal/tanggal harga langganan. Dicari 'customer-prices/' di seluruh frontend: hanya GET, POST, DELETE, dan impor", "layar": []}
+{"id": "A0232", "pekerjaan": "lokasi_data.perbaiki", "kelas": "pintu", "ket": "Melengkapi kota/kecamatan pelanggan, pemasok, mitra, gudang, PT, karyawan dari daftar data yang belum lengkap", "layar": ["settings-hub"], "modul_lain": ["P01"]}
+{"id": "A0233", "pekerjaan": "sistem.batal", "kelas": "teknis", "ket": "Mengembalikan satu perapian nama/telepon otomatis dan mengunci datanya", "layar": ["settings-hub"]}
+{"id": "A0234", "pekerjaan": "sistem.perbaiki", "kelas": "teknis", "ket": "Merapikan ejaan nama dan nomor telepon data lama; juga berjalan sendiri saat server menyala", "layar": ["settings-hub"]}
+{"id": "A0235", "pekerjaan": "sistem.lepas", "kelas": "teknis", "ket": "Membuka kunci data yang dikecualikan dari perapian otomatis", "layar": ["settings-hub"]}
+{"id": "A0317", "pekerjaan": "master_pt.buat", "kelas": "pintu", "ket": "Baris baru daftar induk (syarat bayar, kategori beban, lini, tahap proses, jenis sampling, alasan retur, cara bayar, templat)", "layar": ["entity-masters", "expense-categories", "pdf-templates"]}
+{"id": "A0318", "pekerjaan": "master_pt.hapus", "kelas": "pintu", "ket": "Melepas baris khusus PT sehingga kembali ikut baris bersama", "layar": ["entity-masters", "expense-categories", "pdf-templates"]}
+{"id": "A0319", "pekerjaan": "master_pt.ubah", "kelas": "pintu", "ket": "Mengubah atau menonaktifkan baris daftar induk", "layar": ["entity-masters", "expense-categories", "pdf-templates"]}
+{"id": "A0320", "pekerjaan": "master_pt.buat", "kelas": "pintu", "ket": "Menyalin baris bersama menjadi khusus PT aktif", "layar": ["entity-masters", "expense-categories", "pdf-templates"]}
+{"id": "A0321", "pekerjaan": "varian.periksa", "kelas": "tanpa_pemakai", "ket": "Pratinjau kelengkapan data barang; dicari 'enums/products/validate' di frontend, middleware, dan scripts: tidak ada pemanggil layar", "layar": []}
+{"id": "A0322", "pekerjaan": "varian.periksa", "kelas": "baca", "ket": "Menguji apakah perpindahan tahap kain sah; hanya menjawab", "layar": ["domain-registry"]}
+{"id": "A0352", "pekerjaan": "jenis_kain.buat", "kelas": "pintu", "ket": "Menambah jenis kain dari layar Impor Data Awal", "layar": ["client-dataset-import"]}
+{"id": "A0420", "pekerjaan": "grade.buat", "kelas": "pintu", "ket": "Grade mutu baru", "layar": ["grade-master"]}
+{"id": "A0421", "pekerjaan": "grade.ubah", "kelas": "pintu", "ket": "Nama, urutan, dan batas poin grade", "layar": ["grade-master"]}
+{"id": "A0422", "pekerjaan": "grade.nonaktifkan", "kelas": "pintu", "ket": "Aktif/nonaktif grade dengan alasan; ditolak bila jadi mutu terendah pelanggan", "layar": ["grade-master"]}
+{"id": "A0610", "pekerjaan": "harga_antar_pt.tetapkan", "kelas": "pintu", "ket": "Harga barang antar-PT, massal atau satu barang dari keputusan pemenuhan pesanan", "layar": ["internal-prices", "supplier-internal-prices", "sales-admin-desk"]}
+{"id": "A0611", "pekerjaan": "harga_antar_pt.ajukan", "kelas": "pintu", "ket": "Meminta pemegang wewenang mengisi harga antar-PT; hanya mengirim kabar", "layar": ["sales-admin-desk"]}
+{"id": "A0749", "pekerjaan": "varian.perbaiki", "kelas": "pintu", "ket": "Mengisi tahap, jenis kain, dan lini SKU lama dari usulan sistem", "layar": ["md-products", "product-templates"]}
+{"id": "A0750", "pekerjaan": "varian.batal", "kelas": "pintu", "ket": "Membatalkan satu kelompok pengisian otomatis di atas", "layar": ["md-products", "product-templates"]}
+{"id": "A0751", "pekerjaan": "varian.gabung", "kelas": "pintu", "ket": "Lembar perbaikan master: ganti nama, ganti kode, gabung barang kembar, nonaktifkan", "layar": ["md-products", "product-templates"], "juga": ["varian.nonaktifkan", "varian.ubah"]}
+{"id": "A0752", "pekerjaan": "varian.batal", "kelas": "pintu", "ket": "Membatalkan satu lembar perbaikan master", "layar": ["md-products", "product-templates"]}
+{"id": "A0753", "pekerjaan": "varian.gabung", "kelas": "baca", "ket": "Memeriksa lembar perbaikan sebelum diterapkan; tidak menyimpan", "layar": ["md-products", "product-templates"]}
+{"id": "A0754", "pekerjaan": "varian.hapus", "kelas": "pintu", "ket": "Hapus permanen SKU yang belum pernah dipakai (server juga menerima induk, warna, barang pemasok)", "layar": ["md-products", "product-templates"]}
+{"id": "A0755", "pekerjaan": "varian.ubah", "kelas": "tanpa_pemakai", "ket": "Ganti nama SKU dengan alasan dan riwayat. Dicari '/rename' di frontend: tidak ada; layanannya hanya dipakai lembar perbaikan master", "layar": []}
+{"id": "A0832", "pekerjaan": "harga_khusus.ajukan", "kelas": "pintu", "ket": "Pengajuan harga khusus (draf), untuk seterusnya atau satu pesanan", "layar": ["price-approvals", "orders", "hp:MobileAppSwitch"], "juga": ["harga_pelanggan.tetapkan"]}
+{"id": "A0833", "pekerjaan": "harga_khusus.hapus", "kelas": "pintu", "ket": "Hapus pengajuan draf/menunggu", "layar": ["price-approvals", "hp:MobileAppSwitch"]}
+{"id": "A0834", "pekerjaan": "harga_khusus.ubah", "kelas": "pintu", "ket": "Ubah harga, jumlah minimum, masa berlaku pengajuan draf/menunggu", "layar": ["price-approvals", "hp:MobileAppSwitch"]}
+{"id": "A0835", "pekerjaan": "harga_khusus.setujui", "kelas": "pintu", "ket": "Setujui; yang berasal dari pesanan diteruskan ke pintu persetujuan pesanan", "layar": ["price-approvals", "approval-inbox", "md-desk", "todo-tasks", "hp:MobileApprovalInbox"]}
+{"id": "A0836", "pekerjaan": "harga_khusus.ajukan", "kelas": "langkah", "ket": "Lampirkan bukti percakapan", "layar": ["price-approvals", "orders"]}
+{"id": "A0837", "pekerjaan": "harga_khusus.ajukan", "kelas": "langkah", "ket": "Hapus lampiran bukti", "layar": ["price-approvals"]}
+{"id": "A0838", "pekerjaan": "harga_khusus.tolak", "kelas": "pintu", "ket": "Tolak pengajuan", "layar": ["price-approvals", "approval-inbox", "md-desk", "todo-tasks", "hp:MobileApprovalInbox"]}
+{"id": "A0839", "pekerjaan": "harga_pelanggan.nonaktifkan", "kelas": "pintu", "ket": "Akhiri aturan harga khusus yang sudah disetujui, dengan alasan", "layar": ["price-approvals"]}
+{"id": "A0840", "pekerjaan": "harga_khusus.ajukan", "kelas": "pintu", "ket": "Kirim pengajuan; wajib ada bukti", "layar": ["price-approvals", "orders"]}
+{"id": "A0841", "pekerjaan": "harga_pt.tetapkan", "kelas": "pintu", "ket": "Harga jual khusus satu PT", "layar": ["pricelist"]}
+{"id": "A0842", "pekerjaan": "harga_pt.tetapkan", "kelas": "pintu", "ket": "Impor CSV harga PT", "layar": ["pricelist"]}
+{"id": "A0843", "pekerjaan": "harga_pt.nonaktifkan", "kelas": "pintu", "ket": "Kembali ke harga global: semua harga PT barang itu dimatikan", "layar": ["pricelist"]}
+{"id": "A0844", "pekerjaan": "harga_pt.nonaktifkan", "kelas": "pintu", "ket": "Matikan satu catatan harga dari riwayat", "layar": ["pricelist"]}
+{"id": "A0845", "pekerjaan": "harga_pt.tetapkan", "kelas": "tanpa_pemakai", "ket": "Ubah catatan harga PT. Dicari 'pricelist/' di frontend: hanya GET, POST, DELETE, impor", "layar": []}
+{"id": "A0850", "pekerjaan": "gambar_barang.pasang", "kelas": "pintu", "ket": "Unggah foto SKU; menunggu disetujui sebelum sales melihat", "layar": ["md-products", "product-templates"]}
+{"id": "A0851", "pekerjaan": "gambar_barang.pasang", "kelas": "pintu", "ket": "Ambil gambar dari desain yang disetujui", "layar": ["md-products", "product-templates"]}
+{"id": "A0852", "pekerjaan": "gambar_barang.pasang", "kelas": "pintu", "ket": "Buat gambar model dengan AI dari foto SKU", "layar": ["md-products", "product-templates"]}
+{"id": "A0853", "pekerjaan": "gambar_barang.hapus", "kelas": "pintu", "ket": "Hapus foto SKU", "layar": ["md-products", "product-templates"]}
+{"id": "A0854", "pekerjaan": "gambar_barang.putuskan", "kelas": "pintu", "ket": "Setujui/tolak foto, jadikan foto utama, urutkan", "layar": ["md-products", "product-templates"]}
+{"id": "A0855", "pekerjaan": "resep.ubah", "kelas": "pintu", "ket": "Ubah atau nonaktifkan rute artikel", "layar": ["md-products", "product-templates"]}
+{"id": "A0856", "pekerjaan": "sumber_barang.tetapkan", "kelas": "pintu", "ket": "Jadikan rute utama: menentukan barang dibeli, dimakloonkan, atau diproduksi", "layar": ["md-products", "product-templates"]}
+{"id": "A0857", "pekerjaan": "resep.buat", "kelas": "pintu", "ket": "Rute baru; rute pertama otomatis utama", "layar": ["md-products", "product-templates"], "juga": ["sumber_barang.tetapkan"]}
+{"id": "A0858", "pekerjaan": "barang.buat", "kelas": "pintu", "ket": "Induk artikel baru; kode dibuat otomatis", "layar": ["md-products", "product-templates", "md-desk"]}
+{"id": "A0859", "pekerjaan": "varian.ubah", "kelas": "tanpa_pemakai", "ket": "Lepas SKU dari induk; server selalu menolak (409). Tidak ada pemanggil di frontend/scripts", "layar": []}
+{"id": "A0860", "pekerjaan": "varian.perbaiki", "kelas": "tanpa_pemakai", "ket": "Memberi induk pada SKU yatim; tidak ada tombol, hanya scripts/migrate_products_to_templates.py", "layar": []}
+{"id": "A0861", "pekerjaan": "barang.nonaktifkan", "kelas": "pintu", "ket": "Arsipkan induk yang belum punya SKU", "layar": ["md-products", "product-templates"]}
+{"id": "A0862", "pekerjaan": "barang.ubah", "kelas": "pintu", "ket": "Ubah induk artikel; isian yang diwarisi SKU terkunci bila sudah ada SKU", "layar": ["md-products", "product-templates"]}
+{"id": "A0863", "pekerjaan": "varian.ubah", "kelas": "tanpa_pemakai", "ket": "Pindah massal SKU ke induk; server selalu menolak (409). Tidak ada pemanggil di layar", "layar": []}
+{"id": "A0864", "pekerjaan": "varian.buat", "kelas": "pintu", "ket": "Buat banyak SKU sekaligus dari pilihan warna dan grade induk", "layar": ["md-products", "product-templates"]}
+{"id": "A0872", "pekerjaan": "varian.buat", "kelas": "pintu", "ket": "SKU baru satu per satu dari induknya", "layar": ["md-products", "product-templates"]}
+{"id": "A0873", "pekerjaan": "varian.nonaktifkan", "kelas": "pintu", "ket": "Tombol Nonaktifkan di Data SKU", "layar": ["md-products", "product-templates"]}
+{"id": "A0874", "pekerjaan": "varian.ubah", "kelas": "pintu", "ket": "Ubah SKU: dari kartu SKU, dari Data SKU, tautkan SKU lama, rilis ke produksi, titik pesan", "layar": ["md-products", "product-templates", "reorder"], "juga": ["harga_jual.tetapkan", "varian.nonaktifkan", "varian.terbitkan"]}
+{"id": "A0960", "pekerjaan": "sumber_barang.tetapkan", "kelas": "pintu", "ket": "Sumber restock per artikel: pemasok, makloon, atau keduanya", "layar": ["md-products", "product-templates"]}
+{"id": "A1203", "pekerjaan": "lokasi_jualan.tetapkan", "kelas": "pintu", "ket": "Kota/lokasi tempat sales berjualan; menentukan angka stok lokal", "layar": ["sales", "hp:MobileAppSwitch"]}
+{"id": "A1283", "pekerjaan": "satuan.hitung", "kelas": "baca", "ket": "Menilai selisih hasil konversi dengan ukuran nyata", "layar": ["goods-receipts"]}
+{"id": "A1284", "pekerjaan": "satuan.hitung", "kelas": "baca", "ket": "Pratinjau hasil konversi satuan", "layar": ["md-uoms", "uom-conversions"]}
+{"id": "A1285", "pekerjaan": "satuan.tetapkan", "kelas": "pintu", "ket": "Aturan konversi baru antar dua satuan", "layar": ["md-uoms", "uom-conversions"]}
+{"id": "A1286", "pekerjaan": "satuan.tetapkan", "kelas": "pintu", "ket": "Ubah faktor aturan konversi", "layar": ["md-uoms", "uom-conversions"]}
+{"id": "A1287", "pekerjaan": "satuan.nonaktifkan", "kelas": "pintu", "ket": "Aktif/nonaktif aturan konversi", "layar": ["md-uoms", "uom-conversions"]}
+{"id": "A1288", "pekerjaan": "pengaturan.ubah", "kelas": "tanpa_pemakai", "ket": "Toleransi selisih konversi; layarnya sekarang Pusat Pengaturan (PUT /config/values). Dicari 'uom-conversions/settings' di seluruh frontend dan middleware: tidak ada pemanggil", "layar": []}
+{"id": "A1289", "pekerjaan": "satuan.buat", "kelas": "pintu", "ket": "Satuan baru beserta faktornya", "layar": ["md-uoms", "uom-conversions"], "juga": ["satuan.tetapkan"]}
+{"id": "A1290", "pekerjaan": "satuan.nonaktifkan", "kelas": "tanpa_pemakai", "ket": "Nonaktifkan satuan; ditolak bila dipakai dokumen. Layar satuan hanya memanggil POST dan PATCH", "layar": []}
+{"id": "A1291", "pekerjaan": "satuan.tetapkan", "kelas": "pintu", "ket": "Ubah faktor satuan ke satuan dasar; terkunci bila sudah dipakai dokumen", "layar": ["md-uoms", "uom-conversions"], "juga": ["satuan.nonaktifkan"]}

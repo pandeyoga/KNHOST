@@ -1,0 +1,16 @@
+{"id": "color-library", "pekerjaan": ["warna.buat", "warna.ubah", "warna.nonaktifkan", "warna.cocokkan", "warna.ajukan", "warna.putuskan", "warna.cabut"], "ket": "Lima bagian: warna internal, warna pelanggan (dan izin pakainya), warna supplier, cocokkan warna, kartu warna PDF"}
+{"id": "costing", "pekerjaan": ["harga_pokok.tetapkan"], "ket": "Hanya membaca: HPP rata-rata, harga jual, dan margin tiap barang; sekarang juga menjadi tab di Profitabilitas"}
+{"id": "cs-price-list", "pekerjaan": ["harga_pelanggan.tetapkan", "harga_pelanggan.nonaktifkan", "harga_khusus.hapus"], "ket": "Harga satu toko: tetapkan, impor, riwayat, nonaktifkan"}
+{"id": "domain-registry", "pekerjaan": ["varian.periksa"], "ket": "Kamus aturan kain; hanya dibaca"}
+{"id": "entity-masters", "pekerjaan": ["master_pt.buat", "master_pt.ubah", "master_pt.hapus"], "ket": "Daftar induk berlapis bersama/PT; tiga jenis menunjuk layarnya sendiri"}
+{"id": "grade-master", "pekerjaan": ["grade.buat", "grade.ubah", "grade.nonaktifkan"], "ket": "Daftar grade, jumlah roll dan pelanggan yang memakainya"}
+{"id": "internal-prices", "pekerjaan": ["harga_antar_pt.tetapkan"], "ket": "Hanya menampilkan barang yang BELUM punya harga; harga yang sudah ada tidak terlihat dan tidak bisa diganti di sini"}
+{"id": "md-categories", "pekerjaan": ["kategori.buat", "kategori.ubah", "kategori.nonaktifkan"], "ket": "Nonaktif ada di tombol daya dan di pilihan Status pada form"}
+{"id": "md-products", "pekerjaan": ["barang.buat", "barang.ubah", "barang.nonaktifkan", "varian.buat", "varian.ubah", "varian.nonaktifkan", "varian.hapus", "varian.gabung", "varian.perbaiki", "varian.terbitkan", "gambar_barang.pasang", "gambar_barang.putuskan", "gambar_barang.hapus", "resep.buat", "resep.ubah", "sumber_barang.tetapkan", "harga_jual.tetapkan", "harga_pokok.tetapkan"], "ket": "Katalog, artikel, SKU, dan lima alat data master (Data SKU dan impor, tata kelola, lembar perbaikan, sumber restock, rantai artikel). HP MD memakai form SKU yang sama"}
+{"id": "md-uoms", "pekerjaan": ["satuan.buat", "satuan.tetapkan", "satuan.nonaktifkan"], "ket": "Lima bagian; satuan tidak bisa dinonaktifkan dari layar, hanya aturan konversinya"}
+{"id": "price-approvals", "pekerjaan": ["harga_khusus.ajukan", "harga_khusus.ubah", "harga_khusus.hapus", "harga_khusus.setujui", "harga_khusus.tolak", "harga_pelanggan.nonaktifkan"], "ket": "Semua pengajuan harga: dari sales, dari pesanan, dan dari harga langganan"}
+{"id": "price-corrections", "pekerjaan": ["harga_jual.tetapkan", "koreksi_pesanan.ajukan"], "ket": "Tiga langkah: pilih barang dan harga, centang pesanan, tulis alasan"}
+{"id": "pricelist", "pekerjaan": ["harga_pt.tetapkan", "harga_pt.nonaktifkan"], "ket": "Harga per PT dan harga sample; ganti PT lewat kepala aplikasi"}
+{"id": "product-templates", "pekerjaan": ["barang.buat", "barang.ubah", "varian.buat", "varian.ubah"], "ket": "Layar yang sama dengan md-products, dibuka dari tautan lama dan kabar harga grade"}
+{"id": "supplier-internal-prices", "pekerjaan": ["harga_antar_pt.tetapkan"], "ket": "Layar yang sama dengan internal-prices untuk manajer dan gudang; tombol simpan mengikuti izin"}
+{"id": "uom-conversions", "pekerjaan": ["satuan.buat", "satuan.tetapkan", "satuan.nonaktifkan"], "ket": "Layar yang sama dengan md-uoms, dibuka dari tautan lama"}

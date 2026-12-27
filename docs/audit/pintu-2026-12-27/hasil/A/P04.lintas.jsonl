@@ -1,0 +1,19 @@
+{"pekerjaan": "pesanan_khusus.terbitkan", "modul_lain": "P02", "hubungan": "Mengunci harga pesanan khusus melahirkan pesanan penjualan biasa", "bukti": ["backend/routers/special_orders.py:1540"]}
+{"pekerjaan": "pesanan_khusus.batal", "modul_lain": "P02", "hubungan": "Batal pesanan penjualan dan kedaluwarsa tidak mengabari pesanan khusus", "bukti": ["backend/services/so_cancel_service.py:321"]}
+{"pekerjaan": "pesanan_khusus.ubah", "modul_lain": "P02", "hubungan": "Ubah pesanan dan nego harga mengubah isi yang juga dipakai pesanan khusus", "bukti": ["backend/services/permintaan_perubahan_service.py:293"]}
+{"pekerjaan": "pesanan.lepas", "modul_lain": "P02", "hubungan": "Penerimaan barang khusus mengonfirmasi pesanan tanpa lewat pintu konfirmasi pesanan", "bukti": ["backend/services/special_order_phase2.py:904"]}
+{"pekerjaan": "pesanan.lepas", "modul_lain": "P07", "hubungan": "Penerimaan PO dan lulus QC memanggil pelepasan pesanan khusus", "bukti": ["backend/services/qc_service.py:691", "backend/routers/purchase_orders.py:154"]}
+{"pekerjaan": "po.buat", "modul_lain": "P06", "hubungan": "PO dari halaman Permintaan Pembelian dan PO manual ditautkan balik ke pesanan khusus", "bukti": ["backend/services/special_order_beli.py:303"]}
+{"pekerjaan": "permintaan_beli.buat", "modul_lain": "P06", "hubungan": "PR pesanan khusus dibuka dan diperbaiki di halaman PR", "bukti": ["backend/routers/purchase_requisitions.py:161"]}
+{"pekerjaan": "po.buat", "modul_lain": "P10", "hubungan": "Realisasi pesanan khusus bisa melahirkan order makloon", "bukti": ["backend/services/special_order_fulfillment.py:623"]}
+{"pekerjaan": "resep.buat", "modul_lain": "P03", "hubungan": "Rute makloon dibuat dari pesanan khusus dengan aturan tab Rute", "bukti": ["backend/routers/product_routes.py:45"]}
+{"pekerjaan": "barang.buat", "modul_lain": "P03", "hubungan": "Barang baru lahir dari persetujuan spesifikasi R&D atau pesanan khusus", "bukti": ["backend/services/rnd_spec_service.py:486", "backend/services/special_order_service.py:225"]}
+{"pekerjaan": "barang.aktifkan", "modul_lain": "P03", "hubungan": "Tahap barang diubah dari R&D, realisasi, dan halaman PR", "bukti": ["backend/services/special_order_link.py:79"]}
+{"pekerjaan": "contoh_rnd.buat", "modul_lain": "P05", "hubungan": "Persetujuan desain di Studio melahirkan proofing pesanan khusus; batal permintaan desain tidak diketahui pesanan khusus", "bukti": ["backend/services/design_studio_service.py:482", "backend/services/design_request_service.py:723"]}
+{"pekerjaan": "pesanan_khusus.setujui", "modul_lain": "P18", "hubungan": "Persetujuan pesanan khusus dan spesifikasi ikut Matriks divisi dan Aturan Persetujuan", "bukti": ["backend/routers/rnd.py:294", "backend/routers/special_orders.py:1220"]}
+{"pekerjaan": "pesanan_contoh.setujui", "modul_lain": "P12", "hubungan": "Setujui bayar sample juga ada di Meja Keuangan", "bukti": ["backend/routers/sample_orders.py:203"]}
+{"pekerjaan": "pesanan_contoh.batal", "modul_lain": "P12", "hubungan": "Uang muka pesanan sample batal harus menjadi titipan pelanggan", "bukti": ["backend/services/so_cancel_service.py:385"]}
+{"pekerjaan": "pesanan_contoh.potong", "modul_lain": "P08", "hubungan": "Potong sample di komputer dan HP gudang memakai satu fungsi", "bukti": ["backend/services/sample_sale_service.py:584"]}
+{"pekerjaan": "pesanan_contoh.potong", "modul_lain": "P17", "hubungan": "Alat pindai C72 memotong lewat fungsi yang sama", "bukti": ["backend/services/handheld_sync.py:448"]}
+{"pekerjaan": "contoh_rnd.ambil", "modul_lain": "P08", "hubungan": "Ambil bahan sample mengurangi roll gudang", "bukti": ["backend/services/rnd_sample_service.py:1598"]}
+{"pekerjaan": "pesanan_khusus.pindahkan", "modul_lain": "P09", "hubungan": "Surat jalan, batal surat jalan, dan bukti terima menggerakkan tahap pesanan khusus", "bukti": ["backend/services/special_order_service.py:360"]}
