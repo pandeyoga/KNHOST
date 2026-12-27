@@ -338,9 +338,11 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
 - **INV-BARIS-01 — barang yang sama di dua baris pesanan dihitung per baris.** Kirim, tagih, jurnal, dan pajak memakai tanda baris (`line_id`), bukan
   hanya `product_id`. Porsi satu kiriman lewat `porsi_kiriman`. Berlaku juga untuk nota kredit retur, pengganti retur, dan harga khusus.
   Pemeriksa: `scripts/guardrails/verify_baris_pesanan.py`. Uji: `test_GB_P1-G_baris_kembar.py`, `test_GB_P2-C_baris_retur.py`.
-- **INV-STOK-PT-01 — "Ada di PT lain" menyala setiap kali stok tersedia di luar PT yang dibuka lebih dari nol.** Juga bila hanya satu PT lain
-  yang punya; stok yang sudah dipesan semua tidak dihitung. Satu pintu `fulfillment_service.status_board`; saringan, kartu angka, dan daftar yang
-  diunduh membacanya lewat `papan_stok.TAB`. Uji di MongoDB asli: `tests/test_bp_T43_ada_di_pt_lain_mongo.py`.
+- **INV-STOK-PT-01 — "Ada di PT lain" menyala setiap kali di luar PT yang dibuka ada stok yang bisa dipesan.** Juga bila hanya satu PT lain yang
+  punya. Barang BS, draf perbaikan, gudang retur, yang disisihkan, dan yang sudah dipesan tidak dihitung. Satu rumus untuk papan, saringan,
+  kartu, unduhan, dan Permintaan Internal: `stock_figures.available_by_owner(umum=True)` / `tidak_dibagikan(umum=True)`, sama dengan angka sales
+  (`stok_sales`) untuk setiap barang. Nama PT pemiliknya hanya untuk PT yang ditugaskan pada pembacanya. Uji di MongoDB asli:
+  `tests/test_bp_T43_ada_di_pt_lain_mongo.py`.
 - **INV-MASUK-01 — akun contoh tidak tampil di versi yang dipasang, dan sandinya tidak ikut ke berkasnya.** Isian email dan sandi selalu mulai
   kosong. Tombol masuk cepat hanya tampil bila layar dibangun dengan `REACT_APP_KN_DEMO_DATA=true` (bawaan mati; dinyalakan
   `docker-compose.dev.yml`). Sandinya hanya di `config/akunContoh.js`, dimuat layar masuk lewat penanda itu. Pemeriksa:

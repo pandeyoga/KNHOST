@@ -119,6 +119,7 @@ def _planned(order: Dict[str, Any]) -> Dict[str, float]:
 
 
 async def plan_options(order: Dict[str, Any]) -> Dict[str, Any]:
+    from services.bs_penjualan import baris_bs
     from services.internal_request_service import availability
     kurang = await fds.shortages(order)
     buyer = order.get("entity_id") or ""
@@ -132,7 +133,7 @@ async def plan_options(order: Dict[str, Any]) -> Dict[str, Any]:
     lines = []
     for b in kurang:
         pid = b["product_id"]
-        by = (await availability(pid, buyer)).get("by_entity") or {}
+        by = (await availability(pid, buyer, bs=baris_bs(order, items.get(pid) or {}))).get("by_entity") or {}
         own = await ap.stok_layak(ctx, pid, b["backorder_qty"])
         others = sorted([{"entity_id": e, "entity_name": names.get(e, e), "available": round(q, 2)}
                          for e, q in by.items() if e and e != buyer and q > EPS], key=lambda r: -r["available"])

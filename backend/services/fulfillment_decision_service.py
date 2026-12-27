@@ -68,11 +68,13 @@ async def _usable_stock_by_entity(product_ids: List[str], buyer_entity_id: str) 
 
 async def options(order: Dict[str, Any]) -> Dict[str, Any]:
     """Tiga pilihan + kelayakannya masing-masing (supaya tombol tidak mati tanpa alasan)."""
+    from services.bs_penjualan import baris_bs
     from services.internal_request_service import availability
     from services import restock_service
 
     kurang = await shortages(order)
     buyer = order.get("entity_id") or ""
+    baris = {it.get("product_id"): it for it in order.get("items") or []}
 
     # Kandidat PT sumber: yang punya stok cukup untuk SETIAP baris kurang.
     ent_rows = await db.business_entities.find(
@@ -84,7 +86,7 @@ async def options(order: Dict[str, Any]) -> Dict[str, Any]:
             continue
         lines, cukup_semua = [], bool(kurang)
         for b in kurang:
-            av = await availability(b["product_id"], buyer)
+            av = await availability(b["product_id"], buyer, bs=baris_bs(order, baris.get(b["product_id"]) or {}))
             punya = round(float((av.get("by_entity") or {}).get(ent["id"], 0.0)), 4)
             # UAT 24 Okt (P10.6) — yang bisa langsung berganti pemilik hanya stok di gudang yang BOLEH dipakai PT
             # pembeli (gudang bersama). Sisanya ada di gudang khusus penjual → pindahkan dulu (Transfer Gudang).
