@@ -214,3 +214,11 @@ Kata pemilik: "tidak rapih". Foto: `t38_barang_bs.png`. Yang terlihat: enam bari
 * "Angka untuk Sukacita Textile" mengulang PT yang sudah tertulis di kanan atas. Komponen itu (`EntityScopeBanner`) dipakai di 35 berkas.
 * Usul: satu bilah menempel di tabel: kotak cari, satu saringan Bentuk, satu saringan Keadaan, jumlah barang, lalu tombol Turunkan ke BS dan Terima karung di kanan. Stok BS dan Penghapusan menjadi tab dalam. Keterangan PT hanya tampil bila datanya mencakup lebih dari satu PT.
 * Layar lain yang menaruh deretan saringan lepas di atas tabel tanpa bilah bersama (9, dari pencarian kode, belum dilihat satu per satu): `inventory/bs/BsStokList.jsx`, `tanya/TanyaActions.jsx`, `sales/ReturnRollsPanel.jsx`, `purchasing/Supplier360Panel.jsx`, `purchasing/Makloon360Panel.jsx`, `pdf/PdfEditorTabs.jsx`, `inventory/bs/BsPenghapusanView.jsx`, `hr/MyPayslipCard.jsx`, `crm/rincian/DaftarBagian.jsx`.
+
+## T-39. BOM Produksi In-House: apa bedanya dengan makloon
+Kata pemilik: "ini apa bedanya dengan di makloon ?". Foto: `t39_bom_inhouse.png`.
+* Beda artinya: in-house = PT mengerjakan sendiri (perintah kerja, bahan dari gudang sendiri, biaya overhead; `mfg_boms`, `mfg_work_orders`). Makloon = dikerjakan mitra (SPK, surat jalan, ongkos jasa, tagihan).
+* Bahan dan hasilnya sama-sama "BOM", tetapi dicatat terpisah: `mfg_boms` untuk in-house, `process_recipes` untuk makloon. Keputusan K-65 ("BOM produksi in-house disatukan ke rute") baru jalan sebagian: rute bisa menunjuk BOM in-house, tetapi BOM-nya tetap dibuat di menu ini.
+* Judul menu juga tidak cocok dengan isinya: namanya BOM, yang pertama terbuka Perintah kerja; letaknya di Gudang; ada tautan "Resep makloon" ke menu lain (pola T-35).
+* **Usul:** satu BOM per barang (T-29), dan tiap langkahnya memilih dikerjakan mitra atau dikerjakan sendiri. Menu ini tinggal Perintah kerja, bernama "Produksi Sendiri". Bila tidak ada PT yang memproduksi sendiri, menunya disembunyikan lewat pengaturan, bukan dihapus.
+* **Perlu dijawab pemilik:** apakah ada PT yang memproduksi sendiri.
