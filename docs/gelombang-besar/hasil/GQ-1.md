@@ -29,6 +29,9 @@ Status: `implemented_pending_review`. Asalnya: S1 sampai S6 di `PENERIMAAN_OCR_D
 * Dua kekurangan ketahuan saat dicoba di layar dan sudah dibetulkan: kartu tugas di HP tidak menandai pesanan yang menunggu QC, dan kabar ke
   sales menyebut "tidak lolos QC pesanan" dua kali.
 
+* Gate cepat pada kode akhir: tujuh merah lama yang sama dengan main. Satu merah baru, indeks kunci pengaturan belum diperbarui sesudah kunci QC
+  ditambah; sudah dibuat ulang dan pemeriksanya hijau.
+
 ## Dampak ke fitur lain
 
 * Daftar pesanan sales: alasan pesanan tertahan (menunggu QC, sebagian pending) kini tampil lebih dulu, sebelumnya terpotong di kolom sempit.

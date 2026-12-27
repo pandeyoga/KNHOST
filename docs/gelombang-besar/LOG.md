@@ -347,6 +347,9 @@ Lihat juga `KEPUTUSAN.md` bagian "Menunggu pemilik".
 - **27 Des, pemeriksaan semua fitur.** Pemilik: "semua temuan tampung jangan langsung mulai ... karena saya ingin verifikasi dulu semuanya". Gudang,
   logistik, Tanya KN, WorkHub, handheld, printer, dan reader diperiksa dan ditulis sebagai laporan. Tidak ada yang diperbaiki sebelum pemilik memilih.
 - `tests/test_l05_l06_t1_iter199.py::test_receive_shared_warehouse_ok` gagal juga di kode sebelum GQ-1: persiapan datanya usang.
+- **27 Des, semua pemeriksaan selesai.** 1.151 aktivitas dicek: gudang 528, logistik 187, Tanya KN 164, WorkHub 83, handheld 63, printer 38, reader 88. Laporan:
+  `DAFTAR_FITUR_GUDANG.md`, `DAFTAR_FITUR_LOGISTIK.md`, `TANYA_KN_KEMAMPUAN.md`, `WORKHUB_KEKURANGAN.md`, `ALAT_HANDHELD_PRINTER_GERBANG.md`. Nomor temuan
+  (GD, LG, AI, WH, HH, PR, RD) tetap. **Belum ada yang boleh dikerjakan sebelum pemilik memutus per nomor.**
 
 ## Temuan di luar unit
 

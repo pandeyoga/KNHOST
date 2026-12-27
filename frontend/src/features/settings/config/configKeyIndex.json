@@ -1002,6 +1002,14 @@
    "kualitas",
    "inspeksi"
   ],
+  "qc.pesanan_sebelum_muat": [
+   "kualitas",
+   "inspeksi"
+  ],
+  "qc.pesanan_contoh_gagal_semua": [
+   "kualitas",
+   "inspeksi"
+  ],
   "qc.defect_codes": [
    "kualitas",
    "inspeksi"
