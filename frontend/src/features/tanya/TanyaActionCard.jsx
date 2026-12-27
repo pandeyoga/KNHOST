@@ -315,8 +315,6 @@ function ActionCardV2({ doc, setDoc, proposalId, onChanged }) {
       else if (d.status === "awaiting_second") toast({ title: "Kartu menunggu persetujuan orang kedua" });   // AG-T5
       else toast({ title: okMsg });
     } catch (e) {
-      const d = e?.response?.data?.detail;
-      if (d?.code && d.po_ke !== undefined) { setGalatForm(e); setForm(d.po_ke); return; }   // PO-nya butuh alasan: formnya dibuka lagi
       toast({ title: "Gagal", description: apiErrorText(e, ""), variant: "destructive" });
       if (e?.response?.status === 409) fetchAction(proposalId).then(done).catch(() => {});   // status terkini
     } finally { setBusy(false); }

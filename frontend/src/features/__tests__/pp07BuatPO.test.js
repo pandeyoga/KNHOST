@@ -105,3 +105,24 @@ test("kartu Tanya KN: draf yang barangnya sudah diminta diperiksa di form, alasa
   expect(mockConfirm.mock.calls[1][1].pos[0]).toMatchObject({ separate_reason: "contoh toko", ship_to_site_id: "situs1", items: [{ product_id: "p1", quantity: 10, price: 54864 }] });
   expect(q("tanya-action-status").textContent).toContain("PO-9");
 });
+
+test("kartu Tanya KN berisi beberapa PO: PO yang butuh alasan membuka formnya sendiri, lalu semuanya disetujui bersama", async () => {
+  const po = (n) => ({ supplier_id: "s1", supplier_name: `Pemasok ${n}`, ship_to_site_id: "situs1", ship_to_site_name: "Lokasi A", open_requests: [],
+    items: [{ product_id: `p${n}`, sku: `K-${n}`, product_name: `Kain ${n}`, quantity: 10, unit: "yard", price: 1000, expected_grade: "A" }] });
+  const kartu = { id: "k2", type: "draft_po", status: "pending", title: "Draf", entity_id: "ent_ksc", payload: { pos: [po(1), po(2)] } };
+  mockFetch.mockResolvedValue(kartu);
+  mockConfirm.mockRejectedValueOnce({ response: { status: 409, data: { detail: { code: "BUKAN_PEMENANG", po_ke: 1, message: "Pemasok 2 bukan pemenang sample" } } } })
+    .mockResolvedValue({ ...kartu, status: "confirmed", result: ["PO-1", "PO-2"] });
+  await pasang(<EntityScopeContext.Provider value={{ selectedEntity: "ent_ksc", entities: [], canWrite: true }}><TanyaActionCard proposalId="k2" /></EntityScopeContext.Provider>);
+  await klik("tanya-action-confirm");
+  expect(q("po-create-modal").textContent).toContain("Periksa draf PO Pemasok 2");
+  expect(q("po-supplier-reason").textContent).toContain("bukan pemenang sample");
+  await isi("po-supplier-reason-isi", "pemenang kehabisan benang");
+  await klik("submit-po-button");
+  expect(q("po-create-modal")).toBeNull();
+  expect(mockConfirm).toHaveBeenCalledTimes(1);          // belum disetujui: PO lainnya masih bisa diperiksa
+  await klik("tanya-action-confirm");
+  const pos = mockConfirm.mock.calls[1][1].pos;
+  expect(pos[0]).toEqual({ items: [{ quantity: 10 }] });
+  expect(pos[1]).toMatchObject({ supplier_reason: "pemenang kehabisan benang", items: [{ product_id: "p2", quantity: 10, price: 54864 }] });   // harganya dicari lagi saat formnya dibuka
+});
