@@ -67,7 +67,7 @@ const kosong = (v, teks) => (v ? v : <span className="text-kn-text-2">{teks}</sp
 function rincianProduk(row) {
   const benang = [row.yarn_count ? `${row.yarn_count}${row.yarn_count_system ? ` ${row.yarn_count_system}` : ""}` : null, row.yarn_material,
     row.yarn_ply ? `${row.yarn_ply} ply` : null, row.yarn_twist ? `puntiran ${row.yarn_twist}` : null, row.yarn_dye_status];
-  const kain = [row.fabric_type, Number(row.gramasi) > 0 ? `${row.gramasi} gsm` : null, Number(row.lebar) > 0 ? `lebar ${row.lebar}` : null];
+  const kain = [row.fabric_type, Number(row.gramasi) > 0 ? `${formatQty(row.gramasi)} gsm` : null, Number(row.lebar) > 0 ? `lebar ${formatQty(row.lebar)}` : null];
   return {
     title: row.name,
     body: `${row.sku || "SKU —"}${row.category ? ` · ${row.category}` : ""}${row.variant ? ` · ${row.variant}` : ""}${row.description ? ` — ${row.description}` : ""}`,

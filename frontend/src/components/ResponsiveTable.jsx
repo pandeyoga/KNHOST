@@ -78,6 +78,12 @@ function isiKosong(empty) {
   return { title: empty };
 }
 
+/** Kolom penanda "baris ini bisa ditekan": nomor atau nama, yaitu kolom judul/sub-judul berjudul yang paling kiri. */
+function kolomBuka(cols) {
+  const berjudul = cols.filter((c) => typeof c.header === "string" && c.header.trim());
+  return (berjudul.find((c, i) => c.mobile === "title" || c.mobile === "subtitle" || (!c.mobile && i === 0)) || berjudul[0] || cols[0])?.key;
+}
+
 /** Peran tiap kolom di kartu HP. */
 function mobileRoles(columns) {
   return columns.map((c, i) => c.mobile || (i === 0 ? "title" : "field"));
@@ -179,6 +185,7 @@ export default function ResponsiveTable({
   const muat = useKolomMuat({ cols, aktif: !cards, kunciIsi: `${cols.map((c) => c.key).join()}|${list.length}|${list.length ? `${keyOf(rowKey, list[0], 0)}|${keyOf(rowKey, list[list.length - 1], list.length - 1)}` : kind}` });
   const tampil = muat.lipat.length ? cols.filter((c) => !muat.lipat.includes(c.key)) : cols;
   const aksiCls = `rt-actions${stickyActions || muat.geser ? " rt-sticky" : ""}`;
+  const buka = clickable ? kolomBuka(tampil) : null;
   const lebarBaris = tampil.length + (actions ? 1 : 0);
 
   let body;
@@ -223,7 +230,7 @@ export default function ResponsiveTable({
                 onKeyDown={clickable ? (e) => { if (e.key === "Enter" && e.target === e.currentTarget) onRowClick(row); } : undefined}>
                 {tampil.map((c) => {
                   const isi = cellOf(c, row, i);
-                  return <td key={c.key} title={tipOf(isi)} className={colCls(c, c.className)} style={c.lebar ? { maxWidth: c.lebar } : undefined}>{isi}</td>;
+                  return <td key={c.key} title={tipOf(isi)} className={colCls(c, `${c.className || ""}${c.key === buka ? " rt-buka" : ""}`.trim())} style={c.lebar ? { maxWidth: c.lebar } : undefined}>{isi}</td>;
                 })}
                 {actions && <td className={aksiCls} onClick={(e) => e.stopPropagation()}>{actions(row)}</td>}
               </tr>

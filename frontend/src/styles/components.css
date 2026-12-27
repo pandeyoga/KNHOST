@@ -466,7 +466,7 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
   background: transparent; border: 0; border-bottom: 2px solid transparent; cursor: pointer;
   transition: color .14s ease, border-color .14s ease;
 }
-.tab-button:hover:not(:disabled) { color: var(--kn-action); }
+.tab-button:hover:not(:disabled, .active) { color: var(--kn-text); }   /* biru hanya milik tab yang aktif (T-17, T-27) */
 .tab-button.active { color: var(--kn-action); border-bottom-color: var(--kn-action); }
 .tab-badge {
   display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px;
@@ -804,7 +804,7 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
   border: 1px solid var(--kn-button-border); border-radius: 999px; background: var(--kn-surface); color: var(--kn-neutral);
   font-size: 12px; font-weight: 600; white-space: nowrap; transition: background-color .15s, border-color .15s, color .15s;
 }
-.filter-chip:hover { border-color: var(--kn-action); color: var(--kn-action); }
+.filter-chip:hover:not(.active) { border-color: var(--kn-field-border); background: var(--kn-side); color: var(--kn-text); }
 .filter-chip.active { background: var(--kn-action-soft); border-color: var(--kn-action); color: var(--kn-action); }
 .filter-chip-count {
   min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--kn-neutral-soft); color: var(--kn-text-2);
@@ -834,6 +834,8 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 .rt-foot > .kn-pager { padding: 0; }
 .rt .kn-pager:not(.rt-foot > .kn-pager, td .kn-pager) { padding: 8px 12px; border-top: 1px solid var(--kn-line); background: var(--kn-side); }
 .rt .data-table tr.rt-clickable { cursor: pointer; }
+/* Baris yang bisa ditekan membuka rincian: nomor atau namanya biru seperti tautan (kelas `rt-buka` dipasang ResponsiveTable). */
+.rt .data-table tr.rt-clickable > td.rt-buka, .rt .data-table tr.rt-clickable > td.rt-buka :is(b, strong, .font-bold, .font-semibold, .font-medium):not(.kn-badge *, button *, [class*="text-kn-"]) { color: var(--kn-action); font-weight: 600; }
 .rt .data-table tr.rt-clickable:focus-visible { outline: 2px solid var(--kn-focus); outline-offset: -2px; }
 .rt .data-table td { max-width: var(--rt-cell-max, 260px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rt .data-table tbody tr.rt-active, .rt-card.rt-active { background: var(--kn-action-soft); }
