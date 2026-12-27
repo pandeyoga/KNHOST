@@ -9,12 +9,14 @@ Penilaian manusia (tidak pernah ditulis skrip ini):
   putusan_pintu_resmi.json
     kerja   {id pekerjaan: {bagian: "A01".."A30" | "B", resmi, aturan, tutup: [awal nama pintu], pintas: [awal nama pintu], beri_tombol: [awal nama pintu], syarat}}
             Yang tidak tercantum dan nilainya "wajar" memakai pintu_usulan dari pekerjaan.jsonl.
+    kerja_menyusul  sama dengan kerja, untuk pekerjaan yang baru ada sesudah keluaran yang ditunda masuk; dilewati selama pekerjaannya belum ada
     nasib   pola nama pintu untuk nasib bawaan: tutup, otomatis, pintas (dicoba berurutan sesudah `tutup` dan `pintas` milik pekerjaannya)
     a       baris Bagian A; {n:id} diganti jumlah pintu pekerjaan itu; gabung = nomor K, N, S di hasil/L/L9_kembar.md
     a_rinci, sudah, satukan, c, lama   isi tabel lainnya; c diurutkan skrip menurut temuan berat yang ditahannya
   putusan_paket.json
     paket   urutan = urutan pengerjaan; temuan = nomor PG; butuh = kunci paket yang harus lebih dulu; tunggu = nomor A, kunci c, atau PENCEGAHAN;
             masalah_lama = awal nomor masalah lama di luar audit
+    menyusul  {kode temuan: kunci paket} untuk temuan yang belum bernomor saat putusan ditulis; dipakai begitu nomornya ada
     bawaan  {bidang: kunci paket} untuk temuan sedang dan ringan yang tidak disebut di paket mana pun
 Nomor C dan PP disimpan di nomor_keputusan.json dan tidak berubah saat dijalankan ulang.
 Sesudah temuan susulan masuk: jalankan gabung.py, lalu skrip ini; yang dilaporkan kurang ditambahkan ke putusan_*.json."""
@@ -69,6 +71,7 @@ def susun_pintu(kerja, temuan, P):
         if t["bukti_uji"] != "terbantah": milik[t["pekerjaan"]].append(t)
     pola = {k: re.compile(v, re.I) for k, v in P["nasib"].items()}; keluar = []
     ganda = {k["id"]: k for k in kerja if k["jumlah_pintu"] > 1}
+    P["kerja"].update({i: v for i, v in P.get("kerja_menyusul", {}).items() if i in ganda and i not in P["kerja"]})
     galat += [f"putusan untuk pekerjaan yang tidak dikenal atau pintunya tinggal satu: {i}" for i in P["kerja"] if i not in ganda]
     for i, k in ganda.items():
         u = P["kerja"].get(i, {}); resmi = u.get("resmi") or ("" if k["nilai"] != "wajar" else (k["pintu_usulan"] or "").strip())
@@ -157,7 +160,8 @@ def tulis_pintu(pintu, P, T, C):
             b += ["| Pekerjaan | Pintu | Pintu resmi | Aturan yang disatukan | Ditutup |", "|---|---|---|---|---|"]
             b += [f"| {sel(y['nama'])} | {y['jumlah_pintu']} | {sel(y['pintu_resmi'])} | {sel(y['aturan'])} | {sel('; '.join(dict.fromkeys(awam(p['nama']) for p in y['pintu_lain'] if p['nasib'] == 'ditutup'))) or '-'} |" for y in beda] + [""]
         if sama: b += [f"Aturannya sudah sama atau bedanya memang disengaja ({len(sama)}): " + "; ".join(y["nama"][0].lower() + y["nama"][1:] if not y["nama"][:2].isupper() else y["nama"] for y in sama) + ".", ""]
-    b += [f"## Bagian C. Pertanyaan usaha lain ({len(C)})", "", "Urut dari yang menahan perbaikan paling banyak. Bila Anda hanya sempat menjawab delapan, jawab delapan yang pertama. Perbaikan yang menunggunya boleh mulai dengan saran sebagai isian awal yang bisa Anda ubah, kecuali yang menyangkut data nyata.", ""]
+    susul = [x["no"] for i, x in enumerate(C) if x["berat"] and any(y["berat"] < x["berat"] or (y["berat"] == x["berat"] and len(y["temuan"]) < len(x["temuan"])) for y in C[:i])]
+    b += [f"## Bagian C. Pertanyaan usaha lain ({len(C)})", "", "Urut dari yang menahan perbaikan paling banyak. Bila Anda hanya sempat menjawab delapan, jawab delapan yang pertama. " + (f"Pertanyaan yang datang belakangan mendapat nomor di belakang supaya jawaban lama tidak bergeser; di antaranya {', '.join(susul)} juga menahan temuan berat. " if susul else "") + "Perbaikan yang menunggunya boleh mulai dengan saran sebagai isian awal yang bisa Anda ubah, kecuali yang menyangkut data nyata.", ""]
     for x in C:
         b += [f"**{x['no']}. {x['tanya']}**", "", f"* Pilihan: {'; '.join(x['pilihan'])}.", f"* Saran: {x['saran']}", f"* Kalau dibiarkan seperti sekarang: {x['akibat']}"]
         b += [f"* Keputusan lama yang berhubungan: {x['keputusan_lama']}."] if x["keputusan_lama"] else []
@@ -172,6 +176,9 @@ def susun_paket(temuan, lama, P, R, C, pintu):
     kunci = {x["kunci"]: x for x in isi}; ka = {a["no"] for a in R["a"]}; kc = {x["kunci"]: x["no"] for x in C}
     m = nomori("PP", [x["kunci"] for x in isi], "PP-")
     for x in isi: x["no"] = m[x["kunci"]]
+    nomor = json.loads((B / "nomor.json").read_text(encoding="utf8"))
+    for r, k in P.get("menyusul", {}).items():
+        if nomor.get(r) in T and k in kunci and not any(nomor[r] in x["temuan"] for x in isi): kunci[k]["temuan"] = kunci[k]["temuan"] + [nomor[r]]
     for x in isi:
         for t in x["temuan"]:
             if t not in T: galat.append(f"{x['kunci']}: {t} tidak ada di daftar temuan, atau sudah terbantah"); continue

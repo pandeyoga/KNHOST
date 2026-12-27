@@ -12,13 +12,15 @@ Penilaian manusia ada di hasil/B/putusan_*.json (tidak pernah ditulis skrip ini)
   putusan_temuan.json  gabung [[induk, anggota, ...]], mirip [[..]], pekerjaan {induk: baku}, tambahan [temuan baru gelombang B, termasuk asal masalah_lama],
                        berat {kode: {berat, alasan}} = berat sesudah dibuktikan, bukti_uji {kode: {hasil, alasan}} bila hitungan otomatis tidak tepat,
                        netral {kode: {judul, ...}} = kalimat pengganti untuk celah akses (rinciannya di luar repo)
+                       tunda [paket] = keluaran yang belum final, mis. ["L10"]: berkasnya dilewati sampai namanya dihapus dari sini; putusan yang sudah menunjuknya boleh ditulis lebih dulu
   putusan_kelas.json   {kode: {kelompok, menyangkut}} bila perkiraan `kira_kelas` tidak tepat
   putusan_masalah_lama.json  masalah yang sudah diketahui sebelum audit dan putusannya masing-masing
   putusan_angka.json   kelompok angka beserta beda rumusnya
   putusan_pola.json    sebab yang sama, kalimatnya, dan temuan mana masuk ke mana
 nomor.json menyimpan nomor PG tiap temuan; nomor yang sudah dipakai tidak pernah berubah, temuan susulan mendapat nomor berikutnya.
 Kode temuan: "P07:kunci" (gelombang A), "C/P07:kunci" dan seterusnya (gelombang C, D, E, L), "B:angka..." dan "B:lama..." (gelombang B).
-Sesudah ada temuan susulan: jalankan, baca `usul`, catat yang kembar di putusan_temuan.json (yang pertama = induk), jalankan lagi."""
+Sesudah ada temuan susulan: hapus paketnya dari `tunda`, jalankan, baca `usul` (temuan yang belum dinilai, lalu usul berat yang belum diputus),
+catat yang kembar di putusan_temuan.json (yang pertama = induk), jalankan lagi, lalu jalankan pintu_resmi.py."""
 import json, re, sys
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -43,9 +45,12 @@ def putusan(n):
     f = B / f"putusan_{n}.json"
     return json.loads(f.read_text(encoding="utf8")) if f.exists() else {}
 
+TUNDA = set(putusan("temuan").get("tunda", []))
+ditunda = lambda kode: re.sub(r"^[A-Z]/", "", str(kode)).split(":")[0].split("@")[-1] in TUNDA
+
 def semua(jenis, gel="A"):
     """Semua baris satu jenis berkas dari satu gelombang. Nama paketnya = nama berkas sebelum titik pertama."""
-    return [{**x, "_p": f.name.split(".")[0], "_g": gel} for f in sorted(A.glob(f"hasil/{gel}/*.jsonl")) if f.name.split(".")[1:-1] == ([jenis] if jenis else []) for x in baca(f)]
+    return [{**x, "_p": f.name.split(".")[0], "_g": gel} for f in sorted(A.glob(f"hasil/{gel}/*.jsonl")) if f.name.split(".")[0] not in TUNDA and f.name.split(".")[1:-1] == ([jenis] if jenis else []) for x in baca(f)]
 
 def daftar(x):
     return x if isinstance(x, list) else [x] if x else []
@@ -330,9 +335,9 @@ def periksa():
     peta = json.loads((B / "nama.json").read_text(encoding="utf8")); kerja = baca(B / "pekerjaan.jsonl"); id_ = [x["id"] for x in kerja]
     g += [f'nama belum terpeta: {x["id"]}@{x["_p"]}' for x in semua("pekerjaan") if f'{x["id"]}@{x["_p"]}' not in peta] + [f"pekerjaan dobel: {k}" for k, n in Counter(id_).items() if n > 1]
     g += [f"bidang tidak dikenal: {x['id']}" for x in kerja if x["bidang"] not in BIDANG] + [f'{x["no"]}: pekerjaan {x["pekerjaan"]} tidak ada di pekerjaan.jsonl' for x in hasil if x["pekerjaan"] not in id_]
-    g += [f"aturan nama tidak terpakai: {k}" for k in NAMA.get("aturan", {}) if not k.endswith("@*") and k not in peta]
+    g += [f"aturan nama tidak terpakai: {k}" for k in NAMA.get("aturan", {}) if not k.endswith("@*") and k not in peta and not ditunda(k)]
     ap = {f'{x["_p"]}:{x["id"]}:{p["nama"]}' for x in semua("pekerjaan") for p in x["pintu"]}; g += [f"putusan pintu tidak dikenal: {c}" for d in putusan("pintu").values() for s in d for c in s if c not in ap]
-    r = {x["ref"] for x in T}; P = putusan("temuan"); g += [f"putusan temuan tidak dikenal: {q}" for d in P.get("gabung", []) + P.get("mirip", []) + [P.get(n, {}) for n in ("berat", "bukti_uji", "netral")] + [putusan("kelas")] for q in d if q not in r]
+    r = {x["ref"] for x in T}; P = putusan("temuan"); g += [f"putusan temuan tidak dikenal: {q}" for d in P.get("gabung", []) + P.get("mirip", []) + [P.get(n, {}) for n in ("berat", "bukti_uji", "netral")] + [putusan("kelas")] for q in d if q not in r and not ditunda(q)]
     lama = baca(B / "masalah_lama.jsonl"); g += [f'masalah lama {x["sumber"]} tanpa putusan' for x in lama if x["putusan"] not in ("tercakup", "ditambahkan", "sudah_tidak_ada", "di_luar_audit") or x["putusan"] in ("tercakup", "ditambahkan") and not x["temuan"]]
     g += [f"masalah lama dobel: {k}" for k, n in Counter(x["sumber"] for x in lama).items() if n > 1] + [f'{x["no"]}: pola {x.get("pola")} tidak dikenal' for x in hasil if x.get("pola") not in {p["kode"] for p in putusan("pola")["pola"]}]
     ag = baca(B / "angka.jsonl"); ada = {i for x in ag for i in x["anggota"]}; g += [f'angka tidak masuk: {x["id"]}' for x in semua("angka") if x.get("nama") not in ("-", "", None) and x["id"] not in ada]
@@ -349,6 +354,12 @@ def usul():
         if x["ref"] in sudah or x["_g"] == "B": continue
         s = sorted(((sum(any(f == f2 and abs(l - m) <= 6 for f2, m in ev(y)) for f, l in ev(x)) * .3 + bobot(kata(x) & kata(y)) / (bobot(kata(x)) or 1), y["ref"], y["judul"]) for y in T if y["ref"] != x["ref"]), reverse=True)[:3]
         print(f'{no.get(x["ref"], "?")} {x["ref"]} [{x["berat"]}] {x["judul"]}\n' + "\n".join(f"     {n:.2f} {no.get(r, '?')} {r} {j}" for n, r, j in s))
+    kunci = defaultdict(list); berat = {x["no"]: x["berat"] for x in baca(B / "temuan.jsonl")}
+    for x in T: kunci[x["kunci"]].append(x["ref"])
+    for g in "CDE":   # pembuktian yang mengusulkan berat lain dan belum ada putusannya di `berat`
+        for u in semua("", g):
+            q = u.get("koreksi"); b = (q.get("berat") if isinstance(q, dict) else None) or u.get("berat_usul"); r = [k for d in daftar(u.get("kunci")) for k in kunci.get(d, [])]
+            if b and r and not any(k in nilai.get("berat", {}) for k in r) and b != berat.get(no.get(r[0])): print(f'USUL BERAT {no.get(r[0], "?")} {berat.get(no.get(r[0]))} -> {b} ({g}/{u["_p"]}) {r[0]}: {q.get("sebab", "") if isinstance(q, dict) else q or ""}')
 
 if __name__ == "__main__":
     apa = sys.argv[1] if len(sys.argv) > 1 else ""

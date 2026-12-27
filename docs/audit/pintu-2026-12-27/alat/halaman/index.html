@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8">
+<title>Audit pintu ganda KNHOST</title>
+<meta name="claude:search" content="Laporan audit aplikasi ERP tekstil: pekerjaan yang bisa diselesaikan lewat beberapa layar dengan aturan berbeda. Pembaca menyetujui atau menolak usul per nomor, membaca urutan perbaikan, mencari temuan, dan menyalin aturan kerja sementara untuk tim. Kepala biru tua, kartu putih, tombol setuju dan tidak.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1526);--ink:light-dark(#18213a,#e8ebf5);--soft:light-dark(#54607c,#a5aec6);--kain:light-dark(#1b2c66,#17224c);--panel:light-dark(#eef1fa,#19213a);--line:light-dark(#d3d9ea,#2c3657);--merah:light-dark(#b8261f,#ff8d80);--ya:light-dark(#0b6e63,#5fd3c0);--yabg:light-dark(#dcf3ee,#12352f);--tdkbg:light-dark(#fbe3e0,#411d1b);--ubbg:light-dark(#e4e9fb,#243161)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
+h1{font-size:clamp(30px,5vw,48px);line-height:1.06;font-weight:800;margin:0 0 14px;text-wrap:balance;max-width:20ch}
+h2{font-size:clamp(23px,3vw,31px);line-height:1.12;font-weight:800;margin:0 0 8px;text-wrap:balance}
+h3{font-size:18px;line-height:1.3;font-weight:700;margin:0}
+p{margin:0 0 12px;max-width:70ch}
+.w{max-width:1120px;margin:0 auto;padding-inline:max(4vw,16px)}
+.kepala{background:var(--kain);color:#fff;padding-block:clamp(28px,5vw,52px)}
+.kepala p{color:#d8dffa}
+.dua{display:grid;gap:28px 48px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:880px){.dua{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.corong div{margin-bottom:12px}
+.corong i{display:block;height:34px;border-radius:4px;background:#fff;min-width:14px}
+.corong div:nth-child(2) i{background:#ffb1a6}.corong div:nth-child(3) i{background:#8ff0df}
+.corong b{font-size:25px;font-weight:800;margin-right:8px;font-variant-numeric:tabular-nums}
+.corong span{color:#d8dffa}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+nav .w{display:flex;gap:4px;overflow-x:auto}
+nav a{flex:none;padding:14px 12px;color:var(--soft);text-decoration:none;font-weight:600;font-size:15px;border-bottom:3px solid transparent}
+nav a[aria-current=page]{color:var(--ink);border-color:var(--merah)}
+main{padding-block:28px 72px}
+section{display:none}section.on{display:block}
+.blok{margin-top:34px}
+[hidden]{display:none!important}
+.kartu{scroll-margin-top:136px;border:1px solid var(--line);border-radius:10px;padding:18px;margin-top:14px}
+.kartu.setuju,.kartu.saran,.kartu.pilih{border-color:var(--ya)}.kartu.tidak{border-color:var(--merah)}.kartu.ubah{border-color:light-dark(#4660c4,#8ea3f5)}
+.no{font-weight:700;color:var(--soft);font-size:14px}
+dl{margin:10px 0 0;display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+dt{font-weight:700;font-size:14px;color:var(--soft)}dd{margin:0}
+@media(min-width:700px){dl{grid-template-columns:132px minmax(0,1fr);gap:8px 16px}dt{padding-top:2px}}
+.usul{background:var(--panel);padding:10px 12px;border-radius:8px}
+.aksi{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;align-items:center}
+button,select,input,textarea{font:inherit;color:inherit}
+button{min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid var(--line);background:var(--bg);font-weight:600;cursor:pointer;text-align:start}
+button:hover{border-color:var(--soft)}
+:is(button,a,input,select,textarea,summary):focus-visible{outline:3px solid light-dark(#4660c4,#8ea3f5);outline-offset:2px}
+button[aria-pressed=true]{background:var(--yabg);border-color:var(--ya);color:var(--ya)}
+button[data-j=tidak][aria-pressed=true]{background:var(--tdkbg);border-color:var(--merah);color:var(--merah)}
+button[data-j=ubah][aria-pressed=true]{background:var(--ubbg);border-color:light-dark(#4660c4,#8ea3f5);color:var(--ink)}
+.utama{background:var(--kain);color:#fff;border-color:var(--kain)}
+textarea,input,select{width:100%;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+textarea{margin-top:10px;min-height:76px;resize:vertical}
+details{margin-top:12px}summary{cursor:pointer;font-weight:600;color:var(--soft);min-height:32px}
+.bar{position:sticky;top:53px;z-index:4;background:var(--bg);border-block:1px solid var(--line);padding:10px 0;margin-top:16px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+.bar strong{font-variant-numeric:tabular-nums}.bar .st{color:var(--soft);font-size:14px}
+.saring{display:grid;gap:10px;margin-top:14px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+table{width:100%;border-collapse:collapse;margin-top:14px;font-size:15px}
+th{background:var(--kain);color:#fff;text-align:start;padding:10px 12px;font-weight:600;font-size:14px}
+td{padding:11px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+.scroll{overflow-x:auto}
+.tag{display:inline-block;font-size:13px;font-weight:700;padding:2px 9px;border-radius:99px;background:var(--panel);color:var(--soft)}
+.tag.berat{background:var(--tdkbg);color:var(--merah)}
+.bid div{display:grid;grid-template-columns:minmax(0,170px) minmax(0,1fr) 30px;gap:10px;align-items:center;font-size:15px;margin-top:7px}
+.bid i{display:block;height:16px;border-radius:3px;background:var(--merah)}.bid b{text-align:end;font-variant-numeric:tabular-nums}
+ul{padding-inline-start:20px;margin:8px 0 0}li{margin-bottom:7px;max-width:74ch}
+.catatan{background:var(--panel);border-radius:10px;padding:16px 18px;margin-top:18px}
+.catatan p:last-child{margin:0}
+.kepalakartu{display:flex;justify-content:space-between;gap:12px;align-items:start;flex-wrap:wrap}
+.langkah{counter-reset:l;list-style:none;padding:0}.langkah li{counter-increment:l;position:relative;padding-inline-start:44px;margin-bottom:16px;min-height:32px}
+.langkah li::before{content:counter(l);position:absolute;inset-inline-start:0;top:0;width:30px;height:30px;border-radius:50%;background:var(--kain);color:#fff;font-weight:700;display:grid;place-items:center}
+a{color:light-dark(#2943a8,#a9b9ff)}
+@media(max-width:600px){table{font-size:15px}.stack thead{display:none}.stack tr{display:grid;padding-block:12px;border-bottom:1px solid var(--line)}.stack td{border:0;padding:3px 0}.stack td::before{content:attr(data-l);display:block;font-size:13px;font-weight:700;color:var(--soft)}.stack td:empty{display:none}.bar{position:static}.kartu{scroll-margin-top:66px}.aksi button{flex:1 1 auto}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style></head><body>
+<header class="kepala"><div class="w dua">
+<div><h1>{{total}} masalah, tetapi yang harus dibereskan dulu {{sumber}} sumber</h1>
+<p>Audit ini mencari satu hal: pekerjaan yang bisa diselesaikan lewat beberapa layar, dengan aturan atau hasil yang berbeda. Belum ada satu pun yang diperbaiki. Semuanya menunggu jawaban Anda.</p>
+<p>Versi pertama, 28 Desember 2026. Tiga pemeriksaan masih berjalan, jadi angkanya masih bisa bertambah. Jawaban yang sudah Anda isi tidak hilang saat halaman ini diperbarui.</p></div>
+<div class="corong" aria-label="Dari semua masalah ke sumbernya">
+<div><b>{{total}}</b><span>masalah ditemukan</span><i style="width:100%"></i></div>
+<div><b>{{berat}}</b><span>berat: stok, uang, atau pajak bisa salah</span><i id="cb"></i></div>
+<div><b>{{sumber}}</b><span>sumber yang menutup semua yang berat</span><i id="cs"></i></div></div>
+</div></header>
+<nav aria-label="Bagian"><div class="w" id="nav"></div></nav>
+<main class="w">
+
+<section id="s-ringkasan">
+<h2>Yang perlu Anda lakukan</h2>
+<ol class="langkah">
+<li><h3>Jawab 8 pertanyaan pertama</h3>Ini yang paling banyak menahan perbaikan. <a href="#pertanyaan">Buka pertanyaan</a></li>
+<li><h3>Setujui 30 usul cara kerja</h3>Tiap usul menyebut satu pintu resmi dan pintu mana yang ditutup. Bila setuju semua, cukup satu tombol, lalu ubah nomor yang tidak cocok. <a href="#cara-kerja">Buka usul</a></li>
+<li><h3>Bagikan aturan sementara ke tim</h3>Berlaku sampai perbaikannya terpasang. Bagian gaji dan tutup Desember mendesak karena tinggal beberapa hari. <a href="#sementara">Buka aturan</a></li>
+</ol>
+<div class="dua blok"><div>
+<h2>Keadaan sebenarnya</h2>
+<ul>
+<li><b>Pencatatannya cukup kuat.</b> Pada kejadian yang diuji, klik dua kali, dua orang bersamaan, dan server mati di tengah umumnya tidak membuat catatan ganda.</li>
+<li><b>Yang lemah jalannya.</b> Dari {{kerja}} pekerjaan, {{ganda}} bisa dilakukan dari lebih dari satu tempat, dan aturannya sering berbeda.</li>
+<li><b>Buku yang seimbang belum tentu benar.</b> Di beberapa alur, stok dan bukunya salah bersama-sama, jadi pemeriksaan otomatis tetap hijau. Hitung fisik tetap perlu.</li>
+<li><b>Kapan yang berat muncul:</b> {{lapangan}} saat ada kejadian di lapangan, {{pintu}} tergantung pintu yang dipakai, dan {{biasa}} walau dipakai seperti biasa.</li>
+</ul></div><div>
+<h2>Di mana yang berat</h2><div class="bid" id="bid"></div></div></div>
+<div class="blok"><h2>Tiga sebab di balik separuh masalah</h2>
+<ul>
+<li><b>Aturannya dipasang di tombolnya</b>, bukan di tempat hasilnya dicatat. Tombol lain untuk pekerjaan yang sama tidak ikut aturan itu. Contoh: batas mutu toko hanya diperiksa saat Ganti roll.</li>
+<li><b>Satu catatan berubah, yang bergantung padanya tidak ikut.</b> Contoh: pesanan khusus batal, bahannya tetap dibelikan.</li>
+<li><b>Tiap pintu mengisi sendiri</b> harga, satuan, gudang, dan tanggalnya. Contoh: harga jual terisi sebagai harga beli.</li>
+</ul></div>
+<div class="blok"><h2>Yang terbukti aman</h2>
+<ul>
+<li>Pesanan dari komputer dan dari HP sales hasilnya sama persis.</li>
+<li>Satu pesanan 250 roll ke dua alamat dengan empat mobil, satu gagal kirim, dan alamat berubah di tengah jalan: uang, stok, piutang, dan kasnya cocok di akhir.</li>
+<li>Satu petugas mengopname barang tiga PT di satu gudang: hasilnya masuk ke PT pemiliknya masing-masing, asalkan dihitung per roll.</li>
+<li>Tagihan yang sama dibayar lewat lima cara: kas dan jurnalnya sama.</li>
+<li>Satu PT ditutup bulannya, dibuka lagi, dibetulkan, lalu ditutup lagi: stok dan piutang tetap cocok dengan buku.</li>
+</ul></div>
+</section>
+
+<section id="s-pertanyaan"><h2>Pertanyaan usaha</h2>
+<p>Hanya Anda yang tahu jawabannya. Urut dari yang paling menahan perbaikan. Yang belum dijawab boleh dimulai dengan saran sebagai isian awal yang bisa Anda ubah nanti, kecuali yang menyangkut data asli.</p>
+<div class="bar" data-bar="C"></div><div id="isiC"></div></section>
+
+<section id="s-cara-kerja"><h2>Usul cara kerja per tim</h2>
+<p>Usul di sini mengubah kebiasaan orang, jadi butuh jawaban Anda. Pekerjaan lain yang pintunya ganda cukup disatukan aturannya, dan orangnya tidak perlu mengubah apa pun. Tidak ada pintu yang ditutup sebelum isinya dipindahkan.</p>
+<div class="bar" data-bar="A"></div><div class="saring"><label>Tim<select id="tim"></select></label></div><div id="isiA"></div></section>
+
+<section id="s-kembar"><h2>Satu kebutuhan yang dibuatkan dua fitur</h2>
+<p>Semua 318 layar dinilai dari kode dan catatan lamanya, belum dengan menjalankannya. 18 pasangan diusulkan ditutup, 5 ditutup nanti, 29 tetap dua layar tetapi aturannya satu, dan 25 kelompok memang wajar. Jawabannya cukup sekali, di nomor usul yang tertulis di tiap baris.</p>
+<div class="catatan"><p><b>Kenapa jadi dua?</b> Dari 21 pasangan yang kembar atau belum selesai diganti, 15 sengaja dibuat sebagai pengganti tetapi yang lama tidak ditutup, 3 tumbuh sedikit demi sedikit, 2 tidak diketahui, dan 1 dibuat tanpa memakai yang sudah ada.</p></div>
+<table class="stack"><thead><tr><th>Ditutup</th><th>Dipertahankan</th><th>Pindahkan dulu</th><th>Jawab di</th></tr></thead><tbody id="tk"></tbody></table>
+<h3 class="blok">Ditutup nanti, menunggu syarat</h3>
+<table class="stack"><thead><tr><th>Ditutup</th><th>Syaratnya</th></tr></thead><tbody id="tn"></tbody></table></section>
+
+<section id="s-urutan"><h2>Urutan perbaikan</h2>
+<p>Disusun per sumber, bukan per temuan: satu aturan dibetulkan, banyak masalah selesai. Setiap paket dipasang bersama pemeriksa otomatisnya, supaya tidak kambuh. Besarnya adalah besar pekerjaan, bukan lamanya.</p>
+<div id="tahap"></div></section>
+
+<section id="s-masalah"><h2>Daftar masalah</h2>
+<p>{{terbukti}} terbukti saat dijalankan, {{sebagian}} terbukti sebagian, dan {{dibaca}} baru dibaca dari kode ({{dibaca_berat}}). Contoh angkanya dari data contoh, bukan data Anda.</p>
+<div class="saring"><label>Cari<input id="cari" type="search" placeholder="misalnya surat jalan"></label><label>Bagian<select id="fb"></select></label><label>Beratnya<select id="fw"><option value="berat">Berat</option><option value="sedang">Sedang</option><option value="ringan">Ringan</option><option value="">Semua</option></select></label></div>
+<p id="jml" class="blok" aria-live="polite"></p><div id="isiT"></div><div class="aksi"><button id="lagi">Tampilkan lagi</button></div></section>
+
+<section id="s-sementara"><h2>Aturan sementara untuk tim</h2>
+<p>Dipakai sampai perbaikannya terpasang. Salin per bagian, lalu kirim ke grup masing-masing.</p><div id="isiS"></div></section>
+
+<section id="s-cara"><h2>Cara audit dan batasnya</h2>
+<ul>
+<li><b>Yang diperiksa pekerjaannya, bukan layarnya.</b> {{kerja}} pekerjaan didaftar, dicari semua pintunya, lalu dijalankan lewat pintu yang berbeda dan hasilnya dibandingkan.</li>
+<li><b>Jalur tidak lancar.</b> Pekerjaan yang paling penting di tiap modul diberi 23 kejadian: datang sebagian, salah ketik, batal, dua orang bersamaan, server mati di tengah, bulan ditutup, dan lainnya.</li>
+<li><b>Alur ujung ke ujung.</b> Dari pesanan sampai uang masuk, dari beli sampai bayar, makloon, retur, antar-PT, gaji, dan tutup bulan. Di akhir tiap cerita, stok dan uangnya dicocokkan.</li>
+<li><b>Semua uji memakai salinan data contoh.</b> Data asli Anda tidak disentuh.</li></ul>
+<div class="catatan"><h3>Audit ini belum menangkap semuanya</h3>
+<p>Kemampuannya diukur dengan masalah lama yang sudah diketahui. Dari 40 yang belum pernah dipakai mengukur, 10 tertangkap lengkap, 20 sebagian, dan 10 terlewat. Karena itu tiga pemeriksaan tambahan dijalankan. Masalah lama yang menyangkut pintu ganda juga dimasukkan ke daftar ini, jadi tetap ikut diperbaiki.</p></div>
+<div class="blok"><h3>Yang belum diuji</h3><ul>
+<li>Data asli Anda. Pertanyaan C02 meminta izin memeriksanya, hanya membaca.</li>
+<li>Alat RFID, printer, dan gerbang sungguhan. Yang dipakai alat tiruan.</li>
+<li>Sebagian besar langkah dijalankan lewat server dengan isian yang sama seperti layarnya. Layar komputer dan HP dibuka untuk bagian tertentu saja.</li></ul></div>
+<div class="blok"><h3>Yang masih berjalan</h3><ul>
+<li>Keadaan barang yang sama tetapi ditulis berbeda di dua layar.</li><li>Jawaban Tanya KN, kabar, dan pengingat dibanding layarnya.</li><li>Pengujian temuan yang baru dibaca dari kode, termasuk 40 yang diambil acak.</li></ul></div>
+<p class="blok">Celah akses sengaja tidak ditulis di halaman ini. Itu disampaikan terpisah lewat obrolan.</p></section>
+</main>
+<script>
+{
+const $=(q,e=document)=>e.querySelector(q),$$=(q,e=document)=>[...e.querySelectorAll(q)];
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const md=s=>esc(s).replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/\*(.+?)\*/g,"<i>$1</i>");
+const TAB=[["ringkasan","Ringkasan"],["pertanyaan","Pertanyaan"],["cara-kerja","Usul cara kerja"],["kembar","Fitur kembar"],["urutan","Urutan perbaikan"],["masalah","Daftar masalah"],["sementara","Aturan sementara"],["cara","Cara audit"]];
+const BID={{bidang}};
+$("#cb").style.width=100*{{berat}}/Number("{{total}}".replace(/\./g,""))+"%";$("#cs").style.width=100*{{sumber}}/Number("{{total}}".replace(/\./g,""))+"%";
+$("#bid").innerHTML=BID.map(([n,j])=>`<div><span>${esc(n)}</span><i style="width:${100*j/BID[0][1]}%"></i><b>${j}</b></div>`).join("");
+$("#nav").innerHTML=TAB.map(([i,n])=>`<a href="#${i}">${n}</a>`).join("");
+const buka=()=>{const h=location.hash.slice(1),t=TAB.some(x=>x[0]===h)?h:/^[acp]\d+$/i.test(h)?(h[0].toLowerCase()==="a"?"cara-kerja":"pertanyaan"):"ringkasan";
+ $$("section").forEach(s=>s.classList.toggle("on",s.id==="s-"+t));$$("#nav a").forEach(a=>{const y=a.hash==="#"+t;y?a.setAttribute("aria-current","page"):a.removeAttribute("aria-current");if(y)a.parentNode.scrollLeft=a.offsetLeft-60});
+ const k=h!==t&&document.getElementById("k-"+h.toUpperCase());$(".kepala").hidden=t!=="ringkasan";if(k)k.scrollIntoView();else scrollTo(0,0)};
+addEventListener("hashchange",buka);buka();
+
+let KEP=[],J={},db=null,siap=false,kurung=null;const KUNCI="kn-audit-jawab",antre={},jalan={};
+try{J=JSON.parse(localStorage.getItem(KUNCI)||"{}")}catch{}
+const lokal=()=>{try{localStorage.setItem(KUNCI,JSON.stringify(J))}catch{}};
+const status=t=>$$(".bar .st").forEach(e=>e.textContent=t);
+const simpan=async no=>{lokal();if(!db||!siap){status(db===null&&siap?"Tersimpan di perangkat ini saja. Pakai Salin jawaban.":"Menyimpan…");antre[no]=1;return}
+ if(jalan[no]){antre[no]=1;return}jalan[no]=1;delete antre[no];status("Menyimpan…");
+ try{await db.doc("jawab/"+no).set(J[no]);status("Tersimpan")}catch{antre[no]=1;status("Belum tersimpan. Pakai Salin jawaban, atau coba lagi nanti.")}
+ jalan[no]=0;if(antre[no]&&$(".bar .st").textContent==="Tersimpan")simpan(no)};
+const waktu=()=>{const d=new Date,z=n=>String(n).padStart(2,"0");return `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`};
+const jawab=(no,j)=>{const l=J[no]||{};J[no]={j:l.j===j?"":j,c:l.c||"",t:waktu()};segar(no);bar();simpan(no)};
+const teks=k=>{const v=J[k.no];if(!v||!v.j)return"";return k.jenis==="A"?{setuju:"Setuju",tidak:"Tidak",ubah:"Ubah"}[v.j]:v.j==="saran"?"Ikut saran":k.pilihan[+v.j.slice(1)]??""};
+const segar=no=>{const e=document.getElementById("k-"+no),v=J[no]||{};if(!e)return;e.className="kartu "+(v.j?.startsWith("p")?"pilih":v.j||"");
+ $$("[data-j]",e).forEach(b=>b.setAttribute("aria-pressed",b.dataset.j===v.j));const t=$("textarea",e);if(document.activeElement!==t&&t.value!==(v.c||""))t.value=v.c||"";if(v.c||v.j==="ubah"||v.j==="tidak")t.hidden=false;$(".tulis",e).hidden=!t.hidden};
+const bar=()=>["A","C"].forEach(x=>{const d=KEP.filter(k=>k.jenis===x),n=d.filter(k=>J[k.no]?.j).length,e=$(`[data-bar=${x}]`);if(!e.dataset.ada){e.dataset.ada=1;
+ e.innerHTML=`<strong></strong><button class="semua"></button><button class="salin">Salin jawaban</button><span class="st" role="status"></span>`}
+ $("strong",e).textContent=`${n} dari ${d.length} terjawab`;const b=$(".semua",e);b.hidden=n===d.length;b.textContent=kurung===x?`Ya, isi ${d.length-n} yang kosong`:x==="A"?"Setujui semua yang belum dijawab":"Ikut saran untuk yang belum dijawab"});
+document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const k=b.closest(".kartu[id]"),br=b.closest(".bar");
+ if(b.dataset.j&&k)jawab(k.id.slice(2),b.dataset.j);
+ else if(b.classList.contains("tulis")){const t=$("textarea",k);t.hidden=false;b.hidden=true;t.focus()}
+ else if(b.classList.contains("semua")){const x=br.dataset.bar;if(kurung!==x){kurung=x;bar();return}kurung=null;KEP.filter(q=>q.jenis===x&&!J[q.no]?.j).forEach(q=>{J[q.no]={j:x==="A"?"setuju":"saran",c:J[q.no]?.c||"",t:waktu()};segar(q.no);simpan(q.no)});bar()}
+ else if(b.classList.contains("salin")){const t=KEP.map(q=>{const v=teks(q),c=J[q.no]?.c;return v||c?`${q.no}: ${v||"(belum dipilih)"}${c?` (${c})`:""}`:""}).filter(Boolean).join("\n");salin(b,t||"Belum ada jawaban")}
+ else if(b.dataset.s)salin(b,SEM[+b.dataset.s].judul+"\n"+SEM[+b.dataset.s].butir.map(x=>"- "+x.replace(/\*\*?/g,"")).join("\n"))});
+const salin=async(b,t)=>{const l=b.textContent;try{await navigator.clipboard.writeText(t);b.textContent="Tersalin"}catch{b.textContent="Gagal menyalin"}setTimeout(()=>b.textContent=l,1600)};
+const tm={};document.addEventListener("input",e=>{const k=e.target.closest?.(".kartu[id]");if(!k||e.target.tagName!=="TEXTAREA")return;const no=k.id.slice(2);J[no]={j:J[no]?.j||"",c:e.target.value,t:waktu()};lokal();clearTimeout(tm[no]);tm[no]=setTimeout(()=>simpan(no),700)});
+const kaki=k=>`<div class="aksi">${k}<button class="tulis">Tulis catatan</button></div><textarea id="cat" aria-label="Catatan" placeholder="Catatan atau perubahan yang Anda mau" hidden></textarea>`;
+const kartuA=k=>`<article class="kartu" id="k-${k.no}" data-tim="${esc(k.tim)}"><span class="no">${k.no}, ${esc(k.tim)}</span><h3>${esc(k.judul)}</h3><dl><dt>Sekarang</dt><dd>${md(k.sekarang)}</dd><dt>Usul</dt><dd class="usul">${md(k.usul)}</dd><dt>Pintu lainnya</dt><dd>${md(k.lainnya)}</dd></dl>
+${k.baris?`<table class="stack"><thead><tr><th>Ditutup</th><th>Dipertahankan</th><th>Pindahkan dulu</th></tr></thead><tbody>${k.baris.map(b=>`<tr><td data-l="Ditutup">${esc(b[1])}</td><td data-l="Dipertahankan">${esc(b[2])}</td><td data-l="Pindahkan dulu">${esc(b[3])}</td></tr>`).join("")}</tbody></table>`:""}
+<details><summary>Yang dipindahkan dulu dan siapa yang terdampak</summary><dl><dt>Pindahkan dulu</dt><dd>${md(k.pindahkan)}</dd><dt>Terdampak</dt><dd>${md(k.terdampak)}</dd></dl></details>${k.catatan?`<p class="catatan">${md(k.catatan)}</p>`:""}
+${kaki(`<button data-j="setuju" aria-pressed="false">Setuju</button><button data-j="tidak" aria-pressed="false">Tidak</button><button data-j="ubah" aria-pressed="false">Setuju dengan perubahan</button>`).replace('id="cat"',`id="cat-${k.no}"`)}</article>`;
+const kartuC=k=>`<article class="kartu" id="k-${k.no}"><span class="no">${k.no}${k.temuan?`, menahan ${k.temuan} masalah${k.berat?`, ${k.berat} berat`:""}`:""}</span><h3>${esc(k.tanya)}</h3><dl><dt>Saran</dt><dd class="usul">${md(k.saran)}</dd><dt>Bila dibiarkan</dt><dd>${md(k.akibat)}</dd>${k.lama?`<dt>Keputusan lama</dt><dd>${md(k.lama)}</dd>`:""}</dl>
+${kaki(`<button data-j="saran" aria-pressed="false">Ikut saran</button>`+k.pilihan.map((p,i)=>`<button data-j="p${i}" aria-pressed="false">${esc(p)}</button>`).join("")).replace('id="cat"',`id="cat-${k.no}"`)}</article>`;
+let SEM=[];const muat=n=>fetch(n).then(r=>{if(!r.ok)throw r.status;return r.json()});
+const gagal=e=>q=>{$(e).innerHTML="<p>Bagian ini gagal dimuat. Muat ulang halamannya.</p>"};
+muat("keputusan.json").then(d=>{KEP=d;const a=d.filter(k=>k.jenis==="A"),c=d.filter(k=>k.jenis==="C");$("#isiA").innerHTML=a.map(kartuA).join("");
+ $("#isiC").innerHTML=c.map((k,i)=>(i===0?`<h3 class="blok">Delapan yang paling menahan</h3>`:i===8?`<h3 class="blok">Lainnya</h3>`:k.no==="P1"?`<h3 class="blok">Tentang penjaga supaya tidak kambuh</h3>`:"")+kartuC(k)).join("");
+ $("#tim").innerHTML=`<option value="">Semua tim</option>`+[...new Set(a.map(k=>k.tim))].map(t=>`<option>${esc(t)}</option>`).join("");
+ $("#tim").onchange=e=>$$("#isiA .kartu").forEach(k=>k.hidden=e.target.value&&k.dataset.tim!==e.target.value);d.forEach(k=>segar(k.no));bar();buka();hubung()}).catch(gagal("#isiA"));
+const hubung=async()=>{status("Menghubungkan penyimpanan…");let d=null;try{d=await claude.use("db")}catch{}
+ if(!d){siap=true;status("Tersimpan di perangkat ini saja. Pakai Salin jawaban.");return}db=d;
+ const tunggu=setTimeout(()=>status("Penyimpanan belum menjawab. Jawaban tetap disimpan di perangkat ini."),10000);
+ db.collection("jawab").onSnapshot(s=>{clearTimeout(tunggu);if(s.metadata?.fromCache&&!s.docs.length)return;
+  s.docs.forEach(x=>{const v=x.data(),no=x.id,l=J[no];if(antre[no]||jalan[no]||tm[no]&&document.activeElement?.id==="cat-"+no)return;if(!l||String(v.t)>=String(l.t)){J[no]={j:v.j||"",c:v.c||"",t:v.t||""};segar(no)}});
+  if(!siap){siap=true;const ada=new Map(s.docs.map(x=>[x.id,x.data()]));Object.keys(J).filter(n=>!ada.has(n)||String(J[n].t)>String(ada.get(n).t)).forEach(simpan);if(!Object.keys(antre).length)status("Jawaban Anda tersimpan otomatis")}
+  lokal();bar()},()=>{clearTimeout(tunggu);siap=true;db=null;status("Tersimpan di perangkat ini saja. Pakai Salin jawaban.")})};
+muat("kembar.json").then(d=>{const t=d.filter(x=>x.no[0]==="K");$("#tk").innerHTML=t.map(x=>`<tr><td data-l="Ditutup">${md(x.tutup)}</td><td data-l="Dipertahankan">${md(x.pakai)}</td><td data-l="Pindahkan dulu">${md(x.pindah)}<details><summary>Kapan dan kenapa jadi dua</summary>${md(x.asal)}</details></td><td data-l="Jawab di">${x.jawab?`<a href="#${x.jawab.toLowerCase()}">${x.jawab}</a>`:"Sudah pernah diputuskan"}</td></tr>`).join("");
+ $("#tn").innerHTML=d.filter(x=>x.no[0]==="N").map(x=>`<tr><td data-l="Ditutup">${md(x.tutup)}</td><td data-l="Syaratnya">${md(x.pindah)}</td></tr>`).join("")}).catch(gagal("#s-kembar .catatan"));
+const NT=["Tahap 0: penjaga supaya tidak bertambah","Tahap 1: stok dan uang yang salah walau dipakai biasa","Tahap 2: kejadian lapangan yang paling sering","Tahap 3: menutup pintu ganda per modul","Tahap 4: sisanya"];
+muat("paket.json").then(d=>{$("#tahap").innerHTML=NT.map((n,i)=>{const p=d.filter(x=>x.tahap===i),b=p.reduce((s,x)=>s+x.jumlah.berat,0);return `<div class="blok"><h3>${n}</h3><p>${p.length} paket${b?`, menutup ${b} masalah berat`:""}</p>`+p.map(x=>`<details class="kartu"><summary style="color:var(--ink)"><span class="no">${x.no}</span> ${esc(x.nama)} ${x.jumlah.berat?`<span class="tag berat">${x.jumlah.berat} berat</span>`:""} <span class="tag">${x.jumlah.berat+x.jumlah.sedang+x.jumlah.ringan} masalah</span> <span class="tag">${esc(x.besar)}</span></summary><dl><dt>Yang terasa</dt><dd class="usul">${md(x.terasa)}</dd><dt>Sumbernya</dt><dd>${md(x.sumber)}</dd><dt>Ikut terdampak</dt><dd>${esc(x.modul)}</dd>${x.butuh.length?`<dt>Sesudah</dt><dd>${x.butuh.join(", ")}</dd>`:""}${x.tunggu.length?`<dt>Menunggu jawaban</dt><dd>${x.tunggu.map(t=>`<a href="#${t.toLowerCase()}">${t}</a>`).join(", ")}</dd>`:""}<dt>Penjaganya</dt><dd>${md(x.penjaga)}</dd></dl></details>`).join("")+"</div>"}).join("")}).catch(gagal("#tahap"));
+let T=[],hal=1;const daftar=()=>{const q=$("#cari").value.trim().toLowerCase(),b=$("#fb").value,w=$("#fw").value;const h=T.filter(t=>(!b||t.bidang===b)&&(!w||t.berat===w)&&(!q||(t.no+" "+t.judul+" "+t.terjadi+" "+t.pintu.join(" ")).toLowerCase().includes(q)));
+ $("#jml").textContent=`${h.length} masalah`;$("#lagi").hidden=h.length<=hal*30;$("#isiT").innerHTML=h.slice(0,hal*30).map(t=>`<details class="kartu"><summary style="color:var(--ink)"><span class="no">${t.no}</span> ${esc(t.judul)} <span class="tag ${t.berat}">${t.berat}</span> <span class="tag">${esc(t.bidang)}</span></summary><dl><dt>Yang terjadi</dt><dd>${md(t.terjadi)}</dd><dt>Akibatnya</dt><dd>${md(t.akibat)}</dd><dt>Seharusnya</dt><dd>${md(t.seharusnya)}</dd><dt>Pintunya</dt><dd>${esc(t.pintu.join("; "))}</dd><dt>Bukti</dt><dd>${esc(t.bukti)}</dd>${t.paket?`<dt>Dibereskan di</dt><dd>${t.paket}</dd>`:""}</dl></details>`).join("")};
+muat("temuan.json").then(d=>{T=d;$("#fb").innerHTML=`<option value="">Semua bagian</option>`+[...new Set(d.map(t=>t.bidang))].sort().map(x=>`<option>${esc(x)}</option>`).join("");["cari","fb","fw"].forEach(i=>$("#"+i).addEventListener("input",()=>{hal=1;daftar()}));$("#lagi").onclick=()=>{hal++;daftar()};daftar()}).catch(gagal("#isiT"));
+muat("sementara.json").then(d=>{SEM=d;$("#isiS").innerHTML=d.map((s,i)=>`<article class="kartu"><div class="kepalakartu"><h3>${esc(s.judul)}</h3><button data-s="${i}">Salin</button></div><ul>${s.butir.map(b=>`<li>${md(b)}</li>`).join("")}</ul></article>`).join("")}).catch(gagal("#isiS"));
+}
+</script></body></html>
