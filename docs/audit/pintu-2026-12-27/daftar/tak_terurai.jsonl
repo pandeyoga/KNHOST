@@ -13,34 +13,11 @@
 {"berkas":"features/inventory/lots/LotsView.jsx","baris":183,"metode":"PATCH","alamat":"activeId","sebab":"alamat dirakit saat berjalan"}
 {"berkas":"features/kunjungan/RencanaMinggu.jsx","baris":99,"metode":"POST","alamat":"url","sebab":"alamat dirakit saat berjalan"}
 {"berkas":"features/marketing/PostDetailModal.jsx","baris":38,"metode":"POST","alamat":"postId","sebab":"alamat dirakit saat berjalan"}
-{"berkas":"features/mobile/gudang/SuratJalan.jsx","baris":73,"metode":"POST","alamat":"g.id","sebab":"alamat dirakit saat berjalan"}
-{"berkas":"features/mobile/gudang/SuratJalanRinci.jsx","baris":52,"metode":"POST","alamat":"grn.id","sebab":"alamat dirakit saat berjalan"}
-{"berkas":"features/mobile/gudang/SuratJalanRinci.jsx","baris":55,"metode":"POST","alamat":"grn.id","sebab":"alamat dirakit saat berjalan"}
-{"berkas":"features/mobile/gudang/SuratJalanRinci.jsx","baris":61,"metode":"POST","alamat":"grn.id","sebab":"alamat dirakit saat berjalan"}
 {"berkas":"features/mobile/mutu/useIsianRoll.js","baris":128,"metode":"POST","alamat":"url","sebab":"alamat dirakit saat berjalan"}
 {"berkas":"features/mobile/pindai/usePindai.js","baris":51,"metode":"POST","alamat":"url","sebab":"alamat dirakit saat berjalan"}
 {"berkas":"features/pettycash/kasKecilDokumenParts.jsx","baris":109,"metode":"POST","alamat":"/lampiran","sebab":"tidak ada rute yang cocok"}
 {"berkas":"features/pettycash/kasKecilDokumenParts.jsx","baris":121,"metode":"DELETE","alamat":"/lampiran/{}","sebab":"tidak ada rute yang cocok"}
-{"berkas":"features/wms/grn/GrnCountPanel.jsx","baris":24,"metode":"POST","alamat":"grn.id","sebab":"alamat dirakit saat berjalan"}
-{"berkas":"features/wms/grn/GrnCountPanel.jsx","baris":28,"metode":"POST","alamat":"grn.id","sebab":"alamat dirakit saat berjalan"}
-{"berkas":"features/wms/grn/GrnCountPanel.jsx","baris":127,"metode":"POST","alamat":"grn.id","sebab":"alamat dirakit saat berjalan"}
-{"berkas":"features/wms/grn/GrnCreateWizard.jsx","baris":104,"metode":"POST","alamat":"g.id","sebab":"alamat dirakit saat berjalan"}
-{"berkas":"features/wms/grn/GrnDetail.jsx","baris":52,"metode":"POST","alamat":"grn.id","sebab":"alamat dirakit saat berjalan"}
-{"berkas":"features/wms/grn/GrnLineCard.jsx","baris":17,"metode":"PATCH","alamat":"grn.id","sebab":"alamat dirakit saat berjalan"}
-{"berkas":"features/wms/grn/GrnLineRow.jsx","baris":188,"metode":"PATCH","alamat":"grn.id","sebab":"alamat dirakit saat berjalan"}
-{"berkas":"features/wms/grn/GrnOcrBits.jsx","baris":36,"metode":"POST","alamat":"grn.id","sebab":"alamat dirakit saat berjalan"}
-{"berkas":"features/wms/grn/GrnOcrBits.jsx","baris":45,"metode":"POST","alamat":"grn.id","sebab":"alamat dirakit saat berjalan"}
-{"berkas":"features/wms/grn/GrnOcrBits.jsx","baris":77,"metode":"POST","alamat":"grn.id","sebab":"alamat dirakit saat berjalan"}
 {"berkas":"features/wms/grn/GrnOcrSampleEditor.jsx","baris":48,"metode":"PATCH","alamat":"sample.id","sebab":"alamat dirakit saat berjalan"}
-{"berkas":"features/wms/grn/GrnReconPanel.jsx","baris":40,"metode":"POST","alamat":"grn.id","sebab":"alamat dirakit saat berjalan"}
-{"berkas":"features/wms/grn/GrnReconPanel.jsx","baris":117,"metode":"POST","alamat":"grn.id","sebab":"alamat dirakit saat berjalan"}
-{"berkas":"features/wms/grn/GrnReconPanel.jsx","baris":122,"metode":"POST","alamat":"grn.id","sebab":"alamat dirakit saat berjalan"}
-{"berkas":"features/wms/grn/GrnReconPanel.jsx","baris":128,"metode":"POST","alamat":"grn.id","sebab":"alamat dirakit saat berjalan"}
-{"berkas":"features/wms/grn/GrnReconPanel.jsx","baris":133,"metode":"POST","alamat":"grn.id","sebab":"alamat dirakit saat berjalan"}
-{"berkas":"features/wms/grn/GrnReviewPanel.jsx","baris":35,"metode":"PATCH","alamat":"grn.id","sebab":"alamat dirakit saat berjalan"}
-{"berkas":"features/wms/grn/GrnReviewPanel.jsx","baris":62,"metode":"POST","alamat":"grn.id","sebab":"alamat dirakit saat berjalan"}
-{"berkas":"features/wms/grn/GrnReviewPanel.jsx","baris":122,"metode":"POST","alamat":"grn.id","sebab":"alamat dirakit saat berjalan"}
-{"berkas":"features/wms/grn/GrnReviewPanel.jsx","baris":141,"metode":"POST","alamat":"grn.id","sebab":"alamat dirakit saat berjalan"}
 {"berkas":"features/wms/grn/grnApi.js","baris":69,"metode":"DELETE","alamat":"/goods-receipts/{}/{}","sebab":"tidak ada rute yang cocok"}
 {"berkas":"features/wms/manual/ManualIssueForm.jsx","baris":217,"metode":"PUT","alamat":"/inventory/manual-issues","sebab":"tidak ada rute yang cocok"}
 {"berkas":"features/wms/manual/ManualIssueForm.jsx","baris":217,"metode":"POST","alamat":"/inventory/manual-issues/{}","sebab":"tidak ada rute yang cocok"}

@@ -32,6 +32,8 @@ Jawab berurutan untuk setiap pekerjaan yang pintunya lebih dari satu, tulis hasi
 5. Hasil akhir atau aturannya berbeda tanpa keputusan tertulis → `merusak`.
 6. Kamu tidak bisa memastikan mana yang seharusnya → `tanya_pemilik`, tulis pertanyaannya dengan kata sehari-hari.
 
+Pekerjaan yang memang hanya punya satu pintu bernilai `satu_pintu`.
+
 Duplikasi kode yang tidak menyentuh aturan, angka, atau isian bukan temuan.
 
 ## 3. Tabel pembanding
@@ -52,6 +54,9 @@ Aturan sering berada di lapisan dalam. **Telusuri sampai tulisan ke basis data**
 * **Jangan membaca temuan lama** selama memetakan: `docs/gelombang-besar/`, `docs/audit/` selain folder ini, `docs/reviews/`, `docs/finance/`, dan berkas
   hasil pemeriksa lain. Hasilmu dipakai untuk mengukur berapa yang terlewat, jadi harus murni dari kode.
 * Setiap temuan punya bukti `berkas:baris` yang kamu buka sendiri. Tanpa bukti, jangan ditulis.
+* **Daftar induk bisa salah.** `dipanggil_dari` kosong belum tentu tanpa pemakai (alamat bisa dirakit saat berjalan), dan yang terisi belum tentu dipakai (fungsinya
+  bisa dikirim ke layar tetapi tidak pernah dipanggil). Cari dengan tangan sebelum menulis `tanpa_pemakai`, dan sebut koreksinya di ringkasanmu.
+* Baca hemat: buka fungsi yang perlu saja, bukan seluruh berkas; kelompokkan beberapa pembacaan dalam satu panggilan.
 * Tidak yakin = tulis `yakin: "rendah"` dan apa yang belum kamu periksa. Jangan menebak dan jangan membulatkan.
 * **Tulis hasil sedikit demi sedikit** (tiap satu router selesai), supaya tidak hilang bila terputus. Jalankan pemeriksa format sebelum selesai.
 * Celah izin atau kebocoran data (orang tanpa hak bisa melihat atau mengubah) **jangan** ditulis di folder repo. Tulis ke berkas akses yang disebut di
@@ -96,15 +101,25 @@ Rute yang ternyata hanya daftar atau hitungan halaman: `{"id":"B0413","nama":"-"
 ```json
 {"kunci":"kiriman.buat|A0601~A0660|hasil_beda","pekerjaan":"kiriman.buat","jenis":"hasil_beda","berat":"berat","judul":"Kiriman dari tombol Buat pengiriman tidak masuk jadwal kendaraan","pintu":["Tombol Buat pengiriman","Susun perjalanan"],"seharusnya":"…","terjadi":"…","akibat":"…","bukti":["berkas:baris"],"uji":"Langkah singkat membuktikannya lewat dua pintu","yakin":"tinggi"}
 ```
-`berat`: `berat` (uang, stok, barang salah kirim, pajak, atau kerja terhenti) · `sedang` (angka atau status membingungkan, kerja berulang) · `ringan`.
+`berat`: `berat` = uang, stok, pajak, atau barang yang dikirim jadi salah, atau pekerjaan buntu, pada pengaturan bawaan atau pengaturan yang wajar dipakai ·
+`sedang` = angka atau status membingungkan, kerja berulang, atau akibat berat yang hanya muncul pada pengaturan khusus (sebut pengaturannya) · `ringan`.
+`kunci` = `pekerjaan|pintu~pintu|jenis`; bila sudah dipakai, tambah `:katakunci` di belakangnya. Pintu tanpa id (cetakan, akibat otomatis, gerbang) ditulis dengan
+nama pendek, mis. `cetak_sj`.
 
 `<P>.lintas.jsonl`, pekerjaan milik modul lain yang menulis data yang sama atau bergantung padanya
 ```json
 {"pekerjaan":"pesanan.ubah","modul_lain":"P02","hubungan":"Ubah pesanan mengganti cara kirim tanpa mengeluarkan barang dari truk","bukti":["…"]}
 ```
 
+**Pekerjaan yang pintunya terbagi ke beberapa modul:** tulis utuh di paketmu (termasuk pintu di modul lain yang kamu temukan) bila paketmu punya sedikitnya satu
+pintunya, dan isi `"modul_lain":["P10"]`. Penggabungan dikerjakan belakangan oleh skrip dan satu penormal; jangan menunggu paket lain.
+**Aksi yang menyelesaikan dua pekerjaan** (mis. menutup kedatangan PO dan makloon): tulis yang utama di `pekerjaan`, sisanya di `"juga":["…"]`.
+**Dua cara yang dipilih lewat pengaturan** belum berarti `disengaja`; yang disengaja adalah beda hasilnya, dan itu harus tertulis sebagai keputusan.
+**Bukti "tidak ada"**: tulis tempat aturannya seharusnya dipanggil, mis. `backend/services/x.py:120 (tidak memanggil pastikan_bulan_buka)`.
+**Angka yang dihitung ulang di layar** diberi id `L-<P>-1`, `L-<P>-2`, dan seterusnya. POST yang hanya membaca atau mencatat biaya bacanya berkelas `baca`.
+
 **Nama pekerjaan** = `objek.kerja`, huruf kecil dengan garis bawah, dari `daftar/kosakata.json`. Bila tidak ada yang cocok, buat sendiri dengan pola yang sama dan
-tandai di baris pekerjaannya `"istilah_baru":true`. Pakai nama kejadian usahanya, bukan nama layar atau rute.
+tandai di baris pekerjaannya `"istilah_baru":true` (hanya bila kata objek atau kata kerjanya tidak ada di kosakata). Pakai nama kejadian usahanya, bukan nama layar atau rute.
 
 ## 6. Selesai bila
 

@@ -43,12 +43,6 @@
 {"id":"A0357","metode":"POST","alamat":"/api/finance-cases/{case_id}/intent/resume","kode":"backend/routers/finance_cases.py:186","uraian":"G5 perbaikan akhir (NB-R6) — teruskan penyelesaian tertunda (niat `pending`) dari rincian kasus."}
 {"id":"A0373","metode":"POST","alamat":"/api/fulfillment/wizard/{so_id}/create-interco","kode":"backend/routers/fulfillment.py:43","uraian":""}
 {"id":"A0374","metode":"POST","alamat":"/api/fulfillment/wizard/{so_id}/create-pr","kode":"backend/routers/fulfillment.py:54","uraian":""}
-{"id":"A0400","metode":"POST","alamat":"/api/goods-receipts/{grn_id}/discrepancies/{key}/resolve","kode":"backend/routers/goods_receipts.py:309","uraian":""}
-{"id":"A0406","metode":"DELETE","alamat":"/api/goods-receipts/{grn_id}/lines/{line_no}","kode":"backend/routers/goods_receipts.py:265","uraian":""}
-{"id":"A0407","metode":"PATCH","alamat":"/api/goods-receipts/{grn_id}/lines/{line_no}","kode":"backend/routers/goods_receipts.py:259","uraian":""}
-{"id":"A0408","metode":"POST","alamat":"/api/goods-receipts/{grn_id}/lines/{line_no}/rolls","kode":"backend/routers/goods_receipts.py:284","uraian":""}
-{"id":"A0410","metode":"POST","alamat":"/api/goods-receipts/{grn_id}/lines/{line_no}/scan-label","kode":"backend/routers/goods_receipts.py:277","uraian":""}
-{"id":"A0417","metode":"DELETE","alamat":"/api/goods-receipts/{grn_id}/rolls/{roll_id}","kode":"backend/routers/goods_receipts.py:291","uraian":""}
 {"id":"A0423","metode":"POST","alamat":"/api/handheld/batches","kode":"backend/routers/handheld.py:366","uraian":""}
 {"id":"A0429","metode":"POST","alamat":"/api/handheld/identify","kode":"backend/routers/handheld.py:341","uraian":"Identitas tag asing (roll lain saat cek muat dsb.) — hanya membaca."}
 {"id":"A0430","metode":"POST","alamat":"/api/handheld/manual-issues","kode":"backend/routers/handheld.py:466","uraian":"Roll diterima → BKL roll utuh lewat `manual_issue_service` (posting langsung; kontrol dua orang \"2\" → draf)."}

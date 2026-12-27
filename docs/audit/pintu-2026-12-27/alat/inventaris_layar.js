@@ -50,6 +50,10 @@ for (const f of semua) {
     if (c.type === "MemberExpression" && !c.computed && ["post", "put", "patch", "delete"].includes(c.property.name) && c.object.type === "Identifier" && /axios|api|http|client/i.test(c.object.name)) nama = c.property.name;
     else if (c.type === "MemberExpression" && c.computed && c.object.type === "Identifier" && /axios|api|http/i.test(c.object.name)) nama = "*";
     else if (c.type === "Identifier" && /^(moneyPost|moneyPut|moneyPatch|moneyDelete|offlinePost)$/.test(c.name)) nama = c.name;
+    // pembungkus yang menerima potongan alamat: grnApi.post(id, "start-count", …)
+    if (c.type === "MemberExpression" && !c.computed && c.object.type === "Identifier" && c.object.name === "grnApi" && { post: 1, patch: 1, del: 1 }[c.property.name] && n.arguments.length > 1) {
+      const met = { post: "POST", patch: "PATCH", del: "DELETE" }[c.property.name]; let ada1 = false; for (const u1 of urai(n.arguments[1])) { if (u1 === null) continue; const ids = cocok(met, "/goods-receipts/{}/" + u1); if (ids.length) { ada1 = true; ids.forEach((i) => dapat.add(i)); panggilan.push({ berkas: rel(f), baris: n.loc.start.line, metode: met, alamat: "/goods-receipts/{}/" + u1, aksi: ids }); } }
+      if (!ada1) tak.push({ berkas: rel(f), baris: n.loc.start.line, metode: met, alamat: "grnApi." + c.property.name, sebab: "alamat dirakit saat berjalan" }); continue; }
     if (!nama || /utils\/(moneyRequest|offlineQueue)\.js$/.test(f)) continue;
     const metode = nama === "*" ? null : METODE[nama]; let ketemu = false; const baris = n.loc.start.line;
     for (const u0 of urai(n.arguments[0])) { if (u0 === null) continue; const u = u0.replace(/^\{\}(?=\/)/, "").replace(/^\/api(?=\/)/, "").replace(/\/\//g, "/{}/"); const ids = cocok(metode, u); if (ids.length) { ketemu = true; for (const id of ids) dapat.add(id); panggilan.push({ berkas: rel(f), baris, metode: metode || "?", alamat: u, aksi: ids }); } else if (u.startsWith("/")) { ketemu = true; tak.push({ berkas: rel(f), baris, metode, alamat: u, sebab: "tidak ada rute yang cocok" }); } }

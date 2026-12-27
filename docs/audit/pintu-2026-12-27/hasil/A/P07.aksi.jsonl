@@ -1,0 +1,62 @@
+{"id": "A0393", "pekerjaan": "barang_datang.catat", "kelas": "pintu", "ket": "Mencatat satu surat jalan yang tiba (satu PT). Belum menambah stok", "layar": ["goods-receipts", "hp:gudang/SuratJalan"]}
+{"id": "A0394", "pekerjaan": "barang_datang.catat", "kelas": "pintu", "ket": "Satu surat jalan berisi barang beberapa PT; dipecah satu kedatangan per PT dan gudang", "layar": ["goods-receipts", "hp:gudang/SuratJalan"]}
+{"id": "A0395", "pekerjaan": "surat_jalan_pemasok.tetapkan", "kelas": "pintu", "ket": "Membetulkan cara baca surat jalan satu pemasok (format angka, nama lain, pemetaan barang)", "layar": ["settings-receiving-ocr"]}
+{"id": "A0396", "pekerjaan": "pengaturan.ubah", "kelas": "pintu", "ket": "Mengganti cara mencatat barang datang satu PT: cara lama per tugas, atau per kedatangan", "layar": ["settings-receiving-ocr"]}
+{"id": "A0397", "pekerjaan": "barang_datang.catat", "kelas": "baca", "ket": "Menilai mutu foto surat jalan (buram, terpotong) sebelum dipakai; tidak mengubah kedatangan", "layar": ["goods-receipts"]}
+{"id": "A0398", "pekerjaan": "barang_datang.batal", "kelas": "pintu", "ket": "Membatalkan kedatangan sampai tahap hitung; roll hitungan dihapus dan tugas PO dilepas", "layar": ["goods-receipts"]}
+{"id": "A0399", "pekerjaan": "barang_datang.terima", "kelas": "pintu", "ket": "Tutup penerimaan: barang masuk stok atau karantina, PO bertambah, jurnal terbit; juga pintu hasil makloon", "layar": ["goods-receipts", "hp:gudang/SuratJalanRinci"]}
+{"id": "A0400", "pekerjaan": "barang_datang.putuskan", "kelas": "pintu", "ket": "Memutus tiap selisih: terima dengan catatan, klaim, tolak, atau terima sebagai BS", "layar": ["goods-receipts", "hp:gudang/SuratJalanRinci"]}
+{"id": "A0401", "pekerjaan": "surat_jalan_pemasok.catat", "kelas": "langkah", "ket": "Mengisi kepala surat jalan (nomor, tanggal, pengirim, PO)", "layar": ["goods-receipts", "hp:gudang/SuratJalanRinci"]}
+{"id": "A0402", "pekerjaan": "surat_jalan_pemasok.catat", "kelas": "langkah", "ket": "Mengunggah foto halaman surat jalan", "layar": ["goods-receipts", "hp:gudang/SuratJalan", "hp:gudang/SuratJalanRinci"]}
+{"id": "A0403", "pekerjaan": "surat_jalan_pemasok.catat", "kelas": "langkah", "ket": "Membuang satu halaman foto", "layar": ["goods-receipts", "hp:gudang/SuratJalanRinci"]}
+{"id": "A0404", "pekerjaan": "barang_datang.hitung", "kelas": "langkah", "ket": "Selesai hitung: hasil hitung dibandingkan dengan surat jalan dan sisa PO", "layar": ["goods-receipts", "hp:gudang/SuratJalanRinci"]}
+{"id": "A0405", "pekerjaan": "surat_jalan_pemasok.catat", "kelas": "langkah", "ket": "Menambah satu baris barang dari surat jalan", "layar": ["goods-receipts", "hp:gudang/SuratJalanRinci"]}
+{"id": "A0406", "pekerjaan": "surat_jalan_pemasok.catat", "kelas": "langkah", "ket": "Menghapus satu baris barang", "layar": ["goods-receipts", "hp:gudang/SuratJalanRinci"]}
+{"id": "A0407", "pekerjaan": "surat_jalan_pemasok.catat", "kelas": "langkah", "ket": "Membetulkan satu baris barang dan menunjuk PO-nya", "layar": ["goods-receipts", "hp:gudang/SuratJalanRinci"]}
+{"id": "A0408", "pekerjaan": "barang_datang.hitung", "kelas": "pintu", "ket": "Mencatat satu roll hasil ukur tangan", "layar": ["goods-receipts", "hp:gudang/SuratJalanRinci"]}
+{"id": "A0409", "pekerjaan": "barang_pemasok.buat", "kelas": "pintu", "ket": "Menyimpan kode dan nama barang versi pemasok dari baris surat jalan", "layar": ["goods-receipts"]}
+{"id": "A0410", "pekerjaan": "barang_datang.hitung", "kelas": "pintu", "ket": "Mencatat satu roll dari label pemasok; panjang label langsung menjadi hasil hitung", "layar": ["goods-receipts", "hp:gudang/SuratJalanRinci"]}
+{"id": "A0411", "pekerjaan": "surat_jalan_pemasok.catat", "kelas": "pintu", "ket": "Memilih mengisi surat jalan dengan tangan", "layar": ["goods-receipts", "hp:gudang/SuratJalanRinci"]}
+{"id": "A0412", "pekerjaan": "hasil_makloon.terima", "kelas": "langkah", "ket": "Menandai kiriman makloon ini baru sebagian", "layar": ["goods-receipts", "hp:gudang/SuratJalanRinci"]}
+{"id": "A0413", "pekerjaan": "surat_jalan_pemasok.catat", "kelas": "pintu", "ket": "Foto surat jalan dibaca otomatis menjadi kepala dan baris", "layar": ["goods-receipts", "hp:gudang/SuratJalan", "hp:gudang/SuratJalanRinci"]}
+{"id": "A0414", "pekerjaan": "barang_datang.tolak", "kelas": "pintu", "ket": "Menolak kedatangan di pintu gudang (sebelum dihitung)", "layar": ["goods-receipts", "hp:gudang/SuratJalanRinci"]}
+{"id": "A0415", "pekerjaan": "barang_datang.hitung", "kelas": "langkah", "ket": "Membuka hitungan lagi dari tahap cocokkan", "layar": ["goods-receipts", "hp:gudang/SuratJalanRinci"]}
+{"id": "A0416", "pekerjaan": "barang_datang.terima", "kelas": "langkah", "ket": "Kembali ke tahap cocokkan bila sebagian baris gagal masuk stok", "layar": ["goods-receipts", "hp:gudang/SuratJalanRinci"]}
+{"id": "A0417", "pekerjaan": "barang_datang.hitung", "kelas": "langkah", "ket": "Membuang satu roll yang salah hitung", "layar": ["goods-receipts", "hp:gudang/SuratJalanRinci"]}
+{"id": "A0418", "pekerjaan": "barang_datang.hitung", "kelas": "langkah", "ket": "Mulai hitung: nomor surat jalan dikunci supaya tidak dicatat dua kali, tugas PO dipegang kedatangan ini", "layar": ["goods-receipts", "hp:gudang/SuratJalanRinci"]}
+{"id": "A0514", "pekerjaan": "barang_datang.terima", "kelas": "pintu", "ket": "Cara lama: menyelesaikan tugas terima per PO sehingga barang masuk stok atau karantina", "layar": ["goods-receipts", "hp:gudang/Terima", "hp:MobileTaskActions"]}
+{"id": "A0515", "pekerjaan": "barang_datang.putuskan", "kelas": "pintu", "ket": "Cara lama: gudang melaporkan barang tidak sesuai dan meminta keputusan", "layar": ["goods-receipts", "hp:gudang/Terima"]}
+{"id": "A0516", "pekerjaan": "barang_datang.putuskan", "kelas": "pintu", "ket": "Cara lama: atasan memutus laporan itu (terima yang datang, tunggu sisa, atau jumlah lain)", "layar": ["escalations", "hp:gudang/Terima", "hp:gudang/MejaGudang"]}
+{"id": "A0517", "pekerjaan": "barang_datang.hitung", "kelas": "pintu", "ket": "Cara lama: mengetik jumlah yang datang tanpa rincian roll", "layar": ["goods-receipts", "hp:MobileTaskActions"]}
+{"id": "A0518", "pekerjaan": "inspeksi.ajukan", "kelas": "pintu", "ket": "Menandai barang yang sedang diterima minta diperiksa di gedung inspeksi", "layar": ["goods-receipts", "hp:gudang/Terima", "hp:MobileTaskActions"]}
+{"id": "A0519", "pekerjaan": "barang_datang.hitung", "kelas": "baca", "ket": "Pratinjau hasil konversi satuan pemasok; tidak menulis apa pun", "layar": ["goods-receipts", "hp:MobileTaskActions"]}
+{"id": "A0520", "pekerjaan": "qc_kedatangan.putuskan", "kelas": "pintu", "ket": "Memutus barang karantina: diterima atau ditolak", "layar": ["qc-inspection"]}
+{"id": "A0521", "pekerjaan": "pengaturan.ubah", "kelas": "tanpa_pemakai", "ket": "Mengubah aturan satuan pemasok dan tolak-lebih-PO. Dicari di panggilan.jsonl, aksi_tanpa_layar.jsonl, dan grep 'uom-settings' di frontend/src: tidak ada pemanggil; hanya skrip uji", "layar": []}
+{"id": "A0522", "pekerjaan": "barang_datang.hitung", "kelas": "langkah", "ket": "Cara lama: mengisi panjang, berat, dan grade nyata satu roll yang sudah dipindai", "layar": ["goods-receipts", "hp:gudang/Terima"]}
+{"id": "A0523", "pekerjaan": "penempatan_rak.tetapkan", "kelas": "pintu", "ket": "Memindai rak untuk roll yang masih dalam proses terima", "layar": ["goods-receipts"]}
+{"id": "A0524", "pekerjaan": "barang_datang.hitung", "kelas": "langkah", "ket": "Cara lama: membatalkan satu roll yang salah pindai", "layar": ["goods-receipts", "hp:gudang/Terima"]}
+{"id": "A0525", "pekerjaan": "tag_rfid.pasang", "kelas": "pintu", "ket": "Memasang tag RFID pada roll hasil pindai label", "layar": ["goods-receipts"]}
+{"id": "A0526", "pekerjaan": "barang_datang.hitung", "kelas": "pintu", "ket": "Cara lama: memindai label pemasok, satu label satu roll", "layar": ["goods-receipts", "hp:gudang/Terima"]}
+{"id": "A0527", "pekerjaan": "pemasok.ubah", "kelas": "baca", "ket": "Mencoba pola label pada contoh pindaian; tidak menulis", "layar": ["suppliers", "supplier-items"]}
+{"id": "A0528", "pekerjaan": "pemasok.ubah", "kelas": "tanpa_pemakai", "ket": "Menyimpan pola label pemasok. Tidak ada pemanggil: SupplierLabelPatternEditor hanya memanggil /test, polanya disimpan lewat formulir pemasok (PATCH /suppliers)", "layar": []}
+{"id": "A0722", "pekerjaan": "barang_masuk_manual.catat", "kelas": "pintu", "ket": "Membuat draf Barang Masuk Manual (barang datang tanpa PO, masa adaptasi)", "layar": ["operations"]}
+{"id": "A0723", "pekerjaan": "barang_masuk_manual.catat", "kelas": "langkah", "ket": "Mengubah isi draf", "layar": ["operations"]}
+{"id": "A0724", "pekerjaan": "barang_masuk_manual.batal", "kelas": "pintu", "ket": "Membatalkan draf (yang sudah diposting tidak bisa)", "layar": ["operations"]}
+{"id": "A0725", "pekerjaan": "barang_masuk_manual.catat", "kelas": "pintu", "ket": "Memposting draf: satu roll per panjang, tanpa jurnal", "layar": ["operations"]}
+{"id": "A0726", "pekerjaan": "barang_masuk_manual.catat", "kelas": "pintu", "ket": "Impor Excel: membuat draf, dan bila perlu pemasok, barang, serta varian baru", "layar": ["operations"]}
+{"id": "A0727", "pekerjaan": "barang_masuk_manual.catat", "kelas": "langkah", "ket": "Pratinjau impor Excel", "layar": ["operations"]}
+{"id": "A0759", "pekerjaan": "sistem.catat", "kelas": "teknis", "ket": "Menjadikan satu kedatangan contoh uji ketepatan baca foto; koreksinya ikut dipelajari", "layar": ["goods-receipts"]}
+{"id": "A0760", "pekerjaan": "sistem.periksa", "kelas": "teknis", "ket": "Menjalankan uji ketepatan baca foto atas contoh yang ada", "layar": ["settings-receiving-ocr"]}
+{"id": "A0761", "pekerjaan": "sistem.hapus", "kelas": "teknis", "ket": "Menghapus contoh uji", "layar": ["settings-receiving-ocr"]}
+{"id": "A0762", "pekerjaan": "sistem.ubah", "kelas": "teknis", "ket": "Membetulkan kunci jawaban contoh uji", "layar": ["settings-receiving-ocr"]}
+{"id": "A0913", "pekerjaan": "pindah_antar_gudang_perintah.buat", "kelas": "pintu", "ket": "Membuat perintah simpan antar gedung dengan tangan", "layar": ["wms-locations"]}
+{"id": "A0914", "pekerjaan": "pindah_antar_gudang_perintah.buat", "kelas": "pintu", "ket": "Menyiapkan draf perintah simpan untuk roll yang belum punya perintah", "layar": ["wms-locations"]}
+{"id": "A0915", "pekerjaan": "label_roll.periksa", "kelas": "pintu", "ket": "Memindai label roll di gudang transit supaya boleh masuk perintah simpan", "layar": ["wms-locations"]}
+{"id": "A0916", "pekerjaan": "pindah_antar_gudang_perintah.terima", "kelas": "pintu", "ket": "Mencatat satu muatan tiba; roll yang belum terbaca tetap menunggu", "layar": ["wms-locations"]}
+{"id": "A0917", "pekerjaan": "pindah_antar_gudang_perintah.batal", "kelas": "pintu", "ket": "Membatalkan draf perintah simpan", "layar": ["wms-locations"]}
+{"id": "A0918", "pekerjaan": "pindah_antar_gudang_perintah.terima", "kelas": "pintu", "ket": "Menutup perintah: sisa roll kembali ke asal atau ditandai bermasalah", "layar": ["wms-locations"]}
+{"id": "A0919", "pekerjaan": "pindah_antar_gudang_perintah.terima", "kelas": "pintu", "ket": "Menyelesaikan perintah: yang terbaca tiba, sisanya langsung bermasalah; juga tanpa pindai", "layar": ["wms-locations"]}
+{"id": "A0920", "pekerjaan": "pindah_antar_gudang_perintah.kirim", "kelas": "pintu", "ket": "Menandai barang berangkat ke gedung tujuan", "layar": ["wms-locations"]}
+{"id": "A0921", "pekerjaan": "pindah_antar_gudang_perintah.buat", "kelas": "langkah", "ket": "Mengubah isi atau tujuan draf", "layar": ["wms-locations"]}
+{"id": "A0922", "pekerjaan": "pindah_antar_gudang_perintah.buat", "kelas": "pintu", "ket": "Menerbitkan draf menjadi perintah yang berlaku", "layar": ["wms-locations"]}
+{"id": "A0923", "pekerjaan": "pindah_antar_gudang_perintah.terima", "kelas": "pintu", "ket": "Memutus roll bermasalah: diterima atau dikembalikan", "layar": ["wms-locations"]}

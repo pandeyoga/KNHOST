@@ -139,6 +139,12 @@ def izin(node):
                 h.append(f + "(" + ",".join(str(a.value) for a in n.args if isinstance(a, ast.Constant)) + ")")
     return sorted(set(h))[:8]
 
+def izin_dalam(k, dalam=2):
+    """Izin yang diperiksa rute ini, termasuk lewat pembungkus di berkas yang sama (mis. `_act`, `_ctx`)."""
+    h = set(izin(fn[k]))
+    if dalam: h |= {x for q in info[k]["panggil"] if q[0] == k[0] for x in izin_dalam(q, dalam - 1)}
+    return h
+
 def baris_rute(r, metode, idx):
     e = inspect.unwrap(r.endpoint); m = e.__module__; nama = e.__qualname__; k = (m, nama)
     if k not in fn: return {"id": idx, "metode": metode, "alamat": r.path, "fungsi": f"{m}.{nama}", "kode": f"{m}:?", "izin": [], "layanan": [], "tulis": []}
@@ -148,7 +154,7 @@ def baris_rute(r, metode, idx):
     langsung = sorted({f"{a.removeprefix('services.')}.{b}" for a, b in info[k]["panggil"] if a.startswith("services") and not PRASARANA.search(a)})
     d = ast.get_docstring(node) or ""
     return {"id": idx, "metode": metode, "alamat": r.path, "fungsi": f"{m}.{nama}", "kode": f"{berkas[m][0]}:{node.lineno}", "uraian": d.strip().split("\n")[0][:160],
-            "izin": izin(node), "layanan": langsung[:20], "tulis": {c: len(v) for c, v in sorted(kol.items())},
+            "izin": sorted(izin_dalam(k))[:12], "layanan": langsung[:20], "tulis": {c: len(v) for c, v in sorted(kol.items())},
             "tulis_langsung_di_rute": sorted({w["koleksi"] for w in info[k]["tulis"]})}
 
 def main():
