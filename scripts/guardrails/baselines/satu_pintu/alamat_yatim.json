@@ -65,7 +65,6 @@
 "POST /api/interco/transactions/{interco_id}/receive": "routers.interco.receive_ict",
 "POST /api/interco/transactions/{interco_id}/ship": "routers.interco.ship_ict",
 "POST /api/labels/preview": "routers.label_printer.preview_label",
-"POST /api/logistics/surat-jalan/{order_id}/rancang": "routers.logistik_rencana.rancang_surat_jalan",
 "POST /api/onboarding/reset": "routers.onboarding.reset_onboarding",
 "POST /api/onboarding/{task_id}/complete": "routers.onboarding.complete_task",
 "POST /api/payment-plans/{plan_id}/void": "routers.payment_plans.void_plan",
