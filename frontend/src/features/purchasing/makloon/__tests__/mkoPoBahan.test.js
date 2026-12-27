@@ -109,6 +109,13 @@ test("harga yang tersamar tidak pernah dikirim sebagai angka", async () => {
   expect(mockPost.mock.calls[0][1].material_price).toBeNull();
 });
 
+test("harga berpecahan tiga angka tidak berubah menjadi ribuan", async () => {
+  await pasang(<MkoPoBahan order={order({ isian: { ...ISIAN, material_price: 12.345 } })} boleh onDone={() => {}} />);
+  await klik("mko-po-bahan-buat");
+  await klik("mko-po-bahan-simpan");
+  expect(mockPost.mock.calls[0][1].material_price).toBe(12.345);
+});
+
 test("kabar dari halaman lain hanya ada bila PO bahannya belum jadi", () => {
   expect(kabarPoBahan({ mko_number: "KSC/MKO-1", po_bahan_belum: null })).toBe("");
   expect(kabarPoBahan(order())).toMatch(/KSC\/MKO-1 sudah dibuat, tetapi PO bahannya belum\. Anggaran.*Buat PO bahan/);

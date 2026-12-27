@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { ShoppingCart } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { apiErrorText } from "../../../utils/apiError";
-import { parseDecimal } from "../../../utils/decimalInput";
+import { parseDecimal, teksBaku } from "../../../utils/decimalInput";
 import { formatQty, isMasked } from "../../../utils/formatters";
 import Button from "../../../components/Button";
 import FormModal from "../../../components/FormModal";
@@ -41,7 +41,7 @@ export default function MkoPoBahan({ order, boleh, onDone }) {
 
 function PoBahanModal({ order, isian, onClose, onDone }) {
   const [f, setF] = useState({ supplier_id: isian.supplier_id || "", supplier_name: isian.supplier_name || "",
-    material_price: isMasked(isian.material_price) ? isian.material_price : Number(isian.material_price) ? String(isian.material_price) : "",
+    material_price: isMasked(isian.material_price) ? isian.material_price : Number(isian.material_price) ? teksBaku(isian.material_price) : "",
     expected_delivery_date: isian.expected_delivery_date || "" });
   const [pemasok, setPemasok] = useState([]);
   const [sibuk, setSibuk] = useState(false);
