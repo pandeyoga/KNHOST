@@ -373,9 +373,8 @@ def step_guards() -> None:
     ok(all(k in vaq.DOOR_QUEUE for k in (
         "hr_payroll.py::/api/hr/payroll/runs/{run_id}/approve",
         "design_studio.py::/api/design-gallery/{gallery_id}/lifecycle/approve",
-        "payment_variance.py::/api/payment-variances/receipt/{receipt_id}/decide",
-        "so_release.py::/api/sales-orders/{order_id}/review-release")),
-       "W9 keempat pintu itu sekarang DIPETAKAN ke antreannya")
+        "payment_variance.py::/api/payment-variances/receipt/{receipt_id}/decide")),
+       "W9 ketiga pintu itu sekarang DIPETAKAN ke antreannya (pesanan diperiksa di tombol Periksa & lepas, dihitung baris `so_verify`)")
     for script, label in ((["python", "scripts/guardrails/verify_approval_queues.py"],
                            "INV-APPR-01 (tiap pintu punya antrean)"),
                           (["python", "scripts/guardrails/verify_home_kpi.py"],

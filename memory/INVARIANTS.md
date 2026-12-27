@@ -352,6 +352,9 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   tidak punya rute lagi: ia tertulis di `backend/alamat_ditutup.py` beserta jalan penggantinya, dijawab 410 dengan kalimat itu tanpa membaca atau menulis apa pun, dan tiap panggilan
   masuk log ("alamat ditutup dipanggil"). Pemeriksa: `verify_pintu_alamat_yatim.py` (juga menahan alamat yang tertulis ditutup tetapi punya rute lagi);
   `tests_mem/test_PP02_alamat_ditutup.py` membuktikan semuanya menjawab 410 dan tidak ada rute hidup yang ikut tertutup. Utang: 41 (117 sebelum PP-02); alasan tiap alamat di `docs/kartu/bukti/PP-02_ALAMAT.md`.
+  Aturan yang dulu hanya dijaga jalan lama dan kini dijaga pintunya (uji yang sama): akun kategori beban, batas angka syarat bayar, satuan yang masih dipakai, batas peringatan satuan
+  tidak melebihi batas blokirnya (`routers/config.py:PASANGAN_BATAS`), status desain, pemeriksa kelengkapan pesanan, dan penyimpan hak akses yang bergiliran
+  (`custom_role_service._bergiliran`; di MongoDB asli: `tests/test_iter124_auth05_gn15.py`).
 - **INV-PINTU-03: uang dan stok yang bisa dicatat bisa dibatalkan.** Jenis kas baru wajib punya pembatal lewat `kas_void_klaim`; pekerjaan baru mengisi `batal`; alamat baru yang
   menyentuh kas, jurnal, atau roll wajib menjawab cara batalnya. Pemeriksa: `verify_pintu_tanpa_batal.py`. Utang: 17 jenis kas, 41 pekerjaan, dan 86 alamat yang cara batalnya
   belum dinilai. Isi pembatalnya (semua yang ditulis kembali) dibuktikan uji maju lalu mundur di `tests_mem`.

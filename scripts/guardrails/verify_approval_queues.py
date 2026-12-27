@@ -207,7 +207,8 @@ DOOR_QUEUE: Dict[str, str] = {
     "design_studio.py::/api/design-gallery/{gallery_id}/lifecycle/approve": "design_gallery",
     "payment_variance.py::/api/payment-variances/receipt/{receipt_id}/decide":
         "payment_variance",
-    "so_release.py::/api/sales-orders/{order_id}/review-release": "so_verify",
+    # `so_verify` — pesanan diperiksa lewat "Periksa & lepas ke gudang" (`/sales-orders/{id}/review-release`), yang bukan rute setuju/tolak;
+    # cara lama `/verify` ditutup PP-02. Antreannya tetap dihitung baris `so_verify` di `QUEUES`.
     # ── FASE D (2026-08-20) — PERMINTAAN DESAIN. Pintunya ACC / minta revisi; yang
     # menunggu = `design_requests.status == "delivered"` (artwork sudah diserahkan,
     # atasan belum memutuskan). Antreannya sudah ada di `QUEUES`; tanpa dua baris ini

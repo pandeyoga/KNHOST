@@ -244,7 +244,7 @@ def main() -> int:
         "doc_type": "sales_order", "doc_id": so["id"], "reason_code": "customer_negotiation",
         "changes": [{"product_id": pid, "field": "price", "to": p0 - 20000}]})
     ok(r.status_code == 400 and "penjelasan" in r.text.lower(),
-       "usulan besar TANPA catatan DITOLAK", r.json().get("detail", "")[:70])
+       "usulan besar TANPA catatan DITOLAK", str(r.json().get("detail", ""))[:70])
 
     r = koreksi(requests.post, BASE, headers=H(sales), timeout=40, json={
         "doc_type": "sales_order", "doc_id": so["id"], "reason_code": "customer_negotiation",
@@ -284,7 +284,7 @@ def main() -> int:
                       timeout=30, json={"action": "approve"})
     ok(r.status_code == 403 and "diputuskan orang lain" in r.text.lower(),   # KF-T6 — 403 dari dual_control
        "KONTROL GANDA: pengusul ditolak menyetujui usulannya sendiri",
-       r.json().get("detail", "")[:70])
+       str(r.json().get("detail", ""))[:70])
 
     r = requests.post(f"{BASE}/amendments/{amd3['id']}/decision", headers=H(admin),
                       timeout=30, json={"action": "reject", "note": "Tidak jadi."})
@@ -427,7 +427,7 @@ def main() -> int:
         "doc_type": "sales_order", "doc_id": so["id"], "reason_code": "price_correction",
         "changes": [{"product_id": pid, "field": "unit_cost", "to": 1}]})
     ok(r.status_code == 400 and "field" in r.text.lower(),
-       "field di luar daftar yang boleh dikoreksi DITOLAK", r.json().get("detail", "")[:70])
+       "field di luar daftar yang boleh dikoreksi DITOLAK", str(r.json().get("detail", ""))[:70])
 
     r = koreksi(requests.post, BASE, aksi="change-preview", headers=H(admin), timeout=30, json={
         "doc_type": "sales_order", "doc_id": so["id"], "reason_code": "price_correction",
