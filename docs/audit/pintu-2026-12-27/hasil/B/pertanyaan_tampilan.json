@@ -143,8 +143,9 @@
   ],
   "saran": "Lanjutkan. Susunannya juga dipakai untuk layar lain yang sejenis.",
   "akibat": "Tiga layar itu, dan layar yang mengikutinya, tetap seperti sekarang.",
-  "lama": "Contohnya: claude.ai/artifact/3dk1T8GNDr6JRPE2TzKZEE",
-  "fakta": false
+  "lama": "T-08, T-11 sampai T-20",
+  "fakta": false,
+  "contoh": "https://claude.ai/artifact/3dk1T8GNDr6JRPE2TzKZEE"
  },
  {
   "no": "U13",
@@ -170,5 +171,67 @@
   "akibat": "Roll dan yard diketik dua kali untuk tiap warna.",
   "lama": "T-18",
   "fakta": false
+ },
+ {
+  "no": "U15",
+  "tanya": "Ada barang jadi yang tidak dicelup dan tidak dicetak, misalnya kain putih atau kain dari benang berwarna?",
+  "pilihan": [
+   "Ada",
+   "Tidak ada"
+  ],
+  "saran": "Kalau ada, dibuatkan jalurnya: greige atau kain siap celup langsung menjadi barang jadi.",
+  "akibat": "Kain seperti itu berhenti sebagai greige dan tidak bisa dijual.",
+  "lama": "T-22",
+  "fakta": true
+ },
+ {
+  "no": "U16",
+  "tanya": "Satu order makloon boleh untuk beberapa warna?",
+  "pilihan": [
+   "Boleh",
+   "Tetap satu order satu warna"
+  ],
+  "saran": "Boleh. Tenunnya jadi satu, dibagi per warna saat celup, dan hasilnya diterima per warna.",
+  "akibat": "Sepuluh warna berarti sepuluh order, dan jumlah tenunnya tidak pernah terlihat utuh.",
+  "lama": "T-22",
+  "fakta": false
+ },
+ {
+  "no": "U17",
+  "tanya": "Mitra makloon yang belum punya kontrak, ordernya boleh jalan?",
+  "pilihan": [
+   "Jasa boleh jalan dengan alasan, bahannya tetap wajib berkontrak",
+   "Boleh semuanya",
+   "Wajib kontrak semuanya"
+  ],
+  "saran": "Jasa mitra boleh jalan dengan tarif sementara dan alasan. Bahan yang dibeli tetap wajib berkontrak.",
+  "akibat": "Dua keputusan Anda berbeda: jasa mitra boleh jalan dengan alasan, pembelian wajib kontrak.",
+  "lama": "K-70 (16 Nov) dan T-20 (28 Des)",
+  "fakta": false
+ },
+ {
+  "no": "U18",
+  "tanya": "Benang boleh dikirim pemasok langsung ke penenun, tanpa lewat gudang?",
+  "pilihan": [
+   "Boleh",
+   "Harus lewat gudang dulu"
+  ],
+  "saran": "Boleh. Penerimaannya dicatat dari surat jalan pemasok dan konfirmasi penenun.",
+  "akibat": "Benang harus dicatat masuk gudang dulu, padahal barangnya bisa langsung ke penenun.",
+  "lama": "T-22",
+  "fakta": false
+ },
+ {
+  "no": "U19",
+  "tanya": "Contoh rancangan Buat order makloon: dilanjutkan?",
+  "pilihan": [
+   "Lanjutkan seperti contoh",
+   "Perlu diubah dulu, saya tulis di catatan"
+  ],
+  "saran": "Lanjutkan.",
+  "akibat": "Form order makloon tetap seperti sekarang.",
+  "lama": "T-22 sampai T-28",
+  "fakta": false,
+  "contoh": "https://claude.ai/artifact/LQqFrvB4tbE5cAVj4cdr7B"
  }
 ]
