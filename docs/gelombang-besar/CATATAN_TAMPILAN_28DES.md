@@ -88,3 +88,12 @@ Kata pemilik: "disini pastikan product finishedgood lalu sama dengan po tapi mak
 ## T-23. Buat Order Makloon, harga beli bahan
 Kata pemilik: "lalu ini harga beli bahan jadi rancu". Yang terlihat: harganya diketik bebas tanpa asal; satuannya hanya "unit"; dan harga bahan, tarif jasa, serta biaya pokok hasil tidak dibedakan. Angka yang diketik itu langsung menjadi harga di PO bahannya (`makloon_order_service.py`), dan bila dikosongkan dikirim sebagai 0.
 Usul: harga bahan tidak diketik di sini; diambil dari kontrak pemasok bahannya (T-20), dengan satuan yang jelas (per kg untuk benang, per yard untuk greige), dan kontraknya ditulis di sebelahnya. Belum ada kontrak: jalan cepat membuatnya. Bahan dari stok sendiri tidak punya harga beli. Di ringkasan, biayanya dirinci: bahan, tiap jasa, susut, lalu perkiraan biaya per yard hasil.
+
+## T-24. Order makloon: kebutuhan bahan dihitung dari hasil
+Kata pemilik: "selanjutnya harus ada konversi dari benang jadinya berapa misalkan saya input mau membuat 1000 yard butuh benang berapa atau butuh greige berapa dan itu ada rumusnya".
+* Rumusnya SUDAH ada di server: berat = panjang (meter) x lebar x gramasi, lalu susut tiap proses, dan bisa dihitung mundur dari hasil ke bahan (`makloon_calc_service.estimate_output`, `product_route_service.plan_makloon`; juga layar Perkiraan Hasil Jadi). Tetapi hitungan mundurnya hanya jalan lewat "Isi dari rute utama", jadi tanpa rute petugas mengetik "Qty Bahan" sendiri.
+* Usul: begitu jumlah hasil dan jalur prosesnya diisi, kebutuhan greige dan benang langsung tampil beserta langkah hitungnya, dan bisa dibulatkan ke roll atau bal. Susut diambil dari aturan susut per mitra dan proses; bila belum ada, diminta sekali lalu disimpan.
+* Perlu ditanyakan: rumus yang dipakai tim, gramasi x lebar + susut, atau nomor benang dan konstruksi kain.
+
+## T-25. Order makloon: jumlah hasil tanpa satuan
+Kata pemilik: "selain itu hasil kok tidak ada satuanya ?". Kotak "Jumlah hasil" memang tidak menulis satuan apa pun, dan "Qty Bahan (unit)" serta "Rp/unit" memakai kata "unit". Semua isian jumlah dan harga wajib menulis satuannya dari barang yang dipilih, dan bisa diganti dengan konversi (yard, meter, kg, roll). Cari isian jumlah tanpa satuan di layar lain.
