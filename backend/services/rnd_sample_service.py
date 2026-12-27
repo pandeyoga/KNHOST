@@ -730,7 +730,8 @@ async def master_data_of(doc: Dict[str, Any]) -> Dict[str, Any]:
         # KODE (Task 3) — cara SKU lahir saat ACC (otomatis dari induk berkode baru / wajib diketik / tanpa induk),
         # dibaca dari spesifikasi tersimpan (salinan di sample tidak memuat SKU konsep).
         out["kode_sku"] = await specs.kode_sku_acc(
-            await db.md_specs.find_one({"id": spec.get("id")}, {"_id": 0, "template_id": 1, "target_product_id": 1})
+            await db.md_specs.find_one({"id": spec.get("id")}, {"_id": 0, "id": 1, "template_id": 1, "target_product_id": 1,
+                                                                 "variant_options": 1, "new_axis_values": 1})
             or spec)
     product_id = dec.get("product_id") or spec.get("product_id") or doc.get("product_id") or ""
     if product_id:
@@ -1420,9 +1421,10 @@ async def decide_sample(sample_id: str, payload: Dict[str, Any],
         from services import rnd_flow_service as _flow
         saran = "Perbaiki spesifikasinya dulu, atau pilih pemenang tanpa ACC spesifikasi. Belum ada yang disimpan."
         try:
-            await specs.periksa_persetujuan(cur["spec_id"], acc_isi, actor,
-                                            await _flow.warna_labdip_nanti(cur) if "labdip" in types_of(cur) else None)
-        except SkuBentrok as exc:
+            labdip = "labdip" in types_of(cur)
+            await specs.periksa_persetujuan(cur["spec_id"], acc_isi, actor, await _flow.warna_labdip_nanti(cur) if labdip else None,
+                                            (cur.get("color_target") or None) if labdip else None)
+        except (SkuBentrok, specs.WarnaBeda) as exc:
             raise RndError(f"{exc} {saran}") from exc
         except RndError:
             pass

@@ -161,7 +161,7 @@ export default function SpecDetailPanel({ specId, currentUser, types = [], onClo
           {bisaRilis && <Button jenis="utama" testId="spec-release-button" disabled={busy || !canWrite} title={writeBlockHint || undefined} onClick={rilis}>Rilis supaya boleh dijual</Button>}
         </KakiPanel>
       )}
-      {ubah && <SpecFormModal spec={spec} types={types} lockLinks={sampleBerjalan} templateName={spec.kode_sku?.induk_nama || ""}
+      {ubah && <SpecFormModal spec={spec} types={types} gantiVarian={spec.kode_sku?.warna_beda} lockLinks={sampleBerjalan} templateName={spec.kode_sku?.induk_nama || ""}
         onClose={() => setUbah(false)} onSaved={() => { setUbah(false); load(); onChanged?.(); }} />}
     </div>
   );

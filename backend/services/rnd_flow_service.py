@@ -208,6 +208,53 @@ async def _next_kn_code(name: str) -> str:
         n += 1
 
 
+#: Nama untuk warna labdip yang tidak diberi nama (contohnya hanya foto atau kode warna). Bukan nama yang bisa dibandingkan.
+NAMA_WARNA_LABDIP = "Warna labdip"
+
+
+def _baku(v: Any) -> str:
+    return " ".join(str(v or "").casefold().split())
+
+
+async def warna_beda(target: Dict[str, Any], barang: Dict[str, Any]) -> bool:
+    """Apakah warna target (labdip atau Pustaka) BUKAN warna varian `barang` (sesudah `catalog_rules.combination`)? SATU aturan untuk
+    menyimpan spesifikasi dan untuk ACC-nya. Sama = kode, nama, atau Pantone-nya sama: kode pilihan warna induk jarang sama dengan kode
+    Pustaka walau warnanya satu. Warna tanpa nama tidak bisa dibandingkan, jadi tidak dianggap beda."""
+    target = target or {}
+    pilihan = {_baku(barang.get(k)) for k in ("color_code", "color_name")} | {_baku((barang.get("variant_options") or {}).get("color"))}
+    pilihan.discard("")
+    pantone = pantone_of(target)
+    if not (barang.get("variant_options") or {}).get("color") or _baku(target.get("name")) in ("", _baku(NAMA_WARNA_LABDIP), _baku(pantone)):
+        return False
+    if {_baku(target.get("code")), _baku(target.get("name"))} & pilihan:
+        return False
+    if pantone:
+        async for c in db.color_library.find({"pantone_code": pantone}, {"_id": 0, "code": 1, "name": 1}):
+            if {_baku(c.get("code")), _baku(c.get("name"))} & pilihan:
+                return False
+    return True
+
+
+def pesan_warna_beda(target: Dict[str, Any], barang: Dict[str, Any], sumber: str = "Warna labdip") -> str:
+    def sebut(nama: Any, kode: Any) -> str:
+        return f"“{str(nama or kode or '').strip()}”" + (f" ({kode})" if kode and nama and _baku(kode) != _baku(nama) else "")
+    return (f"{sumber} {sebut(target.get('name'), target.get('code'))} berbeda dari varian yang dipilih, "
+            f"{sebut(barang.get('color_name'), (barang.get('variant_options') or {}).get('color'))}. "
+            f"Pilih varian berwarna {str(target.get('name') or target.get('code')).strip()} di spesifikasinya.")
+
+
+async def warna_labdip_spesifikasi(spec_id: str) -> Dict[str, Any]:
+    """Warna yang diuji labdip spesifikasi ini: labdip terbaru yang sudah punya hasil ACC, atau yang terbaru bila belum ada. {} = tanpa labdip.
+    Yang dibatalkan dan uji ulang barang lama tidak menentukan warnanya."""
+    if not spec_id:
+        return {}
+    rows = await db.md_samples.find({"spec_id": spec_id, "status": {"$ne": "cancelled"}, "purpose": {"$ne": "revalidation"},
+                                     "$or": [{"sample_types": "labdip"}, {"sample_type": "labdip"}]},
+                                    {"_id": 0, "color_target": 1, "rounds.result": 1, "created_at": 1}).sort("created_at", -1).to_list(50)
+    acc = [r for r in rows if any(x.get("result") == "acc" for x in r.get("rounds") or [])]
+    return ((acc or rows or [{}])[0].get("color_target")) or {}
+
+
 async def _warna_pantone_sama(pantone: str) -> Optional[Dict[str, Any]]:
     return await db.color_library.find_one({"pantone_code": pantone, "status": {"$ne": "inactive"}}, {"_id": 0}) if pantone else None
 
@@ -220,7 +267,7 @@ async def warna_labdip_nanti(sample: Dict[str, Any]) -> Optional[Dict[str, Any]]
     pantone = pantone_of(ct)
     ada = await _warna_pantone_sama(pantone) or {}
     return {"color_id": ada.get("id", ""), "code": ada.get("code", ""), "hex": ada.get("hex") or ct.get("hex") or "#888888",
-            "name": ada.get("name") or ct.get("name") or pantone or "Warna labdip", "pantone_code": pantone}
+            "name": ada.get("name") or ct.get("name") or pantone or NAMA_WARNA_LABDIP, "pantone_code": pantone}
 
 
 async def color_from_labdip(sample: Dict[str, Any], actor_name: str) -> Optional[Dict[str, Any]]:
@@ -235,7 +282,7 @@ async def color_from_labdip(sample: Dict[str, Any], actor_name: str) -> Optional
     if not existing:
         from services import color_service
         existing = await color_service.create_color({
-            "code": await _next_kn_code(ct.get("name") or ""), "name": ct.get("name") or pantone or "Warna labdip",
+            "code": await _next_kn_code(ct.get("name") or ""), "name": ct.get("name") or pantone or NAMA_WARNA_LABDIP,
             "hex": ct.get("hex") or "#888888", "system": "KN", "pantone_code": pantone,
             "family": ct.get("family") or ""}, actor_name)
         await db.color_library.update_one({"id": existing["id"]}, {"$set": {

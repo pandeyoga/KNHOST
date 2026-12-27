@@ -42,7 +42,7 @@ export default function DecideModal({ sample, reasons, onClose, onConfirm, busy,
   const [colorCode, setColorCode] = useState("");
   // 23 Okt — peran di luar kebijakan ACC spesifikasi (mis. MD) tidak ditawari centang ini: dulu tercentang bawaan →
   // server menolak sebagian → "SKU gagal lahir" merah padahal itu memang menunggu Manajer.
-  const [approveSpec, setApproveSpec] = useState(specOpen && canApproveSpec);
+  const [approveSpec, setApproveSpec] = useState(specOpen && canApproveSpec && !kodeSku?.warna_beda);
   const [productSku, setProductSku] = useState(spec?.sku_hint || "");
   const [productName, setProductName] = useState(spec?.title || "");
   const skuLahir = { otomatis: "kode otomatis dari induk", konsep: kodeSku?.sku || "kode konsep",
@@ -63,6 +63,7 @@ export default function DecideModal({ sample, reasons, onClose, onConfirm, busy,
 
   const missing = [!supplierId && "pemasok pemenang", !reasonCode && "alasan keputusan", !price && "harga kesepakatan",
     !colorOk && "nama atau kode warna di pemasok", !overrideOk && "alasan karena uji wajib belum ACC",
+    spec && specOpen && approveSpec && kodeSku?.warna_beda && "varian yang warnanya sama dengan labdip",
     spec && specOpen && approveSpec && perluSkuAcc(kodeSku) && productSku.trim().length < 3 && "kode barang (induk berkode format lama)"].filter(Boolean);
   const body = {
     supplier_id: supplierId, reason_code: reasonCode, note,

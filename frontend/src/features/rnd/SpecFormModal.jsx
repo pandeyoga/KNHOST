@@ -12,7 +12,7 @@
  *    (`EditSpecModal`). Kini mode UBAH memakai form yang SAMA dengan mode buat (`spec` = dokumen yang diubah):
  *    semua isian target kain, benang, kain dasar, warna, desain, SKU usulan, kategori, satuan, grade & catatan.
  *    Induk & varian yang SUDAH dipilih tampil baca-saja; spesifikasi tanpa induk bisa memilihnya di sini (tanpa induk
- *    barangnya tidak bisa disetujui). `lockLinks` (dari rincian sample) mengunci
+ *    barangnya tidak bisa disetujui). `gantiVarian` (T-31) membuka lagi pilihan induk dan varian yang tersimpan. `lockLinks` (dari rincian sample) mengunci
  *    warna & desain karena ronde sample sudah berjalan di atas keduanya.
  *  · L-03 — cangkang lapisan layar penuh buatan sendiri → `FormModal` (layar penuh di HP, Esc/latar aman).
  */
@@ -120,9 +120,12 @@ const warisUbah = (prev, patch) => ({ ...prev, ...Object.fromEntries(Object.entr
   && (["stage", "fabric_type", "base_unit", "category"].includes(k) || (["gramasi", "lebar", "grade"].includes(k) && !prev[k])))) });
 
 export default function SpecFormModal({ selectedEntity, types = [], onClose, onSaved, initial, spec = null,
-  lockLinks = false, templateName = "" }) {
+  lockLinks = false, templateName = "", gantiVarian = "" }) {
   const editing = Boolean(spec?.id);
-  const pilihInduk = !editing || !spec.template_id;   // induk yang sudah tersimpan tidak diganti di sini
+  // Induk yang sudah tersimpan tidak diganti di sini, kecuali variannya berwarna lain dari labdipnya (T-31): tanpa itu ACC-nya buntu.
+  const pilihInduk = !editing || !spec.template_id || Boolean(gantiVarian);
+  const awalUbah = useMemo(() => ({ specId: spec?.id, ...(spec?.template_id ? { templateId: spec.template_id, variantOptions: spec.variant_options || {},
+    newAxisValues: spec.new_axis_values || {} } : {}) }), [spec?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const { options: enumOptions } = useDomainEnums();
   const [catalog, setCatalog] = useState({ invalid: !editing && initial?.templateId ? "Memuat kombinasi induk…" : "" });
   const [colors, setColors] = useState([]);
@@ -217,7 +220,8 @@ export default function SpecFormModal({ selectedEntity, types = [], onClose, onS
           </div>
         ) : (
           <>
-            <SpecVariantFields initial={editing ? { specId: spec.id } : initial} mode={editing ? "edit" : "create"} onChange={setCatalog}
+            {typeof gantiVarian === "string" && gantiVarian && <p className="notice-bar warning" data-testid="spec-warna-beda"><span>{gantiVarian}</span></p>}
+            <SpecVariantFields initial={editing ? awalUbah : initial} mode={editing ? "edit" : "create"} onChange={setCatalog}
               onInherit={(patch) => setF((prev) => (editing ? warisUbah(prev, patch) : { ...prev, ...patch }))} />
             {catalog.invalid && <p data-testid="spec-combination-error" className="text-fs-14 text-kn-danger-text">{catalog.invalid}</p>}
           </>

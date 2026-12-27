@@ -353,3 +353,6 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   (`components/ui/dialog.jsx`). Tidak ada jendela yang menulis angkanya sendiri. Urutan layar: jendela, pemberitahuan, panduan, lalu daftar
   pilihan. Pemeriksa: `scripts/guardrails/verify_satu_lapisan.py`; bukti titik tengahnya terlihat di komputer dan HP: `scripts/ui/uji_lapisan.js`.
   Uji: `components/__tests__/lapisanSatuPengatur.test.js`.
+- **INV-RND-WARNA-01 — barang yang lahir dari labdip berwarna sama dengan labdipnya.** Varian yang warnanya beda dari labdip spesifikasinya
+  ditolak saat ACC dengan menyebut kedua warnanya, sebelum kontrak lahir. Sama = kode, nama, atau Pantone-nya sama; labdip tanpa nama warna
+  tidak dibandingkan. Satu aturan untuk menyimpan dan ACC: `rnd_flow_service.warna_beda`. Uji: `tests_mem/test_T31_warna_labdip_varian.py`.

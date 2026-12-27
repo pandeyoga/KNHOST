@@ -52,24 +52,49 @@ test("nama menu yang disebut adalah nama yang sekarang", async () => {
 const formSample = (jenis) => <SampleSpecFields sp={EMPTY_SPEC} setSp={() => {}} catalog={{}} setCatalog={() => {}} f={{ sample_types: jenis }} set={() => {}}
   sampleTypes={jenis} types={[]} colors={[]} designs={[]} colorTargets={[]} setColorTargets={() => {}} />;
 
-test("Buat sample, belum ada labdip yang ACC: kotaknya menyebut jalannya, sesuai keadaan centang Labdip", async () => {
+const LABDIP = [{ number: "SMP-1", color_target: { color_id: "clr_1", code: "NVY", name: "Navy", hex: "#001f5b" } }];
+const petunjuk = () => q("spec-labdip-petunjuk")?.textContent || "";
+
+test("Buat sample: petunjuk warna baru selalu tampil di bawah daftar labdip ACC, ada isinya atau tidak", async () => {
   await pasang(formSample(["handfeel"]));
   await klik("spec-axis-color-from-labdip");
-  expect(q("spec-labdip-colors").textContent).toMatch(/Centang Labdip di atas.*Warna yang dituju.*induk/);
+  expect(q("spec-labdip-colors").textContent).toMatch(/Belum ada warna dari labdip yang ACC/);
+  expect(petunjuk()).toMatch(/centang Labdip di atas.*Warna yang dituju.*kosongkan dulu induk/i);
   await act(async () => { root.render(formSample(["labdip"])); });
-  expect(q("spec-labdip-colors").textContent).not.toMatch(/Centang/);
-  expect(q("spec-labdip-colors").textContent).toMatch(/Warna yang dituju/);
+  expect(petunjuk()).not.toMatch(/centang/i);
+  expect(petunjuk()).toMatch(/Warna yang dituju/);
+});
+
+test("Buat sample dengan labdip ACC: daftarnya dan petunjuknya sama-sama tampil", async () => {
+  labdipAcc(LABDIP);
+  await pasang(formSample(["handfeel"]));
+  await klik("spec-axis-color-from-labdip");
+  expect(q("spec-labdip-color-clr_1")).not.toBeNull();
+  expect(petunjuk()).toMatch(/Warna yang dituju/);
+  expect(q("spec-labdip-color-clr_1").compareDocumentPosition(q("spec-labdip-petunjuk")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test("sesudah induk dikosongkan: tidak lagi menyuruh mengosongkan, tidak menawarkan warna yang tidak bisa dipilih, dan menyebut kapan induknya dipilih", async () => {
+  labdipAcc(LABDIP);
+  await pasang(formSample(["labdip"]));
+  await klik("spec-axis-color-from-labdip");
+  await pilih("spec-family-select", "");
+  expect(petunjuk()).toMatch(/Warna yang dituju/);
+  expect(petunjuk()).not.toMatch(/osongkan/);
+  expect(petunjuk()).toMatch(/dipilih di spesifikasinya sesudah labdipnya ACC/);
+  expect(petunjuk()).not.toMatch(/sebelum sample disetujui/);
+  expect(q("spec-labdip-color-clr_1")).toBeNull();                   // tanpa induk, kliknya tidak berefek apa pun
 });
 
 test("form spesifikasi (tanpa centang Labdip) menunjuk ke permintaan sample, bukan ke isian yang tidak ada di layarnya", async () => {
   await pasang(<SpecVariantFields onChange={() => {}} onInherit={() => {}} />);
   await klik("spec-axis-color-from-labdip");
-  expect(q("spec-labdip-colors").textContent).toMatch(/sample labdip/i);
-  expect(q("spec-labdip-colors").textContent).not.toMatch(/di atas|Warna yang dituju/);
+  expect(petunjuk()).toMatch(/sample labdip/i);
+  expect(petunjuk()).not.toMatch(/di atas|Warna yang dituju|osongkan/);
 });
 
 test("labdip yang sudah ACC tetap bisa dipilih", async () => {
-  labdipAcc([{ number: "SMP-1", color_target: { color_id: "clr_1", code: "NVY", name: "Navy", hex: "#001f5b" } }]);
+  labdipAcc(LABDIP);
   const berubah = jest.fn();
   await pasang(<SpecVariantFields onChange={berubah} onInherit={() => {}} />);
   await klik("spec-exit-new-color"); await klik("spec-labdip-color-clr_1");

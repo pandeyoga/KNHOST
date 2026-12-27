@@ -6,6 +6,7 @@
  *  · `wajib`       — induk berkode format lama: isian Kode SKU wajib (tidak ada lagi SKU `RND-…` otomatis);
  *  · `konsep`      — SKU konsep yang dipilih di spesifikasi dipakai, tanpa isian;
  *  · `tanpa_induk` — belum ada induk artikel: arahan memilihnya dulu (ACC ditolak server `INDUK_WAJIB`).
+ * `warna_beda` (T-31) — varian yang dipilih berwarna lain dari labdipnya: sebabnya tampil dan ACC-nya mati.
  * Tanpa `kode_sku` (jawaban server lama) → isian SKU wajib seperti `wajib`.
  */
 export const modeSkuAcc = (kodeSku) => kodeSku?.mode || "";
@@ -14,7 +15,7 @@ export const modeSkuAcc = (kodeSku) => kodeSku?.mode || "";
 export const perluSkuAcc = (kodeSku) => ["wajib", ""].includes(modeSkuAcc(kodeSku));
 
 /** Boleh menekan ACC? Tanpa induk tidak; SKU ketikan (bila perlu) minimal 3 huruf. */
-export const bolehAccSku = (kodeSku, sku) => modeSkuAcc(kodeSku) !== "tanpa_induk"
+export const bolehAccSku = (kodeSku, sku) => modeSkuAcc(kodeSku) !== "tanpa_induk" && !kodeSku?.warna_beda
   && (!perluSkuAcc(kodeSku) || String(sku || "").trim().length >= 3);
 
 /** SKU yang dikirim ke server: hanya bila memang diketik (induk berkode baru / SKU konsep → kosong). */
@@ -23,6 +24,13 @@ export const skuKirimAcc = (kodeSku, sku) => (perluSkuAcc(kodeSku) ? String(sku 
 export default function KodeSkuAcc({ kodeSku, sku = "", onSku, inputTestId, testId = "kode-sku-acc", placeholder = "Contoh: KNWVN0012-NAVY" }) {
   const mode = modeSkuAcc(kodeSku);
   const induk = kodeSku?.induk_nama ? `induk ${kodeSku.induk_nama}` : "induk artikel";
+  if (kodeSku?.warna_beda) {
+    return (
+      <p data-testid={`${testId}-warna-beda`} role="alert" className="notice-bar warning">
+        <span>{kodeSku.warna_beda} Tekan Ubah di spesifikasinya, lalu pilih variannya lagi.</span>
+      </p>
+    );
+  }
   if (mode === "otomatis") {
     return (
       <p data-testid={`${testId}-otomatis`} className="text-fs-12 text-kn-text-2">

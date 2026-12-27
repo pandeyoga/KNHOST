@@ -41,6 +41,10 @@ class SkuBentrok(RndError):
     sekaligus meng-ACC ditolak di muka, sebelum kontrak lahir."""
 
 
+class WarnaBeda(RndError):
+    """T-31 — varian yang dipilih berwarna lain dari warna labdipnya. Sama seperti `SkuBentrok`: ditolak di muka, sebelum kontrak lahir."""
+
+
 class IndukWajib(RndError):
     """KODE (R-12) — ACC spesifikasi tanpa induk artikel → 400 `INDUK_WAJIB`. Turunan `RndError` supaya keputusan sample
     yang sekaligus meng-ACC tetap tercatat (pesannya masuk `master_error`); router memakai `detail` berkode."""
@@ -60,13 +64,14 @@ async def kode_sku_acc(spec: Optional[Dict[str, Any]]) -> Dict[str, Any]:
       * `tanpa_induk` — belum ada induk (spesifikasi / SKU konsep) → ACC ditolak `INDUK_WAJIB`;
       * `konsep`      — SKU konsep yang dipilih dipakai (`sku`);
       * `otomatis`    — induk berkode baru: kode varian dibuat sistem, isian SKU tidak dipakai;
-      * `wajib`       — induk berkode format lama: SKU wajib diketik."""
+      * `wajib`       — induk berkode format lama: SKU wajib diketik.
+    `warna_beda` (T-31) — kalimat penolakan ACC bila varian yang dipilih berwarna lain dari labdipnya."""
     spec = spec or {}
     target = None
     if spec.get("target_product_id"):
         target = await db.products.find_one({"id": spec["target_product_id"]}, {"_id": 0, "sku": 1, "template_id": 1})
     tid = str(spec.get("template_id") or (target or {}).get("template_id") or "").strip()
-    tpl = await db.product_templates.find_one({"id": tid}, {"_id": 0, "id": 1, "name": 1, "sku_prefix": 1}) if tid else None
+    tpl = await db.product_templates.find_one({"id": tid}, {"_id": 0, "id": 1, "name": 1, "sku_prefix": 1, "axes": 1}) if tid else None
     out = {"mode": "tanpa_induk", "induk_id": tid if tpl else "", "induk_nama": (tpl or {}).get("name", ""),
            "induk_kode": (tpl or {}).get("sku_prefix", ""), "sku": ""}
     if not tpl:
@@ -76,7 +81,25 @@ async def kode_sku_acc(spec: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         out.update(mode="konsep", sku=target.get("sku", ""))
     else:
         out["mode"] = "otomatis" if induk_kode_baru(tpl) else "wajib"
+    pilihan = _warna_pilihan(tpl, spec)
+    if pilihan and (beda := await _pesan_warna_labdip(spec.get("id", ""), pilihan)):
+        out["warna_beda"] = beda
     return out
+
+
+def _warna_pilihan(tpl: Dict[str, Any], spec: Dict[str, Any]) -> Dict[str, Any]:
+    """Warna varian yang dipilih spesifikasi, bentuk yang sama dengan hasil `catalog_rules.combination`. {} = induk tanpa sumbu warna."""
+    kode = (spec.get("variant_options") or {}).get("color")
+    baru = (spec.get("new_axis_values") or {}).get("color") or {}
+    opsi = next((o for a in tpl.get("axes") or [] if a.get("key") == "color" for o in [*(a.get("options") or []), baru] if kode and o.get("code") == kode), None)
+    return {"color_code": opsi.get("value") or kode, "color_name": opsi.get("label"), "variant_options": {"color": kode}} if opsi else {}
+
+
+async def _pesan_warna_labdip(spec_id: str, barang: Dict[str, Any], warna: Optional[Dict[str, Any]] = None) -> str:
+    """Kalimat penolakan bila `barang` berwarna lain dari labdip spesifikasinya; "" = sama, atau tidak ada labdip."""
+    from services import rnd_flow_service as flow
+    target = warna or await flow.warna_labdip_spesifikasi(spec_id)
+    return flow.pesan_warna_beda(target, barang) if await flow.warna_beda(target, barang) else ""
 
 
 # ─── Helper ───────────────────────────────────────────────────────
@@ -410,8 +433,10 @@ async def _assert_role(actor: Dict[str, Any], policy_key: str, entity_id: str, w
         raise RndError(res["message"])
 
 
-async def _rancang_produk(cur: Dict[str, Any], payload: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
-    """Semua pemeriksaan ACC spesifikasi dan rancangan produknya, TANPA menulis apa pun (G1-H X1-05)."""
+async def _rancang_produk(cur: Dict[str, Any], payload: Dict[str, Any], actor: Dict[str, Any],
+                          warna: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Semua pemeriksaan ACC spesifikasi dan rancangan produknya, TANPA menulis apa pun (G1-H X1-05). `warna` = warna labdip yang sedang
+    diputus (belum tertulis); kosong = dibaca dari labdip spesifikasinya."""
     if cur.get("status") not in ("review", "draft"):
         raise RndError(f"Spesifikasi berstatus '{cur.get('status')}' tidak bisa disetujui lagi.")
     await _assert_role(actor, "spec_approval_roles", cur.get("entity_id", ""),
@@ -463,6 +488,8 @@ async def _rancang_produk(cur: Dict[str, Any], payload: Dict[str, Any], actor: D
     prod['owner_sales_ids'] = parent.get('owner_sales_ids') or []
     prod['line_code'] = parent.get('line_code') or prod.get('line_code', '')
     await pvs.prepare(prod, actor_name, opsi_baru=opsi_baru)
+    if beda := await _pesan_warna_labdip(cur["id"], prod, warna):
+        raise WarnaBeda(beda)
     check = dr.validate_product(prod)
     if check["errors"]:
         raise RndError("Spesifikasi belum lengkap untuk menjadi produk: " + " ".join(check["errors"]))
@@ -473,14 +500,14 @@ async def _rancang_produk(cur: Dict[str, Any], payload: Dict[str, Any], actor: D
 
 
 async def periksa_persetujuan(spec_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
-                              warna: Optional[Dict[str, Any]] = None) -> None:
+                              warna: Optional[Dict[str, Any]] = None, labdip: Optional[Dict[str, Any]] = None) -> None:
     """G1-H (X1-05) — apakah `approve_spec` akan berhasil dengan isian ini? Tidak menulis apa pun; galatnya sama. `warna` =
-    warna yang akan ditulis labdip pemenang ke spesifikasi sebelum ACC-nya."""
+    warna yang akan ditulis labdip pemenang ke spesifikasi sebelum ACC-nya; `labdip` = warna target labdip yang sedang diputus."""
     from services import product_variant_service as pvs
     cur = await db[COLL].find_one({"id": spec_id}, {"_id": 0}) or {}
     if warna:
         cur["color_target"] = warna
-    await pvs.check_duplicate((await _rancang_produk(cur, payload, actor))["prod"])
+    await pvs.check_duplicate((await _rancang_produk(cur, payload, actor, warna or labdip))["prod"])
 
 
 async def approve_spec(spec_id: str, payload: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
