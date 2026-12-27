@@ -1,0 +1,75 @@
+{"id": "A0014", "pekerjaan": "tanya_kn.kirim", "kelas": "tanpa_pemakai", "ket": "Tidak ada layar yang memanggilnya (dicari alamat dan nama fungsinya di frontend/src, backend/, scripts/; hanya uji dan pemeriksa otomatis). Percakapan memanggil mesinnya langsung di server.", "layar": []}
+{"id": "A0015", "pekerjaan": "tanya_kn.kirim", "kelas": "pintu", "ket": "Mengirim pertanyaan ke Tanya KN; jawabannya bisa memuat kartu tindakan", "layar": ["tanya-kn", "hp:MobileOpsApp"]}
+{"id": "A0016", "pekerjaan": "sistem.susun", "kelas": "tanpa_pemakai", "ket": "Tidak ada layar yang memanggilnya (dicari alamat dan nama fungsinya di frontend/src, backend/, scripts/; hanya uji dan pemeriksa otomatis). Tabel angka penjualan disusun ulang oleh jadwal malam.", "layar": []}
+{"id": "A0017", "pekerjaan": "tanya_kn.catat", "kelas": "langkah", "ket": "Jempol naik/turun untuk satu jawaban", "layar": ["tanya-kn", "hp:MobileOpsApp"]}
+{"id": "A0018", "pekerjaan": "tanya_kn.susun", "kelas": "pintu", "ket": "Menyimpan pertanyaan/laporan sendiri supaya bisa dipakai lagi", "layar": ["tanya-kn", "hp:MobileOpsApp"]}
+{"id": "A0019", "pekerjaan": "tanya_kn.susun", "kelas": "langkah", "ket": "Menghapus laporan simpanan sendiri", "layar": ["tanya-kn", "hp:MobileOpsApp"]}
+{"id": "A0020", "pekerjaan": "tanya_kn.kirim", "kelas": "baca", "ket": "Meminta ringkasan kalimat dari angka yang sudah tampil; hanya mencatat biayanya", "layar": ["tanya-kn", "hp:MobileOpsApp"]}
+{"id": "A0021", "pekerjaan": "tanya_kn.kirim", "kelas": "tanpa_pemakai", "ket": "Tidak ada layar yang memanggilnya (dicari alamat dan nama fungsinya di frontend/src, backend/, scripts/; hanya uji dan pemeriksa otomatis). Percakapan memanggil mesinnya langsung di server.", "layar": []}
+{"id": "A0022", "pekerjaan": "laporan.jadwalkan", "kelas": "pintu", "ket": "Menjadwalkan laporan Tanya KN harian/mingguan; hasilnya kabar di lonceng", "layar": ["tanya-kn", "hp:MobileOpsApp"]}
+{"id": "A0023", "pekerjaan": "laporan.jadwalkan", "kelas": "langkah", "ket": "Menghapus jadwal laporan Tanya KN", "layar": ["tanya-kn", "hp:MobileOpsApp"]}
+{"id": "A0024", "pekerjaan": "laporan.jadwalkan", "kelas": "langkah", "ket": "Mengubah atau menghentikan sementara jadwal laporan Tanya KN", "layar": ["tanya-kn", "hp:MobileOpsApp"]}
+{"id": "A0025", "pekerjaan": "laporan.jadwalkan", "kelas": "langkah", "ket": "Menjalankan jadwal laporan Tanya KN sekarang juga", "layar": ["tanya-kn", "hp:MobileOpsApp"]}
+{"id": "A0026", "pekerjaan": "tanya_kn.hapus", "kelas": "pintu", "ket": "Menghapus satu riwayat percakapan", "layar": ["tanya-kn", "hp:MobileOpsApp"]}
+{"id": "A0027", "pekerjaan": "sistem.susun", "kelas": "tanpa_pemakai", "ket": "Tidak ada layar yang memanggilnya (dicari alamat dan nama fungsinya di frontend/src, backend/, scripts/; hanya uji dan pemeriksa otomatis). Potret harian stok dan piutang dibuat jadwal malam.", "layar": []}
+{"id": "A0028", "pekerjaan": "laporan.periksa", "kelas": "baca", "ket": "Membuka laporan siap pakai Tanya KN; hanya menghitung", "layar": ["tanya-kn", "hp:MobileOpsApp"]}
+{"id": "A0029", "pekerjaan": "tanya_kn.kirim", "kelas": "tanpa_pemakai", "ket": "Tidak ada layar yang memanggilnya (dicari alamat dan nama fungsinya di frontend/src, backend/, scripts/; hanya uji dan pemeriksa otomatis). Percakapan memanggil alatnya langsung di server.", "layar": []}
+{"id": "A0030", "pekerjaan": "tanya_kn.putuskan", "kelas": "pintu", "ket": "Menyetujui kartu tindakan: membuat PO, mengingatkan penagih, atau menjalankan pencatatan lain lewat pintu layarnya", "layar": ["tanya-kn", "hp:MobileOpsApp"], "juga": ["po.buat", "penagihan.ingatkan", "persetujuan.putuskan"]}
+{"id": "A0031", "pekerjaan": "tanya_kn.putuskan", "kelas": "pintu", "ket": "Mengabaikan kartu tindakan", "layar": ["tanya-kn", "hp:MobileOpsApp"]}
+{"id": "A0032", "pekerjaan": "tanya_kn.putuskan", "kelas": "pintu", "ket": "Orang kedua menyetujui kartu bernilai besar", "layar": ["tanya-kn", "hp:MobileOpsApp"]}
+{"id": "A0033", "pekerjaan": "tanya_kn.pindai", "kelas": "pintu", "ket": "Tombol pindai peringatan sekarang", "layar": ["tanya-kn", "hp:MobileOpsApp"]}
+{"id": "A0034", "pekerjaan": "laporan.susun", "kelas": "pintu", "ket": "Paket tutup bulan: 12 lembar dari angka layar resmi, disimpan 30 hari", "layar": ["tanya-kn", "hp:MobileOpsApp"]}
+{"id": "A0342", "pekerjaan": "unduhan.ekspor", "kelas": "pintu", "ket": "Unduhan besar dari Pusat Export, dikerjakan di belakang layar", "layar": ["export-center"]}
+{"id": "A0343", "pekerjaan": "unduhan.ekspor", "kelas": "langkah", "ket": "Mengulang unduhan yang gagal", "layar": ["export-center"]}
+{"id": "A0344", "pekerjaan": "unduhan.ekspor", "kelas": "baca", "ket": "Contoh isi sebelum diunduh", "layar": ["export-center"]}
+{"id": "A0345", "pekerjaan": "unduhan.ekspor", "kelas": "pintu", "ket": "Tombol Unduh di daftar (Excel, PDF, CSV isi lengkap dari server)", "layar": ["bersama:kerangka"]}
+{"id": "A0346", "pekerjaan": "unduhan.ekspor", "kelas": "pintu", "ket": "Tombol Unduh Excel untuk daftar yang isinya disusun layar", "layar": ["bersama:kerangka"]}
+{"id": "A0347", "pekerjaan": "unduhan.susun", "kelas": "pintu", "ket": "Menyimpan susunan unduhan supaya bisa dipakai lagi (bisa sekaligus dijadwalkan)", "layar": ["export-center"]}
+{"id": "A0348", "pekerjaan": "unduhan.susun", "kelas": "langkah", "ket": "Menghapus susunan unduhan", "layar": ["export-center"]}
+{"id": "A0349", "pekerjaan": "unduhan.ekspor", "kelas": "pintu", "ket": "Menjalankan susunan unduhan yang disimpan", "layar": ["export-center"]}
+{"id": "A0350", "pekerjaan": "laporan.jadwalkan", "kelas": "pintu", "ket": "Menjadwalkan unduhan mingguan/bulanan; hasilnya berkas", "layar": ["export-center"]}
+{"id": "A0351", "pekerjaan": "laporan.jadwalkan", "kelas": "langkah", "ket": "Menjalankan unduhan terjadwal sekarang juga", "layar": ["export-center"]}
+{"id": "A0624", "pekerjaan": "kanal.buat", "kelas": "pintu", "ket": "Membuat kanal obrolan tim", "layar": ["my-desk"]}
+{"id": "A0625", "pekerjaan": "kanal.ubah", "kelas": "pintu", "ket": "Mengubah anggota/nama kanal atau mengarsipkannya", "layar": ["my-desk"]}
+{"id": "A0626", "pekerjaan": "kanal.kirim", "kelas": "pintu", "ket": "Mengirim pesan dan berkas di obrolan tugas, kanal, atau dokumen", "layar": ["my-desk", "todo-tasks", "hp:gudang/Tugas", "bersama:kerangka"]}
+{"id": "A0627", "pekerjaan": "kanal.kirim", "kelas": "baca", "ket": "Asisten meringkas obrolan dan mengusulkan tugas; tugas baru dibuat bila orangnya menekan Simpan", "layar": ["my-desk", "todo-tasks"]}
+{"id": "A0628", "pekerjaan": "kanal.hapus", "kelas": "pintu", "ket": "Menghapus pesan sendiri", "layar": ["my-desk", "todo-tasks", "hp:gudang/Tugas", "bersama:kerangka"]}
+{"id": "A0756", "pekerjaan": "pemberitahuan.kirim", "kelas": "pintu", "ket": "Tombol Pindai di lonceng: membuat kabar stok menipis, booking hampir habis, dokumen menunggu keputusan", "layar": ["bersama:kerangka"]}
+{"id": "A0757", "pekerjaan": "pemberitahuan.periksa", "kelas": "pintu", "ket": "Tandai semua kabar terbaca", "layar": ["bersama:kerangka", "hp:MobileShell"]}
+{"id": "A0758", "pekerjaan": "pemberitahuan.periksa", "kelas": "pintu", "ket": "Tandai satu kabar terbaca", "layar": ["bersama:kerangka", "hp:MobileShell"]}
+{"id": "A0910", "pekerjaan": "pemberitahuan.pasang", "kelas": "pintu", "ket": "Menyalakan kabar di layar kunci HP", "layar": ["hp:MobileAccountMenu"]}
+{"id": "A0911", "pekerjaan": "pemberitahuan.pasang", "kelas": "langkah", "ket": "Kirim kabar percobaan", "layar": ["hp:MobileAccountMenu"]}
+{"id": "A0912", "pekerjaan": "pemberitahuan.cabut", "kelas": "pintu", "ket": "Mematikan kabar di layar kunci HP (tombolnya, dan otomatis saat keluar)", "layar": ["hp:MobileAccountMenu"]}
+{"id": "A1258", "pekerjaan": "tugas.buat", "kelas": "pintu", "ket": "Membuat tugas untuk diri sendiri atau orang lain", "layar": ["my-desk", "todo-tasks", "hp:gudang/Tugas"]}
+{"id": "A1259", "pekerjaan": "tugas.ubah", "kelas": "pintu", "ket": "Pemberi mengubah isi tugas", "layar": ["my-desk", "todo-tasks"]}
+{"id": "A1260", "pekerjaan": "tugas.ambil", "kelas": "pintu", "ket": "Anggota tim mengambil tugas tim", "layar": ["my-desk", "todo-tasks", "hp:gudang/Tugas"]}
+{"id": "A1261", "pekerjaan": "tugas.batal", "kelas": "pintu", "ket": "Pemberi membatalkan tugas dengan alasan", "layar": ["my-desk", "todo-tasks", "hp:gudang/Tugas"]}
+{"id": "A1262", "pekerjaan": "tugas.buka_lagi", "kelas": "pintu", "ket": "Membuka lagi tugas yang selesai atau batal", "layar": ["my-desk", "todo-tasks", "hp:gudang/Tugas"]}
+{"id": "A1263", "pekerjaan": "tugas.periksa", "kelas": "pintu", "ket": "Pemberi mengembalikan hasil dengan alasan", "layar": ["my-desk", "todo-tasks", "hp:gudang/Tugas"]}
+{"id": "A1264", "pekerjaan": "tugas.catat", "kelas": "tanpa_pemakai", "ket": "Alamatnya bisa dirakit (`aksiTugas(id, nama)`), tetapi tidak ada layar yang memakai nama \"komentar\"; layar memakai obrolan tugas (A0626)", "layar": []}
+{"id": "A1265", "pekerjaan": "tugas.lepas", "kelas": "pintu", "ket": "Mengembalikan tugas tim yang sudah diambil", "layar": ["my-desk", "todo-tasks", "hp:gudang/Tugas"]}
+{"id": "A1266", "pekerjaan": "tugas.selesaikan", "kelas": "langkah", "ket": "Mencentang butir daftar periksa", "layar": ["my-desk", "todo-tasks", "hp:gudang/Tugas"]}
+{"id": "A1267", "pekerjaan": "tugas.selesaikan", "kelas": "pintu", "ket": "Pelaksana menandai tugas selesai", "layar": ["my-desk", "todo-tasks", "hp:gudang/Tugas"]}
+{"id": "A1268", "pekerjaan": "tugas.periksa", "kelas": "pintu", "ket": "Pemberi menyetujui hasil tugas", "layar": ["my-desk", "todo-tasks", "hp:gudang/Tugas"]}
+{"id": "A1269", "pekerjaan": "tugas.terima", "kelas": "pintu", "ket": "Penerima menerima tugas", "layar": ["my-desk", "todo-tasks", "hp:gudang/Tugas"]}
+{"id": "A1270", "pekerjaan": "tugas.tolak", "kelas": "pintu", "ket": "Penerima menolak tugas dengan alasan", "layar": ["my-desk", "todo-tasks", "hp:gudang/Tugas"]}
+{"id": "A1271", "pekerjaan": "tugas.pindahkan", "kelas": "pintu", "ket": "Menyerahkan tugas ke orang lain", "layar": ["my-desk", "todo-tasks", "hp:gudang/Tugas"]}
+{"id": "A1272", "pekerjaan": "tugas.jadwalkan", "kelas": "pintu", "ket": "Membuat tugas berulang", "layar": ["my-desk", "todo-tasks"]}
+{"id": "A1273", "pekerjaan": "tugas.jadwalkan", "kelas": "langkah", "ket": "Mengubah atau menghentikan tugas berulang", "layar": ["my-desk", "todo-tasks"]}
+{"id": "A1332", "pekerjaan": "pesanan.putuskan", "kelas": "tanpa_pemakai", "ket": "Pintu lama keputusan barang kurang. Daftar induk menulis ada pemanggilnya (workDeskApi.js), tetapi fungsi itu tidak dipanggil layar mana pun", "layar": []}
+{"id": "A1333", "pekerjaan": "pesanan.putuskan", "kelas": "pintu", "ket": "Admin Sales memutuskan barang yang kurang diambil dari mana, per barang", "layar": ["sales-admin-desk", "orders", "hp:sales"]}
+{"id": "A1334", "pekerjaan": "pesanan.periksa", "kelas": "tanpa_pemakai", "ket": "Pintu lama verifikasi pesanan. Daftar induk menulis ada pemanggilnya (workDeskApi.js), tetapi fungsi itu tidak dipanggil layar mana pun; layar memakai Periksa & lepas", "layar": []}
+{"id": "J010", "pekerjaan": "pemberitahuan.kirim", "kelas": "pintu", "ket": "Berkala: isi sama dengan tombol Pindai di lonceng", "layar": []}
+{"id": "J011", "pekerjaan": "pemberitahuan.kirim", "kelas": "pintu", "ket": "Berkala: kabar penting yang belum dibaca dinaikkan ke atasan", "layar": []}
+{"id": "J013", "pekerjaan": "pemberitahuan.kirim", "kelas": "pintu", "ket": "Harian: ringkasan kabar lewat WhatsApp", "layar": []}
+{"id": "J023", "pekerjaan": "tugas.buat", "kelas": "pintu", "ket": "Harian: tugas berulang lahir; pemberi dikabari bila tugasnya lewat tenggat", "layar": [], "juga": ["pemberitahuan.kirim"]}
+{"id": "J024", "pekerjaan": "tugas.buat", "kelas": "pintu", "ket": "Berkala dan seketika: tugas dibuat dan ditutup mengikuti dokumennya", "layar": [], "juga": ["tugas.selesaikan"]}
+{"id": "J041", "pekerjaan": "pemberitahuan.kirim", "kelas": "pintu", "ket": "Berkala: kabar Giliran Anda saat dokumen pindah tahap", "layar": []}
+{"id": "J042", "pekerjaan": "sistem.susun", "kelas": "teknis", "ket": "Menyegarkan tabel angka penjualan untuk Tanya KN dan dasbor", "layar": []}
+{"id": "J043", "pekerjaan": "sistem.susun", "kelas": "teknis", "ket": "Menyusun ulang tabel angka penjualan 90 hari terakhir", "layar": []}
+{"id": "J048", "pekerjaan": "laporan.jadwalkan", "kelas": "langkah", "ket": "Menjalankan jadwal laporan Tanya KN yang sudah waktunya", "layar": []}
+{"id": "J049", "pekerjaan": "sistem.susun", "kelas": "teknis", "ket": "Potret harian stok dan piutang", "layar": []}
+{"id": "J050", "pekerjaan": "sistem.hapus", "kelas": "teknis", "ket": "Menghapus riwayat percakapan dan laporan lama", "layar": []}
+{"id": "J051", "pekerjaan": "sistem.susun", "kelas": "teknis", "ket": "Pemanasan asisten di pagi hari kerja", "layar": []}
+{"id": "J054", "pekerjaan": "laporan.jadwalkan", "kelas": "langkah", "ket": "Menjalankan unduhan terjadwal yang sudah waktunya", "layar": []}
+{"id": "J057", "pekerjaan": "tanya_kn.pindai", "kelas": "pintu", "ket": "Tiap pagi memindai peringatan (penjualan turun, piutang macet, stok akan habis, PO terlambat)", "layar": []}
