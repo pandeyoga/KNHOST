@@ -1,0 +1,3 @@
+# Usulan baris untuk scripts/gate.sh, di daftar gate statik (sesudah guard:pintu_status). Cukup dua baris: semua pemeriksa berbagi satu kali baca kode.
+  "guard:satu_pintu SELF-TEST (semua pemeriksa bisa memerah)|python scripts/guardrails/satu_pintu/jalankan_semua.py --self-test"
+  "guard:satu_pintu (INV-PINTU-01…08, satu pekerjaan satu pintu)|python scripts/guardrails/satu_pintu/jalankan_semua.py"

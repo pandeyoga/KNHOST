@@ -37,7 +37,7 @@
 
 ## Gelombang E: lintas modul
 
-268 catatan. lancar: 115, temuan: 74, cocok: 22, selisih: 20, buntu: 18, -: 17, belum: 2
+329 catatan. lancar: 135, temuan: 79, -: 40, cocok: 32, selisih: 21, buntu: 20, belum: 2
 
 ## Gelombang F: dibantah pemeriksa lain
 

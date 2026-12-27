@@ -1,0 +1,34 @@
+# Usulan .github/workflows/satu-pintu.yml (belum dipasang).
+# Tanpa `yarn install` dan tanpa paket Python: hanya membaca kode. Perkiraan 1,5–2,5 menit per jalan, dibulatkan GitHub menjadi 2–3 menit.
+# Sengaja HANYA untuk pull request dan main (bukan setiap push cabang), supaya satu perubahan tidak dihitung dua kali.
+name: satu-pintu
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: satu-pintu-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  periksa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Pemeriksanya sendiri masih bisa memerah
+        run: python scripts/guardrails/satu_pintu/jalankan_semua.py --self-test
+      - name: Satu pekerjaan, satu pintu
+        run: |
+          ACUAN="${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}"
+          python scripts/guardrails/satu_pintu/jalankan_semua.py --acuan "$ACUAN" --ringkas "$GITHUB_STEP_SUMMARY"
