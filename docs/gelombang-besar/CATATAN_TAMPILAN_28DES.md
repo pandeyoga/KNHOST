@@ -168,3 +168,9 @@ Kata pemilik: "lalu bisa rnd yang dilakukan yang belum ada artikelnya, artikel b
 * **Usul:** di Buat sample ada pilihan "Artikel yang ada" atau "Artikel baru". Artikel baru cukup diisi nama sementara, kategori, jenis kain, gramasi, lebar, dan susunannya; belum punya kode. Saat ACC, pemenangnya menentukan pemasok, lalu artikel, kode, dan warna pertamanya dibuat sekaligus lewat pintu pembuat artikel yang sudah ada (bukan pintu baru). Sample yang gagal tidak meninggalkan artikel kosong di katalog.
 * Urutan yang sudah berlaku tetap: handfeel dulu, lalu labdip; keduanya boleh dalam satu permintaan.
 * Harus dicek saat dikerjakan: nama artikel kembar dengan yang sudah ada, dan satu permintaan dengan beberapa warna tidak boleh melahirkan beberapa artikel.
+
+## T-33. Sample R&D, tampilan Galeri: flat
+Kata pemilik: "masih flat". Foto: `t33_galeri_rnd.png`. Yang terlihat: di bawah bilah cari tidak ada kartu sama sekali. Tombol "Saring hasil & bukti", hitungan, dan kalimat kosongnya menempel di latar; tab Papan, Daftar, Galeri juga melayang di latar.
+* Sebab: `SampleGalleryPanel.jsx` tidak dibungkus kartu. Tampilan Daftar di layar yang sama memakai tabel bersama, jadi punya kartu dan kepala biru; Galeri dibuat terpisah dan tidak ikut.
+* Isinya juga dobel: jumlahnya ditulis dua kali ("0 permintaan" dan "0 dari 0 sample"), dan saringannya terbagi di dua baris (lima di bilah, empat lagi di balik tombol).
+* Usul: satu kartu berisi bilah (pilihan Papan, Daftar, Galeri di dalamnya; satu tombol Saringan; satu hitungan) dan isinya. Bentuk kosongnya sama dengan layar lain (T-28), dengan tombol Buat permintaan.
