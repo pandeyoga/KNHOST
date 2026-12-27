@@ -19,16 +19,20 @@ async def _entity_names() -> Dict[str, str]:
     return {e["id"]: e.get("short_name") or e.get("legal_name") or e["id"] for e in rows}
 
 
-async def _rolls_for(product_id: str, entity_id: str, limit: int = 60, usable_for: str = "") -> List[Dict[str, Any]]:
+async def _rolls_for(product_id: str, entity_id: str, limit: int = 60, usable_for: str = "", bs: bool = False) -> List[Dict[str, Any]]:
     """Trial 22 Okt (E5) — roll TERSEDIA PT lain untuk dipilih (seperti pilih roll di pesanan), FIFO. Roll PT penjual
     sendiri datang dari `alokasi_pesanan.stok_layak` (kelayakan yang sama dengan pencadangannya).
     UAT 24 Okt (P10.6) — `usable_for` = PT pembeli: tiap roll diberi tanda `usable` (gudangnya boleh dipakai pembeli →
-    bisa langsung berganti pemilik) beserta lokasinya; roll di gudang khusus penjual harus dipindah dulu."""
+    bisa langsung berganti pemilik) beserta lokasinya; roll di gudang khusus penjual harus dipindah dulu.
+    T-43 — daftarnya = yang dihitung di angkanya: tanpa BS dan gudang retur; `bs` (baris Barang BS) = roll BS saja."""
+    from services.bs_nilai import GRADE_BS
     from services.roll_state import TIDAK_DITAHAN
     from services.stock_figures import counted_warehouse_ids
+    retur = set() if bs else set(await db.warehouses.distinct("id", {"roles": "return"}))
     rows = await db.inventory_rolls.find(
         {"product_id": product_id, "owner_entity_id": entity_id, "status": "available", **TIDAK_DITAHAN,
-         "active_movement": None, "warehouse_id": {"$in": sorted(await counted_warehouse_ids())},   # G1-D (SO-01)
+         "grade": GRADE_BS if bs else {"$ne": GRADE_BS},
+         "active_movement": None, "warehouse_id": {"$in": sorted(set(await counted_warehouse_ids()) - retur)},   # G1-D (SO-01)
          "earmarked_for": {"$in": [None, ""]}, "length_remaining": {"$gt": EPS}},
         {"_id": 0, "id": 1, "roll_no": 1, "lot": 1, "grade": 1, "length_remaining": 1, "length_reserved": 1,
          "warehouse_id": 1, "unit": 1, "received_date": 1, "created_at": 1},
@@ -119,27 +123,27 @@ def _planned(order: Dict[str, Any]) -> Dict[str, float]:
 
 
 async def plan_options(order: Dict[str, Any]) -> Dict[str, Any]:
-    from services.bs_penjualan import baris_bs
     from services.internal_request_service import availability
     kurang = await fds.shortages(order)
     buyer = order.get("entity_id") or ""
     names = await _entity_names()
     items = {it.get("product_id"): it for it in order.get("items") or []}
+    bs = fds.produk_bs(order, [b["product_id"] for b in kurang])
     from services import interco_price_service as ips
     planned = _planned(order)
     from services import alokasi_pesanan as ap   # G1-D — toko "wajib satu lot": yang boleh dipakai ≠ semua yang tersedia
     ctx, catat = await ap.dari_pesanan(order), await ap.boleh_mencatat()
-    usable_all = await fds._usable_stock_by_entity([b["product_id"] for b in kurang], buyer)   # P10.6 (agregat penuh)
+    usable_all = await fds._usable_stock_by_entity([b["product_id"] for b in kurang], buyer, bs)   # P10.6 (agregat penuh)
     lines = []
     for b in kurang:
         pid = b["product_id"]
-        by = (await availability(pid, buyer, bs=baris_bs(order, items.get(pid) or {}))).get("by_entity") or {}
+        by = (await availability(pid, buyer, bs=pid in bs)).get("by_entity") or {}
         own = await ap.stok_layak(ctx, pid, b["backorder_qty"])
         others = sorted([{"entity_id": e, "entity_name": names.get(e, e), "available": round(q, 2)}
                          for e, q in by.items() if e and e != buyer and q > EPS], key=lambda r: -r["available"])
         for o in others:
             o.update(await ips.price_status(o["entity_id"], buyer, pid))
-            o["rolls"] = await _rolls_for(pid, o["entity_id"], limit=200, usable_for=buyer)
+            o["rolls"] = await _rolls_for(pid, o["entity_id"], limit=200, usable_for=buyer, bs=pid in bs)
             # P10.6 — yang bisa diambil sekarang = stok di gudang yang boleh dipakai pembeli (agregat, bukan daftar roll
             # yang dibatasi 200 baris).
             o["usable_available"] = round(min(o["available"], usable_all.get((o["entity_id"], pid), 0.0)), 2)
