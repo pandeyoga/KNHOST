@@ -13,3 +13,14 @@
 | T-07 | Tanya KN, tab Peringatan | "buruk" | Panel kiri setinggi layar hampir kosong; judul huruf besar biru, tombol kecil bulat, dan teks abu yang menjorok sendiri; tidak satu pun sama dengan panel lain | Panel kiri digambar tersendiri di tiap tab |
 
 Ditemukan sendiri di foto yang sama: judul berulang ("Kotak Kerja > Kotak Kerja", "Tanya KN > Tanya KN"), dan letak tab berbeda (menempel di kepala putih di Pusat Persetujuan, di latar abu-abu di Kotak Kerja dan Tanya KN).
+
+## T-08. Meja Admin Sales (berlaku untuk semua Meja Peran)
+Kata pemilik: "masih sangat flat dan jika ada antrean apa yang terjadi di halaman ini ?, bisa diklik ? muncul pop up ? lalu bisa membantu navigasi ? ini harus dijadikan UX yang baik mempermudah user".
+
+Diperiksa di data contoh, 28 Des:
+* Ada isinya: tiap antrean menjadi kartu berisi 5 baris, dengan cari, saring, urut, dan halaman sendiri. Klik baris membuka rincian di jendela; klik tombolnya membuka jendela tindakannya. Orangnya tetap di Meja.
+* Kosong: 16 kotak seragam yang bentuknya seperti tombol tetapi tidak bisa diklik. Empat namanya terpotong.
+* Belum membantu: tidak ada ringkasan di atas, jadi 9 antrean harus digulir; urutannya menurut umur tertua, sehingga "Perlu diperiksa & dilepas ke gudang" (27 pesanan, Rp1,27 miliar) ada di urutan ketujuh di bawah cetak dokumen lama.
+
+## T-09. Dasbor Penjualan, bagian bawah
+Kata pemilik: "sama dengan latar seperti tidak ada element ui, flat". Yang terlihat: "Keadaan pesanan sekarang", "Perlu tindakan", dan keterangan rumusnya langsung di latar halaman tanpa kartu; nama dan angkanya terpisah jauh; "Perlu tindakan" tidak punya tanda bisa diklik, sedangkan di sebelahnya ada. Sepola dengan T-02, T-03, dan T-05: bagian halaman tanpa kartu.
