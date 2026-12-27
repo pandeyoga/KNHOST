@@ -8,17 +8,28 @@
 3. Terima barang ber-PO lewat **Kedatangan baru**. Jangan memakai Barang Masuk Manual atau tombol Tambah stok untuk barang yang punya PO.
 4. Sebelum menyimpan kedatangan, pastikan **gudangnya sama dengan gudang di PO**; stok bisa lahir di gudang PO, bukan gudang yang Anda pilih.
 5. Opname pakai cara **per roll**. Jangan menyetujui selisih opname **per barang**: yang dikurangi bukan roll yang hilang.
+   Hitung **per rak atau per bagian**, jangan satu gudang besar sekaligus: di atas 20.000 roll sisanya tidak ikut tanpa pemberitahuan, dan persetujuannya bisa gagal.
+   Satu rak satu regu, dan jangan mengirim roll dari rak yang sedang dihitung sampai opnamenya disetujui.
 6. Jangan mengopname roll yang sudah dipesan atau sedang di perbaikan tanpa memberi tahu sales; pesanannya tidak ikut berubah.
 7. Jangan menekan **Selesai** di Stok terinci, tab Diproses, untuk kain yang masih di tempat celup atau perbaikan.
-8. Jangan mengubah panjang roll menjadi 0 lewat Ubah data roll. Laporkan ke Admin Gudang.
+8. Saat mengubah data roll, baca lagi angkanya sebelum menyimpan: 2510 yang seharusnya 25,10 langsung menjadi stok. Jangan mengubah panjang roll menjadi 0 lewat Ubah data roll. Laporkan ke Admin Gudang.
 9. HP gudang dan sopir dipakai **saat ada sinyal**; cek hasilnya sesudah menyimpan. (kode)
-10. Hapus atau batalkan pindah gudang **hanya** bila truknya belum jalan.
+10. Batalkan pindah gudang **hanya** bila truknya belum jalan.
 
 ## Pembelian
 11. Buat PO lewat **formulir PO**, lalu periksa harga dan satuannya. Hindari Saran Beli dan Draf PO dari Tanya KN: yard bisa menjadi roll.
 12. Jangan mengganti satuan di formulir PO tanpa mengisi ulang harganya.
 13. Isi harga di Kontrak Pembelian sendiri; yang terisi otomatis adalah harga jual. (kode)
 14. Jangan menerima barang untuk PO yang perubahan harganya **masih menunggu persetujuan**.
+
+    Jangan mengganti pemasok di PO yang sebagian barangnya sudah datang; tutup sisanya, lalu buat PO baru.
+    Sebelum membayar, cocokkan nilai tagihan dengan PO **terbaru**.
+    Rekening bank pemasok yang baru diganti dikonfirmasi orang kedua ke pemasok lewat nomor yang sudah dikenal.
+
+## Penjualan
+14a. Jangan menekan **Lepas reservasi**: pesanannya tidak bisa dijalankan lagi, hanya bisa dibatalkan.
+14b. Batalkan sample yang sudah dibayar dari **rincian pesanan**, bukan dari layar Pesanan Sample.
+14c. Kirim pesanan dari HP **saat ada sinyal**; pesanan yang tertunda memakai harga saat terkirim.
 
 ## Pengiriman
 15. Kirim lewat **Rencana kirim → Susun perjalanan**. Satu pengiriman untuk satu toko.
@@ -27,6 +38,8 @@
 
 ## Keuangan dan SDM
 18. Sebelum membayar ekspedisi, cek apakah fakturnya sudah tercatat di Biaya Masuk **dan** Tagihan Biaya.
+18a. Catat biaya lewat satu cara saja, dan jangan memakai Jurnal manual untuk kas dan bank. Sebelum mencatat dari mutasi bank, cek apakah uangnya sudah tercatat di menu lain.
+18b. Bila ada laporan bayar dari sales, tekan **Terima** di laporan itu; jangan membuat kwitansi sendiri. Kelebihan bayar dikembalikan lewat **Selisih Bayar** saja.
 19. Target sales: isi target **bulanan** saja, baca capaian dari layar Capaian. (kode)
 20. Setujui lembur sebelum gaji bulan itu dibukukan. (kode)
 
