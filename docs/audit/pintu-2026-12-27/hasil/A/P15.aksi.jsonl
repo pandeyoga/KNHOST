@@ -1,0 +1,76 @@
+{"id": "A0092", "pekerjaan": "anggaran.periksa", "kelas": "baca", "ket": "Pratinjau sisa anggaran di form PO dan dana; hanya menghitung", "layar": ["purchase-orders", "form-dana"]}
+{"id": "A0093", "pekerjaan": "anggaran.tetapkan", "kelas": "pintu", "ket": "Mengubah aturan pemeriksaan (titik PO, tanpa pagu, ambang peringatan); mode-nya sendiri ada di Pengaturan", "layar": ["budget"]}
+{"id": "A0094", "pekerjaan": "anggaran.tetapkan", "kelas": "pintu", "ket": "Membuat pagu akun atau kategori", "layar": ["budget"]}
+{"id": "A0095", "pekerjaan": "anggaran.tetapkan", "kelas": "pintu", "ket": "Menghapus pagu", "layar": ["budget"]}
+{"id": "A0096", "pekerjaan": "anggaran.tetapkan", "kelas": "pintu", "ket": "Mengubah nominal pagu", "layar": ["budget"]}
+{"id": "A0140", "pekerjaan": "periode.tutup", "kelas": "pintu", "ket": "Menutup bulan atau tahun: jurnal penutup dibuat dan bulannya terkunci", "layar": ["closing"]}
+{"id": "A0141", "pekerjaan": "periode.tutup", "kelas": "pintu", "ket": "Tutup ulang bulan yang berubah sesudah ditutup", "layar": ["closing"]}
+{"id": "A0142", "pekerjaan": "periode.buka_lagi", "kelas": "pintu", "ket": "Buka kembali tanpa batas waktu; jurnal penutup dianulir", "layar": ["closing"]}
+{"id": "A0158", "pekerjaan": "konsolidasi.tetapkan", "kelas": "pintu", "ket": "Menghitung ulang eliminasi otomatis transaksi antar-PT per bulan", "layar": ["consolidation"]}
+{"id": "A0159", "pekerjaan": "konsolidasi.tetapkan", "kelas": "pintu", "ket": "Entri eliminasi manual, juga dari draf hasil Cari saldo antar-PT", "layar": ["consolidation"]}
+{"id": "A0160", "pekerjaan": "konsolidasi.tetapkan", "kelas": "pintu", "ket": "Mengambil eliminasi dari pasangan jurnal transfer antar-PT lama", "layar": ["consolidation"]}
+{"id": "A0161", "pekerjaan": "konsolidasi.tetapkan", "kelas": "pintu", "ket": "Menghapus entri eliminasi (manual maupun otomatis)", "layar": ["consolidation"]}
+{"id": "A0379", "pekerjaan": "akun.tetapkan", "kelas": "pintu", "ket": "Menambah akun di bagan akun (semua PT atau satu PT)", "layar": ["chart-of-accounts"]}
+{"id": "A0380", "pekerjaan": "akun.tetapkan", "kelas": "pintu", "ket": "Menghapus akun atau akun khusus PT", "layar": ["chart-of-accounts"]}
+{"id": "A0381", "pekerjaan": "akun.tetapkan", "kelas": "pintu", "ket": "Mengubah atau menonaktifkan akun", "layar": ["chart-of-accounts"]}
+{"id": "A0382", "pekerjaan": "stok.cocokkan", "kelas": "pintu", "ket": "Menyamakan nilai persediaan di buku besar dengan nilai roll (saldo awal)", "layar": ["general-ledger"]}
+{"id": "A0383", "pekerjaan": "jurnal.catat", "kelas": "pintu", "ket": "Jurnal manual; menjadi usulan bila PT memakai aturan dua orang", "layar": ["general-ledger", "kartu Tanya KN"], "juga": ["jurnal.pindahkan"]}
+{"id": "A0384", "pekerjaan": "jurnal.catat", "kelas": "langkah", "ket": "Mengubah draf jurnal yang lahir dari templat berulang", "layar": ["general-ledger"]}
+{"id": "A0385", "pekerjaan": "jurnal.catat", "kelas": "pintu", "ket": "Orang kedua menyetujui usulan jurnal; jurnalnya terbit", "layar": ["general-ledger"]}
+{"id": "A0386", "pekerjaan": "jurnal.catat", "kelas": "pintu", "ket": "Menolak usulan jurnal", "layar": ["general-ledger"]}
+{"id": "A0387", "pekerjaan": "jurnal.batal", "kelas": "pintu", "ket": "Jurnal pembalik bertanggal di bulan terbuka", "layar": ["general-ledger", "kartu Tanya KN"]}
+{"id": "A0388", "pekerjaan": "jurnal.batal", "kelas": "pintu", "ket": "Anulir jurnal manual pada bulannya sendiri", "layar": ["general-ledger"]}
+{"id": "A0389", "pekerjaan": "jurnal.pindahkan", "kelas": "pintu", "ket": "Memindahkan isi akun sementara (1-9999) ke akun yang benar", "layar": ["general-ledger", "closing"]}
+{"id": "A0390", "pekerjaan": "gagal_posting.perbaiki", "kelas": "pintu", "ket": "Tombol Sinkronkan: membuat jurnal penjualan, kas, dan tagihan yang belum berjurnal di semua PT", "layar": ["general-ledger"]}
+{"id": "A0391", "pekerjaan": "akun.pasang", "kelas": "pintu", "ket": "Memilih akun untuk tiap kebutuhan jurnal per PT", "layar": ["gl-account-mappings"]}
+{"id": "A0392", "pekerjaan": "akun.pasang", "kelas": "pintu", "ket": "Mengembalikan pilihan akun ke bawaan", "layar": ["gl-account-mappings"]}
+{"id": "A0585", "pekerjaan": "transaksi_antar_pt.ingatkan", "kelas": "pintu", "ket": "Mengirim pengingat pelunasan untuk satu pasangan PT", "layar": ["interco-transactions"]}
+{"id": "A0586", "pekerjaan": "transaksi_antar_pt.kembalikan_dana", "kelas": "pintu", "ket": "PT penjual mengembalikan kelebihan bayar sesudah retur", "layar": ["interco-transactions"]}
+{"id": "A0587", "pekerjaan": "retur_antar_pt.buat", "kelas": "pintu", "ket": "Draf retur antar-PT dari rincian transaksi", "layar": ["interco-transactions", "interco-returns"]}
+{"id": "A0588", "pekerjaan": "retur_antar_pt.setujui", "kelas": "pintu", "ket": "Menyetujui retur: jurnal dua PT terbit dan rollnya ditahan", "layar": ["interco-returns", "interco-transactions", "approvals"]}
+{"id": "A0589", "pekerjaan": "retur_antar_pt.buat", "kelas": "langkah", "ket": "Unggah foto bukti per roll", "layar": ["interco-returns", "interco-transactions"]}
+{"id": "A0590", "pekerjaan": "retur_antar_pt.batal", "kelas": "pintu", "ket": "Membatalkan retur draf atau yang sudah disetujui", "layar": ["interco-returns", "interco-transactions"]}
+{"id": "A0591", "pekerjaan": "retur_antar_pt.buat", "kelas": "langkah", "ket": "Mengganti roll yang dikembalikan sebelum berangkat", "layar": ["interco-returns", "interco-transactions"]}
+{"id": "A0592", "pekerjaan": "retur_antar_pt.putuskan", "kelas": "pintu", "ket": "Terima atau tolak per roll; semua ditolak = retur batal", "layar": ["interco-returns", "interco-transactions"], "juga": ["retur_antar_pt.batal"]}
+{"id": "A0593", "pekerjaan": "retur_antar_pt.kirim", "kelas": "pintu", "ket": "Menerbitkan tugas gudang supaya barang retur kembali", "layar": ["interco-returns", "interco-transactions"]}
+{"id": "A0594", "pekerjaan": "transaksi_antar_pt.bayar", "kelas": "pintu", "ket": "Pelunasan antar-PT: kas keluar dan masuk di dua PT", "layar": ["interco-transactions"]}
+{"id": "A0595", "pekerjaan": "transaksi_antar_pt.buat", "kelas": "pintu", "ket": "Transaksi antar-PT baru; bisa langsung terkonfirmasi", "layar": ["interco-transactions"], "juga": ["transaksi_antar_pt.setujui"]}
+{"id": "A0596", "pekerjaan": "transaksi_antar_pt.batal", "kelas": "pintu", "ket": "Membatalkan transaksi yang barangnya belum pindah", "layar": ["interco-transactions"]}
+{"id": "A0597", "pekerjaan": "transaksi_antar_pt.setujui", "kelas": "pintu", "ket": "Konfirmasi: piutang, utang, dan PPN dicatat di dua PT", "layar": ["interco-transactions"]}
+{"id": "A0598", "pekerjaan": "transaksi_antar_pt.tagih", "kelas": "pintu", "ket": "Menandai faktur internal terbit", "layar": ["interco-transactions"]}
+{"id": "A0599", "pekerjaan": "transaksi_antar_pt.kirim", "kelas": "tanpa_pemakai", "ket": "Status Diterima. Layar hanya mengirim confirm, warehouse-task, invoice (nextStep di intercoApi.js:100-125); tidak ada pemanggil lain di frontend, HP, atau integrasi (dicari 'interco/transactions' dan aksi 'receive')", "layar": []}
+{"id": "A0600", "pekerjaan": "transaksi_antar_pt.kirim", "kelas": "tanpa_pemakai", "ket": "Status Dikirim tanpa barang. Diperiksa sama dengan A0599: tidak ada tombol yang mengirim aksi 'ship'", "layar": []}
+{"id": "A0601", "pekerjaan": "faktur_pajak.terbitkan", "kelas": "pintu", "ket": "Menerbitkan pasangan faktur pajak antar-PT (keluaran penjual, masukan pembeli)", "layar": ["interco-transactions"], "juga": ["faktur_pajak_masukan.catat"]}
+{"id": "A0602", "pekerjaan": "faktur_pajak.batal", "kelas": "pintu", "ket": "Membatalkan pasangan faktur pajak antar-PT", "layar": ["interco-transactions"], "juga": ["faktur_pajak_masukan.batal"]}
+{"id": "A0603", "pekerjaan": "faktur_pajak.terbitkan", "kelas": "pintu", "ket": "Faktur pengganti antar-PT dengan nilai sesudah retur", "layar": ["interco-transactions"]}
+{"id": "A0604", "pekerjaan": "transaksi_antar_pt.kirim", "kelas": "pintu", "ket": "Menerbitkan tugas gudang; persetujuan gudanglah yang memindahkan barang", "layar": ["interco-transactions"]}
+{"id": "A0605", "pekerjaan": "transaksi_antar_pt.bayar", "kelas": "pintu", "ket": "Melunasi tagihan insentif antar-PT", "layar": ["interco-transactions"]}
+{"id": "A0606", "pekerjaan": "pinjaman_antar_pt.buat", "kelas": "pintu", "ket": "Draf pinjaman uang antar-PT", "layar": ["interco-transactions"]}
+{"id": "A0607", "pekerjaan": "pinjaman_antar_pt.batal", "kelas": "pintu", "ket": "Membatalkan pinjaman yang belum dicairkan", "layar": ["interco-transactions"]}
+{"id": "A0608", "pekerjaan": "pinjaman_antar_pt.cairkan", "kelas": "pintu", "ket": "Mencairkan pinjaman: kas pindah dari PT pemberi ke peminjam", "layar": ["interco-transactions"]}
+{"id": "A0609", "pekerjaan": "transaksi_antar_pt.bayar", "kelas": "pintu", "ket": "Mencatat angsuran pinjaman atau titipan salah transfer", "layar": ["interco-transactions"], "juga": ["pinjaman_antar_pt.bayar"]}
+{"id": "A0813", "pekerjaan": "periode.buka_lagi", "kelas": "langkah", "ket": "Mengajukan buka bulan tertutup untuk sementara", "layar": ["period-unlock"]}
+{"id": "A0814", "pekerjaan": "periode.kunci", "kelas": "pintu", "ket": "Menutup semua jendela buka periode yang waktunya habis", "layar": ["period-unlock"]}
+{"id": "A0815", "pekerjaan": "periode.buka_lagi", "kelas": "pintu", "ket": "Menyetujui: bulan terbuka selama jam yang diatur (bawaan 24 jam)", "layar": ["period-unlock"]}
+{"id": "A0816", "pekerjaan": "periode.buka_lagi", "kelas": "pintu", "ket": "Menolak usul buka periode", "layar": ["period-unlock"]}
+{"id": "A0830", "pekerjaan": "gagal_posting.batal", "kelas": "pintu", "ket": "Proses yang terhenti tidak diteruskan; yang sempat tertulis dibatalkan", "layar": ["posting-failures"]}
+{"id": "A0831", "pekerjaan": "gagal_posting.perbaiki", "kelas": "pintu", "ket": "Mengulang satu dokumen yang jurnalnya gagal beserta langkah lanjutannya", "layar": ["posting-failures", "kartu Tanya KN"]}
+{"id": "A1073", "pekerjaan": "gagal_posting.batal", "kelas": "pintu", "ket": "Melepas kunci dokumen yang prosesnya mati", "layar": ["pengaturan: Kunci Saga"]}
+{"id": "A1074", "pekerjaan": "gagal_posting.perbaiki", "kelas": "pintu", "ket": "Meneruskan proses yang mati di tengah", "layar": ["pengaturan: Kunci Saga"]}
+{"id": "A1207", "pekerjaan": "buku_pembantu.cocokkan", "kelas": "pintu", "ket": "Menjalankan cek buku pembantu satu PT sekarang", "layar": ["posting-failures"]}
+{"id": "A1241", "pekerjaan": "pajak.kunci", "kelas": "pintu", "ket": "Menandai masa pajak sudah dilaporkan", "layar": ["cs-pajak"]}
+{"id": "A1242", "pekerjaan": "pajak.buka_lagi", "kelas": "pintu", "ket": "Membuka lagi masa pajak yang sudah dilaporkan", "layar": ["cs-pajak"]}
+{"id": "A1243", "pekerjaan": "pajak.catat", "kelas": "pintu", "ket": "Merekam PPh manual (mis. PPh 23) untuk rekap", "layar": ["cs-pajak"]}
+{"id": "A1244", "pekerjaan": "pajak.catat", "kelas": "pintu", "ket": "Menghapus rekaman PPh", "layar": ["cs-pajak"]}
+{"id": "A1252", "pekerjaan": "pajak.bayar", "kelas": "langkah", "ket": "Draf setor pajak", "layar": ["cs-pajak"]}
+{"id": "A1253", "pekerjaan": "pajak.bayar", "kelas": "langkah", "ket": "Mengubah draf atau mengisi NTPN sesudah diposting", "layar": ["cs-pajak"]}
+{"id": "A1254", "pekerjaan": "pajak.bayar", "kelas": "langkah", "ket": "Unggah bukti setor", "layar": ["cs-pajak"]}
+{"id": "A1255", "pekerjaan": "pajak.bayar", "kelas": "langkah", "ket": "Menghapus lampiran draf", "layar": ["cs-pajak"]}
+{"id": "A1256", "pekerjaan": "pajak.bayar", "kelas": "pintu", "ket": "Memposting setor pajak: kas keluar dan hutang pajak turun", "layar": ["cs-pajak"]}
+{"id": "A1257", "pekerjaan": "pajak.batal", "kelas": "pintu", "ket": "Membatalkan setor pajak; kasnya dibalik pada tanggal setor", "layar": ["cs-pajak"]}
+{"id": "J005", "pekerjaan": "anggaran.ingatkan", "kelas": "pintu", "ket": "Mengabari pagu yang terlampaui atau hampir habis", "layar": []}
+{"id": "J027", "pekerjaan": "transaksi_antar_pt.ingatkan", "kelas": "pintu", "ket": "Mengabari manajer bila saldo pasangan PT lama tidak bergerak", "layar": []}
+{"id": "J028", "pekerjaan": "periode.kunci", "kelas": "pintu", "ket": "Tiap jam menutup jendela buka periode yang waktunya habis", "layar": []}
+{"id": "J045", "pekerjaan": "buku_pembantu.cocokkan", "kelas": "pintu", "ket": "Cek harian buku pembantu tiap PT", "layar": []}
+{"id": "J052", "pekerjaan": "transaksi_antar_pt.ingatkan", "kelas": "pintu", "ket": "Mengabari finance PT pembayar sebelum tanggal bayar", "layar": []}
+{"id": "J055", "pekerjaan": "badan_usaha.ubah", "kelas": "pintu", "ket": "Menerapkan perubahan status PKP yang dijadwalkan", "layar": []}

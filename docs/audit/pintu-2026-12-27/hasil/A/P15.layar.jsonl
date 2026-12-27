@@ -1,0 +1,19 @@
+{"id": "bi-finance", "pekerjaan": [], "ket": "Grafik dan rasio setahun; hanya membaca"}
+{"id": "budget", "pekerjaan": ["anggaran.tetapkan"], "ket": "Pagu, realisasi, komitmen, dan aturan pemeriksaan"}
+{"id": "chart-of-accounts", "pekerjaan": ["akun.tetapkan"], "ket": "Bagan akun semua PT dan akun khusus PT"}
+{"id": "closing", "pekerjaan": ["periode.tutup", "periode.buka_lagi", "jurnal.pindahkan"], "ket": "Daftar periksa, tutup, tutup ulang, buka kembali; panel akun sementara; tab lain: Buka Periode, Posting Gagal"}
+{"id": "consolidation", "pekerjaan": ["konsolidasi.tetapkan"], "ket": "Laba rugi dan neraca grup, serta entri eliminasi otomatis dan manual"}
+{"id": "cs-pajak", "pekerjaan": ["pajak.kunci", "pajak.buka_lagi", "pajak.catat", "pajak.bayar", "pajak.batal"], "ket": "Tiga tab: PPN, PPh, Setor pajak"}
+{"id": "finance-desk", "pekerjaan": ["faktur_pajak.terbitkan", "uang_masuk.cocokkan", "selisih_bayar.putuskan"], "ket": "Antrean kerja Finance; aksinya milik modul lain, baris jurnal gagal hanya membuka Posting Gagal"}
+{"id": "finance-desk-pantau", "pekerjaan": [], "ket": "Ringkasan retur dan pelacak pesanan; hanya membaca"}
+{"id": "finance-tower", "pekerjaan": [], "ket": "Posisi kas, piutang, hutang, laba bulan dan tahun berjalan; hanya membaca"}
+{"id": "financial-statements", "pekerjaan": [], "ket": "Laba-rugi, neraca, arus kas, perubahan ekuitas; unduh CSV"}
+{"id": "general-ledger", "pekerjaan": ["jurnal.catat", "jurnal.batal", "jurnal.pindahkan", "gagal_posting.perbaiki", "stok.cocokkan"], "ket": "Jurnal, buku besar, neraca saldo, rekonsiliasi persediaan; tombol Sinkronkan di bilah jurnal"}
+{"id": "gl-account-mappings", "pekerjaan": ["akun.pasang"], "ket": "Akun yang dipakai tiap jenis jurnal per PT"}
+{"id": "interco-returns", "pekerjaan": ["retur_antar_pt.buat", "retur_antar_pt.setujui", "retur_antar_pt.putuskan", "retur_antar_pt.kirim", "retur_antar_pt.batal"], "ket": "Layar yang sama dengan interco-transactions, dibatasi ke tab retur"}
+{"id": "interco-transactions", "pekerjaan": ["transaksi_antar_pt.buat", "transaksi_antar_pt.setujui", "transaksi_antar_pt.kirim", "transaksi_antar_pt.tagih", "transaksi_antar_pt.batal", "transaksi_antar_pt.bayar", "transaksi_antar_pt.kembalikan_dana", "transaksi_antar_pt.ingatkan", "faktur_pajak.terbitkan", "faktur_pajak.batal", "pinjaman_antar_pt.buat", "pinjaman_antar_pt.cairkan", "pinjaman_antar_pt.batal", "retur_antar_pt.buat", "retur_antar_pt.setujui"], "ket": "Tab transaksi, saldo, pelunasan, jadwal bayar, retur, pinjaman, tagihan insentif, margin"}
+{"id": "interco-transfers", "pekerjaan": ["transaksi_antar_pt.kirim", "retur_antar_pt.kirim"], "ket": "Alamat lama; membuka daftar Transfer gudang yang sama (InterCompanyTransfers.jsx:6-14)"}
+{"id": "kas-per-rekening", "pekerjaan": ["rekening.pindahkan"], "ket": "Memindahkan saldo kas lama ke akun per rekening, sekali per PT; aksinya milik modul kas"}
+{"id": "period-unlock", "pekerjaan": ["periode.buka_lagi", "periode.kunci"], "ket": "Usul, setuju, tolak, dan tutup jendela buka periode"}
+{"id": "posting-failures", "pekerjaan": ["gagal_posting.perbaiki", "gagal_posting.batal", "buku_pembantu.cocokkan"], "ket": "Daftar jurnal gagal atau terhenti dan panel cek buku pembantu"}
+{"id": "profitability", "pekerjaan": [], "ket": "Marjin per produk, pelanggan, sales, PT; hanya membaca"}
