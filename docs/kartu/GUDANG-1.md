@@ -26,7 +26,8 @@ Layar di grup menu Gudang & Logistik (dan Meja Gudang) mengirim kepala `X-Lingku
 1. memakai semua PT PENUGASAN akun itu (petugas gudang: semua PT, seperti sekarang), bukan PT yang sedang dipilih;
 2. menyaring daftar, angka, dan unduhan menurut gudang di bilah atas;
 3. mengabaikan kepala itu di alamat yang bukan pekerjaan gudang, jadi Penjualan, Pembelian, dan Keuangan tetap per PT.
-Keluar dari menu gudang, PT yang dipilih sebelumnya berlaku lagi dan saringannya kosong.
+Keluar dari menu gudang, PT yang dipilih sebelumnya berlaku lagi dan saringannya kosong. Kolom Pemilik dipasang di satu tempat (`hooks/useKolomPemilik.js`, dipakai
+tabel bersama), saringannya `components/SaringanPt.jsx`.
 
 ### Yang masih menyaring PT aktif (temuan) dan pembetulannya
 | Tempat | Sebelum | Sesudah |
@@ -93,7 +94,9 @@ Uji `tests_mem/test_GUDANG1_harga_pokok.py` (HP), `tests_mem/test_GUDANG1_menu_g
 - Diubah belakangan: panjang roll yang berubah saat disimpan dibaca ulang; barang yang sedang dikirim ditunggu sebentar, lalu 409.
 - Data lama: roll berharga 0 dari benih ikut dianggap kosong. Roll terjual sebagian: HP U6, hanya sisanya dinilai.
 - Bulan sudah ditutup: ditolak sebelum ada yang ditulis, HP U5.
-- Hak lihat: 13 peran bawaan dan dua akun peran kustom dibandingkan sebelum dan sesudah di semua pintu baca gudang; tidak ada PT di luar penugasan.
+- Hak lihat: 13 peran bawaan (14 akun) dan dua akun peran kustom dibandingkan sebelum dan sesudah di 155 alamat baca gudang; tidak ada PT di luar penugasan.
+- Isi yang sama: 55 alamat gudang dibandingkan untuk petugas, Admin di dua PT, dan Manajer di tiga lokasi. Yang berbeda tinggal empat, semuanya karena izin (nilai rupiah,
+  tombol pengiriman, antrean persetujuan) atau angka grup yang tidak ditampilkan di menu gudang.
 
 ## 10. Yang belum pasti
 Keputusan yang diambil di sini, bisa diubah pemilik:
@@ -105,6 +108,7 @@ Keputusan yang diambil di sini, bisa diubah pemilik:
    `hpp_perkiraan.usulan_harga_pokok`.
 6. Manajer melihat daftarnya tetapi tidak mengisi. Beri `Isi harga pokok` di layar Peran bila perlu.
 7. Petugas gudang tidak lagi melihat perintah perbaikan, rencana kirim, dan jemput retur yang barangnya di gudang lain. Dulu ketiganya tampil karena PT-nya sama.
-8. Harga di persetujuan nilai opname dan pada Barang BS masih tampil di layar gudang, hanya bagi yang boleh melihat harga pokok: itu dasar keputusannya.
+8. Nilai rupiah di persetujuan opname, Barang BS, Stok di Mitra, dan Produksi Sendiri masih tampil di menu gudang, hanya bagi yang boleh melihat harga pokok (petugas
+   gudang tidak). Itu nilai dokumen untuk keputusan, bukan tempat menentukan harga.
 9. Tiga "Gudang Utama" (Sukacita, Cipta Sandang, Kanda Fabric) tidak disentuh.
 10. Pembatalan isian belum ditanyakan tersendiri kepada pemilik; dibuat karena setiap catatan uang harus bisa dibatalkan (INV-PINTU-03).
