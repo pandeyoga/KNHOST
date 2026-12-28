@@ -109,8 +109,9 @@ PAGAR_DI_KODE: Dict[Tuple[str, str], Pagar] = {
                                      "modal 'Minta dari PT lain' hanya bila can(internal_request.create)",
                                      salah_satu(("internal_request", "create")))
        for p in ("/internal-requests", "/internal-requests/meta")},
-    ("design-requests", "/sales-orders"): Pagar("features/design/DesignRequestsView.jsx", "if (!canCreate) return;",
-                                                "daftar pesanan hanya untuk pembuat permintaan (can design_request.create)",
+    ("design-requests", "/sales-orders"): Pagar("features/design/DesignRequestsView.jsx",
+                                                '{canCreate && <Button jenis="utama" icon={Plus} testId="dsr-create-button"',
+                                                "pesanan dicari di jendela Buat permintaan, yang hanya terbuka bila can(design_request.create)",
                                                 salah_satu(("design_request", "create"))),
     ("design-requests", "/design/reports/by-designer"): Pagar(
         "features/design/DesignRequestsView.jsx", 'const canReport = can(currentUser?.permissions, "design_request", "report") && canOpen("designer-kpi");',
@@ -267,6 +268,12 @@ for _v in ("finance-desk", "finance-desk-pantau"):
     PAGAR_DI_KODE.setdefault((_v, "/cash-deposits"), Pagar(
         _FD, 'const pakaiSetoran = hp && can(perms, "cash_holding", "view");',
         "setoran sales (HP) hanya bila can(cash_holding.view)", salah_satu(("cash_holding", "view"))))
+
+# GUDANG-1 (U08) — pengingat "roll belum punya harga pokok" memanggil ringkasannya hanya bila pemegangnya boleh melihat harga pokok.
+for _v in ("finance-desk", "finance-desk-pantau"):
+    PAGAR_DI_KODE.setdefault((_v, "/finance/harga-pokok/ringkas"), Pagar(
+        "components/OpeningCostBanner.jsx", 'const boleh = canCurrent("costing", "view");',
+        "pengingat harga pokok hanya bila can(costing.view)", salah_satu(("costing", "view"))))
 
 # Meja Admin Sales — dialog pemenuhan mengimpor modul harga internal hanya untuk `internalPriceRequest` (POST); ringkasan
 # harga internal tidak pernah dipanggil di meja (struktural).

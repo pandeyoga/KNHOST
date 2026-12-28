@@ -12,13 +12,13 @@ import { formatDate } from "../../../utils/formatters";
 import TodoDetailPopup from "../../todo/TodoDetailPopup";
 import TodoFormModal from "../../todo/TodoFormModal";
 import { aksiTugas } from "../../todo/todoApi";
-import { ChipSaring, Keadaan, Subhalaman, TombolBawah, useMuat } from "./bagian";
+import { ChipSaring, Keadaan, MuatLagi, Subhalaman, TombolBawah, useMuat } from "./bagian";
 
 const TERBUKA = ["terbuka", "menunggu_periksa"];
 
 export default function Tugas({ user, muatan, selesaiMuatan }) {
   const [tampil, setTampil] = useState("saya");
-  const daftar = useMuat("/todo/tasks", { params: { tampil, sort: "due_date", page: 1, page_size: 100 }, topik: ["todo"] });
+  const daftar = useMuat("/todo/tasks", { params: { tampil, status: TERBUKA.join(","), sort: "due_date" }, bertahap: 60, cara: "halaman", topik: ["todo"] });
   const [pilih, setPilih] = useState("");
   const [buat, setBuat] = useState(false);
   const [sibuk, setSibuk] = useState("");
@@ -53,6 +53,7 @@ export default function Tugas({ user, muatan, selesaiMuatan }) {
               </div>);
           })}
         </div>
+        <MuatLagi muat={daftar} apa="tugas" testId="hp-tugas-lagi" />
       </Keadaan>
       {(can(perms, "task", "create") || menugaskan) && <TombolBawah testId="hp-tugas-bawah"><Button jenis="utama" className="btn-touch btn-primary-cta" icon={Plus} onClick={() => setBuat(true)} testId="hp-tugas-tambah">Buat tugas</Button></TombolBawah>}
       {buat && <TodoFormModal bolehMenugaskan={menugaskan} onClose={() => setBuat(false)} onDone={() => { setBuat(false); notifySuccess("Tugas dibuat"); daftar.muat({ quiet: true }); }} />}

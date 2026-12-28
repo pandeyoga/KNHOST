@@ -605,7 +605,7 @@ async def doc_variance(ctx: EntityContext, po_id: str = "", mko_id: str = "", st
     flt = location_scope.narrow("goods_receipts", {"status": "closed", **key, "entity_id": {"$in": ctx.allowed_entity_ids}},
                                 getattr(ctx, "warehouse_ids", None))
     rows: List[Dict[str, Any]] = []
-    for g in await db.goods_receipts.find(flt, {"_id": 0}).sort("closed_at", 1).to_list(500):
+    for g in await db.goods_receipts.find(flt, {"_id": 0}).sort("closed_at", 1).to_list(None):
         res = {}
         for d in g.get("discrepancies") or []:
             if d.get("resolution"):

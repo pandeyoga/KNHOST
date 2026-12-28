@@ -20,6 +20,7 @@ import StokSales, { bisaPesanDatang, useAngkaStok } from "../../../components/St
 import { bagiPasokan } from "../../../utils/pasokan";
 import SalesStockSummary from "../../../components/SalesStockSummary";
 import DecimalInput from "../../../components/DecimalInput";
+import PilihVersi, { useVersiWarna, versiKurang, versiTerpilih } from "../../../components/VersiWarna";   // VP-3
 
 /** EPIC-VAR — bottom-sheet detail produk + pemilih varian (versi MOBILE).
  * SALES REVAMP V2: mode "Per yard" / "Beli per Roll". G5-B: stok = tiga angka PT penjual (StokSales), sama dengan komputer.
@@ -30,6 +31,7 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
   const variants = useMemo(() => group?.variants || [], [group]);
   const z = useZLapis(variants.length > 0);
   const [selectedId, setSelectedId] = useState(null);
+  const [versiId, setVersiId] = useState(0);    // VP-3 — versi pilihan orangnya; 0 = saran server
   const [qty, setQty] = useState(1);
   const [unit, setUnit] = useState("meter");
   const [mode, setMode] = useState("qty");
@@ -40,12 +42,14 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
   useEffect(() => {
     if (!group || variants.length === 0) return;
     const fa = variants.find((v) => Number(v.entity_available_qty || 0) > 0) || variants.find((v) => Number(v.available_qty || 0) > 0) || variants[0];
-    setSelectedId(fa.id); setQty(1); setUnit(fa.base_unit || "meter"); setMode("qty");
+    setSelectedId(fa.id); setVersiId(0); setQty(1); setUnit(fa.base_unit || "meter"); setMode("qty");
     setShowReconcile(false); setKind("buy"); setSampleKind("standard");
     if (sampel && canSample(fa)) { setKind("sample"); setQty(sampleLimit(fa, "standard").max_qty); }   // P1-E (S-15) — dibuka dari "Buat sample"
   }, [group?.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const selected = useMemo(() => variants.find((v) => v.id === selectedId) || null, [variants, selectedId]);
+  const warna = useMemo(() => variants.find((v) => v.id === selectedId) || null, [variants, selectedId]);
+  const versi = useVersiWarna(warna, kind === "sample" ? 0 : (Number(qty) || 0) * (warna ? convFactor(warna, unit) ?? 1 : 1), { customerId, entityId, city });
+  const selected = useMemo(() => versiTerpilih(warna, versi, versiId), [warna, versi?.baris?.chosen?.versi, versiId]); // eslint-disable-line react-hooks/exhaustive-deps
   const axisMode = variants.length > 1;
   useEffect(() => { if (selected) setUnit(selected.base_unit || "meter"); }, [selectedId]); // eslint-disable-line
 
@@ -67,7 +71,7 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
     ? Math.max(0.5, Math.min(sampleLimit(selected, sampleKind).max_qty, Number(q || 0) + d * 0.5))
     : Math.max(1, Number(q || 1) + d)));
   const blocked = !selected || blocksOrder(selected, rndEnforcement);
-  const chooseVariant = v => { setSelectedId(v?.id || null); setMode("qty"); setShowReconcile(false); if (kind === "sample" && v) setQty(sampleLimit(v, sampleKind).max_qty); };
+  const chooseVariant = v => { setSelectedId(v?.id || null); setVersiId(0); setMode("qty"); setShowReconcile(false); if (kind === "sample" && v) setQty(sampleLimit(v, sampleKind).max_qty); };
   const sampleable = !!selected && canSample(selected);
   const limit = selected ? sampleLimit(selected, sampleKind) : null;
   const chooseSampleKind = (k) => { setSampleKind(k); if (selected) setQty(sampleLimit(selected, k).max_qty); };
@@ -75,7 +79,8 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
   const dariDatang = !blocked && !isSample && bisaPesanDatang(stok, (Number(qty) || 0) * factor);   // G5-B — lihat ProductQuickView
   const adaDiPt = avail > 0 && (!stok.sales || stok.sales.tersedia.qty > 0);
   const qtyDasar = Math.round((Number(qty) || 0) * factor * 100) / 100;
-  const pesanDatang = (jumlah) => { onAdd(selected, ...(jumlah < qtyDasar ? [jumlah, baseUnit] : [qty, unit])); onClose(); };
+  const masuk = (jumlah, satuan, ...isi) => onAdd(selected, jumlah, satuan, ...(versi ? [{ ...isi[0], versi_dipilih: true }] : isi));
+  const pesanDatang = (jumlah) => { masuk(...(jumlah < qtyDasar ? [jumlah, baseUnit] : [qty, unit])); onClose(); };
   const adaSisa = dariDatang && bagiPasokan(stok.sales, qtyDasar).kurang > 0;
   const chooseKind = (k) => { setKind(k); setMode("qty"); if (k === "sample" && selected) { setQty(sampleLimit(selected, sampleKind).max_qty); setUnit(selected.base_unit || "meter"); } else setQty(1); };
 
@@ -108,6 +113,8 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
               <VariantAxisPicker variants={variants} selectedId={selectedId} onSelect={chooseVariant} testIdPrefix="mobile-quickview" />
             </div>
           ) : null}
+          <div className="mt-3 empty:hidden"><PilihVersi jawaban={versi} nomor={selected?.versi_pemasok} qty={isSample ? 0 : qtyDasar} testId="mobile-quickview-versi"
+            onPilih={(n) => { setVersiId(n); setShowReconcile(false); }} /></div>
 
           {/* FASE F — belum boleh dijual: alasan + jalan keluar (mobile) */}
           {blocked && (
@@ -156,6 +163,7 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
           ) : selected && !blocked ? (
             <div className="mt-3">
               <RollPicker
+                key={selected.id}
                 productId={selected.id}
                 city={city}
                 entityId={entityId}
@@ -163,7 +171,7 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
                 baseUnit={baseUnit}
                 onConfirm={(rollLines, snapshot, totalQty) => {
                   if (blocked) return;
-                  onAdd(selected, totalQty, baseUnit, { purchase_mode: "roll", roll_lines: rollLines, rolls_snapshot: snapshot, rounding_choice: "exact" });
+                  masuk(totalQty, baseUnit, { purchase_mode: "roll", roll_lines: rollLines, rolls_snapshot: snapshot, rounding_choice: "exact" });
                   onClose();
                 }}
               />
@@ -176,15 +184,15 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
           <div className="m-sheet-foot" data-testid="mobile-quickview-footer">
             {isSample ? (
               <Button jenis="utama" className="w-full" testId="mobile-quickview-add-sample" disabled={avail <= 0 || blocked || !sampleable || !(qty > 0)}
-                onClick={() => { if (blocked || avail <= 0 || !sampleable) return; onAdd(selected, clampSampleQty(selected, qty, sampleKind), baseUnit, { is_sample: true, sample_kind: sampleKind }); onClose(); }}>
+                onClick={() => { if (blocked || avail <= 0 || !sampleable) return; masuk(clampSampleQty(selected, qty, sampleKind), baseUnit, { is_sample: true, sample_kind: sampleKind }); onClose(); }}>
                 {avail <= 0 ? "Stok habis" : `Tambah sample (${formatQty(qty)} ${baseUnit})`}
               </Button>
             ) : (
               <Button jenis="utama" className="w-full" testId="mobile-quickview-add" disabled={(avail <= 0 && !dariDatang) || blocked}
                 onClick={() => {
                   if (blocked || (avail <= 0 && !dariDatang)) return;
-                  if (adaDiPt && rollCount > 0 && allowRollPick && !(selected?.merged_members?.length > 1)) { setShowReconcile(true); }
-                  else { onAdd(selected, qty, unit); onClose(); }
+                  if (!versiKurang(versi, selected?.versi_pemasok, qtyDasar) && adaDiPt && rollCount > 0 && allowRollPick && !(selected?.merged_members?.length > 1)) { setShowReconcile(true); }
+                  else { masuk(qty, unit); onClose(); }
                 }}>
                 {!selected ? "Kombinasi tidak tersedia" : blocked ? "Belum boleh dijual"
                   : avail > 0 ? `Tambah ${formatQty(qty)} ${unit}, ${formatCurrency(lineTotal)}` : !dariDatang ? "Stok habis"
@@ -210,8 +218,8 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
           if (blocked) return;
           setShowReconcile(false);
           // Cek UI UAT v3 (S7) — stok kurang: qty penuh (bukan hanya roll yang ada; 0 roll dulu = keranjang kosong).
-          if (choice === "take_all") { onAdd(selected, qty, unit); onClose(); return; }
-          onAdd(selected, totalQty, baseUnit, { purchase_mode: "roll", roll_lines: rollLines, rolls_snapshot: snapshot, rounding_choice: choice, target_quantity: Math.round((Number(qty) || 0) * factor * 100) / 100 });
+          if (choice === "take_all") { masuk(qty, unit); onClose(); return; }
+          masuk(totalQty, baseUnit, { purchase_mode: "roll", roll_lines: rollLines, rolls_snapshot: snapshot, rounding_choice: choice, target_quantity: Math.round((Number(qty) || 0) * factor * 100) / 100 });
           onClose();
         }}
       />}

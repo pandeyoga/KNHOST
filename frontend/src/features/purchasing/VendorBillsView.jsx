@@ -195,7 +195,7 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
       const mp = (selectedEntity && selectedEntity !== "all") ? { entity_id: selectedEntity } : {};
       if (ledger) mp.ledger = ledger;
       const [poRes, sRes, cRes] = await Promise.all([
-        axios.get(`${API}/purchase-orders`, { params: { ...mp, ledger: undefined } }).catch(() => ({ data: [] })),
+        axios.get(`${API}/purchase-orders`, { params: { ...mp, ledger: undefined, ringkas: 1 } }).catch(() => ({ data: [] })),
         axios.get(`${API}/vendor-bills/payables/summary`, { params: mp }).catch(() => ({ data: null })),
         axios.get(`${API}/vendor-bills/status-counts`, { params: mp }).catch(() => ({ data: {} })),
       ]);

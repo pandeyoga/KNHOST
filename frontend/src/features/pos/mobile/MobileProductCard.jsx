@@ -3,7 +3,7 @@ import Button, { IconButton } from "../../../components/Button";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
 import { blocksOrder, lifecycleLabel } from "../../../utils/lifecycle";
 import { onImageError, productImage } from "../../../utils/productImage";
-import { variantLabel } from "../../../utils/variants";
+import { labelVersi, semuaVersi, variantLabel } from "../../../utils/variants";
 import TitikWarna, { DeretWarna } from "../../../components/TitikWarna";
 import { displaySku, maskedSkuTitle } from "../skuDisplay";
 import { hargaKartu } from "../hargaKartu";
@@ -20,7 +20,7 @@ export function MobileProductCard({ group, onOpen, specialMap = {}, rndEnforceme
   const availState = fig.badge.key === "habis" ? "habis" : "ready";
   const availLabel = fig.badge.text;
   const anySpecial = group.variants.some((v) => specialMap[v.id]?.has_special);
-  const makloonQty = group.variants.reduce((s, v) => s + Number(v.makloon_reserved_qty || 0), 0);
+  const makloonQty = semuaVersi(group.variants).reduce((s, v) => s + Number(v.makloon_reserved_qty || 0), 0);
   const datangBebas = datangKartu(group);   // G5-B (S11) — belum terikat pesanan
   const blockedVariants = group.variants.filter((v) => blocksOrder(v, rndEnforcement));
   const allBlocked = blockedVariants.length > 0 && blockedVariants.length === group.variants.length;
@@ -59,8 +59,8 @@ export function MobileProductCard({ group, onOpen, specialMap = {}, rndEnforceme
         {/* UAT 24 Okt (P8) + FIX-2 — dua angka (roll lalu panjang), ketuk → rincian. Dulu tiga baris 10 px. */}
         <StockFigures size="lg" className="mt-1" testId={`mobile-product-stock-figures-${rep.id}`} unit={fig.unit}
           local={fig.local} global={fig.global} localLabel={fig.localLabel} globalLabel="Total grup (semua PT)"
-          productIds={group.variants.map((v) => v.id)} city={city}
-          productLabels={Object.fromEntries(group.variants.map((v) => [v.id, variantLabel(v)]))} />
+          productIds={semuaVersi(group.variants).map((v) => v.id)} city={city}
+          productLabels={Object.fromEntries(semuaVersi(group.variants).map((v) => [v.id, [variantLabel(v), labelVersi(v)].filter(Boolean).join(", ")]))} />
         {datangBebas > 0 && <p data-testid={`mobile-product-incoming-restock-${rep.id}`} className="mt-1 text-fs-12 text-kn-action">Akan datang, masih bebas: {formatQty(datangBebas)} {rep.base_unit || "meter"}</p>}
         {makloonQty > 0 && (
           <p data-testid={`mobile-product-makloon-reserved-${rep.id}`} className="text-fs-12 text-kn-warning-text">

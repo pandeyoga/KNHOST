@@ -20,6 +20,7 @@ import SalesStockSummary from "./SalesStockSummary";
 import StokSales, { bisaPesanDatang, useAngkaStok } from "./StokSales";
 import { bagiPasokan } from "../utils/pasokan";
 import DecimalInput from "./DecimalInput";
+import PilihVersi, { useVersiWarna, versiKurang, versiTerpilih } from "./VersiWarna";   // VP-3
 
 /**
  * ProductQuickView — popup (desktop) detail produk + pemilih varian.
@@ -35,6 +36,7 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
   entityId = "", rndEnforcement = "block", allowRollPick = true, cartKind = "", customerId = "", city = "" }) {
   const variants = useMemo(() => group?.variants || [], [group]);
   const [selectedId, setSelectedId] = useState(null);
+  const [versiId, setVersiId] = useState(0);    // VP-3 — versi pilihan orangnya; 0 = saran server
   const [qty, setQty] = useState(1);
   const [mode, setMode] = useState("qty");      // "qty" | "roll"
   // REVISI SAMPEL — jenis pesanan dipilih SETELAH bahan, SEBELUM qty: "regular" (PO biasa) | "sample".
@@ -50,17 +52,19 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
     if (!open || variants.length === 0) return;
     const firstAvail = variants.find((v) => Number(v.entity_available_qty || 0) > 0)
       || variants.find((v) => Number(v.available_qty || 0) > 0) || variants[0];
-    setSelectedId(firstAvail.id);
+    setSelectedId(firstAvail.id); setVersiId(0);
     setQty(1);
     setMode("qty");
     setOrderKind(cartKind || "regular"); setSampleKind("standard");
     setShowReconcile(false); setShowLabel(false);
   }, [open, group?.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const selected = useMemo(
+  const warna = useMemo(
     () => variants.find((v) => v.id === selectedId) || null,
     [variants, selectedId]
   );
+  const versi = useVersiWarna(open ? warna : null, orderKind === "sample" ? 0 : qty, { customerId, entityId, city });
+  const selected = useMemo(() => versiTerpilih(warna, versi, versiId), [warna, versi?.baris?.chosen?.versi, versiId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const axisMode = variants.length > 1;
   const stok = useAngkaStok(open ? selected : null, { city, customerId, entityId });
@@ -108,18 +112,20 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
   const dariDatang = !blocked && !isSampleKind && bisaPesanDatang(stok, qty);
   // Genapkan roll hanya masuk akal bila PT penjual sendiri punya stok; stok PT lain dipenuhi lewat pesanan (Pending/antar-PT).
   const adaDiPt = avail > 0 && (!stok.sales || stok.sales.tersedia.qty > 0);
-  const pesanDatang = (jumlah) => { onAdd(selected, jumlah, baseUnit); onClose(); };
+  const masuk = (jumlah, ...isi) => onAdd(selected, jumlah, baseUnit, ...(versi ? [{ ...isi[0], versi_dipilih: true }] : isi));
+  const pesanDatang = (jumlah) => { masuk(jumlah); onClose(); };
   const adaSisa = dariDatang && bagiPasokan(stok.sales, qty).kurang > 0;
-  const chooseVariant = v => { setSelectedId(v?.id || null); setMode("qty"); setShowReconcile(false); setShowLabel(false); };
+  const chooseVariant = v => { setSelectedId(v?.id || null); setVersiId(0); setMode("qty"); setShowReconcile(false); setShowLabel(false); };
 
   const tambah = () => {
     if (blocked || (avail <= 0 && !dariDatang)) return;
-    if (adaDiPt && rollCount > 0 && allowRollPick && !(selected?.merged_members?.length > 1)) { setShowReconcile(true); }
-    else { onAdd(selected, qty, baseUnit); onClose(); }
+    // VP-3 — versinya tidak cukup sendirian: jangan disuruh menggenapkan roll atau Pending dulu, versi lain masih ditawarkan di checkout
+    if (!versiKurang(versi, selected?.versi_pemasok, qty) && adaDiPt && rollCount > 0 && allowRollPick && !(selected?.merged_members?.length > 1)) { setShowReconcile(true); }
+    else { masuk(qty); onClose(); }
   };
   const tambahSample = () => {
     if (blocked || avail <= 0 || !sampleable) return;
-    onAdd(selected, clampSampleQty(selected, qty, sampleKind), baseUnit, { is_sample: true, sample_kind: sampleKind }); onClose();
+    masuk(clampSampleQty(selected, qty, sampleKind), { is_sample: true, sample_kind: sampleKind }); onClose();
   };
 
   return (
@@ -175,6 +181,8 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
           {axisMode ? (
             <VariantAxisPicker variants={variants} selectedId={selectedId} onSelect={chooseVariant} testIdPrefix="quickview" />
           ) : null}
+          <PilihVersi jawaban={versi} nomor={selected?.versi_pemasok} qty={isSampleKind ? 0 : qty} testId="quickview-versi"
+            onPilih={(n) => { setVersiId(n); setShowReconcile(false); }} />
 
           {selected?.id && <ProductColorTriad product={selected} compact />}
 
@@ -238,6 +246,7 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
             </div>
           ) : selected && !blocked ? (
             <RollPicker
+              key={selected.id}
               productId={selected.id}
               city={city}
               entityId={entityId}
@@ -245,7 +254,7 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
               baseUnit={baseUnit}
               onConfirm={(rollLines, snapshot, totalQty) => {
                 if (blocked) return;
-                onAdd(selected, totalQty, baseUnit, { purchase_mode: "roll", roll_lines: rollLines, rolls_snapshot: snapshot, rounding_choice: "exact" });
+                masuk(totalQty, { purchase_mode: "roll", roll_lines: rollLines, rolls_snapshot: snapshot, rounding_choice: "exact" });
                 onClose();
               }}
             />
@@ -270,8 +279,8 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
             setShowReconcile(false);
             // Cek UI UAT v3 (S7) — stok PT sendiri kurang: dulu baris berisi roll yang ada saja (0 roll → keranjang kosong).
             // Kini qty penuh; stok yang ada dialokasikan server, kekurangannya backorder (diaktifkan di checkout langkah 2).
-            if (choice === "take_all") { onAdd(selected, qty, baseUnit); onClose(); return; }
-            onAdd(selected, totalQty, baseUnit, { purchase_mode: "roll", roll_lines: rollLines, rolls_snapshot: snapshot, rounding_choice: choice, target_quantity: Number(qty) });
+            if (choice === "take_all") { masuk(qty); onClose(); return; }
+            masuk(totalQty, { purchase_mode: "roll", roll_lines: rollLines, rolls_snapshot: snapshot, rounding_choice: choice, target_quantity: Number(qty) });
             onClose();
           }}
         />}

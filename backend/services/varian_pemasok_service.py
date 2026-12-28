@@ -124,7 +124,7 @@ def susun_kelompok(template_id: str, nomor_warna: int) -> str:
     return f"{template_id}:{int(nomor_warna):03d}"
 
 
-def _mutu(prod: Dict[str, Any]) -> str:
+def mutu(prod: Dict[str, Any]) -> str:
     return str(prod.get("grade") or "").strip().upper() or kps.GRADE_BAWAAN
 
 
@@ -139,7 +139,7 @@ async def saudara_versi(prod: Dict[str, Any], proj: Optional[Dict[str, int]] = N
     if not prod.get("kelompok_jual"):
         return [prod]
     rows = [p async for p in db.products.find({"kelompok_jual": prod["kelompok_jual"]}, {**proj, "grade": 1} if proj else {"_id": 0})
-            if _mutu(p) == _mutu(prod)]
+            if mutu(p) == mutu(prod)]
     return sorted(rows, key=lambda p: (int(p.get("versi_pemasok") or 0), str(p.get("sku") or "")))
 
 
@@ -429,8 +429,8 @@ def periksa_artikel(t: Dict[str, Any], anak: List[Dict[str, Any]], kode: Dict[st
             out.append(f"{sku!r}: kodenya memuat spasi atau huruf kecil")
         if (d["asal"], d["sup"]) != (kps.kode_asal(e["asal"]), e["kode"]) or kps.artikel_pendek(sku) != kps.artikel_pendek(art):
             out.append(f"{sku}: ruas asal/pemasok/artikel kode tidak sama dengan pemasok variannya ({e['kode']})")
-        if (int(d["warna"]), d["grade"] or kps.GRADE_BAWAAN) != (int(p.get("nomor_warna") or 0), _mutu(p)):
-            out.append(f"{sku}: nomor warna atau mutunya ({_mutu(p)}) beda dengan kodenya")
+        if (int(d["warna"]), d["grade"] or kps.GRADE_BAWAAN) != (int(p.get("nomor_warna") or 0), mutu(p)):
+            out.append(f"{sku}: nomor warna atau mutunya ({mutu(p)}) beda dengan kodenya")
         if p.get("kelompok_jual") != susun_kelompok(t["id"], int(d["warna"])) or p.get("versi_pemasok") != e["nomor"]:
             out.append(f"{sku}: kelompok jual atau nomor versinya tidak sesuai")
         if SUMBU_PEMASOK in (p.get("variant_attrs") or {}):

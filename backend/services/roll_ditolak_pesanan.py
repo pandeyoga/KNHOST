@@ -110,8 +110,11 @@ async def periksa_kirim(order_id: str, warehouse_id: Optional[str] = None, roll_
         if warehouse_id:
             q["warehouse_id"] = warehouse_id
         roll_ids = [r async for t in db.wms_tasks.find(q, {"_id": 0, "scan_log": 1}) for r in picked_roll_ids(t)]
+    roll_ids = list(roll_ids)
+    from services import versi_warna   # VP-3 — versi warna yang tidak disetujui toko ikut ditahan di pintu yang sama
+    await versi_warna.pastikan_kirim(order_id, roll_ids=roll_ids)
     tolak = [(r.get("roll_no") or r["id"], t["label"]) async for r in db.inventory_rolls.find(
-        {"id": {"$in": list(roll_ids)}, "$or": _rs.ADA_TAHANAN}, KOLOM) if (t := tanda(r, order_id)) and not t["izin"]]
+        {"id": {"$in": roll_ids}, "$or": _rs.ADA_TAHANAN}, KOLOM) if (t := tanda(r, order_id)) and not t["izin"]]
     if tolak:
         raise galat_kirim(sorted(tolak))
 
@@ -365,7 +368,7 @@ async def _tugas(order_id: str, roll: Dict[str, Any], rencana: Dict[str, float],
     from services.shipment_service import picked_roll_ids
     semua = await db.wms_tasks.find({"order_id": order_id, "flow_type": "outbound", "task_subtype": {"$ne": "sample_cut"},
                                      "product_id": roll.get("product_id"), "warehouse_id": roll.get("warehouse_id"),
-                                     "status": {"$nin": list(ots.TERMINAL)}}, {"_id": 0}).sort("created_at", 1).to_list(200)
+                                     "status": {"$nin": list(ots.TERMINAL)}}, {"_id": 0}).sort("created_at", 1).to_list(None)
     pemindai = next((t for t in semua if roll["id"] in picked_roll_ids(t)), None)
     if pemindai and not ganti:
         return None

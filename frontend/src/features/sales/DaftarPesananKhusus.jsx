@@ -1,18 +1,18 @@
 /**
  * DaftarPesananKhusus — daftar pelacak pesanan khusus, satu komponen untuk komputer dan HP (G6-A): angka yang perlu ditindak,
- * cari, tahap, dan tabel (di HP: kartu) berisi perkiraan selesai yang merah bila terlambat. Jumlah per tahap dari server.
+ * cari, tahap, dan tabel (di HP: kartu) berisi perkiraan selesai yang merah bila terlambat. Halaman, pencarian, dan jumlah per
+ * tahap dari server (PP-05: dulu daftarnya berhenti di 500 pesanan sementara angkanya menghitung semua).
  */
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Clock, Loader2, PackageCheck, Plus } from "lucide-react";
 import Button from "../../components/Button";
 import KNSelect from "../../components/KNSelect";
 import ListToolbar from "../../components/ListToolbar";
 import MetricRow from "../../components/MetricRow";
-import PaginationBar from "../../components/PaginationBar";
+import PaginationBar, { propHalaman } from "../../components/PaginationBar";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import SearchInput from "../../components/SearchInput";
-import useDaftarLokal from "../../hooks/useDaftarLokal";
-import axios, { API } from "../../services/apiClient";
+import usePagedList from "../../hooks/usePagedList";
 import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
 import { PerkiraanTeks } from "./LacakPesanan";
 import { barisPesanan, labelTahapPesanan, nilaiPesanan, odPhaseOf, sisaDitutup, StatusPill, tahapOptions } from "./SpecialOrderShared";
@@ -67,21 +67,15 @@ const ID = {
 /** `tahap`/`onTahap` dipegang layar pemakai (papan beranda bisa membuka daftar yang sudah tersaring). */
 export default function DaftarPesananKhusus({ hp = false, tahap, onTahap, onBuka, onBuat, muat = 0 }) {
   const id = hp ? ID.hp : ID.komputer;
-  const [data, setData] = useState({ items: [], by_status: {}, terlambat: 0 });
-  const [loading, setLoading] = useState(true);
-  const [galat, setGalat] = useState(null);
   const [asal, setAsal] = useState("");
-  const ambil = useCallback(() => {
-    setLoading(true);
-    const params = { ...(tahap === "terlambat" ? { terlambat: true } : tahap ? { status: tahap } : {}), ...(asal ? { origin: asal } : {}) };
-    axios.get(`${API}/special-orders`, { params })
-      .then((r) => { setData(Array.isArray(r.data) ? { items: r.data, by_status: {} } : r.data || {}); setGalat(null); })
-      .catch(setGalat).finally(() => setLoading(false));
-  }, [tahap, asal]);
-  useEffect(() => { ambil(); }, [ambil, muat]);
-
-  const d = useDaftarLokal(data.items || [], (o) => [o.number, o.customer_name, o.title, o.custom_item?.description, ...(o.items || []).map((i) => i.description)], { reset: `${tahap}|${asal}` });
-  const stats = data.by_status || {};
+  const [cari, setCari] = useState("");
+  const d = usePagedList("/special-orders", { search: cari, params: { ...(tahap === "terlambat" ? { terlambat: true } : tahap ? { status: tahap } : {}), ...(asal ? { origin: asal } : {}) } });
+  const { refresh } = d;
+  const sudah = useRef(muat);
+  useEffect(() => { if (sudah.current !== muat) { sudah.current = muat; refresh(); } }, [muat, refresh]);   // sesudah menyimpan di jendela rincian
+  const angka = useRef({});   // angka per tahap tetap tampil selagi halaman berikutnya dimuat
+  if (d.raw) angka.current = d.raw;
+  const data = angka.current, stats = data.by_status || {};
   const kartu = (kunci, label, value, icon, tone) => ({ label, value, icon, tone, testId: `${id.angka}-${kunci}`, active: tahap === kunci, onClick: () => onTahap(tahap === kunci ? "" : kunci) });
   const n = (k) => stats[k]?.count || 0;
   return (
@@ -89,20 +83,20 @@ export default function DaftarPesananKhusus({ hp = false, tahap, onTahap, onBuka
       <MetricRow testId={id.angka} items={[
         kartu("terlambat", "Terlambat", data.terlambat || 0, AlertTriangle, "danger"), kartu("pending_approval", "Menunggu persetujuan", n("pending_approval"), Clock),
         kartu("in_production", "Produksi", n("in_production"), Loader2), kartu("ready", "Siap dikirim", n("ready"), PackageCheck)]} />
-      <ListToolbar testId={id.bilah} count={`${d.shown.length} pesanan`}
+      <ListToolbar testId={id.bilah} count={`${d.total} pesanan`}
         actions={onBuat && <Button jenis="utama" icon={Plus} onClick={onBuat} testId={id.buat}>Buat pesanan khusus</Button>}>
-        <SearchInput value={d.q} onChange={d.setQ} placeholder="Cari nomor, pelanggan, atau barang" testId={id.cari} />
+        <SearchInput value={cari} onChange={setCari} placeholder="Cari nomor, pelanggan, atau barang" testId={id.cari} />
         <KNSelect data-testid={id.tahap} aria-label="Tahap" className="field !w-auto" value={tahap} onValueChange={onTahap}
           options={[...tahapOptions(stats), { value: "terlambat", label: `Terlambat (${data.terlambat || 0})` }]} />
         <KNSelect data-testid={id.asal} aria-label="Asal pesanan" className="field !w-auto min-w-[150px]" value={asal} onValueChange={setAsal}
           options={[{ value: "", label: "Semua asal" }, { value: "special_order", label: "Pesanan baru" }, { value: "redesign", label: "Ubah motif" }]} />
       </ListToolbar>
-      <ResponsiveTable testId={id.tabel} rowTestId={(o) => id.baris(o.id)} mode={hp ? "cards" : "auto"} columns={kolom(id.tutup)} rows={d.pageRows}
-        loading={loading} error={galat} onRetry={ambil} what="pesanan khusus" empty="Belum ada pesanan khusus."
-        filtered={Boolean(tahap || asal || d.q)} onReset={() => { onTahap(""); setAsal(""); d.setQ(""); }} onRowClick={onBuka}
-        footer={<PaginationBar {...d.pager} label="pesanan" testId={`${id.tabel}-halaman`}
-          exportConfig={{ columns: UNDUH, rows: d.pageRows, fetchAll: async () => d.shown, filename: "pesanan-khusus" }}
-          exportSpec={{ dataset: "special_orders", label: "pesanan-khusus", search: d.q, sort: [{ key: "created_at", dir: "desc" }],
+      <ResponsiveTable testId={id.tabel} rowTestId={(o) => id.baris(o.id)} mode={hp ? "cards" : "auto"} columns={kolom(id.tutup)} rows={d.items}
+        loading={d.loading} error={d.error} onRetry={refresh} what="pesanan khusus" empty="Belum ada pesanan khusus."
+        filtered={Boolean(tahap || asal || cari)} onReset={() => { onTahap(""); setAsal(""); setCari(""); }} onRowClick={onBuka}
+        footer={<PaginationBar {...propHalaman(d)} label="pesanan" testId={`${id.tabel}-halaman`}
+          exportConfig={{ columns: UNDUH, rows: d.items, fetchAll: d.fetchAll, filename: "pesanan-khusus" }}
+          exportSpec={{ dataset: "special_orders", label: "pesanan-khusus", search: cari, sort: [{ key: "created_at", dir: "desc" }],
             filters: [...(tahap === "terlambat" ? [["terlambat", "eq", true], ["status", "ne", "shipped"], ["status", "ne", "done"], ["status", "ne", "cancelled"]] : [["status", "eq", tahap]]), ["origin", asal === "special_order" ? "ne" : "eq", asal && "redesign"]] }} />} />
     </div>
   );

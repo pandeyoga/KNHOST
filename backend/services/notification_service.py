@@ -6,7 +6,7 @@ kedaluwarsa). Dedupe berbasis `ref` agar tidak menumpuk duplikat.
 """
 import logging
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 from datetime import datetime, timezone, timedelta
 from db import db
 from core_utils import new_id, now_iso, safe_doc, rupiah
@@ -619,6 +619,32 @@ async def notify_opname_diputus(doc: Dict[str, Any], *, hasil: str, oleh: Dict[s
         title=f"Opname kas {kata} — {nomor}", body=body[:400],
         severity="info" if hasil == "disetujui" else "warning", link=OPNAME_LINK,
         entity_id=doc.get("entity_id") or None)
+
+
+#: PP-05 — opname gudang yang stoknya disesuaikan di belakang layar. Dokumen: `cycle_count`, `ref = <id sesi>:<hasil>`.
+OPNAME_GUDANG_TYPE = "opname_gudang_hasil"
+
+
+async def notify_opname_gudang(sesi: Dict[str, Any], penerima: Iterable[str], *, hitung_lagi: List[str] = (), pesan: str = "",
+                               gagal: bool = False) -> List[Dict[str, Any]]:
+    """PP-05 — SATU penyusun `opname_gudang_hasil`: hasil penerapan opname yang tadinya dijawab "masih disesuaikan" → orang yang menekan
+    tombolnya. Selesai, ada roll yang harus dihitung lagi, atau gagal beserta sebabnya. Tiap penerapan satu kabar."""
+    nama = sesi.get("name") or "opname"
+    if str(sesi.get("status") or "").startswith("approved"):
+        hasil, judul, tone = "selesai", f"Opname selesai disesuaikan: {nama}", "info"
+        isi = f"Stoknya sudah disesuaikan. {pesan}".strip()
+    elif hitung_lagi and not gagal:
+        hasil, judul, tone = "hitung_lagi", f"{len(hitung_lagi)} roll harus dihitung lagi: {nama}", "warning"
+        sebut = ", ".join(hitung_lagi[:10]) + (f", dan {len(hitung_lagi) - 10} lagi" if len(hitung_lagi) > 10 else "")
+        isi = f"Berubah sesudah dihitung: {sebut}. Roll lainnya sudah disesuaikan. Opnamenya terbuka lagi: pindai roll itu, lalu kirim dan setujui."
+    else:
+        hasil, judul, tone = "gagal", f"Opname belum selesai disesuaikan: {nama}", "warning"
+        sebab = (sesi.get("terhenti") or {}).get("sebab") or "ada gangguan di sistem."
+        isi = f"Penyesuaian stoknya belum tuntas. Sebabnya: {sebab} Buka opnamenya dan tekan tombol yang sama lagi untuk menuntaskannya."
+    return await create_addressed(
+        also_users=tuple(sorted(p for p in penerima if p)), notif_type=OPNAME_GUDANG_TYPE, ref=f"{sesi.get('id', '')}:{hasil}", dedupe=False,
+        title=judul[:160], body=isi[:600], severity=tone, link="operations", doc_type="cycle_count", doc_id=str(sesi.get("id") or ""),
+        warehouse_id=str(sesi.get("warehouse_id") or ""), entity_id=None if sesi.get("gudang_bersama") else sesi.get("entity_id") or None)
 
 
 #: Kas & Bank 4 (C7) — tenggat LPJ uang muka karyawan (`cash_advances`). Dokumen: `cash_advance`, `ref = <id PD>:<h-1|lewat>`

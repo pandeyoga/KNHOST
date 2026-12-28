@@ -15,7 +15,7 @@ export function mergeHiddenTwins(products = []) {
   const map = new Map();
   for (const p of products) {
     if (p.grade || p.origin) { map.set(`id:${p.id}`, [p]); continue; }
-    const key = [p.template_id || p.id, JSON.stringify(p.variant_attrs || {}), p.color || "", p.name || ""].join("|");
+    const key = [p.template_id || p.id, JSON.stringify(p.variant_attrs || {}), p.color || "", p.name || "", p.versi_pemasok || ""].join("|");   // VP-3 — versi lain bukan kembar
     if (!map.has(key)) map.set(key, []);
     map.get(key).push(p);
   }
@@ -37,6 +37,30 @@ export function mergeHiddenTwins(products = []) {
   });
 }
 
+/**
+ * VP-3 — satu warna yang datang dari beberapa pemasok menjadi SATU pilihan; tiap versinya ada di `versi` (urut nomor versi). Kelompoknya
+ * `kelompok_jual` (dari server) ditambah mutu yang boleh dilihat orangnya. Stoknya TIDAK dijumlah di sini: tiap versi menyebut jumlahnya sendiri,
+ * dan versi mana yang dipakai ditentukan server (`components/VersiWarna.jsx`). Warna satu pemasok dikembalikan apa adanya.
+ */
+export function satukanVersi(variants = []) {
+  const kunci = (p) => (p.kelompok_jual ? `${p.kelompok_jual}|${p.grade || ""}` : `id:${p.id}`);
+  const map = new Map();
+  for (const p of variants) map.set(kunci(p), [...(map.get(kunci(p)) || []), p]);
+  return Array.from(map.values()).flatMap((isi) => {
+    if (new Set(isi.map((p) => p.versi_pemasok)).size < 2) return isi;
+    const urut = [...isi].sort((a, b) => Number(a.versi_pemasok || 0) - Number(b.versi_pemasok || 0));
+    const tampil = [...urut].sort((a, b) => Number(b.entity_available_qty ?? b.available_qty ?? 0) - Number(a.entity_available_qty ?? a.available_qty ?? 0))[0];
+    return [{ ...tampil, versi: urut }];
+  });
+}
+
+/** Barang per versi di balik daftar pilihan warna; warna satu versi = dirinya sendiri. */
+export const semuaVersi = (variants = []) => variants.flatMap((v) => v.versi || [v]);
+/** Semua barang nyata di balik satu pilihan: tiap versi, dan mutu yang disembunyikan di dalamnya. */
+export const anggotaVarian = (v) => (v?.versi || [v]).flatMap((x) => x?.merged_members || [x]);
+/** "Versi 2" bila warna barang ini datang dari beberapa pemasok, selain itu "". */
+export const labelVersi = (p) => (p?.versi_warna?.jumlah > 1 ? `Versi ${p.versi_warna.nomor}` : "");
+
 /** UAT 24 Okt (P1.3) — SKU eksklusif pelanggan LAIN tidak tampil di katalog saat pelanggan aktif sudah dipilih.
  *  Pembeli lama desain yang kini customer label (`exclusive_allow_customer_ids`) tetap melihatnya. */
 export function visibleToCustomer(p, customerId) {
@@ -55,7 +79,7 @@ export const designSearchText = (p) => [p?.design_code, p?.design_title, p?.patt
   ...(p?.design_tags || [])].filter(Boolean).join(" ");
 
 export function groupByTemplate(products = []) {
-  products = mergeHiddenTwins(products);
+  products = satukanVersi(mergeHiddenTwins(products));
   const map = new Map();
   for (const p of products) {
     const key = p.template_id || p.id;
@@ -63,14 +87,15 @@ export function groupByTemplate(products = []) {
     map.get(key).push(p);
   }
   return Array.from(map.entries()).map(([key, variants]) => {
-    const prices = variants.flatMap((v) => (v.merged_members || [v]).map((m) => Number(m.price || 0)));
-    const totalAvailable = variants.reduce((s, v) => s + Number(v.available_qty || 0), 0);
+    const tiap = semuaVersi(variants);   // angka kartu = seluruh artikel: semua warna, semua versinya
+    const prices = variants.flatMap((v) => anggotaVarian(v).map((m) => Number(m.price || 0)));
+    const totalAvailable = tiap.reduce((s, v) => s + Number(v.available_qty || 0), 0);
     // F2 (UoM SSOT) — total roll tersedia lintas varian (1 produk = 1 base_unit; roll beda panjang)
-    const totalRolls = variants.reduce((s, v) => s + Number(v.roll_count || 0), 0);
+    const totalRolls = tiap.reduce((s, v) => s + Number(v.roll_count || 0), 0);
     // Trial 22 Okt (B6) — stok milik PT penjual (aktif) terpisah dari stok grup; null = tidak ada rincian per PT.
     const stockEntityName = (variants.find((v) => v.stock_entity_name) || {}).stock_entity_name || "";
-    const totalOwn = stockEntityName ? variants.reduce((s, v) => s + Number(v.entity_available_qty || 0), 0) : null;
-    const totalOwnRolls = stockEntityName ? variants.reduce((s, v) => s + Number(v.entity_roll_count || 0), 0) : null;
+    const totalOwn = stockEntityName ? tiap.reduce((s, v) => s + Number(v.entity_available_qty || 0), 0) : null;
+    const totalOwnRolls = stockEntityName ? tiap.reduce((s, v) => s + Number(v.entity_roll_count || 0), 0) : null;
     // Representatif: varian dengan stok tertinggi (fallback varian pertama).
     const rep =
       [...variants].sort((a, b) => Number(b.available_qty || 0) - Number(a.available_qty || 0))[0] ||
@@ -91,7 +116,7 @@ export function groupByTemplate(products = []) {
       stockEntityName,
       totalOwn,
       totalOwnRolls,
-      anyAvailable: variants.some((v) => Number(v.available_qty || 0) > 0),
+      anyAvailable: tiap.some((v) => Number(v.available_qty || 0) > 0),
     };
   });
 }

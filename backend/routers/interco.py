@@ -87,13 +87,15 @@ async def interco_summary(request: Request, entity_id: str = "") -> Dict[str, An
 # ── Transaksi ────────────────────────────────────────────────────────────────
 @router.get("/interco/transactions")
 async def list_ict(request: Request, entity_id: str = "", status: str = "",
-                    role: str = "", limit: int = 200, refund_open: bool = False) -> List[Dict[str, Any]]:
+                    role: str = "", limit: int = 200, refund_open: bool = False) -> Any:
     await require_permission(request, "interco", "view")
     scope = await _scope(request, entity_id)
-    from pagination import clamp_limit   # FIX-5 (B3b LST-03)
+    from pagination import clamp_limit, get_page_params, is_paged   # FIX-5 (B3b LST-03)
+    page, page_size, cari, _sort = get_page_params(request)
     return await ics.list_transactions(scope, entity_id=entity_id, status=status,
                                         role=role, limit=clamp_limit(limit, 200, 500),
-                                        refund_open=refund_open)   # PK-31 — kandidat dialog Catat Refund
+                                        refund_open=refund_open,   # PK-31 — kandidat dialog Catat Refund
+                                        halaman={"page": page, "page_size": page_size, "q": cari} if is_paged(request) else None)
 
 
 @router.post("/interco/transactions")

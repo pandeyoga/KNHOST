@@ -167,7 +167,7 @@ async def _load_active_sales_policies(entity_id: str = "") -> List[Dict[str, Any
         # distempel migrasi tetap terbaca (dulu hanya ""/None yang dihitung global).
         q["$or"] = [{"entity_id": entity_id}, {"entity_id": ""}, {"entity_id": None},
                     {"entity_id": "all"}]
-    rows = await db.sales_return_policies.find(q, {"_id": 0}).sort("created_at", -1).to_list(500)
+    rows = await db.sales_return_policies.find(q, {"_id": 0}).sort("created_at", -1).to_list(None)
     return [r for r in rows if _is_policy_active(r)]
 
 

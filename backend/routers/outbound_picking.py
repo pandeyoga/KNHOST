@@ -78,7 +78,7 @@ async def list_outbound_tasks(request: Request, status: str = None, warehouse_id
         total, tasks = len(ids), await sg.halaman(ids, sk, lim)
     else:
         total = await db.wms_tasks.count_documents(query)
-        tasks = await (db.wms_tasks.find(query, {"_id": 0}).sort("created_at", -1)
+        tasks = await (db.wms_tasks.find(query, {"_id": 0}).sort([("created_at", -1), ("id", -1)])
                        .skip(sk).limit(lim).to_list(lim))
     await sg.lengkapi_kirim(tasks)
     
@@ -155,7 +155,7 @@ async def task_pick_list(task_id: str, request: Request) -> Dict[str, Any]:
         {"reserved_ref.id": task.get("order_id"), "product_id": task.get("product_id"),
          "warehouse_id": task.get("warehouse_id"), "status": {"$nin": ["delivered", "in_transit_sales", "cancelled"]}},
         {"_id": 0, "id": 1, "roll_no": 1, "lot": 1, "bin_id": 1, "bin_code": 1, "location_code": 1, "length_remaining": 1,
-         "unit": 1, "status": 1}).sort("roll_no", 1).to_list(500)
+         "unit": 1, "status": 1}).sort("roll_no", 1).to_list(None)
     lain = await _roll_tugas_lain(task, picked)
     rolls = [r for r in rolls if r["id"] not in lain]
     from services.roll_ditolak_pesanan import tanda_banyak   # G3-C — roll pesanan ini yang ditolak MD Quality/QC
@@ -172,7 +172,7 @@ async def task_pick_list(task_id: str, request: Request) -> Dict[str, Any]:
         rak = {b["bin_id"]: b["path"] for b in flatten_bins(await db.warehouses.find_one({"id": task.get("warehouse_id")}, {"_id": 0}) or {})}
         rolls = [{**r, "bin_code": r.get("bin_code") or r.get("location_code") or rak.get(r.get("bin_id"), "")} for r in rolls]
     from services import saringan_gudang as sg   # untuk siapa dan ke mana: rakitan yang sama dengan daftar barang keluar
-    (kirim,) = await sg.lengkapi_kirim([{k: task.get(k) for k in ("id", "order_id", "order_number", "rencana_id", "status", "product_name", "sku", "quantity",
+    (kirim,) = await sg.lengkapi_kirim([{k: task.get(k) for k in ("id", "order_id", "order_number", "rencana_id", "status", "product_id", "product_name", "sku", "quantity",
                                                                   "picked_qty", "unit", "warehouse_name", "entity_id")}])
     return {"task_id": task_id, "tugas": kirim, "order_id": task.get("order_id"), "unit": task.get("unit") or "",
             "rolls": [{**r, "picked": r["id"] in picked, "ditolak": ditolak.get(r["id"]), "qc": per_qc.get(r["id"], "")} for r in rolls], "qc": qc or None,

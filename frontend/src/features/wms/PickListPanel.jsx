@@ -16,7 +16,7 @@ import StatusBadge from "../../components/StatusBadge";
 import { useLive, useLoadTurn } from "../../hooks/useLiveList";   // DS-T9 — data seketika
 import { LIVE_TOPICS_WMS } from "./liveWmsTopics";
 import RollDitolak, { TandaDitolak, dariDaftar } from "./RollDitolak";   // G3-C
-import KabarQc from "./outbound/KabarQc";   // GQ-1
+import KabarQc, { KabarVersi } from "./outbound/KabarQc";   // GQ-1
 
 // G3-A — `currentUser` diteruskan ke bar Surat Pengambilan Barang (tombol menurut izin).
 export default function PickListPanel({ task, onPick, currentUser }) {
@@ -59,6 +59,7 @@ export default function PickListPanel({ task, onPick, currentUser }) {
           Potong dulu {cuts.map((c) => `${c.roll_no} (${formatQty(c.qty)} ${data.unit})`).join(", ")} di tab Cutting, lalu cek labelnya.
         </p>
       )}
+      <KabarVersi versi={data.tugas?.versi_warna} testId="outbound-pick-versi" />
       <KabarQc qc={data.qc} testId="outbound-pick-qc" />
       <div className="empty:hidden"><RollDitolak rolls={dariDaftar(rolls)} orderId={task.order_id} onBerubah={() => load({ quiet: true })} testId="outbound-pick-ditolak" /></div>
       <ResponsiveTable testId="outbound-pick" rows={rolls} rowKey="id" rowTestId={(r) => `outbound-pick-roll-${r.roll_no}`} empty="Belum ada roll yang disisihkan di gudang ini."

@@ -166,8 +166,16 @@ async def _insert_draft(key: str, src: Dict[str, Any], dest: Dict[str, Any], own
 
 
 async def auto_draft(roll_ids: List[str], trigger: Dict[str, Any], actor_name: str = "") -> Dict[str, Any]:
-    """Siapkan draf PA untuk roll yang baru tersedia. Hasil: {drafts[], unrouted[], skipped, disabled_entities[]}."""
-    ids = list(dict.fromkeys(roll_ids or []))[:MAX_ROLLS]
+    """Siapkan draf PA untuk roll yang baru tersedia. Hasil: {drafts[], unrouted[], skipped, disabled_entities[]}.
+    PP-05 — lebih dari `MAX_ROLLS` roll dikerjakan per kelompok; dulu sisanya tidak pernah diberi tugas simpan."""
+    ids = list(dict.fromkeys(roll_ids or []))
+    if len(ids) > MAX_ROLLS:
+        semua: List[Dict[str, Any]] = []
+        for i in range(0, len(ids), MAX_ROLLS):
+            semua.append(await auto_draft(ids[i:i + MAX_ROLLS], trigger, actor_name))
+        return {"drafts": [d for h in semua for d in h["drafts"]], "unrouted": [u for h in semua for u in h["unrouted"]][:50],
+                "skipped": sum(h["skipped"] for h in semua), "stored_in_place": sum(h["stored_in_place"] for h in semua),
+                "disabled_entities": sorted({e for h in semua for e in h["disabled_entities"]})}
     rolls = await db.inventory_rolls.find({"id": {"$in": ids}}, {"_id": 0}).to_list(len(ids) + 5)
     live = await pa.rolls_in_live_orders([r["id"] for r in rolls])
     cand = [r for r in rolls if draft_block(r) is None and r["id"] not in live]
@@ -224,7 +232,7 @@ async def prepare_for_warehouse(warehouse_id: str, scope_ids: List[str], actor_n
     ids = [r["id"] async for r in db.inventory_rolls.find(
         {"warehouse_id": warehouse_id, "owner_entity_id": {"$in": scope_ids}, "status": pa.PA_ELIGIBLE_STATUS,
          "length_remaining": {"$gt": 0}, "active_movement": None, "journey.stage": {"$in": list(DRAFTABLE_STAGES)}},
-        {"_id": 0, "id": 1}).limit(MAX_ROLLS)]
+        {"_id": 0, "id": 1})]
     trigger = {"type": "manual", "id": f"{warehouse_id}:{now_iso()[:16]}", "by": actor_name}
     return await auto_draft(ids, trigger, actor_name)
 

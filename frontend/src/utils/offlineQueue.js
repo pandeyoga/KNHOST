@@ -149,7 +149,8 @@ export async function syncQueue() {
         if (sebentar && ke < PALING_BANYAK_COBA) {   // dokumennya sedang diproses: aksi lain jalan terus
           ubah(it.key, (x) => ({ ...x, percobaan: ke, catatan: "Masih diproses server. Dicoba lagi otomatis." }));
           lewat.add(it.key); cobaNanti(ke);
-        } else tandai(it, { status, pasti: !belumPasti(e), detail, kode: kodeGalat(e), ...(e.response?.data?.detail?.tercatat ? { tercatat: e.response.data.detail.tercatat } : {}) });
+        } else tandai(it, { status, pasti: !belumPasti(e), detail, kode: kodeGalat(e), ...(e.response?.data?.detail?.options?.length ? { opsi: e.response.data.detail.options } : {}),   // VP-3 — pilihan servernya bisa dijawab dari antrean
+          ...(e.response?.data?.detail?.tercatat ? { tercatat: e.response.data.detail.tercatat } : {}) });
       }
     }
   } finally { syncing = false; }

@@ -222,7 +222,7 @@ async def list_records(scope: Dict[str, Any], product_id: Optional[str] = None) 
     if product_id:
         q["product_id"] = product_id
     rows = await db.entity_prices.find(q, {"_id": 0}).sort(
-        [("product_id", 1), ("valid_from", -1)]).to_list(5000)
+        [("product_id", 1), ("valid_from", -1)]).to_list(None)
     return [decorate(safe_doc(r)) for r in rows]
 
 

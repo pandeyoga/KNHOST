@@ -80,7 +80,7 @@ async def rencana(lama: Dict[str, Any], order: Dict[str, Any], qty_plan: Dict[st
         ruang = max(0.0, round(jumlah - tetap - float(it.get("intercompany_pending_qty") or 0), 2))
         butuh = ruang if pid in qty_plan else min(lepas_, ruang)
         stok = await ap.stok_layak(ctx, pid, butuh, [r["roll_id"] for r in jauh],
-                                   bool(ap.penanda_lama(order, pid).get("lot_wait"))) if butuh > EPS else {}
+                                   ap.tunggu_dari(ap.penanda_lama(order, pid))) if butuh > EPS else {}
         ganti = min(float(stok.get("usable_qty") or 0), butuh)
         out.append(_lengkap({
             "product_id": pid, "product_name": it.get("product_name") or it.get("sku") or pid,

@@ -594,13 +594,13 @@ async def _baseline_for(product_ids: List[str], entity_id: str, supplier_id: str
     rows = await db.md_samples.find(
         q, {"_id": 0, "id": 1, "number": 1, "product_id": 1, "spec_id": 1,
             "color_target": 1, "decision": 1, "sample_types": 1}
-    ).sort("created_at", -1).to_list(300)
+    ).sort("created_at", -1).to_list(None)
     specs = {}
     spec_ids = [r.get("spec_id") for r in rows if r.get("spec_id")]
     if spec_ids:
         specs = {s["id"]: s for s in await db.md_specs.find(
             {"id": {"$in": spec_ids}},
-            {"_id": 0, "id": 1, "product_id": 1}).to_list(300)}
+            {"_id": 0, "id": 1, "product_id": 1}).to_list(None)}
     matches = [r for r in rows
                if (r.get("product_id") or (specs.get(r.get("spec_id"), {}) or {}).get("product_id")) in product_ids]
     own = [r for r in matches if supplier_id and (r.get("decision") or {}).get("supplier_id") == supplier_id]
@@ -964,10 +964,9 @@ async def ensure_for_qc_task(task: Dict[str, Any], actor: Dict[str, Any],
     if not task_id:
         raise InspectionError("Tugas penerimaan tanpa id — tidak bisa dibuat SPK.")
     existing = await db[COLL].find_one({"task_id": task_id}, {"_id": 0})
-    if existing and not force:
-        return safe_doc(existing)
-    if existing and force:
-        return safe_doc(existing)
+    if existing:   # kiriman berikutnya dari tugas yang sama: rollnya ikut ke SPK yang masih terbuka
+        await sertakan_roll(existing, actor)
+        return safe_doc(await db[COLL].find_one({"id": existing["id"]}, {"_id": 0}))
 
     po = None
     if task.get("po_id"):
@@ -977,7 +976,7 @@ async def ensure_for_qc_task(task: Dict[str, Any], actor: Dict[str, Any],
              "entity_id": 1, "line_code": 1})
     entity_id = (po or {}).get("entity_id") or task.get("owner_entity_id") \
         or task.get("entity_id") or ""
-    rolls = await db.inventory_rolls.find({"qc_task_id": task_id}, {"_id": 0}).to_list(500)
+    rolls = await db.inventory_rolls.find({"qc_task_id": task_id}, {"_id": 0}).to_list(None)   # PP-05 (PG-873) — semua, berapa pun banyaknya
     lines = await _lines_from_rolls(rolls)
     if task.get("source_type") == "makloon_order":
         # Hasil langkah terakhir Order Makloon (karantina seperti PO) → "Inspeksi Hasil Makloon" ber-tugas QC:
@@ -999,6 +998,35 @@ async def ensure_for_qc_task(task: Dict[str, Any], actor: Dict[str, Any],
         remark="SPK lahir otomatis saat barang masuk antrean QC.")
 
 
+async def sertakan_roll(doc: Dict[str, Any], actor: Dict[str, Any]) -> int:
+    """PP-05 (PG-873) — roll karantina tugas ini yang belum ada di SPK-nya ditambahkan sebagai baris. → banyaknya. SPK lama hanya memuat 500
+    roll pertama, dan kiriman yang masuk belakangan tidak pernah didaftarkan; keputusan SPK hanya berlaku untuk roll yang ada di sini."""
+    from services.roll_hold_service import HOLD_STATUS
+    if doc.get("kind") not in RECEIPT_QC_KINDS or not doc.get("task_id") or doc.get("status") not in OPEN_STATUSES:
+        return 0
+    ada = [ln["roll_id"] for ln in doc.get("lines") or [] if ln.get("roll_id")]
+    kurang = await db.inventory_rolls.find({"qc_task_id": doc["task_id"], "id": {"$nin": ada}, "status": {"$in": ["quarantine", HOLD_STATUS]},
+                                            "length_remaining": {"$gt": 0}}, {"_id": 0}).to_list(None)
+    if not kurang:
+        return 0
+    ids, baris = [r["id"] for r in kurang], await _lines_from_rolls(kurang)
+    # `$nin` di syaratnya: dua orang menekan bersamaan tidak mendaftarkan roll yang sama dua kali
+    await db[COLL].update_one({**_ist.cas_filter(doc["id"], "edit", OPEN_STATUSES), "lines.roll_id": {"$nin": ids}}, {
+        "$push": {"lines": {"$each": baris}, "history": timeline_entry(
+            "edited", f"{len(baris)} roll ditambahkan ke SPK", (actor or {}).get("name", ""), "belum ada di daftar SPK")},
+        "$set": {"updated_at": now_iso()}})
+    await _ringkas(doc["id"])
+    return len(baris)
+
+
+async def _wajib_semua_roll(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
+    """Keputusan ditahan bila ada roll barang datang ini yang tidak pernah tampil di SPK: ditambahkan dulu, supaya dilihat orangnya."""
+    n = await sertakan_roll(doc, actor)
+    if n:
+        raise InspectionError(f"{n} roll dari kedatangan ini belum pernah ada di SPK {doc.get('number', '')}. Sekarang sudah ditambahkan ke "
+                              "daftarnya. Muat ulang, periksa rollnya, lalu putuskan lagi.")
+
+
 # ═══════════════════════════════════════════════════════════════════════════════
 #  Alur: tugaskan → mulai → periksa baris → tutup dengan keputusan
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -1006,6 +1034,8 @@ async def assign(ins_id: str, payload: Dict[str, Any],
                  actor: Dict[str, Any]) -> Dict[str, Any]:
     doc = await _load(ins_id)
     _assert_status(doc, OPEN_STATUSES, "ditugaskan ulang")
+    if await sertakan_roll(doc, actor):
+        doc = await _load(ins_id)
     aid, aname, _div = await _resolve_assignee(str(payload.get("assigned_to") or ""), doc.get("entity_id") or "")
     if not aid:
         raise InspectionError("Pilih petugas inspect-nya dulu.")
@@ -1063,6 +1093,8 @@ async def ambil_sendiri(entity_id: str) -> bool:
 async def start(ins_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     doc = await _load(ins_id)
     _assert_status(doc, (STATUS_DRAFT, STATUS_ASSIGNED), "dimulai")
+    if await sertakan_roll(doc, actor):
+        doc = await _load(ins_id)
     if not doc.get("assigned_to"):
         raise InspectionError(
             "Tugaskan petugasnya dulu — SPK tanpa nama tidak bisa dipertanggungjawabkan.")
@@ -1418,6 +1450,9 @@ async def _release_quarantine(doc: Dict[str, Any], dec: str, note: str, actor: D
     lines = {ln.get("roll_id"): ln for ln in (doc.get("lines") or []) if ln.get("roll_id")}
     ids = [r["id"] for r in qrolls]
     all_ids = set(ids) | held_ids
+    if all_ids - set(lines):   # masuk karantina sesudah keputusan ini mulai diperiksa
+        await _wajib_semua_roll(await _load(doc["id"]), actor)
+        raise InspectionError(f"Daftar roll di SPK {doc.get('number', '')} baru saja bertambah. Muat ulang, periksa rollnya, lalu putuskan lagi.")
     marked = {rid for rid, ln in lines.items() if ln.get("decision") == "tolak"} & all_ids
     if dec == "tolak":
         rejected = set(all_ids)
@@ -1517,6 +1552,7 @@ async def finish(ins_id: str, decision: str, remark: str,
             "Menolak hasil inspeksi WAJIB ber-alasan — tulis satu kalimat utuh "
             f"(minimal {min_reason} huruf). Alasan ini dibaca supplier/mitra dan "
             "menjadi dasar klaim, jadi “jelek” tidak cukup.")
+    await _wajib_semua_roll(doc, actor)   # sebelum tulisan apa pun
     lines = doc.get("lines") or []
     if lines and not any(ln.get("inspected_at") for ln in lines):
         raise InspectionError(
@@ -1813,7 +1849,7 @@ async def _spk_4poin_ada(rolls: List[Dict[str, Any]], tugas_pertama: str) -> Tup
             return safe_doc(await db[COLL].find_one({"id": ada["id"]}, {"_id": 0})), [], []
     ids = {r["id"] for r in rolls}
     terbuka = await db[COLL].find({"kind": KIND_QC_4POINT, "status": {"$in": list(OPEN_STATUSES)}, "lines.roll_id": {"$in": list(ids)}},
-                                  {"_id": 0}).sort("created_at", -1).to_list(200)
+                                  {"_id": 0}).sort("created_at", -1).to_list(None)
     milik = {d["id"]: ids & {ln.get("roll_id") for ln in d.get("lines") or []} for d in terbuka}
     sisa = [r for r in rolls if not any(r["id"] in m for m in milik.values())]
     if terbuka and not sisa:
@@ -2020,7 +2056,7 @@ async def list_inspections(scope: Dict[str, Any], *, kind: str = "", status: str
     if hold_only:
         flt = _with_hold(flt)   # R8 — sama dengan antrean `inspection_hold` (dulu `lines.hold` saja)
     total = await db[COLL].count_documents(flt)
-    rows = await db[COLL].find(flt, {"_id": 0}).sort("created_at", -1) \
+    rows = await db[COLL].find(flt, {"_id": 0}).sort([("created_at", -1), ("id", -1)]) \
         .skip(int(skip)).limit(int(limit)).to_list(int(limit))
     return [safe_doc(r) for r in rows], int(total)
 

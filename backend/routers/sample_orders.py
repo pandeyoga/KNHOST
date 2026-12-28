@@ -113,7 +113,7 @@ async def list_sample_orders(request: Request, status: str = None, entity_id: st
     from pagination import clamp_limit, window_meta, window_headers
     lim, sk = clamp_limit(limit, 300, 500), clamp_limit(skip, 0, 10 ** 7, minimum=0)
     total = await db.sales_orders.count_documents(q)
-    rows = await db.sales_orders.find(q, {"_id": 0}).sort("created_at", -1).skip(sk).limit(lim).to_list(lim)
+    rows = await db.sales_orders.find(q, {"_id": 0}).sort([("created_at", -1), ("id", -1)]).skip(sk).limit(lim).to_list(lim)
     out = strip_cost_fields([norm_backorder(safe_doc(o)) for o in rows], actor.get("role"))
     from fastapi.encoders import jsonable_encoder
     from starlette.responses import JSONResponse

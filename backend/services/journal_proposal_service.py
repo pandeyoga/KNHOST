@@ -57,7 +57,7 @@ async def daftar(scope: Dict[str, Any], status: str = "", page: int = 1, page_si
     page = max(1, int(page or 1))
     page_size = max(1, min(int(page_size or 20), 100))
     total = await db[COLL].count_documents(q)
-    rows = await db[COLL].find(q, {"_id": 0}).sort("proposed_at", -1).skip((page - 1) * page_size) \
+    rows = await db[COLL].find(q, {"_id": 0}).sort([("proposed_at", -1), ("id", -1)]).skip((page - 1) * page_size) \
         .to_list(page_size)
     return {"items": [safe_doc(r) for r in rows], "total": total, "page": page, "page_size": page_size,
             "has_more": page * page_size < total}

@@ -56,8 +56,6 @@ BATAS_BARIS = 500        # batas `baris` per permintaan (muat ulang diam membaca
 PITA_SELISIH = 5         # selisih buku terbesar yang disebut satu per satu di layar; sisanya dijumlah
 MUTASI_SEDIKIT = 5000    # cakupan bermutasi ≤ ini: urutan barangnya dihitung sekaligus
 BATAS_CARI_ROLL = 500    # roll yang cocok dengan kata cari (lebih → peringatan `CARI_TERPOTONG`)
-BATAS_LOT = 200          # kode lot ERP yang cocok dengan saringan lot (teks label / kode lama → lot ERP)
-BATAS_LOT_ROLL = 2000    # roll yang mutasinya tidak menyebut lot (lebih → sisanya tetap "tanpa lot")
 PER = ("produk", "gudang", "lot")
 ARAH = ("masuk", "keluar", "pindah", "non_fisik")
 #: KODE Task 7 — jenis pindah varian grade: saldo produk berpindah, bukan barang masuk/keluar gudang.
@@ -235,8 +233,6 @@ class Saringan:
     location_view: bool = False
     #: Uji pakai T1 — kode lot ERP yang cocok dengan `lot` (dihitung SEKALI per permintaan oleh `_kode_lot`).
     lot_kode: Optional[List[str]] = None
-    #: G1-I (X1-11) — lot roll untuk mutasi yang tidak menyebut lot (dihitung SEKALI per permintaan, `_lot_dari_roll`).
-    lot_roll: Optional[Dict[str, str]] = None
     #: G5-D — hanya barang ini (satu halaman ringkasan); None = semua barang di cakupan.
     produk: Optional[List[Any]] = None
 
@@ -268,7 +264,7 @@ _INDEKS_BARANG = {"inventory_movements": {"product_id": 1, "warehouse_id": 1, "t
                   "inventory_rolls": {"product_id": 1, "warehouse_id": 1, "owner_entity_id": 1, "status": 1}}
 
 
-async def _agregasi(koleksi: str, pipe: List[Dict[str, Any]], f: Saringan, n: int) -> List[Dict[str, Any]]:
+async def _agregasi(koleksi: str, pipe: List[Dict[str, Any]], f: Saringan, n: Optional[int]) -> List[Dict[str, Any]]:
     """Agregasi laporan. Sehalaman barang (`f.produk`) = dibaca lewat indeks barang: tanpa petunjuk itu database kerap memilih
     indeks PT lalu memindai seluruh mutasi PT untuk 25 barang. Indeksnya belum ada → dibaca biasa."""
     if f.produk is not None:
@@ -291,33 +287,17 @@ async def _cakupan(koleksi: str, ctx: Any, f: Saringan, *, segmen: bool = True) 
             q[kunci] = getattr(f, kunci)
     if segmen and f.produk is not None:
         q = {"$and": [q, {"product_id": {"$in": f.produk}}]}
-    if segmen and koleksi == "inventory_movements" and (f.lot or f.per == "lot"):
-        await _lot_dari_roll(f, q)
     if segmen and f.lot:
         kode = await _kode_lot(ctx, f)
         cocok = kode[0] if len(kode) == 1 else {"$in": kode}
         if koleksi == "inventory_movements":   # B-8 — pindah lot ikut lot ASALNYA juga (dibelah `tahap_lot`)
-            ids = [r for r, lot in (f.lot_roll or {}).items() if lot in kode]
+            ids = [r["id"] async for r in db.inventory_rolls.find({"lot": {"$in": kode}}, {"_id": 0, "id": 1})]   # mutasinya tidak menyebut lot (`tahap_lot`)
             tanpa = [{"lot": {"$in": ["", None]}, "roll_id": {"$in": ids}}] if ids else []
             q = {"$and": [q, {"$or": [{"lot": cocok}, {"from_lot_code": cocok}, *tanpa]}]}
         else:
             q["lot"] = cocok
     return q
 
-
-async def _lot_dari_roll(f: Saringan, q: Dict[str, Any]) -> None:
-    """G1-I (X1-11) — beberapa penulis mutasi tidak menyebut lot (penghapusan BS, retur, opname lama); di tingkat lot
-    barisnya jatuh ke "tanpa lot" padahal rollnya ber-lot, jadi dua baris tampil selisih. Mutasi fisik tanpa lot memakai
-    lot rollnya sekarang. `q` = cakupan mutasi (PT, lokasi, produk, gudang)."""
-    if f.lot_roll is not None:
-        return
-    nol = [k for k, v in mc.MOVEMENT_TYPES.items() if v["arah"] in ("pindah", "non_fisik")]
-    ids = [r["_id"] for r in await _agregasi("inventory_movements", [
-        {"$match": {"$and": [q, {"lot": {"$in": ["", None]}, "roll_id": {"$nin": ["", None]},
-                                 "movement_type": {"$nin": nol}}]}},
-        {"$group": {"_id": "$roll_id"}}, {"$limit": BATAS_LOT_ROLL}], f, BATAS_LOT_ROLL)]
-    f.lot_roll = {r["id"]: r["lot"] async for r in db.inventory_rolls.find(
-        {"id": {"$in": ids}, "lot": {"$nin": ["", None]}}, {"_id": 0, "id": 1, "lot": 1})} if ids else {}
 
 
 async def _kode_lot(ctx: Any, f: Saringan) -> List[str]:
@@ -336,7 +316,7 @@ async def _kode_lot(ctx: Any, f: Saringan) -> List[str]:
     if f.product_id:
         q["$and"].append({"product_id": f.product_id})
     kode = [teks]
-    async for d in db.inventory_lots.find(q, {"_id": 0, "lot_number": 1}).limit(BATAS_LOT):
+    async for d in db.inventory_lots.find(q, {"_id": 0, "lot_number": 1}):
         if d.get("lot_number") and d["lot_number"] not in kode:
             kode.append(d["lot_number"])
     f.lot_kode = kode
@@ -358,7 +338,7 @@ async def label_lot(kode: List[str], ctx: Any = None, entity_id: str = "",
         q["owner_entity_id"] = {"$in": sorted({p for p in pemilik or [] if p})}
     out: Dict[str, str] = {}
     async for d in db.inventory_lots.find(q, {"_id": 0, "lot_number": 1, "dye_lot": 1, "supplier_lot": 1,
-                                              "legacy_lot_codes": 1}).limit(len(kode) * 4 + 10):
+                                              "legacy_lot_codes": 1}):
         no = d.get("lot_number") or ""
         teks = next((str(t).strip() for t in [d.get("dye_lot"), d.get("supplier_lot"), *(d.get("legacy_lot_codes") or [])]
                      if t and str(t).strip() and str(t).strip() != no), "")
@@ -378,8 +358,8 @@ async def _saring_cari(ctx: Any, f: Saringan) -> Tuple[Optional[Dict[str, Any]],
     rx = {"$regex": re.escape(teks), "$options": "i"}
     ors: List[Dict[str, Any]] = [{"source_document": rx}, {"lot": rx}, {"batch": rx}]
     q_roll = await _cakupan("inventory_rolls", ctx, f, segmen=False)
-    rolls = await db.inventory_rolls.find({"$and": [q_roll, {"roll_no": rx}]}, {"_id": 0, "id": 1}).to_list(
-        BATAS_CARI_ROLL + 1)
+    rolls = await db.inventory_rolls.find({"$and": [q_roll, {"roll_no": rx}]}, {"_id": 0, "id": 1}).limit(
+        BATAS_CARI_ROLL + 1).to_list(BATAS_CARI_ROLL + 1)
     peringatan: List[Dict[str, Any]] = []
     if len(rolls) > BATAS_CARI_ROLL:
         peringatan.append({"kode": "CARI_TERPOTONG", "teks": (
@@ -418,22 +398,20 @@ def tahap_lot(f: Saringan, per: str) -> List[Dict[str, Any]]:
     tidak dipakai); di tingkat LOT (ringkasan per lot, saringan lot: rincian, kartu stok, jumlah roll, selisih buku)
     baris itu dibelah dua: −L "keluar" dari lot asal dan +L "masuk" ke lot tujuan. Sesudah `tahap_arah`. Tanpa array
     literal ber-field (database tiruan uji tidak mengevaluasinya): pasangan kode dibentuk `$concat` lalu `$split`.
-    Mutasi tanpa lot memakai lot rollnya (`_lot_dari_roll`, sudah dibaca `_cakupan`)."""
+    G1-I (X1-11) — beberapa penulis mutasi tidak menyebut lot (penghapusan BS, retur, opname lama) padahal rollnya ber-lot; mutasi itu
+    memakai lot rollnya sekarang, supaya tidak tampil sebagai dua baris yang selisih. PP-05: digabung di database untuk semua mutasi (dulu
+    2.000 roll pertama saja; sisanya tetap "tanpa lot")."""
     if not (per == "lot" or f.lot):
         return []
     pindah = {"$gt": [{"$ifNull": ["$lot_move_qty", 0]}, 0]}
     dua = {"$split": [{"$concat": [_teks("$from_lot_code"), _PISAH, _teks("$to_lot_code")]}, _PISAH]}
     sisi_asal = {"$eq": ["$_li", 0]}
-    tahap: List[Dict[str, Any]] = []
-    if f.lot_roll:
-        kosong = {"$eq": [_teks("$lot"), ""]}
-        # Elemen penutup menjamin `$filter` selalu berhasil menemukan sesuatu.
-        peta = [{"r": r, "l": lot} for r, lot in f.lot_roll.items()] + [{"r": "", "l": ""}]
-        cocok = {"$filter": {"input": {"$literal": peta}, "as": "x",
-                             "cond": {"$or": [{"$eq": ["$$x.r", "$roll_id"]}, {"$eq": ["$$x.r", ""]}]}}}
-        tahap = [{"$addFields": {"_lr": {"$cond": [kosong, cocok, [{"r": "", "l": ""}]]}}},
-                 {"$addFields": {"_lr": {"$arrayElemAt": ["$_lr", 0]}}},
-                 {"$addFields": {"lot": {"$cond": [kosong, "$_lr.l", "$lot"]}}}]
+    kosong = {"$eq": [_teks("$lot"), ""]}
+    tahap = [{"$addFields": {"_lr": {"$cond": [kosong, _teks("$roll_id"), "-"]}}},
+             {"$lookup": {"from": "inventory_rolls", "localField": "_lr", "foreignField": "id", "as": "_lr"}},
+             {"$addFields": {"_lb": {"$arrayElemAt": ["$_lr", 0]}}},
+             {"$addFields": {"lot": {"$cond": [kosong, _teks("$_lb.lot"), "$lot"]}}},
+             {"$project": {"_lr": 0, "_lb": 0}}]
     tahap += [
         {"$addFields": {"_lm": {"$cond": [pindah, dua, {"$split": [_teks("$lot"), _PISAH]}]}}},
         {"$unwind": {"path": "$_lm", "includeArrayIndex": "_li"}},
@@ -528,7 +506,7 @@ async def _jenis_asing(q: Dict[str, Any], f: Saringan) -> List[Dict[str, Any]]:
             _tahap_tanggal(f.dari, f.sampai),
             {"$match": {"_ssd": False, "_j": {"$nin": list(mc.MOVEMENT_TYPES)}}},
             {"$group": {"_id": {"j": "$_j", "p": _teks("$product_id")}, "n": {"$sum": 1}}}]
-    return await db.inventory_movements.aggregate(pipe, allowDiskUse=True).to_list(1000)
+    return await db.inventory_movements.aggregate(pipe, allowDiskUse=True).to_list(None)
 
 
 def _peringatan_jenis(asing: List[Dict[str, Any]], prods: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -723,7 +701,7 @@ async def halaman_ringkasan(ctx: Any, f: Saringan, sesudah: str = "", baris: int
         if len(rows) >= baris:   # masih ada barang sesudah halaman ini
             lanjut = rows[-1]["product_id"]
             break
-        fb = replace(f, produk=[*barang, None] if "" in barang else barang, lot_roll=None)
+        fb = replace(f, produk=[*barang, None] if "" in barang else barang)
         qb = await _cakupan("inventory_movements", ctx, fb)
         buku, roll_now = await asyncio.gather(_buku(qb, fb, per), _roll_sekarang(ctx, fb, per))
         keys = set(buku) | set(roll_now)
@@ -742,7 +720,7 @@ async def halaman_ringkasan(ctx: Any, f: Saringan, sesudah: str = "", baris: int
             break
     if rows:
         ids = sorted({r["product_id"] for r in rows})
-        fb = replace(f, produk=[*ids, None] if "" in ids else ids, lot_roll=None)
+        fb = replace(f, produk=[*ids, None] if "" in ids else ids)
         _isi_roll(rows, await _jumlah_roll(await _cakupan("inventory_movements", ctx, fb), fb, per))
     return {"periode": {"dari": f.dari, "sampai": f.sampai}, "per": per, "cakupan": meta.get("label", ""),
             "rows": rows, "lanjut": lanjut, "peringatan": cocok[1] if cocok else [], "lot_kode": f.lot_kode or []}

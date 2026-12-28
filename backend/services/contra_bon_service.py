@@ -44,7 +44,7 @@ INVARIAN (dijaga `scripts/verify_data_integrity.py` lapisan `contrabon`)
   `cancelled`; potongan makloon yang sudah menempel di faktur tidak boleh jadi potongan.
 """
 from datetime import date, datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple, Union
 
 from core_utils import DEFAULT_ENTITY_ID, new_id, next_doc_number, now_iso, qty_num_id, rupiah, safe_doc
 from pymongo import ReturnDocument
@@ -1728,11 +1728,12 @@ async def lanjutkan_batal_bayar(doc: Dict[str, Any], actor: Dict[str, Any]) -> A
 #  DAFTAR, RINGKASAN, KANDIDAT BANK
 # ═════════════════════════════════════════════════════════════════════════════
 async def list_contra_bons(entity_ids: Optional[List[str]] = None, entity_id: str = "",
-                           status: str = "", supplier_id: str = "",
-                           q: str = "", limit: int = 200) -> List[Dict[str, Any]]:
+                           status: Union[str, Sequence[str]] = "", supplier_id: str = "",
+                           q: str = "", limit: Optional[int] = 200) -> List[Dict[str, Any]]:
+    """`status` boleh beberapa; `limit=None` = semuanya (untuk yang menghitung atau memutus)."""
     flt: Dict[str, Any] = {}
     if status and status != "all":
-        flt["status"] = status
+        flt["status"] = status if isinstance(status, str) else {"$in": list(status)}
     if supplier_id:
         flt["supplier_id"] = supplier_id
     if entity_id and entity_id != "all":
@@ -1743,7 +1744,8 @@ async def list_contra_bons(entity_ids: Optional[List[str]] = None, entity_id: st
         flt["$or"] = [{"number": {"$regex": search_pattern(q), "$options": "i"}},
                       {"supplier_name": {"$regex": search_pattern(q), "$options": "i"}}]
     rows = await db[COLL].find(flt, {"_id": 0}).sort("created_at", -1).to_list(limit)
-    return [await decorate(r) for r in rows]
+    pol = {e: await policy(e) for e in {r.get("entity_id", "") for r in rows}}   # sekali per PT, bukan sekali per kontrabon
+    return [await decorate(r, pol[r.get("entity_id", "")]) for r in rows]
 
 
 async def status_counts(entity_ids: Optional[List[str]] = None,
@@ -1765,7 +1767,7 @@ async def summary(entity_ids: Optional[List[str]] = None, entity_id: str = "",
     """KPI layar Kontrabon — semuanya dihitung dari dokumen, bukan angka hafalan.
     G4-C R2 — `ledgers` = jenis hutang yang dihitung (None = semua): kontrabon disaring per `ap_ledger`; GR belum ditagih
     (Hutang Usaha) bernilai `None` bila jenis usaha tidak dihitung."""
-    rows = await list_contra_bons(entity_ids, entity_id, limit=500)
+    rows = await list_contra_bons(entity_ids, entity_id, status=tuple(s for s in STATUSES if s not in ("paid", "cancelled")), limit=None)
     if ledgers is not None:
         rows = [r for r in rows if _ledger(r) in ledgers]
     pol = await policy(entity_id)
@@ -1808,11 +1810,10 @@ async def bank_line_candidates(line_id: str, entity_ids: Optional[List[str]] = N
     if not ln:
         raise ContraBonError("Baris mutasi bank tidak ditemukan.")
     amount = _round(ln.get("amount"))
-    rows = await list_contra_bons(entity_ids, status="", limit=300)
+    # PP-05 (PG-1357) — semua kontrabon yang siap dibayar; dulu 300 terbaru termasuk yang sudah lunas, jadi yang lama tidak ditawarkan.
+    rows = await list_contra_bons(entity_ids, status=("approved", "scheduled_payment"), limit=None)
     cands = []
     for r in rows:
-        if r["status"] not in ("approved", "scheduled_payment"):
-            continue
         out = r["totals"]["outstanding"]
         if out <= EPS:
             continue

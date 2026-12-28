@@ -100,6 +100,13 @@ def merge_query(base: Dict[str, Any], extra: Dict[str, Any]) -> Dict[str, Any]:
     return {"$and": [base, extra]}
 
 
+def urut_pasti(urutan: Any, arah: int = -1) -> List[Tuple[str, int]]:
+    """Urutan daftar berhalaman beserta pemecah serinya (`id`). Tanpa itu baris yang nilainya sama (tanggal, tanggal impor, nama) boleh
+    tertukar tempat antar permintaan, jadi satu baris tampil di dua halaman dan baris lain tidak pernah tampil."""
+    urut = [(urutan, arah)] if isinstance(urutan, str) else list(urutan or [])
+    return urut if any(k in ("id", "_id") for k, _ in urut) else [*urut, ("id", urut[-1][1] if urut else arah)]
+
+
 async def fetch_page(
     collection,
     query: Dict[str, Any],
@@ -110,15 +117,13 @@ async def fetch_page(
     projection: Optional[Dict[str, Any]] = None,
     total: Optional[int] = None,
 ) -> Tuple[List[Dict[str, Any]], int]:
-    """Hitung total + ambil satu halaman (skip/limit). Return (items, total). `total` = sudah dihitung pemanggil dengan cara yang lebih
+    """Hitung total + ambil satu halaman (skip/limit), selalu dengan pemecah seri (`urut_pasti`). Return (items, total). `total` = sudah dihitung pemanggil dengan cara yang lebih
     murah."""
     if projection is None:
         projection = {"_id": 0}
     if total is None:
         total = await collection.count_documents(query)
-    cursor = collection.find(query, projection)
-    if sort_field:
-        cursor = cursor.sort(sort_field, sort_dir)
+    cursor = collection.find(query, projection).sort(urut_pasti(sort_field or [], sort_dir))
     cursor = cursor.skip((page - 1) * page_size).limit(page_size)
     items = await cursor.to_list(page_size)
     return items, total

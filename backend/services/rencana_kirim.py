@@ -40,6 +40,12 @@ def galat(kode: str, pesan: str, status: int = 400, **lain: Any) -> HTTPExceptio
     return HTTPException(status_code=status, detail={"code": kode, "message": pesan, **lain})
 
 
+def nama_baris(it: Dict[str, Any]) -> str:
+    """Nama barang di kiriman. VP-3 — warna yang punya beberapa versi menyebut versinya: dua barisnya bernama sama."""
+    nama = it.get("product_name") or it.get("name") or ""
+    return f"{nama} (versi {it['versi_warna']})" if nama and it.get("versi_warna") else nama
+
+
 def kunci_baris(items: Iterable[Dict[str, Any]]) -> List[Tuple[str, Dict[str, Any]]]:
     """[(line_id, baris)] — baris pesanan dikenali dari barangnya; barang yang sama dua kali → `<barang>#2`."""
     hitung: Dict[str, int] = {}
@@ -151,7 +157,7 @@ def baca(order: Dict[str, Any], terkunci: Iterable[str] = ()) -> List[Dict[str, 
         for b in r["baris"]:
             it = per[b["line_id"]]
             b.update({"product_id": it.get("product_id", ""), "sku": it.get("sku", ""),
-                      "product_name": it.get("product_name") or it.get("name") or "",
+                      "product_name": nama_baris(it),
                       "unit": it.get("unit") or "", "qty_dasar": round(float(b["qty"]) * faktor_dasar(it), 2),
                       "satuan_dasar": it.get("base_unit") or it.get("unit") or ""})
     return rencana
@@ -299,7 +305,7 @@ def periksa_jumlah(rencana: List[Dict[str, Any]], items: List[Dict[str, Any]]) -
         mau, ada = float(it.get("quantity") or 0), round(total.get(lid, 0.0), 4)
         if abs(mau - ada) <= EPS:
             continue
-        nama, sat = it.get("product_name") or it.get("name") or it.get("sku") or "Barang", it.get("unit") or ""
+        nama, sat = nama_baris(it) or it.get("sku") or "Barang", it.get("unit") or ""
         beda = round(abs(mau - ada), 2)
         akhir = f"{beda:g} {sat} belum masuk kiriman mana pun" if ada < mau else f"kelebihan {beda:g} {sat}"
         raise galat("JUMLAH_KIRIMAN_BEDA", f"{nama}: dipesan {mau:g} {sat}, yang dibagi {ada:g} {sat}. {akhir[0].upper()}{akhir[1:]}.",

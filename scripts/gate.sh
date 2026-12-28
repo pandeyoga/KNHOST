@@ -308,6 +308,9 @@ STATIK=(
   # VP-1 (U01, 28 Des 2026) — satu artikel, pemasok berbeda = varian berbeda: pola kode produk, daftar pemasok artikel, dan sakelarnya satu pintu.
   "guard:varian_pemasok SELF-TEST (dua arah, 13 kasus)|python scripts/guardrails/verify_varian_pemasok.py --self-test"
   "guard:varian_pemasok (INV-VP-01, satu artikel beberapa pemasok)|python scripts/guardrails/verify_varian_pemasok.py"
+  # VP-3 (keputusan pemilik 28 Des 2026) — satu pesanan tidak mencampur versi warna tanpa persetujuan toko, dan warnanya satu bagi sales.
+  "guard:versi_warna SELF-TEST (dua arah, 22 kasus)|python scripts/guardrails/verify_versi_warna.py --self-test"
+  "guard:versi_warna (INV-VP-03, versi warna tidak tercampur diam-diam)|python scripts/guardrails/verify_versi_warna.py"
   "guard:catatan_artikel SELF-TEST (dua arah, 10 kasus)|python scripts/guardrails/verify_catatan_artikel.py --self-test"
   "guard:catatan_artikel (INV-PRODUK-01, catatan pendaftaran barang tidak terkirim)|python scripts/guardrails/verify_catatan_artikel.py"
   # 28 Des 2026 (T-08, U12, U13) — kelompok antrean Meja Peran satu tabel, keempat meja satu susunan, dan "perlu diperiksa" satu saringan.
@@ -340,6 +343,10 @@ STATIK=(
   # kejadian baru wajib alasan tertulis di ALLOWLIST skrip.
   "guard:to_list_bound SELF-TEST (bukti-merah dua arah, 11 kasus)|python scripts/guardrails/verify_to_list_bound.py --self-test"
   "guard:to_list_bound (INV-PERF-01, to_list(n>20000) dilarang)|python scripts/guardrails/verify_to_list_bound.py"
+  # PP-05 (28 Des 2026) — INV-BACA-01: hitungan dan putusan membaca semua baris. `to_list(n)` tanpa urutan sudah dijaga saat berjalan
+  # (`backend/batas_baca.py`); penjaga ini menolak bacaan baru yang sengaja memotong koleksi stok, uang, atau persetujuan tanpa tanda.
+  "guard:bacaan_lengkap SELF-TEST (bukti-merah + anti tuduh palsu, 22 kasus)|python scripts/guardrails/verify_bacaan_lengkap.py --self-test"
+  "guard:bacaan_lengkap (INV-BACA-01, hitungan membaca semua baris, halaman berpemecah seri)|python scripts/guardrails/verify_bacaan_lengkap.py"
   # G2-D (24 Des 2026) — INV-HARI-WIB-01: "hari ini" selalu hari WIB (`services/book_date.py`); antara 00.00 dan 07.00 WIB
   # tanggal UTC masih kemarin. INV-NAMA-MODUL-01: `modul.nama` yang sudah tidak ada baru ketahuan sebagai galat 500.
   "guard:hari_wib SELF-TEST (bukti-merah + anti tuduh palsu, 26 kasus)|python scripts/guardrails/verify_hari_wib.py --self-test"
@@ -716,6 +723,7 @@ fi
 # tengah ACC, handfeel), dan bahan makloon tidak dibeli dua kali. Di sini karena POC FASE F berhenti di TEST 5, sebelum bagian kontraknya. ±60 dtk.
 if python -c "import mongomock_motor" 2>/dev/null; then
   run_gate "kontrak_pemenang (INV-RND-KONTRAK-01, INV-RND-WARNA-01)" "python -m pytest backend/tests_mem/test_T31_kontrak_pemenang.py backend/tests_mem/test_T31_warna_tegas_dan_kontrak.py backend/tests_mem/test_T31_warna_labdip_varian.py -n 0 -q"
+  run_gate "versi_warna (INV-VP-03)" "python -m pytest backend/tests_mem/test_VP3_pesan_versi.py backend/tests_mem/test_VP3_sesudah_pesan.py backend/tests_mem/test_VP3_pembaca_jual.py -n 0 -q"
   run_gate "varian_pemasok (INV-VP-01, INV-VP-02)" "python -m pytest backend/tests_mem/test_VP1_varian_pemasok.py backend/tests_mem/test_VP2_pemasok_antar_pt.py backend/tests_mem/test_VP2_sakelar_dan_kunci.py -n 0 -q"
   run_gate "po_bahan_makloon (INV-MKO-PO-01, INV-BELI-TUTUP-01)" "python -m pytest backend/tests_mem/test_T26_po_bahan_makloon.py backend/tests_mem/test_T26_po_bahan_lanjut.py -n 0 -q"
 else

@@ -108,4 +108,4 @@ async def get_approval_rules(
                         {"entity_id": {"$exists": False}}]
 
     return await db.approval_rules.find(query, {"_id": 0}).sort(
-        [("doc_type", 1), ("sort", 1)]).to_list(1000)
+        [("doc_type", 1), ("sort", 1)]).to_list(None)

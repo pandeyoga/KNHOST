@@ -330,6 +330,10 @@ async def _tanpa_tugas(po: Dict[str, Any]) -> List[Dict[str, Any]]:
 PO_CARI = ["po_number", "supplier_name", "warehouse_name", "sales_name", "pr_number", "items.product_name", "items.sku"]
 
 
+PO_RINGKAS = {"_id": 0, **dict.fromkeys(("id", "po_number", "supplier_id", "supplier_name", "entity_id", "warehouse_id", "warehouse_name", "status",
+                                        "created_at", "po_date", "line_code", "total_amount", "grand_total"), 1)}
+
+
 async def _po_list_query(request: Request, actor: Dict[str, Any], entity_id: str, line: str, late: str) -> Dict[str, Any]:
     ctx = await entity_ctx(request)
     query = {"po_type": {"$ne": "blanket"}}  # blanket punya daftar terpisah (GET /purchase-orders/blanket)
@@ -402,7 +406,7 @@ async def purchase_order_status_counts(request: Request, entity_id: str = None, 
 @router.get("/purchase-orders")
 async def list_purchase_orders(request: Request, entity_id: str = None,
                                line: str = "", late: str = "", status: str = "", payment: str = "", tahap: str = "",
-                               permintaan: str = "") -> Any:
+                               permintaan: str = "", ringkas: bool = False) -> Any:
     """List all purchase orders. Opt-in paginasi (?page/?page_size). `status`/`payment` boleh dipisah koma.
     `?permintaan=saya` = hanya PO yang lahir dari permintaan pembelian buatan pengguna ini (Pantau PO bahan di HP).
     Berhalaman: tiap PO membawa `papan` (tahap pengerjaan, sales, warna) dan bisa disaring `?tahap=belum|berjalan|selesai`."""
@@ -429,8 +433,9 @@ async def list_purchase_orders(request: Request, entity_id: str = None,
         items, total = await fetch_page(db.purchase_orders, query, page, page_size, sort_field="created_at", sort_dir=-1)
         papan = await _po_board.baris_papan(items)
         return envelope([{**p, "papan": papan.get(p.get("id"))} for p in items], total, page, page_size)
-    pos = await db.purchase_orders.find(query, {"_id": 0}).sort("created_at", -1).to_list(300)
-    return pos
+    # PP-05 — antrean putusan (`status`) dan pilihan PO di formulir (`ringkas=1`, tanpa isi yang berat) selalu lengkap: PO lama yang direvisi
+    # atau belum ditagih tidak hilang di belakang 300 PO baru. Tanpa keduanya = 300 terbaru, dan jawabannya menyebut "300 dari M".
+    return await db.purchase_orders.find(query, PO_RINGKAS if ringkas else {"_id": 0}).sort("created_at", -1).to_list(None if status or ringkas else 300)
 
 
 @router.post("/purchase-orders")

@@ -292,6 +292,6 @@ async def list_inputs(scope: Dict[str, Any], *, pay_period: str = "", status: st
     if employee_id:
         q["employee_id"] = employee_id
     total = await db.hr_pay_inputs.count_documents(q)
-    rows = await db.hr_pay_inputs.find(q, {"_id": 0}).sort([("pay_period", -1), ("created_at", -1)]) \
+    rows = await db.hr_pay_inputs.find(q, {"_id": 0}).sort([("pay_period", -1), ("created_at", -1), ("id", -1)]) \
         .skip(max(0, (page - 1) * page_size)).limit(page_size).to_list(page_size)
     return {"items": [safe_doc(r) for r in rows], "total": total, "page": page, "page_size": page_size}

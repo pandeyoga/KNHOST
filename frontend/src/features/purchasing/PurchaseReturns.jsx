@@ -172,7 +172,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
       const [sRes, wRes, poRes] = await Promise.all([
         axios.get(`${API}/suppliers`).catch(() => ({ data: [] })),
         axios.get(`${API}/warehouses`).catch(() => ({ data: [] })),
-        axios.get(`${API}/purchase-orders`).catch(() => ({ data: [] })),
+        axios.get(`${API}/purchase-orders`, { params: { ringkas: 1 } }).catch(() => ({ data: [] })),
       ]);
       const asList = (d) => (Array.isArray(d) ? d : (Array.isArray(d?.items) ? d.items : []));
       setSuppliers(asList(sRes.data));
@@ -204,8 +204,10 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
     return String(Math.round((p / f) * 100) / 100);
   };
   async function onSelectPO(poId) {
-    const po = pos.find((p) => p.id === poId);
+    let po = pos.find((p) => p.id === poId);
     if (po) {
+      // PP-05 — daftar pilihannya memuat SEMUA PO tanpa isi barangnya; isinya dibaca saat dipilih.
+      try { po = { ...po, ...(await axios.get(`${API}/purchase-orders/${poId}`)).data }; } catch { setPoGagal({ id: poId, nomor: po.po_number }); return; }
       // Satuan stok barang harus diketahui DULU: harga baris PO dibagi faktor satuannya. Gagal dibaca → PO tidak diisikan.
       let daftar = [];
       try { daftar = await ambilBarang((po.items || []).map((it) => it.product_id), { jalur: "/products" }); } catch {

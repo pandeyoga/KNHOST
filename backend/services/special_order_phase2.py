@@ -137,7 +137,7 @@ async def review_ready(od: Dict[str, Any]) -> Dict[str, Any]:
     proj = {"_id": 0, "id": 1, "number": 1, "status": 1, "sample_types": 1, "decision": 1, "delivered_at": 1,
             "created_at": 1, "design_id": 1, "design_version": 1, "proofing_round": 1, "special_order_item_id": 1}
     linked = await db.md_samples.find({"$or": [{"special_order_id": od.get("id")}, {"id": {"$in": od.get("sample_ids") or []}}],
-                                       "status": {"$ne": "cancelled"}}, proj).sort("created_at", 1).to_list(100)
+                                       "status": {"$ne": "cancelled"}}, proj).sort("created_at", 1).to_list(None)
     proofs = [p for p in linked if "proofing" in (p.get("sample_types") or [])]
     seen: Dict[str, int] = {}
     rounds = []
@@ -1000,7 +1000,7 @@ async def on_delivered(so_id: str) -> None:
 async def desk_rows(scope: Dict[str, Any]) -> Dict[str, List[Dict[str, Any]]]:
     """Antrean OD untuk Meja Admin Sales: menunggu ACC pelanggan · perlu kunci harga · siap dikirim."""
     rows = await db.special_orders.find({**scope, "status": {"$in": ["confirmed", "approved", "in_production", "ready"]}, "request_types.0": {"$exists": True}},
-                                        {"_id": 0}).sort("updated_at", -1).to_list(300)
+                                        {"_id": 0}).sort("updated_at", -1).to_list(None)
     out: Dict[str, List[Dict[str, Any]]] = {"acc_pelanggan": [], "kunci_harga": [], "siap_kirim": []}
     from services import special_order_nilai as sn
     for od in await sn.pasang(rows):

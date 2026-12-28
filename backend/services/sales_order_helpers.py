@@ -406,6 +406,8 @@ async def compute_frequent_products(customer_id: str, limit: int, actor: Dict[st
             "reorder_total_qty": round(s["total_qty"], 2),
             "reorder_last_unit": s["last_unit"],
         })
+    from services import versi_warna   # VP-3 — warna yang sama dari pemasok lain cukup satu kartu
+    out = await versi_warna.tandai(versi_warna.satu_kartu(out))
     # F-02 (uji pra-UAT 2026-10-21) — stok kartu "Sering dibeli" = helper yang SAMA dengan katalog Kasir
     # (stok global: tersedia, roll, dipesan, incoming). Dulu dokumen produk mentah tanpa `roll_count`
     # → kartu checkout menulis "0 roll tersedia" padahal stoknya ada.

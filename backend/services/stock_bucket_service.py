@@ -712,7 +712,7 @@ async def _pending_demand_lines(product_id: str, owner_entity_id: str) -> List[D
          "backorders.product_id": product_id},
         {"_id": 0, "id": 1, "number": 1, "customer_name": 1, "customer_city": 1,
          "backorders": 1, "created_at": 1},
-    ).sort("created_at", 1).to_list(500)
+    ).sort("created_at", 1).to_list(None)
     out: List[Dict[str, Any]] = []
     for so in sos:
         for bo in so.get("backorders", []):

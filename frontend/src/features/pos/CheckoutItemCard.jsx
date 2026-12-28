@@ -6,6 +6,7 @@ import { FulfillmentInfo } from "../../components/FulfillmentInfo";
 import { SampleLineFields } from "./SampleLineFields";
 import { sampleLimit, canSample } from "../../utils/sampleOrder";
 import TitikWarna from "../../components/TitikWarna";
+import { TandaVersi } from "../../components/VersiWarna";   // VP-3
 import DecimalInput from "../../components/DecimalInput";
 import { bagiBaris, kalimatPasokan } from "../../utils/pasokan";
 
@@ -49,7 +50,7 @@ export function CheckoutItemCard({
         <div className="min-w-0">
           <p data-testid={`cart-item-name-${pid}`} className="break-words text-fs-13 font-semibold">{item.product.name}</p>
           <p className="flex items-center gap-1 text-fs-12 text-kn-text-2 [overflow-wrap:anywhere]">
-            {item.product.color && <><TitikWarna barang={item.product} ukuran={12} testId={`cart-item-warna-${pid}`} /> {item.product.color} · </>}{item.product.sku}
+            {item.product.color && <><TitikWarna barang={item.product} ukuran={12} testId={`cart-item-warna-${pid}`} /> {item.product.color} · </>}{item.product.sku}<TandaVersi barang={item.product} testId={`cart-item-versi-${pid}`} className="font-semibold text-kn-text" />
           </p>
           {showSource && (
             <p data-testid={`cart-item-special-${pid}`}

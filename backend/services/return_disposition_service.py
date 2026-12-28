@@ -453,7 +453,7 @@ async def inbox(scope_ids: List[str], warehouse_ids: Optional[List[str]] = None)
          "buyer_entity_name": 1, "seller_entity_name": 1, "grand_total": 1, "reason": 1, "doc_date": 1,
          "warehouse_transfer_code": 1, "warehouse_transfer_status": 1, "source_sales_return_number": 1,
          "created_by": 1, "items.product_name": 1, "items.sku": 1, "items.quantity": 1, "items.unit": 1,
-         "items.qty_rolls": 1}).sort("created_at", 1).to_list(200)
+         "items.qty_rolls": 1}).sort("created_at", 1).to_list(None)
     cases = await _pending_supplier_rows(scope_ids, warehouse_ids)
     return {"incoming": incoming, "cases": cases,
             "counts": {"incoming": len(incoming), "rolls": sum(len(c["rows"]) for c in cases)}}

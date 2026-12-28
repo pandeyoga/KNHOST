@@ -20,7 +20,7 @@ import { LIVE_TOPICS_WMS } from "../../wms/liveWmsTopics";
 import JendelaKendala, { terhenti } from "../../manager/JendelaKendala";
 import { rincianKirim } from "../../wms/SaringanKerja";
 import { TandaQcRoll } from "../../../components/QcStatusBadge";
-import KabarQc from "../../wms/outbound/KabarQc";   // GQ-1
+import KabarQc, { KabarVersi } from "../../wms/outbound/KabarQc";   // GQ-1
 import RollDitolak, { TandaDitolak, dariDaftar } from "../../wms/RollDitolak";
 import KotakPindai from "../pindai/KotakPindai";
 import usePindai, { samaKode } from "../pindai/usePindai";
@@ -92,6 +92,7 @@ export default function Ambil({ task, user, kodeAwal, onTutup, onBerubah, onMuat
       )}
       {putus && <JendelaKendala task={{ ...task, task_type: "outbound" }} onClose={() => setPutus(false)} onSelesai={() => { setPutus(false); daftar.muat({ quiet: true }); onBerubah?.(); }} />}
       <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="hp-ambil-galat" />
+      <KabarVersi versi={daftar.data?.tugas?.versi_warna} testId="hp-ambil-versi" />
       <KabarQc qc={daftar.data?.qc} testId="hp-ambil-qc" />
       <RollDitolak hp rolls={dariDaftar(rolls)} orderId={task.order_id} onBerubah={() => { daftar.muat({ quiet: true }); onBerubah?.(); }} testId="hp-ambil-ditolak" />
       {potong.length > 0 && (

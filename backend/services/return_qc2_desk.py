@@ -44,7 +44,6 @@ from services import return_qc2_flow as qflow
 from services import return_state as st
 from services.book_date import tanggal_buku
 
-LIMIT = 500
 #: proyeksi dokumen retur untuk baris meja: tanpa riwayat & lampiran (berat), sisanya dibutuhkan hitungan per roll
 PROJ_RETUR = {"_id": 0, "journey_events": 0, "attachments": 0, "status_history": 0, "precheck": 0, "history": 0}
 PERLU_TAGIH = "perlu_ditagih"   # = return_qc2_ongkir.PERLU (status entri `ongkir_pelanggan` yang antre ditagih)
@@ -121,7 +120,7 @@ async def finance_rows(entity_ids: Iterable[str]) -> List[Dict[str, Any]]:
     """Retur qc2 `approved` — menunggu Finance memproses uang pelanggan (terlama di atas)."""
     from services.work_desk_service import _age_days, _row, return_claim_values
     docs = await db.sales_returns.find({**_pt(entity_ids), "flow": qflow.QC2, "status": st.APPROVED}, PROJ_RETUR) \
-        .sort("approved_at", 1).to_list(LIMIT)
+        .sort("approved_at", 1).to_list(None)
     nilai = await return_claim_values(docs) if docs else {}
     out = []
     for r in docs:
@@ -142,7 +141,7 @@ async def ongkir_rows(entity_ids: Iterable[str]) -> List[Dict[str, Any]]:
     """Retur qc2 ber-entri `ongkir_pelanggan` `perlu_ditagih` — satu baris per retur, nilai = Σ entri antre (P9)."""
     from services.work_desk_service import _age_days, _row
     docs = await db.sales_returns.find({**_pt(entity_ids), "flow": qflow.QC2, "ongkir_pelanggan.status": PERLU_TAGIH},
-                                       PROJ_RETUR).sort("updated_at", 1).to_list(LIMIT)
+                                       PROJ_RETUR).sort("updated_at", 1).to_list(None)
     out = []
     for r in docs:
         ent = [e for e in r.get("ongkir_pelanggan") or [] if e.get("status") == PERLU_TAGIH]
@@ -166,7 +165,7 @@ async def claim_rows(entity_ids: Iterable[str]) -> List[Dict[str, Any]]:
     """Draf klaim pemasok/makloon (`draf`, `aktif`) menunggu diperiksa Finance (terlama di atas)."""
     from services.work_desk_service import _age_days, _row
     docs = await db.return_supplier_claims.find({**_pt(entity_ids), "status": KLAIM_DRAF, "aktif": True},
-                                                {"_id": 0, "history": 0}).sort("created_at", 1).to_list(LIMIT)
+                                                {"_id": 0, "history": 0}).sort("created_at", 1).to_list(None)
     out = []
     for k in docs:
         jenis = k.get("party_type") or ""
@@ -208,7 +207,7 @@ async def shipment_wait_rows(saring: Dict[str, Any]) -> List[Dict[str, Any]]:
     q = {**(saring or {}), "flow": qflow.QC2, "status": {"$nin": [st.DRAFT, *qflow.END_STATUSES]},
          "$or": [{"goods_stage": {"$in": list(STAGE_KIRIM)}}] + [{f"goods_counts.{s}": {"$gt": 0}} for s in STAGE_KIRIM]}
     out = []
-    for r in await db.sales_returns.find(q, PROJ_RETUR).sort("updated_at", 1).to_list(LIMIT):
+    for r in await db.sales_returns.find(q, PROJ_RETUR).sort("updated_at", 1).to_list(None):
         tunggu = rolls_waiting_shipment(r)
         if not tunggu:
             continue
@@ -235,7 +234,7 @@ async def not_back_rows(saring: Dict[str, Any]) -> List[Dict[str, Any]]:
     q = {"$and": [dict(saring or {}), SARING_BELUM_KEMBALI]}
     batas: Dict[str, int] = {}
     out = []
-    for r in await db.sales_returns.find(q, PROJ_RETUR).sort("approved_at", 1).to_list(LIMIT):
+    for r in await db.sales_returns.find(q, PROJ_RETUR).sort("approved_at", 1).to_list(None):
         di_kiriman = set(r.get("manifest_rolls") or {})
         tunggu = [x for x in qflow.expected_rolls(r)
                   if x not in di_kiriman and qflow.roll_goods_stage(r, x, {}) in BELUM_TIBA]
@@ -267,10 +266,10 @@ async def return_back_rows(saring: Dict[str, Any]) -> List[Dict[str, Any]]:
     `saring` = saringan PT / gudang pemanggil."""
     from services.work_desk_service import _age_days, _row
     # disaring di DB lewat `goods_return_pending` (ditulis `refresh_goods_stage`): retur lama yang sudah tuntas tidak ikut
-    # terbaca, jadi batas `LIMIT` hanya memotong pekerjaan yang benar-benar terbuka
+    # terbaca
     q = {**(saring or {}), "flow": qflow.QC2, "goods_return_pending": {"$gt": 0}}
     out = []
-    for r in await db.sales_returns.find(q, PROJ_RETUR).sort("updated_at", 1).to_list(LIMIT):
+    for r in await db.sales_returns.find(q, PROJ_RETUR).sort("updated_at", 1).to_list(None):
         kembali = rolls_to_return(r)
         if not kembali:
             continue

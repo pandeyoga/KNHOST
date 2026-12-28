@@ -370,7 +370,7 @@ async def labels_for_document(request: Request, po_id: Optional[str] = None, lot
     if task_id:
         q["$or"] = [{"acquired.ref_id": task_id}, {"inbound_task_id": task_id}, {"qc_task_id": task_id}]
     rolls = await db.inventory_rolls.find(q, {"_id": 0, "id": 1, "roll_no": 1, "product_id": 1, "length_initial": 1, "length_remaining": 1,
-                                             "unit": 1, "grade": 1, "lot": 1, "supplier_lot": 1, "dye_lot": 1, "warehouse_id": 1, "status": 1}).sort("roll_no", 1).to_list(500)
+                                             "unit": 1, "grade": 1, "lot": 1, "supplier_lot": 1, "dye_lot": 1, "warehouse_id": 1, "status": 1}).sort("roll_no", 1).to_list(None)
     pids = list({r.get("product_id") for r in rolls})
     names = {p["id"]: p.get("name") for p in await db.products.find({"id": {"$in": pids}}, {"_id": 0, "id": 1, "name": 1}).to_list(len(pids) or 1)}
     po = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0, "po_number": 1}) if po_id else None
@@ -383,9 +383,9 @@ async def labels_for_document(request: Request, po_id: Optional[str] = None, lot
 
 @router.get("/rfid/untagged-rolls")
 async def get_untagged(request: Request, warehouse_id: Optional[str] = None,
-                       entity_id: Optional[str] = None, limit: int = 500, skip: int = 0) -> Dict[str, Any]:
+                       entity_id: Optional[str] = None, limit: int = 500, skip: int = 0, q: str = "") -> Dict[str, Any]:
     """FIX-7 (B3b LST-01) — `skip`/`limit` (bawaan 500 = batas lama, maks 2.000) + `total/truncated/skip/limit`
-    sungguhan (dulu 500 roll tanpa penanda; jumlah layar dari ringkasan).
+    sungguhan (dulu 500 roll tanpa penanda; jumlah layar dari ringkasan). `q` = nomor roll, lot, atau barang, dicari di semuanya (PP-05).
     ADAPTASI P5 — tiap roll membawa `source_key`/`source_label` (dokumen asal; resolver pratinjau/job cetak)."""
     await require_permission(request, "wms", "view")
     ctx = await entity_ctx(request)
@@ -393,10 +393,16 @@ async def get_untagged(request: Request, warehouse_id: Optional[str] = None,
     from pagination import clamp_limit, window_meta
     from services import rfid_print_plan as plan
     lim, sk = clamp_limit(limit, 500, 2000), clamp_limit(skip, 0, 10 ** 7, minimum=0)
-    wh = await _wh_filter(ctx, warehouse_id)
-    rolls = await plan.attach_sources(await rfid.untagged_rolls(scope, wh, limit=lim, skip=sk))
+    wh, cari = await _wh_filter(ctx, warehouse_id), None
+    if q.strip():
+        from pagination import search_pattern
+        from services.cari_dokumen import id_barang
+        from services.field_visibility import pelaku_boleh_lihat
+        rx = {"$regex": search_pattern(q), "$options": "i"}
+        cari = {"$or": [{"roll_no": rx}, *([{"lot": rx}] if await pelaku_boleh_lihat("lot") else []), {"product_id": {"$in": await id_barang(q)}}]}
+    rolls = await plan.attach_sources(await rfid.untagged_rolls(scope, wh, limit=lim, skip=sk, cari=cari))
     return {"count": len(rolls), "rolls": rolls,
-            **window_meta(await rfid.count_untagged_rolls(scope, wh), len(rolls), sk, lim)}
+            **window_meta(await rfid.count_untagged_rolls(scope, wh, cari), len(rolls), sk, lim)}
 
 
 @router.post("/rfid/tags/encode")
@@ -655,7 +661,7 @@ async def post_print_job(payload: PrintJobPayload, request: Request) -> Dict[str
     from services import location_scope
     if await location_scope.warehouse_ids_for(actor) is not None:
         whs = sorted({r.get("warehouse_id") or "" async for r in db.inventory_rolls.find(
-            {"id": {"$in": list(dict.fromkeys(payload.roll_ids))[:2000]}}, {"_id": 0, "warehouse_id": 1})})
+            {"id": {"$in": list(dict.fromkeys(payload.roll_ids))}}, {"_id": 0, "warehouse_id": 1})})
         for wh in whs:
             await location_scope.assert_warehouse(actor, wh, "membuat job cetak label di gudang ini")
     # G1-B — printer tujuan boleh di gudang mana pun (tidak dibatasi lokasi tugas); printer mati = label menunggu
