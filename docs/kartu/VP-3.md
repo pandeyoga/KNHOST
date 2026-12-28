@@ -59,10 +59,13 @@ Dibatalkan: pesanan batal melepas versinya lewat pintu biasa. Ditolak: tekanan k
 Baru sebagian: sesudah satu versi dikirim, versi lain hanya lewat pesanan baru; layarnya mengatakannya. Diubah belakangan: menambah versi lewat Ubah pesanan bertanya lagi; setuju diganti bukan setuju dicampur.
 Dua orang bersamaan: dua sales, versi 1 hampir habis, jeda -250 sampai +250 ms: satu mendapatkannya, yang lain ditanya lagi, tidak ada Pending diam-diam (`tests/test_bp_VP3_versi_serentak.py`, MongoDB asli).
 Persetujuan dicabut berpapasan dengan pesanan dilepas, barang diambil, dan barang dikirim: tidak ada surat jalan versi yang dilepas sesudah dicabut.
-Roll yang ditunjuk diambil orang lain: pesan aslinya ("Roll … sudah tidak tersedia") tampil bersama yang harus dilakukan; jawaban versi apa pun tidak mengulang pertanyaan yang sama. Stok tidak
+Roll yang ditunjuk diambil orang lain: pesan aslinya ("Roll … sudah tidak tersedia") tampil bersama yang harus dilakukan; jawaban versi apa pun tidak mengulang pertanyaan yang sama. Di antrean HP, yang tidak punya keranjang, jawabannya "Pakai roll lain, jumlahnya sama". Stok tidak
 cukup untuk campur: sisanya Pending, seperti yang dijanjikan. "Bagi kiriman" yang kalah cepat ditanya lagi dan menyebut versi yang masih ada. Toko setuju lagi sesudah batal: permintaan penyatuan yang menunggu
 manajer ditutup, dan yang terlanjur dibuka manajer ditolak saat diputus. Keempatnya diuji dua orang bersamaan pada jeda yang sama.
-Mati di tengah: `scripts/uji_mati/versi_warna.py buat|bagi|roll|tawar|akal|cabut|lagi` dan `versi_warna_utuh.py retur|titip mati`, server dimatikan sebelum tiap tulisan.
+Mati di tengah: `scripts/uji_mati/versi_warna.py buat|bagi|roll|tawar|akal|cabut|lagi`, server dimatikan sebelum tiap tulisan, dan `versi_warna_utuh.py retur mati` di 12 titik: semuanya utuh.
+**Masih merah: `versi_warna_utuh.py titip mati`** (6 dari 12 titik). Server mati sesudah transaksi antar-PT lahir tetapi sebelum putusannya tercatat di pesanan, lalu rencana yang sama dikirim lagi: lahir
+transaksi antar-PT kedua untuk kekurangan yang sama. Bukan dari paket ini dan bukan soal versi: hasilnya sama pada kode sebelumnya dengan barang satu pemasok. Tidak dibetulkan di sini karena jalan itu
+(`fulfillment_plan_service._jalankan`, `internal_request_service`) dipakai semua barang.
 Sampai selesai lewat API: `versi_warna_utuh.py retur` (pesanan campur dikirim, diretur, ditukar, penggantinya dikirim dengan versi dan penyetuju yang sama) dan `titip` (versi 1 yang kurang diambil dari PT lain,
 pindah milik, lalu berangkat; versi 2 yang stoknya banyak tidak terpakai). Sakelar dimatikan sesudah versi kedua ada: barangnya tetap dua
 versi, jadi tetap ditanya; yang berhenti hanya penambahan pemasok baru. Data lama: pesanan tanpa versi tidak disentuh. Bulan sudah ditutup: tidak ada jurnal.
