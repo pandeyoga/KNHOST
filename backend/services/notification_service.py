@@ -621,6 +621,19 @@ async def notify_opname_diputus(doc: Dict[str, Any], *, hasil: str, oleh: Dict[s
         entity_id=doc.get("entity_id") or None)
 
 
+async def notify_pindah_sebagian(n: Dict[str, Any], hidup: List[str]) -> List[Dict[str, Any]]:
+    """PINDAH-1 — SATU penyusun `pindah_sebagian`: permintaan pindah gudang beberapa PT yang sebagian pindahannya sudah berjalan dan sisanya tidak
+    jadi → pembuatnya, sekali."""
+    uid = (n.get("actor") or {}).get("id") or ""
+    if not uid:
+        return []
+    sebab = str((n.get("langkah") or {}).get("urung") or "").rstrip(". ")
+    return await create_addressed(
+        also_users=(uid,), notif_type="pindah_sebagian", ref=str(n["id"]), dedupe_scope="ever",
+        title=f"Pindah gudang jadi sebagian: {', '.join(hidup)}", body=f"Sisanya tidak jadi dibuat: {sebab}. Ajukan lagi sisanya di Pindah Gudang."[:400],
+        severity="warning", link="/?view=operations", doc_type="warehouse_transfer", doc_id=n["doc_id"], entity_id=n.get("entity_id") or None)
+
+
 #: PP-05 — opname gudang yang stoknya disesuaikan di belakang layar. Dokumen: `cycle_count`, `ref = <id sesi>:<hasil>`.
 OPNAME_GUDANG_TYPE = "opname_gudang_hasil"
 

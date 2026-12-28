@@ -529,6 +529,16 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   dari kemiripan jumlah atau waktu. Transaksi antar-PT langsung dikenali dari `kunci_kirim`; jurnal, saldo antar-PT, dan eliminasinya ditulis di bawah satu kunci. Rencana yang
   ditolak atau terhenti tidak pernah dijalankan atas nama pilihan lain, dan yang belum menjadi transaksi atau PR hanya dibuat bila lolos pemeriksaan rencana baru pada keadaan sekarang. Rute keputusan lama ditutup
   (`alamat_ditutup.py`, dijaga `verify_pintu_alamat_yatim.py`). Pemeriksa: `tests_mem/test_rencana_pemenuhan_terhenti.py`; di MongoDB asli `scripts/uji_mati/rencana_pemenuhan.py` dan `dokumen_dulu.py`.
+- **INV-PINDAH-01 — roll hanya boleh ditahan pindah gudang yang ada dan masih berjalan** (PINDAH-1, 29 Des 2026). `services/pindah_gudang.buat` menulis niat `buat_pindah` beserta id
+  pindahannya sebelum roll pertama ditahan: sesudah server mati pindahan yang sama diteruskan, atau semua rollnya dilepas. Mengurungkannya membatalkan
+  dokumennya DULU (hanya yang masih menunggu persetujuan), baru melepas rollnya; bagian yang sudah dipakai orang dibiarkan hidup. Niat ditulis sebelum apa pun berubah, di pintu mana pun
+  (`verify_atomic_claim.periksa_niat_dulu`). Roll yang lepas dari pesanannya selagi menunggu keluar dari dokumen
+  saat dikirim (`isi_berangkat`), dan pindahan yang semua rollnya lepas ditolak (`pastikan_berisi`), jadi "Selesai" berarti barangnya memang pindah. Pengembalian roll di bawah kunci
+  `transfer_return`. Jumlah dan nilai stok per PT tidak berubah di langkah mana pun. Pemeriksa: `tests_mem/test_PINDAH1_pindah_gudang.py`, di MongoDB asli `scripts/uji_mati/pindah_gudang.py`,
+  data `scripts/cek_data_2026_12_29_roll_pindah_tertahan.py` (hanya membaca).
+- **INV-NIAT-01 — "sedang dipakai" bukan kegagalan** (29 Des 2026). Niat yang terbentur kunci orang lain tetap menunggu dan dicoba lagi penyapu; hanya penolakan aturan yang tercatat gagal
+  (`niat.belum_jadi`, dipakai `lanjutkan`, `batalkan`, dan pintu yang menangani galatnya sendiri). Yang menunggu tetap tampil di Posting Gagal beserta sebabnya dan
+  batas 7 hari penyapu tidak mundur sendiri; yang terbentur dokumen yang terkunci proses GAGAL tercatat gagal (`atomic_claim.sedang_dipakai`). Yang diminta batal tetap diteruskan sebagai pembatalan (`minta_batal`).
 - **INV-MEJA-01 — Meja Peran: satu susunan, satu tabel kelompok, satu angka** (T-08, U12, U13, 28 Des 2026). Keempat meja (Admin Sales, MD, Gudang,
   Sample; juga di HP) memakai `frontend/src/features/desks/meja/MejaKerja.jsx`: daftar antrean, isinya, rincian beserta tombolnya. Kelompok
   (menahan barang, menahan uang, lainnya) dan nama pendek tiap antrean hanya di `services/kelompok_antrean.py`; isi kelompoknya bisa diubah di

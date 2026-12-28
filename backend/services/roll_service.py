@@ -1887,6 +1887,7 @@ async def release_order_rolls(order_id: str, return_to_rack_ids: Optional[List[s
             total += q
             segments.add((p["product_id"], p["warehouse_id"], p["owner_entity_id"]))
     if not held and not segments:
+        await _serahkan_yang_di_jalan(order_id, barang)
         return 0.0
     for r in held:
         st: Dict[str, Any] = {"status": "available", "reserved_ref": None, "updated_at": now_iso()}
@@ -1917,9 +1918,19 @@ async def release_order_rolls(order_id: str, return_to_rack_ids: Optional[List[s
             continue
         total += float(r.get("length_remaining", 0) or 0)
         segments.add((r["product_id"], r["warehouse_id"], r["owner_entity_id"]))
+    await _serahkan_yang_di_jalan(order_id, barang)      # paling akhir: yang keburu dikirim selagi melepas ikut terlihat
     for p, w, o in segments:
         await rebuild_balance(p, w, o)
     return round(total, 2)
+
+
+async def _serahkan_yang_di_jalan(order_id: str, barang: Dict[str, Any]) -> None:
+    """PINDAH-1 — roll pesanan yang sedang di jalan antar gudang tidak bisa kembali sekarang; yang memegangnya sejak ini pindahannya, bukan
+    pesanannya. Tiba di mana pun, rollnya tersedia. Dulu ia tiba "dipesan" oleh pesanan yang sudah kembali ke draf, tanpa alokasi."""
+    async for r in db.inventory_rolls.find({"reserved_ref.id": order_id, "status": "in_transit_transfer", "transfer_ref.id": {"$gt": ""}, **barang},
+                                           {"_id": 0, "id": 1, "reserved_ref": 1, "transfer_ref": 1}):
+        await db.inventory_rolls.update_one({"id": r["id"], "status": "in_transit_transfer", "reserved_ref": r["reserved_ref"], "transfer_ref": r["transfer_ref"]}, {
+            "$set": {"reserved_ref": {"type": "wh_transfer", "id": r["transfer_ref"]["id"]}, "transfer_ref": None, "transfer_prior_status": None, "updated_at": now_iso()}})
 
 
 async def dilepas_dari(order_id: str, kunci: str) -> float:
@@ -2625,13 +2636,20 @@ async def resolve_stock_owner(product_id: str, warehouse_id: str, prefer_owner: 
 
 async def reserve_rolls_for_wh_transfer(
     product_id: str, source_warehouse_id: str, owner_entity_id: str,
-    quantity: float, transfer_id: str, roll_ids: Optional[List[str]] = None,
+    quantity: float, transfer_id: str, roll_ids: Optional[List[str]] = None, punya: Optional[List[Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
     """Reservasi roll milik `owner` di gudang SUMBER untuk transfer antar-gudang (FEFO, split).
-    available→reserved, reserved_ref={type:'wh_transfer', id}. Raise 409 bila stok kurang."""
+    available→reserved, reserved_ref={type:'wh_transfer', id}. Raise 409 bila stok kurang. `punya` (PINDAH-1) = yang sudah ditahannya sebelum
+    server mati: dipakai dulu, hanya kurangnya yang ditahan lagi."""
     from services import hak_roll   # G5-B — bagian yang sudah dijanjikan ke pesanan tidak ikut dipindah
     ref = {"type": "wh_transfer", "id": transfer_id}
+    punya = [r for r in punya or [] if not roll_ids or r["id"] in roll_ids]
     if roll_ids:
+        sudah = {r["id"] for r in punya}
+        roll_ids = [x for x in roll_ids if x not in sudah]
+        if not roll_ids:
+            await rebuild_balance(product_id, source_warehouse_id, owner_entity_id)
+            return punya
         # Operator memilih roll eksplisit (picker): pindahkan roll utuh, tanpa FEFO/split.
         # AX-04 — pilihan eksplisit divalidasi dimensi yang SAMA dengan jalur FEFO (termasuk owner)
         chosen = await db.inventory_rolls.find(
@@ -2645,7 +2663,7 @@ async def reserve_rolls_for_wh_transfer(
         wrong = [r["roll_no"] for r in chosen if r.get("warehouse_id") != source_warehouse_id]
         if wrong:
             raise HTTPException(status_code=400, detail=f"Roll {', '.join(map(str, wrong))} tidak berada di gudang asal.")
-        out: List[Dict[str, Any]] = []
+        out: List[Dict[str, Any]] = list(punya)
         for r in chosen:
             ok = await _rs.transition(
                 r["id"], "reserved", from_="available", reason="dipesan transfer antar-gudang", action="reserve",
@@ -2675,14 +2693,14 @@ async def reserve_rolls_for_wh_transfer(
          "active_movement": None, "length_remaining": {"$gt": 0}}, {"_id": 0},
     ).to_list(10000))
     rolls.sort(key=lambda r: (r.get("created_at", ""), -float(r.get("length_remaining", 0))))
-    total = sum(float(r["length_remaining"]) for r in rolls)
+    total = sum(float(r["length_remaining"]) for r in [*rolls, *punya])
     if total + 0.01 < quantity:
         raise HTTPException(
             status_code=409,
             detail=f"Stok gudang sumber tidak cukup untuk transfer (tersedia {round(total,2)} dari {quantity}).",
         )
-    remaining = quantity
-    reserved: List[Dict[str, Any]] = []
+    reserved: List[Dict[str, Any]] = list(punya)
+    remaining = round(quantity - sum(float(r["length_remaining"]) for r in punya), 4)
     for roll in rolls:
         if remaining <= 0.01:
             break
@@ -2817,7 +2835,9 @@ async def receive_wh_transfer_rolls(transfer_id: str, dest_warehouse_id: str, so
 async def release_wh_transfer_rolls(transfer_id: str, lanjut: bool = False) -> float:
     """Batal/tolak transfer antar-gudang: roll reserved / in_transit_transfer → available (tetap di gudang asal).
     Untuk roll yang sudah in_transit (sudah dispatch), catat movement transfer_cancelled (+qty) agar ledger seimbang.
-    `lanjut` (G7-T2) = diteruskan sesudah server mati: roll yang sudah lepas dilengkapi mutasi dan saldonya."""
+    `lanjut` (G7-T2) = diteruskan sesudah server mati: roll yang sudah lepas dilengkapi mutasi dan saldonya.
+    PINDAH-1 — roll pesanan yang sudah dilepas ke gudang (`committed`) tidak berubah status, penanda pindahannya saja yang dicabut; begitu juga
+    penanda yang tertinggal di roll yang sudah lepas dari pesanannya."""
     held = await transfer_held_rolls(transfer_id, INTRA_TRANSFER_HELD)
     lepas = {r["id"]: r for r in (await _sudah_pindah(transfer_id, "transfer_release") if lanjut else [])}
     segments = set()
@@ -2850,6 +2870,8 @@ async def release_wh_transfer_rolls(transfer_id: str, lanjut: bool = False) -> f
             }}, upsert=True)
         total += float(r.get("length_remaining", 0) or 0)
         segments.add((r["product_id"], r["warehouse_id"], r["owner_entity_id"]))
+    await db.inventory_rolls.update_many({"transfer_ref.id": transfer_id, "status": {"$ne": "in_transit_transfer"}},
+                                         {"$set": {"transfer_ref": None, "updated_at": now_iso()}})
     for p, w, o in segments:
         await rebuild_balance(p, w, o)
     return round(total, 2)

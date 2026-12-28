@@ -4,7 +4,7 @@ antrean  = permintaan antar-PT milik sales dijadikan transaksi                 l
 restock  = "Repeat/Restock" di rincian pesanan (PR)                            pindah   = pindah gudang dibuat (rollnya ditahan sejak itu)
 Kiriman ulangnya memakai kunci tekanan yang sama, seperti layarnya.
 restock: PR yang lahir utuh sendiri; catatannya di pesanan dan kabar ke MD menyusul saat dikirim ulang.
-pindah MASIH MERAH: rollnya ditahan sebelum dokumennya lahir, dan tidak ada yang melepasnya bila servernya mati di antaranya."""
+pindah: dibetulkan di PINDAH-1; seluruh hidupnya diuji di `pindah_gudang.py`."""
 import sys
 
 from alur import *  # noqa: F403
