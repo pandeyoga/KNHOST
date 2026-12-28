@@ -135,7 +135,7 @@ export default function SagaLocksPanel() {
               <code className="cfg-key block">{r.id}</code></>) },
           { key: "aksi", header: "Aksi yang terhenti", wrap: true, mobileWrap: true, render: ({ saga_lock: lk = {}, id }) => (
             <><code className="cfg-key">{lk?.action}</code>
-              {lk?.error ? <p className="cfg-hint-sm" data-testid={`saga-lock-error-${id}`}>Gagal: {lk.error}</p> : null}</>) },
+              {lk?.error ? <p className="cfg-hint-sm" data-testid={`saga-lock-error-${id}`}>{lk.failed_at ? "Gagal" : "Menunggu"}: {lk.error}</p> : null}</>) },
           { key: "diklaim", header: "Sejak", mobile: "subtitle", render: ({ saga_lock: lk }) => (
             <>{lk?.started_at ? formatDateTime(lk.sejak || lk.started_at) : "—"}{lk?.by ? <span className="block text-fs-12 text-kn-text-2">oleh {lk.by}</span> : null}</>) },
           { key: "status", header: "Status dokumen", mobile: "badge", render: (r) => <StatusBadge tone="warning" label={r.status || "—"} /> },

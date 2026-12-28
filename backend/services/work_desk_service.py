@@ -333,7 +333,8 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
             return "siap dilepas · sebagian Pending (sisa menyusul saat barang datang)"
         return {"acc": "menunggu ACC Manajer", "ditolak": "harga khusus DITOLAK — menunggu sales",
                 "stok": "kurang stok — putuskan pemenuhan",
-                "bayar": "menunggu bayar (dicek Finance)"}.get(w, "siap dilepas")
+                "bayar": "menunggu bayar (dicek Finance)",
+                "kredit": "pelanggan menunggak, menunggu bayar atau izin Finance"}.get(w, "siap dilepas")   # C5
 
     # 1 — perlu diperiksa & dilepas
     queues.append(_queue(
@@ -352,7 +353,7 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     # 2 — ditahan Admin Sales ("Tahan dulu") → tombol Lepas ke gudang
     # LB-T6 — pesanan yang menunggu bayar (dicek Finance) belum "siap dilepas": bolanya di Finance, bukan di sini.
     tahan = [o for o in sudah if (o.get("release") or {}).get("hold")
-             and _rel.release_state(o)["waiting"] != "bayar"]
+             and _rel.release_state(o)["waiting"] not in ("bayar", "kredit")]
     baris_tahan = await _order_lines_by_id([o["id"] for o in tahan])
     queues.append(_queue(
         "siap_dikonfirmasi", "Ditahan — siap dilepas",
@@ -800,6 +801,24 @@ async def _keu_bayar_sebelum_kirim(actor: Dict[str, Any], scope: Dict[str, Any])
               action="Catat kwitansi", action_kind="receipt",
               extra={"order_id": o["id"], "row_key": o["id"]}, entity_id=o.get("entity_id", "")) for o, h in tahan],
         action_label="Catat kwitansi", owner="finance"))
+    # C5 — pelanggan menunggak sesudah pesanannya dibuat: barangnya ditahan sampai dibayar atau diizinkan
+    ditahan = await db.sales_orders.find(
+        _own.apply_scope({**_ent_q(scope), "credit_hold": True, "status": {"$nin": ["cancelled", "expired", "rejected", "done", "shipped", "draft"]}}, actor),
+        {"_id": 0, "id": 1, "number": 1, "customer_name": 1, "status": 1, "grand_total": 1, "total_amount": 1, "extra_billing_lines": 1, "credit_hold_info": 1,
+         "entity_id": 1, "updated_at": 1}).to_list(None)
+    from services.customer_service import _order_grand_total
+    di_gudang = ("confirmed", "partially_picked", "picked", "partially_shipped")
+    queues.append(_queue(
+        "ditahan_kredit", "Barang ditahan: pelanggan menunggak",
+        "Pelanggannya punya tagihan telat sesudah pesanan dibuat. Catat pembayarannya, atau beri izin kredit beralasan; "
+        "barangnya turun ke gudang sendiri.",
+        [_row(ref_type="sales_order", ref_id=o["id"], number=o.get("number", ""), title=o.get("customer_name", "—"),
+              subtitle=" ".join(r.get("message") or "" for r in (o.get("credit_hold_info") or {}).get("reasons") or []) or "Menunggu keputusan izin kredit.",
+              value=round(_order_grand_total(o), 2), age_days=_age_days((o.get("credit_hold_info") or {}).get("since") or o.get("updated_at")),
+              at=(o.get("credit_hold_info") or {}).get("since") or o.get("updated_at"),
+              badge="sudah di gudang" if o.get("status") in di_gudang else "belum ke gudang", action="Buka pesanan", action_kind="open",
+              extra={"row_key": o["id"]}, entity_id=o.get("entity_id", "")) for o in ditahan],
+        action_label="Buka pesanan", owner="finance"))
     return queues
 
 
@@ -1680,9 +1699,9 @@ async def warehouse_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     tasks = await db.wms_tasks.find(
         {**await saring_antrean(scope, "wms_tasks"), "flow_type": "outbound", "status": {"$in": ["pending", "created", "picking", "packing", "qc_pending"]}},
         {"_id": 0}).to_list(None)
-    # F-10 — SO bertermin CBD/DP yang belum dibayar: lencana "tertahan bayar" + kekurangannya.
-    from services import dispatch_payment_gate as _gate
-    holds = await _gate.holds_for_orders(t.get("order_id") for t in tasks)
+    # F-10 — SO bertermin CBD/DP yang belum dibayar: lencana "tertahan bayar" atau "ditahan kredit" (C5), tanpa angka uang.
+    from services.syarat_kirim import catatan_meja   # C5 — juga pelanggan yang menunggak
+    tahan = await catatan_meja(t.get("order_id") for t in tasks)
     queues.append(_queue(
         "outbound", "Barang keluar yang belum dikirim",
         "Barang yang masih harus diambil atau dikemas. Pesanan pelanggan menunggu.",
@@ -1690,14 +1709,14 @@ async def warehouse_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
               title=t.get("product_name") or t.get("customer_name") or "—",
               subtitle=" · ".join(x for x in [t.get("warehouse_name", ""), t.get("customer_name", ""),
                                               f"diambil {_teks_qty(t.get('picked_qty'))} dari {_teks_qty(t.get('quantity'))} {t.get('unit') or ''}".strip(),
-                                              _gate.desk_note(holds.get(t.get("order_id")))] if x),
+                                              (tahan.get(t.get("order_id")) or {}).get("catatan", "")] if x),
               value=float(t.get("quantity") or 0),
               age_days=_age_days(t.get("created_at")), at=t.get("created_at"),
-              badge="tertahan bayar" if _gate.desk_note(holds.get(t.get("order_id"))) else t.get("status", ""),
+              badge=(tahan.get(t.get("order_id")) or {}).get("lencana") or t.get("status", ""),
               action="Buka WMS", action_kind="open",
               extra={"order_id": t.get("order_id"), "unit": t.get("unit") or "yard", "status": t.get("status", ""),
                      "warehouse_id": t.get("warehouse_id") or "",
-                     "payment_blocked": bool(_gate.desk_note(holds.get(t.get("order_id"))))}, entity_id=t.get("entity_id", "")) for t in tasks],
+                     "payment_blocked": t.get("order_id") in tahan}, entity_id=t.get("entity_id", "")) for t in tasks],
         action_label="Buka WMS", owner="warehouse_admin", value_kind="qty", value_label="Jumlah"))
 
     # 2b — keputusan owner 2026-10-21: retur pelanggan menunggu terima / QC (tanpa nilai uang)

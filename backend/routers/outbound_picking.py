@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException, Request
 from db import db
 from services import pintu_status
 from dependencies import require_permission, audit
-from entity_scope import assert_entity_access, entity_ctx, pastikan_akses, proyeksi_pagar, resolve_work_scope
+from entity_scope import assert_entity_access, entity_ctx, pastikan_akses, proyeksi_pagar, pt_disaring, resolve_work_scope
 from core_utils import new_id, now_iso, safe_doc
 from services.shipment_service import dispatch_task
 from services.fulfillment_status import recompute_so_status
@@ -93,7 +93,9 @@ async def list_outbound_tasks(request: Request, status: str = None, warehouse_id
     from services import dispatch_payment_gate as _gate
     holds = await _gate.holds_for_orders(so_ids)
     from services import so_cancel_service   # BTP-3 — tanda tahan; SATU kueri untuk seluruh halaman
+    from services import syarat_kirim        # C5 — sebab dan jalannya, tanpa angka uang
     held = await so_cancel_service.held_orders(so_ids)
+    tahan = await syarat_kirim.tanda_kirim(so_ids, holds)
     for task in tasks:
         if task.get("order_id"):
             order = orders.get(task["order_id"], {})
@@ -103,12 +105,34 @@ async def list_outbound_tasks(request: Request, status: str = None, warehouse_id
             task["so_backorder_qty"] = open_backorder_qty(order, task.get("product_id", ""))
             hold = holds.get(task["order_id"])
             task["payment_hold"] = hold if hold and hold["applies"] else None
-            task["held_reason"] = so_cancel_service.HELD_LABEL if task["order_id"] in held else None
+            task["tahan_kirim"] = tahan.get(task["order_id"]) if task.get("status") not in sg.SELESAI_KELUAR else None
+            task["held_reason"] = so_cancel_service.HELD_LABEL if task["order_id"] in held else (task["tahan_kirim"] or {}).get("label")
     from services.work_labels import label_rows
     await label_rows(tasks)
     from fastapi.encoders import jsonable_encoder
     from starlette.responses import JSONResponse
     return JSONResponse(jsonable_encoder(tasks), headers=window_headers(window_meta(total, len(tasks), sk, lim)))
+
+
+@router.get("/outbound/tertahan")
+async def outbound_tertahan(request: Request, warehouse_id: str = "", entity_id: str = None) -> Dict[str, Any]:
+    """C5 — barang yang sudah dipesan di gudang ini tetapi tugas ambilnya menunggu syarat bayar: sebab dan jalannya, tanpa angka uang."""
+    await require_permission(request, "wms", "view")
+    from services import syarat_kirim
+    from services.location_scope import view_for
+    ctx = await entity_ctx(request)
+    ids = (await view_for(ctx))["ids"]
+    if warehouse_id:
+        ids = [warehouse_id] if ids is None or warehouse_id in ids else []
+    if ctx.lintas_pt_gudang and ids is not None:   # G3-A — petugas gudang: barang PT mana pun yang ada di gudangnya
+        pt = pt_disaring(ctx, entity_id)
+        saring = {"entity_id": pt} if pt and pt != "all" else {}
+    else:
+        saring = await resolve_work_scope("sales_orders", {}, ctx, entity_id)
+    rows = await syarat_kirim.belum_turun({**saring, **({"allocations.warehouse_id": {"$in": ids}} if ids is not None else {})}, ids)
+    from services.work_labels import label_rows
+    await label_rows(rows)
+    return {"rows": rows, "total": len(rows)}
 
 
 @router.get("/outbound/filter-options")

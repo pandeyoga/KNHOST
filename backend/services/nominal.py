@@ -171,7 +171,9 @@ def _walk(o: Any, aturan: Dict[str, Any], uang: bool) -> Any:
             eks = k in kunci
             bukan = (not eks) and bool(_BUKAN.search(k))
             this = eks or (not bukan and (uang or kunci_uang(k, kunci, pola)))
-            if isinstance(v, (dict, list)):
+            if k in reg.WADAH_UANG and isinstance(v, dict):
+                out[k] = {x: reg.MASK if _angka(y) else y for x, y in _walk(v, aturan, True).items()}
+            elif isinstance(v, (dict, list)):
                 out[k] = _walk(v, aturan, this)
             elif this and _angka(v):
                 out[k] = reg.MASK

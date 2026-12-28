@@ -141,9 +141,9 @@ async def test_G1A_T1_U1_terverifikasi_tunai_belum_disetor_tetap_tertahan(klien,
             True, "terverifikasi", 0.0, 1_000_000.0), st
         # pagar surat jalan juga menahan
         from fastapi import HTTPException
-        from services import dispatch_payment_gate as gate
+        from services import syarat_kirim
         with pytest.raises(HTTPException) as ei:
-            await gate.guard(so["id"])
+            await syarat_kirim.pastikan_kirim(so["id"])
         assert ei.value.status_code == 409
     finally:
         await _setel(klien, siap["h"], K_DASAR, "tercatat")

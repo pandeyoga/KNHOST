@@ -86,6 +86,7 @@ export const AUDIT_ACTION_LABEL = {
   catalogue_soft_changed: "Katalog diubah", sales_target_set: "Target penjualan ditetapkan",
   pr_realized_po: "PR direalisasi jadi PO", pr_realized_makloon: "PR direalisasi jadi makloon",
   so_rolls_released_partial: "Sebagian roll SO dilepas", so_line_reallocated: "Baris SO dialokasikan ulang",
+  special_order_to_warehouse: "Barang pesanan khusus dilepas ke gudang", special_order_goods_reserved: "Barang pesanan khusus dipesan, menunggu syarat bayar",
   sample_forwarded_to_warehouse: "Sample diteruskan ke gudang", design_paper_check: "Cek kertas desain",
   design_paper_uncheck: "Cek kertas desain dibatalkan", design_submit: "Desain diajukan", design_submit_final: "Desain final diajukan",
   design_approve: "Desain di-ACC", design_start_review: "Review desain dimulai", design_hold: "Desain ditahan",

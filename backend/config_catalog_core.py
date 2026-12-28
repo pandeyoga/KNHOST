@@ -239,7 +239,7 @@ E("finance.dispatch_payment_gate", group="pembayaran-pelanggan", section="syarat
          "keberangkatan trip menolak pesanan yang belum dibayar sesuai syarat bayar. Persen per syarat bayar diatur "
          "di Syarat Bayar.",
   example="Pesanan CBD Rp 10.000.000 baru dibayar Rp 4.000.000 → tertahan (kurang Rp 6.000.000)",
-  consumers=("services/dispatch_payment_gate.py:evaluate", "services/loading_check_service.py:dispatch_guard"),
+  consumers=("services/dispatch_payment_gate.py:_mode",),
   risk="high")
 
 # UAT v3 (2026-10-22) — gudang tanpa perangkat RFID (UAT / pelatihan) tetap bisa menjalankan alur kirim penuh.

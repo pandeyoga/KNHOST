@@ -52,6 +52,10 @@ def next_step(o: Dict[str, Any], hold: Optional[Dict[str, Any]] = None, lapor: b
         r = o.get("required_approval_role") or "manager"
         return {"step": "Diputuskan Manajer" + (" — dilepas otomatis sesudah ACC" if rel.get("requested") else ""),
                 "roles": [r], "action": "Putuskan"}
+    if o.get("credit_hold") and st in ("approved", "reserved", *SHIP_STAGES):
+        # C5 — pelanggan menunggak sesudah pesanan dibuat: bola di Finance (catat bayar / izin kredit), bukan gudang
+        from services.syarat_kirim import sebab_kredit
+        return {"step": f"Ditahan: {sebab_kredit(o)}", "roles": ["finance"], "action": "Beri izin atau catat bayar"}
     if st == "waiting_stock" or (o.get("has_backorder") and st in ("approved", "reserved")):
         return {"step": "Keputusan pemenuhan stok", "roles": ["sales_admin"], "action": "Atur pemenuhan"}
     if st == "approved" and o.get("pay_hold"):
@@ -122,7 +126,7 @@ async def so_tracker(desk: str, actor: Dict[str, Any], scope: Dict[str, Any]) ->
     proj = {"_id": 0, "id": 1, "order_number": 1, "number": 1, "customer_name": 1, "sales_name": 1,
             "status": 1, "verification": 1, "release": 1, "pending_approvals": 1, "grand_total": 1, "total_amount": 1, "paid_total": 1, "extra_billing_lines": 1,
             "required_approval_role": 1, "has_backorder": 1, "created_at": 1, "updated_at": 1, "entity_id": 1,
-            "sample_payment_status": 1, "order_type": 1, "pay_hold": 1}
+            "sample_payment_status": 1, "order_type": 1, "pay_hold": 1, "credit_hold": 1, "credit_hold_info.reasons": 1}
     rows: List[Dict[str, Any]] = []
     orders = await db.sales_orders.find(q, proj).to_list(5000)
     from services import dispatch_payment_gate as _gate

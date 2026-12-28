@@ -101,6 +101,7 @@ ANTREAN: Dict[Tuple[str, str], Optional[Tuple[str, ...]]] = {
     # Meja Keuangan — rantai pesanan (sisa, bayar, kode bayar, DP) = harga jual + piutang (M36 d)
     ("finance", "uang_masuk"): ("harga_jual", "piutang"),
     ("finance", "bayar_sebelum_kirim"): ("harga_jual", "piutang"),
+    ("finance", "ditahan_kredit"): ("harga_jual", "piutang"),   # C5
     ("finance", "lapor_bayar"): ("harga_jual", "piutang"),
     ("finance", "mutasi_berkode"): ("harga_jual", "piutang", "kas_bank"),
     ("finance", "selisih_bayar"): ("harga_jual", "piutang"),
@@ -290,6 +291,13 @@ POLA_BUKAN_UANG = (r"(percent|_pct$|^pct|rate$|_rate|factor|_days$|^days|count|q
                    r"basis|source|mode|kind|type|code|version|"
                    r"page|limit|index|seq|level|score|orders|items|lines|customers|products|rows|shown|_by$|note|"
                    r"reason_label|warning|hours|_hold$|flag|^is_|^has_|_ok$|allowed|required|^can_|tenor|term)")
+#: C5 — isian uang di gerbang bayar (`dispatch_payment_gate.evaluate`), izin kirim tanpa lunas, tahan bayar, dan izin kredit. Satu daftar untuk dua
+#: pembaca: masuk ke `KUNCI_PENJUALAN` dan `KUNCI_UANG_GUDANG`. Isian baru di sana: `tests_mem/test_C5_samaran.py` merah sampai didaftarkan.
+KUNCI_GERBANG_BAYAR = frozenset({
+    "grand_total", "required", "shortfall", "paid", "paid_recorded", "paid_titipan_pending",
+    "paid_at_release", "required_at_release", "shortfall_at_release", "extra_at_release",
+    "overdue_amount", "blocking_amount", "order_amount",
+})
 #: Kunci uang EKSPLISIT dokumen penjualan (SO, sample, harga khusus, Pesanan Khusus) — menang atas `POLA_BUKAN_UANG`.
 #: `margin_pct` + HPP ikut (rantai: HPP ÷ (1 − margin) membuka harga); diskon %, tarif PPN, DP % TIDAK (M36 c).
 KUNCI_PENJUALAN = frozenset({
@@ -307,7 +315,9 @@ KUNCI_PENJUALAN = frozenset({
     "savings_per_unit", "price_per_unit", "previous_price_per_unit", "excess",
     # Putaran susulan (M36 d) — piutang buku besar PER PESANAN di alur pesanan (`/sales-orders/{id}/journey`).
     "ar_ledger",
-})
+}) | KUNCI_GERBANG_BAYAR
+#: Wadah yang semua angkanya uang, apa pun nama isiannya: potret kredit pesanan.
+WADAH_UANG = frozenset({"exposure", "limit"})
 #: G5-A — kartu angka beranda & laporan: penjualan hari ini/bulan ini dan uang masuk bulan ini (nama kuncinya tidak memuat
 #: kata uang, jadi tidak tertangkap `POLA_UANG`).
 KUNCI_KPI_PENJUALAN = KUNCI_PENJUALAN | frozenset({"today", "mtd", "collected_mtd"})
@@ -423,7 +433,7 @@ KUNCI_UANG_GUDANG = frozenset({
     "harga", "harga_jual", "harga_beli", "harga_satuan", "harga_bahan", "price_per_unit", "contract_price",
     "contract_value_cap", "value_remaining", "value_called", "subtotal", "line_total", "total_amount", "grand_total",
     "order_total", "total_harga", "total_nilai", "dpp", "dpp_amount", "ppn", "ppn_amount", "tax_amount", "discount_amount",
-    "discount_total", "amount", "paid", "paid_amount", "paid_recorded", "paid_titipan_pending", "required", "shortfall",
+    "discount_total", "amount", "paid_amount",
     "outstanding", "book_value", "book_value_rolls", "claim_value_total", "claim_value", "material_value", "service_value",
     "output_value", "service_amount", "service_cost", "planned_service_cost", "tariff", "tariff_rate", "tariff_total",
     "tariff_plan", "tariff_original", "tariff_base_equivalent", "tariff_actual", "aux_total", "costing",
@@ -442,7 +452,7 @@ KUNCI_UANG_GUDANG = frozenset({
     "items_discount_total", "blanket_value", "budget_check",   # isi pesanan beli
     "unbilled_received", "paid_total", "over_billed", "over_paid", "book_value_diff", "purchase_ytd", "value_sen",
     "pembulatan", "unlinked",   # PP-13, PP-22 — selisih receh kontrabon, saldo barang belum ditagih tanpa PO
-})
+}) | KUNCI_GERBANG_BAYAR
 #: PP-07 — kebalikan daftar di atas: angka yang BOLEH dibaca petugas gudang di pesanan pembelian, retur ke pemasok, penerimaan, tagihan, dan kontrabon.
 #: Daftar isian uang selalu kalah cepat dari isian baru, jadi yang diperiksa kebalikannya (`nominal.angka_bukan_uang`): angka yang terbaca dan tidak ada
 #: di sini = pemeriksa MERAH (`tests_mem/test_GB_PP07_gudang_angka_dikenal.py`). Isian baru: samarkan di atas, atau daftarkan di sini bila memang bukan

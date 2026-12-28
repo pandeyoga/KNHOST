@@ -792,12 +792,14 @@ async def buka_tahan_bayar(order_ids: List[str], actor: Dict[str, Any], why: str
         from services import pay_hold_service as _phs
         tahan = [o["id"] async for o in db.sales_orders.find(
             {"id": {"$in": ids}, **_phs.saringan_ditahan()}, {"_id": 0, "id": 1})]
-        for oid in tahan:
+        from services import syarat_kirim   # C5 — banyak pesanan sekaligus: sisanya menyusul di latar, uangnya dijawab dulu
+        for oid in tahan[:syarat_kirim.LANGSUNG]:
             try:
                 if await _phs.clear_if_paid(oid, actor, why=why):
                     out.append(oid)
             except Exception as exc:  # noqa: BLE001
                 logger.warning("[pay_hold] buka tahan bayar %s sesudah %s gagal: %s", oid, why, exc)
+        syarat_kirim.menyusul(lambda oid: _phs.clear_if_paid(oid, actor, why=why), tahan[syarat_kirim.LANGSUNG:])
     except Exception as exc:  # noqa: BLE001
         logger.warning("[pay_hold] pemeriksaan tahan bayar sesudah %s gagal: %s", why, exc)
     return out

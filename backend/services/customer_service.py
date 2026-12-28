@@ -140,6 +140,11 @@ def _order_grand_total(o: Dict[str, Any]) -> float:
     return round(base + extra, 2) if extra else base
 
 
+def ongkir_ditagih(o: Dict[str, Any]) -> float:
+    """Ongkir yang ditagihkan di atas nilai pesanannya (baris `extra_billing_lines` berjenis ongkir)."""
+    return round(sum(float(x.get("gross") or 0) for x in (o.get("extra_billing_lines") or []) if isinstance(x, dict) and x.get("jenis") == "ongkir"), 2)
+
+
 def _order_paid(o: Dict[str, Any]) -> float:
     return sum(float(p.get("amount", 0) or 0) for p in (o.get("payments") or []))
 

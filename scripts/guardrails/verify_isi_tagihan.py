@@ -41,8 +41,6 @@ BACA = {"find", "find_one", "count_documents", "distinct", "aggregate"}
 BOLEH_KUNCI = {"services/config_simulator.py"}
 BOLEH_COCOK = {"services/config_simulator.py": "contoh hitungan di Pusat Pengaturan",
                "services/contra_bon_service.py": "alasan pengecualian kontrabon dari satu tagihan (tanpa basis data)"}
-#: Berkas yang sedang dikerjakan paket lain; dibetulkan di sana.
-BOLEH_NOL = {"services/dispatch_payment_gate.py"}
 ISI = {"supplier_invoice_no", "nomor_kunci", "bill_date", "ppn_amount", "supplier_npwp"}
 #: Tempat mencatat → pemeriksa yang wajib dipanggilnya (langsung atau lewat pembantu di berkas yang sama).
 PINTU: Dict[Tuple[str, str], Tuple[str, ...]] = {
@@ -133,7 +131,7 @@ def periksa(root: Path = ROOT) -> Guard:
         for n in ast.walk(pohon):
             if isinstance(n, ast.Constant) and n.value in KUNCI and nama not in BOLEH_KUNCI:
                 g.add(f"[2] {nama}:{n.lineno} membaca pengaturan {n.value} sendiri. Pakai isi_tagihan.ambang, tanggal_faktur, atau wajib_lampiran.")
-            if isinstance(n, ast.BoolOp) and isinstance(n.op, ast.Or) and nama not in BOLEH_NOL:
+            if isinstance(n, ast.BoolOp) and isinstance(n.op, ast.Or):
                 kolom = [_kolom_dibaca(v) for v in n.values]
                 if "grand_total" in kolom and "total_amount" in kolom[kolom.index("grand_total"):]:
                     g.add(f"[8] {nama}:{n.lineno} membaca nilai nol sebagai tidak terisi. Pakai core_utils.total_dokumen.")

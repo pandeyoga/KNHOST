@@ -77,10 +77,12 @@ def derive_stage_substatus(order: Dict[str, Any]) -> Tuple[str, List[str]]:
     pesanan `approved` → `menunggu_bayar` ("Menunggu bayar") menggantikan "Stok siap — bisa di-confirm"."""
     stage, subs = _derive_dasar(order)
     o = order or {}
-    if o.get("pay_hold") and o.get("status") == "approved":
+    # C5 — tugas gudangnya menunggu bayar (sisa pesanan yang stoknya baru tiba, pesanan khusus yang barangnya sudah diterima)
+    tugas_menunggu = "bayar" in ((o.get("tugas_tertahan") or {}).get("sebab") or []) and o.get("status") not in TANPA_TAHAN
+    if (o.get("pay_hold") and o.get("status") == "approved") or tugas_menunggu:
         subs = [SUB_MENUNGGU_BAYAR, *[s for s in subs if s not in (SUB_MENUNGGU_BAYAR, "siap_confirm")]]
     if o.get("credit_hold") and (o.get("status") or "reserved") not in TANPA_TAHAN:
-        return stage, ["tahan_kredit", *[s for s in subs if s != "tahan_kredit"]]
+        return stage, ["tahan_kredit", *[s for s in subs if s not in ("tahan_kredit", "siap_confirm")]]   # C5 — ditahan ≠ "bisa di-confirm"
     return stage, subs
 
 
@@ -197,7 +199,7 @@ async def backfill_so_status(database) -> Dict[str, int]:
     """Backfill `stage`+`sub_status` ke SEMUA sales_orders (idempotent, additive).
     Tidak menyentuh `status`. Return statistik {updated, total, invalid}."""
     orders = await database.sales_orders.find(
-        {}, {"_id": 0, "id": 1, "status": 1, "has_backorder": 1, "backorders": 1, "credit_hold": 1, "pay_hold": 1,
+        {}, {"_id": 0, "id": 1, "status": 1, "has_backorder": 1, "backorders": 1, "credit_hold": 1, "pay_hold": 1, "tugas_tertahan": 1,
              "approval_required": 1, "required_approval_role": 1, "pending_approvals": 1, "verification.status": 1,
              "admin_verified": 1}
     ).to_list(None)

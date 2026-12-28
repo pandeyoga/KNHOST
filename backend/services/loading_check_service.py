@@ -418,14 +418,10 @@ async def dispatch_guard(order_id: Optional[str], warehouse_id: Optional[str] = 
     Penerbitnya mengulang `pastikan_muat` di dalam kunci pesanan (`cek_muat=True`)."""
     if not order_id:
         return
-    # F-10 (keputusan owner Q-02) — termin CBD/DP: belum dibayar sesuai termin & tanpa pengecualian berizin → 409
-    # (dapat dimatikan per PT lewat `finance.dispatch_payment_gate`).
-    from services import dispatch_payment_gate
-    await dispatch_payment_gate.guard(order_id)
-    # CR-T3 — titik periksa `surat_jalan` (`ar.periksa_kredit_surat_jalan`, bawaan mati) SESUDAH gerbang bayar, SEBELUM
-    # pemeriksaan muat/RFID (logika gerbang RFID tidak diubah): "Tahan kredit" → 409 walau titiknya mati.
-    from services import credit_gate
-    await credit_gate.gate_checkpoint(order_id, credit_gate.SURAT_JALAN)
+    # C5 — syarat bayar (F-10 CBD/DP, CR-T3 menunggak) lewat satu pintu, SEBELUM pemeriksaan muat/RFID (logika gerbang RFID tidak
+    # diubah). Penerbitnya menilainya sekali lagi di dalam kunci pesanan.
+    from services import syarat_kirim
+    await syarat_kirim.pastikan_kirim(order_id)
     # BTP-3 (A2-4) — pesanan yang sedang diajukan batal/tutup sisa tidak boleh berangkat sebelum diputus.
     from services import so_cancel_service
     await so_cancel_service.assert_not_pending(order_id)

@@ -3076,6 +3076,10 @@
    "pembayaran-pelanggan",
    "kredit"
   ],
+  "ar.periksa_plafon_di_gudang": [
+   "pembayaran-pelanggan",
+   "kredit"
+  ],
   "ar.eksposur_pesanan_belum_kirim": [
    "pembayaran-pelanggan",
    "kredit"

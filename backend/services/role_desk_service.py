@@ -395,22 +395,22 @@ async def warehouse_queues(scope, ids) -> List[Dict[str, Any]]:
                                                  "task_subtype": {"$ne": "sample_cut"}}, {"_id": 0}).sort("created_at", 1)]
     po = await _find("purchase_orders", {**sq_po, "status": {"$in": ["pending", "receiving"]}})
     samples = await _find("wms_tasks", {**sq, "task_subtype": "sample_cut", "status": {"$in": ["created", "picking"]}, "picked_qty": {"$in": [0, 0.0, None]}})
-    # F-10 — SO bertermin CBD/DP yang belum dibayar: baris diberi lencana "tertahan bayar" + kekurangannya.
-    from services import dispatch_payment_gate as _gate
-    holds = await _gate.holds_for_orders(t.get("order_id") for t in tasks if t.get("flow_type") == "outbound")
+    # F-10 — SO bertermin CBD/DP yang belum dibayar: baris diberi lencana "tertahan bayar" atau "ditahan kredit" (C5), tanpa angka uang.
+    from services.syarat_kirim import catatan_meja   # C5 — juga pelanggan yang menunggak
+    tahan = await catatan_meja(t.get("order_id") for t in tasks if t.get("flow_type") == "outbound")
     tugas = [_row(ref_type="wms_task", ref_id=t["id"], number=t.get("number") or t.get("order_number") or t.get("po_number") or t.get("ref_number") or t["id"],
                       title=t.get("customer_name") or t.get("product_name") or t.get("type", "tugas"),
                       # Cek UI UAT v3 (S10) — SO multi-gudang: baris menyebut gudangnya (Woven/Knitting/…).
                       subtitle=" · ".join(x for x in (t.get("flow_type") or t.get("type", ""), _task_qty(t),
                                                       t.get("warehouse_name") or "",
-                                                      _gate.desk_note(holds.get(t.get("order_id")))) if x),
+                                                      (tahan.get(t.get("order_id")) or {}).get("catatan", "")) if x),
                       age_days=_age_days(t.get("created_at")), at=t.get("created_at"),
-                      badge="tertahan bayar" if _gate.desk_note(holds.get(t.get("order_id"))) else t.get("status", ""),
+                      badge=(tahan.get(t.get("order_id")) or {}).get("lencana") or t.get("status", ""),
                       action="Kerjakan",
                       extra={"flow_type": t.get("flow_type") or "", "po_id": t.get("po_id") or "", "status": t.get("status", ""),
                              "order_id": t.get("order_id") or "", "warehouse_id": t.get("warehouse_id") or "",
                              "pekerjaan": pekerjaan_gudang(t) if t.get("order_id") else "",
-                             "payment_blocked": bool(_gate.desk_note(holds.get(t.get("order_id"))))}, entity_id=t.get("entity_id", "")) for t in tasks]
+                             "payment_blocked": t.get("order_id") in tahan}, entity_id=t.get("entity_id", "")) for t in tasks]
     return [
         {**_queue("tugas_wms", "Tugas gudang (terima, picking & kirim)", "Kerjakan urut umur tugas.", tugas,
                   action_label="Kerjakan", owner="warehouse", value_kind="count", value_label="Tugas"), "rows": tugas, "shown": len(tugas)},

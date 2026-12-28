@@ -17,6 +17,8 @@ import { LIVE_TOPICS_WMS } from "../../wms/liveWmsTopics";
 import { JUDUL_TRANSFER_DISETUJUI, JUDUL_TRANSFER_DITOLAK, perluAlasanAturan, setujuiTransfer, tolakTransfer } from "../../wms/transfer/transferDecision";
 import KotakPindai from "../pindai/KotakPindai";
 import usePindai, { samaKode } from "../pindai/usePindai";
+import useIntentKey from "../../../hooks/useIntentKey";
+import { moneyPost } from "../../../utils/moneyRequest";
 import PilihGudang, { useGudangKerja } from "./PilihGudang";
 import { ChipSaring, KartuKerja, Keadaan, Kemajuan, MuatLagi, Rinci, Subhalaman, TombolBawah, useMuat } from "./bagian";
 
@@ -63,11 +65,13 @@ function Ajukan({ awal, onTutup, onJadi }) {
       setAsal(r.warehouse_id); setRolls((x) => [r, ...x]); setHasil({ jenis: "cocok", teks: `${r.roll_no} ditambahkan`, rinci: `${rolls.length + 1} roll` });
     } catch (e) { setHasil({ jenis: "gagal", teks: e.response?.status === 404 ? `${kode} tidak dikenal` : apiErrorText(e, "Belum terbaca.") }); } finally { setSibuk(""); }
   };
+  const niat = useIntentKey("trf");
   const simpan = async () => {
     setSibuk("simpan"); setGalat("");
     const per = {}; rolls.forEach((r) => { (per[r.product_id] = per[r.product_id] || []).push(r.id); });
     try {
-      const { data } = await axios.post(`${API}/transfers`, { source_warehouse_id: dari, dest_warehouse_id: tujuan, notes: catatan, items: Object.entries(per).map(([product_id, roll_ids]) => ({ product_id, roll_ids, qty: 0 })) });
+      const isi = { source_warehouse_id: dari, dest_warehouse_id: tujuan, notes: catatan, items: Object.entries(per).map(([product_id, roll_ids]) => ({ product_id, roll_ids, qty: 0 })) };
+      const { data } = await niat.send(isi, (k) => moneyPost(`${API}/transfers`, isi, k));   // satu tekanan = satu transfer
       const pecah = data.pecahan?.length > 1 ? data.pecahan.map((x) => x.code).join(", ") : data.code;
       notifySuccess("Transfer diajukan", `${pecah}. Menunggu disetujui.`); onJadi();
     } catch (e) { setGalat(apiErrorText(e, "Transfer belum bisa diajukan.")); } finally { setSibuk(""); }

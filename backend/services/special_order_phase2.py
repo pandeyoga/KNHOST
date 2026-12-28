@@ -867,8 +867,15 @@ async def sesudah_tahanan_lepas(roll: Dict[str, Any]) -> None:
             await db.special_orders.update_one({"id": od_id}, {"$set": {"shipping_error": str(exc)}})
 
 
+PEMROSES = {"id": "", "name": "Sistem (OD)", "role": "system"}
+#: Pesanan penjualan yang belum masuk gudang; barangnya tiba di status mana pun ini (pesanan khusus tidak menunggu "Periksa & lepas").
+BELUM_DI_GUDANG = ["draft", "reserved", "waiting_approval", "waiting_stock", "approved"]
+
+
 async def on_goods_received(od_id: str) -> Dict[str, Any]:
-    """PO OD diterima gudang: stok → SO OD direservasi, tugas outbound (Surat Jalan) lahir otomatis."""
+    """PO OD diterima gudang: stok → SO OD direservasi, lalu tugas outbound (Surat Jalan) lahir lewat pintu yang sama dengan pesanan
+    biasa. C5 — barangnya selalu dipesan dulu; CBD/DP yang belum dibayar atau pelanggan yang menunggak menahan tugasnya
+    (`{"tertahan": kalimat}`), dan tugas itu turun sendiri begitu dibayar atau diizinkan. Aman diulang."""
     od = await db.special_orders.find_one({"id": od_id}, {"_id": 0})
     if not od:
         return {}
@@ -878,8 +885,9 @@ async def on_goods_received(od_id: str) -> Dict[str, Any]:
     so = await db.sales_orders.find_one({"id": so_id}, {"_id": 0})
     if not so or so.get("status") in ("cancelled", "done", "shipped"):
         return {"skipped": (so or {}).get("status")}
+    from services import syarat_kirim
     from services.backorder_service import auto_fulfill_backorders
-    from services.fulfillment_status import create_outbound_tasks_for_order, recompute_so_status
+    from services.pay_hold_service import MenungguBayar
     # FE-01 — baris SO adalah sumber setelah konversi: OD multi-item memenuhi backorder SEMUA produknya.
     pids = list(dict.fromkeys(i.get("product_id") for i in so.get("items") or [] if i.get("product_id")))
     if not pids:
@@ -891,36 +899,81 @@ async def on_goods_received(od_id: str) -> Dict[str, Any]:
     so = await db.sales_orders.find_one({"id": so_id}, {"_id": 0})
     if not (so.get("allocations") or []):
         raise ODError("Stok hasil PO belum bisa direservasi ke SO (mungkin masih karantina QC). Ulangi 'Siapkan pengiriman' setelah QC.")
-    tasks = await create_outbound_tasks_for_order(so_id, "Sistem (OD)")
-    if not tasks:
-        # Cek UI UAT v3 (S13) — OD multi-item: PO item kedua tiba SETELAH tugas item pertama lahir → dulu stoknya
-        # berkomitmen ke SO tetapi tidak pernah punya tugas ambil. Buat tugas hanya untuk produk yang belum bertugas.
-        have = set(await db.wms_tasks.distinct("product_id", {"order_id": so_id, "flow_type": "outbound"}))
-        missing = {a["product_id"] for a in so.get("allocations") or [] if a.get("product_id")} - have
-        if have and missing:
-            tasks = await create_outbound_tasks_for_order(so_id, "Sistem (OD)", only_products=missing)
-    if tasks:
-        # G2-C — pesanan yang dibatalkan di sela penerimaan tidak dihidupkan lagi oleh pekerjaan otomatis ini.
-        await pintu_status.tulis("sales_orders", {"id": so_id, "status": {"$ne": "cancelled"}}, {"$set": {"status": "confirmed", "confirmed_at": now_iso(), "confirmed_by": "Sistem (OD)",
-                                                                  "admin_verified": True, "updated_at": now_iso()},
-                                                         "$push": {"timeline": {"id": new_id("tl"), "event": "confirmed", "label": "Dikonfirmasi otomatis — barang pesanan khusus diterima gudang",
-                                                                                "by": "Sistem (OD)", "at": now_iso()}}},
-                                 aktor="Sistem", catatan="Dikonfirmasi otomatis: barang pesanan khusus diterima gudang")
-        # LB-T2 (R6) — SO OD tidak ditahan bayar di gudang (gerbang surat jalan tetap); penanda yang tersisa dicabut.
-        from services import pay_hold_service as _phs
-        await _phs.drop(so_id)
-    await recompute_so_status(so_id)
-    # 23 Okt — tugas ambil bisa lahir lewat jalur lain (pemenuhan backorder SO); dulu OD hanya mencatat tugas dari
-    # panggilan ini (tugas item ke-2 hilang dari OD) dan riwayat menulis "0 tugas Surat Jalan lahir" berulang.
-    all_ids = [t["id"] async for t in db.wms_tasks.find({"order_id": so_id, "flow_type": "outbound"}, {"_id": 0, "id": 1})]
-    upd: Dict[str, Any] = {"$set": {"shipping_error": "", "updated_at": now_iso()},
-                           "$addToSet": {"outbound_task_ids": {"$each": all_ids}}}
-    if tasks:
-        upd["$push"] = {"status_history": {"status": od.get("status"), "timestamp": now_iso(), "user": "Sistem (OD)",
-                                           "note": f"Barang diterima → {len(tasks)} tugas Surat Jalan lahir otomatis untuk SO {so.get('number')}"}}
-    await db.special_orders.update_one({"id": od_id}, upd)
+    try:
+        await _ke_gudang(so)
+    except (syarat_kirim.Tertahan, MenungguBayar) as exc:
+        return await _tertahan(od, so_id, getattr(exc, "sebab", None) or [syarat_kirim.BAYAR])
+    baru = await catat_tugas_gudang(so, sejak=od)
     await mark_ready_if_all_received(od_id, "Sistem (barang tersedia)")   # G1-H — stok yang baru dicadangkan bisa melengkapi barangnya
-    return {"tasks": len(tasks), "so_number": so.get("number")}
+    return {"tasks": baru, "so_number": so.get("number")}
+
+
+async def catat_tugas_gudang(so: Dict[str, Any], sejak: Optional[Dict[str, Any]] = None) -> int:
+    """Tugas gudang pesanan ini dicatat di pesanan khususnya; dipanggil pembuat tugasnya, dari jalur mana pun lahirnya (penerimaan barang,
+    sisa yang stoknya baru tiba, syarat bayar yang baru terpenuhi). Aman diulang. → banyaknya yang baru, dibanding `sejak`."""
+    od = await _od_of_so(so["id"])
+    if not od:
+        return 0
+    ids = [t["id"] async for t in db.wms_tasks.find({"order_id": so["id"], "flow_type": "outbound"}, {"_id": 0, "id": 1})]
+    baru = [x for x in ids if x not in set(od.get("outbound_task_ids") or [])]
+    ubah = {"$set": {"shipping_error": "", "updated_at": now_iso()}, "$addToSet": {"outbound_task_ids": {"$each": ids}}}
+    catat = {"$push": {"status_history": {"status": od.get("status"), "timestamp": now_iso(), "user": "Sistem (OD)",
+                                          "note": f"Barang diterima → {len(baru)} tugas Surat Jalan lahir otomatis untuk SO {so.get('number')}"}}}
+    # satu tulisan: catatannya sekali saja walau dua penerimaan selesai bersamaan atau servernya mati di sini
+    if not baru or not (await db.special_orders.update_one({"id": od["id"], "outbound_task_ids": {"$ne": baru[0]}}, {**ubah, **catat})).matched_count:
+        if baru or od.get("shipping_error"):
+            await db.special_orders.update_one({"id": od["id"]}, ubah)
+    return len([x for x in ids if x not in set((sejak or od).get("outbound_task_ids") or [])])
+
+
+async def _ke_gudang(so: Dict[str, Any]) -> None:
+    """Pesanan yang belum masuk gudang dilepas utuh; yang sudah (barang berikutnya tiba) dilengkapi tugasnya."""
+    from services.doc_events import oleh_sistem
+    from services.fulfillment_status import kurang_tugas, lahirkan_tugas
+    from services.so_lifecycle_service import lepas_ke_gudang
+    if so.get("status") in BELUM_DI_GUDANG:
+        try:
+            with oleh_sistem("Dikonfirmasi otomatis: barang pesanan khusus diterima gudang"):
+                await lepas_ke_gudang(so["id"], PEMROSES, dari=BELUM_DI_GUDANG, catatan="special_order_to_warehouse",
+                                      isian={"admin_verified": True})
+            return
+        except HTTPException as exc:   # penerimaan lain pesanan yang sama melepasnya lebih dulu
+            if not (isinstance(exc.detail, dict) and exc.detail.get("code") == "INVALID_TRANSITION"):
+                raise
+    so = await db.sales_orders.find_one({"id": so["id"]}, {"_id": 0}) or {}
+    if so.get("tugas_tertahan") or await kurang_tugas(so):
+        await lahirkan_tugas(so["id"], PEMROSES)
+
+
+async def _tertahan(od: Dict[str, Any], so_id: str, sebab: List[str]) -> Dict[str, Any]:
+    """C5 — barangnya sudah dipesan, tugas gudangnya menunggu bayar atau izin. Pesanannya menjadi Disetujui supaya masa pesannya tidak
+    menggugurkannya; tahan bayar (tanpa batas waktu) dan kode bayarnya lahir seperti pesanan lain."""
+    from services import pay_hold_service as _phs
+    from services import syarat_kirim
+    from services.roll_service import set_order_rolls_status
+    from services.sales_order_helpers import so_transition
+    so = await db.sales_orders.find_one({"id": so_id}, {"_id": 0}) or {}
+    if so.get("status") in BELUM_DI_GUDANG:
+        await syarat_kirim.tandai(so_id, sebab, [a.get("id") for a in so.get("allocations") or []], lengkap=False)   # yang terputus diteruskan `sapu`
+        if so["status"] != "approved":
+            so = await so_transition(so_id, [so["status"]], "approved", PEMROSES["name"], "special_order_goods_reserved", {"admin_verified": True})
+        await set_order_rolls_status(so_id, "committed")
+        await _phs.start(so, PEMROSES)
+        so = await db.sales_orders.find_one({"id": so_id}, {"_id": 0}) or so
+    kalimat = "Barang sudah dipesan untuk pesanan ini, belum disiapkan gudang. " + syarat_kirim.untuk_gudang(so, sebab)["kalimat"]
+    await db.special_orders.update_one({"id": od["id"], "shipping_error": {"$ne": kalimat}}, {
+        "$set": {"shipping_error": kalimat, "updated_at": now_iso()},
+        "$push": {"status_history": {"status": od.get("status"), "timestamp": now_iso(), "user": "Sistem (OD)", "note": kalimat}}})
+    await mark_ready_if_all_received(od["id"], "Sistem (barang tersedia)")
+    if so.get("status") in BELUM_DI_GUDANG:
+        await syarat_kirim.penahanan_lengkap(so_id)
+    return {"tasks": 0, "so_number": so.get("number"), "tertahan": kalimat}
+
+
+async def lanjut_kirim(so: Dict[str, Any]) -> bool:
+    """C5 — syarat bayarnya baru terpenuhi (`syarat_kirim.lanjutkan`): seluruh jalurnya diulang, jadi catatan di pesanan khususnya ikut."""
+    od = await _od_of_so(so["id"])
+    return bool(od and (await on_goods_received(od["id"])).get("tasks"))
 
 
 async def _catat_kiriman_sebagian(od: Dict[str, Any], so: Dict[str, Any]) -> None:

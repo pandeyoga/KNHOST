@@ -263,14 +263,16 @@ async def _serahkan(order: Dict[str, Any], n: Dict[str, Any]) -> float:
 # ── lepas semuanya: pesanannya kembali ke draf ────────────────────────────────────────────────────────
 async def lepas_semua(order: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     from services import niat
-    kunci = await saga.claim("sales_orders", order["id"], "release_reservation", precondition={"status": order["status"]}, actor=actor["name"],
-                             niat={"perbuatan": new_id("lpr"), "dari": order["status"], "pelaku": niat.pelaku(actor)})
-    return await niat.jalankan("sales_orders", kunci, _tuntaskan_lepas_semua)
+    async with kunci_pesanan(order["id"], "melepas reservasi"):   # PINDAH-1 — rollnya tidak keburu dikirim ke gudang lain di tengahnya
+        kunci = await saga.claim("sales_orders", order["id"], "release_reservation", precondition={"status": order["status"]}, actor=actor["name"],
+                                 niat={"perbuatan": new_id("lpr"), "dari": order["status"], "pelaku": niat.pelaku(actor)})
+        return await niat.jalankan("sales_orders", kunci, _tuntaskan_lepas_semua)
 
 
 async def lanjutkan_lepas_semua(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
     from services import niat
-    return await niat.teruskan("sales_orders", doc, "release_reservation", _tuntaskan_lepas_semua)
+    async with kunci_pesanan(doc["id"], "melepas reservasi"):
+        return await niat.teruskan("sales_orders", doc, "release_reservation", _tuntaskan_lepas_semua)
 
 
 async def _tuntaskan_lepas_semua(order: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:

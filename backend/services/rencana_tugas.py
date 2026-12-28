@@ -291,6 +291,40 @@ async def bagi(order_id: str) -> Dict[str, List[str]]:
     raise HTTPException(status_code=409, detail="Pesanan ini terus berubah bersamaan. Muat ulang lalu coba lagi.")
 
 
+async def sisihkan(order_id: str, batas: Dict[str, float]) -> Dict[str, Tuple[str, float]]:
+    """C5 — alokasi yang tumbuh melebihi `batas` {id alokasi: jumlah yang boleh di tugasnya sekarang} dibagi dua: bagian pertama tetap ber-id
+    sama, kelebihannya jadi alokasi sendiri yang menunggu syarat bayar. → {id alokasi: (id alokasi kelebihannya, jumlah yang tetap)}; id yang
+    sama dengan jumlah 0 = rollnya tidak bisa dibagi, jadi seluruhnya menunggu. Rollnya dipilih seperti membagi kiriman (`rancang`), dan aman diulang bila terhenti di tengah."""
+    order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0}) or {}
+    utuh = {i["product_id"] for i in order.get("items") or [] if i.get("purchase_mode") == "roll"}
+    lama, out, jadi = order.get("allocations") or [], [], {}
+    for a in await _samakan(order_id, lama):
+        boleh, semua = _sen(batas.get(a.get("id"), a.get("quantity"))), _sen(a.get("quantity"))
+        if semua <= boleh:
+            out.append(a)
+            continue
+        if not a.get("rolls") and boleh > 0:   # alokasi lama tanpa daftar roll: jumlahnya saja yang dibagi
+            isi, belah = [{**a, "quantity": boleh / 100}, {**a, "quantity": (semua - boleh) / 100}], []
+        else:
+            isi, belah = rancang([{"id": k, "cara": "kirim", "baris": [{"product_id": a["product_id"], "qty_dasar": n / 100}]}
+                                  for k, n in (("jalan", boleh), ("tunggu", semua - boleh))], [{**a, "rencana_id": ""}], set(), utuh=utuh)
+            isi.sort(key=lambda x: x["rencana_id"] != "jalan")
+        if len(isi) != 2 or _sen(isi[0]["quantity"]) > boleh:
+            jadi[a["id"]] = (a["id"], 0.0)
+            out.append(a)
+            continue
+        for op in belah:
+            await _belah(order_id, op)
+        jadi[a["id"]] = (new_id("alloc"), round(float(isi[0]["quantity"]), 2))
+        for x, tetap in ((isi[0], {"id": a["id"]}), (isi[1], {"id": jadi[a["id"]][0], "asal_alokasi": a["id"]})):
+            x = {k: v for k, v in x.items() if k not in ("rencana_id", "asal_alokasi")}
+            out.append({**x, **({"rencana_id": a["rencana_id"]} if a.get("rencana_id") else {}), **tetap})
+    if jadi and not (await db.sales_orders.update_one({"id": order_id, "allocations": lama}, {"$set": {"allocations": out, "updated_at": now_iso()}})).matched_count:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=409, detail="Pesanan ini baru saja berubah. Muat ulang lalu coba lagi.")
+    return jadi
+
+
 # ── tugas gudang ────────────────────────────────────────────────────────────────────────────────────────────────────
 def _tahan(cara: str, tanggal: str) -> bool:
     from services.analytics_time import now_wib

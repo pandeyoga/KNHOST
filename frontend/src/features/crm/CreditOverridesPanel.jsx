@@ -23,11 +23,10 @@ import { fmtDate } from "./crmUtils";
 import { can } from "../../config/roles";
 import { docStatusLabel } from "../../utils/docStatus";
 import useIntentKey from "../../hooks/useIntentKey";
-import { moneyPost } from "../../utils/moneyRequest";
 import { apiErrorText } from "../../utils/apiError";
 import { Angka, useHalaman } from "../finance/tabelUang";
 import CustomerExposureBox from "./CustomerExposureBox";
-import { scopeLabel } from "./creditOverrideUi";
+import { putusIzinKredit, scopeLabel } from "./creditOverrideUi";
 
 /** Izin disetujui yang lewat masa berlaku = Kedaluwarsa. */
 const keadaan = (r) => (r.status === "approved" && r.expired ? "expired" : r.status);
@@ -83,7 +82,7 @@ export default function CreditOverridesPanel({ currentUser }) {
   async function decide(row, decision, reason) {
     const body = { decision, reason };
     try {
-      await intent.send(body, (k) => moneyPost(`${API}/credit-overrides/${row.id}/decision`, body, k));
+      await intent.send(body, (k) => putusIzinKredit(row.id, body, k));
       setConfirm(null); setBuka(null);
       setNotice(`Izin kredit ${row.customer_name} ${decision === "approve" ? "disetujui" : "ditolak"}.`);
       load();

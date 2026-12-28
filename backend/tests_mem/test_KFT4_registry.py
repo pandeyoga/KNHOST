@@ -43,6 +43,7 @@ PMT4_PEMBAYARAN_PELANGGAN = 3
 #: CR-T3 — sembilan kunci gerbang kredit di "Pembayaran pelanggan" (id lama `uang-masuk`): delapan `ar.*` di "Peringatan
 #: & blokir kredit", `finance.tahan_kirim_tunai` di "Syarat bayar".
 CRT3_PEMBAYARAN_PELANGGAN = 9
+C5_PEMBAYARAN_PELANGGAN = 1   # ar.periksa_plafon_di_gudang
 #: G1-A — `finance.tunai_belum_disetor_dihitung` (10-CC-01, Syarat bayar) dan `payment.alasan_min_huruf` (10-CC-03,
 #: Kwitansi pelanggan) di "Pembayaran pelanggan".
 G1A_PEMBAYARAN_PELANGGAN = 2
@@ -174,7 +175,8 @@ async def test_KFT4_U4_effective_menerima_id_kelompok_lama(klien, kepala_admin):
     assert items and {it["group"] for it in items} == {"pembayaran-pelanggan"}
     assert len(items) == len(registry.by_group("pembayaran-pelanggan")) == 24 + KFT7_PEMBAYARAN_PELANGGAN \
         + CRT1_PEMBAYARAN_PELANGGAN + PMT2_PEMBAYARAN_PELANGGAN + PMT3_PEMBAYARAN_PELANGGAN \
-        + PMT4_PEMBAYARAN_PELANGGAN + CRT3_PEMBAYARAN_PELANGGAN + G1A_PEMBAYARAN_PELANGGAN + G2D_PEMBAYARAN_PELANGGAN
+        + PMT4_PEMBAYARAN_PELANGGAN + CRT3_PEMBAYARAN_PELANGGAN + G1A_PEMBAYARAN_PELANGGAN + G2D_PEMBAYARAN_PELANGGAN \
+        + C5_PEMBAYARAN_PELANGGAN
     r = await klien.get("/api/config/effective", headers=kepala_admin, params={"group": "dokumen"})
     assert r.status_code == 200, r.text
     assert {it["group"] for it in r.json()["items"]} == {"pengingat-dokumen"}   # G7-L6 — dulu {"persetujuan"}

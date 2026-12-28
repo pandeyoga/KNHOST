@@ -4,6 +4,7 @@ import { XCircle, Clock3, PackageX, ShieldAlert, Send, FileText, AlertTriangle, 
 import { can, roleLabel } from "../../config/roles";
 import { formatCurrency, formatDateTime, formatQty, isMasked } from "../../utils/formatters";
 import { taxBreakdownRows, taxRuleRows } from "../../utils/taxBreakdown";   // K-03 (26 Okt) — rincian PPN seragam layar & PDF
+import { masaPesanBerjalan } from "../../utils/soStatus";
 import { hasPartialBackorder, isBackorderSo, isClosedSo, kalimatKekurangan, lotModeLabel, lotSelectionLabel, allocationExplain } from "./soStatusView";
 import { StagePill, SubStatusChips } from "../../components/SoStatusBadges";
 import { QcStatusBadge, soQcStatus } from "../../components/QcStatusBadge";
@@ -189,7 +190,7 @@ export function OrderDetailPanel({
             <CustomerCardLink id={sel.customer_id} name={sel.customer_name} perms={user?.permissions} testId="order-customer-card" /></p>
           <p className="text-fs-12 text-kn-text-2">{sel.customer_city || sel.shipping_city || "—"} · Sales: {sel.sales_name || "—"}</p>
           {/* G2-06 — dulu tanggal ungu tanpa label ("28/10/2026, 12.53.59"), juga pada SO batal/selesai. */}
-          {sel.reservation_expires_at && ["reserved", "waiting_approval", "approved", "waiting_stock", "draft"].includes(sel.status) && (
+          {masaPesanBerjalan(sel) && (
             <p data-testid="order-expiry-detail" className="mt-0.5 flex items-center gap-1 text-fs-12 text-kn-text-2">
               <Clock3 size={11} /> Reservasi berlaku s/d {formatDateTime(sel.reservation_expires_at)}
             </p>

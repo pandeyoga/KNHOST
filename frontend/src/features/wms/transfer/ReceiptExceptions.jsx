@@ -10,7 +10,8 @@ import ResponsiveTable from "../../../components/ResponsiveTable";
 import { formatDateTime } from "../../../utils/formatters";   // FIX-8 (G-OUT-01) — waktu WIB
 
 const KIND = { missing: "Tidak tiba", wrong_roll: "Roll salah", damaged: "Rusak", rule_violation: "Aturan gudang", other: "Lainnya" };
-const HASIL = { return_to_source: "Dikembalikan ke gudang asal", close_note: "Ditutup dengan catatan" };
+const HASIL = { return_to_source: "Dikembalikan ke gudang asal", close_note: "Ditutup dengan catatan",
+  received: "Rollnya ternyata tiba dan diterima", received_hold: "Diterima dengan pengecualian aturan" };
 
 export default function ReceiptExceptions({ transfer, data, open, isSup, rolls = [], onDone }) {
   const [rollId, setRollId] = useState("");

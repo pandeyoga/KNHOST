@@ -18,7 +18,7 @@ import Button from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
 import axios, { API } from "../../services/apiClient";
 import { can } from "../../config/roles";
-import { formatCurrency, formatDate, formatDecimal } from "../../utils/formatters";
+import { formatCurrency, formatDate, formatDecimal, isMasked } from "../../utils/formatters";
 import ReceivePaymentModal from "../finance/payments/ReceivePaymentModal";   // MN-T3 — satu form terima pembayaran
 import LaporBayarDialog from "./payReport/LaporBayarDialog";
 import PayReportList from "./payReport/PayReportList";
@@ -47,6 +47,7 @@ const teksBatas = (dueAt) => {
 export function GateSummary({ gate, testPrefix = "gate", held = false }) {
   if (!gate?.applies) return null;
   const rel = gate.released;
+  const samar = isMasked(gate.required);   // pembacanya tidak melihat uang (gudang): kalimatnya tanpa angka
   const tone = gate.blocked ? "bg-kn-danger-soft text-kn-danger-text" : rel ? "bg-kn-warning-soft text-kn-warning-text" : "bg-kn-success-soft text-kn-success-text";
   return (
     <div className={`rounded-lg p-2.5 text-fs-13 ${tone}`} data-testid={`${testPrefix}-summary`}>
@@ -54,14 +55,20 @@ export function GateSummary({ gate, testPrefix = "gate", held = false }) {
         {gate.blocked ? <ShieldAlert size={13} /> : <ShieldCheck size={13} />}
         {gate.blocked ? "Tertahan, belum dibayar sesuai termin" : rel ? "Boleh kirim, pengecualian berizin" : "Boleh kirim, termin terpenuhi"}
       </p>
-      <p className="mt-0.5">
+      {samar ? <p className="mt-0.5" data-testid={`${testPrefix}-samar`}>Termin <b>{gate.term_name}</b>{gate.blocked ? ". Tunggu Finance mencatat pembayarannya." : "."}</p> : <p className="mt-0.5">
         Termin <b>{gate.term_name}</b>: wajib dibayar {formatCurrency(gate.required)} ({formatDecimal(gate.dp_percent)}%) sebelum kirim ·
         sudah dibayar <b data-testid={`${testPrefix}-paid`}>{formatCurrency(gate.paid)}</b>
         {gate.shortfall > 0 && <> · kurang <b data-testid={`${testPrefix}-shortfall`}>{formatCurrency(gate.shortfall)}</b></>}
-      </p>
+      </p>}
       {rel && (
         <p className="mt-0.5" data-testid={`${testPrefix}-release-info`}>
           Pengecualian oleh {rel.by} ({new Date(rel.at).toLocaleString("id-ID")}): “{rel.reason}”
+        </p>
+      )}
+      {gate.release_exceeded && (   // C5 — izinnya berlaku sampai kekurangan yang dilihat pemberinya
+        <p className="mt-0.5" data-testid={`${testPrefix}-release-exceeded`}>
+          {samar ? `Izin dari ${gate.release_exceeded.by} tidak berlaku lagi karena nilai pesanannya naik. Perlu izin baru dari Finance.`
+            : `Izin dari ${gate.release_exceeded.by} hanya sampai kekurangan ${formatCurrency(gate.release_exceeded.shortfall_at_release)}. Kekurangannya sekarang lebih besar, jadi perlu izin baru.`}
         </p>
       )}
       {gate.blocked && (
@@ -134,9 +141,17 @@ export default function DispatchPaymentGatePanel({ orderId, currentUser, onChang
       {order?.pay_hold?.due_at && (
         <p className="text-fs-12 font-semibold text-kn-warning-text" data-testid={`${testPrefix}-batas`}>{teksBatas(order.pay_hold.due_at)}</p>
       )}
-      {canReport && (
-        <button type="button" className="primary-button btn-sm whitespace-nowrap" data-testid={`${testPrefix}-lapor-open`}
-                onClick={() => setLapor(true)}>Lapor bayar</button>
+      {(canReport || canReceipt) && (
+        <div className="flex flex-wrap gap-2">
+          {canReport && (
+            <button type="button" className="primary-button btn-sm whitespace-nowrap" data-testid={`${testPrefix}-lapor-open`}
+                    onClick={() => setLapor(true)}>Lapor bayar</button>
+          )}
+          {canReceipt && (
+            <button type="button" className="primary-button btn-sm whitespace-nowrap" data-testid={`${testPrefix}-receipt-open`}
+                    onClick={() => setPaying(true)}>{cashOnly ? "Terima tunai" : "Terima pembayaran"} ({formatCurrency(gate.shortfall)})</button>
+          )}
+        </div>
       )}
       {lapor && (
         <LaporBayarDialog order={order} shortfall={gate.shortfall} camera={camera} onClose={() => setLapor(false)}
@@ -146,10 +161,6 @@ export default function DispatchPaymentGatePanel({ orderId, currentUser, onChang
         <PayReportList reports={reports.items} canDecide={canDecide && reports.bisa_putuskan !== false}
                        canCreate={can(perms, "payment_report", "create") && reports.bisa_lapor !== false}
                        onChanged={() => { loadReports(); load(); onChanged?.(); }} />
-      )}
-      {canReceipt && (
-        <button type="button" className="primary-button btn-sm whitespace-nowrap" data-testid={`${testPrefix}-receipt-open`}
-                onClick={() => setPaying(true)}>{cashOnly ? "Terima tunai" : "Terima pembayaran"} ({formatCurrency(gate.shortfall)})</button>
       )}
       {paying && (
         <ReceivePaymentModal customerId={customerId} customerName={customerName} preselectOrderId={orderId} cashOnly={cashOnly}
