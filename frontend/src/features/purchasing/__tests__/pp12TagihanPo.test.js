@@ -75,6 +75,7 @@ describe("hitungan sama dengan server", () => {
     const lima = { billed_qty: "50", price: "105000" };
     expect(hitung(ctx, lima, { sebelumnya: { po1: 750000 } }).overall).toBe("matched");
     expect(hitung(ctx, lima, { sebelumnya: { po1: 1000000 } })).toMatchObject({ overall: "warning", lewatMaks: true, selisihTotal: 1250000 });
+    expect(hitung(ctx, { ...lima, price: "100000.02" }, { sebelumnya: { po1: 1000000 } }).overall).toBe("matched");   // beda pembulatan saja
   });
 
   test("batas PPN dibulatkan ke rupiah penuh", () => {

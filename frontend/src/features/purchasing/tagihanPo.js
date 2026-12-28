@@ -65,7 +65,7 @@ export function hitungTagihanPo(items, { tol = {}, diskonPesanan = 0, ppn, ppnFa
   const p = ppnDari(neto, ppn);
   const ppnRp = p.batas > 0 ? (ppnFaktur === "" || ppnFaktur == null ? p.hitungan : angka(ppnFaktur)) : 0;
   // Batas rupiah dilihat per tagihan, dan per PO bersama faktur sebelumnya: satu selisih besar tidak lewat dengan dipecah ke banyak faktur.
-  const daftarSelisih = Object.entries(selisihPo).filter(([, v]) => v > 0.005).map(([id, v]) => v + angka(sebelumnya[id]));
+  const daftarSelisih = Object.entries(selisihPo).filter(([, v]) => v > 1.005).map(([id, v]) => v + angka(sebelumnya[id]));
   const selisihTotal = Math.max(0, Object.values(selisihPo).reduce((s, v) => s + v, 0), ...daftarSelisih);
   const lewatMaks = maks > 0 && selisihTotal > Math.max(maks, vTol, 1) + 0.005;
   const overall = active.some((r) => r.status === "blocked") ? "blocked" : lewatMaks || active.some((r) => r.status === "warning") ? "warning" : "matched";

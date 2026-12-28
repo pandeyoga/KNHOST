@@ -11,7 +11,9 @@ YANG MERAH (statik, `ast`, atas `backend/services` dan `backend/routers`):
   [3] `evaluate_match` dipanggil di luar pemeriksanya: pencocokan PO kedua;
   [4] nomor, tanggal, atau PPN tagihan ditulis langsung ke dokumennya, tanpa hasil `kepala` dan `pajak`;
   [5] tempat mencatat, menyetujui, atau menilai retur di `PINTU` tidak lagi memanggil pemeriksanya (berpindah nama = daftar ini ikut diperbarui);
-  [6] tagihan dicari menurut `po_id` saja: faktur untuk beberapa PO hanya terbaca di PO pertamanya.
+  [6] tagihan dicari menurut `po_id` saja: faktur untuk beberapa PO hanya terbaca di PO pertamanya;
+  [7] retur atas sebuah PO dibaca dengan `stock_adjusted` tertulis sendiri, bukan `purchase_return_doc_state.DIBUKUKAN`: retur yang belum
+      disetujui atau barangnya sudah kembali ikut terhitung.
 
 Pakai: python scripts/guardrails/verify_isi_tagihan.py [--self-test]"""
 from __future__ import annotations
@@ -51,7 +53,9 @@ PINTU: Dict[Tuple[str, str], Tuple[str, ...]] = {
     ("routers/vendor_bills.py", "approve_vendor_bill"): ("cocokkan_lagi",),
     ("services/purchase_return_service.py", "create_purchase_return"): ("hargai",),
     ("services/purchase_return_service.py", "_retotal"): ("hargai",),
-    ("services/purchase_return_service.py", "_tuntaskan_finalisasi"): ("segarkan",),
+    ("services/purchase_return_service.py", "_tuntaskan_finalisasi"): ("_kunci_po", "segarkan"),
+    ("services/purchase_return_service.py", "_tuntaskan_batal"): ("_kunci_po",),
+    ("routers/vendor_bills.py", "_batalkan_tagihan"): ("kunci_po",),
     ("services/qc_service.py", "_create_qc_return"): ("hargai",),
 }
 
@@ -85,14 +89,17 @@ def _panggilan(fn: ast.AST) -> set:
     return {n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", "") for n in ast.walk(fn) if isinstance(n, ast.Call)}
 
 
+def _kunci(saring: ast.AST) -> set:
+    return {k.value for d in ast.walk(saring) if isinstance(d, ast.Dict) for k in d.keys if isinstance(k, ast.Constant) and isinstance(k.value, str)}
+
+
 def _po_tunggal(call: ast.Call, cara: str) -> bool:
     """Saringan tertulis `{"po_id": …}` (atau `distinct("po_id")`) tanpa `po_ids`."""
     if not call.args:
         return False
     if cara == "distinct" and isinstance(call.args[0], ast.Constant) and call.args[0].value == "po_id":
         return True
-    saring = call.args[1] if cara == "distinct" and len(call.args) > 1 else call.args[0]
-    kunci = {k.value for d in ast.walk(saring) if isinstance(d, ast.Dict) for k in d.keys if isinstance(k, ast.Constant) and isinstance(k.value, str)}
+    kunci = _kunci(call.args[1] if cara == "distinct" and len(call.args) > 1 else call.args[0])
     return "po_id" in kunci and not any(k.startswith("po_ids") for k in kunci)
 
 
@@ -112,9 +119,13 @@ def periksa(root: Path = ROOT) -> Guard:
             cara = n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", "")
             if cara == "evaluate_match" and nama not in BOLEH_COCOK:
                 g.add(f"[3] {nama}:{n.lineno} mencocokkan tagihan dengan PO sendiri. Pakai isi_tagihan.cocokkan_po.")
-            if not isinstance(n.func, ast.Attribute) or _koleksi(n.func.value) not in KOLEKSI:
+            if not isinstance(n.func, ast.Attribute) or _koleksi(n.func.value) not in (*KOLEKSI, "purchase_returns"):
                 continue
             kol = _koleksi(n.func.value)
+            if kol == "purchase_returns":
+                if cara in BACA and n.args and {"po_id", "stock_adjusted"} <= _kunci(n.args[0]):
+                    g.add(f"[7] {nama}:{n.lineno} menilai sendiri retur mana yang sudah dibukukan. Pakai purchase_return_doc_state.DIBUKUKAN.")
+                continue
             if cara in SIMPAN or (cara in UBAH and any(k.arg == "upsert" and getattr(k.value, "value", None) is True for k in n.keywords)):
                 pintu = "lahirkan_biaya_masuk" if kol == KOLEKSI[1] else "lahirkan"
                 g.add(f"[1] {nama}:{n.lineno} menyimpan {kol} baru sendiri. Periksa dengan isi_tagihan.kepala dan pajak, lalu simpan dengan isi_tagihan.{pintu}.")
@@ -150,6 +161,7 @@ def uji_diri() -> int:
         ("[5]", "services/tagihan_po_service.py", "async def susun(", "async def rakit("),
         ("[5]", "services/qc_service.py", "_nilai.hargai(", "hitung_sendiri("),
         ("[6]", "services/foto_tagihan.py", "", "async def baca(p):\n    return await db.vendor_bills.find({'po_id': p, 'status': 'posted'}, {'_id': 0}).to_list(None)\n"),
+        ("[7]", "services/foto_tagihan.py", "", "async def baca(p):\n    return await db.purchase_returns.find({'po_id': p, 'stock_adjusted': True}, {'_id': 0}).to_list(None)\n"),
         ("[6]", "services/foto_tagihan.py", "", "async def baca(ids):\n    return await db.vendor_bills.distinct('po_id', {'status': 'posted'})\n"),
     ]
     gagal = [f"pohon asli merah: {v}" for v in periksa().violations]

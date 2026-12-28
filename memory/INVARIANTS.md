@@ -422,9 +422,12 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   bawah batas rupiah (per tagihan, dan per PO bersama faktur sebelumnya) dicatat; selain itu dilihat orang lain. Selisih jasa punya angkanya
   sendiri, bawaan 0, dan tidak ikut angka barang. Yang menunggu dicocokkan lagi saat dibuka dan saat disetujui (`tagihan_po_service.terkini`). Hutang selalu sebesar fakturnya. Yang baru lahir hanya lewat `lahirkan` / `lahirkan_biaya_masuk`.
   Uang satu faktur untuk beberapa PO dibagi `bagi_per_po`, dan "PO ini sudah ditagih" dibaca `po_yang_ditagih`; `po_id` tagihan hanya PO
-  pertamanya. Nota debit atas barang ber-PO dinilai `services/nilai_retur_beli.py`: tidak pernah melebihi yang ditagih untuk barang itu.
+  pertamanya. Nota debit atas barang ber-PO dinilai `services/nilai_retur_beli.py`: tidak pernah melebihi yang ditagih untuk barang itu. Yang dihitung
+  hanya yang SUDAH DIBUKUKAN (`isi_tagihan.tagihan_dibukukan`, `purchase_return_doc_state.DIBUKUKAN`), di bawah kunci PO yang sama dengan
+  tagihan: retur, tagihan, dan pembatalannya atas satu PO bergantian. Hasil pemeriksaan yang tersimpan tidak pernah menjadi izin: tagihan
+  yang melebihi barangnya ditolak setiap kali disetujui.
   Pintu baru (foto, Tanya KN, impor) wajib lewat situ. Tagihan lama hanya dibaca. Pemeriksa: `scripts/guardrails/verify_isi_tagihan.py`. Uji:
-  `tests_mem/test_GB_PP12_satu_pemeriksa.py`, `tests_mem/test_GB_PP12_tagihan_po.py`, `tests_mem/test_GB_PP12_tinjauan.py`, `scripts/uji_mati/isi_tagihan.py` (MongoDB asli: dua orang
+  `tests_mem/test_GB_PP12_satu_pemeriksa.py`, `tests_mem/test_GB_PP12_tagihan_po.py`, `tests_mem/test_GB_PP12_tinjauan.py`, `tests_mem/test_GB_PP12_retur_dibukukan.py`, `scripts/uji_mati/isi_tagihan.py` dan `retur_tagihan.py` (MongoDB asli: dua orang
   bersamaan, mati di tiap tulisan), `purchasing/__tests__/pp12TagihanPo.test.js`.
 - **INV-HARGA-BELI-01 — harga beli dicari di satu tempat.** `harga_beli.cari` (PP-07): kontrak, Kontrak Pembelian, lalu yang terbaru di antara PO
   sah terakhir ke pemasok itu di PT yang sama dan daftar harganya; harga jual dan HPP tidak pernah. Selalu per satuan yang diminta, termasuk
