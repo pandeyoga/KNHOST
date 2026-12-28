@@ -205,7 +205,7 @@ export default function CycleCount({ token, warehouses, userRole, focusSessionId
 
   const uncountedItems = (selectedSession?.items || []).filter(i => i.status !== "counted");
   const canSubmit = selectedSession?.status === "open" && uncountedItems.length === 0 &&
-    ((selectedSession?.items || []).length > 0 || (selectedSession?.roll_count?.scans || []).length > 0);   // G3-A — per roll juga, sama dengan HP
+    ((selectedSession?.items || []).length > 0 || (selectedSession?.scan_count ?? (selectedSession?.roll_count?.scans || []).length) > 0);   // G3-A — per roll juga, sama dengan HP
   const canApprove = can(storedPerms(), "inventory", "approve_count") && selectedSession?.status === "submitted";   // Sisir lanjutan gerbang peran (2026-10-21)
   const canReopen = can(storedPerms(), "inventory", "approve_count") && ["submitted", "rejected"].includes(selectedSession?.status);
 

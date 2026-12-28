@@ -104,6 +104,10 @@ async def _guard_transfer(request: Request, transfer_id: str, side: str = "any")
     return transfer, ctx
 
 
+#: Masih harus disetujui, dikirim, atau diterima.
+TRANSFER_AKTIF = ("waiting_approval", "approved", "picking", "staging", "dispatched", "partially_received")
+
+
 @router.get("/transfers")
 async def list_transfers(
     request: Request,
@@ -114,6 +118,7 @@ async def list_transfers(
     line: str = Query("", description="FASE L — penyaring lini (koma untuk multi)"),
     sales_order_id: Optional[str] = Query(None),
     entity_id: Optional[str] = Query(None, description="FIX-1 — saringan PT (bawaan: semua PT yang ditugaskan)"),
+    kelompok: str = Query("", description="PP-05 — `aktif` (belum tuntas) atau `selesai`; HP memuat keduanya terpisah"),
     limit: int = Query(200, description="FIX-5 — 1–500 (bawaan 200)"),
     skip: int = Query(0, description="FIX-5 — geser halaman"),
 ) -> List[Dict[str, Any]]:
@@ -137,6 +142,8 @@ async def list_transfers(
         query_filter["sales_order_id"] = sales_order_id
     if status:
         query_filter["status"] = status
+    elif kelompok in ("aktif", "selesai"):
+        query_filter["status"] = {"$in" if kelompok == "aktif" else "$nin": list(TRANSFER_AKTIF)}
     if transfer_kind:
         # record lama tanpa field → dianggap intra_entity
         if transfer_kind == "intra_entity":

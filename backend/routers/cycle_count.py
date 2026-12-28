@@ -162,14 +162,17 @@ async def get_session(session_id: str, request: Request) -> Dict[str, Any]:
     # G3-A — sesi satu gedung dibuka dari daftar lintas PT: cukup PT penugasan (bukan PT aktif), pagarnya gudang.
     await guard_doc(request, "cycle_count_sessions", session, strict=False, not_found="Session tidak ditemukan")
     from services import stock_count_roll_service as rcs
-    session = opt.untuk_pembaca(await isi_op.muat(session), await entity_ctx(request))   # peran per PT: barang PT lain tidak ikut
+    ctx = await entity_ctx(request)
+    if isi_op.terpisah(session):   # PP-05 — isi ribuan roll tidak dikirim di sini; layarnya memintanya per halaman (`roll-reconcile`)
+        rec = await _bersama(session, ctx, None)
+        kepala = opt.untuk_pembaca({**session, "roll_count": {**session["roll_count"], "expected": [{"owner_entity_id": p} for p in session["roll_count"].get("pt") or []],
+                                                              "scans": []}}, ctx)
+        kepala["roll_count"] = {k: v for k, v in kepala["roll_count"].items() if k not in ("expected", "scans")}
+        return {**{k: v for k, v in kepala.items() if k != "barang_pt_lain"}, "scan_count": rec["pindaian"],
+                **{k: rec[k] for k in ("per_pt", "lanjutan", "tindak_lanjut", "barang_pt_lain") if k in rec}}
+    session = opt.untuk_pembaca(session, ctx)   # peran per PT: barang PT lain tidak ikut
     rec = await rcs.reconcile(session) if session.get("roll_count") else None
-    hasil = await opt.rincian_hasil(session, rec)
-    if isi_op.terpisah(session):   # PP-05 — isi puluhan ribu roll tidak dikirim di sini; layarnya memintanya per halaman (`roll-reconcile`)
-        rc = session["roll_count"]
-        session = {**session, "roll_count": {k: v for k, v in rc.items() if k not in ("expected", "scans", "ops", "missing_recounts", "missing_adjustments")},
-                   "scan_count": len(rc["scans"])}
-    return {**session, **hasil}
+    return {**session, **await opt.rincian_hasil(session, rec)}
 
 
 @router.post("/cycle-count/sessions/{session_id}/items")
@@ -602,37 +605,40 @@ async def roll_reconcile(session_id: str, request: Request, keadaan: str = "", k
     halaman = {"page": page, "page_size": page_size, "q": q, "keadaan": keadaan, "kelompok": kelompok} if is_paged(request) else None
     ctx = await entity_ctx(request)
     session = await _load_session(session_id, request, isi=False)
-    if int((session.get("roll_count") or {}).get("n_harap") or 0) > HASIL_BERSAMA:
+    if isi_op.terpisah(session):
         return await _bersama(session, ctx, halaman)
-    return await _rekonsiliasi(opt.untuk_pembaca(await isi_op.muat(session), ctx), halaman)
+    return await _rekonsiliasi(opt.untuk_pembaca(session, ctx), halaman)
 
 
-#: Hasil hitung sesi yang sangat besar (lebih dari `HASIL_BERSAMA` roll) dipakai bersama layar-layar yang membukanya pada saat yang sama:
-#: {(sesi, PT pembacanya): (waktu, tugasnya)}. Pindaian baru terlihat di daftarnya paling lambat `UMUR_HASIL` detik kemudian.
+#: Hasil hitung sesi besar dipakai bersama layar-layar yang membukanya pada saat yang sama: {(sesi, keadaannya, PT pembacanya): (waktu, tugasnya)}.
+#: Yang sangat besar (lebih dari `SANGAT_BESAR` roll) dipakai lagi sampai `UMUR_HASIL` detik, jadi pindaian baru terlihat paling lambat selama itu.
 _HASIL: Dict[Any, Any] = {}
-UMUR_HASIL, HASIL_BERSAMA = 5.0, 5000
+UMUR_HASIL, SANGAT_BESAR = 5.0, 5000
 
 
 async def _bersama(session: Dict[str, Any], ctx: Any, halaman: Any) -> Dict[str, Any]:
-    """PP-05 (PG-913) — lima orang memindai gudang yang sama tidak menyusun 20.000 roll lima kali. Sesudah orangnya sendiri mengubah isinya
-    selain memindai (`_lupakan`), hasilnya langsung disusun lagi."""
+    """PP-05 (PG-913) — lima orang memindai gudang yang sama tidak menyusun 20.000 roll lima kali. Sesudah isinya diubah selain dengan
+    memindai (`_lupakan`), hasilnya langsung disusun lagi."""
     import asyncio
     import time
     kunci, kini = (session["id"], session.get("status"), tuple(sorted(ctx.allowed_entity_ids or []))), time.monotonic()
-    for k in [k for k, (at, t) in _HASIL.items() if kini - at > UMUR_HASIL and t.done()]:
-        _HASIL.pop(k, None)
-    if kunci not in _HASIL:
-        async def susun() -> Dict[str, Any]:
+    umur = UMUR_HASIL if int(session["roll_count"].get("n_harap") or 0) > SANGAT_BESAR else 0.0
+    ada = _HASIL.get(kunci)
+    if not ada or (ada[1].done() and kini - ada[0] > umur):
+        async def susun() -> Any:
             lengkap = opt.untuk_pembaca(await isi_op.muat(session), ctx)
-            return await _rekonsiliasi(lengkap, None, utuh=True)
-        _HASIL[kunci] = (kini, asyncio.ensure_future(susun()))
-        asyncio.get_running_loop().call_later(UMUR_HASIL * 2, lambda: _HASIL.pop(kunci, None) if kunci in _HASIL and _HASIL[kunci][0] == kini else None)
+            rec = {**await _rekonsiliasi(lengkap, None, utuh=True), "pindaian": len(lengkap["roll_count"]["scans"])}
+            if lengkap.get("barang_pt_lain"):
+                rec["barang_pt_lain"] = lengkap["barang_pt_lain"]
+            return rec, await asyncio.to_thread(opt.untuk_layar, rec)
+        ada = _HASIL[kunci] = (kini, asyncio.ensure_future(susun()))
+        asyncio.get_running_loop().call_later(UMUR_HASIL * 2, lambda: _HASIL.pop(kunci, None) if _HASIL.get(kunci) is ada and ada[1].done() else None)
     try:
-        rec = await asyncio.shield(_HASIL[kunci][1])
+        rec, layar = await asyncio.shield(ada[1])
     except Exception:
         _HASIL.pop(kunci, None)
         raise
-    return opt.untuk_layar(rec, halaman)
+    return layar if halaman is None else await asyncio.to_thread(opt.untuk_layar, rec, halaman)
 
 
 def _lupakan(session_id: str) -> None:

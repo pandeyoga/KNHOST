@@ -134,7 +134,7 @@ export default function RfidTagsView({ currentUser, selectedEntity }) {
   const autoEncode = async () => {
     const total = Math.max(summary?.untagged_rolls ?? 0, untagged.length);
     const n = Math.min(total, 200);
-    const totalTxt = total >= 5000 ? "5.000+" : total.toLocaleString("id-ID");
+    const totalTxt = total.toLocaleString("id-ID");
     if (!(await askConfirm({
       title: `Pasang tag otomatis untuk ${n.toLocaleString("id-ID")} roll di ${whName}?`,
       message: `Tag baru dibuat untuk roll yang belum punya, paling banyak 200 roll sekali klik (${totalTxt} roll belum bertag). Pembatalannya hanya satu per satu.`,
@@ -157,8 +157,7 @@ export default function RfidTagsView({ currentUser, selectedEntity }) {
 
   const nTag = tagMeta?.total ?? tags.length;
   const nBelum = summary?.untagged_rolls ?? untagged.length;
-  // Audit UI 095: server menghitung paling banyak 5.000 roll (rfid_service.summary) → "5.000+", bukan angka pasti.
-  const teksBelum = nBelum >= 5000 ? "5.000+" : formatQty(nBelum);
+  const teksBelum = formatQty(nBelum);   // PP-05 (PG-659) — server menghitung semuanya
   const gudang = whId && ["warehouse_id", "eq", whId];
 
   return (

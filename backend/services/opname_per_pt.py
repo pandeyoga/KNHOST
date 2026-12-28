@@ -508,6 +508,8 @@ def untuk_layar(rec: Dict[str, Any], halaman: Optional[Dict[str, Any]] = None) -
         ambil = sorted(semua, key=lambda x: (bool(x[1].get("roll_id")), urut.get(kelompok(*x), 4)))[:BARIS_LAYAR]
         return {**rec, **{a: [b for x, b in ambil if x == a] for a in asal}}
     q, keadaan, kel = (halaman.get("q") or "").strip().lower(), halaman.get("keadaan") or "", halaman.get("kelompok") or ""
+    if kel == "cocok":   # yang baru dipindai di atas
+        semua.reverse()
     cocok = [(a, b) for a, b in semua if (not keadaan or keadaan in (b.get("kinds") or [a]))
              and (not kel or kelompok(a, b) == kel) and (not q or q in f"{b.get('roll_no') or ''} {b.get('code') or ''}".lower())]
     awal, ukuran = (halaman["page"] - 1) * halaman["page_size"], halaman["page_size"]

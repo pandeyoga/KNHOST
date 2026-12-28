@@ -383,9 +383,9 @@ async def labels_for_document(request: Request, po_id: Optional[str] = None, lot
 
 @router.get("/rfid/untagged-rolls")
 async def get_untagged(request: Request, warehouse_id: Optional[str] = None,
-                       entity_id: Optional[str] = None, limit: int = 500, skip: int = 0) -> Dict[str, Any]:
+                       entity_id: Optional[str] = None, limit: int = 500, skip: int = 0, q: str = "") -> Dict[str, Any]:
     """FIX-7 (B3b LST-01) — `skip`/`limit` (bawaan 500 = batas lama, maks 2.000) + `total/truncated/skip/limit`
-    sungguhan (dulu 500 roll tanpa penanda; jumlah layar dari ringkasan).
+    sungguhan (dulu 500 roll tanpa penanda; jumlah layar dari ringkasan). `q` = nomor roll, lot, atau barang, dicari di semuanya (PP-05).
     ADAPTASI P5 — tiap roll membawa `source_key`/`source_label` (dokumen asal; resolver pratinjau/job cetak)."""
     await require_permission(request, "wms", "view")
     ctx = await entity_ctx(request)
@@ -393,10 +393,15 @@ async def get_untagged(request: Request, warehouse_id: Optional[str] = None,
     from pagination import clamp_limit, window_meta
     from services import rfid_print_plan as plan
     lim, sk = clamp_limit(limit, 500, 2000), clamp_limit(skip, 0, 10 ** 7, minimum=0)
-    wh = await _wh_filter(ctx, warehouse_id)
-    rolls = await plan.attach_sources(await rfid.untagged_rolls(scope, wh, limit=lim, skip=sk))
+    wh, cari = await _wh_filter(ctx, warehouse_id), None
+    if q.strip():
+        from pagination import search_pattern
+        from services.cari_dokumen import id_barang
+        rx = {"$regex": search_pattern(q), "$options": "i"}
+        cari = {"$or": [{"roll_no": rx}, {"lot": rx}, {"product_id": {"$in": await id_barang(q)}}]}
+    rolls = await plan.attach_sources(await rfid.untagged_rolls(scope, wh, limit=lim, skip=sk, cari=cari))
     return {"count": len(rolls), "rolls": rolls,
-            **window_meta(await rfid.count_untagged_rolls(scope, wh), len(rolls), sk, lim)}
+            **window_meta(await rfid.count_untagged_rolls(scope, wh, cari), len(rolls), sk, lim)}
 
 
 @router.post("/rfid/tags/encode")

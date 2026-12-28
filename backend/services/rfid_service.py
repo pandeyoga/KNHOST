@@ -78,7 +78,7 @@ async def list_tags(scope_ids: List[str], warehouse_id: Optional[str], status: O
     return [safe_doc(t) for t in tags]
 
 
-def _untagged_query(scope_ids: List[str], warehouse_id: Optional[str]) -> Dict[str, Any]:
+def _untagged_query(scope_ids: List[str], warehouse_id: Optional[str], cari: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """SATU kueri "roll fisik belum ber-tag" — dipakai daftar & hitungan ringkasan (FIX-2 / B3a STK-14)."""
     q: Dict[str, Any] = {
         "owner_entity_id": {"$in": scope_ids},
@@ -88,16 +88,19 @@ def _untagged_query(scope_ids: List[str], warehouse_id: Optional[str]) -> Dict[s
     }
     if warehouse_id:
         q["warehouse_id"] = warehouse_id
+    if cari:
+        q["$and"] = [cari]
     return q
 
 
-async def count_untagged_rolls(scope_ids: List[str], warehouse_id: Optional[str]) -> int:
-    return await db.inventory_rolls.count_documents(_untagged_query(scope_ids, warehouse_id))
+async def count_untagged_rolls(scope_ids: List[str], warehouse_id: Optional[str], cari: Optional[Dict[str, Any]] = None) -> int:
+    return await db.inventory_rolls.count_documents(_untagged_query(scope_ids, warehouse_id, cari))
 
 
 async def untagged_rolls(scope_ids: List[str], warehouse_id: Optional[str],
-                         limit: int = 500, skip: int = 0) -> List[Dict[str, Any]]:
-    q = _untagged_query(scope_ids, warehouse_id)
+                         limit: int = 500, skip: int = 0, cari: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    """`cari` = saringan tambahan dari kotak cari daftarnya (hanya untuk ditampilkan)."""
+    q = _untagged_query(scope_ids, warehouse_id, cari)
     # FIX-7 (B3b LST-01) — `skip` untuk "Muat berikutnya". Urutan SENGAJA tetap urutan rencana kueri lama (tanpa sort):
     # halaman pertama & encode otomatis (`auto_encode`, 200 pertama) memilih roll yang sama persis dengan dulu.
     rolls = await db.inventory_rolls.find(
