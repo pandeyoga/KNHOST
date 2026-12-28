@@ -74,7 +74,7 @@ export function TambahRak({ zones, zonaAwal, susunan, onClose, onJadi }) {
     <FormModal open onClose={onClose} testId="lp-tambah" size="md" title="Tambah rak" subtitle="Alamat rak = baris dan nomornya, misalnya A-01. Nomornya berurutan sendiri."
       onSubmit={simpan} submitLabel={baru.length ? `Buat ${formatQty(baru.length)} rak` : "Buat rak"} busy={susunan.sibuk} error={susunan.galat}
       submitDisabled={!kode.length || kembar.length > 0 || (zona === ZONA_BARU && !f.namaZona.trim())}>
-      <div className="grid gap-3 text-fs-13 sm:grid-cols-6">
+      <div className="grid grid-cols-1 gap-3 text-fs-13 sm:grid-cols-6">
         <div className="sm:col-span-3"><Isian label="Baris">
           <KNSelect data-testid="lp-tambah-zona" value={zona} onValueChange={(v) => { setZona(v); setF((s) => ({ ...s, ...usul(v), banyak: zones.find((z) => z.id === v)?.racks.length ? 1 : 10 })); }} className="field w-full"
             options={[...zones.map((z) => ({ value: z.id, label: z.name })), { value: ZONA_BARU, label: "Baris baru" }]} />
@@ -165,7 +165,7 @@ export function UbahLemari({ lemari, zones, susunan, onClose, onHapus, onPindah 
     <FormModal open onClose={onClose} testId="lp-lemari" size={dibagi ? "lg" : "md"} title={`Ubah ${lemari.nama}`} error={susunan.galat} busy={susunan.sibuk}
       footer={Kaki({ hapus: <TombolHapus apa="rak" jumlah={lemari.jumlah} sibuk={susunan.sibuk} onHapus={hapus} testId="lp-lemari-hapus" />, sebab: sebabTetap(lemari.jumlah), susunan, bisa: Boolean(d.name?.trim()) && !kosong, onSimpan: simpan, testId: "lp-lemari-simpan" })}>
       <div className="space-y-4 text-fs-13">
-        <div className={`grid gap-3 ${dibagi ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
+        <div className={`grid grid-cols-1 gap-3 ${dibagi ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
           <Isian label="Nama rak"><input className="field w-full" value={d.name || ""} data-testid="lp-lemari-nama" onChange={(e) => setD({ ...d, name: e.target.value })} /></Isian>
           <Isian label="Baris"><KNSelect data-testid="lp-lemari-zona" value={zona} onValueChange={setZona} className="field w-full" options={zones.map((z) => ({ value: z.id, label: z.name }))} /></Isian>
           {satu && <Isian label="Kode di label" ket={satu.b.code !== lemari.rak[satu.li]?.bins[satu.bi]?.kode ? "Cetak ulang labelnya sesudah disimpan." : ""}>

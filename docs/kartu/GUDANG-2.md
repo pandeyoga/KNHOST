@@ -49,6 +49,11 @@ rak yang memang dibagi. Rak biasa punya satu `bin` di dalamnya, dan itulah yang 
 **LAK**: roll nanti membawa LAK, tingkat di atas lot, satu per pengiriman. Isi rak dan pencarian di denah disiapkan untuk menampilkannya di samping lot; kolomnya belum ada
 sekarang. **Pindah antar gudang dari satu kedatangan** (dokumen keluar dan masuk) dirancang terpisah dan tidak ada di sini.
 
+### Jendela yang tertutup tabel (disetujui pemilik, 28 Des: "ya ini perbaiki")
+Jendela Tahan roll dibuka dari kolom Aksi yang menempel, digambar di dalam sel itu, dan tertutup kepala tabelnya. Dibetulkan di sumbernya untuk semua jendela: digambar di
+luar isi halaman lewat `components/JendelaPortal.jsx`. Klik di dalamnya tidak membuka rincian baris; Esc, Kembali di HP, fokus, dan "Buang isian?" tetap. Uji lama membaca
+layar lewat wadahnya sendiri, jadi di uji jendela digambar di tempatnya (`src/setupTests.js`); letak aslinya diuji di dua berkas dan di peramban (`scripts/ui/uji_lapisan.js`).
+
 ### Susunan layar Perkiraan Hasil Jadi
 ```
  angka: Order berjalan | Masih di mitra | Lewat janji | Hasilnya kurang                         (ditekan = saringan)

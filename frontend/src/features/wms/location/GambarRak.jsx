@@ -37,7 +37,7 @@ function KotakBin({ b, sorot, aktif, onPilih }) {
 
 export default function GambarRak({ lemari, sorot, binAktif, onPilih }) {
   return (
-    <div className="grid gap-y-2 p-3.5 sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-x-3" data-testid="lp-gambar-lemari">
+    <div className="grid grid-cols-1 gap-y-2 p-3.5 sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-x-3" data-testid="lp-gambar-lemari">
       {urutGambar(lemari).map((l) => (
         <Fragment key={l.id}>
           <span className="self-center text-fs-13 font-semibold text-kn-text-2 max-sm:mt-1 sm:max-w-[96px]">{l.nama}</span>

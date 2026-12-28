@@ -96,7 +96,7 @@ export default function HitungBahan({ awal, dikunci, rinciId, onRinci, className
     <Kotak judul="Hitung bahan" testId="hitung-bahan" className={className} kelasIsi="space-y-3">
       <PageTabs testId="hitung-arah" ariaLabel="Arah hitungan" value={arah} onChange={setArah} tabs={[{ key: "butuh", label: "Butuh bahan berapa" }, { key: "jadi", label: "Jadinya berapa" }]} />
       {dikunci ? <p className="text-fs-13 text-kn-text-2">Pilih satu PT di bilah atas. Stok dan kontraknya dihitung per PT.</p> : (
-        <div className="grid gap-2.5 text-fs-13 sm:max-[1339px]:grid-cols-[minmax(0,1fr)_200px]">
+        <div className="grid grid-cols-1 gap-2.5 text-fs-13 sm:max-[1339px]:grid-cols-[minmax(0,1fr)_200px]">
           <label className="block min-w-0"><span className="field-label">{arah === "butuh" ? "Barang yang mau dibuat" : "Bahan yang dipunyai"}</span>
             {arah === "butuh"
               ? <ProductSelect key="jadi" value={barang?.id || ""} valueName={barang?.name || ""} stage="finished,grey,pfd,pfp" triggerTestId="estimate-product" label="Pilih barang" onSelect={pilihBarang} />
