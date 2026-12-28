@@ -13,10 +13,15 @@ from core_utils import baca_angka
 
 MAX_AXES = 6
 MAX_OPTIONS = 50
+#: VP-1 — artikel yang pemasoknya di varian menampung semua pemasok, jadi jangan sampai dipecah hanya karena warnanya banyak.
+MAX_OPTIONS_PEMASOK = 300
 MAX_COMBINATIONS = 200
 #: KODE R-14 (spec 2026-12-22) — induk berkode baru hanya bersumbu warna & grade: kode varian `{artikel}-{WWW}[-{GRADE}]`
 #: tidak punya tempat untuk sumbu lain (lebar/pelanggan/lot/asal membuat kode varian bentrok). Induk format lama tetap.
 SUMBU_KODE_BARU = ("color", "grade")
+#: VP-1 (U01) — sumbu sistem: identitas pemasok varian (`variant_options.supplier`). Ikut membedakan varian (`variant_key`),
+#: tetapi tidak pernah menjadi pilihan di `axes`, isi `variant_attrs`/`variant_label`, atau bagian nama barang.
+SUMBU_PEMASOK = "supplier"
 
 
 def sumbu_di_luar_kode_baru(axes):
@@ -24,7 +29,16 @@ def sumbu_di_luar_kode_baru(axes):
     return [str(a.get("key") or "") for a in axes or [] if a.get("key") not in SUMBU_KODE_BARU]
 
 
-def normalize_axes(axes):
+def pemasok_di_varian(template):
+    """VP-1 — varian artikel ini dibedakan juga oleh pemasoknya? Tandanya daftar `pemasok` di artikel (boleh masih kosong)."""
+    return isinstance((template or {}).get("pemasok"), list)
+
+
+def batas_pilihan(template):
+    return MAX_OPTIONS_PEMASOK if pemasok_di_varian(template) else MAX_OPTIONS
+
+
+def normalize_axes(axes, maks=MAX_OPTIONS):
     if not isinstance(axes, list) or len(axes) > MAX_AXES:
         raise ValueError(f"Maksimal {MAX_AXES} jenis atribut per induk.")
     result, keys = [], set()
@@ -37,8 +51,8 @@ def normalize_axes(axes):
         # Kompatibilitas eksplisit untuk helper lama, bukan membuang nilai senyap.
         if not raw and axis.get("values"):
             raw = [{"label": str(v)} for v in axis["values"]]
-        if not raw or len(raw) > MAX_OPTIONS:
-            raise ValueError(f"Atribut {key} memerlukan 1–{MAX_OPTIONS} pilihan.")
+        if not raw or len(raw) > maks:
+            raise ValueError(f"Atribut {key} memerlukan 1–{maks} pilihan.")
         opts, codes, labels = [], set(), set()
         for opt in raw:
             label = str(opt.get("label") or opt.get("code") or "").strip()
@@ -61,6 +75,7 @@ def combination(template, product):
     attrs = dict(product.get("variant_attrs") or {})
     raw_codes = dict(product.get("variant_options") or {})
     axes = template.get("axes") or []
+    pemasok = str(raw_codes.pop(SUMBU_PEMASOK, "") or "") if pemasok_di_varian(template) else ""
     codes, labels = {}, {}
     for axis in axes:
         key = axis["key"]
@@ -89,6 +104,8 @@ def combination(template, product):
         # Induk satu-varian; data lama yang belum didefinisikan tidak ditebak.
         labels = attrs
         codes = {k: str(v).strip().casefold() for k, v in attrs.items()}
+    if pemasok:
+        codes[SUMBU_PEMASOK] = pemasok
     product["variant_attrs"], product["variant_options"] = labels, codes
     product["variant_label"] = " · ".join(str(v) for v in labels.values()) or "Standar"
     canonical = json.dumps(codes, sort_keys=True, ensure_ascii=False, separators=(",", ":"))

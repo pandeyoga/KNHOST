@@ -124,6 +124,24 @@ async def _produk_per_kode(kode: List[str]) -> Dict[str, Dict[str, Any]]:
     return out
 
 
+async def _pemasok_baris(row: Dict[str, str], pt: str) -> str:
+    """Kolom `pemasok` (kode singkat, kode SUP-…, atau id) → id pemasok; "" bila kosong, tidak dikenal → ValueError."""
+    sup_raw = (row.get("pemasok") or "").strip()
+    if not sup_raw:
+        return ""
+    # P-10 — kode singkat bersama salinan pemasok grup → satu pemasok (salinan di buku PT pendaftar bila ada).
+    from services.kode_produk_service import pemasok_dari_isian
+    sup = await pemasok_dari_isian(sup_raw, pt)
+    if not sup:
+        raise ValueError(f"Pemasok “{sup_raw}” tidak ditemukan (isi kode singkat pemasok, mis. ABC, atau kode SUP-…).")
+    return sup["id"]
+
+
+def _asal_baris(row: Dict[str, str]) -> str:
+    asal = (row.get("asal") or "").strip().casefold()
+    return {"l": "lokal", "i": "impor"}.get(asal, asal)
+
+
 async def _isian_kode_baris(row: Dict[str, str], prod: Dict[str, Any], ctx) -> Dict[str, str]:
     """Kolom `pt` (kode produk PT mis. KF, atau id PT), `category`, `asal` (lokal/impor/L/I), `pemasok` (kode singkat
     mis. ABC, kode SUP-…, atau id) → isian wajib induk baru. Kurang/tidak dikenal → ValueError berpesan."""
@@ -138,17 +156,7 @@ async def _isian_kode_baris(row: Dict[str, str], prod: Dict[str, Any], ctx) -> D
         pt = ent["id"]
         if pt not in ctx.allowed_entity_ids:
             raise ValueError(f"PT {pt_raw} di luar PT yang ditugaskan ke akun Anda.")
-    asal = (row.get("asal") or "").strip().casefold()
-    asal = {"l": "lokal", "i": "impor"}.get(asal, asal)
-    sid = ""
-    sup_raw = (row.get("pemasok") or "").strip()
-    if sup_raw:
-        # P-10 — kode singkat bersama salinan pemasok grup → satu pemasok (salinan di buku PT pendaftar bila ada).
-        from services.kode_produk_service import pemasok_dari_isian
-        sup = await pemasok_dari_isian(sup_raw, pt)
-        if not sup:
-            raise ValueError(f"Pemasok “{sup_raw}” tidak ditemukan (isi kode singkat pemasok, mis. ABC, atau kode SUP-…).")
-        sid = sup["id"]
+    asal, sid = _asal_baris(row), await _pemasok_baris(row, pt)
     kurang = await periksa_kode_artikel(pt=pt, kategori=prod["category"], asal=asal, supplier_id=sid)
     if kurang:
         raise ValueError(" ".join(k["pesan"] for k in kurang))
@@ -175,6 +183,7 @@ async def _baris_sah(tpl: Dict[str, Any], rows, results: Dict[str, Any]):
     """Pemeriksaan baris varian TANPA menulis — pemeriksaan yang sama dengan `save_product` (field induk, sumbu,
     kombinasi ganda di induk & di berkas, kunci warna pelanggan). Gagal → galat baris; lolos → `(idx, row, doc)`."""
     from services import catalog_rules, color_lock_service
+    from services import varian_pemasok_service as vps
     from services.product_variant_service import variant_attrs
     ada = set(await db.products.distinct("variant_key", {"template_id": tpl["id"]})) if tpl.get("id") else set()
     sah = []
@@ -186,6 +195,8 @@ async def _baris_sah(tpl: Dict[str, Any], rows, results: Dict[str, Any]):
                     raise ValueError(f"{f} varian ({doc[f]}) harus sama dengan induknya ({tpl[f]}).")
             if not tpl.get("axes"):
                 doc["variant_attrs"], doc["variant_options"] = variant_attrs(doc), {}
+            if vps.pemasok_di_varian(tpl):   # VP-1 — dua pemasok berwarna sama bukan kombinasi ganda
+                await vps.siapkan(tpl, doc)
             catalog_rules.combination(tpl, doc)
             if doc["variant_key"] in ada:
                 raise ValueError(f"kombinasi {doc['variant_label']} ganda — sudah ada di induk ini atau dua kali di berkas.")
@@ -193,6 +204,9 @@ async def _baris_sah(tpl: Dict[str, Any], rows, results: Dict[str, Any]):
                 await color_lock_service.assert_can_use(code=doc["color_code"], context=f"impor baris {idx + 2}")
         except ValueError as exc:
             results["errors"].append(f"Baris {idx + 2}: {exc}")
+            continue
+        except HTTPException as exc:
+            results["errors"].append(f"Baris {idx + 2}: {_teks_galat(exc.detail)}")
             continue
         ada.add(doc["variant_key"])
         sah.append((idx, row, doc))
@@ -203,7 +217,7 @@ async def _simpan_varian(tpl: Dict[str, Any], sah, actor: Dict[str, Any], result
     from services.product_variant_service import save_product
     jumlah = 0
     for idx, _, doc in sah:
-        doc = {**doc, "id": new_id("prod"), "sku": "", "template_id": tpl["id"]}
+        doc = {**doc, "id": new_id("prod"), "sku": "", "template_id": tpl["id"]}   # pemasok varian (VP-1) sudah terpasang di `_baris_sah`
         try:
             saved = await save_product(doc, actor=actor["name"], strict=False)
         except HTTPException as exc:
@@ -226,14 +240,15 @@ async def _impor_kelompok(rows: List[Tuple[int, Dict[str, str], Dict[str, Any]]]
     from services import line_scope, product_exclusivity
     from services import product_template_service as pts
     from services.catalog_access import template_for
+    from services.varian_pemasok_service import dibuka, pemasok_di_varian
 
     def gagal(baris, pesan):
         for idx, _, _ in baris:
             results["errors"].append(f"Baris {idx + 2}: {pesan}")
 
     label = " ".join(str(rows[0][1].get("induk") or "").split())
-    tpl = await db.product_templates.find_one({"sku_prefix": label.upper(), "status": "active"}, {"_id": 0}) \
-        if label else None
+    tpl = await db.product_templates.find_one({"$or": [{"sku_prefix": label.upper()}, {  # VP-1 — kode sebelum dipendekkan tetap dikenali
+        "kode_lama": label.upper(), "pemasok": {"$exists": True}}], "status": "active"}, {"_id": 0}) if label else None
     if tpl:
         if not pts.induk_kode_baru(tpl):
             return gagal(rows, f"Induk {label} masih berkode lama; tambah variannya dari layar induk.")
@@ -242,6 +257,13 @@ async def _impor_kelompok(rows: List[Tuple[int, Dict[str, str], Dict[str, Any]]]
             line_scope.assert_can_touch(actor, tpl, what=f"Induk {tpl['sku_prefix']}")
         except HTTPException as exc:
             return gagal(rows, _teks_galat(exc.detail))
+        if pemasok_di_varian(tpl):   # VP-1 — kolom pemasok & asal menentukan pemasok variannya (kosong = satu-satunya pemasok)
+            for r in list(rows):
+                try:
+                    r[2].update(supplier_id=await _pemasok_baris(r[1], tpl.get("pt_pendaftar") or ""), asal=_asal_baris(r[1]))
+                except ValueError as exc:
+                    gagal([r], str(exc))
+                    rows = [x for x in rows if x is not r]
         sah = await _baris_sah(tpl, rows, results)
         if dry_run:
             results["created"] += len(sah)
@@ -253,6 +275,11 @@ async def _impor_kelompok(rows: List[Tuple[int, Dict[str, str], Dict[str, Any]]]
         beda = [r for r in rows[1:] if await _isian_kode_baris(r[1], r[2], ctx) != isian]
     except ValueError as exc:
         return gagal(rows, str(exc))
+    if beda and await dibuka(isian["pt_pendaftar"]):   # VP-1 — satu artikel boleh dari beberapa pemasok: hanya PT & kategori yang harus sama
+        milik = [(r, await _isian_kode_baris(r[1], r[2], ctx)) for r in rows]
+        beda = [r for r, x in milik if (x["pt_pendaftar"], x["category"]) != (isian["pt_pendaftar"], isian["category"])]
+        for r, x in milik:
+            r[2].update(supplier_id=x["supplier_id"], asal=x["asal"])
     if beda:
         gagal(beda, f"kolom pt/category/asal/pemasok harus sama dengan baris lain induk “{label}”.")
         rows = [r for r in rows if r not in beda]

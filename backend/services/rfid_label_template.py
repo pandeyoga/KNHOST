@@ -381,9 +381,9 @@ def asal_tercetak(sku: Any, teks: str) -> bool:
     """Pemilik 22 Des ("lokal hanya di kode saja, jangan ada di printnya") — kode format baru membawa asal (segmen L/I):
     asal terbaca di label bila teks kode yang tercetak memuat kode artikel sampai segmen asal (`KF-WV26000001-L`, juga
     sesudah `potong_kode`). Kode format lama tidak membawa asal → False (teks LOKAL/IMPORT tetap dicetak)."""
-    from services.kode_produk_service import urai_kode
-    d = urai_kode(_c(sku).upper())
-    return bool(d) and f"{d['pt']}-{d['kat']}{d['yy']}{d['urut']}-{d['asal']}" in teks
+    from services.kode_produk_service import awalan_varian
+    awalan = awalan_varian(_c(sku).upper())
+    return bool(awalan) and awalan.rsplit("-", 1)[0] in teks
 
 
 def grade_tampil(c: Dict[str, Any], kode_teks: str) -> str:

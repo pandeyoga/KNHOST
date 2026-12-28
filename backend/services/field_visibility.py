@@ -28,7 +28,8 @@ KEYS: Dict[str, FrozenSet[str]] = {
                            "supplier_kode_singkat", "pemasok_artikel", "pemasok_artikel_id",   # + peringatan R-9
                            "pemasok_mitra", "pemasok_mitra_id",   # + peringatan makloon R-17
                            "supplier_codes", "supplier_alias", "supplier_colors", "rnd_supplier",
-                           "supplier_skus", "supplier_item_names", "supplier_names"}),
+                           "supplier_skus", "supplier_item_names", "supplier_names",
+                           "pemasok", "identitas_bersama", "pemasok_campur"}),   # + VP-1: daftar pemasok artikel & tanda campur
 }
 #: KODE — kunci yang disembunyikan HANYA di data produk/katalog: dict produk/induk/varian (atau ber-`product_id`/`sku`)
 #: beserta isinya. Dokumen pembelian & keuangan (PO, tagihan, kontrabon, retur pemasok) memakai pemasok sebagai rekanan
@@ -270,7 +271,8 @@ def _versi_warna(rows: List[Any], pasti: bool = False) -> List[Any]:
         warna = str(rows[i].get("color_id") or "")
         ke[warna] = ke.get(warna, 0) + 1
         if not netral(rows[i].get("supplier_id")):
-            out[i] = {**rows[i], **sebutan_netral(ke[warna])}
+            # VP-1 — nomor versi pemasok di artikelnya tetap untuk semua warna; urutan per warna hanya untuk baris tanpa nomor itu.
+            out[i] = {**rows[i], **sebutan_netral(int(rows[i].get("versi_pemasok") or 0) or ke[warna])}
     return out
 
 
