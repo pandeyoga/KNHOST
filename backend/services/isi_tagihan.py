@@ -9,7 +9,8 @@ kampanye, biaya masuk, dan pencocokan ulang di kontrabon bertanya ke fungsi yang
   PPN & status PKP    → `pajak`                      bukti                      → `periksa_lampiran`
   nomor seri pajak    → `periksa_nsfp`               yang dilihat penyetuju     → `teks_selisih`
 
-Tidak ada yang ditulis di sini: hasilnya potongan isi dokumen untuk pintu yang memanggil. Ambangnya pengaturan (daftar `K_*`).
+Hasilnya potongan isi dokumen untuk pintu yang memanggil; satu-satunya yang ditulis di sini adalah tagihan barunya sendiri (`lahirkan`,
+`lahirkan_biaya_masuk`). Ambangnya pengaturan (daftar `K_*`).
 
 Tempat yang disediakan untuk paket berikutnya: PP-13 (nota debit dan uang muka yang ditawarkan saat membayar) membaca `teks_selisih` dan
 isi `match_exceptions`; PP-15 (satu faktur satu catatan) menambah sumber di `SUMBER_NOMOR`. PPh atas tagihan pemasok belum dipakai (K-08):
