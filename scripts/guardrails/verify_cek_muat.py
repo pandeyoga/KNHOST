@@ -14,6 +14,8 @@ APA YANG DIPERIKSA (statik), di `services/` dan `routers/`:
      kebetulan ada saat itu. `dispatch_task` (satu barang) tidak dipanggil dari `routers/` tanpa `tolak_per_tugas` lebih dulu;
   5. PP-03 — daftar roll truk (`perjalanan_kirim.muatan[].roll`) hanya ditulis `daftar_muat`, dan alamat kirim per barang tidak hidup lagi.
   6. kewajiban cek muat gudang (`wajib_cek`) ditanyakan juga saat pindah gudang dan bahan makloon keluar (PG-987);
+  7. PP-03 — surat jalan yang penerbitannya terhenti dituntaskan setiap kali pesanannya dikunci: `kunci_pesanan(..., terbit=False)` hanya
+     boleh di `terbit_sj` dan `batal_sj`, dan roll satu truk hanya diangkat sesudah nomor dan kunci tugasnya siap (`angkat_roll(sebelum=)`).
 
 Pakai: python scripts/guardrails/verify_cek_muat.py [--self-test]
 """
@@ -34,6 +36,7 @@ PENERBIT = {"terbitkan": "terbit_sj", "dispatch_task": "shipment_service", "disp
 HASIL = re.compile(r"^(loading_check|loading_checks|loading_checks_kiriman|loading_checks_truk)(\.|$)")
 DAFTAR = "daftar_muat.py"
 ROLL_TRUK = re.compile(r"^muatan\.[^ ]*\.roll(\.|$)")
+URUS_SENDIRI = ("terbit_sj.py", "batal_sj.py")
 TUTUP = re.compile(r"""@router\.post\(\s*["']/outbound/tasks/\{task_id\}/dispatch["']""")
 
 
@@ -75,6 +78,10 @@ def periksa(nama: str, isi: str, router: bool) -> List[str]:
             kw = {k.arg: k.value for k in n.keywords}
             if _nama(f) == "dispatch_guard" and len(n.args) < 3 and not {"rencana_id", "task_id"} & set(kw):
                 salah.append(f"{nama}:{n.lineno} dispatch_guard tanpa kiriman atau tugasnya: semua muatan gudang itu ikut dituntut")
+            if _nama(f) in ("kunci_pesanan", "kunci_tuntas") and "terbit" in kw and not nama.endswith(URUS_SENDIRI):
+                salah.append(f"{nama}:{n.lineno} kunci pesanan dengan terbit=: surat jalan yang terhenti dilewati, jadi rollnya bisa keluar tanpa surat jalan")
+            if _nama(f) == "angkat_roll" and "sebelum" not in kw:
+                salah.append(f"{nama}:{n.lineno} angkat_roll tanpa sebelum=: roll keluar sebelum tugas gudangnya dikunci")
             if router and kunci in alias:
                 v = kw.get("cek_muat")
                 if not (isinstance(v, ast.Constant) and v.value is True):
@@ -108,12 +115,15 @@ def self_test() -> int:
         ("from services import terbit_sj\nawait terbit_sj.terbitkan(oid, wid, aktor, cek_muat=True)", True),
         ("from services.shipment_service import dispatch_task\nawait dispatch_task(t, None, 'x', cek_muat=True)", True),
         ("@router.post('/outbound/tasks/{task_id}/dispatch')\nasync def kirim(task_id): ...", True),
-        ("await db.perjalanan_kirim.update_one({'id': p}, {'$set': {f'muatan.{i}.roll.{w}': isi}})", False)]
+        ("await db.perjalanan_kirim.update_one({'id': p}, {'$set': {f'muatan.{i}.roll.{w}': isi}})", False),
+        ("async def f():\n    async with kunci_pesanan(oid, 'membatalkan', terbit=False):\n        pass", False),
+        ("await angkat_roll(oid, baris)", False)]
     hijau = [
         ("await lc.dispatch_guard(oid, wid, rid)\nawait lc.dispatch_guard(oid, wid, task_id=t)", True),
         ("from services import terbit_sj\nawait terbit_sj.terbitkan(oid, wid, aktor, roll_ids=x, cek_muat=True)", True),
         ("await db.perjalanan_kirim.update_one({'id': p}, {'$set': {'muatan': semua}})", False),
         ("from services import interco_charge_service as icc\nawait icc.terbitkan(run, aktor)", True),
+        ("async def f():\n    async with kunci_pesanan(oid, 'membatalkan', tunggu=3):\n        await angkat_roll(oid, baris, sebelum=siap)", False),
         ("await db.rfid_verify_sessions.find_one({'kind': 'loading_check'})", False)]
     gagal = [f"tidak tertangkap: {s}" for s, r in merah if not periksa("contoh.py", s, r)]
     gagal += [f"salah tuduh: {s} → {p}" for s, r in hijau if (p := periksa("contoh.py", s, r))]

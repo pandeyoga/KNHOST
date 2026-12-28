@@ -153,7 +153,7 @@ async def test_bahan_makloon_tidak_bisa_lewat_jalan_lain_saat_ada_daftar_kirim(k
     assert st[0] == st[1] and st[0] not in ("available", "reserved") and st[2] in ("available", "reserved")
 
 
-async def test_bahan_makloon_langsung_masih_boleh_tanpa_daftar_kecuali_gudang_wajib_cek(klien, db, kepala_admin, dunia_grg):  # noqa: F811
+async def test_bahan_makloon_langsung_masih_boleh_tanpa_daftar_kecuali_gudang_wajib_cek(klien, db, kepala_admin, dunia_grg, akun, sesi):  # noqa: F811
     e = await produk_baru(db, dunia_grg)
     a = await roll_grg(db, e, 300)
     o = await spk(klien, kepala_admin, e, 300)
@@ -166,7 +166,24 @@ async def test_bahan_makloon_langsung_masih_boleh_tanpa_daftar_kecuali_gudang_wa
         assert (await klien.post(url, headers=kepala_admin, json={"warehouse_id": e["wh"], "roll_ids": [a["id"]]})).status_code == 200
         r = await klien.post(url + "/issue", headers=kepala_admin, json={})
         assert r.status_code == 409 and _kode(r) == "WAJIB_CEK_MUAT", "daftar yang belum dicek belum boleh jalan"
-        assert (await klien.post(url + "/cancel", headers=kepala_admin, json={"alasan": "salah pilih roll"})).status_code == 200
+        # bahan tanpa tag tidak bisa dibaca alat: izin beralasan, sama dengan pesanan, dan hanya untuk daftar ini
+        p = (await klien.get(url, headers=kepala_admin)).json()["plan"]
+        assert p["wajib_cek"] and p["izin_muat"] is None
+        petugas = await sesi(await akun("warehouse", entitas=(p["entity_id"],)))
+        assert (await klien.post(url + "/check/override", headers=petugas, json={"alasan": "rollnya belum bertag"})).status_code == 403
+        assert (await klien.post(url + "/check/override", headers=kepala_admin, json={"alasan": "a"})).status_code in (400, 409, 422)
+        r = await klien.post(url + "/check/override", headers=kepala_admin, json={"alasan": "rollnya belum bertag", "rev": p["rev"]})
+        assert r.status_code == 200 and not r.json()["plan"]["wajib_cek"] and r.json()["plan"]["izin_muat"]["alasan"] == "rollnya belum bertag", r.text
+        b = await roll_grg(db, e, 5)
+        p = (await klien.post(url, headers=kepala_admin, json={"warehouse_id": e["wh"], "roll_ids": [a["id"], b["id"]], "rev": p["rev"]})).json()["plan"]
+        assert p["wajib_cek"], "daftar yang diubah perlu izin baru"
+        r = await klien.post(url + "/issue", headers=kepala_admin, json={"alasan_selisih": "lebih satu roll pendek"})
+        assert r.status_code == 409 and _kode(r) == "WAJIB_CEK_MUAT", r.text
+        assert (await klien.post(url + "/check/override", headers=kepala_admin, json={"alasan": "rollnya belum bertag"})).status_code == 200
+        r = await klien.post(url + "/issue", headers=kepala_admin, json={"alasan_selisih": "lebih satu roll pendek"})
+        assert r.status_code == 200 and await _status(db, [a["id"], b["id"]]) != ["available"] * 2, r.text
+        o, a = await spk(klien, kepala_admin, e, 300), await roll_grg(db, e, 300)
+        langsung["roll_ids"] = [a["id"]]
     finally:
         await db.warehouses.update_one({"id": e["wh"]}, {"$unset": {"loading_check_policy": ""}})
     r = await klien.post(f"/api/makloon-orders/{o['id']}/issue", headers=kepala_admin, json=langsung)
@@ -196,6 +213,23 @@ async def test_antar_pt_menurut_jumlah_tidak_membelah_roll(klien, db, d):
     with pytest.raises(Exception) as e:
         await reserve_rolls_for_transfer(a, KSC, 40, "trn_utuh2", utuh=True)
     assert e.value.status_code == 409 and "tidak dibelah" in e.value.detail
+
+
+async def test_tugas_pindah_antar_pt_sama_dengan_jumlah_rollnya(klien, db, d, monkeypatch):
+    """Diminta 100, roll utuhnya 60 + 60: tugas gudangnya, nilainya, dan cetakannya 120, bukan 100."""
+    from services import interco_service as ic
+    from services.pdf_resolvers import resolve_transfer
+    a = await barang(db, d, "Antar PT Jumlah", rol=(60, 60, 60))
+    pair, iid = pk.uid("pair"), pk.uid("ict")
+    dasar = {"pair_id": pair, "status": "confirmed", "seller_entity_id": KSC, "buyer_entity_id": pk.KANDA, "tax_rate": 0, "tax_apply": False, "subtotal": 2000000.0, "tax_amount": 0, "grand_total": 2000000.0,
+             "items": [{"product_id": a, "product_name": "Antar PT Jumlah", "quantity": 100, "unit": "meter", "unit_price": 20000, "line_subtotal": 2000000.0}]}
+    await db.interco_transactions.insert_many([{**dasar, "id": iid, "role": "seller", "number": pk.uid("IC")}, {**dasar, "id": pk.uid("ict"), "role": "buyer", "number": pk.uid("IC")}])
+    t = await ic.create_warehouse_task(iid, "uji")
+    i, = t["items"]
+    assert (i["qty"], i["qty_diminta"], i["qty_rolls"], sum(x["length"] for x in i["rolls"]), t["transfer_price"]) == (120, 100, 2, 120, 2400000)
+    assert await db.inventory_rolls.count_documents({"product_id": a}) == 3
+    cetak = str(await resolve_transfer(t, db))
+    assert "120" in cetak and "'100 meter'" not in cetak
 
 
 def test_tutup_sisa_menurunkan_jumlah_roll():
@@ -230,6 +264,19 @@ async def test_surat_pengambilan_sama_dengan_layar(klien, db, d):
     assert x.status_code == 200, x.text
     teks = await resolve_picking_list(await so_kini(db, so["id"]), db)
     assert {y["roll"] for y in teks["items"]} == {no[i] for i in ids[2:]}, "roll yang sudah berangkat tidak ikut dicetak"
+
+
+async def test_surat_pengambilan_nomor_roll_tidak_patah(klien, db, d):
+    """Tinjauan PP-03: di daftar 1.000 roll nomornya patah dua baris dan barisnya terbelah dua halaman."""
+    from services import pdf_engine
+    from services.pdf_resolvers import resolve_picking_list
+    a = await barang(db, d, "Cetak Nomor Utuh", rol=(50, 50))
+    so = await pesan(klien, db, d, [(a, 100)])
+    kolom = lambda x: next(c["align"] for c in x["columns"] if c["key"] == "roll")      # noqa: E731
+    assert kolom(await resolve_picking_list(await so_kini(db, so["id"]), db)) == "ctr utuh"
+    assert "td.utuh { white-space:nowrap" in pdf_engine.MASTER_TEMPLATE and "table.items tr { break-inside:avoid" in pdf_engine.MASTER_TEMPLATE
+    await db.inventory_rolls.update_one({"product_id": a}, {"$set": {"roll_no": "R-" + "9" * 40}})
+    assert kolom(await resolve_picking_list(await so_kini(db, so["id"]), db)) == "ctr", "nomor yang luar biasa panjang tidak menimpa kolom sebelahnya"
 
 
 async def test_konfirmasi_dan_rekap_menyebut_setiap_alamat(klien, db, d):

@@ -57,7 +57,7 @@ function PilihRoll({ m, g, p, user, onClose, onBerubah }) {
   return (
     <DetailPopup open onClose={onClose} title={`Roll ${m.order_number}`} subtitle={[p.number, g.gudang].join(" · ")} testId="pilih-roll-truk">
       {galat && <ErrorNotice message={galat} onRetry={muat} testId="pilih-roll-galat" />}
-      {st && <IsiTruk sendiri st={{ ...st, truk: (st.truk || []).filter((t) => t.perjalanan_id === p.id) }} orderId={m.order_id} lingkup={lingkup} user={user} terkunci={Boolean(st.open_session)} onBerubah={async () => { await muat(); onBerubah(); }}
+      {st && <IsiTruk st={{ ...st, truk: (st.truk || []).filter((t) => t.perjalanan_id === p.id) }} orderId={m.order_id} lingkup={lingkup} user={user} onBerubah={async () => { await muat(); onBerubah(); }}
         namaBarang={Object.fromEntries((m.barang || []).map((b) => [b.product_id || b.line_id, b.product_name]))} testId="pilih-roll-isi" />}
     </DetailPopup>
   );

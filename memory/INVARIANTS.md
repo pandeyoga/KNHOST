@@ -320,13 +320,15 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   gudang (`wajib_cek`). Satu kendaraan atau sopir hanya di satu kiriman yang berjalan
   (`kendaraan_service.sambil_pegang_armada`). Pemeriksa: `scripts/guardrails/verify_cek_muat.py`; uji `tests_mem/test_GB_P1-B_muat.py`, `…_armada.py`.
 - **INV-MUAT-02 — satu truk, satu daftar roll, satu surat jalan (PP-03, keputusan A08 dan A23).** Roll di surat jalan sama persis dengan
-  daftar roll truk itu: yang dipilih atau dipindai gudang, atau semua yang sudah diambil bila truknya hanya satu dan jatahnya pas. Pemanggil dari
-  layar menyebut roll yang tampil; berbeda dari yang tersimpan = 409. Truk lain tidak ikut terbit, dan satu roll belum boleh jalan = tidak ada
+  daftar roll truk itu: yang dipilih atau dipindai gudang, atau semua yang sudah diambil bila truknya hanya satu dan jatahnya pas. Mulai memilih =
+  mulai dari kosong. Pemanggil dari layar menyebut roll yang tampil; berbeda dari yang tersimpan = 409. Truk lain tidak ikut terbit, dan satu roll belum boleh jalan = tidak ada
   roll yang keluar. Kirim per barang dan kirim sebagian sudah ditutup; kiriman yang diantar wajib punya perjalanan, yang diambil sendiri dan
-  yang dibawa kurir pelanggan tidak. Bahan makloon yang punya daftar kirim hanya keluar menurut daftar itu, dan pindah gudang hanya
+  yang dibawa kurir pelanggan tidak; tombol Kirim menyusunnya di niat yang sama dengan surat jalannya. Truk yang surat jalannya terbit hanya
+  mengunci yang dimuatnya, sisanya bebas disusun. Penerbitan yang servernya mati dituntaskan setiap kali pesanannya dikunci (`terbit_sj.bereskan`
+  lewat `pesanan_tuntas`), jadi tidak ada pembatal yang berjalan di atas roll tanpa surat jalan. Bahan makloon yang punya daftar kirim hanya keluar menurut daftar itu, dan pindah gudang hanya
   memberangkatkan roll yang tercatat dimuat. Pintu: `services/daftar_muat.py` (isi truk), `services/terbit_sj.py` (surat jalan),
   `services/muat_pindah.py`, `services/makloon_daftar_kirim.py`. Pemeriksa: `scripts/guardrails/verify_cek_muat.py`. Uji:
-  `tests_mem/test_PP03_*.py`; `scripts/uji_mati/truk.py` dan `kirim_armada.py truk` di MongoDB asli.
+  `tests_mem/test_PP03_*.py`; `scripts/uji_mati/truk.py` (juga `pembatal`) dan `kirim_armada.py truk|tombol` di MongoDB asli.
 - **INV-QC-PESANAN-01 — barang yang QC-nya diminta sales baru dimuat dan berangkat setelah rollnya lulus, dan hasilnya tidak bisa diundi ulang.**
   SPK lahir sendiri saat pesanannya dikerjakan gudang, satu per gudang, dan mengikuti roll yang dipegang pesanan. Petugas QC memutus per roll dan
   mengirim hasilnya sendiri; roll yang tidak lolos ditahan, diganti, dan gantinya diperiksa. Contoh yang tidak lolos membuat semua roll diperiksa.

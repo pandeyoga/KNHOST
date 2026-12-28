@@ -81,6 +81,9 @@ export const cancelIssuePlan = (mkoId, seq, alasan) =>
   axios.post(`${rencanaUrl(mkoId, seq)}/cancel`, { alasan }).then((r) => r.data);
 export const cancelIssueCheck = (mkoId, seq, alasan) =>
   axios.post(`${rencanaUrl(mkoId, seq)}/check/cancel`, { alasan }).then((r) => r.data);
+/** PP-03 — kirim tanpa cek muat di gudang yang mewajibkannya (izin `wms.approve`, alasan wajib), untuk roll di daftar ini saja. */
+export const izinkanTanpaCek = (mkoId, seq, alasan, rev) =>
+  axios.post(`${rencanaUrl(mkoId, seq)}/check/override`, denganRev({ alasan }, rev)).then((r) => r.data);
 /** Setujui selisih di luar toleransi (izin `makloon_order.approve_issue_deviation`) — `rev` yang ditampilkan. */
 export const approveIssuePlan = (mkoId, seq, alasan, rev) =>
   axios.post(`${rencanaUrl(mkoId, seq)}/approve`, denganRev({ alasan }, rev)).then((r) => r.data);

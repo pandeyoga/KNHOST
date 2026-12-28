@@ -1134,6 +1134,11 @@ async def resolve_picking_list(doc, db):
     rows = await _baris_ambil(db, doc)
     gudang = list(dict.fromkeys(r["warehouse_name"] for r in rows if r["warehouse_name"]))
     beberapa = len(kiriman) > 1
+    # Nomor dibaca petugas di rak, jadi tidak patah di tengah. Yang luar biasa panjang tetap boleh patah; SKU dan lot utuh hanya selama kolomnya cukup.
+    lapang = len(gudang) < 2 and not beberapa
+
+    def utuh(kunci: str, rata: str, cukup: bool = True) -> str:
+        return f"{rata} utuh".strip() if cukup and all(len(str(r[kunci] or "")) <= 24 for r in rows) else rata
     items = [{"no": i, "sku": r["sku"], "desc": r["product_name"], "gudang": r["warehouse_name"], "kiriman": r["kiriman"], "bin": r["bin_id"],
               "roll": r["roll_no"], "lot": r["lot"], "qty": f"{fmt_num(r['qty'])} {r['unit']}", "ket": r["ket"]}
              for i, r in enumerate(rows, 1)]
@@ -1148,10 +1153,10 @@ async def resolve_picking_list(doc, db):
                  {"label": "Gudang", "value": wh},
                  {"label": "Pelanggan", "value": doc.get("customer_name", "-")},
                  {"label": "Dicetak", "value": fmt_now()}],
-        "columns": [_col("no", "No", "num"), _col("sku", "SKU"), _col("desc", "Nama Barang"),
+        "columns": [_col("no", "No", "num"), _col("sku", "SKU", utuh("sku", "", lapang)), _col("desc", "Nama Barang"),
                     *([_col("gudang", "Gudang")] if len(gudang) > 1 else []), *([_col("kiriman", "Kiriman", "ctr")] if beberapa else []),
-                    _col("bin", "Lokasi Bin", "ctr"), _col("roll", "Roll ID", "ctr"),
-                    _col("lot", "Lot", "ctr"), _col("qty", "Qty Ambil", "num"), _col("ket", "Keterangan")],
+                    _col("bin", "Lokasi Bin", "ctr"), _col("roll", "Roll ID", utuh("roll_no", "ctr")),
+                    _col("lot", "Lot", utuh("lot", "ctr", lapang)), _col("qty", "Qty Ambil", "num"), _col("ket", "Keterangan")],
         "items": items, "extra_tables": [tabel_kiriman(kiriman)] if kiriman else [],
         "totals": [{"label": "Jumlah Baris", "value": str(len(rows))},
                    *([{"label": "Belum diambil", "value": f"{len(belum)} baris, {_sum_by_unit([(r['qty'], r['unit']) for r in belum])}"}] if belum and len(belum) < len(rows) else []),

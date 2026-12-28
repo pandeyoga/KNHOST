@@ -20,8 +20,9 @@ export const LIVE_TOPICS_WMS = {
   // otomatis rekonsiliasi bank /api/bank-reconciliation (ulasan akhir C1).
   // DS-T17 — `rfid`: gate OUT memvalidasi SJ/tugas keluar dan mengisi bukti keluar (inventaris RFID G9).
   outbound: ["outbound", "wms", "cutting", "ar-receipts", "payment-reports", "bank-reconciliation", "rfid"],
-  // cek muat akhir: /api/outbound/…/loading-check (+ cek muat handheld → outbound), tag roll /api/rfid.
-  loadingCheck: ["outbound", "rfid"],
+  // cek muat akhir: /api/outbound/…/loading-check (+ cek muat handheld → outbound), tag roll /api/rfid. PP-03: perjalanan yang disusun
+  // logistik (/api/logistics) menyalakan tombol Kirim orang gudang yang menunggunya.
+  loadingCheck: ["outbound", "rfid", "logistics"],
   // roll yang harus diambil: alokasi SO (sales-orders → wms), ambil /api/outbound (+ handheld), potong reservasi
   // /api/inventory/rolls/…/cut.
   pickList: ["outbound", "wms", "inventory"],

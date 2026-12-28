@@ -430,9 +430,11 @@ async def _jalankan(n: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
             continue
         await _tautkan_pengganti(baris)
         kirim = await _pengiriman(k, baris, actor) if k["perjalanan_id"] else None
+        baris = [{**x, "logistics_id": kirim["id"]} for x in baris] if kirim else baris
+        truk = await db.perjalanan_kirim.find_one({"id": k["perjalanan_id"]}, {"_id": 0, "number": 1}) if k["perjalanan_id"] else None
         await catat_terbit(baris)
         hasil.append({"shipment_no": nomor, "batch_id": k["id"], "rencana_id": k["rencana_id"], "perjalanan_id": k["perjalanan_id"],
-                      "logistics_number": (kirim or {}).get("number", ""), "lines": len(baris),
+                      "perjalanan_nomor": (truk or {}).get("number", ""), "logistics_number": (kirim or {}).get("number", ""), "lines": len(baris),
                       "qty": round(sum(float(x.get("qty") or 0) for x in baris), 2), "unit": baris[0].get("unit", ""),
                       "shipments": baris})
     await perjalanan_service.isi_gudang_sj(s for h in hasil for s in h["shipments"])

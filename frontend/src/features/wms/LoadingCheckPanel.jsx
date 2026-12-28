@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import axios, { API } from "../../services/apiClient";
 import Button from "../../components/Button";
 import DetailPopup from "../../components/DetailPopup";
+import { Bagian } from "../../components/Kotak";
 import ErrorNotice from "../../components/ErrorNotice";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import StatusBadge from "../../components/StatusBadge";
@@ -18,7 +19,7 @@ import { lingkupMuat } from "./muat/muatTruk";
 import RollDitolak from "./RollDitolak";   // G3-C — roll yang ditolak MD Quality/QC sesudah disiapkan
 import LoadingCheckRadio, { excludedCount, rejectedCount } from "./LoadingCheckRadio";   // DS-T21 — jangkauan & bacaan dikeluarkan
 
-export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId, rencanaId = "", perjalananId = "", versi = 0, onStatus }) => {
+export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId, rencanaId = "", perjalananId = "", versi = 0, naik = null, onStatus }) => {
   const [session, setSession] = useState(null);
   const [lastResult, setLastResult] = useState(null);
   const [epcInput, setEpcInput] = useState("");
@@ -116,9 +117,10 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId, rencanaId = 
   });
   const override = () => run(async () => {
     if (overrideReason.trim().length < 5) throw new Error("Alasan izin minimal 5 huruf.");
-    await axios.post(`${API}/outbound/so/${orderId}/loading-check/override`, { reason: overrideReason, ...lingkup, roll_ids: rolls.map((r) => r.id) });
+    await axios.post(`${API}/outbound/so/${orderId}/loading-check/override`, { reason: overrideReason, ...lingkup, roll_ids: diminta.map((r) => r.id) });
     setOverrideReason(""); await loadStatus();
   });
+  const diminta = naik?.length ? naik : rolls;      // izin tanpa cek muat hanya untuk roll yang tercentang di layar Kirim
   const untagged = session?.untagged || [];
   const resolved = new Set(session?.untagged_resolved || []);
   // DS-FR3 (ulasan akhir I2) — "cocok" karena petugas mengeluarkan bacaan merah harus terbaca beda dari cocok murni.
@@ -134,7 +136,7 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId, rencanaId = 
       {rjLast > 0 ? `${rjLast} ` : ""}pengecualian tidak diterima{lastResult?.rejected_exclusions_overflow ? ", lebih dari yang tampil" : ""}</Button>);
 
   if (!orderId) return null;
-  const tanpaMuatan = !session && (st?.perlu_truk || st?.pilih_truk || st?.sj_terbit?.length > 0);      // tidak ada yang bisa dicek sebelum truknya jelas
+  const tanpaMuatan = !session && (st?.pilih_truk || st?.sj_terbit?.length > 0);      // beberapa truk: tidak ada yang bisa dicek sebelum truknya dipilih
   if (tanpaMuatan) return null;
   const terbuka = Boolean(session?.terbuka);      // truknya belum punya daftar roll: yang terbaca itulah isinya
   const lolos = byWarehouse.filter((w) => ["clean", "override", ...(simMode ? ["simulated"] : [])].includes(w.result)).length;   // B5 — sama dengan gerbang kirim di server
@@ -150,8 +152,7 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId, rencanaId = 
             : ["danger", "Hanya percobaan", "Belum membuktikan barangnya. Pindai dengan alat, atau minta izin."])
             : ["danger", "Belum cocok", `${beda}. Barang belum boleh dikirim; perbaiki muatannya lalu ulangi.`];
   return (
-    <section data-testid="loading-check-panel" className="grid gap-3 border-t border-kn-divider pt-4 text-fs-14">
-      <h4 className="font-bold">Cek muat{soNumber ? ` ${soNumber}` : ""}</h4>
+    <Bagian judul={`Cek muat${soNumber ? ` ${soNumber}` : ""}`} testId="loading-check-panel"><div className="grid gap-3 text-fs-14">
       {byWarehouse.length > 1 && (
         <p data-testid="lc-by-warehouse" className="text-fs-13 text-kn-text-2">
           {lolos} dari {byWarehouse.length} gudang sudah cocok{exWh > 0 ? `, ${exWh} bacaan dikeluarkan petugas` : ""}{rjWh > 0 ? `, ${rjWh} pengecualian tidak diterima` : ""}.
@@ -187,11 +188,11 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId, rencanaId = 
         <div className="flex flex-wrap items-center gap-2">
           <Button testId="lc-start" sibuk={busy} disabled={Boolean(qc?.sebab && qc.tahan_muat)} title={qc?.tahan_muat ? qc.sebab || undefined : undefined} onClick={start}>{lastResult ? "Ulangi cek muat" : "Mulai cek muat"}</Button>
           {/* A1 — izin tanpa cek = `wms.approve` di server; hanya akun berizin yang melihat isiannya. */}
-          {canCurrent("wms", "approve") ? rolls.length > 0 && (<>
+          {canCurrent("wms", "approve") ? diminta.length > 0 && (<>
             <input data-testid="lc-override-reason" value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)}
               placeholder="Alasan mengirim tanpa cek muat" aria-label="Alasan mengirim tanpa cek muat" className="field min-w-[200px] flex-1" />
-            <Button testId="lc-override" disabled={busy || overrideReason.trim().length < 5} onClick={override}>Izinkan kirim {rolls.length} roll</Button>
-            <p data-testid="lc-override-rolls" className="w-full text-fs-13 text-kn-text-2">Izin hanya untuk {rolls.slice(0, 8).map((r) => r.roll_no).join(", ")}{rolls.length > 8 ? `, dan ${rolls.length - 8} lagi` : ""}. Roll yang diambil sesudahnya perlu izin baru.</p>
+            <Button testId="lc-override" disabled={busy || overrideReason.trim().length < 5} onClick={override}>Izinkan kirim {diminta.length} roll</Button>
+            <p data-testid="lc-override-rolls" className="w-full text-fs-13 text-kn-text-2">Izin hanya untuk {diminta.slice(0, 8).map((r) => r.roll_no).join(", ")}{diminta.length > 8 ? `, dan ${diminta.length - 8} lagi` : ""}. Roll yang diambil sesudahnya perlu izin baru.</p>
           </>) : (
             <span data-testid="lc-override-hint" className="text-fs-13 text-kn-text-2">Tidak bisa dipindai? Minta izin Kepala Gudang atau Manajer.</span>
           )}
@@ -233,7 +234,7 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId, rencanaId = 
           </div>
         </div>
       )}
-    </section>
+    </div></Bagian>
   );
 };
 

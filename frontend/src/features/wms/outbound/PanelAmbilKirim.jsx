@@ -1,9 +1,8 @@
 /**
- * PanelAmbilKirim — isi jendela satu tugas Barang Keluar: roll yang harus diambil, pindai roll, isi truknya, cek muat, lalu kirim satu
- * muatan (PP-03, keputusan A08: satu truk satu surat jalan). Data dan aksinya milik `OutboundScanInterface`; komponen ini tampilannya.
+ * PanelAmbilKirim — isi jendela satu tugas Barang Keluar: roll yang harus diambil dan pindai roll. Mengirimnya lewat tombol Kirim di kaki
+ * jendela (`muat/KirimMuatan`, PP-03). Data dan aksinya milik `OutboundScanInterface`; komponen ini tampilannya.
  */
-import { useState } from "react";
-import { AlertTriangle, Camera, CameraOff, CheckCircle, Send } from "lucide-react";
+import { AlertTriangle, Camera, CameraOff, CheckCircle } from "lucide-react";
 import Button from "../../../components/Button";
 import MetricRow from "../../../components/MetricRow";
 import { dualLen } from "../../../components/RollPicker";
@@ -11,34 +10,25 @@ import { formatQty } from "../../../utils/formatters";
 import DispatchPaymentGatePanel from "../../orders/DispatchPaymentGatePanel";
 import { openLogistics } from "../../logistics/logisticsDeepLink";
 import SuratJalanMuatanList from "../../logistics/SuratJalanMuatanList";   // G1-E (SJ-1/SJ-2) — surat jalan per muatan
-import LoadingCheckPanel from "../LoadingCheckPanel";
-import IsiTruk from "../muat/IsiTruk";
-import { lingkupMuat, rollNaik, trukIni } from "../muat/muatTruk";
 import PickListPanel from "../PickListPanel";
 import SampleCutPanel from "../SampleCutPanel";
-import { KeteranganKerja, kirimanTugas, rincianKirim } from "../SaringanKerja";
+import { KeteranganKerja, rincianKirim } from "../SaringanKerja";
 import { TaskTakeoverButton } from "../TaskTakeoverButton";
-import { sebabBelumBolehKirim } from "./sebabKirim";
 
 const DIAM = ["dispatched", "escalated", "scheduled"];
+/** Jumlah satu tugas yang sudah diambil dan belum dikirim; 0 = tidak ada yang bisa dikirim. */
+export const siapKirim = (t) => (!t || DIAM.includes(t.status) ? 0 : Math.max(0, Math.round((Math.min(Number(t.picked_qty || 0), Number(t.quantity || 0)) - Number(t.shipped_qty || 0)) * 100) / 100));
 const Judul = ({ children }) => <h4 className="text-fs-14 font-bold">{children}</h4>;
 
-export default function PanelAmbilKirim({ task, user, locScope, submitting, namaBarang, lastShipment, scan,
-  onReload, onPick, onDispatchBatch, onRelease, onEscalate, onSampleCut, onGate }) {
-  const [cekMuat, setCekMuat] = useState(null);
-  const [pj, setPj] = useState("");            // truk yang dipilih; kosong = server memakai satu-satunya truk kiriman ini
-  const [versi, setVersi] = useState(0);
+export default function PanelAmbilKirim({ task, user, locScope, submitting, lastShipment, scan, onReload, onPick, onRelease, onEscalate, onSampleCut, onGate }) {
   const contoh = task.task_subtype === "sample_cut";
   const picked = Number(task.picked_qty || 0);
   const shipped = Number(task.shipped_qty || 0);
   const diminta = Number(task.quantity || 0);
-  const maxShip = Math.round((Math.min(picked, diminta) - shipped) * 100) / 100;
+  const maxShip = siapKirim(task);
   const satuan = task.unit || "";
   const kerja = !DIAM.includes(task.status);
   const hold = task.payment_hold;          // F-10 — termin bayar dulu / uang muka
-  const sebab = kerja && maxShip > 0 ? sebabBelumBolehKirim({ task, cekMuat }) : "";
-  const terkunci = submitting || Boolean(sebab);
-  const naik = rollNaik(cekMuat);
   return (
     <>
       <div>
@@ -111,30 +101,16 @@ export default function PanelAmbilKirim({ task, user, locScope, submitting, nama
         </p>
       )}
 
-      {kerja && maxShip > 0 && !(contoh && picked <= 0) && (
-        <>
-          {hold && (
-            <DispatchPaymentGatePanel key={`${task.order_id}:${hold.paid || 0}:${hold.released?.at || ""}`} orderId={task.order_id} currentUser={user} initial={hold} testPrefix="outbound-gate" onChanged={onGate} />
-          )}
-          <IsiTruk st={cekMuat} orderId={task.order_id} lingkup={lingkupMuat(task.warehouse_id, kirimanTugas(task), pj)} user={user} terkunci={Boolean(cekMuat?.open_session)}
-            namaBarang={namaBarang} onTruk={setPj} onBerubah={() => setVersi((n) => n + 1)} testId="outbound-isi" />
-          <LoadingCheckPanel orderId={task.order_id} warehouseId={task.warehouse_id} rencanaId={kirimanTugas(task)} perjalananId={pj} versi={versi} soNumber={task.so_number || task.order_number} onStatus={setCekMuat} />
-          {!cekMuat?.sj_terbit?.length && !cekMuat?.perlu_truk && (
-            <section data-testid="dispatch-panel" className="grid gap-2 border-t border-kn-divider pt-4">
-              <Judul>Kirim satu muatan</Judul>
-              {sebab ? <p data-testid="dispatch-sebab" className="text-kn-warning-text">Belum bisa dikirim. {sebab}</p>
-                : <p data-testid={`dispatch-batch-hint-${task.id}`} className="text-fs-13 text-kn-text-2">Surat jalannya berisi {naik.length} roll di atas, semua barang sekaligus, tidak lebih dan tidak kurang.</p>}
-              <div><Button jenis="utama" icon={Send} disabled={terkunci || !naik.length} title={sebab || undefined} testId={`dispatch-batch-${task.id}`}
-                onClick={async () => { await onDispatchBatch({ rolls: naik, truk: trukIni(cekMuat), perjalanan_id: cekMuat?.perjalanan_id || "" }); setVersi((n) => n + 1); }}>Kirim {naik.length ? `${naik.length} roll` : "muatan ini"}</Button></div>
-            </section>)}
-        </>
+      {kerja && maxShip > 0 && hold && !(contoh && picked <= 0) && (
+        <DispatchPaymentGatePanel key={`${task.order_id}:${hold.paid || 0}:${hold.released?.at || ""}`} orderId={task.order_id} currentUser={user} initial={hold} testPrefix="outbound-gate" onChanged={onGate} />
       )}
 
       {["dispatched", "partially_shipped"].includes(task.status) && (
         <section className="grid gap-2 border-t border-kn-divider pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p><b>{task.status === "dispatched" ? "Terkirim semua" : "Terkirim sebagian"}</b>, {formatQty(shipped)} dari {formatQty(diminta)} {satuan}{lastShipment?.shipment_no ? `, surat jalan ${lastShipment.shipment_no}` : ""}.</p>
-            {lastShipment?.id && !lastShipment?.logistics_id && (
+            {/* Surat jalan lama tanpa perjalanan (atau yang dibawa kurir pelanggan): pengirimannya masih dicatat sendiri. Yang lewat truk sudah punya. */}
+            {lastShipment?.id && !lastShipment.logistics_id && !lastShipment.perjalanan_id && (
               <Button testId={`create-delivery-${task.id}`} onClick={() => openLogistics({ createFromShipmentId: lastShipment.id })}>Buat pengiriman</Button>
             )}
           </div>

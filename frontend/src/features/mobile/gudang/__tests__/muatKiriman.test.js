@@ -105,19 +105,29 @@ test("beberapa truk: petugas memindai roll truk ini, dan hanya roll itu yang dib
   expect(mockPost.mock.calls[1][2].params).toEqual({ warehouse_id: "w1", perjalanan_id: "p1" });
 });
 
-test("belum masuk perjalanan: tidak bisa diberangkatkan, dan yang berhak bisa menyusun truknya dari sini", async () => {
-  mockGet.mockResolvedValue({ data: { ...CEK, perlu_truk: true, rencana_id: "rk9" }, headers: {} });
-  await pasang(<Muat muatan={{ tugas: [{ ...SATU, kiriman_ke: undefined }] }} user={petugas({ logistics: ["manage"] })} buka={() => {}} onTutup={() => {}} />);
-  expect(q("hp-muat-berangkat").disabled).toBe(true); expect(q("hp-muat-isi-susun").textContent).toContain("Susun perjalanan"); expect(q("hp-muat-cek-mulai")).toBeNull();
-  await act(async () => { root.unmount(); }); document.body.innerHTML = "";
-  await pasang(<Muat muatan={{ tugas: [{ ...SATU, kiriman_ke: undefined }] }} user={petugas({})} buka={() => {}} onTutup={() => {}} />);
-  expect(q("hp-muat-isi-susun")).toBeNull(); expect(q("hp-muat-isi-susun-minta").textContent).toContain("Rencana kirim");
+const TERAKHIR = { vehicle_id: "", vehicle_plate: "D 77 UJ", driver_user_id: "", driver_name: "Pak Uji", halangan: "" };
+test("belum masuk perjalanan: truk terakhir gudang ini terpilih, satu tombol menyusun dan mengirim; tanpa wewenang logistik dikabari", async () => {
+  const st = { ...CEK, perlu_truk: true, rencana_id: "rk9", centang: ["r3", "r4"], susun: { terakhir: TERAKHIR, kurir: {}, tanggal: "", hari_ini: "2026-12-28", kabar: null } };
+  mockGet.mockResolvedValue({ data: st, headers: {} });
+  mockPost.mockResolvedValue({ data: { shipment_no: "SJ-48", qty: 50, unit: "yard", shipments: [{ id: "sj1", perjalanan_id: "p7", logistics_id: "l7" }], surat_jalan: [{ perjalanan_id: "p7", perjalanan_nomor: "JLN-7" }] } });
+  const buka = jest.fn(); const task = { ...SATU, kiriman_ke: undefined };
+  await pasang(<Muat muatan={{ tugas: [task] }} user={petugas({ logistics: ["*"] })} buka={buka} onTutup={() => {}} />);
+  expect(q("hp-muat-isi-terpilih").textContent).toBe("D 77 UJ · Pak Uji"); expect(q("hp-muat-berangkat").textContent).toBe("Kirim 2 roll");
+  await klik("hp-muat-berangkat");
+  expect(mockPost.mock.calls[0][1]).toMatchObject({ roll_ids: ["r3", "r4"], truk: { vehicle_plate: "D 77 UJ", driver_name: "Pak Uji" } });
+  expect(q("hp-muat-perjalanan").textContent).toMatch(/foto muat.*Berangkat.*JLN-7/); expect(q("hp-muat-pengiriman")).toBeNull();
+  await klik("hp-muat-lanjut"); expect(buka).toHaveBeenCalledWith("pengiriman", { ref: { id: "l7" } });
+  await act(async () => { root.unmount(); }); document.body.innerHTML = ""; mockPost.mockClear();
+  mockPost.mockResolvedValue({ data: { pada: "2026-12-28T07:05:00+00:00", roll: 2, penerima: 1 } });
+  await pasang(<Muat muatan={{ tugas: [task] }} user={petugas({})} buka={() => {}} onTutup={() => {}} />);
+  expect(q("hp-muat-berangkat").disabled).toBe(true); expect(q("hp-muat-berangkat").textContent).toBe("Menunggu logistik"); expect(q("hp-muat-isi-kabar").textContent).toMatch(/Logistik sudah dikabari/);
 });
 
 test("sebab belum boleh kirim menyebut truknya lebih dulu", () => {
   const s = (x) => sebabBelumBolehKirim({ task: SATU, cekMuat: { ...CEK, ...x } });
-  expect(s({ perlu_truk: true })).toMatch(/belum masuk perjalanan/); expect(s({ pilih_truk: true })).toMatch(/Pilih truknya/);
-  expect(s({ sj_terbit: ["SJ-1"] })).toMatch(/SJ-1/); expect(s({ sumber: "belum_dipilih" })).toMatch(/Pilih dulu roll/); expect(s({})).toBe("");
+  expect(s({ perlu_truk: true })).toMatch(/Menunggu bagian logistik/); expect(s({ pilih_truk: true })).toMatch(/Pilih truknya/);
+  expect(s({ sj_terbit: ["SJ-1"] })).toMatch(/SJ-1/); expect(s({})).toBe("");
+  expect(sebabBelumBolehKirim({ task: SATU, cekMuat: { ...CEK, sumber: "belum_dipilih" }, naik: [] })).toMatch(/Centang dulu/);
 });
 
 test("keterangan kartu menulis kiriman dan alamatnya; yang diambil sendiri tanpa alamat dan kurir", async () => {

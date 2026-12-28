@@ -3,24 +3,32 @@ import { sebabMuatan } from "../muat/muatTruk";
 /**
  * Sebab tombol kirim PASTI ditolak server, dari data yang sudah ada di layar (urutannya sama dengan `dispatch_guard` di
  * `backend/services/loading_check_service.py`). Kosong = boleh dicoba; server tetap penentu, mis. kewajiban cek muat per gudang.
- * Yang dinilai seluruh isi truknya (PP-03): satu barang belum boleh jalan → semuanya menunggu.
+ * Yang dinilai seluruh roll yang tercentang (PP-03): satu barang belum boleh jalan → semuanya menunggu. `naik` = roll yang tercentang
+ * (kosong = semua roll di jawaban server), `isian` = truk yang dipilih untuk kiriman yang belum punya truk.
  */
-export function sebabBelumBolehKirim({ task, cekMuat }) {
+export function sebabBelumBolehKirim({ task, cekMuat, naik, isian, user }) {
   if (task?.payment_hold?.blocked) return task.payment_hold.message || "Pesanan ini belum dibayar sesuai syarat bayarnya.";
   if (task?.held_reason) return `${task.held_reason}.`.replace("..", ".");
-  if (!cekMuat) return "";
-  const truk = sebabMuatan(cekMuat);
-  if (truk) return truk;
-  if (cekMuat.qc?.sebab) return cekMuat.qc.sebab;      // GQ-1 — QC yang diminta sales
-  const tahan = (cekMuat.ditolak || []).filter((r) => !r.izin).map((r) => r.roll_no);
-  if (tahan.length) return `Roll ${tahan.join(", ")} ditahan. Ganti rollnya atau minta izin kirim.`;
+  if (!cekMuat || cekMuat.terhenti) return "";
+  const rolls = naik || cekMuat.rolls || [];
+  const ikut = new Set(rolls.map((r) => r.roll_no));
+  const saring = (nos) => (naik ? (nos || []).filter((no) => ikut.has(no)) : nos || []);
+  if (cekMuat.sj_terbit?.length || cekMuat.pilih_truk || (cekMuat.perlu_truk && user && sebabMuatan(cekMuat, isian, user).startsWith("Menunggu"))) return sebabMuatan(cekMuat, isian, user);
+  const qc = cekMuat.qc;
+  if (qc?.sebab && !(qc.semua && rolls.length > 0 && rolls.every((r) => qc.per?.[r.id] === "lulus"))) return qc.sebab;      // GQ-1 — QC yang diminta sales
+  const tahan = saring((cekMuat.ditolak || []).filter((r) => !r.izin).map((r) => r.roll_no));
+  if (tahan.length) return `Roll ${tahan.join(", ")} ditahan. Lepas centangnya, ganti rollnya, atau minta izin kirim.`;
   if (cekMuat.open_session) return "Cek muat masih berjalan. Selesaikan dulu.";
-  const susulan = cekMuat.roll_susulan || [];
-  const jumlah = (cekMuat.rolls || []).length;
-  const lolos = ["clean", "override", "simulated"].includes(cekMuat.last_result?.result);
+  const h0 = cekMuat.last_result;
+  const lolos = ["clean", "override", "simulated"].includes(h0?.result);
+  if (cekMuat.wajib_cek && !rolls.length && !(h0 && !lolos)) return "Gudang ini mewajibkan cek muat. Cek dulu roll yang naik truk.";
+  if (naik && !rolls.length && !(h0 && !lolos)) return cekMuat.rolls?.length || cekMuat.calon?.length ? "Centang dulu roll yang dikirim." : "Belum ada roll yang diambil.";
+  const muatan = sebabMuatan(cekMuat, isian, user);
+  if (muatan) return muatan;
+  const susulan = saring(cekMuat.roll_susulan);
   // hasil yang tidak memuat satu pun roll ini tidak berlaku baginya: syarat biasa (label) yang dipakai, sama dengan server
-  const h = lolos && jumlah > 0 && susulan.length === jumlah ? null : cekMuat.last_result;
-  const tanpaTag = cekMuat.untagged_rolls || [];
+  const h = lolos && rolls.length > 0 && susulan.length === rolls.length ? null : h0;
+  const tanpaTag = saring(cekMuat.untagged_rolls);
   if (!h) return tanpaTag.length ? `${tanpaTag.length} roll belum bertag: ${tanpaTag.slice(0, 5).join(", ")}. Pasang tagnya atau jalankan cek muat.` : "";
   if (lolos && susulan.length) return `${susulan.length} roll diambil sesudah cek muat dan izinnya: ${susulan.slice(0, 5).join(", ")}. Cek muat lagi atau minta izin baru.`;
   const lengkap = !(h.missing?.length || h.extra?.length || h.untagged_unresolved?.length);

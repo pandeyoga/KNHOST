@@ -154,6 +154,9 @@ MASTER_TEMPLATE = r"""
   table.items td:not(.num) { overflow-wrap:anywhere; }
   .sign .nm { overflow-wrap:anywhere; }
   td.ctr, th.ctr { text-align:center; }
+  /* PP-03 — daftar roll beribu baris: nomor roll dibaca petugas di rak, jadi tidak patah dua baris; dan satu baris tidak terbelah dua halaman. */
+  table.items td.utuh { white-space:nowrap; overflow-wrap:normal; }
+  table.items tr { break-inside:avoid; page-break-inside:avoid; }
   .totals { margin-left:auto; width:46%; margin-top:6px; page-break-inside:avoid; }
   .totals .row { display:flex; justify-content:space-between; gap:10px; padding:3px 0; font-size:9.5pt; }
   .totals .row span + span { white-space:nowrap; text-align:right; }
