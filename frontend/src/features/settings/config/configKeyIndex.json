@@ -139,6 +139,11 @@
      "advanced": false
     },
     {
+     "id": "isi-tagihan",
+     "label": "Isi & selisih tagihan pemasok",
+     "advanced": false
+    },
+    {
      "id": "tagihan",
      "label": "Tagihan pemasok & kontrabon",
      "advanced": false
@@ -868,11 +873,23 @@
   ],
   "purchasing.bill_qty_tolerance_percent": [
    "pembelian",
-   "tagihan"
+   "isi-tagihan"
+  ],
+  "purchasing.bill_diff_max_rupiah": [
+   "pembelian",
+   "isi-tagihan"
+  ],
+  "purchasing.bill_date_max_past_days": [
+   "pembelian",
+   "isi-tagihan"
+  ],
+  "purchasing.bill_date_max_future_days": [
+   "pembelian",
+   "isi-tagihan"
   ],
   "purchasing.bill_price_tolerance_percent": [
    "pembelian",
-   "tagihan"
+   "isi-tagihan"
   ],
   "inventory.landed_cost_porsi_terjual": [
    "pembelian",
@@ -2016,7 +2033,7 @@
   ],
   "contra_bon.value_tolerance_rupiah": [
    "pembelian",
-   "tagihan"
+   "isi-tagihan"
   ],
   "contra_bon.require_reason_out_of_tolerance": [
    "pembelian",
