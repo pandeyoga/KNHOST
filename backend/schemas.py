@@ -18,7 +18,7 @@ from schemas_makloon import (  # noqa: F401 — re-export Makloon/Subcon schemas
     MakloonClaimIn, MakloonClaimDecisionIn, MakloonEstimateIn,
 )
 from schemas_purchasing import (  # noqa: F401 — re-export Purchasing/Procurement schemas
-    POItemCreate, PurchaseOrderCreate, PurchaseOrderAmend,
+    POItemCreate, POItemAmend, PurchaseOrderCreate, PurchaseOrderAmend,
     BlanketPOItemCreate, BlanketPOCreate, CallOffItemCreate, CallOffCreate, BlanketCloseRequest, BlanketPriceConfirm, BlanketPriceItem,
     SupplierCreate, SupplierPriceListCreate, CashTransactionCreate,
     ReturnPolicyInput, SUPPLIER_REFUND_MODES, ORIGIN_TYPES,
@@ -29,7 +29,7 @@ from schemas_purchasing import (  # noqa: F401 — re-export Purchasing/Procurem
     InputTaxInvoiceCreate, InputTaxInvoiceCancel,
     RFQItemInput, RFQCreate, RFQQuoteLine, RFQQuoteSubmit, RFQLineAward, RFQAward, RFQDecision,
     RollInspectionInput,
-    PurchaseReturnItem, PurchaseReturnCreate, PurchaseReturnDecision,
+    PurchaseReturnItem, PurchaseReturnCreate, PurchaseReturnDecision, PurchaseReturnPriceIn,
     SupplierShipInput, SupplierAcceptInput, SupplierRejectInput,
     GoodsBackRegradeLine, GoodsBackInput, SalesToPurchaseReturnInput,
     POReceiveItem, GRRollLine, GRCompletePayload, QCDecision,

@@ -17,6 +17,8 @@ import DocumentActionsBar from "../../documents/DocumentActionsBar";
 import RelatedDocsPanel from "../../documents/RelatedDocsPanel";
 import { SupplierCardLink } from "../../finance/cards/partyCards";
 import { Bagian, DaftarNilai, Samping } from "../../purchasing/daftarBagian";
+import { nilaiRetur } from "../../purchasing/hargaRetur";
+import { useEntityScope } from "../../../context/EntityScopeContext";
 import KirimLabelQrButton from "../../rfid/KirimLabelQr";
 import { CetakUlangButton } from "../../rfid/CetakUlangDialog";
 import { PrintRfidButton } from "../../rfid/PrintRfidDialog";   // Paket B — cetak label RFID dari dokumen
@@ -140,6 +142,7 @@ function Perhatian({ po, perms, onOpenDocument }) {
  * Tombol tindakannya ada di kaki jendela (`POCompactPanel`).
  */
 export default function PODetailPanel({ po, currentUser, onAmend, onChanged, onOpenDocument }) {
+  const { lingkupGudang } = useEntityScope() || {};
   if (!po) return null;
   const perms = currentUser?.permissions;
   const datang = barangDatang(po);
@@ -212,7 +215,7 @@ export default function PODetailPanel({ po, currentUser, onAmend, onChanged, onO
       {po.status === "closed_short" && <POCloseSettlementPanel po={po} />}
       {po.returns?.length > 0 && (
         <Bagian judul="Retur ke pemasok">
-          <DaftarNilai kolom={1} isi={po.returns.map((r) => [[r.number, r.debit_note_number].filter(Boolean).join(", "), formatCurrency(r.total_amount)])} />
+          <DaftarNilai kolom={1} isi={po.returns.map((r) => [[r.number, r.debit_note_number].filter(Boolean).join(", "), nilaiRetur(r, lingkupGudang)])} />
         </Bagian>
       )}
 

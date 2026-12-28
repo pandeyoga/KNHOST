@@ -23,6 +23,7 @@ from services import roll_state as _rs   # FIX-10 (SSOT-1) — satu penulis stat
 from services import purchase_return_state as prs
 from services import retur_beli_roll as _pegang   # P2-A — roll yang ditahan retur lewat pemasok
 from services import purchase_return_doc_state as _prds   # FIX-6 — tabel transisi status dokumen (CAS + riwayat)
+from services import retur_tanpa_harga as _harga   # PP-07 — nilai retur, dan retur yang menunggu harganya
 from request_context import active_entity_or
 from services import line_scope as _lines      # FASE L — satu pintu normalisasi lini
 from services import doc_refs_service as _refs  # INV-REF-04 — sapu tautan sebelum hapus
@@ -111,7 +112,6 @@ async def create_purchase_return(payload, created_by: str, doc_id: str = "") -> 
     from services.muat_data import produk_untuk
     products = await produk_untuk(it.product_id for it in payload.items)
     items: List[Dict[str, Any]] = []
-    total = 0.0
     for it in payload.items:
         prod = products.get(it.product_id)
         if not prod:
@@ -155,16 +155,11 @@ async def create_purchase_return(payload, created_by: str, doc_id: str = "") -> 
         asal = {}
         if price <= 0:
             asal = await harga_retur(prod, po=po, supplier_id=supplier_id, entity_id=entity_id, rolls=sel if roll_ids else [])
-            price = asal["price"]
-            if price <= 0:
-                raise ValueError(f"Harga beli {prod.get('sku') or prod.get('name')} dari {supplier_name} belum ada di PO mana pun, jadi nilai returnya belum bisa dihitung. "
-                                 f"Isi harga per {unit} di barisnya, atau minta Pembelian yang mengisinya.")
-        subtotal = round(price * qty, 2)
-        total += subtotal
+            price = asal["price"]   # tidak diketahui → returnya tetap tersimpan, nilainya kosong sampai diisi (`_harga.hitung`)
         items.append({
             "product_id": it.product_id, "sku": prod.get("sku", ""),
             "product_name": prod.get("name", ""), "quantity": float(qty),
-            "unit": unit, "price": price, "subtotal": subtotal, "price_source": asal.get("source") or "manual", "price_ref": asal.get("ref") or "",
+            "unit": unit, "price": price, "price_source": asal.get("source") or "manual", "price_ref": asal.get("ref") or "",
             **({"quantity_input": qty_in, "unit_input": in_unit} if in_unit != unit and qty_in > 0 else {}),
             "reason": it.reason, "condition": it.condition,
             "roll_ids": roll_ids, "rolls": roll_meta,
@@ -197,11 +192,9 @@ async def create_purchase_return(payload, created_by: str, doc_id: str = "") -> 
         "warehouse_id": warehouse_id,
         "warehouse_name": await _wh_name(warehouse_id),
         "entity_id": entity_id,
-        "items": items, "total_amount": round(total, 2),
         # KN-B21 — PPN Masukan atas barang yang dikembalikan WAJIB dibalik: tarif
         # mengikuti PO asal (0 bila PO non-PPN / tidak ada PO).
-        "ppn_rate": _ppn_rate, "ppn_amount": round(total * _ppn_rate / 100.0, 2),
-        "grand_total": round(total + total * _ppn_rate / 100.0, 2), "barang_termasuk_ppn": barang_termasuk_ppn(po),
+        **_harga.hitung(items, _ppn_rate), "items": items, "ppn_rate": _ppn_rate, "barang_termasuk_ppn": barang_termasuk_ppn(po),
         # FASE L — turunan baris (chip penyaring lini di layar Retur Beli).
         "line_codes": _lines.codes_from_items(items),
         "reason": payload.reason, "notes": payload.notes,
@@ -305,8 +298,9 @@ async def submit_purchase_return(return_id: str, submitted_by: str = "") -> Dict
     return safe_doc(doc)
 
 
-async def approve_and_adjust_stock(return_id: str, approved_by: str, notes: str = "") -> Dict[str, Any]:
-    """Approve retur beli.
+async def approve_and_adjust_stock(return_id: str, approved_by: str, notes: str = "", nilai_diperiksa: Any = None) -> Dict[str, Any]:
+    """Approve retur beli. PP-07 — `nilai_diperiksa` = nilai yang dipakai memeriksa wewenang penyetujunya; harganya diganti orang lain sesudah
+    itu → ditolak, bukan disetujui dengan nilai yang belum dilihat.
 
     - DIRECT (supplier_flow=False): langsung konsumsi roll available → Nota Debit → kurangi AP → jurnal GL.
       (supplier_status di-set 'accepted_supplier', outcome default 'ap_credit'.)
@@ -323,6 +317,9 @@ async def approve_and_adjust_stock(return_id: str, approved_by: str, notes: str 
             outcome=ret.get("supplier_outcome") or prs.OUTCOME_AP_CREDIT)
     if ret["status"] not in ("draft", "pending_approval"):
         raise ValueError(f"Retur {ret['number']} sudah {ret['status']}")
+    _harga.wajib_berharga(ret)
+    if nilai_diperiksa is not None and abs(float(ret.get("grand_total") or ret.get("total_amount") or 0) - float(nilai_diperiksa)) > 0.005:
+        raise ValueError(f"Nilai retur {ret['number']} baru saja berubah. Muat ulang, periksa nilainya, lalu setujui lagi.")
     await _barang_retur_qc_ada(ret)
 
     if ret.get("supplier_flow"):
@@ -330,7 +327,7 @@ async def approve_and_adjust_stock(return_id: str, approved_by: str, notes: str 
         from services import atomic_claim as _saga
         from services import niat as _niat
         kunci = await _saga.claim("purchase_returns", return_id, "purchase_return_approve_rma", actor=approved_by, precondition={
-            "status": ret["status"]}, niat={"actor": approved_by, "notes": notes})
+            "status": ret["status"], "grand_total": ret.get("grand_total")}, niat={"actor": approved_by, "notes": notes})
         await _niat.jalankan("purchase_returns", kunci, _tuntaskan_setuju)
         return safe_doc(await db.purchase_returns.find_one({"id": return_id}, {"_id": 0}))
 
@@ -383,6 +380,8 @@ async def _finalize_supplier_return_financials(ret: Dict[str, Any], actor: str, 
     return_id = ret["id"]
     now = now_iso()
     entity_id = ret["entity_id"]
+    if _harga.belum(ret):
+        _harga.wajib_berharga(ret, "dibukukan")
     from services import gl_service as _glp
     await _glp.preflight_posting(entity_id, now)  # IX-17 — periode tertutup ditolak sebelum stok/AP
     if (outcome or "").lower() == prs.OUTCOME_REFUND:
@@ -396,7 +395,7 @@ async def _finalize_supplier_return_financials(ret: Dict[str, Any], actor: str, 
     from services import atomic_claim as _saga
     from services import niat as _niat
     kunci = await _saga.claim("purchase_returns", return_id, "purchase_return_finalize_stock", actor=actor, precondition={
-        "status": ret.get("status"), "stock_adjusted": True if ret.get("stock_adjusted") else {"$ne": True},
+        "status": ret.get("status"), "grand_total": ret.get("grand_total"), "stock_adjusted": True if ret.get("stock_adjusted") else {"$ne": True},
         **({"supplier_status": ret.get("supplier_status"), "updated_at": ret.get("updated_at")} if tolakan else {})}, niat={
         "actor": actor, "notes": notes, "outcome": outcome, "refund_account_code": refund_account_code,
         "refund_account_id": refund_account_id, **({"tolakan": tolakan} if tolakan else {})})
@@ -686,14 +685,7 @@ async def supplier_accept(return_id: str, actor: str, outcome: str = prs.OUTCOME
 
 def _retotal(ret: Dict[str, Any], items: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Nilai baris & dokumen dihitung ulang sesudah roll keluar dari retur (PPN mengikuti tarif PO asal)."""
-    total = 0.0
-    for it in items:
-        it["subtotal"] = round(float(it.get("price") or 0) * float(it.get("quantity") or 0), 2)
-        total += it["subtotal"]
-    rate = float(ret.get("ppn_rate") or 0)
-    ppn = round(total * rate / 100.0, 2)
-    return {"items": items, "total_amount": round(total, 2), "ppn_amount": ppn,
-            "grand_total": round(total + ppn, 2), "line_codes": _lines.codes_from_items(items)}
+    return {**_harga.hitung(items, ret.get("ppn_rate")), "items": items, "line_codes": _lines.codes_from_items(items)}
 
 
 async def decide_rolls(return_id: str, decisions: List[Dict[str, Any]], actor: Dict[str, Any]) -> Dict[str, Any]:

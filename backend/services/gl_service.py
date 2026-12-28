@@ -4291,6 +4291,9 @@ async def post_purchase_return(ret: Dict[str, Any], *, amount: float, ppn: float
     PK-27 (IV-06) — `book_value` (nilai buku roll yang diretur): baris persediaan = nilai buku + baris selisih
     (`purchase_return_book_lines`); tanpa `book_value` = Cr persediaan nilai nota tanpa PPN (perilaku lama)."""
     rid = ret.get("id")
+    from services.retur_tanpa_harga import wajib_berharga
+    if amount in (None, 0):   # PP-07 — nilai kosong = harganya belum diisi, bukan retur senilai nol yang jurnalnya dilewati diam-diam
+        wajib_berharga(ret, "dibukukan")
     amount = round(float(amount or 0), 2)
     if not rid or amount <= EPS or await _already_posted("purchase_return", rid):
         return None

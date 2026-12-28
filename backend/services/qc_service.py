@@ -202,11 +202,18 @@ async def _create_qc_return(task: Dict[str, Any], po: Optional[Dict[str, Any]], 
             price = 0.0
     qty_base = round(qty, 2)
     qty_purchase = await _purchase_qty_of_pieces(product, list(qrolls or []), qty_base, unit) if qrolls else qty_base
-    subtotal = round(price * qty_purchase, 2)
     # P19 QC-04 — PPN ikut dibalik seperti retur manual (KN-B21); dulu retur QC penuh menyisakan hutang PPN
     from services.purchase_return_service import po_ppn_rate
+    from services import retur_tanpa_harga
     ppn_rate = po_ppn_rate(po)
-    ppn_amount = round(subtotal * ppn_rate / 100.0, 2)
+    items = [{
+        "product_id": task["product_id"], "sku": product.get("sku", ""),
+        "product_name": product.get("name", task.get("product_name", "")),
+        "quantity": qty_purchase, "unit": unit,
+        "qty_base": qty_base, "unit_base": base_unit,
+        "price": price,   # belum diketahui → nilainya kosong dan menunggu Pembelian, sama dengan pintu retur lain (`hitung`)
+        "reason": reason or "QC reject", "condition": "rejected_qc",
+    }]
     number = await _next_return_number((po or {}).get("entity_id", DEFAULT_ENTITY_ID))   # KP-T5 — PT dokumen (N1)
     now = now_iso()
     doc = {
@@ -218,16 +225,7 @@ async def _create_qc_return(task: Dict[str, Any], po: Optional[Dict[str, Any]], 
         "warehouse_id": task["warehouse_id"],
         "warehouse_name": task.get("warehouse_name", ""),
         "entity_id": (po or {}).get("entity_id", DEFAULT_ENTITY_ID),
-        "items": [{
-            "product_id": task["product_id"], "sku": product.get("sku", ""),
-            "product_name": product.get("name", task.get("product_name", "")),
-            "quantity": qty_purchase, "unit": unit,
-            "qty_base": qty_base, "unit_base": base_unit,
-            "price": price, "subtotal": subtotal,
-            "reason": reason or "QC reject", "condition": "rejected_qc",
-        }],
-        "total_amount": subtotal,
-        "ppn_rate": ppn_rate, "ppn_amount": ppn_amount, "grand_total": round(subtotal + ppn_amount, 2), "barang_termasuk_ppn": barang_termasuk_ppn(po),
+        **retur_tanpa_harga.hitung(items, ppn_rate), "items": items, "ppn_rate": ppn_rate, "barang_termasuk_ppn": barang_termasuk_ppn(po),
         "reason": reason or "Ditolak saat inspeksi QC penerimaan",
         "notes": f"Auto dari QC penerimaan task {task['id']}",
         "source": "qc_reject",

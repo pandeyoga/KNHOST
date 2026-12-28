@@ -101,11 +101,15 @@ class POStagePatch(BaseModel):
     note: str = ""
 
 
+class POItemAmend(POItemCreate):
+    price_typed: bool = False   # PP-07 — harganya diketik di revisi ini, jadi tetap angkanya walau PO-nya dijadikan tanpa PPN
+
+
 class PurchaseOrderAmend(BaseModel):
     """Phase 7.2 — amandemen PO (revisi item/supplier/tanggal/catatan) + re-approval.
     `items` opsional: bila None → item tidak diubah. `reason` WAJIB (jejak audit)."""
     reason: str                       # WAJIB — alasan amandemen (audit)
-    items: Optional[List[POItemCreate]] = None
+    items: Optional[List[POItemAmend]] = None
     supplier_id: Optional[str] = None
     supplier_name: Optional[str] = None
     supplier_contact: Optional[str] = None
@@ -537,6 +541,16 @@ class PurchaseReturnCreate(BaseModel):
 
 class PurchaseReturnDecision(BaseModel):
     notes: str = ""
+
+
+class PurchaseReturnPriceLine(BaseModel):
+    """PP-07 — `line` = urutan barang di returnya (mulai 0); `price` = harga beli per satuan baris itu, tanpa PPN."""
+    line: int = Field(ge=0)
+    price: float = Field(gt=0)
+
+
+class PurchaseReturnPriceIn(BaseModel):
+    prices: List[PurchaseReturnPriceLine] = Field(min_length=1)
 
 
 # ── R4 — Supplier RMA lifecycle inputs ───────────────────────────────────────

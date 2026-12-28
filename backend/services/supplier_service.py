@@ -523,12 +523,15 @@ async def supplier_360(supplier_id: str, ledgers: Optional[Sequence[str]] = None
             "date": b.get("created_at"), "status": b.get("status"),
             "amount": float(b.get("grand_total", 0) or 0), "entity_id": b.get("entity_id"),
         })
+    from services.retur_tanpa_harga import tandai
+    rets = [tandai(r) for r in rets]   # PP-07 — yang menunggu harga tampil kosong, bukan Rp 0
     for r in rets:
         documents.append({
             "doc_type": "purchase_return", "label": "Retur Beli",
             "source_id": r.get("id"), "number": r.get("debit_note_number") or r.get("number") or r.get("id"),
             "date": r.get("created_at"), "status": r.get("status"),
-            "amount": float(r.get("total_amount", 0) or 0), "entity_id": r.get("entity_id"),
+            "amount": None if r.get("harga_belum") else float(r.get("total_amount", 0) or 0), "entity_id": r.get("entity_id"),
+            **({"harga_belum": True} if r.get("harga_belum") else {}),
         })
     documents.sort(key=lambda d: str(d.get("date") or ""), reverse=True)
 

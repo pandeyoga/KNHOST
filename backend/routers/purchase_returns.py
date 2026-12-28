@@ -6,10 +6,12 @@ from services import approval_policy_service as _aps   # KP-T4 — satu tabel ke
 from dependencies import require_permission, audit
 from core_utils import safe_doc
 from entity_scope import EntityContext, entity_ctx, resolve_list_scope, guard_doc, pastikan_akses, resolve_requested_entity
-from schemas import (PurchaseReturnCreate, PurchaseReturnDecision,
+from schemas import (PurchaseReturnCreate, PurchaseReturnDecision, PurchaseReturnPriceIn,
                      SupplierShipInput, SupplierAcceptInput, SupplierRejectInput, GoodsBackInput)
 from schemas_return_rolls import ReturnRollDecisionsIn
 from services import purchase_return_service as svc
+from services import retur_tanpa_harga   # PP-07 — retur yang menunggu harga belinya
+from services.nominal import tersembunyi_untuk, wajib_lihat
 from services import kabar_retur                # G4-B — kabar saat barangnya berpindah
 from services import line_scope                 # FASE L — pagar & penyaring lini produk
 from services import warehouse_scope_service as whscope
@@ -25,7 +27,7 @@ async def _guard(return_id: str, request: Request) -> Dict[str, Any]:
     """KN-A05 — seluruh siklus retur beli dijaga entitas sebelum service dipanggil."""
     doc = safe_doc(await db.purchase_returns.find_one({"id": return_id}, {"_id": 0}))
     await guard_doc(request, "purchase_returns", doc, not_found="Retur tidak ditemukan")
-    return doc
+    return retur_tanpa_harga.tandai(doc)
 
 
 @router.get("/purchase-returns")
@@ -54,8 +56,8 @@ async def list_purchase_returns(
             q = merge_query(q, cari)
         items, total = await fetch_page(db.purchase_returns, q, page, page_size, sort_field="created_at", sort_dir=-1,
                                         total=await saring_posisi.jumlah(BELI, db.purchase_returns, dasar, posisi) if posisi else None)
-        return envelope(await sisipkan_posisi(BELI, items), total, page, page_size)
-    docs = await sisipkan_posisi(BELI, await db.purchase_returns.find(q, {"_id": 0}).sort("created_at", -1).to_list(500))
+        return envelope(await sisipkan_posisi(BELI, [retur_tanpa_harga.tandai(r) for r in items]), total, page, page_size)
+    docs = await sisipkan_posisi(BELI, [retur_tanpa_harga.tandai(r) for r in await db.purchase_returns.find(q, {"_id": 0}).sort("created_at", -1).to_list(500)])
     return {"items": docs, "total": len(docs)}
 
 
@@ -171,8 +173,8 @@ async def purchase_return_source_rolls(
 async def purchase_return_price(request: Request, product_id: str = Query(...), supplier_id: str = "", po_id: str = "", roll_ids: str = "", entity_id: str = "",
                                 ctx: EntityContext = Depends(entity_ctx)) -> Dict[str, Any]:
     """PP-07 — harga retur per satuan stok, tanpa PPN, dari pencari yang sama dengan penyimpannya. Nilai roll dikirim di `unit_cost` (harga
-    modal, tidak semua orang boleh melihatnya). 0 = belum diketahui: `note` menyebut siapa yang mengisinya."""
-    await require_permission(request, "purchase_return", "create")
+    modal, tidak semua orang boleh melihatnya). 0 = belum diketahui: returnya tetap bisa disimpan, `note` menyebut siapa yang mengisinya."""
+    user = await require_permission(request, "purchase_return", "create")
     prod = await db.products.find_one({"id": product_id}, {"_id": 0})
     if not prod:
         raise HTTPException(status_code=404, detail="Barang tidak ditemukan.")
@@ -188,7 +190,8 @@ async def purchase_return_price(request: Request, product_id: str = Query(...), 
     asal = {"roll": "Dari nilai roll yang dipilih, tanpa PPN", "po": f"Harga di {h['ref']}, tanpa PPN", "last_po": f"Harga beli terakhir di {h['ref']}, tanpa PPN"}
     return {"price": 0 if h["source"] == "roll" else h["price"], **({"unit_cost": h["price"]} if h["source"] == "roll" else {}), "source": h["source"], "unit": prod.get("base_unit") or "",
             "note": asal.get(h["source"], "Dari daftar harga atau kontrak pemasoknya, tanpa PPN") if h["price"] > 0 else
-            f"Harga beli {prod.get('sku') or 'barang ini'} belum ada di PO mana pun. Isi harganya, atau minta Pembelian yang mengisinya."}
+            (retur_tanpa_harga.MENUNGGU if "harga_beli" in await tersembunyi_untuk(user) else
+             f"Harga beli {prod.get('sku') or 'barang ini'} belum ada di PO mana pun. Isi harganya, atau kosongkan: returnya tetap tersimpan dan menunggu harga dari Pembelian.")}
 
 
 @router.get("/purchase-returns/{return_id}")
@@ -224,6 +227,21 @@ async def submit_purchase_return(return_id: str, request: Request) -> Dict[str, 
     return doc
 
 
+@router.post("/purchase-returns/{return_id}/price")
+async def fill_purchase_return_price(return_id: str, payload: PurchaseReturnPriceIn, request: Request) -> Dict[str, Any]:
+    """PP-07 — isi harga beli retur yang belum diketahui (per satuan barisnya, tanpa PPN). Sesudah semuanya terisi returnya bisa disetujui."""
+    user = await require_permission(request, "purchase_return", "update")
+    await wajib_lihat(user, "harga_beli", "mengisi harga beli retur")
+    lama = await _guard(return_id, request)
+    try:
+        doc = await retur_tanpa_harga.isi_harga(lama, [p.model_dump() for p in payload.prices], user)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    ringkas = lambda r: {"total": r.get("total_amount"), "prices": [it.get("price") for it in r.get("items") or []]}   # noqa: E731
+    await audit(user.get("name", ""), "purchase_return_price_filled", "purchase_return", return_id, ringkas(doc), before=ringkas(lama))
+    return doc
+
+
 @router.post("/purchase-returns/{return_id}/approve")
 async def approve_purchase_return(return_id: str, request: Request,
                                   payload: PurchaseReturnDecision = PurchaseReturnDecision()) -> Dict[str, Any]:
@@ -232,13 +250,12 @@ async def approve_purchase_return(return_id: str, request: Request,
     await _aps.guard_door("purchase_return", user, doc=cur)   # KP-T4 — Aturan Persetujuan
     # KF-T6 — pembuat ≠ penyetuju dari `kontrol.retur_pembelian.*` (bawaan satu orang). Hanya keputusan baru
     # (draf/menunggu); lanjutan jurnal gagal (IX-17) bukan keputusan.
+    nilai = float(cur.get("grand_total") or cur.get("total_amount") or 0)
     if (cur or {}).get("status") in ("draft", "pending_approval"):
         from services import dual_control as _dc
-        await _dc.tolak_bila_pelaku_sama("retur_pembelian", cur, user, cur.get("entity_id", ""),
-                                         nominal=float(cur.get("grand_total") or cur.get("total_amount") or 0),
-                                         pengaju=[cur.get("created_by_id"), cur.get("created_by")])
+        await _dc.tolak_bila_pelaku_sama("retur_pembelian", cur, user, cur.get("entity_id", ""), nominal=nilai, pengaju=retur_tanpa_harga.pengaju(cur))
     try:
-        doc = await svc.approve_and_adjust_stock(return_id, approved_by=user.get("name", "Admin"), notes=payload.notes)
+        doc = await svc.approve_and_adjust_stock(return_id, approved_by=user.get("name", "Admin"), notes=payload.notes, nilai_diperiksa=nilai)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     await audit(user.get("name", ""), "purchase_return_approved", "purchase_return", return_id,

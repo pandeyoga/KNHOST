@@ -22,6 +22,7 @@ import { TEKS_PILIH_PT } from "../finance/payments/ReceivePaymentModal";
 import { SupplierBills, SupplierContraBons, SupplierLanded, SupplierPayments, SupplierPos, SupplierReceipts,
   SupplierReturns } from "./SupplierCardLists";
 import { Bagian, DaftarNilai } from "./daftarBagian";
+import { HARGA_BELUM } from "./hargaRetur";
 import SupplierStatementTab from "./SupplierStatementTab";   // G5-A T7 — rekening koran pemasok (E5)
 
 /**
@@ -245,7 +246,7 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
                 { key: "number", header: "Nomor", mobile: "title", render: (d) => <b>{d.number}</b> },
                 { key: "label", header: "Jenis", mobile: "subtitle" },
                 { key: "date", header: "Tanggal", render: (d) => fmtDate(d.date) },
-                { key: "amount", header: "Nilai", align: "right", render: (d) => money(d.amount) },
+                { key: "amount", header: "Nilai", align: "right", render: (d) => (d.harga_belum ? HARGA_BELUM : money(d.amount)) },
                 { key: "status", header: "Status", mobile: "badge", render: (d) => docStatusLabel(d.status) },
               ]} footer={dokumen.pager} />)}
             {other === "scorecard" && <SupplierScorecard supplierId={data.id} />}

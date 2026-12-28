@@ -15,6 +15,10 @@ roll, atau bertermin lain. MERAH bila, di `backend/routers` dan `backend/service
  [11] angka uang ditulis di dalam kalimat jejak harga (`explain`, `sourcing_explain`): pakai `harga_beli.langkah(teks, harga, per)`, yang angkanya
       isian sendiri;
  [12] dasar PPN dokumen pembelian dibaca mentah (`po.get("price_includes_ppn")`): pakai `harga_beli.dasar_ppn(po)`, yang tahu PO tanpa PPN dan PO lama;
+ [13] retur beli disisipkan ke `purchase_returns` tanpa nilainya dari `retur_tanpa_harga.hitung` (harga yang belum diketahui = kosong dan
+      bertanda, bukan 0);
+ [14] pintu di `WAJIB` tidak lagi memanggil pagarnya: persetujuan, pembukuan, dan jurnal retur beli memeriksa `wajib_berharga`; revisi PO menjadi
+      tanpa PPN memakai penyama harga yang sama dengan PO baru (`samakan_ppn`);
   [8] kode pembelian mengganti jumlah kosong atau 0 dengan angka lain (`float(x.get("quantity") or 0) or sisa`): kosong = ditolak;
 dan di `frontend/src` (kecuali uji):
   [4] alamat harga (`/resolve-sourcing`) dipanggil di luar `hargaBeli.js`, atau PO dilahirkan (`post` ke `/purchase-orders` atau `/realize-many`)
@@ -51,7 +55,17 @@ PENGECUALIAN: Dict[str, str] = {
     "services/pr_sourcing_service.py:_simpan_dari_pr:1": "menyimpan PO yang sudah dirakit `_lahirkan_po` bersama catatan di permintaannya",
     "services/harga_beli.py:sama_harga_jual:2": "satu-satunya pembaca harga jual: mengenali harga jual yang terlanjur tertulis di permintaan lama",
 }
-PESAN = {1: "menyisipkan PO tanpa penyusunnya. Pakai `po_susun.susun` lalu `po_susun.rakit`.",
+#: Pagar yang wajib dipanggil fungsi ini; fungsinya hilang atau pagarnya lepas = MERAH.
+WAJIB: Dict[Tuple[str, str], str] = {
+    ("services/purchase_return_service.py", "approve_and_adjust_stock"): "wajib_berharga",
+    ("services/purchase_return_service.py", "_finalize_supplier_return_financials"): "wajib_berharga",
+    ("services/gl_service.py", "post_purchase_return"): "wajib_berharga",
+    ("services/po_amendment_service.py", "_terapkan"): "_lepas_ppn",
+    ("services/po_amendment_service.py", "_lepas_ppn"): "samakan_ppn",
+}
+PESAN = {13: "menyimpan retur beli tanpa `retur_tanpa_harga.hitung`. Harga yang belum diketahui = kosong dan bertanda, bukan 0.",
+         14: "tidak lagi memanggil pagarnya (lihat `WAJIB`).",
+         1: "menyisipkan PO tanpa penyusunnya. Pakai `po_susun.susun` lalu `po_susun.rakit`.",
          2: "membaca harga jual barang di kode pembelian. Pakai `harga_beli.cari`; belum diketahui = kosong.",
          3: "mencari harga pemasok sendiri. Pakai `harga_beli.cari`.",
          4: "melahirkan PO atau mencari harganya di luar form Buat PO. Pakai `BuatPOModal` dan `cariHarga`.",
@@ -150,6 +164,8 @@ def pindai_py(sumber: str, rel: str) -> List[Tuple[int, str, int]]:
             if isinstance(a, ast.Attribute) and a.attr in ("insert_one", "insert_many") and not merakit and (
                     _nama(a.value) == "purchase_orders" or (isinstance(a.value, ast.Subscript) and _teks(a.value.slice) == "purchase_orders")):
                 out.append((1, f.name, n.lineno))
+            if isinstance(a, ast.Attribute) and a.attr in ("insert_one", "insert_many") and _nama(a.value) == "purchase_returns" and not any(_nama(p.func) == "hitung" for p in panggil):
+                out.append((13, f.name, n.lineno))
             if rel in BELI and isinstance(a, ast.Attribute) and a.attr == "get" and n.args and _teks(n.args[0]) == "price" and _barang(a.value):
                 out.append((2, f.name, n.lineno))
             if rel in JEJAK and _uang_di_kalimat(n):
@@ -184,6 +200,13 @@ HARGA = re.compile(r"\b(?:est_price|price|harga|contract_price)\s*:\s*[^,}\n]*\b
 
 
 TEMPEL = re.compile(r"\bdiscount_percent\s*:\s*\w+\??\.discount_percent\s*\|\|\s*\w+\.discount_percent")
+
+
+def pagar_lepas(sumber: str, rel: str) -> List[Tuple[int, str, int]]:
+    """[14] fungsi di `WAJIB` yang tidak ada lagi atau tidak memanggil pagarnya."""
+    fungsi = {n.name: n for n in ast.walk(ast.parse(sumber)) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    return [(14, nama, getattr(fungsi.get(nama), "lineno", 0)) for (berkas, nama), pagar in WAJIB.items() if berkas == rel
+            and not any(isinstance(n, ast.Call) and _nama(n.func) == pagar for n in ast.walk(fungsi.get(nama) or ast.Module([], [])))]
 
 
 def pindai_js(sumber: str, rel: str) -> List[Tuple[int, str, int]]:
@@ -225,7 +248,8 @@ def main() -> int:
                 continue
             g.bump()
             rel = p.relative_to(ROOT / "backend").as_posix()
-            temuan += [(rel, t) for t in pindai_py(p.read_text(encoding="utf-8"), rel)]
+            isi = p.read_text(encoding="utf-8")
+            temuan += [(rel, t) for t in (*pindai_py(isi, rel), *pagar_lepas(isi, rel))]
     for p in sorted((ROOT / "frontend" / "src").rglob("*.js*")):
         if "__tests__" in p.parts or p.suffix not in (".js", ".jsx"):
             continue
@@ -274,6 +298,10 @@ def self_test() -> int:
         ("dasar PPN PO dibaca mentah", pindai_py, "def f(po):\n    return po.get('price_includes_ppn')\n", "services/vendor_bill_service.py", True),
         ("dasar PPN PO lewat pintunya", pindai_py, "def f(po):\n    return harga_beli.dasar_ppn(po)\n", "services/vendor_bill_service.py", False),
         ("harga jual di nota retur beli", pindai_py, "def f(prod):\n    return float(prod.get('price', 0))\n", "services/purchase_return_service.py", True),
+        ("retur beli tanpa penghitung nilainya", pindai_py, "async def f(x):\n    await db.purchase_returns.insert_one(x)\n", "services/x.py", True),
+        ("retur beli lewat penghitung nilainya", pindai_py, "async def f(x):\n    await db.purchase_returns.insert_one({**hitung(x, 11), 'items': x})\n", "services/x.py", False),
+        ("jurnal retur tanpa pagar harga", pagar_lepas, "async def post_purchase_return(r):\n    return r\n", "services/gl_service.py", True),
+        ("jurnal retur berpagar harga", pagar_lepas, "async def post_purchase_return(r):\n    wajib_berharga(r)\n", "services/gl_service.py", False),
         ("jumlah kosong menjadi jumlah penuh", pindai_py, "def f(u, m):\n    return float(u.get('quantity') or 0) or m['quantity']\n", "services/pr_sourcing_service.py", True),
         ("jumlah tidak dikirim dibedakan", pindai_py, "def f(u, m):\n    return m['quantity'] if u.get('quantity') is None else float(u['quantity'])\n", "services/pr_sourcing_service.py", False),
         ("layar mengambil harga tanpa diskonnya", pindai_js, "cariHarga({ barang, termasukPpn: x }).then((h) => set(h.price));", "features/x.jsx", True),

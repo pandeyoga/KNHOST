@@ -120,6 +120,7 @@ ANTREAN: Dict[Tuple[str, str], Optional[Tuple[str, ...]]] = {
     ("me", "tugas_saya"): None,                                    # G4-E (N5-1) — tugas: jumlah, tanpa nominal
     ("me", "so_acc"): ("harga_jual",), ("me", "po_acc"): ("harga_beli",),
     ("me", "retur_acc"): ("harga_jual", "harga_beli"),           # campuran — per baris lewat ANTREAN_PER_REF
+    ("me", "retur_harga"): ("harga_beli",), ("finance", "retur_harga"): ("harga_beli",),   # PP-07 — belum bernilai
     ("me", "harga_khusus"): ("harga_jual",),
     ("me", "so_menunggu"): ("harga_jual",), ("me", "so_konfirmasi"): ("harga_jual",),
     ("me", "so_ditolak"): ("harga_jual",), ("me", "sampel_saya"): None,

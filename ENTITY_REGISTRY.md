@@ -772,6 +772,8 @@ Endpoints (FASE E):
 dan `harga_dipastikan`. Dasar PPN juga dicatat di `supplier_contracts`, `supplier_price_lists`, `supplier_items.last_price_*`, dan penawaran di `rfqs.suppliers[]`.
 `suppliers.status_pkp` ("" | "pkp" | "non_pkp") menentukan PPN PO yang tidak dipilih orang. `items[].sourcing_explain[]` = `{teks, harga, per, ke_harga, ke_per}`
 (PO lama: kalimat). `purchase_returns.barang_termasuk_ppn` = PO lama yang barangnya dinilai beserta PPN; `items[].price_source`/`price_ref` = asal harga returnya.
+`purchase_returns.harga_belum` = ada barang yang harga belinya belum diketahui: `items[].price`/`subtotal` dan nilai dokumennya `null` (bukan 0), `price_source` "belum";
+diisi lewat `POST /purchase-returns/{id}/price` (`price_source` "diisi", `harga_diisi_oleh`/`_id`/`_at`).
 ℹ️ PO hasil realisasi membawa jejak sourcing per baris: `contract_id`/`contract_number`,
    `supplier_item_id`/`supplier_sku`/`supplier_item_name`, `price_source`, `sourcing_explain[]`,
    `pr_line_no`; order-level `source_pr_line_nos[]`, `contract_ids[]`.
@@ -4739,7 +4741,7 @@ Key Fields:
   ap_basis (gr_ir|hutang|kas — PK-28: akun yang didebit jurnal retur),
   created_by, approved_by, rejected_by, ...
 Endpoints:   GET/POST /purchase-returns · GET /purchase-returns/{id} ·
-             POST /{id}/submit · /{id}/approve · /{id}/reject
+             POST /{id}/submit · /{id}/price (harga yang belum diketahui) · /{id}/approve · /{id}/reject
 Efek approve: KURANGI inventory_rolls available (FIFO, status→returned_supplier),
              movement return_out, terbitkan Nota Debit, KURANGI AP (PO.returned_amount).
 PK-27:       (IV-06) nilai buku roll yang keluar, potret ditulis SEKALI bersama `stock_adjusted: true` (`02` D3):

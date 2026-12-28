@@ -2,6 +2,8 @@
     retur_ppn.py terima [putaran, bawaan 12] [ms]   revisi dasar PPN dilepas serentak dengan "Selesaikan penerimaan": satu yang menang
     retur_ppn.py lama|tanpa [mati|k,k,…]            retur PO lama yang sudah termasuk PPN | retur tanpa PO dan tanpa biaya roll:
                                                     dua penyetuju serentak, lalu (bila disebut) server mati sebelum tiap tulisan
+    retur_ppn.py harga [putaran, bawaan 8] [mati]   retur yang harganya belum diketahui: dua pengisi harga dan seorang penyetuju serentak,
+                                                    lalu (bila disebut) server mati sebelum tiap tulisan saat harganya diisi dan saat disetujui
 Harapan: barang selalu dinilai menurut dasar PPN PO yang akhirnya berlaku, dan nota debit sebesar yang dibayar."""
 import sys
 import threading
@@ -13,7 +15,7 @@ from mati import tiap_titik
 
 KSC = "ent_ksc"
 WH = mdb.warehouses.find_one({"code": "WH-JKT"})
-ks = None if sys.argv[2:] == ["mati"] or not sys.argv[2:] or sys.argv[1] == "terima" else [int(x) for x in sys.argv[2].split(",")]
+ks = None if sys.argv[2:] == ["mati"] or not sys.argv[2:] or sys.argv[1] in ("terima", "harga") else [int(x) for x in sys.argv[2].split(",")]
 
 
 def uid(x):
@@ -135,6 +137,47 @@ def retur(jenis):
     return buruk
 
 
+def siap_harga(isi=0):
+    """Barang yang belum pernah dibeli dan rollnya tanpa biaya: returnya tersimpan tanpa nilai. `isi` = harganya sudah diisi."""
+    p = barang()
+    c = {"p": p, "po": "", "nota": 1_600_000, **_retur(p, "", rol(p, 40))}
+    d = mdb.purchase_returns.find_one({"id": c["id"]})
+    assert d["harga_belum"] is True and d["grand_total"] is None, d
+    if isi:
+        wajib(isi_harga(c, isi), "isi harga")
+    return c
+
+
+def isi_harga(c, harga):
+    return post(f"/purchase-returns/{c['id']}/price", {"prices": [{"line": 0, "price": harga}]})
+
+
+def harga(putaran):
+    """Jurnalnya selalu sebesar nilai yang tertulis di returnya, dan tidak pernah ada persetujuan tanpa harga."""
+    buruk, menang = 0, {}
+    for i in range(putaran):
+        c, jeda = siap_harga(39_000 if i % 2 else 0), (i // 2) * 0.012
+        tunda = (0.0, 0.004, jeda) if i % 4 < 2 else (jeda, jeda + 0.004, 0.0)   # pengisi lebih dulu | penyetuju lebih dulu
+        a, b, s = serentak(lambda: isi_harga(c, 40_000), lambda: isi_harga(c, 41_000), lambda: post(f"/purchase-returns/{c['id']}/approve", {"notes": "ok"}), tunda=tunda)
+        if s[0] != 200:
+            s2 = post(f"/purchase-returns/{c['id']}/approve", {"notes": "ok"})
+        z, d = lihat(c), mdb.purchase_returns.find_one({"id": c["id"]})
+        nilai = (d["items"][0]["price"] or 0) * 40
+        ok = (s[0] == 200 or s2[0] == 200) and d["status"] == "approved" and nilai > 0 and d["grand_total"] == nilai and z["berapa"] == 1 and z["mutasi"] == 1 \
+            and sum(x[1] for x in z["jurnal"]) == nilai and {a[0], b[0]} <= {200, 400, 409} and (i % 2 or 200 in (a[0], b[0]))
+        buruk += not ok
+        kunci = f"isi {a[0]}/{b[0]} setuju {s[0]}"
+        menang[kunci] = menang.get(kunci, 0) + 1
+        print(f"{'OK ' if ok else 'BURUK'} {i + 1:2} {kunci} harga {d['items'][0]['price']} nilai {d['grand_total']} jurnal {sum(x[1] for x in z['jurnal'])}" + ("" if ok else f" {z} {a} {b} {s}"[:600]), flush=True)
+    print(f"== mengisi harga melawan menyetujui: {menang} {'LULUS' if not buruk else str(buruk) + ' BURUK'}", flush=True)
+    if "mati" in sys.argv:
+        buruk += tiap_titik("isi harga retur", siap_harga, lambda c: ("POST", f"/purchase-returns/{c['id']}/price", {"prices": [{"line": 0, "price": 40_000}]}, {}), lihat, None)
+        buruk += tiap_titik("setujui retur yang harganya diisi", lambda: siap_harga(40_000), lambda c: ("POST", f"/purchase-returns/{c['id']}/approve", {"notes": "ok"}, {}), lihat, None)
+    return buruk
+
+
+if sys.argv[1] == "harga":
+    sys.exit(bool(harga(int(sys.argv[2]) if sys.argv[2:] and sys.argv[2].isdigit() else 8)))
 if sys.argv[1] == "terima":
     sys.exit(bool(terima(int(sys.argv[2]) if sys.argv[2:] else 12, int(sys.argv[3]) if sys.argv[3:] else 15)))
 sys.exit(bool(retur(sys.argv[1])))
