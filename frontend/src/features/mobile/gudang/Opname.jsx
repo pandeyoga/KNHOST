@@ -278,7 +278,7 @@ export default function Opname({ user, muatan, selesaiMuatan, bukaLengkap }) {
   const [bagian, setBagian] = useState("");
   const [pilih, setPilih] = useState(null);
   const [baru, setBaru] = useState(false);
-  useEffect(() => { if (muatan && daftar.data) { const s = daftar.baris.find((x) => x.id === muatan.ref?.id); if (s || muatan.ref?.id) setPilih(s || { id: muatan.ref.id }); selesaiMuatan?.(); } }, [muatan, daftar.data]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (muatan && daftar.data) { const s = daftar.baris.find((x) => x.id === muatan.ref?.id); if (s) setPilih(s); else if (muatan.ref?.id) setPilih({ ...muatan.ref }); selesaiMuatan?.(); } }, [muatan, daftar.data]);   // eslint-disable-line react-hooks/exhaustive-deps
   const n = { hitung: 0, setuju: 0 }; daftar.baris.forEach((s) => { n[kelompok(s)] += 1; });
   if (pilih) return <Hitung key={pilih.id} awal={pilih} user={user} onBuka={setPilih} bukaLengkap={bukaLengkap} onTutup={() => { setPilih(null); daftar.muat({ quiet: true }); tuntas.muat({ quiet: true }); }} />;
   if (baru) return <Mulai onTutup={() => setBaru(false)} onJadi={(s) => { setBaru(false); setPilih(s); }} />;

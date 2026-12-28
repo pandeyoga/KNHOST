@@ -30,7 +30,8 @@ from core_utils import new_id, now_iso
 from db import db
 from services.muat_data import per_kelompok
 
-SESI, ISI = "cycle_count_sessions", "cycle_count_lines"
+SESI = "cycle_count_sessions"
+ISI = "cycle_count_lines"
 HARAP, PINDAI, OPERASI = "harap", "pindai", "operasi"
 #: Roll yang diharapkan di atas ini → satu dokumen per roll. Di bawahnya satu dokumen sesi paling besar ±7 MB (batas basis data 16 MB).
 BATAS_SATU_DOKUMEN = 1000
