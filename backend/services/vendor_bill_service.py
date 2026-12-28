@@ -512,7 +512,7 @@ async def build_billing_context(po: Dict[str, Any]) -> Dict[str, Any]:
 # ═════════════════════════════════════════════════════════════════════════════
 #  PK-28 (IV-03) — retur sebelum ditagih, nilai GR/IR faktur, sisa GR/IR per PO
 # ═════════════════════════════════════════════════════════════════════════════
-async def _qty_in_po_unit(po_line: Dict[str, Any], item: Dict[str, Any]) -> float:
+async def _qty_in_po_unit(po_line: Dict[str, Any], item: Dict[str, Any], po_id: str) -> float:
     """Qty baris retur (satuan dasar produk) → satuan baris PO: `quantity_input` bila `unit_input` = satuan PO, qty
     apa adanya bila satuannya sama, selain itu konversi master satuan (`uom_service.convert`)."""
     from services import uom_service as _u
@@ -524,7 +524,7 @@ async def _qty_in_po_unit(po_line: Dict[str, Any], item: Dict[str, Any]) -> floa
     if not po_unit or not unit or unit == po_unit:
         return qty
     prod = await db.products.find_one({"id": item.get("product_id")}, {"_id": 0}) or {}
-    return float(_u.convert(_u.menurut_baris(prod, po_line), qty, unit, po_unit, await _u.load_fixed_factors(), precision=4))
+    return float(_u.convert(_u.menurut_baris(prod, await _u.berpatokan(po_line, prod, po_id)), qty, unit, po_unit, await _u.load_fixed_factors(), precision=4))
 
 
 async def retur_sebelum_ditagih(rets: List[Dict[str, Any]]) -> set:
@@ -568,7 +568,7 @@ async def returned_unbilled_map(po_id: str) -> Dict[str, float]:
                 bagian = float(it.get("qty_belum_ditagih") or 0) / qty if qty else 0.0
             if bagian > 0:
                 k = line_key(po, it)
-                out[k] = out.get(k, 0.0) + await _qty_in_po_unit(lines.get(k) or {}, it) * bagian
+                out[k] = out.get(k, 0.0) + await _qty_in_po_unit(lines.get(k) or {}, it, po_id) * bagian
     return {k: round(v, 4) for k, v in out.items()}
 
 

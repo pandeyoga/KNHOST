@@ -127,6 +127,31 @@ async def test_roll_yang_dihitung_satu_satu_memakai_isi_roll_po(klien, kepala_ad
     assert conv_qty(barang, 240, "yard", "roll", await uom_engine()) == 2
 
 
+@pytest.mark.parametrize("sumber", ["jejak_terima", "roll_terima", "isian_baris"])
+async def test_po_lama_tanpa_patokan_memakai_penerimaan_pertamanya(klien, kepala_admin, db, bahan, per_roll, sumber):  # noqa: F811
+    """PO dari sebelum isi satuan dicatat di barisnya: isi roll 120 → 100 yard dulu membuat 2 roll tercatat 2,4 roll."""
+    from services.receiving_uom_service import convert_doc_qty
+    from services.tagihan_po_service import _ke_satuan_po, konteks
+    from services.vendor_bill_service import _qty_in_po_unit
+    po = await _po_roll(db, bahan)
+    await db.purchase_orders.update_one({"id": po["id"]}, {"$set": {"items.0.quantity": 4}, "$unset": {"items.0.quantity_base": "", "items.0.uom_trail": "", "items.0.base_unit": ""}})
+    if sumber == "isian_baris":   # "1 roll = 120 yard" ditulis pembuat PO-nya
+        await db.purchase_orders.update_one({"id": po["id"]}, {"$set": {"items.0.unit_factor": 120, "items.0.unit_factor_to": "yard"}})
+    else:
+        tid = await _datang(klien, kepala_admin, db, bahan, po, 2, unit="roll")
+        if sumber == "roll_terima":
+            await db.wms_tasks.update_one({"id": tid}, {"$unset": {"uom_trail": ""}})
+    await db.products.update_one({"id": bahan["pid"]}, {"$set": {"uom_conversions.0.factor": 100}})
+    t = await convert_doc_qty({"id": uid("tsk"), "product_id": bahan["pid"], "po_id": po["id"], "unit": "roll", "expected_qty": 2, "entity_id": KSC}, "yard", 240)
+    assert t["task_qty"] == 2, t
+    po = await db.purchase_orders.find_one({"id": po["id"]}, {"_id": 0})
+    baris = po["items"][0]
+    assert (await _ke_satuan_po(baris, 240, "yard", po["id"]))[0] == 2
+    assert await _qty_in_po_unit(baris, {"product_id": bahan["pid"], "quantity": 240, "unit": "yard"}, po["id"]) == 2
+    faktor = {x["unit"]: x["faktor"] for x in (await konteks(po))["items"][0]["satuan"]}
+    assert round(240 * faktor["yard"], 4) == 2, faktor
+
+
 async def test_revisi_isi_roll_yang_menunggu_tidak_dipakai(klien, kepala_admin, db, bahan, per_roll):  # noqa: F811
     from services.receiving_uom_service import barang_tugas
     po = await _po_roll(db, bahan)

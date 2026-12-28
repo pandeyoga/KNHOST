@@ -133,14 +133,17 @@ async def konteks(po: Dict[str, Any]) -> Dict[str, Any]:
     barang = {x["id"]: x async for x in db.products.find({"id": {"$in": [i.get("product_id") for i in ctx["items"]]}}, {"_id": 0})}
     for it in ctx["items"]:
         it["satuan"] = [{"unit": it["unit"], "faktor": 1.0}]
+        prod = barang.get(it["product_id"]) or {}   # isi satuannya menurut barisnya, sama dengan yang dihitung saat disimpan (`_ke_satuan_po`)
+        baris = next((x for x in po.get("items") or [] if x.get("product_id") == it["product_id"] and x.get("unit") == it["unit"]), {})
+        prod = u.menurut_baris(prod, await u.berpatokan(baris, prod, po["id"]))
         for s in SATUAN_FAKTUR:
-            f = u.resolve_factor(barang.get(it["product_id"]) or {}, s, it["unit"], tetap)
+            f = u.resolve_factor(prod, s, it["unit"], tetap)
             if f and u._norm(s) != u._norm(it["unit"]):   # noqa: SLF001
                 it["satuan"].append({"unit": s, "faktor": float(f["factor"])})
     return ctx
 
 
-async def _ke_satuan_po(it: Dict[str, Any], qty: float, satuan: str) -> Tuple[float, str]:
+async def _ke_satuan_po(it: Dict[str, Any], qty: float, satuan: str, po_id: str) -> Tuple[float, str]:
     """(jumlah dalam satuan PO, satuan di faktur). Satuan yang tidak bisa diubah ke satuan PO ditolak dengan sebabnya."""
     from services import uom_service as u
     po_unit = it.get("unit") or "meter"
@@ -148,7 +151,7 @@ async def _ke_satuan_po(it: Dict[str, Any], qty: float, satuan: str) -> Tuple[fl
         return qty, po_unit
     prod = await db.products.find_one({"id": it.get("product_id")}, {"_id": 0}) or {}
     try:
-        return float(u.convert(u.menurut_baris(prod, it), qty, satuan, po_unit, await u.load_fixed_factors(), precision=4)), satuan
+        return float(u.convert(u.menurut_baris(prod, await u.berpatokan(it, prod, po_id)), qty, satuan, po_unit, await u.load_fixed_factors(), precision=4)), satuan
     except Exception as exc:  # noqa: BLE001 — satuan tak dikenal / faktor barangnya belum diisi
         raise isi.tolak(f"{it.get('product_name') or 'Barang'}: jumlah dalam {satuan} tidak bisa diubah ke {po_unit} (satuan PO-nya). "
                         "Tulis jumlahnya dalam satuan PO, atau lengkapi ukuran barangnya di Barang.") from exc
@@ -163,7 +166,7 @@ async def _baris(payload: Any, pos: Dict[str, Dict[str, Any]], utama: str) -> Li
         qty = float(line.billed_qty or 0)
         if qty <= 0:
             continue
-        ditagih, satuan = await _ke_satuan_po(it, qty, line.unit)
+        ditagih, satuan = await _ke_satuan_po(it, qty, line.unit, po["id"])
         # Harga dan diskon yang tidak dikirim = yang disepakati di PO.
         harga = float(line.price) if line.price and line.price > 0 else round(float(it.get("price") or 0) * ditagih / qty, 2)
         diskon = float(it.get("discount_percent") or 0) if line.discount_percent is None else float(line.discount_percent)

@@ -530,6 +530,34 @@ def menurut_baris(product: Dict[str, Any], baris: Optional[Dict[str, Any]]) -> D
     return {**product, "uom_conversions": [{"from_unit": satuan, "to_unit": dasar, "factor": faktor}, *lain]}
 
 
+async def berpatokan(baris: Optional[Dict[str, Any]], product: Dict[str, Any], po_id: str) -> Dict[str, Any]:
+    """PP-11 — baris PO lama yang tidak mencatat isi satuannya (dari sebelum `quantity_base` disimpan) diberi patokan, supaya isi yang diganti di
+    data barang tidak mengubahnya: isi yang ditulis di barisnya (`unit_factor`), lalu isi yang dipakai penerimaan PERTAMA PO itu (jejaknya, atau
+    panjang rollnya). Belum pernah diterima dan tidak ditulis = tidak bisa diketahui: dibaca dengan isi hari ini, dan disebut
+    `scripts/satuan_po/cek_patokan_isi_vps.js`."""
+    b = dict(baris or {})
+    satuan, dasar = _norm(b.get("unit")), _norm(product.get("base_unit") or b.get("base_unit"))
+    if not po_id or not satuan or not dasar or satuan == dasar or satuan in weight_factors() or float(b.get("quantity_base") or 0) > 0:
+        return b
+    faktor = float(b.get("unit_factor") or 0) if _norm(b.get("unit_factor_to")) == dasar else 0.0
+    if faktor <= 0:
+        saring = {"po_id": po_id, "product_id": b.get("product_id") or product.get("id")}
+        async for t in db.wms_tasks.find(saring, {"_id": 0, "id": 1, "unit": 1, "received_qty": 1, "uom_trail": 1}).sort("created_at", 1):
+            j = t.get("uom_trail") or {}
+            if _norm(j.get("doc_uom")) == satuan and _norm(j.get("base_uom")) == dasar and float(j.get("factor") or 0) > 0:
+                faktor = float(j["factor"])
+            elif _norm(t.get("unit")) == satuan and float(t.get("received_qty") or 0) > 0:
+                panjang = [float(r.get("length_initial") or 0) async for r in db.inventory_rolls.find(
+                    {"grn_task_id": t["id"], "parent_roll_id": {"$in": [None, ""]}}, {"_id": 0, "length_initial": 1, "unit": 1}) if _norm(r.get("unit")) == dasar]
+                faktor = sum(panjang) / float(t["received_qty"])
+            if faktor > 0:
+                break
+    if faktor <= 0:
+        return b
+    q = float(b.get("quantity") or 0) or 1.0
+    return {**b, "quantity": q, "base_unit": dasar, "quantity_base": round(q * faktor, 4), "uom_trail": {"doc_uom": satuan, "base_uom": dasar, "factor": faktor}}
+
+
 async def faktor_pesanan(items: List[Dict[str, Any]]) -> Dict[str, float]:
     """`faktor_baris` untuk semua baris pesanan: `{product_id: faktor}`."""
     lain = [i for i in items or [] if _norm(i.get("unit")) != _norm(i.get("base_unit") or i.get("unit"))]
