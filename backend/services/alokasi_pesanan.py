@@ -504,7 +504,9 @@ async def simpan_pesanan(saring: Dict[str, Any], ubah: Dict[str, Any], *, aktor:
     ada jalan yang lupa (dulu Ubah Pesanan dan Ganti Roll meninggalkan roll tertahan). G5-B — ikatan kedatangannya dan
     ikatan pesanan LAIN atas barang yang sama ikut dihitung ulang (`bagikan_ulang`). `bagikan=False`: orangnya masih memilih
     rollnya sendiri sesudah ini, jadi yang bebas belum diisikan (haknya tetap dihitung). `hanya_dari`: lihat `pintu_status`."""
+    from services import syarat_kirim
     from services.backorder_service import ACTIVE, ISI_TERTUNDA, isi_yang_dilepas
+    ubah = await syarat_kirim.cabut_bila_berakhir(saring, ubah)   # C5 — pesanan yang berakhir tidak menunggu syarat bayar lagi
     isi = ubah.get("$set") or {}
     berubah = bool(_MENGUBAH_JANJI & isi.keys()) or (isi.get("status") or ACTIVE[0]) not in ACTIVE
     dulu = await db.sales_orders.find_one(saring, {"_id": 0, "items.product_id": 1, "backorders.product_id": 1}) if berubah else None
@@ -512,6 +514,9 @@ async def simpan_pesanan(saring: Dict[str, Any], ubah: Dict[str, Any], *, aktor:
     if order and berubah:
         await rapikan_tahanan(order)
         await bagikan_ulang(order, dulu, bagikan)
+    if order and "allocations" in isi and order.get(syarat_kirim.TERTAHAN):   # C5 — barang yang menunggu mungkin sudah keluar dari pesanannya
+        from services.fulfillment_status import cabut_tanda_basi
+        await cabut_tanda_basi(order["id"])
     if order and order.get(ISI_TERTUNDA) and "saga_lock" in (ubah.get("$unset") or {}):   # kuncinya lepas di tulisan ini
         await isi_yang_dilepas([order["id"]])
     return order

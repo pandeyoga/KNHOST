@@ -61,7 +61,9 @@ def release_state(order: Dict[str, Any]) -> Dict[str, Any]:
                else "ditolak" if s["has_rejected"] else "acc" if s["has_pending"]
                else "stok" if order.get("status") == "waiting_stock"
                # LB-T2 — disetujui tetapi wajib bayar dulu: menunggu pembayaran dicek Finance (`pay_hold_service`)
-               else "bayar" if order.get("pay_hold") and order.get("status") == "approved" else "")
+               else "bayar" if order.get("pay_hold") and order.get("status") == "approved"
+               # C5 — pelanggan menunggak: menunggu pembayaran atau izin kredit Finance
+               else "kredit" if order.get("credit_hold") and order.get("status") in OPEN_FOR_REVIEW else "")
     return {"requested": bool(rel.get("requested")), "hold": bool(rel.get("hold")), "waiting": waiting,
             "by": rel.get("by", ""), "at": rel.get("at", ""), "released_at": rel.get("released_at", "")}
 
@@ -70,6 +72,19 @@ def dilepas(res: Optional[Dict[str, Any]]) -> bool:
     """Apakah hasil `try_release`/`auto_release` berarti pesanan benar-benar dilepas ke gudang. `None` = belum;
     `{released: False, waiting: "bayar"}` = menunggu bayar (LB-T2); dokumen pesanan = dilepas."""
     return bool(res) and res.get("released", True) is not False
+
+
+def tinggal_lepas(order: Dict[str, Any]) -> bool:
+    """Tidak ada lagi yang ditunggu sebelum pesanan ini dilepas: yang belum turun berarti terputus (`syarat_kirim.sapu`)."""
+    rel = order.get("release") or {}
+    return bool(rel.get("requested") and not rel.get("hold") and order.get("status") in ("reserved", "approved")
+                and not menunggu_produksi(order) and not release_state(order)["waiting"])
+
+
+def menunggu_produksi(order: Dict[str, Any]) -> bool:
+    """C5 — pesanan khusus yang barangnya belum ada: uang atau izin yang masuk duluan tidak melepasnya ke gudang tanpa barang. Lepasnya
+    saat barangnya diterima (`special_order_phase2.on_goods_received`)."""
+    return bool(order.get("source_special_order_id") and not order.get("allocations"))
 
 
 async def try_release(order_id: str, actor: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -232,7 +247,7 @@ async def auto_release(order_id: str, trigger: Dict[str, Any], why: str = "ACC")
     try:
         order = await _load(order_id)
         rel = order.get("release") or {}
-        if not rel.get("requested") or rel.get("hold"):
+        if not rel.get("requested") or rel.get("hold") or menunggu_produksi(order):
             return None
         actor = {"id": trigger.get("id", ""), "role": trigger.get("role", ""),
                  "name": f"{rel.get('by') or 'Admin Sales'} (otomatis sesudah {why} {trigger.get('name', '')})".strip()}

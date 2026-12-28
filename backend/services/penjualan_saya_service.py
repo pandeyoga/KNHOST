@@ -10,7 +10,7 @@ daftar pesanan dan laporan).
 
 Kelompok status kerja (G5-C, menggantikan arti O1-1): Keep = barangnya ada dan ditahan, pesanan belum jalan, tidak ada
 yang ditunggu; Pending = masih ada barang yang ditunggu; Belum diverifikasi Admin Sales = keadaan pesanannya
-(`services/keep_pending.py`, definisi yang sama); Menunggu ACC = sub-status approval; Menunggu bayar = `pay_hold`; Tahan kredit = `credit_hold`.
+(`services/keep_pending.py`, definisi yang sama); Menunggu ACC = sub-status approval; Menunggu bayar = sub-status `menunggu_bayar`; Tahan kredit = `credit_hold`.
 """
 from __future__ import annotations
 
@@ -40,7 +40,8 @@ KELOMPOK_STATUS: Dict[str, Tuple[str, Dict[str, Any]]] = {
         "status": {"$in": ["draft", "reserved", "waiting_approval", "pending_approval", "approved", "waiting_stock", "confirmed"]},
         "verification.status": {"$ne": "verified"}, "admin_verified": {"$ne": True}}),
     "menunggu_acc": ("Menunggu ACC", {"status": {"$in": TERBUKA}, "sub_status": {"$in": list(SUB_ACC)}}),
-    "menunggu_bayar": ("Menunggu bayar", {"pay_hold": True, "status": "approved"}),
+    # C5 — dulu `pay_hold: True` tidak pernah cocok (isinya dokumen), jadi kelompok ini selalu kosong
+    "menunggu_bayar": ("Menunggu bayar", {"status": {"$in": TERBUKA}, "sub_status": "menunggu_bayar"}),
     "tahan_kredit": ("Tahan kredit", {"credit_hold": True, "status": {"$in": TERBUKA}}),
     "pending_stok": (KEADAAN_BARANG["pending"], {"status": {"$in": TERBUKA}, "$or": [
         {"status": "waiting_stock"}, {"has_backorder": True}, {"sub_status": {"$in": ["menunggu_stok", "sebagian_menunggu_stok"]}}]}),

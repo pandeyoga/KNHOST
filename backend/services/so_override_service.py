@@ -9,7 +9,7 @@ Reservasi mengikuti mesin yang ada (lepas sebagian / alokasi FEFO + backorder).
 import json
 import logging
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from fastapi import HTTPException
 
@@ -349,8 +349,11 @@ async def _regen_tasks(order_id: str, actor_name: str, sebab: str = "Barang tida
     FIX-3b (STM-OUT-3) — dulu semua tugas DIHAPUS lalu dibuat ulang (id tugas berganti di tengah kerja gudang, jejak
     doc_refs putus). Kini: tugas reguler per produk×gudang yang belum mulai diperbarui qty & alokasinya; alokasi baru
     mendapat tugas baru; tugas yang alokasinya hilang → `cancelled` (berjejak), tidak dihapus. Tugas potong sample
-    tidak disentuh (override tidak berlaku untuk pesanan sample)."""
-    from services.fulfillment_status import create_outbound_tasks_for_order
+    tidak disentuh (override tidak berlaku untuk pesanan sample).
+
+    C5 — jumlah yang bertambah lewat tugas yang sudah ada dinilai syarat bayarnya seperti tugas baru: belum terpenuhi → tugasnya tetap
+    sebanyak semula dan kelebihannya menunggu (`syarat_kirim.tugas_tertahan`)."""
+    from services.fulfillment_status import cabut_tanda_basi, create_outbound_tasks_for_order
     from services import outbound_task_state as _ots
     from services import rencana_tugas as _rt   # G4-A — alokasi dibagi per kiriman lebih dulu
     await _rt.bagi(order_id)
@@ -365,28 +368,58 @@ async def _regen_tasks(order_id: str, actor_name: str, sebab: str = "Barang tida
                                      "status": {"$in": ["created", "scheduled"]}}, {"_id": 0}).to_list(500)
     tasks = [t for t in tasks if t.get("allocation_id") not in mulai]
     masih = {a.get("id") for bucket in allocs.values() for a in bucket}
+    pasang: List[Tuple[Dict[str, Any], Optional[Dict[str, Any]]]] = []
     for t in sorted(tasks, key=lambda x: x.get("allocation_id") not in masih):   # yang alokasinya masih ada dilayani dulu
-        key = (t.get("product_id"), t.get("warehouse_id"))
-        bucket = allocs.get(key) or []
-        same = next((x for x in bucket if x.get("id") == t.get("allocation_id")), None)
-        a = same or (bucket[0] if bucket else None)
+        bucket = allocs.get((t.get("product_id"), t.get("warehouse_id"))) or []
+        a = next((x for x in bucket if x.get("id") == t.get("allocation_id")), None) or (bucket[0] if bucket else None)
         if a:
             bucket.remove(a)
+        pasang.append((t, a))
+    jumlah, menunggu = await _jumlah_yang_boleh(order_id, pasang, actor_name)
+    for t, a in pasang:
+        if a and jumlah[a["id"]] > EPS:
             await db.wms_tasks.update_one(
                 {"id": t["id"], "status": t["status"], "picked_qty": {"$in": [0, 0.0, None]}},
-                {"$set": {"quantity": round(float(a.get("quantity") or 0), 2), "allocation_id": a.get("id"),
+                {"$set": {"quantity": jumlah[a["id"]], "allocation_id": a.get("id"),
                           "updated_at": now_iso()},
                  "$push": {"status_history": _ots.history_entry(t["status"], actor_name, "override_qty",
                                                                 "jumlah disesuaikan karena pesanan diubah", t["status"])}})
         else:
             await _ots.transition(t["id"], "cancel", "cancelled", actor_name=actor_name,
-                                  set_fields={"cancel_reason": sebab,
+                                  set_fields={"cancel_reason": "Menunggu syarat bayar" if a else sebab,
                                               "cancelled_by": actor_name},
                                   from_status=("created", "scheduled"), note="pesanan diubah", prev_status=t["status"])
-    new_ids = {a.get("id") for bucket in allocs.values() for a in bucket if a.get("id")}
+    new_ids = {a.get("id") for bucket in allocs.values() for a in bucket if a.get("id")} | menunggu
     if new_ids:
         await create_outbound_tasks_for_order(order_id, actor_name, only_alloc_ids=new_ids)
     await _rt.selaraskan_tugas(order_id, actor_name)
+    await cabut_tanda_basi(order_id)
+
+
+async def _jumlah_yang_boleh(order_id: str, pasang: List[Tuple[Dict[str, Any], Optional[Dict[str, Any]]]],
+                             actor_name: str) -> Tuple[Dict[str, float], Set[str]]:
+    """C5 — ({id alokasi: jumlah tugasnya}, alokasi yang harus menunggu). Jatah tiap barang = jumlah tugasnya yang sudah ada; yang melebihinya
+    dinilai syarat bayarnya sekali, dan bila belum terpenuhi alokasinya disisihkan (`rencana_tugas.sisihkan`)."""
+    from services import rencana_tugas as _rt
+    from services import syarat_kirim
+    jumlah = {a["id"]: round(float(a.get("quantity") or 0), 2) for _, a in pasang if a}
+    jatah: Dict[str, float] = {}
+    for t, _ in pasang:
+        jatah[t["product_id"]] = jatah.get(t["product_id"], 0.0) + float(t.get("quantity") or 0)
+    batas: Dict[str, float] = {}
+    for _, a in pasang:
+        if a:
+            boleh = round(min(jumlah[a["id"]], jatah[a["product_id"]]), 2)
+            jatah[a["product_id"]] -= boleh
+            if jumlah[a["id"]] > boleh + EPS:
+                batas[a["id"]] = boleh
+    if not batas:
+        return jumlah, set()
+    order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0})
+    if not await syarat_kirim.belum_boleh(order, actor_name):
+        return jumlah, set()
+    lebih = await _rt.sisihkan(order_id, batas)
+    return {**jumlah, **{a: tetap for a, (_, tetap) in lebih.items()}}, {baru for baru, _ in lebih.values()}
 
 
 async def _barang_baru(order: Dict[str, Any], qty_plan: Dict[str, Any], adds: List[Dict[str, Any]],

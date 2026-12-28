@@ -257,6 +257,7 @@ async def expire_old_reservations() -> int:
         {
             "status": {"$in": list(EXPIRABLE_SO_STATUSES)},
             "reservation_expires_at": {"$lte": cutoff.isoformat()},
+            "tugas_tertahan": None,   # C5 — barangnya sudah datang untuk pesanan ini, tinggal menunggu syarat bayar
         },
         {"_id": 0},
     ).to_list(200)

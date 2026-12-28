@@ -406,7 +406,7 @@ async def payment_after_reprice(order_id: str, actor_name: str) -> Optional[Dict
     """F-15 (uji pra-UAT 2026-10-21, keputusan owner Q-04) — sample berbayar yang SUDAH disetujui lalu panjang
     aktualnya mengubah tagihan: selisih ≤ toleransi (`sales.sample_payment_tolerance_pct`, bawaan 5 %) → tagihan
     disetujui ikut disesuaikan otomatis (tercatat); di atasnya → persetujuan ulang Finance/Admin Sample dan kiriman
-    sample ditahan (`dispatch_payment_gate.guard`) sampai disetujui."""
+    sample ditahan (`syarat_kirim.periksa`) sampai disetujui."""
     o = await db.sales_orders.find_one({"id": order_id}, {"_id": 0})
     if not o or o.get("sample_billing") != "paid" or o.get("sample_payment_status") != "approved":
         return None

@@ -572,7 +572,7 @@ async def test_R13_sales_transfer_ke_cbd_waiting_stock_409_finance_boleh(klien, 
 
 async def test_R12_titipan_dan_pengecualian_berizin(klien, db, siap):
     """Satu predikat untuk semua jalan: titipan pelanggan ke CBD `reserved` oleh sales → 409; pesanan yang sudah diberi
-    pengecualian "kirim tanpa lunas" (B6) dan SO pesanan khusus tidak dinilai."""
+    pengecualian "kirim tanpa lunas" (B6) tidak dinilai. C5 — SO pesanan khusus kini dinilai seperti pesanan lain."""
     from services import ar_receipt_service as ars
     from fastapi import HTTPException
     so = await _buat(klien, db, siap)
@@ -596,7 +596,9 @@ async def test_R12_titipan_dan_pengecualian_berizin(klien, db, siap):
                                       "customer_id": siap["cus"], "payment_term_code": "CBD",
                                       "source_special_order_id": "od_lb5b", "grand_total": 1_000_000.0,
                                       "paid_total": 0, "payments": [], "items": [], "created_at": now_iso()})
-    await ars.pagar_lapor_bayar(sales, [od])                             # SO pesanan khusus: dikecualikan seperti start()
+    with pytest.raises(HTTPException) as e:   # C5 — wajib bayar sebelum gudang, jadi uangnya lewat Lapor Bayar juga
+        await ars.pagar_lapor_bayar(sales, [od])
+    assert (e.value.status_code, e.value.detail) == (409, B3)
 
 
 # ── R18-c — tenggang sesudah putusan pada pesanan lewat batas ────────────────────────────────────────────────────────

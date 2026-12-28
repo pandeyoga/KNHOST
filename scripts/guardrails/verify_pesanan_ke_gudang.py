@@ -24,10 +24,9 @@ from typing import Dict, Iterator, List, Optional, Set, Tuple
 sys.path.insert(0, os.path.dirname(__file__))
 from _common import BACKEND, Guard, G, R, X  # noqa: E402
 
-LEPAS = {("services/so_lifecycle_service.py", "lepas_ke_gudang"),
-         ("services/special_order_phase2.py", "on_goods_received")}     # barang pesanan khusus tiba; tugasnya dibuat lebih dulu
+LEPAS = {("services/so_lifecycle_service.py", "lepas_ke_gudang")}
 PEMBUAT_TUGAS = {"services/so_lifecycle_service.py", "services/fulfillment_status.py", "services/backorder_service.py",
-                 "services/so_override_service.py", "services/special_order_phase2.py"}
+                 "services/so_override_service.py"}
 WAJIB: Dict[Tuple[str, str], Set[str]] = {
     ("services/so_lifecycle_service.py", "lepas_ke_gudang"): {"kunci_baru", "kunci_pesanan", "akibat"},
     ("services/so_lifecycle_service.py", "_akibat_lepas"): {"create_outbound_tasks_for_order", "recompute_so_status"},

@@ -594,6 +594,8 @@ async def decide(request_id: str, decision: str, note: str, actor: Dict[str, Any
                 {"request_id": req["id"], "number": req.get("number"), "entity_id": eid,
                  **{c["field"]: c["to"] for c in req.get("changes") or []}},
                 reason=str(req.get("reason") or "")[:1000], before=sebelum, scope_entity_id=eid)
+    from services.credit_gate import recheck_holds_safe   # C5 — blokir dibuka atau plafon naik: pesanan yang ditahan dinilai lagi
+    await recheck_holds_safe(cid, eid, actor, "Profil kredit pelanggan diubah")
     return {"request": safe_doc(res), "effective": await effective(cid, eid)}
 
 

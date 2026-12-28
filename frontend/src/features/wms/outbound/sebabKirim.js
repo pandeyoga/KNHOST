@@ -12,6 +12,7 @@ function sebabQc({ qc, rolls = [] }, task, satuTugas) {
  * `satuTugas` = hanya barang tugas ini yang dikirim, jadi roll barang lain di muatan yang sama tidak menahannya.
  */
 export function sebabBelumBolehKirim({ task, cekMuat, satuTugas = false }) {
+  if (task?.tahan_kirim) return task.tahan_kirim.kalimat;   // C5 — belum dibayar atau menunggak, tanpa angka uang
   if (task?.payment_hold?.blocked) return task.payment_hold.message || "Pesanan ini belum dibayar sesuai syarat bayarnya.";
   if (task?.held_reason) return `${task.held_reason}.`.replace("..", ".");
   if (!cekMuat) return "";

@@ -61,6 +61,8 @@ async def dispatch_task(
     async with kunci_pesanan(task.get("order_id") or "", "kirim barang", tunggu=TUNGGU_KIRIM):
         task = safe_doc(await db.wms_tasks.find_one({"id": task.get("id")}, {"_id": 0})) or task
         if cek_muat:
+            from services import syarat_kirim   # C5 — dinilai lagi di dalam kunci, seperti cek muatnya
+            await syarat_kirim.pastikan_kirim(task.get("order_id"))
             from services.loading_check_service import pastikan_muat
             await pastikan_muat(task.get("order_id") or "", task.get("warehouse_id"), task.get("rencana_id") or "", task["id"])
         return await _kirim(task, ship_qty, actor_name, shipment_no, batch_id, muat)

@@ -162,7 +162,14 @@ def _so(cust, cid, u, **kw) -> dict:
           "sales_id": u["id"],
           "items": [{"product_id": "p_fxm5", "product_name": "Kain Sapuan", "sku": "M5-1", "quantity": 63,
                      "unit": "yard", "price": 111043.0, "line_total": 7002809.0, "subtotal": 7002809.0}],
-          "payments": [{"amount": 3331117.0, "method": "transfer"}]}
+          "payments": [{"amount": 3331117.0, "method": "transfer"}],
+          # C5 — tahan kredit, tahan bayar, dan izin kirim tanpa lunas membawa angka pesanan yang sama
+          "credit_hold": True, "pay_hold": {"since": "2026-11-29T05:00:00+00:00", "required": 7773119.0, "basis": "tercatat"},
+          "credit_hold_info": {"since": "2026-11-29T05:00:00+00:00", "checkpoint": "lepas_gudang", "exposure": dict.fromkeys(
+              ("ar_delivered", "open_orders", "giro_outstanding", "deposit", "deposit_pending", "this_order", "total", "without_this_order"), 7773119.0),
+              "reasons": [{"code": "TELAT", "result": "tahan", "hari": 20, "message": "Ada tagihan telat 20 hari senilai Rp 4.442.002."}]},
+          "dispatch_payment_release": {"by": "fin", "at": "2026-11-29T05:00:00+00:00", "reason": "transfer sore", "paid_at_release": 3331117.0,
+                                       "required_at_release": 7773119.0, "shortfall_at_release": 4442002.0}}
     so.update(kw)
     return so
 
