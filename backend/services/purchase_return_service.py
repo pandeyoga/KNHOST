@@ -484,6 +484,12 @@ async def _bukukan(ret: Dict[str, Any], n: Dict[str, Any]) -> None:
     if not ret.get("stock_adjusted"):
         isi_baru = n.get("tolakan") or {}   # P2-A — ditulis bersama `stock_adjusted` di bawah
         ret = {**ret, **isi_baru}
+    from services import nilai_retur_beli as _nilai
+    if not ret.get("ap_basis") and (kosong := [it for it in (await _nilai.terkini(ret)).get("items") or [] if it.get("harga_belum_diisi")]):
+        raise _niat.belum_berubah(ValueError(   # PP-12 — harga yang tidak diketahui bukan Rp 0
+            f"Harga {', '.join(it.get('product_name') or it.get('sku') or 'barangnya' for it in kosong)} belum ada di tagihan maupun PO-nya. "
+            "Isi harganya dulu, baru returnya disetujui."))
+    if not ret.get("stock_adjusted"):
         segments, effects = set(), []
         try:
             lama = await _sudah_keluar(ret)
@@ -511,7 +517,6 @@ async def _bukukan(ret: Dict[str, Any], n: Dict[str, Any]) -> None:
     else:
         book = {}
     # PP-12 — nilainya dihitung di sini: PO-nya terkunci dan barangnya sudah keluar, jadi tidak ada lagi yang bisa berubah sebelum dasarnya ditulis.
-    from services import nilai_retur_beli as _nilai
     if nilai_kini := await _nilai.segarkan(ret, ganti_barang=remedy == "replace"):
         isi_baru, ret = {**isi_baru, **nilai_kini}, {**ret, **nilai_kini}
 

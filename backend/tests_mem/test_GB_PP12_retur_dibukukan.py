@@ -225,3 +225,109 @@ async def test_beda_beberapa_sen_tidak_menunggu_walau_selisih_po_sudah_di_batasn
     for harga, hasil in ((100_000.02, "posted"), (100_001, "pending_approval")):                          # beda Rp 1 dan Rp 50
         r = await tagih(d, p, [{"product_id": d["pid"], "billed_qty": 50, "price": harga}])
         assert r.status_code == 200 and r.json()["status"] == hasil, r.text
+
+
+# ── PO lama yang harganya termasuk PPN ───────────────────────────────────────────────────────────────────────────────
+#: 100 m @ 89.910 termasuk PPN 11 % = 8.991.000; barangnya diterima senilai itu juga (GR/IR beserta PPN 891.000).
+LAMA = {"qty": 100, "harga": 89_910, "termasuk_ppn": True, "nilai_tanpa_ppn": False}
+
+
+async def _saldo(db, po_id, akun):
+    ids = [x["id"] for k in ("wms_tasks", "vendor_bills", "purchase_returns") async for x in db[k].find({"po_id": po_id}, {"_id": 0, "id": 1})]
+    baris = [ln async for je in db.journal_entries.find({"source_id": {"$in": ids}, "status": {"$ne": "void"}}) for ln in je["lines"] if ln["account_code"] == akun]
+    return round(sum(float(ln.get("credit") or 0) - float(ln.get("debit") or 0) for ln in baris), 2)
+
+
+@pytest.mark.parametrize("cicil", [(100,), (40, 60)])
+@pytest.mark.parametrize("petakan", [False, True])
+async def test_po_lama_termasuk_ppn_ditagih_habis_tidak_menyisakan_belum_ditagih(d, db, bahan, cicil, petakan):  # noqa: F811
+    from test_PK28_gr_ir import AKUN, lepas_peta, petakan as pasang
+    p = await po(d, **LAMA)
+    assert await sisa_po(p["id"]) == 8_991_000
+    if petakan:
+        await pasang()
+    try:
+        for q in cicil:
+            r = await tagih(d, p, [{"product_id": d["pid"], "billed_qty": q}])
+            assert r.status_code == 200 and r.json()["status"] == "posted", r.text
+    finally:
+        if petakan:
+            await lepas_peta()
+    assert (await _saldo(db, p["id"], "2-1100"), await _saldo(db, p["id"], "1-1500"), await sisa_po(p["id"])) == (8_991_000, -891_000, 0)
+    assert await _saldo(db, p["id"], AKUN if petakan else "5-1000") == 891_000   # PPN yang dulu ikut nilai barang: mengurangi harga pokok
+    b = await db.vendor_bills.find_one({"po_id": p["id"]}, {"_id": 0})
+    assert (b["price_variance_amount"], b["price_variance_posted"]) == (0, True)
+
+
+async def test_po_lama_termasuk_ppn_selisih_harganya_tetap_terpisah(d, db):
+    """Fakturnya 3 % lebih mahal: yang tersisa di Barang Belum Ditagih hanya selisih harganya (akunnya belum dipetakan), bukan PPN-nya."""
+    p = await po(d, **LAMA)
+    r = await tagih(d, p, [{"product_id": d["pid"], "billed_qty": 100, "price": 92_607.3}])
+    assert r.status_code == 200 and r.json()["status"] == "posted", r.text
+    b = await db.vendor_bills.find_one({"id": r.json()["id"]}, {"_id": 0})
+    assert b["price_variance_amount"] == pytest.approx(243_000, abs=0.02) and b["price_variance_posted"] is False
+    assert await sisa_po(p["id"]) == pytest.approx(-243_000, abs=0.02)
+
+
+async def test_po_lama_termasuk_ppn_faktur_tanpa_ppn(d, db):
+    """Pemasoknya ternyata menagih tanpa PPN sebesar harga PO: tidak ada PPN yang perlu dikeluarkan dari nilai barangnya."""
+    p = await po(d, **LAMA)
+    r = await tagih(d, p, tax_mode="non_ppn")
+    assert r.status_code == 200, r.text
+    if r.json()["status"] == "pending_approval":
+        r = await d["klien"].post(f"/api/vendor-bills/{r.json()['id']}/approve", headers=d["b"], json={})
+        assert r.status_code == 200, r.text
+    assert (await sisa_po(p["id"]), await _saldo(db, p["id"], "5-1000"), await _saldo(db, p["id"], "2-1100")) == (0, 0, 8_991_000)
+
+
+@pytest.mark.parametrize("cara", ["manual", "qc", "terusan retur jual"])
+@pytest.mark.parametrize("ditagih_", [0, 60, 100])
+async def test_po_lama_termasuk_ppn_diretur_habis_barang_belum_ditagihnya_nol(d, db, cara, ditagih_):
+    p = await po(d, **LAMA)
+    if ditagih_:
+        r = await tagih(d, p, [{"product_id": d["pid"], "billed_qty": ditagih_}])
+        assert r.status_code == 200 and r.json()["status"] == "posted", r.text
+    roll = {"id": uid("roll"), "roll_no": uid("R"), "product_id": d["pid"], "status": "quarantine" if cara == "terusan retur jual" else "available", "length_initial": 100.0,
+            "length_remaining": 100.0, "unit_cost": 89_910.0, "base_unit_cost": 89_910.0, "unit": "meter", "owner_entity_id": KSC, "entity_id": KSC, "warehouse_id": d["wid"],
+            "po_id": p["id"], "supplier_id": d["sup"], "acquired": {"via": "po", "ref_id": p["id"]}}
+    if cara == "manual":
+        await db.inventory_rolls.insert_one(roll)
+        x = (await d["klien"].post("/api/purchase-returns", headers=d["a"], json={"po_id": p["id"], "warehouse_id": d["wid"], "submit_now": True, "reason": "cacat", "items": [
+            {"product_id": d["pid"], "quantity": 100, "unit": "meter", "roll_ids": [roll["id"]], "condition": "damaged"}]})).json()
+    elif cara == "qc":
+        from services.qc_service import _create_qc_return
+        x = await _create_qc_return({"id": uid("tsk"), "product_id": d["pid"], "po_id": p["id"], "warehouse_id": d["wid"], "unit": "meter"}, p, 100, "sobek", "Uji")
+        await db.inventory_movements.insert_one({"id": uid("mov"), "ref_type": "purchase_return", "ref_id": x["id"], "movement_type": "qc_reject_return", "quantity": -100})
+    else:
+        from services.purchase_return_service import create_from_sales_return, ship_to_supplier
+        sr = uid("sr")
+        await db.sales_returns.insert_one({"id": sr, "number": sr, "entity_id": KSC, "status": "settled", "items": []})
+        await db.inventory_rolls.insert_one({**roll, "return_id": sr, "origin_type": "return", "origin": {"po_id": p["id"], "supplier_id": d["sup"]}})
+        x = await create_from_sales_return(sr, "Uji", supplier_id=d["sup"])
+        assert x["po_id"] == p["id"], x
+    if cara == "terusan retur jual":
+        assert (await d["klien"].post(f"/api/purchase-returns/{x['id']}/approve", headers=d["b"], json={})).status_code == 200
+        await ship_to_supplier(x["id"], "Uji")
+        r = await d["klien"].post(f"/api/purchase-returns/{x['id']}/supplier-accept", headers=d["b"], json={"outcome": "ap_credit"})
+    else:
+        r = await d["klien"].post(f"/api/purchase-returns/{x['id']}/approve", headers=d["b"], json={"remedy": {"choice": "bill_cut", "reason": "uji retur"}} if cara == "qc" else {})
+    assert r.status_code == 200, r.text
+    assert (await _saldo(db, p["id"], "2-1100"), await sisa_po(p["id"])) == (0, 0)
+
+
+# ── harga yang belum ada bukan nol ───────────────────────────────────────────────────────────────────────────────────
+async def test_retur_tanpa_harga_tidak_dibukukan_sebagai_nol(d, db):
+    p, lain, roll = await po(d, qty=100), uid("prd"), uid("roll")
+    await db.products.insert_one({"id": lain, "sku": lain.upper(), "name": "Barang di luar PO", "base_unit": "meter", "price": 0, "status": "active"})
+    await db.inventory_rolls.insert_one({"id": roll, "roll_no": roll, "product_id": lain, "status": "available", "length_initial": 10.0, "length_remaining": 10.0, "unit": "meter",
+                                         "owner_entity_id": KSC, "warehouse_id": d["wid"]})
+    r = await d["klien"].post("/api/purchase-returns", headers=d["a"], json={"po_id": p["id"], "warehouse_id": d["wid"], "submit_now": True, "reason": "cacat",
+                                                                            "items": [{"product_id": lain, "quantity": 10, "unit": "meter", "roll_ids": [roll]}]})
+    assert r.status_code == 200 and r.json()["harga_belum_diisi"] is True, r.text
+    rid = r.json()["id"]
+    r = await d["klien"].post(f"/api/purchase-returns/{rid}/approve", headers=d["b"], json={})
+    assert r.status_code == 400 and "Isi harganya dulu" in r.json()["detail"], r.text
+    assert (await db.inventory_rolls.find_one({"id": roll}))["status"] == "available" and "saga_lock" not in await db.purchase_returns.find_one({"id": rid})
+    await db.purchase_returns.update_one({"id": rid}, {"$set": {"items.0.price": 5_000}})
+    r = await d["klien"].post(f"/api/purchase-returns/{rid}/approve", headers=d["b"], json={})
+    assert r.status_code == 200 and (r.json()["total_amount"], r.json()["harga_belum_diisi"]) == (50_000, False), r.text

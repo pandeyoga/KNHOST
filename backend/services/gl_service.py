@@ -3377,15 +3377,23 @@ async def post_vendor_bill(bill: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     # tetap terbaca dan selisih yang berlawanan tidak saling menutup.
     per_po = bill.get("grir_per_po") or []
     selisih_po = [(x.get("po_id") or "", round(float(x.get("price_variance_amount") or 0), 2)) for x in per_po or [bill]]
-    split = (not is_campaign and not is_expense and bill.get("grir_amount") is not None and any(abs(v) > 0.005 for _, v in selisih_po)
-             and bool(await account_for("pembelian.selisih_harga", bill.get("entity_id") or None)))
+    berpo = not is_campaign and not is_expense and bill.get("grir_amount") is not None
+    terpetakan = berpo and bool(await account_for("pembelian.selisih_harga", bill.get("entity_id") or None))
+    split = terpetakan and any(abs(v) > 0.005 for _, v in selisih_po)
     selisih_desc = f"Selisih harga terhadap PO {bill.get('po_number') or ''} — {num}".replace("  ", " ")
     baris_selisih = [{"account_key": "pembelian.selisih_harga", "debit": max(v, 0.0), "credit": max(-v, 0.0), "description": selisih_desc,
                       **({"po_id": pid} if per_po else {})} for pid, v in selisih_po if split and abs(v) > 0.005]
+    # PP-12 — PO lama termasuk PPN: PPN yang dulu ikut nilai barangnya keluar dari Barang Belum Ditagih. Nilai rollnya tidak diubah, jadi lawannya
+    # mengurangi harga pokok (atau akun selisih harga bila sudah dipetakan), bukan menunggu pemetaan.
+    ppn_barang = [(x.get("po_id") or "", round(float(x.get("ppn_di_barang") or 0), 2)) for x in per_po or [bill]] if berpo else []
+    ppn_po = dict(ppn_barang)
+    baris_selisih += [{"account_key": "pembelian.selisih_harga" if terpetakan else "persediaan.hpp", "debit": 0.0, "credit": v,
+                       "description": f"PPN yang dulu ikut nilai barang PO {bill.get('po_number') or ''} — {num}".replace("  ", " "),
+                       **({"po_id": pid} if per_po else {})} for pid, v in ppn_barang if v > 0.005]
     lines: List[Dict[str, Any]] = _baris_beban_tagihan(bill, num) if is_expense else [
-        {"account_code": debit_acc, "debit": round(float(x["grir_amount" if split else "net_amount"]), 2), "credit": 0.0,
+        {"account_code": debit_acc, "debit": round(float(x["grir_amount"] if split else x["net_amount"] + ppn_po.get(x["po_id"], 0.0)), 2), "credit": 0.0,
          "description": f"Tagihan supplier {num}", "po_id": x["po_id"]} for x in per_po] if per_po else [
-        {"account_code": debit_acc, "debit": round(float(bill["grir_amount"]), 2) if split else net, "credit": 0.0,
+        {"account_code": debit_acc, "debit": round(float(bill["grir_amount"]), 2) if split else round(net + sum(ppn_po.values()), 2), "credit": 0.0,
          "description": (f"Biaya kampanye {bill.get('campaign_name', '')} {num}" if is_campaign
                          else f"Tagihan supplier {num}")}]
     lines += [x for x in baris_selisih if x["debit"]]

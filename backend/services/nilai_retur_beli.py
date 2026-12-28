@@ -17,7 +17,7 @@ from services.purchase_return_doc_state import DIBUKUKAN
 
 #: Dua kali pembulatan dua desimal (satuan PO → satuan dasar → satuan retur) bukan barang yang berbeda.
 EPS_QTY = 0.02
-_KOLOM_BARIS = ("qty_belum_ditagih", "nilai_belum_ditagih", "produk_po")
+_KOLOM_BARIS = ("qty_belum_ditagih", "nilai_belum_ditagih", "produk_po", "harga_belum_diisi")
 
 
 def _qty_dasar(it: Dict[str, Any]) -> float:
@@ -116,7 +116,7 @@ def _ambil(x: Dict[str, float], qty: float) -> tuple:
 
 async def hargai(items: List[Dict[str, Any]], po: Dict[str, Any], *, kecuali: str = "", ganti_barang: bool = False) -> Dict[str, Any]:
     """→ kolom nilai dokumen retur: `items`, `total_amount`, `ppn_rate`, `ppn_amount`, `grand_total`, `nilai_belum_ditagih`, `belum_ditagih`,
-    `tagihan_dasar`. `items` = baris retur; `harga_ketik` di barisnya = harga yang diketik orang. `ganti_barang`: pemasok mengirim gantinya,
+    `harga_belum_diisi` (tidak boleh dibukukan sampai harganya diisi), `tagihan_dasar`. `items` = baris retur; `harga_ketik` di barisnya = harga yang diketik orang. `ganti_barang`: pemasok mengirim gantinya,
     jadi tagihannya tidak berkurang dan yang dihapus penerimaannya, sebesar harga PO."""
     from services.muat_data import produk_untuk
     from services.purchase_return_service import po_ppn_rate
@@ -125,6 +125,7 @@ async def hargai(items: List[Dict[str, Any]], po: Dict[str, Any], *, kecuali: st
     # PO lama yang harganya sudah termasuk PPN: barangnya diterima senilai itu juga, jadi tidak ada PPN di atasnya.
     tarif_po = 0.0 if po.get("ppn_mode") == "included" and not po.get("nilai_tanpa_ppn") else po_ppn_rate(po)
     baris, nota, ppn, belum = [], 0, 0.0, 0
+    di_po = {x.get("product_id") for x in po.get("items") or []}
     for asal in items:
         it = {k: v for k, v in asal.items() if k not in _KOLOM_BARIS}
         pid = await _produk_po(po, it.get("product_id") or "")
@@ -134,7 +135,10 @@ async def hargai(items: List[Dict[str, Any]], po: Dict[str, Any], *, kecuali: st
         q1, v1, p1 = _ambil((ditagih or {}).get(pid) or {}, qty)
         q2 = qty - q1
         per = tertulis / qty if qty else 0.0
-        v2 = await _harga_belum_ditagih(po, prod, it, per) * q2 * 100
+        harga = await _harga_belum_ditagih(po, prod, it, per)
+        if q2 > 0 and harga <= 0 and pid not in di_po:   # tidak ada satu pun sumbernya: belum diketahui, bukan gratis (barang gratis ada di PO-nya)
+            it["harga_belum_diisi"] = True
+        v2 = harga * q2 * 100
         if it.get("harga_ketik") and v1 > 0:   # pemasok menyetujui potongan yang lebih rendah; yang belum ditagih tetap sebesar penerimaannya
             skala = min(1.0, float(it["harga_ketik"]) * q1 * per * 100 / v1)
             v1, p1 = v1 * skala, p1 * skala
@@ -155,7 +159,7 @@ async def hargai(items: List[Dict[str, Any]], po: Dict[str, Any], *, kecuali: st
     tarif = ppn / nota * 100 if nota else 0.0
     return {"items": out, "total_amount": nota / 100, "ppn_rate": tarif_po if abs(tarif - tarif_po) < 0.01 else round(tarif, 4), "ppn_amount": ppn / 100,
             "grand_total": (nota + ppn) / 100, "nilai_belum_ditagih": belum / 100, "belum_ditagih": belum_ditagih and ditagih is not None and not ganti_barang,
-            "tagihan_dasar": sorted(await db.vendor_bills.distinct("id", tagihan_dibukukan([po["id"]])))}
+            "harga_belum_diisi": any(it.get("harga_belum_diisi") for it in out), "tagihan_dasar": sorted(await db.vendor_bills.distinct("id", tagihan_dibukukan([po["id"]])))}
 
 
 async def segarkan(ret: Dict[str, Any], *, ganti_barang: bool = False) -> Dict[str, Any]:

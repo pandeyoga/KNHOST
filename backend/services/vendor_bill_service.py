@@ -571,31 +571,35 @@ async def returned_unbilled_map(po_id: str) -> Dict[str, float]:
 
 
 async def grir_fields(bill: Dict[str, Any]) -> Dict[str, Any]:
-    """`grir_amount` (Σ `billed_qty` × harga neto baris PO), `price_variance_amount` (neto faktur − `grir_amount`) dan
+    """`grir_amount` (Σ `billed_qty` × nilai barangnya saat diterima), `price_variance_amount` (neto faktur − nilai itu tanpa PPN) dan
     `price_variance_posted` awal untuk faktur ber-PO; ditulis SEKALI pada tulisan `posted` (`routers/vendor_bills._post_bill`).
-    Faktur kampanye, jasa makloon, dan tanpa PO → `{}` (jurnalnya tidak berubah)."""
+    Faktur kampanye, jasa makloon, dan tanpa PO → `{}` (jurnalnya tidak berubah).
+
+    PP-12 — PO lama yang harganya termasuk PPN: barangnya dulu diterima beserta PPN-nya, jadi faktur ber-PPN menghapus Barang Belum Ditagihnya
+    beserta PPN itu (`ppn_di_barang`), bukan menyisakannya seolah selisih harga."""
     if not bill.get("po_id") or bill.get("bill_type") in ("campaign_expense", "makloon_service"):
         return {}
     from services.po_pricing import KOLOM, po_line_net_unit_price
-    per_po: Dict[str, float] = {}
+    bagi, per_po = bagi_per_po(bill), []
     for pid in po_tagihan(bill):
-        po = await db.purchase_orders.find_one({"id": pid}, KOLOM)
+        po = await db.purchase_orders.find_one({"id": pid}, {**KOLOM, "grand_total": 1})
         if not po:
             return {}
-        per_po[pid] = round(sum(float(it.get("billed_qty", it.get("quantity", 0)) or 0)
-                                * po_line_net_unit_price(po, product_id=it.get("product_id") or "",
-                                                         line_id=it.get("po_line_id") or "")
-                                for it in baris_po(bill, pid)), 2)
-    grir = round(sum(per_po.values()), 2)
-    grand = round(float(bill.get("grand_total", bill.get("total_amount", 0)) or 0), 2)
-    neto = round(grand - round(float(bill.get("ppn_amount", 0) or 0), 2), 2)
-    variance = round(neto - grir, 2)
-    out = {"grir_amount": grir, "price_variance_amount": variance, "price_variance_posted": abs(variance) <= 0.005}
-    if len(per_po) > 1:   # PP-12 — satu faktur untuk beberapa PO: tiap PO melunasi Barang Belum Ditagihnya sendiri, selisihnya tidak saling menutup
-        bagi = bagi_per_po(bill)
-        out["grir_per_po"] = [{"po_id": pid, "grir_amount": nilai, "net_amount": bagi[pid]["neto"],
-                               "price_variance_amount": round(bagi[pid]["neto"] - nilai, 2)} for pid, nilai in per_po.items()]
-        out["price_variance_posted"] = all(abs(x["price_variance_amount"]) <= 0.005 for x in out["grir_per_po"])
+        nilai = round(sum(float(it.get("billed_qty", it.get("quantity", 0)) or 0)
+                          * po_line_net_unit_price(po, product_id=it.get("product_id") or "", line_id=it.get("po_line_id") or "")
+                          for it in baris_po(bill, pid)), 2)
+        ppn = round(nilai * (1 - _ppn_po_lama(po)), 2) if float(bill.get("ppn_amount") or 0) > 0 else 0.0
+        per_po.append({"po_id": pid, "grir_amount": nilai, "net_amount": bagi[pid]["neto"], "price_variance_amount": round(bagi[pid]["neto"] - nilai + ppn, 2),
+                       **({"ppn_di_barang": ppn} if ppn else {})})
+
+    def jumlah(k: str) -> float:
+        return round(sum(x.get(k, 0.0) for x in per_po), 2)
+    out = {"grir_amount": jumlah("grir_amount"), "price_variance_amount": jumlah("price_variance_amount"),
+           "price_variance_posted": all(abs(x["price_variance_amount"]) <= 0.005 for x in per_po)}
+    if len(per_po) > 1:   # satu faktur untuk beberapa PO: tiap PO melunasi Barang Belum Ditagihnya sendiri, selisihnya tidak saling menutup
+        out["grir_per_po"] = per_po
+    elif per_po and per_po[0].get("ppn_di_barang"):
+        out["ppn_di_barang"] = per_po[0]["ppn_di_barang"]
     return out
 
 
