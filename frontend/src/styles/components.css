@@ -844,6 +844,7 @@ button.kn-kepala-gambar.is-kosong:hover { border-color: var(--kn-action); }
 div.kn-kepala-gambar.is-kosong { border-style: solid; border-color: var(--kn-divider); background: var(--kn-neutral-soft); color: var(--kn-text-2); cursor: default; }
 .kn-kepala-nama { display: grid; min-width: 0; gap: 2px; justify-items: start; }
 .kn-kepala-aksi { display: flex; align-items: center; gap: 8px; }
+.kn-kepala-aksi:empty { display: none; }
 /* Angka sebaris bergaris tegak (`AngkaSebaris`). Garis paling kiri tiap baris jatuh tepat di luar tepinya, jadi tidak pernah tampak. */
 /* Daftar di samping rinciannya: bila kolomnya sempit, kotak cari sebaris penuh dan saringannya berbagi baris di bawahnya. */
 .kn-kolom-daftar { container-type: inline-size; }
