@@ -182,11 +182,12 @@ function Hitung({ awal, user, onTutup, onBuka, bukaLengkap }) {
   };
   const cariLagi = (m) => jalan(`cari-${m.roll_id}`, () => axios.post(`${API}/cycle-count/sessions/${awal.id}/roll-missing-recount`, { roll_id: m.roll_id }));
   const kirim = async () => {
-    const belum = nBagian.hilang; const kode = besar ? d.belum_diisi || 0 : baris.filter(belumDiisi).length; const tutup = d.tindak_lanjut?.bukan_roll || 0;
+    const k = besar ? (await rec.muat({ quiet: true })) || d : d;   // opname besar: angka terbaru, bukan yang dimuat beberapa detik lalu
+    const belum = besar ? k.kelompok?.hilang || 0 : nBagian.hilang; const kode = besar ? k.belum_diisi || 0 : baris.filter(belumDiisi).length; const tutup = k.tindak_lanjut?.bukan_roll || 0;
     const catatan = [belum > 0 && `${belum} roll belum ketemu. Yang belum dicari ulang tidak dihapus dari stok, dan masuk daftar hitung berikutnya.`,
       kode > 0 && `${kode} kode tidak dikenal belum diisi produk dan PT-nya. Bila dikirim sekarang, rollnya belum masuk stok dan kodenya masuk daftar hitung berikutnya.`,
       tutup > 0 && `${tutup} kode ditutup sebagai bukan roll. Penyetuju melihat alasannya.`].filter(Boolean);
-    if (!(await askConfirm({ title: "Kirim hasil opname?", message: catatan.join(" ") || `${d.scanned_rolls} roll sudah dihitung.`, confirmLabel: "Kirim" }))) return;
+    if (!(await askConfirm({ title: "Kirim hasil opname?", message: catatan.join(" ") || `${k.scanned_rolls} roll sudah dihitung.`, confirmLabel: "Kirim" }))) return;
     if (await jalan("kirim", () => axios.post(`${API}/cycle-count/sessions/${awal.id}/submit`))) { notifySuccess("Hasil opname terkirim", "Menunggu disetujui Admin Gudang."); onTutup(); }
   };
   // G7-L3 — arti "Selisih" sama dengan kartu per PT (`opname_per_pt`): stoknya berubah. Roll yang sudah dicari ulang keluar dari stok,

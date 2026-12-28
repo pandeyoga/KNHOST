@@ -26,7 +26,7 @@ BASE = os.environ.get("REACT_APP_BACKEND_URL", "http://localhost:8001").rstrip("
 PT = {"X-Entity-Id": "ent_ksc"}
 PELAKU = {"id": "u_pp05", "name": "Uji PP-05", "role": "admin"}
 KOLEKSI = ("inventory_rolls", "wms_tasks", "inspections", "interco_transactions", "purchase_orders", "contra_bons", "bank_statement_lines",
-           "shipments", "special_orders", "vehicle_usage_logs", "pp05_angka", "inventory_movements")
+           "shipments", "special_orders", "vehicle_usage_logs", "pp05_angka", "inventory_movements", "warehouse_transfers")
 
 
 def _run(coro):
@@ -269,3 +269,36 @@ def test_tanya_kn_menghitung_dan_mengurutkan_semua_baris():
         assert any(f"3 dari {n}" in w for w in r["warnings"])
         assert [x["net_sales"] for x in r["rows"]] == sorted(nilai, reverse=True)[:3]   # tiga terbesar dari semuanya, bukan dari 20 terbaru
     _run(jalan())
+
+
+def test_laporan_mutasi_per_lot_memakai_lot_semua_roll(admin):
+    """Mutasi lama yang tidak menyebut lot ikut lot rollnya; dulu hanya 2.000 roll pertama, sisanya menjadi baris "tanpa lot" yang selisih."""
+    async def siap():
+        await db.inventory_rolls.insert_many([{"id": f"pp05_roll_{i}", "roll_no": f"PP05-{i}", "product_id": "pp05_prod", "warehouse_id": "pp05_wh", "owner_entity_id": "ent_ksc",
+                                               "lot": "PP05-LOT", "status": "available", "length_remaining": 1.0, "length_initial": 1.0, "unit": "yard"} for i in range(2500)])
+        await db.inventory_movements.insert_many([{"id": f"pp05_m_{i}", "roll_id": f"pp05_roll_{i}", "product_id": "pp05_prod", "warehouse_id": "pp05_wh", "owner_entity_id": "ent_ksc",
+                                                   "movement_type": "receipt", "quantity": 1.0, "unit": "yard", "timestamp": "2026-12-02T03:00:00+00:00", "created_at": "2026-12-02T03:00:00+00:00"}
+                                                  for i in range(2500)])
+    _run(siap())
+    for lot in ("", "PP05-LOT"):
+        d = requests.get(f"{BASE}/inventory/movement-report/summary", params={"product_id": "pp05_prod", "per": "lot", "lot": lot, "dari": "2026-12-01", "sampai": "2026-12-31"},
+                         headers=admin, timeout=120).json()
+        assert [(r["lot"], r["masuk"]) for r in d["rows"]] == [("PP05-LOT", 2500.0)], lot
+
+
+def test_transfer_dan_roll_belum_bertag_untuk_hp(admin):
+    """HP memuat yang belum tuntas terpisah dari yang selesai; roll belum bertag dicari di semuanya, bukan di yang sudah termuat."""
+    async def siap():
+        await db.warehouse_transfers.insert_many([{"id": f"pp05_t_{i}", "code": f"PP05-T-{i}", "entity_id": "ent_ksc", "status": "dispatched" if i == 0 else "received", "items": [],
+                                                   "source_warehouse_id": "wh_jakarta", "dest_warehouse_id": "wh_jakarta", "created_at": f"20{10 if i == 0 else 30}-01-01T00:00:00"} for i in range(250)])
+        await db.inventory_rolls.insert_many([{"id": f"pp05_roll_{i}", "roll_no": f"PP05-{i:04d}", "product_id": "pp05_prod", "warehouse_id": "wh_jakarta", "owner_entity_id": "ent_ksc",
+                                               "status": "available", "length_remaining": 1.0, "unit": "yard", "created_at": f"2010-01-01T00:00:00.{i:06d}"} for i in range(700)])
+    _run(siap())
+    r = requests.get(f"{BASE}/transfers", params={"kelompok": "aktif", "limit": 500}, headers=admin, timeout=60)
+    assert "pp05_t_0" in {t["id"] for t in r.json()} and all(t["status"] != "received" for t in r.json())
+    r = requests.get(f"{BASE}/transfers", params={"kelompok": "selesai", "limit": 60}, headers=admin, timeout=60)
+    assert len(r.json()) == 60 and int(r.headers["X-Total-Count"]) >= 249
+    d = requests.get(f"{BASE}/rfid/untagged-rolls", params={"limit": 30, "q": "PP05-0699"}, headers=admin, timeout=60).json()
+    assert d["total"] == 1 and d["rolls"][0]["id"] == "pp05_roll_699"
+    d = requests.get(f"{BASE}/rfid/untagged-rolls", params={"limit": 30, "q": "PP05-"}, headers=admin, timeout=60).json()
+    assert d["total"] == 700 and len(d["rolls"]) == 30
