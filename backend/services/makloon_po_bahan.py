@@ -287,7 +287,7 @@ async def calon_po(order: Dict[str, Any], po_id: str = "") -> List[Dict[str, Any
     butuh, kosong = await _butuh_dasar(order, prod), {"$in": ["", None]}
     rows = await db.purchase_orders.find({
         **({"id": po_id} if po_id else {}), "entity_id": order.get("entity_id"), "items.product_id": order.get("material_product_id"), "status": {"$in": AKAN_DATANG},
-        "po_type": {"$ne": "blanket"}, "pr_id": kosong, "source_pr_number": kosong, "special_order_id": kosong}, {"_id": 0}).sort("created_at", -1).to_list(200)
+        "po_type": {"$ne": "blanket"}, "pr_id": kosong, "source_pr_number": kosong, "special_order_id": kosong}, {"_id": 0}).sort("created_at", -1).to_list(None)
     if not rows:
         return []
     pemilik = {r["makloon_order_id"] for r in rows if r.get("makloon_order_id")}

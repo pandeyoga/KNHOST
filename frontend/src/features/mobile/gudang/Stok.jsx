@@ -1,5 +1,5 @@
 /** Stok — cari barang atau nomor roll, lihat berapa dan di gudang mana. Harga pokok tidak ditampilkan. */
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { ChevronRight, ScanLine } from "lucide-react";
 import Button from "../../../components/Button";
 import EntityBadge from "../../../components/EntityBadge";
@@ -7,21 +7,13 @@ import SearchInput from "../../../components/SearchInput";
 import { formatQty } from "../../../utils/formatters";
 import { rollStatusLabel } from "../../wms/inventory/inventoryConstants";
 import { LIVE_TOPICS_WMS } from "../../wms/liveWmsTopics";
-import { Judul, KartuKerja, Keadaan, Subhalaman, useMuat } from "./bagian";
+import { Judul, KartuKerja, Keadaan, MuatLagi, Subhalaman, useMuat, useTunda } from "./bagian";
 
 const HALAMAN = 30;
-/** Pencarian dikirim sesudah jari berhenti mengetik. */
-function useTunda(nilai, jeda = 300) {
-  const [v, setV] = useState(nilai);
-  useEffect(() => { const t = setTimeout(() => setV(nilai), jeda); return () => clearTimeout(t); }, [nilai, jeda]);
-  return v;
-}
-
 function Barang({ barang, buka, onTutup }) {
   const saldo = useMuat("/inventory/balances", { params: { product_id: barang.product_id }, topik: LIVE_TOPICS_WMS.stock });
   const [gudang, setGudang] = useState(null);
-  const [batas, setBatas] = useState(HALAMAN);
-  const rolls = useMuat(gudang ? "/inventory/rolls" : "", { params: { product_id: barang.product_id, warehouse_id: gudang?.id, scope: "physical", page: 1, page_size: batas } });
+  const rolls = useMuat(gudang ? "/inventory/rolls" : "", { params: { product_id: barang.product_id, warehouse_id: gudang?.id, scope: "physical" }, bertahap: HALAMAN, cara: "halaman" });
   const per = useMemo(() => {
     const peta = new Map();
     saldo.baris.filter((b) => Number(b.on_hand_qty) > 0).forEach((b) => {
@@ -34,7 +26,7 @@ function Barang({ barang, buka, onTutup }) {
   const satuan = barang.base_unit || barang.unit || "";
   if (gudang) {
     return (
-      <Subhalaman judul={gudang.nama} onTutup={() => { setGudang(null); setBatas(HALAMAN); }} testId="hp-stok-roll">
+      <Subhalaman judul={gudang.nama} onTutup={() => setGudang(null)} testId="hp-stok-roll">
         <p className="kn-hp-title">{barang.product_name}</p>
         <Keadaan muat={rolls} apa="roll" jumlah={rolls.baris.length} kosong="Tidak ada roll di gudang ini." testId="hp-stok-roll-daftar">
           <div className="m-card px-3">
@@ -42,7 +34,7 @@ function Barang({ barang, buka, onTutup }) {
               <span className="min-w-0 flex-1"><span className="block kn-hp-info font-semibold">{r.roll_no}</span><span className="block kn-hp-support">{[r.bin_code ? `Rak ${r.bin_code}` : "Belum punya rak", r.lot && `lot ${r.lot}`, rollStatusLabel(r.status)].filter(Boolean).join(" · ")}</span></span>
               <span className="shrink-0 tabular-nums kn-hp-info">{formatQty(r.length_remaining)} {r.unit}</span><ChevronRight size={18} className="shrink-0 text-kn-text-2" aria-hidden="true" /></button>)}
           </div>
-          {(rolls.data?.total || 0) > rolls.baris.length && <Button className="btn-touch w-full" onClick={() => setBatas((n) => n + HALAMAN)} testId="hp-stok-roll-lagi">Tampilkan {HALAMAN} lagi</Button>}
+          <MuatLagi muat={rolls} apa="roll" testId="hp-stok-roll-lagi" />
         </Keadaan>
       </Subhalaman>
     );
@@ -67,9 +59,8 @@ function Barang({ barang, buka, onTutup }) {
 export default function Stok({ buka }) {
   const [q, setQ] = useState("");
   const cari = useTunda(q.trim());
-  const [batas, setBatas] = useState(HALAMAN);
   const [pilih, setPilih] = useState(null);
-  const barang = useMuat("/inventory/roll-groups", { params: { level: "product", q: cari, page: 1, page_size: batas }, topik: LIVE_TOPICS_WMS.stock, saring: (d) => ({ ...d, items: d.groups || [] }) });
+  const barang = useMuat("/inventory/roll-groups", { params: { level: "product", q: cari }, bertahap: HALAMAN, cara: "halaman", topik: LIVE_TOPICS_WMS.stock, saring: (d) => ({ ...d, items: d.groups || [] }) });
   const mungkinRoll = /\d/.test(cari) && cari.length >= 3;
   const rolls = useMuat(mungkinRoll ? "/inventory/rolls" : "", { params: { q: cari, scope: "physical", page: 1, page_size: 8 } });
   const kena = mungkinRoll ? rolls.baris.filter((r) => String(r.roll_no).toLowerCase().includes(cari.toLowerCase())) : [];
@@ -77,7 +68,7 @@ export default function Stok({ buka }) {
   return (
     <div className="space-y-3" data-testid="hp-stok">
       <div className="sticky top-0 z-20 -mx-[14px] flex gap-2 bg-white px-[14px] py-2">
-        <div className="min-w-0 flex-1"><SearchInput value={q} onChange={(v) => { setQ(v); setBatas(HALAMAN); }} placeholder="Cari barang atau nomor roll" ariaLabel="Cari stok" testId="hp-stok-cari" className="kn-search-touch" /></div>
+        <div className="min-w-0 flex-1"><SearchInput value={q} onChange={setQ} placeholder="Cari barang atau nomor roll" ariaLabel="Cari stok" testId="hp-stok-cari" className="kn-search-touch" /></div>
         <Button className="btn-touch shrink-0" icon={ScanLine} onClick={() => buka("scan")} testId="hp-stok-pindai">Pindai</Button>
       </div>
       {kena.length > 0 && (
@@ -92,7 +83,7 @@ export default function Stok({ buka }) {
             <span className="min-w-0 flex-1"><span className="block kn-hp-info font-semibold">{b.product_name || b.sku}</span><span className="block kn-hp-support">{b.roll_count} roll{b.warehouse_count > 1 ? ` di ${b.warehouse_count} gudang` : ""}</span></span>
             <span className="shrink-0 tabular-nums kn-hp-info">{formatQty(b.total_length)} {b.unit}</span><ChevronRight size={18} className="shrink-0 text-kn-text-2" aria-hidden="true" /></button>)}
         </div>
-        {barang.data?.has_more && <Button className="btn-touch w-full" onClick={() => setBatas((n) => Math.min(200, n + HALAMAN))} testId="hp-stok-lagi">Tampilkan {HALAMAN} lagi</Button>}
+        <MuatLagi muat={barang} apa="barang" testId="hp-stok-lagi" />
       </Keadaan>
     </div>
   );

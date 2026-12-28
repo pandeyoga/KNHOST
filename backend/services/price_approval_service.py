@@ -259,7 +259,7 @@ async def standing_for(entity_id: str, customer_id: str, product_ids: List[str],
         return {}
     rows = await db[COLL].find(
         {**STANDING, "entity_id": entity_id, "customer_id": customer_id, "product_id": {"$in": ids}},
-        {"_id": 0}).sort("decided_at", -1).to_list(500)
+        {"_id": 0}).sort("decided_at", -1).to_list(None)
     now = as_of or now_iso()
     qty_map = quantity_map or {}
     out: Dict[str, Dict[str, Any]] = {}

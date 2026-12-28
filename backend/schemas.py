@@ -502,6 +502,23 @@ class LotApprovalIn(BaseModel):
     lots: List[str] = Field(default_factory=list, max_length=50)
 
 
+class PersetujuanVersiIn(BaseModel):
+    """VP-3 — orang TOKO yang setuju satu pesanan berisi lebih dari satu versi warna (yang mencatat = pengguna yang masuk)."""
+    approved_by: str = Field("", max_length=200)
+    note: str = Field("", max_length=1000)
+
+
+class VersiTawarIn(PersetujuanVersiIn):
+    """VP-3 — sisa `product_id` yang menunggu diisi versi lain (`to_product_id`) sesudah orang toko setuju."""
+    product_id: str
+    to_product_id: str = ""
+
+
+class VersiCabutIn(BaseModel):
+    reason: str = Field("", max_length=500)
+    keep_product_id: str = ""      # versi yang tetap dikirim; kosong = yang sudah berangkat, atau yang paling banyak dicadangkan
+
+
 class BarisKiriman(BaseModel):
     line_id: str
     qty: float = Field(0, ge=0)            # satuan jual baris pesanan
@@ -556,6 +573,9 @@ class SalesOrderCreate(BaseModel):
     # G1-D — toko "wajib satu lot" dan tidak ada satu lot yang cukup: "split" | "approved_mix" | "wait" ("" = tanya dulu)
     lot_choice: str = ""
     lot_approval: Optional[LotApprovalIn] = None   # wajib bila lot_choice == "approved_mix"
+    # VP-3 — satu versi warna tidak cukup, atau dua versi di satu pesanan: "ganti" | "split" | "approved_mix" | "wait" ("" = tanya dulu)
+    versi_choice: str = ""
+    versi_approval: Optional[PersetujuanVersiIn] = None   # wajib bila versi_choice == "approved_mix"
 
 
 class AllocationPreviewItem(BaseModel):
@@ -572,6 +592,15 @@ class AllocationPreviewIn(BaseModel):
     fulfillment_city: str = ""   # G1-D — kota pilihan sales (urutan gudang di pratinjau lot)
     fulfillment_method: str = ""   # G1-D — "ambil" = hanya stok kota itu
     fulfillment_site_id: str = ""  # G1-D — tempat ambil
+
+
+class PratinjauVersiItem(AllocationPreviewItem):
+    purchase_mode: str = "qty"   # "roll" = roll yang ditunjuk orang: tidak bisa dipindah ke versi lain
+
+
+class PratinjauVersiIn(AllocationPreviewIn):
+    """VP-3 — versi warna barang-barang di layar dan yang akan ditanyakan saat pesanannya dibuat (tidak menulis)."""
+    items: List[PratinjauVersiItem] = Field(..., max_length=300)
 
 
 class InterCompanyTransferItem(BaseModel):

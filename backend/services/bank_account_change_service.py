@@ -321,7 +321,7 @@ async def daftar(scope: Dict[str, Any], status: str, page: int, page_size: int,
     total = await db[COLL].count_documents(q)
     page = max(1, int(page or 1))
     size = max(1, min(int(page_size or 25), 100))
-    rows = await db[COLL].find(q, {"_id": 0, "payload": 0, _saga.LOCK: 0}).sort("created_at", -1).skip((page - 1) * size) \
+    rows = await db[COLL].find(q, {"_id": 0, "payload": 0, _saga.LOCK: 0}).sort([("created_at", -1), ("id", -1)]).skip((page - 1) * size) \
         .limit(size).to_list(size)
     for r in rows:
         r["label_changes"] = [{**c, "label": LABEL_BIDANG.get(c["field"], c["field"])} for c in r.get("changes") or []]

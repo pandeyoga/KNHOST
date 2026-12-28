@@ -26,6 +26,7 @@ from services import pesanan_ganti_kota as ganti_kota   # G1-D — jadi ambil se
 from services.doc_events import catat_tenggat
 from services.customer_identity import alamat_aktif, berpenerima, kekurangan_alamat
 from services.pesanan_tuntas import kunci_pesanan
+from services.rencana_kirim import nama_baris
 from services.roll_service import (allocations_from_reserved_rolls, pending_cuts, record_reservation_movements,
                                    release_order_rolls_partial)
 from services.so_status import stage_fields
@@ -254,7 +255,7 @@ async def _release(order_id: str, pid: str, qty: float) -> None:
 
 async def _reserve(ctx: "ap.KonteksPesanan", order: Dict[str, Any], pid: str, qty: float) -> None:
     """Tambah cadangan menurut aturan lot toko (G1-D); yang tidak boleh diambil jadi kekurangan bertanda `lot_hold`."""
-    await ap.cadangkan(ctx, pid, qty, sebagian=True, tunggu=bool(ap.penanda_lama(order, pid).get("lot_wait")))
+    await ap.cadangkan(ctx, pid, qty, sebagian=True, tunggu=ap.tunggu_dari(ap.penanda_lama(order, pid)))
 
 
 async def _new_item(order: Dict[str, Any], add: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
@@ -318,7 +319,7 @@ def _plan_lines(order: Dict[str, Any], lines: List[Dict[str, Any]]):
         it = by_pid.get(pid)
         if not it:
             raise OverrideError(f"Baris {pid} tidak ada di pesanan.")
-        name = it.get("product_name") or it.get("sku") or pid
+        name = nama_baris(it) or it.get("sku") or pid
         if pid in kembar:   # P1-G — baris ke-n = baris pesanan ke-n; dulu yang berubah selalu baris terakhir
             it = next(kembar[pid], it)
             if ln.get("remove") or any(ln.get(f) is not None and abs(float(ln[f]) - float(it.get(f) or 0)) > 0.0001 for f in ("quantity", *PRICE_FIELDS)):
@@ -678,6 +679,9 @@ async def _terapkan(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], 
                                          "Pengajuan harga khusus dibatalkan "
                                          f"({'baris dihapus' if e.get('product_id') in removed else 'harga sudah dikoreksi'})",
                                          e.get("previous_status"), "cancelled", e.get("product_id", "")))
+        if patch.get("items"):   # VP-3 — barang yang baru masuk ikut menyebut versi warnanya
+            from services import versi_warna
+            await versi_warna.tandai_baris(patch["items"], [*(order.get("versi_approvals") or []), *(minta.get("versi_setuju") or [])])
         now = now_iso()
         patch.update({"updated_at": now, "last_override_at": now, "last_override_by": actor.get("name", "")})
         patch.update(stage_fields({**order, **patch}))

@@ -331,7 +331,7 @@ async def set_primary(route_id: str, actor: Dict[str, Any], entity_id: str) -> D
 async def list_for_template(template_id: str, entity_id: str) -> Dict[str, Any]:
     await _template(template_id)
     rows = await db[COLL].find({"template_id": template_id, "entity_id": entity_id, "status": "active"},
-                               {"_id": 0}).sort("created_at", 1).to_list(200)
+                               {"_id": 0}).sort("created_at", 1).to_list(None)
     primary = next((r["id"] for r in rows if r.get("is_primary") and not r.get("product_id")), "")
     return {"items": rows, "primary_id": primary, "status": "diatur" if primary else "belum_diatur"}
 
@@ -381,7 +381,7 @@ async def step_options(entity_id: str, from_stage: str = "") -> Dict[str, Any]:
     fs = dr.normalize_stage(from_stage) or ""
     makloons = await db.makloons.find({"entity_id": {"$in": [entity_id, *_VISIBLE]}},
                                       {"_id": 0, "id": 1, "name": 1, "process_types": 1, "status": 1,
-                                       "is_active": 1}).sort("name", 1).to_list(500)
+                                       "is_active": 1}).sort("name", 1).to_list(None)
     out = []
     for r in await mreg.active_stages(entity_id):
         meta = await mreg.stage_meta(r.get("value") or "", entity_id)
@@ -411,7 +411,7 @@ async def step_options(entity_id: str, from_stage: str = "") -> Dict[str, Any]:
     boms = await db.mfg_boms.find({"entity_id": entity_id, "status": "active"},
                                   {"_id": 0, "id": 1, "code": 1, "name": 1, "output_product_id": 1, "output_sku": 1,
                                    "version": 1, "is_primary": 1}) \
-        .sort([("output_sku", 1), ("is_primary", -1), ("version", -1)]).to_list(500)   # M27 — utama dulu
+        .sort([("output_sku", 1), ("is_primary", -1), ("version", -1)]).to_list(None)   # M27 — utama dulu
     return {"from_stage": fs, "stages": out,
             "stage_labels": {k: v for k, v in STAGE_SHORT.items()},
             "suppliers": [{"id": s["id"], "name": s.get("name", "")} for s in sups if _active(s)],
@@ -596,7 +596,7 @@ async def rute_makloon(product_id: str, template_id: str, entity_id: str) -> Lis
     if not template_id:
         return []
     rows = await db[COLL].find({"entity_id": entity_id, "template_id": template_id, "status": "active",
-                                "product_id": {"$in": [product_id, ""]}}, {"_id": 0}).sort("created_at", 1).to_list(200)
+                                "product_id": {"$in": [product_id, ""]}}, {"_id": 0}).sort("created_at", 1).to_list(None)
     return [r for r in rows if route_mode(r) == "makloon"]
 
 

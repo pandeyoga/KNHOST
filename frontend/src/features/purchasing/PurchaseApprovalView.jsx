@@ -97,8 +97,10 @@ export default function PurchaseApprovalView({ currentUser, selectedEntity }) {
     setLoading(true);
     try {
       const params = (selectedEntity && selectedEntity !== "all") ? { entity_id: selectedEntity } : {};
-      const res = await axios.get(`${API}/purchase-orders`, { params });
-      setPos(Array.isArray(res.data) ? res.data : []);
+      // PP-05 — yang menunggu selalu lengkap (PO lama yang direvisi tidak tersembunyi di belakang PO baru); riwayatnya 300 terbaru.
+      const [tunggu, riwayat] = await Promise.all([{ ...params, status: "waiting_approval" }, params].map((p) => axios.get(`${API}/purchase-orders`, { params: p })));
+      const isi = (r) => (Array.isArray(r.data) ? r.data : []);
+      setPos([...isi(tunggu), ...isi(riwayat).filter((p) => p.status !== "waiting_approval")]);
       setError("");
     } catch (e) {
       setError(apiErrorText(e, "Gagal memuat pesanan pembelian."));

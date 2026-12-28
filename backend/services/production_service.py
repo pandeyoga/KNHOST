@@ -134,7 +134,7 @@ async def primary_bom_for(entity_id: str, product_ids: List[str]) -> Optional[Di
 
 async def backfill_bom_versions() -> int:
     """M27 — BOM lama: beri versi per produk (urut dibuat) + kode sistem, dan tetapkan BOM utama. Idempoten."""
-    todo = await db.mfg_boms.find({"version": {"$exists": False}}, {"_id": 0}).sort("created_at", 1).to_list(5000)
+    todo = await db.mfg_boms.find({"version": {"$exists": False}}, {"_id": 0}).sort("created_at", 1).to_list(None)
     seen: Dict[Any, int] = {}
     for b in todo:
         key = (b.get("entity_id"), b.get("output_product_id"))
@@ -196,7 +196,7 @@ async def list_boms(scope: Optional[Dict[str, Any]], status: Optional[str] = Non
     if output_product_id:
         q["output_product_id"] = output_product_id
     return await db.mfg_boms.find(q, {"_id": 0}).sort([("output_sku", 1), ("is_primary", -1), ("version", -1),
-                                                       ("created_at", -1)]).to_list(2000)
+                                                       ("created_at", -1)]).to_list(None)
 
 
 async def get_bom(bom_id: str, scope: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:

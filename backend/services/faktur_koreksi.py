@@ -35,7 +35,7 @@ def _tanda(nota: Dict[str, Any]) -> int:
 async def _nota(order_id: str) -> List[Dict[str, Any]]:
     """Nota koreksi yang ikut nilai efektif pesanan (saringan yang sama dengan `gl_service.order_effective_totals`)."""
     return await db.credit_notes.find({"order_id": order_id, "source": "amendment", "status": {"$ne": "void"}},
-                                      {"_id": 0}).sort([("created_at", 1), ("id", 1)]).to_list(1000)
+                                      {"_id": 0}).sort([("created_at", 1), ("id", 1)]).to_list(None)
 
 
 async def _dokumen_retur(order_id: str) -> Dict[str, Dict[str, Any]]:
@@ -147,7 +147,7 @@ async def pada_surat_jalan(order: Dict[str, Any], shipment_no: str) -> Dict[str,
     if not nota:
         return out
     kirim = await db.shipments.find({"order_id": order["id"], "status": {"$nin": list(tis._SJ_MATI)}},
-                                    {"_id": 0, "id": 1, "product_id": 1, "qty": 1, "created_at": 1, "shipment_no": 1}).sort("created_at", 1).to_list(1000)
+                                    {"_id": 0, "id": 1, "product_id": 1, "qty": 1, "created_at": 1, "shipment_no": 1}).sort("created_at", 1).to_list(None)
     milik = {s["id"] for s in kirim if s.get("shipment_no") == shipment_no}
     for n in nota:
         bagian = {s: v for s, v in _bagi_ke_surat_jalan(n, order, kirim).items() if s in milik} if n["id"] not in retur else {}

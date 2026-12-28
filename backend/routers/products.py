@@ -144,6 +144,8 @@ async def list_products(request: Request, orderable_only: bool = False,
             p['template_name'] = parent_names[p['template_id']]
     from services.warna_varian import pasang_warna   # G5-B (S16) — `warna_hex` dari Pustaka Warna, dihitung saat dibaca
     await pasang_warna(products)
+    from services import versi_warna   # VP-3 — pemilih barang menyebut versinya bila warnanya datang dari beberapa pemasok
+    await versi_warna.tandai(products)
     rows = [public_product(p, actor, manage=manage) for p in products]
     return envelope(rows, total, page, page_size) if berhalaman else rows
 
@@ -458,7 +460,7 @@ async def stock_breakdown(product_id: str, request: Request) -> Dict[str, Any]:
     ).to_list(100)
     _ROLL_LIMIT = 5000
     rolls_total = await db.inventory_rolls.count_documents({"product_id": product_id})
-    rolls_raw = await db.inventory_rolls.find({"product_id": product_id}, {"_id": 0}).to_list(_ROLL_LIMIT)
+    rolls_raw = await db.inventory_rolls.find({"product_id": product_id}, {"_id": 0}).limit(_ROLL_LIMIT).to_list(_ROLL_LIMIT)
 
     def _ent_name(eid):
         e = entities.get(eid, {})

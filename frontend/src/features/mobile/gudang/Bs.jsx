@@ -8,19 +8,23 @@ import { can } from "../../../config/roles";
 import { formatQty } from "../../../utils/formatters";
 import BsTerimaKarungModal from "../../inventory/bs/BsTerimaKarungModal";
 import BsTurunkanModal from "../../inventory/bs/BsTurunkanModal";
-import { ChipSaring, KartuKerja, Keadaan, TombolBawah, cocokCari, useMuat } from "./bagian";
+import { ChipSaring, KartuKerja, Keadaan, MuatLagi, TombolBawah, useMuat, useTunda } from "./bagian";
 
 export default function Bs({ user, buka, muatan, selesaiMuatan }) {
-  const daftar = useMuat("/bs/stok", { params: { page: 1, page_size: 200 }, topik: ["bs", "inventory"] });
   const [q, setQ] = useState("");
   const [bentuk, setBentuk] = useState("karung");
+  // PP-05 (PG-354) — dicari dan dihitung server atas semua barang BS; dulu hanya 200 yang terbaru, jadi karung lama dianggap tidak ada.
+  const cari = useTunda(q.trim());
+  const daftar = useMuat("/bs/stok", { params: cari ? { q: cari } : { bentuk }, bertahap: 60, cara: "halaman", topik: ["bs", "inventory"] });
+  const lain = useMuat("/bs/stok", { params: { bentuk: bentuk === "karung" ? "roll" : "karung", page: 1, page_size: 1 }, topik: ["bs", "inventory"] });
+  const ini = useMuat(cari ? "/bs/stok" : "", { params: { bentuk, page: 1, page_size: 1 } });
   const [terima, setTerima] = useState(false);
   const [turun, setTurun] = useState(null);   // roll awal yang dibawa dari kartu roll
   const boleh = can(user?.permissions, "bs", "create");
   useEffect(() => { if (muatan) { setTurun(muatan.roll ? [muatan.roll] : []); selesaiMuatan?.(); } }, [muatan]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const n = (b) => daftar.baris.filter((x) => x.bentuk === b).length;
-  const tampil = daftar.baris.filter((x) => (q.trim() ? true : x.bentuk === bentuk) && cocokCari(q, x.nomor, x.produk, x.gudang, x.pt));
-  const selesai = () => daftar.muat({ quiet: true });
+  const n = (b) => (b !== bentuk ? lain.total : cari ? ini.total : daftar.total);
+  const tampil = daftar.baris;
+  const selesai = () => { daftar.muat({ quiet: true }); lain.muat({ quiet: true }); };
   return (
     <div className="space-y-3" data-testid="hp-bs">
       <SearchInput value={q} onChange={setQ} placeholder="Cari nomor karung, roll, atau jenis" ariaLabel="Cari barang BS" testId="hp-bs-cari" className="kn-search-touch" />
@@ -32,6 +36,7 @@ export default function Bs({ user, buka, muatan, selesaiMuatan }) {
             lencana={x.keadaan === "menunggu_hapus" ? <StatusBadge tone="warning" label="Menunggu dihapus" /> : null}
             keterangan={[`${x.produk}, ${formatQty(x.qty)} ${x.unit}`, x.gudang, x.umur_hari > 0 && `${x.umur_hari} hari di gudang`]} />)}
         </div>
+        <MuatLagi muat={daftar} apa="barang BS" testId="hp-bs-lagi" />
       </Keadaan>
       {boleh && (
         <TombolBawah testId="hp-bs-bawah">

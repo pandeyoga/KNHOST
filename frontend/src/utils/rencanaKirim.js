@@ -8,6 +8,7 @@
 import { parseDecimal, toDecimalText } from "./decimalInput";
 import { alamatSiapKirim } from "./alamatPelanggan";
 import { formatQty } from "./formatters";
+import { labelVersi } from "./variants";
 
 const EPS = 0.005;
 export const MAKS_KIRIMAN = 20;
@@ -97,5 +98,5 @@ export const dariServer = (rencana) => (rencana || []).map((r) => kirimanKosong(
   jumlah: Object.fromEntries((r.baris || []).map((b) => [b.line_id, toDecimalText(b.qty, 4)])),
   gudangMulai: Boolean(r.gudang_mulai), keadaan: r.keadaan_label || "" }));
 
-export const barangKeranjang = (cart) => cart.map((i) => ({ line_id: i.product.id, nama: i.product.name, unit: i.unit || i.product.base_unit || "",
+export const barangKeranjang = (cart) => cart.map((i) => ({ line_id: i.product.id, nama: [i.product.name, labelVersi(i.product)].filter(Boolean).join(", "), unit: i.unit || i.product.base_unit || "",
   jumlah: Number(i.quantity || 0), roll: i.purchase_mode === "roll" }));

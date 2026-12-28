@@ -71,7 +71,7 @@ async def list_input_tax(
         return {**hal, "items": [_hydrate(d) for d in hal["items"]]}
     if status:
         query["status"] = status
-    docs = await db.tax_invoices_in.find(query, {"_id": 0}).sort("created_at", -1).to_list(500)
+    docs = await db.tax_invoices_in.find(query, {"_id": 0}).sort("created_at", -1).to_list(None)
     return [_hydrate(d) for d in docs]
 
 

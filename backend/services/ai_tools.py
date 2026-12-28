@@ -5,6 +5,7 @@ mengambil angka dari server, bukan dari teks model.
 """
 from __future__ import annotations
 
+import asyncio
 import difflib
 import uuid
 from dataclasses import replace
@@ -34,11 +35,17 @@ def _txt(key, label):
 
 
 async def _save(title: str, columns, rows, user, session_id, tool, args, *, period=None, warnings=None,
-                definition="", totals=None, denied=None) -> Dict[str, Any]:
+                definition="", totals=None, denied=None, tampil=cat.ROW_RETURN_LIMIT) -> Dict[str, Any]:
+    """`rows` = SEMUA baris hasil (yang dihitung `row_count`); `tampil` = berapa yang ikut di jawaban. Yang terpotong disebut di
+    `warnings`, supaya angka yang diucapkan bukan jumlah baris yang kebetulan tampil (PP-05)."""
+    tampil = max(1, min(tampil, cat.ROW_RETURN_LIMIT))
+    if len(rows) > tampil:
+        warnings = [*(warnings or []), f"Yang ditampilkan {tampil} dari {len(rows)} baris; jumlah dan urutannya dihitung dari semuanya."
+                    + (f" Unduhannya memuat {cat.ROW_STORE_LIMIT} baris pertama." if len(rows) > cat.ROW_STORE_LIMIT else "")]
     res = {"result_id": "r_" + uuid.uuid4().hex[:10], "title": title, "definition": definition,
-           "period": period, "entity_scope": None, "columns": columns, "rows": rows[:cat.ROW_RETURN_LIMIT],
+           "period": period, "entity_scope": None, "columns": columns, "rows": rows[:tampil],
            "totals": totals or {}, "compare": None, "row_count": len(rows),
-           "truncated": len(rows) > cat.ROW_RETURN_LIMIT, "warnings": warnings or [], "denied": denied or [],
+           "truncated": len(rows) > tampil, "warnings": warnings or [], "denied": denied or [],
            "source": cat.CATALOG_VERSION}
     await engine.save_result(res, rows, tool, args, user, session_id)
     return res
@@ -57,6 +64,11 @@ _FILTER_FIELDS: Dict[str, Dict[str, str]] = {
     "inventory_rolls": {"product": "product_id", "grade": "grade", "dye_lot": "dye_lot",
                         "warehouse": "warehouse_id", "line_code": "line_code", "unit": "unit"},
 }
+
+#: Kolom roll yang dipakai daftar Tanya KN: gudang besar puluhan ribu roll dibaca utuh, jadi tidak seluruh isinya.
+_KOLOM_ROLL = {"_id": 0, **dict.fromkeys(("roll_no", "product_id", "dye_lot", "grade", "length_remaining", "unit", "acquired.date", "created_at",
+                                          "owner_entity_id", "warehouse_id"), 1)}
+
 
 async def _ar_orders(sc: engine.Scope, overdue_only: bool, limit: int,
                      cfilter: Optional[Dict[str, Any]] = None, with_id: bool = False) -> List[Dict[str, Any]]:
@@ -121,6 +133,8 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
             out[fld] = {"$nin" if f.get("op") == "not_in" else "$in": list(kota.get(i) or f["values"])}
         return out
 
+    # PP-05 (PG-1220) — semua daftar di bawah dibaca UTUH lalu diurutkan; `limit` hanya memotong yang ditampilkan (`_save`), dan
+    # jawabannya menyebut jumlah semuanya. Dulu yang dihitung dan diurutkan hanya 20 baris terbaru.
     limit = max(1, min(int(args.get("limit") or 20), cat.ROW_RETURN_LIMIT))
     p = period_from_args(args["period"]) if args.get("period") else None
     if rt in ("stock_rolls", "slow_stock", "shipments", "goods_receipts"):   # T-41 — menyebut gudang = menurut gudang, bukan PT
@@ -154,7 +168,7 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
         q.update(_fq("sales_orders"))
         q = apply_scope(q, user)
         async for o in db.sales_orders.find(q, {"_id": 0, "number": 1, "customer_name": 1, "status": 1, "created_at": 1,
-                                                "grand_total": 1, "total_amount": 1, "ppn_amount": 1, "payment_status": 1}).sort("created_at", -1).limit(limit):
+                                                "grand_total": 1, "total_amount": 1, "ppn_amount": 1, "payment_status": 1}).sort("created_at", -1):
             rows.append({"number": o.get("number"), "customer": o.get("customer_name"), "status": o.get("status"),
                          "date": str(o.get("created_at"))[:10], "net_sales": nilai_pesanan(o),
                          "payment_status": o.get("payment_status")})
@@ -198,7 +212,7 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
             q["status"] = {"$in": ["pending", "approved", "receiving", "partially_received", "sent"]}
         today = now_wib().date().isoformat()
         async for po in db.purchase_orders.find(q, {"_id": 0, "po_number": 1, "supplier_name": 1, "status": 1,
-                                                     "expected_delivery_date": 1, "grand_total": 1}).limit(500):
+                                                     "expected_delivery_date": 1, "grand_total": 1}):
             eta = str(po.get("expected_delivery_date") or "")[:10]
             late = (now_wib().date() - datetime.fromisoformat(eta).date()).days if eta else 0
             if rt == "overdue_purchase_orders" and (not eta or eta >= today):
@@ -230,7 +244,7 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
              **_fq("ar_receipts")}
         if sc.sales_only:
             q["customer_id"] = {"$in": await sc.owned_customers()}
-        async for r in db.ar_receipts.find(q, {"_id": 0}).sort("receipt_date", -1).limit(limit):
+        async for r in db.ar_receipts.find(q, {"_id": 0, "number": 1, "customer_name": 1, "receipt_date": 1, "amount": 1}).sort("receipt_date", -1):
             rows.append({"number": r.get("number"), "customer": r.get("customer_name"), "date": str(r.get("receipt_date"))[:10], "amount": r.get("amount")})
         cols = [_txt("number", "Nomor"), _txt("customer", "Pelanggan"), _txt("date", "Tanggal"), _col("amount", "Jumlah", "idr")]
         title = "Uang masuk pelanggan"
@@ -240,7 +254,7 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
         if sc.sales_only:   # KN-E31 — hanya pengiriman pesanan milik sales
             own = await db.sales_orders.distinct("id", apply_scope({"entity_id": ents}, user))
             q["$or"] = [{"order_id": {"$in": own}}, {"sales_order_id": {"$in": own}}]
-        async for s in db.shipments.find(q, {"_id": 0}).sort("created_at", -1).limit(limit):
+        async for s in db.shipments.find(q, {"_id": 0, "rolls": 0, "items": 0}).sort("created_at", -1):
             rows.append({"number": s.get("shipment_no") or s.get("id"),
                          "order": s.get("order_number") or s.get("ref_order_number"),
                          "status": s.get("status"), "date": str(s.get("created_at"))[:10], "pt": pt_pemilik.get(s.get("entity_id"), "")})
@@ -251,7 +265,7 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
              **_fq("inventory_rolls")}
         if rt == "slow_stock":
             q["created_at"] = {"$lt": (datetime.now(timezone.utc) - timedelta(days=90)).isoformat()}
-        async for r in db.inventory_rolls.find(q, {"_id": 0}).sort("created_at", 1).limit(limit):
+        async for r in db.inventory_rolls.find(q, _KOLOM_ROLL).sort("created_at", 1):
             rows.append({"roll_no": r.get("roll_no"), "product_id": r.get("product_id"), "dye_lot": r.get("dye_lot"),
                          "grade": r.get("grade"), "qty": r.get("length_remaining"), "unit": r.get("unit"),
                          "received": str((r.get("acquired") or {}).get("date") or r.get("created_at"))[:10],
@@ -285,7 +299,7 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
         # Mitra (`STATUS_SPK_DI_MITRA`); dulu `$nin: [completed, cancelled]` melewatkan stok itu.
         mq = {"entity_id": ents, "$or": [{"status": {"$nin": ["completed", "cancelled"]}},
                                          {"status": "cancelled", "steps.status": "issued"}]}
-        async for m in db.makloon_orders.find(mq, {"_id": 0, "timeline": 0}).limit(limit):
+        async for m in db.makloon_orders.find(mq, {"_id": 0, "timeline": 0}):
             # G4-D — posisi (kalimat yang sama dengan layar Stok di Mitra) + tenggat/janji terdekat; tanpa angka uang.
             rows.append({"number": m.get("mko_number"), "material": m.get("material_name"), "status": m.get("status"),
                          "qty": m.get("material_qty"), "unit": m.get("material_unit"),
@@ -356,7 +370,7 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
             srcs.append(("purchase_orders", "po_number", "Purchase order",
                          {"entity_id": ents, "status": "waiting_approval", **_fq("purchase_orders")}))
         for coll, num, lbl, fq in srcs:
-            async for d in db[coll].find(fq, {"_id": 0}).limit(limit):
+            async for d in db[coll].find(fq, {"_id": 0}):
                 rows.append({"type": lbl, "number": d.get(num), "party": d.get("customer_name") or d.get("supplier_name"),
                              "value": d.get("grand_total"), "date": str(d.get("created_at"))[:10]})
         cols = [_txt("type", "Jenis"), _txt("number", "Nomor"), _txt("party", "Pihak"), _col("value", "Nilai", "idr"), _txt("date", "Tanggal")]
@@ -366,7 +380,7 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
         q = {"entity_id": ents, **({"created_at": p.mongo_range()} if p else {}), **_fq(coll)}
         if sc.sales_only and rt == "returns":   # KN-E31 — nota kredit pelanggan milik sales
             q["customer_id"] = {"$in": await sc.owned_customers()}
-        async for d in db[coll].find(q, {"_id": 0}).sort("created_at", -1).limit(limit):
+        async for d in db[coll].find(q, {"_id": 0}).sort("created_at", -1):
             rows.append({"number": d.get(num), "party": d.get("customer_name") or d.get("supplier_name") or "",
                          "status": d.get("status"), "value": d.get("net_amount"), "date": str(d.get("created_at"))[:10],
                          "pt": pt_pemilik.get(d.get("entity_id"), "")})
@@ -382,10 +396,10 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
     sort = args.get("sort") or {}
     if sort.get("by") and rows and sort["by"] in rows[0]:
         rows.sort(key=lambda r: (r.get(sort["by"]) is None, r.get(sort["by"]) or 0), reverse=sort.get("direction") != "asc")
-    rows = strip_cost_fields(rows[:limit], sc.role)   # KN-E37 — limit berlaku untuk semua jenis
+    rows = strip_cost_fields(rows, sc.role)
     from services.nominal import samarkan_daftar_ai   # G3-C (M42 a) — sebelum hasil alat masuk ke model
     rows = await samarkan_daftar_ai(rt, rows, cols, user)
-    return await _save(title, cols, rows, user, session_id, "list_records", args, period=p.to_dict() if p else None)
+    return await _save(title, cols, rows, user, session_id, "list_records", args, period=p.to_dict() if p else None, tampil=limit)
 
 
 # ── run_report ───────────────────────────────────────────────────────────────
@@ -523,16 +537,22 @@ async def find_entities(args, user, ctx, session_id=None) -> Dict[str, Any]:
             "warehouse": ("warehouses", {"$or": wh_q} if wh_q and all(wh_q) else {})}.get(kind)
     if not spec or not text:
         raise engine.AnalyticsError("kind/query tidak sah untuk find_entities.")
+    # PP-05 — semuanya dibandingkan (dulu berhenti di 5.000, jadi barang ke-5.001 "tidak ada"); di utas lain supaya orang lain tidak menunggu.
+    docs = await db[spec[0]].find(spec[1], {"_id": 0, "id": 1, "name": 1, "sku": 1, "code": 1}).to_list(None)
+    cands = await asyncio.to_thread(_mirip, docs, text)
+    return {"kind": kind, "query": text, "candidates": cands[:_find_limit(args.get("limit"))]}
+
+
+def _mirip(docs: List[Dict[str, Any]], text: str) -> List[Dict[str, Any]]:
     cands = []
-    async for d in db[spec[0]].find(spec[1], {"_id": 0, "id": 1, "name": 1, "sku": 1, "code": 1}).limit(5000):
+    for d in docs:
         label = str(d.get("name") or "")
         score = max(difflib.SequenceMatcher(None, text, label.lower()).ratio(),
                     1.0 if label.lower().startswith(text) else 0.0, 0.9 if text in label.lower() else 0.0,
                     1.0 if text == str(d.get("sku") or d.get("code") or "").lower() else 0.0)
         if score >= 0.5:
             cands.append({"id": d["id"], "name": label, "code": d.get("sku") or d.get("code") or "", "score": round(score, 3)})
-    cands.sort(key=lambda c: -c["score"])
-    return {"kind": kind, "query": text, "candidates": cands[:_find_limit(args.get("limit"))]}
+    return sorted(cands, key=lambda c: -c["score"])
 
 
 _DOC_EXTRA = {
@@ -613,9 +633,8 @@ async def ops_metrics(args, user, ctx, session_id=None) -> Dict[str, Any]:
         raise engine.AnalyticsError("Metrik operasional ini tidak tersedia untuk peran Anda.")
     p = period_from_args(args.get("period") or {"preset": "last_90d", "from": None, "to": None})
     rows = await fn(sc.entity_ids, p)
-    rows = rows[:max(1, min(int(args.get("limit") or 50), cat.ROW_RETURN_LIMIT))]
     return await _save(title, [_col(k, lbl, u, t) for k, lbl, t, u in cols], rows, user, session_id, "ops_metrics", args,
-                       period=p.to_dict(), definition=definition)
+                       period=p.to_dict(), definition=definition, tampil=int(args.get("limit") or 50))
 
 
 async def forecast(args, user, ctx, session_id=None) -> Dict[str, Any]:
@@ -635,7 +654,7 @@ async def forecast(args, user, ctx, session_id=None) -> Dict[str, Any]:
                 _col("forecast", f"Perkiraan {h} mgg", "qty"), _col("suggested_qty", "Saran pesan", "qty"),
                 _col("days_cover", "Cukup (hari)", "count"), _txt("supplier", "Supplier"), _txt("product_id", "ID produk"),
                 _txt("supplier_id", "ID supplier")]
-        return await _save(f"Perkiraan kebutuhan stok {h} minggu", cols, rows[:limit], user, session_id, "forecast", args, warnings=warn,
+        return await _save(f"Perkiraan kebutuhan stok {h} minggu", cols, rows, user, session_id, "forecast", args, warnings=warn, tampil=limit,
                            definition="Rata-rata mingguan 12 minggu (bobot 60% ke 4 minggu terakhir) × horizon; saran = perkiraan + stok pengaman 1 minggu − tersedia − dalam PO")
     if kind == "churn_risk":
         if not await sc.allowed((("order", "view"),)):
@@ -645,7 +664,7 @@ async def forecast(args, user, ctx, session_id=None) -> Dict[str, Any]:
                 _col("median_gap_days", "Jarak order biasa (hari)", "count"), _col("days_since_last", "Hari sejak order terakhir", "count"),
                 _txt("last_order", "Order terakhir"), _col("risk_score", "Skor risiko berhenti", "count"), _txt("risk", "Risiko"),
                 _txt("customer_id", "ID pelanggan")]
-        return await _save("Risiko pelanggan berhenti order", cols, rows[:limit], user, session_id, "forecast", args, warnings=warn,
+        return await _save("Risiko pelanggan berhenti order", cols, rows, user, session_id, "forecast", args, warnings=warn, tampil=limit,
                            definition="Skor 5–95 dari rasio hari sejak order terakhir ÷ jarak order biasa (median); ≥2× = tinggi")
     raise engine.AnalyticsError("Jenis perkiraan tidak dikenal.")
 

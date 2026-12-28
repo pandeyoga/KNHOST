@@ -68,7 +68,7 @@ async function submitDecision(it, decision, notes, extra, doc) {
   if (k === "cycle") {
     if (decision !== "approve") return axios.post(`${API}/cycle-count/sessions/${it.id}/${decision}`, { reason: notes });
     const data = await setujuiOpname(it.id, notes || "Disetujui sesuai hasil cycle count");
-    return data && { data, kabar: data.recount?.length ? `${it.title} belum selesai. ${data.message}` : [`${it.title} disetujui.`, data.message].filter(Boolean).join(" ") };
+    return data && { data, kabar: data.recount?.length || data.status === "diproses" ? `${it.title} belum selesai. ${data.message}` : [`${it.title} disetujui.`, data.message].filter(Boolean).join(" ") };
   }
   if (k === "amendment")
     return axios.post(`${API}/amendments/${it.id}/decision`, isiPutusan(decision, notes || "", doc));

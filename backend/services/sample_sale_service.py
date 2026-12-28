@@ -132,12 +132,12 @@ async def catalogue_templates_for(entity_id: str) -> List[Dict[str, Any]]:
                                     {"_id": 0, "template_id": 1, "base_unit": 1}):
         if (p.get("base_unit") or "yard") == "yard":
             tids.add(p["template_id"])
-    rows = await db.product_templates.find({"id": {"$in": list(tids)}}, {"_id": 0, "id": 1, "name": 1, "code": 1}).sort("name", 1).to_list(2000)
+    rows = await db.product_templates.find({"id": {"$in": list(tids)}}, {"_id": 0, "id": 1, "name": 1, "code": 1}).sort("name", 1).to_list(None)
     return rows
 
 
 async def build_catalogue(template_id: str, entity_id: str, soft_product_id: str = "") -> Dict[str, Any]:
-    prods = await db.products.find({"template_id": template_id}, {"_id": 0}).sort("color", 1).to_list(500)
+    prods = await db.products.find({"template_id": template_id}, {"_id": 0}).sort("color", 1).to_list(None)
     if not prods:
         raise HTTPException(status_code=404, detail="Artikel (template) tidak ditemukan / belum punya warna.")
     q = await catalogue_qty(entity_id)   # KF-T7 — isi katalog PT ini
@@ -147,6 +147,8 @@ async def build_catalogue(template_id: str, entity_id: str, soft_product_id: str
                             "message": f"Catalogue memakai {_yd(base_qty)} yard per warna — artikel ini bukan satuan "
                                        "yard (pakai sample standar/hanger)."})
     free = await _free_by_product([p["id"] for p in prods], entity_id, await warehouses_for("catalogue"))
+    from services.versi_warna import satu_versi   # VP-3 — satu warna satu potong, bukan satu potong per pemasok
+    prods = satu_versi(prods, free, base_qty - 0.0001, soft_product_id)
     avail = [p for p in prods if free.get(p["id"], 0) >= base_qty - 0.0001]
     if not avail:
         raise HTTPException(status_code=409, detail="Tidak ada warna artikel ini yang tersedia di lokasi catalogue badan usaha ini.")

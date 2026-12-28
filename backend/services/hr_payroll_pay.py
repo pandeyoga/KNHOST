@@ -122,7 +122,7 @@ async def pay_queue(scope: Dict[str, Any], *, page: int = 1, page_size: int = 50
     rows = await db.hr_payroll_runs.find(
         q, {"_id": 0, "id": 1, "number": 1, "period": 1, "run_type": 1, "totals": 1, "posted_at": 1, "entity_id": 1,
             "journal_date": 1}) \
-        .sort([("period", 1), ("number", 1)]).skip((page - 1) * page_size).limit(page_size).to_list(page_size)
+        .sort([("period", 1), ("number", 1), ("id", 1)]).skip((page - 1) * page_size).limit(page_size).to_list(page_size)
     items = [{"id": r["id"], "number": r.get("number", ""), "period": r.get("period", ""),
               "run_type": r.get("run_type") or "regular", "employees": int((r.get("totals") or {}).get("employees") or 0),
               "net_total": _r((r.get("totals") or {}).get("net")), "posted_at": r.get("posted_at") or "",

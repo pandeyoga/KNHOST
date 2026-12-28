@@ -1449,7 +1449,7 @@ async def list_entries_paged(source: Optional[str] = None, account_code: Optiona
                 "source_label"]))   # Latihan Keuangan 17 Nov — nomor dokumen sumber (KSC/CASH-…, AR-…) bisa dicari
     total = await db.journal_entries.count_documents(query)
     rows = await (db.journal_entries.find(query, {"_id": 0})
-                  .sort("number", -1)
+                  .sort([("number", -1), ("id", -1)])
                   .skip((page - 1) * page_size)
                   .limit(page_size)
                   .to_list(page_size))
@@ -1970,7 +1970,7 @@ def _revenue_eligible(order: Dict[str, Any]) -> bool:
 async def _order_shipments(order_id: str) -> List[Dict[str, Any]]:
     return await db.shipments.find(
         {"order_id": order_id, "status": {"$nin": list(SHIPMENT_DEAD)}}, {"_id": 0}
-    ).sort("created_at", 1).to_list(500)
+    ).sort("created_at", 1).to_list(None)
 
 
 async def kode_akun_rekening(entity_id: str) -> set:

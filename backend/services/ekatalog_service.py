@@ -207,7 +207,7 @@ def tampil(d: Dict[str, Any], alamat: str, lihat_harga: bool) -> Dict[str, Any]:
 async def rincian(d: Dict[str, Any], alamat: str, lihat_harga: bool) -> Dict[str, Any]:
     """Baris + isi katalog + jejak dibuka (per barang dan per pengunjung)."""
     out = tampil(d, alamat, lihat_harga)
-    kunjungan = await db[KUNJUNGAN].find({"ekatalog_id": d["id"]}, {"_id": 0}).sort("terakhir", -1).to_list(2000)
+    kunjungan = await db[KUNJUNGAN].find({"ekatalog_id": d["id"]}, {"_id": 0}).sort("terakhir", -1).to_list(None)
     lihat: Dict[str, int] = {}   # kunci artikel → jumlah pengunjung
     pilih: Dict[str, int] = {}
     nama: Dict[str, str] = {}

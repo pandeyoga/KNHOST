@@ -59,7 +59,7 @@ async def _outbound_tasks(order_id: str) -> List[Dict[str, Any]]:
         {"_id": 0, "id": 1, "status": 1, "product_name": 1, "quantity": 1, "picked_qty": 1,
          "unit": 1, "warehouse_name": 1, "completed_at": 1, "created_at": 1, "updated_at": 1,
          "flow_type": 1, "task_subtype": 1}
-    ).sort("created_at", 1).to_list(100)
+    ).sort("created_at", 1).to_list(None)
     return [safe_doc(r) for r in rows if (r.get("flow_type") or "") != "inbound"]
 
 
@@ -91,7 +91,7 @@ async def _receipts(order_id: str) -> List[Dict[str, Any]]:
         {"allocations.order_id": order_id},
         {"_id": 0, "id": 1, "number": 1, "receipt_date": 1, "method": 1,
          "allocations": 1, "status": 1}
-    ).sort("receipt_date", 1).to_list(100)
+    ).sort("receipt_date", 1).to_list(None)
     out = []
     for r in rows:
         applied = sum(float(a.get("applied") or 0)

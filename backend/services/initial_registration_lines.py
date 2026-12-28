@@ -26,6 +26,7 @@ from services.epc import display_epc, try_canonical
 
 LINES = "initial_registration_lines"   # sama dengan initial_registration_plan.LINES
 LIVE_TAG = ("active", "pending_print")
+KODE_SEKALI = 500
 EDITABLE = ("epc", "product_id", "qty", "unit", "length_from_label", "lot", "dye_lot", "grade", "owner_entity_id",
             "bin_id", "old_roll_no", "note", "unrecognized", "label_raw")
 
@@ -38,7 +39,9 @@ def split_codes(raw: Any) -> List[str]:
         s = str(x or "").strip()
         if s and s not in out:
             out.append(s)
-    return out[:500]
+    if len(out) > KODE_SEKALI:   # PP-05 — dulu kode ke-501 dan seterusnya hilang tanpa tanda
+        raise HTTPException(status_code=400, detail=f"Paling banyak {KODE_SEKALI} kode sekali tempel, yang ditempel {len(out)} kode. Tempel sebagian dulu.")
+    return out
 
 
 def in_scope(session: Dict[str, Any], roll: Optional[Dict[str, Any]]) -> bool:
@@ -313,7 +316,7 @@ async def mark_written(session: Dict[str, Any], line_ids: List[str], actor: Dict
     Review N2-1 — DITOLAK 409 bila label RFID tag itu sedang di antrean cetak (pesanan dipegang / item terbuka): printer
     akan menulis EPC yang sama ke chip kedua. Pertahanan kedua ada di `start_items` (`CHIP_PROVEN`)."""
     from services import rfid_print_plan as plan
-    ids = [i for i in dict.fromkeys(line_ids or []) if i][:500]
+    ids = [i for i in dict.fromkeys(line_ids or []) if i]
     rows = await db[LINES].find({"id": {"$in": ids}, "session_id": session["id"], "tag_state": "pending_write",
                                  "status": {"$in": ["draft", "applied"]}}, {"_id": 0, "id": 1, "result": 1}).to_list(500)
     tag_ids = [(r.get("result") or {}).get("tag_id") for r in rows if (r.get("result") or {}).get("tag_id")]

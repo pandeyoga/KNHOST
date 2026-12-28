@@ -16,7 +16,7 @@ from core_utils import now_iso, safe_doc
 async def _makloon_orders_for(makloon_id: str) -> List[Dict[str, Any]]:
     return await db.makloon_orders.find(
         {"steps.makloon_id": makloon_id}, {"_id": 0}
-    ).sort("created_at", -1).to_list(200)
+    ).sort("created_at", -1).to_list(None)
 
 
 async def compute_makloon_scorecard(makloon_id: str) -> Optional[Dict[str, Any]]:
@@ -107,9 +107,9 @@ async def makloon_360(makloon_id: str) -> Optional[Dict[str, Any]]:
     if not mk:
         return None
     orders = await _makloon_orders_for(makloon_id)
-    bills = await db.vendor_bills.find({"makloon_id": makloon_id}, {"_id": 0}).sort("created_at", -1).to_list(200)
+    bills = await db.vendor_bills.find({"makloon_id": makloon_id}, {"_id": 0}).sort("created_at", -1).to_list(None)
     recipes = await db.process_recipes.find(
-        {"default_makloon_id": makloon_id, "status": "active"}, {"_id": 0}).sort("created_at", -1).to_list(200)
+        {"default_makloon_id": makloon_id, "status": "active"}, {"_id": 0}).sort("created_at", -1).to_list(None)
     scorecard = await compute_makloon_scorecard(makloon_id)
 
     ap_outstanding = 0.0

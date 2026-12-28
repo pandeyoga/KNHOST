@@ -530,10 +530,10 @@ def summarize(order: Dict[str, Any]) -> Dict[str, Any]:
 
 
 async def list_claims(query: Dict[str, Any], *, status: str = "",
-                      limit: int = 200) -> List[Dict[str, Any]]:
+                      limit: Optional[int] = 200) -> List[Dict[str, Any]]:
     """Daftar klaim lintas order (layar persetujuan manajer)."""
     flt = dict(query or {})
-    rows = await db[COLL].find(flt, {"_id": 0}).sort("created_at", -1).to_list(1000)
+    rows = await db[COLL].find(flt, {"_id": 0}).sort("created_at", -1).to_list(None)
     out: List[Dict[str, Any]] = []
     for o in rows:
         for s in o.get("steps", []):
@@ -555,13 +555,13 @@ async def list_claims(query: Dict[str, Any], *, status: str = "",
                 "service_bill_id": s.get("service_bill_id", ""),
                 "claim": c, "received_at": s.get("received_at", ""),
             })
-            if len(out) >= limit:
+            if limit and len(out) >= limit:
                 return out
     return out
 
 
 async def claim_stats(query: Dict[str, Any]) -> Dict[str, Any]:
-    rows = await list_claims(query, limit=1000)
+    rows = await list_claims(query, limit=None)   # PP-05 — jumlah dan nilainya dari semua klaim
     total_amount = round(sum(parse_decimal((r["claim"] or {}).get("amount"), 2)
                              for r in rows if (r["claim"] or {}).get("status") == "approved"), 2)
     return {

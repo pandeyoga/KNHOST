@@ -3041,7 +3041,7 @@ async def makloon_order_detail(mko_id: str) -> Optional[Dict[str, Any]]:
     await mqc.annotate_detail(o)   # karantina QC hasil langkah terakhir (diharapkan / status tugas QC)
     # Tagihan jasa terkait
     o["service_bills"] = await db.vendor_bills.find(
-        {"makloon_order_id": mko_id}, {"_id": 0}).sort("created_at", 1).to_list(100)
+        {"makloon_order_id": mko_id}, {"_id": 0}).sort("created_at", 1).to_list(None)
     o["claim_summary"] = mclaim.summarize(o)
     await mpb.tandai([o])
     return safe_doc(o)

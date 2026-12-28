@@ -45,9 +45,9 @@ async def scan(stuck_minutes: Optional[int] = None) -> Dict[str, Any]:
     hb_cutoff = (now - timedelta(minutes=HEARTBEAT_MINUTES)).isoformat()
     age_cutoff = (now - timedelta(minutes=terkecil)).isoformat()
     hidup = await db.rfid_devices.find({"type": "printer", "last_heartbeat": {"$gte": hb_cutoff}},
-                                       {"_id": 0, "id": 1, "warehouse_id": 1}).to_list(500)
+                                       {"_id": 0, "id": 1, "warehouse_id": 1}).to_list(None)
     online_wh, online_prn = {d.get("warehouse_id") for d in hidup}, {d["id"] for d in hidup}
-    rows = await db.rfid_print_jobs.aggregate(_pipeline(age_cutoff)).to_list(500)
+    rows = await db.rfid_print_jobs.aggregate(_pipeline(age_cutoff)).to_list(None)
     notified = 0
     stuck = []
     for r in rows:

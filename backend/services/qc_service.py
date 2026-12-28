@@ -30,7 +30,7 @@ async def get_quarantine_rolls(task_id: str) -> List[Dict[str, Any]]:
     return await db.inventory_rolls.find(
         {"qc_task_id": task_id, "status": "quarantine", "length_remaining": {"$gt": 0}},
         {"_id": 0},
-    ).to_list(1000)
+    ).to_list(None)
 
 
 async def quarantine_qty_for_task(task_id: str) -> float:

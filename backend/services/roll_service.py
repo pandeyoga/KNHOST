@@ -1497,6 +1497,8 @@ def _build_allocation_plan(rolls: List[Dict[str, Any]], quantity: float, city: s
     usable = _panjang([r for _x, rs in pilih for r in rs])
     if strict and policy.get("_lot_tunggu") and usable + 0.01 < Q:
         pilih, usable, reason = [], 0.0, "Menunggu sampai ada satu lot yang cukup."
+    elif policy.get("_tunggu_penuh") and usable + 0.01 < Q:   # VP-3
+        pilih, usable, reason = [], 0.0, "Menunggu sampai satu versi warna cukup untuk semuanya."
     ordered_rolls: List[Dict[str, Any]] = []
     for _lot, rs in pilih:
         ordered_rolls.extend(_order_rolls_in_lot(rs, wh_rank, location_pref, tingkat))
@@ -1990,7 +1992,7 @@ async def release_order_rolls_partial(order_id: str, product_id: str, warehouse_
     held = [r for r in await db.inventory_rolls.find(
         {"reserved_ref.id": order_id, "product_id": product_id, "warehouse_id": warehouse_id,
          "status": {"$in": RELEASABLE_HELD_STATUSES}}, {"_id": 0},
-    ).sort("length_remaining", 1).to_list(10000) if r["id"] not in skip]
+    ).sort("length_remaining", 1).to_list(None) if r["id"] not in skip]
     remaining = qty
     released = 0.0
     segments = set()

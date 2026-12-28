@@ -141,7 +141,7 @@ async def progress(session: Dict[str, Any]) -> Dict[str, Any]:
         {"$group": {"_id": "$rack_id", "n": {"$sum": 1},
                     "unmapped": {"$sum": {"$cond": [{"$in": ["$product_id", ["", None]]}, 1, 0]}},
                     "unverified": {"$sum": {"$cond": ["$length_verified", 0, 1]}},
-                    "pending_write": {"$sum": {"$cond": [{"$eq": ["$tag_state", "pending_write"]}, 1, 0]}}}}]).to_list(2000)
+                    "pending_write": {"$sum": {"$cond": [{"$eq": ["$tag_state", "pending_write"]}, 1, 0]}}}}]).to_list(None)
     by_rack = {r["_id"] or "-": r for r in rows}
     marks = reg.get("rack_marks") or {}
     racks = [{**r, "lines": (by_rack.get(r["rack_id"]) or {}).get("n", 0), "done": bool(marks.get(r["rack_id"])),

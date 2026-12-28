@@ -240,7 +240,7 @@ async def _cari_grn(q: str, sid: str, scope_ids: List[str]) -> Dict[str, Any]:
     cari = build_search(q, _GRN_CARI)
     po_ids = [p["id"] async for p in db.purchase_orders.find(
         merge_query({"supplier_id": sid, **_ent_q(scope_ids)}, build_search(q, ["po_number"])),
-        {"_id": 0, "id": 1}).limit(200)]
+        {"_id": 0, "id": 1})]
     if po_ids:
         cari["$or"].append({"source.po_ids": {"$in": po_ids}})
     return cari

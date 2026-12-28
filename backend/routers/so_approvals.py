@@ -709,7 +709,7 @@ async def approvals_queue(request: Request, type: str = None, entity_id: str = N
     query = await owner_scope.saring_daftar("sales_orders", {"pending_approvals.status": "pending",
                                                              "status": {"$nin": list(so_approvals.dead_statuses())}},
                                             ctx, entity_id)   # G1-E — PT + pemilik, sama dengan papannya
-    orders = await db.sales_orders.find(query, {"_id": 0}).sort("created_at", -1).to_list(300)
+    orders = await db.sales_orders.find(query, {"_id": 0}).sort("created_at", -1).to_list(None)
     out: List[Dict[str, Any]] = []
     for o in orders:
         for p in (o.get("pending_approvals") or []):

@@ -69,9 +69,13 @@ _kini: ContextVar[Optional[_Kumpulan]] = ContextVar("roll_baru_bebas", default=N
 
 
 async def _ada_yang_menunggu(p: Pasangan) -> bool:
+    from services import versi_warna   # VP-3 — yang menunggu versi lain dari warna yang sama tidak diisi, tetapi salesnya dikabari
     from services.backorder_service import ACTIVE
-    return bool(await db.sales_orders.find_one({"has_backorder": True, "status": {"$in": ACTIVE}, "entity_id": p[0],
-                                                "backorders.product_id": p[1]}, {"_id": 1}))
+
+    async def ada(barang: Any) -> bool:
+        return bool(await db.sales_orders.find_one({"has_backorder": True, "status": {"$in": ACTIVE}, "entity_id": p[0],
+                                                    "backorders.product_id": barang}, {"_id": 1}))
+    return await ada(p[1]) or bool((lain := await versi_warna.id_versi_lain(p[1])) and await ada({"$in": lain}))
 
 
 async def catat(pasangan: Iterable[Pasangan], ulang: bool = False) -> None:

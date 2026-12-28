@@ -14,6 +14,8 @@ from services import pintu_status
 from dependencies import has_permission, require_permission, audit, current_user
 from core_utils import new_id, now_iso, rupiah, safe_doc
 from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access
+from pagination import envelope, fetch_page, get_page_params, is_paged
+from services.cari_dokumen import saring_cari
 from services.special_order_service import (
     generate_special_order_number,
     can_approve_special_order,
@@ -139,6 +141,9 @@ class SpecialOrderStatusUpdate(BaseModel):
 
 # ─── Endpoints ───────────────────────────────────────────────────────────────
 
+OD_CARI = ["number", "customer_name", "title", "custom_item.description", "items.description"]
+
+
 @router.get("/special-orders")
 async def list_special_orders(
     request: Request,
@@ -175,10 +180,15 @@ async def list_special_orders(
     belum_dihitung = await perkiraan.lengkapi(query)
     telat = {"perkiraan.terlambat": True, "status": {"$nin": list(perkiraan.SELESAI)}}
     saringan = [query] + ([sos.saring(status)] if status else []) + ([telat] if terlambat else [])
-    special_orders = await db.special_orders.find(
-        {"$and": saringan} if len(saringan) > 1 else query,
-        {"_id": 0, "perkiraan.sebab": 0}   # teks bebas dari data lama
-    ).sort("created_at", -1).to_list(500)
+    saring, kolom = {"$and": saringan} if len(saringan) > 1 else query, {"_id": 0, "perkiraan.sebab": 0}   # `sebab`: teks bebas dari data lama
+    halaman: Dict[str, Any] = {}
+    if is_paged(request):   # PP-05 (PG-1301) — daftar berhalaman, dicari di server: pesanan ke-501 tetap terbuka dari daftarnya
+        page, page_size, q, _sort = get_page_params(request)
+        special_orders, total = await fetch_page(db.special_orders, await saring_cari("special_orders", saring, q, OD_CARI) if q else saring,
+                                                 page, page_size, projection=kolom)
+        halaman = {k: v for k, v in envelope([], total, page, page_size).items() if k != "items"}
+    else:   # antrean putusan (`status`) selalu lengkap
+        special_orders = await db.special_orders.find(saring, kolom).sort("created_at", -1).to_list(None if status or terlambat else 500)
     
     # Angka tiap keadaan mengikuti saringan yang sama kecuali keadaannya sendiri → angka di pilihan = isi daftarnya.
     pipeline = [
@@ -200,7 +210,7 @@ async def list_special_orders(
     
     return {
         "items": await sn.pasang(special_orders),
-        "count": len(special_orders),
+        "count": len(special_orders), **halaman,
         "by_status": status_counts,
         "terlambat": await db.special_orders.count_documents({"$and": [query, telat]}),
         "belum_dihitung": belum_dihitung,

@@ -57,7 +57,7 @@ async def list_tax_invoices(request: Request, order_id: str = None, entity_id: s
         return await paged_with_counts(request, db.tax_invoices, query, KOLOM_CARI, status, tanda=TANDA)
     if status:
         query.update(TANDA.get(status) or {"status": status})
-    return await db.tax_invoices.find(query, {"_id": 0}).sort("created_at", -1).to_list(500)
+    return await db.tax_invoices.find(query, {"_id": 0}).sort("created_at", -1).to_list(None)
 
 
 async def _faktur_milik_pt(request: Request, fkt_id: str) -> None:

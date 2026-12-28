@@ -2228,6 +2228,7 @@ async def layer_varian_pemasok(db):
     """VP-1 (U01) — satu artikel beberapa pemasok: kode, nomor warna, kelompok jual, dan daftar pemasoknya saling cocok.
 
     INV-VP-01  `varian_pemasok_service.periksa_data` (artikel yang pemasoknya di varian; artikel lama tidak dinilai)
+    INV-VP-03  `versi_warna.periksa_data` (pesanan yang memuat dua versi satu warna punya persetujuan toko; yang dicabut tidak dikirim)
     """
     print(f"\n{C}{B}L-VP — Varian per pemasok (VP-1){X}")
     sys.path.insert(0, str(ROOT / "backend"))
@@ -2240,6 +2241,13 @@ async def layer_varian_pemasok(db):
     else:
         results["pass"] += 1
         line("PASS", G, f"INV-VP-01: {n} artikel yang pemasoknya di varian konsisten")
+    from services import versi_warna
+    campur = await versi_warna.periksa_data()
+    results["fail" if campur else "pass"] += 1
+    if campur:
+        line("FAIL", R, f"INV-VP-03: {len(campur)} pesanan mencampur versi warna tanpa persetujuan toko", "; ".join(campur[:8]))
+    else:
+        line("PASS", G, "INV-VP-03: tidak ada pesanan yang mencampur versi warna tanpa persetujuan toko")
 
 
 async def layer_domain_invariants(db):

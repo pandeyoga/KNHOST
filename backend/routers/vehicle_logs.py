@@ -3,7 +3,8 @@
 Koleksi: vehicles (veh_), vehicle_usage_logs (vlog_). SCOPED per entitas.
 RBAC: modul `vehicle_log`. Tidak posting GL (record operasional; biaya bisa ditautkan ke PD).
 """
-from typing import Any, Dict, List
+import re
+from typing import Any, Dict, List, Union
 
 from fastapi import APIRouter, Request, Query, HTTPException
 from pymongo import ReturnDocument
@@ -12,6 +13,7 @@ from db import db
 from core_utils import new_id, now_iso, next_doc_number, safe_doc
 from dependencies import require_permission, audit
 from entity_scope import entity_ctx, pastikan_akses, resolve_list_scope
+from pagination import build_search, envelope, fetch_page, get_page_params, is_paged, merge_query
 from schemas_cash_advance import (
     VehicleCreate, VehicleUpdate, VehicleUsageCreate, VehicleUsageUpdate,
 )
@@ -121,33 +123,51 @@ def _build_log(payload, entity_id: str) -> Dict[str, Any]:
     }
 
 
+LOG_CARI = ("number", "tujuan", "no_polisi", "driver", "pemakai")
+#: Sebutan kendaraan di daftar, rekap, dan saringan: nomor polisi, atau id kendaraannya bila nomor polisinya kosong.
+_PLAT = {"$let": {"vars": {"p": {"$ifNull": ["$no_polisi", ""]}, "v": {"$ifNull": ["$vehicle_id", ""]}},
+                  "in": {"$cond": [{"$ne": ["$$p", ""]}, "$$p", {"$cond": [{"$ne": ["$$v", ""]}, "$$v", "-"]}]}}}
+
+
+async def _saring_log(request: Request, entity_id: Any, plat: str = "", bulan: str = "") -> Dict[str, Any]:
+    """PP-05 (PG-399) — satu saringan untuk daftar dan rekapnya, jadi rekap bulan lama menghitung baris yang sama dengan daftarnya."""
+    q = resolve_list_scope(LOG_COLL, {}, await entity_ctx(request), entity_id)
+    if plat:
+        q = merge_query(q, {"$expr": {"$eq": [_PLAT, plat]}})
+    return merge_query(q, {"tanggal": {"$regex": f"^{re.escape(bulan)}"}} if bulan else {})
+
+
 @router.get("/vehicle-usage-logs")
-async def list_vehicle_logs(request: Request, entity_id: str = Query(None),
-                            vehicle_id: str = Query(None)) -> List[Dict[str, Any]]:
+async def list_vehicle_logs(request: Request, entity_id: str = Query(None), vehicle_id: str = Query(None),
+                            plat: str = Query(""), bulan: str = Query("")) -> Union[List[Dict[str, Any]], Dict[str, Any]]:
+    """Daftar perjalanan. `?page=&page_size=&q=` → satu halaman; tanpa `page` = array 2.000 terbaru."""
     await require_permission(request, "vehicle_log", "view")
-    ctx = await entity_ctx(request)
-    q = resolve_list_scope(LOG_COLL, {}, ctx, entity_id)
+    q = await _saring_log(request, entity_id, plat, bulan)
     if vehicle_id:
-        q["vehicle_id"] = vehicle_id
+        q = merge_query(q, {"vehicle_id": vehicle_id})
+    if is_paged(request):
+        page, page_size, cari, _sort = get_page_params(request)
+        items, total = await fetch_page(db[LOG_COLL], merge_query(q, build_search(cari, LOG_CARI)), page, page_size, sort_field="tanggal")
+        return envelope(items, total, page, page_size)
     return await db[LOG_COLL].find(q, {"_id": 0}).sort("tanggal", -1).to_list(2000)
 
 
 @router.get("/vehicle-usage-logs/summary")
-async def vehicle_logs_summary(request: Request, entity_id: str = Query(None)) -> Dict[str, Any]:
+async def vehicle_logs_summary(request: Request, entity_id: str = Query(None), plat: str = Query(""),
+                               bulan: str = Query("")) -> Dict[str, Any]:
+    """Rekap per kendaraan atas SEMUA baris yang cocok saringan (dijumlah di database), beserta pilihan kendaraan dan bulannya."""
     await require_permission(request, "vehicle_log", "view")
-    ctx = await entity_ctx(request)
-    q = resolve_list_scope(LOG_COLL, {}, ctx, entity_id)
-    rows = await db[LOG_COLL].find(q, {"_id": 0}).to_list(5000)
-    per_vehicle: Dict[str, Dict[str, Any]] = {}
-    grand = 0.0
-    for r in rows:
-        key = r.get("no_polisi") or r.get("vehicle_id") or "-"
-        pv = per_vehicle.setdefault(key, {"no_polisi": key, "total": 0.0, "jarak": 0.0, "count": 0})
-        pv["total"] = _r(pv["total"] + _r(r.get("total")))
-        pv["jarak"] = _r(pv["jarak"] + _r(r.get("jarak_tempuh")))
-        pv["count"] += 1
-        grand += _r(r.get("total"))
-    return {"grand_total": _r(grand), "count": len(rows), "per_vehicle": list(per_vehicle.values())}
+    q = await _saring_log(request, entity_id, plat, bulan)
+    per_vehicle = [{"no_polisi": r["_id"], "total": _r(r["total"]), "jarak": _r(r["jarak"]), "count": r["n"]} async for r in db[LOG_COLL].aggregate([
+        {"$match": q}, {"$group": {"_id": _PLAT, "total": {"$sum": {"$ifNull": ["$total", 0]}}, "jarak": {"$sum": {"$ifNull": ["$jarak_tempuh", 0]}},
+                                   "n": {"$sum": 1}}}, {"$sort": {"_id": 1}}])]
+    pilihan: Dict[str, List[str]] = {"plat": [], "bulan": []}
+    async for r in db[LOG_COLL].aggregate([{"$match": await _saring_log(request, entity_id)}, {"$group": {"_id": {
+            "p": _PLAT, "b": {"$substrCP": [{"$ifNull": ["$tanggal", ""]}, 0, 7]}}}}]):
+        pilihan["plat"].append(r["_id"]["p"])
+        pilihan["bulan"].append(r["_id"]["b"])
+    return {"grand_total": _r(sum(p["total"] for p in per_vehicle)), "count": sum(p["count"] for p in per_vehicle), "per_vehicle": per_vehicle,
+            "pilihan": {"plat": sorted(set(pilihan["plat"])), "bulan": sorted({b for b in pilihan["bulan"] if b}, reverse=True)}}
 
 
 @router.post("/vehicle-usage-logs")

@@ -91,7 +91,7 @@ async def qc_inspection_queue(request: Request) -> List[Dict[str, Any]]:
     tasks = await db.wms_tasks.find(
         await resolve_work_scope("wms_tasks", {"flow_type": "inbound", "status": "qc_pending"}, ctx, cross_pt=False),
         {"_id": 0},
-    ).sort("updated_at", -1).to_list(200)
+    ).sort("updated_at", -1).to_list(None)
     po_ids = list({t.get("po_id") for t in tasks if t.get("po_id")})
     pos = {p["id"]: p for p in await db.purchase_orders.find(
         {"id": {"$in": po_ids}}, {"_id": 0}).to_list(100)}

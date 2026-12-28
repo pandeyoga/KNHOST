@@ -45,7 +45,7 @@ async def realized_by_campaign(campaign_ids: List[str]) -> Dict[str, float]:
 
 
 async def list_costs(campaign: Dict[str, Any]) -> Dict[str, Any]:
-    rows = await db[COLL].find({"campaign_id": campaign["id"]}, {"_id": 0}).sort("created_at", -1).to_list(500)
+    rows = await db[COLL].find({"campaign_id": campaign["id"]}, {"_id": 0}).sort("created_at", -1).to_list(None)
     bills = await campaign_bills(campaign["id"])
     direct = _r(sum(r["amount"] for r in rows if r.get("status") == "posted"))
     billed = _r(sum(bill_expense(b) for b in bills if b.get("status") in ("posted", "paid")))
@@ -177,7 +177,7 @@ async def campaign_bills(campaign_id: str) -> List[Dict[str, Any]]:
             "due_date": 1, "status": 1, "grand_total": 1, "ppn_amount": 1, "amount_paid": 1, "notes": 1,
             "created_by": 1, "created_by_id": 1, "approved_by": 1, "rejection_reason": 1, "cancel_reason": 1}
     return await db.vendor_bills.find({"campaign_id": campaign_id, "bill_type": BILL_TYPE}, keep) \
-        .sort("created_at", -1).to_list(500)
+        .sort("created_at", -1).to_list(None)
 
 
 def bill_expense(b: Dict[str, Any]) -> float:

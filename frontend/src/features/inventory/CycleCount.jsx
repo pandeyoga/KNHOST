@@ -27,6 +27,7 @@ import DetailPopup from "../../components/DetailPopup";
 import FilterSelect from "../../components/FilterSelect";
 import ListToolbar from "../../components/ListToolbar";
 import ResponsiveTable from "../../components/ResponsiveTable";
+import { kabarSetuju } from "./temuanOpname";
 import SaringanPt from "../../components/SaringanPt";
 import SearchInput from "../../components/SearchInput";
 import { askReason } from "../../services/confirmService";
@@ -184,8 +185,8 @@ export default function CycleCount({ token, warehouses, userRole, focusSessionId
     }
     await loadSession(selectedSession.id);
     await loadSessions();
-    const { recount, message } = hasil?.data || {};   // G3-A — opname per roll: yang belum selesai disebut di sini juga
-    notifySuccess(recount?.length ? "Sebagian perlu dihitung ulang" : "Opname disetujui", recount?.length ? message : ["Stok dan jurnal selisihnya sudah dicatat.", message].filter(Boolean).join(" "));
+    const kabar = kabarSetuju(hasil?.data || {}, "Stok dan jurnal selisihnya sudah dicatat.");   // G3-A — opname per roll: yang belum selesai disebut di sini juga
+    notifySuccess(kabar.judul, kabar.teks);
   };
 
   const rejectSession = async () => {
@@ -205,7 +206,7 @@ export default function CycleCount({ token, warehouses, userRole, focusSessionId
 
   const uncountedItems = (selectedSession?.items || []).filter(i => i.status !== "counted");
   const canSubmit = selectedSession?.status === "open" && uncountedItems.length === 0 &&
-    ((selectedSession?.items || []).length > 0 || (selectedSession?.roll_count?.scans || []).length > 0);   // G3-A — per roll juga, sama dengan HP
+    ((selectedSession?.items || []).length > 0 || (selectedSession?.scan_count ?? (selectedSession?.roll_count?.scans || []).length) > 0);   // G3-A — per roll juga, sama dengan HP
   const canApprove = can(storedPerms(), "inventory", "approve_count") && selectedSession?.status === "submitted";   // Sisir lanjutan gerbang peran (2026-10-21)
   const canReopen = can(storedPerms(), "inventory", "approve_count") && ["submitted", "rejected"].includes(selectedSession?.status);
 

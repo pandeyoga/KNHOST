@@ -57,7 +57,7 @@ async def list_purchase_returns(
         items, total = await fetch_page(db.purchase_returns, q, page, page_size, sort_field="created_at", sort_dir=-1,
                                         total=await saring_posisi.jumlah(BELI, db.purchase_returns, dasar, posisi) if posisi else None)
         return envelope(await sisipkan_posisi(BELI, await retur_tanpa_harga.untuk_layar(items)), total, page, page_size)
-    docs = await sisipkan_posisi(BELI, await retur_tanpa_harga.untuk_layar(await db.purchase_returns.find(q, {"_id": 0}).sort("created_at", -1).to_list(500)))
+    docs = await sisipkan_posisi(BELI, await retur_tanpa_harga.untuk_layar(await db.purchase_returns.find(q, {"_id": 0}).sort("created_at", -1).to_list(None if status else 500)))
     return {"items": docs, "total": len(docs)}
 
 

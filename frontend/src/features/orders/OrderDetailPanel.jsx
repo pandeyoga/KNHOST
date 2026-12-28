@@ -27,6 +27,7 @@ import OrderPaymentInstructionCard from "./OrderPaymentInstructionCard";   // PM
 import OrderFulfillmentBadges from "./OrderFulfillmentBadges";
 import KirimanPesanan, { bisaAturKiriman } from "./kiriman/KirimanPesanan";   // G4-A — kiriman per pesanan
 import QcPesanan from "./qc/QcPesanan";   // GQ-1 — QC yang diminta sales
+import OrderVersiWarna from "./OrderVersiWarna";   // VP-3 — versi warna dan persetujuan toko
 import OrderLotApproval from "./OrderLotApproval";   // G1-D — persetujuan toko atas lot berbeda
 import PasokanPesanan from "./PasokanPesanan";   // G5-B — Pending: dari kedatangan mana, dan yang belum ada pasokannya
 // FASE E-9 (E9.2 · US23/US24) — pita "diambil dari PT lain lewat KSC/IC-000xx".
@@ -247,6 +248,7 @@ export function OrderDetailPanel({
         )}
 
         <OrderLotApproval order={sel} user={user} onChanged={onRefresh} />
+        <OrderVersiWarna key={sel.id} order={sel} user={user} onChanged={onRefresh} />
 
         {/* Rancangan Des 2026 — yang paling sering dicari (barang & harga) di atas; dokumen, bayar, dan jejak menyusul. */}
         <div className="rounded-md border border-kn-divider overflow-hidden">
@@ -259,7 +261,7 @@ export function OrderDetailPanel({
             >
               <p className="text-fs-12 font-bold text-kn-action">{item.sku}{item.is_sample && <span data-testid={`order-item-sample-${item.product_id}`} className="ml-1.5 rounded-full bg-kn-warning-soft px-1.5 py-0.5 text-fs-12 font-bold text-kn-warning-text">Sampel</span>}</p>
               <div className="flex justify-between">
-                <p className="text-fs-12">{item.product_name}</p>
+                <p className="text-fs-12">{item.product_name}{item.versi_warna && <span data-testid={`order-item-versi-${item.product_id}`} className="font-semibold">, versi {item.versi_warna}</span>}</p>
                 <p className="text-fs-12 font-semibold"><QtyDual rolls={item.qty_rolls} measure={item.quantity} unit={item.unit} factor={item.unit_factor} factorTo={item.unit_factor_to} testId={`order-item-qty-${item.product_id}`} /></p>
               </div>
               {item.quantity_ordered_original != null && Number(item.quantity_ordered_original) !== Number(item.quantity) && (

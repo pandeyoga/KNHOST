@@ -298,7 +298,7 @@ async def list_charges(scope_ids: List[str], *, status: str = "", q: str = "", p
     flt = {"$and": syarat}
     page, size = max(1, int(page or 1)), max(1, min(100, int(page_size or 25)))
     total = await db[COLL].count_documents(flt)
-    rows = await db[COLL].find(flt, {"_id": 0}).sort([("created_at", -1), ("number", -1)]) \
+    rows = await db[COLL].find(flt, {"_id": 0}).sort([("created_at", -1), ("number", -1), ("id", -1)]) \
         .skip((page - 1) * size).limit(size).to_list(size)
     sisa = 0.0
     async for r in db[COLL].find({"$and": [base, {"status": "open"}]}, {"_id": 0, "outstanding": 1}):

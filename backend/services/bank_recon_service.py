@@ -1687,7 +1687,7 @@ async def list_rules(entity_ids: Optional[List[str]] = None, bank_account_id: st
         q["bank_account_id"] = bank_account_id
     if status:
         q["status"] = status
-    rows = await db.bank_match_rules.find(q, {"_id": 0}).sort("created_at", -1).to_list(1000)
+    rows = await db.bank_match_rules.find(q, {"_id": 0}).sort("created_at", -1).to_list(None)
     return [safe_doc(r) for r in rows]
 
 

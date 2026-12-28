@@ -58,5 +58,6 @@ export function recToProduct(r) {
     warna_hex: r.warna_hex,
     grade: r.grade,
     available_qty: r.available_qty,
+    ...(r.versi_warna ? { versi_warna: r.versi_warna } : {}),   // VP-3 — versinya ditentukan server saat ditambahkan
   };
 }

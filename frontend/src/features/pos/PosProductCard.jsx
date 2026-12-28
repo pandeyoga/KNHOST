@@ -7,7 +7,7 @@ import { displaySku, maskedSkuTitle } from "./skuDisplay";
 import { hargaKartu } from "./hargaKartu";
 import { datangKartu } from "./datangKartu";
 import StockFigures, { figuresForGroup } from "../../components/StockFigures";
-import { variantLabel } from "../../utils/variants";
+import { labelVersi, semuaVersi, variantLabel } from "../../utils/variants";
 import TitikWarna, { DeretWarna } from "../../components/TitikWarna";
 import StatusBadge from "../../components/StatusBadge";
 
@@ -22,7 +22,7 @@ import StatusBadge from "../../components/StatusBadge";
  */
 export function PosProductCard({ group, specialMap = {}, onOpen, reorder, rndEnforcement = "block", siteStock = null, siteName = "", city = "" }) {
   const rep = group.base;
-  const makloonQty = group.variants.reduce((s, v) => s + Number(v.makloon_reserved_qty || 0), 0);
+  const makloonQty = semuaVersi(group.variants).reduce((s, v) => s + Number(v.makloon_reserved_qty || 0), 0);
   // G5-B (S11) — hanya bagian yang belum terikat pesanan; yang terikat ada di rincian stok.
   const datangBebas = datangKartu(group);
   // FIX-2 (B1 UI-06/UI-40, B3a STK-10/STK-13) — dua angka {LOKAL, GLOBAL} dari satu layanan; ambang "stok rendah"
@@ -111,8 +111,8 @@ export function PosProductCard({ group, specialMap = {}, onOpen, reorder, rndEnf
             per lokasi/PT/status/akan datang/ATP. Dulu tiga baris (Di {site} · PT · Grup) dengan rumus berbeda. */}
         <StockFigures className="mt-1.5" testId={`product-stock-figures-${rep.id}`} unit={fig.unit}
           local={fig.local} global={fig.global} localLabel={fig.localLabel} globalLabel="Total grup (semua PT)"
-          productIds={group.variants.map((v) => v.id)} city={city}
-          productLabels={Object.fromEntries(group.variants.map((v) => [v.id, variantLabel(v)]))} />
+          productIds={semuaVersi(group.variants).map((v) => v.id)} city={city}
+          productLabels={Object.fromEntries(semuaVersi(group.variants).map((v) => [v.id, [variantLabel(v), labelVersi(v)].filter(Boolean).join(", ")]))} />
         {datangBebas > 0 && (
           <p data-testid={`product-incoming-restock-${rep.id}`} title="Barang yang sedang datang dan belum terikat pesanan"
             className="mt-1 text-fs-12 text-kn-action">Akan datang, masih bebas: {formatQty(datangBebas)} {rep.base_unit || "meter"}</p>

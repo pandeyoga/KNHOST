@@ -109,7 +109,7 @@ async def _pending_candidates(entity_id: str, customer_id: str,
     rows = await db[COLL].find(
         {"entity_id": entity_id, "customer_id": customer_id,
          "product_id": {"$in": list(dict.fromkeys(product_ids))}, "status": STATUS_PENDING},
-        {"_id": 0}).sort("created_at", -1).to_list(5000)
+        {"_id": 0}).sort("created_at", -1).to_list(None)
     out: Dict[str, Dict[str, Any]] = {}
     for r in rows:
         out.setdefault(r["product_id"], r)
@@ -454,7 +454,7 @@ async def list_records(scope: Dict[str, Any], customer_id: Optional[str] = None,
     if status:
         q["status"] = status
     rows = await db[COLL].find(q, {"_id": 0}).sort(
-        [("product_id", 1), ("valid_from", -1)]).to_list(5000)
+        [("product_id", 1), ("valid_from", -1)]).to_list(None)
     return [decorate(safe_doc(r)) for r in rows]
 
 

@@ -104,6 +104,10 @@ async def _guard_transfer(request: Request, transfer_id: str, side: str = "any")
     return transfer, ctx
 
 
+#: Masih harus disetujui, dikirim, atau diterima.
+TRANSFER_AKTIF = ("waiting_approval", "approved", "picking", "staging", "dispatched", "partially_received")
+
+
 @router.get("/transfers")
 async def list_transfers(
     request: Request,
@@ -114,6 +118,7 @@ async def list_transfers(
     line: str = Query("", description="FASE L — penyaring lini (koma untuk multi)"),
     sales_order_id: Optional[str] = Query(None),
     entity_id: Optional[str] = Query(None, description="FIX-1 — saringan PT (bawaan: semua PT yang ditugaskan)"),
+    kelompok: str = Query("", description="PP-05 — `aktif` (belum tuntas) atau `selesai`; HP memuat keduanya terpisah"),
     limit: int = Query(200, description="FIX-5 — 1–500 (bawaan 200)"),
     skip: int = Query(0, description="FIX-5 — geser halaman"),
 ) -> List[Dict[str, Any]]:
@@ -138,6 +143,8 @@ async def list_transfers(
         query_filter["sales_order_id"] = sales_order_id
     if status:
         query_filter["status"] = status
+    elif kelompok in ("aktif", "selesai"):
+        query_filter["status"] = {"$in" if kelompok == "aktif" else "$nin": list(TRANSFER_AKTIF)}
     if transfer_kind:
         # record lama tanpa field → dianggap intra_entity
         if transfer_kind == "intra_entity":
@@ -153,7 +160,7 @@ async def list_transfers(
     from pagination import clamp_limit, window_headers, window_meta
     lim, sk = clamp_limit(limit, 200, 500), clamp_limit(skip, 0, 10 ** 6, minimum=0)
     _tq = line_scope.narrow(query_filter, actor, line, field=line_scope.LINES_FIELD)
-    transfers = await db.warehouse_transfers.find(_tq, {"_id": 0}).sort("created_at", -1).skip(sk).to_list(lim)
+    transfers = await db.warehouse_transfers.find(_tq, {"_id": 0}).sort([("created_at", -1), ("id", -1)]).skip(sk).limit(lim).to_list(lim)
     response.headers.update(window_headers(window_meta(
         await db.warehouse_transfers.count_documents(_tq), len(transfers), sk, lim)))
     

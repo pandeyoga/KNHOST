@@ -98,7 +98,7 @@ async def list_returns(
         return envelope(await _clean(items), total, page, page_size)
 
     sort_field, sort_dir = parse_sort(request.query_params.get("sort") or "", RETURN_SORT_FIELDS)
-    docs = await _clean(await db.sales_returns.find(q, sort=[(sort_field, sort_dir)]).to_list(500))
+    docs = await _clean(await db.sales_returns.find(q, sort=[(sort_field, sort_dir)]).to_list(None if status else 500))
     return {"items": docs, "total": len(docs)}
 
 

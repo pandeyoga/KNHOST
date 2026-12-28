@@ -16,7 +16,7 @@ const daftarLot = (lots) => (lots || []).map((x) => (typeof x === "string" ? x :
 export default function OrderLotApproval({ order, user, onChanged, testPrefix = "order-lot" }) {
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState(null);
-  const tunggu = isClosedSo(order) ? [] : (order.backorders || []).filter((b) => Number(b.backorder_qty) > 0 && (b.lot_hold || b.lot_wait));
+  const tunggu = isClosedSo(order) ? [] : (order.backorders || []).filter((b) => Number(b.backorder_qty) > 0 && (b.lot_hold || (b.lot_wait && !b.versi_wait)));   // VP-3 — yang menunggu versi warna ada di OrderVersiWarna
   const riwayat = order.lot_approvals || [];
   if (!tunggu.length && !riwayat.length && !msg) return null;
   const bisa = can(user?.permissions, "order", "update");

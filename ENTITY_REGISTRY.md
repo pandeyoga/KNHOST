@@ -2349,6 +2349,11 @@ Key Fields:
                            tarif{id, asal_tingkat (varian|artikel|kategori), asal_lingkup (pt|semua_pt), per_unit_amount,
                            margin_cap_pct, discount_*}|null, price_basis, acuan, price_bands, price_source_rules}
                           Pesanan lama diisi sekali oleh `bootstrap.backfill_so_line_commission_rule` (sumber "isi_awal").
+                        items[].versi_warna  int  VP-3 — nomor versi warnanya; hanya bila warna itu punya lebih dari satu versi
+  versi_approvals list VP-3 — kata toko soal versi warna: [{id "vera_", jenis (campur|ganti), product_ids, versi, product_name, approved_by,
+                       note, source, by, by_id, at, dicabut?{by, by_id, at, reason, pertahankan}}]. Hanya "campur" yang belum dicabut mengizinkan dua
+                       versi satu warna di satu pesanan. Satu penulis: `services/versi_warna.py` (INV-VP-03)
+  backorders   list    [{…, versi_wait}]  VP-3 — true = menunggu versi itu juga, tidak diisi sebagian
   allocations  list    [{warehouse_id, warehouse_name, warehouse_city, product_id, quantity}]
                         SNAPSHOT fulfillment (top-level, dipakai render dokumen)
   status       enum    (lihat lifecycle di atas)
@@ -4453,6 +4458,10 @@ Key Fields:
   id, session_number, warehouse_id, status, status_history[],
   items: [{id, product_id, expected_qty, actual_qty, variance, status}],
   submitted_by, approved_by, created_at
+
+PP-05 (28 Des 2026) — opname per roll yang rollnya lebih dari 1.000: isinya di koleksi `cycle_count_lines`, satu dokumen per roll
+  (`session_id`, `potret`, `jenis` = harap | pindai | dicari | ops, `kunci`, `urut`, `isi`); kepala sesinya menyimpan `roll_count.potret`, `n_harap`, `pt`.
+  Dibaca dan ditulis HANYA lewat `services/isi_opname.py` (`muat`, `tambah_pindai`, …). Sesi kecil dan sesi lama tetap menyimpannya di dalam sesinya.
 
 ⚠️ Approval generate inventory_movements (cycle_count_adjustment)
 ⚠️ JANGAN BUAT: stock_count, physical_count, stock_opname

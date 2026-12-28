@@ -1549,7 +1549,7 @@ async def list_decisions(entity_id: Any = "", side: str = "", kind: str = "",
     return [safe_doc(r) for r in rows]
 
 
-async def pending(entity_id: Any = "", limit: int = 200,
+async def pending(entity_id: Any = "",
                   pemilik: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
     """Kwitansi yang selisihnya BELUM diputus — antrean kerja finance."""
     # PK-19 — keputusan yang belum tuntas (`pending`/`failed`) tetap di antrean: kirim pilihan yang sama untuk melanjutkan.
@@ -1563,7 +1563,7 @@ async def pending(entity_id: Any = "", limit: int = 200,
         flt["entity_id"] = entity_id
     elif entity_id and entity_id != "all":
         flt["entity_id"] = entity_id
-    rows = await db.ar_receipts.find(flt, {"_id": 0}).sort("created_at", -1).to_list(int(limit))
+    rows = await db.ar_receipts.find(flt, {"_id": 0}).sort("created_at", -1).to_list(None)
     out = []
     for r in rows:
         r = safe_doc(r)

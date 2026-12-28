@@ -211,7 +211,7 @@ def _residual_net(lines: List[Dict[str, Any]]) -> float:
 
 async def list_closings(entity_id: str) -> List[Dict[str, Any]]:
     rows = await db.period_closings.find({"entity_id": entity_id}, {"_id": 0}) \
-        .sort("end_date", -1).to_list(500)
+        .sort("end_date", -1).to_list(None)
     return rows
 
 

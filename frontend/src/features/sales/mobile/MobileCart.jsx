@@ -3,6 +3,7 @@ import { Minus, Plus, Trash2, ShoppingCart } from "lucide-react";
 import Button, { IconButton } from "../../../components/Button";
 import EmptyState from "../../../components/EmptyState";
 import TitikWarna from "../../../components/TitikWarna";
+import { TandaVersi } from "../../../components/VersiWarna";   // VP-3
 import { PosFBT } from "../../pos/PosFBT";
 import CheckoutDrawer from "../../pos/CheckoutDrawer";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
@@ -64,7 +65,7 @@ export default function MobileCart({
               <img src={productImage(it.product)} onError={onImageError} alt={it.product.name} className="h-14 w-14 rounded-lg object-cover" />
               <div className="min-w-0 flex-1">
                 <p className="text-fs-14 font-semibold">{it.product.name}</p>
-                {it.product.color && <p className="flex items-center gap-1 text-fs-14 text-kn-text-2"><TitikWarna barang={it.product} ukuran={12} testId={`mobile-cart-warna-${it.product.id}`} /> {it.product.color}</p>}
+                {it.product.color && <p className="flex items-center gap-1 text-fs-14 text-kn-text-2"><TitikWarna barang={it.product} ukuran={12} testId={`mobile-cart-warna-${it.product.id}`} /> {it.product.color}<TandaVersi barang={it.product} testId={`mobile-cart-versi-${it.product.id}`} className="font-semibold text-kn-text" /></p>}
                 {it.is_sample ? (
                   <p className="text-fs-14 text-kn-warning-text" data-testid={`mobile-cart-sample-${it.product.id}`}>Sample · {formatQty(it.quantity)} {it.unit}</p>
                 ) : (

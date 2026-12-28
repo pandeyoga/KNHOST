@@ -79,7 +79,7 @@ export default function LandedCostView({ currentUser, selectedEntity, focusDoc, 
   async function bukaBuat() {
     setBuat(true);
     try {
-      const r = await axios.get(`${API}/purchase-orders`, { params: cakupan(selectedEntity) });
+      const r = await axios.get(`${API}/purchase-orders`, { params: { ...cakupan(selectedEntity), ringkas: 1 } });
       setPos((Array.isArray(r.data) ? r.data : []).filter((p) => !["waiting_approval", "rejected", "cancelled", "draft"].includes(p.status)));
     } catch (e) { setGalat(apiErrorText(e, "Daftar PO tidak bisa dimuat.")); }
   }

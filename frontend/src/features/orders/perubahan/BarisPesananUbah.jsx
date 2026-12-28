@@ -10,7 +10,7 @@ import KNSelect from "../../../components/KNSelect";
 import MoneyInput from "../../../components/MoneyInput";
 import ProductSelect from "../../../components/ProductSelect";
 import { NOMINAL_MASK_RP, formatCurrency, formatQty, isMasked } from "../../../utils/formatters";
-import { variantLabel } from "../../../utils/variants";
+import { labelVersi, variantLabel } from "../../../utils/variants";
 
 export const HARGA_TERSAMAR = "Harga disembunyikan untuk peran Anda, jadi harga dan diskon diubah oleh pemegang izin harga.";
 export const PER_ROLL = "Dibeli per roll, jadi jumlahnya mengikuti roll. Ubah lewat Ganti Roll.";
@@ -32,7 +32,7 @@ function PilihPengganti({ pid, varian, onPilih }) {
         {varian.length ? (
           <KNSelect className="field" data-testid={`ubah-warna-${pid}`} aria-label="Warna atau varian lain" value="" placeholder="Pilih warna"
             onValueChange={(v) => { const p = varian.find((x) => x.id === v); if (p) onPilih(p); }}
-            options={varian.map((p) => ({ value: p.id, label: [variantLabel(p) || p.name, isMasked(p.price) ? "" : formatCurrency(p.price)].filter(Boolean).join(", ") }))} />
+            options={varian.map((p) => ({ value: p.id, label: [variantLabel(p) || p.name, labelVersi(p).toLowerCase(), isMasked(p.price) ? "" : formatCurrency(p.price)].filter(Boolean).join(", ") }))} />
         ) : <p className="text-fs-12 text-kn-text-2">Tidak ada warna lain untuk barang ini.</p>}
       </Isian>
       <div>
@@ -49,13 +49,13 @@ function Baris({ it, v, set, can, hargaSaja, varian }) {
   const roll = it.purchase_mode === "roll";
   const tersamar = isMasked(it.price) || !can.price;
   const satuan = it.unit || "";
-  const pilih = (p) => { setBuka(false); set({ ganti: { id: p.id, name: p.name }, price: undefined, discount_percent: undefined }); };
+  const pilih = (p) => { setBuka(false); set({ ganti: { id: p.id, name: [p.name, labelVersi(p).toLowerCase()].filter(Boolean).join(", ") }, price: undefined, discount_percent: undefined }); };
   return (
     <li className="border-b border-kn-divider py-3 last:border-0" data-testid={`ubah-baris-${pid}`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 flex-1 basis-48">
           <p className={`text-fs-13 font-semibold ${v.remove ? "text-kn-text-2 line-through" : "text-kn-text"}`}>
-            {it.product_name}
+            {it.product_name}{it.versi_warna ? `, versi ${it.versi_warna}` : ""}
             {v.ganti && <span data-testid={`ubah-pengganti-${pid}`} className="text-kn-action"><ArrowRight size={12} className="mx-1 inline" aria-label="menjadi" />{v.ganti.name}</span>}
           </p>
           <p className="text-fs-12 tabular-nums text-kn-text-2">
@@ -122,7 +122,7 @@ export default function BarisPesananUbah({ items, varian = {}, baris, setBaris, 
         <div className="mt-2 sm:max-w-sm">
           <ProductSelect label="Tambah barang" params={{ orderable_only: true }} triggerTestId="ubah-tambah-barang"
             kecuali={[...items.map((i) => i.product_id), ...tambah.map((a) => a.id)]}
-            onSelect={(p) => setTambah((kini) => [...kini, { id: p.id, name: p.name, unit: p.base_unit || "meter", quantity: "1" }])} />
+            onSelect={(p) => setTambah((kini) => [...kini, { id: p.id, name: [p.name, labelVersi(p).toLowerCase()].filter(Boolean).join(", "), unit: p.base_unit || "meter", quantity: "1" }])} />
         </div>)}
     </section>
   );

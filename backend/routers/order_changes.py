@@ -3,6 +3,9 @@
   GET  /api/sales-orders/{id}/change-context   apa yang boleh diubah sekarang + sebabnya bila tidak
   POST /api/sales-orders/{id}/change-preview   sebelum → sesudah, selisih, dampak stok/faktur/bayar, penyetuju (tidak menulis)
   POST /api/sales-orders/{id}/changes          ajukan: langsung berlaku atau menunggu persetujuan
+  GET  /api/sales-orders/{id}/versi            VP-3 — versi warna pesanan ini: yang menunggu, yang tertahan, persetujuan toko
+  POST /api/sales-orders/{id}/versi-approval   toko setuju versi lain untuk sisanya (`services/versi_warna.py`)
+  POST /api/sales-orders/{id}/versi-approval/{approval_id}/cabut   toko batal setuju
 
 Yang boleh mengajukan: pemegang `finance_amendment.propose` ATAU `order.override`, atas pesanan yang boleh ia ubah
 (`owner_scope`). Bukti dan putusan: `routers/amendments.py`.
@@ -11,11 +14,13 @@ from typing import Any, Dict, Tuple
 
 from fastapi import APIRouter, HTTPException, Request
 
-from dependencies import audit, require_any_permission
+from dependencies import audit, require_any_permission, require_permission
+from schemas import VersiCabutIn, VersiTawarIn
 from schemas_perubahan import PermintaanPerubahanIn
 from services import amendment_service as amd_svc
 from services import owner_scope
 from services import permintaan_perubahan_service as pps
+from services import versi_warna
 from services.so_override_service import OverrideError
 
 router = APIRouter(prefix="/api")
@@ -67,3 +72,22 @@ async def request_change(order_id: str, payload: PermintaanPerubahanIn, request:
     amd = await jalankan(pps.ajukan, order, payload.model_dump(), actor)
     await catat(actor, order, amd)
     return await pps.untuk_layar(amd, actor)
+
+
+@router.get("/sales-orders/{order_id}/versi")
+async def versi_pesanan(order_id: str, request: Request) -> Dict[str, Any]:
+    actor = await require_permission(request, "order", "view")
+    return await versi_warna.keadaan(await owner_scope.ambil_dokumen(request, "sales_orders", order_id, aktor=actor, tidak_ada="Pesanan tidak ditemukan."))
+
+
+@router.post("/sales-orders/{order_id}/versi-approval")
+async def setujui_versi(order_id: str, payload: VersiTawarIn, request: Request) -> Dict[str, Any]:
+    """Yang memutuskan toko; pengguna yang masuk MENCATATNYA (nama orang toko wajib)."""
+    actor, order = await _pesanan(order_id, request)
+    return await versi_warna.tawarkan(order, payload.product_id, payload.to_product_id, {"approved_by": payload.approved_by, "note": payload.note}, actor)
+
+
+@router.post("/sales-orders/{order_id}/versi-approval/{approval_id}/cabut")
+async def cabut_versi(order_id: str, approval_id: str, payload: VersiCabutIn, request: Request) -> Dict[str, Any]:
+    actor, order = await _pesanan(order_id, request)
+    return await versi_warna.cabut(order["id"], approval_id, payload.model_dump(), actor)

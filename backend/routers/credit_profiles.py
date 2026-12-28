@@ -104,7 +104,7 @@ async def list_credit_profile_requests(request: Request, status: str = Query("")
         ids = await db.customers.distinct("id", scope_query(actor, {}))
         q["customer_id"] = {"$in": [i for i in ids if not customer_id or i == customer_id]}
     total = await db[cps.COLL_REQ].count_documents(q)
-    rows = await db[cps.COLL_REQ].find(q, {"_id": 0, "credit_snapshot": 0}).sort("created_at", -1) \
+    rows = await db[cps.COLL_REQ].find(q, {"_id": 0, "credit_snapshot": 0}).sort([("created_at", -1), ("id", -1)]) \
         .skip((page - 1) * page_size).limit(page_size).to_list(page_size)
     names = {e["id"]: e for e in await cps.ringkas_pt({r.get("entity_id") for r in rows})}
     items = []
