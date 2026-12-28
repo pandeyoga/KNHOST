@@ -1,3 +1,5 @@
+import { anggotaVarian, semuaVersi } from "../../utils/variants";
+
 /**
  * Harga satu kartu katalog (kasir komputer & HP). Harga yang berlaku bagi pelanggan (`specialMap`) dipakai bila semua
  * varian punya; selain itu harga umum. G1-I (X1-18) — bila harga umumnya nol, harga yang sudah diketahui tetap
@@ -6,13 +8,14 @@
  * Harga tersamar bukan angka, jadi tidak dianggap nol.
  */
 export function hargaKartu(group, specialMap = {}) {
-  const berlaku = group.variants
+  const tiap = semuaVersi(group.variants);   // VP-3 — harga tiap versi ikut, supaya kartunya menulis rentangnya bila berbeda
+  const berlaku = tiap
     .map((v) => (specialMap[v.id]?.price != null ? Number(specialMap[v.id].price) : null))
     .filter((v) => v != null && v > 0);
-  const hasEff = berlaku.length > 0 && (berlaku.length === group.variants.length || group.priceMax === 0);
+  const hasEff = berlaku.length > 0 && (berlaku.length === tiap.length || group.priceMax === 0);
   const effMin = hasEff ? Math.min(...berlaku) : group.priceMin;
   const effMax = hasEff ? Math.max(...berlaku) : group.priceMax;
-  const adaHargaPt = group.variants.some((v) => (v.merged_members || [v]).some((m) => m.harga_pt_ada));
+  const adaHargaPt = group.variants.some((v) => anggotaVarian(v).some((m) => m.harga_pt_ada));
   const kosong = effMax !== 0 ? "" : adaHargaPt ? "Harga mengikuti pelanggan" : "Harga belum ditetapkan";
   return { hasEff, effMin, effMax, kosong };
 }
@@ -20,4 +23,4 @@ export function hargaKartu(group, specialMap = {}) {
 /** Barang yang diminta harganya: kartu yang tampil lebih dulu, lalu `lain`; paling banyak `maks`. Katalog memakai
  *  `Infinity`: `useEffectivePrices` memecah permintaannya sendiri supaya alamatnya tidak melebihi batas server. */
 export const idHargaKatalog = (groups, jumlah, lain = [], maks = 300) => [...new Set(
-  [...groups.slice(0, jumlah).flatMap((g) => g.variants.map((v) => v.id)), ...lain].filter(Boolean))].slice(0, maks);
+  [...groups.slice(0, jumlah).flatMap((g) => semuaVersi(g.variants).map((v) => v.id)), ...lain].filter(Boolean))].slice(0, maks);

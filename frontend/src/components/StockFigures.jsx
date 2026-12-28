@@ -51,7 +51,7 @@ export function figureState(row, kind, fallbackQty = 0) {
 /** Jumlahkan dua angka beberapa varian SATU keluarga (satuan sama). `variants[].stock_figures` dari server;
  *  varian kembar yang digabung (`merged_members`) ikut dijumlah. Mengembalikan null bila tidak ada data. */
 export function sumFigures(variants = []) {
-  const members = variants.flatMap((v) => v?.merged_members || [v]);
+  const members = variants.flatMap(anggotaVarian);
   const withFig = members.filter((m) => m && m.stock_figures);
   if (!withFig.length) return null;
   const low = withFig[0].stock_figures.low_stock_qty;
@@ -74,7 +74,7 @@ export function sumFigures(variants = []) {
  *  dari `/pos/site-stock`, definisi tunggal yang sama) bila ada, selain itu `stock_figures.local`; GLOBAL =
  *  `stock_figures.global`. Mengembalikan {local, global, unit, localLabel, badge}. */
 export function figuresForGroup(group, { siteStock = null, siteName = "", entityName = "" } = {}) {
-  const variants = group?.variants || [];
+  const variants = semuaVersi(group?.variants);
   const sum = sumFigures(variants);
   const unit = sum?.unit || group?.base?.base_unit || "meter";
   const low = sum?.low_stock_qty;
