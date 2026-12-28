@@ -153,7 +153,7 @@ jobs:
           wait $satu || true
           wait $dua || true
           tail -5 /tmp/gate_ini.log
-          test "$(grep -c '^▶ ' /tmp/gate_ini.log)" -ge 80 || { echo "gate tidak berjalan penuh"; tail -40 /tmp/gate_ini.log; exit 1; }
+          test "$(sed 's/\x1b\[[0-9;]*m//g' /tmp/gate_ini.log | grep -c '^▶ ')" -ge 120 || { echo "gate tidak berjalan penuh"; tail -40 /tmp/gate_ini.log; exit 1; }
       - name: Tidak ada pelanggaran baru
         run: python3 scripts/blueprint/bandingkan_pelanggaran_gate.py /tmp/gate_terpasang.log /tmp/gate_ini.log
       - uses: actions/upload-artifact@v4
