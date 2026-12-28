@@ -16,7 +16,7 @@ import { canCurrent } from "../../config/roles";
 import { useLive, useLoadTurn } from "../../hooks/useLiveList";   // DS-T9 — data seketika
 import { LIVE_TOPICS_WMS } from "./liveWmsTopics";
 import MintaIzin from "./muat/MintaIzin";
-import { lingkupMuat } from "./muat/muatTruk";
+import { izinkanMuat, lingkupMuat } from "./muat/muatTruk";
 import RollDitolak from "./RollDitolak";   // G3-C — roll yang ditolak MD Quality/QC sesudah disiapkan
 import LoadingCheckRadio, { excludedCount, rejectedCount } from "./LoadingCheckRadio";   // DS-T21 — jangkauan & bacaan dikeluarkan
 
@@ -118,7 +118,7 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId, rencanaId = 
   });
   const override = () => run(async () => {
     if (overrideReason.trim().length < 5) throw new Error("Alasan izin minimal 5 huruf.");
-    await axios.post(`${API}/outbound/so/${orderId}/loading-check/override`, { reason: overrideReason, ...lingkup, roll_ids: diminta.map((r) => r.id) });
+    await izinkanMuat(orderId, lingkup, diminta, overrideReason);
     setOverrideReason(""); await loadStatus();
   });
   const diminta = naik?.length ? naik : rolls;      // izin tanpa cek muat hanya untuk roll yang tercentang di layar Kirim

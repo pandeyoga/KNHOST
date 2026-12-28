@@ -6,13 +6,12 @@
  */
 import { useState } from "react";
 import { BellRing } from "lucide-react";
-import axios, { API } from "../../../services/apiClient";
 import Button from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
 import { askReason } from "../../../services/confirmService";
 import { apiErrorText } from "../../../utils/apiError";
 import { formatDateTime } from "../../../utils/formatters";
-import { lihatMuat, lingkupMuat } from "./muatTruk";
+import { izinkanMuat, lihatMuat, lingkupMuat, mintaIzinMuat } from "./muatTruk";
 
 const sebut = (rolls, n = 8) => `${rolls.slice(0, n).map((r) => r.roll_no).join(", ")}${rolls.length > n ? `, dan ${rolls.length - n} lagi` : ""}`;
 
@@ -25,7 +24,7 @@ export default function MintaIzin({ st, orderId, lingkup, rolls, onBerubah, hp =
   const minta = async () => {
     setSibuk(true); setGalat("");
     try {
-      await axios.post(`${API}/outbound/so/${orderId}/loading-check/minta-izin`, { warehouse_id: lingkup.warehouse_id || "", rencana_id: st?.rencana_id || lingkup.rencana_id || "",
+      await mintaIzinMuat(orderId, { warehouse_id: lingkup.warehouse_id || "", rencana_id: st?.rencana_id || lingkup.rencana_id || "",
         perjalanan_id: st?.perjalanan_id || lingkup.perjalanan_id || "", roll_ids: rolls.map((r) => r.id) });
       await onBerubah?.();
     } catch (e) { setGalat(apiErrorText(e, "Izinnya belum terkirim. Coba lagi.")); }
@@ -58,6 +57,6 @@ export async function izinkanDariNotif(n) {
   const reason = await askReason({ title: `Izinkan ${rolls.length} roll dikirim tanpa cek muat?`, message: `${sebut(rolls, 20)}.${tanpaTag ? ` ${tanpaTag} di antaranya belum bertag.` : ""} Diminta ${st.minta_izin.oleh || "petugas gudang"}. Izin ini hanya untuk roll itu.`,
     reasonLabel: "Kenapa boleh dikirim?", confirmLabel: "Izinkan" });
   if (!reason) return "";
-  await axios.post(`${API}/outbound/so/${orderId}/loading-check/override`, { reason, ...lingkup, roll_ids: rolls.map((r) => r.id) });
+  await izinkanMuat(orderId, lingkup, rolls, reason);
   return `${rolls.length} roll diizinkan kirim. Petugasnya sudah dikabari.`;
 }

@@ -26,7 +26,7 @@ import { TandaQcRoll } from "../../../components/QcStatusBadge";
 import RollDitolak, { TandaDitolak } from "../../wms/RollDitolak";
 import KotakPindai from "../pindai/KotakPindai";
 import usePindai, { samaKode } from "../pindai/usePindai";
-import { bolehPilihRoll, kelompokBarang, kirimanUbahMuat, lingkupMuat, namaTruk, panjangRoll, sebabMuatan, trukIni } from "../../wms/muat/muatTruk";
+import { bolehPilihRoll, izinkanMuat, kelompokBarang, kirimanUbahMuat, lingkupMuat, namaTruk, panjangRoll, sebabMuatan, trukIni } from "../../wms/muat/muatTruk";
 import { tandaPindai } from "../pindai/tanda";
 import { jumlahMuat } from "./jumlahMuat";
 import { Judul, Rinci, Subhalaman, TombolBawah, useMuat } from "./bagian";
@@ -142,7 +142,7 @@ export default function Muat({ muatan, user, buka, onTutup, onBerubah }) {
   const setujui = async () => {
     const roll = naik.length ? naik : d.rolls || [];
     const reason = await askReason({ title: "Berangkat tanpa cek muat?", message: `Persetujuan ini hanya untuk ${roll.length} roll: ${roll.map((r) => r.roll_no).join(", ")}. Roll yang diambil sesudah ini perlu persetujuan baru.`, reasonLabel: "Kenapa?", confirmLabel: "Setujui" });
-    if (reason) await jalan("setuju", () => axios.post(`${API}${dasar}/override`, { reason, ...lingkup, roll_ids: roll.map((r) => r.id) }));
+    if (reason) await jalan("setuju", () => izinkanMuat(t.order_id, lingkup, roll, reason));
   };
   const berangkat = async () => {
     const lain = k.semua.length - naik.length;

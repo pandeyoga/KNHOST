@@ -16,6 +16,9 @@ export const kirimanUbahMuat = (orderId, lingkup, isi) => ({ url: `${alamat(orde
 export const ubahMuat = (orderId, lingkup, isi) => { const k = kirimanUbahMuat(orderId, lingkup, isi); return axios.post(k.url, k.data).then((r) => r.data); };
 /** Tombol Kirim: satu permintaan untuk truknya (bila belum ada), daftar rollnya, dan surat jalannya. */
 export const alamatKirim = (orderId) => `${API}/outbound/so/${orderId}/dispatch-batch`;
+/** Izin mengirim tanpa cek muat, hanya untuk roll yang disebut (`wms.approve`). Dipakai layar Kirim di komputer dan HP, dan tombol Beri izin di lonceng. */
+export const izinkanMuat = (orderId, lingkup, rolls, reason) => axios.post(`${alamat(orderId)}/override`, { reason, ...lingkup, roll_ids: rolls.map((r) => r.id) }).then((r) => r.data);
+export const mintaIzinMuat = (orderId, isi) => axios.post(`${alamat(orderId)}/minta-izin`, isi).then((r) => r.data);
 export const kabariLogistik = (orderId, lingkup) => axios.post(`${API}/outbound/so/${orderId}/kabari-logistik`, { warehouse_id: lingkup.warehouse_id || "", rencana_id: lingkup.rencana_id || "" }).then((r) => r.data);
 
 export const namaTruk = (t) => [t.armada || t.number, t.armada ? t.number : "", t.tanggal ? formatDateId(t.tanggal, "dd MMM yyyy") : ""].filter(Boolean).join(" · ");

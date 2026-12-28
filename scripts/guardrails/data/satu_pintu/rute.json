@@ -791,6 +791,7 @@
   "POST /api/outbound/so/{order_id}/cut-samples": {"kelas": "pintu", "pekerjaan": ["pesanan_contoh.potong"]},
   "POST /api/outbound/so/{order_id}/dispatch-batch": {"kelas": "pintu", "pekerjaan": ["surat_jalan.terbitkan"]},
   "POST /api/outbound/so/{order_id}/kabari-logistik": {"kelas": "langkah", "pekerjaan": ["surat_jalan.terbitkan"]},
+  "POST /api/outbound/so/{order_id}/loading-check/minta-izin": {"kelas": "langkah", "pekerjaan": ["barang_keluar.periksa"]},
   "POST /api/outbound/so/{order_id}/loading-check/override": {"kelas": "pintu", "pekerjaan": ["barang_keluar.periksa"]},
   "POST /api/outbound/so/{order_id}/loading-check/rolls": {"kelas": "langkah", "pekerjaan": ["barang_keluar.periksa"]},
   "POST /api/outbound/so/{order_id}/loading-check/simulate-tags": {"kelas": "teknis", "pekerjaan": ["barang_keluar.periksa"]},
