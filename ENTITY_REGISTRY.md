@@ -265,6 +265,7 @@ Key Fields:
   #   GET /api/product-templates/kode-pratinjau?pt=&kategori=&asal=&supplier_id= → {kode, lengkap, kurang[{bagian,pesan}]}.
   #   PRODUK-1 — `catatan_kerja` (kalimat pendaftaran: berkas, batch, pemasok; hanya untuk yang mengubah produk) dan `perkiraan`
   #   {gramasi, lebar} (angka bawaan yang belum diukur) di induk dan varian, terpisah dari `description` (keterangan untuk pelanggan).
+  #   `perkiraan: {}` = sudah dinyatakan diukur (PATCH `sudah_diukur: ["gramasi"]`).
   #   Dibaca lewat services/catatan_artikel; di jawaban API `perkiraan` = daftar nama ukuran yang nilainya masih angka bawaan.
   #   VP-1 (U01, 28 Des 2026) — artikel yang pemasoknya di varian: sku_prefix PENDEK {PT}-{KAT}{YY}{NNNNNN}, kode_baru: true (indeks unik `uq_kode_artikel`),
   #   pemasok[] {identitas, supplier_id, nama, kode, asal, nomor, awalan, sejak} (nomor = versi_pemasok; hanya ditulis varian_pemasok_service.daftarkan), tanpa

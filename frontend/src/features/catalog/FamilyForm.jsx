@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Layers3, Lock, Save } from "lucide-react";
 import { AxisEditor, presetAxes } from "./AxisEditor";
+import CatatanPendaftaran from "./CatatanPendaftaran";
 import { catalogApi, catalogError } from "./catalogApi";
 import { ASAL_PILIHAN, SUMBU_KODE_BARU, asalLabel, isIndukKodeBaru, kodeApi, labelPemasokKode, pemasokDiVarian } from "./kodeProduk";
 import { canSeeSupplier } from "../../config/roles";
@@ -108,7 +109,7 @@ export const FamilyForm = ({ template, onClose, onSaved, axisConfig = null, curr
     return () => clearTimeout(t);
   }, [buat, kode.pt, kode.asal, kode.supplier_id, f.category, bolehPemasok, tanpaPemasok]);
   const [axesOpen, setAxesOpen] = useState(false);
-  const [extraOpen, setExtraOpen] = useState(!!(bagian === "deskripsi" || template?.description || template?.base_fabric_template_id || (template?.base_fabric_alts || []).length));
+  const [extraOpen, setExtraOpen] = useState(!!(bagian === "deskripsi" || template?.description || template?.catatan_kerja || template?.base_fabric_template_id || (template?.base_fabric_alts || []).length));
   const set = (k, v) => setF(p => ({ ...p, [k]: v }));
   // PRODUK-1 — dibuka dari "Isi harga", "Isi" (gramasi, lebar), atau "Tulis keterangan": langsung ke isian itu.
   useEffect(() => {
@@ -202,6 +203,7 @@ export const FamilyForm = ({ template, onClose, onSaved, axisConfig = null, curr
         summary={extraSummary} testId="family-sec-extra">
         <div className="space-y-3">
           <label className={`block ${lbl}`}>Keterangan untuk pelanggan<textarea data-testid="family-description" className="field min-h-20" value={f.description} onChange={e => set("description", e.target.value)} /></label>
+          {template?.catatan_kerja && <CatatanPendaftaran teks={template.catatan_kerja} testId="family-catatan" />}
           <div className={lbl}><span>Kain dasar dari master data <span className="font-normal text-kn-text-2">(mis. kain polos woven yang menjadi bahan printing; kosong = tidak ada)</span></span>
             <BaseFabricPicker testId="family-base-fabric" value={f.base_fabric_template_id} valueName={f.base_fabric_name} excludeId={template?.id || ""} onChange={tpl => setF(p => ({ ...p, base_fabric_template_id: tpl?.id || "", base_fabric_name: tpl?.name || "" }))} /></div>
           <div className={lbl} data-testid="family-base-fabric-alts"><span>Kain dasar pengganti <span className="font-normal text-kn-text-2">(opsional, induk lain yang sah menjadi bahan artikel ini, mis. greige pengganti bila greige utama habis)</span></span>

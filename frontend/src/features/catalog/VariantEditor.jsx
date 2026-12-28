@@ -6,6 +6,7 @@ import FormModal from "../../components/FormModal";
 import { Bagian } from "../../components/Kotak";
 import KNSelect from "../../components/KNSelect";
 import MoneyInput from "../../components/MoneyInput";
+import { isianBerubah } from "../../utils/simpanUsang";
 import { catalogApi, catalogError } from "./catalogApi";
 import HargaPokok from "./HargaPokok";
 import PilihBagian, { usePilihBagian } from "./etalase/PilihBagian";
@@ -46,7 +47,8 @@ export const VariantEditor = ({ product, template, onClose, onSaved, bolehSorot 
     const t = setTimeout(() => { const el = document.querySelector(`[data-testid="${tuju}"]`) || document.querySelector('[data-testid="variant-price"]'); el?.scrollIntoView?.({ block: "center" }); el?.focus?.({ preventScroll: true }); }, bagian === "hpp" ? 700 : 120);
     return () => clearTimeout(t);
   }, [bagian]);
-  const jalan = useRef(false), dibuat = useRef(null);   // `dibuat`: SKU sudah lahir tetapi langkah sesudahnya gagal; menekan Simpan lagi hanya melanjutkan
+  const jalan = useRef(false), dibuat = useRef(null);   // `dibuat`: SKU sudah lahir tetapi langkah sesudahnya gagal; menekan Simpan lagi mengirim yang dibetulkan sejak itu, bukan SKU kedua
+  const [lahirSku, setLahirSku] = useState("");
   const save = async () => {
     if (jalan.current) return;
     setError(""); usang.lupakan();
@@ -58,8 +60,15 @@ export const VariantEditor = ({ product, template, onClose, onSaved, bolehSorot 
       let body = { ...f, ...(kira === undefined ? {} : { hpp_perkiraan: kira }) };
       if (kodeOtomatis) delete body.sku;
       if (!product?.id) body = { ...body, template_id: template.id, variant_options: options, variant_attrs: {}, fabric_type: template.fabric_type, stage: template.stage, base_unit: template.base_unit, gramasi: template.gramasi, lebar: template.lebar, category: template.category, yarn_count: template.yarn_count || "", yarn_count_system: template.yarn_count_system || "", line_code: template.line_code || "", exclusivity: template.exclusivity || "umum", owner_sales_ids: template.owner_sales_ids || [], ...pemasok.isi };
-      const saved = ubah ? (ubah.ada ? await catalogApi.product(product.id, ubah.isi, ubah.dilihat) : product) : dibuat.current || await catalogApi.product(null, body);
-      if (!product?.id) dibuat.current = saved;
+      const lahir = dibuat.current;
+      let saved = product;
+      if (ubah) { if (ubah.ada) saved = await catalogApi.product(product.id, ubah.isi, ubah.dilihat); }
+      else if (!lahir) saved = await catalogApi.product(null, body);
+      else {
+        const { sku: _tetap, ...kini } = f, susulan = isianBerubah(kini, lahir.f, lahir.dok);
+        saved = susulan.ada ? await catalogApi.product(lahir.dok.id, susulan.isi, susulan.dilihat) : lahir.dok;
+      }
+      if (!product?.id) { const { sku: _tetap, ...terkirim } = f; dibuat.current = { dok: saved.product || saved, f: terkirim }; setLahirSku(dibuat.current.dok.sku || f.name); }
       // G4-29 — form buat = form ubah: sorotan juga bisa diatur saat SKU baru dibuat.
       const pid = product?.id || saved?.id || saved?.product?.id;
       if (pid) await sorotan.simpan(pid);
@@ -73,8 +82,9 @@ export const VariantEditor = ({ product, template, onClose, onSaved, bolehSorot 
       <Bagian judul="Nama dan pilihan">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{[...(kodeOtomatis ? [] : [["sku", "Kode SKU *"]]), ["name", "Nama varian *"]].map(([k, l]) => <label key={k} className={lbl}>{l}<input data-testid={`variant-${k}`} className="field mt-1" value={f[k]} required disabled={k === "sku" && !!product} onChange={e => set(k, e.target.value)} /></label>)}
           {kodeOtomatis && <div className={lbl} data-testid="variant-kode-otomatis">Kode SKU (otomatis)<p className="field mt-1 bg-kn-neutral-soft font-normal" data-testid="variant-kode-pratinjau">{kodePratinjau || "pilih warna dulu"}</p><span className="mt-1 block font-normal text-kn-text-2">Dibuat dari kode artikel {template.sku_prefix}: nomor warna urut, lalu akhiran grade (…-A, …-B). Nomor pasti saat disimpan.</span></div>}
-          {!product && (template.axes || []).map(a => <label className={lbl} key={a.key}>{a.label} *<KNSelect data-testid={`variant-option-${a.key}`} className="field mt-1" value={options[a.key] || ""} options={a.options.map(o => ({ value: o.code, label: o.label }))} onValueChange={v => setOptions(p => ({ ...p, [a.key]: v }))} /></label>)}
+          {!product && (template.axes || []).map(a => <label className={lbl} key={a.key}>{a.label} *<KNSelect data-testid={`variant-option-${a.key}`} disabled={!!lahirSku} className="field mt-1" value={options[a.key] || ""} options={a.options.map(o => ({ value: o.code, label: o.label }))} onValueChange={v => setOptions(p => ({ ...p, [a.key]: v }))} /></label>)}
         </div>
+        {lahirSku && <p data-testid="variant-lahir" className="mt-2 text-fs-13 text-kn-warning-text">SKU {lahirSku} sudah dibuat. Yang Anda betulkan sekarang disimpan ke SKU itu.</p>}
         {!product && <div className="mt-3 empty:hidden"><PemasokVarian template={template} pemasok={pemasok} testId="variant-pemasok" /></div>}
         {product && <p data-testid="variant-identity" className="mt-2 text-fs-12 text-kn-text-2">{product.spec_id ? "Warna dan grade mengikuti spesifikasi R&D, jadi tidak diubah di sini." : "Warna dan grade membentuk kodenya, jadi tetap. Warna lain dibuat sebagai varian baru."}</p>}
       </Bagian>

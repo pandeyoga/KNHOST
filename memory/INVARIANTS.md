@@ -389,9 +389,15 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   (`components/ui/dialog.jsx`). Tidak ada jendela yang menulis angkanya sendiri. Urutan layar: jendela, pemberitahuan, panduan, lalu daftar
   pilihan. Pemeriksa: `scripts/guardrails/verify_satu_lapisan.py`; bukti titik tengahnya terlihat di komputer dan HP: `scripts/ui/uji_lapisan.js`.
   Uji: `components/__tests__/lapisanSatuPengatur.test.js`.
-- **INV-PRODUK-01 — catatan kerja pendaftaran bukan keterangan produk.** Nama berkas, batch, pemasok, dan "PERKIRAAN" ada di `catatan_kerja`
-  (hanya untuk yang boleh mengubah produk); ukuran yang belum diukur ditandai `perkiraan` dan terlihat semua orang. Kalimat lama yang masih di `description` dikenali saat dibaca dan dipindahkan saat keterangannya
-  diisi. Satu pintu `services/catatan_artikel.py`, dipasang di `catalog_access.public_product`. Uji: `tests_mem/test_PRODUK1_katalog.py`.
+- **INV-PRODUK-01 — catatan kerja pendaftaran bukan keterangan produk.** Nama berkas, batch, pemasok, dan "PERKIRAAN" ada di `catatan_kerja` (hanya
+  untuk yang boleh mengubah produk, di layar artikelnya); ukuran yang belum diukur ditandai `perkiraan` dan terlihat semua orang sampai nilainya diganti
+  atau dinyatakan "sudah diukur". Kalimat lama yang masih di `description` dikenali saat dibaca, tulisan orang di depan atau di belakangnya tetap
+  keterangan. Satu fungsi untuk setiap jawaban yang memuat barang atau artikel: `services/catatan_artikel.untuk_layar`; `jaring` di `redaksi_respons`
+  menahan pintu yang lupa. Pemeriksa: `scripts/guardrails/verify_catatan_artikel.py` (kode) dan `tests_mem/test_PRODUK1_sapuan_catatan.py` (mengetuk
+  semua alamat GET aplikasi, jadi alamat baru ikut diperiksa).
+- **INV-PRODUK-02 — "milik PT" bukan "ada di kota saya".** Kalimat dan saringan yang menyebut PT memakai `stock_figures.own` (semua gudang PT itu,
+  `stock_figures.angka_artikel`); angka kota kerja (`local`) disebut terpisah beserta nama kotanya. Uji: `test_PRODUK1_katalog.py`,
+  `catalog/__tests__/rincianArtikel.test.jsx`.
 - **INV-RND-WARNA-01 — barang yang lahir dari labdip berwarna sama dengan labdipnya.** Dibandingkan lewat id Pustaka, lalu nomor Pantone, lalu
   nama yang sudah dirapikan (`rnd_flow_service.banding_warna`). Beda = ditolak dengan menyebut kedua warnanya, sebelum apa pun lahir. Mungkin
   sama ("NAVY" dan "NAVY 5A", nama yang hanya kode, nama sama tetapi Pantone beda, hanya nomor Pantone) = ditegaskan orangnya sekali dan

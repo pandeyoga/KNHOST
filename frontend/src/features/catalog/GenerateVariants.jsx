@@ -4,7 +4,8 @@
  * Warna yang belum ada di artikel ini ditambahkan di jendela yang sama ("Tambah warna lain", dari Pustaka Warna): dulu orang harus keluar,
  * membuka Ubah induk, menyimpan, lalu kembali ke sini. Pintunya tetap dua yang sudah ada: pilihan warna disimpan ke artikel
  * (`catalogApi.save`), lalu variannya dibuat (`catalogApi.generate`). Bila yang kedua gagal, warnanya sudah tercatat di artikel dan
- * menekan tombolnya lagi hanya melanjutkan pembuatannya.
+ * menekan tombolnya lagi hanya melanjutkan pembuatannya. Bila artikelnya baru saja diubah orang lain (409), artikel terbarunya dimuat, warna
+ * yang sudah dipilih digabungkan ke situ, dan tekanan berikutnya berhasil.
  */
 import { useRef, useState } from "react";
 import { Layers3, Plus } from "lucide-react";
@@ -12,6 +13,7 @@ import Button from "../../components/Button";
 import DecimalInput from "../../components/DecimalInput";
 import FormModal from "../../components/FormModal";
 import TitikWarna from "../../components/TitikWarna";
+import { bentrokDari } from "../../utils/simpanUsang";
 import { isMasked } from "../../utils/formatters";
 import { parseMoney } from "../../utils/parseMoney";
 import { ColorOptions } from "./AxisEditor";
@@ -34,8 +36,8 @@ export const GenerateVariants = ({ template: asli, bolehWarna = false, onClose, 
   const tambahWarna = c => {
     const opsi = { label: c.name, code: c.code, value: c.code, hex: c.hex || "" };
     if (sumbu.find(a => a.key === "color")?.options.some(o => o.code === c.code)) return;
-    // Warna baru pertama: yang lama dilepas centangnya, karena yang mau dibuat sekarang adalah yang baru.
-    const mulai = !baruWarna.length && lengkap(axes);
+    // Warna baru pertama: centang warna lama dilepas, karena yang mau dibuat sekarang adalah yang baru. Yang dicentang lagi sesudahnya ikut.
+    const mulai = !baruWarna.length;
     setBaruWarna(x => [...x, opsi]);
     setAxes(x => x.map(a => a.key !== "color" ? a : { ...a, options: [...(mulai ? [] : a.options), opsi] }));
   };
@@ -52,7 +54,6 @@ export const GenerateVariants = ({ template: asli, bolehWarna = false, onClose, 
   const adaOpsi = new Map(pilihDulu ? [] : varianMilik(template, pemasok.pilihan.identitas).map(v => [kunciPilihan(v.variant_options), v.sku]));
   const isExisting = (r) => (baru ? adaOpsi.has(kunciPilihan(opsiOf(r))) : existing.has(skuOf(r).toUpperCase()));
   const susun = (ax) => { let r = [{}]; for (const a of ax) { r = r.flatMap(x => a.options.map(o => ({ ...x, [a.key]: o }))).slice(0, 201); } return r; };
-  function lengkap(ax) { return susun(ax).every(isExisting); }
   const rows = susun(axes);
   const existingCount = count > 0 && count <= 200 ? rows.filter(isExisting).length : 0;
   const kodeBaris = baru && count > 0 && count <= 200 ? (() => {
@@ -61,6 +62,15 @@ export const GenerateVariants = ({ template: asli, bolehWarna = false, onClose, 
     return rows.map(r => (isExisting(r) ? adaOpsi.get(kunciPilihan(opsiOf(r))) : kode[i++]));
   })() : null;
   const newCount = count - existingCount;
+  /** Artikel terbaru dimuat; pilihan orangnya dipertahankan, warna barunya tetap baru kecuali orang lain sudah menambahkannya. */
+  const gabungkan = async (e) => {
+    try {
+      const kini = await catalogApi.detail(template.id), ada = new Set((kini.axes || []).find(a => a.key === "color")?.options.map(o => o.code));
+      setTemplate(kini); setBaruWarna(x => x.filter(o => !ada.has(o.code)));
+      setAxes(x => (kini.axes || []).map(a => { const lama = x.find(y => y.key === a.key); return lama ? { ...a, options: lama.options } : { ...a, options: a.options.slice(0, 1) }; }));
+      return "Artikel ini baru saja diubah orang lain. Isi terbarunya sudah dimuat dan pilihan Anda sudah digabungkan. Periksa, lalu tekan sekali lagi.";
+    } catch { return catalogError(e); }
+  };
   const run = async () => {
     setError(pemasok.kurang);
     if (pemasok.kurang || jalan.current) return;
@@ -74,7 +84,7 @@ export const GenerateVariants = ({ template: asli, bolehWarna = false, onClose, 
         setTemplate(t => ({ ...t, axes: saved.axes, updated_at: saved.updated_at })); setAxes(kirim); setBaruWarna(x => x.filter(o => !dipakai.has(o.code)));
       }
       onDone(await catalogApi.generate(template.id, { axes: kirim, base_price: isMasked(price) ? undefined : parseMoney(price) || 0, ...pemasok.isi }));
-    } catch (e) { setError(catalogError(e)); } finally { jalan.current = false; setBusy(false); }
+    } catch (e) { setError(bentrokDari(e) ? await gabungkan(e) : catalogError(e)); } finally { jalan.current = false; setBusy(false); }
   };
   const adaWarna = bolehWarna && (template.axes || []).some(a => a.key === "color");
   const submitLabel = busy ? "Membuat…" : count > 0 && newCount === 0 ? "Semua kombinasi sudah ada" : pilihDulu ? "Buat kombinasi" : `Buat ${newCount} kombinasi baru`;

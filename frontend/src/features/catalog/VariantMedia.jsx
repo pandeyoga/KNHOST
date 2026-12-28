@@ -26,20 +26,26 @@ import { AmbilDesain, BuatMockup } from "./MediaDariLuar";
 import { JEDA_PILIH } from "./useStokVarian";
 
 const JENIS = { photo: "Foto produk", detail: "Detail bahan", mockup: "Mockup", artwork: "Artwork" };
+/** Foto dari satu varian atau beberapa yang tampak kembar; tiap foto tahu miliknya siapa. null = belum ada yang termuat. */
+const dari = (asal) => (asal.some((a) => a.items) ? asal.flatMap((a) => (a.items || []).map((m) => ({ ...m, pemilik: a.id }))) : null);
 const TERIMA = "image/jpeg,image/png,image/webp";
 
-export const VariantMedia = ({ product, meta, onChanged, minta = 0, className = "" }) => {
-  const caps = meta?.permissions || {};
-  const [items, setItems] = useState(product.media || null);   // sudah ikut di rincian artikel: tampil seketika, lalu disegarkan
+/** `kembar` = varian lain yang tampak sama bagi orang ini (mutunya disembunyikan): fotonya ikut ditampilkan, sama dengan hitungan di daftarnya. */
+export const VariantMedia = ({ product, kembar = [], meta, onChanged, minta = 0, className = "" }) => {
+  const caps = meta?.permissions || {}, ids = [product, ...kembar].map((p) => p.id).join(",");
+  const [items, setItems] = useState(() => dari([product, ...kembar].map((p) => ({ id: p.id, items: p.media }))));   // sudah ikut di rincian artikel: tampil seketika, lalu disegarkan
   const [cover, setCover] = useState(product.cover_media_id || "");
   const [error, setError] = useState(""); const [notice, setNotice] = useState(""); const [busy, setBusy] = useState(false);
   const [saring, setSaring] = useState("all"); const [jendela, setJendela] = useState(""); const [lihat, setLihat] = useState(-1); const [atas, setAtas] = useState(false);
   const fileRef = useRef(null), jenis = useRef("photo"), kotak = useRef(null), jalan = useRef(false);
 
   const load = useCallback(async () => {
-    try { const d = await catalogApi.media(product.id); setItems(d.items || []); setCover(d.cover_media_id || ""); setError(""); }
+    try {
+      const semuaFoto = await Promise.all(ids.split(",").map((id) => catalogApi.media(id).then((d) => ({ id, ...d }))));
+      setItems(dari(semuaFoto) || []); setCover(semuaFoto.map((d) => d.cover_media_id).find(Boolean) || ""); setError("");
+    }
     catch (e) { setError(catalogError(e)); setItems((x) => x || []); }
-  }, [product.id]);
+  }, [ids]);
   useEffect(() => { const t = setTimeout(load, JEDA_PILIH); return () => clearTimeout(t); }, [load]);
 
   /** Satu perubahan sekaligus; ketukan kedua selama masih berjalan diabaikan. → { ok, error } */
@@ -68,8 +74,8 @@ export const VariantMedia = ({ product, meta, onChanged, minta = 0, className = 
   const semua = items || [], jumlah = semua.reduce((a, m) => ({ ...a, [m.kind]: (a[m.kind] || 0) + 1 }), {});
   const banyakJenis = Object.keys(jumlah).length > 1;
   const tampil = saring === "all" || !banyakJenis ? semua : semua.filter((m) => m.kind === saring);
-  const patch = (m, data) => () => ubah(() => catalogApi.mediaPatch(product.id, m.id, data));
-  const hapus = async (m) => { if (await askConfirm({ title: "Hapus foto ini?", message: m.filename, danger: true, confirmLabel: "Hapus" })) ubah(() => catalogApi.mediaDelete(product.id, m.id)); };
+  const patch = (m, data) => () => ubah(() => catalogApi.mediaPatch(m.pemilik, m.id, data));
+  const hapus = async (m) => { if (await askConfirm({ title: "Hapus foto ini?", message: m.filename, danger: true, confirmLabel: "Hapus" })) ubah(() => catalogApi.mediaDelete(m.pemilik, m.id)); };
   const seret = caps.update ? {
     onDragOver: (e) => { e.preventDefault(); setAtas(true); }, onDragLeave: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setAtas(false); },
     onDrop: (e) => { e.preventDefault(); setAtas(false); jenis.current = "photo"; upload(e.dataTransfer?.files); },

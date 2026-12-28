@@ -19,12 +19,8 @@ async def product_for(actor, product_id):
 
 
 def public_product(product, actor, *, manage=False):
-    out = strip_cost_fields(dict(product), actor.get("role"))
+    out = catatan_artikel.untuk_layar(strip_cost_fields(dict(product), actor.get("role")), manage=manage)   # INV-PRODUK-01
     out.pop("saga_lock", None)
-    if "description" in out or "catatan_kerja" in out:   # PRODUK-1 — catatan pendaftaran bukan keterangan untuk pelanggan
-        for k in ("catatan_kerja", "perkiraan"):
-            out.pop(k, None)
-        out.update(catatan_artikel.untuk_layar(product, manage=manage))
     media = [dict(m) for m in out.get("media", []) if not m.get("deleted") and (manage or m.get("status") == "approved")]
     for m in media:
         m.pop("path", None)
@@ -56,6 +52,24 @@ async def sumbu_tersembunyi(actor, manage=False):
     """Atribut pembeda varian yang tidak dikirim kepada pelaku ini. Yang mengubah produk tetap menerimanya: pilihannya disimpan ulang."""
     from services import field_visibility
     return frozenset() if manage or not actor else frozenset(await field_visibility.hidden_for_user(actor))
+
+
+async def jumlah_tampak(per_induk, actor):
+    """{induk: banyaknya baris varian yang dilihat pelaku}. Bagi yang tidak melihat mutu dan asal, varian yang tampak kembar satu baris: cermin
+    `mergeHiddenTwins` (`frontend/src/utils/variants.js`), dihitung dari isi yang sudah disamarkan sehingga daftarnya sama dengan rinciannya."""
+    import json
+    from services import field_visibility as fv
+    tersembunyi = await fv.hidden_for_user(actor) if actor else set()
+    if not tersembunyi:
+        return {tid: len(ps) for tid, ps in per_induk.items()}
+    semua = [p for ps in per_induk.values() for p in ps]
+    await fv.ensure_product_grades(semua, tersembunyi)
+    baris = {}
+    for asli, p in zip(semua, fv.redact(semua, tersembunyi)):
+        sendiri = p.get("grade") or p.get("origin")
+        kunci = asli["id"] if sendiri else (json.dumps(p.get("variant_attrs") or {}, sort_keys=True), p.get("color") or "", p.get("name") or "", p.get("versi_pemasok") or 0)
+        baris.setdefault(asli["template_id"], set()).add(kunci)
+    return {tid: len(baris.get(tid, ())) for tid in per_induk}
 
 
 def susun_induk(template, children, actor, *, manage=False, tersembunyi=frozenset()):

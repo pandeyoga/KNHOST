@@ -10,7 +10,7 @@ import { mediaUrl } from "../../components/ProductGallery";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import RowMenu from "../../components/RowMenu";
 import StatusBadge from "../../components/StatusBadge";
-import { formatCurrency, isMasked } from "../../utils/formatters";
+import { formatCurrency, formatQty, isMasked } from "../../utils/formatters";
 import { onImageError } from "../../utils/productImage";
 import { CatalogFilters, emptyCatalogFilters } from "./CatalogFilters";
 import { catalogApi } from "./catalogApi";
@@ -20,9 +20,16 @@ export const PER_HALAMAN_ARTIKEL = 24;
 const KUNCI_TAMPILAN = "kn-katalog-tampilan";
 const KOLOM_UNDUH = [
   { key: "name", header: "Produk" }, { key: "sku_prefix", header: "Awalan SKU" }, { key: "category", header: "Kategori" },
-  { key: "variant_count", header: "Varian", type: "int" }, { key: "price_min", header: "Harga terendah", type: "num" },
+  { key: "variant_count", header: "Varian", type: "int" }, { header: "Roll, semua PT", get: (t) => t.stok?.roll ?? "", type: "int" }, { header: "Jumlah, semua PT", get: (t) => jumlahStok(t) },
+  { key: "price_min", header: "Harga terendah", type: "num" },
   { key: "price_max", header: "Harga tertinggi", type: "num" }, { key: "price_unit", header: "Satuan harga" },
 ];
+
+/** "11.840 yard"; artikel yang variannya berbeda satuan: "150,5 yard, 7 kg" (tidak pernah dijumlah lintas satuan). */
+const jumlahStok = (t) => Object.entries(t.stok?.jumlah || {}).map(([satuan, n]) => `${formatQty(n)} ${satuan}`).join(", ");
+const Stok = ({ t }) => (!t.stok ? "—" : t.stok.roll > 0 || jumlahStok(t)
+  ? <span className="inline-flex flex-wrap items-baseline justify-end gap-x-2"><b className="font-semibold">{formatQty(t.stok.roll)} roll</b><span className="text-kn-text-2">{jumlahStok(t)}</span></span>
+  : <span className="text-kn-text-2">0 roll</span>);
 
 /** "Rp 15.000 sampai Rp 17.000 per yard"; varian yang harganya kosong disebut, bukan ditulis Rp 0. */
 export function HargaArtikel({ t }) {
@@ -57,7 +64,7 @@ function KartuArtikel({ t, jenis, onBuka }) {
       </span>
       <span className="grid gap-0.5 p-3">
         <b className="truncate text-fs-14 font-semibold text-kn-action" title={t.name} data-testid={`catalog-name-${t.id}`}>{t.name}</b>
-        <span className="truncate text-fs-12 text-kn-text-2">{jenis} · {t.variant_count} varian</span>
+        <span className="truncate text-fs-12 text-kn-text-2">{jenis} · {t.variant_count} varian{t.stok && ` · ${formatQty(t.stok.roll)} roll`}</span>
         <span className="text-fs-13 font-semibold text-kn-text" data-testid={`catalog-price-${t.id}`}><HargaArtikel t={t} /></span>
       </span>
     </button>
@@ -76,7 +83,7 @@ export default function ArtikelDaftar({ daftar, caps, canExport, tools, supplier
   const unduhSemua = async () => {
     const semua = [], saringan = Object.fromEntries(Object.entries(filters).filter(([, v]) => v));
     for (;;) {
-      const d = await catalogApi.list({ search: query, offset: semua.length, limit: 500, paginate: true, ...saringan });
+      const d = await catalogApi.list({ search: query, offset: semua.length, limit: 500, paginate: true, stok: true, ...saringan });
       semua.push(...d.items);
       if (!d.items.length || semua.length >= d.total) return semua;
     }
@@ -111,7 +118,8 @@ export default function ArtikelDaftar({ daftar, caps, canExport, tools, supplier
             { key: "nama", header: "Produk", mobile: "title", lebar: 340, render: (t) => <span className="inline-flex max-w-full items-center gap-2 align-middle"><FotoKecil t={t} /><span className="truncate font-semibold" title={t.name} data-testid={`catalog-name-${t.id}`}>{t.name}</span>{t.status === "archived" && <StatusBadge status="archived" label="Diarsipkan" className="shrink-0" />}</span> },
             { key: "prefix", header: "Kode artikel", mobile: "subtitle", render: (t) => t.sku_prefix },
             { key: "jenis", header: "Kategori", priority: 2, mobile: "hidden", render: (t) => <span data-testid={`catalog-category-${t.id}`}>{jenis(t)}</span> },
-            { key: "varian", header: "Varian", align: "right", priority: 1, mobile: "badge", render: (t) => <span className="max-sm:text-fs-14 max-sm:text-kn-text-2" data-testid={`catalog-variant-count-${t.id}`}>{t.variant_count}<span className="sm:hidden"> varian</span></span> },
+            { key: "varian", header: "Varian", align: "right", priority: 1, mobile: "badge", render: (t) => <span className="max-sm:text-fs-14 max-sm:text-kn-text-2" data-testid={`catalog-variant-count-${t.id}`}>{t.variant_count}<span className="sm:hidden"> varian{t.stok && `, ${formatQty(t.stok.roll)} roll`}</span></span> },
+            { key: "stok", header: "Stok, semua PT", align: "right", priority: 1, lebar: 210, mobile: "hidden", render: (t) => <span data-testid={`catalog-stok-${t.id}`}><Stok t={t} /></span> },
             { key: "beda", header: "Dibedakan oleh", priority: 3, lebar: 190, mobile: "hidden", render: (t) => <span data-testid={`catalog-axes-${t.id}`}>{axesText(t.axes) || "Satu varian"}</span> },
             { key: "harga", header: "Harga jual", align: "right", mobile: "amount", lebar: 360, render: (t) => <span data-testid={`catalog-price-${t.id}`}><HargaArtikel t={t} /></span> },
           ]} />}

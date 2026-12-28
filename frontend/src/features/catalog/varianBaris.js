@@ -2,8 +2,8 @@
  * Baris daftar varian di rincian artikel: dibuat sekali dari artikel dan ringkasan stoknya, lalu dicari, disaring, dan diurutkan di layar.
  *
  * Yang dipegang di sini, supaya daftar, rincian, dan kepala artikel tidak menghitung sendiri-sendiri:
- *  · stok = angka SEMUA PT (`stock_figures.global`), dan angka PT yang sedang dilihat (`local`) terpisah. Tidak ada penjumlahan selain milik
- *    `sumFigures` untuk varian yang tampak kembar;
+ *  · stok = angka SEMUA PT (`stock_figures.global`) dan milik PT yang sedang dilihat di semua gudangnya (`own`). Angka kota kerja (`local`) hanya
+ *    disebut di rincian: barang PT sendiri di gudang luar kotanya bukan barang PT lain (INV-PRODUK-02);
  *  · varian yang tampak kembar bagi yang tidak boleh melihat mutu atau pemasok menjadi satu baris (`mergeHiddenTwins`, sama dengan kasir);
  *  · VP-1/VP-3: bila satu artikel punya varian dari beberapa pemasok, varian sewarna dikelompokkan berdekatan (`kelompok_jual`) dan kolom
  *    Pemasok muncul ("Versi 1", "Versi 2" bagi yang tidak boleh melihat namanya). Dengan satu pemasok tidak ada kolom tambahan.
@@ -38,7 +38,13 @@ export function kodeRingkas(induk, v, tulisMutu = false) {
   return awalan.length > 1 && String(v.sku || "").startsWith(awalan) ? v.sku.slice(awalan.length) : v.sku || "";
 }
 
+/** Foto yang disetujui milik satu baris: varian yang tampak kembar digabung, jadi daftar dan rinciannya menyebut jumlah yang sama. */
 export const fotoVarian = (v) => (v?.media || []).filter((m) => m.status === "approved" && !m.deleted);
+
+const jumlahOwn = (anggota) => anggota.reduce((n, a) => {
+  const f = a.stock_figures?.own || a.stock_figures?.local;
+  return { roll: n.roll + Number(f?.rolls || 0), jumlah: Math.round((n.jumlah + Number(f?.qty || 0)) * 100) / 100 };
+}, { roll: 0, jumlah: 0 });
 
 /** → [{ id, v, anggota, nama, kode, mutu, pemasok, roll, jumlah, rollSendiri, jumlahSendiri, harga, foto, hex, … }] urut nomor warna. */
 export function susunBaris(induk, ringkasan) {
@@ -49,10 +55,11 @@ export function susunBaris(induk, ringkasan) {
   const versi = [...new Set(anak.map((v) => v.versi_pemasok || 0))];
   return versi.flatMap((n) => mergeHiddenTwins(anak.filter((v) => (v.versi_pemasok || 0) === n))).map((v) => {
     const anggota = v.merged_members || [v];
-    const stok = sumFigures([v]);
+    const stok = sumFigures([v]), sendiri = jumlahOwn(anggota);
     return {
       id: v.id, v, anggota, nama: namaVarian(v), kode: kodeRingkas(induk, v, banyakMutu), mutu: v.grade || "", pemasok: sebutanPemasok(induk, v),
-      termuat: !!stok, roll: stok?.global.rolls || 0, jumlah: stok?.global.qty || 0, rollSendiri: stok?.local.rolls || 0, jumlahSendiri: stok?.local.qty || 0,
+      termuat: !!stok, roll: stok?.global.rolls || 0, jumlah: stok?.global.qty || 0, rollSendiri: sendiri.roll, jumlahSendiri: sendiri.jumlah,
+      rollKota: stok?.local.rolls || 0, jumlahKota: stok?.local.qty || 0,
       harga: v.price, tanpaHarga: !Number(v.price) && !samar(v.price), foto: anggota.reduce((n, a) => n + fotoVarian(a).length, 0), hex: hexBarang(v),
       kelompok: v.kelompok_jual || "", nonaktif: v.status === "inactive",
     };

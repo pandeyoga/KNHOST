@@ -382,6 +382,16 @@ async def figures_for(product_ids: List[str], scope: Dict[str, Any],
     return out
 
 
+async def angka_artikel(product_ids: List[str], scope: Dict[str, Any], segs: Optional[List[Dict[str, Any]]] = None,
+                        satuan: Optional[Dict[str, str]] = None) -> Dict[str, Dict[str, Any]]:
+    """`figures_for` ditambah `own` = milik PT cakupan itu di SEMUA gudang (PRODUK-1). `local` dibatasi kota kerja, jadi "PT Anda belum
+    punya barang ini" tidak boleh disimpulkan darinya: barangnya bisa ada di gudang luar kotanya."""
+    segs = segs if segs is not None else await segments(product_ids)
+    dua = await figures_for(product_ids, scope, segs, satuan)
+    pt = await figures_for(product_ids, {**scope, "warehouse_ids": None}, segs, satuan)
+    return {pid: {**f, "own": pt[pid]["local"]} for pid, f in dua.items()}
+
+
 def scope_public(scope: Dict[str, Any]) -> Dict[str, Any]:
     return {"label": scope.get("label"), "basis": scope.get("basis"), "entity_ids": scope.get("entity_ids"),
             "site_ids": scope.get("site_ids"), "site_names": scope.get("site_names")}

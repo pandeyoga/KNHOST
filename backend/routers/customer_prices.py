@@ -49,7 +49,7 @@ def _assert_entity(eid: str, ctx) -> None:
 @router.get("/customer-prices")
 async def customer_price_grid(request: Request, customer_id: str = Query(...),
                               entity_id: Optional[str] = Query(None),
-                              search: str = "", only_with_price: bool = False) -> Dict[str, Any]:
+                              search: str = "", only_with_price: bool = False, only_with_special: bool = False) -> Dict[str, Any]:
     """G5-D — `page`/`page_size` = satu halaman (`items`, `total`); tanpa keduanya paling banyak `BATAS_TANPA_HALAMAN`
     baris pada `rows` + tanda `truncated`. Hitungan di atas daftar selalu atas semua barang yang cocok."""
     actor = await require_permission(request, "pricelist", "view")
@@ -61,7 +61,7 @@ async def customer_price_grid(request: Request, customer_id: str = Query(...),
     paged = is_paged(request)
     skip, limit = ((page - 1) * size, size) if paged else (0, BATAS_TANPA_HALAMAN)
     try:
-        out = await svc.grid(eid, customer_id, search=search or q, actor=actor, hanya_berharga=only_with_price,
+        out = await svc.grid(eid, customer_id, search=search or q, actor=actor, hanya_berharga=only_with_price, hanya_khusus=only_with_special,
                              skip=skip, limit=limit)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))

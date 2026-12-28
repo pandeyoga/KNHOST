@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Query
 
 from dependencies import require_permission, audit, permission_matrix
 from entity_scope import entity_ctx
-from services import catalog_access, line_scope, product_exclusivity, simpan_usang
+from services import catalog_access, catatan_artikel, line_scope, product_exclusivity, simpan_usang
 from db import db
 from schemas import ProductTemplateCreate, ProductTemplatePatch, VariantGenerateIn, AssignProductsIn
 from services import product_template_service as svc
@@ -20,7 +20,7 @@ router = APIRouter(prefix="/api")
 @router.get("/product-templates")
 async def list_templates(request: Request, search: str = Query(""), offset: int = Query(0, ge=0), limit: int = Query(500, ge=1, le=500), paginate: bool = False, ringkas: bool = False,
                          stage: str = "", fabric_type: str = "", line_code: str = "", color: str = "",
-                         supplier_id: str = "", lifecycle: str = ""):
+                         supplier_id: str = "", lifecycle: str = "", stok: bool = False):
     actor = await require_permission(request, "product", "view")
     matrix = await permission_matrix()
     manage = 'update' in matrix.get(actor.get('role'), {}).get('product', [])
@@ -28,7 +28,7 @@ async def list_templates(request: Request, search: str = Query(""), offset: int 
                "supplier_id": supplier_id, "lifecycle": lifecycle}
     if ringkas:   # G5-D — pilihan "induk artikel" di formulir: SEMUA induk, kolom seperlunya
         return await svc.pilihan_induk(search=search, actor=actor, manage=manage, filters=filters)
-    return await svc.list_templates(search=search, actor=actor, manage=manage, offset=offset, limit=limit, paginate=paginate, filters=filters)
+    return await svc.list_templates(search=search, actor=actor, manage=manage, offset=offset, limit=limit, paginate=paginate, filters=filters, stok=stok)
 
 
 @router.get("/product-templates/kode-pratinjau")
@@ -117,7 +117,8 @@ async def patch_template(template_id: str, payload: ProductTemplatePatch, reques
         raise HTTPException(400, str(exc)) from exc
     if tpl is None:
         raise HTTPException(status_code=404, detail="Template tidak ditemukan")
-    berubah = [k for k in data if not simpan_usang.sama(existing.get(k), tpl.get(k))]
+    tpl = catatan_artikel.untuk_layar(tpl, manage=True)
+    berubah = [k for k in (*data, "perkiraan") if not simpan_usang.sama(existing.get(k), tpl.get(k))]
     await audit(actor.get("name", ""), "product_template_updated", "product_template", template_id,
                 {k: tpl.get(k) for k in berubah}, before={k: existing.get(k) for k in berubah})
     return tpl

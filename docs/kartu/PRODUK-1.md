@@ -44,7 +44,7 @@ Harga per PT membuka Koreksi Harga. Rincian varian membuka Pustaka Warna › Coc
 
 ## 5. Yang ikut berubah
 Dokumen, stok, uang, jurnal, cetakan: tidak ada. Harga dan foto disimpan lewat pintu yang sama.
-**Catatan kerja pendaftaran** (nama berkas, batch, pemasok, "PERKIRAAN") tidak lagi dikirim sebagai keterangan produk: katalog, kasir, dan daftar barang ikut bersih. Datanya tidak diubah saat dibaca; catatannya dipindah ke isiannya sendiri begitu orang menulis keterangan (`services/catatan_artikel.py`, INV-PRODUK-01).
+**Catatan kerja pendaftaran** (nama berkas, batch, pemasok, "PERKIRAAN") tidak dikirim sebagai keterangan produk di jawaban mana pun: artikel, varian, daftar barang, kasir, pemilih barang, dan rincian stok lewat satu fungsi (`services/catatan_artikel.untuk_layar`), dan jaring di jawaban menahan pintu yang lupa. Yang boleh mengubah produk membacanya di Ubah induk dan di Riwayat Perubahan. Datanya tidak diubah saat dibaca; catatannya dipindah ke isiannya sendiri begitu orang menulis keterangan, dan tulisan orang di depan atau di belakang kalimat otomatis tetap keterangan (INV-PRODUK-01).
 **Produk & Harga tujuh tab:** Koreksi Harga dibuka dari Harga per PT (tombol "Koreksi harga").
 
 | Peran | Koreksi Harga sebelum | Sesudah |
@@ -64,14 +64,15 @@ Yang dikembalikan: tidak ada. Keterangan yang ditulis orang tetap, catatan penda
 Layar "Pilih pelanggan dulu" di Harga per Pelanggan. Penjaga baru: berkas gaya di `features/` = merah (INV-UI-18, sisa satu: Tanya KN); batas tujuh tab tanpa pengecualian (INV-UI-13).
 
 ## 8. Angka yang terpengaruh
-Stok: `stock_figures` (semua PT dan PT sendiri), pemilik dan yang dipesan dari `GET /stock/figures/{id}`. Layar tidak menghitung stok sendiri selain `sumFigures`. Jumlah harga per pelanggan memakai aturan yang sama dengan kartunya (`test_PRODUK1_katalog.py`).
+Stok: `stock_figures` (semua PT, dan milik PT sendiri di SEMUA gudangnya = `own`), pemilik dan yang dipesan dari `GET /stock/figures/{id}`. Angka kota kerja sales disebut terpisah beserta nama kotanya; ajakan meminta barang dan saringan "Ada di PT" memakai milik PT (INV-PRODUK-02). Daftar artikel menampilkan stok semua PT dari satu bacaan saldo per halaman: 24 artikel 180 ms (tanpa stok 183 ms), 500 artikel 1,3 detik (0,5 detik), diukur dengan 1.000 artikel, 10.000 varian, 30.000 saldo. Layar tidak menghitung stok sendiri selain `sumFigures`. Jumlah harga per pelanggan memakai aturan yang sama dengan kartunya (`test_PRODUK1_katalog.py`).
 
 ## 9. Jalur tidak lancar
 Isian belum disimpan: semua isian di jendela `FormModal` ("Buang isian?"). Tekan dua kali: dikunci seketika di setiap formulir dan di bagian Foto.
 Baru sebagian: warna baru tersimpan ke artikel lalu pembuatan variannya gagal: menekan lagi hanya melanjutkan pembuatannya. SKU lahir tetapi sorotannya gagal: menekan Simpan lagi tidak membuat SKU kedua. Unggah beberapa foto: yang gagal disebut namanya.
+Artikel diubah orang lain selagi Tambah varian terbuka: isi terbarunya dimuat, warna yang sudah dipilih digabungkan, dan tekanan berikutnya berhasil. SKU yang sudah lahir tetapi langkah sesudahnya gagal: yang dibetulkan orang (harga, nama) disimpan ke SKU itu.
 Diubah belakangan, dua orang bersamaan: `simpan_usang` seperti sebelumnya; mengisi keterangan yang tadinya catatan kerja tidak dianggap bentrok.
 Jawaban datang terlambat: artikel atau varian yang sudah ditinggalkan tidak menimpa yang sedang dibuka. Mati di tengah: tidak ada tulisan baru. Bulan sudah ditutup: tidak berpengaruh.
-Data belum lengkap: "Belum diisi" beserta jalan mengisinya; angka bawaan impor bertanda "perkiraan" sampai nilainya diganti.
+Data belum lengkap: "Belum diisi" beserta jalan mengisinya; angka bawaan impor bertanda "perkiraan" sampai nilainya diganti atau orang menyatakan "Sudah diukur".
 
 ## 10. Yang belum pasti
 Keputusan yang diambil dan bisa diubah pemilik:
@@ -80,10 +81,12 @@ Keputusan yang diambil dan bisa diubah pemilik:
 3. **Nama PT pemilik stok hanya bagi yang memutuskan pemenuhan** (`order.override`), sama dengan layar lain; yang lain melihat "PT Anda" dan "Semua PT".
 4. **Warna baru di Tambah varian diambil dari Pustaka Warna**, seperti di Ubah induk. Mengetik nama warna bebas belum ditawarkan.
 5. **Riwayat Perubahan juga menyediakan riwayat artikelnya**, karena catatan pendaftaran dan perubahan induk tidak pernah tampil di mana pun.
-6. Kode di daftar varian = nomor warnanya; kode lengkap di rincian, di keterangan kursor, dan bisa disalin.
+6. **Memilih warna baru pertama di Tambah varian melepas centang warna lama**: menambah satu warna berarti satu warna. Yang dicentang lagi sesudahnya ikut dibuat.
+7. **Harga per Pelanggan dibuka di harga khususnya dulu** bila pelanggan itu punya harga khusus; saringannya terlihat dan bisa dilepas.
+8. Kode di daftar varian = nomor warnanya; kode lengkap di rincian, di keterangan kursor, dan bisa disalin.
 
 Untuk VP-3: kolom Pemasok ("Versi 1", "Versi 2" tanpa haknya), pengelompokan `kelompok_jual`, dan varian dua pemasok yang tidak pernah digabung sudah ada di `varianBaris.js` dan muncul sendiri begitu satu artikel punya lebih dari satu `versi_pemasok`. Sakelarnya tidak disentuh.
 Uji lama yang diubah karena tampilannya diputuskan ulang (U12, T-13, T-15) atau catatannya dipindah: `polaUiProduk.test.js` (baris "Tenun · Kain jadi"; angka pokok di kepala menggantikan "tanpa kartu angka kosong"; peringatan desain di tab Informasi; saringan jenis foto hanya bila jenisnya lebih dari satu; huruf besar "Belum dipakai") dan `test_BMMIMPOR_impor_excel.py` ("PERKIRAAN" di `catatan_kerja`, bukan di keterangan).
-Uji baru: `catalog/__tests__/rincianArtikel.test.jsx`, `pindahMenuTampilan2.test.js` (tujuh tab per peran), `tests_mem/test_PRODUK1_katalog.py`, `scripts/ui/uji_lapisan.js --hanya produk` (jendela dari rincian yang menempel).
+Uji baru: `tests_mem/test_PRODUK1_sapuan_catatan.py` (mengetuk semua alamat GET), `verify_catatan_artikel.py`, `catalog/__tests__/rincianArtikel.test.jsx`, `pindahMenuTampilan2.test.js` (tujuh tab per peran), `tests_mem/test_PRODUK1_katalog.py`, `scripts/ui/uji_lapisan.js --hanya produk` (jendela dari rincian yang menempel).
 
-Belum dikerjakan: kolom stok di daftar artikel (jawaban daftarnya tidak memuat stok), dan Tanya KN dari pola 4.
+Belum dikerjakan: Tanya KN dari pola 4.

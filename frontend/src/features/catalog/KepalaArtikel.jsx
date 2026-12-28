@@ -9,6 +9,7 @@ import PageTabs from "../../components/PageTabs";
 import { mediaUrl } from "../../components/ProductGallery";
 import RowMenu from "../../components/RowMenu";
 import StatusBadge from "../../components/StatusBadge";
+import { useAppNav } from "../../context/AppNavContext";
 import { useSubpageBack } from "../sales/mobile/subpageBack";
 import { onImageError } from "../../utils/productImage";
 import { formatQty } from "../../utils/formatters";
@@ -27,6 +28,7 @@ export function sampulArtikel(family) {
 
 export default function KepalaArtikel({ family, caps, summary, jumlah, mutu, onBack, tab, onTab, tabs, onAksi }) {
   const { fabricShort, stageShort } = useCatalogLabels();
+  const { canOpen } = useAppNav();
   const [besar, setBesar] = useState(false);
   const diKepala = useSubpageBack(onBack, true, family.name);
   const belum = <span className="text-fs-14 font-semibold text-kn-text-2">Belum diisi</span>;
@@ -60,10 +62,10 @@ export default function KepalaArtikel({ family, caps, summary, jumlah, mutu, onB
             caps.create && (family.axes || []).length > 0 && { key: "satu", label: "Tambah satu varian", icon: Plus, testId: "catalog-add-single", ket: "Isi kode, harga, dan versi pemasoknya sekaligus", onClick: () => onAksi("satu") },
             // KODE — SKU lain tidak bisa ditautkan ke induk berkode baru (server 400 KODE_INDUK_BEDA): pilihan disembunyikan.
             caps.update && !isIndukKodeBaru(family) && { key: "tautkan", label: "Tautkan SKU lama", icon: Link2, testId: "catalog-link-existing", ket: "Masukkan SKU yang sudah ada ke artikel ini, dokumennya tetap", onClick: () => onAksi("tautkan") },
-            caps.rnd_view && { key: "kebijakan", label: "Kebijakan produk baru", icon: Settings2, testId: "catalog-rnd-policy", ket: "Aturan status barang yang baru dibuat", onClick: () => onAksi("kebijakan") },
+            caps.rnd_view && canOpen("settings-cfg-rnd") && { key: "kebijakan", label: "Kebijakan produk baru", icon: Settings2, testId: "catalog-rnd-policy", ket: "Aturan status barang yang baru dibuat", onClick: () => onAksi("kebijakan") },
             caps.delete && !arsip && { key: "arsip", label: "Arsipkan artikel", icon: Archive, bahaya: true, testId: "catalog-archive", disabled: n > 0, title: n > 0 ? "Hanya artikel tanpa varian yang bisa diarsipkan." : undefined, onClick: () => onAksi("arsip") },
           ]} />
-          {caps.update && <Button icon={Pencil} testId="catalog-edit-family" onClick={() => onAksi("ubah")}>Ubah induk</Button>}
+          {caps.update && <Button icon={Pencil} testId="catalog-edit-family" title="Ubah induk" onClick={() => onAksi("ubah")}><span className="kn-teks-sedang">Ubah induk</span></Button>}
           {caps.create && <Button jenis="utama" icon={Plus} testId="catalog-generate" onClick={() => onAksi("tambah")}>Tambah varian</Button>}
         </>}
         tabs={<PageTabs className="kn-tab-kepala" ariaLabel="Isi artikel" testId="catalog-tabs" tabTestId={(k) => `catalog-tab-${k}`} value={tab} onChange={onTab} tabs={tabs} />} />

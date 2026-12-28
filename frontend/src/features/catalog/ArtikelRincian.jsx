@@ -16,6 +16,7 @@ import { useEntityScope } from "../../context/EntityScopeContext";
 import { entityShortById } from "../../utils/entityLabel";
 import { openRnd } from "../rnd/rndDeepLink";
 import FamilyRoutesTab from "./FamilyRoutesTab";
+import CatatanPendaftaran from "./CatatanPendaftaran";
 import { FamilyInfoTab } from "./FamilyInfoTab";
 import KepalaArtikel from "./KepalaArtikel";
 import { ProductRelations } from "./ProductRelations";
@@ -33,7 +34,7 @@ function PilihVarian({ semua, nilai, onPilih, induk = false }) {
   );
 }
 
-export default function ArtikelRincian({ family, summary, meta, currentUser, selectedEntity, tab, onTab, selectedId, onPilih, canPurge, onBack, onAksi, onChanged }) {
+export default function ArtikelRincian({ family, summary, meta, currentUser, selectedEntity, tab, onTab, selectedId, onPilih, canPurge, onBack, onAksi, onChanged, tuju = null }) {
   const caps = meta?.permissions || {};
   const { entities } = useEntityScope();
   const canAudit = can(currentUser?.permissions, "audit", "view");
@@ -42,6 +43,8 @@ export default function ArtikelRincian({ family, summary, meta, currentUser, sel
   const [mintaFoto, setMintaFoto] = useState(0);
   const [riwayat, setRiwayat] = useState("");
   useEffect(() => { setSaring(SARING_AWAL); setLihat(false); setRiwayat(""); setMintaFoto(0); }, [family.id]);
+  // Layar lain menunjuk satu varian: di layar sempit langsung rinciannya, bukan daftarnya dulu.
+  useEffect(() => { if (tuju?.productId && tuju.templateId === family.id) setLihat(true); }, [tuju, family.id]);
 
   const pt = selectedEntity && selectedEntity !== "all" ? entityShortById(entities, selectedEntity, "PT ini") : "";
   const semua = useMemo(() => susunBaris(family, summary), [family, summary]);
@@ -70,7 +73,7 @@ export default function ArtikelRincian({ family, summary, meta, currentUser, sel
   ];
   const kini = tabs.some((t) => t.key === tab && !t.hidden) ? tab : "variants";
   const rincian = b && (
-    <VarianRincian family={family} b={b} meta={meta} currentUser={currentUser} canPurge={canPurge} onUbah={(bagian) => onAksi("ubah-varian", bagian, b.id)} onChanged={onChanged} sendirian={semua.length === 1} tulisMutu={mutu.length > 1} mintaFoto={mintaFoto} />
+    <VarianRincian family={family} b={b} meta={meta} currentUser={currentUser} canPurge={canPurge} onUbah={(bagian) => onAksi("ubah-varian", bagian, b.id)} onChanged={onChanged} sendirian={semua.length === 1} tulisMutu={mutu.length > 1} mintaFoto={mintaFoto} cakupan={summary?.scope} />
   );
   const kosong = (
     <EmptyState testId="catalog-detail-empty" title="Artikel ini belum punya varian." text="Tambahkan warnanya dulu. Stok, harga, dan foto dicatat per varian."
@@ -96,7 +99,7 @@ export default function ArtikelRincian({ family, summary, meta, currentUser, sel
         const pilih = riwayat || (b ? b.id : INDUK), induk = pilih === INDUK || !semua.some((x) => x.id === pilih);
         return (
           <Kotak testId="catalog-riwayat" judul="Riwayat perubahan" kanan={<PilihVarian induk semua={semua} nilai={induk ? INDUK : pilih} onPilih={(v) => { setRiwayat(v); if (v !== INDUK) onPilih(v); }} />}>
-            {induk && family.catatan_kerja && <p className="mb-3 rounded-[10px] bg-[color:var(--kn-side)] px-3 py-2 text-fs-13 text-kn-text-2" data-testid="catalog-catatan-kerja"><b className="font-semibold text-kn-text">Catatan saat didaftarkan:</b> {family.catatan_kerja}</p>}
+            {induk && family.catatan_kerja && <CatatanPendaftaran teks={family.catatan_kerja} testId="catalog-catatan-kerja" className="mb-3" />}
             <AuditHistoryPanel key={pilih} entityType={induk ? "product_template" : "product"} entityId={induk ? family.id : pilih} testIdPrefix="catalog-history" />
           </Kotak>
         );

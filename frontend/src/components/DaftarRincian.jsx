@@ -42,7 +42,7 @@ export default function DaftarRincian({ daftar, rincian, buka = false, onTutup, 
   }
   return (
     <div data-testid={testId} className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] items-stretch gap-3">
-      <div className="flex min-w-0 flex-col [&>.rt]:flex-1">{daftar}</div>
+      <div className="kn-kolom-daftar flex min-w-0 flex-col [&>.rt]:flex-1">{daftar}</div>
       <section className="section-card !overflow-clip"><div className="kn-rincian-lekat">{rincian}</div></section>
     </div>
   );

@@ -5,7 +5,9 @@
  * Nama dan kode pemasok, asal barang, dan harga pokok hanya digambar bila server mengirimnya. "Belum diisi" selalu beserta jalan mengisinya
  * bagi yang boleh mengubah.
  */
+import { useState } from "react";
 import { Layers3, Pencil, Truck, Wallet } from "lucide-react";
+import ErrorNotice from "../../components/ErrorNotice";
 import { KolomPasangan } from "../../components/Kotak";
 import { canSeeSupplier } from "../../config/roles";
 import { useEntityScope } from "../../context/EntityScopeContext";
@@ -14,6 +16,7 @@ import { formatCurrency, formatQty, isMasked } from "../../utils/formatters";
 import { kodePemasokDariKode } from "../../utils/polaKode";
 import FamilyDesignBar, { desainArtikel } from "./FamilyDesignBar";
 import { asalLabel } from "./kodeProduk";
+import { catalogApi, catalogError } from "./catalogApi";
 import { axisLabel, useCatalogLabels } from "./catalogLabels";
 
 const besar = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
@@ -25,10 +28,17 @@ export const FamilyInfoTab = ({ family, caps, onUbah, onChanged, summary = null,
   const { tahapPanjang, fabricShort } = useCatalogLabels();
   const { entities } = useEntityScope();
   const satuan = family.base_unit || "satuan";
+  const [sibuk, setSibuk] = useState(""); const [galat, setGalat] = useState("");
+  const diukur = async (k) => {
+    if (sibuk) return;
+    setSibuk(k); setGalat("");
+    try { await catalogApi.save(family.id, { sudah_diukur: [k] }); await onChanged?.(); } catch (e) { setGalat(catalogError(e)); } finally { setSibuk(""); }
+  };
   const kosong = (teks = "Belum diisi", tombol = "", bagian = "") => (
     <span className="inline-flex flex-wrap items-baseline gap-x-1.5"><span className="font-normal text-kn-text-2">{teks}</span>
       {caps.update && tombol && <button type="button" className="link-button -my-0.5" onClick={() => onUbah(bagian)}>{tombol}</button>}</span>);
-  const ukuran = (k) => { const u = ukuranKain(family, k); return u.teks ? <>{u.teks}{u.perkiraan && <span className="text-kn-warning-text" title="Angka bawaan saat didaftarkan, belum diukur"> (perkiraan)</span>}</> : kosong("Belum diisi", "Isi", "bahan"); };
+  const ukuran = (k) => { const u = ukuranKain(family, k); return u.teks ? <>{u.teks}{u.perkiraan && <span className="text-kn-warning-text" title="Angka bawaan saat didaftarkan, belum diukur"> (perkiraan)</span>}
+    {u.perkiraan && caps.update && <button type="button" className="link-button -my-0.5 ml-1.5" data-testid={`family-diukur-${k}`} title="Nilainya memang hasil ukur: tanda perkiraannya dilepas" disabled={!!sibuk} onClick={() => diukur(k)}>Sudah diukur</button>}</> : kosong("Belum diisi", "Isi", "bahan"); };
   const pemasok = canSeeSupplier(currentUser) ? (family.pemasok || []).map((p) => p.nama).join(", ") || family.supplier : "";
   const kodePemasok = canSeeSupplier(currentUser) ? (family.pemasok || []).map((p) => p.kode).filter(Boolean).join(", ") || kodePemasokDariKode(family.sku_prefix) : "";
   const pengganti = (family.base_fabric_alts || []).map((a) => a.name || "Induk tanpa nama").join(", ");
@@ -71,6 +81,7 @@ export const FamilyInfoTab = ({ family, caps, onUbah, onChanged, summary = null,
   if (!adaAsal) kain.push(...asal);
   return (
     <KolomPasangan testId="catalog-info-tab" kolom={[{ judul: "Kain", ikon: Layers3, isi: kain }, adaAsal && { judul: "Asal", ikon: Truck, isi: asal }, { judul: "Harga dan penjualan", ikon: Wallet, isi: harga }]}>
+      <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="family-diukur-galat" />
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-fs-13">
         <b className="font-semibold" data-testid="family-description-title">Keterangan untuk pelanggan</b>
         <span data-testid="family-description-text" className={`min-w-0 max-w-[90ch] whitespace-pre-wrap break-words ${family.description ? "" : "text-kn-text-2"}`}>{family.description || "belum ditulis"}</span>

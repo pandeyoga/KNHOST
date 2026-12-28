@@ -46,7 +46,7 @@ export default function CatalogWorkspace({ currentUser, selectedEntity, focus, l
     const n = ++minta.current;   // hanya jawaban permintaan terakhir yang dipakai: mengetik cepat tidak menampilkan hasil kata sebelumnya
     setLoading(true); setError("");
     try {
-      const [m, d] = await Promise.all([catalogApi.meta(), catalogApi.list({ search: query, offset: page * PER_HALAMAN_ARTIKEL, limit: PER_HALAMAN_ARTIKEL, paginate: true, ...isi(filters) })]);
+      const [m, d] = await Promise.all([catalogApi.meta(), catalogApi.list({ search: query, offset: page * PER_HALAMAN_ARTIKEL, limit: PER_HALAMAN_ARTIKEL, paginate: true, stok: true, ...isi(filters) })]);
       if (n !== minta.current) return;
       setMeta(m); setItems(d.items); setTotal(d.total);
     } catch (e) { if (n === minta.current) setError(catalogError(e)); } finally { if (n === minta.current) setLoading(false); }
@@ -105,7 +105,7 @@ export default function CatalogWorkspace({ currentUser, selectedEntity, focus, l
           currentUser={currentUser} onAlat={setTool} onBuat={() => setModal({ jenis: "buat" })}
           onBuka={t => { letak.current = window.scrollY || 0; setTab("variants"); open(t.id).then(() => window.scrollTo?.(0, 0)); }} />
       : <ArtikelRincian family={family} summary={summary} meta={meta} currentUser={currentUser} selectedEntity={selectedEntity} tab={tab} onTab={setTab} selectedId={selectedId} onPilih={setSelectedId}
-          canPurge={canPurge} onBack={tutup} onAksi={aksi} onChanged={() => refresh()} />}
+          canPurge={canPurge} onBack={tutup} onAksi={aksi} onChanged={() => refresh()} tuju={focus} />}
     {["buat", "ubah"].includes(jenis) && <FamilyForm template={jenis === "ubah" ? family : null} bagian={modal.bagian} axisConfig={meta?.variant_axes} currentUser={currentUser} onClose={() => setModal(null)}
       onSaved={async id => { setModal(null); catalogChanged(); if (jenis === "buat") setTab("variants"); await Promise.all([load(), open(id, jenis === "ubah" ? selectedId : "", jenis === "ubah")]); setNotice(jenis === "buat" ? "Artikel tersimpan. Tambahkan warnanya sebagai varian." : "Perubahan artikel tersimpan."); }} />}
     {jenis === "tambah" && family && <GenerateVariants template={family} bolehWarna={!!caps.update} onClose={() => setModal(null)}

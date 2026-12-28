@@ -32,7 +32,7 @@ import { judulVarian, statusVarian } from "./varianBaris";
 
 const roll = (n) => `${formatQty(n)} roll`;
 
-function BlokStok({ b, satuan, currentUser, className }) {
+function BlokStok({ b, satuan, cakupan, currentUser, className }) {
   const { selectedEntity, entities } = useEntityScope();
   const satu = b.anggota.length === 1;
   const { data, galat } = useStokVarian(satu ? b.id : "");
@@ -45,13 +45,16 @@ function BlokStok({ b, satuan, currentUser, className }) {
   const pemilik = bernama ? pemilikStok(data) : [];
   const lain = pemilik.find((e) => !e.own), milikPt = pt && pemilik.some((e) => e.own);
   const pesan = dipesan(data);
+  // Milik PT = semua gudangnya. Yang bekerja di satu kota juga diberi tahu berapa yang ada di kotanya (INV-PRODUK-02).
+  const kota = pt && cakupan?.site_ids?.length > 0 && b.rollSendiri > 0 ? `${roll(b.rollKota)} di ${(cakupan.site_names || []).join(", ") || "kota Anda"}` : "";
+  const ketPt = (n) => <>{formatQty(n)} {satuan}, PT Anda{kota && <span className="block" data-testid="catalog-stok-kota">{kota}</span>}</>;
   const items = bernama && satu && !galat ? [
-    ...pemilik.map((e) => ({ ...sel(`Milik ${entityShortById(entities, e.entity_id, e.entity_name)}`, e.available_rolls, e.available_qty, e.own && pt ? `${formatQty(e.available_qty)} ${satuan}, PT Anda` : ""), testId: `catalog-stok-${e.entity_id}` })),
+    ...pemilik.map((e) => ({ ...sel(`Milik ${entityShortById(entities, e.entity_id, e.entity_name)}`, e.available_rolls, e.available_qty, e.own && pt ? ketPt(e.available_qty) : ""), testId: `catalog-stok-${e.entity_id}` })),
     // PT yang sedang dilihat tetap disebut walau belum pernah punya barangnya.
-    pt && !milikPt && { ...sel(`Milik ${pt}`, b.rollSendiri, b.jumlahSendiri, `${formatQty(b.jumlahSendiri)} ${satuan}, PT Anda`), testId: "catalog-stok-sendiri" },
+    pt && !milikPt && { ...sel(`Milik ${pt}`, b.rollSendiri, b.jumlahSendiri, ketPt(b.jumlahSendiri)), testId: "catalog-stok-sendiri" },
     !pt && !pemilik.length && sel("Semua PT", b.roll, b.jumlah),
   ] : [
-    pt && { nama: `Milik ${pt}`, nilai: roll(b.rollSendiri), ket: `${formatQty(b.jumlahSendiri)} ${satuan}, PT Anda`, testId: "catalog-stok-sendiri" },
+    pt && { nama: `Milik ${pt}`, nilai: roll(b.rollSendiri), ket: ketPt(b.jumlahSendiri), testId: "catalog-stok-sendiri" },
     { nama: pt ? "Semua PT" : "Tersedia", nilai: roll(b.roll), ket: `${formatQty(b.jumlah)} ${satuan}`, testId: "catalog-stok-semua" },
   ];
   if (satu && !galat) items.push({ nama: "Dipesan pelanggan", nilai: angka(memuat, roll(pesan.roll)), ket: memuat ? " " : pesan.jumlah > 0 ? `${formatQty(pesan.jumlah)} ${satuan}, belum dikirim` : "tidak ada", testId: "catalog-stok-dipesan" });
@@ -102,7 +105,7 @@ function BlokKeterangan({ b, satuan, usage, bolehUbah, bolehWarna, currentUser, 
   );
 }
 
-export default function VarianRincian({ family, b, meta, currentUser, canPurge, onUbah, onChanged, sendirian = false, tulisMutu = false, mintaFoto = 0 }) {
+export default function VarianRincian({ family, b, meta, currentUser, canPurge, onUbah, onChanged, sendirian = false, tulisMutu = false, mintaFoto = 0, cakupan = null }) {
   const caps = meta?.permissions || {};
   const bolehUbah = !!caps.update;
   const usage = useMasterUsage("product", b.id, bolehUbah);
@@ -138,10 +141,10 @@ export default function VarianRincian({ family, b, meta, currentUser, canPurge, 
         )}
       </header>
       <div className={sendirian ? "lg:grid lg:grid-cols-2" : ""}>
-        <BlokStok b={b} satuan={satuan} currentUser={currentUser} />
+        <BlokStok b={b} satuan={satuan} cakupan={cakupan} currentUser={currentUser} />
         <BlokKeterangan b={b} satuan={satuan} usage={usage} bolehUbah={bolehUbah} bolehWarna={can(currentUser?.permissions, "color", "update")} currentUser={currentUser} artikel={family.name}
           onIsiHarga={() => onUbah("harga")} className={sendirian ? "lg:border-l lg:!border-t-0" : ""} kelas={sendirian ? "gap-y-2" : undefined} />
-        <VariantMedia key={b.id} product={b.v} meta={meta} onChanged={onChanged} minta={mintaFoto} className={sendirian ? "lg:col-span-2" : ""} />
+        <VariantMedia key={b.id} product={b.v} kembar={b.anggota.filter((a) => a.id !== b.id)} meta={meta} onChanged={onChanged} minta={mintaFoto} className={sendirian ? "lg:col-span-2" : ""} />
       </div>
     </div>
   );

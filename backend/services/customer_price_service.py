@@ -510,7 +510,7 @@ async def list_records(scope: Dict[str, Any], customer_id: Optional[str] = None,
 
 
 async def grid(entity_id: str, customer_id: str, search: str = "", *, actor: Optional[Dict[str, Any]] = None,
-               hanya_berharga: bool = False, skip: int = 0, limit: Optional[int] = None) -> Dict[str, Any]:
+               hanya_berharga: bool = False, hanya_khusus: bool = False, skip: int = 0, limit: Optional[int] = None) -> Dict[str, Any]:
     """Satu baris per produk: harga global · PT · pelanggan · harga khusus · efektif.
 
     `hpp_ref` memakai HPP tersimpan pada master produk (murah, tanpa query per
@@ -518,7 +518,8 @@ async def grid(entity_id: str, customer_id: str, search: str = "", *, actor: Opt
     lewat `/api/customer-prices/floor` — supaya grid tetap ringan.
 
     G5-D — `rows` = potongan `skip`/`limit`, tetapi `count` dan hitungan lain selalu atas SEMUA barang yang cocok
-    (dulu daftar barangnya terpotong di 1.000). `hanya_berharga` = yang punya harga pelanggan atau sedang diajukan.
+    (dulu daftar barangnya terpotong di 1.000). `hanya_berharga` = yang punya harga pelanggan atau sedang diajukan; `hanya_khusus` =
+    yang harga khususnya sedang berlaku.
     """
     cust = await _customer(entity_id, customer_id)
     barang = await ep.barang_aktif(search, actor)
@@ -532,6 +533,8 @@ async def grid(entity_id: str, customer_id: str, search: str = "", *, actor: Opt
     pending = await _pending_candidates(entity_id, cust["id"], terkait)
     if hanya_berharga:
         barang = [p for p in barang if p["id"] in pending or (harga.get(p["id"]) or {}).get("customer_price") is not None]
+    elif hanya_khusus:
+        barang = [p for p in barang if (harga.get(p["id"]) or {}).get("special_price") is not None]
     hal = barang[skip:None if limit is None else skip + limit]
     harga_hal = await resolve_many(entity_id, cust["id"], [p["id"] for p in hal], peta, include_special=True)
     rows: List[Dict[str, Any]] = []

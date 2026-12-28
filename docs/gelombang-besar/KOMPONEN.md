@@ -119,7 +119,7 @@ satu layar (Daftar · Analitik). Status dokumen adalah saringan (butir 5), bukan
 ## 6b. Rincian selebar halaman — `KepalaKartu`, `DaftarRincian`, `KolomPasangan`
 Susunan yang disetujui pemilik untuk Produk & Varian (U12) dan layar lain yang sejenis. Contoh jadi: `features/catalog/ArtikelRincian.jsx`.
 - `<KepalaKartu gambar onBack backLabel title badges kode ket angka={[{ nama, nilai, ket, awas }]} aksi tabs />` (`DetailParts.jsx`): nama, angka pokok, tombol, dan tabnya satu kartu.
-  Tabnya `<PageTabs className="kn-tab-kepala" …/>`. Paling banyak empat angka; tombol jarang masuk `RowMenu teks="Lainnya" sempit`.
+  Tabnya `<PageTabs className="kn-tab-kepala" …/>`. Paling banyak empat angka; nama lebih dari dua baris dilipat dengan tombol "Nama lengkap"; tombol jarang masuk `RowMenu teks="Lainnya" sempit`.
 - `<DaftarRincian daftar rincian buka onTutup judul labelKembali />`: daftar di kiri, rincian di kanan yang tetap terlihat selama daftarnya digulir; di layar sempit
   bergantian dengan jalan kembali. Isi rincian: `Blok` (bagian bergaris), `AngkaSebaris`, `Pasangan`, semuanya di `Kotak.jsx`.
 - `<KolomPasangan kolom={[{ judul, ikon, isi: [{ nama, nilai }] }]}>kaki</KolomPasangan>`: dua atau tiga kelompok keterangan yang barisnya sejajar, dalam satu kartu.

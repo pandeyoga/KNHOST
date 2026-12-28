@@ -479,6 +479,8 @@ async def update_template(template_id: str, patch: Dict[str, Any], dilihat: Opti
         if k in patch and patch[k] is not None:
             upd[k] = patch[k]
     upd.update(catatan_artikel.susun_simpanan(tpl, upd))
+    if patch.get("sudah_diukur"):
+        upd.update(catatan_artikel.nyatakan_diukur({**tpl, **upd}, patch["sudah_diukur"]))
     from services import master_status   # SEK-11
     await master_status.periksa("product_templates", upd, template_id)
     if "axes" in patch and patch["axes"] is not None:
@@ -620,8 +622,9 @@ async def pilihan_induk(search: str = "", *, actor, manage=False, filters=None):
     return await _induk_terlihat(search, actor, manage, filters, KOLOM_PILIHAN)
 
 
-async def list_templates(search: str = "", *, actor, manage=False, offset=0, limit=500, paginate=False, filters=None):
-    from services.catalog_access import sumbu_tersembunyi, susun_induk, visible_query
+async def list_templates(search: str = "", *, actor, manage=False, offset=0, limit=500, paginate=False, filters=None, stok=False):
+    """`stok` = sertakan stok semua PT per artikel (`{roll, jumlah: {satuan: n}}`), angka yang sama dengan kepala rinciannya."""
+    from services.catalog_access import jumlah_tampak, sumbu_tersembunyi, susun_induk, visible_query
     from services.warna_varian import pasang_warna, pustaka as pustaka_warna
     # G5-D — hanya induk pada halaman ini yang dibaca lengkap (dulu dua kueri untuk SETIAP induk: 4.405 induk = 8.800 kueri).
     ids = [t["id"] for t in await _induk_terlihat(search, actor, manage, filters, ())]
@@ -633,12 +636,17 @@ async def list_templates(search: str = "", *, actor, manage=False, offset=0, lim
     for p in anak:
         per_induk.setdefault(p["template_id"], []).append(p)
     tersembunyi = await sumbu_tersembunyi(actor, manage)
+    tampak = await jumlah_tampak(per_induk, actor)
+    angka = await _stok_artikel(per_induk) if stok else {}
     result = []
     for tid in hal:
         if tid not in induk:   # terhapus di sela dua bacaan
             continue
         out = susun_induk(induk[tid], per_induk.get(tid, []), actor, manage=manage, tersembunyi=tersembunyi)
         variants = out.pop('variants')
+        out['variant_count'] = tampak.get(tid, 0)   # sama dengan jumlah baris di rinciannya
+        if stok:
+            out['stok'] = angka.get(tid) or {"roll": 0, "jumlah": {}}
         prices = [float(v.get('price') or 0) for v in variants]
         out['price_min'] = min(prices) if prices else out.get('base_price', 0)
         out['price_max'] = max(prices) if prices else out.get('base_price', 0)
@@ -650,6 +658,24 @@ async def list_templates(search: str = "", *, actor, manage=False, offset=0, lim
         out['media_count'] = sum(len(v.get('media', [])) for v in variants)
         result.append(out)
     return {"items": result, "total": len(ids), "offset": offset, "limit": limit} if paginate else result
+
+
+async def _stok_artikel(per_induk: Dict[str, List[Dict[str, Any]]]) -> Dict[str, Dict[str, Any]]:
+    """Tersedia di semua PT per artikel, dari satu bacaan saldo untuk seluruh halaman (`stock_figures`)."""
+    from services import stock_figures as sf
+    milik = {p["id"]: (tid, p.get("base_unit") or "") for tid, ps in per_induk.items() for p in ps}
+    if not milik:
+        return {}
+    per: Dict[tuple, List[Dict[str, Any]]] = {}
+    for s in await sf.segments(list(milik)):
+        per.setdefault(milik[s["product_id"]], []).append(s)
+    out: Dict[str, Dict[str, Any]] = {}
+    for (tid, satuan), segs in per.items():
+        t, a = sf.sum_segments(segs), out.setdefault(tid, {"roll": 0, "jumlah": {}})
+        a["roll"] += int(t["available_rolls"])
+        if t["available_qty"]:
+            a["jumlah"][satuan] = round(t["available_qty"], 2)   # tidak pernah dijumlah lintas satuan
+    return out
 
 
 async def get_template(template_id: str, *, actor, manage=False):
