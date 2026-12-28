@@ -1364,9 +1364,11 @@ def _biaya_beli(roll: Dict[str, Any]) -> float:
 async def harga_retur(prod: Dict[str, Any], *, supplier_id: str, entity_id: str, rolls: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """PP-07 — sumber harga retur per SATUAN DASAR yang tidak bisa dibaca dari tagihan atau PO-nya: {price, source, ref}, tanpa PPN. Dipanggil lewat
     `nilai_retur_beli.sumber_harga`. Urutannya: biaya beli roll yang dipilih → PO asal rollnya → PO sah terakhir ke pemasok itu → daftar
-    harganya. Tidak ada satu pun = 0, dan orangnya yang mengisi: harga jual bukan harga beli."""
+    harganya. Barang gratis (0 di PO asal rollnya) tetap 0 (`source` "gratis"). Tidak ada satu pun = 0, dan orangnya yang mengisi: harga jual bukan harga beli."""
     from services import harga_beli
     rolls = rolls or []
+    if bebas := await _gratis(rolls, prod):   # sebelum sumber mana pun: barang bonus tidak pernah dinilai dari pembelian lain
+        return {"price": 0.0, "source": _harga.GRATIS, "ref": bebas}
     # KN-B24 — rata-rata BERBOBOT panjang, bukan rata-rata polos biaya roll.
     nilai = [(_biaya_beli(r), float(r.get("length_remaining", 0) or 0)) for r in rolls]
     nilai = [(c, w) for c, w in nilai if c > 0 and w > 0]
@@ -1386,10 +1388,22 @@ async def harga_retur(prod: Dict[str, Any], *, supplier_id: str, entity_id: str,
     return {"price": harga_beli.bersih(src), "source": src["source"], "ref": src["source_ref"]}
 
 
+async def _gratis(rolls: List[Dict[str, Any]], prod: Dict[str, Any]) -> str:
+    """Nomor PO asal SEMUA roll yang dipilih bila barangnya di sana berharga 0 (barang bonus). "" = bukan barang gratis."""
+    dari = []
+    for r in rolls:
+        _, po_id = await roll_supplier_provenance(r)
+        dari.append(await db.purchase_orders.find_one({"id": po_id}, {"_id": 0}) if po_id else None)
+    nol = [p for p in dari if await _harga.barang_di_po(p, prod.get("id") or "") and await _po_item_price(p, prod) <= 0]
+    return (nol[0].get("po_number") or "PO asalnya") if nol and len(nol) == len(dari) else ""
+
+
 async def _po_item_price(po, prod) -> float:
-    """Harga baris PO per SATUAN DASAR produk, sesudah diskon dan tanpa PPN (`nilai_retur_beli.harga_po`)."""
+    """Harga baris PO per SATUAN DASAR produk, sesudah diskon dan tanpa PPN (`nilai_retur_beli.harga_po`). Roll yang mutunya turun: harga
+    barang di PO-nya."""
     from services.nilai_retur_beli import harga_po
-    return round(await harga_po(po, prod, tanpa_ppn=True), 2) if po else 0.0
+    pid = await _harga.barang_di_po(po, prod.get("id") or "")
+    return round(await harga_po(po, {**prod, "id": pid}, tanpa_ppn=True), 2) if pid else 0.0
 
 
 async def _wh_name(warehouse_id) -> str:

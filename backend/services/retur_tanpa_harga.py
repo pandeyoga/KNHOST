@@ -4,7 +4,7 @@ Keputusan 28 Des 2026 (bisa diubah pemilik, kartu PP-07 §10): barang fisik tida
 tanda `harga_belum_diisi`, muncul di antrean `retur_harga` milik yang boleh mengisi, dan tidak bisa disetujui atau dibukukan sampai harganya diisi.
 
 `harga_belum_diisi` ada di baris dan di dokumennya (nama dan arti yang sama dengan `nilai_retur_beli.hargai`, PP-12): tidak ada satu pun sumber harganya. Barang yang memang
-ada di PO-nya dengan harga 0 adalah barang gratis, bukan belum diketahui.
+ada di PO-nya dengan harga 0 adalah barang gratis (`GRATIS`), bukan belum diketahui, dan nilainya tetap 0 walau pernah dibeli dengan harga.
 
 * `hitung` = nilai baris dan dokumen retur tanpa PO; `kosongkan` = yang belum diketahui ditulis kosong, juga untuk retur ber-PO. Pintu nilai semua retur:
   `nilai_retur_beli.hargai`. Satu baris tanpa harga membuat jumlah dokumennya kosong, bukan jumlah sebagian.
@@ -19,23 +19,32 @@ from core_utils import now_iso, safe_doc
 from db import db
 
 DIISI = "diisi"   # `price_source` baris yang harganya diisi lewat `isi_harga`
-#: Yang dibaca orang gudang; mereka tidak melihat angka dan tidak mengisinya.
-MENUNGGU = "Menunggu harga dari Pembelian"
+GRATIS = "gratis"   # `price_source` barang bonus: ada di PO-nya dengan harga 0
 _BUKA = ("draft", "pending_approval", "approved")
 _TANPA = {"$in": [None, ""]}
 KUERI: Dict[str, Any] = {"status": {"$in": list(_BUKA)}, "gl_status": _TANPA, "ap_basis": _TANPA, "debit_note_number": _TANPA, "$or": [
-    {"harga_belum_diisi": True}, {"po_id": _TANPA, "items": {"$elemMatch": {"quantity": {"$gt": 0}, "price": {"$in": [None, 0]}}}}]}
+    {"harga_belum_diisi": True}, {"po_id": _TANPA, "items": {"$elemMatch": {"quantity": {"$gt": 0}, "price": {"$in": [None, 0]}, "price_source": {"$ne": GRATIS}}}}]}
 #: Kolom yang dibaca `belum` dan `tandai`, untuk pemanggil yang memuat sebagian isi returnya.
-DIBACA = ("items.quantity", "items.price", "items.harga_belum_diisi", "po_id", "status", "gl_status", "ap_basis", "debit_note_number", "ppn_rate", "harga_belum_diisi")
+DIBACA = ("items.quantity", "items.price", "items.price_source", "items.harga_belum_diisi", "po_id", "status", "gl_status", "ap_basis", "debit_note_number", "ppn_rate", "harga_belum_diisi")
+
+
+async def barang_di_po(po: Optional[Dict[str, Any]], product_id: str) -> str:
+    """Barang di PO yang datang sebagai barang ini: dirinya, atau varian mutu lainnya (roll yang mutunya turun sesudah QC). "" = tidak ada di PO-nya."""
+    di_po = {x.get("product_id") for x in (po or {}).get("items") or []}
+    if product_id in di_po or not di_po:
+        return product_id if di_po else ""
+    from services.grade_variant_service import saudara_grade
+    return next((x["id"] for x in await saudara_grade(product_id) if x["id"] in di_po), "")
 
 
 def _kosong(items: List[Dict[str, Any]], tanpa_po: bool = False) -> List[int]:
     """Baris yang barangnya ikut diretur tetapi harganya belum diketahui. Baris yang semua rollnya sudah dikeluarkan tidak perlu harga."""
-    return [i for i, it in enumerate(items) if float(it.get("quantity") or 0) > 0 and not float(it.get("price") or 0) > 0 and (it.get("harga_belum_diisi") or tanpa_po)]
+    return [i for i, it in enumerate(items) if float(it.get("quantity") or 0) > 0 and not float(it.get("price") or 0) > 0
+            and (it.get("harga_belum_diisi") or (tanpa_po and it.get("price_source") != GRATIS))]
 
 
 def _baris_kosong(ret: Dict[str, Any]) -> List[int]:
-    return _kosong(ret.get("items") or [], not ret.get("po_id"))   # tanpa PO tidak ada barang gratis: 0 = belum diketahui
+    return _kosong(ret.get("items") or [], not ret.get("po_id"))   # retur lama tanpa PO: 0 = belum diketahui
 
 
 def kosongkan(items: List[Dict[str, Any]], tanpa_po: bool = False) -> Dict[str, Any]:
@@ -75,6 +84,23 @@ def tandai(ret: Dict[str, Any]) -> Dict[str, Any]:
     return {**ret, "items": items, "total_amount": None, "ppn_amount": None, "grand_total": None, "harga_belum_diisi": True}
 
 
+async def ditunggu() -> str:
+    """Peran yang bisa mengisi harganya menurut matriks izin, untuk kalimat di layar: memegang izin mengubah retur dan harga belinya tidak tertutup. Admin
+    memegang semuanya, jadi hanya disebut bila tidak ada peran lain."""
+    from dependencies import permission_matrix
+    from services.nominal import tersembunyi_peran
+    from services.notification_audience import sebut_pemegang
+    tertutup = [r for r, izin in (await permission_matrix()).items() if "harga_beli" in tersembunyi_peran(r, izin)]
+    return await sebut_pemegang(("purchase_return", "update"), ("purchase_return", "view"), kecuali=("admin", *tertutup)) or "Admin"
+
+
+async def untuk_layar(docs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """`tandai` untuk daftar atau rincian; yang menunggu harga juga menyebut siapa yang ditunggu (`harga_ditunggu`)."""
+    out = [tandai(r) for r in docs]
+    siapa = await ditunggu() if any(belum(r) for r in out) else ""
+    return [{**r, "harga_ditunggu": siapa} if belum(r) else r for r in out]
+
+
 async def tandai_ekspor(docs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Kait baris unduhan retur beli: nilainya kosong dan bertanda seperti di layar, supaya tidak terjumlah sebagai nol."""
     return [tandai(d) for d in docs]
@@ -92,8 +118,8 @@ def wajib_berharga(ret: Dict[str, Any]) -> None:
 
 
 def pengaju(ret: Dict[str, Any]) -> List[Any]:
-    """Orang yang ikut menentukan retur ini, untuk kontrol dua orang: pembuatnya, dan yang mengisi harganya."""
-    return [ret.get("created_by_id"), ret.get("created_by"), ret.get("harga_diisi_oleh_id")]
+    """Orang yang ikut menentukan retur ini, untuk kontrol dua orang: pembuatnya, dan SEMUA yang pernah mengisi harganya (`harga_riwayat`)."""
+    return [ret.get("created_by_id"), ret.get("created_by"), ret.get("harga_diisi_oleh_id"), *(r.get("by_id") for r in ret.get("harga_riwayat") or [])]
 
 
 async def isi_harga(ret: Dict[str, Any], prices: List[Dict[str, Any]], user: Dict[str, Any]) -> Dict[str, Any]:
@@ -120,7 +146,9 @@ async def isi_harga(ret: Dict[str, Any], prices: List[Dict[str, Any]], user: Dic
     nilai = await hargai(items, po, kecuali=ret["id"])   # PP-12 — harga yang diisi hanya sumbernya; tagihan, PPN, dan jumlahnya dari pintu yang sama
     res = await db.purchase_returns.update_one(
         {"id": ret["id"], "status": ret["status"], "updated_at": ret.get("updated_at"), "saga_lock": {"$exists": False}},
-        {"$set": {**nilai, "harga_diisi_oleh": user.get("name", ""), "harga_diisi_oleh_id": user.get("id", ""), "harga_diisi_at": saat, "updated_at": saat}})
+        {"$set": {**nilai, "harga_diisi_oleh": user.get("name", ""), "harga_diisi_oleh_id": user.get("id", ""), "harga_diisi_at": saat, "updated_at": saat},
+         "$push": {"harga_riwayat": {"by": user.get("name", ""), "by_id": user.get("id", ""), "at": saat,
+                                     "prices": [{"line": int(p.get("line") or 0), "price": round(float(p.get("price") or 0), 2)} for p in prices]}}})
     if not res.matched_count:
         raise ValueError(f"Retur {nomor} baru saja diubah orang lain. Muat ulang, periksa harganya, lalu simpan lagi.")
     return safe_doc(await db.purchase_returns.find_one({"id": ret["id"]}, {"_id": 0}))

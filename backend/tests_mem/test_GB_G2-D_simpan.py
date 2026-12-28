@@ -385,7 +385,7 @@ _DOKUMEN_BARU = "melahirkan dokumen baru; harga kosong dihitung server atau dito
 _NILAI_SENDIRI = "rutenya menilai sendiri siapa yang boleh mengisi nilainya"
 _TANPA_NILAI = "badan bebas tanpa uang atau atribut stok (keputusan, alasan, nama)"
 POST_BUKAN_TIMPA = {
-    **dict.fromkeys(("/api/contra-bons/{cb_id}/decide", "/api/contra-bons/{cb_id}/deductions", "/api/contra-bons/{cb_id}/pay", "/api/interco/charges/{charge_id}/settle",
+    **dict.fromkeys(("/api/contra-bons/{cb_id}/decide", "/api/contra-bons/{cb_id}/deductions", "/api/contra-bons/{cb_id}/pay", "/api/vendor-bills/{bill_id}/pay", "/api/interco/charges/{charge_id}/settle",
                      "/api/interco/loans/{loan_id}/repay", "/api/makloon-orders/{mko_id}/claim", "/api/makloon-orders/{mko_id}/steps/{seq}/service-invoice",
                      "/api/repair-orders/{ro_id}/service-invoice",
                      "/api/sales-orders/{order_id}/payment-reports", "/api/sales-orders/{order_id}/request-special-price",
@@ -408,7 +408,7 @@ POST_BUKAN_TIMPA = {
                      "/api/outbound/so/{order_id}/loading-check/simulate-tags", "/api/po-variance-tasks/{task_id}/decide",
                      "/api/rfid/passages/{passage_id}/acknowledge", "/api/supplier-items/{sid}/resolve-review", "/api/wms/tasks/{task_id}/takeover",
                      "/api/outbound/so/{order_id}/roll/{roll_id}/izin-kirim"), _TANPA_NILAI),
-    **dict.fromkeys(("/api/makloon-orders/{mko_id}/claim/approve", "/api/makloon-orders/{mko_id}/claim/reject"),
+    **dict.fromkeys(("/api/makloon-orders/{mko_id}/claim/approve", "/api/makloon-orders/{mko_id}/claim/reject", "/api/purchase-returns/{return_id}/approve"),
                     "angka yang dilihat pemutus hanya dibandingkan, tidak ditulis"),
 }
 

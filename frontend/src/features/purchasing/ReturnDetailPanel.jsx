@@ -65,7 +65,7 @@ const toPanelItems = (ret) => (ret.items || []).map((it) => ({
 
 // G3-A — `currentUser` diteruskan ke bar dokumen retur (tombol cetak/WA menurut izin).
 export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete, canDecideRolls, onClose, onChanged,
-  currentUser, bolehIsiHarga = false,
+  currentUser, bolehIsiHarga = false, bolehKirim = false,
   onSubmit, onApprove, onReject, onDelete,
   onShip, onSupplierAccept, onSupplierReject, onGoodsBack, onPartialGoodsBack, onReverse }) {
   const { lingkupGudang } = useEntityScope() || {};
@@ -203,8 +203,8 @@ export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete,
       <ReturnTimeline ret={ret} jenis="beli" posisi={false} />
 
       {/* R4 — Supplier RMA lifecycle actions */}
-      {ret.supplier_flow && canApprove && ret.status === "approved" && !["accepted_supplier", "goods_back"].includes(ss) && (
-        <Bagian garis judul="Jawaban pemasok" testId="rma-actions">
+      {ret.supplier_flow && (canApprove || (bolehKirim && ss === "requested_supplier")) && ret.status === "approved" && !["accepted_supplier", "goods_back"].includes(ss) && (
+        <Bagian garis judul={ss === "requested_supplier" ? "Barang siap dikirim ke pemasok" : "Jawaban pemasok"} testId="rma-actions">
 
           {ss === "requested_supplier" && (
             <Button jenis="utama" icon={Truck} testId="rma-ship-btn" onClick={() => onShip && onShip(ret)}>Kirim ke pemasok</Button>

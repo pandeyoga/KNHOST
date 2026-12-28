@@ -48,12 +48,8 @@ def _di_po(po: Dict[str, Any], pid: str) -> bool:
 
 
 async def _produk_po(po: Dict[str, Any], pid: str) -> str:
-    """Barang di PO yang datang sebagai barang ini: dirinya, atau (roll yang mutunya turun sesudah QC, G1-I) varian mutu lain yang ada di PO."""
-    di_po = {x.get("product_id") for x in po.get("items") or []}
-    if pid in di_po or not pid:
-        return pid
-    from services.grade_variant_service import saudara_grade
-    return next((x["id"] for x in await saudara_grade(pid) if x["id"] in di_po), pid)
+    """Barang di PO yang datang sebagai barang ini (`retur_tanpa_harga.barang_di_po`); yang tidak ada di PO = dirinya."""
+    return await _harga.barang_di_po(po, pid) or pid
 
 
 async def _ke_dasar(po: Dict[str, Any], prod: Dict[str, Any], jumlah: float) -> float:
@@ -84,7 +80,7 @@ async def sumber_harga(prod: Dict[str, Any], *, po: Optional[Dict[str, Any]], su
     """Harga per satuan dasar, tanpa PPN, untuk barang yang tidak ada di PO-nya atau diretur tanpa PO: {price, source, ref}. {} = harganya ada di
     PO-nya (0 = gratis), jadi tidak perlu sumber lain."""
     from services.purchase_return_service import harga_retur
-    if po and _di_po(po, await _produk_po(po, prod.get("id") or "")):
+    if po and await _harga.barang_di_po(po, prod.get("id") or ""):
         return {}
     return await harga_retur(prod, supplier_id=supplier_id, entity_id=entity_id, rolls=rolls)
 
@@ -177,7 +173,7 @@ async def hargai(items: List[Dict[str, Any]], po: Optional[Dict[str, Any]], *, k
         harga = await _harga_belum_ditagih(po, prod, asal, per, bersih)
         v2 = harga * q2 * 100
         asal_harga = {"price_source": "tagihan", "price_ref": ", ".join(sorted(tagihan["nomor"]))} if q1 else \
-            {"price_source": "po", "price_ref": po.get("po_number") or ""} if _di_po(po, pid) else {}
+            {"price_source": "po" if harga > 0 else _harga.GRATIS, "price_ref": po.get("po_number") or ""} if _di_po(po, pid) else {}
         if it.get("harga_ketik") and v1 > 0:   # pemasok menyetujui potongan yang lebih rendah; yang belum ditagih tetap sebesar penerimaannya
             skala = min(1.0, float(it["harga_ketik"]) * q1 * per * 100 / v1)
             v1, p1 = v1 * skala, p1 * skala

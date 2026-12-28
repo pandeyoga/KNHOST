@@ -6,7 +6,7 @@ from services import approval_policy_service as _aps   # KP-T4 — satu tabel ke
 from dependencies import require_any_permission, require_permission, audit
 from core_utils import safe_doc
 from entity_scope import EntityContext, entity_ctx, resolve_list_scope, guard_doc, pastikan_akses, resolve_requested_entity
-from schemas import (PurchaseReturnCreate, PurchaseReturnDecision, PurchaseReturnPriceIn,
+from schemas import (PurchaseReturnCreate, PurchaseReturnApproval, PurchaseReturnDecision, PurchaseReturnPriceIn,
                      SupplierShipInput, SupplierAcceptInput, SupplierRejectInput, GoodsBackInput)
 from schemas_return_rolls import ReturnRollDecisionsIn
 from services import purchase_return_service as svc
@@ -27,7 +27,7 @@ async def _guard(return_id: str, request: Request) -> Dict[str, Any]:
     """KN-A05 — seluruh siklus retur beli dijaga entitas sebelum service dipanggil."""
     doc = safe_doc(await db.purchase_returns.find_one({"id": return_id}, {"_id": 0}))
     await guard_doc(request, "purchase_returns", doc, not_found="Retur tidak ditemukan")
-    return retur_tanpa_harga.tandai(doc)
+    return (await retur_tanpa_harga.untuk_layar([doc]))[0]
 
 
 @router.get("/purchase-returns")
@@ -56,8 +56,8 @@ async def list_purchase_returns(
             q = merge_query(q, cari)
         items, total = await fetch_page(db.purchase_returns, q, page, page_size, sort_field="created_at", sort_dir=-1,
                                         total=await saring_posisi.jumlah(BELI, db.purchase_returns, dasar, posisi) if posisi else None)
-        return envelope(await sisipkan_posisi(BELI, [retur_tanpa_harga.tandai(r) for r in items]), total, page, page_size)
-    docs = await sisipkan_posisi(BELI, [retur_tanpa_harga.tandai(r) for r in await db.purchase_returns.find(q, {"_id": 0}).sort("created_at", -1).to_list(500)])
+        return envelope(await sisipkan_posisi(BELI, await retur_tanpa_harga.untuk_layar(items)), total, page, page_size)
+    docs = await sisipkan_posisi(BELI, await retur_tanpa_harga.untuk_layar(await db.purchase_returns.find(q, {"_id": 0}).sort("created_at", -1).to_list(500)))
     return {"items": docs, "total": len(docs)}
 
 
@@ -131,6 +131,7 @@ async def create_purchase_return(payload: PurchaseReturnCreate, request: Request
         for d in docs:   # G3-A — satu isian petugas: tidak meninggalkan sebagian (retur baru ini belum berdampak apa pun)
             await svc.delete_purchase_return(d["id"], boleh=("draft", "pending_approval"))
         raise
+    docs = await retur_tanpa_harga.untuk_layar(docs)
     return {**docs[0], **({"pecahan": [{**{k: d.get(k) for k in ("id", "number", "entity_id")},
                                          "roll_ids": [r for it in d.get("items") or [] for r in it.get("roll_ids") or []]} for d in docs]} if len(docs) > 1 else {})}
 
@@ -188,12 +189,11 @@ async def purchase_return_price(request: Request, product_id: str = Query(...), 
     pt = (po or {}).get("entity_id") or next((r["owner_entity_id"] for r in rolls if r.get("owner_entity_id")), "") or resolve_requested_entity(ctx, entity_id or None)
     from services.nilai_retur_beli import harga_satuan
     h = await harga_satuan(prod, po=po, supplier_id=supplier_id or (po or {}).get("supplier_id") or "", entity_id="" if pt == "all" else pt, rolls=rolls)
-    asal = {"roll": "Dari biaya beli roll yang dipilih, tanpa ongkos masuk dan PPN", "po": f"Harga di {h['ref']}, tanpa PPN", "tagihan": f"Harga di tagihan {h['ref']}, tanpa PPN", "last_po": f"Harga beli terakhir di {h['ref']}, tanpa PPN"}
+    asal = {retur_tanpa_harga.GRATIS: f"Barang gratis di {h['ref']}, jadi nilai returnya Rp 0", "roll": "Dari biaya beli roll yang dipilih, tanpa ongkos masuk dan PPN", "po": f"Harga di {h['ref']}, tanpa PPN", "tagihan": f"Harga di tagihan {h['ref']}, tanpa PPN", "last_po": f"Harga beli terakhir di {h['ref']}, tanpa PPN"}
     return {"price": 0 if h["source"] == "roll" else h["price"], **({"unit_cost": h["price"]} if h["source"] == "roll" else {}), "source": h["source"], "unit": prod.get("base_unit") or "",
-            "note": asal.get(h["source"], "Dari daftar harga atau kontrak pemasoknya, tanpa PPN") if h["price"] > 0 else
-            f"Harganya Rp 0 di {h['ref']}, jadi returnya Rp 0 juga." if h["source"] in ("po", "tagihan") else
-            (retur_tanpa_harga.MENUNGGU if "harga_beli" in await tersembunyi_untuk(user) else
-             f"Harga beli {prod.get('sku') or 'barang ini'} belum ada di PO mana pun. Isi harganya, atau kosongkan: returnya tetap tersimpan dan menunggu harga dari Pembelian.")}
+            "note": asal.get(h["source"], "Dari daftar harga atau kontrak pemasoknya, tanpa PPN") if h["price"] > 0 or h["source"] in (retur_tanpa_harga.GRATIS, "tagihan") else
+            (f"Menunggu harga dari {await retur_tanpa_harga.ditunggu()}" if "harga_beli" in await tersembunyi_untuk(user) else
+             f"Harga beli {prod.get('sku') or 'barang ini'} belum ada di PO mana pun. Isi harganya, atau kosongkan: returnya tetap tersimpan dan menunggu harga dari {await retur_tanpa_harga.ditunggu()}.")}
 
 
 @router.get("/purchase-returns/{return_id}")
@@ -248,7 +248,7 @@ async def fill_purchase_return_price(return_id: str, payload: PurchaseReturnPric
 
 @router.post("/purchase-returns/{return_id}/approve")
 async def approve_purchase_return(return_id: str, request: Request,
-                                  payload: PurchaseReturnDecision = PurchaseReturnDecision()) -> Dict[str, Any]:
+                                  payload: PurchaseReturnApproval = PurchaseReturnApproval()) -> Dict[str, Any]:
     user = await require_permission(request, "purchase_return", "approve")
     from services import nilai_retur_beli as _nilai
     tersimpan = await _guard(return_id, request)
@@ -290,8 +290,11 @@ async def reject_purchase_return(return_id: str, request: Request,
 @router.post("/purchase-returns/{return_id}/ship-to-supplier")
 async def ship_purchase_return_to_supplier(return_id: str, request: Request,
                                            payload: SupplierShipInput = SupplierShipInput()) -> Dict[str, Any]:
-    user = await require_permission(request, "purchase_return", "approve")
-    await _guard(return_id, request)
+    """PP-07 — mencatat barangnya berangkat, sesudah returnya disetujui: pekerjaan yang membuat retur di gudang itu (yang dikabari "Kirim barang retur ke
+    pemasok"). Menyetujui dan mencatat jawaban pemasok tetap `purchase_return.approve`."""
+    user = await require_any_permission(request, [("purchase_return", "approve"), ("purchase_return", "create")])
+    cur = await _guard(return_id, request)
+    await wajib_di_gudang(await entity_ctx(request), cur.get("warehouse_id"), "mengirim barang retur dari gudang ini")
     try:
         doc = await svc.ship_to_supplier(return_id, actor=user.get("name", "Admin"),
                                          notes=payload.notes, carrier=payload.carrier,

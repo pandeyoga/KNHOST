@@ -778,7 +778,8 @@ dan `harga_dipastikan`. Dasar PPN juga dicatat di `supplier_contracts`, `supplie
 (PO lama: kalimat). `purchase_returns.barang_termasuk_ppn` = PO lama yang barangnya dinilai beserta PPN; `items[].price_source`/`price_ref` = asal harga returnya (`tagihan`, `po`, `roll`, `last_po`, `manual`, `diisi`).
 `purchase_returns.harga_belum_diisi` (di baris dan dokumennya) = tidak ada satu pun sumber harganya; barang yang ada di PO-nya dengan harga 0 = gratis, bukan ini. Nilainya `null`
 (bukan 0), dan pembaca memakai `retur_tanpa_harga.tandai`, jadi yang tersimpan 0 pun tampil kosong. Tidak bisa disetujui atau dibukukan sampai terisi;
-diisi lewat `POST /purchase-returns/{id}/price` (`price_source` "diisi", `harga_diisi_oleh`/`_id`/`_at`).
+diisi lewat `POST /purchase-returns/{id}/price` (`price_source` "diisi", `harga_diisi_oleh`/`_id`/`_at` = yang terakhir;
+`harga_riwayat[]` = {by, by_id, at, prices[{line, price}]} semua pengisian, semuanya dihitung pengaju).
 ℹ️ PO hasil realisasi membawa jejak sourcing per baris: `contract_id`/`contract_number`,
    `supplier_item_id`/`supplier_sku`/`supplier_item_name`, `price_source`, `sourcing_explain[]`,
    `pr_line_no`; order-level `source_pr_line_nos[]`, `contract_ids[]`.

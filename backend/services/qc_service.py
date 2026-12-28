@@ -188,9 +188,10 @@ async def _create_qc_return(task: Dict[str, Any], po: Optional[Dict[str, Any]], 
         return safe_doc(ada)
     product = safe_doc(await db.products.find_one({"id": task["product_id"]}, {"_id": 0})) or {}
     product.setdefault("id", task["product_id"])
-    from services import harga_beli
+    from services import harga_beli, retur_tanpa_harga
     from services import nilai_retur_beli as _nilai
-    baris_po = next((it for it in (po or {}).get("items") or [] if it.get("product_id") == task["product_id"]), {})
+    di_po = await retur_tanpa_harga.barang_di_po(po, task["product_id"])   # roll yang mutunya turun: barang di PO-nya
+    baris_po = next((it for it in (po or {}).get("items") or [] if di_po and it.get("product_id") == di_po), {})
     base_unit = product.get("base_unit", "meter")
     unit = baris_po.get("unit") or task.get("unit") or base_unit
     # PP-07 — PO-nya tidak berharga = biaya beli rollnya atau harga beli terakhir, bukan harga jual; tidak ada juga = kosong dan menunggu diisi.

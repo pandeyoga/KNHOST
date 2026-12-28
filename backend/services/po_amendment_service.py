@@ -325,9 +325,9 @@ async def _terapkan(po: Dict[str, Any], payload, actor: Dict[str, Any], reason: 
     tax_mode = pajak_lama if payload.tax_mode is None else payload.tax_mode.strip().lower()
     if ganti_pemasok and payload.tax_mode is None and not has_receipt:   # pilihan "Tanpa PPN" milik pemasok lama tidak menempel
         tax_mode = (await pajak_pemasok(sup["supplier_id"], entity_id, kecuali_po=po["id"]))["tax_mode"]
-    if has_receipt and ganti_pemasok and (po.get("supplier_id") or sup["supplier_name"] != (po.get("supplier_name") or "")):   # menautkan nama lama ke data pemasoknya boleh
-        raise HTTPException(status_code=400, detail=f"Sebagian barang PO ini sudah diterima dari {po.get('supplier_name') or 'pemasoknya'}, jadi pemasoknya tidak bisa diganti. "
-                            f"Tutup sisa PO ini, lalu buat PO baru untuk {sup['supplier_name'] or 'pemasok penggantinya'}.")
+    if ganti_pemasok and (po.get("supplier_id") or sup["supplier_name"] != (po.get("supplier_name") or "")):   # menautkan nama lama ke data pemasoknya boleh
+        if terkunci := await alasan_pemasok_terkunci(po):
+            raise HTTPException(status_code=400, detail=terkunci)
     if has_receipt and tax_mode != pajak_lama:
         raise HTTPException(status_code=400, detail="Sebagian barangnya sudah diterima dan dinilai menurut PPN PO ini, jadi pilihan PPN-nya tidak bisa diubah lagi.")
     asal_ppn = harga_beli.dasar_ppn(po)
@@ -478,6 +478,21 @@ async def _terapkan(po: Dict[str, Any], payload, actor: Dict[str, Any], reason: 
 
     updated_full = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0})
     return {"po": updated_full, "needs_approval": needs_approval, "warnings": [*disamakan, *await _peringatan(po, updated_full, ganti_pemasok, payload)]}
+
+
+async def alasan_pemasok_terkunci(po: Dict[str, Any]) -> str:
+    """Mengapa pemasok PO ini tidak bisa diganti ("" = bisa). Terkunci sejak penerimaannya dibuka, bukan sesudah ditutup; yang dibatalkan membukanya lagi."""
+    from services.grn_state import TERMINAL
+    tidak_bisa = "jadi pemasoknya tidak bisa diganti."
+    if any(float(it.get("received_qty") or 0) > 0 for it in po.get("items") or []):
+        return f"Sebagian barang PO ini sudah diterima, {tidak_bisa} Tutup sisa PO ini, lalu buat PO baru untuk pemasok penggantinya."
+    datang = await db.goods_receipts.find_one({"status": {"$nin": list(TERMINAL)}, "$or": [{"source.po_ids": po["id"]}, {"lines.target.po_id": po["id"]}]}, {"_id": 0, "number": 1})
+    if datang:
+        return f"Kedatangan Barang {datang.get('number') or ''} untuk PO ini sedang dibuka, {tidak_bisa} Batalkan kedatangan itu dulu bila barangnya memang dari pemasok lain."
+    tugas = await db.wms_tasks.find({"po_id": po["id"], "flow_type": "inbound", "status": {"$ne": "cancelled"}}, {"_id": 0, "id": 1, "received_qty": 1}).to_list(None)
+    if any(float(t.get("received_qty") or 0) > 0 for t in tugas) or await db.inventory_rolls.find_one({"grn_task_id": {"$in": [t["id"] for t in tugas]}, "status": "receiving"}, {"_id": 1}):
+        return f"Barang PO ini sedang diterima di gudang, {tidak_bisa} Batalkan penerimaannya di gudang dulu bila barangnya memang dari pemasok lain."
+    return ""
 
 
 async def _lepas_ppn(po: Dict[str, Any], baris: List[Dict[str, Any]], entity_id: str) -> List[str]:

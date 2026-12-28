@@ -83,3 +83,17 @@ test("nilai yang tampil ikut dikirim saat menyetujui, dan nilai barunya dimuat b
   await klik(q("return-detail-approve")); await tunggu(60);
   expect(axios.post.mock.calls[1][1]).toEqual({ notes: "", nilai_dilihat: 1119990 });
 });
+
+test("petugas gudang tanpa izin menyetujui mencatat barangnya berangkat, tetapi tidak menjawab atas nama pemasok", async () => {
+  const lihat = async (r) => {
+    jawab = { "/api/purchase-returns": { items: [r], total: 1 }, [`/api/purchase-returns/${r.id}`]: r };
+    await pasang(<PurchaseReturns currentUser={{ name: "Gudang", permissions: { purchase_return: ["view", "create"] } }} selectedEntity="ent_ksc" />);
+    await klik(q(`return-row-${r.id}`));
+  };
+  await lihat({ ...RETUR, status: "approved" });
+  expect(q("rma-ship-btn").textContent).toContain("Kirim ke pemasok");
+  expect(q("return-detail-approve")).toBe(null);
+  act(() => root.unmount()); document.body.innerHTML = "";
+  await lihat({ ...RETUR, status: "approved", supplier_status: "shipped_supplier" });
+  expect([q("rma-actions"), q("rma-accept-btn")]).toEqual([null, null]);
+});

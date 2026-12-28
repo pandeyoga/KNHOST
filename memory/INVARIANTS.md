@@ -357,8 +357,8 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   dasar PPN-nya lain dihitung ke dasar PO-nya, dan setiap catatan harga menyimpan `price_includes_ppn`. Jumlah kosong atau 0 ditolak, tidak pernah
   menjadi jumlah penuh (`None` = tidak dikirim). Harga Kontrak Pembelian lama yang sama dengan harga jual tidak dipakai sampai dipastikan
   (`pastikan_harga`). Dasar PPN dokumen pembelian dibaca lewat `harga_beli.dasar_ppn`: PO tanpa PPN tidak pernah "sudah termasuk PPN". PPN yang
-  tidak dipilih orang mengikuti pemasoknya (`supplier_service.pajak_pemasok`), dan pemasok serta seluruh pilihan PPN terkunci sesudah ada barang
-  diterima. Revisi menjadi tanpa PPN melepas PPN dari harga PO-nya lewat `po_susun.samakan_ppn`, sama dengan PO baru. Nota retur beli memakai harga
+  tidak dipilih orang mengikuti pemasoknya (`supplier_service.pajak_pemasok`), dan seluruh pilihan PPN terkunci sesudah ada barang
+  diterima; pemasoknya sejak penerimaannya dibuka (`po_amendment_service.alasan_pemasok_terkunci`). Revisi menjadi tanpa PPN melepas PPN dari harga PO-nya lewat `po_susun.samakan_ppn`, sama dengan PO baru. Nota retur beli memakai harga
   beli tanpa PPN, bukan harga jual, dari satu hitungan: `nilai_retur_beli.hargai` (tagihannya, lalu PO; `purchase_return_service.harga_retur`
   hanya sumber untuk yang tidak berharga di sana, lewat `nilai_retur_beli.sumber_harga`). Harga retur yang belum diketahui = kosong (`None`) dan bertanda
   `harga_belum_diisi`, tidak pernah 0; barang yang ada di PO-nya dengan harga 0 atau didiskon habis memang gratis, jadi bernilai 0. Diisi hanya lewat `isi_harga`, dan persetujuan, nota debit, serta
@@ -369,6 +369,11 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   `test_GB_PP07_paket_harga.py`, `test_GB_PP07_pemenang_sample.py`, `test_GB_PP07_pajak_retur.py`, `test_GB_PP07_gudang_tanpa_harga.py`,
   `test_GB_PP07_retur_tanpa_harga.py`,
   `scripts/uji_mati/kontrak_tarik.py`, `scripts/uji_mati/retur_ppn.py`.
+- **INV-UANG-GUDANG-01 — angka baru di dokumen pembelian dinyatakan uang atau bukan uang (PP-07).** Petugas gudang membaca jumlah, panjang, roll, hari, persen, dan
+  urutan, tidak pernah uang. Yang diperiksa bukan daftar uangnya, melainkan kebalikannya: setiap angka di pesanan pembelian, retur ke pemasok, penerimaan, tagihan, dan
+  kontrabon harus terdaftar di `nominal_registry.ANGKA_BUKAN_UANG`, atau disamarkan. Isian baru yang belum dinyatakan = MERAH. Dua pemeriksa memakai daftar yang sama:
+  `scripts/guardrails/verify_angka_gudang.py` (+`--self-test`) membaca kode yang menulis angkanya, jadi juga merah sebelum ada data uji yang mengisinya;
+  `tests_mem/test_GB_PP07_gudang_angka_dikenal.py` membaca semua jawaban keluarga dokumen itu sebagai petugas gudang, dengan dokumen yang isiannya terisi semua.
 
 ## 28 Des 2026: satu pekerjaan, satu pintu (PP-01, keputusan pemilik P1 sampai P4)
 Kedelapannya dijalankan sekaligus oleh `scripts/guardrails/verify_satu_pintu.py` (di gate statik, ±27 detik). Yang menahan hanya masalah baru. Masalah lama tercatat satu baris

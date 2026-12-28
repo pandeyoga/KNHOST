@@ -519,8 +519,8 @@ async def supplier_360(supplier_id: str, ledgers: Optional[Sequence[str]] = None
             "date": b.get("created_at"), "status": b.get("status"),
             "amount": float(b.get("grand_total", 0) or 0), "entity_id": b.get("entity_id"),
         })
-    from services.retur_tanpa_harga import tandai
-    rets = [tandai(r) for r in rets]   # PP-07 — yang menunggu harga tampil kosong, bukan Rp 0
+    from services.retur_tanpa_harga import untuk_layar
+    rets = await untuk_layar(rets)   # PP-07 — yang menunggu harga tampil kosong, bukan Rp 0
     for r in rets:
         documents.append({
             "doc_type": "purchase_return", "label": "Retur Beli",

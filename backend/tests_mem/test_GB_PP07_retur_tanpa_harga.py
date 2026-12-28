@@ -1,5 +1,6 @@
 """PP-07 — barang yang harga belinya tidak diketahui tetap bisa diretur gudang; uangnya menunggu harga dari Pembelian, tidak pernah Rp 0."""
 import asyncio
+import uuid
 
 import pytest
 
@@ -63,7 +64,7 @@ async def test_gudang_menyimpan_dan_mengirim_retur_tanpa_harga(klien, db, d, gud
     assert lihat["harga_belum_diisi"] is True and not [k for k in UANG if lihat.get(k) is not None] and lihat["items"][0].get("price") is None, lihat
     assert "Isi harga beli" in str(lihat["posisi"]), lihat["posisi"]   # yang ditunggu: Pembelian, bukan penyetuju
     note = (await klien.get("/api/purchase-returns/price", headers=gudang, params={"supplier_id": d["sup"], "product_id": pid, "entity_id": KSC})).json()["note"]
-    assert "Isi harganya" not in note and "Pembelian" in note, note   # orang gudang tidak disuruh mengisi yang terkunci
+    assert "Isi harganya" not in note and note.startswith("Menunggu harga dari "), note   # orang gudang tidak disuruh mengisi yang terkunci
 
 
 async def _retur_jual(db, d, pid):
@@ -217,6 +218,112 @@ async def test_roll_dikeluarkan_dari_retur_tanpa_harga(klien, kepala_admin, db, 
     r = await klien.post(f"/api/purchase-returns/{x['id']}/roll-decisions", headers=kepala_admin, json={"decisions": [{"roll_id": b, "decision": "reject", "reason": "tidak jadi diretur"}]})
     assert r.status_code == 200 and (await _belum(db, x["id"]))["items"][0]["quantity"] == 40, r.text
     assert (await _isi(klien, kepala_admin, x["id"], 1_000)).json()["total_amount"] == 40_000
+
+
+async def test_semua_pengisi_harga_tercatat_dan_dihitung_pengaju(klien, kepala_admin, db, d, akun, sesi):
+    """Aturan dua orang menyala: yang pernah mengisi harganya tidak bisa menyetujui, walau orang lain mengubahnya sesudah itu."""
+    from services import config_resolver as resolver
+    pid = await barang(db)
+    x = (await _retur(klien, kepala_admin, d, pid, roll_ids=[await _roll(db, d, pid)])).json()
+    satu, dua, tiga = [await akun("manager") for _ in "123"]
+    for u, harga in ((satu, 42_000), (dua, 43_000)):
+        assert (await _isi(klien, await sesi(u), x["id"], harga)).status_code == 200
+    kini = await db.purchase_returns.find_one({"id": x["id"]}, {"_id": 0})
+    assert [(r["by_id"], r["prices"][0]["price"]) for r in kini["harga_riwayat"]] == [(satu["id"], 42_000), (dua["id"], 43_000)], kini.get("harga_riwayat")
+    await resolver.set_value("kontrol.retur_pembelian.min_orang", "2", scope_type="entity", scope_id=KSC, reason="uji dua orang")
+    try:
+        for u in (satu, dua):
+            r = await klien.post(f"/api/purchase-returns/{x['id']}/approve", headers=await sesi(u), json={})
+            assert r.status_code == 403, (u["name"], r.text)
+        assert (await klien.post(f"/api/purchase-returns/{x['id']}/approve", headers=await sesi(tiga), json={})).status_code == 200
+    finally:
+        await resolver.set_value("kontrol.retur_pembelian.min_orang", "1", scope_type="entity", scope_id=KSC, reason="uji selesai")
+    ev = (await klien.get(f"/api/purchase-returns/{x['id']}/timeline", headers=kepala_admin)).json()["events"]
+    assert len([e for e in ev if e.get("title") == "Harga beli diisi" or "Harga beli diisi" in str(e)]) == 2, ev
+
+
+@pytest.mark.parametrize("cara", ["po", "roll_asal", "qc"])
+async def test_barang_gratis_tetap_nol_walau_pernah_dibeli(klien, kepala_admin, db, d, cara):
+    """PO bonus berharga 0; barang yang sama pernah dibeli 50.000. Returnya tetap 0, bukan harga pembelian yang lain."""
+    from services.qc_service import _create_qc_return
+    pid = await barang(db)
+    await po_lama(db, d, pid, harga=50_000, unit="yard")
+    bonus = await po_lama(db, d, pid, harga=0, unit="yard", hari=1)
+    if cara == "qc":
+        x = await _create_qc_return({"id": uid("wms"), "product_id": pid, "warehouse_id": d["transit"], "po_id": bonus["id"], "unit": "yard"}, bonus, 40, "cacat", "Uji")
+    else:
+        rid = await _roll(db, d, pid, po_id=bonus["id"])
+        x = (await _retur(klien, kepala_admin, d, pid, roll_ids=[rid], **({"po_id": bonus["id"]} if cara == "po" else {}))).json()
+        q = {"supplier_id": d["sup"], "product_id": pid, "entity_id": KSC, "roll_ids": rid, **({"po_id": bonus["id"]} if cara == "po" else {})}
+        j = (await klien.get("/api/purchase-returns/price", headers=kepala_admin, params=q)).json()
+        assert j["price"] == 0 and "gratis" in j["note"], j
+    assert (x["harga_belum_diisi"], x["items"][0]["price"], x["total_amount"]) == (False, 0, 0), x
+    lihat = (await klien.get(f"/api/purchase-returns/{x['id']}", headers=kepala_admin)).json()
+    assert (lihat["harga_belum_diisi"], lihat["total_amount"]) == (False, 0), lihat
+
+
+async def test_roll_yang_mutunya_turun_memakai_harga_barang_di_po_nya(klien, kepala_admin, db, d):
+    """Barang di PO-nya mutu A; rollnya kini varian B tanpa biaya. Harganya harga PO-nya, bukan kosong dan bukan gratis."""
+    t = uuid.uuid4().int % 100000
+    await db.product_templates.insert_one({"id": f"tpl{t}", "name": "Kain Mutu", "sku_prefix": f"KF-WV27{t:06d}-L-ABC", "axes": [], "status": "active"})
+    for g in "AB":
+        await db.products.insert_one({"id": f"mutu{t}{g}", "sku": f"KF-WV27{t:06d}-L-ABC-002-{g}", "name": "Kain Mutu", "template_id": f"tpl{t}", "nomor_warna": 2, "grade": g, "base_unit": "yard",
+                                      "status": "active", "price": 95_000})
+    po = await po_lama(db, d, f"mutu{t}A", harga=50_000, unit="yard")
+    x = (await _retur(klien, kepala_admin, d, f"mutu{t}B", po_id=po["id"], roll_ids=[await _roll(db, d, f"mutu{t}B", grade="B", po_id=po["id"])])).json()
+    assert (x["items"][0]["price"], x["total_amount"], x["harga_belum_diisi"]) == (50_000, 2_000_000, False), x
+
+
+async def test_menyebut_siapa_yang_ditunggu_dari_matriks_izin(klien, kepala_admin, db, d, gudang, peran_tanpa_acuan):
+    """Bawaannya Manajer dan Keuangan. Peran buatan pemilik yang diberi izinnya ikut disebut; tidak ada nama peran yang ditulis tetap."""
+    from role_registry import role_label
+    pid = await barang(db)
+    x = (await _retur(klien, gudang, d, pid, roll_ids=[await _roll(db, d, pid)])).json()
+    lihat = (await klien.get(f"/api/purchase-returns/{x['id']}", headers=gudang)).json()
+    assert set(lihat["harga_ditunggu"].split(" atau ")) == {role_label("manager"), role_label("finance")}, lihat["harga_ditunggu"]
+    assert lihat["harga_ditunggu"] in str(lihat["posisi"]["langkah"]), lihat["posisi"]
+    q = {"supplier_id": d["sup"], "product_id": pid, "entity_id": KSC}
+    assert (await klien.get("/api/purchase-returns/price", headers=gudang, params=q)).json()["note"] == f"Menunggu harga dari {lihat['harga_ditunggu']}"
+    daftar = (await klien.get("/api/purchase-returns", headers=gudang)).json()["items"]
+    assert next(r for r in daftar if r["id"] == x["id"])["harga_ditunggu"] == lihat["harga_ditunggu"]
+    await peran_tanpa_acuan({"purchase_return": ["view", "update"]}, label="Staf Pembelian Uji")
+    assert "Staf Pembelian Uji" in (await klien.get(f"/api/purchase-returns/{x['id']}", headers=gudang)).json()["harga_ditunggu"]
+
+
+# ═══ Mencatat barangnya berangkat ═════════════════════════════════════════════════════════════════
+@pytest.fixture
+async def per_lokasi():
+    """Pengaturan "petugas gudang hanya lihat lokasinya" menyala selama uji."""
+    from services import location_scope
+    from services.config_resolver import set_value
+    for nyala in (True, False):
+        await set_value("wms.location_scope_enforced", nyala, scope_type="global", actor="Uji", reason="uji pagar gudang")
+        location_scope.invalidate()
+        if nyala:
+            yield
+
+
+async def test_gudang_mencatat_keberangkatan_sesudah_disetujui(klien, kepala_admin, db, d, akun, sesi, per_lokasi):
+    """Yang membuat retur di gudangnya mencatat barangnya berangkat; menyetujui tetap izinnya sendiri, dan gudang lain tidak bisa."""
+    pid = await barang(db)
+    await po_lama(db, d, pid, harga=50_000, unit="yard")
+    for tempat, boleh in ((d["simpan"], True), (d["transit"], False)):
+        u = await akun("warehouse")
+        await db.users.update_one({"id": u["id"]}, {"$set": {"location_warehouse_ids": [tempat]}})
+        petugas = await sesi(u)
+        x = (await _retur(klien, kepala_admin, d, pid, roll_ids=[await _roll(db, d, pid)], supplier_flow=True)).json()
+        kirim = {"ship_method": "expedition", "carrier": "JNE", "tracking_no": "R1"}
+        r = await klien.post(f"/api/purchase-returns/{x['id']}/ship-to-supplier", headers=petugas, json=kirim)
+        assert r.status_code in (400, 403, 404), r.text   # belum disetujui
+        assert (await klien.post(f"/api/purchase-returns/{x['id']}/approve", headers=petugas, json={})).status_code in (403, 404)
+        assert (await klien.post(f"/api/purchase-returns/{x['id']}/approve", headers=kepala_admin, json={})).status_code == 200
+        r = await klien.post(f"/api/purchase-returns/{x['id']}/ship-to-supplier", headers=petugas, json=kirim)
+        kini = await db.purchase_returns.find_one({"id": x["id"]}, {"_id": 0})
+        if boleh:
+            assert r.status_code == 200 and (kini["supplier_status"], kini["shipped_by"], kini["carrier"]) == ("shipped_supplier", u["name"], "JNE"), r.text
+            assert (await klien.post(f"/api/purchase-returns/{x['id']}/supplier-accept", headers=petugas, json={"outcome": "ap_credit"})).status_code == 403
+        else:
+            assert r.status_code in (403, 404) and kini["supplier_status"] == "requested_supplier", r.text
 
 
 # ═══ Tidak pernah dihitung nol diam-diam ══════════════════════════════════════════════════════════

@@ -381,6 +381,22 @@ def samarkan_gudang(body: Any, path: str = "", pembaca_id: str = "") -> Any:
     return kembalikan_isian_sendiri(body, out, pembaca_id) if pembaca_id and path.startswith(ISIAN_GUDANG) else out
 
 
+_DIKENAL = frozenset().union(*reg.ANGKA_BUKAN_UANG.values())
+
+
+def angka_bukan_uang(jejak: str, path: str = "") -> bool:
+    """Angka di `jejak` (`.items.quantity`; riwayat perubahan `.changes.to[item_qty]`) terdaftar sebagai bukan uang? Yang belum terdaftar dianggap uang yang
+    bocor: pemeriksanya merah sampai isian itu disamarkan atau didaftarkan (`nominal_registry.ANGKA_BUKAN_UANG`)."""
+    if path.endswith(reg.HITUNGAN_DOKUMEN):
+        return True
+    if jejak.endswith("]"):
+        return jejak[jejak.index("[") + 1:-1] in reg.PERUBAHAN_BUKAN_UANG
+    ruas = jejak.strip(".").split(".")
+    if jejak in _DIKENAL or ruas[-1] in _DIKENAL or ".".join(ruas[-2:]) in _DIKENAL:
+        return True
+    return any(p in reg.PETA_BUKAN_UANG or f"{path.rsplit('/', 1)[-1]}.{p}" in reg.PETA_BUKAN_UANG for p in ruas[:-1])
+
+
 def _total_penawaran(o: Any) -> Any:
     """`total` pada baris pemasok RFQ = nilai penawarannya (di amplop daftar = banyaknya RFQ, tidak disentuh)."""
     if isinstance(o, list):

@@ -149,11 +149,16 @@ test("revisi menjadi tanpa PPN: harga PO-nya dilepas PPN-nya dan angka sebelumny
 });
 
 test("revisi sesudah ada barang diterima: pemasok dan seluruh pilihan PPN terkunci", async () => {
-  await pasang(<POAmendModal po={{ ...PO, items: [{ ...PO.items[0], received_qty: 40 }, PO.items[1]] }} suppliers={PEMASOK} onSubmit={() => {}} onClose={() => {}} />);
+  await pasang(<POAmendModal po={{ ...PO, pemasok_terkunci: "Sebagian barang PO ini sudah diterima, jadi pemasoknya tidak bisa diganti. Tutup sisa PO ini, lalu buat PO baru.", items: [{ ...PO.items[0], received_qty: 40 }, PO.items[1]] }} suppliers={PEMASOK} onSubmit={() => {}} onClose={() => {}} />);
   expect([q("po-amend-tax-mode").disabled, q("po-amend-price-incl").disabled]).toEqual([true, true]);
   expect(q("po-amend-tax-note").textContent).toContain("sudah diterima");
   expect(q("po-amend-supplier-select").disabled).toBe(true);
   expect(q("po-amend-supplier-note").textContent).toContain("buat PO baru");
+});
+
+test("revisi selama barangnya sedang dihitung: pemasok terkunci dengan alasannya, PPN belum", async () => {
+  await pasang(<POAmendModal po={{ ...PO, pemasok_terkunci: "Kedatangan Barang GRN-1 untuk PO ini sedang dibuka." }} suppliers={PEMASOK} onSubmit={() => {}} onClose={() => {}} />);
+  expect([q("po-amend-supplier-select").disabled, q("po-amend-supplier-note").textContent, q("po-amend-tax-mode").disabled]).toEqual([true, "Kedatangan Barang GRN-1 untuk PO ini sedang dibuka.", false]);
 });
 
 test("jejak harga: isian terpisah menjadi kalimat, kalimat PO lama tetap, dan yang tersamar tidak menyebut angka", () => {

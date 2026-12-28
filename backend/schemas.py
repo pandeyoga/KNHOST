@@ -29,7 +29,7 @@ from schemas_purchasing import (  # noqa: F401 — re-export Purchasing/Procurem
     InputTaxInvoiceCreate, InputTaxInvoiceCancel,
     RFQItemInput, RFQCreate, RFQQuoteLine, RFQQuoteSubmit, RFQLineAward, RFQAward, RFQDecision,
     RollInspectionInput,
-    PurchaseReturnItem, PurchaseReturnCreate, PurchaseReturnDecision, PurchaseReturnPriceIn,
+    PurchaseReturnItem, PurchaseReturnCreate, PurchaseReturnApproval, PurchaseReturnDecision, PurchaseReturnPriceIn,
     SupplierShipInput, SupplierAcceptInput, SupplierRejectInput,
     GoodsBackRegradeLine, GoodsBackInput, SalesToPurchaseReturnInput,
     POReceiveItem, GRRollLine, GRCompletePayload, QCDecision,

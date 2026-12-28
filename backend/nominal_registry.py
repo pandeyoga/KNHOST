@@ -439,7 +439,49 @@ KUNCI_UANG_GUDANG = frozenset({
     "credit_limit", "revenue",
     "global_price", "customer_price", "min_price", "floor_price", "effective_price",
     "items_discount_total", "blanket_value", "budget_check",   # isi pesanan beli
+    "unbilled_received", "paid_total", "over_billed", "over_paid", "book_value_diff", "purchase_ytd", "value_sen",
 })
+#: PP-07 — kebalikan daftar di atas: angka yang BOLEH dibaca petugas gudang di pesanan pembelian, retur ke pemasok, penerimaan, tagihan, dan kontrabon.
+#: Daftar isian uang selalu kalah cepat dari isian baru, jadi yang diperiksa kebalikannya (`nominal.angka_bukan_uang`): angka yang terbaca dan tidak ada
+#: di sini = pemeriksa MERAH (`tests_mem/test_GB_PP07_gudang_angka_dikenal.py`). Isian baru: samarkan di atas, atau daftarkan di sini bila memang bukan
+#: uang. Nama umum ditulis bersama induknya (`weekdays.value`); diawali titik = tepat di akar jawaban (`.total`).
+ANGKA_BUKAN_UANG: Dict[str, frozenset] = {
+    "jumlah barang": frozenset({
+        "quantity", "quantity_base", "quantity_input", "qty", "qty_base", "base_qty", "doc_qty", "actual_qty", "actual_task_qty", "sum_task_qty", "expected_qty",
+        "ordered_qty", "received_qty", "received_measure", "returned_qty", "rejected_qty", "cancelled_qty", "quarantine_qty", "remaining_qty", "called_qty",
+        "contract_qty", "blanket_qty", "billed_qty", "unbilled_qty", "short_qty", "declared_qty", "counted_qty", "diff_qty", "accepted_qty", "tolerance",
+        "declared_qty_total", "qc_accept_qty", "qc_reject_qty", "accept_qty", "reject_qty", "moved_qty", "replaced_qty", "out_qty", "by_qty", "final_qty", "qty_diff",
+        "qty_remaining", "already_billed_qty", "returned_unbilled_qty", "billable_received", "billable_ordered", "actual_output_qty", "actual_byproduct_qty",
+        "sisa_qty", "qty_belum_ditagih", "lines.measured", "lines.diff", ".expected", ".counted", ".extra", "sample_min",
+        "vs_remaining", "options.remaining", "counted.qty", "declared.qty"}),
+    "ukuran dan berat": frozenset({"length_initial", "length_remaining", "length_m", "length_yd", "length", "length_base", "weight_kg", "actual_kg", "kg", "colors", "repeats"}),
+    "jumlah roll": frozenset({
+        "rolls", "qty_rolls", "qty_rolls_scanned", "received_rolls", "total_rolls", "inspected_rolls", "required_rolls", "declared_rolls", "counted_rolls", "diff_rolls", "flagged_rolls", "goods_back_regraded",
+        "rejected_rolls_back_damaged"}),
+    "hari": frozenset({
+        "age_days", "net_days", "sla_days", "verify_sla_days", "window_days", "lead_time_days", "lead_time_days_default", "avg_lead_time_days", "age_threshold_days",
+        "reminder_days_before", "unbilled_gr_age_days", "term_days", "days", "days_outstanding"}),
+    "persen, susut, dan tarif": frozenset({
+        "diff_pct", "issue_rate_pct", "coverage_pct", "manual_pct", "variance_pct", "threshold_pct", "warn_threshold_pct", "max_deviation_pct", "line_qty_tolerance_pct", "tolerance_pct",
+        "receive_tolerance_percent", "qty_tolerance_percent", "price_tolerance_percent", "restocking_fee_pct", "discount_percent", "order_discount_percent", "dp_percent",
+        "ppn_rate", "price_variance_pct", "variance_percent", "sample_pct", "dpp_pembilang", "dpp_penyebut", "tarif", "efektif", "effective_rate", "jumlah_pct", "harga_pct", "fill_rate", "quality_rate", "reject_rate", "rating", "match.score"}),
+    "faktor satuan": frozenset({"factor", "faktor", "supplier_conv_factor", "unit_factor"}),
+    "banyaknya dokumen atau baris": frozenset({
+        ".total", ".pages", "count", "all", "item_count", "bill_count", "return_count", "po_count", "call_off_count", "installment_count", "price_list_count",
+        "open_po_count", "total_pos", "delivered_pos", "billable_count", "disputed_count", "due_soon_count", "overdue_count", "scheduled_count", "unscheduled_count",
+        "waiting_count", "unbilled_gr_po_count", "unbilled_gr_overdue", "grn_count", "claims", "lines", "items_more", "lines_more", "node_count", "edge_count",
+        "truncated", "open_blockers", "open_grns", "closed_grns", "waiting_tasks", "started_legacy", "confirmed", "manual_override", "variance_flagged",
+        "inspection.checked", "inspection.total", "telat", "exceptions_count", "pending_count", "confirmed_count", "ocr_lines_corrected", "ocr_lines_total", "ocr_reads",
+        "grn_with_issue", "not_arrived", "over_remaining", "rolls_mismatch", "short_lines", "changes", "items", "bills",
+        "bills_count", "same_product_lines", "reversal_jes"}),
+    "urutan, halaman, dan versi": frozenset({
+        "page", "page_size", "version", "level", "depth", "order", "line", "line_no", "grn_line_no", "pr_line_no", "source_pr_line_nos", "approval_level_current",
+        "approval_levels_total", "levels", "sort", "seq", "bytes", "weekdays.value", "step_seq"}),
+}
+#: Isian berupa peta (nama kuncinya id, satuan, atau status dokumen): isinya jumlah barang atau banyaknya dokumen.
+PETA_BUKAN_UANG = frozenset({"roll_qtys", "billed_qty_map", "quarantine_by_unit", "source_pr_lines", "by_status", "by_payment", "counts", "locale_votes", "board.summary"})
+#: Isian riwayat perubahan (`{field, from, to}`) yang nilai lama dan barunya bukan uang.
+PERUBAHAN_BUKAN_UANG = frozenset({"item_qty"})
 #: Riwayat perubahan dokumen (`{field, label, from, to}`): `field` yang nilai lama dan barunya uang walau namanya tidak menyebut harga.
 PERUBAHAN_UANG = frozenset({"total", "grand_total"})
 #: Akhir jalur yang isinya hitungan dokumen per status untuk lencana tab (`paid`, `credit_settled` = berapa dokumen), bukan
@@ -451,9 +493,19 @@ HITUNGAN_DOKUMEN = "/status-counts"
 UANG_GUDANG_BACAAN = ("/api/sales-orders", "/api/purchase-orders", "/api/products", "/api/product-templates", "/api/sample-prices",
                       "/api/pos/", "/api/supplier", "/api/return-dispositions", "/api/purchase-requisitions", "/api/rfqs",
                       "/api/interco", "/api/production", "/api/makloon", "/api/rnd", "/api/process-recipes", "/api/po-variance-tasks", "/api/fulfillment",
-                      "/api/contra-bons")
+                      "/api/contra-bons", "/api/vendor-bills")
+#: Uang di tagihan, kontrabon, dan hutang per PO; namanya terlalu umum untuk berlaku di jalur lain.
+_UANG_COCOK = frozenset({"selisih_rp", "selisih_sebelumnya", "dasar_rp", "abaikan_rp", "paling_besar_rp", "ppn_di_barang", "ppn_hitungan", "neto", "sisa_neto", "sisa_ppn"})   # PP-12 — pencocokan faktur dan nilai retur
+_UANG_TAGIHAN = frozenset({
+    "bills_total", "deductions_total", "deductions_applied", "credits_total", "net_payable", "claim_deduction", "claim_deduction_info", "payment_tolerance",
+    "exceptions_value", "total_value", "unbilled_value", "billed_value", "cleared_value", "other_value", "waiting_value", "scheduled_value", "due_soon_value", "disputed_value",
+    "approval_threshold", "approval_threshold_rupiah", "value_tolerance_rupiah", "bills_outstanding", "landed_cost_outstanding", "debit_notes_open", "expected_gl",
+    "gl_balance", "unexplained", "total_balance", "filtered_balance", "ledger_balance", "unlinked_balance", "unposted_variance", "balance", "sen"}) | _UANG_COCOK
 #: G2-D — kunci uang yang hanya berarti uang di jalur itu (di tempat lain namanya dipakai untuk jumlah barang).
 UANG_GUDANG_JALUR: Dict[str, frozenset] = {
+    "/api/purchase-orders": frozenset({"aging", "0-30", "31-60", "61-90", ">90"}) | _UANG_COCOK,   # hutang per umur; isian tagihan dari PO
+    "/api/contra-bons": _UANG_TAGIHAN, "/api/suppliers": _UANG_TAGIHAN, "/api/vendor-bills": _UANG_TAGIHAN,
+    "/api/goods-receipts": frozenset({"spent_usd", "budget_usd", "remaining_usd"}),   # biaya baca foto surat jalan
     "/api/interco": frozenset({"cost", "cost_total", "returned_cost", "margin_pct", "assets", "liabilities", "equity", "opex", "cogs", "urp",
                                "ic_balance", "principal", "total_debit", "total_credit", "returned_tax", "refund_due",
                                "outstanding_total", "total_applied", "outstanding_lent", "outstanding_borrowed", "min_charge"}),

@@ -137,6 +137,8 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
   const canReject = can(currentUser?.permissions, "purchase_return", "reject");
   const canDelete = can(currentUser?.permissions, "purchase_return", "update");
   const canDecideRolls = can(currentUser?.permissions, "purchase_return", "decide_rolls");
+  // PP-07 — mencatat barangnya berangkat = pekerjaan yang membuat returnya di gudang itu; menyetujui tetap izinnya sendiri.
+  const bolehKirim = canApprove || can(currentUser?.permissions, "purchase_return", "create");
   const bolehIsiHarga = can(currentUser?.permissions, "purchase_return", "update") && !lingkupGudang;   // PP-07 — orang gudang tidak melihat harga beli
 
   // P2 — daftar retur beli dipaginasi di server (?page/?page_size/?q/?status).
@@ -286,7 +288,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
         await axios.post(`${API}/purchase-returns/${milik.id}/attachments`, fd, { headers: { "Content-Type": "multipart/form-data" } });
       }
       setError("");   // galat validasi form tadi jangan tertinggal sebagai galat halaman
-      setNotice(`Retur ${res.data.number} dibuat (${res.data.status === "pending_approval" ? "menunggu persetujuan" : "draf"})${uploads.length ? ` · ${uploads.length} foto roll` : ""}. ${res.data.harga_belum_diisi ? `${teksHargaBelum(lingkupGudang)}. ` : ""}${kalimatPecahan(res.data, "retur")}`.trim());
+      setNotice(`Retur ${res.data.number} dibuat (${res.data.status === "pending_approval" ? "menunggu persetujuan" : "draf"})${uploads.length ? ` · ${uploads.length} foto roll` : ""}. ${res.data.harga_belum_diisi ? `${teksHargaBelum(res.data, lingkupGudang)}. ` : ""}${kalimatPecahan(res.data, "retur")}`.trim());
       setShowForm(false);
       setForm({ supplier_id: "", po_id: "", warehouse_id: "", reason: "", notes: "", items: [blankItem], submit_now: true });
       await loadAll();
@@ -588,6 +590,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
         canDelete={canDelete}
         canDecideRolls={canDecideRolls}
         bolehIsiHarga={bolehIsiHarga}
+        bolehKirim={bolehKirim}
         onChanged={async () => {
           try { const r = await axios.get(`${API}/purchase-returns/${detail.id}`); setDetail(r.data); } catch { /* panel tetap */ }
           loadAll();

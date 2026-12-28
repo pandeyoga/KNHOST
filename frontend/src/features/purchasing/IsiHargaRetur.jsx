@@ -7,7 +7,7 @@ import MoneyInput from "../../components/MoneyInput";
 import { apiErrorText } from "../../utils/apiError";
 import { teksBaku } from "../../utils/decimalInput";
 import { Bagian, Isian } from "./daftarBagian";
-import { barisIsiHarga, MENUNGGU_HARGA } from "./hargaRetur";
+import { barisIsiHarga, teksHargaBelum } from "./hargaRetur";
 
 export default function IsiHargaRetur({ ret, bolehIsi, onSaved }) {
   const baris = barisIsiHarga(ret);
@@ -31,7 +31,7 @@ export default function IsiHargaRetur({ ret, bolehIsi, onSaved }) {
     return () => { hidup = false; };
   }, [kunci, bolehIsi]);   // eslint-disable-line react-hooks/exhaustive-deps
   if (!baris.length && !ret.harga_belum_diisi) return null;
-  if (!bolehIsi) return ret.harga_belum_diisi ? <p className="text-fs-13 text-kn-warning-text" data-testid="return-price-waiting">{MENUNGGU_HARGA}. Returnya sudah tercatat; Anda tidak perlu mengisi apa pun.</p> : null;
+  if (!bolehIsi) return ret.harga_belum_diisi ? <p className="text-fs-13 text-kn-warning-text" data-testid="return-price-waiting">{teksHargaBelum(ret, true)}. Returnya sudah tercatat; Anda tidak perlu mengisi apa pun.</p> : null;
   if (!baris.length) return null;
   if (!ret.harga_belum_diisi && !ubah) return <Button jenis="teks" testId="return-price-edit" onClick={() => setUbah(true)}>Ubah harga yang diisi</Button>;
 

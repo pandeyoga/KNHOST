@@ -24,7 +24,7 @@ const isi = async (id, v) => {
   await act(async () => { Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(q(id), v); q(id).dispatchEvent(new Event("input", { bubbles: true })); });
   await tunggu();
 };
-const RETUR = { id: "r1", number: "RB-1", status: "pending_approval", supplier_id: "s1", supplier_name: "Pabrik", entity_id: "ent_ksc", created_at: "2030-01-01T00:00:00+00:00", harga_belum_diisi: true,
+const RETUR = { id: "r1", number: "RB-1", status: "pending_approval", supplier_id: "s1", supplier_name: "Pabrik", entity_id: "ent_ksc", created_at: "2030-01-01T00:00:00+00:00", harga_belum_diisi: true, harga_ditunggu: "Keuangan atau Manajer",
   total_amount: null, ppn_amount: null, grand_total: null, items: [{ product_id: "p1", sku: "K1", product_name: "Kain", quantity: 40, unit: "yard", price: null, subtotal: null, price_source: "", harga_belum_diisi: true }] };
 const BERHARGA = { ...RETUR, harga_belum_diisi: false, total_amount: 1680000, grand_total: 1680000, items: [{ ...RETUR.items[0], price: 42000, subtotal: 1680000, price_source: "diisi", harga_belum_diisi: undefined }] };
 let root; let retur; let harga;
@@ -44,9 +44,9 @@ const layar = (izin) => <PurchaseReturns currentUser={{ name: "Uji", permissions
 
 test("gudang membaca siapa yang ditunggu, tanpa angka dan tanpa isian", async () => {
   await pasang(layar(["view", "create"]), true);
-  expect(q("pret-value-r1").textContent).toBe("Menunggu harga dari Pembelian");
+  expect(q("pret-value-r1").textContent).toBe("Menunggu harga dari Keuangan atau Manajer");
   await klik("return-row-r1");
-  expect(q("return-price-waiting").textContent).toContain("Menunggu harga dari Pembelian");
+  expect(q("return-price-waiting").textContent).toContain("Menunggu harga dari Keuangan atau Manajer");
   expect([q("return-price-form"), q("return-fill-price-r1")]).toEqual([null, null]);
   expect(document.body.textContent).not.toMatch(/Rp\s?0/);
 });

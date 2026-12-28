@@ -536,6 +536,9 @@ class PurchaseReturnCreate(BaseModel):
 
 class PurchaseReturnDecision(BaseModel):
     notes: str = ""
+
+
+class PurchaseReturnApproval(PurchaseReturnDecision):
     nilai_dilihat: Optional[float] = None   # PP-12 — nilai retur yang tampil di layar penyetujunya; tidak dikirim = yang tersimpan di returnya
 
 

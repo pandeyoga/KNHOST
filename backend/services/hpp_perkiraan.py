@@ -121,11 +121,8 @@ async def biaya(product_id: str, entity_id: str, prod: Optional[Dict[str, Any]] 
 # ─── Belum ada harga sama sekali ──────────────────────────────────────────────
 async def pengisi() -> str:
     """Nama peran yang bisa mengisi HPP perkiraan, untuk kalimat di layar."""
-    from role_registry import role_label
-    from services.notification_audience import roles_with_permission
-    boleh = [set(await roles_with_permission(*x)) for x in IZIN]
-    nama = sorted({role_label(r) for r in set.intersection(*boleh)})
-    return " atau ".join(filter(None, [", ".join(nama[:-1]), *nama[-1:]])) or "pemegang izin mengubah produk dan melihat harga pokok"
+    from services.notification_audience import sebut_pemegang
+    return await sebut_pemegang(*IZIN) or "pemegang izin mengubah produk dan melihat harga pokok"
 
 
 async def tanpa_harga(product_id: str, entity_id: str) -> Optional[Dict[str, Any]]:
