@@ -100,17 +100,7 @@ export default function RfidLocationsView({ currentUser, selectedEntity }) {
 
   return (
     <div data-testid="rfid-locations-view" className="space-y-3">
-      <RfidHeader icon={MapPin} title="Lokasi RFID" subtitle="Tempat terakhir tiap tag terbaca, dibandingkan dengan bin yang tercatat.">
-        <KNSelect data-testid="rfid-loc-wh" value={whId} onValueChange={setWhId} options={whOpts} className="field !w-[200px] max-w-full" placeholder="Gudang" aria-label="Gudang" />
-        <RowMenu teks="Lainnya" testId="rfid-loc-menu" items={[
-          { key: "opname", label: "Opname dengan sapu RFID", testId: "rfid-loc-opname-link",
-            onClick: () => nav.go("operations", { tab: "cycle", preset: { tab: "cycle", method: "rfid", warehouse: whId } }) },
-          nav.canOpen("settings-devices") && { key: "alat", label: "Atur perangkat RFID", testId: "rfid-loc-devices-link", onClick: () => nav.go("settings-devices", { preset: { tab: "rfid" } }) },
-          // FIX-3a (FRM-13): simulasi hanya ada saat mode simulasi RFID aktif
-          simMode && { key: "sim", label: "Simulasikan pindai area", testId: "rfid-loc-sim-open", disabled: !readers.length,
-            title: readers.length ? "" : "Belum ada pembaca tetap di gudang ini.", onClick: () => { setSimError(""); setSimBuka(true); } },
-        ]} />
-      </RfidHeader>
+      <RfidHeader icon={MapPin} title="Lokasi RFID" subtitle="Tempat terakhir tiap tag terbaca, dibandingkan dengan bin yang tercatat." />
 
       <MetricRow testId="rfid-loc-kpi" items={[
         { label: "Semua tag", value: loading ? "…" : formatQty(locMeta?.total ?? items.length), active: !keadaan, onClick: () => setKeadaan(""), testId: "rfid-loc-total" },
@@ -120,9 +110,20 @@ export default function RfidLocationsView({ currentUser, selectedEntity }) {
       ]} />
 
       <ListToolbar testId="rfid-loc-toolbar" count={loading ? "" : `${formatQty(srch.shown.length)} tag`} actions={(
-        <ExportMenu dataset="rfid_tags" label="lokasi-tag-rfid" testId="rfid-loc-export" search={srch.q}
-          filters={[whId && ["warehouse_id", "eq", whId]]} sort={[{ key: "last_seen_at", dir: "desc" }]} />
+        <>
+          <ExportMenu dataset="rfid_tags" label="lokasi-tag-rfid" testId="rfid-loc-export" search={srch.q}
+            filters={[whId && ["warehouse_id", "eq", whId]]} sort={[{ key: "last_seen_at", dir: "desc" }]} />
+          <RowMenu teks="Lainnya" testId="rfid-loc-menu" items={[
+            { key: "opname", label: "Opname dengan sapu RFID", testId: "rfid-loc-opname-link",
+              onClick: () => nav.go("operations", { tab: "cycle", preset: { tab: "cycle", method: "rfid", warehouse: whId } }) },
+            nav.canOpen("settings-devices") && { key: "alat", label: "Atur perangkat RFID", testId: "rfid-loc-devices-link", onClick: () => nav.go("settings-devices", { preset: { tab: "rfid" } }) },
+            // FIX-3a (FRM-13): simulasi hanya ada saat mode simulasi RFID aktif
+            simMode && { key: "sim", label: "Simulasikan pindai area", testId: "rfid-loc-sim-open", disabled: !readers.length,
+              title: readers.length ? "" : "Belum ada pembaca tetap di gudang ini.", onClick: () => { setSimError(""); setSimBuka(true); } },
+          ]} />
+        </>
       )}>
+        <KNSelect data-testid="rfid-loc-wh" value={whId} onValueChange={setWhId} options={whOpts} className="field !w-[200px] max-w-full" placeholder="Gudang" aria-label="Gudang" />
         <SearchInput value={srch.q} onChange={srch.setQ} placeholder="Cari kode tag, barang, roll, atau bin" testId="rfid-loc-search" />
       </ListToolbar>
       <ListLimitNote meta={locMeta} noun="tag" onMore={loadMore} loading={moreBusy} hint="pencarian hanya mencakup tag yang sudah dimuat." testId="rfid-loc-limit" />

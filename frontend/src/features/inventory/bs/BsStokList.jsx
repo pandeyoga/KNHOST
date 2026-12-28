@@ -1,7 +1,7 @@
 /**
  * BsStokList (BSK-T9, spec §13) — daftar Stok BS (barang sortir): roll BS dan karung kiloan yang masih ada fisiknya.
  *
- * Sumber `GET /api/bs/stok` (amplop halaman). Saringan chip: bentuk (Semua bentuk · Roll · Karung) dan keadaan
+ * Sumber `GET /api/bs/stok` (amplop halaman). Saringan di bilah daftar: bentuk (Semua bentuk · Roll · Karung) dan keadaan
  * (Tersedia · Dipesan · Menunggu hapus · Diklaim ke pemasok · Masih bernilai). Kolom `Nilai` hanya untuk pemegang
  * `costing.view` (server juga tidak mengirimnya). Aksi atas baris terpilih: `Cetak label` (antrean printer gudang),
  * `Turunkan nilai` (`bs.approve`, konfirmasi menyebut total nilai dan PT), serta `Jual`/`Ajukan hapus` yang hanya
@@ -11,11 +11,12 @@ import { useEffect, useMemo, useState } from "react";
 import { Printer, TrendingDown, ShoppingCart, Trash2 } from "lucide-react";
 import usePagedList from "../../../hooks/usePagedList";
 import useIntentKey from "../../../hooks/useIntentKey";
-import FilterChips from "../../../components/FilterChips";
+import FilterSelect from "../../../components/FilterSelect";
+import ListToolbar from "../../../components/ListToolbar";
+import SearchInput from "../../../components/SearchInput";
 import PaginationBar from "../../../components/PaginationBar";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import ErrorNotice from "../../../components/ErrorNotice";
-import { SearchBox } from "../../../components/ListControls";
 import { askReason } from "../../../services/confirmService";
 import { apiErrorText } from "../../../utils/apiError";
 import { queuedLabelText } from "../../../utils/labelQueue";
@@ -28,7 +29,7 @@ import Button from "../../../components/Button";
 export const TEKS_KOSONG = "Belum ada barang BS di PT ini. BS (barang sortir) yang dicatat dari SPK makloon atau diturunkan dari roll akan muncul di sini.";
 const adaSaringan = (bentuk, keadaan, q) => Boolean(bentuk || keadaan || q);
 
-export default function BsStokList({ entityId = "", perms = {}, onJual, onAjukanHapus, refreshKey = 0, awalQ = "" }) {
+export default function BsStokList({ entityId = "", perms = {}, onJual, onAjukanHapus, refreshKey = 0, awalQ = "", aksi }) {
   const lihatNilai = can(perms, "costing", "view");
   const bolehSetuju = can(perms, "bs", "approve");
   const bolehCetak = can(perms, "wms", "scan");
@@ -112,16 +113,18 @@ export default function BsStokList({ entityId = "", perms = {}, onJual, onAjukan
   }
 
   const kosong = adaSaringan(bentuk, keadaan, q) ? "Tidak ada barang BS yang cocok dengan saringan ini." : TEKS_KOSONG;
-  const aksi = terpilih.length > 0;
+  const memilih = terpilih.length > 0;
   return (
     <section className="grid gap-3" data-testid="bs-stok-list">
-      <div className="grid gap-3">
-        <SearchBox value={q} onChange={setQ} placeholder="Cari nomor atau nama barang…" testId="bs-search" />
-        <FilterChips testId="bs-bentuk" ariaLabel="Bentuk barang BS" value={bentuk} onChange={ganti(setBentuk)} options={BENTUK_OPSI} />
-        <FilterChips testId="bs-keadaan" ariaLabel="Keadaan barang BS" value={keadaan} onChange={ganti(setKeadaan)} clearable
-          options={KEADAAN_OPSI.filter((o) => o.key)} />
-        {aksi && (
-          <div className="flex flex-wrap items-center gap-2" data-testid="bs-aksi">
+      {galat && <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="bs-aksi-error" />}
+      {info && <div className="notice-bar success" data-testid="bs-info"><span>{info}</span></div>}
+      <ListToolbar testId="bs-toolbar" actions={aksi} count={paged.loading && !paged.items.length ? "" : `${formatQty(paged.total ?? paged.items.length)} barang`}>
+        <SearchInput value={q} onChange={setQ} placeholder="Cari nomor atau nama barang" testId="bs-search" />
+        <FilterSelect testId="bs-bentuk" ariaLabel="Bentuk barang BS" value={bentuk} onChange={ganti(setBentuk)} options={BENTUK_OPSI} />
+        <FilterSelect testId="bs-keadaan" ariaLabel="Keadaan barang BS" value={keadaan} onChange={ganti(setKeadaan)}
+          options={[{ key: "", label: "Semua keadaan" }, ...KEADAAN_OPSI.filter((o) => o.key)]} />
+        {memilih && (
+          <div className="flex basis-full flex-wrap items-center gap-2" data-testid="bs-aksi">
             <span className="text-fs-12 text-kn-text-2" data-testid="bs-terpilih">{terpilih.length} dipilih</span>
             {bolehCetak && (
               <Button kecil icon={Printer} disabled={sibuk} onClick={() => { setGalat(""); setInfo(""); setCetak(true); }} testId="bs-cetak">Cetak label</Button>)}
@@ -131,9 +134,7 @@ export default function BsStokList({ entityId = "", perms = {}, onJual, onAjukan
             {onAjukanHapus && <Button kecil icon={Trash2} onClick={() => onAjukanHapus(terpilih)} testId="bs-ajukan-hapus">Ajukan hapus</Button>}
           </div>
         )}
-        {info && <div className="notice-bar success" data-testid="bs-info"><span>{info}</span></div>}
-        {galat && <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="bs-aksi-error" />}
-      </div>
+      </ListToolbar>
       {paged.error ? (
         <ErrorNotice message={paged.error} onRetry={refresh} testId="bs-error" />
       ) : (

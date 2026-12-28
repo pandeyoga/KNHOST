@@ -3,7 +3,6 @@ import { useEffect, useState } from "react";
 import { Plus } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { can } from "../../config/roles";
-import { useAppNav } from "../../context/AppNavContext";
 import useProcessTypes from "../../hooks/useProcessTypes";
 import { askConfirm } from "../../services/confirmService";
 import apiErrorText from "../../utils/apiError";
@@ -21,7 +20,6 @@ import RecipeFormModal, { TARIFF_UNITS } from "./RecipeFormModal";
 import { DaftarNilai, cakupan, useDaftarBerstatus } from "./daftarBagian";
 
 export default function ProcessRecipesView({ currentUser, selectedEntity }) {
-  const { go, canOpen } = useAppNav();
   const { options: pilihanProses, labelOf: namaProses } = useProcessTypes();   // FASE T (4a)
   const [makloons, setMakloons] = useState([]);
   const [cari, setCari] = useState("");
@@ -75,11 +73,8 @@ export default function ProcessRecipesView({ currentUser, selectedEntity }) {
         help="Bahan apa menjadi hasil apa di mitra makloon, beserta susutnya. Dipakai mengisi order makloon." />
       <OkNotice message={notice} onDismiss={() => setNotice("")} testId="recipe-notice" />
       <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="recipe-error" />
-      {/* T-28 — bilah dan kepala tabel tetap ada saat belum ada resep; tombol ke resep produksi sendiri ikut di bilahnya. */}
-      <ListToolbar testId="recipe-toolbar" count={`${h.total} resep`} actions={<>
-        {/* D-25 (B) — dua "resep" berbeda arti: makloon di sini, produksi di pabrik sendiri di layar Produksi. */}
-        {canOpen("production") && <Button testId="recipes-open-bom" onClick={() => go("production", { preset: { tab: "bom" } })}>Resep produksi sendiri</Button>}
-        {buat}</>}>
+      {/* T-28 — bilah dan kepala tabel tetap ada saat belum ada resep. */}
+      <ListToolbar testId="recipe-toolbar" count={`${h.total} resep`} actions={buat}>
         <SearchInput testId="recipe-search" placeholder="Cari resep, SKU, atau mitra" value={cari} onChange={setCari} />
         <FilterSelect testId="recipe-proc-filter" ariaLabel="Proses" value={proses} onChange={(v) => setProses(v || "")}
           options={[{ key: "", label: "Semua proses" }, ...pilihanProses([]).map((o) => ({ key: o.value, label: o.label }))]} />

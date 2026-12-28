@@ -118,7 +118,7 @@ export default function DataHygienePanel({ isAdmin = false }) {
   return (
     <section className="cfg-health" data-testid="data-hygiene-panel">
       <ErrorNotice message={err} onRetry={load} />
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3 border-b border-kn-divider pb-3" data-testid="data-hygiene-verdict">
+      <div className="section-card section-pad mb-3 flex flex-wrap items-start justify-between gap-x-4 gap-y-3" data-testid="data-hygiene-verdict">
         <div className="min-w-0 flex-[1_1_320px]">
           <h3 className="text-fs-14 font-semibold text-kn-text" data-testid="data-hygiene-headline">
             {summary ? `${summary.active} data dirapikan otomatis, ${summary.reverted} dikembalikan, ${lockedTotal} dikunci` : "Memuat…"}
@@ -139,7 +139,7 @@ export default function DataHygienePanel({ isAdmin = false }) {
         </div>
       </div>
 
-      <div className="my-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+      <div className="kn-toolbar">
         <span className="cfg-hint-sm">Koleksi</span>
         <div className="w-56 max-w-full">
           <KNSelect data-testid="data-hygiene-collection" value={coll} onValueChange={(v) => { setColl(v); setPreview(null); }} options={collOptions} className="field" />
@@ -165,7 +165,7 @@ export default function DataHygienePanel({ isAdmin = false }) {
 
       {rows.length ? (
         <>
-          <div className="mb-2">{srch.toolbar}</div>
+          {srch.toolbar}
           <ResponsiveTable halaman={false} testId="data-hygiene-table" rows={srch.pageRows} rowTestId={(r) => `data-hygiene-row-${r.id}`} what="catatan perapian" columns={[
             { key: "doc_label", header: "Data", mobile: "title", wrap: true, render: (r) => <><b>{r.doc_label}</b><span className="block text-fs-12 text-kn-text-2">{labels[r.collection] || r.collection}</span></> },
             { key: "changes", header: "Perubahan", wrap: true, mobileWrap: true, render: (r) => <ChangeList changes={r.changes} testId={`data-hygiene-changes-${r.id}`} /> },

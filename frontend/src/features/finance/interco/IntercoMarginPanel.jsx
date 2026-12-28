@@ -9,7 +9,8 @@
  */
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import { useCallback, useEffect, useState } from "react";
-import { TrendingUp, Layers, AlertTriangle, Package, Filter } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
+import { Kotak } from "../../../components/Kotak";
 import axios, { API } from "../../../services/apiClient";
 import { formatCurrency, formatPct, formatQty } from "../../../utils/formatters";
 import StatusBadge from "../../../components/StatusBadge";
@@ -58,13 +59,6 @@ export default function IntercoMarginPanel({ report, entityId = "" }) {
 
   return (
     <div className="space-y-4" data-testid="interco-margin-panel">
-      <div className="text-fs-13 text-kn-text-2">
-        Margin antar-PT = harga internal − HPP penjual. Selama barangnya masih di gudang
-        pembeli, margin itu <b>belum nyata bagi grup</b> dan dieliminasi di konsolidasi.
-        Begitu pembeli menjualnya ke pihak luar, margin berpindah ke kolom
-        {" "}<b>sudah terealisasi</b> dan tidak dieliminasi lagi.
-      </div>
-
       <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
         <Kpi label="Margin Antar-PT" value={formatCurrency(t.margin || 0)}
              hint={`${t.doc_count || 0} dokumen · ${formatPct(t.margin_pct || 0)} dari nilai jual`}
@@ -109,10 +103,7 @@ export default function IntercoMarginPanel({ report, entityId = "" }) {
         </div>
       )}
 
-      <div className="rounded-xl border border-kn-divider bg-white overflow-hidden">
-        <div className="px-4 py-3 bg-kn-neutral-soft text-fs-13 font-medium text-kn-neutral flex items-center gap-2">
-          <Layers size={15} /> Per Pasangan PT
-        </div>
+      <Kotak tepi judul="Per pasangan PT" bantuan="Margin antar-PT = harga internal dikurangi HPP penjual. Selama barangnya masih di gudang pembeli, margin itu belum nyata bagi grup dan dieliminasi di konsolidasi. Begitu pembeli menjualnya ke pihak luar, margin pindah ke kolom Sudah terealisasi dan tidak dieliminasi lagi.">
         <ResponsiveTable testId="interco-margin-pairs-table" rowKey="key" what="margin" empty="Belum ada transaksi antar-PT yang menghasilkan margin." rows={pairs} rowTestId={(p) => `interco-margin-pair-${p.key}`} columns={[
           { key: "pasangan", header: "Penjual ke pembeli", wrap: true, render: (p) => <>{p.seller_entity_name}<span className="block text-fs-12 font-normal text-kn-text-2">ke {p.buyer_entity_name}</span></> },
           { key: "doc_count", header: "Dokumen", align: "right" },
@@ -130,12 +121,9 @@ export default function IntercoMarginPanel({ report, entityId = "" }) {
           { key: "unrealized_margin", header: "Belum terealisasi", align: "right", render: (p) => formatCurrency(p.unrealized_margin) },
           { key: "realized_margin", header: "Sudah terealisasi", align: "right", render: (p) => formatCurrency(p.realized_margin) },
         ]} />
-      </div>
+      </Kotak>
 
-      <div className="rounded-xl border border-kn-divider bg-white overflow-hidden">
-        <div className="px-4 py-3 bg-kn-neutral-soft text-fs-13 font-medium text-kn-neutral flex items-center gap-2">
-          <TrendingUp size={15} /> Per Transaksi
-        </div>
+      <Kotak tepi judul="Per transaksi">
         <ResponsiveTable testId="interco-margin-rows-table" rowKey="pair_id" what="transaksi" rows={rows} rowTestId={(r) => `interco-margin-row-${r.pair_id}`} columns={[
           { key: "number", header: "Nomor", render: (r) => <><b>{r.number}</b><span className="block text-fs-12 font-normal text-kn-text-2">{fmtDate(r.doc_date)}</span></> },
           { key: "status", header: "Status", mobile: "badge", render: (r) => <StatusBadge status={r.status} tone={STATUS_TONE[r.status] || "neutral"} label={STATUS_LABEL[r.status] || "Lainnya"} /> },
@@ -152,17 +140,13 @@ export default function IntercoMarginPanel({ report, entityId = "" }) {
           ) },
           { key: "unrealized_margin", header: "Belum terealisasi", align: "right", render: (r) => formatCurrency(r.unrealized_margin) },
         ]} />
-      </div>
+      </Kotak>
 
       {/* FASE P3 — RAPOR MARGIN PER BARANG (urut margin terbesar) + penyaring pasangan PT */}
-      <div className="rounded-xl border border-kn-divider bg-white overflow-hidden" data-testid="interco-margin-by-product">
-        <div className="px-4 py-3 bg-kn-neutral-soft text-fs-13 font-medium text-kn-neutral flex items-center gap-2 flex-wrap">
-          <Package size={15} /> Per Barang — margin terbesar dulu
-          <div className="ml-auto flex items-center gap-1.5">
-            <Filter size={13} className="text-kn-text-2" />
+      <Kotak tepi testId="interco-margin-by-product" judul="Per barang, margin terbesar dulu" kanan={(
             <KNSelect
               data-testid="interco-margin-pair-filter"
-              className="text-fs-12 border border-kn-divider rounded-md px-2 py-1 bg-white"
+              className="field w-56 max-w-full"
               value={pairFilter}
               onValueChange={setPairFilter}
               aria-label="Filter pasangan badan usaha"
@@ -171,9 +155,7 @@ export default function IntercoMarginPanel({ report, entityId = "" }) {
                 { value: "", label: "Semua pasangan PT" },
                 ...bpPairs.map((p) => ({ value: p.key, label: p.label })),
               ]}
-            />
-          </div>
-        </div>
+            />)}>
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 p-3">
           <MiniKpi label="Produk" value={bpTot.product_count || 0} testid="bp-kpi-count" />
@@ -195,7 +177,7 @@ export default function IntercoMarginPanel({ report, entityId = "" }) {
           Nilai jual = harga internal penjual (sebelum retur). HPP dipecah proporsional dari HPP transaksi
           (otoritatif); bila HPP belum diposting (barang belum jalan) dipakai <b>estimasi WAC</b>.
         </div>
-      </div>
+      </Kotak>
     </div>
   );
 }

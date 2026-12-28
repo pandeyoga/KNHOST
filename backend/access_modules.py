@@ -58,11 +58,12 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
                    "makloon_order", "process_recipe", "makloon_estimate"],
      "nav": ["pembelian", "master-pembelian", "suppliers", "makloons", "supplier-contracts",
              "supplier-items", "process-recipes", "purchase-orders", "makloon-orders", "makloon-claim-recap",
-             "makloon-claims",
+             # U06 (28 Des) — klaim selisih makloon kini di hub Retur (bersama Klaim Pemasok & Mitra).
+             "returns-hub", "makloon-claims",
              # G2-F — tab Gudang › Stok & ATP › Stok di Mitra (sumber izin `makloon_order`, lihat VIEW_RESOURCE_OVERRIDES).
              "gudang", "stock-atp", "makloon-wip",
-             # G5-D — Master Pembelian › Aturan Hasil Makloon; Stok & ATP › Perkiraan Hasil Jadi.
-             "makloon-yield-rules", "makloon-estimate",
+             # G5-D — Master Pembelian › Aturan Hasil Makloon; Pengadaan › Perkiraan Hasil Jadi (U11, 28 Des; dulu Stok & ATP).
+             "makloon-yield-rules", "sourcing", "makloon-estimate",
              # Fase 3 · P8 (D-23) — Harga Internal dari Kontrak (tab tersembunyi Master Pembelian; tulis = interco_price).
              "supplier-internal-prices",
              "settings-hub", "settings-purchasing", "settings-cfg-purchasing"]},
@@ -103,7 +104,7 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
      "resources": ["marketing"],
      "nav": ["marketing-hub", "mkt-calendar", "mkt-campaigns", "mkt-analytics", "mkt-accounts"]},
     {"id": "warehouse_ops", "group": "Gudang", "label": "Operasi Gudang (WMS)",
-     "description": "Barang masuk/keluar, lokasi rak, data gudang, label, produksi in-house, RFID.",
+     "description": "Barang masuk/keluar, lokasi rak, data gudang, label, produksi sendiri, RFID.",
      "resources": ["wms", "goods_receipt", "warehouse", "label", "production", "repair_order"],
      # FE-03 — tab Barang Masuk/Keluar & hub RFID ikut modul ini (dulu `rfid` = ID tak dikenal menu).
      "nav": ["gudang", "wms-operations", "operations", "goods-receipts", "wms-outbound", "wms-cutting", "repair-orders",
@@ -116,7 +117,7 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
              # (`cs-rfid-devices` = alias); aturan gudang di Pengaturan › Gudang, Pembelian & Produksi.
              "settings-hub", "settings-warehouse", "settings-cfg-warehouse", "settings-system", "settings-devices"]},
     {"id": "inventory", "group": "Gudang", "label": "Stok & Persediaan",
-     "description": "Status stok & ATP, lot & silsilah, stock opname, transfer antar gudang/PT.",
+     "description": "Stok barang, lot dan asal barangnya, stock opname, transfer antar gudang/PT.",
      "resources": ["inventory", "transfer"],
      "nav": ["gudang", "stock-atp", "inventory-board", "stock-buckets", "inventory-lots",
              "wms-operations", "operations", "interco-transfers", "cs-stock-analytics",   # FE-03 · P8 (D-16): interco-transfers = alias Transfer "Antar PT"
@@ -340,7 +341,7 @@ _MNT1_NAV_ADD = {
     "ar": ["customer-credit", "finance-tower", "finance-desk", "finance-desk-pantau"],
     "penjualan": ["keuangan", "ar-aging", "collection-worklist", "hrd", "hr-kpi-hub", "sales-performance"],
     "customer": ["keuangan", "ar-aging", "credit-overrides"],
-    "payable": ["keuangan", "purchase-orders"],                    # Hutang + induk tab Landed Cost
+    "payable": ["keuangan"],                                       # Hutang (U06, 28 Des: tab Biaya Masuk kembali ke hub ini)
     "interco": ["keuangan"],
     "petty_cash": ["keuangan", "cash-bank", "petty-cash"],
     "sales_force": ["hrd", "hr-kpi-hub", "incentive-schemes",
@@ -1081,7 +1082,7 @@ VIEW_RESOURCE_OVERRIDES["makloon-wip"] = ["makloon_order"]
 VIEW_RESOURCE_OVERRIDES["stock-bs"] = ["bs"]
 VIEW_RESOURCE_OVERRIDES["ekatalog"] = ["ekatalog"]   # G8-A
 VIEW_RESOURCE_OVERRIDES["etalase"] = ["etalase"]     # gelombang besar G5-B
-# G5-D — tab Stok & ATP › Perkiraan Hasil Jadi dibuka izin `makloon_estimate` (GET /api/makloon-perkiraan); tab Master
+# G5-D — tab Pengadaan › Perkiraan Hasil Jadi dibuka izin `makloon_estimate` (GET /api/makloon-perkiraan); tab Master
 # Pembelian › Aturan Hasil Makloon dibuka izin lihat aturan (`makloon.view` ATAU `makloon_order.view`).
 VIEW_RESOURCE_OVERRIDES["makloon-estimate"] = ["makloon_estimate"]
 VIEW_RESOURCE_OVERRIDES["makloon-yield-rules"] = ["makloon", "makloon_order"]

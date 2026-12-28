@@ -55,7 +55,7 @@ const KOLOM = [
   { key: "lot", header: "Lot", priority: 2, lebar: 130, render: (r) => (
     <span data-testid={`roll-lot-${r.id}`}>{r.lot}
       {/* Fase C — roll belum bertaut lot kelas satu (mode peringatan) */}
-      {!r.lot_id && <span className="ml-1.5 text-kn-warning-text" title="Roll belum bertaut lot. Buka Lot & Silsilah untuk menautkannya.">tanpa lot</span>}
+      {!r.lot_id && <span className="ml-1.5 text-kn-warning-text" title="Roll belum bertaut lot. Buka Lot & Asal Barang untuk menautkannya.">tanpa lot</span>}
     </span>) },
   { key: "dye_lot", header: "Dye lot", priority: 5, render: (r) => (
     <span data-testid={`roll-dyelot-${r.id}`}>{r.dye_lot || "—"}{r.supplier_lot && r.supplier_lot !== r.dye_lot && <Abu>sup {r.supplier_lot}</Abu>}</span>) },

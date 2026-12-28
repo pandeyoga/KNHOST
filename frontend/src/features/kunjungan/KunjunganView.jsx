@@ -61,9 +61,8 @@ export default function KunjunganView({ currentUser, selectedEntity, hp = false 
           onPilih={(r) => { setSalesId(r.sales_id === currentUser?.id ? "" : r.sales_id); setTab("minggu"); }} />}
         {tab === "minggu" && (
           <>
-            {pilih(false)}
             {/* <div> polos: dialog di dalamnya tidak boleh ikut jarak antar bagian (space-y) milik pembungkus luar. */}
-            <div><RencanaMinggu key={salesId} {...bersama} hp={hp} week={week} onWeek={setWeek} bolehTulis={bolehTulis} sales={salesId ? { id: salesId, name: nama } : null}
+            <div><RencanaMinggu key={salesId} {...bersama} pilihSales={pilih(false)} hp={hp} week={week} onWeek={setWeek} bolehTulis={bolehTulis} sales={salesId ? { id: salesId, name: nama } : null}
               penyelia={penyelia} onBuka={setBuka} /></div>
           </>
         )}

@@ -13,7 +13,7 @@ import TourMenu from "./components/TourMenu";
 import EntitySwitcher from "./components/EntitySwitcher";
 import { useLocationChoice, showsLocationScope } from "./components/LocationScopeBar";   // FIX-1 (K-B1-01)
 import NotificationCenter from "./components/NotificationCenter";
-import { PAGE_META, breadcrumbFor, buildNavGroups, isComingSoonView, isHomeView, resolveActiveNavId, hubForView } from "./config/navigationConfig";
+import { PAGE_META, breadcrumbFor, aturMenuTersembunyi, buildNavGroups, isComingSoonView, isHomeView, resolveActiveNavId, hubForView } from "./config/navigationConfig";
 import CommandPalette from "./components/CommandPalette";
 import useDeepLinks from "./hooks/useDeepLinks";
 import useBukaDokumen from "./hooks/useBukaDokumen";
@@ -23,6 +23,7 @@ import useLiveAppSlices from "./hooks/useLiveAppSlices";   // DS-T8 — saluran 
 import usePilihanPt from "./hooks/usePilihanPt";
 import GuidedTour from "./components/GuidedTour";
 import AppViewRouter from "./AppViewRouter";
+import { TEMPAT_BILAH } from "./components/HubTabs";
 import ErrorBoundary from "./components/ErrorBoundary";
 import OfflineBanner from "./features/mobile/OfflineBanner";
 import PeringatanTerpotong from "./components/PeringatanTerpotong";
@@ -184,6 +185,7 @@ function App() {
     onOpenDoc: (l) => { hp.keBersama(); openDocument(l); },
   });
 
+  aturMenuTersembunyi(settings?.ui);
   const navGroups = buildNavGroups(user?.role, {
     withHeadings: true,   // fase 3 · P1 — sub-judul di dalam grup (L-05)
     showComingSoon: settings?.ui?.show_coming_soon !== false,
@@ -313,6 +315,7 @@ function App() {
         {/* M18 (pemilik 16 Nov: "popup muncul sembarangan") — rincian = PANEL TETAP di kanan; konten diberi ruang di
             layar lebar sehingga tabel tidak tertutup kartu melayang. */}
         <main id="main-content" className={`mx-auto w-full max-w-[1600px] px-4 pt-4 pb-24 md:px-5 md:pt-5 md:pb-24${activeDetail ? " xl:pr-[404px]" : ""}`}>
+          <div id={TEMPAT_BILAH} className="contents" />
           {/* G1-F (UANG-04) — pesanan/kwitansi yang terekam saat jaringan putus juga tampil di komputer, bukan di HP saja. */}
           <OfflineBanner />
           <PeringatanTerpotong kunci={`${selectedEntity}:${activeView}:${effectiveNavId || ""}`} />

@@ -359,7 +359,7 @@ function HistoryFilters({ h, entities = [], groups = null }) {
   const ptOpts = [{ value: "__semua__", label: "Semua PT" }, ...(entities || []).map((e) => ({
     value: e.id, label: e.short_name || e.legal_name || e.name || "PT" }))];
   return (
-    <div className="cfg-history-filters" data-testid="cfg-history-filters">
+    <div className="kn-toolbar cfg-history-filters" data-testid="cfg-history-filters">
       <KNSelect value={h.f.entity || "__semua__"} onValueChange={(v) => set("entity")(v === "__semua__" ? "" : v)}
         options={ptOpts} className="field cfg-select-sm" data-testid="cfg-history-entity" />
       {groups ? (

@@ -117,12 +117,11 @@ export default function VehicleLogsView({ currentUser, selectedEntity = "all", e
         { label: "Jarak", value: loading ? "…" : `${formatQty(rekap.reduce((n, x) => n + (x.jarak || 0), 0))} km`, testId: "veh-metric-km" },
         { label: "Biaya", value: loading ? "…" : formatCurrency(totalBiaya), testId: "veh-metric-cost" },
       ]} />
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <PageTabs testId="veh-tabs" ariaLabel="Kendaraan" className="!mb-0 min-w-0" value={tab} onChange={setTab}
-          tabs={TABS.map((t) => ({ ...t, testId: `veh-tab-${t.key}` }))} />
+      <PageTabs testId="veh-tabs" ariaLabel="Kendaraan" value={tab} onChange={setTab}
+        tabs={TABS.map((t) => ({ ...t, testId: `veh-tab-${t.key}` }))} aksi={(<>
         {tab !== "vehicles" && canCreate && <Button jenis="utama" icon={Plus} testId="veh-log-create-btn" onClick={() => setLogForm(emptyLog())}>Catat perjalanan</Button>}
         {tab === "vehicles" && canManageVeh && <Button jenis="utama" icon={Plus} testId="veh-create-btn" onClick={() => setVehForm({ no_polisi: "", nama: "", jenis: "mobil", active: true })}>Tambah kendaraan</Button>}
-      </div>
+      </>)} />
 
       {tab === "logs" && (
         <div className="space-y-2">

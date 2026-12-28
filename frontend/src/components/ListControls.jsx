@@ -9,8 +9,8 @@ import { StatusTabs as BaseStatusTabs } from "./ListPageParts";
 import BaseListToolbar from "./ListToolbar";
 import SearchInput from "./SearchInput";
 
-export function StatusTabs({ tabs, value, onChange, testIdPrefix = "status-tab" }) {
-  return <BaseStatusTabs tabs={tabs} value={value} onChange={onChange} testIdPrefix={testIdPrefix} showZero />;
+export function StatusTabs({ testIdPrefix = "status-tab", ...sisa }) {
+  return <BaseStatusTabs {...sisa} testIdPrefix={testIdPrefix} showZero />;
 }
 
 export function SearchBox({ value, onChange, placeholder, testId, ariaLabel }) {
@@ -19,12 +19,3 @@ export function SearchBox({ value, onChange, placeholder, testId, ariaLabel }) {
 
 /** Nama lama; bilahnya sama dengan `components/ListToolbar.jsx`. */
 export const ListToolbar = BaseListToolbar;
-
-// Pengganti dropdown status: opsi {value,label} → tab bergaris. `countOf(value)` opsional (undefined = tanpa angka).
-export function OptionTabs({ options, value, onChange, testId, countOf }) {
-  return (
-    <StatusTabs value={value || ""} onChange={onChange} testIdPrefix={testId}
-      tabs={(options || []).map((o) => ({ key: o.value || "", label: o.label, testKey: o.value || "all",
-        count: countOf ? countOf(o.value || "") : undefined }))} />
-  );
-}

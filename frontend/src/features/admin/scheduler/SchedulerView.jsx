@@ -219,7 +219,7 @@ export default function SchedulerView({ currentUser, onNavigate, only = null }) 
   );
 
   return (
-    <div data-testid="scheduler-view">
+    <div data-testid="scheduler-view" className="space-y-3">
       <ErrorNotice message={error} onRetry={load} testId="scheduler-error" />
       <ErrorNotice message={actErr} onDismiss={() => setActErr("")} testId="scheduler-action-error" />
       <OkNotice message={notice} onDismiss={() => setNotice("")} testId="scheduler-notice" />

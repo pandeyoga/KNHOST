@@ -9,6 +9,7 @@ import KNSelect from "../../components/KNSelect";
 import ListToolbar from "../../components/ListToolbar";
 import SearchInput from "../../components/SearchInput";
 import StatusBadge from "../../components/StatusBadge";
+import { Bagian } from "../../components/Kotak";
 import axios, { API } from "../../services/apiClient";
 import { lifecycleMeta } from "../rnd/rndMeta";
 import ColorUseRequestModal from "./ColorUseRequestModal";
@@ -75,11 +76,8 @@ function CustomerGroup({ group, onOpenLinks, onAsk, onError }) {
   };
   const c = group.colors.find((x) => x.id === buka);
   return (
-    <section data-testid={`customer-color-group-${group.customer_id}`}>
-      <header className="mb-2 flex flex-wrap items-center gap-2">
-        <h3 className="mr-auto text-fs-16 font-semibold">{group.customer_name} <span className="text-fs-14 font-normal text-kn-text-2">{group.colors.length} warna</span></h3>
-        <Button kecil icon={FileDown} sibuk={busy} testId={`customer-color-card-pdf-${group.customer_id}`} onClick={download}>Kartu warna PDF</Button>
-      </header>
+    <Bagian judul={group.customer_name} ket={`${group.colors.length} warna`} testId={`customer-color-group-${group.customer_id}`}
+      kanan={<Button kecil icon={FileDown} sibuk={busy} testId={`customer-color-card-pdf-${group.customer_id}`} onClick={download}>Kartu warna PDF</Button>}>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
         {group.colors.map((w) => (
           <button key={w.id} type="button" data-testid={`customer-color-card-${group.customer_id}-${w.id}`} onClick={() => setBuka(w.id)}
@@ -102,7 +100,7 @@ function CustomerGroup({ group, onOpenLinks, onAsk, onError }) {
         )}>
         {c && <RincianWarnaPelanggan c={c} />}
       </DetailPopup>
-    </section>
+    </Bagian>
   );
 }
 
