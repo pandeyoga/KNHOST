@@ -396,7 +396,18 @@ async def material_po_candidates(mko_id: str, request: Request) -> Dict[str, Any
     order = await db.makloon_orders.find_one({"id": mko_id}, {"_id": 0}) or {}
     if not (await mpb.tandai([order]))[0]["po_bahan_belum"]:
         return {"items": []}
-    return {"items": [{k: v for k, v in c.items() if k != "_baris"} for c in await mpb.calon_po(order)]}
+    return {"items": mpb.tampil(await mpb.calon_po(order))}
+
+
+@router.get("/makloon-orders/material-po/candidates")
+async def material_po_candidates_baru(request: Request, product_id: str, qty: float, unit: str = "", entity_id: str = "") -> Dict[str, Any]:
+    """T-26 — sebelum ordernya dibuat: PO bahan yang masih akan datang dan belum dipakai, mis. dari order makloon yang dibatalkan."""
+    from entity_scope import resolve_requested_entity
+    from services import makloon_po_bahan as mpb
+    await require_permission(request, "makloon_order", "create")
+    await require_permission(request, "purchase_order", "view")
+    pt = resolve_requested_entity(await entity_ctx(request), entity_id)
+    return {"items": mpb.tampil(await mpb.calon_po({"entity_id": pt, "material_product_id": product_id, "material_qty": qty, "material_unit": unit})) if qty > 0 else []}
 
 
 @router.get("/makloon-orders/{mko_id}/shipments")

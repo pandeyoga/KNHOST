@@ -174,6 +174,7 @@ def _alasan_uji_ulang(s: Dict[str, Any]) -> Dict[str, Any]:
 
 def saring(s: Dict[str, Any], hak: Hak) -> Dict[str, Any]:
     """Satu sample, utuh atau ringkas, menurut hak pembacanya."""
+    s = {k: v for k, v in s.items() if k != "saga_lock"}   # kunci proses memuat isian putusannya
     if not hak.catatan:
         if isinstance(s.get("timeline"), list):
             s = {**s, "timeline": [{**e, "note": _catatan_riwayat(e)} for e in s["timeline"]]}

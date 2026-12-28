@@ -394,15 +394,20 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   tersimpan di spesifikasinya. Acuannya satu untuk layar, pemeriksaan di muka, dan ACC (`acuan_warna`): labdip yang sedang diputus, lalu yang
   menang, yang ACC, yang terbaru; labdip yang warnanya bukan lagi warna target sekarang tidak menentukan apa pun. Uji:
   `tests_mem/test_T31_warna_labdip_varian.py`, `tests_mem/test_T31_warna_tegas_dan_kontrak.py`.
-- **INV-RND-KONTRAK-01 — kontrak harga pemenang lahir bersama barangnya.** Pemenang yang barangnya belum ada menyimpan syaratnya dulu
-  (`decision.contract_pending`, tanpa pemasok dan harga); kontraknya dibuat saat SKU-nya lahir (`rnd_sample_service._lahirkan_kontrak`, aman
-  diulang). Sah tidaknya diperiksa sebelum barangnya lahir.
+- **INV-RND-KONTRAK-01 — kontrak harga pemenang lahir bersama barangnya, dan tidak pernah hilang diam-diam.** Pemenang yang barangnya belum ada
+  menyimpan syaratnya dulu (`decision.contract_pending`, tanpa pemasok dan harga); kontraknya dibuat saat SKU-nya lahir
+  (`rnd_sample_service._lahirkan_kontrak`, aman diulang), dan sah tidaknya diperiksa sebelumnya. Masa berlaku yang sudah lewat = tanggal barunya
+  diminta saat ACC (`KONTRAK_LEWAT`). ACC dan putusan memegang kunci berisi isiannya sampai sample-nya terikat; mati di tengah → diteruskan
+  penyapu atau ACC ulang, sekali saja. Pemenang yang barangnya tidak lahir bersamanya (handfeel, spesifikasi ditolak) tidak dijanjikan apa-apa di
+  layar dan kontraknya dibuat orangnya di rincian sample (`buat_kontrak_pemenang`); bila barangnya lahir belakangan, kontrak itu yang diikat.
+  Dijalankan `scripts/gate.sh`: `tests_mem/test_T31_kontrak_pemenang.py`, `tests_mem/test_T31_warna_tegas_dan_kontrak.py`.
 - **INV-MKO-PO-01 — order makloon "Beli + Proses" tidak pernah diam-diam tanpa PO bahan** (T-26, 28 Des 2026). Isian PO-nya diperiksa dengan
   pemeriksa PO itu sendiri sebelum order disimpan; harga 0 dicarikan `harga_beli.cari` dan ditolak dengan sebabnya bila tidak ada (tidak
   pernah harga jual). Ordernya tersimpan lebih dulu sambil memegang kunci `mko_po_bahan`; mati di tengah → diteruskan penyapu niat. Yang
   bahannya tidak (lagi) dipesan (PO gagal dibuat, ditolak, atau dibatalkan) bertanda "PO bahan belum dibuat" di daftar, rincian, dan meja
-  (`tandai`, dihitung, jadi order lama ikut). Tombolnya membuat PO baru (yang lama tercatat di `po_bahan_lama`) atau menautkan PO yang sudah
-  dibuat sendiri: PT dan barang sama, jumlah cukup, belum milik order lain. Klik bersamaan tetap satu PO, dan satu PO tetap satu order. Satu
+  (`tandai`, dihitung, jadi order lama ikut). Tombolnya membuat PO baru (yang lama tercatat di `po_bahan_lama`) atau menautkan PO yang
+  sudah ada (`calon_po`): PT dan barang sama, sisa yang masih akan datang cukup, bukan milik pesanan khusus atau order lain. PO dari order yang
+  dibatalkan berpindah satu kali ke satu pengganti dan tercatat asalnya (`makloon_order_asal`); Wizard menawarkannya sebelum membeli lagi. Klik bersamaan tetap satu PO, dan satu PO tetap satu order. Satu
   pintu: `services/makloon_po_bahan.py`. Uji: `tests_mem/test_T26_po_bahan_makloon.py`, `tests_mem/test_T26_po_bahan_lanjut.py`,
   `tests/test_bp_T26_po_bahan_dua_klik_mongo.py` (MongoDB asli), `makloon/__tests__/mkoPoBahan.test.js`.
 - **INV-BELI-TUTUP-01 — isi pembelian di dokumen yang bukan PO hanya untuk yang boleh melihat PO.** Satu saringan untuk semua jawaban JSON:

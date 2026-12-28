@@ -638,7 +638,7 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
     isian_po: Dict[str, Any] = {}
     if mode == "buy_process":   # isian PO-nya diperiksa sebelum apa pun ditulis, dan harga 0 tidak pernah lolos diam-diam
         isian_po = await mpb.periksa(payload, qty=material_qty, entity_id=entity_id, gudang=from_wh, satuan=mat_snap["base_unit"], pembuat=actor_name)
-        payload = {**payload, "material_price": isian_po["material_price"]}
+        payload = {**payload, "material_price": isian_po.get("harga_dasar") or isian_po["material_price"]}
 
     # FASE D — kebijakan makloon (toleransi/susut default, mode kontrak) & mesin konversi.
     # E-4 (E4.5): kebijakan dibaca PER BADAN USAHA. Sebelumnya service memanggil

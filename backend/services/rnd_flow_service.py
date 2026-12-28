@@ -285,7 +285,8 @@ def _sebut(nama: Any, kode: Any) -> str:
 def pesan_warna_beda(target: Dict[str, Any], barang: Dict[str, Any], sumber: str = "Warna labdip") -> str:
     return (f"{sumber} {_sebut(target.get('name'), target.get('code'))} berbeda dari varian yang dipilih, "
             f"{_sebut(barang.get('color_name'), (barang.get('variant_options') or {}).get('color'))}. "
-            f"Pilih varian berwarna {str(target.get('name') or target.get('code')).strip()} di spesifikasinya.")
+            f"Di spesifikasinya, pilih varian berwarna {str(target.get('name') or target.get('code')).strip()}; bila belum ada, buat dulu lewat "
+            "Warna baru dari labdip di pilihan variannya.")
 
 
 def pesan_warna_ragu(target: Dict[str, Any], barang: Dict[str, Any], sumber: str = "Warna labdip") -> str:
@@ -358,6 +359,7 @@ async def color_from_labdip(sample: Dict[str, Any], actor_name: str) -> Optional
     pantone = pantone_of(ct)
     existing = await _warna_pantone_sama(pantone)
     linked = bool(existing)
+    existing = existing or await db.color_library.find_one({"source.kind": "labdip", "source.sample_id": sample["id"]}, {"_id": 0})   # prosesnya sempat mati
     if not existing:
         from services import color_service
         existing = await color_service.create_color({

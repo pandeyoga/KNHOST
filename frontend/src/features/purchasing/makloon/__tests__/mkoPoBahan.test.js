@@ -153,6 +153,23 @@ test("kabar dari halaman lain hanya ada bila PO bahannya belum jadi", () => {
   expect(kabarPoBahan(order())).toMatch(/KSC\/MKO-1 sudah dibuat, tetapi PO bahannya belum\. Anggaran.*Buat PO bahan/);
 });
 
+test("Wizard menawarkan PO yang masih akan datang, dan yang dipilih menggantikan pembelian baru", async () => {
+  mockGet.mockImplementation((url) => Promise.resolve({ data: url.endsWith("/material-po/candidates") ? { items: [{ ...CALON[0], dari: "KSC/MKO-1" }] } : url.includes("/enums/") ? { values: [] } : [] }));
+  await pasang(<MakloonWizard selectedEntity="ent_ksc" onClose={() => {}} prefill={{ payload: { mode: "buy_process", material_product_id: "g", material_name: "Grey A",
+    material_unit: "yard", material_qty: 100, supplier_id: "", from_warehouse_id: "wh", manual_material_reason: "uji",
+    steps: [{ stage_code: "celup", process_type: "celup", output_product_id: "v" }] } }} />);
+  await act(async () => { await new Promise((r) => setTimeout(r, 350)); });
+  await flush();
+  expect(mockGet.mock.calls.find((c) => c[0].endsWith("/candidates"))[1].params).toEqual({ product_id: "g", qty: 100, unit: "yard", entity_id: "ent_ksc" });
+  expect(q("wizard-po-po_7").textContent).toContain("dari KSC/MKO-1 yang dibatalkan");
+  expect(q("wizard-supplier")).toBeTruthy();                                         // bawaannya tetap membeli baru: orangnya yang memilih
+  await act(async () => { q("wizard-po-po_7").querySelector("input").click(); });
+  expect(q("wizard-supplier")).toBeNull();
+  await klik("wizard-next");
+  await klik("wizard-next");
+  expect(mockPost.mock.calls.find((c) => c[0].endsWith("/chain-check"))[1].material_po_id).toBe("po_7");
+});
+
 test("ringkasan Wizard menahan simpan dan mengantar ke isian bahannya", async () => {
   mockPost.mockImplementation((url) => Promise.resolve({ data: url.includes("chain-check")
     ? { findings: [], syarat: [{ kunci: "po_bahan", pesan: "Harga beli Grey A belum diisi, dan Pemasok A belum punya kontrak." }] } : {} }));
