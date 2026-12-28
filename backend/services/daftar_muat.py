@@ -23,7 +23,7 @@ from fastapi import HTTPException
 from core_utils import now_iso, qty_num_id
 from db import db
 from services import rencana_kirim as rk
-from services.kunci_pesanan import kunci_pesanan
+from services.pesanan_tuntas import kunci_pesanan
 
 EPS = 0.01
 DIPILIH, SEMUA, BELUM = "dipilih", "semua", "belum_dipilih"

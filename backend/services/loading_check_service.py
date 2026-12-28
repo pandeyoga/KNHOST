@@ -252,7 +252,7 @@ async def start(order_id: str, scope_ids: List[str], actor_name: str,
                 warehouse_id: Optional[str] = None, rencana_id: str = "", perjalanan_id: str = "") -> Dict[str, Any]:
     """Mulai (atau lanjutkan) cek muat satu truk. Dua orang yang menekan bersamaan bergantian di kunci pesanan, jadi yang kedua masuk ke
     sesi yang sama (PG-986). QC yang diminta sales dinilai di sini, jadi alat mana pun menunggunya (PG-375)."""
-    from services.kunci_pesanan import kunci_pesanan
+    from services.pesanan_tuntas import kunci_pesanan
     async with kunci_pesanan(order_id, "memulai cek muat", tunggu=TUNGGU):
         return await _mulai(order_id, scope_ids, actor_name, warehouse_id, rencana_id, perjalanan_id)
 
@@ -325,7 +325,7 @@ async def complete(session_id: str, scope_ids: List[str]) -> Dict[str, Any]:
         raise HTTPException(status_code=403, detail="Sesi di luar entitas Anda")
     if prog["status"] != "open":
         raise HTTPException(status_code=400, detail="Sesi sudah selesai")
-    from services.kunci_pesanan import kunci_pesanan
+    from services.pesanan_tuntas import kunci_pesanan
     async with kunci_pesanan(prog["order_id"], "menyelesaikan cek muat", tunggu=TUNGGU):   # daftar truknya ikut ditulis di sini
         if await _batal_kosong(session_id):
             return await _verify_progress(session_id)
@@ -503,7 +503,7 @@ async def override(order_id: str, reason: str, actor: str, warehouse_id: Optiona
     disetujui itulah daftar truknya."""
     from input_rules import require_reason   # FIX-3b — K-14 dihitung HURUF
     from services import daftar_muat as dm
-    from services.kunci_pesanan import kunci_pesanan
+    from services.pesanan_tuntas import kunci_pesanan
     reason = require_reason(reason, label="Alasan berangkat tanpa cek muat")
     async with kunci_pesanan(order_id, "menyetujui muatan", tunggu=TUNGGU):
         so = await _pesanan(order_id)

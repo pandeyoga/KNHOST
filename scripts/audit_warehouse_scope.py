@@ -74,8 +74,8 @@ EXEMPT: dict[str, str] = {
     # diadu dengan tempat kerja petugas (`lingkup_gudang.wajib_di_gudang`); diuji di `test_GB_G4-A_p2_gudang.py`.
     "logistik_rencana.py::buat_perjalanan":
         "mencatat gudang asal truk; muatannya boleh dari gudang lain — tidak menaruh/menggeser stok",
-    "logistik_rencana.py::rancang_surat_jalan":
-        "pratinjau saja — tidak menulis apa pun",
+    "outbound_picking.py::ubah_daftar_muat":
+        "PP-03 — mencatat roll yang naik truk dari gudang tempat rollnya memang berada — tidak menaruh/menggeser stok",
     "logistik_rencana.py::terbitkan_surat_jalan":
         "mengeluarkan barang yang tugas ambilnya memang di gudang itu — tidak menaruh stok di gudang mana pun",
     # G7-T2 — tiga pintu yang tidak menaruh barang ke gudang mana pun.

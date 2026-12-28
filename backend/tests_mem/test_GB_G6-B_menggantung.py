@@ -43,6 +43,7 @@ ASLI = {
     "services/customer_price_service.py": "kuncinya harga satu pelanggan untuk satu barang",
     "services/pricelist_service.py": "kuncinya harga satu barang di satu PT",
     "services/kendaraan_service.py": "kuncinya kendaraan dan sopir",
+    "services/muat_pindah.py": "kuncinya satu dokumen pindah gudang",
 }
 
 

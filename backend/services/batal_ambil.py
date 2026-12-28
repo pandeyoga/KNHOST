@@ -14,7 +14,7 @@ from core_utils import now_iso, safe_doc
 from db import db
 from services import outbound_task_state as ots
 from services import pintu_status
-from services.kunci_pesanan import kunci_pesanan
+from services.pesanan_tuntas import kunci_pesanan
 
 
 async def batalkan(task_id: str, roll_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:
