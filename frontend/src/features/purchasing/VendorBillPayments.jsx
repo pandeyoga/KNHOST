@@ -8,6 +8,7 @@ import { askReason } from "../../services/confirmService";
 import ErrorNotice from "../../components/ErrorNotice";
 import StatusBadge from "../../components/StatusBadge";
 import { apiErrorText } from "../../utils/apiError";
+import { kalimatDilewati } from "../finance/payments/potonganBayar";
 
 // P18 APAR-01 — daftar pembayaran bill + batalkan satu pembayaran (alasan wajib).
 // PK-42 (UX-09) — galat batal-bayar tampil DI SINI (di dalam pop-up rincian tagihan), bukan hanya dikirim ke halaman di
@@ -80,6 +81,11 @@ export default function VendorBillPayments({ bill, canVoid, onAction, onError })
             <span className={`font-bold tabular-nums ${p.voided ? "line-through text-kn-text-2" : ""}`}>{formatCurrency(p.amount)}</span>
             <span className="text-kn-text-2">{potonganUangMuka(p) ? (p.notes || "Dipotong uang muka") : potonganNotaDebit(p) ? (p.notes || "Dipotong nota debit")
               : dariKontrabon(p) && !p.cash_txn_number ? "Potongan kontrabon" : `${p.method} · ${p.cash_txn_number || ""}`}</span>
+            {(p.potongan_dilewati || []).length > 0 && (   /* PP-13 — nota debit atau uang muka yang tidak dipotong, dengan alasannya */
+              <span className="basis-full text-fs-12 text-kn-warning-text" data-testid={`vb-payment-dilewati-${p.id}`}>
+                {kalimatDilewati(p.potongan_dilewati, p.alasan_dilewati, formatCurrency)}
+              </span>
+            )}
             {p.voided && (
               <>
                 <StatusBadge testId={`vb-payment-voided-${p.id}`} tone="danger" icon="ban" label="Dibatalkan" />

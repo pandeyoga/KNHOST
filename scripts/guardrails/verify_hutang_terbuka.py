@@ -74,8 +74,12 @@ PINTU: Dict[Tuple[str, str], Tuple[str, ...]] = {
     ("services/grir_service.py", "list_grir"): ("semua_baris",),
     # PP-13 — setiap cara membayar menilai potongan yang sama.
     ("services/ap_payment_service.py", "_plan_vendor_bill"): ("_rencana_potongan",),
-    ("services/ap_payment_service.py", "_plan_contra_bon"): ("_rencana_potongan", "potongan_bayar"),
-    ("services/ap_payment_service.py", "_rencana_potongan"): ("usulan_potongan", "usulan_kontrabon", "periksa_nota"),
+    ("services/ap_payment_service.py", "_plan_contra_bon"): ("_rencana_potongan", "potongan_bayar", "tolak_bila_kas_melewati_batas"),
+    ("services/ap_payment_service.py", "_rencana_potongan"): ("usulan_potongan", "usulan_kontrabon", "_periksa_nota", "_dilewati"),
+    ("services/ap_payment_service.py", "_apply_allocations"): ("teks_dilewati",),
+    ("services/contra_bon_service.py", "pay"): ("kembali_menunggu",),
+    ("services/contra_bon_service.py", "tarik_potongan"): ("kembali_menunggu", "periksa_bulan_tarik"),
+    ("services/nota_debit_service.py", "pemakaian_bisa_ditarik"): ("periksa_bulan_tarik",),
     ("services/ap_payment_service.py", "pay_payable"): ("pesan", "pesan_potongan_bayar", "_lepas_pesanan"),
     ("services/purchase_return_service.py", "_urungkan"): ("tolak_bila_terpotong",),
     # PP-11 — nilai barang masuk dari isi PO yang sah.
@@ -83,6 +87,9 @@ PINTU: Dict[Tuple[str, str], Tuple[str, ...]] = {
     ("services/inbound_complete_service.py", "complete_task"): ("barang_tugas", "po_line_net_unit_price"),
     ("services/receiving_uom_service.py", "task_context"): ("barang_tugas",),
     ("services/isi_tagihan.py", "cocokkan_po"): ("po_berlaku",),
+    ("services/receiving_uom_service.py", "barang_tugas"): ("berpatokan", "menurut_baris"),
+    ("services/tagihan_po_service.py", "_ke_satuan_po"): ("berpatokan", "menurut_baris"),
+    ("services/vendor_bill_service.py", "_qty_in_po_unit"): ("berpatokan", "menurut_baris"),
     ("routers/purchase_orders.py", "approve_purchase_order"): ("harga_berganti_sesudah_datang",),
 }
 

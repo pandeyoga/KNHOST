@@ -95,7 +95,7 @@ def test_vendor_bill_overpay(mc, H):
                        params={"kind": "vendor_bill", "target_id": bid}).json()   # PK-05 — rekening wajib
     rek = acc[0]["id"] if isinstance(acc, list) and acc else ""
     codes = fire_parallel(lambda i: requests.post(f"{BASE}/vendor-bills/{bid}/pay", headers=H,
-                          json={"amount": grand, "method": "Transfer", "cash_type": "bank",
+                          json={"amount": grand, "method": "Transfer", "cash_type": "bank", "alasan_potongan": "uji bayar penuh",
                                 "bank_account_id": rek}, timeout=15).status_code)
     after = mc.vendor_bills.find_one({"id": bid}, {"_id": 0, "amount_paid": 1, "grand_total": 1})
     paid, gt = float(after.get("amount_paid", 0)), float(after.get("grand_total", 0))

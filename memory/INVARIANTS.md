@@ -503,12 +503,14 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   hutang, kartu pemasok, calon kontrabon, Posisi Keuangan, arus kas, meja, lonceng, Tanya KN, dan cek harian; totalnya dibandingkan setiap hari
   (`subledger_check_service.hutang_semua_layar`). Barang yang belum ditagih = `grir_service.semua_baris`.
   *Nota debit retur* = `nota_debit_service` (`pakaian`, `tersedia`): potongan di kontrabon dan `nota_debit_pemakaian` selalu dibaca bersama, dipesan di bawah kunci notanya.
-  Setiap cara membayar memotong nota debit lalu uang muka (`ap_payment_service.usulan_potongan` / `usulan_kontrabon`); diturunkan = wajib alasan. Potongan yang sudah
-  dipakai bisa ditarik satu per satu tanpa membatalkan pembayarannya.
+  Setiap cara membayar memotong nota debit lalu uang muka (`ap_payment_service.usulan_potongan` / `usulan_kontrabon`), dihitung dari sisa hutang sebelum kas; diturunkan
+  atau dilewati karena kasnya penuh = wajib alasan, tertulis di riwayat bayar dan linimasa (`potongan_dilewati`). Potongan yang sudah dipakai bisa ditarik satu per satu
+  tanpa membatalkan pembayarannya. *Kas kontrabon tidak pernah melebihi nilai bersih yang disetujui* (`contra_bon_service.nilai_disetujui`): nilainya naik →
+  `kembali_menunggu` persetujuan orang lain, diperiksa lagi setiap kali dibayar.
   *Harga dan isi satuan PO* = `po_persetujuan.po_berlaku` (isi yang terakhir disetujui) lewat `po_pricing` dan `receiving_uom_service.barang_tugas`; harga yang masih menunggu
   persetujuan tidak menilai barang datang, dan tidak bisa disetujui sesudah barangnya datang.
   Pemeriksa: `scripts/guardrails/verify_hutang_terbuka.py`. Uji: `tests_mem/test_GB_PP22_satu_hutang.py`, `tests_mem/test_GB_PP13_potongan_ditawarkan.py`,
-  `tests_mem/test_GB_PP11_nilai_terima.py`, `scripts/uji_mati/potongan_bayar.py` (MongoDB asli: mati di tiap tulisan, dua orang bersamaan).
+  `tests_mem/test_GB_PP13_tinjauan.py`, `tests_mem/test_GB_PP11_nilai_terima.py`, `scripts/uji_mati/potongan_bayar.py` (MongoDB asli: mati di tiap tulisan, dua orang bersamaan).
 - **INV-HARGA-BELI-01 — harga beli dicari di satu tempat.** `harga_beli.cari` (PP-07): kontrak, Kontrak Pembelian, lalu yang terbaru di antara PO
   sah terakhir ke pemasok itu di PT yang sama dan daftar harganya; harga jual dan HPP tidak pernah. Selalu per satuan yang diminta, termasuk
   dari bal dan roll menurut isi PO itu sendiri; yang tidak bisa dihitung kosong beserta sebabnya.

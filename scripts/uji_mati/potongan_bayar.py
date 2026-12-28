@@ -1,7 +1,7 @@
 """PP-13 — bayar pemasok dengan nota debit dan uang muka, di MongoDB asli: `kill -9` sebelum tiap tulisan, dan dua orang bersamaan.
 
     potongan_bayar.py bayar|kontrabon|receh|tarik_tagihan|tarik_nota|tarik_muka [k,k,…]
-    potongan_bayar.py balap dua_tagihan|tagihan_kontrabon|dua_kontrabon|tarik_bayar [putaran]
+    potongan_bayar.py balap dua_tagihan|tagihan_kontrabon|dua_kontrabon|tarik_bayar|tarik_lalu_bayar|tarik_lalu_setuju|tanpa_nominal [putaran]
 
 Dunianya dibuat sendiri tiap putaran: tagihan Rp 2.000.000, nota debit Rp 400.000, uang muka Rp 1.000.000 → kas Rp 600.000. Yang selalu
 diperiksa: hutang di buku besar = sisa tagihan dikurangi nota yang belum dipakai, dan tidak ada nota atau uang muka yang terpakai lebih."""
@@ -82,7 +82,8 @@ def lihat(c):
         kode += sum((ln.get("credit") or 0) - (ln.get("debit") or 0) for ln in je["lines"] if ln["account_code"] == HUTANG)
     sisa = sum(b["grand_total"] - b["amount_paid"] - (b.get("ap_variance_closed") or 0) for b in bon)
     diterapkan = sum(p["nominal"] for p in nota if p["status"] == "diterapkan") + sum(d["amount"] for _c, d in ded if d["kind"] == "purchase_return" and d.get("applied_at"))
-    return {"tagihan": [(b["status"], round(b["amount_paid"], 2), b.get("ap_variance_closed") or 0, sorted((p["method"], p["amount"], bool(p.get("voided"))) for p in b["payments"])) for b in bon],
+    lewat = sum(max(0.0, round(cb["totals"]["paid_total"] - (cb.get("approved_net") or 0), 2)) for cb in cbs if cb.get("approved_at"))   # kas melebihi yang disetujui
+    return {"lewat_setuju": lewat, "tagihan": [(b["status"], round(b["amount_paid"], 2), b.get("ap_variance_closed") or 0, sorted((p["method"], p["amount"], bool(p.get("voided"))) for p in b["payments"])) for b in bon],
             "kontrabon": [(cb["status"], cb["totals"]["outstanding"], len(cb.get("deductions") or []), len(cb.get("deductions_ditarik") or [])) for cb in cbs],
             "kas": sorted((k["amount"], k.get("gl_status")) for k in kas), "nota": dipakai_nota, "muka": dipakai_muka,
             "kunci": sum("saga_lock" in d for d in bon + cbs) + mdb.purchase_returns.count_documents({"id": c["ret"], "saga_lock": {"$exists": True}}),
@@ -129,6 +130,15 @@ def tarik(c):
     return f"/contra-bons/{c['cb'][0]}/deductions/{c['ded']}/tarik", {"note": "pemasok menolak returnya"}
 
 
+def siap_naik():
+    """Bersih Rp 600.000 disetujui, Rp 200.000 sudah dibayar; uang mukanya ditarik → bersih Rp 1.600.000, menunggu disetujui lagi."""
+    c = dunia()
+    cb = kontrabon(c, *c["vb"], potongan=[("purchase_return", c["ret"]), ("supplier_advance", c["ump"])])
+    wajib(post(*bayar_cb(cb, amount=200_000)), "bayar sebagian")
+    c["ded"] = next(d["id"] for d in mdb.contra_bons.find_one({"id": cb})["deductions"] if d["kind"] == "supplier_advance")
+    return c
+
+
 MATI = {
     "bayar": (dunia, lambda c: bayar(c["vb"][0])),
     "kontrabon": (siap_cb, lambda c: bayar_cb(c["cb"][0])),
@@ -136,6 +146,7 @@ MATI = {
     "tarik_tagihan": (siap_tarik_tagihan, lambda c: (f"/vendor-bills/{c['vb'][0]}/payments/{c['pay']}/void", {"notes": "salah potong nota"})),
     "tarik_nota": (lambda: siap_tarik("purchase_return"), tarik),
     "tarik_muka": (lambda: siap_tarik("supplier_advance"), tarik),
+    "tarik_naik": (siap_naik, tarik),
 }
 
 
@@ -163,7 +174,27 @@ def tarik_bayar():
     return c, tarik(c), bayar(c["vb"][1], amount=NILAI - NOTA)
 
 
-BALAP = {f.__name__: f for f in (dua_tagihan, tagihan_kontrabon, dua_kontrabon, tarik_bayar)}
+def tarik_lalu_bayar():
+    """Potongannya ditarik selagi orang lain membayar sisanya: kas yang keluar tidak pernah melebihi nilai yang disetujui."""
+    c = siap_naik()
+    return c, tarik(c), bayar_cb(c["cb"][0], amount=400_000, potongan_uang_muka=0, alasan_potongan="dibayar tunai saja")
+
+
+def tarik_lalu_setuju():
+    """Dua potongan ditarik bersamaan dengan persetujuan ulangnya: yang disetujui selalu nilai yang terlihat."""
+    c = siap_naik()
+    wajib(post(*tarik(c)), "tarik uang muka")
+    c["ded"] = next(d["id"] for d in mdb.contra_bons.find_one({"id": c["cb"][0]})["deductions"] if d["kind"] == "purchase_return")
+    return c, tarik(c), (f"/contra-bons/{c['cb'][0]}/approve", {})
+
+
+def tanpa_nominal():
+    """Kontrabon dibayar tanpa nominal selagi notanya dipakai tagihan lain: 409, atau lunas; tidak pernah bayar sebagian diam-diam."""
+    c = dunia(2)
+    return c, bayar(c["vb"][0]), bayar_cb(kontrabon(c, c["vb"][1]))
+
+
+BALAP = {f.__name__: f for f in (dua_tagihan, tagihan_kontrabon, dua_kontrabon, tarik_bayar, tarik_lalu_bayar, tarik_lalu_setuju, tanpa_nominal)}
 
 
 def balap(nama, n):
@@ -181,7 +212,8 @@ def balap(nama, n):
         [t.join() for t in ts]
         z = lihat(c)
         kas_seharusnya = sum(x[1] for x in z["tagihan"]) - sum(m[1] for x in z["tagihan"] for m in x[3] if "deduction" in m[0] and not m[2])
-        ok = (z["nota"] <= NOTA and z["muka"] <= MUKA and z["buku_beda"] == 0 and z["kunci"] == 0 and 200 in [j[0] for j in jawab]
+        separuh = nama == "tanpa_nominal" and jawab[1][0] == 200 and z["kontrabon"][0][0] != "paid"
+        ok = (not separuh and z["lewat_setuju"] == 0 and z["nota"] <= NOTA and z["muka"] <= MUKA and z["buku_beda"] == 0 and z["kunci"] == 0 and 200 in [j[0] for j in jawab]
               and all(j[0] in (200, 400, 409) for j in jawab) and round(sum(k[0] for k in z["kas"]), 2) == round(kas_seharusnya, 2))
         buruk += not ok
         k = str(sorted(j[0] for j in jawab))

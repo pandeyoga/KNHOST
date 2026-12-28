@@ -162,7 +162,8 @@ async def _bayar_lebih(klien, db, kepala, eid: str) -> dict:
     for tag, nominal, selisih in (("t1", 1.3 * JT, {"kind": "ap_advance", "reason_code": "supplier_advance",
                                                     "note": "uji KB4 lebih bayar"}),
                                   ("t2", 503_000, None)):
-        body = {"amount": nominal, "paid_at": HARI_INI, "bank_account_id": f"rek_kb4_bank_{k}"}
+        body = {"amount": nominal, "paid_at": HARI_INI, "bank_account_id": f"rek_kb4_bank_{k}",
+                "alasan_potongan": "uji bayar tunai penuh"}   # PP-13 — uang muka T1 yang tidak dipotong di T2 butuh alasan
         if selisih:
             body["variance"] = selisih
         bid = f"vb_kb4_{tag}_{k}"

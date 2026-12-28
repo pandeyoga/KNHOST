@@ -83,11 +83,13 @@ afterEach(async () => {
   document.body.innerHTML = "";
 });
 
-test("cekPotongan — usulan = min(tersedia, sisa − kas); turun → alasan; lebih → blok; mati → usulan 0", () => {
+test("cekPotongan — usulan = min(tersedia, sisa hutang), berapa pun kasnya; turun → alasan; lebih → blok; mati → usulan 0", () => {
   const base = { um: UM, outstanding: 1500000 };
   expect(cekPotongan({ ...base, amount: 0, potongan: 1500000 })).toEqual(
     { usulan: 1500000, batas: 1500000, perluAlasan: false, blok: "" });
-  expect(cekPotongan({ ...base, amount: 500000, potongan: 1000000 }).blok).toBe("");
+  // PP-13 — kas 500.000 menyisakan 1.000.000 dari usulan 1.500.000: yang 500.000 dilewati, jadi butuh alasan.
+  expect(cekPotongan({ ...base, amount: 500000, potongan: 1000000 }).blok).toBe("Tulis alasan potongan uang muka diturunkan.");
+  expect(cekPotongan({ ...base, amount: 500000, potongan: 1000000, alasan: "sebagian tunai" }).blok).toBe("");
   expect(cekPotongan({ ...base, amount: 500000, potongan: 200000 }).perluAlasan).toBe(true);
   expect(cekPotongan({ ...base, amount: 500000, potongan: 200000 }).blok).toBe("Tulis alasan potongan uang muka diturunkan.");
   expect(cekPotongan({ ...base, amount: 500000, potongan: 200000, alasan: "DP untuk order lain" }).blok).toBe("");

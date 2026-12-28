@@ -4,8 +4,11 @@
  */
 import { Info } from "lucide-react";
 import MoneyInput from "../../../components/MoneyInput";
+import { parseDecimal } from "../../../utils/decimalInput";
 import { formatDate } from "../../../utils/formatters";
-import { nomorSumber } from "./potonganBayar";
+import { kalimatDilewati, nomorSumber, potonganDilewati } from "./potonganBayar";
+
+const angka = (v) => { const n = parseDecimal(v); return Number.isFinite(n) ? n : 0; };
 
 export default function PotonganBayar({ um, ptName, rp, nota, setNota, cekNota, uangMuka, setUangMuka, cekUm, alasan, setAlasan }) {
   if (!um) return null;
@@ -50,9 +53,12 @@ export default function PotonganBayar({ um, ptName, rp, nota, setNota, cekNota, 
           </div>
           {perlu && (
             <div>
-              <label className="field-label">Alasan potongan diturunkan</label>
+              <p className="mb-1 text-kn-warning-text" data-testid="pay-supplier-dilewati">
+                {kalimatDilewati(potonganDilewati({ cekNota, nota: angka(nota), cekUm, uangMuka: angka(uangMuka), um }), "", rp)}
+              </p>
+              <label className="field-label">Alasan tidak dipotong (wajib)</label>
               <input data-testid="pay-supplier-advance-reason" className="field" value={alasan} onChange={(e) => setAlasan(e.target.value)}
-                placeholder={`Usulan ${[cekNota.perluAlasan && `nota debit ${rp(cekNota.usulan)}`, cekUm.perluAlasan && `uang muka ${rp(cekUm.usulan)}`].filter(Boolean).join(", ")}`} />
+                placeholder="Mis. pemasok minta dipotong bulan depan" />
             </div>
           )}
         </div>

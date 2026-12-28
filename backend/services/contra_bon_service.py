@@ -325,7 +325,7 @@ async def decorate(cb: Dict[str, Any], pol: Optional[Dict[str, Any]] = None) -> 
 # nilai uangnya. Nomor, status, pemasok, tanggal, dan hitungan tetap tampil.
 #: Kolom bernilai uang di baris tagihan, potongan, keputusan, pembayaran, pengecualian 3-way, dan GR belum ditagih.
 KOLOM_NILAI = frozenset({"amount", "applied_amount", "grand_total", "outstanding_at_pick", "settled_amount",
-                         "claim_deduction_info", "bill_price", "po_price", "price", "unbilled_value"})
+                         "claim_deduction_info", "bill_price", "po_price", "price", "unbilled_value", "approved_net", "net_sekarang"})
 #: Teks bebas yang ditulis mesin dengan nominal di dalamnya (catatan linimasa, rincian pengecualian).
 TEKS_BERNILAI = ("detail", "note", "notes")
 NILAI_DISEMBUNYIKAN = "Nilai disembunyikan"
@@ -354,7 +354,9 @@ def redact_contra_bon(cb: Dict[str, Any], penanda: Any = None) -> Dict[str, Any]
     menulis "Rp 0" palsu)."""
     out = dict(cb)
     out["totals"] = {k: penanda for k in (cb.get("totals") or {})}
-    for key in ("bills", "deductions", "decisions", "payments", "timeline"):
+    if out.get("approved_net") is not None:
+        out["approved_net"] = penanda
+    for key in ("bills", "deductions", "deductions_ditarik", "decisions", "payments", "timeline", "naik_sesudah_disetujui"):
         if key in out:
             out[key] = _kosongkan_nilai(out[key], penanda)
     if isinstance(out.get("match_summary"), dict):
@@ -445,9 +447,10 @@ async def billable_bills(supplier_id: str, entity_id: str,
 
 
 #: Perbaikan G4 putaran susulan (NB-1) — penanda eksplisit bahwa tahap potongan kontrabon sudah DITUTUP oleh pembayaran
-#: pertama (potongan yang ada saat itu diterapkan ke faktur & jurnal). Ditulis `ap_payment_service._update_document` dan
-#: `void_payment`; tidak pernah dicabut. Batal bayar mengembalikan `paid_total` ke 0, jadi `paid_total` bukan lagi tanda
-#: "belum pernah dibayar".
+#: pertama (potongan yang ada saat itu diterapkan ke faktur & jurnal). Ditulis `ap_payment_service._update_document`,
+#: `void_payment`, dan `tarik_potongan`. Batal bayar mengembalikan `paid_total` ke 0, jadi `paid_total` bukan lagi tanda
+#: "belum pernah dibayar". PP-13 — padam lagi bila tidak ada potongan dan tidak ada pembayaran yang berlaku: tidak ada yang bisa terpakai dua kali,
+#: dan potongan yang ditambah sesudahnya diterapkan pembayaran berikutnya (`_plan_contra_bon` membaca penanda ini, bukan daftar pembayaran).
 K_POTONGAN_DITERAPKAN = "potongan_diterapkan"
 PESAN_POTONGAN_SENGKETA = ("Kontrabon ini belum bisa disengketakan karena potongannya sudah diterapkan oleh pembayaran sebelumnya. Tarik "
                            "potongannya dulu, atau bayar sisa bersihnya.")
@@ -460,9 +463,11 @@ PESAN_POTONGAN_UBAH = ("Potongan kontrabon ini sudah diterapkan oleh pembayaran 
 def potongan_sudah_diterapkan(cb: Optional[Dict[str, Any]]) -> bool:
     """NB-1 — tahap potongan kontrabon sudah ditutup? Penanda `potongan_diterapkan`; kontrabon lama tanpa penanda
     diturunkan dari jejaknya: potongan ber-`applied_at`, daftar pembayaran yang tidak kosong (TERMASUK pembayaran yang
-    dibatalkan), atau status lunas. Ragu = sudah diterapkan (gagal-tertutup). PP-13 — penanda `False` = tahapnya dibuka lagi: semua
-    potongannya sudah ditarik dan tidak ada pembayaran yang berlaku (`tarik_potongan`)."""
+    dibatalkan), atau status lunas. Ragu = sudah diterapkan (gagal-tertutup). PP-13 — tanpa potongan dan tanpa pembayaran yang berlaku =
+    tahapnya terbuka, juga untuk yang dibatalkan sebelum aturan ini."""
     c = cb or {}
+    if c.get("status") != "paid" and not c.get("deductions") and not any(not p.get("voided") for p in c.get("payments") or []):
+        return False
     if K_POTONGAN_DITERAPKAN in c:
         return bool(c[K_POTONGAN_DITERAPKAN])
     if any(d.get("applied_at") for d in c.get("deductions") or []):
@@ -683,6 +688,48 @@ def _tl(event: str, label: str, actor: str, note: str = "") -> Dict[str, Any]:
 _SAGA_LOCK = "saga_lock"   # = `atomic_claim.LOCK` (tidak diimpor di tingkat modul: hindari siklus impor)
 #: G6-A T4 — sengketa/batal/potongan selama saga pembayaran (atau batal bayar) kontrabon berjalan.
 PESAN_SEDANG_DIBAYAR = "Pembayaran kontrabon ini sedang diproses. Tunggu selesai, lalu ulangi."
+
+
+def nilai_disetujui(cb: Dict[str, Any]) -> float:
+    """PP-13 — nilai bersih yang terakhir disetujui (`approve`). Yang disetujui sebelum nilainya disimpan: nilai faktur dikurangi potongan yang
+    sudah ada saat itu; potongan yang dipilih saat membayar tidak ikut, karena datangnya sesudah disetujui."""
+    if cb.get("approved_net") is not None:
+        return _round(cb["approved_net"])
+    awal = [d for d in [*(cb.get("deductions") or []), *(cb.get("deductions_ditarik") or [])] if not d.get("payment_intent_id")]
+    return _round(sum(_round(b.get("applied_amount")) for b in cb.get("bills") or []) - sum(_round(d.get("amount")) for d in awal))
+
+
+def kembali_menunggu(cb: Dict[str, Any], sebab: str, actor: Dict[str, Any]) -> bool:
+    """PP-13 — nilai bersihnya kini melebihi yang disetujui → kontrabonnya kembali menunggu persetujuan (`verified`), dengan nilai lama, nilai
+    baru, dan yang menaikkannya. Dokumen diubah di tempat; pemanggil menyimpannya. → True bila kembali menunggu."""
+    recompute(cb)
+    lama, baru = nilai_disetujui(cb), cb["totals"]["net_payable"]
+    if cb.get("status") not in ("approved", "scheduled_payment") or baru <= lama + EPS:
+        return False
+    cb["status"], cb["approved_net"] = "verified", lama
+    cb["naik_sesudah_disetujui"] = {"approved_net": lama, "net_sekarang": baru, "sebab": sebab, "oleh": actor.get("name", ""), "oleh_id": actor.get("id", ""),
+                                    "at": now_iso()}
+    cb.setdefault("timeline", []).append(_tl("perlu_setuju_lagi", "Kembali menunggu persetujuan", actor.get("name", ""),
+                                             f"{sebab}: nilai bersih naik dari {_rp(lama)} yang disetujui menjadi {_rp(baru)}"))
+    return True
+
+
+def _penaik_nilai(cb: Dict[str, Any], net: float) -> List[str]:
+    """Yang membuat nilai bersihnya melebihi persetujuan sebelumnya: penarik potongan yang sudah dipakai, dan yang menghapus potongan selama sengketa."""
+    if cb.get("approved_net") is None or net <= _round(cb["approved_net"]) + EPS:
+        return []
+    return [(cb.get("naik_sesudah_disetujui") or {}).get("oleh_id") or "", *(cb.get("pengubah_sesudah_setuju") or [])]
+
+
+async def tolak_bila_kas_melewati_batas(cb: Dict[str, Any], kas: float, actor: Dict[str, Any]) -> None:
+    """PP-13 — kelebihan receh membuat kas keluarnya melebihi nilai yang disetujui: tetap boleh selama jumlahnya masih wewenang satu orang, atau
+    sudah ada orang kedua (penyetujunya, atau yang membayar) selain pembuatnya."""
+    from services import dual_control as _dc
+    if kas <= nilai_disetujui(cb) + EPS or cb.get("approved_by_id") and cb.get("approved_by_id") != cb.get("created_by_id"):
+        return
+    if (await _dc.periksa("kontrabon", cb, actor, cb.get("entity_id", ""), nominal=kas, pengaju=[cb.get("created_by_id")]))["ditolak"]:
+        raise ContraBonConflict(f"Dengan kelebihan ini uang yang keluar menjadi {_rp(kas)}, di atas batas yang boleh dikeluarkan satu orang. Bayar persis "
+                                f"sisanya, atau minta orang lain yang mencatat pembayaran ini.")
 
 
 def _tolak_bila_dibayar(cb: Dict[str, Any]) -> None:
@@ -1214,6 +1261,8 @@ async def remove_deduction(cb_id: str, ded_id: str, actor: Dict[str, Any],
     gone = next(d for d in cb["deductions"] if d.get("id") == ded_id)
     if gone.get("applied_at"):
         raise ContraBonError("Potongan sudah diterapkan ke pembukuan — tidak bisa dihapus.")
+    if cb.get("approved_net") is not None and actor.get("id"):   # PP-13 — pernah disetujui: yang menaikkan nilainya tidak menyetujuinya sendiri
+        cb["pengubah_sesudah_setuju"] = sorted({*(cb.get("pengubah_sesudah_setuju") or []), actor["id"]})
     cb["deductions"] = keep
     cb.setdefault("timeline", []).append(_tl(
         "potongan_hapus", f"Potongan dihapus: {gone.get('label', '')}", actor.get("name", ""),
@@ -1358,19 +1407,21 @@ async def approve(cb_id: str, actor: Dict[str, Any],
                                 check_permission=False)
     if not res["allowed"]:
         raise ContraBonError(res["message"])
-    # KF-T6 — pembuat ≠ penyetuju dari `kontrol.kontrabon.*` (satu pembantu, 403).
+    # KF-T6 — pembuat ≠ penyetuju dari `kontrol.kontrabon.*` (satu pembantu, 403). PP-13 — yang menaikkan nilainya sesudah disetujui juga
+    # tidak menyetujui kenaikannya sendiri.
     from services import dual_control as _dc
     await _dc.tolak_bila_pelaku_sama("kontrabon", cb, actor, cb.get("entity_id", ""), nominal=float(net or 0),
-                                     pengaju=[cb.get("created_by_id")])
+                                     pengaju=[x for x in (cb.get("created_by_id"), *_penaik_nilai(cb, net)) if x])
     cb["status"] = "approved"
     cb["approved_at"] = now_iso()
     cb["approved_by"] = actor.get("name", "")
     cb["approved_by_id"] = actor.get("id", "")
     cb["approved_role"] = actor.get("role", "")
+    cb["approved_net"], cb["naik_sesudah_disetujui"], cb["pengubah_sesudah_setuju"] = net, None, []   # PP-13 — batas uang yang boleh keluar
     cb.setdefault("timeline", []).append(_tl(
         "disetujui", "Kontrabon disetujui", actor.get("name", ""),
         f"{_rp(net)} · peran {actor.get('role')}"))
-    await _save(cb)
+    await _save(cb, tanpa_saga=True)
     return await decorate(cb, pol)
 
 
@@ -1397,7 +1448,7 @@ async def schedule(cb_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
     cb.setdefault("timeline", []).append(_tl(
         "dijadwalkan", "Pembayaran dijadwalkan", actor.get("name", ""),
         f"{when} · {method}"))
-    await _save(cb)
+    await _save(cb, tanpa_saga=True)
     return await decorate(cb)
 
 
@@ -1413,6 +1464,8 @@ async def dispute(cb_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
     if potongan_sudah_diterapkan(cb):   # NB-1 — pembayaran dibatalkan: `paid_total` 0, potongan tetap diterapkan
         raise ContraBonConflict(PESAN_POTONGAN_SENGKETA)
     reason = await _reason_or_fail(payload.get("reason_code", ""), "sengketa")
+    if cb["status"] in ("approved", "scheduled_payment"):
+        cb["approved_net"] = nilai_disetujui(cb)
     cb["status"] = "disputed"
     cb["disputed_at"] = now_iso()
     cb["dispute_reason_code"] = reason["code"]
@@ -1464,8 +1517,12 @@ async def pay(cb_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
     # PK-38 (IA-12, K-17) — PERIKSA: bila `kontrol.bayar_hutang.*` menuntut orang kedua (bawaan satu orang), penyetuju
     # kontrabon tidak boleh membayarnya sendiri (403, teks KF-T6). Sebelum niat/kas/jurnal apa pun.
     from services import dual_control as _dc
-    _ent = cb.get("entity_id", "")
-    _nominal = float(payload.get("amount") or 0) or float((recompute(dict(cb)).get("totals") or {}).get("outstanding") or 0)
+    if not cb.get(_SAGA_LOCK) and kembali_menunggu(cb, "Potongannya berkurang", {}):   # PP-13 — jaring: nilainya naik tanpa lewat `tarik_potongan`
+        await _save(cb, tanpa_saga=True)
+        raise ContraBonConflict(PESAN_SETUJU_LAGI.format(nomor=cb.get("number") or "", baru=_rp(cb["totals"]["net_payable"]),
+                                                         lama=_rp(cb["approved_net"])))
+    _ent, _tot = cb.get("entity_id", ""), recompute(dict(cb))["totals"]
+    _nominal = _round(_tot["paid_total"]) + (float(payload.get("amount") or 0) or float(_tot["outstanding"] or 0))   # PP-13 — cicilannya dijumlah
     if await _dc.butuh_orang_kedua("bayar_hutang", _ent, _nominal):
         await _dc.tolak_bila_pelaku_sama("bayar_hutang", cb, actor, _ent, nominal=_nominal,
                                          pengaju=[cb.get("approved_by_id") or cb.get("approved_by")])
@@ -1571,6 +1628,8 @@ async def _periksa_pembalik_kas(txn: Dict[str, Any], entity_id: str, tgl: str) -
         raise ContraBonConflict(str(exc)) from exc
 
 
+PESAN_SETUJU_LAGI = ("Nilai bersih kontrabon {nomor} sekarang {baru}, lebih besar dari yang disetujui ({lama}). Kontrabonnya kembali menunggu persetujuan; "
+                     "bayar sesudah disetujui lagi.")
 PESAN_TARIK = "Alasan menarik potongan wajib diisi (minimal 5 huruf)."
 
 
@@ -1581,8 +1640,10 @@ async def tarik_potongan(cb_id: str, ded_id: str, payload: Dict[str, Any], actor
 
     PERIKSA tanpa tulisan (izin bayar, alasan, potongan, bulan jurnal pembaliknya, uang muka dari kelebihan pelunasannya) → KLAIM kontrabon
     (kunci yang sama dengan bayar) → uang muka dari kelebihan itu ditahan (`uang_muka_mundur`; sudah dipakai = ditolak) → jurnal potongannya
-    dibalik lewat pintu tahan-gagal (nota debit tidak berjurnal) → sisa tiap tagihan yang dilunasinya terbuka lagi → potongannya pindah ke `deductions_ditarik`, kontrabonnya bersisa lagi, dan sumbernya tersedia lagi. Semua potongan ditarik dan tidak ada pembayaran
-    yang berlaku → tahap potongannya dibuka lagi: boleh diganti, disengketakan, atau dibatalkan. Mati di tengah diteruskan penyapu."""
+    dibalik lewat pintu tahan-gagal (nota debit tidak berjurnal) → sisa tiap tagihan yang dilunasinya terbuka lagi → potongannya pindah ke
+    `deductions_ditarik`, kontrabonnya bersisa lagi, dan sumbernya tersedia lagi. Nilai bersihnya melebihi yang disetujui → kembali menunggu
+    persetujuan (`kembali_menunggu`). Semua potongan ditarik dan tidak ada pembayaran yang berlaku → tahap potongannya dibuka lagi: boleh
+    diganti, disengketakan, atau dibatalkan. Mati di tengah diteruskan penyapu."""
     from services import atomic_claim as _saga
     from services import gl_service as gl
     from services import niat
@@ -1601,10 +1662,8 @@ async def tarik_potongan(cb_id: str, ded_id: str, payload: Dict[str, Any], actor
     src = f"{cb_id}:{ded_id}"
     je = await db.journal_entries.find_one({"source_type": "contra_bon_deduction", "source_id": src, "status": {"$ne": "void"}}, {"_id": 0})
     tgl = gl.tanggal_pembalik_tagihan(je) if je else now_iso()
-    try:
-        await gl.preflight_posting(cb.get("entity_id") or "", tgl)
-    except gl.ClosedPeriodError as exc:
-        raise ContraBonConflict(str(exc)) from exc
+    from services.nota_debit_service import periksa_bulan_tarik
+    await periksa_bulan_tarik(cb.get("entity_id") or "", tgl, ded.get("kind") == "supplier_advance")
     from services import uang_muka_mundur as umm
     await umm.periksa(_jumlah_turun((await _rencana_tarik(cb, ded))[1]), pemilik=ded_id)
     klaim = await _saga.claim(COLL, cb_id, "contra_bon_potongan_tarik", actor=nama, precondition={"deductions.id": ded_id},
@@ -1629,7 +1688,9 @@ async def tarik_potongan(cb_id: str, ded_id: str, payload: Dict[str, Any], actor
     berjalan = any(not p.get("voided") for p in cur.get("payments") or []) or bool(cur["deductions"])
     cur.setdefault("timeline", []).append(_tl("potongan_ditarik", f"Potongan ditarik: {ded.get('label', '')}", nama,
                                               f"{_rp(ded.get('amount'))}" + (f" · {ded['ref_number']}" if ded.get("ref_number") else "") + f" · {alasan}{ikut}"))
-    fields = {k: cur[k] for k in ("bills", "deductions", "deductions_ditarik", "totals", "match_summary", "status", "timeline")}
+    kembali_menunggu(cur, " ".join(x for x in (ded.get("label") or "Potongan", ded.get("ref_number"), "ditarik") if x), actor)
+    fields = {k: cur[k] for k in ("bills", "deductions", "deductions_ditarik", "totals", "match_summary", "status", "timeline", "approved_net",
+                                  "naik_sesudah_disetujui") if k in cur}
     fields.update({K_POTONGAN_DITERAPKAN: berjalan, "updated_at": now_iso()})
     hasil = await db[COLL].update_one({"id": cb_id, f"{_saga.LOCK}.token": token}, {"$set": fields, "$inc": {"version": 1},
                                                                                     **({"$unset": {"paid_at": ""}} if cur["status"] != "paid" else {})})
@@ -1849,8 +1910,8 @@ async def void_payment(cb_id: str, payment_id: str, payload: Dict[str, Any], act
                                               f"{rupiah(pay.get('amount'))} · kas {txn.get('number') or ''} · {alasan}"))
     fields = {k: cur[k] for k in ("bills", "payments", "totals", "status", "timeline", "pembulatan")}
     # NB-1 — tahap potongan tetap tertutup sesudah batal bayar (eksplisit juga untuk kontrabon lama tanpa penanda).
-    # PP-13 — kecuali semua potongannya sudah ditarik (`tarik_potongan`) dan tidak ada pembayaran yang berlaku.
-    fields.update({K_POTONGAN_DITERAPKAN: not cur.get("deductions_ditarik") or bool(cur.get("deductions")) or any(not p.get("voided") for p in cur["payments"]),
+    # PP-13 — kecuali tidak ada potongan dan tidak ada pembayaran yang berlaku: kontrabonnya boleh disengketakan atau dibatalkan lagi.
+    fields.update({K_POTONGAN_DITERAPKAN: bool(cur.get("deductions")) or any(not p.get("voided") for p in cur["payments"]),
                    "potongan_diterapkan_at": cur.get("potongan_diterapkan_at") or now_iso()})
     fields["updated_at"] = now_iso()
     hasil = await db[COLL].update_one({"id": cb_id, f"{_saga.LOCK}.token": token},

@@ -111,7 +111,7 @@ def lebih_bayar(mdb, sup, ent=KSC, nominal=200_000):
 
 
 def _bayar_isi(w, nominal):
-    return {"amount": nominal, "bank_account_id": w["BANK"], "method": "transfer", "paid_at": hari(), "potongan_uang_muka": 0}
+    return {"amount": nominal, "bank_account_id": w["BANK"], "method": "transfer", "paid_at": hari(), "potongan_uang_muka": 0, "alasan_potongan": "uji bayar tunai"}
 
 
 def _lihat_tagihan(mdb, c):

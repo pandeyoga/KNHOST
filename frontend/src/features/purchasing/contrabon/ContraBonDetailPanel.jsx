@@ -24,7 +24,7 @@ import { formatCurrency, formatDecimal } from "../../../utils/formatters";
 import DocumentActionsBar from "../../documents/DocumentActionsBar";
 import DocRefsPanel from "../../documents/trace/DocRefsPanel";
 import {
-  BillsSection, DecisionsSection, DeductionsSection, DisputeBanner, PaymentsSection,
+  BillsSection, DecisionsSection, DeductionsSection, DisputeBanner, NaikBanner, PaymentsSection,
   ReceiptSection, TimelineSection, TotalsGrid,
 } from "./ContraBonParts";
 import DeductionModal from "./DeductionModal";
@@ -115,7 +115,8 @@ export default function ContraBonDetailPanel({ cb, meta, currentUser, entityLabe
     const reason = await askReason({
       title: `Tarik potongan ${formatCurrency(d.amount)}?`,
       message: `${d.label} ${d.ref_number || ""} tersedia lagi untuk dokumen lain, dan hutang tagihannya terbuka lagi sebesar potongan ini`
-        + `${d.posts_gl ? "; jurnalnya dibalik" : ""}. Pembayaran yang sudah keluar tetap berlaku.`,
+        + `${d.posts_gl ? "; jurnalnya dibalik" : ""}. Pembayaran yang sudah keluar tetap berlaku.`
+        + (d.payment_intent_id ? "" : " Nilai bersihnya naik, jadi sisanya baru bisa dibayar sesudah kontrabon ini disetujui lagi."),
       reasonLabel: "Alasan menarik (min. 5 karakter)", reasonRequired: true, reasonMinLength: 5,
       confirmLabel: "Tarik potongan", danger: true, testId: "cb-tarik-confirm",
     });
@@ -202,6 +203,7 @@ export default function ContraBonDetailPanel({ cb, meta, currentUser, entityLabe
         )}
 
         <DisputeBanner cb={cb} />
+        <NaikBanner cb={cb} />
 
         <TotalsGrid totals={cb.totals} />
 
@@ -233,7 +235,7 @@ export default function ContraBonDetailPanel({ cb, meta, currentUser, entityLabe
               <AlertTriangle size={14} /> Sengketakan
             </button>
           )}
-          {canWrite && ["draft", "submitted", "verified", "disputed"].includes(cb.status) && (
+          {canWrite && ["draft", "submitted", "verified", "disputed"].includes(cb.status) && Number((cb.totals || {}).paid_total || 0) === 0 && (
             <button className="secondary-button" data-testid="cb-action-cancel"
               style={{ color: "var(--kn-danger-text)" }} onClick={() => setModal("cancel")}>
               <Ban size={14} /> Batalkan

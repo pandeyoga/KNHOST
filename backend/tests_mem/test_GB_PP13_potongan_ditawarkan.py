@@ -171,7 +171,7 @@ async def test_kas_keluar_sama_dari_pintu_mana_pun(db, d, pintu):
 async def test_nota_debit_diturunkan_wajib_alasan_dan_tidak_boleh_lebih(db, d):
     bid, rid, _u = await _lengkap(d)
     r = await bayar(d, bid, JT, potongan_nota_debit=0, potongan_uang_muka=JT)
-    assert r.status_code == 400 and "sudah diretur" in r.json()["detail"], r.text
+    assert r.status_code == 400 and "Tidak dipotong nota debit" in r.json()["detail"], r.text
     r = await bayar(d, bid, JT, potongan_nota_debit=NOTA + 1, potongan_uang_muka=0)
     assert r.status_code == 400 and "melebihi" in r.json()["detail"], r.text
     r = await bayar(d, bid, JT, potongan_nota_debit=0, potongan_uang_muka=JT, alasan_potongan="pemasok minta dipotong bulan depan")
@@ -251,7 +251,7 @@ async def test_potongan_kontrabon_ditarik_sesudah_dibayar(db, d, lama):
     r = await d["k"].post(alamat, headers=d["h"], json={"note": "pemasok menolak returnya"})
     assert r.status_code == 200, r.text
     c, b = await db.contra_bons.find_one({"id": cb}, {"_id": 0}), await db.vendor_bills.find_one({"id": bid}, {"_id": 0})
-    assert (c["status"], c["totals"]["outstanding"], c["totals"]["paid_total"]) == ("approved", NOTA, KAS)
+    assert (c["status"], c["totals"]["outstanding"], c["totals"]["paid_total"]) == ("verified", NOTA, KAS)   # nilainya naik: disetujui lagi
     assert (b["status"], b["amount_paid"], c["bills"][0]["settled_amount"]) == ("posted", NILAI - NOTA, NILAI - NOTA)
     assert (await tersedia(d["sup"], KSC))["tersedia"] == NOTA and not await tolak_bila_terpotong(await db.purchase_returns.find_one({"id": rid}))
     assert await selisih_hutang(db) == awal
@@ -260,7 +260,8 @@ async def test_potongan_kontrabon_ditarik_sesudah_dibayar(db, d, lama):
     assert r.status_code == 200, r.text
     from services.supplier_advance_service import uang_muka_tersedia
     assert (await uang_muka_tersedia(KSC, d["sup"], "usaha"))["tersedia"] == MUKA and await selisih_hutang(db) == awal
-    # sisanya dibayar lagi: potongan yang benar dipilih saat membayar
+    # sisanya dibayar lagi sesudah disetujui: potongan yang benar dipilih saat membayar
+    assert (await d["k"].post(f"/api/contra-bons/{cb}/approve", headers=d["h"], json={})).status_code == 200
     r = await bayar_cb(d, cb)
     assert r.status_code == 200 and r.json()["status"] == "paid", r.text
     assert (await db.vendor_bills.find_one({"id": bid}))["amount_paid"] == NILAI and await kas_keluar(db, d["sup"], d["rek"]) == KAS

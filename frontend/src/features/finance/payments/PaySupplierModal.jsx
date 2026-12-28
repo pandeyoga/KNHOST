@@ -22,7 +22,8 @@
  *    wajib (server menolak tanpa alasan). Bayar dengan potongan saja (kas 0) tidak butuh rekening. Konfirmasi menyebut
  *    nominal potongan, nomor uang mukanya, kas keluar, dan PT.
  *  · PP-13 — nota debit retur beli ditawarkan juga, sebelum uang mukanya, dan kontrabon menawarkan keduanya
- *    (`GET /contra-bons/{id}/potongan-tersedia`): kas yang keluar sama dari pintu mana pun (`PotonganBayar`, `potonganBayar.js`).
+ *    (`GET /contra-bons/{id}/potongan-tersedia`): kas yang keluar sama dari pintu mana pun (`PotonganBayar`, `potonganBayar.js`). Kas yang diisi
+ *    penuh membuat potongannya dilewati: alasannya wajib, disebut di konfirmasi, dan tertulis di riwayat bayarnya.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Banknote, Building2, Info } from "lucide-react";
@@ -44,7 +45,7 @@ import { entityShortById } from "../../../utils/entityLabel";
 import { ApPaymentPending, NEED_ACCOUNT_TEXT, NO_ACCOUNT_TEXT, accountLabel, useApPayment } from "../../purchasing/apPayment";
 import { TEKS_PILIH_PT } from "./ReceivePaymentModal";
 import PotonganBayar from "./PotonganBayar";
-import { cekSatuPotongan, kalimatPotongan, usulanPotongan } from "./potonganBayar";
+import { cekSatuPotongan, kalimatDilewati, kalimatPotongan, potonganDilewati, usulanPotongan } from "./potonganBayar";
 
 // P23 (15 Nov, integrasi) — tanggal bayar bawaan = hari ini WIB, bukan zona perangkat.
 const today = () => todayWib();
@@ -91,12 +92,14 @@ export function cekNominalBayar({ amount, outstanding, tolerance }) {
 
 /**
  * G5-B — aturan potongan uang muka di form (cermin server `ap_payment_service._rencana_potongan`):
- *  usulan(kas) = aktif ? min(tersedia, sisa − kas) : 0; batas = min(tersedia, sisa − kas); potongan < usulan → alasan wajib.
+ *  usulan = aktif ? min(tersedia, sisa − usulan nota debit) : 0, berapa pun kasnya; batas = min(tersedia, sisa − kas − nota debit);
+ *  potongan < usulan → alasan wajib.
  */
 export function cekPotongan({ um, outstanding, amount, nota = 0, potongan, alasan }) {
   if (!um) return { usulan: 0, batas: 0, blok: "", perluAlasan: false };
+  const sisa = Number(outstanding) || 0;
   return cekSatuPotongan({ nama: "uang muka", aktif: um.aktif, tersedia: um.tersedia, nilai: potongan, alasan, rp: rpSen,
-    ruang: (Number(outstanding) || 0) - (Number(amount) || 0) - (Number(nota) || 0) });
+    ruang: sisa - (Number(amount) || 0) - (Number(nota) || 0), sisa: sisa - usulanPotongan(um, sisa).nota });
 }
 
 /** Ringkasan dokumen untuk kepala form: pemasok, nomor, sisa, PT. */
@@ -158,7 +161,17 @@ export default function PaySupplierModal({ target, bankLineId = "", preset = nul
   }, [type, id, paidAt]);
   // Tanggal bayar diganti → potongan diusulkan ulang untuk tanggal itu (kas bawaan ikut, isian kas sendiri tidak).
   const kasUsulan = useRef(null);
-  const gantiTanggal = (v) => { setPaidAt(v); if (um) { setPotongan(""); setNota(""); setAlasanPotongan(""); } };
+  const potonganDiketik = useRef(false);   // potongan yang diisi orang tidak ikut menyesuaikan kasnya
+  const ketikPotongan = (set) => (v) => { potonganDiketik.current = true; set(v); };
+  /** Kas diketik: potongannya menyesuaikan sejauh masih muat, jadi yang dilewati langsung terlihat dan ditanyakan alasannya. */
+  const ketikKas = (v) => {
+    setAmount(v);
+    if (!um || potonganDiketik.current) return;
+    const n = parseDecimal(v);
+    const u = usulanPotongan(um, sum?.outstanding, Number.isFinite(n) ? n : 0);
+    setNota(String(u.nota)); setPotongan(String(u.uangMuka));
+  };
+  const gantiTanggal = (v) => { setPaidAt(v); potonganDiketik.current = false; if (um) { setPotongan(""); setNota(""); setAlasanPotongan(""); } };
 
   const sum = useMemo(() => docSummary(type, doc), [type, doc]);
   useEffect(() => {
@@ -202,7 +215,7 @@ export default function PaySupplierModal({ target, bankLineId = "", preset = nul
   const potNota = um && Number.isFinite(parsedNota) ? parsedNota : 0;
   const pot = Math.round((potUm + potNota) * 100) / 100;
   const nd = um?.nota_debit || {};
-  const cekNota = cekSatuPotongan({ nama: "nota debit", aktif: nd.aktif, tersedia: nd.tersedia, ruang: (sum?.outstanding || 0) - amt, nilai: potNota,
+  const cekNota = cekSatuPotongan({ nama: "nota debit", aktif: nd.aktif, tersedia: nd.tersedia, ruang: (sum?.outstanding || 0) - amt, sisa: sum?.outstanding || 0, nilai: potNota,
     alasan: alasanPotongan, rp: rpSen });
   const cekPot = cekPotongan({ um, outstanding: sum?.outstanding, amount: amt, nota: potNota, potongan: potUm, alasan: alasanPotongan });
   const toleransi = sum?.tolerance || Number(um?.toleransi) || 0;
@@ -221,9 +234,10 @@ export default function PaySupplierModal({ target, bankLineId = "", preset = nul
     const body = { ...payBody({ amount: amt, method, paidAt, accountId, notes }),
       ...(fromLine && type === "vendor_bill" ? { bank_line_id: bankLineId } : {}),
       ...(um ? { potongan_uang_muka: potUm, alasan_potongan: cekPot.perluAlasan || cekNota.perluAlasan ? alasanPotongan.trim() : "",
-        ...(um.nota_debit ? { potongan_nota_debit: potNota } : {}) } : {}) };
+        ...(um.nota_debit ? { potongan_nota_debit: potNota } : {}) } : alasanPotongan.trim() ? { alasan_potongan: alasanPotongan.trim() } : {}) };
     const kalimat = kalimatPotongan({ nota: potNota, uangMuka: potUm, um, rp: rpSen });
-    const teksPot = kalimat ? ` ${kalimat}.` : "";
+    const lewat = kalimatDilewati(um ? potonganDilewati({ cekNota, nota: potNota, cekUm: cekPot, uangMuka: potUm, um }) : [], alasanPotongan, rpSen);
+    const teksPot = (kalimat ? ` ${kalimat}.` : "") + (lewat ? ` ${lewat}` : "");
     inFlight.current = true;
     try {
       const ok = await askConfirm({
@@ -303,8 +317,14 @@ export default function PaySupplierModal({ target, bankLineId = "", preset = nul
                 uang yang keluar hanya nilai bersihnya.
               </p>
             )}
-            <PotonganBayar um={um} ptName={ptName} rp={rpSen} nota={nota} setNota={setNota} cekNota={cekNota} uangMuka={potongan} setUangMuka={setPotongan}
+            <PotonganBayar um={um} ptName={ptName} rp={rpSen} nota={nota} setNota={ketikPotongan(setNota)} cekNota={cekNota} uangMuka={potongan} setUangMuka={ketikPotongan(setPotongan)}
               cekUm={cekPot} alasan={alasanPotongan} setAlasan={setAlasanPotongan} />
+            {!um && (alasanPotongan || err.startsWith("Tidak dipotong")) && (   /* pratinjaunya tidak termuat: server yang memberi tahu */
+              <div>
+                <label className="field-label">Alasan tidak dipotong (wajib)</label>
+                <input data-testid="pay-supplier-advance-reason" className="field" value={alasanPotongan} onChange={(e) => setAlasanPotongan(e.target.value)} />
+              </div>
+            )}
             {fromLine && (
               <p className="notice-bar info text-fs-12" data-testid="pay-supplier-bank-line">
                 Dari mutasi bank {preset?.date ? formatDate(preset.date) : ""}: nominal, tanggal, dan rekening mengikuti mutasi.
@@ -314,7 +334,7 @@ export default function PaySupplierModal({ target, bankLineId = "", preset = nul
               <div>
                 <label className="field-label">Nominal dibayar</label>
                 {fromLine ? <p className="field flex items-center tabular-nums" data-testid="pay-supplier-amount-fixed">{formatCurrency(amt)}</p>
-                  : <MoneyInput testId="pay-supplier-amount" className="field" value={amount} onChange={(v) => setAmount(v)} />}
+                  : <MoneyInput testId="pay-supplier-amount" className="field" value={amount} onChange={ketikKas} />}
                 {!fromLine && <p className="mt-1 text-fs-12 text-kn-text-2">Bayar sebagian diizinkan; sisanya tetap hutang
                   {toleransi > 0 ? ` (kecuali selisih receh ≤ ${rpSen(toleransi)}: ditutup otomatis)` : ""}.</p>}
                 {cek.info && <p className="mt-1 text-fs-12 text-kn-warning-text" data-testid="pay-supplier-variance-note">{cek.info}</p>}

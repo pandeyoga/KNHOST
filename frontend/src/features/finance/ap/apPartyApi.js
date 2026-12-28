@@ -122,26 +122,29 @@ export const bayarBanyakConfirmText = ({ count, total, supplier, account, pt }) 
 
 /** Isi `POST /vendor-bills/{id}/pay` satu tagihan (bentuk sama dengan form Bayar pemasok). G5 perbaikan akhir (T5 M2) —
  * `potongan` (bila ada) = potongan uang muka yang sudah ditampilkan di konfirmasi, dikirim apa adanya. */
-export function payBodyFor({ amount, method, paidAt, accountId, notes = "", billNumber = "", potongan, nota }) {
+export function payBodyFor({ amount, method, paidAt, accountId, notes = "", billNumber = "", potongan, nota, alasan }) {
   const catatan = String(notes || "").trim();
   return { amount: Number(amount), method, paid_at: paidAt, bank_account_id: accountId,
     notes: catatan || (billNumber ? `Bayar beberapa tagihan sekaligus — ${billNumber}` : ""),
-    ...(potongan === undefined || potongan === null ? {} : { potongan_uang_muka: Number(potongan) }), ...(nota ? { potongan_nota_debit: Number(nota) } : {}) };
+    ...(potongan === undefined || potongan === null ? {} : { potongan_uang_muka: Number(potongan) }), ...(nota ? { potongan_nota_debit: Number(nota) } : {}),
+    ...(alasan ? { alasan_potongan: String(alasan).trim() } : {}) };
 }
 
 const sen = (v) => Math.round((Number(v) || 0) * 100);
 
 /**
- * G5 perbaikan akhir (T5 M2, ruling pemimpin) — potongan uang muka yang AKAN diterapkan server per tagihan pada Bayar
- * banyak (dibayar berurutan; tanpa isian server memakai usulan `ap_payment_service.usulan_potongan`): `pratinjau` = jawaban
- * `GET /supplier-prepayments/tersedia` per jenis hutang (`{usaha|biaya: {aktif, tersedia, sumber[]}}`). Tiap tagihan memakai
- * min(sisa kolam, sisa tagihan − kas) bila aktif; nomor sumber dibagi tertua dulu. Jenis tanpa pratinjau dilewati.
- * → `{ per: {bill_id: {potongan, nomor[]}}, total, nomor[] }`.
+ * G5 perbaikan akhir (T5 M2), PP-13 — potongan per tagihan pada Bayar banyak (dibayar berurutan): `pratinjau` = jawaban
+ * `GET /supplier-prepayments/tersedia` per jenis hutang (`{usaha|biaya: {aktif, tersedia, sumber[], nota_debit}}`), cermin
+ * `ap_payment_service._usulan`. Tiap tagihan memotong sejauh kasnya menyisakan ruang; `amount: null` = kas belum diketik, diisi sisa sesudah
+ * potongan penuhnya (`kas`). Nomor sumber dibagi tertua dulu. Jenis tanpa pratinjau dilewati.
+ * → `{ per: {bill_id: {kas, potongan, nomor[], nota, nomorNota[], lewat[]}}, total, nomor[], totalNota, nomorNota[], dilewati[] }`:
+ * `lewat` = usulan tagihan itu yang tidak dipotong (server meminta alasannya); `dilewati` = yang tersisa di akhir padahal masih bisa dipotong.
  */
 export function rencanaPotonganBanyak(items, pratinjau) {
   const kolam = {};
   const isi = (p) => ({ sisa: p?.aktif ? sen(p.tersedia) : 0, sumber: (p?.sumber || []).map((x) => ({ nomor: x.nomor || "", sisa: sen(x.sisa) })) });
   for (const [lg, p] of Object.entries(pratinjau || {})) if (p) kolam[lg] = { muka: isi(p), nota: isi(p.nota_debit) };
+  const nomorSisa = (k) => k.sumber.filter((s) => s.sisa > 0 && s.nomor).map((s) => s.nomor);
   /** Ambil `minta` sen dari satu kolam, sumber tertua dulu → [sen, nomor sumbernya]. */
   const ambilDari = (k, minta) => {
     const ambil = Math.max(0, Math.min(k.sisa, minta));
@@ -155,20 +158,36 @@ export function rencanaPotonganBanyak(items, pratinjau) {
     }
     return [ambil, nomor];
   };
-  const per = {}; const semua = []; const semuaNota = [];
+  const per = {}; const semua = []; const semuaNota = []; const tersisa = {};
   let total = 0; let totalNota = 0;
   for (const it of items || []) {
-    const k = kolam[it.bill?.ap_ledger === "biaya" ? "biaya" : "usaha"];
+    const lg = it.bill?.ap_ledger === "biaya" ? "biaya" : "usaha";
+    const k = kolam[lg];
     if (!k) continue;
-    const ruang = sen(it.bill?.outstanding) - sen(it.amount);
+    const sisa = sen(it.bill?.outstanding);
+    const usulNota = Math.min(k.nota.sisa, sisa);
+    const usulMuka = Math.min(k.muka.sisa, sisa - usulNota);
+    const nomorAwal = { nota_debit: nomorSisa(k.nota).join(", "), uang_muka: nomorSisa(k.muka).join(", ") };
+    const ruang = it.amount === null || it.amount === undefined ? sisa : Math.max(0, sisa - sen(it.amount));
     const [nota, nomorNota] = ambilDari(k.nota, ruang);   // PP-13 — barang yang sudah diretur dipotong lebih dulu
     const [muka, nomor] = ambilDari(k.muka, ruang - nota);
-    per[it.bill.bill_id] = { potongan: muka / 100, nomor, ...(nota ? { nota: nota / 100, nomorNota } : {}) };
+    const lewat = [["nota_debit", usulNota - nota], ["uang_muka", usulMuka - muka]].filter(([, n]) => n > 0)
+      .map(([jenis, n]) => ({ jenis, amount: n / 100, nomor: nomorAwal[jenis] }));
+    per[it.bill.bill_id] = { kas: (sisa - nota - muka) / 100, potongan: muka / 100, nomor, ...(nota ? { nota: nota / 100, nomorNota } : {}), ...(lewat.length ? { lewat } : {}) };
     total += muka; totalNota += nota;
+    tersisa[lg] = (tersisa[lg] || 0) + lewat.reduce((n, x) => n + sen(x.amount), 0);
     nomor.forEach((n) => { if (!semua.includes(n)) semua.push(n); });
     nomorNota.forEach((n) => { if (!semuaNota.includes(n)) semuaNota.push(n); });
   }
-  return { per, total: total / 100, nomor: semua, ...(totalNota ? { totalNota: totalNota / 100, nomorNota: semuaNota } : {}) };
+  // Yang dilewati di satu tagihan tetapi dipakai tagihan berikutnya tidak ditanyakan: tidak ada yang tertinggal.
+  const dilewati = Object.entries(kolam).flatMap(([lg, k]) => {
+    let batas = tersisa[lg] || 0;
+    return [["nota_debit", k.nota], ["uang_muka", k.muka]].map(([jenis, x]) => {
+      const n = Math.min(x.sisa, batas); batas -= n;
+      return { jenis, amount: n / 100, nomor: nomorSisa(x).join(", ") };
+    }).filter((x) => x.amount > 0);
+  });
+  return { per, total: total / 100, nomor: semua, ...(totalNota ? { totalNota: totalNota / 100, nomorNota: semuaNota } : {}), ...(dilewati.length ? { dilewati } : {}) };
 }
 
 /** Kalimat potongan uang muka untuk konfirmasi Bayar banyak ("" bila tidak ada potongan). */
@@ -219,7 +238,7 @@ export function useBatchKeys(prefix = "vbpay") {
 export async function bayarBerurutan({ items, base, keys, post, api, errText = (e) => String(e?.message || e) }) {
   const out = [];
   for (const it of items) {
-    const body = payBodyFor({ ...base, amount: it.amount, billNumber: it.bill.bill_number, potongan: it.potongan, nota: it.nota });
+    const body = payBodyFor({ ...base, amount: it.amount, billNumber: it.bill.bill_number, potongan: it.potongan, nota: it.nota, alasan: it.alasan });
     const key = keys.keyFor(it.bill.bill_id, body);
     try {
       const r = await post(`${api}/vendor-bills/${it.bill.bill_id}/pay`, body, key);

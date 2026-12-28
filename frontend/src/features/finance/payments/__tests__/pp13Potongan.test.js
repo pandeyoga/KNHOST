@@ -38,9 +38,10 @@ jest.mock("../../../../components/KNDatePicker", () => ({
 import PaySupplierModal from "../PaySupplierModal";
 import { usulanPotongan } from "../potonganBayar";
 import { rencanaPotonganBanyak, teksPotonganBanyak } from "../../ap/apPartyApi";
+import PayManyBillsModal from "../../ap/PayManyBillsModal";
 import JatuhTempoModal from "../../../purchasing/JatuhTempoModal";
 import VendorBillPayments from "../../../purchasing/VendorBillPayments";
-import { DeductionsSection } from "../../../purchasing/contrabon/ContraBonParts";
+import { DeductionsSection, NaikBanner, PaymentsSection } from "../../../purchasing/contrabon/ContraBonParts";
 import { rowLink } from "../../../sales_admin/workDeskApi";
 import { invalidatePaymentMethods } from "../../../../config/paymentMethods";
 /* eslint-enable import/first */
@@ -67,7 +68,7 @@ async function mount(el) {
   await flush();
 }
 async function click(el) { await act(async () => { el.dispatchEvent(new MouseEvent("click", { bubbles: true })); }); await flush(); }
-async function type(el, value) {
+async function type_(el, value) {
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
   await act(async () => { setter.call(el, value); el.dispatchEvent(new Event("input", { bubbles: true })); });
   await flush(3);
@@ -115,16 +116,16 @@ test("nota debit diturunkan butuh alasan; yang dipegang kontrabon lain disebut n
   route({ ...UM, ditahan: [{ jenis: "uang_muka", nomor: "UMP-9", amount: 45000000, kontrabon: "CB-9", status_label: "Draf" }] });
   await mount(<PaySupplierModal target={{ type: "vendor_bill", id: "vb1" }} onClose={() => {}} />);
   expect(nb(q("pay-supplier-ditahan").textContent)).toMatch(/uang muka UMP-9 Rp 45\.000\.000 di CB-9 \(Draf\)/);
-  await type(q("pay-supplier-nota-amount"), "100000");
+  await type_(q("pay-supplier-nota-amount"), "100000");
   expect(q("pay-supplier-reason").textContent).toBe("Tulis alasan potongan nota debit diturunkan.");
-  await type(q("pay-supplier-advance-reason"), "pemasok minta bulan depan");
+  await type_(q("pay-supplier-advance-reason"), "pemasok minta bulan depan");
   expect(q("pay-supplier-reason").textContent).not.toMatch(/alasan/);
 });
 
 test("bayar beberapa tagihan: nota debit dan uang muka dibagi berurutan", () => {
   const items = [{ bill: { bill_id: "a", outstanding: 300000 }, amount: 0 }, { bill: { bill_id: "b", outstanding: 2000000 }, amount: 0 }];
   const r = rencanaPotonganBanyak(items, { usaha: UM });
-  expect(r.per).toEqual({ a: { potongan: 0, nomor: [], nota: 300000, nomorNota: ["DN-1"] }, b: { potongan: 1000000, nomor: ["KSC/UMP-1"], nota: 100000, nomorNota: ["DN-1"] } });
+  expect(r.per).toMatchObject({ a: { potongan: 0, nomor: [], nota: 300000, nomorNota: ["DN-1"] }, b: { potongan: 1000000, nomor: ["KSC/UMP-1"], nota: 100000, nomorNota: ["DN-1"] } });
   expect(nb(teksPotonganBanyak(r))).toMatch(/nota debit Rp 400\.000 \(DN-1\) dan uang muka Rp 1\.000\.000/);
 });
 
@@ -151,10 +152,67 @@ test("ganti jatuh tempo: butuh tanggal lain dan alasan, dikirim sekali dengan ku
   const onSaved = jest.fn();
   await mount(<JatuhTempoModal bill={{ id: "vb1", bill_number: "VB-1", due_date: "2026-12-01" }} onClose={() => {}} onSaved={onSaved} />);
   expect(q("vb-due-save").disabled).toBe(true);
-  await type(q("vb-due-date"), "2026-12-15");
-  await type(q("vb-due-reason"), "pemasok setuju mundur");
+  await type_(q("vb-due-date"), "2026-12-15");
+  await type_(q("vb-due-reason"), "pemasok setuju mundur");
   await click(q("vb-due-save"));
   expect(mockPatch.mock.calls[0].slice(0, 2)).toEqual(["/api/vendor-bills/vb1/jatuh-tempo", { due_date: "2026-12-15", reason: "pemasok setuju mundur" }]);
   expect(mockPatch.mock.calls[0][2].headers["Idempotency-Key"]).toBeTruthy();
   expect(onSaved).toHaveBeenCalled();
+});
+
+test.each([["vendor_bill", "vb1"], ["contra_bon", "cb1"]])("%s: kas diisi penuh → potongannya dilewati, alasannya wajib dan disebut di konfirmasi", async (type, id) => {
+  route();
+  mockPost.mockResolvedValue({ data: { status: "paid" } });
+  await mount(<PaySupplierModal target={{ type, id }} onClose={() => {}} onPaid={() => {}} />);
+  await type_(q("pay-supplier-amount"), "2000000");
+  expect([q("pay-supplier-nota-amount").value, q("pay-supplier-advance-amount").value]).toEqual(["0", "0"]);
+  await act(async () => { const s = q("pay-supplier-account"); s.value = "rek_a"; s.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(q("pay-supplier-submit").disabled).toBe(true);
+  expect(nb(q("pay-supplier-dilewati").textContent)).toMatch(/Tidak dipotong nota debit Rp 400\.000 \(DN-1\) dan uang muka Rp 1\.000\.000 \(KSC\/UMP-1\)/);
+  await type_(q("pay-supplier-advance-reason"), "pemasok minta uangnya dulu");
+  await click(q("pay-supplier-submit"));
+  expect(nb(q("pay-supplier-confirm-message").textContent)).toMatch(/Tidak dipotong nota debit Rp 400\.000.*Alasan: pemasok minta uangnya dulu\./);
+  await click(q("pay-supplier-confirm-confirm"));
+  expect(mockPost.mock.calls[0][1]).toMatchObject({ amount: 2000000, potongan_nota_debit: 0, potongan_uang_muka: 0, alasan_potongan: "pemasok minta uangnya dulu" });
+});
+
+test("rencana bayar banyak: yang dilewati satu tagihan tetapi dipakai tagihan lain tidak ditanyakan", () => {
+  const a = { bill_id: "a", outstanding: 2000000 }; const b = { bill_id: "b", outstanding: 2000000 };
+  const semua = rencanaPotonganBanyak([{ bill: a, amount: 2000000 }, { bill: b, amount: 2000000 }], { usaha: UM });
+  expect(semua.dilewati).toEqual([{ jenis: "nota_debit", amount: 400000, nomor: "DN-1" }, { jenis: "uang_muka", amount: 1000000, nomor: "KSC/UMP-1" }]);
+  const satu = rencanaPotonganBanyak([{ bill: a, amount: 2000000 }, { bill: b, amount: null }], { usaha: UM });
+  expect(satu.dilewati).toBeUndefined();
+  expect(satu.per.a.lewat.map((x) => x.amount)).toEqual([400000, 1000000]);
+  expect(satu.per.b).toMatchObject({ kas: 600000, nota: 400000, potongan: 1000000 });
+});
+
+test("bayar banyak: kas penuh butuh satu alasan, dikirim ke tiap tagihan yang melewatinya", async () => {
+  route();
+  mockPost.mockResolvedValue({ data: { status: "paid", financials: { outstanding: 0 } } });
+  const bill = (i) => ({ bill_id: i, bill_number: i.toUpperCase(), entity_id: "ent_ksc", outstanding: 2000000, grand_total: 2000000, payment_tolerance: 0 });
+  await mount(<PayManyBillsModal supplierName="Pabrik S" entityId="ent_ksc" ptName="Sukacita" bills={[bill("vb1"), bill("vb2")]} onClose={() => {}} onDone={() => {}} />);
+  const kas = (i) => q(`pay-many-amount-${i}`).querySelector("input") || q(`pay-many-amount-${i}`);
+  expect([kas("vb1").value, kas("vb2").value]).toEqual(["600000", "2000000"]);
+  await act(async () => { const s = q("pay-many-account"); s.value = "rek_a"; s.dispatchEvent(new Event("change", { bubbles: true })); });
+  await type_(kas("vb1"), "2000000");
+  expect(kas("vb2").value).toBe("600000");   // potongannya pindah ke tagihan berikutnya: belum ada yang dilewati
+  expect(q("pay-many-dilewati")).toBeNull();
+  await type_(kas("vb2"), "2000000");
+  expect(nb(q("pay-many-dilewati").textContent)).toMatch(/Tidak dipotong nota debit Rp 400\.000 \(DN-1\) dan uang muka Rp 1\.000\.000/);
+  expect(q("pay-many-submit").disabled).toBe(true);
+  await type_(q("pay-many-alasan"), "pemasok minta uangnya dulu");
+  await click(q("pay-many-submit"));
+  expect(nb(q("pay-many-confirm-message").textContent)).toMatch(/Tidak dipotong.*Alasan: pemasok minta uangnya dulu\./);
+  await click(q("pay-many-confirm-confirm"));
+  expect(mockPost.mock.calls.map(([, b]) => b.alasan_potongan)).toEqual(["pemasok minta uangnya dulu", "pemasok minta uangnya dulu"]);
+});
+
+test("riwayat menyebut potongan yang dilewati; kontrabon yang nilainya naik menyebut perlu disetujui lagi", async () => {
+  const lewat = { potongan_dilewati: [{ jenis: "nota_debit", amount: 400000, nomor: "DN-1" }], alasan_dilewati: "bulan depan saja" };
+  await mount(<VendorBillPayments bill={{ id: "vb1", payments: [{ id: "p1", amount: 2000000, method: "transfer", ...lewat }] }} />);
+  expect(nb(q("vb-payment-dilewati-p1").textContent)).toBe("Tidak dipotong nota debit Rp 400.000 (DN-1). Alasan: bulan depan saja.");
+  await mount(<PaymentsSection cb={{ payments: [{ id: "p2", amount: 1, method: "transfer", ...lewat }] }} />);
+  expect(q("cb-payment-dilewati-p2").textContent).toMatch(/bulan depan saja/);
+  await mount(<NaikBanner cb={{ naik_sesudah_disetujui: { approved_net: 554000, net_sekarang: 1554000, sebab: "Uang muka UMP-1 ditarik", oleh: "Ani" } }} />);
+  expect(nb(q("cb-naik-banner").textContent)).toMatch(/dari Rp 554\.000 yang disetujui menjadi Rp 1\.554\.000/);
 });

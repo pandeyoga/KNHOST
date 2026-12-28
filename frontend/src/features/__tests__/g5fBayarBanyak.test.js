@@ -83,7 +83,7 @@ const PRATINJAU = { aktif: true, ledger: "usaha", tersedia: 1200000, ruang: 1500
 test("rencanaPotonganBanyak: kolam dibagi berurutan (sisa − kas), nomor tertua dulu; tidak aktif = 0", () => {
   const items = [{ bill: B1, amount: 500000 }, { bill: B2, amount: 300000 }];
   const r = rencanaPotonganBanyak(items, { usaha: PRATINJAU });
-  expect(r.per).toEqual({ vb1: { potongan: 1000000, nomor: ["KSC/UMP-1"] }, vb2: { potongan: 200000, nomor: ["KSC/UMP-2"] } });
+  expect(r.per).toMatchObject({ vb1: { potongan: 1000000, nomor: ["KSC/UMP-1"] }, vb2: { potongan: 200000, nomor: ["KSC/UMP-2"] } });
   expect([r.total, r.nomor]).toEqual([1200000, ["KSC/UMP-1", "KSC/UMP-2"]]);
   expect(nbsp(teksPotonganBanyak(r))).toBe(" Dipotong uang muka Rp 1.200.000 (KSC/UMP-1, KSC/UMP-2) sebagai pelunasan non-kas, di luar kas keluar.");
   expect(rencanaPotonganBanyak(items, { usaha: { ...PRATINJAU, aktif: false } }).total).toBe(0);
@@ -121,6 +121,8 @@ test("Bayar banyak kas penuh: tidak ada potongan (0 dikirim eksplisit), konfirma
   await pick(q("pay-many-account"), "rek1");
   expect([isian("vb1").value, isian("vb2").value]).toEqual(["300000", "800000"]);   // PP-13: bawaannya sisa sesudah potongan
   await ketik(isian("vb1"), "1500000");   // dibayar kas penuh karena diketik orang
+  await ketik(isian("vb2"), "800000");
+  await ketik(q("pay-many-alasan"), "pemasok minta tunai");   // PP-13: potongannya dilewati, jadi butuh alasan
   expect(q("pay-many-advance")).toBeNull();
   await click(q("pay-many-submit"));
   expect(askConfirm.mock.calls[0][0].message).not.toContain("Dipotong uang muka");

@@ -191,10 +191,10 @@ K_POTONG = "finance.potong_uang_muka_pemasok"
 K_POTONG_NOTA = "finance.potong_nota_debit_pemasok"
 
 
-async def _usulan_nota(supplier_id: str, ent: str, ledger: str, ruang: float, tanggal: str, *, kecuali: Optional[set] = None, kecuali_cb: str = "",
-                       dipilih: Optional[float] = None) -> Dict[str, Any]:
-    """PP-13 (PG-511) — nota debit retur beli pemasok yang bisa memotong hutangnya. `usulan` = min(tersedia, ruang) bila pengaturannya ya;
-    `dipakai` = yang dipilih pembayar, atau usulannya. Hutang Biaya tidak punya nota debit."""
+async def _usulan_nota(supplier_id: str, ent: str, ledger: str, sisa: float, ruang: float, tanggal: str, *, kecuali: Optional[set] = None,
+                       kecuali_cb: str = "", dipilih: Optional[float] = None) -> Dict[str, Any]:
+    """PP-13 (PG-511) — nota debit retur beli pemasok yang bisa memotong hutangnya. `usulan` = min(tersedia, SISA HUTANG) bila pengaturannya ya,
+    berapa pun kasnya; `dipakai` = yang dipilih pembayar, atau usulannya sejauh kasnya menyisakan `ruang`. Hutang Biaya tidak punya nota debit."""
     from services import nota_debit_service as nds
     from services import vendor_kind as vk
     from services.config_resolver import value_of
@@ -204,8 +204,8 @@ async def _usulan_nota(supplier_id: str, ent: str, ledger: str, ruang: float, ta
     t = await nds.tersedia(supplier_id, ent, kecuali_cb=kecuali_cb, per_tanggal=tanggal)
     sumber = [x for x in t["sumber"] if x["id"] not in (kecuali or set())]
     ada = _r(sum(x["sisa"] for x in sumber))
-    usulan = _r(min(ada, ruang)) if aktif else 0.0
-    dipakai = usulan if dipilih is None else _r(dipilih)
+    usulan = _r(min(ada, sisa)) if aktif else 0.0
+    dipakai = _r(min(usulan, ruang)) if dipilih is None else _r(dipilih)
     return {"aktif": aktif, "tersedia": ada, "usulan": usulan, "dipakai": dipakai, "sumber": sumber, "rincian": nds.bagi(sumber, dipakai),
             "belum_berlaku": [{"nomor": x["nomor"], "sisa": x["sisa"]} for x in t["belum_berlaku"] if x["id"] not in (kecuali or set())]}
 
@@ -213,9 +213,10 @@ async def _usulan_nota(supplier_id: str, ent: str, ledger: str, ruang: float, ta
 async def usulan_potongan(bill: Dict[str, Any], amount: float = 0.0, tanggal: str = "", nota: Optional[float] = None) -> Dict[str, Any]:
     """Usulan potongan untuk membayar `bill` dengan kas `amount` (tanpa tulisan). → `{aktif, ledger, pihak_id, tersedia, ruang, usulan, versi,
     sumber, rincian, nota_debit, ditahan}`. Kolam = (PT tagihan, pemasok tagihan, jenis hutang tagihan); jaminan
-    tidak pernah ikut. `usulan` = min(tersedia, sisa tagihan − kas − nota debit) bila pengaturan `finance.potong_uang_muka_pemasok` PT
-    ya, selain itu 0 (pembayar tetap boleh memilih potongan sendiri). G5 perbaikan akhir (T5 M2) — `rincian` = atribusi
-    usulan ke dokumen sumber (tertua dulu, `[{jenis, id, nomor, nominal}]`) untuk kalimat konfirmasi (form Bayar, Bayar
+    tidak pernah ikut. `usulan` = min(tersedia, sisa tagihan − usulan nota debit) bila pengaturan `finance.potong_uang_muka_pemasok` PT
+    ya, selain itu 0 (pembayar tetap boleh memilih potongan sendiri). Usulannya tidak mengecil karena kasnya besar: `dipakai` = yang
+    diterapkan bila pembayar tidak memilih (sejauh kasnya menyisakan ruang), dan yang kurang dari usulan butuh alasan.
+    G5 perbaikan akhir (T5 M2) — `rincian` = atribusi `dipakai` ke dokumen sumber (tertua dulu, `[{jenis, id, nomor, nominal}]`) untuk kalimat konfirmasi (form Bayar, Bayar
     banyak, kartu Asisten). G1-I (X1-08) — `tanggal` = tanggal bayar: uang muka yang dibayar sesudahnya tidak dihitung dan
     disebut di `belum_berlaku` (`[{nomor, tanggal, sisa}]`).
 
@@ -224,7 +225,7 @@ async def usulan_potongan(bill: Dict[str, Any], amount: float = 0.0, tanggal: st
     from services import vendor_kind as vk
     from services.vendor_bill_service import bill_financials
     ent, lg = bill.get("entity_id") or DEFAULT_ENTITY_ID, vk.ledger_tagihan(bill)
-    return await _usulan(bill.get("supplier_id") or "", ent, lg, _r(max(0.0, bill_financials(bill)["outstanding"] - _r(amount))), tanggal, nota)
+    return await _usulan(bill.get("supplier_id") or "", ent, lg, bill_financials(bill)["outstanding"], _r(amount), tanggal, nota)
 
 
 async def usulan_kontrabon(cb: Dict[str, Any], amount: float = 0.0, tanggal: str = "", nota: Optional[float] = None) -> Dict[str, Any]:
@@ -235,76 +236,82 @@ async def usulan_kontrabon(cb: Dict[str, Any], amount: float = 0.0, tanggal: str
     sudah = {d.get("ref_id") for d in cb.get("deductions") or [] if d.get("ref_id")}
     ent = cb.get("entity_id") or DEFAULT_ENTITY_ID
     u = await _usulan(cb.get("supplier_id") or "", ent, "biaya" if cb.get("ap_ledger") == "biaya" else "usaha",
-                      _r(max(0.0, kini["totals"]["outstanding"] - _r(amount))), tanggal, nota, sudah=sudah, cb_id=cb.get("id") or "")
+                      kini["totals"]["outstanding"], _r(amount), tanggal, nota, sudah=sudah, cb_id=cb.get("id") or "")
     return {**u, "toleransi": _r((await pvs.variance_policy(ent))["ap_tolerance"])}   # PG-522 — receh yang ditutup otomatis, disebut di form
 
 
-async def _usulan(supplier_id: str, ent: str, lg: str, ruang: float, tanggal: str, nota: Optional[float], *, sudah: Optional[set] = None,
+async def _usulan(supplier_id: str, ent: str, lg: str, sisa: float, kas: float, tanggal: str, nota: Optional[float], *, sudah: Optional[set] = None,
                   cb_id: str = "") -> Dict[str, Any]:
     from services import contra_bon_service as cbs
     from services import supplier_advance_service as sas
     from services.config_resolver import value_of
     aktif = bool(await value_of(K_POTONG, {"entity_id": ent}))
-    nd = await _usulan_nota(supplier_id, ent, lg, ruang, tanggal, kecuali=sudah, kecuali_cb=cb_id, dipilih=nota)
+    ruang = _r(max(0.0, sisa - kas))
+    nd = await _usulan_nota(supplier_id, ent, lg, sisa, ruang, tanggal, kecuali=sudah, kecuali_cb=cb_id, dipilih=nota)
     t = await sas.uang_muka_tersedia(ent, supplier_id, lg, per_tanggal=tanggal)
     sumber = [x for x in t["sumber"] if x["id"] not in (sudah or set())]
-    ada, sisa = _r(sum(_r(x["sisa"]) for x in sumber)), _r(max(0.0, ruang - nd["dipakai"]))
-    usulan = _r(min(ada, sisa)) if aktif else 0.0
-    return {"aktif": aktif, "ledger": lg, "pihak_id": supplier_id, "tersedia": ada, "ruang": sisa, "usulan": usulan, "versi": t["versi"], "sumber": sumber,
-            "belum_berlaku": t.get("belum_berlaku") or [], "rincian": sas.bagi_fifo(sumber, usulan) if usulan > EPS else [],
+    ada, ruang_um = _r(sum(_r(x["sisa"]) for x in sumber)), _r(max(0.0, ruang - nd["dipakai"]))
+    usulan = _r(min(ada, max(0.0, sisa - nd["usulan"]))) if aktif else 0.0
+    dipakai = _r(min(ada, ruang_um)) if aktif else 0.0
+    return {"aktif": aktif, "ledger": lg, "pihak_id": supplier_id, "tersedia": ada, "ruang": ruang_um, "usulan": usulan, "dipakai": dipakai, "versi": t["versi"],
+            "sumber": sumber, "belum_berlaku": t.get("belum_berlaku") or [], "rincian": sas.bagi_fifo(sumber, dipakai) if dipakai > EPS else [],
             "nota_debit": nd, "ruang_nota": ruang, "ditahan": await cbs.potongan_ditahan(supplier_id, ent, lg, cb_id)}
 
 
-def periksa_nota(u: Dict[str, Any], dipilih: Optional[float], alasan: str) -> Dict[str, Any]:
-    """PERIKSA potongan nota debit pilihan pembayar terhadap usulannya. → `{nominal, usulan, sumber, alasan}`."""
+def _dilewati(jenis: str, usulan: float, nominal: float, sumber: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """PP-13 — bagian usulan yang tidak dipotongkan: `[{jenis, amount, nomor}]`, kosong bila semuanya dipotong."""
+    kurang = _r(usulan - nominal)
+    return [{"jenis": jenis, "amount": kurang, "nomor": ", ".join(x.get("nomor") or "" for x in sumber if x.get("nomor"))}] if kurang > EPS else []
+
+
+def teks_dilewati(dilewati: List[Dict[str, Any]], alasan: str = "") -> str:
+    """"Tidak dipotong nota debit Rp 400.000 (DN-1) dan uang muka Rp 1.000.000 (UMP-1). Alasan: …"; "" bila tidak ada yang dilewati."""
+    if not dilewati:
+        return ""
+    bagian = " dan ".join(f"{'nota debit' if x['jenis'] == 'nota_debit' else 'uang muka'} {rupiah(x['amount'])}" + (f" ({x['nomor']})" if x.get("nomor") else "")
+                          for x in dilewati)
+    return f"Tidak dipotong {bagian}." + (f" Alasan: {alasan}" if alasan else "")
+
+
+def _periksa_nota(u: Dict[str, Any], dipilih: Optional[float]) -> Dict[str, Any]:
+    """PERIKSA potongan nota debit pilihan pembayar terhadap batasnya. → `{nominal, usulan, tersedia, sumber}`."""
     from services import nota_debit_service as nds
-    nd, alasan = u["nota_debit"], (alasan or "").strip()
+    nd = u["nota_debit"]
     nominal, batas = nd["dipakai"], _r(min(nd["tersedia"], u["ruang_nota"]))
-    if dipilih is not None:
-        if nominal > batas + EPS:
-            nanti = ", ".join(x["nomor"] for x in nd["belum_berlaku"])
-            raise ApPaymentError(f"Potongan nota debit {rupiah(nominal)} melebihi yang bisa dipakai ({rupiah(batas)}: nota debit tersedia "
-                                 f"{rupiah(nd['tersedia'])}, sisa sesudah kas {rupiah(u['ruang_nota'])})."
-                                 + (f" Nota {nanti} baru disetujui sesudah tanggal bayar ini." if nanti else ""), 400)
-        if nominal < nd["usulan"] - EPS and len(alasan) < 5:
-            raise ApPaymentError(f"Barang yang sudah diretur senilai {rupiah(nd['usulan'])} belum dipotong seluruhnya ({rupiah(nominal)}). Tulis alasannya "
-                                 "(minimal 5 huruf).", 400)
-    return {"nominal": nominal, "usulan": nd["usulan"], "tersedia": nd["tersedia"], "sumber": nds.bagi(nd["sumber"], nominal),
-            "alasan": alasan if nominal < nd["usulan"] - EPS else ""}
+    if dipilih is not None and nominal > batas + EPS:
+        nanti = ", ".join(x["nomor"] for x in nd["belum_berlaku"])
+        raise ApPaymentError(f"Potongan nota debit {rupiah(nominal)} melebihi yang bisa dipakai ({rupiah(batas)}: nota debit tersedia "
+                             f"{rupiah(nd['tersedia'])}, sisa sesudah kas {rupiah(u['ruang_nota'])})."
+                             + (f" Nota {nanti} baru disetujui sesudah tanggal bayar ini." if nanti else ""), 400)
+    return {"nominal": nominal, "usulan": nd["usulan"], "tersedia": nd["tersedia"], "sumber": nds.bagi(nd["sumber"], nominal)}
 
 
 async def _rencana_potongan(dok: Dict[str, Any], amount: float, potongan: Optional[float], alasan: str, paid_at: str = "",
                             nota: Optional[float] = None, *, kontrabon: bool = False) -> Dict[str, Any]:
-    """PERIKSA potongan (tanpa tulisan). Tanpa isian → usulan otomatis. Dengan isian: 0 ≤ potongan ≤ min(tersedia, sisa −
-    kas); lebih kecil dari usulan → alasan wajib (≥ 5 huruf). PP-13 — `nota` = rencana potongan nota debitnya (`periksa_nota`)."""
+    """PERIKSA potongan (tanpa tulisan). Tanpa isian → usulannya, sejauh kasnya menyisakan ruang. Dengan isian: 0 ≤ potongan ≤ min(tersedia,
+    sisa − kas). Lebih kecil dari usulan, karena diturunkan ATAU karena kasnya diisi penuh → alasan wajib (≥ 5 huruf); yang dilewati dan
+    alasannya ikut ke riwayat bayar dan linimasa (`dilewati`, `alasan`)."""
     from services import supplier_advance_service as sas
     from services import tanggal_hutang as _th
     from services.book_date import tanggal_buku
     tgl = _th.tanggal(paid_at) or tanggal_buku()
     u = await (usulan_kontrabon if kontrabon else usulan_potongan)(dok, amount, tgl, nota)
-    nd = periksa_nota(u, nota, alasan)
-    alasan = (alasan or "").strip()
-    if potongan is None:
-        nominal = u["usulan"]
-    else:
-        nominal = _r(potongan)
-        batas = _r(min(u["tersedia"], u["ruang"]))
-        if nominal < 0:
-            raise ApPaymentError("Potongan uang muka tidak boleh negatif.", 400)
-        if nominal > batas + EPS and u["belum_berlaku"] and nominal > u["tersedia"] + EPS:
-            raise ApPaymentError(_th.pesan_uang_muka_belum_ada(u["belum_berlaku"], tgl), 400)
-        if nominal > batas + EPS:
-            raise ApPaymentError(
-                f"Potongan uang muka {rupiah(nominal)} melebihi yang bisa dipakai ({rupiah(batas)}: uang muka tersedia "
-                f"{rupiah(u['tersedia'])}, sisa tagihan sesudah kas {rupiah(u['ruang'])}).", 400)
-        if nominal < u["usulan"] - EPS and len(alasan) < 5:
-            raise ApPaymentError(
-                f"Potongan uang muka diturunkan dari {rupiah(u['usulan'])} menjadi {rupiah(nominal)} — tulis alasannya "
-                "(min. 5 karakter).", 400)
-    sumber = sas.bagi_fifo(u["sumber"], nominal) if nominal > EPS else []
-    return {"nominal": nominal, "usulan": u["usulan"], "tersedia": u["tersedia"], "ledger": u["ledger"],
-            "pihak_id": u["pihak_id"], "versi": u["versi"], "sumber": sumber,
-            "alasan": alasan if nominal < u["usulan"] - EPS else "", "nota": nd}
+    nd, alasan = _periksa_nota(u, nota), (alasan or "").strip()
+    nominal = u["dipakai"] if potongan is None else _r(potongan)
+    batas = _r(min(u["tersedia"], u["ruang"]))
+    if nominal < 0:
+        raise ApPaymentError("Potongan uang muka tidak boleh negatif.", 400)
+    if nominal > batas + EPS and u["belum_berlaku"] and nominal > u["tersedia"] + EPS:
+        raise ApPaymentError(_th.pesan_uang_muka_belum_ada(u["belum_berlaku"], tgl), 400)
+    if nominal > batas + EPS:
+        raise ApPaymentError(
+            f"Potongan uang muka {rupiah(nominal)} melebihi yang bisa dipakai ({rupiah(batas)}: uang muka tersedia "
+            f"{rupiah(u['tersedia'])}, sisa tagihan sesudah kas {rupiah(u['ruang'])}).", 400)
+    dilewati = _dilewati("nota_debit", nd["usulan"], nd["nominal"], u["nota_debit"]["sumber"]) + _dilewati("uang_muka", u["usulan"], nominal, u["sumber"])
+    if dilewati and len(alasan) < 5:
+        raise ApPaymentError(f"{teks_dilewati(dilewati)} Kurangi uang yang dibayar supaya dipotong, atau tulis alasannya (min. 5 karakter).", 400)
+    return {"nominal": nominal, "usulan": u["usulan"], "tersedia": u["tersedia"], "ledger": u["ledger"], "pihak_id": u["pihak_id"], "versi": u["versi"],
+            "sumber": sas.bagi_fifo(u["sumber"], nominal) if nominal > EPS else [], "alasan": alasan if dilewati else "", "dilewati": dilewati, "nota": nd}
 
 
 async def potong_saat_faktur(bill_id: str, actor: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -524,24 +531,32 @@ async def _plan_contra_bon(cb: Dict[str, Any], amount: Optional[float], paid_at:
             f"Kontrabon berstatus '{cbs.STATUS_LABEL.get(cb['status'], cb['status'])}' belum bisa dibayar. "
             + ("Wajib disetujui lebih dulu (kebijakan Pusat Pengaturan)." if pol["block_pay_before_approval"]
                else "Verifikasi 3-way match dulu."), 400)
+    if cb["status"] == "verified" and cb.get("naik_sesudah_disetujui"):   # PP-13 — juga di PT yang membolehkan bayar sebelum disetujui
+        raise ApPaymentError(f"Nilai bersih kontrabon {cb.get('number') or ''} naik sesudah disetujui. Setujui lagi dulu, baru dibayar.", 409)
     stored_outstanding = (cb.get("totals") or {}).get("outstanding")
     cbs.recompute(cb)
     outstanding = cb["totals"]["outstanding"]
     # PP-13 (PG-519) — uang muka dan nota debit yang belum menjadi potongan kontrabon ini ditawarkan juga saat dibayar. Kas tidak diisi =
     # sisa sesudah potongannya; kas diisi (mutasi bank) = potongan hanya mengisi sisanya, sama dengan bayar tagihan langsung.
-    if amount in (None, ""):
-        u = await _rencana_potongan(cb, 0.0, potongan, alasan_potongan, paid_at, nota, kontrabon=True)
-        amount = _r(outstanding - u["nominal"] - u["nota"]["nominal"])
+    # Dinilai SEKALI: potongan yang diambil orang lain sesudahnya kalah saat dipesan (409), bukan diam-diam menjadi bayar sebagian.
+    kosong = amount in (None, "")
     amount = _r(amount)
     if amount < 0:
         raise ApPaymentError("Nominal pembayaran tidak boleh negatif.", 400)
-    pot = await _rencana_potongan(cb, amount, potongan, alasan_potongan, paid_at, nota, kontrabon=True)
-    # PP-13 (PG-522) — selisih receh berlaku sama dengan bayar tagihan langsung: batasnya toleransi selisih bayar pemasok.
     toleransi = float((await pvs.variance_policy(cb.get("entity_id") or DEFAULT_ENTITY_ID))["ap_tolerance"] or 0)
-    lebih = _r(amount - outstanding)
-    if lebih > max(EPS, toleransi):
+    if amount > outstanding + max(EPS, toleransi):
         raise ApPaymentError(f"Nominal {rupiah(amount)} melebihi sisa bersih kontrabon ({rupiah(outstanding)}).", 400)
+    pot = await _rencana_potongan(cb, amount, potongan, alasan_potongan, paid_at, nota, kontrabon=True)
+    if kosong:
+        amount = _r(outstanding - pot["nominal"] - pot["nota"]["nominal"])
+    # PP-13 (PG-522) — selisih receh berlaku sama dengan bayar tagihan langsung: batasnya toleransi selisih bayar pemasok.
+    lebih = _r(amount - outstanding)
     lebih = lebih if lebih > EPS else 0.0
+    if lebih:   # PP-13 — receh pun tidak membuat uang yang keluar melewati batas satu orang
+        try:
+            await cbs.tolak_bila_kas_melewati_batas(cb, _r(cb["totals"]["paid_total"] + amount), actor)
+        except cbs.ContraBonConflict as exc:
+            raise ApPaymentError(str(exc), 409) from exc
     amount = _r(amount - lebih)
     baru = [cbs.potongan_bayar(jenis, x, ded_id=f"cbd_{_h(iid)}_{jenis[:2]}{i}", actor=actor, sesudah=cbs.potongan_sudah_diterapkan(cb), intent_id=iid)
             for jenis, sumber in (("nota_debit", pot["nota"]["sumber"]), ("uang_muka", pot["sumber"])) for i, x in enumerate(sumber)]
@@ -632,7 +647,7 @@ async def _plan_contra_bon(cb: Dict[str, Any], amount: Optional[float], paid_at:
     return {"entity_id": ent, "amount": amount, "advance_amount": lebih if adv else 0.0, "deduction_total": ded_total,
             "cash_type": cash_type, "acc": acc or {}, "cash": cash, "advance": adv, "allocations": allocations,
             "deductions": deductions, "assessment": selisih, "target_number": cb.get("number", ""),
-            "precondition": pre, "potongan": pot if nom_pot > EPS else {}, "potongan_baru": baru, "versi_uang_muka": pot["versi"]}
+            "precondition": pre, "potongan": pot if nom_pot > EPS or pot["dilewati"] else {}, "potongan_baru": baru, "versi_uang_muka": pot["versi"]}
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -728,8 +743,9 @@ async def pay_payable(*, kind: str, target_id: str, actor: Dict[str, Any], amoun
         if plan.get("nota_id"):
             from services import nota_debit_service as _nds
             nd = plan["potongan"]["nota"]
+            alasan = plan["potongan"]["alasan"]
             await _nds.pesan(pid=plan["nota_id"], entity_id=ent, supplier_id=doc.get("supplier_id") or "", dokumen_id=target_id, dokumen_nomor=plan["target_number"],
-                             nominal=nd["nominal"], sumber=nd["sumber"], actor=actor, tanggal=paid_at, extra={"payment_intent_id": iid, "alasan": nd["alasan"]})
+                             nominal=nd["nominal"], sumber=nd["sumber"], actor=actor, tanggal=paid_at, extra={"payment_intent_id": iid, "alasan": alasan})
         if plan.get("potongan_baru"):
             from services import contra_bon_service as _cbs
             await _cbs.pesan_potongan_bayar(doc, token, plan["potongan_baru"], plan["versi_uang_muka"], actor)
@@ -1030,17 +1046,14 @@ async def _apply_allocations(intent: Dict[str, Any], actor: Dict[str, Any]) -> N
                  "payment_intent_id": intent["id"], "paid_by": actor.get("name", ""), "paid_at": intent["paid_at"]}
         if intent.get("ai_card_id"):   # AG-T5
             entry["ai_card_id"] = intent["ai_card_id"]
+        pot = intent.get("potongan_uang_muka") or {}
+        turun = f" · potongan diturunkan: {pot['alasan']}" if pot.get("alasan") else ""
         if um:
-            pot = intent.get("potongan_uang_muka") or {}
             entry.update({"cash_type": "", "pemakaian_id": al.get("pemakaian_id", ""),
-                          "notes": ("Dipotong uang muka " + ", ".join(x.get("nomor") or x.get("id", "")
-                                                                      for x in pot.get("sumber") or [])
-                                    + (f" · potongan diturunkan: {pot['alasan']}" if pot.get("alasan") else ""))})
+                          "notes": "Dipotong uang muka " + ", ".join(x.get("nomor") or x.get("id", "") for x in pot.get("sumber") or []) + turun})
         if nota:
-            pot = (intent.get("potongan_uang_muka") or {}).get("nota") or {}
-            entry.update({"cash_type": "", "nota_pemakaian_id": al.get("nota_pemakaian_id", ""),
-                          "notes": "Dipotong nota debit " + ", ".join(x.get("nomor") or x.get("id", "") for x in pot.get("sumber") or [])
-                                   + (f" · potongan diturunkan: {pot['alasan']}" if pot.get("alasan") else "")})
+            entry.update({"cash_type": "", "nota_pemakaian_id": al.get("nota_pemakaian_id", ""), "notes": "Dipotong nota debit " + ", ".join(
+                x.get("nomor") or x.get("id", "") for x in (pot.get("nota") or {}).get("sumber") or []) + turun})
         if al.get("deduction_id"):
             entry["deduction_id"] = al["deduction_id"]
         if via_cb:
@@ -1050,6 +1063,9 @@ async def _apply_allocations(intent: Dict[str, Any], actor: Dict[str, Any]) -> N
         note = (f"{rupiah(amt)} · {intent['target_number']}" + ("" if al["source"] == "cash" else " (potongan)")) \
             if via_cb else (f"{rupiah(amt)} · dipotong uang muka pemasok" if um else f"{rupiah(amt)} · dipotong nota debit retur beli" if nota
                             else await _catatan_bayar(intent, amt))
+        if pot.get("dilewati") and idx == len(intent["allocations"]) - 1 or pot.get("dilewati") and al["source"] == "cash":   # PP-13 — sekali per tagihan
+            entry.update({"potongan_dilewati": pot["dilewati"], "alasan_dilewati": pot.get("alasan", "")})
+            note += f" · {teks_dilewati(pot['dilewati'], pot.get('alasan', ''))}"
         res = await db.vendor_bills.find_one_and_update(
             {"id": al["bill_id"], "status": {"$in": statuses}, "payments.id": {"$ne": pid},
              "$expr": {"$lte": [{"$add": [{"$ifNull": ["$amount_paid", 0]}, amt]},
@@ -1124,6 +1140,8 @@ async def _update_document(intent: Dict[str, Any], actor: Dict[str, Any]) -> Non
         if d.get("id") in ded_ids and not d.get("applied_at"):
             d["applied_at"] = now_iso()
             d["applied_by"] = actor.get("name", "")
+    pot = intent.get("potongan_uang_muka") or {}   # PP-13 — potongan yang dilewati, dengan alasannya
+    lewat = {"potongan_dilewati": pot["dilewati"], "alasan_dilewati": pot.get("alasan", "")} if pot.get("dilewati") else {}
     status_sebelum = cb.get("status")   # perbaikan G4 (X-1) — status dipulihkan bila pembayaran ini dibatalkan
     if intent["amount"] > EPS:
         cb.setdefault("payments", []).append({
@@ -1135,7 +1153,7 @@ async def _update_document(intent: Dict[str, Any], actor: Dict[str, Any]) -> Non
             "payment_intent_id": intent["id"], "paid_by": actor.get("name", ""), "paid_at": intent["paid_at"],
             "allocations": [{"bill_id": a["bill_id"], "bill_number": a["bill_number"], "amount": a["amount"],
                              "source": "cash"} for a in intent["allocations"] if a["source"] == "cash"],
-            **({"ai_card_id": intent["ai_card_id"]} if intent.get("ai_card_id") else {})})
+            **({"ai_card_id": intent["ai_card_id"]} if intent.get("ai_card_id") else {}), **lewat})
     cbs.recompute(cb)
     if cb["totals"]["outstanding"] <= EPS:
         cb["status"] = "paid"
@@ -1147,7 +1165,8 @@ async def _update_document(intent: Dict[str, Any], actor: Dict[str, Any]) -> Non
     cb.setdefault("timeline", []).append(cbs._tl(
         "dibayar", "Pembayaran dicatat", actor.get("name", ""),
         f"{rupiah(intent['amount'])}" + (f" + potongan {rupiah(ded_total)}" if ded_total > EPS else "")
-        + (f" · kas {intent['cash_txn_number']}" if intent.get("cash_txn_number") else " · tanpa kas (habis dipotong)")))
+        + (f" · kas {intent['cash_txn_number']}" if intent.get("cash_txn_number") else " · tanpa kas (habis dipotong)")
+        + (f" · {teks_dilewati(pot['dilewati'], pot.get('alasan', ''))}" if lewat else "")))
     fields = {k: cb[k] for k in ("bills", "deductions", "payments", "totals", "status", "timeline",
                                  cbs.K_POTONGAN_DITERAPKAN, "potongan_diterapkan_at") if k in cb}
     if cb.get("paid_at"):

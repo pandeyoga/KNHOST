@@ -190,12 +190,20 @@ async def terapkan(pid: str) -> None:
     await db[COLL].update_one({"id": pid, "status": "dipesan"}, {"$set": {"status": "diterapkan", "diterapkan_at": now_iso(), "updated_at": now_iso()}})
 
 
+async def periksa_bulan_tarik(entity_id: str, tanggal: str = "", uang_muka: bool = False) -> None:
+    """PP-13 — menarik potongan dicatat pada `tanggal` (kosong = hari ini). Bulannya sudah ditutup → 409 dengan kalimat yang sama, dari tagihan
+    maupun kontrabon, juga untuk nota debit yang tidak berjurnal: hutang dan notanya berubah di bulan itu."""
+    from services.book_date import periksa_periode_dokumen_409
+    await periksa_periode_dokumen_409(entity_id, tanggal or now_iso(), jenis="pembatalan potongan uang muka" if uang_muka else "penarikan potongan")
+
+
 async def pemakaian_bisa_ditarik(bill: Dict[str, Any], pay: Dict[str, Any]) -> None:
     """PERIKSA tanpa tulisan: catatan pemakaian pelunasan `pay` ada dan sudah diterapkan (atau penarikannya terputus)."""
     p = await ambil(pay.get("nota_pemakaian_id") or "") or {}
     if p.get("dokumen_id") != bill.get("id") or not (p.get("status") == "diterapkan" or p.get("batal_pembayaran_id") == pay.get("id")):
         raise HTTPException(status_code=409, detail="Potongan nota debit ini tidak bisa ditarik: catatan pemakaiannya tidak ditemukan atau belum "
                                                     "selesai diterapkan. Muat ulang.")
+    await periksa_bulan_tarik(bill.get("entity_id") or "")
 
 
 async def lepas_pemakaian(pay: Dict[str, Any], alasan: str, nama: str) -> None:

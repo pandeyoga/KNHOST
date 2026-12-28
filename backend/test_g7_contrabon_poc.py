@@ -219,7 +219,7 @@ def setup(admin: str) -> Dict[str, Any]:
                        [{"product_id": "prod_endek_bali", "billed_qty": 4, "price": 255000}],
                        "received", f"{POC_TAG}/INV-D")
     over = api("POST", f"/vendor-bills/{bill_d['id']}/pay", admin, ENT_A, json={
-        "amount": float(bill_d["grand_total"]) + 500000, "method": "transfer",
+        "amount": float(bill_d["grand_total"]) + 500000, "method": "transfer", "alasan_potongan": "uji bayar tunai",
         "cash_type": "kas_besar", "bank_account_id": BANK_A,   # PK-05 — rekening wajib
         "notes": f"{POC_TAG} sengaja lebih bayar",
         "variance": {"kind": "ap_advance", "reason_code": "supplier_advance",
