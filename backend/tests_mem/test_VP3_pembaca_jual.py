@@ -203,6 +203,9 @@ async def test_mutu_tidak_terbaca_lewat_kalimat_versi(klien, db, h, sales, akun,
     assert r.status_code == 200, r.text
     bersih(r.json())
     p = await so(db, await pesan(klien, sales, cus, baris(b, 60), versi_choice="split", allow_backorder=True))
+    r = await klien.post(f"/api/sales-orders/{p['id']}/change-preview", headers=sales, json={"lines": [{"product_id": b, "replace_with": a}], "versi_approval": SETUJU})
+    assert r.status_code == 200 and "(versi 1)" in r.json()["lines"][0]["to_product_name"], r.text
+    bersih([{k: x.get(k) for k in ("product_name", "to_product_name")} for x in [*r.json()["lines"], *r.json()["stock"]["lines"]]])
     await notify_backorder_ready(p, b, kind="versi", qty=15, pengganti={"product_id": a, "siap": 20})
     kabar = await db.notifications.find({"title": {"$regex": p["number"]}}, {"_id": 0, "body": 1}).to_list(None)
     assert kabar and bersih([k["body"] for k in kabar])

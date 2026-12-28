@@ -52,6 +52,7 @@ from services.config_service import compute_order_pricing, get_effective_setting
 from services.harga_pesanan import alasan_harga_akhir_nol
 from services.kota import daftar_kota, kunci_kota, nama_kota
 from services.pesanan_tuntas import kunci_pesanan
+from services.rencana_kirim import nama_baris
 from services.tax_config_service import potret_dokumen
 from services.uom_service import faktor_pesanan, load_fixed_factors, to_base
 
@@ -412,7 +413,7 @@ async def _rancang(order: Dict[str, Any], body: Dict[str, Any], actor: Dict[str,
             by_pid[pid].update({"quantity": q, "base_quantity": round(q * faktor[pid], 2)})
     for c in harga:
         it = by_pid[c["product_id"]]
-        nama = it.get("product_name") or it.get("sku") or c["product_id"]
+        nama = nama_baris(it) or it.get("sku") or c["product_id"]
         if c["field"] == "price" and c["to"] <= 0:
             raise tolak(f"Harga {nama} harus lebih dari nol.")
         if c["field"] == "discount_percent" and not 0 <= c["to"] <= 100:
@@ -425,6 +426,7 @@ async def _rancang(order: Dict[str, Any], body: Dict[str, Any], actor: Dict[str,
             raise tolak("Diskon pesanan harus antara 0 dan 100 persen.")
         perubahan.append(mesin._chg("Pesanan", "order_discount_percent", amd_svc.FIELD_LABEL["order_discount_percent"],
                                     diskon_lama, diskon))
+    from services import versi_warna
     baru: List[Dict[str, Any]] = []
     for n, a in enumerate(u["adds"]):
         if beku is not None:
@@ -433,17 +435,18 @@ async def _rancang(order: Dict[str, Any], body: Dict[str, Any], actor: Dict[str,
                        "_template": "", "_setara": bool(beku[n].get("setara")), "_bendera": [], "_potongan": 0.0})
         else:
             it = await _barang(order, items + baru, a, actor, izin["price"])
+        await versi_warna.tandai_baris([it])   # VP-3 — dua versi bernama sama: dampak dan riwayatnya menyebut versinya
         baru.append(it)
         asal = lama.get(it["_ganti_dari"])
         if asal:
             p = await db.products.find_one({"id": asal["product_id"]}, {"_id": 0, "template_id": 1}) or {}
             warna = bool(it["_template"]) and it["_template"] == p.get("template_id")
-            c = mesin._chg(asal.get("product_name") or asal["product_id"], "replace", "Ganti warna" if warna else
-                           "Ganti barang", asal.get("product_name") or "", it["product_name"], asal["product_id"])
+            c = mesin._chg(nama_baris(asal) or asal["product_id"], "replace", "Ganti warna" if warna else
+                           "Ganti barang", nama_baris(asal), nama_baris(it), asal["product_id"])
             perubahan.append({**c, "to_product_id": it["product_id"], "quantity_from": float(asal.get("quantity") or 0),
                               "quantity_to": it["quantity"], "unit": it["unit"]})
         else:
-            perubahan.append(mesin._chg(it["product_name"], "add", "Tambah barang", 0, it["quantity"], it["product_id"]))
+            perubahan.append(mesin._chg(nama_baris(it), "add", "Tambah barang", 0, it["quantity"], it["product_id"]))
     if not perubahan:
         raise tolak("Belum ada yang diubah.")
     semua = items + [{k: v for k, v in b.items() if not k.startswith("_")} for b in baru]
@@ -452,7 +455,7 @@ async def _rancang(order: Dict[str, Any], body: Dict[str, Any], actor: Dict[str,
     # G1-I — sebelum pesan sakelar diskon: harga akhir Rp0 ditolak dinyalakan atau tidak sakelarnya
     if alasan := alasan_harga_akhir_nol(order.get("items") or [], diskon_lama, items, diskon, tambahan=baru):
         raise tolak(alasan)
-    from services import versi_warna   # VP-3 — pindah atau campur versi warna: orang toko yang setuju ikut tercatat
+    # VP-3 — pindah atau campur versi warna: orang toko yang setuju ikut tercatat
     setuju = body["versi_setuju"] if beku is not None and "versi_setuju" in body else await versi_warna.periksa_perubahan(
         order, semua, {b["_ganti_dari"]: b["product_id"] for b in baru if b["_ganti_dari"]}, body.get("versi_approval"), actor)
     baris_berubah = bool(qty_plan or baru or harga or diskon_ganti)
@@ -520,8 +523,8 @@ def _rincian(lama: Dict[str, Any], hasil: Dict[str, Any], qty_plan: Dict[str, An
         sama = bool(s and t) and all(abs(s[k] - t[k]) < 0.0001 for k in ("quantity", "price", "discount_percent"))
         aksi = ("tambah" if not a else "hapus" if not b else "ubah" if not g else
                 "ganti" if sama and g["_setara"] else "ganti_nilai")
-        out.append({"product_id": pid, "product_name": (a or b or {}).get("product_name") or pid, "action": aksi,
-                    **({"to_product_id": g["product_id"], "to_product_name": g["product_name"]} if g else {}),
+        out.append({"product_id": pid, "product_name": nama_baris(a or b or {}) or pid, "action": aksi,
+                    **({"to_product_id": g["product_id"], "to_product_name": nama_baris(g)} if g else {}),
                     "before": s, "after": t,
                     "delta": round((t or {}).get("line_total", 0) - (s or {}).get("line_total", 0), 2)})
     return out
@@ -589,7 +592,7 @@ async def _dampak_stok(r: Dict[str, Any], kota: Optional[Dict[str, Any]]) -> Dic
             if lepas.get(pid) and kota and not kota["pickup"]:   # roll yang dilepas masih boleh dipakai lagi
                 tambah = min(butuh - tetap, tambah + lepas[pid])
         kurang = round(max(butuh - tetap - tambah, 0.0) + lama_kurang, 2)
-        baris.append({"product_id": pid, "product_name": it.get("product_name") or pid,
+        baris.append({"product_id": pid, "product_name": nama_baris(it) or pid,
                       "unit": it.get("base_unit") or it.get("unit") or "", "held_before": pegang,
                       "held_after": round(tetap + tambah, 2), "reserved_more": round(tambah, 2),
                       "released": round(pegang - tetap, 2), "waiting": kurang,

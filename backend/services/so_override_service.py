@@ -26,6 +26,7 @@ from services import pesanan_ganti_kota as ganti_kota   # G1-D — jadi ambil se
 from services.doc_events import catat_tenggat
 from services.customer_identity import alamat_aktif, berpenerima, kekurangan_alamat
 from services.pesanan_tuntas import kunci_pesanan
+from services.rencana_kirim import nama_baris
 from services.roll_service import (allocations_from_reserved_rolls, pending_cuts, record_reservation_movements,
                                    release_order_rolls_partial)
 from services.so_status import stage_fields
@@ -318,7 +319,7 @@ def _plan_lines(order: Dict[str, Any], lines: List[Dict[str, Any]]):
         it = by_pid.get(pid)
         if not it:
             raise OverrideError(f"Baris {pid} tidak ada di pesanan.")
-        name = it.get("product_name") or it.get("sku") or pid
+        name = nama_baris(it) or it.get("sku") or pid
         if pid in kembar:   # P1-G — baris ke-n = baris pesanan ke-n; dulu yang berubah selalu baris terakhir
             it = next(kembar[pid], it)
             if ln.get("remove") or any(ln.get(f) is not None and abs(float(ln[f]) - float(it.get(f) or 0)) > 0.0001 for f in ("quantity", *PRICE_FIELDS)):

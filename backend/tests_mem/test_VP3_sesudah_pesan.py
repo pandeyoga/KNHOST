@@ -51,6 +51,10 @@ async def test_pindah_versi_wajib_menyebut_orang_toko(klien, db, d):
         g = await _ubah(klien, d["h_sales"], o["id"], jalan, 409, **ganti)
         assert g["code"] == "VERSI_PERLU_SETUJU" and g["can_record"] and "versi 1 ke versi 2" in g["message"]
     assert isi(await so_kini(db, o["id"])) == [(a, 40, 40, 0)]
+    p = await _ubah(klien, d["h_sales"], o["id"], "change-preview", **ganti, versi_approval=SETUJU)
+    (x,) = p["lines"]
+    assert "(versi 1)" in x["product_name"] and "(versi 2)" in x["to_product_name"], "dampaknya menyebut versinya, karena namanya sama"
+    assert {s["product_name"][-9:] for s in p["stock"]["lines"]} == {"(versi 1)", "(versi 2)"}
     j = await _ubah(klien, d["h_sales"], o["id"], **ganti, versi_approval=SETUJU)
     assert j["status"] == "auto_applied" and _aksi(j) == {a: "ganti"}
     o = await so_kini(db, o["id"])
