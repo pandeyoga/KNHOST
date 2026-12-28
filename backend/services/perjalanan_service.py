@@ -449,7 +449,7 @@ async def belum_berangkat(warehouse_id: str, tanggal: str, pts: Optional[Iterabl
     perjalanan yang membawa barang PT lain tidak ditawarkan, karena ia tidak bisa memberangkatkannya."""
     q: Dict[str, Any] = {"status": "disusun", "mode": "own_fleet", "warehouse_id": warehouse_id or "__none__", "tanggal": tanggal, "vehicle_plate": {"$nin": ["", None]}}
     rows = await db[COLL].find(q, {"_id": 0, "id": 1, "number": 1, "vehicle_id": 1, "vehicle_plate": 1, "driver_user_id": 1, "driver_name": 1, "entity_ids": 1,
-                                   "muatan.order_id": 1, "muatan.rencana_id": 1}).sort("number", 1).to_list(200)
+                                   "muatan.order_id": 1, "muatan.rencana_id": 1}).sort("number", 1).to_list(None)
     boleh = None if pts is None else set(pts)
     return [p for p in rows if len(p["muatan"]) < MAKS_MUATAN and (boleh is None or set(p.get("entity_ids") or []) <= boleh)]
 

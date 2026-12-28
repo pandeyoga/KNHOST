@@ -50,8 +50,9 @@ export function kelompokBarang(st, naik, namaBarang = {}) {
 export function jumlahKelompok(k) {
   const lain = k.rolls.length - k.jumlah;
   const jatah = k.jatah == null ? "" : Math.abs(k.jatah - k.panjang) < 0.01 ? ", sesuai jatah truk ini" : `, jatah truk ini ${formatQty(k.jatah)} ${k.satuan}`.trimEnd();
-  if (!k.jumlah) return `Belum ada yang dicentang dari ${k.rolls.length} roll${k.jatah == null ? "" : jatah}.`;
-  return `${`${k.jumlah} roll, ${formatQty(k.panjang)} ${k.satuan}`.trim()}${jatah}.${lain ? ` ${lain} roll lain tidak ikut.` : ""}`;
+  if (!k.jumlah) return `Belum ada yang dicentang dari ${k.rolls.length} roll${k.jatah == null ? "" : jatah}`;
+  const isi = `${`${k.jumlah} roll, ${formatQty(k.panjang)} ${k.satuan}`.trim()}${jatah}`;
+  return lain ? `${isi}. ${lain} roll lain tidak ikut.` : isi;
 }
 
 /** Tiga pilihan pertama di layar Kirim. Kuncinya = `mode` yang dikirim ke server. */

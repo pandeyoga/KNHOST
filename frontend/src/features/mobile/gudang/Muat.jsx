@@ -160,7 +160,7 @@ export default function Muat({ muatan, user, buka, onTutup, onBerubah }) {
     return (
       <Subhalaman judul="Surat jalan terbit" onTutup={onTutup} testId="hp-muat-selesai">
         <div className="m-card space-y-2 p-4 text-center"><CheckCircle2 size={40} className="mx-auto text-kn-success-text" aria-hidden="true" />
-          <p className="kn-hp-title" data-testid="hp-muat-sj">Surat jalan {sj.shipment_no}</p><p className="kn-hp-support">{formatQty(sj.qty)} {sj.unit} untuk {t.customer_name || t.order_number}</p></div>
+          <p className="kn-hp-title" data-testid="hp-muat-sj">Surat jalan {sj.shipment_no}</p><p className="kn-hp-support">{(sj.shipments || []).reduce((n, x) => n + (x.rolls?.length || 0), 0) || naik.length} roll, {formatQty(sj.qty)} {sj.unit} untuk {t.customer_name || t.order_number}</p></div>
         <div data-testid="hp-muat-cetak"><AksiSuratJalan hp hasil={sj} user={user} /></div>
         <p className="kn-hp-info" data-testid="hp-muat-perjalanan">{langkahBerikutnya(sj)}</p>
         {sj.shipments?.[0]?.perjalanan_id ? sj.shipments[0].logistics_id && can(user?.permissions, "logistics", "update") && <Button className="btn-touch w-full" icon={Truck} onClick={() => buka("pengiriman", { ref: { id: sj.shipments[0].logistics_id } })} testId="hp-muat-lanjut">Foto muat dan Berangkat</Button>
@@ -192,7 +192,7 @@ export default function Muat({ muatan, user, buka, onTutup, onBerubah }) {
     </section>);
   const tombol = k.lanjut ? `Lanjutkan surat jalan ${naik.length} roll`
     : tertahan ? `${tertahan} roll ditolak` : qcSebab ? "Menunggu hasil QC" : d.pilih_truk ? "Pilih truknya dulu" : d.sj_terbit?.length ? "Sudah dikirim" : sebabTruk.startsWith("Menunggu") ? "Menunggu logistik" : d.potongan_belum_diterima?.length ? "Menunggu Admin Cutting"
-      : !naik.length ? (d.wajib_cek && k.lokal ? "Cek muat dulu" : "Pilih rollnya dulu") : sebabTruk ? "Pilih truk dan sopirnya dulu" : `Kirim ${naik.length} roll`;
+      : !naik.length ? (d.wajib_cek && k.lokal ? "Cek muat dulu" : "Pilih rollnya dulu") : sebabTruk ? (isian.mode === "expedition" ? "Pilih ekspedisinya dulu" : "Pilih truk dan sopirnya dulu") : `Kirim ${naik.length} roll`;
   return (
     <Subhalaman judul={sendiri ? "Kirim satu muatan" : "Muat ke truk"} onTutup={onTutup} testId="hp-muat">
       {sesi && <KotakPindai testId="hp-muat-pindai" terus onKode={pindaiMuat} sibuk={sibuk === "pindai"} hasil={hasil} />}

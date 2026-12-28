@@ -80,10 +80,10 @@ function PilihTruk({ st, isian, setIsian, orderId, rencanaId, onTruk, hp, testId
   const sudah = (st.truk || []).filter((t) => t.terbit);
   return (
     <div className="grid gap-3" data-testid={`${testId}-pilih`}>
-      <div role="radiogroup" aria-label="Dikirim dengan" className={hp ? "grid" : "flex flex-wrap gap-x-6 gap-y-2"} data-testid={`${testId}-cara`}>
+      <div role="radiogroup" aria-label="Dikirim dengan" className={hp ? "grid grid-cols-3 gap-2" : "flex flex-wrap gap-x-6 gap-y-2"} data-testid={`${testId}-cara`}>
         {CARA_KIRIM.map((c) => (
-          <label key={c.key} className={`flex cursor-pointer items-center gap-2 ${hp ? "min-h-touch" : ""}`}>
-            <input type="radio" name={`${testId}-cara`} className={hp ? "h-5 w-5 shrink-0" : ""} checked={isian.mode === c.key} onChange={() => pilihCara(c.key)} data-testid={`${testId}-cara-${c.key}`} />
+          <label key={c.key} className={hp ? `flex min-h-touch cursor-pointer items-center justify-center rounded-lg border px-1 py-2 text-center focus-within:ring-2 focus-within:ring-kn-action ${isian.mode === c.key ? "border-kn-action bg-kn-action-soft font-semibold text-kn-action" : "border-kn-divider"}` : "flex cursor-pointer items-center gap-2"}>
+            <input type="radio" name={`${testId}-cara`} className={hp ? "sr-only" : ""} checked={isian.mode === c.key} onChange={() => pilihCara(c.key)} data-testid={`${testId}-cara-${c.key}`} />
             <span>{c.label}</span>
           </label>))}
       </div>

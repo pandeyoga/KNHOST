@@ -43,7 +43,7 @@ test("jumlah di kepala barang: jatah truk ditulis terpisah dari yang tercentang"
   const k = (x) => ({ rolls: [1, 2, 3, 4, 5].map(R), jumlah: 3, panjang: 270, satuan: "meter", jatah: undefined, ...x });
   expect(jumlahKelompok(k({ jatah: 270 }))).toBe("3 roll, 270 meter, sesuai jatah truk ini. 2 roll lain tidak ikut.");
   expect(jumlahKelompok(k({ jatah: 300 }))).toBe("3 roll, 270 meter, jatah truk ini 300 meter. 2 roll lain tidak ikut.");
-  expect(jumlahKelompok(k({ jumlah: 5, panjang: 450 }))).toBe("5 roll, 450 meter.");
+  expect(jumlahKelompok(k({ jumlah: 5, panjang: 450 }))).toBe("5 roll, 450 meter");
 });
 
 test("truk dan sopir yang sama: layar menyebut perjalanan yang diikuti sebelum ditekan, dan bisa diganti perjalanan baru", async () => {
