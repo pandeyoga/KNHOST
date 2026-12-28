@@ -126,15 +126,25 @@ def harga_pembanding(po: Dict[str, Any], *, product_id: str = "", line_id: str =
     dinilai termasuk PPN saat barangnya diterima (`po_pricing`, sebelum tanda `nilai_tanpa_ppn`): PPN-nya dikeluarkan di sini saja,
     nilai barangnya tidak berubah."""
     from services.po_pricing import po_line_net_unit_price
-    harga = po_line_net_unit_price(po, product_id=product_id, line_id=line_id)
+    return round(po_line_net_unit_price(po, product_id=product_id, line_id=line_id) * _ppn_po_lama(po), 4)
+
+
+def _ppn_po_lama(po: Dict[str, Any]) -> float:
+    """Bagian harga PO lama yang bukan PPN; 1 bila PPN-nya memang tidak di dalam harga atau sudah dikeluarkan `po_pricing`."""
     ppn, total = float(po.get("ppn_amount") or 0), float(po.get("grand_total") or 0)
-    if po.get("ppn_mode") == "included" and not po.get("nilai_tanpa_ppn") and 0 < ppn < total:
-        harga = round(harga * (total - ppn) / total, 4)
-    return harga
+    lama = po.get("ppn_mode") == "included" and not po.get("nilai_tanpa_ppn") and 0 < ppn < total
+    return (total - ppn) / total if lama else 1.0
 
 
-def selisih_harga(po: Dict[str, Any], it: Dict[str, Any], lk: str, faktor: float) -> tuple:
-    """(harga di faktur, harga di PO, selisih rupiahnya) satu baris tagihan, per satuan PO, sesudah diskon dan sebelum PPN."""
+def faktor_dasar_po(po: Dict[str, Any]) -> float:
+    """Pengali harga baris (sesudah diskon barisnya) menjadi harga pembanding, bila barisnya ditulis dengan dasar yang sama dengan PO-nya."""
+    from services.po_pricing import bagian_tanpa_ppn
+    return (1 - float(po.get("order_discount_percent") or 0) / 100.0) * bagian_tanpa_ppn(po) * _ppn_po_lama(po)
+
+
+def selisih_harga(po: Dict[str, Any], it: Dict[str, Any], lk: str, faktor: float, faktor_po: float = 1.0) -> tuple:
+    """(harga di faktur, harga di PO, selisih rupiahnya) satu baris tagihan, per satuan PO, sesudah diskon dan sebelum PPN. `faktor_po`: PO yang
+    tidak mencatat dasar PPN-nya (`isi_tagihan.faktor_po`)."""
     billed = float(it.get("billed_qty", it.get("quantity", 0)) or 0)
     if billed <= 0 or not any(x.get("product_id") == it.get("product_id") for x in po.get("items") or []):
         return 0.0, 0.0, 0.0
@@ -142,7 +152,7 @@ def selisih_harga(po: Dict[str, Any], it: Dict[str, Any], lk: str, faktor: float
         neto = float(it["line_total"]) / billed * faktor
     else:
         neto = harga_per_satuan_po(it) * (1 - float(it.get("discount_percent") or 0) / 100.0) * faktor
-    po_neto = harga_pembanding(po, product_id=it.get("product_id") or "", line_id=lk)
+    po_neto = harga_pembanding(po, product_id=it.get("product_id") or "", line_id=lk) * faktor_po
     return neto, po_neto, round(abs(neto - po_neto) * billed, 2)
 
 
@@ -172,7 +182,8 @@ def evaluate_match(
     price_tol: float,
     value_tol: float = 0.0,
     returned_unbilled: Optional[Dict[str, float]] = None,
-    faktor_neto: float = 1.0,
+    faktor_neto: Optional[float] = None,
+    faktor_po: float = 1.0,
 ) -> Dict[str, Any]:
     """Hitung 3-way match per item + agregat. PURE (tak menyentuh DB). Pemanggilnya `isi_tagihan.cocokkan_po` (PP-12): dibuat, dikirim,
     dan diperiksa lagi di kontrabon memakai hitungan ini.
@@ -186,10 +197,11 @@ def evaluate_match(
         diretur sebelum ditagih (`returned_unbilled`, per baris PO — PK-28; dasar retur GR/IR) di kedua mode.
       - remaining = base_qty − already_billed. Kelebihan di luar persen DAN rupiah → OVER_BILLED (blocked).
       - Harga dibandingkan SESUDAH diskon dan SEBELUM PPN (PP-12), baik di faktur (`faktor_neto` = diskon pesanan dan PPN yang sudah
-        termasuk) maupun di PO (`harga_pembanding`). Beda besar (`isi_tagihan.ukuran_beda`) → PRICE_VARIANCE (warning, butuh persetujuan);
+        termasuk; tidak disebut = harganya ditulis dengan dasar yang sama dengan PO-nya) maupun di PO (`harga_pembanding`). Beda besar (`isi_tagihan.ukuran_beda`) → PRICE_VARIANCE (warning, butuh persetujuan);
         beda kecil dicatat di `notes`.
     """
     a = {"harga_pct": price_tol, "abaikan_rp": value_tol, "paling_besar_rp": 0.0}
+    faktor_neto = faktor_dasar_po(po) if faktor_neto is None else faktor_neto
     po_items = po_line_index(po)
     enriched: List[Dict[str, Any]] = []
     exceptions: List[Dict[str, Any]] = []
@@ -242,7 +254,7 @@ def evaluate_match(
 
         # ── price match ──
         price_status = "ok"
-        neto, po_neto, beda = selisih_harga(po, {"price": po_price, **bi}, lk, faktor_neto)
+        neto, po_neto, beda = selisih_harga(po, {"price": po_price, **bi}, lk, faktor_neto, faktor_po)
         ukuran = ukuran_beda(beda, po_neto * billed, a)   # PO gratis (harga 0 atau diskon 100 %) ikut dinilai: berapa pun harganya adalah selisih
         dasar_rp += po_neto * billed
         selisih_rp += beda
@@ -439,6 +451,7 @@ async def sync_po_billing(po_id: str) -> Dict[str, Any]:
 async def build_billing_context(po: Dict[str, Any]) -> Dict[str, Any]:
     """Susun konteks penagihan PO untuk pre-fill form Vendor Bill (per item:
     ordered / received / already_billed / billable)."""
+    from services.harga_beli import dasar_ppn
     po = await ensure_line_ids(po)
     billed = await already_billed_map(po["id"])
     returned = await returned_unbilled_map(po["id"])   # PK-28 — retur sebelum ditagih tidak boleh ditagih lagi
@@ -475,7 +488,7 @@ async def build_billing_context(po: Dict[str, Any]) -> Dict[str, Any]:
     return {
         # PP-12 — yang disepakati di PO ikut ke tagihannya: diskon pesanan, harga sudah/belum termasuk PPN, termin.
         "order_discount_percent": float(po.get("order_discount_percent") or 0),
-        "ppn_mode": po.get("ppn_mode") or "",
+        "price_includes_ppn": dasar_ppn(po),
         "payment_term": po.get("payment_term") or {},
         "po_id": po["id"],
         "po_number": po.get("po_number", ""),

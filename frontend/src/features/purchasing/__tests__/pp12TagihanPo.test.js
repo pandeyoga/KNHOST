@@ -66,7 +66,7 @@ describe("hitungan sama dengan server", () => {
   });
 
   test("barang gratis di PO yang difaktur berharga → minta persetujuan", () => {
-    const h = hitung(isiPo("po1", {}, { discount_percent: 100, po_net_price: 0 }), { discount_percent: "" });
+    const h = hitung(isiPo("po1", {}, { discount_percent: 100, po_net_price: 0 }), { discount_percent: "0" });
     expect([h.overall, h.rows[0].gratisDiPo, h.selisihTotal]).toEqual(["warning", true, 10000000]);
   });
 
@@ -128,6 +128,20 @@ describe("form Buat tagihan pemasok", () => {
     expect(body).toMatchObject({ po_id: "po1", supplier_invoice_no: "INV-1", submit_now: true, items: [{ product_id: "p1", po_id: "po1", po_line_id: "L1", billed_qty: 1000, price: 10000 }] });
     expect(body).not.toHaveProperty("match_mode");
     expect(jadi).toHaveBeenCalledTimes(1);
+  });
+
+  test("diskon PO tidak dikirim ulang; dikosongkan = ikut PO; hanya yang diketik beda yang terkirim", async () => {
+    PO.po1 = isiPo("po1", {}, { discount_percent: 10, po_net_price: 9000 });
+    await buka({ poAwal: "po1" });
+    for (const [ketik, terkirim] of [["", undefined], ["0", 0], ["12", 12]]) {
+      await isi("vb-item-disc-0", ketik);
+      expect(q("vb-overall-match").textContent).toMatch(ketik === "" ? /Cocok bersih/ : ketik === "0" ? /persetujuan|selisih/i : /./);
+      await klik("vb-save-draft");
+      const body = mockPost.mock.calls.pop()[1];
+      expect(body.items[0].discount_percent).toBe(terkirim);
+      expect(body).not.toHaveProperty("order_discount_percent");
+      await isi("vb-po-select", "po1");
+    }
   });
 
   test("satu faktur untuk dua PO, dan satu barang dua harga", async () => {

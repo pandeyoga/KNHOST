@@ -376,7 +376,7 @@ async def create_vendor_bill(payload: VendorBillCreate, request: Request) -> Dic
     pos = await tps.muat_po(po_ids)
     for po in pos:
         await guard_doc(request, "purchase_orders", po, not_found="Pesanan Pembelian tidak ditemukan.")
-    entity_id = tps.periksa_po(pos, payload.entity_id or "") or active_entity_or(DEFAULT_ENTITY_ID)
+    entity_id = await tps.periksa_po(pos, payload.entity_id or "") or active_entity_or(DEFAULT_ENTITY_ID)
     # FASE E-7 (E7.2) — tagihan dari badan usaha grup lahir sebagai FAKTUR INTERNAL di
     # menu Antar Entitas (berpasangan dengan faktur masukan di sisi pembeli), bukan
     # Vendor Bill biasa. PO lama yang sudah salah jalur pun tertahan di sini.

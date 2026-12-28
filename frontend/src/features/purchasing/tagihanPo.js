@@ -5,11 +5,16 @@
 const angka = (v) => Number(v || 0);
 const sen = (v) => Math.round(v * 100) / 100;
 
+/** Diskon baris ini: yang diketik, atau diskon PO-nya bila dikosongkan. */
+export const diskonBaris = (it) => angka(it.discount_percent === "" || it.discount_percent == null ? it.diskon_po : it.discount_percent);
+/** Yang dikirim ke server: hanya diskon yang berbeda dari PO-nya. Tidak dikirim = ikut PO. */
+export const diskonDikirim = (it) => (diskonBaris(it) === angka(it.diskon_po) ? undefined : diskonBaris(it));
+
 /** Baris isian baru dari satu baris PO; jumlah, harga, dan diskonnya terisi dari PO. */
 export const barisDariPo = (ctx, it, teks) => ({
   ...it, kunci: `${ctx.po_id}:${it.po_line_id}`, po_id: ctx.po_id, po_number: ctx.po_number, satuan_faktur: it.unit || "",
   billed_qty: it.billable_received > 0 ? teks(it.billable_received) : "", price: teks(it.po_price || ""),
-  discount_percent: it.discount_percent ? teks(it.discount_percent) : "", include: it.billable_received > 0,
+  diskon_po: angka(it.discount_percent), discount_percent: it.discount_percent ? teks(it.discount_percent) : "", include: it.billable_received > 0,
 });
 
 /** Batas PPN faktur (rupiah penuh, dibulatkan ke atas) dan PPN hitungannya atas `neto`. */
@@ -40,7 +45,7 @@ export function hitungTagihanPo(items, { tol = {}, diskonPesanan = 0, ppn, ppnFa
     const remaining = it.billable_received - (terpakai[baris] || 0);
     if (it.include) terpakai[baris] = (terpakai[baris] || 0) + dalamPo;
     const gross = sen(billed * price);
-    const subtotal = sen(gross * (1 - angka(it.discount_percent) / 100));
+    const subtotal = sen(gross * (1 - diskonBaris(it) / 100));
     const poNeto = it.po_net_price ?? it.po_price;
     const neto = dalamPo > 0 ? (subtotal * (1 - angka(diskonPesanan) / 100)) / termasuk / dalamPo : 0;
     const lebih = Math.max(0, dalamPo - remaining) * (faktor ? price / faktor : price);

@@ -22,7 +22,7 @@ import { aksiTagihan, niatBerkas, unggahBukti } from "./aksiTagihan";
 import POReceiptVariancePanel from "../admin/po/POReceiptVariancePanel";
 import GrnDocVariance from "./GrnDocVariance";
 import { Isian } from "./daftarBagian";
-import { barisDariPo, hitungTagihanPo } from "./tagihanPo";
+import { barisDariPo, diskonBaris, diskonDikirim, hitungTagihanPo } from "./tagihanPo";
 
 const KEADAAN = { ok: ["pill-success", "Cocok"], warning: ["pill-warning", "Selisih"], blocked: ["pill-danger", "Lebih tagih"] };
 const HASIL = {
@@ -81,7 +81,7 @@ export default function VendorBillCreateModal({ open, pos, selectedEntity, poAwa
   const ppnAturan = tanpaPpn ? { ...ctx?.ppn, efektif: 0 } : ctx?.ppn;
   const h = useMemo(() => hitungTagihanPo(samaDiskon ? items : items.map((it) => {
     const d = Number(ctxs.find((c) => c.po_id === it.po_id)?.order_discount_percent || 0);
-    return { ...it, discount_percent: (1 - (1 - Number(it.discount_percent || 0) / 100) * (1 - d / 100)) * 100 };
+    return { ...it, discount_percent: (1 - (1 - diskonBaris(it) / 100) * (1 - d / 100)) * 100 };
   }), { tol: ctx?.tolerances, diskonPesanan, ppn: ppnAturan, ppnFaktur: kepala.ppn,
     sebelumnya: Object.fromEntries(ctxs.map((c) => [c.po_id, c.selisih_sebelumnya])) }), [items, ctx, ctxs, samaDiskon, diskonPesanan, ppnAturan, kepala.ppn]);
   const [kelas, label, Ikon, warna] = HASIL[h.overall];
@@ -107,7 +107,7 @@ export default function VendorBillCreateModal({ open, pos, selectedEntity, poAwa
         notes: kepala.notes, submit_now: kirim && !bertahap, entity_id: ctx.entity_id || (selectedEntity !== "all" ? selectedEntity : undefined),
         items: h.active.map((r) => ({
           product_id: r.product_id, po_id: r.po_id, po_line_id: r.po_line_id || undefined, billed_qty: r.billed, price: r.price,
-          unit: r.satuan_faktur || undefined, discount_percent: Number(items.find((x) => x.kunci === r.kunci)?.discount_percent || 0),
+          unit: r.satuan_faktur || undefined, discount_percent: diskonDikirim(items.find((x) => x.kunci === r.kunci) || {}),
         })),
       };
       const r = await intent.send(body, (k) => moneyPost(`${API}/vendor-bills`, body, k));
@@ -150,7 +150,7 @@ export default function VendorBillCreateModal({ open, pos, selectedEntity, poAwa
       <MoneyInput testId={`vb-item-price-${i}`} value={items[i].price} disabled={!r.include} onChange={(v) => ubah(i, { price: v })} className="field !w-32 text-right" placeholder="harga" />) },
     { key: "discount", header: "Diskon %", align: "right", priority: 4, render: (r, i) => (
       <DecimalInput data-testid={`vb-item-disc-${i}`} aria-label={`Diskon ${r.product_name}`} value={items[i].discount_percent} disabled={!r.include}
-        onChange={(v) => ubah(i, { discount_percent: v })} className="field !w-16 text-right tabular-nums" placeholder="0" />) },
+        onChange={(v) => ubah(i, { discount_percent: v })} className="field !w-16 text-right tabular-nums" placeholder={String(items[i].diskon_po || 0)} />) },
     { key: "subtotal", header: "Jumlah (Rp)", align: "right", mobile: "amount", render: (r) => <b className="tabular-nums">{formatDecimal(r.include ? r.subtotal : 0, 0)}</b> },
     { key: "cocok", header: "Cocok?", mobile: "badge", render: (r) => {
       const [k, t] = KEADAAN[r.include && r.billed > 0 ? r.status : "ok"];

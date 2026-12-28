@@ -79,16 +79,45 @@ async def test_jejak_dokumen_lama_menautkan_semua_po(d, db, dua_po):
 
 # ── A3: PO tanpa id pemasok ──────────────────────────────────────────────────────────────────────────────────────────
 @pytest.mark.parametrize("a,b,boleh", [("Kain Jaya", "Kain Makmur", False), ("", "", False), ("Kain Jaya", "KAIN  JAYA", True), ("Kain Jaya", "", False)])
-def test_po_tanpa_id_pemasok_dibandingkan_namanya(a, b, boleh):
+async def test_po_tanpa_id_pemasok_dibandingkan_namanya(a, b, boleh):
     from fastapi import HTTPException
 
     from services import tagihan_po_service as tps
     pos = [{"id": f"p{i}", "po_number": f"PO-{i}", "entity_id": KSC, "status": "approved", "supplier_id": "", "supplier_name": n} for i, n in enumerate((a, b))]
     if boleh:
-        return tps.periksa_po(pos, KSC)
+        assert await tps.periksa_po(pos, KSC) == KSC
+        return
     with pytest.raises(HTTPException) as e:
-        tps.periksa_po(pos, KSC)
+        await tps.periksa_po(pos, KSC)
     assert "pemasok" in e.value.detail
+
+
+# ── Paket harga PO (PP-07): dasar PPN dan diskonnya ikut ke tagihannya ───────────────────────────────────────────────
+@pytest.mark.parametrize("bawaan,tanda,total", [("included", {}, 1_000_000), ("excluded", {}, 1_110_000), ("excluded", {"price_includes_ppn": True}, 1_000_000)])
+async def test_dasar_ppn_yang_tidak_tercatat_ikut_pengaturan_pt(d, db, bawaan, tanda, total):
+    """PO tanpa tanda dasar PPN dibaca menurut pengaturan PT-nya, di form dan di tagihannya; harganya tetap cocok dengan PO-nya."""
+    p = await po(d, qty=100, **tanda)
+    await db.purchase_orders.update_one({"id": p["id"]}, {"$unset": {"ppn_mode": "", "nilai_tanpa_ppn": ""}})
+    await _atur("tax.ppn_mode", bawaan)
+    try:
+        c = (await d["klien"].get(f"/api/purchase-orders/{p['id']}/billing-context", headers=d["a"])).json()
+        b = (await tagih(d, p, bill_date=hari(1))).json()
+    finally:
+        await _lepas("tax.ppn_mode")
+    termasuk = total == 1_000_000
+    assert (c["ppn"]["mode"], c["price_includes_ppn"]) == ("included" if termasuk else "excluded", True if tanda else None)
+    assert c["items"][0]["po_net_price"] == pytest.approx(10_000 / 1.11 if termasuk else 10_000, abs=0.01)
+    assert (b["grand_total"], b["match_status"], b["match_notes"]) == (total, "matched", []), b
+
+
+def test_pencocok_tanpa_tagihan_memakai_dasar_harga_po():
+    """Simulator dan kontrabon mencocokkan baris dengan harga seperti di PO-nya: PPN dan diskon pesanan dikeluarkan dari kedua sisi."""
+    from services.vendor_bill_service import evaluate_match
+    p = {"ppn_mode": "included", "nilai_tanpa_ppn": True, "net_subtotal": 999_000, "ppn_amount": 99_000, "grand_total": 999_000, "order_discount_percent": 10,
+         "items": [{"line_id": "L1", "product_id": "x", "quantity": 10, "received_qty": 10, "price": 111_000, "discount_percent": 0, "line_total": 1_110_000}]}
+    for harga, hasil in ((111_000, "matched"), (122_100, "warning")):
+        m = evaluate_match(p, [{"product_id": "x", "billed_qty": 10, "price": harga}], "received", {}, 0, 5)
+        assert m["match_status"] == hasil, m
 
 
 # ── A4 dan B: selisih faktur jasa ────────────────────────────────────────────────────────────────────────────────────

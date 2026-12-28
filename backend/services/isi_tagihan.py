@@ -418,13 +418,21 @@ async def po_yang_ditagih(po_ids: Iterable[str], status: Any) -> set:
     return {p async for b in db.vendor_bills.find(q, {"_id": 0, "po_id": 1, "po_ids": 1}) for p in po_tagihan(b)} & ids
 
 
+def _tanpa_ppn(bill: Dict[str, Any]) -> float:
+    """Bagian nilai baris faktur yang bukan PPN: 1 bila harganya belum termasuk PPN."""
+    g, ppn = float(bill.get("grand_total") or 0), float(bill.get("ppn_amount") or 0)
+    return (g - ppn) / g if bill.get("ppn_mode") == "included" and g > ppn > 0 else 1.0
+
+
 def faktor_neto(bill: Dict[str, Any]) -> float:
     """Pengali nilai baris faktur menjadi sesudah diskon pesanan dan sebelum PPN."""
-    efektif = 0.0
-    if bill.get("ppn_mode") == "included" and float(bill.get("ppn_amount") or 0) > 0:
-        g = float(bill.get("grand_total") or 0)
-        efektif = float(bill["ppn_amount"]) / (g - float(bill["ppn_amount"])) if g > float(bill["ppn_amount"]) else 0.0
-    return (1 - float(bill.get("order_discount_percent") or 0) / 100.0) / (1 + efektif)
+    return (1 - float(bill.get("order_discount_percent") or 0) / 100.0) * _tanpa_ppn(bill)
+
+
+def faktor_po(po: Dict[str, Any], bill: Dict[str, Any]) -> float:
+    """PO yang tidak mencatat cara PPN-nya dihitung dibaca dengan cara tagihannya (`tagihan_po_service.mode_harga`): PPN dikeluarkan dari
+    kedua harga, bukan dari satu. Yang mencatatnya sudah dibersihkan `harga_pembanding`."""
+    return 1.0 if po.get("ppn_mode") in ("included", "excluded") else _tanpa_ppn(bill)
 
 
 async def selisih_sebelumnya(po: Dict[str, Any], kecuali: str = "") -> float:
@@ -434,8 +442,7 @@ async def selisih_sebelumnya(po: Dict[str, Any], kecuali: str = "") -> float:
     total = 0.0
     q = {**saringan_po([po["id"]]), "status": {"$in": sorted(AP_BILL_STATUSES)}, "approved_by": {"$in": [None, ""]}, "id": {"$ne": kecuali}}
     async for b in db.vendor_bills.find(q, {"_id": 0}):
-        faktor = faktor_neto(b)
-        total += sum(selisih_harga(po, it, line_key(po, it), faktor)[2] for it in baris_po(b, po["id"]))
+        total += sum(selisih_harga(po, it, line_key(po, it), faktor_neto(b), faktor_po(po, b))[2] for it in baris_po(b, po["id"]))
     return round(total, 2)
 
 
@@ -471,7 +478,7 @@ async def cocokkan_po(bill: Dict[str, Any], *, kecuali: str = "", sertakan_po: O
             continue
         m = evaluate_match(po, [bill["items"][i] for i in nomor_baris], "received", await already_billed_map(pid, exclude_bill_id=kecuali or None),
                            a["jumlah_pct"], a["harga_pct"], value_tol=a["abaikan_rp"], returned_unbilled=await returned_unbilled_map(pid),
-                           faktor_neto=faktor)
+                           faktor_neto=faktor, faktor_po=faktor_po(po, bill))
         hasil.update(zip(nomor_baris, m["items"]))
         exc += [{**e, "po_id": pid} for e in m["exceptions"]]
         catatan += m["notes"]

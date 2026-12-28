@@ -52,9 +52,10 @@ def _tolak_status_po(po: Dict[str, Any]) -> None:
     raise isi.tolak(f"PO {po.get('po_number') or ''} {po_status_label(po['status'])}, belum bisa ditagih. {langkah}")
 
 
-def periksa_po(pos: List[Dict[str, Any]], entity_id: str) -> str:
+async def periksa_po(pos: List[Dict[str, Any]], entity_id: str) -> str:
     """PO-nya boleh ditagih dalam SATU faktur? → PT tagihannya (PT PO-nya)."""
     utama = pos[0]
+    mode = await mode_harga(utama)
     for po in pos:
         _tolak_status_po(po)
         nomor = po.get("po_number") or ""
@@ -62,8 +63,8 @@ def periksa_po(pos: List[Dict[str, Any]], entity_id: str) -> str:
             raise isi.tolak(f"PO {nomor} dari pemasok lain, atau pemasoknya belum jelas. Satu tagihan hanya untuk satu pemasok.")
         if (po.get("entity_id") or "") != (utama.get("entity_id") or ""):
             raise isi.tolak(f"PO {nomor} milik PT lain. Satu tagihan hanya untuk satu PT.")
-        if _mode(po) != _mode(utama):
-            raise isi.tolak(f"Harga di PO {nomor} {'sudah' if _mode(po) == 'included' else 'belum'} termasuk PPN, tidak sama dengan PO yang lain. "
+        if (mode_ini := await mode_harga(po)) != mode:
+            raise isi.tolak(f"Harga di PO {nomor} {'sudah' if mode_ini == 'included' else 'belum'} termasuk PPN, tidak sama dengan PO yang lain. "
                             "Catat sebagai tagihan terpisah.")
         if (po.get("tax_mode") == "non_ppn") != (utama.get("tax_mode") == "non_ppn"):
             raise isi.tolak(f"PO {nomor} dan PO yang lain tidak sama-sama ber-PPN. Catat sebagai tagihan terpisah.")
@@ -81,8 +82,15 @@ def _pemasok_sama(a: Dict[str, Any], b: Dict[str, Any]) -> bool:
     return bool(nama) and nama == isi.kunci_nama(b.get("supplier_name"))
 
 
-def _mode(po: Dict[str, Any]) -> str:
-    return "included" if po.get("ppn_mode") == "included" else "excluded"
+async def mode_harga(po: Dict[str, Any], tanggal: str = "") -> str:
+    """Harga di PO ini sudah (`included`) atau belum (`excluded`) termasuk PPN. Ikut harganya (`harga_beli.dasar_ppn`, PP-07); PO yang tidak
+    mencatatnya ikut pengaturan PT-nya pada tanggal tagihannya."""
+    from services import tax_config_service as tcs
+    from services.config_resolver import saat_tanggal
+    from services.harga_beli import dasar_ppn
+    from services.supplier_service import ppn_mode_of
+    tercatat = ppn_mode_of(dasar_ppn(po))
+    return tercatat or tcs.potret(await tcs.tax_settings(po.get("entity_id") or "", saat_tanggal(tanggal) if tanggal else None))["ppn_mode"]
 
 
 def _cari_baris(po: Dict[str, Any], line: Any) -> Tuple[int, Dict[str, Any]]:
@@ -113,7 +121,10 @@ async def konteks(po: Dict[str, Any]) -> Dict[str, Any]:
     ent = po.get("entity_id") or ""
     a, p = await isi.ambang(ent), await isi.pihak(po.get("supplier_id") or "")
     ctx["tolerances"] = {"qty_pct": a["jumlah_pct"], "price_pct": a["harga_pct"], "value_rp": a["abaikan_rp"], "max_rp": a["paling_besar_rp"]}
-    ctx["ppn"] = await isi.aturan_ppn_layar(ent, p, po.get("tax_mode") or "", po.get("ppn_mode") or "")
+    ctx["ppn"] = await isi.aturan_ppn_layar(ent, p, po.get("tax_mode") or "", await mode_harga(po))
+    if not po.get("ppn_mode") and ctx["ppn"]["mode"] == "included":   # sama dengan `isi_tagihan.faktor_po`
+        for it in ctx["items"]:
+            it["po_net_price"] = round(it["po_net_price"] / (1 + ctx["ppn"]["efektif"] / 100), 4)
     ctx["supplier_npwp"] = p.get("npwp") or ctx["supplier_npwp"]
     ctx["wajib_lampiran"] = await isi.wajib_lampiran(ent)
     ctx["selisih_sebelumnya"] = await isi.selisih_sebelumnya(po)
@@ -197,7 +208,7 @@ async def susun(payload: Any, pos: List[Dict[str, Any]], actor: Dict[str, Any], 
     sama = {float(p.get("order_discount_percent") or 0) for p in pos}
     diskon = payload.order_discount_percent if payload.order_discount_percent is not None else (sama.pop() if len(sama) == 1 else 0.0)
     tax_mode = payload.tax_mode or ("non_ppn" if utama.get("tax_mode") == "non_ppn" else "")
-    h = await _hitung(raw, entity_id, kepala["bill_date"], diskon, tax_mode=tax_mode, mode=_mode(utama), ppn=payload.ppn_amount, pemasok=pemasok)
+    h = await _hitung(raw, entity_id, kepala["bill_date"], diskon, tax_mode=tax_mode, mode=await mode_harga(utama, kepala["bill_date"]), ppn=payload.ppn_amount, pemasok=pemasok)
     nama = actor.get("name") or payload.created_by or "Admin"
     bill: Dict[str, Any] = {
         "id": bill_id, "po_id": utama["id"], "po_ids": [p["id"] for p in pos],

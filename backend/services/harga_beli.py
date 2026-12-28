@@ -51,6 +51,15 @@ async def ke_satuan(prod: Dict[str, Any], harga: float, per: str, satuan: str, e
     return round(harga * f, 2)
 
 
+# ─── Dasar PPN dan diskon: ikut harganya ─────────────────────────────────────
+def dasar_ppn(dok: Dict[str, Any]) -> Optional[bool]:
+    """Harga di dokumen pembelian ini sudah termasuk PPN? Dokumen lama tanpa tanda dibaca dari cara pajaknya dihitung waktu itu; None = tidak
+    diketahui, jadi ikut pengaturan PT."""
+    if isinstance(dok.get("price_includes_ppn"), bool):
+        return dok["price_includes_ppn"]
+    return dok["ppn_mode"] == "included" if dok.get("ppn_mode") in ("included", "excluded") else None
+
+
 async def _jumlah_di(prod: Dict[str, Any], qty: float, satuan: str, tujuan: str) -> float:
     """Jumlah dibandingkan dengan paling sedikit pesan di satuan yang sama; tanpa aturan satuan = angkanya apa adanya."""
     if not qty or not tujuan or uomr.normalize_unit(satuan) == uomr.normalize_unit(tujuan):
