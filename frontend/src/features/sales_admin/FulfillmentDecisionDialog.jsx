@@ -14,6 +14,7 @@ import FulfillmentLineCard from "./FulfillmentLineCard";
 import InternalPriceModal from "../interco_prices/InternalPriceModal";
 import { internalPriceRequest } from "../interco_prices/internalPriceApi";
 import useIntentKey from "../../hooks/useIntentKey";
+import { JendelaBiasa, useFormDiPanel } from "../../context/FormDiPanelContext";
 
 const initLine = (ln) => {
   const ic = {};
@@ -22,7 +23,8 @@ const initLine = (ln) => {
   return { stock: 0, reorder: 0, wait: 0, ic, stockRolls: [], icRolls: {} };
 };
 
-export default function FulfillmentDecisionDialog({ orderId, orderNumber, customerName, onClose, onDecided, onOpenFull }) {
+export default function FulfillmentDecisionDialog({ orderId, orderNumber, customerName, onClose, onDecided, onOpenFull, onGagal }) {
+  const panel = useFormDiPanel();   // di Meja Admin Sales form ini tampil di panel pekerjaan, bukan jendela
   const [data, setData] = useState(null);
   const [plan, setPlan] = useState({});
   const [note, setNote] = useState("");
@@ -36,6 +38,7 @@ export default function FulfillmentDecisionDialog({ orderId, orderNumber, custom
   // jawaban diabaikan (tombolnya milik kartu baris).
   const priceReqIntent = useIntentKey("icp-minta");
   const priceReqPending = useRef(new Set());
+  const niat = useIntentKey("rencana-pemenuhan");   // satu rencana = satu Idempotency-Key, juga saat jaringan putus di tengah
 
   // G3 D4-PLAN-04 — error MUAT terpisah dari error EKSEKUSI; refresh tidak menghapus pesan eksekusi.
   const [execError, setExecError] = useState("");
@@ -80,6 +83,8 @@ export default function FulfillmentDecisionDialog({ orderId, orderNumber, custom
     try {
       const body = {
         note,
+        // Angka yang sedang tampil: bila kekurangannya sudah lain di server, rencana ini ditolak, bukan dijalankan dua kali.
+        dilihat: Object.fromEntries(lines.map((ln) => [ln.product_id, { kurang: ln.backorder_qty, direncanakan: ln.planned_qty || 0, keputusan: history.length }])),
         lines: lines.map((ln) => {
           const p = plan[ln.product_id];
           // Trial 22 Okt (E5) — roll pilihan ikut terkirim (stok sendiri: dicadangkan persis; PT lain: roll pilihan untuk gudang penjual).
@@ -88,13 +93,14 @@ export default function FulfillmentDecisionDialog({ orderId, orderNumber, custom
             interco: Object.entries(p.ic).filter(([, q]) => q > 0).map(([entity_id, qty]) => ({ entity_id, qty, roll_ids: (p.icRolls || {})[entity_id] || [] })) };
         }),
       };
-      const res = await fulfillmentPlanDecide(orderId, body);
+      const res = await niat.send(body, (kunci) => fulfillmentPlanDecide(orderId, body, kunci));
       onDecided?.(`${res?.order_number || orderNumber}: ${res?.decision?.summary || "rencana pemenuhan tercatat."}`);
     } catch (e) {
       const done = e?.response?.data?.processed || e?.response?.data?.detail?.processed;
       const base = apiErrorText(e, "Gagal menjalankan rencana pemenuhan.");
       setExecError(`${base}${Array.isArray(done) && done.length ? ` · Sudah diproses: ${done.map((d) => d.summary || d.product_name || d.product_id || d).join(", ")}` : ""} · Data di bawah dimuat ulang. Periksa sisa kekurangan sebelum mencoba lagi.`);
       load();
+      onGagal?.(e);
     }
     finally { setBusy(false); }
   }
@@ -111,8 +117,8 @@ export default function FulfillmentDecisionDialog({ orderId, orderNumber, custom
     )}
     {lines.length > 0 && (
     <div className="flex items-center justify-end gap-2">
-      <button type="button" className="secondary-button" data-testid="fulfill-cancel" onClick={onClose} disabled={busy}>Batal</button>
-      <button type="button" className="primary-button" data-testid="fulfill-submit" disabled={busy || loading || !anyQty || !!over} onClick={submit}>
+      {!panel && <button type="button" className="secondary-button" data-testid="fulfill-cancel" onClick={onClose} disabled={busy}>Batal</button>}
+      <button type="button" className="primary-button" data-kerja-utama data-testid="fulfill-submit" disabled={busy || loading || !anyQty || !!over} onClick={submit}>
         {busy ? "Menjalankan…" : "Jalankan rencana"}
       </button>
     </div>
@@ -126,7 +132,7 @@ export default function FulfillmentDecisionDialog({ orderId, orderNumber, custom
         title={`Rencana pemenuhan ${orderNumber}`}
         subtitle={`${customerName} · entitas penjual ${data?.entity_name || "—"}. Bagi kekurangan tiap baris, penuh atau sebagian; sisanya tetap Pending.`}
         busy={busy} footer={footer}>
-        {onOpenFull && (
+        {onOpenFull && !panel && (
           <div className="flex justify-end">
             <button type="button" data-testid="fulfill-open-full" onClick={onOpenFull}
               className="link-button btn-sm inline-flex shrink-0 items-center gap-1">
@@ -141,7 +147,7 @@ export default function FulfillmentDecisionDialog({ orderId, orderNumber, custom
         ) : !lines.length ? (
           <p className="py-8 text-center text-fs-12 text-kn-text-2" data-testid="fulfill-no-shortage">Tidak ada kekurangan aktif pada pesanan ini.</p>
         ) : (
-          <div className="mt-3 space-y-3">
+          <div className={panel ? "space-y-3" : "mt-3 space-y-3"}>
             {lines.map((ln) => (
               <FulfillmentLineCard key={ln.product_id} line={ln} value={plan[ln.product_id]}
                 canSetPrice={!!data?.can_set_internal_price} onPrice={onPrice} requested={requested}
@@ -162,8 +168,8 @@ export default function FulfillmentDecisionDialog({ orderId, orderNumber, custom
         )}
       </FormModal>
       {priceTarget && (
-        <InternalPriceModal target={priceTarget} onClose={() => setPriceTarget(null)}
-          onSaved={() => { setPriceTarget(null); setNotice(`Harga internal ${priceTarget.sku} tersimpan, transfer sekarang bisa dijalankan.`); load(); }} />
+        <JendelaBiasa><InternalPriceModal target={priceTarget} onClose={() => setPriceTarget(null)}
+          onSaved={() => { setPriceTarget(null); setNotice(`Harga internal ${priceTarget.sku} tersimpan, transfer sekarang bisa dijalankan.`); load(); }} /></JendelaBiasa>
       )}
     </>
   );

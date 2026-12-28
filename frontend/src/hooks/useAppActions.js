@@ -17,6 +17,7 @@ import { tanyaPilihanLot } from "../features/pos/PilihanLot";
 import useIntentKey from "./useIntentKey";
 import { moneyPost } from "../utils/moneyRequest";
 import { confirmBillApprove } from "../utils/moneyConfirm";
+import { tinggalkan } from "../utils/penjagaIsian";
 import { alamatUtama } from "../utils/alamatPelanggan";
 import { ambilPelanggan } from "./useKatalog";
 import { kalimatTerikat } from "../utils/pasokan";
@@ -136,7 +137,8 @@ export function useAppActions(state) {
     }
   };
 
-  const logout = () => {
+  const logout = () => tinggalkan(keluar);
+  const keluar = () => {
     // FIX-1 (audit B1b UI-44) — "Keluar" WAJIB mengakhiri sesi di SERVER (cabut sesi + hapus cookie HttpOnly). Dulu hanya
     // state & localStorage yang dikosongkan: `/auth/me` tetap 200 sebagai pengguna lama. Dikirim sebelum header Bearer
     // dicabut; gagal jaringan tidak menahan keluar (login berikutnya di peramban ini juga mencabut sesi cookie lama).

@@ -7,6 +7,7 @@
  * Notifikasi baru sudah berlabel dari server; data lama & subjudul dirapikan di sini (satu tempat, teruji).
  */
 import { docStatusLabel, hasDocStatusLabel } from "../../utils/docStatus";
+import { formatDate } from "../../utils/formatters";
 
 export const FLOW_LABEL = { inbound: "Terima barang", outbound: "Kirim barang", sample_cut: "Potong sample" };
 // Sama dengan `DSR_TARGET_LABEL` (features/design/designRequestsApi.js) — jenis target permintaan desain.
@@ -71,3 +72,6 @@ function rapikanBaris(r, queueId) {
 export const humanizeQueueRows = (queues = []) => queues.map((q) => ({
   ...q, rows: (q.rows || []).map((r) => rapikanBaris(r, q.id)),
 }));
+
+/** Tanggal "2026-12-19" di dalam kalimat dari server ditulis "19 Des 2026". */
+export const tanggalBiasa = (t) => (typeof t === "string" ? t.replace(/\b\d{4}-\d{2}-\d{2}\b(?!T)/g, (d) => formatDate(d)) : t);

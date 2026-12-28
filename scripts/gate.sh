@@ -301,6 +301,9 @@ STATIK=(
   # VP-1 (U01, 28 Des 2026) — satu artikel, pemasok berbeda = varian berbeda: pola kode produk, daftar pemasok artikel, dan sakelarnya satu pintu.
   "guard:varian_pemasok SELF-TEST (dua arah, 13 kasus)|python scripts/guardrails/verify_varian_pemasok.py --self-test"
   "guard:varian_pemasok (INV-VP-01, satu artikel beberapa pemasok)|python scripts/guardrails/verify_varian_pemasok.py"
+  # 28 Des 2026 (T-08, U12, U13) — kelompok antrean Meja Peran satu tabel, keempat meja satu susunan, dan "perlu diperiksa" satu saringan.
+  "guard:kelompok_antrean SELF-TEST (dua arah, 13 kasus)|python scripts/guardrails/verify_kelompok_antrean.py --self-test"
+  "guard:kelompok_antrean (INV-MEJA-01, kelompok dan susunan Meja Peran di satu tempat)|python scripts/guardrails/verify_kelompok_antrean.py"
   # Des 2026 (layar masuk) — akun contoh hanya lewat penanda `REACT_APP_KN_DEMO_DATA` (bawaan mati); sandinya tidak ikut ke hasil build.
   "guard:akun_contoh SELF-TEST (dua arah, 14 kasus)|python scripts/guardrails/verify_akun_contoh.py --self-test"
   "guard:akun_contoh (INV-MASUK-01, sandi akun contoh tidak ikut ke versi yang dipasang)|python scripts/guardrails/verify_akun_contoh.py"

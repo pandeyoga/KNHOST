@@ -121,6 +121,7 @@ class TestScenarioA_InterCoAndPR:
                 "wait_qty": 0,
             }],
             "note": "TEST_ uji A",
+            "dilihat": {ln["product_id"]: {"kurang": ln["backorder_qty"], "direncanakan": ln["planned_qty"]}},
         }
         r = requests.post(f"{API}/sales-admin/orders/{so['id']}/fulfillment-plan",
                           headers=H(admin, KANDA), json=payload, timeout=60)
@@ -132,7 +133,7 @@ class TestScenarioA_InterCoAndPR:
             # Fall back to full reorder-only (250)
             payload2 = {"lines": [{"product_id": "prod_denim_selvedge",
                                    "stock_qty": 0, "interco": [], "reorder_qty": 250, "wait_qty": 0}],
-                        "note": "TEST_ uji A fallback reorder-only"}
+                        "note": "TEST_ uji A fallback reorder-only", "dilihat": {ln["product_id"]: {"kurang": ln["backorder_qty"], "direncanakan": ln["planned_qty"]}}}
             r = requests.post(f"{API}/sales-admin/orders/{so['id']}/fulfillment-plan",
                               headers=H(admin, KANDA), json=payload2, timeout=60)
         assert r.status_code == 200, f"plan POST: {r.status_code} {r.text[:500]}"
@@ -206,7 +207,7 @@ class TestScenarioB_StockPartialAndPR:
         payload = {"lines": [{
             "product_id": "prod_jumputan_palembang",
             "stock_qty": 50, "interco": [], "reorder_qty": 20, "wait_qty": 0}],
-            "note": "TEST_ uji B partial"}
+            "note": "TEST_ uji B partial", "dilihat": {ln["product_id"]: {"kurang": ln["backorder_qty"], "direncanakan": ln["planned_qty"]}}}
         r = requests.post(f"{API}/sales-admin/orders/{so2['id']}/fulfillment-plan",
                           headers=H(admin, KSC), json=payload, timeout=60)
         assert r.status_code == 200, f"plan POST: {r.status_code} {r.text[:500]}"

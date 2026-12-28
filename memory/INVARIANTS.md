@@ -433,3 +433,14 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   sesudahnya dibiarkan dan disebut. Sebelum memasang versi aplikasi yang lama: `--batalkan-semua`. Sakelar `katalog.pemasok_kedua` ditolak selama PT itu masih punya
   artikel berkode panjang (`varian_pemasok_service.periksa_nyala`), dan berstatus `not_used` sampai VP-3 sampai VP-5 terpasang. Kain yang mirip hanya didaftar (V3). Alat: `backend/scripts/varian_pemasok.py`; di data nyata hanya atas perintah pemilik, sesudah cadangan. Uji: `tests/test_bp_VP2_migrasi_mongo.py` (MongoDB
   asli, dimatikan sebelum setiap tulisan), `tests/test_bp_VP2_jalur_sulit_mongo.py`, `tests_mem/test_VP2_pemasok_antar_pt.py`, `tests_mem/test_VP2_sakelar_dan_kunci.py`.
+- **INV-MEJA-01 — Meja Peran: satu susunan, satu tabel kelompok, satu angka** (T-08, U12, U13, 28 Des 2026). Keempat meja (Admin Sales, MD, Gudang,
+  Sample; juga di HP) memakai `frontend/src/features/desks/meja/MejaKerja.jsx`: daftar antrean, isinya, rincian beserta tombolnya. Kelompok
+  (menahan barang, menahan uang, lainnya) dan nama pendek tiap antrean hanya di `services/kelompok_antrean.py`; isi kelompoknya bisa diubah di
+  Pengaturan (`desk.antrean_menahan_barang`, `desk.antrean_menahan_uang`). Urutannya kelompok, lalu yang paling lama menunggu. Form kerjanya
+  dialog yang sama dengan layar lain, digambar di panel lewat `context/FormDiPanelContext`; tidak ada pintu simpan baru. Orang yang tidak berhak
+  tetap melihat pekerjaannya dan membaca peran yang berhak (`pemegang`). "Perlu diperiksa" = `so_release_service.PERLU_DIPERIKSA` di meja,
+  Pusat Persetujuan, Beranda, dan pengingat. Sesudah sebuah simpanan berhasil formnya dilepas sampai data barunya tiba, dan meja pindah satu
+  kali saja (`useMeja.proses`). Keputusan pemenuhan yang sama tidak menjadi dua transaksi (`kunci_pesanan`, `simpan_usang`). Semua jalan keluar
+  dari isian yang belum disimpan bertanya lewat satu pintu, `utils/penjagaIsian.js`. Pemeriksa: `scripts/guardrails/verify_kelompok_antrean.py`.
+  Uji: `tests_mem/test_MEJA_PERAN_susunan.py`, `tests_mem/test_MEJA_PERAN_pemenuhan.py`, `tests/test_bp_MEJA_dua_orang_mongo.py` (MongoDB asli),
+  `features/desks/meja/__tests__/mejaKerja|mejaAman|mejaRincian.test.js`, `utils/__tests__/penjagaIsian.test.js`.

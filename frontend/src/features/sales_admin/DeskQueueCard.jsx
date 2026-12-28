@@ -15,7 +15,7 @@
  * `defaultOpen` diterima demi pemanggil lama, tetapi tidak berpengaruh (kartu selalu terbuka, pemilik 16 Nov).
  */
 import { useEffect, useRef, useState } from "react";
-import { formatCurrency, formatDate, formatQty, isMasked } from "../../utils/formatters";
+import { formatCurrency, formatQty, isMasked } from "../../utils/formatters";
 import { formatUnitTotals } from "../../utils/qtyByUnit";
 import Button from "../../components/Button";
 import EmptyState from "../../components/EmptyState";
@@ -27,6 +27,7 @@ import usePagedRows from "@/hooks/usePagedRows";
 import TableFilterBar, { useTableFilter } from "../../components/TableFilter";
 import DeskBadge from "../desks/DeskBadge";
 import DeskRowDetail from "../desks/DeskRowDetail";
+import { tanggalBiasa } from "../desks/deskText";
 import { cardStateKey, readDeskState, writeDeskState } from "../desks/deskSession";
 import { ageText, ageTone, badgeLabel, queueMeta } from "./workDeskApi";
 
@@ -296,9 +297,6 @@ export default function DeskQueueCard({
     </Kotak>
   );
 }
-
-/** Tanggal "2026-12-19" di dalam kalimat dari server ditulis "19 Des 2026". */
-const tanggalBiasa = (t) => (typeof t === "string" ? t.replace(/\b\d{4}-\d{2}-\d{2}\b(?!T)/g, (d) => formatDate(d)) : t);
 
 /**
  * Satu baris ringkas: nomor · pihak | status · PT · umur | nilai · aksi (kolom di ≥ 640 px; bertumpuk di HP).

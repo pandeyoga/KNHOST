@@ -4,6 +4,7 @@
  */
 import ResponsiveTable from "../../components/ResponsiveTable";
 import DeskBadge from "./DeskBadge";
+import { tanggalBiasa } from "./deskText";
 import { formatCurrency, formatQty, formatDate, formatDateTime, isMasked } from "../../utils/formatters";
 import { ageText, fmtWhen } from "../sales_admin/workDeskApi";
 
@@ -13,7 +14,7 @@ const isi = (v) => v !== undefined && v !== null && v !== "";
 function valueText(row, queue) {
   if (!isi(row.value)) return "";
   const kind = queue.value_kind;
-  if (kind === "count") return "";
+  if (kind === "count" || (kind === "qty" && !row.unit)) return "";   // antrean yang menghitung orang atau toko: "Pelanggan 1" tidak berarti apa-apa
   if (kind === "qty") return `${formatQty(row.value)} ${row.unit || ""}`.trim();
   return formatCurrency(isMasked(row.value) ? row.value : Number(row.value) || 0);   // G3-C — "Rp ••••", bukan "Rp 0"
 }
@@ -22,7 +23,7 @@ export function buildFields(row, queue, pt) {
   const overdue = row.age_kind === "overdue";
   const f = [];
   const add = (key, label, content) => { if (content !== "" && content !== null && content !== undefined && content !== false) f.push({ key, label, content }); };
-  add("subtitle", "Keterangan", row.subtitle ? <span className="whitespace-pre-line break-words">{row.subtitle}</span> : "");
+  add("subtitle", "Keterangan", row.subtitle ? <span className="whitespace-pre-line break-words">{tanggalBiasa(row.subtitle)}</span> : "");
   add("badge", "Status", row.badge ? <DeskBadge badge={row.badge} /> : "");
   add("entity_id", "PT", pt);
   add("value", queue.value_label || "Nilai", valueText(row, queue));

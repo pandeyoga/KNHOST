@@ -96,7 +96,7 @@ export default function MobileMdApp(props) {
     return true;
   };
   const tabs = susunTab(user, {
-    desk: { render: () => <MobileMdDesk selectedEntity={selectedEntity} onOpenRow={(r, q) => go(mdRowTarget(r, q))} /> },
+    desk: { render: () => <MobileMdDesk selectedEntity={selectedEntity} currentUser={user} onOpenRow={(r, q) => go(mdRowTarget(r, q))} /> },
     sample: { render: () => <MobileRndSamples focusId={focus.sample} selectedEntity={selectedEntity} /> },
     design: { render: () => <MobileDesignRequests focusId={focus.design} selectedEntity={selectedEntity} /> },
     products: { render: () => <MobileMdProducts canEdit={canEditProduct} bolehSorot={can(user?.permissions, "etalase", "update")} /> },

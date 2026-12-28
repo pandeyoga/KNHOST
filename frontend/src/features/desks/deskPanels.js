@@ -49,6 +49,11 @@ export const DESK_DOC_OF = {
   price_approval: dari("price_approval", "ref_id"),
   purchase_return: dari("purchase_return", "ref_id"),
   warehouse_transfer: dari("warehouse_transfer", "ref_id"),
+  // Meja Gudang (tinjauan 28 Des): barang, roll, tujuan, dan penerimanya terbaca sebelum tombolnya ditekan.
+  "queue:sj_belum_diangkut": dari("shipment", "ref_id"),
+  "queue:outbound": dari("outbound_task", "ref_id"),
+  "queue:logistik": dari("logistics_delivery", "ref_id"),
+  "queue:retur_terima_qc": dari("sales_return_gudang", "ref_id"),
 };
 
 /** Panel kunci terpetakan: menentukan dokumen dari `DESK_DOC_OF`, lalu menyerahkannya ke `DeskDocPanel`. */

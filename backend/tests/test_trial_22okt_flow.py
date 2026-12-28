@@ -264,7 +264,8 @@ def test_e5_pemenuhan_stok_sendiri_memakai_roll_pilihan():
     qty = min(pick[0]["length_remaining"], ln["backorder_qty"])
     c, b = sadm.call("POST", f"/sales-admin/orders/{so_id}/fulfillment-plan", {
         "note": "uji E5", "lines": [{"product_id": ln["product_id"], "stock_qty": qty,
-                                     "stock_roll_ids": [pick[0]["id"]]}]})
+                                     "stock_roll_ids": [pick[0]["id"]]}],
+        "dilihat": {ln["product_id"]: {"kurang": ln["backorder_qty"], "direncanakan": ln["planned_qty"]}}})
     assert c == 200, b
     roll = DB.inventory_rolls.find_one({"id": pick[0]["id"]}, {"_id": 0, "status": 1, "reserved_ref": 1, "length_reserved": 1})
     child = DB.inventory_rolls.find_one({"parent_roll_id": pick[0]["id"], "reserved_ref.id": so_id}, {"_id": 0, "id": 1})

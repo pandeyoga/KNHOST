@@ -74,6 +74,10 @@ DIBOLEHKAN: Dict[str, str] = {
     # pemakainya; tombol Unduh dipasang di layar itu (ExportMenu/exportConfig), bukan di pembungkus generik.
     os.path.join("components", "KNPager.jsx"): "pembungkus pager sisi-klien (usePagedRows/PagedRows) — ekspor dipasang "
                                                "di layar pemakai; FIX-8 peleburan tiga pager menjadi PaginationBar",
+    # T-08 (rancangan disetujui pemilik, 28 Des 2026) — isi satu antrean Meja Peran.
+    os.path.join("features", "desks", "meja", "IsiAntrean.jsx"): "antrean kerja, bukan daftar data: barisnya hilang begitu dikerjakan; daftar "
+                                               "lengkap dokumennya (Pesanan, Piutang, Permintaan pembelian, Surat jalan, dan lain-lain) punya Unduh "
+                                               "sendiri lewat Buka layar penuh",
 }
 
 

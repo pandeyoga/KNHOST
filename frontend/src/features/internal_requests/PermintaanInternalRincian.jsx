@@ -1,6 +1,7 @@
 /**
  * Rincian satu Permintaan Internal (PIN), dipakai komputer dan HP: barang yang diminta, pilihan PT sumber (bagi yang
- * berwenang) dengan bukti stok dan kesiapan harga, keputusan, dan riwayat.
+ * berwenang) dengan bukti stok dan kesiapan harga, keputusan, dan riwayat. Di Meja Admin Sales isinya tampil di panel pekerjaan
+ * (`PermintaanInternalKerja`); `onGagal(e)` = keputusannya ditolak server.
  */
 import { useCallback, useEffect, useState } from "react";
 import { Ban, XCircle } from "lucide-react";
@@ -11,6 +12,7 @@ import ErrorNotice from "../../components/ErrorNotice";
 import QtyDual from "../../components/QtyDual";      // FASE U — dua satuan
 import ResponsiveTable from "../../components/ResponsiveTable";
 import StatusBadge from "../../components/StatusBadge";
+import { useFormDiPanel } from "../../context/FormDiPanelContext";
 import { askReason } from "../../services/confirmService";
 import { actorLabel } from "../../utils/actorLabel";
 import { formatCurrency, formatDate, formatDateTime, formatQty } from "../../utils/formatters";
@@ -62,7 +64,8 @@ function PtSumber({ c, dipilih, onPilih, satuan }) {
   );
 }
 
-export default function PermintaanInternalRincian({ req, canDecide, currentUser, onClose, onChanged }) {
+export default function PermintaanInternalRincian({ req, canDecide, currentUser, onClose, onChanged, onGagal }) {
+  const panel = useFormDiPanel();
   // UAT 24 Okt (audit UI tahap 2) — kolom Diminta/Stok di sana dulu tanpa satuan.
   const unitOf = (pid) => ((req.items || []).find((i) => i.product_id === pid) || {}).unit || "";
   const [sources, setSources] = useState(null);
@@ -70,6 +73,7 @@ export default function PermintaanInternalRincian({ req, canDecide, currentUser,
   const [pickedEntity, setPickedEntity] = useState(req.source_entity_id || "");
   const [submitNow, setSubmitNow] = useState(false);
   const [busy, setBusy] = useState("");
+  const [diubah, setDiubah] = useState(false);   // PT sumber atau cara konfirmasinya sudah dipilih orangnya, bukan bawaan
   const [err, setErr] = useState("");
 
   const isOpen = req.status === "submitted";
@@ -94,7 +98,7 @@ export default function PermintaanInternalRincian({ req, canDecide, currentUser,
 
   const jalankan = async (nama, kerja, gagal) => {
     setBusy(nama); setErr("");
-    try { await kerja(); } catch (e) { setErr(apiText(e, gagal)); } finally { setBusy(""); }
+    try { await kerja(); } catch (e) { setErr(apiText(e, gagal)); onGagal?.(e); } finally { setBusy(""); }
   };
   const doConvert = () => jalankan("convert", async () => {
     const res = await convertInternalRequest(req.id, { source_entity_id: pickedEntity, submit_now: submitNow });
@@ -122,13 +126,13 @@ export default function PermintaanInternalRincian({ req, canDecide, currentUser,
   ];
 
   return (
-    <DetailPopup open onClose={onClose} title={req.number} badges={<PinStatus status={req.status} />} testId="pin-detail" maxWidth="max-w-4xl"
+    <DetailPopup open onClose={onClose} title={req.number} badges={<PinStatus status={req.status} />} testId="pin-detail" maxWidth="max-w-4xl" busy={Boolean(busy)} dirty={diubah}
       footer={isOpen && (isOwner || canDecide) ? (<>
-        <Button testId="pin-cancel-btn" icon={Ban} disabled={Boolean(busy)} onClick={doCancel}>Batalkan</Button>
-        {canDecide && <Button jenis="bahaya" testId="pin-reject-btn" icon={XCircle} disabled={Boolean(busy)} onClick={doReject}>Tolak</Button>}
+        {(!panel || isOwner) && <Button testId="pin-cancel-btn" icon={Ban} disabled={Boolean(busy)} onClick={doCancel}>Batalkan</Button>}
+        {canDecide && <Button jenis={panel ? "biasa" : "bahaya"} className={panel ? "!text-kn-danger-text" : ""} testId="pin-reject-btn" icon={panel ? null : XCircle} disabled={Boolean(busy)} onClick={doReject}>Tolak</Button>}
         {canDecide && (
-          <Button jenis="utama" testId="pin-convert-btn" sibuk={busy === "convert"} disabled={Boolean(busy) || !pickedEntity || (picked && !picked.can_fulfill)}
-            title={picked && !picked.can_fulfill ? "Stok atau harga antar-PT dari PT ini belum siap" : undefined} onClick={doConvert}>Jadikan transaksi antar-PT</Button>)}
+          <Button jenis="utama" data-kerja-utama testId="pin-convert-btn" sibuk={busy === "convert"} disabled={Boolean(busy) || !pickedEntity || (picked && !picked.can_fulfill)}
+            title={picked && !picked.can_fulfill ? "Stok atau harga antar-PT dari PT ini belum siap" : undefined} onClick={doConvert}>{panel ? "Setujui sumbernya" : "Jadikan transaksi antar-PT"}</Button>)}
       </>) : null}>
       <div className="grid gap-5">
         <ErrorNotice message={err} onDismiss={() => setErr("")} testId="pin-detail-error" />
@@ -158,10 +162,10 @@ export default function PermintaanInternalRincian({ req, canDecide, currentUser,
               : candidates.length === 0 ? <EmptyState compact title="Tidak ada PT lain yang bisa dipilih" />
                 : (
                   <div className="divide-y divide-kn-divider rounded-lg border border-kn-divider">
-                    {candidates.map((c) => <PtSumber key={c.entity_id} c={c} dipilih={pickedEntity === c.entity_id} onPilih={() => setPickedEntity(c.entity_id)} satuan={unitOf} />)}
+                    {candidates.map((c) => <PtSumber key={c.entity_id} c={c} dipilih={pickedEntity === c.entity_id} onPilih={() => { setPickedEntity(c.entity_id); setDiubah(true); }} satuan={unitOf} />)}
                   </div>)}
             <label className="mt-2 flex min-h-touch items-center gap-2 text-fs-14">
-              <input type="checkbox" className="h-4 w-4" data-testid="pin-submit-now" checked={submitNow} onChange={(e) => setSubmitNow(e.target.checked)} />
+              <input type="checkbox" className="h-4 w-4" data-testid="pin-submit-now" checked={submitNow} onChange={(e) => { setSubmitNow(e.target.checked); setDiubah(true); }} />
               <span>Langsung konfirmasi transaksinya. Jurnal dan saldo antar-PT dibuat sekarang; di atas batas persetujuan, transaksi menunggu yang berwenang.</span>
             </label>
           </section>

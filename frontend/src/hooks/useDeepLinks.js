@@ -20,6 +20,7 @@ import useTraceDeepLink from "./useTraceDeepLink";
 import useCaseDeepLink from "./useCaseDeepLink";
 import useLogisticsDeepLink from "./useLogisticsDeepLink";
 import { resolveDeepLinkTarget } from "../config/navigationConfig";
+import { tinggalkan } from "../utils/penjagaIsian";
 import { configTargetFor } from "../features/settings/config/configGroupViews";
 
 /**
@@ -34,12 +35,12 @@ export function configDeepLinkTarget(focus, role) {
 }
 
 export default function useDeepLinks({ setActiveNavId, setActiveView, setSidebarOpen, ready, onOpenOrder, onPindah, role }) {
-  const go = (navId, view) => {
+  const go = (navId, view) => tinggalkan(() => {
     onPindah?.();   // di HP: layar bersama yang tampil, bukan beranda aplikasi HP
     setActiveNavId(navId);
     setActiveView(view);
     setSidebarOpen(false);
-  };
+  });
   const roleRef = useRef(role);
   roleRef.current = role;
   const goRef = useRef(go);
