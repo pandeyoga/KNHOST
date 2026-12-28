@@ -13,7 +13,7 @@ function BarisAntrean({ q, aktif, onPilih, p }) {
       className={`flex min-h-[46px] w-full items-center gap-2.5 border-b border-kn-divider px-3 py-1 text-left text-fs-13 hover:bg-kn-neutral-soft min-[1400px]:px-3.5 min-[1560px]:min-h-[50px] max-lg:min-h-[56px] ${aktif ? "row-focus" : ""}`}>
       <span className="kn-modal-icon"><Ikon size={16} aria-hidden="true" /></span>
       <span className="min-w-0 flex-1">
-        <b className={`block truncate font-bold ${aktif ? "text-kn-action" : "text-kn-text"}`}>{q.nama_pendek || q.label}</b>
+        <b className={`block font-bold leading-snug ${aktif ? "text-kn-action" : "text-kn-text"}`}>{q.nama_pendek || q.label}</b>
         <span data-testid={`${p}-total-${q.id}`} className="block truncate text-fs-12 tabular-nums text-kn-text-2">{ringkasAntrean(q)}</span>
       </span>
       <span className="shrink-0 text-right">

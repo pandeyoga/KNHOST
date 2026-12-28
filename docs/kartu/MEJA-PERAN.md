@@ -13,6 +13,7 @@ Yang ditemukan dan mengapa bukan pekerjaan yang sama: mejanya sudah ada (jalan p
 ## 3. Pintu resminya
 Fungsi di server: tidak ada yang baru. Antrean `work_desk_service.sales_admin_desk|md_desk|warehouse_admin_desk`, `sample_orders.sample_desk`; kelompok dan urutan `services/kelompok_antrean.py:susun`.
 Layar yang mengisi formulirnya: dialog yang sama dengan layar lain (Periksa & lepas, Rencana pemenuhan, Lepas, Permintaan internal, Tetapkan sales, dan lainnya) digambar di panel kanan lewat `FormModal`.
+Satu keputusan satu transaksi: pemenuhan (`fulfillment_plan_service.decide_plan`, `fulfillment_decision_service.decide`) dikerjakan satu per satu per pesanan (`kunci_pesanan`), berkunci `Idempotency-Key`, dan menolak angka kekurangan yang sudah berubah sejak layarnya dibuka (`simpan_usang`).
 
 ## 4. Siapa lagi yang memanggil
 HP Sales (Meja Admin Sales), HP MD, HP gudang (di bawah "Menunggu keputusan Anda"), dan HP Admin Sample memakai layar yang sama dengan tiga langkah. Kotak Kerja dan Beranda membaca antrean yang sama. Pusat Persetujuan, Beranda, dan pengingat lonceng memakai saringan "perlu diperiksa" yang sama (`so_release_service.PERLU_DIPERIKSA`). Tanya KN dan impor: tidak ada.
@@ -31,8 +32,10 @@ Alamat: tidak ada. Layar: kartu antrean berjajar di keempat meja, jendela rincia
 Jumlah pesanan yang perlu diperiksa: meja = Pusat Persetujuan = Beranda = pengingat (`tests_mem/test_MEJA_PERAN_susunan.py`). Jumlah di tab, di kelompok, dan di Kotak Kerja dibaca dari antrean yang sama.
 
 ## 9. Jalur tidak lancar
-Dibatalkan atau ditolak: barisnya hilang dari antrean saat dimuat ulang. Baru sebagian (pemenuhan sebagian, persetujuan bertingkat): barisnya tetap, meja pindah ke berikutnya.
-Diubah belakangan: isi panel dimuat saat dibuka; simpannya diperiksa ulang server. Dua orang bersamaan: yang kedua ditolak server, antreannya dimuat ulang, dan panel menulis "sudah dikerjakan orang lain".
+Sesudah berhasil: formnya dilepas sampai antrean terbarunya tiba, jadi tidak bisa ditekan dua kali. Meja pindah ke pekerjaan berikutnya satu kali, hanya karena tombol yang baru ditekan orang itu.
+Dibatalkan atau ditolak: barisnya hilang dari antrean saat dimuat ulang. Baru sebagian (pemenuhan sebagian, persetujuan bertingkat): barisnya tetap; bila itu satu-satunya, dibuka lagi dengan data baru dan isian kosong.
+Isian yang belum disimpan: berpindah antrean, tab, layar penuh, menu, PT, lokasi, atau kembali bertanya "Buang isian?" (`utils/penjagaIsian.js`).
+Diubah belakangan: simpannya diperiksa ulang server. Dua orang bersamaan: yang kedua ditolak server. Baris yang hilang tanpa dikerjakan di sini ditulis "Pekerjaan ini sudah tidak ada di antrean"; nama orang lain hanya disebut bila server menyebutnya.
 Mati di tengah: tidak ada tulisan baru di sini; tiap pintu melanjutkan sendiri. Data lama: pesanan yang sudah diperiksa sebelum tombolnya disatukan tetap tampil sampai dilepas. Bulan sudah ditutup: tidak berpengaruh.
 
 ## 10. Yang belum pasti
