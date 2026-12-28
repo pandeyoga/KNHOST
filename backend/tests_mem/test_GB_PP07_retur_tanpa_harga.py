@@ -290,6 +290,42 @@ async def test_menyebut_siapa_yang_ditunggu_dari_matriks_izin(klien, kepala_admi
     assert "Staf Pembelian Uji" in (await klien.get(f"/api/purchase-returns/{x['id']}", headers=gudang)).json()["harga_ditunggu"]
 
 
+# ═══ Mencatat barangnya berangkat ═════════════════════════════════════════════════════════════════
+@pytest.fixture
+async def per_lokasi():
+    """Pengaturan "petugas gudang hanya lihat lokasinya" menyala selama uji."""
+    from services import location_scope
+    from services.config_resolver import set_value
+    for nyala in (True, False):
+        await set_value("wms.location_scope_enforced", nyala, scope_type="global", actor="Uji", reason="uji pagar gudang")
+        location_scope.invalidate()
+        if nyala:
+            yield
+
+
+async def test_gudang_mencatat_keberangkatan_sesudah_disetujui(klien, kepala_admin, db, d, akun, sesi, per_lokasi):
+    """Yang membuat retur di gudangnya mencatat barangnya berangkat; menyetujui tetap izinnya sendiri, dan gudang lain tidak bisa."""
+    pid = await barang(db)
+    await po_lama(db, d, pid, harga=50_000, unit="yard")
+    for tempat, boleh in ((d["simpan"], True), (d["transit"], False)):
+        u = await akun("warehouse")
+        await db.users.update_one({"id": u["id"]}, {"$set": {"location_warehouse_ids": [tempat]}})
+        petugas = await sesi(u)
+        x = (await _retur(klien, kepala_admin, d, pid, roll_ids=[await _roll(db, d, pid)], supplier_flow=True)).json()
+        kirim = {"ship_method": "expedition", "carrier": "JNE", "tracking_no": "R1"}
+        r = await klien.post(f"/api/purchase-returns/{x['id']}/ship-to-supplier", headers=petugas, json=kirim)
+        assert r.status_code in (400, 403, 404), r.text   # belum disetujui
+        assert (await klien.post(f"/api/purchase-returns/{x['id']}/approve", headers=petugas, json={})).status_code in (403, 404)
+        assert (await klien.post(f"/api/purchase-returns/{x['id']}/approve", headers=kepala_admin, json={})).status_code == 200
+        r = await klien.post(f"/api/purchase-returns/{x['id']}/ship-to-supplier", headers=petugas, json=kirim)
+        kini = await db.purchase_returns.find_one({"id": x["id"]}, {"_id": 0})
+        if boleh:
+            assert r.status_code == 200 and (kini["supplier_status"], kini["shipped_by"], kini["carrier"]) == ("shipped_supplier", u["name"], "JNE"), r.text
+            assert (await klien.post(f"/api/purchase-returns/{x['id']}/supplier-accept", headers=petugas, json={"outcome": "ap_credit"})).status_code == 403
+        else:
+            assert r.status_code in (403, 404) and kini["supplier_status"] == "requested_supplier", r.text
+
+
 # ═══ Tidak pernah dihitung nol diam-diam ══════════════════════════════════════════════════════════
 async def test_jurnal_menolak_retur_tanpa_harga(klien, kepala_admin, db, d):
     from services import gl_service

@@ -283,8 +283,11 @@ async def reject_purchase_return(return_id: str, request: Request,
 @router.post("/purchase-returns/{return_id}/ship-to-supplier")
 async def ship_purchase_return_to_supplier(return_id: str, request: Request,
                                            payload: SupplierShipInput = SupplierShipInput()) -> Dict[str, Any]:
-    user = await require_permission(request, "purchase_return", "approve")
-    await _guard(return_id, request)
+    """PP-07 — mencatat barangnya berangkat, sesudah returnya disetujui: pekerjaan yang membuat retur di gudang itu (yang dikabari "Kirim barang retur ke
+    pemasok"). Menyetujui dan mencatat jawaban pemasok tetap `purchase_return.approve`."""
+    user = await require_any_permission(request, [("purchase_return", "approve"), ("purchase_return", "create")])
+    cur = await _guard(return_id, request)
+    await wajib_di_gudang(await entity_ctx(request), cur.get("warehouse_id"), "mengirim barang retur dari gudang ini")
     try:
         doc = await svc.ship_to_supplier(return_id, actor=user.get("name", "Admin"),
                                          notes=payload.notes, carrier=payload.carrier,

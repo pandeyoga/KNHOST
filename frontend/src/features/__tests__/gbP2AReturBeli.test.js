@@ -65,3 +65,17 @@ test("pemilih roll menyebut roll yang sudah ada di retur lain", async () => {
   await pasang(<RollPickerModal open productId="p1" initialSelected={[]} onClose={() => {}} onConfirm={() => {}} />);
   expect(q("roll-picker-di-retur-lain").textContent).toContain("R-9 (RB-1)");
 });
+
+test("petugas gudang tanpa izin menyetujui mencatat barangnya berangkat, tetapi tidak menjawab atas nama pemasok", async () => {
+  const lihat = async (r) => {
+    jawab = { "/api/purchase-returns": { items: [r], total: 1 }, [`/api/purchase-returns/${r.id}`]: r };
+    await pasang(<PurchaseReturns currentUser={{ name: "Gudang", permissions: { purchase_return: ["view", "create"] } }} selectedEntity="ent_ksc" />);
+    await klik(q(`return-row-${r.id}`));
+  };
+  await lihat({ ...RETUR, status: "approved" });
+  expect(q("rma-ship-btn").textContent).toContain("Kirim ke pemasok");
+  expect(q("return-detail-approve")).toBe(null);
+  act(() => root.unmount()); document.body.innerHTML = "";
+  await lihat({ ...RETUR, status: "approved", supplier_status: "shipped_supplier" });
+  expect([q("rma-actions"), q("rma-accept-btn")]).toEqual([null, null]);
+});
