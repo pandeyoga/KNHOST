@@ -268,12 +268,14 @@ async def create_grn(body: Any, actor: Dict[str, Any], ctx: EntityContext,
     }
     await db.goods_receipts.insert_one(dict(doc))
     # PP-07 — pemasok PO terkunci sejak kedatangannya dibuka. PO-nya ditandai di sini supaya pergantian pemasok yang sedang berjalan kalah (ia menulis menurut
-    # `updated_at`); yang sudah lebih dulu menang membuat kedatangan ini batal.
+    # `updated_at`); pergantian, penutupan, atau pembatalan PO yang sudah lebih dulu menang membuat kedatangan ini batal.
+    from routers.purchase_orders import TERMINAL_PO_STATUSES
     for po_id in body.po_ids if body.partner_type == "supplier" else []:
-        res = await db.purchase_orders.update_one({"id": po_id, "supplier_id": body.partner_id}, {"$set": {"updated_at": now_iso()}})
+        res = await db.purchase_orders.update_one({"id": po_id, "supplier_id": body.partner_id, "status": {"$nin": list(TERMINAL_PO_STATUSES)}},
+                                                  {"$set": {"updated_at": now_iso()}})
         if not res.matched_count:
-            await _batalkan_baru(gid, actor, "Pemasok PO-nya baru saja diganti")
-            raise HTTPException(status_code=409, detail="Pemasok PO ini baru saja diganti orang lain. Muat ulang, lalu catat kedatangannya dari pemasok yang benar.")
+            await _batalkan_baru(gid, actor, "PO-nya baru saja diubah")
+            raise HTTPException(status_code=409, detail="PO ini baru saja diganti pemasoknya, ditutup, atau dibatalkan orang lain. Muat ulang, lalu periksa PO-nya sebelum mencatat kedatangan.")
     from services import doc_refs_service as _refs
     for po_id in body.po_ids:
         await _refs.safe_link(("goods_receipt", gid), ("purchase_order", po_id), "parent")
