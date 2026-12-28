@@ -7,7 +7,7 @@
  * lonceng, tab bar & tab "Lainnya" identik dengan aplikasi HP lain; bagian akun = `MobileAccountMenu` (SATU
  * "Tampilan desktop" — D-26; baris desktop kedua MD dicabut). Testid lama `m-md-tab-*`, `m-md-notif-btn`,
  * `m-md-tabbar`, `m-md-view-*` dipertahankan lewat `ids`.
- * D-28 HP — "Status Stok" kini `MobileStockAtp` (Stok & ATP, definisi "Tersedia" K-04), bukan `/inventory/balances`.
+ * D-28 HP — "Status Stok" kini `MobileStockAtp` (Stok Barang, definisi "Tersedia" K-04), bukan `/inventory/balances`.
  */
 import { useState } from "react";
 import { ChevronRight, FileStack, ShoppingBag, Tags, BadgeCheck, Boxes } from "lucide-react";
@@ -27,8 +27,8 @@ const SUBS = [
   { id: "po", label: "Pantau PO bahan", desc: "PO dari permintaan Anda", icon: ShoppingBag },
   { id: "pricelist", label: "Daftar Harga", desc: "Harga efektif per pelanggan", icon: Tags },
   { id: "price-status", label: "Pengajuan Harga Khusus", desc: "Status harga khusus yang diajukan", icon: BadgeCheck },
-  // D-28 — satu layar stok HP (sama dengan Sales): judul mengikuti layar utama "Stok & ATP".
-  { id: "stock", label: "Stok & ATP", desc: "Siap janji, akan datang, peluang antar-PT per gudang", icon: Boxes },
+  // D-28 — satu layar stok HP (sama dengan Sales): judul mengikuti menu utama "Stok Barang".
+  { id: "stock", label: "Stok Barang", desc: "Siap janji, akan datang, peluang antar-PT per gudang", icon: Boxes },
 ];
 // Layar komputer yang sudah punya layar HP di aplikasi ini (tab atau SUBS) → tidak diulang di menu lengkap.
 const HP_EQUIV = new Set(["md-desk", "design-requests", "purchase-requisitions", "cs-price-list", "price-approvals", "stock-atp"]);

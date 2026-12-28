@@ -75,9 +75,10 @@
   "soal": "Saat membeli, yard terisi sendiri dari jumlah roll dikali rata-rata panjang roll?"
  },
  "U15": {
-  "jawab": "belum",
-  "isi": "",
-  "soal": "Ada barang jadi yang tidak dicelup dan tidak dicetak, misalnya kain putih atau kain dari benang berwarna?"
+  "jawab": "Ada",
+  "isi": "Jalur tanpa celup dan tanpa printing dibuatkan: kain putih (greige atau kain siap celup langsung menjadi barang jadi) dan kain dari benang berwarna (benang ditenun atau dirajut langsung menjadi barang jadi).",
+  "soal": "Ada barang jadi yang tidak dicelup dan tidak dicetak, misalnya kain putih atau kain dari benang berwarna?",
+  "catatan": "Ada"
  },
  "U16": {
   "jawab": "saran",
@@ -188,5 +189,23 @@
   "jawab": "saran",
   "isi": "Sejak barang diterima toko, sesuai tulisan di surat jalan yang ditandatangani toko. Bila tanggal terimanya belum dicatat, dipakai tanggal surat jalan.",
   "soal": "Batas hari retur dihitung sejak surat jalan terbit atau sejak barang diterima toko?"
+ },
+ "V1": {
+  "jawab": "saran",
+  "isi": "Satu warna tampil sekali dengan tulisan \"2 versi warna\". Pesanan diambil dari satu versi; dicampur hanya bila tokonya setuju, dan nama orang tokonya dicatat. Pemasoknya tidak terlihat oleh sales.",
+  "soal": "Warna yang sama dari dua pemasok: bagaimana sales melihatnya?",
+  "catatan": "Setuju ketiganya"
+ },
+ "V2": {
+  "jawab": "saran",
+  "isi": "Ya. Pembelian pertama harganya diketik dan disetujui Manajer; sesudah itu memakai harga terakhir.",
+  "soal": "Barang yang masuk tanpa PO (Barang Masuk Manual, opname): dianggap pernah dibeli dari pemasok itu?",
+  "catatan": "Setuju ketiganya"
+ },
+ "V3": {
+  "jawab": "saran",
+  "isi": "Sistem menyiapkan daftarnya, MD memutuskan satu per satu. Tidak ada yang digabung otomatis.",
+  "soal": "Kain yang mirip tetapi tercatat sebagai beberapa artikel (CERUTY, CERUTY ULTRAFINE L, CERUTY UL)?",
+  "catatan": "Setuju ketiganya"
  }
 }

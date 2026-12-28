@@ -158,12 +158,9 @@ export default function LogisticsView({ currentUser, selectedEntity, focusDelive
       {/* Di HP sopir sudah punya tab "Hari ini"; tab "Semua" cukup daftarnya. */}
       {isDriver && !hp && <DriverTodayPanel onOpen={setOpenId} refreshKey={tick} />}
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <PageTabs testId="logistics-tabs" className="!mb-0 min-w-0" value={tab} onChange={setTab} ariaLabel="Tab pengiriman"
-          tabs={TABS.filter((t) => !isDriver || !t.kantor)
-            .map((t) => ({ key: t.id, label: t.label, testId: `logistics-tab-${t.id}` }))} />
-        {canManage && <Button jenis="utama" icon={Plus} testId="logistics-create-button" onClick={() => openCreate("")}>Buat pengiriman</Button>}
-      </div>
+      <PageTabs testId="logistics-tabs" value={tab} onChange={setTab} ariaLabel="Tab pengiriman"
+        tabs={TABS.filter((t) => !isDriver || !t.kantor).map((t) => ({ key: t.id, label: t.label, testId: `logistics-tab-${t.id}` }))}
+        aksi={canManage && <Button jenis="utama" icon={Plus} testId="logistics-create-button" onClick={() => openCreate("")}>Buat pengiriman</Button>} />
 
       {readOnly && (
         <p className="text-fs-13 text-kn-text-2" data-testid="logistics-readonly">Anda hanya melihat. Perubahan dikerjakan gudang dan sopir.</p>

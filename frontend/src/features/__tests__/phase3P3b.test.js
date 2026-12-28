@@ -103,8 +103,8 @@ test("D-17: satu kontrol status — tab tahap ber-nilai Rp, tanpa kartu pipeline
 
 // G5-A (keputusan pemilik Des 2026: satu dasbor penjualan) — tab "Dasbor & Analitik" beserta corong & kecepatannya digabung ke
 // layar Dasbor Penjualan (uji isinya: features/sales/dashboard/__tests__/dasborPenjualan.test.js). Yang dijaga di sini: jalan
-// ke sana dari Pesanan ada untuk peran yang boleh, dan tautan lama ber-preset `tab: "dashboard"` tetap sampai.
-test("D-17 → G5-A: Pesanan menunjuk satu Dasbor Penjualan; tautan lama tetap sampai; preset tahap membuka daftarnya", async () => {
+// tautan lama ber-preset `tab: "dashboard"` tetap sampai. T-35 (28 Des) — tombol Analitik di Pesanan dihapus: menunya sendiri ada.
+test("D-17 → G5-A: Pesanan tanpa tombol Analitik; tautan lama tetap sampai; preset tahap membuka daftarnya", async () => {
   routeGet({ "/sales-orders/stats/summary": { total_orders: 3, by_status: { done: { count: 3 } } } });
   const go = jest.fn();
   const layar = (preset, role = "sales") => (
@@ -112,16 +112,11 @@ test("D-17 → G5-A: Pesanan menunjuk satu Dasbor Penjualan; tautan lama tetap s
       <ViewPresetProvider preset={preset}><OrdersView orders={[]} user={{ role, permissions: {} }} /></ViewPresetProvider>
     </AppNavProvider>);
   const a = await mount(layar(null));
-  expect(q(a.host, "tab-dashboard").textContent).toContain("Analitik");   // rancangan Des 2026: tombol di bilah daftar
-  await click(q(a.host, "tab-dashboard"));
-  expect(go).toHaveBeenCalledWith("sales-dashboard", expect.anything());
-  go.mockClear();
+  expect(q(a.host, "tab-dashboard")).toBeNull();
   await mount(layar({ view: "orders", nonce: 1, tab: "dashboard" }));
   expect(go).toHaveBeenCalledWith("sales-dashboard", expect.anything());
   const c = await mount(layar({ view: "orders", nonce: 2, stage: "done" }));
   expect(q(c.host, "orders-stage").value).toBe("done");
-  const d = await mount(layar(null, "sample_admin"));                 // peran tanpa Dasbor Penjualan: tanpa tombol
-  expect(q(d.host, "tab-dashboard")).toBeNull();
 });
 
 test("D-17: Analitik › Ringkasan tanpa widget pesanan ganda — kartu tautan ke Dasbor Penjualan", async () => {

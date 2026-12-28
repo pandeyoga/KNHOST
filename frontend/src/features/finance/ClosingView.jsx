@@ -28,6 +28,7 @@ import { TabelJurnal } from "./ConsolidationPeriodParts";
 import FinReportLink from "./FinReportLink";
 import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
+import { Kotak } from "../../components/Kotak";
 import { formatCurrency, formatDateTime, todayWib } from "../../utils/formatters";
 import { angkaRp } from "./ReportTable";
 import { yearOptions } from "./financeShared";
@@ -310,7 +311,7 @@ export default function ClosingView({ selectedEntity, entities = [], currentUser
         </div>
       ) : (
         <>
-          <LangkahList testId="closing-langkah" langkah={[
+          <Kotak kelasIsi="pt-4"><LangkahList testId="closing-langkah" langkah={[
             { key: "periksa", judul: "Periksa", keadaan: ceklis.state === "ok" ? checklistTone(ceklis.data?.items) : "",
               isi: (
                 <>
@@ -358,12 +359,10 @@ export default function ClosingView({ selectedEntity, entities = [], currentUser
                   <span>{belumBerakhir || "Sesudah ditutup, jurnal pada periode ini ditolak."}</span>
                 </div>
               ) : <span className="text-fs-13 text-kn-text-2" data-testid="closing-close-noaccess">Menutup buku butuh akses kelola Akuntansi & Tutup Buku.</span> },
-          ]} />
+          ]} /></Kotak>
 
-          <div className="mb-2 mt-2 flex flex-wrap items-center gap-3">
-            <h3 className="text-fs-14 font-bold">Riwayat tutup buku</h3>
-            <span className="text-fs-13 text-kn-text-2" data-testid="closing-riwayat-jumlah">{closings.filter((c) => c.status === "closed").length} periode tertutup dari {closings.length} riwayat</span>
-          </div>
+          <ListToolbar className="mt-3" judul="Riwayat tutup buku"
+            count={<span data-testid="closing-riwayat-jumlah">{closings.filter((c) => c.status === "closed").length} periode tertutup dari {closings.length} riwayat</span>} />
           <ResponsiveTable testId="closing-riwayat" rows={pageRows} loading={loading} rowTestId={(c) => `closing-row-${c.id}`} onRowClick={setRinci} activeKey={rinci?.id} footer={pager}
             empty={<EmptyState compact testId="closing-empty" title="Belum ada periode yang ditutup untuk PT ini." />}
             columns={[

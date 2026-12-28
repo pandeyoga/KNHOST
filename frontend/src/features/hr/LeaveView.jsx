@@ -240,7 +240,7 @@ export default function LeaveView({ currentUser, selectedEntity }) {
             <FilterSelect testId="leave-calendar-month" ariaLabel="Bulan" value={calMonth} onChange={(v) => setCalMonth(v || curMonth())} options={calMonthOpts} />
           </ListToolbar>
           {/* Lebar penuh: kisi bulan. Layar sempit: daftar per tanggal, supaya namanya terbaca. */}
-          <div className="hidden md:block">
+          <div className="section-card section-pad hidden md:block">
             <div className="mb-1 grid grid-cols-7 gap-1">
               {WEEKDAYS.map((w) => <div key={w} className="text-center text-fs-12 font-semibold text-kn-text-2">{w}</div>)}
             </div>
@@ -258,7 +258,7 @@ export default function LeaveView({ currentUser, selectedEntity }) {
               ))}
             </div>
           </div>
-          <ul className="divide-y divide-kn-divider md:hidden" data-testid="leave-calendar-daftar">
+          <ul className="section-card section-pad divide-y divide-kn-divider md:hidden" data-testid="leave-calendar-daftar">
             {Object.keys(leavesByDate).filter((d) => d.startsWith(calMonth)).sort().map((d) => (
               <li key={d} className="py-2 text-fs-14">
                 <p className="font-semibold">{formatDate(d)}</p>

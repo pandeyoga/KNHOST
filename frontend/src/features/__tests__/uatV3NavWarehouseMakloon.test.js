@@ -8,14 +8,15 @@ test.each(["warehouse", "warehouse_admin"])("%s melihat Pembelian › Pesanan Pe
   const po = item(role, "purchase-orders");
   expect(po).toBeTruthy();                                                   // dulu: tidak ada
   const tabs = hubTabsForRole("purchase-orders", role).map((t) => t.view);
-  expect(tabs).toEqual(expect.arrayContaining(["makloon-orders", "makloon-claims"]));
+  expect(tabs).toEqual(["makloon-orders"]);
   expect(tabs).not.toContain("purchasing");                                 // tab PO tetap tertutup untuk gudang
 });
 
 // Fase 3 · P8 (D-22) — gudang dulu melihat skor mitra di Klaim Selisih Makloon; kini satu layar "Kinerja Mitra Makloon"
-// (rekap + skor) di hub yang sama. Admin Gudang mewarisi menu gudang.
+// (rekap + skor). Admin Gudang mewarisi menu gudang. U06 (28 Des) — layarnya di Master Pembelian, klaimnya di Retur.
 test.each(["warehouse", "warehouse_admin"])("%s melihat tab Kinerja Mitra Makloon", (role) => {
-  const recap = hubTabsForRole("purchase-orders", role).find((t) => t.view === "makloon-claim-recap");
+  const recap = hubTabsForRole("master-pembelian", role).find((t) => t.view === "makloon-claim-recap");
+  expect(hubTabsForRole("returns-hub", role).map((t) => t.view)).toContain("makloon-claims");
   expect(recap).toMatchObject({ label: "Kinerja Mitra Makloon" });
 });
 

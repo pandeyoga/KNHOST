@@ -18,6 +18,7 @@ import EntityScopeBanner from "../../components/EntityScopeBanner";
 import { useAppNav } from "../../context/AppNavContext";
 import { IconButton } from "../../components/Button";
 import { HelpTip } from "../../components/ListPageParts";
+import ListToolbar from "../../components/ListToolbar";
 import { formatDate } from "../../utils/formatters";
 import { FC, entityParam, KpiCard, EmptyState, formatCurrency } from "./financeShared";
 import {
@@ -61,14 +62,13 @@ export default function FinanceTowerView({ selectedEntity, currentUser }) {
 
   return (
     <div data-testid="finance-tower-view">
-      <div className="mb-3 flex items-center justify-between gap-2">
+      <ListToolbar actions={<IconButton icon={RefreshCw} label="Muat ulang" testId="tower-refresh" onClick={load} />}>
         <div className="flex items-center gap-1 text-fs-13 text-kn-text-2" data-testid="tower-period">
           <span>{data?.as_of ? <>Sampai <b className="text-kn-text">{formatDate(data.as_of)}</b></>
             : data?.period?.year ? <>Tahun <b className="text-kn-text">{data.period.year}</b></> : "Tahun berjalan"}</span>
           <HelpTip text={TEKS_DASAR_DASBOR} testId="tower-help" label="Dasar angka dasbor" />
         </div>
-        <IconButton icon={RefreshCw} label="Muat ulang" testId="tower-refresh" onClick={load} />
-      </div>
+      </ListToolbar>
       <EntityScopeBanner meta={data?.scope_meta} />
 
       <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="tower-error" />

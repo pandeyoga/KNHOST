@@ -97,7 +97,8 @@ test("CR-T1 U17 (sales): plafon 50 jt 'khusus', Ajukan perubahan, tanpa Setujui;
   mockGet.mockResolvedValue({ data: profil() });
   await mount(<CustomerCreditTab customer={P1} currentUser={SLS} selectedEntity="ent_ksc" />);
   expect(mockGet).toHaveBeenCalledWith("/api/customers/cus_p1/credit-profile", { params: { entity_id: "ent_ksc" } });
-  expect(q("customer-credit-scope").textContent).toContain("PT Kain Suka Cita");
+  // T-38 (28 Des) — satu PT yang sudah tertulis di bilah atas tidak diulang; PT lain dari pilihan di atas tetap ditulis.
+  expect(q("customer-credit-scope")).toBeNull();
   expect(q("customer-credit-value-limit").textContent).toMatch(/Rp\s50\.000\.000/);
   expect(q("customer-credit-source-limit").textContent).toBe("khusus");
   expect(q("customer-credit-source-block-days").textContent).toBe("ikut PT");

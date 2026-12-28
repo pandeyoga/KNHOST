@@ -346,8 +346,9 @@ export default function PayrollRemittancesView() {
         )}>
           <FilterSelect testId="remit-period" value={period} ariaLabel="Masa gaji" onChange={(v) => { setPeriod(v || curMonth()); setPage(1); }} options={monthOpts.map((m) => ({ key: m.value, label: m.label }))} />
           <FilterSelect testId="remit-kind" value={kind} ariaLabel="Jenis setoran" onChange={(k) => { setKind(k || "semua"); setPage(1); }} options={JENIS} />
+          {alasan && <span className="text-fs-13 text-kn-text-2" data-testid="remit-create-why">{alasan}</span>}
         </ListToolbar>
-        {alasan && <p className="mb-2 text-fs-13 text-kn-text-2" data-testid="remit-create-why">{alasan}</p>}
+        
 
         {canWrite && (outState === "loading" ? (
           <p className="mb-3 text-fs-14 text-kn-text-2" data-testid="remit-out-loading" role="status">Memuat kewajiban…</p>

@@ -8,6 +8,8 @@ import StatusBadge from "../../../components/StatusBadge";
 import LoadingLine from "../../../components/LoadingLine";
 import ErrorNotice from "../../../components/ErrorNotice";
 import EmptyState from "../../../components/EmptyState";
+import { Kotak } from "../../../components/Kotak";
+import ListToolbar from "../../../components/ListToolbar";
 import { moneyPost } from "../../../utils/moneyRequest";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { perluTugasGudang } from "./intercoApi";
@@ -92,14 +94,13 @@ export default function IntercoReturnInbox({ entityId, canAct }) {
     <div className="space-y-4" data-testid="ic-return-inbox">
       {err && <ErrorNotice message={err} onRetry={load} testId="ic-inbox-error" />}
       <div>
-        <h3 className="mb-2 text-fs-14 font-semibold">Retur antar-PT masuk ({data.counts.incoming || 0}), wajib diterima</h3>
+        <ListToolbar judul="Retur antar-PT masuk, wajib diterima" count={`${data.counts.incoming || 0} retur`} />
         <IncomingList rows={data.incoming} canAct={canAct} onDone={load} />
       </div>
-      <div>
-        <h3 className="mb-2 text-fs-14 font-semibold">Roll menunggu keputusan ({data.counts.rolls || 0})</h3>
+      <Kotak judul={`Roll menunggu keputusan (${data.counts.rolls || 0})`}>
         {!data.cases.length && <EmptyState testId="ic-inbox-cases-empty" title="Tidak ada roll yang menunggu keputusan." text="Roll retur antar-PT yang perlu disimpan, diretur ke pemasok, atau dibuang tampil di sini." />}
         <div className="space-y-3">{data.cases.map((c) => <CaseCard key={c.return_id} c={c} canAct={canAct} onDone={load} />)}</div>
-      </div>
+      </Kotak>
     </div>
   );
 }

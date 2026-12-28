@@ -7,7 +7,7 @@
 import { useState } from "react";
 import { Phone, RotateCcw } from "lucide-react";
 import Button from "../../../components/Button";
-import FilterChips from "../../../components/FilterChips";
+import PageTabs from "../../../components/PageTabs";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
 import useDaftarLokal from "../../../hooks/useDaftarLokal";
@@ -213,8 +213,8 @@ export function BagianRiwayat({ customer }) {
   return (
     <div className="grid gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <FilterChips className="max-sm:[&>button]:min-h-touch" testId="customer-360-hist" ariaLabel="Riwayat lain" value={pilih} onChange={setPilih}
-          options={RIWAYAT.map((t) => ({ ...t, count: isi[t.key].length }))} chipTestId={(k) => `customer-360-hist-${k}`} />
+        <PageTabs className="!mb-0 flex-1" testId="customer-360-hist" ariaLabel="Riwayat lain" value={pilih} onChange={setPilih}
+          tabs={RIWAYAT.map((t) => ({ ...t, count: isi[t.key].length }))} tabTestId={(k) => `customer-360-hist-${k}`} />
         <span className="text-fs-12 text-kn-text-2" data-testid="customer-360-ltv">
           {s.total_orders || 0} pesanan · nilai seluruh pesanan tanpa PPN {formatCurrency(s.lifetime_value)}
           {/* PLG-AKHIR (M2) — `cancelled_orders` = semua pesanan bukan belanja (definisi belanja §5.4) */}
