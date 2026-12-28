@@ -127,12 +127,12 @@ async def isi_harga(ret: Dict[str, Any], prices: List[Dict[str, Any]], user: Dic
 
 async def antrean(saring: Dict[str, Any], pembaca: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
     """Antrean `retur_harga` (Meja Saya dan Meja Keuangan): siapa pun yang boleh mengisi harga melihat isi yang sama. Tanpa nilai: memang belum ada.
-    Kosong bagi yang harga belinya tertutup (pintu pengisiannya juga menolaknya)."""
+    Draf masih di tangan pembuatnya, jadi belum masuk. Kosong bagi yang harga belinya tertutup (pintu pengisiannya juga menolaknya)."""
     from services.nominal import tersembunyi_untuk
     if "harga_beli" in await tersembunyi_untuk(pembaca):
         return []
     from services.work_desk_service import _age_days, _queue, _row
-    docs = await db.purchase_returns.find({"$and": [saring, KUERI]}, {"_id": 0}).sort("created_at", 1).to_list(None)
+    docs = await db.purchase_returns.find({"$and": [saring, KUERI, {"status": {"$ne": "draft"}}]}, {"_id": 0}).sort("created_at", 1).to_list(None)
     return [_queue(
         "retur_harga", "Retur beli menunggu harga", "Barangnya sudah diretur gudang, tetapi harga belinya tidak ada di PO mana pun. Isi harganya supaya bisa disetujui.",
         [_row(ref_type="purchase_return", ref_id=r["id"], number=r.get("number", ""), title=r.get("supplier_name", "—"), subtitle=_nama(r), value=None,
