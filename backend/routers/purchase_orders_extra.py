@@ -64,6 +64,15 @@ async def supplier_tax(request: Request, supplier_id: str = "", entity_id: str =
     return {"tax_mode": p["tax_mode"], "note": p["note"]}
 
 
+@router.get("/purchase-orders/{po_id}/price-without-ppn")
+async def po_price_without_ppn(po_id: str, request: Request) -> Dict[str, Any]:
+    """PP-07 — harga PO ini sebelum dan sesudah dijadikan tanpa PPN, dari hitungan yang dipakai saat revisinya disimpan."""
+    await require_permission(request, "purchase_order", "update")
+    po = await owner_scope.ambil_dokumen(request, "purchase_orders", po_id, tidak_ada="PO tidak ditemukan")
+    from services.po_amendment_service import harga_tanpa_ppn
+    return {"items": await harga_tanpa_ppn(po)}
+
+
 @router.post("/purchase-orders/{blanket_id}/call-off")
 async def create_call_off(blanket_id: str, payload: CallOffCreate, request: Request) -> Dict[str, Any]:
     """P2 — call-off (release) terhadap Blanket PO → PO anak normal (2.a).

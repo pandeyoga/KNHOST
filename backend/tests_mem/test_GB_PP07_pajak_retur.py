@@ -35,7 +35,7 @@ async def test_tanda_ppn_dinormalkan_saat_disimpan(klien, kepala_admin, db, d):
     assert lain["price_includes_ppn"] is True
     r = await klien.post(f"/api/purchase-orders/{lain['id']}/amend", headers=h, json={"reason": "bukan PKP", "expected_version": 1, "tax_mode": "non_ppn"})
     kini = r.json()
-    assert (kini["price_includes_ppn"], kini["ppn_amount"], kini["grand_total"]) == (False, 0, 1_110_000), r.text
+    assert (kini["price_includes_ppn"], kini["items"][0]["price"], kini["ppn_amount"], kini["grand_total"]) == (False, 100_000, 0, 1_000_000), r.text   # sama dengan form baru
     assert any(c["field"] == "tax_mode" for c in kini["amendments"][-1]["changes"])
     k = await klien.post("/api/purchase-orders/blanket", headers=h, json={"supplier_id": d["sup"], "warehouse_id": d["transit"], "tax_mode": "non_ppn", "price_includes_ppn": True,
                          "items": [{"product_id": await barang(db), "contract_qty": 100, "unit": "yard", "contract_price": 50_000}]})
@@ -132,6 +132,55 @@ async def test_revisi_ditolak_selama_penerimaannya_diselesaikan(klien, kepala_ad
     assert r.status_code == 409 and "penerimaannya" in r.json()["detail"], r.text
 
 
+# ═══ Revisi menjadi tanpa PPN: harga yang tadinya termasuk PPN sama dengan di form baru ══════════════════
+async def _ubah(klien, h, po, **isi):
+    return await klien.post(f"/api/purchase-orders/{po['id']}/amend", headers=h, json={"reason": "pajak pemasok", "expected_version": 1, **isi})
+
+
+@pytest.mark.parametrize("cara", ["pilih_tanpa_ppn", "ganti_pemasok", "ikut_baris_terkirim", "pratinjau"])
+async def test_revisi_ke_tanpa_ppn_melepas_ppn_dari_harganya(klien, kepala_admin, db, d, cara):
+    """111.000 termasuk PPN 11% → 100.000 lewat revisi mana pun, seperti form baru; yang diketik saat merevisi tetap angkanya."""
+    h, pid = kepala_admin, await barang(db)
+    await db.suppliers.update_one({"id": d["sup2"]}, {"$set": {"status_pkp": "non_pkp"}})
+    po = (await form(klien, h, d, pid, qty=10, price=111_000, tax_mode="ppn", price_includes_ppn=True)).json()
+    baris = {"product_id": pid, "quantity": 10, "unit": "yard"}
+    if cara == "pratinjau":
+        r = await klien.get(f"/api/purchase-orders/{po['id']}/price-without-ppn", headers=h)
+        assert r.status_code == 200, r.text
+        assert [(x["product_id"], x["before"], x["after"]) for x in r.json()["items"]] == [(pid, 111_000, 100_000)]
+        assert (await db.purchase_orders.find_one({"id": po["id"]}))["items"][0]["price"] == 111_000   # belum ada yang tersimpan
+        return
+    r = await _ubah(klien, h, po, **{"pilih_tanpa_ppn": {"tax_mode": "non_ppn"}, "ganti_pemasok": {"supplier_id": d["sup2"]},
+                                     "ikut_baris_terkirim": {"tax_mode": "non_ppn", "items": [{**baris, "price": 111_000}]}}[cara])
+    kini = r.json()
+    assert (kini["tax_mode"], kini["items"][0]["price"], kini["ppn_amount"], kini["grand_total"]) == ("non_ppn", 100_000, 0, 1_000_000), r.text
+    ubahan = [c for c in kini["amendments"][-1]["changes"] if c["field"] == "item_price"]
+    assert [(c["from"], c["to"]) for c in ubahan] == [(111_000, 100_000)], kini["amendments"][-1]["changes"]
+
+
+async def test_revisi_tanpa_ppn_harga_yang_baru_diketik_tidak_dibagi_lagi(klien, kepala_admin, db, d):
+    h, pid, lain = kepala_admin, await barang(db), await barang(db)
+    po = (await form(klien, h, d, pid, qty=10, price=111_000, tax_mode="ppn", price_includes_ppn=True)).json()
+    r = await _ubah(klien, h, po, tax_mode="non_ppn", items=[{"product_id": pid, "quantity": 10, "unit": "yard", "price": 105_000}, {"product_id": lain, "quantity": 1, "unit": "yard", "price": 50_000}])
+    assert [it["price"] for it in r.json()["items"]] == [105_000, 50_000], r.text
+    po = (await form(klien, h, d, pid, qty=10, price=111_000, tax_mode="ppn", price_includes_ppn=True)).json()
+    r = await _ubah(klien, h, po, tax_mode="non_ppn", items=[{"product_id": pid, "quantity": 10, "unit": "yard", "price": 111_000, "price_typed": True}])
+    assert r.json()["items"][0]["price"] == 111_000, r.text   # angkanya sama, tetapi memang diketik lagi
+
+
+# ═══ Pemasok terkunci sesudah ada penerimaan ══════════════════════════════════════════════════════
+async def test_pemasok_tidak_bisa_diganti_sesudah_barang_diterima(klien, kepala_admin, db, d):
+    h, pid = kepala_admin, await barang(db)
+    po = (await form(klien, h, d, pid, qty=100, price=100_000)).json()
+    await db.purchase_orders.update_one({"id": po["id"]}, {"$set": {"items.0.received_qty": 40, "status": "partial"}})
+    r = await _ubah(klien, h, po, supplier_id=d["sup2"])
+    pesan = r.json()["detail"]
+    assert r.status_code == 400 and "sudah diterima" in pesan and "sisa" in pesan and "PO baru" in pesan, r.text
+    kini = await db.purchase_orders.find_one({"id": po["id"]})
+    assert (kini["supplier_id"], kini.get("version", 1)) == (d["sup"], 1)
+    assert (await _ubah(klien, h, po, supplier_id=d["sup"], notes="catatan")).status_code == 200   # pemasok yang sama bukan perubahan
+
+
 # ═══ Kelebihan dari permintaannya ikut revisi ════════════════════════════════════════════════════════════════════════
 async def test_kelebihan_dari_permintaan_dihitung_ulang_saat_revisi(klien, kepala_admin, db, d):
     h, pid = kepala_admin, await barang(db)
@@ -198,7 +247,7 @@ async def test_retur_tanpa_po_dan_tanpa_biaya_memakai_harga_beli_terakhir(klien,
     h, pid = kepala_admin, await barang(db, jual=95_000)
     rid = await _roll(db, d, pid, 40)
     r = await _retur(klien, h, d, pid, roll_ids=[rid])
-    assert r.status_code == 400 and "Harga beli" in r.json()["detail"], r.text   # belum pernah dibeli: diisi orangnya, bukan harga jual
+    assert r.json()["harga_belum"] is True and r.json()["total_amount"] is None, r.text   # belum pernah dibeli: menunggu diisi, bukan harga jual
     assert (await _retur(klien, h, d, pid, roll_ids=[rid], price=42_000)).json()["items"][0]["price"] == 42_000
     lama = await po_lama(db, d, pid, harga=50_000, unit="yard", diskon=10, order_discount_percent=2)
     for isi in ({"roll_ids": [await _roll(db, d, pid, 40)]}, {"quantity": 40}):

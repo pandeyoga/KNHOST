@@ -19,6 +19,9 @@ export const PAJAK_KOSONG = { tax_mode: "", note: "" };
 export const cariPajak = ({ pemasok, pt = "" }) => (!pemasok ? Promise.resolve(PAJAK_KOSONG)
   : axios.get(`${API}/purchase-orders/supplier-tax`, { params: { supplier_id: pemasok, ...(pt && pt !== "all" ? { entity_id: pt } : {}) } })
     .then((r) => ({ tax_mode: r.data?.tax_mode || "", note: r.data?.note || "" })).catch(() => PAJAK_KOSONG));
+/** Harga PO ini bila dijadikan tanpa PPN, dari hitungan yang dipakai saat revisinya disimpan: `{product_id: {before, after}}`; tidak terbaca = null. */
+export const cariTanpaPpn = (poId) => axios.get(`${API}/purchase-orders/${poId}/price-without-ppn`)
+  .then((r) => Object.fromEntries((r.data?.items || []).map((x) => [x.product_id, x]))).catch(() => null);
 export const TANPA_PPN = { value: "non_ppn", label: "Tanpa PPN (pemasok bukan PKP)" };
 
 /** Harga yang ditemukan dipasang ke baris bersama diskonnya: selalu satu paket dari satu sumber. Yang diketik orang tidak ditimpa. */

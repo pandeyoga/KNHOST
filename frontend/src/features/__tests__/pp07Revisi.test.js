@@ -49,7 +49,7 @@ beforeEach(() => {
   pajak = {};
   window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
   mockApi.get.mockImplementation((u, c) => Promise.resolve({ data: u.endsWith("/suppliers") ? PEMASOK : u.endsWith("/resolve-sourcing") ? cari(c.params) : u.endsWith("/supplier-tax") ? pajak[c.params.supplier_id] || {} : u.endsWith("/warehouses") ? [{ id: "w1", name: "Gudang" }]
-    : u.endsWith("/purchase-orders/k1") ? kontrak : u.endsWith("/payment-terms") ? [] : {} }));
+    : u.endsWith("/purchase-orders/k1") ? kontrak : u.endsWith("/purchase-orders/po1/price-without-ppn") ? { items: [{ product_id: "p1", before: 111000, after: 100000 }, { product_id: "p2", before: 7000, after: 6306.31 }] } : u.endsWith("/payment-terms") ? [] : {} }));
   mockApi.post.mockResolvedValue({ data: { id: "k9", po_number: "K-9" } });
 });
 afterEach(async () => { for (const r of akar) await act(async () => { r.unmount(); }); akar = []; document.body.innerHTML = ""; jest.clearAllMocks(); });
@@ -130,10 +130,30 @@ test("revisi: ganti ke pemasok bukan PKP ikut tanpa PPN; kembali ke pemasok semu
   expect([q("po-amend-tax-mode").value, q("po-amend-price-incl").value, angka("po-amend-item-price-0")]).toEqual(["", "yes", "111000"]);
 });
 
-test("revisi sesudah ada barang diterima: seluruh pilihan PPN terkunci", async () => {
+test("revisi menjadi tanpa PPN: harga PO-nya dilepas PPN-nya dan angka sebelumnya terlihat; yang diketik tetap; kembali = semula", async () => {
+  const kirim = jest.fn();
+  await pasang(<POAmendModal po={PO} suppliers={PEMASOK} onSubmit={kirim} onClose={() => {}} />);
+  await isi("po-amend-tax-mode", "non_ppn");
+  expect(angka("po-amend-item-price-0")).toBe("100000");
+  expect(q("po-amend-item-ppn-note-0").textContent.replace(/\u00a0/g, " ")).toBe("semula Rp 111.000 termasuk PPN");
+  expect(q("po-amend-ppn-lepas").textContent).toContain("tanpa PPN");
+  await isi("po-amend-tax-mode", "");
+  expect([angka("po-amend-item-price-0"), q("po-amend-item-ppn-note-0")]).toEqual(["111000", null]);
+  await isi("po-amend-tax-mode", "non_ppn");
+  await isi("po-amend-item-price-0", "111000");   // diketik lagi: memang 111.000 tanpa PPN
+  expect(q("po-amend-item-ppn-note-0")).toBe(null);
+  await isi("po-amend-reason", "bukan PKP");
+  await klik("po-amend-submit");
+  expect(kirim.mock.calls[0][0]).toMatchObject({ tax_mode: "non_ppn", items: [{ product_id: "p1", price: 111000, price_typed: true }, { product_id: "p2", price: 7000 }] });
+  expect(kirim.mock.calls[0][0].items[1].price_typed).toBeUndefined();   // harga PO-nya: dihitung server saat disimpan
+});
+
+test("revisi sesudah ada barang diterima: pemasok dan seluruh pilihan PPN terkunci", async () => {
   await pasang(<POAmendModal po={{ ...PO, items: [{ ...PO.items[0], received_qty: 40 }, PO.items[1]] }} suppliers={PEMASOK} onSubmit={() => {}} onClose={() => {}} />);
   expect([q("po-amend-tax-mode").disabled, q("po-amend-price-incl").disabled]).toEqual([true, true]);
   expect(q("po-amend-tax-note").textContent).toContain("sudah diterima");
+  expect(q("po-amend-supplier-select").disabled).toBe(true);
+  expect(q("po-amend-supplier-note").textContent).toContain("buat PO baru");
 });
 
 test("jejak harga: isian terpisah menjadi kalimat, kalimat PO lama tetap, dan yang tersamar tidak menyebut angka", () => {

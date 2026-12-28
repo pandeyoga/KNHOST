@@ -77,12 +77,12 @@ def dasar_ppn(dok: Dict[str, Any]) -> Optional[bool]:
     return dok["ppn_mode"] == "included" if dok.get("ppn_mode") in ("included", "excluded") else None
 
 
-async def aturan(entity_id: str = "") -> Dict[str, Any]:
+async def aturan(entity_id: str = "", dok: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Yang menentukan arti sebuah harga di PT ini: `termasuk_ppn` = bawaan bila tidak disebut, `faktor` = 1 + tarif PPN efektif (1 bila bukan
-    PKP), `diskon` = diskon barang dipakai atau tidak (`purchasing.allow_item_discount`)."""
+    PKP), `diskon` = diskon barang dipakai atau tidak (`purchasing.allow_item_discount`). `dok` = PO yang sudah ada: tarif waktu PO itu dihitung."""
     from services import tax_config_service as tcs
     from services.config_service import get_effective_settings
-    p = tcs.potret(await tcs.tax_settings(entity_id or ""))
+    p = tcs.potret_dokumen(dok) or tcs.potret(await tcs.tax_settings(entity_id or ""))
     tarif = float(p["ppn_rate"] or 0) * (p["dpp_pembilang"] / p["dpp_penyebut"] if p["dpp_nilai_lain"] else 1.0) if p["is_pkp"] else 0.0
     beli = (await get_effective_settings(entity_id or None)).get("purchasing") or {}
     from config_registry import default_of
