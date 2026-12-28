@@ -585,6 +585,7 @@ async def list_rolls_in_bucket(scope: Dict[str, Any], status: str) -> List[Dict[
         })
         g["quantity"] = round(g["quantity"] + float(r.get("length_remaining", 0) or 0), 2)
         g["roll_count"] += 1
+        g["roll_nos"] = [*g.get("roll_nos", []), r.get("roll_no") or r["id"]]
     out = list(grouped.values())
     out.sort(key=lambda x: x.get("created_at", ""), reverse=True)
     return out

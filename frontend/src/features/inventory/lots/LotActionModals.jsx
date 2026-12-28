@@ -1,5 +1,5 @@
 /**
- * LotActionModals (FASE C · D-10) — aksi genealogi lot: split, merge, rework,
+ * LotActionModals (FASE C · D-10) — aksi genealogi lot: pisah, gabung,
  * ubah status, buat lot manual, dan cetak label/QR.
  * Semua aksi memanggil endpoint tunggal `/api/lots/*` (SSOT `lot_service`).
  */
@@ -50,7 +50,7 @@ export function SplitLotModal({ lot, rolls, onClose, onDone }) {
         <>
           <button className="btn-secondary" onClick={onClose}>Batal</button>
           <button data-testid="lot-split-submit" className="primary-button"
-            disabled={busy || picked.length === 0 || picked.length >= rolls.length} onClick={submit}>
+            disabled={busy || picked.length === 0 || picked.length >= rolls.length || reason.trim().length < 5} onClick={submit}>
             {busy ? "Memproses…" : `Split ${picked.length} roll`}
           </button>
         </>
@@ -79,7 +79,7 @@ export function SplitLotModal({ lot, rolls, onClose, onDone }) {
           placeholder="mis. DL-RED-B" onChange={(e) => setDyeLot(e.target.value)} />
       </label>
       <label className="grid gap-1">
-        <span className="text-fs-12 font-semibold text-kn-neutral">Alasan split</span>
+        <span className="text-fs-12 font-semibold text-kn-neutral">Alasan memisahkan *</span>
         <input data-testid="lot-split-reason" className="field" value={reason}
           placeholder="mis. shade berbeda hasil inspeksi" onChange={(e) => setReason(e.target.value)} />
       </label>
@@ -121,7 +121,7 @@ export function MergeLotModal({ lot, onClose, onDone }) {
         <>
           <button className="btn-secondary" onClick={onClose}>Batal</button>
           <button data-testid="lot-merge-submit" className="primary-button"
-            disabled={busy || picked.length < 2} onClick={submit}>
+            disabled={busy || picked.length < 2 || reason.trim().length < 5} onClick={submit}>
             {busy ? "Memproses…" : `Gabung ${picked.length} lot`}
           </button>
         </>
@@ -147,7 +147,7 @@ export function MergeLotModal({ lot, onClose, onDone }) {
         </div>
       </div>
       <label className="grid gap-1">
-        <span className="text-fs-12 font-semibold text-kn-neutral">Alasan merge</span>
+        <span className="text-fs-12 font-semibold text-kn-neutral">Alasan menggabungkan *</span>
         <input data-testid="lot-merge-reason" className="field" value={reason}
           placeholder="mis. sisa beberapa batch disatukan untuk 1 pesanan besar"
           onChange={(e) => setReason(e.target.value)} />
@@ -156,100 +156,10 @@ export function MergeLotModal({ lot, onClose, onDone }) {
   );
 }
 
-/** REWORK — bentuk lot anak hasil proses ulang/lanjutan. */
-export function ReworkLotModal({ lot, rolls, processOptions, stageOptions, makloons = [],
-                                 onClose, onDone }) {
-  const [processType, setProcessType] = useState("");
-  const [partnerId, setPartnerId] = useState("");
-  const [toStage, setToStage] = useState("");
-  const [reason, setReason] = useState("");
-  const [picked, setPicked] = useState([]);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  const toggle = (id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
-  // Fase 4 · R3 — `makloons === null`: peran tidak boleh membaca Mitra Makloon (`makloon.view`) → pemilih mitra
-  // disembunyikan (rework dicatat internal), alih-alih menembak `/makloons` yang ditolak 403.
-  const partnerList = makloons || [];
-  const partner = partnerList.find((m) => m.id === partnerId);
-
-  async function submit() {
-    setBusy(true); setErr("");
-    try {
-      const out = await lotApi.rework(lot.id, {
-        process_type: processType, roll_ids: picked, partner_id: partnerId,
-        partner_name: partner?.name || "", to_stage: toStage, reason,
-      });
-      onDone(`Lot rework ${out.child.lot_number} dibuat (${out.moved_rolls} roll).`, out.child.id);
-    } catch (e) { setErr(errText(e, "Rework gagal.")); } finally { setBusy(false); }
-  }
-
-  return (
-    <Shell testId="lot-rework-modal" title={`Rework Lot ${lot.lot_number}`} onClose={onClose}
-      error={err}
-      subtitle="Proses ulang / proses lanjutan. Roll berpindah ke lot anak; bila tahap tujuan diisi, transisi divalidasi mesin tahap (tidak boleh melompat)."
-      actions={(
-        <>
-          <button className="btn-secondary" onClick={onClose}>Batal</button>
-          <button data-testid="lot-rework-submit" className="primary-button"
-            disabled={busy || !processType} onClick={submit}>
-            {busy ? "Memproses…" : "Buat Lot Rework"}
-          </button>
-        </>
-      )}>
-      <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-        <label className="grid gap-1">
-          <span className="text-fs-12 font-semibold text-kn-neutral">Jenis proses *</span>
-          <KNSelect data-testid="lot-rework-process" className="field" value={processType}
-            placeholder="Pilih proses" options={processOptions}
-            onValueChange={setProcessType} />
-        </label>
-        <label className="grid gap-1">
-          <span className="text-fs-12 font-semibold text-kn-neutral">Tahap tujuan (opsional)</span>
-          <KNSelect data-testid="lot-rework-stage" className="field" value={toStage}
-            placeholder="Tetap di tahap sekarang"
-            options={[{ value: "", label: "Tetap di tahap sekarang" }, ...stageOptions]}
-            onValueChange={setToStage} />
-        </label>
-        {makloons !== null && (
-          <label className="grid gap-1">
-            <span className="text-fs-12 font-semibold text-kn-neutral">Mitra pelaksana (opsional)</span>
-            <KNSelect data-testid="lot-rework-partner" className="field" value={partnerId} searchable
-              placeholder="Internal / pilih mitra makloon"
-              options={[{ value: "", label: "Internal (tanpa mitra)" },
-                        ...partnerList.map((m) => ({ value: m.id, label: m.name }))]}
-              onValueChange={setPartnerId} />
-          </label>
-        )}
-        <label className="grid gap-1">
-          <span className="text-fs-12 font-semibold text-kn-neutral">Alasan / catatan</span>
-          <input data-testid="lot-rework-reason" className="field" value={reason}
-            placeholder="mis. celup ulang karena shade tidak lolos"
-            onChange={(e) => setReason(e.target.value)} />
-        </label>
-      </div>
-      <div className="rounded-md border border-kn-divider">
-        <div className="border-b border-kn-divider bg-kn-neutral-soft px-2.5 py-1.5 text-fs-12 font-bold text-kn-text-2">
-          Roll yang di-rework — kosongkan pilihan = seluruh {rolls.length} roll
-        </div>
-        <div className="max-h-[200px] divide-y divide-kn-divider overflow-y-auto">
-          {rolls.map((r) => (
-            <label key={r.id} data-testid={`lot-rework-roll-${r.id}`}
-              className="flex cursor-pointer items-center gap-2 px-2.5 py-1.5 text-fs-12 hover:bg-kn-neutral-soft">
-              <input type="checkbox" checked={picked.includes(r.id)} onChange={() => toggle(r.id)} />
-              <span className="font-semibold">{r.roll_no}</span>
-              <span className="text-kn-text-2">{formatQty(r.length_remaining)} {r.unit}</span>
-              <span className="ml-auto"><RollStatusBadge status={r.status} /></span>
-            </label>
-          ))}
-        </div>
-      </div>
-    </Shell>
-  );
-}
-
 /** UBAH STATUS MUTU LOT (informasional — tidak memblokir penjualan). */
 export function LotStatusModal({ lot, statusOptions, onClose, onDone }) {
   const [status, setStatus] = useState(lot.lot_status || "");
+  const masihJual = (lot.rolls || []).filter((r) => r.status === "available").length;   // PP-06
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -266,7 +176,7 @@ export function LotStatusModal({ lot, statusOptions, onClose, onDone }) {
   return (
     <Shell testId="lot-status-modal" title={`Status Mutu Lot ${lot.lot_number}`} onClose={onClose}
       error={err}
-      subtitle="Status mutu lot bersifat informasional (tidak memblokir penjualan) dan seluruh perubahan tercatat dengan alasan + pelaku."
+      subtitle="Status lot hanya catatan. Rollnya tidak ikut ditahan."
       actions={(
         <>
           <button className="btn-secondary" onClick={onClose}>Batal</button>
@@ -277,6 +187,9 @@ export function LotStatusModal({ lot, statusOptions, onClose, onDone }) {
             {busy ? "Menyimpan…" : "Simpan Status"}</button>
         </>
       )}>
+      {masihJual > 0 && status !== "released" && (
+        <p className="text-fs-13 text-kn-warning-text" data-testid="lot-status-masih-jual">{masihJual} roll lot ini masih tersedia dan tetap bisa dijual. Untuk menghentikannya, tahan rollnya dari kartu roll.</p>
+      )}
       <label className="grid gap-1">
         <span className="text-fs-12 font-semibold text-kn-neutral">Status baru *</span>
         <KNSelect data-testid="lot-status-select" className="field" value={status}

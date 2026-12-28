@@ -37,6 +37,11 @@ def dipegang(roll: Optional[Dict[str, Any]], return_id: str) -> bool:
     return ((roll or {}).get("supplier_return_ref") or {}).get("id") == return_id
 
 
+async def yang_dipegang(ret: Dict[str, Any]) -> List[str]:
+    return sorted([r["id"] async for r in db.inventory_rolls.find({"id": {"$in": roll_ids(ret)}, "status": "quarantine", "supplier_return_ref.id": ret["id"]},
+                                                                  {"_id": 0, "id": 1})])
+
+
 def _rujukan(ret: Dict[str, Any]) -> Dict[str, str]:
     return {"type": "purchase_return", "id": ret["id"], "no": ret.get("number", "")}
 
@@ -83,7 +88,9 @@ async def sebab(roll_id: str, ret: Dict[str, Any]) -> str:
         return f"{no} (sudah keluar lewat retur {dok.get('number', '')})" if dok else f"{no} (sudah diretur ke pemasok)"
     if r.get("status") == "quarantine":
         return f"{no} (sedang diubah orang lain)"
-    return f"{no} ({(await alasan_tidak_tersedia(r, entity_id=ret.get('entity_id') or '')).split(' — ')[0].rstrip('.') or 'sedang diubah orang lain'})"
+    from services import pemegang_roll
+    kata = await pemegang_roll.inti(r) or (await alasan_tidak_tersedia(r, entity_id=ret.get("entity_id") or "")).split(" — ")[0].rstrip(".")
+    return f"{no} ({kata or 'sedang diubah orang lain'})"
 
 
 async def tahan(ret: Dict[str, Any], actor: str) -> None:
@@ -113,6 +120,9 @@ async def ajukan(ret: Dict[str, Any], actor: str) -> None:
     """Retur lewat pemasok yang baru diajukan memegang rollnya. Ada yang tidak bisa → semuanya dilepas lagi dan `ValueError` menyebut sebabnya;
     pemanggil mengurungkan pengajuannya. Aman diulang."""
     if ret.get("supplier_flow") and ret.get("status") == "pending_approval" and roll_ids(ret):
+        if ret.get("dampak_diajukan") is None:   # penyetuju tetap melihat pesanan yang kehilangan barang, walau rollnya sudah ditahan
+            from services.purchase_return_service import janji_terdampak
+            await db.purchase_returns.update_one({"id": ret["id"], "dampak_diajukan": {"$exists": False}}, {"$set": {"dampak_diajukan": await janji_terdampak(ret)}})
         try:
             await tahan(ret, actor)
         except ValueError:

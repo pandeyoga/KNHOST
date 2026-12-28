@@ -1,0 +1,93 @@
+/** PP-06 — layar yang menahan, melepas, dan memakai roll: aturannya dari server, putusannya per roll, cara lama tidak punya tombol lagi. */
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+import fs from "fs";
+import path from "path";
+
+const mockGet = jest.fn();
+const mockPost = jest.fn();
+jest.mock("../../services/apiClient", () => ({ __esModule: true, API: "/api", default: { get: (...a) => mockGet(...a), post: (...a) => mockPost(...a), defaults: { headers: { common: {} } } } }));
+jest.mock("../../utils/feedback", () => ({ notifySuccess: jest.fn(), notifyError: jest.fn() }));
+jest.mock("../../components/JanjiTerdampak", () => () => null);
+
+import SelesaikanWO, { isianSelesai } from "../production/SelesaikanWO";
+import RollHoldControl from "../wms/inventory/RollHoldControl";
+import PutuskanTahanan from "../mobile/gudang/PutuskanTahanan";
+
+if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+const q = (id) => document.body.querySelector(`[data-testid="${id}"]`);
+const tick = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+const klik = async (id) => { await act(async () => { q(id).click(); }); await tick(); };
+const isi = async (id, v) => {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(q(id)), "value").set.call(q(id), v);
+    q(id).dispatchEvent(new Event("input", { bubbles: true }));
+  });
+};
+let roots = [];
+async function mount(el) {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  roots.push(root);
+  await act(async () => { root.render(el); });
+  await tick();
+}
+afterEach(async () => { for (const r of roots) await act(async () => { r.unmount(); }); roots = []; document.body.innerHTML = ""; jest.clearAllMocks(); });
+const baca = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8");
+const WO = { id: "wo1", wo_number: "WO-1", planned_qty: 60, output_unit: "yard", output_name: "Kain jadi", material_plan: [{ material_product_id: "bhn", name: "Bahan", unit: "yard", required_qty: 60 }],
+  roll_bahan: { bhn: [{ id: "r1", roll_no: "RL-1", bebas: 50, unit: "yard" }, { id: "r2", roll_no: "RL-2", bebas: 30, unit: "yard" }] } };
+
+test("isian selesai: yang tidak diubah tidak dikirim, jadi server memakai rencananya", () => {
+  expect(isianSelesai(WO, ["60"], {})).toEqual({ hasil: [60], bahan: [] });
+  expect(isianSelesai(WO, ["40", "15,5", ""], { bhn: { qty: "58", roll_ids: ["r2", "r1"] } }))
+    .toEqual({ hasil: [40, 15.5], bahan: [{ material_product_id: "bhn", qty: 58, roll_ids: ["r2", "r1"] }] });
+});
+
+test("menyelesaikan produksi: hasil per roll dan roll bahan yang ditandai", async () => {
+  const kirim = jest.fn().mockResolvedValue();
+  await mount(<SelesaikanWO wo={WO} onCancel={() => {}} onSelesai={kirim} />);
+  expect(q("wo-hasil-total").textContent).toContain("sesuai rencana");
+  await klik("wo-bahan-roll-r2");
+  expect(q("wo-bahan-ket-bhn").textContent).toContain("1 roll ditandai, 30");
+  await klik("wo-hasil-tambah");
+  await klik("wo-complete-confirm-ok");
+  expect(kirim).not.toHaveBeenCalled();                       // baris kedua belum diisi
+  await klik("wo-hasil-hapus-1");
+  await klik("wo-complete-confirm-ok");
+  expect(kirim).toHaveBeenCalledWith({ hasil: [60], bahan: [{ material_product_id: "bhn", qty: null, roll_ids: ["r2"] }] });
+});
+
+test("tombol tahan mengikuti kata server, juga untuk roll yang sudah dipesan", async () => {
+  await mount(<>
+    <RollHoldControl roll={{ id: "r1", status: "reserved", reserved_ref: { id: "so1" }, aksi_tahan: { aksi: "hold", minimal: 5 } }} />
+    <RollHoldControl roll={{ id: "r2", status: "available", aksi_tahan: { aksi: "", minimal: 5 } }} />
+    <RollHoldControl roll={{ id: "r3", status: "wip", aksi_tahan: { aksi: "release", minimal: 15 } }} /></>);
+  expect([q("roll-hold-btn-r1") !== null, q("roll-hold-btn-r2"), q("roll-release-btn-r3") !== null]).toEqual([true, null, true]);
+  await klik("roll-hold-btn-r1");
+  expect(q("roll-hold-dialog-info").textContent).toContain("pesanannya diganti roll lain");
+  await klik("roll-hold-dialog-close");
+  await klik("roll-release-btn-r3");
+  await isi("roll-hold-reason-input", "empat belas h");
+  expect(q("roll-release-submit").disabled).toBe(true);
+  await isi("roll-hold-reason-input", "sudah dilihat ulang, bagus");
+  expect(q("roll-release-submit").disabled).toBe(false);
+});
+
+test("HP: hanya roll yang ditandai yang dilepas", async () => {
+  const lines = [{ id: "l1", hold: true, roll_no: "RL-1" }, { id: "l2", hold: true, roll_no: "RL-2" }, { id: "l3", hold: true, roll_no: "RL-3", md_quality_decision: { action: "reject" } }];
+  mockGet.mockImplementation((u) => Promise.resolve({ data: u.endsWith("/meta") ? { policy: { min_reason_length: 15 } } : { lines } }));
+  mockPost.mockResolvedValue({ data: {} });
+  await mount(<PutuskanTahanan id="ins1" lepas onClose={() => {}} />);
+  expect([q("hp-putus-tahanan-l3"), q("hp-putus-tahanan-kirim").disabled]).toEqual([null, true]);
+  await klik("hp-putus-tahanan-l2");
+  await isi("hp-putus-tahanan-alasan", "Sudah diperiksa ulang, bagus");
+  await klik("hp-putus-tahanan-kirim");
+  expect(mockPost.mock.calls.map((c) => c[0])).toEqual(["/api/inspections/ins1/lines/l2/release-hold"]);
+});
+
+test("cara lama tidak punya tombol lagi", () => {
+  expect(baca("inventory/StockBucketsView.jsx")).not.toMatch(/axios\.post|stock\/hold`|wip\/start/);
+  expect(baca("inventory/lots/LotActionModals.jsx") + baca("inventory/lots/lotApi.js") + baca("inventory/lots/LotDetailPanel.jsx")).not.toMatch(/ReworkLotModal|onRework|\/rework/);
+});

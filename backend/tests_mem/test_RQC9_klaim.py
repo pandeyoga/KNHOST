@@ -313,7 +313,7 @@ async def test_RQC9_U8_roll_dibuang_teruskan_manual(klien, kepala_admin, db, dun
     s2 = dunia["rolls"]["S2"]
     r = await teruskan(klien, kepala_admin, k["id"], "retur_beli")
     assert r.status_code == 400 and r.json()["detail"] == ROLL_TIDAK_UTUH.format(
-        roll=s2["roll_no"], status="damaged", sisa=40, unit="yard"), r.text
+        roll=s2["roll_no"], status="damaged", sisa=0, unit="yard"), r.text
     assert await db.purchase_returns.count_documents({"origin_sales_return_id": retur_c}) == 0
     r = await teruskan(klien, kepala_admin, k["id"], "manual", reference="BA-07/XII ke Pemasok Uji")
     assert r.status_code == 200 and r.json()["status"] == "diteruskan", r.text

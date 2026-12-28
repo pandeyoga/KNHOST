@@ -71,7 +71,8 @@ def _tolak_beda_pemasok(ret: Dict[str, Any], po: Optional[Dict[str, Any]], langk
 async def create_purchase_return(payload, created_by: str, doc_id: str = "") -> Dict[str, Any]:
     """Buat dokumen retur beli (draft/pending). `doc_id` (G7-T2) = id tetap: diulang sesudah server mati tidak membuat yang kedua."""
     if doc_id and (ada := await db.purchase_returns.find_one({"id": doc_id}, {"_id": 0})):
-        await _pegang.ajukan(ada, created_by)
+        if (ada.get("saga_lock") or {}).get("action") == AKSI_AJUKAN:
+            await _ajukan_dan_lepas(ada)
         return await _taut_asal(ada)
     supplier_id = payload.supplier_id
     supplier_name = ""
@@ -230,13 +231,42 @@ async def create_purchase_return(payload, created_by: str, doc_id: str = "") -> 
         "rejected_by": None, "rejected_at": None, "reject_reason": None,
         "created_at": now, "updated_at": now,
     }
+    if supplier_flow and payload.submit_now and _pegang.roll_ids(doc):   # PP-06 — lahir bersama kuncinya: mati selagi memegang rollnya diteruskan
+        from services import atomic_claim as _saga
+        doc["saga_lock"] = _saga.kunci_baru(AKSI_AJUKAN, created_by, {"actor": created_by, "gagal": "hapus"})
     await db.purchase_returns.insert_one(doc)
-    try:
-        await _pegang.ajukan(doc, created_by)
-    except ValueError:
-        await db.purchase_returns.delete_one({"id": ret_id, "status": "pending_approval", "saga_lock": {"$exists": False}})
-        raise
+    doc.pop("_id", None)
+    if doc.get("saga_lock"):
+        await _ajukan_dan_lepas(doc)
+        doc.pop("saga_lock")
     return await _taut_asal(doc)
+
+
+AKSI_AJUKAN = "purchase_return_ajukan"
+
+
+async def _ajukan_dan_lepas(doc: Dict[str, Any]) -> None:
+    """Pegang rollnya di bawah kunci yang lahir bersama statusnya; tidak bisa dipegang → `ValueError` dengan sebabnya, pengajuannya sudah diurungkan."""
+    from services import niat as _niat
+    from services import pegangan
+    pegangan.pegang_kunci("purchase_returns", doc)
+    hasil = await _niat.jalankan("purchase_returns", doc, _tuntaskan_ajukan)
+    if hasil.get("batal"):
+        raise ValueError(hasil["batal"])
+
+
+async def _tuntaskan_ajukan(ret: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
+    """PP-06 (PG-849) — semua rollnya dipegang, atau tidak satu pun dan pengajuannya kembali seperti sebelum ditekan. Aman diulang."""
+    try:
+        await _pegang.ajukan(ret, n["actor"])
+    except ValueError as exc:
+        if n["gagal"] == "hapus":      # belum pernah ada sebelum tombolnya ditekan
+            await db.purchase_returns.delete_one({"id": ret["id"], "status": "pending_approval", "saga_lock.token": ret["saga_lock"]["token"]})
+        else:
+            await _prds.transition(ret["id"], "submit_batal", "draft", actor_name=n["actor"], note=str(exc)[:300], frm=["pending_approval"])
+        return {"batal": str(exc)}
+    await _taut_asal(ret)
+    return {}
 
 
 async def _taut_asal(doc: Dict[str, Any]) -> Dict[str, Any]:
@@ -308,17 +338,17 @@ async def submit_purchase_return(return_id: str, submitted_by: str = "") -> Dict
         raise ValueError("Retur tidak ditemukan")
     if ret["status"] != "draft":
         raise ValueError("Hanya draft yang bisa disubmit")
-    # FIX-6 — tabel transisi dokumen retur beli (CAS + status_history).
-    doc = await _prds.transition(return_id, "submit", "pending_approval", actor_name=submitted_by,
-                                 set_fields={"submitted_at": now_iso(), "submitted_by": submitted_by})
+    # FIX-6 — tabel transisi dokumen retur beli (CAS + status_history). PP-06 — bersama kuncinya: mati selagi memegang rollnya diteruskan.
+    from services import atomic_claim as _saga
+    kunci = {"saga_lock": _saga.kunci_baru(AKSI_AJUKAN, submitted_by, {"actor": submitted_by, "gagal": "draf"})} \
+        if ret.get("supplier_flow") and _pegang.roll_ids(ret) else {}
+    doc = await _prds.transition(return_id, "submit", "pending_approval", actor_name=submitted_by, extra_filter={"saga_lock": {"$exists": False}},
+                                 set_fields={"submitted_at": now_iso(), "submitted_by": submitted_by, **kunci})
     if not doc:
         raise ValueError("Retur baru saja berubah oleh pengguna lain — muat ulang.")
-    try:
-        await _pegang.ajukan(doc, submitted_by)
-    except ValueError as exc:
-        await _prds.transition(return_id, "submit_batal", "draft", actor_name=submitted_by, note=str(exc)[:300], frm=["pending_approval"])
-        raise
-    return safe_doc(doc)
+    if kunci:
+        await _ajukan_dan_lepas(doc)
+    return safe_doc(await db.purchase_returns.find_one({"id": return_id}, {"_id": 0}))
 
 
 async def approve_and_adjust_stock(return_id: str, approved_by: str, notes: str = "", nilai_diperiksa: Any = None) -> Dict[str, Any]:
@@ -352,7 +382,8 @@ async def approve_and_adjust_stock(return_id: str, approved_by: str, notes: str 
         from services import atomic_claim as _saga
         from services import niat as _niat
         kunci = await _saga.claim("purchase_returns", return_id, "purchase_return_approve_rma", actor=approved_by, precondition={
-            "status": ret["status"], "grand_total": ret.get("grand_total")}, niat={"actor": approved_by, "notes": notes})
+            "status": ret["status"], "grand_total": ret.get("grand_total")}, niat={
+                "actor": approved_by, "notes": notes, "sejak_diajukan": await _pegang.yang_dipegang(ret)})
         await _niat.jalankan("purchase_returns", kunci, _tuntaskan_setuju)
         return safe_doc(await db.purchase_returns.find_one({"id": return_id}, {"_id": 0}))
 
@@ -369,8 +400,8 @@ async def _tuntaskan_setuju(ret: Dict[str, Any], n: Dict[str, Any]) -> None:
     try:
         await _pegang.tahan(ret, n["actor"])
     except ValueError as exc:      # yang sudah ditahan sejak diajukan tetap ditahan: returnya masih menunggu
-        if ret["status"] != "pending_approval":
-            await _pegang.lepas(ret, n["actor"], f"persetujuan retur {ret.get('number', '')} tidak jadi")
+        await _pegang.lepas(ret, n["actor"], f"persetujuan retur {ret.get('number', '')} tidak jadi",
+                            [r for r in _pegang.roll_ids(ret) if r not in (n.get("sejak_diajukan") or [])])
         raise _niat.belum_berubah(exc)
     if not await _prds.transition(ret["id"], "approve", "approved", actor_name=n["actor"], note=n["notes"], frm=["draft", "pending_approval"],
                                   set_fields={"approved_by": n["actor"], "approved_at": now_iso(), "decision_notes": n["notes"],
@@ -482,7 +513,7 @@ async def lanjutkan(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Any:
     return await _niat.teruskan("purchase_returns", doc, aksi, {
         "purchase_return_finalize_stock": _tuntaskan_finalisasi, "purchase_return_ship_to_supplier": _tuntaskan_kirim,
         "purchase_return_approve_rma": _tuntaskan_setuju, "purchase_return_cancel_rma": _tuntaskan_batal_rma,
-        "purchase_return_reject": _tuntaskan_tolak,
+        "purchase_return_reject": _tuntaskan_tolak, AKSI_AJUKAN: _tuntaskan_ajukan,
         "purchase_return_partial_goods_back": _tuntaskan_kembali, "purchase_return_goods_back": _tuntaskan_kembali,
         "purchase_return_reverse": _tuntaskan_batal}[aksi])
 
@@ -1334,6 +1365,8 @@ async def _consume_return_rolls(item: Dict[str, Any], warehouse_id: str, owner: 
 async def janji_terdampak(ret: Dict[str, Any]) -> List[Dict[str, Any]]:
     """G5-B — sebelum barangnya keluar: pesanan yang barangnya sudah tiba dan ikut terambil retur ini (`hak_roll.terdampak`).
     Urutannya sama dengan `_consume_return_rolls`: roll pilihan apa adanya; per jumlah = yang belum dijanjikan dulu."""
+    if ret.get("dampak_diajukan") is not None and ret.get("status") == "pending_approval":   # PP-06 — ditahan sejak diajukan
+        return ret["dampak_diajukan"]
     from services.roll_service import to_base_qty
     ambil: Dict[str, float] = {}
     if ret.get("stock_adjusted"):

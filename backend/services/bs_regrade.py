@@ -172,7 +172,9 @@ async def turunkan_ke_bs(*, roll_ids: List[str], hasil: str, alasan: str, actor:
             from services import pemegang_roll
             await pemegang_roll.tolak([rolls[rid]], abaikan=("tahanan",))
         if kode:
-            raise _galat(409, kode, _nomor(rolls[rid]))
+            from services import pemegang_roll   # PP-06 — "ROLL_DIPESAN" menyebut pesanan atau pindahannya
+            sebab = pemegang_roll.alasan([rolls[rid]], abaikan=("tahanan",)) if kode == "ROLL_DIPESAN" else None
+            raise _galat(409, kode, _nomor(rolls[rid]), pesan=(await sebab) if sebab else "")
     from services import registration_freeze as rfz   # PP-06 — gudang yang sedang didaftarkan beku untuk semua perubahan rollnya
     await rfz.assert_rolls_movable([rolls[r] for r in ids if r not in selesai], "menurunkan ke BS")
     if hasil == "roll":   # KODE Task 7 (P-13) — roll berkode-grade pindah ke varian `…-BS`: varian nonaktif → 409 di sini

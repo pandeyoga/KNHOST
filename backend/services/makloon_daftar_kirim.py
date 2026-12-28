@@ -507,7 +507,8 @@ async def _periksa_roll(order: Dict[str, Any], step: Dict[str, Any], plan: Dict[
         bad = block_reason(r, product_id=step.get("input_product_id"), warehouse_id=plan.get("warehouse_id") or "",
                            owner_entity_id=order.get("entity_id"), own_lock_ids=own)
         if bad:
-            _galat(bad[0], "ROLL_TIDAK_BISA_DIKIRIM", bad[1])
+            from services import pemegang_roll
+            _galat(bad[0], "ROLL_TIDAK_BISA_DIKIRIM", (await pemegang_roll.alasan([r], milik=own) if bad[0] == 409 else "") or bad[1])
 
 
 async def _jawaban_terkirim(plan: Optional[Dict[str, Any]], mko_id: str) -> Dict[str, Any]:

@@ -70,9 +70,10 @@ async def test_roll_pt_lain_di_gudang_yang_sama(klien, uji):
 async def test_roll_pesanan_menawarkan_ambil_dan_menjelaskan_yang_tertutup(klien, uji):
     k = await _kartu(klien, uji["staf"], "RL-PESAN")
     assert "ambil" in _kunci(k) and "rak" in _kunci(k)
-    assert "tahan" not in _kunci(k)
-    tahan = next(t for t in k["tindakan"] if t["key"] == "tahan")
-    assert "SO-HP" in tahan["alasan"]
+    assert "tahan" in _kunci(k), "PP-06 (PG-924) — roll sobek di rak bisa ditahan walau sudah dipesan; pesanannya diganti roll lain"
+    baik = next(t for t in k["tindakan"] if t["key"] == "perbaikan") if any(t["key"] == "perbaikan" for t in k["tindakan"]) else None
+    transfer = next((t for t in k["tindakan"] if t["key"] == "transfer"), None)
+    assert all("SO-HP" in t["alasan"] for t in (baik, transfer) if t and not t["boleh"])
     assert next(t for t in k["tindakan"] if t["key"] == "ambil")["ref"]["id"] == "tk_ambil"
 
 

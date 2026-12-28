@@ -37,16 +37,24 @@ async def _roll(db, siap, **saring):
 
 
 # ── butir 1: per jumlah memakai yang bebas saja ─────────────────────────────────────────────────────────────────────
-@pytest.mark.parametrize("alamat", ["/stock/hold", "/stock/wip/start"])
-async def test_per_jumlah_melewati_yang_sudah_dijanjikan(klien, db, h, siap, dibuka, alamat):
+async def test_per_jumlah_melewati_yang_sudah_dijanjikan(klien, db, h, siap, dibuka):
+    """PP-06 — tahan dan proses menurut jumlah sudah ditutup; yang masih menurut jumlah tinggal bahan makloon, dengan mesin yang sama."""
     from services.backorder_service import auto_fulfill_backorders
+    from fastapi import HTTPException
+    from services.stock_bucket_service import move_rolls_by_qty
     _, a, lepas = await dibuka(400)
-    isi = {"product_id": siap["pid"], "warehouse_id": siap["wh"], "owner_entity_id": KSC, "reason": "uji", "note": "uji"}
-    galat = (await _kirim(klien, h, alamat, {**isi, "quantity": 150}, 409))["detail"]
+
+    async def ambil(qty):
+        try:
+            return await move_rolls_by_qty(siap["pid"], siap["wh"], KSC, qty, "available", "subcon", {"type": "makloon", "id": "mko_uji"}, "subcon_issue")
+        except HTTPException as exc:
+            assert exc.status_code == 409
+            return exc.detail
+    galat = await ambil(150)
     assert a["number"] in galat["message"] and "Yang bebas 100" in galat["message"], galat
     assert await _lihat(klien, h, a) == (0, 300, 0)
-    await _kirim(klien, h, alamat, {**isi, "quantity": 100})
-    assert a["number"] in (await _kirim(klien, h, alamat, {**isi, "quantity": 1}, 409))["detail"]["message"]
+    assert (await ambil(100))["moved"] == 100
+    assert a["number"] in (await ambil(1))["message"]
     await lepas()
     await auto_fulfill_backorders(siap["pid"], KSC)
     assert await _lihat(klien, h, a) == (300, 0, 0) and not await _kabar(db, a)
@@ -118,7 +126,7 @@ async def test_fakta_barang_boleh_dan_pesanannya_langsung_dikabari(klien, db, h,
         await _kirim(klien, h, f"{alamat}/ship-to-supplier", {"ship_method": "own_fleet", "carrier": "Pak Ujang", "ship_date": now_iso()[:10]})
     assert await _lihat(klien, h, a) == (0, 0, 300) and len(await _kabar(db, a)) == 1
     if cara == "tahan":
-        await _kirim(klien, h, f"{alamat}/release", {"note": "Ternyata bagus"})
+        await _kirim(klien, h, f"{alamat}/release", {"note": "Ternyata bagus sesudah dilihat"})
         assert await _lihat(klien, h, a) == (300, 0, 0), "begitu dilepas langsung untuk Pending yang menunggu"
         assert (await klien.get(f"/api{alamat}/janji-terdampak", headers=h)).json()["pesanan"] == []
     elif cara == "retur_rma":

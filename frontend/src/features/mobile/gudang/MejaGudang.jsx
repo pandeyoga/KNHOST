@@ -4,18 +4,16 @@
  * lalu rinciannya; pekerjaan yang butuh memindai dibuka di layar HP-nya.
  */
 import { useState } from "react";
-import axios, { API } from "../../../services/apiClient";
-import { askReason } from "../../../services/confirmService";
 import Button from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
 import StatusBadge from "../../../components/StatusBadge";
 import { can } from "../../../config/roles";
 import { apiErrorText } from "../../../utils/apiError";
-import { notifySuccess } from "../../../utils/feedback";
 import { kirimMuatUlang } from "../../../utils/refreshSignal";
 import RoleDesk from "../../desks/RoleDesk";
 import JendelaKendala, { masuk, terhenti, teruskanTerhenti } from "../../manager/JendelaKendala";
 import { putuskanOpname } from "./Opname";
+import PutuskanTahanan from "./PutuskanTahanan";
 import { putuskanTransfer } from "./Transfer";
 import { Judul, KartuKerja, Keadaan, useMuat } from "./bagian";
 
@@ -26,24 +24,12 @@ const ANTREAN = {
   qc_pesanan: { lengkap: "inspections" }, spk: { lengkap: "inspections" },
 };
 
-/** Lepas atau tolak barang yang ditahan pemeriksa mutu: satu alasan untuk semua roll di satu pemeriksaan. */
-export async function putuskanTahanan(id, lepas) {
-  const { data: d } = await axios.get(`${API}/inspections/${id}`);
-  const baris = (d.lines || []).filter((l) => l.hold && l.md_quality_decision?.action !== "reject");
-  if (!baris.length) return true;
-  const reason = await askReason({ title: lepas ? "Lepas barang yang ditahan?" : "Tolak barang ini?", message: baris.map((l) => [l.roll_no, l.article || l.product_name].filter(Boolean).join(", ")).join("; "),
-    reasonLabel: lepas ? "Kenapa boleh dilepas?" : "Kenapa ditolak?", confirmLabel: lepas ? "Lepas" : "Tolak", danger: !lepas });
-  if (!reason) return false;
-  for (const l of baris) await axios.post(`${API}/inspections/${id}/lines/${l.id}/${lepas ? "release-hold" : "reject-hold"}`, { reason });
-  notifySuccess(lepas ? "Tahanan dilepas" : "Barang ditolak", `${baris.length} roll`);
-  return true;
-}
-
 export default function MejaGudang({ user, buka, bukaLengkap }) {
   const papan = useMuat("/home/warehouse", { topik: ["transfers", "cycle-count", "inspections", "approvals", "inbound", "outbound"] });
   const [sibuk, setSibuk] = useState("");
   const [galat, setGalat] = useState("");
   const [kendala, setKendala] = useState(null);   // barang tidak sesuai yang sedang diputus
+  const [tahanan, setTahanan] = useState(null);   // pemeriksaan yang roll tertahannya sedang dipilih (PP-06)
   const perms = user?.permissions;
   const segarkan = async () => { kirimMuatUlang(); await papan.muat({ quiet: true }); };   // antrean di bawahnya mendengarkan sinyal yang sama
   const PUTUSAN = {
@@ -53,7 +39,7 @@ export default function MejaGudang({ user, buka, bukaLengkap }) {
       buka: (r) => buka(masuk(r.tugas) ? "inbound" : "outbound", { ref: { id: r.id } }) },
     transfer: { nama: "Transfer", boleh: can(perms, "transfer", "approve"), ya: "Setujui", putus: (id, v) => putuskanTransfer(id, v, user), buka: (r) => buka("transfer", { ref: { id: r.id } }) },
     cycle_count: { nama: "Opname", boleh: can(perms, "inventory", "approve_count"), ya: "Setujui", putus: putuskanOpname, buka: (r) => buka("opname", { ref: { id: r.id } }) },
-    inspection_hold: { nama: "Barang ditahan", boleh: can(perms, "inspection", "decide"), ya: "Lepas", putus: putuskanTahanan, buka: () => bukaLengkap("inspections") },
+    inspection_hold: { nama: "Barang ditahan", boleh: can(perms, "inspection", "decide"), ya: "Lepas", putus: async (id, lepas) => { setTahanan({ id, lepas }); return false; }, buka: () => bukaLengkap("inspections") },
   };
   const tunggu = (papan.data?.waiting_boards || []).filter((b) => PUTUSAN[b.key]).flatMap((b) => (b.rows || []).map((r) => ({ ...r, jenis: b.key })));
   const jalan = async (r, setuju) => {
@@ -89,6 +75,7 @@ export default function MejaGudang({ user, buka, bukaLengkap }) {
     <div className="space-y-4" data-testid="hp-meja-gudang">
       <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="hp-meja-galat" />
       <RoleDesk desk="warehouse_admin" currentUser={user} bukaBaris={bukaBaris} atas={putusan} />
+      {tahanan && <PutuskanTahanan {...tahanan} onClose={() => { setTahanan(null); segarkan(); }} />}
       {kendala && <JendelaKendala task={kendala} onClose={() => setKendala(null)} onSelesai={() => { setKendala(null); segarkan(); }} />}
     </div>
   );

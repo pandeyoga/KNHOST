@@ -88,7 +88,8 @@ PELANJUT_KUNCI: Dict[str, str] = {
     **{a: "services.purchase_return_service:lanjutkan" for a in (   # G7-T2, retur beli
         "purchase_return_finalize_stock", "purchase_return_ship_to_supplier", "purchase_return_partial_goods_back",
         "purchase_return_goods_back", "purchase_return_reverse", "purchase_return_approve_rma", "purchase_return_cancel_rma",
-        "purchase_return_reject")},   # P2-A
+        "purchase_return_reject",   # P2-A
+        "purchase_return_ajukan")},   # PP-06, rollnya dipegang sejak diajukan
     "purchase_return_po": "services.purchase_return_service:lanjutkan_dari_po",   # PP-12, kunci PO selama returnya dibukukan atau dibatalkan
     "sales_return_create_purchase_return": "services.purchase_return_service:lanjutkan_dari_retur_jual",
     **{a: "services.return_manifest_service:lanjutkan" for a in (   # G7-T2, kiriman retur
@@ -161,6 +162,7 @@ PELANJUT_KUNCI: Dict[str, str] = {
     "sales_return_qc2_found": "services.return_qc2_transit:lanjutkan_ketemu",   # P2-C
     "return_back_shipment": "services.return_roll_settlement_service:lanjutkan_kirim_balik",   # G7-T2
     "store_credit_return_reverse": "services.store_credit_service:lepas_terbitan",
+    "lot_pindah_roll": "services.lot_service:lanjutkan_pindah",   # PP-06, pisahkan, gabungkan, dan tautkan roll ke lot
     "repair_receive": "services.repair_order_service:lanjutkan",   # G7-T3 bagian kedua
     "repair_bill_create": "services.repair_tagihan_service:lanjutkan",   # P1-A
     "special_order_create_sku": "services.special_order_service:lanjutkan_sku",

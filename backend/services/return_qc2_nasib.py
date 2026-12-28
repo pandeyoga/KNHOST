@@ -215,12 +215,13 @@ async def _buang(fate: Dict[str, Any], who: str, at: str) -> Dict[str, Any]:
         fate = await _set(fate["id"], at, writeoff_amount=amount, **{"steps.value": "started"})
         # PK-27 (IV-02) — nilai roll keluar dari 1-1300 lewat jurnal hapus-buku → roll bernilai 0 di tulisan yang sama
         extra = {"qc_status": "released", "released_by": who, "released_at": at, "return_fate_id": fate["id"],
-                 "length_remaining": 0, "disposed_qty": roll.get("length_remaining"), "disposed_at": at, "writeoff_reason": fate.get("alasan") or "",
+                 "disposed_at": at, "writeoff_reason": fate.get("alasan") or "",
                  "writeoff_amount": amount, "writeoff_at": at, "writeoff_unit_cost": uc,
                  "writeoff_base_unit_cost": base,
                  "unit_cost": 0.0, "base_unit_cost": 0.0, "landed_cost_total": 0.0}
-        if not await _rs.transition(roll["id"], "damaged", from_="quarantine", actor=who, ref=_ref(fate),
-                                    action="return_qc2_fate_scrap", extra_set=extra,
+        from services.roll_service import buang_roll   # PP-06 — satu pintu membuang roll
+        if not await buang_roll(roll, actor=who, ref=_ref(fate),
+                                    action="return_qc2_fate_scrap", extra=extra,
                                     reason=f"nasib QC retur {fate.get('return_number', '')}: dibuang" + (f", {fate['alasan']}" if fate.get("alasan") else "")):
             raise ValueError(f"Roll {roll.get('roll_no', '')} berubah bersamaan — muat ulang.")
     elif not (roll.get("status") == "damaged" and roll.get("return_fate_id") == fate["id"]):

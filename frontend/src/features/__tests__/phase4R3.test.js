@@ -155,7 +155,7 @@ describe("L-03 — GRN & roll: wizard kedatangan dan dialog tahan roll = FormMod
   test("tahan roll: alasan ≥ 5 huruf, submit lewat FormModal", async () => {
     axios.post.mockResolvedValue({ data: {} });
     const onChanged = jest.fn();
-    await mount(<RollHoldControl roll={{ id: "r1", roll_no: "R-1", status: "available" }} onChanged={onChanged} />);
+    await mount(<RollHoldControl roll={{ id: "r1", roll_no: "R-1", status: "available", aksi_tahan: { aksi: "hold", minimal: 5 } }} onChanged={onChanged} />);
     await act(async () => { q("roll-hold-btn-r1").click(); });
     expect(isFormModal("roll-hold-dialog")).toBe(true);
     expect(q("roll-hold-submit").disabled).toBe(true);
@@ -213,10 +213,10 @@ describe("Lot & Silsilah — /makloons hanya untuk peran berizin (crawl HP: 403 
     await mount(<LotsView user={{ role: "sales_admin", permissions: { inventory: ["view"] } }} />);
     expect(axios.get.mock.calls.some(([u]) => u === "/api/makloons")).toBe(false);
   });
-  test("gudang berizin ubah + baca mitra makloon tetap memuat daftar mitra", async () => {
+  test("PP-06 — jendela proses ulang sudah ditutup: gudang berizin pun tidak lagi memuat daftar mitra", async () => {
     axios.get.mockImplementation(lotsGet);
     await mount(<LotsView user={{ role: "warehouse", permissions: { inventory: ["view", "update"], makloon: ["view"] } }} />);
-    expect(axios.get.mock.calls.some(([u]) => u === "/api/makloons")).toBe(true);
+    expect(axios.get.mock.calls.some(([u]) => u === "/api/makloons")).toBe(false);
   });
 });
 

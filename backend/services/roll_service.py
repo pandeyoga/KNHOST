@@ -1044,6 +1044,13 @@ async def pending_cuts(order_id: Optional[str] = None, scope_ids: Optional[List[
     return out
 
 
+async def buang_roll(roll: Dict[str, Any], *, actor: str, action: str, reason: str, ref: Dict[str, Any], extra: Dict[str, Any],
+                     extra_filter: Optional[Dict[str, Any]] = None, rebuild: bool = True) -> int:
+    """PP-06 (PG-450) — roll yang dibuang menjadi Rusak dan panjangnya nol, dari pintu mana pun; panjang asalnya tinggal di `disposed_qty`."""
+    return await _rs.transition(roll["id"], "damaged", from_=roll.get("status") or "", actor=actor, action=action, reason=reason, ref=ref, rebuild=rebuild,
+                                extra_filter=extra_filter, extra_set={"disposed_at": now_iso(), **extra, "length_remaining": 0, "disposed_qty": roll.get("length_remaining")})
+
+
 async def _reserve_single_roll(roll_id: str, order_id: str, sisihan: str = "") -> Optional[Dict[str, Any]]:
     """`sisihan` = pemilik penyisihannya saat rollnya dinilai layak (`_untuk_pesanan`): yang berganti sesudah itu tidak ikut terambil."""
     return await _rs.transition(
@@ -2660,7 +2667,10 @@ async def reserve_rolls_for_wh_transfer(
              "owner_entity_id": owner_entity_id, "length_remaining": {"$gt": 0}},
             {"_id": 0}).to_list(len(roll_ids))
         if len(chosen) != len(set(roll_ids)):
-            raise HTTPException(status_code=409, detail="Sebagian roll yang dipilih tidak tersedia atau bukan milik badan usaha transfer. Muat ulang daftar roll.")
+            from services import pemegang_roll   # PP-06 — sebutkan pemegangnya bila roll PT ini
+            lepas = await db.inventory_rolls.find({"id": {"$in": [r for r in roll_ids if r not in {x["id"] for x in chosen}]},
+                                                   "owner_entity_id": owner_entity_id}, {"_id": 0}).to_list(None)
+            raise HTTPException(status_code=409, detail=await pemegang_roll.alasan(lepas) or "Sebagian roll yang dipilih tidak tersedia atau bukan milik badan usaha transfer. Muat ulang daftar roll.")
         periksa = await hak_roll.tolak(dict.fromkeys(roll_ids, 0.0))
         wrong = [r["roll_no"] for r in chosen if r.get("warehouse_id") != source_warehouse_id]
         if wrong:
@@ -3182,10 +3192,9 @@ async def reserve_specific_rolls(roll_lines: List[Dict[str, Any]], ref: Dict[str
                 raise HTTPException(status_code=404, detail=f"Roll {rid} tidak ditemukan.")
             if product_id and roll.get("product_id") != product_id:
                 raise HTTPException(status_code=400, detail=f"Roll {roll.get('roll_no', rid)} bukan milik produk ini.")
-            if _rs.ditahan(roll):   # G3-C — siapa pun yang menahan: tidak masuk pesanan sampai tahanannya lepas
-                raise HTTPException(status_code=409, detail=f"Roll {roll.get('roll_no', rid)} sedang ditahan. Pilih roll lain.")
-            if roll.get("status") != "available":
-                raise HTTPException(status_code=409, detail=f"Roll {roll.get('roll_no', rid)} sudah tidak tersedia.")
+            if _rs.ditahan(roll) or roll.get("status") != "available":   # G3-C — siapa pun yang menahan: tidak masuk pesanan sampai tahanannya lepas
+                raise HTTPException(status_code=409, detail=await pemegang_roll.alasan([roll], milik=berhak)
+                                    or f"Roll {roll.get('roll_no', rid)} sudah tidak tersedia. Pilih roll lain.")
             if (roll.get("earmarked_for") or {}).get("id") not in (None, "", *berhak):
                 await pemegang_roll.tolak([roll], milik=berhak)
             sisih |= {rid} if roll.get("earmarked_for") else set()

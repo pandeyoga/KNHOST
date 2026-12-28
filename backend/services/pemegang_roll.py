@@ -37,7 +37,7 @@ _JENIS: Dict[str, Tuple[str, str, str, str]] = {
     "dokumen": ("", "", "sedang dipakai dokumen lain", "Lepas dari dokumen itu dulu."),
     "makloon": ("material_reservations", "source_number", "sebagian sudah dicadangkan untuk makloon", "Lepas cadangannya dulu, atau pilih roll lain."),
     "rak": ("", "", "sedang dalam perpindahan", "Tunggu perpindahannya selesai."),
-    "tahanan": ("", "", "sedang ditahan", "Lepas tahanannya dulu."),
+    "tahanan": ("", "", "sedang ditahan", "Lepas tahanannya dulu, atau pilih roll lain."),
     "ember": ("", "", "ditahan atau diproses dengan cara lama, menurut jumlah", "Lepas dari kartu rollnya dulu."),
     "sisihan": ("", "", "sudah disisihkan", "Lepas penyisihannya dulu, atau pilih roll lain."),
 }
@@ -60,7 +60,7 @@ def catatan(roll: Dict[str, Any]) -> List[Dict[str, str]]:
     if roll.get("repair_open"):
         ada("perbaikan", roll["repair_open"], ember.get("number") if ember.get("type") == "repair" else "")
     if st == "subcon":
-        ada("mitra", _id(ember), ember.get("number"))
+        ada("mitra", ember.get("mko_id") or _id(ember), ember.get("mko_number") or ember.get("number"))
     if st == "quarantine" and _id(roll.get("supplier_return_ref")):
         ada("retur_beli", _id(roll["supplier_return_ref"]), roll["supplier_return_ref"].get("no"))
     if st in ("quarantine", "hold") and roll.get("return_id") and roll.get("origin_type") == "return" and roll.get("qc_status") != "released":
@@ -81,8 +81,8 @@ def catatan(roll: Dict[str, Any]) -> List[Dict[str, str]]:
         ada("rak", _id(roll["active_movement"]), roll["active_movement"].get("number"))
     if ember.get("type") in ("hold", "wip") and st in ("hold", "wip"):
         ada("ember", _id(ember))
-    if rh.aktif(roll):
-        ada("tahanan", "", "")
+    if rh.aktif(roll) or (st == "hold" and not out):   # `hold` tanpa pemilik (data lama) tetap terbaca ditahan
+        ada("tahanan")
     if _id(roll.get("earmarked_for")):
         ada("sisihan", _id(roll["earmarked_for"]), roll["earmarked_for"].get("name"))
     return out
@@ -118,12 +118,27 @@ async def kalimat(rolls: Iterable[Dict[str, Any]], *, abaikan: Iterable[str] = (
                 kena[r["id"]] = (r, c)
                 break
     nomor = await _nomor([c for _, c in kena.values()])
-    out = {}
-    for rid, (r, c) in kena.items():
-        _, _, kata, saran = _JENIS[c["jenis"]]
-        sebut = _sebab_tahan(r) if c["jenis"] == "tahanan" else nomor.get((c["jenis"], c["id"]), "")
-        out[rid] = f"Roll {r.get('roll_no') or rid} {kata}{(' untuk ' if c['jenis'] in ('pesanan', 'sisihan') else ' (') + sebut + ('' if c['jenis'] in ('pesanan', 'sisihan') else ')') if sebut else ''}. {saran}"
-    return out
+    return {rid: f"{_inti(r, c, nomor)}. {_JENIS[c['jenis']][3]}" for rid, (r, c) in kena.items()}
+
+
+def _inti(r: Dict[str, Any], c: Dict[str, str], nomor: Dict[Tuple[str, str], str]) -> str:
+    """"Roll RL-1 sudah dipesan untuk KSC/SO-00012" — tanpa titik dan tanpa sarannya."""
+    sebut = _sebab_tahan(r) if c["jenis"] == "tahanan" else nomor.get((c["jenis"], c["id"])) or c["nomor"]
+    untuk = c["jenis"] in ("pesanan", "sisihan")
+    return f"Roll {r.get('roll_no') or r['id']} {_JENIS[c['jenis']][2]}" + (f" untuk {sebut}" if untuk else f" ({sebut})") * bool(sebut)
+
+
+async def inti(roll: Dict[str, Any], **k: Any) -> str:
+    """Sebabnya saja, tanpa nomor roll dan tanpa saran ("sudah dipesan untuk KSC/SO-00012"), untuk daftar yang menyebut banyak roll sekaligus."""
+    kata = (await kalimat([roll], **k)).get(roll["id"], "")
+    return kata.split(". ")[0].removeprefix(f"Roll {roll.get('roll_no') or roll['id']} ") if kata else ""
+
+
+def kalimat_langsung(roll: Dict[str, Any], *, abaikan: Iterable[str] = (), milik: Iterable[str] = ()) -> str:
+    """`kalimat` tanpa membaca basis data: nomor dokumen hanya disebut bila sudah tertulis di rollnya. Untuk penyaring yang tidak bisa menunggu."""
+    lewat, punya = set(abaikan), {x for x in milik if x}
+    c = next((c for c in catatan(roll) if c["jenis"] not in lewat and c["id"] not in punya), None)
+    return f"{_inti(roll, c, {})}. {_JENIS[c['jenis']][3]}" if c else ""
 
 
 async def alasan(rolls: Iterable[Dict[str, Any]], **k: Any) -> str:
@@ -149,8 +164,10 @@ async def berhak(ref: Optional[Dict[str, Any]], pelanggan: str = "") -> List[str
 # ── penyisihan untuk pelanggan atau pesanan ─────────────────────────────────────────────────────────────────────────
 async def sisihkan(roll: Dict[str, Any], untuk: Dict[str, Any]) -> None:
     """Sisihkan roll bebas. Yang sudah disisihkan untuk pihak lain, dipesan sebagian, atau sedang dipindah ditolak; dulu penyisihan kedua
-    menimpa yang pertama tanpa kabar."""
+    menimpa yang pertama tanpa kabar. G5-B — juga yang sudah dijanjikan ke pesanan lain."""
+    from services import hak_roll
     await tolak([roll], milik=[untuk["id"]])
+    await hak_roll.tolak({roll["id"]: 0.0}, untuk["id"] if untuk.get("type") == "order" else "")
     if not (await db.inventory_rolls.update_one(
             {"id": roll["id"], "status": "available", **_rs.boleh_diambil(untuk["id"]),
              **_rs.TIDAK_DIPESAN, "repair_open": {"$in": [None, ""]}},

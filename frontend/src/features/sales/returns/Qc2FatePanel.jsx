@@ -71,9 +71,15 @@ export default function Qc2FatePanel({ ret, currentUser, onChanged }) {
   }
   const terapkan = (it) => aksi(`fate-${it.roll_id}`, async () => {
     const nasib = FATE_LABEL[it.proposal?.fate] || "sesuai usulan QC";
-    if (!(await askConfirm({ title: `Terapkan nasib "${nasib}" untuk roll ${it.roll_no}?`, confirmLabel: "Terapkan nasib",
-      description: "Stok, nilai persediaan, dan draf klaim pemasok mengikuti nasib ini. Tidak mengubah uang pelanggan." }))) return "";
-    await intent.send({ kind: "fate", roll: it.roll_id }, (k) => moneyPost(`${API}/sales-returns/${ret.id}/qc2/rolls/${it.roll_id}/fate`, {}, k));
+    const tanya = { title: `Terapkan nasib "${nasib}" untuk roll ${it.roll_no}?`, confirmLabel: "Terapkan nasib",
+      description: "Stok, nilai persediaan, dan draf klaim pemasok mengikuti nasib ini. Tidak mengubah uang pelanggan." };
+    let isi = {};
+    if (it.proposal?.fate === "buang") {   // PP-06 — membuang barang: alasan dan foto di semua layar
+      const alasan = await askReason({ ...tanya, danger: true, reasonLabel: "Kenapa dibuang?" });
+      if (!alasan) return "";
+      isi = { alasan };
+    } else if (!(await askConfirm(tanya))) return "";
+    await intent.send({ kind: "fate", roll: it.roll_id, ...isi }, (k) => moneyPost(`${API}/sales-returns/${ret.id}/qc2/rolls/${it.roll_id}/fate`, isi, k));
     return `Nasib roll ${it.roll_no} diterapkan.`;
   });
   const hilang = async (it) => {

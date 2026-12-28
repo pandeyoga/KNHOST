@@ -87,7 +87,9 @@ async def tindakan_roll(roll: Dict[str, Any], actor: Dict[str, Any], tugas: List
         tambah("periksa", "Periksa mutu")
     if ditahan:
         if izin[("wms", "approve")]:
+            from services.inspection_service import min_reason_len
             tambah("lepas", "Lepas tahanan", bool(yang_bisa_dilepas(roll, await boleh_lepas_mutu(actor))), PESAN_MILIK_MD)
+            out[-1]["minimal"] = await min_reason_len()
     elif izin[("wms", "update")] and st != "in_transit_transfer":
         tambah("tahan", "Tahan roll", bisa_ditahan(roll), dipegang or "Roll ini tidak sedang berada di gudang.")
     if izin[("bs", "create")] and st != "in_transit_transfer":

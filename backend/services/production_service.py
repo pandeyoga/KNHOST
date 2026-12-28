@@ -623,8 +623,10 @@ async def _pilihan_cukup(wo: Dict[str, Any], c: Dict[str, Any], pakai: Dict[str,
     """Roll bahan yang ditandai petugas masih bebas dan panjangnya cukup; sebabnya kalimat yang sama dengan layar lain."""
     from services import pemegang_roll
     rows = await db.inventory_rolls.find({"id": {"$in": pakai["roll_ids"]}}, {"_id": 0}).to_list(None)
-    if sebab := await pemegang_roll.alasan(rows, abaikan=("makloon", "pesanan", "dokumen", "pindah")):
-        raise ValueError(sebab)
+    sebagian = [r["id"] for r in rows if r.get("status") == "available"]   # sebagian panjangnya boleh sudah dipesan: sisanya dihitung di bawah
+    for kelompok, lewat in (([r for r in rows if r["id"] not in sebagian], ()), ([r for r in rows if r["id"] in sebagian], ("makloon", "pesanan", "dokumen", "pindah"))):
+        if sebab := await pemegang_roll.alasan(kelompok, abaikan=lewat):
+            raise ValueError(sebab)
     layak = {r["id"] async for r in db.inventory_rolls.find(
         {**eligible_material_q(c["material_product_id"], wo["warehouse_id"], wo["entity_id"]), "id": {"$in": pakai["roll_ids"]}}, {"_id": 0, "id": 1})}
     if kurang := [r for r in pakai["roll_ids"] if r not in layak]:

@@ -94,10 +94,11 @@ async def candidate_rolls(entity_id: str, q: str = "", limit: int = 50, *,
         from services.field_visibility import pelaku_boleh_lihat
         query["$or"] = [{"roll_no": rx}, *([{"lot": rx}] if await pelaku_boleh_lihat("lot") else []),
                         {"product_id": {"$in": await id_barang(q)}}]
-    rows = await db.inventory_rolls.find(query, {"_id": 0, "id": 1, "roll_no": 1, "product_id": 1, "lot": 1, "grade": 1,
-                                                 "length_remaining": 1, "unit": 1, "status": 1, "warehouse_id": 1,
-                                                 "owner_entity_id": 1}
-                                         ).sort("roll_no", 1).to_list(limit)
+    from services import pemegang_roll   # PP-06 — yang dipegang pihak lain tidak ditawarkan; syaratnya sama dengan saat dibuat (`_rolls_for_lines`)
+    semua = await db.inventory_rolls.find(query, {"_id": 0}).sort("roll_no", 1).to_list(limit * 3)
+    dipegang = await pemegang_roll.kalimat(semua, abaikan=("tahanan", "qc_datang"))
+    kolom = ("id", "roll_no", "product_id", "lot", "grade", "length_remaining", "unit", "status", "warehouse_id", "owner_entity_id")
+    rows = [{k: r[k] for k in kolom if k in r} for r in semua if r["id"] not in dipegang][:limit]
     prods = {p["id"]: p async for p in db.products.find({"id": {"$in": list({r["product_id"] for r in rows})}},
                                                          {"_id": 0, "id": 1, "sku": 1, "name": 1})}
     for r in rows:
@@ -308,8 +309,8 @@ async def send(ro_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
             await kembalikan()
             from services import pemegang_roll
             kini = await db.inventory_rolls.find_one({"id": ln["roll_id"]}, {"_id": 0}) or {"id": ln["roll_id"], "roll_no": ln.get("roll_no")}
-            raise RepairError((await pemegang_roll.alasan([kini], abaikan=("tahanan", "qc_datang")) or
-                               f"Roll {ln.get('roll_no') or ln['roll_id']} berubah sejak dokumen dibuat.") + " Batalkan perbaikan ini, lalu buat lagi tanpa roll itu.")
+            sebab = await pemegang_roll.inti(kini, abaikan=("qc_datang",)) or "berubah sejak dokumen ini dibuat"
+            raise RepairError(f"Roll {ln.get('roll_no') or ln['roll_id']} {sebab}. Batalkan perbaikan ini, lalu buat lagi menurut keadaan rollnya sekarang.")
         moved.append(ln)
     kirim = [r async for r in db.inventory_rolls.find({"id": {"$in": [x for x in janji]}}, {"_id": 0})] if janji else []
     for pid, pt in dict.fromkeys((r["product_id"], r["owner_entity_id"]) for r in kirim):

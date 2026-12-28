@@ -85,10 +85,10 @@ async def earmark_roll(roll_id: str, payload: EarmarkIn, request: Request) -> Di
     """Pegging satu roll ke customer/order. Hanya roll `available` yang bisa di-pegging."""
     actor = await require_permission(request, *PEG_PERM)
     roll = await _roll(roll_id, request)
-    if roll.get("status") != "available":
-        raise HTTPException(status_code=409, detail="Hanya roll berstatus 'available' yang bisa di-pegging.")
-    if ditahan(roll):
-        raise HTTPException(status_code=409, detail="Roll ini sedang ditahan. Pilih roll lain.")
+    from services import pemegang_roll
+    await pemegang_roll.tolak([roll], milik=[payload.ref_id])   # PP-06 — kalimat yang sama dengan layar lain, menyebut pemegangnya
+    if roll.get("status") != "available" or ditahan(roll):
+        raise HTTPException(status_code=409, detail=f"Roll {roll.get('roll_no') or roll_id} tidak sedang tersedia di gudang. Pilih roll lain.")
     if payload.ref_type not in ("customer", "order"):
         raise HTTPException(status_code=422, detail="ref_type harus 'customer' atau 'order'.")
 
@@ -108,11 +108,8 @@ async def earmark_roll(roll_id: str, payload: EarmarkIn, request: Request) -> Di
             raise HTTPException(status_code=404, detail="Sales order tidak ditemukan")
         name = o.get("number", payload.ref_id)
 
-    from services import hak_roll   # G5-B — roll yang sudah dijanjikan ke pesanan lain tidak bisa disisihkan
-    await hak_roll.tolak({roll_id: 0.0}, payload.ref_id if payload.ref_type == "order" else "")
     ear = {"type": payload.ref_type, "id": payload.ref_id, "name": name,
            "note": (payload.note or "").strip(), "by": actor.get("name", "system"), "at": now_iso()}
-    from services import pemegang_roll
     await pemegang_roll.sisihkan(roll, ear)
     await audit(actor.get("name", "system"), "earmark", "inventory_roll", roll_id, ear,
                 f"Pegging roll {roll.get('roll_no')} → {payload.ref_type} {name}")

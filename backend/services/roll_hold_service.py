@@ -352,6 +352,9 @@ async def hold_roll(roll: Dict[str, Any], reason: str, actor: Dict[str, Any], pe
     def syarat(kini: Dict[str, Any]) -> None:
         if not bisa_ditahan(kini):
             raise ValueError("Status roll berubah bersamaan — muat ulang lalu coba lagi.")
+    if roll.get("status") == HOLD_STATUS:
+        from services import pemegang_roll
+        raise ValueError(f"Roll {roll.get('roll_no') or roll['id']} sudah ditahan" + (f" ({s})" if (s := pemegang_roll._sebab_tahan(roll)) else "") + ".")
     if not bisa_ditahan(roll):
         from services import pemegang_roll
         raise ValueError(await pemegang_roll.alasan([roll], abaikan=("tahanan", "sisihan", "pesanan"))
@@ -365,6 +368,17 @@ def bisa_ditahan(roll: Dict[str, Any]) -> bool:
     diganti roll lain, dan salesnya dikabari. Roll yang dipegang pindah gudang, retur, atau dokumen lain diurus di dokumennya."""
     return roll.get("status") in HOLDABLE_STATUSES or (
         roll.get("status") in DIPESAN and (roll.get("reserved_ref") or {}).get("type") == "sales_order" and not roll.get("transfer_ref"))
+
+
+async def tandai_aksi(rolls: Iterable[Dict[str, Any]]) -> None:
+    """Untuk layar: `aksi_tahan` = {aksi: "hold"|"release"|"", minimal: huruf alasannya}. Layar tidak menilai sendiri status rollnya."""
+    from input_rules import MIN_REASON_LETTERS
+    from services.inspection_service import min_reason_len
+    lepas = await min_reason_len()
+    for r in rolls:
+        tertahan = r.get("status") == HOLD_STATUS or _hold_md(r).get("held") or cara_lama(r)
+        aksi = "release" if tertahan else "hold" if bisa_ditahan(r) else ""
+        r["aksi_tahan"] = {"aksi": aksi, "minimal": lepas if aksi == "release" else MIN_REASON_LETTERS}
 
 
 def cara_lama(roll: Dict[str, Any]) -> bool:

@@ -8,16 +8,13 @@ import Button from "../../../components/Button";
 import FormModal from "../../../components/FormModal";
 import JanjiTerdampak from "../../../components/JanjiTerdampak";
 
-const HOLDABLE = ["available", "quarantine"];
-
 export function RollHoldControl({ roll, onChanged, size = "sm" }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const held = roll.status === "blocked";   // juga data lama yang catatannya tidak utuh: selalu ada yang bisa melepas
-  const inspHeld = !!roll.inspection?.hold?.held;
-  const mode = held || inspHeld ? "release" : HOLDABLE.includes(roll.status) ? "hold" : null;
+  // PP-06 — server yang menentukan (`roll_hold_service.aksi_tahan`): roll pesanan pun boleh ditahan, dan alasannya sepanjang alasan di SPK.
+  const { aksi: mode, minimal = 5 } = roll.aksi_tahan || {};
   if (!mode) return null;
 
   async function submit() {
@@ -41,16 +38,16 @@ export function RollHoldControl({ roll, onChanged, size = "sm" }) {
       <FormModal open={open} onClose={() => setOpen(false)} size="sm" busy={busy} error={error}
         icon={isHold ? PauseCircle : PlayCircle} testId="roll-hold-dialog"
         title={`${isHold ? "Tahan roll" : "Lepas tahanan roll"} ${roll.roll_no || ""}`.trim()}
-        onSubmit={submit} submitDisabled={text.trim().length < 5} submitTestId={`roll-${mode}-submit`}
+        onSubmit={submit} submitDisabled={text.trim().length < minimal} submitTestId={`roll-${mode}-submit`}
         submitLabel={busy ? "…" : isHold ? "Tahan roll" : "Lepas tahanan"}>
         <p className="mb-2 text-fs-12 text-kn-text-2" data-testid="roll-hold-dialog-info">
           {isHold
-            ? "Roll akan berstatus Diblokir: tidak tersedia untuk dijual/dialokasikan dan keputusan QC tertahan sampai dilepas."
-            : `Alasan ditahan: ${roll.hold?.reason || roll.inspection?.hold?.reason || "—"}. Roll kembali ke status ${roll.hold?.prev_status || roll.status}.`}
+            ? `Roll ini tidak bisa dijual atau diambil sampai tahanannya dilepas.${roll.reserved_ref?.id ? " Rollnya sudah dipesan: pesanannya diganti roll lain dan salesnya dikabari." : ""}`
+            : `Alasan ditahan: ${roll.hold?.reason || roll.inspection?.hold?.reason || roll.bucket_ref?.reason || "tidak dicatat"}. Bila tidak ada yang lain menahannya, roll ini bisa dijual lagi.`}
         </p>
         {isHold && open && <div className="mb-2"><JanjiTerdampak alamat={`/inventory/rolls/${roll.id}/janji-terdampak`} testId="roll-hold-janji" /></div>}
         <textarea data-testid="roll-hold-reason-input" className="field w-full text-fs-12" rows={3}
-          placeholder={isHold ? "Alasan menahan (wajib)" : "Catatan pelepasan (wajib)"}
+          placeholder={isHold ? "Kenapa ditahan?" : `Kenapa boleh dilepas? (minimal ${minimal} huruf)`}
           value={text} onChange={(e) => setText(e.target.value)} />
       </FormModal>
     </>

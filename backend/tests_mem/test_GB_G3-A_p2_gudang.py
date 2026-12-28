@@ -517,26 +517,8 @@ async def test_dokumen_yang_disebut_ikut_gudangnya(klien, db, uji):
             assert r.status_code in (200, 403, 404) and tanda not in r.text, (siapa, url, r.status_code, r.text[:300])
 
 
-async def test_tahan_stok_dan_karung_hanya_di_gudangnya(klien, db, uji):
-    from services.roll_service import rebuild_balance
-    await db.products.insert_one({"id": "prod_gp2_h", "sku": "GP2-H", "name": "Kain Tahan", "base_unit": "meter", "unit": "meter", "status": "active",
-                                  "active": True, "is_active": True})
-    await db.inventory_rolls.insert_one({**_roll("r2_tahan", CST), "product_id": "prod_gp2_h"})
-    await rebuild_balance("prod_gp2_h", WH, CST)
-    isi = {"product_id": "prod_gp2_h", "warehouse_id": WH, "owner_entity_id": CST, "quantity": 40.0}
-
-    async def status():
-        return (await db.inventory_rolls.find_one({"id": "r2_tahan"}))["status"]
-    for mulai, selesai, kunci, saat in (("/api/stock/hold", "/api/stock/hold/{}/release", "hold_id", "hold"),
-                                        ("/api/stock/wip/start", "/api/stock/wip/{}/complete", "wip_id", "wip")):
-        r = await klien.post(mulai, headers=_h(uji, "luar"), json=isi)
-        assert r.status_code == 403 and await status() == "available", r.text[:300]
-        ref = _ok(await klien.post(mulai, headers=_h(uji, "petugas"), json=isi))[kunci]
-        assert await status() == saat
-        r = await klien.post(selesai.format(ref), headers=_h(uji, "luar"))
-        assert r.status_code == 403 and await status() == saat, r.text[:300]
-        _ok(await klien.post(selesai.format(ref), headers=_h(uji, "petugas")))
-        assert await status() == "available"
+async def test_karung_hanya_di_gudangnya(klien, uji):
+    """Bagian tahan stok menurut jumlah dilepas dari uji ini: alamatnya sudah ditutup (PP-06, `test_PP06_pemegang_roll.py`)."""
     r = await klien.post("/api/bs/karung", headers=_h(uji, "luar"), json={"sumber": "stok_awal", "entity_id": KANDA, "warehouse_id": WH,
                                                                              "karung": [{"product_id": KAIN, "berat_kg": 5}], "kunci": "gp2-krg"})
     assert r.status_code == 403, r.text[:300]

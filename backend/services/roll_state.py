@@ -135,6 +135,8 @@ ADA_TAHANAN = [{"inspection.hold.held": True}, {"tahanan_aktif.0": {"$exists": T
 TIDAK_DITAHAN: Dict[str, Any] = {"$nor": ADA_TAHANAN}
 #: PP-06 — roll yang tidak dipegang pesanan, pindah gudang, atau dokumen mana pun, dan tidak sedang berpindah rak.
 TIDAK_DIPESAN: Dict[str, Any] = {"$and": [{"$nor": [{"reserved_ref.id": {"$gt": ""}}, {"length_reserved": {"$gt": 0}}, {"active_movement.id": {"$gt": ""}}]}]}
+#: PP-06 — juga tidak di bengkel, tidak diajukan hapus, dan tidak disisihkan: tidak ada dokumen mana pun yang menunggu roll ini.
+TANPA_PEMEGANG: Dict[str, Any] = {"$and": [{"$nor": [*TIDAK_DIPESAN["$and"][0]["$nor"], {"repair_open": {"$gt": ""}}, {"bs_hapus_id": {"$gt": ""}}, {"earmarked_for.id": {"$gt": ""}}]}]}
 
 
 def disisihkan_lain(milik: Iterable[Optional[str]] = ()) -> Dict[str, Any]:
