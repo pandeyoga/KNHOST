@@ -78,3 +78,19 @@ async def pegang(db, so_id: str) -> Dict[str, float]:
 
 def isi(o: Dict[str, Any]) -> List[Any]:
     return [(i["product_id"], i["quantity"], i.get("reserved_qty"), i.get("backorder_qty")) for i in o["items"]]
+
+
+async def warna_dunia(db, d, nama: str = "Katun Pelangi", harga: float = 10_000, **stok: Any) -> List[str]:
+    """`warna` untuk dunia `pembantu_kirim` (roll bertag di gudang Kopo, satuan meter): pesanannya bisa diambil dan dikirim sungguhan."""
+    from pembantu_kirim import barang
+    tid = uid("tpl")
+    out = []
+    for k in sorted(stok):
+        n = int(k[1:])
+        rol = stok[k] if isinstance(stok[k], (list, tuple)) else [stok[k]]
+        pid = await barang(db, d, nama, rol=[x for x in rol if x], harga=harga)
+        await db.products.update_one({"id": pid}, {"$set": {
+            "template_id": tid, "kelompok_jual": f"{tid}:001", "versi_pemasok": n, "color": "BIRU LAUT", "grade": "A", "nomor_warna": 1,
+            "variant_options": {"supplier": f"sup_{n}"}, "supplier": PEMASOK[n - 1], "supplier_id": f"sup_{n}"}})
+        out.append(pid)
+    return out

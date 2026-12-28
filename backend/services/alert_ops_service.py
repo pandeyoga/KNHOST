@@ -235,9 +235,10 @@ async def job_po_arrival() -> Dict[str, Any]:
 # ═══ JOB 11 — barang pendingan siap (backorder_ready) ════════════════════════
 async def notify_backorder_ready(order: Dict[str, Any], product_id: str = "",
                                  kind: str = "stock_available",
-                                 qty: float = 0.0, pengisian: str = "") -> int:
+                                 qty: float = 0.0, pengisian: str = "", pengganti: Optional[Dict[str, Any]] = None) -> int:
     """Kabar pesanan Pending: `fulfilled` (barang datang dan sudah ditahan untuk pesanan ini → Keep), `stock_available`
-    (barangnya ada di gudang tetapi belum dibagikan), `lot` (ada, tetapi lotnya perlu disetujui toko). `pengisian` = id
+    (barangnya ada di gudang tetapi belum dibagikan), `lot` (ada, tetapi lotnya perlu disetujui toko), `versi` (VP-3: yang ada versi
+    lain dari warna yang sama, `pengganti` = {product_id, siap}). `pengisian` = id
     pengisiannya: satu kabar per pengisian, walau prosesnya mati dan diulang."""
     if not order:
         return 0
@@ -260,6 +261,15 @@ async def notify_backorder_ready(order: Dict[str, Any], product_id: str = "",
         title = f"Tanyakan ke toko soal beda lot: {order.get('number', '')}"
         body = (f"{pname} {qty_txt} untuk {order.get('customer_name', '')} sudah ada, tetapi lotnya berbeda dari kiriman "
                 "sebelumnya. Buka pesanan, lalu catat persetujuan toko supaya kainnya dicadangkan.")
+        sev = "warning"
+    elif kind == "versi":
+        from services.versi_warna import nomor, sebutan
+        v = {p["id"]: nomor(p) async for p in db.products.find({"id": {"$in": [product_id, pengganti["product_id"]]}}, {"_id": 0, "id": 1, "versi_pemasok": 1})}
+        lain = sebutan(v.get(pengganti["product_id"]))
+        title = f"Versi lain sudah ada: {order.get('number', '')}"
+        body = (f"{pname} {qty_txt} untuk {order.get('customer_name', '')} masih menunggu {sebutan(v.get(product_id))}. {lain.capitalize()} ada "
+                f"{_qty(pengganti['siap'])} {unit}. Tanyakan ke toko, lalu tekan Tawarkan {lain} di pesanannya.")
+        tanda = f":{pengganti['product_id']}"
         sev = "warning"
     else:
         title = f"Barang untuk pesanan Pending sudah ada: {order.get('number', '')}"

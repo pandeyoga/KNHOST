@@ -606,3 +606,398 @@ async def layar(payload: Any, *, customer: Optional[Dict[str, Any]], entity_id: 
     catat = await ap.boleh_mencatat()
     return {"lines": lines, "problems": [m.layar() for m in masalah], "options": await _opsi(masalah) if masalah else [],
             "note": "" if catat or not masalah else f"Toko setuju campur versi? {ap.MINTA_SALES[0].upper()}{ap.MINTA_SALES[1:]}."}
+
+
+# ── ubah pesanan ────────────────────────────────────────────────────────────────────────────────────────────────────
+async def periksa_perubahan(order: Dict[str, Any], items: List[Dict[str, Any]], ganti: Dict[str, str], isian: Optional[Dict[str, Any]],
+                            actor: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Barang pesanan akan menjadi `items` (`ganti` = {barang lama: penggantinya}) → persetujuan toko yang ikut dicatat bersama
+    perubahannya. Pindah ke versi lain, dan versi yang baru masuk ke pesanan yang sudah memuat versi lain, wajib menyebut orang toko yang
+    setuju. Pesanan yang susunan versinya tidak berubah tidak ditanya."""
+    lama = {i.get("product_id") for i in order.get("items") or []}
+    baru = {i.get("product_id") for i in items}
+    if baru <= lama and not ganti:
+        return []
+    prods = await _muat(lama | baru)
+    if not any(p.get("kelompok_jual") for p in prods):
+        return []
+    lihat, per = await _lihat_mutu(), {p["id"]: p for p in prods}
+    sewarna = lambda a, b: kunci(per[a], lihat) and kunci(per[a], lihat) == kunci(per[b], lihat) and nomor(per[a]) != nomor(per[b])  # noqa: E731
+    pindah = {b: a for a, b in ganti.items() if a in per and b in per and sewarna(a, b)}
+    campur = [g for g in _campuran(items, prods, lihat).values() if set(g.barang) - lama and not _disetujui(order, g.barang)]
+    if not pindah and not campur:
+        return []
+    from services import alokasi_pesanan as ap
+    if not str((isian or {}).get("approved_by") or "").strip():
+        cara = ("Isi nama orang toko yang setuju." if await ap.boleh_mencatat() else f"{ap.MINTA_SALES[0].upper()}{ap.MINTA_SALES[1:]}.")
+        apa = [f"{g.nama} akan memakai {_dan([sebutan(n) for n in g.versi])}" for g in campur] or [
+            f"{per[b].get('name') or b} pindah dari {sebutan(nomor(per[a]))} ke {sebutan(nomor(per[b]))}" for b, a in pindah.items()]
+        raise HTTPException(status_code=409, detail={"code": "VERSI_PERLU_SETUJU", "can_record": await ap.boleh_mencatat(),
+                                                     "message": f"{'; '.join(apa)}. {BEDA} Toko harus setuju dulu. {cara}"})
+    siapa = await _penyetuju(isian)
+    out = [catatan(g.barang, g.versi, g.nama, siapa, actor, "ubah_pesanan") for g in campur]
+    tercatat = {p for g in campur for p in g.barang}
+    return out + [catatan((a, b), (nomor(per[a]), nomor(per[b])), per[b].get("name") or "", siapa, actor, "ubah_pesanan", "ganti")
+                  for b, a in pindah.items() if b not in tercatat]
+
+
+async def pindah_versi(lama: List[Dict[str, Any]], baru: List[Dict[str, Any]]) -> set:
+    """Barang yang hanya berpindah antar versi: jumlah warnanya, harga per satuan dasar, dan diskonnya tetap, jadi nilai pesanannya tidak
+    berubah walau barisnya bertambah atau berkurang."""
+    beda = {i["product_id"] for i in lama} ^ {i["product_id"] for i in baru} | {
+        i["product_id"] for i in lama for j in baru if i["product_id"] == j["product_id"] and float(i.get("quantity") or 0) != float(j.get("quantity") or 0)}
+    out: set = set()
+    for g in _susun(await _muat({i["product_id"] for i in [*lama, *baru]}), True).values() if beda else ():
+        a, b = ([i for i in isi if i["product_id"] in g.barang] for isi in (lama, baru))
+        dasar = lambda isi: round(sum(float(i.get("base_quantity") or i.get("quantity") or 0) for i in isi), 2)  # noqa: E731
+        harga = {(round(float(i.get("line_total", i.get("subtotal")) or 0) / dasar([i]), 1) if dasar([i]) else 0.0, float(i.get("discount_percent") or 0)) for i in [*a, *b]}
+        if a and b and abs(dasar(a) - dasar(b)) <= 0.05 and len(harga) == 1:
+            out |= {p for p in g.barang if p in beda}
+    return out
+
+
+# ── sesudah pesanan jadi ────────────────────────────────────────────────────────────────────────────────────────────
+async def _pesanan(order_id: str) -> Dict[str, Any]:
+    o = await db.sales_orders.find_one({"id": order_id}, {"_id": 0})
+    if not o:
+        raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan.")
+    return o
+
+
+def _kurang(order: Dict[str, Any], product_id: str) -> float:
+    return round(sum(float(b.get("backorder_qty") or 0) for b in order.get("backorders") or [] if b.get("product_id") == product_id and b.get("status") != "fulfilled"), 2)
+
+
+async def _dikirim(order_id: str, ids: Iterable[str]) -> set:
+    return set(await db.shipments.distinct("product_id", {"order_id": order_id, "product_id": {"$in": list(ids)}, "status": {"$nin": list(SJ_BATAL)}}))
+
+
+def _tertahan(order: Dict[str, Any], g: Kelompok) -> Tuple[set, Optional[Dict[str, Any]]]:
+    """(barang yang tidak boleh berangkat, catatan pencabutannya) untuk warna yang tercampur di pesanan ini."""
+    if _disetujui(order, g.barang):
+        return set(), None
+    cabut = next((a for a in reversed(order.get("versi_approvals") or []) if a.get("dicabut") and set(a.get("product_ids") or []) & set(g.barang)), None)
+    tetap = ((cabut or {}).get("dicabut") or {}).get("pertahankan")
+    n = g.nomor(tetap) if tetap in g.barang else 0
+    return {p for p in g.barang if g.nomor(p) != n}, cabut
+
+
+async def pastikan_kirim(order_id: str, product_ids: Iterable[str] = (), roll_ids: Iterable[str] = ()) -> None:
+    """Pagar surat jalan, dipanggil sambil memegang kunci pesanan: versi yang bercampur tanpa persetujuan toko (belum pernah, atau sudah
+    dicabut) tidak berangkat. Versi yang dipertahankan saat persetujuannya dicabut tetap boleh."""
+    o = await db.sales_orders.find_one({"id": order_id or "__none__", "items.versi_warna": {"$exists": True}}, {
+        "_id": 0, "number": 1, "items.product_id": 1, "items.is_sample": 1, "versi_approvals": 1})
+    if not o:
+        return
+    ids = {p for p in product_ids if p} | set(await db.inventory_rolls.distinct("product_id", {"id": {"$in": list(roll_ids)}}))
+    for g in _campuran(o["items"], await _muat(i["product_id"] for i in o["items"])).values():
+        tahan, cabut = _tertahan(o, g)
+        kena = sorted({g.nomor(p) for p in tahan & ids})
+        if not kena:
+            continue
+        boleh = sorted({g.nomor(p) for p in g.barang if p not in tahan})
+        isi = (f"toko tidak jadi setuju campur versi (dicatat {cabut['dicabut'].get('by') or 'sales'}). Keluarkan {_dan([sebutan(n) for n in kena])} dari muatan"
+               + (f", kirim {_dan([sebutan(n) for n in boleh])} saja." if boleh else ".")) if cabut else (
+            "pesanan ini berisi lebih dari satu versi warna dan toko belum setuju. Minta sales mencatat persetujuan toko di detail pesanan.")
+        raise HTTPException(status_code=409, detail={"code": "VERSI_DITAHAN", "product_ids": sorted(tahan & ids), "message": f"{g.nama} {_dan([sebutan(n) for n in kena])} belum bisa dikirim: {isi}"})
+
+
+async def keadaan(order: Dict[str, Any]) -> Dict[str, Any]:
+    """Untuk panel "Versi warna" di detail pesanan: `waiting` = sisa yang menunggu versinya sedangkan versi lain ada, `held` = tercampur tanpa
+    persetujuan, `approvals` = catatan persetujuan toko. Pesanan tanpa versi: semuanya kosong."""
+    from services import alokasi_pesanan as ap
+    from services import permintaan_perubahan_service as pps
+    from services.backorder_service import ACTIVE
+    out: Dict[str, Any] = {"waiting": [], "held": [], "approvals": order.get("versi_approvals") or [], "can_record": await ap.boleh_mencatat(), "locked": ""}
+    items = [i for i in order.get("items") or [] if i.get("versi_warna")]
+    if not items:
+        return out
+    prods = await _muat(i["product_id"] for i in order["items"])
+    for g in _campuran(order["items"], prods).values():
+        tahan, cabut = _tertahan(order, g)
+        if tahan and order.get("status") in ACTIVE:
+            out["held"].append({"product_ids": sorted(g.barang), "product_name": g.nama, "versi": sorted(g.versi), "approval_id": (cabut or {}).get("id", ""),
+                                "text": f"{g.nama} berisi {_dan([sebutan(n) for n in g.versi])}, " + (
+                                    "tetapi toko tidak jadi setuju. " if cabut else "tetapi persetujuan toko belum dicatat. ") + "Versi itu tidak bisa dikirim."})
+    tunggu = [i for i in items if _kurang(order, i["product_id"]) > EPS] if order.get("status") in ACTIVE else []
+    if tunggu:
+        ctx = await ap.dari_pesanan(order)
+        kel = await kelompok_jual([p for p in prods if p["id"] in {i["product_id"] for i in tunggu}], order.get("customer_id") or "", True)
+        halangan = await pps.hambatan(order)
+        for i in tunggu:
+            g = next((g for g in kel.values() if i["product_id"] in g.barang), None)
+            kurang = _kurang(order, i["product_id"])
+            stok = await _stok(ctx, [p for p in g.barang if g.nomor(p) != g.nomor(i["product_id"])], kurang) if g else {}
+            lain = [{"product_id": p, "versi": g.nomor(p), "label": sebutan(g.nomor(p)).capitalize(), "siap": s.siap} for p, s in stok.items() if s.siap > EPS]
+            if lain:
+                out["waiting"].append({"product_id": i["product_id"], "product_name": g.nama, "versi": g.nomor(i["product_id"]), "qty": kurang, "unit": g.satuan,
+                                       "others": sorted(lain, key=lambda x: -x["siap"]), "text": (
+                                           f"{g.nama}: {_angka(kurang, g.satuan)} menunggu {sebutan(g.nomor(i['product_id']))}. "
+                                           f"{_dan([x['label'] + ' ada ' + _angka(x['siap'], g.satuan) for x in lain])}. {BEDA}")})
+        if halangan and out["waiting"]:
+            out["locked"] = ("Barang pesanan ini sudah disiapkan gudang, jadi versi lain tidak bisa ditambahkan ke pesanan ini. Kalau toko mau versi lain, tekan "
+                             "Tutup sisa di pesanan ini, lalu buat pesanan baru untuk sisanya.")
+    return out
+
+
+async def tawarkan(order: Dict[str, Any], product_id: str, ke: str, isian: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Toko setuju sisa yang menunggu diisi versi lain (`ke`): jumlahnya pindah ke baris versi itu lewat Permintaan perubahan, jadi harga, stok,
+    tugas gudang, dan persetujuan nilai memakai pintu yang sama. Pesanan yang sudah tercampur tanpa persetujuan: dicatat saja."""
+    from services import alokasi_pesanan as ap
+    from services import permintaan_perubahan_service as pps
+    from services.pesanan_tuntas import kunci_pesanan
+    from services.uom_service import faktor_pesanan
+    siapa = await _penyetuju(isian)
+    async with kunci_pesanan(order["id"], "mencatat persetujuan toko"):
+        order = await _pesanan(order["id"])
+        prods = {p["id"]: p for p in await _muat([*(i["product_id"] for i in order.get("items") or []), ke])}
+        tahan = next((g for g in _campuran(order["items"], prods.values()).values() if product_id in g.barang and _tertahan(order, g)[0]), None)
+        if tahan:
+            s = catatan(tahan.barang, tahan.versi, tahan.nama, siapa, actor, "pesanan")
+            await _catat(order, {"$push": {"versi_approvals": s}}, "Toko setuju campur versi warna", s, actor)
+            return {"approval": s, "status": "tercatat", "message": f"Persetujuan {siapa['approved_by']} dicatat. Kedua versi boleh dikirim."}
+        baris = next((i for i in order.get("items") or [] if i["product_id"] == product_id), None)
+        asal, tujuan = prods.get(product_id), prods.get(ke)
+        if not baris or not asal or not tujuan or not kunci(asal) or kunci(asal) != kunci(tujuan) or nomor(asal) == nomor(tujuan):
+            raise HTTPException(status_code=400, detail="Barang yang ditawarkan bukan versi lain dari warna ini. Muat ulang lalu pilih lagi.")
+        kurang = _kurang(order, product_id)
+        if kurang <= EPS:
+            raise HTTPException(status_code=409, detail="Tidak ada lagi yang menunggu di barang ini. Muat ulang pesanannya.")
+        siap = (await _stok(await ap.dari_pesanan(order), [ke], kurang))[ke].siap
+        ambil = round(min(kurang, siap), 2)
+        if ambil <= EPS:
+            raise HTTPException(status_code=409, detail=f"{sebutan(nomor(tujuan)).capitalize()} baru saja habis diambil pesanan lain. Muat ulang pesanannya.")
+        f = (await faktor_pesanan(order["items"]))
+        ada = next((i for i in order["items"] if i["product_id"] == ke), None)
+        dasar = float(baris.get("base_quantity") or baris["quantity"])
+        if ambil + EPS >= dasar and not ada:
+            isi = {"lines": [{"product_id": product_id, "replace_with": ke}]}
+        else:
+            isi = {"lines": [{"product_id": product_id, "remove": True} if ambil + EPS >= dasar else
+                             {"product_id": product_id, "quantity": round((dasar - ambil) / f[product_id], 2)}]}
+            if ada:
+                isi["lines"].append({"product_id": ke, "quantity": round(float(ada["quantity"]) + ambil / f[ke], 2)})
+            else:
+                isi["add_items"] = [{"product_id": ke, "quantity": ambil}]
+        amd = await _ubah(pps, order, {**isi, "versi_approval": isian, "note": f"Toko setuju {sebutan(nomor(tujuan))}: {siapa['approved_by']}"}, actor)
+    return {**_jawab(amd), "qty": ambil, "unit": tujuan.get("base_unit") or "", "message": (
+        f"Persetujuan dicatat. {_angka(ambil, tujuan.get('base_unit') or '')} pindah ke {sebutan(nomor(tujuan))}." if amd["status"] == "auto_applied" else
+        f"Persetujuan dicatat. Harganya berbeda, jadi menunggu persetujuan {', '.join(amd.get('approvers') or []) or 'Manajer'}.")}
+
+
+def _jawab(amd: Dict[str, Any]) -> Dict[str, Any]:
+    return {"status": "berlaku" if amd["status"] == "auto_applied" else "menunggu", "change_number": amd.get("number", "")}
+
+
+async def _ubah(pps: Any, order: Dict[str, Any], body: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    from services.amendment_service import AmendmentError
+    from services.so_override_service import OverrideError
+    try:
+        amd = await pps.ajukan(order, body, actor)
+    except (OverrideError, AmendmentError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    from routers.order_changes import catat
+    await catat(actor, order, amd)
+    return amd
+
+
+async def _catat(order: Dict[str, Any], ubah: Dict[str, Any], kejadian: str, s: Dict[str, Any], actor: Dict[str, Any], saring: Optional[Dict[str, Any]] = None) -> bool:
+    from core_utils import timeline_entry
+    from dependencies import audit
+    isi = f"{s['product_name']} {_dan([sebutan(n) for n in s['versi']])}: {s['approved_by']} (toko)"
+    ubah = {**ubah, "$set": {**(ubah.get("$set") or {}), "updated_at": now_iso()},
+            "$push": {**(ubah.get("$push") or {}), "timeline": timeline_entry("versi_warna", kejadian, actor.get("name", ""), isi)}}
+    if not (await db.sales_orders.update_one({"id": order["id"], **(saring or {})}, ubah)).modified_count:
+        return False
+    await audit(actor.get("name", ""), "so_versi_approval", "sales_order", order["id"], {"product_ids": s["product_ids"], "versi": s["versi"], "approved_by": s["approved_by"]},
+                kejadian, scope_entity_id=order.get("entity_id") or "")
+    return True
+
+
+async def cabut(order_id: str, approval_id: str, isian: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Toko batal setuju campur versi. Dua langkah yang aman diulang: (1) persetujuannya ditandai dicabut, sejak itu versi yang dilepas tidak
+    bisa berangkat (`pastikan_kirim`); (2) barisnya disusun lagi menjadi satu versi dan sisanya menunggu versi itu. Langkah 2 belum bisa
+    (barangnya sudah disiapkan gudang, atau harganya perlu disetujui) → pesanannya tetap tertahan dengan kalimat apa yang harus dilakukan."""
+    from input_rules import count_letters
+    from services import alokasi_pesanan as ap
+    from services.pesanan_tuntas import kunci_pesanan
+    if not await ap.boleh_mencatat():
+        raise HTTPException(status_code=403, detail="Anda belum punya akses untuk mencabut persetujuan toko. Minta sales pesanan ini.")
+    alasan = str(isian.get("reason") or "").strip()
+    async with kunci_pesanan(order_id, "mencabut persetujuan toko"):
+        order = await _pesanan(order_id)
+        a = next((x for x in order.get("versi_approvals") or [] if x["id"] == approval_id), None)
+        if not a:
+            raise HTTPException(status_code=404, detail="Persetujuan itu tidak ada di pesanan ini. Muat ulang pesanannya.")
+        g = next((g for g in _campuran(order["items"], await _muat(i["product_id"] for i in order["items"])).values() if set(g.barang) & set(a["product_ids"])), None)
+        if a.get("dicabut") and not g:
+            return {"status": "berlaku", "message": "Persetujuan ini sudah dicabut dan pesanannya sudah satu versi."}
+        if a["jenis"] == "ganti" and not a.get("dicabut"):
+            raise HTTPException(status_code=409, detail="Versinya sudah diganti. Kalau toko mau versi yang semula, ubah barangnya lewat Ubah pesanan.")
+        if not a.get("dicabut"):
+            if count_letters(alasan) < 3:
+                raise HTTPException(status_code=400, detail="Tulis alasan toko tidak jadi setuju (minimal 3 huruf).")
+            tetap = await _pertahankan(order, g, str(isian.get("keep_product_id") or "")) if g else ""
+            tanda = {"by": actor.get("name", ""), "by_id": actor.get("id", ""), "at": now_iso(), "reason": alasan[:500], "pertahankan": tetap}
+            if not await _catat(order, {"$set": {"versi_approvals.$.dicabut": tanda}}, "Toko batal setuju campur versi warna", a, actor,
+                                {"versi_approvals": {"$elemMatch": {"id": approval_id, "dicabut": {"$exists": False}}}}):
+                raise HTTPException(status_code=409, detail="Persetujuan ini baru saja dicabut orang lain. Muat ulang pesanannya.")
+            a = {**a, "dicabut": tanda}
+        if not g:
+            return {"status": "berlaku", "message": "Persetujuan dicabut."}
+        return await _satukan(await _pesanan(order_id), g, a, actor)
+
+
+async def _pertahankan(order: Dict[str, Any], g: Kelompok, minta: str) -> str:
+    """Versi yang tetap dikirim: yang sudah berangkat, atau pilihan orangnya, atau yang paling banyak dicadangkan."""
+    sudah = await _dikirim(order["id"], g.barang)
+    if len({g.nomor(p) for p in sudah}) > 1:
+        raise HTTPException(status_code=409, detail="Kedua versi sudah dikirim, jadi persetujuannya tidak bisa dicabut lagi. Kalau toko menolak barangnya, ajukan retur.")
+    if minta and minta not in g.barang:
+        raise HTTPException(status_code=400, detail="Versi yang dipertahankan tidak ada di pesanan ini. Muat ulang lalu pilih lagi.")
+    if sudah:
+        p = next(iter(sudah))
+        if minta and g.nomor(minta) != g.nomor(p):
+            raise HTTPException(status_code=409, detail=f"{sebutan(g.nomor(p)).capitalize()} sudah dikirim, jadi versi itu yang dipertahankan.")
+        return p
+    return minta or max((i for i in order["items"] if i["product_id"] in g.barang), key=lambda i: (float(i.get("reserved_qty") or 0), -g.nomor(i["product_id"])))["product_id"]
+
+
+async def _satukan(order: Dict[str, Any], g: Kelompok, a: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    from services import permintaan_perubahan_service as pps
+    from services.uom_service import faktor_pesanan
+    tetap = a["dicabut"]["pertahankan"]
+    n, lepas = g.nomor(tetap), [i for i in order["items"] if i["product_id"] in g.barang and g.nomor(i["product_id"]) != g.nomor(tetap)]
+    versi_lepas = _dan([sebutan(x) for x in sorted({g.nomor(i["product_id"]) for i in lepas})])
+    halangan = await pps.hambatan(order)
+    if halangan:
+        return {"status": "tertahan", "message": f"Persetujuan dicabut. Barangnya sudah disiapkan gudang, jadi {versi_lepas} ditahan dan tidak bisa berangkat. Kirim "
+                                                 f"{sebutan(n)} dulu, tekan Tutup sisa di pesanan ini, lalu buat pesanan baru untuk sisanya."}
+    f = await faktor_pesanan(order["items"])
+    baris = next(i for i in order["items"] if i["product_id"] == tetap)
+    lines: List[Dict[str, Any]] = [{"product_id": i["product_id"], "remove": True} for i in lepas]
+    per_roll = baris.get("purchase_mode") == "roll"      # jumlah baris per roll mengikuti rollnya: tidak bisa ditambah
+    if not per_roll:
+        tambah = sum(float(i.get("base_quantity") or i["quantity"]) for i in lepas)
+        lines.append({"product_id": tetap, "quantity": round(float(baris["quantity"]) + tambah / f[tetap], 2)})
+    try:
+        amd = await _ubah(pps, order, {"lines": lines, "note": f"Toko batal setuju campur versi: {a['dicabut']['reason']}"}, actor)
+    except HTTPException as exc:
+        sebab = exc.detail.get("message") if isinstance(exc.detail, dict) else exc.detail
+        return {"status": "tertahan", "message": f"Persetujuan dicabut dan {versi_lepas} ditahan, tetapi pesanannya belum bisa disatukan: {sebab} Sesudah itu tekan Satukan versi."}
+    if amd["status"] != "auto_applied":
+        return {**_jawab(amd), "message": f"Persetujuan dicabut dan {versi_lepas} ditahan. Penyatuannya mengubah nilai pesanan, jadi menunggu persetujuan "
+                                          f"{', '.join(amd.get('approvers') or []) or 'Manajer'}."}
+    return {**_jawab(amd), "message": f"Persetujuan dicabut. {versi_lepas[0].upper()}{versi_lepas[1:]} dikeluarkan dari pesanan" + (
+        "." if per_roll else f" dan jumlahnya menunggu {sebutan(n)}.")}
+
+
+# ── kabar, cetakan, data ────────────────────────────────────────────────────────────────────────────────────────────
+async def kabari_versi_lain(product_id: str, entity_id: str) -> int:
+    """Barang ini baru bebas: pesanan yang menunggu versi lain dari warna yang sama dikabari salesnya, sekali sehari. Tidak ada yang diisi
+    sendiri, karena toko belum ditanya."""
+    lain = await id_versi_lain(product_id)
+    if not lain:
+        return 0
+    from services import alokasi_pesanan as ap
+    from services.alert_ops_service import notify_backorder_ready
+    from services.backorder_service import ACTIVE
+    n = 0
+    async for o in db.sales_orders.find({"entity_id": entity_id, "has_backorder": True, "status": {"$in": ACTIVE}, "backorders.product_id": {"$in": lain}}, {"_id": 0}):
+        for pid in (p for p in lain if _kurang(o, p) > EPS):
+            siap = (await _stok(await ap.dari_pesanan(o), [product_id], _kurang(o, pid)))[product_id].siap
+            if siap > EPS:
+                n += await notify_backorder_ready(o, pid, kind="versi", qty=_kurang(o, pid), pengganti={"product_id": product_id, "siap": siap})
+    return n
+
+
+#: Cetakan yang menyebut versinya bila pesanannya memuat dua versi satu warna. Faktur pajak tidak: nama barangnya mengikuti yang dilaporkan.
+CETAKAN = ("sales_order", "quotation", "invoice", "picking_list", "delivery_note", "shipment")
+
+
+async def cetak(jenis: str, sumber: Dict[str, Any], isi: Dict[str, Any]) -> Dict[str, Any]:
+    """Isi cetakan (`pdf_resolvers`) pesanan yang memuat dua versi warna yang sama: nama barangnya diberi "(versi 1)", "(versi 2)", dan
+    persetujuan toko ditulis di catatannya. Pesanan lain dikembalikan apa adanya."""
+    if jenis not in CETAKAN:
+        return isi
+    oid = sumber.get("order_id") or sumber.get("ref_order_id") if jenis == "shipment" else sumber.get("id")
+    o = await db.sales_orders.find_one({"id": oid or "__none__", "items.versi_warna": {"$exists": True}}, {
+        "_id": 0, "items": 1, "versi_approvals": 1})
+    kel = _campuran(o["items"], await _muat(i["product_id"] for i in o["items"])) if o else {}
+    if not kel:
+        return isi
+    tanda = {p["id"]: f" ({sebutan(nomor(p))})" for g in kel.values() for p in g.barang.values()}
+    sku = {p["sku"]: tanda[p["id"]] for g in kel.values() for p in g.barang.values() if p.get("sku")}
+    baris = [*(isi.get("items") or []), *(b for t in [*(isi.get("extra_tables") or []), *(isi.get("appendix") or [])] for b in t.get("items") or [])]
+    no = {str(b["roll"]) for b in baris if isinstance(b, dict) and b.get("roll")}
+    roll = {r["roll_no"]: tanda[r["product_id"]] async for r in db.inventory_rolls.find({"roll_no": {"$in": sorted(no)}, "product_id": {"$in": list(tanda)}}, {
+        "_id": 0, "roll_no": 1, "product_id": 1})} if no else {}
+    for b in baris:
+        t = (sku.get(b.get("sku") or b.get("kode")) or roll.get(str(b.get("roll") or ""))) if isinstance(b, dict) else None
+        k = next((k for k in ("desc", "nama", "barang") if t and b.get(k)), None)
+        if k and not str(b[k]).endswith(t):
+            b[k] = f"{b[k]}{t}"
+    # surat jalan yang sudah ditandatangani tidak berubah isinya karena persetujuannya dicabut sesudah barangnya berangkat
+    kata = kalimat_setuju(o, pada=str(sumber.get("created_at") or "") if jenis == "shipment" else "")
+    if jenis == "picking_list":
+        kata = f"{kata} Pisahkan roll tiap versi, jangan ditukar.".strip()
+        kata += "".join(f" {g.nama} {_dan([sebutan(n) for n in sorted({g.nomor(p) for p in tahan})])} ditahan, jangan dimuat." for g in kel.values() if (tahan := _tertahan(o, g)[0]))
+    return {**isi, "notes": "\n".join(x for x in (isi.get("notes"), kata) if x)} if kata and jenis != "invoice" else isi
+
+
+def kalimat_setuju(order: Dict[str, Any], singkat: bool = False, pada: str = "") -> str:
+    """Persetujuan campur versi yang berlaku (sekarang, atau saat `pada`), untuk cetakan dan tugas gudang."""
+    from services.pdf_resolvers import fmt_date
+
+    def berlaku(x: Dict[str, Any]) -> bool:
+        dicabut = (x.get("dicabut") or {}).get("at") or ""
+        return x.get("jenis") == "campur" and ((x["at"] <= pada and (not dicabut or dicabut > pada)) if pada else not dicabut)
+    return " ".join(f"{x['product_name']}: toko setuju {_dan([sebutan(n) for n in x['versi']])} dalam satu pesanan ({x['approved_by']}"
+                    + ("" if singkat else f", dicatat {x['by']} {fmt_date(x['at'])}") + ")." for x in order.get("versi_approvals") or [] if berlaku(x))
+
+
+async def tandai_tugas(tasks: List[Dict[str, Any]]) -> None:
+    """Tugas gudang atas warna yang punya versi lain menyebut versinya, dan apa kata toko bila pesanannya tercampur (`versi_warna`)."""
+    ids = sorted({t["order_id"] for t in tasks if t.get("order_id")})
+    pesanan = {o["id"]: o async for o in db.sales_orders.find({"id": {"$in": ids}, "items.versi_warna": {"$exists": True}}, {
+        "_id": 0, "id": 1, "items": 1, "versi_approvals": 1})} if ids else {}
+    prods = await _muat(i["product_id"] for o in pesanan.values() for i in o["items"]) if pesanan else []
+    kel = {oid: _campuran(o["items"], prods) for oid, o in pesanan.items()}
+    for t in tasks:
+        o = pesanan.get(t.get("order_id") or "")
+        n = next((i.get("versi_warna") for i in (o or {}).get("items") or [] if i["product_id"] == t.get("product_id")), None)
+        if not n:
+            continue
+        g = next((g for g in kel[o["id"]].values() if t["product_id"] in g.barang), None)
+        tahan, cabut = _tertahan(o, g) if g else (set(), None)
+        if t["product_id"] in tahan:
+            isi = f"Jangan dimuat: {'toko tidak jadi setuju campur versi' if cabut else 'toko belum setuju campur versi'}. {sebutan(n).capitalize()} ini ditahan sampai pesanannya dibereskan sales."
+        elif g and cabut:
+            isi = f"Ini {sebutan(n)}. Versi lain di pesanan ini ditahan karena toko tidak jadi setuju."
+        elif g:
+            isi = f"Ini {sebutan(n)}. Pesanan ini berisi {_dan([sebutan(x) for x in g.versi])}. {kalimat_setuju(o, singkat=True)} Pisahkan rollnya, jangan ditukar."
+        else:
+            isi = f"Ini {sebutan(n)}. Warna ini punya versi lain, jangan ditukar."
+        t["versi_warna"] = {"nomor": n, "tertahan": t["product_id"] in tahan, "text": isi}
+        if t.get("product_name"):
+            t["product_name"] = f"{t['product_name']} ({sebutan(n)})"
+
+
+async def periksa_data() -> List[str]:
+    """INV-VP-03: pesanan yang memuat dua versi satu warna (mutu sama) punya catatan persetujuan toko, dan versi yang persetujuannya dicabut tidak
+    dikirim sesudahnya. [] = ya. Hanya membaca (`scripts/verify_data_integrity.py`)."""
+    out: List[str] = []
+    async for o in db.sales_orders.find({"items.versi_warna": {"$exists": True}, "order_type": {"$ne": "sample"}, "quality_class": {"$ne": "bs"},
+                                         "status": {"$nin": ["cancelled", "expired", "rejected"]}},
+                                        {"_id": 0, "id": 1, "number": 1, "items.product_id": 1, "items.is_sample": 1, "versi_approvals": 1}):
+        for g in _campuran(o["items"], await _muat(i["product_id"] for i in o["items"])).values():
+            if _disetujui(o, g.barang):
+                continue
+            tahan, a = _tertahan(o, g)
+            if not a:
+                out.append(f"{o['number']}: {g.nama} memuat {_dan([sebutan(n) for n in g.versi])} tanpa persetujuan toko")
+                continue
+            lewat = await db.shipments.find({"order_id": o["id"], "product_id": {"$in": sorted(tahan)}, "status": {"$nin": list(SJ_BATAL)},
+                                             "created_at": {"$gt": a["dicabut"]["at"]}}, {"_id": 0, "shipment_no": 1}).to_list(5)
+            out += [f"{o['number']}: {s.get('shipment_no')} terbit untuk {g.nama} sesudah persetujuan tokonya dicabut" for s in lewat]
+    return out

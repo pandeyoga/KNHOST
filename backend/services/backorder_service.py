@@ -400,6 +400,11 @@ async def auto_fulfill_backorders(product_id: str, owner_entity_id: str, *, tung
     result["qty_fulfilled"] = round(result["qty_fulfilled"], 2)
     if result["orders_touched"]:
         result["cross_dock_rolls"] = await mark_cross_dock(product_id, owner_entity_id)
+    try:   # VP-3 — sisanya bisa ditawarkan ke pesanan yang menunggu versi lain dari warna yang sama
+        from services.versi_warna import kabari_versi_lain
+        await kabari_versi_lain(product_id, owner_entity_id)
+    except Exception as exc:  # noqa: BLE001 — pemberitahuan tidak boleh menggagalkan pemenuhan
+        logger.warning("[backorder] kabar versi lain gagal diabaikan: %s", exc)
     return result
 
 

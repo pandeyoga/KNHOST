@@ -110,8 +110,11 @@ async def periksa_kirim(order_id: str, warehouse_id: Optional[str] = None, roll_
         if warehouse_id:
             q["warehouse_id"] = warehouse_id
         roll_ids = [r async for t in db.wms_tasks.find(q, {"_id": 0, "scan_log": 1}) for r in picked_roll_ids(t)]
+    roll_ids = list(roll_ids)
+    from services import versi_warna   # VP-3 — versi warna yang tidak disetujui toko ikut ditahan di pintu yang sama
+    await versi_warna.pastikan_kirim(order_id, roll_ids=roll_ids)
     tolak = [(r.get("roll_no") or r["id"], t["label"]) async for r in db.inventory_rolls.find(
-        {"id": {"$in": list(roll_ids)}, "$or": _rs.ADA_TAHANAN}, KOLOM) if (t := tanda(r, order_id)) and not t["izin"]]
+        {"id": {"$in": roll_ids}, "$or": _rs.ADA_TAHANAN}, KOLOM) if (t := tanda(r, order_id)) and not t["izin"]]
     if tolak:
         raise galat_kirim(sorted(tolak))
 

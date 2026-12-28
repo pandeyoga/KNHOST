@@ -508,6 +508,17 @@ class PersetujuanVersiIn(BaseModel):
     note: str = Field("", max_length=1000)
 
 
+class VersiTawarIn(PersetujuanVersiIn):
+    """VP-3 — sisa `product_id` yang menunggu diisi versi lain (`to_product_id`) sesudah orang toko setuju."""
+    product_id: str
+    to_product_id: str = ""
+
+
+class VersiCabutIn(BaseModel):
+    reason: str = Field("", max_length=500)
+    keep_product_id: str = ""      # versi yang tetap dikirim; kosong = yang sudah berangkat, atau yang paling banyak dicadangkan
+
+
 class BarisKiriman(BaseModel):
     line_id: str
     qty: float = Field(0, ge=0)            # satuan jual baris pesanan

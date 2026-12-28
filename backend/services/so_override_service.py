@@ -678,6 +678,9 @@ async def _terapkan(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], 
                                          "Pengajuan harga khusus dibatalkan "
                                          f"({'baris dihapus' if e.get('product_id') in removed else 'harga sudah dikoreksi'})",
                                          e.get("previous_status"), "cancelled", e.get("product_id", "")))
+        if patch.get("items"):   # VP-3 — barang yang baru masuk ikut menyebut versi warnanya
+            from services import versi_warna
+            await versi_warna.tandai_baris(patch["items"])
         now = now_iso()
         patch.update({"updated_at": now, "last_override_at": now, "last_override_by": actor.get("name", "")})
         patch.update(stage_fields({**order, **patch}))

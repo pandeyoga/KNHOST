@@ -99,6 +99,8 @@ async def _kirim(task: Dict[str, Any], ship_qty: Optional[float], actor_name: st
     await _rfz.assert_task_movable(task, "pengiriman outbound")
     from services.roll_ditolak_pesanan import periksa_kirim   # G3-C — sebelum niatnya ditulis; penentunya `ship_order_rolls`
     await periksa_kirim(task.get("order_id") or "", task.get("warehouse_id"), (muat or {}).get("roll_ids") or picked_roll_ids(task))
+    from services import versi_warna   # VP-3 — termasuk barang yang diambil tanpa pindai
+    await versi_warna.pastikan_kirim(task.get("order_id") or "", [task.get("product_id")])
     from services.terbit_sj import kiriman_tugas
     kiriman = await kiriman_tugas(task)   # alamat, cara, dan id kiriman menurut rencana kirimnya (G4-A)
     # Sesi 12 — klaim saga SESUDAH semua validasi, SEBELUM roll dipindah/surat jalan ditulis.
