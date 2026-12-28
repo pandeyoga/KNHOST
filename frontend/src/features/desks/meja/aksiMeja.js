@@ -10,12 +10,12 @@ import { siapaBerhak } from "./mejaTeks";
 
 const BAHAYA = ["Tolak", "Batalkan"];
 
-export function susunAksi({ row, queue, inPlace, bolehBuka = true, sibukRef = "", pemegang, jalankan, rapat = false }) {
+export function susunAksi({ row, queue, inPlace, bolehBuka = true, sibukRef = "", pemegang, jalankan, rapat = false, selalu = false }) {
   const label = namaAksi(row, queue);
   const mati = !!row._butuh?.mati;
   const pindah = !inPlace(row);
   return {
-    utama: label ? { label: (mati && row._butuh.nama) || label, mati: mati || (pindah && !bolehBuka), pindah: pindah && !mati, sibuk: !!sibukRef && sibukRef === row.ref_id,
+    utama: label ? { label: (mati && row._butuh.nama) || label, mati: mati || (pindah && !bolehBuka), pindah: pindah && !mati, selalu, sibuk: !!sibukRef && sibukRef === row.ref_id,
       onClick: () => jalankan(row, queue) } : null,
     lain: (row._moreActions || []).map((a) => ({ label: a.label, bahaya: BAHAYA.includes(a.label), onClick: () => jalankan(a.row, queue) })),
     berhak: row._butuh ? siapaBerhak(row._butuh.izin, pemegang, row._butuh.kerja) : "",

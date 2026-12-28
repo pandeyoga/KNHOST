@@ -128,10 +128,10 @@ export default function PermintaanInternalRincian({ req, canDecide, currentUser,
     <DetailPopup open onClose={onClose} title={req.number} badges={<PinStatus status={req.status} />} testId="pin-detail" maxWidth="max-w-4xl"
       footer={isOpen && (isOwner || canDecide) ? (<>
         {(!panel || isOwner) && <Button testId="pin-cancel-btn" icon={Ban} disabled={Boolean(busy)} onClick={doCancel}>Batalkan</Button>}
-        {canDecide && <Button jenis="bahaya" testId="pin-reject-btn" icon={XCircle} disabled={Boolean(busy)} onClick={doReject}>Tolak</Button>}
+        {canDecide && <Button jenis={panel ? "biasa" : "bahaya"} className={panel ? "!text-kn-danger-text" : ""} testId="pin-reject-btn" icon={panel ? null : XCircle} disabled={Boolean(busy)} onClick={doReject}>Tolak</Button>}
         {canDecide && (
           <Button jenis="utama" data-kerja-utama testId="pin-convert-btn" sibuk={busy === "convert"} disabled={Boolean(busy) || !pickedEntity || (picked && !picked.can_fulfill)}
-            title={picked && !picked.can_fulfill ? "Stok atau harga antar-PT dari PT ini belum siap" : undefined} onClick={doConvert}>Jadikan transaksi antar-PT</Button>)}
+            title={picked && !picked.can_fulfill ? "Stok atau harga antar-PT dari PT ini belum siap" : undefined} onClick={doConvert}>{panel ? "Setujui sumbernya" : "Jadikan transaksi antar-PT"}</Button>)}
       </>) : null}>
       <div className="grid gap-5">
         <ErrorNotice message={err} onDismiss={() => setErr("")} testId="pin-detail-error" />

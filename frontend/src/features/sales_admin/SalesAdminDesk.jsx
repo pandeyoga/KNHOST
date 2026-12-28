@@ -17,7 +17,7 @@ import { useAppNav } from "../../context/AppNavContext";
 import axios, { API } from "../../services/apiClient";
 import { toast } from "@/hooks/use-toast";
 import { apiErrorText } from "../../utils/apiError";
-import DeskQueueCard, { inPlaceOf } from "./DeskQueueCard";
+import DeskQueueCard, { inPlaceOf, rowValueText } from "./DeskQueueCard";
 import SoTrackerCard from "./SoTrackerCard";
 import VerifyOrderDialog from "./VerifyOrderDialog";
 import ReleaseToWarehouseDialog from "./ReleaseToWarehouseDialog";
@@ -37,12 +37,11 @@ import KeepPendingPanel from "./KeepPendingPanel";
 import CustomerGradeRulesCard from "./CustomerGradeRulesCard";
 import DeskFrame from "../desks/DeskFrame";
 import DeskQueueGrid from "../desks/DeskQueueGrid";
-import { IsiRincian } from "../desks/DeskRowDetail";
 import { markDeskReturn, pageStateKey, writeDeskState } from "../desks/deskSession";
 import MejaKerja from "../desks/meja/MejaKerja";
 import MejaMemuat from "../desks/meja/MejaMemuat";
 import { susunAksi } from "../desks/meja/aksiMeja";
-import { Blok } from "../desks/meja/bagianKerja";
+import { Blok, Pasangan } from "../desks/meja/bagianKerja";
 import useMeja from "../desks/meja/useMeja";
 import { splitPantau } from "./deskQueueOrder";
 import { ageText, releaseMessage, releaseOrder, rowLink, salesAdminDesk, soTrackerLink } from "./workDeskApi";
@@ -62,6 +61,9 @@ const HELP = (
   </>
 );
 
+/** Izin `GET /sales/keep-pending` (sama dengan `KeepPendingPanel`). */
+const bolehKeep = (perms) => can(perms, "order", "view") || can(perms, "order", "verify");
+
 /** Pekerjaan lain saat semua antrean kosong; angkanya dibaca dari layarnya masing-masing, dan yang gagal dibaca tidak ditulis. */
 function useLanjut(aktif, entity, perms) {
   const [jumlah, setJumlah] = useState({});
@@ -71,7 +73,7 @@ function useLanjut(aktif, entity, perms) {
     const params = entity && entity !== "all" ? { entity_id: entity } : {};
     const isi = (kunci, janji, baca) => janji.then((d) => { if (hidup) setJumlah((x) => ({ ...x, [kunci]: baca(d) })); }).catch(() => {});
     if (can(perms, "order", "view")) isi("jalan", axios.get(`${API}/desks/so-tracker`, { params: { ...params, desk: DESK_KEY } }), (r) => r.data?.count);
-    isi("keep", axios.get(`${API}/sales/keep-pending`, { params }), (r) => r.data?.counts);
+    if (bolehKeep(perms)) isi("keep", axios.get(`${API}/sales/keep-pending`, { params }), (r) => r.data?.counts);
     isi("tugas", kotakKerja({ ...params, tab: "giliran" }), (d) => (d?.queues || []).filter((q) => !String(q.id).startsWith("meja:")).reduce((n, q) => n + (Number(q.count) || 0), 0));
     return () => { hidup = false; };
   }, [aktif, entity, perms]);
@@ -146,7 +148,10 @@ export default function SalesAdminDesk({ currentUser, selectedEntity = "all", on
       case "print": return (
         <>
           <Blok><RelatedDocsPanel title="Dokumen" docs={ORDER_PRINT_DOCS} sourceId={row.ref_id} entityId={row.entity_id} number={row.number} currentUser={currentUser} /></Blok>
-          <Blok judul="Pesanan"><IsiRincian row={row} queue={queue} testPrefix={P} currentUser={currentUser} /></Blok>
+          <Blok judul="Pesanan">
+            <Pasangan isi={[{ nama: "Pelanggan", nilai: <b>{row.title}</b> }, { nama: "Kota", nilai: row.customer_city }, { nama: "Sales", nilai: row.sales_name },
+              { nama: "Total", nilai: <b className="tabular-nums">{rowValueText(row, "money")}</b> }]} />
+          </Blok>
         </>
       );
       default: return null;
@@ -155,7 +160,7 @@ export default function SalesAdminDesk({ currentUser, selectedEntity = "all", on
 
   const RAPAT = ["verify", "mark_reminded", "print"];
   const aksiBaris = (row, queue) => susunAksi({ row: row.action_kind === "print" ? { ...row, action: "Unduh semuanya" } : row, queue, inPlace: IN_PLACE, bolehBuka: bolehBukaBaris(row, queue),
-    sibukRef: busyRef, pemegang: desk?.pemegang, jalankan, rapat: RAPAT.includes(row.action_kind) });
+    sibukRef: busyRef, pemegang: desk?.pemegang, jalankan, rapat: RAPAT.includes(row.action_kind), selalu: row.action_kind === "print" });
 
   const kePantau = () => { writeDeskState(pageStateKey(DESK_KEY), { tab: "pantau" }); setTabKe((n) => n + 1); };
   const menunggu = split.pantau.find((q) => q.id === "menunggu_manajer");
@@ -166,7 +171,7 @@ export default function SalesAdminDesk({ currentUser, selectedEntity = "all", on
       : keView("sales") && can(perms, "order", "create") ? { label: "Buat pesanan", icon: Plus, onClick: keView("sales") } : null,
     lanjut: [
       can(perms, "order", "view") && { id: "jalan", ikon: Truck, nama: "Pesanan yang sedang berjalan", ket: "Lihat tahap tiap pesanan dan yang terlambat", jumlah: jumlah.jalan, onClick: kePantau },
-      { id: "keep", ikon: Clock, nama: "Barang yang ditahan untuk pelanggan", ket: jumlah.keep?.keep_segera_habis > 0 ? `${jumlah.keep.keep_segera_habis} di antaranya lepas sendiri dalam 24 jam` : "Perpanjang atau lepas sebelum batas waktunya",
+      bolehKeep(perms) && { id: "keep", ikon: Clock, nama: "Barang yang ditahan untuk pelanggan", ket: jumlah.keep?.keep_segera_habis > 0 ? `${jumlah.keep.keep_segera_habis} di antaranya lepas sendiri dalam 24 jam` : "Perpanjang atau lepas sebelum batas waktunya",
         jumlah: jumlah.keep?.keep, onClick: kePantau },
       menunggu && { id: "manajer", ikon: ShieldQuestion, nama: "Menunggu keputusan manajer", ket: "Ingatkan manajernya bila sudah lama", jumlah: Number(menunggu.count) || 0, onClick: kePantau },
       keView("my-desk") && { id: "tugas", ikon: ListChecks, nama: "Tugas untuk Anda di Kotak Kerja", ket: "Titipan dari rekan kerja", jumlah: jumlah.tugas, onClick: keView("my-desk") },

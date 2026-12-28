@@ -405,7 +405,7 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
         </DetailModal>
       )}
       {prDecide && (
-        <MyApprovalDecisionModal modal={prDecide} onClose={() => setPrDecide(null)}
+        <MyApprovalDecisionModal modal={prDecide} testId={prDecide.action === "reject" ? "tolak-pr" : undefined} onClose={() => setPrDecide(null)}
           onDone={(msg) => { const d = prDecide; setPrDecide(null); beres(msg, d.shown, d.queue); }}
           onFailed={reloadQuiet} />
       )}

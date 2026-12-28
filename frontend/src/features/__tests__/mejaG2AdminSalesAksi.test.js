@@ -1,5 +1,5 @@
 // Meja gelombang 2 · Task 8 — aksi di tempat Meja Admin Sales: tetapkan sales (berizin), catat sudah diingatkan,
-// tolak permintaan internal, "Lihat" = pop-up saja. Endpoint & pemeriksaan sama dengan layar asal.
+// tolak permintaan internal, "Lihat" = rincian saja. T-08: rincian dan formnya di panel meja, kabarnya di panel, bukan toast. Endpoint & pemeriksaan sama dengan layar asal.
 import React, { act } from "react";
 import fs from "fs";
 import path from "path";
@@ -8,6 +8,7 @@ import SalesAdminDesk from "../sales_admin/SalesAdminDesk";
 import MobileSalesAdminDesk from "../sales/mobile/MobileSalesAdminDesk";
 import { DESK_PANELS, panelFor } from "../desks/deskPanels";
 
+const { aksi, layarSempit, pilih } = require("../../../jest/meja");
 const mockGet = jest.fn();
 const mockPost = jest.fn();
 const mockToast = jest.fn();
@@ -90,9 +91,11 @@ const DESK = { queues: [
   { id: "retur", label: "Retur", count: 1, rows: [RETUR] },
   { id: "harga_ditolak", label: "Harga ditolak", count: 1, rows: [DITOLAK] },
   { id: "menunggu_manajer", label: "Menunggu manajer", count: 1, rows: [MANAJER] },
-], not_my_desk: [] };
+], not_my_desk: [], pemegang: { "sales_force.assign": ["Admin Sales", "Manajer"], "internal_request.convert": ["Admin Sales"] } };
 const SALES = [{ id: "s1", name: "Sari" }, { id: "s2", name: "Budi" }];
-const PETA = { "/sales-admin/desk": DESK, "/sales-users": SALES };
+const DOK_PIN = { id: "ir1", number: "PIN-1", status: "submitted", requested_by: "Budi", requested_by_id: "u9", requester_entity_name: "Kanda", reason: "Stok habis",
+  items: [{ product_id: "p1", product_name: "Katun A", sku: "KT-1", quantity: 3, unit: "yard" }], timeline: [] };
+const PETA = { "/internal-requests/ir1/sources": { candidates: [] }, "/internal-requests/ir1": DOK_PIN, "/sales-admin/desk": DESK, "/sales-users": SALES };
 const PERMS = { sales_force: ["assign"], order: ["update", "view"], internal_request: ["reject", "convert"], customer: ["view"] };
 const ADMIN = { permissions: PERMS };
 const TANPA_IZIN = { permissions: { order: ["view"], customer: ["view"] } };
@@ -102,7 +105,7 @@ test("tetapkan sales: berizin → dialog; sales wajib, alasan wajib; kirim body 
   mockPost.mockResolvedValue({ data: {} });
   await mount(<SalesAdminDesk currentUser={ADMIN} selectedEntity="ent_ksc" onOpenDocument={() => {}} />);
   const awal = jumlahMuat();
-  await klik("desk-action-c1"); await tunggu();
+  await aksi("desk", "c1"); await tunggu();
   expect(q("assign-sales-dialog")).not.toBeNull();
   expect(mockGet.mock.calls.some(([u]) => String(u).includes("/sales-users"))).toBe(true);
   // PLG-T2 — alasan wajib ≥ 5 huruf (sama dengan server & kartu pelanggan): tombol mati sampai alasannya cukup.
@@ -114,8 +117,7 @@ test("tetapkan sales: berizin → dialog; sales wajib, alasan wajib; kirim body 
   await ubah("assign-sales-select", "s2");
   await klik("assign-sales-dialog-submit"); await tunggu();
   expect(mockPost).toHaveBeenCalledWith("/api/customers/c1/reassign", { assigned_sales_id: "s2", reason: "wilayah Bandung" });
-  expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ title: expect.stringContaining("Toko Baru") }));
-  expect(q("assign-sales-dialog")).toBeNull();
+  expect(teks(q("desk-kabar"))).toContain("Toko Baru");   // T-08: kabarnya di panel, bukan toast
   expect(jumlahMuat()).toBeGreaterThan(awal);
 });
 
@@ -123,7 +125,7 @@ test("tetapkan sales: galat server tampil di dalam dialog; dialog tetap terbuka;
   routeGet(PETA);
   mockPost.mockRejectedValue({ response: { status: 400, data: { detail: "Salesperson tujuan tidak valid" } } });
   await mount(<SalesAdminDesk currentUser={ADMIN} selectedEntity="ent_ksc" onOpenDocument={() => {}} />);
-  await klik("desk-action-c1"); await tunggu();
+  await aksi("desk", "c1"); await tunggu();
   await ubah("assign-sales-select", "s1"); await ubah("assign-sales-reason", "alasan");
   await klik("assign-sales-dialog-submit"); await tunggu();
   expect(teks(q("assign-sales-dialog-error"))).toContain("Salesperson tujuan tidak valid");
@@ -131,15 +133,16 @@ test("tetapkan sales: galat server tampil di dalam dialog; dialog tetap terbuka;
   expect(mockToast).not.toHaveBeenCalled();
 });
 
-test("tetapkan sales: tanpa izin sales_force.assign → navigasi lama lewat pop-up (ikon pindah layar), tanpa dialog & tanpa /sales-users", async () => {
+test("tetapkan sales: tanpa izin sales_force.assign → terlihat, tombolnya mati, yang berhak disebut (T-08), tanpa dialog & tanpa /sales-users", async () => {
   routeGet(PETA);
   const open = jest.fn();
   await mount(<SalesAdminDesk currentUser={TANPA_IZIN} selectedEntity="ent_ksc" onOpenDocument={open} />);
-  await klik("desk-action-c1"); await tunggu();
+  await pilih("desk", "c1"); await tunggu();
   expect(q("assign-sales-dialog")).toBeNull();
-  expect(q("desk-detail")).not.toBeNull();
-  expect(q("desk-detail-action-nav")).not.toBeNull();
-  await klik("desk-detail-action");
+  expect(q("desk-kerja")).not.toBeNull();
+  expect(q("desk-detail-action").disabled).toBe(true);
+  expect(teks(q("desk-berhak"))).toBe("Bisa dikerjakan oleh Admin Sales atau Manajer.");
+  await klik("desk-detail-open-full");
   expect(open).toHaveBeenCalledWith(expect.objectContaining({ view: "customers-crm", focus_id: "c1" }));
   expect(mockGet.mock.calls.some(([u]) => String(u).includes("/sales-users"))).toBe(false);
 });
@@ -149,7 +152,7 @@ test("panel pop-up antrean pelanggan_tanpa_sales terdaftar (CustomerQueuePanel) 
   expect(panelFor(TANPA, { id: "pelanggan_tanpa_sales" })).toBe(DESK_PANELS["queue:pelanggan_tanpa_sales"]);
   routeGet(PETA);
   await mount(<SalesAdminDesk currentUser={TANPA_IZIN} selectedEntity="ent_ksc" onOpenDocument={() => {}} />);
-  await klik("desk-number-c1");
+  await pilih("desk", "c1");
   expect(q("desk-customer-panel")).not.toBeNull();
   expect(teks(q("desk-detail-field-subtitle"))).toContain("Bandung");
 });
@@ -159,11 +162,14 @@ test("jatuh tempo: belum diingatkan + order.update → 'Catat sudah diingatkan' 
   mockPost.mockResolvedValue({ data: {} });
   await mount(<SalesAdminDesk currentUser={ADMIN} selectedEntity="ent_ksc" onOpenDocument={() => {}} />);
   const awal = jumlahMuat();
-  expect(teks(q("desk-action-so1"))).toBe("Catat sudah diingatkan");
-  await klik("desk-action-so1"); await tunggu();
+  await pilih("desk", "so1");
+  expect(teks(q("catat-diingatkan-submit"))).toBe("Catat sudah diingatkan");
+  expect(mockPost).not.toHaveBeenCalled();
+  await klik("catat-diingatkan-submit"); await tunggu();
   expect(mockPost).toHaveBeenCalledWith("/api/collection-reminders/mark",
     { customer_id: "cus1", order_id: "so1", note: "Pengingat penagihan SO-1" });
-  expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ title: expect.stringContaining("Toko D") }));
+  expect(teks(q("desk-kabar"))).toContain("Toko D");
+  expect(teks(q("desk-kerja-nomor"))).toBe("SO-2");   // barisnya tetap ada (sudah diingatkan): yang berikutnya terbuka
   expect(jumlahMuat()).toBeGreaterThan(awal);
 });
 
@@ -171,118 +177,122 @@ test("jatuh tempo: sudah diingatkan atau tanpa order.update → tetap tindak lan
   routeGet(PETA);
   const open = jest.fn();
   await mount(<SalesAdminDesk currentUser={ADMIN} selectedEntity="ent_ksc" onOpenDocument={open} />);
-  expect(teks(q("desk-action-so2"))).toBe("Tindak lanjuti");   // G7-L7: bahasa Indonesia, tujuannya sama
-  await klik("desk-action-so2");
-  expect(q("desk-detail")).not.toBeNull();
+  await pilih("desk", "so2");
+  expect(teks(q("desk-detail-action"))).toBe("Tindak lanjuti");   // G7-L7: bahasa Indonesia, tujuannya sama
+  await klik("desk-detail-action");
+  expect(open).toHaveBeenCalled();
   expect(mockPost).not.toHaveBeenCalled();
-  await act(async () => { q("desk-detail-close-x").click(); });
   for (const r of roots) await act(async () => r.unmount()); roots = [];
   await mount(<SalesAdminDesk currentUser={TANPA_IZIN} selectedEntity="ent_ksc" onOpenDocument={open} />);
-  expect(teks(q("desk-action-so1"))).toBe("Tindak lanjuti");
+  await pilih("desk", "so1");
+  expect(teks(q("desk-detail-action"))).toBe("Tindak lanjuti");
 });
 
-test("jatuh tempo: galat catat tampil di kotak galat meja, tanpa toast", async () => {
+test("jatuh tempo: galat catat tampil di panelnya, tanpa kabar selesai", async () => {
   routeGet(PETA);
   mockPost.mockRejectedValue({ response: { status: 500, data: { detail: "Gagal mencatat." } } });
   await mount(<SalesAdminDesk currentUser={ADMIN} selectedEntity="ent_ksc" onOpenDocument={() => {}} />);
-  await klik("desk-action-so1"); await tunggu();
-  expect(teks(q("desk-error"))).toContain("Gagal mencatat.");
-  expect(mockToast).not.toHaveBeenCalled();
+  await pilih("desk", "so1"); await klik("catat-diingatkan-submit"); await tunggu();
+  expect(teks(q("desk-kerja"))).toContain("Gagal mencatat.");
+  expect(teks(q("desk-kerja-nomor"))).toBe("SO-1");
+  expect(q("desk-kabar")).toBeNull();
 });
 
-test("permintaan internal: 'Tolak' di pop-up; batal di askReason = tanpa panggilan; alasan → POST reject; Tindak tetap pindah layar", async () => {
+test("permintaan internal: diputus di panel; batal di askReason = tanpa panggilan; alasan → POST reject; sumber belum dipilih → tidak bisa disetujui", async () => {
   routeGet(PETA);
   mockPost.mockResolvedValue({ data: {} });
   const open = jest.fn();
   await mount(<SalesAdminDesk currentUser={ADMIN} selectedEntity="ent_ksc" onOpenDocument={open} />);
-  await klik("desk-action-ir1");                       // "Tindak" = pindah layar → pop-up dulu
-  expect(q("desk-detail-action-nav")).not.toBeNull();
-  expect(teks(q("desk-detail-action-0"))).toBe("Tolak");
+  await pilih("desk", "ir1"); await tunggu();
+  expect(teks(q("desk-kerja"))).toContain("Katun A");
+  expect(q("pin-convert-btn").disabled).toBe(true);
+  expect(teks(q("pin-reject-btn"))).toBe("Tolak");
   mockReason.mockResolvedValueOnce(null);
-  await klik("desk-detail-action-0"); await tunggu();
+  await klik("pin-reject-btn"); await tunggu();
   expect(mockReason).toHaveBeenCalledWith(expect.objectContaining({ title: expect.stringContaining("PIN-1") }));
   expect(mockPost).not.toHaveBeenCalled();
-  await klik("desk-action-ir1");
   mockReason.mockResolvedValueOnce("stok dipakai pesanan sendiri");
-  await klik("desk-detail-action-0"); await tunggu();
+  await klik("pin-reject-btn"); await tunggu();
   expect(mockPost).toHaveBeenCalledWith("/api/internal-requests/ir1/reject", { reason: "stok dipakai pesanan sendiri" });
-  expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ title: "PIN-1 ditolak." }));
+  expect(teks(q("desk-kabar"))).toContain("PIN-1 ditolak.");
   expect(open).not.toHaveBeenCalled();
 });
 
 test("permintaan internal: tanpa izin internal_request.reject tidak ada 'Tolak'", async () => {
   routeGet(PETA);
   await mount(<SalesAdminDesk currentUser={{ permissions: { internal_request: ["convert"] } }} selectedEntity="ent_ksc" onOpenDocument={() => {}} />);
-  await klik("desk-action-ir1");
+  await aksi("desk", "ir1");
   expect(q("desk-detail-action-0")).toBeNull();
 });
 
-test("'Lihat' (menunggu manajer, harga ditolak) membuka pop-up saja: tanpa navigasi; layar penuh hanya lewat 'Buka layar penuh'", async () => {
+test("'Lihat' (menunggu manajer, harga ditolak) hanya rincian: tanpa navigasi; layar penuh hanya lewat 'Buka layar penuh'", async () => {
   routeGet(PETA);
   const open = jest.fn();
   await mount(<SalesAdminDesk currentUser={ADMIN} selectedEntity="ent_ksc" onOpenDocument={open} />);
-  await klik("desk-action-so6"); await tunggu();
-  expect(q("desk-detail")).not.toBeNull();
+  await pilih("desk", "so6"); await tunggu();
+  expect(q("desk-kerja")).not.toBeNull();
   expect(q("desk-detail-action")).toBeNull();
   expect(open).not.toHaveBeenCalled();
   await klik("desk-detail-open-full");
   expect(open).toHaveBeenCalledWith(expect.objectContaining({ view: "orders", focus_id: "so6" }));
 });
 
-test("retur tetap pindah layar: pop-up dulu, aksi bertanda ikon pindah layar", async () => {
+test("retur tetap pindah layar: rinciannya dulu, aksi bertanda ikon pindah layar", async () => {
   routeGet(PETA);
   const open = jest.fn();
   await mount(<SalesAdminDesk currentUser={ADMIN} selectedEntity="ent_ksc" onOpenDocument={open} />);
-  await klik("desk-action-rt1");
+  await pilih("desk", "rt1");
   expect(q("desk-detail-action-nav")).not.toBeNull();
   expect(open).not.toHaveBeenCalled();
 });
 
-// ── HP ──
-// Antrean selain Periksa, Penuhi stok, dan Keep ada di pilihan "Lainnya" dalam keadaan terlipat.
-const bukaAntrean = async (id) => { await klik("m-desk-kelompok-lain"); await klik(`m-desk-queue-toggle-${id}`); };
-test("HP: tetapkan sales (berizin) → dialog yang sama; kirim; toast; antrean dimuat ulang", async () => {
-  routeGet(PETA);
-  mockPost.mockResolvedValue({ data: {} });
-  await mount(<MobileSalesAdminDesk selectedEntity="ent_ksc" currentUser={ADMIN} />);
-  const awal = jumlahMuat();
-  await bukaAntrean("pelanggan_tanpa_sales");
-  await klik("m-desk-action-pelanggan_tanpa_sales-c1"); await tunggu();
-  expect(q("assign-sales-dialog")).not.toBeNull();
-  await ubah("assign-sales-select", "s1"); await ubah("assign-sales-reason", "wilayah");
-  await klik("assign-sales-dialog-submit"); await tunggu();
-  expect(mockPost).toHaveBeenCalledWith("/api/customers/c1/reassign", { assigned_sales_id: "s1", reason: "wilayah" });
-  expect(mockToast).toHaveBeenCalled();
-  expect(jumlahMuat()).toBeGreaterThan(awal);
-});
+// ── HP: layar yang sama, bertahap (daftar antrean → isinya → rinciannya) ──
+describe("HP", () => {
+  beforeEach(() => layarSempit());
+  afterEach(() => layarSempit(false));
 
-test("HP: catat sudah diingatkan, tolak PIN dari pop-up, 'Lihat' hanya pop-up", async () => {
-  routeGet(PETA);
-  mockPost.mockResolvedValue({ data: {} });
-  const onOpenOrder = jest.fn();
-  await mount(<MobileSalesAdminDesk selectedEntity="ent_ksc" currentUser={ADMIN} onOpenOrder={onOpenOrder} />);
-  await bukaAntrean("jatuh_tempo");
-  await klik("m-desk-action-jatuh_tempo-so1"); await tunggu();
-  expect(mockPost).toHaveBeenCalledWith("/api/collection-reminders/mark", expect.objectContaining({ customer_id: "cus1", order_id: "so1" }));
-  mockPost.mockClear();
-  await bukaAntrean("permintaan_internal");
-  await klik("m-desk-number-permintaan_internal-ir1");
-  mockReason.mockResolvedValueOnce("tidak ada stok");
-  await klik("m-desk-detail-action-0"); await tunggu();
-  expect(mockPost).toHaveBeenCalledWith("/api/internal-requests/ir1/reject", { reason: "tidak ada stok" });
-  await bukaAntrean("menunggu_manajer");
-  await klik("m-desk-action-menunggu_manajer-so5");
-  expect(q("m-desk-detail")).not.toBeNull();
-  expect(onOpenOrder).not.toHaveBeenCalled();
-});
+  test("tetapkan sales (berizin) → form yang sama; kirim; kabarnya tampil; antrean dimuat ulang", async () => {
+    routeGet(PETA);
+    mockPost.mockResolvedValue({ data: {} });
+    await mount(<MobileSalesAdminDesk selectedEntity="ent_ksc" currentUser={ADMIN} />);
+    const awal = jumlahMuat();
+    await pilih("desk", "c1"); await tunggu();
+    expect(q("assign-sales-dialog")).not.toBeNull();
+    await ubah("assign-sales-select", "s1"); await ubah("assign-sales-reason", "wilayah");
+    await klik("assign-sales-dialog-submit"); await tunggu();
+    expect(mockPost).toHaveBeenCalledWith("/api/customers/c1/reassign", { assigned_sales_id: "s1", reason: "wilayah" });
+    expect(teks(q("desk-kabar"))).toContain("Toko Baru");
+    expect(jumlahMuat()).toBeGreaterThan(awal);
+  });
 
-test("HP: tanpa izin assign → pop-up dulu (tujuan layar desktop), tanpa dialog", async () => {
-  routeGet(PETA);
-  await mount(<MobileSalesAdminDesk selectedEntity="ent_ksc" currentUser={TANPA_IZIN} />);
-  await bukaAntrean("pelanggan_tanpa_sales");
-  await klik("m-desk-action-pelanggan_tanpa_sales-c1");
-  expect(q("assign-sales-dialog")).toBeNull();
-  expect(q("m-desk-detail")).not.toBeNull();
+  test("catat sudah diingatkan; tolak PIN; 'Lihat' hanya rincian", async () => {
+    routeGet(PETA);
+    mockPost.mockResolvedValue({ data: {} });
+    mockGet.mockClear();
+    const onOpenOrder = jest.fn();
+    await mount(<MobileSalesAdminDesk selectedEntity="ent_ksc" currentUser={ADMIN} onOpenOrder={onOpenOrder} />);
+    await pilih("desk", "so1"); await klik("catat-diingatkan-submit"); await tunggu();
+    expect(mockPost).toHaveBeenCalledWith("/api/collection-reminders/mark", expect.objectContaining({ customer_id: "cus1", order_id: "so1" }));
+    mockPost.mockClear();
+    await pilih("desk", "ir1"); await tunggu();
+    mockReason.mockResolvedValueOnce("tidak ada stok");
+    await klik("pin-reject-btn"); await tunggu();
+    expect(mockPost).toHaveBeenCalledWith("/api/internal-requests/ir1/reject", { reason: "tidak ada stok" });
+    await pilih("desk", "so6");
+    expect(q("desk-detail-action")).toBeNull();
+    expect(onOpenOrder).not.toHaveBeenCalled();
+    await klik("desk-detail-open-full");
+    expect(onOpenOrder).toHaveBeenCalledWith("so6");
+  });
+
+  test("tanpa izin assign → rinciannya terlihat, tombolnya mati, yang berhak disebut", async () => {
+    routeGet(PETA);
+    await mount(<MobileSalesAdminDesk selectedEntity="ent_ksc" currentUser={TANPA_IZIN} />);
+    await pilih("desk", "c1");
+    expect(q("assign-sales-dialog")).toBeNull();
+    expect(q("desk-detail-action").disabled).toBe(true);
+    expect(teks(q("desk-berhak"))).toContain("Admin Sales");
+  });
 });
 
 test("berkas baru: tanpa text-[Npx], hex mentah, <button> bergaya sendiri, DetailPopup", () => {
@@ -299,7 +309,7 @@ test("tetapkan sales: alasan kosong → tombol mati + petunjuk, tanpa kirim (PLG
   routeGet(PETA);
   mockPost.mockResolvedValue({ data: {} });
   await mount(<SalesAdminDesk currentUser={ADMIN} selectedEntity="ent_ksc" onOpenDocument={() => {}} />);
-  await klik("desk-action-c1"); await tunggu();
+  await aksi("desk", "c1"); await tunggu();
   await ubah("assign-sales-select", "s2");
   expect(q("assign-sales-dialog-submit").disabled).toBe(true);
   expect(teks(q("assign-sales-reason-hint"))).toBe("Tulis alasan pindah (minimal 5 huruf).");

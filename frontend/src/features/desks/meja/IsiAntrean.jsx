@@ -23,6 +23,7 @@ import { askConfirm } from "../../../services/confirmService";
 import { entityShortById } from "../../../utils/entityLabel";
 import { ageClass } from "../../sales_admin/DeskQueueCard";
 import { ageText, badgeLabel, queueMeta } from "../../sales_admin/workDeskApi";
+import { tanggalBiasa } from "../deskText";
 import { cardStateKey, readDeskState, writeDeskState } from "../deskSession";
 import { kepalaNilai, kunciBaris, namaPekerjaan, nilaiAntrean, nilaiBaris, berjumlahUang, umurAntrean } from "./mejaTeks";
 import PanelPekerjaan, { LencanaBaris } from "./PanelPekerjaan";
@@ -161,7 +162,7 @@ export default function IsiAntrean({
   const { icon: Ikon } = queueMeta(queue.id);
   const kepala = kepalaNilai(queue);
   const kolom = [
-    { key: "kerja", header: namaPekerjaan(queue), mobile: "title", tetap: true, className: "h-14 w-full !max-w-0 !px-3 min-[1400px]:!px-3.5",
+    { key: "kerja", header: namaPekerjaan(queue), mobile: "title", tetap: true, headerClassName: "!px-3 min-[1400px]:!px-3.5", className: "!h-14 w-full !max-w-0 !px-3 min-[1400px]:!px-3.5",
       render: (r) => (
         <span className="block min-w-0">
           <span className="flex min-w-0 items-center gap-2">
@@ -169,11 +170,11 @@ export default function IsiAntrean({
             {r.badge && <span className="min-w-0 overflow-hidden max-[1399px]:hidden max-lg:!block"><LencanaBaris badge={r.badge} testId={`${p}-badge-${rk(r)}`} /></span>}
           </span>
           <span data-testid={`${p}-title-${rk(r)}`} className="block truncate font-normal text-kn-text" title={r.number ? (r._judulUtuh || r.title) : r.subtitle}>
-            {semuaPt && r.entity_id ? `${entityShortById(entities, r.entity_id, "")} · ` : ""}{r.number ? r.title : r.subtitle}
+            {semuaPt && r.entity_id ? `${entityShortById(entities, r.entity_id, "")} · ` : ""}{tanggalBiasa(r.number ? r.title : r.subtitle)}
           </span>
         </span>
       ) },
-    { key: "nilai", header: kepala, align: "right", mobile: "amount", tetap: true, className: "h-14 !px-3 min-[1400px]:!px-3.5", render: (r) => {
+    { key: "nilai", header: kepala, align: "right", mobile: "amount", tetap: true, headerClassName: "!px-3 min-[1400px]:!px-3.5", className: "!h-14 !px-3 min-[1400px]:!px-3.5", render: (r) => {
       const nilai = nilaiBaris(r, queue);
       return (
         <span className="block">
@@ -194,7 +195,7 @@ export default function IsiAntrean({
       <PanelPekerjaan row={baris} queue={queue} ke={Math.max(0, i) + 1} dari={d.length} onGeser={(n) => geser(n)} kabar={catatan}
         form={a.berhak && a.mati ? null : jalan ? isiKerja?.(baris, queue) : <span />} rapat={a.rapat} aksi={a.utama} lain={a.lain} berhak={a.berhak}
         onBukaPenuh={onOpenFull && (!canOpenFull || canOpenFull(baris, queue)) ? () => onOpenFull(baris, queue) : null} labelPenuh={baris._openFullLabel}
-        jagaRef={jaga} currentUser={currentUser} onAction={onAction} onOpenFull={onOpenFull} hp={sempit} testPrefix={p} />
+        jagaRef={jaga} currentUser={currentUser} onAction={onAction} onOpenFull={onOpenFull} hp={sempit} onKembali={sempit && kembali ? onKembali : undefined} testPrefix={p} />
     );
   })();
 
@@ -227,7 +228,7 @@ export default function IsiAntrean({
           </div>
         </>
       )}
-      <div className={sempit ? "min-w-0" : "grid min-h-0 flex-1 grid-cols-[minmax(0,5fr)_minmax(0,7fr)] min-[1560px]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"}>
+      <div className={sempit ? "min-w-0" : "grid min-h-0 flex-1 gap-0 grid-cols-[minmax(0,5fr)_minmax(0,7fr)] min-[1560px]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"}>
         {!(sempit && langkah === 2) && (
           <div className="flex min-h-0 min-w-0 flex-col">
             <div ref={setDaftar} className="min-h-0 flex-1 overflow-y-auto" data-testid={`${p}-list-${queue.id}`}>

@@ -1,7 +1,7 @@
 /** Potongan isi panel pekerjaan Meja Peran: bagian bergaris selebar panel dan pasangan nama–nilai. */
-export function Blok({ judul, kanan, testId, children }) {
+export function Blok({ judul, kanan, testId, className = "", children }) {
   return (
-    <section data-testid={testId} className="border-t border-kn-divider px-3.5 pb-3 pt-2.5 first:border-t-0">
+    <section data-testid={testId} className={`border-t border-kn-divider px-3.5 pb-3 pt-2.5 first:border-t-0 ${className}`}>
       {(judul || kanan) && (
         <div className="mb-2 flex min-h-6 flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
           <h4 className="text-fs-14 font-bold text-kn-text">{judul}</h4>

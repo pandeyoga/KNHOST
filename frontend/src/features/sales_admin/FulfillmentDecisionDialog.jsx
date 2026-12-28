@@ -144,7 +144,7 @@ export default function FulfillmentDecisionDialog({ orderId, orderNumber, custom
         ) : !lines.length ? (
           <p className="py-8 text-center text-fs-12 text-kn-text-2" data-testid="fulfill-no-shortage">Tidak ada kekurangan aktif pada pesanan ini.</p>
         ) : (
-          <div className="mt-3 space-y-3">
+          <div className={panel ? "space-y-3" : "mt-3 space-y-3"}>
             {lines.map((ln) => (
               <FulfillmentLineCard key={ln.product_id} line={ln} value={plan[ln.product_id]}
                 canSetPrice={!!data?.can_set_internal_price} onPrice={onPrice} requested={requested}

@@ -6,6 +6,7 @@ import { EntityScopeProvider } from "../../context/EntityScopeContext";
 import DeskQueueCard from "../sales_admin/DeskQueueCard";
 import MobileSalesAdminDesk from "../sales/mobile/MobileSalesAdminDesk";
 
+const { layarSempit } = require("../../../jest/meja");
 const mockGet = jest.fn();
 jest.mock("../../services/apiClient", () => ({
   __esModule: true,
@@ -63,17 +64,18 @@ test("CC-03 nilai baris kosong (null) tidak ditulis 'Rp 0'; nol sungguhan tetap 
   expect(teks(q("a-value-pa3"))).toMatch(/Rp\s?0/);
 });
 
-test("CC-02 HP: tanpa ubin 'Nilai antrean' (dua ubin: perlu ditindak, umur tertua); total antrean null tidak ditulis", async () => {
+test("CC-02 HP: tanpa ubin angka; jumlah, umur, dan nilai ada di barisnya; total antrean null tidak ditulis", async () => {
   mockGet.mockImplementation(() => Promise.resolve({ data: { not_my_desk: [], totals: { open_items: 2 }, queues: [
     { id: "harga_khusus", label: "Harga khusus", count: 2, value_kind: "money", total_value: null, oldest_age_days: 2, rows: [baris(1, 90000), baris(2, null)] },
     { id: "so_acc", label: "Pesanan", count: 1, value_kind: "money", total_value: 5000, oldest_age_days: 1, rows: [baris(3, 5000)] },
   ] } }));
+  layarSempit();
   await mount(<MobileSalesAdminDesk selectedEntity="ent_ksc" currentUser={{ permissions: {} }} />);
-  expect(q("m-desk-metric-value")).toBeNull();
-  expect(q("m-desk-metric-open")).not.toBeNull();
-  expect(q("m-desk-metric-oldest")).not.toBeNull();
+  layarSempit(false);
+  expect(document.body.querySelectorAll('[data-testid*="desk-metric-"]')).toHaveLength(0);
   expect(document.body.textContent).not.toMatch(/Nilai antrean/);
-  const kartuHk = teks(q("m-desk-queue-toggle-harga_khusus"));
+  const kartuHk = teks(q("desk-queue-harga_khusus"));
+  expect(kartuHk).toMatch(/2 hari/);
   expect(kartuHk).not.toMatch(/Rp/);                       // total null → tidak ditulis (bukan "Rp 0")
-  expect(teks(q("m-desk-queue-toggle-so_acc"))).toMatch(/5\.000/);
+  expect(teks(q("desk-queue-so_acc"))).toMatch(/5\.000/);
 });

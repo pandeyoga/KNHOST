@@ -13,14 +13,18 @@ const isi = (v) => v !== undefined && v !== null && v !== "";
  *  (LB-T8) = keputusannya ada di dalam panel. */
 export const namaAksi = (row, queue) => (row?.action_kind === "view" || row?.action_kind === "decide_payment_report" ? "" : row?.action || queue?.action_label || "");
 
-/** Isi rincian baris (panel registri per jenis dokumen, atau panel umum): dipakai jendela ini dan panel Meja Peran. */
-export function IsiRincian({ row, queue = {}, testPrefix = "desk", currentUser, traceEnabled = true, onAction, onClose, onOpenFull, onRowChanged }) {
+/** Sudah tertulis di kepala panel. */
+const DI_KEPALA = ["badge", "age"];
+
+/** Isi rincian baris (panel registri per jenis dokumen, atau panel umum): dipakai jendela ini dan panel Meja Peran. `diPanel` = nilai, sales, dan
+ *  kota yang sudah ada di dokumennya tidak ditulis dua kali. */
+export function IsiRincian({ row, queue = {}, testPrefix = "desk", currentUser, traceEnabled = true, diPanel = false, onAction, onClose, onOpenFull, onRowChanged }) {
   const { entities } = useEntityScope();
   const pt = row.entity_id ? entityShortById(entities, row.entity_id, "") : "";
   const Panel = panelFor(row, queue);
   return Panel
-    ? <Panel row={row} queue={queue} currentUser={currentUser} traceEnabled={traceEnabled} testPrefix={testPrefix} pt={pt} onAction={onAction} onClose={onClose} onOpenFull={onOpenFull} onRowChanged={onRowChanged} />
-    : <GenericPanel row={row} queue={queue} p={testPrefix} pt={pt} />;
+    ? <Panel row={row} queue={queue} currentUser={currentUser} traceEnabled={traceEnabled} diPanel={diPanel} testPrefix={testPrefix} pt={pt} onAction={onAction} onClose={onClose} onOpenFull={onOpenFull} onRowChanged={onRowChanged} />
+    : <GenericPanel row={row} queue={queue} p={testPrefix} pt={pt} except={diPanel ? DI_KEPALA : []} />;
 }
 
 /** Pop-up rincian umum baris meja; jenis dokumen yang punya panel di registri memakai panelnya.

@@ -18,13 +18,22 @@ import IsiAntrean from "./IsiAntrean";
 import SemuaKosong from "./SemuaKosong";
 import { useTinggiSisa } from "./useUkuran";
 
+/** Kelompok dari server; antrean yang kelompoknya tidak dikenal tetap tampil, di kelompok terakhir. */
+const LAINNYA = { id: "lain", nama: "Lainnya" };
+function susunKelompok(queues, kelompok) {
+  const daftar = Array.isArray(kelompok) && kelompok.length ? kelompok : [LAINNYA];
+  const kenal = new Set(daftar.map((k) => k.id));
+  return [daftar, queues.map((q) => (kenal.has(q.kelompok) ? q : { ...q, kelompok: daftar[daftar.length - 1].id }))];
+}
+
 /** Di bawah lebar ini tiga lajur tidak muat (bilah menu 232 px sudah dihitung). */
 export const BATAS_SEMPIT = 1099;
 
 export default function MejaKerja({
-  deskKey, queues, kelompok, kabar, isiKerja, aksiBaris, currentUser, onAction, onOpenFull, canOpenFull, onAktif, kosong = {}, atas = null, testPrefix: p,
+  deskKey, queues: antrean, kelompok: daftarKelompok, kabar, isiKerja, aksiBaris, currentUser, onAction, onOpenFull, canOpenFull, onAktif, kosong = {}, atas = null, testPrefix: p,
 }) {
   const sempit = useIsMobile(BATAS_SEMPIT);
+  const [kelompok, queues] = susunKelompok(antrean, daftarKelompok);
   const simpan = pageStateKey(deskKey);
   const [mula] = useState(() => readDeskState(simpan));
   const [pilih, setPilih] = useState(mula.antrean || "");

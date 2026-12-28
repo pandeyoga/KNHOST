@@ -15,6 +15,7 @@ import { getSampleOrder } from "../samples/sampleApi";
 import { docEntityFor, forgetDocEntities } from "../../services/docEntityRegistry";
 import { EntityScopeProvider } from "../../context/EntityScopeContext";
 
+const { aksi, pilih } = require("../../../jest/meja");
 const mockGet = jest.fn();
 const mockPost = jest.fn();
 const mockToast = jest.fn();
@@ -86,9 +87,9 @@ test("manajer dengan order.approve memutuskan SO di tempat (POST decide berisi a
   await mount(<RoleDesk desk="me" currentUser={MGR} onOpenDocument={open} />);
   const awal = muat("/desks/me");
 
-  // Lewat pop-up rincian: tombol kaki tanpa ikon pindah layar; pop-up tertutup dulu, baru dialog keputusan (satu overlay).
-  await klik("my-desk-number-so1");
-  expect(q("my-desk-detail")).not.toBeNull();
+  // Dari panel rincian: tombolnya tanpa ikon pindah layar, lalu dialog keputusan (satu jendela).
+  await pilih("my-desk", "so1");
+  expect(q("my-desk-kerja")).not.toBeNull();
   expect(q("my-desk-detail-action-nav")).toBeNull();
   await klik("my-desk-detail-action"); await tunggu();
   expect(q("my-desk-detail")).toBeNull();
@@ -102,13 +103,13 @@ test("manajer dengan order.approve memutuskan SO di tempat (POST decide berisi a
 
   await klik("decision-modal-approve"); await tunggu();
   expect(mockPost).toHaveBeenCalledWith("/api/sales-orders/so1/approvals/apr1/decide", { decision: "approve", notes: "" });
-  expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ title: expect.stringContaining("SO-1") }));
+  expect(teks(q("my-desk-kabar"))).toContain("SO-1");
   expect(q("decision-modal")).toBeNull();
   expect(muat("/desks/me")).toBeGreaterThan(awal);
   expect(open).not.toHaveBeenCalled();
 
   // Tombol baris langsung membuka dialog keputusan (aksi di tempat), tanpa pop-up rincian.
-  await klik("my-desk-action-so1"); await tunggu();
+  await aksi("my-desk", "so1"); await tunggu();
   expect(q("decision-modal")).not.toBeNull();
   expect(q("my-desk-detail")).toBeNull();
 });
@@ -117,9 +118,9 @@ test("tanpa order.approve → tombol Putuskan pindah layar", async () => {
   routeGet(PETA_ME);
   const open = jest.fn();
   await mount(<RoleDesk desk="me" currentUser={{ role: "manager", permissions: { order: ["view"] } }} onOpenDocument={open} />);
-  await klik("my-desk-action-so1"); await tunggu();
+  await pilih("my-desk", "so1"); await tunggu();
   expect(q("decision-modal")).toBeNull();
-  expect(q("my-desk-detail")).not.toBeNull();
+  expect(q("my-desk-kerja")).not.toBeNull();
   expect(q("my-desk-detail-action-nav")).not.toBeNull();
   await klik("my-desk-detail-action");
   expect(open).toHaveBeenCalledWith(expect.objectContaining({ view: "orders", focus_id: "so1" }));
@@ -130,7 +131,7 @@ test("baris so_acc tanpa approval_id → pindah layar", async () => {
   routeGet(PETA_ME);
   const open = jest.fn();
   await mount(<RoleDesk desk="me" currentUser={MGR} onOpenDocument={open} />);
-  await klik("my-desk-action-so2"); await tunggu();
+  await pilih("my-desk", "so2"); await tunggu();
   expect(q("decision-modal")).toBeNull();
   expect(q("my-desk-detail-action-nav")).not.toBeNull();
   await klik("my-desk-detail-action");
@@ -141,7 +142,7 @@ test("server 409 → pesan tampil, meja dimuat ulang", async () => {
   routeGet(PETA_ME);
   mockPost.mockRejectedValue({ response: { status: 409, data: { detail: "Entri approval sudah diputuskan." } } });
   await mount(<RoleDesk desk="me" currentUser={MGR} onOpenDocument={() => {}} />);
-  await klik("my-desk-action-so1"); await tunggu();
+  await aksi("my-desk", "so1"); await tunggu();
   const awal = muat("/desks/me");
   await klik("decision-modal-approve"); await tunggu();
   expect(teks(q("decision-modal-error"))).toContain("Entri approval sudah diputuskan.");
@@ -151,14 +152,14 @@ test("server 409 → pesan tampil, meja dimuat ulang", async () => {
   expect(mockPost).toHaveBeenCalledTimes(1);
 });
 
-test("sales: SO miliknya hanya pop-up (tanpa tombol aksi kaki)", async () => {
+test("sales: SO miliknya hanya rincian (tanpa tombol aksi)", async () => {
   const milik = { ...SO, ref_id: "so7", number: "SO-7", approval_id: undefined, action: "Lihat" };
   routeGet({ "/desks/me": { role: "sales", queues: [
     { id: "so_menunggu", label: "Pesanan saya menunggu", count: 1, action_label: "Lihat", rows: [milik] }] } });
   const open = jest.fn();
   await mount(<RoleDesk desk="me" currentUser={{ role: "sales", permissions: { order: ["view", "create"] } }} onOpenDocument={open} />);
-  await klik("my-desk-action-so7"); await tunggu();
-  expect(q("my-desk-detail")).not.toBeNull();
+  await pilih("my-desk", "so7"); await tunggu();
+  expect(q("my-desk-kerja")).not.toBeNull();
   expect(q("my-desk-detail-action")).toBeNull();
   expect(q("my-desk-detail-open-full")).not.toBeNull();
   expect(q("decision-modal")).toBeNull();
@@ -180,18 +181,19 @@ test("opname disetujui di tempat; transfer di antrean sama tidak tertukar", asyn
   const open = jest.fn();
   await mount(<RoleDesk desk="warehouse_admin" currentUser={{ permissions: { wms: ["view"], inventory: ["cycle_count", "approve_count"] } }}
     onOpenDocument={open} />);
-  await klik("wh-desk-action-cc1"); await tunggu();
+  await aksi("wh-desk", "cc1"); await tunggu();
   expect(q("decision-modal")).not.toBeNull();
   expect(mockGet).toHaveBeenCalledWith("/api/cycle-count/sessions/cc1");
   expect(docEntityFor("/api/cycle-count/sessions/cc1/approve")).toBe("ent_kanda");
   await klik("decision-modal-approve"); await tunggu();
   expect(mockPost).toHaveBeenCalledWith("/api/cycle-count/sessions/cc1/approve", { reason: "Disetujui sesuai hasil cycle count" });
-  expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ title: expect.stringContaining("CC-1") }));
+  expect(teks(q("wh-desk-kabar"))).toContain("CC-1");
 
-  await klik("wh-desk-action-tr1"); await tunggu();
+  await pilih("wh-desk", "tr1"); await tunggu();
   expect(q("decision-modal")).toBeNull();
-  expect(q("wh-desk-detail")).not.toBeNull();
-  expect(q("wh-desk-detail-action-nav")).not.toBeNull();
+  // T-08: tanpa izin transfer.approve pekerjaannya tetap terlihat, tombolnya mati, dan yang berhak disebut.
+  expect(q("wh-desk-detail-action-nav")).toBeNull(); expect(q("wh-desk-detail-action").disabled).toBe(true);
+  expect(teks(q("wh-desk-berhak"))).not.toBe("");
   expect(mockPost).toHaveBeenCalledTimes(1);
 });
 
@@ -247,7 +249,7 @@ test("I1 — langkah SO dari meja menyebut jenisnya: baris kredit → chip 'SO �
     { id: "so_acc", label: "Pesanan penjualan menunggu ACC", count: 1, action_label: "Putuskan", rows: [KREDIT] }] },
   "/sales-orders/so1": { ...ORDER, pending_approvals: [{ id: "aprK", type: "kredit", status: "pending" }] } });
   await mount(<RoleDesk desk="me" currentUser={MGR} onOpenDocument={() => {}} />);
-  await klik("my-desk-action-so1"); await tunggu();
+  await aksi("my-desk", "so1"); await tunggu();
   expect(teks(q("decision-modal-title"))).toContain("SO · Kredit");
   expect(teks(q("decision-modal-title"))).not.toContain("Pesanan Penjualan");
   // Bentuk item & peta tampilan: tipe entri server → KIND_META Pusat Persetujuan; label umum hanya untuk tipe tak dikenal.
@@ -348,7 +350,7 @@ test("opname: kolom Sistem/Fisik membaca expected_qty/actual_qty sesi (bukan 0)"
     discrepancies: [{ product_name: "Katun A", expected_qty: 20, actual_qty: 7.5, difference: -12.5 }] } });
   await mount(<RoleDesk desk="warehouse_admin" currentUser={{ permissions: { wms: ["view"], inventory: ["cycle_count", "approve_count"] } }}
     onOpenDocument={() => {}} />);
-  await klik("wh-desk-action-cc1"); await tunggu();
+  await aksi("wh-desk", "cc1"); await tunggu();
   const t = teks(q("decision-items"));
   expect(t).toContain("Katun A");
   expect(t).toMatch(/20/);
@@ -358,7 +360,7 @@ test("opname: kolom Sistem/Fisik membaca expected_qty/actual_qty sesi (bukan 0)"
 test("SO: status & pembayaran berlabel Indonesia, bukan kode mentah", async () => {
   routeGet({ ...PETA_ME, "/sales-orders/so1": { ...ORDER, payment_status: "pending" } });
   await mount(<RoleDesk desk="me" currentUser={MGR} onOpenDocument={() => {}} />);
-  await klik("my-desk-action-so1"); await tunggu();
+  await aksi("my-desk", "so1"); await tunggu();
   const t = teks(q("decision-modal"));
   expect(t).toContain("Menunggu persetujuan");
   expect(t).not.toContain("waiting_approval");
