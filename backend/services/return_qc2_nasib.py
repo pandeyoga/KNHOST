@@ -49,6 +49,7 @@ PESAN_SUDAH = "Nasib roll {roll} sudah diterapkan ({nasib})."
 PESAN_BUKAN_KLAIM = "Roll {roll} bukan roll klaim retur {nomor}."
 PESAN_BUKAN_KARANTINA = "Roll {roll} tidak lagi di karantina retur (status {status}) — nasib tidak bisa diterapkan."
 PESAN_DITAHAN = "Roll {roll} masih ditahan ({alasan}). Lepas tahanannya dulu, lalu terapkan nasibnya."
+PESAN_BUANG = ("Membuang roll {roll} wajib beralasan (minimal 5 huruf) dan berfoto. {kurang}")
 PESAN_BERHENTI = "Nasib roll {roll} berhenti di tengah: {galat} Tekan Terapkan nasib lagi untuk meneruskan."
 PESAN_TERKUNCI = ("Nasib roll {roll} sudah mulai diterapkan ({nasib}) — usulan tidak bisa diubah lagi. Tekan Terapkan "
                   "nasib tanpa koreksi untuk meneruskan.")
@@ -214,20 +215,22 @@ async def _buang(fate: Dict[str, Any], who: str, at: str) -> Dict[str, Any]:
         fate = await _set(fate["id"], at, writeoff_amount=amount, **{"steps.value": "started"})
         # PK-27 (IV-02) — nilai roll keluar dari 1-1300 lewat jurnal hapus-buku → roll bernilai 0 di tulisan yang sama
         extra = {"qc_status": "released", "released_by": who, "released_at": at, "return_fate_id": fate["id"],
+                 "length_remaining": 0, "disposed_qty": roll.get("length_remaining"), "disposed_at": at, "writeoff_reason": fate.get("alasan") or "",
                  "writeoff_amount": amount, "writeoff_at": at, "writeoff_unit_cost": uc,
                  "writeoff_base_unit_cost": base,
                  "unit_cost": 0.0, "base_unit_cost": 0.0, "landed_cost_total": 0.0}
         if not await _rs.transition(roll["id"], "damaged", from_="quarantine", actor=who, ref=_ref(fate),
                                     action="return_qc2_fate_scrap", extra_set=extra,
-                                    reason=f"nasib QC retur {fate.get('return_number', '')}: dibuang"):
+                                    reason=f"nasib QC retur {fate.get('return_number', '')}: dibuang" + (f", {fate['alasan']}" if fate.get("alasan") else "")):
             raise ValueError(f"Roll {roll.get('roll_no', '')} berubah bersamaan — muat ulang.")
     elif not (roll.get("status") == "damaged" and roll.get("return_fate_id") == fate["id"]):
         raise ValueError(PESAN_BUKAN_KARANTINA.format(roll=roll.get("roll_no", ""), status=roll.get("status")))
     # G7-T2 — juga untuk roll yang sudah dibuang sebelum prosesnya mati: catatan dan jurnalnya mungkin belum tertulis.
-    await _rch.record({**roll, "unit_cost": roll.get("writeoff_unit_cost", roll.get("unit_cost"))}, 0.0, "scrap_writeoff", actor=who,
+    qty = roll["disposed_qty"] if roll.get("disposed_qty") is not None else roll.get("length_remaining")   # sesudah dibuang sisanya nol
+    await _rch.record({**roll, "length_remaining": qty, "unit_cost": roll.get("writeoff_unit_cost", roll.get("unit_cost"))}, 0.0, "scrap_writeoff", actor=who,
                       ref_type="sales_return", ref_id=fate["return_id"], ref_number=fate.get("return_number", ""),
                       note="nasib QC retur: dibuang", kunci=f"{fate['id']}_buang")
-    await _movement(fate, roll, "quarantine_scrap", "internal", roll.get("length_remaining"),
+    await _movement(fate, roll, "quarantine_scrap", "internal", qty,
                     "Nasib QC retur → dibuang (hapus-buku)", at)
     await _rebuild(roll)
     await post_writeoff(fate)   # gagal → `writeoff_gl_status=failed` (panel Posting Gagal), tidak melempar
@@ -348,8 +351,20 @@ async def _run(ret: Dict[str, Any], fate: Dict[str, Any], actor: Dict[str, Any],
     return await _set(fate["id"], at, status="done", done_at=at, error="")
 
 
+def _wajib_bukti_buang(ret: Dict[str, Any], line: Dict[str, Any], alasan: str, no: str) -> None:
+    """PP-06 (PG-450) — syaratnya sama dengan Buang di Tujuan barang retur: alasan, dan foto dari SPK QC-nya atau dari lampiran returnya."""
+    from input_rules import reason_problem
+    if reason_problem(alasan):
+        raise galat(400, "ALASAN_WAJIB", PESAN_BUANG.format(roll=no, kurang="Tulis alasannya."))
+    foto = [*(line.get("qc_photos") or []), *(line.get("photos") or [])] or [
+        a for a in [*(ret.get("attachments") or []), *(ret.get("disposition_photos") or [])]
+        if not a.get("is_deleted") and str(a.get("content_type") or "").startswith("image/")]
+    if not foto:
+        raise galat(400, "FOTO_WAJIB", PESAN_BUANG.format(roll=no, kurang="Tambahkan fotonya di SPK QC retur ini, atau di lampiran returnya."))
+
+
 async def apply_fate(return_id: str, roll_id: str, actor: Dict[str, Any], *, override: Optional[Dict[str, Any]] = None,
-                     sekarang: Optional[str] = None) -> Dict[str, Any]:
+                     sekarang: Optional[str] = None, alasan: Optional[str] = "") -> Dict[str, Any]:
     """Terapkan nasib QC satu roll retur qc2 (lihat docstring modul). Izin `sales_return.treat_cutloss` diperiksa
     router. → dokumen `return_roll_fates`."""
     from services import atomic_claim as saga
@@ -400,9 +415,12 @@ async def apply_fate(return_id: str, roll_id: str, actor: Dict[str, Any], *, ove
         if any(baru.get(k) != fate.get(k) for k in ov):
             raise HTTPException(status_code=409,
                                 detail=PESAN_TERKUNCI.format(roll=no, nasib=FATES.get(fate["fate"], "-")))
+    if decision and decision.get("fate") == "buang" and alasan is not None:   # None = niat dari sebelum aturan ini, sudah diputus orang
+        _wajib_bukti_buang(ret, line, alasan, no)
+        decision["alasan"] = alasan.strip()
     await periksa_periode_dokumen_409(ret.get("entity_id") or "", None, jenis=JENIS)
     await saga.claim("sales_returns", return_id, "sales_return_qc2_fate", precondition={"status": ret["status"]},
-                     actor=who, niat={"roll_id": roll_id, "override": override,   # G7-T2 — mati di tengah diteruskan
+                     actor=who, niat={"roll_id": roll_id, "override": override, "alasan": alasan,   # G7-T2 — mati di tengah diteruskan
                                       "pelaku": {k: actor.get(k) for k in ("id", "name", "email", "role")}})
     try:
         fate = await _start(ret, roll_id, stock, line, decision, who, actor.get("id", ""), at)
@@ -432,5 +450,5 @@ async def lanjutkan(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, An
         if (fate or {}).get("status") == "done":   # tinggal kuncinya
             await qflow.refresh_goods_stage(ret["id"])
             return fate
-        return await apply_fate(ret["id"], n["roll_id"], n["pelaku"], override=n["override"])
+        return await apply_fate(ret["id"], n["roll_id"], n["pelaku"], override=n["override"], alasan=n.get("alasan"))
     return await _niat.teruskan("sales_returns", doc, "sales_return_qc2_fate", kerja)

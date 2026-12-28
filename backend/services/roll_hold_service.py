@@ -39,6 +39,8 @@ logger = logging.getLogger(__name__)
 HOLDABLE_STATUSES = ("available", "quarantine")
 HOLD_STATUS = "blocked"
 MASIH_DIURUS = [*HOLDABLE_STATUSES, HOLD_STATUS, "reserved", "committed", "picked", "packed", "in_transit_sales"]   # potongan yang ikut tolakan warna
+#: PP-06 — roll pesanan yang kainnya ternyata bermasalah boleh ditahan juga; pesanannya langsung diganti roll lain (`_teruskan`).
+DIPESAN = ("reserved", "committed", "picked", "packed")
 INSPECTION_HOLD_SOURCE = "inspection"
 MD, QC, ACAK, GUDANG, TRANSFER = "md_quality", "qc", "periksa_acak", "gudang", "transfer"
 PEMILIK = {MD: "MD Quality", QC: "QC 4 poin", ACAK: "periksa acak", GUDANG: "gudang", TRANSFER: "aturan gudang tujuan"}
@@ -241,6 +243,8 @@ async def lepas(roll_id: str, pemilik: Iterable[str], note: str, actor: Dict[str
                 "aksi": ("release_inspection_hold",) * 2 if hanya_md else ("release", "hold_release"),
                 "sebab": f"tahanan {'inspeksi ' if hanya_md else ''}dilepas: {note}"}
     roll = await _tulis(roll_id, rancang, actor)
+    from services.inspection_service import catat_tahanan_lepas
+    await catat_tahanan_lepas(roll_id, milik - set(aktif(roll)), note, actor)   # PP-06 — baris SPK-nya tidak lagi tertulis ditahan
     if MD in milik and MD not in aktif(roll):
         for anak in await db.inventory_rolls.distinct("id", {"inspection.hold.ikut": roll_id, "inspection.hold.held": True, "parent_roll_id": roll_id}):
             await lepas(anak, [MD], note, actor)
@@ -340,32 +344,63 @@ def status_kembali(roll: Dict[str, Any], semula: str) -> str:
 
 
 async def hold_roll(roll: Dict[str, Any], reason: str, actor: Dict[str, Any], pemilik: str = GUDANG, spk: str = "") -> Dict[str, Any]:
-    """QC-06 — tahan satu roll Tersedia/Karantina."""
+    """QC-06 — tahan satu roll yang ada di gudang: tersedia, karantina, atau sudah dipesan (`bisa_ditahan`)."""
     reason = (reason or "").strip()
     if len(reason) < 5:   # keputusan K-14 (26 Okt) — alasan minimum seragam 5 huruf
         raise ValueError("Alasan tahan wajib diisi (min. 5 karakter).")
 
     def syarat(kini: Dict[str, Any]) -> None:
-        if kini.get("status") != roll.get("status") and kini.get("status") not in HOLDABLE_STATUSES:
+        if not bisa_ditahan(kini):
             raise ValueError("Status roll berubah bersamaan — muat ulang lalu coba lagi.")
-    if roll.get("status") not in HOLDABLE_STATUSES:
-        raise ValueError(f"Roll berstatus '{roll.get('status')}' tidak dapat ditahan (hanya Tersedia/Karantina).")
+    if not bisa_ditahan(roll):
+        from services import pemegang_roll
+        raise ValueError(await pemegang_roll.alasan([roll], abaikan=("tahanan", "sisihan", "pesanan"))
+                         or f"Roll berstatus '{_rs.label(roll.get('status') or '')}' tidak dapat ditahan (hanya yang ada di gudang).")
     syarat(roll)
     return await pasang(roll["id"], pemilik, reason, actor, spk, syarat)
 
 
+def bisa_ditahan(roll: Dict[str, Any]) -> bool:
+    """Roll yang boleh ditahan orang gudang. Yang dipesan utuh diperlakukan sama dengan yang dipesan sebagian (PG-924): keduanya ditahan, pesanannya
+    diganti roll lain, dan salesnya dikabari. Roll yang dipegang pindah gudang, retur, atau dokumen lain diurus di dokumennya."""
+    return roll.get("status") in HOLDABLE_STATUSES or (
+        roll.get("status") in DIPESAN and (roll.get("reserved_ref") or {}).get("type") == "sales_order" and not roll.get("transfer_ref"))
+
+
+def cara_lama(roll: Dict[str, Any]) -> bool:
+    """Roll yang ditahan atau "diproses" menurut jumlah di Stok terinci sebelum cara itu ditutup (PP-06). Bukan `wip` milik perbaikan, bukan `hold`
+    penghapusan BS atau potongan retur."""
+    return roll.get("status") in ("hold", "wip") and (roll.get("bucket_ref") or {}).get("type") == roll.get("status") and not roll.get("repair_open")
+
+
+async def _lepas_cara_lama(roll: Dict[str, Any], note: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    ember, st = roll["bucket_ref"], roll["status"]
+    if not await _rs.transition(roll["id"], "available", from_=st, reason=f"dilepas dari {'tahanan' if st == 'hold' else 'proses'} menurut jumlah: {note}",
+                                actor=actor.get("name", ""), action="hold_release" if st == "hold" else "wip_complete", ref={"type": st, "id": ember.get("id") or ""},
+                                extra_filter={"bucket_ref.id": ember.get("id"), "repair_open": {"$in": [None, ""]}}, extra_set={"bucket_ref": None}):
+        raise ValueError("Roll ini baru saja diubah orang lain. Muat ulang lalu coba lagi.")
+    await hak_roll.sesudah_fakta([roll])
+    return safe_doc(await db.inventory_rolls.find_one({"id": roll["id"]}, {"_id": 0}))
+
+
 def yang_bisa_dilepas(roll: Dict[str, Any], boleh_mutu: bool) -> List[str]:
     """Pemilik tahanan yang boleh dilepas dari kartu roll. `boleh_mutu` = pelakunya berhak melepas tahanan MD Quality."""
+    if cara_lama(roll):
+        return [GUDANG]
     if roll.get("status") != HOLD_STATUS and not ((roll.get("hold") or {}).get("held") or _hold_md(roll).get("held")):
         return []
     return [p for p in aktif(roll) if p != MD or boleh_mutu]
 
 
 async def release_roll(roll: Dict[str, Any], note: str, actor: Dict[str, Any], boleh_mutu: bool = True) -> Dict[str, Any]:
-    """QC-06 — lepas tahanan roll dari kartu roll: semua tahanan yang memang boleh dilepas pelakunya."""
-    note = (note or "").strip()
-    if len(note) < 5:     # keputusan K-14
-        raise ValueError("Catatan pelepasan wajib diisi (min. 5 karakter).")
+    """QC-06 — lepas tahanan roll dari kartu roll: semua tahanan yang memang boleh dilepas pelakunya. PP-06 — alasannya sepanjang alasan melepas di
+    SPK (`qc.hold_reason_min_chars`), jadi pintu ini tidak lebih longgar."""
+    from services.inspection_service import min_reason_len
+    note, minimal = (note or "").strip(), await min_reason_len()
+    if len(note) < minimal:
+        raise ValueError(f"Alasan melepas wajib diisi (min. {minimal} huruf).")
+    if cara_lama(roll):
+        return await _lepas_cara_lama(roll, note, actor)
     bisa = yang_bisa_dilepas(roll, boleh_mutu)
     if not bisa:
         raise ValueError(PESAN_MILIK_MD if MD in aktif(roll) else "Roll tidak sedang ditahan.")

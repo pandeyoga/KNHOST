@@ -26,10 +26,12 @@ import domain_registry as dr
 from core_utils import (DEFAULT_ENTITY_ID, new_id, next_doc_number, now_iso,
                         parse_decimal, safe_doc)
 from db import db
+from input_rules import reason_problem
 from pagination import urut_pasti
 from services import atomic_claim
 from services import status_history as sh
 from services.book_date import hari_ini
+from services.roll_state import TIDAK_DIPESAN
 
 COLL = "inventory_lots"
 ROLLS = "inventory_rolls"
@@ -431,8 +433,66 @@ async def link_parent(child_id: str, parent_id: str) -> None:
 
 
 # ═══════════════════════════════════════════════════════════════════════════
-# 6. AKSI GENEALOGI: SPLIT · MERGE · REWORK
+# 6. AKSI GENEALOGI: SPLIT · MERGE
 # ═══════════════════════════════════════════════════════════════════════════
+#: Roll yang sudah keluar tetap di lotnya semula: riwayat pengirimannya tidak ikut berganti lot.
+TIDAK_IKUT = ("delivered", "consumed", "returned_supplier", "in_transit_sales")
+
+
+async def _boleh_dipindah(roll_ids: List[str], reason: str) -> None:
+    """Diperiksa sebelum lot barunya lahir, supaya tidak ada lot kosong yang tertinggal."""
+    from services import pemegang_roll, registration_freeze as rfz
+    if masalah := reason_problem(reason):
+        raise LotError(masalah)
+    rolls = await db[ROLLS].find({"id": {"$in": list(roll_ids)}}, {"_id": 0}).to_list(None)
+    if sebab := await pemegang_roll.alasan(rolls, abaikan=("tahanan", "qc_datang", "sisihan")):
+        raise LotError(sebab)
+    await rfz.assert_rolls_movable(rolls, "memindahkan roll ke lot lain")
+
+
+async def pindahkan_rolls(lot_id: str, roll_ids: List[str], *, reason: str, actor: str = "System", set_lot_string: bool = True,
+                          rujukan: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+    """PP-06 — roll dipindah ke lot lain dari layar Lot, dengan syarat yang sama dengan Ubah data roll: alasan wajib, roll yang dipegang
+    dokumen lain ditolak, gudang yang sedang didaftarkan beku, perubahan orang lain tidak tertimpa, dan pindahnya tercatat di mutasi."""
+    from services import pemegang_roll, registration_freeze as rfz
+    from services.movement_service import record_movement
+    if masalah := reason_problem(reason):
+        raise LotError(masalah)
+    lot, ids = await get_lot(lot_id), list(dict.fromkeys(roll_ids))
+    rolls = await db[ROLLS].find({"id": {"$in": ids}}, {"_id": 0}).to_list(None)
+    if len(rolls) != len(ids):
+        raise LotError(f"Roll tidak ditemukan: {', '.join(sorted(set(ids) - {r['id'] for r in rolls}))}")
+    if bad := [r.get("roll_no") or r["id"] for r in rolls
+               if r.get("product_id") != lot["product_id"] or (r.get("owner_entity_id") or DEFAULT_ENTITY_ID) != lot["owner_entity_id"]]:
+        raise LotError(f"Lot tidak boleh lintas produk/pemilik. Roll bermasalah: {', '.join(bad[:5])}")
+    if sebab := await pemegang_roll.alasan(rolls, abaikan=("tahanan", "qc_datang", "sisihan")):
+        raise LotError(sebab)
+    await rfz.assert_rolls_movable(rolls, "memindahkan roll ke lot lain")
+    patch: Dict[str, Any] = {"lot_id": lot["id"], **({"lot": lot["lot_number"], **({"dye_lot": lot["dye_lot"]} if lot.get("dye_lot") else {})} if set_lot_string else {})}
+    berubah, perbuatan = [], new_id("plt")
+    for r in rolls:
+        if r.get("lot_id") == lot["id"]:
+            continue
+        if not (await db[ROLLS].update_one({"id": r["id"], "status": r.get("status"), "lot_id": r.get("lot_id"), "length_remaining": r.get("length_remaining"),
+                                            **TIDAK_DIPESAN},
+                                           {"$set": {**patch, "updated_at": now_iso()}})).matched_count:
+            berubah.append(r.get("roll_no") or r["id"])
+            continue
+        await record_movement(
+            movement_type="roll_correction", quantity=0.0, unit=r.get("unit") or "", product_id=r["product_id"], warehouse_id=r.get("warehouse_id") or "",
+            owner_entity_id=r.get("owner_entity_id") or "", roll_id=r["id"], lot=patch.get("lot") or r.get("lot") or "", lot_id=lot["id"],
+            source_document=(rujukan or {}).get("number") or lot["lot_number"], source_doc_type="lot", source_doc_id=lot["id"],
+            from_lot=r.get("lot") or "", to_lot=lot["lot_number"], reason=reason, actor={"name": actor}, qty_rolls=0, movement_id=f"mov_{perbuatan}_{r['id']}",
+            extra={"lot_move_qty": round(float(r.get("length_remaining") or 0), 4), "from_lot_code": r.get("lot") or "", "to_lot_code": patch.get("lot") or r.get("lot") or "",
+                   "from_lot_id": r.get("lot_id") or "", "to_lot_id": lot["id"]})
+    await recompute_many([lot["id"], *(r.get("lot_id") for r in rolls if r.get("lot_id"))])
+    from services import hak_roll   # G5-B — lot menentukan roll mana yang cocok bagi toko "satu lot"
+    await hak_roll.sesudah_fakta(rolls)
+    if berubah:
+        raise LotError(f"Roll {', '.join(berubah[:5])} baru saja diubah orang lain dan tidak ikut pindah. Muat ulang, lalu ulangi untuk roll itu.")
+    return await get_lot(lot["id"])
+
+
 async def split_lot(lot_id: str, *, roll_ids: List[str], reason: str = "",
                     dye_lot: str = "", warehouse_id: str = "",
                     actor: str = "System") -> Dict[str, Any]:
@@ -448,7 +508,8 @@ async def split_lot(lot_id: str, *, roll_ids: List[str], reason: str = "",
         raise LotError(f"Roll bukan milik lot ini: {', '.join(outside[:5])}")
     if len(picked) >= len(all_ids):
         raise LotError("Split harus menyisakan minimal 1 roll di lot asal — untuk memindah "
-                       "seluruh roll gunakan Rework atau Merge.")
+                       "seluruh roll gunakan Gabungkan.")
+    await _boleh_dipindah(picked, reason)
     child = await create_lot(
         product_id=lot["product_id"], owner_entity_id=lot["owner_entity_id"],
         warehouse_id=warehouse_id or lot.get("warehouse_id", ""), source="split",
@@ -459,7 +520,7 @@ async def split_lot(lot_id: str, *, roll_ids: List[str], reason: str = "",
         status=lot.get("lot_status", "released"),
         note=(reason or f"Split dari {lot['lot_number']}"),
         parent_lot_ids=[lot["id"]], actor=actor)
-    await attach_rolls(child["id"], picked, actor=actor)
+    await pindahkan_rolls(child["id"], picked, reason=reason, actor=actor)
     return {"parent": await get_lot(lot["id"]), "child": await get_lot(child["id"]),
             "moved_rolls": len(picked)}
 
@@ -476,6 +537,8 @@ async def merge_lots(lot_ids: List[str], *, reason: str = "", dye_lot: str = "",
     if len({l["owner_entity_id"] for l in lots}) > 1:
         raise LotError("Merge hanya boleh untuk lot dengan pemilik (entitas) yang sama.")
     base = lots[0]
+    isi = {l["id"]: [r["id"] async for r in db[ROLLS].find({"lot_id": l["id"], "status": {"$nin": list(TIDAK_IKUT)}}, {"_id": 0, "id": 1})] for l in lots}
+    await _boleh_dipindah([r for rolls in isi.values() for r in rolls], reason)
     merged = await create_lot(
         product_id=base["product_id"], owner_entity_id=base["owner_entity_id"],
         warehouse_id=warehouse_id or base.get("warehouse_id", ""), source="merge",
@@ -490,58 +553,14 @@ async def merge_lots(lot_ids: List[str], *, reason: str = "", dye_lot: str = "",
         parent_lot_ids=[l["id"] for l in lots], actor=actor)
     moved = 0
     for l in lots:
-        rolls = await db[ROLLS].find({"lot_id": l["id"]}, {"_id": 0, "id": 1}).to_list(20000)
-        if rolls:
-            await attach_rolls(merged["id"], [r["id"] for r in rolls], actor=actor)
-            moved += len(rolls)
+        if isi[l["id"]]:
+            await pindahkan_rolls(merged["id"], isi[l["id"]], reason=reason, actor=actor)
+            moved += len(isi[l["id"]])
         await db[COLL].update_one({"id": l["id"]},
                                  {"$set": {"merged_into": merged["id"],
                                            "updated_at": now_iso()}})
     return {"lot": await get_lot(merged["id"]), "sources": [l["lot_number"] for l in lots],
             "moved_rolls": moved}
-
-
-async def rework_lot(lot_id: str, *, process_type: str, roll_ids: Optional[List[str]] = None,
-                     partner_id: str = "", partner_name: str = "", to_stage: str = "",
-                     reason: str = "", dye_lot: str = "", actor: str = "System") -> Dict[str, Any]:
-    """Bentuk lot anak hasil proses ulang / lanjutan (rework).
-
-    `to_stage` opsional: bila diisi, transisi divalidasi memakai state machine
-    Fase A (`domain_registry.resolve_transition`) sehingga tidak ada lompatan stage liar.
-    """
-    lot = await get_lot(lot_id)
-    if not dr.is_valid("process_type", process_type):
-        raise LotError(f"Jenis proses '{process_type}' tidak dikenal. Pilihan: "
-                       f"{', '.join(dr.values_of('process_type'))}")
-    target = (to_stage or "").strip()
-    if target:
-        check = dr.check_transition(lot.get("stage"), process_type, None,
-                                    lot.get("fabric_type"), target)
-        if not check.get("ok"):
-            raise LotError(check.get("message") or
-                           f"Transisi {lot.get('stage')} → {target} via {process_type} tidak sah.")
-    rolls = await db[ROLLS].find({"lot_id": lot["id"]}, {"_id": 0, "id": 1}).to_list(20000)
-    picked = [r for r in (roll_ids or [r2["id"] for r2 in rolls]) if r]
-    child = await create_lot(
-        product_id=lot["product_id"], owner_entity_id=lot["owner_entity_id"],
-        warehouse_id=lot.get("warehouse_id", ""), source="rework",
-        source_ref={"type": "lot", "id": lot["id"], "number": lot["lot_number"]},
-        supplier_lot=lot.get("supplier_lot", ""),
-        dye_lot=dye_lot or lot.get("dye_lot", ""), shade_ref=lot.get("shade_ref", ""),
-        process={"process_type": process_type, "partner_id": partner_id,
-                 "partner_name": partner_name},
-        status="in_process", note=(reason or f"Rework {process_type} dari {lot['lot_number']}"),
-        parent_lot_ids=[lot["id"]], actor=actor)
-    if target:
-        await db[COLL].update_one({"id": child["id"]}, {"$set": {"stage": target}})
-    if picked:
-        await attach_rolls(child["id"], picked, actor=actor)
-        if target:
-            await db[ROLLS].update_many({"id": {"$in": picked}},
-                                       {"$set": {"stage": target, "updated_at": now_iso()}})
-    await set_status(lot["id"], "rework", reason or f"Rework → {child['lot_number']}", actor, ulang=5)
-    return {"parent": await get_lot(lot["id"]), "child": await get_lot(child["id"]),
-            "moved_rolls": len(picked)}
 
 
 async def set_status(lot_id: str, status: str, reason: str = "",

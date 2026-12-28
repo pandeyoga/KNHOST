@@ -150,6 +150,8 @@ async def release_roll_endpoint(roll_id: str, payload: Dict[str, Any], request: 
     actor = await require_permission(request, "wms", "approve")
     from services.roll_hold_service import PEMILIK, aktif, boleh_lepas_mutu, release_roll
     roll = await _roll_guarded(roll_id, request)
+    from services import approval_policy_service as _aps   # PP-06 — Aturan Persetujuan yang sama dengan melepas dari SPK
+    await _aps.guard_door("inspection_hold", actor, doc={"id": roll_id, "entity_id": roll.get("owner_entity_id") or ""})
     try:
         updated = await release_roll(roll, str(payload.get("note") or ""), actor, await boleh_lepas_mutu(actor))
     except ValueError as exc:

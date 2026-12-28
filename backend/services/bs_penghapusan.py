@@ -275,10 +275,13 @@ async def _setujui(doc: Dict[str, Any], alasan: str, actor: Dict[str, Any], hari
     ids = [it["roll_id"] for it in doc["items"]]
     rolls = {r["id"]: r for r in await db.inventory_rolls.find({"id": {"$in": ids}}, {"_id": 0}).to_list(len(ids) + 1)}
     # ── PERIKSA semua barang dan jurnal dulu (baca saja): satu gagal = tanpa tulisan apa pun ──
+    habis = [it for it in doc["items"] if (rolls.get(it["roll_id"]) or {}).get("status") == "consumed"]   # PP-06 (PG-956) — keburu keluar lewat opname
     for it in doc["items"]:
-        if not _masih_sama(rolls.get(it["roll_id"]), it, doc["id"]):
+        if it not in habis and not _masih_sama(rolls.get(it["roll_id"]), it, doc["id"]):
             raise galat(409, "BARANG_BERUBAH", it["roll_no"])
-    total = float(doc.get("total_nilai") or 0)
+    if len(habis) == len(doc["items"]):
+        raise galat(409, "BARANG_BERUBAH", pesan=f"Semua barang di {doc['number']} sudah keluar dari stok lewat opname. Tolak pengajuan ini, tidak ada lagi yang dihapus.")
+    total = round(sum(float(it.get("nilai") or 0) for it in doc["items"] if it not in habis), 2) if habis else float(doc.get("total_nilai") or 0)
     tanpa = await penyesuaian_tanpa_jurnal(doc["entity_id"])   # G1-I — PT mode adaptasi: dihapus tanpa jurnal
     if total > gl.EPS and not tanpa:
         masalah = await _periksa_jurnal(doc, total, tanggal)
@@ -288,6 +291,8 @@ async def _setujui(doc: Dict[str, Any], alasan: str, actor: Dict[str, Any], hari
     res = await db[COLL].update_one({"id": doc["id"], "status": "menunggu"}, {"$set": {
         "status": "disetujui", "diputus_oleh": _orang(actor), "diputus_pada": sekarang, "alasan_putusan": alasan,
         "tanggal": tanggal, "gl_status": "pending", "gl_error": "", "updated_at": sekarang,
+        **({"items": [{**it, "hasil": "berubah", "catatan": "sudah keluar dari stok lewat opname sebelum disetujui"} if it in habis else it
+                      for it in doc["items"]]} if habis else {}),
         **({"tanpa_jurnal": True} if tanpa else {})}})
     if not res.modified_count:   # kalah dari putusan bersamaan
         raise _sudah_diputus(await _ambil(doc["id"]) or doc)

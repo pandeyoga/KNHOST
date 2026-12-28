@@ -26,6 +26,7 @@ from services import status_history as sh
 
 TRANSITIONS: Dict[str, Dict[str, tuple]] = {
     "submit": {"from": ("draft",), "to": ("pending_approval",)},
+    "submit_batal": {"from": ("pending_approval",), "to": ("draft",)},   # PP-06 — rollnya tidak bisa dipegang
     "approve": {"from": ("draft", "pending_approval", "approved"), "to": ("approved",)},
     "reject": {"from": ("draft", "pending_approval"), "to": ("rejected",)},
     "reverse": {"from": ("approved",), "to": ("cancelled",)},

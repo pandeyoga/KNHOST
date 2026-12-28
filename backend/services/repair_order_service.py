@@ -121,15 +121,21 @@ async def _rolls_for_lines(entity_id: str, roll_ids: List[str]) -> List[Dict[str
         if r.get("owner_entity_id") != entity_id:
             raise RepairError(f"Roll {tag} milik badan usaha lain.")
         if r.get("status") not in ELIGIBLE_STATUSES:
-            raise RepairError(f"Roll {tag} berstatus {r.get('status')} — hanya roll di gudang (tersedia/karantina/"
+            from services import pemegang_roll
+            raise RepairError(await pemegang_roll.alasan([r]) or f"Roll {tag} berstatus {r.get('status')} — hanya roll di gudang (tersedia/karantina/"
                               "rusak/ditahan) yang bisa dikirim ke perbaikan.")
-        if r.get("reserved_ref") or float(r.get("length_reserved") or 0) > EPS:
-            raise RepairError(f"Roll {tag} sedang dicadangkan pesanan — lepas cadangannya dulu.")
-        if r.get("repair_open"):
-            raise RepairError(f"Roll {tag} sudah ada di dokumen perbaikan lain yang masih berjalan.")
         out.append(r)
+    from services import pemegang_roll   # PP-06 — kain cacat boleh diperbaiki walau ditahan atau menunggu QC kedatangan; selain itu tidak
+    if sebab := await pemegang_roll.alasan(out, abaikan=("tahanan", "qc_datang")):
+        raise RepairError(sebab)
     await hak_roll.tolak({r["id"]: 0 for r in out if r["status"] == "available"}, saran=SARAN_CACAT)
     return out
+
+
+def _menunggu_qc(roll: Dict[str, Any]) -> bool:
+    """Roll yang belum diputus QC (barang datang atau retur): sesudah diperbaiki kembali ke antrean keputusannya, bukan ke stok jual."""
+    from services import pemegang_roll
+    return any(c["jenis"] in ("qc_datang", "retur") for c in pemegang_roll.catatan({**roll, "status": "quarantine"}))
 
 
 def _cost_total(cost: Dict[str, Any], lines: List[Dict[str, Any]], qty_key: str = "qty_sent") -> float:
@@ -183,6 +189,9 @@ async def create(data: Dict[str, Any], actor: Dict[str, Any], entity_id: str) ->
                 raise RepairError("SKU tujuan celup ulang tidak ditemukan / nonaktif.")
             target.update({"product_id": tp["id"], "product_sku": tp.get("sku", "")})
     rolls = await _rolls_for_lines(entity_id, data.get("roll_ids") or [])
+    if target["product_id"] and (menunggu := [r for r in rolls if _menunggu_qc(r) and r["product_id"] != target["product_id"]]):
+        raise RepairError(f"Roll {menunggu[0].get('roll_no')} masih menunggu keputusan QC barang datang. Putuskan di SPK Inspeksi dulu, baru dicelup "
+                          "menjadi barang lain.")
     lines = [{"roll_id": r["id"], "roll_no": r.get("roll_no", ""), "product_id": r["product_id"],
               "qty_sent": round(float(r.get("length_remaining") or 0), 2), "unit": r.get("unit") or "",
               "grade_before": r.get("grade", ""), "lot_before": r.get("lot", ""), "prev_status": r.get("status"),
@@ -292,12 +301,15 @@ async def send(ro_id: str, actor: Dict[str, Any]) -> Dict[str, Any]:
                                   action="repair_send", reason=f"{_label(ro)} dikirim ke {ro.get('partner_name', '')}",
                                   ref=ref, extra_filter={"reserved_ref": {"$in": [None, ""]},
                                                          "length_reserved": {"$not": {"$gt": 0}},
-                                                         "repair_open": {"$in": [None, ""]}},
+                                                         "repair_open": {"$in": [None, ""]}, "active_movement": None,
+                                                         "bs_hapus_id": {"$in": [None, ""]}},
                                   extra_set={"bucket_ref": ref, "repair_open": ro["id"]}, rebuild=False)
         if not ok:
             await kembalikan()
-            raise RepairError(f"Roll {ln.get('roll_no') or ln['roll_id']} berubah sejak dokumen dibuat (dipesan/dipindah) "
-                              "— keluarkan dari daftar lalu kirim lagi.")
+            from services import pemegang_roll
+            kini = await db.inventory_rolls.find_one({"id": ln["roll_id"]}, {"_id": 0}) or {"id": ln["roll_id"], "roll_no": ln.get("roll_no")}
+            raise RepairError((await pemegang_roll.alasan([kini], abaikan=("tahanan", "qc_datang")) or
+                               f"Roll {ln.get('roll_no') or ln['roll_id']} berubah sejak dokumen dibuat.") + " Batalkan perbaikan ini, lalu buat lagi tanpa roll itu.")
         moved.append(ln)
     kirim = [r async for r in db.inventory_rolls.find({"id": {"$in": [x for x in janji]}}, {"_id": 0})] if janji else []
     for pid, pt in dict.fromkeys((r["product_id"], r["owner_entity_id"]) for r in kirim):
@@ -456,6 +468,11 @@ async def _nilai_hasil(ro: Dict[str, Any], results: List[Dict[str, Any]], total_
         roll = rolls.get(r["roll_id"])
         if not roll:
             raise RepairError(f"Roll {r.get('roll_no')} tidak lagi tercatat di perbaikan ini.")
+        if roll.get("status") != REPAIR_STATUS:     # PP-06 — data lama: dikeluarkan dari perbaikan lewat Stok terinci, lalu mungkin sudah dipesan
+            from services import pemegang_roll
+            sebab = await pemegang_roll.alasan([roll], abaikan=("perbaikan",))
+            if sebab:
+                raise RepairError(sebab)
         old_val = float(roll.get("length_remaining") or 0) * float(roll.get("unit_cost") or roll.get("base_unit_cost") or 0)
         alloc = round(total_cost * r["qty_out"] / sum_out, 2) if sum_out > EPS else 0.0
         baris = {**r, "cost_allocated": alloc, "value_before": round(old_val, 2),
@@ -587,10 +604,11 @@ async def _terapkan_hasil(lk: Dict[str, Any], n: Dict[str, Any], *, lanjut: bool
             r.update({"result_roll_id": child["id"], "result_roll_no": child["roll_no"], "result_product_id": target_pid})
             segs.add((target_pid, child["warehouse_id"], child["owner_entity_id"]))
         else:
+            ke = "quarantine" if roll.get("status") == REPAIR_STATUS and _menunggu_qc(roll) else "available"   # PP-06 — QC-nya belum memutus
             if not sudah and not await _rs.transition(
-                    roll["id"], "available", from_=roll.get("status"), actor=actor["name"], action="repair_receive",
-                    reason=f"{_label(ro)}: hasil perbaikan kembali ke stok", ref=_ref,
-                    extra_filter={"repair_open": ro["id"]},
+                    roll["id"], ke, from_=roll.get("status"), actor=actor["name"], action="repair_receive",
+                    reason=f"{_label(ro)}: hasil perbaikan kembali ke {'antrean QC' if ke == 'quarantine' else 'stok'}", ref=_ref,
+                    extra_filter={"repair_open": ro["id"], **_rs.TIDAK_DIPESAN},
                     extra_set={"bucket_ref": None, "repair_open": "", "length_remaining": r["qty_out"],
                                "grade": r["grade_after"], "unit_cost": new_uc, "base_unit_cost": new_uc, **belum, **ganti_lot},
                     push={"repair_history": hist}, rebuild=False):

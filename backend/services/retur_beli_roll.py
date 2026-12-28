@@ -1,4 +1,4 @@
-"""P2-A (temuan 4 dan 5) — roll yang DIPEGANG retur lewat pemasok, dari disetujui sampai rollnya keluar atau kembali.
+"""P2-A (temuan 4 dan 5) — roll yang DIPEGANG retur lewat pemasok, dari diajukan sampai rollnya keluar atau kembali.
 
 Dulu persetujuan retur lewat pemasok tidak menahan apa pun. Roll yang sama bisa diretur lagi lewat retur lain (kainnya sudah pergi,
 lalu "barang kembali" membuatnya tersedia lagi), atau dipesan pelanggan dan kemudian dilepas oleh retur itu. Sekarang:
@@ -9,7 +9,11 @@ lalu "barang kembali" membuatnya tersedia lagi), atau dipesan pelanggan dan kemu
   * Dilepas (`lepas`) = kembali ke status asalnya: retur dibatalkan sebelum dikirim, persetujuannya tidak jadi, atau sisa roll yang
     hanya diretur sebagian.
 
-Retur dari sebelum aturan ini: rollnya ditahan saat dikirim. Penanda lama di roll yang returnya sudah selesai tidak menghalangi siapa pun."""
+PP-06 (PG-849) — ditahannya sejak returnya DIAJUKAN (`ajukan`), bukan menunggu disetujui: di sela itu rollnya dijual, lalu returnya tidak bisa
+disetujui dan klaim ke pemasoknya hangus. Ditolak atau dihapus → dilepas ke keadaan asalnya. Retur yang sudah menunggu dari sebelum aturan ini
+ditahan saat disetujui, seperti dulu.
+
+Retur dari sebelum aturan P2-A: rollnya ditahan saat dikirim. Penanda lama di roll yang returnya sudah selesai tidak menghalangi siapa pun."""
 from __future__ import annotations
 
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
@@ -40,6 +44,8 @@ def _rujukan(ret: Dict[str, Any]) -> Dict[str, str]:
 def _masih_memegang(ret: Dict[str, Any], roll_id: str = "") -> bool:
     if ret.get("saga_lock"):   # sedang disetujui, dikirim, atau diterima
         return True
+    if ret.get("status") == "pending_approval":
+        return bool(ret.get("supplier_flow"))
     if ret.get("status") != "approved":
         return False
     if ret.get("supplier_status") in BELUM_SELESAI:
@@ -50,7 +56,7 @@ def _masih_memegang(ret: Dict[str, Any], roll_id: str = "") -> bool:
 async def yang_masih_memegang(return_ids: Iterable[str]) -> Dict[str, Dict[str, Any]]:
     """Dari id retur yang tertulis di roll: yang benar-benar masih memegang barangnya."""
     return {r["id"]: r async for r in db.purchase_returns.find({"id": {"$in": list(return_ids)}}, {
-        "_id": 0, "id": 1, "number": 1, "status": 1, "supplier_status": 1, "saga_lock": 1, "supplier_rejected_rolls": 1}) if _masih_memegang(r)}
+        "_id": 0, "id": 1, "number": 1, "status": 1, "supplier_flow": 1, "supplier_status": 1, "saga_lock": 1, "supplier_rejected_rolls": 1}) if _masih_memegang(r)}
 
 
 async def penanda_boleh(pilih: Dict[str, Any], return_id: str = "") -> Dict[str, Any]:
@@ -101,6 +107,17 @@ async def tahan(ret: Dict[str, Any], actor: str) -> None:
     if gagal:
         raise ValueError(f"Roll {', '.join([await sebab(r, ret) for r in gagal])} tidak bisa ditahan untuk retur "
                          f"{ret.get('number', '')}. {SARAN}")
+
+
+async def ajukan(ret: Dict[str, Any], actor: str) -> None:
+    """Retur lewat pemasok yang baru diajukan memegang rollnya. Ada yang tidak bisa → semuanya dilepas lagi dan `ValueError` menyebut sebabnya;
+    pemanggil mengurungkan pengajuannya. Aman diulang."""
+    if ret.get("supplier_flow") and ret.get("status") == "pending_approval" and roll_ids(ret):
+        try:
+            await tahan(ret, actor)
+        except ValueError:
+            await lepas(ret, actor, f"pengajuan retur {ret.get('number', '')} tidak jadi")
+            raise
 
 
 async def saldo(ret: Dict[str, Any], ids: Optional[Iterable[str]] = None) -> List[Dict[str, str]]:

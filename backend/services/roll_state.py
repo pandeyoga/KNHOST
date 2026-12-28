@@ -25,6 +25,9 @@ CAS yang sama; roll kembali tersedia sendiri begitu tahanan terakhirnya dilepas 
 (`extra_set`, `unset`, `push`, `pipeline`) tetap ditulis, dan rollnya tetap terhitung sebagai "ditulis".
 Roll yang disisihkan untuk pelanggan ikut aturan yang sama: sisihannya tetap tercatat, barangnya menunggu tahanannya lepas.
 
+DISISIHKAN (PP-06). Roll yang disisihkan untuk satu pelanggan atau pesanan (`earmarked_for`) hanya berpindah tangan ke pemiliknya: pemanggil
+menyebutnya di `sisihan`. Tanpa itu roll sisihan tidak diambil, dari pintu mana pun.
+
 MENGAMBIL STOK (putaran 5). Roll yang masih punya tahanan siapa pun tidak pernah diambil untuk pesanan, transfer, atau
 makloon. Syaratnya satu: `TIDAK_DITAHAN` (saringan basis data) dan `ditahan(roll)` (dokumen yang sudah dibaca), dipakai semua
 pencari roll. `transition` menegakkannya lagi di tulisannya (`available` → `reserved`/`subcon`), jadi tahanan yang masuk di
@@ -130,8 +133,27 @@ ROLL_TRANSITIONS: Dict[str, Tuple[str, ...]] = {
 ADA_TAHANAN = [{"inspection.hold.held": True}, {"tahanan_aktif.0": {"$exists": True}}, {"qc_hold_pending.reason": {"$exists": True}}]
 #: SATU syarat untuk semua pengambil stok; ditulis di samping `"status": "available"`.
 TIDAK_DITAHAN: Dict[str, Any] = {"$nor": ADA_TAHANAN}
+#: PP-06 — roll yang tidak dipegang pesanan, pindah gudang, atau dokumen mana pun, dan tidak sedang berpindah rak.
+TIDAK_DIPESAN: Dict[str, Any] = {"$and": [{"$nor": [{"reserved_ref.id": {"$gt": ""}}, {"length_reserved": {"$gt": 0}}, {"active_movement.id": {"$gt": ""}}]}]}
+
+
+def disisihkan_lain(milik: Iterable[Optional[str]] = ()) -> Dict[str, Any]:
+    """PP-06 — roll yang disisihkan untuk pelanggan atau pesanan di luar `milik`."""
+    punya = sorted({x for x in milik if x})
+    return {"earmarked_for.id": {"$gt": "", **({"$nin": punya} if punya else {})}}
+
+
+def boleh_diambil(*milik: Optional[str]) -> Dict[str, Any]:
+    """Syarat mengambil stok bagi pemilik sisihan `milik` (id pesanan atau pelanggan): tidak ditahan, tidak disisihkan untuk pihak lain."""
+    return {"$nor": [*ADA_TAHANAN, disisihkan_lain(milik)]}
+
+
+#: SATU saringan semua pencari roll yang bukan alokasi pesanan (alokasi pesanan mengenal sisihannya sendiri).
+BEBAS: Dict[str, Any] = boleh_diambil()
 #: Tujuan yang berarti "stok bebas diambil orang": tahanannya diperiksa lagi di tulisan yang sama.
 DIAMBIL = ("reserved", "subcon")
+#: Tujuan yang memindahkan rollnya ke pemegang lain: sisihannya diperiksa lagi di tulisan yang sama (`sisihan=`).
+BERPINDAH_TANGAN = ("reserved", "subcon", "wip", "hold", "returned_supplier", "quarantine")
 HISTORY_MAX = 30
 ULANG_TAHANAN = 5
 SEGMENT_FIELDS = ("product_id", "warehouse_id", "owner_entity_id")
@@ -274,11 +296,13 @@ def _update(to: str, extra: Dict[str, Any], entry: Optional[Dict[str, Any]], uns
     return upd
 
 
-async def _pendaratan(sel: Dict[str, Any], frm: str, to: str, dihitung: bool) -> List[Tuple[Dict[str, Any], str, Dict[str, Any]]]:
+async def _pendaratan(sel: Dict[str, Any], frm: str, to: str, dihitung: bool, sisihan: Iterable[str] = ()) -> List[Tuple[Dict[str, Any], str, Dict[str, Any]]]:
     """`[(saringan tulis, status akhir, kolom tambahan)]`. Menuju `available`: roll bertahanan ditulis `blocked` satu per satu
     (CAS atas `tahanan_rev`), sisanya `available` dengan syarat memang tidak bertahanan saat ditulis. Diambil dari `available`:
     hanya roll yang tidak bertahanan saat ditulis."""
     flt = {**sel, "status": frm}
+    if frm == "available" and to in BERPINDAH_TANGAN:
+        flt = {**flt, "$and": [*(flt.get("$and") or []), {"$nor": [disisihkan_lain(sisihan)]}]}
     if frm == "available" and to in DIAMBIL:
         return [({**flt, "$and": [*(flt.get("$and") or []), TIDAK_DITAHAN]}, to, {})]
     if to != "available" or frm == to or dihitung:
@@ -302,7 +326,7 @@ async def transition(roll_ids: Union[str, Iterable[str], None], to: str, *, from
                      unset: Optional[Iterable[str]] = None, push: Optional[Dict[str, Any]] = None,
                      pipeline: Optional[List[Dict[str, Any]]] = None, rebuild: bool = True,
                      return_doc: bool = False, projection: Optional[Dict[str, Any]] = None,
-                     tahanan_dihitung: bool = False):
+                     tahanan_dihitung: bool = False, sisihan: Iterable[str] = ()):
     """Ubah status roll `from_ → to` lewat CAS + jejak + saldo.
 
     * `roll_ids`: satu id, daftar id, atau None (pilih lewat `extra_filter`, mis. `{"reserved_ref.id": so}`).
@@ -311,6 +335,7 @@ async def transition(roll_ids: Union[str, Iterable[str], None], to: str, *, from
       (tulisan berbentuk pipeline; `unset`/`push` tidak boleh bersama `pipeline`).
     * `return_doc=True` (wajib satu id): dokumen sesudah tulis atau None bila CAS kalah.
       Selain itu: jumlah roll yang LOLOS CAS dan ditulis.
+    * `sisihan` (PP-06): id pesanan atau pelanggan yang berhak atas roll yang disisihkan; selain itu roll sisihan tidak berpindah tangan.
     * `tahanan_dihitung`: hanya untuk `roll_hold_service` (statusnya sudah dihitung dari tahanan di tulisan yang sama).
     * `rebuild`: bangun ulang saldo segmen terdampak (sebelum & sesudah pindah gudang/PT). `False` bila pemanggil
       sudah membangun ulang segmen yang sama sesudahnya.
@@ -340,7 +365,7 @@ async def transition(roll_ids: Union[str, Iterable[str], None], to: str, *, from
     satu = isinstance(sel.get("id"), str)
     for f in froms:
         for _ in range(ULANG_TAHANAN):   # tahanan yang dipasang/dilepas tepat di antara baca dan tulis → dibaca lagi
-            for flt, ke, kolom in await _pendaratan(sel, f, to, tahanan_dihitung):
+            for flt, ke, kolom in await _pendaratan(sel, f, to, tahanan_dihitung, sisihan):
                 if pegang and f == "quarantine":
                     flt = {**flt, "$and": [*(flt.get("$and") or []), pegang]}
                 sebab = reason if ke == to else f"{reason} (rollnya masih ditahan)"

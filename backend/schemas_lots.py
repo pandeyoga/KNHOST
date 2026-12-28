@@ -56,18 +56,9 @@ class LotMergeIn(BaseModel):
     warehouse_id: str = ""
 
 
-class LotReworkIn(BaseModel):
-    process_type: str
-    roll_ids: List[str] = Field(default_factory=list)
-    partner_id: str = ""
-    partner_name: str = ""
-    to_stage: str = ""
-    dye_lot: str = ""
-    reason: str = ""
-
-
 class LotAttachRollsIn(BaseModel):
     roll_ids: List[str] = Field(default_factory=list)
+    reason: str = Field("", max_length=500)
     keep_lot_string: bool = False
 
 

@@ -54,6 +54,7 @@ MUTASI = "bs_jadi_kiloan"
 REF_TYPE = "bs_regrade"
 PESAN = {
     "ROLL_DIPESAN": "Roll {nomor} sedang dipesan atau dipindah — lepas dulu sebelum diproses.",
+    "ROLL_DIPEGANG": "Roll {nomor} sedang dipegang dokumen lain.",
     "SUDAH_BS": "Roll {nomor} sudah BS.",
     "TIDAK_BERNILAI": "{nomor} sudah tidak bernilai — tidak ada yang diturunkan.",
     "BUKAN_BS": bs_nilai.PESAN["BUKAN_BS"],
@@ -114,6 +115,9 @@ def _tolak(roll: Dict[str, Any], hasil: str) -> str:
     """Kode galat PERIKSA satu roll ("" = lolos)."""
     if roll.get("bs_hapus_id") or (roll.get("bs_po") or {}).get("keputusan") == "klaim":
         return "BARANG_BERUBAH"
+    from services import pemegang_roll
+    if any(c["jenis"] in (*pemegang_roll.MENENTUKAN, "sisihan", "ember") for c in pemegang_roll.catatan(roll)):   # PP-06 — retur, perbaikan, sisihan, …
+        return "ROLL_DIPEGANG"
     if roll.get("qc_task_id"):   # BSK-T5 — menunggu keputusan QC kedatangan: grade final diputus QC (`kait_qc`);
         return "BARANG_BERUBAH"  # turun nilai di sini lalu QC tolak + retur beli = persediaan dikredit dua kali
     if (roll.get("status") in DIPESAN or float(roll.get("length_reserved") or 0) > 0
@@ -164,8 +168,13 @@ async def turunkan_ke_bs(*, roll_ids: List[str], hasil: str, alasan: str, actor:
     selesai = {r for r in ids if _sudah_oleh(rolls[r], hasil, kunci)}
     for rid in ids:
         kode = "" if rid in selesai else _tolak(rolls[rid], hasil)
+        if kode == "ROLL_DIPEGANG":
+            from services import pemegang_roll
+            await pemegang_roll.tolak([rolls[rid]], abaikan=("tahanan",))
         if kode:
             raise _galat(409, kode, _nomor(rolls[rid]))
+    from services import registration_freeze as rfz   # PP-06 — gudang yang sedang didaftarkan beku untuk semua perubahan rollnya
+    await rfz.assert_rolls_movable([rolls[r] for r in ids if r not in selesai], "menurunkan ke BS")
     if hasil == "roll":   # KODE Task 7 (P-13) — roll berkode-grade pindah ke varian `…-BS`: varian nonaktif → 409 di sini
         from services import grade_variant_service as gvs
         for rid in ids:

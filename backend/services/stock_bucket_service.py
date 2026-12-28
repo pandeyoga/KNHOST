@@ -2,9 +2,10 @@
 
 ADDITIVE di atas engine roll-as-SSOT (roll_service). Bucket WIP & Hold sudah
 didukung rebuild_balance (status roll 'wip'/'hold' → wip_qty/hold_qty). Service ini
-menambah OPERASI transisi roll (FEFO + split) + papan ringkasan per produk:
-  - Hold: available → hold (soft hold / tahan untuk Pending SO). Release: hold → available.
-  - WIP:  available → wip (mulai proses). Complete: wip → available.
+menambah OPERASI transisi roll (FEFO + split) + papan ringkasan per produk.
+PP-06 (keputusan pemilik A04, 28 Des 2026) — menahan dan memproses menurut jumlah sudah ditutup: ia membelah roll yang kainnya masih utuh, dan
+tombol Selesainya mengembalikan roll yang masih di bengkel ke stok jual. Menahan = per roll (`roll_hold_service`), mengerjakan = dokumen
+Perbaikan atau perintah kerja. Sisa cara lama dilepas dari kartu rollnya (`roll_hold_service.release_roll`).
 
 Catatan ATP: hold & wip = bucket FISIK (masuk on_hand) tapi BUKAN available →
 otomatis keluar dari ATP (atp = available + incoming). SSOT-safe (tanpa $inc balance).
@@ -78,7 +79,7 @@ async def move_rolls_by_qty(product_id: str, warehouse_id: str, owner_entity_id:
     qty = round(float(qty), 2)
     if qty <= 0:
         raise HTTPException(status_code=400, detail="Qty harus lebih dari 0")
-    bebas = _rs.TIDAK_DITAHAN if from_status == "available" else {}   # G3-C — yang ditahan siapa pun tidak diambil
+    bebas = _rs.BEBAS if from_status == "available" else {}   # G3-C, PP-06 — yang ditahan atau disisihkan siapa pun tidak diambil
     found = await db.inventory_rolls.find(
         {"product_id": product_id, "warehouse_id": warehouse_id, "owner_entity_id": owner_entity_id,
          "status": from_status, **bebas, "length_remaining": {"$gt": 0}}, {"_id": 0}).to_list(None)
@@ -267,39 +268,6 @@ async def split_off_from_ref(ref_id: str, roll_id: str, take: float, to_status: 
     return child
 
 
-# ── Operasi tingkat tinggi ───────────────────────────────────────────────────
-
-async def hold_stock(data: Dict[str, Any], actor_name: str) -> Dict[str, Any]:
-    hold_id = new_id("hold")
-    ref = {"type": "hold", "id": hold_id, "reason": (data.get("reason") or "").strip(),
-           "hold_type": (data.get("hold_type") or "general").strip() or "general",
-           "ref_type": data.get("ref_type") or "", "ref_id": data.get("ref_id") or "",
-           "expires_at": data.get("expires_at") or "", "created_by": actor_name,
-           "created_at": now_iso()}
-    res = await move_rolls_by_qty(
-        data["product_id"], data["warehouse_id"], data["owner_entity_id"],
-        data["quantity"], "available", "hold", ref, movement_type="hold")
-    return {**res, "hold_id": hold_id, "ref": ref}
-
-
-async def release_hold(hold_id: str) -> Dict[str, Any]:
-    return await move_rolls_by_ref(hold_id, "available", movement_type="hold_release")
-
-
-async def start_wip(data: Dict[str, Any], actor_name: str) -> Dict[str, Any]:
-    wip_id = new_id("wip")
-    ref = {"type": "wip", "id": wip_id, "note": (data.get("note") or "").strip(),
-           "created_by": actor_name, "created_at": now_iso()}
-    res = await move_rolls_by_qty(
-        data["product_id"], data["warehouse_id"], data["owner_entity_id"],
-        data["quantity"], "available", "wip", ref, movement_type="wip_start")
-    return {**res, "wip_id": wip_id, "ref": ref}
-
-
-async def complete_wip(wip_id: str) -> Dict[str, Any]:
-    return await move_rolls_by_ref(wip_id, "available", movement_type="wip_complete")
-
-
 # ── M2 (Makloon/Subcon) — WIP-at-vendor bucket ───────────────────────────────
 
 async def _value_of_moved(moved: List[Dict[str, Any]]) -> float:
@@ -416,7 +384,7 @@ async def move_specific_rolls(rolls: List[Dict[str, Any]], from_status: str, to_
     for r in rolls:
         cas = {"id": r["id"], "status": from_status, "length_remaining": r["length_remaining"],
                "reserved_ref": {"$in": [None, ""]}, "length_reserved": {"$not": {"$gt": 0}},
-               "active_movement": None, "repair_open": {"$in": [None, ""]}, **(_rs.TIDAK_DITAHAN if from_status == "available" else {})}
+               "active_movement": None, "repair_open": {"$in": [None, ""]}, **(_rs.BEBAS if from_status == "available" else {})}
         unlock: Dict[str, Any] = {}
         if own and _mlk.roll_locks(r, own) and _mlk.foreign_reserved(r, own) <= 0.001:
             # FIX-9 — roll dikunci cadangan MKO ini sendiri: boleh dikirim; kunci dilepas di tulisan CAS yang sama.

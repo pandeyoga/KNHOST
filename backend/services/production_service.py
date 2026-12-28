@@ -32,6 +32,8 @@ BOM_ACTIVE, BOM_INACTIVE = "active", "inactive"
 BOM_STATUSES = (BOM_ACTIVE, BOM_INACTIVE)
 
 WO_DRAFT, WO_RELEASED, WO_COMPLETED, WO_CANCELLED = "draft", "released", "completed", "cancelled"
+#: PP-06 — `wms_tasks.source_type` antrean QC hasil produksi sendiri.
+QC_PRODUKSI = "work_order"
 WO_OPEN = (WO_DRAFT, WO_RELEASED)
 
 
@@ -252,7 +254,7 @@ _FREE = {"$subtract": ["$length_remaining", {"$ifNull": ["$length_reserved", 0]}
 def eligible_material_q(product_id: str, warehouse_id: str, owner_entity_id: str) -> Dict[str, Any]:
     """IX-11 — kontrak kelayakan bahan produksi: owner+gudang, available, TIDAK ditahan QC."""
     return {"product_id": product_id, "warehouse_id": warehouse_id, "owner_entity_id": owner_entity_id,
-            "status": "available", **_rs.TIDAK_DITAHAN, "length_remaining": {"$gt": 0}}
+            "status": "available", **_rs.BEBAS, "length_remaining": {"$gt": 0}}
 
 
 async def _available_qty(product_id: str, warehouse_id: str, owner_entity_id: str) -> float:
@@ -370,7 +372,22 @@ async def get_work_order(wo_id: str, scope: Optional[Dict[str, Any]] = None) -> 
         # refresh ketersediaan (informatif) atas resep BEKU WO
         wo["material_plan"] = await _material_plan({"components": frozen_components(wo)}, wo.get("planned_qty", 0),
                                                    wo.get("warehouse_id", ""), wo.get("entity_id", ""))
+        if wo["status"] == WO_RELEASED:
+            wo["roll_bahan"] = await _roll_bahan(wo)
     return wo
+
+
+async def _roll_bahan(wo: Dict[str, Any]) -> Dict[str, List[Dict[str, Any]]]:
+    """PP-06 (PG-1047) — roll yang boleh dipakai per bahan, yang tertua dulu: petugas menandai roll yang memang dipakainya."""
+    out: Dict[str, List[Dict[str, Any]]] = {}
+    for c in frozen_components(wo):
+        rows = await db.inventory_rolls.find(
+            eligible_material_q(c["material_product_id"], wo.get("warehouse_id", ""), wo.get("entity_id", "")),
+            {"_id": 0, "id": 1, "roll_no": 1, "lot": 1, "bin_code": 1, "unit": 1, "length_remaining": 1, "length_reserved": 1}
+        ).sort([("created_at", 1), ("length_remaining", -1)]).to_list(300)
+        out[c["material_product_id"]] = [{**r, "bebas": _r(float(r.get("length_remaining") or 0) - float(r.get("length_reserved") or 0))}
+                                         for r in rows if float(r.get("length_remaining") or 0) - float(r.get("length_reserved") or 0) > EPS]
+    return out
 
 
 async def release_work_order(wo_id: str, scope: Optional[Dict[str, Any]] = None,
@@ -418,16 +435,17 @@ class MaterialShortage(Exception):
 
 
 async def _consume_material(product_id: str, warehouse_id: str, owner_entity_id: str,
-                            need: float, wo_id: str, op_id: str) -> Tuple[float, float, List[str]]:
+                            need: float, wo_id: str, op_id: str, pilihan: Optional[List[str]] = None) -> Tuple[float, float, List[str]]:
     """GN-06/IX-11 — kurangi roll layak (FEFO) sebesar `need` dengan CAS panjang BEBAS per roll.
 
     Tiap potongan dicatat sebagai movement ber-`operation_id` (dasar kompensasi/resume).
     Return (qty, nilai, lot_ids_bahan); kurang → MaterialShortage (pemanggil membalik operasi).
+    `pilihan` (PP-06) = hanya roll-roll ini, menurut urutan yang ditandai petugas.
     """
     need = _r(need)
     if need <= EPS:
         return 0.0, 0.0, []
-    q = eligible_material_q(product_id, warehouse_id, owner_entity_id)
+    q = {**eligible_material_q(product_id, warehouse_id, owner_entity_id), **({"id": {"$in": pilihan}} if pilihan else {})}
     consumed_qty, value, lot_ids = 0.0, 0.0, []
     from services import hak_roll   # G5-B — yang sudah tiba untuk pesanan yang menunggu bukan bahan produksi
     hak = await hak_roll.hitung([product_id], owner_entity_id)
@@ -436,6 +454,8 @@ async def _consume_material(product_id: str, warehouse_id: str, owner_entity_id:
         # W2-024 — iterasi kursor UTUH (tanpa cap 5000); postcondition consumed==need di bawah.
         cursor = db.inventory_rolls.find(q, {"_id": 0}).sort(
             [("created_at", 1), ("length_remaining", -1)])
+        if pilihan:
+            cursor = _urut_pilihan(await cursor.to_list(None), pilihan)
         async for r in cursor:
             if need - consumed_qty <= EPS:
                 break
@@ -465,7 +485,7 @@ async def _consume_material(product_id: str, warehouse_id: str, owner_entity_id:
                 won = await _rs.transition(
                     r["id"], "consumed", from_=q["status"], action="production_consume",
                     reason=f"bahan produksi terpakai habis ({wo_id})", ref={"type": "work_order", "id": wo_id},
-                    extra_filter={**{k: v for k, v in q.items() if k != "status"},
+                    extra_filter={**{k: v for k, v in q.items() if k not in ("status", "id")},
                                   "length_remaining": r["length_remaining"], "$expr": {"$gte": [_FREE, take + sisih - EPS]}, **harga_roll.syarat(r)},
                     pipeline=stages, rebuild=False, return_doc=True,
                     projection={"_id": 0, "id": 1})   # saldo dibangun ulang sesudah putaran
@@ -491,6 +511,11 @@ async def _consume_material(product_id: str, warehouse_id: str, owner_entity_id:
     if hak.bagian and not await hak_roll.masih_boleh(product_id, owner_entity_id, dipakai):
         raise MaterialShortage(f"Stok bahan {product_id} baru saja diambil proses lain dan sisanya untuk pesanan yang menunggu.")
     return round(consumed_qty, 2), round(value, 2), lot_ids
+
+
+async def _urut_pilihan(rows: List[Dict[str, Any]], pilihan: List[str]):
+    for r in sorted(rows, key=lambda r: pilihan.index(r["id"])):
+        yield r
 
 
 async def reconcile_pending_consumes(op_id: str) -> None:
@@ -574,10 +599,71 @@ async def lanjutkan_selesai(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict
     return await _niat.teruskan("mfg_work_orders", doc, "complete", kerja)
 
 
-async def complete_work_order(wo_id: str, scope: Optional[Dict[str, Any]] = None,
-                              actor_name: str = "") -> Dict[str, Any]:
+def _isian_hasil(wo: Dict[str, Any], hasil: Optional[List[float]], bahan: Optional[List[Dict[str, Any]]]) -> Tuple[List[float], Dict[str, Dict[str, Any]]]:
+    """PP-06 (PG-416, PG-1047) — panjang tiap roll jadi, dan pemakaian tiap bahan: `{product_id: {qty, roll_ids}}`. Kosong = menurut rencana."""
+    roll_jadi = [_r(x) for x in hasil or []] or [_r(wo["planned_qty"])]
+    if any(x <= EPS for x in roll_jadi):
+        raise ValueError("Panjang setiap roll hasil harus lebih dari nol. Hapus baris yang kosong.")
+    if len(roll_jadi) > 200:
+        raise ValueError("Paling banyak 200 roll hasil sekali selesai.")
+    pakai: Dict[str, Dict[str, Any]] = {}
+    isi = {b["material_product_id"]: b for b in bahan or []}
+    for c in frozen_components(wo):
+        b = isi.pop(c["material_product_id"], {})
+        qty = _r(c["qty_per_unit"] * _r(wo["planned_qty"])) if b.get("qty") in (None, "") else _r(b["qty"])
+        if qty <= EPS:
+            raise ValueError(f"Jumlah {c.get('name') or 'bahan'} yang dipakai harus lebih dari nol.")
+        pakai[c["material_product_id"]] = {"qty": qty, "roll_ids": list(dict.fromkeys(b.get("roll_ids") or []))}
+    if isi:
+        raise ValueError("Ada bahan yang bukan bagian resep perintah kerja ini. Muat ulang lalu isi lagi.")
+    return roll_jadi, pakai
+
+
+async def _pilihan_cukup(wo: Dict[str, Any], c: Dict[str, Any], pakai: Dict[str, Any]) -> None:
+    """Roll bahan yang ditandai petugas masih bebas dan panjangnya cukup; sebabnya kalimat yang sama dengan layar lain."""
+    from services import pemegang_roll
+    rows = await db.inventory_rolls.find({"id": {"$in": pakai["roll_ids"]}}, {"_id": 0}).to_list(None)
+    if sebab := await pemegang_roll.alasan(rows, abaikan=("makloon", "pesanan", "dokumen", "pindah")):
+        raise ValueError(sebab)
+    layak = {r["id"] async for r in db.inventory_rolls.find(
+        {**eligible_material_q(c["material_product_id"], wo["warehouse_id"], wo["entity_id"]), "id": {"$in": pakai["roll_ids"]}}, {"_id": 0, "id": 1})}
+    if kurang := [r for r in pakai["roll_ids"] if r not in layak]:
+        no = next((r.get("roll_no") for r in rows if r["id"] == kurang[0]), kurang[0])
+        raise ValueError(f"Roll {no} tidak bisa dipakai: bukan bahan ini di gudang produksinya, atau sudah tidak tersedia. Pilih roll lain.")
+    bebas = _r(sum(float(r.get("length_remaining") or 0) - float(r.get("length_reserved") or 0) for r in rows))
+    if bebas + EPS < pakai["qty"]:
+        raise ValueError(f"Roll {c.get('name') or 'bahan'} yang ditandai hanya {bebas:g} {c.get('unit', '')}, sedangkan yang dipakai {pakai['qty']:g}. "
+                         "Tandai roll lain juga, atau perbaiki jumlahnya.")
+
+
+async def _buka_qc(wo: Dict[str, Any], roll_ids: List[str], actor_name: str) -> Dict[str, Any]:
+    """PP-06 (PG-416) — hasil produksi sendiri masuk antrean QC yang sama dengan barang datang: satu tugas dan satu SPK Inspeksi. Aman diulang."""
+    from services import inbound_qc_common as iqc
+    tid = f"wms_{wo['id']}"
+    rolls = await db.inventory_rolls.find({"id": {"$in": roll_ids}}, {"_id": 0}).to_list(None)
+    await db.inventory_rolls.update_many({"id": {"$in": roll_ids}, "status": "quarantine"}, {"$set": {"qc_task_id": tid, "updated_at": now_iso()}})
+    qty = _r(sum(float(r.get("length_remaining") or 0) for r in rolls))
+    wh = await db.warehouses.find_one({"id": wo["warehouse_id"]}, {"_id": 0, "name": 1, "city": 1}) or {}
+    await db.wms_tasks.update_one({"id": tid}, {"$setOnInsert": {
+        "id": tid, "entity_id": wo["entity_id"], "owner_entity_id": wo["entity_id"], "flow_type": "inbound", "source_type": QC_PRODUKSI,
+        "task_subtype": "production_output", "wo_id": wo["id"], "wo_number": wo.get("wo_number", ""), "supplier_name": "Produksi sendiri",
+        "po_id": "", "po_number": "", "product_id": wo["output_product_id"], "product_name": wo.get("output_name", ""), "sku": wo.get("output_sku", ""),
+        "unit": wo.get("output_unit") or (rolls[0].get("unit") if rolls else ""), "warehouse_id": wo["warehouse_id"],
+        "warehouse_name": wh.get("name", ""), "warehouse_city": wh.get("city", ""), "expected_rolls": len(rolls), "qty_rolls": len(rolls),
+        "quantity": qty, "received_qty": qty, "expected_qty": qty, "quarantine_qty": qty, "lot": rolls[0].get("lot", "") if rolls else "",
+        "lot_ids": sorted({r.get("lot_id") for r in rolls if r.get("lot_id")}), "status": "qc_pending", "stages": ["qc_pending", "completed"],
+        "qc_status": "pending", "scan_log": [], "escalation": None, "bin_id": "", "batch": "", "roll_id": "",
+        "created_by": actor_name, "created_at": now_iso(), "updated_at": now_iso()}}, upsert=True)
+    task = await db.wms_tasks.find_one({"id": tid}, {"_id": 0})
+    return {"task_id": tid, **await iqc.ensure_inspection(task, {"name": actor_name, "id": ""})}
+
+
+async def complete_work_order(wo_id: str, scope: Optional[Dict[str, Any]] = None, actor_name: str = "",
+                              hasil: Optional[List[float]] = None, bahan: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """GN-06/IX-11 — klaim WO (released, tanpa kunci) → konsumsi CAS (resep beku, bahan layak) →
-    output → JE, tiap tahap durable di `completion` sehingga retry melanjutkan, bukan menggandakan."""
+    output → JE, tiap tahap durable di `completion` sehingga retry melanjutkan, bukan menggandakan.
+    PP-06 — `hasil` = panjang tiap roll jadi yang sungguh keluar dari mesin; `bahan` = jumlah dan roll bahan yang sungguh dipakai. Kosong =
+    menurut rencana. Hasilnya menunggu QC bila `purchasing.qc_on_receipt` menyala, sama dengan barang PO dan makloon."""
     wo = await db.mfg_work_orders.find_one({"id": wo_id, **(scope or {})}, {"_id": 0})
     if not wo:
         raise ValueError("Work Order tidak ditemukan.")
@@ -594,13 +680,16 @@ async def complete_work_order(wo_id: str, scope: Optional[Dict[str, Any]] = None
     # PK-37 (K-03) — PERIKSA periode buku hari ini sebelum klaim & konsumsi bahan (HTTP 409; ValueError = 400 di router).
     from services.book_date import periksa_periode_dokumen_409
     await periksa_periode_dokumen_409(entity_id, None, jenis="hasil produksi")
-    planned_qty = _r(wo["planned_qty"])
+    roll_jadi, pakai = _isian_hasil(wo, hasil, bahan)
+    produced = _r(sum(roll_jadi))
     stage = (wo.get("completion") or {}).get("stage", "")
 
     if stage not in ("consumed", "output"):
         await _gudang_siap(warehouse_id, entity_id)
         for c in comps:  # fail-fast 400 sebelum klaim & mutasi
-            need = _r(c["qty_per_unit"] * planned_qty)
+            need = pakai[c["material_product_id"]]["qty"]
+            if pakai[c["material_product_id"]]["roll_ids"]:
+                await _pilihan_cukup(wo, c, pakai[c["material_product_id"]])
             avail = await _available_qty(c["material_product_id"], warehouse_id, entity_id)
             if avail + EPS < need:
                 from services import hak_roll   # G5-B — sebutkan pesanan yang berhak atas selebihnya
@@ -611,7 +700,8 @@ async def complete_work_order(wo_id: str, scope: Optional[Dict[str, Any]] = None
                                  f"butuh {need:g} {c.get('unit', '')}, tersedia {avail:g} (roll ditahan QC/dipesan tidak dihitung).")
 
     wo = await atomic_claim.claim("mfg_work_orders", wo_id, "complete", precondition={"status": WO_RELEASED},
-                                  actor=actor_name, niat={"isian": {"actor_name": actor_name}})
+                                  actor=actor_name, niat={"isian": {"actor_name": actor_name, "hasil": roll_jadi, "bahan": [
+                                      {"material_product_id": k, **v} for k, v in pakai.items()]}})
     comp = dict(wo.get("completion") or {})
     try:
         if comp.get("stage") not in ("consumed", "output"):
@@ -622,9 +712,9 @@ async def complete_work_order(wo_id: str, scope: Optional[Dict[str, Any]] = None
             consumed: List[Dict[str, Any]] = []
             try:
                 for c in comps:
-                    need = _r(c["qty_per_unit"] * planned_qty)
-                    qty, val, lots_in = await _consume_material(c["material_product_id"], warehouse_id,
-                                                                entity_id, need, wo_id, comp["op_id"])
+                    need = pakai[c["material_product_id"]]["qty"]
+                    qty, val, lots_in = await _consume_material(c["material_product_id"], warehouse_id, entity_id, need, wo_id,
+                                                                comp["op_id"], pakai[c["material_product_id"]]["roll_ids"])
                     consumed.append({"material_product_id": c["material_product_id"], "sku": c.get("sku", ""),
                                      "name": c.get("name", ""), "unit": c.get("unit", "meter"),
                                      "qty": qty, "value": round(val, 2), "lot_ids": lots_in})
@@ -632,7 +722,8 @@ async def complete_work_order(wo_id: str, scope: Optional[Dict[str, Any]] = None
                 await reverse_operation(comp["op_id"])
                 await db.mfg_work_orders.update_one({"id": wo_id}, {"$unset": {"completion": "", atomic_claim.LOCK: ""}})
                 raise HTTPException(status_code=409, detail=f"{exc} Tidak ada stok yang berubah.") from exc
-            comp.update({"stage": "consumed", "consumed": consumed})
+            from services import inbound_qc_common as iqc
+            comp.update({"stage": "consumed", "consumed": consumed, "qc": await iqc.qc_on_receipt_enabled(entity_id)})
             await db.mfg_work_orders.update_one({"id": wo_id}, {"$set": {"completion": comp}})
 
         consumed = comp["consumed"]
@@ -640,21 +731,28 @@ async def complete_work_order(wo_id: str, scope: Optional[Dict[str, Any]] = None
         material_lot_ids: List[str] = []
         for c in consumed:
             material_lot_ids.extend([lot for lot in c.get("lot_ids", []) if lot not in material_lot_ids])
-        overhead_cost = round(_r(wo.get("overhead_per_unit")) * planned_qty, 2)
+        overhead_cost = round(_r(wo.get("overhead_per_unit")) * produced, 2)
         total_cost = round(material_cost + overhead_cost, 2)
-        unit_cost = round(total_cost / planned_qty, 4) if planned_qty > 0 else 0.0
+        unit_cost = round(total_cost / produced, 4)
 
-        roll = await db.inventory_rolls.find_one(
-            {"acquired.via": "production_output", "acquired.ref_id": wo_id}, {"_id": 0})
-        # G7-T2 — id tetap: diteruskan sesudah server mati menuntaskan roll yang sama, beserta mutasi dan saldonya
-        roll = await roll_service.create_inbound_roll(
-            wo["output_product_id"], warehouse_id, entity_id, planned_qty, roll_id=(roll or {}).get("id") or f"roll_{wo_id}",
-            acquired_via="production_output", ref_id=wo_id, created_by=actor_name or "System", lot=(roll or {}).get("lot") or "",
-            unit_cost=unit_cost, lot_source="production",
-            lot_source_ref={"type": "work_order", "id": wo_id, "number": wo.get("wo_number", "")},
-            parent_lot_ids=material_lot_ids)
-        comp.update({"stage": "output", "roll_id": roll["id"]})
+        ada = await db.inventory_rolls.find_one({"acquired.via": "production_output", "acquired.ref_id": wo_id}, {"_id": 0, "id": 1, "lot": 1}, sort=[("id", 1)]) or {}
+        lot, pertama = ada.get("lot") or "", ada.get("id") or f"roll_{wo_id}"
+        rolls: List[Dict[str, Any]] = []
+        for i, panjang in enumerate(roll_jadi):
+            # G7-T2 — id tetap: diteruskan sesudah server mati menuntaskan roll yang sama, beserta mutasi dan saldonya
+            r = await roll_service.create_inbound_roll(
+                wo["output_product_id"], warehouse_id, entity_id, panjang, roll_id=f"roll_{wo_id}_{i + 1}" if i else pertama,
+                acquired_via="production_output", ref_id=wo_id, created_by=actor_name or "System", lot=lot,
+                unit_cost=unit_cost, lot_source="production", status="quarantine" if comp.get("qc") else "available",
+                lot_source_ref={"type": "work_order", "id": wo_id, "number": wo.get("wo_number", "")},
+                parent_lot_ids=material_lot_ids)
+            lot = lot or r.get("lot") or ""      # semua roll satu perintah kerja satu lot
+            rolls.append(r)
+        roll = rolls[0]
+        comp.update({"stage": "output", "roll_id": roll["id"], "roll_ids": [r["id"] for r in rolls]})
         await db.mfg_work_orders.update_one({"id": wo_id}, {"$set": {"completion": comp}})
+        if comp.get("qc"):
+            comp["qc_tugas"] = await _buka_qc(wo, comp["roll_ids"], actor_name)
 
         je = await gl_service.post_production_output(
             wo_id=wo_id, entity_id=entity_id, overhead=overhead_cost, label=wo.get("wo_number", ""))
@@ -669,7 +767,7 @@ async def complete_work_order(wo_id: str, scope: Optional[Dict[str, Any]] = None
 
     await db.mfg_work_orders.update_one({"id": wo_id}, atomic_claim.finish_set({
         "status": WO_COMPLETED, "consumed": consumed, "completion": {**comp, "stage": "done"},
-        "produced_roll_ids": [roll["id"]], "produced_qty": planned_qty,
+        "produced_roll_ids": comp["roll_ids"], "produced_qty": produced, "qc": comp.get("qc_tugas") or {},
         "output_lot_id": roll.get("lot_id", ""), "output_lot_number": roll.get("lot", ""),
         "input_lot_ids": material_lot_ids,
         "material_cost": material_cost, "overhead_cost": overhead_cost,

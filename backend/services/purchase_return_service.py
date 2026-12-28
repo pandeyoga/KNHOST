@@ -71,6 +71,7 @@ def _tolak_beda_pemasok(ret: Dict[str, Any], po: Optional[Dict[str, Any]], langk
 async def create_purchase_return(payload, created_by: str, doc_id: str = "") -> Dict[str, Any]:
     """Buat dokumen retur beli (draft/pending). `doc_id` (G7-T2) = id tetap: diulang sesudah server mati tidak membuat yang kedua."""
     if doc_id and (ada := await db.purchase_returns.find_one({"id": doc_id}, {"_id": 0})):
+        await _pegang.ajukan(ada, created_by)
         return await _taut_asal(ada)
     supplier_id = payload.supplier_id
     supplier_name = ""
@@ -230,6 +231,11 @@ async def create_purchase_return(payload, created_by: str, doc_id: str = "") -> 
         "created_at": now, "updated_at": now,
     }
     await db.purchase_returns.insert_one(doc)
+    try:
+        await _pegang.ajukan(doc, created_by)
+    except ValueError:
+        await db.purchase_returns.delete_one({"id": ret_id, "status": "pending_approval", "saga_lock": {"$exists": False}})
+        raise
     return await _taut_asal(doc)
 
 
@@ -307,6 +313,11 @@ async def submit_purchase_return(return_id: str, submitted_by: str = "") -> Dict
                                  set_fields={"submitted_at": now_iso(), "submitted_by": submitted_by})
     if not doc:
         raise ValueError("Retur baru saja berubah oleh pengguna lain — muat ulang.")
+    try:
+        await _pegang.ajukan(doc, submitted_by)
+    except ValueError as exc:
+        await _prds.transition(return_id, "submit_batal", "draft", actor_name=submitted_by, note=str(exc)[:300], frm=["pending_approval"])
+        raise
     return safe_doc(doc)
 
 
@@ -357,8 +368,9 @@ async def _tuntaskan_setuju(ret: Dict[str, Any], n: Dict[str, Any]) -> None:
         return
     try:
         await _pegang.tahan(ret, n["actor"])
-    except ValueError as exc:
-        await _pegang.lepas(ret, n["actor"], f"persetujuan retur {ret.get('number', '')} tidak jadi")
+    except ValueError as exc:      # yang sudah ditahan sejak diajukan tetap ditahan: returnya masih menunggu
+        if ret["status"] != "pending_approval":
+            await _pegang.lepas(ret, n["actor"], f"persetujuan retur {ret.get('number', '')} tidak jadi")
         raise _niat.belum_berubah(exc)
     if not await _prds.transition(ret["id"], "approve", "approved", actor_name=n["actor"], note=n["notes"], frm=["draft", "pending_approval"],
                                   set_fields={"approved_by": n["actor"], "approved_at": now_iso(), "decision_notes": n["notes"],
@@ -1024,6 +1036,7 @@ async def delete_purchase_return(return_id: str, *, boleh: Tuple[str, ...] = ("d
     if not (await db.purchase_returns.delete_one({"id": return_id, "status": ret["status"], "saga_lock": {"$exists": False}})).deleted_count:
         await _taut_asal(ret)   # P2-A — sedang disetujui orang lain (rollnya sudah ditahan)
         raise ValueError("Retur baru saja berubah oleh pengguna lain — muat ulang.")
+    await _pegang.lepas(ret, "Sistem", f"retur {ret.get('number', '')} dihapus")   # PP-06 — ditahan sejak diajukan
     return {"id": return_id, "number": ret.get("number", ""), "deleted": True}
 
 
@@ -1048,6 +1061,7 @@ async def _tuntaskan_tolak(ret: Dict[str, Any], n: Dict[str, Any]) -> None:
             ret["id"], "reject", "rejected", actor_name=n["actor"], note=n["reason"],
             set_fields={"rejected_by": n["actor"], "rejected_at": now_iso(), "reject_reason": n["reason"]}):
         raise ValueError("Retur baru saja berubah oleh pengguna lain — muat ulang.")
+    await _pegang.lepas(ret, n["actor"], f"retur {ret.get('number', '')} ditolak")   # PP-06 — ditahan sejak diajukan
     # FIX-6 — pembalikan jelas: retur dari TOLAK QC ditolak → roll yang dipisah kembali ke gudang sebagai rusak.
     from services import purchase_return_remedy as _prr
     back = await _prr.on_reject(ret, n["actor"], n["reason"])
