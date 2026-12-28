@@ -1,4 +1,4 @@
-"""Probe runtime sesi 9: klaim ship-to-supplier · simulate-payment · closing reopen/reclose;
+"""Probe runtime sesi 9: klaim ship-to-supplier · pembayaran kembar · closing reopen/reclose;
 riwayat sampel di 360 pelanggan; inbound complete mengembalikan created_rolls.
 Jalankan: python scripts/probe_sesi9.py"""
 import asyncio
@@ -8,6 +8,8 @@ import sys
 import uuid
 
 import httpx
+
+from bantu_bayar import bayar
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 for line in (ROOT / "frontend/.env").read_text().splitlines():
@@ -37,20 +39,17 @@ async def main():
     db = MongoClient(os.environ.get("MONGO_URL", "mongodb://localhost:27017"))[os.environ.get("DB_NAME", "test_database")]
     admin = await login("admin@kainnusantara.id")
 
-    # ── simulate-payment: kunci → 409; balapan → satu 200; paid_total tepat 1× ──
+    # ── pembayaran: satu simpanan ditekan dua kali → satu 200; paid_total tepat 1× ──
     so = db.sales_orders.find_one({"entity_id": "ent_ksc", "status": {"$in": ["confirmed", "shipped", "done", "delivered"]}, "payment_status": {"$ne": "paid"},
                                    "saga_lock": {"$exists": False}, "order_type": {"$ne": "sample"}}, {"_id": 0})
     check("ada SO KSC belum lunas untuk uji", bool(so))
     if so:
         gt = float(so.get("grand_total") or 0); paid = float(so.get("paid_total") or 0); amt = round(min(1000.0, max(gt - paid, 1.0)), 2)
-        db.sales_orders.update_one({"id": so["id"]}, {"$set": {"saga_lock": LOCK}})
-        r = await admin.post(f"/sales-orders/{so['id']}/simulate-payment", json={"amount": amt, "method": "transfer", "created_by": "probe"})
-        check("simulate-payment saat terkunci → 409 SAGA_IN_PROGRESS", r.status_code == 409 and "SAGA_IN_PROGRESS" in r.text, f"{r.status_code} {r.text[:100]}")
-        await admin.post(f"/saga-locks/sales_orders/{so['id']}/release")
-        rs = await asyncio.gather(*[admin.post(f"/sales-orders/{so['id']}/simulate-payment", json={"amount": amt, "method": "transfer", "created_by": "probe"}) for _ in range(2)])
+        kunci = f"probe9-{uuid.uuid4().hex}"
+        rs = await asyncio.gather(*[bayar(admin, db, so, amt, kunci) for _ in range(2)])
         codes = sorted(x.status_code for x in rs)
         after = db.sales_orders.find_one({"id": so["id"]}, {"_id": 0, "paid_total": 1, "saga_lock": 1})
-        check("2× simulate-payment bersamaan → satu 200 + satu 409; paid_total naik tepat 1×", codes == [200, 409] and round(float(after["paid_total"]) - paid, 2) == amt and "saga_lock" not in after, f"{codes} paid {paid}→{after['paid_total']}")
+        check("2× pembayaran yang sama bersamaan → tidak ada 5xx; paid_total naik tepat 1×", codes in ([200, 200], [200, 409]) and round(float(after["paid_total"]) - paid, 2) == amt and "saga_lock" not in after, f"{codes} paid {paid}→{after['paid_total']}")
 
     # ── ship-to-supplier: kunci → 409/400 ──
     pret = db.purchase_returns.find_one({"supplier_flow": True}, {"_id": 0, "id": 1}) or db.purchase_returns.find_one({}, {"_id": 0, "id": 1})

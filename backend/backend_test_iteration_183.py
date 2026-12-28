@@ -3,7 +3,7 @@
 
 Tests:
 1. GET /api/inventory/movements?movement_type=sample_issue (new filtering param)
-2. GET /api/onboarding for 4 roles (Indonesian localization)
+2. GET /api/desks/me for 4 roles (Indonesian localization)
 3. Backend regression (main endpoints health check)
 """
 import os
@@ -87,8 +87,8 @@ def test_movement_type_filter(warehouse):
     ok("movement_type filter works with pagination", r3.status_code == 200, r3.text[:200])
 
 
-def test_onboarding_localization(tokens):
-    print("\n=== TEST: GET /api/onboarding - Indonesian localization ===")
+def test_kotak_kerja_localization(tokens):
+    print("\n=== TEST: GET /api/desks/me - bahasa Indonesia (`/onboarding` ditutup PP-02) ===")
     
     forbidden_words = [
         "task queue", "inbound", "outbound", "Advance", "confirmed", "dispatched",
@@ -96,14 +96,14 @@ def test_onboarding_localization(tokens):
     ]
     
     for role in ["admin", "sales", "warehouse", "manager"]:
-        r = get(tokens[role], "/onboarding")
-        ok(f"GET /onboarding ({role}) 200", r.status_code == 200, r.text[:200])
+        r = get(tokens[role], "/desks/me")
+        ok(f"GET /desks/me ({role}) 200", r.status_code == 200, r.text[:200])
         
         if r.status_code != 200:
             continue
             
         data = r.json()
-        text = str(data).lower()
+        text = " ".join(str(q.get(k) or "") for q in data.get("queues", []) for k in ("label", "hint", "action_label")).lower()
         
         # Check for Indonesian phrases
         indonesian_phrases = [
@@ -111,12 +111,12 @@ def test_onboarding_localization(tokens):
             "barang masuk", "barang keluar", "pesanan", "terkirim", "terkonfirmasi"
         ]
         has_indonesian = any(phrase in text for phrase in indonesian_phrases)
-        ok(f"onboarding ({role}) contains Indonesian text", has_indonesian, 
+        ok(f"kotak kerja ({role}) contains Indonesian text", has_indonesian, 
            f"sample: {text[:150]}")
         
         # Check for forbidden English words (except 'Scan' which is allowed)
         found_forbidden = [w for w in forbidden_words if w.lower() in text and "scan" not in w.lower()]
-        ok(f"onboarding ({role}) has no forbidden English words", 
+        ok(f"kotak kerja ({role}) has no forbidden English words", 
            len(found_forbidden) == 0,
            f"found: {found_forbidden}")
         
@@ -140,7 +140,7 @@ def test_backend_regression(admin):
         "/uom-conversions/usage",
         "/purchase-returns",
         "/products",
-        "/onboarding",
+        "/desks/me",
         "/rnd/meta",
         "/rnd/specs",
         "/rnd/samples",
@@ -201,7 +201,7 @@ def main():
         tokens[role] = login(role)
     
     test_movement_type_filter(tokens["warehouse"])
-    test_onboarding_localization(tokens)
+    test_kotak_kerja_localization(tokens)
     test_backend_regression(tokens["admin"])
     test_data_baseline(tokens["admin"])
     

@@ -5,7 +5,7 @@ Backend Test — FASE F Final (Entity Scoping + Localization)
 Tests:
 1. Entity-scoping (F0-C) for 3 fixed endpoints
 2. Backend regression - main endpoints return 200
-3. Localization - onboarding returns Indonesian labels
+3. Localization - Kotak Kerja (`/desks/me`) berbahasa Indonesia
 """
 import os
 import sys
@@ -241,12 +241,12 @@ def test_backend_regression(token: str):
 # 3. Localization Tests
 # ─────────────────────────────────────────────────────────────────────────────
 def test_localization(tokens: Dict[str, str]):
-    """Test onboarding endpoint returns Indonesian labels"""
+    """Kotak Kerja berbahasa Indonesia (daftar pengenalan `/onboarding` ditutup PP-02; daftar kerjanya kini `/desks/me`)."""
     print("\n" + "=" * 70)
-    print("  3. LOCALIZATION — Onboarding Labels")
+    print("  3. LOCALIZATION — Label Kotak Kerja")
     print("=" * 70)
     
-    # English words that should NOT appear in onboarding
+    # English words that should NOT appear
     forbidden_english = [
         "task queue", "inbound", "outbound", "Advance", "confirmed", "dispatched",
         "Check", "Process", "Create", "Scan", "Dispatch", "Review", "Run", "Export"
@@ -262,20 +262,20 @@ def test_localization(tokens: Dict[str, str]):
                         ("sales", "sales@kainnusantara.id"),
                         ("warehouse", "warehouse@kainnusantara.id"),
                         ("manager", "manager@kainnusantara.id")]:
-        print(f"\n── Testing {role} onboarding ──")
-        r = get(tokens[role], "/onboarding")
+        print(f"\n── Testing {role} kotak kerja ──")
+        r = get(tokens[role], "/desks/me")
         if not r or r.status_code != 200:
-            bad(f"{role} onboarding → HTTP {r.status_code if r else 'ERROR'}")
+            bad(f"{role} kotak kerja → HTTP {r.status_code if r else 'ERROR'}")
             continue
         
-        ok(f"{role} onboarding → HTTP 200")
+        ok(f"{role} kotak kerja → HTTP 200")
         data = r.json()
-        items = data.get("items", [])
+        items = data.get("queues", [])
         
         # Check all labels and descriptions
         all_text = ""
         for item in items:
-            all_text += item.get("label", "") + " " + item.get("description", "") + " "
+            all_text += " ".join(str(item.get(k) or "") for k in ("label", "hint", "action_label")) + " "
         
         # Check for forbidden English words
         found_english = []
@@ -284,9 +284,9 @@ def test_localization(tokens: Dict[str, str]):
                 found_english.append(word)
         
         if found_english:
-            bad(f"{role} onboarding contains English words: {found_english}")
+            bad(f"{role} kotak kerja contains English words: {found_english}")
         else:
-            ok(f"{role} onboarding has NO forbidden English words")
+            ok(f"{role} kotak kerja has NO forbidden English words")
         
         # Check for expected Indonesian words
         found_indonesian = []
@@ -295,11 +295,11 @@ def test_localization(tokens: Dict[str, str]):
                 found_indonesian.append(word)
         
         if len(found_indonesian) >= 3:  # At least 3 Indonesian words
-            ok(f"{role} onboarding contains Indonesian words: {found_indonesian[:5]}")
+            ok(f"{role} kotak kerja contains Indonesian words: {found_indonesian[:5]}")
         else:
-            bad(f"{role} onboarding lacks Indonesian words (found: {found_indonesian})")
+            bad(f"{role} kotak kerja lacks Indonesian words (found: {found_indonesian})")
         
-        info(f"  {role} has {len(items)} onboarding tasks")
+        info(f"  {role} has {len(items)} antrean")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
