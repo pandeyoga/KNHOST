@@ -3,7 +3,7 @@
  * hanya bila raknya memang dibagi-bagi. Layar sehari-hari tetap untuk dilihat. Menyimpan lewat satu pintu (`useSusunan`); rak yang berisi atau dipakai tugas
  * ditolak dihapus oleh server.
  */
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import Button, { IconButton } from "../../../components/Button";
 import FormModal from "../../../components/FormModal";
@@ -15,7 +15,7 @@ import { Centang } from "../formParts";
 import NodeRulesEditor from "./NodeRulesEditor";
 import { uid } from "./locUtils";
 import { namaPendek } from "./denah";
-import { awalanKode, bagian, buatRak, kodeBerikut, kodeBin, namaBerikut } from "./susunan";
+import { awalanKode, bagian, buatRak, kodeBerikut, kodeBin, kunciKode, namaBerikut, rapikanKode } from "./susunan";
 
 const ZONA_BARU = "__baru__";
 const BATAS_BIN = 2000;   // satu kali tambah
@@ -55,8 +55,8 @@ export function TambahRak({ zones, zonaAwal, susunan, onClose, onJadi }) {
   const jumlah = isian.banyak * (f.dibagi ? isian.tingkat * isian.kotak : 1);
   const baru = useMemo(() => (jumlah > 0 && jumlah <= BATAS_BIN && isian.kode ? buatRak(isian) : []), [JSON.stringify(isian), jumlah]);   // eslint-disable-line react-hooks/exhaustive-deps
   const kode = kodeBin(baru);
-  const ada = useMemo(() => new Set(zones.flatMap((z) => kodeBin(z.racks)).map((k) => k.toLowerCase())), [zones]);
-  const kembar = kode.filter((k) => ada.has(k.toLowerCase()));
+  const ada = useMemo(() => new Set(zones.flatMap((z) => kodeBin(z.racks)).map(kunciKode)), [zones]);
+  const kembar = kode.filter((k) => ada.has(kunciKode(k)));
   const simpan = async () => {
     const idZona = zona === ZONA_BARU ? uid("zone") : zona;
     const ok = await susunan.simpan((n) => {
@@ -111,14 +111,18 @@ const Kaki = ({ hapus, sebab, susunan, bisa, onSimpan, testId }) => ({ tutup }) 
 );
 const aturanDari = (v, zona) => ({ function: v.function, rules: v.rules, ...(zona ? { storage_form: v.storage_form || "" } : {}) });
 
+/** Susunan saat jendela ini dibuka: pembanding di setiap simpan, juga sesudah layarnya memuat ulang diam-diam. */
+const useAwal = (susunan) => useRef(susunan.dasar).current;
+
 export function UbahZona({ zona, susunan, onClose, onHapus }) {
+  const awal = useAwal(susunan);
   const [d, setD] = useState(() => salin(zona.node));
   const simpan = async () => {
-    if (await susunan.simpan((n) => { Object.assign(bagian(n, zona.id), { name: d.name.trim(), ...aturanDari(d, true) }); }, { sentuh: [zona.id] })) onClose();
+    if (await susunan.simpan((n) => { Object.assign(bagian(n, zona.id), { name: d.name.trim(), ...aturanDari(d, true) }); }, { awal, sentuh: [{ id: zona.id, sendiri: true }] })) onClose();
   };
-  const hapus = async () => {
+  const hapus = async () => {   // rak yang baru ditambahkan orang lain di baris ini tidak ikut terhapus tanpa terlihat
     if (!await askConfirm({ title: `Hapus ${zona.nama}?`, message: `${formatQty(zona.lemari.length)} rak di dalamnya ikut dihapus.`, confirmLabel: "Hapus baris", danger: true })) return;
-    if (await susunan.simpan((n) => { n.splice(n.findIndex((z) => z.id === zona.id), 1); }, { sentuh: [zona.id], kabar: `${zona.nama} dihapus` })) onHapus();
+    if (await susunan.simpan((n) => { n.splice(n.findIndex((z) => z.id === zona.id), 1); }, { awal, sentuh: [zona.id], kabar: `${zona.nama} dihapus` })) onHapus();
   };
   return (
     <FormModal open onClose={onClose} testId="lp-zona" size="sm" title={`Ubah ${zona.nama}`} error={susunan.galat} busy={susunan.sibuk}
@@ -133,7 +137,8 @@ export function UbahZona({ zona, susunan, onClose, onHapus }) {
 }
 
 export function UbahLemari({ lemari, zones, susunan, onClose, onHapus, onPindah }) {
-  const [d, setD] = useState(() => salin(lemari.node));
+  const awal = useAwal(susunan);
+  const [d, setD] = useState(() => { const { pos, ...isi } = salin(lemari.node); return isi; });   // letaknya di denah diatur di Atur denah, tidak ikut dikirim dari sini
   const [zona, setZona] = useState(lemari.zona);
   const [batas, setBatas] = useState("");
   const isi = useMemo(() => Object.fromEntries(lemari.rak.flatMap((l) => l.bins.map((b) => [b.id, b.roll]))), [lemari]);
@@ -146,20 +151,20 @@ export function UbahLemari({ lemari, zones, susunan, onClose, onHapus, onPindah 
   const simpan = async () => {
     const ok = await susunan.simpan((n) => {
       const asal = n.find((z) => z.racks.some((r) => r.id === lemari.id)), i = asal.racks.findIndex((r) => r.id === lemari.id);
-      const isiBaru = { ...asal.racks[i], ...d, name: d.name.trim() };
-      if (zona === asal.id) asal.racks[i] = isiBaru;
+      const isiBaru = { ...asal.racks[i], ...d, name: d.name.trim(), levels: d.levels.map((l) => ({ ...l, bins: l.bins.map((b) => ({ ...b, code: rapikanKode(b.code) })) })) };
+      if (zona === lemari.zona) asal.racks[i] = isiBaru;
       else {
         const tuju = bagian(n, zona);
         if (!tuju) return "Baris tujuannya sudah dihapus orang lain. Pilih baris lain.";
         asal.racks.splice(i, 1); tuju.racks.push(isiBaru);
       }
       return undefined;
-    }, { sentuh: [lemari.id] });
+    }, { awal, sentuh: [lemari.id] });
     if (ok) { if (zona !== lemari.zona) onPindah(zona); onClose(); }
   };
   const hapus = async () => {
     if (!await askConfirm({ title: `Hapus ${lemari.nama}?`, message: lemari.jumlah.bin > 1 ? `${formatQty(lemari.jumlah.bin)} kotak kosong di dalamnya ikut dihapus.` : "Label raknya tidak berlaku lagi.", confirmLabel: "Hapus rak", danger: true })) return;
-    if (await susunan.simpan((n) => { const z = n.find((x) => x.racks.some((r) => r.id === lemari.id)); z.racks.splice(z.racks.findIndex((r) => r.id === lemari.id), 1); }, { sentuh: [lemari.id], kabar: `${lemari.nama} dihapus` })) onHapus();
+    if (await susunan.simpan((n) => { const z = n.find((x) => x.racks.some((r) => r.id === lemari.id)); z.racks.splice(z.racks.findIndex((r) => r.id === lemari.id), 1); }, { awal, sentuh: [lemari.id], kabar: `${lemari.nama} dihapus` })) onHapus();
   };
   return (
     <FormModal open onClose={onClose} testId="lp-lemari" size={dibagi ? "lg" : "md"} title={`Ubah ${lemari.nama}`} error={susunan.galat} busy={susunan.sibuk}
@@ -203,8 +208,9 @@ export function UbahLemari({ lemari, zones, susunan, onClose, onHapus, onPindah 
   );
 }
 
-/** Batas isi untuk satu rak, satu baris, atau seluruh gudang sekaligus. Bawaannya hanya yang belum punya batas, supaya yang sudah diatur tidak tertimpa. */
-export function IsiBatas({ tujuan, susunan, onClose }) {
+/** Batas isi untuk satu rak, satu baris, atau seluruh gudang sekaligus. Bawaannya hanya yang belum punya batas, supaya yang sudah diatur (juga oleh orang lain barusan) tidak tertimpa. */
+export function IsiBatas({ tujuan, zones, susunan, onClose }) {
+  const awal = useAwal(susunan);
   const [batas, setBatas] = useState("");
   const [timpa, setTimpa] = useState(false);
   const j = tujuan.jumlah, kena = timpa ? j.bin : j.tanpaBatas, kata = tujuan.kotak ? "kotak" : "rak";
@@ -214,7 +220,7 @@ export function IsiBatas({ tujuan, susunan, onClose }) {
       if (!x) return "Bagian ini sudah dihapus orang lain. Tutup jendela ini, lalu lihat susunan terbarunya.";
       (x.racks || [x]).forEach((r) => r.levels.forEach((l) => l.bins.forEach((b) => { if (timpa || !b.capacity_rolls) b.capacity_rolls = bulat(batas); })));
       return undefined;
-    }, { sentuh: tujuan.id ? [tujuan.id] : [], kabar: `Batas isi ${formatQty(kena)} ${kata} tersimpan` });
+    }, { awal, sentuh: !timpa ? [] : tujuan.id ? [tujuan.id] : zones.map((z) => z.id), kabar: `Batas isi ${formatQty(kena)} ${kata} tersimpan` });
     if (ok) onClose();
   };
   return (
@@ -230,23 +236,24 @@ export function IsiBatas({ tujuan, susunan, onClose }) {
 }
 
 export function UbahBin({ bin, zones, susunan, onClose, onHapus, onPindah }) {
+  const awal = useAwal(susunan);
   const [d, setD] = useState(() => salin(bin.node));
   const rak = useMemo(() => pilihTingkat(zones), [zones]);
-  const asal = useMemo(() => zones.flatMap((z) => z.racks.flatMap((r) => r.levels)).find((l) => l.bins.some((b) => b.id === bin.id))?.id || "", [zones, bin.id]);
+  const [asal] = useState(() => zones.flatMap((z) => z.racks.flatMap((r) => r.levels)).find((l) => l.bins.some((b) => b.id === bin.id))?.id || "");
   const [tuju, setTuju] = useState(asal);
   const simpan = async () => {
     const ok = await susunan.simpan((n) => {
       const semua = n.flatMap((z) => z.racks.flatMap((r) => r.levels)), dari = semua.find((l) => l.bins.some((b) => b.id === bin.id)), ke = semua.find((l) => l.id === tuju);
       if (!ke) return "Tingkat tujuannya sudah dihapus orang lain. Pilih yang lain.";
-      const i = dari.bins.findIndex((b) => b.id === bin.id), baru = { ...dari.bins[i], code: d.code.trim(), capacity_rolls: d.capacity_rolls || null, ...aturanDari(d) };
+      const i = dari.bins.findIndex((b) => b.id === bin.id), baru = { ...dari.bins[i], code: rapikanKode(d.code), capacity_rolls: d.capacity_rolls || null, ...aturanDari(d) };
       if (dari === ke) dari.bins[i] = baru; else { dari.bins.splice(i, 1); ke.bins.push(baru); }
       return undefined;
-    }, { sentuh: [bin.id] });
+    }, { awal, sentuh: [bin.id] });
     if (ok) { if (tuju !== asal) { const r = rak.find((x) => x.value === tuju); onPindah({ zona: r.zona, lemari: r.lemari }); } onClose(); }
   };
   const hapus = async () => {
     if (!await askConfirm({ title: `Hapus kotak ${bin.kode}?`, message: "Label kotaknya tidak berlaku lagi.", confirmLabel: "Hapus kotak", danger: true })) return;
-    if (await susunan.simpan((n) => { n.forEach((z) => z.racks.forEach((r) => r.levels.forEach((l) => { l.bins = l.bins.filter((b) => b.id !== bin.id); }))); }, { sentuh: [bin.id], kabar: `Kotak ${bin.kode} dihapus` })) onHapus();
+    if (await susunan.simpan((n) => { n.forEach((z) => z.racks.forEach((r) => r.levels.forEach((l) => { l.bins = l.bins.filter((b) => b.id !== bin.id); }))); }, { awal, sentuh: [bin.id], kabar: `Kotak ${bin.kode} dihapus` })) onHapus();
   };
   return (
     <FormModal open onClose={onClose} testId="lp-ubahbin" size="sm" title={`Ubah kotak ${bin.kode}`} error={susunan.galat} busy={susunan.sibuk}

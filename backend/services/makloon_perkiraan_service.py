@@ -72,6 +72,8 @@ async def _rantai(product_id: str, entity_id: str, kontrak_pilihan: str = "", rr
                         "metode": est.get("method"), "faktor": _r(est.get("factor"), 6),
                         "susut_pct": est.get("shrinkage_pct"), "sumber_susut": est.get("shrinkage_source"),
                         "hasil_sumber": par.get("sumber"), "_fx": fx, "_st": st})
+    for s in simpul:
+        s["_sebab"] = _sebab_buntu(langkah[s["k"]:])["singkat"]
     return {**rr, "simpul": simpul, "langkah": langkah, "maju": maju, "mesin": mesin}
 
 
@@ -308,9 +310,19 @@ def _baris(s: Dict[str, Any], qty: float, nilai: Optional[float], jasa: Optional
     return {"product_id": s["product_id"], "sku": s["sku"], "name": s["name"], "tahap": s["tahap"],
             "qty": _r(qty, 3), "satuan": s["satuan"], "roll": roll or None, "faktor": s["faktor"],
             "estimasi_jadi": est,
-            "catatan_faktor": "" if f is not None else "Ada langkah yang tidak bisa dihitung (gramasi/lebar kosong).",
+            "catatan_faktor": "" if f is not None else f"Ada langkah yang tidak bisa dihitung ({'susutnya 100%' if '100' in (s.get('_sebab') or '') else 'gramasi/lebar kosong'}).",
             "nilai_bahan": _r(nilai), "biaya_jasa": _r(jasa), "hpp_total": _r(hpp_total),
             "hpp_per_unit": _r(hpp_total / est) if (hpp_total is not None and est) else None}
+
+
+def _sebab_buntu(langkah: List[Dict[str, Any]]) -> Dict[str, str]:
+    """Langkah yang faktornya 0: susutnya 100% (tidak ada hasil), atau gramasi dan lebar barangnya kosong. Dua sebab, dua perbaikan."""
+    buntu = [lg for lg in langkah if float(lg.get("faktor") or 0) <= 0]
+    habis = next((lg for lg in buntu if float(lg.get("susut_pct") or 0) >= 100), None)
+    if habis:
+        return {"singkat": "susutnya 100%", "kalimat": f"Belum bisa dihitung karena susut {habis['tahap']} tercatat {float(habis['susut_pct']):g}%, jadi tidak ada hasilnya. "
+                                                       "Betulkan susutnya di Aturan Hasil Makloon atau di kontrak mitranya."}
+    return {"singkat": "gramasinya kosong", "kalimat": "Belum bisa dihitung karena gramasi atau lebar barangnya kosong. Lengkapi di Produk & Varian."} if buntu else {"singkat": "", "kalimat": ""}
 
 
 async def dari_bahan(product_id: str, *, entity_id: str, qty: Optional[float] = None) -> Dict[str, Any]:
@@ -351,7 +363,7 @@ async def dari_bahan(product_id: str, *, entity_id: str, qty: Optional[float] = 
         items.append({"product_id": pid, "sku": prod.get("sku", ""), "name": prod.get("name", ""),
                       "satuan": prod.get("base_unit", ""), "rute": r["route"]["name"], "faktor": s["faktor"],
                       "qty_bahan": _r(qty, 3), "estimasi_jadi": _r(qty * s["_f"]) if s["_f"] is not None else None,
-                      "langkah": len(r["langkah"]) - s["k"]})
+                      "langkah": len(r["langkah"]) - s["k"], "sebab": _sebab_buntu(r["langkah"][s["k"]:])["singkat"] if s["_f"] is None else ""})
     items.sort(key=lambda x: (x["name"] or "", x["sku"] or ""))
     return {"bahan": {**bahan, "tahap": TAHAP.get(bahan.get("stage") or "", bahan.get("stage") or "")},
             "qty_bahan": _r(qty, 3), "items": items, "reason": "" if items else
@@ -372,7 +384,7 @@ async def kebutuhan(product_id: str, qty: float, *, entity_id: str, bahan_id: st
     steps, maju = r["out_steps"], r["maju"]
     if any(float(fx["est"].get("factor") or 0) <= 0 for fx in maju):
         kurang = [w for n, (st, fx) in enumerate(zip(steps, maju), start=1) if float(fx["est"].get("factor") or 0) <= 0 for w in prs._peringatan(n, st, fx)]
-        return {"ready": False, "reason": "Belum bisa dihitung karena gramasi atau lebar barangnya kosong. Lengkapi di Produk & Varian.", "rincian": kurang,
+        return {"ready": False, "reason": _sebab_buntu(r["langkah"])["kalimat"], "rincian": kurang,
                 "bisa_pilih": False, "produk": kepala, "rantai": [], "asal": r["asal"]}
     m = await prs.bahan_mundur(steps, maju, qty, entity_id, r["mesin"])
     pids = [steps[0]["input_product_id"]] + [st["output_product_id"] for st in steps]

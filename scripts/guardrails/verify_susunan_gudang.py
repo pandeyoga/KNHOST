@@ -3,8 +3,9 @@
 
 1. Susunan (`warehouses.zones`) gudang yang sudah ada hanya ditulis di `PENULIS_SUSUNAN`, dan setiap penulisnya menaikkan `zones_rev`. Tanpa itu dua orang yang
    mengubah susunan bersamaan saling menghapus rak.
-2. `location_service` menulis susunan dengan syarat nomor yang dilihatnya, mengunci kotak yang dihapus, dan membaca ulang susunannya di dalam kunci saat menaruh
-   roll. Roll yang sedang dipindah gudang ditolak.
+2. `location_service` menulis susunan dengan syarat nomor yang dilihatnya, mengunci rak yang dihapus atau diganti kodenya, dan membaca ulang susunannya di dalam
+   kunci saat menaruh roll. Roll yang sedang dipindah gudang ditolak. Kode rak di roll disamakan sesudah susunannya tersimpan (`selaraskan_kode_rak`).
+   Jendela yang mengubah bagian yang sudah ada mengirim keadaan saat ia dibuka (`awal`), jadi menekan Simpan dua kali tidak menimpa ubahan orang lain.
 3. Lokasi Rak: paling banyak empat tab, tanpa kartu angka yang mengulang isinya, dan tanpa pemilih gudang sendiri (gudangnya di bilah atas).
 4. Alamat rak = BARIS dan NOMOR RAK (pemilik, 28 Des 2026); tingkat dan kotak hanya di rak yang memang dibagi. "zona", "bin", "lemari", dan "level" tidak
    ditulis di teks yang dibaca orang.
@@ -30,10 +31,12 @@ PENULIS_SUSUNAN = {PINTU: "pintunya", "services/kategori_rujukan.py": "kategori 
 TULIS = re.compile(r"[\"']\$set[\"']\s*:\s*\{[^{}]*[\"']zones[\"']|\b(?:setel|upd|sets?|patch|data|update)\[[\"']zones[\"']\]\s*=")
 SYARAT = {
     r'"zones_rev":\s*kini': "susunan ditulis tanpa memeriksa nomor yang dilihat pengirimnya",
-    r"for bid in removed:\s*\n\s*await pr\.acquire_bin_lock\(bid": "kotak yang dihapus tidak dikunci terhadap roll yang sedang ditaruh",
+    r"for bid in removed \+ ganti:[^\n]*\n\s*await pr\.acquire_bin_lock\(bid": "rak yang dihapus atau diganti kodenya tidak dikunci terhadap roll yang sedang ditaruh",
+    r"release_bin_lock\(bid\)\n\s*await selaraskan_kode_rak\(": "kode rak yang diganti tidak disamakan di rollnya",
     r"acquire_bin_lock\(bin_id[^\n]*\n(?:(?!release_bin_lock)[\s\S])*?db\.warehouses\.find_one": "susunannya tidak dibaca ulang di dalam kunci saat menaruh roll",
     r'gerak\.get\("id"\)': "roll yang sedang dipindah gudang bisa ditaruh",
 }
+SENTUH = re.compile(r"\{[^{}]*\bsentuh:[^\n]*")
 KATA = re.compile(r"(?<![\w./-])(?:[Bb]in|[Ll]emari|[Ll]evel|[Zz]ona)(?:nya)?(?![\w./-])")
 
 
@@ -77,6 +80,9 @@ def periksa_layar(berkas: Dict[str, str]) -> List[str]:
         if re.search(rf"<{nama}\b", layar):
             out.append(f"{LAYAR} — `{nama}`: {sebab}.")
     for rel, isi in berkas.items():
+        for m in SENTUH.finditer(tanpa_komentar(isi)):
+            if not re.search(r"\bawal\b", m.group(0)):
+                out.append(f"{rel} — `simpan(…, {{ sentuh }})` tanpa `awal`: Simpan kedua menimpa ubahan orang lain.")
         for t in teks_layar(isi):
             m = KATA.search(t)
             if m:
@@ -117,6 +123,8 @@ def self_test() -> int:
         ("bilah tab kedua → MERAH", len(tampil(LAYAR, layar.replace("<PageTabs", "<PageTabs tabs={[]} /><PageTabs", 1))) == 1),
         ("pemilih gudang sendiri → MERAH", len(tampil(LAYAR, layar.replace("<PageHeader", "<KNSelect /><PageHeader", 1))) == 1),
         ("kartu angka → MERAH", len(tampil(LAYAR, layar.replace("<PageHeader", "<MetricRow /><PageHeader", 1))) == 1),
+        ("jendela tanpa `awal` → MERAH", len(tampil(f"{MAP}/A.jsx", "await susunan.simpan(f, { sentuh: [a.id] });")) == 1),
+        ("jendela dengan `awal` → hijau", tampil(f"{MAP}/A.jsx", "await susunan.simpan(f, { awal, sentuh: [a.id] });") == []),
         ("\"Ubah bin\" di antara tag → MERAH", len(tampil(f"{MAP}/A.jsx", "<Button>Ubah bin</Button>")) == 1),
         ("\"12 lemari\" di kalimat → MERAH", len(tampil(f"{MAP}/A.jsx", "const t = `${n} lemari di baris ini`;")) == 1),
         ("nama variabel, testid, dan komentar → hijau", tampil(f"{MAP}/A.jsx", '// satu bin kosong\nconst lemari = r.bin; <b data-testid="lp-ubah-lemari" className="kn-bin x">{lemari.nama}</b>') == []),

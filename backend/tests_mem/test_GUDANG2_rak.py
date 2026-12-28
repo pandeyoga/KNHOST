@@ -300,3 +300,112 @@ async def test_R13_rak_pemeriksaan_saran_terakhir(klien, db, uji):
     r = await uji["roll"]("baru")
     s = _ok(await klien.get("/api/inventory/putaway/suggest", headers=uji["petugas"], params={"roll_id": r}))["suggestions"]
     assert [x["bin_id"] for x in s][-1] == "b_k1" and len(s) == 5
+
+
+async def _simpan_susunan(klien, h, ubah, **isi):
+    j = _ok(await klien.get(f"/api/warehouses/{WH}/locations", headers=h))
+    ubah(j["zones"])
+    return await klien.put(f"/api/warehouses/{WH}/structure", headers=h, json={"zones": j["zones"], "rev": j["rev"], **isi})
+
+
+def _bin(zones, bid):
+    return next(b for z in zones for rk in z["racks"] for lv in rk["levels"] for b in lv["bins"] if b["id"] == bid)
+
+
+async def test_R14_kode_rak_diganti_ikut_di_roll(klien, db, uji):
+    from services import location_service as ls
+    for i, b in (("a", "b_w1"), ("b", "b_w1"), ("c", "b_w2")):
+        await uji["roll"](i, bin_id=b, bin_code=b[2:].upper())
+    await db.cycle_count_sessions.insert_many([
+        {"id": f"cc_gd2_{st}", "warehouse_id": WH, "status": st, "items": [{"id": "i1", "bin_id": "b_w1", "bin_code": "W1"}, {"id": "i2", "bin_id": "b_w2", "bin_code": "W2"}]} for st in ("open", "approved")])
+    await db.manual_receipts.insert_one({"id": "bmm_gd2", "warehouse_id": WH, "status": "draft", "lines": [{"line_id": "x", "bin_id": "b_w1", "bin_code": "W1"}]})
+    try:
+        assert (await _simpan_susunan(klien, uji["kepala"], lambda z: _bin(z, "b_w1").update(code="G-77"))).status_code == 200
+        kode = {r["id"]: r["bin_code"] async for r in db.inventory_rolls.find({"product_id": KAIN})}
+        assert kode == {"gd2_a": "G-77", "gd2_b": "G-77", "gd2_c": "W2"}
+        cc = {d["status"]: [x["bin_code"] for x in d["items"]] async for d in db.cycle_count_sessions.find({"warehouse_id": WH})}
+        assert cc == {"open": ["G-77", "W2"], "approved": ["W1", "W2"]}   # opname yang sudah selesai = riwayat
+        assert (await db.manual_receipts.find_one({"id": "bmm_gd2"}))["lines"][0]["bin_code"] == "G-77"
+        g = _ok(await klien.get("/api/inventory/roll-groups", headers=uji["petugas"], params={"level": "address", "warehouse_id": WH, "q": "GD2-a"}))["groups"]
+        assert g[0]["bin_code"] == "G-77"
+        w = await db.warehouses.find_one({"id": WH})
+        assert w["kode_rak_rev"] == w["zones_rev"]
+        # data lama yang kodenya sudah telanjur berbeda ikut dibetulkan sekali, lalu tidak disentuh lagi
+        await db.inventory_rolls.update_one({"id": "gd2_c"}, {"$set": {"bin_code": "KODE LAMA"}})
+        await db.warehouses.update_one({"id": WH}, {"$unset": {"kode_rak_rev": ""}})
+        assert (await ls.sapu_kode_rak())["roll"] == 1 and (await db.inventory_rolls.find_one({"id": "gd2_c"}))["bin_code"] == "W2"
+        assert (await ls.sapu_kode_rak())["gudang"] == 0
+    finally:
+        await db.cycle_count_sessions.delete_many({"warehouse_id": WH})
+        await db.manual_receipts.delete_many({"warehouse_id": WH})
+
+
+async def test_R15_susunan_lama_dan_spasi_kode(klien, db, uji):
+    """Susunan lama (kotak langsung di rak): bentuknya yang dirapikan layar bukan perpindahan. Kode dirapikan spasinya, dan kembar walau beda spasi ditolak."""
+    z = _zona()
+    for zn in z:
+        for rk in zn["racks"]:
+            rk["bins"] = [b for lv in rk.pop("levels") for b in lv["bins"]]
+    await db.warehouses.update_one({"id": WH}, {"$set": {"zones": z}})
+    await uji["roll"]("isi", bin_id="b_w1", bin_code="W1")
+
+    def tingkat(zones, geser=False):
+        for zn in zones:
+            for rk in zn["racks"]:
+                rk["levels"] = [{"id": f"{rk['id']}_lv1", "name": "Tingkat 1", "bins": rk.pop("bins")}]
+        zones[0]["racks"][0]["pos"] = {"x": 2, "y": 1}
+    assert (await _simpan_susunan(klien, uji["kepala"], tingkat)).status_code == 200   # tanpa ditanya alasan
+    r = await _simpan_susunan(klien, uji["kepala"], lambda q: _bin(q, "b_w2").update(code="  W 1 "))
+    assert r.status_code == 400 and "dipakai dua kali" in _pesan(r)
+    assert (await _simpan_susunan(klien, uji["kepala"], lambda q: _bin(q, "b_w2").update(code="  G  02 "))).status_code == 200
+    assert _bin((await db.warehouses.find_one({"id": WH}))["zones"], "b_w2")["code"] == "G 02"
+    assert (await _simpan_susunan(klien, uji["kepala"], lambda q: _bin(q, "b_w2").update(code="   "))).status_code == 400
+
+
+async def test_R16_alasan_menyebut_paling_banyak_lima_rak(klien, db, uji):
+    z = _zona()
+    z[0]["racks"][0]["levels"][0]["bins"] = [{"id": f"b_m{i}", "code": f"M{i}"} for i in range(40)]
+    await db.warehouses.update_one({"id": WH}, {"$set": {"zones": z}})
+    for i in range(40):
+        await uji["roll"](f"m{i}", bin_id=f"b_m{i}")
+
+    def pindah(q):
+        q[1]["racks"][0]["levels"][0]["bins"] += q[0]["racks"][0]["levels"][0]["bins"]
+        q[0]["racks"][0]["levels"][0]["bins"] = []
+    r = await _simpan_susunan(klien, uji["kepala"], pindah)
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "LOCATION_MIGRATION_REASON"
+    assert "dan 35 rak lagi" in _pesan(r) and len(_pesan(r)) < 900
+    assert (await _simpan_susunan(klien, uji["kepala"], pindah, migration_reason="gudang ditata ulang")).status_code == 200
+
+
+async def test_R17_kedatangan_minta_izin_melihat_gudang(klien, db, uji, akun, sesi, peran_tanpa_acuan):
+    peran = await peran_tanpa_acuan({"product": ["view"]})
+    h = {**await sesi(await akun(peran, entitas=(KSC,))), "X-Entity-Id": KSC}
+    for alamat in ("/api/inventory/putaway/arrivals", "/api/warehouses/isi-rak"):
+        assert (await klien.get(alamat, headers=h, params={"warehouse_id": WH})).status_code == 403
+
+
+
+async def test_R18_unduhan_sama_dengan_layar(klien, db, uji):
+    """Unduhan "Belum punya rak" dan isi satu rak: roll terkirim dan yang kembali ke pemasok tidak ikut, kata cari dan pilihan kedatangan ikut."""
+    await uji["roll"]("ada1", grn_id="grn_x1")
+    await uji["roll"]("ada2", owner_entity_id=KANDA)
+    await uji["roll"]("kirim", status="delivered", grn_id="grn_x1")
+    await uji["roll"]("pemasok", status="returned_supplier")
+    await uji["roll"]("habis", length_remaining=0.0)
+    await uji["roll"]("dirak", bin_id="b_w1", bin_code="W1")
+    await uji["roll"]("dirak_kirim", bin_id="b_w1", bin_code="W1", status="delivered")
+
+    async def unduh(rak, cari="", asal=""):
+        r = await klien.post("/api/export-center/preview", headers=uji["admin"], json={
+            "limit": 200, "dataset": "inventory_rolls", "columns": ["roll_no"], "screen_filter": "roll_di_gudang" + (f":{asal}" if asal else ""), **({"search": cari} if cari else {}),
+            "filter": {"op": "and", "items": [{"field": "warehouse_id", "cmp": "eq", "value": WH}, {"field": "bin_id", "cmp": "eq", "value": rak} if rak else {"field": "bin_id", "cmp": "empty"}]}})
+        assert r.status_code == 200, r.text[:300]
+        berkas = {b["roll_no"] for b in r.json()["rows"]}
+        layar = _ok(await klien.get("/api/inventory/rolls", headers=uji["admin"], params={"page": 1, "page_size": 100, "warehouse_id": WH, "bin_id": rak, "scope": "physical", **({"q": cari} if cari else {}), **({"asal": asal} if asal else {})}))["items"]
+        assert berkas == {x["roll_no"] for x in layar}, (berkas, layar)
+        return berkas
+    assert await unduh("") == {"GD2-ada1", "GD2-ada2"}
+    assert await unduh("", asal="grn_x1") == {"GD2-ada1"}
+    assert await unduh("", cari="ada2") == {"GD2-ada2"}
+    assert await unduh("b_w1") == {"GD2-dirak"}

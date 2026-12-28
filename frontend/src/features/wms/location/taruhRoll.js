@@ -50,12 +50,16 @@ export function bagiRata(total, tujuan, kosong) {
   return tujuan.map((t) => (t.tetap ? t : { ...t, n: n.get(t.bin) }));
 }
 
+/** Roll yang ternyata tercatat di rak lain sejak layarnya dibuka. Yang memegang kainnya boleh tetap menaruhnya: raknya sekarang dikirim sebagai yang dilihat. */
+export const rakBerubah = (gagal) => gagal.filter((g) => g.kode === "RAK_BERUBAH");
+export const dilihatSekarang = (gagal) => Object.fromEntries(gagal.map((g) => [g.roll.id, g.detail?.bin_id || ""]));
+
 /** Menaruh ke beberapa rak berurutan. Rak yang penuh tidak menghentikan rak berikutnya. */
-export async function taruhKeBeberapa(bagian, { alasan = "", kabar } = {}) {
+export async function taruhKeBeberapa(bagian, { alasan = "", dilihat, kabar } = {}) {
   const berhasil = [], gagal = [];
   for (const b of bagian.filter((x) => x.rolls.length)) {
     const sudah = berhasil.length + gagal.length;
-    const h = await taruhRoll(b.rolls, b.bin, { alasan, kabar: (n) => kabar?.(sudah + n) });
+    const h = await taruhRoll(b.rolls, b.bin, { alasan, dilihat, kabar: (n) => kabar?.(sudah + n) });
     berhasil.push(...h.berhasil);
     gagal.push(...h.gagal.map((g) => ({ ...g, bin: b.bin })));
   }

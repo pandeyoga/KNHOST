@@ -20,10 +20,11 @@ import { namaPendek, persenIsi, warnaIsi } from "./denah";
 import GambarRak, { ArtiWarna } from "./GambarRak";
 import HasilCari from "./HasilCari";
 import IsiBin from "./IsiBin";
+import NodeRulesEditor from "./NodeRulesEditor";
 import OrphanPanel from "./OrphanPanel";
 import TaruhKeBin from "./TaruhKeBin";
 import { IsiBatas, TambahRak, UbahBin, UbahLemari, UbahZona } from "./UbahSusunan";
-import { bagianDi, bertingkat, cariBin, lemariBin, semuaBin, susun, teksSisa } from "./susunan";
+import { bagianDi, bertingkat, cariBin, kunciKode, lemariBin, semuaBin, susun, teksSisa } from "./susunan";
 import useSusunan from "./useSusunan";
 
 const BATAS_LABEL = 400;   // satu berkas cetak; lebih dari ini peramban HP kewalahan
@@ -109,7 +110,7 @@ export default function SusunanGudang({ whId, namaGudang, loc, zones, milikPt, n
   };
   // Pindai kode rak lalu Enter = raknya terbuka, tinggal Taruh roll di sini.
   const bukaKode = () => {
-    const t = cari.trim().toLowerCase(), b = t && semuaBin(pohon).find((x) => x.kode.toLowerCase() === t);
+    const t = cari.trim().toLowerCase(), b = t && semuaBin(pohon).find((x) => kunciKode(x.kode) === kunciKode(t));
     if (b) { const l = lemariBin(pohon, b.id); kosongkanCari(); buka({ zona: l.zona, lemari: l.id, bin: b.id }); }
   };
   const cetak = async (bins) => {
@@ -117,6 +118,15 @@ export default function SusunanGudang({ whId, namaGudang, loc, zones, milikPt, n
     if (bins.length > BATAS_LABEL) { setGalatCetak(`${formatQty(bins.length)} label terlalu banyak untuk sekali cetak. Cetak per baris atau per rak.`); return; }
     if (!await printRackLabels(bins, { gudang: namaGudang })) setGalatCetak("Jendela cetaknya ditahan peramban. Izinkan jendela baru untuk alamat ini, lalu tekan Cetak label lagi.");
   };
+  // Bagian yang sedang diubah ternyata sudah dihapus orang lain: jendelanya tidak hilang begitu saja. (Menghapus sendiri menutup jendelanya lebih dulu.)
+  const lenyap = (jendela === "zona" && !zona) || (jendela === "lemari" && !lemari) || (["bin", "taruh"].includes(jendela) && !bin) || (jendela === "batas" && !zona);
+  useEffect(() => {
+    if (!lenyap || susunan.sibuk) return undefined;
+    const t = setTimeout(() => { setJendela(""); setGalatCetak("Bagian yang sedang Anda ubah baru saja dihapus orang lain, jadi isiannya tidak tersimpan."); }, 60);
+    return () => clearTimeout(t);
+  }, [lenyap, susunan.sibuk]);
+  // Petugas tanpa izin susunan tetap bisa membaca aturannya: ia yang menaruh rollnya.
+  const aturan = (node, id, judul) => !bolehUbah && <NodeRulesEditor node={node} testId={id} judul={judul} canEdit={false} />;
   const tutupJendela = () => { setJendela(""); susunan.setGalat(""); };
 
   const ringkas = (j, kata) => bagianDi([j.batas > 0 && !j.tanpaBatas ? `${formatQty(j.roll)} dari ${formatQty(j.batas)} roll` : `${formatQty(j.roll)} roll`, kata && `${formatQty(j.terisi)} dari ${formatQty(j.bin)} ${kata} terisi`,
@@ -143,6 +153,7 @@ export default function SusunanGudang({ whId, namaGudang, loc, zones, milikPt, n
       <>
         <Kepala judul={lemari.nama || "Rak tanpa nama"} ket={kalimat([`${zona.nama}.`, ringkas(j, dibagi && "kotak"), satuBin?.fungsi && `${satuBin.fungsi}.`])}>
           <Button kecil icon={Printer} testId="lp-cetak-lemari" disabled={!j.bin} onClick={() => cetak(semuaBin([{ lemari: [lemari] }]))}>Cetak label</Button>
+          {aturan(lemari.node, "lp-aturan-rak", lemari.nama)}
           {bolehUbah && <Button kecil icon={Pencil} testId="lp-ubah-lemari" onClick={() => setJendela("lemari")}>Ubah rak</Button>}
           {satuBin && tombolTaruh(satuBin)}
         </Kepala>
@@ -154,6 +165,7 @@ export default function SusunanGudang({ whId, namaGudang, loc, zones, milikPt, n
             <section className="border-t border-[color:var(--kn-line)]" data-testid="lp-bin" aria-label={`Isi kotak ${bin.kode}`}>
               <Kepala judul={<>Kotak <span className="font-mono">{bin.kode}</span></>} ket={bagianDi([bin.path[2], `${formatQty(bin.roll)} roll`, teksSisa(bin) || "batas isi belum diatur", bin.fungsi])}>
                 <Button kecil icon={Printer} testId="lp-cetak-bin" onClick={() => cetak([bin])}>Cetak label</Button>
+                {aturan(bin.node, "lp-aturan-kotak", bin.kode)}
                 {bolehUbah && <Button kecil icon={Pencil} testId="lp-ubah-bin" onClick={() => setJendela("bin")}>Ubah kotak</Button>}
                 {tombolTaruh(bin)}
               </Kepala>
@@ -168,6 +180,7 @@ export default function SusunanGudang({ whId, namaGudang, loc, zones, milikPt, n
       <>
         <Kepala judul={zona.nama || "Baris tanpa nama"} ket={bagianDi([`${formatQty(zona.lemari.length)} rak`, ringkas(zona.jumlah)])}>
           <Button kecil icon={Printer} testId="lp-cetak-zona" disabled={!zona.jumlah.bin} onClick={() => cetak(semuaBin([zona]))}>Cetak label</Button>
+          {aturan(zona.node, "lp-aturan-baris", zona.nama)}
           {bolehUbah && zona.jumlah.bin > 0 && <Button kecil testId="lp-batas-zona" onClick={() => setJendela("batas")}>Batas isi</Button>}
           {bolehUbah && <Button kecil icon={Pencil} testId="lp-ubah-zona" onClick={() => setJendela("zona")}>Ubah baris</Button>}
         </Kepala>
@@ -231,8 +244,8 @@ export default function SusunanGudang({ whId, namaGudang, loc, zones, milikPt, n
         onHapus={() => { setJendela(""); setPilih({ zona: zona.id }); }} onPindah={(z) => setPilih({ zona: z, lemari: lemari.id })} />}
       {jendela === "bin" && bin && <UbahBin bin={bin} zones={zones} susunan={susunan} onClose={tutupJendela}
         onHapus={() => { setJendela(""); setPilih({ zona: zona.id, lemari: lemari.id }); }} onPindah={(p) => setPilih({ ...p, bin: bin.id })} />}
-      {jendela === "batas" && zona && <IsiBatas tujuan={{ id: (lemari || zona).id, nama: (lemari || zona).nama, jumlah: (lemari || zona).jumlah, kotak: dibagi || (!lemari && zona.lemari.some(bertingkat)) }} susunan={susunan} onClose={tutupJendela} />}
-      {jendela === "batas-gudang" && <IsiBatas tujuan={{ id: "", nama: `semua rak ${namaGudang || ""}`.trim(), jumlah, kotak: adaKotak }} susunan={susunan} onClose={tutupJendela} />}
+      {jendela === "batas" && zona && <IsiBatas tujuan={{ id: (lemari || zona).id, nama: (lemari || zona).nama, jumlah: (lemari || zona).jumlah, kotak: dibagi || (!lemari && zona.lemari.some(bertingkat)) }} zones={zones} susunan={susunan} onClose={tutupJendela} />}
+      {jendela === "batas-gudang" && <IsiBatas tujuan={{ id: "", nama: `semua rak ${namaGudang || ""}`.trim(), jumlah, kotak: adaKotak }} zones={zones} susunan={susunan} onClose={tutupJendela} />}
       {jendela === "taruh" && bin && <TaruhKeBin whId={whId} bin={bin} canOverride={bolehLewatBatas} onClose={() => setJendela("")} onDone={() => { setJendela(""); muat(); }} />}
     </div>
   );

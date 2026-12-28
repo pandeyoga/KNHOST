@@ -112,6 +112,16 @@ async def warehouse_locations(warehouse_id: str, ctx: EntityContext, entity_id: 
     }
 
 
+def rapikan_kode(kode: Any) -> str:
+    """Kode rak seperti yang tertulis di labelnya: tanpa spasi di depan, di belakang, atau berderet."""
+    return " ".join(str(kode or "").split())
+
+
+def _daftar_ringkas(parts: List[str], n: int = 5) -> str:
+    """Paling banyak `n` rak disebut satu per satu; sisanya jumlahnya. Pesan yang menyebut ratusan rak tidak terbaca siapa pun."""
+    return ", ".join(parts[:n]) + (f", dan {len(parts) - n} rak lagi" if len(parts) > n else "")
+
+
 def nomor_susunan(wh: Dict[str, Any]) -> int:
     """GUDANG-2 — naik satu tiap susunan disimpan. Layar mengirimkannya kembali supaya dua orang tidak saling menimpa."""
     return int(wh.get("zones_rev") or 0)
@@ -159,6 +169,7 @@ def _ensure_ids(zones: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 norm(lvl, "level")
             for b in [b for lvl in rk.get("levels", []) or [] for b in lvl.get("bins", []) or []] + list(rk.get("bins", []) or []):
                 norm(b, "bin")
+                b["code"] = rapikan_kode(b.get("code"))
                 b["capacity"] = float(b.get("capacity", 0) or 0)
                 cr = int(float(b.get("capacity_rolls") or 0))
                 if cr < 0:
@@ -197,7 +208,8 @@ async def _bin_refs(warehouse_id: str, bin_ids: List[str]) -> Dict[str, Dict[str
 
 
 def _parents(bins: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
-    return {b["bin_id"]: {"parent": (b.get("zone_id"), b.get("rack_id"), b.get("level_id")), "path": b["path"],
+    """Susunan lama menyimpan kotaknya langsung di rak; layar mengirimnya kembali di dalam satu tingkat ber-id `<rak>_lv1`. Itu bentuk data, bukan perpindahan."""
+    return {b["bin_id"]: {"parent": (b.get("zone_id"), b.get("rack_id"), b.get("level_id") or f"{b.get('rack_id')}_lv1"), "path": b["path"],
                          "capacity_rolls": b.get("capacity_rolls"), "code": b.get("code")} for b in bins}
 
 
@@ -242,26 +254,81 @@ async def save_warehouse_structure(warehouse_id: str, zones: List[Dict[str, Any]
     if len(ids) != len(set(ids)):
         raise HTTPException(status_code=400, detail="Ada bagian susunan yang terkirim dua kali. Muat ulang susunannya, lalu ulangi.")
     new_bins = flatten_bins({"zones": zones})
-    codes = [b["code"].lower() for b in new_bins if b.get("code")]
+    codes = ["".join(b["code"].split()).lower() for b in new_bins if b.get("code")]   # "A-01" dan "A - 01" kode yang sama
     if len(codes) != len(set(codes)):
         dobel = sorted({c.upper() for c in codes if codes.count(c) > 1})[:5]
         raise HTTPException(status_code=400, detail=f"Kode rak {', '.join(dobel)} dipakai dua kali. Setiap kode rak harus unik dalam satu gudang.")
-    removed = sorted({b["bin_id"] for b in flatten_bins(wh)} - {b["bin_id"] for b in new_bins})
+    lama = {b["bin_id"]: b.get("code") or "" for b in flatten_bins(wh)}
+    removed = sorted(set(lama) - {b["bin_id"] for b in new_bins})
+    ganti = sorted(b["bin_id"] for b in new_bins if b["bin_id"] in lama and (b.get("code") or "") != lama[b["bin_id"]])
     if any(not (b.get("code") or "").strip() for b in new_bins):
         raise HTTPException(status_code=400, detail="Setiap rak wajib punya kode, karena dipakai di label dan saat memindai.")
     terkunci: List[str] = []
     try:
-        for bid in removed:
+        for bid in removed + ganti:   # rak yang kodenya diganti ikut dikunci: roll yang sedang ditaruh ke sana tidak menyimpan kode lama
             await pr.acquire_bin_lock(bid, actor_name or "susunan gudang")
             terkunci.append(bid)
-        return await _tulis_susunan(wh, zones, new_bins, removed, kini, migration_reason, actor_name, None if tanda is None else tanda_sah(tanda))
+        out = await _tulis_susunan(wh, zones, new_bins, removed, kini, migration_reason, actor_name, None if tanda is None else tanda_sah(tanda),
+                                   selaras=not ganti and wh.get("kode_rak_rev") == kini)
     finally:
         for bid in terkunci:
             await pr.release_bin_lock(bid)
+    await selaraskan_kode_rak(warehouse_id)
+    return out
+
+
+#: Dokumen yang masih dikerjakan dan menyimpan kode rak di barisnya: (koleksi, saringan dokumen, kolom daftar baris). Yang sudah selesai adalah riwayat.
+_DOKUMEN_BERKODE = (("cycle_count_sessions", {"status": {"$nin": ["approved", "approved_with_exceptions"]}}, "items"),
+                    ("manual_receipts", {"status": "draft"}, "lines"))
+
+
+async def selaraskan_kode_rak(warehouse_id: str) -> int:
+    """GUDANG-2 — kode rak yang tercatat di roll (`bin_code`, dibaca HP, daftar kirim, opname, dan letak roll) disamakan dengan susunan gudangnya. Pintu satu-satunya
+    untuk mengganti kode rak yang berisi. Boleh diulang kapan pun: yang ditulis hanya yang berbeda, dan `kode_rak_rev` baru disamakan dengan nomor susunannya
+    sesudah semuanya selesai. Mati di tengah = diteruskan saat server menyala dan oleh tugas `kode_rak_selaras`. → banyak roll yang diperbarui."""
+    from pymongo import UpdateMany, UpdateOne
+    wh = await db.warehouses.find_one({"id": warehouse_id}, {"_id": 0})
+    if not wh or wh.get("kode_rak_rev") == nomor_susunan(wh):
+        return 0
+    rev = nomor_susunan(wh)
+    kode = {b["bin_id"]: b.get("code") or "" for b in flatten_bins(wh) if b.get("bin_id")}
+    ubah: List[Any] = []
+    async for g in db.inventory_rolls.aggregate([
+            {"$match": {"warehouse_id": warehouse_id, "bin_id": {"$nin": [None, ""]}}}, {"$group": {"_id": {"b": "$bin_id", "k": "$bin_code"}}}]):
+        b = g["_id"]["b"]
+        if b in kode and (g["_id"].get("k") or "") != kode[b]:
+            ubah.append(UpdateMany({"warehouse_id": warehouse_id, "bin_id": b, "bin_code": g["_id"].get("k")}, {"$set": {"bin_code": kode[b]}}))
+    diubah = (await db.inventory_rolls.bulk_write(ubah, ordered=False)).modified_count if ubah else 0
+    baris = [UpdateMany({"warehouse_id": warehouse_id, "live": True, "bin_id": g["_id"]["b"], "bin_code": g["_id"].get("k")}, {"$set": {"bin_code": kode[g["_id"]["b"]]}})
+             async for g in db.initial_registration_lines.aggregate([
+                 {"$match": {"warehouse_id": warehouse_id, "live": True, "bin_id": {"$nin": [None, ""]}}}, {"$group": {"_id": {"b": "$bin_id", "k": "$bin_code"}}}])
+             if g["_id"]["b"] in kode and (g["_id"].get("k") or "") != kode[g["_id"]["b"]]]
+    if baris:
+        await db.initial_registration_lines.bulk_write(baris, ordered=False)
+    for koleksi, saring, kolom in _DOKUMEN_BERKODE:
+        beda = [UpdateOne({"id": d["id"], f"{kolom}.{n}.bin_id": x["bin_id"]}, {"$set": {f"{kolom}.{n}.bin_code": kode[x["bin_id"]]}})
+                async for d in db[koleksi].find({**saring, "warehouse_id": warehouse_id, f"{kolom}.bin_id": {"$in": list(kode)}}, {"_id": 0, "id": 1, kolom: 1})
+                for n, x in enumerate(d.get(kolom) or []) if x.get("bin_id") in kode and (x.get("bin_code") or "") != kode[x["bin_id"]]]
+        if beda:
+            await db[koleksi].bulk_write(beda, ordered=False)
+    # Susunannya berubah lagi selama ini: nomornya tidak cocok, tandanya tidak dipasang, dan penyimpan itu menyelaraskan sendiri.
+    await db.warehouses.update_one({"id": warehouse_id, "zones_rev": rev if rev else {"$in": [None, 0]}}, {"$set": {"kode_rak_rev": rev}})
+    return diubah
+
+
+async def sapu_kode_rak() -> Dict[str, Any]:
+    """Gudang yang penyelarasannya terhenti (server mati sesudah susunannya tersimpan), dan gudang yang belum pernah diselaraskan."""
+    rolls = gudang = 0
+    async for w in db.warehouses.find({}, {"_id": 0, "id": 1, "zones_rev": 1, "kode_rak_rev": 1}):
+        if w.get("kode_rak_rev") != nomor_susunan(w):
+            rolls += await selaraskan_kode_rak(w["id"])
+            gudang += 1
+    return {"gudang": gudang, "roll": rolls, **({"detail": f"{rolls} roll di {gudang} gudang mengikuti kode raknya sekarang"} if rolls else {})}
 
 
 async def _tulis_susunan(wh: Dict[str, Any], zones: List[Dict[str, Any]], new_bins: List[Dict[str, Any]], removed: List[str], kini: int,
-                         migration_reason: str, actor_name: str, tanda: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+                         migration_reason: str, actor_name: str, tanda: Optional[List[Dict[str, Any]]] = None, *,
+                         selaras: bool = False) -> Dict[str, Any]:
     """Pemeriksaan isi dan tulisan susunan, sesudah bin yang dihapus terkunci."""
     warehouse_id = wh["id"]
     if removed:
@@ -271,7 +338,7 @@ async def _tulis_susunan(wh: Dict[str, Any], zones: List[Dict[str, Any]], new_bi
             parts = [f"{old.get(k, k)} ({v['rolls']} roll, {v['tasks']} tugas)" for k, v in refs.items()]
             raise HTTPException(status_code=409, detail={
                 "code": "LOCATION_IN_USE", "bins": refs,
-                "message": f"Rak masih dipakai: {', '.join(parts)}. Pindahkan rollnya atau selesaikan tugasnya dulu. Mengganti namanya tetap boleh."})
+                "message": f"Rak masih dipakai: {_daftar_ringkas(parts)}. Pindahkan rollnya atau selesaikan tugasnya dulu. Mengganti namanya tetap boleh."})
     changes = await _migration_changes(warehouse_id, flatten_bins(wh), new_bins)
     reason = (migration_reason or "").strip()
     if changes and len(reason) < 5:
@@ -280,14 +347,15 @@ async def _tulis_susunan(wh: Dict[str, Any], zones: List[Dict[str, Any]], new_bi
                  + ")" for c in changes]
         raise HTTPException(status_code=409, detail={
             "code": "LOCATION_MIGRATION_REASON", "changes": changes,
-            "message": f"Rak yang masih berisi ikut berubah: {', '.join(parts)}. Isi alasannya, paling sedikit 5 huruf. Rollnya tetap tercatat di rak yang sama."})
+            "message": f"Rak yang masih berisi ikut berubah: {_daftar_ringkas(parts)}. Isi alasannya, paling sedikit 5 huruf. Rollnya tetap tercatat di rak yang sama."})
     mig = None
     if changes:
         mig = {"id": new_id("locmig"), "warehouse_id": warehouse_id, "changes": changes, "reason": reason,
                "by": actor_name, "at": now_iso()}
         await db.location_migrations.insert_one(dict(mig))
     res = await db.warehouses.update_one({"id": warehouse_id, "zones_rev": kini if kini else {"$in": [None, 0]}},
-                                         {"$set": {"zones": zones, "zones_rev": kini + 1, "updated_at": now_iso(), **({} if tanda is None else {"denah_tanda": tanda})}})
+                                         {"$set": {"zones": zones, "zones_rev": kini + 1, "updated_at": now_iso(), **({} if tanda is None else {"denah_tanda": tanda}),
+                                                   **({"kode_rak_rev": kini + 1} if selaras else {})}})
     if not res.matched_count:
         if mig:
             await db.location_migrations.delete_one({"id": mig["id"]})
@@ -349,6 +417,17 @@ async def putaway_queue(warehouse_id: Optional[str], ctx: EntityContext, entity_
         r["ready"] = r["blocked_reason"] is None or r["blocked_reason"].startswith("QC")
         r.pop("inspection", None)
     return rolls
+
+
+def klausa_fisik() -> Dict[str, Any]:
+    """Roll yang benar-benar ada di gudang (status fisik dan masih bersisa). Satu aturan untuk daftar roll, isi rak, dan unduhannya."""
+    from services.roll_service import PHYSICAL_ROLL_STATUSES
+    return {"status": {"$in": list(PHYSICAL_ROLL_STATUSES)}, "length_remaining": {"$gt": 0}}
+
+
+def klausa_kedatangan(asal: str) -> Dict[str, Any]:
+    """Roll dari satu dokumen kedatangan (`kunci` di `kedatangan_belum_dirak`)."""
+    return {"$or": [{"grn_id": asal}, {"acquired.ref_id": asal}]}
 
 
 async def kedatangan_belum_dirak(warehouse_id: str, ctx: EntityContext, entity_id: Optional[str], limit: int = 50) -> List[Dict[str, Any]]:

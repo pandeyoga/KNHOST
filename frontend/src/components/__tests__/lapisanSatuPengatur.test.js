@@ -13,7 +13,7 @@ import MediaLightbox from "../MediaLightbox";
 import ResponsiveTable from "../ResponsiveTable";
 import { CommandDialog, CommandInput, CommandItem, CommandList } from "../ui/command";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
-import { askConfirm } from "../../services/confirmService";
+import { askConfirm, settleConfirm } from "../../services/confirmService";
 import MakloonYieldRuleModal from "../../features/purchasing/makloon/MakloonYieldRuleModal";
 
 jest.unmock("../JendelaPortal");   // letak aslinya: di luar isi halaman (lihat `src/setupTests.js`)
@@ -168,4 +168,20 @@ describe("jendela yang dibuka dari dalam tabel", () => {
     await act(async () => { root.render(null); });
     cangkang.remove();
   });
+});
+
+// Dulu `busy` dan `dirty` DetailPopup hanya berlaku di panel Meja Peran: sebagai jendela, Esc di tengah simpanan menutupnya tanpa kabar (28 Des).
+test("DetailPopup: selama menyimpan tidak bisa ditutup; sesudah pilihannya diubah bertanya dulu, juga dari tombol Batalnya", async () => {
+  settleConfirm(false);   // pertanyaan yang ditinggalkan uji sebelumnya
+  const tutup = jest.fn();
+  const Layar = (p) => <><ConfirmHost /><DetailPopup open onClose={tutup} title="Taruh" testId="r" footer={({ tutup: batal }) => <button type="button" data-testid="batal" onClick={batal}>Batal</button>} {...p}>isi</DetailPopup></>;
+  const semua = async () => { await esc(); await klik("batal"); await act(async () => { const l = q("r-overlay"); l.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })); l.click(); }); await tunggu(20); };
+  await tampil(<Layar busy dirty />); await semua();
+  expect(q("r-close").disabled).toBe(true); expect(tutup).not.toHaveBeenCalled(); expect(q("buang-isian")).toBeNull();
+  await tampil(<Layar dirty />); await klik("batal"); await tunggu(20);
+  expect(tutup).not.toHaveBeenCalled(); expect(q("buang-isian")).not.toBeNull();
+  await act(async () => { [...q("buang-isian").querySelectorAll("button")].find((b) => /Buang isian/.test(b.textContent)).click(); }); await tunggu(20);
+  expect(tutup).toHaveBeenCalledTimes(1);
+  await tampil(<Layar />); await esc();
+  expect(tutup).toHaveBeenCalledTimes(2);   // tanpa perubahan: langsung
 });

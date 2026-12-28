@@ -3,12 +3,12 @@
  * membuka rinciannya. Letaknya dari `denah.js`: otomatis menurut nomor, lalu Admin Gudang menggesernya (`AturDenah`).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { RotateCcw, RotateCw, Signpost, Trash2 } from "lucide-react";
+import { MoveHorizontal, RotateCcw, RotateCw, Signpost, Trash2 } from "lucide-react";
 import Button from "../../../components/Button";
 import FormModal from "../../../components/FormModal";
 import { formatQty } from "../../../utils/formatters";
 import { daftarPenjaga, tanyaBuang } from "../../../utils/penjagaIsian";
-import { adaPos, geser, KOLOM_DENAH, lebarTanda, namaPendek, persenIsi, petak, putar, susunDenah, warnaIsi } from "./denah";
+import { adaPos, geser, KOLOM_DENAH, lebarTanda, namaPendek, pasangDenah, persenIsi, petak, putar, susunDenah, warnaIsi } from "./denah";
 import { uid } from "./locUtils";
 import { bagianDi } from "./susunan";
 
@@ -25,6 +25,25 @@ function useKolomMuat(ref, aktif) {
     return () => ro.disconnect();
   }, [ref, aktif]);
   return n;
+}
+
+/** Denah yang lebih lebar dari tempatnya: di sisi mana masih ada rak yang belum terlihat. */
+function useTepi(ref, isi) {
+  const [tepi, setTepi] = useState({ kiri: false, kanan: false });
+  const ukur = useCallback(() => {
+    const e = ref.current;
+    if (!e) return;
+    const kiri = e.scrollLeft > 2, kanan = e.scrollWidth - e.clientWidth - e.scrollLeft > 2;
+    setTepi((s) => (s.kiri === kiri && s.kanan === kanan ? s : { kiri, kanan }));
+  }, [ref]);
+  useEffect(() => { ukur(); }, [ukur, isi]);
+  useEffect(() => {
+    if (!ref.current || typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(ukur);
+    ro.observe(ref.current);
+    return () => ro.disconnect();
+  }, [ref, ukur]);
+  return { ...tepi, ukur };
 }
 
 function isiRak(r, sorot) {
@@ -46,6 +65,8 @@ export default function Denah({ pohon, tanda = [], pos = null, pilih = {}, sorot
   // Mengatur: satu kolom lebih, tempat menggeser ke kanan. Melihat: selebar isinya saja, supaya muat di samping rinciannya.
   const kolom = atur ? d.kolom + 1 : Math.max(6, ...d.rak.map((o) => o.x + 1), ...tanda.map((t) => t.x + lebarTanda(t)));
 
+  const tepi = useTepi(wadah, `${kolom}|${d.tinggi}`);
+
   const pegang = (ids) => (!atur ? {} : {
     "data-ditarik": seret?.ids.some((id) => ids.includes(id)) ? "" : undefined,
     onPointerDown: (e) => {
@@ -66,7 +87,8 @@ export default function Denah({ pohon, tanda = [], pos = null, pilih = {}, sorot
   });
   const gaya = (ids, kotak) => ({ ...kotak, ...(seret && ids.some((id) => seret.ids.includes(id)) ? { transform: `translate(${seret.dx}px, ${seret.dy}px)` } : {}) });
   return (
-    <div ref={wadah} className="min-w-0 overflow-x-auto" data-testid="lp-denah">
+    <div className="kn-denah-bingkai" data-kiri={tepi.kiri ? "" : undefined} data-kanan={tepi.kanan ? "" : undefined}>
+    <div ref={wadah} className="min-w-0 overflow-x-auto" data-testid="lp-denah" onScroll={tepi.ukur}>
       <div ref={grid} className="kn-denah" data-atur={atur ? "" : undefined}
         style={{ gridTemplateColumns: `repeat(${kolom}, minmax(${atur ? 46 : 42}px, ${atur ? "1fr" : "96px"}))`, gridTemplateRows: `repeat(${d.tinggi + (atur ? 4 : 0)}, ${TINGGI_PETAK}px)` }}>
         {d.baris.map((b) => {
@@ -95,6 +117,11 @@ export default function Denah({ pohon, tanda = [], pos = null, pilih = {}, sorot
         ))}
       </div>
     </div>
+      {(tepi.kiri || tepi.kanan) && (
+        <button type="button" className="kn-denah-petunjuk" data-testid="lp-denah-geser" onClick={() => wadah.current?.scrollBy?.({ left: (tepi.kanan ? 1 : -1) * wadah.current.clientWidth * 0.8, behavior: "smooth" })}>
+          <MoveHorizontal size={14} aria-hidden="true" />{tepi.kanan ? "Masih ada rak di sebelah kanan. Geser denahnya." : "Geser kembali ke kiri"}
+        </button>)}
+    </div>
   );
 }
 
@@ -111,15 +138,21 @@ function TambahTanda({ onClose, onTambah }) {
   );
 }
 
-/** Menggeser rak, satu baris, atau tanda; disimpan sekali. Denah yang sedang diatur dibekukan dulu, jadi yang terlihat = yang tersimpan. */
+/**
+ * Menggeser rak, satu baris, atau tanda; disimpan sekali. Denah yang sedang diatur dibekukan dulu, jadi yang terlihat = yang tersimpan. Yang dikirim hanya yang
+ * digeser sendiri (`denah.pasangDenah`), supaya dua Admin yang mengatur bersamaan tidak saling menghapus.
+ */
 export function AturDenah({ pohon, tanda: awalTanda, susunan, onSelesai }) {
-  const awal = useMemo(() => { const d = susunDenah(pohon, { tanda: awalTanda }); return Object.fromEntries(d.rak.map((o) => [o.id, { x: o.x, y: o.y }])); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  const [buka] = useState(() => ({
+    tampil: Object.fromEntries(susunDenah(pohon, { tanda: awalTanda }).rak.map((o) => [o.id, { x: o.x, y: o.y }])),
+    simpanan: Object.fromEntries(pohon.flatMap((z) => z.lemari.map((r) => [r.id, r.node.pos || null]))), tanda: awalTanda }));
+  const awal = buka.tampil;
   const [pos, setPos] = useState(awal);
   const [tanda, setTanda] = useState(awalTanda);
   const [terpilih, setTerpilih] = useState([]);
   const [pesan, setPesan] = useState("");
   const [tambah, setTambah] = useState(false);
-  const berubah = pos !== awal || tanda !== awalTanda;
+  const berubah = pos !== awal || tanda !== buka.tanda;
   const jaga = useRef({}); jaga.current = { berubah, sibuk: susunan.sibuk };
   useEffect(() => daftarPenjaga({ berisi: () => jaga.current.berubah, sibuk: () => jaga.current.sibuk }), []);
 
@@ -133,10 +166,12 @@ export function AturDenah({ pohon, tanda: awalTanda, susunan, onSelesai }) {
     if (rak.length) setPos((s) => ({ ...s, ...Object.fromEntries(rak) }));
   };
   const simpan = async () => {
-    const ok = await susunan.simpan((zones, isi) => {
-      zones.forEach((z) => z.racks.forEach((r) => { if (r.id in pos) r.pos = pos[r.id]; }));   // `null` = kembali otomatis
-      isi.tanda = tanda;
-    }, { kabar: "Denah tersimpan" });
+    let dilewati = [];
+    const ok = await susunan.simpan((zones, isi, dasar) => {
+      const h = pasangDenah(zones, dasar.tanda, buka, { pos, tanda });
+      dilewati = h.dilewati;
+      if (h.tanda) isi.tanda = h.tanda;
+    }, { kabar: () => (dilewati.length ? `Denah tersimpan. ${dilewati.slice(0, 3).join(", ")}${dilewati.length > 3 ? `, dan ${dilewati.length - 3} rak lagi` : ""} memakai letak yang baru diatur orang lain` : "Denah tersimpan") });
     if (ok) { jaga.current.berubah = false; onSelesai(); }
   };
   const batal = async () => { if (!berubah || await tanyaBuang()) { susunan.setGalat(""); onSelesai(); } };

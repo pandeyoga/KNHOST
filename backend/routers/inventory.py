@@ -164,7 +164,7 @@ async def get_putaway_queue(request: Request, warehouse_id: Optional[str] = None
 @router.get("/inventory/putaway/arrivals")
 async def get_putaway_arrivals(request: Request, warehouse_id: str, entity_id: Optional[str] = None) -> Dict[str, Any]:
     """GUDANG-2 — kedatangan yang rollnya belum punya rak di gudang ini, supaya satu kedatangan ditaruh sekali jalan."""
-    actor = await require_permission(request, "product", "view")
+    actor = await require_permission(request, "warehouse", "view")
     ctx = await entity_ctx(request)
     from services import location_scope
     from services.location_service import kedatangan_belum_dirak
@@ -420,8 +420,8 @@ async def _rolls_query(actor: Dict[str, Any], ctx: Any, *, product_id: Optional[
     `physical` = roll fisik di gudang (status fisik & panjang > 0), bila `status` tidak dipilih."""
     query: Dict[str, Any] = {}
     if physical and not status:
-        query["status"] = {"$in": list(roll_service.PHYSICAL_ROLL_STATUSES)}
-        query["length_remaining"] = {"$gt": 0}
+        from services.location_service import klausa_fisik
+        query.update(klausa_fisik())
     if product_id:
         query["product_id"] = product_id
     if warehouse_id:
@@ -435,7 +435,8 @@ async def _rolls_query(actor: Dict[str, Any], ctx: Any, *, product_id: Optional[
     if bin_id is not None:   # FIX-5 — rincian per alamat di tampilan kelompok ("" = belum ditempatkan)
         query["bin_id"] = bin_id if bin_id and bin_id != "__none__" else {"$in": [None, ""]}
     if asal:   # GUDANG-2 — roll dari satu dokumen kedatangan (`/inventory/putaway/arrivals`)
-        query["$and"] = [*(query.get("$and") or []), {"$or": [{"grn_id": asal}, {"acquired.ref_id": asal}]}]
+        from services.location_service import klausa_kedatangan
+        query["$and"] = [*(query.get("$and") or []), klausa_kedatangan(asal)]
     if warna:   # G3-A (G2 pemilik) — saringan roll menurut warna barangnya
         from services.saringan_gudang import produk_warna
         pids = await produk_warna(warna)

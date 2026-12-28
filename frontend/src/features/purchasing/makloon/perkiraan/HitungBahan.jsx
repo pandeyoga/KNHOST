@@ -131,7 +131,7 @@ export default function HitungBahan({ awal, dikunci, rinciId, onRinci, className
             {hasil.items.slice(0, 12).map((x) => (
               <li key={x.product_id} className="flex items-start gap-3 py-2 text-fs-13" data-testid={`estimate-bahan-row-${x.product_id}`}>
                 <span className="min-w-0 flex-1"><b className="block break-words">{x.name || x.sku}</b><span className="text-fs-12 text-kn-text-2">{x.langkah} proses, {x.rute}</span></span>
-                <b className="shrink-0 text-fs-14 tabular-nums">{x.estimasi_jadi == null ? <span className="font-normal text-kn-warning-text">gramasinya kosong</span> : `${formatQty(x.estimasi_jadi)} ${x.satuan}`}</b>
+                <b className="shrink-0 text-fs-14 tabular-nums">{x.estimasi_jadi == null ? <span className="font-normal text-kn-warning-text">{x.sebab || "gramasinya kosong"}</span> : `${formatQty(x.estimasi_jadi)} ${x.satuan}`}</b>
               </li>
             ))}
           </ul>

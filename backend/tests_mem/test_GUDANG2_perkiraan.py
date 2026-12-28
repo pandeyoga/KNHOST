@@ -101,6 +101,22 @@ async def test_K4_K5_tidak_ditebak(klien, db, kepala_admin, rantai):
     assert not j["ready"] and "gramasi" in j["reason"] and j["rincian"]
 
 
+async def test_K7_susut_seratus_persen(klien, db, kepala_admin, rantai):
+    """Susut 100% berarti tidak ada hasil: sebabnya disebut, bukan gramasi yang kosong."""
+    d = rantai
+    await db.makloon_yield_rules.update_many({"stage_code": "tenun"}, {"$set": {"susut_pct": 100}})
+    try:
+        j = await _butuh(klien, kepala_admin, d["v"], 1000)
+        assert not j["ready"] and "susut" in j["reason"] and "100%" in j["reason"] and "gramasi" not in j["reason"], j
+        b = await klien.get("/api/makloon-perkiraan/dari-bahan", headers=kepala_admin, params={"product_id": d["y"], "qty": 100})
+        baris = next(x for x in b.json()["items"] if x["product_id"] == d["v"])
+        assert baris["estimasi_jadi"] is None and baris["sebab"] == "susutnya 100%"
+        k = (await klien.get("/api/makloon-perkiraan", headers=kepala_admin, params={"product_id": d["v"]})).json()
+        assert any("susutnya 100%" in x["catatan_faktor"] for x in k["sumber"]["stok"])
+    finally:
+        await db.makloon_yield_rules.update_many({"stage_code": "tenun"}, {"$set": {"susut_pct": 3}})   # dipakai uji berikutnya
+
+
 async def test_K6_jumlah_tidak_sah(klien, kepala_admin, rantai):
     for qty in ("0", "-5", "nan", "inf", "abc", ""):
         r = await klien.get("/api/makloon-perkiraan/kebutuhan", headers=kepala_admin, params={"product_id": rantai["v"], "qty": qty})

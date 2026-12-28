@@ -177,3 +177,90 @@ def test_roll_yang_dikirim_saat_ditaruh(admin, gudang):
         assert d["status"] == "in_transit_sales"
         assert _mutasi(roll=r) == (1 if a.status_code == 200 else 0), a.text
         assert _taruh(admin, r, gudang["kotak"][2]).status_code in (400, 409)
+
+
+def _ganti_kode(h, wh, ubah):
+    """Seperti jendela Ubah rak: susunan terbaru dibaca, kodenya diganti, dikirim beserta nomornya; ditolak karena nomornya lama = dibaca lagi."""
+    url = f"{BASE}/warehouses/{wh}"
+    for _ in range(20):
+        d = requests.get(f"{url}/locations", headers=h, timeout=60).json()
+        for b in (b for z in d["zones"] for rk in z["racks"] for lv in rk["levels"] for b in lv["bins"]):
+            b["code"] = ubah.get(b["id"], b["code"])
+        r = requests.put(f"{url}/structure", headers=h, json={"zones": d["zones"], "rev": d["rev"]}, timeout=60)
+        if r.status_code != 409:
+            return r.status_code
+    return 409
+
+
+def _kode_cocok(wh):
+    """Kode di setiap roll = kode raknya di susunan sekarang."""
+    w = DB.warehouses.find_one({"id": wh})
+    kode = {b["id"]: b["code"] for z in w["zones"] for rk in z["racks"] for lv in rk["levels"] for b in lv["bins"]}
+    return [(r["id"], r.get("bin_code"), kode.get(r["bin_id"])) for r in DB.inventory_rolls.find({"warehouse_id": wh, "bin_id": {"$nin": [None, ""]}}) if r.get("bin_code") != kode.get(r["bin_id"])]
+
+
+def test_kode_rak_diganti_saat_roll_ditaruh_dan_dua_orang_mengganti(admin, kepala, gudang):
+    k1, k2 = gudang["kotak"][1], gudang["kotak"][2]
+    for r in gudang["roll"][:6]:
+        assert _taruh(admin, r, k1).status_code == 200
+    for n in range(4):   # menaruh dan mengganti kode bersamaan, urutannya bergeser tiap kali
+        with ThreadPoolExecutor(6) as ex:
+            t = [ex.submit(_taruh, (admin, kepala)[i % 2], r, k1) for i, r in enumerate(gudang["roll"][6 + 3 * n:9 + 3 * n])]
+            time.sleep(0.003 * n)
+            g = [ex.submit(_ganti_kode, admin, gudang["id"], {k1: f"G-{n}7"}), ex.submit(_ganti_kode, kepala, gudang["id"], {k2: f"H-{n}8"})]
+            assert {x.result() for x in g} == {200}
+            assert {x.result().status_code for x in t} <= {200, 409}
+        assert _kode_cocok(gudang["id"]) == [], n
+    w = DB.warehouses.find_one({"id": gudang["id"]})
+    assert w["kode_rak_rev"] == w["zones_rev"]
+    assert {b["code"] for b in w["zones"][0]["racks"][0]["levels"][0]["bins"]} >= {"G-37", "H-38"}
+
+
+@pytest.mark.parametrize("titik", ["sesudah_susunan", "di_tengah_roll"])
+def test_server_mati_saat_kode_rak_diganti(admin, gudang, titik):
+    """Dimatikan sesudah susunannya tersimpan tetapi sebelum (atau di tengah) kode di rollnya disamakan: diteruskan saat server menyala, sekali saja."""
+    k1, k2 = gudang["kotak"][1], gudang["kotak"][2]
+    for i, r in enumerate(gudang["roll"][:10]):
+        assert _taruh(admin, r, (k1, k2)[i % 2]).status_code == 200
+    skrip = textwrap.dedent(f"""
+        import asyncio, os, sys
+        sys.path.insert(0, {str(BACKEND)!r})
+        async def main():
+            from db import db
+            from services import location_service as ls
+            if {titik!r} == "sesudah_susunan":
+                async def mati(_wh):
+                    os._exit(9)
+                ls.selaraskan_kode_rak = mati
+            else:
+                asli = type(db.inventory_rolls).bulk_write
+                async def separuh(self, ops, **k):
+                    await asli(self, ops[:1], **k)
+                    os._exit(9)
+                type(db.inventory_rolls).bulk_write = separuh
+            w = await db.warehouses.find_one({{"id": {gudang["id"]!r}}}, {{"_id": 0}})
+            for b in w["zones"][0]["racks"][0]["levels"][0]["bins"]:
+                b["code"] = {{ {k1!r}: "G-77", {k2!r}: "H-88" }}.get(b["id"], b["code"])
+            await ls.save_warehouse_structure(w["id"], w["zones"], actor_name="uji", rev=w.get("zones_rev") or 0)
+        asyncio.run(main())
+    """)
+    assert subprocess.run([sys.executable, "-c", skrip], cwd=str(BACKEND), env=os.environ.copy(), timeout=90).returncode == 9
+    beda = _kode_cocok(gudang["id"])
+    assert len(beda) == (10 if titik == "sesudah_susunan" else 5), beda
+    lanjut = "import asyncio, sys; sys.path.insert(0, %r)\nfrom services.location_service import sapu_kode_rak\nprint(asyncio.run(sapu_kode_rak()))" % str(BACKEND)
+    out = subprocess.run([sys.executable, "-c", lanjut], cwd=str(BACKEND), env=os.environ.copy(), timeout=90, capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr[-500:]
+    assert _kode_cocok(gudang["id"]) == []
+    ulang = subprocess.run([sys.executable, "-c", lanjut], cwd=str(BACKEND), env=os.environ.copy(), timeout=90, capture_output=True, text=True)
+    assert "'gudang': 0" in ulang.stdout, ulang.stdout   # yang sudah sama tidak dikerjakan lagi
+
+
+def test_unduhan_belum_punya_rak_sama_dengan_layar(admin, gudang):
+    DB.inventory_rolls.update_many({"id": {"$in": gudang["roll"][:3]}}, {"$set": {"status": "delivered"}})
+    DB.inventory_rolls.update_many({"id": {"$in": gudang["roll"][3:5]}}, {"$set": {"grn_id": "grn_uji_g2"}})
+    for asal, harus in (("", 17), ("grn_uji_g2", 2)):
+        r = requests.post(f"{BASE}/export-center/quick", headers=admin, timeout=120, json={
+            "dataset": "inventory_rolls", "format": "csv", "label": "belum-punya-rak", "screen_filter": "roll_di_gudang" + (f":{asal}" if asal else ""),
+            "filter": {"op": "and", "items": [{"field": "warehouse_id", "cmp": "eq", "value": gudang["id"]}, {"field": "bin_id", "cmp": "empty"}]}})
+        assert r.status_code == 200, r.text[:300]
+        assert r.content.decode("utf-8-sig").count("G2-") == harus

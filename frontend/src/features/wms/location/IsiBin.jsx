@@ -85,6 +85,7 @@ export default function IsiBin({ whId, bin, awalCari = "", judul, segar = 0, bin
       <>{r.product_name || r.sku}{(r.lot || pemilik(r)) && <span className="block text-fs-12 text-kn-text-2">{[r.lot && `Lot ${r.lot}`, pemilik(r)].filter(Boolean).join(", ")}</span>}</>) },
     { key: "qty", header: "Jumlah", align: "right", mobile: "amount", render: (r) => <b>{q(r.length_remaining)} {r.unit || ""}</b> },
     { key: "kondisi", header: "Keadaan", mobile: "field", priority: 50, render: (r) => <StatusBadge status={r.status} domain="roll" title={halangan(r) || undefined} /> },
+    { key: "grade", header: "Grade", priority: 4 },
     ...(bin ? [] : [
       { key: "cek", header: "Pemeriksaan", priority: 3, render: (r) => <RollCheckChips roll={r} sebaris testId={`putaway-check-${r.id}`} /> },
       ...(daftar.items.some((r) => halangan(r) || ditahan(r)) ? [{ key: "ket", header: "Keterangan", priority: 2, wrap: true, mobileWrap: true, lebar: 190, render: (r) => (halangan(r) || ditahan(r)
@@ -124,8 +125,8 @@ export default function IsiBin({ whId, bin, awalCari = "", judul, segar = 0, bin
         footer={(
           <PaginationBar testId="lp-isi-pager" label="roll" page={daftar.page} pageSize={daftar.pageSize} total={daftar.total} hasMore={daftar.hasMore} loading={daftar.loading}
             onPrev={daftar.prev} onNext={daftar.next} onPageSize={daftar.setPageSize} pageSizeOptions={[25, 50, 100]}
-            exportSpec={{ dataset: "inventory_rolls", label: bin ? `isi-rak-${bin.kode}` : "belum-punya-rak",
-              filters: [["warehouse_id", "eq", whId], bin ? ["bin_id", "eq", bin.id] : ["bin_id", "empty"], ["length_remaining", "gt", 0]] }} />)} />
+            exportSpec={{ dataset: "inventory_rolls", label: bin ? `isi-rak-${bin.kode}` : "belum-punya-rak", search: cari, screenFilter: `roll_di_gudang${asal && !bin ? `:${asal}` : ""}`,   // isi berkas = isi layar
+              filters: [["warehouse_id", "eq", whId], bin ? ["bin_id", "eq", bin.id] : ["bin_id", "empty"]] }} />)} />
       {pindah && (
         <PutawayPopup rolls={pindah} binOptions={binOptions} canOverride={canOverride} onClose={() => setPindah(null)}
           onDone={() => { setPindah(null); setPilih({}); refresh({ quiet: true }); onChanged?.(); }} />

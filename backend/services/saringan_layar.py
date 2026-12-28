@@ -74,6 +74,16 @@ async def _keep_pending(user: Dict[str, Any], ctx, pilihan: str) -> Hasil:
             "search_fields": ["number", "customer_name", "sales_name", "items.product_name", "items.sku"]}
 
 
+async def _roll_di_gudang(_user: Dict[str, Any], _ctx, pilihan: str) -> Hasil:
+    """GUDANG-2 — isi rak dan roll yang belum punya rak: hanya yang benar-benar ada di gudang; `pilihan` = satu dokumen kedatangan."""
+    from services.location_service import klausa_fisik, klausa_kedatangan
+    from services.movement_label_service import nomor_dokumen
+    if not pilihan:
+        return {"query": klausa_fisik(), "text": "Roll yang ada di gudang"}
+    nomor = (await nomor_dokumen([pilihan])).get(pilihan) or ""
+    return {"query": {"$and": [klausa_fisik(), klausa_kedatangan(pilihan)]}, "text": f"Kedatangan {nomor}".strip()}
+
+
 def _posisi(jenis: str) -> Callable[..., Awaitable[Hasil]]:
     """G4-B — saringan "Posisi" daftar retur jual dan retur beli (`a` atau `a,b`)."""
     async def bangun_posisi(_user: Dict[str, Any], _ctx, pilihan: str) -> Hasil:
@@ -93,6 +103,7 @@ SARINGAN: Dict[Tuple[str, str], Callable[..., Awaitable[Hasil]]] = {
     ("prospek_diam", "crm_leads"): _prospek_diam,        # G6-D
     ("kunjungan_sales", "sales_visits"): _kunjungan_sales,   # G6-D
     ("keep_pending", "sales_orders"): _keep_pending,         # G5-C
+    ("roll_di_gudang", "inventory_rolls"): _roll_di_gudang,   # GUDANG-2
     ("posisi", "sales_returns"): _posisi("sales_return"),    # G4-B
     ("posisi", "purchase_returns"): _posisi("purchase_return"),
 }

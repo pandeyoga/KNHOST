@@ -101,3 +101,28 @@ export function bagian(zones, id) {
   }
   return null;
 }
+
+/**
+ * Keadaan satu bagian untuk dibandingkan: isinya beserta induknya (rak yang dipindah ke baris lain juga berubah). Letak di denah tidak ikut, karena diatur di
+ * tempat lain dan tidak pernah dikirim dari jendela ini. `sentuh` = id, atau { id, sendiri: true } = hanya nama dan aturannya, bukan rak di dalamnya.
+ */
+export function potret(zones, sentuh) {
+  const id = sentuh?.id || sentuh, sendiri = Boolean(sentuh?.sendiri);
+  const tanpaLetak = (k, v) => (k === "pos" || (sendiri && (k === "racks" || k === "levels" || k === "bins")) ? undefined : v);
+  for (const z of zones || []) {
+    if (z.id === id) return JSON.stringify(["", z], tanpaLetak);
+    for (const r of z.racks || []) {
+      if (r.id === id) return JSON.stringify([z.id, r], tanpaLetak);
+      for (const l of r.levels || []) {
+        const b = (l.bins || []).find((x) => x.id === id);
+        if (b) return JSON.stringify([l.id, b], tanpaLetak);
+      }
+    }
+  }
+  return "";
+}
+
+/** Kode rak seperti di labelnya: tanpa spasi di tepi atau berderet (server melakukan hal yang sama). */
+export const rapikanKode = (k) => String(k || "").trim().replace(/\s+/g, " ");
+/** Kode yang sama walau beda spasi atau besar-kecil hurufnya. */
+export const kunciKode = (k) => String(k || "").replace(/\s+/g, "").toLowerCase();

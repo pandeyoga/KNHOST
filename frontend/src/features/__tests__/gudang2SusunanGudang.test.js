@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { EntityScopeProvider } from "../../context/EntityScopeContext";
 import LocationPutawayView from "../wms/LocationPutawayView";
 import { alamatTingkat, namaTingkat } from "../wms/location/locUtils";
-import { geser, putar, susunDenah, warnaIsi } from "../wms/location/denah";
+import { geser, pasangDenah, putar, susunDenah, warnaIsi } from "../wms/location/denah";
 import { buatRak, keadaanBin, kodeBin, namaBerikut, semuaBin, susun, teksSisa } from "../wms/location/susunan";
 import { bagiRata, bagiRoll } from "../wms/location/taruhRoll";
 
@@ -15,7 +15,12 @@ jest.mock("../../services/apiClient", () => ({
   __esModule: true, API: "/api", connectNotificationSocket: () => () => {},
   default: { get: (...a) => mockGet(...a), post: (...a) => mockPost(...a), put: (...a) => mockPut(...a), defaults: { headers: { common: {} } } },
 }));
-jest.mock("../../hooks/useLiveList", () => ({ ...jest.requireActual("../../hooks/useLiveList"), useLive: () => {} }));
+let mockLangsung = null;   // kabar "stok berubah": layar memuat ulang diam-diam
+jest.mock("../../hooks/useLiveList", () => ({ ...jest.requireActual("../../hooks/useLiveList"), useLive: (_t, fn) => { mockLangsung = fn; } }));
+let mockUnduh = null;
+jest.mock("../../components/PaginationBar", () => (p) => { mockUnduh = p.exportSpec; return null; });
+const mockTanya = jest.fn(() => Promise.resolve(false));
+jest.mock("../../services/confirmService", () => ({ ...jest.requireActual("../../services/confirmService"), askConfirm: (...a) => mockTanya(...a) }));
 jest.mock("../wms/PutawayOrdersPanel", () => () => null);
 jest.mock("../wms/PendingCutsPanel", () => () => null);
 const mockCetak = jest.fn(() => Promise.resolve(true));
@@ -39,10 +44,10 @@ const zona = (batas = 3) => [{ id: "z1", name: "Zona W", racks: [{ id: "r1", nam
 const roll = (i, isi = {}) => ({ id: `r${i}`, roll_no: `RL-${i}`, product_name: "Ceruty", sku: "CRT", lot: "L1", length_remaining: 40, unit: "yard", status: "available", bin_id: null, owner_entity_id: "ent_ksc", ...isi });
 let data; let root; let host;
 const lokasi = () => ({ warehouse: { name: "Gudang Woven" }, zones: data.zones, rev: data.rev, bins: data.zones.flatMap((z) => z.racks.flatMap((r) => r.levels.flatMap((l) => l.bins.map((b) => ({ bin_id: b.id, code: b.code, path: `${z.name}, ${r.name}, ${l.name}`, capacity_rolls: b.capacity_rolls, roll_count: data.isi[b.id] || 0, occupied_by_unit: {} }))))),
-  bin_count: 2, bins_without_capacity: 1, binned_rolls: Object.values(data.isi).reduce((a, b) => a + b, 0), total_rolls: data.total, unassigned: { rolls: data.rolls.filter((r) => !r.bin_id).length, by_unit: {} }, orphan: { rolls: data.yatim || 0 } });
+  bin_count: 2, bins_without_capacity: 1, binned_rolls: Object.values(data.isi).reduce((a, b) => a + b, 0), total_rolls: data.total, tanda: data.tanda || [], unassigned: { rolls: data.rolls.filter((r) => !r.bin_id).length, by_unit: {} }, orphan: { rolls: data.yatim || 0 } });
 beforeEach(() => {
   data = { zones: zona(), rev: 4, isi: { b1: 2 }, total: 5, rolls: [roll(1), roll(2), roll(3)], datang: [{ kunci: "grn_1", nomor: "KSC/GRN-00012", jenis: "Penerimaan", po: "KSC/PO-00009", roll: 2, tanggal: "2026-12-28T02:00:00Z" }] };
-  mockGet.mockReset(); mockPost.mockReset(); mockPut.mockReset(); mockCetak.mockClear();
+  mockGet.mockReset(); mockPost.mockReset(); mockPut.mockReset(); mockCetak.mockClear(); mockTanya.mockReset(); mockTanya.mockResolvedValue(false); mockUnduh = null;
   mockPost.mockResolvedValue({ data: {} }); mockPut.mockResolvedValue({ data: {} });
   mockGet.mockImplementation(async (url, { params = {} } = {}) => {
     if (url === "/api/warehouses/isi-rak") return { data: { items: [
@@ -191,13 +196,45 @@ describe("mengubah susunan", () => {
     expect(kirim.zones[0].racks.map((r) => r.name)).toEqual(["Rak W01", "Rak W02"]);
     expect(q("lp-tambah")).toBeNull();
   });
-  test("rak yang sama sudah diubah orang lain: tidak ditimpa", async () => {
+  const orangLain = (zones, isi = {}) => { data = { ...data, rev: data.rev + 1, zones, ...isi }; };
+  test("rak yang sama sudah diubah orang lain: tidak ditimpa, juga bila Simpan ditekan lagi", async () => {
     await buka(); await klik("lp-rak-r1"); await klik("lp-ubah-lemari"); await tick(20);
-    mockPut.mockImplementationOnce(async () => { data = { ...data, rev: 5, zones: zona(9) }; throw berubah(); });
+    mockPut.mockImplementation(async (_u, d) => { if (d.rev !== data.rev) throw berubah(); return { data: {} }; });
+    orangLain(zona(9));
     await ketik("lp-lemari-nama", "Rak W01 baru");
-    await klik("lp-lemari-simpan"); await tick(50);
-    expect(mockPut).toHaveBeenCalledTimes(1);
-    expect(q("lp-lemari").textContent).toMatch(/baru saja diubah orang lain/);
+    for (let n = 0; n < 3; n += 1) {
+      await klik("lp-lemari-simpan"); await tick(50);
+      expect(q("lp-lemari").textContent).toMatch(/diubah orang lain sejak jendela ini dibuka/);
+    }
+    expect(mockPut.mock.calls.every(([, d]) => d.rev === 4)).toBe(true);   // tidak pernah dikirim ulang dengan nomor yang baru
+    // jendelanya dibuka ulang: berangkat dari susunan terbaru, dan batas isi orang lain ikut utuh
+    await act(async () => { q("lp-lemari").querySelector('[aria-label^="Tutup"]').click(); }); await tick(20);
+    if (q("lp-lemari")) { mockTanya.mockResolvedValueOnce(true); await act(async () => { q("lp-lemari").querySelector('[aria-label^="Tutup"]').click(); }); await tick(20); }
+    await klik("lp-ubah-lemari"); await ketik("lp-lemari-nama", "Rak W01 baru"); await klik("lp-lemari-simpan"); await tick(50);
+    const [, akhir] = mockPut.mock.calls[mockPut.mock.calls.length - 1];
+    expect(akhir.rev).toBe(5); expect(akhir.zones[0].racks[0]).toMatchObject({ name: "Rak W01 baru" }); expect(akhir.zones[0].racks[0].levels[0].bins[0].capacity_rolls).toBe(9);
+  });
+  test("layar memuat ulang diam-diam selagi jendelanya terbuka: Simpan pertama pun tidak menimpa", async () => {
+    await buka(); await klik("lp-rak-r1"); await klik("lp-ubah-lemari"); await tick(20);
+    orangLain(zona(9)); await act(async () => { await mockLangsung(); }); await tick(20);
+    await ketik("lp-lemari-nama", "Rak W01 baru"); await klik("lp-lemari-simpan"); await klik("lp-lemari-simpan"); await tick(50);
+    expect(mockPut).not.toHaveBeenCalled();
+    expect(q("lp-lemari").textContent).toMatch(/diubah orang lain sejak jendela ini dibuka/);
+  });
+  test("baris: rak baru orang lain di baris itu bukan alasan menolak ganti nama, tetapi menahan penghapusan", async () => {
+    data.isi = {}; data.rolls = []; data.total = 0;
+    await buka(); await klik("lp-zona-z1"); await klik("lp-ubah-zona"); await tick(20);
+    const z = zona(); z[0].racks.push({ id: "r2", name: "Rak W02", levels: [] });
+    orangLain(z); await act(async () => { await mockLangsung(); }); await tick(20);
+    mockTanya.mockResolvedValueOnce(true); await klik("lp-zona-hapus"); await tick(30);
+    expect(mockPut).not.toHaveBeenCalled(); expect(q("lp-zona").textContent).toMatch(/diubah orang lain/);
+    await ketik("lp-zona-nama", "Baris W"); await klik("lp-zona-simpan"); await tick(30);
+    expect(mockPut.mock.calls[0][1].zones[0]).toMatchObject({ name: "Baris W" }); expect(mockPut.mock.calls[0][1].zones[0].racks).toHaveLength(2);
+  });
+  test("raknya dihapus orang lain selagi diubah: jendelanya tidak hilang tanpa kata", async () => {
+    await buka(); await klik("lp-rak-r1"); await klik("lp-ubah-lemari"); await tick(20);
+    const z = zona(); z[0].racks = []; orangLain(z); await act(async () => { await mockLangsung(); }); await tick(120);
+    expect(q("lp-lemari")).toBeNull(); expect(document.body.textContent).toMatch(/baru saja dihapus orang lain, jadi isiannya tidak tersimpan/);
   });
 });
 
@@ -271,6 +308,7 @@ describe("denah", () => {
     await act(async () => { q("lp-rak-r2").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
     await klik("lp-atur-simpan"); await tick(30);
     expect(mockPut.mock.calls[0][1].zones[0].racks.map((r) => r.pos)).toEqual([{ x: 0, y: 1 }, { x: 1, y: 2 }]);
+    expect(mockPut.mock.calls[0][1]).not.toHaveProperty("tanda");   // tidak menyentuh tanda = tidak dikirim
     expect(q("lp-atur-bilah")).toBeNull();
     await act(async () => { root.unmount(); }); root = createRoot(host);
     await buka({ orang: { permissions: { warehouse: ["update"] } } });
@@ -300,4 +338,106 @@ test("satu kedatangan dibagi ke dua rak; tiap rak menyebut roll mana yang masuk 
   await klik("lp-assign"); await tick(30);
   expect(mockPost.mock.calls.map(([, d]) => [d.roll_id, d.bin_id])).toEqual([["r8", "b2"], ["r9", "b2"], ["r10", "b2"], ["r11", "b1"]]);
   expect(q("lp-put")).toBeNull();
+});
+
+describe("dua Admin mengatur denah bersamaan", () => {
+  const rak = (id, pos) => ({ id, name: `Rak ${id}`, ...(pos ? { pos } : {}) });
+  const p = (x, y) => ({ x, y });
+  const terbaru = (...racks) => [{ id: "z", racks }];
+  test("yang belakangan hanya memasang yang digesernya sendiri; rak yang digeser keduanya tetap di letak yang lebih dulu", () => {
+    const awal = { simpanan: { a: p(0, 1), b: p(1, 1), c: p(2, 1), d: null }, tampil: { a: p(0, 1), b: p(1, 1), c: p(2, 1), d: p(3, 1) }, tanda: [{ id: "t1", nama: "Pintu", ...p(0, 9) }, { id: "t2", nama: "Meja", ...p(5, 9) }] };
+    const z = terbaru(rak("a", p(8, 1)), rak("b", p(9, 5)), rak("c", p(2, 1)), rak("d"), rak("baru", p(0, 20)));   // orang pertama menggeser a dan b, dan menambah rak
+    const h = pasangDenah(z, [{ id: "t1", nama: "Pintu", ...p(0, 9) }, { id: "t2", nama: "Meja", ...p(7, 9) }, { id: "t3", nama: "Truk", ...p(9, 9) }], awal,
+      { pos: { ...awal.tampil, b: p(1, 7), c: p(2, 7) }, tanda: [{ id: "t1", nama: "Pintu", ...p(0, 12) }, { id: "t4", nama: "Baru", ...p(3, 3) }] });
+    expect(z[0].racks.map((r) => r.pos)).toEqual([p(8, 1), p(9, 5), p(2, 7), p(3, 1), p(0, 20)]);
+    expect(h.dilewati).toEqual(["Rak b"]);
+    expect(h.tanda.map((t) => [t.id, t.x, t.y])).toEqual([["t1", 0, 12], ["t3", 9, 9], ["t4", 3, 3]]);   // t2 dihapus sendiri, t3 milik orang lain tetap
+    expect(pasangDenah(terbaru(rak("a")), [], awal, { pos: awal.tampil, tanda: awal.tanda }).tanda).toBeNull();
+  });
+  test("ditolak karena nomornya lama: dikirim ulang dengan letak dan tanda orang pertama utuh", async () => {
+    const z = (a, b) => [{ id: "z1", name: "Baris A", racks: [["r1", "A-01", a], ["r2", "A-02", b]].map(([id, k, pos], i) => ({ id, name: `Rak ${k}`, ...(pos ? { pos } : {}), levels: [{ id: `l${i}`, name: "Tingkat 1", bins: [{ id: `b${i + 1}`, code: k }] }] })) }];
+    data.zones = z(p(0, 1), p(1, 1)); await buka(); await klik("lp-atur");
+    mockPut.mockImplementation(async (_u, d) => { if (d.rev !== data.rev) throw Object.assign(new Error("x"), { response: { status: 409, data: { detail: { code: "SUSUNAN_BERUBAH" } } } }); return { data: {} }; });
+    data = { ...data, rev: 5, zones: z(p(6, 6), p(1, 1)), tanda: [{ id: "t9", nama: "Pintu", x: 4, y: 9 }] };
+    await act(async () => { q("lp-rak-r2").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
+    await klik("lp-atur-simpan"); await tick(50);
+    const [, akhir] = mockPut.mock.calls[1];
+    expect(akhir.zones[0].racks.map((r) => r.pos)).toEqual([p(6, 6), p(1, 2)]); expect(akhir).not.toHaveProperty("tanda");
+  });
+});
+
+describe("menaruh banyak roll: hasilnya selalu sampai", () => {
+  const siapkan = async (gagal) => {
+    mockPost.mockImplementation(async (_u, d) => { const g = gagal(d); if (g) throw Object.assign(new Error("x"), { response: { status: 409, data: { detail: g } } }); return { data: {} }; });
+    await buka(); await klik("lp-pilih-belum"); await klik("lp-isi-semua"); await klik("lp-isi-pindah"); await tick(20);
+    await klik("lp-suggestion-W01-L1-02"); await tick(20);
+  };
+  const esc = () => act(async () => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  test("Esc, tombol tutup, dan klik latar selama menaruh tidak menutup jendela; yang gagal disebut dan tinggal itu yang ditawarkan", async () => {
+    let lepas; const tunggu = new Promise((r) => { lepas = r; });
+    await siapkan((d) => (d.roll_id === "r2" ? { message: "RL-2 sudah dikirim." } : null));
+    const asli = mockPost.getMockImplementation(); mockPost.mockImplementation(async (...a) => { await tunggu; return asli(...a); });
+    await act(async () => { q("lp-assign").click(); });
+    await esc(); expect(q("lp-put-close").disabled).toBe(true);
+    await act(async () => { const l = q("lp-put-overlay"); l.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })); l.click(); });
+    expect(q("lp-put")).not.toBeNull(); expect(mockTanya).not.toHaveBeenCalled();
+    await act(async () => { lepas(); }); await tick(40);
+    expect(q("lp-put").textContent).toMatch(/2 roll sudah ditaruh, 1 belum\. RL-2 sudah dikirim\./);
+    expect(q("lp-put").textContent).toMatch(/Taruh RL-2 di rak/);
+  });
+  test("pilihannya sudah dibuat: menutup bertanya dulu", async () => {
+    await siapkan(() => null);
+    mockTanya.mockClear(); await esc(); await tick(20);
+    expect(mockTanya).toHaveBeenCalledTimes(1); expect(q("lp-put")).not.toBeNull();
+  });
+  test("layarnya hilang selama menaruh: yang belum ditaruh tetap diberitahukan", async () => {
+    let lepas; const tunggu = new Promise((r) => { lepas = r; });
+    await siapkan((d) => (d.roll_id === "r3" ? { message: "RL-3 sudah dikirim." } : null));
+    const asli = mockPost.getMockImplementation(); mockPost.mockImplementation(async (...a) => { await tunggu; return asli(...a); });
+    await act(async () => { q("lp-assign").click(); }); mockTanya.mockClear();
+    await act(async () => { root.render(<div />); }); await act(async () => { lepas(); }); await tick(40);
+    expect(mockTanya.mock.calls[0][0]).toMatchObject({ title: "1 roll belum ditaruh", message: expect.stringMatching(/2 roll sudah tercatat.*RL-3/) });
+  });
+  test("roll yang tercatat di rak lain: tombol Tetap taruh ada untuk banyak roll, dan mengirim rak yang sekarang", async () => {
+    let sudah = false;
+    await siapkan((d) => (d.roll_id !== "r1" && !sudah ? { code: "RAK_BERUBAH", bin_id: "b9", message: "RL sekarang tercatat di rak C-09. Tekan Tetap taruh." } : null));
+    await klik("lp-assign"); await tick(40);
+    sudah = true; mockPost.mockClear();
+    expect(q("lp-tetap-taruh").textContent).toMatch(/Tetap taruh 2 roll/);
+    await klik("lp-tetap-taruh"); await tick(40);
+    expect(mockPost.mock.calls.map(([, d]) => [d.roll_id, d.bin_id, d.seen_bin_id])).toEqual([["r2", "b2", "b9"], ["r3", "b2", "b9"]]);
+    expect(q("lp-put")).toBeNull();
+  });
+});
+
+test("unduhan Belum punya rak membawa kata cari dan kedatangan yang dipilih; kolom Grade ada", async () => {
+  data.rolls = data.rolls.map((r) => ({ ...r, asal: "grn_1", grade: "B" }));
+  await buka(); await klik("lp-pilih-belum");
+  expect(mockUnduh).toMatchObject({ dataset: "inventory_rolls", screenFilter: "roll_di_gudang", filters: [["warehouse_id", "eq", "wh1"], ["bin_id", "empty"]] });
+  expect(q("lp-isi-tabel").textContent).toMatch(/Grade/); expect(q("lp-isi-r1").textContent).toMatch(/B/);
+  await klik("lp-datang-grn_1"); await tick(30); await ketik("lp-isi-cari", "RL-2");
+  expect(mockUnduh).toMatchObject({ screenFilter: "roll_di_gudang:grn_1", search: "RL-2" });
+});
+
+test("petugas tanpa izin susunan tetap bisa membaca aturan isi raknya", async () => {
+  const z = zona(); z[0].racks[0].rules = { single_lot: true, categories: ["Kain"] }; data.zones = z;
+  await buka({ orang: { permissions: { warehouse: ["update"] } } }); await klik("lp-rak-r1");
+  expect(q("lp-ubah-lemari")).toBeNull();
+  expect(q("lp-aturan-rak-rules-toggle").textContent).toMatch(/Kategori: Kain.*1 lot per rak/);
+});
+
+test("denah lebih lebar dari layarnya: ada petunjuk dan tombol menggesernya", async () => {
+  const w = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth"), s = Object.getOwnPropertyDescriptor(Element.prototype, "scrollWidth");
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get() { return 300; } });
+  Object.defineProperty(Element.prototype, "scrollWidth", { configurable: true, get() { return 560; } });
+  try { await buka(); expect(q("lp-denah-geser").textContent).toMatch(/Masih ada rak di sebelah kanan/); }
+  finally { if (w) Object.defineProperty(HTMLElement.prototype, "clientWidth", w); else delete HTMLElement.prototype.clientWidth; if (s) Object.defineProperty(Element.prototype, "scrollWidth", s); }
+});
+
+test("kode rak: spasi dirapikan, dan kode kembar yang hanya beda spasi ditolak sebelum dikirim", async () => {
+  const z = zona(); z[0].racks[0].levels[0].bins = [{ id: "b1", code: "A - 02", capacity_rolls: null }]; z[0].racks[0].name = "Rak A-01"; data.zones = z;
+  await buka(); await klik("lp-tambah-lemari"); await tick(20);
+  await ketik("lp-tambah-kode", "A-02");
+  expect(q("lp-tambah-ringkas").textContent).toMatch(/A-02 sudah dipakai/); expect(q("lp-tambah-submit").disabled).toBe(true);
+  await act(async () => { q("lp-tambah").querySelector('[aria-label^="Tutup"]').click(); }); await tick(20); mockTanya.mockResolvedValue(true);
 });

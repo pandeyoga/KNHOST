@@ -153,6 +153,12 @@ async def _grade_varian_sweep_job():
     return await sapu_ganti_varian_macet()
 
 
+async def _kode_rak_selaras_job():
+    """GUDANG-2 — kode rak di roll yang belum mengikuti susunannya (server mati sesudah kodenya diganti)."""
+    from services.location_service import sapu_kode_rak
+    return await sapu_kode_rak()
+
+
 async def _perkiraan_pesanan_khusus_job() -> Dict[str, Any]:
     """G6-A — tahap pesanan khusus yang lewat tanggalnya."""
     from services.special_order_perkiraan import job_harian
@@ -375,6 +381,10 @@ JOBS: List[Dict[str, Any]] = [
                     "belum diperbarui sampai roll itu dibuka lagi. Job ini meneruskan penanda yang lebih tua dari 2 menit "
                     "(sekali jalan, tanpa mencatat dua kali). Job ini TIDAK mengubah grade atau memindah roll lain.",
      "kind": "interval", "interval_minutes": 10, "fn": _grade_varian_sweep_job, "link": "operations"},
+    {"id": "kode_rak_selaras", "label": "Samakan Kode Rak di Roll",
+     "description": "Mengganti kode rak yang berisi ikut mengganti kode yang tercatat di rollnya. Bila server mati di tengahnya, tugas ini meneruskannya, "
+                    "supaya HP, daftar kirim, dan opname menyebut kode yang sama dengan label raknya. Tidak memindah roll dan tidak mengubah stok.",
+     "kind": "interval", "interval_minutes": 10, "fn": _kode_rak_selaras_job, "link": "wms-locations"},
     # ── Sesi 15 — label tertahan ─────────────────────────────────────────
     {"id": "printer_stuck_watch", "label": "Label Tertahan di Printer",
      "description": "Antrean label (QR/RFID) yang menunggu melewati batas menit yang diatur (bawaan 30) di gudang tanpa printer "  # KP-T7

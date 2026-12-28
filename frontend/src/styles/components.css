@@ -1416,6 +1416,13 @@ button.kn-tree-toggle:hover, button.kn-tree-toggle:focus-visible { background: v
 .kn-bin:is([data-isi="penuh"], [data-isi="lebih"]) small, .kn-bin[data-isi="banyak"] small { color: inherit; }
 /* Denah gudang: satu petak = satu rak, letaknya dari `features/wms/location/denah.js`. Warna = isinya, dan angkanya selalu tertulis. */
 .kn-denah { display: grid; grid-auto-rows: 27px; column-gap: 5px; width: 100%; padding: 4px 14px 14px; }
+.kn-denah-bingkai { position: relative; min-width: 0; }
+/* Bayangan di tepi = masih ada rak di sebelah sana; petunjuknya juga tertulis di bawah denah. */
+.kn-denah-bingkai[data-kanan]::after, .kn-denah-bingkai[data-kiri]::before { content: ""; position: absolute; z-index: 2; top: 0; bottom: 34px; width: 28px; pointer-events: none; }
+.kn-denah-bingkai[data-kanan]::after { right: 0; background: linear-gradient(to left, var(--kn-surface), transparent); box-shadow: inset -2px 0 0 var(--kn-action); }
+.kn-denah-bingkai[data-kiri]::before { left: 0; background: linear-gradient(to right, var(--kn-surface), transparent); box-shadow: inset 2px 0 0 var(--kn-action); }
+.kn-denah-petunjuk { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 34px; padding: 4px 14px; border-top: 1px solid var(--kn-divider); background: var(--kn-action-soft); color: var(--kn-action); font-size: 13px; font-weight: 600; text-align: left; }
+@media (max-width: 1023px) { .kn-denah-petunjuk { min-height: 44px; } .kn-denah-bingkai::after, .kn-denah-bingkai::before { bottom: 44px !important; } }
 .kn-denah-baris { align-self: end; z-index: 1; min-width: 0; padding: 2px 4px; overflow: hidden; border-radius: 4px; color: var(--kn-text-2); font-size: 13px; font-weight: 700; line-height: 18px; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .kn-denah-baris:hover, .kn-denah-baris[aria-pressed="true"] { color: var(--kn-action); text-decoration: underline; }
 .kn-denah-pagar { margin: -3px -4px 1px; border: 1px dashed var(--kn-button-border); border-radius: var(--r-md); pointer-events: none; }

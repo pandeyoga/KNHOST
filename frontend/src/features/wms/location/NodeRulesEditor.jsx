@@ -33,10 +33,10 @@ export default function NodeRulesEditor({ node, onChange, testId, kind = "", jud
   const tunggal = (g) => ({ key: g, label: g });
   return (
     <>
-      <Button kecil jenis="teks" icon={SlidersHorizontal} testId={`${testId}-rules-toggle`} onClick={() => setOpen(true)}>{teks || "Aturan isi"}</Button>
+      <Button kecil jenis="teks" icon={SlidersHorizontal} testId={`${testId}-rules-toggle`} onClick={() => setOpen(true)}>{teks || (canEdit ? "Aturan isi" : "Tanpa aturan isi")}</Button>
       <DetailPopup open={open} onClose={() => setOpen(false)} testId={`${testId}-rules-panel`} maxWidth="max-w-lg" title={`Aturan isi ${judul}`.trim()}
-        subtitle="Berlaku untuk semua isi di bawahnya, digabung dengan aturan induknya. Tersimpan setelah Anda menekan Simpan di jendela sebelumnya."
-        footer={<Button jenis="utama" onClick={() => setOpen(false)} testId={`${testId}-rules-done`}>Selesai</Button>}>
+        subtitle={`Berlaku untuk semua isi di bawahnya, digabung dengan aturan induknya. ${canEdit ? "Tersimpan setelah Anda menekan Simpan di jendela sebelumnya." : "Untuk mengubahnya, minta Admin Gudang."}`}
+        footer={<Button jenis={canEdit ? "utama" : "biasa"} onClick={() => setOpen(false)} testId={`${testId}-rules-done`}>{canEdit ? "Selesai" : "Tutup"}</Button>}>
         <div className="space-y-4 text-fs-13">
           <label className="block"><span className="field-label">Fungsi area</span>
             <KNSelect data-testid={`${testId}-function`} value={node.function || ""} options={FUNCTION_OPTIONS} disabled={!canEdit}

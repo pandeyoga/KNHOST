@@ -109,3 +109,28 @@ export function warnaIsi({ roll, batas, tanpaBatas = 0 }) {
   return roll * 2 >= batas ? "banyak" : "sedikit";
 }
 export const persenIsi = (j) => (j.batas && !j.tanpaBatas ? Math.min(999, Math.floor((j.roll / j.batas) * 100)) : null);
+
+const samaLetak = (a, b) => (a?.x ?? null) === (b?.x ?? null) && (a?.y ?? null) === (b?.y ?? null);
+
+/**
+ * Memasang ubahan denah satu orang di susunan terbaru: hanya rak dan tanda yang ia geser sendiri. `awal` = { simpanan: letak tersimpan saat dibuka (id → pos|null),
+ * tampil: letak yang terlihat saat dibuka, tanda }, `kini` = { pos, tanda } hasil gesernya.
+ *   * Rak yang tidak digesernya memakai letak terbaru; yang belum pernah punya letak dibekukan di tempat yang ia lihat, supaya yang tersimpan = yang terlihat.
+ *   * Rak yang digeser dua orang tetap di letak orang yang menyimpan lebih dulu, dan namanya disebut. → { tanda (null = tidak diubah), dilewati: [nama] }.
+ */
+export function pasangDenah(zones, tandaTerbaru, awal, kini) {
+  const dilewati = [];
+  zones.forEach((z) => z.racks.forEach((r) => {
+    if (!(r.id in kini.pos)) return;                 // rak baru dari orang lain
+    const mau = kini.pos[r.id], sendiri = !samaLetak(mau, awal.tampil[r.id]);
+    if (!sendiri) { if (!r.pos && mau) r.pos = mau; return; }
+    if (!samaLetak(r.pos, awal.simpanan[r.id]) && !samaLetak(r.pos, mau)) { dilewati.push(r.name); return; }
+    r.pos = mau;                                     // `null` = kembali otomatis
+  }));
+  const dulu = Object.fromEntries(awal.tanda.map((t) => [t.id, t])), milik = Object.fromEntries(kini.tanda.map((t) => [t.id, t]));
+  const baru = kini.tanda.filter((t) => !dulu[t.id]), digeser = kini.tanda.filter((t) => dulu[t.id] && !samaLetak(t, dulu[t.id])), dihapus = awal.tanda.filter((t) => !milik[t.id]);
+  if (!baru.length && !digeser.length && !dihapus.length) return { tanda: null, dilewati };
+  const tanda = (tandaTerbaru || []).filter((t) => !dihapus.some((x) => x.id === t.id))
+    .map((t) => (digeser.some((x) => x.id === t.id) && samaLetak(t, dulu[t.id]) ? { ...t, x: milik[t.id].x, y: milik[t.id].y } : t));
+  return { tanda: [...tanda, ...baru], dilewati };
+}

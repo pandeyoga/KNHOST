@@ -17,7 +17,8 @@ import { notifySuccess } from "../../../utils/feedback";
 import { formatQty } from "../../../utils/formatters";
 import { q } from "./locUtils";
 import { bagianDi, teksSisa } from "./susunan";
-import { taruhRoll } from "./taruhRoll";
+import { dilihatSekarang, rakBerubah, taruhRoll } from "./taruhRoll";
+import useHasilTaruh from "./useHasilTaruh";
 
 export default function TaruhKeBin({ whId, bin, canOverride, onClose, onDone }) {
   const [cari, setCari] = useState("");
@@ -25,6 +26,8 @@ export default function TaruhKeBin({ whId, bin, canOverride, onClose, onDone }) 
   const [sibuk, setSibuk] = useState(false);
   const [galat, setGalat] = useState("");
   const [gagal, setGagal] = useState([]);
+  const [maju, setMaju] = useState(0);
+  const hilang = useHasilTaruh();
   const berubah = useRef(false);
   const teks = cari.trim();
   const params = useMemo(() => ({ warehouse_id: whId, scope: "physical", ...(teks ? {} : { bin_id: "" }) }), [whId, teks === ""]);
@@ -43,9 +46,11 @@ export default function TaruhKeBin({ whId, bin, canOverride, onClose, onDone }) 
       if (r.bin_id === bin.id) setGalat(`${r.roll_no} memang sudah di rak ${bin.kode}.`); else centang(r, true);
     } catch (e) { setGalat("Nomornya belum bisa dicari. Coba lagi."); }
   };
-  const taruh = async (rolls = terpilih, alasan = "") => {
-    setSibuk(true); setGalat(""); setGagal([]);
-    const h = await taruhRoll(rolls, bin.id, { alasan });
+  const taruh = async (rolls = terpilih, alasan = "", { dilihat, tetapGagal = [] } = {}) => {
+    setSibuk(true); setGalat(""); setGagal([]); setMaju(0);
+    const hasil = await taruhRoll(rolls, bin.id, { alasan, dilihat, kabar: setMaju });
+    const h = { berhasil: hasil.berhasil, gagal: [...hasil.gagal, ...tetapGagal] };
+    if (hilang(h.berhasil.length, h.gagal, `rak ${bin.kode}`)) return;
     setSibuk(false);
     if (h.berhasil.length) berubah.current = true;
     if (!h.gagal.length) { notifySuccess(`${rolls.length} roll ditaruh`, `Sudah tercatat di rak ${bin.kode}.`); onDone(); return; }
@@ -56,15 +61,17 @@ export default function TaruhKeBin({ whId, bin, canOverride, onClose, onDone }) 
       if (a) { await taruh(belum, a); return; }
     }
     setGalat(h.berhasil.length ? `${h.berhasil.length} roll sudah ditaruh, ${belum.length} belum. ${h.gagal[0].pesan}` : h.gagal[0].pesan);
-    setGagal(belum.length > 1 && h.gagal[0].kode !== "BIN_CAPACITY_FULL" ? h.gagal : []);
+    setGagal(h.gagal[0].kode === "BIN_CAPACITY_FULL" ? [] : h.gagal);
   };
+  const pindah = rakBerubah(gagal);
   const tutup = () => (berubah.current ? onDone() : onClose());
   return (
     <DetailPopup open onClose={tutup} testId="lp-taruh" maxWidth="max-w-2xl" busy={sibuk} dirty={terpilih.length > 0} title={`Taruh roll di rak ${bin.kode}`}
       subtitle={bagianDi([...bin.path, `${formatQty(bin.roll)} roll`, teksSisa(bin)])}
-      footer={(
+      footer={({ tutup: batal }) => (
         <>
-          <Button onClick={tutup} disabled={sibuk}>{berubah.current ? "Tutup" : "Batal"}</Button>
+          {sibuk && terpilih.length > 1 && <span className="mr-auto text-fs-13 text-kn-text-2" role="status" data-testid="lp-taruh-maju">{formatQty(maju)} dari {formatQty(terpilih.length)} roll ditaruh</span>}
+          <Button onClick={berubah.current ? tutup : batal} disabled={sibuk}>{berubah.current ? "Tutup" : "Batal"}</Button>
           <Button jenis="utama" icon={MapPin} testId="lp-taruh-simpan" disabled={!terpilih.length} sibuk={sibuk} onClick={() => taruh()}>{terpilih.length ? `Taruh ${terpilih.length} roll` : "Taruh roll"}</Button>
         </>
       )}>
@@ -72,7 +79,8 @@ export default function TaruhKeBin({ whId, bin, canOverride, onClose, onDone }) 
         <SearchInput value={cari} onChange={setCari} autoFocus placeholder="Pindai atau ketik nomor roll, atau nama barang" testId="lp-taruh-cari"
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); pindai(); } }} />
         {galat && <ErrorNotice message={galat} testId="lp-taruh-galat" onDismiss={() => setGalat("")} />}
-        {gagal.length > 0 && <ul className="space-y-1 text-kn-danger-text" data-testid="lp-taruh-gagal">{gagal.slice(0, 8).map((g) => <li key={g.roll.id}><b>{g.roll.roll_no}</b>: {g.pesan}</li>)}</ul>}
+        {pindah.length > 0 && !sibuk && <Button testId="lp-taruh-tetap" onClick={() => taruh(pindah.map((g) => g.roll), "", { dilihat: dilihatSekarang(pindah), tetapGagal: gagal.filter((g) => g.kode !== "RAK_BERUBAH") })}>Tetap taruh {formatQty(pindah.length)} roll yang tercatat di tempat lain</Button>}
+        {gagal.length > 1 && <ul className="space-y-1 text-kn-danger-text" data-testid="lp-taruh-gagal">{gagal.slice(0, 8).map((g) => <li key={g.roll.id}><b>{g.roll.roll_no}</b>: {g.pesan}</li>)}</ul>}
         {terpilih.length > 0 && <p data-testid="lp-taruh-terpilih"><b>{terpilih.length} roll dipilih:</b> {terpilih.slice(0, 12).map((r) => r.roll_no).join(", ")}{terpilih.length > 12 ? `, dan ${terpilih.length - 12} lagi` : ""}</p>}
         <ResponsiveTable testId="lp-taruh-tabel" rows={daftar.items} rowTestId={(r) => `lp-taruh-${r.id}`} what="roll" aksiKosong={false} loading={daftar.loading && !daftar.items.length}
           error={daftar.error || null} onRetry={daftar.refresh} filtered={Boolean(teks)} onReset={() => setCari("")} empty="Semua roll di gudang ini sudah punya rak. Pindai atau ketik nomornya untuk memindahkan roll."
