@@ -207,7 +207,7 @@ describe("Kas Kecil — Uang muka terbuka", () => {
   test("PT belum memindah: satu baris 1-1400 berisi karyawan + pemasok dengan catatan; tautan alat hanya accounting.manage", async () => {
     routeGet({ "/petty-cash/worklist": WL, "/expense-categories": [], "/uang-muka/terbuka": UMT_BELUM });
     let host = await kasKecil(SEMUA_IZIN, "ent_ksc", { view: "petty-cash", bagian: "uang-muka-terbuka", nonce: 4 });
-    expect(q(host, "pc-bagian-uang-muka-terbuka").getAttribute("aria-pressed")).toBe("true");   // preset butir tutup buku
+    expect(q(host, "pc-bagian-uang-muka-terbuka").getAttribute("aria-selected")).toBe("true");   // preset butir tutup buku
     expect(teks(q(host, "umt-mode"))).toBe("Sukacita belum memisah uang muka pemasok. Akun 1-1400 memuat uang muka karyawan dan pemasok.");
     expect(teks(q(host, "umt-account-1-1400"))).toContain("uang muka karyawan + uang muka pemasok");
     expect(teks(q(host, "umt-account-note-1-1400"))).toContain("masih memuat uang muka pemasok sampai PT ini memindah saldonya");

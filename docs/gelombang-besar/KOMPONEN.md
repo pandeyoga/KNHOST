@@ -104,8 +104,12 @@ Unduh ada di satu tempat saja: di `PaginationBar` (`exportConfig={{ filename, co
 daftar tanpa halaman memakai `ExportMenu` di `actions`. Penjelasan panjang = `<HelpTip text="…" />` di `actions`, bukan paragraf atau kotak berwarna.
 
 ## 6. Tab — `PageTabs`
-`<PageTabs value={tab} onChange={setTab} tabs={[{ key, label, count }]} testId="…" />` — hanya untuk **isi yang berbeda** di
+`<PageTabs value={tab} onChange={setTab} tabs={[{ key, label, count }]} aksi={<Button …/>} testId="…" />` — hanya untuk **isi yang berbeda** di
 satu layar (Daftar · Analitik). Status dokumen adalah saringan (butir 5), bukan tab.
+- Satu aturan (U09, INV-UI-14): di layar tanpa tab menu, tabnya otomatis mengisi bilah putih paling atas; di layar yang sudah punya tab menu ia menjadi
+  kepala kartu isinya; di jendela dan di dalam kartu ia tampil di tempatnya. Jangan mengatur letaknya sendiri. Paling banyak dua tingkat, tujuh tab.
+- Letakkan `PageTabs` tepat sebelum bilah daftar atau kartu isinya, sesudah kartu angka. Tombol yang berlaku untuk semua tab: `aksi`; yang hanya untuk satu
+  tab: bilah daftarnya. Pil bulat (`FilterChips`) tidak pernah memindah isi.
 
 ## 7. Status — `StatusBadge` + `utils/statusVocab.js`
 `<StatusBadge domain="sales_order" status={o.stage} />`. Lima warna: abu belum mulai · biru berjalan · hijau beres · oranye perlu

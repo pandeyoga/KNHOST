@@ -1,4 +1,6 @@
 /** Hub tab bar (Restrukturisasi IA) — navigasi sekunder antar-view dalam satu proses bisnis = TAB TINGKAT-1.
+ *  Bilahnya selalu ada tempatnya: layar tanpa tab menu mengisinya dengan `PageTabs`-nya sendiri (`hooks/useTempatTab.js`), jadi pindah
+ *  isi halaman selalu di bilah putih paling atas, entah layarnya satu atau banyak (pemilik, U09).
  *  Tab boleh punya `section` (IA 2026-10): tab dikelompokkan per seksi (urutan kemunculan pertama).
  *
  *  Fase 3 · P1 (L-01 §1.4 rencana fase 3) — gaya BAKU `.tab-bar.hub-tabs`: garis bawah biru, 13 px tebal, SATU
@@ -7,8 +9,10 @@
  *  seksi tab aktif tampil sebagai sub-judul tipis DI BAWAH bilah. Tingkat 2 di dalam layar = `PageTabs`.
  *  Testid dipertahankan (`hub-tabs-<hub>`, `hub-tab-<view>`, `hub-section-<hub>-<seksi>`) — dipakai tur
  *  `data/tours/*` dan crawler. */
-import { useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import useTabTerlihat from "../hooks/useTabTerlihat";
+import { daftarTempatTab } from "../hooks/useTempatTab";
 
 const TabButton = ({ t, active, onSelect }) => (
   <button
@@ -23,10 +27,19 @@ const TabButton = ({ t, active, onSelect }) => (
   </button>
 );
 
-export const HubTabs = ({ hubId, tabs, activeView, onSelect }) => {
+/** Elemen paling atas di `#main-content` (App.js): bilahnya di atas semua pita peringatan, bukan tertindih di bawahnya. */
+export const TEMPAT_BILAH = "bilah-tab-atas";
+
+export const HubTabs = (props) => {
+  const [atas, setAtas] = useState(null);
+  useLayoutEffect(() => { setAtas(document.getElementById(TEMPAT_BILAH)); }, []);
+  return atas ? createPortal(<Bilah {...props} />, atas) : <Bilah {...props} />;
+};
+
+function Bilah({ hubId, tabs, activeView, onSelect }) {
   const barRef = useRef(null);
   useTabTerlihat(barRef, ".tab-button.active", activeView, tabs?.length);
-  if (!tabs || tabs.length < 2) return null;
+  if (!tabs || tabs.length < 2) return <div ref={daftarTempatTab} className="hub-tabs-wrap no-print" />;   // kosong = tidak tampak
   // UAT 24 Okt (P16.3) — kelompokkan per NAMA seksi (urutan kemunculan pertama), bukan hanya tab yang
   // berurutan: tab "Divisi & Persetujuan R&D" di ujung daftar dulu memunculkan label "Organisasi & Akses"
   // dua kali (dan key React ganda).
@@ -54,6 +67,6 @@ export const HubTabs = ({ hubId, tabs, activeView, onSelect }) => {
       )}
     </nav>
   );
-};
+}
 
 export default HubTabs;

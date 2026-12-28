@@ -318,7 +318,7 @@ body.tanya-open [data-testid="help-tours-button"] span { display: none; }
 /* M3 (pemilik 16 Nov: "UI AI dibuat full saja jangan card card begini; history chat bisa di-hide") — desktop:
    satu bidang kerja setinggi layar; panel kiri = kolom bergaris pemisah (bukan kartu), bisa disembunyikan; percakapan
    tanpa bingkai kartu; keterangan aturan = satu baris kecil di bawah bidang kerja. */
-.tanya-page.full { gap: var(--sp-2); min-height: 560px; height: calc(100dvh - var(--topbar-h) - 40px); }
+.tanya-page.full { gap: var(--sp-2); min-height: 560px; height: calc(100dvh - var(--topbar-h) - 92px); }   /* bilah atas, bilah tab, dan jarak tepi */
 /* Bidang kerja setinggi layar: ruang aman bawah halaman tidak diperlukan, jadi halamannya tidak ikut bergulir (T-04). */
 #main-content:has(.tanya-page.full) { padding-bottom: 20px; }
 .tanya-page.full .tanya-layout { position: relative; gap: 0; align-items: stretch; background: #fff; border: 1px solid var(--solid-line);

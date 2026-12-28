@@ -9,6 +9,7 @@
  * Datanya disiapkan `scripts/ui/data_keadaan.js`. Tidak ada yang disimpan: semua permintaan selain baca ditolak sebelum sampai ke server.
  * Keluar 1 bila ada yang merah. Yang diukur (tiap butir "benar dari berapa"):
  *   bentuk kosong      satu bentuk: ikon di ubin, kalimat di tengah, di dalam kartu, tidak ditimpa garis baris, dan tidak memenuhi layar
+ *   aturan tab         pindah isi halaman di bilah putih paling atas; tab kedua menempel di kepala kartunya; paling banyak dua tingkat, tujuh tab
  *   daftar berbatas    tidak ada daftar lebih dari 25 baris (papan: 10 kartu) dan 1,5 layar tanpa halaman atau gulir sendiri
  *   judul sekali       judul tidak diulang jejak menu
  *   tab ditunjuk       tab yang ditunjuk kursor tidak sewarna dengan tab yang aktif
@@ -106,6 +107,22 @@ function ukur(opsi) {
     if (e.parentElement && [...e.parentElement.children].some((x) => x !== e && tampak(x) && kotak(x).right <= kotak(e).left + 2 && Math.abs(kotak(x).top - kotak(e).top) < 14 && teks(x))) continue;   // nilai di samping labelnya
     catat("bentuk kosong", !dekat(latar(e), PAGE), `teks biasa di latar halaman "${t.slice(0, 40)}", ${nama(e)}`);
   }
+  // ── satu aturan tab (INV-UI-14): bilah atas menempel di bawah bilah judul, tab kedua menempel di kepala kartunya, tidak ada bentuk lain
+  const DALAM_KARTU = '[role="dialog"], .modal-overlay, .m-sheet, .section-card, .kn-bagian, .form-section', bilahTab = [...akar.querySelectorAll(".tab-bar")].filter((e) => tampak(e) && !e.closest(DALAM_KARTU));
+  const atas = bilahTab.filter((e) => e.closest(".hub-tabs-wrap")), kedua = bilahTab.filter((e) => !e.closest(".hub-tabs-wrap")), judulAtas = document.querySelector(".topbar");
+  for (const e of bilahTab) {
+    const n = [...e.querySelectorAll(".tab-button")].filter(tampak).length;
+    catat("aturan tab", n <= 7 || (n === 8 && e.dataset.testid === "hub-tabs-products-pricing"), `${n} tab dalam satu bilah, ${nama(e)}`);
+  }
+  if (atas.length && judulAtas && akar.scrollTop === 0 && scrollY === 0) catat("aturan tab", Math.abs(kotak(atas[0].closest(".hub-tabs-wrap")).top - kotak(judulAtas).bottom) < 3, `bilah atas tidak menempel di bilah judul, ${nama(atas[0])}`);
+  if (kedua.length) catat("aturan tab", kedua.length === 1 && atas.length === 1 && !!kedua[0].closest(".kn-tab-kartu"), `tab di luar bilah atas dan kepala kartu, ${kedua.map(nama).join(", ")}`);
+  for (const e of akar.querySelectorAll(".kn-tab-kartu")) {
+    let x = e.nextElementSibling; while (x && !tampak(x)) x = x.nextElementSibling;
+    const celah = x ? kotak(x).top - kotak(e).bottom : 12;
+    catat("aturan tab", celah < 1.5 || celah > 7, `tab kedua berjarak ${Math.round(celah)} px dari isinya, ${nama(e)}`);
+  }
+  for (const e of akar.querySelectorAll(".filter-chips")) if (tampak(e) && !e.closest(`${DALAM_KARTU}, .kn-toolbar, .rt, form`)) catat("aturan tab", false, `pil bulat lepas di latar, ${nama(e)}`);
+
   // ── daftar tanpa batas
   for (const w of akar.querySelectorAll("tbody, ul, ol, div, section")) {
     if (w.closest("thead, .leaflet-container, .recharts-wrapper, .rdp, table table") || (w.tagName !== "TBODY" && w.closest("table"))) continue;
@@ -244,7 +261,7 @@ function ukur(opsi) {
         }
         if (TAB) {   // tab dalam: isinya sering berbeda bentuk dari layar pertamanya
           if (await lapisan() || !p.url().includes(`view=${v}`)) await ke();
-          const DALAM = "#main-content .tab-button:not(.hub-tabs *)", n = await p.locator(DALAM).count();   // tab menu = layar lain, sudah diukur sendiri
+          const DALAM = "#main-content .page-tabs .tab-button", n = await p.locator(DALAM).count();   // tab menu = layar lain, sudah diukur sendiri
           for (let i = 0; i < Math.min(n, 8); i += 1) {
             const t = p.locator(DALAM).nth(i); if (!await t.count() || await t.evaluate((e) => e.classList.contains("active") || e.disabled || e.getBoundingClientRect().width === 0)) continue;
             const nm = (await t.innerText()).replace(/\s*\d+$/, "").trim(); await t.click({ timeout: 2500 }).catch(() => {}); await tidur(350); akhir = Date.now(); await tenang(9000); await ukurSemua(v, `tab ${nm}`);

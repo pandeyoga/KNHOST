@@ -789,6 +789,32 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 .hub-tabs .tab-button:hover:not(.active) { background: var(--kn-side); }
 .hub-tabs .tab-button.active { background: var(--kn-action-soft); }
 @media (max-width: 767px) { .hub-tabs-wrap { margin: -16px -16px 12px; padding-inline: 16px; } }
+.hub-tabs-wrap:empty { display: none; }         /* layar tanpa tab sama sekali */
+.hub-tabs .tab-icon { display: none; }          /* tab menu tidak berikon; tab halaman di bilah yang sama ikut */
+/* Bilah tab dengan tombol di ujung kanannya (`PageTabs aksi`). */
+.kn-tab-baris { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; min-width: 0; }
+.kn-tab-baris > .tab-bar { flex: 1 1 0; min-width: min(100%, 260px); margin-bottom: 0; }
+.kn-tab-aksi { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-left: auto; padding: 5px 0; }
+.kn-tab-aksi:empty { display: none; }
+/* ── Tab kedua = kepala kartu isinya (U09). Kartu di bawahnya kehilangan sudut dan garis atasnya, jadi keduanya terbaca satu kartu.
+      `--jarak` = jarak antar bagian milik pembungkusnya (dihitung `useTempatTab`). Bila yang di bawahnya bukan satu kartu (kartu angka,
+      papan, dua kolom), bilahnya menjadi kartu sendiri. ── */
+.kn-tab-kartu {
+  margin-bottom: calc(12px - min(12px, var(--jarak, 0px))); padding: 0 12px;
+  background: var(--kn-surface); border: 1px solid var(--kn-line); border-radius: var(--r-lg); box-shadow: var(--kn-shadow-card);
+}
+.kn-tab-kartu > .tab-bar { border-bottom: 0; box-shadow: none; }
+.kn-tab-kartu .tab-button { margin-bottom: 0; }
+.kn-tab-kartu:has(+ :is(.kn-toolbar, .rt, .section-card, .kn-bagian, .kn-empty, .kn-daftar), + :not([class*=":grid-cols-"]) > :is(.kn-toolbar, .rt, .section-card, .kn-bagian, .kn-empty, .kn-daftar):first-child, + * > :not([class*=":grid-cols-"]):first-child > :is(.kn-toolbar, .rt, .section-card, .kn-bagian, .kn-empty, .kn-daftar):first-child) {
+  margin-bottom: calc(-1 * var(--jarak, 0px)); border-bottom-color: var(--kn-divider); border-radius: var(--r-lg) var(--r-lg) 0 0; box-shadow: none;
+}
+.kn-tab-kartu + :is(.kn-toolbar, .rt, .section-card, .kn-bagian, .kn-empty, .kn-daftar), .kn-tab-kartu + :not([class*=":grid-cols-"]) > :is(.kn-toolbar, .rt, .section-card, .kn-bagian, .kn-empty, .kn-daftar):first-child,
+.kn-tab-kartu + * > :not([class*=":grid-cols-"]):first-child > :is(.kn-toolbar, .rt, .section-card, .kn-bagian, .kn-empty, .kn-daftar):first-child {
+  margin-top: 0; border-top: 0; border-top-left-radius: 0; border-top-right-radius: 0;
+}
+.kn-tab-kartu:has(+ :is(.kn-toolbar, .rt, .section-card, .kn-bagian, .kn-empty, .kn-daftar), + :not([class*=":grid-cols-"]) > :is(.kn-toolbar, .rt, .section-card, .kn-bagian, .kn-empty, .kn-daftar):first-child, + * > :not([class*=":grid-cols-"]):first-child > :is(.kn-toolbar, .rt, .section-card, .kn-bagian, .kn-empty, .kn-daftar):first-child) + * { margin-top: 0 !important; }
+:is(.kn-metrics, div:has(> .kn-metrics:only-child)) + .kn-tab-kartu { margin-top: calc(12px - min(12px, var(--jarak, 0px))); }
+.kn-tab-kartu + * .kn-bagian:first-child > .kn-bagian-kepala { border-radius: 0; }
 .hub-tabs-section { display: contents; }
 .hub-tabs-sep { align-self: center; width: 1px; height: 16px; margin: 0 6px; background: var(--line); flex-shrink: 0; }
 .hub-tabs-caption {

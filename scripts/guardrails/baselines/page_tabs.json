@@ -1,12 +1,5 @@
 {
  "_catatan": "Baseline ratchet INV-UI-12 (pil hitam · tombol-toggle primary/secondary · TabBtn · cfg-group-btn per berkas), dibuat fase 3 · P1 26 Okt 2026 sesudah HubTabs dibakukan. Hanya boleh TURUN; kencangkan dengan --update (P8).",
- "total": 6,
- "files": {
-  "features/marketing/PostDetailModal.jsx": 1,
-  "features/rnd/SampleDetailPanel.jsx": 1,
-  "features/sales/mobile/MobileSalesAdminDesk.jsx": 1,
-  "features/sales/priceApprovals/PriceApprovalForm.jsx": 1,
-  "features/settings/config/SettingsHub.jsx": 1,
-  "features/settings/masters/ClientDatasetImportView.jsx": 1
- }
+ "total": 0,
+ "files": {}
 }

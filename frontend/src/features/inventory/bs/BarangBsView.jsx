@@ -2,7 +2,7 @@
  * BarangBsView (BSK-T9, spec §13) — Gudang › Stok & ATP › **Barang BS**: stok BS (barang sortir) per roll dan per
  * karung kiloan, terima karung, turunkan roll ke BS, cetak label, turunkan nilai.
  *
- * Bagian layar = chip (`FilterChips`; layar ini sendiri tab hub Stok & ATP, tingkat berikutnya = chip, INV-UI-14).
+ * Bagian layar = tab kedua (`PageTabs`), kepala kartu isinya (INV-UI-14).
  * Dua bagian: "Stok BS" dan "Penghapusan" (BSK-T11). Wewenang dari izin (`can`): `bs.view` melihat,
  * `bs.create` Terima karung / Turunkan ke BS / Ajukan hapus, `bs.approve` Turunkan nilai (dan Setujui/Tolak hapus),
  * `order.create` Jual (Pesanan BS), `costing.view` kolom Nilai. Mode "Semua PT": daftar tetap tampil, tombol buat nonaktif
@@ -10,12 +10,12 @@
  * Jual / Ajukan hapus membuka pop-up dari barang terpilih di Stok BS; Pesanan BS yang jadi dibuka lewat `onBukaPesanan`
  * (bawaan: navigasi ke layar Pesanan dengan fokus nomornya).
  * Tautan dokumen penurunan nilai (PK-44) membuka daftar yang disaring ke nomor rollnya; tautan dokumen penghapusan
- * (`focusDoc.focus_type "bs_penghapusan"` / tab `penghapusan`) membuka chip Penghapusan dengan rincian dokumennya; antrean
+ * (`focusDoc.focus_type "bs_penghapusan"` / tab `penghapusan`) membuka tab Penghapusan dengan rincian dokumennya; antrean
  * persetujuan `bs_hapus` membawa preset `{bagian: "penghapusan", status: "menunggu"}` (`useViewPreset("stock-bs")`).
  */
 import { useState } from "react";
 import { ArrowDownWideNarrow, PackagePlus, RefreshCw } from "lucide-react";
-import FilterChips from "../../../components/FilterChips";
+import PageTabs from "../../../components/PageTabs";
 import FocusNotice from "../../../components/FocusNotice";
 import EntityScopeBanner from "../../../components/EntityScopeBanner";
 import EntityGatedButton, { EntityGateNote } from "../../../components/EntityGatedButton";
@@ -78,7 +78,6 @@ export default function BarangBsView({ currentUser, selectedEntity = "all", focu
 
   return (
     <div className="grid gap-3" data-testid="barang-bs-view">
-      <FilterChips testId="bs-bagian" ariaLabel="Bagian barang BS" value={bagian} onChange={setBagian} options={BAGIAN} />
       <FocusNotice {...fokus} testId="bs-focus-notice" />
       {catatan && <div className="notice-bar" role="status" data-testid="bs-focus-catatan"><span>{catatan}</span></div>}
       <EntityScopeBanner testId="bs-scope" />
@@ -96,6 +95,7 @@ export default function BarangBsView({ currentUser, selectedEntity = "all", focu
           </>)}
       </div>
       {bolehBuat && <EntityGateNote selectedEntity={selectedEntity} what="menerima karung atau menurunkan roll ke BS" testId="bs-buat-catatan" />}
+      <PageTabs testId="bs-bagian" ariaLabel="Bagian barang BS" value={bagian} onChange={setBagian} tabs={BAGIAN} />
       {bagian === "stok" && (
         <BsStokList entityId={selectedEntity} perms={perms} refreshKey={segar} awalQ={awalQ}
           onJual={bolehJual ? bukaModal("jual") : undefined} onAjukanHapus={bolehBuat ? bukaModal("hapus") : undefined} />)}

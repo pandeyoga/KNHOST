@@ -1,36 +1,38 @@
 /**
- * PageTabs — TAB TINGKAT-2 baku di dalam satu layar (fase 3 · P1, aturan L-01 §1.4 rencana fase 3).
+ * PageTabs — pindah isi halaman atau isi jendela. Bentuk dan letaknya mengikuti SATU aturan (pemilik 28 Des, U09; T-42):
+ * di halaman tanpa tab menu ia mengisi bilah putih paling atas (sama dengan `HubTabs`); di layar yang sudah punya tab menu ia menjadi
+ * kepala kartu isinya; di dalam jendela atau kartu ia tampil di tempatnya. Layar tidak memilih: `hooks/useTempatTab.js` membacanya
+ * dari halaman. Paling banyak dua tingkat dan tujuh tab (INV-UI-13, INV-UI-14). Kartu angka selalu di bawah tab atas.
  *
- * Aturan tab maksimal 2 tingkat: tingkat 1 = HubTabs (bilah hub, di atas layar), tingkat 2 = PageTabs.
- * Saringan BUKAN tab — pakai `FilterChips` atau KNSelect. Kebutuhan tingkat ke-3 → chip, seksi berjudul,
- * atau pop-up. Pil hitam (`rounded-full … bg-kn-text`), tombol-toggle `primary-button !py-1.5`, `TabBtn`
- * buatan sendiri dan `cfg-group-btn` dijaga ratchet `scripts/guardrails/verify_page_tabs.py` (hanya boleh turun).
+ * Saringan BUKAN tab: pakai `FilterSelect` atau `FilterChips` di bilah daftarnya. Pil bulat tidak pernah memindah isi halaman.
  *
- * Tampilan = `.tab-bar` + `.tab-button` (garis bawah biru, sama dengan StatusTabs). Di layar ≤640 px bilah
- * tidak membungkus: satu baris yang bisa digeser, tab aktif digulir ke pandangan.
- *
- *   <PageTabs testId="orders-tabs" value={tab} onChange={setTab} tabs={[
- *     { key: "dashboard", label: "Dasbor & Analitik", icon: BarChart3, testId: "tab-dashboard" },
+ *   <PageTabs testId="orders-tabs" value={tab} onChange={setTab} aksi={<Button …>Buat</Button>} tabs={[
+ *     { key: "dashboard", label: "Dasbor", icon: BarChart3, testId: "tab-dashboard" },
  *     { key: "list", label: "Daftar Pesanan", count: 12, testId: "tab-list" },
  *   ]} />
  *
  * Props: `tabs` [{ key, label, count?, icon?, testId?, disabled?, hidden?, title? }] · `value` · `onChange(key)`
- *        · `testId` (bilah; bawaan testid tab = `${testId}-${key}`) · `tabTestId(key)` · `ariaLabel` · `className`.
+ *        · `testId` (bilah; bawaan testid tab = `${testId}-${key}`) · `tabTestId(key)` · `ariaLabel` · `className`
+ *        · `aksi` = tombol yang berlaku untuk semua tab, di ujung kanan bilah yang sama (tidak melayang di samping tab).
  * `count` 0 tidak ditampilkan kecuali `showZero: true` pada tab itu.
  */
 import { useRef } from "react";
+import { createPortal } from "react-dom";
 import useTabTerlihat from "../hooks/useTabTerlihat";
+import useTempatTab from "../hooks/useTempatTab";
 
 export default function PageTabs({
-  tabs = [], value, onChange, testId, tabTestId, ariaLabel = "Tab halaman", className = "",
+  tabs = [], value, onChange, testId, tabTestId, ariaLabel = "Tab halaman", className = "", aksi = null,
 }) {
   const barRef = useRef(null);
+  const jangkar = useRef(null);
   const visible = (tabs || []).filter((t) => t && !t.hidden);
   const activeIdx = visible.findIndex((t) => t.key === value);
 
-  useTabTerlihat(barRef, '[aria-selected="true"]', value, visible.length);
+  const { jenis, el, jarak } = useTempatTab(jangkar, visible.length > 0);
+  useTabTerlihat(barRef, '[aria-selected="true"]', value, visible.length, jenis);
 
-  if (visible.length === 0) return null;
+  if (visible.length === 0) return aksi ? <div className="kn-tab-baris">{aksi}</div> : null;
 
   const tidOf = (t) => t.testId || (tabTestId ? tabTestId(t.key) : (testId ? `${testId}-${t.key}` : undefined));
   const select = (t) => { if (!t.disabled && t.key !== value) onChange?.(t.key); };
@@ -51,9 +53,9 @@ export default function PageTabs({
     barRef.current?.querySelectorAll('[role="tab"]')[next]?.focus();
   };
 
-  return (
-    <div ref={barRef} role="tablist" aria-label={ariaLabel} data-testid={testId}
-      className={`tab-bar page-tabs ${className}`.trim()}>
+  const bilah = (jenis === "setempat" || visible.length > 1) && (
+    <div ref={(n) => { barRef.current = n; if (jenis === "setempat" && !aksi) jangkar.current = n; }} role="tablist" aria-label={ariaLabel} data-testid={testId}
+      className={`tab-bar page-tabs ${jenis === "atas" ? "hub-tabs" : ""} ${aksi || jenis !== "setempat" ? "" : className}`.replace(/\s+/g, " ").trim()}>
       {visible.map((t, i) => {
         const active = i === activeIdx;
         const Icon = t.icon;
@@ -73,4 +75,12 @@ export default function PageTabs({
       })}
     </div>
   );
+  if (jenis !== "setempat" && !bilah && !aksi) return <span ref={jangkar} hidden />;   // satu tab saja: tidak perlu bilah
+  if (jenis === "atas") {
+    return <><span ref={jangkar} hidden />{createPortal(<div className="kn-tab-baris">{bilah}{aksi && <div className="kn-tab-aksi">{aksi}</div>}</div>, el)}</>;
+  }
+  if (jenis === "kartu") {
+    return <div ref={jangkar} className="kn-tab-baris kn-tab-kartu" style={{ "--jarak": `${jarak}px` }}>{bilah}{aksi && <div className="kn-tab-aksi">{aksi}</div>}</div>;
+  }
+  return aksi ? <div ref={jangkar} className={`kn-tab-baris ${className}`.trim()}>{bilah}<div className="kn-tab-aksi">{aksi}</div></div> : bilah;
 }

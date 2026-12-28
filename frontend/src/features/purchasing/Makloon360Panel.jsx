@@ -13,7 +13,7 @@ import { formatCurrency, formatDate, formatPct, formatQty } from "../../utils/fo
 import Button from "../../components/Button";
 import DetailPopup from "../../components/DetailPopup";
 import ErrorNotice from "../../components/ErrorNotice";
-import FilterChips from "../../components/FilterChips";
+import PageTabs from "../../components/PageTabs";
 import LinkCard from "../../components/LinkCard";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import StatusBadge from "../../components/StatusBadge";
@@ -147,8 +147,8 @@ export default function Makloon360Panel({ makloonId, reloadKey = 0, currentUser,
             ["Email", data.email], ["Alamat", [data.address, data.city].filter(Boolean).join(", ")], ["NPWP", data.npwp],
             (data.notes || data.capacity_note) && ["Catatan", [data.notes, data.capacity_note].filter(Boolean).join(". ")],
           ]} />
-          <FilterChips testId="makloon-360-tabs" ariaLabel="Bagian rincian mitra" value={tab} onChange={setTab} chipTestId={(k) => `makloon-360-tab-${k}`}
-            options={TABS.map((t) => ({ ...t, count: isi[t.key]?.length }))} />
+          <PageTabs testId="makloon-360-tabs" ariaLabel="Bagian rincian mitra" value={tab} onChange={setTab} tabTestId={(k) => `makloon-360-tab-${k}`}
+            tabs={TABS.map((t) => ({ ...t, count: isi[t.key]?.length }))} />
           {tab === "scorecard" ? (
             <div data-testid="makloon-360-scorecard">
               {/* Fase 3 · P5 — D-22: skor mitra satu layar (Kinerja Mitra Makloon); di sini tautan yang langsung membuka skor mitra ini. */}
