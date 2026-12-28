@@ -4,7 +4,7 @@ Keputusan 28 Des 2026 (bisa diubah pemilik, kartu PP-07 §10): barang fisik tida
 tanda `harga_belum_diisi`, muncul di antrean `retur_harga` milik yang boleh mengisi, dan tidak bisa disetujui atau dibukukan sampai harganya diisi.
 
 `harga_belum_diisi` ada di baris dan di dokumennya (nama dan arti yang sama dengan `nilai_retur_beli.hargai`, PP-12): tidak ada satu pun sumber harganya. Barang yang memang
-ada di PO-nya dengan harga 0 adalah barang gratis, bukan belum diketahui (`tidak_diketahui`).
+ada di PO-nya dengan harga 0 adalah barang gratis (`GRATIS`), bukan belum diketahui, dan nilainya tetap 0 walau pernah dibeli dengan harga.
 
 * `hitung` = nilai baris dan dokumen; satu baris tanpa harga membuat jumlah dokumennya kosong, bukan jumlah sebagian.
 * `belum` / `KUERI` = retur yang masih menunggu harga; retur lama tanpa PO yang tersimpan berharga 0 dan belum dibukukan termasuk.
@@ -18,32 +18,34 @@ from core_utils import now_iso, safe_doc
 from db import db
 
 DIISI = "diisi"   # `price_source` baris yang harganya diisi lewat `isi_harga`
+GRATIS = "gratis"   # `price_source` barang bonus: ada di PO-nya dengan harga 0
 #: Yang dibaca orang gudang; mereka tidak melihat angka dan tidak mengisinya.
 MENUNGGU = "Menunggu harga dari Pembelian"
 _BUKA = ("draft", "pending_approval", "approved")
 _TANPA = {"$in": [None, ""]}
 KUERI: Dict[str, Any] = {"status": {"$in": list(_BUKA)}, "gl_status": _TANPA, "ap_basis": _TANPA, "debit_note_number": _TANPA, "$or": [
-    {"harga_belum_diisi": True}, {"po_id": _TANPA, "items": {"$elemMatch": {"quantity": {"$gt": 0}, "price": {"$in": [None, 0]}}}}]}
+    {"harga_belum_diisi": True}, {"po_id": _TANPA, "items": {"$elemMatch": {"quantity": {"$gt": 0}, "price": {"$in": [None, 0]}, "price_source": {"$ne": GRATIS}}}}]}
 #: Kolom yang dibaca `belum` dan `tandai`, untuk pemanggil yang memuat sebagian isi returnya.
-DIBACA = ("items.quantity", "items.price", "items.harga_belum_diisi", "po_id", "status", "gl_status", "ap_basis", "debit_note_number", "ppn_rate", "harga_belum_diisi")
+DIBACA = ("items.quantity", "items.price", "items.price_source", "items.harga_belum_diisi", "po_id", "status", "gl_status", "ap_basis", "debit_note_number", "ppn_rate", "harga_belum_diisi")
 
 
-async def tidak_diketahui(po: Optional[Dict[str, Any]], product_id: str) -> bool:
-    """Harga 0 di barang ini berarti belum diketahui? Bukan, bila barangnya (atau varian mutu lainnya) ada di PO-nya: itu barang gratis."""
+async def barang_di_po(po: Optional[Dict[str, Any]], product_id: str) -> str:
+    """Barang di PO yang datang sebagai barang ini: dirinya, atau varian mutu lainnya (roll yang mutunya turun sesudah QC). "" = tidak ada di PO-nya."""
     di_po = {x.get("product_id") for x in (po or {}).get("items") or []}
     if product_id in di_po or not di_po:
-        return product_id not in di_po
+        return product_id if di_po else ""
     from services.grade_variant_service import saudara_grade
-    return not any(x["id"] in di_po for x in await saudara_grade(product_id))
+    return next((x["id"] for x in await saudara_grade(product_id) if x["id"] in di_po), "")
 
 
 def _kosong(items: List[Dict[str, Any]], tanpa_po: bool = False) -> List[int]:
     """Baris yang barangnya ikut diretur tetapi harganya belum diketahui. Baris yang semua rollnya sudah dikeluarkan tidak perlu harga."""
-    return [i for i, it in enumerate(items) if float(it.get("quantity") or 0) > 0 and not float(it.get("price") or 0) > 0 and (it.get("harga_belum_diisi") or tanpa_po)]
+    return [i for i, it in enumerate(items) if float(it.get("quantity") or 0) > 0 and not float(it.get("price") or 0) > 0
+            and (it.get("harga_belum_diisi") or (tanpa_po and it.get("price_source") != GRATIS))]
 
 
 def _baris_kosong(ret: Dict[str, Any]) -> List[int]:
-    return _kosong(ret.get("items") or [], not ret.get("po_id"))   # tanpa PO tidak ada barang gratis: 0 = belum diketahui
+    return _kosong(ret.get("items") or [], not ret.get("po_id"))   # retur lama tanpa PO: 0 = belum diketahui
 
 
 def hitung(items: List[Dict[str, Any]], ppn_rate: Any) -> Dict[str, Any]:

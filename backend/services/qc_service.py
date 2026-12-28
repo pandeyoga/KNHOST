@@ -188,13 +188,15 @@ async def _create_qc_return(task: Dict[str, Any], po: Optional[Dict[str, Any]], 
         return safe_doc(ada)
     product = safe_doc(await db.products.find_one({"id": task["product_id"]}, {"_id": 0})) or {}
     # PP-07 — harga di PO-nya sesudah diskon dan tanpa PPN (PPN-nya di kolomnya sendiri); PO-nya tidak berharga = harga beli terakhir, bukan harga jual.
-    from services import harga_beli, po_pricing
+    from services import harga_beli, po_pricing, retur_tanpa_harga
     from services.purchase_return_service import barang_termasuk_ppn, harga_retur
-    baris_po = next((it for it in (po or {}).get("items") or [] if it.get("product_id") == task["product_id"]), {})
+    di_po = await retur_tanpa_harga.barang_di_po(po, task["product_id"])
+    baris_po = next((it for it in (po or {}).get("items") or [] if it.get("product_id") == di_po), {}) if di_po else {}
     base_unit = product.get("base_unit", "meter")
     unit = baris_po.get("unit") or task.get("unit") or base_unit
-    price = round(po_pricing.po_line_net_unit_price({**po, "nilai_tanpa_ppn": True}, product_id=task["product_id"]), 2) if baris_po else 0.0
-    if price <= 0:
+    price = round(po_pricing.po_line_net_unit_price({**po, "nilai_tanpa_ppn": True}, product_id=di_po), 2) if baris_po else 0.0
+    gratis = price <= 0 and bool(baris_po)   # ada di PO-nya dengan harga 0 = barang bonus
+    if price <= 0 and not gratis:
         asal = await harga_retur(product, po=None, supplier_id=(po or {}).get("supplier_id") or "", entity_id=(po or {}).get("entity_id") or DEFAULT_ENTITY_ID)
         try:
             price = await harga_beli.ke_satuan(product, asal["price"], base_unit, unit)
@@ -204,14 +206,13 @@ async def _create_qc_return(task: Dict[str, Any], po: Optional[Dict[str, Any]], 
     qty_purchase = await _purchase_qty_of_pieces(product, list(qrolls or []), qty_base, unit) if qrolls else qty_base
     # P19 QC-04 — PPN ikut dibalik seperti retur manual (KN-B21); dulu retur QC penuh menyisakan hutang PPN
     from services.purchase_return_service import po_ppn_rate
-    from services import retur_tanpa_harga
     ppn_rate = po_ppn_rate(po)
     items = [{
         "product_id": task["product_id"], "sku": product.get("sku", ""),
         "product_name": product.get("name", task.get("product_name", "")),
         "quantity": qty_purchase, "unit": unit,
         "qty_base": qty_base, "unit_base": base_unit,
-        "price": price, **({"harga_belum_diisi": True} if price <= 0 and await retur_tanpa_harga.tidak_diketahui(po, task["product_id"]) else {}),   # sama dengan pintu retur lain
+        "price": price, **({"price_source": retur_tanpa_harga.GRATIS} if gratis else {"harga_belum_diisi": True} if price <= 0 else {}),   # sama dengan pintu retur lain
         "reason": reason or "QC reject", "condition": "rejected_qc",
     }]
     number = await _next_return_number((po or {}).get("entity_id", DEFAULT_ENTITY_ID))   # KP-T5 — PT dokumen (N1)

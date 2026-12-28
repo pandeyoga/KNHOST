@@ -187,9 +187,9 @@ async def purchase_return_price(request: Request, product_id: str = Query(...), 
     rolls = await db.inventory_rolls.find({"id": {"$in": ids}, "product_id": product_id}, {"_id": 0}).to_list(None) if ids else []
     pt = (po or {}).get("entity_id") or next((r["owner_entity_id"] for r in rolls if r.get("owner_entity_id")), "") or resolve_requested_entity(ctx, entity_id or None)
     h = await svc.harga_retur(prod, po=po, supplier_id=supplier_id or (po or {}).get("supplier_id") or "", entity_id="" if pt == "all" else pt, rolls=rolls)
-    asal = {"roll": "Dari nilai roll yang dipilih, tanpa PPN", "po": f"Harga di {h['ref']}, tanpa PPN", "last_po": f"Harga beli terakhir di {h['ref']}, tanpa PPN"}
+    asal = {retur_tanpa_harga.GRATIS: f"Barang gratis di {h['ref']}, jadi nilai returnya Rp 0", "roll": "Dari nilai roll yang dipilih, tanpa PPN", "po": f"Harga di {h['ref']}, tanpa PPN", "last_po": f"Harga beli terakhir di {h['ref']}, tanpa PPN"}
     return {"price": 0 if h["source"] == "roll" else h["price"], **({"unit_cost": h["price"]} if h["source"] == "roll" else {}), "source": h["source"], "unit": prod.get("base_unit") or "",
-            "note": asal.get(h["source"], "Dari daftar harga atau kontrak pemasoknya, tanpa PPN") if h["price"] > 0 else
+            "note": asal.get(h["source"], "Dari daftar harga atau kontrak pemasoknya, tanpa PPN") if h["price"] > 0 or h["source"] == retur_tanpa_harga.GRATIS else
             (retur_tanpa_harga.MENUNGGU if "harga_beli" in await tersembunyi_untuk(user) else
              f"Harga beli {prod.get('sku') or 'barang ini'} belum ada di PO mana pun. Isi harganya, atau kosongkan: returnya tetap tersimpan dan menunggu harga dari Pembelian.")}
 

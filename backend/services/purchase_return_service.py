@@ -160,7 +160,7 @@ async def create_purchase_return(payload, created_by: str, doc_id: str = "") -> 
             "product_id": it.product_id, "sku": prod.get("sku", ""),
             "product_name": prod.get("name", ""), "quantity": float(qty),
             "unit": unit, "price": price, "price_source": asal.get("source") or "manual", "price_ref": asal.get("ref") or "",
-            **({"harga_belum_diisi": True} if price <= 0 and await _harga.tidak_diketahui(po, it.product_id) else {}),
+            **({"harga_belum_diisi": True} if price <= 0 and asal.get("source") != _harga.GRATIS else {}),
             **({"quantity_input": qty_in, "unit_input": in_unit} if in_unit != unit and qty_in > 0 else {}),
             "reason": it.reason, "condition": it.condition,
             "roll_ids": roll_ids, "rolls": roll_meta,
@@ -1295,10 +1295,12 @@ def barang_termasuk_ppn(po: Optional[Dict[str, Any]]) -> bool:
 
 async def harga_retur(prod: Dict[str, Any], *, po: Optional[Dict[str, Any]], supplier_id: str, entity_id: str, rolls: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """PP-07 — harga retur per SATUAN DASAR, tanpa PPN (PPN-nya di kolomnya sendiri): {price, source, ref}. Urutannya: nilai roll yang dipilih →
-    PO yang diretur → PO asal rollnya → PO sah terakhir ke pemasok itu → daftar harganya. Tidak ada satu pun = 0, dan orangnya yang mengisi:
+    PO yang diretur → PO asal rollnya → PO sah terakhir ke pemasok itu → daftar harganya. Barang gratis (0 di PO-nya) tetap 0 (`source` "gratis"). Tidak ada satu pun = 0, dan orangnya yang mengisi:
     harga jual bukan harga beli."""
     from services import harga_beli, po_pricing
     rolls = rolls or []
+    if bebas := await _gratis(po, rolls, prod):   # sebelum sumber mana pun: barang bonus tidak pernah dinilai dari pembelian lain
+        return {"price": 0.0, "source": _harga.GRATIS, "ref": bebas}
     # KN-B24 — rata-rata BERBOBOT panjang (sama dengan nilai persediaan yang dikonsumsi), bukan rata-rata polos unit_cost roll.
     nilai = [(float(r.get("unit_cost") or r.get("base_unit_cost") or 0), float(r.get("length_remaining", 0) or 0)) for r in rolls]
     nilai = [(c, w) for c, w in nilai if c > 0 and w > 0]
@@ -1322,15 +1324,26 @@ async def harga_retur(prod: Dict[str, Any], *, po: Optional[Dict[str, Any]], sup
     return {"price": harga_beli.bersih(src), "source": src["source"], "ref": src["source_ref"]}
 
 
+async def _gratis(po: Optional[Dict[str, Any]], rolls: List[Dict[str, Any]], prod: Dict[str, Any]) -> str:
+    """Nomor PO yang memuat barang ini dengan harga 0 (barang bonus): PO yang diretur, atau PO asal SEMUA roll yang dipilih. "" = bukan barang gratis."""
+    dari = [po] if po else []
+    if not dari:
+        for r in rolls:
+            _, po_id = await roll_supplier_provenance(r)
+            dari.append(await db.purchase_orders.find_one({"id": po_id}, {"_id": 0}) if po_id else None)
+    nol = [p for p in dari if await _harga.barang_di_po(p, prod.get("id") or "") and await _po_item_price(p, prod) <= 0]
+    return (nol[0].get("po_number") or "PO asalnya") if nol and len(nol) == len(dari) else ""
+
+
 async def _po_item_price(po, prod) -> float:
     """Harga baris PO per SATUAN DASAR produk, tanpa PPN (audit pola Lurik — harga PO per satuan PO, mis. per meter, dulu dipakai
     untuk qty satuan dasar/yard). Pakai jejak `quantity_base` baris PO bila ada; selain itu konversi master UoM."""
     if not po:
         return 0.0
     from services.po_pricing import po_line_net_unit_price
-    base = prod.get("base_unit") or ""
+    base, pid = prod.get("base_unit") or "", await _harga.barang_di_po(po, prod.get("id") or "")   # roll yang mutunya turun: harga barang di PO-nya
     for it in po.get("items", []):
-        if it.get("product_id") != prod.get("id"):
+        if not pid or it.get("product_id") != pid:
             continue
         price = po_line_net_unit_price({**po, "nilai_tanpa_ppn": True}, product_id=it["product_id"])   # PP-07 — sesudah diskon: yang memang dibayar, sama dengan nilai barangnya
         q, qb = float(it.get("quantity", 0) or 0), float(it.get("quantity_base", 0) or 0)
