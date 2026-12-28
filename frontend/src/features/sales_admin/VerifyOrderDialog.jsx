@@ -9,6 +9,9 @@
  * Karena itu dialog ini dua kolom di layar besar — kiri DATA PESANAN (pelanggan,
  * alamat, termin, baris barang + kondisi stok, total), kanan DAFTAR PERIKSA.
  *
+ * Di Meja Admin Sales form yang sama tampil di panel pekerjaan (`FormDiPanelContext`): isinya `PeriksaPesananRingkas`, tombolnya di
+ * kaki panel. `onGagal(e)` = simpannya ditolak server (misalnya sudah dilepas rekan); meja memuat ulang antreannya.
+ *
  * Batas wewenang ditulis apa adanya: baris **kredit** ditandai TIDAK menghalangi —
  * penahanan kredit adalah keputusan manajer, bukan hasil verifikasi Anda.
  */
@@ -22,12 +25,15 @@ import { kalimatPemeriksa } from "../../utils/periksaPesanan";
 import Button from "../../components/Button";
 import EmptyState from "../../components/EmptyState";
 import FormModal from "../../components/FormModal";
+import { useFormDiPanel } from "../../context/FormDiPanelContext";
 import OrderPreviewCard from "./OrderPreviewCard";
+import PeriksaPesananRingkas from "./PeriksaPesananRingkas";
 import { releaseMessage, reviewRelease, verificationPreview } from "./workDeskApi";
 
 export default function VerifyOrderDialog({
-  orderId, orderNumber, customerName, onClose, onVerified, onOpenFull,
+  orderId, orderNumber, customerName, onClose, onVerified, onOpenFull, onGagal,
 }) {
+  const panel = useFormDiPanel();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -53,6 +59,7 @@ export default function VerifyOrderDialog({
     } catch (e) {
       setActionError(apiErrorText(e, "Gagal memeriksa & melepas pesanan."));
       load();
+      onGagal?.(e);
     } finally { setBusy(false); }
   }
 
@@ -66,9 +73,9 @@ export default function VerifyOrderDialog({
 
   const footer = (
     <div className="flex items-center justify-end gap-2">
-      <Button testId="verify-cancel" onClick={onClose} disabled={busy}>{bisa ? "Batal" : "Tutup"}</Button>
+      {!panel && <Button testId="verify-cancel" onClick={onClose} disabled={busy}>{bisa ? "Batal" : "Tutup"}</Button>}
       {berhak && (bisa || !sudah) && (
-        <Button jenis="utama" testId="verify-submit" sibuk={busy} disabled={loading || !bisa}
+        <Button jenis="utama" data-kerja-utama testId="verify-submit" sibuk={busy} disabled={loading || !bisa}
                 title={!data?.verifiable
                   ? "Pesanan ini sudah dilepas ke gudang / ditutup."
                   : gaps.length > 0
@@ -86,6 +93,8 @@ export default function VerifyOrderDialog({
       title={`Periksa & lepas ke gudang ${orderNumber}`}
       subtitle={<>{customerName}. Bila masih menunggu keputusan manajer, pesanan dilepas otomatis sesudah disetujui.</>}
       busy={busy} error={actionError || error} footer={footer}>
+      {!berhak && <p className="notice-bar warning" data-testid="verify-wewenang">{data.wewenang.pesan} {kalimatPemeriksa(data.wewenang)}</p>}
+      {panel ? <PeriksaPesananRingkas data={data} loading={loading} note={note} setNote={setNote} hold={hold} setHold={setHold} bisa={bisa} /> : <>
       {onOpenFull && (
         <div className="flex justify-end">
           <Button jenis="teks" icon={ExternalLink} testId="verify-open-full" onClick={onOpenFull}>Buka pesanan lengkap</Button>
@@ -100,7 +109,6 @@ export default function VerifyOrderDialog({
 
             {/* ── KANAN: hasil pemeriksaan ── */}
             <div className="grid gap-2">
-              {!berhak && <p className="notice-bar warning" data-testid="verify-wewenang">{data.wewenang.pesan} {kalimatPemeriksa(data.wewenang)}</p>}
               {sudah && (
                 <div data-testid="verify-already"
                      className="rounded-lg border border-kn-success-soft bg-kn-success-soft px-3 py-2">
@@ -164,6 +172,7 @@ export default function VerifyOrderDialog({
             </div>
           </div>
         )}
+      </>}
     </FormModal>
   );
 }

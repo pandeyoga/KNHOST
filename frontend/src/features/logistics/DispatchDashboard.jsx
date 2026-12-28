@@ -11,6 +11,7 @@ import MetricRow from "../../components/MetricRow";
 import { QcStatusBadge } from "../../components/QcStatusBadge";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import StatusBadge from "../../components/StatusBadge";
+import ListToolbar from "../../components/ListToolbar";
 import usePagedRows from "../../hooks/usePagedRows";
 import { apiErrorText } from "../../utils/apiError";
 import { formatQty } from "../../utils/formatters";
@@ -47,16 +48,17 @@ export default function DispatchDashboard({ params, refreshKey, canManage, canUp
         { label: "Terlambat", value: k.late ?? 0, tone: "var(--kn-danger-text)", testId: "dispatch-kpi-late" },
         { label: "Menunggu diambil pelanggan", value: k.waiting_pickup ?? 0, testId: "dispatch-kpi-waiting-pickup" },
       ]} />
-      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-fs-13 text-kn-text-2" data-testid="dispatch-fleet">
+      <ListToolbar className="!mb-0" testId="dispatch-fleet" actions={<Button jenis="teks" testId="dispatch-goto-fleet" onClick={onGotoFleet}>Buka armada</Button>}>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-fs-13 text-kn-text-2">
         <span>Perkiraan tiba hari ini {k.eta_today ?? 0}, sudah terkirim hari ini {k.delivered_today ?? 0}.</span>
         <span>Kendaraan: {kend.available ?? 0} tersedia, {kend.on_trip ?? 0} di jalan, {kend.maintenance ?? 0} perawatan.</span>
         <span data-testid="dispatch-drivers">Sopir: {sopir.available ?? 0} tersedia, {sopir.on_trip ?? 0} di jalan.</span>
-        <Button jenis="teks" kecil testId="dispatch-goto-fleet" onClick={onGotoFleet}>Buka armada</Button>
-      </p>
+        </div>
+      </ListToolbar>
 
       <section className="space-y-2" data-testid="dispatch-quick-actions">
-        <h3 className="text-fs-14 font-bold">Surat jalan yang belum dibuatkan pengiriman
-          {k.unassigned_sj > sj.length && <span className="ml-2 text-fs-13 font-normal text-kn-text-2">{sj.length} dari {k.unassigned_sj}, sisanya lewat tombol Buat pengiriman</span>}</h3>
+        <ListToolbar judul="Surat jalan yang belum dibuatkan pengiriman"
+          count={k.unassigned_sj > sj.length ? `${sj.length} dari ${k.unassigned_sj}, sisanya lewat tombol Buat pengiriman` : ""} />
         <ResponsiveTable testId="dispatch-unassigned" rows={sj} rowKey="id" rowTestId={(s) => `dispatch-sj-${s.id}`} what="surat jalan" empty="Semua surat jalan yang keluar gudang sudah punya pengiriman." columns={[
           { key: "shipment_no", header: "Surat jalan", render: (s) => <b>{s.shipment_no}</b> },
           { key: "customer_name", header: "Pelanggan", mobile: "subtitle", lebar: 220 },
@@ -71,10 +73,8 @@ export default function DispatchDashboard({ params, refreshKey, canManage, canUp
       </section>
 
       <section className="space-y-2" data-testid="dispatch-active">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-fs-14 font-bold">Pengiriman yang belum selesai</h3>
-          <Button jenis="teks" kecil testId="dispatch-goto-history" onClick={() => onGotoList("history")}>Lihat yang sudah selesai</Button>
-        </div>
+        <ListToolbar judul="Pengiriman yang belum selesai"
+          actions={<Button jenis="teks" testId="dispatch-goto-history" onClick={() => onGotoList("history")}>Lihat yang sudah selesai</Button>} />
         <ResponsiveTable testId="dispatch-aktif" rows={aktif.pageRows} rowKey="id" rowTestId={(r) => `dispatch-row-${r.id}`} footer={aktif.pager} what="pengiriman" onRowClick={(r) => onOpen(r.id)} empty="Tidak ada pengiriman yang berjalan." columns={[
           { key: "number", header: "Nomor", render: (r) => <b>{r.number}</b> },
           { key: "customer_name", header: "Pelanggan", mobile: "subtitle", lebar: 220 },

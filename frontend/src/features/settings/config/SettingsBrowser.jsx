@@ -27,6 +27,7 @@ import SettingsScopeBar from "./SettingsScopeBar";
 import { WhyThisValueDrawer, SimulatorPanel, ChangeHistoryDrawer } from "./ConfigDrawers";
 import { CARD_FILTERS, cardFilterOk, idNum, weightSetSummaries } from "./configApi";
 import { HelpTip } from "../../../components/ListPageParts";
+import ListToolbar from "../../../components/ListToolbar";
 import { CONFIG_GROUPS } from "./configDeepLink";
 import { entityShortById } from "../../../utils/entityLabel";
 
@@ -96,10 +97,9 @@ export function DaftarAturan({ s, blocks, entities = [], tid = "cfg", pickEntity
   return blocks.map((sec, n) => (
     <div key={sec.kunci || sec.id} className="contents">
       {sec.kepala ? (
-        <div className="cfg-group-line" data-testid={`cfg-group-head-${sec.kepala.id}`}>
-          <b>{sec.kepala.label}</b>
+        <ListToolbar className="!mb-0" judul={sec.kepala.label} testId={`cfg-group-head-${sec.kepala.id}`}>
           <HelpTip text={sec.kepala.question ? `Kelompok ini menjawab: ${sec.kepala.question}` : ""} label="Isi kelompok ini" />
-        </div>
+        </ListToolbar>
       ) : null}
       <Section s={s} sec={sec} entities={entities} scopeName={scopeName} peers={peers} tid={tid} lipat={lipat}
         pickEntity={pickEntity || (tid === "cfg" ? s.pickEntity : undefined)} readOnly={readOnly}
@@ -190,11 +190,10 @@ export default function SettingsBrowser({ s, entities = [], groupNav = "side", e
               {(CARD_FILTERS.find((f) => f.key === s.filter) || {}).label}: {shown.length} aturan dari semua kelompok.
             </p>
           ) : activeGroup && !embedded && !s.tema && groups.length > 1 ? (
-            <div className="cfg-group-line" data-testid="cfg-group-head">
-              <b>{activeGroup.label}</b>
+            <ListToolbar className="!mb-0" judul={activeGroup.label} testId="cfg-group-head">
               <HelpTip text={activeGroup.question ? `Kelompok ini menjawab: ${activeGroup.question}` : ""}
                 testId="cfg-group-question" label="Isi kelompok ini" />
-            </div>
+            </ListToolbar>
           ) : null}
           {term && hasilTambahan}
 

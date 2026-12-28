@@ -231,6 +231,8 @@ class ProductPayload(BaseModel):
     yarn_twist: str = ""                   # MD-02 — S|Z|SZ
     yarn_dye_status: str = ""              # MD-02 — raw|bleached|dyed|melange
     supplier: str = "Internal"
+    supplier_id: str = ""                 # VP-1 — pemasok varian baru (artikel yang pemasoknya di varian)
+    asal: str = ""                        # VP-1 — lokal | impor, hanya untuk pemasok yang belum ada di artikel ini
     base_unit: str = "meter"
     price: MoneyDecimal = Field(0, ge=0)
     harga_pokok: MoneyDecimal = Field(0, ge=0)
@@ -329,6 +331,8 @@ class VariantGenerateIn(BaseModel):
     axes: Optional[List[Dict[str, Any]]] = None   # override axis template (opsional)
     base_price: Optional[float] = Field(None, ge=0)
     sku_prefix: Optional[str] = None
+    supplier_id: str = ""                 # VP-1 — pemasok varian yang dibuat (kosong = satu-satunya pemasok artikel)
+    asal: str = ""                        # VP-1 — lokal | impor, hanya untuk pemasok yang belum ada di artikel ini
 
 
 class StockHoldIn(BaseModel):

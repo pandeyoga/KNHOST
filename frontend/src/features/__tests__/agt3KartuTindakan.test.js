@@ -39,6 +39,7 @@ import { AskKnButton } from "../../components/AskKnButton";
 // eslint-disable-next-line import/first
 import { setAccessContext } from "../../config/roles";
 
+if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const ENTS = [{ id: "ent_ksc", short_name: "Sukacita" }, { id: "ent_kanda", short_name: "Kanda Fabric" }];
@@ -210,8 +211,10 @@ test("U18 — tab Tindakan: saringan & kolom sesuai teks; pilih baris → kartu;
   mockConfirm.mockResolvedValue(BERHASIL);
   await mount(<TanyaActions />);
   expect(mockList).toHaveBeenCalledWith("mine", 1, 20);
-  const box = ["mine", "others", "done", "failed"].map((k) => q(`tanya-actions-box-${k}`).textContent);
-  expect(box).toEqual(["Menunggu saya", "Menunggu orang lain", "Selesai", "Gagal"]);
+  const pilihan = () => [...document.body.querySelectorAll('[role="option"]')];
+  await act(async () => { q("tanya-actions-box").click(); });
+  expect(pilihan().map((o) => o.textContent)).toEqual(["Menunggu saya", "Menunggu orang lain", "Selesai", "Gagal"]);
+  await act(async () => { q("tanya-actions-box").click(); });
   const cols = [...q("tanya-actions-table").querySelectorAll("th")].map((th) => th.textContent);
   expect(cols).toEqual(["Tindakan", "PT", "Nominal", "Dibuat", "Berlaku sampai", "Status"]);
   expect(q("tanya-actions-count").textContent).toBe("1 kartu");
@@ -228,7 +231,8 @@ test("U18 — tab Tindakan: saringan & kolom sesuai teks; pilih baris → kartu;
   expect(mockAsk.mock.calls[0][0].message.replace(/ /g, " ")).toContain("Rp 5.000.000 untuk Sukacita");
   expect(q("tanya-card-success").textContent).toBe("Berhasil — Kwitansi Pelanggan AR-00007");
   expect(mockList.mock.calls.length).toBeGreaterThanOrEqual(2);     // daftar dimuat ulang sesudah kartu berubah
-  await act(async () => { q("tanya-actions-box-others").click(); });
+  await act(async () => { q("tanya-actions-box").click(); });
+  await act(async () => { pilihan().find((o) => o.textContent === "Menunggu orang lain").click(); });
   await flush();
   expect(mockList).toHaveBeenLastCalledWith("others", 1, 20);
 });

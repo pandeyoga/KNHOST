@@ -39,7 +39,7 @@ export const FamilyInfoTab = ({ family, caps, onPolicy, onArchive, summary = nul
           <Row label="HPP perkiraan (cadangan)" testId="family-hpp-fallback"
             value={family.harga_pokok ? formatCurrency(family.harga_pokok) : null} />
         )}
-        <Row label="Supplier" value={family.supplier} />
+        <Row label="Supplier" value={(family.pemasok || []).map(p => p.nama).join(", ") || family.supplier} />
         <Row label="Lini produk" value={family.line_code} />
         <Row label="Eksklusivitas" value={family.exclusivity} />
         <Row label="Prefix SKU" value={<code>{family.sku_prefix}</code>} />

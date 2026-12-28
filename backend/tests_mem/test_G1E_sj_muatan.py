@@ -444,3 +444,21 @@ async def test_G1E_U12_jalur_sj_lama_dialihkan_ke_cetakan_baru(siap, db, klien, 
         assert (await klien.get(f"/api/documents/preview/{so['id']}", headers=kepala_admin,
                                 params=params)).status_code == 410
     assert await db.generated_documents.count_documents({"document_type": "surat_jalan"}) == 0
+
+
+# ── MEJA-PERAN (tinjauan 28 Des, temuan 5) — rincian "Surat jalan belum diangkut" di Meja Gudang ────────────────────
+async def test_muatan_satu_surat_jalan_menyebut_barang_dan_tujuannya(siap, klien, kepala_admin, akun, sesi, peran_tanpa_acuan, peran_manajer_kosong):
+    m1 = siap["m1"]
+    for s in m1["shipments"]:   # baris mana pun dari nomor yang sama = muatan yang sama, utuh
+        r = await klien.get("/api/shipments/loads", headers=kepala_admin, params={"shipment_id": s["id"]})
+        assert r.status_code == 200, r.text
+        (x,) = r.json()
+        assert x["shipment_no"] == m1["shipment_no"] and {p["product_name"]: (p["qty"], p["rolls"]) for p in x["products"]} == {
+            "Kain Satin": (200, 2), "Kain Katun": (100, 1)}
+        assert x["customer_name"] == "Toko Kain Sejahtera" and "Jl. Cibaduyut 12" in x["shipping_address"]
+        assert x["order_number"] == siap["so"]["number"]
+        assert "unit_cost" not in json.dumps(x)
+    assert (await klien.get("/api/shipments/loads", headers=kepala_admin, params={"shipment_id": "tidak_ada"})).status_code == 404
+    lihat, kosong = await sesi(await akun(await peran_tanpa_acuan({"wms": ["view"]}))), await sesi(await akun(await peran_manajer_kosong()))
+    assert (await klien.get("/api/shipments/loads", headers=lihat, params={"shipment_id": m1["shipments"][0]["id"]})).status_code == 200
+    assert (await klien.get("/api/shipments/loads", headers=kosong, params={"shipment_id": m1["shipments"][0]["id"]})).status_code == 403

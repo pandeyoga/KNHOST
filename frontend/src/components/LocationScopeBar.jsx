@@ -2,8 +2,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, MapPin, AlertTriangle, Lock } from "lucide-react";
 import axios, { API, setLocationScope } from "../services/apiClient";
 import { can } from "../config/roles";
+import { tinggalkan } from "../utils/penjagaIsian";
 
 export const LOCATION_SCOPE_KEY = "kn_loc_scope";
+
+/** Lokasi atau gudang yang sedang dipilih ("" = lokasi kerja akun). */
+export const lokasiDipilih = () => { try { return localStorage.getItem(LOCATION_SCOPE_KEY) || ""; } catch { return ""; } };
 
 /** Bilah cakupan hanya untuk akun yang melihat tugas/stok gudang atau pengiriman. */
 export const showsLocationScope = (user) => {
@@ -17,15 +21,15 @@ export const showsLocationScope = (user) => {
  * pengguna berikutnya di HP bersama selalu mulai dari lokasi kerjanya sendiri.
  */
 export function useLocationChoice() {
-  const [choice, setChoiceState] = useState(() => { try { return localStorage.getItem(LOCATION_SCOPE_KEY) || ""; } catch { return ""; } });
+  const [choice, setChoiceState] = useState(lokasiDipilih);
   const ref = useRef(undefined);
   if (ref.current !== choice) { ref.current = choice; setLocationScope?.(choice); }
-  const setChoice = useCallback((v) => {
+  const setChoice = useCallback((v) => tinggalkan(() => {
     const val = v || "";
     try { if (val) localStorage.setItem(LOCATION_SCOPE_KEY, val); else localStorage.removeItem(LOCATION_SCOPE_KEY); } catch { /* penyimpanan tak tersedia */ }
     setLocationScope?.(val);
     setChoiceState(val);
-  }, []);
+  }), []);
   return { choice, setChoice };
 }
 

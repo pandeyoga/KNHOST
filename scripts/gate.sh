@@ -274,10 +274,10 @@ STATIK=(
   # INV-NAV-02 = registri alias layar (config/viewAliases.js): tujuan nyata, rute cadangan, hak peran tidak hilang.
   "guard:custom_modals SELF-TEST (ratchet dua arah, 9 kasus)|python scripts/guardrails/verify_custom_modals.py --self-test"
   "guard:custom_modals (INV-UI-11, pop-up buatan sendiri hanya boleh berkurang)|python scripts/guardrails/verify_custom_modals.py"
-  # MN-T1 — berkas yang sama kini juga menjaga INV-UI-13 (maks 6 tab tampak per hub, baseline hub_tab_limit.json) dan
-  # INV-UI-14 (komponen tab hub tampak tanpa PageTabs/kelas tab-bar, baseline third_level_tabs.json).
-  "guard:page_tabs SELF-TEST (ratchet dua arah + batas tab hub + tab tingkat ketiga, 14 kasus)|python scripts/guardrails/verify_page_tabs.py --self-test"
-  "guard:page_tabs (INV-UI-12/13/14, tab maks 2 tingkat · maks 6 tab per hub · tanpa tab tingkat ketiga)|python scripts/guardrails/verify_page_tabs.py"
+  # MN-T1 — berkas yang sama kini juga menjaga INV-UI-13 (maks 7 tab tampak per hub, baseline hub_tab_limit.json) dan
+  # INV-UI-14 (satu bentuk tab: bilah atas, lalu kepala kartu; U09).
+  "guard:page_tabs SELF-TEST (ratchet dua arah + batas tab hub + tab tingkat ketiga, 20 kasus)|python scripts/guardrails/verify_page_tabs.py --self-test"
+  "guard:page_tabs (INV-UI-12/13/14, tab maks 2 tingkat · maks 7 tab per hub · satu bentuk tab)|python scripts/guardrails/verify_page_tabs.py"
   # Des 2026 (unit U1) — layar memakai komponen baku (docs/gelombang-besar/KOMPONEN.md): tabel, isian, pop-up, tombol
   # berwarna, dan hex buatan sendiri per berkas hanya boleh TURUN (baselines/ui_baku.json).
   "guard:ui_baku SELF-TEST (ratchet dua arah, 13 kasus)|python scripts/guardrails/verify_ui_baku.py --self-test"
@@ -298,6 +298,12 @@ STATIK=(
   # dibagi halaman sekali saja, dan pesan kosong berupa teks biasa hanya boleh TURUN (baselines/ui_kosong_teks.json). Ukuran nyata: scripts/ui/ukur_keadaan.js.
   "guard:ui_keadaan SELF-TEST (dua arah, 15 kasus)|python scripts/guardrails/verify_ui_keadaan.py --self-test"
   "guard:ui_keadaan (INV-UI-19, rapi saat kosong dan saat banyak)|python scripts/guardrails/verify_ui_keadaan.py"
+  # VP-1 (U01, 28 Des 2026) — satu artikel, pemasok berbeda = varian berbeda: pola kode produk, daftar pemasok artikel, dan sakelarnya satu pintu.
+  "guard:varian_pemasok SELF-TEST (dua arah, 13 kasus)|python scripts/guardrails/verify_varian_pemasok.py --self-test"
+  "guard:varian_pemasok (INV-VP-01, satu artikel beberapa pemasok)|python scripts/guardrails/verify_varian_pemasok.py"
+  # 28 Des 2026 (T-08, U12, U13) — kelompok antrean Meja Peran satu tabel, keempat meja satu susunan, dan "perlu diperiksa" satu saringan.
+  "guard:kelompok_antrean SELF-TEST (dua arah, 13 kasus)|python scripts/guardrails/verify_kelompok_antrean.py --self-test"
+  "guard:kelompok_antrean (INV-MEJA-01, kelompok dan susunan Meja Peran di satu tempat)|python scripts/guardrails/verify_kelompok_antrean.py"
   # Des 2026 (layar masuk) — akun contoh hanya lewat penanda `REACT_APP_KN_DEMO_DATA` (bawaan mati); sandinya tidak ikut ke hasil build.
   "guard:akun_contoh SELF-TEST (dua arah, 14 kasus)|python scripts/guardrails/verify_akun_contoh.py --self-test"
   "guard:akun_contoh (INV-MASUK-01, sandi akun contoh tidak ikut ke versi yang dipasang)|python scripts/guardrails/verify_akun_contoh.py"
@@ -701,6 +707,7 @@ fi
 # tengah ACC, handfeel), dan bahan makloon tidak dibeli dua kali. Di sini karena POC FASE F berhenti di TEST 5, sebelum bagian kontraknya. ±60 dtk.
 if python -c "import mongomock_motor" 2>/dev/null; then
   run_gate "kontrak_pemenang (INV-RND-KONTRAK-01, INV-RND-WARNA-01)" "python -m pytest backend/tests_mem/test_T31_kontrak_pemenang.py backend/tests_mem/test_T31_warna_tegas_dan_kontrak.py backend/tests_mem/test_T31_warna_labdip_varian.py -n 0 -q"
+  run_gate "varian_pemasok (INV-VP-01, INV-VP-02)" "python -m pytest backend/tests_mem/test_VP1_varian_pemasok.py backend/tests_mem/test_VP2_pemasok_antar_pt.py backend/tests_mem/test_VP2_sakelar_dan_kunci.py -n 0 -q"
   run_gate "po_bahan_makloon (INV-MKO-PO-01, INV-BELI-TUTUP-01)" "python -m pytest backend/tests_mem/test_T26_po_bahan_makloon.py backend/tests_mem/test_T26_po_bahan_lanjut.py -n 0 -q"
 else
   run_gate "kontrak_pemenang (INV-RND-KONTRAK-01, INV-RND-WARNA-01)" "echo 'pasang mongomock-motor (lihat 03_LINGKUNGAN_UJI §3)'; exit 1"

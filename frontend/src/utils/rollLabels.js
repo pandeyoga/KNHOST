@@ -1,5 +1,6 @@
 import QRCode from "qrcode";
 import JsBarcode from "jsbarcode";
+import { VARIAN_RE } from "./polaKode";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 /** QR berisi NOMOR ROLL → HP gudang memindai label tanpa RFID (GET /rfid/lookup?code=). */
@@ -46,10 +47,6 @@ export async function printSampleLabels(list) {
 <body>${body}<script>window.onload=function(){window.print();}</script></body></html>`);
 }
 
-/** KODE Task 7 (P-12) — kode format baru `KF-WV26000001-L-ABC-002-A` / `…-002-B` (cermin `kode_produk_service.KODE_RE`;
- *  kode lama tanpa akhiran grade — sebelum P-14 24 Des — tetap dibaca grade A). */
-const KODE_RE = /^[A-Z]{2}-[A-Z]{2}\d{8}-[LI]-[A-Z0-9]{3}(?:-(\d{3})(?:-([A-Z0-9]{1,3}))?)?$/;
-
 /** KODE Task 7 (P-12) — grade yang DITULIS terpisah di label ("" = tidak ditulis), cermin
  *  `rfid_label_template.grade_tertulis`: grade A tidak pernah ditulis; kode yang membawa grade roll (`grade_kode` dari
  *  server, atau akhiran kode format baru di `sku`) → tidak ditulis (terbaca dari kode); selain itu grade non-A ditulis. */
@@ -59,7 +56,7 @@ export function gradeTertulis({ grade, sku, grade_kode: gradeKode } = {}) {
   let kode = "";
   if (gradeKode !== undefined && gradeKode !== null) kode = String(gradeKode).trim().toUpperCase();
   else {
-    const m = KODE_RE.exec(String(sku || "").trim().toUpperCase());
+    const m = VARIAN_RE.exec(String(sku || "").trim().toUpperCase());
     kode = m && m[1] ? (m[2] || "A") : "";
   }
   return kode === g ? "" : g;

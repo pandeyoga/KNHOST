@@ -82,6 +82,7 @@ function StepEditor({ step, index, prevTo, opts, onChange, onRemove }) {
           onChange={(e) => set({ partner_id: e.target.value, contract_id: "" })}>
           <option value="">{step.kind === "makloon" && !step.stage_code ? "Pilih tahap dulu" : "Belum diisi"}</option>
           {partners.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+          {step.partner_id && !partners.some((m) => m.id === step.partner_id) && <option value={step.partner_id}>{step.partner_name || "Yang tersimpan"}</option>}
         </select>
       </label>}
       {step.kind !== "inhouse" && <label className="text-fs-12 font-semibold">Kontrak (boleh menyusul)

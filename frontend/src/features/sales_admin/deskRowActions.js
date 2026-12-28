@@ -7,22 +7,24 @@
  * dibutuhkan endpoint yang dipanggil dialognya (`SYARAT_AKSI_LAMA`); tanpa izin → `open` berlabel "Buka" (pindah layar),
  * bukan dialog yang berujung 403.
  *
- * Jenis aksi baru: `assign_sales` · `mark_reminded` · `reject_internal` (hanya lewat `_moreActions`) · `view` (pop-up saja) ·
+ * Izin yang kurang dicatat di `_butuh` = { izin, nama?, kerja?, mati? }: orangnya tetap melihat pekerjaannya, dan meja menyebut siapa yang
+ * berhak (`meja/aksiMeja.js`).
+ *
+ * Jenis aksi baru: `assign_sales` · `mark_reminded` (form catat di panel) · `decide_internal` (pilih PT sumber di panel) ·
+ * `reject_internal` (hanya lewat `_moreActions`, bila cuma izin tolak yang dipegang) · `view` (rincian saja) ·
  * `dormancy_decide` (PLB-T6 — keputusan toko tanpa belanja, dialog di tempat) · `claim_decide` (PLB-T8 — keputusan permintaan
  * pegang toko lepas); server hanya mengirim baris kedua antrean itu bila pengguna memegang `sales_force.assign` ·
  * `verify_decide` (PLB-T10 — keputusan bukti verifikasi toko; server hanya mengirimnya bila pengguna memegang `customer.verify`).
  * Yang SENGAJA tetap pindah layar: `retur`, `retur_tukar` (proses retur bertahap: penerimaan barang, penyelesaian),
- * `od_*` (catat ACC / kunci harga / siapkan memakai formulir pesanan khusus bertahap), "Tindak" permintaan internal
- * (konversi ke transfer/PO bertahap).
+ * `od_*` (catat ACC / kunci harga / siapkan memakai formulir pesanan khusus bertahap).
  */
 import { can } from "../../config/roles";
 import { askReason } from "../../services/confirmService";
 import { SYARAT_PERIKSA } from "../../utils/periksaPesanan";
-import { markReminded } from "../crm/collectionMark";
 import { rejectInternalRequest } from "../internal_requests/internalRequestsApi";
 import { inPlaceOf } from "./DeskQueueCard";
 
-export const IN_PLACE_KINDS = ["assign_sales", "mark_reminded", "reject_internal", "dormancy_decide", "claim_decide", "verify_decide"];
+export const IN_PLACE_KINDS = ["assign_sales", "mark_reminded", "decide_internal", "reject_internal", "dormancy_decide", "claim_decide", "verify_decide"];
 export const inPlaceAdminSales = inPlaceOf(IN_PLACE_KINDS);
 
 const TOLAK = "Tolak";
@@ -51,23 +53,32 @@ function barisMeja(row, queueId, perms) {
   // 12-IZ-03 — aksi lama (verifikasi, pemenuhan, lepas, cetak): tanpa izin endpoint-nya → pindah layar, bukan 403.
   const syarat = SYARAT_AKSI_LAMA[row.action_kind];
   if (syarat && !syarat.every(([res, act]) => can(perms, res, act))) {
-    return { ...row, action: "Buka", action_kind: "open" };
+    return { ...row, action: "Buka", action_kind: "open", _butuh: { izin: syarat, nama: row.action, mati: true } };
   }
   // `POST /customers/{id}/reassign` — `sales_force.assign` (backend/routers/crm.py:87).
-  if (queueId === "pelanggan_tanpa_sales" && can(perms, "sales_force", "assign")) {
-    return { ...row, action_kind: "assign_sales" };
+  if (queueId === "pelanggan_tanpa_sales") {
+    return can(perms, "sales_force", "assign") ? { ...row, action_kind: "assign_sales" } : { ...row, _butuh: { izin: [["sales_force", "assign"]], mati: true } };
   }
   // `POST /collection-reminders/mark` — `order.update`; baris yang sudah diingatkan (masa tenang `ar.followup_cooldown_days`) tidak ditawarkan ulang.
   if (queueId === "jatuh_tempo" && row.customer_id && !row.reminded && can(perms, "order", "update")) {
     return { ...row, action: "Catat sudah diingatkan", action_kind: "mark_reminded" };
   }
   if (queueId === "jatuh_tempo" && row.action === "Follow-up") return { ...row, action: "Tindak lanjuti" };
-  // `POST /internal-requests/{id}/reject` — `internal_request.reject` (backend/routers/internal_requests.py:165).
-  // "Tindak" (konversi) tetap pindah layar; "Tolak" ikut sebagai aksi tambahan di pop-up.
-  if (queueId === "permintaan_internal" && can(perms, "internal_request", "reject")) {
-    return { ...row, _moreActions: [...(row._moreActions || []),
-      { label: TOLAK, row: { ...row, action: TOLAK, action_kind: "reject_internal" } }] };
+  // `POST /internal-requests/{id}/convert` — `internal_request.convert`: sumbernya dipilih di panel (`PermintaanInternalKerja`), Tolak ada
+  // di sana juga. Hanya izin tolak (`internal_request.reject`, routers/internal_requests.py:165) → "Tolak" sebagai tombol tambahan.
+  if (queueId === "permintaan_internal") {
+    if (can(perms, "internal_request", "convert")) return { ...row, action: "Pilih sumbernya", action_kind: "decide_internal" };
+    // Tanpa izin itu `GET /internal-requests/{id}` hanya membuka permintaan milik sendiri: rincian barisnya saja yang ditampilkan.
+    return { ...row, action: "Pilih sumbernya", can_preview: false, _butuh: { izin: [["internal_request", "convert"]], mati: true }, ...(can(perms, "internal_request", "reject")
+      ? { _moreActions: [...(row._moreActions || []), { label: TOLAK, row: { ...row, action: TOLAK, action_kind: "reject_internal" } }] } : {}) };
   }
+  // Retur diproses bertahap di layarnya. Yang masih menunggu persetujuan (`POST /sales-returns/{id}/approve` — `sales_return.approve`)
+  // menyebut siapa pemutusnya.
+  if (queueId === "retur") {
+    return { ...row, action: "Proses retur", ...(row.badge === "pending_approval" && !can(perms, "sales_return", "approve")
+      ? { _butuh: { izin: [["sales_return", "approve"]], kerja: "Persetujuan retur ini" } } : {}) };
+  }
+  if (queueId === "retur_belum_kembali") return { ...row, action: "Buka retur" };
   // "Lihat": hanya pratinjau (pop-up); mengubah harga = "Buka layar penuh".
   if (queueId === "menunggu_manajer" || queueId === "harga_ditolak") return { ...row, action_kind: "view" };
   return row;
@@ -78,12 +89,6 @@ export function adminSalesQueues(queues, perms) {
   return (Array.isArray(queues) ? queues : []).map((q) => ({
     ...q, rows: (Array.isArray(q.rows) ? q.rows : []).map((r) => barisMeja(r, q.id, perms)),
   }));
-}
-
-/** "Catat sudah diingatkan": satu jalur dengan Reminder Penagihan & Meja Keuangan. Galat dilempar. Mengembalikan pesan sukses. */
-export async function catatDiingatkan(row) {
-  await markReminded({ customer_id: row.customer_id, order_id: row.order_id || row.ref_id, order_number: row.number });
-  return `${row.title} ditandai sudah diingatkan.`;
 }
 
 /**

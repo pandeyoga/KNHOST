@@ -30,6 +30,7 @@ import EntityRequiredNotice from "../../components/EntityRequiredNotice";
 import EntityScopeBanner from "../../components/EntityScopeBanner";
 import ErrorNotice from "../../components/ErrorNotice";
 import { HelpTip } from "../../components/ListPageParts";
+import ListToolbar from "../../components/ListToolbar";
 import { apiErrorText } from "../../utils/apiError";
 import { entityFullById, entityShortById } from "../../utils/entityLabel";
 import { canCurrent } from "../../config/roles";
@@ -79,9 +80,9 @@ export function bagianUntukKunci(key) {
 /** Satu bagian: judul (?) lalu isinya. G7-L5 — tanpa kartu dan nomor: tiap aturan di dalamnya sudah satu baris. */
 function Bagian({ judul, help, testId, children }) {
   return (
-    <section className="mb-5" data-testid={testId}>
-      <h2 className="kn-aturan-judul flex items-center gap-1.5">{judul}{help && <HelpTip text={help} label={judul} testId={`${testId}-help`} />}</h2>
-      {children}
+    <section className="mb-4" data-testid={testId}>
+      <ListToolbar judul={judul}>{help && <HelpTip text={help} label={judul} testId={`${testId}-help`} />}</ListToolbar>
+      <div>{children}</div>
     </section>
   );
 }

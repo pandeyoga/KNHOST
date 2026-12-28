@@ -17,10 +17,10 @@ export default function ApprovalTypeList({ groups = [], value, onChange, testId 
               <button key={t.key} type="button" role="tab" aria-selected={aktif} data-testid={t.testId} title={t.title || t.label}
                 onClick={() => onChange(t.key)}
                 className={`flex w-full min-w-0 items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-fs-13 ${
-                  aktif ? "bg-kn-action-soft font-semibold text-kn-action" : "text-kn-text hover:bg-kn-neutral-soft"}`}>
+                  aktif ? "bg-kn-action-soft font-semibold text-kn-action" : `${t.count === 0 ? "text-kn-text-2" : "text-kn-text"} hover:bg-kn-neutral-soft`}`}>
                 <span className="min-w-0 truncate">{t.label}</span>
                 {t.count !== undefined && t.count !== null && (
-                  <span className={`shrink-0 tabular-nums ${aktif ? "" : t.count ? "font-semibold" : "text-kn-text-2"}`}>{t.count}</span>
+                  <span className={`shrink-0 tabular-nums ${aktif || !t.count ? "" : "font-semibold"}`}>{t.count}</span>
                 )}
               </button>
             );

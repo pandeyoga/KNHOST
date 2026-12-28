@@ -19,6 +19,7 @@ import ListToolbar from "../../../components/ListToolbar";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import SearchInput from "../../../components/SearchInput";
 import StatusBadge from "../../../components/StatusBadge";
+import { Kotak } from "../../../components/Kotak";
 import useListSearch from "../../../hooks/useListSearch";
 import { roleLabel } from "../../../config/roles";
 import { formatDateTime } from "../../../utils/formatters";
@@ -96,9 +97,8 @@ export function WaSettingsPanel({ wa, perms, saving, onSave, onTest, testing, on
   };
 
   return (
-    <div className="grid max-w-3xl gap-5" data-testid="wa-settings">
-      <section className="grid gap-3">
-        <h3 className="cfg-section-title">Pengingat lewat WhatsApp</h3>
+    <div className="grid max-w-3xl gap-3" data-testid="wa-settings">
+      <Kotak judul="Pengingat lewat WhatsApp" kelasIsi="grid gap-3">
         <Centang testId="wa-enabled-toggle" checked={form.enabled} disabled={tutup} onChange={(v) => set("enabled", v)}>Kirim pengingat lewat WhatsApp</Centang>
         {penyedia === "simulated" || !penyedia ? (
           <p className="cfg-pita warn" data-testid="wa-simulasi">Sambungan masih simulasi: pesan dicatat di Riwayat pesan, tidak dikirim ke siapa pun.</p>
@@ -115,18 +115,16 @@ export function WaSettingsPanel({ wa, perms, saving, onSave, onTest, testing, on
           <Centang testId="wa-critical-bypass-toggle" checked={form.critical_bypass} disabled={tutup} onChange={(v) => set("critical_bypass", v)}>Yang penting tetap dikirim seketika, tidak menunggu ringkasan</Centang>
         ) : null}
         <div><Button icon={Eye} testId="wa-digest-preview" onClick={() => onPreviewDigest?.()}>Lihat contoh ringkasan hari ini</Button></div>
-      </section>
+      </Kotak>
 
-      <section className="grid gap-3">
-        <h3 className="cfg-section-title">Penerima</h3>
+      <Kotak judul="Penerima" kelasIsi="grid gap-3">
         <Centang testId="wa-roles-toggle" checked={form.send_to_roles} disabled={tutup} onChange={(v) => set("send_to_roles", v)}>Kirim ke nomor pengguna yang menjadi penerima tiap pengingat</Centang>
         <Isian label="Nomor tambahan" hint="Semua pengingat juga dikirim ke nomor ini. Kosongkan bila tidak perlu.">
           <input data-testid="wa-pic-input" className="field max-w-xs" inputMode="tel" value={form.pic_number} disabled={tutup} placeholder="mis. 0812xxxxxxx" onChange={(e) => set("pic_number", e.target.value)} />
         </Isian>
-      </section>
+      </Kotak>
 
-      <section className="grid gap-3">
-        <h3 className="cfg-section-title">Sambungan</h3>
+      <Kotak judul="Sambungan" kelasIsi="grid gap-3">
         {managed ? (
           <div className="grid gap-2" data-testid="wa-connection-managed">
             <p className="text-fs-14">
@@ -170,16 +168,15 @@ export function WaSettingsPanel({ wa, perms, saving, onSave, onTest, testing, on
             </div>
           </Isian>
         ) : null}
-      </section>
-
       {perms.configure ? (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="mt-4 flex flex-wrap items-center gap-2">
           <Button jenis="utama" testId="wa-save-button" sibuk={saving} onClick={submit}>Simpan</Button>
           {!managed && (wa.has_access_token || wa.has_fonnte_token) ? (
             <Button jenis="bahaya" testId="wa-clear-tokens" disabled={saving} onClick={() => onSave({ clear_tokens: true, provider: "simulated", enabled: form.enabled })}>Hapus kunci tersimpan</Button>
           ) : null}
         </div>
       ) : <p className="text-fs-13 text-kn-text-2">Anda dapat melihat, tetapi tidak dapat mengubah pengaturan WhatsApp.</p>}
+      </Kotak>
     </div>
   );
 }

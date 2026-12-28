@@ -29,7 +29,7 @@ from schemas_config import (
 from services import config_health, config_simulator
 from services import config_resolver as resolver
 from services import config_scoped_rules as aturan_khusus   # KF-T5
-from services import adaptasi_service, simpan_usang, titik_pesan
+from services import adaptasi_service, simpan_usang, titik_pesan, varian_pemasok_service
 from services.kunci_pesanan import kunci_pesanan
 
 router = APIRouter(prefix="/api/config", tags=["config"])
@@ -296,6 +296,8 @@ async def read_effective(request: Request, group: str = "", q: str = "",
     for it in items:   # G1-I — saldo awal persediaan PT mode adaptasi belum dicatat: keterangan + peringatan
         if it["key"] == adaptasi_service.KUNCI_MODE and entity_id:
             it.update(await adaptasi_service.catatan_saldo_awal(entity_id))
+        if it["key"] == varian_pemasok_service.SAKELAR and entity_id:   # VP-2 — keadaan artikelnya, dan syarat kembali ke versi lama
+            it.update(await varian_pemasok_service.catatan_sakelar(entity_id))
     return {"groups": groups, "context": {**ctx, "scope": "global" if global_view else ""}, "items": items,
             "total": len(items)}
 
@@ -382,22 +384,28 @@ async def _sim_facts(ctx: Dict[str, Any]) -> Dict[str, Any]:
     return {"is_pkp": is_pkp}
 
 
-async def _periksa_mode_adaptasi(request: Request, payload: ConfigBulkValuesIn, actor: Dict[str, Any],
-                                 perms: Any) -> None:
-    """G1-I — mode adaptasi dinyalakan untuk beberapa PT dalam satu kiriman: semua PT yang menahan disebut, dan tidak
-    ada satu butir pun yang tersimpan. Wewenang diperiksa lebih dulu supaya alasannya tidak terbaca orang yang tidak
-    berhak."""
-    nyala = [it for it in payload.items if it.key == adaptasi_service.KUNCI_MODE and it.value is True]
-    if not nyala:
+async def _periksa_sakelar(request: Request, payload: ConfigBulkValuesIn, actor: Dict[str, Any], perms: Any) -> None:
+    """Sakelar yang bersyarat (mode adaptasi G1-I, artikel beberapa pemasok VP-2) dinyalakan untuk beberapa PT dalam satu
+    kiriman: semua PT yang menahan disebut, dan tidak ada satu butir pun yang tersimpan. Wewenang diperiksa lebih dulu
+    supaya alasannya tidak terbaca orang yang tidak berhak."""
+    for kunci, periksa in ((adaptasi_service.KUNCI_MODE, adaptasi_service.periksa_nyala),
+                           (varian_pemasok_service.SAKELAR, varian_pemasok_service.periksa_nyala)):
+        await _periksa_satu_sakelar(kunci, periksa, request, payload, actor, perms)
+
+
+async def _periksa_satu_sakelar(kunci: str, periksa: Any, request: Request, payload: ConfigBulkValuesIn, actor: Dict[str, Any],
+                                perms: Any) -> None:
+    nyala = [it for it in payload.items if it.key == kunci and it.value is True]
+    entry = registry.require(kunci)
+    if not nyala or entry["status"] != "active":   # yang tidak dipakai ditolak resolver beserta alasannya
         return
-    entry = registry.require(adaptasi_service.KUNCI_MODE)
     if not _may_edit(entry, actor, perms):
         raise HTTPException(status_code=403, detail=_perm_error(entry))
     for it in nyala:
         await _assert_scope_write(request, entry, it.scope_type, it.scope_id)
     semua = any(it.scope_type != "entity" for it in nyala)
     try:
-        await adaptasi_service.periksa_nyala(None if semua else [it.scope_id for it in nyala])
+        await periksa(None if semua else [it.scope_id for it in nyala])
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -455,7 +463,7 @@ async def write_values(payload: ConfigBulkValuesIn, request: Request) -> Dict[st
     perms = await _allowed(actor)
     if not payload.items:
         raise HTTPException(status_code=400, detail="Tidak ada perubahan yang dikirim")
-    await _periksa_mode_adaptasi(request, payload, actor, perms)
+    await _periksa_sakelar(request, payload, actor, perms)
     async with _satu_penyimpan():
         return await _tulis_semua(payload, request, actor, perms)
 

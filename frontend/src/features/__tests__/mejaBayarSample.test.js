@@ -8,6 +8,7 @@ import { cekUangMasukSample } from "../samples/samplePayment";
 import fs from "fs";
 import path from "path";
 
+const { aksi } = require("../../../jest/meja");
 const mockToast = jest.fn();
 jest.mock("../../hooks/use-toast", () => ({ __esModule: true, toast: (...a) => mockToast(...a) }));
 jest.mock("../samples/sampleApi", () => ({
@@ -60,13 +61,13 @@ test("meja: uang kurang → peringatan & 'Tetap setujui'; endpoint dipanggil ses
   api.sampleDesk.mockResolvedValue({ queues: [{ id: "bayar_sampel", label: "Bayar", count: 1, rows: [baris] }] });
   api.approveSamplePayment.mockResolvedValue({});
   await mount(<SampleAdminDesk currentUser={{ permissions: { sample_order: ["view", "approve_payment"] } }} onOpenDocument={() => {}} />);
-  await klik("sample-desk-action-sos1");
+  await aksi("sample-desk", "sos1");
   expect(api.approveSamplePayment).not.toHaveBeenCalled();
   expect(teks(q("sample-approve-short"))).toMatch(/kurang Rp\s?33\.250/);
   expect(teks(q("sample-approve-submit"))).toBe("Tetap setujui");
   await klik("sample-approve-submit");
   expect(api.approveSamplePayment).toHaveBeenCalledWith("sos1");
-  expect(mockToast).toHaveBeenCalled();
+  expect(teks(q("sample-desk-kabar"))).toContain("KSC/SOS-1");
 });
 
 test("lunas: tanpa peringatan, tombol 'Setujui pembayaran'", async () => {

@@ -2224,6 +2224,24 @@ async def layer_scheduler_invariants(db):
                         f">{esc_cfg.get('after_hours')} jam)")
 
 
+async def layer_varian_pemasok(db):
+    """VP-1 (U01) — satu artikel beberapa pemasok: kode, nomor warna, kelompok jual, dan daftar pemasoknya saling cocok.
+
+    INV-VP-01  `varian_pemasok_service.periksa_data` (artikel yang pemasoknya di varian; artikel lama tidak dinilai)
+    """
+    print(f"\n{C}{B}L-VP — Varian per pemasok (VP-1){X}")
+    sys.path.insert(0, str(ROOT / "backend"))
+    from services import varian_pemasok_service as vps
+    n = await db.product_templates.count_documents({"pemasok": {"$exists": True}})
+    masalah = await vps.periksa_data()
+    if masalah:
+        results["fail"] += 1
+        line("FAIL", R, f"INV-VP-01: {len(masalah)} masalah di {n} artikel ber-pemasok varian", "; ".join(masalah[:8]))
+    else:
+        results["pass"] += 1
+        line("PASS", G, f"INV-VP-01: {n} artikel yang pemasoknya di varian konsisten")
+
+
 async def layer_domain_invariants(db):
     """Fase A — Invarian FONDASI DOMAIN TEKSTIL (KN_18 PS-01/02/03/09 · §11).
 
@@ -5611,6 +5629,7 @@ def _layer_registry():
         ("interco",     layer_interco_invariants,         True,  ("INV-IC",)),
         ("closing",     layer_closing_invariants,         True,  ("INV-CLS",)),
         ("rnd",         layer_rnd_invariants,             True,  ("INV-RND",)),
+        ("varian_pemasok", layer_varian_pemasok,          True,  ("INV-VP",)),   # VP-1, VP-2
         ("series",      layer5_number_series,             True,  ("INV-SEQ",)),
         ("intent",      layer3_intent_invariants,         False, ("INV-INTENT",)),
     ]

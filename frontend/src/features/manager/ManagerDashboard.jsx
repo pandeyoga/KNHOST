@@ -87,7 +87,7 @@ export default function ManagerDashboard({ token, selectedEntity, metrics = null
         // K-04 — definisi tunggal "Stok rendah": per produk per PT, 0 < tersedia (papan stok) < 100.
         { testId: "kpi-stok-rendah", label: "Produk berstok rendah", value: nilai("low_stock_items"), hint: "Tersedia di bawah 100 satuan" },
       ]} />
-      <section className="mb-4">
+      <section className="section-card section-pad mb-4">
         <AngkaPendukung testId="manager-dashboard-pendukung" items={[
           { nama: "Stock opname menunggu tinjauan", nilai: nilai("pending_cycle_counts"), testId: "kpi-stock-opname-menunggu" },
           metrics && { nama: "Produk aktif", nilai: formatQty(metrics.products || 0), testId: "metric-products" },

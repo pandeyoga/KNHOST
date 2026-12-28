@@ -291,10 +291,6 @@ export default function ApprovalPoliciesView({
           <KNSelect data-testid="appol-entity" className="field cfg-select-sm" value={entityId}
             onValueChange={setEntityId} options={opsi} placeholder="Pilih PT" aria-label="Berlaku untuk" />
         </span>
-      </ListToolbar>
-      <CobaNilaiHasil t={coba} />
-      <div className="cfg-group-line">
-        <b>Siapa menyetujui apa</b>
         <HelpTip text={BANTUAN} testId="appol-help" label="Tentang aturan persetujuan" />
         <span className="cfg-hint-sm" data-testid="appol-dual-note">
           Jumlah orang &amp; menyetujui dokumen sendiri:{" "}
@@ -303,7 +299,8 @@ export default function ApprovalPoliciesView({
               onClick={() => go("settings-dual-control")}>Kontrol Dua Orang</button>
           ) : <b>Kontrol Dua Orang</b>}
         </span>
-      </div>
+      </ListToolbar>
+      <CobaNilaiHasil t={coba} />
       {error ? (
         <ErrorNotice message={error} onRetry={load} testId="appol-error" />
       ) : loading || !data ? (
@@ -319,10 +316,10 @@ export default function ApprovalPoliciesView({
           <section key={g.group} className="cfg-section" data-testid={`appol-group-${g.group}`}
             ref={g.group === "R&D" ? rndRef : undefined}>
             <h4 className="cfg-section-title">{g.group}</h4>
-            {g.group === "R&D" ? (
-              <BarisRnd cfg={rnd.cfg} onTim={canOpen && canOpen("settings-rnd-team") ? () => go("settings-rnd-team") : null} />
-            ) : null}
             <div className="cfg-rows">
+              {g.group === "R&D" ? (
+                <div className="px-3 py-2"><BarisRnd cfg={rnd.cfg} onTim={canOpen && canOpen("settings-rnd-team") ? () => go("settings-rnd-team") : null} /></div>
+              ) : null}
               {g.items.map((k) => (
                 <KindRow key={k.doc_kind} kind={k} open={openKinds.has(k.doc_kind)} onToggle={() => toggle(k)}
                   keterangan={rnd.keterangan[k.doc_kind] || ""}

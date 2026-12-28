@@ -488,13 +488,20 @@ def check_data(g: Guard, waiting: Dict[Tuple[str, str], int],
             g.add(f"pembebasan data `{coll}.{status}` tanpa alasan yang bisa dinilai orang.")
 
 
+#: Dua antrean yang boleh memuat dokumen yang sama karena pekerjaannya memang dua, oleh dua orang.
+DUA_PEKERJAAN: Dict[Tuple[str, str], str] = {
+    ("sales_order", "so_verify"): "manajer memutus nilai atau harganya, Admin Sales memeriksa kelengkapannya; angka so_verify "
+                                  "harus sama dengan antrean di Meja Admin Sales (U13)",
+}
+
+
 def check_dupes(g: Guard, ids_by_queue: Dict[str, Set[Tuple[str, str]]]) -> None:
-    """Invarian C — satu dokumen tak boleh dihitung dua antrean."""
+    """Invarian C — satu dokumen tak boleh dihitung dua antrean (kecuali `DUA_PEKERJAAN`)."""
     seen: Dict[Tuple[str, str], str] = {}
     for key in sorted(ids_by_queue):
         for ref in sorted(ids_by_queue[key]):
             g.bump()
-            if ref in seen and seen[ref] != key:
+            if ref in seen and seen[ref] != key and tuple(sorted((seen[ref], key))) not in DUA_PEKERJAAN:
                 g.add(f"dokumen `{ref[0]}/{ref[1]}` dihitung DUA kali: antrean "
                       f"`{seen[ref]}` dan `{key}` → KPI melebih-lebihkan.")
             else:
@@ -610,6 +617,9 @@ def self_test() -> int:
     jalankan("C: satu dokumen dihitung dua antrean → merah",
              lambda g: check_dupes(g, {"price": {("price_approvals", "pra_1")},
                                        "price2": {("price_approvals", "pra_1")}}), 1)
+    jalankan("C: diputus manajer dan diperiksa Admin Sales = dua pekerjaan → hijau",
+             lambda g: check_dupes(g, {"sales_order": {("sales_orders", "so_1")},
+                                       "so_verify": {("sales_orders", "so_1")}}), 0)
     jalankan("C: antrean saling lepas → hijau",
              lambda g: check_dupes(g, {"a": {("c1", "x")}, "b": {("c2", "y")}}), 0)
     jalankan("D: layar hantu → merah",

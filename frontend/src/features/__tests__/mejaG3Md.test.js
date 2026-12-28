@@ -6,6 +6,7 @@ import RoleDesk from "../desks/RoleDesk";
 import { docEntityFor, forgetDocEntities } from "../../services/docEntityRegistry";
 import { EntityScopeProvider } from "../../context/EntityScopeContext";
 
+const { aksi, pilih } = require("../../../jest/meja");
 const mockGet = jest.fn();
 const mockPost = jest.fn();
 const mockToast = jest.fn();
@@ -83,7 +84,7 @@ test("Kerjakan desain membuka DesignRequestDetailPanel di DetailModal, perubahan
   const open = jest.fn();
   await mount(<RoleDesk desk="md" currentUser={MDU} onOpenDocument={open} />);
   const awal = muat("/md/desk");
-  await klik("md-desk-action-dr1"); await tunggu();
+  await aksi("md-desk", "dr1"); await tunggu();
   expect(q("desk-design-modal")).not.toBeNull();
   expect(q("dsr-detail-panel")).not.toBeNull();
   expect(q("md-desk-detail")).toBeNull();
@@ -99,7 +100,7 @@ test("Kerjakan desain membuka DesignRequestDetailPanel di DetailModal, perubahan
 test("sample R&D membuka SampleDetailPanel di DetailModal", async () => {
   routeGet(PETA_MD);
   await mount(<RoleDesk desk="md" currentUser={MDU} onOpenDocument={() => {}} />);
-  await klik("md-desk-action-sm1"); await tunggu();
+  await aksi("md-desk", "sm1"); await tunggu();
   expect(q("desk-sample-modal")).not.toBeNull();
   expect(q("sample-detail-panel")).not.toBeNull();
   expect(mockGet).toHaveBeenCalledWith("/api/rnd/samples/sm1");
@@ -113,7 +114,7 @@ test("M3 — tautan sample saudara (labdip multi-warna) di meja membuka sample i
     "/rnd/samples": { items: [{ id: "sm1", number: "SMP-1", color_batch_index: 1, status: "assessed" },
       { id: "sm3", number: "SMP-3", color_batch_index: 2, status: "sent" }] } });
   await mount(<RoleDesk desk="md" currentUser={MDU} onOpenDocument={() => {}} />);
-  await klik("md-desk-action-sm1"); await tunggu();
+  await aksi("md-desk", "sm1"); await tunggu();
   expect(q("sample-batch-sm3")).not.toBeNull();
   await klik("sample-batch-sm3"); await tunggu();
   expect(mockGet).toHaveBeenCalledWith("/api/rnd/samples/sm3");
@@ -125,7 +126,7 @@ test("sample sku_pending → pindah layar", async () => {
   routeGet(PETA_MD);
   const open = jest.fn();
   await mount(<RoleDesk desk="md" currentUser={MDU} onOpenDocument={open} />);
-  await klik("md-desk-action-sm2"); await tunggu();
+  await pilih("md-desk", "sm2"); await tunggu();
   expect(q("desk-sample-modal")).toBeNull();
   expect(q("md-desk-detail-action-nav")).not.toBeNull();
   await klik("md-desk-detail-action");
@@ -137,14 +138,13 @@ test("PR menunggu: Setujui lewat MyApprovalDecisionModal (POST approve)", async 
   mockPost.mockResolvedValue({ data: {} });
   await mount(<RoleDesk desk="md" currentUser={MDU} onOpenDocument={() => {}} />);
   const awal = muat("/md/desk");
-  await klik("md-desk-action-pr1"); await tunggu();
+  await aksi("md-desk", "pr1"); await tunggu();
   expect(q("my-approvals-modal")).not.toBeNull();
-  expect(teks(q("my-approvals-modal"))).toContain("Sari Pemohon");
+  expect(teks(q("md-desk-kerja"))).toContain("Benang kebutuhan");
   expect(docEntityFor("/api/purchase-requisitions/pr1/approve")).toBe("ent_kanda");
   await klik("my-approvals-modal-submit"); await tunggu();
   expect(mockPost).toHaveBeenCalledWith("/api/purchase-requisitions/pr1/approve", { notes: "" });
-  expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ title: expect.stringContaining("PR-1") }));
-  expect(q("my-approvals-modal")).toBeNull();
+  expect(teks(q("md-desk-kabar"))).toContain("PR-1");
   expect(muat("/md/desk")).toBeGreaterThan(awal);
 });
 
@@ -152,21 +152,20 @@ test("Tolak PR alasan < 5 huruf ditolak di form", async () => {
   routeGet(PETA_MD);
   mockPost.mockResolvedValue({ data: {} });
   await mount(<RoleDesk desk="md" currentUser={MDU} onOpenDocument={() => {}} />);
-  await klik("md-desk-number-pr1"); await tunggu();
+  await pilih("md-desk", "pr1"); await tunggu();
   await klik("md-desk-detail-action-0"); await tunggu();
-  expect(q("md-desk-detail")).toBeNull();
-  expect(q("my-approvals-modal")).not.toBeNull();
-  expect(q("my-approvals-modal-submit").disabled).toBe(true);
-  const alasan = q("my-approvals-reason");
+  expect(q("tolak-pr")).not.toBeNull(); expect(dialogs()).toBe(1);
+  expect(q("tolak-pr-submit").disabled).toBe(true);
+  const alasan = q("tolak-pr").querySelector('[data-testid="my-approvals-reason"]');
   const isi = (v) => act(async () => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(alasan, v);
     alasan.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await isi("abc");
-  expect(q("my-approvals-modal-submit").disabled).toBe(true);
+  expect(q("tolak-pr-submit").disabled).toBe(true);
   await isi("stok masih cukup");
-  expect(q("my-approvals-modal-submit").disabled).toBe(false);
-  await klik("my-approvals-modal-submit"); await tunggu();
+  expect(q("tolak-pr-submit").disabled).toBe(false);
+  await klik("tolak-pr-submit"); await tunggu();
   expect(mockPost).toHaveBeenCalledWith("/api/purchase-requisitions/pr1/reject", { notes: "stok masih cukup" });
 });
 
@@ -174,10 +173,10 @@ test("PR sudah diputus orang lain: pesan server di dialog, meja dimuat ulang", a
   routeGet(PETA_MD);
   mockPost.mockRejectedValue({ response: { status: 400, data: { detail: "PR sudah disetujui." } } });
   await mount(<RoleDesk desk="md" currentUser={MDU} onOpenDocument={() => {}} />);
-  await klik("md-desk-action-pr1"); await tunggu();
+  await aksi("md-desk", "pr1"); await tunggu();
   const awal = muat("/md/desk");
   await klik("my-approvals-modal-submit"); await tunggu();
-  expect(teks(q("my-approvals-modal"))).toContain("PR sudah disetujui.");
+  expect(teks(q("md-desk-kerja"))).toContain("PR sudah disetujui.");
   expect(muat("/md/desk")).toBeGreaterThan(awal);
   expect(mockToast).not.toHaveBeenCalled();
 });
@@ -187,7 +186,7 @@ test("tanpa purchase_requisition.approve → pindah layar", async () => {
   const open = jest.fn();
   await mount(<RoleDesk desk="md" currentUser={{ role: "md", permissions: { design_request: ["view"], purchase_requisition: ["view"] } }}
     onOpenDocument={open} />);
-  await klik("md-desk-action-pr1"); await tunggu();
+  await pilih("md-desk", "pr1"); await tunggu();
   expect(q("my-approvals-modal")).toBeNull();
   expect(q("md-desk-detail-action-nav")).not.toBeNull();
   await klik("md-desk-detail-action");
@@ -199,10 +198,9 @@ test("PR bukan giliran pelaku atau draf → pindah layar meski berizin approve",
   routeGet(PETA_MD);
   await mount(<RoleDesk desk="md" currentUser={MDU} onOpenDocument={() => {}} />);
   for (const id of ["pr2", "pr3"]) {
-    await klik(`md-desk-action-${id}`); await tunggu();
+    await pilih("md-desk", id); await tunggu();
     expect(q("my-approvals-modal")).toBeNull();
     expect(q("md-desk-detail-action-nav")).not.toBeNull();
-    await esc(); await tunggu();
   }
   expect(mockPost).not.toHaveBeenCalled();
 });
@@ -219,13 +217,13 @@ test("Meja Saya desainer: Kerjakan (desain_saya) di tempat; Ambil (desain_bebas)
     { id: "desain_bebas", label: "Permintaan desain bebas", count: 1, value_kind: "count", action_label: "Ambil", rows: [bebas] }] } });
   const open = jest.fn();
   await mount(<RoleDesk desk="me" currentUser={{ role: "designer", permissions: { design_request: ["view"] } }} onOpenDocument={open} />);
-  await klik("my-desk-action-dr1"); await tunggu();
+  await aksi("my-desk", "dr1"); await tunggu();
   expect(q("desk-design-modal")).not.toBeNull();
   expect(q("dsr-detail-panel")).not.toBeNull();
   expect(open).not.toHaveBeenCalled();
   await esc(); await tunggu();
   mockGet.mockClear();
-  await klik("my-desk-action-dr2"); await tunggu();
+  await aksi("my-desk", "dr2"); await tunggu();
   // Bukan aksi di tempat → pop-up baris (panel umum, tanpa GET pratinjau yang pasti 403), lalu tombol kaki pindah layar.
   expect(mockGet.mock.calls.some(([u]) => String(u).includes("/design-requests/dr2"))).toBe(false);
   expect(q("desk-design-modal")).toBeNull();

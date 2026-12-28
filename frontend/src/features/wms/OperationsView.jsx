@@ -4,7 +4,7 @@ import TransferManagement from "./TransferManagement";
 import StockOpnameTab from "./StockOpnameTab";
 import WmsHealthDashboard from "./WmsHealthDashboard";
 import MenungguKeputusan from "./MenungguKeputusan";
-import FilterChips from "../../components/FilterChips";
+import PageTabs from "../../components/PageTabs";
 import ErrorNotice from "../../components/ErrorNotice";
 import useAdaptasi from "./manual/useAdaptasi";
 import ManualReceiptList from "./manual/ManualReceiptList";
@@ -96,8 +96,8 @@ export default function OperationsView({
           message={`Barang Masuk Manual dan Barang Keluar Manual belum bisa ditampilkan. ${adaptasi.errorText}`} />
       )}
 
-      <FilterChips className="mb-3" value={activeTab} onChange={setWmsTab} testId="wms-tab" ariaLabel="Bagian operasi gudang"
-        options={visibleTabs.map((t) => ({ key: t.id, label: t.label, title: t.desc }))} />
+      <PageTabs value={activeTab} onChange={setWmsTab} testId="wms-tab" ariaLabel="Bagian operasi gudang"
+        tabs={visibleTabs.map((t) => ({ key: t.id, label: t.label, title: t.desc }))} />
 
       {/* STOK TAB — inventory balances per warehouse + rolls (Roll-as-SSOT) */}
       {ISI_STOK[activeTab] && (

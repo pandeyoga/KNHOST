@@ -6,6 +6,7 @@ import RoleDesk from "../desks/RoleDesk";
 import { ORDER_PRINT_DOCS } from "../documents/orderPrintDocs";
 import { EntityScopeProvider } from "../../context/EntityScopeContext";
 
+const { aksi, pilih } = require("../../../jest/meja");
 const mockGet = jest.fn();
 const mockPost = jest.fn();
 const mockToast = jest.fn();
@@ -67,15 +68,15 @@ test("ORDER_PRINT_DOCS: tiga dokumen pesanan (SJ per muatan dicetak dari daftar 
   expect(ORDER_PRINT_DOCS.map((d) => d.docType)).toEqual(["picking_list", "delivery_note", "invoice"]);
 });
 
-test("Cetak: pop-up dokumen pesanan di tempat, tanpa pindah ke daftar Pesanan", async () => {
+test("Cetak: dokumen pesanan di panel meja, tanpa pindah ke daftar Pesanan", async () => {
   const open = jest.fn();
   routeGet({ "/sales-admin/desk": { queues: [{ id: "siap_cetak_dokumen", label: "Siap cetak", count: 1, rows: [
     { ref_type: "sales_order", ref_id: "so9", number: "SO-9", title: "Toko C", entity_id: "ent_ksc", age_days: 1,
       action: "Cetak", action_kind: "print" }] }] } });
   await mount(<SalesAdminDesk currentUser={{ permissions: { order: ["view", "confirm"], wms: ["view"], document: ["view", "print"] } }} onOpenDocument={open} />);
-  await klik("desk-action-so9");
+  await pilih("desk", "so9");
   expect(open).not.toHaveBeenCalled();
-  expect(teks(q("order-print-title"))).toContain("SO-9");
+  expect(teks(q("desk-kerja-nomor"))).toContain("SO-9");
   expect(q("rdp-stub").getAttribute("data-source")).toBe("so9");
   expect(teks(q("rdp-stub"))).toBe("picking_list,delivery_note,invoice");
 });
@@ -90,17 +91,17 @@ test("Buat SPK QC: pembuatan SPK terbuka dengan jenis QC Pesanan dan pesanan ter
   routeGet(WH);
   mockPost.mockResolvedValue({ data: { id: "ins1", number: "INS-1" } });
   await mount(<RoleDesk desk="warehouse_admin" currentUser={{ permissions: { wms: ["view"], inspection: ["create"] } }} onOpenDocument={() => {}} />);
-  await klik("wh-desk-action-so5");
+  await aksi("wh-desk", "so5");
   expect(q("ins-kind-select").value).toBe("sales_order");
   expect(q("ins-ref-select").value).toBe("so5");
   await klik("ins-create-submit");
   expect(mockPost).toHaveBeenCalledWith("/api/inspections", expect.objectContaining({ kind: "sales_order", ref_doc_id: "so5" }));
-  expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ title: expect.stringContaining("SO-5") }));
+  expect(teks(q("wh-desk-kabar"))).toContain("SO-5");
 });
 
 test("tanpa izin inspection.create: aksi membuka rincian, bukan pembuatan SPK", async () => {
   routeGet(WH);
   await mount(<RoleDesk desk="warehouse_admin" currentUser={{ permissions: { wms: ["view"] } }} onOpenDocument={() => {}} />);
-  await klik("wh-desk-action-so5");
-  expect(q("ins-create-modal")).toBeNull(); expect(q("wh-desk-detail")).not.toBeNull();
+  await aksi("wh-desk", "so5");
+  expect(q("ins-create-modal")).toBeNull(); expect(q("wh-desk-kerja")).not.toBeNull();
 });

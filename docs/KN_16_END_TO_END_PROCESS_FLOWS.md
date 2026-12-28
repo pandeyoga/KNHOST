@@ -224,7 +224,7 @@ AKUNTANSI & PAJAK, DAN SDM").
 | Pengecualian batas kredit | Keuangan › Piutang › Kredit & Plafon (memutus: `credit_override.approve`) | A M (F baca) |
 | Uang nyangkut (salah transfer, dobel, giro ditolak) | Keuangan › Piutang › Kasus | A M F; S SA melapor |
 | Tagihan pemasok & kontrabon → bayar | Keuangan › Hutang › Tagihan · Kontrabon | A M F (K-17: lihat & bayar); G GA melihat kontrabon |
-| Biaya masuk barang PO | Pembelian › Pesanan Pembelian › Landed Cost | A M |
+| Biaya masuk barang PO | Keuangan › Hutang › Biaya Masuk | A M F |
 | Rekening, transaksi kas, rekonsiliasi bank | Keuangan › Kas & Bank › Rekening & Saldo · Transaksi Kas · Rekonsiliasi | A M F (K-09) |
 | Pengajuan dana → pencairan → pertanggungjawaban → hutang reimburse | Keuangan › Kas & Bank › Kas Kecil (chip) | A M F S SA; cairkan `cash_advance.disburse` (A M F) |
 | Transaksi, settlement & saldo antar-PT | Keuangan › Antar-PT | A M F SA G GA |

@@ -13,7 +13,7 @@ import TourMenu from "./components/TourMenu";
 import EntitySwitcher from "./components/EntitySwitcher";
 import { useLocationChoice, showsLocationScope } from "./components/LocationScopeBar";   // FIX-1 (K-B1-01)
 import NotificationCenter from "./components/NotificationCenter";
-import { PAGE_META, breadcrumbFor, buildNavGroups, isComingSoonView, isHomeView, resolveActiveNavId, hubForView } from "./config/navigationConfig";
+import { PAGE_META, breadcrumbFor, aturMenuTersembunyi, buildNavGroups, isComingSoonView, isHomeView, resolveActiveNavId, hubForView } from "./config/navigationConfig";
 import CommandPalette from "./components/CommandPalette";
 import useDeepLinks from "./hooks/useDeepLinks";
 import useBukaDokumen from "./hooks/useBukaDokumen";
@@ -23,6 +23,7 @@ import useLiveAppSlices from "./hooks/useLiveAppSlices";   // DS-T8 — saluran 
 import usePilihanPt from "./hooks/usePilihanPt";
 import GuidedTour from "./components/GuidedTour";
 import AppViewRouter from "./AppViewRouter";
+import { TEMPAT_BILAH } from "./components/HubTabs";
 import ErrorBoundary from "./components/ErrorBoundary";
 import OfflineBanner from "./features/mobile/OfflineBanner";
 import PeringatanTerpotong from "./components/PeringatanTerpotong";
@@ -32,6 +33,7 @@ import ArchivedReadOnlyBanner from "./components/ArchivedReadOnlyBanner";
 import { EntityScopeProvider } from "./context/EntityScopeContext";
 import { PageHelpButton, PageHelpProvider, judulPendek } from "./context/PageHelpContext";   // meja gelombang 1 — ? di samping judul
 import useMuatUlang from "./hooks/useMuatUlang";
+import { tinggalkan } from "./utils/penjagaIsian";
 import PublicVerify from "./features/documents/PublicVerify";
 import { openNotifDocument } from "./features/notifications/notifDocTarget";
 import { setAccessContext, can } from "./config/roles";
@@ -134,7 +136,8 @@ function App() {
   // FASE E-8 · peran kustom · landing per peran — hooks/useSessionSync.js (diekstrak fase 3 · P1).
   const { rolesVersion } = useSessionSync({ token, user, setUser, setEntityContext, setEntities, setActiveView, setActiveNavId });
   const hp = useTampilanHp({ user, rolesVersion, activeView, activeNavId, handleNavSelect });   // aplikasi HP / layar bersama + tombol Kembali
-  const layarKe = useBukaDokumen((link) => { hp.keBersama(); openDocument(link); });   // G1-F — "Buka yang sudah ada"
+  const bukaBersama = (link) => tinggalkan(() => { hp.keBersama(); openDocument(link); });
+  const layarKe = useBukaDokumen(bukaBersama);   // G1-F — "Buka yang sudah ada"
   const loc = useLocationChoice();   // FIX-1 — cakupan lokasi kerja (header X-Location-Scope), dihapus saat logout
 
   // FASE E-3 (user story 7) — mode "Semua Entitas" = HANYA LIHAT. Pita peringatan
@@ -181,9 +184,10 @@ function App() {
     activeEntity: selectedEntity,
     onNavigate: hp.bukaDariAlamat,   // di HP alamat layar membuka layarnya, bukan beranda aplikasi HP
     onPickEntity: onSelectEntity,
-    onOpenDoc: (l) => { hp.keBersama(); openDocument(l); },
+    onOpenDoc: bukaBersama,
   });
 
+  aturMenuTersembunyi(settings?.ui);
   const navGroups = buildNavGroups(user?.role, {
     withHeadings: true,   // fase 3 · P1 — sub-judul di dalam grup (L-05)
     showComingSoon: settings?.ui?.show_coming_soon !== false,
@@ -223,7 +227,7 @@ function App() {
         notifications={notifications} unreadCount={unreadCount} notifProps={notifProps} onMarkAllRead={markAllNotificationsRead}
         onMarkRead={markNotificationRead} onPollNotifications={actions.loadNotifications}
         onOpenFull={hp.bukaLayar} onLogout={logout} onForceDesktop={hp.keDesktop} initialTab={hp.tabApp} onTabHp={hp.catatTab} onNavigate={handleNavSelect} wantsTanya={wantsTanya}
-        onOpenDocument={(l) => { hp.keBersama(); openDocument(l); }} onNavigateTo={(v, o) => { hp.keBersama(); navigateTo(v, o); }}
+        onOpenDocument={bukaBersama} onNavigateTo={(v, o) => tinggalkan(() => { hp.keBersama(); navigateTo(v, o); })}
         actions={actions} settings={settings} data={data} loading={loading} cart={cart} setCart={setCart}
         selectedCustomer={selectedCustomer} setSelectedCustomer={setSelectedCustomer}
         selectedAddress={selectedAddress} setSelectedAddress={setSelectedAddress} notice={notice} paymentTerms={paymentTerms} />
@@ -313,6 +317,7 @@ function App() {
         {/* M18 (pemilik 16 Nov: "popup muncul sembarangan") — rincian = PANEL TETAP di kanan; konten diberi ruang di
             layar lebar sehingga tabel tidak tertutup kartu melayang. */}
         <main id="main-content" className={`mx-auto w-full max-w-[1600px] px-4 pt-4 pb-24 md:px-5 md:pt-5 md:pb-24${activeDetail ? " xl:pr-[404px]" : ""}`}>
+          <div id={TEMPAT_BILAH} className="contents" />
           {/* G1-F (UANG-04) — pesanan/kwitansi yang terekam saat jaringan putus juga tampil di komputer, bukan di HP saja. */}
           <OfflineBanner />
           <PeringatanTerpotong kunci={`${selectedEntity}:${activeView}:${effectiveNavId || ""}`} />

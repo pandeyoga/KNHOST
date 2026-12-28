@@ -327,17 +327,15 @@ export default function BankReconciliationView({ user = null }) {
         </p>
       </>)}
 
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <PageTabs testId="recon-tabs" ariaLabel="Rekonsiliasi bank" className="min-w-0" value={tab} onChange={setTab}
+      <PageTabs testId="recon-tabs" ariaLabel="Rekonsiliasi bank" value={tab} onChange={setTab} aksi={(
+        <p className="text-fs-13 text-kn-text-2" data-testid="recon-rules-moved">
+          <a className="font-semibold text-kn-action underline" href="?view=bank-recon-rules" data-testid="recon-rules-link">Aturan & format bank</a>
+          {suggestedRules ? ` ${suggestedRules} usulan menunggu` : ""}
+        </p>)}
           tabs={TABS.map((t) => ({
             key: t.id, label: t.label, testId: `recon-tab-${t.id}`,
             count: t.id === "holding" && holding?.needs_action ? holding.needs_action : undefined,
           }))} />
-        <p className="text-fs-13 text-kn-text-2" data-testid="recon-rules-moved">
-          <a className="font-semibold text-kn-action underline" href="?view=bank-recon-rules" data-testid="recon-rules-link">Aturan & format bank</a>
-          {suggestedRules ? ` ${suggestedRules} usulan menunggu` : ""}
-        </p>
-      </div>
 
       <ListToolbar testId="recon-filter-bar" count={tab !== "lines" ? "" : loading ? "Memuat…" : `${lines.length} mutasi`} actions={(<>
         <IconButton icon={loading ? Loader2 : RefreshCw} label="Muat ulang" testId="recon-refresh" onClick={loadData} />

@@ -258,11 +258,11 @@ test("D-26/P2: Lainnya Sales — satu seksi 'Layar lengkap' tanpa butir yang sud
   expect(onOpenFull).toHaveBeenCalledWith("settings-sales", "return-policies", undefined);
 });
 
-test("D-28 HP: MD › Stok & ATP memakai MobileStockAtp (status-board), bukan daftar saldo lama", async () => {
+test("D-28 HP: MD › Stok Barang memakai MobileStockAtp (status-board), bukan daftar saldo lama", async () => {
   routeGet({ "/inventory/status-board": [] });
   const { host } = await mount(<MobileMdApp user={MD} onOpenFull={() => {}} />);
   await click(q(host, "m-md-tab-more"));
-  expect(q(host, "m-md-menu-stock").textContent).toContain("Stok & ATP");
+  expect(q(host, "m-md-menu-stock").textContent).toContain("Stok Barang");
   for (const b of all(host, '[data-testid^="mobile-more-section-toggle-"][aria-expanded="false"]')) await click(b);
   expect(q(host, "m-md-full-rnd-designs").textContent).toContain("Desain & Pattern");      // D-09 HP
   await click(q(host, "m-md-menu-stock"));

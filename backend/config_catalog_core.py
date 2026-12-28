@@ -1353,6 +1353,16 @@ E("ui.coming_soon_collapsed", group="sistem", section="menu", type="bool", defau
   consumers=("config/navigationConfig.js:buildNavGroups",), risk="low",
   sensitif_baca=False)
 
+# U04 (pemilik, 28 Des: tidak ada PT yang memproduksi sendiri) — menunya disembunyikan, bukan dihapus: alamat, izin, dan datanya tetap.
+E("ui.menu_produksi_sendiri", group="sistem", section="menu", type="bool", default=False,
+  scopes=("global",),
+  label="Tampilkan menu 'Produksi Sendiri'",
+  help="Perintah kerja dan daftar bahan untuk barang yang dibuat di pabrik sendiri, bukan di mitra makloon.",
+  impact="Bila menyala, menunya muncul di Gudang & Logistik bagi yang berizin produksi. Bila mati, menunya tidak tampil dan datanya tetap.",
+  example="Mati → tidak ada PT yang memproduksi sendiri, jadi menunya tidak tampil",
+  consumers=("config/navigationConfig.js:aturMenuTersembunyi",), risk="low",
+  permission=("settings", "manage"), bertanggal=False, sensitif_baca=False)
+
 # UAT 24 Okt (P12) — sorotan POS / katalog HP bisa dinyalakan & dimatikan per PT.
 for _k, _label, _help in (   # KF-T4 — teks Lampiran A
     ("best_sellers", "tampilkan 'Produk Terlaris'", "Menampilkan deretan produk yang paling sering dipesan di layar kasir."),

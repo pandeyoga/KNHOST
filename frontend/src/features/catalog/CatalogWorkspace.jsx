@@ -35,7 +35,7 @@ import FamilyRoutesTab from "./FamilyRoutesTab";   // MP-T1 — rute produk per 
 import axios, { API } from "../../services/apiClient";
 import { can } from "../../config/roles";
 import { axesText, useCatalogLabels } from "./catalogLabels";   // G4-19
-import { isIndukKodeBaru } from "./kodeProduk";
+import { isIndukKodeBaru, sebutanPemasok } from "./kodeProduk";
 import "./catalog.css";
 
 const PAGE = 24;
@@ -182,7 +182,7 @@ export default function CatalogWorkspace({ currentUser, selectedEntity, focus, l
       </FamilyHero>
       <div className="catalog-tabs" role="tablist">{[["variants", "Varian & galeri", family.variant_count], ["info", "Informasi produk", null], ["routes", "Rute", null], ...(caps.rnd_view ? [["rnd", "R&D & asal desain", null]] : []), ...(canAudit ? [["history", "Riwayat Perubahan", null]] : [])].map(([k, l, n]) => <button type="button" key={k} data-testid={`catalog-tab-${k}`} role="tab" aria-selected={tab === k} className={tab === k ? "active" : ""} onClick={() => setTab(k)}>{l}{n ? <span className="tab-count">{n}</span> : null}</button>)}</div>
       {tab === "routes" ? <FamilyRoutesTab family={family} currentUser={currentUser} selectedEntity={selectedEntity} /> : tab === "info" ? <FamilyInfoTab family={family} caps={caps} summary={summary} onPolicy={() => openConfig({ group: "rnd", key: "rnd.new_product_default_lifecycle" })} onArchive={async () => { if (!await askConfirm({ title: "Arsipkan induk ini?", message: family.name, confirmLabel: "Arsipkan", danger: true })) return; try { await catalogApi.archive(family.id); setFamily(null); load(); } catch (e) { setError(catalogError(e)); } }} /> : <div className="catalog-detail-grid">
-        <aside className="catalog-variant-list"><div className="variant-list-head"><h2 data-testid="catalog-variant-list-title">Kombinasi varian</h2><span>{family.variants.length} SKU</span></div>{family.variants.map(v => <VariantCard key={v.id} variant={v} active={selected?.id === v.id} stock={summary?.variants.find(s => s.id === v.id)} onSelect={() => setSelectedId(v.id)} />)}{!family.variants.length && <p data-testid="catalog-no-variants" className="text-fs-13 text-kn-text-2">Belum ada SKU.</p>}{caps.create && !!family.axes?.length && <button type="button" data-testid="catalog-add-single" className="secondary-button btn-sm mt-1 w-full justify-center" onClick={() => setModal("new-variant")}><Plus size={13} />Satu kombinasi</button>}</aside>
+        <aside className="catalog-variant-list"><div className="variant-list-head"><h2 data-testid="catalog-variant-list-title">Kombinasi varian</h2><span>{family.variants.length} SKU</span></div>{family.variants.map(v => <VariantCard key={v.id} variant={v} pemasok={sebutanPemasok(family, v)} active={selected?.id === v.id} stock={summary?.variants.find(s => s.id === v.id)} onSelect={() => setSelectedId(v.id)} />)}{!family.variants.length && <p data-testid="catalog-no-variants" className="text-fs-13 text-kn-text-2">Belum ada SKU.</p>}{caps.create && !!family.axes?.length && <button type="button" data-testid="catalog-add-single" className="secondary-button btn-sm mt-1 w-full justify-center" onClick={() => setModal("new-variant")}><Plus size={13} />Satu kombinasi</button>}</aside>
         <div className="min-w-0">{selected ? <>
           <VariantHeader family={family} selected={selected} stock={stock} canUpdate={!!caps.update} canPurge={canPurge} onEdit={() => setModal("variant")} onPurged={refresh} />
           <ProductColorTriad product={selected} compact />

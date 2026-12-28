@@ -235,6 +235,11 @@
      "id": "bs",
      "label": "Barang BS (sortir)",
      "advanced": false
+    },
+    {
+     "id": "artikel-pemasok",
+     "label": "Artikel dan pemasoknya",
+     "advanced": false
     }
    ]
   },
@@ -1047,6 +1052,10 @@
    "menu"
   ],
   "ui.coming_soon_collapsed": [
+   "sistem",
+   "menu"
+  ],
+  "ui.menu_produksi_sendiri": [
    "sistem",
    "menu"
   ],
@@ -2990,6 +2999,14 @@
    "pengingat-dokumen",
    "meja-kerja"
   ],
+  "desk.antrean_menahan_barang": [
+   "pengingat-dokumen",
+   "meja-kerja"
+  ],
+  "desk.antrean_menahan_uang": [
+   "pengingat-dokumen",
+   "meja-kerja"
+  ],
   "bank.kwitansi_otomatis_selisih_rp": [
    "bank-kasus",
    "kwitansi-bank"
@@ -3221,6 +3238,10 @@
   "insentif.hitung_penjualan_bs": [
    "penjualan",
    "komisi"
+  ],
+  "katalog.pemasok_kedua": [
+   "stok",
+   "artikel-pemasok"
   ]
  }
 }

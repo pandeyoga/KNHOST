@@ -11,12 +11,13 @@
  * ada di **Meja Finance**, alur pesanan & pemenuhan di **Meja Admin Sales**.
  */
 import axios, { API } from "../../services/apiClient";
+import { moneyPost } from "../../utils/moneyRequest";
 import { docStatusLabel } from "../../utils/docStatus";
 import { formatDate } from "../../utils/formatters";
 import {
-  AlertTriangle, ArrowLeftRight, BadgeCheck, CalendarClock, CheckCircle2,
-  ClipboardCheck, FileSignature, PackageSearch, Printer, RotateCcw, Scale,
-  ShieldQuestion, Wallet,
+  AlertTriangle, ArrowLeftRight, BadgeCheck, Banknote, CalendarClock, CheckCircle2, ClipboardCheck, Factory, FileSignature, FlaskConical, GitBranch, Lock,
+  PackageCheck, PackageOpen, PackageSearch, Palette, Printer, RotateCcw, Scale, Scissors, ShieldCheck, ShieldQuestion, ShoppingCart, Store, Truck, Undo2,
+  UserCheck, Users, Wallet,
 } from "lucide-react";
 
 // ─── PANGGILAN API ──────────────────────────────────────────────────────────
@@ -80,8 +81,10 @@ export const fulfillmentDecision = (orderId, payload) =>
 export const fulfillmentPlan = (orderId) =>
   axios.get(`${API}/sales-admin/orders/${orderId}/fulfillment-plan`).then((r) => r.data);
 
-export const fulfillmentPlanDecide = (orderId, payload) =>
-  axios.post(`${API}/sales-admin/orders/${orderId}/fulfillment-plan`, payload).then((r) => r.data);
+/** `payload.dilihat` = kekurangan yang tampil saat rencananya disusun; `key` = Idempotency-Key dari `useIntentKey`. Keputusan yang sama
+ *  terkirim dua kali = satu transaksi. */
+export const fulfillmentPlanDecide = (orderId, payload, key) =>
+  moneyPost(`${API}/sales-admin/orders/${orderId}/fulfillment-plan`, payload, key).then((r) => r.data);
 
 /** US12 — perjalanan pesanan (read-only, tanpa akses layar gudang). */
 export const orderJourney = (orderId) =>
@@ -114,6 +117,15 @@ export const QUEUE_META = {
   makloon_tanpa_po:    { icon: AlertTriangle,  tone: "var(--kn-danger-text)",  bg: "var(--kn-danger-soft)" },   // T-26
   po_bahan:            { icon: PackageSearch,  tone: "var(--kn-success-text)", bg: "var(--kn-success-soft)" },
   eskalasi_keputusan:  { icon: AlertTriangle,  tone: "var(--kn-danger-text)",  bg: "var(--kn-danger-soft)" },
+  // T-08 — antrean Meja Peran yang dulu semuanya bergambar sama.
+  ...Object.fromEntries(Object.entries({
+    od_kunci_harga: Lock, od_siap_kirim: PackageCheck, retur_belum_kembali: Truck, pelanggan_tanpa_sales: Users, toko_tanpa_belanja: Store,
+    permintaan_pegang: UserCheck, verifikasi_toko: ShieldCheck,
+    pr: ShoppingCart, od_pemenuhan: GitBranch, acuan: ClipboardCheck, desain: Palette, sample: FlaskConical, makloon_jalan: Factory,
+    outbound: PackageOpen, sj_belum_diangkut: Truck, qc_pesanan: ShieldQuestion, spk: ClipboardCheck, inbound: PackageSearch, persetujuan_gudang: ShieldCheck,
+    logistik: Truck, retur_terima_qc: RotateCcw, retur_qc2_menunggu_kiriman: Truck, retur_qc2_kembalikan: Undo2,
+    bayar_sampel: Banknote, siap_gudang: Scissors,
+  }).map(([id, icon]) => [id, { icon, tone: "var(--kn-action)", bg: "var(--kn-action-soft)" }])),
 };
 
 export const DEFAULT_QUEUE_META = {

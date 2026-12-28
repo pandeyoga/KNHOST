@@ -146,14 +146,8 @@ export default function AppViewRouter(props) {
     <AppNavProvider role={user?.role} onNavigateTo={onNavigateTo} onOpenDocument={openDocument} origin={backTo} onGoBack={onBack} onPesanLagi={pesanLagi}>
     <ViewPresetProvider preset={viewPreset}>
     <div>
-      {hubInfo && (
-        <HubTabs
-          hubId={hubInfo.hubId}
-          tabs={hubInfo.tabs}
-          activeView={hubInfo.activeTab || activeView}
-          onSelect={(view, tab) => onNavSelect(hubInfo.hubId, view, tab)}
-        />
-      )}
+      <HubTabs hubId={hubInfo?.hubId} tabs={hubInfo?.tabs} activeView={hubInfo?.activeTab || activeView}
+        onSelect={(view, tab) => onNavSelect(hubInfo.hubId, view, tab)} />
       <BackToOriginBar origin={backTo} onBack={onBack} />
       {/* G7-L6 — kotak "Cari di semua pengaturan"; saat dipakai, layar di bawahnya disembunyikan. Harus mendahului layar. */}
       <PengaturanCari view={activeView} selectedEntity={selectedEntity} entities={entities} />

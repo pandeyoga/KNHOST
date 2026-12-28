@@ -1095,6 +1095,16 @@ async def migrate_kode_singkat_pemasok_grup_2026_12_22() -> None:
         logging.getLogger("bootstrap").warning("[KODE] kode singkat pemasok (ragu, tidak diubah): %s", hasil["ragu"])
 
 
+async def lapor_artikel_kode_pendek() -> None:
+    """VP-2 — SETIAP start: penanda `migrations` disamakan dengan isinya, dan keadaannya ditulis di log supaya orang yang akan memasang
+    versi lama tahu semua artikel itu harus dikembalikan dulu."""
+    from services import varian_pemasok_service as vps
+    n = await vps.tandai_keadaan()
+    if n:
+        import logging
+        logging.getLogger("bootstrap").warning("[varian pemasok] %s artikel berkode pendek di basis data ini. %s", n, vps.KEMBALI_KE_VERSI_LAMA)
+
+
 async def backfill_incentive_rate_key() -> None:
     """KA-2 — isi `rate_key` tarif insentif lama (`kategori:<kategori>`) — idempotent; harus jalan sebelum indeks wajib."""
     from services.commission_rules import rate_key
@@ -2485,6 +2495,7 @@ async def run_bootstrap() -> None:
     # sinkron di bawah mewarisi kode identitasnya sendiri (`sync_group_entity_suppliers`).
     try:
         await migrate_kode_singkat_pemasok_grup_2026_12_22()
+        await lapor_artikel_kode_pendek()
     except Exception as exc:  # noqa: BLE001 — jangan gagalkan startup
         import logging
         logging.getLogger("bootstrap").warning("[KODE] kode singkat bersama pemasok grup dilewati: %s", exc)

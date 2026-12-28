@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import FormModal from "../../../components/FormModal";
+import { useFormDiPanel } from "../../../context/FormDiPanelContext";
 import { apiErrorText } from "../../../utils/apiError";
 import { ALASAN_MIN_HURUF, alasanCukup, hitungHuruf } from "../customerReassign";
 import { ambilFoto, bacaVerifikasi, putuskanVerifikasi } from "./verificationApi";
@@ -19,6 +20,7 @@ export const urlPeta = (lat, lng) => `https://www.google.com/maps?q=${lat},${lng
  * (berotorisasi). 409 `VERIFIKASI_TIDAK_MENUNGGU`/`SUDAH_TERVERIFIKASI` → galat di pop-up dan `onStale()` (muat ulang meja).
  */
 export default function VerificationDecisionDialog({ customerId, customerName = "", onClose, onDone, onStale, testId = "verification-decision" }) {
+  const panel = useFormDiPanel();
   const [meta, setMeta] = useState(null);
   const [foto, setFoto] = useState("");
   const [note, setNote] = useState("");
@@ -57,10 +59,10 @@ export default function VerificationDecisionDialog({ customerId, customerName = 
   const adaLokasi = meta?.lat != null && meta?.lng != null;
   const footer = (
     <div className="flex flex-wrap items-center justify-end gap-2">
-      <button type="button" className="secondary-button" disabled={busy} data-testid={`${testId}-cancel`} onClick={() => !busy && onClose?.()}>Batal</button>
+      {!panel && <button type="button" className="secondary-button" disabled={busy} data-testid={`${testId}-cancel`} onClick={() => !busy && onClose?.()}>Batal</button>}
       <button type="button" className="secondary-button !border-kn-danger-text !text-kn-danger-text" disabled={busy || !catatanOk}
         data-testid="verification-reject" onClick={() => putus("ditolak")}>Tolak</button>
-      <button type="button" className="primary-button" disabled={busy || !meta} data-testid="verification-approve"
+      <button type="button" className="primary-button" data-kerja-utama disabled={busy || !meta} data-testid="verification-approve"
         onClick={() => putus("terverifikasi")}>Terverifikasi</button>
     </div>
   );

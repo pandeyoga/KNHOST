@@ -238,7 +238,7 @@ test("L-02/L-08: Akun Sosmed ber-PageHeader + section-card; Kalender Konten: Sar
   const perms = { marketing: ["create", "update"] };
   await mount(<SocialAccounts currentUser={{ permissions: perms }} selectedEntity="all" />);
   expect(q("mkt-accounts-head").querySelector("h1.view-title").textContent).toMatch(/Akun Sosmed/);
-  expect(q("mkt-new-account").closest("[data-testid='mkt-accounts-head']")).toBeTruthy();
+  expect(q("mkt-new-account").closest("[data-testid='mkt-accounts-bilah']")).toBeTruthy();   // tombolnya di bilah daftar, tidak melayang (28 Des)
   expect(q("mkt-account-ac1").closest(".section-card")).toBeTruthy();
   await act(async () => { root.unmount(); }); root = null;
   routeGet({ "/marketing/posts": [], "/marketing/campaigns": [], "/marketing/meta": {} });

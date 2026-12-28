@@ -172,17 +172,15 @@ export default function GeneralLedger({ selectedEntity, entities = [], focusDoc,
         ]} />
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        {/* Fase 4 · R2 (L-01) — PageTabs baku (testid `gl-tab-*` tetap). */}
-        <PageTabs testId="gl-tabs" ariaLabel="Jurnal & Buku Besar" className="min-w-0 flex-1" value={tab} onChange={setTab}
-          tabs={TABS.map((t) => ({ key: t.id, label: t.label, icon: t.icon, testId: `gl-tab-${t.id}` }))} />
+      <PageTabs testId="gl-tabs" ariaLabel="Jurnal & Buku Besar" value={tab} onChange={setTab}
+        tabs={TABS.map((t) => ({ key: t.id, label: t.label, icon: t.icon, testId: `gl-tab-${t.id}` }))} aksi={(<>
         {/* MN-T2 — dua tab lama kini di Tutup Buku (tautan hanya bila peran boleh membukanya). */}
         {bukaTutupBuku && (
-          <button type="button" className="link-button order-last inline-flex w-full min-w-0 items-center gap-1 text-left text-fs-12 md:order-none md:w-auto" data-testid="gl-moved-link"
+          <button type="button" className="link-button inline-flex min-w-0 items-center gap-1 text-left text-fs-12" data-testid="gl-moved-link"
             onClick={() => go("closing")}>{TEKS_PINDAH} <ArrowRight size={12} aria-hidden="true" /></button>
         )}
         <IconButton icon={RefreshCw} label="Muat ulang" testId="gl-refresh" onClick={refreshAll} />
-      </div>
+      </>)} />
       <ErrorNotice message={error} onRetry={refreshAll} onDismiss={() => setError("")} testId="gl-error" />
       <OkNotice message={notice} onDismiss={() => setNotice("")} testId="gl-notice" />
 

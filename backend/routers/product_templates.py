@@ -64,6 +64,9 @@ async def get_template(template_id: str, request: Request) -> Dict[str, Any]:
     # FASE SL — alias supplier (kode & nama versi pabrik) per varian untuk katalog MD.
     from services.supplier_item_service import attach_supplier_codes
     await attach_supplier_codes(tpl.get("variants") or [])
+    from services import varian_pemasok_service as vps
+    if vps.pemasok_di_varian(tpl):   # VP-1 — layar menawarkan pemasok lain hanya bila server akan menerimanya
+        tpl["pemasok_lain_boleh"] = vps.kode_pendek(tpl) and await vps.dibuka(str(tpl.get("pt_pendaftar") or ""))
     return tpl
 
 

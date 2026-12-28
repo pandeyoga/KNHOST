@@ -1,4 +1,4 @@
-/** RQC-T13 — tab "Klaim pemasok": draf klaim retur ke pemasok / makloon (KRP-) dari hasil QC Rancamalang (spec §5.5(7), §10.2).
+/** RQC-T13 — tab "Klaim Pemasok & Mitra": draf klaim retur ke pemasok / makloon (KRP-) dari hasil QC Rancamalang (spec §5.5(7), §10.2).
  *  Nilai uang (total) hanya bila server mengirimnya (pemegang `sales_return.post` / `costing.view`). */
 import { useMemo, useState } from "react";
 import PaginationBar from "../../../components/PaginationBar";
@@ -10,6 +10,7 @@ import { ListToolbar, SearchInput } from "../../../components/ListPageParts";
 import { usePagedList } from "../../../hooks/usePagedList";
 import { formatCurrency } from "../../../utils/formatters";
 import { fmtDate } from "../ReturnShared";
+import PilihJenisKlaim from "./PilihJenisKlaim";
 import ReturnClaimModal from "./ReturnClaimModal";
 import { CLAIM_PARTY_LABEL, CLAIM_STATUS_LABEL } from "./qc2Labels";
 
@@ -50,11 +51,12 @@ export default function ReturnClaimsTab({ currentUser, onOpenReturn }) {
     <div className="view-container" data-testid="return-claims-tab">
       <ListToolbar testId="krp-toolbar" count={`${paged.total ?? 0} klaim`}>
         <SearchInput testId="krp-search" placeholder="Cari nomor, retur, pihak, atau roll" value={search} onChange={setSearch} />
+        <PilihJenisKlaim jenis="return-claims" />
         <FilterSelect testId="krp-status-filter" ariaLabel="Status klaim" value={status} onChange={setStatus} options={OPTIONS.map((o) => ({ key: o.value, label: o.label }))} />
       </ListToolbar>
       <ResponsiveTable testId="krp-table" columns={kolom} rows={rows} loading={paged.loading} error={paged.error} onRetry={paged.refresh} what="klaim"
         filtered={!!(search || status)} onReset={() => { setSearch(""); setStatus(""); }} onRowClick={(r) => setOpen(r.id)} rowTestId={(r) => `krp-row-${r.id}`}
-        empty={<EmptyState title="Belum ada klaim pemasok" text="Draf klaim lahir sendiri saat nasib roll cacat dari pemasok atau makloon diterapkan." testId="krp-empty" />}
+        empty={<EmptyState title="Belum ada klaim barang cacat" text="Draf klaim lahir sendiri saat nasib roll cacat dari pemasok atau makloon diterapkan." testId="krp-empty" />}
         footer={<PaginationBar page={paged.page} pageSize={paged.pageSize} total={paged.total} hasMore={paged.hasMore} loading={paged.loading}
           onPrev={paged.prev} onNext={paged.next} onPageSize={paged.setPageSize} testId="krp-pager" label="klaim"
           exportConfig={{ columns, rows, fetchAll: paged.fetchAll, filename: "klaim-pemasok" }} />} />

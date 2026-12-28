@@ -17,7 +17,7 @@ export default function useListSearch(rows, fields = null, { pageSize = 25, test
   const { pageRows, pager } = usePagedRows(shown, { pageSize, testId: `${testId}-pager` });
   const searchBox = <SearchBox value={q} onChange={setQ} placeholder={placeholder} testId={`${testId}-search`} />;
   const toolbar = (
-    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2" data-testid={`${testId}-toolbar`}>
+    <div className="kn-toolbar" data-testid={`${testId}-toolbar`}>
       {searchBox}{shown.length > pageSize ? pager : null}
     </div>
   );

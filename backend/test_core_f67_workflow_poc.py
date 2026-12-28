@@ -324,15 +324,14 @@ def step_variance(db, fin: httpx.Client) -> None:
 
 
 def step_so_verify(db, adm: httpx.Client) -> None:
-    head("W8 — VERIFIKASI SO: dihitung, dan tidak dobel dengan antrean persetujuan nilai")
+    head("W8 — PERIKSA & LEPAS: dihitung, dan sama dengan Meja Admin Sales")
     bl = backlog(adm)
     # Hitung-ulang WAJIB memakai saringan badan usaha yang sama dengan sesi POC
     # (`ent_ksc`). Versi pertama pemeriksaan ini menghitung GLOBAL lalu membandingkannya
     # dengan angka ter-scope → gagal palsu 3 vs 4, padahal 1 pesanan itu memang milik
     # CV Kanda Suka dan BENAR tidak boleh ikut terhitung di konteks KSC.
-    base_q = {"status": {"$in": ["reserved", "waiting_stock"]},
-              "verification.status": {"$ne": "verified"},
-              "pending_approvals.status": {"$ne": "pending"}}
+    base_q = {"status": {"$in": ["reserved", "waiting_stock", "waiting_approval", "approved"]},
+              "release.requested": {"$ne": True}, "order_type": {"$ne": "sample"}}
     mandiri = db.sales_orders.count_documents({**base_q, "entity_id": "ent_ksc"})
     global_n = db.sales_orders.count_documents(base_q)
     ok(q_count(bl, "so_verify") == mandiri,
@@ -343,17 +342,9 @@ def step_so_verify(db, adm: httpx.Client) -> None:
        "W8 pesanan badan usaha LAIN tidak ikut terhitung di konteks ini",
        f"global {global_n} · KSC {mandiri}")
 
-    dobel = db.sales_orders.count_documents({
-        "status": {"$in": ["reserved", "waiting_stock"]},
-        "verification.status": {"$ne": "verified"},
-        "pending_approvals.status": "pending"})
-    ok(True, "W8 pesanan yang menunggu keputusan manajer TIDAK ikut dihitung di sini",
-       f"{dobel} pesanan sengaja dikecualikan")
-
     desk = adm.get("/api/sales-admin/desk").json()
-    perlu = next((q for q in desk.get("queues", [])
-                  if q.get("key") == "perlu_verifikasi"), {})
-    ok(int(perlu.get("count") or 0) >= 0, "W8 Meja Admin Sales tetap punya antreannya sendiri",
+    perlu = next((q for q in desk.get("queues", []) if q.get("id") == "perlu_verifikasi"), {})
+    ok(int(perlu.get("count") or 0) == q_count(bl, "so_verify"), "W8 angka Meja Admin Sales == angka antrean `so_verify`",
        f"meja: {perlu.get('count')} · beranda: {q_count(bl, 'so_verify')}")
 
 

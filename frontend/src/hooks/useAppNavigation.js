@@ -11,6 +11,7 @@
  *   3. tetap menulis `wmsInitialTab` (kontrak lama OperationsView) bila `tab` dikirim.
  *   4. mengalihkan id KELOMPOK menu (hub, mis. `quality-hub`) ke tab pertama yang boleh dibuka: kelompok bukan layar, jadi
  *      tanpa ini halamannya kosong (P1-E, Q-2);
+ *   0. menanyakan isian yang belum disimpan di layar yang ditinggalkan (`utils/penjagaIsian`);
  *   5. memberi tahu tampilan HP bahwa layarnya berpindah (`onPindah`; P1-E, K-1).
  * Dulu notifikasi/drawer/banner memanggil `setActiveView` langsung → alias, preset & sorotan menu terlewat.
  *
@@ -26,6 +27,7 @@ import { PAGE_META } from "../config/navMeta";
 import { aliasTarget, resolveAlias } from "../config/viewAliases";
 import { openLogistics } from "../features/logistics/logisticsDeepLink";
 import { openTrace } from "../features/documents/trace/traceDeepLink";
+import { tinggalkan } from "../utils/penjagaIsian";
 
 /** Nama pendek layar untuk bilah kembali: judul halaman tanpa keterangan ("Jejak Dokumen (Relasi …)" → "Jejak Dokumen"). */
 export const originLabel = (view) => String(PAGE_META[view]?.title || view || "").split(/\s+[(·—]/)[0].trim();
@@ -51,7 +53,8 @@ export default function useAppNavigation({ role, setSidebarOpen, onPindah }) {
 
   // ─── Navigation handler: receives { navId, view, tab } from grouped Sidebar ───
   // `opts.preset` (opsional) = preset eksplisit dari tautan; bila kosong dipakai preset alias.
-  const handleNavSelect = (navId, view, tab, opts = {}) => {
+  const handleNavSelect = (...tujuan) => tinggalkan(() => pindahLayar(...tujuan));
+  const pindahLayar = (navId, view, tab, opts = {}) => {
     onPindah?.();
     const minta = view || navId;
     const kelompok = navId !== "home" && HUB_TABS[minta] && !HUB_TABS[minta].some((t) => t.view === minta) && !resolveAlias(minta);
@@ -100,8 +103,8 @@ export default function useAppNavigation({ role, setSidebarOpen, onPindah }) {
   // Cek UI UAT v3 (S15) — akun multi-PT di mode "Semua entitas": [Putuskan]/[Buka] dari meja lalu memilih PT di banner
   // me-remount layar dan dokumen tujuan hilang. Dokumen terakhir diingat lalu dibuka ulang setelah PT dipilih.
   const lastFocusRef = useRef(null);
-  const openDocument = (link) => {
-    if (!link || !link.view) return;
+  const openDocument = (link) => { if (link?.view) tinggalkan(() => bukaDokumen(link)); };
+  const bukaDokumen = (link) => {
     lastFocusRef.current = link.focus_id ? { link, at: Date.now() } : null;
     // PK-44 — menu yang disorot diturunkan dari menu peran (cara `navigateTo`: `nav_id` eksplisit tautan meja dulu,
     // lalu `resolveDeepLinkTarget`). Peta dokumen server tidak lagi mengirim `nav_id`.
@@ -121,7 +124,8 @@ export default function useAppNavigation({ role, setSidebarOpen, onPindah }) {
   };
 
   // PK-44 — "← Kembali ke …": jejak yang sama (jangkar `trace`) atau layar asal lewat jalur navigasi bersama.
-  const goBack = (origin) => {
+  const goBack = (origin) => tinggalkan(() => kembaliKe(origin));
+  const kembaliKe = (origin) => {
     const o = origin || backTo;
     setBackTo(null);
     if (!o?.view) return;

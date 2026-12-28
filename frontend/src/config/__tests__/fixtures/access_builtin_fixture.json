@@ -5558,9 +5558,6 @@
    "rfq"
   ],
   "purchase-orders": [
-   "contra_bon",
-   "input_tax",
-   "landed_cost",
    "makloon",
    "makloon_estimate",
    "makloon_order",
@@ -5571,9 +5568,7 @@
    "rfq",
    "supplier",
    "supplier_contract",
-   "supplier_item",
-   "supplier_prepayment",
-   "vendor_bill"
+   "supplier_item"
   ],
   "purchase-requisitions": [
    "purchase_order",
@@ -5696,9 +5691,13 @@
    "interco_price",
    "internal_request",
    "label",
+   "makloon",
+   "makloon_estimate",
+   "makloon_order",
    "od_fulfillment",
    "od_pricing",
    "order",
+   "process_recipe",
    "production",
    "purchase_order",
    "purchase_requisition",
@@ -5707,6 +5706,9 @@
    "repair_order",
    "rfq",
    "sales_return",
+   "supplier",
+   "supplier_contract",
+   "supplier_item",
    "warehouse",
    "wms"
   ],
@@ -6077,10 +6079,17 @@
    "cash_settlement"
   ],
   "sourcing": [
+   "makloon",
+   "makloon_estimate",
+   "makloon_order",
+   "process_recipe",
    "purchase_order",
    "purchase_requisition",
    "purchase_return",
-   "rfq"
+   "rfq",
+   "supplier",
+   "supplier_contract",
+   "supplier_item"
   ],
   "special-orders": [
    "internal_request",

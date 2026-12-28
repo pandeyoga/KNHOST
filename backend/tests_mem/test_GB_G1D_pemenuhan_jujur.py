@@ -163,7 +163,8 @@ async def test_yang_ditawarkan_layar_pemenuhan_sama_dengan_yang_didapat(klien, d
     if sebab:       # rollnya ditunjuk orang: ditolak dengan sebab yang benar, bukan "muat ulang"
         r = await klien.post(alamat, headers=h, json={"lines": [{"product_id": pid, "stock_qty": 50, "stock_roll_ids": [r50["id"]]}]})
         assert r.status_code >= 400 and sebab in r.text and r50["roll_no"] in r.text, r.text
-    r = await klien.post(alamat, headers=h, json={"lines": [{"product_id": pid, "stock_qty": harap}]})
+    r = await klien.post(alamat, headers=h, json={"lines": [{"product_id": pid, "stock_qty": harap}],
+                                                  "dilihat": {pid: {"kurang": ln["backorder_qty"], "direncanakan": ln["planned_qty"]}}})
     assert r.status_code == 200, r.text
     akhir = await db.sales_orders.find_one({"id": so["id"]}, {"_id": 0})
     assert sum(a["quantity"] for a in akhir["allocations"]) == harap

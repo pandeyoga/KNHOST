@@ -174,7 +174,7 @@ export default function EmployeeSelfService({ currentUser }) {
         <EmptyState testId="ess-empty" title="Profil karyawan belum tersedia untuk akun Anda." text="Minta HRD menautkan akun Anda ke data karyawan." />
       ) : emp && (
         <>
-          <section data-testid="ess-profile-card">
+          <section className="section-card section-pad" data-testid="ess-profile-card">
             <div className="flex items-center gap-3">
               <div aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-kn-action-soft text-fs-16 font-bold text-kn-action">
                 {(emp.name || "?").charAt(0).toUpperCase()}
