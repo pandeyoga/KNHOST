@@ -44,15 +44,16 @@ def _queue_ids_in(fn) -> set:
 async def test_setiap_antrean_pembangun_punya_baris_tabel():
     from services import desk_queue_access as dqa
     from services import role_desk_service as rds
+    from services import retur_tanpa_harga as rth
     from services import work_desk_service as wds
     # G3-A — antrean opname kas (`opname_kas_queue`) dan makloon (`makloon_queues`) dibangun SATU fungsi bersama dengan
     # Meja Keuangan / Meja MD; sumber `kas` & `makloon` Meja Saya memakainya.
     # G5-D — Meja Keuangan dirakit dari bagian-bagian `_keu_*` yang dibaca bersamaan.
-    fin = set().union(*(_queue_ids_in(f) for n, f in vars(wds).items() if n.startswith("_keu_"))) | _queue_ids_in(wds.opname_kas_queue)
+    fin = set().union(*(_queue_ids_in(f) for n, f in vars(wds).items() if n.startswith("_keu_"))) | _queue_ids_in(wds.opname_kas_queue) | _queue_ids_in(rth.antrean)
     sa = _queue_ids_in(wds.sales_admin_desk)
     me = set()
     for fn in (rds._turn_queue, rds.manager_queues, rds.sales_queues, rds.warehouse_queues, rds.return_receipt_qc_queue,
-               rds.designer_queues, rds.driver_queues, rds.escalation_queue, rds.tugas_queue, wds.opname_kas_queue, wds.makloon_queues):   # G4-E: + tugas_queue
+               rds.designer_queues, rds.driver_queues, rds.escalation_queue, rds.tugas_queue, wds.opname_kas_queue, wds.makloon_queues, rth.antrean):   # G4-E: + tugas_queue
         me |= _queue_ids_in(fn)
     assert len(fin) >= 15 and len(sa) >= 14 and len(me) >= 17
     assert fin - set(dqa.FINANCE) == set(), "antrean Meja Keuangan tanpa baris tabel"

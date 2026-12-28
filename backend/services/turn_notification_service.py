@@ -369,6 +369,8 @@ def turn_map_public() -> List[Dict[str, Any]]:
     lama = [{"collection": c, "status": s, "roles": list(r.get("roles") or ()),
              "permission": list(r.get("permission") or ()), "owner": bool(r.get("owner")), "title": r["title"]}
             for c, m in TURN_MAP.items() for s, r in m.items()]
+    lama.append({"collection": "purchase_returns", "status": "pending_approval", "roles": list(ISI_HARGA["roles"]),
+                 "permission": list(ISI_HARGA["permission"]), "owner": False, "title": ISI_HARGA["title"]})   # PP-07
     # RQC-FIX 6b — peta giliran retur qc2 ikut tampil (koleksi asal + penanda `flow`); baris lama tidak berubah
     asal = {v: k for k, v in QC2_MAP_KEY.items()}
     qc2 = [{"collection": asal.get(c, c), "flow": "qc2", "status": s, "roles": list(r.get("roles") or ()),

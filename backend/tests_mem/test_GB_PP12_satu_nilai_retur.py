@@ -91,7 +91,7 @@ async def test_roll_yang_nilainya_hanya_ongkos_masuk_bukan_harga_beli(d):
     lain = uid("prd")
     await d["db"].products.insert_one({"id": lain, "sku": lain.upper(), "name": "Belum pernah dibeli", "base_unit": "meter", "price": 0, "status": "active"})
     x = await _retur(d, None, 10, await _roll(d, None, biaya=0.0, panjang=10.0, pid=lain), product_id=lain)
-    assert x["harga_belum"] is True and x["grand_total"] is None
+    assert x["harga_belum_diisi"] is True and x["grand_total"] is None
 
 
 # ── yang ditampilkan di form = yang disimpan ─────────────────────────────────────────────────────────────────────────
@@ -117,43 +117,48 @@ async def test_harga_lebih_rendah_yang_diketik_berlaku_juga_dengan_roll(d):
     assert (y["items"][0]["price"], y["items"][0]["price_source"], y["grand_total"]) == (100_000, "tagihan", 1_110_000)
 
 
-# ── tidak dibayar ≠ belum diketahui ──────────────────────────────────────────────────────────────────────────────────
-async def test_barang_yang_didiskon_habis_bernilai_nol_dan_bisa_disetujui(d, db):
-    from services.retur_tanpa_harga import KUERI, belum
-    p = await po(d, qty=100, harga=100_000, diskon=100)
+# ── gratis ≠ belum diketahui ─────────────────────────────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("isi", [{"diskon": 100, "harga": 100_000}, {"harga": 0}])
+async def test_barang_gratis_di_po_nya_bernilai_nol_dan_bisa_disetujui(d, db, isi):
+    p = await po(d, qty=100, **isi)
     x = await _retur(d, p, 10, await _roll(d, p, biaya=0.0, ongkos=0.0))
-    assert (x["harga_belum"], x["grand_total"], x["items"][0]["price"], x["items"][0]["price_source"]) == (False, 0, 0, "gratis")
-    assert not belum(x) and not await db.purchase_returns.find_one({"$and": [{"id": x["id"]}, KUERI]})
+    assert (x["harga_belum_diisi"], x["grand_total"], x["items"][0]["price"]) == (False, 0, 0)
     r = await _setujui(d, x)
     assert r.status_code == 200 and r.json()["status"] == "approved" and r.json().get("gl_status") != "failed", r.text
     assert await sisa_po(p["id"]) == 0
 
 
-async def test_po_yang_harganya_belum_diisi_menunggu_lalu_mengikuti_isiannya(d, db):
+async def test_barang_gratis_yang_ternyata_ditagih_mengikuti_fakturnya(d):
+    """PO-nya berharga 0, fakturnya tidak (disetujui orang lain): retur yang masih menunggu kini memotong yang ditagih."""
     p = await po(d, qty=100, harga=0)
     x = await _retur(d, p, 10, await _roll(d, p, biaya=0.0, ongkos=0.0))
-    assert (x["harga_belum"], x["grand_total"], x["items"][0]["price"]) == (True, None, None)
-    assert (await _setujui(d, x)).status_code == 400
-    r = await d["klien"].post(f"/api/purchase-returns/{x['id']}/price", headers=d["b"], json={"prices": [{"line": 0, "price": 50_000}]})
-    assert r.status_code == 200 and (r.json()["harga_belum"], r.json()["total_amount"], r.json()["items"][0]["price_source"]) == (False, 500_000, "diisi"), r.text
-    assert (await d["klien"].get(f"/api/purchase-returns/{x['id']}", headers=d["b"])).json()["total_amount"] == 500_000
-
-
-async def test_menunggu_harga_lalu_tagihannya_terbit(d):
-    """Harganya diketahui dari fakturnya: retur yang tadinya menunggu tidak perlu diisi lagi."""
-    p = await po(d, qty=100, harga=0)
-    x = await _retur(d, p, 10, await _roll(d, p, biaya=0.0, ongkos=0.0))
-    assert x["harga_belum"] is True
+    assert x["grand_total"] == 0
     r = await tagih(d, p, [{"product_id": d["pid"], "billed_qty": 100, "price": 40_000}])
     if r.json()["status"] == "pending_approval":
         r = await d["klien"].post(f"/api/vendor-bills/{r.json()['id']}/approve", headers=d["b"], json={})
     assert r.json()["status"] == "posted", r.text
     lihat = (await d["klien"].get(f"/api/purchase-returns/{x['id']}", headers=d["b"])).json()
-    assert (lihat["harga_belum"], lihat["total_amount"], lihat["items"][0]["price_source"]) == (False, 400_000, "tagihan")
-    antrean = {q["id"]: [r["ref_id"] for r in q["rows"]] for q in (await d["klien"].get("/api/desks/me", headers=d["b"])).json()["queues"]}
-    assert x["id"] in antrean["retur_acc"] and x["id"] not in antrean.get("retur_harga", [])
+    assert (lihat["total_amount"], lihat["items"][0]["price_source"]) == (400_000, "tagihan")
     r = await _setujui(d, x)
-    assert r.status_code == 200 and (r.json()["harga_belum"], r.json()["total_amount"]) == (False, 400_000), r.text
+    assert r.status_code == 200 and r.json()["total_amount"] == 400_000, r.text
+
+
+@pytest.mark.parametrize("ditagih", [False, True])
+async def test_barang_di_luar_po_diisi_harganya_dan_yang_di_po_tetap(d, db, ditagih):
+    """Satu retur: barang PO-nya dari tagihan atau PO, barang lain menunggu diisi. Isiannya bertahan saat tagihannya terbit sesudah itu."""
+    p, lain = await po(d, qty=100, harga=100_000), uid("prd")
+    await db.products.insert_one({"id": lain, "sku": lain.upper(), "name": "Di luar PO", "base_unit": "meter", "price": 0, "status": "active"})
+    r = await d["klien"].post("/api/purchase-returns", headers=d["a"], json={"po_id": p["id"], "warehouse_id": d["wid"], "submit_now": True, "reason": "cacat", "items": [
+        {"product_id": x, "quantity": 10, "unit": "meter", "condition": "damaged"} for x in (d["pid"], lain)]})
+    x = r.json()
+    assert (x["harga_belum_diisi"], x["grand_total"], x["items"][0]["subtotal"], x["items"][1]["price"]) == (True, None, 1_000_000, None), x
+    r = await d["klien"].post(f"/api/purchase-returns/{x['id']}/price", headers=d["b"], json={"prices": [{"line": 1, "price": 50_000}]})
+    assert r.status_code == 200 and (r.json()["total_amount"], r.json()["ppn_amount"]) == (1_500_000, 165_000), r.text
+    if ditagih:
+        assert (await tagih(d, p)).json()["status"] == "posted"
+    kini = (await d["klien"].get(f"/api/purchase-returns/{x['id']}", headers=d["b"])).json()
+    assert (kini["total_amount"], kini["ppn_amount"], kini["items"][1]["price"], kini["items"][1]["price_source"]) == (1_500_000, 165_000, 50_000, "diisi"), kini
+    assert (kini["belum_ditagih"], kini["nilai_belum_ditagih"]) == (not ditagih, 0)
 
 
 # ── yang disetujui = yang dilihat ────────────────────────────────────────────────────────────────────────────────────

@@ -6,8 +6,8 @@ nota debit, hanya menghapus Barang Belum Ditagih (`nilai_belum_ditagih`). Harga 
 Ongkos masuk (ongkos kirim, bea) menambah nilai buku rollnya, bukan yang dibayar ke pemasok: tidak ikut ditagihkan, dan selisihnya dibukukan
 sebagai selisih nilai buku retur (`gl_service.purchase_return_book_lines`).
 
-Barang yang tidak berharga di PO-nya, dan retur tanpa PO, memakai `sumber_harga` (PP-07: `purchase_return_service.harga_retur`). Tidak ada
-sumbernya = kosong dan menunggu diisi (`retur_tanpa_harga`), bukan nol.
+Barang yang tidak ada di PO-nya, dan retur tanpa PO, memakai `sumber_harga` (PP-07: `purchase_return_service.harga_retur`). Tidak ada
+sumbernya = kosong dan menunggu diisi (`retur_tanpa_harga`), bukan nol; yang ada di PO dengan harga 0 atau didiskon habis memang gratis.
 
 Yang mengurangi sisa tagihannya hanya retur lain yang SUDAH DIBUKUKAN (`purchase_return_doc_state.DIBUKUKAN`), dan hanya tagihan yang sudah
 menjadi hutang yang dihitung. Retur draf, yang menunggu, yang ditolak pemasok, dan yang dibatalkan tidak memakan apa pun: hasilnya selalu "bila
@@ -16,7 +16,6 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from core_utils import now_iso
 from db import db
 from services import retur_tanpa_harga as _harga
 from services.isi_tagihan import bagi_per_po, baris_po, sen, tagihan_dibukukan
@@ -33,6 +32,10 @@ def _qty_dasar(it: Dict[str, Any]) -> float:
 
 def _nilai_baris(r: Dict[str, Any]) -> float:
     return float(r.get("line_total", r.get("subtotal", 0)) or 0)
+
+
+def _di_po(po: Dict[str, Any], pid: str) -> bool:
+    return any(x.get("product_id") == pid for x in po.get("items") or [])
 
 
 async def _produk_po(po: Dict[str, Any], pid: str) -> str:
@@ -67,32 +70,21 @@ async def harga_khusus(po: Dict[str, Any], prod: Dict[str, Any], harga: float) -
     return abs(harga - float(it.get("price") or 0) / (await _ke_dasar(po, prod, 1.0) or 1.0)) > 0.011
 
 
-def _gratis(po: Dict[str, Any], pid: str) -> bool:
-    """Barang yang di PO-nya berharga tetapi didiskon habis: memang tidak dibayar. PO yang harganya 0 berarti belum diisi (PP-07)."""
-    return any(x.get("product_id") == pid and float(x.get("price") or 0) > 0 for x in po.get("items") or [])
-
-
 async def sumber_harga(prod: Dict[str, Any], *, po: Optional[Dict[str, Any]], supplier_id: str, entity_id: str,
                        rolls: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
-    """Harga per satuan dasar, tanpa PPN, untuk barang yang tidak berharga di PO-nya atau diretur tanpa PO: {price, source, ref}. {} = barangnya
-    berharga di PO, jadi tidak perlu sumber lain."""
+    """Harga per satuan dasar, tanpa PPN, untuk barang yang tidak ada di PO-nya atau diretur tanpa PO: {price, source, ref}. {} = harganya ada di
+    PO-nya (0 = gratis), jadi tidak perlu sumber lain."""
     from services.purchase_return_service import harga_retur
-    pid = await _produk_po(po, prod.get("id") or "") if po else ""
-    if po and await harga_po(po, {**prod, "id": pid}) > 0:
+    if po and _di_po(po, await _produk_po(po, prod.get("id") or "")):
         return {}
-    asal = await harga_retur(prod, supplier_id=supplier_id, entity_id=entity_id, rolls=rolls)
-    if po and asal["source"] != "roll" and _gratis(po, pid):
-        return {"price": 0.0, "source": _harga.GRATIS, "ref": po.get("po_number") or ""}
-    return asal
+    return await harga_retur(prod, supplier_id=supplier_id, entity_id=entity_id, rolls=rolls)
 
 
 async def _harga_belum_ditagih(po: Dict[str, Any], prod: Dict[str, Any], it: Dict[str, Any], per: float, bersih: float) -> float:
     """Nilai per satuan dasar barang yang belum ditagih = nilai saat diterima. SATU tempat sumber harga selain tagihan: PO-nya; barang yang
-    tidak berharga di PO memakai yang sudah dicari atau diisi untuk barisnya. `bersih` = bagian harga PO-nya yang bukan PPN."""
-    if (harga := await harga_po(po, prod)) > 0:
-        return harga
-    if float(it.get("qty_belum_ditagih") or 0) > 0:   # `price`-nya harga di tagihan; harga bagian yang belum ditagih tersimpan di nilainya
-        return float(it.get("nilai_belum_ditagih") or 0) / float(it["qty_belum_ditagih"])
+    tidak ada di PO memakai yang sudah dicari atau diisi untuk barisnya. `bersih` = bagian harga PO-nya yang bukan PPN."""
+    if _di_po(po, prod["id"]):
+        return await harga_po(po, prod)
     return float(it.get("price") or 0) * per / bersih
 
 
@@ -147,15 +139,15 @@ def _ambil(x: Dict[str, Any], qty: float) -> tuple:
 
 
 async def hargai(items: List[Dict[str, Any]], po: Optional[Dict[str, Any]], *, kecuali: str = "", ganti_barang: bool = False) -> Dict[str, Any]:
-    """→ kolom nilai dokumen retur: `items`, `total_amount`, `ppn_rate`, `ppn_amount`, `grand_total`, `harga_belum`, `barang_termasuk_ppn`, dan
+    """→ kolom nilai dokumen retur: `items`, `total_amount`, `ppn_rate`, `ppn_amount`, `grand_total`, `harga_belum_diisi`, `barang_termasuk_ppn`, dan
     untuk retur ber-PO `nilai_belum_ditagih`, `belum_ditagih`, `tagihan_dasar`. `items` = baris retur, `price`-nya dari `sumber_harga` bila
-    barangnya tidak berharga di PO; `harga_ketik` di barisnya = harga yang diketik orang. `ganti_barang`: pemasok mengirim gantinya, jadi
+    barangnya tidak ada di PO; `harga_ketik` di barisnya = harga yang diketik orang. `ganti_barang`: pemasok mengirim gantinya, jadi
     tagihannya tidak berkurang dan yang dihapus penerimaannya, sebesar harga PO."""
     from services import po_pricing
     from services.muat_data import produk_untuk
     from services.purchase_return_service import po_ppn_rate
     if not po:   # tanpa PO: tidak ada tagihan yang bisa dirujuk dan tidak ada PPN masukan yang dibalik
-        return {**_harga.hitung(items, 0), "items": items, "ppn_rate": 0.0, "barang_termasuk_ppn": False}
+        return {**_harga.hitung(items, 0, tanpa_po=True), "items": items, "ppn_rate": 0.0, "barang_termasuk_ppn": False}
     produk = await produk_untuk([x.get("product_id") for x in [*items, *(po.get("items") or [])]])
     ditagih = {} if ganti_barang else await _ditagih(po, produk, kecuali)
     # PO lama yang harganya sudah termasuk PPN: barangnya diterima beserta PPN-nya. Notanya menyebut PPN-nya sendiri, Barang Belum Ditagihnya
@@ -176,26 +168,26 @@ async def hargai(items: List[Dict[str, Any]], po: Optional[Dict[str, Any]], *, k
         harga = await _harga_belum_ditagih(po, prod, asal, per, bersih)
         v2 = harga * q2 * 100
         asal_harga = {"price_source": "tagihan", "price_ref": ", ".join(sorted(tagihan["nomor"]))} if q1 else \
-            {"price_source": "po", "price_ref": po.get("po_number") or ""} if await harga_po(po, prod) > 0 else {}
+            {"price_source": "po", "price_ref": po.get("po_number") or ""} if _di_po(po, pid) else {}
         if it.get("harga_ketik") and v1 > 0:   # pemasok menyetujui potongan yang lebih rendah; yang belum ditagih tetap sebesar penerimaannya
             skala = min(1.0, float(it["harga_ketik"]) * q1 * per * 100 / v1)
             v1, p1 = v1 * skala, p1 * skala
             if skala < 1:
                 asal_harga = {"price_source": "manual", "price_ref": ""}
-        tanpa_harga = q2 > EPS_QTY and harga <= 0 and not _gratis(po, pid)   # belum diketahui, bukan gratis
-        if qty > 0 and not tanpa_harga and v1 + v2 <= 0:
-            asal_harga = {"price_source": _harga.GRATIS, "price_ref": asal_harga.get("price_ref") or it.get("price_ref") or ""}
-        it.update(asal_harga)
-        v1, v2, n2 = round(v1), round(v2), round(v2 * bersih)
+        it.update(asal_harga, harga_belum_diisi=q2 > EPS_QTY and harga <= 0 and not _di_po(po, pid))   # belum diketahui, bukan gratis
+        n2 = v2 * bersih
+        if ditagih and q2 > EPS_QTY and not _di_po(po, pid):   # bukan barang PO ini, jadi tidak pernah masuk Barang Belum Ditagihnya: dipotong
+            q1, v1, p1, q2, v2, n2 = q2, n2, v2 - n2 if lama else n2 * tarif_po / 100, 0.0, 0.0, 0.0   # dari hutang, seperti retur tanpa PO
+        v1, v2, n2 = round(v1), round(v2), round(n2)
         nota, ppn, belum, belum_neto = nota + v1, ppn + p1, belum + v2, belum_neto + n2
-        baris.append((it, q1, v1, q2, v2, n2, per, tanpa_harga))
+        baris.append((it, q1, v1, q2, v2, n2, per))
     belum_ditagih = not any(q1 for _, q1, *_ in baris)
     out = []
-    for it, q1, v1, q2, v2, n2, per, tanpa_harga in baris:
+    for it, q1, v1, q2, v2, n2, per in baris:
         q, v = (q2, n2) if belum_ditagih else (q1, v1)
         it.update(subtotal=v / 100, price=round(v / 100 / (q * per), 2) if q * per else 0.0)
-        if tanpa_harga:
-            it.update(price=None, price_source=_harga.BELUM, price_ref="")
+        if it["harga_belum_diisi"]:
+            it["price"] = 0.0
         if not belum_ditagih and q2 > EPS_QTY:   # sebagian barangnya belum ditagih: bagian itu tidak ikut nota debit
             it.update(qty_belum_ditagih=round(q2, 4), nilai_belum_ditagih=v2 / 100)
         out.append(it)
@@ -204,7 +196,7 @@ async def hargai(items: List[Dict[str, Any]], po: Optional[Dict[str, Any]], *, k
     ppn = round(ppn)
     tarif = ppn / nota * 100 if nota else 0.0
     return {"items": out, "total_amount": nota / 100, "ppn_rate": tarif_po if abs(tarif - tarif_po) < 0.01 or not nota else round(tarif, 4), "ppn_amount": ppn / 100,
-            "grand_total": (nota + ppn) / 100, "harga_belum": False, "barang_termasuk_ppn": lama, "nilai_belum_ditagih": belum / 100,
+            "grand_total": (nota + ppn) / 100, "barang_termasuk_ppn": lama, "nilai_belum_ditagih": belum / 100,
             "belum_ditagih": belum_ditagih and ditagih is not None and not ganti_barang,
             "tagihan_dasar": sorted(await db.vendor_bills.distinct("id", tagihan_dibukukan([po["id"]]))), **_harga.kosongkan(out)}
 
@@ -235,15 +227,6 @@ async def segarkan(ret: Dict[str, Any], *, ganti_barang: bool = False) -> Dict[s
         items = [{**it, "harga_ketik": float(it.get("price") or 0)} for it in items]
     baru = await hargai(items, po, kecuali=ret["id"], ganti_barang=ganti_barang)
     return {} if all(ret.get(k) == v for k, v in baru.items()) else baru
-
-
-async def lengkapi_harga(po_ids: List[str]) -> None:
-    """Retur yang menunggu harga, dan harganya kini ada di tagihan atau PO-nya: ditulis, jadi pindah dari antrean "Isi harga" ke antrean
-    persetujuan tanpa ada yang mengetiknya. Aman diulang; yang sedang diisi atau diputus orang lain dibiarkan."""
-    async for ret in db.purchase_returns.find({"$and": [{"po_id": {"$in": po_ids}}, _harga.KUERI]}, {"_id": 0}):
-        if (baru := await segarkan(ret)) and not baru["harga_belum"]:
-            await db.purchase_returns.update_one({"id": ret["id"], "status": ret["status"], "updated_at": ret.get("updated_at"), "saga_lock": {"$exists": False}},
-                                                 {"$set": {**baru, "updated_at": now_iso()}})
 
 
 async def terkini(ret: Dict[str, Any]) -> Dict[str, Any]:

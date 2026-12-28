@@ -361,7 +361,7 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   diterima. Revisi menjadi tanpa PPN melepas PPN dari harga PO-nya lewat `po_susun.samakan_ppn`, sama dengan PO baru. Nota retur beli memakai harga
   beli tanpa PPN, bukan harga jual, dari satu hitungan: `nilai_retur_beli.hargai` (tagihannya, lalu PO; `purchase_return_service.harga_retur`
   hanya sumber untuk yang tidak berharga di sana, lewat `nilai_retur_beli.sumber_harga`). Harga retur yang belum diketahui = kosong (`None`) dan bertanda
-  `harga_belum`, tidak pernah 0; barang yang memang tidak dibayar (diskon 100%, atau Rp 0 di fakturnya) bertanda "gratis". Diisi hanya lewat `isi_harga`, dan persetujuan, nota debit, serta
+  `harga_belum_diisi`, tidak pernah 0; barang yang ada di PO-nya dengan harga 0 atau didiskon habis memang gratis, jadi bernilai 0. Diisi hanya lewat `isi_harga`, dan persetujuan, nota debit, serta
   jurnalnya ditolak `wajib_berharga` sampai terisi. Angka uang di jejak harga dan riwayat
   perubahan adalah isian sendiri, tidak pernah di dalam kalimatnya (`harga_beli.langkah`). Membeli di atas permintaan boleh dengan alasan dan tercatat (`over_request`); barang yang sudah diminta hanya diperingatkan.
   Sisa kontrak berjumlah dibaca dan PO-nya ditulis di bawah satu kunci (`kontrak_tarik`). Pemeriksa:

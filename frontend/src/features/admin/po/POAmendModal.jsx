@@ -349,7 +349,7 @@ export default function POAmendModal({
               { key: "price", header: "Harga", align: "right", render: (r) => <><MoneyInput testId={`po-amend-item-price-${r.i}`} value={r.hargaIkut ? "" : hargaPakai(r)} disabled={r.kunci} title={r.kunci ? alasanKunci : undefined}
                 onChange={(v) => updateItem(r.i, { ...ketikHarga(items[r.i], v), hargaIkut: false })} className="field !h-7 !w-28 text-right max-sm:!h-11" placeholder="Belum ada" />
                 {r.hargaIkut && <span className="block whitespace-normal text-fs-12 text-kn-text-2" data-testid={`po-amend-item-price-note-${r.i}`}>dihitung ke {r.unit} saat disimpan</span>}
-                {dilepas(r) && <span className="block whitespace-normal text-fs-12 text-kn-text-2" data-testid={`po-amend-item-ppn-note-${r.i}`}>semula {formatCurrency(dilepas(r).before)} termasuk PPN</span>}</> },
+                {dilepas(r) && <span className="block whitespace-normal text-fs-12 text-kn-text-2" data-testid={`po-amend-item-ppn-note-${r.i}`}>semula {formatCurrency(dilepas(r).before)}</span>}</> },
               { key: "disc", header: "Diskon, %", align: "right", render: (r) => <Angka label={`Diskon ${r.sku}`} testId={`po-amend-item-disc-${r.i}`} min="0" max="100" value={r.discount_percent} disabled={r.kunci}
                 title={r.kunci ? alasanKunci : undefined} onChange={(v) => updateItem(r.i, { discount_percent: parseDecimal(v) || 0, diskonDiketik: true })} /> },
               { key: "received", header: "Diterima", align: "right", render: (r) => <span data-testid={`po-amend-item-received-${r.i}`}>{r.kunci ? fq(r.received_qty) : "—"}</span> },

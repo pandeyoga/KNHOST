@@ -35,7 +35,7 @@ const CSV_COLUMNS = [
   // mana yang benar. Satu sumber, satu helper — dijaga gate INV-QTY-01.
   ...qtyDualCsvColumns({ rollHeader: "Roll Retur", measureHeader: "Jumlah Retur" }),
   { key: "total_amount", header: "Total", type: "num" },
-  { header: "Harga", get: (r) => (r.harga_belum ? HARGA_BELUM : "") },
+  { header: "Harga", get: (r) => (r.harga_belum_diisi ? HARGA_BELUM : "") },
   { key: "debit_note_number", header: "Nota Debit" },
   { key: "status", header: "Status" },
   { key: "supplier_status", header: "Status Supplier" },
@@ -285,7 +285,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
         await axios.post(`${API}/purchase-returns/${milik.id}/attachments`, fd, { headers: { "Content-Type": "multipart/form-data" } });
       }
       setError("");   // galat validasi form tadi jangan tertinggal sebagai galat halaman
-      setNotice(`Retur ${res.data.number} dibuat (${res.data.status === "pending_approval" ? "menunggu persetujuan" : "draf"})${uploads.length ? ` · ${uploads.length} foto roll` : ""}. ${res.data.harga_belum ? `${teksHargaBelum(lingkupGudang)}. ` : ""}${kalimatPecahan(res.data, "retur")}`.trim());
+      setNotice(`Retur ${res.data.number} dibuat (${res.data.status === "pending_approval" ? "menunggu persetujuan" : "draf"})${uploads.length ? ` · ${uploads.length} foto roll` : ""}. ${res.data.harga_belum_diisi ? `${teksHargaBelum(lingkupGudang)}. ` : ""}${kalimatPecahan(res.data, "retur")}`.trim());
       setShowForm(false);
       setForm({ supplier_id: "", po_id: "", warehouse_id: "", reason: "", notes: "", items: [blankItem], submit_now: true });
       await loadAll();
@@ -551,7 +551,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
             <span className="block">{[r.po_number, r.origin_sales_return_number && `dari ${r.origin_sales_return_number}`].filter(Boolean).join(", ") || "Tanpa PO"}</span>
             <span className="block text-fs-12 text-kn-text-2">{`${r.items?.length || 0} barang${jumlahRoll(r) ? `, ${jumlahRoll(r)} roll` : ""}`}</span></>) },
           { key: "nilai", header: "Nilai", align: "right", mobile: "amount", render: (r) => (<>
-            <span className={`block ${r.harga_belum ? "text-fs-12 text-kn-warning-text" : ""}`} data-testid={`pret-value-${r.id}`}>{nilaiRetur(r, lingkupGudang)}</span>
+            <span className={`block ${r.harga_belum_diisi ? "text-fs-12 text-kn-warning-text" : ""}`} data-testid={`pret-value-${r.id}`}>{nilaiRetur(r, lingkupGudang)}</span>
             {r.debit_note_number && <span className="block text-fs-12 text-kn-text-2">nota {r.debit_note_number}</span>}</>) },
           { key: "status", header: "Status", mobile: "badge", render: (r) => <StatusRetur r={r} /> },
           { key: "posisi", header: "Posisi", lebar: 240, className: "min-w-[180px]", mobileWrap: true, render: (r) => <PosisiSel posisi={r.posisi} testId={`pret-position-${r.id}`} /> },
@@ -559,8 +559,8 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
         actions={(r) => (<>
           {r.status === "draft" && <Button kecil icon={Send} testId={`return-submit-${r.id}`} onClick={() => act(r.id, "submit")}>Ajukan</Button>}
           {r.status === "draft" && canDelete && <IconButton kecil icon={Trash2} label="Hapus retur draf" className="text-kn-danger-text" testId={`return-delete-${r.id}`} onClick={() => setDeleteTarget(r)} />}
-          {r.harga_belum && bolehIsiHarga && ["draft", "pending_approval"].includes(r.status) && <Button kecil testId={`return-fill-price-${r.id}`} onClick={() => setDetail(r)}>Isi harga</Button>}
-          {r.status === "pending_approval" && canApprove && !r.harga_belum && <Button kecil testId={`return-approve-${r.id}`} onClick={() => act(r.id, "approve", { notes: "" }, r.supplier_flow)}>Setujui</Button>}
+          {r.harga_belum_diisi && bolehIsiHarga && ["draft", "pending_approval"].includes(r.status) && <Button kecil testId={`return-fill-price-${r.id}`} onClick={() => setDetail(r)}>Isi harga</Button>}
+          {r.status === "pending_approval" && canApprove && !r.harga_belum_diisi && <Button kecil testId={`return-approve-${r.id}`} onClick={() => act(r.id, "approve", { notes: "" }, r.supplier_flow)}>Setujui</Button>}
           {r.status === "pending_approval" && canReject && <Button kecil testId={`return-reject-${r.id}`} onClick={() => setRejectTarget(r)}>Tolak</Button>}
         </>)}
         footer={<PaginationBar

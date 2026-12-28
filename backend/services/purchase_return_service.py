@@ -386,8 +386,9 @@ async def _finalize_supplier_return_financials(ret: Dict[str, Any], actor: str, 
     now = now_iso()
     entity_id = ret["entity_id"]
     from services.nilai_retur_beli import terkini
-    if _harga.belum(kini := await terkini({**ret, **(tolakan or {})})):   # PP-12 — harga di tagihan atau PO-nya dibaca dulu; tetap tidak ada = bukan Rp 0
-        _harga.wajib_berharga(kini, "dibukukan")
+    kini = await terkini({**ret, **(tolakan or {})})   # PP-12 — harga di tagihan atau PO-nya dibaca dulu; tetap tidak ada = bukan Rp 0
+    if not ret.get("ap_basis"):   # yang jurnalnya gagal dan diulang sudah punya dasar
+        _harga.wajib_berharga(kini)
     from services import gl_service as _glp
     await _glp.preflight_posting(entity_id, now)  # IX-17 — periode tertutup ditolak sebelum stok/AP
     if (outcome or "").lower() == prs.OUTCOME_REFUND:
@@ -752,7 +753,7 @@ async def _retotal(ret: Dict[str, Any], items: List[Dict[str, Any]]) -> Dict[str
     if "tagihan_dasar" in ret and (po := await db.purchase_orders.find_one({"id": ret.get("po_id")}, {"_id": 0})):
         from services import nilai_retur_beli as _nilai
         return {**await _nilai.hargai(items, po, kecuali=ret["id"]), "line_codes": _lines.codes_from_items(items)}
-    return {**_harga.hitung(items, ret.get("ppn_rate")), "items": items, "line_codes": _lines.codes_from_items(items)}
+    return {**_harga.hitung(items, ret.get("ppn_rate"), tanpa_po=not ret.get("po_id")), "items": items, "line_codes": _lines.codes_from_items(items)}
 
 
 async def decide_rolls(return_id: str, decisions: List[Dict[str, Any]], actor: Dict[str, Any]) -> Dict[str, Any]:

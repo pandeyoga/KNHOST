@@ -142,7 +142,7 @@ def siap_harga(isi=0):
     p = barang()
     c = {"p": p, "po": "", "nota": 1_600_000, **_retur(p, "", rol(p, 40))}
     d = mdb.purchase_returns.find_one({"id": c["id"]})
-    assert d["harga_belum"] is True and d["grand_total"] is None, d
+    assert d["harga_belum_diisi"] is True and d["grand_total"] is None, d
     if isi:
         wajib(isi_harga(c, isi), "isi harga")
     return c

@@ -135,7 +135,7 @@ test("revisi menjadi tanpa PPN: harga PO-nya dilepas PPN-nya dan angka sebelumny
   await pasang(<POAmendModal po={PO} suppliers={PEMASOK} onSubmit={kirim} onClose={() => {}} />);
   await isi("po-amend-tax-mode", "non_ppn");
   expect(angka("po-amend-item-price-0")).toBe("100000");
-  expect(q("po-amend-item-ppn-note-0").textContent.replace(/\u00a0/g, " ")).toBe("semula Rp 111.000 termasuk PPN");
+  expect(q("po-amend-item-ppn-note-0").textContent.replace(/\u00a0/g, " ")).toBe("semula Rp 111.000");
   expect(q("po-amend-ppn-lepas").textContent).toContain("tanpa PPN");
   await isi("po-amend-tax-mode", "");
   expect([angka("po-amend-item-price-0"), q("po-amend-item-ppn-note-0")]).toEqual(["111000", null]);

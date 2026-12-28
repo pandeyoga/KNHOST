@@ -201,7 +201,7 @@ function DetailBody({ item, doc }) {
             {isSell && <span className="ml-1 text-fs-12 font-normal text-kn-text-2">(dari harga SO)</span>}
           </Info>
         </div>
-        {!isSell && doc?.harga_belum && <p className="text-fs-12 text-kn-warning-text" data-testid="decision-return-no-price">Harga belinya belum diisi, jadi belum bisa disetujui. Isi harganya di rincian returnya dulu.</p>}
+        {!isSell && doc?.harga_belum_diisi && <p className="text-fs-12 text-kn-warning-text" data-testid="decision-return-no-price">Harga belinya belum diisi, jadi belum bisa disetujui. Isi harganya di rincian returnya dulu.</p>}
         {doc?.notes && <p className="text-fs-12 text-kn-neutral"><b>Catatan:</b> {doc.notes}</p>}
         <MiniTable testId="decision-items" rows={doc?.items || []} cols={[
           { h: "Item", render: (r) => r.product_name || r.product_id || "—" },
@@ -413,7 +413,7 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
                 value={notes} onChange={(e) => setNotes(e.target.value)} />
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <Button jenis="utama" icon={Check} sibuk={busy === "approve"} testId="decision-modal-approve"
-                  disabled={!!busy || !!qc2.block || (k === "purchase_return" && !!doc?.harga_belum)} title={qc2.block} onClick={() => decide("approve")}>Setujui</Button>
+                  disabled={!!busy || !!qc2.block || (k === "purchase_return" && !!doc?.harga_belum_diisi)} title={qc2.block} onClick={() => decide("approve")}>Setujui</Button>
                 <Button jenis="bahaya" icon={X} sibuk={busy === "reject"} testId="decision-modal-reject"
                   disabled={!!busy || (k !== "po" && !notes.trim())}
                   title={k !== "po" && !notes.trim() ? "Isi alasan penolakan dulu" : ""}

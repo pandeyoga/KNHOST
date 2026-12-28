@@ -771,8 +771,9 @@ Endpoints (FASE E):
 (dibeli di atas permintaannya beserta alasannya), `items[].blanket_value` (nilainya menurut kontrak); di Kontrak Pembelian `contract_items[].harga_asal`
 dan `harga_dipastikan`. Dasar PPN juga dicatat di `supplier_contracts`, `supplier_price_lists`, `supplier_items.last_price_*`, dan penawaran di `rfqs.suppliers[]`.
 `suppliers.status_pkp` ("" | "pkp" | "non_pkp") menentukan PPN PO yang tidak dipilih orang. `items[].sourcing_explain[]` = `{teks, harga, per, ke_harga, ke_per}`
-(PO lama: kalimat). `purchase_returns.barang_termasuk_ppn` = PO lama yang barangnya dinilai beserta PPN; `items[].price_source`/`price_ref` = asal harga returnya (`tagihan`, `po`, `roll`, `last_po`, `manual`, `diisi`, `belum`, `gratis` = memang tidak dibayar).
-`purchase_returns.harga_belum` = ada barang yang harga belinya belum diketahui: `items[].price`/`subtotal` dan nilai dokumennya `null` (bukan 0), `price_source` "belum";
+(PO lama: kalimat). `purchase_returns.barang_termasuk_ppn` = PO lama yang barangnya dinilai beserta PPN; `items[].price_source`/`price_ref` = asal harga returnya (`tagihan`, `po`, `roll`, `last_po`, `manual`, `diisi`).
+`purchase_returns.harga_belum_diisi` (di baris dan dokumennya) = tidak ada satu pun sumber harganya; barang yang ada di PO-nya dengan harga 0 = gratis, bukan ini. Nilainya `null`
+(bukan 0), dan pembaca memakai `retur_tanpa_harga.tandai`, jadi yang tersimpan 0 pun tampil kosong. Tidak bisa disetujui atau dibukukan sampai terisi;
 diisi lewat `POST /purchase-returns/{id}/price` (`price_source` "diisi", `harga_diisi_oleh`/`_id`/`_at`).
 ℹ️ PO hasil realisasi membawa jejak sourcing per baris: `contract_id`/`contract_number`,
    `supplier_item_id`/`supplier_sku`/`supplier_item_name`, `price_source`, `sourcing_explain[]`,
@@ -4738,7 +4739,7 @@ Key Fields:
   warehouse_id, warehouse_name, entity_id, items[{product_id, sku, product_name,
   quantity, unit, price, subtotal, reason, condition, harga_ketik, produk_po, qty_belum_ditagih,
   nilai_belum_ditagih}], total_amount, ppn_rate, ppn_amount, grand_total, nilai_belum_ditagih, belum_ditagih,
-  tagihan_dasar[] (PP-12: nilai dari tagihannya, atau PO bila belum ditagih; `services/nilai_retur_beli.py`), harga_belum, barang_termasuk_ppn, reason,
+  tagihan_dasar[] (PP-12: nilai dari tagihannya, atau PO bila belum ditagih; `services/nilai_retur_beli.py`), harga_belum_diisi, barang_termasuk_ppn, reason,
   status, debit_note_number (DN-NNNNN saat approved), stock_adjusted,
   ap_basis (gr_ir|hutang|kas — PK-28: akun yang didebit jurnal retur),
   created_by, approved_by, rejected_by, ...

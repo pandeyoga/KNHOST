@@ -530,7 +530,7 @@ _DOC_EXTRA = {
     "vendor_bill": ("bill_date", "bill_type", "supplier_invoice_no", "net_amount", "input_faktur_status", "posted_at", "po_id", "po_ids"),
     "sales_return": ("order_number", "return_type", "complaint_label", "complaint_note", "notes", "approved_at", "goods_arrived_at",
                      "inspect_done_at", "inspection_number", "stock_adjusted", "reject_reason"),
-    "purchase_return": ("po_number", "reason", "total_amount", "harga_belum", "debit_note_number", "warehouse_name", "approved_at",
+    "purchase_return": ("po_number", "reason", "total_amount", "harga_belum_diisi", "debit_note_number", "warehouse_name", "approved_at",
                         "stock_adjusted", "reject_reason", "notes"),
     "makloon_order": ("mode", "po_number", "pr_number", "material_name", "material_qty", "material_unit", "final_output_name",
                       "final_output_unit", "completion_hold", "claim_summary", "warnings", "notes"),
