@@ -48,13 +48,14 @@ dan pembatalan yang ditolak pun tidak melepasnya (`test_yang_setengah_jalan_tida
 Artikel tidak rapi (kode berspasi, mutu beda dengan akhiran kodenya, pilihan warna hilang): disebut di rencana dan dilewati sendiri. Baru ketahuan di tengah: hanya artikel itu yang kembali.
 Dua artikel yang akan memendek menjadi kode yang sama: keduanya disebut bentrok dan dilewati (`test_dua_artikel_berkode_pendek_sama_dilewati_utuh`).
 Pesanan penjualan tersimpan selagi dipindahkan: pesanannya jadi, artikelnya kembali, dan jalan berikutnya menyelesaikan (`test_pesanan_tersimpan_selagi_artikelnya_dipindahkan`).
-Stok berubah di tengah (roll terjual): berhenti dan artikelnya kembali sendiri (`test_stok_berubah_di_tengah_dibalik_sendiri`).
+Stok berubah di tengah (roll terjual, pesanan masuk): hanya artikel yang sedang dipindahkan saat itu yang kembali; yang lain selesai, dan yang tertinggal didaftar di akhir
+(`test_pesanan_masuk_di_tengah_hanya_menahan_artikel_yang_tersentuh`).
 Data lama: kode varian tanpa akhiran mutu, varian nonaktif, pemasok grup, PO yang pemasoknya diketik, barang khusus `MTO-`, artikel tanpa varian: ada di datanya. Bulan sudah ditutup: tidak ada jurnal.
 
 ## 10. Yang belum pasti
 Keputusan yang diambil dan bisa diubah pemilik:
-1. **Beda hitungan seluruh data → semua artikel di jalan itu dibalik.** Alatnya tidak pernah menyentuh stok, jadi beda berarti gudang sedang bekerja saat alat berjalan. Membaliknya tidak menghilangkan apa pun; jalankan
-   lagi saat gudang tutup.
+1. **Yang menentukan hitungan artikelnya sendiri.** Beda → artikel itu dikembalikan. Yang berubah di luar artikelnya selagi alat berjalan hanya disebut, karena alat ini tidak menulis stok, uang, atau dokumen.
+   Sesudah selesai, jalankan lagi: hanya yang tertinggal yang dikerjakan. Tetap lebih baik saat gudang tidak bekerja, supaya tidak ada yang tertinggal.
 2. **Yang dibandingkan lebih banyak dari §1.8**: semua akun buku besar, bukan hanya persediaan, dan semua nomor dokumen.
 3. **Barang campur dihitung dari PO yang sah dan Barang Masuk Manual yang terposting.** Pemasok yang diketik dianggap sama bila namanya sama dengan pemasok barangnya.
 4. **Dua baris pemasok disamakan oleh orang, satu per satu.** Nama atau NPWP sama hanya menjadi tawaran. Kode yang sudah dipakai barang tidak bisa diganti, jadi baris itu yang harus menjadi yang utama; bila kedua kodenya
@@ -104,6 +105,7 @@ Data contoh ditambah tiruan opname 22 Des (CERUTY Gistex `CT-WV26000004-L-GST`, 
 | `--batalkan` kedelapannya | Semua koleksi sama persis dengan sebelum dipindahkan, kecuali catatan audit |
 | Dibatalkan semua sesudah dipakai bekerja (pesanan, barang masuk, turun mutu, harga, warna baru, impor) | Isinya sama dengan bekerja tanpa pernah dipindahkan. Pesanan yang lahir di antaranya tetap menyimpan kode artikel saat itu di potret komisinya |
 | `--terapkan` CERUTY selagi 16 pesanan, 15 barang masuk, dan 6 turun mutu tersimpan | Semua dokumen itu jadi. Alatnya melihat stok berubah dan mengembalikan artikelnya; dijalankan lagi saat sepi selesai, dan pesanannya tidak berubah |
+| `--terapkan` 404 artikel, satu pesanan masuk di tengah | 404 selesai, tidak ada yang kembali atau tertinggal; pesanannya jadi, dan perubahannya di luar artikel itu disebut di akhir |
 | Sakelar masih mati, 31 langkah tulis sesudah pemindahan | Jawaban dan dokumen yang lahir sama, termasuk impor Barang Masuk Manual dan CSV. Yang beda: mengganti teks pemasok satu barang kini ditolak |
 | Sakelar masih mati, 1.595 jawaban baca sesudah pemindahan | Yang berubah hanya kode artikelnya yang menjadi pendek, isian pemasoknya, dan contoh pemakaian kode di halaman pemasok. Sepuluh jawaban lain berisi umur dalam menit atau hari, jam cetak, dan jumlah catatan, yang memang berganti tiap jalan |
 

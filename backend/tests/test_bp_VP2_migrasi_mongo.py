@@ -327,7 +327,7 @@ def test_stok_berubah_di_tengah_dibalik_sendiri(isi, monkeypatch):
         return await asli(tid, kode)
     monkeypatch.setattr(kms, "_salinan_induk", _terjual)
     h = _jalan(vpm.terapkan([CERUTY], backup_ok=True))
-    assert h["ringkasan"]["dipindahkan"] == 0 and h["beda"] and "roll per barang" in h["beda"][0], h
+    assert h["ringkasan"]["dipindahkan"] == 0 and [x["id"] for x in h["kembali"]] == [CERUTY] and "roll per barang" in h["kembali"][0]["sebab"], h
     kini = _semua(DITULIS)
     assert kini == {k: isi[k] for k in DITULIS}
 

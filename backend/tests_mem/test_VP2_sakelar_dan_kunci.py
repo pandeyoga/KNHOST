@@ -100,6 +100,75 @@ async def test_kunci_kelompok_satu_untuk_satu_warna(klien, kepala_admin, akun, s
         assert not beda, (url, {k: (satu.get(k), dua.get(k)) for k in beda})
 
 
+SEMUA_ATRIBUT = ("grade", "lot", "origin", "supplier")
+#: Peran bawaan sales, dan enam peran kustom yang masing-masing tidak melihat sebagian atau semua atribut barang.
+TERTUTUP = (("grade",), ("supplier",), ("lot",), ("origin",), ("grade", "supplier"), SEMUA_ATRIBUT)
+
+
+def _kunci_di(isi, nama):
+    """Berapa kali isian `nama` muncul di mana pun di jawaban ini."""
+    if isinstance(isi, dict):
+        return (nama in isi) + sum(_kunci_di(v, nama) for v in isi.values())
+    return sum(_kunci_di(v, nama) for v in isi) if isinstance(isi, list) else 0
+
+
+@pytest.fixture(scope="module")
+async def sesi_tertutup(akun, sesi, peran_tanpa_acuan):
+    out = [("sales", ("grade", "lot", "origin", "supplier"), await sesi(await akun("sales", entitas=(KF,)), entitas=KF))]
+    for tutup in TERTUTUP:
+        peran = await peran_tanpa_acuan({"product": ["view"], "inventory": ["view", "manual_in"], "audit": ["view"], "field_visibility": [a for a in SEMUA_ATRIBUT if a not in tutup]})
+        out.append((peran, tutup, await sesi(await akun(peran, entitas=(KF,)), entitas=KF)))
+    return out
+
+
+async def test_kunci_varian_hanya_untuk_yang_berhak(klien, kepala_admin, db, master, sesi_tertutup):  # noqa: F811
+    t = await _artikel(klien, kepala_admin, "VP1 A", axes=[_warna("HITAM"), _grade("A", "B")])
+    a = list((await _varian(klien, kepala_admin, t["id"], supplier_id="sup_vp1_gst")).values())[0]
+    r = await klien.patch(f"/api/products/{a['id']}", headers=kepala_admin, json={"data": {"price": 61000}, "dilihat": {"price": a["price"]}})
+    assert r.status_code == 200, r.text
+    alamat = (f"/api/product-templates/{t['id']}", f"/api/product-templates/{t['id']}/summary", "/api/product-templates", "/api/products", f"/api/products?template_id={t['id']}",
+              "/api/products?page=1&page_size=100", "/api/products/katalog", f"/api/products/{a['id']}", f"/api/products/{a['id']}/stock-breakdown", f"/api/audit-logs?q={a['id']}")
+    assert (await klien.get(alamat[0], headers=kepala_admin)).json()["variants"][0]["variant_key"], "yang berhak tetap menerimanya"
+    for peran, tutup, h in sesi_tertutup:
+        for url in alamat:
+            r = await klien.get(url, headers=h)
+            assert r.status_code in (200, 403), (peran, url, r.text)
+            assert not _kunci_di(r.json(), "variant_key"), (tutup, url)
+
+
+async def test_id_pemasok_hanya_untuk_yang_berhak(klien, kepala_admin, db, master, toko, sesi_tertutup):  # noqa: F811
+    from services.config_resolver import set_value
+    await set_value("inventory.mode_adaptasi", True, scope_type="entity", scope_id=KF, actor="uji", reason="uji barang masuk manual")
+    await db.supplier_contracts.insert_one({"id": "ctr_vp2", "entity_id": KF, "status": "active", "contract_type": "purchase", "contract_number": "KTR-VP2", "partner_id": "sup_vp1_gst"})
+    t, (hitam, _) = await _dengan_stok(klien, kepala_admin, db)
+    isi = {"warehouse_id": "wh_vp2", "supplier_id": "sup_vp1_gst", "supplier_name": "Gistex", "note": "awal",
+           "lines": [{"product_id": hitam["id"], "grade": "A", "lot": "L1", "unit": "meter", "lengths": [50.0]}]}
+    admin = {**kepala_admin, "X-Entity-Id": KF}
+    r = await klien.post("/api/inventory/manual-receipts", headers=admin, json=isi)
+    assert r.status_code == 200, r.text
+    bmm = r.json()
+    alamat = ("/api/product-routes/step-options", "/api/inventory/manual-receipts", f"/api/inventory/manual-receipts/{bmm['id']}")
+    for url in alamat:
+        assert "sup_vp1_gst" in (await klien.get(url, headers=admin)).text, url
+    for peran, tutup, h in sesi_tertutup:
+        for url in alamat:
+            r = await klien.get(url, headers=h)
+            assert r.status_code == 200, (peran, url, r.text)
+            assert ("sup_vp1_" in r.text) == ("supplier" not in tutup), (tutup, url)
+        assert (await klien.get(alamat[1], headers=h)).json()["items"], "dokumennya sendiri tetap tampil"
+    # Yang tidak melihat pemasoknya tetap bisa mengubah drafnya: pemasoknya tidak hilang, dan nama lain yang diketik tidak menempel ke pemasok lama.
+    h = next(h for _, tutup, h in sesi_tertutup if tutup == ("supplier",))
+    lihat = (await klien.get(alamat[2], headers=h)).json()
+    baru = {**isi, "supplier_id": "", "supplier_name": lihat["supplier_name"], "note": "diubah"}
+    r = await klien.put(alamat[2], headers=h, json=baru)
+    simpan = await db.manual_receipts.find_one({"id": bmm["id"]})
+    assert r.status_code == 200 and (simpan["supplier_id"], simpan["supplier_name"], simpan["note"]) == ("sup_vp1_gst", "Gistex", "diubah"), (r.text, simpan)
+    r = await klien.put(alamat[2], headers=h, json={**baru, "supplier_name": "Toko Kain Lain"})
+    simpan = await db.manual_receipts.find_one({"id": bmm["id"]})
+    assert r.status_code == 200 and (simpan["supplier_id"], simpan["supplier_name"]) == ("", "Toko Kain Lain"), (r.text, simpan)
+    await set_value("inventory.mode_adaptasi", False, scope_type="entity", scope_id=KF, actor="uji", reason="uji barang masuk manual selesai")
+
+
 # ─── dokumen selagi dan sesudah dipindahkan ───────────────────────────────────────────────────────────────────────────
 
 @pytest.fixture
@@ -139,13 +208,13 @@ async def test_pesanan_tersimpan_selagi_artikelnya_dipindahkan(klien, kepala_adm
         return await asli(tpl, batch)
     monkeypatch.setattr(vpm, "_langkah_b", _ada_pesanan)
     h = await vpm.terapkan([t["id"]], backup_ok=True)
-    assert so and h["ringkasan"]["dipindahkan"] == 0 and h["beda"], h["gagal"]
+    assert so and h["ringkasan"]["dipindahkan"] == 0 and [x["id"] for x in h["kembali"]] == [t["id"]] == [x["id"] for x in h["tertinggal"]], h
     kini = await db.product_templates.find_one({"id": t["id"]})
     assert kini["sku_prefix"] == t["sku_prefix"] and "pemasok" not in kini and "saga_lock" not in kini
     simpan = await db.sales_orders.find_one({"id": so[0]["id"]})
     assert [(b["product_id"], b["quantity"]) for b in simpan["items"]] == [(hitam["id"], 50)] and simpan["status"] not in ("cancelled", "draft")
     h = await vpm.terapkan([t["id"]], backup_ok=True)
-    assert h["ringkasan"]["dipindahkan"] == 1 and not h["beda"], h
+    assert h["ringkasan"]["dipindahkan"] == 1 and not h["kembali"] and not h["berubah_di_luar"], h
     sesudah = await db.sales_orders.find_one({"id": so[0]["id"]})
     assert {k: v for k, v in sesudah.items() if k != "updated_at"} == {k: v for k, v in simpan.items() if k != "updated_at"}
     assert await db.inventory_rolls.count_documents({"product_id": hitam["id"], "status": {"$ne": "available"}}) == 1

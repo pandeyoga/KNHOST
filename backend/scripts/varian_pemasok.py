@@ -10,7 +10,8 @@ Database dipilih dari env `MONGO_URL` + `DB_NAME`, seperti skrip lain.
 
   python backend/scripts/varian_pemasok.py --terapkan --backup-ok [--artikel ID …] [--langkah A|B|AB] [--ambil-alih] [--keluaran DIR]
       Artikel tanpa masalah dipindahkan satu per satu, masing-masing di dalam kuncinya. Aman diulang: yang selesai dilewati, yang terhenti
-      diteruskan. Stok, nilai, dan nomor dihitung sebelum dan sesudah (INV-VP-02); beda satu saja → berhenti dan semuanya dibalik.
+      diteruskan. Stok dan nilai tiap artikel dihitung sebelum dan sesudahnya (INV-VP-02); beda satu saja → artikel itu dikembalikan, yang lain
+      tetap jalan. Yang berubah di luar artikelnya selagi alat berjalan disebut di akhir, bersama daftar yang tertinggal.
       `--ambil-alih` = proses sebelumnya sudah pasti mati (tanpa ini, kunci yang baru saja terhenti ditunggu dulu).
 
   python backend/scripts/varian_pemasok.py --batalkan ID --backup-ok [--langkah A|B|AB] [--ambil-alih]
@@ -30,7 +31,7 @@ Database dipilih dari env `MONGO_URL` + `DB_NAME`, seperti skrip lain.
 Alatnya mati di tengah: artikel itu tetap terkunci dan tidak bisa dipakai membuat varian. Teruskan (`--terapkan --artikel ID --ambil-alih`)
 atau kembalikan (`--batalkan ID --ambil-alih`); jangan melepas kuncinya di layar.
 
-Kode keluar: 0 selesai · 1 ada artikel yang gagal · 2 isian perintah kurang · 3 ditolak, tidak ada yang ditulis · 5 stok atau nilai beda.
+Kode keluar: 0 selesai · 1 ada artikel yang gagal · 2 isian perintah kurang · 3 ditolak, tidak ada yang ditulis · 5 `--banding` menemukan beda.
 Data nyata: HANYA atas perintah pemilik, sesudah cadangan, saat gudang tidak bekerja.
 """
 import argparse
@@ -142,16 +143,17 @@ async def _jalankan(a: argparse.Namespace) -> int:
     out = folder / f"hasil_varian_pemasok_{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.json"
     out.write_text(json.dumps(h, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
     _cetak(h["ringkasan"])
-    for g in h["dilewati"]:
-        if g["sebab"] != "sudah selesai":
-            print(f"  dilewati {g.get('nama') or g['id']}: {g['sebab']}")
-    for g in h["gagal"]:
-        print(f"  gagal {g.get('nama') or g['id']}: {g['sebab']}")
-    if h["beda"]:
-        print("STOK ATAU NILAI BEDA: ada yang mengubah stok atau dokumen selagi alat ini berjalan. Semua artikel di jalan ini dikembalikan; ulangi "
-              "saat gudang dan kantor tidak bekerja.\n  " + "\n  ".join(h["beda"]))
+    if h["berubah_di_luar"]:
+        print("Berubah selagi alat ini berjalan, karena kantor atau gudang bekerja (alat ini tidak menulis stok, uang, atau dokumen):\n  "
+              + "\n  ".join(h["berubah_di_luar"]))
+    if h["tertinggal"]:
+        print(f"Belum dipindahkan ({len(h['tertinggal'])}); selesaikan sebabnya lalu jalankan lagi, yang sudah selesai dilewati:")
+        for g in h["tertinggal"]:
+            print(f"  {g.get('nama') or g['id']} ({g.get('kode') or g['id']}): {g['sebab']}")
+    else:
+        print("Tidak ada yang tertinggal.")
     print(f"Rincian: {out}")
-    return 5 if h["beda"] else 1 if h["gagal"] else 0
+    return 1 if h["kembali"] or h["gagal"] else 0
 
 
 if __name__ == "__main__":
