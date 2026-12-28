@@ -282,3 +282,16 @@ def test_sesi_lama_yang_isinya_di_satu_dokumen_tetap_berjalan(orang):
     assert (mutasi, jurnal) == (1, 1) and s["roll_count"]["scans"][0]["adjustment"]["status"] == "applied"
     anak = _run(db.cycle_count_sessions.find_one({"id": s["followup_session_id"]}, {"_id": 0}))
     assert anak["roll_count"]["n_harap"] == 1199   # lanjutannya besar: isinya terpisah
+
+
+def test_saringan_pt_menemukan_opname_besar(orang):
+    """Daftar opname disaring satu PT (menu gudang): opname besar milik PT lain yang menghitung barang PT ini tetap tampil."""
+    from services import opname_per_pt as opt
+    sid = _buka(orang[0], 1001)
+
+    async def jalan():
+        await db.cycle_count_sessions.update_one({"id": sid}, {"$set": {"entity_id": "pp05o_lain"}, "$unset": {"gudang_bersama": ""}})
+        cocok = lambda q: db.cycle_count_sessions.count_documents({"$and": [{"id": sid}, q]})  # noqa: E731
+        assert await cocok(await opt.saring_pt("ent_ksc")) == 1
+        assert await cocok(await opt.saring_pt("pp05o_tidak_ada")) == 0
+    _run(jalan())
