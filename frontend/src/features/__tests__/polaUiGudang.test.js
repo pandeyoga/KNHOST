@@ -289,15 +289,15 @@ describe("M29 — Lokasi Rak: kepala satu baris, empat tab, roll yang belum puny
     expect(q("lp-hierarchy")).toBeNull();
     expect(document.body.textContent).not.toMatch(/Saran bin hanya menampilkan bin/);   // pindah ke ?
     expect(q("lp-kpis")).toBeNull();
-    expect(all('[role="tab"]').map((t) => t.textContent)).toEqual(["Susunan gudang", "Stok per rak", "Simpan antar gedung", "Antrean potong"]);
+    expect(all('[role="tab"]').map((t) => t.textContent)).toEqual(["Denah gudang", "Stok per rak", "Simpan antar gedung", "Antrean potong"]);
     expect(q("lp-pilih-belum").textContent).toMatch(/Belum punya rak51 kg2 roll/);
     expect(q("lp-pilih-yatim")).toBeNull();   // hanya muncul bila ada
     await act(async () => { q("lp-pilih-belum").click(); });
     await tick(); await tick();
-    expect(q("lp-isi-tabel").textContent).toMatch(/Roll.*Barang.*Jumlah.*Pemeriksaan.*Aksi/);
+    expect(q("lp-isi-tabel").textContent).toMatch(/Roll.*Barang.*Jumlah.*Pemeriksaan/);
     expect(q("lp-isi-r1")).not.toBeNull();
     expect(q("lp-isi-r2").textContent).toMatch(/Ada potongan yang belum dikonfirmasi/);
-    expect(q("lp-isi-aksi-r2").disabled).toBe(true);
+    expect(q("lp-isi-pilih-r2").disabled).toBe(true);
     await act(async () => { all('[role="tab"]')[1].click(); });
     expect(q("stock-stub")).not.toBeNull();
   });

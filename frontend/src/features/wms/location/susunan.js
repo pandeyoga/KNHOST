@@ -1,13 +1,11 @@
 /**
- * Susunan gudang untuk dilihat (T-40): zona, rak (`rack`), tingkat (`level`), dan kotak (`bin`) beserta isinya; di kode ini `lemari` = rak di layar, `rak` = tingkat. Fungsi murni; jumlah rollnya dari server (`/locations`), semua PT,
+ * Susunan gudang untuk dilihat (T-40): baris (`zone`), rak (`rack`), dan bila raknya bertingkat juga tingkat (`level`)
+ * dan kotak (`bin`), beserta isinya. Di kode ini `lemari` = rak di layar, `rak` = tingkat. Fungsi murni; jumlah rollnya dari server (`/locations`), semua PT,
  * karena raknya dipakai bersama. `milik` = jumlah roll per bin yang sedang disorot (satu PT, atau hasil cari).
  */
 import { FUNCTION_LABEL, namaTingkat, uid } from "./locUtils";
 
-/** Keadaan satu kotak → tulisannya. Kotak tanpa batas hanya kosong atau terisi: tidak ada angka yang dikarang. */
-export const KEADAAN_BIN = {
-  kosong: { label: "Kosong" }, terisi: { label: "Terisi" }, penuh: { label: "Penuh" }, lebih: { label: "Lebih dari batas" },
-};
+/** Keadaan satu alamat. Tanpa batas isi hanya kosong atau terisi: tidak ada angka yang dikarang. */
 export function keadaanBin(b) {
   if (!b?.roll) return "kosong";
   if (!b.batas || b.roll < b.batas) return "terisi";
@@ -65,15 +63,23 @@ export function namaBerikut(nama, langkah = 1) {
 export const awalanKode = (nama) => (String(nama || "").trim().split(/\s+/).pop() || "").toUpperCase().replace(/[^A-Z0-9-]/g, "");
 
 const dua = (n) => String(n).padStart(2, "0");
-/** Rak baru beserta tingkat dan kotaknya. Kodenya: W11-L1-01 = rak W11, tingkat 1, kotak 01. */
-export function buatLemari({ nama, awalan, banyak = 1, rak = 1, bin = 1, batas = null }) {
+/** Nama rak berkode itu, mengikuti cara menulis rak lain di baris yang sama: "Rak W10" → "Rak W11"; tanpa contoh → "Rak A-01". */
+export const namaRak = (kode, contoh = "") => (/\s/.test(contoh.trim()) ? contoh.trim().replace(/\S+$/, kode) : contoh ? kode : `Rak ${kode}`);
+/**
+ * Rak baru. Bawaannya tanpa tingkat: alamatnya kode raknya sendiri (A-01). `tingkat`/`kotak` diisi = raknya dibagi-bagi: A-01-L2-03 = rak A-01, tingkat 2, kotak 03.
+ */
+export function buatRak({ kode, contoh = "", banyak = 1, tingkat = 0, kotak = 1, batas = null }) {
+  const alamat = (k) => ({ id: uid("bin"), code: k, capacity_rolls: batas || null, function: "", rules: {} });
   return Array.from({ length: banyak }, (_, i) => {
-    const n = i ? namaBerikut(nama, i) : nama, a = i ? namaBerikut(awalan, i) : awalan;
-    return { id: uid("rack"), name: n, function: "", rules: {}, levels: Array.from({ length: rak }, (_x, l) => ({
-      id: uid("level"), name: `Tingkat ${l + 1}`, function: "", rules: {}, bins: Array.from({ length: bin }, (_y, b) => ({
-        id: uid("bin"), code: `${a}-L${l + 1}-${dua(b + 1)}`, capacity_rolls: batas || null, function: "", rules: {} })) })) };
+    const k = i ? namaBerikut(kode, i) : kode;
+    const levels = tingkat > 0
+      ? Array.from({ length: tingkat }, (_x, l) => ({ name: `Tingkat ${l + 1}`, bins: Array.from({ length: kotak }, (_y, b) => alamat(`${k}-L${l + 1}-${dua(b + 1)}`)) }))
+      : [{ name: "Tingkat 1", bins: [alamat(k)] }];
+    return { id: uid("rack"), name: namaRak(k, contoh), function: "", rules: {}, levels: levels.map((l) => ({ id: uid("level"), function: "", rules: {}, ...l })) };
   });
 }
+/** Rak yang dibagi menjadi beberapa kotak (bertingkat). Rak biasa hanya punya satu alamat, jadi tingkatnya tidak ditampilkan. */
+export const bertingkat = (r) => r.jumlah.bin > 1;
 export const kodeBin = (lemari) => lemari.flatMap((r) => r.levels.flatMap((l) => l.bins.map((b) => b.code)));
 
 /** Kode berikutnya di satu tingkat: mengikuti kode terakhirnya. */

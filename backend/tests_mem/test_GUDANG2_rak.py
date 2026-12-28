@@ -12,6 +12,7 @@ Gudang bersama berisi roll dua PT. Yang diuji = pintu yang dipakai layar dan HP 
 * R8  antrean berhalaman tidak menyalakan pita "isi layar belum lengkap".
 * R10 satu kedatangan: rollnya yang belum punya rak terkumpul di bawah nomor dokumennya, dan bisa disaring.
 * R11 isi rak tiap gudang (memilih gudang selama bilah atas menampilkan semuanya): kosong, tanpa rak, dan alamat yang sudah tidak ada terbedakan.
+* R12 letak rak di denah: disimpan, tidak ikut terhapus oleh pengirim yang tidak mengenalnya, bisa dikembalikan ke otomatis, dan isi yang tidak sah dibuang.
 * R9  jumlah isi bin sama dengan jumlah rollnya, per satuan, dan membawa nomor susunan.
 """
 from __future__ import annotations
@@ -259,3 +260,32 @@ async def test_R11_isi_rak_tiap_gudang(klien, db, uji):
         assert (rows["wh_gd2_b"]["rak_total"], rows["wh_gd2_b"]["roll_total"]) == (0, 0)
     finally:
         await db.warehouses.delete_one({"id": "wh_gd2_b"})
+
+
+async def test_R12_letak_di_denah(klien, db, uji):
+    async def simpan(h=None, tanda=None, **ubah):
+        j = _ok(await klien.get(f"/api/warehouses/{WH}/locations", headers=uji["kepala"]))
+        z = j["zones"]
+        for rk in (rk for x in z for rk in x["racks"]):
+            rk.pop("pos", None)   # seperti pengirim lama
+            if rk["id"] in ubah:
+                rk["pos"] = ubah[rk["id"]]
+        return await klien.put(f"/api/warehouses/{WH}/structure", headers=h or uji["kepala"], json={"zones": z, "rev": j["rev"], **({} if tanda is None else {"tanda": tanda})})
+
+    async def letak():
+        j = _ok(await klien.get(f"/api/warehouses/{WH}/locations", headers=uji["petugas"]))
+        return {rk["id"]: rk.get("pos") for x in j["zones"] for rk in x["racks"]}, j["tanda"]
+    await uji["roll"]("isi", bin_id="b_w1")
+    _ok(await simpan(r1={"x": 3, "y": 5}, tanda=[{"nama": "Pintu masuk", "x": 0, "y": 9}, {"nama": "", "x": 1, "y": 1}, {"nama": "Luar", "x": 99, "y": 1}]))   # tanpa alasan: rollnya tidak berpindah alamat
+    pos, tanda = await letak()
+    assert pos == {"r1": {"x": 3, "y": 5}, "r2": None} and [(t["nama"], t["x"], t["y"]) for t in tanda] == [("Pintu masuk", 0, 9)] and tanda[0]["id"]
+    _ok(await simpan(r2={"x": 1, "y": 1}))
+    pos, tanda = await letak()
+    assert pos == {"r1": {"x": 3, "y": 5}, "r2": {"x": 1, "y": 1}} and len(tanda) == 1
+    for buruk in ({"x": -1, "y": 2}, {"x": 1.5, "y": 2}, {"x": "1", "y": 2}, {"x": True, "y": 2}, {"x": 1}, "A", {"x": 1, "y": 9999}):
+        _ok(await simpan(r2=buruk))
+        assert (await letak())[0]["r2"] is None
+    _ok(await simpan(r1=None))
+    assert (await letak())[0]["r1"] is None
+    assert (await simpan(h=uji["petugas"], r1={"x": 1, "y": 1})).status_code == 403   # menggeser rak = mengubah susunan: Admin Gudang
+    assert (await db.inventory_rolls.find_one({"id": "gd2_isi"}))["bin_id"] == "b_w1"

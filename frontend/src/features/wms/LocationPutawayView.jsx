@@ -1,5 +1,5 @@
 /**
- * Lokasi Rak: susunan gudang sekilas (gambar rak, roll yang belum punya rak, alamat yang sudah tidak ada), stok per rak, simpan antar gedung, dan antrean
+ * Lokasi Rak: denah gudang (isi tiap rak, roll yang belum punya rak, alamat yang sudah tidak ada), stok per rak, simpan antar gedung, dan antrean
  * potong. Gudangnya dipilih di bilah atas saja. Angkanya dari satu bacaan (`/locations`), semua PT, karena raknya dipakai bersama; tiap angka ditulis di satu
  * tempat, jadi tidak ada kartu yang mengulang isi tab.
  */
@@ -67,7 +67,7 @@ export default function LocationPutawayView({ currentUser, selectedEntity }) {
 
   const zones = useMemo(() => normalizeZones(loc?.zones), [loc]);
   const bins = useMemo(() => (loc?.bins || []).map((b) => ({ ...b, path: alamatTingkat(b.path) })), [loc]);
-  const binOptions = useMemo(() => bins.map((b) => ({ value: b.bin_id, kode: b.code,
+  const binOptions = useMemo(() => bins.map((b) => ({ value: b.bin_id, kode: b.code, batas: b.capacity_rolls || null, roll: b.roll_count || 0,
     label: `${b.code}, ${b.path}${b.capacity_rolls ? ` (${b.roll_count} dari ${b.capacity_rolls} roll)` : b.roll_count ? ` (${b.roll_count} roll)` : " (kosong)"}` })), [bins]);
   const milikPt = useMemo(() => (pohonPt ? rollPerBin(pohonPt) : null), [pohonPt]);
   const namaPt = pt ? entityShortById(entities, pt, "PT ini") : "";
@@ -85,14 +85,14 @@ export default function LocationPutawayView({ currentUser, selectedEntity }) {
   return (
     <div data-testid="location-putaway-view" className="view-container">
       <PageHeader icon={MapPin} title="Lokasi Rak" testId="lp-header"
-        help={`Susunan alamat: ${[TERMS.site, TERMS.warehouse, TERMS.zone, TERMS.rack, TERMS.level, TERMS.bin].join(", ")}. `
-          + `${loc?.warehouse?.site ? `Gudang ini ada di ${loc.warehouse.site}. ` : ""}Tekan zona atau rak untuk melihat isinya, dan tekan satu kotak untuk melihat rollnya. `
+        help={`Susunan alamat: ${[TERMS.site, TERMS.warehouse, TERMS.zone, TERMS.rack].join(", ")}. `
+          + `${loc?.warehouse?.site ? `Gudang ini ada di ${loc.warehouse.site}. ` : ""}Tekan satu rak di denah untuk melihat rollnya, menaruh, atau memindahkannya. `
           + "Isinya barang semua PT di gudang ini, karena raknya dipakai bersama. Gudangnya dipilih di bilah atas."}
         actions={locScope?.restricted && locScope?.no_assignment ? <LocationScopeBadge scope={locScope} /> : null} />
       {!whId ? <PilihGudang gudangIds={gudangIds} segar={segar} onPilih={pilihGudang || setPilihan} /> : (
         <>
           <PageTabs value={tab} onChange={setTab} testId="lp-tab" ariaLabel="Lokasi rak" tabs={[
-            { key: "susunan", label: "Susunan gudang" },
+            { key: "susunan", label: "Denah gudang" },
             { key: "stok", label: "Stok per rak" },
             { key: "pa", label: "Simpan antar gedung" },
             { key: "cuts", label: "Antrean potong" },

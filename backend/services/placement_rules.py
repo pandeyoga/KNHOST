@@ -214,7 +214,7 @@ def evaluate_pure(wh: Dict[str, Any], node: Dict[str, Any], roll: Dict[str, Any]
     if sv:
         blocks.append(sv)
     if roll.get("warehouse_id") and roll["warehouse_id"] != wh.get("id"):
-        blocks.append("Kotak tujuannya di gudang lain. Pindahkan dulu rollnya lewat Pindah Gudang.")
+        blocks.append("Rak tujuannya di gudang lain. Pindahkan dulu rollnya lewat Pindah Gudang.")
     blocks += wh_blocks
     blocks += _attr_violations(eff["layers"][1:], product, roll.get("grade", "A"),
                                roll.get("owner_entity_id") or "", owner_label)
@@ -284,7 +284,7 @@ async def acquire_bin_lock(bin_id: str, holder: str) -> None:
             return
         except DuplicateKeyError:
             if now >= batas:
-                raise HTTPException(status_code=409, detail="Kotak ini sedang diisi petugas lain. Coba lagi beberapa detik lagi.")
+                raise HTTPException(status_code=409, detail="Rak ini sedang diisi petugas lain. Coba lagi beberapa detik lagi.")
         await asyncio.sleep(0.1)
 
 
@@ -304,7 +304,7 @@ async def check_override(actor: Optional[Dict[str, Any]], override: Optional[Dic
     if not reason:
         raise HTTPException(status_code=409, detail={
             "code": "BIN_CAPACITY_FULL", "limit": c["limit"], "count": c["count"],
-            "message": f"Kotak ini penuh: {c['count']} dari {c['limit']} roll. Pilih kotak lain, atau minta Admin Gudang menaruhnya dengan alasan."})
+            "message": f"Rak ini penuh: {c['count']} dari {c['limit']} roll. Pilih rak lain, atau minta Admin Gudang menaruhnya dengan alasan."})
     if not await is_supervisor(actor):
         raise HTTPException(status_code=403, detail=(
             "Pengecualian kapasitas hanya oleh supervisor gudang (akses 'Setujui' Operasi Gudang, bawaan Admin Gudang, "

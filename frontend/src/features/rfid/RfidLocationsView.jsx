@@ -1,4 +1,4 @@
-/** Lokasi RFID: tempat terakhir tiap tag terbaca, dibandingkan dengan kotak yang tercatat. */
+/** Lokasi RFID: tempat terakhir tiap tag terbaca, dibandingkan dengan rak yang tercatat. */
 import { useEffect, useMemo, useState } from "react";
 import { MapPin } from "lucide-react";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4: tombol baku Unduh (Excel/CSV, Pusat Export)
@@ -102,7 +102,7 @@ export default function RfidLocationsView({ currentUser, selectedEntity }) {
 
   return (
     <div data-testid="rfid-locations-view" className="space-y-3">
-      <RfidHeader icon={MapPin} title="Lokasi RFID" subtitle="Tempat terakhir tiap tag terbaca, dibandingkan dengan kotak yang tercatat." />
+      <RfidHeader icon={MapPin} title="Lokasi RFID" subtitle="Tempat terakhir tiap tag terbaca, dibandingkan dengan rak yang tercatat." />
 
       <MetricRow testId="rfid-loc-kpi" items={[
         { label: "Semua tag", value: loading ? "…" : formatQty(locMeta?.total ?? items.length), active: !keadaan, onClick: () => setKeadaan(""), testId: "rfid-loc-total" },
@@ -126,7 +126,7 @@ export default function RfidLocationsView({ currentUser, selectedEntity }) {
         </>
       )}>
         <SaringanGudang testId="rfid-loc-wh" value={whId} onChange={setWhId} options={whOpts} />
-        <SearchInput value={srch.q} onChange={srch.setQ} placeholder="Cari kode tag, barang, roll, atau kotak" testId="rfid-loc-search" />
+        <SearchInput value={srch.q} onChange={srch.setQ} placeholder="Cari kode tag, barang, roll, atau rak" testId="rfid-loc-search" />
         <SaringanPt />
       </ListToolbar>
       <ListLimitNote meta={locMeta} noun="tag" onMore={loadMore} loading={moreBusy} hint="pencarian hanya mencakup tag yang sudah dimuat." testId="rfid-loc-limit" />

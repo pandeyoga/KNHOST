@@ -6,7 +6,8 @@
 2. `location_service` menulis susunan dengan syarat nomor yang dilihatnya, mengunci kotak yang dihapus, dan membaca ulang susunannya di dalam kunci saat menaruh
    roll. Roll yang sedang dipindah gudang ditolak.
 3. Lokasi Rak: paling banyak empat tab, tanpa kartu angka yang mengulang isinya, dan tanpa pemilih gudang sendiri (gudangnya di bilah atas).
-4. Istilah di layar itu Zona, Rak, Tingkat, Kotak (pemilik, 28 Des 2026): "bin", "lemari", dan "level" tidak ditulis di teks yang dibaca orang.
+4. Alamat rak = BARIS dan NOMOR RAK (pemilik, 28 Des 2026); tingkat dan kotak hanya di rak yang memang dibagi. "zona", "bin", "lemari", dan "level" tidak
+   ditulis di teks yang dibaca orang.
 
     python scripts/guardrails/verify_susunan_gudang.py [--self-test]
 """
@@ -33,7 +34,7 @@ SYARAT = {
     r"acquire_bin_lock\(bin_id[^\n]*\n(?:(?!release_bin_lock)[\s\S])*?db\.warehouses\.find_one": "susunannya tidak dibaca ulang di dalam kunci saat menaruh roll",
     r'gerak\.get\("id"\)': "roll yang sedang dipindah gudang bisa ditaruh",
 }
-KATA = re.compile(r"(?<![\w./-])(?:[Bb]in|[Ll]emari|[Ll]evel)(?:nya)?(?![\w./-])")
+KATA = re.compile(r"(?<![\w./-])(?:[Bb]in|[Ll]emari|[Ll]evel|[Zz]ona)(?:nya)?(?![\w./-])")
 
 
 def tanpa_komentar(kode: str) -> str:
@@ -79,7 +80,7 @@ def periksa_layar(berkas: Dict[str, str]) -> List[str]:
         for t in teks_layar(isi):
             m = KATA.search(t)
             if m:
-                out.append(f"{rel} — tertulis \"{m.group(0)}\" di \"{t.strip()[:60]}\". Istilahnya Zona, Rak, Tingkat, Kotak.")
+                out.append(f"{rel} — tertulis \"{m.group(0)}\" di \"{t.strip()[:60]}\". Istilahnya Baris, Rak, dan bila bertingkat Tingkat, Kotak.")
     return out
 
 
@@ -117,7 +118,7 @@ def self_test() -> int:
         ("pemilih gudang sendiri → MERAH", len(tampil(LAYAR, layar.replace("<PageHeader", "<KNSelect /><PageHeader", 1))) == 1),
         ("kartu angka → MERAH", len(tampil(LAYAR, layar.replace("<PageHeader", "<MetricRow /><PageHeader", 1))) == 1),
         ("\"Ubah bin\" di antara tag → MERAH", len(tampil(f"{MAP}/A.jsx", "<Button>Ubah bin</Button>")) == 1),
-        ("\"12 lemari\" di kalimat → MERAH", len(tampil(f"{MAP}/A.jsx", "const t = `${n} lemari di zona ini`;")) == 1),
+        ("\"12 lemari\" di kalimat → MERAH", len(tampil(f"{MAP}/A.jsx", "const t = `${n} lemari di baris ini`;")) == 1),
         ("nama variabel, testid, dan komentar → hijau", tampil(f"{MAP}/A.jsx", '// satu bin kosong\nconst lemari = r.bin; <b data-testid="lp-ubah-lemari" className="kn-bin x">{lemari.nama}</b>') == []),
     ]
     print(f"{B}== SELF-TEST INV-RAK-01 =={X}")

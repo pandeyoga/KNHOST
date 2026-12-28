@@ -1,11 +1,13 @@
 // GUDANG-2 (T-40, pemilik 28 Des 2026): Lokasi Rak. Gudang dipilih di bilah atas saja; tiga keadaan kosong terbedakan; satu kedatangan ditaruh sekali jalan;
-// pindai kotak lalu pindai roll berturut-turut; dua orang yang mengubah susunan tidak saling menimpa.
+// pindai rak lalu pindai roll berturut-turut; dua orang yang mengubah susunan tidak saling menimpa.
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { EntityScopeProvider } from "../../context/EntityScopeContext";
 import LocationPutawayView from "../wms/LocationPutawayView";
 import { alamatTingkat, namaTingkat } from "../wms/location/locUtils";
-import { buatLemari, keadaanBin, kodeBin, namaBerikut, semuaBin, susun, teksSisa } from "../wms/location/susunan";
+import { geser, putar, susunDenah, warnaIsi } from "../wms/location/denah";
+import { buatRak, keadaanBin, kodeBin, namaBerikut, semuaBin, susun, teksSisa } from "../wms/location/susunan";
+import { bagiRata, bagiRoll } from "../wms/location/taruhRoll";
 
 const mockGet = jest.fn(), mockPost = jest.fn(), mockPut = jest.fn();
 jest.mock("../../services/apiClient", () => ({
@@ -19,6 +21,7 @@ const mockCetak = jest.fn(() => Promise.resolve(true));
 jest.mock("../../utils/rollLabels", () => ({ printRackLabels: (...a) => mockCetak(...a) }));
 if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+globalThis.ResizeObserver ||= class { observe() {} unobserve() {} disconnect() {} };
 
 const q = (id) => document.body.querySelector(`[data-testid="${id}"]`);
 const all = (sel) => [...document.body.querySelectorAll(sel)];
@@ -37,7 +40,7 @@ let data; let root; let host;
 const lokasi = () => ({ warehouse: { name: "Gudang Woven" }, zones: data.zones, rev: data.rev, bins: data.zones.flatMap((z) => z.racks.flatMap((r) => r.levels.flatMap((l) => l.bins.map((b) => ({ bin_id: b.id, code: b.code, path: `${z.name}, ${r.name}, ${l.name}`, capacity_rolls: b.capacity_rolls, roll_count: data.isi[b.id] || 0, occupied_by_unit: {} }))))),
   bin_count: 2, bins_without_capacity: 1, binned_rolls: Object.values(data.isi).reduce((a, b) => a + b, 0), total_rolls: data.total, unassigned: { rolls: data.rolls.filter((r) => !r.bin_id).length, by_unit: {} }, orphan: { rolls: data.yatim || 0 } });
 beforeEach(() => {
-  data = { zones: zona(), rev: 4, isi: { b1: 2 }, total: 5, rolls: [roll(1), roll(2), roll(3)], datang: [{ kunci: "grn_1", nomor: "KSC/GRN-00012", jenis: "Penerimaan", roll: 2, tanggal: "2026-12-28T02:00:00Z" }] };
+  data = { zones: zona(), rev: 4, isi: { b1: 2 }, total: 5, rolls: [roll(1), roll(2), roll(3)], datang: [{ kunci: "grn_1", nomor: "KSC/GRN-00012", jenis: "Penerimaan", po: "KSC/PO-00009", roll: 2, tanggal: "2026-12-28T02:00:00Z" }] };
   mockGet.mockReset(); mockPost.mockReset(); mockPut.mockReset(); mockCetak.mockClear();
   mockPost.mockResolvedValue({ data: {} }); mockPut.mockResolvedValue({ data: {} });
   mockGet.mockImplementation(async (url, { params = {} } = {}) => {
@@ -112,19 +115,16 @@ describe("tiga keadaan kosong yang berbeda", () => {
 });
 
 describe("menaruh beberapa roll sekali jalan", () => {
-  test("satu kedatangan dipilih, semua rollnya ditaruh ke satu kotak; tiap kiriman menyebut rak yang dilihat", async () => {
+  test("satu kedatangan dipilih, semua rollnya ditaruh ke satu rak; tiap kiriman menyebut rak yang dilihat", async () => {
     data.rolls[0].asal = "grn_1"; data.rolls[1].asal = "grn_1";
     await buka(); await klik("lp-pilih-belum");
-    await klik("lp-isi-kedatangan");
-    const pilihan = all('[role="option"]').find((o) => /KSC\/GRN-00012/.test(o.textContent));
-    expect(pilihan.textContent).toMatch(/2 roll/);
-    await act(async () => { pilihan.click(); }); await tick(50);
+    expect(q("lp-datang-grn_1").textContent).toMatch(/KSC\/GRN-00012.*PO-00009.*2 roll/);
+    await klik("lp-datang-grn_1"); await tick(50);   // menekan kedatangannya = memilih semua rollnya
     expect(q("lp-isi-r3")).toBeNull();
-    await klik("lp-isi-pilih-semua"); await tick(20);
     expect(q("lp-isi-pindah").textContent).toBe("Taruh 2 roll di rak");
     await klik("lp-isi-pindah"); await tick(20);
-    await klik("lp-suggestion-r1-W01-L1-02"); await tick(20);
-    await klik("lp-assign-r1"); await tick(20);
+    await klik("lp-suggestion-W01-L1-02"); await tick(20);
+    await klik("lp-assign"); await tick(20);
     expect(mockPost.mock.calls.map(([u, d]) => [u, d])).toEqual([
       ["/api/inventory/putaway", { roll_id: "r1", bin_id: "b2", seen_bin_id: "" }], ["/api/inventory/putaway", { roll_id: "r2", bin_id: "b2", seen_bin_id: "" }]]);
     expect(q("lp-put")).toBeNull();
@@ -133,13 +133,13 @@ describe("menaruh beberapa roll sekali jalan", () => {
     mockPost.mockImplementation(async (_u, d) => { if (d.roll_id === "r2") throw Object.assign(new Error("x"), { response: { status: 409, data: { detail: "RL-2 sedang dalam perpindahan TRF-1." } } }); return { data: {} }; });
     await buka(); await klik("lp-pilih-belum");
     await klik("lp-isi-semua"); await klik("lp-isi-pindah"); await tick(20);
-    await klik("lp-suggestion-r1-W01-L1-02"); await tick(20); await klik("lp-assign-r1"); await tick(20);
+    await klik("lp-suggestion-W01-L1-02"); await tick(20); await klik("lp-assign"); await tick(20);
     expect(q("lp-put").textContent).toMatch(/2 roll sudah ditaruh, 1 belum\. RL-2 sedang dalam perpindahan TRF-1/);
     mockPost.mockClear(); mockPost.mockResolvedValue({ data: {} });
-    await klik("lp-assign-r1"); await tick(20);
+    await klik("lp-assign"); await tick(20);
     expect(mockPost.mock.calls.map(([, d]) => d.roll_id)).toEqual(["r2"]);
   });
-  test("pindai kode kotak lalu pindai roll berturut-turut, ditaruh sekali simpan", async () => {
+  test("pindai kode rak lalu pindai roll berturut-turut, ditaruh sekali simpan", async () => {
     await buka();
     await ketik("lp-cari", "w01-l1-01"); await enter("lp-cari");
     expect(q("lp-bin").textContent).toMatch(/Kotak W01-L1-01/);
@@ -157,7 +157,7 @@ describe("menaruh beberapa roll sekali jalan", () => {
   });
 });
 
-test("roll dengan alamat yang sudah tidak ada muncul di daftar zona dan bisa dibetulkan dari sana", async () => {
+test("roll dengan alamat yang sudah tidak ada muncul di atas denah dan bisa dibetulkan dari sana", async () => {
   data.yatim = 1;
   await buka();
   expect(q("lp-pilih-yatim").textContent).toMatch(/Alamat tak terdaftar.*1 roll/);
@@ -165,17 +165,17 @@ test("roll dengan alamat yang sudah tidak ada muncul di daftar zona dan bisa dib
   expect(q("lp-orphan-r9").textContent).toMatch(/b_lama/);
 });
 
-test("label dicetak untuk satu kotak, satu rak, dan satu zona", async () => {
+test("label dicetak untuk satu kotak, satu rak, dan satu baris", async () => {
   await buka();
-  await klik("lp-cetak-zona");
-  await klik("lp-lemari-r1"); await klik("lp-cetak-lemari");
+  await klik("lp-zona-z1"); await klik("lp-cetak-zona");
+  await klik("lp-rak-r1"); await klik("lp-cetak-lemari");
   await klik("lp-kotak-b2"); await klik("lp-cetak-bin");
   expect(mockCetak.mock.calls.map(([b]) => b.map((x) => x.kode))).toEqual([["W01-L1-01", "W01-L1-02"], ["W01-L1-01", "W01-L1-02"], ["W01-L1-02"]]);
 });
 
 describe("mengubah susunan", () => {
   const berubah = () => Object.assign(new Error("x"), { response: { status: 409, data: { detail: { code: "SUSUNAN_BERUBAH", message: "Baru diubah." } } } });
-  test("orang lain baru menambah zona: rak baru dipasang di susunan terbaru, zonanya tidak hilang", async () => {
+  test("orang lain baru menambah baris: rak baru dipasang di susunan terbaru, barisnya tidak hilang", async () => {
     await buka();
     mockPut.mockImplementationOnce(async () => {
       data = { ...data, rev: 5, zones: [...data.zones, { id: "z9", name: "Zona Baru Rekan", racks: [] }] };
@@ -191,7 +191,7 @@ describe("mengubah susunan", () => {
     expect(q("lp-tambah")).toBeNull();
   });
   test("rak yang sama sudah diubah orang lain: tidak ditimpa", async () => {
-    await buka(); await klik("lp-lemari-r1"); await klik("lp-ubah-lemari"); await tick(20);
+    await buka(); await klik("lp-rak-r1"); await klik("lp-ubah-lemari"); await tick(20);
     mockPut.mockImplementationOnce(async () => { data = { ...data, rev: 5, zones: zona(9) }; throw berubah(); });
     await ketik("lp-lemari-nama", "Rak W01 baru");
     await klik("lp-lemari-simpan"); await tick(50);
@@ -201,12 +201,12 @@ describe("mengubah susunan", () => {
 });
 
 test("batas isi diisi sekaligus untuk satu rak; kotak yang sudah punya batas tidak tertimpa kecuali diminta", async () => {
-  await buka(); await klik("lp-lemari-r1");
-  await klik("lp-isi-batas"); await tick(20);
+  await buka(); await klik("lp-rak-r1");
+  await klik("lp-isi-batas-rak"); await tick(20);
   expect(q("lp-batas-ringkas").textContent).toMatch(/Berlaku untuk 1 kotak/);
   await ketik("lp-batas-nilai", "30"); await klik("lp-batas-submit"); await tick(30);
   expect(mockPut.mock.calls[0][1].zones[0].racks[0].levels[0].bins.map((b) => b.capacity_rolls)).toEqual([3, 30]);
-  await klik("lp-isi-batas"); await tick(20);
+  await klik("lp-isi-batas-rak"); await tick(20);
   await klik("lp-batas-timpa"); await ketik("lp-batas-nilai", "25"); await klik("lp-batas-submit"); await tick(30);
   expect(mockPut.mock.calls[1][1].zones[0].racks[0].levels[0].bins.map((b) => b.capacity_rolls)).toEqual([25, 25]);
 });
@@ -219,16 +219,84 @@ describe("hitungan susunan", () => {
     expect(z.jumlah).toMatchObject({ roll: 6, bin: 2, terisi: 2, penuh: 1, sisa: 0, tanpaBatas: 1 });
     expect(semuaBin([z])).toHaveLength(2);
   });
-  test("rak baru: nama dan kodenya berurutan, tidak ada yang kembar", () => {
-    const l = buatLemari({ nama: "Rak W09", awalan: "W09", banyak: 2, rak: 2, bin: 2, batas: 10 });
-    expect(l.map((r) => r.name)).toEqual(["Rak W09", "Rak W10"]);
-    expect(l[0].levels.map((x) => x.name)).toEqual(["Tingkat 1", "Tingkat 2"]);
-    expect(kodeBin(l)).toEqual(["W09-L1-01", "W09-L1-02", "W09-L2-01", "W09-L2-02", "W10-L1-01", "W10-L1-02", "W10-L2-01", "W10-L2-02"]);
+  test("rak baru: alamatnya baris dan nomor (A-01) tanpa tingkat; tingkat dan kotak hanya bila diminta", () => {
+    const l = buatRak({ kode: "A-09", banyak: 3, batas: 30 });
+    expect(l.map((r) => r.name)).toEqual(["Rak A-09", "Rak A-10", "Rak A-11"]);
+    expect(kodeBin(l)).toEqual(["A-09", "A-10", "A-11"]);
+    expect(l[0].levels.flatMap((x) => x.bins)[0]).toMatchObject({ code: "A-09", capacity_rolls: 30 });
+    expect(buatRak({ kode: "W11", contoh: "Rack W10" })[0].name).toBe("Rack W11");
+    expect(kodeBin(buatRak({ kode: "B-01", tingkat: 2, kotak: 2 }))).toEqual(["B-01-L1-01", "B-01-L1-02", "B-01-L2-01", "B-01-L2-02"]);
     expect([namaBerikut("Zona"), namaBerikut("A9"), namaBerikut("K-09B")]).toEqual(["Zona 2", "A10", "K-10B"]);
+  });
+  test("banyak roll dibagi ke beberapa rak: rata sebatas tempatnya, yang diketik sendiri tidak diubah, urutannya nomor roll", () => {
+    const tempat = { a: null, b: null, c: 8 }, bagi = (n, t) => bagiRata(n, t, (b) => tempat[b]).map((x) => x.n);
+    expect([bagi(20, [{ bin: "a" }]), bagi(20, [{ bin: "a" }, { bin: "b" }]), bagi(20, [{ bin: "c" }]), bagi(20, [{ bin: "c" }, { bin: "a" }]), bagi(20, [{ bin: "a", n: 3, tetap: true }, { bin: "b" }])]).toEqual([[20], [10, 10], [8], [8, 12], [3, 17]]);
+    expect(bagiRoll([1, 2, 3], [{ bin: "a", n: 2 }, { bin: "b", n: 9 }]).map((x) => x.rolls)).toEqual([[1, 2], [3]]);
+  });
+  test("warna isi: tanpa batas tidak pernah penuh", () => {
+    expect([[0, 30], [14, 30], [15, 30], [29, 30], [30, 30], [31, 30], [900, 0]].map(([r, b]) => warnaIsi({ roll: r, batas: b }))).toEqual(["kosong", "sedikit", "banyak", "banyak", "penuh", "lebih", "tanpa"]);
   });
 });
 
 test("tingkat yang tersimpan \"Level 4\" dibaca Tingkat 4, juga di alamat; nama lain apa adanya", () => {
   expect(["Level 4", "level 12", "Tingkat 2", "Level atas", ""].map(namaTingkat)).toEqual(["Tingkat 4", "Tingkat 12", "Tingkat 2", "Level atas", ""]);
   expect(alamatTingkat("Zona W · Woven/Printing/Rak W01/Level 4/W01-L4-01")).toBe("Zona W · Woven/Printing/Rak W01/Tingkat 4/W01-L4-01");
+});
+
+describe("denah", () => {
+  const baris = (id, n, pos) => ({ id, nama: `Baris ${id}`, lemari: Array.from({ length: n }, (_, i) => ({ id: `${id}${i + 1}`, nama: `Rak ${id}-${i + 1}`, node: { pos: pos?.(i) } })) });
+  const letak = (d) => Object.fromEntries(d.rak.map((o) => [o.id, [o.x, o.y]]));
+  test("otomatis menurut nomor (10 sesudah 9), tiap baris di bawah baris sebelumnya, dan turun baris bila tidak muat", () => {
+    const A = baris("A", 10); A.lemari.reverse();
+    const d = susunDenah([A, baris("B", 2)], { kolom: 6 });
+    expect(letak(d)).toMatchObject({ A1: [0, 1], A6: [5, 1], A7: [0, 3], A10: [3, 3], B1: [0, 6], B2: [1, 6] });
+  });
+  test("yang sudah digeser tetap di tempatnya; rak baru menyusul di ujung barisnya; letak yang bertabrakan kembali otomatis", () => {
+    const A = baris("A", 3, (i) => ({ x: 4, y: 1 + i * 2 })); A.lemari.push({ id: "A4", nama: "Rak A-4", node: {} });
+    const d = susunDenah([A, baris("B", 2, () => ({ x: 0, y: 9 }))]);
+    expect(letak(d)).toMatchObject({ A1: [4, 1], A3: [4, 5], A4: [5, 5], B1: [0, 9], B2: [1, 9] });
+  });
+  test("menggeser: pindah, bertukar tempat, ditolak bila terisi atau keluar denah; satu baris bergeser bersama dan bisa diputar", () => {
+    const rak = susunDenah([baris("A", 3), baris("B", 2)]).rak;
+    expect(geser(rak, ["A3"], 4, 0)).toEqual({ A3: { x: 6, y: 1 } });
+    expect(geser(rak, ["A1"], 1, 0)).toEqual({ A1: { x: 1, y: 1 }, A2: { x: 0, y: 1 } });
+    expect(geser(rak, ["A1", "A2", "A3"], 0, 3)).toBeNull();
+    expect(geser(rak, ["A1"], -1, 0)).toBeNull();
+    expect(putar(rak, ["B1", "B2"])).toEqual({ B1: { x: 0, y: 4 }, B2: { x: 0, y: 6 } });
+  });
+  test("Admin Gudang menggeser rak dengan tombol panah lalu menyimpan; petugas tidak ditawari", async () => {
+    data.zones = [{ id: "z1", name: "Baris A", racks: ["A-01", "A-02"].map((k, i) => ({ id: `r${i + 1}`, name: `Rak ${k}`, levels: [{ id: `l${i}`, name: "Tingkat 1", bins: [{ id: `b${i + 1}`, code: k, capacity_rolls: 4 }] }] })) }];
+    await buka(); await klik("lp-atur");
+    await act(async () => { q("lp-rak-r2").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
+    await klik("lp-atur-simpan"); await tick(30);
+    expect(mockPut.mock.calls[0][1].zones[0].racks.map((r) => r.pos)).toEqual([{ x: 0, y: 1 }, { x: 1, y: 2 }]);
+    expect(q("lp-atur-bilah")).toBeNull();
+    await act(async () => { root.unmount(); }); root = createRoot(host);
+    await buka({ orang: { permissions: { warehouse: ["update"] } } });
+    expect(q("lp-atur")).toBeNull();
+  });
+  test("rak tanpa tingkat langsung menampilkan rollnya; persen hanya bila batasnya ada", async () => {
+    data.zones = [{ id: "z1", name: "Baris A", racks: [["A-01", 4], ["A-02", null]].map(([k, cap], i) => ({ id: `r${i + 1}`, name: `Rak ${k}`, levels: [{ id: `l${i}`, name: "Tingkat 1", bins: [{ id: `b${i + 1}`, code: k, capacity_rolls: cap }] }] })) }];
+    data.isi = { b1: 3, b2: 900 }; data.rolls.push(roll(7, { bin_id: "b1" }));
+    await buka();
+    expect(q("lp-rak-r1").textContent).toBe("A-0175%"); expect(q("lp-rak-r1").dataset.isi).toBe("banyak");
+    expect(q("lp-rak-r2").textContent).toBe("A-02900"); expect(q("lp-rak-r2").dataset.isi).toBe("tanpa");
+    await klik("lp-rak-r1"); await tick(20);
+    expect(q("lp-gambar-lemari")).toBeNull();
+    expect(q("lp-isi-r7")).not.toBeNull();
+    expect(q("lp-kepala")).not.toBeNull(); expect(document.body.textContent).toMatch(/Rak A-01.*3 dari 4 roll · sisa 1 tempat/); expect(document.body.textContent).not.toMatch(/Tingkat|kotak/);
+  });
+});
+
+test("satu kedatangan dibagi ke dua rak; tiap rak menyebut roll mana yang masuk ke sana", async () => {
+  data.rolls = [roll(10), roll(9), roll(8), roll(11)].map((r) => ({ ...r, asal: "grn_1" })); data.datang[0].roll = 4;
+  await buka(); await klik("lp-pilih-belum"); await klik("lp-datang-grn_1"); await tick(50);
+  await klik("lp-isi-pindah"); await tick(20);
+  await klik("lp-suggestion-W01-L1-02"); await tick(20);
+  await klik("lp-bin-select"); await act(async () => { all('[role="option"]').find((o) => /W01-L1-01/.test(o.textContent)).click(); }); await tick(20);
+  expect(q("lp-bagi-b2").textContent).toMatch(/RL-8 sampai RL-10/);   // rak pertama: tanpa batas
+  expect(q("lp-bagi-b1").textContent).toMatch(/RL-11.*sisa 1 tempat/);  // tempatnya tinggal satu
+  await klik("lp-assign"); await tick(30);
+  expect(mockPost.mock.calls.map(([, d]) => [d.roll_id, d.bin_id])).toEqual([["r8", "b2"], ["r9", "b2"], ["r10", "b2"], ["r11", "b1"]]);
+  expect(q("lp-put")).toBeNull();
 });

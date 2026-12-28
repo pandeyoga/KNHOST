@@ -1,5 +1,5 @@
 /**
- * "Taruh roll di sini": kotaknya sudah dipilih di gambar, tinggal rollnya. Tanpa kata cari tampil roll yang belum punya rak; mengetik atau memindai nomor
+ * "Taruh roll di sini": raknya sudah dipilih di denah, tinggal rollnya. Tanpa kata cari tampil roll yang belum punya rak; mengetik atau memindai nomor
  * mencari semua roll di gudang itu beserta letaknya sekarang. Pindai lalu Enter = langsung tercentang, jadi bisa memindai berturut-turut.
  */
 import { useMemo, useRef, useState } from "react";
@@ -40,7 +40,7 @@ export default function TaruhKeBin({ whId, bin, canOverride, onClose, onDone }) 
       const r = data.items?.find((x) => String(x.roll_no).toLowerCase() === teks.toLowerCase()) || (data.total === 1 ? data.items[0] : null);
       if (!r) { setGalat(`Roll ${teks} tidak ada di gudang ini. Cocokkan dengan nomor di labelnya.`); return; }
       setCari("");
-      if (r.bin_id === bin.id) setGalat(`${r.roll_no} memang sudah di kotak ${bin.kode}.`); else centang(r, true);
+      if (r.bin_id === bin.id) setGalat(`${r.roll_no} memang sudah di rak ${bin.kode}.`); else centang(r, true);
     } catch (e) { setGalat("Nomornya belum bisa dicari. Coba lagi."); }
   };
   const taruh = async (rolls = terpilih, alasan = "") => {
@@ -48,11 +48,11 @@ export default function TaruhKeBin({ whId, bin, canOverride, onClose, onDone }) 
     const h = await taruhRoll(rolls, bin.id, { alasan });
     setSibuk(false);
     if (h.berhasil.length) berubah.current = true;
-    if (!h.gagal.length) { notifySuccess(`${rolls.length} roll ditaruh`, `Sudah tercatat di kotak ${bin.kode}.`); onDone(); return; }
+    if (!h.gagal.length) { notifySuccess(`${rolls.length} roll ditaruh`, `Sudah tercatat di rak ${bin.kode}.`); onDone(); return; }
     const belum = h.gagal.map((g) => g.roll);
     setPilih(Object.fromEntries(belum.map((r) => [r.id, r])));
     if (h.gagal[0].kode === "BIN_CAPACITY_FULL" && canOverride && !alasan) {
-      const a = await askReason({ title: `Kotak ${bin.kode} sudah penuh`, message: `${belum.length} roll belum ditaruh. Tetap bisa ditaruh dengan alasan.`, reasonLabel: "Kenapa tetap di kotak ini?", confirmLabel: "Tetap taruh" });
+      const a = await askReason({ title: `Rak ${bin.kode} sudah penuh`, message: `${belum.length} roll belum ditaruh. Tetap bisa ditaruh dengan alasan.`, reasonLabel: "Kenapa tetap di rak ini?", confirmLabel: "Tetap taruh" });
       if (a) { await taruh(belum, a); return; }
     }
     setGalat(h.berhasil.length ? `${h.berhasil.length} roll sudah ditaruh, ${belum.length} belum. ${h.gagal[0].pesan}` : h.gagal[0].pesan);
@@ -60,7 +60,7 @@ export default function TaruhKeBin({ whId, bin, canOverride, onClose, onDone }) 
   };
   const tutup = () => (berubah.current ? onDone() : onClose());
   return (
-    <DetailPopup open onClose={tutup} testId="lp-taruh" maxWidth="max-w-2xl" busy={sibuk} dirty={terpilih.length > 0} title={`Taruh roll di kotak ${bin.kode}`}
+    <DetailPopup open onClose={tutup} testId="lp-taruh" maxWidth="max-w-2xl" busy={sibuk} dirty={terpilih.length > 0} title={`Taruh roll di rak ${bin.kode}`}
       subtitle={bagianDi([...bin.path, `${formatQty(bin.roll)} roll`, teksSisa(bin)])}
       footer={(
         <>

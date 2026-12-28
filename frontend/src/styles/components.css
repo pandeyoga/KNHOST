@@ -1395,31 +1395,45 @@ button.kn-tree-toggle:hover, button.kn-tree-toggle:focus-visible { background: v
 .kn-grafik-porsi li b, .kn-grafik-porsi li em { text-align: right; font-style: normal; font-variant-numeric: tabular-nums; }
 .kn-grafik-porsi li em { color: var(--kn-text-2); }
 
-/* ── GUDANG-2: daftar ringkas di kiri yang menempel dan bergulir sendiri (`DaftarRincian bentuk="peta"`). Tingginya sampai dasar layar. */
-.kn-peta-daftar { position: sticky; top: calc(var(--topbar-h) + 50px); display: flex; flex-direction: column; max-height: calc(100dvh - var(--topbar-h) - 74px); min-height: 260px; }
+/* ── GUDANG-2: baris yang bisa ditekan di atas denah dan di rinciannya. */
 .kn-baris-peta { display: flex; flex-shrink: 0; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 6px 12px; border-bottom: 1px solid var(--kn-divider); text-align: left; font-size: 13px; line-height: 18px; }
 .kn-baris-peta:hover { background: var(--kn-neutral-soft); }
 .kn-baris-peta[data-luar] { background: var(--kn-side); }
 .kn-baris-peta[data-anak] { min-height: 36px; padding: 4px 12px 4px 32px; }
 @media (max-width: 1023px) { .kn-baris-peta[data-anak] { min-height: 44px; } }
-/* ── GUDANG-2 (T-40): gambar rak. Baris = tingkat (yang paling atas digambar paling atas), kotak = rak. Warnanya warna lencana, dan keadaannya selalu
-   tertulis di dalam kotak atau di keterangannya. `data-redup` = tidak termasuk hasil cari atau PT yang disaring. */
+/* ── GUDANG-2 (T-40): tampak depan rak yang bertingkat (satu kotak = satu `.kn-bin`) dan denah gudang. Keadaannya selalu juga tertulis. `data-redup` = tidak
+   termasuk hasil cari atau PT yang disaring. */
 .kn-bin { display: flex; flex-direction: column; justify-content: space-between; gap: 2px; min-width: 0; min-height: 58px; padding: 6px 8px; border: 1px solid var(--kn-line); border-radius: 8px;
   background: var(--kn-surface); color: var(--kn-text); text-align: left; font-size: 12px; line-height: 16px; cursor: pointer; }
-.kn-bin[data-isi="kosong"], .kn-bin-kecil[data-isi="kosong"] { border-style: dashed; border-color: var(--kn-button-border); }
-.kn-bin[data-isi="terisi"] { background: var(--kn-action-soft); border-color: transparent; }
-.kn-bin[data-isi="penuh"] { background: var(--kn-warning-soft); border-color: transparent; }
-.kn-bin[data-isi="lebih"] { background: var(--kn-danger-soft); border-color: transparent; }
 .kn-bin b { font-size: 14px; line-height: 18px; font-weight: 700; }
 .kn-bin small { font-size: 12px; line-height: 16px; color: var(--kn-text-2); }
 .kn-bin:hover { box-shadow: 0 0 0 2px var(--kn-ring); }
-.kn-bin[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--kn-action); }
 .kn-bin[data-redup] { background: var(--kn-surface); border: 1px solid var(--kn-divider); color: var(--kn-text-2); }
-.kn-bin-kecil { display: block; min-width: 0; height: 12px; border: 1px solid transparent; border-radius: 3px; background: var(--kn-surface); }
-.kn-bin-kecil[data-isi="terisi"] { background: var(--kn-seri-1); }
-.kn-bin-kecil[data-isi="penuh"] { background: var(--kn-umur-3); }
-.kn-bin-kecil[data-isi="lebih"] { background: var(--kn-danger); }
-.kn-bin-kecil[data-redup] { background: var(--kn-divider); }
-.kn-lemari { display: grid; gap: 6px; min-width: 0; padding: 10px; border: 1px solid var(--kn-line); border-radius: var(--r-md); background: var(--kn-side); text-align: left; font-size: 13px; line-height: 18px; color: var(--kn-text); cursor: pointer; }
-.kn-lemari:hover { border-color: var(--kn-action); }
+.kn-bin[data-isi="sedikit"], .kn-denah-rak[data-isi="sedikit"] { background: var(--kn-action-soft); }
+.kn-bin[data-isi="banyak"], .kn-denah-rak[data-isi="banyak"] { background: color-mix(in srgb, var(--kn-action) 38%, var(--kn-surface)); }
+.kn-bin[data-isi="penuh"], .kn-denah-rak[data-isi="penuh"] { background: var(--kn-head); color: var(--kn-head-text); }
+.kn-bin[data-isi="lebih"], .kn-denah-rak[data-isi="lebih"] { background: var(--kn-danger); color: #fff; }
+.kn-bin:is([data-isi="penuh"], [data-isi="lebih"]) small, .kn-bin[data-isi="banyak"] small { color: inherit; }
+/* Denah gudang: satu petak = satu rak, letaknya dari `features/wms/location/denah.js`. Warna = isinya, dan angkanya selalu tertulis. */
+.kn-denah { display: grid; grid-auto-rows: 27px; column-gap: 6px; width: 100%; padding: 4px 14px 14px; }
+.kn-denah-baris { align-self: end; z-index: 1; min-width: 0; padding: 2px 4px; overflow: hidden; border-radius: 4px; color: var(--kn-text-2); font-size: 13px; font-weight: 700; line-height: 18px; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.kn-denah-baris:hover, .kn-denah-baris[aria-pressed="true"] { color: var(--kn-action); text-decoration: underline; }
+.kn-denah-pagar { margin: -3px -4px 1px; border: 1px dashed var(--kn-button-border); border-radius: var(--r-md); pointer-events: none; }
+.kn-denah-rak { position: relative; z-index: 1; display: grid; align-content: center; justify-items: center; min-width: 0; margin: 1px 0 6px; padding: 0 2px; overflow: hidden;
+  border: 1px solid var(--kn-button-border); border-radius: var(--r-sm); background: var(--kn-surface); color: var(--kn-text); font-size: 12px; line-height: 15px; cursor: pointer; }
+.kn-denah-rak b { max-width: 100%; overflow: hidden; font-size: 13px; line-height: 17px; text-overflow: ellipsis; white-space: nowrap; }
+.kn-denah-rak[data-isi="kosong"] { color: var(--kn-text-2); }
+.kn-denah-rak:hover { box-shadow: 0 0 0 2px var(--kn-ring); }
+.kn-denah-rak[data-redup] { opacity: .45; }
+.kn-denah-rak:is([data-cocok], [aria-pressed="true"]), .kn-bin:is([data-cocok], [aria-pressed="true"]) { box-shadow: 0 0 0 3px var(--kn-umur-2); }
+.kn-denah-rak[aria-pressed="true"], .kn-bin[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--kn-umur-3); }
+.kn-denah-tanda { border-style: solid; background: var(--kn-side); color: var(--kn-text-2); font-weight: 600; cursor: default; }
+.kn-denah[data-atur] :is(.kn-denah-rak, .kn-denah-baris) { cursor: grab; touch-action: none; user-select: none; }
+.kn-denah[data-atur] [data-ditarik] { z-index: 5; opacity: .85; cursor: grabbing; }
+.kn-denah[data-atur] { background-image: radial-gradient(var(--kn-divider) 1.5px, transparent 1.5px); background-size: 27px 27px; }
+.kn-contoh-warna { flex: none; width: 18px; height: 14px; border: 1px solid var(--kn-button-border); border-radius: 3px; background: var(--kn-surface); }
+.kn-contoh-warna[data-isi="sedikit"] { background: var(--kn-action-soft); }
+.kn-contoh-warna[data-isi="banyak"] { background: color-mix(in srgb, var(--kn-action) 38%, var(--kn-surface)); }
+.kn-contoh-warna[data-isi="penuh"] { background: var(--kn-head); }
+.kn-contoh-warna[data-isi="lebih"] { background: var(--kn-danger); }
 @media (max-width: 640px) { .kn-bin { min-height: 64px; } }

@@ -3,8 +3,9 @@ export const uid = (p) => `${p}_${Math.random().toString(36).slice(2, 9)}`;
 const nf = new Intl.NumberFormat("id-ID");
 export const q = (v) => nf.format(Math.round((v || 0) * 100) / 100);
 
-// Istilah tampilan (pemilik, 28 Des 2026): Zona, Rak (`rack` di data), Tingkat (`level`), Kotak (`bin`).
-export const TERMS = { site: "Lokasi", warehouse: "Gudang", zone: "Zona", rack: "Rak", level: "Tingkat", bin: "Kotak" };
+// Istilah tampilan (pemilik, 28 Des 2026): alamat hanya BARIS (`zone` di data) dan nomor RAK (`rack`), mis. A-01.
+// Tingkat (`level`) dan kotak (`bin`) pilihan: hanya tampil di gudang yang raknya memang dibagi-bagi. Rak tanpa tingkat = satu `bin` di dalamnya.
+export const TERMS = { site: "Lokasi", warehouse: "Gudang", zone: "Baris", rack: "Rak", level: "Tingkat", bin: "Kotak" };
 
 /** Nama tingkat yang tersimpan "Level 4" dibaca "Tingkat 4"; nama lain apa adanya. Data tidak diubah. */
 export const namaTingkat = (n) => String(n || "").replace(/^level\s+(?=\d+$)/i, "Tingkat ");
@@ -38,7 +39,7 @@ export function normalizeZones(zones) {
         levels = [{ id: `${r.id}_lv1`, name: "Tingkat 1", bins: r.bins }];
       }
       return {
-        ...keep(r), id: r.id || uid("rack"), name: r.name || "", code: r.code || "",
+        ...keep(r), id: r.id || uid("rack"), name: r.name || "", code: r.code || "", ...(r.pos ? { pos: r.pos } : {}),
         levels: (levels || []).map((l) => ({
           ...keep(l), id: l.id || uid("level"), name: l.name || "", code: l.code || "",
           bins: (l.bins || []).map((b) => ({
@@ -86,7 +87,7 @@ export function ruleSummary(rules) {
   if ((r.fabric_types || []).length) parts.push(`Kain: ${r.fabric_types.join(", ")}`);
   if ((r.template_ids || []).length) parts.push(`${r.template_ids.length} artikel`);   // PREP-C (K-GDG-08)
   if ((r.owner_entity_ids || []).length) parts.push(`${r.owner_entity_ids.length} PT`);
-  if (r.single_lot) parts.push("1 lot per kotak");
-  else if (r.single_sku) parts.push("1 barang per kotak");
+  if (r.single_lot) parts.push("1 lot per rak");
+  else if (r.single_sku) parts.push("1 barang per rak");
   return parts.join(" · ");
 }

@@ -1,4 +1,4 @@
-/** Roll fisik yang kotaknya sudah tidak ada di data gudang. Membetulkan alamat wajib beralasan dan tercatat. */
+/** Roll fisik yang raknya sudah tidak ada di data gudang. Membetulkan alamat wajib beralasan dan tercatat. */
 import { useEffect, useState } from "react";
 import Button from "../../../components/Button";
 import FormModal from "../../../components/FormModal";
@@ -55,7 +55,7 @@ function BetulkanAlamat({ roll, binOptions, onClose, onDone }) {
     <FormModal open onClose={onClose} size="sm" testId={`lp-orphan-form-${roll.id}`} title={`Betulkan alamat ${roll.roll_no}`}
       subtitle={`Alamat lama ${roll.bin_id}`} onSubmit={submit} submitLabel="Simpan alamat" submitDisabled={reason.trim().length < 5} busy={busy} error={err}>
       <div className="space-y-3 text-fs-13">
-        <label className="block"><span className="field-label">Kotak baru</span>
+        <label className="block"><span className="field-label">Rak baru</span>
           <KNSelect data-testid={`lp-orphan-bin-${roll.id}`} value={bin} onValueChange={setBin} className="field w-full" searchable
             options={[{ value: "", label: "Kosongkan, jadi belum punya rak" }, ...binOptions]} />
         </label>

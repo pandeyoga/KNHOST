@@ -1,6 +1,7 @@
 /**
- * Mengubah susunan gudang lewat jendela (T-40): tambah rak sekaligus dengan tingkat dan kotaknya, ubah zona, rak, atau satu kotak. Layar sehari-hari tetap
- * untuk dilihat. Menyimpan lewat satu pintu (`useSusunan`); kotak yang berisi atau dipakai tugas ditolak dihapus oleh server.
+ * Mengubah susunan gudang lewat jendela (T-40): tambah rak, isi batas, ubah baris, rak, atau satu kotak. Alamatnya baris dan nomor rak (A-01); tingkat dan kotak
+ * hanya bila raknya memang dibagi-bagi. Layar sehari-hari tetap untuk dilihat. Menyimpan lewat satu pintu (`useSusunan`); rak yang berisi atau dipakai tugas
+ * ditolak dihapus oleh server.
  */
 import { useMemo, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
@@ -13,7 +14,8 @@ import { formatQty } from "../../../utils/formatters";
 import { Centang } from "../formParts";
 import NodeRulesEditor from "./NodeRulesEditor";
 import { uid } from "./locUtils";
-import { awalanKode, bagian, buatLemari, kodeBerikut, kodeBin, namaBerikut } from "./susunan";
+import { namaPendek } from "./denah";
+import { awalanKode, bagian, buatRak, kodeBerikut, kodeBin, namaBerikut } from "./susunan";
 
 const ZONA_BARU = "__baru__";
 const BATAS_BIN = 2000;   // satu kali tambah
@@ -35,19 +37,23 @@ function Bulat({ nilai, onUbah, testId, satuan, kosong = "", className = "" }) {
 }
 const pilihTingkat = (zones) => zones.flatMap((z) => z.racks.flatMap((r) => r.levels.map((l) => ({ value: l.id, label: `${z.name}, ${r.name}, ${l.name}`, zona: z.id, lemari: r.id }))));
 
-export function TambahLemari({ zones, zonaAwal, susunan, onClose, onJadi }) {
+/** Rak terakhir menurut nomornya di satu baris. */
+const rakTerakhir = (z) => [...(z?.racks || [])].sort((a, b) => a.name.localeCompare(b.name, "id", { numeric: true })).pop();
+const huruf = (n) => String.fromCharCode(65 + Math.min(n, 25));
+
+export function TambahRak({ zones, zonaAwal, susunan, onClose, onJadi }) {
   const [zona, setZona] = useState(zonaAwal || zones[0]?.id || ZONA_BARU);
-  const contoh = zones.find((z) => z.id === zona)?.racks.slice(-1)[0];
-  const usul = (z) => {   // mengikuti lemari terakhir di zona itu
-    const c = zones.find((x) => x.id === z)?.racks.slice(-1)[0];
-    const nama = c ? namaBerikut(c.name) : "Rak A1";
-    return { nama, awalan: awalanKode(nama), rak: c?.levels.length || 4, bin: Math.max(1, ...(c?.levels || []).map((l) => l.bins.length), c ? 0 : 5), batas: c?.levels[0]?.bins[0]?.capacity_rolls || "" };
+  const namaBaru = `Baris ${huruf(zones.length)}`;
+  const usul = (id) => {   // melanjutkan nomor terakhir di baris itu, dan mengikuti bentuk raknya
+    const z = zones.find((x) => x.id === id), c = rakTerakhir(z), bins = c?.levels.flatMap((l) => l.bins) || [];
+    return { kode: c ? namaBerikut(namaPendek(c.name)) : `${awalanKode(z ? z.name : namaBaru)}-01`, contoh: c?.name || "", batas: bins[0]?.capacity_rolls || "",
+      dibagi: bins.length > 1, tingkat: bins.length > 1 ? c.levels.length : 4, kotak: bins.length > 1 ? Math.max(1, ...c.levels.map((l) => l.bins.length)) : 5 };
   };
-  const [f, setF] = useState(() => ({ ...usul(zona), banyak: 1, namaZona: `Zona ${String.fromCharCode(65 + zones.length)}` }));
-  const set = (k) => (v) => setF((s) => ({ ...s, [k]: v, ...(k === "nama" && s.awalan === awalanKode(s.nama) ? { awalan: awalanKode(v) } : {}) }));
-  const jumlah = bulat(f.banyak, 200) * bulat(f.rak, 50) * bulat(f.bin, 200);
-  const baru = useMemo(() => (jumlah > 0 && jumlah <= BATAS_BIN && f.nama.trim() && f.awalan
-    ? buatLemari({ nama: f.nama.trim(), awalan: f.awalan, banyak: bulat(f.banyak, 200), rak: bulat(f.rak, 50), bin: bulat(f.bin, 200), batas: bulat(f.batas) || null }) : []), [f, jumlah]);
+  const [f, setF] = useState(() => ({ ...usul(zona), banyak: zones.find((z) => z.id === zona)?.racks.length ? 1 : 10, namaZona: namaBaru }));
+  const set = (k) => (v) => setF((s) => ({ ...s, [k]: v, ...(k === "namaZona" && s.kode === `${awalanKode(s.namaZona)}-01` && awalanKode(v) ? { kode: `${awalanKode(v)}-01` } : {}) }));
+  const isian = { kode: f.kode.trim(), contoh: f.contoh, banyak: bulat(f.banyak, 400), tingkat: f.dibagi ? bulat(f.tingkat, 50) : 0, kotak: bulat(f.kotak, 200), batas: bulat(f.batas) || null };
+  const jumlah = isian.banyak * (f.dibagi ? isian.tingkat * isian.kotak : 1);
+  const baru = useMemo(() => (jumlah > 0 && jumlah <= BATAS_BIN && isian.kode ? buatRak(isian) : []), [JSON.stringify(isian), jumlah]);   // eslint-disable-line react-hooks/exhaustive-deps
   const kode = kodeBin(baru);
   const ada = useMemo(() => new Set(zones.flatMap((z) => kodeBin(z.racks)).map((k) => k.toLowerCase())), [zones]);
   const kembar = kode.filter((k) => ada.has(k.toLowerCase()));
@@ -57,34 +63,34 @@ export function TambahLemari({ zones, zonaAwal, susunan, onClose, onJadi }) {
       if (zona === ZONA_BARU) n.push({ id: idZona, name: f.namaZona.trim(), function: "", rules: {}, racks: baru });
       else {
         const z = bagian(n, idZona);
-        if (!z) return "Zona ini sudah dihapus orang lain. Pilih zona lain.";
+        if (!z) return "Baris ini sudah dihapus orang lain. Pilih baris lain.";
         z.racks.push(...baru);
       }
       return undefined;
-    }, { kabar: `${formatQty(baru.length)} rak, ${formatQty(kode.length)} kotak ditambahkan` });
+    }, { kabar: `${formatQty(baru.length)} rak ditambahkan` });
     if (ok) onJadi({ zona: idZona, ...(baru.length === 1 ? { lemari: baru[0].id } : {}) });
   };
   return (
-    <FormModal open onClose={onClose} testId="lp-tambah" size="md" title="Tambah rak" subtitle="Rak, tingkat, dan kotaknya dibuat sekaligus. Kode kotaknya terisi sendiri dan bisa diubah nanti."
-      onSubmit={simpan} submitLabel={kode.length ? `Buat ${formatQty(kode.length)} kotak` : "Buat"} busy={susunan.sibuk} error={susunan.galat}
+    <FormModal open onClose={onClose} testId="lp-tambah" size="md" title="Tambah rak" subtitle="Alamat rak = baris dan nomornya, misalnya A-01. Nomornya berurutan sendiri."
+      onSubmit={simpan} submitLabel={baru.length ? `Buat ${formatQty(baru.length)} rak` : "Buat rak"} busy={susunan.sibuk} error={susunan.galat}
       submitDisabled={!kode.length || kembar.length > 0 || (zona === ZONA_BARU && !f.namaZona.trim())}>
       <div className="grid gap-3 text-fs-13 sm:grid-cols-6">
-        <div className="sm:col-span-3"><Isian label="Zona">
-          <KNSelect data-testid="lp-tambah-zona" value={zona} onValueChange={(v) => { setZona(v); setF((s) => ({ ...s, ...usul(v) })); }} className="field w-full"
-            options={[...zones.map((z) => ({ value: z.id, label: z.name })), { value: ZONA_BARU, label: "Zona baru" }]} />
+        <div className="sm:col-span-3"><Isian label="Baris">
+          <KNSelect data-testid="lp-tambah-zona" value={zona} onValueChange={(v) => { setZona(v); setF((s) => ({ ...s, ...usul(v), banyak: zones.find((z) => z.id === v)?.racks.length ? 1 : 10 })); }} className="field w-full"
+            options={[...zones.map((z) => ({ value: z.id, label: z.name })), { value: ZONA_BARU, label: "Baris baru" }]} />
         </Isian></div>
-        {zona === ZONA_BARU && <div className="sm:col-span-3"><Isian label="Nama zona baru"><input className="field w-full" value={f.namaZona} data-testid="lp-tambah-nama-zona" onChange={(e) => set("namaZona")(e.target.value)} /></Isian></div>}
-        <div className="sm:col-span-3"><Isian label="Nama rak" ket={contoh ? `Mengikuti ${contoh.name}` : ""}><input className="field w-full" value={f.nama} data-testid="lp-tambah-nama" onChange={(e) => set("nama")(e.target.value)} /></Isian></div>
-        <div className="sm:col-span-3"><Isian label="Awalan kode kotak"><input className="field w-full font-mono" value={f.awalan} data-testid="lp-tambah-awalan" onChange={(e) => set("awalan")(awalanKode(e.target.value))} /></Isian></div>
-        <div className="sm:col-span-3"><Isian label="Berapa rak" ket={bulat(f.banyak) > 1 && baru.length ? `${baru[0].name} sampai ${baru[baru.length - 1].name}` : ""}><Bulat nilai={f.banyak} onUbah={set("banyak")} testId="lp-tambah-banyak" satuan="rak" /></Isian></div>
-        <div className="sm:col-span-2"><Isian label="Tingkat per rak"><Bulat nilai={f.rak} onUbah={set("rak")} testId="lp-tambah-rak" satuan="tingkat" /></Isian></div>
-        <div className="sm:col-span-2"><Isian label="Kotak per tingkat"><Bulat nilai={f.bin} onUbah={set("bin")} testId="lp-tambah-bin" satuan="kotak" /></Isian></div>
-        <div className="sm:col-span-2"><Isian label="Batas isi tiap kotak"><Bulat nilai={f.batas} onUbah={set("batas")} testId="lp-tambah-batas" satuan="roll" kosong="tanpa batas" /></Isian></div>
+        {zona === ZONA_BARU && <div className="sm:col-span-3"><Isian label="Nama baris baru"><input className="field w-full" value={f.namaZona} data-testid="lp-tambah-nama-zona" onChange={(e) => set("namaZona")(e.target.value)} /></Isian></div>}
+        <div className="sm:col-span-3"><Isian label="Nomor rak pertama" ket={f.contoh ? `Sesudah ${f.contoh}` : ""}><input className="field w-full font-mono" value={f.kode} data-testid="lp-tambah-kode" onChange={(e) => set("kode")(e.target.value.toUpperCase().replace(/[^A-Z0-9./-]/g, ""))} /></Isian></div>
+        <div className="sm:col-span-3"><Isian label="Berapa rak"><Bulat nilai={f.banyak} onUbah={set("banyak")} testId="lp-tambah-banyak" satuan="rak" /></Isian></div>
+        <div className="sm:col-span-3"><Isian label={f.dibagi ? "Batas isi tiap kotak" : "Batas isi tiap rak"}><Bulat nilai={f.batas} onUbah={set("batas")} testId="lp-tambah-batas" satuan="roll" kosong="tanpa batas" /></Isian></div>
+        <div className="flex items-end sm:col-span-6"><Centang label="Raknya bertingkat, dan tiap tingkat punya alamat sendiri" checked={f.dibagi} onChange={(e) => set("dibagi")(e.target.checked)} testId="lp-tambah-dibagi" /></div>
+        {f.dibagi && <div className="sm:col-span-3"><Isian label="Tingkat per rak"><Bulat nilai={f.tingkat} onUbah={set("tingkat")} testId="lp-tambah-tingkat" satuan="tingkat" /></Isian></div>}
+        {f.dibagi && <div className="sm:col-span-3"><Isian label="Kotak per tingkat"><Bulat nilai={f.kotak} onUbah={set("kotak")} testId="lp-tambah-kotak" satuan="kotak" /></Isian></div>}
         <p className="notice-bar !m-0 sm:col-span-6" role="status" data-testid="lp-tambah-ringkas">
-          {jumlah > BATAS_BIN ? `${formatQty(jumlah)} kotak terlalu banyak untuk sekali buat. Paling banyak ${formatQty(BATAS_BIN)}.`
-            : kembar.length ? `Kode ${kembar.slice(0, 3).join(", ")} sudah dipakai di gudang ini. Ganti awalan kodenya.`
-              : kode.length ? <span>{formatQty(kode.length)} kotak baru: <b className="font-mono">{kode[0]}</b>{kode.length > 1 && <> sampai <b className="font-mono">{kode[kode.length - 1]}</b></>}</span>
-                : "Isi nama rak, jumlah tingkat, dan jumlah kotaknya."}
+          {jumlah > BATAS_BIN ? `${formatQty(jumlah)} alamat terlalu banyak untuk sekali buat. Paling banyak ${formatQty(BATAS_BIN)}.`
+            : kembar.length ? `Kode ${kembar.slice(0, 3).join(", ")} sudah dipakai di gudang ini. Ganti nomor rak pertamanya.`
+              : kode.length ? <span>{f.dibagi ? `${formatQty(baru.length)} rak, ${formatQty(kode.length)} kotak: ` : `${formatQty(baru.length)} rak baru: `}<b className="font-mono">{kode[0]}</b>{kode.length > 1 && <> sampai <b className="font-mono">{kode[kode.length - 1]}</b></>}</span>
+                : "Isi nomor rak pertama dan berapa raknya."}
         </p>
       </div>
     </FormModal>
@@ -111,16 +117,16 @@ export function UbahZona({ zona, susunan, onClose, onHapus }) {
     if (await susunan.simpan((n) => { Object.assign(bagian(n, zona.id), { name: d.name.trim(), ...aturanDari(d, true) }); }, { sentuh: [zona.id] })) onClose();
   };
   const hapus = async () => {
-    if (!await askConfirm({ title: `Hapus ${zona.nama}?`, message: `${formatQty(zona.lemari.length)} rak dan ${formatQty(zona.jumlah.bin)} kotak di dalamnya ikut dihapus.`, confirmLabel: "Hapus zona", danger: true })) return;
+    if (!await askConfirm({ title: `Hapus ${zona.nama}?`, message: `${formatQty(zona.lemari.length)} rak di dalamnya ikut dihapus.`, confirmLabel: "Hapus baris", danger: true })) return;
     if (await susunan.simpan((n) => { n.splice(n.findIndex((z) => z.id === zona.id), 1); }, { sentuh: [zona.id], kabar: `${zona.nama} dihapus` })) onHapus();
   };
   return (
     <FormModal open onClose={onClose} testId="lp-zona" size="sm" title={`Ubah ${zona.nama}`} error={susunan.galat} busy={susunan.sibuk}
-      footer={Kaki({ hapus: <TombolHapus apa="zona" jumlah={zona.jumlah} sibuk={susunan.sibuk} onHapus={hapus} testId="lp-zona-hapus" />, sebab: sebabTetap(zona.jumlah), susunan, bisa: Boolean(d.name?.trim()), onSimpan: simpan, testId: "lp-zona-simpan" })}>
+      footer={Kaki({ hapus: <TombolHapus apa="baris" jumlah={zona.jumlah} sibuk={susunan.sibuk} onHapus={hapus} testId="lp-zona-hapus" />, sebab: sebabTetap(zona.jumlah), susunan, bisa: Boolean(d.name?.trim()), onSimpan: simpan, testId: "lp-zona-simpan" })}>
       <div className="space-y-3 text-fs-13">
-        <Isian label="Nama zona"><input className="field w-full" value={d.name || ""} data-testid="lp-zona-nama" onChange={(e) => setD({ ...d, name: e.target.value })} /></Isian>
-        <div><span className="field-label">Barang yang boleh disimpan di zona ini</span><NodeRulesEditor node={d} kind="zone" testId="lp-zona" judul={d.name} onChange={(v) => setD({ ...d, ...aturanDari(v, true) })} />
-          <span className="mt-1 block text-fs-12 text-kn-text-2">Berlaku untuk semua rak di zona ini.</span></div>
+        <Isian label="Nama baris"><input className="field w-full" value={d.name || ""} data-testid="lp-zona-nama" onChange={(e) => setD({ ...d, name: e.target.value })} /></Isian>
+        <div><span className="field-label">Barang yang boleh disimpan di baris ini</span><NodeRulesEditor node={d} kind="zone" testId="lp-zona" judul={d.name} onChange={(v) => setD({ ...d, ...aturanDari(v, true) })} />
+          <span className="mt-1 block text-fs-12 text-kn-text-2">Berlaku untuk semua rak di baris ini.</span></div>
       </div>
     </FormModal>
   );
@@ -134,6 +140,9 @@ export function UbahLemari({ lemari, zones, susunan, onClose, onHapus, onPindah 
   const ubah = (fn) => setD((s) => { const n = salin(s); fn(n); return n; });
   const semua = d.levels.flatMap((l) => l.bins);
   const kosong = semua.some((b) => !(b.code || "").trim());
+  const [dibagi, setDibagi] = useState(semua.length !== 1);   // rak biasa: satu alamat, tingkatnya tidak ditampilkan
+  const satu = !dibagi ? d.levels.flatMap((l, li) => l.bins.map((b, bi) => ({ li, bi, b })))[0] : null;
+  const ubahSatu = (isian) => ubah((n) => { Object.assign(n.levels[satu.li].bins[satu.bi], isian); });
   const simpan = async () => {
     const ok = await susunan.simpan((n) => {
       const asal = n.find((z) => z.racks.some((r) => r.id === lemari.id)), i = asal.racks.findIndex((r) => r.id === lemari.id);
@@ -141,7 +150,7 @@ export function UbahLemari({ lemari, zones, susunan, onClose, onHapus, onPindah 
       if (zona === asal.id) asal.racks[i] = isiBaru;
       else {
         const tuju = bagian(n, zona);
-        if (!tuju) return "Zona tujuannya sudah dihapus orang lain. Pilih zona lain.";
+        if (!tuju) return "Baris tujuannya sudah dihapus orang lain. Pilih baris lain.";
         asal.racks.splice(i, 1); tuju.racks.push(isiBaru);
       }
       return undefined;
@@ -149,30 +158,34 @@ export function UbahLemari({ lemari, zones, susunan, onClose, onHapus, onPindah 
     if (ok) { if (zona !== lemari.zona) onPindah(zona); onClose(); }
   };
   const hapus = async () => {
-    if (!await askConfirm({ title: `Hapus ${lemari.nama}?`, message: `${formatQty(lemari.jumlah.bin)} kotak kosong di dalamnya ikut dihapus.`, confirmLabel: "Hapus rak", danger: true })) return;
+    if (!await askConfirm({ title: `Hapus ${lemari.nama}?`, message: lemari.jumlah.bin > 1 ? `${formatQty(lemari.jumlah.bin)} kotak kosong di dalamnya ikut dihapus.` : "Label raknya tidak berlaku lagi.", confirmLabel: "Hapus rak", danger: true })) return;
     if (await susunan.simpan((n) => { const z = n.find((x) => x.racks.some((r) => r.id === lemari.id)); z.racks.splice(z.racks.findIndex((r) => r.id === lemari.id), 1); }, { sentuh: [lemari.id], kabar: `${lemari.nama} dihapus` })) onHapus();
   };
   return (
-    <FormModal open onClose={onClose} testId="lp-lemari" size="lg" title={`Ubah ${lemari.nama}`} error={susunan.galat} busy={susunan.sibuk}
+    <FormModal open onClose={onClose} testId="lp-lemari" size={dibagi ? "lg" : "md"} title={`Ubah ${lemari.nama}`} error={susunan.galat} busy={susunan.sibuk}
       footer={Kaki({ hapus: <TombolHapus apa="rak" jumlah={lemari.jumlah} sibuk={susunan.sibuk} onHapus={hapus} testId="lp-lemari-hapus" />, sebab: sebabTetap(lemari.jumlah), susunan, bisa: Boolean(d.name?.trim()) && !kosong, onSimpan: simpan, testId: "lp-lemari-simpan" })}>
       <div className="space-y-4 text-fs-13">
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className={`grid gap-3 ${dibagi ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
           <Isian label="Nama rak"><input className="field w-full" value={d.name || ""} data-testid="lp-lemari-nama" onChange={(e) => setD({ ...d, name: e.target.value })} /></Isian>
-          <Isian label="Zona"><KNSelect data-testid="lp-lemari-zona" value={zona} onValueChange={setZona} className="field w-full" options={zones.map((z) => ({ value: z.id, label: z.name }))} /></Isian>
-          <Isian label="Batas isi semua kotak">
+          <Isian label="Baris"><KNSelect data-testid="lp-lemari-zona" value={zona} onValueChange={setZona} className="field w-full" options={zones.map((z) => ({ value: z.id, label: z.name }))} /></Isian>
+          {satu && <Isian label="Kode di label" ket={satu.b.code !== lemari.rak[satu.li]?.bins[satu.bi]?.kode ? "Cetak ulang labelnya sesudah disimpan." : ""}>
+            <input className="field w-full font-mono" value={satu.b.code || ""} data-testid="lp-lemari-kode" onChange={(e) => ubahSatu({ code: e.target.value })} /></Isian>}
+          {satu && <Isian label="Batas isi"><Bulat nilai={satu.b.capacity_rolls || ""} onUbah={(v) => ubahSatu({ capacity_rolls: v || null })} testId="lp-lemari-batas-satu" satuan="roll" kosong="tanpa batas" /></Isian>}
+          {dibagi && <Isian label="Batas isi semua kotak">
             <span className="flex gap-1.5">
               <Bulat nilai={batas} onUbah={setBatas} testId="lp-lemari-batas" satuan="roll" kosong="tanpa batas" className="flex-1" />
               <Button testId="lp-lemari-batas-pasang" onClick={() => ubah((n) => n.levels.forEach((l) => l.bins.forEach((b) => { b.capacity_rolls = bulat(batas) || null; })))}>Pasang</Button>
             </span>
-          </Isian>
+          </Isian>}
         </div>
         <div><span className="field-label">Barang yang boleh disimpan di rak ini</span><NodeRulesEditor node={d} kind="rack" testId="lp-lemari" judul={d.name} onChange={(v) => setD({ ...d, ...aturanDari(v) })} /></div>
-        {d.levels.map((l, li) => (
+        {!dibagi && <Button jenis="teks" testId="lp-lemari-dibagi" onClick={() => setDibagi(true)}>Bagi rak ini menjadi beberapa tingkat</Button>}
+        {dibagi && d.levels.map((l, li) => (
           <section key={l.id} className="kn-bagian" data-testid={`lp-rak-${li}`}>
             <div className="kn-bagian-kepala !flex-wrap">
               <span className="flex min-w-0 flex-1 items-center gap-2"><input className="field !w-40" aria-label="Nama tingkat" value={l.name || ""} data-testid={`lp-rak-${li}-nama`} onChange={(e) => ubah((n) => { n.levels[li].name = e.target.value; })} />
                 <NodeRulesEditor node={l} kind="level" testId={`lp-rak-${li}`} judul={l.name} onChange={(v) => ubah((n) => { Object.assign(n.levels[li], aturanDari(v)); })} /></span>
-              <Button kecil icon={Plus} testId={`lp-rak-${li}-bin`} onClick={() => ubah((n) => { n.levels[li].bins.push({ id: uid("bin"), code: kodeBerikut(n.levels[li].bins, `${awalanKode(d.name)}-L${li + 1}`), capacity_rolls: n.levels[li].bins.slice(-1)[0]?.capacity_rolls || null, function: "", rules: {} }); })}>Tambah kotak</Button>
+              <Button kecil icon={Plus} testId={`lp-rak-${li}-bin`} onClick={() => ubah((n) => { n.levels[li].bins.push({ id: uid("bin"), code: kodeBerikut(n.levels[li].bins, `${namaPendek(d.name).toUpperCase()}-L${li + 1}`), capacity_rolls: n.levels[li].bins.slice(-1)[0]?.capacity_rolls || null, function: "", rules: {} }); })}>Tambah kotak</Button>
               <IconButton kecil icon={Trash2} label={l.bins.some((b) => isi[b.id]) ? `${l.name} masih berisi roll` : `Hapus ${l.name}`} disabled={l.bins.some((b) => isi[b.id])} testId={`lp-rak-${li}-hapus`} onClick={() => ubah((n) => { n.levels.splice(li, 1); })} />
             </div>
             <ResponsiveTable testId={`lp-rak-${li}-tabel`} rows={l.bins} halaman={false} kolomPemilik={false} aksiKosong={false} empty={`Belum ada kotak di ${l.name}.`} actionsHeader=""
@@ -184,33 +197,33 @@ export function UbahLemari({ lemari, zones, susunan, onClose, onHapus, onPindah 
               actions={(b) => <IconButton kecil icon={Trash2} disabled={Boolean(isi[b.id])} label={isi[b.id] ? `Kotak ${b.code} masih berisi roll` : `Hapus kotak ${b.code}`} testId={`lp-bin-${b.id}-delete`} onClick={() => ubah((n) => { n.levels[li].bins = n.levels[li].bins.filter((x) => x.id !== b.id); })} />} />
           </section>
         ))}
-        <Button icon={Plus} testId="lp-lemari-tambah-rak" onClick={() => ubah((n) => { n.levels.push({ id: uid("level"), name: n.levels.length ? namaBerikut(n.levels[n.levels.length - 1].name) : "Tingkat 1", function: "", rules: {}, bins: [] }); })}>Tambah tingkat</Button>
+        {dibagi && <Button icon={Plus} testId="lp-lemari-tambah-rak" onClick={() => ubah((n) => { n.levels.push({ id: uid("level"), name: n.levels.length ? namaBerikut(n.levels[n.levels.length - 1].name) : "Tingkat 1", function: "", rules: {}, bins: [] }); })}>Tambah tingkat</Button>}
       </div>
     </FormModal>
   );
 }
 
-/** Batas isi untuk semua kotak di satu rak atau satu zona sekaligus. Bawaannya hanya kotak yang belum punya batas, supaya yang sudah diatur tidak tertimpa. */
+/** Batas isi untuk satu rak, satu baris, atau seluruh gudang sekaligus. Bawaannya hanya yang belum punya batas, supaya yang sudah diatur tidak tertimpa. */
 export function IsiBatas({ tujuan, susunan, onClose }) {
   const [batas, setBatas] = useState("");
   const [timpa, setTimpa] = useState(false);
-  const j = tujuan.jumlah, kena = timpa ? j.bin : j.tanpaBatas;
+  const j = tujuan.jumlah, kena = timpa ? j.bin : j.tanpaBatas, kata = tujuan.kotak ? "kotak" : "rak";
   const simpan = async () => {
     const ok = await susunan.simpan((n) => {
-      const x = bagian(n, tujuan.id);
+      const x = tujuan.id ? bagian(n, tujuan.id) : { racks: n.flatMap((z) => z.racks) };
       if (!x) return "Bagian ini sudah dihapus orang lain. Tutup jendela ini, lalu lihat susunan terbarunya.";
       (x.racks || [x]).forEach((r) => r.levels.forEach((l) => l.bins.forEach((b) => { if (timpa || !b.capacity_rolls) b.capacity_rolls = bulat(batas); })));
       return undefined;
-    }, { sentuh: [tujuan.id], kabar: `Batas isi ${formatQty(kena)} kotak tersimpan` });
+    }, { sentuh: tujuan.id ? [tujuan.id] : [], kabar: `Batas isi ${formatQty(kena)} ${kata} tersimpan` });
     if (ok) onClose();
   };
   return (
-    <FormModal open onClose={onClose} testId="lp-batas" size="sm" title={`Batas isi ${tujuan.nama}`} subtitle="Paling banyak berapa roll di satu kotak. Dengan batas ini sisa tempatnya terhitung."
+    <FormModal open onClose={onClose} testId="lp-batas" size="sm" title={`Batas isi ${tujuan.nama}`} subtitle={`Paling banyak berapa roll di satu ${kata}. Dengan batas ini sisa tempatnya terhitung.`}
       onSubmit={simpan} submitLabel="Simpan batas" submitDisabled={!(bulat(batas) > 0) || !kena} busy={susunan.sibuk} error={susunan.galat}>
       <div className="space-y-3 text-fs-13">
-        <Isian label="Batas isi tiap kotak"><Bulat nilai={batas} onUbah={setBatas} testId="lp-batas-nilai" satuan="roll" /></Isian>
-        {j.tanpaBatas < j.bin && <Centang label={`Ganti juga ${formatQty(j.bin - j.tanpaBatas)} kotak yang sudah punya batas`} checked={timpa} onChange={(e) => setTimpa(e.target.checked)} testId="lp-batas-timpa" />}
-        <p className="text-kn-text-2" data-testid="lp-batas-ringkas">Berlaku untuk {formatQty(kena)} kotak.</p>
+        <Isian label={`Batas isi tiap ${kata}`}><Bulat nilai={batas} onUbah={setBatas} testId="lp-batas-nilai" satuan="roll" /></Isian>
+        {j.tanpaBatas < j.bin && <Centang label={`Ganti juga ${formatQty(j.bin - j.tanpaBatas)} ${kata} yang sudah punya batas`} checked={timpa} onChange={(e) => setTimpa(e.target.checked)} testId="lp-batas-timpa" />}
+        <p className="text-kn-text-2" data-testid="lp-batas-ringkas">Berlaku untuk {formatQty(kena)} {kata}.</p>
       </div>
     </FormModal>
   );

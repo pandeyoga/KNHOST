@@ -45,6 +45,7 @@ STRUCTURE_KEYS = {"zones", "sharing_mode", "entity_ids", "site_id", "roles", "st
 class StructurePayload(BaseModel):
     zones: List[Dict[str, Any]] = []
     migration_reason: str = ""   # L10 LN-100-T03 — wajib bila bin berisi stok/tugas dipindah induk atau kapasitas di bawah isi
+    tanda: Optional[List[Dict[str, Any]]] = None   # GUDANG-2 — tanda di denah (pintu, area muat); None = tidak diubah
     rev: Optional[int] = None    # GUDANG-2 — nomor susunan yang dilihat layar; berbeda = 409, susunan orang lain tidak tertimpa
 
 
@@ -162,7 +163,7 @@ async def put_warehouse_structure(warehouse_id: str, payload: StructurePayload, 
                                action="menata struktur binnya")
     from services import warehouse_profile_service as whp   # PREP-C — bentuk simpan zona (rak/lantai)
     wh = await save_warehouse_structure(warehouse_id, whp.validate_zone_forms(payload.zones),
-                                        migration_reason=payload.migration_reason, actor_name=actor["name"], rev=payload.rev)
+                                        migration_reason=payload.migration_reason, actor_name=actor["name"], rev=payload.rev, tanda=payload.tanda)
     await audit(actor["name"], "warehouse_structure_updated", "warehouse", warehouse_id,
                 {"zones": len(payload.zones), "migration": (wh.get("_migration") or {}).get("id", "")},
                 reason=payload.migration_reason)

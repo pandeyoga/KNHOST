@@ -23,10 +23,11 @@ export default function useSusunan({ whId, loc, muat }) {
     try {
       for (let coba = 0; coba < 6; coba += 1) {
         const zones = salin(normalizeZones(dasar.zones));
-        const pesan = ubah(zones);
+        const isi = {};                      // `isi.tanda` = tanda di denah, hanya dikirim bila diubah
+        const pesan = ubah(zones, isi);
         if (typeof pesan === "string") { setGalat(pesan); return false; }
         try {
-          await axios.put(`${API}/warehouses/${whId}/structure`, { zones, rev: dasar.rev, migration_reason: alasan });
+          await axios.put(`${API}/warehouses/${whId}/structure`, { zones, rev: dasar.rev, migration_reason: alasan, ...isi });
           notifySuccess(kabar, alasan ? "Perpindahan alamatnya ikut tercatat." : "");
           await muat();
           return true;

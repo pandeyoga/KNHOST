@@ -476,7 +476,8 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   `location_service.save_warehouse_structure` dengan nomor yang dilihat pengirimnya (`zones_rev`); berbeda = 409 dan layar memasang perubahannya di
   susunan terbaru, kecuali bagian yang sama sudah diubah orang lain. Kotak yang dihapus dikunci dengan kunci yang sama dengan menaruh roll, jadi tidak
   ada roll di alamat yang sudah tidak ada. Menaruh roll lewat `putaway_roll`: roll yang sedang dipindah gudang ditolak. Lokasi Rak paling banyak empat
-  tab, gudangnya dipilih di bilah atas saja, dan istilahnya Zona, Rak, Tingkat, Kotak. Pemeriksa: `scripts/guardrails/verify_susunan_gudang.py`.
+  tab dan gudangnya dipilih di bilah atas saja. Alamat rak = baris dan nomor rak (A-01); tingkat dan kotak hanya tampil di rak yang memang dibagi.
+  Letak rak di denah (`racks[].pos`) disimpan lewat pintu yang sama; yang belum digeser diatur otomatis. Pemeriksa: `scripts/guardrails/verify_susunan_gudang.py`.
   Uji: `tests_mem/test_GUDANG2_rak.py`, `tests/test_bp_GUDANG2_mongo.py` (MongoDB asli), `features/__tests__/gudang2SusunanGudang.test.js`.
 - **INV-HPP-ROLL-01 — harga pokok roll yang masih kosong diisi Keuangan lewat satu pintu (U08).** `services/harga_pokok_roll.isi`, izin
   `costing.set`: per PT, per artikel, warna, dan mutu roll (BS terpisah), ditulis hanya ke roll yang harga barangnya masih kosong

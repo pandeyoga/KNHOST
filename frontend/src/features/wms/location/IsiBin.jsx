@@ -1,12 +1,11 @@
 /**
- * Roll di satu kotak, atau roll yang belum punya rak (`bin` kosong). Beberapa roll dicentang, atau satu kedatangan dipilih sekaligus, lalu ditaruh sekali
- * jalan; satu pintu dengan HP (`PutawayPopup`). Semua PT di gudang itu tampil dengan PT pemiliknya.
+ * Roll di satu rak, atau roll yang belum punya rak (`bin` kosong). Yang belum punya rak dimulai dari dokumen kedatangannya: menekan satu kedatangan memilih
+ * semua rollnya, lalu ditaruh sekali jalan ke satu atau beberapa rak; satu pintu dengan HP (`PutawayPopup`). Semua PT di gudang itu tampil dengan PT pemiliknya.
  */
-import { useEffect, useMemo, useState } from "react";
-import { ArrowRightLeft, MapPin } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowRightLeft, MapPin, Truck } from "lucide-react";
 import Button from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
-import FilterSelect from "../../../components/FilterSelect";
 import ListToolbar from "../../../components/ListToolbar";
 import PaginationBar from "../../../components/PaginationBar";
 import ResponsiveTable from "../../../components/ResponsiveTable";
@@ -26,6 +25,7 @@ function halangan(r) {
   if (!r.bin_id && Number(r.length_reserved) > 0) return "Ada potongan yang belum dikonfirmasi";
   return "";
 }
+const TAMPIL_DATANG = 5;
 const SEKALI = 200;   // roll paling banyak untuk sekali taruh; ditaruh satu per satu lewat pintu yang sama
 const TAHAN = new Set(["quarantine", "hold", "blocked", "damaged"]);
 const ditahan = (r) => Boolean(r.inspection?.hold?.held) || TAHAN.has(r.status);
@@ -37,13 +37,15 @@ export default function IsiBin({ whId, bin, awalCari = "", judul, segar = 0, bin
   const [rinci, setRinci] = useState("");
   const [asal, setAsal] = useState("");           // dokumen kedatangan yang dipilih
   const [datang, setDatang] = useState([]);
+  const [semuaDatang, setSemuaDatang] = useState(false);
   const [mengumpul, setMengumpul] = useState(false);
   const [galat, setGalat] = useState("");
   const params = useMemo(() => ({ warehouse_id: whId, bin_id: bin?.id || "", scope: "physical", ...(asal && !bin ? { asal } : {}) }), [whId, bin?.id, asal]);
   const daftar = usePagedList("/inventory/rolls", { pageSize: 25, params, search: cari });
   const { refresh } = daftar;
   useEffect(() => { setCari(awalCari); }, [awalCari, bin?.id]);
-  useEffect(() => { setPilih({}); setGalat(""); }, [bin?.id, cari, asal]);
+  const ambil = useRef("");                       // kedatangan yang baru ditekan: semua rollnya langsung dipilih
+  useEffect(() => { setPilih({}); setGalat(""); if (ambil.current && ambil.current === asal) { ambil.current = ""; pilihSemua(); } }, [bin?.id, cari, asal]);
   useEffect(() => { setAsal(""); }, [whId, bin?.id]);
   useEffect(() => {
     if (bin) { setDatang([]); return undefined; }
@@ -57,7 +59,6 @@ export default function IsiBin({ whId, bin, awalCari = "", judul, segar = 0, bin
   const bisa = daftar.items.filter((r) => !halangan(r));
   const semua = bisa.length > 0 && bisa.every((r) => pilih[r.id]);
   const centang = (r, ya) => setPilih((s) => { const n = { ...s }; if (ya) n[r.id] = r; else delete n[r.id]; return n; });
-  const kata = bin ? "Pindah" : "Taruh di rak";
   // Satu kedatangan atau hasil cari yang lebih dari satu halaman: dikumpulkan dari server, yang belum bisa ditaruh dilewati.
   const pilihSemua = async () => {
     setMengumpul(true); setGalat("");
@@ -87,6 +88,20 @@ export default function IsiBin({ whId, bin, awalCari = "", judul, segar = 0, bin
   ];
   return (
     <div data-testid="lp-isi-bin" className="min-w-0">
+      {!bin && datang.length > 0 && (
+        <section aria-label="Kedatangan" data-testid="lp-isi-kedatangan">
+          {(asal ? datang.filter((d) => d.kunci === asal) : semuaDatang ? datang : datang.slice(0, TAMPIL_DATANG)).map((d) => (
+            <button key={d.kunci} type="button" className={`kn-baris-peta ${asal === d.kunci ? "row-focus" : ""}`} aria-pressed={asal === d.kunci} data-testid={`lp-datang-${d.kunci}`}
+              onClick={() => { if (asal === d.kunci) { setAsal(""); return; } ambil.current = bolehTaruh ? d.kunci : ""; setCari(""); setAsal(d.kunci); }}>
+              <Truck size={15} className="shrink-0 text-kn-text-2" aria-hidden="true" />
+              <span className="min-w-0 flex-1"><b className="block truncate">{d.nomor || d.jenis}</b><span className="block text-fs-12 text-kn-text-2">{[d.po && d.po !== d.nomor && d.po, d.nomor && d.jenis, d.tanggal && formatDateShort(d.tanggal)].filter(Boolean).join(", ")}</span></span>
+              <span className="shrink-0 font-semibold tabular-nums">{formatQty(d.roll)} roll</span>
+            </button>
+          ))}
+          {asal ? <button type="button" className="link-button mx-3.5 my-2" data-testid="lp-datang-semua" onClick={() => setAsal("")}>Lihat semua kedatangan</button>
+            : datang.length > TAMPIL_DATANG && <button type="button" className="link-button mx-3.5 my-2" data-testid="lp-datang-lagi" onClick={() => setSemuaDatang((v) => !v)}>{semuaDatang ? "Ringkas" : `${formatQty(datang.length - TAMPIL_DATANG)} kedatangan lagi`}</button>}
+        </section>
+      )}
       <ListToolbar testId="lp-isi-bilah" judul={judul} count={daftar.loading && !daftar.items.length ? "" : `${formatQty(daftar.total)} roll`}
         actions={terpilih.length > 0
           ? (
@@ -96,21 +111,16 @@ export default function IsiBin({ whId, bin, awalCari = "", judul, segar = 0, bin
             </>
           ) : bisaSemua ? <Button testId="lp-isi-pilih-semua" sibuk={mengumpul} onClick={pilihSemua}>{daftar.total > SEKALI ? `Pilih ${SEKALI} roll pertama` : `Pilih semua ${formatQty(daftar.total)} roll`}</Button> : aksi}>
         <SearchInput value={cari} onChange={setCari} placeholder="Cari roll, barang, atau lot" testId="lp-isi-cari" />
-        {!bin && datang.length > 0 && (
-          <FilterSelect value={asal} onChange={setAsal} ariaLabel="Kedatangan" testId="lp-isi-kedatangan" className="max-w-[300px]" options={[{ key: "", label: "Semua kedatangan" },
-            ...datang.map((d) => ({ key: d.kunci, label: [d.nomor || d.jenis, d.tanggal && formatDateShort(d.tanggal)].filter(Boolean).join(", "), count: `${formatQty(d.roll)} roll` }))]} />)}
       </ListToolbar>
       {galat && <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="lp-isi-galat" />}
       <ResponsiveTable testId="lp-isi-tabel" rows={daftar.items} columns={kolom} rowTestId={(r) => `lp-isi-${r.id}`} what="roll" aksiKosong={false}
         loading={daftar.loading && !daftar.items.length} error={daftar.error || null} onRetry={refresh} filtered={Boolean(cari || asal)} onReset={() => { setCari(""); setAsal(""); }}
-        empty={kosong || (bin ? `Kotak ${bin.kode} masih kosong.` : "Semua roll di gudang ini sudah punya rak.")}
+        empty={kosong || (bin ? `Rak ${bin.kode} masih kosong.` : "Semua roll di gudang ini sudah punya rak.")}
         onRowClick={bolehRiwayat ? (r) => setRinci(r.id) : undefined}
-        actions={bolehTaruh ? (r) => { const h = halangan(r); return (
-          <Button kecil testId={`lp-isi-aksi-${r.id}`} disabled={Boolean(h)} title={h || undefined} onClick={() => setPindah([r])}>{kata}</Button>); } : undefined}
         footer={(
           <PaginationBar testId="lp-isi-pager" label="roll" page={daftar.page} pageSize={daftar.pageSize} total={daftar.total} hasMore={daftar.hasMore} loading={daftar.loading}
             onPrev={daftar.prev} onNext={daftar.next} onPageSize={daftar.setPageSize} pageSizeOptions={[25, 50, 100]}
-            exportSpec={{ dataset: "inventory_rolls", label: bin ? `isi-kotak-${bin.kode}` : "belum-punya-rak",
+            exportSpec={{ dataset: "inventory_rolls", label: bin ? `isi-rak-${bin.kode}` : "belum-punya-rak",
               filters: [["warehouse_id", "eq", whId], bin ? ["bin_id", "eq", bin.id] : ["bin_id", "empty"], ["length_remaining", "gt", 0]] }} />)} />
       {pindah && (
         <PutawayPopup rolls={pindah} binOptions={binOptions} canOverride={canOverride} onClose={() => setPindah(null)}

@@ -1,6 +1,6 @@
 /**
- * Stok per rak: Zona, Rak, Tingkat, Kotak dari saldo roll. Angka induk = jumlah anaknya, dipisah per satuan. Mencari kode atau memilih keadaan kotak
- * (kosong, penuh) mengganti pohonnya dengan daftar kotaknya.
+ * Stok per rak: baris dan nomor rak dari saldo roll; tingkat dan kotaknya hanya di rak yang memang dibagi. Angka induk = jumlah anaknya, dipisah per
+ * satuan. Mencari kode atau memilih keadaan rak (kosong, penuh) mengganti pohonnya dengan daftar raknya.
  */
 import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
@@ -17,7 +17,7 @@ import { namaTingkat, q } from "./locUtils";
 import SaringanPt from "../../../components/SaringanPt";
 import { useEntityScope } from "../../../context/EntityScopeContext";
 
-const KIND = { zone: "Zona", lemari: "Rak", rak: "Tingkat", bin: "Kotak" };
+const KIND = { zone: "Baris", lemari: "Rak", rak: "Tingkat", bin: "Kotak" };
 const NAMA = { orphan: "Alamat tak terdaftar", unassigned: "Belum punya rak" };
 const COLS = [["available", "Tersedia"], ["reserved", "Dipesan"], ["qc_hold", "Ditahan"], ["wip", "Diproses"], ["in_transit", "Di jalan"], ["total", "Total"]];
 
@@ -29,9 +29,10 @@ function Units({ byUnit, field }) {
 const kolomAngka = COLS.map(([key, header]) => ({ key, header, align: "right", mobile: key === "total" ? "amount" : "field",
   render: (n) => <Units byUnit={n.by_unit} field={key} /> }));
 
+const alamat = (n) => (n.kind === "bin" ? 1 : (n.children || []).reduce((t, x) => t + alamat(x), 0));
 /** Pohon menjadi baris; anak hanya ikut bila induknya terbuka. */
 function baris(node, depth, terbuka, out = []) {
-  const kids = node.children || [];
+  const kids = node.kind === "lemari" && alamat(node) <= 1 ? [] : node.children || [];   // rak tanpa tingkat = satu alamat
   const buka = kids.length > 0 && terbuka(node, depth);
   out.push({ ...node, depth, kids: kids.length, buka });
   if (buka) kids.forEach((c) => baris(c, depth + 1, terbuka, out));
@@ -44,7 +45,7 @@ export default function StockTreePanel({ whId, ownerOptions = [], owner: pt = ""
   const [data, setData] = useState(null);
   const [err, setErr] = useState(null);
   const [cari, setCari] = useState("");
-  const [isi, setIsi] = useState("");     // keadaan kotak: "" | terisi | kosong | penuh
+  const [isi, setIsi] = useState("");     // keadaan rak: "" | terisi | kosong | penuh
   const [ubah, setUbah] = useState({});   // id → dibuka/ditutup oleh pengguna; bawaan: gudang terbuka
   useEffect(() => { setOwner(pt); }, [pt]);
   const load = (diam) => {
@@ -57,22 +58,26 @@ export default function StockTreePanel({ whId, ownerOptions = [], owner: pt = ""
   useEffect(() => { if (segar > 1) load(true); }, [segar]); // eslint-disable-line
   const t = cari.trim().toLowerCase();
   const rak = useMemo(() => (t || isi ? bins.filter((b) => (!isi || KEADAAN[isi](b)) && (!t || `${b.code} ${b.path}`.toLowerCase().includes(t))) : null), [bins, t, isi]);
-  const batas = useMemo(() => Object.fromEntries(bins.filter((b) => b.capacity_rolls).map((b) => [b.bin_id, b.capacity_rolls])), [bins]);
+  const batas = useMemo(() => {   // per alamat, dan per rak bila raknya hanya satu alamat
+    const n = {};
+    bins.forEach((b) => { n[b.rack_id] = (n[b.rack_id] || 0) + 1; });
+    return Object.fromEntries(bins.filter((b) => b.capacity_rolls).flatMap((b) => [[b.bin_id, b.capacity_rolls], ...(n[b.rack_id] === 1 ? [[b.rack_id, b.capacity_rolls]] : [])]));
+  }, [bins]);
   const banyak = (k) => bins.filter(KEADAAN[k]).length;
   const rows = useMemo(() => (data?.tree ? baris(data.tree, 0, (n, d) => ubah[n.id] ?? d < 1) : []), [data, ubah]);
   const owners = data?.tree?.by_owner || [];
   return (
     <div className="space-y-2" data-testid="stock-tree-panel">
-      <ListToolbar testId="stock-tree-bar" count={rak ? `${formatQty(rak.length)} kotak` : ""}>
-        <SearchInput value={cari} onChange={setCari} placeholder="Cari kode atau alamat kotak" testId="lp-bin-search" />
-        <FilterSelect value={isi} onChange={setIsi} ariaLabel="Keadaan kotak" testId="lp-bin-filter" options={[
-          { key: "", label: "Semua kotak" }, { key: "terisi", label: "Terisi", count: banyak("terisi") },
+      <ListToolbar testId="stock-tree-bar" count={rak ? `${formatQty(rak.length)} rak` : ""}>
+        <SearchInput value={cari} onChange={setCari} placeholder="Cari kode atau alamat rak" testId="lp-bin-search" />
+        <FilterSelect value={isi} onChange={setIsi} ariaLabel="Keadaan rak" testId="lp-bin-filter" options={[
+          { key: "", label: "Semua rak" }, { key: "terisi", label: "Terisi", count: banyak("terisi") },
           { key: "kosong", label: "Kosong", count: banyak("kosong") }, { key: "penuh", label: "Penuh", count: banyak("penuh") }]} />
         {menuGudang ? <SaringanPt testId="stock-tree-owner" /> : (
           <FilterSelect value={owner} onChange={setOwner} ariaLabel="PT pemilik" testId="stock-tree-owner"
             options={[{ key: "", label: "Semua PT" }, ...ownerOptions.map((o) => ({ key: o.value, label: o.label }))]} />
         )}
-        <HelpTip testId="stock-tree-help" text="Dihitung dari saldo roll. Angka zona, rak, dan tingkat adalah jumlah isinya. Kain yang ditahan pemeriksaan tidak dihitung tersedia. Ketuk nama untuk membuka isinya." />
+        <HelpTip testId="stock-tree-help" text="Dihitung dari saldo roll. Angka baris dan rak adalah jumlah isinya. Kain yang ditahan pemeriksaan tidak dihitung tersedia. Ketuk nama untuk membuka isinya." />
       </ListToolbar>
       {rak ? <BinOccupancyGrid bins={rak} milikPt={milikPt} namaPt={namaPt} onReset={() => { setCari(""); setIsi(""); }} />
         : <ResponsiveTable halaman={false} testId="stock-tree" rows={rows} rowTestId={(n) => `st-node-${n.id}`} what="stok per rak" loading={!data && !err} error={err} onRetry={load}
