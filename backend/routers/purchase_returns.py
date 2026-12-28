@@ -250,17 +250,21 @@ async def fill_purchase_return_price(return_id: str, payload: PurchaseReturnPric
 async def approve_purchase_return(return_id: str, request: Request,
                                   payload: PurchaseReturnDecision = PurchaseReturnDecision()) -> Dict[str, Any]:
     user = await require_permission(request, "purchase_return", "approve")
-    from services.nilai_retur_beli import terkini
-    cur = await terkini(await _guard(return_id, request))   # PP-12 — batas wewenang diperiksa atas nilai yang akan dibukukan
+    from services import nilai_retur_beli as _nilai
+    tersimpan = await _guard(return_id, request)
+    cur = await _nilai.terkini(tersimpan)   # PP-12 — batas wewenang diperiksa atas nilai yang akan dibukukan
     await _aps.guard_door("purchase_return", user, doc=cur)   # KP-T4 — Aturan Persetujuan
     # KF-T6 — pembuat ≠ penyetuju dari `kontrol.retur_pembelian.*` (bawaan satu orang). Hanya keputusan baru
     # (draf/menunggu); lanjutan jurnal gagal (IX-17) bukan keputusan.
     nilai = float(cur.get("grand_total") or cur.get("total_amount") or 0)
-    if (cur or {}).get("status") in ("draft", "pending_approval"):
+    dilihat = tersimpan.get("grand_total") if payload.nilai_dilihat is None else payload.nilai_dilihat
+    if cur.get("status") in ("draft", "pending_approval"):
         from services import dual_control as _dc
         await _dc.tolak_bila_pelaku_sama("retur_pembelian", cur, user, cur.get("entity_id", ""), nominal=nilai, pengaju=retur_tanpa_harga.pengaju(cur))
     try:
-        doc = await svc.approve_and_adjust_stock(return_id, approved_by=user.get("name", "Admin"), notes=payload.notes, nilai_diperiksa=nilai)
+        doc = await svc.approve_and_adjust_stock(return_id, approved_by=user.get("name", "Admin"), notes=payload.notes, nilai_diperiksa=dilihat)
+    except _nilai.AngkaBerubah as e:
+        raise HTTPException(status_code=409, detail={"code": "angka_berubah", "message": str(e)})
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     await audit(user.get("name", ""), "purchase_return_approved", "purchase_return", return_id,

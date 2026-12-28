@@ -107,6 +107,8 @@ async def test_retur_lama_yang_menunggu_tidak_melebihi_tagihannya(klien, kepala_
     await db.purchase_returns.update_one({"id": x["id"]}, {"$unset": {"tagihan_dasar": "", "belum_ditagih": "", "nilai_belum_ditagih": ""}, "$set": {
         "items.0.price": 12_000, "items.0.subtotal": 1_200_000, "total_amount": 1_200_000, "ppn_amount": 132_000, "grand_total": 1_332_000}})
     r = await _setujui(klien, kepala_admin, x)
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "angka_berubah", r.text   # yang dilihat 1.332.000: nilai barunya dilihat dulu
+    r = await _setujui(klien, kepala_admin, x)
     assert r.status_code == 200 and r.json()["grand_total"] == 1_110_000, r.text
     assert (await _hutang(db, p["id"]), await sisa_po(p["id"])) == (0, 0)
 
@@ -121,7 +123,8 @@ async def test_rincian_retur_yang_menunggu_menampilkan_nilai_terbarunya(klien, k
     assert (await tagih_po(klien, bahan, p, 100, 9_700, setujui=kepala_admin)).status_code == 200
     y = (await klien.get(f"/api/purchase-returns/{x['id']}", headers=kepala_admin)).json()
     assert (y["belum_ditagih"], y["grand_total"]) == (False, 1_076_700)
-    assert (await _setujui(klien, kepala_admin, x)).json()["grand_total"] == 1_076_700
+    r = await klien.post(f"/api/purchase-returns/{x['id']}/approve", headers=kepala_admin, json={"nilai_dilihat": y["grand_total"]})
+    assert r.json()["grand_total"] == 1_076_700
 
 
 # ── kunci PO ─────────────────────────────────────────────────────────────────────────────────────────────────────────

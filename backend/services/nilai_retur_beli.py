@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
+from core_utils import now_iso
 from db import db
 from services import retur_tanpa_harga as _harga
 from services.isi_tagihan import bagi_per_po, baris_po, sen, tagihan_dibukukan
@@ -24,6 +25,14 @@ from services.purchase_return_doc_state import DIBUKUKAN
 #: Dua kali pembulatan dua desimal (satuan PO → satuan dasar → satuan retur) bukan barang yang berbeda.
 EPS_QTY = 0.02
 _KOLOM_BARIS = ("qty_belum_ditagih", "nilai_belum_ditagih", "produk_po")
+
+
+#: Kolom nilai dokumen retur, hasil `hargai`.
+_KOLOM_NILAI = ("items", "total_amount", "ppn_rate", "ppn_amount", "grand_total", "harga_belum_diisi", "barang_termasuk_ppn", "nilai_belum_ditagih", "belum_ditagih", "tagihan_dasar")
+
+
+class AngkaBerubah(ValueError):
+    """Nilai returnya bukan lagi yang dilihat orangnya. Rutenya menjawab 409 `angka_berubah`, jadi layarnya memuat nilai barunya."""
 
 
 def _qty_dasar(it: Dict[str, Any]) -> float:
@@ -233,3 +242,14 @@ async def terkini(ret: Dict[str, Any]) -> Dict[str, Any]:
     """Retur seperti akan dibukukan bila disetujui sekarang (A18): yang dilihat penyetujunya sama dengan yang ditulis. Tidak menulis apa pun."""
     ganti = ret.get("source") == "qc_reject" and (ret.get("remedy") or {}).get("choice") == "replace"
     return {**ret, **await segarkan(ret, ganti_barang=ganti)}
+
+
+async def pastikan_dilihat(ret: Dict[str, Any], kini: Dict[str, Any], dilihat: Any, *, tulis: bool = True) -> None:
+    """Yang dibukukan = yang dilihat penyetujunya. Tagihan atau retur lain atas PO-nya tercatat sesudah itu, atau harganya diganti orang lain →
+    nilai barunya ditulis di returnya dan persetujuannya ditolak: dilihat dulu, baru disetujui lagi. `dilihat` None = belum ada nilainya."""
+    if abs(float(kini.get("grand_total") or 0) - float(dilihat or 0)) <= 0.005:
+        return
+    if tulis:
+        await db.purchase_returns.update_one({"id": ret["id"], "status": ret["status"], "updated_at": ret.get("updated_at")},
+                                             {"$set": {**{k: kini[k] for k in _KOLOM_NILAI if k in kini}, "updated_at": now_iso()}})
+    raise AngkaBerubah(f"Nilai retur {ret.get('number', '')} berubah sejak dibuka: ada tagihan, retur lain, atau harga yang baru tercatat. Periksa nilainya, lalu setujui lagi.")

@@ -301,15 +301,9 @@ async def submit_purchase_return(return_id: str, submitted_by: str = "") -> Dict
     return safe_doc(doc)
 
 
-def _nilai_lain(ret: Dict[str, Any], kini: float, dilihat: float) -> bool:
-    """Nilai retur ini bukan lagi yang dilihat penyetujunya? Retur ber-PO boleh turun: retur lain baru saja memotong tagihan yang sama, jadi nota
-    debitnya lebih kecil dan sisanya menghapus Barang Belum Ditagih. Naik tidak pernah boleh."""
-    return kini > dilihat + 0.005 or (not ret.get("po_id") and kini < dilihat - 0.005)
-
-
 async def approve_and_adjust_stock(return_id: str, approved_by: str, notes: str = "", nilai_diperiksa: Any = None) -> Dict[str, Any]:
-    """Approve retur beli. PP-07 — `nilai_diperiksa` = nilai yang dipakai memeriksa wewenang penyetujunya; harganya diganti orang lain sesudah
-    itu → ditolak, bukan disetujui dengan nilai yang belum dilihat.
+    """Approve retur beli. PP-07 — `nilai_diperiksa` = nilai yang dilihat penyetujunya dan dipakai memeriksa wewenangnya (kosong = yang
+    tersimpan di returnya); yang akan dibukukan lain dari itu → `AngkaBerubah`, bukan disetujui dengan nilai yang belum dilihat.
 
     - DIRECT (supplier_flow=False): langsung konsumsi roll available → Nota Debit → kurangi AP → jurnal GL.
       (supplier_status di-set 'accepted_supplier', outcome default 'ap_credit'.)
@@ -326,12 +320,11 @@ async def approve_and_adjust_stock(return_id: str, approved_by: str, notes: str 
             outcome=ret.get("supplier_outcome") or prs.OUTCOME_AP_CREDIT)
     if ret["status"] not in ("draft", "pending_approval"):
         raise ValueError(f"Retur {ret['number']} sudah {ret['status']}")
-    from services.nilai_retur_beli import terkini
-    kini = await terkini(ret)   # PP-12 — yang disetujui = yang dilihat di rinciannya: nilai menurut tagihan dan PO-nya sekarang
-    _harga.wajib_berharga(kini)
-    if nilai_diperiksa is not None and _nilai_lain(ret, float(kini.get("grand_total") or kini.get("total_amount") or 0), float(nilai_diperiksa)):
-        raise ValueError(f"Nilai retur {ret['number']} baru saja berubah. Muat ulang, periksa nilainya, lalu setujui lagi.")
     await _barang_retur_qc_ada(ret)
+    from services.nilai_retur_beli import pastikan_dilihat, terkini
+    kini, dilihat = await terkini(ret), ret.get("grand_total") if nilai_diperiksa is None else nilai_diperiksa   # PP-12 — menurut tagihan dan PO-nya sekarang
+    _harga.wajib_berharga(kini)
+    await pastikan_dilihat(ret, kini, dilihat)
 
     if ret.get("supplier_flow"):
         await _pegang.wajib_pilih_roll(ret.get("items") or [], ret.get("entity_id") or "")
@@ -344,7 +337,7 @@ async def approve_and_adjust_stock(return_id: str, approved_by: str, notes: str 
 
     # DIRECT — finalisasi penuh (stok + DN + AP + GL).
     return await _finalize_supplier_return_financials(
-        ret, actor=approved_by, notes=notes, outcome=prs.OUTCOME_AP_CREDIT)
+        ret, actor=approved_by, notes=notes, outcome=prs.OUTCOME_AP_CREDIT, dilihat=dilihat)
 
 
 async def _tuntaskan_setuju(ret: Dict[str, Any], n: Dict[str, Any]) -> None:
@@ -382,12 +375,14 @@ async def _barang_retur_qc_ada(ret: Dict[str, Any]) -> None:
 
 async def _finalize_supplier_return_financials(ret: Dict[str, Any], actor: str, notes: str,
                                                outcome: str, refund_account_code: str = "",
-                                               refund_account_id: str = "", tolakan: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                                               refund_account_id: str = "", tolakan: Optional[Dict[str, Any]] = None,
+                                               dilihat: Any = None) -> Dict[str, Any]:
     """Konsumsi roll (returned_supplier) + Nota Debit + kurangi AP PO + jurnal GL retur beli.
     Dipakai oleh alur DIRECT (approve) & RMA (supplier_accept). Idempotent via stock_adjusted.
     PK-20 — refund: rekening penerima (`refund_account_id`, kosong = rekening tunggal PT untuk jenis kas akun refund)
     diperiksa SEBELUM stok/AP/jurnal; kas refund lewat `cash_ledger.record_return_cash` (pembuat kas satu pintu).
-    `tolakan` = isi retur sesudah roll yang ditolak pemasok dikeluarkan (`_tolakan_pemasok`), ditulis bersama hasilnya."""
+    `tolakan` = isi retur sesudah roll yang ditolak pemasok dikeluarkan (`_tolakan_pemasok`), ditulis bersama hasilnya. `dilihat` = nilai yang
+    dilihat penyetujunya; kosong = nilai saat perintahnya datang."""
     return_id = ret["id"]
     now = now_iso()
     entity_id = ret["entity_id"]
@@ -410,7 +405,7 @@ async def _finalize_supplier_return_financials(ret: Dict[str, Any], actor: str, 
     kunci = await _saga.claim("purchase_returns", return_id, "purchase_return_finalize_stock", actor=actor, precondition={
         "status": ret.get("status"), "grand_total": ret.get("grand_total"), "stock_adjusted": True if ret.get("stock_adjusted") else {"$ne": True},
         **({"supplier_status": ret.get("supplier_status"), "updated_at": ret.get("updated_at")} if tolakan else {})}, niat={
-        "actor": actor, "notes": notes, "outcome": outcome, "nilai": kini.get("grand_total"), "refund_account_code": refund_account_code,
+        "actor": actor, "notes": notes, "outcome": outcome, "nilai": kini.get("grand_total") if dilihat is None else dilihat, "refund_account_code": refund_account_code,
         "refund_account_id": refund_account_id, **({"tolakan": tolakan} if tolakan else {})})
     await _niat.jalankan("purchase_returns", kunci, _tuntaskan_finalisasi)
     return safe_doc(await db.purchase_returns.find_one({"id": return_id}, {"_id": 0}))
@@ -491,9 +486,10 @@ async def _bukukan(ret: Dict[str, Any], n: Dict[str, Any]) -> None:
         ret = {**ret, **isi_baru}
     from services import nilai_retur_beli as _nilai
     if "nilai" in n and not ret.get("ap_basis") and (ret.get("stock_adjusted") or not await _sudah_keluar(ret)):
-        # PP-12 — tagihannya terbit atau batal sesudah nilainya diperiksa: ditolak selagi belum ada yang tertulis, bukan dibukukan dengan nilai lain.
-        if _nilai_lain(ret, float((await _nilai.terkini(ret)).get("grand_total") or 0), float(n["nilai"] or 0)):
-            raise _niat.belum_berubah(ValueError(f"Nilai retur {ret['number']} baru saja berubah. Muat ulang, periksa nilainya, lalu setujui lagi."))
+        try:   # PP-12 — PO-nya sudah terkunci: nilainya tidak bisa berubah lagi sesudah ini. Lain dari yang dilihat = ditolak selagi belum ada yang keluar
+            await _nilai.pastikan_dilihat(ret, await _nilai.terkini(ret), n["nilai"], tulis=not isi_baru)
+        except _nilai.AngkaBerubah as exc:
+            raise _niat.belum_berubah(exc)
     if not ret.get("stock_adjusted"):
         segments, effects = set(), []
         try:

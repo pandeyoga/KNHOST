@@ -101,7 +101,7 @@ async def test_tidak_ada_angka_harga_po_yang_terbaca_petugas_gudang(klien, u):
     for alamat in _alamat(u["dok"]):
         for peran in PERAN:
             r = await klien.get(alamat, headers=u[peran])
-            if r.status_code in (403, 404, 405, 400, 422):
+            if r.status_code in (403, 404, 405, 400, 410, 422):   # 410 = alamat lama yang sudah ditutup (PP-02)
                 continue
             assert r.status_code == 200, (alamat, r.status_code, r.text[:200])
             dibuka += 1

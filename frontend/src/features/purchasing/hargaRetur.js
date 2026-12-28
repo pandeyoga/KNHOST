@@ -11,6 +11,9 @@ export const nilaiRetur = (ret, gudang = false, nilai = ret?.total_amount) => (r
 /** Harga atau subtotal satu barisnya; baris lain di retur yang sama bisa sudah berharga. */
 export const nilaiBaris = (ret, it, kolom, gudang = false) => (ret?.harga_belum_diisi && (gudang || it?.harga_belum_diisi) ? teksHargaBelum(gudang) : formatCurrency(it?.[kolom]));
 
+/** PP-12 — nilai yang tampil di layar penyetujunya ikut dikirim: yang akan dibukukan lain dari itu = 409 `angka_berubah`, dilihat dulu. */
+export const dilihatRetur = (ret) => (Number.isFinite(ret?.grand_total) ? { nilai_dilihat: ret.grand_total } : {});
+
 /** Baris yang boleh diisi di rincian returnya: yang belum berharga, atau yang diisi lewat sana juga dan returnya belum disetujui. */
 export const barisIsiHarga = (ret) => (ret?.items || []).map((it, line) => ({ ...it, line }))
   .filter((it) => (ret.harga_belum_diisi && it.harga_belum_diisi)

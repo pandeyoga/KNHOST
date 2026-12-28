@@ -63,7 +63,8 @@ import { kalimatTerdampak, pesananTerdampak } from "../../utils/janjiRoll";
 import { askConfirm } from "../../services/confirmService";
 // 23 Okt — alasan, kondisi, checklist & foto PER ROLL (bentuk sama dengan retur pelanggan).
 import { pakaiRoll } from "./returPerProduk";
-import { HARGA_BELUM, nilaiRetur, teksHargaBelum } from "./hargaRetur";
+import { dilihatRetur, HARGA_BELUM, nilaiRetur, teksHargaBelum } from "./hargaRetur";
+import { angkaBerubah } from "../finance/amendments/amendmentApi";
 import ProductSelect from "../../components/ProductSelect";
 import DecimalInput from "../../components/DecimalInput";
 import { ambilBarang, useBarangDikenal } from "../../hooks/useKatalog";
@@ -321,6 +322,10 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
       return { ok: true };
     } catch (e) {
       const error = apiErrorText(e, "Retur belum berubah. Coba lagi.");
+      if (angkaBerubah(e)) {   // PP-12 — nilai barunya dimuat dulu, supaya terbaca sebelum disetujui lagi
+        const baru = await axios.get(`${API}/purchase-returns/${id}`).then((r) => r.data).catch(() => null);
+        await loadAll(); if (baru) setDetail((d) => (d?.id === id ? baru : d));
+      }
       if (action !== "reject") setError(error);   // tolak: galatnya tampil di jendela alasannya
       return { ok: false, error };
     }
@@ -560,7 +565,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
           {r.status === "draft" && <Button kecil icon={Send} testId={`return-submit-${r.id}`} onClick={() => act(r.id, "submit")}>Ajukan</Button>}
           {r.status === "draft" && canDelete && <IconButton kecil icon={Trash2} label="Hapus retur draf" className="text-kn-danger-text" testId={`return-delete-${r.id}`} onClick={() => setDeleteTarget(r)} />}
           {r.harga_belum_diisi && bolehIsiHarga && ["draft", "pending_approval"].includes(r.status) && <Button kecil testId={`return-fill-price-${r.id}`} onClick={() => setDetail(r)}>Isi harga</Button>}
-          {r.status === "pending_approval" && canApprove && !r.harga_belum_diisi && <Button kecil testId={`return-approve-${r.id}`} onClick={() => act(r.id, "approve", { notes: "" }, r.supplier_flow)}>Setujui</Button>}
+          {r.status === "pending_approval" && canApprove && !r.harga_belum_diisi && <Button kecil testId={`return-approve-${r.id}`} onClick={() => act(r.id, "approve", { notes: "", ...dilihatRetur(r) }, r.supplier_flow)}>Setujui</Button>}
           {r.status === "pending_approval" && canReject && <Button kecil testId={`return-reject-${r.id}`} onClick={() => setRejectTarget(r)}>Tolak</Button>}
         </>)}
         footer={<PaginationBar
@@ -589,7 +594,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
         }}
         onClose={() => setDetail(null)}
         onSubmit={(r) => act(r.id, "submit")}
-        onApprove={(r) => act(r.id, "approve", { notes: "" }, r.supplier_flow)}
+        onApprove={(r) => act(r.id, "approve", { notes: "", ...dilihatRetur(r) }, r.supplier_flow)}
         onReject={(r) => { setDetail(null); setRejectTarget(r); }}
         onDelete={(r) => { setDetail(null); setDeleteTarget(r); }}
         onShip={setShipTarget}

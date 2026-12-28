@@ -4284,7 +4284,7 @@ async def purchase_return_book_lines(ret: Dict[str, Any], lines: List[Dict[str, 
     eid = ret.get("entity_id") or DEFAULT_ENTITY_ID
     if not await account_for(PURCHASE_RETURN_VARIANCE_KEY, eid):
         return lines
-    stok = [ln for ln in lines if ln.get("account_code") == ACC_PERSEDIAAN and float(ln.get("credit") or 0) > 0]
+    stok = [ln for ln in lines if ln.get("account_code") == ACC_PERSEDIAAN and not float(ln.get("debit") or 0)]
     if len(stok) != 1:
         return lines
     out = [ln for ln in lines if ln is not stok[0]]
@@ -4322,7 +4322,7 @@ async def post_purchase_return(ret: Dict[str, Any], *, amount: float, ppn: float
     from services.retur_tanpa_harga import wajib_berharga
     wajib_berharga(ret)   # PP-07 — harga yang belum diisi bukan retur senilai nol yang jurnalnya dilewati diam-diam
     amount = round(float(amount or 0), 2)
-    if amount <= EPS:
+    if amount < 0 or (amount <= EPS and not float(book_value or 0) and retur_belum_ditagih(ret) <= EPS):
         return None
     await seed_default_coa()
     ppn = round(float(ppn or 0), 2)
@@ -4350,6 +4350,9 @@ async def post_purchase_return(ret: Dict[str, Any], *, amount: float, ppn: float
                       "description": f"Reversal PPN Masukan {label}"})
 
     lines = await purchase_return_book_lines(ret, lines, net=net, book_value=book_value, label=label)   # PK-27
+    lines = [ln for ln in lines if ln.get("debit") or ln.get("credit")]   # PP-12 — barang gratis: notanya Rp 0, nilai buku rollnya tetap keluar
+    if not lines:
+        return None
     return await _insert_entry(
         lines=lines, description=f"Retur beli {label}",
         date=ret.get("approved_at") or now_iso(), source_type="purchase_return",

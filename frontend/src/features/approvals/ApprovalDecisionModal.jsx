@@ -26,7 +26,7 @@ import { RETURN_TYPE_LABEL } from "../sales/ReturnShared";
 import { docGrandTotal, docPpn } from "../../utils/taxBreakdown";
 import { discountInfo } from "../sales/priceApprovals/priceApprovalText";
 import { apiErrorText } from "../../utils/apiError";
-import { nilaiRetur } from "../purchasing/hargaRetur";
+import { dilihatRetur, nilaiRetur } from "../purchasing/hargaRetur";
 import { can, roleLabel } from "../../config/roles";
 import { actorLabel } from "../../utils/actorLabel";
 import { docStatusLabel } from "../../utils/docStatus";
@@ -78,7 +78,7 @@ async function submitDecision(it, decision, notes, extra, doc) {
                  purchase_return: "purchase-returns" }[k];
   return axios.post(`${API}/${base}/${it.id}/${decision === "approve" ? "approve" : "reject"}`, {
     // Pengajuan harga menyimpan catatannya di `decision_notes`; `notes` di sana diabaikan sehingga alasan tolak dulu hilang.
-    ...(k === "price" ? { decision_notes: notes } : { notes }), ...(extra || {}) });
+    ...(k === "price" ? { decision_notes: notes } : { notes }), ...(k === "purchase_return" && decision === "approve" ? dilihatRetur(doc) : {}), ...(extra || {}) });
 }
 
 function Info({ label, children, testId }) {

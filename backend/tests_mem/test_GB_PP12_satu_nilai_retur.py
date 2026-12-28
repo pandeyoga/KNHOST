@@ -128,6 +128,40 @@ async def test_barang_gratis_di_po_nya_bernilai_nol_dan_bisa_disetujui(d, db, is
     assert await sisa_po(p["id"]) == 0
 
 
+@pytest.mark.parametrize("cara", ["manual", "manual tanpa roll", "qc", "terusan retur jual"])
+async def test_barang_gratis_tetap_nol_walau_pernah_dibeli_dengan_harga(d, db, bahan, cara):  # noqa: F811
+    """PO 0, pernah dibeli 70.000 dan rollnya bernilai 70.000: returnya Rp 0, bukan 700.000. Nilai buku rollnya keluar ke akun selisih nilai buku."""
+    from pembantu import AKTOR_UJI
+    from services import gl_mapping_service as glm
+    from services.gl_service import PURCHASE_RETURN_VARIANCE_KEY as KUNCI
+    from test_PK28_gr_ir import AKUN
+    await po(d, qty=100, harga=70_000)
+    p = await po(d, qty=100, harga=0)
+    r = await _roll(d, p, biaya=70_000.0, ongkos=0.0, panjang=10.0, status="quarantine" if cara == "terusan retur jual" else "available")
+    if cara.startswith("manual"):
+        x = await _retur(d, p, 10, None if "tanpa" in cara else r)
+    elif cara == "qc":
+        from services.qc_service import _create_qc_return
+        x = await _create_qc_return({"id": uid("tsk"), "product_id": d["pid"], "po_id": p["id"], "warehouse_id": d["wid"], "unit": "meter"}, p, 10, "sobek", "Uji", qrolls=[r])
+    else:
+        from services.purchase_return_service import create_from_sales_return
+        sr = uid("sr")
+        await db.sales_returns.insert_one({"id": sr, "number": sr, "entity_id": KSC, "status": "settled", "items": []})
+        await db.inventory_rolls.update_one({"id": r["id"]}, {"$set": {"return_id": sr, "origin_type": "return", "origin": {"po_id": p["id"], "supplier_id": d["sup"]}}})
+        x = await create_from_sales_return(sr, "Uji", supplier_id=d["sup"])
+    assert (x["harga_belum_diisi"], x["total_amount"], x["grand_total"], x["items"][0]["price"]) == (False, 0, 0, 0), x
+    if cara != "manual":
+        return
+    j = (await d["klien"].get("/api/purchase-returns/price", headers=d["a"], params={"product_id": d["pid"], "po_id": p["id"], "supplier_id": d["sup"]})).json()
+    assert j["price"] == 0 and "Rp 0" in j["note"], j
+    await glm.set_mapping(KUNCI, KSC, AKUN, "uji selisih retur", AKTOR_UJI)
+    try:
+        assert (await _setujui(d, x)).status_code == 200
+    finally:
+        await glm.reset_mapping(KUNCI, KSC, "uji selesai", AKTOR_UJI)
+    assert await _jurnal(d, x) == {"1-1300": -700_000, AKUN: 700_000}
+
+
 async def test_barang_gratis_yang_ternyata_ditagih_mengikuti_fakturnya(d):
     """PO-nya berharga 0, fakturnya tidak (disetujui orang lain): retur yang masih menunggu kini memotong yang ditagih."""
     p = await po(d, qty=100, harga=0)
@@ -139,7 +173,7 @@ async def test_barang_gratis_yang_ternyata_ditagih_mengikuti_fakturnya(d):
     assert r.json()["status"] == "posted", r.text
     lihat = (await d["klien"].get(f"/api/purchase-returns/{x['id']}", headers=d["b"])).json()
     assert (lihat["total_amount"], lihat["items"][0]["price_source"]) == (400_000, "tagihan")
-    r = await _setujui(d, x)
+    r = await _setujui(d, x, nilai_dilihat=lihat["grand_total"])
     assert r.status_code == 200 and r.json()["total_amount"] == 400_000, r.text
 
 
@@ -177,10 +211,29 @@ async def test_nilainya_berubah_saat_sedang_disetujui_ditolak_dan_utuh(d, db, mo
         return await asli(koleksi, did, aksi, **kw)
     monkeypatch.setattr(saga, "claim", sela)
     r = await _setujui(d, x)
-    assert r.status_code == 400 and "baru saja berubah" in r.json()["detail"], r.text
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "angka_berubah", r.text
     kini = await db.purchase_returns.find_one({"id": x["id"]})
     assert (kini["status"], kini["stock_adjusted"], "saga_lock" in kini) == ("pending_approval", False, False)
     assert (await db.inventory_rolls.find_one({"id": roll["id"]}))["length_remaining"] == 100
+    assert kini["total_amount"] == 1_009_000   # nilai barunya sudah tertulis, jadi terbaca di daftarnya
     r = await _setujui(d, x)
     assert r.status_code == 200 and r.json()["total_amount"] == 1_009_000, r.text
     assert await _saldo(db, p["id"], "2-1100") == round(100_900 * 100 * 1.11 - 1_009_000 * 1.11, 2)
+
+
+@pytest.mark.parametrize("dilihat", [None, 1_110_000, 1_119_990])
+async def test_nilai_berubah_sesudah_diajukan_dilihat_dulu(d, db, dilihat):
+    """Returnya dibuat sebelum ditagih, fakturnya sedikit lebih mahal. Dari daftar (nilai lama tersimpan) ditolak 409 dan nilai barunya dimuat; yang
+    membukanya di rincian sudah melihat nilai barunya, jadi sekali tekan cukup."""
+    p = await po(d, qty=100, harga=100_000)
+    x = await _retur(d, p, 10, await _roll(d, p))
+    assert (await tagih(d, p, [{"product_id": d["pid"], "billed_qty": 100, "price": 100_900}])).json()["status"] == "posted"
+    baru = (await d["klien"].get(f"/api/purchase-returns/{x['id']}", headers=d["b"])).json()["grand_total"]
+    assert (x["grand_total"], baru) == (1_110_000, 1_119_990)
+    r = await _setujui(d, x, **({} if dilihat is None else {"nilai_dilihat": dilihat}))
+    if dilihat != baru:
+        assert r.status_code == 409 and r.json()["detail"]["code"] == "angka_berubah" and "Periksa nilainya" in r.json()["detail"]["message"], r.text
+        kini = await db.purchase_returns.find_one({"id": x["id"]})
+        assert (kini["status"], kini["grand_total"], kini["debit_note_number"]) == ("pending_approval", baru, "")
+        r = await _setujui(d, x, nilai_dilihat=baru)
+    assert r.status_code == 200 and r.json()["grand_total"] == baru, r.text

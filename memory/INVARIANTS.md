@@ -464,7 +464,8 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   pertamanya. Nota debit dinilai `services/nilai_retur_beli.py`: tidak pernah melebihi yang ditagih untuk barang itu, dan tidak memuat ongkos masuk
   (selisih biaya rollnya = selisih nilai buku retur). PO lama yang nilainya termasuk PPN punya satu tanda, `po_pricing.barang_termasuk_ppn`. Yang dihitung
   hanya yang SUDAH DIBUKUKAN (`isi_tagihan.tagihan_dibukukan`, `purchase_return_doc_state.DIBUKUKAN`), di bawah kunci PO yang sama dengan
-  tagihan: retur, tagihan, dan pembatalannya atas satu PO bergantian. Hasil pemeriksaan yang tersimpan tidak pernah menjadi izin: tagihan
+  tagihan: retur, tagihan, dan pembatalannya atas satu PO bergantian. Yang dibukukan = yang dilihat penyetujunya (`nilai_retur_beli.pastikan_dilihat`):
+  lain = 409 `angka_berubah` dan nilai barunya tersimpan. Hasil pemeriksaan yang tersimpan tidak pernah menjadi izin: tagihan
   yang melebihi barangnya ditolak setiap kali disetujui.
   Pintu baru (foto, Tanya KN, impor) wajib lewat situ. Tagihan lama hanya dibaca. Pemeriksa: `scripts/guardrails/verify_isi_tagihan.py`. Uji:
   `tests_mem/test_GB_PP12_satu_pemeriksa.py`, `tests_mem/test_GB_PP12_tagihan_po.py`, `tests_mem/test_GB_PP12_tinjauan.py`, `tests_mem/test_GB_PP12_retur_dibukukan.py`, `tests_mem/test_GB_PP12_satu_nilai_retur.py`, `scripts/uji_mati/isi_tagihan.py` dan `retur_tagihan.py` (MongoDB asli: dua orang

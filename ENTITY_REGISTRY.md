@@ -4748,7 +4748,7 @@ Key Fields:
   ap_basis (gr_ir|hutang|kas — PK-28: akun yang didebit jurnal retur),
   created_by, approved_by, rejected_by, ...
 Endpoints:   GET/POST /purchase-returns · GET /purchase-returns/{id} ·
-             POST /{id}/submit · /{id}/price (harga yang belum diketahui) · /{id}/approve · /{id}/reject
+             POST /{id}/submit · /{id}/price (harga yang belum diketahui) · /{id}/approve (`nilai_dilihat`; nilainya sudah lain = 409 `angka_berubah`) · /{id}/reject
 Efek approve: KURANGI inventory_rolls available (FIFO, status→returned_supplier),
              movement return_out, terbitkan Nota Debit, KURANGI AP (PO.returned_amount).
 PK-27:       (IV-06) nilai buku roll yang keluar, potret ditulis SEKALI bersama `stock_adjusted: true` (`02` D3):
