@@ -254,7 +254,7 @@ async def _release(order_id: str, pid: str, qty: float) -> None:
 
 async def _reserve(ctx: "ap.KonteksPesanan", order: Dict[str, Any], pid: str, qty: float) -> None:
     """Tambah cadangan menurut aturan lot toko (G1-D); yang tidak boleh diambil jadi kekurangan bertanda `lot_hold`."""
-    await ap.cadangkan(ctx, pid, qty, sebagian=True, tunggu=bool(ap.penanda_lama(order, pid).get("lot_wait")))
+    await ap.cadangkan(ctx, pid, qty, sebagian=True, tunggu=ap.tunggu_dari(ap.penanda_lama(order, pid)))
 
 
 async def _new_item(order: Dict[str, Any], add: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:

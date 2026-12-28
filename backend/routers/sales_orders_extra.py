@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from db import db
 from dependencies import has_permission, require_permission, audit
 from core_utils import now_iso, new_id, safe_doc, strip_cost_fields
-from schemas import (AllocationPreviewIn, RollReconcilePreviewIn, RepeatRestockIn, SoReallocateIn,
+from schemas import (AllocationPreviewIn, PratinjauVersiIn, RollReconcilePreviewIn, RepeatRestockIn, SoReallocateIn,
                      SoReleaseRollsIn, SoCancelIn)
 from services import restock_service        # PS-21 — repeat/restock SO → PR
 from services import sales_ownership        # FASE E-8 (E8.4/US11) — "Pesanan Saya"
@@ -168,6 +168,22 @@ async def preview_lots(payload: AllocationPreviewIn, request: Request) -> Dict[s
         **await lot_checkout.pilihan_layar(),
         "lines": lines,
     }
+
+
+@router.post("/sales-orders/preview-versi")
+@baca_sekali.selama_jalan
+async def preview_versi(payload: PratinjauVersiIn, request: Request) -> Dict[str, Any]:
+    """VP-3 — warna yang datang dari beberapa pemasok: jumlah tiap versi, versi yang disarankan untuk toko ini, dan pertanyaan yang akan muncul
+    bila pesanannya dibuat sekarang (`services/versi_warna.py`). Tidak menulis. Warna satu pemasok tidak disebut sama sekali."""
+    actor = await require_permission(request, "order", "view")
+    ctx = await entity_ctx(request)
+    entity_id = resolve_requested_entity(ctx, payload.entity_id)
+    await owner_scope.pagari_pelanggan(actor, payload.customer_id)
+    customer = await db.customers.find_one({"id": payload.customer_id}, {"_id": 0}) if payload.customer_id else None
+    if not (payload.entity_id or "").strip() and (customer or {}).get("entity_id"):
+        entity_id = resolve_requested_entity(ctx, customer["entity_id"])
+    from services import versi_warna
+    return await versi_warna.layar(payload, customer=customer, entity_id=entity_id)
 
 
 @router.get("/sales-orders")

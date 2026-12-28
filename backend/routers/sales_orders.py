@@ -236,6 +236,11 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
                          for pid, q in _smpc.catalogue_items(catalogue_doc).items()]
     elif any((it.sample_kind or "").strip().lower() == "catalogue" for it in payload.items):
         raise HTTPException(status_code=400, detail="Sample catalogue dibuat lewat komposisi catalogue (template + warna soft).")
+    # VP-3 — versi warna diputus sebelum barangnya dibaca dan harganya dihitung: pilihannya bisa menyusun ulang barisnya. Warna yang
+    # pemasoknya hanya satu tidak tersentuh.
+    from services import versi_warna
+    versi = await versi_warna.gerbang(payload, customer=customer, actor=actor, tetap=lanjutan_berjalan(),
+                                      entity_id=payload.entity_id or customer.get("entity_id") or active_entity_or(DEFAULT_ENTITY_ID))
     # S-5 (Gelombang 2) — lookup produk TERARAH by id (bukan cap 100 pertama katalog).
     prod_ids = list({it.product_id for it in payload.items})
     products = {p["id"]: p for p in await db.products.find(
@@ -598,8 +603,8 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     async def _cadangkan_otomatis(it: Dict[str, Any]):
         pid = it["product_id"]
         return await ap.cadangkan(
-            lot_ctx, pid, it["base_quantity"], campur=lot_pilihan.campur, tunggu=lot_pilihan.tunggu(pid),
-            sebagian=(payload.allow_backorder or lot_pilihan.sisa_menunggu(pid)) and pid not in stock_only_pids,
+            lot_ctx, pid, it["base_quantity"], campur=lot_pilihan.campur, tunggu=ap.PENUH if versi.tunggu(pid) else lot_pilihan.tunggu(pid),
+            sebagian=(payload.allow_backorder or lot_pilihan.sisa_menunggu(pid) or versi.sisa_menunggu(pid)) and pid not in stock_only_pids,
             makloon_override=payload.confirm_makloon_override, makloon_prompt=True)
     try:
         dicadangkan = iter(await serempak_per(otomatis, lambda it: it["product_id"], _cadangkan_otomatis))
@@ -673,8 +678,11 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
             if backorder_qty > 0.01:
                 has_backorder = True
                 tahan = ap.tahanan_lot(lot_info)
-                penanda = {"lot_wait": True} if lot_pilihan.tunggu(pid) else ({"lot_hold": tahan} if tahan else {})
+                penanda = ({"lot_wait": True, "versi_wait": True} if versi.tunggu(pid) else {"lot_wait": True} if lot_pilihan.tunggu(pid)
+                           else {"lot_hold": tahan} if tahan else {})
                 backorders.append(ap.baris_kekurangan(item, entity_id, customer_city, reserved_qty, backorder_qty, {**penanda, **ikat}))
+        await versi.periksa_hasil(items)   # didahului orang di antara pemeriksaan dan pencadangan → tanya lagi
+        await versi_warna.tandai_baris(items)
         lot_approvals = await lot_checkout.catat_persetujuan(lot_ctx, lot_pilihan, items, roll_mode_map, actor)
     except HTTPException:
         await release_order_rolls(order_id)
@@ -684,6 +692,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         if izin_dipakai:
             await _cg.release_use(izin_dipakai, order_id)   # CR-T3 — pesanan tidak lahir: izin dikembalikan
         await _niat.tutup(_n, batal=True)
+        await versi.tanya_lagi(items)   # VP-3 — versi warna ini baru saja habis diambil pesanan lain
         raise
     except Exception as e:
         await release_order_rolls(order_id)
@@ -835,6 +844,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         },
         "has_mixed_lot": has_mixed_lot,
         "lot_approvals": lot_approvals,   # G1-D — toko setuju lot berbeda: siapa di toko, siapa yang mencatat, kapan
+        **versi.isi_pesanan(),   # VP-3 — toko setuju campur versi warna
         # §3-C — ada baris "Jual sebagai sample" (permintaan potong ke gudang saat confirmed)
         "has_sample": has_sample,
         "catalogue": catalogue_doc,   # L06 LN-060 — komponen dasar & soft disimpan TERPISAH

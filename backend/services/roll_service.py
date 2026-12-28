@@ -1500,6 +1500,8 @@ def _build_allocation_plan(rolls: List[Dict[str, Any]], quantity: float, city: s
     usable = _panjang([r for _x, rs in pilih for r in rs])
     if strict and policy.get("_lot_tunggu") and usable + 0.01 < Q:
         pilih, usable, reason = [], 0.0, "Menunggu sampai ada satu lot yang cukup."
+    elif policy.get("_tunggu_penuh") and usable + 0.01 < Q:   # VP-3
+        pilih, usable, reason = [], 0.0, "Menunggu sampai satu versi warna cukup untuk semuanya."
     ordered_rolls: List[Dict[str, Any]] = []
     for _lot, rs in pilih:
         ordered_rolls.extend(_order_rolls_in_lot(rs, wh_rank, location_pref, tingkat))
