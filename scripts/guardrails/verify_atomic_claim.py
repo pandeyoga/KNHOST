@@ -556,11 +556,10 @@ PINTU_KUNCI = {"claim": 2, "claim_tunggu": 2, "claim_terbaca": 2, "kunci_baru": 
 TANPA_PELANJUT: dict[str, str] = {
     **{f"store_credit_{a}": "kunci saldo pelanggan yang tertinggal diambil alih pemakai saldo berikutnya (`store_credit_service._warisi`)"
        for a in ("adjust", "adjust_reverse", "issue", "payout", "payout_reversal", "redeem", "redeem_reverse", "repost", "reversal")},
-    "sample_decide": "belum: kontrak yang sempat lahir belum tertaut ke contohnya, jadi menunggu orang supaya tidak lahir dua; di luar stok",
     **{a: "belum ditinjau: kunci yang tertinggal menunggu orang di layar Kunci Saga" for a in (
         # katalog dan lainnya
         "apply", "catalog_write", "category_update", "esign_verify", "ganti_kode_produk", "ganti_kode_produk_batal", "generate_variants",
-        "grade_varian", "impor_bmm_warna", "lead_convert", "price_impact_apply", "product_mockup", "rnd_catalog_approve",
+        "grade_varian", "impor_bmm_warna", "lead_convert", "price_impact_apply", "product_mockup",
         "rnd_catalog_release", "rollback", "template_archive", "template_update")},
 }
 

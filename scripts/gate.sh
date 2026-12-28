@@ -700,6 +700,16 @@ else
   run_gate "config_roundtrip (INV-CFG-08, tiap kunci tulis→baca tiga jalur)" "echo 'pasang mongomock-motor (lihat 03_LINGKUNGAN_UJI §3)'; exit 1"
 fi
 
+# ============ T-31/T-26 — kontrak pemenang sample dan PO bahan makloon (lingkungan B, tanpa backend & tanpa MongoDB asli) ============
+# INV-RND-KONTRAK-01, INV-RND-WARNA-01, INV-MKO-PO-01, INV-BELI-TUTUP-01: kontrak tidak pernah hilang diam-diam (masa berlaku lewat, server mati di
+# tengah ACC, handfeel), dan bahan makloon tidak dibeli dua kali. Di sini karena POC FASE F berhenti di TEST 5, sebelum bagian kontraknya. ±60 dtk.
+if python -c "import mongomock_motor" 2>/dev/null; then
+  run_gate "kontrak_pemenang (INV-RND-KONTRAK-01, INV-RND-WARNA-01)" "python -m pytest backend/tests_mem/test_T31_kontrak_pemenang.py backend/tests_mem/test_T31_warna_tegas_dan_kontrak.py backend/tests_mem/test_T31_warna_labdip_varian.py -n 0 -q"
+  run_gate "po_bahan_makloon (INV-MKO-PO-01, INV-BELI-TUTUP-01)" "python -m pytest backend/tests_mem/test_T26_po_bahan_makloon.py backend/tests_mem/test_T26_po_bahan_lanjut.py -n 0 -q"
+else
+  run_gate "kontrak_pemenang (INV-RND-KONTRAK-01, INV-RND-WARNA-01)" "echo 'pasang mongomock-motor (lihat 03_LINGKUNGAN_UJI §3)'; exit 1"
+fi
+
 # ============ RUNTIME (butuh backend + auth) ============
 if [ $AUTH_READY -eq 1 ]; then
   # Sidik jari SEBELUM gate runtime → dipakai gate anti-residu di bawah.

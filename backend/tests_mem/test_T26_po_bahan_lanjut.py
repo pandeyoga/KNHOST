@@ -149,7 +149,11 @@ async def test_menautkan_po_yang_dibuat_sendiri(klien, kepala_admin, db, d):  # 
     milik_lain = await _po_lama(db, d, 20000, makloon_order_id="mko_lain")
     dari_pr = await _po_lama(db, d, 20000, pr_id="pr_1", source="pr")
     bukan = [milik_lain, dari_pr, await _po_lama(db, d, 20000, status="cancelled"), await _po_lama(db, d, 20000, status="draft"), await _po_lama(db, d, 20000, pt="ent_kanda"),
-             await _po_lama(db, d, 20000, qty=40), await _po_lama(db, d, 20000, po_type="blanket")]
+             await _po_lama(db, d, 20000, qty=40), await _po_lama(db, d, 20000, po_type="blanket"), await _po_lama(db, d, 20000, status="completed"),
+             await _po_lama(db, d, 20000, status="closed_short"), await _po_lama(db, d, 20000, special_order_ids=["sord_1"]), await _po_lama(db, d, 20000, special_order_id="sord_1")]
+    sebagian = await _po_lama(db, d, 20000, status="partial")                       # sisanya tinggal 60 yard, ordernya butuh 100
+    await db.purchase_orders.update_one({"id": sebagian["id"]}, {"$set": {"items.0.received_qty": 40}})
+    bukan.append(sebagian)
     assert await _calon(klien, kepala_admin, mko) == [cocok["id"]]
     for p in bukan:
         r = await _lagi(klien, kepala_admin, mko["id"], po_id=p["id"])
@@ -161,6 +165,68 @@ async def test_menautkan_po_yang_dibuat_sendiri(klien, kepala_admin, db, d):  # 
     assert any("ditautkan" in t["note"] and cocok["po_number"] in t["note"] for t in (await _lihat(db, mko))["timeline"])
     lain = await _tanpa_po(klien, kepala_admin, db, d)
     assert await _calon(klien, kepala_admin, lain) == [] and (await _lagi(klien, kepala_admin, lain["id"], po_id=cocok["id"])).status_code == 409
+
+
+async def test_yang_dihitung_sisa_yang_masih_akan_datang(klien, kepala_admin, db, d):  # noqa: F811
+    mko = await _tanpa_po(klien, kepala_admin, db, d)
+    po = await _po_lama(db, d, 20000, qty=150, status="partial")
+    await db.purchase_orders.update_one({"id": po["id"]}, {"$set": {"items.0.received_qty": 40}})
+    r = (await klien.get(f"/api/makloon-orders/{mko['id']}/material-po/candidates", headers=kepala_admin)).json()["items"]
+    assert [(x["id"], x["quantity"], x["dari"]) for x in r] == [(po["id"], 110, "")]
+    tunggu = await _po_lama(db, d, 20000, status="waiting_approval")                # belum disetujui: datangnya sesudah disetujui, dan bertanda lagi bila ditolak
+    assert set(await _calon(klien, kepala_admin, mko)) == {po["id"], tunggu["id"]}
+
+
+async def _batal(klien, h, mko):
+    r = await klien.post(f"/api/makloon-orders/{mko['id']}/cancel", headers=h, json={"reason": "mitra berhenti"})
+    assert r.status_code == 200, r.text
+
+
+async def test_po_dari_order_yang_dibatalkan_dipakai_penggantinya_satu_kali(klien, kepala_admin, db, d):  # noqa: F811
+    asal = await _baru(klien, kepala_admin, db, d)
+    (po,) = await _po(db, d)
+    pengganti, lain = await _tanpa_po(klien, kepala_admin, db, d), await _tanpa_po(klien, kepala_admin, db, d)
+    assert await _calon(klien, kepala_admin, pengganti) == []                        # order asalnya masih berjalan
+    await _batal(klien, kepala_admin, asal)
+    (c,) = (await klien.get(f"/api/makloon-orders/{pengganti['id']}/material-po/candidates", headers=kepala_admin)).json()["items"]
+    assert (c["id"], c["dari"]) == (po["id"], asal["mko_number"])
+    r = await _lagi(klien, kepala_admin, pengganti["id"], po_id=po["id"])
+    assert r.status_code == 200 and r.json()["po_id"] == po["id"], r.text
+    kini = await db.purchase_orders.find_one({"id": po["id"]}, {"_id": 0})
+    assert kini["makloon_order_id"] == pengganti["id"] and [(x["id"], x["number"]) for x in kini["makloon_order_asal"]] == [(asal["id"], asal["mko_number"])]
+    baru = await _lihat(db, pengganti)
+    assert baru["po_bahan_dari"] == {"id": asal["id"], "number": asal["mko_number"]} and any(asal["mko_number"] in t["note"] and po["po_number"] in t["note"] for t in baru["timeline"])
+    assert any(pengganti["mko_number"] in t["note"] for t in (await _lihat(db, asal))["timeline"])      # order lamanya tahu bahannya ke mana
+    assert await _calon(klien, kepala_admin, lain) == [] and (await _lagi(klien, kepala_admin, lain["id"], po_id=po["id"])).status_code == 409
+    assert len(await _po(db, d)) == 1
+
+
+async def test_order_baru_bisa_langsung_memakai_po_yang_sudah_ada(klien, kepala_admin, db, d):  # noqa: F811
+    """Order penggantinya tidak membeli bahan yang sama dua kali."""
+    asal = await _baru(klien, kepala_admin, db, d)
+    (po,) = await _po(db, d)
+    await _batal(klien, kepala_admin, asal)
+    cari = {"product_id": d["m"], "qty": 100, "unit": "yard", "entity_id": KSC}
+    r = await klien.get("/api/makloon-orders/material-po/candidates", headers=kepala_admin, params=cari)
+    assert r.status_code == 200 and [(x["id"], x["dari"]) for x in r.json()["items"]] == [(po["id"], asal["mko_number"])], r.text
+    isi = await _beli(db, d, supplier_id="", supplier_name="", material_price=0, material_po_id=po["id"])
+    assert not [x for x in (await klien.post("/api/makloon-orders/chain-check", headers=kepala_admin, json=isi)).json()["syarat"] if x["kunci"] == "po_bahan"]
+    r = await _buat(klien, kepala_admin, isi)
+    assert r.status_code == 200 and (r.json()["po_id"], r.json()["po_bahan_belum"]) == (po["id"], None), r.text
+    assert len(await _po(db, d)) == 1 and (await _lihat(db, r.json()))["material_est_price"] == 21000
+    r = await _buat(klien, kepala_admin, isi)                                          # sudah dipakai: ditolak sebelum ordernya tersimpan
+    assert r.status_code == 409 and await db.makloon_orders.count_documents({"material_product_id": d["m"]}) == 2, r.text
+
+
+async def test_po_pilihan_menunggu_persetujuan_ordernya(klien, kepala_admin, db, d, orang):  # noqa: F811
+    asal = await _baru(klien, kepala_admin, db, d, qty=3000)
+    (po,) = await _po(db, d)
+    await _batal(klien, kepala_admin, asal)
+    await _aturan("purchase_requisition", (50 * JT, [orang["satu"]]))
+    mko = (await _buat(klien, kepala_admin, await _beli(db, d, 3000, material_po_id=po["id"]))).json()
+    assert mko["approval_status"] == "pending" and not mko["po_id"]
+    assert (await _putus(klien, orang["h_a"], mko)).status_code == 200
+    assert (await _lihat(db, mko))["po_id"] == po["id"] and len(await _po(db, d)) == 1
 
 
 async def test_menautkan_po_juga_dinilai_terhadap_persetujuannya(klien, kepala_admin, db, d, orang):  # noqa: F811

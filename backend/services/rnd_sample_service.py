@@ -27,7 +27,9 @@ Yang dijamin di sini:
   * **FASE S** pelaksanaan ditutup dua langkah berurutan: `finish` (sample JADI)
     lalu `deliver` (dikirim, **tujuan wajib**) — user story S.F-4.
 """
+import json
 import logging
+from datetime import date
 
 from fastapi import HTTPException
 from pymongo.errors import DuplicateKeyError
@@ -725,7 +727,7 @@ async def master_data_of(doc: Dict[str, Any]) -> Dict[str, Any]:
     spec = doc.get("spec") or {}
     out: Dict[str, Any] = {"spec": None, "product": None, "template": None, "contract": None,
                            "supplier_item": None, "color": None, "decided": bool(dec.get("supplier_id")),
-                           "contract_waiting": "contract_pending" in dec}   # T-31 — kontraknya lahir bersama barangnya
+                           "contract_state": keadaan_kontrak(doc, spec.get("status") or "") if dec.get("supplier_id") else ""}   # T-31
     if spec:
         out["spec"] = {"id": spec.get("id"), "number": spec.get("number"), "status": spec.get("status"),
                        "lifecycle": spec.get("lifecycle"), "title": spec.get("title"),
@@ -1314,10 +1316,87 @@ def _isi_kontrak(cur: Dict[str, Any], decision: Dict[str, Any], prod: Dict[str, 
             "notes": f"Dari keputusan sample {cur.get('number')}"}   # G6-A — catatan pemutus tetap di sample-nya
 
 
+def tanggal_berlaku(v: Any) -> str:
+    """Tanggal berlaku kontrak yang sah (hari ini atau sesudahnya, WIB); selain itu ""."""
+    try:
+        t = date.fromisoformat(str(v or "")[:10]).isoformat()
+    except ValueError:
+        return ""
+    return t if t >= tanggal_buku() else ""
+
+
+def _lewat(decision: Dict[str, Any]) -> str:
+    """Masa berlaku kontrak yang menunggu tetapi sudah lewat; "" = tidak ada."""
+    sampai = str((decision.get("contract_pending") or {}).get("valid_to") or "")[:10]
+    return sampai if sampai and sampai < tanggal_buku() and not decision.get("contract_id") else ""
+
+
+async def kontrak_lewat(spec_id: str) -> Optional[Dict[str, str]]:
+    """T-31 — pemenang di spesifikasi ini yang masa berlaku kontraknya sudah lewat sebelum barangnya lahir: {number, valid_to}."""
+    async for r in db[COLL].find({"spec_id": spec_id, "status": "decided", "decision.contract_pending.valid_to": {"$nin": ["", None]}}, {"_id": 0, "number": 1, "decision": 1}):
+        if sampai := _lewat(r["decision"]):
+            return {"number": r.get("number") or "", "valid_to": sampai}
+    return None
+
+
+def _kontrak_bersama_barang(sample: Dict[str, Any], status_spek: str) -> bool:
+    """Barangnya memang akan lahir dari sample ini: labdip atau proofing yang spesifikasinya masih menunggu ACC. Handfeel hanya memilih bahan dan
+    pemasoknya; barangnya lahir dari labdip sesudahnya."""
+    return status_spek in ("draft", "review") and bool({"labdip", "proofing"} & set(types_of(sample)))
+
+
+def keadaan_kontrak(sample: Dict[str, Any], status_spek: str) -> str:
+    """Kontrak harga pemenang, untuk layar: jadi, gagal (sebabnya di `contract_error`), bersama_barang, belum (dibuat dengan tombolnya),
+    atau mati (kontrak otomatis dimatikan di Pengaturan)."""
+    dec = sample.get("decision") or {}
+    if dec.get("contract_id"):
+        return "jadi"
+    if "contract_pending" not in dec:
+        return "mati"
+    if dec.get("contract_error"):
+        return "gagal"
+    return "bersama_barang" if _kontrak_bersama_barang(sample, status_spek) else "belum"
+
+
+async def buat_kontrak_pemenang(sample_id: str, valid_to: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """T-31 — tombol "Buat kontrak" di rincian sample: pemenang yang barangnya tidak lahir bersamanya (handfeel, spesifikasi ditolak), atau yang
+    kontraknya gagal dibuat. Barangnya diikat ke kontrak ini bila lahir belakangan (`_bind_product`)."""
+    cur = await _get(sample_id)
+    await specs._assert_role(actor, "sample_decision_roles", cur.get("entity_id", ""), "membuat kontrak harga pemenang sample")  # noqa: SLF001
+    spec = await db.md_specs.find_one({"id": cur.get("spec_id") or "-"}, {"_id": 0, "status": 1, "product_id": 1}) or {}
+    keadaan = keadaan_kontrak(cur, spec.get("status") or "") if cur.get("status") == "decided" and (cur.get("decision") or {}).get("supplier_id") else ""
+    if keadaan not in ("belum", "gagal"):
+        raise HTTPException(409, {"jadi": "Kontrak pemenang ini sudah ada. Muat ulang halamannya.", "mati": "Kontrak otomatis sedang dimatikan. Buat kontraknya di Kontrak Harga.",
+                                  "bersama_barang": "Kontraknya dibuat bersama barangnya saat spesifikasinya disetujui.", "": "Pilih pemenangnya dulu."}[keadaan])
+    if (sampai := _lewat(cur["decision"])) and not tanggal_berlaku(valid_to) or valid_to and not tanggal_berlaku(valid_to):
+        from services.book_date import tanggal_panjang
+        raise HTTPException(409, {"code": "KONTRAK_LEWAT", "message": (f"Masa berlakunya sudah lewat ({tanggal_panjang(sampai)}). " if sampai else "")
+                                  + "Isi tanggal berlaku yang baru, hari ini atau sesudahnya."})
+    from services import atomic_claim as _saga
+    name = (actor or {}).get("name", "")
+    lk = await _saga.claim(COLL, sample_id, "sample_kontrak", precondition={"status": "decided", "decision.contract_id": {"$in": ["", None]}}, actor=name)
+    try:
+        dec = dict(lk["decision"])
+        if tanggal_berlaku(valid_to):
+            dec["contract_pending"] = {**(dec.get("contract_pending") or {}), "valid_to": tanggal_berlaku(valid_to)}
+        await _lahirkan_kontrak(lk, dec, dec.get("product_id") or spec.get("product_id") or cur.get("product_id") or "", name)
+        if not dec.get("contract_id"):
+            raise HTTPException(409, f"Kontraknya belum bisa dibuat. {dec.get('contract_error') or ''}".strip())
+        await db[COLL].update_one({"id": sample_id}, {"$push": {"timeline": timeline_entry("contract_created", f"Kontrak harga {dec['contract_number']} dibuat", name)}})
+    finally:
+        await _saga.release(COLL, sample_id, lk[_saga.LOCK]["token"])
+    return await get_sample(sample_id)
+
+
 async def _lahirkan_kontrak(cur: Dict[str, Any], decision: Dict[str, Any], pid: str, name: str) -> None:
     """T-31 — kontrak harga pemenang lahir bersama barangnya; syaratnya menunggu di `decision.contract_pending` sejak pemenangnya dipilih.
     Dulu kontraknya lahir lebih dulu dan tertinggal tanpa barang bila ACC-nya gagal. Aman diulang: yang sudah tertulis dipakai lagi."""
     if "contract_pending" not in decision or decision.get("contract_id"):
+        return
+    if lewat := _lewat(decision):   # diteruskan sesudah tanggalnya lewat: diminta lewat tombolnya, bukan dilewati
+        from services.book_date import tanggal_panjang
+        decision["contract_error"] = f"Masa berlakunya sudah lewat ({tanggal_panjang(lewat)}). Isi tanggal berlaku yang baru."
+        await db[COLL].update_one({"id": cur["id"]}, {"$set": {"decision": decision}})
         return
     prod = await db.products.find_one({"id": pid}, {"_id": 0, "id": 1, "base_unit": 1}) or {}
     entity_id = cur.get("entity_id", "")
@@ -1335,6 +1414,11 @@ async def _lahirkan_kontrak(cur: Dict[str, Any], decision: Dict[str, Any], pid: 
     await refs.safe_link(("supplier_contract", kontrak["id"]), ("md_sample", cur["id"]), "parent", note="hasil keputusan sample")
 
 
+async def _barang_pemasok_sample(cur: Dict[str, Any], supplier_id: str, pid: str) -> Optional[Dict[str, Any]]:
+    """Barang pemasok yang sudah lahir dari keputusan sample ini (prosesnya sempat mati sebelum tercatat)."""
+    return await db.supplier_items.find_one({"supplier_id": supplier_id, "product_id": pid, "notes": f"Dari keputusan sample {cur.get('number')}"}, {"_id": 0})
+
+
 async def _bind_product(cur: Dict[str, Any], decision: Dict[str, Any], pid: str, name: str) -> None:
     """Produk hasil ↔ keputusan pemenang: warna, kontrak, barang supplier, eksklusif pelanggan. Dipakai saat ACC
     pemenang dan saat SKU baru lahir belakangan lewat ACC spesifikasi (`bind_decided_samples`)."""
@@ -1344,13 +1428,14 @@ async def _bind_product(cur: Dict[str, Any], decision: Dict[str, Any], pid: str,
     await _lahirkan_kontrak(cur, decision, pid, name)
     # Kontrak pemenang lama yang lahir sebelum produknya → ikat ke produk agar sourcing PO memilih kontrak yang benar.
     if decision.get("contract_id"):
+        barang = await db.products.find_one({"id": pid}, {"_id": 0, "sku": 1, "name": 1}) or {}
         await db.supplier_contracts.update_one({"id": decision["contract_id"], "product_id": {"$in": ["", None]}},
-                                               {"$set": {"product_id": pid, "updated_at": now_iso()}})
+                                               {"$set": {"product_id": pid, "product_sku": barang.get("sku", ""), "product_name": barang.get("name", ""), "updated_at": now_iso()}})
     # Produk lahir SESUDAH keputusan → daftarkan nama/warna versi supplier pemenang sekarang.
     is_makloon = decision.get("partner_kind") == "makloon"
     if not decision.get("supplier_item_id") and not is_makloon:
         try:
-            it = await supplier_item_service.create_item({
+            it = await _barang_pemasok_sample(cur, decision["supplier_id"], pid) or await supplier_item_service.create_item({
                 "supplier_id": decision["supplier_id"], "product_id": pid,
                 "supplier_sku": decision.get("supplier_sku") or f"{pid[-6:].upper()}-{decision['supplier_id'][-4:].upper()}",
                 "supplier_item_name": decision.get("supplier_item_name", ""),
@@ -1389,18 +1474,33 @@ async def _bind_product(cur: Dict[str, Any], decision: Dict[str, Any], pid: str,
                                                     cur.get("entity_id", ""), name, cur)
 
 
-async def bind_decided_samples(spec_id: str, product_id: str, product_sku: str, actor_name: str) -> int:
+def _belum_terikat(decision: Dict[str, Any], product_id: str) -> bool:
+    if not decision.get("supplier_id") or decision.get("product_id") not in ("", None, product_id):
+        return False   # bukan pemenang pemasok, atau milik barang lain
+    return not decision.get("product_id") or bool(decision.get("ikatan_belum")) or "contract_pending" in decision
+
+
+async def belum_terikat(spec_id: str, product_id: str) -> bool:
+    """Ada sample pemenang di spesifikasi ini yang belum selesai terikat ke barangnya?"""
+    return any(_belum_terikat(r.get("decision") or {}, product_id) for r in await db[COLL].find({"spec_id": spec_id, "status": "decided"}, {"_id": 0, "decision": 1}).to_list(None))
+
+
+async def bind_decided_samples(spec_id: str, product_id: str, product_sku: str, actor_name: str, valid_to: str = "") -> int:
     """Cek UI UAT v3 (S13) — SKU lahir SESUDAH pemenang dipilih (spesifikasi dilengkapi belakangan): keputusan
-    sample dulu tetap tanpa produk, sehingga harga Pesanan Khusus tidak bisa dikunci. Kaitkan sekarang (idempoten)."""
+    sample dulu tetap tanpa produk, sehingga harga Pesanan Khusus tidak bisa dikunci. Kaitkan sekarang (idempoten).
+    T-31 — `ikatan_belum` menandai yang prosesnya mati di tengah; `valid_to` = tanggal baru untuk kontrak yang masa berlakunya sudah lewat."""
     n = 0
     async for cur in db[COLL].find({"spec_id": spec_id, "status": "decided"}, {"_id": 0}):
         dec = dict(cur.get("decision") or {})
-        if not dec.get("supplier_id") or dec.get("product_id"):
+        if not _belum_terikat(dec, product_id):
             continue
-        dec.update({"product_id": product_id, "product_sku": product_sku})
+        dec.update({"product_id": product_id, "product_sku": product_sku, "ikatan_belum": True})
         dec.pop("master_error", None)
+        if _lewat(dec) and tanggal_berlaku(valid_to):
+            dec["contract_pending"] = {**dec["contract_pending"], "valid_to": tanggal_berlaku(valid_to)}
         await db[COLL].update_one({"id": cur["id"]}, {"$set": {"decision": dec, "updated_at": now_iso()}})
         await _bind_product(cur, dec, product_id, actor_name)
+        await db[COLL].update_one({"id": cur["id"]}, {"$unset": {"decision.ikatan_belum": ""}})
         n += 1
     return n
 
@@ -1430,10 +1530,24 @@ async def _basis_harga(satuan: str, product_id: str, cur: Dict[str, Any]) -> str
     return per
 
 
+async def lanjutkan_putusan(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Any:
+    """T-31 — putusan pemenang yang prosesnya mati: dijalankan lagi dari awal dengan isian dan pelaku yang tersimpan, di bawah kunci yang sama."""
+    from services import niat
+    return await niat.teruskan(COLL, doc, "sample_decide", lambda lk, n: decide_sample(lk["id"], n["isi"], n["pelaku"]))
+
+
 async def decide_sample(sample_id: str, payload: Dict[str, Any],
                         actor: Dict[str, Any]) -> Dict[str, Any]:
     cur = await _get(sample_id)
     payload = {**payload, "supplier_id": pemasok_asli(cur, (payload.get("supplier_id") or "").strip())}
+    from services import atomic_claim as _saga
+    terhenti = cur.get(_saga.LOCK) or {}
+    if terhenti.get("action") == "sample_decide" and "niat" in terhenti and _saga.terhenti(terhenti):
+        await lanjutkan_putusan(cur, actor)
+        semula = terhenti["niat"]["isi"]
+        if (semula.get("supplier_id"), float(semula.get("price") or 0)) != (payload["supplier_id"], float(payload.get("price") or 0)):
+            raise RndError("Putusan sebelumnya sempat terhenti dan baru saja diteruskan dengan isian semula. Muat ulang untuk melihat pemenangnya.")
+        return await get_sample(sample_id)
     if cur.get("status") == "decided":
         raise RndError("Permintaan sample ini sudah diputus.")
     if cur.get("status") not in ("in_progress", "assessed"):
@@ -1485,8 +1599,14 @@ async def decide_sample(sample_id: str, payload: Dict[str, Any],
     # tetap tidak membatalkan pemenang: dicatat di `master_error` seperti sebelumnya.
     acc_isi = {"sku": payload.get("product_sku") or "", "name": payload.get("product_name") or "",
                "price": 0, "note": f"ACC bersama keputusan sample {cur.get('number')}", "warna_sama": bool(payload.get("warna_sama")),
+               "contract_valid_to": payload.get("contract_valid_to") or "",
                "override_reason": payload.get("override_reason") or ""}
     acuan = None
+    if payload.get("approve_spec") and cur.get("spec_id"):   # ACC-nya sempat mati di tengah putusan ini: dituntaskan dulu, barangnya mungkin sudah lahir
+        lk_spek = (await db.md_specs.find_one({"id": cur["spec_id"]}, {"_id": 0, "id": 1, _saga.LOCK: 1}) or {})
+        kunci_spek = lk_spek.get(_saga.LOCK) or {}
+        if kunci_spek.get("action") == specs.AKSI_ACC and "niat" in kunci_spek and _saga.terhenti(kunci_spek):
+            await specs.lanjutkan_acc(lk_spek, actor)
     spec_terbuka = await db.md_specs.find_one({"id": cur["spec_id"], "status": {"$in": ["draft", "review"]}}, {"_id": 0}) \
         if payload.get("approve_spec") and cur.get("spec_id") and cur.get("purpose") != "revalidation" else None
     if spec_terbuka:
@@ -1506,10 +1626,10 @@ async def decide_sample(sample_id: str, payload: Dict[str, Any],
     basis_harga = "" if is_makloon else await _basis_harga(payload.get("supplier_uom") or "", product_id, cur)
     # INV-ATOMIC-01 — klaim atomik md_samples (status in_progress|assessed) sebelum warna,
     # kontrak, produk, dan OD disentuh; dua keputusan paralel → satu 409.
-    from services import atomic_claim as _saga
+    from services import niat as _niat
     kunci = await _saga.claim(COLL, sample_id, "sample_decide",
                               precondition={"status": {"$in": ["in_progress", "assessed"]}},
-                              actor=actor.get("name", ""))
+                              actor=actor.get("name", ""), niat={"isi": json.loads(json.dumps(payload, default=str)), "pelaku": _niat.pelaku(actor)})
     syarat_kontrak = None
     prod = await db.products.find_one({"id": product_id}, {"_id": 0}) if product_id else None
     if bool(pol.get("auto_contract_on_decide", True)):
@@ -1528,7 +1648,7 @@ async def decide_sample(sample_id: str, payload: Dict[str, Any],
             sku_sup = (payload.get("supplier_sku") or "").strip() or \
                 f"{(prod or {}).get('sku', 'ITEM')}-{supplier_id[-4:].upper()}"
             try:
-                item = await supplier_item_service.create_item({
+                item = await _barang_pemasok_sample(cur, supplier_id, product_id) or await supplier_item_service.create_item({
                     "supplier_id": supplier_id, "supplier_sku": sku_sup,
                     "product_id": product_id,
                     "supplier_uom": (payload.get("supplier_uom") or "").strip(),
@@ -1560,8 +1680,6 @@ async def decide_sample(sample_id: str, payload: Dict[str, Any],
         "required_tests": tests_gap,
         "required_tests_override": tests_override,
     }
-    if tests_override:
-        await db[COLL].update_one({"id": sample_id}, {"$push": {"timeline": {"$each": rtests.timeline_of(tests_override)}}})
     # UAT 24 Okt (P4.4) — warna BARU labdip yang di-ACC lahir di Pustaka Warna (atau tertaut ke Pantone yang sama).
     if "labdip" in types_of(cur) and cur.get("purpose") != "revalidation":
         from services import rnd_flow_service as _flow
@@ -1619,7 +1737,7 @@ async def decide_sample(sample_id: str, payload: Dict[str, Any],
         spec_now = await db.md_specs.find_one({"id": cur.get("spec_id") or ""}, {"_id": 0, "product_id": 1})
         pid = decision.get("product_id") or (spec_now or {}).get("product_id") or ""
         if pid and revalidation:
-            await db.products.update_one({"id": pid}, {"$push": {"rnd_test_history": {"$each": [{
+            await db.products.update_one({"id": pid, "rnd_test_history.sample_id": {"$ne": sample_id}}, {"$push": {"rnd_test_history": {"$each": [{
                 "sample_id": sample_id, "sample_number": cur.get("number", ""), "types": types_of(cur),
                 "supplier_name": snap["supplier_name"], "score": decision.get("score"), "decided_by": name,
                 "decided_at": decision["decided_at"]}], "$slice": -50}}})
@@ -1641,11 +1759,11 @@ async def decide_sample(sample_id: str, payload: Dict[str, Any],
     fin["$unset"][REVAL_KEYS] = ""
     await pintu_status.tulis("md_samples", {"id": sample_id, **_saga.milik(kunci)}, {
         **fin,
-        "$push": {"timeline": timeline_entry(
+        "$push": {"timeline": {"$each": [*rtests.timeline_of(tests_override), timeline_entry(
             "decided", f"Pemenang: {snap['supplier_name']}"
                        + (f" · kontrak {decision['contract_number']}"
                           if decision["contract_number"] else ""),
-            name, decision["reason_label"])}})
+            name, decision["reason_label"])]}}})
     await _log_design(cur, actor, "proofing_decided" if _is_proofing_sample(cur) else "sample_decided",
                       f"{cur.get('number')} diputus — pemenang {snap['supplier_name']}"
                       + (f" · kontrak {decision['contract_number']}" if decision["contract_number"] else ""),
