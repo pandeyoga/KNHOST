@@ -153,9 +153,9 @@ const LEGACY_FOOTER = "UJI D3 — footer template dasar";
     // ── 6. Template dasar lama ──────────────────────────────────────────────────────────────────────────────────
     await r.step(8, "Admin", "Kop & tata letak dasar: ubah footer 'Template Invoice Standard' → cetak lewat tombol lama vs Pusat Dokumen",
       "Tombol lama 'Faktur (PPN)' memakai footer baru; PDF Pusat Dokumen TIDAK terpengaruh (dua editor untuk dua jalur cetak)", async () => {
-        await admin.patch("/document-templates/tmpl_inv_default", { data: { footer: LEGACY_FOOTER } });
-        const html = (await (await fetch(`${require("../lib").API}/documents/preview/${so.so_id}?document_type=invoice`,
-          { headers: { Authorization: `Bearer ${admin.token}` } })).text());
+        await admin.patch("/entity-masters/document-templates/tmpl_inv_default", { data: { footer: LEGACY_FOOTER } });
+        const html = (await (await fetch(`${require("../lib").API}/document-templates/tmpl_inv_default/preview`,   // cetak lama ditutup; pratinjau templatnya sama
+          { method: "POST", headers: { Authorization: `Bearer ${admin.token}`, "Content-Type": "application/json" }, body: JSON.stringify({ source_id: so.so_id }) })).text());
         fs.writeFileSync(path.join(r.dir, "03-cetak-lama-faktur.html"), html);
         const pdf = await cetak("03-faktur-pdf-setelah-ubah-dasar");
         const diLama = html.includes(LEGACY_FOOTER);
@@ -175,7 +175,7 @@ const LEGACY_FOOTER = "UJI D3 — footer template dasar";
           else await admin.call("PUT", `/pdf/templates/${row.doc_type}${q}`, { config: before.config });
         }
         const L = sebelum.document_templates_inv;
-        await admin.patch("/document-templates/tmpl_inv_default", { data: { footer: L.footer } });
+        await admin.patch("/entity-masters/document-templates/tmpl_inv_default", { data: { footer: L.footer } });
         if (!("updated_at" in L)) mongo(`db.document_templates.updateOne({id:"tmpl_inv_default"},{$unset:{updated_at:""}}); return 1`);
         const sesudah = { pdf_templates: rows(), document_templates_inv: legacy() };
         fs.writeFileSync(path.join(r.dir, "sesudah.json"), JSON.stringify(sesudah, null, 2));

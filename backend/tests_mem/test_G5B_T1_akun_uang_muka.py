@@ -67,7 +67,7 @@ async def test_G5B_T1_U3_lebih_bayar_tagihan_biaya_jadi_uang_muka_1420(klien, ke
         "tax_mode": "ppn", "ppn_amount": 77000})
     assert r.status_code == 200, r.text
     bid = r.json()["id"]
-    r = await klien.post(f"/api/expense-bills/{bid}/submit", headers=kepala_admin)
+    r = await klien.post(f"/api/vendor-bills/{bid}/submit", headers=kepala_admin)
     assert r.status_code == 200 and r.json()["status"] == "posted", r.text
     r = await klien.post(f"/api/vendor-bills/{bid}/pay", headers={**kepala_admin, "Idempotency-Key": "g5b-t1-u3"}, json={
         "amount": 800000, "paid_at": now_iso()[:10], "bank_account_id": "rek_g5b1",

@@ -348,11 +348,11 @@ class TestRegression:
         assert isinstance(r.json(), list)
 
     def test_seed_default_coa_idempotent(self, client):
-        """Second /gl/sync call must NOT duplicate template accounts."""
+        """Isi ulang jurnal must NOT duplicate template accounts."""
         r1 = client.get(f"{API}/gl/accounts", timeout=30)
         n1 = len(r1.json())
-        r_sync = client.post(f"{API}/gl/sync", timeout=60)
-        assert r_sync.status_code == 200
+        from isi_ulang_jurnal_uji import isi_ulang
+        isi_ulang()
         r2 = client.get(f"{API}/gl/accounts", timeout=30)
         n2 = len(r2.json())
         assert n2 == n1, f"Template count changed after sync: {n1} → {n2}"

@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 import requests
 from pymongo import MongoClient
+import spk_retur_uji
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.demo_api import DEMO_PASSWORD  # noqa: E402 — sandi akun peran seed (ikut perubahan F-01)
@@ -91,12 +92,11 @@ def _scan(h, rid, stage, codes, wh, to=""):
 
 
 def _start(h, rid):
-    return requests.post(f"{BASE}/sales-returns/{rid}/inspect/start", headers=h, json={})
+    return spk_retur_uji.mulai(requests, BASE, DB, rid, headers=h)
 
 
 def _complete(h, rid):
-    return requests.post(f"{BASE}/sales-returns/{rid}/inspect/complete", headers=h,
-                         json={"inspections": [{"index": 0, "grade": "A", "condition": "ok"}]})
+    return spk_retur_uji.selesai(requests, BASE, DB, rid, headers=h)
 
 
 def test_f11_warehouse_scans_qc_inspects_others_forbidden(hs, pool):

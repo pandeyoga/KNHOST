@@ -221,19 +221,16 @@ def test_assign_and_detach(admin_token, created_template_ids):
     seed = [p for p in all_prods if not p.get("template_id") and not p["sku"].startswith(TEST_PREFIX)]
     assert seed, "perlu produk seed tanpa template_id"
     pid = seed[0]["id"]
-    r2 = requests.post(f"{BASE_URL}/api/product-templates/{tid}/assign",
-                       headers=_hdr(admin_token), json={"product_ids": [pid]}, timeout=15)
-    assert r2.status_code == 200
-    assert r2.json()["assigned"] == 1
+    # PP-02: kelompok barang diganti dari kartu barangnya, satu pintu dengan isian barang lain
+    r2 = requests.patch(f"{BASE_URL}/api/products/{pid}", headers=_hdr(admin_token), json={"data": {"template_id": tid}}, timeout=15)
+    assert r2.status_code == 200, r2.text
     # Verify via products
     r3 = requests.get(f"{BASE_URL}/api/products", headers=_hdr(admin_token), timeout=15)
     p = next(x for x in r3.json() if x["id"] == pid)
     assert p.get("template_id") == tid
     # Detach
-    r4 = requests.post(f"{BASE_URL}/api/product-templates/detach",
-                       headers=_hdr(admin_token), json={"product_ids": [pid]}, timeout=15)
-    assert r4.status_code == 200
-    assert r4.json()["detached"] == 1
+    r4 = requests.patch(f"{BASE_URL}/api/products/{pid}", headers=_hdr(admin_token), json={"data": {"template_id": ""}}, timeout=15)
+    assert r4.status_code == 200, r4.text
     r5 = requests.get(f"{BASE_URL}/api/products", headers=_hdr(admin_token), timeout=15)
     p2 = next(x for x in r5.json() if x["id"] == pid)
     assert p2.get("template_id", "") == ""
@@ -266,8 +263,7 @@ def test_patch_product_template_id(admin_token, created_template_ids):
     p = next(x for x in r3.json() if x["id"] == pid)
     assert p.get("template_id") == tid
     # Cleanup: detach
-    requests.post(f"{BASE_URL}/api/product-templates/detach",
-                  headers=_hdr(admin_token), json={"product_ids": [pid]}, timeout=15)
+    requests.patch(f"{BASE_URL}/api/products/{pid}", headers=_hdr(admin_token), json={"data": {"template_id": ""}}, timeout=15)
 
 
 # ─── 6. RBAC ────────────────────────────────────────────────────────────────

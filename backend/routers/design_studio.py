@@ -13,7 +13,7 @@ from dependencies import audit, require_any_permission, require_permission
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
 from entity_scope import assert_entity_access, entity_ctx
 from routers.design_gallery import _perm_manage, assert_design_writer
-from schemas_design_gallery import (CategoryIn, CategoryPatch, ColorwayIn, DesignFeedbackIn,
+from schemas_design_gallery import (CategoryIn, CategoryPatch, DesignFeedbackIn,
                                     DesignTransitionIn, DesignVersionIn, RoundPaperIn)
 from services import design_gallery_service as gallery
 from services import design_studio_service as studio
@@ -269,47 +269,6 @@ async def add_feedback(gallery_id: str, payload: DesignFeedbackIn, request: Requ
     await audit(actor["name"], "design_feedback", "design_gallery", gallery_id,
                 {"feedback_id": fb["id"]}, reason=payload.text[:200])
     return fb
-
-
-# ═══ COLORWAY ════════════════════════════════════════════════════════════════
-@router.post("/design-gallery/{gallery_id}/colorways")
-async def add_colorway(gallery_id: str, payload: ColorwayIn, request: Request) -> Dict[str, Any]:
-    actor = await _perm_manage(request)
-    ctx = await entity_ctx(request)
-    await assert_design_writer(await _guard(gallery_id, ctx), actor)
-    try:
-        cw = await studio.add_colorway(gallery_id, actor, payload.model_dump())
-    except DesignError as exc:
-        raise _err(exc) from exc
-    await audit(actor["name"], "design_colorway_added", "design_gallery", gallery_id,
-                {"colorway": cw["code"]})
-    return cw
-
-
-@router.put("/design-gallery/{gallery_id}/colorways/{cw_id}")
-async def update_colorway(gallery_id: str, cw_id: str, payload: ColorwayIn, request: Request) -> Dict[str, Any]:
-    actor = await _perm_manage(request)
-    ctx = await entity_ctx(request)
-    await assert_design_writer(await _guard(gallery_id, ctx), actor)
-    try:
-        cw = await studio.update_colorway(gallery_id, cw_id, payload.model_dump(exclude_unset=True), actor=actor)
-    except DesignError as exc:
-        raise _err(exc) from exc
-    await audit(actor["name"], "design_colorway_updated", "design_gallery", gallery_id, {"colorway": cw_id})
-    return cw
-
-
-@router.delete("/design-gallery/{gallery_id}/colorways/{cw_id}")
-async def delete_colorway(gallery_id: str, cw_id: str, request: Request) -> Dict[str, Any]:
-    actor = await _perm_manage(request)
-    ctx = await entity_ctx(request)
-    await assert_design_writer(await _guard(gallery_id, ctx), actor)
-    try:
-        res = await studio.delete_colorway(gallery_id, cw_id, actor=actor)
-    except DesignError as exc:
-        raise _err(exc) from exc
-    await audit(actor["name"], "design_colorway_deleted", "design_gallery", gallery_id, {"colorway": cw_id})
-    return res
 
 
 # ═══ BERKAS BERJENIS (referensi / mockup / artwork) ═══════════════════════════

@@ -53,6 +53,13 @@ test("nilai yang tidak tampil tidak dikirim balik sebagai penanda", () => {
   expect(dilihat).toEqual({ biaya: [{ label: "Celup", jumlah: TAK_TAMPIL }] });
 });
 
+test("daftar pilihan tanpa urutan; daftar berurut yang dipindah ikut terkirim", () => {
+  const dok = { tahap: ["tenun", "celup"], jenis: ["a", "b"] };
+  const kini = { tahap: ["celup", "tenun"], jenis: ["b", "a"] };
+  expect(isianBerubah(kini, dok, dok).ada).toBe(false);
+  expect(isianBerubah(kini, dok, dok, ["tahap"])).toEqual({ isi: { tahap: ["celup", "tenun"] }, dilihat: { tahap: ["tenun", "celup"] }, ada: true });
+});
+
 test("galat lain bukan bentrok", () => {
   expect(bentrokDari({ response: { data: { detail: { code: "PENANDA_KURANG", message: "x" } } } })).toBeNull();
   expect(bentrokDari(new Error("jaringan"))).toBeNull();

@@ -34,13 +34,13 @@ async def siap(klien, kepala_admin):
 
 
 async def _ajukan(klien, h, bid):
-    r = await klien.post(f"/api/expense-bills/{bid}/submit", headers=h)
+    r = await klien.post(f"/api/vendor-bills/{bid}/submit", headers=h)
     assert r.status_code == 200, r.text
     return r.json()
 
 
 def _batal(klien, h, bid):
-    return klien.post(f"/api/expense-bills/{bid}/cancel", headers=h, json={"notes": "faktur ganda"})
+    return klien.post(f"/api/vendor-bills/{bid}/cancel", headers=h, json={"notes": "faktur ganda"})
 
 
 async def test_G4C_R1_I6_P5_akun_nonaktif_ditolak_sebelum_klaim(klien, kepala_admin, db, siap):

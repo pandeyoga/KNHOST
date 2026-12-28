@@ -114,14 +114,14 @@ async def main():
     check("cycle-count complete 2× bersamaan → satu 200 + satu 4xx; tepat 1 CC; sesi completed tanpa kunci", codes[0] == 200 and codes[1] in (400, 409) and ccs == 1 and st["status"] == "completed" and "saga_lock" not in st, f"{codes} cc={ccs} {st}")
     db.rfid_cycle_counts.delete_many({"session_id": cs["id"]}); db.rfid_verify_sessions.delete_one({"id": cs["id"]})
 
-    # ── transfer antar-PT: item palsu → 4xx dan reservasi item pertama dilepas ──
+    # ── transfer antar-PT langsung: ditutup (PK-30, PP-02) → 410 dan tidak ada roll yang tertahan ──
     src_roll = db.inventory_rolls.find_one({"owner_entity_id": "ent_ksc", "status": "available", "length_remaining": {"$gt": 1}}, {"_id": 0})
     dest = db.business_entities.find_one({"id": {"$ne": "ent_ksc"}}, {"_id": 0, "id": 1})["id"]
     before = db.inventory_rolls.count_documents({"owner_entity_id": "ent_ksc", "status": "reserved", "reserved_ref.type": "transfer"})
     r = await admin.post("/transfers/inter-company", json={"source_entity_id": "ent_ksc", "dest_entity_id": dest, "items": [
         {"product_id": src_roll["product_id"], "quantity": 1, "unit": src_roll.get("unit", "yard")}, {"product_id": "prod_palsu_" + uuid.uuid4().hex[:5], "quantity": 1, "unit": "yard"}]})
     after = db.inventory_rolls.count_documents({"owner_entity_id": "ent_ksc", "status": "reserved", "reserved_ref.type": "transfer"})
-    check("transfer antar-PT item palsu → 4xx dan reservasi dilepas (kompensasi)", r.status_code in (400, 404, 422) and after == before, f"{r.status_code} reserved {before}→{after}")
+    check("transfer antar-PT langsung → 410, tanpa reservasi tertinggal", r.status_code == 410 and after == before, f"{r.status_code} reserved {before}→{after}")
 
     # ── printer-status ──
     ps = await admin.get("/rfid/printer-status")

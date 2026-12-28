@@ -456,7 +456,7 @@ async def fase_e1_lifecycle(cl: httpx.AsyncClient, adm: str,
           r.status_code == 200 and imp.get("can_archive") is False and
           len(imp.get("blockers") or []) >= 2,
           " | ".join(imp.get("blockers", [])[:2])[:170])
-    r = await cl.delete(f"{BASE}/api/entities/ent_ksc", headers=H(adm))
+    r = await cl.post(f"{BASE}/api/entities/ent_ksc/archive", headers=H(adm), json={"reason": "Uji POC E-1"})
     check("E1.6b", "arsip KSC DITOLAK 409 + rincian (bukan galat mentah)",
           r.status_code == 409 and "blockers" in r.text, f"HTTP {r.status_code}")
     ksc = await db.business_entities.find_one({"id": "ent_ksc"}, {"_id": 0, "status": 1})
@@ -474,7 +474,7 @@ async def fase_e1_lifecycle(cl: httpx.AsyncClient, adm: str,
     check("E1.6d", "akun di badan usaha target bisa masuk SEBELUM diarsipkan",
           bool(tok_u2), "login OK" if tok_u2 else "login GAGAL")
 
-    r = await cl.delete(f"{BASE}/api/entities/{target}", headers=H(adm))
+    r = await cl.post(f"{BASE}/api/entities/{target}/archive", headers=H(adm), json={"reason": "Uji POC E-1"})
     check("E1.6e", "badan usaha dengan penghuni → 409 (pindahkan penggunanya dulu)",
           r.status_code == 409 and "pengguna" in r.text.lower(), f"HTTP {r.status_code}")
     r = await cl.post(f"{BASE}/api/entities/{target}/archive", headers=H(adm),

@@ -1,5 +1,5 @@
 """Sesi 9 retest — 2 temuan iteration_321.
-- simulate-payment: klik-ganda identik ≤10s → 409 DUPLICATE_PAYMENT; setelah >10s → 200.
+- pembayaran (Uang Masuk): satu simpanan ditekan dua kali → satu kwitansi; pembayaran baru sejumlah sama → 200.
 - closing reopen ∥ reclose: tidak ada 5xx, dokumen akhir tanpa saga_lock, status ∈ {reopened, closed}.
 Jalankan: python scripts/probe_sesi9_retest.py"""
 import asyncio
@@ -9,6 +9,8 @@ import sys
 import uuid
 
 import httpx
+
+from bantu_bayar import bayar, kwitansi
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 for line in (ROOT / "frontend/.env").read_text().splitlines():
@@ -49,57 +51,41 @@ async def main():
     if so:
         gt = float(so.get("grand_total") or 0)
         paid0 = float(so.get("paid_total") or 0)
-        n_inv0 = db.invoices.count_documents({"order_id": so["id"]})
+        n_inv0 = kwitansi(db, so)
         # amount tetap 700 agar konsisten dengan skenario retest
         amt = 700.0
-        # butuh outstanding >= 700 * 2 supaya pembayaran ke-2 setelah 11s masih sah
+        # butuh outstanding >= 700 * 2 supaya pembayaran ke-2 masih sah
         available = gt - paid0
         if available < amt * 2 + 5:
             # fallback: pakai amt kecil supaya cukup untuk 2× bayar
             amt = round(max(1.0, min(available / 2.5, 700.0)), 2)
-        rs = await asyncio.gather(*[
-            admin.post(f"/sales-orders/{so['id']}/simulate-payment",
-                       json={"amount": amt, "method": "transfer", "created_by": "qa"})
-            for _ in range(2)
-        ])
+        kunci = f"probe9r-{uuid.uuid4().hex}"
+        rs = await asyncio.gather(*[bayar(admin, db, so, amt, kunci) for _ in range(2)])
         codes = sorted(x.status_code for x in rs)
         bodies = [x.json() if x.headers.get("content-type", "").startswith("application/json") else {} for x in rs]
-        one_ok = codes.count(200) == 1
-        one_409 = codes.count(409) == 1
-        code_reason = ""
-        if one_409:
-            r409 = next(x for x in rs if x.status_code == 409)
-            j = r409.json()
-            code_reason = ((j.get("detail") or {}).get("code") if isinstance(j.get("detail"), dict) else j.get("detail", "")) or ""
+        r409 = next((x for x in rs if x.status_code == 409), None)
+        code_reason = ((r409.json().get("detail") or {}).get("code") or "") if r409 else ""
         after = db.sales_orders.find_one({"id": so["id"]}, {"_id": 0, "paid_total": 1, "saga_lock": 1})
-        n_inv1 = db.invoices.count_documents({"order_id": so["id"]})
+        n_inv1 = kwitansi(db, so)
         paid_delta = round(float(after["paid_total"]) - paid0, 2)
         check(
-            "2× simulate-payment bersamaan/berurutan cepat → satu 200 + satu 409",
-            one_ok and one_409,
+            "2× kiriman pembayaran yang sama → satu kwitansi; yang kedua ditahan atau mendapat jawaban yang sama",
+            codes in ([200, 200], [200, 409]) and len({b.get("id") for b in bodies if b.get("id")}) == 1,
             f"codes={codes} reason={code_reason!r} bodies={[str(b)[:80] for b in bodies]}",
         )
-        check(
-            "409 memakai kode SAGA_IN_PROGRESS atau DUPLICATE_PAYMENT",
-            code_reason in ("SAGA_IN_PROGRESS", "DUPLICATE_PAYMENT"),
-            f"code={code_reason!r}",
-        )
+        check("409 memakai kode IDEMPOTENT_IN_PROGRESS", r409 is None or code_reason == "IDEMPOTENT_IN_PROGRESS", f"code={code_reason!r}")
         check(
             f"paid_total naik tepat {amt}",
             paid_delta == amt,
             f"delta={paid_delta} amt={amt}",
         )
-        check("invoices bertambah tepat 1", n_inv1 - n_inv0 == 1, f"{n_inv0}→{n_inv1}")
+        check("kwitansi bertambah tepat 1", n_inv1 - n_inv0 == 1, f"{n_inv0}→{n_inv1}")
         check("tanpa saga_lock setelah selesai", "saga_lock" not in after, f"lock={after.get('saga_lock')}")
 
-        # Tunggu 11 detik → pembayaran kedua yang sah harus 200
-        print("… menunggu 11 detik untuk uji pembayaran kedua yang sah …")
-        await asyncio.sleep(11)
-        r2 = await admin.post(f"/sales-orders/{so['id']}/simulate-payment",
-                              json={"amount": amt, "method": "transfer", "created_by": "qa"})
-        check(">10 detik kemudian pembayaran identik → 200 (sah)", r2.status_code == 200, f"{r2.status_code} {r2.text[:120]}")
-        n_inv2 = db.invoices.count_documents({"order_id": so["id"]})
-        check("invoices bertambah lagi tepat 1", n_inv2 - n_inv1 == 1, f"{n_inv1}→{n_inv2}")
+        r2 = await bayar(admin, db, so, amt)
+        check("pembayaran baru sejumlah sama (kunci baru) → 200 (sah)", r2.status_code == 200, f"{r2.status_code} {r2.text[:120]}")
+        n_inv2 = kwitansi(db, so)
+        check("kwitansi bertambah lagi tepat 1", n_inv2 - n_inv1 == 1, f"{n_inv1}→{n_inv2}")
 
     # ── closing reopen ∥ reclose: tidak pernah 5xx, akhir tanpa saga_lock ──
     cid = f"cls_retest_{uuid.uuid4().hex[:8]}"

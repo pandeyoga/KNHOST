@@ -90,11 +90,18 @@ async def test_G2A_T5_U1_lepas_otomatis_ditunda(klien, db, siap):
     assert rel.release_state(await _so(db, so["id"]))["waiting"] == "batal"
 
 
-async def test_G2A_T5_U2_konfirmasi_langsung_409(klien, db, siap):
+async def test_G2A_T5_U2_periksa_lepas_menunda(klien, db, siap):
+    """PP-02 — "Konfirmasi" cara lama (409) ditutup; "Periksa & lepas" menundanya, dan layanannya sendiri tetap menolak."""
+    from fastapi import HTTPException
     from services.so_cancel_service import MESSAGE_HELD
+    from services.so_lifecycle_service import confirm_core
     so = await _pesan_diajukan_batal(klien, db, siap)
-    r = await klien.post(f"/api/sales-orders/{so['id']}/confirm", headers=siap["h"])
-    assert r.status_code == 409 and r.json()["detail"] == MESSAGE_HELD, r.text
+    r = await klien.post(f"/api/sales-orders/{so['id']}/review-release", headers=siap["h"], json={})
+    assert r.status_code == 200, r.text
+    assert (r.json()["released"], r.json()["release_state"]["waiting"]) == (False, "batal")
+    with pytest.raises(HTTPException) as galat:
+        await confirm_core(so["id"], {"id": "u", "name": "Uji", "role": "admin"})
+    assert (galat.value.status_code, galat.value.detail) == (409, MESSAGE_HELD)
     assert await _tugas(db, so["id"]) == 0
 
 

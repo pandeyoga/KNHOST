@@ -67,32 +67,6 @@ async def get_settings(entity_id: str = "") -> Dict[str, Any]:
     return await policy_settings(SETTINGS_SCOPE, DEFAULT_SETTINGS, entity_id)
 
 
-async def update_settings(payload: Dict[str, Any], actor: str = "") -> Dict[str, Any]:
-    cur = await get_settings()
-    nxt = dict(cur)
-    mode = (payload.get("enforcement_mode") or "").strip().lower()
-    if mode:
-        if mode not in ("warn", "block"):
-            raise LotError("Mode penegakan lot harus 'warn' (peringatan) atau 'block' (menolak).")
-        nxt["enforcement_mode"] = mode
-    for flag in ("require_supplier_lot", "require_dye_lot", "auto_create_on_receiving"):
-        if payload.get(flag) is not None:
-            nxt[flag] = bool(payload[flag])
-    if payload.get("status_on_receipt"):
-        st = str(payload["status_on_receipt"]).strip()
-        if not dr.is_valid("lot_status", st):
-            raise LotError(f"Status lot '{st}' tidak dikenal. Pilihan: "
-                           f"{', '.join(dr.values_of('lot_status'))}")
-        nxt["status_on_receipt"] = st
-    await db.system_settings.update_one(
-        {"scope": SETTINGS_SCOPE},
-        {"$set": {**{k: nxt[k] for k in DEFAULT_SETTINGS},
-                  "updated_at": now_iso(), "updated_by": actor},
-         "$setOnInsert": {"id": new_id("set"), "scope": SETTINGS_SCOPE}},
-        upsert=True)
-    return await get_settings()
-
-
 async def ensure_defaults(actor: str = "bootstrap", dry_run: bool = False) -> bool:
     """Buat dokumen pengaturan lot bila belum ada (idempoten). True bila dibuat."""
     if await db.system_settings.find_one({"scope": SETTINGS_SCOPE}, {"_id": 0, "id": 1}):

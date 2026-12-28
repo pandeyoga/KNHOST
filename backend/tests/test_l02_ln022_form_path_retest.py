@@ -137,7 +137,7 @@ def test_sod_own_request_so_panel(H):
 def test_stale_via_price_approvals_409(H):
     so = _so(H["admin"])
     pra = _form(H["sa"], so["id"], P2, 8800)
-    r = requests.post(f"{BASE}/sales-orders/{so['id']}/override", headers=H["admin"],
+    r = requests.post(f"{BASE}/sales-orders/{so['id']}/changes", headers=H["admin"],
                       json={"note": "TEST_T1 ubah qty", "lines": [{"product_id": P2, "quantity": 23}]})
     assert r.status_code == 200, r.text[:300]
     a = requests.post(f"{BASE}/price-approvals/{pra}/approve", headers=H["manager"], json={})

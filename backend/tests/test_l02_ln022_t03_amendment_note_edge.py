@@ -6,6 +6,7 @@ import uuid
 import pytest
 import requests
 from pymongo import MongoClient
+from koreksi_pesanan_uji import koreksi
 
 BASE = os.environ["REACT_APP_BACKEND_URL"].rstrip("/") + "/api"
 DB = MongoClient(os.environ["MONGO_URL"])[os.environ["DB_NAME"]]
@@ -76,6 +77,8 @@ def _ch(field, to):
 
 
 def _post(H, path, body, who="admin"):
+    if path in ("/amendments", "/amendments/preview"):   # PP-02: koreksi pesanan lewat pintunya, "Ubah pesanan"
+        return koreksi(requests.post, BASE, body, aksi="changes" if path == "/amendments" else "change-preview", headers=H[who])
     return requests.post(f"{BASE}{path}", headers=H[who], json=body)
 
 
@@ -112,7 +115,7 @@ def test_pending_note_blocks_same_key_but_not_other_field(H, disc_on):
     assert a1["status"] == "pending_approval" and a1["method"] == "credit_note"
     for path in ("/amendments/preview", "/amendments"):
         r2 = _post(H, path, _body(so["id"], _ch("price", round(IT["price"] * 0.8, 2))))
-        assert r2.status_code == 400 and "menunggu persetujuan" in r2.text, r2.text[:300]
+        assert r2.status_code == (400 if path.endswith("preview") else 409) and "menunggu persetujuan" in r2.text, r2.text[:300]
     assert DB.doc_amendments.count_documents({"doc_id": so["id"]}) == 1
     # field lain (diskon baris) juga diblokir: satu nota pending per pesanan
     r3 = _post(H, "/amendments/preview", _body(so["id"], _ch("discount_percent", 5)))
@@ -208,7 +211,7 @@ def test_cross_field_pending_notes_do_not_over_credit(H, disc_on):
     so = _mk("xfield")
     a_price = _post(H, "/amendments", _body(so["id"], _ch("price", round(IT["price"] * 0.9, 2)))).json()
     rd = _post(H, "/amendments", _body(so["id"], _ch("discount_percent", 10)))
-    assert rd.status_code == 400, rd.text[:300]
+    assert rd.status_code == 409, rd.text[:300]
     assert _approve(H, a_price["id"]).status_code == 200
     a_disc = _post(H, "/amendments", _body(so["id"], _ch("discount_percent", 10))).json()
     if a_disc.get("status") == "pending_approval":

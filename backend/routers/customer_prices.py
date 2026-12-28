@@ -25,8 +25,7 @@ from fastapi.responses import Response
 from dependencies import audit, require_permission
 from entity_scope import entity_ctx, resolve_list_scope
 from pagination import envelope, get_page_params, is_paged
-from schemas_customer_price import (CustomerPriceCreate, CustomerPriceImportIn,
-                                    CustomerPricePatch)
+from schemas_customer_price import (CustomerPriceCreate, CustomerPriceImportIn)
 from services import customer_price_service as svc
 from services import simpan_usang
 from services import owner_scope   # G1-E — harga toko hanya untuk pemegang tokonya (peran bercakupan terbatas)
@@ -240,24 +239,6 @@ async def import_customer_prices(payload: CustomerPriceImportIn,
                 payload.customer_id, {"applied": res["applied"], "rows": res["total_rows"],
                                       "pending": res.get("pending", 0), "entity_id": eid})
     return res
-
-
-@router.patch("/customer-prices/{price_id}")
-async def patch_customer_price(price_id: str, payload: CustomerPricePatch, request: Request,
-                               dilihat: Optional[Dict[str, Any]] = Depends(simpan_usang.penanda)) -> Dict[str, Any]:
-    actor = await require_permission(request, "pricelist", "manage")
-    ctx = await entity_ctx(request)
-    rec = await svc.get_record(price_id)
-    if not rec:
-        raise HTTPException(status_code=404, detail="Harga pelanggan tidak ditemukan")
-    await owner_scope.pagari(rec, "customer_prices", ctx)
-    try:
-        updated = await svc.patch_price(price_id, payload.model_dump(exclude_none=True), dilihat)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    await audit(actor.get("name", ""), "customer_price_updated", "customer_price", price_id,
-                {k: updated.get(k) for k in payload.model_dump(exclude_none=True) if not simpan_usang.sama(rec.get(k), updated.get(k))})
-    return updated
 
 
 @router.delete("/customer-prices/{price_id}")

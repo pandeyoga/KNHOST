@@ -12,13 +12,13 @@ from dependencies import require_permission, require_any_permission, audit, has_
 from core_utils import now_iso, new_id, strip_cost_fields, COST_SAFE_ROLES
 from entity_scope import cakupan_daftar, entity_ctx, pt_dokumen
 from schemas import (SalesReturnCreate, SalesReturnDecision, ReturnRollDecisionsIn,
-                     ReturnInspectComplete, SalesReturnSettle, QuarantineReleaseInput,
+                     SalesReturnSettle, QuarantineReleaseInput,
                      RollOwnershipTransferInput, SalesToPurchaseReturnInput)
 # FASE I.F — bentuk masukan tonggak waktu & kode keluhan hidup satu tempat bersama
 # skema inspeksi (`schemas_inspection.py`), bukan disalin ke `schemas.py`.
 from schemas_inspection import ReturnComplaintInput, ReturnMilestoneInput
 from services import return_service, storage_service as storage
-from services.lingkup_gudang import pt_pembaca, wajib_barang_retur   # G3-A — petugas berlokasi: barangnya harus di gudangnya
+from services.lingkup_gudang import pt_pembaca   # G3-A — petugas berlokasi: barangnya harus di gudangnya
 from services import owner_scope   # G1-E — PT + cakupan pemilik (toko & pesanan sendiri) satu pintu
 from services import return_evidence_service as evidence      # L08 LN-080-T03
 from services import return_journey_service as journey        # L08 LN-081
@@ -474,55 +474,6 @@ async def create_return_spk(return_id: str, request: Request) -> Dict[str, Any]:
 
 
 # ─── INSPECT (WAJIB) : approved → inspecting → inspected ─────────────────────
-
-# F-11 (uji pra-UAT 2026-10-21) — QC retur dikerjakan petugas QC (`qc.inspect`), bukan hanya
-# pemegang `sales_return.update`; keputusan uang tetap `sales_return.approve` di /settle.
-QC_RETURN_PERMS = [("sales_return", "update"), ("qc", "inspect")]
-
-
-@router.post("/sales-returns/{return_id}/inspect/start")
-async def start_inspection(return_id: str, request: Request) -> Dict[str, Any]:
-    user = await require_any_permission(request, QC_RETURN_PERMS)
-    ctx = await entity_ctx(request)
-    existing = await db.sales_returns.find_one({"id": return_id})
-    if not existing:
-        raise HTTPException(status_code=404, detail="Return tidak ditemukan")
-    existing.pop("_id", None)
-    await owner_scope.pagari(existing, "sales_returns", ctx)
-    await wajib_barang_retur(ctx, existing, "memeriksa barang retur di gudang ini")   # G3-A
-    qflow.tolak_jalur_lama(existing, qflow.PETUNJUK_QC)   # RQC
-    try:
-        doc = await return_service.start_inspection(return_id, user.get("name", user.get("email", "")))
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    await audit(user.get("name", ""), "sales_return_inspect_started", "sales_return", return_id, {})
-    return opv.strip_money(doc) if await opv.is_operator(user) else doc
-
-
-@router.post("/sales-returns/{return_id}/inspect/complete")
-async def complete_inspection(
-    return_id: str, request: Request, payload: ReturnInspectComplete = ReturnInspectComplete(),
-) -> Dict[str, Any]:
-    user = await require_any_permission(request, QC_RETURN_PERMS)
-    ctx = await entity_ctx(request)
-    existing = await db.sales_returns.find_one({"id": return_id})
-    if not existing:
-        raise HTTPException(status_code=404, detail="Return tidak ditemukan")
-    existing.pop("_id", None)
-    await owner_scope.pagari(existing, "sales_returns", ctx)
-    await wajib_barang_retur(ctx, existing, "memeriksa barang retur di gudang ini")   # G3-A
-    qflow.tolak_jalur_lama(existing, qflow.PETUNJUK_QC)   # RQC
-    await _need_evidence(existing, "inspect")
-    try:   # F-12 — gerbang penerimaan barang dijaga di service (mulai & selesai QC)
-        doc = await return_service.complete_inspection(
-            return_id, user.get("name", user.get("email", "")),
-            inspections=[i.dict() for i in payload.inspections], notes=payload.notes)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    await audit(user.get("name", ""), "sales_return_inspected", "sales_return", return_id,
-                {"items": len(payload.inspections)})
-    return opv.strip_money(doc) if await opv.is_operator(user) else doc
-
 
 # ─── FASE I — MILESTONE PERJALANAN RETUR (lembar pemilik) ───────────────────
 
@@ -1348,11 +1299,6 @@ async def delete_attachment(return_id: str, att_id: str, request: Request) -> Di
 
 
 # ─── RETUR MULTI-LEG — kaki perjalanan fisik terjahit ke dokumen retur ────────
-class RelocatePayload(BaseModel):
-    to_warehouse_id: str
-    note: Optional[str] = ""
-
-
 class JourneyScanPayload(BaseModel):
     stage: str                 # received | dispatched | arrived
     codes: List[str]           # nomor roll / id / EPC hasil scan
@@ -1415,13 +1361,3 @@ async def return_timeline(return_id: str, request: Request) -> Dict[str, Any]:
     from services import return_timeline_service as tl
     out = await tl.timeline(ret)
     return opv.operator_timeline(out) if operator else out   # F-11-layar — tanpa jalur uang
-
-
-@router.post("/sales-returns/{return_id}/relocate")
-async def relocate_return(return_id: str, payload: RelocatePayload, request: Request) -> Dict[str, Any]:
-    """Dinonaktifkan (L08 LN-081): roll tidak boleh berpindah gudang lewat satu klik."""
-    await require_permission(request, "sales_return", "update")
-    raise HTTPException(status_code=409, detail=(
-        "Pindah gudang instan tidak lagi tersedia. Sebelum penyelesaian, gunakan scan Kirim → Tiba "
-        "di panel Perjalanan Retur; sesudahnya gunakan Transfer Gudang (kirim → terima)."))
-

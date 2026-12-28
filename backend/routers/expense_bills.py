@@ -63,29 +63,10 @@ class _Alasan(BaseModel):
     notes: str = ""
 
 
-@router.post("/expense-bills/{bill_id}/submit")
-async def submit_expense_bill(bill_id: str, request: Request) -> Dict[str, Any]:
-    """Ajukan draf: ≤ batas dua orang → diposting pengajunya; di atas → menunggu persetujuan orang kedua."""
-    actor = await require_permission(request, "expense_bill", "update")
-    return _hydrate(await ebs.ajukan(await _tagihan(request, bill_id), actor))
-
-
 @router.post("/expense-bills/{bill_id}/approve")
 async def approve_expense_bill(bill_id: str, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "expense_bill", "approve")
     return _hydrate(await ebs.setujui(await _tagihan(request, bill_id), actor))
-
-
-@router.post("/expense-bills/{bill_id}/reject")
-async def reject_expense_bill(bill_id: str, payload: _Alasan, request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "expense_bill", "reject")
-    return _hydrate(await ebs.tolak(await _tagihan(request, bill_id), payload.notes, actor))
-
-
-@router.post("/expense-bills/{bill_id}/cancel")
-async def cancel_expense_bill(bill_id: str, payload: _Alasan, request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "expense_bill", "update")
-    return _hydrate(await ebs.batalkan(await _tagihan(request, bill_id), payload.notes, actor))
 
 
 @router.post("/expense-bills/{bill_id}/attachments")

@@ -339,15 +339,6 @@ async def reset_template(doc_type: str, request: Request, entity_id: str = Query
     return await _template_out(doc_type, scope)
 
 
-@router.post("/templates/validate-script")
-async def validate_script(payload: Dict[str, Any], request: Request) -> Dict[str, Any]:
-    """Peringatan token asing HIDUP saat mengetik (tanpa menyimpan)."""
-    await require_permission(request, "pdf_template", "view")
-    text = str(payload.get("text") or "")
-    bad = svc.unknown_tokens(text, str(payload.get("doc_type") or ""))   # G3-D — token jenis itu ikut sah
-    return {"unknown": bad, "ok": not bad}
-
-
 @router.get("/branding/{entity_id}")
 async def get_branding(entity_id: str, request: Request) -> Dict[str, Any]:
     await require_permission(request, "pdf_template", "view")

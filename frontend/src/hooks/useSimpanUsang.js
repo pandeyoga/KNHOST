@@ -15,22 +15,24 @@ import { bentrokDari, isianBerubah } from "../utils/simpanUsang";
  * · Acuannya dipasang sekali per pembukaan, sama dengan isian formulirnya (`useSaatBuka`): dokumen yang disegarkan layar di belakangnya
  *   tidak menggesernya, sebab isian lama lalu terbaca "diubah" dan mengembalikan simpanan orang lain. Bawaannya mengikuti `dok.id`;
  *   formulir yang tetap terpasang saat tertutup memberi `kunci` yang sama dengan `useSaatBuka`-nya.
+ * · `berurut`: nama isian daftar yang urutannya berarti; urutan yang dipindah ikut dihitung sebagai perubahan.
  * · Ditolak: ketikan tetap ada. "Pakai nilai terbaru" mengganti isian yang bentrok saja; "Tetap isian saya" membiarkannya, lalu
  *   Simpan berikutnya berlaku karena nilai terbarunya sudah dilihat.
  */
 const SAMA = (x) => x;
+const TANPA_URUTAN = [];
 
-export default function useSimpanUsang(dok, { isiDari = SAMA, badan = SAMA, terapkan, kunci } = {}) {
+export default function useSimpanUsang(dok, { isiDari = SAMA, badan = SAMA, terapkan, kunci, berurut = TANPA_URUTAN } = {}) {
   const [bentrok, setBentrok] = useState(null);
   const acuan = useRef(dok);
   const alat = useRef({});
-  alat.current = { isiDari, badan, terapkan, dok };
+  alat.current = { isiDari, badan, terapkan, dok, berurut };
   const buka = kunci !== undefined ? kunci : dok?.id ?? dok;
   useEffect(() => { acuan.current = alat.current.dok; setBentrok(null); }, [buka]);
 
   const susun = useCallback((form) => {
-    const { isiDari: dari, badan: b } = alat.current;
-    return isianBerubah(b(form), b(dari(acuan.current || {})), acuan.current);
+    const { isiDari: dari, badan: b, berurut: urut } = alat.current;
+    return isianBerubah(b(form), b(dari(acuan.current || {})), acuan.current, urut);
   }, []);
   const tangkap = useCallback((e) => {
     const d = bentrokDari(e);

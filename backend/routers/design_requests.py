@@ -30,7 +30,7 @@ from dependencies import require_any_permission, audit, require_permission
 from entity_scope import assert_entity_access, entity_ctx, resolve_list_scope
 from schemas_design_request import (
     DesignRequestAssign, DesignRequestCreate, DesignRequestCreateDesign, DesignRequestDecision,
-    DesignRequestDeliver, DesignRequestLinkDesign, DesignRequestUpdate,
+    DesignRequestLinkDesign, DesignRequestUpdate,
 )
 from services import design_request_service as svc
 from services import line_scope
@@ -286,20 +286,6 @@ async def start_request(req_id: str, request: Request) -> Dict[str, Any]:
         raise _fail(exc) from exc
     await audit(actor.get("name", ""), "design_request_started", "design_request",
                 req_id, {"number": doc["number"]})
-    return svc.shape(res)
-
-
-@router.post("/design-requests/{req_id}/deliver")
-async def deliver_request(req_id: str, payload: DesignRequestDeliver,
-                          request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "design_request", "deliver")
-    doc = await _get_guarded(req_id, request, actor)
-    try:
-        res = await svc.deliver(req_id, actor, payload.gallery_id, payload.note)
-    except svc.DesignRequestError as exc:
-        raise _fail(exc) from exc
-    await audit(actor.get("name", ""), "design_request_delivered", "design_request",
-                req_id, {"number": doc["number"], "gallery_id": payload.gallery_id})
     return svc.shape(res)
 
 

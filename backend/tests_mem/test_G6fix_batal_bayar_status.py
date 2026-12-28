@@ -20,7 +20,7 @@ async def test_G6fix_M4_U1_batal_satu_dari_dua_pembayaran_status_sebagian(klien,
         "vendor_id": s["vid"], "supplier_invoice_no": "INV-G6FX-M4", "bill_date": now_iso()[:10], "lines": BARIS,
         "tax_mode": "non_ppn"})
     assert r.status_code == 200, r.text
-    r = await klien.post(f"/api/expense-bills/{r.json()['id']}/submit", headers=h)
+    r = await klien.post(f"/api/vendor-bills/{r.json()['id']}/submit", headers=h)
     assert r.status_code == 200 and r.json()["status"] == "posted", r.text
     bid = r.json()["id"]
     bayar = []

@@ -87,7 +87,7 @@ def test_superseded_fields_and_reject_superseded(H):
 def test_stale_reject_works_and_not_locked(H):
     so = _so(H["admin"])
     _, ent = _req(H["admin"], so["id"], P2, 30000)
-    r = requests.post(f"{BASE}/sales-orders/{so['id']}/override", headers=H["admin"],
+    r = requests.post(f"{BASE}/sales-orders/{so['id']}/changes", headers=H["admin"],
                       json={"note": "TEST_T1 ubah qty", "lines": [{"product_id": P2, "quantity": 22}]})
     assert r.status_code == 200, r.text[:300]
     st = _decide(H["manager"], so["id"], ent["id"])

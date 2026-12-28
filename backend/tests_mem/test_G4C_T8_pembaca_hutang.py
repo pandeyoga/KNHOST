@@ -43,7 +43,7 @@ async def siap(klien, kepala_admin, akun, sesi, peran_tanpa_acuan, db):
             "vendor_id": vid, "supplier_invoice_no": inv, "bill_date": tanggal_buku(), "due_date": tanggal_buku(),
             "lines": BARIS, "tax_mode": "ppn", "ppn_amount": 77000})
         assert r.status_code == 200, r.text
-        r = await klien.post(f"/api/expense-bills/{r.json()['id']}/submit", headers=kepala_admin)
+        r = await klien.post(f"/api/vendor-bills/{r.json()['id']}/submit", headers=kepala_admin)
         assert r.status_code == 200 and r.json()["status"] == "posted", r.text
         return r.json()["id"]
 

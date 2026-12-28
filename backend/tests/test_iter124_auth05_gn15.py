@@ -25,22 +25,25 @@ def admin_session():
     return s
 
 
+PERAN = "warehouse"   # peran bawaan yang haknya diubah-ubah lalu dikembalikan
+
+
 @pytest.fixture(scope="module")
 def original_matrix(admin_session):
-    """Fetch original matrix, yield (matrix, initial_version); restore at end."""
-    r = admin_session.get(f"{BASE_URL}/api/permissions")
-    assert r.status_code == 200
-    data = r.json()
-    original = copy.deepcopy(data["matrix"])
-    initial_version = int(data["version"])
-    yield original, initial_version
-    # Restore
-    cur = admin_session.get(f"{BASE_URL}/api/permissions").json()
-    restore = admin_session.put(
-        f"{BASE_URL}/api/permissions",
-        json={"matrix": original, "version": int(cur["version"])},
-    )
-    assert restore.status_code == 200, f"restore failed: {restore.text}"
+    """Hak peran `PERAN` sebelum uji; dikembalikan sesudahnya lewat pintu yang sama."""
+    awal = admin_session.get(f"{BASE_URL}/api/access/roles/{PERAN}")
+    assert awal.status_code == 200, awal.text
+    izin = copy.deepcopy(admin_session.get(f"{BASE_URL}/api/permissions").json()["matrix"][PERAN])
+    yield izin, awal.json()["version"]
+    kembali = admin_session.patch(f"{BASE_URL}/api/access/roles/{PERAN}", json={"permissions": izin})
+    assert kembali.status_code == 200, f"restore failed: {kembali.text}"
+
+
+def _ubah(izin, tambah):
+    """Salinan izin dengan satu izin yang tidak ada di sana, supaya simpanannya benar-benar mengubah."""
+    baru = copy.deepcopy(izin)
+    baru["uom"] = sorted({"view", tambah})
+    return baru
 
 
 # --- AUTH-05 tests ---
@@ -53,57 +56,51 @@ def test_get_permissions_shape(admin_session):
     assert "version" in data and isinstance(data["version"], int)
 
 
-def test_put_without_version_returns_400(admin_session, original_matrix):
-    matrix, _ = original_matrix
-    r = admin_session.put(f"{BASE_URL}/api/permissions", json={"matrix": matrix})
-    assert r.status_code == 400, r.text
+def test_cara_lama_ditutup_tidak_menulis(admin_session, original_matrix):
+    """PP-02: seluruh matriks tidak lagi ditimpa sekaligus; hak diubah per peran di layar Peran & Hak Akses."""
+    sebelum = admin_session.get(f"{BASE_URL}/api/permissions").json()
+    r = admin_session.put(f"{BASE_URL}/api/permissions", json={"matrix": {}, "version": sebelum["version"]})
+    assert r.status_code == 410 and "Peran & Hak Akses" in r.json()["detail"], r.text
+    assert admin_session.get(f"{BASE_URL}/api/permissions").json()["matrix"] == sebelum["matrix"]
 
 
-def test_put_with_current_version_increments(admin_session, original_matrix):
-    matrix, _ = original_matrix
-    cur = admin_session.get(f"{BASE_URL}/api/permissions").json()
-    v = int(cur["version"])
-    r = admin_session.put(f"{BASE_URL}/api/permissions",
-                          json={"matrix": matrix, "version": v})
+def test_simpan_dengan_versi_sekarang_mengganti_versi(admin_session, original_matrix):
+    izin, _ = original_matrix
+    v = admin_session.get(f"{BASE_URL}/api/access/roles/{PERAN}").json()["version"]
+    r = admin_session.patch(f"{BASE_URL}/api/access/roles/{PERAN}", json={"permissions": _ubah(izin, "create"), "expected_version": v})
     assert r.status_code == 200, r.text
-    assert r.json()["version"] == v + 1
-    # GET verifies persistence
-    cur2 = admin_session.get(f"{BASE_URL}/api/permissions").json()
-    assert int(cur2["version"]) == v + 1
+    r = admin_session.patch(f"{BASE_URL}/api/access/roles/{PERAN}", json={"permissions": _ubah(izin, "update"), "expected_version": r.json()["version"]})
+    assert r.status_code == 200, r.text
+    assert admin_session.get(f"{BASE_URL}/api/access/roles/{PERAN}").json()["version"] == r.json()["version"]
+    assert "update" in admin_session.get(f"{BASE_URL}/api/permissions").json()["matrix"][PERAN]["uom"]
 
 
-def test_put_with_stale_version_returns_409(admin_session, original_matrix):
-    matrix, _ = original_matrix
-    cur = admin_session.get(f"{BASE_URL}/api/permissions").json()
-    stale = int(cur["version"]) - 1
-    if stale < 0:
-        pytest.skip("version too low for stale test")
-    r = admin_session.put(f"{BASE_URL}/api/permissions",
-                          json={"matrix": matrix, "version": stale})
+def test_versi_lama_ditolak_409(admin_session, original_matrix):
+    izin, _ = original_matrix
+    r = admin_session.patch(f"{BASE_URL}/api/access/roles/{PERAN}", json={"permissions": izin, "expected_version": "versi-lama"})
     assert r.status_code == 409, r.text
-    detail = r.json().get("detail", "")
-    assert "sudah diubah" in detail.lower() or "matriks" in detail.lower(), detail
+    assert "baru saja diubah" in str(r.json().get("detail", "")).lower(), r.text
 
 
-def test_concurrent_puts_only_one_succeeds(admin_session, original_matrix):
-    matrix, _ = original_matrix
-    cur = admin_session.get(f"{BASE_URL}/api/permissions").json()
-    v = int(cur["version"])
-    results = []
+def test_dua_admin_bersamaan_hanya_satu_yang_berlaku(admin_session, original_matrix):
+    izin, _ = original_matrix
+    for _i in range(3):
+        assert admin_session.patch(f"{BASE_URL}/api/access/roles/{PERAN}", json={"permissions": izin}).status_code == 200
+        v = admin_session.get(f"{BASE_URL}/api/access/roles/{PERAN}").json()["version"]
+        results = []
 
-    def do_put():
-        s = requests.Session()
-        s.headers.update(admin_session.headers)
-        resp = s.put(f"{BASE_URL}/api/permissions",
-                     json={"matrix": matrix, "version": v})
-        results.append(resp.status_code)
+        def do_put(tambah):
+            s = requests.Session()
+            s.headers.update(admin_session.headers)
+            results.append(s.patch(f"{BASE_URL}/api/access/roles/{PERAN}",
+                                   json={"permissions": _ubah(izin, tambah), "expected_version": v}).status_code)
 
-    threads = [threading.Thread(target=do_put) for _ in range(2)]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
-    assert sorted(results) == [200, 409], f"got {results}"
+        threads = [threading.Thread(target=do_put, args=(t,)) for t in ("update", "create")]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert sorted(results) == [200, 409], f"got {results}"
 
 
 # --- GN-15 settings resolver smoke ---

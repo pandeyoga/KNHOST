@@ -3,7 +3,7 @@
 
 KENAPA. 54 temuan audit 27 Des 2026 (16 berat): server menolak dan menyuruh ke jalan yang tidak ada, orang berputar dari satu layar ke layar lain.
 
-APA YANG DIPERIKSA. Semua kalimat di `raise …("…")` di server. Dari tiap kalimat diambil nama yang ditunjuk:
+APA YANG DIPERIKSA. Semua kalimat di `raise …("…")` di server, dan jalan pengganti tiap alamat yang ditutup. Dari tiap kalimat diambil nama yang ditunjuk:
   · bertanda kutip: 'Selesaikan per roll', “Perlu diverifikasi”;
   · sesudah kata penunjuk: "buka Transaksi Kas", "tombol Terima", "di menu Pemasok", "lewat Kebersihan Data".
 Nama itu harus tertulis di layar (`frontend/src`), di katalog izin, di label pengaturan, atau di label yang dikirim server ke layar.
@@ -65,8 +65,9 @@ def _kalimat_di(node: ast.AST) -> List[Tuple[int, str]]:
 
 
 def kalimat(srv: D.Server) -> List[Tuple[str, str, int, str]]:
-    """Kalimat utuh di `raise` (bukan tiap potongan sambungannya)."""
-    return [(m, f, *x) for (m, f), node in srv.fn.items() for x in D.ingat(node, "kalimat", _kalimat_di)]
+    """Kalimat utuh di `raise` (bukan tiap potongan sambungannya), ditambah jalan pengganti tiap alamat yang ditutup (`alamat_ditutup.py`)."""
+    h = [(m, f, *x) for (m, f), node in srv.fn.items() for x in D.ingat(node, "kalimat", _kalimat_di)]
+    return h + [("alamat_ditutup", "_PENGGANTI", 0, x) for x in dict.fromkeys(D.ditutup(srv).values())]
 
 
 def ditunjuk(t: str) -> List[str]:

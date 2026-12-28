@@ -26,6 +26,13 @@ ADMIN_PASSWORD = "demo12345"
 # Color codes
 G, Y, R, C, B, X = "\033[92m", "\033[93m", "\033[91m", "\033[96m", "\033[1m", "\033[0m"
 
+def isi_ulang_jurnal() -> dict:
+    import os
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend", "tests"))
+    from isi_ulang_jurnal_uji import isi_ulang
+    return isi_ulang()
+
+
 class TestResults:
     def __init__(self):
         self.passed = 0
@@ -148,20 +155,14 @@ def test_wms_resurrection(token: str):
                 results.add_fail("WMS-RESURRECTION-4", 
                                f"Task status changed from {status} to {updated_task.get('status') if updated_task else 'NOT FOUND'}")
         
-        # Step 4: Try to scan a terminal task (should return 409)
+        # Step 4: pindai umum ditutup (PP-02): tugas yang sudah selesai tidak bisa dihidupkan lewat sana
         r = requests.post(f"{API_BASE}/wms/tasks/{task_id}/scan",
                          json={"scan_type": "roll", "scan_value": "TEST-ROLL"},
                          headers=headers, timeout=20)
-        
-        if r.status_code == 409:
-            results.add_pass("WMS-RESURRECTION-5", 
-                           f"Terminal task ({status}) correctly rejected scan with 409")
-        elif r.status_code == 200:
-            results.add_fail("WMS-RESURRECTION-5", 
-                           f"BUG: Terminal task ({status}) accepted scan (200) — scan guard NOT fixed")
+        if r.status_code == 410:
+            results.add_pass("WMS-RESURRECTION-5", f"Terminal task ({status}): scan cara lama ditutup (410)")
         else:
-            results.add_warn("WMS-RESURRECTION-5", 
-                           f"Unexpected status {r.status_code} for terminal task scan")
+            results.add_fail("WMS-RESURRECTION-5", f"Terminal task ({status}): scan menjawab {r.status_code}, seharusnya 410")
         
     except Exception as e:
         results.add_fail("WMS-RESURRECTION", f"Exception: {e}")
@@ -230,13 +231,8 @@ def test_cogs_zero(token: str):
     headers = get_headers(token)
     
     try:
-        # Step 1: Run GL sync (backfill)
-        r = requests.post(f"{API_BASE}/gl/sync", headers=headers, timeout=60)
-        if r.status_code != 200:
-            results.add_fail("COGS-ZERO-1", f"GL sync failed: {r.status_code}")
-            return
-        
-        sync_result = r.json()
+        # Step 1: isi ulang jurnal (PP-02: `/gl/sync` ditutup; layanannya sama dengan saat aplikasi dinyalakan)
+        sync_result = isi_ulang_jurnal()
         results.add_pass("COGS-ZERO-1", 
                         f"GL sync completed: {sync_result.get('total', 0)} journals posted")
         
@@ -300,12 +296,9 @@ def test_ar_gl_drift(token: str):
     headers = get_headers(token)
     
     try:
-        # Step 1: Run GL sync
-        r = requests.post(f"{API_BASE}/gl/sync", headers=headers, timeout=60)
-        if r.status_code != 200:
-            results.add_warn("AR-GL-DRIFT-1", f"GL sync failed: {r.status_code}")
-        else:
-            results.add_pass("AR-GL-DRIFT-1", "GL sync completed")
+        # Step 1: isi ulang jurnal
+        isi_ulang_jurnal()
+        results.add_pass("AR-GL-DRIFT-1", "GL sync completed")
         
         # Step 2: Check trial balance per entity (ent_ksc)
         r = requests.get(f"{API_BASE}/gl/trial-balance?entity_id=ent_ksc", 

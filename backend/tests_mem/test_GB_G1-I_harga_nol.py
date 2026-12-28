@@ -236,7 +236,7 @@ async def test_G1I_X118_U9_diskon_sampai_nol_ditolak(klien, db, kepala_admin, me
                 await amd.preview("sales_order", so, ubah, "", diskon)
             assert str(e.value) == (f"Harga akhir {brg['nama']} menjadi Rp0. Barang tidak bisa dijual Rp0: "
                                     "kurangi diskonnya."), (ubah, diskon)
-        r = await klien.post(f"/api/sales-orders/{so}/override", headers=kepala_admin, json={
+        r = await klien.post(f"/api/sales-orders/{so}/changes", headers=kepala_admin, json={
             "note": "uji diskon penuh", "lines": [{"product_id": brg["id"], "discount_percent": 100}]})
         assert r.status_code == 400 and "menjadi Rp0" in r.text, r.text
         assert await db.doc_amendments.count_documents({"doc_id": so}) == 0

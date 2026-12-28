@@ -31,15 +31,9 @@ export const financeDesk = (params = {}) =>
 export const myDesk = (params = {}) =>
   axios.get(`${API}/desks/me`, { params }).then((r) => r.data);
 
-/** Daftar periksa kelengkapan (read-only) — dibaca SEBELUM menekan Verifikasi. */
+/** Daftar periksa kelengkapan (read-only) — dibaca sebelum Periksa & lepas. */
 export const verificationPreview = (orderId) =>
   axios.get(`${API}/sales-orders/${orderId}/verification`).then((r) => r.data);
-
-export const verifyOrder = (orderId, note = "") =>
-  axios.post(`${API}/sales-orders/${orderId}/verify`, { note }).then((r) => r.data);
-
-export const confirmOrder = (orderId) =>
-  axios.post(`${API}/sales-orders/${orderId}/confirm`).then((r) => r.data);
 
 /** Trial 22 Okt (E8) — SATU langkah Admin Sales: periksa → ajukan → lepas ke gudang (menunggu ACC → otomatis
  *  dilepas sesudah ACC; `hold` = tahan dulu). Respons: { order, released, release_state }; pesanan wajib bayar dulu yang

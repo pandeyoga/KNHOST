@@ -68,7 +68,7 @@ async def siap(klien, kepala_admin, db):
             "lines": BARIS, "tax_mode": "ppn", "ppn_amount": 77000})
         assert r.status_code == 200, r.text
         bid = r.json()["id"]
-        r = await klien.post(f"/api/expense-bills/{bid}/submit", headers=kepala_admin)
+        r = await klien.post(f"/api/vendor-bills/{bid}/submit", headers=kepala_admin)
         assert r.status_code == 200 and r.json()["status"] == "posted", r.text
         return bid
 

@@ -173,7 +173,7 @@ def test_C2_putaway_orders_guard(admin_hdr):
     assert r.status_code == 400, r.text  # bukan 500
 
 
-def test_C3_sales_return_relocate_404(admin_hdr):
+def test_C3_sales_return_relocate_ditutup(admin_hdr):
     # cari retur KSC apapun
     r = requests.get(f"{BASE}/api/sales-returns?limit=50", headers=admin_hdr, timeout=30)
     assert r.status_code == 200, r.text
@@ -183,7 +183,7 @@ def test_C3_sales_return_relocate_404(admin_hdr):
     rid = items[0]["id"]
     r2 = requests.post(f"{BASE}/api/sales-returns/{rid}/relocate", headers=admin_hdr,
                       json={"to_warehouse_id": "wh_tidak_ada", "note": "x"}, timeout=30)
-    assert r2.status_code == 404, r2.text  # bukan 500
+    assert r2.status_code == 410 and "Pindah Gudang" in r2.text, r2.text  # PP-02
 
 
 # ═══ Regresi ringan ═════════════════════════════════════════════════════════

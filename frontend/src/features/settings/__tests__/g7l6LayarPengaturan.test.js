@@ -194,6 +194,26 @@ describe("Perusahaan & pengguna", () => {
     await click("em-create-form-close");
     expect(mockTanya).toHaveBeenCalledWith(expect.objectContaining({ title: "Buang isian?" }));
   });
+
+  test("Master per PT: hanya isian yang diubah yang dikirim; simpanan rekan yang lebih dulu tidak tertimpa", async () => {
+    const baris = { id: "pt1", code: "NET30", name: "Tempo 30", net_days: 30, dp_percent: 0, active: true, notes: "",
+      entity_id: "ent_ksc", entity_scope: "entity", owner_label: "KSC", is_active: true, can_edit_here: true };
+    await pasang(<EntityMasterKindPanel kind="payment-terms" entities={PT} selectedEntity="ent_ksc" />,
+      { peta: { "/entity-masters/payment-terms": { label: "Syarat Bayar", rows: [baris], can: { update: true }, manage: true } } });
+    await click("em-edit-pt1");
+    await click("em-form-save");
+    expect(mockKirim).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("Belum ada isian yang diubah.");
+    mockKirim.mockRejectedValueOnce({ response: { status: 409, data: { detail: { code: "ISIAN_USANG", message: "Jatuh tempo (hari) sudah diubah Budi.",
+      isian: [{ field: "net_days", label: "Jatuh tempo (hari)", oleh: "Budi", pada: "" }], terkini: { net_days: 45 } } } } });
+    await ketik("em-form-net_days", "60");
+    await click("em-form-save");
+    expect(mockKirim).toHaveBeenLastCalledWith("patch", "/api/entity-masters/payment-terms/pt1", { data: { net_days: 60 }, dilihat: { net_days: 30 } });
+    expect(q("em-create-form-isian").textContent).toContain("sudah diubah Budi");
+    await click("em-create-form-tetap");
+    await click("em-form-save");
+    expect(mockKirim).toHaveBeenLastCalledWith("patch", "/api/entity-masters/payment-terms/pt1", { data: { net_days: 60 }, dilihat: { net_days: 45 } });
+  });
 });
 
 describe("Keuangan", () => {

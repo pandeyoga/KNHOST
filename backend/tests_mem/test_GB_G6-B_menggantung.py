@@ -39,6 +39,7 @@ ASLI = {
     "services/qc_pesanan.py": "kuncinya QC satu pesanan, bukan pesanannya; tidak membaca harga, dan roll gantinya lewat roll_ditolak_pesanan",
     "services/bank_service.py": "kuncinya rekening",
     "routers/config.py": "kuncinya layar pengaturan",
+    "services/custom_role_service.py": "kuncinya hak akses peran",
     "routers/sample_sales.py": "kuncinya harga sample satu artikel",
     "services/customer_price_service.py": "kuncinya harga satu pelanggan untuk satu barang",
     "services/pricelist_service.py": "kuncinya harga satu barang di satu PT",

@@ -11,7 +11,8 @@
  * yang ditimpa diredupkan; "Buat khusus <PT>" menyalin baris global; "Ikuti semua PT" melepas salinan; baris
  * global hanya bisa diubah di mode Semua Badan Usaha (server menolak 409). Hak tulis per jenis dihitung SERVER
  * (`data.can`). G7-L6 — satu bilah; klik baris membuka rinciannya; "Global" ditulis "Semua PT". L-03/L-06: ubah baris = pop-up `FormModal` (dulu sel tabel diketik langsung); tabel = `ResponsiveTable`
- * (kolom aksi menempel kanan, kartu di HP).
+ * (kolom aksi menempel kanan, kartu di HP). PP-02 — ubah baris hanya mengirim isian yang diubah beserta nilai yang dilihat
+ * (`useSimpanUsang`), jadi simpanan rekan yang lebih dulu masuk tidak tertimpa.
  *
  * Props: `kind` · `entities` · `selectedEntity` · `fieldOptions` ({ field: options } untuk isian `select`) ·
  *   `renderForm({ mode, values, setValues })` (isi form khusus; bawaan = isian `CREATE_FIELDS[kind]`) ·
@@ -33,17 +34,20 @@ import ResponsiveTable from "../../../components/ResponsiveTable";
 import SearchInput from "../../../components/SearchInput";
 import DecimalInput from "../../../components/DecimalInput";
 import Rincian from "../Rincian";
+import useSimpanUsang from "../../../hooks/useSimpanUsang";
 import useUomConversions from "../../../hooks/useUomConversions";   // FASE U
 import { uomSelectOptions } from "../../../utils/uomCatalog";        // FASE U
 import { entityShortById } from "../../../utils/entityLabel";
 import { formatCurrency } from "../../../utils/formatters";
 import { stripInternalCodes } from "../../../utils/cleanText";
 import { apiErrorText } from "../../../utils/apiError";
+import { BELUM_BERUBAH } from "../../../utils/simpanUsang";
 import { askConfirm } from "../../../services/confirmService";
 import { COLUMNS, CREATE_FIELDS, cellText, defaultsFor, parseFieldValue, toInputValue } from "./masterFieldsConfig";
 
 export const cleanHint = (t) => stripInternalCodes(String(t || "").replace(/`([^`]+)`/g, "$1"));
 const errText = (e, fb) => apiErrorText(e, fb) || fb;
+const BERURUT = ["stage_sequence", "section_order", "columns"];   // urutan isinya ikut berarti
 
 /** Satu kalimat "sedang mengubah milik siapa" (G7-L6; dulu pita berwarna selebar layar). Rinciannya di ikon ? bilah. */
 export function EntityScopeRibbon({ groupMode, entityLabel, testId = "em-scope-ribbon" }) {
@@ -108,7 +112,7 @@ export default function EntityMasterKindPanel({
   const [notice, setNotice] = useState("");
   const [search, setSearch] = useState("");
   const [busyId, setBusyId] = useState("");
-  const [form, setForm] = useState(null);           // { mode: "create"|"edit", id, values, global }
+  const [form, setForm] = useState(null);           // { mode: "create"|"edit", id, row, values, global }
   const [formErr, setFormErr] = useState("");
   const [buka, setBuka] = useState(null);           // baris yang rinciannya terbuka
 
@@ -174,7 +178,9 @@ export default function EntityMasterKindPanel({
   }
 
   const openCreate = () => { setFormErr(""); setForm({ mode: "create", values: defaultsFor(kind), global: false }); };
-  const openEdit = (row) => { setFormErr(""); setForm({ mode: "edit", id: row.id, values: { ...row } }); };
+  const openEdit = (row) => { setFormErr(""); setForm({ mode: "edit", id: row.id, row, values: { ...row } }); };
+  const usang = useSimpanUsang(form?.row, { kunci: form?.id || "", berurut: BERURUT,
+    terapkan: (p) => setForm((f) => (f ? { ...f, values: { ...f.values, ...p } } : f)) });
   const setValues = (values) => setForm((f) => ({ ...f, values }));
   const missing = fields.filter((f) => f.required && !String(form?.values?.[f.key] ?? "").trim());
 
@@ -186,13 +192,12 @@ export default function EntityMasterKindPanel({
       message: `Baris ini akan berlaku untuk SEMUA PT, bukan hanya ${entityLabel}.`,
       confirmLabel: "Simpan untuk semua PT", danger: true,
     }))) return;
+    const ubah = form.mode === "edit" ? usang.susun(form.values) : null;
+    if (ubah && !ubah.ada) { setFormErr(BELUM_BERUBAH); return; }
     setBusyId("form"); setFormErr("");
     try {
-      if (form.mode === "edit") {
-        const body = Object.fromEntries(Object.entries(form.values)
-          .filter(([k]) => !["id", "entity_id", "entity_scope", "source_label", "owner_label", "is_overridden",
-            "is_active", "can_edit_here", "created_at", "created_by", "updated_at"].includes(k)));
-        await axios.patch(`${API}/entity-masters/${kind}/${form.id}`, { data: body });
+      if (ubah) {
+        await axios.patch(`${API}/entity-masters/${kind}/${form.id}`, { data: ubah.isi, dilihat: ubah.dilihat });
         flash("Perubahan tersimpan.");
       } else {
         const body = { ...form.values };
@@ -203,7 +208,7 @@ export default function EntityMasterKindPanel({
       }
       setForm(null);
       await changed();
-    } catch (e) { setFormErr(errText(e, "Gagal menyimpan baris master.")); } finally { setBusyId(""); }
+    } catch (e) { if (!usang.tangkap(e)) setFormErr(errText(e, "Gagal menyimpan baris master.")); } finally { setBusyId(""); }
   }
 
   const asal = (r) => (r.entity_scope === "global" ? "Semua PT" : r.source_label || r.owner_label || entityLabel);
@@ -299,7 +304,7 @@ export default function EntityMasterKindPanel({
           ? (form?.values?.entity_scope === "global" ? "Berlaku untuk semua PT." : `Khusus ${form?.values?.owner_label || entityLabel}.`)
           : (groupMode || form?.global ? "Berlaku untuk semua PT." : `Khusus ${entityLabel}.`)}
         onSubmit={saveForm} submitLabel={busyId === "form" ? "Menyimpan…" : "Simpan baris"} busy={busyId === "form"}
-        submitDisabled={missing.length > 0} error={formErr} submitTestId="em-form-save" cancelTestId="em-form-cancel">
+        submitDisabled={missing.length > 0} error={formErr} usang={usang} submitTestId="em-form-save" cancelTestId="em-form-cancel">
         {form && (renderForm
           ? renderForm({ mode: form.mode, values: form.values, setValues })
           : <MasterFields kind={kind} values={form.values} setValues={setValues} fieldOptions={fieldOptions} />)}

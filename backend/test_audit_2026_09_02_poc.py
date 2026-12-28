@@ -32,9 +32,16 @@ kanda = login("sales3@kainnusantara.id", "ent_kanda")
 admin_kanda = login("admin@kainnusantara.id", "ent_kanda")
 
 print("\n== F-03: tagihan jasa makloon tidak dijurnal dua kali (sync ulang) ==")
+# PP-02: tombol sinkron manual ditutup; pengisian ulangnya sama dengan yang berjalan saat aplikasi dinyalakan.
+import asyncio  # noqa: E402
+
+from services import gl_service  # noqa: E402
+
+_loop = asyncio.new_event_loop()
 r = admin.post(f"{API}/gl/sync")
-ok("POST /gl/sync 200", r.status_code == 200, r.text[:120])
-ok("sync tidak memposting vendor_bills makloon lagi", r.json().get("vendor_bills", 0) == 0, str(r.json()))
+ok("POST /gl/sync ditutup (410)", r.status_code == 410, r.text[:120])
+hasil = _loop.run_until_complete(gl_service.backfill_journals())
+ok("pengisian ulang tidak memposting vendor_bills makloon lagi", (hasil or {}).get("vendor_bills", 0) == 0, str(hasil))
 dups = list(db.journal_entries.aggregate([
     {"$match": {"status": {"$ne": "void"}, "reversed": {"$ne": True},
                 "source_type": {"$in": ["vendor_bill", "subcon_service"]}}},
@@ -100,20 +107,16 @@ ok("detail sesi KSC dari konteks Kanda → 404", r.status_code == 404, str(r.sta
 r = admin.get(f"{API}/cycle-count/sessions")
 ok("KSC tetap melihat sesinya", r.status_code == 200 and len(r.json()) >= 2)
 
-print("\n== U-02: /documents/{id}/print ada ==")
+print("\n== U-02: cetakan cara lama ditutup, pengirim diarahkan ke Pusat Dokumen (PP-02) ==")
 r = admin.post(f"{API}/documents/generate", json={"document_type": "invoice", "source_id": "so_001"})
-ok("generate 200", r.status_code == 200, r.text[:100])
-if r.status_code == 200:
-    r2 = admin.get(f"{API}/documents/{r.json()['id']}/print")
-    ok("print 200 + HTML", r2.status_code == 200 and "<" in r2.text, str(r2.status_code))
+ok("generate 410 + penggantinya", r.status_code == 410 and "Pusat Dokumen" in r.text, r.text[:100])
 
 print("\n== F-01: pendapatan diposting SAAT dispatch (bukan menunggu restart) ==")
 so6 = db.sales_orders.find_one({"id": "so_006"}, {"_id": 0, "status": 1, "grand_total": 1})
 print("  so_006 status awal:", so6.get("status"))
 if so6.get("status") == "reserved":
-    for step in ("verify", "confirm"):
-        r = admin.post(f"{API}/sales-orders/so_006/{step}", json={})
-        print(f"  {step}: {r.status_code} {r.text[:80] if r.status_code >= 400 else ''}")
+    r = admin.post(f"{API}/sales-orders/so_006/review-release", json={})
+    print(f"  periksa & lepas: {r.status_code} {r.text[:80] if r.status_code >= 400 else ''}")
     r = admin.post(f"{API}/wms/tasks/outbound-from-order/so_006", json={})
     print("  outbound tasks:", r.status_code, r.text[:100] if r.status_code >= 400 else "")
     tasks = list(db.wms_tasks.find({"order_id": "so_006", "flow_type": "outbound"}, {"_id": 0, "id": 1, "quantity": 1, "status": 1}))
@@ -130,9 +133,9 @@ if so6.get("status") == "reserved":
 else:
     print("  [SKIP] so_006 bukan reserved")
 
-print("\n== F-02: /gl/sync tetap 200 walau ada periode tertutup ==")
-r = admin.post(f"{API}/gl/sync")
-ok("POST /gl/sync 200 & mengembalikan skipped_closed/errors", r.status_code == 200 and "skipped_closed" in r.json(), r.text[:160])
+print("\n== F-02: pengisian ulang jurnal tetap jalan walau ada periode tertutup ==")
+hasil = _loop.run_until_complete(gl_service.backfill_journals())
+ok("pengisian ulang selesai & mengembalikan skipped_closed/errors", "skipped_closed" in (hasil or {}), str(hasil)[:160])
 
 print(f"\nPASS {R['pass']} | FAIL {R['fail']}")
 sys.exit(1 if R["fail"] else 0)

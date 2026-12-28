@@ -10,6 +10,7 @@ import pytest
 from pembantu import jurnal_dari
 from pembantu_rqc import PNG, _so_terkirim, akun_jurnal, balik, dunia_rqc, larik_bertapis
 from pembantu_rqc_klaim import _w
+from pembantu_rqc_qc import spk_retur, tugaskan, tutup_spk
 
 FOTO = {"name": "cacat.png", "type": "image/png", "data": base64.b64encode(PNG).decode()}
 
@@ -56,14 +57,17 @@ async def test_G6C3_tanpa_nomor_roll_sampai_uang(klien, h_sales, kepala_admin, d
             "outcome": "refund", "refund_account_id": dunia["rekening"], "return_warehouse_id": dunia["gdj"], "decision_note": "uji"})
     r = await selesaikan()
     assert r.status_code == 400 and "QC" in r.text, r.text                                  # uang menunggu QC
-    r = await klien.post(f"{url}/inspect/start", headers=kepala_admin)
-    assert r.status_code == 400 and "sampai" in r.text, r.text                              # QC menunggu barangnya
+    spk = await spk_retur(rid)
+    await tugaskan(klien, kepala_admin, spk["id"])
+    periksa = {"part": "qc", "defects": [], "grade": "A", "condition": "ok", "actual_qty": 15}
+    baris = f"/api/inspections/{spk['id']}/lines/{spk['lines'][0]['id']}/inspect"
+    r = await klien.post(baris, headers=kepala_admin, json=periksa)
+    assert r.status_code == 400 and "terima" in r.text, r.text                              # QC menunggu barangnya
     for tahap in ("shipped_to_store", "goods_arrived"):
         assert (r := await klien.post(f"{url}/milestone", headers=kepala_admin, json={"milestone": tahap})).status_code == 200, r.text
-    assert (r := await klien.post(f"{url}/inspect/start", headers=kepala_admin)).status_code == 200, r.text
-    r = await klien.post(f"{url}/inspect/complete", headers=kepala_admin, json={
-        "inspections": [{"index": 0, "grade": "A", "condition": "ok", "accepted_qty": 15}]})
-    assert r.status_code == 200 and r.json()["status"] == "inspected", r.text
+    assert (r := await klien.post(baris, headers=kepala_admin, json=periksa)).status_code == 200, r.text
+    assert (r := await tutup_spk(klien, kepala_admin, spk["id"])).status_code == 200, r.text
+    assert (await db.sales_returns.find_one({"id": rid}))["status"] == "inspected"
     pratinjau = await klien.post(f"{url}/settle-preview", headers=kepala_admin, json={
         "outcome": "refund", "refund_account_id": dunia["rekening"]})
     assert pratinjau.status_code == 200 and pratinjau.json()["gross_amount"] == 832_500, pratinjau.text

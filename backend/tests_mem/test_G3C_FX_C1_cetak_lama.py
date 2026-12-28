@@ -2,8 +2,8 @@
 mencetak harga utuh untuk peran yang kelompok nominalnya tersembunyi.
 
 Bukti tinjauan (probe `test_probe_cetak_lama.py`): "Admin Sales tanpa harga" membuka `/documents/preview/{id}?
-document_type=invoice` → HTML berisi "7.773.119"; `generate` dan `/documents/{id}/print` sama. Keempat rute mesin lama kini
-menyamarkan nominal ("Rp ••••", kolom & baris tetap — M37 a) bila kelompok jenis cetak padanannya (`nominal_registry.
+document_type=invoice` → HTML berisi "7.773.119"; `generate` dan `/documents/{id}/print` sama. Tiga rute itu ditutup PP-02 (tidak ada
+tombolnya; 410 menunjuk Pusat Dokumen). Yang tersisa dari mesin lama hanya pratinjau templat, dan ia menyamarkan nominal ("Rp ••••", kolom & baris tetap — M37 a) bila kelompok jenis cetak padanannya (`nominal_registry.
 CETAK_LAMA` → `CETAK`) tersembunyi; peran Admin Sales bawaan tetap melihat angka utuh.
 
 Hitungan tangan: 63 yard × Rp111.043 = Rp6.995.709 → dibulatkan di data uji menjadi subtotal Rp7.002.809 (angka acak supaya
@@ -57,32 +57,31 @@ def _tersamar(txt: str) -> None:
     assert "Rp ••••" in txt
 
 
-async def test_G3C_FX_C1_U1_pratinjau_lama_tersamar_semua_jenis(klien, db, kepala_admin, akun, sesi):
+async def _pratinjau_templat(klien, db, h, so, jenis: str):
+    tid = f"tmpl_fxc1_{uuid.uuid4().hex[:6]}"
+    await db.document_templates.insert_one({"id": tid, "document_type": jenis, "name": f"Templat C1 {jenis}", "status": "active", "entity_id": "all"})
+    return await klien.post(f"/api/document-templates/{tid}/preview", headers=h, json={"source_id": so["id"]})
+
+
+async def test_G3C_FX_C1_U1_pratinjau_tersamar_semua_jenis(klien, db, kepala_admin, akun, sesi):
     so = await _so(db)
-    h = await _admin_sales_tanpa_harga(klien, kepala_admin, akun, sesi, "AS tanpa harga C1 U1")
+    h = await _admin_sales_tanpa_harga(klien, kepala_admin, akun, sesi, "AS tanpa harga C1 U1", tambah={"template": ["view"]})
     for dt in ("invoice", "quotation", "sales_order", "faktur", "receipt", "surat_barang_keluar", "bebas_apa_saja"):
-        r = await klien.get(f"/api/documents/preview/{so['id']}?document_type={dt}", headers=h)
+        r = await _pratinjau_templat(klien, db, h, so, dt)
         assert r.status_code == 200, (dt, r.status_code, r.text[:200])
         _tersamar(r.text)
         assert "63" in r.text and "yard" in r.text and "Kain C1" in r.text, dt   # kolom & qty tetap
         assert r.headers.get("x-kn-nominal-hidden") == "harga_jual", dt
 
 
-async def test_G3C_FX_C1_U2_generate_dan_print_tersamar(klien, db, kepala_admin, akun, sesi):
+async def test_G3C_FX_C1_U2_cetak_lama_ditutup(klien, db, kepala_admin):
     so = await _so(db)
-    h = await _admin_sales_tanpa_harga(klien, kepala_admin, akun, sesi, "AS tanpa harga C1 U2")
-    g = await klien.post("/api/documents/generate", headers=h,
-                         json={"document_type": "invoice", "source_id": so["id"], "actor": "x"})
-    assert g.status_code == 200, g.text
-    _tersamar(g.json()["html"])
-    assert g.json().get("_nominal_hidden") == ["harga_jual"]
-    p = await klien.get(f"/api/documents/{g.json()['id']}/print", headers=h)
-    assert p.status_code == 200
-    _tersamar(p.text)
-    # pemegang izin harga yang membuka dokumen yang SAMA melihat angka utuh (penyamaran per pembaca, bukan saat simpan)
-    utuh = await sesi(await akun("sales_admin", entitas=(KSC,)), entitas=KSC)
-    p0 = await klien.get(f"/api/documents/{g.json()['id']}/print", headers=utuh)
-    assert p0.status_code == 200 and "7.773.119" in p0.text and "x-kn-nominal-hidden" not in p0.headers
+    n = await db.generated_documents.count_documents({})
+    for metode, jalur in (("POST", "/api/documents/generate"), ("GET", "/api/documents/doc_apa_saja/print"), ("GET", f"/api/documents/preview/{so['id']}")):
+        r = await klien.request(metode, jalur, headers=kepala_admin, params={"document_type": "invoice"},
+                                **({"json": {"document_type": "invoice", "source_id": so["id"]}} if metode == "POST" else {}))
+        assert r.status_code == 410 and "Pusat Dokumen" in r.json()["detail"], (jalur, r.text)
+    assert await db.generated_documents.count_documents({}) == n
 
 
 async def test_G3C_FX_C1_U3_pratinjau_templat_tersamar(klien, db, kepala_admin, akun, sesi):
@@ -97,10 +96,9 @@ async def test_G3C_FX_C1_U3_pratinjau_templat_tersamar(klien, db, kepala_admin, 
     _tersamar(r.text)
 
 
-async def test_G3C_FX_C1_U4_peran_bawaan_utuh(klien, db, akun, sesi):
+async def test_G3C_FX_C1_U4_yang_boleh_melihat_harga_utuh(klien, db, kepala_admin):
     so = await _so(db)
-    h = await sesi(await akun("sales_admin", entitas=(KSC,)), entitas=KSC)
-    r = await klien.get(f"/api/documents/preview/{so['id']}?document_type=invoice", headers=h)
+    r = await _pratinjau_templat(klien, db, kepala_admin, so, "invoice")
     assert r.status_code == 200 and "7.773.119" in r.text and "111.043" in r.text
     assert "x-kn-nominal-hidden" not in r.headers
 

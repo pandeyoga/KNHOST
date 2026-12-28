@@ -63,16 +63,6 @@ def _may_edit(entry: Dict[str, Any], user: Dict[str, Any], perms: Dict[str, List
     return _may(perms, module, action)
 
 
-async def require_setting_edit(request: Request, key: str) -> Dict[str, Any]:
-    """PR-T2 — layar lama yang mengubah kunci Pusat Pengaturan (mis. `PUT /lots/settings`) memakai pemeriksa yang SAMA
-    dengan `PUT /api/config/values` (`_may_edit`), supaya kedua layar selalu sepakat siapa yang boleh mengubah."""
-    user = await current_user(request)
-    if not _may_edit(registry.require(key), user, await _allowed(user)):
-        raise HTTPException(status_code=403, detail=(
-            "Anda belum punya akses untuk mengubah pengaturan ini. Minta Admin menambahkan akses 'Pengaturan'."))
-    return user
-
-
 _SCHEDULE_DENIED = ("Anda belum punya akses untuk mengubah pengaturan atau membatalkan jadwal perubahannya. Minta Admin "
                     "menambahkan akses 'Pusat Pengaturan'.")
 
@@ -441,6 +431,26 @@ async def _tolak_usang(items: List[ConfigValueIn]) -> None:
         raise simpan_usang.galat_usang(usang, terkini)
 
 
+#: PP-02: (batas bawah, batas atas) yang tidak boleh terbalik. Dulu hanya diperiksa cara lama `/uom-conversions/settings`.
+PASANGAN_BATAS = (("uom.warn_pct", "uom.block_pct"),)
+
+
+async def _periksa_pasangan(items: List[ConfigValueIn]) -> None:
+    """Nilai baru dinilai bersama pasangannya yang berlaku di cakupan yang sama, sebelum satu butir pun ditulis."""
+    for bawah, atas in PASANGAN_BATAS:
+        for lingkup in {(it.scope_type, it.scope_id) for it in items if it.key in (bawah, atas)}:
+            baru = {it.key: it.value for it in items if (it.scope_type, it.scope_id) == lingkup}
+            ctx = {"entity_id": lingkup[1] if lingkup[0] == "entity" else ""}
+            try:
+                kecil, besar = [float(str(baru[k] if k in baru else await resolver.value_of(k, ctx)).replace(",", ".")) for k in (bawah, atas)]
+            except ValueError:   # bukan angka: `set_value` menolaknya dengan kalimatnya sendiri
+                continue
+            if kecil > besar:
+                raise HTTPException(status_code=400, detail=(
+                    f"“{registry.require(bawah)['label']}” ({kecil:g}) tidak boleh lebih besar dari “{registry.require(atas)['label']}” ({besar:g}). "
+                    "Ubah keduanya sekaligus, atau yang satu lagi lebih dulu."))
+
+
 def _satu_penyimpan():
     """Pemeriksaan `dilihat` dan tulisannya tidak diselingi simpanan pengaturan orang lain."""
     return kunci_pesanan("pengaturan", "menyimpan pengaturan", sebutan="Pengaturan ini")
@@ -464,6 +474,7 @@ async def _tulis_semua(payload: ConfigBulkValuesIn, request: Request, actor: Dic
         if entry and not _may_edit(entry, actor, perms):
             raise HTTPException(status_code=403, detail=_perm_error(entry))
     await _tolak_usang(payload.items)
+    await _periksa_pasangan(payload.items)
     saved: List[Dict[str, Any]] = []
     for item in payload.items:
         entry = registry.get(item.key)
@@ -520,6 +531,7 @@ async def reset_value(payload: ConfigValueIn, request: Request) -> Dict[str, Any
     try:
         async with _satu_penyimpan():
             await _tolak_usang([payload])
+            await _periksa_pasangan([payload.model_copy(update={"value": entry["default"]})])
             row = await resolver.set_value(
                 payload.key, entry["default"], scope_type=payload.scope_type,
                 scope_id=payload.scope_id, actor=actor.get("name", ""), actor_id=actor.get("id", ""),

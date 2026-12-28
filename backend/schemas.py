@@ -23,7 +23,7 @@ from schemas_purchasing import (  # noqa: F401 — re-export Purchasing/Procurem
     SupplierCreate, SupplierPriceListCreate, CashTransactionCreate,
     ReturnPolicyInput, SUPPLIER_REFUND_MODES, ORIGIN_TYPES,
     RollDefectInput,
-    POPaymentCreate, POCloseRequest,
+    POCloseRequest,
     VendorBillItemInput, VendorBillCreate, VendorBillPaymentCreate, VendorBillDecision,
     LandedCostLineInput, LandedCostCreate, LandedCostPaymentCreate, LandedCostDecision,
     InputTaxInvoiceCreate, InputTaxInvoiceCancel,
@@ -33,11 +33,11 @@ from schemas_purchasing import (  # noqa: F401 — re-export Purchasing/Procurem
     SupplierShipInput, SupplierAcceptInput, SupplierRejectInput,
     GoodsBackRegradeLine, GoodsBackInput, SalesToPurchaseReturnInput,
     POReceiveItem, GRRollLine, GRCompletePayload, QCDecision,
-    ReceiveUomPreviewIn, ReceivingUomSettingsIn,
+    ReceiveUomPreviewIn,
     PRRealizePoIn, PRRealizeMakloonIn,
 )
 from schemas_hr import (  # noqa: F401 — re-export HRD schemas (FASE H0)
-    HrOrgUnitCreate, HrEmployeeCreate, HrSettingsUpdate, AllowanceInput,
+    HrOrgUnitCreate, HrEmployeeCreate, AllowanceInput,
 )
 from schemas_hr_attendance import (  # noqa: F401 — re-export HRD H1 (Absensi) schemas
     HrShiftCreate, HrGeofenceCreate, HrDeviceCreate,
@@ -335,10 +335,6 @@ class VariantGenerateIn(BaseModel):
     asal: str = ""                        # VP-1 — lokal | impor, hanya untuk pemasok yang belum ada di artikel ini
 
 
-class AssignProductsIn(BaseModel):
-    product_ids: List[str] = []
-
-
 class StockHoldIn(BaseModel):
     """F2 — tahan stok (soft hold / Pending SO): available → hold.
     F2b — `hold_type` membedakan tujuan hold: general | delivery (permintaan
@@ -404,51 +400,6 @@ class UOMPayload(BaseModel):
     factor_per_document: bool = False
 
 
-class TemplatePayload(BaseModel):
-    document_type: str
-    name: str
-    header: str = "Kain Nusantara"
-    footer: str = "Dokumen dibuat otomatis oleh sistem."
-    columns: List[str] = []
-    logo_url: str = ""
-    paper_size: str = "A4"
-    orientation: str = "portrait"
-    margin_mm: int = 12
-    signature_left: str = "Dibuat Oleh"
-    signature_right: str = "Disetujui Oleh"
-    section_order: List[str] = ["header", "customer", "items", "allocation", "signature", "footer"]
-
-
-class PermissionUpdate(BaseModel):
-    matrix: Dict[str, Dict[str, List[str]]]
-    version: Optional[int] = None  # AUTH-05 — versi yang dibaca klien (optimistic concurrency)
-
-
-class WMSTaskCreate(BaseModel):
-    flow_type: str = "inbound"
-    source_type: str = "supplier"
-    product_id: str
-    quantity: float = Field(..., ge=0)
-    unit: str = "meter"
-    warehouse_id: str
-    bin_id: str
-    batch: str
-    lot: str
-    roll_id: str
-    # FASE U — DUA SATUAN: jumlah gulungan (roll) di samping ukuran (`quantity`+`unit`).
-    # `None` = dokumen/baris ini tidak menyebut jumlah roll (dokumen LAMA tampil "—",
-    # BUKAN "0 roll" yang menyesatkan). Diisi manual saat memesan (rencana), atau
-    # DIHITUNG dari roll nyata saat penerimaan/pengiriman/retur (lihat §U.D rencana).
-    qty_rolls: Optional[int] = Field(None, ge=0)
-    owner_entity_id: str = ""   # G3-A — pemilik barang untuk tugas manual orang gudang (kosong = PT aktif)
-
-
-class ScannerScan(BaseModel):
-    scan_type: str
-    scan_value: str
-    actor: str = "Warehouse Demo"
-
-
 class RollLineIn(BaseModel):
     """SALES REVAMP V2 — pilihan roll spesifik untuk 1 baris order.
     take_qty = panjang yang diambil (== length_remaining untuk roll utuh; < untuk cut roll)."""
@@ -470,30 +421,8 @@ class SoReleaseRollsIn(BaseModel):
     untuk_pesanan: str = ""   # G5-B — penerimanya (id pesanan Pending); kosong = pesanan yang menunggu paling lama
 
 
-class SoOverrideLineIn(BaseModel):
-    product_id: str
-    quantity: Optional[float] = None
-    price: Optional[float] = None
-    discount_percent: Optional[float] = None
-    remove: bool = False
-
-
-class SoOverrideAddIn(BaseModel):
-    product_id: str
-    quantity: float = Field(..., gt=0)
-
-
-class SoOverrideIn(BaseModel):
-    """2026-10 — override SO oleh Admin Sales/Manager/Admin (sebelum picking)."""
-    header: Dict[str, Optional[str]] = {}
-    lines: List[SoOverrideLineIn] = []
-    add_items: List[SoOverrideAddIn] = []
-    note: str = ""
-
-
 class SoCancelIn(BaseModel):
     reason: str = ""
-
 
 
 class PRLineQtyIn(BaseModel):
@@ -679,12 +608,6 @@ class PaymentSimulationCreate(BaseModel):
     created_by: str = "Admin Demo"
 
 
-class DocumentGenerate(BaseModel):
-    document_type: str
-    source_id: str
-    actor: str = "Admin Demo"
-
-
 class BarcodeGenerate(BaseModel):
     target_type: str
     target_id: str
@@ -809,17 +732,6 @@ class SettingsUpdate(BaseModel):
     interco_payment: Optional[Dict[str, Any]] = None   # LN-024 — pembayaran antar-PT (KLX-03 pending)
 
 
-class PaymentTermPayload(BaseModel):
-    code: str
-    name: str
-    type: str = "credit"             # cash | credit | dp | installment
-    net_days: int = Field(0, ge=0)
-    dp_percent: float = Field(0, ge=0, le=100)
-    installment_count: int = Field(0, ge=0)
-    sort: int = 99
-    active: bool = True
-
-
 class ApprovalRulePayload(BaseModel):
     doc_type: str                    # sales_order | purchase_order | transfer | discount
     entity_id: str = "all"
@@ -829,7 +741,6 @@ class ApprovalRulePayload(BaseModel):
     is_percent: bool = False
     sort: int = 99
     active: bool = True
-
 
 
 # ─── Price Approval Schemas (Sub-fase 1.7 — Special Price / Approval Harga) ───
@@ -977,26 +888,6 @@ class SalesReturnDecision(BaseModel):
 
 
 # ─── R1 — Inspeksi & Settle (state machine + 4 outcome + partial) ────────────
-
-class ReturnInspectionInput(BaseModel):
-    index: int = -1                     # indeks item pada dokumen (-1 = pakai product_id)
-    product_id: str = ""
-    grade: str = ""                     # override manual (kosong = pakai grade 4-point)
-    condition: str = "ok"               # ok|minor|damaged
-    disposition: str = ""               # restock|regrade|scrap|return_supplier (R3)
-    recommended_outcome: str = ""       # override; kosong = turunan dari grade
-    accepted_qty: float = Field(0, ge=0)
-    defects: List[RollDefectInput] = [] # R2 — 4-point (point_value 1..4, count)
-    gsm_actual: Optional[float] = None
-    width_actual: Optional[float] = None
-    roll_actuals: Dict[str, float] = {}  # L08 LN-082 — qty aktual hasil ukur per roll {roll_id: qty}
-    note: str = ""
-
-
-class ReturnInspectComplete(BaseModel):
-    inspections: List[ReturnInspectionInput] = []
-    notes: str = ""
-
 
 class QuarantineRollDecision(BaseModel):
     roll_id: str
@@ -1171,13 +1062,6 @@ class EntityPriceCreate(BaseModel):
     valid_until: str = ""             # kosong = tanpa kadaluarsa
     is_listed: bool = True
     note: str = ""
-
-
-class EntityPricePatch(BaseModel):
-    sell_price: Optional[float] = Field(None, ge=0)
-    valid_until: Optional[str] = None
-    is_listed: Optional[bool] = None
-    note: Optional[str] = None
 
 
 class EntityPriceImportRow(BaseModel):

@@ -172,17 +172,6 @@ async def update_customer(customer_id: str, payload: GenericPatch, request: Requ
     return out
 
 
-PESAN_JALUR_LAMA = "Plafon dan blokir kredit diubah lewat pengajuan perubahan kredit."
-
-
-@router.put("/customers/{customer_id}/credit")
-async def update_customer_credit(customer_id: str, request: Request) -> Dict[str, Any]:
-    """CR-T1 (D8) — jalur sementara PK-45 dimatikan: plafon dan blokir kredit diubah lewat pengajuan perubahan kredit
-    (`POST /api/customers/{id}/credit-profile-requests`). Pemanggil lama mendapat 410 berkalimat."""
-    await require_permission(request, "customer", "view")
-    raise HTTPException(status_code=410, detail=PESAN_JALUR_LAMA)
-
-
 async def _merge_pair(customer_id: str, source_id: str, request: Request):
     from entity_scope import guard_doc
     from services.customer_service import UBAH, can_access_customer

@@ -18,10 +18,10 @@ BASE, DB = f9.BASE, f9.DB
 
 def _remove(h, sid, pid, h_setuju):
     """G6-B (keputusan pemilik 6) — menghapus baris mengubah nilai, jadi menunggu persetujuan dulu, lalu berlaku."""
-    r = requests.post(f"{BASE}/sales-orders/{sid}/override", headers=h, timeout=120,
+    r = requests.post(f"{BASE}/sales-orders/{sid}/changes", headers=h, timeout=120,
                       json={"note": "TEST_F09 pelanggan tidak jadi produk ini", "lines": [{"product_id": pid, "remove": True}]})
-    assert r.status_code == 200 and r.json()["amendment"]["status"] == "pending_approval", r.text[:300]
-    return requests.post(f"{BASE}/amendments/{r.json()['amendment']['id']}/decision", headers=h_setuju, timeout=120,
+    assert r.status_code == 200 and r.json()["status"] == "pending_approval", r.text[:300]
+    return requests.post(f"{BASE}/amendments/{r.json()['id']}/decision", headers=h_setuju, timeout=120,
                          json={"action": "approve", "note": "TEST_F09 setuju"})
 
 

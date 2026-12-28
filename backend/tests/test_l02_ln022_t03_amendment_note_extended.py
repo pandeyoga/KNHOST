@@ -4,6 +4,7 @@ import os
 import pytest
 import requests
 from pymongo import MongoClient
+from koreksi_pesanan_uji import koreksi
 
 BASE = os.environ["REACT_APP_BACKEND_URL"].rstrip("/") + "/api"
 DB = MongoClient(os.environ["MONGO_URL"])[os.environ["DB_NAME"]]
@@ -71,13 +72,13 @@ def _body(sid, factor, field="price"):
 
 
 def _preview(H, sid, factor=0.9):
-    r = requests.post(f"{BASE}/amendments/preview", headers=H["admin"], json=_body(sid, factor))
+    r = koreksi(requests.post, BASE, _body(sid, factor), aksi="change-preview", headers=H["admin"])
     assert r.status_code == 200, r.text[:400]
     return r.json()
 
 
 def _propose(H, sid, factor, field="price"):
-    r = requests.post(f"{BASE}/amendments", headers=H["admin"], json=_body(sid, factor, field))
+    r = koreksi(requests.post, BASE, _body(sid, factor, field), headers=H["admin"])
     assert r.status_code == 200, r.text[:400]
     amd = r.json()
     if amd["status"] == "pending_approval":
@@ -182,7 +183,7 @@ def test_credit_note_fully_paid_all_store_credit(H):
 
 def test_credit_note_double_approve_and_self_approve(H):
     so = _mk("qty", status="shipped")
-    r = requests.post(f"{BASE}/amendments", headers=H["admin"], json=_body(so["id"], 0.8))
+    r = koreksi(requests.post, BASE, _body(so["id"], 0.8), headers=H["admin"])
     assert r.status_code == 200, r.text[:400]
     amd = r.json()
     assert amd["method"] == "credit_note"
@@ -222,15 +223,15 @@ def test_debit_note_billed_order_unchanged(H):
 
 def test_qty_decrease_below_shipped_blocked(H):
     so = _mk("qtyblk", status="shipped")
-    r = requests.post(f"{BASE}/amendments/preview", headers=H["admin"], json=_body(so["id"], 0.5, "quantity"))
-    assert r.status_code == 400 and "reservasi" in r.text
+    r = koreksi(requests.post, BASE, _body(so["id"], 0.5, "quantity"), aksi="change-preview", headers=H["admin"])
+    assert r.status_code == 409 and "retur" in r.text.lower(), r.text[:300]
 
 
 def test_repeat_same_price_correction_does_not_double_credit(H):
     """Same target price proposed twice on an issued order: effective price already corrected by CN #1."""
     so = _mk("repeat", status="shipped")
     a1 = _propose(H, so["id"], 0.9)
-    r = requests.post(f"{BASE}/amendments/preview", headers=H["admin"], json=_body(so["id"], 0.9))
+    r = koreksi(requests.post, BASE, _body(so["id"], 0.9), aksi="change-preview", headers=H["admin"])
     print("repeat preview", r.status_code, r.text[:300])
     total_cn = sum(n["gross_amount"] for n in DB.credit_notes.find({"order_id": so["id"], "kind": "credit_note"}))
     if r.status_code == 200:
@@ -246,7 +247,7 @@ def test_second_correction_credits_only_increment(H):
     a2 = _propose(H, so["id"], 0.8)
     assert a2["changes"][0]["from"] == a1["changes"][0]["to"]
     total_cn = sum(n["gross_amount"] for n in DB.credit_notes.find({"order_id": so["id"], "kind": "credit_note"}))
-    full = requests.post(f"{BASE}/amendments/preview", headers=H["admin"], json=_body(so["id"], 1.0))
+    full = koreksi(requests.post, BASE, _body(so["id"], 1.0), aksi="change-preview", headers=H["admin"])
     assert full.status_code == 200, full.text[:300]
     assert round(total_cn, 2) == round(abs(a1["impact"]["delta"]) + abs(a2["impact"]["delta"]), 2)
     assert DB.sales_orders.find_one({"id": so["id"]})["grand_total"] == so["grand_total"]

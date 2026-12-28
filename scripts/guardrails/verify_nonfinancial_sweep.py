@@ -222,8 +222,9 @@ def main() -> int:
             Hw = {"Authorization": f"Bearer {wtok}"}
             tid = ft["id"]
             print(f"  {C}WMS [aktor {a['email']} allowed={sorted(a['allowed'])} → task {tid}@{ft['entity_id']}]{X}")
-            run_case(Hw, "WMS write-scan", "POST", f"/wms/tasks/{tid}/scan", "write",
-                     {"scan_type": "roll", "scan_value": "xentity-sweep-probe"})
+            masuk = ft.get("flow_type") == "inbound"
+            run_case(Hw, "WMS write-scan", "POST", f"/inbound/tasks/{tid}/scan-label" if masuk else f"/outbound/tasks/{tid}/scan-pick", "write",
+                     {"raw": "xentity-sweep-probe"} if masuk else {})
             run_case(Hw, "WMS write-advance", "POST", f"/wms/tasks/{tid}/advance", "write", {})
 
     # ===== Modul HR / RFID / cycle-count — SKIP terdokumentasi bila data kurang =====

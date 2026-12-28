@@ -141,7 +141,7 @@ async def test_P1_bayar_tagihan_yang_dianulir_dibayar_sungguhan(klien, db, kepal
         "vendor_id": s["vid"], "supplier_invoice_no": "INV-G1F-P1", "bill_date": now_iso()[:10], "lines": BARIS,
         "tax_mode": "non_ppn"})
     bid = r.json()["id"]
-    assert (await klien.post(f"/api/expense-bills/{bid}/submit", headers=h)).status_code == 200
+    assert (await klien.post(f"/api/vendor-bills/{bid}/submit", headers=h)).status_code == 200
     isi = {"amount": 700000, "paid_at": now_iso()[:10], "bank_account_id": REK, "method": "transfer"}
     url = f"/api/vendor-bills/{bid}/pay"
     a = await klien.post(url, headers=_k(h, "p1-bayar"), json=isi)

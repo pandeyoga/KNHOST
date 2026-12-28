@@ -68,17 +68,6 @@ class HrEmployeeCreate(BaseModel):
     created_by: str = "HRD"
 
 
-class HrSettingsUpdate(BaseModel):
-    """Config HR/Payroll (system_settings scope='hr'). Semua opsional (partial update)."""
-    bpjs: Optional[Dict[str, Any]] = None
-    jkk_classes: Optional[List[Dict[str, Any]]] = None
-    ptkp_table: Optional[Dict[str, Any]] = None
-    ter_enabled: Optional[bool] = None
-    feature_toggles: Optional[Dict[str, Any]] = None
-    employment_types: Optional[List[str]] = None
-    payroll_commission_mode: Optional[str] = None
-
-
 class CompensationCreate(BaseModel):
     """PY-T2 — usulan baris riwayat kompensasi (diperiksa layanan; isian longgar supaya pesan galat berbahasa
     Indonesia, bukan 422). `fixed_components` tidak dikirim = salin dari baris yang berlaku pada tanggal itu."""

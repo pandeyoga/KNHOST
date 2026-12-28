@@ -32,7 +32,7 @@ async def _nama(db, eid, field="legal_name"):
 
 
 async def _pendapatan_diakui(klien, h, dari, sampai):
-    r = await klien.post("/api/ai/query", headers=h, json={
+    r = await klien.post("/api/ai/tools/query_metrics", headers=h, json={
         "metrics": ["recognized_revenue"], "group_by": [], "time_grain": None,
         "period": {"preset": "custom", "from": dari, "to": sampai}, "compare": "none", "filters": [],
         "sort": {"by": None, "direction": "desc"}, "limit": None, "include_samples": False, "entity_scope": "active"})

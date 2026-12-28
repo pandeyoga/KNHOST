@@ -11,7 +11,7 @@ from dependencies import require_permission, audit, permission_matrix
 from entity_scope import entity_ctx
 from services import catalog_access, line_scope, product_exclusivity, simpan_usang
 from db import db
-from schemas import ProductTemplateCreate, ProductTemplatePatch, VariantGenerateIn, AssignProductsIn
+from schemas import ProductTemplateCreate, ProductTemplatePatch, VariantGenerateIn
 from services import product_template_service as svc
 
 router = APIRouter(prefix="/api")
@@ -52,16 +52,6 @@ async def template_summary(template_id: str, request: Request) -> Dict[str, Any]
         raise HTTPException(status_code=404, detail="Template tidak ditemukan")
     from core_utils import strip_cost_fields   # M28 — HPP hanya untuk pemegang izin HPP & margin
     return strip_cost_fields(out, actor.get("role"))
-
-
-@router.post("/product-templates/resolve-orphans")
-async def resolve_orphans(request: Request, dry_run: bool = True) -> Dict[str, Any]:
-    """Migrasi idempoten: setiap produk (varian) mendapat induk hidup (tak ada `template_id` yatim)."""
-    actor = await require_permission(request, "product", "delete")
-    from services import product_variant_service as pvs
-    res = await pvs.resolve_orphans(actor.get("name", "System"), dry_run=dry_run)
-    await audit(actor.get("name", ""), "product_variants_reparented", "product_template", "all", res)
-    return res
 
 
 @router.get("/product-templates/{template_id}")
@@ -146,23 +136,4 @@ async def generate_variants(template_id: str, payload: VariantGenerateIn, reques
         raise HTTPException(status_code=400, detail=str(e))
     await audit(actor.get("name", ""), "variants_generated", "product_template", template_id,
                 {"created": res["created"], "skipped": res["skipped"]})
-    return res
-
-
-@router.post("/product-templates/{template_id}/assign")
-async def assign_products(template_id: str, payload: AssignProductsIn, request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "product", "update")
-    try:
-        res = await svc.assign_products(template_id, payload.product_ids)
-    except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
-    await audit(actor.get("name", ""), "variants_assigned", "product_template", template_id, res)
-    return res
-
-
-@router.post("/product-templates/detach")
-async def detach_products(payload: AssignProductsIn, request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "product", "update")
-    res = await svc.detach_products(payload.product_ids)
-    await audit(actor.get("name", ""), "variants_detached", "product", "batch", res)
     return res

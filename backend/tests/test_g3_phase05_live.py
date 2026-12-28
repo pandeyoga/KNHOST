@@ -8,10 +8,13 @@ Covers:
 import os
 import pytest
 import requests
+from pymongo import MongoClient
 
 BASE = os.environ["REACT_APP_BACKEND_URL"].rstrip("/")
 ADMIN = ("admin@kainnusantara.id", "demo12345")
 SALES = ("sales@kainnusantara.id", "demo12345")
+
+DB = MongoClient(os.environ["MONGO_URL"])[os.environ["DB_NAME"]]
 
 
 def _login(creds):
@@ -119,21 +122,19 @@ def test_preview_template_not_found(admin_h):
 def test_preview_inactive_template_409(admin_h):
     so = _get_so_id(admin_h)
     # Create TEST template, deactivate, assert 409, then cleanup.
-    create = requests.post(f"{BASE}/api/document-templates", headers=admin_h,
-                           json={"name": "TEST_phase05_inactive",
-                                 "document_type": "invoice",
-                                 "html": "<html><body>TEST</body></html>"}, timeout=30)
+    create = requests.post(f"{BASE}/api/entity-masters/document-templates", headers=admin_h,
+                           json={"name": "TEST_phase05_inactive", "document_type": "invoice", "header": "TEST"}, timeout=30)
     assert create.status_code in (200, 201), create.text
     tid = create.json().get("id") or create.json().get("template_id")
     try:
-        patch = requests.patch(f"{BASE}/api/document-templates/{tid}", headers=admin_h,
+        patch = requests.patch(f"{BASE}/api/entity-masters/document-templates/{tid}", headers=admin_h,
                                json={"data": {"status": "inactive"}}, timeout=30)
         assert patch.status_code in (200, 204), patch.text
         r = requests.post(f"{BASE}/api/document-templates/{tid}/preview",
                           headers=admin_h, json={"source_id": so}, timeout=30)
         assert r.status_code == 409, r.text
     finally:
-        requests.delete(f"{BASE}/api/document-templates/{tid}", headers=admin_h, timeout=30)
+        DB.document_templates.delete_one({"id": tid})
 
 
 def test_preview_empty_source_id(admin_h):

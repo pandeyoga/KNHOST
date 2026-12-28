@@ -22,7 +22,7 @@ _KUNCI_PERANGKAT = re.compile(r"\bcore\.device_from\s*\(")
 
 
 def test_topik_dasar_dan_dampak():
-    assert topics_for("/api/sales-orders/so_0123456789ab/confirm")[:1] == ["sales-orders"]
+    assert topics_for("/api/sales-orders/so_0123456789ab/review-release")[:1] == ["sales-orders"]
     assert {"approvals", "wms", "deliveries"} <= set(topics_for("/api/sales-orders"))
     assert {"wms", "outbound", "transfers", "sales-orders", "deliveries"} <= set(topics_for("/api/handheld/batches"))
     assert topics_for("/api/handheld/presence") == ["presence"]
@@ -90,7 +90,7 @@ def test_dampak_antar_pt_potong_registrasi_sampai_ke_handheld():
     # Ulasan akhir B1 — C5 (topik transfers, wms, handheld, …) ikut mendengar transfer antar-PT, serah terima potong, dan
     # sesi registrasi yang diubah dari web; polling cadangannya 5 menit saat tersambung.
     assert {"interco", "transfers", "wms"} <= set(topics_for("/api/interco/transactions"))
-    assert {"interco", "transfers", "wms"} <= set(topics_for("/api/interco/transactions/ict_0123456789ab/ship"))
+    assert {"interco", "transfers", "wms"} <= set(topics_for("/api/interco/transactions/ict_0123456789ab/warehouse-task"))
     assert {"cutting", "transfers", "wms"} <= set(topics_for("/api/cutting/tasks/wt_0123456789ab/receive"))
     assert {"registration", "handheld"} <= set(topics_for("/api/registration/sessions/cc_0123456789ab/start"))
     # Hanya transaksi antar-PT yang memindah barang: pinjaman antar-PT tidak menyentuh gudang.

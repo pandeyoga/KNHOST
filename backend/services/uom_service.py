@@ -160,7 +160,7 @@ UNIT_DOC_FIELDS: Dict[str, List[str]] = {
 async def count_unit_usage(words: List[str]) -> Dict[str, int]:
     """Berapa dokumen memakai salah satu `words` sebagai satuan, per koleksi.
 
-    Dipakai dua tempat: (a) pagar `DELETE /api/uoms/{id}` — satuan yang masih dipakai
+    Dipakai dua tempat: (a) pagar menonaktifkan satuan (`PATCH /api/uoms/{id}`) — satuan yang masih dipakai
     dokumen tidak boleh dinonaktifkan (aturan yang sama dengan tahap proses di FASE T);
     (b) gate `INV-UOM-02` untuk menyebut JUMLAH pemakainya, bukan sekadar "ada".
     """

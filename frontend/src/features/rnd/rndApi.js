@@ -95,27 +95,12 @@ export const createDesign = (body) =>
   axios.post(`${API}/design-gallery`, body).then((r) => r.data);
 export const patchDesign = (id, body) =>
   axios.put(`${API}/design-gallery/${id}`, body).then((r) => r.data);
-export const deleteDesign = (id) =>
-  axios.delete(`${API}/design-gallery/${id}`).then((r) => r.data);
-export const bumpDesignVersion = (id, body) =>
-  axios.post(`${API}/design-gallery/${id}/version`, body).then((r) => r.data);
-export const approveDesign = (id, note = "") =>
-  axios.post(`${API}/design-gallery/${id}/approve`, { note }).then((r) => r.data);
-export const rateDesign = (id, stars, note = "") =>
-  axios.post(`${API}/design-gallery/${id}/rating`, { stars, note }).then((r) => r.data);
-export const unrateDesign = (id) =>
-  axios.delete(`${API}/design-gallery/${id}/rating`).then((r) => r.data);
-export const uploadDesignFile = (id, file) => {
-  const fd = new FormData();
-  fd.append("file", file);
-  return axios.post(`${API}/design-gallery/${id}/files`, fd).then((r) => r.data);
-};
 export const designFileUrl = (id, fileId) => `${API}/design-gallery/${id}/files/${fileId}`;
 export const getDesign = (id) => axios.get(`${API}/design-gallery/${id}`).then((r) => r.data);
 export const deleteDesignFile = (id, fileId) =>
   axios.delete(`${API}/design-gallery/${id}/files/${fileId}`).then((r) => r.data);
 
-// ── Design Studio — lifecycle, nilai, colorway, kategori, tag, kode otomatis ─
+// ── Design Studio — lifecycle, nilai, kategori, tag, kode otomatis ─
 export const studioMeta = (params) =>
   axios.get(`${API}/design-studio/meta`, { params }).then((r) => r.data);
 export const studioNextCode = (params) =>
@@ -142,12 +127,6 @@ export const designHistory = (id, params) =>
   axios.get(`${API}/design-gallery/${id}/history`, { params }).then((r) => r.data);
 export const addDesignFeedback = (id, body) =>
   axios.post(`${API}/design-gallery/${id}/feedback`, body).then((r) => r.data);
-export const addColorway = (id, body) =>
-  axios.post(`${API}/design-gallery/${id}/colorways`, body).then((r) => r.data);
-export const updateColorway = (id, cwId, body) =>
-  axios.put(`${API}/design-gallery/${id}/colorways/${cwId}`, body).then((r) => r.data);
-export const deleteColorway = (id, cwId) =>
-  axios.delete(`${API}/design-gallery/${id}/colorways/${cwId}`).then((r) => r.data);
 export const uploadDesignKindFile = (id, kind, file, params = {}) => {
   const fd = new FormData();
   fd.append("file", file);

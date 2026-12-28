@@ -88,8 +88,8 @@ async def buat(klien, d, items: List[tuple], *, ent: str = KSC, rencana=None, **
 
 
 async def konfirmasi(klien, d, oid: str) -> None:
-    for langkah, isi in (("verify", {"note": "uji"}), ("approve", None), ("confirm", None)):
-        r = await klien.post(f"/api/sales-orders/{oid}/{langkah}", headers=d["adm"], **({"json": isi} if isi else {}))
+    for langkah, isi in (("review-release", {"note": "uji", "hold": True}), ("approve", None), ("review-release", {})):
+        r = await klien.post(f"/api/sales-orders/{oid}/{langkah}", headers=d["adm"], **({"json": isi} if isi is not None else {}))
         assert r.status_code == 200, (langkah, r.text)
 
 

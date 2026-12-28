@@ -11,9 +11,9 @@ import { isMasked } from "./formatters";
 export const TAK_TAMPIL = "(tidak tampil)";
 export const BELUM_BERUBAH = "Belum ada isian yang diubah.";
 
-/** Daftar pilihan (kata semua) tidak punya urutan: dilepas lalu dicentang lagi bukan perubahan. */
-const rapi = (v) => (Array.isArray(v) && v.every((x) => typeof x === "string") ? [...v].sort() : v ?? "");
-const samaNilai = (a, b) => JSON.stringify(rapi(a)) === JSON.stringify(rapi(b));
+/** Daftar pilihan (kata semua) tidak punya urutan: dilepas lalu dicentang lagi bukan perubahan. `urut` = isian yang urutannya berarti. */
+const rapi = (v, urut) => (!urut && Array.isArray(v) && v.every((x) => typeof x === "string") ? [...v].sort() : v ?? "");
+const samaNilai = (a, b, urut) => JSON.stringify(rapi(a, urut)) === JSON.stringify(rapi(b, urut));
 
 const tanpaPenanda = (v) => {
   if (isMasked(v)) return TAK_TAMPIL;
@@ -25,12 +25,13 @@ const tanpaPenanda = (v) => {
 /**
  * Isian yang berubah + nilai yang dilihat.
  * `kini` / `awal` = badan kiriman dari isian sekarang / dari dokumen saat dibuka (dibangun dengan cara yang sama, supaya bentuk isian
- * yang dirapikan formulir tidak terbaca sebagai perubahan); `dok` = dokumen mentah dari server.
+ * yang dirapikan formulir tidak terbaca sebagai perubahan); `dok` = dokumen mentah dari server; `berurut` = nama isian daftar yang
+ * urutannya berarti (urutan tahap, urutan bagian dokumen).
  */
-export function isianBerubah(kini, awal, dok) {
+export function isianBerubah(kini, awal, dok, berurut = []) {
   const isi = {}, dilihat = {};
   Object.entries(kini).forEach(([k, v]) => {
-    if (v === undefined || isMasked(v) || samaNilai(v, awal[k])) return;
+    if (v === undefined || isMasked(v) || samaNilai(v, awal[k], berurut.includes(k))) return;
     isi[k] = v;
     dilihat[k] = tanpaPenanda(dok?.[k]);
   });

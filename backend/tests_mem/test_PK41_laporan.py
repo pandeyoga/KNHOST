@@ -9,7 +9,7 @@ FIXTURE (disisipkan langsung): pelanggan, pesanan, dokumen surat jalan + jurnal 
 (`gl_service._insert_entry` dengan `source_type` asli). ALUR (API): `GET /api/ar/aging`, `GET /api/ar/aging/{id}`,
 `GET /api/vendor-bills/payables/summary`, `POST /api/vendor-bills`, `GET /api/finance/cash-flow`,
 `GET /api/finance/profitability`, `GET /api/finance/tower`, `GET /api/finance/cashflow-forecast`, `PUT /api/config/values`,
-`POST /api/ai/query`; `compute_customer_credit` dan `close_period` dipanggil sebagai fungsi.
+`POST /api/ai/tools/query_metrics`; `compute_customer_credit` dan `close_period` dipanggil sebagai fungsi.
 
 Hitung tangan per uji ada di komentarnya.
 """
@@ -512,7 +512,7 @@ async def test_PK41_U16_C8_tanya_kn_tanpa_jurnal_penutup(klien, sesi):
     h = await sesi(ADMIN, entitas=eid)
 
     async def diakui(dari, sampai):
-        r = await klien.post("/api/ai/query", headers=h, json={
+        r = await klien.post("/api/ai/tools/query_metrics", headers=h, json={
             "metrics": ["recognized_revenue"], "group_by": [], "time_grain": None,
             "period": {"preset": "custom", "from": dari, "to": sampai}, "compare": "none", "filters": [],
             "sort": {"by": None, "direction": "desc"}, "limit": None, "include_samples": False,

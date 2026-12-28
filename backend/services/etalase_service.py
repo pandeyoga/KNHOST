@@ -258,15 +258,3 @@ async def atur_barang(entity_id: str, product_id: str, ids: List[str], actor: Di
         await _simpan(b, await _periksa(entity_id, {"barang": isi}, b), actor)
         berubah.append(b["nama"])
     return berubah
-
-
-async def ikuti_tanda(entity_id: str, product_id: str, tanda: Dict[str, Any], actor: Dict[str, Any]) -> None:
-    """Tanda "unggulan" dari klien lama → bagian Sorotan PT itu, bila bagiannya sudah disusun sendiri (selama belum, isinya
-    memang dibaca dari tanda itu)."""
-    b = await db.etalase_bagian.find_one({"id": _id_tetap(SOROTAN, entity_id), "ikut_tanda_lama": {"$ne": True}}, {"_id": 0})
-    if not b:
-        return
-    isi = [x for x in b.get("barang") or [] if x["product_id"] != product_id]
-    if tanda.get("is_featured"):
-        isi.append({"product_id": product_id, "catatan": tanda.get("featured_note"), "sampai": tanda.get("featured_until")})
-    await _simpan(b, await _periksa(entity_id, {"barang": isi}, b), actor)

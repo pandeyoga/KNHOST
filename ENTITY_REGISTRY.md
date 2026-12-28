@@ -51,7 +51,7 @@ Sebelum membuat apapun yang baru, tanya: **"Apakah ini sudah ada di sini?"**
 | Generated Document | `generated_documents` | `routers/documents.py` | `DocumentGenerate` | `DocumentsView` |
 | Permission Settings | `permission_settings` | `routers/admin.py` | `PermissionUpdate` | `AdminView` (tab Permissions) |
 | Audit Log | `audit_logs` | `routers/audit.py` | — | `AdminView` (tab Audit) |
-| Onboarding | `user_onboarding` | `routers/onboarding.py` | — | `OnboardingPanel` |
+| Onboarding *(ditutup PP-02)* | `user_onboarding` | — (hanya dibaca `routers/auth.py` saat masuk) | — | — |
 | KPI Design *(FASE H5)* | `hr_kpi` | `routers/hr_kpi.py` | `KpiInput`, `KpiUpdate` | `KpiView`, `MyKpiCard` (ESS) |
 | Design Gallery *(FASE H5)* | `design_gallery` | `routers/design_gallery.py` | `GalleryInput`, `GalleryUpdate` | `DesignGalleryView` |
 | AI Integrations *(FASE H5)* | `system_settings` *(scope=integrations)* | `routers/integrations.py` | `IntegrationsUpdate` | `IntegrationsPanel` (AdminView tab Integrasi AI) |
@@ -5025,8 +5025,7 @@ Key Fields:
 ### user_onboarding
 ```
 Collection:  user_onboarding
-Router:      routers/onboarding.py
-Component:   OnboardingPanel.jsx
+Router:      tidak ada lagi (ditutup PP-02; layarnya sudah lama tidak ada). Isi lama hanya dibaca saat masuk (`routers/auth.py`)
 Key Fields:
   id (= user_id), tasks: [{id, title, completed, completed_at}]
 
@@ -6733,7 +6732,7 @@ Pesanan:     `sales_orders.applied_change_ids[]` — permintaan yang sudah berla
 Nota:        `credit_notes.source: "perubahan_pesanan"` = dokumen selisih terhadap faktur yang sudah terbit. Nilainya sudah ada
              di pesanan, jadi nota ini tidak menambah tagihan, bayaran, atau jurnal.
 Layanan:     `services/permintaan_perubahan_service.py` (rancang, dampak, ajukan, terapkan) memakai mesin
-             `so_override_service.apply` dan `amendment_service`. Rute: `routers/order_changes.py`; `/override` meneruskan ke sini.
+             `so_override_service.apply` dan `amendment_service`. Rute: `routers/order_changes.py`; `/override` dan `POST /amendments` ditutup (410) oleh PP-02.
 ```
 
 ### Rencana kirim, perjalanan, ekspedisi — G4-A (24 Des 2026)

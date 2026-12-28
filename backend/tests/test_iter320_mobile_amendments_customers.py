@@ -12,6 +12,7 @@ import os
 import time
 import pytest
 import requests
+from koreksi_pesanan_uji import koreksi
 
 BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "").rstrip("/")
 assert BASE_URL, "REACT_APP_BACKEND_URL missing"
@@ -59,10 +60,10 @@ def _pick_sales_order(sales_session):
     if r.status_code != 200:
         return None
     rows = r.json() if isinstance(r.json(), list) else r.json().get("items") or r.json().get("data") or []
-    for row in rows:
-        if row.get("items"):
+    for row in rows:   # belum disiapkan gudang dan dibeli per jumlah: yang lain jumlahnya memang tidak bisa diubah di sini
+        if row.get("items") and row["items"][0].get("purchase_mode") != "roll" and row.get("status") in ("reserved", "waiting_stock", "waiting_approval", "approved"):
             return row
-    return rows[0] if rows else None
+    return None
 
 
 def test_amendment_preview_impact(sales_session):
@@ -81,10 +82,9 @@ def test_amendment_preview_impact(sales_session):
         "doc_type": "sales_order",
         "doc_id": sid,
         "reason_code": "qty_adjustment",
-        "changes": [{"product_id": pid, "field": "qty",
-                     "old_value": old_qty, "new_value": new_qty}],
+        "changes": [{"product_id": pid, "field": "quantity", "to": new_qty}],
     }
-    r = sales_session.post(f"{BASE_URL}/api/amendments/preview", json=payload)
+    r = koreksi(sales_session.post, f"{BASE_URL}/api", payload, aksi="change-preview")
     # If preview endpoint uses a slightly different schema, be tolerant
     assert r.status_code in (200, 422), r.text
     if r.status_code == 200:

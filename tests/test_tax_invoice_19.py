@@ -43,7 +43,7 @@ def _make_confirmed_so(H, entity_id):
     r = requests.post(f"{B}/sales-orders/{oid}/submit-for-approval", headers=H)
     if r.json().get("status") == "waiting_approval":
         requests.post(f"{B}/sales-orders/{oid}/approve", headers=H)
-    requests.post(f"{B}/sales-orders/{oid}/confirm", headers=H)
+    requests.post(f"{B}/sales-orders/{oid}/review-release", json={}, headers=H)
     return requests.get(f"{B}/sales-orders/{oid}", headers=H).json()
 
 

@@ -53,9 +53,6 @@ async def harga(klien, db, kepala_admin, akun, jalur):
         async def buat(self, harga_jual=70_500.0, **isi):
             return await klien.post(f"/api/{self.dasar}", headers=kepala_admin, json={"product_id": p["id"], "sell_price": harga_jual, "entity_id": KSC, **cus, **isi})
 
-        async def ubah(self, id_, **isi):
-            return await klien.patch(f"/api/{self.dasar}/{id_}", headers=kepala_admin, json=isi)
-
         async def ekspor(self):
             r = await klien.get(f"/api/{self.dasar}/export", headers=kepala_admin, params={"entity_id": KSC, **cus})
             return list(csv.reader(io.StringIO(r.content.decode("utf-8-sig")), delimiter=";"))
@@ -132,10 +129,11 @@ async def test_formulir_menolak_tanggal_tidak_terbaca(harga):
     assert r.status_code == 200, r.text
     ada = await harga.catatan()
     for isi in NGAWUR:
-        r = await harga.ubah(ada[0]["id"], valid_until=isi)
+        # PP-02: mengubah harga = menetapkan harga baru di pintu yang sama; yang ditolak tidak boleh menutup harga yang berjalan.
+        r = await harga.buat(valid_until=isi)
         assert r.status_code == 400 and isi in r.json()["detail"], (isi, r.text)
     assert await harga.catatan() == ada
-    assert (await harga.ubah(ada[0]["id"], valid_until="")).json()["valid_until"] == "", "kosong tetap berarti tanpa batas"
+    assert (await harga.buat(valid_until="")).json()["valid_until"] == "", "kosong tetap berarti tanpa batas"
 
 
 async def test_catatan_lama_yang_terlanjur_salah_bisa_dibetulkan_lewat_impor(harga, db):

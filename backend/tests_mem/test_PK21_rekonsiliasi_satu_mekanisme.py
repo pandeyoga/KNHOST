@@ -27,8 +27,6 @@ R1 = "ba_pk21"
 BASE = "/api/bank-reconciliation/lines"
 K1, K2, K3 = "kas_pk21_k1", "kas_pk21_k2", "kas_pk21_k3"
 M1, M2, M3, M4, M5, M6, M7 = (f"stl_pk21_m{i}" for i in range(1, 8))
-PESAN_410 = ("Tanda rekonsiliasi manual sudah tidak dipakai. Cocokkan transaksi dengan mutasi bank di "
-             "Keuangan › Rekonsiliasi Bank.")
 PESAN_409 = "Mutasi bank ini baru saja dilepas atau diubah proses lain. Muat ulang."
 
 
@@ -182,16 +180,16 @@ async def test_PK21_U7_tanda_manual_410(klien, db, kepala_admin):
     sebelum = await _t(db, K1)
     r = await klien.post(f"/api/cash-transactions/{K1}/reconcile", headers=kepala_admin, json={"reconciled": True})
     assert r.status_code == 410, r.text
-    assert r.json()["detail"] == PESAN_410
+    assert "Rekonsiliasi Bank" in r.json()["detail"]
     assert await _t(db, K1) == sebelum
 
 
-async def test_PK21_U8_tanpa_izin_403(klien, db, akun, sesi, peran_tanpa_acuan):
+async def test_PK21_U8_tanpa_izin_juga_410_tanpa_menulis(klien, db, akun, sesi, peran_tanpa_acuan):
     rid = await peran_tanpa_acuan({"cash": ["view"]}, label="Kas Lihat PK21")
     h = await sesi(await akun(rid))
     sebelum = await _t(db, K1)
     r = await klien.post(f"/api/cash-transactions/{K1}/reconcile", headers=h, json={"reconciled": True})
-    assert r.status_code == 403, r.text
+    assert r.status_code == 410, r.text   # PP-02 — rutenya sudah tidak ada, jadi tidak ada izin yang diperiksa
     assert await _t(db, K1) == sebelum
 
 

@@ -75,7 +75,7 @@ def _ready_to_ship(u, term):
         "fulfillment_method": "kirim", "qc_request": "none"})
     assert c == 200, so
     assert so["payment_term_code"] == term
-    assert u["sadm"].call("POST", f"/sales-orders/{so['id']}/verify", {"note": "uji F-10"})[0] == 200
+    assert u["sadm"].call("POST", f"/sales-orders/{so['id']}/review-release", {"note": "uji F-10", "hold": True})[0] == 200
     c, b = u["sadm"].call("POST", f"/sales-orders/{so['id']}/submit-for-approval")
     assert c == 200, b
     if b.get("status") == "waiting_approval":
@@ -84,15 +84,20 @@ def _ready_to_ship(u, term):
     c, g = u["sadm"].call("GET", f"/sales-orders/{so['id']}/dispatch-payment-gate")
     assert c == 200, g
     lepas_tanpa_bayar = bool(g["applies"] and g["blocked"])
-    c, b = u["sadm"].call("POST", f"/sales-orders/{so['id']}/confirm")
+    c, b = u["sadm"].call("POST", f"/sales-orders/{so['id']}/review-release", {})
+    assert c == 200, b
     if lepas_tanpa_bayar:
-        # Lapor Bayar CBD & DP — tanpa bayar pesanan tidak dilepas ke gudang; Finance memberi pengecualian beralasan.
-        assert c == 409 and "Menunggu pembayaran dicek Finance" in str(b.get("detail")), (c, b)
+        # Lapor Bayar CBD & DP — tanpa bayar pesanan tidak dilepas ke gudang; Finance memberi pengecualian beralasan, lalu lepas sendiri.
+        assert not b["released"] and b["release_state"]["waiting"] == "bayar" and b["order"]["status"] == "approved", b
         c, b = u["fin"].call("POST", f"/sales-orders/{so['id']}/dispatch-payment-release",
                              {"reason": "uji F-10: barang ke gudang dulu, gerbang surat jalan diuji"})
         assert c == 200 and b["released"], b
-        c, b = u["sadm"].call("POST", f"/sales-orders/{so['id']}/confirm")
-    assert c == 200, b
+    c, b = u["sadm"].call("GET", f"/sales-orders/{so['id']}")
+    if b["status"] == "approved":                       # pengecualian tidak melepas sendiri: tombol yang sama ditekan lagi
+        c, b = u["sadm"].call("POST", f"/sales-orders/{so['id']}/review-release", {})
+        assert c == 200 and b["order"]["status"] == "confirmed", b
+    else:
+        assert b["status"] == "confirmed", b
     c, pc = u["wh"].call("GET", "/inventory/pending-cuts", params={"order_id": so["id"]})
     assert c == 200, pc
     for i in pc.get("items") or []:

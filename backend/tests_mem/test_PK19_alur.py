@@ -451,8 +451,7 @@ async def test_PK19_U17_simulasi_bayar_dimatikan(klien, kepala_admin, db, dunia)
     r = await klien.post(f"/api/sales-orders/{a1['id']}/simulate-payment", headers=kepala_admin,
                          json={"amount": 0, "method": "transfer"})
     assert r.status_code == 410, r.text
-    assert r.json()["detail"] == ("Simulasi pembayaran sudah tidak dipakai. Catat pembayaran lewat kwitansi "
-                                  "(Catat Penerimaan).")
+    assert "Terima pembayaran" in r.json()["detail"]
     assert await jumlah("invoices", {}) == n_inv
     so = await _so(db, a1)
     assert so["payments"] == [] and so["paid_total"] == 0 and "saga_lock" not in so
@@ -467,7 +466,7 @@ async def test_PK19_U17_simulasi_bayar_dimatikan(klien, kepala_admin, db, dunia)
                 if pola.search(baris):
                     temu.append((str(f.relative_to(REPO)), i))
     kode = [t for t in temu if not re.search(r"(^|/)(tests?|tests_mem|__tests__)/|/test_[^/]*\.py$", t[0])]
-    assert [t[0] for t in kode] == ["backend/routers/invoices.py"], kode
+    assert [t[0] for t in kode] == ["backend/alamat_ditutup.py"], kode
     panel = (REPO / "frontend/src/features/orders/OrderDetailPanel.jsx").read_text(encoding="utf-8")
     assert "Simulasi Pembayaran" not in panel and "simulate-payment-button" not in panel and "onPay" not in panel
     aksi = (REPO / "frontend/src/hooks/useAppActions.js").read_text(encoding="utf-8")

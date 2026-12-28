@@ -447,9 +447,9 @@ async def test_BSK6_U10_pesanan_lama(klien, db, siap):
     r = await klien.post(f"/api/sales-orders/{so_id}/items/{pid}/reallocate", headers=h,
                          json={"roll_lines": [{"roll_id": bs["id"], "take_qty": 0}]})    # roll yang dipegang tetap
     assert r.status_code == 200, r.text
-    r = await klien.post(f"/api/sales-orders/{so_id}/confirm", headers=h)
+    r = await klien.post(f"/api/sales-orders/{so_id}/review-release", headers=h, json={})
     assert r.status_code == 200, r.text
-    assert r.json()["status"] == "confirmed"
+    assert r.json()["order"]["status"] == "confirmed"
     t = await db.wms_tasks.find_one({"order_id": so_id, "flow_type": "outbound"}, {"_id": 0})
     r = await klien.post(f"/api/outbound/tasks/{t['id']}/scan-pick", headers=h, params={"roll_id": bs["roll_no"]})
     assert r.status_code == 200, r.text

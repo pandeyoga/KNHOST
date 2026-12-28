@@ -4,6 +4,7 @@ import os
 import pytest
 import requests
 from pymongo import MongoClient
+import spk_retur_uji
 
 BASE = os.environ["REACT_APP_BACKEND_URL"].rstrip("/") + "/api"
 DB = MongoClient(os.environ["MONGO_URL"])[os.environ["DB_NAME"]]
@@ -62,13 +63,12 @@ def test_t01_jakarta_transit_qc_by_scans_only(h):
     assert r.status_code == 200, r.text
     assert r.json()["event"]["doc_no"].endswith("/TRM-1")
     assert scan(h, rid, "received", no, JKT).status_code == 400          # tidak bisa diterima dua kali
-    assert requests.post(f"{BASE}/sales-returns/{rid}/inspect/start", headers=h, json={}).status_code == 200
+    assert spk_retur_uji.mulai(requests, BASE, DB, rid, headers=h).status_code == 200
     r = scan(h, rid, "dispatched", no, JKT, RCM_QC)
     assert r.status_code == 200 and r.json()["event"]["doc_no"].endswith("/SJ-1")
     tl = requests.get(f"{BASE}/sales-returns/{rid}/timeline", headers=h).json()
     assert tl["rolls"][0]["location_stage"] == "in_transit" and "Dalam perjalanan" in tl["rolls"][0]["location"]
-    done = requests.post(f"{BASE}/sales-returns/{rid}/inspect/complete", headers=h,
-                         json={"inspections": [{"index": 0, "grade": "A", "condition": "ok"}]})
+    done = spk_retur_uji.selesai(requests, BASE, DB, rid, headers=h)
     assert done.status_code == 400 and "perjalanan" in done.json()["detail"]   # QC tidak mendahului barang
     assert scan(h, rid, "arrived", no, RCM_TRANSIT).status_code == 400  # salah gudang tujuan
     r = scan(h, rid, "arrived", no, RCM_QC)
@@ -84,8 +84,7 @@ def test_t01_jakarta_transit_qc_by_scans_only(h):
     _r = DB.inventory_rolls.find_one({"id": roll["roll_id"]})
     assert _r["status"] == "quarantine" and _r["warehouse_id"] == RCM_QC and float(_r["unit_cost"]) == 0.0
     assert _r["return_intake"]["state"] == "received"
-    assert requests.post(f"{BASE}/sales-returns/{rid}/inspect/complete", headers=h,
-                         json={"inspections": [{"index": 0, "grade": "A", "condition": "ok"}]}).status_code == 200
+    assert spk_retur_uji.selesai(requests, BASE, DB, rid, headers=h).status_code == 200
     bad = requests.post(f"{BASE}/sales-returns/{rid}/settle", headers=h,
                         json={"outcome": "refund", "return_warehouse_id": JKT})
     assert bad.status_code == 400 and "lokasi fisik" in bad.json()["detail"]
@@ -97,7 +96,7 @@ def test_t01_jakarta_transit_qc_by_scans_only(h):
     stock = DB.inventory_rolls.find_one({"id": roll["roll_id"]})
     assert stock["status"] == "quarantine" and stock["warehouse_id"] == RCM_QC
     rel = requests.post(f"{BASE}/sales-returns/{rid}/relocate", headers=h, json={"to_warehouse_id": JKT})
-    assert rel.status_code == 409                                        # tidak ada pindah gudang instan
+    assert rel.status_code == 410                                        # tidak ada pindah gudang instan
     tl = requests.get(f"{BASE}/sales-returns/{rid}/timeline", headers=h).json()
     lanes = {e["lane"] for e in tl["events"]}
     assert {"approval", "inbound", "qc", "disposition", "settlement"} <= lanes

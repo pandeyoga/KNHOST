@@ -48,14 +48,6 @@ async def _sees_all(user: Dict[str, Any]) -> bool:
     return await has_permission(user, "ai", "configure")
 
 
-async def _run(fn, payload: Dict[str, Any], request: Request) -> Dict[str, Any]:
-    user = await _ai_user(request)
-    try:
-        return await fn(payload, user, await entity_ctx(request), session_id=payload.get("session_id"))
-    except engine.AnalyticsError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
 @router.get("/catalog")
 async def get_catalog(request: Request) -> Dict[str, Any]:
     await _ai_user(request)
@@ -63,16 +55,6 @@ async def get_catalog(request: Request) -> Dict[str, Any]:
             "metrics": {k: {"label": v["label"], "unit": v["unit"], "definition": v["definition"],
                             "date_basis": v["date_basis"], "dimensions": sorted(cat.supported_dims(k))}
                         for k, v in cat.METRICS.items()}}
-
-
-@router.post("/query")
-async def post_query(payload: Dict[str, Any], request: Request) -> Dict[str, Any]:
-    return await _run(engine.query_metrics, payload, request)
-
-
-@router.post("/analyze-change")
-async def post_analyze_change(payload: Dict[str, Any], request: Request) -> Dict[str, Any]:
-    return await _run(engine.analyze_change, payload, request)
 
 
 @router.get("/results/{result_id}")
@@ -487,15 +469,6 @@ async def snapshots_status(request: Request) -> Dict[str, Any]:
     return await analytics_snapshots.status()
 
 
-@router.post("/snapshots/run")
-async def snapshots_run(request: Request) -> Dict[str, Any]:
-    from services import analytics_snapshots
-    actor = await require_permission(request, "ai", "configure")
-    res = await analytics_snapshots.job_snapshot_daily()
-    await audit(actor.get("name", ""), "ai_snapshot_run", "fact_stock_daily", "daily", res)
-    return res
-
-
 @router.get("/usage")
 async def usage_summary(request: Request) -> Dict[str, Any]:
     from services import ai_cost
@@ -511,7 +484,6 @@ async def usage_summary(request: Request) -> Dict[str, Any]:
     tot_in = sum(i["input"] for i in items)
     return {"budget": await ai_cost.budget_state(), "items": items,
             "cache_hit_rate": round(sum(i["cached"] for i in items) / tot_in * 100, 1) if tot_in else None}
-
 
 
 @router.get("/usage/daily")

@@ -1136,7 +1136,7 @@ E("returns.evidence_required_approve", group="retur-koreksi", section="retur", t
 E("returns.evidence_required_inspect", group="retur-koreksi", section="retur", type="bool", default=False, scopes=("global", "entity"),
   label="Retur: bukti foto wajib saat inspeksi",
   help="Bila aktif, inspeksi retur tidak bisa ditutup tanpa minimal satu foto atau dokumen bukti.",
-  impact="Menahan langkah 'inspeksi diselesaikan' sampai ada minimal satu foto/dokumen di panel Lampiran bukti.",
+  impact="SPK Inspeksi retur tidak bisa ditutup sampai ada minimal satu foto di hasil periksa atau di panel Lampiran bukti.",
   example="Aktif → petugas gudang wajib mengunggah foto kain sebelum menutup inspeksi",
   consumers=("services/return_evidence_service.py:policy",), risk="low")
 

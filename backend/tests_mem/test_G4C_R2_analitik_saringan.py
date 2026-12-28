@@ -23,7 +23,7 @@ async def siap(klien, kepala_admin, akun, peran_tanpa_acuan, db):
     r = await klien.post("/api/expense-bills", headers=kepala_admin, json={
         "vendor_id": vid, "supplier_invoice_no": "INV-R2A", "bill_date": now_iso()[:10], "lines": BARIS,
         "tax_mode": "ppn", "ppn_amount": 77000})
-    assert (await klien.post(f"/api/expense-bills/{r.json()['id']}/submit", headers=kepala_admin)).json()["status"] \
+    assert (await klien.post(f"/api/vendor-bills/{r.json()['id']}/submit", headers=kepala_admin)).json()["status"] \
         == "posted"
     for i, (sid, amt) in enumerate((("sup_r2a_a", 300000), ("sup_r2a_b", 200000))):
         await db.vendor_bills.insert_one({"id": f"vb_r2a_{i}", "bill_number": f"VB-R2A-{i}", "entity_id": KSC,

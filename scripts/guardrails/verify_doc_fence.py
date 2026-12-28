@@ -82,7 +82,6 @@ SEBAGIAN = {
     ("routers/approval_rules.py", "get_approval_rule"): "aturan bersama tidak ber-PT; aturan PT dipagari",
     ("routers/expense_vendors.py", "get_expense_vendor"): "master pemasok biaya dipakai bersama; sisa tagihannya disaring per PT",
     ("routers/hr_tracking.py", "visit_photo"): "pemilik kunjungan selalu boleh; orang lain dipagari",
-    ("routers/settings.py", "delete_payment_term"): "baris bersama tidak ber-PT (pemegang izinnya); baris PT lewat `ems.revert(ctx)`",
 }
 #: Parameter jalur yang selalu id dokumen ber-pemilik, walau dokumennya dimuat di layanan.
 PARAM_PEMILIK = {"order_id": "sales_orders", "customer_id": "customers"}

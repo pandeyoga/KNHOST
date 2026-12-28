@@ -409,57 +409,6 @@ async def apply_approval_decision(cp_id: str, decision: str, approval: Dict[str,
             "customer_name": rec.get("customer_name", "")}
 
 
-async def patch_price(price_id: str, data: Dict[str, Any], dilihat: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    rec = await db[COLL].find_one({"id": price_id}, {"_id": 0})
-    if not rec:
-        raise ValueError("Harga pelanggan tidak ditemukan")
-    if rec.get("status") not in (STATUS_ACTIVE, STATUS_PENDING):
-        raise ValueError("Harga ini sudah tidak berlaku (nonaktif/ditolak) — buat harga baru bila perlu.")
-    kiriman, data = data, await simpan_usang.periksa(rec, data, dilihat, uang=("sell_price",))   # P1-C
-    if kiriman and not data:
-        return decorate(safe_doc(rec))
-    if rec.get("status") == STATUS_PENDING and data.get("sell_price") is not None:
-        raise ValueError("Harga ini masih menunggu persetujuan manajer — batalkan dulu "
-                        "atau tunggu keputusannya sebelum mengubah nominal.")
-    upd: Dict[str, Any] = {}
-    if data.get("sell_price") is not None:
-        p = round(float(data["sell_price"]), 2)
-        if p <= 0:
-            raise ValueError("Harga jual harus lebih dari 0")
-        upd["sell_price"] = p
-    if data.get("valid_until") is not None:
-        upd["valid_until"] = ep._norm_dt(str(data["valid_until"]), end_of_day=True)  # noqa: SLF001
-    if data.get("is_listed") is not None:
-        upd["is_listed"] = bool(data["is_listed"])
-    if data.get("note") is not None:
-        upd["note"] = (str(data["note"]) or "").strip()
-    if not upd:
-        raise ValueError("Tidak ada perubahan valid untuk disimpan")
-    # Nominal berubah → nilai ulang batas bawah supaya tidak ada jalan pintas
-    # menaruh harga murah lewat tombol "ubah".
-    if "sell_price" in upd:
-        product = await db.products.find_one({"id": rec.get("product_id")}, {"_id": 0}) or {}
-        verdict = await guard.evaluate(upd["sell_price"], rec.get("entity_id", ""), product)
-        if verdict.get("needs_approval"):
-            raise ValueError(
-                "Harga baru di bawah batas bawah sehingga wajib persetujuan. "
-                "Buat harga baru (bukan ubah) agar masuk antrean Persetujuan Harga. "
-                + (verdict.get("summary") or ""))
-        upd["guard"] = {k: verdict.get(k) for k in
-                        ("floor", "floor_from", "threshold", "basis", "basis_label",
-                         "entity_reference", "has_entity_price", "hpp", "global_price",
-                         "below_floor", "gap", "gap_pct", "margin_pct", "reasons",
-                         "summary", "tolerance_pct", "guard_on")}
-    upd["updated_at"] = now_iso()
-    # P17 COMM-05 — tulis hanya bila status masih sama (hapus bersamaan menang, bukan ditimpa diam-diam)
-    async with _giliran(rec.get("entity_id", ""), rec.get("customer_id", ""), rec.get("product_id", ""), "mengubah harga"):
-        res = await db[COLL].update_one({"id": price_id, "status": rec.get("status"), **simpan_usang.syarat(rec, upd)}, {"$set": upd})
-    if res.matched_count != 1:
-        await simpan_usang.tolak_bila_berubah(await get_record(price_id) or {}, rec, upd)
-        raise HTTPException(status_code=409, detail="Harga ini baru saja diubah atau dinonaktifkan pengguna lain. Muat ulang layar.")
-    return decorate(safe_doc(await db[COLL].find_one({"id": price_id}, {"_id": 0})))
-
-
 def _tolak_nonaktif(status: str, oleh: str = "") -> None:
     kata = {STATUS_ACTIVE: "disetujui dan sudah berlaku", STATUS_REJECTED: "ditolak"}.get(status, "berubah")
     raise HTTPException(status_code=409, detail=f"Harga ini baru saja {kata}{' (' + oleh + ')' if oleh else ''}, jadi tidak dinonaktifkan. "

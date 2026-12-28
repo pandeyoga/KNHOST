@@ -23,6 +23,7 @@ from pymongo import MongoClient
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _shared_loop import run  # noqa: E402
+import spk_retur_uji
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -155,9 +156,8 @@ def test_d5_scan_received_enters_return_quarantine_without_value_or_journal(adm)
     q = requests.get(f"{BASE}/sales-returns/{rid}/quarantine", headers=adm).json()
     assert any(x["id"] == roll["roll_id"] and x["intake_pending_valuation"] for x in q)
     # D5 — settle MENILAI roll yang sama: satu jurnal, satu mutasi masuk, tanpa roll kedua
-    assert requests.post(f"{BASE}/sales-returns/{rid}/inspect/start", headers=adm, json={}).status_code == 200
-    ok = requests.post(f"{BASE}/sales-returns/{rid}/inspect/complete", headers=adm,
-                       json={"inspections": [{"index": 0, "grade": "A", "condition": "ok"}]})
+    assert spk_retur_uji.mulai(requests, BASE, DB, rid, headers=adm).status_code == 200
+    ok = spk_retur_uji.selesai(requests, BASE, DB, rid, headers=adm)
     assert ok.status_code == 200, ok.text
     st = requests.post(f"{BASE}/sales-returns/{rid}/settle", headers=adm, json={"outcome": "refund"})
     assert st.status_code == 200, st.text

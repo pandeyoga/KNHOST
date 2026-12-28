@@ -114,12 +114,6 @@ class ReturnRemainderIn(BaseModel):
     txn_date: Optional[str] = None
 
 
-class ExpenseCategoryUpdate(BaseModel):
-    label: Optional[str] = None
-    account_code: Optional[str] = None
-    active: Optional[bool] = None
-
-
 # ─── Laporan Penggunaan & Biaya Kendaraan ───────────────────────────
 class VehicleCreate(BaseModel):
     entity_id: Optional[str] = None

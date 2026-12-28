@@ -167,12 +167,12 @@ class TestSubmitGate:
                               json={"mode": "mockup", "prompt": "TEST_ ilustrasi arahan saja"},
                               headers=_h(admin), timeout=180)
             assert r.status_code == 200, r.text[:400]
-            s = requests.post(f"{BASE_URL}/api/design-gallery/{gid}/submit",
-                              headers=_h(admin), timeout=60)
+            s = requests.post(f"{BASE_URL}/api/design-gallery/{gid}/lifecycle/submit",
+                              headers=_h(admin), json={}, timeout=60)
             assert s.status_code == 400, f"expected 400, got {s.status_code} {s.text[:300]}"
             assert "artwork" in s.json().get("detail", "").lower()
         finally:
-            d = requests.delete(f"{BASE_URL}/api/design-gallery/{gid}", headers=_h(admin), timeout=60)
+            d = requests.post(f"{BASE_URL}/api/design-gallery/{gid}/lifecycle/archive", headers=_h(admin), json={"note": "TEST_ selesai"}, timeout=60)
             assert d.status_code == 200, d.text[:200]
 
 

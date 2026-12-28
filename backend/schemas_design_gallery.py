@@ -86,13 +86,6 @@ class DesignFeedbackIn(BaseModel):
     version: Optional[int] = None
 
 
-class ColorwayIn(BaseModel):
-    name: Optional[str] = None
-    note: Optional[str] = None
-    colors: Optional[List[Dict[str, Any]]] = None
-    is_default: Optional[bool] = None
-
-
 class CategoryIn(BaseModel):
     design_type: str
     code: str
@@ -102,22 +95,6 @@ class CategoryIn(BaseModel):
 class CategoryPatch(BaseModel):
     name: Optional[str] = None
     status: Optional[str] = None
-
-
-class DesignApproveIn(BaseModel):
-    note: str = ""
-    score: Optional[float] = None   # P16 — jalur lama ikut aturan Studio: nilai wajib saat ACC
-
-
-class DesignRatingIn(BaseModel):
-    """Set/ubah rating bintang 1–5 untuk sebuah desain (1 nilai per penilai)."""
-    stars: int
-    note: str = ""
-
-
-class DesignRejectIn(BaseModel):
-    """Alasan pengembalian desain ke draf — WAJIB (min 5 huruf, keputusan pemilik K-14 26 Okt)."""
-    reason: str = Field(min_length=5, max_length=500)
 
 
 class DesignAiIllustrateIn(BaseModel):
