@@ -162,6 +162,25 @@ test("pesanan dari HP yang ditolak dijawab di antrean", () => {
   expect(jawab({ data: it.data }, "versi", { key: "split" }).data).toMatchObject({ versi_choice: "split", versi_approval: null });
 });
 
+test("roll pilihan yang keburu diambil: antrean punya jawaban yang maju, baris lain tidak berubah", async () => {
+  const opsi = [{ key: "roll_lain", product_id: "a", label: "Pakai roll lain, jumlahnya sama", help: "Gudang yang memilih rollnya.", sebab: "Roll RL-1 sudah tidak tersedia." }];
+  const items = [{ product_id: "a", quantity: 60, purchase_mode: "roll", roll_lines: [{ roll_id: "r1", take_qty: 60 }] }, { product_id: "z", quantity: 9, purchase_mode: "roll", roll_lines: [{ roll_id: "r9", take_qty: 9 }] }];
+  const it = { key: "k1", label: "Pesanan CV Kaos", url: "/api/sales-orders", baris: ["MAUVE", "LINEN"], data: { items }, galat: { kode: "ROLL_PILIHAN_DITOLAK", detail: "Hapus MAUVE dari keranjang.", opsi } };
+  expect(pertanyaan(it)).toBe("roll");
+  expect(jawab({ data: it.data }, "roll", { key: "roll_lain" }, opsi).data).toEqual({ items: [{ product_id: "a", quantity: 60 }, items[1]] });
+  const AntreanIsianModal = require("../mobile/antrean/AntreanIsianModal").default;
+  const kotak = document.createElement("div"); document.body.appendChild(kotak);
+  const akar = createRoot(kotak);
+  await act(async () => { akar.render(<AntreanIsianModal item={it} onClose={() => {}} />); });
+  const ambil = (id) => document.querySelector(`[data-testid="${id}"]`);
+  expect(ambil("antrean-isian-sebab").textContent).toBe("Roll RL-1 sudah tidak tersedia.");
+  expect(document.body.textContent).not.toMatch(/keranjang|ubah jumlahnya/);
+  expect(ambil("antrean-isian-kirim").disabled).toBe(true);
+  await act(async () => { ambil("antrean-pilihan-roll_lain").click(); });
+  expect(ambil("antrean-isian-kirim").disabled).toBe(false);
+  await act(async () => { akar.unmount(); }); kotak.remove();
+});
+
 test("versi yang tidak cukup sendirian tidak disuruh menggenapkan roll dulu; yang cukup tetap", () => {
   const j = { baris: BARIS, masalah: RENCANA.problems[0] };
   expect([versiKurang(j, 1, 1000), versiKurang(j, 1, 800), versiKurang({ baris: BARIS, masalah: null }, 1, 1000), versiKurang(null, 0, 5)]).toEqual([true, false, false, false]);

@@ -123,11 +123,14 @@ def kurang():
 
 
 def dari_pt_lain(c):
-    o = wajib(call("GET", f"/sales-admin/orders/{c['so']}/fulfillment"), "pilihan")
-    assert {x["product_id"] for x in o["shortages"]} == {c["v"][1]}, "yang kurang versi 1, bukan versi 2 yang stoknya banyak"
-    k = next(x for x in o["options"]["interco"]["candidates"] if x["entity_id"] == LAIN)
-    assert k["enough"] and [x["product_id"] for x in k["lines"]] == [c["v"][1]], k
-    return "POST", f"/sales-admin/orders/{c['so']}/fulfillment-decision", {"mode": "interco", "source_entity_id": LAIN, "note": "uji versi warna"}, {}
+    """Rencana pemenuhan persis yang dikirim layarnya: angka yang sedang tampil (`dilihat`) dan kunci tekanannya."""
+    o = wajib(get(f"/sales-admin/orders/{c['so']}/fulfillment-plan"), "rencana")
+    assert [x["product_id"] for x in o["lines"]] == [c["v"][1]], "yang kurang versi 1, bukan versi 2 yang stoknya banyak"
+    [ln] = o["lines"]
+    return "POST", f"/sales-admin/orders/{c['so']}/fulfillment-plan", {
+        "note": "uji versi warna", "lines": [{"product_id": ln["product_id"], "interco": [{"entity_id": LAIN, "qty": ln["backorder_qty"]}]}],
+        "dilihat": {ln["product_id"]: {"kurang": ln["backorder_qty"], "direncanakan": ln.get("planned_qty") or 0, "keputusan": len(o.get("decisions") or [])}}}, {
+            "key": "tp" + c["so"]}
 
 
 def lihat_titip(c):

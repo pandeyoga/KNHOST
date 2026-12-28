@@ -65,9 +65,14 @@ async def test_1_roll_pilihan_yang_sudah_diambil_menyebut_sebabnya(klien, db, d)
         g = await _buat(klien, db, d, per_roll, status=409, **kw)
         assert g["code"] == "ROLL_PILIHAN_DITOLAK" and rol[0]["roll_no"] in g["message"] and "Hapus Katun Pelangi" in g["message"], g
         assert "versi 1 ada 30 meter dan versi 2 ada 40 meter" in g["message"], "orangnya langsung tahu yang tersisa"
+        # antrean HP tidak punya keranjang: jawabannya harus ada di sana, dan sebabnya tidak menyebut keranjang
+        [op] = g["options"]
+        assert op["key"] == "roll_lain" and op["product_id"] == a and rol[0]["roll_no"] in op["sebab"] and "keranjang" not in op["sebab"] + op["help"], op
     assert not await db.inventory_rolls.count_documents({"product_id": {"$in": [a, b]}, "status": "reserved", "reserved_ref.id": {"$ne": "so_lain"}})
     o = await _buat(klien, db, d, (a, 30, {"purchase_mode": "roll", "roll_lines": [{"roll_id": rol[1]["id"], "take_qty": 30}]}))
     assert isi(o) == [(a, 30, 30, 0)], "sesudah rollnya dipilih lagi, pesanannya jadi"
+    g = await _buat(klien, db, d, (a, 60), status=409)
+    assert g["code"] == "VERSI_TIDAK_CUKUP" and "roll_lain" not in [x["key"] for x in g["options"]], "roll lain yang kurang ditanya seperti pesanan jumlah biasa"
 
 
 # ── 2. persetujuan dinilai dari keadaan akhir ───────────────────────────────────────────────────────────────────────

@@ -567,7 +567,10 @@ class Hasil:
                 stok = await _stok(self.ctx, g.barang, 0.0)
                 ada = _dan([f"{sebutan(n)} ada {_angka(_punya(g, n, stok), g.satuan)}" for n in g.versi if _punya(g, n, stok) > EPS]) or "stoknya habis"
                 raise HTTPException(status_code=sebab.status_code, detail={"code": "ROLL_PILIHAN_DITOLAK", "product_id": roll, "message": (
-                    f"{sebab.detail} Hapus {g.nama} dari keranjang, lalu tambahkan lagi dan pilih rollnya. Sekarang {ada}.")})
+                    f"{sebab.detail} Hapus {g.nama} dari keranjang, lalu tambahkan lagi dan pilih rollnya. Sekarang {ada}."), "options": [
+                        # dijawab di antrean HP, yang tidak punya keranjang; `sebab` = kalimat di sana
+                        {"key": "roll_lain", "product_id": roll, "label": "Pakai roll lain, jumlahnya sama", "sebab": sebab.detail,
+                         "help": f"Gudang yang memilih rollnya. Sekarang {ada}."}]})
         elif self.kunci not in (*DIBAGI, TUNGGU):
             await self._tanya(items, list(self.kelompok.values()))
 
