@@ -591,7 +591,7 @@ Nomor di kolom pertama tetap, dipakai saat memutuskan mana yang dikerjakan.
 | GD-266 | Cek muat: Memulai, memindai, membatalkan dengan alasan, dan menyelesaikan cek muat | Petugas gudang | komputer, HP, alat pindai | dijalankan |
 | GD-268 | Kirim: Menerbitkan surat jalan untuk satu muatan sekaligus | Petugas gudang | komputer, HP | dijalankan |
 | GD-269 | Kirim: Dua petugas menekan Kirim bersamaan | Petugas gudang | komputer, HP | dijalankan |
-| GD-270 | Kirim sebagian: Memilih roll yang naik truk ini di Isi truk, sisanya ikut truk berikutnya | Petugas gudang | komputer, HP | dijalankan |
+| GD-270 | Kirim sebagian: Melepas centang roll yang tidak naik truk ini, sisanya ikut truk berikutnya | Petugas gudang | komputer, HP | dijalankan |
 | GD-271 | Kirim bertahap ke beberapa alamat: Memecah pesanan ke beberapa alamat atau tanggal | Admin Sales | komputer | dijalankan |
 | GD-272 | Belum bayar: Menahan kiriman pesanan bayar di muka sampai lunas | Gudang, Manajer | komputer, HP | dijalankan |
 | GD-273 | Kredit pelanggan ditahan: Menahan pesanan pelanggan yang melewati batas kredit | Sales, Manajer | komputer | dibaca kodenya |

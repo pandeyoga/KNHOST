@@ -10,6 +10,7 @@ import { ScanLine, Send } from "lucide-react";
 import axios from "../../../services/apiClient";
 import Button from "../../../components/Button";
 import DetailPopup from "../../../components/DetailPopup";
+import EmptyState from "../../../components/EmptyState";
 import ErrorNotice from "../../../components/ErrorNotice";
 import { Bagian } from "../../../components/Kotak";
 import LoadingLine from "../../../components/LoadingLine";
@@ -80,7 +81,7 @@ export default function KirimMuatan({ task, user, namaBarang = {}, onClose, onTe
         {!st && <LoadingLine />}
         {k.lanjut && <p className="notice-bar warning" data-testid="kirim-terhenti"><span>Surat jalan untuk {n} roll ini berhenti di tengah, jadi rollnya sudah tercatat keluar tetapi suratnya belum lengkap. Tekan Lanjutkan untuk menyelesaikannya.</span></p>}
         {st && !k.lanjut && !sendiri && (st.perlu_truk || st.truk?.length > 0) && <Bagian judul={st.pilih_truk || st.truk?.filter((t) => !t.terbit).length > 1 ? "Truk yang sedang dimuat" : "Truk"} testId="kirim-truk-bagian" className="order-1"><TrukKirim st={st} isian={k.isian} setIsian={k.setIsian} orderId={task.order_id} lingkup={lingkup} user={user} onTruk={(id) => { setPj(id); segar(); }} /></Bagian>}
-        {st && !st.pilih_truk && <div className="order-3">{k.semua.length ? <DaftarRollMuat kelompok={kelompokBarang(k.lanjut ? { rolls: k.semua, jatah: {} } : st, naik, namaBarang)} onUbah={k.ubah} kunci={k.terkunci || k.sibuk || sibuk} belumDicek={k.belumDicek} testId="kirim-isi" /> : <p data-testid="kirim-kosong">Belum ada roll yang diambil. Ambil dan pindai rollnya dulu.</p>}</div>}
+        {st && !st.pilih_truk && <div className="order-3">{k.semua.length ? <DaftarRollMuat kelompok={kelompokBarang(k.lanjut ? { rolls: k.semua, jatah: {} } : st, naik, namaBarang)} onUbah={k.ubah} kunci={k.terkunci || k.sibuk || sibuk} belumDicek={k.belumDicek} testId="kirim-isi" /> : <EmptyState title="Belum ada roll yang diambil." text="Ambil dan pindai rollnya dulu." testId="kirim-kosong" />}</div>}
         {/* Yang harus dicek dulu tampil di atas daftar rollnya; panelnya tetap terpasang karena jawabannya mengisi seluruh jendela ini. */}
         <div className={k.lanjut || !perluCek ? "hidden" : bukaCek ? "order-4" : "order-2"} data-testid="kirim-cek">
           <LoadingCheckPanel orderId={task.order_id} warehouseId={task.warehouse_id} rencanaId={kirimanTugas(task)} perjalananId={pj} versi={versi} naik={k.naik} onStatus={setSt} /></div>

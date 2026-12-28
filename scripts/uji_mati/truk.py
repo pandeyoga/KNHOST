@@ -243,7 +243,7 @@ def janggal(c):
     for pid in c["pid"]:
         rs = list(mdb.inventory_rolls.find({"product_id": pid, "warehouse_id": c["g"], "owner_entity_id": "ent_ksc"}))
         b = mdb.inventory_balances.find_one({"product_id": pid, "warehouse_id": c["g"], "owner_entity_id": "ent_ksc"}) or {}
-        bebas = sum(r["length_remaining"] for r in rs if r["status"] == "available")
+        bebas = sum(r["length_remaining"] - float(r.get("length_reserved") or 0) for r in rs if r["status"] == "available")      # sebagian panjangnya bisa dipesan orang lain
         if abs((b.get("available_qty") or 0) - bebas) > 0.05:
             out.append(f"saldo bebas {b.get('available_qty')} roll bebas {bebas:.2f}")
     if any("saga_lock" in t for t in tugas(c["so"])) or mdb.niat_transaksi.count_documents({"isi.order_id": c["so"], "gl_status": {"$in": ["pending", "failed"]}}):
