@@ -9,7 +9,6 @@
 "DELETE /api/design-gallery/{gallery_id}/rating": "routers.design_gallery.unrate_design",
 "DELETE /api/document-templates/{template_id}": "routers.documents.delete_template",
 "DELETE /api/entities/{entity_id}": "routers.entities.archive_entity",
-"DELETE /api/expense-bills/{bill_id}/attachments/{att_id}": "routers.expense_bills.delete_expense_bill_attachment",
 "DELETE /api/payment-terms/{term_id}": "routers.settings.delete_payment_term",
 "DELETE /api/sales-returns/{return_id}/attachments/{att_id}": "routers.sales_returns.delete_attachment",
 "DELETE /api/special-orders/{order_id}": "routers.special_orders.delete_special_order",

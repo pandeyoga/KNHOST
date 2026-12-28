@@ -4761,17 +4761,19 @@ Component:   VendorBillsView.jsx (Pembelian → Tagihan Supplier) +
 Status:      draft → pending_approval → posted → paid (+ cancelled)
 Key Fields:
   id, bill_number (VB-NNNNN), supplier_invoice_no (dedupe per supplier),
-  po_id, po_number, supplier_id, supplier_name, supplier_npwp,
-  warehouse_id, warehouse_name, entity_id, bill_date, due_date,
-  match_mode (received|ordered),
-  items[{product_id, sku, product_name, unit, billed_qty, quantity(=billed_qty),
+  nomor_kunci (PP-12: nomor tanpa spasi, tanda baca, dan huruf kecil; unik per PT + pemasok),
+  po_id (PO pertama), po_ids[] (PP-12: satu faktur beberapa PO), po_number, supplier_id, supplier_name, supplier_npwp,
+  warehouse_id, warehouse_name, entity_id (= PT PO-nya), bill_date, due_date,
+  tanggal_buku (PP-12: biaya dan kampanye = bill_date; yang lain kosong = hari dibukukan),
+  match_mode (selalu received; "ordered" hanya di tagihan lama),
+  items[{product_id, po_id, sku, product_name, unit, quantity (satuan faktur), po_unit, billed_qty (satuan PO),
     price, po_price, discount_percent, discount_amount, subtotal, line_total,
     ordered_qty, received_qty, already_billed_qty, remaining_qty,
     match{qty_status, price_status, price_variance_pct, messages[]}}],
   total_amount (GROSS Σ subtotal), items_discount_total, order_discount_percent,
   order_discount_amount, discount_total, net_subtotal, dpp, ppn_rate, ppn_mode,
-  is_pkp, ppn_amount, grand_total, tax_mode,
-  match_status (matched|warning|blocked), match_exceptions[], within_tolerance,
+  is_pkp, ppn_amount, ppn_hitungan, grand_total, tax_mode, attachments[] (semua jenis tagihan),
+  match_status (matched|warning|blocked), match_exceptions[], match_notes[], within_tolerance,
   approval_required, required_approval_role, approval_status, approved_by,
   amount_paid, outstanding, payment_status (unpaid|partial|paid), payments[],
   grir_amount, price_variance_amount, price_variance_posted   # PK-28 — nilai GR/IR & selisih harga terhadap PO
@@ -4781,11 +4783,13 @@ Endpoints:   GET/POST /vendor-bills · GET /vendor-bills/{id} ·
              GET /purchase-orders/{id}/billing-context ·
              POST /vendor-bills/{id}/submit · /{id}/approve · /{id}/reject ·
              POST /vendor-bills/{id}/pay · /{id}/cancel
-3-Way Match: PO (ordered) ↔ GR (received_qty) ↔ Bill (billed_qty). Toleransi
-             settings.purchasing.bill_qty_tolerance_percent (default 0) &
-             bill_price_tolerance_percent (default 5). blocked = over-billing di
-             luar toleransi (tak bisa submit). warning = variance dalam toleransi
-             (butuh approval manager). matched = bersih (auto-post).
+             POST/GET/DELETE /vendor-bills/{id}/attachments[/{att_id}]
+Isi:         diperiksa `services/isi_tagihan.py` dan lahir lewat `isi_tagihan.lahirkan`, dari cara mencatat yang mana pun
+             (INV-ISI-TAGIHAN-01). Isian dari PO disusun `services/tagihan_po_service.py`.
+3-Way Match: faktur ↔ PO ↔ barang diterima, sesudah diskon dan sebelum PPN. Beda ≤ contra_bon.value_tolerance_rupiah
+             diabaikan; ≤ bill_price_tolerance_percent dan ≤ purchasing.bill_diff_max_rupiah = beda kecil, dicatat (matched);
+             selain itu warning (disetujui orang lain). blocked = melebihi barang yang diterima (tetap draf).
+             matched = langsung menjadi hutang, satu orang, tanpa batas nilai (C12).
 Efek post:   AP berbasis bill. sync_po_billing() update PO.billed_total/unbilled_total.
 Pay:         cash_transaction(out, ref_type=vendor_bill) + update AP bill.
 ⚠️ JANGAN BUAT: bills, tagihan, vendor_invoice, ap_bills, supplier_bills, vendor_invoices

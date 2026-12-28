@@ -355,12 +355,12 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   pekerjaan, 89 pintunya sudah disetujui pemilik) dan `rute.json`; cari dengan `verify_pintu_pekerjaan.py --cari <kata>`. Cukup didaftarkan, tanpa izin: pintu
   pertama pekerjaan yang belum punya pintu, pintu baru yang menggantikan pintu lama di perubahan yang sama (P2), alamat baru di pintu resmi yang sudah disetujui, dan langkah tambahan
   pada dokumen yang sama. Pintu tambahan butuh `izin`; pekerjaan baru butuh `disetujui_pemilik` dan kartu (`docs/kartu/TEMPLAT.md`). Layar kedua yang mengirim alamat yang sama juga ditahan. Pemeriksa: `verify_pintu_pekerjaan.py`. Utang: 252 pekerjaan berpintu ganda dengan aturan berbeda.
-- **INV-PINTU-02: tidak ada alamat simpan tanpa pemakai.** Pintu lama ditutup di perubahan yang melahirkan penggantinya (P2). Pemeriksa: `verify_pintu_alamat_yatim.py`. Utang: 117.
+- **INV-PINTU-02: tidak ada alamat simpan tanpa pemakai.** Pintu lama ditutup di perubahan yang melahirkan penggantinya (P2). Pemeriksa: `verify_pintu_alamat_yatim.py`. Utang: 116.
 - **INV-PINTU-03: uang dan stok yang bisa dicatat bisa dibatalkan.** Jenis kas baru wajib punya pembatal lewat `kas_void_klaim`; pekerjaan baru mengisi `batal`; alamat baru yang
   menyentuh kas, jurnal, atau roll wajib menjawab cara batalnya. Pemeriksa: `verify_pintu_tanpa_batal.py`. Utang: 17 jenis kas, 41 pekerjaan, dan 87 alamat yang cara batalnya
   belum dinilai. Isi pembatalnya (semua yang ditulis kembali) dibuktikan uji maju lalu mundur di `tests_mem`.
 - **INV-PINTU-04: kolom penting hanya ditulis pintunya** (`kolom_penting.json`: panjang, grade, gudang, pemilik, harga pokok, kelahiran roll; status dan sisa tagihan pemasok; harga
-  barang; tahap; dan lainnya, 26 kelompok). Titipan `roll_state.transition(extra_set=…)` dihitung sebagai tulisan pemanggilnya. Pemeriksa: `verify_pintu_penulis_kolom.py`. Utang: 109 fungsi.
+  barang; tahap; dan lainnya, 26 kelompok). Titipan `roll_state.transition(extra_set=…)` dihitung sebagai tulisan pemanggilnya. Pemeriksa: `verify_pintu_penulis_kolom.py`. Utang: 101 fungsi.
 - **INV-PINTU-05: pengaturan yang tampil dibaca fungsi yang benar-benar dipanggil.** Lebih ketat dari `audit_config_wiring.py`, yang hanya memastikan namanya tertulis. Pemeriksa:
   `verify_pintu_pengaturan.py`. Utang: 5.
 - **INV-PINTU-06: satu nama angka, satu hasil di semua tempat.** Tabel banding `angka.json`. Pemeriksa: `verify_pintu_angka_sama.py` (kelengkapan, statik; `--jalankan` di server uji).
@@ -413,6 +413,15 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
 - **INV-BELI-TUTUP-01 — isi pembelian di dokumen yang bukan PO hanya untuk yang boleh melihat PO.** Satu saringan untuk semua jawaban JSON:
   `services/beli_tertutup.py`, dipasang di `redaksi_respons`. Isian PO bahan hanya dibaca `makloon_po_bahan`; riwayat, peringatan, ekspor,
   cetakan, dan Tanya KN tidak memuatnya. Uji: `tests_mem/test_T26_po_bahan_lanjut.py`.
+- **INV-ISI-TAGIHAN-01 — isi tagihan pemasok diperiksa satu aturan, dari cara mencatat yang mana pun.** (PP-12) Tagihan dari PO, faktur jasa
+  makloon dan perbaikan, tagihan biaya (juga dari templat, mutasi bank, dan ongkir), tagihan kampanye, dan biaya masuk memakai
+  `services/isi_tagihan.py`: nomor (huruf, spasi, dan tanda baca tidak membedakan; satu PT satu pemasok satu nomor), tanggal faktur yang wajar,
+  jatuh tempo, PPN (kedua pihak PKP, paling banyak tarifnya dibulatkan ke rupiah), nomor seri pajak, ambang selisih, dan bulan yang ditutup di
+  tempat jurnalnya jatuh. Barang yang belum diterima tidak menjadi hutang. Selisih receh diabaikan; di dalam persen DAN di bawah batas rupiah
+  dicatat; selain itu dilihat orang lain. Hutang selalu sebesar fakturnya. Yang baru lahir hanya lewat `lahirkan` / `lahirkan_biaya_masuk`.
+  Pintu baru (foto, Tanya KN, impor) wajib lewat situ. Tagihan lama hanya dibaca. Pemeriksa: `scripts/guardrails/verify_isi_tagihan.py`. Uji:
+  `tests_mem/test_GB_PP12_satu_pemeriksa.py`, `tests_mem/test_GB_PP12_tagihan_po.py`, `scripts/uji_mati/isi_tagihan.py` (MongoDB asli: dua orang
+  bersamaan, mati di tiap tulisan), `purchasing/__tests__/pp12TagihanPo.test.js`.
 - **INV-HARGA-BELI-01 — harga beli dicari di satu tempat.** `harga_beli.cari` (PP-07): kontrak, Kontrak Pembelian, lalu yang terbaru di antara PO
   sah terakhir ke pemasok itu di PT yang sama dan daftar harganya; harga jual dan HPP tidak pernah. Selalu per satuan yang diminta, termasuk
   dari bal dan roll menurut isi PO itu sendiri; yang tidak bisa dihitung kosong beserta sebabnya.
