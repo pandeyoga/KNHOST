@@ -1050,6 +1050,10 @@
    "sistem",
    "menu"
   ],
+  "ui.menu_produksi_sendiri": [
+   "sistem",
+   "menu"
+  ],
   "pos.best_sellers.enabled": [
    "penjualan",
    "saran-pos"
@@ -2987,6 +2991,14 @@
    "meja-kerja"
   ],
   "desk.umur_merah_hari": [
+   "pengingat-dokumen",
+   "meja-kerja"
+  ],
+  "desk.antrean_menahan_barang": [
+   "pengingat-dokumen",
+   "meja-kerja"
+  ],
+  "desk.antrean_menahan_uang": [
    "pengingat-dokumen",
    "meja-kerja"
   ],

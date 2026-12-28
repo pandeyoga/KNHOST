@@ -10,7 +10,7 @@ Pembagian meja mengikuti keputusan pemilik E8.10b#2: faktur pajak & uang masuk a
 """
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 
 from db import db
@@ -20,9 +20,11 @@ from dependencies import require_any_permission, require_permission, permission_
 from entity_scope import entity_ctx, resolve_list_scope
 from services import owner_scope   # G1-E — PT + cakupan pemilik satu pintu
 from services import fulfillment_decision_service as fds
+from services import simpan_usang
 from services import so_verify_service as verify_svc
 from services import work_desk_service as desks
 from services import desk_queue_access as _dqa   # G2-C2 — pintu meja = salah satu izin antreannya (M43 b)
+from services import kelompok_antrean
 from services.lingkup_gudang import CakupanMeja, gudang_petugas   # G3-A
 
 router = APIRouter(prefix="/api")
@@ -80,6 +82,11 @@ async def _perms(actor: Dict[str, Any]) -> Dict[str, List[str]]:
     return (await permission_matrix()).get(actor.get("role") or "", {}) or {}
 
 
+async def saji_meja_peran(meja: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Isi Meja Peran siap tampil: warna umur, kelompok dan urutan (U13), dan siapa yang memegang tiap izin kerjanya."""
+    return {**await kelompok_antrean.susun(meja, await desks.cap_warna_umur(payload)), "pemegang": await _dqa.pemegang(meja)}
+
+
 async def _order_in_scope(request: Request, order_id: str) -> Dict[str, Any]:
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
     if not order:
@@ -110,14 +117,15 @@ async def _assert_may_choose_source(actor: Dict[str, Any]) -> None:
 # MEJA ADMIN SALES
 # ═══════════════════════════════════════════════════════════════════════════
 @router.get("/sales-admin/desk")
-async def sales_admin_desk(request: Request, entity_id: str = Query("")) -> Dict[str, Any]:
+async def sales_admin_desk(request: Request, entity_id: str = Query(""), antrean: str = "") -> Dict[str, Any]:
     """8 antrean kerja Admin Sales + jumlah, nilai, dan umur tertua per antrean.
 
     G2-C2 — pintu = salah satu izin pekerjaan antreannya (`desk_queue_access.pintu("sales_admin")` = `order.confirm`:
-    setiap antrean meja ini mensyaratkannya); antrean disaring per izin di server."""
+    setiap antrean meja ini mensyaratkannya); antrean disaring per izin di server. `antrean` = antrean yang sedang dibuka (barisnya utuh)."""
     actor = await require_any_permission(request, _dqa.pintu("sales_admin"))
     _, scope, ids = await _scope(request, entity_id or None)
-    return await desks.cap_warna_umur(await desks.sales_admin_desk(actor, scope, ids, await _perms(actor)))
+    desks.ANTREAN_UTUH.set(antrean)
+    return await saji_meja_peran("sales_admin", await desks.sales_admin_desk(actor, scope, ids, await _perms(actor)))
 
 
 @router.get("/sales-orders/{order_id}/verification")
@@ -197,14 +205,15 @@ async def fulfillment_plan_options(order_id: str, request: Request) -> Dict[str,
 
 
 @router.post("/sales-admin/orders/{order_id}/fulfillment-plan")
-async def fulfillment_plan_decide(order_id: str, payload: FulfillmentPlanIn, request: Request) -> Dict[str, Any]:
+async def fulfillment_plan_decide(order_id: str, payload: FulfillmentPlanIn, request: Request,
+                                  dilihat: Optional[Dict[str, Any]] = Depends(simpan_usang.penanda)) -> Dict[str, Any]:
     from services import fulfillment_plan_service as fps
     actor = await require_permission(request, "order", "confirm")
     await _order_in_scope(request, order_id)
     if any(ln.interco for ln in payload.lines):
         await _assert_may_choose_source(actor)
     try:
-        res = await fps.decide_plan(order_id, [ln.model_dump() for ln in payload.lines], actor, payload.note)
+        res = await fps.decide_plan(order_id, [ln.model_dump() for ln in payload.lines], actor, payload.note, dilihat=dilihat, dari_layar=True)
     except fds.FulfillmentError as exc:
         raise HTTPException(status_code=400, detail=exc.detail()) from exc
     await audit(actor.get("name", ""), "fulfillment_planned", "sales_orders", order_id,
@@ -232,23 +241,25 @@ async def desk_so_tracker(request: Request, desk: str = Query("me"), entity_id: 
 
 
 @router.get("/md/desk")
-async def md_desk(request: Request, entity_id: str = Query("")) -> Dict[str, Any]:
+async def md_desk(request: Request, entity_id: str = Query(""), antrean: str = "") -> Dict[str, Any]:
     """Antrean MD: permintaan desain, sample/labdip, PR bahan, SPK tanpa acuan.
 
     G3-A — pintu tetap `design_request.view` (= `desk_queue_access.pintu("md")`); antrean disaring per izin di server."""
     actor = await require_permission(request, "design_request", "view")
     _, scope, ids = await _scope(request, entity_id or None)
-    return await desks.cap_warna_umur(await desks.md_desk(actor, scope, ids, await _perms(actor)))
+    desks.ANTREAN_UTUH.set(antrean)
+    return await saji_meja_peran("md", await desks.md_desk(actor, scope, ids, await _perms(actor)))
 
 
 @router.get("/warehouse-admin/desk")
-async def warehouse_admin_desk(request: Request, entity_id: str = Query("")) -> Dict[str, Any]:
+async def warehouse_admin_desk(request: Request, entity_id: str = Query(""), antrean: str = "") -> Dict[str, Any]:
     """Antrean Admin Gudang: SJ belum diangkut, outbound, inbound PO, SPK, opname/transfer, logistik.
 
     G3-A — pintu tetap `wms.view` (= `desk_queue_access.pintu("warehouse_admin")`); antrean disaring per izin di server."""
     actor = await require_permission(request, "wms", "view")
     _, scope, ids = await _scope(request, entity_id or None)
-    return await desks.cap_warna_umur(await desks.warehouse_admin_desk(actor, scope, ids, await _perms(actor)))
+    desks.ANTREAN_UTUH.set(antrean)
+    return await saji_meja_peran("warehouse_admin", await desks.warehouse_admin_desk(actor, scope, ids, await _perms(actor)))
 
 
 # ═══════════════════════════════════════════════════════════════════════════

@@ -7,9 +7,8 @@
  *   · `filled` — antrean ber-isi, diurutkan **umur tertua dulu**, lalu **nilai rupiah terbesar**, lalu
  *     **jumlah dokumen terbanyak**; seri terakhir mengikuti urutan server (stabil).
  *   · `empty`  — antrean kosong, urutan server.
- * Meja gelombang 1 (spek 2026-11-25 §5.1–§5.2): kartu ukuran tetap digambar berurutan `orderDeskQueues` (berisi
- * terurut, lalu kosong); antrean PANTAU (bukan pekerjaan meja ini, hanya dipantau) dipisah ke tab Pantau
- * (`splitPantau`). Meja Keuangan tetap tidak menggambar kelompok kosong (MN-T2) dan memakai pembandingnya sendiri.
+ * Dipakai kartu antrean (tab Pantau, Meja Cutting) dan Meja Keuangan. Keempat Meja Peran memakai urutan server (kelompok menahan barang,
+ * menahan uang, lainnya; U13), bukan pembanding ini.
  *
  * Yang TIDAK dilakukan di sini: menghitung ulang apa pun. `count`, `total_value`, `oldest_age_days`
  * dibaca apa adanya dari server (`work_desk_service._queue`) — modul ini hanya memilih URUTAN.
@@ -40,24 +39,9 @@ export function splitDeskQueues(queues) {
   return { filled: filled.map((x) => x.q), empty: empty.map((x) => x.q) };
 }
 
-/** Urutan tampil kartu meja: antrean berisi (terurut `compareFilledQueues`), lalu antrean kosong (urutan server). */
-export function orderDeskQueues(queues) {
-  const { filled, empty } = splitDeskQueues(queues);
-  return [...filled, ...empty];
-}
-
-/** Antrean yang hanya DIPANTAU meja itu (pekerjaannya milik orang lain) — tampil di tab Pantau, bukan Antrean. */
-export const PANTAU_QUEUE_IDS = {
-  sales_admin: ["menunggu_manajer"],
-  sample_admin: ["di_gudang", "kirim_ambil", "selesai"],
-};
-
-/** Pisahkan antrean meja `deskKey` menjadi { antrean, pantau }; keduanya urutan server, masukan tidak diubah. */
-export function splitPantau(queues, deskKey) {
-  const ids = PANTAU_QUEUE_IDS[deskKey] || [];
+/** Pisahkan antrean Meja Peran menjadi { antrean, pantau }: `kelompok: "pantau"` dari server (`services/kelompok_antrean.py`) = pekerjaan pihak
+ *  lain yang hanya dilihat meja itu. Keduanya urutan server, masukan tidak diubah. */
+export function splitPantau(queues) {
   const list = Array.isArray(queues) ? queues : [];
-  return {
-    antrean: list.filter((q) => !ids.includes(q?.id)),
-    pantau: list.filter((q) => ids.includes(q?.id)),
-  };
+  return { antrean: list.filter((q) => q?.kelompok !== "pantau"), pantau: list.filter((q) => q?.kelompok === "pantau") };
 }

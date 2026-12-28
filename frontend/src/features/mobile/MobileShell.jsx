@@ -25,6 +25,7 @@ import EntitySwitcher from "../../components/EntitySwitcher";
 import LiveStatusDot from "../../components/LiveStatusDot";
 import { showsLocationScope } from "../../components/LocationScopeBar";
 import { daftarTempatTab } from "../../hooks/useTempatTab";
+import { tinggalkan } from "../../utils/penjagaIsian";
 import { daftarKembali } from "../../utils/riwayatKembali";
 import { NotifSheet } from "../sales/mobile/MobileNotifSheet";
 import { syncPushSubscription } from "../sales/mobile/MobilePwa";
@@ -126,20 +127,19 @@ export default function MobileShell({
   const controlled = tabProp !== undefined;
   const active = semua.find((t) => t.id === (controlled ? tabProp : ownTab) && layarSendiri(t)) || awal;
   const { lapisan, ctx, isi } = useLapisan();
-  const setTab = useCallback((id) => {
+  const setTab = useCallback((id) => tinggalkan(() => {   // isian yang belum disimpan ditanya dulu
     const t = semua.find((x) => x.id === id);
     if (t?.buka) { onOpenFull?.(t.buka.nav, t.buka.view, t.buka.tab ? { tab: t.buka.tab } : undefined); return; }
     if (!controlled) setOwnTab(id);
     onTabChange?.(id);
-  }, [semua, controlled, onOpenFull, onTabChange]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }), [semua, controlled, onOpenFull, onTabChange]);   // eslint-disable-line react-hooks/exhaustive-deps
   const jejak = useJejakTab(active.id, diBilah[0].id, setTab);
   useEffect(() => { onTabHp?.(active.id); }, [active.id]);   // eslint-disable-line react-hooks/exhaustive-deps
   // Tab yang sedang aktif ditekan lagi → kembali ke halaman utamanya (semua rincian ditutup, daftar ke atas).
   const mainRef = useRef(null);
   const pilih = (t) => {
     if (t.id !== active.id) { setTab(t.id); return; }
-    [...isi.current].reverse().forEach((l) => l.jalan());
-    mainRef.current?.scrollTo?.(0, 0);
+    tinggalkan(() => { [...isi.current].reverse().forEach((l) => l.jalan()); mainRef.current?.scrollTo?.(0, 0); });
   };
 
   const [notifOpen, setNotifOpen] = useState(!!initialNotifOpen);

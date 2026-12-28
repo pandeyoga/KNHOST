@@ -11,6 +11,7 @@
  *   · `Body`  — komponen isi `{ doc, push(target), canPush(docType), currentUser }`; `push` mengabaikan jenis tanpa izin,
  *     `canPush(docType)` dipakai Body untuk memilih tombol (`canPush` benar) atau teks biasa; dipakai di `DocPreviewModal` maupun mandiri
  *     (mis. di pop-up meja — `push` boleh no-op);
+ *   · `trace` — nama jenisnya di Jejak Dokumen bila berbeda dari kuncinya di sini ("" = tidak punya jejak);
  *   · `full(doc)` — tautan navigasi untuk "Buka layar penuh" (`null` = tombol tidak ditampilkan).
  */
 import { can } from "../../../config/roles";
@@ -20,7 +21,7 @@ import {
   loadSalesReturn, loadSpecialOrder, loadInternalRequest, loadFundTransfer, loadCashOutRequest,
   loadCashCount, loadDesignRequest, loadMakloonOrder, loadPurchaseRequisition, loadRndSample,
   loadCycleCount, loadInspection, loadPriceApproval, loadPurchaseReturn, loadWarehouseTransfer,
-  loadSampleOrder,
+  loadSampleOrder, loadShipmentLoad, loadOutboundTask, loadLogisticsDelivery,
 } from "./docLoaders";
 import SalesOrderPreview from "./bodies/SalesOrderPreview";
 import VendorBillPreview from "./bodies/VendorBillPreview";
@@ -43,6 +44,9 @@ import PriceApprovalPreview from "./bodies/PriceApprovalPreview";
 import PurchaseReturnPreview from "./bodies/PurchaseReturnPreview";
 import WarehouseTransferPreview from "./bodies/WarehouseTransferPreview";
 import SampleOrderPreview from "./bodies/SampleOrderPreview";
+import ShipmentLoadPreview from "./bodies/ShipmentLoadPreview";
+import OutboundTaskPreview from "./bodies/OutboundTaskPreview";
+import LogisticsDeliveryPreview from "./bodies/LogisticsDeliveryPreview";
 
 // Pemuat tinggal di `docLoaders.js` (bebas siklus); `loadDoc` tetap diekspor dari sini untuk pemakai lama.
 export { loadDoc };
@@ -230,6 +234,13 @@ export const DOC_PREVIEWS = {
     Body: WarehouseTransferPreview,
     full: (doc) => ({ ...ROLE_DESK_TARGET.warehouse_transfer, focus_id: doc.id, number: doc.number }),
   },
+  // Meja Peran (tinjauan 28 Des) — Meja Gudang. Layar penuhnya diurus meja (Logistik, Operasi Gudang), jadi `full` kosong.
+  shipment: { label: "Surat Jalan", perm: ["wms", "view"], load: loadShipmentLoad, Body: ShipmentLoadPreview, full: () => null },
+  outbound_task: { label: "Barang keluar", trace: "picking_task", perm: ["wms", "view"], load: loadOutboundTask, Body: OutboundTaskPreview, full: () => null },
+  logistics_delivery: { label: "Pengiriman", trace: "", perm: ["logistics", "view"], load: loadLogisticsDelivery, Body: LogisticsDeliveryPreview, full: () => null },
+  // Retur yang barangnya dikerjakan gudang atau QC: `GET /sales-returns/{id}` menerima salah satu izin ini (`return_operator_view.READ_PERMS`)
+  // dan mengirim dokumennya tanpa uang. Entri `sales_return` tetap untuk pembaca retur biasa.
+  sales_return_gudang: { label: "Retur penjualan", trace: "sales_return", perm: [["sales_return", "view"], ["wms", "scan"], ["qc", "inspect"]], load: loadSalesReturn, Body: SalesReturnPreview, full: () => null },
 };
 
 export const previewFor = (docType) => (docType && Object.prototype.hasOwnProperty.call(DOC_PREVIEWS, docType) ? DOC_PREVIEWS[docType] : null);

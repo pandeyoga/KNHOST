@@ -1,6 +1,6 @@
 /**
  * Layar HP untuk MD / Merchandiser:
- *  - MobileMdDesk            : Meja MD (/md/desk) — lima teratas per antrean; ketuk angkanya untuk semuanya.
+ *  - MobileMdDesk            : Meja MD, layar yang sama dengan komputer (`desks/RoleDesk`).
  *  - MobileDesignRequests    : permintaan desain — ajukan, tugaskan desainer, ACC / minta revisi, batalkan.
  *  - MobileRndSamples        : sample & labdip — yang perlu tindakan dulu, Draf lewat saringan; nilai putaran, putuskan pemenang.
  *  - MobileMdProducts        : `MobileMdProducts.jsx` · permintaan pembelian & pantau PO: `MobileMdBeli.jsx`.
@@ -28,6 +28,7 @@ import usePagedRows from "../../../hooks/usePagedRows";
 import axios, { API } from "../../../services/apiClient";
 import { askConfirm, askReason } from "../../../services/confirmService";
 import { formatCurrency, formatQty, todayWib, wibDate } from "../../../utils/formatters";
+import RoleDesk from "../../desks/RoleDesk";
 import DesignRequestCreateModal from "../../design/DesignRequestCreateModal";
 import { referenceUrl } from "../../design/designRequestsApi";
 import { cakupan, DaftarNilai } from "../../purchasing/daftarBagian";
@@ -47,74 +48,9 @@ const Memuat = () => <p className="py-8 text-center text-fs-14 text-kn-text-2">M
 
 /* ───────────── Meja MD ───────────── */
 
-const TERATAS = 5;
-const warnaUmur = (hari) => (Number(hari || 0) >= 7 ? "text-kn-danger-text" : Number(hari || 0) >= 3 ? "text-kn-warning-text" : "text-kn-text-2");
-
-/** Baris antrean: judul & umur, lalu nomor & posisinya. */
-function BarisMeja({ q, rows, onOpenRow }) {
-  return (
-    <ResponsiveTable mode="cards" testId={`m-md-daftar-${q.id}`} what="pekerjaan" rows={rows} rowKey={(r) => `${r.ref_type}-${r.ref_id}`} rowTestId={(r) => `m-md-row-${r.antrean?.id || q.id}-${r.ref_id}`}
-      onRowClick={(r) => onOpenRow(r, r.antrean || q)} empty="Antrean bersih."
-      columns={[
-        { key: "title", header: "Pekerjaan", mobile: "title", render: (r) => (r.ref_type === "design_request" && r.subtitle) || r.title },   // permintaan desain: isinya, bukan "Internal · Motif"
-        { key: "umur", header: "Umur", mobile: "amount", render: (r) => <span className={`font-semibold ${warnaUmur(r.age_days)}`}>{ageTone(r.age_days).label}</span> },
-        { key: "nomor", header: "Nomor", mobile: "subtitle", render: (r) => r.number || r.subtitle },
-        { key: "badge", header: "Posisi", mobile: "badge", render: (r) => (r.badge ? <StatusBadge tone={NADA[badgeGroup(r.badge)]} label={badgeLabel(r.badge)} /> : "") },
-      ]} />
-  );
-}
-
-export function MobileMdDesk({ selectedEntity, onOpenRow }) {
-  const [desk, setDesk] = useState(null);
-  const [err, setErr] = useState("");
-  const [penuh, setPenuh] = useState("");   // antrean yang dibuka utuh ("semua" = seluruh antrean, tertua dulu)
-  const load = () => mdDesk(cakupan(selectedEntity)).then((d) => { setDesk(d); setErr(""); }).catch((e) => setErr(errText(e, "Meja belum bisa dimuat.")));
-  useEffect(() => { load(); }, [selectedEntity]); // eslint-disable-line react-hooks/exhaustive-deps
-  const queues = desk?.queues || [];
-  const total = queues.reduce((s, q) => s + (q.count || 0), 0);
-  const semua = queues.flatMap((q) => (q.rows || []).map((r) => ({ ...r, antrean: q }))).sort((a, b) => (b.age_days || 0) - (a.age_days || 0));
-  const tertua = semua[0];
-  const dibuka = penuh === "semua" ? { id: "semua", label: "Semua pekerjaan", rows: semua } : queues.find((q) => q.id === penuh);
-  const diKepala = useSubpageBack(() => setPenuh(""), !!dibuka, dibuka?.label || "");
-  const { pageRows, pager } = usePagedRows(dibuka?.rows || [], { pageSize: 20, testId: "m-md-desk-halaman" });
-
-  if (dibuka) {
-    return (
-      <div className="space-y-3" data-testid={`m-md-queue-penuh-${dibuka.id}`}>
-        {!diKepala && <Back label="Meja" onClick={() => setPenuh("")} testId="m-md-desk-back" />}
-        <BarisMeja q={dibuka} rows={pageRows} onOpenRow={onOpenRow} />
-        {(dibuka.rows || []).length > 20 && pager}
-      </div>
-    );
-  }
-  return (
-    <div className="space-y-4" data-testid="m-md-desk">
-      <ErrorNotice message={err} onRetry={load} onDismiss={() => setErr("")} testId="m-md-desk-error" />
-      {!desk && !err && <Memuat />}
-      {desk && (
-        <MetricRow testId="m-md-metrics" items={[
-          { label: "Perlu ditindak", value: total, testId: "m-md-metric-open", onClick: total ? () => setPenuh("semua") : undefined },
-          { label: "Paling lama", value: tertua ? ageTone(tertua.age_days).label : "Tidak ada", testId: "m-md-metric-oldest", onClick: tertua ? () => onOpenRow(tertua, tertua.antrean) : undefined },
-        ]} />
-      )}
-      {queues.filter((q) => (q.count || 0) > 0).map((q) => {
-        const buka = () => setPenuh(q.id);
-        return (
-          <section key={q.id} data-testid={`m-md-queue-${q.id}`}>
-            <button type="button" className="flex min-h-touch w-full items-center gap-2 text-left" onClick={buka} data-testid={`m-md-queue-toggle-${q.id}`} title={q.hint || undefined}>
-              <span className="min-w-0 flex-1 truncate text-fs-16 font-semibold">{q.label}</span>
-              {q.value_kind === "money" && Number(q.total_value) > 0 && <span className="text-fs-12 tabular-nums text-kn-text-2">{formatCurrency(q.total_value)}</span>}
-              <span className="shrink-0 text-fs-14 font-semibold text-kn-action" data-testid={`m-md-count-${q.id}`}>{q.count > TERATAS ? `Semua ${q.count}` : q.count}</span>
-            </button>
-            <BarisMeja q={q} rows={(q.rows || []).slice(0, TERATAS)} onOpenRow={onOpenRow} />
-          </section>
-        );
-      })}
-      {desk && queues.some((q) => !(q.count || 0)) && (
-        <p className="text-fs-14 text-kn-text-2" data-testid="m-md-bersih">Tidak ada pekerjaan di: {queues.filter((q) => !(q.count || 0)).map((q) => q.label).join(", ")}.</p>
-      )}
-    </div>
-  );
+/** Meja MD di HP: layar yang sama dengan komputer (susunan Meja Peran); pekerjaannya dibuka di layar HP yang menanganinya. */
+export function MobileMdDesk({ selectedEntity, currentUser, onOpenRow }) {
+  return <div data-testid="m-md-desk"><RoleDesk desk="md" currentUser={currentUser} selectedEntity={selectedEntity} bukaBaris={onOpenRow} /></div>;
 }
 export const mdRowTarget = (row, queue) => {
   if (row.ref_type === "design_request") return { tab: "design", id: row.ref_id };

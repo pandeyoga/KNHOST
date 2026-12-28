@@ -49,7 +49,7 @@ async function send(item, action, form) {
 }
 
 /** `modal` = `{ item, action: "approve"|"reject" }` | null. `onDone(text)` setelah tersimpan; `onFailed(e)` opsional bila gagal. */
-export default function MyApprovalDecisionModal({ modal, requesterText = (v) => v, onClose, onDone, onFailed }) {
+export default function MyApprovalDecisionModal({ modal, requesterText = (v) => v, onClose, onDone, onFailed, testId = "my-approvals-modal" }) {
   const [form, setForm] = useState({ sku: "", name: "", note: "", reason: "", tegas: TEGAS_KOSONG });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -79,12 +79,12 @@ export default function MyApprovalDecisionModal({ modal, requesterText = (v) => 
   }
 
   return (
-    <FormModal open onClose={onClose} size="sm" busy={busy} error={error} testId="my-approvals-modal"
+    <FormModal open onClose={onClose} size="sm" busy={busy} error={error} testId={testId}
       icon={approve ? Check : X}
       title={`${approve ? "Setujui" : "Tolak"} ${orderMakloon(item) ? item.doc_label : STAGE_META[item.stage]?.label || ""} · ${item.number}`}
       subtitle={`${item.title || ""}${item.amount ? ` · ${formatCurrency(item.amount)}` : ""} · diajukan ${requesterText(item.requester)}`}
       onSubmit={submit} submitDisabled={!canSubmit} submitLabel={approve ? "Setujui" : "Tolak"}
-      submitTestId="my-approvals-modal-submit">
+      submitTestId={`${testId}-submit`}>
       <div className="grid gap-2.5">
         {needSku && (
           <>

@@ -12,6 +12,7 @@ import { setujuiTransfer } from "../wms/transfer/transferDecision";
 import { docEntityFor, forgetDocEntities } from "../../services/docEntityRegistry";
 import { EntityScopeProvider } from "../../context/EntityScopeContext";
 
+const { aksi, pilih } = require("../../../jest/meja");
 const mockGet = jest.fn();
 const mockPost = jest.fn();
 const mockToast = jest.fn();
@@ -109,7 +110,7 @@ test("transfer disetujui di tempat — konfirmasi teks layar Transfer, POST appr
   routeGet(PETA); mockConfirm.mockResolvedValue(true); mockPost.mockResolvedValue({ data: {} });
   await mount(<RoleDesk desk="warehouse_admin" currentUser={WH} onOpenDocument={jest.fn()} />);
   const awal = muat("/warehouse-admin/desk");
-  await klik("wh-desk-action-t1"); await tunggu();
+  await aksi("wh-desk", "t1"); await tunggu();
   expect(mockGet).toHaveBeenCalledWith("/api/transfers/t1");
   expect(mockConfirm).toHaveBeenCalledWith(expect.objectContaining({
     title: "Setujui transfer TRF-1?",
@@ -119,7 +120,7 @@ test("transfer disetujui di tempat — konfirmasi teks layar Transfer, POST appr
   expect(mockReason).not.toHaveBeenCalled();   // tanpa pelanggaran aturan: tak ada isian alasan pengecualian
   expect(mockPost).toHaveBeenCalledWith("/api/transfers/t1/approve", { approved_by: "Gudang Satu", rule_exception_reason: "" });
   expect(docEntityFor("/api/transfers/t1/approve")).toBe("ent_kanda");
-  expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ title: "Transfer disetujui" }));
+  expect(q("wh-desk-kabar").textContent).toContain("TRF-1 disetujui.");
   expect(muat("/warehouse-admin/desk")).toBeGreaterThan(awal);
 });
 
@@ -127,13 +128,13 @@ test("transfer antar-PT yang melanggar aturan gudang: alasan pengecualian dimint
   routeGet({ ...PETA, "/transfers/t1": TRANSFER_PT });
   mockReason.mockResolvedValue("Pengecualian supervisor"); mockConfirm.mockResolvedValue(true); mockPost.mockResolvedValue({ data: {} });
   await mount(<RoleDesk desk="warehouse_admin" currentUser={WH} onOpenDocument={jest.fn()} />);
-  await klik("wh-desk-action-t1"); await tunggu();
+  await aksi("wh-desk", "t1"); await tunggu();
   expect(mockReason).toHaveBeenCalledWith(expect.objectContaining({ reasonMinLength: 5, testId: "transfer-approve-rule-reason" }));
   expect(mockConfirm).toHaveBeenCalledWith(expect.objectContaining({ confirmLabel: "Setujui & pindahkan kepemilikan" }));
   expect(mockPost).toHaveBeenCalledWith("/api/transfers/t1/approve", { approved_by: "Gudang Satu", rule_exception_reason: "Pengecualian supervisor" });
   // Alasan pengecualian dibatalkan → tanpa konfirmasi dan tanpa POST.
   mockPost.mockClear(); mockConfirm.mockClear(); mockReason.mockResolvedValue(null);
-  await klik("wh-desk-action-t1"); await tunggu();
+  await aksi("wh-desk", "t1"); await tunggu();
   expect(mockConfirm).not.toHaveBeenCalled();
   expect(mockPost).not.toHaveBeenCalled();
 });
@@ -142,14 +143,14 @@ test("transfer ditolak dengan alasan; batal → tanpa POST", async () => {
   routeGet(PETA); mockPost.mockResolvedValue({ data: {} });
   await mount(<RoleDesk desk="warehouse_admin" currentUser={WH} onOpenDocument={jest.fn()} />);
   mockReason.mockResolvedValue(null);
-  await klik("wh-desk-number-t1"); await klik("wh-desk-detail-action-0"); await tunggu();
+  await pilih("wh-desk", "t1"); await klik("wh-desk-detail-action-0"); await tunggu();
   expect(mockReason).toHaveBeenCalledWith(expect.objectContaining({ title: "Tolak transfer ini?", reasonMinLength: 5, testId: "transfer-reject-confirm" }));
   expect(mockPost).not.toHaveBeenCalled();
 
   mockReason.mockResolvedValue("Stok masih dipakai SO-7");
-  await klik("wh-desk-number-t1"); await klik("wh-desk-detail-action-0"); await tunggu();
+  await pilih("wh-desk", "t1"); await klik("wh-desk-detail-action-0"); await tunggu();
   expect(mockPost).toHaveBeenCalledWith("/api/transfers/t1/reject", { rejected_by: "Gudang Satu", reason: "Stok masih dipakai SO-7" });
-  expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ title: "Transfer ditolak" }));
+  expect(q("wh-desk-kabar").textContent).toContain("TRF-1 ditolak.");
 });
 
 test("transfer sudah diputuskan orang lain (409) → pesan server tampil + meja dimuat ulang", async () => {
@@ -157,7 +158,7 @@ test("transfer sudah diputuskan orang lain (409) → pesan server tampil + meja 
   mockPost.mockRejectedValue({ response: { status: 409, data: { detail: "Transfer sudah diputuskan oleh Budi." } } });
   await mount(<RoleDesk desk="warehouse_admin" currentUser={WH} onOpenDocument={jest.fn()} />);
   const awal = muat("/warehouse-admin/desk");
-  await klik("wh-desk-action-t1"); await tunggu();
+  await aksi("wh-desk", "t1"); await tunggu();
   expect(q("wh-desk-error").textContent).toContain("Transfer sudah diputuskan oleh Budi.");
   expect(muat("/warehouse-admin/desk")).toBeGreaterThan(awal);
   expect(mockToast).not.toHaveBeenCalled();
@@ -168,15 +169,15 @@ test("M2 — klik ganda Setujui transfer: klik kedua diabaikan selama yang perta
   let jawab;
   mockConfirm.mockImplementation(() => new Promise((r) => { jawab = r; }));
   await mount(<RoleDesk desk="warehouse_admin" currentUser={WH} onOpenDocument={jest.fn()} />);
-  await klik("wh-desk-action-t1"); await tunggu();
-  await klik("wh-desk-action-t1"); await tunggu();
+  await aksi("wh-desk", "t1"); await tunggu();
+  await aksi("wh-desk", "t1"); await tunggu();
   expect(mockGet.mock.calls.filter(([u]) => u === "/api/transfers/t1")).toHaveLength(1);
   expect(mockConfirm).toHaveBeenCalledTimes(1);
   await act(async () => { jawab(true); }); await tunggu();
   expect(mockPost).toHaveBeenCalledTimes(1);
   // Sesudah selesai penjaga dilepas: aksi berikutnya pada baris itu berjalan lagi.
   mockConfirm.mockResolvedValue(false);
-  await klik("wh-desk-action-t1"); await tunggu();
+  await aksi("wh-desk", "t1"); await tunggu();
   expect(mockConfirm).toHaveBeenCalledTimes(2);
   expect(mockPost).toHaveBeenCalledTimes(1);
 });
@@ -220,8 +221,7 @@ test("Buat pengiriman membuka DeliveryCreateModal dengan shipment terpilih, tanp
   routeGet({ ...PETA, "/logistics/deliveries": {} });
   const open = jest.fn();
   await mount(<RoleDesk desk="warehouse_admin" currentUser={WH} onOpenDocument={open} />);
-  // Tombol baris: langsung dialog, tanpa pop-up rincian.
-  await klik("wh-desk-action-sj1"); await tunggu();
+  await aksi("wh-desk", "sj1"); await tunggu();
   expect(q("wh-desk-detail")).toBeNull();
   const dlg = q("stub-delivery-create");
   expect(dlg.dataset.shipment).toBe("sj1");
@@ -237,13 +237,14 @@ test("Buat pengiriman membuka DeliveryCreateModal dengan shipment terpilih, tanp
   expect(muat("/warehouse-admin/desk")).toBeGreaterThan(awal);
 });
 
-test("tanpa logistics.manage → Buat pengiriman pindah layar", async () => {
-  routeGet(PETA);
+test("tanpa logistics.manage → pekerjaannya terlihat, tombolnya mati, yang berhak disebut (T-08); layar Logistik tetap terbuka", async () => {
+  routeGet({ ...PETA, "/warehouse-admin/desk": { ...DESK, pemegang: { "logistics.manage": ["Admin Gudang", "Manajer"] } } });
   const open = jest.fn();
   await mount(<RoleDesk desk="warehouse_admin" currentUser={tanpa({ logistics: ["view"] })} onOpenDocument={open} />);
-  await klik("wh-desk-number-sj1");
-  expect(q("wh-desk-detail-action-nav")).not.toBeNull();   // bertanda ikon pindah layar
-  await klik("wh-desk-detail-action"); await tunggu();
+  await pilih("wh-desk", "sj1");
+  expect(q("wh-desk-detail-action").disabled).toBe(true);
+  expect(q("wh-desk-berhak").textContent).toBe("Bisa dikerjakan oleh Admin Gudang atau Manajer.");
+  await klik("wh-desk-detail-open-full"); await tunggu();
   expect(q("stub-delivery-create")).toBeNull();
   expect(open).toHaveBeenCalledWith(expect.objectContaining({ view: "logistics" }));
 });
@@ -253,7 +254,7 @@ test("Buka pengiriman: DeliveryDetailModal dengan canManage/canUpdate/canOpenOrd
   const open = jest.fn();
   await mount(<RoleDesk desk="warehouse_admin" currentUser={WH} onOpenDocument={open} />);
   const awal = muat("/warehouse-admin/desk");
-  await klik("wh-desk-action-dl1"); await tunggu();
+  await aksi("wh-desk", "dl1"); await tunggu();
   let d = q("stub-delivery-detail");
   expect(d.dataset).toMatchObject({ id: "dl1", manage: "true", update: "true", order: "true" });
   expect(open).not.toHaveBeenCalled();
@@ -265,7 +266,7 @@ test("Buka pengiriman tanpa logistics.manage: hanya-lihat; tanpa logistics.view 
   routeGet(PETA);
   const open = jest.fn();
   await mount(<RoleDesk desk="warehouse_admin" currentUser={tanpa({ logistics: ["view"], order: [] })} onOpenDocument={open} />);
-  await klik("wh-desk-action-dl1"); await tunggu();
+  await aksi("wh-desk", "dl1"); await tunggu();
   expect(q("stub-delivery-detail").dataset).toMatchObject({ manage: "false", update: "false", order: "false" });
   expect(roleDeskQueues(DESK.queues, "warehouse_admin", { wms: ["view"] })[2].rows[0].action_kind).toBe("open");
 });
@@ -273,7 +274,7 @@ test("Buka pengiriman tanpa logistics.manage: hanya-lihat; tanpa logistics.view 
 test("I3 — logistics.manage tanpa logistics.update: kelola ya, ubah status/foto tidak (server memeriksa logistics.update)", async () => {
   routeGet(PETA);
   await mount(<RoleDesk desk="warehouse_admin" currentUser={tanpa({ logistics: ["view", "manage"] })} onOpenDocument={jest.fn()} />);
-  await klik("wh-desk-action-dl1"); await tunggu();
+  await aksi("wh-desk", "dl1"); await tunggu();
   expect(q("stub-delivery-detail").dataset).toMatchObject({ manage: "true", update: "false" });
 });
 
@@ -281,13 +282,13 @@ test("I3 — logistics.update tanpa manage (peran kustom, bukan sopir): ubah sta
   routeGet(PETA);
   await mount(<RoleDesk desk="warehouse_admin" currentUser={{ ...tanpa({ logistics: ["view", "update"] }), role: "kurir_kustom" }}
     onOpenDocument={jest.fn()} />);
-  await klik("wh-desk-action-dl1"); await tunggu();
+  await aksi("wh-desk", "dl1"); await tunggu();
   expect(q("stub-delivery-detail").dataset).toMatchObject({ manage: "false", update: "true" });
   for (const r of roots) await act(async () => r.unmount());
   roots = []; document.body.innerHTML = "";
   // Wewenang dari izin, bukan nama/kategori peran: peran "driver" tanpa `logistics.update` tidak mendapat tombol ubah.
   await mount(<RoleDesk desk="warehouse_admin" currentUser={{ ...tanpa({ logistics: ["view"] }), role: "driver" }} onOpenDocument={jest.fn()} />);
-  await klik("wh-desk-action-dl1"); await tunggu();
+  await aksi("wh-desk", "dl1"); await tunggu();
   expect(q("stub-delivery-detail").dataset).toMatchObject({ manage: "false", update: "false" });
 });
 
@@ -316,7 +317,7 @@ test("Tugaskan SPK membuka InspectionDetailPanel di DetailModal", async () => {
   const open = jest.fn();
   await mount(<RoleDesk desk="warehouse_admin" currentUser={WH} onOpenDocument={open} />);
   const awal = muat("/warehouse-admin/desk");
-  await klik("wh-desk-action-i1"); await tunggu();
+  await aksi("wh-desk", "i1"); await tunggu();
   expect(mockGet).toHaveBeenCalledWith("/api/inspections/i1");
   expect(mockGet).toHaveBeenCalledWith("/api/inspections/meta", expect.objectContaining({ params: { entity_id: "ent_kanda" } }));
   const modal = q("desk-spk-assign-modal");

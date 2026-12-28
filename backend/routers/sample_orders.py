@@ -157,14 +157,14 @@ def _rows(docs: List[Dict[str, Any]], action: str, kind: str) -> List[Dict[str, 
 
 
 @router.get("/sample-orders/desk")
-async def sample_desk(request: Request, entity_id: str = None) -> Dict[str, Any]:
+async def sample_desk(request: Request, entity_id: str = None, antrean: str = "") -> Dict[str, Any]:
     """Meja Admin Sample — antrean per tahap, satu tindakan per baris."""
     actor = await require_permission(request, "sample_order", "view")
     # G1-E (E8.10) — peran bercakupan terbatas melihat sample miliknya, sama dengan daftar & ringkasannya.
     q = sales_ownership.apply_scope(_base_q(await entity_ctx(request), entity_id), actor)
 
     async def find(extra: Dict[str, Any]):
-        return await db.sales_orders.find({**q, **extra}, {"_id": 0}).sort("created_at", 1).to_list(200)
+        return await db.sales_orders.find({**q, **extra}, {"_id": 0}).sort("created_at", 1).to_list(None)   # jumlahnya jumlah semua; barisnya dipotong `_queue`
 
     # F-15 — termasuk persetujuan ULANG (tagihan berubah > toleransi sesudah potong; kiriman ditahan)
     # G2-C — pesanan lama yang disetujui padahal bayarnya belum diputus ikut di sini, bukan di "siap diteruskan"
@@ -178,7 +178,10 @@ async def sample_desk(request: Request, entity_id: str = None) -> Dict[str, Any]
     kirim = await find({"status": {"$in": ["partially_shipped", "shipped", "delivered"]}})
     selesai = await find({"status": "done", "updated_at": {"$gte": _days_ago(7)}})
     can_pay = await has_permission(actor, "sample_order", "approve_payment")   # PR-T2 — sama dengan gerbang setujui bayar
-    return {
+    from routers.work_desks import saji_meja_peran
+    from services.work_desk_service import ANTREAN_UTUH
+    ANTREAN_UTUH.set(antrean)
+    return await saji_meja_peran("sample_admin", {
         "title": "Meja Sample", "role": actor.get("role"),
         "queues": [
             _queue("bayar_sampel", "Sample berbayar — menunggu persetujuan pembayaran",
@@ -196,7 +199,7 @@ async def sample_desk(request: Request, entity_id: str = None) -> Dict[str, Any]
                    _rows(selesai, "Lihat", "open"), action_label="Lihat", owner="sample_admin", value_kind="count", value_label="Pesanan"),
         ],
         "not_my_desk": ["Pesanan roll/yard biasa (SO-) → Meja Admin Sales", "Uang masuk & faktur pajak → Meja Keuangan"],
-    }
+    })
 
 
 @router.post("/sample-orders/{order_id}/approve-payment")

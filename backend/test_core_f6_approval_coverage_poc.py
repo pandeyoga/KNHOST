@@ -126,9 +126,8 @@ RECOUNT: Dict[str, tuple] = {
     "payment_variance": ("ar_receipts", {"status": {"$ne": "void"},
                                          "variance.needs_decision": True,
                                          "variance.decision_id": ""}),
-    "so_verify": ("sales_orders", {"status": {"$in": ["reserved", "waiting_stock"]},
-                                   "verification.status": {"$ne": "verified"},
-                                   "pending_approvals.status": {"$ne": "pending"}}),
+    "so_verify": ("sales_orders", {"status": {"$in": ["reserved", "waiting_stock", "waiting_approval", "approved"]},
+                                   "release.requested": {"$ne": True}, "order_type": {"$ne": "sample"}}),
     # FASE D (2026-08-20) — antrean PERMINTAAN DESAIN (`design_requests.status ==
     # "delivered"`: artwork sudah diserahkan, atasan belum memutuskan). Ditulis ULANG
     # di sini karena POC ini adalah OPINI KETIGA (backend `QUEUES` = pertama,
@@ -368,10 +367,16 @@ def main() -> int:
         for key, (coll, query) in RECOUNT.items():
             for d in db[coll].find(query, {"_id": 0, "id": 1}).limit(500):
                 ids_semua.append((coll, d.get("id"), key))
-        kunci = [(c, i) for c, i, _k in ids_semua]
-        ok(len(kunci) == len(set(kunci)),
-           "tak ada satu dokumen pun yang dihitung dua antrean",
-           f"{len(kunci)} dokumen unik")
+        # Diperiksa Admin Sales (`so_verify`) dan diputus manajer (`sales_order`) = dua pekerjaan atas pesanan yang sama (U13). Hanya
+        # pasangan itu; dokumen lain yang dihitung dua antrean, termasuk oleh `so_verify`, tetap pelanggaran.
+        dua_pekerjaan = {"so_verify", "sales_order"}
+        antrean_of = {}
+        for c, i, k in ids_semua:
+            antrean_of.setdefault((c, i), set()).add(k)
+        ganda = {d: ks for d, ks in antrean_of.items() if len(ks) > 1 and ks != dua_pekerjaan}
+        ok(not ganda and len(ids_semua) - sum(1 for ks in antrean_of.values() if ks == dua_pekerjaan) == len(antrean_of),
+           "tak ada satu dokumen pun yang dihitung dua antrean (kecuali diperiksa Admin Sales dan diputus manajer)",
+           f"{len(antrean_of)} dokumen unik; ganda: {list(ganda.items())[:3]}")
 
         # ── G7 tersaring badan usaha ─────────────────────────────────────────
         print(f"\n{B}▶ G7 — angka tersaring badan usaha (bukan angka grup yang dipakai ulang){X}")

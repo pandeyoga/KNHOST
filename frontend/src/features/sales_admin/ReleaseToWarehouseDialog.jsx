@@ -32,9 +32,9 @@ const uniqueWarehouses = (lines) => {
 /**
  * ReleaseToWarehouseDialog — pratinjau + konfirmasi LEPAS / TERUSKAN KE GUDANG (Meja gelombang 1, Task 10).
  * order: { id, number, title, entity_id, order_lines?, items? }. Pesanan tanpa baris barang (mis. dari Pelacak SO)
- * dimuat dulu lewat `GET /sales-orders/{id}`. Galat `run` tampil di dalam pop-up (`<testId>-error`).
+ * dimuat dulu lewat `GET /sales-orders/{id}`. Galat `run` tampil di dalam pop-up (`<testId>-error`), lalu `onGagal(e)`.
  */
-export default function ReleaseToWarehouseDialog({ order, mode = "release", run, onClose, onDone, testId = "release-confirm" }) {
+export default function ReleaseToWarehouseDialog({ order, mode = "release", run, onClose, onDone, onGagal, testId = "release-confirm" }) {
   const { entities } = useEntityScope();
   const forward = mode === "forward";
   const needsLoad = !forward && !!order?.id && order?.order_lines == null && order?.items == null;
@@ -65,7 +65,7 @@ export default function ReleaseToWarehouseDialog({ order, mode = "release", run,
     if (busy || loading || loadFailed) return;
     setBusy(true); setErr("");
     try { onDone?.(await run()); }
-    catch (e) { setErr(apiErrorText(e, forward ? "Gagal meneruskan ke gudang." : "Gagal melepas pesanan ke gudang.")); }
+    catch (e) { onGagal?.(e); setErr(apiErrorText(e, forward ? "Gagal meneruskan ke gudang." : "Gagal melepas pesanan ke gudang.")); }
     finally { setBusy(false); }
   };
 
