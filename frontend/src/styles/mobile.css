@@ -32,6 +32,7 @@
 .m-appbar .entity-switcher, .app-hp .topbar .entity-switcher { flex-shrink: 1; min-width: 72px; }
 .m-appbar .entity-switcher-trigger, .app-hp .topbar .entity-switcher-trigger { height: var(--touch-min); max-width: min(46vw, 100%); padding: 0 8px; border: 0; background: transparent; color: inherit; font-size: 14px; }
 :is(.m-appbar, .app-hp .topbar) .entity-switcher-trigger :is(.entity-switcher-lokasi, .entity-switcher-ro-tag) { color: var(--kn-head-text-2); }
+:is(.m-appbar, .app-hp .topbar) .entity-switcher-lokasi { display: block; }   /* terpotong dengan titik-titik, bukan di tengah huruf */
 :is(.m-appbar, .app-hp .topbar) .entity-switcher-trigger .text-kn-warning-text { color: var(--kn-warning-kiosk); }
 :is(.m-appbar, .app-hp .topbar) :is(.entity-switcher-menu, .notif-panel) { color: var(--kn-text); }
 .m-appbar .entity-switcher-trigger > svg:first-child, .app-hp .topbar .entity-switcher-trigger > svg:first-child { display: none; }
