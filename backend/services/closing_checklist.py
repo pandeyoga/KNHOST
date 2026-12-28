@@ -417,7 +417,8 @@ async def _hutang_cocok(k: Konteks) -> Dict[str, Any]:
     tol = to_cents(float(await nilai("finance.rounding_tolerance_rupiah", k.entity_id)))
     sen = {vk.USAHA: 0, vk.BIAYA: 0}
     for item in await open_payables({"entity_id": k.entity_id}):
-        sen[vk.ledger_tagihan(item["bill"])] += to_cents(item["fin"]["outstanding"])
+        if item["jenis"] == "tagihan":   # biaya masuk dihitung `_ap_reconciliation` sendiri
+            sen[vk.ledger_tagihan(item["bill"])] += to_cents(item["fin"]["outstanding"])
     rincian = {vk.USAHA: await _ap_reconciliation([k.entity_id], sen[vk.USAHA]),
                vk.BIAYA: await _ap_reconciliation_biaya([k.entity_id], sen[vk.BIAYA])}
     beda = [j for j, r in rincian.items() if abs(to_cents(r["unexplained"])) > tol]

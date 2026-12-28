@@ -972,73 +972,64 @@ async def _keu_hutang(scope: Dict[str, Any], entity_ids: List[str], perms: Optio
 
     def _batas(eid: Any) -> str:   # batas jatuh tempo PT dokumen (PT di luar daftar = batas terjauh)
         return batas_pt.get(str(eid or ""), horizon)
-    pos = await db.purchase_orders.find(
-        _q(scope, {"payment_due_date": {"$gt": "", "$lte": horizon},
-                   "status": {"$nin": ["cancelled", "closed", "draft", "rejected"]},
-                   "po_type": {"$ne": "blanket"},
-                   "payment_status": {"$ne": "paid"}}),
-        {"_id": 0, "id": 1, "po_number": 1, "supplier_name": 1, "supplier_id": 1, "payment_due_date": 1,
-         "grand_total": 1, "total_amount": 1, "amount_paid": 1, "outstanding": 1,
-         "payment_term_code": 1, "parent_po_number": 1, "status": 1, "entity_id": 1}
-    ).sort("payment_due_date", 1).to_list(None)
     hutang_rows = []
-    # G1-A (09-CC-05) — tagihan pemasok yang masih bersisa (SATU pembaca `vendor_bill_service.open_payables`): tagihan
-    # tanpa PO (kampanye, jasa makloon, voucher biaya masuk, nanti tagihan biaya) ikut, lewat / ≤ n hari jatuh tempo. PO
-    # yang sudah punya tagihan berhutang tidak tampil lagi sebagai PO (jatuh temponya milik tagihan).
-    from services.isi_tagihan import po_yang_ditagih
-    from services.vendor_bill_service import PAYABLE_BILL_STATUSES, open_payables
-    po_bertagihan = await po_yang_ditagih([p["id"] for p in pos], PAYABLE_BILL_STATUSES)
-    pos = [p for p in pos if p["id"] not in po_bertagihan]
+
+    def _keterangan(late: int) -> str:
+        return f"lewat {late} hari" if late > 0 else "jatuh tempo hari ini" if late == 0 else f"{-late} hari lagi"
+    # PP-22 — SATU daftar hutang (`vendor_bill_service.open_payables`): tagihan dengan atau tanpa PO dan biaya masuk, dengan jatuh tempo
+    # yang tertulis di tagihannya atau jadwal kontrabon yang memegangnya.
+    from services.vendor_bill_service import open_payables
     # G4-C T8 (M25) — tagihan biaya hanya untuk pemegang `expense_bill.view`, tagihan usaha hanya untuk pemegang
     # `vendor_bill.view` (antreannya sendiri tetap berpintu `vendor_bill.view`, `desk_queue_access`).
     from services import vendor_kind as _vk
-    for it in await open_payables(_vk.saring_tagihan(dict(scope or {}), _vk.jenis_terlihat_dari_izin(perms))):
+    terlihat = _vk.jenis_terlihat_dari_izin(perms)
+    for it in await open_payables(_vk.saring_tagihan(dict(scope or {}), terlihat)):
         due_s = it.get("due") or ""
         if not due_s or due_s > _batas(it["bill"].get("entity_id")):
             continue
-        b = it["bill"]
+        b, masuk, kb = it["bill"], it["jenis"] == "biaya_masuk", it["kontrabon"]
         late = (today - datetime.fromisoformat(due_s).date()).days
+        asal = "biaya masuk" if masuk else f"di kontrabon {kb['number']}" if kb else f"PO {b['po_number']}" if b.get("po_number") else \
+            "tagihan" if b.get("po_id") else "tagihan tanpa PO"
         hutang_rows.append(_row(
-            ref_type="vendor_bill", ref_id=b["id"], number=b.get("bill_number") or "—",
-            title=b.get("supplier_name") or "—",
-            subtitle=(f"lewat {late} hari" if late > 0 else ("jatuh tempo hari ini" if late == 0
-                      else f"{-late} hari lagi"))
-                     + (f" · PO {b['po_number']}" if b.get("po_number") else (" · tagihan" if b.get("po_id")
-                        else " · tagihan tanpa PO")),
+            ref_type="landed_cost" if masuk else "vendor_bill", ref_id=b["id"], number=b.get("bill_number") or "—",
+            title=b.get("supplier_name") or "—", subtitle=f"{_keterangan(late)} · {asal}",
             value=it["fin"]["outstanding"], age_days=max(0, late),
             at=due_s if late > 0 else "", age_kind="overdue" if late > 0 else "wait",
             entity_id=b.get("entity_id", ""),
             badge="lewat" if late > 0 else "segera",
-            action="Bayar", action_kind="open",
+            # Tagihan yang dipegang kontrabon tidak bisa dibayar langsung (PG-535): bayarnya dari kontrabonnya.
+            action="Buka kontrabon" if kb else "Bayar", action_kind="open",
             extra={"payment_due_date": due_s, "overdue": late > 0, "supplier_id": b.get("supplier_id", ""),
-                   "bill_id": b["id"]}))
-    for p in pos:
-        base = total_dokumen(p)
-        sisa = float(p.get("outstanding") if p.get("outstanding") is not None
-                     else base - float(p.get("amount_paid") or 0))
-        if sisa <= 0.01 or p["payment_due_date"] > _batas(p.get("entity_id")):
-            continue
-        due = datetime.fromisoformat(p["payment_due_date"]).date()
-        late = (today - due).days
-        hutang_rows.append(_row(
-            ref_type="purchase_order", ref_id=p["id"], number=p.get("po_number", "—"),
-            title=p.get("supplier_name", "—"),
-            subtitle=(f"lewat {late} hari" if late > 0 else ("jatuh tempo hari ini" if late == 0
-                      else f"{-late} hari lagi")) + f" · {p.get('payment_term_code') or 'tanpa termin'}"
-                     + (f" · kontrak {p['parent_po_number']}" if p.get("parent_po_number") else ""),
-            value=sisa, age_days=max(0, late),
-            at=p["payment_due_date"] if late > 0 else "", age_kind="overdue" if late > 0 else "wait",
-            entity_id=p.get("entity_id", ""),
-            badge="lewat" if late > 0 else "segera",
-            action="Bayar", action_kind="open",
-            # MN-T3 — `supplier_id`: tombol "Bayar" membuka kartu pemasok (tagihan PO itu dibayar dari sana).
-            extra={"payment_due_date": p["payment_due_date"], "overdue": late > 0,
-                   "supplier_id": p.get("supplier_id", "")}))
+                   "bill_id": b["id"], **({"contra_bon_id": kb["id"]} if kb else {})}))
+    # PP-22 (PG-1122) — PO yang belum ditagih: hanya sebesar barang yang SUDAH DITERIMA (`contra_bon_service.unbilled_receipts`, sama dengan
+    # Hutang › Barang Belum Ditagih). PO yang barangnya belum datang bukan hutang, jadi tidak ada di sini; tempatnya di Papan PO.
+    if _vk.USAHA in terlihat:
+        from services.contra_bon_service import unbilled_receipts
+        belum = {r["po_id"]: r for r in (await unbilled_receipts(list(entity_ids or [])))["rows"] if r["po_id"] and r["items"] and r["unbilled_value"] > 0.01}
+        pos = await db.purchase_orders.find(
+            {"id": {"$in": list(belum)}, "payment_due_date": {"$gt": "", "$lte": horizon}},
+            {"_id": 0, "id": 1, "po_number": 1, "supplier_name": 1, "supplier_id": 1, "payment_due_date": 1, "payment_term_code": 1, "parent_po_number": 1,
+             "entity_id": 1}).sort("payment_due_date", 1).to_list(None)
+        for p in pos:
+            due_s = str(p["payment_due_date"])[:10]
+            if due_s > _batas(p.get("entity_id")):
+                continue
+            late = (today - datetime.fromisoformat(due_s).date()).days
+            hutang_rows.append(_row(
+                ref_type="purchase_order", ref_id=p["id"], number=p.get("po_number", "—"), title=p.get("supplier_name", "—"),
+                subtitle=f"{_keterangan(late)} · barang sudah datang, belum ditagih · {p.get('payment_term_code') or 'tanpa termin'}"
+                         + (f" · kontrak {p['parent_po_number']}" if p.get("parent_po_number") else ""),
+                value=belum[p["id"]]["unbilled_value"], age_days=max(0, late),
+                at=due_s if late > 0 else "", age_kind="overdue" if late > 0 else "wait",
+                entity_id=p.get("entity_id", ""),
+                badge="lewat" if late > 0 else "segera",
+                action="Catat tagihan", action_kind="open",
+                extra={"payment_due_date": due_s, "overdue": late > 0, "supplier_id": p.get("supplier_id", ""), "belum_ditagih": True}))
     hutang_rows.sort(key=lambda r: (r.get("payment_due_date") or "", r.get("number") or ""))
     queues.append(_queue(
         "hutang_jatuh_tempo", "Hutang supplier jatuh tempo",
-        "Tagihan pemasok (dengan atau tanpa PO) dan PO yang belum ditagih, belum lunas, lewat / ≤7 hari menuju jatuh "
-        "tempo bayar.",
+        "Tagihan pemasok, biaya masuk, dan barang yang sudah datang tetapi belum ditagih: lewat atau segera jatuh tempo.",
         hutang_rows, action_label="Bayar", owner="finance"))
     return queues, hutang_rows
 

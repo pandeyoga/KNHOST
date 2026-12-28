@@ -185,63 +185,34 @@ async def _notify_ap(bill: Dict[str, Any], entity_id: Any, **kw: Any) -> List[Di
 
 
 async def job_ap_due() -> Dict[str, Any]:
-    bills = await db.vendor_bills.find(
-        {"status": "posted"},
-        {"_id": 0, "id": 1, "bill_number": 1, "bill_date": 1, "grand_total": 1, "total_amount": 1,
-         "amount_paid": 1, "supplier_id": 1, "supplier_name": 1, "entity_id": 1, "bill_type": 1,
-         "ap_ledger": 1}).to_list(None)
-    if not bills:
-        return {"created": 0, "scanned": 0, "detail": "tidak ada tagihan supplier terposting"}
-    sup_ids = [b.get("supplier_id") for b in bills if b.get("supplier_id")]
-    sups = await db.suppliers.find(
-        {"id": {"$in": sup_ids}}, {"_id": 0, "id": 1, "payment_term_code": 1}).to_list(None)
-    sup_term = {s["id"]: s.get("payment_term_code", "") for s in sups}
-    # Peta syarat bayar dihitung PER BADAN USAHA (baris global + override-nya).
-    tmaps: Dict[str, Dict[str, int]] = {}
-    from services.analytics_time import now_wib, to_wib_date
-    from services.vendor_bill_service import bill_financials
-    today = now_wib().date()
+    """Hutang yang jatuh tempo dalam batas hari pengingat. PP-22 (PG-518) — sisa dan jatuh temponya dari satu daftar hutang
+    (`vendor_bill_service.open_payables`): tanggal yang tertulis di tagihan, jadwal kontrabonnya, atau termin; yang sisanya sudah ditutup diam."""
+    from services import vendor_kind as _vk
+    from services.vendor_bill_service import open_payables
+    daftar = await open_payables()
+    if not daftar:
+        return {"created": 0, "scanned": 0, "detail": "tidak ada hutang terbuka"}
     created, scanned = 0, 0
     batas_hari = policy.per_pt("notif.ap_due_soon_days")   # KP-T7 — per PT tagihan
     maks = int(await policy.threshold("notif.max_alerts_per_run"))
-    for b in bills:
-        # G3 D4-ALERT-AMT-01 — saldo dari SSOT AP (grand − dibayar); lunas tidak diperingatkan.
-        fin = bill_financials(b)
-        if fin["outstanding"] <= 0.01:
-            continue
-        # G3 D4-ALERT-DATE-01 — jatuh tempo = TANGGAL kalender WIB, selisih hari kalender.
-        bds = to_wib_date(b.get("bill_date"))
-        try:
-            bd = datetime.strptime(bds, "%Y-%m-%d").date() if bds else None
-        except ValueError:
-            bd = None
-        if not bd:
-            continue
-        ent = str(b.get("entity_id") or "")
-        if ent not in tmaps:
-            tmaps[ent] = await _term_days_map(ent)
-        days = tmaps[ent].get(sup_term.get(b.get("supplier_id", ""), ""), 0)
-        due = bd + timedelta(days=days)
-        left = (due - today).days
-        if left > int(await batas_hari(ent)):
+    for x in sorted((x for x in daftar if x["due"]), key=lambda x: -x["days"]):
+        b, fin, left = x["bill"], x["fin"], -int(x["days"])
+        if left > int(await batas_hari(str(b.get("entity_id") or ""))):
             continue
         scanned += 1
         if scanned > maks:
             break
-        overdue = left < 0
-        sev = "critical" if overdue else "warning"
-        when = f"LEWAT {abs(left)} hari" if overdue else ("jatuh tempo HARI INI" if left == 0
-                                                          else f"jatuh tempo {left} hari lagi")
-        from services import vendor_kind as _vk
-        jenis = "Tagihan biaya" if _vk.ledger_tagihan(b) == _vk.BIAYA else "Tagihan supplier"
+        when = f"LEWAT {-left} hari" if left < 0 else ("jatuh tempo HARI INI" if left == 0 else f"jatuh tempo {left} hari lagi")
+        jenis = "Biaya masuk" if x["jenis"] == "biaya_masuk" else "Tagihan biaya" if _vk.ledger_tagihan(b) == _vk.BIAYA else "Tagihan supplier"
+        jadwal = f" (dijadwalkan di kontrabon {x['kontrabon']['number']})" if x["basis"] == "kontrabon" else ""
         created += len(await _notify_ap(
             b, b.get("entity_id"),
             notif_type="ap_due", ref=f"ap_due:{b.get('id')}",
             title=f"{jenis} {when}: {b.get('bill_number', '')}",
             body=(f"{b.get('supplier_name', '')} · sisa {_rp(fin['outstanding'])}"
                   + (f" dari {_rp(fin['grand_total'])}" if fin["amount_paid"] > 0.01 else "")
-                  + f" · jatuh tempo {due.isoformat()} (term {days} hari)."),
-            severity=sev, link="vendor-bills", dedupe_scope="day",
+                  + f" · jatuh tempo {x['due']}{jadwal}."),
+            severity="critical" if left < 0 else "warning", link="landed-cost" if x["jenis"] == "biaya_masuk" else "vendor-bills", dedupe_scope="day",
         ))
     return {"created": created, "scanned": scanned,
             "detail": f"{scanned} tagihan jatuh tempo dalam batas hari pengingat"}

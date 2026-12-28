@@ -352,6 +352,11 @@ class VendorBillDecision(BaseModel):
     notes: str = ""                   # alasan reject/cancel
 
 
+class JatuhTempoUbah(BaseModel):
+    due_date: str                     # YYYY-MM-DD
+    reason: str = ""
+
+
 # ── Fase 5.4 (P0-5): Landed Cost Voucher → alokasi HPP roll ────────────────────
 class LandedCostLineInput(BaseModel):
     category: str = "freight"         # freight|duty|insurance|handling|other

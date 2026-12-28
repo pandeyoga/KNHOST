@@ -141,6 +141,9 @@ async def schedules(entity_ids: Optional[List[str]] = None,
     elif entity_ids is not None:
         q["entity_id"] = {"$in": list(entity_ids) + ["all"]}
     today = cbs._hari_ini()   # tanggal buku WIB (dulu `date.today()` = zona mesin)
+    belum: Dict[str, List[float]] = {}   # {pemasok: nilai tiap PO atau SPK yang belum ditagih}, sekali baca untuk semua pemasok
+    for r in (await cbs.unbilled_receipts(entity_ids, entity_id=entity_id or ""))["rows"]:
+        belum.setdefault(r["supplier_id"], []).append(r["unbilled_value"])
     rows: List[Dict[str, Any]] = []
     async for sup in db.suppliers.find(q, {"_id": 0}).sort("name", 1):
         sch = sup.get("invoice_exchange") or {"mode": "none"}
@@ -151,8 +154,8 @@ async def schedules(entity_ids: Optional[List[str]] = None,
         bills = await cbs.billable_bills(sup["id"], bill_ent)
         if ledgers is not None:
             bills = [b for b in bills if (b.get("ap_ledger") or "usaha") in ledgers]
-        gr = await cbs.unbilled_receipts(entity_ids, supplier_id=sup["id"], entity_id=entity_id or "")
-        gr_nilai = gr["total_value"] if ledgers is None or "usaha" in ledgers else None
+        gr = belum.get(sup["id"]) or []
+        gr_nilai = round(sum(gr), 2) if ledgers is None or "usaha" in ledgers else None
         rows.append({
             "supplier_id": sup["id"], "supplier_code": sup.get("code", ""),
             "supplier_name": sup.get("name", ""), "entity_id": sup.get("entity_id", ""),
@@ -164,7 +167,7 @@ async def schedules(entity_ids: Optional[List[str]] = None,
                                  and days_left <= int(pol["reminder_days_before"] or 0)),
             "billable_count": len(bills),
             "billable_value": round(sum(b["outstanding"] for b in bills), 2),
-            "unbilled_gr_value": gr_nilai, "unbilled_gr_po_count": gr["po_count"],
+            "unbilled_gr_value": gr_nilai, "unbilled_gr_po_count": len(gr),
         })
     scheduled = [r for r in rows if (r["invoice_exchange"] or {}).get("mode") != "none"]
     return {

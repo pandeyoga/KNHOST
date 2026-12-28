@@ -229,6 +229,36 @@ async def periksa_bulan(bill: Dict[str, Any], jenis: str = "tagihan pemasok") ->
     await periksa_periode_dokumen_409(bill.get("entity_id") or DEFAULT_ENTITY_ID, tanggal_buku_tagihan(bill), jenis=jenis)
 
 
+async def ubah_jatuh_tempo(bill: Dict[str, Any], isian: str, alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:
+    """PP-22 (PG-1353) — jatuh tempo yang salah atau disepakati mundur diganti dengan alasan, tanpa membatalkan tagihannya. Jurnalnya tidak
+    berubah: jatuh tempo hanya menentukan umur hutang, pengingat, dan urutan bayar. Yang sudah dijadwalkan kontrabon diganti di kontrabonnya."""
+    from core_utils import now_iso, timeline_entry
+    from dependencies import audit
+    from services.vendor_bill_service import bill_financials, pemegang_kontrabon
+    nomor, alasan = bill.get("bill_number") or "ini", (alasan or "").strip()
+    if len(alasan) < 5:
+        raise tolak("Tulis alasannya (minimal 5 huruf), misalnya \"pemasok setuju mundur 14 hari\".")
+    if bill.get("status") not in ("draft", "pending_approval", "awaiting_invoice", "posted") or (
+            bill.get("status") == "posted" and bill_financials(bill)["outstanding"] <= 0.01):
+        raise tolak(f"Tagihan {nomor} sudah selesai atau dibatalkan, jadi jatuh temponya tidak perlu diganti.", 409)
+    if kb := (await pemegang_kontrabon([bill["id"]])).get(bill["id"]):
+        if kb["jadwal"]:
+            raise tolak(f"Tagihan {nomor} sudah dijadwalkan bayar {kb['jadwal']} di kontrabon {kb['number']}. Ganti jadwalnya di kontrabon itu.", 409)
+    baru = await jatuh_tempo(str(bill.get("bill_date") or bill.get("created_at") or "")[:10], isian, pihak_id=bill.get("supplier_id") or "", entity_id=bill.get("entity_id") or "")
+    lama = str(bill.get("due_date") or "")[:10]
+    if baru == lama:
+        return bill
+    res = await db.vendor_bills.find_one_and_update(
+        {"id": bill["id"], "status": bill["status"], "due_date": bill.get("due_date")},
+        {"$set": {"due_date": baru, "updated_at": now_iso()},
+         "$push": {"timeline": timeline_entry("due_date_changed", "Jatuh tempo diganti", actor.get("name", ""), f"{lama or 'kosong'} menjadi {baru} · {alasan}")}},
+        projection={"_id": 0}, return_document=True)
+    if not res:
+        raise tolak("Tagihan ini baru saja berubah. Muat ulang, lalu ulangi.", 409)
+    await audit(actor.get("name", ""), "vendor_bill_due_date", "vendor_bill", bill["id"], {"bill_number": nomor, "from": lama, "to": baru}, reason=alasan)
+    return res
+
+
 async def kepala(*, entity_id: str, pihak_id: str, nomor: Any, tanggal: Any, jatuh_tempo_isian: Any = "", termin: Any = None, kecuali: str = "",
                  koleksi: str = "vendor_bills", nama_pihak: str = "", jarak: bool = True, pph: Any = 0, saran_ganda: str = "") -> Dict[str, Any]:
     """Bagian yang sama di setiap tagihan: PT, nomor faktur, tanggal, jatuh tempo, NPWP pemasok hari ini. → kolom dokumen + `pihak`."""

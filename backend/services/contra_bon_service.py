@@ -433,21 +433,23 @@ async def _scope_q(entity_ids: Optional[List[str]], field: str = "entity_id") ->
 async def billable_bills(supplier_id: str, entity_id: str,
                          exclude_cb_id: str = "") -> List[Dict[str, Any]]:
     """Faktur supplier yang sudah diakui (posted) & masih ada sisa hutang."""
+    from services.vendor_bill_service import open_payables
     taken = await occupied_bills(exclude_cb_id)
-    q = {"supplier_id": supplier_id, "status": "posted"}
+    q = {"supplier_id": supplier_id}
     if entity_id and entity_id != "all":
         q["entity_id"] = entity_id
-    rows = await db.vendor_bills.find(q, {"_id": 0}).sort("bill_date", 1).to_list(None)
+    # PP-22 — calonnya dari satu daftar hutang; biaya masuk dibayar di voucher-nya sendiri, bukan lewat kontrabon.
+    rows = sorted(await open_payables(q, biaya_masuk=False), key=lambda x: str(x["bill"].get("bill_date") or ""))
     out = []
-    for b in rows:
-        fin = bill_financials(b)
-        if fin["outstanding"] <= EPS or b["id"] in taken:
+    for x in rows:
+        b, fin = x["bill"], x["fin"]
+        if fin["outstanding"] <= EPS or b["id"] in taken or b.get("status") != "posted":
             continue
         out.append({
             "bill_id": b["id"], "bill_number": b.get("bill_number", ""),
             "supplier_invoice_no": b.get("supplier_invoice_no", ""),
             "po_id": b.get("po_id", ""), "po_number": b.get("po_number", ""),
-            "bill_date": b.get("bill_date", ""), "due_date": b.get("due_date", ""),
+            "bill_date": b.get("bill_date", ""), "due_date": x["due"] or "",
             "grand_total": fin["grand_total"], "amount_paid": fin["amount_paid"],
             "outstanding": fin["outstanding"],
             "match_status": b.get("match_status", ""),
@@ -569,88 +571,76 @@ async def available_credits(supplier_id: str, entity_id: str,
 # ═════════════════════════════════════════════════════════════════════════════
 async def unbilled_receipts(entity_ids: Optional[List[str]] = None, supplier_id: str = "",
                             entity_id: str = "") -> Dict[str, Any]:
-    """Nilai penerimaan barang yang belum tertagih, per PO (US3).
+    """Barang dan jasa makloon yang sudah diterima tetapi belum ditagih, per PO atau SPK (US3).
 
-    Sumbernya PO + `received_qty` per baris (yang diisi jalur penerimaan gudang) dikurangi
-    qty yang sudah ditagih (`already_billed_many`). Tidak butuh koleksi baru — GRN memang
-    hidup sebagai `wms_tasks` (`flow_type=inbound`).
-    """
+    PP-22 (PG-1121) — nilai dan umurnya dari satu hitungan dengan Hutang › Barang Belum Ditagih (`grir_service.semua_baris`, buku besar).
+    Dulu dihitung sendiri dari harga PO sebelum diskon, tanpa mengurangi yang sudah diretur. `items` = rincian barangnya. PO yang barangnya
+    diterima tanpa jurnal (PT yang masih memakai mode adaptasi) dinilai menurut harga bersih PO-nya (`tanpa_jurnal`)."""
+    from services import grir_service
+    from services.po_pricing import po_line_net_unit_price
+    from services.vendor_bill_service import returned_unbilled_map
     pol = await policy(entity_id)
-    q: Dict[str, Any] = {"status": {"$nin": ["draft", "waiting_approval", "rejected", "cancelled"]}}
+    if entity_id and entity_id != "all":
+        pts = [entity_id]
+    else:
+        pts = list(entity_ids) if entity_ids is not None else await db.business_entities.distinct("id")
+    buku = [await grir_service.semua_baris(pt) for pt in pts]
+    berjurnal = {r["po_id"] for x in buku for r in x["rows"]}
+    baris = [r for x in buku for r in x["rows"] if abs(r["balance"]) > grir_service.EPS and (not supplier_id or supplier_id in r["partner_ids"])]
+    q: Dict[str, Any] = {"entity_id": {"$in": pts}, "status": {"$nin": ["draft", "rejected"]}, "items.received_qty": {"$gt": 0}}
     if supplier_id:
         q["supplier_id"] = supplier_id
-    if entity_id and entity_id != "all":
-        q["entity_id"] = entity_id
-    elif entity_ids is not None:
-        q["entity_id"] = {"$in": list(entity_ids)}
-    rows: List[Dict[str, Any]] = []
-    total_value = 0.0
-    # G5-D — semua PO yang pernah menerima barang (dulu 400 PO terbaru, sehingga nilainya kurang di data besar); yang sudah
-    # ditagih dibaca sekaligus per kelompok, bukan satu kueri per PO.
-    pos = await db.purchase_orders.find({**q, "items.received_qty": {"$gt": 0}}, {
-        "_id": 0, "id": 1, "po_number": 1, "supplier_id": 1, "supplier_name": 1, "entity_id": 1, "status": 1, "created_at": 1,
-        "updated_at": 1, "items": 1}).sort("created_at", -1).to_list(None)
-    ditagih = await already_billed_many(pos)
-    for po in pos:
-        billed = ditagih.get(po["id"]) or {}
-        items: List[Dict[str, Any]] = []
-        po_value = 0.0
+    pos = {po["id"]: po async for po in db.purchase_orders.find(q, {"_id": 0, "timeline": 0})}
+    ditagih, diretur = await already_billed_many(list(pos.values())), {}
+    for pid in await db.purchase_returns.distinct("po_id", {"po_id": {"$in": list(pos)}}):
+        diretur[pid] = await returned_unbilled_map(pid)
+
+    def rincian(po: Dict[str, Any]) -> List[Dict[str, Any]]:
+        out, billed, retur = [], ditagih.get(po["id"]) or {}, diretur.get(po["id"]) or {}
         for idx, it in enumerate(po.get("items") or []):
-            pid = it.get("product_id")
-            received = _round(it.get("received_qty"))
-            done = _round(billed.get(po_line_id(it, idx), 0))  # FN-02 — kunci baris PO
-            pending = round(received - done, 4)
+            lid = po_line_id(it, idx)   # FN-02 — kunci baris PO
+            received, done = _round(it.get("received_qty")), _round(billed.get(lid, 0))
+            pending = round(received - done - _round(retur.get(lid, 0)), 4)
             if pending <= 0.0001:
                 continue
-            price = _round(it.get("price"))
-            value = _round(pending * price)
-            po_value += value
-            items.append({
-                "product_id": pid, "sku": it.get("sku", ""),
-                "product_name": it.get("product_name", ""),
-                "unit": it.get("unit", ""), "received_qty": received,
-                "billed_qty": done, "unbilled_qty": pending, "price": price,
-                "unbilled_value": value,
-            })
-        if not items:
+            price = _round(po_line_net_unit_price(po, product_id=it.get("product_id") or "", line_id=lid))
+            out.append({"product_id": it.get("product_id"), "sku": it.get("sku", ""), "product_name": it.get("product_name", ""),
+                        "unit": it.get("unit", ""), "received_qty": received, "billed_qty": done, "returned_qty": _round(retur.get(lid, 0)),
+                        "unbilled_qty": pending, "price": price, "unbilled_value": _round(pending * price)})
+        return out
+    from services.po_board_service import waktu_terima
+    from services.report_basis import hari_antara, tanggal_buku
+    hari_ini = tanggal_buku()
+    for pid, po in pos.items():
+        if pid in berjurnal or po.get("status") in ("cancelled", "waiting_approval") or not (items := rincian(po)):
             continue
-        # Penerimaan terakhir (untuk umur tertunggak) dari tugas gudang inbound PO ini.
-        last = await db.wms_tasks.find_one(
-            {"po_id": po["id"], "flow_type": "inbound"},
-            {"_id": 0, "id": 1, "completed_at": 1, "updated_at": 1, "created_at": 1, "scan_log.timestamp": 1},
-            sort=[("updated_at", -1)])
-        # Umur dihitung dari hari barang tiba (sama dengan Papan PO), bukan dari sentuhan terakhir tugasnya.
-        from services.po_board_service import waktu_terima
-        ref = waktu_terima(last or {}) or po.get("updated_at") or po.get("created_at") or ""
-        age = 0
-        try:
-            d = datetime.fromisoformat(str(ref).replace("Z", "+00:00"))
-            if d.tzinfo is None:
-                d = d.replace(tzinfo=timezone.utc)
-            age = (datetime.now(timezone.utc) - d).days
-        except ValueError:
-            age = 0
-        total_value += po_value
-        # UAT 24 Okt (audit UI tahap 2) — G1-23: nomor dokumen penerimaan (KSC/GRN-…) untuk layar; dulu layar
-        # hanya bisa menampilkan potongan id tugas gudang ("tugas gudang 245183").
-        grn = await db.goods_receipts.find_one(
-            {"source.po_ids": po["id"], "status": {"$ne": "cancelled"}},
-            {"_id": 0, "number": 1}, sort=[("created_at", -1)]) or {}
-        rows.append({
-            "po_id": po["id"], "po_number": po.get("po_number", ""),
-            "grn_number": grn.get("number", ""),
-            "supplier_id": po.get("supplier_id", ""), "supplier_name": po.get("supplier_name", ""),
-            "entity_id": po.get("entity_id", ""), "po_status": po.get("status", ""),
-            "grn_task_id": (last or {}).get("id", ""),
-            "last_receipt_at": ref, "age_days": age,
-            "overdue": age > int(pol["unbilled_gr_age_days"] or 0),
-            "unbilled_value": _round(po_value), "items": items,
-        })
+        tugas = await db.wms_tasks.find_one({"po_id": pid, "flow_type": "inbound"}, {
+            "_id": 0, "id": 1, "completed_at": 1, "updated_at": 1, "created_at": 1, "scan_log.timestamp": 1}, sort=[("updated_at", -1)])
+        saat = waktu_terima(tugas or {}) or po.get("updated_at") or po.get("created_at") or ""
+        baris.append({"po_id": pid, "doc_id": pid, "doc_number": po.get("po_number") or pid, "kind": "po", "supplier_name": po.get("supplier_name") or "",
+                      "partner_ids": [po["supplier_id"]] if po.get("supplier_id") else [], "entity_id": po.get("entity_id") or "", "po_status": po.get("status") or "",
+                      "balance": _round(sum(i["unbilled_value"] for i in items)), "last_receipt_at": saat,
+                      "age_days": max(hari_antara(tanggal_buku(saat), hari_ini), 0) if saat else 0, "tanpa_jurnal": True})
+    # UAT 24 Okt (audit UI tahap 2) — G1-23: nomor dokumen penerimaan (KSC/GRN-…) untuk layar; dulu layar
+    # hanya bisa menampilkan potongan id tugas gudang ("tugas gudang 245183").
+    ids = [r["po_id"] for r in baris if r["po_id"]]
+    grn: Dict[str, str] = {}
+    async for g in db.goods_receipts.find({"source.po_ids": {"$in": ids}, "status": {"$ne": "cancelled"}},
+                                          {"_id": 0, "number": 1, "source.po_ids": 1}).sort("created_at", 1):
+        grn.update({p: g.get("number") or "" for p in (g.get("source") or {}).get("po_ids") or []})
+    tugas_po = {t["po_id"]: t["id"] async for t in db.wms_tasks.find({"po_id": {"$in": ids}, "flow_type": "inbound"}, {"_id": 0, "id": 1, "po_id": 1}).sort("updated_at", 1)}
+    batas = int(pol["unbilled_gr_age_days"] or 0)
+    rows = [{
+        "po_id": r["po_id"], "po_number": r["doc_number"], "doc_id": r["doc_id"], "kind": r["kind"], "grn_number": grn.get(r["po_id"], ""),
+        "supplier_id": (r["partner_ids"] or [""])[0], "supplier_name": r["supplier_name"], "entity_id": r["entity_id"], "po_status": r["po_status"],
+        "grn_task_id": tugas_po.get(r["po_id"], ""), "last_receipt_at": r["last_receipt_at"], "age_days": r["age_days"], "overdue": r["age_days"] > batas,
+        "unbilled_value": _round(r["balance"]), "items": rincian(pos[r["po_id"]]) if r["po_id"] in pos else [], "tanpa_jurnal": bool(r.get("tanpa_jurnal")),
+    } for r in baris]
     rows.sort(key=lambda r: (-r["age_days"], -r["unbilled_value"]))
     return {
-        "rows": rows, "total_value": _round(total_value), "po_count": len(rows),
+        "rows": rows, "total_value": _round(sum(r["unbilled_value"] for r in rows)), "po_count": len(rows),
         "overdue_count": sum(1 for r in rows if r["overdue"]),
-        "age_threshold_days": int(pol["unbilled_gr_age_days"] or 0),
+        "age_threshold_days": batas,
     }
 
 

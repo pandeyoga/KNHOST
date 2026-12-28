@@ -87,11 +87,13 @@ async def _unposted_variance(po_ids: List[str]) -> Dict[str, float]:
     return out
 
 
-async def list_grir(entity_id: str, *, status: str = "terbuka", bucket: str = "", q: str = "", page: int = 1,
-                    page_size: int = 50) -> Dict[str, Any]:
+async def semua_baris(entity_id: str) -> Dict[str, Any]:
+    """PP-22 (PG-1121) — barang dan jasa yang sudah diterima tetapi belum ditagih, satu baris per PO atau SPK makloon, dari buku besar: nilai
+    sesudah diskon, dikurangi yang sudah ditagih dan diretur. SATU hitungan untuk Hutang › Barang Belum Ditagih, Kontrabon, meja Keuangan,
+    dan pengingat tukar faktur. → `{rows, unlinked, ready, batas, today}`."""
     from services.book_date import tanggal_buku
     from services.doc_refs_service import link_of
-    from services.vendor_bill_service import MKO_KEY, batas_umur_hutang, grir_by_po, grir_ledger_balance
+    from services.vendor_bill_service import MKO_KEY, batas_umur_hutang, grir_by_po
     today = tanggal_buku()
     batas = await batas_umur_hutang(entity_id)   # G2-D — `ap.aging_buckets` PT
     by_po = await grir_by_po(entity_id)
@@ -100,7 +102,7 @@ async def list_grir(entity_id: str, *, status: str = "terbuka", bucket: str = ""
     ids = sorted(by_po)
     pos: Dict[str, Dict[str, Any]] = {}
     async for po in db.purchase_orders.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "po_number": 1,
-                                                                   "supplier_name": 1, "status": 1, "entity_id": 1}):
+                                                                   "supplier_name": 1, "supplier_id": 1, "status": 1, "entity_id": 1}):
         pos[po["id"]] = po
     for pid in [p for p in ids if p not in pos]:   # PO sumber sudah tidak ada → tidak bisa dihubungkan
         unlinked += float(by_po.pop(pid)["balance"] or 0)
@@ -115,6 +117,7 @@ async def list_grir(entity_id: str, *, status: str = "terbuka", bucket: str = ""
         bal = g["balance"]
         rows.append({
             "po_id": pid, "po_number": po.get("po_number") or pid, "supplier_name": po.get("supplier_name") or "",
+            "partner_ids": [po["supplier_id"]] if po.get("supplier_id") else [], "entity_id": entity_id,
             "po_status": po.get("status") or "", "po_status_label": po_status_label(po.get("status") or ""),
             "received_value": g["received_value"], "billed_value": g["billed_value"],
             "returned_value": g["returned_value"], "cleared_value": g["cleared_value"], "balance": bal,
@@ -126,8 +129,14 @@ async def list_grir(entity_id: str, *, status: str = "terbuka", bucket: str = ""
             "doc_number": po.get("po_number") or pid,
         })
     mko_rows, mko_unlinked = await _makloon_rows(by_mko, today, link_of, batas)
-    rows += mko_rows
-    unlinked += mko_unlinked
+    return {"rows": rows + [{**r, "entity_id": entity_id} for r in mko_rows], "unlinked": unlinked + mko_unlinked, "ready": ready, "batas": batas, "today": today}
+
+
+async def list_grir(entity_id: str, *, status: str = "terbuka", bucket: str = "", q: str = "", page: int = 1,
+                    page_size: int = 50) -> Dict[str, Any]:
+    from services.vendor_bill_service import grir_ledger_balance
+    x = await semua_baris(entity_id)
+    rows, unlinked, ready, batas, today = x["rows"], x["unlinked"], x["ready"], x["batas"], x["today"]
     total_balance = round(sum(r["balance"] for r in rows), 2)
     shown = [r for r in rows if status == "semua" or abs(r["balance"]) > EPS]
     if bucket:
@@ -160,9 +169,9 @@ async def _makloon_rows(by_mko: Dict[str, Dict[str, Any]], today: str, link_of,
     if not by_mko:
         return [], 0.0
     orders = {o["id"]: o async for o in db.makloon_orders.find(
-        {"id": {"$in": sorted(by_mko)}}, {"_id": 0, "id": 1, "mko_number": 1, "status": 1, "steps.makloon_name": 1})}
+        {"id": {"$in": sorted(by_mko)}}, {"_id": 0, "id": 1, "mko_number": 1, "status": 1, "steps.makloon_name": 1, "steps.makloon_id": 1})}
     perbaikan = {o["id"]: o async for o in db.repair_orders.find(   # P1-A — ongkos perbaikan di mitra yang menunggu faktur
-        {"id": {"$in": sorted(set(by_mko) - set(orders))}}, {"_id": 0, "id": 1, "number": 1, "status": 1, "status_label": 1, "partner_name": 1})}
+        {"id": {"$in": sorted(set(by_mko) - set(orders))}}, {"_id": 0, "id": 1, "number": 1, "status": 1, "status_label": 1, "partner_name": 1, "partner_id": 1})}
     waiting: Dict[str, List[str]] = {}
     async for b in db.vendor_bills.find({"$or": [{"makloon_order_id": {"$in": sorted(orders)}}, {"repair_order_id": {"$in": sorted(perbaikan)}}],
                                          "status": "awaiting_invoice"},
@@ -182,6 +191,7 @@ async def _makloon_rows(by_mko: Dict[str, Dict[str, Any]], today: str, link_of,
         rows.append({
             "kind": "makloon", "doc_id": mid, "doc_number": o.get("mko_number") or o.get("number") or mid,
             "po_id": "", "po_number": "", "supplier_name": ", ".join(partners),
+            "partner_ids": [rpr["partner_id"]] if rpr and rpr.get("partner_id") else sorted({s["makloon_id"] for s in o.get("steps") or [] if s.get("makloon_id")}),
             "po_status": o.get("status") or "",
             "po_status_label": f"Perbaikan · {(rpr.get('status_label') or '—').lower()}" if rpr else
                                "Makloon · " + MKO_STATUS_LABEL.get(o.get("status") or "", o.get("status") or "—"),

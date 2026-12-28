@@ -200,41 +200,39 @@ def _tambah(d: Dict[str, int], pid: str, sen: int) -> None:
         d[pid] = d.get(pid, 0) + sen
 
 
-async def nota_debit_terbuka(entity_id: str) -> Dict[str, Dict[str, Any]]:
-    """Nota debit (retur beli) yang sudah menurunkan akun hutang tetapi belum menurunkan sisa tagihan mana pun — rumus
-    SAMA dengan rekonsiliasi hutang G6-A / PK-41 (`routers.vendor_bills._ap_reconciliation` `debit_notes_open`, butir
-    tutup buku `hutang_cocok`): per retur = Σ (debit − kredit) akun hutang usaha (`pembelian.hutang`, semua kode yang pernah
-    dipakai PT) jurnal `purchase_return` / `purchase_return_reversal` retur itu − Σ potongan retur itu di kontrabon
-    berstatus `paid` (potongan baru memotong tagihan saat kontrabonnya LUNAS), paling kecil 0. Semua tanggal (sama dengan
-    rekonsiliasi G6-A). → {id retur: {"sen", "supplier_id"}} (hanya yang > 0).
+async def nota_debit_terbuka(entity_ids: Any = None) -> Dict[str, Dict[str, Any]]:
+    """Nota debit (retur beli) yang sudah menurunkan akun hutang tetapi belum menurunkan sisa tagihan mana pun. SATU rumus untuk pencocokan
+    di Hutang › Tagihan, butir tutup buku `hutang_cocok`, dan cek harian. Per retur = Σ (debit − kredit) akun hutang usaha (`pembelian.hutang`,
+    semua kode yang pernah dipakai PT) jurnal `purchase_return` / pembaliknya − yang sudah memotong tagihan (`nota_debit_service.pakaian`),
+    paling kecil 0. Semua tanggal. `entity_ids` = satu PT, daftar PT, atau None (semua). → {id retur: {"sen", "supplier_id"}} (hanya yang > 0).
 
-    Tinjauan akhir G6 (kursi pihak I-1) — dulu cek harian memakai `contra_bon_service.used_deduction_refs` (kontrabon
-    draf/diajukan/disetujui/dijadwalkan/lunas) sehingga retur di kontrabon yang belum lunas membuat MERAH palsu."""
+    PP-22 (PG-523) — terpakai sejak MEMOTONG tagihan, yaitu saat kontrabonnya pertama kali dibayar. Dulu baru saat kontrabonnya lunas, dan
+    aturannya ditulis dua kali: selama kontrabon masih bersisa, nota debitnya dihitung dua kali dan cek harian melaporkan selisih palsu."""
     from services.gl_mapping_service import known_codes
-    kode = set(await known_codes("pembelian.hutang", entity_id or None))
+    from services.nota_debit_service import pakaian
+    pts = [entity_ids] if isinstance(entity_ids, str) else entity_ids
+    kode: Dict[str, set] = {}
     per: Dict[str, int] = {}
     async for je in db.journal_entries.find(
-            {"entity_id": entity_id, "status": {"$ne": "void"},
+            {**({"entity_id": {"$in": list(pts)}} if pts else {}), "status": {"$ne": "void"},
              "source_type": {"$in": ["purchase_return", "purchase_return_reversal"]}},
-            {"_id": 0, "source_id": 1, "lines": 1}):
+            {"_id": 0, "source_id": 1, "entity_id": 1, "lines": 1}):
+        eid = je.get("entity_id") or ""
+        if eid not in kode:
+            kode[eid] = set(await known_codes("pembelian.hutang", eid or None))
         sen = sum(to_cents(float(ln.get("debit") or 0)) - to_cents(float(ln.get("credit") or 0))
-                  for ln in je.get("lines") or [] if ln.get("account_code") in kode)
+                  for ln in je.get("lines") or [] if ln.get("account_code") in kode[eid])
         if sen:
             rid = je.get("source_id") or ""
             per[rid] = per.get(rid, 0) + sen
     if not per:
         return {}
-    dipotong: Dict[str, int] = {}
-    async for cb in db.contra_bons.find({"status": "paid", "deductions.ref_id": {"$in": list(per)}},
-                                        {"_id": 0, "deductions": 1}):
-        for d in cb.get("deductions") or []:
-            if d.get("kind") == "purchase_return" and d.get("ref_id") in per:
-                dipotong[d["ref_id"]] = dipotong.get(d["ref_id"], 0) + to_cents(float(d.get("amount") or 0))
+    terpakai = await pakaian(list(per))
     pemasok = {r["id"]: r.get("supplier_id") or "" async for r in db.purchase_returns.find(
         {"id": {"$in": list(per)}}, {"_id": 0, "id": 1, "supplier_id": 1})}
     out: Dict[str, Dict[str, Any]] = {}
     for rid, sen in per.items():
-        sisa = max(0, sen - dipotong.get(rid, 0))
+        sisa = max(0, sen - to_cents((terpakai.get(rid) or {}).get("diterapkan")))
         if sisa:
             out[rid] = {"sen": sisa, "supplier_id": pemasok.get(rid, "")}
     return out
