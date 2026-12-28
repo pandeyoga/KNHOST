@@ -31,7 +31,7 @@ test("setiap layar yang boleh dibuka sebuah peran menyorot menu yang ADA di bila
   const hilang = [];
   Object.keys(ROLE_HOME_REGISTRY).forEach((peran) => {
     const ada = new Set(buildNavGroups(peran, { withHeadings: true }).flatMap((g) => (g.type === "group" ? g.items.map((i) => i.id) : [g.id])));
-    buildPaletteEntries(peran).forEach((e) => {
+    buildPaletteEntries(peran).filter((e) => !e.tersembunyi).forEach((e) => {   // U04 — menu yang disembunyikan pengaturan memang tidak ada di bilah
       const id = resolveActiveNavId(e.view, "home", peran);
       if (!ada.has(id)) hilang.push(`${peran}: ${e.view} → ${id}`);
     });

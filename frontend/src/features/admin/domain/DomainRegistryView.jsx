@@ -12,12 +12,13 @@ import axios, { API } from "../../../services/apiClient";
 import Button, { IconButton } from "../../../components/Button";
 import EmptyState from "../../../components/EmptyState";
 import KNSelect from "../../../components/KNSelect";
+import { Bagian } from "../../../components/Kotak";
+import ListToolbar from "../../../components/ListToolbar";
 import StatusBadge from "../../../components/StatusBadge";
 import useDomainEnums from "../../../hooks/useDomainEnums";
 import { apiErrorText } from "../../../utils/apiError";
 import { EnumList, FieldRuleTable, StageChain, TransitionList, cleanDevText } from "./DomainRegistryParts";
 
-const Bagian = ({ judul, children, testId }) => <section className="mt-6" data-testid={testId}><h3 className="cfg-section-title">{judul}</h3>{children}</section>;
 
 export default function DomainRegistryView() {
   const { loading, error, reload, enums, items, options, fieldRules, fieldLabels, labelOf, transitions, decisions } = useDomainEnums();
@@ -47,12 +48,11 @@ export default function DomainRegistryView() {
   );
   const kosong = [{ value: "", label: "Tidak diisi" }];
   return (
-    <div data-testid="domain-registry-view">
-      <div className="flex flex-wrap items-center gap-2">
+    <div data-testid="domain-registry-view" className="grid gap-3">
+      <ListToolbar className="!mb-0" actions={<IconButton icon={RefreshCw} label="Muat ulang" testId="domain-registry-reload" onClick={reload} />}>
         <StatusBadge label="Hanya untuk dibaca" testId="domain-hanya-baca" />
         <p className="text-fs-13 text-kn-text-2">Aturan ini dijaga sistem saat produk, pesanan makloon, dan penerimaan disimpan. Tidak diubah dari layar.</p>
-        <span className="ml-auto"><IconButton icon={RefreshCw} label="Muat ulang" testId="domain-registry-reload" onClick={reload} /></span>
-      </div>
+      </ListToolbar>
 
       <Bagian judul="Jalur bahan"><StageChain stages={stages} /></Bagian>
       <Bagian judul="Perpindahan tahap yang diperbolehkan"><TransitionList transitions={transitions} labelOf={labelOf} /></Bagian>

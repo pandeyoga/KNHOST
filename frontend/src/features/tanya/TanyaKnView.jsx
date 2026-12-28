@@ -174,8 +174,8 @@ export default function TanyaKnView({ selectedEntity, entities }) {
     <TanyaClosingPackCard combined={financeScope.combined} ptLabel={financeScope.label} busy={pack?.status === "busy"}
       onBuild={buildPack} />
   ) : null;
-  const tabBar = (
-    <PageTabs testId="tanya-tabs" ariaLabel="Bagian Tanya KN" className="tanya-tabs" value={view} onChange={setTab}
+  const tabBar = (aksi) => (
+    <PageTabs testId="tanya-tabs" ariaLabel="Bagian Tanya KN" className="tanya-tabs" value={view} onChange={setTab} aksi={aksi}
       tabTestId={(k) => `tanya-tab-${k}`} tabs={tabs.map(([key, label]) => ({ key, label }))} />
   );
   const side = (<>
@@ -234,7 +234,7 @@ export default function TanyaKnView({ selectedEntity, entities }) {
   if (compact) {
     return (
       <div className="tanya-page compact" data-testid="tanya-kn-page">
-        {tabBar}
+        {tabBar()}
         {view === "chat" && <div className="tanya-main">{chatMain}</div>}
         {view === "cost" && <div className="tanya-main"><div className="tanya-side">{side}</div><TanyaCostView /></div>}
         {view === "actions" && <div className="tanya-main"><div>{tindakan}</div></div>}
@@ -247,11 +247,8 @@ export default function TanyaKnView({ selectedEntity, entities }) {
   // M3 — tampilan PENUH: satu bidang kerja setinggi layar (bukan kartu-kartu terpisah); panel kiri bisa disembunyikan.
   return (
     <div className="tanya-page full" data-testid="tanya-kn-page">
-      <div className="flex items-start gap-2">
-        {adaPanel && <IconButton icon={sideOpen ? PanelLeftClose : PanelLeftOpen} onClick={toggleSide} testId="tanya-side-toggle" aria-expanded={sideOpen}
-          label={sideOpen ? "Sembunyikan panel kiri" : "Tampilkan panel kiri"} />}
-        <div className="min-w-0 flex-1">{tabBar}</div>
-      </div>
+      {tabBar(adaPanel && <IconButton icon={sideOpen ? PanelLeftClose : PanelLeftOpen} onClick={toggleSide} testId="tanya-side-toggle" aria-expanded={sideOpen}
+        label={sideOpen ? "Sembunyikan panel kiri" : "Tampilkan panel kiri"} />)}
       <div className={`tanya-layout${sideOpen && adaPanel ? "" : " side-hidden"}`} data-testid="tanya-layout">
         {sideOpen && adaPanel && <aside ref={sideRef} className="tanya-side" data-testid="tanya-side">{side}</aside>}
         <main className="tanya-main">{view === "cost" ? <div className="p-4"><TanyaCostView /></div>

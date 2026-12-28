@@ -62,7 +62,7 @@ JALUR_BAWAAN_GLOBAL = (
     "allocation.lot_mode", "allocation.lot_selection", "allocation.location_pref", "allocation.allow_intercompany",
     "allocation.allow_partial", "allocation.dye_lot_strict",
     # Tampilan (EPIC 0 F4/F5).
-    "ui.show_coming_soon", "ui.coming_soon_collapsed",
+    "ui.show_coming_soon", "ui.coming_soon_collapsed", "ui.menu_produksi_sendiri",
     "role_home.admin", "role_home.manager", "role_home.sales", "role_home.warehouse",
     # Piutang & denda (EPIC 7A).
     "ar.denda_rate_pct_per_month", "ar.grace_days", "ar.aging_buckets",

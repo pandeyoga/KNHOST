@@ -152,15 +152,13 @@ export default function SampleOrdersView({ user, selectedEntity = "all", focusDo
 
   const bs = stats?.by_status || {};
   const tabBar = (
-    // Audit UI 24 Okt (121) — sub-tab memakai tab-bar standar; fase 3 · P3 (L-01/L-04): PageTabs baku (satu baris
-    // bergulir di HP) dan tombol Buat di luar bilah tab (dulu ikut menggeser bilah di 390 px).
-    <div className="flex min-w-0 flex-wrap items-end gap-2">
-      <PageTabs className="!mb-0 min-w-0 flex-1" value={tab} onChange={setTab} ariaLabel="Pesanan sample"
-        tabTestId={(k) => `sample-tab-${k}`} tabs={TABS.map(([k, l]) => ({ key: k, label: l }))} />
-      {canCreateCat && <Button jenis="utama" icon={Plus} className="mb-1.5" testId="sample-catalogue-create" onClick={() => setShowCat(true)}>Buat sample katalog</Button>}
+    <>
+      <PageTabs value={tab} onChange={setTab} ariaLabel="Pesanan sample"
+        tabTestId={(k) => `sample-tab-${k}`} tabs={TABS.map(([k, l]) => ({ key: k, label: l }))}
+        aksi={canCreateCat && <Button jenis="utama" icon={Plus} testId="sample-catalogue-create" onClick={() => setShowCat(true)}>Buat sample katalog</Button>} />
       <CatalogueCreateModal open={showCat} onClose={() => setShowCat(false)} entityId={selectedEntity !== "all" ? selectedEntity : ""}
         onCreated={(so) => { flash(`${so.number} (katalog) dibuat.`); setTab("orders"); load(); }} />
-    </div>
+    </>
   );
   if (tab !== "orders") {
     return (

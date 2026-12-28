@@ -42,7 +42,7 @@ export default function StockOpnameTab({
     <div data-testid="wms-opname-tab" className="grid min-w-0 grid-cols-1 gap-3">
       {metode.length > 1 && (
         <div data-testid={rfidAllowed ? "wms-opname-method-row" : "wms-opname-register-row"} role="group" aria-label="Cara opname"
-          className="flex flex-wrap items-center gap-2 text-fs-13">
+          className="kn-toolbar text-fs-13">
           <span className="text-kn-text-2">Cara opname:</span>
           {metode.map((m) => (
             <Button key={m.key} kecil aria-pressed={active === m.key} title={m.title} testId={`wms-opname-method-${m.key}`}

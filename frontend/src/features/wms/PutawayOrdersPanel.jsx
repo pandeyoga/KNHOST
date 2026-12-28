@@ -212,7 +212,7 @@ export default function PutawayOrdersPanel({ whId, selectedEntity }) {
 
       {whId && (
         <section className="space-y-2">
-          <h3 className="text-fs-14 font-bold">Siap dibuatkan perintah dari {suggest?.warehouse_from?.name || "gudang ini"} ({formatQty(suggest?.ready_count ?? 0)} roll)</h3>
+          <ListToolbar judul={<span>Siap dibuatkan perintah dari {suggest?.warehouse_from?.name || "gudang ini"} ({formatQty(suggest?.ready_count ?? 0)} roll)</span>} />
           <ResponsiveTable testId="pa-suggest" rows={groups} rowKey={groupKey} rowTestId={(g) => `pa-group-${nomor(g)}`} what="roll siap simpan" loading={listState.loading}
             empty="Tidak ada roll yang siap. Roll harus punya tag yang sudah dicek atau label yang sudah dipindai."
             actions={(g) => <Button kecil testId={`pa-create-${nomor(g)}`} disabled={busy || !(g.candidates || []).length} onClick={() => createPA(g)}>Buat perintah</Button>}

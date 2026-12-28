@@ -106,6 +106,10 @@
 
 /* — Pager baku (PaginationBar): "1–20 dari 95 pesanan" … [20 per halaman] ‹ Halaman 1 dari 5 › — tanpa kotak — */
 .kn-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; }
+/* Berdiri sendiri di halaman (galeri, papan): kartunya sendiri, tidak melayang di latar. Di dalam tabel dan kartu tetap polos. */
+:is(#main-content, .m-shell main) .kn-pager:not(:is(.rt, .rt-foot, td, .section-card, .kn-bagian, .form-section, .kn-daftar, .m-card, .kn-toolbar, .kn-papan-kolom, .border, .bg-white, [role="dialog"]) .kn-pager) {
+  margin-top: 12px; padding: 8px 12px; background: var(--kn-side); border: 1px solid var(--kn-line); border-radius: var(--r-lg); box-shadow: var(--kn-shadow-card);
+}
 .kn-pager-info { font-size: var(--fs-13); line-height: var(--lh-13); color: var(--kn-text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .kn-pager-info strong { font-weight: 500; }
 .kn-pager-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

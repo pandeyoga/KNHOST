@@ -118,20 +118,20 @@ export default function ContractsView({ currentUser, selectedEntity, focusDoc, o
   return (
     <div data-testid="supplier-contracts-view" className="view-container">
       <PageHeader title={<span data-testid="contracts-title">Kontrak Harga</span>}
-        help="Tarif, susut wajar, dan masa berlaku yang disepakati dengan mitra makloon dan pemasok. Dipakai otomatis saat membuat order makloon dan PO. Bila jumlahnya juga disepakati, pakai Kontrak Pembelian."
-        actions={<>
-          {/* D-23 — harga antar-PT diisi di satu layar; manajer & gudang memakai tab `supplier-internal-prices`. */}
-          {antarPt && <Button testId="contracts-internal-link" onClick={() => go(canOpen("internal-prices") ? "internal-prices" : "supplier-internal-prices")}>
-            {kurang ? `Harga antar-PT (${kurang} belum diisi)` : "Harga antar-PT"}</Button>}
-          {can(perms, "settings", "view") && <Button testId="contracts-policy-button" onClick={() => openConfig({ group: "makloon", key: "makloon.contract_mode" })}>Aturan makloon</Button>}
-        </>} />
+        help="Tarif, susut wajar, dan masa berlaku yang disepakati dengan mitra makloon dan pemasok. Dipakai otomatis saat membuat order makloon dan PO. Bila jumlahnya juga disepakati, pakai Kontrak Pembelian." />
       <OkNotice message={notice} onDismiss={() => setNotice("")} testId="contracts-notice" />
       <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="contracts-error" />
       <FocusNotice {...fokus} testId="contracts-focus-notice" />
       <MetricRow testId="contracts-stats" items={[kartu("makloon", "Kontrak makloon"), kartu("purchase", "Kontrak pembelian"),
         { label: "Berakhir 30 hari lagi", value: h.raw?.segera_berakhir ?? 0, testId: "contracts-metric-segera", tone: h.raw?.segera_berakhir ? "warning" : undefined, active: segera, onClick: () => setSegera(!segera) }]} />
       <ListToolbar testId="contracts-toolbar" count={`${h.total} kontrak`}
-        actions={can(perms, "supplier_contract", "create") && <Button jenis="utama" icon={Plus} testId="contracts-create-button" onClick={() => setForm({ kontrak: null })}>Buat kontrak</Button>}>
+        actions={<>
+          {/* D-23 — harga antar-PT diisi di satu layar; manajer & gudang memakai tab `supplier-internal-prices`. */}
+          {antarPt && <Button testId="contracts-internal-link" onClick={() => go(canOpen("internal-prices") ? "internal-prices" : "supplier-internal-prices")}>
+            {kurang ? `Harga antar-PT (${kurang} belum diisi)` : "Harga antar-PT"}</Button>}
+          {can(perms, "settings", "view") && <Button testId="contracts-policy-button" onClick={() => openConfig({ group: "makloon", key: "makloon.contract_mode" })}>Aturan makloon</Button>}
+          {can(perms, "supplier_contract", "create") && <Button jenis="utama" icon={Plus} testId="contracts-create-button" onClick={() => setForm({ kontrak: null })}>Buat kontrak</Button>}
+        </>}>
         <SearchInput testId="contracts-search" placeholder="Cari nomor, mitra, atau barang" value={cari} onChange={setCari} />
         <FilterSelect testId="contracts-filter" ariaLabel="Jenis" value={jenis} onChange={(v) => { setSegera(false); setJenis(v || ""); }}
           options={[{ key: "", label: "Mitra dan pemasok", count: jumlah(NYATA) }, ...Object.entries(JENIS).map(([k, label]) => ({ key: k, label, count: jumlah(k) })),

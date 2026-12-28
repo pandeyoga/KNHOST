@@ -24,6 +24,7 @@ import { LIVE_FALLBACK_MS, useLiveStatus } from "../../hooks/useLive";
 import EntitySwitcher from "../../components/EntitySwitcher";
 import LiveStatusDot from "../../components/LiveStatusDot";
 import { showsLocationScope } from "../../components/LocationScopeBar";
+import { daftarTempatTab } from "../../hooks/useTempatTab";
 import { daftarKembali } from "../../utils/riwayatKembali";
 import { NotifSheet } from "../sales/mobile/MobileNotifSheet";
 import { syncPushSubscription } from "../sales/mobile/MobilePwa";
@@ -183,6 +184,7 @@ export default function MobileShell({
       )}
 
       <main ref={mainRef} className={`m-main ${active.flush ? "m-flush" : ""}`} data-testid={`${ids.view}${active.id}`}>
+        <div ref={daftarTempatTab} className="hub-tabs-wrap no-print" />
         <OfflineBanner />
         <PeringatanTerpotong kunci={active.id} />
         {topSlot}

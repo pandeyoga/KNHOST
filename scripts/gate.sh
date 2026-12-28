@@ -274,10 +274,10 @@ STATIK=(
   # INV-NAV-02 = registri alias layar (config/viewAliases.js): tujuan nyata, rute cadangan, hak peran tidak hilang.
   "guard:custom_modals SELF-TEST (ratchet dua arah, 9 kasus)|python scripts/guardrails/verify_custom_modals.py --self-test"
   "guard:custom_modals (INV-UI-11, pop-up buatan sendiri hanya boleh berkurang)|python scripts/guardrails/verify_custom_modals.py"
-  # MN-T1 — berkas yang sama kini juga menjaga INV-UI-13 (maks 6 tab tampak per hub, baseline hub_tab_limit.json) dan
-  # INV-UI-14 (komponen tab hub tampak tanpa PageTabs/kelas tab-bar, baseline third_level_tabs.json).
-  "guard:page_tabs SELF-TEST (ratchet dua arah + batas tab hub + tab tingkat ketiga, 14 kasus)|python scripts/guardrails/verify_page_tabs.py --self-test"
-  "guard:page_tabs (INV-UI-12/13/14, tab maks 2 tingkat · maks 6 tab per hub · tanpa tab tingkat ketiga)|python scripts/guardrails/verify_page_tabs.py"
+  # MN-T1 — berkas yang sama kini juga menjaga INV-UI-13 (maks 7 tab tampak per hub, baseline hub_tab_limit.json) dan
+  # INV-UI-14 (satu bentuk tab: bilah atas, lalu kepala kartu; U09).
+  "guard:page_tabs SELF-TEST (ratchet dua arah + batas tab hub + tab tingkat ketiga, 20 kasus)|python scripts/guardrails/verify_page_tabs.py --self-test"
+  "guard:page_tabs (INV-UI-12/13/14, tab maks 2 tingkat · maks 7 tab per hub · satu bentuk tab)|python scripts/guardrails/verify_page_tabs.py"
   # Des 2026 (unit U1) — layar memakai komponen baku (docs/gelombang-besar/KOMPONEN.md): tabel, isian, pop-up, tombol
   # berwarna, dan hex buatan sendiri per berkas hanya boleh TURUN (baselines/ui_baku.json).
   "guard:ui_baku SELF-TEST (ratchet dua arah, 13 kasus)|python scripts/guardrails/verify_ui_baku.py --self-test"

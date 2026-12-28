@@ -50,12 +50,14 @@ export default function SocialAccounts({ currentUser, selectedEntity = "all" }) 
 
   return (
     <div className="grid grid-cols-1 gap-3" data-testid="mkt-accounts">
-      <PageHeader icon={AtSign} title="Akun Sosmed" testId="mkt-accounts-head"
-        actions={canCreate ? <Button jenis="utama" icon={Plus} onClick={() => setEditing({})} testId="mkt-new-account">Akun baru</Button> : null} />
+      <PageHeader icon={AtSign} title="Akun Sosmed" testId="mkt-accounts-head" />
       <Kotak testId="mkt-accounts-card" kelasIsi="grid grid-cols-1 gap-3">
           <ListToolbar testId="mkt-accounts-bilah"
             count={<span data-testid="mkt-accounts-count">{tampil.length} akun · {berisi(tampil.map((a) => a.entity_name)).length} badan usaha</span>}
-            actions={<HelpTip text={`Akun sosial media resmi tiap badan usaha. Akun baru dibuat untuk ${meta?.active_entity_name || "badan usaha aktif"}.`} />}>
+            actions={<>
+              <HelpTip text={`Akun sosial media resmi tiap badan usaha. Akun baru dibuat untuk ${meta?.active_entity_name || "badan usaha aktif"}.`} />
+              {canCreate && <Button jenis="utama" icon={Plus} onClick={() => setEditing({})} testId="mkt-new-account">Akun baru</Button>}
+            </>}>
             <SearchInput value={saring.q} onChange={pilih("q")} placeholder="Cari akun" testId="mkt-accounts-search" />
             {daftarPt.length > 1 && <FilterSelect value={saring.pt} onChange={pilih("pt")} ariaLabel="Badan usaha" testId="mkt-accounts-pt"
               options={[{ key: "", label: "Semua badan usaha" }, ...daftarPt.map((p) => ({ key: p, label: p, count: rows.filter((a) => a.entity_name === p).length }))]} />}

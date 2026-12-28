@@ -39,7 +39,7 @@ export function EscalationPanel({ esc = {}, stats = {}, perms, saving, onSave })
   const submit = () => kirim(() => onSave({ enabled: form.enabled, after_hours: Number(form.after_hours), min_severity: form.min_severity,
     max_level: Number(form.max_level) }), () => setForm(null));
   return (
-    <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-fs-13" data-testid="esc-panel">
+    <div className="kn-toolbar gap-x-3 text-fs-13" data-testid="esc-panel">
       <span>{aktif ? <>Belum dibaca lebih dari <b>{esc.after_hours ?? 8} jam</b> naik ke atasan.</> : "Pemberitahuan yang belum dibaca tidak naik ke atasan."}</span>
       {aktif ? (
         <span className="text-kn-text-2">

@@ -181,7 +181,7 @@ export default function RoleRealityPanel({ canManage = false, onChanged, onError
 
       {/* G5-02 — daftar kode kegiatan yang belum dikenali: rincian teknis, terlipat. */}
       {unmapped.length > 0 && (
-        <details className="mt-2 text-fs-12 text-kn-text-2" data-testid="role-reality-unmapped">
+        <details className="section-card section-pad mt-3 text-fs-12 text-kn-text-2" data-testid="role-reality-unmapped">
           <summary className="cursor-pointer">Daftar teknis kegiatan yang belum dikenali ({unmapped.length})</summary>
           <p className="mt-1 break-words">{unmapped.map((u) => u.action).join(", ")}</p>
         </details>

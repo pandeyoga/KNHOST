@@ -5,8 +5,8 @@
 import { useEffect, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
-import Button from "../../../components/Button";
 import ErrorNotice from "../../../components/ErrorNotice";
+import { BarisKerja, Kotak } from "../../../components/Kotak";
 import { formatQty } from "../../../utils/formatters";
 import { ORDER_STAGES } from "../../orders/orderListParts";
 import { rupiah } from "./penjualanApi";
@@ -51,53 +51,42 @@ export default function KeadaanPesanan({ milikSendiri = false, onTahap, onPesana
   const maks = Math.max(0, ...tahap.map((s) => s.n));
   const perlu = t?.action_needed || [];
   return (
-    <section className="grid gap-4 border-t border-kn-divider pt-4 lg:grid-cols-2" aria-label="Keadaan pesanan" data-testid="penjualan-keadaan">
-      <div className="min-w-0">
-        <h2 className="text-fs-15 font-semibold text-kn-text">Keadaan pesanan sekarang</h2>
+    <section className="grid gap-4 lg:grid-cols-2" aria-label="Keadaan pesanan" data-testid="penjualan-keadaan">
+      <Kotak judul="Keadaan pesanan sekarang">
         <p className="mb-2 text-fs-12 text-kn-text-2">Semua tanggal, tanpa pesanan sample. Sama dengan daftar Pesanan.</p>
         {tahap.map((s) => (
           <Tahap key={s.key} label={s.label} n={s.n} maks={maks} testId={`penjualan-tahap-${s.testKey}`}
             onClick={onTahap ? () => onTahap({ stage: s.key }) : undefined} />
         ))}
-      </div>
-      <div className="min-w-0">
-        <h2 className="text-fs-15 font-semibold text-kn-text">Perlu tindakan</h2>
-        <div className="mt-2 flex flex-col">
-          <Perlu label="Menunggu persetujuan" n={Number(d.pending_count || 0)} testId="penjualan-perlu-persetujuan"
-            onClick={onTahap ? () => onTahap({ stage: ORDER_STAGES[1].key, status: "waiting_approval" }) : undefined} />
-          <Perlu label={`Barang yang ditahan lepas dalam ${d.expiring_soon_hours ?? 24} jam`} n={Number(d.expiring_soon_count || 0)}
-            testId="penjualan-perlu-lepas" onClick={onTahap ? () => onTahap({ stage: ORDER_STAGES[1].key, status: "reserved" }) : undefined} />
-        </div>
+      </Kotak>
+      <Kotak judul="Perlu tindakan">
+        <Perlu label="Menunggu persetujuan" n={Number(d.pending_count || 0)} testId="penjualan-perlu-persetujuan"
+          onClick={onTahap ? () => onTahap({ stage: ORDER_STAGES[1].key, status: "waiting_approval" }) : undefined} />
+        <Perlu label={`Barang yang ditahan lepas dalam ${d.expiring_soon_hours ?? 24} jam`} n={Number(d.expiring_soon_count || 0)}
+          testId="penjualan-perlu-lepas" onClick={onTahap ? () => onTahap({ stage: ORDER_STAGES[1].key, status: "reserved" }) : undefined} />
         {perlu.length > 0 && (
-          <ul className="mt-2 flex flex-col" data-testid="penjualan-perlu-daftar">
+          <div className="mt-2" data-testid="penjualan-perlu-daftar">
             {perlu.map((a) => (
-              <li key={a.order_id} className="border-t border-kn-divider">
-                <button type="button" className="kn-baris-klik"
-                  onClick={() => onPesanan?.({ so_id: a.order_id, nomor: a.number })} data-testid={`penjualan-perlu-${a.order_id}`}>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-fs-13 font-semibold text-kn-text">{a.number} {a.customer_name}</span>
-                    <span className="block text-fs-12 text-kn-text-2">{a.reason}, {rupiah(a.amount)} termasuk PPN</span>
-                  </span>
-                  <ChevronRight size={14} className="shrink-0 text-kn-text-2" aria-hidden="true" />
-                </button>
-              </li>
+              <BarisKerja key={a.order_id} nama={`${a.number} ${a.customer_name}`} ket={`${a.reason}, ${rupiah(a.amount)} termasuk PPN`}
+                onClick={() => onPesanan?.({ so_id: a.order_id, nomor: a.number })} testId={`penjualan-perlu-${a.order_id}`} />
             ))}
-          </ul>
+          </div>
         )}
         {t && t.action_total > perlu.length && (
-          <p className="mt-1 text-fs-12 text-kn-text-2">{formatQty(perlu.length)} dari {formatQty(t.action_total)} pesanan milik Anda.</p>
+          <p className="mt-2 text-fs-12 text-kn-text-2">{formatQty(perlu.length)} dari {formatQty(t.action_total)} pesanan milik Anda.</p>
         )}
-      </div>
+      </Kotak>
     </section>
   );
 }
 
+/** Ada yang menunggu = baris yang bisa ditekan (berpanah, sama dengan tahap di sebelahnya); nol = keterangan saja. */
 function Perlu({ label, n, onClick, testId }) {
+  if (onClick && n > 0) return <BarisKerja nama={label} nilai={formatQty(n)} onClick={onClick} testId={testId} />;
   return (
-    <div className="flex min-h-9 items-center gap-2 px-1 text-fs-13 text-kn-text" data-testid={testId}>
+    <div className="flex min-h-10 items-center gap-2 border-b border-kn-divider text-fs-13 text-kn-text-2" data-testid={testId}>
       <span className="min-w-0 flex-1">{label}</span>
       <b className="tabular-nums">{formatQty(n)}</b>
-      {onClick && n > 0 && <Button jenis="teks" kecil onClick={onClick} testId={`${testId}-buka`}>Lihat</Button>}
     </div>
   );
 }

@@ -23,7 +23,7 @@ KUNCI_TERBUKA = ["finance.default_payment_term_code", "inventory.min_cut_qty", "
                  "sales.allow_order_discount", "tax.ppn_rate", "tax.ppn_mode", "tax.dpp_nilai_lain",
                  "allocation.roll_pick_sales", "purchasing.allow_item_discount", "purchasing.allow_order_discount",
                  "purchasing.bill_price_tolerance_percent", "purchasing.bill_qty_tolerance_percent",
-                 "ui.show_coming_soon", "ui.coming_soon_collapsed"]
+                 "ui.show_coming_soon", "ui.coming_soon_collapsed", "ui.menu_produksi_sendiri"]
 # KF-T6 — 57 kunci `kontrol.*` (izin `settings.manage`) didaftarkan sesudah KF-T1: ikut terhitung di U02/U04. Sakelar
 # lama `amendment.dual_control` (izin `settings.manage`) menjadi `not_used` → tidak bisa diubah siapa pun (−1 di U02).
 KFT6_KUNCI = 57
@@ -329,6 +329,8 @@ GB4B_KUNCI = 2
 GBP1A_KUNCI = 1
 #: GQ-1 — QC pesanan (`qc.pesanan_sebelum_muat`, `qc.pesanan_contoh_gagal_semua`), berizin `settings.manage`.
 GQ1_KUNCI = 2
+# TAMPILAN-2 (U04, 28 Des) — `ui.menu_produksi_sendiri` (izin `settings.manage`): menu produksi sendiri tampil atau tidak.
+TPL2_KUNCI = 1
 #: G2-D — `allocation.allow_intercompany` dan `allocation.allow_partial` tidak pernah dibaca mesin: ditandai tidak dipakai.
 GB2D_TIDAK_DIPAKAI = 2
 
@@ -377,7 +379,7 @@ async def test_U02_bisa_ubah_232_kunci(klien, akun, sesi, peran_tanpa_acuan):
         + G5B_KUNCI_KONTROL + G5B_KUNCI + G6A_KUNCI + G6D_KUNCI + G6B_KUNCI + PLG4_KUNCI + PLB5_KUNCI + PLB9_KUNCI + PLB9_KUNCI_KONTROL \
         + BSK10_KUNCI_KONTROL + ADP_KUNCI_KONTROL + G8A_KUNCI + KUNJUNGAN_KUNCI + GB1I_KUNCI \
         + GB1D_KUNCI - GB1D_TIDAK_DIPAKAI + LAMA_TAHAP_KUNCI + GB6B_KUNCI + GB8B_KUNCI + GB4A_KUNCI + GB3C_KUNCI \
-        + GB2C_KUNCI - GB2D_TIDAK_DIPAKAI + GQ1_KUNCI
+        + GB2C_KUNCI - GB2D_TIDAK_DIPAKAI + GQ1_KUNCI + TPL2_KUNCI
 
 
 async def test_U03_lapisan_grup_tetap_untuk_lintas_pt(klien, akun, sesi, peran_tanpa_acuan):
@@ -427,7 +429,7 @@ async def test_U04_lihat_saja_tidak_bisa_ubah(klien, akun, sesi, peran_tanpa_acu
         + RQC_KUNCI \
         + ADP_KUNCI + ADP_KUNCI_KONTROL + G8A_KUNCI + KUNJUNGAN_KUNCI + GB1I_KUNCI \
         + GB1D_KUNCI + LAMA_TAHAP_KUNCI + GB6B_KUNCI + G9A_KUNCI + GB8B_KUNCI + GB4A_KUNCI + GB3C_KUNCI + GB2C_KUNCI + GB4B_KUNCI \
-        + GBP1A_KUNCI + GQ1_KUNCI
+        + GBP1A_KUNCI + GQ1_KUNCI + TPL2_KUNCI
 
 
 async def test_U05_manajer_kosong_tidak_lagi_lewat_nama_peran(klien, akun, sesi, peran_manajer_kosong):

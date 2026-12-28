@@ -11,6 +11,7 @@ import { useEffect, useState } from "react";
 import { Info } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { HelpTip } from "../../components/ListPageParts";
+import ListToolbar from "../../components/ListToolbar";
 import { canCurrent } from "../../config/roles";
 import { SettingsBrowser, SettingsNotice, useSettingsBrowser } from "../settings/config/SettingsHub";
 
@@ -63,9 +64,8 @@ function KartuBatas({ selectedEntity, entities }) {
 
 export default function ReturnGeneralLimits({ selectedEntity, entities = [] }) {
   return (
-    <section className="cfg-hub cfg-group-view mt-5" data-testid="return-general-limits">
-      <h3 className="cfg-section-title flex items-center gap-1">Batas retur umum
-        <HelpTip text={PENJELASAN} testId="return-limits-help" label="Tentang batas retur umum" /></h3>
+    <section className="cfg-hub cfg-group-view mt-4" data-testid="return-general-limits">
+      <ListToolbar judul="Batas retur umum"><HelpTip text={PENJELASAN} testId="return-limits-help" label="Tentang batas retur umum" /></ListToolbar>
       {bolehBaca() ? <KartuBatas selectedEntity={selectedEntity} entities={entities} /> : <ReadOnlyLimits />}
     </section>
   );

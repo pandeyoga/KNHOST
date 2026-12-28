@@ -126,7 +126,7 @@ export default function PenyimpananFotoPanel() {
     { key: "awan", header: "Di Cloudflare", align: "right", render: (j) => jumlah(j.awan, j.awan_ukuran), priority: 2 },
   ];
   return (
-    <div className="grid gap-5">
+    <div className="grid gap-3">
       <LayananBagian testId="foto-awan-panel" judul="Penyimpanan foto" keadaan={k.label} tone={k.tone} keadaanTestId="foto-awan-keadaan"
         guna="Foto disimpan di server. Bila tempat di server mulai penuh, foto bisa disimpan di Cloudflare R2. Tanpa kunci di bawah, tidak ada yang berubah."
         loading={!d} err={err} onRetry={!d && !loading ? load : undefined} onTutupErr={() => setErr("")} errTestId="foto-awan-galat">

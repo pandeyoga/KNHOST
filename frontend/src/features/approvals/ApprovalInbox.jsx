@@ -31,6 +31,7 @@ import { actorLabel } from "../../utils/actorLabel";
 import { MUAT_ULANG_EVENT } from "../../utils/refreshSignal";
 import ApprovalDecisionModal from "./ApprovalDecisionModal";
 import ApprovalQueuePanel, { kolomAntrean } from "./ApprovalQueuePanel";
+import { Bagian, Kotak } from "../../components/Kotak";
 import ApprovalTypeList from "./ApprovalTypeList";
 import MyApprovalsPanel from "./MyApprovalsPanel";
 import { KIND_META, loadInbox, butuhLabel } from "./approvalInboxData";
@@ -163,10 +164,10 @@ export default function ApprovalInbox({ currentUser, onNavigate, onOpenDocument 
         </div>
       )}
 
-      <div className="grid gap-x-5 gap-y-3 lg:grid-cols-[218px_minmax(0,1fr)]">
-        <div className="min-w-0">
+      <div className="grid gap-x-5 gap-y-3 lg:grid-cols-[236px_minmax(0,1fr)]">
+        <Kotak judul="Jenis persetujuan" tepi kelasIsi="p-2 lg:pb-3" className="self-start" testId="approval-inbox-jenis-kotak">
           {backlog && (
-            <p className="mb-3 px-2 text-fs-13 text-kn-text-2" data-testid="approval-inbox-backlog">
+            <p className="mb-2 px-2 pt-1 text-fs-13 text-kn-text-2 lg:mb-3" data-testid="approval-inbox-backlog">
               <b className="text-kn-text tabular-nums" data-testid="approval-inbox-backlog-total">{backlog.total}</b> menunggu keputusan
               {elsewhere > 0 && (
                 <span className="block" data-testid="approval-inbox-backlog-elsewhere">{items.length} diputus di sini, {elsewhere} dari jenis lain</span>
@@ -176,7 +177,7 @@ export default function ApprovalInbox({ currentUser, onNavigate, onOpenDocument 
           <ApprovalTypeList groups={groups} value={tab} onChange={setTab} testId="approval-inbox-tabs" />
           <FilterSelect className="!w-full lg:!hidden" testId="approval-inbox-jenis" ariaLabel="Jenis persetujuan" value={tab} onChange={setTab}
             options={groups.flatMap((g) => g.items.map(({ key, label, count }) => ({ key, label, count })))} />
-        </div>
+        </Kotak>
 
         <div className="min-w-0">
           {tab === "matrix" && showMatrix && <MyApprovalsPanel currentUser={currentUser} embedded />}
@@ -227,8 +228,7 @@ export default function ApprovalInbox({ currentUser, onNavigate, onOpenDocument 
           )}
 
           {tab === "all" && othersOldest.length > 0 && (
-            <section className="mt-6" data-testid="approval-inbox-others">
-              <h2 className="mb-2 text-fs-14 font-semibold text-kn-text">Paling lama menunggu di jenis lain</h2>
+            <Bagian judul="Paling lama menunggu di jenis lain" className="mt-3" testId="approval-inbox-others">
               <ResponsiveTable testId="approval-inbox-others-table" columns={kolomAntrean({ perms, jenis: true })} what="dokumen"
                 rows={semuaLain ? othersOldest : othersOldest.slice(0, CUPLIKAN)} rowKey={(o) => `${o.key}-${o.id}`}
                 rowTestId={(o) => `approval-inbox-other-${o.id}`} onRowClick={(o) => setTab(o.key === "amendment" ? "amendment" : LAIN + o.key)}
@@ -243,7 +243,7 @@ export default function ApprovalInbox({ currentUser, onNavigate, onOpenDocument 
                     </Button>
                   </div>
                 )} />
-            </section>
+            </Bagian>
           )}
         </div>
       </div>

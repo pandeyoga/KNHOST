@@ -218,18 +218,7 @@ export default function ContraBonsView({ currentUser, selectedEntity, entities =
     <div className="view-container" data-testid="contra-bons-view">
       <PageHeader icon={Receipt} title="Kontrabon" testId="cb-head"
         subtitle={"Banyak faktur satu pemasok digabung jadi satu tanda terima dan satu pembayaran. Satu faktur hanya boleh berada "
-          + "di satu kontrabon berjalan, dan satu nota debit atau uang muka hanya bisa dipotong sekali."}
-        actions={(
-          <>
-            <IconButton icon={loading ? Loader2 : RefreshCw} label="Muat ulang" testId="cb-refresh" onClick={refreshAll} />
-            {canWrite && (
-              <EntityGatedButton selectedEntity={selectedEntity} what="membuat kontrabon" className="primary-button"
-                data-testid="cb-new" onClick={() => openCreate("")}>
-                <Plus size={14} /> Kontrabon baru
-              </EntityGatedButton>
-            )}
-          </>
-        )} />
+          + "di satu kontrabon berjalan, dan satu nota debit atau uang muka hanya bisa dipotong sekali."} />
 
       {err && <ErrorNotice message={err} onRetry={refreshAll} onDismiss={() => setErr("")}
         testId="cb-error" />}
@@ -256,8 +245,18 @@ export default function ContraBonsView({ currentUser, selectedEntity, entities =
         ]} />
       )}
 
-      <PageTabs testId="cb-tabs" ariaLabel="Kontrabon" className="min-w-0" value={tab} onChange={setTab}
-        tabs={tabs.map((t) => ({ key: t.id, label: t.label, testId: `cb-tab-${t.id}` }))} />
+      <PageTabs testId="cb-tabs" ariaLabel="Kontrabon" value={tab} onChange={setTab}
+        tabs={tabs.map((t) => ({ key: t.id, label: t.label, testId: `cb-tab-${t.id}` }))} aksi={(
+          <>
+            <IconButton icon={loading ? Loader2 : RefreshCw} label="Muat ulang" testId="cb-refresh" onClick={refreshAll} />
+            {canWrite && (
+              <EntityGatedButton selectedEntity={selectedEntity} what="membuat kontrabon" className="primary-button"
+                data-testid="cb-new" onClick={() => openCreate("")}>
+                <Plus size={14} /> Kontrabon baru
+              </EntityGatedButton>
+            )}
+          </>
+        )} />
       <div>
         {tab === "list" && canSeeValue && (
           <>

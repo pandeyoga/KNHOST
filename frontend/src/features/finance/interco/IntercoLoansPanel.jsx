@@ -18,7 +18,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Banknote, Plus, RefreshCw, HandCoins } from "lucide-react";
 import { openFinanceCase } from "../cases/caseDeepLink";
 import axios, { API } from "../../../services/apiClient";
+import HelpTip from "../../../components/HelpTip";
 import KNSelect from "../../../components/KNSelect";
+import ListToolbar from "../../../components/ListToolbar";
 import FormModal from "../../../components/FormModal";
 import { apiErrorText } from "../../../utils/apiError";
 import { formatCurrency } from "../../../utils/formatters";
@@ -89,15 +91,6 @@ export default function IntercoLoansPanel({ entities = [], entityId = "", canWri
 
   return (
     <div className="space-y-3" data-testid="interco-loans-panel">
-      <p className="text-fs-12 leading-relaxed text-kn-text-2">
-        Pinjaman uang antar badan usaha dalam grup. Saat dicairkan, uang benar-benar
-        berpindah: <b>kas keluar di PT pemberi</b> & <b>kas masuk di PT penerima</b>, dengan
-        jurnal <b>Piutang/Utang Antar-Perusahaan</b> di masing-masing buku. Saldonya
-        tampil sebagai <b>saldo non-dagang</b> (diangsur, bukan di-netting) dan otomatis
-        dieliminasi di Konsolidasi Grup. Bunga tidak dihitung sistem — tulis
-        kesepakatannya di catatan bunga.
-      </p>
-
       {err && <div className="notice-bar danger" data-testid="loan-error"><span>{err}</span><button onClick={() => setErr("")}>×</button></div>}
       {msg && <div className="notice-bar success" data-testid="loan-notice"><span>{msg}</span><button onClick={() => setMsg("")}>×</button></div>}
 
@@ -107,14 +100,13 @@ export default function IntercoLoansPanel({ entities = [], entityId = "", canWri
         <Kpi label="Jumlah Dokumen" value={summary.total || 0} testid="loan-kpi-count" />
       </div>
 
-      <div className="flex items-center justify-end gap-2">
+      <div>
+      <ListToolbar testId="loan-toolbar" judul={<>Pinjaman antar-PT <HelpTip label="Tentang pinjaman antar-PT"
+        text="Saat dicairkan, uang benar-benar berpindah: kas keluar di PT pemberi dan kas masuk di PT penerima, dengan jurnal Piutang dan Utang Antar-Perusahaan di masing-masing buku. Saldonya diangsur, tidak saling dikurangkan, dan dieliminasi di Konsolidasi Grup. Bunga tidak dihitung sistem; tulis kesepakatannya di catatan bunga." /></>}
+        count={`${summary.total || 0} pinjaman`} actions={<>
         <IconButton icon={RefreshCw} label="Muat ulang" onClick={load} testId="loan-refresh" />
-        {canWrite && (
-          <Button jenis="utama" icon={Plus} testId="loan-create-btn" onClick={() => setShowCreate(true)}>Pinjaman baru
-          </Button>
-        )}
-      </div>
-
+        {canWrite && <Button jenis="utama" icon={Plus} testId="loan-create-btn" onClick={() => setShowCreate(true)}>Pinjaman baru</Button>}
+      </>} />
       <ResponsiveTable testId="loan-table" rows={items} rowTestId={(l) => `loan-row-${l.id}`} loading={loading} activeKey={focusId || undefined}
         what="pinjaman antar-PT" empty={<span data-testid="loan-empty">Belum ada pinjaman antar-PT.</span>} stickyActions columns={[
           { key: "number", header: "Nomor", mobile: "title", render: (l) => (
@@ -142,6 +134,7 @@ export default function IntercoLoansPanel({ entities = [], entityId = "", canWri
           return ["disbursed", "partially_repaid"].includes(l.status)
             ? <Button kecil testId={`loan-repay-${l.id}`} onClick={() => { setRepayFor(l); setRepayAmt(String(l.outstanding || "")); }}>Angsur</Button> : null;
         } : undefined} />
+      </div>
 
       {showCreate && (
         <CreateLoanModal entities={entities} defaultEntity={entityId}

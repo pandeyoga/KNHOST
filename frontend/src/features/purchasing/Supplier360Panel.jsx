@@ -9,7 +9,6 @@ import SupplierScorecard from "./SupplierScorecard";
 import AuditHistoryPanel from "../../components/AuditHistoryPanel";
 import EmptyState from "../../components/EmptyState";
 import ErrorNotice from "../../components/ErrorNotice";
-import FilterChips from "../../components/FilterChips";
 import PageTabs from "../../components/PageTabs";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import usePagedRows from "../../hooks/usePagedRows";
@@ -232,8 +231,8 @@ export default function Supplier360Panel({ supplierId, currentUser, selectedEnti
         {active === "rekening_koran" && <SupplierStatementTab supplier={data} currentUser={currentUser} selectedEntity={selectedEntity} />}
         {active === "lainnya" && (
           <div className="grid gap-2">
-            <FilterChips testId="supplier-360-other" ariaLabel="Lainnya" value={other} onChange={setOther}
-              options={[...OTHER, ...(canAudit ? [{ key: "changes", label: "Riwayat perubahan" }] : [])]} chipTestId={(k) => `supplier-360-other-${k}`} />
+            <PageTabs testId="supplier-360-other" ariaLabel="Lainnya" value={other} onChange={setOther}
+              tabs={[...OTHER, ...(canAudit ? [{ key: "changes", label: "Riwayat perubahan" }] : [])]} tabTestId={(k) => `supplier-360-other-${k}`} />
             {other === "profil" && <ProfilPemasok data={data} />}
             {other === "prices" && (
               <div className="space-y-3" data-testid="supplier-360-prices">
