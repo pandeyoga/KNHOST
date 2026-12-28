@@ -409,6 +409,11 @@ export function rowLink(row, queueId = "", desk = "sales_admin") {
       || ROLE_DESK_TARGET[row?.ref_type] || ROW_TARGET[row?.ref_type] || ROW_TARGET.sales_order;
     return { view: t.view, nav_id: t.nav_id, focus_type: t.focus_type, focus_id: row?.ref_id, number: row?.number, tab: t.tab };
   }
+  // PP-22 — tagihan yang dipegang kontrabon dibuka di kontrabonnya; biaya masuk di vouchernya.
+  if (desk === "finance" && queueId === "hutang_jatuh_tempo" && (row?.contra_bon_id || row?.ref_type === "landed_cost")) {
+    return { view: row.contra_bon_id ? "contra-bons" : "landed-cost", nav_id: "accounts-payable", focus_type: row.contra_bon_id ? "contra_bon" : "landed_cost",
+      focus_id: row.contra_bon_id || row.ref_id || "", number: row.contra_bon_id ? "" : row.number || "", tab: undefined };
+  }
   // G1-A (09-CC-05) — antrean hutang jatuh tempo mencampur PO dan tagihan: baris tagihan membuka Tagihan Pemasok.
   const byQueue = desk === "finance"
     ? ((queueId === "hutang_jatuh_tempo" && row?.ref_type === "vendor_bill" && ROW_TARGET.vendor_bill)

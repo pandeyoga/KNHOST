@@ -320,7 +320,7 @@ export default function FinanceDesk({ currentUser, selectedEntity = "all", onOpe
     if (r._queue === "jatuh_tempo" && r.customer_id && !r.reminded && can(perms, "order", "update")) {
       return { ...r, action: "Catat sudah ditagih", action_kind: "mark_reminded" };
     }
-    if (r._queue === "hutang_jatuh_tempo" && r.supplier_id && cardsEnabled && can(perms, "supplier", "view")) {
+    if (r._queue === "hutang_jatuh_tempo" && r.ref_type === "vendor_bill" && r.action === "Bayar" && r.supplier_id && cardsEnabled && can(perms, "supplier", "view")) {
       return { ...r, action: "Bayar", action_kind: "supplier_card" };
     }
     // F1 — satu tombol ke Rekonsiliasi Bank di kaki pop-up ("Buka layar penuh" bernama tujuannya). Kartu yang menyebut

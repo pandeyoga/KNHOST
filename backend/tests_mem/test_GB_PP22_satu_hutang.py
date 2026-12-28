@@ -130,7 +130,7 @@ async def test_lonceng_memakai_jatuh_tempo_yang_tertulis(db, d):
     await alert_service.job_ap_due()
     kabar = {n["ref"].split("#")[0].split(":")[1]: n async for n in db.notifications.find({"type": "ap_due"}, {"_id": 0})}
     assert d["maju"]["id"] not in kabar and not {b["id"] for b in d["lain"]} & set(kabar)
-    assert "5 hari lagi" in kabar[d["bon"]["id"]]["title"] and d["cb"].upper() in kabar[d["bon"]["id"]]["body"]
+    assert "5 hari lagi" in kabar[d["bon"]["id"]]["title"] and "jadwal kontrabonnya" in kabar[d["bon"]["id"]]["body"]
     assert "LEWAT 3 hari" in kabar[d["vid"]]["title"] and "Biaya masuk" in kabar[d["vid"]]["title"]
 
 
@@ -216,3 +216,18 @@ async def test_jatuh_tempo_tagihan_bisa_diganti_dengan_alasan(klien, db, d):
     assert r.status_code == 409 and d["cb"].upper() in r.json()["detail"], r.text   # jadwalnya milik kontrabon
     r = await klien.patch(f"/api/vendor-bills/{d['lain'][0]['id']}/jatuh-tempo", headers=d["h"], json={"due_date": hari(30), "reason": "mundur"})
     assert r.status_code == 409, r.text   # sudah lunas
+
+
+async def test_cek_harian_membandingkan_total_hutang_semua_layar(db, d, monkeypatch):
+    from services import cashflow_forecast_service as cf
+    from services import subledger_check_service as sc
+    per_layar = await sc.hutang_semua_layar(KSC)
+    assert len(per_layar) == 4 and len(set(per_layar.values())) == 1, per_layar
+    assert not [b for b in (await sc.periksa(KSC, simpan=False))["buku"] if b["buku"] == "hutang_layar"]
+
+    async def menyimpang(_q):
+        return {"total_outflow": per_layar["Hutang › Tagihan"] / 100 - JT}
+    monkeypatch.setattr(cf, "cashflow_forecast", menyimpang)   # satu layar kembali menghitung sendiri
+    hasil = await sc.periksa(KSC, simpan=False)
+    (b,) = [b for b in hasil["buku"] if b["buku"] == "hutang_layar"]
+    assert (hasil["status"], b["status"], b["selisih"], b["catatan"]) == ("merah", "merah", -JT, "Berbeda dari Hutang › Tagihan: Perkiraan arus kas.")

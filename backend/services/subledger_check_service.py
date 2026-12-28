@@ -269,6 +269,32 @@ async def _pembantu(entity_id: str, tanggal: str) -> Dict[str, Dict[str, int]]:
     return out
 
 
+async def hutang_semua_layar(entity_id: str) -> Dict[str, int]:
+    """PP-22 — total hutang terbuka satu PT (sen) menurut tiap layar yang menyebutnya. Semuanya dari `open_payables`, jadi harus sama; cek harian
+    membandingkannya supaya pembaca yang menyimpang ketahuan besoknya."""
+    from services import ap_party_service, cashflow_forecast_service, finance_tower_service
+    from services.vendor_bill_service import open_payables
+    q = {"entity_id": entity_id}
+    per_pemasok = (await ap_party_service.supplier_rows(q))["rows"]
+    return {"Hutang › Tagihan": sum(to_cents(x["fin"]["outstanding"]) for x in await open_payables(q)),
+            "Hutang per Pemasok": sum(to_cents(r["outstanding"]) for r in per_pemasok),
+            "Posisi Keuangan": to_cents((await finance_tower_service._ap_summary(q))["outstanding"]),   # noqa: SLF001
+            "Perkiraan arus kas": to_cents((await cashflow_forecast_service.cashflow_forecast(q))["total_outflow"])}
+
+
+def _baris_layar(per_layar: Dict[str, int], tol: int) -> Optional[Dict[str, Any]]:
+    """Baris hasil untuk layar yang totalnya menyimpang; None bila semuanya sama."""
+    patokan = next(iter(per_layar.values()))
+    beda = [(nama, sen) for nama, sen in per_layar.items() if abs(sen - patokan) > tol]
+    if not beda:
+        return None
+    selisih = max((sen - patokan for _n, sen in beda), key=abs)
+    return {"buku": "hutang_layar", "label": "Total hutang di semua layar", "akun": [], "saldo_akun": from_cents(patokan + selisih),
+            "saldo_pembantu": from_cents(patokan), "selisih": from_cents(selisih), "terjelaskan": [], "tak_terjelaskan": from_cents(selisih),
+            "tanpa_pihak": {"jumlah": 0, "nilai": 0.0, "contoh": []}, "per_pihak": [], "status": "merah",
+            "catatan": "Berbeda dari Hutang › Tagihan: " + ", ".join(nama for nama, _s in beda) + "."}
+
+
 async def _pelanggan_titipan_lama() -> List[str]:
     """Pelanggan yang titipan LAMA-nya (`deposit_balance` − Σ buku titipan per PT, G5-A) belum dipetakan per PT."""
     from services import customer_deposit_service as cds
@@ -375,6 +401,8 @@ async def periksa(entity_id: str, tanggal: str = "", *, simpan: bool = True) -> 
             "per_pihak": [{"party_id": p, "nama": nama.get(p, ""), "buku_besar": from_cents(g["per_pihak"].get(p, 0)),
                            "pembantu": from_cents(s.get(p, 0)), "selisih": from_cents(d)} for p, d in beda],
             "status": status, "catatan": CATATAN_BELUM_PINDAH if lewat else ""})
+    if (layar := _baris_layar(await hutang_semua_layar(entity_id), tol)):
+        hasil.append(layar)
     status_pt = max((b["status"] for b in hasil), key=lambda x: PERINGKAT[x]) if hasil else "hijau"
     if status_pt == "lewat":
         status_pt = "hijau"
