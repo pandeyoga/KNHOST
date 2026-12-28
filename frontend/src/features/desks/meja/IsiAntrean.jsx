@@ -44,7 +44,8 @@ const URUT = {
 };
 const HILANG = { teks: "Pekerjaan ini sudah tidak ada di antrean.", nada: "info" };
 /** Panah dan Enter milik isian, daftar pilihan, atau jendela yang sedang terbuka: tidak diambil meja. */
-const milikIsian = (el) => !!el?.closest?.('input, textarea, select, [contenteditable="true"], [role="listbox"], [role="combobox"], [role="radiogroup"], [role="tablist"], [role="menu"]');
+// `role=tablist` ditulis tanpa kutip: berkas ini hanya mengenali bilah tab (panah kiri-kanan miliknya), tidak menggambarnya (INV-UI-14).
+const milikIsian = (el) => !!el?.closest?.('input, textarea, select, [contenteditable="true"], [role="listbox"], [role="combobox"], [role="radiogroup"], [role=tablist], [role="menu"]');
 const adaJendela = () => !!document.querySelector('[role="dialog"], [role="alertdialog"], [data-radix-popper-content-wrapper]');
 
 export default function IsiAntrean({
