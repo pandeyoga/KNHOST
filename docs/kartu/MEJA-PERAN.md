@@ -17,6 +17,7 @@ Satu keputusan satu transaksi: pemenuhan (`fulfillment_plan_service.decide_plan`
 
 ## 4. Siapa lagi yang memanggil
 HP Sales (Meja Admin Sales), HP MD, HP gudang (di bawah "Menunggu keputusan Anda"), dan HP Admin Sample memakai layar yang sama dengan tiga langkah. Kotak Kerja dan Beranda membaca antrean yang sama. Pusat Persetujuan, Beranda, dan pengingat lonceng memakai saringan "perlu diperiksa" yang sama (`so_release_service.PERLU_DIPERIKSA`). Tanya KN dan impor: tidak ada.
+Pemilih lokasi (T-41): satu gudang atau lokasi dipilih = Meja Gudang, dan jumlahnya di Kotak Kerja, hanya memuat pekerjaan di sana untuk semua PT penugasannya (`lingkup_gudang.cakupan_meja_gudang`). Dokumen yang gudangnya belum diketahui tampil di "Semua gudang".
 
 ## 5. Yang ikut berubah
 Dokumen, stok, uang, jurnal: tidak ada. Angka "Pesanan perlu diperiksa" di Pusat Persetujuan, Beranda, dan pengingat ikut angka meja. Cetakan: tidak ada. Pengaturan baru: dua daftar kelompok antrean.
@@ -32,10 +33,11 @@ Alamat: tidak ada. Layar: kartu antrean berjajar di keempat meja, jendela rincia
 Jumlah pesanan yang perlu diperiksa: meja = Pusat Persetujuan = Beranda = pengingat (`tests_mem/test_MEJA_PERAN_susunan.py`). Jumlah di tab, di kelompok, dan di Kotak Kerja dibaca dari antrean yang sama.
 
 ## 9. Jalur tidak lancar
-Sesudah berhasil: formnya dilepas sampai antrean terbarunya tiba, jadi tidak bisa ditekan dua kali. Meja pindah ke pekerjaan berikutnya satu kali, hanya karena tombol yang baru ditekan orang itu.
+Sesudah berhasil: formnya dilepas sampai antrean terbarunya tiba, jadi tidak bisa ditekan dua kali. Meja pindah ke pekerjaan berikutnya satu kali, hanya karena tombol yang baru ditekan orang itu. Sesudah pindah sendiri tombol kerjanya diam sampai 1 detik tanpa ketukan (`PanelPekerjaan`), jadi tetikus yang terus ditekan tidak mengerjakan pekerjaan kedua.
+Server tidak menjawab: sesudah 30 detik (`utils/batasTunggu.js`) panel menulis bahwa jawabannya belum datang dan apa yang harus diperiksa, lalu semua jalan keluar dilepas. Jawaban yang telat tetap diterima.
 Dibatalkan atau ditolak: barisnya hilang dari antrean saat dimuat ulang. Baru sebagian (pemenuhan sebagian, persetujuan bertingkat): barisnya tetap; bila itu satu-satunya, dibuka lagi dengan data baru dan isian kosong.
-Isian yang belum disimpan: berpindah antrean, tab, layar penuh, menu, PT, lokasi, atau kembali bertanya "Buang isian?" (`utils/penjagaIsian.js`).
-Diubah belakangan: simpannya diperiksa ulang server. Dua orang bersamaan: yang kedua ditolak server. Baris yang hilang tanpa dikerjakan di sini ditulis "Pekerjaan ini sudah tidak ada di antrean"; nama orang lain hanya disebut bila server menyebutnya.
+Isian yang belum disimpan: berpindah antrean, tab, layar penuh, menu, PT, lokasi, atau kembali bertanya "Buang isian?" (`utils/penjagaIsian.js`). Di HP, Kembali saat pertanyaannya tampil menutup pertanyaannya.
+Diubah belakangan: simpannya diperiksa ulang server. Dua orang bersamaan: yang kedua ditolak server, dan penolakannya tetap terbaca walau formnya berganti. Baris yang hilang tanpa dikerjakan di sini ditulis "Pekerjaan ini sudah tidak ada di antrean"; nama orang lain hanya disebut bila server menyebutnya.
 Mati di tengah: tidak ada tulisan baru di sini; tiap pintu melanjutkan sendiri. Data lama: pesanan yang sudah diperiksa sebelum tombolnya disatukan tetap tampil sampai dilepas. Bulan sudah ditutup: tidak berpengaruh.
 
 ## 10. Yang belum pasti

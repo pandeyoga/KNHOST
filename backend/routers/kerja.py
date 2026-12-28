@@ -154,8 +154,9 @@ async def kotak_kerja(request: Request, tab: str = "giliran", entity_id: str = "
     perms = (await permission_matrix()).get(actor.get("role") or "", {}) or {}
     if "view" not in (perms.get("task") or []) and not rdesk.rencana_meja(actor, perms)[0]:
         raise HTTPException(status_code=403, detail="Peran Anda belum diberi izin melihat tugas.")
-    _, scope, ids = await _scope(request, entity_id or None)
-    return await kotak.susun(actor, perms, scope, ids, tab, lambda: _meja_peran(request, actor, entity_id), tunggu_meja=tunggu_meja)
+    ctx, scope, ids = await _scope(request, entity_id or None)
+    return await kotak.susun(actor, perms, scope, ids, tab, lambda: _meja_peran(request, actor, entity_id), tunggu_meja=tunggu_meja,
+                             lokasi=ctx.location_choice)   # Meja Gudang menurut gudang yang dipilih: simpanannya per pilihan
 
 
 # ── Kanal tim ─────────────────────────────────────────────────────────────────────────────────────────────────────

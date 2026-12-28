@@ -13,6 +13,7 @@ import { overlayDismiss } from "@/utils/overlayDismiss";
 import { useEscapeClose } from "@/utils/escapeLayers";
 import { useZLapis } from "@/utils/lapisan";
 import { daftarPenjaga } from "@/utils/penjagaIsian";
+import useSimpanLama, { TEKS_BELUM_DIJAWAB } from "@/hooks/useSimpanLama";
 import { JendelaBiasa, useFormDiPanel } from "@/context/FormDiPanelContext";
 
 export default function DetailPopup({
@@ -20,10 +21,11 @@ export default function DetailPopup({
   testId = "detail-popup", maxWidth = "max-w-3xl", footer = null, actions = null, busy = false, dirty = false, children,
 }) {
   const panel = useFormDiPanel();
-  const isi = useRef({ busy, dirty });
-  isi.current = { busy, dirty };
+  const lama = useSimpanLama(open && !!panel && busy);
+  const isi = useRef({});
+  isi.current = { busy, dirty, lama };
   const diPanel = open && !!panel;
-  useEffect(() => (diPanel ? daftarPenjaga({ berisi: () => isi.current.dirty, sibuk: () => isi.current.busy }) : undefined), [diPanel]);
+  useEffect(() => (diPanel ? daftarPenjaga({ berisi: () => isi.current.dirty, sibuk: () => isi.current.busy && !isi.current.lama, belumDijawab: () => isi.current.lama }) : undefined), [diPanel]);
   useEscapeClose(open && !panel, onClose);
   const z = useZLapis(open && !panel);
   if (!open) return null;
@@ -31,6 +33,7 @@ export default function DetailPopup({
     return (
       <div data-testid={testId} role="group" aria-label={typeof title === "string" ? title : undefined} className={panel.rapat ? undefined : "px-3.5 py-3"}>
         <JendelaBiasa>{children}</JendelaBiasa>
+        {lama && panel.galat && createPortal(<p data-testid={`${testId}-belum-dijawab`} role="alert" className="notice-bar warning !mb-2">{TEKS_BELUM_DIJAWAB}</p>, panel.galat)}
         {footer && panel.kaki && createPortal(footer, panel.kaki)}
       </div>
     );

@@ -9,6 +9,7 @@ import HelpTip from "../../components/HelpTip";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import StatusBadge from "../../components/StatusBadge";
 import { formatCurrency, formatDate, formatDateTime, formatQty, isMasked } from "../../utils/formatters";
+import { formatPhone } from "../../utils/text";
 import { taxBreakdownRows } from "../../utils/taxBreakdown";
 import { Blok, Pasangan } from "../desks/meja/bagianKerja";
 
@@ -41,7 +42,7 @@ function Kiriman({ k }) {
   return (
     <li className="grid gap-0.5" data-testid={`verify-kiriman-${k.kiriman_ke}`}>
       <span><b>Kiriman {k.kiriman_ke}</b>: {ambil ? "diambil sendiri" : [k.penerima, k.alamat_tujuan].filter(Boolean).join(", ") || <span className="text-kn-danger-text">alamat belum diisi</span>}</span>
-      <span className="text-kn-text-2">{[k.tanggal ? formatDate(k.tanggal) : "Tanggal belum ditentukan", !ambil && (k.kurir || "kurir belum ditentukan"), !ambil && (k.telepon || "telepon belum diisi")].filter(Boolean).join(", ")}</span>
+      <span className="text-kn-text-2">{[k.tanggal ? formatDate(k.tanggal) : "Tanggal belum ditentukan", !ambil && (k.kurir || "kurir belum ditentukan"), !ambil && (formatPhone(k.telepon) || "telepon belum diisi")].filter(Boolean).join(", ")}</span>
       <span>{(k.baris || []).map((b) => `${b.product_name} ${formatQty(b.qty)} ${b.unit || ""}`.trim()).join(", ")}</span>
     </li>
   );
@@ -90,7 +91,7 @@ export default function PeriksaPesananRingkas({ data, loading, note, setNote, ho
           { nama: "Sales", testId: "verify-preview-sales", nilai: pv.sales_name },
           { nama: "Tanggal pesanan", testId: "verify-preview-date", nilai: pv.created_at && formatDate(pv.created_at) },
           kiriman.length <= 1 && { nama: ambil ? "Penyerahan" : "Kirim ke", testId: "verify-preview-address", nilai: alamat, kurang: alamat === "Alamat belum diisi" },
-          kiriman.length <= 1 && !ambil && { nama: "Telepon penerima", testId: "verify-preview-phone", nilai: satu.telepon || pv.shipping_address?.phone || "Belum diisi", kurang: !(satu.telepon || pv.shipping_address?.phone) },
+          kiriman.length <= 1 && !ambil && { nama: "Telepon penerima", testId: "verify-preview-phone", nilai: formatPhone(satu.telepon || pv.shipping_address?.phone) || "Belum diisi", kurang: !(satu.telepon || pv.shipping_address?.phone) },
           kiriman.length <= 1 && { nama: ambil ? "Tanggal ambil" : "Tanggal kirim", testId: "verify-preview-kirim", nilai: formatDate(satu.tanggal || (ambil ? pv.pickup_date : "")) || "Belum ditentukan" },
           kiriman.length <= 1 && !ambil && { nama: "Kurir", testId: "verify-preview-kurir", nilai: satu.kurir || "Belum ditentukan" },
           { nama: "Syarat bayar", testId: "verify-preview-term", nilai: pv.payment_term || "Belum dipilih", kurang: !pv.payment_term },

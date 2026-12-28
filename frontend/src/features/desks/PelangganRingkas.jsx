@@ -8,6 +8,7 @@ import axios, { API } from "../../services/apiClient";
 import { can } from "../../config/roles";
 import { alamatUtama, teksAlamat } from "../../utils/alamatPelanggan";
 import { formatCurrency, formatDate, isMasked } from "../../utils/formatters";
+import { formatPhone } from "../../utils/text";
 import { CustomerCardLink } from "../finance/cards/partyCards";
 import { Pasangan } from "./meja/bagianKerja";
 
@@ -26,7 +27,7 @@ export default function PelangganRingkas({ id, nama, kota, perms, testPrefix = "
     <div data-testid={`${testPrefix}-customer-panel`}>
       <Pasangan isi={[
         { nama: "Pelanggan", nilai: <CustomerCardLink id={id} name={nama} perms={perms} testId={`${testPrefix}-customer-card-link`} /> },
-        { nama: "Kontak", nilai: c && [c.pic_name, c.phone].filter(Boolean).join(", ") },
+        { nama: "Kontak", nilai: c && [c.pic_name, formatPhone(c.phone)].filter(Boolean).join(", ") },
         { nama: "Alamat", nilai: teksAlamat(c && alamatUtama(c)) || c?.city || kota },
         { nama: "Pesanan", nilai: c && (s.total_orders > 0 ? `${s.total_orders} pesanan${s.lifetime_value || isMasked(s.lifetime_value) ? `, ${formatCurrency(s.lifetime_value)}` : ""}` : "Belum pernah pesan") },
         { nama: "Terakhir pesan", nilai: s.last_order_date && [formatDate(s.last_order_date), s.last_order_number].filter(Boolean).join(", ") },

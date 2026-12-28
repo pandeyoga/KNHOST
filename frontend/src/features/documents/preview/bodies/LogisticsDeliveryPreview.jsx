@@ -6,6 +6,7 @@ import QtyDual from "../../../../components/QtyDual";
 import { useEntityScope } from "../../../../context/EntityScopeContext";
 import { entityShortById } from "../../../../utils/entityLabel";
 import { formatDate, formatDateTime } from "../../../../utils/formatters";
+import { formatPhone } from "../../../../utils/text";
 import { BarangKode, NomorPesanan, Pita, PreviewFacts, PreviewLines } from "../previewParts";
 
 export default function LogisticsDeliveryPreview({ doc, push, canPush }) {
@@ -22,7 +23,7 @@ export default function LogisticsDeliveryPreview({ doc, push, canPush }) {
         { key: "customer", label: "Pelanggan", content: [...new Set(pesanan.map((o) => o.customer_name))].join(", ") || doc.customer_name, strong: true },
         { key: "order", label: "Pesanan", content: pesanan.length > 0 && <span className="grid">{pesanan.map((o) => <NomorPesanan key={o.order_id} doc={{ ...o, entity_id: doc.entity_id }} push={push} canPush={canPush} />)}</span> },
         { key: "address", label: ambil ? "Penyerahan" : "Kirim ke", content: ambil ? "Diambil sendiri di gudang" : doc.destination || "Alamat belum diisi" },
-        { key: "receiver", label: "Penerima", content: [terima.receiver_name || doc.receiver_name_hint, doc.receiver_phone].filter(Boolean).join(", ") },
+        { key: "receiver", label: "Penerima", content: [terima.receiver_name || doc.receiver_name_hint, formatPhone(doc.receiver_phone)].filter(Boolean).join(", ") },
         { key: "carrier", label: "Diangkut", content: angkut },
         { key: "eta", label: "Perkiraan tiba", content: doc.eta ? formatDate(doc.eta) : "" },
         { key: "received", label: "Diterima", content: terima.received_at ? formatDateTime(terima.received_at) : "" },
