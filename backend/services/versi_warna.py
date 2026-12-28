@@ -666,6 +666,7 @@ async def gerbang(payload: Any, *, customer: Dict[str, Any], entity_id: str, act
         for g in kel.values():
             pesan, per_roll = _jumlah((it.product_id, _dasar(prods[it.product_id], it, faktor), _per_roll(it)) for it in baris if it.product_id in g.barang)
             stok = await _stok(ctx, g.barang, 0.0) if sum(pesan.values()) > EPS and not per_roll else {}
+            hasil.janji.update({p: s.siap for p, s in stok.items() if p in pesan})
             if stok and not any(s.siap > EPS for s in stok.values()):
                 masalah.append(await _habis(ctx, g, stok, pesan, customer["id"]))
         if masalah:
@@ -987,6 +988,11 @@ async def tawarkan(order: Dict[str, Any], product_id: str, ke: str, isian: Dict[
             await _catat(order, {"$push": {"versi_approvals": s}}, "Toko setuju campur versi warna", s, actor)
             await pps.tutup_penyatuan(await _pesanan(order["id"]), actor)   # mati sebelum ini: permintaannya ditolak saat diputus (`penyatuan_gugur`)
             return {"approval": s, "status": "tercatat", "message": f"Persetujuan {siapa['approved_by']} dicatat. Kedua versi boleh dikirim."}
+        sah = next((x for x in reversed(order.get("versi_approvals") or []) if x.get("jenis") == "campur" and not x.get("dicabut")
+                    and product_id in (x.get("product_ids") or [])), None)
+        if not ke and sah:      # ditekan lagi, atau servernya mati sebelum permintaan penyatuannya ditutup
+            await pps.tutup_penyatuan(order, actor)
+            return {"approval": sah, "status": "tercatat", "message": f"Persetujuan {sah['approved_by']} sudah tercatat. Kedua versi boleh dikirim."}
         baris = next((i for i in order.get("items") or [] if i["product_id"] == product_id), None)
         asal, tujuan = prods.get(product_id), prods.get(ke)
         if not baris or not asal or not tujuan or not kunci(asal) or kunci(asal) != kunci(tujuan) or nomor(asal) == nomor(tujuan):
