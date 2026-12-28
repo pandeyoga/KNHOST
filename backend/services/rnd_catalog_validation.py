@@ -62,5 +62,8 @@ async def validate_spec_catalog(data, actor, ctx):
             raise HTTPException(409, 'Pilih SKU konsep yang belum terhubung spesifikasi.')
         old = dict(product)
         catalog_rules.combination(parent, old)
+        pemasok = (product.get('variant_options') or {}).get(catalog_rules.SUMBU_PEMASOK)
+        if catalog_rules.pemasok_di_varian(parent) and pemasok:   # VP-1 — spesifikasi memilih warna & mutu, bukan pemasoknya
+            catalog_rules.combination(parent, probe := {**probe, 'variant_options': {**probe['variant_options'], catalog_rules.SUMBU_PEMASOK: pemasok}})
         if old['variant_key'] != probe['variant_key']:
             raise HTTPException(400, 'Kombinasi spesifikasi tidak sesuai SKU target.')

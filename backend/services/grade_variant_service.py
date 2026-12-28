@@ -130,9 +130,9 @@ async def _periksa_roll(roll: Dict[str, Any]) -> None:
 
 
 def _kode_artikel(sku: str) -> Tuple[str, int]:
+    """(bagian kode sebelum nomor warna — memuat pemasoknya —, nomor warna) varian berkode baru."""
     from services import kode_produk_service as kps
-    d = kps.urai_kode(sku) or {}
-    return f"{d['pt']}-{d['kat']}{d['yy']}{d['urut']}-{d['asal']}-{d['sup']}", int(d["warna"])
+    return kps.awalan_varian(sku), int((kps.urai_kode(sku) or {})["warna"])
 
 
 def _opsi_grade(axis: Optional[Dict[str, Any]], grade: str) -> Optional[Dict[str, Any]]:
@@ -145,13 +145,17 @@ def _opsi_grade(axis: Optional[Dict[str, Any]], grade: str) -> Optional[Dict[str
 async def _cari_saudara(prod: Dict[str, Any], tpl: Optional[Dict[str, Any]], grade: str) -> Optional[Dict[str, Any]]:
     """Varian saudara (induk sama, warna/nomor warna sama, grade target) — None bila belum ada. P-14 — grade A: varian
     berkode baru `…-002-A` ATAU varian lama yang kodenya belum berakhiran (`…-002`, dibuat sebelum 24 Des) — keduanya
-    varian A yang sama, jadi tidak dibuat varian A kedua."""
+    varian A yang sama, jadi tidak dibuat varian A kedua. VP-1 — saudara mutu wajib milik PEMASOK YANG SAMA: warna yang sama
+    dari pemasok lain adalah barang lain walau artikel, nomor warna, dan mutunya sama."""
     from services import kode_produk_service as kps
+    from services.varian_pemasok_service import SUMBU_PEMASOK, identitas_varian
+    ident = identitas_varian(prod)
+    sama_pemasok = {f"variant_options.{SUMBU_PEMASOK}": ident} if ident else {}
     if kps.urai_kode(str(prod.get("sku") or "")):
         artikel, nomor = _kode_artikel(prod["sku"])
         skus = kps.calon_kode_varian(artikel, nomor, grade)
         q: Dict[str, Any] = {"id": {"$ne": prod["id"]}, "$or": [
-            {"sku": {"$in": skus}}, {"template_id": prod.get("template_id"), "nomor_warna": nomor, "grade": grade}]}
+            {"sku": {"$in": skus}}, {"template_id": prod.get("template_id"), "nomor_warna": nomor, "grade": grade, **sama_pemasok}]}
         sib = await db.products.find_one(q, {"_id": 0})
         if sib and sib.get("template_id") != prod.get("template_id"):
             raise _galat(409, "VARIAN_GRADE_BENTROK", (
@@ -263,7 +267,8 @@ async def _pastikan_sumbu_grade(tid: str, grade: str, actor_name: str) -> None:
     from services.product_variant_service import family_lock
     async with family_lock(tid, "grade_varian", actor=actor_name):
         tpl = await db.product_templates.find_one({"id": tid}, {"_id": 0}) or {}
-        axes = catalog_rules.normalize_axes(tpl.get("axes") or [])
+        maks = catalog_rules.batas_pilihan(tpl)
+        axes = catalog_rules.normalize_axes(tpl.get("axes") or [], maks)
         gx = _sumbu({"axes": axes}, "grade")
         anak = await db.products.find({"template_id": tid}, {"_id": 0}).to_list(None)
         if gx is None:
@@ -272,7 +277,7 @@ async def _pastikan_sumbu_grade(tid: str, grade: str, actor_name: str) -> None:
             axes.append({"key": "grade", "label": "Grade", "options": [{"code": x, "label": x} for x in urut]})
         elif not _opsi_grade(gx, grade):
             gx["options"].append({"code": grade, "label": grade})
-        axes = catalog_rules.normalize_axes(axes)
+        axes = catalog_rules.normalize_axes(axes, maks)
         if axes != tpl.get("axes"):
             await db.product_templates.update_one({"id": tid}, {"$set": {"axes": axes, "updated_at": now_iso()}})
         baru = {**tpl, "axes": axes}
@@ -294,7 +299,7 @@ async def _pastikan_sumbu_grade(tid: str, grade: str, actor_name: str) -> None:
 
 #: Field varian asal yang disalin ke varian grade baru (kain fisiknya sama; identitas & harga dari induk).
 SALIN = ("category", "motif", "stage", "fabric_type", "yarn_count", "yarn_count_system", "supplier", "supplier_id",
-         "origin", "base_unit", "gramasi", "lebar", "kg_per_meter", "image", "description", "line_code", "exclusivity",
+         "origin", "versi_pemasok", "base_unit", "gramasi", "lebar", "kg_per_meter", "image", "description", "line_code", "exclusivity",
          "owner_sales_ids", "color", "color_code", "color_name", "color_hex", "lifecycle", "harga_pokok", "design_id",
          "exclusive_customer_id", "uom_conversions", "uom_conversion", "gsm", "width_cm")
 

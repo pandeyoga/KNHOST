@@ -211,6 +211,7 @@ LEPAS_OTOMATIS: Dict[str, str] = {
     "so_lanjut_harga_normal": "satu tulisan akhir",
     "so_lot_approval": "satu tulisan akhir",
     "so_special_price_request": "satu tulisan akhir",
+    "warna_varian_pemasok": "satu tulisan akhir",   # VP-1 — warna baru di artikel
     "so_request_credit_approval": "izin yang sempat lahir tampil di Meja Kredit",
     "sample_approve_payment": "satu tulisan akhir",
     "sample_resubmit_payment": "satu tulisan akhir",

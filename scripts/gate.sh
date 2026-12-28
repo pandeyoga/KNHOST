@@ -298,6 +298,9 @@ STATIK=(
   # dibagi halaman sekali saja, dan pesan kosong berupa teks biasa hanya boleh TURUN (baselines/ui_kosong_teks.json). Ukuran nyata: scripts/ui/ukur_keadaan.js.
   "guard:ui_keadaan SELF-TEST (dua arah, 15 kasus)|python scripts/guardrails/verify_ui_keadaan.py --self-test"
   "guard:ui_keadaan (INV-UI-19, rapi saat kosong dan saat banyak)|python scripts/guardrails/verify_ui_keadaan.py"
+  # VP-1 (U01, 28 Des 2026) — satu artikel, pemasok berbeda = varian berbeda: pola kode produk, daftar pemasok artikel, dan sakelarnya satu pintu.
+  "guard:varian_pemasok SELF-TEST (dua arah, 13 kasus)|python scripts/guardrails/verify_varian_pemasok.py --self-test"
+  "guard:varian_pemasok (INV-VP-01, satu artikel beberapa pemasok)|python scripts/guardrails/verify_varian_pemasok.py"
   # Des 2026 (layar masuk) — akun contoh hanya lewat penanda `REACT_APP_KN_DEMO_DATA` (bawaan mati); sandinya tidak ikut ke hasil build.
   "guard:akun_contoh SELF-TEST (dua arah, 14 kasus)|python scripts/guardrails/verify_akun_contoh.py --self-test"
   "guard:akun_contoh (INV-MASUK-01, sandi akun contoh tidak ikut ke versi yang dipasang)|python scripts/guardrails/verify_akun_contoh.py"

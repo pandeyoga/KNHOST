@@ -1,8 +1,14 @@
 """KODE (spec `docs/superpowers/specs/2026-12-22-kode-produk-baru-design.md` §5.1–§5.5, ruling R-11/R-14) — SATU pintu kode
 produk biasa format baru.
 
-    artikel (induk)  {PT}-{KAT}{YY}{NNNNNN}-{ASAL}-{SUP}        KF-WV26000001-L-ABC
-    varian (produk)  {artikel}-{WWW}-{GRADE}                    KF-WV26000001-L-ABC-002-A, …-002-B, …-002-BS
+    artikel          {PT}-{KAT}{YY}{NNNNNN}                     KF-WV26000001            (VP-1, 28 Des 2026)
+    artikel (lama)   {PT}-{KAT}{YY}{NNNNNN}-{ASAL}-{SUP}        KF-WV26000001-L-ABC      (sebelum VP-1)
+    varian (produk)  {PT}-{KAT}{YY}{NNNNNN}-{ASAL}-{SUP}-{WWW}-{GRADE}
+                                                                KF-WV26000001-L-ABC-002-A, …-002-B, …-002-BS
+
+* VP-1 (U01, D1; `docs/gelombang-besar/SPEK_VARIAN_PEMASOK.md` §1.1) — satu kain = satu artikel, pemasok berbeda = varian
+  berbeda. Asal dan pemasok pindah ke variannya, jadi kode artikel menjadi pendek; kode VARIAN tidak berubah bentuk sama
+  sekali (label, tag, dan dokumen lama tetap terbaca). Pola kode hanya ditulis di berkas ini (INV-VP-01).
 
 * Kode singkat: PT `business_entities.kode_produk` (2 huruf), kategori `product_categories.kode2` (2 huruf, dicari per
   NAMA kategori — produk menautkan kategori lewat nama), pemasok `suppliers.kode_singkat` (3 huruf/angka). Ketiganya
@@ -33,10 +39,16 @@ from pymongo.errors import DuplicateKeyError
 from core_utils import now_iso
 from db import db
 from services.book_date import tanggal_buku
+from services.catalog_rules import SUMBU_PEMASOK
 
-#: Kode format baru utuh (artikel atau varian). Kelompok: pt, kat, yy, urut, asal, sup, warna, grade.
-KODE_RE = re.compile(r"^(?P<pt>[A-Z]{2})-(?P<kat>[A-Z]{2})(?P<yy>\d{2})(?P<urut>\d{6})-(?P<asal>[LI])-"
+_POLA_PENDEK = r"(?P<pt>[A-Z]{2})-(?P<kat>[A-Z]{2})(?P<yy>\d{2})(?P<urut>\d{6})"
+#: Kode bersegmen asal & pemasok (artikel lama atau varian). Kelompok: pt, kat, yy, urut, asal, sup, warna, grade.
+KODE_RE = re.compile(rf"^{_POLA_PENDEK}-(?P<asal>[LI])-"
                      r"(?P<sup>[A-Z0-9]{3})(?:-(?P<warna>\d{3})(?:-(?P<grade>[A-Z0-9]{1,3}))?)?$")
+#: VP-1 — kode artikel pendek, tanpa asal dan pemasok.
+KODE_PENDEK_RE = re.compile(rf"^{_POLA_PENDEK}$")
+#: Potongan pola untuk kueri: segmen asal & pemasok sesudah kode artikel pendek.
+_POLA_ASAL_SUP = "-[LI]-[A-Z0-9]{3}"
 #: Kode format baru di dalam teks (nama, catatan, nomor) — untuk penyamaran respons.
 KODE_TEKS_RE = re.compile(r"(?<![A-Za-z0-9])([A-Z]{2}-[A-Z]{2}\d{8})-([LI])-([A-Z0-9]{3})"
                           r"(?:-(\d{3})(?:-([A-Z0-9]{1,3}))?)?(?![A-Za-z0-9])")
@@ -161,18 +173,23 @@ def kode_asal(asal: str) -> str:
 
 async def _urut_terbesar(pt: str, kat: str, yy: str) -> int:
     """Urut terbesar kode format-baru (PT, KAT, YY) yang sudah ada di induk & produk (digit warna tidak dipakai)."""
-    awalan = {"$regex": f"^{pt}-{kat}{yy}\\d{{6}}-"}
+    awalan = {"$regex": f"^{pt}-{kat}{yy}\\d{{6}}(-|$)"}
     top = 0
     for coll, field in (("product_templates", "sku_prefix"), ("products", "sku")):
         async for d in db[coll].find({field: awalan}, {"_id": 0, field: 1}):
-            m = KODE_RE.match(str(d.get(field) or ""))
+            m = urai_kode(str(d.get(field) or ""))
             if m and m["pt"] == pt and m["kat"] == kat and m["yy"] == yy:
                 top = max(top, int(m["urut"]))
     return top
 
 
-async def _bagian(entity_id: str, kategori: str, asal: str, supplier_id: str, tanggal: Any) -> Dict[str, str]:
-    """Periksa semua isian SEBELUM nomor dikonsumsi (asal dulu: tanpa baca database)."""
+async def _bagian(entity_id: str, kategori: str, asal: str, supplier_id: str, tanggal: Any,
+                  pendek: bool = False) -> Dict[str, str]:
+    """Periksa semua isian SEBELUM nomor dikonsumsi (asal dulu: tanpa baca database). `pendek` (VP-1) = kode artikel tanpa
+    asal dan pemasok, jadi keduanya tidak diminta."""
+    if pendek:
+        return {"pt": await kode_pt(entity_id), "kat": await kode_kategori(kategori), "asal": "", "sup": "",
+                "yy": tanggal_buku(tanggal)[2:4]}
     a = kode_asal(asal)
     yy = tanggal_buku(tanggal)[2:4]
     return {"pt": await kode_pt(entity_id), "kat": await kode_kategori(kategori), "asal": a,
@@ -186,11 +203,12 @@ def _kunci_urut(entity_id: str, b: Dict[str, str]) -> Dict[str, str]:
 def _rakit(b: Dict[str, str], urut: int) -> str:
     if urut > URUT_MAKS:
         raise ValueError(f"Nomor urut artikel {b['pt']}-{b['kat']}{b['yy']} sudah habis ({URUT_MAKS}).")
-    return f"{b['pt']}-{b['kat']}{b['yy']}{urut:06d}-{b['asal']}-{b['sup']}"
+    return _artikel_dari({**b, "urut": f"{urut:06d}"})
 
 
 def rakit_artikel(b: Dict[str, str], urut: int) -> str:
-    """Kode artikel dari bagian `{pt, kat, yy, asal, sup}` + nomor urut (tanpa membaca/menulis apa pun)."""
+    """Kode artikel dari bagian `{pt, kat, yy, asal, sup}` + nomor urut (tanpa membaca/menulis apa pun). `asal` & `sup`
+    kosong = kode artikel pendek (VP-1)."""
     return _rakit(b, urut)
 
 
@@ -201,10 +219,11 @@ async def urut_terakhir(entity_id: str, b: Dict[str, str]) -> int:
     return int(seq.get("last_no") or 0) if seq else await _urut_terbesar(b["pt"], b["kat"], b["yy"])
 
 
-async def kode_artikel_baru(*, entity_id: str, kategori: str, asal: str, supplier_id: str, tanggal: Any = None) -> str:
+async def kode_artikel_baru(*, entity_id: str, kategori: str, asal: str = "", supplier_id: str = "", tanggal: Any = None,
+                            pendek: bool = False) -> str:
     """Kode artikel berikutnya — MENGONSUMSI satu nomor (`find_one_and_update` `$inc`). Isian kurang → `KodeBelumLengkap`
-    / `ValueError` tanpa mengonsumsi nomor."""
-    b = await _bagian(entity_id, kategori, asal, supplier_id, tanggal)
+    / `ValueError` tanpa mengonsumsi nomor. `pendek` = tanpa asal & pemasok (VP-1); deret nomornya sama."""
+    b = await _bagian(entity_id, kategori, asal, supplier_id, tanggal, pendek)
     q = _kunci_urut(entity_id, b)
     if not await db.number_sequences.find_one(q, {"_id": 1}):
         top = await _urut_terbesar(b["pt"], b["kat"], b["yy"])
@@ -218,10 +237,10 @@ async def kode_artikel_baru(*, entity_id: str, kategori: str, asal: str, supplie
     return _rakit(b, int(seq["last_no"]))
 
 
-async def pratinjau_kode_artikel(*, entity_id: str, kategori: str, asal: str, supplier_id: str,
-                                 tanggal: Any = None) -> str:
+async def pratinjau_kode_artikel(*, entity_id: str, kategori: str, asal: str = "", supplier_id: str = "",
+                                 tanggal: Any = None, pendek: bool = False) -> str:
     """Seperti `kode_artikel_baru` tanpa menulis apa pun (nomor bisa direbut penyimpan lain sebelum disimpan)."""
-    b = await _bagian(entity_id, kategori, asal, supplier_id, tanggal)
+    b = await _bagian(entity_id, kategori, asal, supplier_id, tanggal, pendek)
     return _rakit(b, await urut_terakhir(entity_id, b) + 1)
 
 
@@ -231,17 +250,25 @@ async def pratinjau_kode_artikel(*, entity_id: str, kategori: str, asal: str, su
 GRADE_BAWAAN = "A"
 
 
-def kode_varian(kode_artikel: str, nomor_warna: int, grade: str = GRADE_BAWAAN) -> str:
-    """Kode varian BARU `{artikel}-{WWW}-{GRADE}` — selalu berakhiran grade (P-14, 24 Des 2026): grade kosong / A → `-A`."""
-    m = KODE_RE.match(str(kode_artikel or "").strip())
-    if not m or m["warna"]:
+def kode_varian(kode_artikel: str, nomor_warna: int, grade: str = GRADE_BAWAAN, *, asal: str = "", sup: str = "") -> str:
+    """Kode varian BARU — selalu berakhiran grade (P-14, 24 Des 2026): grade kosong / A → `-A`. Bentuknya sama untuk kode
+    artikel panjang dan pendek; artikel pendek (VP-1) wajib menyebut `asal` (L/I) dan `sup` (kode singkat pemasok varian)."""
+    d = urai_kode(str(kode_artikel or "").strip())
+    if not d or d["warna"]:
         raise ValueError(f"“{kode_artikel}” bukan kode artikel format baru (mis. KF-WV26000001-L-ABC).")
+    if d["asal"]:
+        if (asal and asal != d["asal"]) or (sup and sup != d["sup"]):
+            raise ValueError(f"Kode artikel {kode_artikel} memuat pemasoknya, jadi variannya tidak bisa memakai pemasok lain.")
+    else:
+        if asal not in ASAL.values() or not KODE_PEMASOK_RE.match(str(sup or "")):
+            raise ValueError(f"Varian artikel {kode_artikel} memerlukan asal dan kode singkat pemasoknya.")
+        d.update(asal=asal, sup=sup)
     if isinstance(nomor_warna, bool) or not isinstance(nomor_warna, int) or not 1 <= nomor_warna <= WARNA_MAKS:
         raise ValueError(f"Nomor warna harus 1–{WARNA_MAKS}.")
     g = str(grade or "").strip().upper() or GRADE_BAWAAN
     if not _GRADE_RE.match(g):
         raise ValueError(f"Grade “{grade}” tidak bisa dipakai di kode varian (1–3 huruf/angka, mis. B atau BS).")
-    return f"{m.group(0)}-{nomor_warna:03d}-{g}"
+    return f"{_artikel_dari(d)}-{nomor_warna:03d}-{g}"
 
 
 def kode_varian_lama_a(kode: str) -> str:
@@ -273,18 +300,20 @@ def calon_kode_varian(kode_artikel: str, nomor_warna: int, grade: str = GRADE_BA
 
 async def nomor_warna_berikut(template_id: str) -> int:
     """1 + nomor warna terbesar varian induk itu (varian tertaut `template_id`, atau ber-SKU awalan kode artikelnya).
-    Hanya membaca — penyimpan varian dijaga indeks unik `products.sku`."""
+    Hanya membaca — penyimpan varian dijaga indeks unik `products.sku`. Artikel pendek (VP-1): nomor semua pemasoknya
+    dihitung bersama, karena satu nomor = satu warna di artikel itu."""
     tpl = await db.product_templates.find_one({"id": template_id}, {"_id": 0, "sku_prefix": 1}) or {}
     artikel = str(tpl.get("sku_prefix") or "").strip()
-    m_art = KODE_RE.match(artikel)
-    artikel = artikel if m_art and not m_art["warna"] else ""
+    d_art = urai_kode(artikel)
+    artikel = artikel if d_art and not d_art["warna"] else ""
+    pendek = bool(artikel and not d_art["asal"])
     q: Dict[str, Any] = {"template_id": template_id}
     if artikel:
-        q = {"$or": [q, {"sku": {"$regex": f"^{re.escape(artikel)}-\\d{{3}}"}}]}
+        q = {"$or": [q, {"sku": {"$regex": f"^{re.escape(artikel)}{_POLA_ASAL_SUP if pendek else ''}-\\d{{3}}"}}]}
     top = 0
     async for p in db.products.find(q, {"_id": 0, "sku": 1}):
         d = urai_kode(str(p.get("sku") or ""))
-        if d and d["warna"] and (not artikel or _artikel_dari(d) == artikel):
+        if d and d["warna"] and (not artikel or (artikel_pendek(p["sku"]) if pendek else _artikel_dari(d)) == artikel):
             top = max(top, int(d["warna"]))
     return top + 1
 
@@ -292,16 +321,42 @@ async def nomor_warna_berikut(template_id: str) -> int:
 # ─── pengurai & penyamaran ────────────────────────────────────────────────────────────────────────────────────────────
 
 def urai_kode(sku: str) -> Optional[Dict[str, str]]:
-    """Kelompok regex kode format baru (`warna`/`grade` = "" bila tidak ada); None bila bukan format baru. Kode varian
-    tanpa akhiran grade (kode lama sebelum P-14) → `grade` "" — pembaca mengartikannya grade A (`grade or "A"`)."""
-    m = KODE_RE.match(str(sku or "").strip())
+    """Kelompok regex kode format baru (segmen yang tidak ada = ""); None bila bukan format baru. Tiga bentuk dikenali:
+    artikel pendek (`asal`/`sup`/`warna` ""), artikel lama (`warna` ""), dan varian. Kode varian tanpa akhiran grade (kode
+    lama sebelum P-14) → `grade` "" — pembaca mengartikannya grade A (`grade or "A"`)."""
+    t = str(sku or "").strip()
+    m = KODE_RE.match(t) or KODE_PENDEK_RE.match(t)
     if not m:
         return None
-    return {k: (v or "") for k, v in m.groupdict().items()}
+    return {**dict.fromkeys(("asal", "sup", "warna", "grade"), ""), **{k: (v or "") for k, v in m.groupdict().items()}}
 
 
 def _artikel_dari(d: Dict[str, str]) -> str:
-    return f"{d['pt']}-{d['kat']}{d['yy']}{d['urut']}-{d['asal']}-{d['sup']}"
+    """Kode artikel dari segmennya: panjang bila asal & pemasok disebut, selain itu pendek."""
+    dasar = f"{d['pt']}-{d['kat']}{d['yy']}{d['urut']}"
+    return f"{dasar}-{d['asal']}-{d['sup']}" if d.get("asal") or d.get("sup") else dasar
+
+
+def rakit_segmen(d: Dict[str, str]) -> str:
+    """Kode artikel dari segmen `{pt, kat, yy, urut, asal, sup}` apa adanya (dipakai usulan yang segmennya belum lengkap)."""
+    return _artikel_dari(d)
+
+
+def artikel_pendek(kode: Any) -> str:
+    """Kode artikel pendek dari kode artikel atau varian format baru; "" bila bukan format baru."""
+    d = urai_kode(str(kode or ""))
+    return _artikel_dari({**d, "asal": "", "sup": ""}) if d else ""
+
+
+def awalan_pemasok(kode_artikel: Any, asal: str, sup: str) -> str:
+    """Bagian kode varian sebelum nomor warna untuk pemasok `sup` (asal L/I) di artikel ini."""
+    return _artikel_dari({**(urai_kode(str(kode_artikel or "")) or {}), "asal": asal, "sup": sup})
+
+
+def awalan_varian(kode: Any) -> str:
+    """Bagian kode varian sebelum nomor warna (`KF-WV26000001-L-ABC`): sama untuk semua warna dan grade SATU pemasok."""
+    d = urai_kode(str(kode or ""))
+    return _artikel_dari(d) if d and d["asal"] else ""
 
 
 def _samarkan_bagian(dasar: str, asal: str, sup: str, warna: Optional[str], grade: Optional[str],
@@ -434,6 +489,14 @@ def pola_cari_luas(teks: str) -> str:
     return re.escape(potong)
 
 
+def cabang_kode_artikel(teks: str) -> list:
+    """Cabang `$or` kotak cari artikel menurut kodenya: kode sekarang (longgar), atau — untuk artikel yang kodenya sudah
+    dipendekkan (VP-1) — kode sebelumnya, sama persis. Hasilnya disaring lagi `cocok_cari_produk` untuk pelaku yang sebagian
+    kodenya disamarkan."""
+    return [{"sku_prefix": {"$regex": pola_cari_luas(teks), "$options": "i"}},
+            {**(kueri_kode_lama(teks) or {"kode_lama": None}), "pemasok": {"$exists": True}}]
+
+
 def cocok_cari_produk(produk: Optional[Dict[str, Any]], teks: str, hidden: Set[str]) -> Optional[str]:
     """SATU aturan cari bebas produk (daftar produk, cari roll, katalog C5): lewat apa `teks` menemukan produk SEPERTI
     TERLIHAT pelaku → `"kode_lama"` (sama persis, `cocok_kode_lama`), `"sku"` (memuat, tanpa peka huruf besar; tanda kutip =
@@ -496,16 +559,18 @@ MIGRASI_GRUP_ID = "kode_singkat_pemasok_grup_2026_12_22"
 #: baru dibuat bisa sedang menunggu tulisan barisnya di proses lain).
 KLAIM_BASI_DETIK = 600
 _PROJ_IDENTITAS = {"_id": 0, "id": 1, "name": 1, "kode_singkat": 1, "partner_kind": 1, "group_entity_id": 1,
+                   "identitas_bersama": 1, "origin_type": 1,
                    "group_entity_short_name": 1, "entity_id": 1, "status": 1}
 
 
 def identitas_pemasok(sup: Optional[Dict[str, Any]]) -> str:
     """P-10 — identitas pemasok (pemilik kode singkat; dasar pembanding pemasok R-9): `grp:<group_entity_id>` untuk baris
     pemasok grup (cermin badan usaha grup; satu PT mitra punya satu baris per PT tuan rumah, `sup_grp_<tuan>_<mitra>`),
+    selain itu `identitas_bersama` (perusahaan yang sama di buku beberapa PT, VP-2: isinya id baris yang pertama dipakai),
     selain itu id barisnya."""
     s = sup or {}
     gid = str(s.get("group_entity_id") or "").strip()
-    return f"grp:{gid}" if gid else str(s.get("id") or "")
+    return f"grp:{gid}" if gid else str(s.get("identitas_bersama") or s.get("id") or "")
 
 
 def identitas_dari_id(sid: str, sups: Dict[str, Dict[str, Any]]) -> str:
@@ -515,7 +580,8 @@ def identitas_dari_id(sid: str, sups: Dict[str, Dict[str, Any]]) -> str:
 
 
 def _q_identitas(identitas: str) -> Dict[str, Any]:
-    return {"group_entity_id": identitas[4:]} if identitas.startswith("grp:") else {"id": identitas}
+    return {"group_entity_id": identitas[4:]} if identitas.startswith("grp:") else \
+        {"$or": [{"id": identitas}, {"identitas_bersama": identitas}]}
 
 
 async def salinan_identitas(identitas: str) -> list:
@@ -722,6 +788,25 @@ async def migrasi_kode_pemasok_grup() -> Dict[str, Any]:
     return hasil
 
 
+# ─── VP-1: pemasok satu barang ───────────────────────────────────────────────────────────────────────────────────────
+_PROJ_BARANG = {"_id": 0, "id": 1, "sku": 1, "template_id": 1, "supplier": 1, "supplier_id": 1,
+                f"variant_options.{SUMBU_PEMASOK}": 1}
+
+
+def pemasok_barang(prod: Optional[Dict[str, Any]], tpl: Optional[Dict[str, Any]],
+                   sups: Dict[str, Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Pemasok SATU barang → `{identitas, supplier_id, nama, di_varian}`; None = belum tertaut. Barang bersumbu pemasok
+    (VP-1) dibaca dari barangnya sendiri; artikel lama yang kodenya memuat pemasok dibaca dari artikelnya. Satu-satunya
+    tempat yang memilih di antara keduanya."""
+    ident = str(((prod or {}).get("variant_options") or {}).get(SUMBU_PEMASOK) or "")
+    sumber = (prod if ident else tpl) or {}
+    sid = str(sumber.get("supplier_id") or "").strip()
+    if not ident and not sid:
+        return None
+    return {"identitas": ident or identitas_dari_id(sid, sups), "supplier_id": sid, "di_varian": bool(ident),
+            "nama": (sups.get(sid) or {}).get("name") or sumber.get("supplier") or sid}
+
+
 # ─── R-9: pemasok dokumen pembelian ≠ pemasok artikel → peringatan (tidak memblokir) ─────────────────────────────────
 KODE_PEMASOK_BEDA = "PEMASOK_BEDA"
 
@@ -742,31 +827,31 @@ async def peringatan_pemasok_beda(supplier_id: str, baris: Any, *, tampil_pemaso
     pids = list(dict.fromkeys(str((b or {}).get("product_id") or "") for b in baris or [] if (b or {}).get("product_id")))
     if not pids:
         return []
-    prods = {p["id"]: p async for p in db.products.find({"id": {"$in": pids}},
-                                                        {"_id": 0, "id": 1, "sku": 1, "template_id": 1})}
+    prods = {p["id"]: p async for p in db.products.find({"id": {"$in": pids}}, _PROJ_BARANG)}
     tids = sorted({p.get("template_id") for p in prods.values() if p.get("template_id")})
     tpls = {t["id"]: t async for t in db.product_templates.find(
         {"id": {"$in": tids}, "supplier_id": {"$nin": [None, ""]}}, {"_id": 0, "id": 1, "supplier_id": 1, "supplier": 1})}
-    sids = sorted({t["supplier_id"] for t in tpls.values()} | {str(supplier_id)})
+    sids = sorted({t["supplier_id"] for t in tpls.values()} | {str(supplier_id)}
+                  | {p["supplier_id"] for p in prods.values() if p.get("supplier_id")})
     sups = {s["id"]: s async for s in db.suppliers.find({"id": {"$in": sids}}, _PROJ_IDENTITAS)}
-    nama = {i: s.get("name") or "" for i, s in sups.items()}
     # P-10 — yang dibandingkan IDENTITAS pemasok, bukan id baris: salinan pemasok grup di buku PT mana pun = pemasok sama.
     ident_dok = identitas_dari_id(str(supplier_id), sups)
     out = []
     for pid in pids:
         p = prods.get(pid) or {}
-        t = tpls.get(p.get("template_id"))
-        if not t or identitas_dari_id(t["supplier_id"], sups) == ident_dok:
+        milik = pemasok_barang(p, tpls.get(p.get("template_id")), sups)
+        if not milik or milik["identitas"] == ident_dok:
             continue
         sku = p.get("sku") or pid
-        saran = "Periksa lagi — barang dari pemasok lain biasanya artikel lain (tidak diblokir)."
+        saran = ("Pakai varian milik pemasok dokumen ini (tidak diblokir)." if milik["di_varian"] else
+                 "Periksa lagi — barang dari pemasok lain biasanya artikel lain (tidak diblokir).")
         if not tampil_pemasok:
             out.append({"kode": KODE_PEMASOK_BEDA, "produk": sku, "product_id": pid,
                         "pesan": f"{sku}: artikel ini dari pemasok lain, bukan pemasok dokumen ini. {saran}"})
             continue
-        pemasok = nama.get(t["supplier_id"]) or t.get("supplier") or t["supplier_id"]
+        pemasok = milik["nama"]
         out.append({"kode": KODE_PEMASOK_BEDA, "produk": sku, "product_id": pid,
-                    "pemasok_artikel": pemasok, "pemasok_artikel_id": t["supplier_id"],
+                    "pemasok_artikel": pemasok, "pemasok_artikel_id": milik["supplier_id"],
                     "pesan": f"{sku}: artikel ini dari pemasok {pemasok}, bukan pemasok dokumen ini. {saran}"})
     return out
 
@@ -818,11 +903,14 @@ async def peringatan_makloon(order: Dict[str, Any], *, tampil_pemasok: bool = Tr
     pid, mk_id = str((last or {}).get("output_product_id") or ""), str((last or {}).get("makloon_id") or "")
     if not pid or not mk_id:
         return []
-    prod = await db.products.find_one({"id": pid}, {"_id": 0, "id": 1, "sku": 1, "template_id": 1}) or {}
+    prod = await db.products.find_one({"id": pid}, _PROJ_BARANG) or {}
     tpl = await db.product_templates.find_one({"id": prod.get("template_id")}, {
         "_id": 0, "id": 1, "sku_prefix": 1, "supplier_id": 1, "supplier": 1}) if prod.get("template_id") else None
     d = urai_kode(str((tpl or {}).get("sku_prefix") or ""))
-    if not tpl or not d or d["warna"] or not str(tpl.get("supplier_id") or "").strip():
+    sup_ids = [x for x in ((tpl or {}).get("supplier_id"), prod.get("supplier_id")) if str(x or "").strip()]
+    sups = {s["id"]: s async for s in db.suppliers.find({"id": {"$in": sup_ids}}, _PROJ_IDENTITAS)} if sup_ids else {}
+    milik = pemasok_barang(prod, tpl, sups)
+    if not tpl or not d or d["warna"] or not milik:
         return []
     mitra = await pemasok_mitra_makloon(mk_id)
     nama_mitra = mitra["makloon"].get("name") or last.get("makloon_name") or mk_id
@@ -833,15 +921,14 @@ async def peringatan_makloon(order: Dict[str, Any], *, tampil_pemasok: bool = Tr
                  "pesan": (f"Mitra makloon {nama_mitra} (langkah {seq}) belum tertaut ke pemasok, jadi pemasok artikel "
                            f"{sku} tidak bisa dicocokkan. Tautkan mitra ke pemasok di Master Mitra Makloon (tidak "
                            "diblokir).")}]
-    tpl_sup = await db.suppliers.find_one({"id": tpl["supplier_id"]}, _PROJ_IDENTITAS)
-    if (identitas_pemasok(tpl_sup) if tpl_sup else tpl["supplier_id"]) == mitra["identitas"]:
+    if milik["identitas"] == mitra["identitas"]:
         return []
     if not tampil_pemasok:
         return [{"kode": KODE_PEMASOK_MAKLOON_BEDA, **dasar,
                  "pesan": f"{sku}: pemasok artikel ini bukan mitra makloon langkah terakhir ({nama_mitra}). {_SARAN_MAKLOON}"}]
-    pa = (tpl_sup or {}).get("name") or tpl.get("supplier") or tpl["supplier_id"]
+    pa = milik["nama"]
     pm = mitra["supplier"].get("name") or mitra["supplier"]["id"]
-    return [{"kode": KODE_PEMASOK_MAKLOON_BEDA, **dasar, "pemasok_artikel": pa, "pemasok_artikel_id": tpl["supplier_id"],
+    return [{"kode": KODE_PEMASOK_MAKLOON_BEDA, **dasar, "pemasok_artikel": pa, "pemasok_artikel_id": milik["supplier_id"],
              "pemasok_mitra": pm, "pemasok_mitra_id": mitra["supplier"]["id"],
              "pesan": (f"{sku}: pemasok artikel {pa}, sedangkan mitra makloon langkah terakhir {nama_mitra} tertaut ke "
                        f"pemasok {pm}. {_SARAN_MAKLOON}")}]
@@ -874,10 +961,10 @@ async def contoh_pemakai(jenis: str, id_: str) -> str:
         return ""
     k = re.escape(kode)
     if jenis == "pt":
-        rx = f"^{k}-[A-Z]{{2}}\\d{{8}}-[LI]-[A-Z0-9]{{3}}(-|$)"
+        rx = f"^{k}-[A-Z]{{2}}\\d{{8}}({_POLA_ASAL_SUP}(-|$)|$)"
         seq_q: Optional[Dict[str, Any]] = {"entity_id": id_, "doc_type": {"$regex": f"^{DOC_TYPE_AWALAN}"}}
     elif jenis == "kategori":
-        rx = f"^[A-Z]{{2}}-{k}\\d{{8}}-[LI]-[A-Z0-9]{{3}}(-|$)"
+        rx = f"^[A-Z]{{2}}-{k}\\d{{8}}({_POLA_ASAL_SUP}(-|$)|$)"
         seq_q = {"doc_type": {"$regex": f"^{DOC_TYPE_AWALAN}{k}\\d{{2}}$"}}
     else:
         rx = f"^[A-Z]{{2}}-[A-Z]{{2}}\\d{{8}}-[LI]-{k}(-|$)"

@@ -226,7 +226,12 @@ Key Fields:
   #   dibuat penyusun kode (product_variant_service.save_product / product_template_service.generate_variants), tidak diketik.
   nomor_warna int?    KODE — nomor warna urut per artikel (1–999), sama untuk semua grade satu warna, stabil; varian berkode
                       baru tidak bisa ganti induk/warna/grade (409 IDENTITAS_VARIAN_TETAP)
-  supplier_id string? KODE — pemasok artikel (diwarisi dari induk berkode baru); `supplier` = nama master pemasok
+  supplier_id string? KODE — pemasok artikel (diwarisi dari induk berkode baru); `supplier` = nama master pemasok. VP-1 — artikel yang pemasoknya di
+                      varian: ditentukan per varian (`varian_pemasok_service`), tidak bisa diganti sesudah varian lahir
+  variant_options.supplier string? VP-1 — identitas pemasok varian (`kode_produk_service.identitas_pemasok`); sumbu sistem, ikut `variant_key`, tidak ada di
+                      `variant_attrs`/`variant_label`/nama. Hanya di artikel yang ber-`pemasok[]`
+  versi_pemasok int?  VP-1 — nomor pemasok di artikelnya (1, 2, 3), tetap; boleh dilihat sales ("Versi 2")
+  kelompok_jual string? VP-1 — `<id artikel>:<nomor warna>:<mutu>`; semua versi pemasok satu warna dan mutu berkunci sama (indeks `ix_kelompok_jual`)
   origin      string? lokal | impor — asal (induk berkode baru: diwarisi dari induk); tersembunyi tanpa field_visibility.origin
   kode_lama   list[string]? KODE — kode sebelum diganti ke format baru (ditulis alat ganti kode, Task 4) — DISIMPAN HURUF BESAR.
                       Dicari PERSIS (teks dibandingkan huruf besar; `kode_produk_service.kueri_kode_lama`/`cocok_kode_lama`) oleh GET /products?q=, /inventory/rolls?q=, /inventory/roll-groups?q=, katalog Daftar
@@ -257,6 +262,9 @@ Key Fields:
   #   409 IDENTITAS_KODE_TERKUNCI; pemasok lain = induk baru); nomor_warna_terakhir (penghitung nomor warna, $inc atomik);
   #   sumbu hanya color & grade (400 SUMBU_TIDAK_DIDUKUNG). Induk format lama (KNWVN…, TMP-…) tetap sampai diganti kodenya.
   #   GET /api/product-templates/kode-pratinjau?pt=&kategori=&asal=&supplier_id= → {kode, lengkap, kurang[{bagian,pesan}]}.
+  #   VP-1 (U01, 28 Des 2026) — artikel yang pemasoknya di varian: sku_prefix PENDEK {PT}-{KAT}{YY}{NNNNNN}, kode_baru: true (indeks unik `uq_kode_artikel`),
+  #   pemasok[] {identitas, supplier_id, nama, kode, asal, nomor, sejak} (nomor = versi_pemasok; hanya ditulis varian_pemasok_service.daftarkan), tanpa
+  #   supplier_id/supplier/origin. Lahir hanya bila `katalog.pemasok_kedua` PT pendaftarnya menyala; artikel lama dipindahkan alat VP-2. Batas 300 warna.
   #   KODE Task 4 — ganti kode produk LAMA di tempat (services/kode_migrasi_service.py, scripts/ganti_kode_produk.py
   #   --rencana | --terapkan --rencana FILE --backup-ok): product_id tetap; induk diberi sku_prefix baru, kode_lama[]
   #   (kode artikel lama), pt_pendaftar, category, origin, supplier_id/supplier, sumbu color/grade saja,

@@ -62,7 +62,7 @@ async def _tolak_non_produk_tanpa_izin(actor: Dict[str, Any], sup: Optional[Dict
 
 @router.get("/suppliers")
 async def list_suppliers(request: Request, entity_id: str = None, status: str = None, jenis: str = "produk",
-                         per_identitas: bool = False, pt: str = "") -> Any:
+                         per_identitas: bool = False, pt: str = "", asal: bool = False) -> Any:
     """List supplier (optional filter entitas & status). Opt-in paginasi (?page/?page_size).
 
     KODE P-10 — `per_identitas=true` (pemilih pemasok induk artikel & tautan mitra makloon): pemasok dari SEMUA PT yang
@@ -90,11 +90,12 @@ async def list_suppliers(request: Request, entity_id: str = None, status: str = 
         scoped = resolve_list_scope_inherit("suppliers", dict(query), ctx, "all")
         sendiri = {**query, "group_entity_id": {"$in": list(ctx.allowed_entity_ids)}}
         proj = {"_id": 0, "id": 1, "name": 1, "kode_singkat": 1, "status": 1, "entity_id": 1, "group_entity_id": 1,
-                "partner_kind": 1}   # pemilih lintas PT: hanya isian yang dibutuhkan pilihan
+                "partner_kind": 1, "identitas_bersama": 1, **({"origin_type": 1} if asal else {})}   # pemilih lintas PT: hanya isian yang dibutuhkan pilihan
         rows = await db.suppliers.find({"$or": [scoped, sendiri]}, proj).to_list(5000)
         out = _kode.wakil_per_identitas(rows, pt.strip())
         for r in out:
             r["identitas"] = _kode.identitas_pemasok(r)
+            r.pop("identitas_bersama", None)
         return sorted(out, key=lambda r: (str(r.get("name") or "").casefold(), r.get("id", "")))
     query = resolve_list_scope_inherit("suppliers", query, ctx, entity_id)
     if is_paged(request):

@@ -680,7 +680,7 @@ def _rakit_usulan(b: Dict[str, str], urut: Optional[int]) -> str:
         return kps.rakit_artikel(b, urut)
     s = {k: b.get(k) or TANDA_BELUM.get(k, "") for k in ("pt", "kat", "asal", "sup")}
     nomor = f"{urut:06d}" if urut is not None else TANDA_BELUM["urut"]
-    return f"{s['pt']}-{s['kat']}{b.get('yy') or '??'}{nomor}-{s['asal']}-{s['sup']}"
+    return kps.rakit_segmen({**s, "yy": b.get("yy") or "??", "urut": nomor})
 
 
 def _usulan_varian(art: Dict[str, Any], v: Dict[str, Any]) -> str:
