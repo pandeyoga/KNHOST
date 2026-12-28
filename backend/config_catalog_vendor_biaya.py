@@ -26,11 +26,12 @@ E("tagihan_biaya.aktif", group="pembelian", section="tagihan-biaya", type="bool"
 
 E("tagihan_biaya.wajib_lampiran", group="pembelian", section="tagihan-biaya", type="bool", default=False, scopes=_GE,
   permission=("settings", "manage"), bertanggal=False,
-  label="Tagihan biaya wajib berlampiran bukti",
-  help="Bila ya, tagihan biaya baru bisa diajukan sesudah minimal satu berkas bukti (faktur, nota, foto) dilampirkan.",
-  impact="Bila tidak, tagihan biaya boleh diajukan tanpa lampiran.",
+  label="Tagihan pemasok wajib berlampiran bukti",
+  help="Bila ya, tagihan dari PO, tagihan biaya, dan tagihan kampanye baru bisa disahkan sesudah minimal satu berkas bukti (faktur, "
+       "nota, foto) dilampirkan.",
+  impact="Bila tidak, tagihan boleh disahkan tanpa lampiran.",
   example="Ya · tagihan sewa tanpa lampiran → ditolak saat diajukan",
-  consumers=("services/expense_bill_service.py:periksa_lampiran",), risk="low")
+  consumers=("services/isi_tagihan.py:periksa_lampiran",), risk="low")
 
 # G6-A (VB-3; 09-NL-07 — "H-30 sebelum berakhir" dari rancangan §5.7 dijadikan pengaturan) — pengingat akhir templat
 # berulang (tagihan & jurnal) ke pembuatnya, sekali per templat. Bawaan 30 = angka rancangan yang disetujui (F: ya semua).

@@ -342,7 +342,7 @@ async def terima_per_kiriman(grn: Dict[str, Any], mko_id: str, seq: int, entry: 
                                                   {"_id": 0, "id": 1})
             bid = (lama or {}).get("id") or new_id("vb")
             if not lama:
-                await db.vendor_bills.insert_one({
+                await db.vendor_bills.insert_one({**{
                     "receive_op_id": f"kiriman:{grn['id']}", "id": bid, "bill_number": await _next_service_bill_no(eid),
                     "bill_type": "makloon_service", "makloon_id": step.get("makloon_id"), "makloon_order_id": mko_id,
                     "step_seq": int(seq), "kiriman_ke": n, "kiriman_grn_id": grn["id"], "po_id": "",
@@ -351,7 +351,7 @@ async def terima_per_kiriman(grn: Dict[str, Any], mko_id: str, seq: int, entry: 
                     "tariff": jasa, "aux_cost": 0.0, "ap_mode": mode_hutang,
                     "status": "awaiting_invoice" if mode_hutang == _ap.MODE_FAKTUR else "posted", "entity_id": eid,
                     "bill_date": now_iso(), "posted_at": now_iso(), "created_by": actor.get("name", ""),
-                    "created_at": now_iso(), "updated_at": now_iso()})
+                    "created_at": now_iso(), "updated_at": now_iso()}, **await _ap.kolom_terima(eid, step, mode=mode_hutang, neto=jasa)})
             prog["bill_id"] = bid
             await simpan()
         nilai = round(bahan + jasa, 2)

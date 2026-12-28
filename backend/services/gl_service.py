@@ -745,7 +745,7 @@ def _norm_lines(raw_lines: List[Dict[str, Any]], names: Dict[str, str]) -> List[
             "description": str(ln.get("description", "") or "").strip(),
         }
         # Digitalisasi Sukacita — bawa metadata voucher opsional bila ada. G6-D — bidang pihak baris (pemanggil / cap).
-        for extra in ("job", "memo", "tax_code", "mapping_key", *PIHAK_FIELDS):
+        for extra in ("job", "memo", "tax_code", "mapping_key", "po_id", *PIHAK_FIELDS):
             if ln.get(extra) not in (None, ""):
                 norm[extra] = ln.get(extra)
         out.append(norm)
@@ -2932,12 +2932,14 @@ async def post_subcon_service(*, bill_id: str, mko_id: str, step_seq: int, entit
 
 async def post_subcon_service_invoice(*, bill_id: str, entity_id: str, net_amount: float, ppn: float = 0.0,
                                       makloon_name: str = "", label: str = "", invoice_no: str = "",
-                                      date: str = "", mko_id: str = "") -> Optional[Dict[str, Any]]:
+                                      date: str = "", mko_id: str = "", pembulatan: float = 0.0) -> Optional[Dict[str, Any]]:
     """MP-T4b (K-63, K-78) — faktur mitra makloon dicocokkan: Dr GR/IR 2-1150 (nilai jasa) + Dr PPN Masukan 1-1500 /
-    Cr Hutang Usaha 2-1100 (total faktur). Idempoten per tagihan. `ref.grir_mko_id` = SPK (GR/IR per SPK)."""
+    Cr Hutang Usaha 2-1100 (total faktur). Idempoten per tagihan. `ref.grir_mko_id` = SPK (GR/IR per SPK).
+    PP-12 — `pembulatan` (paling banyak Rp 1) = beda faktur dengan nilai jasa: hutangnya tetap sebesar fakturnya."""
     net_amount = round(float(net_amount or 0), 2)
     ppn = round(float(ppn or 0), 2)
-    grand = round(net_amount + ppn, 2)
+    pembulatan = round(float(pembulatan or 0), 2)
+    grand = round(net_amount + ppn + pembulatan, 2)
     if grand <= EPS or not bill_id or await _already_posted("subcon_service_invoice", bill_id):
         return None
     await seed_default_coa()
@@ -2947,6 +2949,9 @@ async def post_subcon_service_invoice(*, bill_id: str, entity_id: str, net_amoun
     if ppn > EPS:
         lines.append({"account_code": ACC_PPN_IN, "debit": ppn, "credit": 0.0,
                       "description": f"PPN Masukan jasa makloon {invoice_no}".strip()})
+    if abs(pembulatan) > EPS:
+        lines.append({"account_code": ACC_SUSPENSE, "debit": max(pembulatan, 0.0), "credit": max(-pembulatan, 0.0),
+                      "description": "Selisih pembulatan"})
     lines.append({"account_code": ACC_HUTANG, "debit": 0.0, "credit": grand,
                   "description": f"Hutang jasa makloon — {makloon_name} {invoice_no}".strip()})
     return await _insert_entry(
@@ -3370,7 +3375,11 @@ async def post_vendor_bill(bill: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     split = (not is_campaign and not is_expense and bill.get("grir_amount") is not None and abs(variance) > 0.005
              and bool(await account_for("pembelian.selisih_harga", bill.get("entity_id") or None)))
     selisih_desc = f"Selisih harga terhadap PO {bill.get('po_number') or ''} — {num}".replace("  ", " ")
+    # PP-12 (PG-1117) — faktur untuk beberapa PO: satu baris Barang Belum Ditagih per PO, supaya sisa tiap PO tetap terbaca.
+    per_po = bill.get("grir_per_po") or []
     lines: List[Dict[str, Any]] = _baris_beban_tagihan(bill, num) if is_expense else [
+        {"account_code": debit_acc, "debit": round(float(x["grir_amount" if split else "net_amount"]), 2), "credit": 0.0,
+         "description": f"Tagihan supplier {num}", "po_id": x["po_id"]} for x in per_po] if per_po else [
         {"account_code": debit_acc, "debit": round(float(bill["grir_amount"]), 2) if split else net, "credit": 0.0,
          "description": (f"Biaya kampanye {bill.get('campaign_name', '')} {num}" if is_campaign
                          else f"Tagihan supplier {num}")}]
@@ -3398,7 +3407,7 @@ async def post_vendor_bill(bill: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     je = await _insert_entry(
         lines=lines, description=f"{'Tagihan biaya' if is_expense else 'Tagihan pemasok'} {num}",
         date=(bill.get("bill_date") or bill.get("posted_at") or now_iso()) if is_expense
-        else (bill.get("posted_at") or bill.get("bill_date") or now_iso()),
+        else (bill.get("tanggal_buku") or bill.get("posted_at") or bill.get("bill_date") or now_iso()),   # PP-12 — kampanye: bulan tagihannya
         source_type="vendor_bill", source_id=bid, entity_id=bill.get("entity_id", ""),
         created_by="system", source_label=num, ref={"po_id": bill["po_id"]} if bill.get("po_id") else None)
     if split:   # PK-28 — selisih sudah pindah dari GR/IR ke akun selisih harga
@@ -4222,9 +4231,10 @@ async def purchase_return_basis(ret: Dict[str, Any], outcome: str = "ap_credit")
     lewat kontrabon. Dulu `gr_ir`, sehingga hutang dan akun barang belum ditagih sama-sama tersisa sebesar nota debitnya."""
     if (outcome or "").lower() == "refund":
         return "kas"
+    from services.isi_tagihan import saringan_po
     po_id = ret.get("po_id")
     if not po_id or await db.vendor_bills.find_one(
-            {"po_id": po_id, "status": {"$in": ["posted", "paid"]}}, {"_id": 0, "id": 1}):
+            {**saringan_po([po_id]), "status": {"$in": ["posted", "paid"]}}, {"_id": 0, "id": 1}):
         return "hutang"
     return "gr_ir"
 
@@ -4316,7 +4326,7 @@ async def post_purchase_return(ret: Dict[str, Any], *, amount: float, ppn: float
         ref={"po_id": ret["po_id"]} if ret.get("po_id") else None)
 
 
-def landed_cost_lines(capitalization: Dict[str, Any], label: str = "") -> List[Dict[str, Any]]:
+def landed_cost_lines(capitalization: Dict[str, Any], label: str = "", ppn: Any = 0) -> List[Dict[str, Any]]:
     """PK-26 (IV-01, K-05) — baris jurnal voucher biaya masuk dari potret `capitalization` (murni, belum dipetakan).
 
     Dr persediaan (`inventory_amount`) · Dr persediaan dalam proses makloon (`wip_amount`) · Dr porsi sudah keluar
@@ -4336,7 +4346,10 @@ def landed_cost_lines(capitalization: Dict[str, Any], label: str = "") -> List[D
     total = sum(sen for _, sen, _ in porsi if sen > 0)
     if total <= 0:
         return []
-    lines.append({"account_key": "pembelian.hutang", "debit": 0.0, "credit": from_cents(total),
+    ppn = to_cents(ppn)
+    if ppn > 0:   # PP-12 (PG-531) — PPN faktur ekspedisi/impor bukan harga pokok barang
+        lines.append({"account_key": "pembelian.ppn_masukan", "debit": from_cents(ppn), "credit": 0.0, "description": f"PPN Masukan {label}"})
+    lines.append({"account_key": "pembelian.hutang", "debit": 0.0, "credit": from_cents(total + ppn),
                   "description": f"Hutang landed cost {label}"})
     return lines
 
@@ -4353,7 +4366,7 @@ async def post_landed_cost(voucher: Dict[str, Any], *, amount: float = 0.0,
     if not vid or await _already_posted("landed_cost", vid):
         return None
     if voucher.get("capitalization"):
-        lines = landed_cost_lines(voucher["capitalization"], label)
+        lines = landed_cost_lines(voucher["capitalization"], label, voucher.get("ppn_amount"))
         if not lines:
             return None
     else:

@@ -254,7 +254,7 @@ async def _post_tagihan_jasa(order: Dict[str, Any], step: Dict[str, Any], seq: i
         await gl.post_subcon_service_invoice(
             bill_id=bill["id"], entity_id=eid, net_amount=float(bill.get("net_amount") or 0),
             ppn=float(bill.get("ppn_amount") or 0), makloon_name=step.get("makloon_name") or "",
-            label=label, invoice_no=bill.get("supplier_invoice_no") or "", mko_id=mko)
+            label=label, invoice_no=bill.get("supplier_invoice_no") or "", mko_id=mko, pembulatan=float(bill.get("pembulatan_faktur") or 0))
         iv = bill.get("invoice_variance") or {}
         if abs(float(iv.get("amount") or 0)) > 0.005:
             from services import makloon_ap_service as _ap
@@ -325,7 +325,7 @@ async def post_repair_tagihan(ro: Dict[str, Any]) -> None:
         return
     faktur = {"bill_id": b["id"], "invoice_no": b.get("supplier_invoice_no") or "", "mko_id": ro["id"], **isi}
     await gl.post_subcon_service_invoice(net_amount=float(b.get("net_amount") or 0), ppn=float(b.get("ppn_amount") or 0),
-                                         makloon_name=ro.get("partner_name", ""), **faktur)
+                                         makloon_name=ro.get("partner_name", ""), pembulatan=float(b.get("pembulatan_faktur") or 0), **faktur)
     iv = b.get("invoice_variance") or {}
     if round(float(iv.get("amount") or 0), 2):
         await ap.terapkan_selisih_faktur(b)

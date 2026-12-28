@@ -1968,7 +1968,9 @@ async def resolve_landed_cost(doc, db):
     lines = doc.get("cost_lines") or []
     items = [{"no": i, "jenis": _KATEGORI_BIAYA_MASUK.get(c.get("category"), c.get("category") or "Biaya"),
               "desc": c.get("description") or "-", "amount": fmt_rp(c.get("amount"))} for i, c in enumerate(lines, 1)]
-    total = _num(doc.get("total_cost")) or round(sum(_num(c.get("amount")) for c in lines), 2)
+    biaya = _num(doc.get("total_cost")) or round(sum(_num(c.get("amount")) for c in lines), 2)
+    ppn = _num(doc.get("ppn_amount"))
+    total = round(biaya + ppn, 2)   # PP-12 — PPN faktur penyedia ikut dibayar
     meta = [{"label": "PO Terkait", "value": ", ".join(doc.get("po_numbers") or []) or "-"},
             {"label": "Penyedia Jasa", "value": doc.get("provider_name") or "-"},
             {"label": "No. Invoice Penyedia", "value": doc.get("supplier_invoice_no") or "-"},
@@ -1982,7 +1984,8 @@ async def resolve_landed_cost(doc, db):
         "columns": [_col("no", "No", "num"), _col("jenis", "Jenis Biaya"), _col("desc", "Keterangan"),
                     _col("amount", "Nilai", "num")],
         "items": items,
-        "totals": [{"label": "Total Biaya Masuk", "value": fmt_rp(total), "strong": True}],
+        "totals": ([{"label": "Biaya dibebankan ke barang", "value": fmt_rp(biaya)}, {"label": "PPN", "value": fmt_rp(ppn)}] if ppn else [])
+        + [{"label": "Total Biaya Masuk", "value": fmt_rp(total), "strong": True}],
         "terbilang": terbilang(total), "notes": doc.get("notes"),
         "signatures": [{"label": "Dibuat", "role": "Finance", "name": doc.get("created_by")},
                        {"label": "Disetujui", "role": "Manager", "name": doc.get("approved_by") or ""}],

@@ -17,6 +17,7 @@ from dependencies import require_permission, audit
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID
 from entity_scope import entity_ctx, resolve_list_scope_inherit, assert_entity_access
 from services import master_status, nama_pemasok, simpan_usang
+from services.isi_tagihan import periksa_status_pkp
 from services import owner_scope   # G1-E — satu pengambil dokumen lewat id (PT + pemilik)
 from pagination import is_paged, get_page_params, build_search, merge_query, fetch_page, envelope
 from schemas import SupplierCreate, SupplierPriceListCreate, GenericPatch
@@ -169,7 +170,7 @@ async def create_supplier(payload: SupplierCreate, request: Request) -> Dict[str
         "code": code,
         "kode_singkat": kode_singkat,
         "name": nama_usaha(payload.name),          # K-1 — EYD otomatis (dokumen baru)
-        "npwp": payload.npwp.strip(),
+        "npwp": payload.npwp.strip(), "status_pkp": periksa_status_pkp(payload.status_pkp),
         "pic_name": nama_orang(payload.pic_name),
         "phone": payload.phone.strip(),
         "email": payload.email.strip(),
@@ -234,7 +235,7 @@ async def update_supplier(supplier_id: str, payload: GenericPatch, request: Requ
         raise HTTPException(status_code=404, detail="Supplier tidak ditemukan")
     assert_entity_access(sup, "suppliers", await entity_ctx(request))   # P1-G: tulisan sama pagarnya dengan pembacaan
     await _tolak_non_produk_tanpa_izin(actor, sup, "update")   # G4-C R1 (T2b)
-    allowed = {"name", "npwp", "pic_name", "phone", "email", "address", "city",
+    allowed = {"name", "npwp", "status_pkp", "pic_name", "phone", "email", "address", "city",
                "goods_type", "payment_term_code", "lead_time_days", "entity_id", "notes", "status",
                "origin_type", "country", "return_policy", "bank", "label_pattern", "kode_singkat", *LOCATION_KEYS}
     updates = {k: v for k, v in (payload.data or {}).items() if k in allowed}
@@ -261,6 +262,8 @@ async def update_supplier(supplier_id: str, payload: GenericPatch, request: Requ
             updates.pop("kode_singkat")   # tidak berubah di baris ini maupun salinannya (P-10)
             if not updates:
                 return safe_doc(sup)
+    if "status_pkp" in updates:
+        updates["status_pkp"] = periksa_status_pkp(updates["status_pkp"])
     if "bank" in updates:
         updates["bank"] = _clean_bank(updates["bank"])
     if "label_pattern" in updates:

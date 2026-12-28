@@ -181,6 +181,7 @@ class BlanketCloseRequest(BaseModel):
 class SupplierCreate(BaseModel):
     name: str
     npwp: str = ""
+    status_pkp: str = Field("", max_length=10)   # PP-12 — pkp | non_pkp | kosong (belum diisi)
     pic_name: str = ""
     phone: PhoneStr = ""
     email: str = ""
@@ -265,9 +266,11 @@ class VendorBillItemInput(BaseModel):
     product_id: str
     po_line_id: Optional[str] = None                     # FN-02 — id baris PO (wajib bila produk muncul >1 baris)
     po_line_code: Optional[str] = None                   # kompat 2026-10-04 (line_code = lini produk, bukan id baris)
+    po_id: Optional[str] = None                          # PP-12 — PO baris ini bila satu faktur memuat beberapa PO (kosong = PO utama)
     billed_qty: float = Field(..., ge=0)                 # qty yang ditagih supplier pada bill ini
+    unit: str = Field("", max_length=30)                 # PP-12 — satuan di faktur (kosong = satuan PO)
     price: float = Field(0.0, ge=0)                # harga per unit (0 = ikut harga PO)
-    discount_percent: float = Field(0, ge=0, le=100)       # diskon per item (0–100%)
+    discount_percent: Optional[float] = Field(None, ge=0, le=100)   # diskon per item (0–100%); PP-12: tidak dikirim = diskon PO
 
 
 class VendorBillCreate(BaseModel):
@@ -275,9 +278,10 @@ class VendorBillCreate(BaseModel):
     supplier_invoice_no: str = ""     # nomor invoice asli supplier (dedupe)
     bill_date: str = ""               # ISO; default sekarang
     due_date: str = ""                # jatuh tempo (aging AP)
-    match_mode: str = "received"      # received (3-way ketat) | ordered (longgar)
+    match_mode: str = "received"      # PP-12 — DIABAIKAN: selalu dicocokkan dengan barang yang diterima
     items: List[VendorBillItemInput]
-    order_discount_percent: float = Field(0, ge=0, le=100)
+    order_discount_percent: Optional[float] = Field(None, ge=0, le=100)   # PP-12: tidak dikirim = diskon pesanan di PO
+    ppn_amount: Optional[MoneyDecimal] = Field(None, ge=0)   # PP-12 — PPN yang tertulis di faktur; tidak dikirim = dihitung
     tax_mode: str = ""                # "" ikut PO/config | "ppn" | "non_ppn"
     notes: str = ""
     entity_id: str = ""
@@ -349,6 +353,8 @@ class LandedCostLineInput(BaseModel):
 class LandedCostCreate(BaseModel):
     po_ids: List[str]                 # PO referensi (≥1) sumber roll yang dibebani
     provider_name: str = ""           # penyedia jasa (forwarder/bea cukai/asuransi)
+    supplier_id: str = Field("", max_length=80)   # PP-12 — penyedia yang ada di data pemasok (NPWP, status PKP, termin); kosong = nama saja
+    ppn_amount: MoneyDecimal = Field(0.0, ge=0)   # PP-12 — PPN di faktur penyedia; tidak masuk harga pokok barang
     supplier_invoice_no: str = ""     # nomor invoice penyedia (dedupe)
     basis: str = "value"              # value (proporsional nilai) | quantity (panjang)
     cost_lines: List[LandedCostLineInput]

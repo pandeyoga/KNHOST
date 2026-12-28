@@ -252,7 +252,8 @@ async def _purchase_order_stages(po: Dict[str, Any]) -> List[Dict[str, Any]]:
     })
 
     # Stage 4 — Tagihan Pemasok (po_id).
-    bills = await db.vendor_bills.find({"po_id": poid}, {"_id": 0}).sort("created_at", 1).to_list(100)
+    from services.isi_tagihan import saringan_po
+    bills = await db.vendor_bills.find(saringan_po([poid]), {"_id": 0}).sort("created_at", 1).to_list(100)
     stages.append({
         "key": "bill", "label": "Tagihan Pemasok",
         "empty_hint": "Belum ada tagihan pemasok.",

@@ -201,9 +201,10 @@ async def contra_bon_receipt(cb_id: str, request: Request) -> Dict[str, Any]:
     dec = await cbs.decorate(cb)
     receipts: List[Dict[str, Any]] = []
     for b in dec.get("bills", []):
-        if not b.get("po_id"):
+        po_ids = [i for i in b.get("po_ids") or [b.get("po_id")] if i]
+        if not po_ids:
             continue
-        async for t in db.wms_tasks.find({"po_id": b["po_id"], "flow_type": "inbound"},
+        async for t in db.wms_tasks.find({"po_id": {"$in": po_ids}, "flow_type": "inbound"},
                                           {"_id": 0, "id": 1, "status": 1, "completed_at": 1}):
             receipts.append({"bill_number": b.get("bill_number", ""),
                              "po_number": b.get("po_number", ""),

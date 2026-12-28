@@ -1,0 +1,243 @@
+"""PP-12 — penyusun tagihan barang dari PO (`POST /api/vendor-bills`). Isinya diperiksa `services/isi_tagihan.py`.
+
+Yang disepakati di PO ikut ke tagihannya: diskon barang, diskon pesanan, harga yang sudah termasuk PPN, dan termin. PT tagihan = PT PO-nya.
+Satu faktur boleh memuat baris dari beberapa PO pemasok yang sama (PG-1117) dan dua harga untuk barang yang sama (PG-1352). Satuan di
+faktur boleh beda dari PO: nilainya tetap menurut faktur, jumlah pembandingnya diubah ke satuan PO.
+"""
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from typing import Any, Dict, List, Optional, Tuple
+
+from fastapi import HTTPException
+
+from core_utils import new_id, now_iso, rupiah, timeline_entry
+from db import db
+from services import isi_tagihan as isi
+from services.vendor_bill_service import ensure_line_ids, next_bill_number, po_line_id
+
+BELUM_BISA = ("waiting_approval", "rejected", "cancelled")
+#: Label Riwayat (A2, pelatihan 18 Nov) dalam kata sehari-hari.
+LABEL_COCOK = {"matched": "cocok dengan PO dan barang diterima", "warning": "ada selisih, perlu disetujui", "blocked": "melebihi barang yang diterima"}
+
+
+@asynccontextmanager
+async def kunci_po(po_ids: List[str], aksi: str, actor: Dict[str, Any]):
+    """FN-02 — hitung sisa → simpan/kirim diserialkan per PO. Beberapa PO dikunci berurutan supaya dua faktur tidak saling menunggu."""
+    from services import atomic_claim as saga
+    dipegang: List[str] = []
+    try:
+        for pid in sorted(po_ids):
+            await saga.claim("purchase_orders", pid, aksi, actor=actor.get("name", ""))
+            dipegang.append(pid)
+        yield
+    finally:
+        for pid in dipegang:
+            await saga.release("purchase_orders", pid)
+
+
+def _tolak_status_po(po: Dict[str, Any]) -> None:
+    if po.get("status") not in BELUM_BISA:
+        return
+    from services.grir_service import po_status_label
+    from services.po_penolakan import ada_diterima
+    langkah = ("Barangnya sudah diterima: buka PO itu lalu tekan \"Lanjutkan PO ini\", sesudah itu bisa ditagih."
+               if po["status"] == "rejected" and ada_diterima(po) else "Yang bisa ditagih hanya PO yang sudah disetujui dan diterima.")
+    raise isi.tolak(f"PO {po.get('po_number') or ''} {po_status_label(po['status'])}, belum bisa ditagih. {langkah}")
+
+
+def periksa_po(pos: List[Dict[str, Any]], entity_id: str) -> str:
+    """PO-nya boleh ditagih dalam SATU faktur? → PT tagihannya (PT PO-nya)."""
+    utama = pos[0]
+    for po in pos:
+        _tolak_status_po(po)
+        nomor = po.get("po_number") or ""
+        if (po.get("supplier_id") or "") != (utama.get("supplier_id") or ""):
+            raise isi.tolak(f"PO {nomor} dari pemasok lain. Satu tagihan hanya untuk satu pemasok.")
+        if (po.get("entity_id") or "") != (utama.get("entity_id") or ""):
+            raise isi.tolak(f"PO {nomor} milik PT lain. Satu tagihan hanya untuk satu PT.")
+        if _mode(po) != _mode(utama):
+            raise isi.tolak(f"Harga di PO {nomor} {'sudah' if _mode(po) == 'included' else 'belum'} termasuk PPN, tidak sama dengan PO yang lain. "
+                            "Catat sebagai tagihan terpisah.")
+        if (po.get("tax_mode") == "non_ppn") != (utama.get("tax_mode") == "non_ppn"):
+            raise isi.tolak(f"PO {nomor} dan PO yang lain tidak sama-sama ber-PPN. Catat sebagai tagihan terpisah.")
+    pt = utama.get("entity_id") or entity_id
+    if entity_id and entity_id != pt:
+        raise isi.tolak("PT tagihan mengikuti PO-nya. Pindah ke PT pemilik PO itu, lalu buat tagihannya.")
+    return pt
+
+
+def _mode(po: Dict[str, Any]) -> str:
+    return "included" if po.get("ppn_mode") == "included" else "excluded"
+
+
+def _cari_baris(po: Dict[str, Any], line: Any) -> Tuple[int, Dict[str, Any]]:
+    """FN-02 — tiap baris tagihan menunjuk SATU baris PO; barang yang ada di beberapa baris PO wajib memilih barisnya."""
+    cands = [(i, it) for i, it in enumerate(po.get("items", [])) if it.get("product_id") == line.product_id]
+    if line.po_line_id:
+        cands = [c for c in cands if po_line_id(c[1], c[0]) == line.po_line_id]
+    elif line.po_line_code and len(cands) > 1:
+        satu = [c for c in cands if c[1].get("line_code") == line.po_line_code]
+        cands = satu if len(satu) == 1 else cands
+    if not cands:
+        raise isi.tolak(f"Barang {line.product_id} tidak ada di PO {po.get('po_number')}" + (f" pada baris {line.po_line_id}." if line.po_line_id else "."))
+    if len(cands) > 1:
+        raise isi.tolak(f"Barang {cands[0][1].get('product_name') or line.product_id} ada di {len(cands)} baris PO. Pilih baris PO yang ditagih.")
+    return cands[0]
+
+
+async def _ke_satuan_po(it: Dict[str, Any], qty: float, satuan: str) -> Tuple[float, str]:
+    """(jumlah dalam satuan PO, satuan di faktur). Satuan yang tidak bisa diubah ke satuan PO ditolak dengan sebabnya."""
+    from services import uom_service as u
+    po_unit = it.get("unit") or "meter"
+    if not satuan or u._norm(satuan) == u._norm(po_unit):   # noqa: SLF001 — penyama ejaan satuan yang sama dengan pencocok retur
+        return qty, po_unit
+    prod = await db.products.find_one({"id": it.get("product_id")}, {"_id": 0}) or {}
+    try:
+        return float(u.convert(prod, qty, satuan, po_unit, await u.load_fixed_factors(), precision=4)), satuan
+    except Exception as exc:  # noqa: BLE001 — satuan tak dikenal / faktor barangnya belum diisi
+        raise isi.tolak(f"{it.get('product_name') or 'Barang'}: jumlah dalam {satuan} tidak bisa diubah ke {po_unit} (satuan PO-nya). "
+                        "Tulis jumlahnya dalam satuan PO, atau lengkapi ukuran barangnya di Barang.") from exc
+
+
+async def _baris(payload: Any, pos: Dict[str, Dict[str, Any]], utama: str) -> List[Dict[str, Any]]:
+    satu_diskon = len({float(p.get("order_discount_percent") or 0) for p in pos.values()}) == 1
+    out: List[Dict[str, Any]] = []
+    for line in payload.items:
+        po = pos[line.po_id or utama]
+        idx, it = _cari_baris(po, line)
+        qty = float(line.billed_qty or 0)
+        if qty <= 0:
+            continue
+        ditagih, satuan = await _ke_satuan_po(it, qty, line.unit)
+        # Harga dan diskon yang tidak dikirim = yang disepakati di PO.
+        harga = float(line.price) if line.price and line.price > 0 else round(float(it.get("price") or 0) * ditagih / qty, 2)
+        diskon = float(it.get("discount_percent") or 0) if line.discount_percent is None else float(line.discount_percent)
+        if not satu_diskon and payload.order_discount_percent is None:   # diskon pesanan tiap PO berbeda: masuk ke barisnya
+            diskon = round((1 - (1 - diskon / 100) * (1 - float(po.get("order_discount_percent") or 0) / 100)) * 100, 6)
+        kunci = po_line_id(it, idx)
+        out.append({"po_id": po["id"], "po_number": po.get("po_number", ""), "product_id": line.product_id, "sku": it.get("sku", ""),
+                    "product_name": it.get("product_name", ""), "quantity": qty, "billed_qty": ditagih, "unit": satuan,
+                    "po_unit": it.get("unit") or "meter", "price": harga, "discount_percent": diskon, "po_line_id": kunci,
+                    "po_line_code": it.get("line_code") or ""})
+    if not out:
+        raise isi.tolak("Isi jumlah yang ditagih minimal di satu baris.")
+    return out
+
+
+async def _hitung(raw: List[Dict[str, Any]], entity_id: str, tgl: str, diskon: float, *, tax_mode: str, mode: str, ppn: Any,
+                  pemasok: Dict[str, Any]) -> Dict[str, Any]:
+    """Diskon dan jumlahnya dihitung pembuat harga pesanan; PPN-nya diperiksa `isi_tagihan.pajak`. Sakelar "Izinkan diskon" hanya mengatur
+    pemesanan: diskon yang sudah disepakati di PO tetap ikut ditagih."""
+    from services.config_resolver import saat_tanggal
+    from services.config_service import compute_order_pricing
+    h = await compute_order_pricing(raw, entity_id, diskon, settings={"purchasing": {"allow_item_discount": True, "allow_order_discount": True}},
+                                    cfg_section="purchasing", tax_override=tax_mode, ppn_mode_override=mode, at=saat_tanggal(tgl))
+    per_baris = (h.get("tax_snapshot") or {}).get("pembulatan_tingkat") == "baris" and h["ppn_amount"] > 0
+    p = await isi.pajak(entity_id, tgl, isi.sen(h["net_subtotal"]), ppn=ppn, tax_mode=tax_mode, mode_harga=mode, pemasok=pemasok,
+                        hitungan=h if per_baris else None)
+    if per_baris and not p["ppn_amount"]:
+        for it in h["items"]:
+            it.pop("ppn_amount", None)
+    return {**h, **p}
+
+
+async def susun(payload: Any, pos: List[Dict[str, Any]], actor: Dict[str, Any], entity_id: str) -> Dict[str, Any]:
+    """Dokumen tagihan yang akan disimpan (belum bernomor), sudah lolos pemeriksaan isi. Dipanggil di bawah `kunci_po`."""
+    utama = pos[0]
+    per_id = {p["id"]: await ensure_line_ids(p) for p in pos}
+    kepala = await isi.kepala(entity_id=entity_id, pihak_id=utama.get("supplier_id") or "", nomor=payload.supplier_invoice_no,
+                              tanggal=payload.bill_date, jatuh_tempo_isian=payload.due_date,
+                              termin=utama.get("payment_term") or utama.get("payment_term_code"))
+    pemasok = kepala.pop("pihak")
+    raw = await _baris(payload, per_id, utama["id"])
+    sama = {float(p.get("order_discount_percent") or 0) for p in pos}
+    diskon = payload.order_discount_percent if payload.order_discount_percent is not None else (sama.pop() if len(sama) == 1 else 0.0)
+    tax_mode = payload.tax_mode or ("non_ppn" if utama.get("tax_mode") == "non_ppn" else "")
+    h = await _hitung(raw, entity_id, kepala["bill_date"], diskon, tax_mode=tax_mode, mode=_mode(utama), ppn=payload.ppn_amount, pemasok=pemasok)
+    nama = actor.get("name") or payload.created_by or "Admin"
+    bill: Dict[str, Any] = {
+        "id": new_id("vbill"), "po_id": utama["id"], "po_ids": [p["id"] for p in pos],
+        "po_number": ", ".join(p.get("po_number") or "" for p in pos), "supplier_id": utama.get("supplier_id", ""),
+        "supplier_name": utama.get("supplier_name", ""), "warehouse_id": utama.get("warehouse_id", ""),
+        "warehouse_name": utama.get("warehouse_name", ""), "entity_id": entity_id, **kepala,
+        "supplier_npwp": kepala["supplier_npwp"] or utama.get("supplier_npwp", ""), "match_mode": "received", "tax_mode": tax_mode,
+        **{k: h[k] for k in ("items", "total_amount", "items_discount_total", "order_discount_percent", "order_discount_amount", "discount_total",
+                             "net_subtotal", "dpp", "dpp_nilai_lain", "ppn_rate", "ppn_mode", "is_pkp", "ppn_amount", "ppn_hitungan",
+                             "tax_snapshot", "grand_total")},
+        "status": "draft", "approval_status": "not_required", "approved_by": "", "approved_at": "", "amount_paid": 0.0,
+        "outstanding": round(h["grand_total"], 2), "payment_status": "unpaid", "payments": [], "attachments": [], "notes": payload.notes,
+        "created_by": nama, "created_by_id": actor.get("id", ""), "created_at": now_iso(), "updated_at": now_iso()}
+    bill.update(kolom_cocok(await isi.cocokkan_po(bill, sertakan_po=per_id)))
+    bill["timeline"] = [timeline_entry("created", "Tagihan pemasok dibuat", nama,
+                                       f"{len(bill['items'])} barang · {rupiah(bill['grand_total'])} · {LABEL_COCOK[bill['match_status']]}")]
+    return bill
+
+
+def kolom_cocok(m: Dict[str, Any]) -> Dict[str, Any]:
+    """Hasil pencocokan → kolom dokumen (saat dibuat dan saat dikirim)."""
+    perlu = m["match_status"] == "warning"
+    return {"items": m["items"], "match_status": m["match_status"], "match_exceptions": m["exceptions"], "match_notes": m["notes"],
+            "within_tolerance": m["within_tolerance"], "approval_required": perlu, "required_approval_role": "manager" if perlu else ""}
+
+
+async def periksa_ppn_tersimpan(bill: Dict[str, Any]) -> None:
+    """Draf lama diperiksa lagi saat dikirim: PPN-nya masih sah menurut aturan PT dan status PKP pemasoknya."""
+    if float(bill.get("ppn_amount") or 0) <= 0:
+        return
+    neto = bill.get("net_subtotal")
+    if neto is None:
+        neto = float(bill.get("grand_total") or 0) - (0 if bill.get("ppn_mode") == "included" else float(bill["ppn_amount"]))
+    per_baris = sum(float(i.get("ppn_amount") or 0) for i in bill.get("items") or [])
+    longgar = {"effective_rate": 0.0, "ppn_amount": per_baris, "dpp": bill.get("dpp") or 0, "dpp_nilai_lain": bool(bill.get("dpp_nilai_lain"))}
+    await isi.pajak(bill.get("entity_id") or "", bill.get("bill_date"), isi.sen(neto), ppn=bill["ppn_amount"], tax_mode="ppn",
+                    mode_harga=bill.get("ppn_mode") or "excluded", pemasok=await isi.pihak(bill.get("supplier_id") or ""),
+                    hitungan=longgar if per_baris > 0 else None)
+
+
+def pesan_melebihi(bill: Dict[str, Any], *, draf: bool = False) -> str:
+    """Tagihan melebihi barang yang diterima: apa yang harus dilakukan. Draf boleh menunggu barangnya; uang di muka lewat Uang Muka Pemasok."""
+    lebih = [e for e in bill.get("match_exceptions") or [] if e.get("type") == "qty_over_billed"]
+    rinci = "; ".join(f"{e.get('product_name') or e.get('sku') or ''}: {e.get('detail', '')}".strip(": ") for e in lebih)
+    belum = bool(lebih) and all(e.get("belum_diterima") for e in lebih)
+    simpan = "Kirim draf ini lagi sesudah barangnya diterima." if draf else "Simpan sebagai draf, lalu kirim sesudah barangnya diterima."
+    if belum:
+        return (f"Barangnya belum diterima gudang, jadi belum menjadi hutang ({rinci}). {simpan} Bila pemasok minta dibayar di muka, catat lewat "
+                "Uang Muka Pemasok.")
+    ubah = ("Bila jumlahnya memang salah, batalkan draf ini lalu buat tagihan baru." if draf else "Bila jumlahnya salah, betulkan lalu kirim lagi.")
+    return f"Yang ditagih melebihi barang yang diterima ({rinci}). {ubah} Bila sisanya belum datang: {simpan[0].lower()}{simpan[1:]}"
+
+
+async def simpan(bill: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Nomor → simpan → tautan ke tiap PO. Nomor faktur yang sama disimpan orang lain pada saat yang sama → 409 (indeks unik)."""
+    from pymongo.errors import DuplicateKeyError
+
+    from dependencies import audit
+    from services import doc_refs_service as refs
+    bill["bill_number"] = await next_bill_number(bill["entity_id"])   # KP-T5 — PT dokumen (N1)
+    try:
+        await db.vendor_bills.insert_one(bill)
+    except DuplicateKeyError as exc:   # PK-05 (SL-12)
+        raise HTTPException(status_code=409, detail=isi.pesan_nomor_ganda(bill["supplier_invoice_no"])) from exc
+    for pid in bill["po_ids"]:   # FASE G-4 — dua arah
+        await refs.safe_link(("vendor_bill", bill["id"]), ("purchase_order", pid), "parent", note="tagihan atas PO")
+    await audit(actor.get("name", ""), "vendor_bill_created", "vendor_bill", bill["id"],
+                {"bill_number": bill["bill_number"], "po_number": bill["po_number"], "grand_total": bill["grand_total"],
+                 "match_status": bill["match_status"]})
+    return bill
+
+
+async def muat_po(po_ids: List[str]) -> List[Dict[str, Any]]:
+    """PO yang ditagih, segar dari database, urut seperti dipilih."""
+    ada = {p["id"]: p async for p in db.purchase_orders.find({"id": {"$in": po_ids}}, {"_id": 0})}
+    hilang = [i for i in po_ids if i not in ada]
+    if hilang:
+        raise isi.tolak("Pesanan Pembelian tidak ditemukan.", 404)
+    return [ada[i] for i in po_ids]
+
+
+async def segarkan_po(bill: Optional[Dict[str, Any]]) -> None:
+    """Ringkasan "sudah ditagih" di setiap PO yang ditagih dokumen ini."""
+    from services.vendor_bill_service import sync_po_billing
+    for pid in isi.po_tagihan(bill or {}):
+        await sync_po_billing(pid)

@@ -14,6 +14,7 @@ import re
 from typing import Any, Dict, List, Optional
 from db import db
 from core_utils import now_iso, rupiah
+from services.isi_tagihan import baris_po, po_tagihan, porsi_po, saringan_po, ukuran_beda
 
 # Status bill yang dipakai dedupe nomor invoice supplier (semua yang belum batal).
 ACTIVE_BILL_STATUSES = {"draft", "pending_approval", "posted", "paid"}
@@ -75,14 +76,15 @@ async def ensure_line_ids(po: Dict[str, Any]) -> Dict[str, Any]:
 
 async def already_billed_map(po_id: str, exclude_bill_id: Optional[str] = None) -> Dict[str, float]:
     """Σ billed_qty per product_id dari bill yang me-RESERVE qty (pending/posted/paid)
-    pada satu PO. Dipakai untuk mencegah over-billing lintas beberapa tagihan."""
-    q: Dict[str, Any] = {"po_id": po_id, "status": {"$in": list(BILLED_RESERVE_STATUSES)}}
+    pada satu PO. Dipakai untuk mencegah over-billing lintas beberapa tagihan.
+    PP-12 — satu tagihan boleh memuat beberapa PO: hanya baris PO ini yang dihitung."""
+    q: Dict[str, Any] = {**saringan_po([po_id]), "status": {"$in": list(BILLED_RESERVE_STATUSES)}}
     if exclude_bill_id:
         q["id"] = {"$ne": exclude_bill_id}
     out: Dict[str, float] = {}
     po = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0, "items": 1}) or {}
-    async for b in db.vendor_bills.find(q, {"_id": 0, "items": 1}):
-        for it in b.get("items", []):
+    async for b in db.vendor_bills.find(q, {"_id": 0, "items": 1, "po_id": 1}):
+        for it in baris_po(b, po_id):
             k = line_key(po, it)  # FN-02 — per baris PO
             out[k] = out.get(k, 0.0) + float(it.get("billed_qty", 0) or 0)
     return {k: round(v, 4) for k, v in out.items()}
@@ -94,12 +96,15 @@ async def already_billed_many(pos: List[Dict[str, Any]]) -> Dict[str, Dict[str, 
     out: Dict[str, Dict[str, float]] = {}
     ids = list(per_po)
     for i in range(0, len(ids), 1000):
-        async for b in db.vendor_bills.find({"po_id": {"$in": ids[i:i + 1000]}, "status": {"$in": list(BILLED_RESERVE_STATUSES)}},
+        async for b in db.vendor_bills.find({**saringan_po(ids[i:i + 1000]), "status": {"$in": list(BILLED_RESERVE_STATUSES)}},
                                             {"_id": 0, "po_id": 1, "items": 1}):
-            peta = out.setdefault(b["po_id"], {})
-            for it in b.get("items", []):
-                k = line_key(per_po[b["po_id"]], it)
-                peta[k] = peta.get(k, 0.0) + float(it.get("billed_qty", 0) or 0)
+            for pid in po_tagihan(b):
+                if pid not in per_po:
+                    continue
+                peta = out.setdefault(pid, {})
+                for it in baris_po(b, pid):
+                    k = line_key(per_po[pid], it)
+                    peta[k] = peta.get(k, 0.0) + float(it.get("billed_qty", 0) or 0)
     return {pid: {k: round(v, 4) for k, v in peta.items()} for pid, peta in out.items()}
 
 
@@ -125,24 +130,32 @@ def evaluate_match(
     price_tol: float,
     value_tol: float = 0.0,
     returned_unbilled: Optional[Dict[str, float]] = None,
+    faktor_neto: float = 1.0,
 ) -> Dict[str, Any]:
-    """Hitung 3-way match per item + agregat. PURE (tak menyentuh DB).
+    """Hitung 3-way match per item + agregat. PURE (tak menyentuh DB). Pemanggilnya `isi_tagihan.cocokkan_po` (PP-12): dibuat, dikirim,
+    dan diperiksa lagi di kontrabon memakai hitungan ini.
 
     `priced_items` = hasil compute_order_pricing (punya `quantity`==billed_qty,
     `price`, `subtotal`, dll) + field `billed_qty`. Mengembalikan dict:
-      { items: [...enriched dgn `match`], match_status, exceptions, within_tolerance }
+      { items: [...enriched dgn `match`], match_status, exceptions, notes, within_tolerance, selisih_rp, dasar_rp }
 
     Aturan:
-      - base_qty = received_qty (mode 'received', 3-way ketat) atau ordered (mode 'ordered'), dikurangi qty yang
+      - base_qty = received_qty (mode 'received', 3-way ketat) atau ordered (mode 'ordered', hanya simulator lama), dikurangi qty yang
         diretur sebelum ditagih (`returned_unbilled`, per baris PO — PK-28; dasar retur GR/IR) di kedua mode.
-      - remaining = base_qty − already_billed. billed > remaining + tol → OVER_BILLED (blocked).
-      - |price − po_price| / po_price > price_tol → PRICE_VARIANCE (warning, butuh approval).
+      - remaining = base_qty − already_billed. Kelebihan di luar persen DAN rupiah → OVER_BILLED (blocked).
+      - Harga dibandingkan SESUDAH diskon dan SEBELUM PPN (PP-12), baik di faktur (`faktor_neto` = diskon pesanan dan PPN yang sudah
+        termasuk) maupun di PO (`po_pricing`). Beda besar (`isi_tagihan.ukuran_beda`) → PRICE_VARIANCE (warning, butuh persetujuan);
+        beda kecil dicatat di `notes`.
     """
+    from services.po_pricing import po_line_net_unit_price
+    a = {"harga_pct": price_tol, "abaikan_rp": value_tol, "paling_besar_rp": 0.0}
     po_items = po_line_index(po)
     enriched: List[Dict[str, Any]] = []
     exceptions: List[Dict[str, Any]] = []
+    notes: List[str] = []
     blocked = False
     warning = False
+    selisih_rp = dasar_rp = 0.0
     in_bill: Dict[str, float] = {}  # FN-02 — baris sebelumnya pada tagihan INI ikut mengurangi sisa
     for bi in priced_items:
         pid = bi.get("product_id")
@@ -160,6 +173,7 @@ def evaluate_match(
         returned = float((returned_unbilled or {}).get(lk, 0) or 0)
         base_qty = (received if match_mode == "received" else ordered) - returned
         remaining = round(base_qty - prior, 4)
+        nama = {"product_id": pid, "sku": po_it.get("sku", ""), "product_name": po_it.get("product_name", ""), "po_line_id": lk}
 
         messages: List[str] = []
         # ── qty match ──
@@ -173,31 +187,40 @@ def evaluate_match(
             msg = (f"Tagih {_n(billed)} melebihi sisa yang boleh ditagih {_n(remaining)} "
                    f"({'diterima' if match_mode == 'received' else 'dipesan'}) + toleransi {_n(qty_tol)}%")
             messages.append(msg)
-            exceptions.append({"product_id": pid, "sku": po_it.get("sku", ""),
-                               "product_name": po_it.get("product_name", ""),
-                               "type": "qty_over_billed", "detail": msg})
-        elif billed > remaining + 1e-6:
+            exceptions.append({**nama, "type": "qty_over_billed", "detail": msg, "belum_diterima": received <= 1e-6,
+                               "billed_qty": billed, "received_qty": received, "qty_diff": round(billed - remaining, 4),
+                               "variance_percent": _variance_pct(billed, remaining) if remaining > 0 else 100.0,
+                               "amount": round(over_value, 2)})
+        elif billed > remaining + 1e-6:   # PP-12 — beda kecil lewat tanpa keputusan (arti pengaturannya), dicatat
             qty_status = "within_tolerance"
-            warning = True
-            msg = f"Tagih {_n(billed)} sedikit di atas sisa {_n(remaining)} namun dalam toleransi {_n(qty_tol)}%"
+            msg = f"Tagih {_n(billed)}, sisa yang diterima {_n(remaining)}: beda kecil, di dalam batas"
             messages.append(msg)
-            exceptions.append({"product_id": pid, "sku": po_it.get("sku", ""),
-                               "product_name": po_it.get("product_name", ""),
-                               "type": "qty_within_tolerance", "detail": msg})
+            notes.append(f"{nama['product_name'] or nama['sku']}: {msg}".strip(": "))
 
         # ── price match ──
         price_status = "ok"
-        pvar = _variance_pct(price, po_price)
-        if po_price > 0 and abs(pvar) > price_tol + 1e-6 and abs(price - po_price) * billed > value_tol + 0.01:
-            price_status = "price_variance"
-            warning = True
+        diskon = float(bi.get("discount_percent") or 0)
+        neto = (float(bi["line_total"]) / billed if bi.get("line_total") is not None and billed > 0
+                else price * (1 - diskon / 100.0)) * faktor_neto
+        po_neto = po_line_net_unit_price(po, product_id=pid or "", line_id=lk)
+        beda = round(abs(neto - po_neto) * billed, 2)
+        ukuran = ukuran_beda(beda, po_neto * billed, a) if po_neto > 0 else ""
+        dasar_rp += po_neto * billed
+        selisih_rp += beda if po_neto > 0 else 0.0
+        pvar = _variance_pct(neto, po_neto)
+        if ukuran:
             # S2 (pelatihan 18 Nov) — angka gaya Indonesia (dulu "Harga 15000 menyimpang +7.14% dari harga PO 14000").
-            msg = (f"Harga {rupiah(price)} menyimpang {'+' if pvar > 0 else ''}{_n(pvar)}% dari harga PO {rupiah(po_price)} "
-                   f"(toleransi ±{_n(price_tol)}%)")
+            bersih = " bersih" if abs(neto - price) > 0.005 or abs(po_neto - po_price) > 0.005 else ""
+            msg = (f"Harga{bersih} {rupiah(neto)} menyimpang {'+' if pvar > 0 else ''}{_n(pvar)}% dari harga PO {rupiah(po_neto)}")
+            if ukuran == "besar":
+                price_status = "price_variance"
+                warning = True
+                msg += f" (toleransi ±{_n(price_tol)}%)"
+                exceptions.append({**nama, "type": "price_variance", "detail": msg, "bill_price": round(neto, 2),
+                                   "po_price": round(po_neto, 2), "variance_percent": abs(pvar), "amount": beda})
+            else:
+                notes.append(f"{nama['product_name'] or nama['sku']}: {msg}".strip(": "))
             messages.append(msg)
-            exceptions.append({"product_id": pid, "sku": po_it.get("sku", ""),
-                               "product_name": po_it.get("product_name", ""),
-                               "type": "price_variance", "detail": msg})
 
         item = dict(bi)
         item.update({
@@ -209,6 +232,7 @@ def evaluate_match(
             "returned_unbilled_qty": round(returned, 4),
             "remaining_qty": remaining,
             "po_price": po_price,
+            "po_net_price": po_neto,
             "match": {
                 "qty_status": qty_status,
                 "price_status": price_status,
@@ -224,7 +248,9 @@ def evaluate_match(
         "items": enriched,
         "match_status": match_status,
         "exceptions": exceptions,
+        "notes": notes,
         "within_tolerance": not blocked,
+        "selisih_rp": round(selisih_rp, 2), "dasar_rp": round(dasar_rp, 2),
     }
 
 
@@ -345,11 +371,11 @@ async def sync_po_billing(po_id: str) -> Dict[str, Any]:
     bill_count = 0
     billed_qty: Dict[str, float] = {}
     async for b in db.vendor_bills.find(
-        {"po_id": po_id, "status": {"$in": list(AP_BILL_STATUSES)}}, {"_id": 0}
+        {**saringan_po([po_id]), "status": {"$in": list(AP_BILL_STATUSES)}}, {"_id": 0}
     ):
-        billed_total += float(b.get("grand_total", 0) or 0)
+        billed_total += float(b.get("grand_total", 0) or 0) * porsi_po(b, po_id)
         bill_count += 1
-        for it in b.get("items", []):
+        for it in baris_po(b, po_id):
             pid = it.get("product_id")
             billed_qty[pid] = billed_qty.get(pid, 0.0) + float(it.get("billed_qty", 0) or 0)
     grand = float(po.get("grand_total", 0) or po.get("total_amount", 0) or 0)
@@ -372,6 +398,7 @@ async def sync_po_billing(po_id: str) -> Dict[str, Any]:
 async def build_billing_context(po: Dict[str, Any]) -> Dict[str, Any]:
     """Susun konteks penagihan PO untuk pre-fill form Vendor Bill (per item:
     ordered / received / already_billed / billable)."""
+    from services.po_pricing import po_line_net_unit_price
     po = await ensure_line_ids(po)
     billed = await already_billed_map(po["id"])
     returned = await returned_unbilled_map(po["id"])   # PK-28 — retur sebelum ditagih tidak boleh ditagih lagi
@@ -403,8 +430,13 @@ async def build_billing_context(po: Dict[str, Any]) -> Dict[str, Any]:
             "billable_ordered": round(max(ordered - prior - ret_q, 0.0), 4),
             "po_price": float(it.get("price", 0) or 0),
             "discount_percent": float(it.get("discount_percent", 0) or 0),
+            "po_net_price": po_line_net_unit_price(po, line_id=lid),
         })
     return {
+        # PP-12 — yang disepakati di PO ikut ke tagihannya: diskon pesanan, harga sudah/belum termasuk PPN, termin.
+        "order_discount_percent": float(po.get("order_discount_percent") or 0),
+        "ppn_mode": po.get("ppn_mode") or "",
+        "payment_term": po.get("payment_term") or {},
         "po_id": po["id"],
         "po_number": po.get("po_number", ""),
         "supplier_id": po.get("supplier_id", ""),
@@ -488,18 +520,30 @@ async def grir_fields(bill: Dict[str, Any]) -> Dict[str, Any]:
     Faktur kampanye, jasa makloon, dan tanpa PO → `{}` (jurnalnya tidak berubah)."""
     if not bill.get("po_id") or bill.get("bill_type") in ("campaign_expense", "makloon_service"):
         return {}
-    po = await db.purchase_orders.find_one({"id": bill["po_id"]}, {"_id": 0, "items": 1, "order_discount_percent": 1})
-    if not po:
-        return {}
     from services.po_pricing import po_line_net_unit_price
-    grir = round(sum(float(it.get("billed_qty", it.get("quantity", 0)) or 0)
-                     * po_line_net_unit_price(po, product_id=it.get("product_id") or "",
-                                              line_id=it.get("po_line_id") or "")
-                     for it in bill.get("items") or []), 2)
+    per_po: Dict[str, float] = {}
+    for pid in po_tagihan(bill):
+        po = await db.purchase_orders.find_one({"id": pid}, {"_id": 0, "items": 1, "order_discount_percent": 1, "ppn_mode": 1,
+                                                             "ppn_amount": 1, "ppn_rate": 1, "grand_total": 1, "tax_snapshot": 1})
+        if not po:
+            return {}
+        per_po[pid] = round(sum(float(it.get("billed_qty", it.get("quantity", 0)) or 0)
+                                * po_line_net_unit_price(po, product_id=it.get("product_id") or "",
+                                                         line_id=it.get("po_line_id") or "")
+                                for it in baris_po(bill, pid)), 2)
+    grir = round(sum(per_po.values()), 2)
     grand = round(float(bill.get("grand_total", bill.get("total_amount", 0)) or 0), 2)
     neto = round(grand - round(float(bill.get("ppn_amount", 0) or 0), 2), 2)
     variance = round(neto - grir, 2)
-    return {"grir_amount": grir, "price_variance_amount": variance, "price_variance_posted": abs(variance) <= 0.005}
+    out = {"grir_amount": grir, "price_variance_amount": variance, "price_variance_posted": abs(variance) <= 0.005}
+    if len(per_po) > 1:   # PP-12 — satu faktur untuk beberapa PO: tiap PO melunasi Barang Belum Ditagihnya sendiri
+        sisa, bagian = neto, []
+        for i, (pid, nilai) in enumerate(per_po.items()):
+            n = sisa if i == len(per_po) - 1 else round(neto * porsi_po(bill, pid), 2)
+            sisa = round(sisa - n, 2)
+            bagian.append({"po_id": pid, "grir_amount": nilai, "net_amount": n, "price_variance_amount": round(n - nilai, 2)})
+        out["grir_per_po"] = bagian
+    return out
 
 
 # ── Sisa GR/IR per PO ────────────────────────────────────────────────────────
@@ -533,14 +577,17 @@ async def _grir_groups(entity_id: str, codes: List[str], po_id: str = "") -> Lis
     if po_id:
         src_ids = [po_id]
         for coll in ("wms_tasks", "vendor_bills", "purchase_returns"):
-            src_ids += [d["id"] async for d in db[coll].find({"po_id": po_id}, {"_id": 0, "id": 1})]
-        match["$or"] = [{"ref.po_id": po_id}, {"source_id": {"$in": src_ids}},
+            src_ids += [d["id"] async for d in db[coll].find(saringan_po([po_id]) if coll == "vendor_bills" else {"po_id": po_id},
+                                                             {"_id": 0, "id": 1})]
+        match["$or"] = [{"ref.po_id": po_id}, {"lines.po_id": po_id}, {"source_id": {"$in": src_ids}},
                         {"source_id": {"$regex": f"^{re.escape(po_id)}:"}}]
     pipeline = [
         {"$match": match},
         {"$unwind": "$lines"},
         {"$match": {"lines.account_code": {"$in": codes}}},
-        {"$group": {"_id": {"st": "$source_type", "sid": "$source_id", "po": "$ref.po_id", "mko": "$ref.grir_mko_id"},
+        # PP-12 — jurnal tagihan beberapa PO menulis PO-nya di tiap baris; jurnal lain di `ref.po_id`
+        {"$group": {"_id": {"st": "$source_type", "sid": "$source_id", "po": {"$ifNull": ["$lines.po_id", "$ref.po_id"]},
+                            "mko": "$ref.grir_mko_id"},
                     "debit": {"$sum": "$lines.debit"}, "credit": {"$sum": "$lines.credit"},
                     "last_date": {"$max": "$date"}}},
     ]

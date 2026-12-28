@@ -66,7 +66,8 @@ async def record_choice(pret: Dict[str, Any], remedy: Dict[str, Any], actor: Dic
 async def po_billed(po_id: str) -> bool:
     if not po_id:
         return False
-    return bool(await db.vendor_bills.find_one({"po_id": po_id, "status": {"$in": ["posted", "paid"]}},
+    from services.isi_tagihan import saringan_po
+    return bool(await db.vendor_bills.find_one({**saringan_po([po_id]), "status": {"$in": ["posted", "paid"]}},
                                                {"_id": 0, "id": 1}))
 
 

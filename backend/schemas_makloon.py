@@ -16,6 +16,7 @@ PROCESS_TYPES = values_of("process_type")
 class MakloonCreate(BaseModel):
     name: str
     npwp: str = ""
+    status_pkp: str = Field("", max_length=10)   # PP-12 — pkp | non_pkp | kosong (belum diisi)
     pic_name: str = ""
     phone: PhoneStr = ""
     email: str = ""

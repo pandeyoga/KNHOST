@@ -131,8 +131,13 @@ def total_cost_of(cost_lines: List[Dict[str, Any]]) -> float:
     return round(sum(float(c.get("amount", 0) or 0) for c in (cost_lines or [])), 2)
 
 
+def total_hutang(v: Dict[str, Any]) -> float:
+    """Yang dibayar ke penyedia: biaya yang dibebankan ke barang + PPN di fakturnya (PP-12, PG-531; voucher lama tanpa PPN)."""
+    return from_cents(to_cents(v.get("total_cost")) + to_cents(v.get("ppn_amount")))
+
+
 def voucher_financials(v: Dict[str, Any]) -> Dict[str, Any]:
-    total = round(float(v.get("total_cost", 0) or 0), 2)
+    total = total_hutang(v)
     paid = round(float(v.get("amount_paid", 0) or 0), 2)
     outstanding = round(max(total - paid, 0.0), 2)
     if v.get("status") not in PAYABLE_VOUCHER_STATUSES:
@@ -143,8 +148,8 @@ def voucher_financials(v: Dict[str, Any]) -> Dict[str, Any]:
         payment_status = "paid"
     else:
         payment_status = "partial"
-    return {"total_cost": total, "amount_paid": paid, "outstanding": outstanding,
-            "payment_status": payment_status}
+    return {"total_cost": round(float(v.get("total_cost", 0) or 0), 2), "ppn_amount": round(float(v.get("ppn_amount") or 0), 2),
+            "grand_total": total, "amount_paid": paid, "outstanding": outstanding, "payment_status": payment_status}
 
 
 async def resolve_target_rolls(po_ids: List[str], entity_id: str = "") -> List[Dict[str, Any]]:

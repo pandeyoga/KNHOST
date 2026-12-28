@@ -56,13 +56,15 @@ async def terbitkan(ro: Dict[str, Any], tagihan: Dict[str, Any], total: float, t
     from services.makloon_order_service import _next_service_bill_no
     menunggu = tagihan["mode"] == MODE_FAKTUR
     if not await db.vendor_bills.find_one({"id": tagihan["id"]}, {"_id": 1}):
-        await db.vendor_bills.insert_one({
+        from services.makloon_ap_service import kolom_terima
+        await db.vendor_bills.insert_one({**{
             "id": tagihan["id"], "bill_number": await _next_service_bill_no(ro["entity_id"]), "bill_type": "makloon_service",
             "repair_order_id": ro["id"], "repair_number": ro.get("number", ""), "makloon_id": ro.get("partner_id", ""), "step_seq": SEQ, "po_id": "",
             "supplier_id": ro.get("partner_id", ""), "supplier_name": ro.get("partner_name", ""), "supplier_invoice_no": "",
             "net_amount": total, "ppn_amount": 0.0, "grand_total": total, "ap_mode": tagihan["mode"],
             "status": "awaiting_invoice" if menunggu else "posted", "entity_id": ro["entity_id"], "bill_date": tanggal, "posted_at": tanggal,
-            "created_by": oleh, "created_at": now_iso(), "updated_at": now_iso()})
+            "created_by": oleh, "created_at": now_iso(), "updated_at": now_iso()},
+            **await kolom_terima(ro["entity_id"], {}, mode=tagihan["mode"], neto=total, mitra_id=ro.get("partner_id", ""), tanggal=tanggal)})
     await refs.safe_link(("vendor_bill", tagihan["id"]), ("repair_order", ro["id"]), "settles", note="ongkos perbaikan di mitra")
     return {"service_bill_id": tagihan["id"], "service_invoice_status": "menunggu_faktur" if menunggu else ""}
 

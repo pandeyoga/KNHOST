@@ -1658,6 +1658,12 @@ async def record_service_step(mko_id: str, seq: int, data: Dict[str, Any], *,
                    "kain — kalau biayanya nol, langkah ini tidak punya alasan dicatat "
                    "(hapus langkahnya atau isi tarifnya).")
 
+    from services import makloon_ap_service as _ap      # MP-T4b — mode tagihan jasa (sakelar PT, dipotret di tagihan)
+    _mode = await _ap.ap_mode(entity_id)
+    kolom_faktur = await _ap.kolom_terima(entity_id, step, mode=_mode, neto=net_service, ppn=ppn,   # PP-12 — isinya diperiksa seperti faktur
+                                          nomor="" if _lanjut else data.get("supplier_invoice_no"))
+    if _lanjut:
+        kolom_faktur.pop("supplier_invoice_no", None)
     service_bill_id = new_id("vb")
     # INV-ATOMIC-01 — klaim order SESUDAH validasi, sebelum tagihan jasa lahir; klik ganda → 409.
     if _lanjut:   # G7-T
@@ -1672,12 +1678,10 @@ async def record_service_step(mko_id: str, seq: int, data: Dict[str, Any], *,
         {"_id": 0, "id": 1, "bill_number": 1}) or {}
     service_bill_id = _lama.get("id") or service_bill_id
     bill_no = _lama.get("bill_number") or await _next_service_bill_no(entity_id)   # KP-T5 — PT order makloon (N1)
-    from services import makloon_ap_service as _ap      # MP-T4b — mode tagihan jasa (sakelar PT, dipotret di tagihan)
-    _mode = await _ap.ap_mode(entity_id)
     if _mode == _ap.MODE_FAKTUR:
         ppn = 0.0
     if not _lama:
-        await db.vendor_bills.insert_one({
+        await db.vendor_bills.insert_one({**{
             "id": service_bill_id, "bill_number": bill_no, "bill_type": "makloon_service",
             "makloon_id": step.get("makloon_id"), "makloon_order_id": mko_id, "step_seq": seq,
             "po_id": "", "supplier_id": step.get("makloon_id"),
@@ -1692,7 +1696,7 @@ async def record_service_step(mko_id: str, seq: int, data: Dict[str, Any], *,
             "status": "awaiting_invoice" if _mode == _ap.MODE_FAKTUR else "posted", "entity_id": entity_id,
             "bill_date": now_iso(), "posted_at": now_iso(),
             "created_by": actor_name, "created_at": now_iso(), "updated_at": now_iso(),
-        })
+        }, **kolom_faktur})
     from services import doc_refs_service as _refs   # PK-18 — jurnal jasa sesudah langkah tersimpan (`_post_step_gl`)
     await _refs.safe_link(("vendor_bill", service_bill_id), ("makloon_order", mko_id),
                           "settles", note=f"jasa langkah {seq} (tanpa kain)")
@@ -1770,6 +1774,9 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     await tolak_bila_kiriman_tertunda(step)
     if not can_set_service_value:   # PK-38 (IA-08) — sebelum klaim & konsumsi roll input
         data = _nilai_jasa_dari_kontrak(data, step)
+    if not _lanjut:   # PP-12 — nomor faktur dan PPN yang diketik di penerimaan (cara "saat terima")
+        from services import makloon_ap_service as _ap_isi
+        await _ap_isi.periksa_terima(order, step, data)
     # PK-37 (K-03) — PERIKSA periode buku hari ini sebelum roll hasil lahir (jurnal WIP → persediaan).
     from services.book_date import periksa_periode_dokumen_409
     await periksa_periode_dokumen_409(order.get("entity_id") or "", None, jenis="dokumen makloon")
@@ -1980,8 +1987,13 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
         ppn = 0.0   # PPN datang bersama faktur mitra saat dicocokkan
     if net_service > 0 and not service_bill_id:
         service_bill_id = new_id("vb")
+        try:
+            kolom_faktur = await _ap.kolom_terima(entity_id, step, mode=_mode, neto=net_service, ppn=ppn, nomor=data.get("supplier_invoice_no"))
+        except HTTPException as exc:   # bahannya sudah terpakai: kunci dibiarkan + sebabnya tercatat, terima diulang dengan PPN yang benar
+            await _saga.mark_failed("makloon_orders", mko_id, str(exc.detail))
+            raise
         bill_no = await _next_service_bill_no(entity_id)   # KP-T5 — PT order makloon (N1)
-        await db.vendor_bills.insert_one({
+        await db.vendor_bills.insert_one({**{
             "receive_op_id": prog["op_id"],
             "id": service_bill_id, "bill_number": bill_no, "bill_type": "makloon_service",
             "makloon_id": step.get("makloon_id"), "makloon_order_id": mko_id, "step_seq": seq,
@@ -1993,7 +2005,7 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
             "status": "awaiting_invoice" if _mode == _ap.MODE_FAKTUR else "posted", "entity_id": entity_id,
             "bill_date": now_iso(), "posted_at": now_iso(),
             "created_by": actor_name, "created_at": now_iso(), "updated_at": now_iso(),
-        })
+        }, **kolom_faktur})
         # PK-18 — jurnal jasa diterbitkan sesudah langkah tersimpan (`_post_step_gl`, idempoten per tagihan).
         # FASE G-4 — tagihan jasa makloon menaut ke order makloonnya (dua arah).
         from services import doc_refs_service as _refs

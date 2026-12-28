@@ -53,6 +53,7 @@ from pagination import search_pattern
 from services import gl_service
 from services.book_date import tanggal_buku
 from services.config_resolver import value_of
+from services.isi_tagihan import po_tagihan
 from services.vendor_bill_service import already_billed_many, bill_financials, po_line_id
 
 COLL = "contra_bons"
@@ -227,70 +228,31 @@ async def _reason_or_fail(code: str, what: str = "keputusan") -> Dict[str, Any]:
 # ═════════════════════════════════════════════════════════════════════════════
 #  3-WAY MATCH BERTOLERANSI (PO ↔ penerimaan ↔ faktur supplier)
 # ═════════════════════════════════════════════════════════════════════════════
-def _pct(actual: float, base: float) -> float:
-    if base <= 0:
-        return 0.0
-    return round((actual - base) / base * 100.0, 2)
-
-
 def evaluate_bill_exceptions(bill: Dict[str, Any], po: Optional[Dict[str, Any]],
                              pol: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Pengecualian 3-way pada SATU faktur, memakai **dua** ambang toleransi.
-
-    Sebuah selisih baru dianggap pengecualian bila melewati ambang **persen** DAN ambang
-    **rupiah** (lihat catatan desain di `config_catalog_contrabon.py`). PURE — tak
-    menyentuh DB, supaya bisa diuji tanpa database.
-    """
+    """Pengecualian satu faktur terhadap SATU PO, tanpa database. Hitungannya `vendor_bill_service.evaluate_match`, sama dengan saat
+    tagihannya dibuat (PP-12, PG-533); dulu ditulis dua kali dan bisa berbeda. Pemeriksaan sesungguhnya lewat `_bill_match`."""
     if not po:
         return []
-    qty_tol = float(pol.get("qty_tolerance_percent") or 0)
-    price_tol = float(pol.get("price_tolerance_percent", pol.get("qty_tolerance_percent")) or 0)   # KN-D16
-    val_tol = float(pol.get("value_tolerance_rupiah") or 0)
-    po_items = {it.get("product_id"): it for it in (po.get("items") or [])}
-    out: List[Dict[str, Any]] = []
-    for it in (bill.get("items") or []):
-        pid = it.get("product_id")
-        po_it = po_items.get(pid) or {}
-        billed = _round(it.get("billed_qty", it.get("quantity", 0)))
-        received = _round(po_it.get("received_qty", 0))
-        price = _round(it.get("price", 0))
-        po_price = _round(po_it.get("po_price", po_it.get("price", 0)))
-        name = it.get("product_name") or po_it.get("product_name") or pid
-        sku = it.get("sku") or po_it.get("sku", "")
+    from services.vendor_bill_service import evaluate_match
+    # `po_price` = harga PO di salinan lama; baris tanpa `quantity` tetap terbaca harganya.
+    po = {**po, "items": [{**it, "price": it.get("po_price", it.get("price", 0))} for it in po.get("items") or []]}
+    m = evaluate_match(po, bill.get("items") or [], "received", {}, float(pol.get("qty_tolerance_percent") or 0),
+                       float(pol.get("price_tolerance_percent", pol.get("qty_tolerance_percent")) or 0),   # KN-D16 — ambang HARGA
+                       value_tol=float(pol.get("value_tolerance_rupiah") or 0))
+    return _pengecualian(bill, m["exceptions"])
 
-        # (1) menagih lebih banyak dari yang diterima
-        qty_diff = round(billed - received, 4)
-        if qty_diff > 0:
-            pct = abs(_pct(billed, received)) if received > 0 else 100.0
-            value = _round(qty_diff * price)
-            if pct > qty_tol + 1e-6 and value > val_tol + EPS:
-                out.append({
-                    "key": f"{bill['id']}:{pid}:qty",
-                    "bill_id": bill["id"], "bill_number": bill.get("bill_number", ""),
-                    "product_id": pid, "sku": sku, "product_name": name,
-                    "type": "qty_over_billed",
-                    "billed_qty": billed, "received_qty": received,
-                    "qty_diff": qty_diff, "variance_percent": pct, "amount": value,
-                    "detail": (f"Ditagih {qty_num_id(billed)} {it.get('unit', '')} padahal diterima "
-                               f"{qty_num_id(received)} — selisih {qty_num_id(qty_diff)} senilai {_rp(value)} "
-                               f"({qty_num_id(pct)}% > toleransi {qty_num_id(qty_tol)}%)"),
-                })
-        # (2) harga faktur menyimpang dari harga PO
-        if po_price > 0 and abs(price - po_price) > EPS:
-            pct = abs(_pct(price, po_price))
-            value = _round(abs(price - po_price) * billed)
-            if pct > price_tol + 1e-6 and value > val_tol + EPS:   # KN-D16 — ambang HARGA, bukan qty
-                out.append({
-                    "key": f"{bill['id']}:{pid}:price",
-                    "bill_id": bill["id"], "bill_number": bill.get("bill_number", ""),
-                    "product_id": pid, "sku": sku, "product_name": name,
-                    "type": "price_variance",
-                    "bill_price": price, "po_price": po_price,
-                    "variance_percent": pct, "amount": value,
-                    "detail": (f"Harga faktur {_rp(price)} vs harga PO {_rp(po_price)} — "
-                               f"selisih {qty_num_id(pct)}% senilai {_rp(value)} "
-                               f"(toleransi {qty_num_id(price_tol)}% / {_rp(val_tol)})"),
-                })
+
+def _pengecualian(bill: Dict[str, Any], daftar: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Selisih dari pemeriksa isi tagihan → pengecualian kontrabon yang harus diputus. Kuncinya tetap `{tagihan}:{barang}:{jenis}` supaya
+    keputusan di kontrabon lama masih dikenali; barang yang sama di baris berikutnya ditambahi barisnya."""
+    singkat, dipakai, out = {"qty_over_billed": "qty", "price_variance": "price"}, set(), []
+    for e in daftar:
+        key = f"{bill['id']}:{e.get('product_id') or 'total'}:{singkat.get(e['type'], e['type'])}"
+        if key in dipakai:
+            key += f":{e.get('po_line_id') or len(out)}"
+        dipakai.add(key)
+        out.append({**e, "key": key, "bill_id": bill["id"], "bill_number": bill.get("bill_number", ""), "amount": _round(e.get("amount"))})
     return out
 
 
@@ -801,11 +763,12 @@ async def _save(cb: Dict[str, Any], *, tanpa_saga: bool = False) -> Dict[str, An
 
 
 async def _bill_match(bill: Dict[str, Any], pol: Dict[str, Any]) -> Dict[str, Any]:
-    po = await db.purchase_orders.find_one({"id": bill.get("po_id")}, {"_id": 0}) \
-        if bill.get("po_id") else None
-    exc = evaluate_bill_exceptions(bill, po, pol)
+    from services import isi_tagihan as isi
+    pos = [p async for p in db.purchase_orders.find({"id": {"$in": isi.po_tagihan(bill)}}, {"_id": 0})]
+    exc = _pengecualian(bill, (await isi.cocokkan_po(bill, kecuali=bill["id"], sertakan_po={p["id"]: p for p in pos}))["exceptions"]) \
+        if pos else []
     return {"status": "needs_decision" if exc else "matched", "exceptions": exc,
-            "po_status": (po or {}).get("status", ""),
+            "po_status": (pos[0] if pos else {}).get("status", ""),
             "evaluated_at": now_iso()}
 
 
@@ -943,12 +906,11 @@ async def create(payload: Dict[str, Any], actor: Dict[str, Any],
                 f"Nilai {_rp(applied)} melebihi sisa hutang {bill.get('bill_number')} "
                 f"({_rp(fin['outstanding'])}).")
         match = await _bill_match(bill, pol)
-        if bill.get("po_id"):
-            po_ids.add(bill["po_id"])
+        po_ids.update(po_tagihan(bill))
         bills.append({
             "bill_id": bill["id"], "bill_number": bill.get("bill_number", ""),
             "supplier_invoice_no": bill.get("supplier_invoice_no", ""),
-            "po_id": bill.get("po_id", ""), "po_number": bill.get("po_number", ""),
+            "po_id": bill.get("po_id", ""), "po_ids": po_tagihan(bill), "po_number": bill.get("po_number", ""),
             "bill_date": bill.get("bill_date", ""), "due_date": bill.get("due_date", ""),
             "grand_total": fin["grand_total"], "outstanding_at_pick": fin["outstanding"],
             "applied_amount": applied, "settled_amount": 0.0,
@@ -1708,7 +1670,7 @@ async def _turunan_batal_bayar(cb: Dict[str, Any], pay: Dict[str, Any], alasan: 
         await db.ap_payment_intents.update_one({"id": pay["payment_intent_id"]}, {"$set": {
             "voided_at": now_iso(), "voided_by": name, "void_reason": alasan, "updated_at": now_iso()}})
     ids = [b.get("bill_id") for b in cb.get("bills") or []]
-    for pid in {b.get("po_id") async for b in db.vendor_bills.find({"id": {"$in": ids}}, {"_id": 0, "po_id": 1})} - {None, ""}:
+    for pid in {p async for b in db.vendor_bills.find({"id": {"$in": ids}}, {"_id": 0, "po_id": 1, "po_ids": 1}) for p in po_tagihan(b)}:
         await sync_po_billing(pid)
 
 
