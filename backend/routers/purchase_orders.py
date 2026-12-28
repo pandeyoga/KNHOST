@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException, Request
 from db import db
 from services import pintu_status
 from dependencies import has_permission, require_any_permission, require_permission, audit, current_user
-from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID, timeline_entry
+from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID, timeline_entry, total_dokumen
 from entity_scope import assert_entity_access, entity_ctx, guard_doc, pastikan_akses, resolve_list_scope, resolve_requested_entity
 from pagination import is_paged, get_page_params, merge_query, fetch_page, envelope
 from services.cari_dokumen import saring_cari
@@ -45,8 +45,7 @@ def _po_financials(po: Dict[str, Any]) -> Dict[str, Any]:
     if gross_total <= 0.0:  # fallback PO lama tanpa total_amount tersimpan
         gross_total = ordered_value
     # Basis tagihan ke supplier: grand_total (incl PPN) bila tersedia, else gross.
-    grand = float(po.get("grand_total", 0) or 0)
-    base = grand if grand > 0.0 else gross_total
+    base = total_dokumen({**po, "total_amount": gross_total})
     amount_paid = float(po.get("amount_paid", 0) or 0)
     returned_amount = float(po.get("returned_amount", 0) or 0)
     billable = max(base - returned_amount, 0.0)
@@ -653,7 +652,7 @@ async def _assert_po_policy(po: Dict[str, Any], actor: Dict[str, Any], action: s
 def _po_nominal(po: Dict[str, Any]) -> float:
     """KF-T6 — nilai PO untuk `kontrol.setujui_po.batas_nominal`."""
     try:
-        return float(po.get("grand_total") or po.get("total_amount") or 0)
+        return total_dokumen(po)
     except (TypeError, ValueError):
         return 0.0
 

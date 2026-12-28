@@ -14,6 +14,7 @@ peran kustom tanpa acuan nama — memakai tata letak `rakit`: setiap sumber yang
 from datetime import date
 from typing import Any, Dict, List, Optional
 
+from core_utils import total_dokumen
 from db import db
 from services.kunci_kerja import pekerjaan_gudang
 from services.desk_queue_access import ME as QUEUE_PERMISSIONS  # noqa: F401 — G2-C2: tabel bersama (kunci "me")
@@ -138,7 +139,7 @@ async def _turn_queue(actor: Dict[str, Any], scope: Optional[Dict[str, Any]] = N
 def _so_rows(docs: List[Dict[str, Any]], action: str) -> List[Dict[str, Any]]:
     return [_row(ref_type="sales_order", ref_id=o["id"], number=o.get("number", ""), title=o.get("customer_name", "—"),
                  subtitle=f"{o.get('status')} · {o.get('sales_name') or o.get('created_by') or '—'}",
-                 value=o.get("grand_total") or o.get("total_amount") or 0, age_days=_age_days(o.get("updated_at") or o.get("created_at")), at=o.get("updated_at") or o.get("created_at"),
+                 value=total_dokumen(o), age_days=_age_days(o.get("updated_at") or o.get("created_at")), at=o.get("updated_at") or o.get("created_at"),
                  badge=o.get("status", ""), action=action, entity_id=o.get("entity_id", ""), extra=_so_extra(o)) for o in docs]
 
 
@@ -210,7 +211,7 @@ async def _kontrol_dua_orang(kind: str, doc: Dict[str, Any], actor: Dict[str, An
         cek = (("retur_penjualan", doc, await nilai_retur(doc), [doc.get("created_by_id"), doc.get("created_by")]),)
     elif kind == "purchase_return":
         from services.retur_tanpa_harga import pengaju as pengaju_retur_beli
-        cek = (("retur_pembelian", doc, float(doc.get("grand_total") or doc.get("total_amount") or 0),
+        cek = (("retur_pembelian", doc, total_dokumen(doc),
                 pengaju_retur_beli(doc)),)
     elif kind == "price":
         from routers.price_approvals import _pengaju_harga
@@ -312,7 +313,7 @@ async def manager_queues(scope, ids, actor: Optional[Dict[str, Any]] = None, *,
                value_label=TOTAL_LABEL),
         _queue("po_acc", "Pesanan pembelian menunggu ACC", "PO di atas ambang persetujuan.",
                [_row(ref_type="purchase_order", ref_id=o["id"], number=o.get("po_number") or o.get("number", ""), title=o.get("supplier_name", "—"),
-                     value=o.get("grand_total") or o.get("total_amount") or 0, age_days=_age_days(o.get("created_at")), at=o.get("created_at"), badge=o.get("status", ""), action="Putuskan", entity_id=o.get("entity_id", "")) for o in po],
+                     value=total_dokumen(o), age_days=_age_days(o.get("created_at")), at=o.get("created_at"), badge=o.get("status", ""), action="Putuskan", entity_id=o.get("entity_id", "")) for o in po],
                action_label="Putuskan", owner="manager", value_label=TOTAL_LABEL),
         _queue("retur_acc", "Retur menunggu ACC", "Retur penjualan & pembelian yang perlu keputusan.",
                [_row(ref_type="sales_return", ref_id=o["id"], number=o.get("number", ""), title=o.get("customer_name", "—"), value=sr_value.get(o["id"], 0.0),

@@ -13,7 +13,8 @@ YANG MERAH (statik, `ast`, atas `backend/services` dan `backend/routers`):
   [5] tempat mencatat, menyetujui, atau menilai retur di `PINTU` tidak lagi memanggil pemeriksanya (berpindah nama = daftar ini ikut diperbarui);
   [6] tagihan dicari menurut `po_id` saja: faktur untuk beberapa PO hanya terbaca di PO pertamanya;
   [7] retur atas sebuah PO dibaca dengan `stock_adjusted` tertulis sendiri, bukan `purchase_return_doc_state.DIBUKUKAN`: retur yang belum
-      disetujui atau barangnya sudah kembali ikut terhitung.
+      disetujui atau barangnya sudah kembali ikut terhitung;
+  [8] nilai dokumen dibaca `grand_total or total_amount`: yang nilainya nol (seluruhnya gratis) terbaca sebesar jumlah sebelum diskonnya.
 
 Pakai: python scripts/guardrails/verify_isi_tagihan.py [--self-test]"""
 from __future__ import annotations
@@ -40,6 +41,8 @@ BACA = {"find", "find_one", "count_documents", "distinct", "aggregate"}
 BOLEH_KUNCI = {"services/config_simulator.py"}
 BOLEH_COCOK = {"services/config_simulator.py": "contoh hitungan di Pusat Pengaturan",
                "services/contra_bon_service.py": "alasan pengecualian kontrabon dari satu tagihan (tanpa basis data)"}
+#: Berkas yang sedang dikerjakan paket lain; dibetulkan di sana.
+BOLEH_NOL = {"services/dispatch_payment_gate.py"}
 ISI = {"supplier_invoice_no", "nomor_kunci", "bill_date", "ppn_amount", "supplier_npwp"}
 #: Tempat mencatat → pemeriksa yang wajib dipanggilnya (langsung atau lewat pembantu di berkas yang sama).
 PINTU: Dict[Tuple[str, str], Tuple[str, ...]] = {
@@ -51,9 +54,16 @@ PINTU: Dict[Tuple[str, str], Tuple[str, ...]] = {
     ("routers/landed_cost.py", "create_landed_cost"): ("kepala", "pajak", "lahirkan_biaya_masuk"),
     ("routers/input_tax.py", "create_input_tax"): ("periksa_nsfp",),
     ("routers/vendor_bills.py", "approve_vendor_bill"): ("cocokkan_lagi",),
-    ("services/purchase_return_service.py", "create_purchase_return"): ("hargai",),
+    # Hutang dan nota debit selalu ke pemasok PO-nya, dan pemasok PO tidak berganti selama ada tagihan atau retur atas PO itu.
+    ("services/isi_tagihan.py", "cocokkan_po"): ("beda_pemasok",),
+    ("routers/vendor_bills.py", "_do_submit"): ("kunci_po", "cocokkan_po", "pesan_melebihi"),
+    ("services/po_amendment_service.py", "_terapkan"): ("alasan_pemasok_terkunci", "saringan_po"),
+    ("services/purchase_return_service.py", "create_purchase_return"): ("hargai", "beda_pemasok"),
+    # Yang dibukukan = yang dilihat, di setiap pintu yang memutus retur.
+    ("services/purchase_return_service.py", "approve_and_adjust_stock"): ("beda_pemasok", "pastikan_dilihat"),
+    ("services/purchase_return_service.py", "supplier_accept"): ("beda_pemasok", "pastikan_dilihat"),
     ("services/purchase_return_service.py", "_retotal"): ("hargai",),
-    ("services/purchase_return_service.py", "_tuntaskan_finalisasi"): ("_kunci_po", "segarkan"),
+    ("services/purchase_return_service.py", "_tuntaskan_finalisasi"): ("_kunci_po", "segarkan", "pastikan_dilihat"),
     ("services/purchase_return_service.py", "_tuntaskan_batal"): ("_kunci_po",),
     ("routers/vendor_bills.py", "_batalkan_tagihan"): ("kunci_po",),
     ("services/qc_service.py", "_create_qc_return"): ("hargai",),
@@ -85,6 +95,15 @@ def _set(call: ast.Call) -> set:
     return out
 
 
+def _kolom_dibaca(n: ast.AST) -> str:
+    """`x.get("kolom")`, juga di dalam satu pembungkus (`to_cents(...)`)."""
+    if isinstance(n, ast.Call) and not isinstance(n.func, ast.Attribute) and len(n.args) == 1:
+        n = n.args[0]
+    if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "get" and n.args and isinstance(n.args[0], ast.Constant):
+        return str(n.args[0].value)
+    return ""
+
+
 def _panggilan(fn: ast.AST) -> set:
     return {n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", "") for n in ast.walk(fn) if isinstance(n, ast.Call)}
 
@@ -114,6 +133,10 @@ def periksa(root: Path = ROOT) -> Guard:
         for n in ast.walk(pohon):
             if isinstance(n, ast.Constant) and n.value in KUNCI and nama not in BOLEH_KUNCI:
                 g.add(f"[2] {nama}:{n.lineno} membaca pengaturan {n.value} sendiri. Pakai isi_tagihan.ambang, tanggal_faktur, atau wajib_lampiran.")
+            if isinstance(n, ast.BoolOp) and isinstance(n.op, ast.Or) and nama not in BOLEH_NOL:
+                kolom = [_kolom_dibaca(v) for v in n.values]
+                if "grand_total" in kolom and "total_amount" in kolom[kolom.index("grand_total"):]:
+                    g.add(f"[8] {nama}:{n.lineno} membaca nilai nol sebagai tidak terisi. Pakai core_utils.total_dokumen.")
             if not isinstance(n, ast.Call):
                 continue
             cara = n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", "")
@@ -165,6 +188,10 @@ def uji_diri() -> int:
         ("[6]", "services/foto_tagihan.py", "", "async def baca(ids):\n    return await db.vendor_bills.distinct('po_id', {'status': 'posted'})\n"),
     ]
     gagal = [f"pohon asli merah: {v}" for v in periksa().violations]
+    rusak += [("[8]", "services/foto_tagihan.py", "", f"def nilai(b):\n    return {x}\n") for x in (
+        "float(b.get('grand_total') or b.get('total_amount') or 0)", "to_cents(b.get('grand_total')) or to_cents(b.get('total_amount'))")]
+    rusak += [("[5]", "services/isi_tagihan.py", "if beda := beda_pemasok(", "if beda := tidak_diperiksa("),
+              ("[5]", "services/purchase_return_service.py", "await pastikan_dilihat(ret, kini, dilihat)", "pass")]
     benar = "async def baca(i):\n    return await db.vendor_bills.find_one({'id': i, 'supplier_invoice_no': 'x'})\n\n\n" \
             "async def po(i):\n    return await db.vendor_bills.find({**saringan_po([i]), 'status': 'posted'}, {'_id': 0, 'po_id': 1}).to_list(None)\n\n\n" \
             "async def bayar(i):\n    await db.vendor_bills.update_one({'id': i}, {'$set': {'amount_paid': 1}})\n"

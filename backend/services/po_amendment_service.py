@@ -336,6 +336,10 @@ async def _terapkan(po: Dict[str, Any], payload, actor: Dict[str, Any], reason: 
     if has_receipt and termasuk_ppn != asal_ppn:
         raise HTTPException(status_code=400, detail="Sebagian barangnya sudah diterima dengan harga " + ("sudah" if asal_ppn else "belum")
                             + " termasuk PPN, jadi pilihan PPN PO ini tidak bisa diubah lagi.")
+    order_disc = float(po.get("order_discount_percent") or 0) if payload.order_discount_percent is None else float(payload.order_discount_percent)
+    if has_receipt and abs(order_disc - float(po.get("order_discount_percent") or 0)) > 0.001:   # PP-12 — sama dengan harga dan diskon barisnya
+        raise HTTPException(status_code=400, detail=f"Sebagian barangnya sudah diterima dan dinilai dengan diskon pesanan {float(po.get('order_discount_percent') or 0):g}%, "
+                            "jadi diskon pesanan PO ini tidak bisa diubah lagi. Pesan tambahannya dengan PO baru bila diskonnya berbeda.")
     po_id = po["id"]
     tersusun = await _build_items(payload, old_items, received_map, {"id": sup["supplier_id"], "name": sup["supplier_name"]},
                                   old_supplier_id=po.get("supplier_id", ""), entity_id=entity_id,
@@ -346,14 +350,12 @@ async def _terapkan(po: Dict[str, Any], payload, actor: Dict[str, Any], reason: 
     raw_items = [_lebih_permintaan({k: v for k, v in it.items() if k != "_ikut"}, asli.get(it["product_id"]), reason, actor) for it in tersusun]
 
     # Recompute pricing (invariant-safe: total_amount tetap GROSS).
-    order_disc = payload.order_discount_percent if payload.order_discount_percent is not None \
-        else po.get("order_discount_percent", 0)
     # TX-T1 — hitung ulang DARI potret pajak PO (aturan saat PO dibuat). Pilihan pajak PO diganti (mis. tanpa PPN →
     # dengan PPN) → potret lama tidak berlaku; dihitung dengan aturan PT hari ini.
     from services.tax_config_service import potret_dokumen
     _snap = potret_dokumen(po) if tax_mode == pajak_lama else None
     pricing = await compute_order_pricing(raw_items, entity_id, order_disc, cfg_section="purchasing", tax_override=tax_mode,
-                                          ppn_mode_override=ppn_mode_of(termasuk_ppn), snapshot=_snap)
+                                          ppn_mode_override=ppn_mode_of(termasuk_ppn), snapshot=_snap, settings=await _diskon_disepakati(po, raw_items, order_disc, entity_id))
     items = pricing["items"]
     total_amount = pricing["total_amount"]
     grand_total = pricing["grand_total"]
@@ -480,8 +482,31 @@ async def _terapkan(po: Dict[str, Any], payload, actor: Dict[str, Any], reason: 
     return {"po": updated_full, "needs_approval": needs_approval, "warnings": [*disamakan, *await _peringatan(po, updated_full, ganti_pemasok, payload)]}
 
 
+async def _diskon_disepakati(po: Dict[str, Any], baris: List[Dict[str, Any]], diskon_pesanan: float, entity_id: str) -> Dict[str, Any] | None:
+    """Sakelar "Izinkan diskon" mengatur diskon BARU. Yang sudah disepakati di PO ini tetap dihitung, juga bila sakelarnya dimatikan sesudah itu:
+    mengubah catatan tidak menaikkan nilainya. Yang diperbesar ditolak; barang tambahan tanpa diskon, sama dengan PO baru. None = sakelarnya hidup."""
+    from services.po_pricing import DISKON_DISEPAKATI, sakelar_diskon
+    s = await sakelar_diskon(entity_id)
+    if s["barang"] and s["pesanan"]:
+        return None
+    lama = {it.get("product_id"): float(it.get("discount_percent") or 0) for it in po.get("items") or []}
+    for it in [] if s["barang"] else baris:
+        diskon, sepakat = float(it.get("discount_percent") or 0), lama.get(it.get("product_id"))
+        if sepakat is None:
+            it["discount_percent"] = 0.0
+        elif diskon > sepakat + 0.001:
+            raise HTTPException(status_code=400, detail=f"Diskon barang dimatikan di Pengaturan Pembelian, jadi diskon {it.get('sku') or 'barang ini'} paling besar {sepakat:g}%, "
+                                "sebesar yang sudah disepakati di PO ini.")
+    sepakat = float(po.get("order_discount_percent") or 0)
+    if not s["pesanan"] and diskon_pesanan > sepakat + 0.001:
+        raise HTTPException(status_code=400, detail=f"Diskon pesanan dimatikan di Pengaturan Pembelian, jadi paling besar {sepakat:g}%, sebesar yang sudah disepakati di PO ini.")
+    return DISKON_DISEPAKATI
+
+
 async def alasan_pemasok_terkunci(po: Dict[str, Any]) -> str:
-    """Mengapa pemasok PO ini tidak bisa diganti ("" = bisa). Terkunci sejak penerimaannya dibuka, bukan sesudah ditutup; yang dibatalkan membukanya lagi."""
+    """Mengapa pemasok PO ini tidak bisa diganti ("" = bisa). Terkunci sejak penerimaannya dibuka, bukan sesudah ditutup; yang dibatalkan membukanya lagi.
+    PP-12 — juga selama ada tagihan (draf pun), retur, atau pembayaran atas PO ini: semuanya milik pemasok ini. Uang Muka Pemasok tidak menunjuk PO,
+    jadi tidak menahan: tetap milik pemasok yang dibayar."""
     from services.grn_state import TERMINAL
     tidak_bisa = "jadi pemasoknya tidak bisa diganti."
     if any(float(it.get("received_qty") or 0) > 0 for it in po.get("items") or []):
@@ -492,6 +517,26 @@ async def alasan_pemasok_terkunci(po: Dict[str, Any]) -> str:
     tugas = await db.wms_tasks.find({"po_id": po["id"], "flow_type": "inbound", "status": {"$ne": "cancelled"}}, {"_id": 0, "id": 1, "received_qty": 1}).to_list(None)
     if any(float(t.get("received_qty") or 0) > 0 for t in tugas) or await db.inventory_rolls.find_one({"grn_task_id": {"$in": [t["id"] for t in tugas]}, "status": "receiving"}, {"_id": 1}):
         return f"Barang PO ini sedang diterima di gudang, {tidak_bisa} Batalkan penerimaannya di gudang dulu bila barangnya memang dari pemasok lain."
+    return await _uang_pemasok(po, tidak_bisa)
+
+
+async def _uang_pemasok(po: Dict[str, Any], tidak_bisa: str) -> str:
+    """Tagihan, retur, dan pembayaran atas PO ini → kalimat dan jalan keluarnya. Yang masih bisa dibatalkan disebut nomornya."""
+    from services.isi_tagihan import saringan_po
+    po_baru = "Tutup sisa PO ini, lalu buat PO baru untuk pemasok penggantinya."
+    bon = await db.vendor_bills.find({**saringan_po([po["id"]]), "status": {"$ne": "cancelled"}}, {"_id": 0, "bill_number": 1, "status": 1}).to_list(None)
+    if bon:
+        nomor = ", ".join(sorted(b.get("bill_number") or "" for b in bon))
+        if all(b.get("status") == "draft" for b in bon):
+            return f"Tagihan {nomor} untuk PO ini masih draf atas nama pemasok ini, {tidak_bisa} Batalkan draf itu dulu, ganti pemasoknya, lalu catat tagihan dari pemasok barunya."
+        return f"Tagihan {nomor} untuk PO ini atas nama pemasok ini, {tidak_bisa} Tolak atau batalkan tagihan itu dulu. Bila memang harus dibayar: {po_baru[0].lower()}{po_baru[1:]}"
+    retur = await db.purchase_returns.find({"po_id": po["id"], "status": {"$nin": ["rejected", "cancelled"]}, "reversed": {"$ne": True}}, {"_id": 0, "number": 1, "status": 1}).to_list(None)
+    if retur:
+        nomor = ", ".join(sorted(r.get("number") or "" for r in retur))
+        berjalan = all(r.get("status") in ("draft", "pending_approval") for r in retur)
+        return f"Retur {nomor} ke pemasok ini tercatat atas PO ini, {tidak_bisa} " + ("Tolak atau hapus retur itu dulu bila salah catat." if berjalan else po_baru)
+    if float(po.get("amount_paid") or 0) > 0:
+        return f"PO ini sudah dibayar ke pemasok ini, {tidak_bisa} {po_baru}"
     return ""
 
 

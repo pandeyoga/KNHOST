@@ -4,12 +4,13 @@ from fastapi import APIRouter, Depends, File, Form, Request, HTTPException, Quer
 from db import db
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
 from dependencies import require_any_permission, require_permission, audit
-from core_utils import safe_doc
+from core_utils import safe_doc, total_dokumen
 from entity_scope import EntityContext, entity_ctx, resolve_list_scope, guard_doc, pastikan_akses, resolve_requested_entity
 from schemas import (PurchaseReturnCreate, PurchaseReturnApproval, PurchaseReturnDecision, PurchaseReturnPriceIn,
                      SupplierShipInput, SupplierAcceptInput, SupplierRejectInput, GoodsBackInput)
 from schemas_return_rolls import ReturnRollDecisionsIn
 from services import purchase_return_service as svc
+from services.nilai_retur_beli import AngkaBerubah
 from services import retur_tanpa_harga   # PP-07 — retur yang menunggu harga belinya
 from services.nominal import tersembunyi_untuk, wajib_lihat
 from services import kabar_retur                # G4-B — kabar saat barangnya berpindah
@@ -256,14 +257,14 @@ async def approve_purchase_return(return_id: str, request: Request,
     await _aps.guard_door("purchase_return", user, doc=cur)   # KP-T4 — Aturan Persetujuan
     # KF-T6 — pembuat ≠ penyetuju dari `kontrol.retur_pembelian.*` (bawaan satu orang). Hanya keputusan baru
     # (draf/menunggu); lanjutan jurnal gagal (IX-17) bukan keputusan.
-    nilai = float(cur.get("grand_total") or cur.get("total_amount") or 0)
+    nilai = total_dokumen(cur)
     dilihat = tersimpan.get("grand_total") if payload.nilai_dilihat is None else payload.nilai_dilihat
     if cur.get("status") in ("draft", "pending_approval"):
         from services import dual_control as _dc
         await _dc.tolak_bila_pelaku_sama("retur_pembelian", cur, user, cur.get("entity_id", ""), nominal=nilai, pengaju=retur_tanpa_harga.pengaju(cur))
     try:
         doc = await svc.approve_and_adjust_stock(return_id, approved_by=user.get("name", "Admin"), notes=payload.notes, nilai_diperiksa=dilihat)
-    except _nilai.AngkaBerubah as e:
+    except AngkaBerubah as e:
         raise HTTPException(status_code=409, detail={"code": "angka_berubah", "message": str(e)})
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -319,7 +320,9 @@ async def supplier_accept_purchase_return(return_id: str, request: Request,
                                         outcome=payload.outcome, notes=payload.notes,
                                         refund_account_code=getattr(payload, "refund_account_code", ""),
                                         rejected_rolls=[r.dict() for r in (payload.rejected_rolls or [])],
-                                        refund_account_id=getattr(payload, "refund_account_id", ""))
+                                        refund_account_id=getattr(payload, "refund_account_id", ""), nilai_diperiksa=payload.nilai_dilihat)
+    except AngkaBerubah as e:   # PP-12 — yang dibukukan = yang dilihat, sama dengan menyetujui
+        raise HTTPException(status_code=409, detail={"code": "angka_berubah", "message": str(e)})
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     await audit(user.get("name", ""), "purchase_return_supplier_accepted", "purchase_return", return_id,

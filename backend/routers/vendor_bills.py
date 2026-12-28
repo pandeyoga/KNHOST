@@ -9,7 +9,7 @@ from fastapi.responses import Response
 from pymongo import ReturnDocument
 from db import db
 from dependencies import require_permission, require_any_permission, current_user, audit
-from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID, timeline_entry, to_cents, from_cents
+from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID, timeline_entry, to_cents, from_cents, total_dokumen
 from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access, guard_doc
 from pagination import is_paged, get_page_params, build_search, merge_query, fetch_page, envelope
 from schemas import VendorBillCreate, VendorBillPaymentCreate, VendorBillDecision
@@ -553,7 +553,7 @@ async def approve_vendor_bill(bill_id: str, request: Request) -> Dict[str, Any]:
     # KF-T6 — pembuat ≠ penyetuju dari `kontrol.tagihan_pemasok.*` (satu pembantu).
     from services import dual_control as _dc
     await _dc.tolak_bila_pelaku_sama("tagihan_pemasok", bill, actor, bill.get("entity_id", ""),
-                                     nominal=float(bill.get("grand_total") or bill.get("total_amount") or 0),
+                                     nominal=total_dokumen(bill),
                                      pengaju=[bill.get("created_by_id")])
     async with tps.kunci_po(isi.po_tagihan(bill), "vendor_bill_submit", actor):
         bill = await tps.cocokkan_lagi(bill_id) if isi.po_tagihan(bill) else bill

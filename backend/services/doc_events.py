@@ -439,7 +439,8 @@ def sesudah_audit(entity_type: str, doc_id: str, sebelum: Any = None, sesudah: A
 
 @contextmanager
 def sedang_ditulis(koleksi: str, saring: Dict[str, Any]) -> Iterator[None]:
-    """Dipakai `pintu_status` dari sebelum status ditulis sampai kejadiannya tercatat (atau masuk antrean)."""
+    """Dipakai `pintu_status` dari sebelum status ditulis sampai kejadiannya tercatat (atau masuk antrean), dan oleh yang mengganti tanggal atau
+    pemegang di luar pintu lalu mencatatnya sendiri (`catat_tenggat`, `UBAH_TENGGAT`): jaring audit menunggu, berapa pun lambatnya mesinnya."""
     i = saring.get("id")
     kunci = (koleksi, i if isinstance(i, str) else "")
     _SEDANG[kunci] = _SEDANG.get(kunci, 0) + 1

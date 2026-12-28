@@ -17,6 +17,9 @@ APA YANG DIPERIKSA (statik, tanpa basis data):
      `TANPA_KEJADIAN`), juga bila datang lewat parameter fungsi: nilai bawaannya dan semua pemanggil yang mengisinya
      diperiksa. Nama yang tidak terbaca = merah (dulu opname RFID gagal karena nama yang datang dari pemanggil).
   3. `frontend/src/utils/kamusStatus.json` = hasil `scripts/buat_kamus_status.py` (kamus server `doc_status_registry`).
+  4. Yang mengganti tanggal atau pemegang di luar pintu lalu mencatatnya sendiri (`catat_tenggat`, dan tulisan rencana kirim yang memuat
+     `rk.kepala(...)`) melakukannya di dalam `with sedang_ditulis(...)`. Tanpa itu jaring audit yang berjalan di sela tulisan dan catatannya
+     menulis baris "tidak tercatat siapa" lebih dulu di mesin yang lambat.
 
 Pakai: python scripts/guardrails/verify_pintu_status.py [--daftar] [--update] [--self-test]
 """
@@ -417,6 +420,20 @@ def _berkas_backend() -> Dict[str, str]:
             for f in sorted((BACKEND / sub).glob("*.py")) if f"{sub}/{f.name}" not in BUKAN}
 
 
+def tanpa_tanda(src: str) -> List[Tuple[int, str]]:
+    """Butir 4: (baris, nama panggilan) yang tidak berada di dalam `with sedang_ditulis(...)`."""
+    pohon, aman, out = _urai(src), set(), []
+    for w in ast.walk(pohon):
+        if isinstance(w, (ast.With, ast.AsyncWith)) and any(isinstance(i.context_expr, ast.Call) and _nama_panggilan(i.context_expr) == "sedang_ditulis" for i in w.items):
+            aman |= {id(x) for x in ast.walk(w)}
+    for c in ast.walk(pohon):
+        if isinstance(c, ast.Call) and id(c) not in aman:
+            nama = _nama_panggilan(c)
+            if nama == "catat_tenggat" or (nama in TULIS | {"simpan_pesanan"} and any(isinstance(x, ast.Call) and _nama_panggilan(x) == "kepala" for x in ast.walk(c))):
+                out.append((c.lineno, nama))
+    return out
+
+
 def _fungsi_pemilik(tree: ast.Module) -> Dict[int, ast.AST]:
     """id(simpul) → fungsi terdalam yang memuatnya."""
     milik: Dict[int, ast.AST] = {}
@@ -595,6 +612,16 @@ def self_test() -> int:
         dapat = len(koleksi_pintu({"services/uji.py": src})[1])
         gagal += dapat != harap
         print(f"  [{G + 'PASS' + X if dapat == harap else R + 'FAIL' + X}] {nama} (harap={harap}, dapat={dapat})")
+    TANDA = '    with sedang_ditulis("sales_orders", {"id": i}):\n    '
+    for nama, src, harap in [
+        ("tanda: tenggat dicatat di luar tanda → merah", "async def f(i):\n    await catat_tenggat('sales_orders', a, b, c)", 1),
+        ("tanda: tenggat dicatat di dalam tanda → hijau", f"async def f(i):\n{TANDA}    await catat_tenggat('sales_orders', a, b, c)", 0),
+        ("tanda: tanggal rencana ditulis di luar tanda → merah", "async def f(i):\n    await ap.simpan_pesanan({}, {'$set': {**rk.kepala(r)}})", 1),
+        ("tanda: menghitung calonnya saja → hijau", "async def f(i):\n    calon = {**order, **rk.kepala(r)}", 0),
+    ]:
+        dapat = len(tanpa_tanda(src))
+        gagal += dapat != harap
+        print(f"  [{G + 'PASS' + X if dapat == harap else R + 'FAIL' + X}] {nama} (harap={harap}, dapat={dapat})")
     print((R + "SELF-TEST MERAH" if gagal else G + "SELF-TEST HIJAU") + X)
     return gagal
 
@@ -630,6 +657,10 @@ def main() -> int:
     g.bump(len(panggilan))
     for pesan in salah:
         g.add(pesan)
+    for rel, src in _berkas_backend().items():
+        for baris, nama in tanpa_tanda(src) if "catat_tenggat" in src or "kepala(" in src else []:
+            g.add(f"backend/{rel}:{baris} `{nama}` mengganti atau mencatat tanggal dokumen di luar `with sedang_ditulis(...)`: di mesin lambat "
+                  "riwayatnya mendapat baris \"tidak tercatat siapa\". Bungkus tulisan dan catatannya bersama.")
     print(f"{B}  nama koleksi yang diberikan ke pintu: {len(panggilan)} panggilan, {len({k for *_x, k in panggilan})} koleksi{X}")
     g.bump()
     sys.path.insert(0, str(ROOT / "scripts"))

@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Set
 
 import doc_status_registry
+from core_utils import total_dokumen
 from db import db
 
 CLOSED = ["done", "cancelled", "rejected", "expired", "void"]
@@ -29,7 +30,7 @@ PRE_GUDANG = ("reserved", "waiting_approval", "waiting_stock", "approved")
 
 def sisa_tagihan(o: Dict[str, Any]) -> float:
     """Sisa tagihan pesanan: nilai + tagihan tambahan nota debit (PK-32) dikurangi yang sudah dibayar."""
-    return (float(o.get("grand_total") or o.get("total_amount") or 0)
+    return (total_dokumen(o)
             + sum(float(x.get("gross") or 0) for x in o.get("extra_billing_lines") or [])
             - float(o.get("paid_total") or 0))
 
@@ -145,7 +146,7 @@ async def so_tracker(desk: str, actor: Dict[str, Any], scope: Dict[str, Any]) ->
             "next_step": ns["step"], "owner_roles": ns["roles"],
             "owner_label": " / ".join(ROLE_LABEL.get(r, r) for r in ns["roles"]),
             "can_act": bool(roles & set(ns["roles"])), "action": ns["action"],
-            "grand_total": float(o.get("grand_total") or o.get("total_amount") or 0),
+            "grand_total": total_dokumen(o),
             "outstanding": round(max(sisa_tagihan(o), 0.0), 2),   # G7-L4 — Pantau Keuangan menampilkan sisa tagihan
             "created_at": o.get("created_at") or "", "updated_at": upd,
             "age_days": _age(o.get("created_at") or "", now), "idle_days": _age(upd, now),

@@ -9,7 +9,7 @@ import re
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 from datetime import datetime, timezone, timedelta
 from db import db
-from core_utils import new_id, now_iso, safe_doc, rupiah
+from core_utils import new_id, now_iso, safe_doc, rupiah, total_dokumen
 from services.book_date import tanggal_buku
 logger = logging.getLogger(__name__)
 
@@ -198,7 +198,7 @@ async def notify_po_awaiting_approval(po: Dict[str, Any]) -> Optional[Dict[str, 
     role = po.get("required_approval_role") or "manager"
     dev = po.get("price_deviation") or {}
     # G2-D — angka yang sama dengan layar Persetujuan Pembelian: yang dibayar, termasuk PPN bila ada.
-    nilai = rupiah(float(po.get("grand_total") or po.get("total_amount") or 0)) + (" termasuk PPN" if float(po.get("ppn_amount") or 0) > 0 else "")
+    nilai = rupiah(total_dokumen(po)) + (" termasuk PPN" if float(po.get("ppn_amount") or 0) > 0 else "")
     extra = ""
     if dev.get("flagged"):
         extra = f" Harga di atas price-list (+{dev.get('max_deviation_pct')}%)."

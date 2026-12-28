@@ -23,7 +23,7 @@ from services import kota as _kota
 from services import alokasi_pesanan as ap   # G1-D — pencadangan pesanan lewat satu pintu berkonteks
 from services import hak_roll   # G5-B — roll yang dilepas lalu dipegang lagi selama perubahan yang sama
 from services import pesanan_ganti_kota as ganti_kota   # G1-D — jadi ambil sendiri: roll kota lain dilepas
-from services.doc_events import catat_tenggat
+from services.doc_events import catat_tenggat, sedang_ditulis
 from services.customer_identity import alamat_aktif, berpenerima, kekurangan_alamat
 from services.pesanan_tuntas import kunci_pesanan
 from services.rencana_kirim import nama_baris
@@ -723,7 +723,9 @@ async def _terapkan(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], 
         ubah.update({k: v for k, v in jejak.items() if k != "$set"})
         if minta.get("sebelum_simpan"):
             await minta["sebelum_simpan"](diff, dampak)
-        await ap.simpan_pesanan({"id": order_id, **saga.milik(terkunci)}, ubah, hanya_dari=terkunci.get("status"))
+        with sedang_ditulis("sales_orders", {"id": order_id}):   # tanggal kirim yang berganti dan catatannya satu
+            await ap.simpan_pesanan({"id": order_id, **saga.milik(terkunci)}, ubah, hanya_dari=terkunci.get("status"))
+            await catat_tenggat("sales_orders", order, {**order, **patch}, actor, note)
     except Exception:
         # galat sesudah pesanan tersimpan (merapikan roll tahanan) = perubahannya sudah berlaku: stok dan notanya tetap
         cap = patch.get("last_override_at")
@@ -735,7 +737,6 @@ async def _terapkan(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], 
         finally:
             await saga.release("sales_orders", order_id)
         raise
-    await catat_tenggat("sales_orders", order, {**order, **patch}, actor, note)
     if dropped_sp:
         await so_approvals.gugurkan_harga(db, order, dropped_sp, actor)
     if line_touch and order["status"] == "confirmed":

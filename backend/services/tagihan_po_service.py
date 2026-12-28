@@ -18,7 +18,7 @@ from services.vendor_bill_service import ensure_line_ids, next_bill_number, po_l
 logger = logging.getLogger(__name__)
 BELUM_BISA = ("waiting_approval", "rejected", "cancelled")
 #: Label Riwayat (A2, pelatihan 18 Nov).
-LABEL_COCOK = {"matched": "cocok bersih", "warning": "ada selisih (perlu persetujuan)", "blocked": "lebih tagih"}
+LABEL_COCOK = {"matched": "cocok bersih", "warning": "ada selisih (perlu persetujuan)", "blocked": "belum bisa menjadi hutang"}
 
 
 @asynccontextmanager
@@ -185,7 +185,8 @@ async def _hitung(raw: List[Dict[str, Any]], entity_id: str, tgl: str, diskon: f
     pemesanan: diskon yang sudah disepakati di PO tetap ikut ditagih."""
     from services.config_resolver import saat_tanggal
     from services.config_service import compute_order_pricing
-    h = await compute_order_pricing(raw, entity_id, diskon, settings={"purchasing": {"allow_item_discount": True, "allow_order_discount": True}},
+    from services.po_pricing import DISKON_DISEPAKATI
+    h = await compute_order_pricing(raw, entity_id, diskon, settings=DISKON_DISEPAKATI,
                                     cfg_section="purchasing", tax_override=tax_mode, ppn_mode_override=mode, at=saat_tanggal(tgl))
     per_baris = (h.get("tax_snapshot") or {}).get("pembulatan_tingkat") == "baris" and h["ppn_amount"] > 0
     p = await isi.pajak(entity_id, tgl, isi.sen(h["net_subtotal"]), ppn=ppn, tax_mode=tax_mode, mode_harga=mode, pemasok=pemasok,
@@ -259,7 +260,8 @@ async def cocokkan_lagi(bill_id: str) -> Dict[str, Any]:
         await db.vendor_bills.update_one({"id": bill["id"], "status": "pending_approval"}, {"$set": {
             **{k: baru[k] for k in ("items", "match_status", "match_exceptions", "match_notes", "within_tolerance")}, "updated_at": now_iso()}})
     if baru["match_status"] == "blocked":
-        raise isi.tolak(f"Tagihan ini tidak bisa disetujui: {kini}. Tolak tagihannya, lalu catat lagi sebesar barang yang masih ada.")
+        raise isi.tolak(f"Tagihan ini tidak bisa disetujui: {kini}. Tolak tagihannya, lalu catat lagi "
+                        + ("dari PO-nya." if _salah_pemasok(baru) else "sebesar barang yang masih ada."))
     raise isi.tolak(f"Isi tagihan ini berubah sejak diajukan: {kini or 'sekarang cocok dengan PO dan barang yang diterima'}. Periksa lagi, lalu "
                     "setujui sekali lagi.", 409)
 
@@ -278,8 +280,15 @@ async def periksa_ppn_tersimpan(bill: Dict[str, Any]) -> None:
                     hitungan=longgar if per_baris > 0 else None)
 
 
+def _salah_pemasok(bill: Dict[str, Any]) -> str:
+    return next((e["detail"] for e in bill.get("match_exceptions") or [] if e.get("type") == "supplier_mismatch"), "")
+
+
 def pesan_melebihi(bill: Dict[str, Any], *, draf: bool = False) -> str:
-    """Tagihan melebihi barang yang diterima: apa yang harus dilakukan. Draf boleh menunggu barangnya; uang di muka lewat Uang Muka Pemasok."""
+    """Tagihan yang tidak bisa menjadi hutang: apa yang harus dilakukan. Draf boleh menunggu barangnya; uang di muka lewat Uang Muka Pemasok.
+    Yang pemasoknya bukan pemasok PO-nya dicatat lagi dari PO-nya."""
+    if beda := _salah_pemasok(bill):
+        return f"Tagihan ini tidak bisa menjadi hutang: {beda}. Batalkan tagihan ini, lalu catat lagi dari PO-nya."
     lebih = [e for e in bill.get("match_exceptions") or [] if e.get("type") == "qty_over_billed"]
     rinci = "; ".join(f"{e.get('product_name') or e.get('sku') or ''}: {e.get('detail', '')}".strip(": ") for e in lebih)
     belum = bool(lebih) and all(e.get("belum_diterima") for e in lebih)
@@ -297,6 +306,10 @@ async def simpan(bill: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     from services import doc_refs_service as refs
     bill["bill_number"] = await next_bill_number(bill["entity_id"])   # KP-T5 — PT dokumen (N1)
     await isi.lahirkan(bill)
+    # PP-12 — pemasok PO terkunci sejak tagihannya tersimpan (`po_amendment_service.alasan_pemasok_terkunci`). PO-nya ditandai sesudah itu, di
+    # bawah kuncinya: pergantian pemasok yang dibaca sebelum tagihan ini ada menulis menurut `updated_at`, jadi kalah dan memeriksa lagi (tautan
+    # di bawah juga menandainya, tetapi boleh gagal).
+    await db.purchase_orders.update_many({"id": {"$in": bill["po_ids"]}}, {"$set": {"updated_at": now_iso()}})
     for pid in bill["po_ids"]:   # FASE G-4 — dua arah
         await refs.safe_link(("vendor_bill", bill["id"]), ("purchase_order", pid), "parent", note="tagihan atas PO")
     await audit(actor.get("name", ""), "vendor_bill_created", "vendor_bill", bill["id"],

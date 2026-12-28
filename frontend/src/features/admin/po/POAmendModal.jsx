@@ -135,11 +135,15 @@ export default function POAmendModal({
     return () => { alive = false; };
   }, []);
   const est = useMemo(() => {
+    // PP-12 — sakelar diskon di Pengaturan Pembelian mengatur diskon BARU: yang sudah disepakati di PO ini tetap dihitung, barang tambahan tanpa diskon.
+    const { allow_item_discount: barang, allow_order_discount: pesanan } = effCfg.purchasing || {};
+    const boleh = { allowItem: barang !== false, allowOrder: pesanan !== false };
+    const tanpaDiskon = (it) => !boleh.allowItem && !(po.items || []).some((x) => x.product_id === it.product_id);
     const p = computeOrderPreview(
-      items.map((it) => ({ price: Number(hargaPakai(it)) || 0, quantity: Number(it.quantity) || 0, discount_percent: clampPct(it.discount_percent) })),
-      orderDisc, hargaPpn ? { ...effCfg, tax: { ...effCfg.tax, ppn_mode: hargaPpn === "yes" ? "included" : "excluded" } } : effCfg, { cfgSection: "purchasing", taxOverride: taxMode === "non_ppn" ? "non_ppn" : undefined });
-    if (items.some((it) => isMasked(it.price))) return { gross: NaN, disc: 0, net: NaN, ppn: 0, grand: NaN, allowItem: p.allowItem, allowOrder: p.allowOrder };
-    return { gross: p.gross, disc: p.discountTotal, net: p.net, ppn: p.ppn, grand: p.grand, allowItem: p.allowItem, allowOrder: p.allowOrder };
+      items.map((it) => ({ price: Number(hargaPakai(it)) || 0, quantity: Number(it.quantity) || 0, discount_percent: tanpaDiskon(it) ? 0 : clampPct(it.discount_percent) })),
+      orderDisc, { ...effCfg, purchasing: { ...effCfg.purchasing, allow_item_discount: true, allow_order_discount: true }, ...(hargaPpn ? { tax: { ...effCfg.tax, ppn_mode: hargaPpn === "yes" ? "included" : "excluded" } } : {}) }, { cfgSection: "purchasing", taxOverride: taxMode === "non_ppn" ? "non_ppn" : undefined });
+    if (items.some((it) => isMasked(it.price))) return { gross: NaN, disc: 0, net: NaN, ppn: 0, grand: NaN, ...boleh };
+    return { gross: p.gross, disc: p.discountTotal, net: p.net, ppn: p.ppn, grand: p.grand, ...boleh };
   }, [items, orderDisc, effCfg, taxMode, hargaPpn, tanpaPpn]); // eslint-disable-line
 
   const kurang = (pesan, testId) => { setLocalErr(pesan); setTimeout(() => tunjukIsian(testId), 0); };
@@ -263,7 +267,7 @@ export default function POAmendModal({
       expected_delivery_date: eta,
       sebab_mundur: perluSebab ? sebab : "",
       notes,
-      order_discount_percent: isMasked(po.order_discount_percent) && !orderDisc ? undefined : clampPct(orderDisc),   // tidak tampil = tidak diubah
+      order_discount_percent: hasReceipt || (isMasked(po.order_discount_percent) && !orderDisc) ? undefined : clampPct(orderDisc),   // tidak tampil = tidak diubah
       tax_mode: taxMode,
       ...(termin !== (po.payment_term_code || "") ? { payment_term_code: termin } : {}),
       ...(taxMode !== "non_ppn" && hargaPpn !== awal.hargaPpn && hargaPpn ? { price_includes_ppn: hargaPpn === "yes" } : {}),
@@ -377,7 +381,8 @@ export default function POAmendModal({
         {supplierId !== (po.supplier_id || "") && Number(orderDisc) > 0 && <p className="notice-bar warning" data-testid="po-amend-order-discount-note"><span>Diskon pesanan masih dari kesepakatan dengan {po.supplier_name}. Periksa lagi untuk pemasok barunya.</span></p>}
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
           <div className="grid content-start gap-3">
-            <Isian label="Diskon pesanan, %"><Angka penuh testId="po-amend-order-discount" min="0" max="100" value={orderDisc} onChange={(v) => setOrderDisc(parseDecimal(v) || 0)} /></Isian>
+            <Isian label="Diskon pesanan, %"><Angka penuh testId="po-amend-order-discount" min="0" max="100" value={orderDisc} disabled={hasReceipt} onChange={(v) => setOrderDisc(parseDecimal(v) || 0)} />
+              {hasReceipt && <span data-testid="po-amend-order-discount-locked" className="mt-1 block text-fs-12 text-kn-text-2">Sebagian barangnya sudah diterima, jadi diskonnya terkunci</span>}</Isian>
             <Isian label="PPN"><KNSelect data-testid="po-amend-tax-mode" value={taxMode || ""} onValueChange={(v) => pilihPpn(hargaPpn, v)} className="field" disabled={hasReceipt}
               options={[{ value: taxMode === "ppn" ? "ppn" : "", label: "Mengikuti pengaturan" }, TANPA_PPN]} />
               {(hasReceipt || pajakNote) && <span data-testid="po-amend-tax-note" className="mt-1 block text-fs-12 text-kn-text-2">{hasReceipt ? "Sebagian barangnya sudah diterima, jadi pilihan PPN-nya terkunci" : pajakNote}</span>}</Isian>
@@ -393,7 +398,7 @@ export default function POAmendModal({
               ["Subtotal", formatCurrency(est.gross), "po-amend-est-gross"], est.disc > 0 && ["Diskon", `− ${formatCurrency(est.disc)}`, "po-amend-est-disc"],
               ["Sebelum PPN", formatCurrency(est.net), "po-amend-est-net"], est.ppn > 0 && ["PPN", formatCurrency(est.ppn), "po-amend-est-ppn"], ["Total", formatCurrency(est.grand), "po-amend-est-grand"],
             ]} />
-            {diskonMati && <p className="mt-1 text-fs-12 text-kn-text-2">Diskon {diskonMati} dimatikan di Pengaturan Pembelian.</p>}
+            {diskonMati && <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="po-amend-discount-off">Diskon {diskonMati} yang baru dimatikan di Pengaturan Pembelian. Yang sudah disepakati di PO ini tetap berlaku.</p>}
           </Bagian>
         </div>
       </div>

@@ -5,10 +5,13 @@
  * dari bug modal filter POS); urutan tumpukannya dari `utils/lapisan.js`.
  * Di panel Meja Peran (`context/FormDiPanelContext`) isinya digambar di tempat dan `footer`-nya pindah ke kaki panel; `busy` (sedang
  * menyimpan) dan `dirty` (pilihannya sudah diubah) menahan orangnya pindah sebelum ditanya (`utils/penjagaIsian`).
+ * `error` (PP-12) = penolakan atas tombol yang ditekan di jendela ini: menempel di atas kakinya, selalu terlihat walau isinya digulir. Bilah galat
+ * halaman di belakang tertutup jendela ini, jadi tidak terbaca; dijaga `__tests__/galatDiJendela.test.js`.
  */
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
+import ErrorNotice from "@/components/ErrorNotice";
 import { overlayDismiss } from "@/utils/overlayDismiss";
 import { useEscapeClose } from "@/utils/escapeLayers";
 import { useZLapis } from "@/utils/lapisan";
@@ -18,7 +21,7 @@ import { JendelaBiasa, useFormDiPanel } from "@/context/FormDiPanelContext";
 
 export default function DetailPopup({
   open, onClose, title, subtitle = "", badges = null,
-  testId = "detail-popup", maxWidth = "max-w-3xl", footer = null, actions = null, busy = false, dirty = false, children,
+  testId = "detail-popup", maxWidth = "max-w-3xl", footer = null, actions = null, busy = false, dirty = false, error = "", onDismissError, children,
 }) {
   const panel = useFormDiPanel();
   const lama = useSimpanLama(open && !!panel && busy);
@@ -29,11 +32,13 @@ export default function DetailPopup({
   useEscapeClose(open && !panel, onClose);
   const z = useZLapis(open && !panel);
   if (!open) return null;
+  const galat = error ? <ErrorNotice message={error} onDismiss={onDismissError} testId={`${testId}-error`} /> : null;
   if (panel) {
     return (
       <div data-testid={testId} role="group" aria-label={typeof title === "string" ? title : undefined} className={panel.rapat ? undefined : "px-3.5 py-3"}>
         <JendelaBiasa>{children}</JendelaBiasa>
         {lama && panel.galat && createPortal(<p data-testid={`${testId}-belum-dijawab`} role="alert" className="notice-bar warning !mb-2">{TEKS_BELUM_DIJAWAB}</p>, panel.galat)}
+        {galat && (panel.galat ? createPortal(galat, panel.galat) : galat)}
         {footer && panel.kaki && createPortal(footer, panel.kaki)}
       </div>
     );
@@ -64,6 +69,7 @@ export default function DetailPopup({
         <div className="kn-sheet-body min-h-0 flex-1 overflow-y-auto px-[18px] py-4" data-testid={`${testId}-body`}>
           {children}
         </div>
+        {galat && <div className="shrink-0 border-t border-kn-divider px-[18px] pt-3 [&>.notice-bar]:!mb-3">{galat}</div>}
         {footer && <div className="kn-modal-foot shrink-0"><div className="kn-modal-actions">{footer}</div></div>}
       </div>
     </div>,

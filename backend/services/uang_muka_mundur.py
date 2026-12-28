@@ -24,7 +24,7 @@ from typing import Any, Dict, List
 
 from fastapi import HTTPException
 
-from core_utils import from_cents, now_iso, rupiah, timeline_entry, to_cents
+from core_utils import from_cents, now_iso, rupiah, timeline_entry, to_cents, total_dokumen
 from db import db
 from services import kas_void_klaim as kvk
 from services import supplier_advance_service as sas
@@ -40,7 +40,7 @@ def _tolak(kalimat: str) -> HTTPException:
 
 def _lebih(bill: Dict[str, Any], turun: float = 0.0) -> int:
     """Pelunasan di atas nilai tagihan (sen), sesudah pelunasan sebesar `turun` dibatalkan."""
-    nilai = to_cents(bill.get("grand_total")) or to_cents(bill.get("total_amount"))
+    nilai = to_cents(total_dokumen(bill))
     return max(0, to_cents(bill.get("amount_paid")) - to_cents(turun) + to_cents(bill.get("ap_variance_closed")) - nilai)
 
 

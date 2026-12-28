@@ -257,12 +257,12 @@ async def terkini(ret: Dict[str, Any]) -> Dict[str, Any]:
     return {**ret, **await segarkan(ret, ganti_barang=ganti)}
 
 
-async def pastikan_dilihat(ret: Dict[str, Any], kini: Dict[str, Any], dilihat: Any, *, tulis: bool = True) -> None:
+async def pastikan_dilihat(ret: Dict[str, Any], kini: Dict[str, Any], dilihat: Any) -> None:
     """Yang dibukukan = yang dilihat penyetujunya. Tagihan atau retur lain atas PO-nya tercatat sesudah itu, atau harganya diganti orang lain →
     nilai barunya ditulis di returnya dan persetujuannya ditolak: dilihat dulu, baru disetujui lagi. `dilihat` None = belum ada nilainya."""
     if abs(float(kini.get("grand_total") or 0) - float(dilihat or 0)) <= 0.005:
         return
-    if tulis:
-        await db.purchase_returns.update_one({"id": ret["id"], "status": ret["status"], "updated_at": ret.get("updated_at")},
-                                             {"$set": {**{k: kini[k] for k in _KOLOM_NILAI if k in kini}, "updated_at": now_iso()}})
-    raise AngkaBerubah(f"Nilai retur {ret.get('number', '')} berubah sejak dibuka: ada tagihan, retur lain, atau harga yang baru tercatat. Periksa nilainya, lalu setujui lagi.")
+    await db.purchase_returns.update_one({"id": ret["id"], "status": ret["status"], "updated_at": ret.get("updated_at")},
+                                         {"$set": {**{k: kini[k] for k in _KOLOM_NILAI if k in kini}, "updated_at": now_iso()}})
+    lagi = "catat lagi bahwa pemasok menerimanya" if ret["status"] == "approved" else "setujui lagi"
+    raise AngkaBerubah(f"Nilai retur {ret.get('number', '')} berubah sejak dibuka: ada tagihan, retur lain, atau harga yang baru tercatat. Periksa nilainya, lalu {lagi}.")
