@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useId, useRef } from "react";
+import { createPortal } from "react-dom";
 import { X, Loader2 } from "lucide-react";
 import { overlayDismiss } from "@/utils/overlayDismiss";
 import { useEscapeClose } from "@/utils/escapeLayers";
@@ -6,6 +7,7 @@ import { useZLapis } from "@/utils/lapisan";
 import { isianBeda, rekamIsian } from "@/utils/isianBerubah";
 import { askConfirm } from "@/services/confirmService";
 import BentrokIsian from "@/components/BentrokIsian";
+import { JendelaBiasa, useFormDiPanel } from "@/context/FormDiPanelContext";
 
 /**
  * FormModal — **standar pop-up "Buat/Ubah"** untuk seluruh layar KN (FASE P4).
@@ -48,6 +50,9 @@ import BentrokIsian from "@/components/BentrokIsian";
  * SIMPANAN ORANG LAIN (P1-C) — formulir ubah menyerahkan hasil `useSimpanUsang` lewat `usang`: bila isian yang sama sudah diubah
  * orang lain, kaki form menyebut siapa dan kapan, dengan pilihan memakai nilai terbaru atau tetap isian sendiri.
  *
+ * DI PANEL MEJA PERAN (`context/FormDiPanelContext`) — form yang sama digambar di tempat, tanpa latar dan tanpa kepala jendela;
+ * tombol dan galatnya di kaki panel, dan tombol Batal tidak digambar (pindah pekerjaan = meninggalkan form).
+ *
  * Fase 3 · P1 (L-03/L-04) — di layar ≤640 px pop-up ini LAYAR PENUH (tinggi 100dvh, kepala & kaki tetap,
  * badan bergulir; grid `sm:grid-cols-*` tanpa kolom dasar → 1 kolom). Isian TIDAK diringkas (keputusan
  * pemilik: form HP = form desktop). API tidak berubah; gaya di `styles/components.css` (`.kn-modal-*`).
@@ -80,6 +85,9 @@ export default function FormModal({
   cancelTestId = "",
   usang = null,
 }) {
+  const panel = useFormDiPanel();
+  const idForm = useId();
+  const jendela = open && !panel;
   const cardRef = useRef(null);
   const asal = useRef(new Map());        // potret isian sebelum pengguna menyentuh apa pun
   const disentuh = useRef(false);        // pengguna sudah mengetik/memilih
@@ -87,19 +95,21 @@ export default function FormModal({
   const state = useRef({});
   state.current = { onClose, busy, dirty };
 
+  const berisi = useCallback(() => (typeof state.current.dirty === "boolean" ? state.current.dirty
+    : disentuh.current && isianBeda(asal.current, rekamIsian(cardRef.current))), []);
   const tutup = useCallback(() => {
-    const { onClose: jalan, busy: sibuk, dirty: paksa } = state.current;
+    const { onClose: jalan, busy: sibuk } = state.current;
     if (sibuk || bertanya.current) return false;
-    const berisi = typeof paksa === "boolean" ? paksa
-      : disentuh.current && isianBeda(asal.current, rekamIsian(cardRef.current));
-    if (!berisi) { jalan?.(); return true; }
+    if (!berisi()) { jalan?.(); return true; }
     bertanya.current = true;
     askConfirm({
       title: "Buang isian?", message: "Isian di form ini belum disimpan.", confirmLabel: "Buang isian",
       cancelLabel: "Lanjut mengisi", danger: true, testId: "buang-isian",
     }).then((ya) => { bertanya.current = false; if (ya) state.current.onClose?.(); });
     return false;
-  }, []);
+  }, [berisi]);
+  const jaga = panel?.jaga;
+  useEffect(() => (open && jaga ? jaga({ berisi, sibuk: () => state.current.busy }) : undefined), [open, jaga, berisi]);
 
   // Potret awal mengikuti isian yang datang belakangan (data dimuat, nilai bawaan) selama pengguna belum menyentuh form.
   const potret = () => { if (!disentuh.current) asal.current = rekamIsian(cardRef.current); };
@@ -152,21 +162,21 @@ export default function FormModal({
   // KNSelect menutup dropdown-nya **dan** seluruh modal, jadi isian yang sudah
   // diketik (pemasok, gudang, 12 roll · 540 yard) HILANG. Kembaran INV-UI-01
   // untuk jalur papan tombol.
-  useEscapeClose(open, tutup, busy);
-  const z = useZLapis(open);   // yang terakhir dibuka tampil paling atas
+  useEscapeClose(jendela, tutup, busy);
+  const z = useZLapis(jendela);   // yang terakhir dibuka tampil paling atas
 
   // Kunci scroll halaman di belakang selama modal terbuka.
   useEffect(() => {
-    if (!open) return undefined;
+    if (!jendela) return undefined;
     const sebelumnya = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => { document.body.style.overflow = sebelumnya; };
-  }, [open]);
+  }, [jendela]);
 
   // Fokus ke isian pertama yang bisa diisi (bukan tombol) begitu modal terbuka. Isian yang letaknya di bawah layar tidak dituju:
   // jendela yang isinya dibaca dulu (daftar periksa) terbuka dari atas, dan HP tidak langsung memunculkan papan ketik.
   useEffect(() => {
-    if (!open) return;
+    if (!jendela) return undefined;
     const t = setTimeout(() => {
       const el = cardRef.current?.querySelector(
         "input:not([type=hidden]):not([disabled]), textarea:not([disabled]), select:not([disabled])");
@@ -176,7 +186,7 @@ export default function FormModal({
       else el?.focus();
     }, 60);
     return () => clearTimeout(t);
-  }, [open]);
+  }, [jendela]);
 
   if (!open) return null;
 
@@ -190,6 +200,21 @@ export default function FormModal({
     if (busy || submitDisabled) return;
     onSubmit?.(e);
   };
+
+  if (panel) {
+    return (
+      <Wrapper ref={cardRef} id={idForm} role="group" aria-label={title} data-testid={testId} className="grid grid-cols-[minmax(0,1fr)]"
+        onClickCapture={tekan} onKeyDownCapture={tekan} {...(onSubmit ? { onSubmit: submit, noValidate: true } : {})}>
+        <div data-testid={`${testId}-body`} className={panel.rapat ? undefined : "px-3.5 py-3"}><JendelaBiasa>{children}</JendelaBiasa></div>
+        {panel.galat && createPortal(<><BentrokIsian usang={usang} testId={testId} />
+          {error && <p data-testid={`${testId}-error`} role="alert" className="kn-modal-error">{error}</p>}</>, panel.galat)}
+        {panel.kaki && createPortal(kaki || (onSubmit && (
+          <button type="submit" form={idForm} className="primary-button" data-kerja-utama data-testid={submitTestId || `${testId}-submit`}
+            disabled={busy || submitDisabled}>{busy && <Loader2 size={14} className="animate-spin" />} {submitLabel}</button>
+        )), panel.kaki)}
+      </Wrapper>
+    );
+  }
 
   return (
     <div className="modal-overlay kn-modal-overlay fixed inset-0 flex items-start justify-center overflow-y-auto p-4 sm:items-center" style={{ zIndex: z }}

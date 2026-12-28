@@ -25,11 +25,13 @@ Tiap baris membawa: konteks pelanggan · nilai · **umur (hari)** · tindakan tu
 Umur dipakai sebagai isyarat SLA: makin tua, makin merah di layar.
 """
 import asyncio
+from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from db import db
 from core_utils import now_iso, safe_doc
+from services import kelompok_antrean
 from services.book_date import hari_ini
 
 #: Label Indonesia untuk kode yang dulu tampil mentah di baris meja (masukan pemilik 16 Nov: "Shipped", "printing").
@@ -38,6 +40,10 @@ _TARGET_LABEL = {"motif": "Motif", "pattern": "Pattern / Pola", "artwork": "Artw
 
 ROW_LIMIT = 200   # G5-D — antreannya dibaca utuh supaya `count`/`total_value` benar di data besar; yang dikirim tetap ≤ 200.
 # cek UI UAT v3: dulu 60 & count ikut terpotong → dokumen terbaru tak terlihat, angka menyesatkan
+#: Antrean yang sedang dibuka di Meja Peran (`?antrean=<id>`): barisnya dikirim sampai `BARIS_UTUH`, supaya cari, saringan, dan
+#: halamannya mencakup semua pekerjaan antrean itu. Antrean lain tetap ≤ `ROW_LIMIT`.
+ANTREAN_UTUH: ContextVar[str] = ContextVar("antrean_utuh", default="")
+BARIS_UTUH = 5000
 
 # ── Status pesanan per tahap alur ────────────────────────────────────────────
 STATUS_DOKUMEN = ("confirmed", "partially_picked", "picked", "partially_shipped", "shipped")
@@ -137,6 +143,17 @@ async def _tanpa_sisa_pembulatan(tagih: List[Dict[str, Any]]) -> List[Dict[str, 
     return [r for r in tagih if float(r.get("outstanding") or 0) > batas[r.get("entity_id") or ""]]
 
 
+def _kurang_campur(lines: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Pesanan yang kurangnya lebih dari satu satuan ("120 yard · 5 kg"): jumlahnya tidak digabung menjadi satu angka."""
+    per: Dict[str, float] = {}
+    for ln in lines:
+        per[ln.get("unit") or ""] = round(per.get(ln.get("unit") or "", 0.0) + float(ln.get("backorder_qty") or 0), 2)
+    if len(per) < 2:
+        return {}
+    from services.special_order_status import angka
+    return {"per_satuan": per, "value_text": " · ".join(f"{angka(n)} {u}".strip() for u, n in per.items())}
+
+
 def _queue(qid: str, label: str, hint: str, rows: List[Dict[str, Any]], *,
            action_label: str = "", owner: str = "sales_admin",
            value_kind: str = "money", value_label: str = "Nilai", total: bool = True) -> Dict[str, Any]:
@@ -156,13 +173,21 @@ def _queue(qid: str, label: str, hint: str, rows: List[Dict[str, Any]], *,
         rows = [{**r, "value": 0.0} for r in rows]
     total_value = (round(sum(r["value"] or 0 for r in rows), 2) if total else None)
     oldest = max([r["age_days"] for r in rows], default=0)
-    rows = [r for r in rows if not r.get("_hitung")][:ROW_LIMIT]   # G5-D — baris `_hitung` tanpa rincian, hanya ikut dihitung di atas
+    per_satuan: Dict[str, float] = {}
+    if value_kind == "qty":   # yard dan kg tidak dijumlahkan; dihitung di sini supaya baris di luar batas ikut
+        for r in rows:
+            for u, n in (r.get("per_satuan") or {r.get("unit") or "": float(r["value"] or 0)}).items():
+                per_satuan[u] = round(per_satuan.get(u, 0.0) + n, 2)
+    if owner in kelompok_antrean.NAMA_MEJA:   # Meja Peran: yang paling lama menunggu di atas (U13), dan yang terpotong selalu yang terbaru
+        rows = sorted(rows, key=lambda r: (r.get("age_kind") != "overdue", -int(r["age_days"] or 0)))
+    batas = BARIS_UTUH if qid == ANTREAN_UTUH.get() else ROW_LIMIT
+    rows = [r for r in rows if not r.get("_hitung")][:batas]   # G5-D — baris `_hitung` tanpa rincian, hanya ikut dihitung di atas
     return {
         "id": qid, "label": label, "hint": hint, "owner": owner,
         # `count`/`total_value` = SELURUH antrean; `shown` = baris yang dikirim (dibatasi ROW_LIMIT, tertua dulu).
         "count": n_rows, "shown": len(rows),
         "total_value": total_value,
-        "value_kind": value_kind, "value_label": value_label,
+        "value_kind": value_kind, "value_label": value_label, **({"per_satuan": per_satuan} if per_satuan else {}),
         "oldest_age_days": oldest,
         "action_label": action_label,
         "rows": rows,
@@ -303,7 +328,7 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     # beruntun (Perlu diverifikasi → Terverifikasi-ajukan → Siap dikonfirmasi) untuk pesanan yang sama. Id antrean lama
     # dipertahankan supaya pemanggil (HP, POC) tidak putus; isinya mengikuti alur baru (`so_release_service`).
     from services import so_release_service as _rel
-    terbuka = await _orders(scope, ("reserved", "waiting_stock", "approved", "waiting_approval"))
+    terbuka = await _orders(scope, _rel.OPEN_FOR_REVIEW)
     belum = [o for o in terbuka if not (o.get("release") or {}).get("requested")]
     sudah = [o for o in terbuka if (o.get("release") or {}).get("requested")]
 
@@ -400,8 +425,8 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
               value=sum(float(ln.get("backorder_qty") or 0) for ln in v["lines"]),
               age_days=_age_days(v.get("created_at")), at=v.get("created_at"),
               badge=v["coverage"], action="Putuskan pemenuhan", action_kind="fulfill",
-              extra={"lines": v["lines"],
-                     "unit": (v["lines"][0].get("unit") if v["lines"] else "")}, entity_id=v.get("entity_id", ""))
+              extra={"lines": v["lines"], "unit": (v["lines"][0].get("unit") if v["lines"] else ""),
+                     **_kurang_campur(v["lines"])}, entity_id=v.get("entity_id", ""))
          for oid, v in per_order.items()],
         action_label="Putuskan pemenuhan",
         # Yang dijumlahkan di sini JUMLAH BARANG yang kurang, bukan rupiah.

@@ -14,6 +14,7 @@ import FulfillmentLineCard from "./FulfillmentLineCard";
 import InternalPriceModal from "../interco_prices/InternalPriceModal";
 import { internalPriceRequest } from "../interco_prices/internalPriceApi";
 import useIntentKey from "../../hooks/useIntentKey";
+import { JendelaBiasa, useFormDiPanel } from "../../context/FormDiPanelContext";
 
 const initLine = (ln) => {
   const ic = {};
@@ -22,7 +23,8 @@ const initLine = (ln) => {
   return { stock: 0, reorder: 0, wait: 0, ic, stockRolls: [], icRolls: {} };
 };
 
-export default function FulfillmentDecisionDialog({ orderId, orderNumber, customerName, onClose, onDecided, onOpenFull }) {
+export default function FulfillmentDecisionDialog({ orderId, orderNumber, customerName, onClose, onDecided, onOpenFull, onGagal }) {
+  const panel = useFormDiPanel();   // di Meja Admin Sales form ini tampil di panel pekerjaan, bukan jendela
   const [data, setData] = useState(null);
   const [plan, setPlan] = useState({});
   const [note, setNote] = useState("");
@@ -95,6 +97,7 @@ export default function FulfillmentDecisionDialog({ orderId, orderNumber, custom
       const base = apiErrorText(e, "Gagal menjalankan rencana pemenuhan.");
       setExecError(`${base}${Array.isArray(done) && done.length ? ` · Sudah diproses: ${done.map((d) => d.summary || d.product_name || d.product_id || d).join(", ")}` : ""} · Data di bawah dimuat ulang. Periksa sisa kekurangan sebelum mencoba lagi.`);
       load();
+      onGagal?.(e);
     }
     finally { setBusy(false); }
   }
@@ -111,8 +114,8 @@ export default function FulfillmentDecisionDialog({ orderId, orderNumber, custom
     )}
     {lines.length > 0 && (
     <div className="flex items-center justify-end gap-2">
-      <button type="button" className="secondary-button" data-testid="fulfill-cancel" onClick={onClose} disabled={busy}>Batal</button>
-      <button type="button" className="primary-button" data-testid="fulfill-submit" disabled={busy || loading || !anyQty || !!over} onClick={submit}>
+      {!panel && <button type="button" className="secondary-button" data-testid="fulfill-cancel" onClick={onClose} disabled={busy}>Batal</button>}
+      <button type="button" className="primary-button" data-kerja-utama data-testid="fulfill-submit" disabled={busy || loading || !anyQty || !!over} onClick={submit}>
         {busy ? "Menjalankan…" : "Jalankan rencana"}
       </button>
     </div>
@@ -126,7 +129,7 @@ export default function FulfillmentDecisionDialog({ orderId, orderNumber, custom
         title={`Rencana pemenuhan ${orderNumber}`}
         subtitle={`${customerName} · entitas penjual ${data?.entity_name || "—"}. Bagi kekurangan tiap baris, penuh atau sebagian; sisanya tetap Pending.`}
         busy={busy} footer={footer}>
-        {onOpenFull && (
+        {onOpenFull && !panel && (
           <div className="flex justify-end">
             <button type="button" data-testid="fulfill-open-full" onClick={onOpenFull}
               className="link-button btn-sm inline-flex shrink-0 items-center gap-1">
@@ -162,8 +165,8 @@ export default function FulfillmentDecisionDialog({ orderId, orderNumber, custom
         )}
       </FormModal>
       {priceTarget && (
-        <InternalPriceModal target={priceTarget} onClose={() => setPriceTarget(null)}
-          onSaved={() => { setPriceTarget(null); setNotice(`Harga internal ${priceTarget.sku} tersimpan, transfer sekarang bisa dijalankan.`); load(); }} />
+        <JendelaBiasa><InternalPriceModal target={priceTarget} onClose={() => setPriceTarget(null)}
+          onSaved={() => { setPriceTarget(null); setNotice(`Harga internal ${priceTarget.sku} tersimpan, transfer sekarang bisa dijalankan.`); load(); }} /></JendelaBiasa>
       )}
     </>
   );

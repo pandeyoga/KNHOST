@@ -3,20 +3,31 @@
  * Panel samping daftar (PO, dsb.) kini hanya RINGKASAN tanpa scroll; seluruh isi
  * panjangnya pindah ke sini. Portal ke <body> (kartu produk/daftar bisa punya stacking context sendiri — pelajaran
  * dari bug modal filter POS); urutan tumpukannya dari `utils/lapisan.js`.
+ * Di panel Meja Peran (`context/FormDiPanelContext`) isinya digambar di tempat dan `footer`-nya pindah ke kaki panel.
  */
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { overlayDismiss } from "@/utils/overlayDismiss";
 import { useEscapeClose } from "@/utils/escapeLayers";
 import { useZLapis } from "@/utils/lapisan";
+import { JendelaBiasa, useFormDiPanel } from "@/context/FormDiPanelContext";
 
 export default function DetailPopup({
   open, onClose, title, subtitle = "", badges = null,
   testId = "detail-popup", maxWidth = "max-w-3xl", footer = null, actions = null, children,
 }) {
-  useEscapeClose(open, onClose);
-  const z = useZLapis(open);
+  const panel = useFormDiPanel();
+  useEscapeClose(open && !panel, onClose);
+  const z = useZLapis(open && !panel);
   if (!open) return null;
+  if (panel) {
+    return (
+      <div data-testid={testId} role="group" aria-label={typeof title === "string" ? title : undefined} className={panel.rapat ? undefined : "px-3.5 py-3"}>
+        <JendelaBiasa>{children}</JendelaBiasa>
+        {footer && panel.kaki && createPortal(footer, panel.kaki)}
+      </div>
+    );
+  }
   return createPortal(
     <div className="modal-overlay kn-sheet-overlay fixed inset-0 flex items-start justify-center overflow-y-auto p-4 sm:items-center"
       style={{ zIndex: z }}

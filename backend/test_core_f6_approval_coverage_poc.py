@@ -126,9 +126,8 @@ RECOUNT: Dict[str, tuple] = {
     "payment_variance": ("ar_receipts", {"status": {"$ne": "void"},
                                          "variance.needs_decision": True,
                                          "variance.decision_id": ""}),
-    "so_verify": ("sales_orders", {"status": {"$in": ["reserved", "waiting_stock"]},
-                                   "verification.status": {"$ne": "verified"},
-                                   "pending_approvals.status": {"$ne": "pending"}}),
+    "so_verify": ("sales_orders", {"status": {"$in": ["reserved", "waiting_stock", "waiting_approval", "approved"]},
+                                   "release.requested": {"$ne": True}, "order_type": {"$ne": "sample"}}),
     # FASE D (2026-08-20) — antrean PERMINTAAN DESAIN (`design_requests.status ==
     # "delivered"`: artwork sudah diserahkan, atasan belum memutuskan). Ditulis ULANG
     # di sini karena POC ini adalah OPINI KETIGA (backend `QUEUES` = pertama,
@@ -366,6 +365,8 @@ def main() -> int:
             ok(True, "tidak ada harga langganan menunggu di data ini (lewati)", "0 dok")
         ids_semua = []
         for key, (coll, query) in RECOUNT.items():
+            if key == "so_verify":   # diperiksa Admin Sales dan diputus manajer = dua pekerjaan atas pesanan yang sama (U13)
+                continue
             for d in db[coll].find(query, {"_id": 0, "id": 1}).limit(500):
                 ids_semua.append((coll, d.get("id"), key))
         kunci = [(c, i) for c, i, _k in ids_semua]

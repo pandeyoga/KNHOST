@@ -10,6 +10,7 @@
  *    `${p}-pantau-empty`; selama isi itu masih ditentukan (`pantauLoading`) → `${p}-pantau-loading`.
  *  · `tabsInHub` (R4): meja yang sudah menjadi tab hub (Meja Keuangan di Beranda Keuangan) TIDAK menggambar tab sendiri
  *    — tab Pantau-nya tab hub saudara; meja hanya menggambar panel `tab` yang dipilih hub (tanpa tab tingkat ketiga).
+ *  · `jumlah` = semua pekerjaan yang menunggu di tab Antrean (jumlah angka di daftar antreannya), ditulis di tabnya.
  *  · Muat ulang global (tombol muat ulang bilah atas → `MUAT_ULANG_EVENT`) → `onReload()`.
  *  · Kembali dari layar lain (`markDeskReturn`) → gulir dipulihkan saat `ready` (`useDeskScrollRestore`).
  */
@@ -20,7 +21,7 @@ import { usePageHelp } from "../../context/PageHelpContext";
 import { MUAT_ULANG_EVENT } from "../../utils/refreshSignal";
 import { pageStateKey, readDeskState, useDeskScrollRestore, writeDeskState } from "./deskSession";
 
-/** Grid kartu antrean: satu kolom, dua kolom di layar lebar; kartu tidak diregangkan (tinggi tetap, `items-start`). */
+/** Grid kartu antrean (tab Pantau, Meja Keuangan, Meja Cutting): satu kolom, dua kolom di layar lebar; tinggi kartu tetap. */
 export const DESK_GRID_CLASS = "grid grid-cols-1 items-start gap-3 xl:grid-cols-2";
 
 const TABS = [
@@ -33,7 +34,7 @@ const isEmptyNode = (n) => n === null || n === undefined || n === false
 
 export default function DeskFrame({
   deskKey, testPrefix, help, notMine = [], antrean, pantau = null, pantauLoading = false, ready = true, onReload,
-  tabsInHub = false, tab: hubTab = "antrean",
+  tabsInHub = false, tab: hubTab = "antrean", jumlah = 0,
 }) {
   const p = testPrefix;
   const stateKey = pageStateKey(deskKey);
@@ -63,7 +64,7 @@ export default function DeskFrame({
   return (
     <div data-testid={`${p}-frame`} className="grid grid-cols-[minmax(0,1fr)] gap-3">
       {!tabsInHub && (
-        <PageTabs testId={`${p}-tabs`} value={tab} onChange={pick} tabs={TABS} ariaLabel="Tab meja" />
+        <PageTabs testId={`${p}-tabs`} value={tab} onChange={pick} tabs={TABS.map((t) => (t.key === "antrean" ? { ...t, count: jumlah } : t))} ariaLabel="Tab meja" />
       )}
       {tab === "antrean" ? (
         <div data-testid={`${p}-antrean`}>{antrean}</div>
