@@ -74,10 +74,6 @@ export const submitOrderForApproval = (orderId) =>
 export const fulfillmentOptions = (orderId) =>
   axios.get(`${API}/sales-admin/orders/${orderId}/fulfillment`).then((r) => r.data);
 
-export const fulfillmentDecision = (orderId, payload) =>
-  axios.post(`${API}/sales-admin/orders/${orderId}/fulfillment-decision`, payload)
-    .then((r) => r.data);
-
 export const fulfillmentPlan = (orderId) =>
   axios.get(`${API}/sales-admin/orders/${orderId}/fulfillment-plan`).then((r) => r.data);
 

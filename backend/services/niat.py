@@ -137,6 +137,7 @@ PELANJUT_KUNCI: Dict[str, str] = {
     **{f"interco_loan_{a}": "services.interco_loan_service:lanjutkan" for a in ("disburse", "repay", "cancel")},   # G2-C
     **{f"interco_{a}": "services.interco_service:lanjutkan_pasangan"   # KB-09, kunci pasangan transaksi antar-PT
        for a in ("confirm", "repost", "cancel", "cancel_repost", "ship", "receive", "invoice", "warehouse_task")},
+    "internal_request_convert": "services.internal_request_service:lanjutkan_konversi",   # permintaan antar-PT yang transaksinya sudah lahir
     "interco_return_approve": "services.interco_return_service:lanjutkan_kunci_retur",   # KB-09
     "interco_return_repost": "services.interco_return_service:lanjutkan_kunci_retur",
     **{f"interco_return_{a}": "services.interco_return_service:lanjutkan_kunci_retur"   # P1-A
@@ -206,7 +207,7 @@ LEPAS_OTOMATIS: Dict[str, str] = {
     "makloon_loading_complete": "daftar kirimnya sudah tertanda, Selesai lagi menutup sesinya",
     "sales_return_intake_repair": "stoknya diteruskan niat `pindai_retur`",
     "return_manifest_cost_retry": "jurnalnya diteruskan dari Posting Gagal",
-    "convert": "pasangan antar-PT yang sudah lahir dipakai lagi, kedua sisinya satu tulisan",
+    "convert": "kunci lama permintaan antar-PT; yang baru membawa niatnya (`internal_request_convert`)",
     "order_submitted": "satu tulisan akhir",
     "so_approve": "Setujui lagi menuntaskan; pelepasan ke gudang memeriksa ulang",
     "so_approval_decide": "Setujui lagi menuntaskan",
@@ -232,6 +233,7 @@ PELANJUT_NIAT: Dict[str, tuple] = {
     "batal_tagih_ongkir": ("Pembatalan tagihan ongkir", "services.ongkir_nota:lanjutkan_batal"),   # G4-A
     "ongkir_retur": ("Ongkir retur", "services.ongkir_retur_niat:lanjutkan"),   # G4-B
     "terima_pindah": ("Penerimaan pindah gudang", "services.transfer_receipt_service:lanjutkan_terima"),   # P2-B
+    "rencana_pemenuhan": ("Rencana pemenuhan pesanan", "services.fulfillment_plan_service:lanjutkan"),   # transaksi antar-PT dan PR lahir sebelum tercatat
     "jemput_retur": ("Perjalanan barang retur", "services.jemput_niat:lanjutkan"),   # G4-B
 }
 

@@ -49,6 +49,17 @@ def so_0009_id(sa_hdr):
     pytest.skip("SO-0009 tidak ditemukan pada seed")
 
 
+def _putuskan(hdr, so_id, mode, sumber="", note="", **kw):
+    """Atur pemenuhan (satu-satunya pintu sejak rute keputusan lama ditutup): seluruh kekurangan diputus dengan satu cara."""
+    alamat = f"{BASE}/api/sales-admin/orders/{so_id}/fulfillment-plan"
+    o = requests.get(alamat, headers=hdr, timeout=90).json()
+    lines = o.get("lines") or []
+    baris = [{"product_id": x["product_id"], "reorder_qty": x["backorder_qty"] if mode == "reorder" else 0, "wait_qty": x["backorder_qty"] if mode == "wait" else 0,
+              "interco": [{"entity_id": sumber, "qty": x["backorder_qty"]}] if mode == "interco" else []} for x in lines]
+    dilihat = {x["product_id"]: {"kurang": x["backorder_qty"], "direncanakan": x.get("planned_qty") or 0, "keputusan": len(o.get("decisions") or [])} for x in lines}
+    return requests.post(alamat, headers=hdr, timeout=90, json={"note": note, "lines": baris, "dilihat": dilihat}, **kw)
+
+
 # ═══ T4 ═══════════════════════════════════════════════════════════════════════
 
 def test_T4_1_fulfillment_options_keys(sa_hdr, so_0009_id):
@@ -62,8 +73,7 @@ def test_T4_1_fulfillment_options_keys(sa_hdr, so_0009_id):
 
 
 def test_T4_2_first_reorder_creates_pr(sa_hdr, so_0009_id):
-    r = requests.post(f"{BASE}/api/sales-admin/orders/{so_0009_id}/fulfillment-decision",
-                      headers=sa_hdr, json={"mode": "reorder", "note": "uji 1"}, timeout=30)
+    r = _putuskan(sa_hdr, so_0009_id, "reorder", note="uji 1")
     assert r.status_code == 200, r.text
     body = r.json()
     summary = body["decision"]["summary"]
@@ -92,12 +102,11 @@ def test_T4_3_reaffirm_reorder_no_new_pr(sa_hdr, so_0009_id):
     items0 = r0.json().get("items", r0.json())
     n_before = _pr_from_so(items0)
 
-    r = requests.post(f"{BASE}/api/sales-admin/orders/{so_0009_id}/fulfillment-decision",
-                      headers=sa_hdr, json={"mode": "reorder", "note": "uji 2"}, timeout=30)
+    r = _putuskan(sa_hdr, so_0009_id, "reorder", note="uji 2")
     assert r.status_code == 200, r.text  # BUKAN 400
     body = r.json()
     summary = body["decision"]["summary"]
-    assert "ditegaskan ulang" in summary.lower() or "reaffirm" in summary.lower(), summary
+    assert "sudah ada" in summary and "TIDAK ditambah" in summary, summary      # kalimat rencana: PR yang terbuka ditegaskan, jumlahnya tidak ditambah
     assert "supersedes" in body["decision"] and isinstance(body["decision"]["supersedes"], dict), body["decision"]
     assert body["decision"]["supersedes"].get("mode") == "reorder"
 
@@ -114,7 +123,7 @@ def test_T4_4_history_length_and_last(sa_hdr, so_0009_id):
     hist = body.get("decisions") or []
     assert len(hist) >= 2, f"decisions harus ≥2 setelah dua reorder; got {len(hist)}"
     last = body.get("decision") or hist[-1]
-    assert "ditegaskan ulang" in (last.get("summary","").lower()) or last.get("mode") == "reorder"
+    assert last.get("mode") == "reorder"
     hint = (body.get("options", {}).get("reorder", {}) or {}).get("hint", "")
     assert "PR" in hint or "terbuka" in hint.lower(), hint
 
@@ -123,15 +132,13 @@ def test_T4_5_wait_and_interco_missing_source(sa_hdr, so_0009_id):
     # coba wait; hanya cek 200 bila available true, else terima 400
     r_opts = requests.get(f"{BASE}/api/sales-admin/orders/{so_0009_id}/fulfillment", headers=sa_hdr, timeout=30)
     wait_avail = ((r_opts.json().get("options", {}) or {}).get("wait", {}) or {}).get("available")
-    r = requests.post(f"{BASE}/api/sales-admin/orders/{so_0009_id}/fulfillment-decision",
-                      headers=sa_hdr, json={"mode": "wait", "note": "tunggu"}, timeout=30)
+    r = _putuskan(sa_hdr, so_0009_id, "wait", note="tunggu")
     if wait_avail:
         assert r.status_code == 200, r.text
     else:
         assert r.status_code in (200, 400)
 
-    r2 = requests.post(f"{BASE}/api/sales-admin/orders/{so_0009_id}/fulfillment-decision",
-                       headers=sa_hdr, json={"mode": "interco", "note": "x"}, timeout=30)
+    r2 = _putuskan(sa_hdr, so_0009_id, "interco", note="x")
     assert r2.status_code == 400, r2.text
     detail = r2.json().get("detail", "")
     assert "badan usaha sumber" in str(detail).lower() or "sumber" in str(detail).lower(), detail

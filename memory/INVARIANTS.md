@@ -457,6 +457,10 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   toko dibaca per warna: versi tanpa isian sendiri memakai harga versi lain warnanya. Satu pintu: `services/versi_warna.py`; di layar `components/VersiWarna.jsx`, `pos/pilihanVersi.js`, `orders/OrderVersiWarna.jsx`. Pemeriksa:
   `scripts/guardrails/verify_versi_warna.py` (kode), `versi_warna.periksa_data` lewat `verify_data_integrity.py --only varian_pemasok` (data). Uji: `tests_mem/test_VP3_*.py`,
   `tests/test_bp_VP3_versi_serentak.py` (MongoDB asli), `features/__tests__/vp3VersiWarna.test.jsx`.
+- **INV-PENUHI-01 — satu rencana pemenuhan, satu transaksi antar-PT dan satu PR** (28 Des 2026). `fulfillment_plan_service.decide_plan` menulis niat `rencana_pemenuhan` sebelum dokumen
+  pertamanya lahir. Permintaan antar-PT dan PR membawa `rencana_ref` sejak lahir, keputusannya `rencana_id`: sesudah server mati, dokumen itu yang dipakai, dikenali dari penandanya dan bukan
+  dari kemiripan jumlah atau waktu. Transaksi antar-PT langsung dikenali dari `kunci_kirim`; jurnal, saldo antar-PT, dan eliminasinya ditulis di bawah satu kunci. Rute keputusan lama ditutup
+  (`alamat_ditutup.py`, dijaga `verify_pintu_alamat_yatim.py`). Pemeriksa: `tests_mem/test_rencana_pemenuhan_terhenti.py`; di MongoDB asli `scripts/uji_mati/rencana_pemenuhan.py` dan `dokumen_dulu.py`.
 - **INV-MEJA-01 — Meja Peran: satu susunan, satu tabel kelompok, satu angka** (T-08, U12, U13, 28 Des 2026). Keempat meja (Admin Sales, MD, Gudang,
   Sample; juga di HP) memakai `frontend/src/features/desks/meja/MejaKerja.jsx`: daftar antrean, isinya, rincian beserta tombolnya. Kelompok
   (menahan barang, menahan uang, lainnya) dan nama pendek tiap antrean hanya di `services/kelompok_antrean.py`; isi kelompoknya bisa diubah di

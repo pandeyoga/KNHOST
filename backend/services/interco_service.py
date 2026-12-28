@@ -337,6 +337,13 @@ async def create(payload: Dict[str, Any], actor: str = "",
     if not items_in:
         raise IntercoError("Minimal satu barang harus dimasukkan.")
 
+    from services import niat as _niat
+    kunci = "" if payload.get("source_request_id") else _niat.kunci_niat("interco_transaction", payload)
+    lama = await db[COLL_ICT].find_one({"kunci_kirim": kunci, "role": "seller", "status": {"$ne": "cancelled"}}, {"_id": 0, "pair_id": 1, "status": 1}) if kunci else None
+    if lama:   # permintaan yang sama dikirim lagi sesudah servernya mati: pasangannya sudah lahir, tinggal ekornya
+        gl_res = await lanjutkan_konfirmasi(lama["pair_id"], actor) if lama["status"] != "draft" else {}
+        return {**(await get_by_pair(lama["pair_id"]) or {}), **({"gl": gl_res, "warning": await _gl_warning(gl_res, lama["pair_id"])} if gl_res else {})}
+
     # PK-30 (IC-10) — nilai STANDAR = pengaturan PT penjual; isi permintaan yang berbeda = penyimpangan.
     std_pricing = await _config("antar_entitas.pricing_mode", seller) or "fixed_price"
     pricing_req = (payload.get("pricing_mode") or "").strip().lower()
@@ -458,6 +465,7 @@ async def create(payload: Dict[str, Any], actor: str = "",
         "source_request_number": (payload.get("source_request_number") or "").strip(),
         "source_order_id": (payload.get("source_order_id") or "").strip(),
         "source_order_number": (payload.get("source_order_number") or "").strip(),
+        **({"kunci_kirim": kunci} if kunci else {}),
         "doc_date": doc_date,
         "due_date": due_date,
         "notes": (payload.get("notes") or "").strip(),
@@ -511,11 +519,13 @@ async def create(payload: Dict[str, Any], actor: str = "",
 
     gl_res: Dict[str, Any] = {}
     if submit_now:
-        # Auto-post GL saat confirmed (US2/US3) — per sisi, tahan-gagal (PK-06)
-        gl_res = await repost_gl(pair_id, actor)
-        await _update_account_balance(seller, buyer)
-        # US7/INV-IC-03 — margin antar-PT langsung dieliminasi di laporan grup.
-        await _sync_group_elimination(pair_id)
+        # Auto-post GL saat confirmed (US2/US3) — per sisi, tahan-gagal (PK-06). Saldo antar-PT dan eliminasinya di dalam kunci yang sama: server
+        # yang mati sesudah kedua jurnalnya terbit meninggalkan kuncinya, dan penyapu menuntaskannya (`lanjutkan_pasangan`).
+        async with kunci_pasangan(pair_id, "interco_repost", actor):
+            gl_res = await repost_gl(pair_id, actor)
+            await _update_account_balance(seller, buyer)
+            # US7/INV-IC-03 — margin antar-PT langsung dieliminasi di laporan grup.
+            await _sync_group_elimination(pair_id)
 
     out = await get_by_pair(pair_id)
     if submit_now:

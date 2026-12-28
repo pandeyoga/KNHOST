@@ -165,7 +165,7 @@ async def order_restock_state(order_id: str) -> Dict[str, Any]:
 async def request_repeat_restock(order_id: str, items: List[Any], actor: Dict[str, Any],
                                  reason: str = "", notes: str = "",
                                  warehouse_id: str = "", needed_by_date: str = "",
-                                 submit_now: bool = True, route_reason: str = "") -> Dict[str, Any]:
+                                 submit_now: bool = True, route_reason: str = "", penanda: str = "") -> Dict[str, Any]:
     """Buat PR dari SO dalam satu langkah + notifikasi MD + jejak dua arah.
 
     `items` = daftar objek/dict dengan `product_id`, `quantity`, opsional `unit`,
@@ -177,6 +177,11 @@ async def request_repeat_restock(order_id: str, items: List[Any], actor: Dict[st
     raw = list(items or [])
     if not raw:
         raise RestockError("Pilih minimal satu item yang ingin di-repeat/restock")
+    from services import niat as _niat
+    penanda = penanda or _niat.kunci_niat("repeat_restock", [order_id, [i if isinstance(i, dict) else i.model_dump() for i in raw]])
+    lahir = await db.purchase_requisitions.find_one({"rencana_ref": penanda, "status": {"$nin": ["cancelled", "rejected"]}}, {"_id": 0}) if penanda else None
+    if lahir:   # permintaan yang sama dikirim lagi sesudah servernya mati: PR-nya sudah ada, tinggal catatan dan kabarnya
+        return _jawaban(lahir, await catat_di_pesanan(order, lahir, actor))
 
     open_prs = [p for p in await _open_restock_prs(order_id)
                 if p.get("status") in OPEN_PR_STATUSES]
@@ -231,38 +236,47 @@ async def request_repeat_restock(order_id: str, items: List[Any], actor: Dict[st
     try:
         pr = await prs.create_requisition(
             payload, created_by=actor.get("name", "System"),
-            created_by_id=actor.get("id", ""))
+            created_by_id=actor.get("id", ""), tambahan={"rencana_ref": penanda} if penanda else None)
     except ValueError as exc:
         raise RestockError(str(exc)) from exc
+    return _jawaban(pr, await catat_di_pesanan(order, pr, actor))
 
-    entry = {
-        "pr_id": pr["id"], "pr_number": pr.get("number", ""),
-        "status": pr.get("status", ""),
-        "items": [{"product_id": s.product_id, "product_name": s.description,
-                   "quantity": s.quantity, "unit": s.unit} for s in shims],
-        "total_est_amount": pr.get("total_est_amount", 0),
-        "requested_by": actor.get("name", ""), "requested_by_id": actor.get("id", ""),
-        "requested_at": now_iso(), "reason": payload.reason,
-    }
-    tl_note = (f"Permintaan repeat/restock → PR {pr.get('number', '')} "
-               f"({len(shims)} item)")
-    await db.sales_orders.update_one(
-        {"id": order_id},
-        {"$push": {"restock_requests": entry},
-         "$set": {"updated_at": now_iso(), "last_restock_note": tl_note}})
 
-    notified = await ops.notify_restock_request(order, pr, requester=actor.get("name", ""))
-    from dependencies import audit
-    await audit(actor.get("name", "System"), "restock_requested", "sales_order", order_id,
-                {"pr_id": pr["id"], "pr_number": pr.get("number", ""),
-                 "items": len(shims), "total_est": pr.get("total_est_amount", 0),
-                 "notified_md": notified},
-                "PS-21 — repeat/restock 1-klik dari Sales Order")
+def _jawaban(pr: Dict[str, Any], notified: Any) -> Dict[str, Any]:
     from doc_status_registry import label
     status = label("purchase_requisition", pr.get("status"), pr).lower()
     return {"ok": True, "pr": pr, "notified_md": notified,
             "message": f"Permintaan pembelian {pr.get('number', '')} dibuat ({status})."
                        + (" MD sudah diberi tahu." if notified else "")}
+
+
+async def catat_di_pesanan(order: Dict[str, Any], pr: Dict[str, Any], actor: Dict[str, Any]) -> bool:
+    """Ekor PR yang sudah lahir: catatannya di pesanan, kabar ke MD, dan jejaknya. Sekali per PR, jadi aman diulang. → MD diberi tahu?"""
+    items = pr.get("items") or []
+    entry = {
+        "pr_id": pr["id"], "pr_number": pr.get("number", ""),
+        "status": pr.get("status", ""),
+        "items": [{"product_id": i.get("product_id", ""), "product_name": i.get("description") or i.get("product_name") or "",
+                   "quantity": i.get("quantity"), "unit": i.get("unit", "")} for i in items],
+        "total_est_amount": pr.get("total_est_amount", 0),
+        "requested_by": actor.get("name", ""), "requested_by_id": actor.get("id", ""),
+        "requested_at": pr.get("created_at") or now_iso(), "reason": pr.get("reason", ""),
+    }
+    res = await db.sales_orders.update_one(
+        {"id": order["id"], "restock_requests.pr_id": {"$ne": pr["id"]}},
+        {"$push": {"restock_requests": entry},
+         "$set": {"updated_at": now_iso(), "last_restock_note": (f"Permintaan repeat/restock → PR {pr.get('number', '')} "
+                                                                 f"({len(items)} item)")}})
+    if not res.modified_count:
+        return False
+    notified = await ops.notify_restock_request(order, pr, requester=actor.get("name", ""))
+    from dependencies import audit
+    await audit(actor.get("name", "System"), "restock_requested", "sales_order", order["id"],
+                {"pr_id": pr["id"], "pr_number": pr.get("number", ""),
+                 "items": len(items), "total_est": pr.get("total_est_amount", 0),
+                 "notified_md": notified},
+                "PS-21 — repeat/restock 1-klik dari Sales Order")
+    return notified
 
 
 async def _default_warehouse(order: Dict[str, Any]) -> str:

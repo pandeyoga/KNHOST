@@ -5,6 +5,8 @@ Mesin yang dipakai = mesin lama (`fulfillment_decision_service`, `backorder_serv
 """
 from typing import Any, Dict, List, Optional
 
+from fastapi import HTTPException
+
 from db import db
 from core_utils import now_iso
 from services import fulfillment_decision_service as fds
@@ -268,12 +270,39 @@ def _row(ln: Dict[str, Any], qty: float) -> Dict[str, Any]:
             "promise_date": ln["promise_date"]}
 
 
-async def _execute(order, plan, actor, note, done: List[Dict[str, Any]]) -> None:
-    from services import backorder_service
-    for ln in plan:
+async def _execute(order, plan, actor, note, done: List[Dict[str, Any]], n: Optional[Dict[str, Any]] = None) -> None:
+    """Jalankan rencananya; yang berhasil masuk `done`. `n` = niatnya: tiap dokumen yang lahir membawa penanda dari sana, jadi diulang dari awal
+    sesudah server mati memakai dokumen yang sudah lahir. Yang belum lahir hanya dibuat selama barangnya masih kurang."""
+    from services import backorder_service, niat as _niat
+    tanda = (n or {}).get("id", "")
+    ulang = bool((n or {}).get("percobaan"))
+    kurang = {b["product_id"]: float(b["backorder_qty"]) for b in await fds.shortages(order)} if ulang else {}
+
+    def masih(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        if not ulang:
+            return rows
+        return [{**r, "backorder_qty": round(min(r["backorder_qty"], kurang.get(r["product_id"], 0.0)), 2)} for r in rows
+                if kurang.get(r["product_id"], 0.0) > EPS]
+    for i, ln in enumerate(plan):
         if ln["stock"] > EPS:
-            got = await backorder_service.fulfill_from_stock(order["id"], ln["product_id"], ln["stock"], actor.get("name", ""),
-                                                             roll_ids=ln.get("stock_roll_ids") or None)
+            sudah = 0.0
+            if n:   # yang tercadang sebelum langkah ini dicatat dulu: sesudah server mati terlihat berapa yang sempat terisi
+                awal = (n.get("langkah") or {}).get(f"stok_{i}")
+                if awal is None:
+                    await _niat.catat(n, **{f"stok_{i}": _tercadang(order, ln["product_id"])})
+                else:
+                    sudah = round(max(0.0, _tercadang(order, ln["product_id"]) - awal), 2)
+            got = sudah
+            if ln["stock"] - sudah > EPS and not (sudah > EPS and ln.get("stock_roll_ids")):
+                try:
+                    got = round(sudah + await backorder_service.fulfill_from_stock(order["id"], ln["product_id"], round(ln["stock"] - sudah, 2),
+                                                                                   actor.get("name", ""), roll_ids=ln.get("stock_roll_ids") or None), 2)
+                except HTTPException as exc:
+                    if done:   # yang sudah jalan tetap harus tercatat
+                        raise FulfillmentError(_niat._pesan(exc)) from exc
+                    if n:
+                        await _niat.tutup(n, batal=True)
+                    raise
             done.append({"mode": "stock", "product_id": ln["product_id"], "qty": got, "requested": ln["stock"],
                          "summary": f"{ln['product_name']}: {got:g} dari stok sendiri"})
     by_ent: Dict[str, List[Dict[str, Any]]] = {}
@@ -281,15 +310,23 @@ async def _execute(order, plan, actor, note, done: List[Dict[str, Any]]) -> None
         for x in ln["interco"]:
             by_ent.setdefault(x["entity_id"], []).append({**_row(ln, x["qty"]), "roll_ids": x.get("roll_ids") or []})
     for ent, rows in by_ent.items():
-        res = await fds._take_from_other_entity(order, rows, actor, ent, note)
+        penanda = f"{tanda}:{ent}" if tanda else ""
+        if not (ulang and await fds.permintaan_rencana(penanda)):
+            rows = masih(rows)
+        if not rows:
+            continue
+        res = await fds._take_from_other_entity(order, rows, actor, ent, note, **({"penanda": penanda} if penanda else {}))
         for r in rows:
             done.append({"mode": "interco", "product_id": r["product_id"], "qty": r["backorder_qty"],
                          "entity_id": ent, "ref_type": res.get("ref_type"), "ref_id": res.get("ref_id"),
                          "ref_number": res.get("ref_number"),
                          "summary": f"{r['product_name']}: {r['backorder_qty']:g} transfer dari PT lain ({res.get('ref_number') or '-'})"})
     rows = [_row(ln, ln["reorder"]) for ln in plan if ln["reorder"] > EPS]
+    penanda = f"{tanda}:beli" if tanda else ""
+    if ulang and rows and not await fds.pr_rencana(penanda):
+        rows = masih(rows)
     if rows:
-        res = await fds._reorder_supplier(order, rows, actor, note)
+        res = await fds._reorder_supplier(order, rows, actor, note, **({"penanda": penanda} if penanda else {}))
         added, existing = res.get("added") or {}, res.get("existing_pr_qty") or {}
         for r in rows:
             pid = r["product_id"]
@@ -307,6 +344,10 @@ async def _execute(order, plan, actor, note, done: List[Dict[str, Any]]) -> None
                          "promise_date": ln["promise_date"],
                          "summary": f"{ln['product_name']}: {ln['wait']:g} tunggu barang datang (perkiraan, tidak dijamin)"
                                     + (f" (perkiraan {str(ln['promise_date'])[:10]})" if ln["promise_date"] else "")})
+
+
+def _tercadang(order: Dict[str, Any], product_id: str) -> float:
+    return round(sum(float(b.get("reserved_qty") or 0) for b in order.get("backorders") or [] if b.get("product_id") == product_id), 2)
 
 
 def _angka_baris(ln: Dict[str, Any]) -> Dict[str, float]:
@@ -331,18 +372,45 @@ def _tolak_usang(opts: Dict[str, Any], lines_in: List[Dict[str, Any]], dilihat: 
         raise su.galat_usang(usang, {x["field"]: _angka_baris(kini[x["field"]]) for x in usang})
 
 
+JENIS = "rencana_pemenuhan"   # niatnya di `niat_transaksi` (`services/niat.py`)
+#: Isian rencana yang disimpan di niatnya: cukup untuk diteruskan tanpa menghitung ulang pilihannya.
+_ISI_BARIS = ("product_id", "product_name", "unit", "backorder_qty", "incoming_total", "promise_date", "stock", "stock_roll_ids", "interco", "reorder",
+              "wait")
+
+
 async def decide_plan(order_id: str, lines_in: List[Dict[str, Any]], actor: Dict[str, Any],
                       note: str = "", *, dilihat: Optional[Dict[str, Any]] = None, dari_layar: bool = False) -> Dict[str, Any]:
     """Jalankan rencana pemenuhan. Satu orang pada satu waktu per pesanan (`kunci_pesanan`), angkanya dibaca ulang di dalam kunci, dan
     `dilihat` = {barang: {kurang, direncanakan, keputusan}} yang tampil di layar penyusunnya: rencana yang sudah basi ditolak, jadi
-    keputusan yang sama terkirim dua kali tidak menjadi dua transaksi. `dari_layar` = penandanya wajib ada."""
+    keputusan yang sama terkirim dua kali tidak menjadi dua transaksi. `dari_layar` = penandanya wajib ada.
+
+    Rencananya melahirkan transaksi antar-PT dan PR sebelum tercatat di pesanan, jadi niatnya ditulis dulu. Rencana pesanan ini yang terhenti
+    karena server mati diteruskan lebih dulu, memakai dokumen yang sudah lahir; baru rencana yang ini dinilai."""
+    from services import atomic_claim as saga, niat as _niat
     from services.pesanan_tuntas import kunci_pesanan   # jumlahnya dibaca di sini: koreksi yang terhenti dituntaskan dulu
     async with kunci_pesanan(order_id, "menjalankan rencana pemenuhan"):
-        return await _jalankan(order_id, lines_in, actor, note, dilihat, dari_layar)
+        kunci = _niat.kunci_niat(JENIS, [order_id, lines_in, dilihat])
+        sama = await _niat.kiriman_ulang(JENIS, kunci)
+        if sama and sama["gl_status"] == "posted":
+            return await _jawaban(order_id, sama["id"])
+        terhenti = await db[_niat.COLL].find_one({"jenis": JENIS, "doc_id": order_id, "gl_status": {"$in": ["pending", "failed"]}}, {"_id": 0, "id": 1})
+        if terhenti:
+            if (await fds._order(order_id)).get(saga.LOCK):   # isian stoknya sendiri belum tuntas; penyapu meneruskan keduanya berurutan
+                await saga.tolak_kalah("sales_orders", order_id)
+            try:
+                hasil = await _niat.lanjutkan(terhenti["id"], actor, paksa=True)
+            except FulfillmentError:
+                hasil = None
+                if sama:
+                    raise
+            if sama:
+                return hasil
+        return await _mulai(order_id, lines_in, actor, note, dilihat, dari_layar, kunci)
 
 
-async def _jalankan(order_id: str, lines_in: List[Dict[str, Any]], actor: Dict[str, Any], note: str,
-                    dilihat: Optional[Dict[str, Any]], dari_layar: bool) -> Dict[str, Any]:
+async def _mulai(order_id: str, lines_in: List[Dict[str, Any]], actor: Dict[str, Any], note: str,
+                 dilihat: Optional[Dict[str, Any]], dari_layar: bool, kunci: str) -> Dict[str, Any]:
+    from services import niat as _niat
     order = await fds._order(order_id)
     opts = await plan_options(order)
     _tolak_usang(opts, lines_in, dilihat or {})
@@ -353,27 +421,54 @@ async def _jalankan(order_id: str, lines_in: List[Dict[str, Any]], actor: Dict[s
     if dari_layar and any(not isinstance((dilihat or {}).get(ln["product_id"]), dict) for ln in plan):
         from services.simpan_usang import galat_penanda
         raise galat_penanda(["Rencana pemenuhan"])
+    n = await _niat.mulai(JENIS, order_id, entity_id=order.get("entity_id") or "", number=order.get("number") or "", actor=actor, kunci=kunci, isi={
+        "rencana": [{k: ln[k] for k in _ISI_BARIS if k in ln} for ln in plan], "baris_kurang": len(opts["lines"]),
+        "catatan": note or "", "pada": now_iso()})
+    return await _jalankan(n, order, actor)
+
+
+async def lanjutkan(n: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Pelanjut niatnya (`niat.PELANJUT_NIAT`), atas nama orang yang memutuskannya."""
+    from services.pesanan_tuntas import kunci_pesanan
+    pemutus = await db.users.find_one({"id": (n.get("actor") or {}).get("id") or "__none__"}, {"_id": 0, "password_hash": 0})
+    async with kunci_pesanan(n["doc_id"], "meneruskan rencana pemenuhan"):
+        return await _jalankan(n, await fds._order(n["doc_id"]), pemutus or n.get("actor") or actor)
+
+
+async def _jalankan(n: Dict[str, Any], order: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+    from services import niat as _niat
+    isi, order_id = n["isi"], order["id"]
+    plan, note = isi["rencana"], isi["catatan"]
+    if any(d.get("rencana_id") == n["id"] for d in fds.decision_history(order)):   # mati sesudah tercatat: tinggal ekor catatannya
+        return await _tuntas(n, order)
     done: List[Dict[str, Any]] = []
     error = ""
     try:
-        await _execute(order, plan, actor, note, done)
+        await _execute(order, plan, actor, note, done, n)
+        if not done:
+            raise FulfillmentError("Barangnya sudah tidak kurang, jadi tidak ada yang perlu dipenuhi lagi.")
     except FulfillmentError as exc:
         if not done:
+            await _niat.tutup(n, batal=True)
             raise
         error = str(exc)
+    except Exception as exc:
+        await _niat.gagal(n, _niat._pesan(exc))
+        raise
     modes = {p["mode"] for p in done}
     # G3 D4-PLAN-03 — "penuh" dihitung dari qty yang BENAR-BENAR tercatat, bukan qty permintaan;
     # kegagalan sebagian selalu partial dan sisa tetap backorder.
     got: Dict[str, float] = {}
     for p in done:
         got[p["product_id"]] = got.get(p["product_id"], 0.0) + float(p.get("qty") or 0)
-    full = (not error and len(plan) == len(opts["lines"])
+    full = (not error and len(plan) == isi["baris_kurang"]
             and all(abs(got.get(ln["product_id"], 0.0) - ln["backorder_qty"]) <= EPS for ln in plan))
     decision = {
+        "rencana_id": n["id"],
         "mode": next(iter(modes)) if len(modes) == 1 else "split",
         "scope": "full" if full else "partial",
         "by": actor.get("name", ""), "by_id": actor.get("id", ""), "by_role": actor.get("role", ""),
-        "at": now_iso(), "note": (note or "").strip()[:400],
+        "at": isi["pada"], "note": (note or "").strip()[:400],
         "summary": ("Penuh" if full else "Sebagian") + " — " + "; ".join(p["summary"] for p in done),
         "parts": done, "products": sorted({p["product_id"] for p in done}),
         "error": error or None,
@@ -385,7 +480,24 @@ async def _jalankan(order_id: str, lines_in: List[Dict[str, Any]], actor: Dict[s
     }
     fresh = await fds._order(order_id)
     await fds._record(fresh, decision)
-    if error:
-        raise FulfillmentError(f"{error} — bagian yang SUDAH dijalankan & tercatat: {decision['summary']}")
-    return {"order_id": order_id, "order_number": order.get("number"), "decision": decision,
-            "decisions": fds.decision_history(fresh) + [decision]}
+    await _niat.tutup(n)
+    return _balasan(await fds._order(order_id), decision)
+
+
+async def _tuntas(n: Dict[str, Any], order: Dict[str, Any]) -> Dict[str, Any]:
+    from services import niat as _niat
+    await fds.catat_amandemen(order, next(d for d in fds.decision_history(order) if d.get("rencana_id") == n["id"]))
+    await _niat.tutup(n)
+    return await _jawaban(order["id"], n["id"])
+
+
+async def _jawaban(order_id: str, rencana_id: str) -> Dict[str, Any]:
+    """Jawaban rencana yang sudah tuntas, untuk permintaan yang sama yang dikirim lagi."""
+    order = await fds._order(order_id)
+    return _balasan(order, next((d for d in fds.decision_history(order) if d.get("rencana_id") == rencana_id), {}))
+
+
+def _balasan(order: Dict[str, Any], decision: Dict[str, Any]) -> Dict[str, Any]:
+    if decision.get("error"):
+        raise FulfillmentError(f"{decision['error']} — bagian yang SUDAH dijalankan & tercatat: {decision['summary']}")
+    return {"order_id": order["id"], "order_number": order.get("number"), "decision": decision, "decisions": fds.decision_history(order)}

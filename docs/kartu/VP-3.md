@@ -63,9 +63,7 @@ Roll yang ditunjuk diambil orang lain: pesan aslinya ("Roll … sudah tidak ters
 cukup untuk campur: sisanya Pending, seperti yang dijanjikan. "Bagi kiriman" yang kalah cepat ditanya lagi dan menyebut versi yang masih ada. Toko setuju lagi sesudah batal: permintaan penyatuan yang menunggu
 manajer ditutup, dan yang terlanjur dibuka manajer ditolak saat diputus. Keempatnya diuji dua orang bersamaan pada jeda yang sama.
 Mati di tengah: `scripts/uji_mati/versi_warna.py buat|bagi|roll|tawar|akal|cabut|lagi`, server dimatikan sebelum tiap tulisan, dan `versi_warna_utuh.py retur mati` di 12 titik: semuanya utuh.
-**Masih merah: `versi_warna_utuh.py titip mati`** (6 dari 12 titik). Server mati sesudah transaksi antar-PT lahir tetapi sebelum putusannya tercatat di pesanan, lalu rencana yang sama dikirim lagi: lahir
-transaksi antar-PT kedua untuk kekurangan yang sama. Bukan dari paket ini dan bukan soal versi: hasilnya sama pada kode sebelumnya dengan barang satu pemasok. Tidak dibetulkan di sini karena jalan itu
-(`fulfillment_plan_service._jalankan`, `internal_request_service`) dipakai semua barang.
+`versi_warna_utuh.py titip mati` semula merah di 6 dari 12 titik: transaksi antar-PT kembar, cacat lama yang mengenai semua barang. Dibetulkan di `docs/kartu/PEMENUHAN-1.md`; kini 12 titik utuh.
 Sampai selesai lewat API: `versi_warna_utuh.py retur` (pesanan campur dikirim, diretur, ditukar, penggantinya dikirim dengan versi dan penyetuju yang sama) dan `titip` (versi 1 yang kurang diambil dari PT lain,
 pindah milik, lalu berangkat; versi 2 yang stoknya banyak tidak terpakai). Sakelar dimatikan sesudah versi kedua ada: barangnya tetap dua
 versi, jadi tetap ditanya; yang berhenti hanya penambahan pemasok baru. Data lama: pesanan tanpa versi tidak disentuh. Bulan sudah ditutup: tidak ada jurnal.
