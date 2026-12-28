@@ -219,6 +219,28 @@ async def test_roll_dikeluarkan_dari_retur_tanpa_harga(klien, kepala_admin, db, 
     assert (await _isi(klien, kepala_admin, x["id"], 1_000)).json()["total_amount"] == 40_000
 
 
+async def test_semua_pengisi_harga_tercatat_dan_dihitung_pengaju(klien, kepala_admin, db, d, akun, sesi):
+    """Aturan dua orang menyala: yang pernah mengisi harganya tidak bisa menyetujui, walau orang lain mengubahnya sesudah itu."""
+    from services import config_resolver as resolver
+    pid = await barang(db)
+    x = (await _retur(klien, kepala_admin, d, pid, roll_ids=[await _roll(db, d, pid)])).json()
+    satu, dua, tiga = [await akun("manager") for _ in "123"]
+    for u, harga in ((satu, 42_000), (dua, 43_000)):
+        assert (await _isi(klien, await sesi(u), x["id"], harga)).status_code == 200
+    kini = await db.purchase_returns.find_one({"id": x["id"]}, {"_id": 0})
+    assert [(r["by_id"], r["prices"][0]["price"]) for r in kini["harga_riwayat"]] == [(satu["id"], 42_000), (dua["id"], 43_000)], kini.get("harga_riwayat")
+    await resolver.set_value("kontrol.retur_pembelian.min_orang", "2", scope_type="entity", scope_id=KSC, reason="uji dua orang")
+    try:
+        for u in (satu, dua):
+            r = await klien.post(f"/api/purchase-returns/{x['id']}/approve", headers=await sesi(u), json={})
+            assert r.status_code == 403, (u["name"], r.text)
+        assert (await klien.post(f"/api/purchase-returns/{x['id']}/approve", headers=await sesi(tiga), json={})).status_code == 200
+    finally:
+        await resolver.set_value("kontrol.retur_pembelian.min_orang", "1", scope_type="entity", scope_id=KSC, reason="uji selesai")
+    ev = (await klien.get(f"/api/purchase-returns/{x['id']}/timeline", headers=kepala_admin)).json()["events"]
+    assert len([e for e in ev if e.get("title") == "Harga beli diisi" or "Harga beli diisi" in str(e)]) == 2, ev
+
+
 # ═══ Tidak pernah dihitung nol diam-diam ══════════════════════════════════════════════════════════
 async def test_jurnal_menolak_retur_tanpa_harga(klien, kepala_admin, db, d):
     from services import gl_service

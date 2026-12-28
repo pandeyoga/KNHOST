@@ -93,8 +93,8 @@ def wajib_berharga(ret: Dict[str, Any]) -> None:
 
 
 def pengaju(ret: Dict[str, Any]) -> List[Any]:
-    """Orang yang ikut menentukan retur ini, untuk kontrol dua orang: pembuatnya, dan yang mengisi harganya."""
-    return [ret.get("created_by_id"), ret.get("created_by"), ret.get("harga_diisi_oleh_id")]
+    """Orang yang ikut menentukan retur ini, untuk kontrol dua orang: pembuatnya, dan SEMUA yang pernah mengisi harganya (`harga_riwayat`)."""
+    return [ret.get("created_by_id"), ret.get("created_by"), ret.get("harga_diisi_oleh_id"), *(r.get("by_id") for r in ret.get("harga_riwayat") or [])]
 
 
 async def isi_harga(ret: Dict[str, Any], prices: List[Dict[str, Any]], user: Dict[str, Any]) -> Dict[str, Any]:
@@ -119,7 +119,9 @@ async def isi_harga(ret: Dict[str, Any], prices: List[Dict[str, Any]], user: Dic
     nilai = {"items": items, **hitung(items, ret.get("ppn_rate"))}
     res = await db.purchase_returns.update_one(
         {"id": ret["id"], "status": ret["status"], "updated_at": ret.get("updated_at"), "saga_lock": {"$exists": False}},
-        {"$set": {**nilai, "harga_diisi_oleh": user.get("name", ""), "harga_diisi_oleh_id": user.get("id", ""), "harga_diisi_at": saat, "updated_at": saat}})
+        {"$set": {**nilai, "harga_diisi_oleh": user.get("name", ""), "harga_diisi_oleh_id": user.get("id", ""), "harga_diisi_at": saat, "updated_at": saat},
+         "$push": {"harga_riwayat": {"by": user.get("name", ""), "by_id": user.get("id", ""), "at": saat,
+                                     "prices": [{"line": int(p.get("line") or 0), "price": round(float(p.get("price") or 0), 2)} for p in prices]}}})
     if not res.matched_count:
         raise ValueError(f"Retur {nomor} baru saja diubah orang lain. Muat ulang, periksa harganya, lalu simpan lagi.")
     return safe_doc(await db.purchase_returns.find_one({"id": ret["id"]}, {"_id": 0}))
