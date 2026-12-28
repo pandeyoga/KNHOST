@@ -756,7 +756,10 @@ Endpoints (FASE E):
   GET  /purchase-requisitions/{id}/makloon-prefill?line_no=N   payload Wizard Makloon ter-prefill
   POST /purchase-requisitions/{id}/realize-makloon   realisasi 1 baris `makloon` → Order Makloon
 ℹ️ PP-07 — `convert-to-po` dan `realize-po` ditutup; keduanya diganti `realize-many`. PR jadi `converted` HANYA bila semua baris penuh.
-ℹ️ PP-07 — semua PO disusun `services/po_susun.py`; harga belinya dicari `services/harga_beli.py` (INV-PO-BELI-01).
+ℹ️ PP-07 — semua PO disusun `services/po_susun.py`; harga belinya dicari `services/harga_beli.py` (INV-PO-BELI-01). Kolom baru di PO:
+`price_includes_ppn` selalu terisi, `nilai_tanpa_ppn` (harga neto baris tanpa PPN, `po_pricing`), `budget_date` (bulan anggarannya), `items[].over_request`
+(dibeli di atas permintaannya beserta alasannya), `items[].blanket_value` (nilainya menurut kontrak); di Kontrak Pembelian `contract_items[].harga_asal`
+dan `harga_dipastikan`. Dasar PPN juga dicatat di `supplier_contracts`, `supplier_price_lists`, `supplier_items.last_price_*`, dan penawaran di `rfqs.suppliers[]`.
 ℹ️ PO hasil realisasi membawa jejak sourcing per baris: `contract_id`/`contract_number`,
    `supplier_item_id`/`supplier_sku`/`supplier_item_name`, `price_source`, `sourcing_explain[]`,
    `pr_line_no`; order-level `source_pr_line_nos[]`, `contract_ids[]`.

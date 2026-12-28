@@ -169,6 +169,24 @@ async def test_nilai_penerimaan_dan_faktur_po_termasuk_ppn_sama(klien, kepala_ad
     assert (g["grir_amount"], g["price_variance_amount"]) == (9_000_000, 0)
 
 
+async def test_tagihan_pemasok_sebesar_po_nya(klien, kepala_admin, db, d):
+    """Dulu tagihan mengambil harga PO tanpa diskonnya lalu menambah PPN sekali lagi: PO 9.990.000 ditagih 12.321.000."""
+    pid = await _terakhir(db, d)
+    po = (await form(klien, kepala_admin, d, pid, qty=100, order_discount_percent=0)).json()
+    await db.purchase_orders.update_one({"id": po["id"], "items.product_id": pid}, {"$set": {"items.$.received_qty": 100, "status": "completed"}})
+    c = (await klien.get(f"/api/purchase-orders/{po['id']}/billing-context", headers=kepala_admin)).json()
+    assert (c["items"][0]["po_price"], c["items"][0]["discount_percent"], c["price_includes_ppn"], c["order_discount_percent"]) == (111_000, 10, True, 0)
+    r = await klien.post("/api/vendor-bills", headers=kepala_admin, json={"po_id": po["id"], "supplier_invoice_no": uid("INV"), "items": [{"product_id": pid, "billed_qty": 100, "price": 111_000}]})
+    assert r.status_code == 200, r.text
+    b = r.json()
+    assert (b["grand_total"], b["ppn_amount"], b["match_status"]) == (po["grand_total"], po["ppn_amount"], "matched"), b
+    from services.vendor_bill_service import evaluate_match
+    kini = await db.purchase_orders.find_one({"id": po["id"]}, {"_id": 0})
+    for diskon, hasil in ((10, "matched"), (0, "warning")):   # faktur yang melupakan diskonnya = selisih harga, bukan cocok
+        m = evaluate_match(kini, [{"product_id": pid, "quantity": 10, "billed_qty": 10, "price": 111_000, "discount_percent": diskon}], "received", {}, 0, 5)
+        assert m["match_status"] == hasil, m
+
+
 # ═══ 1: jumlah kosong bukan jumlah penuh ═════════════════════════════════════════════════════════════════════════════
 @pytest.mark.parametrize("isi", [{"quantity": 0}, {"quantity": ""}, {"quantity": None}])
 async def test_jumlah_kosong_ditolak_bukan_seluruh_permintaan(klien, kepala_admin, db, d, isi):

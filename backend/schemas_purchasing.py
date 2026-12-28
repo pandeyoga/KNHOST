@@ -281,7 +281,7 @@ class VendorBillItemInput(BaseModel):
     po_line_code: Optional[str] = None                   # kompat 2026-10-04 (line_code = lini produk, bukan id baris)
     billed_qty: float = Field(..., ge=0)                 # qty yang ditagih supplier pada bill ini
     price: float = Field(0.0, ge=0)                # harga per unit (0 = ikut harga PO)
-    discount_percent: float = Field(0, ge=0, le=100)       # diskon per item (0–100%)
+    discount_percent: Optional[float] = Field(None, ge=0, le=100)   # PP-07 — None = diskon baris PO-nya (dulu 0: tagihannya tanpa diskon PO)
 
 
 class VendorBillCreate(BaseModel):
@@ -291,7 +291,7 @@ class VendorBillCreate(BaseModel):
     due_date: str = ""                # jatuh tempo (aging AP)
     match_mode: str = "received"      # received (3-way ketat) | ordered (longgar)
     items: List[VendorBillItemInput]
-    order_discount_percent: float = Field(0, ge=0, le=100)
+    order_discount_percent: Optional[float] = Field(None, ge=0, le=100)   # PP-07 — None = diskon pesanan PO-nya
     tax_mode: str = ""                # "" ikut PO/config | "ppn" | "non_ppn"
     notes: str = ""
     entity_id: str = ""

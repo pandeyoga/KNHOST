@@ -11,6 +11,7 @@ roll, atau bertermin lain. MERAH bila, di `backend/routers` dan `backend/service
   [6] harga hasil pencari (`cari`, `harga_terakhir`, `_harga_pemasok`) diambil tanpa diskon dan dasar PPN-nya: fungsinya harus memakai
       `harga_beli.paket`, `bersih`, atau `taksiran`, atau membaca ketiganya;
   [7] harga dicatat di daftar harga pemasok (`supplier_price_lists`) tanpa `price_includes_ppn`;
+ [10] nilai pembelian dihitung (`compute_order_pricing(cfg_section="purchasing")`) tanpa dasar PPN harganya (`ppn_mode_override`);
   [8] kode pembelian mengganti jumlah kosong atau 0 dengan angka lain (`float(x.get("quantity") or 0) or sisa`): kosong = ditolak;
 dan di `frontend/src` (kecuali uji):
   [4] alamat harga (`/resolve-sourcing`) dipanggil di luar `hargaBeli.js`, atau PO dilahirkan (`post` ke `/purchase-orders` atau `/realize-many`)
@@ -53,6 +54,7 @@ PESAN = {1: "menyisipkan PO tanpa penyusunnya. Pakai `po_susun.susun` lalu `po_s
          6: "mengambil harga tanpa diskon dan dasar PPN-nya. Pakai `harga_beli.paket`, `bersih`, atau `taksiran`.",
          7: "mencatat harga pemasok tanpa `price_includes_ppn`.",
          8: "mengganti jumlah kosong dengan angka lain. Kosong atau 0 ditolak dengan pesan; `None` = tidak dikirim.",
+         10: "menghitung nilai pembelian tanpa dasar PPN harganya. Kirim `ppn_mode_override=ppn_mode_of(dasar_ppn(po))`.",
          9: "memakai harga tanpa diskon atau dasar PPN-nya. Pakai `pasangHarga` atau `hargaBersih`, dan kirim `termasukPpn`."}
 SUMBER_HARGA = {"cari", "harga_terakhir", "_harga_pemasok"}
 PEMBUKA_PAKET = {"paket", "bersih", "taksiran"}
@@ -140,6 +142,10 @@ def pindai_py(sumber: str, rel: str) -> List[Tuple[int, str, int]]:
         if rel != PENCARI and (baris := _tanpa_paket(f)):
             out.append((6, f.name, baris))
         teks = {_teks(n) for n in ast.walk(f)}
+        for n in panggil:
+            kunci = {k.arg: k.value for k in n.keywords}
+            if _nama(n.func) == "compute_order_pricing" and _teks(kunci.get("cfg_section")) == "purchasing" and "ppn_mode_override" not in kunci:
+                out.append((10, f.name, n.lineno))
         for n in panggil:
             if isinstance(n.func, ast.Attribute) and n.func.attr in ("insert_one", "update_one") and _nama(n.func.value) == "supplier_price_lists" \
                     and "price" in teks and "price_includes_ppn" not in teks:
@@ -239,6 +245,8 @@ def self_test() -> int:
         ("harga hanya dibandingkan", pindai_py, "async def f(p):\n    if (src := await harga_beli.cari(product_id=p))['price'] > 0:\n        return src\n", "services/x.py", False),
         ("daftar harga tanpa dasar PPN", pindai_py, "async def f(h):\n    await db.supplier_price_lists.insert_one({'price': h})\n", "services/x.py", True),
         ("daftar harga dengan dasar PPN", pindai_py, "async def f(h):\n    await db.supplier_price_lists.insert_one({'price': h, 'price_includes_ppn': True})\n", "services/x.py", False),
+        ("nilai pembelian tanpa dasar PPN", pindai_py, "async def f(x):\n    return await compute_order_pricing(x, '', 0, cfg_section='purchasing')\n", "routers/vendor_bills.py", True),
+        ("nilai pembelian dengan dasar PPN", pindai_py, "async def f(x):\n    return await compute_order_pricing(x, '', 0, cfg_section='purchasing', ppn_mode_override=m)\n", "routers/vendor_bills.py", False),
         ("jumlah kosong menjadi jumlah penuh", pindai_py, "def f(u, m):\n    return float(u.get('quantity') or 0) or m['quantity']\n", "services/pr_sourcing_service.py", True),
         ("jumlah tidak dikirim dibedakan", pindai_py, "def f(u, m):\n    return m['quantity'] if u.get('quantity') is None else float(u['quantity'])\n", "services/pr_sourcing_service.py", False),
         ("layar mengambil harga tanpa diskonnya", pindai_js, "cariHarga({ barang, termasukPpn: x }).then((h) => set(h.price));", "features/x.jsx", True),

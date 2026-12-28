@@ -4,7 +4,7 @@ import axios, { API } from "../../services/apiClient";
 import { askReason } from "../../services/confirmService";
 import { can } from "../../config/roles";
 import { apiErrorText } from "../../utils/apiError";
-import { diffMoney, formatCurrency, formatDate, formatQty, formatDecimal } from "../../utils/formatters";
+import { diffMoney, formatCurrency, formatDate, formatQty, formatDecimal, isMasked } from "../../utils/formatters";
 import Button from "../../components/Button";
 import DetailPopup from "../../components/DetailPopup";
 import ErrorNotice from "../../components/ErrorNotice";
@@ -122,7 +122,7 @@ export default function BlanketPODetailPanel({ blanketId, currentUser, onClose, 
             ["Harga", po.price_includes_ppn === true ? "Sudah termasuk PPN" : po.price_includes_ppn === false ? "Belum termasuk PPN" : "Ikut pengaturan badan usaha", "blanket-terms-incl"],
             po.notes && ["Catatan", po.notes],
           ]} />
-          {Number(po.harga_ragu) > 0 && <PastikanHarga po={po} boleh={aktif && bolehTutup} onSelesai={() => { muat(); onChanged?.(`Harga kontrak ${po.po_number} sudah dipastikan dan dipakai di PO.`); }} />}
+          {Number(po.harga_ragu) > 0 && <PastikanHarga po={po} boleh={aktif && bolehTutup && !(po.contract_items || []).some((it) => isMasked(it.contract_price))} onSelesai={() => { muat(); onChanged?.(`Harga kontrak ${po.po_number} sudah dipastikan dan dipakai di PO.`); }} />}
           <Bagian judul="Barang kontrak">
             <ResponsiveTable testId="blanket-items" rows={po.contract_items || []} rowKey={(_, i) => `b${i}`} columns={KOLOM_BARANG} rowTestId={(_, i) => `blanket-item-${i}`} />
           </Bagian>

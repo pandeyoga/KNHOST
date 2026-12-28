@@ -110,7 +110,7 @@ export default function VendorBillCreateModal({ open, pos, selectedEntity, onClo
       && Math.max(0, billed - remaining) * price > vTol + 0.01;
     const pvar = it.po_price > 0 ? ((price - it.po_price) / it.po_price) * 100 : 0;
     const priceVar = it.po_price > 0 && Math.abs(pvar) > pTol + 1e-6 && Math.abs(price - it.po_price) * billed > vTol + 0.01;
-    const subtotal = billed * price;
+    const subtotal = billed * price * (1 - Number(it.discount_percent || 0) / 100);   // PP-07 — diskon baris PO-nya ikut
     let status = "ok";
     if (overQty) status = "blocked";
     else if (priceVar || billed > remaining + 1e-6) status = "warning";
@@ -118,7 +118,7 @@ export default function VendorBillCreateModal({ open, pos, selectedEntity, onClo
   }), [items, matchMode, pTol, qTol, vTol]);
 
   const active = rows.filter((r) => r.include && r.billed > 0);
-  const grossTotal = active.reduce((s, r) => s + r.subtotal, 0);
+  const grossTotal = active.reduce((s, r) => s + r.subtotal, 0) * (1 - Number(ctx?.order_discount_percent || 0) / 100);
   const hasBlocked = active.some((r) => r.status === "blocked");
   const hasWarning = active.some((r) => r.status === "warning");
   const overall = hasBlocked ? "blocked" : hasWarning ? "warning" : "matched";
@@ -127,7 +127,7 @@ export default function VendorBillCreateModal({ open, pos, selectedEntity, onClo
     if (!poId) { fail("Pilih PO terlebih dahulu."); return; }
     const payloadItems = active.map((r) => ({
       product_id: r.product_id, po_line_id: r.po_line_id || undefined,
-      billed_qty: r.billed, price: r.price, discount_percent: 0,
+      billed_qty: r.billed, price: r.price,   // diskon dan dasar PPN-nya mengikuti PO (server)
     }));
     if (payloadItems.length === 0) { fail("Minimal 1 item dengan qty tagih > 0."); return; }
     if (now && hasBlocked) { fail("Ada item yang ditagih melebihi toleransi. Perbaiki qty dulu."); return; }
@@ -231,7 +231,7 @@ export default function VendorBillCreateModal({ open, pos, selectedEntity, onClo
                         <span data-testid={`vb-item-line-${i}`} className="mr-1 rounded bg-kn-action-soft px-1 text-fs-12 font-bold text-kn-action">
                           Baris #{r.line_no}</span>
                         {r.product_name}</p>
-                      <p className="text-fs-12 text-kn-text-2 truncate">{r.sku}{r.line_code ? ` · lini ${r.line_code}` : ""} · harga PO {formatCurrency(r.po_price)} · sudah ditagih {formatQty(r.already_billed_qty)}</p>
+                      <p className="text-fs-12 text-kn-text-2 truncate">{r.sku}{r.line_code ? ` · lini ${r.line_code}` : ""} · harga PO {formatCurrency(r.po_price)}{Number(r.discount_percent) > 0 ? `, diskon ${formatDecimal(r.discount_percent)}%` : ""} · sudah ditagih {formatQty(r.already_billed_qty)}</p>
                       {r.same_product_lines > 1 && (
                         <p data-testid={`vb-item-dup-${i}`} className="text-fs-12 font-semibold text-kn-warning-text">
                           Produk ini ada di {r.same_product_lines} baris PO — tagihan dicocokkan ke baris #{r.line_no}</p>)}
@@ -262,7 +262,8 @@ export default function VendorBillCreateModal({ open, pos, selectedEntity, onClo
                   <span className="text-fs-12 text-kn-text-2" data-testid="vb-tolerance-note">toleransi qty {formatDecimal(qTol)}% · harga ±{formatDecimal(pTol)}%{vTol > 0 ? ` · selisih ≤ ${formatCurrency(vTol)} diabaikan` : ""}</span>
                 </div>
                 <div className="text-right">
-                  <p className="text-fs-12 font-bold text-kn-text-2">Subtotal (sebelum PPN)</p>
+                  <p className="text-fs-12 font-bold text-kn-text-2" data-testid="vb-gross-label">{ctx.price_includes_ppn ? "Total (sudah termasuk PPN)" : "Subtotal (sebelum PPN)"}
+                    {Number(ctx.order_discount_percent) > 0 ? `, sesudah diskon pesanan ${formatDecimal(ctx.order_discount_percent)}%` : ""}</p>
                   <p className="text-fs-16 font-bold tabular-nums" data-testid="vb-gross-total">{formatCurrency(grossTotal)}</p>
                 </div>
               </div>

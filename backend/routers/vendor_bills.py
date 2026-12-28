@@ -471,7 +471,7 @@ async def create_vendor_bill(payload: VendorBillCreate, request: Request) -> Dic
             "billed_qty": billed_qty,
             "unit": po_it.get("unit", "meter"),
             "price": price,
-            "discount_percent": float(line.discount_percent or 0),
+            "discount_percent": float((po_it.get("discount_percent") if line.discount_percent is None else line.discount_percent) or 0),
             "po_line_id": key,
             "po_line_code": po_it.get("line_code") or "",
         })
@@ -484,9 +484,12 @@ async def create_vendor_bill(payload: VendorBillCreate, request: Request) -> Dic
         pada = saat_tanggal(payload.bill_date)
     except ValueError:
         raise HTTPException(status_code=400, detail="Tanggal tagihan tidak valid (pakai tahun-bulan-tanggal).")
+    # PP-07 — harga PO, diskonnya, dan dasar PPN-nya satu paket: PO yang harganya sudah termasuk PPN tidak ditambah PPN lagi di tagihannya.
+    from services.harga_beli import dasar_ppn
+    from services.supplier_service import ppn_mode_of
     pricing = await compute_order_pricing(
-        raw_items, entity_id, payload.order_discount_percent,
-        cfg_section="purchasing", tax_override=payload.tax_mode or po.get("tax_mode", ""), at=pada)
+        raw_items, entity_id, (po.get("order_discount_percent") if payload.order_discount_percent is None else payload.order_discount_percent) or 0,
+        cfg_section="purchasing", tax_override=payload.tax_mode or po.get("tax_mode", ""), at=pada, ppn_mode_override=ppn_mode_of(dasar_ppn(po)))
 
     tol = await _tolerances(entity_id)
     # FN-02 — klaim PO selama hitung-sisa → insert: dua tagihan bersamaan tidak bisa sama-sama

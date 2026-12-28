@@ -144,14 +144,15 @@ def build_compare(rfq: Dict[str, Any], at: Dict[str, Any]) -> Dict[str, Any]:
         totals.append({
             "supplier_id": s["supplier_id"], "supplier_name": s["supplier_name"],
             "total": supplier_total(rfq, s), "complete": complete, "price_includes_ppn": s.get("price_includes_ppn"),
-            "total_sebanding": _sebanding(supplier_total(rfq, s), s, at),
             "lead_time_days": s.get("lead_time_days", 0), "valid_until": s.get("valid_until", ""),
             "quoted_by_id": s.get("quoted_by_id", ""),
         })
 
     complete_totals = [t for t in totals if t["complete"]]
     pool = complete_totals or totals
-    recommended_full = min(pool, key=lambda t: t["total_sebanding"])["supplier_id"] if pool else ""
+    # Nilai pembandingnya tidak ikut di jawaban: yang tampil hanya total seperti ditawarkan.
+    sebanding = {s["supplier_id"]: _sebanding(supplier_total(rfq, s), s, at) for s in quoted}
+    recommended_full = min(pool, key=lambda t: sebanding[t["supplier_id"]])["supplier_id"] if pool else ""
 
     return {
         "items": items, "suppliers": totals, "price_map": price_map,

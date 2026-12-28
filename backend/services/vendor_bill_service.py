@@ -187,12 +187,14 @@ def evaluate_match(
 
         # ── price match ──
         price_status = "ok"
-        pvar = _variance_pct(price, po_price)
-        if po_price > 0 and abs(pvar) > price_tol + 1e-6 and abs(price - po_price) * billed > value_tol + 0.01:
+        # PP-07 — yang dibandingkan harga sesudah diskon: tagihan yang melupakan diskon PO adalah selisih harga.
+        neto, neto_po = (h * (1 - float(x.get("discount_percent") or 0) / 100) for h, x in ((price, bi), (po_price, po_it)))
+        pvar = _variance_pct(neto, neto_po)
+        if po_price > 0 and abs(pvar) > price_tol + 1e-6 and abs(neto - neto_po) * billed > value_tol + 0.01:
             price_status = "price_variance"
             warning = True
             # S2 (pelatihan 18 Nov) — angka gaya Indonesia (dulu "Harga 15000 menyimpang +7.14% dari harga PO 14000").
-            msg = (f"Harga {rupiah(price)} menyimpang {'+' if pvar > 0 else ''}{_n(pvar)}% dari harga PO {rupiah(po_price)} "
+            msg = (f"Harga {rupiah(neto)} menyimpang {'+' if pvar > 0 else ''}{_n(pvar)}% dari harga PO {rupiah(neto_po)} "
                    f"(toleransi ±{_n(price_tol)}%)")
             messages.append(msg)
             exceptions.append({"product_id": pid, "sku": po_it.get("sku", ""),
@@ -372,6 +374,7 @@ async def sync_po_billing(po_id: str) -> Dict[str, Any]:
 async def build_billing_context(po: Dict[str, Any]) -> Dict[str, Any]:
     """Susun konteks penagihan PO untuk pre-fill form Vendor Bill (per item:
     ordered / received / already_billed / billable)."""
+    from services.harga_beli import dasar_ppn
     po = await ensure_line_ids(po)
     billed = await already_billed_map(po["id"])
     returned = await returned_unbilled_map(po["id"])   # PK-28 — retur sebelum ditagih tidak boleh ditagih lagi
@@ -416,6 +419,7 @@ async def build_billing_context(po: Dict[str, Any]) -> Dict[str, Any]:
         "po_status": po.get("status", ""),
         "tax_mode": po.get("tax_mode", ""),
         "ppn_rate": float(po.get("ppn_rate", 0) or 0),
+        "order_discount_percent": float(po.get("order_discount_percent") or 0), "price_includes_ppn": dasar_ppn(po),   # PP-07 — ikut harga PO-nya
         # FASE SL — catatan selisih penerimaan (gudang) dibaca finance sebelum menagih.
         "receipt_variances": po.get("receipt_variances") or [],
         "items": items,
