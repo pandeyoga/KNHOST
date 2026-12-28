@@ -358,7 +358,8 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   menjadi jumlah penuh (`None` = tidak dikirim). Harga Kontrak Pembelian lama yang sama dengan harga jual tidak dipakai sampai dipastikan
   (`pastikan_harga`). Dasar PPN dokumen pembelian dibaca lewat `harga_beli.dasar_ppn`: PO tanpa PPN tidak pernah "sudah termasuk PPN". PPN yang
   tidak dipilih orang mengikuti pemasoknya (`supplier_service.pajak_pemasok`), dan seluruh pilihan PPN terkunci sesudah ada barang
-  diterima; pemasoknya sejak penerimaannya dibuka (`po_amendment_service.alasan_pemasok_terkunci`). Revisi menjadi tanpa PPN melepas PPN dari harga PO-nya lewat `po_susun.samakan_ppn`, sama dengan PO baru. Nota retur beli memakai harga
+  diterima; pemasoknya sejak penerimaannya dibuka (`po_amendment_service.alasan_pemasok_terkunci`; `create_grn` menandai PO-nya, jadi mencatat kedatangan dan mengganti pemasok serentak tidak pernah
+  dua-duanya berhasil: `scripts/uji_mati/retur_ppn.py buka`). Revisi menjadi tanpa PPN melepas PPN dari harga PO-nya lewat `po_susun.samakan_ppn`, sama dengan PO baru. Nota retur beli memakai harga
   beli tanpa PPN, bukan harga jual, dari satu hitungan: `nilai_retur_beli.hargai` (tagihannya, lalu PO; `purchase_return_service.harga_retur`
   hanya sumber untuk yang tidak berharga di sana, lewat `nilai_retur_beli.sumber_harga`). Harga retur yang belum diketahui = kosong (`None`) dan bertanda
   `harga_belum_diisi`, tidak pernah 0; barang yang ada di PO-nya dengan harga 0 atau didiskon habis memang gratis, jadi bernilai 0. Diisi hanya lewat `isi_harga`, dan persetujuan, nota debit, serta

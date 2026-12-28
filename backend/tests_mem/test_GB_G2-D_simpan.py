@@ -390,7 +390,7 @@ POST_BUKAN_TIMPA = {
                      "/api/repair-orders/{ro_id}/service-invoice",
                      "/api/sales-orders/{order_id}/payment-reports", "/api/sales-orders/{order_id}/request-special-price",
                      "/api/sales-returns/{return_id}/compensation", "/api/supplier-prepayments/{ump_id}/forfeit", "/api/supplier-prepayments/{ump_id}/return",
-                     "/api/credit-notes/{cn_id}/finance-review"), _UANG_BARU),
+                     "/api/credit-notes/{cn_id}/finance-review", "/api/vendor-bills/{bill_id}/pay"), _UANG_BARU),
     **dict.fromkeys(("/api/goods-receipts/{grn_id}/lines", "/api/goods-receipts/{grn_id}/lines/{line_no}/rolls", "/api/goods-receipts/{grn_id}/lines/{line_no}/scan-label",
                      "/api/inbound/rolls/{roll_id}/confirm-measure", "/api/inbound/rolls/{roll_id}/inspect", "/api/inbound/tasks/{task_id}/complete",
                      "/api/inbound/tasks/{task_id}/scan-label", "/api/inbound/tasks/{task_id}/scan-receive", "/api/inspections/{ins_id}/lines/{line_id}/inspect",

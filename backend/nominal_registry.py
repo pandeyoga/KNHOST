@@ -450,19 +450,19 @@ ANGKA_BUKAN_UANG: Dict[str, frozenset] = {
         "quantity", "quantity_base", "quantity_input", "qty", "qty_base", "base_qty", "doc_qty", "actual_qty", "actual_task_qty", "sum_task_qty", "expected_qty",
         "ordered_qty", "received_qty", "received_measure", "returned_qty", "rejected_qty", "cancelled_qty", "quarantine_qty", "remaining_qty", "called_qty",
         "contract_qty", "blanket_qty", "billed_qty", "unbilled_qty", "short_qty", "declared_qty", "counted_qty", "diff_qty", "accepted_qty", "tolerance",
-        "declared_qty_total", "qc_accept_qty", "qc_reject_qty", "accept_qty", "reject_qty", "moved_qty", "replaced_qty", "out_qty", "by_qty", "final_qty", "qty_diff",
+        "declared_qty_total", "min_qty", "picked_qty", "shipped_qty", "quantity_before", "qc_accept_qty", "qc_reject_qty", "accept_qty", "reject_qty", "moved_qty", "replaced_qty", "out_qty", "by_qty", "final_qty", "qty_diff",
         "qty_remaining", "already_billed_qty", "returned_unbilled_qty", "billable_received", "billable_ordered", "actual_output_qty", "actual_byproduct_qty",
         "sisa_qty", "qty_belum_ditagih", "lines.measured", "lines.diff", ".expected", ".counted", ".extra", "sample_min",
         "vs_remaining", "options.remaining", "counted.qty", "declared.qty"}),
-    "ukuran dan berat": frozenset({"length_initial", "length_remaining", "length_m", "length_yd", "length", "length_base", "weight_kg", "actual_kg", "kg", "colors", "repeats"}),
+    "ukuran dan berat": frozenset({"length_initial", "length_remaining", "length_m", "length_yd", "length", "length_base", "weight_kg", "actual_kg", "expected_kg", "kg", "gsm_standard", "width_standard", "colors", "repeats"}),
     "jumlah roll": frozenset({
-        "rolls", "qty_rolls", "qty_rolls_scanned", "received_rolls", "total_rolls", "inspected_rolls", "required_rolls", "declared_rolls", "counted_rolls", "diff_rolls", "flagged_rolls", "goods_back_regraded",
+        "rolls", "qty_rolls", "qty_rolls_scanned", "received_rolls", "total_rolls", "inspected_rolls", "required_rolls", "declared_rolls", "counted_rolls", "diff_rolls", "flagged_rolls", "expected_rolls", "doc_rolls", "goods_back_regraded",
         "rejected_rolls_back_damaged"}),
     "hari": frozenset({
         "age_days", "net_days", "sla_days", "verify_sla_days", "window_days", "lead_time_days", "lead_time_days_default", "avg_lead_time_days", "age_threshold_days",
-        "reminder_days_before", "unbilled_gr_age_days", "term_days", "days", "days_outstanding"}),
+        "reminder_days_before", "unbilled_gr_age_days", "term_days", "days", "days_outstanding", "lewat_hari"}),
     "persen, susut, dan tarif": frozenset({
-        "diff_pct", "issue_rate_pct", "coverage_pct", "manual_pct", "variance_pct", "threshold_pct", "warn_threshold_pct", "max_deviation_pct", "line_qty_tolerance_pct", "tolerance_pct",
+        "diff_pct", "issue_rate_pct", "block_pct", "warn_pct", "receive_variance_percent", "on_time_rate", "coverage_pct", "manual_pct", "variance_pct", "threshold_pct", "warn_threshold_pct", "max_deviation_pct", "line_qty_tolerance_pct", "tolerance_pct",
         "receive_tolerance_percent", "qty_tolerance_percent", "price_tolerance_percent", "restocking_fee_pct", "discount_percent", "order_discount_percent", "dp_percent",
         "ppn_rate", "price_variance_pct", "variance_percent", "sample_pct", "dpp_pembilang", "dpp_penyebut", "tarif", "efektif", "effective_rate", "jumlah_pct", "harga_pct", "fill_rate", "quality_rate", "reject_rate", "rating", "match.score"}),
     "faktor satuan": frozenset({"factor", "faktor", "supplier_conv_factor", "unit_factor"}),
@@ -471,12 +471,12 @@ ANGKA_BUKAN_UANG: Dict[str, frozenset] = {
         "open_po_count", "total_pos", "delivered_pos", "billable_count", "disputed_count", "due_soon_count", "overdue_count", "scheduled_count", "unscheduled_count",
         "waiting_count", "unbilled_gr_po_count", "unbilled_gr_overdue", "grn_count", "claims", "lines", "items_more", "lines_more", "node_count", "edge_count",
         "truncated", "open_blockers", "open_grns", "closed_grns", "waiting_tasks", "started_legacy", "confirmed", "manual_override", "variance_flagged",
-        "inspection.checked", "inspection.total", "telat", "exceptions_count", "pending_count", "confirmed_count", "ocr_lines_corrected", "ocr_lines_total", "ocr_reads",
+        "inspection.checked", "inspection.total", "pl_check.corrected", "pl_check.uncertain", "telat", "exceptions_count", "pending_count", "confirmed_count", "ocr_lines_corrected", "ocr_lines_total", "ocr_reads",
         "grn_with_issue", "not_arrived", "over_remaining", "rolls_mismatch", "short_lines", "changes", "items", "bills",
         "bills_count", "same_product_lines", "reversal_jes"}),
     "urutan, halaman, dan versi": frozenset({
         "page", "page_size", "version", "level", "depth", "order", "line", "line_no", "grn_line_no", "pr_line_no", "source_pr_line_nos", "approval_level_current",
-        "approval_levels_total", "levels", "sort", "seq", "bytes", "weekdays.value", "step_seq"}),
+        "approval_levels_total", "levels", "sort", "seq", "bytes", "attachments.size", "weekdays.value", "step_seq"}),
 }
 #: Isian berupa peta (nama kuncinya id, satuan, atau status dokumen): isinya jumlah barang atau banyaknya dokumen.
 PETA_BUKAN_UANG = frozenset({"roll_qtys", "billed_qty_map", "quarantine_by_unit", "source_pr_lines", "by_status", "by_payment", "counts", "locale_votes", "board.summary"})
