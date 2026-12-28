@@ -135,7 +135,7 @@ IDEMPOTENT_PATTERNS = (re.compile(r"^/api/customers/[^/]+/credit-profile-request
                        re.compile(r"^/api/customers/[^/]+/payment-reports/?$"),
                        # MEJA-PERAN — keputusan pemenuhan bisa membuat transaksi antar-PT dan PR: kirim ulang = jawaban pertama. Yang dikirim
                        # sesudah jawabannya tiba ditolak lewat angka yang dilihat penyusunnya (`fulfillment_plan_service`).
-                       re.compile(r"^/api/sales-admin/orders/[^/]+/fulfillment-(plan|decision)/?$"),
+                       re.compile(r"^/api/sales-admin/orders/[^/]+/fulfillment-plan/?$"),
                        # G6-B (MK-2) — cocokkan / ajukan / putuskan selisih faktur jasa makloon: kirim ulang = satu tulisan
                        re.compile(r"^/api/makloon-orders/[^/]+/steps/\d+/service-invoice(/(approve|reject))?/?$"))
 

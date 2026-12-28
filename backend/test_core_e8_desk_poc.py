@@ -536,6 +536,16 @@ def _cfg_value(adm, key):
 # ═══════════════════════════════════════════════════════════════════════════
 # F · US16/US22 — tiga pilihan pemenuhan + ambil dari PT lain ujung-ke-ujung
 # ═══════════════════════════════════════════════════════════════════════════
+def putuskan(sa, oid, sumber, note):
+    """Atur pemenuhan: seluruh kekurangan diambil dari satu PT (yang dikirim layarnya)."""
+    alamat = f"/api/sales-admin/orders/{oid}/fulfillment-plan"
+    o = sa.get(alamat).json()
+    return sa.post(alamat, json={
+        "note": note, "lines": [{"product_id": x["product_id"], "interco": [{"entity_id": sumber, "qty": x["backorder_qty"]}]} for x in o["lines"]],
+        "dilihat": {x["product_id"]: {"kurang": x["backorder_qty"], "direncanakan": x.get("planned_qty") or 0, "keputusan": len(o.get("decisions") or [])}
+                    for x in o["lines"]}})
+
+
 def f_fulfillment(sa, adm, s1):
     print(f"\n{YEL}F · US16/US22 — keputusan pemenuhan (3 jalan){RST}")
     ent(sa, ENT_B)
@@ -585,9 +595,7 @@ def f_fulfillment(sa, adm, s1):
                                           {"min_amount": 1, "max_amount": None, "roles": ["admin"]}]}]})
     check("ambang rupiah antar-PT bisa diturunkan pemilik di Aturan Persetujuan",
           r_low.status_code == 200, f"HTTP {r_low.status_code}")
-    ditahan = sa.post(f"/api/sales-admin/orders/{oid}/fulfillment-decision",
-                      json={"mode": "interco", "source_entity_id": sumber,
-                            "note": "POC ambang"})
+    ditahan = putuskan(sa, oid, sumber, "POC ambang")
     check("US22 — di ATAS ambang: keputusan Admin Sales TERTAHAN (400/409)",
           ditahan.status_code in (400, 409), f"HTTP {ditahan.status_code}")
     check("penolakan menyebut peran penyetuju yang dibutuhkan",
@@ -596,30 +604,27 @@ def f_fulfillment(sa, adm, s1):
     adm.delete("/api/approval-policies/interco", params={"entity_id": sumber, "reason": "POC E-8 — kembali ke grup"})
 
     # ── US16/US22: keputusan "Ambil dari PT lain" ujung-ke-ujung, tanpa manajer ──
-    res = sa.post(f"/api/sales-admin/orders/{oid}/fulfillment-decision",
-                  json={"mode": "interco", "source_entity_id": sumber,
-                        "note": "POC E-8 ambil dari PT lain"})
+    res = putuskan(sa, oid, sumber, "POC E-8 ambil dari PT lain")
     check("US22 — di BAWAH ambang: Admin Sales memutuskan SENDIRI (tanpa manajer)",
           res.status_code == 200,
           f"HTTP {res.status_code} {str(res.json())[:110]}")
     if res.status_code != 200:
         ent(sa, ENT_A)
         return
-    body = res.json()
-    dec = body["decision"]
+    dec = res.json()["decision"]
+    beli = adm.get(f"/api/interco/transactions/{dec['ref_id']}").json()
+    beli = beli.get("buyer") or beli.get("transaction") or beli
     check("keputusan tercatat pada dokumen pesanan (bukan di ingatan orang)",
           dec["mode"] == "interco" and dec["by_role"] == "sales_admin",
           f"{dec['mode']} oleh {dec['by']}")
     check("lahir PERMINTAAN INTERNAL sebagai jejak permintaannya",
-          bool((body.get("internal_request") or {}).get("number")),
-          str((body.get("internal_request") or {}).get("number")))
+          bool(beli.get("source_request_number")), str(beli.get("source_request_number")))
     check("lahir TRANSAKSI ANTAR-PT kembar (nomor penjual & pembeli)",
-          bool(body["interco"].get("buyer_number"))
-          and bool(body["interco"].get("seller_number")),
-          f"{body['interco'].get('buyer_number')} ⇄ {body['interco'].get('seller_number')}")
+          bool(beli.get("number")) and bool(beli.get("counterpart_number")),
+          f"{beli.get('number')} ⇄ {beli.get('counterpart_number')}")
     check("harga transaksinya BUKAN nol (memakai kontrak harga internal)",
-          float(body["interco"].get("grand_total") or 0) > 0,
-          str(body["interco"].get("grand_total")))
+          float(beli.get("grand_total") or 0) > 0,
+          str(beli.get("grand_total")))
     check("kalimat keputusan bisa dibacakan ke pelanggan",
           "PT lain" in dec["summary"] or "antar-PT" in dec["summary"],
           dec["summary"][:80])
@@ -664,16 +669,14 @@ def f_fulfillment(sa, adm, s1):
               not rr["options"]["interco"]["available"]
               and "cukup" in rr["options"]["interco"]["reason"],
               rr["options"]["interco"]["reason"][:70])
-        bad = sa.post(f"/api/sales-admin/orders/{ksc['id']}/fulfillment-decision",
-                      json={"mode": "kirim-doa", "source_entity_id": ""})
-        check("BUKTI-MERAH: mode pemenuhan asal-asalan ditolak 400",
-              bad.status_code == 400, f"HTTP {bad.status_code}")
-        tanpa = sa.post(f"/api/sales-admin/orders/{ksc['id']}/fulfillment-decision",
-                        json={"mode": "interco", "source_entity_id": ""})
+        lama = sa.post(f"/api/sales-admin/orders/{ksc['id']}/fulfillment-decision", json={"mode": "interco", "source_entity_id": ""})
+        check("BUKTI-MERAH: rute keputusan lama sudah ditutup (410) dan menyebut penggantinya",
+              lama.status_code == 410 and "Atur pemenuhan" in str(lama.json().get("detail", "")), f"HTTP {lama.status_code}")
+        tanpa = putuskan(sa, ksc["id"], "", "POC tanpa sumber")
         check("BUKTI-MERAH: 'ambil dari PT lain' tanpa memilih sumber ditolak "
               "dengan kalimat menuntun",
               tanpa.status_code == 400
-              and "badan usaha sumber" in str(tanpa.json().get("detail", "")).lower(),
+              and "sumber" in str(tanpa.json().get("detail", "")).lower(),
               str(tanpa.json().get("detail", ""))[:80])
 
 

@@ -130,16 +130,20 @@ async def test_pengganti_retur_memakai_versi_yang_sama(klien, db, h):
     cus = await toko(db)
     adm = await db.users.find_one({"email": "admin@kainnusantara.id"}, {"_id": 0})
 
-    async def lanjutan(*items, **kw):
+    async def lanjutan(*items, asal=None, **kw):
         p = SalesOrderCreate(customer_id=cus["id"], entity_id=KSC, items=list(items), **kw)
         with pesanan_lanjutan(PENGGANTI_RETUR, {}):
-            return p, await versi_warna.gerbang(p, customer=cus, entity_id=KSC, actor=adm, tetap=True)
+            return p, await versi_warna.gerbang(p, customer=cus, entity_id=KSC, actor=adm, tetap=True, asal=asal)
     p, v = await lanjutan(baris(a, 40))
     assert [(i.product_id, i.quantity) for i in p.items] == [(a, 40)] and not v.setuju, "versi yang diretur tidak diganti dan tidak ditanyakan"
-    asal = {"number": "SO-1", "versi_approvals": [{"jenis": "campur", "approved_by": SETUJU["approved_by"]}]}
-    p, v = await lanjutan(baris(a, 5), baris(b, 5), versi_approval=versi_warna.penyetuju_asal(asal))
+    asal = {"number": "SO-1", "versi_approvals": [{"jenis": "campur", "approved_by": SETUJU["approved_by"], "product_ids": [a, b]}]}
+    p, v = await lanjutan(baris(a, 5), baris(b, 5), asal=asal)
     assert v.setuju[0]["approved_by"] == SETUJU["approved_by"] and v.setuju[0]["note"] == "Dari pesanan SO-1" and v.setuju[0]["source"] == "lanjutan"
-    assert versi_warna.penyetuju_asal({}) is None
+    # warna demi warna: persetujuan warna lain, yang diganti, dan yang sudah dicabut bukan persetujuan warna ini
+    lain = [{"jenis": "campur", "approved_by": "Orang Lain", "product_ids": ["x", "y"]}, {"jenis": "ganti", "approved_by": "Pak Ganti", "product_ids": [a, b]}]
+    assert (await lanjutan(baris(a, 5), baris(b, 5), asal={**asal, "versi_approvals": [*asal["versi_approvals"], *lain]}))[1].setuju[0]["approved_by"] == SETUJU["approved_by"]
+    dicabut = [{**asal["versi_approvals"][0], "dicabut": {"by": "Sales", "at": "2026-12-28"}}, *lain]
+    assert not (await lanjutan(baris(a, 5), baris(b, 5), asal={**asal, "versi_approvals": dicabut}))[1].setuju, "yang dicabut tidak diwarisi: versinya ditahan"
 
 
 # ── barang keluar tanpa pesanan ─────────────────────────────────────────────────────────────────────────────────────

@@ -29,13 +29,6 @@ from services.lingkup_gudang import CakupanMeja, cakupan_meja_campur, cakupan_me
 router = APIRouter(prefix="/api")
 
 
-class FulfillmentIn(BaseModel):
-    mode: str                      # interco | reorder | wait
-    source_entity_id: str = ""     # wajib untuk mode `interco`
-    product_ids: List[str] = []    # kosong = seluruh baris yang kurang
-    note: str = ""
-
-
 class PlanIntercoIn(BaseModel):
     entity_id: str
     qty: float = 0
@@ -144,31 +137,6 @@ async def fulfillment_options(order_id: str, request: Request) -> Dict[str, Any]
         return await fds.options(order)
     except fds.FulfillmentError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@router.post("/sales-admin/orders/{order_id}/fulfillment-decision")
-async def fulfillment_decision(order_id: str, payload: FulfillmentIn,
-                               request: Request) -> Dict[str, Any]:
-    """US16/E8.10b#4 — putuskan pemenuhan: ambil dari PT lain · reorder · tahan.
-
-    Wewenang PENUH Admin Sales (tanpa persetujuan manajer). Satu-satunya penahan
-    adalah ambang rupiah antar-PT di Pusat Pengaturan.
-    """
-    actor = await require_permission(request, "order", "confirm")
-    await _order_in_scope(request, order_id)
-    if payload.mode == "interco":
-        await _assert_may_choose_source(actor)
-    try:
-        res = await fds.decide(order_id, payload.mode, actor,
-                               source_entity_id=payload.source_entity_id,
-                               note=payload.note, product_ids=payload.product_ids)
-    except fds.FulfillmentError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    await audit(actor.get("name", ""), "fulfillment_decided", "sales_orders", order_id,
-                {"mode": payload.mode, "ref": res["decision"].get("ref_number", ""),
-                 "summary": res["decision"]["summary"]},
-                reason=payload.note or "")
-    return res
 
 
 # ═══════════════════════════════════════════════════════════════════════════

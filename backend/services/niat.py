@@ -139,6 +139,7 @@ PELANJUT_KUNCI: Dict[str, str] = {
     **{f"interco_loan_{a}": "services.interco_loan_service:lanjutkan" for a in ("disburse", "repay", "cancel")},   # G2-C
     **{f"interco_{a}": "services.interco_service:lanjutkan_pasangan"   # KB-09, kunci pasangan transaksi antar-PT
        for a in ("confirm", "repost", "cancel", "cancel_repost", "ship", "receive", "invoice", "warehouse_task")},
+    "internal_request_convert": "services.internal_request_service:lanjutkan_konversi",   # permintaan antar-PT yang transaksinya sudah lahir
     "interco_return_approve": "services.interco_return_service:lanjutkan_kunci_retur",   # KB-09
     "interco_return_repost": "services.interco_return_service:lanjutkan_kunci_retur",
     **{f"interco_return_{a}": "services.interco_return_service:lanjutkan_kunci_retur"   # P1-A
@@ -210,7 +211,7 @@ LEPAS_OTOMATIS: Dict[str, str] = {
     "makloon_loading_complete": "daftar kirimnya sudah tertanda, Selesai lagi menutup sesinya",
     "sales_return_intake_repair": "stoknya diteruskan niat `pindai_retur`",
     "return_manifest_cost_retry": "jurnalnya diteruskan dari Posting Gagal",
-    "convert": "pasangan antar-PT yang sudah lahir dipakai lagi, kedua sisinya satu tulisan",
+    "convert": "kunci lama permintaan antar-PT; yang baru membawa niatnya (`internal_request_convert`)",
     "order_submitted": "satu tulisan akhir",
     "so_approve": "Setujui lagi menuntaskan; pelepasan ke gudang memeriksa ulang",
     "so_approval_decide": "Setujui lagi menuntaskan",
@@ -236,11 +237,17 @@ PELANJUT_NIAT: Dict[str, tuple] = {
     "batal_tagih_ongkir": ("Pembatalan tagihan ongkir", "services.ongkir_nota:lanjutkan_batal"),   # G4-A
     "ongkir_retur": ("Ongkir retur", "services.ongkir_retur_niat:lanjutkan"),   # G4-B
     "terima_pindah": ("Penerimaan pindah gudang", "services.transfer_receipt_service:lanjutkan_terima"),   # P2-B
+    "rencana_pemenuhan": ("Rencana pemenuhan pesanan", "services.fulfillment_plan_service:lanjutkan"),   # transaksi antar-PT dan PR lahir sebelum tercatat
     "jemput_retur": ("Perjalanan barang retur", "services.jemput_niat:lanjutkan"),   # G4-B
 }
 
 #: jenis niat → pembatalnya `(niat, aktor)`, untuk jenis yang bisa dibatalkan sebelum tuntas.
-PEMBATAL_NIAT: Dict[str, str] = {"ar_receipt": "services.ar_receipt_service:batalkan_kwitansi_terhenti"}
+PEMBATAL_NIAT: Dict[str, str] = {"ar_receipt": "services.ar_receipt_service:batalkan_kwitansi_terhenti",
+                                 "rencana_pemenuhan": "services.fulfillment_plan_service:batalkan"}
+#: Kalimat konfirmasinya di Posting Gagal, bila akibatnya bukan "yang sempat tercatat dibatalkan".
+PESAN_BATAL: Dict[str, str] = {"rencana_pemenuhan": (
+    "Rencana pemenuhan pesanan ini tidak diteruskan. Transaksi antar-PT atau permintaan beli yang sudah jadi tetap ada dan dicatat di pesanannya. "
+    "Yang belum jadi tidak dibuat, dan kekurangannya bisa diputuskan lagi di Meja Admin Sales.")}
 
 #: Kunci kirim ulang permintaan yang sedang berjalan: `{kunci, ke}` (diisi `idempotency.IdempotencyMiddleware`).
 KUNCI_KIRIM: ContextVar[Optional[Dict[str, Any]]] = ContextVar("kunci_kirim", default=None)
@@ -337,6 +344,11 @@ async def _ambil(niat_id: str, paksa: bool = False) -> Dict[str, Any]:
     pegangan.pegang_niat(COLL, n)
     await saldo_tertinggal.cocokkan(n.get("created_at"))
     return n
+
+
+async def ambil(niat_id: str, *, paksa: bool = False) -> Dict[str, Any]:
+    """Ambil alih niat yang terhenti tanpa meneruskannya: untuk pintu yang menutupnya sendiri karena orangnya memilih yang lain."""
+    return await _ambil(niat_id, paksa)
 
 
 async def lanjutkan(niat_id: str, actor: Optional[Dict[str, Any]] = None, *, paksa: bool = False) -> Any:
@@ -490,7 +502,8 @@ async def akibat(collection: str, doc: Dict[str, Any], kerja: Callable[[Dict[str
 
 # ── Penyapu: saat menyala dan berkala ────────────────────────────────────────────────────────────────────────────────
 def _pesan(exc: Exception) -> str:
-    d = getattr(exc, "detail", None) or str(exc) or exc.__class__.__name__
+    d = getattr(exc, "detail", None)
+    d = (d() if callable(d) else d) or str(exc) or exc.__class__.__name__   # beberapa galat layanan punya `detail()`, bukan isian
     return str(d.get("message") if isinstance(d, dict) else d)[:300]
 
 

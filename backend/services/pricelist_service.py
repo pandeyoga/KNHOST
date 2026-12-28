@@ -125,11 +125,24 @@ async def resolve_sell_price(entity_id: Optional[str], product_id: str,
     recs = await db.entity_prices.find(
         {"entity_id": entity_id, "product_id": product_id, "status": "active"}, {"_id": 0}).to_list(300)
     cand = _active_candidates(recs, as_of)
-    if not cand:
-        return {"price": fallback, "source": "global", "record_id": None}
+    if not cand:   # VP-3 — harga dibaca per warna: belum diisi khusus untuk versi ini → ikut versi lainnya
+        return (await resolve_many(entity_id, [product_id], {product_id: product or {}}, as_of))[product_id]
     best = pick_best(cand)
     return {"price": round(float(best["sell_price"]), 2), "source": "entity",
             "record_id": best["id"], "valid_until": best.get("valid_until", "")}
+
+
+async def _ikut_versi_lain(kosong: List[str], ambil: Any, as_of: str) -> Dict[str, Dict[str, Any]]:
+    """VP-3 — SATU aturan harga per warna (harga PT, harga pelanggan, dan harga khusus): barang yang harganya belum diisi sendiri memakai catatan
+    versi lain dari warna dan mutu yang sama, mulai dari versi bernomor terkecil. `ambil(ids)` = pembaca catatannya. Tidak ada versi lain → {}."""
+    from services.versi_warna import versi_lain
+    lain = await versi_lain(kosong)
+    if not lain:
+        return {}
+    per: Dict[str, List[Dict[str, Any]]] = {}
+    for r in _active_candidates(await ambil(sorted({x for xs in lain.values() for x in xs})), as_of):
+        per.setdefault(r["product_id"], []).append(r)
+    return {pid: pick_best(per[asal]) for pid, xs in lain.items() if (asal := next((x for x in xs if x in per), None))}
 
 
 async def resolve_many(entity_id: Optional[str], product_ids: List[str],
@@ -147,12 +160,16 @@ async def resolve_many(entity_id: Optional[str], product_ids: List[str],
     by_pid: Dict[str, List[Dict[str, Any]]] = {}
     for r in _active_candidates(recs, as_of):
         by_pid.setdefault(r["product_id"], []).append(r)
+    ikut = await _ikut_versi_lain([pid for pid in ids if pid not in by_pid], lambda lain: db.entity_prices.find(
+        {"entity_id": entity_id, "product_id": {"$in": lain}, "status": "active"}, {"_id": 0}).to_list(None), as_of)
     out: Dict[str, Dict[str, Any]] = {}
     for pid in ids:
         cand = by_pid.get(pid)
         if cand:
             best = pick_best(cand)
             out[pid] = {"price": round(float(best["sell_price"]), 2), "source": "entity", "record_id": best["id"]}
+        elif pid in ikut:
+            out[pid] = {"price": round(float(ikut[pid]["sell_price"]), 2), "source": "entity", "record_id": ikut[pid]["id"], "ikut_barang": ikut[pid]["product_id"]}
         else:
             out[pid] = {"price": base.get(pid, 0.0), "source": "global", "record_id": None}
     return out
@@ -248,6 +265,7 @@ async def daftar_harga(entity_id: str, *, search: str = "", actor: Optional[Dict
       `entity_price`     harga khusus badan usaha ini — `None` bila ikut global
       `effective_price`  yang benar-benar dipakai hari ini
       `price_source`     "entity" | "global"  → lencana asal harga di layar
+      `ikut_versi`       VP-3: nomor versi warna yang harganya dipakai, bila versi ini belum diisi khusus (hanya ada bila ikut)
 
     Baris juga membawa **masa berlaku** record yang sedang berjalan dan jumlah
     record terjadwal, supaya pengguna tahu harga akan berubah minggu depan.
@@ -267,6 +285,12 @@ async def daftar_harga(entity_id: str, *, search: str = "", actor: Optional[Dict
                "lower_than_global": 0, "scheduled": 0, "without_price": 0}
     berlaku: Dict[str, Dict[str, Any]] = {}
     terjadwal: Dict[str, int] = {}
+
+    async def ambil(ids: List[str]) -> List[Dict[str, Any]]:
+        return [r for i in ids for r in by_pid.get(i) or []]
+    ikut = await _ikut_versi_lain([p["id"] for p in barang if not _active_candidates(by_pid.get(p["id"]) or [], now)], ambil, now) if by_pid else {}
+    from services.versi_warna import nomor_versi
+    versi = await nomor_versi(r["product_id"] for r in ikut.values())
     for p in barang:
         mine = by_pid.get(p["id"]) or []
         current = pick_best(_active_candidates(mine, now)) if mine else None
@@ -280,7 +304,7 @@ async def daftar_harga(entity_id: str, *, search: str = "", actor: Optional[Dict
             ringkas["with_entity_price"] += 1
             ringkas["higher_than_global"] += beda > 0
             ringkas["lower_than_global"] += beda < 0
-        ringkas["without_price"] += not (float(current["sell_price"]) if current else glob)
+        ringkas["without_price"] += not (float((current or ikut.get(p["id"]) or {}).get("sell_price") or 0) or glob)
     ringkas["following_global"] = len(barang) - ringkas["with_entity_price"]
 
     dipilih = [p for p in barang if p["id"] in berlaku] if hanya_khusus else barang
@@ -294,8 +318,9 @@ async def daftar_harga(entity_id: str, *, search: str = "", actor: Optional[Dict
             "category": p.get("category", ""), "base_unit": p.get("base_unit", "meter"),
             "global_price": glob,
             "entity_price": khusus,
-            "effective_price": glob if khusus is None else khusus,
-            "price_source": "global" if khusus is None else "entity",
+            "effective_price": khusus if khusus is not None else round(float(ikut[p["id"]]["sell_price"]), 2) if p["id"] in ikut else glob,
+            "price_source": "global" if khusus is None and p["id"] not in ikut else "entity",
+            **({"ikut_versi": versi.get(ikut[p["id"]]["product_id"], 0)} if khusus is None and p["id"] in ikut else {}),
             "has_entity_price": khusus is not None,
             "record_id": (current or {}).get("id", ""),
             "valid_from": (current or {}).get("valid_from", ""),

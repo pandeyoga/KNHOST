@@ -71,6 +71,8 @@ _PENGGANTI: Dict[str, Tuple[str, ...]] = {
         "POST /api/interco/transactions/{interco_id}/ship", "POST /api/interco/transactions/{interco_id}/receive",),
     "Pesanan sekarang dilepas lewat tombol Periksa & lepas ke gudang di Meja Admin Sales.": (
         "POST /api/sales-orders/{order_id}/verify", "POST /api/sales-orders/{order_id}/confirm",),
+    "Barang yang kurang sekarang diputuskan lewat tombol Atur pemenuhan di Meja Admin Sales.": (
+        "POST /api/sales-admin/orders/{order_id}/fulfillment-decision",),
     "Perubahan pesanan sekarang diajukan lewat tombol Ubah pesanan di rincian pesanannya.": (
         "PATCH /api/sales-orders/{order_id}", "GET /api/sales-orders/{order_id}/override-context", "POST /api/sales-orders/{order_id}/override",
         "POST /api/sales-orders/{order_id}/override-preview", "POST /api/amendments", "POST /api/amendments/preview",),

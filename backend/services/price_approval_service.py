@@ -257,18 +257,26 @@ async def standing_for(entity_id: str, customer_id: str, product_ids: List[str],
     ids = [p for p in dict.fromkeys(product_ids or []) if p]
     if not (entity_id and customer_id and ids):
         return {}
-    rows = await db[COLL].find(
-        {**STANDING, "entity_id": entity_id, "customer_id": customer_id, "product_id": {"$in": ids}},
-        {"_id": 0}).sort("decided_at", -1).to_list(None)
+    async def ambil(cari: List[str]) -> List[Dict[str, Any]]:
+        return await db[COLL].find({**STANDING, "entity_id": entity_id, "customer_id": customer_id, "product_id": {"$in": cari}},
+                                   {"_id": 0}).sort("decided_at", -1).to_list(None)
+    rows = await ambil(ids)
     now = as_of or now_iso()
     qty_map = quantity_map or {}
     out: Dict[str, Dict[str, Any]] = {}
+
+    def pakai(r: Dict[str, Any], pid: str) -> bool:
+        qty = qty_map.get(pid)
+        return is_active(r, now) and (qty is None or float(qty) >= float(r.get("min_quantity", 0) or 0))
     for r in rows:
         pid = r.get("product_id")
-        if pid in out or not is_active(r, now):
-            continue
-        qty = qty_map.get(pid)
-        if qty is not None and float(qty) < float(r.get("min_quantity", 0) or 0):
-            continue
-        out[pid] = r
+        if pid not in out and pakai(r, pid):
+            out[pid] = r
+    from services.versi_warna import versi_lain   # VP-3 — harga khusus toko berlaku untuk warnanya, kecuali versi ini punya sendiri
+    lain = await versi_lain(p for p in ids if p not in out)
+    rows = await ambil(sorted({x for xs in lain.values() for x in xs})) if lain else []
+    for pid, xs in lain.items():
+        ikut = next((r for x in xs for r in rows if r.get("product_id") == x and pakai(r, pid)), None)
+        if ikut:
+            out[pid] = ikut
     return out

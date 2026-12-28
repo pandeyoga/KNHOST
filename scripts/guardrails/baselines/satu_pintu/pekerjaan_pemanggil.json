@@ -898,7 +898,6 @@
 "POST /api/rnd/specs|features/rnd/rndApi.js": "",
 "POST /api/saga-locks/{collection}/{doc_id}/release|features/settings/config/SagaLocksPanel.jsx": "",
 "POST /api/saga-locks/{collection}/{doc_id}/resume|features/settings/config/SagaLocksPanel.jsx": "",
-"POST /api/sales-admin/orders/{order_id}/fulfillment-decision|features/sales_admin/workDeskApi.js": "",
 "POST /api/sales-admin/orders/{order_id}/fulfillment-plan|features/sales_admin/workDeskApi.js": "",
 "POST /api/sales-incentives|features/incentive/LegacySchemeEditor.jsx": "",
 "POST /api/sales-orders/preview-allocation|features/pos/CheckoutDrawer.jsx": "",
