@@ -135,7 +135,7 @@ export default function Rak({ muatan, selesaiMuatan }) {
           {sudah.slice(0, 5).map((x) => <p key={x.id} className="m-list-row min-h-touch kn-hp-info"><PackageCheck size={20} className={x.antre ? "text-kn-warning-text" : "text-kn-success-text"} aria-hidden="true" /><span className="flex-1">{x.roll_no}</span><span>Rak {x.rak}{x.antre ? " (belum terkirim)" : ""}</span></p>)}</div>
       )}
       {kerja.gudang.length > 1 && <PilihGudang nilai={kerja.id} onPilih={(v) => { kerja.pilih(v); setRakTetap(null); setRoll(null); setTitipan(null); }} gudang={kerja.gudang} testId="hp-rak-gudang" />}
-      <Keadaan muat={antre} apa="roll yang belum punya rak" jumlah={titipan?.rolls.length ? 1 : antre.baris.length} kosong="Semua roll di gudang ini sudah punya rak." testId="hp-rak-antre">
+      <Keadaan muat={antre} apa="roll yang belum punya rak" jumlah={titipan?.rolls.length ? 1 : antre.baris.length} kosong={lokasi.data?.total_rolls === 0 ? "Gudang ini belum berisi roll." : "Semua roll di gudang ini sudah punya rak."} testId="hp-rak-antre">
         <Judul>{titipan?.rolls.length ? `Baru diterima${titipan.dari ? ` dari ${titipan.dari}` : ""}: ${titipan.rolls.length} roll` : `Belum punya rak: ${formatQty(total)} roll`}</Judul>
         <div className="m-card px-3" data-testid="hp-rak-daftar">
           {daftar.map((r) => (

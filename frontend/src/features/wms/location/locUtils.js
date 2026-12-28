@@ -6,6 +6,11 @@ export const q = (v) => nf.format(Math.round((v || 0) * 100) / 100);
 // Istilah tampilan (pemilik, 28 Des 2026): Zona, Rak (`rack` di data), Tingkat (`level`), Kotak (`bin`).
 export const TERMS = { site: "Lokasi", warehouse: "Gudang", zone: "Zona", rack: "Rak", level: "Tingkat", bin: "Kotak" };
 
+/** Nama tingkat yang tersimpan "Level 4" dibaca "Tingkat 4"; nama lain apa adanya. Data tidak diubah. */
+export const namaTingkat = (n) => String(n || "").replace(/^level\s+(?=\d+$)/i, "Tingkat ");
+/** Sama, untuk alamat dari server: "Zona W/Rak W01/Level 4/W01-L4-01". */
+export const alamatTingkat = (p) => String(p || "").replace(/(^|\/)level\s+(?=\d+(?:\/|$))/gi, "$1Tingkat ");
+
 export const FUNCTION_OPTIONS = [
   { value: "", label: "Ikut induk" },
   { value: "storage", label: "Penyimpanan" },

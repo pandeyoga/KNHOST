@@ -45,7 +45,7 @@ function HasilButuh({ d, onRinci, rinci }) {
   return (
     <div className="space-y-2.5" data-testid="hitung-hasil">
       <ol className="space-y-2">{d.rantai.map((x, i) => (x.jenis === "barang" ? <BarisBarang key={i} x={x} pertama={i === 0} terakhir={i === d.rantai.length - 1} /> : <BarisProses key={i} x={x} />))}</ol>
-      <p className="notice-bar !m-0 !block" data-testid="hitung-kesimpulan">
+      <p className={`notice-bar ${b.kurang > 0 ? "warning" : "info"} !m-0 !block`} data-testid="hitung-kesimpulan">
         Siapkan <b>{formatQty(b.butuh)} {b.satuan}</b> {b.name}. {b.kurang > 0 ? <>Stoknya {formatQty(b.ada)} {b.satuan}, masih kurang <b>{formatQty(b.kurang)} {b.satuan}</b>.</> : "Stoknya cukup."}
       </p>
       {d.asal?.jenis === "order" && <p className="text-fs-12 text-kn-text-2">Urutan prosesnya mengikuti {d.asal.nama}, karena rute barang ini belum dibuat.</p>}

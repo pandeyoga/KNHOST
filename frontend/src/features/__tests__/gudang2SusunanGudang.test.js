@@ -4,6 +4,7 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { EntityScopeProvider } from "../../context/EntityScopeContext";
 import LocationPutawayView from "../wms/LocationPutawayView";
+import { alamatTingkat, namaTingkat } from "../wms/location/locUtils";
 import { buatLemari, keadaanBin, kodeBin, namaBerikut, semuaBin, susun, teksSisa } from "../wms/location/susunan";
 
 const mockGet = jest.fn(), mockPost = jest.fn(), mockPut = jest.fn();
@@ -225,4 +226,9 @@ describe("hitungan susunan", () => {
     expect(kodeBin(l)).toEqual(["W09-L1-01", "W09-L1-02", "W09-L2-01", "W09-L2-02", "W10-L1-01", "W10-L1-02", "W10-L2-01", "W10-L2-02"]);
     expect([namaBerikut("Zona"), namaBerikut("A9"), namaBerikut("K-09B")]).toEqual(["Zona 2", "A10", "K-10B"]);
   });
+});
+
+test("tingkat yang tersimpan \"Level 4\" dibaca Tingkat 4, juga di alamat; nama lain apa adanya", () => {
+  expect(["Level 4", "level 12", "Tingkat 2", "Level atas", ""].map(namaTingkat)).toEqual(["Tingkat 4", "Tingkat 12", "Tingkat 2", "Level atas", ""]);
+  expect(alamatTingkat("Zona W · Woven/Printing/Rak W01/Level 4/W01-L4-01")).toBe("Zona W · Woven/Printing/Rak W01/Tingkat 4/W01-L4-01");
 });

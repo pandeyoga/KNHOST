@@ -21,7 +21,7 @@ import { LIVE_TOPICS_WMS } from "./liveWmsTopics";
 import PilihGudang from "./location/PilihGudang";
 import StockTreePanel from "./location/StockTreePanel";
 import SusunanGudang from "./location/SusunanGudang";
-import { angkaPt, fmtUnits, normalizeZones, rollPerBin, TERMS } from "./location/locUtils";
+import { alamatTingkat, angkaPt, fmtUnits, normalizeZones, rollPerBin, TERMS } from "./location/locUtils";
 
 export default function LocationPutawayView({ currentUser, selectedEntity }) {
   const { gudangTunggal, gudangIds, pilihGudang, entities } = useEntityScope() || {};   // T-41 — gudangnya dipilih di bilah atas
@@ -66,9 +66,9 @@ export default function LocationPutawayView({ currentUser, selectedEntity }) {
   useLive(LIVE_TOPICS_WMS.stock, () => muat(), { anyEntity: true });
 
   const zones = useMemo(() => normalizeZones(loc?.zones), [loc]);
-  const bins = loc?.bins || [];
-  const binOptions = useMemo(() => (loc?.bins || []).map((b) => ({ value: b.bin_id, kode: b.code,
-    label: `${b.code}, ${b.path}${b.capacity_rolls ? ` (${b.roll_count} dari ${b.capacity_rolls} roll)` : b.roll_count ? ` (${b.roll_count} roll)` : " (kosong)"}` })), [loc]);
+  const bins = useMemo(() => (loc?.bins || []).map((b) => ({ ...b, path: alamatTingkat(b.path) })), [loc]);
+  const binOptions = useMemo(() => bins.map((b) => ({ value: b.bin_id, kode: b.code,
+    label: `${b.code}, ${b.path}${b.capacity_rolls ? ` (${b.roll_count} dari ${b.capacity_rolls} roll)` : b.roll_count ? ` (${b.roll_count} roll)` : " (kosong)"}` })), [bins]);
   const milikPt = useMemo(() => (pohonPt ? rollPerBin(pohonPt) : null), [pohonPt]);
   const namaPt = pt ? entityShortById(entities, pt, "PT ini") : "";
 

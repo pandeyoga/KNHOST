@@ -309,3 +309,11 @@ test("opname per barang di HP: tombolnya membuka layar Opname bersama, bukan jal
   expect(teks("hp-opname-per-barang")).toBe("Hitung per barang"); await klik("hp-opname-per-barang");
   expect(onOpenFull).toHaveBeenCalledWith(expect.anything(), "operations", { tab: "cycle", lengkap: true });
 });
+
+test("Rak: gudang yang belum berisi roll tidak disebut semua sudah punya rak (GUDANG-2)", async () => {
+  jawab["/api/warehouses"] = [{ id: "w1", name: "Woven" }]; jawab["/api/location-scope"] = { warehouse_ids: ["w1"] };
+  jawab["/api/inventory/putaway/queue"] = { items: [], total: 0 };
+  jawab["/api/warehouses/w1/locations"] = { bins: [{ bin_id: "b1", code: "A-01" }], total_rolls: 0 };
+  await pasang(staf, { initialTab: "rak" });
+  expect(document.body.textContent).toContain("Gudang ini belum berisi roll."); expect(document.body.textContent).not.toContain("sudah punya rak");
+});

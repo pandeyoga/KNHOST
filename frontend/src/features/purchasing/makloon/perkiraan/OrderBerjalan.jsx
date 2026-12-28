@@ -70,7 +70,7 @@ export default function OrderBerjalan({ o, perms, semuaPt }) {
             <>
               <DocLink docType="makloon_order" docId={r.mko_id} number={r.mko_number} entityId={r.entity_id} perms={perms} />{semuaPt && <EntityBadge entityId={r.entity_id} />}
               <span className={kecil}>{r.mitra || "Mitra belum diisi"}</span>
-              <span className={kecil}>{r.tahap}{r.jumlah_langkah > 1 ? `, langkah ${r.seq} dari ${r.jumlah_langkah}` : ""}</span>
+              <span className={kecil} title={r.tahap}>{String(r.tahap || "").split(" — ")[0]}{r.jumlah_langkah > 1 ? `, langkah ${r.seq} dari ${r.jumlah_langkah}` : ""}</span>
             </>) },
           { key: "hasil", header: "Hasilnya", mobile: "title", wrap: true, lebar: 260, tetap: true, className: "rt-nama", render: (r) => (
             <><b>{r.hasil}</b><span className={kecil}>dari {r.bahan}</span>{r.jumlah_langkah > 1 && r.akhir !== r.hasil && <span className={kecil}>nanti jadi {r.akhir}</span>}</>) },

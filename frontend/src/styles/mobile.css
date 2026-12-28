@@ -10,8 +10,11 @@
 }
 .m-appbar:has(> .m-act:first-child), .app-hp .topbar:has(> .m-act:first-child) { padding-left: 4px; }
 .m-appbar .m-title, .app-hp .topbar h1.page-title {
-  flex: 1; min-width: 0; margin: 0; font-size: 20px; line-height: 24px; font-weight: 700; color: inherit; overflow-wrap: anywhere;
+  flex: 1; min-width: min-content; margin: 0; font-size: 20px; line-height: 24px; font-weight: 700; color: inherit; overflow-wrap: break-word;
 }
+/* Judul tidak dipenggal di tengah kata ("Pengir-iman"): yang mengecil lebih dulu nama PT atau gudang di sebelahnya. */
+.app-hp .topbar .title-block { min-width: min-content; }
+.app-hp .topbar :is(.topbar-actions, .topbar-entity) { flex-shrink: 1; min-width: 0; }
 .m-appbar .m-title.judul-panjang, .app-hp .topbar h1.page-title.judul-panjang { font-size: 16px; line-height: 20px; }
 .m-act, .app-hp .topbar .icon-button {
   position: relative; display: grid; place-items: center; flex-shrink: 0; width: var(--touch-min); height: var(--touch-min); border: 0; border-radius: 12px;
@@ -26,8 +29,8 @@
   position: absolute; top: 4px; right: 2px; display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border: 0; border-radius: 999px;
   background: var(--kn-danger); color: #fff; font-size: 12px; font-weight: 700;
 }
-.m-appbar .entity-switcher, .app-hp .topbar .entity-switcher { flex-shrink: 0; min-width: 0; }
-.m-appbar .entity-switcher-trigger, .app-hp .topbar .entity-switcher-trigger { height: var(--touch-min); max-width: 46vw; padding: 0 8px; border: 0; background: transparent; color: inherit; font-size: 14px; }
+.m-appbar .entity-switcher, .app-hp .topbar .entity-switcher { flex-shrink: 1; min-width: 72px; }
+.m-appbar .entity-switcher-trigger, .app-hp .topbar .entity-switcher-trigger { height: var(--touch-min); max-width: min(46vw, 100%); padding: 0 8px; border: 0; background: transparent; color: inherit; font-size: 14px; }
 :is(.m-appbar, .app-hp .topbar) .entity-switcher-trigger :is(.entity-switcher-lokasi, .entity-switcher-ro-tag) { color: var(--kn-head-text-2); }
 :is(.m-appbar, .app-hp .topbar) .entity-switcher-trigger .text-kn-warning-text { color: var(--kn-warning-kiosk); }
 :is(.m-appbar, .app-hp .topbar) :is(.entity-switcher-menu, .notif-panel) { color: var(--kn-text); }

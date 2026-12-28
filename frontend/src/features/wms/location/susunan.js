@@ -2,7 +2,7 @@
  * Susunan gudang untuk dilihat (T-40): zona, rak (`rack`), tingkat (`level`), dan kotak (`bin`) beserta isinya; di kode ini `lemari` = rak di layar, `rak` = tingkat. Fungsi murni; jumlah rollnya dari server (`/locations`), semua PT,
  * karena raknya dipakai bersama. `milik` = jumlah roll per bin yang sedang disorot (satu PT, atau hasil cari).
  */
-import { FUNCTION_LABEL, uid } from "./locUtils";
+import { FUNCTION_LABEL, namaTingkat, uid } from "./locUtils";
 
 /** Keadaan satu kotak → tulisannya. Kotak tanpa batas hanya kosong atau terisi: tidak ada angka yang dikarang. */
 export const KEADAAN_BIN = {
@@ -39,10 +39,10 @@ export function susun(zones, isi = {}, milik = null) {
         const bins = l.bins.map((b) => {
           const o = isi[b.id] || {};
           const x = { id: b.id, kode: b.code, node: b, roll: o.roll_count || 0, batas: b.capacity_rolls || null, satuan: o.occupied_by_unit || {}, milik: milik ? milik[b.id] || 0 : 0,
-            fungsi: o.function && o.function !== "storage" ? FUNCTION_LABEL[o.function] || "" : "", path: [z.name, r.name, l.name] };
+            fungsi: o.function && o.function !== "storage" ? FUNCTION_LABEL[o.function] || "" : "", path: [z.name, r.name, namaTingkat(l.name)] };
           return { ...x, jumlah: jumlahBin(x) };
         });
-        return { id: l.id, nama: l.name, node: l, bins, jumlah: jumlah(bins) };
+        return { id: l.id, nama: namaTingkat(l.name), node: l, bins, jumlah: jumlah(bins) };
       });
       return { id: r.id, nama: r.name, node: r, zona: z.id, namaZona: z.name, lantai: z.storage_form === "floor", rak, jumlah: jumlah(rak) };
     });

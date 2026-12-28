@@ -83,10 +83,10 @@ export default function BarangBsView({ currentUser, selectedEntity = "all", focu
       {bolehBuat && (
         <>
           <EntityGatedButton selectedEntity={selectedEntity} what="menurunkan roll ke BS" hint={false} aria-describedby="bs-buat-catatan"
-            data-testid="bs-turunkan" className="secondary-button whitespace-nowrap" onClick={() => setModal("turun")}>
+            data-testid="bs-turunkan" className="secondary-button whitespace-nowrap max-sm:[&>svg]:hidden" onClick={() => setModal("turun")}>
             <ArrowDownWideNarrow size={14} aria-hidden="true" /> Turunkan ke BS</EntityGatedButton>
           <EntityGatedButton selectedEntity={selectedEntity} what="menerima karung BS" hint={false} aria-describedby="bs-buat-catatan"
-            data-testid="bs-terima-karung" className="primary-button whitespace-nowrap" onClick={() => setModal("karung")}>
+            data-testid="bs-terima-karung" className="primary-button whitespace-nowrap max-sm:[&>svg]:hidden" onClick={() => setModal("karung")}>
             <PackagePlus size={14} aria-hidden="true" /> Terima karung</EntityGatedButton>
         </>)}
     </>

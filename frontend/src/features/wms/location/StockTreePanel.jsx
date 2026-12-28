@@ -13,12 +13,12 @@ import axios, { API } from "../../../services/apiClient";
 import { formatQty } from "../../../utils/formatters";
 import { entityShortFromCtx } from "../../../utils/entityLabel";
 import BinOccupancyGrid, { KEADAAN } from "./BinOccupancyGrid";
-import { q } from "./locUtils";
+import { namaTingkat, q } from "./locUtils";
 import SaringanPt from "../../../components/SaringanPt";
 import { useEntityScope } from "../../../context/EntityScopeContext";
 
 const KIND = { zone: "Zona", lemari: "Rak", rak: "Tingkat", bin: "Kotak" };
-const NAMA = { orphan: "Alamat tak terdaftar" };
+const NAMA = { orphan: "Alamat tak terdaftar", unassigned: "Belum punya rak" };
 const COLS = [["available", "Tersedia"], ["reserved", "Dipesan"], ["qc_hold", "Ditahan"], ["wip", "Diproses"], ["in_transit", "Di jalan"], ["total", "Total"]];
 
 /** Satu angka per satuan, satu baris per satuan. */
@@ -83,7 +83,7 @@ export default function StockTreePanel({ whId, ownerOptions = [], owner: pt = ""
                 <button type="button" className="inline-flex items-center gap-1 text-left font-semibold" data-testid={`st-toggle-${n.id}`}
                   aria-expanded={n.buka} onClick={() => setUbah((u) => ({ ...u, [n.id]: !n.buka }))}>
                   {n.buka ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
-                  {n.name}
+                  {n.kind === "rak" ? namaTingkat(n.name) : n.name}
                 </button>
               ) : <span className={n.depth ? "pl-[18px]" : "font-semibold"}>{NAMA[n.kind] || n.name}</span>}
             </span>
