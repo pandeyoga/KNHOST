@@ -145,6 +145,20 @@ async def test_penawaran_membawa_dasar_ppn_ke_po_dan_daftar_harga(klien, kepala_
     assert (daftar["price"], daftar["price_includes_ppn"]) == (105_000, True)
 
 
+async def test_kontrak_dan_daftar_harga_mencatat_dasar_ppn_nya_sejak_dibuat(klien, kepala_admin, db, d):
+    """Tidak disebut = pengaturan PT saat itu, ditulis pasti: pengaturan yang berubah belakangan tidak mengubah arti harga lama."""
+    h = kepala_admin
+    for alamat, isi, ubah in (
+            ("/api/supplier-contracts", {"contract_type": "purchase", "partner_id": d["sup"], "tariff_basis": "yard", "tariff_rate": 50_000, "entity_id": KSC}, "/api/supplier-contracts/{}"),
+            (f"/api/suppliers/{d['sup']}/price-list", {"price": 50_000, "unit": "yard"}, "/api/supplier-price-list/{}")):
+        for kirim, simpan in ((None, False), (True, True)):
+            r = await klien.post(alamat, headers=h, json={**isi, "product_id": await barang(db), **({"price_includes_ppn": kirim} if kirim is not None else {})})
+            assert r.status_code == 200 and r.json()["price_includes_ppn"] is simpan, (alamat, r.text)
+        badan = {"price_includes_ppn": False}
+        r = await klien.patch(ubah.format(r.json()["id"]), headers=h, json={"data": badan} if "price-list" in alamat else badan)
+        assert r.status_code == 200 and r.json()["price_includes_ppn"] is False, r.text
+
+
 async def test_barang_pemasok_menyimpan_diskon_dan_dasar_ppn_harga_terakhirnya(klien, kepala_admin, db, d):
     from services import supplier_item_service as sis
     pid = await _terakhir(db, d)

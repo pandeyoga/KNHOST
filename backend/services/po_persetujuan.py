@@ -18,7 +18,7 @@ KOLOM_BAYAR = ("payment_term_code", "payment_term", "payment_due_date", "price_i
 KOLOM_ISI = ("supplier_id", "supplier_name", "supplier_contact", "supplier_npwp", "warehouse_id", "warehouse_name", "warehouse_city",
              "ship_to_site_id", "ship_to_site_name", "items", "total_amount", "items_discount_total", "order_discount_percent",
              "order_discount_amount", "discount_total", "net_subtotal", "dpp", "ppn_rate", "ppn_mode", "is_pkp", "ppn_amount", "tax_snapshot",
-             "grand_total", "tax_mode", "expected_delivery_date", "notes", "approval_required", "required_approval_role", "approval_status",
+             "grand_total", "tax_mode", "expected_delivery_date", "budget_date", "notes", "approval_required", "required_approval_role", "approval_status",
              "approval_chain", "approval_level_current", "approval_levels_total", "approval_amount", "approval_reason", "price_deviation",
              "perkiraan_selesai", "perkiraan_sebab", "perkiraan_alasan", "perkiraan_at", "call_off_note",
              *KOLOM_BAYAR, "over_need", "supplier_reason")   # G7-T3 — izin membeli lebih dan alasan pemasok perubahan yang ditolak ikut gugur
