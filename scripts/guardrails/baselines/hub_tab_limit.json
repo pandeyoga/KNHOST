@@ -1,6 +1,4 @@
 {
- "_catatan": "Baseline INV-UI-13: hub yang masih melebihi tujuh tab tampak. Angka hanya boleh turun (--update). Produk & Harga (8, yang kedelapan hanya tampil bagi Admin) menunggu rancangan ulangnya.",
- "hubs": {
-  "products-pricing": 8
- }
+ "_catatan": "Baseline INV-UI-13: hub yang masih melebihi tujuh tab tampak. Kosong sejak PRODUK-1 (28 Des 2026); angka hanya boleh turun.",
+ "hubs": {}
 }

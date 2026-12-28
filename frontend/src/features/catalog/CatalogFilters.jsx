@@ -5,6 +5,8 @@ import Button from "../../components/Button";
 import SearchInput from "../../components/SearchInput";
 import FilterSelect from "../../components/FilterSelect";
 import LineFilter from "../../components/LineFilter";
+import SaringHp from "../../components/SaringHp";
+import useIsMobile from "../../hooks/useIsMobile";
 
 const EMPTY = { stage: "", fabric_type: "", line_code: "", color: "", supplier_id: "", lifecycle: "" };
 export const emptyCatalogFilters = () => ({ ...EMPTY });
@@ -22,6 +24,7 @@ const EXTRA = ["fabric_type", "supplier_id", "color"];
  */
 export function CatalogFilters({ value, onChange, suppliers = [], allowedLines = [], tampilan = null }) {
   const { options } = useDomainEnums();
+  const hp = useIsMobile();   // di HP semuanya di satu lembar "Saring"
   const [more, setMore] = useState(false);
   const set = (k, v) => onChange({ ...value, [k]: v });
   const active = Object.values(value).some(Boolean);
@@ -31,23 +34,32 @@ export function CatalogFilters({ value, onChange, suppliers = [], allowedLines =
     <FilterSelect testId={`catalog-filter-${key}`} value={value[key]} onChange={(v) => set(key, v || "")} ariaLabel={label}
       options={[{ key: "", label: all }, ...opts.map((o) => ({ key: o.value, label: `${label}: ${o.label}` }))]} />
   );
+  const reset = () => { setMore(false); onChange(emptyCatalogFilters()); };
+  const jumlah = Object.values(value).filter(Boolean).length;
+  const lain = (
+    <>
+      {sel("fabric_type", "Jenis kain", options("fabric_type"), "Semua jenis kain")}
+      {suppliers && sel("supplier_id", "Pemasok", suppliers.map((s) => ({ value: s.id, label: s.name })), "Semua pemasok")}
+      <SearchInput testId="catalog-filter-color" className="w-48" placeholder="Warna atau motif" ariaLabel="Cari warna atau motif"
+        value={value.color} onChange={(v) => set("color", v)} />
+      {tampilan}
+    </>
+  );
   return (
     <div className="contents" data-testid="catalog-filters">
-      {sel("stage", "Tahap", options("stage"), "Semua tahap")}
-      <LineFilter value={value.line_code} onChange={(v) => set("line_code", v || "")} allowed={allowedLines} testId="catalog-filter-line_code" />
-      {sel("lifecycle", "Status", [{ value: "active", label: "SKU aktif" }, { value: "inactive", label: "SKU nonaktif" }, { value: "archived", label: "Induk diarsipkan" }], "Semua status")}
-      {extraCount === 0 && (
-        <Button testId="catalog-filter-more" icon={SlidersHorizontal} aria-expanded={showExtra} onClick={() => setMore((v) => !v)}>
-          {showExtra ? "Lebih sedikit" : "Saringan lain"}</Button>
-      )}
-      {showExtra && <>
-        {sel("fabric_type", "Jenis kain", options("fabric_type"), "Semua jenis kain")}
-        {suppliers && sel("supplier_id", "Supplier", suppliers.map((s) => ({ value: s.id, label: s.name })), "Semua supplier")}
-        <SearchInput testId="catalog-filter-color" className="w-48" placeholder="Warna atau motif" ariaLabel="Cari warna atau motif"
-          value={value.color} onChange={(v) => set("color", v)} />
-      </>}
-      {showExtra && tampilan}
-      {active && <Button jenis="teks" testId="catalog-filter-reset" onClick={() => { setMore(false); onChange(emptyCatalogFilters()); }}>Hapus semua saringan</Button>}
+      <SaringHp testId="catalog-saring" aktif={jumlah} onReset={reset}>
+        {sel("stage", "Tahap", options("stage"), "Semua tahap")}
+        <LineFilter value={value.line_code} onChange={(v) => set("line_code", v || "")} allowed={allowedLines} testId="catalog-filter-line_code" />
+        {sel("lifecycle", "Status", [{ value: "active", label: "SKU aktif" }, { value: "inactive", label: "SKU nonaktif" }, { value: "archived", label: "Induk diarsipkan" }], "Semua status")}
+        {hp ? lain : <>
+          {extraCount === 0 && (
+            <Button testId="catalog-filter-more" icon={SlidersHorizontal} aria-expanded={showExtra} onClick={() => setMore((v) => !v)}>
+              {showExtra ? "Lebih sedikit" : "Saringan lain"}</Button>
+          )}
+          {showExtra && lain}
+          {active && <Button jenis="teks" testId="catalog-filter-reset" onClick={reset}>Hapus semua saringan</Button>}
+        </>}
+      </SaringHp>
     </div>
   );
 }

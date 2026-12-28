@@ -31,6 +31,7 @@ async def lengkapi(products: List[Dict[str, Any]], actor: Dict[str, Any], ctx: A
     from core_utils import COST_SAFE_ROLES
     from entity_scope import resolve_list_scope, resolve_scope_ids
     from services import sales_stock_service, stock_figures as sf
+    from services.catatan_artikel import untuk_layar
     from services.harga_pesanan import tandai_harga_pt
     from services.product_supersede import annotate
     from services.supplier_item_service import attach_supplier_codes
@@ -47,7 +48,8 @@ async def lengkapi(products: List[Dict[str, Any]], actor: Dict[str, Any], ctx: A
         for p in products:
             w = wac.get(p.get("id"))
             p["hpp"], p["hpp_source"] = (float(w.get("wac") or 0), w.get("source", "")) if w else (0.0, "none")
-    out = strip_cost_fields([safe_doc(p) for p in products if p], actor.get("role"))
+    # INV-PRODUK-01 — catatan pendaftaran tidak dibaca layar kasir, HP, maupun pemilih barang: tidak dikirim kepada siapa pun.
+    out = strip_cost_fields([untuk_layar(safe_doc(p), manage=False) for p in products if p], actor.get("role"))
     ids = [p["id"] for p in out if p.get("id")]
     if segs is None:
         segs = await sf.segments(ids)

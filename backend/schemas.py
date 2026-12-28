@@ -1,4 +1,4 @@
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field
 from services.text_normalize import PhoneStr
 from core_utils import IsianLebar, MoneyDecimal, OptMoneyDecimal, OptQtyDecimal, QtyDecimal, new_id
@@ -324,6 +324,7 @@ class ProductTemplatePatch(BaseModel):
     line_code: Optional[str] = None
     exclusivity: Optional[str] = None
     owner_sales_ids: Optional[List[str]] = None
+    sudah_diukur: Optional[List[Literal["gramasi", "lebar"]]] = None   # PRODUK-1 — melepas tanda "perkiraan" walau nilainya sama
 
 
 class VariantGenerateIn(BaseModel):

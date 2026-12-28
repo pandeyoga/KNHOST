@@ -7,15 +7,16 @@
  *     { key: "batal", label: "Batalkan faktur", icon: Ban, bahaya: true, onClick: () => batalkan(f) },
  *   ]} />
  *
- * `teks` (opsional) = pemicu bertulisan untuk bilah atas (mis. "Aturan pajak"), bukan titik tiga.
- * Butir: key · label · onClick · icon? · bahaya? (merah) · disabled? · title? (alasan bila mati; tertulis di bawah namanya) · testId?; butir kosong/false
+ * `teks` (opsional) = pemicu bertulisan untuk bilah atas (mis. "Aturan pajak"), bukan titik tiga; `icon` = ikonnya, `sempit` = tulisannya hilang
+ * bila tempatnya sempit (kelas `kn-teks-lebar`), namanya tetap di keterangan.
+ * Butir: key · label · onClick · icon? · ket? (satu baris penjelasan di bawah namanya) · bahaya? (merah) · disabled? · title? (alasan bila mati; tertulis di bawah namanya) · testId?; butir kosong/false
  * dilewati; tanpa butir → tidak tampil. Papan ketik: ↑/↓ pindah butir, Esc menutup.
  */
 import { useRef, useState } from "react";
 import { ChevronDown, MoreHorizontal } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
-export default function RowMenu({ items = [], label = "Aksi lain", teks = "", testId, className = "" }) {
+export default function RowMenu({ items = [], label = "Aksi lain", teks = "", icon: Pemicu = null, sempit = false, testId, className = "" }) {
   const [buka, setBuka] = useState(false);
   const isi = useRef(null);
   const daftar = (items || []).filter(Boolean);
@@ -32,7 +33,7 @@ export default function RowMenu({ items = [], label = "Aksi lain", teks = "", te
       <PopoverTrigger asChild>
         <button type="button" aria-label={label} title={label} aria-haspopup="menu" data-testid={testId}
           className={`${teks ? "secondary-button" : "icon-button btn-sm"} ${className}`.trim()} onClick={(e) => e.stopPropagation()}>
-          {teks ? <>{teks}<ChevronDown size={14} aria-hidden="true" /></> : <MoreHorizontal size={14} aria-hidden="true" />}
+          {teks ? <>{Pemicu && <Pemicu size={16} aria-hidden="true" />}<span className={sempit ? "kn-teks-lebar" : undefined}>{teks}</span><ChevronDown size={14} aria-hidden="true" /></> : <MoreHorizontal size={14} aria-hidden="true" />}
         </button>
       </PopoverTrigger>
       <PopoverContent ref={isi} align="end" role="menu" aria-label={label} onKeyDown={pindah}
@@ -45,6 +46,7 @@ export default function RowMenu({ items = [], label = "Aksi lain", teks = "", te
               onClick={() => { setBuka(false); it.onClick?.(); }}>
               {Ikon ? <Ikon size={16} aria-hidden="true" /> : null}
               <span className="min-w-0">{it.label}
+                {it.ket && !(it.disabled && it.title) ? <small className="block text-fs-12 text-kn-text-2">{it.ket}</small> : null}
                 {it.disabled && it.title ? <small className="block text-fs-12" data-testid={it.testId ? `${it.testId}-alasan` : undefined}>{it.title}</small> : null}
               </span>
             </button>

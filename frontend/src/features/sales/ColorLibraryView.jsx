@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus, RefreshCw } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import useDaftarLokal from "../../hooks/useDaftarLokal";
+import useViewPreset from "../../hooks/useViewPreset";
 import Button, { IconButton } from "../../components/Button";
 import DetailPopup from "../../components/DetailPopup";
 import EmptyState from "../../components/EmptyState";
@@ -69,6 +70,8 @@ export default function ColorLibraryView({ currentUser }) {
   const [variants, setVariants] = useState(null); // {colorId, supplierId} → modal keterkaitan
   const [rincian, setRincian] = useState("");   // warna yang jendela rinciannya terbuka
   const [tab, setTab] = useState("internal"); // internal | customer | supplier | cocok
+  const [cariCocok, setCariCocok] = useState("");      // PRODUK-1 — dibuka dari "Cocokkan" di rincian varian: langsung mencari warnanya
+  useViewPreset("color-library", (p) => { if (p.tab) setTab(p.tab); setCariCocok(p.cari || ""); });
   const [belumCocok, setBelumCocok] = useState(null);   // jumlah nama warna tanpa padanan; terisi sesudah tabnya dibuka
   const [reloadKey, setReloadKey] = useState(0);
   // UAT 24 Okt (audit UI tahap 2) — G2-12: "Buat Labdip" membuka pop-up Sample Labdip DI LAYAR INI dengan warna
@@ -135,7 +138,7 @@ export default function ColorLibraryView({ currentUser }) {
           <Button kecil jenis="teks" onClick={() => setNotice(null)}>Tutup</Button>
         </div>
       )}
-      {tab === "cocok" && <CocokkanWarnaTab bolehUbah={canEdit} onRingkas={(r) => setBelumCocok(r.belum)} />}
+      {tab === "cocok" && <CocokkanWarnaTab key={cariCocok} cariAwal={cariCocok} bolehUbah={canEdit} onRingkas={(r) => setBelumCocok(r.belum)} />}
       {tab === "supplier" && <SupplierColorsTab onOpenLinks={(colorId, supplierId) => setVariants({ colorId, supplierId })} />}
       {tab === "customer" && <CustomerColorsTab reloadKey={reloadKey} canApprove={can(perms, "color", "approve")} onOpenLinks={(colorId, supplierId) => setVariants({ colorId, supplierId })} />}
       {tab === "internal" && (

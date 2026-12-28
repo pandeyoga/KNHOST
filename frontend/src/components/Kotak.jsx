@@ -5,6 +5,7 @@
 import { ChevronRight } from "lucide-react";
 import Button from "./Button";
 import HelpTip from "./HelpTip";
+import { isZeroMetric } from "./MetricRow";
 
 /** Nilai kartu angka: selama memuat pertama kali tampil bilah berdenyut, bukan kartu kosong; muat ulang memakai angka lama. */
 export const angka = (memuat, nilai) => (memuat
@@ -52,6 +53,84 @@ export function Bagian({ judul, ket, bantuan, kanan, testId, garis = false, clas
         </div>
       )}
       {children}
+    </section>
+  );
+}
+
+/** Bagian bergaris selebar kartu atau panel rincian (kartu varian, panel Meja Peran): judul tebal, isian kecil di kanan, garis di atasnya. */
+export function Blok({ judul, kanan, testId, className = "", children }) {
+  return (
+    <section data-testid={testId} className={`border-t border-kn-divider px-3.5 pb-3 pt-2.5 first:border-t-0 ${className}`}>
+      {(judul || kanan) && (
+        <div className="mb-1.5 flex min-h-7 flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
+          <h4 className="text-fs-14 font-bold text-kn-text">{judul}</h4>
+          {kanan}
+        </div>
+      )}
+      {children}
+    </section>
+  );
+}
+
+/** Pasangan nama dan nilai. `isi` = [{ nama, nilai, testId?, kurang? }]; yang nilainya kosong dilewati. `kurang` = belum diisi (merah).
+ *  `kelas` = susunan kolom lain (bawaan: satu kolom, dua di layar lebar). */
+export function Pasangan({ isi, testId, kelas = "min-[1560px]:grid-cols-2 min-[1560px]:gap-y-2" }) {
+  return (
+    <dl data-testid={testId} className={`grid gap-x-5 gap-y-1 text-fs-13 ${kelas}`}>
+      {isi.filter((x) => x && x.nilai !== undefined && x.nilai !== null && x.nilai !== "" && x.nilai !== false).map((x) => (
+        <div key={x.nama} data-testid={x.testId} className="grid min-w-0 grid-cols-[112px_minmax(0,1fr)] items-baseline gap-2">
+          <dt className="text-kn-text-2">{x.nama}</dt>
+          <dd className={`min-w-0 break-words font-medium ${x.kurang ? "text-kn-danger-text" : "text-kn-text"}`}>{x.nilai}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/**
+ * Beberapa angka sebaris yang dipisah garis tegak, di DALAM satu kartu (kepala rincian, stok per pemilik). Bukan kartu dan bukan
+ * saringan; untuk itu `MetricRow`. Butir: nama · nilai · ket? · awas? (keterangan kuning) · testId?. Angka nol tampil abu.
+ */
+export function AngkaSebaris({ items, testId, className = "" }) {
+  return (
+    <dl data-testid={testId} className={`kn-angka-sebaris ${className}`.trim()}>
+      {items.filter(Boolean).map((x) => (
+        <div key={x.nama} data-testid={x.testId} title={x.title}>
+          <dt className="metric-label">{x.nama}</dt>
+          <dd className={`metric-value${isZeroMetric(x.nilai) ? " !text-kn-text-2" : ""}`}>{x.nilai}</dd>
+          {x.ket && <dd className={`metric-hint${x.awas ? " !text-kn-warning-text" : ""}`}>{x.ket}</dd>}
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/**
+ * Kelompok pasangan nama dan nilai yang berdampingan dalam satu kartu dan barisnya sejajar (T-15: bukan empat kartu yang tingginya berbeda).
+ * `kolom` = [{ judul, ikon, isi: [{ nama, nilai, testId? }] }]; nilai yang tidak ada (undefined, null, false) dilewati. Bertumpuk di layar sempit.
+ */
+export function KolomPasangan({ kolom, testId, children }) {
+  const isi = kolom.filter(Boolean).map((k) => ({ ...k, isi: k.isi.filter((x) => x && x.nilai !== undefined && x.nilai !== null && x.nilai !== false) }));
+  return (
+    <section className="section-card" data-testid={testId}>
+      <div className="kn-kolom-pasangan" style={{ "--kolom": isi.length, "--baris": 1 + Math.max(...isi.map((k) => k.isi.length)) }}>
+        {isi.map(({ judul, ikon: Ikon, isi: baris }) => (
+          <section key={judul} aria-label={judul}>
+            <div className="section-head">
+              <h2 className="flex items-center gap-1.5">{Ikon && <Ikon size={15} className="shrink-0 text-kn-action" aria-hidden="true" />}{judul}</h2>
+            </div>
+            <dl>
+              {baris.map((x) => (
+                <div key={x.nama} data-testid={x.testId}>
+                  <dt className="text-kn-text-2">{x.nama}</dt>
+                  <dd className="min-w-0 break-words font-medium text-kn-text">{x.nilai}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        ))}
+      </div>
+      {children && <div className="rt-foot !px-3.5">{children}</div>}
     </section>
   );
 }

@@ -1,37 +1,49 @@
-import TitikWarna from "../../components/TitikWarna";
+/** Isi tab "R&D & asal desain" untuk satu varian: spesifikasi dan jumlah sample di kiri, asal desain dan artworknya di kanan, dalam satu kartu. */
 import { useEffect, useState } from "react";
-import { FlaskConical, ArrowUpRight, GitBranch, Palette } from "lucide-react";
+import { FlaskConical } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import Button from "../../components/Button";
+import EmptyState from "../../components/EmptyState";
+import ErrorNotice from "../../components/ErrorNotice";
+import { BarisKerja, Blok, Pasangan } from "../../components/Kotak";
+import { mediaUrl } from "../../components/ProductGallery";
+import StatusBadge from "../../components/StatusBadge";
+import TitikWarna from "../../components/TitikWarna";
 import { openRnd } from "../rnd/rndDeepLink";
 import { catalogError } from "./catalogApi";
-import StatusBadge from "../../components/StatusBadge";
+import { statusVarian } from "./varianBaris";
 
+const NADA = { approved: "success", active: "success", review: "info", revision: "warning" };
 
-/** Tab "R&D & asal desain": spesifikasi terkait, hitungan sample, jejak desain. */
 export const ProductRelations = ({ product, caps, onCreate }) => {
   const [rows, setRows] = useState(null); const [error, setError] = useState("");
   useEffect(() => { let live = true; setRows(null); setError(""); axios.get(`${API}/products/${product.id}/catalog-relations`).then(r => { if (live) setRows(r.data); }).catch(e => { if (live) setError(catalogError(e)); }); return () => { live = false; }; }, [product.id]);
   const artworks = (product.media || []).filter(m => m.kind === "artwork" && m.status === "approved");
-  const loading = !rows && !error;
-  return <section data-testid="catalog-relations" className="relations-grid">
-    <div className="info-card">
-      <h2 className="flex items-center gap-2"><GitBranch size={15} className="text-kn-action" />Spesifikasi R&D terkait</h2>
-      {error && <p data-testid="relations-error" role="alert" className="text-fs-13 text-kn-danger-text">{error}</p>}
-      {loading && <p data-testid="relations-loading" className="text-fs-13 text-kn-text-2">Memuat hubungan…</p>}
-      {rows?.specs.map(s => <button data-testid={`relations-spec-${s.id}`} key={s.id} className="relation-row" onClick={() => openRnd({ view: "rnd-specs", specId: s.id })}><span><strong>{s.number}</strong><span>{s.title}</span></span><span className="flex items-center gap-2"><StatusBadge status={s.status} tone={{ approved: "success", active: "success", review: "info", revision: "warning" }[s.status] || "neutral"} />{s.lifecycle && <StatusBadge tone="neutral" icon="tag" label={s.lifecycle} />}<ArrowUpRight size={15} /></span></button>)}
-      {rows && !rows.specs.length && <p data-testid="relations-empty" className="relation-empty">Belum ada spesifikasi R&D terkait varian ini.</p>}
-      {rows && <p data-testid="relations-sample-count" className="mt-3 text-fs-12 text-kn-text-2"><b className="text-kn-text">{rows.sample_count}</b> permintaan sample dalam entitas aktif.</p>}
-      {caps.rnd_create && !product.spec_id && product.lifecycle && product.lifecycle !== "produksi" && <button data-testid="relations-create-spec" className="primary-button mt-3" onClick={onCreate}><FlaskConical size={14} />Buat spesifikasi untuk varian ini</button>}
+  const buat = caps.rnd_create && !product.spec_id && product.lifecycle && product.lifecycle !== "produksi";
+  return (
+    <div data-testid="catalog-relations" className="lg:grid lg:grid-cols-2">
+      <Blok judul="Spesifikasi R&D" kanan={rows && <span className="text-fs-13 text-kn-text-2" data-testid="relations-sample-count">{rows.sample_count} permintaan sample di PT ini</span>}>
+        <ErrorNotice message={error} testId="relations-error" />
+        {!rows && !error && <EmptyState kind="loading" what="hubungan R&D" compact testId="relations-loading" />}
+        {rows?.specs.map(s => <BarisKerja key={s.id} testId={`relations-spec-${s.id}`} nama={<b className="font-semibold text-kn-action">{s.number}</b>} ket={[s.title, s.lifecycle].filter(Boolean).join(", ")}
+          nilai={<StatusBadge status={s.status} tone={NADA[s.status] || "neutral"} />} onClick={() => openRnd({ view: "rnd-specs", specId: s.id })} />)}
+        {rows && !rows.specs.length && <EmptyState compact testId="relations-empty" title="Belum ada spesifikasi R&D untuk varian ini."
+          actionLabel={buat ? "Buat spesifikasi" : undefined} onAction={buat ? onCreate : undefined} />}
+        {rows?.specs.length > 0 && buat && <Button className="mt-3" icon={FlaskConical} testId="relations-create-spec" onClick={onCreate}>Buat spesifikasi untuk varian ini</Button>}
+      </Blok>
+      <Blok judul="Asal desain" className="lg:border-l lg:!border-t-0">
+        <Pasangan kelas="gap-y-2" isi={[
+          { nama: "Desain", nilai: product.design_id ? [product.design_code, product.design_title].filter(Boolean).join(" · ") || "Sudah bertaut" : <span className="font-normal text-kn-text-2">Belum bertaut desain</span> },
+          { nama: "Motif", nilai: product.motif || "Belum diisi" },
+          { nama: "Warna", nilai: <span className="inline-flex items-center gap-2"><TitikWarna barang={product} ukuran={14} />{product.color_name || product.color || "Tanpa warna"}{product.color_code && product.color_code !== product.color && <span className="font-normal text-kn-text-2">{product.color_code}</span>}</span> },
+          { nama: "Status barang", nilai: statusVarian(product)[0] },
+        ]} />
+        {artworks.length > 0 && (
+          <div className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(110px,1fr))] gap-3" data-testid="relations-artworks">
+            {artworks.map(a => <figure key={a.id} className="min-w-0"><img src={mediaUrl(a.url)} alt={a.filename} className="aspect-square w-full rounded-lg border border-kn-divider object-cover" /><figcaption className="mt-1 truncate text-fs-12 text-kn-text-2" title={a.filename}>{a.filename}</figcaption></figure>)}
+          </div>
+        )}
+      </Blok>
     </div>
-    <div className="info-card">
-      <h2 className="flex items-center gap-2"><Palette size={15} className="text-kn-action" />Asal desain & artwork</h2>
-      <dl className="spec-list">
-        <div className="spec-row"><dt>Desain sumber</dt><dd>{product.design_id ? <code>{product.design_id}</code> : "Belum ditautkan ke Design Studio"}</dd></div>
-        <div className="spec-row"><dt>Motif</dt><dd>{product.motif || "—"}</dd></div>
-        <div className="spec-row"><dt>Warna master</dt><dd className="flex items-center gap-2"><TitikWarna barang={product} ukuran={12} />{product.color_name || product.color || "—"}{product.color_code && <code>{product.color_code}</code>}</dd></div>
-        <div className="spec-row"><dt>Siklus hidup</dt><dd>{product.lifecycle || "produksi"}</dd></div>
-      </dl>
-      {artworks.length ? <div className="artwork-strip" data-testid="relations-artworks">{artworks.map(a => <figure key={a.id}><img src={`${API.replace(/\/api$/, "")}${a.url}`} alt={a.filename} /><figcaption>{a.filename}</figcaption></figure>)}</div> : <p className="relation-empty">Belum ada artwork disetujui pada varian ini.</p>}
-    </div>
-  </section>;
+  );
 };
