@@ -16,6 +16,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dia
 import { askConfirm } from "../../services/confirmService";
 import MakloonYieldRuleModal from "../../features/purchasing/makloon/MakloonYieldRuleModal";
 
+jest.unmock("../JendelaPortal");   // letak aslinya: di luar isi halaman (lihat `src/setupTests.js`)
 jest.mock("../../features/catalog/catalogApi", () => ({
   catalogApi: { list: () => Promise.resolve({ items: [{ id: "tpl_1", name: "Ceruty 15 A", category: "Kain", variant_count: 3 }] }) },
   catalogError: (e) => String(e),

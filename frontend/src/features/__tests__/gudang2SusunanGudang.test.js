@@ -10,6 +10,7 @@ import { buatRak, keadaanBin, kodeBin, namaBerikut, semuaBin, susun, teksSisa } 
 import { bagiRata, bagiRoll } from "../wms/location/taruhRoll";
 
 const mockGet = jest.fn(), mockPost = jest.fn(), mockPut = jest.fn();
+jest.unmock("../../components/JendelaPortal");
 jest.mock("../../services/apiClient", () => ({
   __esModule: true, API: "/api", connectNotificationSocket: () => () => {},
   default: { get: (...a) => mockGet(...a), post: (...a) => mockPost(...a), put: (...a) => mockPut(...a), defaults: { headers: { common: {} } } },

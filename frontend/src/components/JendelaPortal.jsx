@@ -14,12 +14,17 @@
  * di dalam jendela tidak ikut membuka rincian baris atau mengirim formulir di belakangnya. Yang lain dibiarkan: Esc, Kembali, dan daftar pilihan
  * mendengarkan di dokumen. Dijaga `scripts/guardrails/verify_satu_lapisan.py` dan `scripts/ui/uji_lapisan.js`.
  */
-import { useState } from "react";
+import { useInsertionEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 const henti = (e) => e.stopPropagation();
 
 export default function JendelaPortal({ children, badan = false }) {
-  const [tempat] = useState(() => (!badan && document.querySelector(".m-shell")) || document.body);
-  return createPortal(<div className="contents" data-jendela="" onClick={henti} onDoubleClick={henti} onSubmit={henti}>{children}</div>, tempat);
+  // Tiap jendela punya wadahnya sendiri: dipasang sebelum isinya mencari fokus atau mengukur diri, dan dilepas bersama jendelanya.
+  const [wadah] = useState(() => { const d = document.createElement("div"); d.className = "contents"; d.dataset.jendela = ""; return d; });
+  useInsertionEffect(() => {
+    ((!badan && document.querySelector(".m-shell")) || document.body).appendChild(wadah);
+    return () => wadah.remove();
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  return createPortal(<div className="contents" onClick={henti} onDoubleClick={henti} onSubmit={henti}>{children}</div>, wadah);
 }
