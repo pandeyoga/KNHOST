@@ -160,7 +160,7 @@ async def list_transfers(
     from pagination import clamp_limit, window_headers, window_meta
     lim, sk = clamp_limit(limit, 200, 500), clamp_limit(skip, 0, 10 ** 6, minimum=0)
     _tq = line_scope.narrow(query_filter, actor, line, field=line_scope.LINES_FIELD)
-    transfers = await db.warehouse_transfers.find(_tq, {"_id": 0}).sort("created_at", -1).skip(sk).limit(lim).to_list(lim)
+    transfers = await db.warehouse_transfers.find(_tq, {"_id": 0}).sort([("created_at", -1), ("id", -1)]).skip(sk).limit(lim).to_list(lim)
     response.headers.update(window_headers(window_meta(
         await db.warehouse_transfers.count_documents(_tq), len(transfers), sk, lim)))
     

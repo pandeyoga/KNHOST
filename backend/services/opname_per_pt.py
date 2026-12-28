@@ -216,6 +216,8 @@ def untuk_pt(session: Dict[str, Any], pts: Optional[Iterable[str]]) -> Dict[str,
     baris = {i["id"] for i in out.get("items") or [] if i.get("id")}
     if isinstance(session.get("exceptions"), list):
         out["exceptions"] = [x for x in session["exceptions"] if x.get("item_id") in baris]
+    if session.get("hitung_ulang"):
+        out["hitung_ulang"] = {**session["hitung_ulang"], "roll": _saring(session["hitung_ulang"].get("roll"))}
     if rc:
         semua = [*(rc.get("expected") or []), *(rc.get("scans") or [])]
         luar = [x for x in semua if not _terlihat(x, boleh)]
@@ -344,9 +346,10 @@ def sebab_ditolak(exc: Exception) -> str:
     return str(exc) if isinstance(exc, (ClosedPeriodError, JournalValidationError)) else ""
 
 
-async def catat_terhenti(session_id: str, sebab: str, actor: str) -> None:
-    """Catatan di sesi (dibaca layar opname) mengapa penutupannya belum tuntas."""
-    await db[COLL].update_one({"id": session_id}, {"$set": {"terhenti": {
+async def catat_terhenti(session_id: str, sebab: str, actor: str, token: str = "") -> None:
+    """Catatan di sesi (dibaca layar opname) mengapa penutupannya belum tuntas. `token` = hanya selama kunci itu masih terpasang: sesi yang
+    status akhirnya sudah tertulis tidak ikut bertanda."""
+    await db[COLL].update_one({"id": session_id, **({"saga_lock.token": token} if token else {})}, {"$set": {"terhenti": {
         "at": now_iso(), "by": actor, "sebab": sebab[:300]}, "updated_at": now_iso()}})
 
 
@@ -356,7 +359,7 @@ async def terhenti(session_id: str, token: str, exc: Exception, actor: str) -> H
     from services import atomic_claim as saga
     logger.exception("[opname] penutupan %s terhenti di tengah", session_id)
     sebab = sebab_ditolak(exc) or "ada gangguan di sistem saat menyimpan. Bila terus berulang, hubungi Admin."
-    await catat_terhenti(session_id, sebab, actor)
+    await catat_terhenti(session_id, sebab, actor, token)
     await saga.release(COLL, session_id, token)
     return HTTPException(status_code=409, detail=(
         "Penutupan opname terhenti di tengah: sebagian stok sudah disesuaikan, sisanya belum. Tekan lagi tombol yang sama "
@@ -543,6 +546,17 @@ def untuk_layar(rec: Dict[str, Any], halaman: Optional[Dict[str, Any]] = None) -
             **envelope([{**b, "asal": a} for a, b in cocok[awal:awal + ukuran]], len(cocok), halaman["page"], ukuran)}
 
 
+def sisa_hitung_ulang(session: Dict[str, Any], rec: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """PP-05 — roll yang diminta dihitung lagi saat hasilnya diterapkan (`hitung_ulang` di sesinya) dan belum dihitung lagi sampai sekarang."""
+    catatan = session.get("hitung_ulang")
+    if not catatan or session.get("status") != "open":
+        return None
+    belum = {ln.get("roll_no") or ln.get("code") for ln in rec.get("lines") or [] if ln.get("hitung_lagi")} \
+        | {m.get("roll_no") or m.get("roll_id") for m in rec.get("missing") or [] if status_sesuai(m) != "applied"}
+    roll = [r["roll_no"] for r in catatan.get("roll") or [] if r.get("roll_no") in belum]
+    return {"at": catatan.get("at"), "by": catatan.get("by"), "jumlah": len(roll), "roll": roll} if roll else None
+
+
 async def lanjutan(session: Dict[str, Any]) -> Dict[str, Any]:
     """{id, name, status} opname hitung ulang yang meneruskan sesi ini; {} bila tidak ada."""
     sid = session.get("followup_session_id")
@@ -558,7 +572,7 @@ async def rincian_hasil(session: Dict[str, Any], rec: Optional[Dict[str, Any]]) 
         baris = baris_hasil(session, rec)
         out: Dict[str, Any] = {"per_pt": ringkas(session, rec, baris)}
         if rec:
-            out.update({"lanjutan": terus or None, "tindak_lanjut": tindak_lanjut(session, rec, terus.get("name") or "", baris)})
+            out.update({"lanjutan": terus or None, "hitung_ulang": sisa_hitung_ulang(session, rec), "tindak_lanjut": tindak_lanjut(session, rec, terus.get("name") or "", baris)})
         return out
     # PP-05 — puluhan ribu roll dihitung di utas lain, supaya orang lain di aplikasi tidak ikut menunggu
     besar = len((rec or {}).get("lines") or []) + len((rec or {}).get("missing") or []) > isi_opname.BATAS_SATU_DOKUMEN

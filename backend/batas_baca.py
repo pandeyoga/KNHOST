@@ -36,6 +36,7 @@ _AKAR = str(Path(__file__).resolve().parent)
 _SENDIRI = str(Path(__file__).resolve())
 CALON = 10          # `to_list(5)` tanpa urutan = beberapa calon (mis. memeriksa ada tidaknya kembaran), bukan "semua"
 SEDIKIT = 50        # daftar berurutan sependek ini memang cuplikan ("8 terbaru"): terpotongnya tidak ditandai
+KIRIMAN = 5_000     # baris sekali kirim saat bacaan "semua" diteruskan melewati perkiraannya
 PAGAR = 100_000     # bacaan "semua" di atas ini berhenti dengan pesan
 JEDA_LOG = 3600.0   # detik; satu tempat dicatat paling banyak sekali per jam
 _catatan: ContextVar[Optional[List[str]]] = ContextVar("batas_baca", default=None)
@@ -101,6 +102,9 @@ async def _baca(kursor: Any, asli: Any, n: int, tempat: str) -> List[Dict[str, A
         ada = _catatan.get() is not None and terhitung
         tersentuh(tempat, koleksi, n, await _jumlah(kursor) if ada else None)
         return hasil
+    # Kiriman berikutnya dibesarkan: dengan ukuran perkiraannya (`to_list(20)`), 20.000 baris berarti seribu kali bolak-balik ke basis data.
+    # Kursor yang sudah berjalan menolak `batch_size()`, padahal ukuran itu dibaca lagi di setiap permintaan lanjutannya.
+    kursor.delegate.__dict__["_Cursor__batch_size"] = max(KIRIMAN, n)
     hasil += await asli(kursor, max(PAGAR - n, 0) + 1)
     if len(hasil) > max(PAGAR, n):
         logger.error("Bacaan dihentikan: %s melewati %s baris dari %s", tempat, PAGAR, koleksi)

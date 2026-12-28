@@ -184,10 +184,11 @@ async def _masuk(session: Dict[str, Any], terbuka: Dict[str, Any], tanda: str) -
 
 
 async def tambah_pindai(session: Dict[str, Any], scan: Dict[str, Any], terbuka: Dict[str, Any]) -> bool:
-    """Simpan satu pindaian baru. False = roll atau kode itu sudah tercatat, atau sesinya tidak terbuka lagi."""
+    """Simpan satu pindaian baru. False = TIDAK tersimpan: roll atau kode itu sudah tercatat, atau sesi atau cakupannya baru saja berubah."""
     if not terpisah(session):
         kembar = {"roll_id": scan["roll_id"]} if scan.get("roll_id") else {"roll_id": "", "code": scan["code"]}
-        r = await db[SESI].update_one({**terbuka, "roll_count.scans": {"$not": {"$elemMatch": kembar}}},
+        # `snapshot_at` = cakupannya masih yang dinilai tadi: raknya sudah diperiksa terhadap cakupan itu
+        r = await db[SESI].update_one({**terbuka, "roll_count.snapshot_at": (session.get("roll_count") or {}).get("snapshot_at"), "roll_count.scans": {"$not": {"$elemMatch": kembar}}},
                                       {"$push": {"roll_count.scans": scan}, "$set": {"updated_at": now_iso()}})
         return r.modified_count == 1
     dok = {**_dok(session["id"], terpisah(session), PINDAI, _kunci(scan), scan, time.time()), "ber_roll": bool(scan.get("roll_id"))}

@@ -1,5 +1,6 @@
 """Cycle count / stock opname router."""
-from typing import Any, Dict, List
+import logging
+from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 from db import db
@@ -17,6 +18,8 @@ from services.lingkup_gudang import lingkup_diminta
 from services import opname_per_pt as opt   # G3-A — satu sesi per gudang, dipecah per PT di belakang (persetujuan ikut)
 from services import cycle_count_state as ccs   # FIX-10 — tabel transisi sesi opname (CAS + riwayat status)
 from input_rules import KNIn, ReasonStr, OptReasonStr, require_reason
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api")
 
@@ -145,7 +148,7 @@ async def list_sessions(request: Request, entity_id: str = "", status: str = "",
         {"$addFields": {"item_count": {"$cond": [{"$isArray": "$items"}, {"$size": "$items"}, 0]},
                         "scan_count": {"$cond": [{"$isArray": "$roll_count.scans"}, {"$size": "$roll_count.scans"}, 0]},
                         "roll_mode": {"$cond": [{"$ifNull": ["$roll_count", False]}, True, False]}, "potret": "$roll_count.potret"}},
-        {"$project": {"_id": 0, "items": 0, "roll_count": 0}}]).to_list(lim)
+        {"$project": {"_id": 0, "items": 0, "roll_count": 0, "hitung_ulang": 0}}]).to_list(lim)
     dipindai = await isi_op.jumlah_pindaian(sessions)
     for s in sessions:
         if s.pop("potret", None):
@@ -173,7 +176,7 @@ async def get_session(session_id: str, request: Request) -> Dict[str, Any]:
                                                               "scans": []}}, ctx)
         kepala["roll_count"] = {k: v for k, v in kepala["roll_count"].items() if k not in ("expected", "scans")}
         return {**{k: v for k, v in kepala.items() if k != "barang_pt_lain"}, "scan_count": rec["pindaian"],
-                **{k: rec[k] for k in ("per_pt", "lanjutan", "tindak_lanjut", "barang_pt_lain") if k in rec}}
+                **{k: rec[k] for k in ("per_pt", "lanjutan", "tindak_lanjut", "hitung_ulang", "barang_pt_lain") if k in rec}}
     session = opt.untuk_pembaca(session, ctx)   # peran per PT: barang PT lain tidak ikut
     rec = await rcs.reconcile(session) if session.get("roll_count") else None
     return {**session, **await opt.rincian_hasil(session, rec)}
@@ -304,7 +307,7 @@ async def submit_session(session_id: str, request: Request) -> Dict[str, Any]:
                 "difference": round(diff, 4),
             })
     # FIX-3a — CAS status asal (dulu R→W `{id}` saja). FIX-10 — lewat tabel `cycle_count_state` + riwayat status.
-    updated = await ccs.transition(session_id, "submit", "submitted", actor_name=actor["name"],
+    updated = await ccs.transition(session_id, "submit", "submitted", actor_name=actor["name"], unset=["hitung_ulang"],
                                    extra_filter={"saga_lock": {"$exists": False}}, set_fields={
         "discrepancies": discrepancies, "submitted_by": actor["name"],
         "submitted_by_id": actor.get("id", ""),   # KF-T6 — pengaju andal untuk kontrol dua orang
@@ -333,7 +336,7 @@ async def reopen_session(session_id: str, request: Request) -> Dict[str, Any]:
     # `updated_at`: isi yang ditulis dihitung dari bacaan di atas — persetujuan yang berjalan di antaranya tidak tertimpa
     updated = await ccs.transition(session_id, "reopen", "open", actor_name=actor["name"], frm=[session["status"]],
                                    set_fields={"items": items, "discrepancies": [], "reopened_by": actor["name"],
-                                               "reopened_at": now_iso()}, unset=["terhenti"],
+                                               "reopened_at": now_iso()}, unset=["terhenti", "hitung_ulang"],
                                    extra_filter={"saga_lock": {"$exists": False}, "updated_at": session.get("updated_at")},
                                    note=f"hitung ulang: {len(recount)} item" if recount else "")
     if not updated:
@@ -350,9 +353,9 @@ async def approve_session(session_id: str, payload: CycleCountApprove, request: 
     if session["status"] != "submitted":
         raise HTTPException(status_code=400, detail="Session belum disubmit")
     if session.get("roll_count"):   # G3-A — opname per roll (kartu persetujuan): koreksinya lewat pintu finalisasi
-        kunci = await _kunci_finalisasi(session_id, RollFinalizePayload(
+        kunci, oleh = await _kunci_finalisasi(session_id, RollFinalizePayload(
             reason=payload.reason or "", zero_cost_reason=payload.zero_cost_reason or ""), request, ("submitted",))
-        return await _finalisasi_sabar(kunci, lambda: _jalankan_finalisasi(kunci))
+        return await _finalisasi_sabar(kunci, lambda: _jalankan_finalisasi(kunci), oleh)
     # KP-T4/KF-T6 — Aturan Persetujuan & pengaju ≠ penyetuju (`kontrol.stok_opname.*`), G3-A: menurut tiap PT pemilik.
     await opt.wajib_semua_pt(session, await entity_ctx(request))
     await opt.periksa_wewenang(session, actor, opt.pt_sesi(session))
@@ -384,7 +387,10 @@ async def lanjutkan_opname(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[
     from services import niat as _niat
     aksi = doc["saga_lock"]["action"]
     kunci = safe_doc(await _niat.ambil_kunci("cycle_count_sessions", doc, aksi))
-    return await (_jalankan_setujui if aksi == "cycle_count_approve" else _jalankan_finalisasi)(kunci)
+    if aksi == "cycle_count_approve":
+        return await _jalankan_setujui(kunci)
+    # PP-05 — servernya mati selagi diterapkan di latar: yang sudah dijanjikan kabar tetap dikabari
+    return await _dengan_kabar(kunci, lambda: _jalankan_finalisasi(kunci), set(kunci["saga_lock"]["niat"].get("kabari") or []))
 
 
 @hak_roll.fakta_sekali()   # G5-B — banyak roll, janjinya dihitung ulang sekali
@@ -543,9 +549,19 @@ async def set_roll_scope(session_id: str, payload: RollScopePayload, request: Re
 
 @router.post("/cycle-count/sessions/{session_id}/roll-scans")
 async def add_roll_scan(session_id: str, payload: RollScanPayload, request: Request) -> Dict[str, Any]:
-    from services import stock_count_roll_service as rcs
     dibuat = dibuat_pada(request)   # G7-T2 — sebelum rollnya dibaca; pindaian bisa lama tersimpan di HP
     actor = await require_permission(request, "inventory", "cycle_count")
+    for _ in range(3):   # PP-05 — ada yang berubah di antara baca dan tulis: dinilai lagi dari keadaan terbaru
+        jawab = await _simpan_pindai(session_id, payload, request, actor, dibuat)
+        if jawab:
+            return jawab
+    raise HTTPException(status_code=409, detail="Opname ini baru saja berubah, jadi pindaian ini belum tersimpan. Pindai lagi.")
+
+
+async def _simpan_pindai(session_id: str, payload: RollScanPayload, request: Request, actor: Dict[str, Any], dibuat: Any) -> Optional[Dict[str, Any]]:
+    """Nilai dan simpan satu pindaian → jawabannya, atau None bila TIDAK tersimpan karena sesinya, cakupannya, atau hitungan roll itu berubah
+    sejak dibaca. `duplicate` hanya dijawab bila rollnya memang sudah tercatat di opname ini."""
+    from services import stock_count_roll_service as rcs
     session = await _load_session(session_id, request, isi=False)
     rc = session.get("roll_count")
     if session["status"] != "open" or not rc:
@@ -594,10 +610,7 @@ async def add_roll_scan(session_id: str, payload: RollScanPayload, request: Requ
         await opt.tolak_bila_roll_berubah(scan, rcs.classify_scan(rc, scan, session["warehouse_id"]), dibuat)
         tersimpan = await isi_op.tambah_pindai(session, scan, _terbuka(session_id))
     if not tersimpan:
-        kini = await _load_session(session_id, request, isi=False)
-        opt.tahan_bila_diputus(kini)   # kuncinya terpasang di antara baca dan tulis
-        await db.cycle_count_sessions.update_one({"id": session_id}, {"$inc": {"roll_count.duplicates": 1}})
-        return {"duplicate": True, "message": "Roll ini sudah discan — scan ganda tidak menambah stok."}
+        return None
     return {"duplicate": False, "scan": {**scan, "kinds": rcs.classify_scan(rc, scan, session["warehouse_id"])}, **await isi_op.jumlah(session)}
 
 
@@ -739,12 +752,12 @@ async def roll_finalize(session_id: str, payload: RollFinalizePayload, request: 
     """Wewenang ACC (inventory.approve_count) + G3-A: Aturan Persetujuan & kontrol dua orang yang sama dengan `approve`,
     dinilai menurut tiap PT pemilik roll; sesi boleh sudah dikirim (`submitted`). SOP OPS-01: salah alamat/asing → pindah alamat, qty beda → koreksi,
     hilang yang sudah dihitung ulang → dihapus, kode tak dikenal + spesifikasi → roll baru. Idempoten per baris."""
-    kunci = await _kunci_finalisasi(session_id, payload, request, ("open", "submitted"))
-    return await _finalisasi_sabar(kunci, lambda: _jalankan_finalisasi(kunci))
+    kunci, oleh = await _kunci_finalisasi(session_id, payload, request, ("open", "submitted"))
+    return await _finalisasi_sabar(kunci, lambda: _jalankan_finalisasi(kunci), oleh)
 
 
-async def _kunci_finalisasi(session_id: str, payload: RollFinalizePayload, request: Request, status: tuple) -> Dict[str, Any]:
-    """Semua pemeriksaan finalisasi, lalu sesinya dikunci bersama niatnya. `status` = keadaan sesi yang boleh diputus pemanggil.
+async def _kunci_finalisasi(session_id: str, payload: RollFinalizePayload, request: Request, status: tuple) -> tuple:
+    """Semua pemeriksaan finalisasi, lalu sesinya dikunci bersama niatnya → (sesi terkunci, id penekan tombolnya). `status` = keadaan sesi yang boleh diputus pemanggil.
     G7-T2 — kartu Setujui hanya memutus hitungan yang sudah dikirim: yang baru saja dibuka kembali untuk dihitung ulang tidak
     ikut diterapkan."""
     from services import stock_count_roll_service as rcs
@@ -793,7 +806,7 @@ async def _kunci_finalisasi(session_id: str, payload: RollFinalizePayload, reque
         precondition={"status": session["status"], "updated_at": session.get("updated_at"), **await isi_op.syarat_kunci(session)},
         niat={"reason": payload.reason.strip(), "zero_cost_reason": payload.zero_cost_reason.strip(),
               "new_rolls": [x.model_dump() for x in payload.new_rolls], "pelaku": _pelaku(actor)})
-    return safe_doc(kunci)
+    return safe_doc(kunci), str(actor.get("id") or "")
 
 
 def _rencana_roll(rec: Dict[str, Any], new_rolls: List[FoundRollSpec]) -> tuple:
@@ -819,17 +832,18 @@ SABAR_FINALISASI = 25.0
 _BERJALAN: set = set()   # rujukan kuat: tugas tanpa rujukan bisa dibuang pengumpul sampah di tengah jalan
 
 
-async def _finalisasi_sabar(kunci: Dict[str, Any], jalankan: Any) -> Dict[str, Any]:
+async def _finalisasi_sabar(kunci: Dict[str, Any], jalankan: Any, oleh: str = "") -> Dict[str, Any]:
     """PP-05 (PG-913) — ribuan roll yang selisih butuh beberapa menit; layarnya dulu putus sebelum selesai dan orangnya mengira gagal. Kini
-    dijawab "sedang disesuaikan" dan diteruskan sampai tuntas. Sesinya tetap terkunci selama itu; bila prosesnya mati atau gagal di tengah,
-    kelanjutannya sama dengan biasanya (`lanjutkan_opname`, catatan `terhenti` di sesinya)."""
+    dijawab "masih disesuaikan" dan diteruskan. Sesinya tetap terkunci selama itu. Hasilnya, apa pun itu, dikabarkan ke `oleh` lewat lonceng
+    (`_dengan_kabar`); janji kabarnya ikut disimpan di niat kuncinya, jadi tetap ditepati pelanjut bila servernya mati (`lanjutkan_opname`)."""
     import asyncio
     from services import pegangan
+    penerima = set(kunci["saga_lock"]["niat"].get("kabari") or [])
 
     async def kerja() -> Dict[str, Any]:
         with pegangan.lingkup():   # kuncinya diperpanjang selama tugas ini hidup, bukan selama permintaannya
             pegangan.pegang_kunci("cycle_count_sessions", kunci)
-            return await jalankan()
+            return await _dengan_kabar(kunci, jalankan, penerima)
     pegangan.lepas("cycle_count_sessions", kunci["id"])
     tugas = asyncio.ensure_future(kerja())
     _BERJALAN.add(tugas)
@@ -837,9 +851,35 @@ async def _finalisasi_sabar(kunci: Dict[str, Any], jalankan: Any) -> Dict[str, A
     selesai, _ = await asyncio.wait({tugas}, timeout=SABAR_FINALISASI)
     if selesai:
         return tugas.result()
-    tugas.add_done_callback(lambda t: t.cancelled() or t.exception())   # galatnya sudah dicatat di sesinya (`opt.terhenti`)
+    penerima.add(oleh or str(kunci["saga_lock"]["niat"]["pelaku"].get("id") or ""))   # sebelum `await` berikutnya: tugasnya belum sempat selesai
+    tugas.add_done_callback(lambda t: t.cancelled() or t.exception())   # sudah dicatat dan dikabarkan `_dengan_kabar`
+    await db.cycle_count_sessions.update_one({"id": kunci["id"], "saga_lock.token": kunci["saga_lock"]["token"]},
+                                             {"$set": {"saga_lock.niat.kabari": sorted(penerima - {""})}})
     return {"status": "diproses", "recount": [], "message": (
-        "Rollnya banyak, jadi stoknya masih disesuaikan di belakang layar. Layar ini boleh ditutup. Statusnya berubah menjadi Disetujui bila sudah selesai.")}
+        "Rollnya banyak, jadi stoknya masih disesuaikan di belakang layar. Layar ini boleh ditutup. Hasilnya dikabarkan lewat lonceng: sudah "
+        "selesai, ada roll yang harus dihitung lagi, atau ada yang gagal.")}
+
+
+async def _dengan_kabar(kunci: Dict[str, Any], jalankan: Any, penerima: set) -> Dict[str, Any]:
+    """Jalankan penerapannya. Bila sudah ada yang menunggu kabarnya (`penerima`, dilihat SESUDAH selesai), hasilnya dikabarkan: selesai, ada
+    yang harus dihitung lagi, atau gagal. Setiap galat tertulis di catatan server."""
+    from services.notification_service import notify_opname_gudang
+    sid, hasil, galat = kunci["id"], None, None
+    try:
+        hasil = await jalankan()
+    except Exception as exc:  # noqa: BLE001 — diteruskan ke pemanggil sesudah dicatat dan dikabarkan
+        galat = exc
+        logger.error("[opname] penerapan %s gagal: %s", sid, exc, exc_info=exc)
+    if penerima:
+        try:
+            sesi = await db.cycle_count_sessions.find_one({"id": sid}, {"_id": 0, "roll_count": 0, "items": 0}) or {}
+            await notify_opname_gudang(sesi, penerima, hitung_lagi=(hasil or {}).get("recount") or [], pesan=(hasil or {}).get("message") or "",
+                                       gagal=galat is not None)
+        except Exception:  # noqa: BLE001 — stoknya sudah benar; kabar yang tidak terkirim hanya dicatat
+            logger.exception("[opname] kabar hasil %s tidak terkirim", sid)
+    if galat:
+        raise galat
+    return hasil
 
 
 @hak_roll.fakta_sekali()   # G5-B — banyak roll, janjinya dihitung ulang sekali
@@ -858,7 +898,7 @@ async def _jalankan_finalisasi(session: Dict[str, Any]) -> Dict[str, Any]:
             adj = await rcs.apply_scan(session, ln, ln["kinds"], actor["name"])
             await isi_op.sesuaikan_pindai(session, ln, adj)
             if adj["status"] == "recount":
-                recount.append(ln.get("roll_no") or ln["code"])
+                recount.append({"roll_no": ln.get("roll_no") or ln["code"], "owner_entity_id": ln.get("owner_entity_id") or ""})
             blocked += adj["status"] == "exception"
         for m in lost:
             adj = await rcs.write_off_missing(session, m, actor["name"])
@@ -867,23 +907,46 @@ async def _jalankan_finalisasi(session: Dict[str, Any]) -> Dict[str, Any]:
             elif adj["status"] == "exception":
                 held += 1
             else:
-                recount.append(m.get("roll_no") or m["roll_id"])
+                recount.append({"roll_no": m.get("roll_no") or m["roll_id"], "owner_entity_id": m.get("owner_entity_id") or ""})
         for ln, sp in found:
             adj = await rcs.create_found_roll(session, ln, sp.model_dump(), actor["name"], biaya_nol)
             await isi_op.sesuaikan_pindai(session, ln, adj)
             if adj["status"] != "applied":
                 gagal.add(ln["id"])
-    except Exception as e:  # noqa: BLE001 — G3-A: catatan operasi per roll melanjutkan yang tertinggal → kunci dilepas
-        raise await opt.terhenti(session_id, token, e, actor["name"]) from e
+        if not recount:
+            tuntas, terterapkan, followup = await _tutup_finalisasi(session, rec, unknown, found, gagal, blocked, held)
+        else:   # butuh pemindaian lagi → sesi yang sudah dikirim terbuka kembali, bersama kuncinya dan daftar rollnya
+            catatan = {"hitung_ulang": {"at": now_iso(), "by": actor["name"], "jumlah": len(recount), "roll": recount}}
+            if not await ccs.transition(session_id, "reopen", "open", actor_name=actor["name"], frm=["submitted"], claimed=True, set_fields=catatan,
+                                        unset=["terhenti"], note=f"hitung ulang: {len(recount)} roll", return_doc=False):
+                await db.cycle_count_sessions.update_one({"id": session_id, "saga_lock.token": token}, {"$set": catatan, "$unset": {"terhenti": ""}})
+                await _saga.release("cycle_count_sessions", session_id, token)
+    except Exception as e:  # noqa: BLE001 — G3-A: catatan operasi per roll melanjutkan yang tertinggal → kunci dilepas. PP-05: begitu juga galat
+        raise await opt.terhenti(session_id, token, e, actor["name"]) from e   # sesudah rollnya diterapkan (opname lanjutan, status akhirnya)
     finally:
         _lupakan(session_id)
-    if recount:   # hitung ulang butuh pemindaian lagi → sesi yang sudah dikirim terbuka kembali, bersama kuncinya
-        if not await ccs.transition(session_id, "reopen", "open", actor_name=actor["name"], frm=["submitted"], claimed=True,
-                                    unset=["terhenti"], note=f"hitung ulang: {len(recount)} roll", return_doc=False):
-            await _saga.release("cycle_count_sessions", session_id, token)
+    if recount:
         out = opt.untuk_layar(await rcs.reconcile(await _terbaru(session_id)))
-        return {**out, "status": "open", "recount": recount,
-                "message": f"{len(recount)} roll berubah sesudah dihitung — scan ulang lalu finalisasi lagi."}
+        return {**out, "status": "open", "recount": [r["roll_no"] for r in recount],
+                "message": f"{len(recount)} roll berubah sesudah dihitung. Pindai lagi roll itu, lalu selesaikan lagi."}
+    if not tuntas:
+        await _saga.mark_failed("cycle_count_sessions", session_id, "status berubah di luar klaim (roll_finalize)")
+        raise HTTPException(status_code=409, detail="Sesi berubah bersamaan — muat ulang (kunci saga terlihat di Kunci Saga).")
+    await audit(actor["name"], "cycle_count_roll_finalized", "cycle_count", session_id,
+                {"applied": len(todo), "written_off": len(lost), "found": len(found), "exceptions": terterapkan, "reason": alasan})
+    done = await _terbaru(session_id)
+    hasil = await _rekonsiliasi(done)
+    return {**hasil, "status": done["status"], "recount": [], "message": hasil["tindak_lanjut"]["kalimat"],
+            **({"followup_session": followup} if followup else {})}
+
+
+async def _tutup_finalisasi(session: Dict[str, Any], rec: Dict[str, Any], unknown: List[Dict[str, Any]], found: List[tuple], gagal: set,
+                            blocked: int, held: int) -> tuple:
+    """Semua roll sudah diterapkan: opname lanjutan untuk yang belum selesai, lalu status akhirnya (tulisan itu mencabut kuncinya).
+    → (statusnya tertulis?, yang belum selesai, opname lanjutannya)."""
+    from services import stock_count_roll_service as rcs
+    session_id, niat = session["id"], session["saga_lock"]["niat"]
+    actor, alasan, biaya_nol = niat["pelaku"], niat["reason"], niat["zero_cost_reason"]
     c, jadi = rec["counts"], {ln["id"] for ln, _ in found} - gagal
     kode = [ln for ln in unknown if ln["id"] not in jadi]
     exceptions = {"missing_unconfirmed": len([m for m in rec["missing"] if not m.get("recount")]),
@@ -893,21 +956,13 @@ async def _jalankan_finalisasi(session: Dict[str, Any]) -> Dict[str, Any]:
     # FIX-3a (B2a OPN-06) — roll hilang yang belum dihitung ulang → sesi turunan "hitung ulang" (bukan dibiarkan).
     # G3-A — begitu juga kode tak dikenal yang belum diisi: tetap menjadi pekerjaan terbuka, tidak ikut tertutup.
     followup = await rcs.create_followup_session(session, rec, actor["name"], kode) if exceptions.get("missing_unconfirmed") or kode else None
-    if not await ccs.transition(
-            session_id, "roll_finalize", "approved_with_exceptions" if exceptions else "approved",
-            actor_name=actor["name"], claimed=True, note=alasan, return_doc=False, unset=["terhenti"],
-            set_fields={"roll_exceptions": exceptions, "approved_by": actor["name"], "approved_at": now_iso(),
-                        "approval_reason": alasan, "zero_cost_reason": biaya_nol,
-                        **({"followup_session_id": followup["id"]} if followup else {})}):
-        await _saga.mark_failed("cycle_count_sessions", session_id, "status berubah di luar klaim (roll_finalize)")
-        raise HTTPException(status_code=409, detail="Sesi berubah bersamaan — muat ulang (kunci saga terlihat di Kunci Saga).")
-    await audit(actor["name"], "cycle_count_roll_finalized", "cycle_count", session_id,
-                {"applied": len(todo), "written_off": len(lost), "found": len(found), "exceptions": exceptions,
-                 "reason": alasan})
-    done = await _terbaru(session_id)
-    hasil = await _rekonsiliasi(done)
-    return {**hasil, "status": done["status"], "recount": [], "message": hasil["tindak_lanjut"]["kalimat"],
-            **({"followup_session": followup} if followup else {})}
+    tuntas = await ccs.transition(
+        session_id, "roll_finalize", "approved_with_exceptions" if exceptions else "approved",
+        actor_name=actor["name"], claimed=True, note=alasan, return_doc=False, unset=["terhenti", "hitung_ulang"],
+        set_fields={"roll_exceptions": exceptions, "approved_by": actor["name"], "approved_at": now_iso(),
+                    "approval_reason": alasan, "zero_cost_reason": biaya_nol,
+                    **({"followup_session_id": followup["id"]} if followup else {})})
+    return bool(tuntas), exceptions, followup
 
 
 # PREP-B — pendaftaran awal gedung (sesi opname ber-mode "registration") — rute /api/registration/...

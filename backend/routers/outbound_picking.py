@@ -78,7 +78,7 @@ async def list_outbound_tasks(request: Request, status: str = None, warehouse_id
         total, tasks = len(ids), await sg.halaman(ids, sk, lim)
     else:
         total = await db.wms_tasks.count_documents(query)
-        tasks = await (db.wms_tasks.find(query, {"_id": 0}).sort("created_at", -1)
+        tasks = await (db.wms_tasks.find(query, {"_id": 0}).sort([("created_at", -1), ("id", -1)])
                        .skip(sk).limit(lim).to_list(lim))
     await sg.lengkapi_kirim(tasks)
     

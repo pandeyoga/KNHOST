@@ -77,6 +77,8 @@ def test_tanpa_urutan_semua_berurutan_terpotong_berpenanda(monkeypatch):
         finally:
             batas_baca._catatan.reset(tanda)
         assert catatan == ["500/1200"]
+        k = db.pp05_angka.find({})   # perkiraan kecil, baris banyak: sisanya dikirim sekaligus, bukan 21 baris sekali jalan
+        assert len(await k.to_list(20)) == 1200 and k.delegate._Cursor__batch_size == batas_baca.KIRIMAN
         monkeypatch.setattr(batas_baca, "PAGAR", 1000)
         with pytest.raises(HTTPException) as e:
             await db.pp05_angka.find({}).to_list(500)
@@ -244,12 +246,14 @@ def test_koreksi_harga_menawarkan_semua_pesanan_terbuka():
         so = lambda i, st, at: {"id": f"pp05_so_{i}", "number": f"PP05-SO-{i}", "entity_id": "pp05_pt", "status": st, "created_at": at, "total_amount": 100.0,  # noqa: E731
                                 "items": [{"product_id": p["id"], "price": 10.0, "quantity": 10}]}
         try:
-            await db.sales_orders.insert_many([so(0, "approved", "2020-01-01")] + [so(i, "done", f"2026-12-{1 + i % 27:02d}") for i in range(1, 560)])
+            await db.sales_orders.insert_many([so(0, "approved", "2020-01-01")] + [so(i, "done" if i % 3 else "cancelled", f"2026-12-{1 + i % 27:02d}") for i in range(1, 560)])
             d = await cis.preview(p["id"], 12.0, entity_id="pp05_pt")
         finally:
             await db.sales_orders.delete_many({"id": {"$regex": "^pp05_"}})
         assert [x["doc_id"] for x in d["editable_documents"]] == ["pp05_so_0"]
-        assert d["summary"]["closed_count"] == 559 and d["summary"]["closed_shown"] == 100
+        r = d["summary"]
+        assert (r["closed_count"], r["closed_shown"], len(d["locked_documents"])) == (559, 100, 100)
+        assert (r["locked_count"], r["note_count"], r["locked_delta_total"]) == (559, 373, 559 * 20.0)   # atas semuanya; yang batal tidak perlu nota
     _run(jalan())
 
 
@@ -302,3 +306,32 @@ def test_transfer_dan_roll_belum_bertag_untuk_hp(admin):
     assert d["total"] == 1 and d["rolls"][0]["id"] == "pp05_roll_699"
     d = requests.get(f"{BASE}/rfid/untagged-rolls", params={"limit": 30, "q": "PP05-"}, headers=admin, timeout=60).json()
     assert d["total"] == 700 and len(d["rolls"]) == 30
+
+
+def test_halaman_bernilai_sama_tidak_menghilangkan_baris(admin):
+    """Enam perjalanan sehari, impor transaksi pada detik yang sama, dan mutasi bertanggal sama: tiap baris tampil tepat sekali di seluruh halaman."""
+    async def siap():
+        await db.vehicle_usage_logs.insert_many([{"id": f"pp05_v_{i}", "number": f"PP05-V-{i}", "entity_id": "ent_ksc", "no_polisi": "B PP05", "total": 10.0, "jarak_tempuh": 1.0,
+                                                  "tanggal": f"2019-02-{1 + i // 6 % 28:02d}"} for i in range(400)])
+        await db.interco_transactions.insert_many([{"id": f"pp05_i_{i}", "number": f"PP05-IC-{i}", "entity_id": "ent_ksc", "role": "seller", "status": "draft", "seller_entity_id": "ent_ksc",
+                                                    "buyer_entity_id": "pp05_b", "created_at": f"2019-01-0{1 + i % 3}T00:00:00+00:00", "items": []} for i in range(300)])
+        await db.inventory_rolls.insert_many([{"id": f"pp05_roll_{i}", "roll_no": f"PP05-{i:04d}", "product_id": "pp05_prod", "warehouse_id": "wh_jakarta", "owner_entity_id": "ent_ksc",
+                                               "status": "available", "length_remaining": 1.0, "unit": "yard", "created_at": "2010-01-01T00:00:00"} for i in range(300)])
+    _run(siap())
+    for alamat, saring, semua in (("vehicle-usage-logs", {"plat": "B PP05"}, 400), ("interco/transactions", {"q": "PP05-IC-"}, 300), ("inventory/rolls", {"product_id": "pp05_prod"}, 300)):
+        for ukuran in (20, 50):
+            ids, n = [], 1
+            while True:
+                d = requests.get(f"{BASE}/{alamat}", params={**saring, "page": n, "page_size": ukuran}, headers=admin, timeout=60).json()
+                ids += [x["id"] for x in d["items"]]
+                n += 1
+                if not d["has_more"]:
+                    break
+            assert (len(ids), len(set(ids)), d["total"]) == (semua, semua, semua), (alamat, ukuran)
+    ids = []
+    while len(ids) < 300:
+        r = requests.get(f"{BASE}/rfid/untagged-rolls", params={"q": "PP05-", "limit": 40, "skip": len(ids)}, headers=admin, timeout=60).json()["rolls"]
+        ids += [x["id"] for x in r]
+        assert r
+    assert len(set(ids)) == 300
+

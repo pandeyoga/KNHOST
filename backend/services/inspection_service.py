@@ -2056,7 +2056,7 @@ async def list_inspections(scope: Dict[str, Any], *, kind: str = "", status: str
     if hold_only:
         flt = _with_hold(flt)   # R8 — sama dengan antrean `inspection_hold` (dulu `lines.hold` saja)
     total = await db[COLL].count_documents(flt)
-    rows = await db[COLL].find(flt, {"_id": 0}).sort("created_at", -1) \
+    rows = await db[COLL].find(flt, {"_id": 0}).sort([("created_at", -1), ("id", -1)]) \
         .skip(int(skip)).limit(int(limit)).to_list(int(limit))
     return [safe_doc(r) for r in rows], int(total)
 

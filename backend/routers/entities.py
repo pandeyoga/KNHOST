@@ -127,7 +127,7 @@ async def list_entities(
     full = await has_permission(user, "entity", "view")
     query = _entity_query(status, type, q, include_test)
     rows = await db.business_entities.find(query, {"_id": 0}).sort(
-        "created_at", 1).skip(offset).limit(limit).to_list(limit)
+        [("created_at", 1), ("id", 1)]).skip(offset).limit(limit).to_list(limit)
     out: List[Dict[str, Any]] = []
     for row in rows:
         item = await _entity_out(row)      # KP-T1 — `currency` dari registry; kunci S2 tetap 14

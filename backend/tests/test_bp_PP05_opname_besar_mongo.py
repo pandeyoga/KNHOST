@@ -51,6 +51,7 @@ async def _sapu():
     await db.cycle_count_lines.delete_many({"session_id": {"$in": sesi}})
     await db.journal_entries.delete_many({"source_type": "cycle_count_variance", "source_id": {"$regex": "|".join(sesi) or "^$"}})
     await db.cycle_count_sessions.delete_many({"warehouse_id": WH})
+    await db.notifications.delete_many({"type": "opname_gudang_hasil", "doc_id": {"$in": sesi}})
     for k in ("inventory_rolls", "inventory_movements", "inventory_balances"):
         await db[k].delete_many({"warehouse_id": WH})
     await db.warehouses.delete_many({"id": WH})
@@ -295,3 +296,181 @@ def test_saringan_pt_menemukan_opname_besar(orang):
         assert await cocok(await opt.saring_pt("ent_ksc")) == 1
         assert await cocok(await opt.saring_pt("pp05o_tidak_ada")) == 0
     _run(jalan())
+
+
+# ─── Penerapan yang diteruskan di latar: hasilnya selalu dikabarkan ────────────────────────────────────────────────
+async def _aplikasi(fn, *surel):
+    """Panggil rute lewat aplikasi di proses ini (bukan server uji), supaya langkahnya bisa disela."""
+    import httpx
+    import server
+    h = [_masuk(e) for e in surel]
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app, raise_app_exceptions=False), base_url="http://uji", timeout=280) as c:
+        return await fn(c, *h)
+
+
+async def _tuntas(cc):
+    while cc._BERJALAN:   # noqa: SLF001
+        await asyncio.gather(*list(cc._BERJALAN), return_exceptions=True)   # noqa: SLF001
+
+
+def _kabar(sid):
+    async def baca():
+        return [n async for n in db.notifications.find({"type": "opname_gudang_hasil", "doc_id": sid}, {"_id": 0}).sort("created_at", 1)]
+    return _run(baca())
+
+
+ALASAN = {"reason": "hasil hitung diperiksa"}
+URL = "/api/cycle-count/sessions"
+
+
+@pytest.mark.parametrize("rusak", ["roll", "lanjutan", "berubah"])
+def test_hasil_di_latar_dikabarkan_apa_pun_itu(orang, monkeypatch, caplog, rusak):
+    """Galat di roll ke-3, galat sesudah semua roll diterapkan, dan satu roll berubah sesudah dihitung: penyetujunya dikabari, kuncinya lepas,
+    galatnya ada di catatan server, dan menekan lagi menuntaskannya tanpa menyesuaikan stok dua kali."""
+    from routers import cycle_count as cc
+    from services import stock_count_roll_service as rcs
+    admin, _ = orang
+    sid = _buka(admin, 1001)
+    for i in range(6):
+        assert _pindai(admin, sid, i, ukur=45).status_code == 200
+    assert requests.post(f"{SESI}/{sid}/submit", headers=admin, timeout=60).status_code == 200
+    if rusak == "berubah":
+        _run(db.inventory_rolls.update_one({"id": "pp05o_r00004"}, {"$set": {"length_remaining": 44.0}}))
+    nama, ke = {"roll": ("apply_scan", 3), "lanjutan": ("create_followup_session", 1)}.get(rusak, ("apply_scan", 0))
+    asli, n = getattr(rcs, nama), {"n": 0}
+
+    async def sela(*a, **k):
+        n["n"] += 1
+        await asyncio.sleep(0.01)
+        if n["n"] == ke:
+            raise RuntimeError("galat uji PP-05")
+        return await asli(*a, **k)
+    monkeypatch.setattr(rcs, nama, sela)
+    monkeypatch.setattr(cc, "SABAR_FINALISASI", 0.02)
+
+    async def setujui(c, m):
+        r = await c.post(f"{URL}/{sid}/approve", json=ALASAN, headers=m)
+        await _tuntas(cc)
+        return r
+    r = _run(_aplikasi(setujui, "manager@kainnusantara.id"))
+    assert r.status_code == 200 and r.json()["status"] == "diproses", r.text[:300]
+    assert "lonceng" in r.json()["message"] and "Disetujui" not in r.json()["message"]
+    s, mutasi, _ = _run(_keadaan(sid))
+    [k] = _kabar(sid)
+    assert k["recipient_user"] and k["doc_type"] == "cycle_count" and "saga_lock" not in s
+    lihat = requests.get(f"{SESI}/{sid}", headers=admin, timeout=60).json()
+    if rusak == "berubah":
+        assert s["status"] == "open" and s["hitung_ulang"]["jumlah"] == 1 and s["hitung_ulang"]["roll"][0]["roll_no"] == "PP05O-00004"
+        assert "1 roll harus dihitung lagi" in k["title"] and "PP05O-00004" in k["body"] and mutasi == 5
+        assert (lihat["hitung_ulang"]["jumlah"], lihat["hitung_ulang"]["roll"]) == (1, ["PP05O-00004"])
+        assert _pindai(admin, sid, 4, ukur=43).json()["duplicate"] is False   # dihitung lagi: catatannya hilang sendiri
+        assert requests.get(f"{SESI}/{sid}", headers=admin, timeout=60).json()["hitung_ulang"] is None
+        assert requests.post(f"{SESI}/{sid}/submit", headers=admin, timeout=60).status_code == 200
+    else:
+        assert s["status"] == "submitted" and s["terhenti"]["sebab"] and "belum selesai" in k["title"] and "terhenti" in lihat
+        assert any("galat uji PP-05" in str(x.exc_info) or "galat uji PP-05" in x.getMessage() or (x.exc_text and "galat uji PP-05" in x.exc_text) for x in caplog.records)
+    r = _run(_aplikasi(setujui, "manager@kainnusantara.id"))   # ditekan lagi
+    assert r.status_code == 200, r.text[:300]
+    s, mutasi, jurnal = _run(_keadaan(sid))
+    assert s["status"] == "approved_with_exceptions" and (mutasi, jurnal) == (6, 6) and not {"terhenti", "hitung_ulang", "saga_lock"} & set(s)
+    assert "selesai disesuaikan" in _kabar(sid)[-1]["title"] or r.json()["status"] != "diproses"
+
+
+def test_server_mati_selagi_di_latar_dilanjutkan_dan_tetap_dikabarkan(orang, monkeypatch):
+    from routers import cycle_count as cc
+    from services import niat, stock_count_roll_service as rcs
+    admin, _ = orang
+    sid = _buka(admin, 1001)
+    for i in range(6):
+        assert _pindai(admin, sid, i, ukur=45).status_code == 200
+    assert requests.post(f"{SESI}/{sid}/submit", headers=admin, timeout=60).status_code == 200
+    asli, n = rcs.apply_scan, {"n": 0}
+
+    async def lambat(*a, **k):
+        n["n"] += 1
+        await asyncio.sleep(0.05 if n["n"] < 4 else 30)
+        return await asli(*a, **k)
+    monkeypatch.setattr(rcs, "apply_scan", lambat)
+    monkeypatch.setattr(cc, "SABAR_FINALISASI", 0.05)
+
+    async def mati(c, m):
+        r = await c.post(f"{URL}/{sid}/approve", json=ALASAN, headers=m)
+        while n["n"] < 4:
+            await asyncio.sleep(0.02)
+        for t in list(cc._BERJALAN):   # noqa: SLF001 — prosesnya hilang: tidak ada yang sempat membereskan
+            t.cancel()
+        await asyncio.sleep(0.1)
+        return r
+    assert _run(_aplikasi(mati, "manager@kainnusantara.id")).json()["status"] == "diproses"
+    s, mutasi, _ = _run(_keadaan(sid))
+    assert mutasi == 3 and s["saga_lock"]["niat"]["kabari"] and _kabar(sid) == []
+    monkeypatch.setattr(rcs, "apply_scan", asli)
+    _run(db.cycle_count_sessions.update_one({"id": sid}, {"$set": {"saga_lock.started_at": "2026-12-28T00:00:00+00:00"}}))
+    _run(niat.lanjutkan_kunci("cycle_count_sessions", sid))   # penyapu
+    s, mutasi, jurnal = _run(_keadaan(sid))
+    assert s["status"] == "approved_with_exceptions" and (mutasi, jurnal) == (6, 6)
+    assert ["selesai disesuaikan" in k["title"] for k in _kabar(sid)] == [True]
+
+
+def test_dua_penyetuju_bersamaan_satu_penerapan_satu_kabar(orang, monkeypatch):
+    from routers import cycle_count as cc
+    admin, _ = orang
+    sid = _buka(admin, 1001)
+    for i in range(6):
+        assert _pindai(admin, sid, i, ukur=45).status_code == 200
+    assert requests.post(f"{SESI}/{sid}/submit", headers=admin, timeout=60).status_code == 200
+    monkeypatch.setattr(cc, "SABAR_FINALISASI", 0.001)
+
+    async def bareng(c, m, d):
+        rs = await asyncio.gather(*[c.post(f"{URL}/{sid}/approve", json=ALASAN, headers=h) for h in (m, d, m)])
+        await _tuntas(cc)
+        return rs
+    rs = _run(_aplikasi(bareng, "manager@kainnusantara.id", "manager@kainnusantara.id"))
+    assert sorted(r.status_code for r in rs) == [200, 409, 409], [r.text[:120] for r in rs]
+    s, mutasi, jurnal = _run(_keadaan(sid))
+    assert s["status"] == "approved_with_exceptions" and (mutasi, jurnal) == (6, 6) and len(_kabar(sid)) == 1
+
+
+# ─── Pindaian yang tidak tersimpan tidak pernah dijawab "sudah dipindai" ───────────────────────────────────────────
+def test_cakupan_diganti_di_antara_baca_dan_tulis_pindaian(orang, monkeypatch):
+    admin, _ = orang
+    sid = _buka(admin, 1001)
+    asli, n = isi_op.muat_roll, {"n": 0}
+
+    async def jalan(c, a):
+        async def sela(*x, **k):
+            hasil = await asli(*x, **k)
+            n["n"] += 1
+            if n["n"] == 1:
+                assert (await c.post(f"{URL}/{sid}/roll-scope", json={"node_id": "pp05o_z"}, headers=a)).status_code == 200
+            return hasil
+        monkeypatch.setattr(isi_op, "muat_roll", sela)
+        return await c.post(f"{URL}/{sid}/roll-scans", json={"code": "PP05O-00003", "bin_id": RAK[0], "measured_qty": 45}, headers=a)
+    r = _run(_aplikasi(jalan, "admin@kainnusantara.id"))
+    assert r.status_code == 200 and r.json()["duplicate"] is False and r.json()["scanned_rolls"] == 1
+    assert _run(db.cycle_count_lines.count_documents({"session_id": sid, "jenis": "pindai"})) == 1
+    assert _pindai(admin, sid, 3, ukur=45).json()["duplicate"] is True   # yang memang tersimpan
+
+
+@pytest.mark.parametrize("n, jeda", [(1001, 0.0), (1001, 0.1), (1001, 0.25), (40, 0.0), (40, 0.05)])
+def test_memindai_bersamaan_dengan_mengganti_cakupan(orang, n, jeda):
+    """Lima orang memindai selagi orang lain mengganti bagiannya: jawaban "duplicate" hanya untuk roll yang tersimpan, yang tersimpan tepat satu."""
+    admin, manajer = orang
+    sid = _buka(admin, n)
+
+    def ganti():
+        time.sleep(jeda)
+        return requests.post(f"{SESI}/{sid}/roll-scope", json={"node_id": "pp05o_z"}, headers=manajer, timeout=120).status_code
+    with ThreadPoolExecutor(6) as ex:
+        g = ex.submit(ganti)
+        rs = list(ex.map(lambda i: (i // 2, _pindai(admin, sid, i // 2, ukur=45)), range(10)))
+        assert g.result() in (200, 409)
+    s = _run(isi_op.muat(_run(db.cycle_count_sessions.find_one({"id": sid}, {"_id": 0}))))
+    ada = [x["roll_id"] for x in s["roll_count"]["scans"]]
+    assert len(ada) == len(set(ada))
+    for i, r in rs:
+        if r.status_code == 200:
+            assert f"pp05o_r{i:05d}" in ada, r.json()
+        else:
+            assert r.status_code == 409, r.text
+    assert len(ada) == sum(1 for _, r in rs if r.status_code == 200 and not r.json()["duplicate"])

@@ -117,7 +117,7 @@ export default function ImpactPicker({ selectedEntity, canApply }) {
         {plan && (
           <p data-testid="cfg-impact-summary">
             Harga {rp(plan.price_now)} menjadi <b>{rp(plan.price_new)}</b>, <span className={warna(plan.price_delta)}>{beda(plan.price_delta)} ({idNum(plan.price_delta_pct)}%)</span>.
-            {" "}Bisa dikoreksi {plan.summary.editable_count} dokumen, total dampak {rp(plan.summary.editable_delta_total)}. Perlu Nota Kredit atau Debit {plan.summary.locked_count} dokumen.
+            {" "}Bisa dikoreksi {plan.summary.editable_count} dokumen, total dampak {rp(plan.summary.editable_delta_total)}. Perlu Nota Kredit atau Debit {plan.summary.note_count.toLocaleString("id-ID")} dokumen.
           </p>
         )}
       </Langkah>
@@ -159,7 +159,7 @@ export default function ImpactPicker({ selectedEntity, canApply }) {
 
           {locked.length > 0 && (
             <div data-testid="cfg-impact-locked">
-              <h4 className="font-semibold">Tidak bisa dikoreksi di sini ({locked.length})</h4>
+              <h4 className="font-semibold">Tidak bisa dikoreksi di sini ({plan.summary.locked_count.toLocaleString("id-ID")})</h4>
               <p className="text-kn-text-2">Angka dokumen yang sudah terbit tidak diubah. Koreksinya lewat Nota Kredit atau Debit.
                 {plan.summary.closed_count > plan.summary.closed_shown && ` Menampilkan ${plan.summary.closed_shown} terbaru dari ${plan.summary.closed_count.toLocaleString("id-ID")} pesanan yang sudah selesai atau batal.`}</p>
               <ul className="mt-1 list-disc space-y-0.5 pl-5">

@@ -399,7 +399,7 @@ async def list_sheets(query: Dict[str, Any], *, page: int = 1, page_size: int = 
     size = max(1, min(100, int(page_size or 25)))
     total = await db.incentive_sheets.count_documents(query)
     rows = await db.incentive_sheets.find(query, {"_id": 0, "history": 0}).sort(
-        [("created_at", -1), ("number", -1)]).skip((page - 1) * size).limit(size).to_list(size)
+        [("created_at", -1), ("number", -1), ("id", -1)]).skip((page - 1) * size).limit(size).to_list(size)
     return {"items": [sheet_out(r, False, snapshot=False) for r in rows], "total": total, "page": page,
             "page_size": size}
 

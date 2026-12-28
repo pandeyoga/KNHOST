@@ -27,6 +27,8 @@ from dependencies import audit
 CLOSED_SO_STATUSES = {"cancelled", "expired", "done", "delivered", "shipped", "picked"}
 # Field yang tidak diikutkan sidik jari (berubah wajar tanpa perubahan nilai bisnis).
 FINGERPRINT_SKIP = {"_id"}
+#: Pesanan yang tidak jadi: tidak ada tagihannya, jadi tidak ada yang perlu dikoreksi dengan nota.
+BATAL_SO_STATUSES = {"cancelled", "expired"}
 #: Pesanan yang sudah selesai atau batal hanya ditampilkan sebanyak ini (terbaru); jumlah semuanya disebut (`closed_count`).
 CONTOH_SELESAI = 100
 
@@ -48,6 +50,22 @@ async def _banyak_faktur(order_ids: List[str]) -> Dict[str, int]:
         async for r in db.invoices.aggregate([{"$match": {"order_id": {"$in": bagian}}}, {"$group": {"_id": "$order_id", "n": {"$sum": 1}}}]):
             out[r["_id"]] = r["n"]
     return out
+
+
+async def _dampak_tertutup(saring: Dict[str, Any], product_id: str, new_price: float) -> Tuple[int, int, float]:
+    """(jumlah pesanan yang sudah selesai atau batal, yang perlu nota, total selisihnya) atas SEMUANYA, dihitung database."""
+    jumlah, nota, delta = 0, 0, 0.0
+    async for r in db.sales_orders.aggregate([
+            {"$match": saring}, {"$group": {"_id": "$status", "n": {"$sum": 1}}}]):
+        jumlah += r["n"]
+        nota += 0 if str(r["_id"] or "").lower() in BATAL_SO_STATUSES else r["n"]
+    async for r in db.sales_orders.aggregate([
+            {"$match": saring}, {"$project": {"_id": 0, "items.product_id": 1, "items.quantity": 1, "items.price": 1}}, {"$unwind": "$items"},
+            {"$match": {"items.product_id": product_id}},
+            {"$group": {"_id": None, "qty": {"$sum": "$items.quantity"},
+                        "kini": {"$sum": {"$multiply": [{"$ifNull": ["$items.quantity", 0]}, {"$ifNull": ["$items.price", 0]}]}}}}]):
+        delta = round(new_price * float(r["qty"] or 0) - float(r["kini"] or 0), 2)
+    return jumlah, nota, delta
 
 
 def _line_preview(items: List[Dict[str, Any]], product_id: str, old_price: float,
@@ -135,6 +153,9 @@ async def preview(product_id: str, new_price: float, current_doc_id: str = "",
         else:
             editable.append(row)
 
+    # PP-05 — angka ringkasannya atas semua pesanan, bukan atas contoh yang ditampilkan
+    tutup, nota_tutup, delta_tutup = await _dampak_tertutup(selesai, product_id, new_price)
+    terbuka_terkunci = [d for d in locked if d["status"] not in CLOSED_SO_STATUSES]
     default_selected = [d["doc_id"] for d in editable if d["doc_id"] == current_doc_id]
     return {
         "product": {"id": product["id"], "sku": product.get("sku", ""),
@@ -148,10 +169,10 @@ async def preview(product_id: str, new_price: float, current_doc_id: str = "",
         "default_selected": default_selected,
         "summary": {
             "editable_count": len(editable),
-            "locked_count": len(locked),
-            "closed_count": (tutup := await db.sales_orders.count_documents(selesai)), "closed_shown": min(tutup, CONTOH_SELESAI),
+            "locked_count": len(terbuka_terkunci) + tutup, "note_count": len(terbuka_terkunci) + nota_tutup,
+            "closed_count": tutup, "closed_shown": min(tutup, CONTOH_SELESAI),
             "editable_delta_total": round(sum(d["delta"] for d in editable), 2),
-            "locked_delta_total": round(sum(d["delta"] for d in locked), 2),
+            "locked_delta_total": round(sum(d["delta"] for d in terbuka_terkunci) + delta_tutup, 2),
             "default_selected_count": len(default_selected),
         },
         "policy": ("Default: HANYA dokumen yang sedang Anda buka yang tercentang. "

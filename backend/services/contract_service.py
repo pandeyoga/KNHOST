@@ -27,6 +27,7 @@ from typing import Any, Dict, List, Optional
 import domain_registry as dr
 from core_utils import new_id, next_doc_number, now_iso, parse_decimal, safe_doc, rupiah
 from db import db
+from pagination import urut_pasti
 from services import atomic_claim, pintu_status, simpan_usang
 from services import uom_service
 from services.book_date import tanggal_buku
@@ -345,7 +346,7 @@ async def list_contracts(query: Dict[str, Any], *, q: str = "", limit: int = 200
     flt = await saring_cari(COLL, query, q, CARI)
     field = sort.lstrip("-") or "created_at"
     direction = -1 if sort.startswith("-") else 1
-    rows = await db[COLL].find(flt, {"_id": 0}).sort(field, direction) \
+    rows = await db[COLL].find(flt, {"_id": 0}).sort(urut_pasti(field, direction)) \
         .skip(max(skip, 0)).limit(max(min(limit, 500), 1)).to_list(500)
     return [untuk_layar(r) for r in rows]
 

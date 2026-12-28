@@ -442,7 +442,7 @@ async def list_deliveries(scope: Dict[str, Any], status: str = "", q: str = "",
                           active_only: bool = False, *, skip: int = 0, limit: Optional[int] = LIST_DEFAULT) -> List[Dict[str, Any]]:
     """`limit=None` = semuanya (untuk yang menghitung angka)."""
     query = _list_query(scope, status, q, order_id, driver_user_id, mode, active_only)
-    kursor = db[COLL].find(query, {"_id": 0}).sort("created_at", -1).skip(max(0, int(skip or 0)))
+    kursor = db[COLL].find(query, {"_id": 0}).sort([("created_at", -1), ("id", -1)]).skip(max(0, int(skip or 0)))
     rows = await (kursor.to_list(None) if limit is None else kursor.limit(max(1, min(int(limit or LIST_DEFAULT), LIST_MAX))).to_list(LIST_MAX))
     if driver_user_id:
         # Tugas sopir: urutan rute manual dulu (route_order), lalu ETA terdekat, lalu terbaru.

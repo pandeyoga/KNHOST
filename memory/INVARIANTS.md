@@ -490,5 +490,8 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   `.limit(n)` = memang sekian baris. Bacaan yang sengaja memotong koleksi stok, uang, atau putusan ditandai di kodenya: `# daftar:`, `# contoh:`,
   atau `# bergilir:` beserta alasannya; yang lama tercatat di `scripts/guardrails/baselines/bacaan_lengkap.json` dan hanya boleh menyusut. Isi opname lebih dari 1.000 roll disimpan satu dokumen
   per roll di `cycle_count_lines` lewat satu pintu, `services/isi_opname.py`; pembaca lain memakai `isi_opname.muat`, bukan `roll_count.expected` atau `roll_count.scans` langsung.
+  Daftar berhalaman selalu berpemecah seri: `pagination.fetch_page` menambahkannya sendiri, bacaan `.skip()` lain mengakhiri urutannya di `id` (`urut_pasti`); tanpa itu
+  baris bertanggal sama tertukar tempat antar halaman dan sebagian tidak pernah tampil. Pekerjaan yang diteruskan di belakang layar (`_finalisasi_sabar`) mengabarkan hasilnya
+  apa pun itu lewat lonceng, juga bila servernya mati dan diteruskan penyapu. Pindaian opname hanya dijawab `duplicate` bila memang tersimpan.
   Pemeriksa: `scripts/guardrails/verify_bacaan_lengkap.py` (+ `--self-test`, `--lapor`). Uji: `tests_mem/test_GB_G5-D_batas.py`,
   `tests/test_bp_PP05_bacaan_lengkap_mongo.py`, `tests/test_bp_PP05_opname_besar_mongo.py` (MongoDB asli).

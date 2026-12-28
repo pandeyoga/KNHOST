@@ -17,6 +17,11 @@ menentukan stok, uang, atau putusan:
   # contoh: <alasan>      beberapa baris sebagai contoh atau pratinjau, dan layarnya menyebutnya contoh
   # bergilir: <alasan>    pekerjaan latar; sisanya dikerjakan putaran berikutnya
 
+  seri     find(…)….skip(…) tanpa pemecah seri: urutannya wajib berakhir di `id` (`pagination.urut_pasti`, atau ditulis `("id", …)`)
+
+Bentuk `seri` berlaku untuk SEMUA koleksi dan tidak bisa ditandai: baris bernilai sama tertukar tempat antar halaman, jadi sebagian tidak
+pernah tampil. Agregasi berhalaman (`$skip`) mengurut sampai `id` atau kunci kelompoknya.
+
 Yang sudah ada saat aturan ini dibuat (28 Des 2026) sudah diperiksa satu per satu dan dicatat di `baselines/bacaan_lengkap.json`; catatan itu
 hanya boleh menyusut. Untuk membaca semuanya: `to_list(None)`, `batas_baca.lengkap(...)`, atau `services/muat_data.per_kelompok`.
 
@@ -118,6 +123,17 @@ def periksa(sumber: str, berkas: str = "contoh.py") -> List[Temuan]:
 
     out: List[Temuan] = []
 
+    def berseri(urut: Optional[ast.Call]) -> bool:
+        """Urutannya berakhir di kolom unik: `id`/`_id` tertulis, `urut_pasti(...)`, atau tetapan modul yang memuatnya."""
+        if urut is None:
+            return False
+        for x in [a for u in urut.args for a in ast.walk(u)]:
+            if isinstance(x, ast.Constant) and x.value in ("id", "_id") or isinstance(x, ast.Name) and (x.id == "urut_pasti" or x.id in tetapan_seri):
+                return True
+        return False
+    tetapan_seri = {t.id for n in pohon.body if isinstance(n, ast.Assign) for t in n.targets if isinstance(t, ast.Name)
+                    and any(isinstance(x, ast.Constant) and x.value in ("id", "_id") for x in ast.walk(n.value))}
+
     def catat(n: ast.AST, kol: str, bentuk: str, ukuran: ast.AST) -> None:
         if kol.startswith("[") or kol.startswith(PUTUSAN):
             out.append(Temuan(berkas, n.lineno, fungsi(n), kol, bentuk, ast.unparse(ukuran), tanda(n)))
@@ -129,6 +145,10 @@ def periksa(sumber: str, berkas: str = "contoh.py") -> List[Temuan]:
             buka, langkah = pangkal(n.func.value)
             if buka is not None and _memotong(n.args[0]) and "skip" not in langkah:
                 catat(n, koleksi(buka), "limit", n.args[0])
+        elif n.func.attr == "skip" and n.args:
+            buka, langkah = pangkal(n.func.value)
+            if buka is not None and buka.func.attr == "find" and not berseri(langkah.get("sort")):
+                out.append(Temuan(berkas, n.lineno, fungsi(n), koleksi(buka), "seri", ast.unparse(langkah["sort"].args[0]) if "sort" in langkah else "tanpa urutan", ""))
         elif n.func.attr == "to_list":
             buka, langkah = pangkal(n.func.value)
             ukuran = n.args[0] if n.args else next((k.value for k in n.keywords if k.arg == "length"), None)
@@ -188,6 +208,10 @@ def main() -> int:
     temuan, tercatat = semua_temuan(), dasar()
     g.bump(len(temuan))
     for t in nilai(temuan, tercatat):
+        if t.bentuk == "seri":
+            g.add(f"backend/{t.berkas}:{t.baris} {t.fungsi}() membagi {t.koleksi} per halaman tetapi urutannya ({t.ukuran}) bisa seri, jadi ada baris yang "
+                  "tidak pernah tampil. Pakai pagination.fetch_page, urut_pasti(...), atau akhiri urutannya dengan (\"id\", arah).")
+            continue
         g.add(f"backend/{t.berkas}:{t.baris} {t.fungsi}() hanya membaca {t.ukuran} baris dari {t.koleksi} ({t.bentuk}). Bila hasilnya dihitung atau "
               "menentukan sesuatu: baca semuanya dengan to_list(None). Bila memang daftar untuk dilihat: tandai `# daftar: <alasan>`.")
     ada: Set[str] = {t.kunci for t in temuan}
@@ -234,7 +258,10 @@ KASUS = [
     ("memeriksa ada tidaknya", 'async def f():\n    x = await db.vendor_bills.find({}).sort("a", 1).to_list(5)', 0),
     ("ditandai di kalimatnya", 'async def f():\n    x = await db.vendor_bills.find({}).sort("a", 1).to_list(200)  # daftar: dua ratus tagihan terbaru', 0),
     ("ditandai di atasnya", 'async def f():\n    # contoh: lima puluh nomor untuk pesan\n    x = await db.vendor_bills.find({}).sort(\n        "a", 1).to_list(50)', 0),
-    ("satu halaman", 'async def f(p):\n    x = await db.vendor_bills.find({}).sort("a", 1).skip(p * 50).limit(50).to_list(50)', 0),
+    ("satu halaman", 'async def f(p):\n    x = await db.vendor_bills.find({}).sort([("a", 1), ("id", 1)]).skip(p * 50).limit(50).to_list(50)', 0),
+    ("halaman tanpa pemecah seri", 'async def f(p):\n    x = await db.notifications.find({}).sort("tanggal", -1).skip(p).limit(20).to_list(20)  # daftar: dua puluh terbaru', 1),
+    ("halaman tanpa urutan", "async def f(p):\n    x = await db.vendor_bills.find({}).skip(p).limit(20).to_list(20)", 1),
+    ("halaman berpemecah seri", 'S = [("a", 1), ("id", 1)]\nasync def f(p, u):\n    a = db.x.find({}).sort(S).skip(p)\n    b = db.x.find({}).sort(urut_pasti(u)).skip(p)\n    c = db.x.find({}).sort([("a", 1), ("id", 1)]).skip(p)', 0),
     ("koleksi yang tidak menentukan", 'async def f():\n    x = await db.notifications.find({}).sort("a", 1).to_list(200)', 0),
 ]
 

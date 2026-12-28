@@ -362,7 +362,7 @@ async def list_orders(scope_ids: List[str], warehouse_id: Optional[str],
                       status: Optional[str], limit: int = 100,
                       extra: Optional[Dict[str, Any]] = None, skip: int = 0) -> List[Dict[str, Any]]:
     q = _orders_query(scope_ids, warehouse_id, status, extra)
-    orders = await db.putaway_orders.find(q, {"_id": 0}).sort("created_at", -1).skip(max(0, int(skip or 0))).limit(limit).to_list(limit)
+    orders = await db.putaway_orders.find(q, {"_id": 0}).sort([("created_at", -1), ("id", -1)]).skip(max(0, int(skip or 0))).limit(limit).to_list(limit)
     # FIX-3a (B3b FRM-10, K-B3b-09) — layar menampilkan tombol simulasi HANYA untuk PT bermode simulasi RFID.
     sim = {e: await simulation_on(e) for e in {o.get("owner_entity_id") or "" for o in orders}}
     return [{**safe_doc(o), "rfid_simulation": sim.get(o.get("owner_entity_id") or "", False)} for o in orders]

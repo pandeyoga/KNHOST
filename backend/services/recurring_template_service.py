@@ -309,7 +309,7 @@ async def daftar(kind: str, scope: Dict[str, Any], status: str = "", page: int =
     page = max(1, int(page or 1))
     page_size = max(1, min(int(page_size or 20), 100))
     total = await db[COLL].count_documents(q)
-    rows = await db[COLL].find(q, {"_id": 0}).sort([("status", 1), ("name", 1)]).skip((page - 1) * page_size) \
+    rows = await db[COLL].find(q, {"_id": 0}).sort([("status", 1), ("name", 1), ("id", 1)]).skip((page - 1) * page_size) \
         .to_list(page_size)
     ids = [r["id"] for r in rows]
     draf = await _draf_terakhir(kind, ids)

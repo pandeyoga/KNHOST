@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import http from "axios";
 import MobileWarehouseApp from "../../MobileWarehouseApp";
 import RollReconcileTable from "../../../inventory/RollReconcileTable";
+import { CatatanOpname } from "../../../inventory/OpnamePerPt";
 import { setAccessContext } from "../../../../config/roles";
 import { EntityScopeProvider } from "../../../../context/EntityScopeContext";
 
@@ -103,4 +104,11 @@ test("hasil opname besar di komputer: baris per halaman, saringannya dikerjakan 
   expect(teks("roll-reconcile-halaman-bar")).toContain("dari 3804 roll");
   expect(q("roll-reconcile-halaman-export")).not.toBeNull();   // seluruh hasilnya bisa diunduh, bukan hanya halaman ini
   expect(panggilan("/api/cycle-count/sessions/cb1/roll-reconcile").every((p) => p.page)).toBe(true);
+});
+
+test("roll yang berubah sesudah dihitung disebut nomornya di opnamenya, yang panjang diringkas", async () => {
+  const roll = [...Array(23)].map((_, i) => `RL-${i}`);
+  await render(<CatatanOpname session={{ status: "open", roll_count: {}, hitung_ulang: { jumlah: 23, roll } }} />);
+  expect(teks("opname-catatan-hitung-lagi")).toContain("23 roll berubah sesudah dihitung dan harus dihitung lagi: RL-0, RL-1,");
+  expect(teks("opname-catatan-hitung-lagi")).toMatch(/RL-19, dan 3 lagi\. Pindai lagi/);
 });

@@ -597,7 +597,7 @@ async def list_rolls(
     limit = clamp_limit(limit, 5000, 5000)
     sk = clamp_limit(skip, 0, 10 ** 7, minimum=0)
     query = await _with_search(query, (q or "").strip())
-    rolls = await (db.inventory_rolls.find(query, {"_id": 0}).sort("created_at", -1)
+    rolls = await (db.inventory_rolls.find(query, {"_id": 0}).sort([("created_at", -1), ("id", -1)])
                    .skip(sk).limit(limit + 1).to_list(limit + 1))
     more = len(rolls) > limit
     rolls = rolls[:limit]
