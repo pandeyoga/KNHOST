@@ -515,8 +515,8 @@ async def segarkan_harga_terakhir(supplier_id: str, product_ids: Any) -> None:
         await db[COLL].update_one({"id": r["id"]}, {"$set": await isi_dari_po(r)})
 
 
-#: Harga yang diketik atau diimpor tidak membawa diskon dan dasar PPN PO lama.
-LEPAS_PAKET = {"last_price_discount_percent": 0.0, "last_price_includes_ppn": None}
+#: Harga yang diketik atau diimpor bukan lagi salinan PO: tidak membawa asal, diskon, dan dasar PPN PO itu.
+LEPAS_PAKET = {"last_price_discount_percent": 0.0, "last_price_includes_ppn": None, "last_price_po_id": "", "last_price_po": ""}
 
 
 async def isi_dari_po(r: Dict[str, Any]) -> Dict[str, Any]:
@@ -526,7 +526,7 @@ async def isi_dari_po(r: Dict[str, Any]) -> Dict[str, Any]:
     prod = await db.products.find_one({"id": r["product_id"]}, {"_id": 0})
     akhir = await harga_terakhir(prod, r["supplier_id"], r.get("entity_id") or "") if prod else None
     upd: Dict[str, Any] = {"usage_count": await dipakai_po(r)}
-    if akhir:
+    if akhir and not akhir["ragu"]:
         satuan = r.get("supplier_uom") or prod.get("base_unit") or ""
         upd.update({"last_used_at": akhir["tanggal"], "last_price_po_id": akhir["po_id"], "last_price_po": akhir["rujukan"], "last_price_at": akhir["tanggal"],
                     "last_price_discount_percent": akhir["diskon"], "last_price_includes_ppn": akhir["termasuk_ppn"]})   # satu paket dengan harganya
@@ -535,7 +535,7 @@ async def isi_dari_po(r: Dict[str, Any]) -> Dict[str, Any]:
         except UomRuleError:   # tidak bisa dihitung ke satuan pemasok: harga lamanya bukan harga PO ini, jadi dikosongkan
             upd["last_price"] = 0.0
     elif r.get("last_price_po_id"):   # PO yang mengisinya batal dan tidak ada PO lain: tidak ada harga terakhir lagi
-        upd.update({"last_price": 0.0, "last_price_po_id": "", "last_price_po": "", "last_price_at": "", **LEPAS_PAKET})
+        upd.update({"last_price": 0.0, "last_price_at": "", **LEPAS_PAKET})
     return upd
 
 

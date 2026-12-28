@@ -129,7 +129,8 @@ async def harga_terakhir(prod: Dict[str, Any], supplier_id: str, entity_id: str,
                          pos: Optional[List[Dict[str, Any]]] = None) -> Optional[Dict[str, Any]]:
     """Harga di PO sah terakhir ke pemasok ini: {harga, per, diskon, termasuk_ppn, rujukan, po_id, tanggal}, per satuan PO-nya.
     PO yang batal, ditolak, atau belum pernah disetujui tidak dihitung (`hpp_perkiraan.baris_po_terakhir`). `diskon_pesanan` = potongan
-    kepala PO itu, tidak ikut ke PO berikutnya."""
+    kepala PO itu, tidak ikut ke PO berikutnya. `ragu` = PO lama tarikan kontrak yang harganya persis harga jual barangnya (dulu kontrak terisi
+    harga jual sendiri): bukan harga beli yang bisa dipakai."""
     from services.hpp_perkiraan import baris_po_terakhir
     if not (prod.get("id") and supplier_id):
         return None
@@ -137,9 +138,12 @@ async def harga_terakhir(prod: Dict[str, Any], supplier_id: str, entity_id: str,
     if not ketemu:
         return None
     po, it = ketemu
-    isi = (po.get("isi_berlaku") if po.get("status") == "waiting_approval" else None) or po   # perubahan yang belum disetujui belum berlaku
+    from services.po_persetujuan import MENUNGGU, potret_berlaku
+    isi = (po.get("isi_berlaku") or potret_berlaku(po) if po.get("status") == MENUNGGU else None) or po   # perubahan yang belum disetujui belum berlaku
     return {"harga": round(float(it.get("price", it.get("unit_price")) or 0), 2), "per": it.get("unit") or prod.get("base_unit") or "meter",
-            "diskon": float(it.get("discount_percent") or 0), "termasuk_ppn": dasar_ppn({**po, **isi}), "diskon_pesanan": float(isi.get("order_discount_percent") or 0), "rujukan": po.get("po_number") or "",
+            "diskon": float(it.get("discount_percent") or 0), "termasuk_ppn": dasar_ppn({**po, **isi}), "diskon_pesanan": float(isi.get("order_discount_percent") or 0),
+            "ragu": bool(it.get("blanket_id") or po.get("po_type") == "call_off") and not po.get("nilai_tanpa_ppn")
+            and await sama_harga_jual(prod, float(it.get("price") or 0), str(it.get("unit") or "")), "rujukan": po.get("po_number") or "",
             "po_id": po.get("id") or "", "tanggal": str(po.get("created_at") or ""), "satuan_dasar": float(it.get("quantity_base") or 0),
             "jumlah": float(it.get("quantity") or 0)}
 
@@ -265,6 +269,11 @@ async def cari(*, supplier_id: str, product_id: str, qty: float = 0.0, unit: str
     if not out["source"]:
         from services.supplier_service import resolve_price
         akhir = await harga_terakhir(prod, supplier_id, entity_id, kecuali_po=kecuali_po, pos=bahan["po"].get(kunci, []) if bahan else None)
+        if akhir and akhir["ragu"]:
+            ragu = (f"Harga terakhir di {akhir['rujukan']} sama persis dengan harga jual {prod.get('sku') or 'barang ini'}, jadi tidak dipakai. "
+                    f"Isi harga belinya per {satuan}.")
+            explain.append(ragu)
+            akhir = None
         entri = bahan["daftar"].get(kunci, []) if bahan else await db.supplier_price_lists.find(
             {"supplier_id": supplier_id, "product_id": prod["id"], "status": "active"}, {"_id": 0}).to_list(100)
         daftar = await resolve_price(supplier_id, prod["id"], qty, qty_unit=satuan, muat={
@@ -291,7 +300,7 @@ async def cari(*, supplier_id: str, product_id: str, qty: float = 0.0, unit: str
         elif any((e.get("currency") or "IDR") != "IDR" for e in entri):
             explain.append("Daftar harga pemasok ini bermata uang asing, belum bisa dipakai untuk PO rupiah.")
     # 4. catatan lama di Barang Pemasok
-    if not out["source"] and barang and float(parse_decimal(barang.get("last_price") or 0, 2)) > 0 and (barang.get("currency") or "IDR") == "IDR":
+    if not out["source"] and barang and not barang.get("last_price_po_id") and float(parse_decimal(barang.get("last_price") or 0, 2)) > 0 and (barang.get("currency") or "IDR") == "IDR":
         harga, per = float(parse_decimal(barang["last_price"], 2)), barang.get("supplier_uom") or dasar
         out["discount_percent"] = float(barang.get("last_price_discount_percent") or 0)
         asal_ppn = dasar_ppn({"price_includes_ppn": barang.get("last_price_includes_ppn")})
@@ -301,6 +310,7 @@ async def cari(*, supplier_id: str, product_id: str, qty: float = 0.0, unit: str
         if await sama_harga_jual(prod, perkiraan, satuan):
             explain.append(f"Perkiraan di permintaan ({rupiah(perkiraan)}) sama dengan harga jualnya, jadi tidak dipakai sebagai harga beli.")
         else:
+            asal_ppn = None
             await pakai("pr_estimate", perkiraan, satuan, "", f"Harga memakai perkiraan di permintaan: {rupiah(perkiraan)}")
     if not out["source"]:
         explain.append("Harga beli dari pemasok ini belum ada.")

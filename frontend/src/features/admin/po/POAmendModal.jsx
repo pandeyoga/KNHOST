@@ -322,12 +322,13 @@ export default function POAmendModal({
               { key: "unit", header: "Satuan", render: (r) => <KNSelect data-testid={`po-amend-item-unit-${r.i}`} value={r.unit} disabled={r.kunci} onValueChange={(v) => updateItem(r.i, { unit: v, hargaIkut: v !== (po.items || []).find((x) => x.product_id === r.product_id)?.unit && !r.diketik && Boolean((po.items || []).find((x) => x.product_id === r.product_id)) })} className="field !h-7 !w-24 max-sm:!h-11" options={unitOptionsFor(r.p, r.unit)} /> },
               { key: "price", header: "Harga", align: "right", render: (r) => <><MoneyInput testId={`po-amend-item-price-${r.i}`} value={r.hargaIkut ? "" : r.price} disabled={r.kunci} title={r.kunci ? alasanKunci : undefined}
                 onChange={(v) => updateItem(r.i, { price: v, diketik: true, hargaIkut: false })} className="field !h-7 !w-28 text-right max-sm:!h-11" placeholder="Belum ada" />
-                {r.asal && !r.diketik && <span className={`block whitespace-normal text-fs-12 ${adaHarga(r.asal.price) ? "text-kn-text-2" : "text-kn-warning-text"}`} data-testid={`po-amend-item-price-source-${r.i}`}>{kalimatHarga(r.asal)}</span>}
                 {r.hargaIkut && <span className="block whitespace-normal text-fs-12 text-kn-text-2" data-testid={`po-amend-item-price-note-${r.i}`}>dihitung ke {r.unit} saat disimpan</span>}</> },
               { key: "disc", header: "Diskon, %", align: "right", render: (r) => <Angka label={`Diskon ${r.sku}`} testId={`po-amend-item-disc-${r.i}`} min="0" max="100" value={r.discount_percent} disabled={r.kunci}
                 title={r.kunci ? alasanKunci : undefined} onChange={(v) => updateItem(r.i, { discount_percent: parseDecimal(v) || 0, diskonDiketik: true })} /> },
               { key: "received", header: "Diterima", align: "right", render: (r) => <span data-testid={`po-amend-item-received-${r.i}`}>{r.kunci ? fq(r.received_qty) : "—"}</span> },
-            ]} actions={(r) => <Button kecil disabled={r.kunci} title={r.kunci ? alasanKunci : undefined} testId={`po-amend-item-remove-${r.i}`} onClick={() => removeItem(r.i)}>Hapus</Button>} />
+            ]} below={(r) => (r.asal && !r.diketik && kalimatHarga(r.asal)
+              ? <p className={`text-fs-12 ${adaHarga(r.asal.price) ? "text-kn-text-2" : "text-kn-warning-text"}`} data-testid={`po-amend-item-price-source-${r.i}`}>{kalimatHarga(r.asal)}</p> : null)}
+              actions={(r) => <Button kecil disabled={r.kunci} title={r.kunci ? alasanKunci : undefined} testId={`po-amend-item-remove-${r.i}`} onClick={() => removeItem(r.i)}>Hapus</Button>} />
           )}
           <div className="mt-3 grid grid-cols-2 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_96px_110px_130px_80px_auto]">
             <Isian label="Tambah barang" className="col-span-2 sm:col-span-1"><ProductSelect compact triggerTestId="po-amend-new-product" value={newItem.product_id} label="Pilih barang" supplierId={supplierId} onSelect={handleNewProductSelect}

@@ -49,6 +49,8 @@ def diff_po_items(old_items: List[Dict[str, Any]], new_items: List[Dict[str, Any
             changes.append({"field": "item_qty", "label": f"Qty {nm}", "from": oit.get("quantity"), "to": nit.get("quantity")})
         if abs(float(oit.get("price", 0) or 0) - float(nit.get("price", 0) or 0)) > 0.001:
             changes.append({"field": "item_price", "label": f"Harga {nm}", "from": oit.get("price"), "to": nit.get("price")})
+        if abs(float(oit.get("discount_percent") or 0) - float(nit.get("discount_percent") or 0)) > 0.001:
+            changes.append({"field": "item_discount", "label": f"Diskon {nm}", "from": f"{float(oit.get('discount_percent') or 0):g}%", "to": f"{float(nit.get('discount_percent') or 0):g}%"})
         if (oit.get("unit") or "") != (nit.get("unit") or ""):
             changes.append({"field": "item_unit", "label": f"Satuan {nm}", "from": oit.get("unit"), "to": nit.get("unit")})
     for pid, oit in old_by.items():

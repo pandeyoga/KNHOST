@@ -232,6 +232,22 @@ async def test_kontrak_lama_berharga_jual_tidak_dipakai_sampai_dipastikan(klien,
     assert bid not in [b["id"] for b in daftar["items"]]
 
 
+async def test_tarikan_lama_berharga_jual_bukan_harga_terakhir(klien, kepala_admin, db, d):
+    """PO yang dulu ditarik dari kontrak berisi harga jual: harganya tidak menjadi harga beli PO berikutnya, juga lewat Barang Pemasok."""
+    from services import supplier_item_service as sis
+    pid = await barang(db, jual=95_000)
+    await po_lama(db, d, pid, harga=95_000, unit="yard", po_type="call_off")
+    await db.supplier_items.insert_one({"id": uid("sit"), "supplier_id": d["sup"], "product_id": pid, "supplier_sku": uid("KD"), "status": "active", "supplier_uom": "yard", "entity_id": KSC,
+                                        "last_price": 95_000, "last_price_po_id": "po_lama"})
+    src = (await klien.get("/api/purchase-orders/resolve-sourcing", headers=kepala_admin, params={"supplier_id": d["sup"], "product_id": pid, "qty": 10})).json()
+    assert src["price"] == 0 and "harga jual" in src["note"], src
+    await sis.segarkan_harga_terakhir(d["sup"], [pid])
+    assert (await db.supplier_items.find_one({"product_id": pid}))["last_price"] == 0
+    assert (await form(klien, kepala_admin, d, pid, qty=10, price=95_000)).status_code == 200   # diketik orang: dipastikan
+    src = (await klien.get("/api/purchase-orders/resolve-sourcing", headers=kepala_admin, params={"supplier_id": d["sup"], "product_id": pid, "qty": 10})).json()
+    assert (src["price"], src["source"]) == (95_000, "last_po")
+
+
 # ═══ 6: MD membeli bahan ═════════════════════════════════════════════════════════════════════════════════════════════
 async def test_pembeli_bahan_mendapat_harga_bahannya_saja(klien, akun, sesi, db, d):
     h = await sesi(await akun("md"))

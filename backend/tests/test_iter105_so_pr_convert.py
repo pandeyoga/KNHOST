@@ -91,8 +91,10 @@ def test_convert_pr_to_po(client, dbc, scenario_ids):
     sup = dbc.purchase_requisitions.find_one({"id": pr_id}, {"_id": 0, "preferred_supplier_id": 1})["preferred_supplier_id"]
     # UAT 24 Okt (P9) — gudang NONAKTIF (WH-BDG) tidak lagi boleh menerima barang → pakai gudang penerimaan aktif.
     wh = dbc.warehouses.find_one({"active": {"$ne": False}, "roles": {"$in": ["central_inbound", "transit"]}}, {"_id": 0, "id": 1})
+    # PP-07 (A20) — barang ini belum punya harga beli dari pemasok mana pun, jadi harganya diisi di form; dulu diam-diam memakai harga jual.
     r = client.post(f"{BASE}/purchase-requisitions/realize-many",
-                    json={"pr_refs": [{"pr_id": pr_id}], "supplier_id": sup, "warehouse_id": wh["id"]})
+                    json={"pr_refs": [{"pr_id": pr_id}], "supplier_id": sup, "warehouse_id": wh["id"],
+                          "items": [{"product_id": scenario_ids["prod_id"], "price": 60000}]})
     assert r.status_code == 200, r.text
     result = r.json()
     assert result.get("po"), result

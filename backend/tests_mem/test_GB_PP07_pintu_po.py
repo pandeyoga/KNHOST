@@ -288,10 +288,10 @@ async def test_termin_moq_dan_lama_kirim_dari_kontrak_terbawa(klien, kepala_admi
 
 async def test_ppn_termasuk_bisa_dipilih_di_semua_pintu(klien, kepala_admin, db, d):
     pid = await barang(db)
-    await kontrak(db, d, pid, harga=111_000, per="yard")
+    await kontrak(db, d, pid, harga=100_000, per="yard")   # kontraknya belum termasuk PPN: di PO "sudah termasuk" ditulis 111.000
     a = (await form(klien, kepala_admin, d, pid, qty=10, price_includes_ppn=True)).json()
     pr = await permintaan(klien, kepala_admin, d, pid, qty=10)
-    b = (await ke_po(klien, kepala_admin, d, pr, price_includes_ppn=True)).json()["po"]
+    b = (await ke_po(klien, kepala_admin, d, pr, price_includes_ppn=True, items=[{"product_id": pid, "price": 111_000}])).json()["po"]   # diketik
     assert a["grand_total"] == b["grand_total"] == 1_110_000 and a["ppn_amount"] == b["ppn_amount"] > 0
     r = await klien.post(f"/api/purchase-orders/{a['id']}/amend", headers=kepala_admin, json={"reason": "ternyata belum termasuk", "price_includes_ppn": False})
     assert r.status_code == 200 and r.json()["grand_total"] > 1_110_000, r.text

@@ -56,7 +56,8 @@ def potret(po: Dict[str, Any]) -> Dict[str, Any]:
     return {"version": int(po.get("version", 1) or 1), "supplier_id": po.get("supplier_id", ""), "supplier_name": po.get("supplier_name", ""),
             "warehouse_name": po.get("warehouse_name", ""), "expected_delivery_date": po.get("expected_delivery_date", ""), "notes": po.get("notes", ""),
             "items": [{"sku": it.get("sku"), "product_name": it.get("product_name"), "quantity": it.get("quantity"), "unit": it.get("unit"),
-                       "price": it.get("price"), "received_qty": it.get("received_qty", 0)} for it in po.get("items") or []],
+                       "price": it.get("price"), "discount_percent": it.get("discount_percent", 0), "received_qty": it.get("received_qty", 0)} for it in po.get("items") or []],
+            **{k: po[k] for k in ("price_includes_ppn", "ppn_mode", "order_discount_percent") if k in po},
             "total_amount": po.get("total_amount", 0), "grand_total": po.get("grand_total", 0), "status_before": po.get("status")}
 
 
