@@ -242,7 +242,7 @@ async def timeline_beli(ret: Dict[str, Any]) -> Dict[str, Any]:
     tambah = lambda at, *a, **kw: ev.append(_ev(a[0], at, *a[1:], **kw)) if at else None   # noqa: E731
     tambah(ret.get("submitted_at"), "approval", "Diajukan untuk persetujuan", ret.get("submitted_by"), tahap="diajukan")
     for r in ret.get("harga_riwayat") or [{"at": ret.get("harga_diisi_at"), "by": ret.get("harga_diisi_oleh")}]:
-        tambah(r.get("at"), "approval", "Harga beli diisi", r.get("by"))
+        tambah(r.get("at"), "approval", f"Harganya mengikuti tagihan {r['tagihan']}" if r.get("tagihan") else "Harga beli diisi", r.get("by"))
     tambah(ret.get("approved_at"), "approval", "Disetujui", ret.get("approved_by"), ret.get("decision_notes") or "")
     tambah(ret.get("rejected_at"), "approval", "Ditolak", ret.get("rejected_by"), ret.get("reject_reason") or "")
     kirim = " · ".join(x for x in (CARA_KIRIM.get(ret.get("ship_method") or "", ""), ret.get("carrier"),

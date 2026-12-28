@@ -28,7 +28,7 @@ _KOLOM_BARIS = ("qty_belum_ditagih", "nilai_belum_ditagih", "produk_po")
 
 
 #: Kolom nilai dokumen retur, hasil `hargai`.
-_KOLOM_NILAI = ("items", "total_amount", "ppn_rate", "ppn_amount", "grand_total", "harga_belum_diisi", "barang_termasuk_ppn", "nilai_belum_ditagih", "belum_ditagih", "tagihan_dasar")
+_KOLOM_NILAI = ("items", "total_amount", "ppn_rate", "ppn_amount", "grand_total", "harga_belum_diisi", "barang_termasuk_ppn", "nilai_belum_ditagih", "belum_ditagih", "tagihan_dasar", "harga_riwayat")
 
 
 class AngkaBerubah(ValueError):
@@ -231,7 +231,24 @@ async def segarkan(ret: Dict[str, Any], *, ganti_barang: bool = False) -> Dict[s
     if "tagihan_dasar" not in ret:
         items = [{**it, "harga_ketik": float(it.get("price") or 0)} for it in items]
     baru = await hargai(items, po, kecuali=ret["id"], ganti_barang=ganti_barang)
-    return {} if all(ret.get(k) == v for k, v in baru.items()) else baru
+    if all(ret.get(k) == v for k, v in baru.items()):
+        return {}
+    if dari_tagihan := await _riwayat_tagihan(ret, baru):
+        baru["harga_riwayat"] = [*(ret.get("harga_riwayat") or []), *dari_tagihan]
+    return baru
+
+
+async def _riwayat_tagihan(ret: Dict[str, Any], baru: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Harga baris yang berubah karena tagihannya tercatat sesudah returnya dibuat: ikut `harga_riwayat` (PP-07), jadi yang mencatat tagihan itu
+    dihitung ikut menentukan nilai returnya, sama dengan yang mengisi harganya."""
+    lama = ret.get("items") or []
+    ubah = [(i, it, (it.get("price_ref") or "").split(", ")) for i, it in enumerate(baru["items"]) if it.get("price_source") == "tagihan" and i < len(lama)
+            and abs(float(lama[i].get("price") or 0) - float(it.get("price") or 0)) > 0.005]
+    nomor = sorted({n for *_, ref in ubah for n in ref})
+    return [{"by": b.get("created_by") or "", "by_id": b.get("created_by_id") or "", "at": b.get("posted_at") or b.get("created_at") or "", "tagihan": b["bill_number"],
+             "prices": [{"line": i, "price": it["price"]} for i, it, ref in ubah if b["bill_number"] in ref]}
+            async for b in db.vendor_bills.find({"id": {"$in": baru["tagihan_dasar"]}, "bill_number": {"$in": nomor}},
+                                                {"_id": 0, "bill_number": 1, "created_by": 1, "created_by_id": 1, "created_at": 1, "posted_at": 1})] if nomor else []
 
 
 async def terkini(ret: Dict[str, Any]) -> Dict[str, Any]:

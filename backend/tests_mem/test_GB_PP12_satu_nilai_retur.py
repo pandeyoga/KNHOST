@@ -237,3 +237,31 @@ async def test_nilai_berubah_sesudah_diajukan_dilihat_dulu(d, db, dilihat):
         assert (kini["status"], kini["grand_total"], kini["debit_note_number"]) == ("pending_approval", baru, "")
         r = await _setujui(d, x, nilai_dilihat=baru)
     assert r.status_code == 200 and r.json()["grand_total"] == baru, r.text
+
+
+async def test_pencatat_tagihan_yang_mengubah_harganya_ikut_dihitung_pengaju(d, db, monkeypatch):
+    """Fakturnya mengubah nilai retur yang sedang menunggu: tercatat di riwayat harganya, dan yang mencatat faktur itu dihitung ikut mengajukan."""
+    from services import dual_control as dc
+    p = await po(d, qty=100, harga=100_000)
+    x = await _retur(d, p, 10, await _roll(d, p))
+    b = (await tagih(d, p, [{"product_id": d["pid"], "billed_qty": 100, "price": 100_900}])).json()
+    pencatat = (await db.vendor_bills.find_one({"id": b["id"]}))["created_by_id"]
+    dicatat = []
+
+    async def catat(aksi, doc, user, eid, *, nominal=0.0, pengaju=()):
+        dicatat.extend(pengaju)
+    monkeypatch.setattr(dc, "tolak_bila_pelaku_sama", catat)
+    r = await _setujui(d, x, nilai_dilihat=1_119_990)
+    assert r.status_code == 200 and pencatat and pencatat in dicatat, (r.text, dicatat)
+    [h] = (await db.purchase_returns.find_one({"id": x["id"]}))["harga_riwayat"]
+    assert (h["by_id"], h["tagihan"], h["prices"]) == (pencatat, b["bill_number"], [{"line": 0, "price": 100_900}])
+    teks = str((await d["klien"].get(f"/api/purchase-returns/{x['id']}/timeline", headers=d["b"])).json())
+    assert f"Harganya mengikuti tagihan {b['bill_number']}" in teks
+
+
+async def test_harga_dari_tagihan_yang_sudah_ada_bukan_pengisian_baru(d, db):
+    p = await po(d, qty=100, harga=100_000)
+    assert (await tagih(d, p)).json()["status"] == "posted"
+    x = await _retur(d, p, 10, await _roll(d, p))
+    assert (await _setujui(d, x)).status_code == 200
+    assert not (await db.purchase_returns.find_one({"id": x["id"]})).get("harga_riwayat")
