@@ -162,7 +162,8 @@ export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "
             </div>
           )}
 
-          {!biaya && <GrnDocVariance poId={bill.po_id || ""} mkoId={bill.po_id ? "" : bill.makloon_order_id || ""} stepSeq={bill.step_seq ?? null} testId="vb-grn-variance" />}
+          {!biaya && ((bill.po_ids || []).length > 1 ? bill.po_ids : [bill.po_id || ""]).map((id, i) => (
+            <GrnDocVariance key={id || "jasa"} poId={id} mkoId={id ? "" : bill.makloon_order_id || ""} stepSeq={bill.step_seq ?? null} testId={`vb-grn-variance${i ? `-${i}` : ""}`} />))}
           {biaya && <ExpenseBillLines bill={bill} />}
           {!biaya && (
             <div className="rounded-md border border-kn-divider max-sm:px-3" data-testid="vb-detail-lines">

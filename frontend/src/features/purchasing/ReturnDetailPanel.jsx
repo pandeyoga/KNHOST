@@ -153,6 +153,7 @@ export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete,
       <DaftarNilai testId="return-detail-cells" isi={[
         ["Pemasok", ret.supplier_name || supName?.(ret.supplier_id)],
         ["Nilai retur", formatCurrency(ret.total_amount)],
+        ret.nilai_belum_ditagih > 0 && ["Belum ditagih, tidak ikut nota debit", formatCurrency(ret.nilai_belum_ditagih)],
         ["Nota debit", ret.debit_note_number],
         ["Alasan", REASON_LABEL[ret.reason] || ret.reason],
         ret.supplier_flow && ["Alur", `Lewat pemasok${ret.origin_type === "import" ? ", barang impor" : ""}`],

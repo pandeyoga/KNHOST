@@ -49,6 +49,7 @@ export default function PurchaseReturnPreview({ doc, currentUser }) {
         { label: "Subtotal", value: doc.total_amount != null ? formatCurrency(doc.total_amount) : "" },
         { label: "PPN", value: Number(doc.ppn_amount) > 0 ? formatCurrency(doc.ppn_amount) : "" },
         { label: "Total", value: doc.grand_total != null ? formatCurrency(doc.grand_total) : "", strong: true },
+        { label: "Belum ditagih, tidak ikut nota debit", value: doc.nilai_belum_ditagih > 0 ? formatCurrency(doc.nilai_belum_ditagih) : "" },
       ]} />
     </div>
   );

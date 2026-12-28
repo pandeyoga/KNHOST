@@ -58,6 +58,25 @@ describe("hitungan sama dengan server", () => {
     expect([h.gross, h.overall]).toEqual([9144000, "matched"]);
   });
 
+  test("pembulatan satuan bukan kelebihan; lewat dari itu tetap kelebihan", () => {
+    const ctx = isiPo("po1", {}, { unit: "yard", billable_received: 333.33, received_qty: 333.33, po_price: 9144, po_net_price: 9144,
+      satuan: [{ unit: "yard", faktor: 1 }, { unit: "meter", faktor: 1 / 0.9144 }] });
+    expect(hitung(ctx, { satuan_faktur: "meter", billed_qty: "304.8", price: "10000" }).overall).toBe("matched");
+    expect(hitung(ctx, { satuan_faktur: "meter", billed_qty: "304.9", price: "10000" }).overall).toBe("warning");
+  });
+
+  test("barang gratis di PO yang difaktur berharga → minta persetujuan", () => {
+    const h = hitung(isiPo("po1", {}, { discount_percent: 100, po_net_price: 0 }), { discount_percent: "" });
+    expect([h.overall, h.rows[0].gratisDiPo, h.selisihTotal]).toEqual(["warning", true, 10000000]);
+  });
+
+  test("faktur dipecah: selisihnya dijumlah bersama faktur PO ini yang sebelumnya", () => {
+    const ctx = isiPo("po1", {}, { po_price: 100000, po_net_price: 100000 });
+    const lima = { billed_qty: "50", price: "105000" };
+    expect(hitung(ctx, lima, { sebelumnya: { po1: 750000 } }).overall).toBe("matched");
+    expect(hitung(ctx, lima, { sebelumnya: { po1: 1000000 } })).toMatchObject({ overall: "warning", lewatMaks: true, selisihTotal: 1250000 });
+  });
+
   test("batas PPN dibulatkan ke rupiah penuh", () => {
     expect(ppnDari(417050, PPN)).toEqual({ hitungan: 45875.5, batas: 45876 });
     expect(ppnDari(10000000, PPN)).toEqual({ hitungan: 1100000, batas: 1100000 });

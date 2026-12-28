@@ -82,7 +82,8 @@ export default function VendorBillCreateModal({ open, pos, selectedEntity, poAwa
   const h = useMemo(() => hitungTagihanPo(samaDiskon ? items : items.map((it) => {
     const d = Number(ctxs.find((c) => c.po_id === it.po_id)?.order_discount_percent || 0);
     return { ...it, discount_percent: (1 - (1 - Number(it.discount_percent || 0) / 100) * (1 - d / 100)) * 100 };
-  }), { tol: ctx?.tolerances, diskonPesanan, ppn: ppnAturan, ppnFaktur: kepala.ppn }), [items, ctx, ctxs, samaDiskon, diskonPesanan, ppnAturan, kepala.ppn]);
+  }), { tol: ctx?.tolerances, diskonPesanan, ppn: ppnAturan, ppnFaktur: kepala.ppn,
+    sebelumnya: Object.fromEntries(ctxs.map((c) => [c.po_id, c.selisih_sebelumnya])) }), [items, ctx, ctxs, samaDiskon, diskonPesanan, ppnAturan, kepala.ppn]);
   const [kelas, label, Ikon, warna] = HASIL[h.overall];
   const belumDatang = h.active.length > 0 && h.active.filter((r) => r.status === "blocked").every((r) => r.belumDatang) && h.overall === "blocked";
   const ppnLewat = h.batasPpn > 0 && kepala.ppn !== "" && Number(kepala.ppn) > h.batasPpn;
@@ -154,7 +155,7 @@ export default function VendorBillCreateModal({ open, pos, selectedEntity, poAwa
     { key: "cocok", header: "Cocok?", mobile: "badge", render: (r) => {
       const [k, t] = KEADAAN[r.include && r.billed > 0 ? r.status : "ok"];
       return (<span className="flex flex-col items-start gap-0.5"><span className={`status-pill ${k}`} data-testid="vb-row-match">{t}</span>
-        {r.include && r.priceVar && <span className="text-fs-12 tabular-nums text-kn-warning-text">{r.pvar > 0 ? "+" : ""}{formatDecimal(r.pvar, 1)}%</span>}</span>);
+        {r.include && r.priceVar && <span className="text-fs-12 tabular-nums text-kn-warning-text">{r.gratisDiPo ? "di PO Rp 0" : `${r.pvar > 0 ? "+" : ""}${formatDecimal(r.pvar, 1)}%`}</span>}</span>);
     } },
   ];
 
@@ -186,7 +187,7 @@ export default function VendorBillCreateModal({ open, pos, selectedEntity, poAwa
 
         {ctx && (<>
           {ctxs.map((c) => <POReceiptVariancePanel key={c.po_id} variances={c.receipt_variances} testId="vb-receipt-variances" />)}
-          <GrnDocVariance poId={ctx.po_id} testId="vb-create-grn-variance" />
+          {ctxs.map((c, i) => <GrnDocVariance key={c.po_id} poId={c.po_id} testId={`vb-create-grn-variance${i ? `-${i}` : ""}`} />)}
           <ResponsiveTable testId="vb-items" rows={h.rows} rowKey="kunci" rowTestId={(r) => `vb-item-row-${h.rows.indexOf(r)}`} columns={kolom} cardFields={6} halaman={false} what="barang PO"
             empty="PO ini tidak punya barang." rowClassName={(r) => (r.include ? "" : "opacity-60")} actionsHeader=""
             actions={(r) => { const i = h.rows.indexOf(r); return r.pecahan
@@ -207,7 +208,7 @@ export default function VendorBillCreateModal({ open, pos, selectedEntity, poAwa
               {h.overall === "blocked" && <p className="text-kn-text-2" data-testid="vb-belum-datang">{belumDatang
                 ? "Barangnya belum diterima gudang. Simpan sebagai draf, lalu kirim sesudah barangnya datang. Uang di muka dicatat lewat Uang Muka Pemasok."
                 : "Yang ditagih melebihi barang yang diterima. Betulkan jumlahnya, atau simpan sebagai draf sampai sisanya datang."}</p>}
-              {h.lewatMaks && <p className="text-kn-warning-text">Selisih harga seluruhnya {formatCurrency(h.selisihTotal)}, di atas {formatCurrency(tol.max_rp)}.</p>}
+              {h.lewatMaks && <p className="text-kn-warning-text">Selisih harga seluruhnya {formatCurrency(h.selisihTotal)}{ctxs.some((c) => c.selisih_sebelumnya > 0) ? " bersama faktur PO ini yang sebelumnya" : ""}, di atas {formatCurrency(tol.max_rp)}.</p>}
               <p className="text-fs-12 text-kn-text-2" data-testid="vb-tolerance-note">Batas: harga ±{formatDecimal(tol.price_pct || 0)}%, jumlah {formatDecimal(tol.qty_pct || 0)}%
                 {Number(tol.value_rp) > 0 ? `, selisih ≤ ${formatCurrency(tol.value_rp)} diabaikan` : ""}</p>
               <input ref={pilihBerkas} type="file" multiple accept="image/*,.pdf" className="hidden" data-testid="vb-bukti"

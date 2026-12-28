@@ -5,7 +5,6 @@ import axios, { API } from "../../services/apiClient";
 import { RotateCcw, Plus, CheckCircle, Send, FileText, Layers, Trash2, Clock } from "lucide-react";
 import { ListToolbar, MetricRow, PageHeader, SearchInput } from "../../components/ListPageParts";   // pola UI 16 Nov
 import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
-import { convFactor } from "../../utils/uom";
 import Button, { IconButton } from "../../components/Button";
 import EmptyState from "../../components/EmptyState";
 import KNSelect from "../../components/KNSelect";
@@ -192,21 +191,11 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
     ingatBarang(barang);
     setForm((f) => ({ ...f, items: f.items.map((it, idx) => idx === i ? { ...it, product_id: barang.id, roll_ids: [], rolls: [], claims: {} } : it) }));
   }
-  // Audit pola Lurik (22 Okt) — qty retur dikirim dalam SATUAN DASAR produk, jadi harga baris PO (per satuan PO, mis.
-  // per meter) dikonversi ke per satuan dasar (mis. per yard). Dulu harga per meter dipakai untuk qty yard.
-  const poPriceBase = (it, daftar) => {
-    const p = Number(it.price || 0);
-    if (!p) return "";
-    const q = Number(it.quantity || 0), qb = Number(it.quantity_base || 0);
-    if (q > 0 && qb > 0) return String(Math.round((p * q / qb) * 100) / 100);
-    const prod = daftar.find((x) => x.id === it.product_id);
-    const f = prod && it.unit ? Number(convFactor(prod, it.unit)) || 1 : 1;
-    return String(Math.round((p / f) * 100) / 100);
-  };
   async function onSelectPO(poId) {
     const po = pos.find((p) => p.id === poId);
     if (po) {
-      // Satuan stok barang harus diketahui DULU: harga baris PO dibagi faktor satuannya. Gagal dibaca → PO tidak diisikan.
+      // Satuan stok barang harus diketahui DULU: jumlahnya diisi dalam satuan itu. Gagal dibaca → PO tidak diisikan. Harganya dikosongkan
+      // (PP-12): dihitung server dari tagihannya, atau dari PO bila belum ditagih; diisi hanya bila pemasok menyetujui harga yang lebih rendah.
       let daftar = [];
       try { daftar = await ambilBarang((po.items || []).map((it) => it.product_id), { jalur: "/products" }); } catch {
         setPoGagal({ id: poId, nomor: po.po_number }); return;
@@ -216,7 +205,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
       setForm((f) => ({
         ...f, po_id: poId, warehouse_id: po.warehouse_id || f.warehouse_id,
         supplier_id: po.supplier_id || f.supplier_id,
-        items: (po.items || []).map((it) => ({ product_id: it.product_id, quantity: "", price: poPriceBase(it, daftar), reason: "cacat", condition: "damaged", roll_ids: [], rolls: [], claims: {} })) || [blankItem],
+        items: (po.items || []).map((it) => ({ product_id: it.product_id, quantity: "", price: "", reason: "cacat", condition: "damaged", roll_ids: [], rolls: [], claims: {} })) || [blankItem],
       }));
     } else {
       setPoGagal(null);
@@ -468,9 +457,9 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
                           className={`field w-full ${picked > 0 ? "cursor-not-allowed opacity-70" : ""}`}
                           placeholder={products.find((p) => p.id === it.product_id)?.base_unit || "0"} /></div>
                       <div className="min-w-0"><LabelHp>Harga per satuan</LabelHp>
-                        <MoneyInput testId={`return-item-price-${i}`} aria-label={`Harga per satuan barang ${i + 1}`} value={it.price} onChange={(v) => updateItem(i, { price: v })}
-                          disabled={picked > 0 || lingkupGudang} title={picked > 0 || lingkupGudang ? "Harga otomatis dari roll atau PO asalnya" : ""}
-                          className={`field w-full ${picked > 0 || lingkupGudang ? "cursor-not-allowed opacity-70" : ""}`} placeholder={lingkupGudang ? "otomatis" : "harga"} /></div>
+                        <MoneyInput testId={`return-item-price-${i}`} aria-label={`Harga per satuan barang ${i + 1}`} value={form.po_id && picked > 0 ? "" : it.price} onChange={(v) => updateItem(i, { price: v })}
+                          disabled={picked > 0 || lingkupGudang} title={picked > 0 || lingkupGudang ? "Harga otomatis dari tagihan, PO, atau roll asalnya" : form.po_id ? "Kosong = ikut harga di tagihannya, atau PO bila belum ditagih" : ""}
+                          className={`field w-full ${picked > 0 || lingkupGudang ? "cursor-not-allowed opacity-70" : ""}`} placeholder={lingkupGudang ? "otomatis" : form.po_id ? "ikut tagihan" : "harga"} /></div>
                       <div className="min-w-0"><LabelHp>Alasan</LabelHp>
                         <KNSelect aria-label={`Alasan barang ${i + 1}`} value={it.reason} onValueChange={(v) => updateItem(i, { reason: v })} className="field w-full" options={ALASAN_RETUR_BELI} /></div>
                       <div className="min-w-0"><LabelHp>Kondisi</LabelHp>
