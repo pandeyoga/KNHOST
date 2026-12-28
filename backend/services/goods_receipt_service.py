@@ -187,6 +187,15 @@ async def _pt_kedatangan(body: Any, ctx: EntityContext) -> List[str]:
     return out
 
 
+async def _batalkan_baru(gid: str, actor: Dict[str, Any], alasan: str) -> None:
+    """Kedatangan yang baru dibuat dan belum sempat dipakai siapa pun."""
+    from services import grn_state
+    await pintu_status.tulis("goods_receipts", {"id": gid, "status": "draft"},
+                             {"$set": {"status": "cancelled", "cancel_reason": alasan, "updated_at": now_iso()}, "$inc": {"version": 1},
+                              "$push": {"status_history": grn_state.history_entry("cancelled", actor["name"], alasan[:1].lower() + alasan[1:], "cancel")}},
+                             aktor=actor, catatan=alasan)
+
+
 async def create_grn(body: Any, actor: Dict[str, Any], ctx: EntityContext,
                      entity_override: str = "") -> Dict[str, Any]:
     """`entity_override` — FIX-6 (D9): GRN untuk PT pemilik PO dalam satu kedatangan lintas PT (`create_arrival`);
@@ -258,6 +267,15 @@ async def create_grn(body: Any, actor: Dict[str, Any], ctx: EntityContext,
         "closed_by": "", "closed_at": "", "reject_reason": "", "cancel_reason": "", "updated_at": now_iso(),
     }
     await db.goods_receipts.insert_one(dict(doc))
+    # PP-07 — pemasok PO terkunci sejak kedatangannya dibuka. PO-nya ditandai di sini supaya pergantian pemasok yang sedang berjalan kalah (ia menulis menurut
+    # `updated_at`); pergantian, penutupan, atau pembatalan PO yang sudah lebih dulu menang membuat kedatangan ini batal.
+    from routers.purchase_orders import TERMINAL_PO_STATUSES
+    for po_id in body.po_ids if body.partner_type == "supplier" else []:
+        res = await db.purchase_orders.update_one({"id": po_id, "supplier_id": body.partner_id, "status": {"$nin": list(TERMINAL_PO_STATUSES)}},
+                                                  {"$set": {"updated_at": now_iso()}})
+        if not res.matched_count:
+            await _batalkan_baru(gid, actor, "PO-nya baru saja diubah")
+            raise HTTPException(status_code=409, detail="PO ini baru saja diganti pemasoknya, ditutup, atau dibatalkan orang lain. Muat ulang, lalu periksa PO-nya sebelum mencatat kedatangan.")
     from services import doc_refs_service as _refs
     for po_id in body.po_ids:
         await _refs.safe_link(("goods_receipt", gid), ("purchase_order", po_id), "parent")
@@ -353,15 +371,8 @@ async def create_arrival(body: Any, actor: Dict[str, Any], ctx: EntityContext) -
             created.append(await create_grn(GRNCreateIn(partner_type="supplier", partner_id=body.partner_id,
                                                         warehouse_id=wh, po_ids=ids), actor, ctx, entity_override=ent))
     except Exception:
-        from services import grn_state
         for g in created:   # tidak meninggalkan sebagian kedatangan
-            await pintu_status.tulis("goods_receipts",
-                {"id": g["id"], "status": "draft"},
-                {"$set": {"status": "cancelled", "cancel_reason": "Kedatangan lintas PT gagal dibuat utuh",
-                          "updated_at": now_iso()}, "$inc": {"version": 1},
-                 "$push": {"status_history": grn_state.history_entry(
-                     "cancelled", actor["name"], "kedatangan lintas PT gagal dibuat utuh", "cancel")}},
-                aktor=actor, catatan="Kedatangan lintas PT gagal dibuat utuh")
+            await _batalkan_baru(g["id"], actor, "Kedatangan lintas PT gagal dibuat utuh")
         raise
     from services.work_labels import entity_names
     names = await entity_names(g["entity_id"] for g in created)

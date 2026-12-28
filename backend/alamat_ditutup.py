@@ -97,6 +97,8 @@ _PENGGANTI: Dict[str, Tuple[str, ...]] = {
         "PUT /api/suppliers/{supplier_id}/label-pattern",),
     "Tagihan biaya sekarang diajukan, ditolak, dan dibatalkan dari rinciannya di Hutang, bagian Tagihan.": (
         "POST /api/expense-bills/{bill_id}/submit", "POST /api/expense-bills/{bill_id}/reject", "POST /api/expense-bills/{bill_id}/cancel",),
+    "Bukti tagihan biaya sekarang diunggah dan dihapus dari rincian tagihannya di Hutang, bagian Tagihan.": (   # PP-12
+        "POST /api/expense-bills/{bill_id}/attachments", "DELETE /api/expense-bills/{bill_id}/attachments/{att_id}",),
     "Pembayaran ke pemasok sekarang dicatat dari tagihannya di menu Hutang.": (
         "POST /api/purchase-orders/{po_id}/pay",),
     "Umur hutang dilihat di menu Hutang.": (

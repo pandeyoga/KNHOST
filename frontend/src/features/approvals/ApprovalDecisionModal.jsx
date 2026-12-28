@@ -26,6 +26,7 @@ import { RETURN_TYPE_LABEL } from "../sales/ReturnShared";
 import { docGrandTotal, docPpn } from "../../utils/taxBreakdown";
 import { discountInfo } from "../sales/priceApprovals/priceApprovalText";
 import { apiErrorText } from "../../utils/apiError";
+import { dilihatRetur, nilaiRetur } from "../purchasing/hargaRetur";
 import { can, roleLabel } from "../../config/roles";
 import { actorLabel } from "../../utils/actorLabel";
 import { docStatusLabel } from "../../utils/docStatus";
@@ -77,7 +78,7 @@ async function submitDecision(it, decision, notes, extra, doc) {
                  purchase_return: "purchase-returns" }[k];
   return axios.post(`${API}/${base}/${it.id}/${decision === "approve" ? "approve" : "reject"}`, {
     // Pengajuan harga menyimpan catatannya di `decision_notes`; `notes` di sana diabaikan sehingga alasan tolak dulu hilang.
-    ...(k === "price" ? { decision_notes: notes } : { notes }), ...(extra || {}) });
+    ...(k === "price" ? { decision_notes: notes } : { notes }), ...(k === "purchase_return" && decision === "approve" ? dilihatRetur(doc) : {}), ...(extra || {}) });
 }
 
 function Info({ label, children, testId }) {
@@ -196,10 +197,11 @@ function DetailBody({ item, doc }) {
           <Info label="Dokumen Sumber">{doc?.order_number || doc?.po_number || "—"}</Info>
           <Info label="Jenis retur">{RETURN_TYPE_LABEL[doc?.return_type] || doc?.return_type || "Retur"}</Info>
           <Info label={isSell ? "Estimasi Nilai" : "Total"}>
-            {formatCurrency(doc?.estimated_value ?? doc?.total_amount)}
+            {isSell ? formatCurrency(doc?.estimated_value ?? doc?.total_amount) : nilaiRetur(doc)}
             {isSell && <span className="ml-1 text-fs-12 font-normal text-kn-text-2">(dari harga SO)</span>}
           </Info>
         </div>
+        {!isSell && doc?.harga_belum_diisi && <p className="text-fs-12 text-kn-warning-text" data-testid="decision-return-no-price">Harga belinya belum diisi, jadi belum bisa disetujui. Isi harganya di rincian returnya dulu.</p>}
         {doc?.notes && <p className="text-fs-12 text-kn-neutral"><b>Catatan:</b> {doc.notes}</p>}
         <MiniTable testId="decision-items" rows={doc?.items || []} cols={[
           { h: "Item", render: (r) => r.product_name || r.product_id || "—" },
@@ -411,7 +413,7 @@ export default function ApprovalDecisionModal({ item, currentUser, onClose, onOp
                 value={notes} onChange={(e) => setNotes(e.target.value)} />
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <Button jenis="utama" icon={Check} sibuk={busy === "approve"} testId="decision-modal-approve"
-                  disabled={!!busy || !!qc2.block} title={qc2.block} onClick={() => decide("approve")}>Setujui</Button>
+                  disabled={!!busy || !!qc2.block || (k === "purchase_return" && !!doc?.harga_belum_diisi)} title={qc2.block} onClick={() => decide("approve")}>Setujui</Button>
                 <Button jenis="bahaya" icon={X} sibuk={busy === "reject"} testId="decision-modal-reject"
                   disabled={!!busy || (k !== "po" && !notes.trim())}
                   title={k !== "po" && !notes.trim() ? "Isi alasan penolakan dulu" : ""}

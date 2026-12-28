@@ -492,7 +492,8 @@ async def jatuh_tempo_tagihan(bill: Dict[str, Any], cache: Dict[str, int]) -> Tu
     due = _tgl_aman(bill.get("due_date"))
     if due:
         return due, "due_date"
-    base = _tgl_aman(bill.get("bill_date") or bill.get("created_at"))
+    # PP-12 (PG-532) — jasa makloon/perbaikan lama tidak menyimpan jatuh tempo: dihitung dari tanggal faktur mitranya, bukan hari terima
+    base = _tgl_aman(bill.get("invoice_date") or bill.get("bill_date") or bill.get("created_at"))
     if not base:
         return None, "bill_date"
     return (date.fromisoformat(base) + timedelta(days=await hari_termin_pemasok(
@@ -500,14 +501,14 @@ async def jatuh_tempo_tagihan(bill: Dict[str, Any], cache: Dict[str, int]) -> Tu
 
 
 async def hari_termin_pemasok(supplier_id: str, entity_id: str, cache: Optional[Dict[str, int]] = None) -> int:
-    """`net_days` termin pembayaran pemasok (master Syarat Bayar lapisan PT); tanpa pemasok/termin = 0."""
+    """`net_days` termin pembayaran pemasok atau mitra makloon (master Syarat Bayar lapisan PT); tanpa pemasok/termin = 0."""
     key = f"{supplier_id}|{entity_id}"
     if cache is not None and key in cache:
         return cache[key]
     hari = 0
     if supplier_id:
-        sup = await db.suppliers.find_one({"id": supplier_id}, {"_id": 0, "payment_term_code": 1})
-        code = (sup or {}).get("payment_term_code") or ""
+        from services.isi_tagihan import pihak   # PP-12 — mitra makloon punya terminnya sendiri (dulu yang dicari hanya data pemasok)
+        code = (await pihak(supplier_id)).get("payment_term_code") or ""
         if code:
             from services.supplier_service import resolve_payment_term
             hari = int((await resolve_payment_term(code, entity_id) or {}).get("net_days") or 0)

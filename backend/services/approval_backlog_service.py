@@ -1031,6 +1031,24 @@ async def _kueri(key: str, query: Dict[str, Any], entity_id: Any, actor: Optiona
     return merge({**_scope(entity_id), **query}, await owner_scope(key, actor))
 
 
+async def _selisih_tagihan(rows: List[Dict[str, Any]], docs: Dict[str, Dict[str, Any]], actor: Optional[Dict[str, Any]]) -> None:
+    """PP-12 (PG-1109, A18) — selisih tagihan dengan PO dan penerimaannya, menurut keadaan sekarang, tampil di semua pintu sebelum disetujui.
+    Isinya harga beli: pembaca antrean yang tidak boleh melihat tagihan jenis itu mendapat kalimatnya tanpa nominal."""
+    from services import vendor_kind as vk
+    from services.isi_tagihan import teks_selisih
+    from services.nominal import samarkan_teks
+    from services.tagihan_po_service import terkini
+    terlihat = await vk.jenis_terlihat(actor) if actor else None
+    for row in rows:
+        d = await terkini(docs[row["id"]])
+        teks = teks_selisih(d)
+        row["peringatan"] = teks
+        if teks and teks not in row["note"]:
+            row["note"] = " · ".join(x for x in (teks, row["note"]) if x)
+        if terlihat is not None and vk.ledger_tagihan(d) not in terlihat:
+            row.update(peringatan=samarkan_teks(teks), note=samarkan_teks(row["note"]))
+
+
 async def queue_detail(key: str, entity_id: Optional[Any] = None,
                        limit: int = 12,
                        allowed: Optional[Dict[str, List[str]]] = None,
@@ -1117,6 +1135,8 @@ async def queue_detail(key: str, entity_id: Optional[Any] = None,
         rows.append(row)
     rows.sort(key=lambda r: (-r["days_waiting"], r["since"] or ""))
     rows = rows[:max(1, limit)]
+    if coll == "vendor_bills":
+        await _selisih_tagihan(rows, {d.get("id"): d for d in docs}, actor)
     # B2 DIBAYAR (2026-08-25) — angka di judul papan bisa lebih besar dari jumlah baris
     # yang dikirim. Tanpa `shown`/`truncated` layar berbunyi "(12)" sementara hanya 10
     # baris tampil dan TAK ADA satu pun tanda bahwa 2 disembunyikan: angka yang tidak

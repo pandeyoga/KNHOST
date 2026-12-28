@@ -85,7 +85,8 @@ WAJIB: Dict[str, Tuple[str, ...]] = {
     "routers/config.py::_tulis_semua": ("_tolak_usang",),
     "routers/config.py::reset_value": ("_satu_penyimpan", "_tolak_usang"),
     "routers/config.py::clear_value_layer": ("_satu_penyimpan", "_tolak_usang"),
-    "services/po_amendment_service.py::amend_po": ("_tolak_layar_usang", "_tolak_tanpa_penanda"),
+    "services/po_amendment_service.py::amend_po": ("_tolak_layar_usang", "_terapkan"),
+    "services/po_amendment_service.py::_terapkan": ("_tolak_tanpa_penanda",),   # PP-07 — penyusunannya pindah ke dalam kunci kontrak
     "services/pricelist_service.py::create_price": ("periksa_berlaku",),
     "services/customer_price_service.py::_giliran": ("kunci_pesanan",),
     "services/customer_price_service.py::create_price": ("_giliran", "_sudah_diajukan", "periksa_berlaku"),

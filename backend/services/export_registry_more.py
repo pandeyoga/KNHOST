@@ -1,6 +1,7 @@
 """L11 lanjutan — dataset tambahan: analitik Finance (LN-111), rapor staf (LN-112), dan pemetaan sisa koleksi bisnis."""
 from typing import Any, Dict, List
 
+from services import retur_tanpa_harga
 from services.definisi_penjualan import NILAI_BARIS, RASIO_BARIS, saring_pesanan
 from services.export_registry import C, CUSTOMER_JOIN, ENTITY_JOIN, J, PRODUCT_JOIN, SUPPLIER_JOIN, WAREHOUSE_JOIN
 
@@ -194,9 +195,10 @@ MORE = [
       "|needed_by_date:Dibutuhkan:d|reason:Alasan|entity_id:ID badan usaha"),
     S("rfqs", "RFQ / Penawaran", "Pembelian", "rfqs", ("rfq", "view"), "number:No.|status:Status|entity_id:ID badan usaha"),
     S("purchase_returns", "Retur Pembelian", "Pembelian", "purchase_returns", ("purchase_return", "view"),
-      "number:No.|supplier_name:Pemasok|po_number:No. PO|warehouse_name:Gudang|total_amount:Nilai:m|status:Status"
+      "number:No.|supplier_name:Pemasok|po_number:No. PO|warehouse_name:Gudang|total_amount:Nilai:m|harga_belum_diisi:Harga belum diisi:b|status:Status"
       "|created_at:Dibuat:t|entity_id:ID badan usaha",
       extra=[C("warehouse_id", "ID gudang (saringan)", default=False), C("line_codes", "Lini (saringan)", default=False)],
+      row_hook="services.retur_tanpa_harga:tandai_ekspor", hook_paths=retur_tanpa_harga.DIBACA,   # PP-07 — menunggu harga = kosong, bukan 0
       search_fields=["number", "supplier_name", "po_number", "debit_note_number"]),   # = routers/purchase_returns.py
     S("supplier_contracts", "Kontrak Mitra & Pemasok", "Pembelian", "supplier_contracts", ("supplier_contract", "view"),
       "contract_number:No. kontrak|contract_type:Jenis|partner_kind:Jenis mitra|partner_name:Mitra|product_sku:SKU"

@@ -26,7 +26,7 @@ async def test_G4fix_M3_lampiran_tagihan_biaya_tidak_menyentuh_repo(klien, kepal
         "lines": [{"description": "Kertas", "expense_account_code": "6-4100", "amount": 50000}]})
     assert r.status_code == 200, r.text
     png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
-    r = await klien.post(f"/api/expense-bills/{r.json()['id']}/attachments", headers=kepala_admin,
+    r = await klien.post(f"/api/vendor-bills/{r.json()['id']}/attachments", headers=kepala_admin,
                          files={"file": ("nota.png", png, "image/png")})
     assert r.status_code == 200, r.text
     assert {p for p in (REPO / "backend/uploads").rglob("*")} == sebelum

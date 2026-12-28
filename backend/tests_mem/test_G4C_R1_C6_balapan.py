@@ -101,7 +101,7 @@ async def test_G4C_R1_C6_P6_setujui_balapan_tolak_ubah_ditolak(klien, db, siap, 
 
 async def test_G4C_R1_M6_3_pengunggah_lampiran_bukan_pemutus(klien, siap):
     bid = await _draf(klien, siap["a"], siap["vid"], SEJUTA_SETENGAH, "INV-R1-M63")
-    r = await klien.post(f"/api/expense-bills/{bid}/attachments", headers=siap["b"],
+    r = await klien.post(f"/api/vendor-bills/{bid}/attachments", headers=siap["b"],
                          files={"file": ("faktur.pdf", b"%PDF-1.4 uji", "application/pdf")})
     assert r.status_code == 200, r.text
     assert (await klien.post(f"/api/vendor-bills/{bid}/submit", headers=siap["a"])).json()["status"] == "pending_approval"

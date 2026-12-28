@@ -1,11 +1,11 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
 import MoneyInput from "@/components/MoneyInput";
+import { teksBaku } from "@/utils/decimalInput";
 import { apiErrorText } from "../../utils/apiError";
 import axios, { API } from "../../services/apiClient";
 import { RotateCcw, Plus, CheckCircle, Send, FileText, Layers, Trash2, Clock } from "lucide-react";
 import { ListToolbar, MetricRow, PageHeader, SearchInput } from "../../components/ListPageParts";   // pola UI 16 Nov
 import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
-import { convFactor } from "../../utils/uom";
 import Button, { IconButton } from "../../components/Button";
 import EmptyState from "../../components/EmptyState";
 import KNSelect from "../../components/KNSelect";
@@ -35,6 +35,7 @@ const CSV_COLUMNS = [
   // mana yang benar. Satu sumber, satu helper — dijaga gate INV-QTY-01.
   ...qtyDualCsvColumns({ rollHeader: "Roll Retur", measureHeader: "Jumlah Retur" }),
   { key: "total_amount", header: "Total", type: "num" },
+  { header: "Harga", get: (r) => (r.harga_belum_diisi ? HARGA_BELUM : "") },
   { key: "debit_note_number", header: "Nota Debit" },
   { key: "status", header: "Status" },
   { key: "supplier_status", header: "Status Supplier" },
@@ -62,6 +63,8 @@ import { kalimatTerdampak, pesananTerdampak } from "../../utils/janjiRoll";
 import { askConfirm } from "../../services/confirmService";
 // 23 Okt — alasan, kondisi, checklist & foto PER ROLL (bentuk sama dengan retur pelanggan).
 import { pakaiRoll } from "./returPerProduk";
+import { dilihatRetur, HARGA_BELUM, nilaiRetur, teksHargaBelum } from "./hargaRetur";
+import { angkaBerubah } from "../finance/amendments/amendmentApi";
 import ProductSelect from "../../components/ProductSelect";
 import DecimalInput from "../../components/DecimalInput";
 import { ambilBarang, useBarangDikenal } from "../../hooks/useKatalog";
@@ -134,6 +137,9 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
   const canReject = can(currentUser?.permissions, "purchase_return", "reject");
   const canDelete = can(currentUser?.permissions, "purchase_return", "update");
   const canDecideRolls = can(currentUser?.permissions, "purchase_return", "decide_rolls");
+  // PP-07 — mencatat barangnya berangkat = pekerjaan yang membuat returnya di gudang itu; menyetujui tetap izinnya sendiri.
+  const bolehKirim = canApprove || can(currentUser?.permissions, "purchase_return", "create");
+  const bolehIsiHarga = can(currentUser?.permissions, "purchase_return", "update") && !lingkupGudang;   // PP-07 — orang gudang tidak melihat harga beli
 
   // P2 — daftar retur beli dipaginasi di server (?page/?page_size/?q/?status).
   const [lineFilter, setLineFilter] = useState("");   // FASE L
@@ -192,23 +198,28 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
     ingatBarang(barang);
     setForm((f) => ({ ...f, items: f.items.map((it, idx) => idx === i ? { ...it, product_id: barang.id, roll_ids: [], rolls: [], claims: {} } : it) }));
   }
-  // Audit pola Lurik (22 Okt) — qty retur dikirim dalam SATUAN DASAR produk, jadi harga baris PO (per satuan PO, mis.
-  // per meter) dikonversi ke per satuan dasar (mis. per yard). Dulu harga per meter dipakai untuk qty yard.
-  const poPriceBase = (it, daftar) => {
-    const p = Number(it.price || 0);
-    if (!p) return "";
-    const q = Number(it.quantity || 0), qb = Number(it.quantity_base || 0);
-    if (q > 0 && qb > 0) return String(Math.round((p * q / qb) * 100) / 100);
-    const prod = daftar.find((x) => x.id === it.product_id);
-    const f = prod && it.unit ? Number(convFactor(prod, it.unit)) || 1 : 1;
-    return String(Math.round((p / f) * 100) / 100);
-  };
+  // PP-07, PP-12 — harga per satuan stok, tanpa PPN, dari hitungan yang sama dengan saat returnya disimpan: tagihannya, PO bila belum ditagih,
+  // biaya beli roll, atau harga beli terakhir. Hanya ketikan yang dikirim (pemasok menyetujui harga yang lebih rendah). Yang diketik orang tidak ditimpa; yang belum diketahui dibiarkan kosong dan disebut siapa yang mengisinya.
+  const kunciHarga = JSON.stringify([form.supplier_id, form.po_id, ...form.items.map((it) => [it.product_id, (it.roll_ids || []).join(","), !!it.hargaDiketik])]);
+  useEffect(() => {
+    if (!showForm || !(form.supplier_id || form.po_id)) return undefined;
+    let hidup = true;
+    form.items.forEach((it, i) => {
+      if (!it.product_id || it.hargaDiketik) return;
+      axios.get(`${API}/purchase-returns/price`, { params: { product_id: it.product_id, supplier_id: form.supplier_id, po_id: form.po_id, roll_ids: (it.roll_ids || []).join(","),
+        ...(selectedEntity && selectedEntity !== "all" ? { entity_id: selectedEntity } : {}) } }).then(({ data }) => {
+        const nilai = Number(data?.price || data?.unit_cost) || 0;
+        if (hidup) setForm((f) => ({ ...f, items: f.items.map((x, idx) => (idx === i && x.product_id === it.product_id && !x.hargaDiketik ? { ...x, price: nilai ? teksBaku(nilai) : "", hargaAsal: data?.source || "", hargaNote: data?.note || "" } : x)) }));
+      }).catch(() => {});   // server tetap mencarinya saat disimpan
+    });
+    return () => { hidup = false; };
+  }, [kunciHarga, showForm]);   // eslint-disable-line react-hooks/exhaustive-deps
   async function onSelectPO(poId) {
     let po = pos.find((p) => p.id === poId);
     if (po) {
       // PP-05 — daftar pilihannya memuat SEMUA PO tanpa isi barangnya; isinya dibaca saat dipilih.
       try { po = { ...po, ...(await axios.get(`${API}/purchase-orders/${poId}`)).data }; } catch { setPoGagal({ id: poId, nomor: po.po_number }); return; }
-      // Satuan stok barang harus diketahui DULU: harga baris PO dibagi faktor satuannya. Gagal dibaca → PO tidak diisikan.
+      // Satuan stok barang harus diketahui DULU: jumlah dan harganya per satuan itu. Gagal dibaca → PO tidak diisikan.
       let daftar = [];
       try { daftar = await ambilBarang((po.items || []).map((it) => it.product_id), { jalur: "/products" }); } catch {
         setPoGagal({ id: poId, nomor: po.po_number }); return;
@@ -218,7 +229,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
       setForm((f) => ({
         ...f, po_id: poId, warehouse_id: po.warehouse_id || f.warehouse_id,
         supplier_id: po.supplier_id || f.supplier_id,
-        items: (po.items || []).map((it) => ({ product_id: it.product_id, quantity: "", price: poPriceBase(it, daftar), reason: "cacat", condition: "damaged", roll_ids: [], rolls: [], claims: {} })) || [blankItem],
+        items: (po.items || []).map((it) => ({ product_id: it.product_id, quantity: "", price: "", reason: "cacat", condition: "damaged", roll_ids: [], rolls: [], claims: {} })) || [blankItem],
       }));
     } else {
       setPoGagal(null);
@@ -246,6 +257,8 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
     setError("");
     if (poGagal) onSelectPO(poGagal.id); else { setTertahan(false); muatBarang.cobaLagi(); }
   };
+  // Nilai roll tidak diketik ulang; roll yang belum punya harga beli diisi yang boleh mengisi harga.
+  const hargaTerkunci = (it) => lingkupGudang || ((it.roll_ids || []).length > 0 && !it.hargaDiketik && Boolean(it.hargaAsal || Number(it.price) > 0));
   const pickedRolls = (it) => (it.rolls || []).map((r) => ({ roll_id: r.roll_id, roll_no: r.roll_no, lot: r.lot,
     remaining: Number(r.qty_remaining || 0), unit: unitOf(it.product_id) }));
 
@@ -259,7 +272,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
       .map((it) => {
         const prod = products.find((p) => p.id === it.product_id);
         const unit = prod?.base_unit || "meter";
-        return { product_id: it.product_id, quantity: Number(it.quantity), unit, price: Number(it.price) || 0, reason: it.reason, condition: it.condition,
+        return { product_id: it.product_id, quantity: Number(it.quantity), unit, price: it.hargaDiketik ? Number(it.price) || 0 : 0, reason: it.reason, condition: it.condition,   // 0 = dicari server
           roll_ids: it.roll_ids || [], roll_details: claimDetails(it.claims) };
       });
     if (!form.supplier_id) { setError("Supplier wajib dipilih."); return; }
@@ -277,7 +290,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
         await axios.post(`${API}/purchase-returns/${milik.id}/attachments`, fd, { headers: { "Content-Type": "multipart/form-data" } });
       }
       setError("");   // galat validasi form tadi jangan tertinggal sebagai galat halaman
-      setNotice(`Retur ${res.data.number} dibuat (${res.data.status === "pending_approval" ? "menunggu persetujuan" : "draf"})${uploads.length ? ` · ${uploads.length} foto roll` : ""}. ${kalimatPecahan(res.data, "retur")}`.trim());
+      setNotice(`Retur ${res.data.number} dibuat (${res.data.status === "pending_approval" ? "menunggu persetujuan" : "draf"})${uploads.length ? ` · ${uploads.length} foto roll` : ""}. ${res.data.harga_belum_diisi ? `${teksHargaBelum(res.data, lingkupGudang)}. ` : ""}${kalimatPecahan(res.data, "retur")}`.trim());
       setShowForm(false);
       setForm({ supplier_id: "", po_id: "", warehouse_id: "", reason: "", notes: "", items: [blankItem], submit_now: true });
       await loadAll();
@@ -313,6 +326,10 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
       return { ok: true };
     } catch (e) {
       const error = apiErrorText(e, "Retur belum berubah. Coba lagi.");
+      if (angkaBerubah(e)) {   // PP-12 — nilai barunya dimuat dulu, supaya terbaca sebelum disetujui lagi
+        const baru = await axios.get(`${API}/purchase-returns/${id}`).then((r) => r.data).catch(() => null);
+        await loadAll(); if (baru) setDetail((d) => (d?.id === id ? baru : d));
+      }
       if (action !== "reject") setError(error);   // tolak: galatnya tampil di jendela alasannya
       return { ok: false, error };
     }
@@ -470,9 +487,9 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
                           className={`field w-full ${picked > 0 ? "cursor-not-allowed opacity-70" : ""}`}
                           placeholder={products.find((p) => p.id === it.product_id)?.base_unit || "0"} /></div>
                       <div className="min-w-0"><LabelHp>Harga per satuan</LabelHp>
-                        <MoneyInput testId={`return-item-price-${i}`} aria-label={`Harga per satuan barang ${i + 1}`} value={it.price} onChange={(v) => updateItem(i, { price: v })}
-                          disabled={picked > 0 || lingkupGudang} title={picked > 0 || lingkupGudang ? "Harga otomatis dari roll atau PO asalnya" : ""}
-                          className={`field w-full ${picked > 0 || lingkupGudang ? "cursor-not-allowed opacity-70" : ""}`} placeholder={lingkupGudang ? "otomatis" : "harga"} /></div>
+                        <MoneyInput testId={`return-item-price-${i}`} aria-label={`Harga per satuan barang ${i + 1}`} value={it.price} onChange={(v) => updateItem(i, { price: v, hargaDiketik: Number(v) > 0 })}
+                          disabled={hargaTerkunci(it)} title={hargaTerkunci(it) ? "Harga otomatis dari tagihan, PO, atau roll asalnya" : form.po_id && it.hargaAsal ? "Ganti hanya bila pemasok menyetujui harga yang lebih rendah" : ""}
+                          className={`field w-full ${hargaTerkunci(it) ? "cursor-not-allowed opacity-70" : ""}`} placeholder={lingkupGudang ? "otomatis" : "harga"} /></div>
                       <div className="min-w-0"><LabelHp>Alasan</LabelHp>
                         <KNSelect aria-label={`Alasan barang ${i + 1}`} value={it.reason} onValueChange={(v) => updateItem(i, { reason: v })} className="field w-full" options={ALASAN_RETUR_BELI} /></div>
                       <div className="min-w-0"><LabelHp>Kondisi</LabelHp>
@@ -485,6 +502,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
                       <div className="hidden sm:block"><IconButton icon={Trash2} label={`Hapus barang ${i + 1}`} className="text-kn-danger-text" onClick={() => hapusBarang(i)} /></div>
                     </div>
 
+                    {it.product_id && !it.hargaDiketik && it.hargaNote && <p data-testid={`return-item-price-note-${i}`} className={`mt-1 text-fs-12 ${it.hargaAsal ? "text-kn-text-2" : "text-kn-warning-text"}`}>{it.hargaNote}</p>}
                     {/* Retur presisi: pilih roll/lot spesifik */}
                     <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5">
                       <Button kecil icon={Layers} testId={`return-pick-rolls-${i}`} disabled={!it.product_id} onClick={() => it.product_id && setRollPicker({ itemIndex: i })}>
@@ -542,7 +560,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
             <span className="block">{[r.po_number, r.origin_sales_return_number && `dari ${r.origin_sales_return_number}`].filter(Boolean).join(", ") || "Tanpa PO"}</span>
             <span className="block text-fs-12 text-kn-text-2">{`${r.items?.length || 0} barang${jumlahRoll(r) ? `, ${jumlahRoll(r)} roll` : ""}`}</span></>) },
           { key: "nilai", header: "Nilai", align: "right", mobile: "amount", render: (r) => (<>
-            <span className="block">{formatCurrency(r.total_amount)}</span>
+            <span className={`block ${r.harga_belum_diisi ? "text-fs-12 text-kn-warning-text" : ""}`} data-testid={`pret-value-${r.id}`}>{nilaiRetur(r, lingkupGudang)}</span>
             {r.debit_note_number && <span className="block text-fs-12 text-kn-text-2">nota {r.debit_note_number}</span>}</>) },
           { key: "status", header: "Status", mobile: "badge", render: (r) => <StatusRetur r={r} /> },
           { key: "posisi", header: "Posisi", lebar: 240, className: "min-w-[180px]", mobileWrap: true, render: (r) => <PosisiSel posisi={r.posisi} testId={`pret-position-${r.id}`} /> },
@@ -550,7 +568,8 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
         actions={(r) => (<>
           {r.status === "draft" && <Button kecil icon={Send} testId={`return-submit-${r.id}`} onClick={() => act(r.id, "submit")}>Ajukan</Button>}
           {r.status === "draft" && canDelete && <IconButton kecil icon={Trash2} label="Hapus retur draf" className="text-kn-danger-text" testId={`return-delete-${r.id}`} onClick={() => setDeleteTarget(r)} />}
-          {r.status === "pending_approval" && canApprove && <Button kecil testId={`return-approve-${r.id}`} onClick={() => act(r.id, "approve", { notes: "" }, r.supplier_flow)}>Setujui</Button>}
+          {r.harga_belum_diisi && bolehIsiHarga && ["draft", "pending_approval"].includes(r.status) && <Button kecil testId={`return-fill-price-${r.id}`} onClick={() => setDetail(r)}>Isi harga</Button>}
+          {r.status === "pending_approval" && canApprove && !r.harga_belum_diisi && <Button kecil testId={`return-approve-${r.id}`} onClick={() => act(r.id, "approve", { notes: "", ...dilihatRetur(r) }, r.supplier_flow)}>Setujui</Button>}
           {r.status === "pending_approval" && canReject && <Button kecil testId={`return-reject-${r.id}`} onClick={() => setRejectTarget(r)}>Tolak</Button>}
         </>)}
         footer={<PaginationBar
@@ -572,13 +591,15 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
         canApprove={canApprove}
         canDelete={canDelete}
         canDecideRolls={canDecideRolls}
+        bolehIsiHarga={bolehIsiHarga}
+        bolehKirim={bolehKirim}
         onChanged={async () => {
           try { const r = await axios.get(`${API}/purchase-returns/${detail.id}`); setDetail(r.data); } catch { /* panel tetap */ }
           loadAll();
         }}
         onClose={() => setDetail(null)}
         onSubmit={(r) => act(r.id, "submit")}
-        onApprove={(r) => act(r.id, "approve", { notes: "" }, r.supplier_flow)}
+        onApprove={(r) => act(r.id, "approve", { notes: "", ...dilihatRetur(r) }, r.supplier_flow)}
         onReject={(r) => { setDetail(null); setRejectTarget(r); }}
         onDelete={(r) => { setDetail(null); setDeleteTarget(r); }}
         onShip={setShipTarget}

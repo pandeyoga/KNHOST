@@ -146,7 +146,7 @@ export default function LandedCostDetailPanel({ voucher, canApprove, decideHint 
           </div>
         )}
         <DaftarNilai testId="lc-ringkas" isi={[
-          ["Total biaya", formatCurrency(fin.total_cost), "lc-fin-total"], ["Sudah dibayar", formatCurrency(fin.amount_paid), "lc-fin-paid"],
+          ["Total biaya", formatCurrency(fin.total_cost), "lc-fin-total"], Number(fin.ppn_amount) > 0 && ["PPN di faktur", formatCurrency(fin.ppn_amount), "lc-fin-ppn"], ["Sudah dibayar", formatCurrency(fin.amount_paid), "lc-fin-paid"],
           ["Belum dibayar", formatCurrency(fin.outstanding), "lc-fin-outstanding"],
           ["Dibagi ke", `${voucher.target_roll_count || roll.length || 0} roll`, "lc-fin-rolls"],
           ["Dibagi menurut", BASIS[voucher.effective_basis || voucher.basis]], ["PO", (voucher.po_numbers || []).join(", ")],

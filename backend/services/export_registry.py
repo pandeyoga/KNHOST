@@ -63,13 +63,25 @@ def _hutang_po_stages() -> List[Dict[str, Any]]:
         return {"$ifNull": [p, 0]}
     total = {"$cond": [{"$gt": [nol("$$b.grand_total"), 0]}, "$$b.grand_total", nol("$$b.total_amount")]}
     tutup = {"$add": [nol("$$b.amount_paid"), nol("$$b.ap_variance_closed")]}
+
+    def nilai(syarat: Any) -> Dict[str, Any]:
+        return {"$sum": {"$map": {"input": {"$filter": {"input": nol2("$$b.items"), "as": "i", "cond": syarat}}, "as": "i",
+                                  "in": nol("$$i.line_total")}}}
+
+    def nol2(p: str) -> Dict[str, Any]:
+        return {"$ifNull": [p, []]}
+    porsi = {"$cond": [{"$gt": [{"$size": nol2("$$b.po_ids")}, 1]},
+                       {"$divide": [nilai({"$eq": ["$$i.po_id", "$id"]}), {"$max": [nilai(True), 0.01]}]}, 1]}
     return [
         {"$lookup": {"from": "vendor_bills", "localField": "id", "foreignField": "po_id", "as": "_vb"}},
+        # PP-12 — faktur beberapa PO: PO selain yang utama menemukannya di `po_ids`; nilainya sebesar baris PO itu
+        {"$lookup": {"from": "vendor_bills", "localField": "id", "foreignField": "po_ids", "as": "_vbm"}},
+        {"$addFields": {"_vb": {"$concatArrays": ["$_vb", {"$filter": {"input": "$_vbm", "as": "m", "cond": {"$ne": ["$$m.po_id", "$id"]}}}]}}},
         {"$addFields": {"_vb": {"$filter": {"input": "$_vb", "as": "b",
                                             "cond": {"$in": ["$$b.status", sorted(AP_BILL_STATUSES)]}}}}},
         {"$addFields": {"_vb": {"$map": {"input": "$_vb", "as": "b", "in": {
-            "total": total, "tutup": tutup, "bayar": nol("$$b.amount_paid"),
-            "sisa": {"$max": [{"$subtract": [total, tutup]}, 0]}}}}}},
+            "total": {"$multiply": [total, porsi]}, "tutup": {"$multiply": [tutup, porsi]}, "bayar": {"$multiply": [nol("$$b.amount_paid"), porsi]},
+            "sisa": {"$multiply": [{"$max": [{"$subtract": [total, tutup]}, 0]}, porsi]}}}}}},
         {"$addFields": {
             "billed_total": {"$round": [{"$sum": "$_vb.total"}, 2]},
             "outstanding": {"$round": [{"$sum": "$_vb.sisa"}, 2]}, "_tutup": {"$sum": "$_vb.tutup"},

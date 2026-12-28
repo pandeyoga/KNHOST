@@ -9,7 +9,7 @@ def _po_dari_pr(mdb, w):
     pr = yield ("POST", f"/special-orders/{c['od']}/create-pr", {"submit_now": True})
     c["pr"] = pr["pr"]["id"]
     mdb.purchase_requisitions.update_one({"id": c["pr"]}, {"$set": {"status": "approved"}})
-    yield ("POST", f"/purchase-requisitions/{c['pr']}/realize-po", {"supplier_id": w["sup"], "warehouse_id": w["wh"]})
+    yield ("POST", "/purchase-requisitions/realize-many", {"pr_refs": [{"pr_id": c['pr']}], "supplier_id": w["sup"], "warehouse_id": w["wh"]})
     c["po"] = mdb.purchase_orders.find_one({"pr_ids": c["pr"]})["id"]
     return c
 

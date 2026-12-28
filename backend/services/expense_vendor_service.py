@@ -22,7 +22,7 @@ from services import nama_pemasok, simpan_usang
 from services import vendor_kind as vk
 
 #: Field yang boleh diisi/diubah lewat layar Pemasok Non-produk.
-FIELD_UBAH = ("name", "npwp", "pic_name", "phone", "email", "address", "city", "goods_type", "payment_term_code",
+FIELD_UBAH = ("name", "npwp", "status_pkp", "pic_name", "phone", "email", "address", "city", "goods_type", "payment_term_code",
               "default_expense_account_code", "bank", "notes", "status")
 #: Status PO SELESAI (bukan dokumen pembelian aktif) — penahan ubah jenis. G4-C R1/R2 (T2c) — satu sumber lapisan layanan
 #: `supplier_service.PO_SELESAI` (`closed_short` PO biasa + `closed` Blanket PO yang ditutup; probe C3-P5).
@@ -63,6 +63,7 @@ async def _kode_baru() -> str:
 
 def _rapikan(data: Dict[str, Any]) -> Dict[str, Any]:
     from routers.suppliers import _clean_bank
+    from services.isi_tagihan import periksa_status_pkp
     from services.text_normalize import nama_orang, nama_usaha, phone_id
     out: Dict[str, Any] = {}
     for k in FIELD_UBAH:
@@ -80,6 +81,8 @@ def _rapikan(data: Dict[str, Any]) -> Dict[str, Any]:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
         elif k == "bank":
             v = _clean_bank(v)
+        elif k == "status_pkp":
+            v = periksa_status_pkp(v)
         elif k == "status":
             v = "inactive" if str(v or "") == "inactive" else "active"
         elif isinstance(v, str):

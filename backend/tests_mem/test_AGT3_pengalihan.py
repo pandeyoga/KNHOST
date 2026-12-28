@@ -40,10 +40,13 @@ async def siap(db):
         {"id": Q2, "sku": "AGT3-Q2", "name": "Kain AGT3 Dua", "base_unit": "meter", "is_active": True, "status": "active",
          "created_at": now}])
     await db.supplier_items.insert_many([
-        {"id": "si_agt3_q1", "product_id": Q1, "supplier_id": T1, "entity_id": KSC, "price": 10_000},
-        {"id": "si_agt3_q2", "product_id": Q2, "supplier_id": T2, "entity_id": KSC, "price": 20_000}])
+        {"id": "si_agt3_q1", "product_id": Q1, "supplier_id": T1, "entity_id": KSC, "last_price": 10_000, "status": "active", "expected_grade": "A"},
+        {"id": "si_agt3_q2", "product_id": Q2, "supplier_id": T2, "entity_id": KSC, "last_price": 20_000, "status": "active", "expected_grade": "A"}])
     await db.warehouses.insert_one({"id": WH, "code": "AGT3-B", "name": "Gudang AGT3 Bersama", "active": True,
-                                    "is_active": True, "sharing_mode": "shared"})
+                                    "is_active": True, "sharing_mode": "shared", "site_id": "site_agt3"})
+    # PP-07 — lokasi kirim kartu = lokasi bawaan PT-nya, bukan lagi gudang pertama di daftar.
+    await db.warehouse_sites.insert_one({"id": "site_agt3", "name": "Lokasi AGT3"})
+    await db.business_entities.update_one({"id": KSC}, {"$set": {"default_site_id": "site_agt3"}})
     return True
 
 

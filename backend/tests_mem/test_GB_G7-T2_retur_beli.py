@@ -131,6 +131,8 @@ async def test_setujui_saat_stok_kurang_tidak_mengubah_apa_pun(klien, kepala_adm
         c = await _benih(db, ret={"qty": 70.0})
         baris = (await db.purchase_returns.find_one({"id": c["ret"]}))["items"][0]
         await db.purchase_returns.update_one({"id": c["ret"]}, {"$push": {"items": {**baris, "quantity": 60.0}}})
+        from services.nilai_retur_beli import segarkan   # nilai yang tersimpan = nilai kedua barisnya (PP-12: yang lain dari itu 409)
+        await db.purchase_returns.update_one({"id": c["ret"]}, {"$set": await segarkan(await db.purchase_returns.find_one({"id": c["ret"]}, {"_id": 0}))})
         return c
     c = await benih()
     awal = await _lihat(db, c)

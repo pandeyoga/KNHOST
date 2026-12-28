@@ -47,16 +47,16 @@ async def test_G4C_T1_U1_penjaga_langsung(pemasok):
 
 
 async def test_G4C_T1_U1_rfq_blanket_amandemen(pemasok):
-    from services import blanket_po_service as bps
+    from services import po_susun
     from services import po_amendment_service as pas
     from services import rfq_service as rfq
     with pytest.raises(HTTPException) as e:
-        await rfq.build_suppliers(["sup_atk"])
+        await rfq.build_suppliers(["sup_atk"], KSC)
     assert e.value.status_code == 409 and _non_produk(e.value.detail)
-    assert (await rfq.build_suppliers(["sup_kain"]))[0]["supplier_id"] == "sup_kain"
+    assert (await rfq.build_suppliers(["sup_kain"], KSC))[0]["supplier_id"] == "sup_kain"
     with pytest.raises(HTTPException) as e:
-        await bps._resolve_supplier("sup_atk", "", "")
-    assert _non_produk(e.value.detail) and "Blanket" in e.value.detail
+        await po_susun.pemasok_sah("sup_atk", entity_id=KSC, sebutan="Kontrak pembelian")   # PP-07 — satu pintu pemasok untuk kontrak, PO, dan revisinya
+    assert _non_produk(e.value.detail) and "Kontrak pembelian" in e.value.detail
 
     class _P:
         supplier_id = "sup_atk"

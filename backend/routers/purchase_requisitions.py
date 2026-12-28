@@ -7,13 +7,12 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Request, HTTPException, Query
 from db import db
 from dependencies import require_permission, current_user, audit
-from core_utils import now_iso, safe_doc
+from core_utils import safe_doc
 from services.book_date import tanggal_buku
 from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access
 from pagination import halaman_berstatus, is_paged
 from schemas import (
-    PurchaseRequisitionCreate, PurchaseRequisitionDecision, PurchaseRequisitionConvert,
-    PRRealizePoIn, PRRealizeMakloonIn, PRLineQtyIn,
+    PurchaseRequisitionCreate, PurchaseRequisitionDecision, PRRealizeMakloonIn, PRLineQtyIn,
 )
 from schemas_purchasing import PRRealizeManyIn   # UAT 24 Okt (P15.1)
 from services import purchase_requisition_service as svc
@@ -31,14 +30,6 @@ async def _pagari_pt(pr_id: str, request: Request) -> None:
     pr = await db.purchase_requisitions.find_one({"id": pr_id}, {"_id": 0, "id": 1, "entity_id": 1})
     if pr:
         assert_entity_access(pr, "purchase_requisitions", await entity_ctx(request))
-
-
-async def _site_dest(payload, pr_id: str) -> None:
-    """UAT 24 Okt (P9) — `ship_to_site_id` → gudang penerimaan lokasi itu untuk PT PR (ditulis ke payload)."""
-    if getattr(payload, "ship_to_site_id", ""):
-        from services import site_receiving_service as srs
-        pr = await db.purchase_requisitions.find_one({"id": pr_id}, {"_id": 0, "entity_id": 1}) or {}
-        payload.warehouse_id = (await srs.receiving_warehouse(payload.ship_to_site_id, pr.get("entity_id")))["id"]
 
 
 @router.get("/purchase-requisitions")
@@ -90,7 +81,8 @@ async def merge_suggestions(request: Request, entity_id: Optional[str] = Query(N
 
 @router.post("/purchase-requisitions/realize-many")
 async def realize_many(payload: PRRealizeManyIn, request: Request) -> Dict[str, Any]:
-    """UAT 24 Okt (P15.1) — gabung beberapa PR menjadi SATU PO (SKU kembar = satu baris beralokasi per PR)."""
+    """Permintaan → PO: satu atau beberapa PR menjadi SATU PO (P15.1: SKU kembar = satu baris beralokasi per PR). PP-07 — satu-satunya pintu
+    simpannya; "Jadikan PO", pemenuhan per baris, dan gabung permintaan membuka form Buat PO yang sama."""
     await require_permission(request, "purchase_order", "create")
     actor = await current_user(request)
     ctx = await entity_ctx(request)
@@ -100,13 +92,12 @@ async def realize_many(payload: PRRealizeManyIn, request: Request) -> Dict[str, 
             raise HTTPException(status_code=404, detail="PR tidak ditemukan.")
         assert_entity_access(doc, "purchase_requisitions", ctx)
     try:
-        result = await src.realize_many_to_po([r.model_dump() for r in payload.pr_refs], supplier_id=payload.supplier_id,
-                                              actor=actor, ship_to_site_id=payload.ship_to_site_id,
-                                              expected_delivery_date=payload.expected_delivery_date, notes=payload.notes,
-                                              supplier_reason=payload.supplier_reason, over_reason=payload.over_reason)
+        isi = payload.model_dump(exclude={"pr_refs", "items", "supplier_id"})
+        isi["items"] = [it.isian() for it in payload.items]
+        result = await src.realize_many_to_po([r.model_dump() for r in payload.pr_refs], supplier_id=payload.supplier_id, actor=actor, **isi)
     except src.SourcingError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    await audit(actor.get("name", ""), "pr_realized_po_merged", "purchase_order", result["po"]["id"],
+    await audit(actor.get("name", ""), "pr_realized_po_merged" if len(result["prs"]) > 1 else "pr_realized_po", "purchase_order", result["po"]["id"],
                 {"po_number": result["po"]["po_number"], "prs": [p.get("number") for p in result["prs"]]})
     return result
 
@@ -129,7 +120,17 @@ async def eligible_suppliers(request: Request, product_ids: str = Query("")) -> 
     by_product = {k: sorted(set(v)) for k, v in by_product.items()}
     sets = [set(v) for v in by_product.values()]
     common = sorted(set.intersection(*sets)) if sets else []
-    return {"by_product": by_product, "common": common}
+    # PP-07 — yang sudah diminta dan belum dibeli, supaya form permintaan menyebutnya begitu barangnya dipilih.
+    from entity_scope import resolve_scope_ids
+    sudah: Dict[str, List[Dict[str, Any]]] = {}
+    for pt in resolve_scope_ids(await entity_ctx(request), None) if pids else []:
+        for t in await src.permintaan_disetujui(pids, pt, status=svc.OPEN_PR_STATUSES):
+            sudah.setdefault(t["product_id"], []).append(t)
+    # Jumlah sekali pesan yang berlaku, dari hitungan yang sama dengan Saran Beli; form mengisinya selama jumlahnya belum diketik.
+    from services import titik_pesan as _tp
+    bawaan = await _tp.bawaan((await entity_ctx(request)).active_entity_id) if pids else (0.0, 0.0)
+    pesan = {p["id"]: _tp.berlaku(p, bawaan)[1] async for p in db.products.find({"id": {"$in": pids}}, {"_id": 0, "id": 1, **_tp.KOLOM})} if pids else {}
+    return {"by_product": by_product, "common": common, "open_requests": sudah, "order_qty": pesan}
 
 
 @router.post("/purchase-requisitions")
@@ -238,30 +239,6 @@ async def cancel_requisition(pr_id: str, request: Request,
     return doc
 
 
-@router.post("/purchase-requisitions/{pr_id}/convert-to-po")
-async def convert_to_po(pr_id: str, payload: PurchaseRequisitionConvert, request: Request) -> Dict[str, Any]:
-    await require_permission(request, "purchase_order", "create")
-    actor = await current_user(request)
-    await _pagari_pt(pr_id, request)
-    await _site_dest(payload, pr_id)
-    if payload.warehouse_id:   # E4.1 — gudang penerimaan PO hasil konversi PR
-        from services import warehouse_scope_service as whscope
-        await whscope.assert_usable(payload.warehouse_id,
-                                   (await entity_ctx(request)).active_entity_id,
-                                   action="menerima barang di sini",
-                                   field_label="Gudang penerimaan")
-    try:
-        result = await svc.convert_to_po(
-            pr_id, supplier_id=payload.supplier_id, actor=actor,
-            warehouse_id=payload.warehouse_id, expected_delivery_date=payload.expected_delivery_date,
-            notes=payload.notes, supplier_reason=payload.supplier_reason, over_reason=payload.over_reason)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    await audit(actor.get("name", ""), "pr_converted_to_po", "purchase_requisition", pr_id,
-                {"po_number": result["po"]["po_number"]})
-    return result
-
-
 # ═══════════════════════════════════════════════════════════════════════════
 # FASE E — Sourcing: routing per baris + realisasi PR → PO / Order Makloon
 # ═══════════════════════════════════════════════════════════════════════════
@@ -291,32 +268,6 @@ async def pr_sourcing(pr_id: str, request: Request) -> Dict[str, Any]:
         return await src.sourcing_view(pr_id)
     except src.SourcingError as e:
         raise HTTPException(status_code=400, detail=str(e))
-
-
-@router.post("/purchase-requisitions/{pr_id}/realize-po")
-async def realize_po(pr_id: str, payload: PRRealizePoIn, request: Request) -> Dict[str, Any]:
-    """Realisasi baris ber-mode `purchase` (boleh sebagian) menjadi satu PO."""
-    await require_permission(request, "purchase_order", "create")
-    actor = await current_user(request)
-    await _pagari_pt(pr_id, request)
-    await _site_dest(payload, pr_id)
-    if payload.warehouse_id:   # E4.1 — gudang penerimaan PO hasil realisasi PR
-        from services import warehouse_scope_service as whscope
-        await whscope.assert_usable(payload.warehouse_id,
-                                   (await entity_ctx(request)).active_entity_id,
-                                   action="menerima barang di sini",
-                                   field_label="Gudang penerimaan")
-    try:
-        result = await src.realize_to_po(
-            pr_id, supplier_id=payload.supplier_id, actor=actor,
-            warehouse_id=payload.warehouse_id, line_nos=payload.line_nos,
-            expected_delivery_date=payload.expected_delivery_date, notes=payload.notes, supplier_reason=payload.supplier_reason, over_reason=payload.over_reason)
-    except src.SourcingError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    await audit(actor.get("name", ""), "pr_realized_po", "purchase_requisition", pr_id,
-                {"po_number": result["po"]["po_number"],
-                 "realization": result["pr"].get("realization_status")})
-    return result
 
 
 @router.get("/purchase-requisitions/{pr_id}/makloon-prefill")

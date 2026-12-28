@@ -218,6 +218,11 @@ _CONTOH: Dict[str, Tuple[str, str]] = {
     "asisten_uang_keluar": ("2 → kartu bayar pemasok yang disetujui Rina menunggu orang lain",
                             "25.000.000 → kartu di atas Rp 25 juta menunggu orang kedua"),
 }
+#: PP-12 (PG-528, C12) — batas arti aturan yang tidak terbaca dari namanya.
+_CATATAN: Dict[str, str] = {
+    "tagihan_pemasok": (" Hanya untuk tagihan yang berselisih dengan PO atau barang yang diterima; tagihan yang cocok boleh disahkan satu "
+                        "orang, berapa pun nilainya."),
+}
 for _x in KONTROL_AKSI:
     _x["sub_judul"] = next((s for s, aksi in _SUB_JUDUL.items() if _x["aksi"] in aksi), _SUB_BAGIAN.get(_x["bagian"], ""))
 AKSI_BY_ID: Dict[str, Dict[str, Any]] = {a["aksi"]: a for a in KONTROL_AKSI}
@@ -376,7 +381,7 @@ for _x in KONTROL_AKSI:
     E(kunci_min_orang(_x["aksi"]), group="persetujuan", section=_x["sub_judul"], type="enum", default=_x["awal"], options=_OPSI, scopes=G,
       **_konvensi(_x["aksi"]),
       label=f"{_PENDEK.get(_x['aksi'], _x['label'])}: jumlah orang",
-      help="1 = orang yang mengajukan boleh memutuskan sendiri. 2 = harus diputuskan orang lain.",
+      help="1 = orang yang mengajukan boleh memutuskan sendiri. 2 = harus diputuskan orang lain." + _CATATAN.get(_x["aksi"], ""),
       impact=(f"Bila 2, pengaju “{_x['label']}” tidak bisa memutuskannya sendiri — rekan lain yang berwenang "
               "harus memutuskan. Bila 1, satu orang cukup."),
       example=(_CONTOH[_x["aksi"]][0] if _x["aksi"] in _CONTOH else

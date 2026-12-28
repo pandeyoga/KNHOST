@@ -193,7 +193,8 @@ async def daftar_retur(sid, scope_ids, actor, ctx, *, state, page, page_size, q)
         flt = await saring_cari("purchase_returns", flt, q, ["number", "debit_note_number", "po_number", "items.sku",
                                                              "items.product_name"])
     rows, total = await _halaman("purchase_returns", flt, page, page_size)
-    return envelope([_potong_barang(safe_doc(r)) for r in rows], total, page, page_size)
+    from services.retur_tanpa_harga import untuk_layar
+    return envelope([_potong_barang(r) for r in await untuk_layar([safe_doc(r) for r in rows])], total, page, page_size)
 
 
 async def _po_ids(sid: str, scope_ids: List[str]) -> List[str]:

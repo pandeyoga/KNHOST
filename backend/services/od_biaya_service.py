@@ -61,9 +61,9 @@ async def harga_beli(n: Dict[str, Any], prod: Dict[str, Any], satuan: str) -> Tu
         per = dasar                                          # tercatat "borongan", harganya per satuan barang
     if harga <= 0 or not per or not satuan or per == satuan:
         return harga, ""
-    from services.pr_sourcing_service import price_in_unit
+    from services.harga_beli import ke_satuan
     try:
-        return round(await price_in_unit(prod, harga, per, satuan), 2), ""
+        return round(await ke_satuan(prod, harga, per, satuan), 2), ""
     except uomr.UomRuleError:
         return None, f"harga kontraknya per {per}, sedangkan aturan 1 {per} = berapa {satuan} belum ada"
 

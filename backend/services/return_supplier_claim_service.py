@@ -125,12 +125,13 @@ async def ongkir_share(ret: Dict[str, Any], roll_id: str) -> Tuple[float, List[s
 
 
 async def _harga_po(po_id: str, product_id: str, unit: str) -> float:
-    """Harga baris PO asal untuk produk & satuan roll ini (0 = tidak ada / satuan berbeda → nilai buku)."""
-    po = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0, "items": 1}) if po_id else None
+    """Harga baris PO asal untuk produk & satuan roll ini, sesudah diskonnya (0 = tidak ada / satuan berbeda → nilai buku)."""
+    from services.po_pricing import KOLOM, po_line_net_unit_price
+    po = await db.purchase_orders.find_one({"id": po_id}, KOLOM) if po_id else None
     for it in (po or {}).get("items") or []:
         if it.get("product_id") == product_id and float(it.get("price") or 0) > 0 \
                 and (not it.get("unit") or not unit or it["unit"] == unit):
-            return round(float(it["price"]), 2)
+            return round(po_line_net_unit_price(po, product_id=product_id), 2)
     return 0.0
 
 

@@ -100,14 +100,16 @@ describe("L-03 — PR: Konversi & Tolak = FormModal; galat di DALAM pop-up; alas
     expect(q("pr-reject-modal")).toBeNull();
   });
 
-  test("Konversi ke PO: pop-up baku, supplier kosong → galat di pop-up", async () => {
-    axios.get.mockResolvedValue({ data: [] });
+  test("Buat PO dari permintaan: form Buat PO, supplier kosong → galat di pop-up", async () => {   // PP-07 (A19) — pengganti pop-up "Jadikan PO"
+    axios.get.mockImplementation((u) => Promise.resolve({ data: String(u).endsWith("/sourcing") ? { lines: [{ line_no: 1, product_id: "p1", product_name: "Kain", quantity: 10, unit: "yard",
+      fulfillment_mode: "purchase", remaining_qty: 10, realizations: [] }], summary: {} } : [] }));
     await mount(<PurchaseRequisitionDetailPanel pr={{ ...PR, status: "approved" }} suppliers={[{ id: "s1", name: "Sup" }]}
       warehouses={[]} onBack={() => {}} onChanged={() => {}} reload={() => {}} />);
-    await act(async () => { q("pr-action-convert").click(); });
-    expect(isFormModal("pr-convert-modal")).toBe(true);
-    await act(async () => { q("pr-convert-confirm").click(); });
-    expect(q("pr-convert-modal-error").textContent).toMatch(/Pilih pemasoknya/);
+    await flush();
+    await act(async () => { q("pr-realize-po-open").click(); });
+    expect(isFormModal("po-create-modal")).toBe(true);
+    await act(async () => { q("submit-po-button").click(); });
+    expect(q("po-form-error").textContent).toMatch(/Pilih pemasoknya/);
   });
 });
 

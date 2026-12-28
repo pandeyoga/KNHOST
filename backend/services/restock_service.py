@@ -21,11 +21,14 @@ from typing import Any, Dict, List, Optional
 
 from db import db
 from core_utils import now_iso
+from services import harga_beli
 from services import purchase_requisition_service as prs
+from services import uom_rules_service as uomr
 from services import alert_ops_service as ops
 
 EPS = 0.01
 PR_SOURCE = "so_repeat"
+PR_DARI_PESANAN = (PR_SOURCE, "wizard")
 # Status PR yang masih "terbuka" (belum jadi PO / belum ditolak) — dipakai untuk
 # mencegah PR ganda atas SO+produk yang sama (selaras `prs.OPEN_PR_STATUSES`).
 OPEN_PR_STATUSES = prs.OPEN_PR_STATUSES
@@ -63,8 +66,9 @@ async def _order_or_raise(order_id: str) -> Dict[str, Any]:
 
 
 async def _open_restock_prs(order_id: str) -> List[Dict[str, Any]]:
+    """Permintaan yang lahir dari pesanan ini, dari tombol Minta restock maupun dari keputusan pemenuhan (PP-07)."""
     return await db.purchase_requisitions.find(
-        {"source": PR_SOURCE, "source_ref_id": order_id},
+        {"source": {"$in": list(PR_DARI_PESANAN)}, "source_ref_id": order_id},
         {"_id": 0, "id": 1, "number": 1, "status": 1, "items": 1, "created_at": 1,
          "created_by": 1, "total_est_amount": 1, "po_id": 1, "po_number": 1},
     ).sort("created_at", -1).to_list(50)
@@ -97,18 +101,24 @@ async def order_restock_state(order_id: str) -> Dict[str, Any]:
     rows: List[Dict[str, Any]] = []
     seen: set = set()
 
-    async def _row(pid: str, name: str, sku: str, unit: str, ordered: float,
-                   price: float) -> Dict[str, Any]:
+    async def _row(pid: str, name: str, sku: str, unit: str, ordered: float, lama: Dict[str, Any]) -> Dict[str, Any]:
         avail = await ops._available_qty(pid, entity_id)
         backorder = bo_by_product.get(pid, 0.0)
-        suggest = round(backorder if backorder > EPS else max(ordered - avail, 0.0), 2)
         pr_open = open_by_product.get(pid)
-        prod = await db.products.find_one(
-            {"id": pid}, {"_id": 0, "harga_pokok": 1, "price": 1, "base_unit": 1}) or {}
-        est = round(float(price or prod.get("harga_pokok") or prod.get("price") or 0), 2)
+        prod = await db.products.find_one({"id": pid}, {"_id": 0}) or {}
+        # PP-07 — stok, Pending, dan permintaan memakai satuan stok, jadi jumlah pesanannya juga (dulu pesanan meter tertulis "109,36 meter").
+        dasar = prod.get("base_unit") or unit or "meter"
+        try:
+            ordered = await uomr.jumlah_dasar({**lama, "unit": unit or dasar, "quantity": ordered}, prod, ordered) if prod else ordered
+        except uomr.UomRuleError:
+            dasar = unit or dasar
+        suggest = round(backorder if backorder > EPS else max(ordered - avail, 0.0), 2)
+        src = await prs._harga_pemasok(prod, suggest, dasar, entity_id, "", None) if prod else {}   # noqa: SLF001
+        est = harga_beli.taksiran(src) if src else 0.0
+        est = round(float(est or prod.get("harga_pokok") or 0), 2)   # taksiran; harga jual tidak dipakai
         return {
             "product_id": pid, "product_name": name, "sku": sku,
-            "unit": unit or prod.get("base_unit") or "meter",
+            "unit": dasar,
             "ordered_qty": round(float(ordered or 0), 2),
             "available_qty": avail,
             "backorder_qty": backorder,
@@ -126,8 +136,7 @@ async def order_restock_state(order_id: str) -> Dict[str, Any]:
         seen.add(pid)
         rows.append(await _row(pid, it.get("product_name") or it.get("name", ""),
                                it.get("sku", ""), it.get("unit", ""),
-                               float(it.get("quantity", 0) or 0),
-                               float(it.get("harga_pokok", 0) or 0)))
+                               float(it.get("quantity", 0) or 0), it))
     for bo in order.get("backorders") or []:
         pid = bo.get("product_id") or ""
         if not pid or pid in seen:
@@ -135,7 +144,7 @@ async def order_restock_state(order_id: str) -> Dict[str, Any]:
         seen.add(pid)
         rows.append(await _row(pid, bo.get("product_name", ""), bo.get("sku", ""),
                                bo.get("unit", ""),
-                               float(bo.get("requested_qty", 0) or 0), 0.0))
+                               float(bo.get("requested_qty", 0) or 0), {}))
 
     pendingan = [
         {"product_id": bo.get("product_id"), "product_name": bo.get("product_name", ""),
@@ -231,7 +240,8 @@ async def request_repeat_restock(order_id: str, items: List[Any], actor: Dict[st
         reason=reason or (f"Repeat/restock permintaan pelanggan "
                           f"{order.get('customer_name', '')} (order {order.get('number', '')})"),
         needed_by_date=needed_by_date, source=PR_SOURCE, source_ref_id=order_id,
-        preferred_supplier_id="", notes=notes, submit_now=bool(submit_now), route_reason=route_reason,
+        preferred_supplier_id="", notes=notes, submit_now=bool(submit_now),
+        route_reason=route_reason or reason,   # PP-07 — alasan di layarnya juga menjawab "mengapa dibeli jadi"; dulu ditanya tanpa tempat menulisnya
     )
     try:
         pr = await prs.create_requisition(

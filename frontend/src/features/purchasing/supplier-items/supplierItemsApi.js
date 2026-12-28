@@ -57,8 +57,6 @@ export const downloadImportTemplate = async () => {
 export const prSourcing = (prId) =>
   axios.get(`${API}/purchase-requisitions/${prId}/sourcing`).then((r) => r.data);
 
-export const realizePo = (prId, body) =>
-  axios.post(`${API}/purchase-requisitions/${prId}/realize-po`, body).then((r) => r.data);
 
 export const makloonPrefill = (prId, lineNo) =>
   axios

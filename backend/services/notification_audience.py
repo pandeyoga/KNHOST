@@ -42,7 +42,7 @@ sungguh penting pun ikut tak terbaca.
 * **Urutan stabil** (diurutkan per id) supaya POC & gate bisa membandingkan hasil.
 * **Nonaktif tidak diberi tahu** (`status != "active"` dilewati).
 """
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from db import db
 
@@ -72,6 +72,14 @@ async def roles_with_permission(module: str, action: str) -> List[str]:
         if action in allowed or "*" in allowed:
             out.append(str(role))
     return sorted(out)
+
+
+async def sebut_pemegang(*izin: Tuple[str, str], kecuali: Iterable[str] = ()) -> str:
+    """Nama peran yang memegang SEMUA `izin` menurut matriks yang berlaku, untuk kalimat di layar ("Keuangan atau Manajer"); "" = tidak ada."""
+    from role_registry import role_label
+    boleh = set.intersection(*[set(await roles_with_permission(*x)) for x in izin]) - set(kecuali)
+    nama = sorted({role_label(r) for r in boleh})
+    return " atau ".join(filter(None, [", ".join(nama[:-1]), *nama[-1:]]))
 
 
 def _sees_entity(user: Dict[str, Any], entity_id: Optional[str]) -> bool:

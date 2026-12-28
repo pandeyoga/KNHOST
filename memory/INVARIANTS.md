@@ -347,6 +347,35 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   hanya `product_id`. Porsi satu kiriman lewat `porsi_kiriman`. Berlaku juga untuk nota kredit retur, pengganti retur, dan harga khusus.
   Pemeriksa: `scripts/guardrails/verify_baris_pesanan.py`. Uji: `test_GB_P1-G_baris_kembar.py`, `test_GB_P2-C_baris_retur.py`.
 
+- **INV-PO-BELI-01 — PO disusun satu penyusun, harga belinya dicari satu pencari (PP-07).** Form Buat PO, permintaan beli, gabungan permintaan, pemenang
+  penawaran, tarikan kontrak, revisi, bahan makloon, pesanan khusus, dan Tanya KN memakai `services/po_susun.py` (`periksa_barang` → `susun` → `rakit`);
+  aturan baru tentang barang dan pemasoknya ditambahkan di `periksa_barang`. Harganya dari `services/harga_beli.py:cari`, selalu dihitung ke satuan
+  barisnya: kontrak harga → kontrak berjumlah yang masih bersisa → yang terbaru di antara PO sah terakhir dan daftar harga → harga lama di Barang
+  Pemasok → perkiraan yang diketik di permintaan. Belum diketahui = kosong, dan PO-nya ditolak dengan sebabnya. Harga jual tidak pernah menjadi harga
+  beli; harga pokok hanya menaksir nilai permintaan. **Harga, satuan, diskon, dan dasar PPN satu paket dari satu sumber**: `cari` selalu
+  mengembalikan ketiganya, yang memakainya mengambil lewat `paket`, `bersih`, atau `taksiran` (di layar: `pasangHarga`/`hargaBersih`), sumber yang
+  dasar PPN-nya lain dihitung ke dasar PO-nya, dan setiap catatan harga menyimpan `price_includes_ppn`. Jumlah kosong atau 0 ditolak, tidak pernah
+  menjadi jumlah penuh (`None` = tidak dikirim). Harga Kontrak Pembelian lama yang sama dengan harga jual tidak dipakai sampai dipastikan
+  (`pastikan_harga`). Dasar PPN dokumen pembelian dibaca lewat `harga_beli.dasar_ppn`: PO tanpa PPN tidak pernah "sudah termasuk PPN". PPN yang
+  tidak dipilih orang mengikuti pemasoknya (`supplier_service.pajak_pemasok`), dan seluruh pilihan PPN terkunci sesudah ada barang
+  diterima; pemasoknya sejak penerimaannya dibuka (`po_amendment_service.alasan_pemasok_terkunci`; `create_grn` menandai PO-nya, jadi mencatat kedatangan dan mengganti pemasok serentak tidak pernah
+  dua-duanya berhasil: `scripts/uji_mati/retur_ppn.py buka`; server mati saat mencatatnya: `terima.py catat`). Revisi menjadi tanpa PPN melepas PPN dari harga PO-nya lewat `po_susun.samakan_ppn`, sama dengan PO baru. Nota retur beli memakai harga
+  beli tanpa PPN, bukan harga jual, dari satu hitungan: `nilai_retur_beli.hargai` (tagihannya, lalu PO; `purchase_return_service.harga_retur`
+  hanya sumber untuk yang tidak berharga di sana, lewat `nilai_retur_beli.sumber_harga`). Harga retur yang belum diketahui = kosong (`None`) dan bertanda
+  `harga_belum_diisi`, tidak pernah 0; barang yang ada di PO-nya dengan harga 0 atau didiskon habis memang gratis, jadi bernilai 0. Diisi hanya lewat `isi_harga`, dan persetujuan, nota debit, serta
+  jurnalnya ditolak `wajib_berharga` sampai terisi. Angka uang di jejak harga dan riwayat
+  perubahan adalah isian sendiri, tidak pernah di dalam kalimatnya (`harga_beli.langkah`). Membeli di atas permintaan boleh dengan alasan dan tercatat (`over_request`); barang yang sudah diminta hanya diperingatkan.
+  Sisa kontrak berjumlah dibaca dan PO-nya ditulis di bawah satu kunci (`kontrak_tarik`). Pemeriksa:
+  `scripts/guardrails/verify_susun_po.py` (+`--self-test`). Uji: `test_GB_PP07_pintu_po.py`, `test_GB_PP07_kontrak_revisi.py`,
+  `test_GB_PP07_paket_harga.py`, `test_GB_PP07_pemenang_sample.py`, `test_GB_PP07_pajak_retur.py`, `test_GB_PP07_gudang_tanpa_harga.py`,
+  `test_GB_PP07_retur_tanpa_harga.py`,
+  `scripts/uji_mati/kontrak_tarik.py`, `scripts/uji_mati/retur_ppn.py`.
+- **INV-UANG-GUDANG-01 — angka baru di dokumen pembelian dinyatakan uang atau bukan uang (PP-07).** Petugas gudang membaca jumlah, panjang, roll, hari, persen, dan
+  urutan, tidak pernah uang. Yang diperiksa bukan daftar uangnya, melainkan kebalikannya: setiap angka di pesanan pembelian, retur ke pemasok, penerimaan, tagihan, dan
+  kontrabon harus terdaftar di `nominal_registry.ANGKA_BUKAN_UANG`, atau disamarkan. Isian baru yang belum dinyatakan = MERAH. Dua pemeriksa memakai daftar yang sama:
+  `scripts/guardrails/verify_angka_gudang.py` (+`--self-test`) membaca kode yang menulis angkanya, jadi juga merah sebelum ada data uji yang mengisinya;
+  `tests_mem/test_GB_PP07_gudang_angka_dikenal.py` membaca semua jawaban keluarga dokumen itu sebagai petugas gudang, dengan dokumen yang isiannya terisi semua.
+
 ## 28 Des 2026: satu pekerjaan, satu pintu (PP-01, keputusan pemilik P1 sampai P4)
 Kedelapannya dijalankan sekaligus oleh `scripts/guardrails/verify_satu_pintu.py` (di gate statik, ±27 detik). Yang menahan hanya masalah baru. Masalah lama tercatat satu baris
 per masalah di `scripts/guardrails/baselines/satu_pintu/` dan hanya boleh turun; `--rapikan` mencabut yang sudah beres. Pengecualian ditulis di buku daftar
@@ -359,7 +388,7 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
 - **INV-PINTU-02: tidak ada alamat simpan tanpa pemakai.** Pintu lama ditutup di perubahan yang melahirkan penggantinya (P2). Yang ditutup
   tidak punya rute lagi: ia tertulis di `backend/alamat_ditutup.py` beserta jalan penggantinya, dijawab 410 dengan kalimat itu tanpa membaca atau menulis apa pun, dan tiap panggilan
   masuk log ("alamat ditutup dipanggil"). Pemeriksa: `verify_pintu_alamat_yatim.py` (juga menahan alamat yang tertulis ditutup tetapi punya rute lagi);
-  `tests_mem/test_PP02_alamat_ditutup.py` membuktikan semuanya menjawab 410 dan tidak ada rute hidup yang ikut tertutup. Utang: 41 (117 sebelum PP-02); alasan tiap alamat di `docs/kartu/bukti/PP-02_ALAMAT.md`.
+  `tests_mem/test_PP02_alamat_ditutup.py` membuktikan semuanya menjawab 410 dan tidak ada rute hidup yang ikut tertutup. Utang: 40 (117 sebelum PP-02); alasan tiap alamat di `docs/kartu/bukti/PP-02_ALAMAT.md`.
   Aturan yang dulu hanya dijaga jalan lama dan kini dijaga pintunya (uji yang sama): akun kategori beban, batas angka syarat bayar, satuan yang masih dipakai, batas peringatan satuan
   tidak melebihi batas blokirnya (`routers/config.py:PASANGAN_BATAS`), status desain, pemeriksa kelengkapan pesanan, dan penyimpan hak akses yang bergiliran
   (`custom_role_service._bergiliran`; di MongoDB asli: `tests/test_iter124_auth05_gn15.py`).
@@ -367,7 +396,7 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   menyentuh kas, jurnal, atau roll wajib menjawab cara batalnya. Pemeriksa: `verify_pintu_tanpa_batal.py`. Utang: 17 jenis kas, 41 pekerjaan, dan 86 alamat yang cara batalnya
   belum dinilai. Isi pembatalnya (semua yang ditulis kembali) dibuktikan uji maju lalu mundur di `tests_mem`.
 - **INV-PINTU-04: kolom penting hanya ditulis pintunya** (`kolom_penting.json`: panjang, grade, gudang, pemilik, harga pokok, kelahiran roll; status dan sisa tagihan pemasok; harga
-  barang; tahap; dan lainnya, 26 kelompok). Titipan `roll_state.transition(extra_set=…)` dihitung sebagai tulisan pemanggilnya. Pemeriksa: `verify_pintu_penulis_kolom.py`. Utang: 109 fungsi.
+  barang; tahap; dan lainnya, 26 kelompok). Titipan `roll_state.transition(extra_set=…)` dihitung sebagai tulisan pemanggilnya. Pemeriksa: `verify_pintu_penulis_kolom.py`. Utang: 101 fungsi.
 - **INV-PINTU-05: pengaturan yang tampil dibaca fungsi yang benar-benar dipanggil.** Lebih ketat dari `audit_config_wiring.py`, yang hanya memastikan namanya tertulis. Pemeriksa:
   `verify_pintu_pengaturan.py`. Utang: 5.
 - **INV-PINTU-06: satu nama angka, satu hasil di semua tempat.** Tabel banding `angka.json`. Pemeriksa: `verify_pintu_angka_sama.py` (kelengkapan, statik; `--jalankan` di server uji).
@@ -430,6 +459,23 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
 - **INV-BELI-TUTUP-01 — isi pembelian di dokumen yang bukan PO hanya untuk yang boleh melihat PO.** Satu saringan untuk semua jawaban JSON:
   `services/beli_tertutup.py`, dipasang di `redaksi_respons`. Isian PO bahan hanya dibaca `makloon_po_bahan`; riwayat, peringatan, ekspor,
   cetakan, dan Tanya KN tidak memuatnya. Uji: `tests_mem/test_T26_po_bahan_lanjut.py`.
+- **INV-ISI-TAGIHAN-01 — isi tagihan pemasok diperiksa satu aturan, dari cara mencatat yang mana pun.** (PP-12) Tagihan dari PO, faktur jasa
+  makloon dan perbaikan, tagihan biaya (juga dari templat, mutasi bank, dan ongkir), tagihan kampanye, dan biaya masuk memakai
+  `services/isi_tagihan.py`: nomor (huruf, spasi, dan tanda baca tidak membedakan, kecuali pemisah di antara dua angka; satu PT satu pemasok satu nomor), tanggal faktur yang wajar,
+  jatuh tempo, PPN (kedua pihak PKP, paling banyak tarifnya dibulatkan ke rupiah), nomor seri pajak, ambang selisih, dan bulan yang ditutup di
+  tempat jurnalnya jatuh. Barang yang belum diterima tidak menjadi hutang. Selisih harga barang: receh diabaikan; di dalam persen DAN di
+  bawah batas rupiah (per tagihan, dan per PO bersama faktur sebelumnya) dicatat; selain itu dilihat orang lain. Selisih jasa punya angkanya
+  sendiri, bawaan 0, dan tidak ikut angka barang. Yang menunggu dicocokkan lagi saat dibuka dan saat disetujui (`tagihan_po_service.terkini`). Hutang selalu sebesar fakturnya. Yang baru lahir hanya lewat `lahirkan` / `lahirkan_biaya_masuk`.
+  Uang satu faktur untuk beberapa PO dibagi `bagi_per_po`, dan "PO ini sudah ditagih" dibaca `po_yang_ditagih`; `po_id` tagihan hanya PO
+  pertamanya. Nota debit dinilai `services/nilai_retur_beli.py`: tidak pernah melebihi yang ditagih untuk barang itu, dan tidak memuat ongkos masuk
+  (selisih biaya rollnya = selisih nilai buku retur). PO lama yang nilainya termasuk PPN punya satu tanda, `po_pricing.barang_termasuk_ppn`. Yang dihitung
+  hanya yang SUDAH DIBUKUKAN (`isi_tagihan.tagihan_dibukukan`, `purchase_return_doc_state.DIBUKUKAN`), di bawah kunci PO yang sama dengan
+  tagihan: retur, tagihan, dan pembatalannya atas satu PO bergantian. Yang dibukukan = yang dilihat penyetujunya (`nilai_retur_beli.pastikan_dilihat`):
+  lain = 409 `angka_berubah` dan nilai barunya tersimpan. Hasil pemeriksaan yang tersimpan tidak pernah menjadi izin: tagihan
+  yang melebihi barangnya ditolak setiap kali disetujui.
+  Pintu baru (foto, Tanya KN, impor) wajib lewat situ. Tagihan lama hanya dibaca. Pemeriksa: `scripts/guardrails/verify_isi_tagihan.py`. Uji:
+  `tests_mem/test_GB_PP12_satu_pemeriksa.py`, `tests_mem/test_GB_PP12_tagihan_po.py`, `tests_mem/test_GB_PP12_tinjauan.py`, `tests_mem/test_GB_PP12_retur_dibukukan.py`, `tests_mem/test_GB_PP12_satu_nilai_retur.py`, `scripts/uji_mati/isi_tagihan.py` dan `retur_tagihan.py` (MongoDB asli: dua orang
+  bersamaan, mati di tiap tulisan), `purchasing/__tests__/pp12TagihanPo.test.js`.
 - **INV-HARGA-BELI-01 — harga beli dicari di satu tempat.** `harga_beli.cari` (PP-07): kontrak, Kontrak Pembelian, lalu yang terbaru di antara PO
   sah terakhir ke pemasok itu di PT yang sama dan daftar harganya; harga jual dan HPP tidak pernah. Selalu per satuan yang diminta, termasuk
   dari bal dan roll menurut isi PO itu sendiri; yang tidak bisa dihitung kosong beserta sebabnya.

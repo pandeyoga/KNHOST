@@ -99,9 +99,21 @@ def _baris_pesanan(dok: Dict[str, Any], _badan: Dict[str, Any], _letak: Dict[str
     return {"lines": dok.get("items") or []}
 
 
+def _baris_kontrak(dok: Dict[str, Any], _badan: Dict[str, Any], _letak: Dict[str, str]) -> Any:
+    """Yang tidak melihat harga kontraknya tidak bisa memastikannya: isiannya ditolak, dan tidak dilengkapi diam-diam."""
+    return {"items": dok.get("contract_items") or []}
+
+
+def _baris_retur_beli(dok: Dict[str, Any], _badan: Dict[str, Any], _letak: Dict[str, str]) -> Any:
+    """Harga retur yang diisi belakangan: yang tidak melihat harganya ditolak rutenya, dan tidak dilengkapi diam-diam."""
+    return {"prices": [{"line": i, "price": it.get("price")} for i, it in enumerate(dok.get("items") or [])]}
+
+
 DAFTAR: Tuple[Rute, ...] = (
     Rute("POST", "/api/rfqs/{id}/quote", "rfqs", SEMUA, _pemasok),
     Rute("POST", "/api/purchase-orders/{id}/amend", "purchase_orders"),
+    Rute("POST", "/api/purchase-orders/{id}/contract-prices", "purchase_orders", TIDAK, _baris_kontrak),
+    Rute("POST", "/api/purchase-returns/{id}/price", "purchase_returns", TIDAK, _baris_retur_beli, ketikan_lolos=True),
     Rute("PATCH", "/api/supplier-contracts/{id}", "supplier_contracts"),
     Rute("PATCH", "/api/supplier-items/{id}", "supplier_items"),
     Rute("PATCH", "/api/supplier-price-list/{id}", "supplier_price_lists"),

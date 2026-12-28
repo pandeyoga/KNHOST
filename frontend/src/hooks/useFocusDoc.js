@@ -28,6 +28,14 @@ export function gulirKe(testId, tunda = 350) {
   }, tunda);
 }
 
+/** Isian yang belum lengkap: digulirkan ke pandangan dan langsung bisa diketik. */
+export function tunjukIsian(testId) {
+  const el = typeof document !== "undefined" && testId ? document.querySelector(`[data-testid="${testId}"]`) : null;
+  if (!el) return;
+  el.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  (el.matches("input, textarea, button, select") ? el : el.querySelector("input, textarea, button, select"))?.focus?.({ preventScroll: true });
+}
+
 /** Kunci satu permintaan fokus (`nonce` membedakan klik ulang pada dokumen yang sama). */
 export function kunciFokus(focusDoc, jenis) {
   const daftar = Array.isArray(jenis) ? jenis : [jenis];

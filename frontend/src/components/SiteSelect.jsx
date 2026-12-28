@@ -41,9 +41,9 @@ export default function SiteSelect({ value, onChange, entityId = "", label = "Lo
   }, [value, entityId, showReceiving]);
   return (
     <label className="block" data-testid={`${testId}-wrap`}>
-      <span className="field-label">{label}{required ? " *" : ""}</span>
+      {label && <span className="field-label">{label}{required ? " *" : ""}</span>}
       <KNSelect data-testid={testId} className="field" value={value || ""} disabled={disabled}
-        placeholder="Pilih lokasi" onValueChange={(v) => onChange?.(v)}
+        placeholder={label ? "Pilih lokasi" : "Dikirim ke lokasi mana"} aria-label={label || "Lokasi kirim"} onValueChange={(v) => onChange?.(v)}
         options={sites.map((s) => ({ value: s.id, label: `${s.name}${s.city && s.city !== s.name ? ` · ${s.city}` : ""}` }))} />
       {showReceiving && value && (
         <span data-testid={`${testId}-receiving`} className={`mt-1 flex items-center gap-1 text-fs-12 ${err ? "text-kn-danger-text" : "text-kn-neutral"}`}>

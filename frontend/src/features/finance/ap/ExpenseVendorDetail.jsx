@@ -12,6 +12,7 @@ import { useEntityScope } from "../../../context/EntityScopeContext";
 import { entityShortById } from "../../../utils/entityLabel";
 import EmptyState from "../../../components/EmptyState";
 import { bankSummary } from "../../purchasing/SupplierBankFields";
+import { labelPkp } from "../../purchasing/statusPkp";
 
 function Fakta({ label, children, testId }) {
   return (
@@ -56,7 +57,7 @@ export default function ExpenseVendorDetail({ vendor, loading, error, onRetry, c
         <Fakta label="Jenis jasa" testId="expense-vendor-detail-jenis">{vendor.goods_type}</Fakta>
         <Fakta label="Akun beban bawaan" testId="expense-vendor-detail-akun">{vendor.default_expense_account_code}</Fakta>
         <Fakta label="Termin">{vendor.payment_term_code}</Fakta>
-        <Fakta label="NPWP">{vendor.npwp}</Fakta>
+        <Fakta label="NPWP">{[vendor.npwp, labelPkp(vendor.status_pkp)].filter(Boolean).join(" · ")}</Fakta>
         <Fakta label="Kontak">{[vendor.pic_name, vendor.phone].filter(Boolean).join(" · ")}</Fakta>
         <Fakta label="Status">{aktif ? "Aktif" : "Nonaktif"}</Fakta>
         <Fakta label="Rekening">{bankSummary ? bankSummary(vendor.bank) : ""}</Fakta>
