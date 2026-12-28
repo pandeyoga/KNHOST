@@ -353,6 +353,19 @@ def stock_state(qty: float, low_qty: float) -> str:
     return "rendah" if is_low_stock(q, low_qty) else "ada"
 
 
+#: Kantong fisik yang sudah menjadi hak pesanan pelanggan (selebihnya di luar Tersedia = tertahan: karantina, ditahan, diblokir, …).
+UNTUK_PESANAN = ("reserved_qty", "committed_qty", "picked_qty", "packed_qty")
+
+
+def keadaan_stok(tersedia: float, fisik: float, untuk_pesanan: float, low_qty: float) -> str:
+    """Keadaan stok untuk orang gudang, di semua layar stok: `stock_state`, kecuali Tersedia 0 padahal barangnya ada. "habis" hanya bila
+    raknya memang kosong; barang yang ada tetapi seluruhnya milik pesanan = "dipesan", selebihnya "tertahan"."""
+    s = stock_state(tersedia, low_qty)
+    if s != "habis" or float(fisik or 0) <= EPS:
+        return s
+    return "dipesan" if float(untuk_pesanan or 0) >= float(fisik) - EPS else "tertahan"
+
+
 def _pair(tot: Dict[str, Any], low_qty: float) -> Dict[str, Any]:
     qty = round(float(tot.get("available_qty") or 0), 2)
     return {"rolls": int(tot.get("available_rolls") or 0), "qty": qty, "state": stock_state(qty, low_qty)}

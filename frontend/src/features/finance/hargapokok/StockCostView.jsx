@@ -25,33 +25,21 @@ import { useEntityScope } from "../../../context/EntityScopeContext";
 import useFocusDoc from "../../../hooks/useFocusDoc";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { usePagedList } from "../../../hooks/usePagedList";
-import { askConfirm } from "../../../services/confirmService";
 import apiErrorText from "../../../utils/apiError";
 import { teksBaku } from "../../../utils/decimalInput";
-import { formatCurrency, formatDate, formatQty } from "../../../utils/formatters";
+import { formatCurrency, formatDate, formatDecimal, formatQty } from "../../../utils/formatters";
 import RollKelompok from "./RollKelompok";
 import RiwayatIsian from "./RiwayatIsian";
+import TanyaSimpan from "./TanyaSimpan";
+import { namaKelompok } from "./kelompok";
 
 const BANTUAN = "Harga pokok roll stok awal dan Barang Masuk Manual yang belum diisi. Roll dari pembelian, makloon, dan retur mendapat "
   + "harga pokok dari dokumennya sendiri, jadi tidak ada di sini.";
 const MAKS = 200;   // sama dengan batas satu kiriman di server
 
-export const namaKelompok = (k) => (k.warna ? `${k.nama} ${k.warna}` : k.nama);
 const terisi = (h) => Number(h) > 0;
-
-/** Kalimat yang dibaca sebelum menyimpan: apa yang terjadi pada buku, dan bagian yang sudah keluar. */
-export function kalimatSimpan(pilihan, dijurnal) {
-  const roll = pilihan.reduce((s, x) => s + x.k.roll, 0);
-  const nilai = pilihan.reduce((s, x) => s + x.k.panjang * Number(x.harga), 0);
-  const keluar = pilihan.filter((x) => x.k.keluar > 0);
-  return [
-    `${formatQty(roll)} roll dari ${pilihan.length} barang, nilainya ${formatCurrency(nilai)}.`,
-    dijurnal ? "Nilai ini masuk buku besar hari ini: persediaan bertambah, lawannya saldo awal."
-      : "Nilai ini ikut dihitung saat saldo awal persediaan dicatat, jadi belum ada jurnal hari ini.",
-    keluar.length ? `Yang dinilai hanya sisa rollnya. ${keluar.map((x) => `${formatQty(x.k.keluar)} ${x.k.satuan} ${namaKelompok(x.k)}`)
-      .slice(0, 3).join(", ")}${keluar.length > 3 ? ", dan lainnya" : ""} sudah keluar tanpa harga pokok; labanya tidak ikut berubah.` : "",
-  ].filter(Boolean).join(" ");
-}
+/** Harga per satuan bisa berdesimal: Rp 29.288,13. */
+const uang = (v) => `Rp ${formatDecimal(v, 2)}`;
 
 export default function StockCostView({ currentUser, focusDoc = null, onClearFocus }) {
   const { canWrite } = useEntityScope();
@@ -60,6 +48,7 @@ export default function StockCostView({ currentUser, focusDoc = null, onClearFoc
   const [cari, setCari] = useState("");
   const [isian, setIsian] = useState({});       // id kelompok → { harga, k }: tetap ada waktu pindah halaman
   const [lihat, setLihat] = useState(null);
+  const [tanya, setTanya] = useState(false);    // jendela "Simpan harga pokok?"
   const [busy, setBusy] = useState(false);
   const [ok, setOk] = useState("");
   const [err, setErr] = useState("");
@@ -72,9 +61,7 @@ export default function StockCostView({ currentUser, focusDoc = null, onClearFoc
   const bisaUsulan = paged.items.filter((k) => k.usulan?.harga > 0 && !terisi(isian[k.id]?.harga));
 
   async function simpan() {
-    if (siap.length > MAKS) { setErr(`Paling banyak ${MAKS} barang sekali simpan. Kosongkan sebagian, simpan, lalu lanjutkan sisanya.`); return; }
-    if (!(await askConfirm({ title: "Simpan harga pokok?", message: kalimatSimpan(siap, info.dijurnal), confirmLabel: "Simpan harga",
-      testId: "stock-cost-confirm" }))) return;
+    setTanya(false);
     setBusy(true); setErr(""); setOk("");
     const body = { dilihat_pada: info.dilihat_pada || "",
       kelompok: siap.map(({ harga, k }) => ({ product_ids: k.product_ids, satuan: k.satuan, nama: namaKelompok(k), harga: Number(harga) })) };
@@ -107,7 +94,8 @@ export default function StockCostView({ currentUser, focusDoc = null, onClearFoc
               <Button icon={Sparkles} disabled={!bisaUsulan.length} testId="stock-cost-usulan-semua"
                 onClick={() => setIsian((x) => ({ ...x, ...Object.fromEntries(bisaUsulan.map((k) => [k.id, { harga: teksBaku(k.usulan.harga), k }])) }))}>
                 Pakai usulan di halaman ini</Button>
-              <Button jenis="utama" icon={Check} sibuk={busy} disabled={!siap.length} testId="stock-cost-simpan" onClick={simpan}>
+              <Button jenis="utama" icon={Check} sibuk={busy} disabled={!siap.length} testId="stock-cost-simpan"
+                onClick={() => (siap.length > MAKS ? setErr(`Paling banyak ${MAKS} barang sekali simpan. Kosongkan sebagian, simpan, lalu lanjutkan sisanya.`) : setTanya(true))}>
                 {siap.length ? `Simpan ${siap.length} harga` : "Simpan harga"}</Button>
             </>)}>
             <SearchInput value={cari} onChange={setCari} placeholder="Cari barang atau nomor roll" testId="stock-cost-cari" />
@@ -124,12 +112,13 @@ export default function StockCostView({ currentUser, focusDoc = null, onClearFoc
               { key: "panjang", header: "Sisa", align: "right", render: (k) => `${formatQty(k.panjang)} ${k.satuan}` },
               { key: "keluar", header: "Sudah keluar", align: "right", priority: 4, render: (k) => (k.keluar > 0 ? `${formatQty(k.keluar)} ${k.satuan}` : "—") },
               { key: "asal", header: "Asal", priority: 5, render: (k) => k.asal.join(", ") },
-              { key: "usulan", header: "Usulan", priority: 1, lebar: 280,
-                render: (k) => (k.usulan?.harga > 0
-                  ? `${formatCurrency(k.usulan.harga)} · ${k.usulan.asal}${k.usulan.tanggal ? `, ${formatDate(k.usulan.tanggal)}` : ""}` : "Belum ada") },
-              ...(bolehIsi ? [{ key: "harga", header: "Harga pokok per satuan", mobile: "field", tetap: true, lebar: 190,
+              { key: "usulan", header: "Usulan", priority: 1, className: "rt-utuh",
+                render: (k) => (k.usulan?.harga > 0 ? (
+                  <>{uang(k.usulan.harga)}<span className="block text-fs-12 text-kn-text-2">{[k.usulan.asal, k.usulan.tanggal && formatDate(k.usulan.tanggal)].filter(Boolean).join(", ")}</span></>
+                ) : "Belum ada") },
+              ...(bolehIsi ? [{ key: "harga", header: "Harga pokok per satuan", mobile: "field", tetap: true, className: "rt-utuh",
                 render: (k) => (
-                  <div className="min-w-[150px]" onClick={(e) => e.stopPropagation()} role="presentation">
+                  <div className="w-[170px]" onClick={(e) => e.stopPropagation()} role="presentation">
                     <MoneyInput ribuan showPreview={false} value={isian[k.id]?.harga ?? ""} onChange={(v) => ubah(k, v)}
                       aria-label={`Harga pokok ${namaKelompok(k)} per ${k.satuan}`} placeholder={k.usulan?.harga > 0 ? "" : "Rp per satuan"}
                       testId={`stock-cost-input-${k.id}`} />
@@ -147,6 +136,7 @@ export default function StockCostView({ currentUser, focusDoc = null, onClearFoc
                 { key: "satuan", header: "Satuan" }, { key: "keluar", header: "Sudah keluar", type: "num" },
                 { header: "Asal", get: (k) => k.asal.join(", ") }, { header: "Usulan harga", type: "num", get: (k) => k.usulan?.harga || "" },
                 { header: "Asal usulan", get: (k) => k.usulan?.asal || "" }] }} exportSpec={{ tabel: true }} />} />
+          <TanyaSimpan open={tanya} pilihan={siap} dijurnal={info.dijurnal} onSimpan={simpan} onClose={() => setTanya(false)} />
           <RollKelompok kelompok={lihat} onClose={() => setLihat(null)} />
         </>
       )}

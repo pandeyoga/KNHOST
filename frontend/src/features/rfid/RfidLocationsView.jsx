@@ -9,6 +9,7 @@ import MetricRow from "../../components/MetricRow";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import RowMenu from "../../components/RowMenu";
 import SearchInput from "../../components/SearchInput";
+import SaringanGudang from "../../components/SaringanGudang";
 import SaringanPt from "../../components/SaringanPt";
 import { useAppNav } from "../../context/AppNavContext";
 import useListSearch from "../../hooks/useListSearch";
@@ -124,7 +125,7 @@ export default function RfidLocationsView({ currentUser, selectedEntity }) {
           ]} />
         </>
       )}>
-        <KNSelect data-testid="rfid-loc-wh" value={whId} onValueChange={setWhId} options={whOpts} className="field !w-[200px] max-w-full" placeholder="Gudang" aria-label="Gudang" />
+        <SaringanGudang testId="rfid-loc-wh" value={whId} onChange={setWhId} options={whOpts} />
         <SearchInput value={srch.q} onChange={srch.setQ} placeholder="Cari kode tag, barang, roll, atau bin" testId="rfid-loc-search" />
         <SaringanPt />
       </ListToolbar>

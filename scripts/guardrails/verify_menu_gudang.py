@@ -9,6 +9,9 @@
 3. Tidak ada isian harga pokok di layar gudang (`unit_cost` di kotak isian `features/wms`, `features/inventory`, `features/mobile`).
 4. Harga pokok roll yang masih kosong hanya diisi dari `services/harga_pokok_roll.py`: berkas server lain yang menulis
    `"cost_missing": False` harus tertulis di `PENULIS_LAIN` beserta alasannya.
+5. Saringan gudang di layar itu hanya lewat `components/SaringanGudang.jsx` (hilang bila bilah atas sudah menunjuk satu gudang): pilihan
+   "Semua gudang" yang ditulis sendiri merah, kecuali di `PILIHAN_GUDANG_LAIN` beserta alasannya.
+6. Keadaan stok ("Habis", "Tertahan", …) hanya dari server: layar gudang tidak menghitungnya dari `available_qty`.
 
     python scripts/guardrails/verify_menu_gudang.py [--self-test]
 """
@@ -27,6 +30,9 @@ TANPA_SARINGAN: Dict[str, str] = {
     "md-warehouses": "daftar gedung, bukan barang; gedung khusus satu PT ditandai di barisnya sendiri",
 }
 PENULIS_LAIN: Dict[str, str] = {}
+PILIHAN_GUDANG_LAIN: Dict[str, str] = {
+    "features/wms/warehouses/WarehouseMasterView.jsx": "jenis daftar gedung (semua atau milik satu PT), bukan saringan isi gudang",
+}
 
 Baca = Callable[[str], str]
 
@@ -133,6 +139,22 @@ def periksa_param_pt(baca: Baca = _baca) -> List[str]:
     return sorted(set(salah))
 
 
+def periksa_saringan_gudang(baca: Baca = _baca, lain: Dict[str, str] = PILIHAN_GUDANG_LAIN) -> List[str]:
+    peta = berkas_layar(baca)
+    menulis = {n for v in layar_gudang(baca) for rel in peta.get(v, ()) for n, isi in _isi_penuh(rel, baca).items()
+               if re.search(r"""(?:label:|allLabel=|",)\s*["'`]Semua gudang["'`]""", isi, re.I)}
+    salah = [f"{n}: pilihan \"Semua gudang\" ditulis sendiri; pakai <SaringanGudang />" for n in sorted(menulis) if n not in lain]
+    return salah + [f"{n}: tertulis di PILIHAN_GUDANG_LAIN tetapi tidak menulisnya lagi" for n in lain if n not in menulis]
+
+
+_HITUNG_KEADAAN = re.compile(r"available_qty[^\n]{0,40}(?:<=|===?)\s*0[^\n]{0,60}(?:habis|empty)", re.I)
+
+
+def periksa_keadaan(berkas: Dict[str, str]) -> List[str]:
+    return [f"{n}: keadaan stok dihitung di layar; pakai `state` dari server dan <LencanaStok />"
+            for n, isi in sorted(berkas.items()) if _HITUNG_KEADAAN.search(isi)]
+
+
 _ISIAN_HPP = re.compile(r"<(?:MoneyInput|DecimalInput|input)\b[^>]*unit_cost", re.S)
 
 
@@ -180,6 +202,10 @@ def self_test() -> int:
         ("menampilkan nilai bukan isian", periksa_isian_hpp({"a.jsx": "{formatCurrency(r.unit_cost)}"}) == []),
         ("penulis lain merah", len(periksa_penulis({"services/x.py": '{"cost_missing": False}'}, {})) == 1),
         ("pintunya sendiri hijau", periksa_penulis({"services/harga_pokok_roll.py": '{"cost_missing": False}'}, {}) == []),
+        ("saringan gudang sendiri merah", len(periksa_saringan_gudang(lambda r: {**dasar, "features/wms/P.jsx": '{ key: "", label: "Semua gudang" }'}.get(r, ""), {})) == 1),
+        ("saringan gudang bersama hijau", periksa_saringan_gudang(b(), {}) == []),
+        ("alasan pilihan gudang basi merah", len(periksa_saringan_gudang(b(), {"features/wms/P.jsx": "alasan"})) == 1),
+        ("keadaan dihitung di layar merah", len(periksa_keadaan({"a.jsx": 'if (Number(b.available_qty) <= 0) return "empty";'})) == 1),
         ("penulis basi merah", len(periksa_penulis({"services/x.py": ""}, {"services/x.py": "alasan"})) == 1),
     ]
     gagal = [n for n, ok in kasus if not ok]
@@ -190,7 +216,7 @@ def self_test() -> int:
 def main() -> int:
     if "--self-test" in sys.argv:
         return self_test()
-    salah = periksa_layar() + periksa_param_pt() + periksa_isian_hpp(_layar_gudang_semua()) + periksa_penulis(_server())
+    salah = periksa_layar() + periksa_param_pt() + periksa_saringan_gudang() + periksa_keadaan(_layar_gudang_semua()) + periksa_isian_hpp(_layar_gudang_semua()) + periksa_penulis(_server())
     for s in salah:
         print("  ✗", s)
     print(f"{'MERAH' if salah else 'HIJAU'} · INV-GUDANG-MENU-01 · {len(layar_gudang())} layar menu gudang, {len(TANPA_SARINGAN)} tanpa saringan beralasan")

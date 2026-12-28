@@ -16,8 +16,17 @@ def _habis(r: Dict[str, Any], cakupan: str) -> bool:
     return ((r.get("stock_figures") or {}).get(cakupan) or {}).get("state") == "habis"
 
 
-#: kunci tab layar → aturan barisnya ("" = semua).
+def _ada(r: Dict[str, Any]) -> bool:
+    """Barang yang berurusan dengan gudang yang dilihat: ada fisiknya, dipesan, ditunggu pesanan, atau akan datang."""
+    return any(abs(float(r.get(k) or 0)) > 0.001 for k in ("total_on_hand", "total_reserved", "total_incoming", "total_pending_demand"))
+
+
+#: kunci tab layar → aturan barisnya ("" = semua). `ada` = bawaan menu Gudang & Logistik, `kosong` lawannya; `tertahan` = keadaan baris
+#: (`stock_figures.keadaan_stok`), sama dengan lencana di Saldo Stok.
 TAB = {
+    "ada": _ada,
+    "kosong": lambda r: not _ada(r),
+    "tertahan": lambda r: r.get("state") == "tertahan",
     "empty": lambda r: _habis(r, "local"),
     "empty_global": lambda r: _habis(r, "global"),
     "short": lambda r: r["total_atp"] < 0 or r["total_pending_demand"] > 0,

@@ -195,3 +195,30 @@ async def test_U9_tanya_kn_menyebut_gudang(klien, db, uji):
     assert len((await roll("admin", PTS, ""))[0]) == 4                       # tanpa gudang: PT yang dibuka (KSC), semua gudangnya
     assert (await roll("warehouse", (KSC,), WH, [WH]))[0] == nomor             # petugas di gudangnya: sama dengan Admin
     assert len((await roll("warehouse", (KSC,), LUAR, [WH]))[0]) == 1          # gudang lain: tidak melebar
+
+
+async def test_U10_keadaan_stok_satu_aturan(klien, db, uji):
+    """Barang yang ada tetapi tidak bisa diambil bukan "Habis", dan katanya sama di Saldo Stok dan Stok Tersedia."""
+    from services import stock_figures as sf
+    from services.roll_service import rebuild_balance
+    assert [sf.keadaan_stok(*x, 100) for x in ((0, 0, 0), (0, 1800, 0), (0, 1800, 1800), (0, 1800, 900), (40, 40, 0), (500, 900, 400))] == [
+        "habis", "tertahan", "dipesan", "tertahan", "rendah", "ada"]
+    h = _h(uji, "admin", "all")
+    for pid, st in (("prod_gd1_tahan", "quarantine"), ("prod_gd1_pesan", "reserved"), ("prod_gd1_kosong", "sold")):
+        await db.products.insert_one({"id": pid, "sku": pid.upper(), "name": f"Kain {pid[9:]}", "base_unit": "meter", "status": "active", "active": True, "is_active": True})
+        await db.inventory_rolls.insert_one({
+            "id": f"r_{pid}", "roll_no": f"R-{pid}", "product_id": pid, "lot": "L", "owner_entity_id": KANDA, "warehouse_id": WH, "status": st, "length_initial": 300.0,
+            "length_remaining": 0.0 if st == "sold" else 300.0, "unit": "meter", "grade": "A", "acquired": {"via": "initial"}, "created_at": now_iso()})
+        await rebuild_balance(pid, WH, KANDA)
+    harap = {"prod_gd1_tahan": "tertahan", "prod_gd1_pesan": "dipesan", "prod_gd1_kosong": "habis"}
+    saldo = {b["product_id"]: b["state"] for b in _ok(await klien.get("/api/inventory/balances", headers=h, params={"location_view": 1, "ringkas": 1}))}
+    assert {k: saldo.get(k) for k in harap} == harap and saldo[KAIN] == "ada"
+
+    async def papan(tab):
+        d = _ok(await klien.get("/api/inventory/status-board", headers=h, params={"page": 1, "page_size": 100, "tab": tab}))
+        return {x["product_id"]: x["state"] for x in d["items"]}
+    angka = _ok(await klien.get("/api/inventory/status-board", headers=h, params={"ringkas": "true", "segar": "true"}))["tab"]
+    ada, semua, kosong = await papan("ada"), await papan(""), await papan("kosong")
+    assert ada == {KAIN: "ada", "prod_gd1_tahan": "tertahan", "prod_gd1_pesan": "dipesan"}   # bawaan: yang ada di gudang ini
+    assert "prod_gd1_kosong" in kosong and set(ada) | set(kosong) == set(semua) and (angka["ada"], angka["tertahan"]) == (3, 1)
+    assert set(await papan("tertahan")) == {"prod_gd1_tahan"}

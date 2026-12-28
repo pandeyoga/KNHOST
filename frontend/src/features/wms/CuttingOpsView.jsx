@@ -13,6 +13,7 @@ import DetailPopup from "../../components/DetailPopup";
 import ErrorNotice from "../../components/ErrorNotice";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4 — tombol baku Unduh (Excel/CSV, Pusat Export)
 import FilterSelect from "../../components/FilterSelect";
+import SaringanGudang from "../../components/SaringanGudang";
 import HelpTip from "../../components/HelpTip";
 import ListToolbar from "../../components/ListToolbar";
 import ResponsiveTable from "../../components/ResponsiveTable";
@@ -169,8 +170,7 @@ export default function CuttingOpsView() {
             ...Object.entries(TAHAP).map(([key, t]) => ({ key, label: t.label, count: semua.filter((r) => cocok(r, key)).length }))]} />
         <FilterSelect testId="cutting-ops-kind" ariaLabel="Jenis potong" value={kind} onChange={setKind}
           options={[{ key: "", label: "Semua jenis" }, ...Object.entries(JENIS).map(([key, label]) => ({ key, label }))]} />
-        <FilterSelect testId="cutting-ops-wh" ariaLabel="Gudang" value={wh} onChange={setWh}
-          options={[{ key: "", label: "Semua gudang" }, ...warehouses.map((w) => ({ key: w.id, label: namaGudang[w.id] }))]} />
+        <SaringanGudang testId="cutting-ops-wh" value={wh} onChange={setWh} warehouses={warehouses} />
       </ListToolbar>
       <ErrorNotice message={error || potong.error} onRetry={() => { load(); potong.muat(); }} onDismiss={() => { setError(""); potong.setError(""); }} testId="cutting-ops-error" />
       <LabelRollTerakhir potong={potong} />

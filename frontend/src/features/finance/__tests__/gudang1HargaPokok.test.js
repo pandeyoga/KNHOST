@@ -2,9 +2,9 @@
 // hanya boleh melihat tidak mendapat isian. Kalimat sebelum menyimpan menyebut jurnalnya dan bagian yang sudah keluar.
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
-import StockCostView, { kalimatSimpan } from "../hargapokok/StockCostView";
+import StockCostView from "../hargapokok/StockCostView";
+import TanyaSimpan from "../hargapokok/TanyaSimpan";
 import { EntityScopeProvider } from "../../../context/EntityScopeContext";
-import { askConfirm } from "../../../services/confirmService";
 
 const mockGet = jest.fn();
 const mockPost = jest.fn();
@@ -13,7 +13,7 @@ jest.mock("../../../services/apiClient", () => ({
   default: { get: (...a) => mockGet(...a), post: (...a) => mockPost(...a), defaults: { headers: { common: {} } } },
   API: "/api",
 }));
-jest.mock("../../../services/confirmService", () => ({ __esModule: true, askConfirm: jest.fn(() => Promise.resolve(true)), askReason: jest.fn(), askChoice: jest.fn() }));
+jest.mock("../../../services/confirmService", () => ({ __esModule: true, askReason: jest.fn(), askChoice: jest.fn() }));
 jest.mock("../../../components/ExportMenu", () => ({ __esModule: true, default: () => null, unduhTabel: () => {}, blobErrorText: () => "" }));
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -47,8 +47,7 @@ async function ketik(el, isi) {
 
 beforeEach(() => {
   jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick", "setImmediate"] });
-  mockGet.mockReset(); mockPost.mockReset(); askConfirm.mockReset();
-  askConfirm.mockImplementation(() => Promise.resolve(true));
+  mockGet.mockReset(); mockPost.mockReset(); 
   mockGet.mockImplementation((_url, cfg) => Promise.resolve({ data: { items: HAL[cfg.params.page] || [], total: 30, page: cfg.params.page, page_size: 25,
     has_more: cfg.params.page === 1, roll_total: 300, dilihat_pada: "2026-12-28T01:00:00+00:00", dijurnal: true } }));
   mockPost.mockImplementation(() => Promise.resolve({ data: { roll: 20, nilai: 11000000, dokumen: [], dilewati: [{ nama: "Kain 3", sebab: "Harga pokoknya sudah diisi oleh Sari." }] } }));
@@ -71,7 +70,9 @@ test("usulan dan ketikan dari dua halaman disimpan sekaligus, sekali kirim ber-k
   await ketik(q("stock-cost-input-k3"), "10.000");
   expect(q("stock-cost-simpan").textContent).toBe("Simpan 2 harga");
   await klik(q("stock-cost-simpan"));
-  expect(askConfirm.mock.calls[0][0].message).toMatch(/20 roll dari 2 barang/);
+  expect(q("stock-cost-confirm").textContent).toMatch(/Roll, dari 2 barang20/);
+  expect(mockPost).not.toHaveBeenCalled();
+  await klik(q("stock-cost-confirm-ok"));
   const [url, isi, cfg] = mockPost.mock.calls[0];
   expect(url).toBe("/api/finance/harga-pokok");
   expect(isi).toEqual({ dilihat_pada: "2026-12-28T01:00:00+00:00", kelompok: [
@@ -95,8 +96,17 @@ test("Semua PT: minta memilih satu PT, daftar tidak dimuat", async () => {
   expect(mockGet).not.toHaveBeenCalled();
 });
 
-test("kalimat sebelum menyimpan", () => {
-  const x = [{ harga: "1000", k: barang(1, { keluar: 60 }) }];
-  expect(kalimatSimpan(x, true)).toMatch(/masuk buku besar hari ini.*60 yard Kain 1 HITAM sudah keluar tanpa harga pokok/);
-  expect(kalimatSimpan([{ harga: "1000", k: barang(1) }], false)).toMatch(/belum ada jurnal hari ini\.$/);
+test("jendela sebelum menyimpan: angka, akibatnya, dan yang sudah keluar sebagai daftar pendek", async () => {
+  const host = document.createElement("div"); document.body.appendChild(host);
+  const root = createRoot(host); roots.push(root);
+  const pilihan = [1, 2, 3, 4, 5, 6, 7].map((i) => ({ harga: "1000", k: barang(i, { keluar: i * 10 }) }));
+  await act(async () => { root.render(<TanyaSimpan open pilihan={pilihan} dijurnal onSimpan={() => {}} onClose={() => {}} />); });
+  const teks = q("stock-cost-confirm").textContent;
+  expect(teks).toMatch(/Roll, dari 7 barang70NilaiRp\s?3\.500\.000/);
+  expect(teks).toMatch(/buku besar bertambah/);
+  const li = [...q("stock-cost-confirm-keluar").querySelectorAll("li")].map((x) => x.textContent);
+  expect(li).toEqual(["Kain 7 HITAM70 yard", "Kain 6 HITAM60 yard", "Kain 5 HITAM50 yard", "Kain 4 HITAM40 yard", "Kain 3 HITAM30 yard", "dan 2 barang lain"]);
+  await act(async () => { root.render(<TanyaSimpan open pilihan={[{ harga: "1000", k: barang(1) }]} dijurnal={false} onSimpan={() => {}} onClose={() => {}} />); });
+  expect(q("stock-cost-confirm").textContent).toMatch(/belum ada jurnal/);
+  expect(q("stock-cost-confirm-keluar")).toBeNull();
 });

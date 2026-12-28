@@ -14,6 +14,7 @@ import ListToolbar from "../../components/ListToolbar";
 import MetricRow from "../../components/MetricRow";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import SearchInput from "../../components/SearchInput";
+import LencanaStok from "../../components/LencanaStok";
 import SaringanPt from "../../components/SaringanPt";
 import { notifySuccess } from "../../utils/feedback";
 import PaginationBar, { propHalaman } from "../../components/PaginationBar";
@@ -43,10 +44,16 @@ const grp = (row, k) => (row.global_total ? Number(row.global_total[k] || 0) : N
  * Ringkasan per produk: on_hand / available / reserved / incoming / ATP,
  * breakdown per entitas pemilik & gudang, plus indikator peluang inter-entitas.
  */
+// T-41 — di menu gudang bawaannya barang yang ada di gudang itu (ada fisik, dipesan, atau akan datang); layar lain: semua barang.
+const TAB_GUDANG = new Set(["ada", "tertahan", "", "kosong", "short", "incoming"]);
+const TAB_LAIN = new Set(["", "empty", "empty_global", "short", "incoming", "interco"]);
 // G5-D — aturan tiap tab dan hitungannya ada di server (`services/papan_stok.py`), satu untuk komputer dan HP. FIX-2 (B1 UI-40):
 // "Habis" menyebut cakupannya.
 const STOCK_TABS = [
+  { key: "ada", label: "Ada di gudang" },
+  { key: "tertahan", label: "Tertahan" },
   { key: "", label: "Semua barang" },
+  { key: "kosong", label: "Kosong di gudang" },
   { key: "empty", label: "Habis di cakupan saya" },
   { key: "empty_global", label: "Habis di semua PT" },
   { key: "short", label: "Kurang untuk dijanjikan" },
@@ -61,8 +68,10 @@ const KOLOM_UNDUH = [
   { header: "ATP", type: "num", get: (r) => pv(r, "atp") }, { header: "Tersedia (semua PT)", type: "num", get: (r) => grp(r, "available") },
 ];
 
+/** PT yang punya barangnya, atau yang barangnya akan datang. */
+const pemilik = (r) => (r.by_entity || []).filter((e) => e.on_hand > 0 || e.incoming > 0 || e.reserved > 0).map((e) => e.entity_name).join(", ");
 const KOLOM_UNDUH_GUDANG = [...KOLOM_UNDUH.slice(0, -1),
-  { header: "Pemilik", get: (r) => (r.by_entity || []).filter((e) => e.on_hand > 0).map((e) => e.entity_name).join(", ") }];
+  { header: "Pemilik", get: (r) => pemilik(r) }];
 
 const RUMUS = "Siap dijanjikan = tersedia + barang akan datang (PO terbuka, roll menuju gudang, antar-PT yang dikonfirmasi) dikurangi "
   + "pesanan yang masih menunggu stok. Stok fisik = tersedia + cadangan makloon + dipesan + dialokasikan + tertahan (karantina, QC, blokir, proses). "
@@ -74,7 +83,12 @@ const Angka = ({ v, className = "" }) => <span className={`${redup(v)} ${classNa
 
 export default function InventoryStatusBoard({ currentUser, selectedEntity = "all", entities = [] }) {
   const [search, setSearch] = useState("");
-  const [stockTab, setStockTab] = useState("");
+  // T-41 — "Semua PT" di menu gudang: isinya sudah barang semua PT, jadi PT pemiliknya yang disebut, bukan "ada di PT lain".
+  const { menuGudang, lingkupGudang } = useEntityScope() || {};
+  const diGudang = Boolean(menuGudang || lingkupGudang);
+  const gabungan = selectedEntity === "all" && diGudang;
+  const bawaan = diGudang ? "ada" : "";
+  const [stockTab, setStockTab] = useState(bawaan);
   const [terbuka, setTerbuka] = useState(null);
   // E7d — permintaan internal dari baris papan stok (produk sudah jelas).
   const [requestFor, setRequestFor] = useState(null);   // { product_id, qty }
@@ -91,16 +105,13 @@ export default function InventoryStatusBoard({ currentUser, selectedEntity = "al
   const semua = useRingkas("/inventory/status-board", pt, "Jumlah di kartu dan saringan tidak bisa dimuat.");
   const ringkas = semua.ringkas || {};
   const hitungan = (k) => (semua.ringkas ? ringkas.tab?.[k] || 0 : "…");   // "…" = masih dihitung, bukan nol
-  // T-41 — "Semua PT" di menu gudang: isinya sudah barang semua PT, jadi PT pemiliknya yang disebut, bukan "ada di PT lain".
-  const { menuGudang, lingkupGudang } = useEntityScope() || {};
-  const gabungan = selectedEntity === "all" && Boolean(menuGudang || lingkupGudang);
   const cakupan = selectedEntity !== "all" ? (entities.find((e) => e.id === selectedEntity)?.short_name || "PT ini") : gabungan ? "" : "semua PT";
   // UAT 24 Okt (audit UI 057) — total PER SATUAN (kg & yard tidak dijumlahkan jadi satu angka tanpa satuan).
   const total = (byUnit) => (semua.ringkas ? formatUnitTotals(byUnit) : "…");
-  const kartu = (k) => ({ onClick: () => setStockTab(stockTab === k ? "" : k), active: Boolean(k) && stockTab === k });
+  const kartu = (k) => ({ onClick: () => setStockTab(stockTab === k ? bawaan : k), active: k !== bawaan && stockTab === k });
 
   const kolom = [
-    { key: "product_name", header: "Barang", mobile: "title", lebar: 250,
+    { key: "product_name", header: "Barang", mobile: "title", lebar: 330,
       render: (r) => <span title={r.product_name}><b>{r.product_name}</b></span> },
     { key: "sku", header: "SKU", mobile: "subtitle", lebar: 145, render: (r) => <span className="text-kn-text-2">{r.sku}</span> },
     { key: "available", header: "Tersedia", align: "right", priority: 2, render: (r) => <span data-testid={`isb-available-${r.product_id}`}><Angka v={pv(r, "available")} /></span> },
@@ -109,23 +120,23 @@ export default function InventoryStatusBoard({ currentUser, selectedEntity = "al
     { key: "incoming", header: "Akan datang", align: "right", priority: 3, render: (r) => <Angka v={pv(r, "incoming")} /> },
     { key: "on_hand", header: "Stok fisik", align: "right", mobile: "hidden", render: (r) => <Angka v={pv(r, "on_hand")} /> },
     { key: "atp", header: "Siap dijanjikan", align: "right", mobile: "amount",
-      render: (r) => <b className={nadaJanji(pv(r, "atp"))}>{formatQty(pv(r, "atp"))}<span className="ml-1 font-normal text-kn-text-2 sm:hidden">{r.unit || "meter"}</span></b> },
-    { key: "unit", header: "Satuan", mobile: "hidden", render: (r) => <span data-testid={`isb-unit-${r.product_id}`}>{r.unit || "meter"}</span> },
+      render: (r) => <b className={nadaJanji(pv(r, "atp"))}>{formatQty(pv(r, "atp"))}<span className="ml-1 font-normal text-kn-text-2" data-testid={`isb-unit-${r.product_id}`}>{r.unit || "meter"}</span></b> },
     gabungan ? { key: "pemilik", header: "Pemilik", mobile: "hidden",
-      render: (r) => (r.by_entity || []).filter((e) => e.on_hand > 0).map((e) => e.entity_name).join(", ") || null } : { key: "interco", header: "PT lain", mobile: "hidden", render: (r) => (r.has_intercompany_opportunity ? (
+      render: (r) => pemilik(r) || null } : { key: "interco", header: "PT lain", mobile: "hidden", render: (r) => (r.has_intercompany_opportunity ? (
       // FASE E-0/E-5 (E5.1) — isyarat "tersedia di badan usaha lain" TANPA membocorkan rincian gudang PT lain (keputusan pemilik #1).
       <span data-testid={`status-board-interco-${r.product_id}`} className="inline-flex items-center gap-1 text-kn-action"
         title={`Bisa diminta dari ${sebutPtLain(r)}`}>
         <ArrowLeftRight size={12} aria-hidden="true" />
         {formatQty(r.other_entities_available)}
       </span>) : null) },
+    ...(diGudang ? [{ key: "status", header: "Status", mobile: "badge", render: (r) => <LencanaStok keadaan={r.state} testId="isb-status" /> }] : []),
   ];
 
   return (
     <div data-testid="inventory-status-board-view" className="space-y-3">
       {/* Fase 4 · R3 (L-08) — KPI = MetricRow baku; klik = menyaring daftar di bawahnya. */}
       <MetricRow testId="status-board-metrics" items={[
-        { icon: Boxes, label: "Barang", value: hitungan(""), testId: "sb-metric-products", ...kartu("") },
+        { icon: Boxes, label: diGudang ? "Barang di gudang" : "Barang", value: hitungan(bawaan), testId: "sb-metric-products", ...kartu(bawaan) },
         { icon: Truck, label: "Akan datang", value: total(ringkas.incoming), testId: "sb-metric-incoming", ...kartu("incoming"),
           hint: semua.ringkas ? `${hitungan("incoming")} barang` : undefined },
         { icon: PackageCheck, label: cakupan ? `Siap dijanjikan, ${cakupan}` : "Siap dijanjikan", value: total(ringkas.atp), testId: "sb-metric-atp", ...kartu("short"),
@@ -139,13 +150,13 @@ export default function InventoryStatusBoard({ currentUser, selectedEntity = "al
         <SearchInput value={search} onChange={setSearch} testId="status-board-search" placeholder="Cari SKU atau nama barang" />
         <SaringanPt />
         <FilterSelect testId="status-board-tabs" ariaLabel="Keadaan stok" value={stockTab} onChange={setStockTab}
-          options={STOCK_TABS.filter((t) => !gabungan || !["interco", "empty_global"].includes(t.key)).map((t) => ({ ...t, count: hitungan(t.key) }))} />
+          options={STOCK_TABS.filter((t) => (diGudang ? TAB_GUDANG : TAB_LAIN).has(t.key)).map((t) => ({ ...t, count: hitungan(t.key) }))} />
       </ListToolbar>
 
       <ResponsiveTable testId="status-board-table" columns={kolom} rows={rows} rowKey="product_id" what="barang"
         rowTestId={(r) => `status-board-row-${r.product_id}`} cardFields={3}
-        loading={loading} error={error || null} onRetry={daftar.refresh} filtered={Boolean(search.trim() || stockTab)}
-        onReset={() => { setSearch(""); setStockTab(""); }} empty="Tidak ada barang yang cocok."
+        loading={loading} error={error || null} onRetry={daftar.refresh} filtered={Boolean(search.trim() || stockTab !== bawaan)}
+        onReset={() => { setSearch(""); setStockTab(bawaan); }} empty={diGudang ? "Belum ada barang di gudang ini." : "Tidak ada barang yang cocok."}
         onRowClick={setTerbuka} activeKey={terbuka?.product_id}
         footer={(
           <PaginationBar {...propHalaman(daftar)} pageSizeOptions={[25, 50, 100]} label="barang" testId="inventory-board-pager"
@@ -153,7 +164,7 @@ export default function InventoryStatusBoard({ currentUser, selectedEntity = "al
         )} />
 
       {terbuka && (
-        <DetailPopup open onClose={() => setTerbuka(null)} title={terbuka.product_name} subtitle={`${terbuka.sku} · ${terbuka.unit || "meter"}`}
+        <DetailPopup open onClose={() => setTerbuka(null)} title={terbuka.product_name} subtitle={`${terbuka.sku} · ${terbuka.unit || "meter"}`} badges={diGudang && <LencanaStok keadaan={terbuka.state} />}
           testId={`status-board-detail-${terbuka.product_id}`} maxWidth="max-w-4xl"
           footer={terbuka.other_entities_available > 0 && canRequest ? (
             // FASE E-7 (E7d) — satu klik dari isyarat "tersedia di badan usaha lain" ke permintaan resmi yang masuk antrean.

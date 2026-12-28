@@ -22,15 +22,15 @@
  * menghapusnya. Tautan kartu angka memakai `go(view, { preset: { from: { view } } })`.
  */
 import { useRef, useState } from "react";
-import { defaultNavIdForRole, defaultViewForRole, HUB_TABS, resolveDeepLinkTarget } from "../config/navigationConfig";
+import { defaultNavIdForRole, defaultViewForRole, HUB_TABS, jejakLayar, resolveDeepLinkTarget } from "../config/navigationConfig";
 import { PAGE_META } from "../config/navMeta";
 import { aliasTarget, resolveAlias } from "../config/viewAliases";
 import { openLogistics } from "../features/logistics/logisticsDeepLink";
 import { openTrace } from "../features/documents/trace/traceDeepLink";
 import { tinggalkan } from "../utils/penjagaIsian";
 
-/** Nama pendek layar untuk bilah kembali: judul halaman tanpa keterangan ("Jejak Dokumen (Relasi …)" → "Jejak Dokumen"). */
-export const originLabel = (view) => String(PAGE_META[view]?.title || view || "").split(/\s+[(·—]/)[0].trim();
+/** Nama layar untuk bilah kembali: menu dan tabnya ("Beranda Keuangan › Posisi"); di luar menu, judul halaman tanpa keterangan ("Jejak Dokumen (Relasi …)" → "Jejak Dokumen"). */
+export const originLabel = (view) => jejakLayar(view).slice(-2).join(" › ") || String(PAGE_META[view]?.title || view || "").split(/\s+[(·—]/)[0].trim();
 
 export default function useAppNavigation({ role, setSidebarOpen, onPindah }) {
   const [activeView, setActiveView] = useState(() => {

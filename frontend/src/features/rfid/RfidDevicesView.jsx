@@ -13,6 +13,7 @@ import Button, { IconButton } from "../../components/Button";
 import KNSelect from "../../components/KNSelect";
 import ErrorNotice from "../../components/ErrorNotice";
 import FilterSelect from "../../components/FilterSelect";
+import SaringanGudang from "../../components/SaringanGudang";
 import FormModal from "../../components/FormModal";
 import DetailModal from "../../components/DetailModal";
 import DetailPopup from "../../components/DetailPopup";
@@ -245,7 +246,7 @@ export default function RfidDevicesView({ currentUser, embedded = false }) {
           {isAdmin && <Button jenis="utama" icon={Plus} testId="rfid-add-device" onClick={() => { setFormErr(""); setShowForm(true); }}>Tambah perangkat</Button>}
         </>
       )}>
-        <FilterSelect testId="rfid-dev-wh" ariaLabel="Gudang" value={whId} onChange={setWhId} options={whOpts.map((o) => ({ key: o.value, label: o.label }))} />
+        <SaringanGudang testId="rfid-dev-wh" value={whId} onChange={setWhId} options={whOpts} />
         <SearchInput value={srch.q} onChange={srch.setQ} placeholder="Cari nama, kode, atau letak" testId="rfid-devices-search" />
         <FilterSelect testId="rfid-dev-type" ariaLabel="Jenis" value={jenis} onChange={setJenis}
           options={[{ key: "", label: "Semua jenis" }, ...["gate", "fixed_reader", "printer"].map((k) => ({ key: k, label: TYPE_LABEL[k], count: cards.filter((d) => d.type === k).length }))]} />

@@ -867,6 +867,9 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 .rt .data-table td { max-width: var(--rt-cell-max, 260px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rt .data-table tbody tr.rt-active, .rt-card.rt-active { background: var(--kn-action-soft); }
 .rt .data-table td.rt-wrap { white-space: normal; max-width: none; }
+.rt .data-table td.rt-utuh { max-width: none; overflow: visible; }
+.rt .data-table td.rt-gudang { min-width: 112px; line-height: 17px; }
+.rt .data-table td.rt-nama { min-width: 170px; }
 .rt .data-table th.rt-num, .rt .data-table td.rt-num { text-align: right; font-variant-numeric: tabular-nums; }
 .rt .data-table th.rt-actions, .rt .data-table td.rt-actions { text-align: right; white-space: nowrap; max-width: none; overflow: visible; }
 .rt .data-table td.rt-actions > :is(button, a, span, div) { vertical-align: middle; }
@@ -932,14 +935,15 @@ thead .col-sticky-end { background-color: var(--kn-head); z-index: 2; }
 .rt-card.rt-clickable:active { background: var(--kn-side); }
 .rt-card-head, .rt-card-line { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-width: 0; }
 .rt-card-title {
-  min-width: 0; flex: 1; font-size: 16px; line-height: 24px; font-weight: 700; color: var(--kn-text);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  min-width: 0; flex: 1; font-size: 16px; line-height: 22px; font-weight: 700; color: var(--kn-text);
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere;   /* nama panjang turun ke baris kedua */
 }
 .rt-card-title > span + span { margin-left: 8px; }
 .rt-card-amount { flex-shrink: 0; font-size: 16px; line-height: 24px; font-weight: 700; color: var(--kn-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rt-card-sub { min-width: 0; flex: 0 0 auto; max-width: 62%; font-size: 14px; line-height: 20px; color: var(--kn-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rt-card-sub > span + span::before { content: " · "; }
 .rt-card-sub:last-child { flex: 1; max-width: none; }
+.rt-card-sub:has(> .rt-utuh) { max-width: 100%; overflow: visible; white-space: normal; overflow-wrap: anywhere; }
 /* Status dengan alasannya turun ke baris sendiri bila tidak muat, supaya alasannya terbaca utuh. */
 .rt-card-line { flex-wrap: wrap; row-gap: 2px; }
 .rt-card-badges { display: flex; min-width: 0; max-width: 100%; gap: 4px; }

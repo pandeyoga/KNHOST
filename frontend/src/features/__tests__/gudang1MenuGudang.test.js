@@ -2,8 +2,11 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import ResponsiveTable from "../../components/ResponsiveTable";
+import { gudangDilihat } from "../../components/LocationScopeBar";
+import SaringanGudang from "../../components/SaringanGudang";
 import SaringanPt from "../../components/SaringanPt";
-import { layarGudang } from "../../config/navigationConfig";
+import { HUB_TABS, layarGudang, namaLayar, NAV_STRUCTURE } from "../../config/navigationConfig";
+import { originLabel } from "../../hooks/useAppNavigation";
 import { EntityScopeProvider, useEntityScope } from "../../context/EntityScopeContext";
 import useMenuGudang from "../../hooks/useMenuGudang";
 import axios from "../../services/apiClient";
@@ -63,6 +66,52 @@ test("tabel di menu gudang selalu punya kolom pemilik; di luar menu itu tidak di
   expect(kepalaTabel()).toEqual(["Nomor", "Status", "Pemilik"]);   // sudah punya: tidak dobel
   await tampil(<T gudang={false} />);
   expect(kepalaTabel()).toEqual(["Nomor", "Status"]);
+});
+
+describe("satu gudang dipilih di bilah atas", () => {
+  const rows = [{ id: "a", sku: "KNWVN0005-L-ASPX-XA-XX-XX", number: "T-1", warehouse_name: "Rancamalang · Gudang Woven", owner_entity_id: "ent_kanda", status: "Baru" }];
+  const kolom = [{ key: "number", header: "Nomor" }, { key: "sku", header: "SKU", lebar: 90 }, { key: "warehouse_name", header: "Gudang", lebar: 100 }, { key: "status", header: "Status" }];
+  const ganti = jest.fn();
+  const T = ({ ids, nilai = "" }) => (
+    <EntityScopeProvider selectedEntity="all" entities={PTS} canSwitch menuGudang gudangIds={ids} pickEntity={() => {}}>
+      <SaringanGudang testId="sg" value={nilai} onChange={ganti} options={[{ value: "wh1", label: "Woven" }, { value: "wh2", label: "Knitting" }]} />
+      <ResponsiveTable rows={rows} columns={kolom} mode="table" testId="t" /></EntityScopeProvider>);
+  const kepalaTabel = () => [...document.querySelectorAll("th")].map((t) => t.textContent);
+
+  test("saringan dan kolom gudang hilang; saringan yang tertinggal dikosongkan; SKU utuh", async () => {
+    await tampil(<T ids={["wh1"]} nilai="wh2" />);
+    expect(kepalaTabel()).toEqual(["Nomor", "SKU", "Pemilik", "Status"]);
+    expect(document.querySelector('[data-testid="sg"]')).toBeNull();
+    expect(ganti).toHaveBeenCalledWith("");
+    expect(document.querySelectorAll("tbody td")[1].className).toMatch(/rt-utuh/);
+  });
+
+  test("beberapa gudang: kolomnya ada, nama dan lokasinya tidak dipotong", async () => {
+    await tampil(<T ids={null} />);
+    expect(kepalaTabel()).toEqual(["Nomor", "SKU", "Gudang", "Pemilik", "Status"]);
+    const sel = document.querySelectorAll("tbody td")[2];
+    expect(sel.className).toMatch(/rt-wrap/);
+    expect(sel.innerHTML).toMatch(/Gudang Woven.*Rancamalang/);
+    expect(document.querySelector('[data-testid="sg"]')).not.toBeNull();
+  });
+});
+
+test("gudang di bilah atas: pilihan satu gudang berlaku sebelum server menjawab; jawaban untuk pilihan lama diabaikan", () => {
+  expect(gudangDilihat("wh:wh1", null)).toEqual(["wh1"]);
+  expect(gudangDilihat("", { view: { choice: "", ids: ["wh3"] } })).toEqual(["wh3"]);   // petugas satu gudang
+  expect(gudangDilihat("", { view: { choice: "wh:wh1", ids: ["wh1"] } })).toBeNull();
+  expect(gudangDilihat("all", { view: { choice: "all", ids: null } })).toBeNull();
+});
+
+test("satu nama untuk menu, tab, dan judul", () => {
+  for (const [hub, tabs] of Object.entries(HUB_TABS)) for (const t of tabs) {
+    const nav = NAV_STRUCTURE.flatMap((e) => (e.type === "group" ? e.items : [e])).find((i) => i.hub === hub);
+    if (nav && t.label !== "Beranda") expect(`${t.view}: ${namaLayar(t.view, nav.id, "admin")}`).toBe(`${t.view}: ${t.label}`);
+  }
+  expect(namaLayar("vehicle-logs", "", "admin")).toBe("Kendaraan");
+  expect(namaLayar("admin-home", "", "admin")).toBe("");      // di luar menu: PAGE_META
+  expect(originLabel("operations")).toBe("Operasi Gudang › Stok, Transfer & Opname");
+  expect(originLabel("vehicle-logs")).toBe("Kendaraan");
 });
 
 test("akun satu PT: tanpa saringan, tetap PT-nya", async () => {

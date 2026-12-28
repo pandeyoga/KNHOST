@@ -11,9 +11,9 @@ import useSessionSync from "./hooks/useSessionSync";
 import DetailDrawer from "./components/DetailDrawer";
 import TourMenu from "./components/TourMenu";
 import EntitySwitcher from "./components/EntitySwitcher";
-import { useLocationChoice, showsLocationScope } from "./components/LocationScopeBar";   // FIX-1 (K-B1-01)
+import { useLocationChoice, useLokasiDilihat, showsLocationScope } from "./components/LocationScopeBar";   // FIX-1 (K-B1-01)
 import NotificationCenter from "./components/NotificationCenter";
-import { PAGE_META, breadcrumbFor, aturMenuTersembunyi, buildNavGroups, isComingSoonView, isHomeView, layarGudang, resolveActiveNavId, hubForView } from "./config/navigationConfig";
+import { PAGE_META, breadcrumbFor, aturMenuTersembunyi, buildNavGroups, isComingSoonView, isHomeView, jejakLayar, layarGudang, resolveActiveNavId, hubForView } from "./config/navigationConfig";
 import CommandPalette from "./components/CommandPalette";
 import useDeepLinks from "./hooks/useDeepLinks";
 import useBukaDokumen from "./hooks/useBukaDokumen";
@@ -143,6 +143,7 @@ function App() {
   const bukaBersama = (link) => tinggalkan(() => { hp.keBersama(); openDocument(link); });
   const layarKe = useBukaDokumen(bukaBersama);   // G1-F — "Buka yang sudah ada"
   const loc = useLocationChoice();   // FIX-1 — cakupan lokasi kerja (header X-Location-Scope), dihapus saat logout
+  const { ringkasan, gudangIds } = useLokasiDilihat(hp.tampilApp ? null : user, loc.choice, kunciLayar);
 
   // FASE E-3 (user story 7) — mode "Semua Entitas" = HANYA LIHAT. Pita peringatan
   // muncul selama mode itu aktif, dan berdenyut sekali lagi tiap kali server
@@ -239,6 +240,9 @@ function App() {
   }
 
   const pageMeta = PAGE_META[activeView] || { kicker: "Workspace", title: "Kain Nusantara" };
+  // Satu nama: menu, tab, dan judul. Di HP bilah tabnya persis di bawah kepala layar, jadi kepalanya menyebut menunya.
+  const jejak = jejakLayar(activeView, effectiveNavId, user?.role);
+  const judul = (hp.hp ? jejak[0] : jejak[jejak.length - 1]) || judulPendek(pageMeta.title);
   // Perapian 14 Nov 2026 (keputusan pemilik) — tombol melayang menutupi angka/kontrol di tepi kanan bawah;
   // di layar desktop kini tinggal di topbar. Satu status menu (`showTourMenu`) untuk kedua penempatan.
   const helpMenu = (placement) => (
@@ -265,6 +269,7 @@ function App() {
       lingkupGudang={lingkupGudang}
       menuGudang={menuGudang}
       saringPt={saringPt}
+      gudangIds={gudangIds}
       pickEntity={onSelectEntity}
     >
     <div className={`app-shell layout-grid ${sidebarCollapsed ? "sidebar-hidden" : ""}${hp.hp ? " app-hp" : ""}`}>
@@ -282,10 +287,10 @@ function App() {
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
       />
-      <PageHelpProvider judul={pageMeta.title}>
+      <PageHelpProvider judul={[judul, ...jejak, pageMeta.title]}>
       <div className="app-main">
         <TopBar
-          title={judulPendek(pageMeta.title)}
+          title={judul}
           titleAddon={<PageHelpButton />}
           kicker={pageMeta.kicker}
           crumbs={breadcrumbFor(activeView, effectiveNavId, user?.role)}
@@ -296,7 +301,7 @@ function App() {
           onCloseNotice={() => setNotice("")}
           entitySwitcher={<EntitySwitcher entities={switcherEntities} archived={canSwitchEntity ? archivedEntities : []} value={selectedEntity}
             onChange={onSelectEntity} canSwitch={canSwitchEntity} hanyaLokasi={lingkupGudang} homeEntityId={entityContext?.home_entity_id || ""}
-            lokasi={showsLocationScope(user) ? { value: loc.choice, onChange: loc.setChoice, entityKey: selectedEntity, quiet: !can(user?.permissions || {}, "wms", "view") } : null} />}
+            lokasi={showsLocationScope(user) ? { value: loc.choice, onChange: loc.setChoice, ringkasan, quiet: !can(user?.permissions || {}, "wms", "view") } : null} />}
           helpMenu={hp.isMobile ? null : helpMenu("topbar")}
           notificationCenter={
             <NotificationCenter

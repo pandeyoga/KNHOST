@@ -27,6 +27,7 @@ import ListLimitNote, { metaFromHeaders } from "./ListLimitNote";   // FIX-7 (B3
 import Button from "../../components/Button";
 import DetailPopup from "../../components/DetailPopup";
 import FilterSelect from "../../components/FilterSelect";
+import SaringanGudang from "../../components/SaringanGudang";
 import ListToolbar from "../../components/ListToolbar";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import SearchInput from "../../components/SearchInput";
@@ -374,7 +375,7 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
         <SaringanPt />
         <FilterSelect testId="inbound-status" ariaLabel="Status" value={filterStatus === "all" ? "" : filterStatus} onChange={(v) => setFilterStatus(v || "all")}
           options={Object.entries(FILTERS).map(([key, label]) => ({ key, label }))} />
-        <FilterSelect testId="inbound-wh" ariaLabel="Gudang" value={whFilter} onChange={setWhFilter} options={whOptions.map((w) => ({ key: w.value, label: w.label }))} />
+        <SaringanGudang testId="inbound-wh" value={whFilter} onChange={setWhFilter} options={whOptions} />
         <SaringanKerja kerja={kerja} testId="inbound-kerja" />
       </ListToolbar>
 

@@ -272,6 +272,7 @@ async def inventory_status_board(
     cakupan = await _sf.viewer_scope(ctx, site_id=site_id or "",
                                      entity_id=owner_entity_id if owner_entity_id and owner_entity_id != "all" else "")
     from services.lingkup_gudang import gudang_dilihat
+    from services.stock_availability import low_stock_qty
     dilihat = gudang_dilihat(ctx) if ctx.lintas_pt_gudang else None   # T-41 — angka papan = isi gudang yang dilihat
     allowed_wh = None if ctx.warehouse_ids is None else set(ctx.warehouse_ids)
     pemilik = owner_entity_id if ctx.is_cross_entity else None
@@ -297,9 +298,11 @@ async def inventory_status_board(
                 if len(e["by_warehouse"]) != before:
                     r["location_trimmed"] = True
         figs = await _sf.figures_for([r["product_id"] for r in rows], cakupan, segs, {r["product_id"]: r["unit"] for r in rows})
+        low = await low_stock_qty()
         for r in rows:
             r["stock_figures"] = figs.get(r["product_id"])
             r["stock_scope_label"] = cakupan["label"]
+            r["state"] = _sf.keadaan_stok(r["total_available"], r["total_on_hand"], (r.get("total_reserved") or 0) + (r.get("total_committed") or 0), low)
         return rows
 
     # G5-D — barang yang tampil = barang yang tampil di katalog pelaku ({} = tanpa batas: admin, gudang, MD).
@@ -344,9 +347,9 @@ async def inventory_low_stock_summary(request: Request, owner_entity_id: Optiona
 
 # G5-D — kolom layar Stok (`BalancesTable`, kartu ringkasan, `StockCardPanel`): selalu dikirim / dikirim bila berisi.
 _SALDO_WAJIB = ("id", "product_id", "sku", "product_name", "base_unit", "warehouse_id", "warehouse_name", "warehouse_city",
-                "owner_entity_id", "owner_entity_name", "on_hand_qty", "reserved_qty", "available_qty")
+                "owner_entity_id", "owner_entity_name", "on_hand_qty", "reserved_qty", "available_qty", "state")
 _SALDO_BILA_ADA = ("committed_qty", "picked_qty", "packed_qty", "hold_qty", "quarantine_qty", "blocked_qty", "damaged_qty",
-                   "wip_qty", "subcon_qty", "on_hand_roll_count", "roll_count", "supplier_codes")
+                   "wip_qty", "subcon_qty", "makloon_reserved_qty", "on_hand_roll_count", "roll_count", "supplier_codes")
 
 
 @router.get("/inventory/balances")
@@ -379,7 +382,8 @@ async def list_balances(request: Request, owner_entity_id: Optional[str] = None,
     # dikurangi per segmen (aturan alokasi tunggal), gudang non-aktif/uji/yatim → `counted=false`, Tersedia 0.
     # Angka saldo mentah tetap dikirim sebagai `balance_available_qty` (diagnosa).
     from services import stock_figures as _sf
-    _idx = _sf.segment_index(await _sf.segments(_pids))
+    from services.stock_availability import low_stock_qty
+    _idx, _low = _sf.segment_index(await _sf.segments(_pids)), await low_stock_qty()
     result = []
     for b in balances:
         _sf.adjust_balance_row(b, _idx)
@@ -393,6 +397,7 @@ async def list_balances(request: Request, owner_entity_id: Optional[str] = None,
         owner = b.get("owner_entity_id", DEFAULT_ENTITY_ID)
         b["owner_entity_id"] = owner
         b["owner_entity_name"] = entities.get(owner, {}).get("short_name") or entities.get(owner, {}).get("legal_name", owner)
+        b["state"] = _sf.keadaan_stok(b.get("available_qty"), b.get("on_hand_qty"), sum(float(b.get(k) or 0) for k in _sf.UNTUK_PESANAN), _low)
         result.append({k: b[k] for k in _SALDO_WAJIB if k in b} | {k: b[k] for k in _SALDO_BILA_ADA if b.get(k)} if ringkas else b)
     return _JSON(result, headers={"X-Total-Count": str(total),
                                   "X-Truncated": "1" if total > len(result) else "0"})

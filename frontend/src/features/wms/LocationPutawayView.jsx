@@ -1,5 +1,6 @@
 /** Lokasi rak: roll yang belum punya tempat, isi tiap alamat, susunan gudang, dan simpan antar gedung. */
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useEntityScope } from "../../context/EntityScopeContext";
 import { MapPin } from "lucide-react";
 import ErrorNotice from "../../components/ErrorNotice";
 import ExportMenu from "../../components/ExportMenu";   // FIX-4: tombol baku Unduh (Excel/CSV, Pusat Export)
@@ -28,6 +29,7 @@ import SaringanPt from "../../components/SaringanPt";
 const isActiveWh = (w) => (w.status || "active") === "active" && w.active !== false;
 
 export default function LocationPutawayView({ currentUser, selectedEntity }) {
+  const { gudangTunggal, gudangIds } = useEntityScope() || {};   // T-41 — gudangnya sudah dipilih di bilah atas
   const [tab, setTab] = useState("putaway");
   const locScope = useLocationScope();
   const [warehouses, setWarehouses] = useState([]);
@@ -164,10 +166,10 @@ export default function LocationPutawayView({ currentUser, selectedEntity }) {
         { key: "orphans", label: `Alamat tak terdaftar${semua.orphan.rolls ? ` (${formatQty(semua.orphan.rolls)})` : ""}` },
         { key: "pa", label: "Simpan antar gedung" },
         { key: "cuts", label: "Antrean potong" },
-      ]} aksi={(
+      ]} aksi={!gudangTunggal && (
         <KNSelect data-testid="lp-warehouse" aria-label="Gudang" value={whId} onValueChange={setWhId}
           searchable={warehouses.length > 9} placeholder="Gudang"
-          options={warehouses.map((x) => ({ value: x.id, label: isActiveWh(x) ? x.name : `${x.name} (nonaktif)` }))}
+          options={warehouses.filter((x) => !gudangIds || gudangIds.includes(x.id) || x.id === whId).map((x) => ({ value: x.id, label: isActiveWh(x) ? x.name : `${x.name} (nonaktif)` }))}
           className="field min-w-[200px]" />)} />
 
       {tab === "pa" ? <PutawayOrdersPanel whId={whId} selectedEntity={selectedEntity} />

@@ -11,6 +11,7 @@
 import Button, { IconButton } from "../../components/Button";
 import DetailModal from "../../components/DetailModal";
 import FilterSelect from "../../components/FilterSelect";
+import SaringanGudang from "../../components/SaringanGudang";
 import HelpTip from "../../components/HelpTip";
 import ListToolbar from "../../components/ListToolbar";
 import SearchInput from "../../components/SearchInput";
@@ -235,7 +236,8 @@ export default function InventoryStockView({ warehouses = [], entities = [], sel
 
   const filteredBalances = balances
     .filter(b => warehouseFilter === "all" || b.warehouse_id === warehouseFilter)
-    .filter(b => matchesSearch(b.sku, b.product_name, b.warehouse_name, b.warehouse_city, b.owner_entity_name));
+    .filter(b => matchesSearch(b.sku, b.product_name, b.warehouse_name, b.warehouse_city, b.owner_entity_name))
+    .sort((a, b) => (a.state === "habis") - (b.state === "habis"));   // yang raknya kosong di bawah
 
   const peggedScoped = peggedRolls.filter(r => selectedEntity === "all" || r.owner_entity_id === selectedEntity);
   // pegOnly → filter client-side pada daftar roll ter-pegging (kecil, dari /pegging/rolls).
@@ -306,12 +308,7 @@ export default function InventoryStockView({ warehouses = [], entities = [], sel
         <SearchInput testId="inventory-search-input" value={searchQuery} onChange={setSearchQuery}
           placeholder={tab === "ledger" ? "Cari nomor roll, dokumen, atau lot" : "Cari SKU, produk, lot, atau nomor roll"} />
         {/* M25 (pemilik 16 Nov) — gudang dipilih lewat dropdown. */}
-        <span data-testid="inventory-warehouse-filters">
-          <KNSelect data-testid="inventory-warehouse-select" className="field w-auto" value={warehouseFilter} onValueChange={setWarehouseFilter}
-            aria-label="Saring gudang" searchable={warehouses.length > 8}
-            options={[{ value: "all", label: "Semua gudang" },
-              ...warehouses.map((wh) => ({ value: wh.id, label: wh.name || wh.city || wh.code || "Gudang tanpa nama" }))]} />
-        </span>
+        <SaringanGudang testId="inventory-warehouse-select" ariaLabel="Saring gudang" kosong="all" value={warehouseFilter} onChange={setWarehouseFilter} warehouses={warehouses} />
         <SaringanPt />
         {tab === "rolls" && (
           <LineFilter value={lineFilter} onChange={setLineFilter} storageKey="inventory-rolls"

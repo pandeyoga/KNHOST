@@ -17,7 +17,7 @@ import HelpTip from "../components/HelpTip";
 // Dua konteks: penyetel (stabil) dan isi. Layar yang menyetel tidak ikut dirender ulang saat isinya berubah.
 const SetHelpContext = createContext(null);
 const HelpContext = createContext(null);
-const JudulContext = createContext("");   // judul yang sedang tertulis di bilah atas
+const JudulContext = createContext([]);   // nama layar di bilah atas, dan judul panjangnya (dikenali sebagai layar yang sama)
 
 /** Judul pendek untuk bilah atas & kepala HP: tanpa keterangan sesudah " · " ("Barang Masuk · Surat Jalan …" → "Barang Masuk"). */
 export const judulPendek = (title) => String(title || "").split(/\s+[·—]\s+/)[0].trim();
@@ -29,12 +29,11 @@ export const teksDari = (n) => (n == null || typeof n === "boolean" ? "" : Array
 const rata = (t) => judulPendek(t).toLowerCase().replace(/\s*\([^)]*\)/g, "").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
 /** `true` bila judul layar sudah tertulis di bilah atas (sama, atau salah satunya kelanjutan yang lain). */
 export function useJudulDiBilah(title) {
-  const a = rata(useContext(JudulContext));
   const b = rata(teksDari(title));
-  return Boolean(a && b) && (a === b || a.startsWith(`${b} `) || b.startsWith(`${a} `));
+  return [useContext(JudulContext)].flat().map(rata).some((a) => a && b && (a === b || a.startsWith(`${b} `) || b.startsWith(`${a} `)));
 }
 
-export function PageHelpProvider({ children, judul = "" }) {
+export function PageHelpProvider({ children, judul = [] }) {
   const [help, setHelp] = useState(null);   // { token, node } | null
   return (
     <SetHelpContext.Provider value={setHelp}>

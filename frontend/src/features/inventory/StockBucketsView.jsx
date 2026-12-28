@@ -11,6 +11,7 @@ import DetailPopup from "../../components/DetailPopup";
 import EntityBadge from "../../components/EntityBadge";
 import ErrorNotice from "../../components/ErrorNotice";
 import FilterSelect from "../../components/FilterSelect";
+import SaringanGudang from "../../components/SaringanGudang";
 import FormModal from "../../components/FormModal";
 import HelpTip from "../../components/HelpTip";
 import KNSelect from "../../components/KNSelect";
@@ -158,8 +159,7 @@ export default function StockBucketsView({ entities = [], currentUser }) {
       <ListToolbar testId="sb-toolbar" count={loading ? "Memuat…" : `${formatQty(n[tab])} ${kata}`}
         actions={<HelpTip testId="sb-bantuan" text={RUMUS} />}>
         <SearchInput value={q} onChange={setQ} testId="sb-search" placeholder="Cari SKU, barang, gudang, atau pesanan" />
-        <FilterSelect testId="sb-filter-warehouse" ariaLabel="Gudang" value={whFilter} onChange={setWhFilter}
-          options={[{ key: "", label: "Semua gudang" }, ...whOptions.map((o) => ({ key: o.value, label: o.label }))]} />
+        <SaringanGudang testId="sb-filter-warehouse" value={whFilter} onChange={setWhFilter} options={whOptions} />
         <SaringanPt />
       </ListToolbar>
       <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="sb-error" />
@@ -186,6 +186,7 @@ export default function StockBucketsView({ entities = [], currentUser }) {
 }
 
 function DaftarBarang({ rows, onBuka, aktif, ...umum }) {
+  const berisi = useMemo(() => new Set(KANTONG.filter((k) => rows.some((p) => Math.abs(Number(p.totals?.[k.key]) || 0) > 0.001)).map((k) => k.key)), [rows]);
   const { pageRows, pager } = usePagedRows(rows, { pageSize: 25, testId: "sb-board-pager" });
   return (
     <ResponsiveTable testId="sb-board" rows={pageRows} rowKey="product_id" what="barang" empty="Belum ada stok." {...umum}
@@ -193,7 +194,8 @@ function DaftarBarang({ rows, onBuka, aktif, ...umum }) {
       columns={[
         { key: "product_name", header: "Barang", mobile: "title", lebar: 185, render: (p) => <span title={p.product_name}><b>{p.product_name}</b></span> },
         { key: "sku", header: "SKU", mobile: "subtitle", lebar: 110, render: (p) => <span className="text-kn-text-2" title={p.sku}>{p.sku}</span> },
-        ...KANTONG.filter((k) => k.kolom).map((k) => ({ key: k.key, header: k.label, align: "right",
+        // Kantong yang kosong untuk semua barang tidak memakan tempat; isinya tetap ada di rincian barang.
+        ...KANTONG.filter((k) => k.kolom && (k.key === "available_qty" || berisi.has(k.key))).map((k) => ({ key: k.key, header: k.label, align: "right",
           mobile: ["available_qty", "hold_qty", "wip_qty"].includes(k.key) ? "field" : "hidden", render: (p) => <Angka v={p.totals?.[k.key]} /> })),
         { key: "atp_qty", header: "Siap dijanjikan", align: "right", mobile: "amount",
           render: (p) => <span data-testid={`sb-atp-${p.product_id}`}><Angka v={p.totals?.atp_qty} tebal /><span className="ml-1 font-normal text-kn-text-2 sm:hidden">{p.base_unit}</span></span> },

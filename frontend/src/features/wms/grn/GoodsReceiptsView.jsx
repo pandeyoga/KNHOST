@@ -14,6 +14,7 @@ import AkanDatang from "../inbound/AkanDatang";   // G3-A — barang yang ditung
 import useReceivingMode from "../../../hooks/useReceivingMode";
 import Button from "../../../components/Button";
 import FilterSelect from "../../../components/FilterSelect";
+import SaringanGudang from "../../../components/SaringanGudang";
 import HelpTip from "../../../components/HelpTip";
 import ListToolbar from "../../../components/ListToolbar";
 import ResponsiveTable from "../../../components/ResponsiveTable";
@@ -144,7 +145,7 @@ export default function GoodsReceiptsView({ currentUser, selectedEntity, focusDo
           <FilterSelect testId="grn-status" ariaLabel="Status kedatangan" value={status} onChange={setStatus} options={FILTERS.map(([key, label]) => ({ key, label }))} />
           <FilterSelect testId="grn-kind" ariaLabel="Jenis mitra" value={kindF} onChange={setKindF}
             options={[{ key: "", label: "Semua mitra" }, { key: "supplier", label: "Pemasok" }, { key: "makloon", label: "Makloon" }]} />
-          <FilterSelect testId="grn-wh" ariaLabel="Gudang" value={whF} onChange={setWhF} options={whOptions.map((w) => ({ key: w.value, label: w.label }))} />
+          <SaringanGudang testId="grn-wh" value={whF} onChange={setWhF} options={whOptions} />
         </ListToolbar>
         <ResponsiveTable testId="grn-list" rows={visible} rowKey="id" rowTestId={(r) => `grn-card-${r.id}`} onRowClick={(r) => setOpenId(r.id)}
           loading={rows === null} error={loadErr} onRetry={load} what="kedatangan" filtered={Boolean(status || q || clientFilter)}

@@ -26,8 +26,17 @@ Layar di grup menu Gudang & Logistik (dan Meja Gudang) mengirim kepala `X-Lingku
 1. memakai semua PT PENUGASAN akun itu (petugas gudang: semua PT, seperti sekarang), bukan PT yang sedang dipilih;
 2. menyaring daftar, angka, dan unduhan menurut gudang di bilah atas;
 3. mengabaikan kepala itu di alamat yang bukan pekerjaan gudang, jadi Penjualan, Pembelian, dan Keuangan tetap per PT.
-Keluar dari menu gudang, PT yang dipilih sebelumnya berlaku lagi dan saringannya kosong. Kolom Pemilik dipasang di satu tempat (`hooks/useKolomPemilik.js`, dipakai
+Keluar dari menu gudang, PT yang dipilih sebelumnya berlaku lagi dan saringannya kosong. Kolom Pemilik dipasang di satu tempat (`hooks/useKolomMenuGudang.js`, dipakai
 tabel bersama), saringannya `components/SaringanPt.jsx`.
+
+### Tampilan menurut gudang (putaran kedua, 28 Des)
+- Bilah atas menunjuk satu gudang (atau petugasnya memang satu gudang): saringan dan kolom Gudang hilang di semua layar menu gudang, ruangnya untuk SKU dan nama
+  barang. Lebih dari satu gudang: nama gudang di baris pertama, lokasinya di baris kedua, tidak dipotong. Satu sumber: `gudangTunggal` di `EntityScopeContext`,
+  `components/SaringanGudang.jsx`, `hooks/useKolomMenuGudang.js`.
+- Keadaan stok dihitung sekali di server (`stock_figures.keadaan_stok`) untuk Saldo Stok, Stok Tersedia, dan rinciannya; lencananya `components/LencanaStok.jsx`.
+  Kolom "Lainnya" di Saldo Stok ditekan untuk melihat sebabnya (karantina, ditahan, untuk makloon, rusak, dan seterusnya).
+- Nama layar satu sumber: nama tab, atau nama menunya bila tidak bertab (`navigationConfig.jejakLayar`). Di HP bilah tab persis di bawah kepala layar, jadi kepalanya
+  menyebut menunya. Bilah "Kembali ke …" menyebut menu dan tabnya.
 
 ### Yang masih menyaring PT aktif (temuan) dan pembetulannya
 | Tempat | Sebelum | Sesudah |
@@ -111,4 +120,8 @@ Keputusan yang diambil di sini, bisa diubah pemilik:
 8. Nilai rupiah di persetujuan opname, Barang BS, Stok di Mitra, dan Produksi Sendiri masih tampil di menu gudang, hanya bagi yang boleh melihat harga pokok (petugas
    gudang tidak). Itu nilai dokumen untuk keputusan, bukan tempat menentukan harga.
 9. Tiga "Gudang Utama" (Sukacita, Cipta Sandang, Kanda Fabric) tidak disentuh.
-10. Pembatalan isian belum ditanyakan tersendiri kepada pemilik; dibuat karena setiap catatan uang harus bisa dibatalkan (INV-PINTU-03).
+10. "Habis" hanya bila di gudang itu tidak ada barangnya. Ada barang tetapi tidak ada yang bisa diambil: "Untuk pesanan" bila semuanya terikat pesanan, selain itu
+    "Tertahan". Batas "Stok rendah" tetap dari pengaturan.
+11. Stok Tersedia di menu gudang dibuka dengan "Ada di gudang": ada fisiknya, dipesan, atau akan datang. "Semua barang" tetap bisa dipilih. Di luar menu gudang
+    bawaannya tetap semua barang.
+12. Pembatalan isian belum ditanyakan tersendiri kepada pemilik; dibuat karena setiap catatan uang harus bisa dibatalkan (INV-PINTU-03).

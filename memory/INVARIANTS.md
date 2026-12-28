@@ -449,7 +449,10 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
 - **INV-GUDANG-MENU-01 — menu Gudang & Logistik menurut gudang, bukan PT (T-41).** Gudang yang sama berisi sama untuk petugas, Admin, dan Manajer, PT
   mana pun yang dipilih di layar lain. Pintunya kepala `X-Lingkup-Kerja` (`hooks/useMenuGudang.js` → `services/lingkup_gudang.siapkan`): yang
   terbaca hanya PT penugasan akunnya (petugas gudang: semua PT di gudangnya), dan PT pemilik adalah saringan (`components/SaringanPt.jsx`).
-  Layar gudang tidak mengirim PT sendiri; unduhan memakai saringan yang sama; di luar menu itu semuanya tetap per PT. Pemeriksa:
+  Layar gudang tidak mengirim PT sendiri; unduhan memakai saringan yang sama; di luar menu itu semuanya tetap per PT. Bila bilah atas menunjuk
+  satu gudang, saringan dan kolom Gudang hilang di semua layar itu (`components/SaringanGudang.jsx`, `hooks/useKolomMenuGudang.js`). Keadaan stok
+  ("Tersedia", "Stok rendah", "Untuk pesanan", "Tertahan", "Habis") dihitung sekali di `stock_figures.keadaan_stok`; "Habis" hanya bila fisiknya
+  nol. Pemeriksa:
   `scripts/guardrails/verify_menu_gudang.py`. Uji: `tests_mem/test_GUDANG1_menu_gudang.py`, `features/__tests__/gudang1MenuGudang.test.js`.
 - **INV-HPP-ROLL-01 — harga pokok roll yang masih kosong diisi Keuangan lewat satu pintu (U08).** `services/harga_pokok_roll.isi`, izin
   `costing.set`: per PT, per artikel dan warna, ditulis hanya ke roll yang harganya masih kosong, dan nilainya masuk buku tepat sekali (ikut saldo

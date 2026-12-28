@@ -9,6 +9,7 @@ import { rememberDocEntities } from "../../services/docEntityRegistry";
 import DetailPopup from "../../components/DetailPopup";
 import ErrorNotice from "../../components/ErrorNotice";
 import FilterSelect from "../../components/FilterSelect";
+import SaringanGudang from "../../components/SaringanGudang";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import { apiErrorText } from "../../utils/apiError";
 import { parseDecimal } from "../../utils/decimalInput";
@@ -363,8 +364,7 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
           options={Object.entries(FILTERS).map(([key, label]) => ({ key, label }))} />
         <FilterSelect testId="outbound-kind" ariaLabel="Jenis" value={kind === "all" ? "" : kind} onChange={(v) => setKind(v || "all")}
           options={[{ key: "", label: "Semua jenis" }, { key: "so", label: "Pesanan" }, { key: "sample", label: "Contoh" }]} />
-        <FilterSelect testId="outbound-wh" ariaLabel="Gudang" value={whFilter} onChange={setWhFilter}
-          options={warehousesInList.map((w) => ({ key: w.value, label: w.label }))} />
+        <SaringanGudang testId="outbound-wh" value={whFilter} onChange={setWhFilter} options={warehousesInList} />
         <SaringanKerja kerja={kerja} testId="outbound-kerja" />
       </ListToolbar>
       {!selectedTask && pesan}
