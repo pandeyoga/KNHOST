@@ -5,9 +5,12 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import BaseFabricPicker from "../BaseFabricPicker";
 import ConfirmHost from "../ConfirmHost";
+import ConfirmModal from "../ConfirmModal";
+import DetailModal from "../DetailModal";
 import DetailPopup from "../DetailPopup";
 import FormModal from "../FormModal";
 import MediaLightbox from "../MediaLightbox";
+import ResponsiveTable from "../ResponsiveTable";
 import { CommandDialog, CommandInput, CommandItem, CommandList } from "../ui/command";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
 import { askConfirm } from "../../services/confirmService";
@@ -122,4 +125,46 @@ test("Aturan Hasil Makloon: pemilih Artikel hasil menyebut isiannya sendiri dan 
   expect(q("yield-rule-artikel-dialog").textContent).not.toMatch(/kain dasar|Tidak ada/i);
   await klik("yield-rule-artikel-option-tpl_1");
   expect(q("yield-rule-artikel-value").textContent).toBe("Ceruty 15 A");
+});
+
+// Jendela Tahan roll (28 Des): dibuka dari kolom Aksi yang menempel, dulu digambar di dalam sel itu dan tertutup kepala tabelnya.
+describe("jendela yang dibuka dari dalam tabel", () => {
+  const Tabel = ({ isi, onBaris, onKirimLuar }) => (
+    <form onSubmit={onKirimLuar}>
+      <ResponsiveTable testId="t" mode="table" rows={[{ id: "a", no: "RL-1" }]} columns={[{ key: "no", header: "Roll", render: (r) => <>{r.no}{isi}</> }]} onRowClick={onBaris} />
+    </form>
+  );
+  test.each([
+    ["FormModal", () => <FormModal open title="Tahan roll" testId="j" onClose={() => {}} onSubmit={() => {}} submitLabel="Tahan"><p data-testid="isi">Roll tidak bisa diambil.</p></FormModal>],
+    ["DetailPopup", () => <DetailPopup open title="Rincian" testId="j" onClose={() => {}}><p data-testid="isi">isi</p></DetailPopup>],
+    ["DetailModal", () => <DetailModal open label="Rincian" testId="j" onClose={() => {}}><p data-testid="isi">isi</p></DetailModal>],
+    ["ConfirmModal", () => <ConfirmModal open title="Yakin?" testId="j" message={<span data-testid="isi">isi</span>} onConfirm={() => {}} onCancel={() => {}} />],
+  ])("%s digambar di luar tabel; menekan isi dan latarnya tidak membuka rincian barisnya", async (_nama, buat) => {
+    const baris = jest.fn(), luar = jest.fn();
+    await tampil(<Tabel isi={buat()} onBaris={baris} onKirimLuar={luar} />);
+    expect(q("j")).not.toBeNull();
+    expect(q("j").closest("table, td")).toBeNull();
+    expect(q("j").closest("[data-jendela]").parentElement).toBe(document.body);
+    await klik("isi");
+    await act(async () => { q("j").closest(".modal-overlay").click(); });
+    expect(baris).not.toHaveBeenCalled();
+    await act(async () => { q("t").querySelector("tbody td").click(); });
+    expect(baris).toHaveBeenCalledTimes(1);
+  });
+
+  test("mengirim formulir di jendela tidak ikut mengirim formulir di belakangnya", async () => {
+    const dalam = jest.fn(), luar = jest.fn((e) => e.preventDefault());
+    await tampil(<Tabel isi={<FormModal open title="Tahan roll" testId="j" onClose={() => {}} onSubmit={dalam}>isi</FormModal>} onKirimLuar={luar} />);
+    await klik("j-submit");
+    expect(dalam).toHaveBeenCalledTimes(1);
+    expect(luar).not.toHaveBeenCalled();
+  });
+
+  test("di aplikasi HP jendelanya tetap di dalam cangkang HP, supaya ukuran sentuh dan hurufnya ikut", async () => {
+    const cangkang = document.createElement("div"); cangkang.className = "m-shell"; document.body.appendChild(cangkang);
+    await tampil(<FormModal open title="Tahan roll" testId="j" onClose={() => {}} onSubmit={() => {}}>isi</FormModal>);
+    expect(cangkang.contains(q("j"))).toBe(true);
+    await act(async () => { root.render(null); });
+    cangkang.remove();
+  });
 });

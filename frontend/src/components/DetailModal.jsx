@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import { overlayDismiss } from "@/utils/overlayDismiss";
 import { useEscapeClose } from "@/utils/escapeLayers";
 import { useZLapis } from "@/utils/lapisan";
+import JendelaPortal from "@/components/JendelaPortal";
 
 /**
  * DetailModal — **standar pop-up untuk PANEL RINCIAN** (klik baris → detail), FASE P7.
@@ -82,6 +83,7 @@ export default function DetailModal({
   if (!open) return null;
 
   return (
+    <JendelaPortal>
     <div
       className="modal-overlay kn-modal-overlay fixed inset-0 flex items-start justify-center overflow-y-auto p-4 sm:items-center" style={{ zIndex: z }}
       data-testid={`${testId}-overlay`}
@@ -119,5 +121,6 @@ export default function DetailModal({
         ) : children}
       </div>
     </div>
+    </JendelaPortal>
   );
 }

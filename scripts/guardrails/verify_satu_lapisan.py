@@ -9,6 +9,8 @@ Yang diperiksa (statik):
   A. pengatur kedua tidak kembali: `utils/overlayStack.js` tidak ada, dan hanya `utils/lapisan.js` yang menentukan angka jendela;
   B. tiap jendela (`modal-overlay`, `m-sheet-wrap`, `fixed inset-0`) ber-`style={{ zIndex: … }}` dari `useZLapis`, tanpa kelas `z-…`;
   C. `components/ui/dialog.jsx`: latar dan isinya memakai `useZLapis`, Esc-nya `useEscapeClose`; pemakainya tidak mengirim kelas `z-…`;
+  E. tiap jendela digambar di luar isi halaman lewat `components/JendelaPortal.jsx`. Angka lapisan hanya berlaku di dalam wadah yang membuat lapisannya
+     sendiri: jendela yang digambar di dalam kolom Aksi yang menempel tertutup kepala tabel (jendela Tahan roll, 28 Des 2026);
   D. angka 1000 ke atas hanya milik pemberitahuan dan panduan, dan urutannya jendela < pemberitahuan < panduan < daftar pilihan.
 
 Bukti di peramban (titik tengah benar-benar terlihat): `scripts/ui/uji_lapisan.js`.
@@ -31,6 +33,11 @@ TOAST, PANDUAN, GAYA = "components/ui/toast.jsx", "components/GuidedTour.jsx", "
 BUKAN_JENDELA = {
     PANDUAN: "panduan selalu di atas semua jendela (9998 ke atas)",
     "components/TourMenu.jsx": "penutup bening di belakang menu Bantuan (`-z-10` di dalam tombolnya)",
+}
+PORTAL = "components/JendelaPortal.jsx"
+#: Jendela yang boleh digambar di tempatnya → alasannya.
+TANPA_PORTAL = {
+    "features/rfid/RfidGateMonitorView.jsx": "layar penuh monitor gerbang itu sendiri, bukan jendela di atas halaman; tidak pernah dibuka dari dalam tabel",
 }
 JENDELA = re.compile(r"(?<![\w-])(?:modal-overlay|m-sheet-wrap)(?![\w-])|(?<![\w-])fixed\s+inset-0(?![\w-])")
 KELAS_Z = re.compile(r"(?<![\w-])!?-?z-(?:\[-?\d+\]|\d+)(?![\w-])")
@@ -80,6 +87,8 @@ def periksa(rel: str, isi: str) -> List[str]:
                 out.append(f"jendela memakai kelas lapisan tetap `{KELAS_Z.search(tag).group(0)}`. Pakai `useZLapis`.")
             elif not re.search(r"zIndex:\s*[A-Za-z_]\w*", tag) or "useZLapis(" not in kode:
                 out.append("jendela tanpa `style={{ zIndex: z }}` dari `useZLapis`: akan tertutup jendela lain.")
+            elif rel not in TANPA_PORTAL and "<JendelaPortal" not in kode:
+                out.append("jendela digambar di tempat tombolnya. Bungkus dengan `<JendelaPortal>`: di dalam kolom yang menempel ia tertutup kepala tabel.")
     for m in re.finditer(r"<DialogContent\b", kode):
         if KELAS_Z.search(_tag(kode, m.end())):
             out.append("`<DialogContent>` diberi kelas `z-…`: lapisannya sudah diurus `ui/dialog`.")
@@ -115,6 +124,11 @@ def scan() -> Guard:
         g.bump()
         for v in periksa(rel, isi):
             g.add(f"{rel} — {v}")
+    if "createPortal(" not in berkas.get(PORTAL, "") or "onClick={henti}" not in berkas.get(PORTAL, "") or "onSubmit={henti}" not in berkas.get(PORTAL, ""):
+        g.add(f"{PORTAL} — jendela harus digambar lewat `createPortal`, dan klik serta kirim-formulirnya tidak naik ke baris tabel atau formulir di belakangnya.")
+    for rel in TANPA_PORTAL:
+        if not JENDELA.search(berkas.get(rel, "")):
+            g.add(f"{rel} — tertulis di TANPA_PORTAL tetapi tidak lagi punya jendela. Hapus dari daftar.")
     for v in urutan(berkas):
         g.add(v)
     return g
@@ -122,13 +136,15 @@ def scan() -> Guard:
 
 def self_test() -> int:
     impor = 'import { useZLapis } from "@/utils/lapisan";\nconst z = useZLapis(open);\n'
-    benar = impor + '<div className="modal-overlay fixed inset-0" style={{ zIndex: z }} {...overlayDismiss(() => tutup())}>x</div>'
+    isi = '<div className="modal-overlay fixed inset-0" style={{ zIndex: z }} {...overlayDismiss(() => tutup())}>x</div>'
+    benar = impor + f"<JendelaPortal>{isi}</JendelaPortal>"
     n = lambda isi, rel="features/x/A.jsx": len(periksa(rel, isi))  # noqa: E731
     dialog = (SRC / DIALOG).read_text(encoding="utf-8")
     dasar = {PENGATUR: "const DASAR = 1000;", TOAST: '"kn-pemberitahuan fixed z-[9000]"', PANDUAN: "z-[9998] z-[10001]",
              GAYA: "[data-radix-popper-content-wrapper] { z-index: 100000 !important; }"}
     kasus = [
         ("jendela dengan `useZLapis` → hijau", n(benar) == 0),
+        ("jendela digambar di tempat tombolnya → MERAH", n(impor + isi) >= 1),
         ("lembar HP tanpa lapisan → MERAH", n('<div className="m-sheet-wrap">x</div>') == 1),
         ("`fixed inset-0` berkelas `z-[180]` → MERAH", n('<div className="fixed inset-0 z-[180] flex">x</div>') == 1),
         ("jendela berangka tetap di `style` → MERAH", n('<div className="modal-overlay" style={{ zIndex: 60 }}>x</div>') == 1),

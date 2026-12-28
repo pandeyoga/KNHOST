@@ -853,10 +853,9 @@ div.kn-kepala-gambar.is-kosong { border-style: solid; border-color: var(--kn-div
   .kn-kolom-daftar .kn-toolbar > .search-box.search-box { flex: 1 1 100%; max-width: none; }
   .kn-kolom-daftar .kn-toolbar > :not(.search-box):not(.search-box) { flex: 1 1 0; max-width: none; }
 }
-/* Rincian yang tetap terlihat selama daftarnya digulir. `sticky` membuat lapisannya sendiri, jadi jendela yang dibuka dari dalamnya tertahan di
-   bawah kepala tabel dan bilah atas; selama ada jendela, lapisan itu naik ke atas seluruh isi halaman (INV-UI-20). */
+/* Rincian yang tetap terlihat selama daftarnya digulir. `sticky` membuat lapisannya sendiri; jendela yang dibuka dari dalamnya tidak tertahan di situ
+   karena digambar di luar isi halaman (`components/JendelaPortal.jsx`, INV-UI-20). */
 .kn-rincian-lekat { position: sticky; top: var(--topbar-h); }
-.kn-rincian-lekat:has(.modal-overlay) { z-index: 999; }
 .kn-angka-sebaris { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 10px 0; margin: 0 -14px; overflow: hidden; }
 .kn-angka-sebaris > div { min-width: 0; margin-left: -1px; padding-inline: 14px; border-left: 1px solid var(--kn-divider); }
 .kn-angka-sebaris :is(dt, dd) { margin: 0; }

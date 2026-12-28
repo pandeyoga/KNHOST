@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useEscapeClose } from "../../../utils/escapeLayers";
 import { useZLapis } from "../../../utils/lapisan";
+import JendelaPortal from "../../../components/JendelaPortal";
 import { Minus, Plus, X } from "lucide-react";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
 import { convFactor } from "../../../utils/uom";
@@ -79,6 +80,7 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
   const chooseKind = (k) => { setKind(k); setMode("qty"); if (k === "sample" && selected) { setQty(sampleLimit(selected, sampleKind).max_qty); setUnit(selected.base_unit || "meter"); } else setQty(1); };
 
   return (
+    <JendelaPortal>
     <div className="m-sheet-wrap" style={{ zIndex: z }} data-testid="mobile-quickview">
       <div className="m-sheet-backdrop" onClick={onClose} />
       <div className="m-sheet">
@@ -214,5 +216,6 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
         }}
       />}
     </div>
+    </JendelaPortal>
   );
 }

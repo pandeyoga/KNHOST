@@ -13,6 +13,7 @@ import { overlayDismiss } from "@/utils/overlayDismiss";
 import { useEscapeClose } from "@/utils/escapeLayers";
 import { useZLapis } from "@/utils/lapisan";
 import { daftarPenjaga } from "@/utils/penjagaIsian";
+import JendelaPortal from "@/components/JendelaPortal";
 import useSimpanLama, { TEKS_BELUM_DIJAWAB } from "@/hooks/useSimpanLama";
 import { JendelaBiasa, useFormDiPanel } from "@/context/FormDiPanelContext";
 
@@ -38,7 +39,8 @@ export default function DetailPopup({
       </div>
     );
   }
-  return createPortal(
+  return (
+    <JendelaPortal badan>
     <div className="modal-overlay kn-sheet-overlay fixed inset-0 flex items-start justify-center overflow-y-auto p-4 sm:items-center"
       style={{ zIndex: z }}
       data-testid={`${testId}-overlay`} {...overlayDismiss(onClose)}>
@@ -66,7 +68,7 @@ export default function DetailPopup({
         </div>
         {footer && <div className="kn-modal-foot shrink-0"><div className="kn-modal-actions">{footer}</div></div>}
       </div>
-    </div>,
-    document.body
+    </div>
+    </JendelaPortal>
   );
 }
