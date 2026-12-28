@@ -44,7 +44,7 @@ COLL = "pengisian_harga_pokok"
 JURNAL, BALIK = "inventory_opening_cost", "inventory_opening_cost_reversal"
 #: Asal roll yang harga pokoknya diisi orang (selain itu lahir dari dokumennya).
 VIA = ("initial", "manual_receipt")
-VIA_LABEL = {"initial": "stok awal", "manual_receipt": "Barang Masuk Manual"}
+VIA_LABEL = {"initial": "Stok awal", "manual_receipt": "Barang Masuk Manual"}
 KOSONG: Dict[str, Any] = {"$or": [{"unit_cost": None}, {"cost_missing": True}, {"unit_cost": 0, "base_unit_cost": {"$in": [0, None]}}]}
 ALASAN_JEJAK, ALASAN_BATAL = "pengisian_harga_pokok", "pengisian_harga_pokok_batal"
 POTONG, ULANG = 200, 6

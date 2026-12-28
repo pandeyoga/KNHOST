@@ -278,6 +278,9 @@ STATIK=(
   # INV-UI-14 (satu bentuk tab: bilah atas, lalu kepala kartu; U09).
   "guard:page_tabs SELF-TEST (ratchet dua arah + batas tab hub + tab tingkat ketiga, 20 kasus)|python scripts/guardrails/verify_page_tabs.py --self-test"
   "guard:page_tabs (INV-UI-12/13/14, tab maks 2 tingkat · maks 7 tab per hub · satu bentuk tab)|python scripts/guardrails/verify_page_tabs.py"
+  # GUDANG-1 (T-41, U08) — menu gudang menurut gudang: PT pemilik = saringan; tidak ada isian harga pokok di layar gudang.
+  "guard:menu_gudang SELF-TEST (12 kasus)|python scripts/guardrails/verify_menu_gudang.py --self-test"
+  "guard:menu_gudang (INV-GUDANG-MENU-01, menu gudang menurut gudang · harga pokok lewat satu pintu)|python scripts/guardrails/verify_menu_gudang.py"
   # Des 2026 (unit U1) — layar memakai komponen baku (docs/gelombang-besar/KOMPONEN.md): tabel, isian, pop-up, tombol
   # berwarna, dan hex buatan sendiri per berkas hanya boleh TURUN (baselines/ui_baku.json).
   "guard:ui_baku SELF-TEST (ratchet dua arah, 13 kasus)|python scripts/guardrails/verify_ui_baku.py --self-test"

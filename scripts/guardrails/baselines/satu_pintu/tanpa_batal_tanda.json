@@ -5,7 +5,6 @@
 "DELETE /api/inbound/rolls/{roll_id}/scan": "DELETE /api/inbound/rolls/{roll_id}/scan mengubah roll, tetapi cara membatalkannya belum dijawab.",
 "DELETE /api/inventory/rolls/{roll_id}/earmark": "DELETE /api/inventory/rolls/{roll_id}/earmark mengubah roll, tetapi cara membatalkannya belum dijawab.",
 "DELETE /api/rfid/tags/{tag_id}": "DELETE /api/rfid/tags/{tag_id} mengubah roll, tetapi cara membatalkannya belum dijawab.",
-"PATCH /api/inventory/rolls/{roll_id}/opening-cost": "PATCH /api/inventory/rolls/{roll_id}/opening-cost mengubah roll, tetapi cara membatalkannya belum dijawab.",
 "PATCH /api/lots/{lot_id}": "PATCH /api/lots/{lot_id} mengubah roll, tetapi cara membatalkannya belum dijawab.",
 "POST /api/bank-reconciliation/lines/{line_id}/unmatch": "POST /api/bank-reconciliation/lines/{line_id}/unmatch mengubah kas, tetapi cara membatalkannya belum dijawab.",
 "POST /api/bs/penghapusan": "POST /api/bs/penghapusan mengubah roll, tetapi cara membatalkannya belum dijawab.",

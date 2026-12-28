@@ -209,6 +209,20 @@ async def wajib_barang_retur(ctx: Any, ret: Dict[str, Any], aksi: str, roll_id: 
         await wajib_di_gudang(ctx, tempat[0], aksi)
 
 
+async def pt_gudang_disebut(ctx: Any, user: Dict[str, Any], filters: Any) -> Optional[List[str]]:
+    """T-41 — Tanya KN: pertanyaan stok, pengiriman, atau kedatangan yang menyebut GUDANG dijawab menurut gudang itu, dengan PT yang sama
+    seperti layar gudangnya: PT penugasan, atau semua PT bagi petugas di gudang tempat kerjanya. `None` = tidak menyebut gudang, atau
+    gudangnya di luar tempat kerja petugas; jawabannya tetap menurut PT yang dibuka."""
+    disebut = {str(v) for f in filters or [] if f.get("dimension") == "warehouse" and f.get("op") != "not_in" for v in f.get("values") or []}
+    ids = getattr(ctx, "warehouse_ids", None)
+    if not disebut or (ids is not None and not disebut <= set(ids)):
+        return None
+    if bekerja_per_gudang(user):
+        from services.entity_context_service import all_active_entity_ids
+        return await all_active_entity_ids()
+    return list(ctx.allowed_entity_ids or [])
+
+
 def gudang_dilihat(ctx: Any) -> Optional[List[str]]:
     """T-41 — gudang yang sedang DILIHAT, untuk daftar dan angka: pilihan di bilah atas, atau tempat kerja akunnya. `None` = semua
     gudang. Bukan pagar: tindakan atas satu dokumen tetap memakai `lingkup_gudang`/`wajib_di_gudang`."""

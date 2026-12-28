@@ -430,3 +430,13 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   Uji: `tests_mem/test_MEJA_PERAN_susunan.py`, `tests_mem/test_MEJA_PERAN_pemenuhan.py`, `tests/test_bp_MEJA_dua_orang_mongo.py` (MongoDB asli),
   `features/desks/meja/__tests__/mejaKerja|mejaAman|mejaRincian|mejaSisa.test.js`, `utils/__tests__/penjagaIsian.test.js`,
   `features/mobile/__tests__/kembaliIsian.test.js`, `tests_mem/test_GB_G3-A_p3_meja.py`.
+- **INV-GUDANG-MENU-01 — menu Gudang & Logistik menurut gudang, bukan PT (T-41).** Gudang yang sama berisi sama untuk petugas, Admin, dan Manajer, PT
+  mana pun yang dipilih di layar lain. Pintunya kepala `X-Lingkup-Kerja` (`hooks/useMenuGudang.js` → `services/lingkup_gudang.siapkan`): yang
+  terbaca hanya PT penugasan akunnya (petugas gudang: semua PT di gudangnya), dan PT pemilik adalah saringan (`components/SaringanPt.jsx`).
+  Layar gudang tidak mengirim PT sendiri; unduhan memakai saringan yang sama; di luar menu itu semuanya tetap per PT. Pemeriksa:
+  `scripts/guardrails/verify_menu_gudang.py`. Uji: `tests_mem/test_GUDANG1_menu_gudang.py`, `features/__tests__/gudang1MenuGudang.test.js`.
+- **INV-HPP-ROLL-01 — harga pokok roll yang masih kosong diisi Keuangan lewat satu pintu (U08).** `services/harga_pokok_roll.isi`, izin
+  `costing.set`: per PT, per artikel dan warna, ditulis hanya ke roll yang harganya masih kosong, dan nilainya masuk buku tepat sekali (ikut saldo
+  awal, atau jurnal `inventory_opening_cost`). Pembatalannya membalik sisa roll saat itu, jadi stok = buku sebelum dan sesudahnya. Layar gudang
+  tidak menampilkan dan tidak menerima harga pokok. Pemeriksa: `scripts/guardrails/verify_menu_gudang.py` butir 3 dan 4. Uji:
+  `tests_mem/test_GUDANG1_harga_pokok.py`, `tests/test_bp_GUDANG1_mongo.py` (dua orang, server dihentikan paksa).

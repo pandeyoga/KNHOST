@@ -70,7 +70,9 @@ test("23 Okt — peran mutu bawaan bekerja di menu Kualitas (antrean & SPK)", ()
 
 test("Turunan Manager tanpa Akuntansi: menu akuntansi dicabut, sisanya tetap", () => {
   const m = menu("cr_manager_no_accounting");
-  ["ledger", "closing", "period-unlock"].forEach((id) => expect((m.akuntansi || {})[id]).toBeUndefined());
+  ["closing", "period-unlock"].forEach((id) => expect((m.akuntansi || {})[id]).toBeUndefined());
+  // GUDANG-1 (U08) — Buku Besar hanya memuat Harga Pokok Stok (modul HPP & Margin); jurnal dan bagan akun tetap tercabut.
+  expect(m.akuntansi.ledger).toEqual(["stock-cost"]);
   // Fase 3 · P8 (D-11) — Margin & HPP (modul Laporan) kini tab katalog di Laporan › Profitabilitas: menu Laporan hanya
   // memuat Profitabilitas; laporan keuangan lain tetap tercabut bersama modul Akuntansi.
   expect(m.akuntansi["fin-reports"]).toEqual(["profitability"]);

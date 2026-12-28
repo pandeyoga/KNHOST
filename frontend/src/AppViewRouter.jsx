@@ -440,7 +440,7 @@ export default function AppViewRouter(props) {
       {activeView === "expense-vendors" && <ExpenseVendorsView currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "recurring-bills" && <RecurringTemplatesView kind="tagihan" currentUser={user} selectedEntity={selectedEntity} />}
       {activeView === "recurring-journals" && <RecurringTemplatesView kind="jurnal" currentUser={user} selectedEntity={selectedEntity} />}
-      {activeView === "stock-cost" && <StockCostView key={selectedEntity} currentUser={user} />}
+      {activeView === "stock-cost" && <StockCostView key={selectedEntity} currentUser={user} {...focusDocProps} />}
       {activeView === "contra-bons" && <ContraBonsView currentUser={user} selectedEntity={selectedEntity} entities={entities} {...focusDocProps} onOpenDocument={openDocument} />}
       {activeView === "interco-transactions" && <IntercoView currentUser={user} selectedEntity={selectedEntity} entities={entities} {...focusDocProps} />}
       {activeView === "interco-returns" && <IntercoView key="interco-returns" currentUser={user} selectedEntity={selectedEntity} entities={entities} only={["returns", "return-inbox"]} {...focusDocProps} />}

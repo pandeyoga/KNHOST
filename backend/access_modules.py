@@ -171,7 +171,6 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
              "financial-statements", "profitability", "cashflow-forecast", "budget",
              "consolidation", "closing", "period-unlock", "posting-failures", "kas-aset", "fixed-assets",
              "recurring-journals",   # G6-A (VB-3) — tab Buku Besar › Jurnal Berulang (`accounting.view`)
-             "stock-cost",           # GUDANG-1 — tab Buku Besar › Harga Pokok Stok (`costing.view`, isi `costing.set`)
              # Kas & Bank 1 (Tugas 6) — alat pindah saldo kas ke akun per rekening (tab tersembunyi Kas & Bank ›
              # Akun per rekening, dibuka dari Rekening & Saldo; `accounting.manage`, lihat VIEW_ACTION_REQUIREMENTS).
              "kas-per-rekening",

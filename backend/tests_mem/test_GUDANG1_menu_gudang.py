@@ -175,3 +175,23 @@ async def test_U8_kotak_kerja_dan_pilihan_lokasi(klien, uji):
     kotak = {pt: _ok(await klien.get("/api/warehouse-admin/desk", headers=_h(uji, "admin", pt))) for pt in PTS}
     hitung = {pt: [(q["id"], q["count"]) for q in d["queues"]] for pt, d in kotak.items()}
     assert len({str(v) for v in hitung.values()}) == 1, hitung
+
+
+async def test_U9_tanya_kn_menyebut_gudang(klien, db, uji):
+    """Pertanyaan yang menyebut gudang dijawab menurut gudang itu; tanpa menyebut gudang tetap PT yang dibuka."""
+    from entity_scope import EntityContext
+    from services import ai_tools
+
+    async def roll(peran, boleh, gudang, wh=None):
+        u = {"id": "u_gd1", "role": peran, "permissions": {}, "name": "Uji"}
+        ctx = EntityContext(user=u, active_entity_id=boleh[0], allowed_entity_ids=list(boleh), view_all=False, warehouse_ids=wh)
+        d = await ai_tools.list_records({"record_type": "stock_rolls", "limit": 50, "filters": [{"dimension": "warehouse", "op": "in", "values": [gudang]}] if gudang else [
+            {"dimension": "product", "op": "in", "values": [KAIN]}]}, u, ctx)
+        return sorted(r["roll_no"] for r in d["rows"]), {r.get("pt") for r in d["rows"]}
+    nomor, pt = await roll("admin", PTS, WH)
+    assert len(nomor) == 9 and len(pt) == 3 and "" not in pt
+    assert len((await roll("md", (KSC, KANDA), WH))[0]) == 5
+    assert len((await roll("md", (KSC,), WH))[0]) == 3
+    assert len((await roll("admin", PTS, ""))[0]) == 4                       # tanpa gudang: PT yang dibuka (KSC), semua gudangnya
+    assert (await roll("warehouse", (KSC,), WH, [WH]))[0] == nomor             # petugas di gudangnya: sama dengan Admin
+    assert len((await roll("warehouse", (KSC,), LUAR, [WH]))[0]) == 1          # gudang lain: tidak melebar

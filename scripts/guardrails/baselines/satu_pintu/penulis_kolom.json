@@ -36,7 +36,6 @@
 "roll.gudang_rak|services.roll_ditolak_pesanan._lepas_roll": "bin_id",
 "roll.gudang_rak|services.roll_service.receive_wh_transfer_rolls": "bin_id, warehouse_id",
 "roll.gudang_rak|services.roll_service.release_order_rolls": "bin_id",
-"roll.harga_pokok|routers.inventory.set_opening_cost": "base_unit_cost, unit_cost",
 "roll.harga_pokok|services.bs_nilai._efek": "base_unit_cost, unit_cost",
 "roll.harga_pokok|services.interco_return_service.on_return_task_executed": "base_unit_cost, unit_cost",
 "roll.harga_pokok|services.interco_service.on_warehouse_task_executed": "base_unit_cost, unit_cost",

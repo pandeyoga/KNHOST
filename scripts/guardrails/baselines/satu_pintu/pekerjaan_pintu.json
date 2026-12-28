@@ -593,7 +593,6 @@
 "harga_pelanggan.tetapkan|POST /api/customer-prices/import": "",
 "harga_pelanggan.tetapkan|POST /api/price-approvals": "",
 "harga_pelanggan.tetapkan|POST /api/price-approvals/{approval_id}/submit": "",
-"harga_pokok.tetapkan|PATCH /api/inventory/rolls/{roll_id}/opening-cost": "",
 "harga_pokok.tetapkan|PATCH /api/product-templates/{template_id}": "",
 "harga_pokok.tetapkan|PATCH /api/products/{product_id}": "",
 "harga_pokok.tetapkan|POST /api/bs/turunkan-nilai": "",

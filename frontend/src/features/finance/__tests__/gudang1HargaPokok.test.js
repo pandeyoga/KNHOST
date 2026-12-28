@@ -1,0 +1,102 @@
+// GUDANG-1 (U08) — Buku Besar › Harga Pokok Stok: harga yang diketik diingat waktu pindah halaman, disimpan sekaligus, dan yang
+// hanya boleh melihat tidak mendapat isian. Kalimat sebelum menyimpan menyebut jurnalnya dan bagian yang sudah keluar.
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+import StockCostView, { kalimatSimpan } from "../hargapokok/StockCostView";
+import { EntityScopeProvider } from "../../../context/EntityScopeContext";
+import { askConfirm } from "../../../services/confirmService";
+
+const mockGet = jest.fn();
+const mockPost = jest.fn();
+jest.mock("../../../services/apiClient", () => ({
+  __esModule: true,
+  default: { get: (...a) => mockGet(...a), post: (...a) => mockPost(...a), defaults: { headers: { common: {} } } },
+  API: "/api",
+}));
+jest.mock("../../../services/confirmService", () => ({ __esModule: true, askConfirm: jest.fn(() => Promise.resolve(true)), askReason: jest.fn(), askChoice: jest.fn() }));
+jest.mock("../../../components/ExportMenu", () => ({ __esModule: true, default: () => null, unduhTabel: () => {}, blobErrorText: () => "" }));
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const PTS = [{ id: "ent_ksc", short_name: "KSC" }, { id: "ent_kanda", short_name: "Kanda" }];
+const barang = (i, lain = {}) => ({ id: `k${i}`, product_ids: [`p${i}`], satuan: "yard", nama: `Kain ${i}`, warna: "HITAM", roll: 10, panjang: 500, keluar: 0,
+  asal: ["stok awal"], usulan: { harga: 12000, asal: "PO PO/7", tanggal: "2026-12-01" }, ...lain });
+const HAL = { 1: [barang(1), barang(2, { usulan: { harga: 0, asal: "", tanggal: "" } })], 2: [barang(3)] };
+const q = (id) => document.body.querySelector(`[data-testid="${id}"]`);
+async function flush(n = 14) { for (let i = 0; i < n; i += 1) await act(async () => {}); }
+let roots = [];
+async function mount(izin, pt = "ent_ksc") {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  roots.push(root);
+  await act(async () => { root.render(
+    <EntityScopeProvider selectedEntity={pt} entities={PTS} canSwitch pickEntity={() => {}}>
+      <StockCostView currentUser={{ permissions: { costing: izin } }} />
+    </EntityScopeProvider>); });
+  await act(async () => { jest.advanceTimersByTime(400); });
+  await flush();
+}
+async function klik(el) { await act(async () => { el.click(); }); await flush(); }
+async function ketik(el, isi) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, isi);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await flush(3);
+}
+
+beforeEach(() => {
+  jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick", "setImmediate"] });
+  mockGet.mockReset(); mockPost.mockReset(); askConfirm.mockReset();
+  askConfirm.mockImplementation(() => Promise.resolve(true));
+  mockGet.mockImplementation((_url, cfg) => Promise.resolve({ data: { items: HAL[cfg.params.page] || [], total: 30, page: cfg.params.page, page_size: 25,
+    has_more: cfg.params.page === 1, roll_total: 300, dilihat_pada: "2026-12-28T01:00:00+00:00", dijurnal: true } }));
+  mockPost.mockImplementation(() => Promise.resolve({ data: { roll: 20, nilai: 11000000, dokumen: [], dilewati: [{ nama: "Kain 3", sebab: "Harga pokoknya sudah diisi oleh Sari." }] } }));
+});
+afterEach(async () => {
+  for (const r of roots) await act(async () => { r.unmount(); });
+  roots = [];
+  document.body.innerHTML = "";
+  jest.useRealTimers();
+});
+
+test("usulan dan ketikan dari dua halaman disimpan sekaligus, sekali kirim ber-kunci", async () => {
+  await mount(["view", "set"]);
+  expect(q("stock-cost-simpan").disabled).toBe(true);
+  expect(q("stock-cost-row-k1").textContent).toMatch(/PO PO\/7/);
+  await klik(q("stock-cost-usulan-semua"));              // hanya yang punya usulan
+  expect(q("stock-cost-input-k1").value).toBe("12.000");
+  expect(q("stock-cost-input-k2").value).toBe("");
+  await klik(q("stock-cost-pager-next"));
+  await ketik(q("stock-cost-input-k3"), "10.000");
+  expect(q("stock-cost-simpan").textContent).toBe("Simpan 2 harga");
+  await klik(q("stock-cost-simpan"));
+  expect(askConfirm.mock.calls[0][0].message).toMatch(/20 roll dari 2 barang/);
+  const [url, isi, cfg] = mockPost.mock.calls[0];
+  expect(url).toBe("/api/finance/harga-pokok");
+  expect(isi).toEqual({ dilihat_pada: "2026-12-28T01:00:00+00:00", kelompok: [
+    { product_ids: ["p1"], satuan: "yard", nama: "Kain 1 HITAM", harga: 12000 }, { product_ids: ["p3"], satuan: "yard", nama: "Kain 3 HITAM", harga: 10000 }] });
+  expect(cfg.headers["Idempotency-Key"]).toBeTruthy();
+  expect(q("stock-cost-ok").textContent).toMatch(/20 roll tersimpan/);
+  expect(q("stock-cost-error").textContent).toMatch(/sudah diisi oleh Sari/);
+  expect(q("stock-cost-simpan").disabled).toBe(true);
+});
+
+test("hanya boleh melihat: tanpa isian dan tanpa tombol simpan", async () => {
+  await mount(["view"]);
+  expect(q("stock-cost-row-k1")).not.toBeNull();
+  expect(q("stock-cost-simpan")).toBeNull();
+  expect(q("stock-cost-input-k1")).toBeNull();
+});
+
+test("Semua PT: minta memilih satu PT, daftar tidak dimuat", async () => {
+  await mount(["view", "set"], "all");
+  expect(q("stock-cost-entity-required")).not.toBeNull();
+  expect(mockGet).not.toHaveBeenCalled();
+});
+
+test("kalimat sebelum menyimpan", () => {
+  const x = [{ harga: "1000", k: barang(1, { keluar: 60 }) }];
+  expect(kalimatSimpan(x, true)).toMatch(/masuk buku besar hari ini.*60 yard Kain 1 HITAM sudah keluar tanpa harga pokok/);
+  expect(kalimatSimpan([{ harga: "1000", k: barang(1) }], false)).toMatch(/belum ada jurnal hari ini\.$/);
+});

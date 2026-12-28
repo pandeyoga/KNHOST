@@ -22,6 +22,7 @@ import SearchInput from "../../../components/SearchInput";
 import { PageHeader } from "../../../components/ListPageParts";
 import { can } from "../../../config/roles";
 import { useEntityScope } from "../../../context/EntityScopeContext";
+import useFocusDoc from "../../../hooks/useFocusDoc";
 import useIntentKey from "../../../hooks/useIntentKey";
 import { usePagedList } from "../../../hooks/usePagedList";
 import { askConfirm } from "../../../services/confirmService";
@@ -51,7 +52,7 @@ export function kalimatSimpan(pilihan, dijurnal) {
   ].filter(Boolean).join(" ");
 }
 
-export default function StockCostView({ currentUser }) {
+export default function StockCostView({ currentUser, focusDoc = null, onClearFocus }) {
   const { canWrite } = useEntityScope();
   const bolehIsi = can(currentUser?.permissions, "costing", "set");
   const [tab, setTab] = useState("isi");
@@ -61,6 +62,7 @@ export default function StockCostView({ currentUser }) {
   const [busy, setBusy] = useState(false);
   const [ok, setOk] = useState("");
   const [err, setErr] = useState("");
+  useFocusDoc(focusDoc, "pengisian_harga_pokok", () => setTab("riwayat"), onClearFocus);   // tautan dari jurnal dan Posting Gagal
   const niat = useIntentKey("hpk");
   const paged = usePagedList("/finance/harga-pokok", { pageSize: 25, search: cari, enabled: canWrite });
   const info = paged.raw || {};

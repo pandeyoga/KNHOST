@@ -500,7 +500,8 @@ async def test_dokumen_yang_disebut_ikut_gudangnya(klien, db, uji):
                                             {"line_no": 1, "target": {"po_id": "po_gp2_lbl"}, "counted": {"qty": 5}, "decision": "accept"}]})
     so = {"order_ids": [f"so_gp2_{CST}"]}
     pintu = (("GET", "/api/rfid/labels?po_id=po_gp2_lbl", None, "R2_LBL"), ("GET", "/api/goods-receipts/doc-variance?po_id=po_gp2_lbl", None, "GRN-GP2-LBL"),
-             ("GET", "/api/inventory/rolls-without-cost?limit=200", None, "R2_LBL"), ("GET", "/api/bs/karung?mko_id=mko_gp2_krg", None, "R2_LBL"),
+             # GUDANG-1 (U08) — daftar roll tanpa harga pokok pindah ke Keuangan (`/api/finance/harga-pokok`), bukan pintu gudang lagi
+             ("GET", "/api/bs/karung?mko_id=mko_gp2_krg", None, "R2_LBL"),
              ("GET", f"/api/returns/chain/rt_gp2_{CST}", None, f"RT-GP2-{CST}"),
              ("POST", "/api/logistics/trip/picking-list", so, f"SO-GP2-{CST}"), ("POST", "/api/logistics/trip/check", so, f"SO-GP2-{CST}"))
     for cara, url, isi, tanda in pintu:

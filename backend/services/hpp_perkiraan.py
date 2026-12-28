@@ -107,7 +107,7 @@ async def usulan_harga_pokok(product_ids: List[str], entity_id: str, satuan: str
     for p in prods:
         b = await biaya(p["id"], entity_id, p)
         if b["harga"] > 0:
-            return {"harga": round(b["harga"], 2), "asal": "Rata-rata stok yang sudah berharga" if b["sumber"] == "hpp" else "HPP perkiraan di data barang",
+            return {"harga": round(b["harga"], 2), "asal": "Rata-rata stok" if b["sumber"] == "hpp" else "HPP perkiraan",
                     "tanggal": ""}
     return {"harga": 0.0, "asal": "", "tanggal": ""}
 

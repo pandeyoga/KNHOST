@@ -19,7 +19,7 @@ beforeAll(() => { registerDynamicRoles(navFixture); });
 afterEach(() => setAccessContext(null));
 
 test("Akun per Rekening dan Uang Muka Pemasok hanya di Pengaturan › Keuangan & Pajak", () => {
-  expect(views(HUB_TABS.ledger)).toEqual(["general-ledger", "chart-of-accounts", "recurring-journals"]);   // G6-A — + Jurnal Berulang
+  expect(views(HUB_TABS.ledger)).toEqual(["general-ledger", "chart-of-accounts", "recurring-journals", "stock-cost"]);   // G6-A — + Jurnal Berulang · GUDANG-1 — + Harga Pokok Stok
   for (const id of ["kas-per-rekening", "uang-muka-pemasok"]) {
     expect(Object.keys(HUB_TABS).filter((h) => views(HUB_TABS[h]).includes(id))).toEqual(["settings-finance"]);
   }

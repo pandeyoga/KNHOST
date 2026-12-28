@@ -802,6 +802,7 @@ JEJAK: Dict[str, Optional[Tuple[str, ...]]] = {
 }
 # BSK — dokumen Barang BS bernilai buku (`costing.view`): penurunan nilai (BSK-T1, susulan T10), penghapusan (T10).
 JEJAK.update({"bs_penurunan_nilai": ("harga_pokok",), "bs_penghapusan": ("harga_pokok",)})
+JEJAK.update({"pengisian_harga_pokok": ("harga_pokok",)})   # GUDANG-1 — isian harga pokok roll (`costing.view`)
 # ADAPTASI (tinjauan akhir I2) — BMM membawa HPP per baris; koreksi roll bernilai selisih qty × HPP (jurnal opname bila
 # mode adaptasi mati). BKL = jenis cetak surat jalan (`CETAK["manual_issue"]`, tanpa harga).
 JEJAK.update({"manual_receipt": ("harga_pokok",), "roll_correction": ("harga_pokok",)})

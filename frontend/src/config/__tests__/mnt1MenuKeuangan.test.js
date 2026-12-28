@@ -54,8 +54,8 @@ describe("U2 — jumlah tab tampak per hub (admin)", () => {
     // Meja gelombang 1 (R4) — + Pantau (tab hub saudara Meja Keuangan, bukan tab tingkat ketiga).
     // Kas & Bank 1 (Tugas 6) — + Pindah Dana (tab keenam; Akun per rekening = tab tersembunyi).
     // G7-L4 — "Akun per Rekening" (G4-B T5) pindah dari Buku Besar ke Pengaturan › Keuangan & Pajak. G4-C — Hutang + "Vendor Non-produk".
-    // G6-A (VB-3) — Hutang + "Tagihan Berulang" (tab ke-6), Buku Besar + "Jurnal Berulang".
-    ["finance-tower", 4], ["ar-aging", 6], ["accounts-payable", 7], ["cash-bank", 6], ["closing", 3], ["ledger", 3],
+    // G6-A (VB-3) — Hutang + "Tagihan Berulang" (tab ke-6), Buku Besar + "Jurnal Berulang". GUDANG-1 — + "Harga Pokok Stok".
+    ["finance-tower", 4], ["ar-aging", 6], ["accounts-payable", 7], ["cash-bank", 6], ["closing", 3], ["ledger", 4],
     // KM-T1 — + Target & Aturan (Meja Insentif); KM-T2 — + Capaian; KM-T5 — − Kinerja Sales, − Komisi Otomatis.
     // KA-9 — + Skema & Tarif. G7-L5 — Target & Aturan dipisah: Target Sales · Aturan Insentif (batas enam tab).
     // G7-L2 — Papan PO per Lini digabung ke Pesanan Pembelian (alamat lamanya tetap membuka daftar PO).
@@ -73,7 +73,7 @@ describe("U2 — jumlah tab tampak per hub (admin)", () => {
     expect(labels("cash-bank")).toEqual(["Rekening & Saldo", "Transaksi Kas", "Rekonsiliasi", "Kas Kecil", "Titipan Sales",
       "Pindah Dana"]);   // Kas & Bank 1 (Tugas 6)
     expect(labels("closing")).toEqual(["Daftar Periksa & Tutup", "Buka Periode", "Posting Gagal"]);
-    expect(labels("ledger")).toEqual(["Jurnal", "Bagan Akun", "Jurnal Berulang"]);   // G6-A · G7-L4
+    expect(labels("ledger")).toEqual(["Jurnal", "Bagan Akun", "Jurnal Berulang", "Harga Pokok Stok"]);   // G6-A · G7-L4
     expect(labels("fin-reports")).toEqual(["Laba-Rugi, Neraca & Arus Kas", "Profitabilitas", "Proyeksi Kas", "Anggaran", "Konsolidasi"]);
     expect(labels("tax-hub")).toEqual(["Faktur Keluaran", "Faktur Masukan", "Pencocokan PPN", "PPN & PPh"]);
     // PK-22 (Setoran Kewajiban) · PY-T1 (Komponen & Masukan; tab Slip Gaji dihapus — panel "Cari slip" di Proses Gaji).
