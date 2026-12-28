@@ -56,7 +56,8 @@ afterEach(async () => { for (const r of roots) await act(async () => r.unmount()
 const q = (id) => document.body.querySelector(`[data-testid="${id}"]`);
 const teks = (id) => (q(id)?.textContent || "").replace(/\s+/g, " ").trim();
 const tunggu = async (ms = 0) => { for (let i = 0; i < 4; i += 1) await act(async () => { await new Promise((r) => setTimeout(r, ms / 4)); }); };
-const klik = async (id) => { await act(async () => { q(id).click(); }); await tunggu(); };
+// Isian yang baru muncul sesudah jawaban server ditunggu sampai ada, paling lama 2 detik.
+const klik = async (id) => { for (let i = 0; i < 40 && !q(id); i += 1) await tunggu(48); await act(async () => { q(id).click(); }); await tunggu(); };
 const ketik = async (id, v) => { await act(async () => { const el = q(id); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, v); el.dispatchEvent(new Event("input", { bubbles: true })); }); await tunggu(); };
 const tampil = async (el) => {
   const host = document.createElement("div"); document.body.appendChild(host); const r = createRoot(host); roots.push(r);
@@ -328,6 +329,8 @@ test("SKU sudah lahir tetapi sorotannya gagal: harga yang dibetulkan sesudahnya 
   mockPatch.mockImplementation((_u, d) => Promise.resolve({ data: { ...lahir, ...d.data } }));
   const simpan = jest.fn();
   await tampil(<VariantEditor template={artikel()} product={null} bolehSorot onClose={() => {}} onSaved={simpan} />);
+  // FormModal memindahkan fokus ke isian pertama sesaat sesudah terbuka; daftar pilihan yang dibuka sebelum itu tertutup lagi.
+  for (let i = 0; i < 40 && !document.activeElement?.closest('[role="dialog"]'); i += 1) await tunggu(48);
   await klik("variant-sorotan-pilih"); await klik("variant-sorotan-pilih-opsi-e1");
   await ketik("variant-price", "40000"); await klik("variant-save");
   expect(teks("variant-error")).toContain("Sorotan gagal."); expect(simpan).not.toHaveBeenCalled();

@@ -27,8 +27,9 @@ pytestmark = pytest.mark.anyio
 
 OKT = "2026-10"
 HARI_INI = datetime.datetime(2026, 11, 3, 3, 0, tzinfo=datetime.timezone.utc)   # 3 Nov 2026 10.00 WIB
-#: Izin bawaan Finance yang TIDAK dimiliki Manajer — keputusan pemilik sebelum K-FIN-01 (GL-01/GL-08; harga internal 2026-10).
-KELEBIHAN_FINANCE = {"gl_mapping": {"update"}, "interco_price": {"view", "set"}}
+#: Izin bawaan Finance yang TIDAK dimiliki Manajer — keputusan pemilik sebelum K-FIN-01 (GL-01/GL-08; harga internal 2026-10),
+#: dan harga pokok roll yang diisi Finance dengan Admin sebagai cadangan (GUDANG-1; U08, 28 Des 2026).
+KELEBIHAN_FINANCE = {"gl_mapping": {"update"}, "interco_price": {"view", "set"}, "costing": {"set"}}
 
 
 @pytest.fixture(scope="module", autouse=True)
