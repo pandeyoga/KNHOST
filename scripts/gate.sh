@@ -397,6 +397,10 @@ STATIK=(
   # usaha 2-1100 / biaya 2-1120); kode harfiah, ACC_HUTANG(_BIAYA), dan kunci pemetaannya di cakupan itu = MERAH.
   "guard:pesanan_ke_gudang SELF-TEST (bukti-merah dua arah, 13 kasus)|python scripts/guardrails/verify_pesanan_ke_gudang.py --self-test"
   "guard:pesanan_ke_gudang (INV-KE-GUDANG-01, lepas ke gudang + terima pindah + saldo satu pintu)|python scripts/guardrails/verify_pesanan_ke_gudang.py"
+  # C5 (catatan pemilik 28 Des 2026) — INV-SYARAT-KIRIM-01. Tugas gudang atau surat jalan yang lahir tanpa `services/syarat_kirim.py`
+  # (CBD lunas, DP masuk, tidak menunggak) = MERAH, di jalur mana pun.
+  "guard:syarat_kirim SELF-TEST (bukti-merah dua arah, 17 kasus)|python scripts/guardrails/verify_syarat_kirim.py --self-test"
+  "guard:syarat_kirim (INV-SYARAT-KIRIM-01, syarat bayar sebelum tugas gudang dan surat jalan)|python scripts/guardrails/verify_syarat_kirim.py"
   "guard:akun_hutang_satu_pintu SELF-TEST (bukti-merah dua arah)|python scripts/guardrails/verify_akun_hutang_satu_pintu.py --self-test"
   "guard:akun_hutang_satu_pintu (INV-HB-01, akun hutang lewat satu pembantu)|python scripts/guardrails/verify_akun_hutang_satu_pintu.py"
   # G6-D (kartu pihak Bagian 4, E8) — INV-PIHAK-01. Setiap jenis jurnal di pemanggil pintu posting terklasifikasi di

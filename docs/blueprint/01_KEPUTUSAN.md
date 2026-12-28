@@ -164,3 +164,9 @@ Isi lengkap: bagian "Jawaban kedua" di `docs/audit/pintu-2026-12-27/KEPUTUSAN_PE
 * **U03** jalur makloon celup lalu printing ditambahkan. **U04** menu produksi sendiri disembunyikan.
 * **U15** barang jadi tanpa celup dan tanpa printing ada: jalurnya dibuatkan.
 Ditunda pemilik: **U05** (tiga "Gudang Utama").
+
+### Catatan pemilik, 28 Des 2026: syarat bayar di semua jalur (C5)
+
+Sumber: `docs/gelombang-besar/CATATAN_PEMILIK_28DES.md`. Isi dan yang bisa diubah: `docs/kartu/C5.md`. Yang mengubah keputusan lama:
+* Dua titik periksa kredit yang di CR-T3 bawaannya mati (H5), "dilepas ke gudang" dan "barang dikirim", kini **bawaannya menyala**.
+* **R6** (Lapor Bayar, 25 Nov: pesanan khusus tidak ditahan bayar sebelum gudang) **dicabut**. Yang tetap: tahannya tanpa batas waktu.

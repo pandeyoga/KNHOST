@@ -186,6 +186,8 @@ async def terbitkan(order_id: str, warehouse_id: str, actor: Dict[str, Any], *, 
             return await _niat.lanjutkan(terhenti["id"], actor, paksa=True)
         from services import loading_check_service as lcs
         if cek_muat:
+            from services import syarat_kirim   # C5 — kwitansi yang dibatalkan atau izin yang dicabut sesudah pemeriksaan pertama
+            await syarat_kirim.pastikan_kirim(order_id)
             await lcs.pastikan_muat(order_id, warehouse_id, rencana_id)
         else:      # G3-C — roll yang ditahan tetap diperiksa sebelum nomor surat jalan pertama dipakai
             from services.roll_ditolak_pesanan import periksa_kirim

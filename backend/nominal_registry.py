@@ -101,6 +101,7 @@ ANTREAN: Dict[Tuple[str, str], Optional[Tuple[str, ...]]] = {
     # Meja Keuangan — rantai pesanan (sisa, bayar, kode bayar, DP) = harga jual + piutang (M36 d)
     ("finance", "uang_masuk"): ("harga_jual", "piutang"),
     ("finance", "bayar_sebelum_kirim"): ("harga_jual", "piutang"),
+    ("finance", "ditahan_kredit"): ("harga_jual", "piutang"),   # C5
     ("finance", "lapor_bayar"): ("harga_jual", "piutang"),
     ("finance", "mutasi_berkode"): ("harga_jual", "piutang", "kas_bank"),
     ("finance", "selisih_bayar"): ("harga_jual", "piutang"),

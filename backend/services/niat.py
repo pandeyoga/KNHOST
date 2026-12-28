@@ -541,9 +541,11 @@ async def sapu() -> Dict[str, Any]:
     from services.so_cancel_service import sapu_putusan
     from services.special_order_beli import sapu_tautan
     from services.special_order_phase2 import sapu_harga
+    from services.syarat_kirim import sapu as sapu_syarat
     return {"ditemukan": len(jalan), "beres": beres, "sisa": sisa, "realisasi_disamakan": await sapu_realisasi(tua),   # G6-A
             "pesanan_khusus_disamakan": await sapu_tautan(tua), "harga_khusus_diteruskan": await sapu_harga(tua),
             "tugas_po_dilengkapi": await sapu_tugas_po(tua, basi),
             "faktur_jasa_dituntaskan": await sapu_cocok_faktur(tua, basi), "tutup_buku_dibereskan": await sapu_terputus(basi),   # G7-T3
             "putusan_batal_dicatat": await sapu_putusan(tua, basi),   # G7-T2
-            "retur_antar_pt_ditahan_lagi": await sapu_tugas_gugur(tua, basi)}   # P1-A
+            "retur_antar_pt_ditahan_lagi": await sapu_tugas_gugur(tua, basi),   # P1-A
+            "tugas_gudang_diturunkan": await sapu_syarat()}   # C5

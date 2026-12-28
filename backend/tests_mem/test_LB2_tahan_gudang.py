@@ -294,7 +294,7 @@ async def test_lunas_sebelum_diperiksa_admin_sales_tidak_lepas_otomatis(klien, d
 async def test_pesanan_confirmed_lama_tidak_tertahan(klien, db, siap):
     """Pesanan CBD yang sudah dilepas ke gudang sebelum fitur ini: tanpa `pay_hold`, tetap jalan; gerbang surat jalan
     tetap menjadi pagar kedua seperti dulu."""
-    from services import dispatch_payment_gate as gate
+    from services import syarat_kirim
     from services import pay_hold_service as phs
     from services.so_status import derive_stage_substatus
     lama = {"id": _id("so"), "number": "SO-LB2-LAMA", "entity_id": KSC, "customer_id": siap["cus"],
@@ -307,7 +307,7 @@ async def test_pesanan_confirmed_lama_tidak_tertahan(klien, db, siap):
     assert cur["status"] == "confirmed" and "pay_hold" not in cur
     assert derive_stage_substatus(cur)[1] == ["siap_pick"]
     with pytest.raises(HTTPException) as e:
-        await gate.guard(lama["id"])
+        await syarat_kirim.pastikan_kirim(lama["id"])
     assert e.value.status_code == 409 and e.value.detail.startswith("Tertahan pembayaran: termin")
 
 
@@ -452,28 +452,28 @@ async def test_buka_tahan_sekali_walau_dua_pemanggil(klien, db, siap, monkeypatc
     assert "pay_hold" not in await _so(db, so["id"])
 
 
-async def test_pesanan_khusus_tidak_ditahan_dan_jalur_od_tanpa_penanda(klien, db, siap):
-    """R6 — SO dari Pesanan Khusus (OD) tidak diberi tahan gudang (menunggu produksi berminggu-minggu di `approved`;
-    penyapu batas bayar tidak boleh mengedarluwarsakannya). Jalur konfirmasi OD mencabut penanda yang tersisa. Gerbang
-    surat jalan tetap menjaga."""
+async def test_pesanan_khusus_ditahan_tanpa_batas_waktu_dan_turun_sesudah_diizinkan(klien, db, siap):
+    """C5 (catatan pemilik 28 Des, "syarat bayar di semua jalur") mengganti R6: SO dari Pesanan Khusus (OD) ikut ditahan sebelum gudang.
+    Yang tetap dari R6: tahannya tanpa batas waktu, jadi penyapu batas bayar tidak mengedarluwarsakannya selama diproduksi."""
     from services import dispatch_payment_gate as gate
     from services import pay_hold_service as phs
+    from services.inventory_service import expire_old_reservations
     from services import special_order_phase2 as od2
     od_id = _id("od")
     so = await _pesan(klien, db, siap)
     await db.sales_orders.update_one({"id": so["id"]}, {"$set": {"source_special_order_id": od_id}})
     await _ajukan(klien, siap, so["id"])
     cur = await _so(db, so["id"])
-    assert cur["status"] == "approved" and "pay_hold" not in cur
-    assert await phs.blocked(cur) is False and await phs.start(cur) is None
-    # penanda basi (mis. lahir sebelum aturan R6) → jalur OD "barang diterima" mengonfirmasi tanpa menyisakannya
-    await db.sales_orders.update_one({"id": so["id"]}, {"$set": {"pay_hold": {"since": now_iso(), "required": 1.0}}})
+    assert cur["status"] == "approved" and await phs.blocked(cur) is True and (await phs.start(cur))["since"]
+    await db.sales_orders.update_one({"id": so["id"]}, {"$unset": {"pay_hold": ""}})   # disetujui sebelum aturan ini
+    assert "due_at" not in await phs.start(cur)
+    await expire_old_reservations()
+    assert (await _so(db, so["id"]))["status"] == "approved"
     await db.special_orders.insert_one({"id": od_id, "number": "OD-LB2", "entity_id": KSC, "status": "in_production",
                                         "linked_sales_order_id": so["id"], "created_at": now_iso()})
     out = await od2.on_goods_received(od_id)
-    assert out.get("tasks", 0) >= 1, out
+    assert out["tasks"] == 0 and out["tertahan"] and await _tugas_keluar(db, so["id"]) == 0, out
+    assert (await _so(db, so["id"]))["status"] == "approved"
+    await gate.release(await _so(db, so["id"]), "transfer menyusul sore ini", siap["finance"])
     cur = await _so(db, so["id"])
-    assert cur["status"] == "confirmed" and "pay_hold" not in cur
-    with pytest.raises(HTTPException) as e:
-        await gate.guard(so["id"])
-    assert e.value.status_code == 409
+    assert cur["status"] == "confirmed" and "pay_hold" not in cur and await _tugas_keluar(db, so["id"]) >= 1

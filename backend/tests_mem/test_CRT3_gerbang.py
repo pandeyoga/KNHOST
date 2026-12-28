@@ -109,7 +109,8 @@ async def test_CRT3_U13_telat_cbd_bayar_dulu(db):
 
 
 async def test_CRT3_titik_mati_tidak_memeriksa(db):
-    """Langkah 1 `evaluate` — titik periksa mati untuk PT itu → lolos tanpa diperiksa; titik bawaan lain mati."""
+    """Langkah 1 `evaluate` — titik periksa mati untuk PT itu → lolos tanpa diperiksa. C5 — bawaan "pesanan diubah" tetap mati; dua titik
+    gudang kini menyala dan bisa dimatikan per PT."""
     f = await g1(db)
     await atur("ar.periksa_kredit_pesanan_dibuat", False, KANDA)
     try:
@@ -118,7 +119,13 @@ async def test_CRT3_titik_mati_tidak_memeriksa(db):
         await cabut("ar.periksa_kredit_pesanan_dibuat", KANDA)
     assert (h["result"], h["checked"]) == ("lolos", False)
     for titik in ("pesanan_diubah", "lepas_gudang", "surat_jalan"):
-        h = await _nilai(f["cid"], KANDA, 5 * JUTA, titik=titik)
+        if titik != "pesanan_diubah":
+            assert (await _nilai(f["cid"], KANDA, 5 * JUTA, titik=titik))["result"] == "tahan", titik
+            await atur(f"ar.periksa_kredit_{titik}", False, KANDA)
+        try:
+            h = await _nilai(f["cid"], KANDA, 5 * JUTA, titik=titik)
+        finally:
+            await cabut(f"ar.periksa_kredit_{titik}", KANDA)
         assert (h["result"], h["checked"]) == ("lolos", False), titik
 
 

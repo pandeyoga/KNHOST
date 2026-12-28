@@ -1,9 +1,10 @@
 """CR-T3 (K-27, K-29, K-31) — sembilan kunci gerbang kredit (`docs/blueprint/unit/CR-T3.md`, bagian "Pengaturan").
 
 Semua berlapis grup → PT, risiko tinggi dengan alasan wajib, diubah pemegang izin kredit (`credit_profile.approve`, sama
-dengan `ar.default_credit_limit` CR-T1). Bawaan = perilaku hari ini (`00` §4.1): hanya titik "pesanan dibuat" yang
-memeriksa, izin kredit tanpa masa berlaku, pesanan tunai tidak ditahan sampai lunas. Komposisi eksposur mengikuti K-31
-(pesanan belum dikirim dan giro belum cair ikut dihitung, titipan mengurangi). Menyalakan titik periksa lain, masa
+dengan `ar.default_credit_limit` CR-T1). Bawaan: titik "pesanan dibuat" memeriksa, izin kredit tanpa masa berlaku, pesanan
+tunai tidak ditahan sampai lunas. C5 (catatan pemilik 28 Des 2026, "syarat bayar di semua jalur") menyalakan titik "dilepas ke
+gudang" dan "barang dikirim"; batas menunggaknya sama dengan saat pesanan dibuat (`ar.overdue_block_days`). Komposisi eksposur
+mengikuti K-31 (pesanan belum dikirim dan giro belum cair ikut dihitung, titipan mengurangi). Menyalakan "pesanan diubah", masa
 berlaku izin, atau tahan-kirim tunai untuk PT nyata = keputusan pemilik (H5).
 """
 from config_registry import E
@@ -29,19 +30,20 @@ E("ar.periksa_kredit_pesanan_diubah", group="uang-masuk", section="kredit", type
   consumers=_GATE + ("services/credit_gate.py:term_change_allowed",),
   related=("ar.periksa_kredit_pesanan_dibuat",), **_IZIN)
 
-E("ar.periksa_kredit_lepas_gudang", group="uang-masuk", section="kredit", type="bool", default=False, scopes=_GE,
+E("ar.periksa_kredit_lepas_gudang", group="uang-masuk", section="kredit", type="bool", default=True, scopes=_GE,
   label="Periksa kredit saat pesanan dilepas ke gudang",
-  help="Kredit diperiksa ulang sebelum gudang mulai menyiapkan barang.",
-  impact="Bila menyala, pesanan pelanggan yang kini telat atau lewat plafon tidak dilepas ke gudang.",
-  example="Telat 20 hari saat dilepas → Tahan kredit",
-  consumers=_GATE, related=("ar.periksa_kredit_surat_jalan",), **_IZIN)
+  help="Kredit diperiksa ulang sebelum gudang mulai menyiapkan barang, juga untuk sisa pesanan dan pesanan khusus yang barangnya baru "
+       "datang. Batas telatnya sama dengan saat pesanan dibuat.",
+  impact="Bila dimatikan, barang pelanggan yang kini menunggak tetap disiapkan gudang.",
+  example="Telat 20 hari saat dilepas → ditahan sampai dibayar atau diizinkan Finance",
+  consumers=_GATE + ("services/syarat_kirim.py:periksa",), related=("ar.periksa_kredit_surat_jalan", "ar.overdue_block_days"), **_IZIN)
 
-E("ar.periksa_kredit_surat_jalan", group="uang-masuk", section="kredit", type="bool", default=False, scopes=_GE,
+E("ar.periksa_kredit_surat_jalan", group="uang-masuk", section="kredit", type="bool", default=True, scopes=_GE,
   label="Periksa kredit saat barang dikirim",
-  help="Kredit diperiksa ulang sebelum surat jalan terbit.",
-  impact="Bila menyala, barang tidak keluar untuk pelanggan yang terblokir.",
-  example="Telat 20 hari saat barang akan dikirim → Tahan kredit",
-  consumers=_GATE, related=("ar.periksa_kredit_lepas_gudang",), **_IZIN)
+  help="Kredit diperiksa ulang sebelum surat jalan terbit. Batas telatnya sama dengan saat pesanan dibuat.",
+  impact="Bila dimatikan, barang yang sudah disiapkan tetap keluar walau pelanggannya menunggak.",
+  example="Telat 20 hari saat barang akan dikirim → ditahan sampai dibayar atau diizinkan Finance",
+  consumers=_GATE + ("services/syarat_kirim.py:periksa",), related=("ar.periksa_kredit_lepas_gudang", "ar.overdue_block_days"), **_IZIN)
 
 # ── Komposisi eksposur (K-31) ────────────────────────────────────────────────────────────────────────────────────────
 E("ar.eksposur_pesanan_belum_kirim", group="uang-masuk", section="kredit", type="bool", default=True, scopes=_GE,

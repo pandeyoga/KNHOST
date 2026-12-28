@@ -339,6 +339,14 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   `so_lifecycle_service.lepas_ke_gudang` (jumlah tugas dihitung dari alokasi), terima lewat `transfer_receipt_service._jalankan_terima` (niat
   `terima_pindah`), dan satu baris saldo per barang, gudang, dan PT lewat `services/baris_saldo.py`. Pemeriksa:
   `scripts/guardrails/verify_pesanan_ke_gudang.py`. Uji: `tests_mem/test_GB_P2-B_*.py`.
+- **INV-SYARAT-KIRIM-01 — tugas gudang dan surat jalan lahir sesudah syarat bayarnya dinilai, di semua jalur (C5, catatan pemilik 28 Des 2026).**
+  CBD lunas, DP masuk, dan pelanggan tidak menunggak dinilai `services/syarat_kirim.py`: sebelum tugas gudang lahir (pesanan biasa, pesanan
+  khusus, sisa yang stoknya baru tiba, koreksi, pecah kiriman, pindah gudang) dan sebelum surat jalan terbit, sekali lagi di dalam kunci
+  pesanannya. Hitungannya tetap `dispatch_payment_gate.evaluate` dan `credit_gate.evaluate`; batas menunggaknya `ar.overdue_block_days`, sama
+  dengan saat pesanan dibuat. Yang tertahan: barangnya tetap dipesan, tugasnya turun sendiri tepat sekali begitu dibayar atau diizinkan (tanda
+  `lepas_lanjut` ditulis bersama pembukaan tahannya, penyapu meneruskan bila servernya mati). Orang gudang melihat sebab dan jalannya tanpa
+  angka uang. Pesanan contoh memakai gerbang bayar Meja Sample; surat jalan pengembalian barang retur tidak dinilai. Pemeriksa:
+  `scripts/guardrails/verify_syarat_kirim.py`. Uji: `tests_mem/test_C5_*.py`, `tests/test_bp_C5_syarat_kirim_mongo.py` (MongoDB asli).
 - **INV-ROLL-02 — status roll hanya berpindah lewat `services/roll_state.py`, dan roll yang dipegang retur ke pemasok hanya dipindah retur itu.**
   Retur lewat pemasok yang disetujui menahan rollnya (`services/retur_beli_roll.py`, tanda `supplier_return_ref`); pintu lain ditolak di
   `roll_state.transition`. Lepasnya lewat retur itu sendiri: dibatalkan, ditolak pemasok lalu barang kembali, atau sisa roll yang diretur

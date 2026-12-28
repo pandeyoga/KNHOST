@@ -150,8 +150,12 @@ async def lahirkan_tugas(order_id: str, actor: Dict[str, Any]) -> List[Dict[str,
     tidak dibuat dua kali, dan pesanan lama yang tugasnya kurang dilengkapi (P2-B)."""
     from services import atomic_claim as saga
     from services import niat
+    from services import syarat_kirim
     from services.pesanan_tuntas import kunci_pesanan   # jumlahnya dibaca di sini: koreksi yang terhenti dituntaskan dulu
     async with kunci_pesanan(order_id, "membuat tugas ambil"):
+        order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0}) or {}
+        if order and (syarat_kirim.tertunda(order) or await kurang_tugas(order)):   # C5 — syarat bayarnya dinilai sebelum niatnya ditulis
+            await syarat_kirim.pastikan_tugas(order, actor)
         kunci = await saga.claim("sales_orders", order_id, "outbound_tasks_from_order", actor=actor["name"], niat={"pelaku": niat.pelaku(actor)})
         return await niat.jalankan("sales_orders", kunci, _lahirkan_tugas)
 
@@ -164,18 +168,22 @@ async def lanjutkan_tugas(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> List[D
 
 
 async def _lahirkan_tugas(order: Dict[str, Any], n: Dict[str, Any]) -> List[Dict[str, Any]]:
-    lahir = await create_outbound_tasks_for_order(order["id"], n["pelaku"]["name"], lengkapi=True)
+    lahir = await create_outbound_tasks_for_order(order["id"], n["pelaku"]["name"], lengkapi=True, lolos=True)
     await recompute_so_status(order["id"])
     return lahir
 
 
 async def create_outbound_tasks_for_order(order_id: str, actor_name: str,
                                           only_products: Optional[Set[str]] = None,
-                                          only_alloc_ids: Optional[Set[str]] = None, lengkapi: bool = False) -> List[Dict[str, Any]]:
+                                          only_alloc_ids: Optional[Set[str]] = None, lengkapi: bool = False,
+                                          lolos: bool = False) -> List[Dict[str, Any]]:
     """Tugas ambil untuk alokasi dan baris contoh pesanan ini yang belum bertugas (`belum_bertugas`), jadi aman diulang.
 
     `only_products` — hanya alokasi produk ini. `only_alloc_ids` — hanya alokasi ini, juga yang tugas lamanya sudah dibatalkan
     (pesanannya diubah).
+
+    C5 — syarat bayarnya belum terpenuhi: tidak ada yang dibuat, pesanannya ditandai (`syarat_kirim.tahan_tugas`), dan tugas yang
+    sudah ada tidak disentuh. `lolos` = sudah dinilai pintunya sebelum niatnya ditulis (`lepas_ke_gudang`, `lahirkan_tugas`).
 
     `lengkapi` (G7-T2) — pembuatannya mungkin sempat terputus: tautan tugas yang sudah ada dirapikan juga.
 
@@ -185,19 +193,27 @@ async def create_outbound_tasks_for_order(order_id: str, actor_name: str,
     if only_alloc_ids:
         only_alloc_ids = {*only_alloc_ids, *(x for ids in lahir.values() for x in ids)}
     order = safe_doc(await db.sales_orders.find_one({"id": order_id}, {"_id": 0}))
-    if not order:
+    if not order or order.get("status") in TERMINAL_SO:
         return []
     from services import doc_refs_service as _refs
+    from services import syarat_kirim
     ada = await db.wms_tasks.find({"order_id": order_id, "flow_type": "outbound"},
                                   {"_id": 0, "id": 1, "allocation_id": 1, "task_subtype": 1, "line_product_id": 1, "product_id": 1,
                                    "quantity": 1, "status": 1}).to_list(None)
     for t in ada if lengkapi else []:   # tautan tugas terakhir mungkin belum sempat tertulis
         await _refs.safe_link(("picking_task", t["id"]), ("sales_order", order_id), "parent", note="pengambilan untuk SO")
     alokasi, contoh = belum_bertugas(order, ada)
+    hidup = {t.get("allocation_id") for t in ada if t.get("status") != "cancelled"}
+    ditahan = set((order.get(syarat_kirim.TERTAHAN) or {}).get("alokasi") or [])   # C5 — yang tertahan sebelumnya ikut turun
     if only_alloc_ids:
-        hidup = {t.get("allocation_id") for t in ada if t.get("status") != "cancelled"}
-        alokasi = [a for a in order.get("allocations") or [] if a.get("id") in only_alloc_ids - hidup]
+        alokasi = [a for a in order.get("allocations") or [] if a.get("id") in (only_alloc_ids | ditahan) - hidup]
+    elif ditahan:
+        dapat = {a.get("id") for a in alokasi}
+        alokasi += [a for a in order.get("allocations") or [] if a.get("id") in ditahan - hidup - dapat]
     if not (alokasi or contoh):
+        await _tugas_beres(order)
+        return []
+    if not lolos and await syarat_kirim.tahan_tugas(order, [a.get("id") for a in alokasi], actor_name):
         return []
     from services.muat_data import produk_untuk
     products = await produk_untuk(a.get("product_id") for a in order.get("allocations") or [])
@@ -253,4 +269,15 @@ async def create_outbound_tasks_for_order(order_id: str, actor_name: str,
         from services import sample_sale_service as _smp
         created.extend(await _smp.create_sample_cut_tasks(
             {**order, "items": contoh}, actor_name, init_status, stages, warehouses, method, pickup_date if hold else ""))
+    await _tugas_beres(order)
     return created
+
+
+async def _tugas_beres(order: Dict[str, Any]) -> None:
+    """C5 — semua tugas yang boleh lahir sudah ada: dicatat di pesanan khususnya, lalu tanda tertahannya dicabut. Tanda itu dicabut paling
+    akhir, jadi yang terputus sebelum sampai di sini diulang."""
+    from services import syarat_kirim
+    if order.get("source_special_order_id"):
+        from services.special_order_phase2 import catat_tugas_gudang
+        await catat_tugas_gudang(order)
+    await syarat_kirim.bereskan(order["id"])

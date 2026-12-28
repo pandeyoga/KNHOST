@@ -215,7 +215,7 @@ async def test_CRT3_kunci_terdaftar_sesuai_spesifikasi():
         assert tuple(e["permission"]) == ("credit_profile", "approve"), k
     bawaan = {k: registry.require(k)["default"] for k in KUNCI_CRT3}
     assert bawaan == {"ar.periksa_kredit_pesanan_dibuat": True, "ar.periksa_kredit_pesanan_diubah": False,
-                      "ar.periksa_kredit_lepas_gudang": False, "ar.periksa_kredit_surat_jalan": False,
+                      "ar.periksa_kredit_lepas_gudang": True, "ar.periksa_kredit_surat_jalan": True,   # C5, catatan pemilik 28 Des
                       "ar.eksposur_pesanan_belum_kirim": True, "ar.eksposur_giro_belum_cair": True,
                       "ar.eksposur_titipan_mengurangi": True, "ar.izin_kredit_masa_berlaku_hari": 0,
                       "finance.tahan_kirim_tunai": False}

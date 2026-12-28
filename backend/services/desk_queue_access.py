@@ -53,6 +53,8 @@ FINANCE: Dict[str, List[Alternatif]] = {
     # POST /ar-receipts — `ar_receipt.create`; form Terima pembayaran memuat GET /ar-receipts/open-orders (`ar_receipt.view`)
     "uang_masuk": semua(("ar_receipt", "create"), ("ar_receipt", "view")),
     "bayar_sebelum_kirim": semua(("ar_receipt", "create"), ("ar_receipt", "view")),
+    # C5 — POST /credit-overrides/{id}/decision — `credit_override.approve`; barisnya membuka pesanannya (`order.view`)
+    "ditahan_kredit": semua(("credit_override", "approve"), ("order", "view")),
     # POST /payment-reports/{id}/terima|tolak — `payment_report.decide`
     "lapor_bayar": salah_satu(("payment_report", "decide")),
     # POST /bank-reconciliation/lines/{id}/receipt — kas + kwitansi (F1 §5.4)

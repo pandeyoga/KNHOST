@@ -86,10 +86,14 @@ async def _perkaya(tasks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                   .to_list(len(wids) + 1)}
     # BTP-3 — tanda tahan batal/tutup sisa: SATU kueri untuk seluruh daftar (layar HP & Operasi Gudang menampilkannya
     # sebelum pengguna menekan tombol dan kena 409).
-    from services import so_cancel_service
+    from services import so_cancel_service, syarat_kirim
     held = await so_cancel_service.held_orders(list({t["order_id"] for t in tasks if t.get("order_id")}))
+    from services.saringan_gudang import SELESAI_KELUAR
+    tahan = await syarat_kirim.tanda_kirim(t["order_id"] for t in tasks if t.get("order_id") and t.get("flow_type") == "outbound"   # C5
+                                           and t.get("status") not in SELESAI_KELUAR)
     for task in tasks:
-        task["held_reason"] = so_cancel_service.HELD_LABEL if task.get("order_id") in held else None
+        task["tahan_kirim"] = tahan.get(task.get("order_id")) if task.get("flow_type") == "outbound" and task.get("status") not in SELESAI_KELUAR else None
+        task["held_reason"] = so_cancel_service.HELD_LABEL if task.get("order_id") in held else (task["tahan_kirim"] or {}).get("label")
         prod = products.get(task.get("product_id"), {})
         wh = warehouses.get(task.get("warehouse_id"), {})
         task["product_name"] = prod.get("name", "")
