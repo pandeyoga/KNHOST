@@ -13,7 +13,8 @@ from typing import Any, Dict, List, Sequence, Tuple
 BARANG, UANG, LAIN, PANTAU = "barang", "uang", "lain", "pantau"
 #: Urutan tampil dan judulnya di daftar antrean.
 KELOMPOK: Sequence[Tuple[str, str]] = ((BARANG, "Menahan barang"), (UANG, "Menahan uang"), (LAIN, "Lainnya"))
-K_BARANG, K_UANG = "desk.antrean_menahan_barang", "desk.antrean_menahan_uang"
+K_BARANG = "desk.antrean_menahan_barang"
+K_UANG = "desk.antrean_menahan_uang"
 
 NAMA_MEJA = {"sales_admin": "Admin Sales", "md": "MD", "warehouse_admin": "Gudang", "sample_admin": "Sample"}
 
