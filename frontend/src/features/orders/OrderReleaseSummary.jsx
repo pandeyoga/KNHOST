@@ -34,6 +34,8 @@ export function releaseView(order) {
   else if (pending.some((p) => p.type === "special_price")) label = "Menunggu ACC harga";
   else if (pending.length) label = "Menunggu ACC Manajer";
   else if (order?.status === "waiting_stock") label = "Pending (menunggu barang)";
+  else if (order?.credit_hold) label = "Ditahan kredit";                  // C5 — menunggak atau lewat batas sesudah dibuat
+  else if (order?.pay_hold && order?.status === "approved") label = "Menunggu bayar";
   else if (rel.requested) label = "Sudah diperiksa · siap dilepas";
   return { sp, pending, rejected, rel, label, tone };
 }
@@ -77,8 +79,13 @@ export default function OrderReleaseSummary({ order }) {
         <Step state={rel.requested ? (rel.hold ? "hold" : "done") : "wait"} testId="order-release-step-review">
           {rel.requested ? (rel.hold ? `Diperiksa ${rel.by || ""} · ditahan` : `Diperiksa ${rel.by || "Admin Sales"}`) : "Diperiksa Admin Sales · menunggu"}
         </Step>
+        {(order.credit_hold || (order.pay_hold && order.status === "approved")) && (
+          <Step state="wait" testId="order-release-step-pay">
+            Syarat bayar · {order.credit_hold ? "pelanggan menunggak atau lewat batas kredit, menunggu pembayaran atau izin Finance" : "menunggu pembayaran dicek Finance"}
+          </Step>
+        )}
         <Step state="todo" testId="order-release-step-warehouse">
-          Dikirim ke gudang {rel.requested && !rel.hold ? "(otomatis sesudah semua ACC beres)" : ""}
+          Dikirim ke gudang {rel.requested && !rel.hold ? "(otomatis sesudah semua syaratnya beres)" : ""}
         </Step>
       </div>
       {openSp.length > 0 && (

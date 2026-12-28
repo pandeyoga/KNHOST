@@ -90,7 +90,8 @@ const HOLD_SKIP = ["cancelled", "expired", "done", "delivered", "shipped", "disp
 export function deriveStageSub(order) {
   const [stage, base] = deriveStageSubBase(order);
   const o = order || {};
-  const subs = o.pay_hold && o.status === "approved"
+  // C5 — tugas gudangnya menunggu bayar (`tugas_tertahan`) juga "Menunggu bayar" (mirror backend)
+  const subs = (o.pay_hold && o.status === "approved") || ((o.tugas_tertahan?.sebab || []).includes("bayar") && !HOLD_SKIP.includes(o.status || ""))
     ? ["menunggu_bayar", ...base.filter((k) => k !== "menunggu_bayar" && k !== "siap_confirm")] : base;
   return o.credit_hold && !HOLD_SKIP.includes(o.status || "") ? [stage, ["tahan_kredit", ...subs]] : [stage, subs];
 }

@@ -18,6 +18,7 @@ import { PrintRfidButton } from "../../rfid/PrintRfidDialog";
 import { LIVE_TOPICS_WMS } from "../../wms/liveWmsTopics";
 import { kirimanTugas, rincianKirim } from "../../wms/SaringanKerja";
 import { TandaQcRoll } from "../../../components/QcStatusBadge";
+import { TahanKirimNote } from "../../wms/outbound/TahanKirim";   // C5
 import RollDitolak, { TandaDitolak } from "../../wms/RollDitolak";
 import KotakPindai from "../pindai/KotakPindai";
 import { samaKode } from "../pindai/usePindai";
@@ -145,6 +146,7 @@ export default function Muat({ muatan, user, buka, onTutup, onBerubah }) {
         </div>
       </div>
       <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="hp-muat-galat" />
+      <TahanKirimNote task={t} testId="hp-muat-tahan" />
       {qcSebab && (
         <section className="space-y-2" data-testid="hp-muat-qc">
           <p className="notice-bar warning"><span>{qcSebab} Barang bisa dimuat begitu petugas QC mengirim hasilnya.</span></p>
@@ -175,7 +177,7 @@ export default function Muat({ muatan, user, buka, onTutup, onBerubah }) {
       )}
       <TombolBawah testId="hp-muat-bawah">
         {sesi ? <Button jenis="utama" className="btn-touch btn-primary-cta" sibuk={sibuk === "selesai"} disabled={!nAda} onClick={selesaiCek} testId="hp-muat-cek-selesai">Selesai cek {nAda} roll</Button>
-          : <Button jenis="utama" className="btn-touch btn-primary-cta" icon={Truck} sibuk={sibuk === "berangkat"} disabled={tertahan > 0 || Boolean(qcSebab)} onClick={berangkat} testId="hp-muat-berangkat">{tertahan ? `${tertahan} roll ditolak` : qcSebab ? "Menunggu hasil QC" : "Berangkatkan"}</Button>}
+          : <Button jenis="utama" className="btn-touch btn-primary-cta" icon={Truck} sibuk={sibuk === "berangkat"} disabled={tertahan > 0 || Boolean(qcSebab) || Boolean(t.tahan_kirim)} onClick={berangkat} testId="hp-muat-berangkat">{t.tahan_kirim ? "Menunggu syarat bayar" : tertahan ? `${tertahan} roll ditolak` : qcSebab ? "Menunggu hasil QC" : "Berangkatkan"}</Button>}
       </TombolBawah>
     </Subhalaman>
   );

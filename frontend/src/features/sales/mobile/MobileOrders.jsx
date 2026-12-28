@@ -10,6 +10,7 @@ import OrderVersiWarna from "../../orders/OrderVersiWarna";   // VP-3
 import OrderLotApproval from "../../orders/OrderLotApproval";   // G1-D — sama dengan detail SO desktop
 import PasokanPesanan from "../../orders/PasokanPesanan";   // G5-B — sama dengan detail SO desktop
 import { useTempatPesanan } from "../../../components/KotaSelect";
+import OrderCreditHold from "../../orders/OrderCreditHold";   // C5 — sebab ditahan dan jalannya, sama dengan komputer
 import DispatchPaymentGatePanel from "../../orders/DispatchPaymentGatePanel";   // LB-T8 — Bayar sebelum gudang + Lapor bayar di HP
 import VerifyOrderDialog from "../../sales_admin/VerifyOrderDialog";
 import TombolPeriksa from "../../orders/TombolPeriksa";
@@ -205,6 +206,7 @@ export default function MobileOrders({ orders = KOSONG, loading, onBrowse, onRef
                         <SoApprovalsPanel order={o} user={user} onRefresh={onRefresh} />
                       </div>
                     )}
+                    {!["cancelled", "expired"].includes(o.status) && <div className="mt-2 empty:hidden"><OrderCreditHold order={o} user={user} onRefresh={onRefresh} /></div>}
                     {/* LB-T8 — sama dengan detail SO desktop: "Bayar sebelum gudang", Lapor bayar (kamera HP), daftar laporan. */}
                     {!["cancelled", "expired"].includes(o.status) && (
                       <div className="mt-2" data-testid={`mobile-order-gate-${o.id}`}>

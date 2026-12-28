@@ -63,6 +63,7 @@ export function releaseMessage(res, fallbackNumber = "") {
   if (st.waiting === "ditolak") return `${n} diperiksa, harga khusus DITOLAK, menunggu sales (ajukan harga lain · lanjut harga normal · batalkan).`;
   if (st.waiting === "stok") return `${n} diperiksa, kurang stok: lanjut [Putuskan pemenuhan]; dilepas otomatis saat stok tersedia.`;
   // Lapor Bayar (LB-T2) — wajib bayar dulu: berhenti di "Bayar dicek Finance", dilepas otomatis sesudah bayar diterima.
+  if (st.waiting === "kredit") return `${n} diperiksa, pelanggannya menunggak atau lewat batas kredit; dilepas ke gudang otomatis sesudah dibayar atau diizinkan Finance.`;
   if (st.waiting === "bayar") return `${n} diperiksa, menunggu pembayaran dicek Finance; dilepas ke gudang otomatis sesudah bayar diterima.`;
   return `${n} diperiksa.`;
 }

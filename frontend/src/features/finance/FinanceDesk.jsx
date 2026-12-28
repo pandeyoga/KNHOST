@@ -86,6 +86,9 @@ export const PERLU_TINDAKAN = [
     queueIzin: { uang_masuk: ["ar_receipt", "create"], bayar_sebelum_kirim: ["ar_receipt", "create"], lapor_bayar: ["payment_report", "decide"],
       mutasi_berkode: [["cash", "create"], ["ar_receipt", "create"]] },
     hint: "Uang yang sudah dibayar pelanggan dan tinggal dicatat: laporan bayar dari sales, mutasi bank berkode bayar yang belum bisa menjadi kwitansi otomatis, dan penjualan tunai yang barangnya sudah keluar." },
+  // C5 — pesanan yang pelanggannya menunggak sesudah dibuat; barisnya membuka pesanannya, izinnya diberikan di sana atau di Meja Kredit.
+  { key: "ditahan_kredit", label: "Barang ditahan: pelanggan menunggak", izin: [["credit_override", "approve"]], queues: ["ditahan_kredit"],
+    hint: "Pelanggannya punya tagihan telat atau melewati batas kredit sesudah pesanan dibuat. Catat pembayarannya, atau buka pesanannya lalu Beri izin kredit dengan alasan; barangnya jalan lagi sendiri." },
   { key: "selisih_bayar", label: "Selisih bayar perlu diputus", izin: [["payment_variance", "decide"]],
     queues: ["selisih_bayar"], hint: "Lebih/kurang bayar yang belum diputus. Di luar batas kewenangan → manajer." },
   { key: "faktur_pajak", label: "Faktur pajak perlu terbit", izin: [["tax_invoice", "create"]],
