@@ -284,7 +284,9 @@ async def test_antrean_pembelian_lalu_antrean_persetujuan(klien, db, d, gudang, 
     pid = await barang(db)
     x = (await _retur(klien, gudang, d, pid, roll_ids=[await _roll(db, d, pid)])).json()
     manajer = await sesi(await akun("manager"))
+    draf = (await _retur(klien, gudang, d, pid, roll_ids=[await _roll(db, d, pid)], submit_now=False)).json()
     meja = (await klien.get("/api/desks/me", headers=manajer)).json()
+    assert _baris(meja, "retur_harga", draf["id"]) == []   # belum dikirim gudang
     [r] = _baris(meja, "retur_harga", x["id"])
     assert (r["value"], r["action"]) == (None, "Isi harga") and _baris(meja, "retur_acc", x["id"]) == [], r
     q = next(q for q in meja["queues"] if q["id"] == "retur_harga")

@@ -918,7 +918,7 @@
   "POST /api/purchase-returns/{return_id}/approve": {"kelas": "pintu", "pekerjaan": ["retur_beli.setujui"]},
   "POST /api/purchase-returns/{return_id}/attachments": {"kelas": "langkah", "pekerjaan": ["retur_beli.unggah_bukti"]},
   "POST /api/purchase-returns/{return_id}/goods-back": {"kelas": "pintu", "pekerjaan": ["retur_beli.terima"]},
-  "POST /api/purchase-returns/{return_id}/price": {"kelas": "pintu", "pekerjaan": ["retur_beli.isi_harga"]},
+  "POST /api/purchase-returns/{return_id}/price": {"kelas": "langkah", "pekerjaan": ["retur_beli.buat"]},
   "POST /api/purchase-returns/{return_id}/reject": {"kelas": "pintu", "pekerjaan": ["retur_beli.tolak"]},
   "POST /api/purchase-returns/{return_id}/reverse": {"kelas": "pintu", "pekerjaan": ["retur_beli.batal"]},
   "POST /api/purchase-returns/{return_id}/roll-decisions": {"kelas": "pintu", "pekerjaan": ["retur_beli.periksa"]},
