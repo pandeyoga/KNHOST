@@ -760,6 +760,14 @@
    "penjualan",
    "harga"
   ],
+  "pricelist.ingat_harga_pt_hari": [
+   "penjualan",
+   "harga"
+  ],
+  "pricelist.batas_ubahan_wajar_pct": [
+   "penjualan",
+   "harga"
+  ],
   "commission.strategy": [
    "penjualan",
    "komisi"
@@ -2856,6 +2864,10 @@
    "penjualan",
    "pesanan-khusus"
   ],
+  "sales.special_order_uang_muka_persen": [
+   "penjualan",
+   "pesanan-khusus"
+  ],
   "sales.special_order_multi_item_min": [
    "penjualan",
    "pesanan-khusus"
@@ -3177,6 +3189,10 @@
    "kerja-gudang"
   ],
   "finance.potong_uang_muka_pemasok": [
+   "pembelian",
+   "uang-muka-pemasok"
+  ],
+  "finance.potong_nota_debit_pemasok": [
    "pembelian",
    "uang-muka-pemasok"
   ],

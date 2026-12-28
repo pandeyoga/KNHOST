@@ -200,41 +200,39 @@ def _tambah(d: Dict[str, int], pid: str, sen: int) -> None:
         d[pid] = d.get(pid, 0) + sen
 
 
-async def nota_debit_terbuka(entity_id: str) -> Dict[str, Dict[str, Any]]:
-    """Nota debit (retur beli) yang sudah menurunkan akun hutang tetapi belum menurunkan sisa tagihan mana pun — rumus
-    SAMA dengan rekonsiliasi hutang G6-A / PK-41 (`routers.vendor_bills._ap_reconciliation` `debit_notes_open`, butir
-    tutup buku `hutang_cocok`): per retur = Σ (debit − kredit) akun hutang usaha (`pembelian.hutang`, semua kode yang pernah
-    dipakai PT) jurnal `purchase_return` / `purchase_return_reversal` retur itu − Σ potongan retur itu di kontrabon
-    berstatus `paid` (potongan baru memotong tagihan saat kontrabonnya LUNAS), paling kecil 0. Semua tanggal (sama dengan
-    rekonsiliasi G6-A). → {id retur: {"sen", "supplier_id"}} (hanya yang > 0).
+async def nota_debit_terbuka(entity_ids: Any = None) -> Dict[str, Dict[str, Any]]:
+    """Nota debit (retur beli) yang sudah menurunkan akun hutang tetapi belum menurunkan sisa tagihan mana pun. SATU rumus untuk pencocokan
+    di Hutang › Tagihan, butir tutup buku `hutang_cocok`, dan cek harian. Per retur = Σ (debit − kredit) akun hutang usaha (`pembelian.hutang`,
+    semua kode yang pernah dipakai PT) jurnal `purchase_return` / pembaliknya − yang sudah memotong tagihan (`nota_debit_service.pakaian`),
+    paling kecil 0. Semua tanggal. `entity_ids` = satu PT, daftar PT, atau None (semua). → {id retur: {"sen", "supplier_id"}} (hanya yang > 0).
 
-    Tinjauan akhir G6 (kursi pihak I-1) — dulu cek harian memakai `contra_bon_service.used_deduction_refs` (kontrabon
-    draf/diajukan/disetujui/dijadwalkan/lunas) sehingga retur di kontrabon yang belum lunas membuat MERAH palsu."""
+    PP-22 (PG-523) — terpakai sejak MEMOTONG tagihan, yaitu saat kontrabonnya pertama kali dibayar. Dulu baru saat kontrabonnya lunas, dan
+    aturannya ditulis dua kali: selama kontrabon masih bersisa, nota debitnya dihitung dua kali dan cek harian melaporkan selisih palsu."""
     from services.gl_mapping_service import known_codes
-    kode = set(await known_codes("pembelian.hutang", entity_id or None))
+    from services.nota_debit_service import pakaian
+    pts = [entity_ids] if isinstance(entity_ids, str) else entity_ids
+    kode: Dict[str, set] = {}
     per: Dict[str, int] = {}
     async for je in db.journal_entries.find(
-            {"entity_id": entity_id, "status": {"$ne": "void"},
+            {**({"entity_id": {"$in": list(pts)}} if pts else {}), "status": {"$ne": "void"},
              "source_type": {"$in": ["purchase_return", "purchase_return_reversal"]}},
-            {"_id": 0, "source_id": 1, "lines": 1}):
+            {"_id": 0, "source_id": 1, "entity_id": 1, "lines": 1}):
+        eid = je.get("entity_id") or ""
+        if eid not in kode:
+            kode[eid] = set(await known_codes("pembelian.hutang", eid or None))
         sen = sum(to_cents(float(ln.get("debit") or 0)) - to_cents(float(ln.get("credit") or 0))
-                  for ln in je.get("lines") or [] if ln.get("account_code") in kode)
+                  for ln in je.get("lines") or [] if ln.get("account_code") in kode[eid])
         if sen:
             rid = je.get("source_id") or ""
             per[rid] = per.get(rid, 0) + sen
     if not per:
         return {}
-    dipotong: Dict[str, int] = {}
-    async for cb in db.contra_bons.find({"status": "paid", "deductions.ref_id": {"$in": list(per)}},
-                                        {"_id": 0, "deductions": 1}):
-        for d in cb.get("deductions") or []:
-            if d.get("kind") == "purchase_return" and d.get("ref_id") in per:
-                dipotong[d["ref_id"]] = dipotong.get(d["ref_id"], 0) + to_cents(float(d.get("amount") or 0))
+    terpakai = await pakaian(list(per))
     pemasok = {r["id"]: r.get("supplier_id") or "" async for r in db.purchase_returns.find(
         {"id": {"$in": list(per)}}, {"_id": 0, "id": 1, "supplier_id": 1})}
     out: Dict[str, Dict[str, Any]] = {}
     for rid, sen in per.items():
-        sisa = max(0, sen - dipotong.get(rid, 0))
+        sisa = max(0, sen - to_cents((terpakai.get(rid) or {}).get("diterapkan")))
         if sisa:
             out[rid] = {"sen": sisa, "supplier_id": pemasok.get(rid, "")}
     return out
@@ -269,6 +267,32 @@ async def _pembantu(entity_id: str, tanggal: str) -> Dict[str, Dict[str, int]]:
         for row in (await sas.subledger(entity_id, kolam)).get("baris") or []:
             _tambah(out[buku], row.get("supplier_id") or "", to_cents(row.get("sisa")))
     return out
+
+
+async def hutang_semua_layar(entity_id: str) -> Dict[str, int]:
+    """PP-22 — total hutang terbuka satu PT (sen) menurut tiap layar yang menyebutnya. Semuanya dari `open_payables`, jadi harus sama; cek harian
+    membandingkannya supaya pembaca yang menyimpang ketahuan besoknya."""
+    from services import ap_party_service, cashflow_forecast_service, finance_tower_service
+    from services.vendor_bill_service import open_payables
+    q = {"entity_id": entity_id}
+    per_pemasok = (await ap_party_service.supplier_rows(q))["rows"]
+    return {"Hutang › Tagihan": sum(to_cents(x["fin"]["outstanding"]) for x in await open_payables(q)),
+            "Hutang per Pemasok": sum(to_cents(r["outstanding"]) for r in per_pemasok),
+            "Posisi Keuangan": to_cents((await finance_tower_service._ap_summary(q))["outstanding"]),   # noqa: SLF001
+            "Perkiraan arus kas": to_cents((await cashflow_forecast_service.cashflow_forecast(q))["total_outflow"])}
+
+
+def _baris_layar(per_layar: Dict[str, int], tol: int) -> Optional[Dict[str, Any]]:
+    """Baris hasil untuk layar yang totalnya menyimpang; None bila semuanya sama."""
+    patokan = next(iter(per_layar.values()))
+    beda = [(nama, sen) for nama, sen in per_layar.items() if abs(sen - patokan) > tol]
+    if not beda:
+        return None
+    selisih = max((sen - patokan for _n, sen in beda), key=abs)
+    return {"buku": "hutang_layar", "label": "Total hutang di semua layar", "akun": [], "saldo_akun": from_cents(patokan + selisih),
+            "saldo_pembantu": from_cents(patokan), "selisih": from_cents(selisih), "terjelaskan": [], "tak_terjelaskan": from_cents(selisih),
+            "tanpa_pihak": {"jumlah": 0, "nilai": 0.0, "contoh": []}, "per_pihak": [], "status": "merah",
+            "catatan": "Berbeda dari Hutang › Tagihan: " + ", ".join(nama for nama, _s in beda) + "."}
 
 
 async def _pelanggan_titipan_lama() -> List[str]:
@@ -377,6 +401,8 @@ async def periksa(entity_id: str, tanggal: str = "", *, simpan: bool = True) -> 
             "per_pihak": [{"party_id": p, "nama": nama.get(p, ""), "buku_besar": from_cents(g["per_pihak"].get(p, 0)),
                            "pembantu": from_cents(s.get(p, 0)), "selisih": from_cents(d)} for p, d in beda],
             "status": status, "catatan": CATATAN_BELUM_PINDAH if lewat else ""})
+    if (layar := _baris_layar(await hutang_semua_layar(entity_id), tol)):
+        hasil.append(layar)
     status_pt = max((b["status"] for b in hasil), key=lambda x: PERINGKAT[x]) if hasil else "hijau"
     if status_pt == "lewat":
         status_pt = "hijau"

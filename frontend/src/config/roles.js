@@ -279,7 +279,7 @@ export const ROLE_NAV = {
       // 2026-09 — hutang jatuh tempo (Meja Finance) → PO hanya-lihat
       "pembelian", "purchase-orders", "purchasing",
       // 2026-10 — penetap harga internal antar-PT (keputusan pemilik: MD, Finance, Admin)
-      "products-pricing", "internal-prices",
+      "products-pricing", "pricelist", "internal-prices",   // PP-08 (A13) — Harga per PT: izin bawaannya `pricelist.manage`
       // LN-140 — retur antar-PT masuk & saldo pasangan PT (hanya-lihat)
       "interco-transactions",
       // MN-T1 (UX-17, K-09, K-17, IA-06) — menu mengikuti izin bawaan Finance: Rekening & Saldo, Rekonsiliasi (K-09),
@@ -314,7 +314,7 @@ export const ROLE_NAV = {
       "designer-hub", "design-requests", "rnd-designs", "cs-design-gallery",
       // produk & harga
       "penjualan", "products-pricing", "md-products", "product-templates", "md-categories", "color-library", "md-uoms", "etalase",
-      "cs-price-list", "products-pricing", "sales-orders", "orders", "internal-prices",
+      "pricelist", "cs-price-list", "sales-orders", "orders", "internal-prices",   // PP-08 (A13) — MD mengganti harga di Harga per PT
       // UAT 24 Okt (P7) — Perbaikan roll (repair / celup ulang) — satu-satunya tab Operasi Gudang untuk MD
       "wms-operations", "repair-orders",
       // pembelian bahan (PR/RFQ hanya-lihat PO)

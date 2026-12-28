@@ -2,8 +2,7 @@
  * config.css — FASE G-0 · PUSAT PENGATURAN (Config Center)
  * ----------------------------------------------------------------------------
  * Gaya untuk: SettingsHub · SettingCard · SettingEditor · ConfigDrawers
- *             (Kenapa nilainya begini / Coba dulu / Riwayat) · ImpactPicker ·
- *             ConfigHealthPanel.
+ *             (Kenapa nilainya begini / Coba dulu / Riwayat) · ConfigHealthPanel.
  * Memakai token global dari tokens.css — tidak ada warna hardcode baru.
  * Semua latar SOLID (tidak transparan) agar tetap terbaca di tema apa pun.
  * ==========================================================================*/

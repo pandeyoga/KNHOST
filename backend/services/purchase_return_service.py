@@ -1605,13 +1605,9 @@ async def _urungkan(terkunci: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, An
     movements, rolls_by_id = await _barang_keluar(return_id)
     # G1-F (KB-14) — nota debitnya sudah memotong kontrabon: dinilai SESUDAH kunci nota dipegang (kunci yang sama dengan
     # `contra_bon_service.add_deduction`), jadi pemotongan dan pembatalan bersamaan tidak bisa sama-sama lolos.
-    from services import contra_bon_service as _cbs
-    pemotong = await _cbs.kontrabon_pemotong(return_id)
-    if pemotong:
-        raise _niat.belum_berubah(HTTPException(status_code=409, detail=(
-            f"Nota debit {ret.get('debit_note_number') or ret.get('number', '')} sudah menjadi potongan di kontrabon "
-            f"{pemotong.get('number', '')}. Lepas dulu potongannya di kontrabon itu (atau batalkan kontrabonnya), baru "
-            "retur ini bisa dibatalkan.")))
+    from services.nota_debit_service import tolak_bila_terpotong
+    if sebab := await tolak_bila_terpotong(ret):
+        raise _niat.belum_berubah(HTTPException(status_code=409, detail=sebab))
     # a) Balik JE retur beli. P1-F — kas pengembalian uangnya ditahan dulu: sudah dicocokkan dengan mutasi bank → ditolak utuh.
     from services import kas_void_klaim as kvk
     rev_jes: List[Dict[str, Any]] = []

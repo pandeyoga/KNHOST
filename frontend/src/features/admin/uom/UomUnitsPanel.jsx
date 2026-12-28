@@ -19,6 +19,8 @@ import ResponsiveTable from "../../../components/ResponsiveTable";
 import DecimalInput from "../../../components/DecimalInput";
 import { invalidateUomCache } from "../../../hooks/useUomConversions";
 import { apiErrorText } from "../../../utils/apiError";
+import ErrorNotice from "../../../components/ErrorNotice";
+import { askConfirm } from "../../../services/confirmService";
 
 const fmt = (v) => (v === null || v === undefined || v === "" ? "—"
   : Number(v).toLocaleString("id-ID", { maximumFractionDigits: 6 }));
@@ -88,6 +90,18 @@ export default function UomUnitsPanel({ catalog, rules = [], canCreate, canEdit,
     const id = idOfMaster(r.master);
     if (id) { setErr(""); setModal({ mode: "factor", data: { id, code: r.code, factor_to_base: r.factor ?? "" } }); }
   };
+  // PP-11 (PG-114) — satuan yang salah dibuat bisa dimatikan; yang masih dipakai dokumen ditolak server dengan jumlahnya.
+  const [errMati, setErrMati] = useState("");
+  const matikan = async (r) => {
+    const id = idOfMaster(r.master);
+    if (!id || !(await askConfirm({ title: `Matikan satuan ${r.code}?`, message: "Satuan ini tidak lagi ditawarkan di dokumen baru. Yang masih dipakai dokumen tidak bisa dimatikan.",
+      confirmLabel: "Matikan", danger: true, testId: "uom-unit-mati-confirm" }))) return;
+    setErrMati("");
+    try {
+      await axios.patch(`${API}/uoms/${id}`, { data: { status: "inactive" } });
+      invalidateUomCache(); await loadUoms(); await onChanged?.();
+    } catch (e) { setErrMati(apiErrorText(e, "Satuan belum bisa dimatikan.")); }
+  };
   const set = (patch) => setModal((m) => ({ ...m, data: { ...m.data, ...patch } }));
   const d = modal?.data || {};
 
@@ -98,6 +112,7 @@ export default function UomUnitsPanel({ catalog, rules = [], canCreate, canEdit,
           <Button jenis="utama" icon={Plus} testId="uom-unit-add" onClick={() => { setErr(""); setModal({ mode: "create", data: { ...EMPTY_UOM } }); }}>Satuan baru</Button>
         )} />
       )}
+      <ErrorNotice message={errMati} onDismiss={() => setErrMati("")} testId="uom-unit-error" />
       <ResponsiveTable testId="uom-unit" rows={rows} rowKey="code" stickyActions
         empty="Katalog satuan belum termuat."
         columns={[
@@ -111,7 +126,10 @@ export default function UomUnitsPanel({ catalog, rules = [], canCreate, canEdit,
             render: (r) => <span data-testid={`uom-unit-source-${r.code}`}>{r.source}</span> },
         ]}
         actions={canEdit ? (r) => ((r.source === "Master satuan" && idOfMaster(r.master)) || (r.source === "Aturan konversi") ? (
-          <Button kecil testId={`uom-unit-factor-${r.code}`} onClick={() => editFactor(r)}>Ubah faktor</Button>
+          <span className="inline-flex gap-1.5">
+            <Button kecil testId={`uom-unit-factor-${r.code}`} onClick={() => editFactor(r)}>Ubah faktor</Button>
+            {idOfMaster(r.master) && <Button kecil testId={`uom-unit-mati-${r.code}`} onClick={() => matikan(r)}>Matikan</Button>}
+          </span>
         ) : null) : null} />
 
       <FormModal open={!!modal} onClose={() => setModal(null)} testId="uom-unit-form" icon={Ruler} size="md"

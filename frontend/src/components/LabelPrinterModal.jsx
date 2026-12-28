@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Printer } from "lucide-react";
 import axios, { API } from "../services/apiClient";
 import { apiErrorText } from "../utils/apiError";
@@ -14,8 +14,8 @@ import { formatQty } from "../utils/formatters";
  * Membuat perintah cetak label (ZPL atau ESC/POS) yang bisa disalin atau diunduh sebagai berkas teks.
  * 
  * Props:
- * - product: object dengan id, sku, name, price
- * - warehouse: object dengan id, name, code (optional)
+ * - product: object dengan id, sku, name
+ * - warehouse: gudang yang terpilih lebih dulu (boleh kosong)
  * - onClose: callback untuk close modal
  */
 export default function LabelPrinterModal({ product, warehouse = null, onClose }) {
@@ -25,6 +25,14 @@ export default function LabelPrinterModal({ product, warehouse = null, onClose }
   const [labelData, setLabelData] = useState(null);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
+  // PG-766 — nama gudang di label dipilih di sini (dulu selalu kosong); kosong = labelnya tanpa lokasi
+  const [gudang, setGudang] = useState([]);
+  const [gudangId, setGudangId] = useState(warehouse?.id || "");
+  useEffect(() => {
+    let hidup = true;
+    axios.get(`${API}/warehouses`).then((r) => { if (hidup) setGudang(Array.isArray(r.data) ? r.data : r.data?.items || []); }).catch(() => {});
+    return () => { hidup = false; };
+  }, []);
 
   const handleGenerate = async () => {
     setLoading(true);
@@ -35,7 +43,7 @@ export default function LabelPrinterModal({ product, warehouse = null, onClose }
     try {
       const payload = {
         product_id: product.id,
-        warehouse_id: warehouse?.id || "",
+        warehouse_id: gudangId,
         format: format,
         qty: parseInt(qty, 10),
         barcode_value: ""
@@ -77,7 +85,7 @@ export default function LabelPrinterModal({ product, warehouse = null, onClose }
 
   return (
     <FormModal open onClose={onClose} testId="label-printer-modal" icon={Printer} dirty={false} title="Cetak label barcode"
-      subtitle={`${product.sku}, ${product.name}${warehouse ? `. Gudang ${warehouse.name} (${warehouse.code})` : ""}`}
+      subtitle={`${product.sku}, ${product.name}`}
       footer={(
         <div className="kn-modal-actions">
           <Button onClick={onClose} testId="label-printer-modal-cancel">Tutup</Button>
@@ -91,7 +99,11 @@ export default function LabelPrinterModal({ product, warehouse = null, onClose }
               options={[{ value: "zpl", label: "Zebra (ZPL)" }, { value: "escpos", label: "Printer thermal (ESC/POS)" }]} /></label>
           <label className="block"><span className="field-label">Jumlah label</span>
             <input data-testid="qty-input" type="number" min="1" max="100" value={qty} onChange={(e) => setQty(e.target.value)} className="field w-full tabular-nums" /></label>
+          {gudang.length > 0 && <label className="block sm:col-span-2"><span className="field-label">Gudang di label (boleh kosong)</span>
+            <KNSelect data-testid="label-gudang" value={gudangId} onValueChange={setGudangId} className="field w-full"
+              options={[{ value: "", label: "Tanpa nama gudang" }, ...gudang.map((g) => ({ value: g.id, label: [g.name, g.code].filter(Boolean).join(", ") }))]} /></label>}
         </div>
+        <p className="text-fs-12 text-kn-text-2">Harga dan nama di label mengikuti PT yang sedang dipilih di kepala aplikasi.</p>
         <ErrorNotice message={error} testId="error-message" />
         {labelData && (
           <div data-testid="label-result" className="space-y-2">

@@ -181,7 +181,8 @@ async def confirm_measure(roll_id: str, payload: ConfirmMeasureIn, request: Requ
                             if flagged else "Dalam toleransi."), "confirmed_by": actor["name"],
                 "confirmed_at": now_iso()}
     from services.receiving_roll_service import conv_qty, uom_engine
-    product = await db.products.find_one({"id": roll.get("product_id")}, {"_id": 0}) or {"base_unit": base_unit}
+    from services.receiving_uom_service import barang_tugas
+    product = await barang_tugas({**task, "product_id": roll.get("product_id")}) or {"base_unit": base_unit}   # PP-11 — isi satuan menurut PO
     new_task_qty = round(act_wt if task_unit.lower() == "kg"
                          else conv_qty(product, act_len, base_unit, task_unit, await uom_engine()), 2)  # IX-13
     prev_task_qty = float(roll.get("actual_task_qty") if roll.get("actual_task_qty") is not None

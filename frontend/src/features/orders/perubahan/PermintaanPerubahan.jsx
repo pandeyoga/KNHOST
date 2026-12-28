@@ -21,7 +21,7 @@ import { apiErrorText } from "../../../utils/apiError";
 import BarisPesananUbah from "./BarisPesananUbah";
 import BuktiUnggah from "./BuktiUnggah";
 import DampakPerubahan from "./DampakPerubahan";
-import { kepalaBerubah, PembayaranUbah, PengirimanUbah, useTempatPesananUbah } from "./PengirimanUbah";
+import { kepalaBerubah, PajakUbah, PembayaranUbah, PengirimanUbah, useTempatPesananUbah } from "./PengirimanUbah";
 import { adaPerubahan, ajukanPerubahan, daftarNama, konteksPerubahan, perluPenyetujuVersi, pesananBerubah, pratinjauPerubahan, susunPermintaan, unggahBukti } from "./perubahanApi";
 
 const JUDUL = "Permintaan perubahan";
@@ -187,6 +187,7 @@ export default function PermintaanPerubahan({ order: asal, onClose, onDone, test
                 <DecimalInput data-testid="ubah-diskon-pesanan" suffix="%" value={diskonPesanan ?? (order.order_discount_percent || 0)} onChange={setDiskonPesanan} /></label>)}
             {!hargaSaja && pelanggan && <PengirimanUbah order={order} isian={isian} setIsian={setIsian} pelanggan={pelanggan} setPelanggan={setPelanggan} tempat={tempat} />}
             {bolehTermin && <PembayaranUbah order={order} isian={isian} setIsian={setIsian} konteks={konteks} termin={termin} />}
+            {!hargaSaja && konteks.can.tax && <PajakUbah order={order} isian={isian} setIsian={setIsian} faktur={konteks.invoice?.number} />}
             <section aria-labelledby="ubah-alasan-judul">
               <h4 id="ubah-alasan-judul" className="mb-2 text-fs-14 font-semibold text-kn-text">Alasan dan bukti</h4>
               <div className="grid gap-3 sm:grid-cols-2">

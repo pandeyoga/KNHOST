@@ -87,14 +87,26 @@ def _validate(source: Dict[str, Any], target: Dict[str, Any]) -> None:
         raise MergeError(400, "Penggabungan hanya untuk pelanggan di badan usaha yang sama.")
 
 
-async def _price_clash(src: str, tgt: str) -> list:
-    sp = {p["product_id"] async for p in db.customer_prices.find(
-        {"customer_id": src, "status": ACTIVE_PRICE}, {"_id": 0, "product_id": 1})}
-    if not sp:
-        return []
-    tp = {p["product_id"] async for p in db.customer_prices.find(
-        {"customer_id": tgt, "status": ACTIVE_PRICE, "product_id": {"$in": list(sp)}}, {"_id": 0, "product_id": 1})}
-    return sorted(tp)
+async def _price_clash(src: str, tgt: str) -> List[Dict[str, Any]]:
+    """Barang yang harganya tetap di KEDUA toko, dari Harga per Pelanggan dan harga khusus seterusnya (PG-757): sesudah digabung hanya satu yang
+    berlaku, jadi orangnya yang memilih. → [{product_id, nama, entity_id, sumber, target}]."""
+    from core_utils import now_iso
+    from services import price_approval_service as pas
+    from services.harga_masa import sudah_berakhir
+    now = now_iso()
+
+    async def harga(cid: str) -> Dict[tuple, Dict[str, Any]]:
+        out: Dict[tuple, Dict[str, Any]] = {}
+        async for p in db.customer_prices.find({"customer_id": cid, "status": ACTIVE_PRICE}, {"_id": 0}):
+            if not sudah_berakhir(p.get("valid_until") or "", now):
+                out[(p.get("entity_id") or "", p["product_id"])] = {"nama": p.get("product_name") or p.get("sku"), "harga": p.get("sell_price")}
+        async for p in db.price_approvals.find({**pas.STANDING, "customer_id": cid}, {"_id": 0}):
+            if not sudah_berakhir(p.get("valid_until") or "", now):   # harga khusus menang atas harga pelanggan
+                out[(p.get("entity_id") or "", p["product_id"])] = {"nama": p.get("product_name") or p.get("sku"), "harga": p.get("requested_price")}
+        return out
+    a, b = await harga(src), await harga(tgt)
+    return [{"product_id": k[1], "entity_id": k[0], "nama": a[k]["nama"] or k[1], "sumber": float(a[k]["harga"] or 0), "target": float(b[k]["harga"] or 0)}
+            for k in sorted(a.keys() & b.keys())]
 
 
 def _label(c: Dict[str, Any]) -> str:
@@ -136,8 +148,10 @@ async def _hambatan(source: Dict[str, Any], target: Dict[str, Any]) -> tuple:
             out.append(pesan)
     clash = await _price_clash(src, tgt)
     if clash:
-        out.append("Kedua pelanggan punya harga khusus aktif untuk produk yang sama "
-                   f"({', '.join(clash)}). Tutup salah satu dulu.")
+        from core_utils import rupiah
+        contoh = "; ".join(f"{c['nama']} {rupiah(c['sumber'])} dan {rupiah(c['target'])}" for c in clash[:5])
+        out.append(f"Kedua pelanggan punya harga sendiri untuk {len(clash)} barang yang sama ({contoh}{'; dan lainnya' if len(clash) > 5 else ''}). "
+                   "Nonaktifkan salah satunya di Harga per Pelanggan dulu.")
     terbuka = [set(await db[COLL_REQ].distinct("entity_id", {"customer_id": c, "status": ST_DIAJUKAN}))
                for c in (src, tgt)]
     pts = sorted(e for e in terbuka[0] & terbuka[1] if e)
@@ -159,7 +173,7 @@ async def preview(source: Dict[str, Any], target: Dict[str, Any]) -> Dict[str, A
             "titipan": await cds.rencana_gabung(source["id"]),
             "saldo_dihapus": await db.customer_balances.count_documents({"customer_id": source["id"]}),
             "tidak_ditulis_ulang": dict(refs.TIDAK_DITULIS_ULANG),
-            "price_conflicts": clash, "hambatan": hambatan, "can_merge": not hambatan}
+            "price_conflicts": [c["product_id"] for c in clash], "harga_bentrok": clash, "hambatan": hambatan, "can_merge": not hambatan}
 
 
 # ─── Langkah gabung (masing-masing idempoten) ────────────────────────────────────────────────────────────────────

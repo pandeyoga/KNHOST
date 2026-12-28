@@ -18,7 +18,7 @@
  * Mesinnya diekspor (`useSettingsBrowser` + `SettingsBrowser`) supaya tiap kelompok menu domain merender Pusat
  * Pengaturan yang DIKUNCI ke kelompok registrinya (`SettingsGroupView` / `settings-cfg-*`) dan Komisi & Insentif
  * merender kunci `commission.*` (D-03) — satu mesin, tanpa salinan form. Kunci komisi disembunyikan di tempat lain
- * (+ tautan) supaya tidak tampil ganda. Tab "Koreksi Harga" pindah ke Produk & Harga (`price-corrections`).
+ * (+ tautan) supaya tidak tampil ganda. Tab "Koreksi Harga" dilebur ke Produk & Harga › Harga per PT (PP-09).
  * Sumber data: /api/config/registry · /effective · /explain · /simulate · /values · /values/reset · /history · /health
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -102,7 +102,7 @@ export function useSettingsBrowser({
   const [scopeId, setScopeId] = useState(singleEntity);
   const [health, setHealth] = useState({});       // key -> row wiring
   // Kemampuan NYATA user menurut server (GET /api/config/registry → caps), bukan tebakan dari role.
-  const [caps, setCaps] = useState({ settings_manage: false, impact_apply: false });
+  const [caps, setCaps] = useState({ settings_manage: false });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   // KF-T1 — server menolak membaca (403): keadaan kosong berpesan, bukan galat merah + "Coba lagi".
@@ -173,7 +173,7 @@ export function useSettingsBrowser({
           counts.current = c;
         }
         setGroups(reg.groups || []);
-        setCaps(reg.caps || { settings_manage: false, impact_apply: false });
+        setCaps(reg.caps || { settings_manage: false });
         if (reg.caps && !reg.caps.global_write && singleEntity) { setScopeType("entity"); setScopeId(singleEntity); }
         const first = (reg.groups || []).find((g) => (!allow || allow.has(g.id))
           && (!counts.current || counts.current[g.id] > 0));
@@ -433,10 +433,7 @@ export default function SettingsHub({
       {tab === "settings" ? (
         <>
           <SettingsBrowser s={s} entities={entities} excludeLink={COMMISSION_LINK} />
-          {s.caps.impact_apply ? (
-            <LinkCard testId="cfg-price-corrections-link" icon={Wand2} what="Koreksi Harga"
-              where="Produk & Harga › Koreksi Harga" view="price-corrections" hideWhenDenied />
-          ) : null}
+          <LinkCard testId="cfg-price-corrections-link" icon={Wand2} what="Harga jual barang" where="Produk & Harga › Harga per PT" view="pricelist" hideWhenDenied />
         </>
       ) : null}
 

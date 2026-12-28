@@ -149,7 +149,7 @@ export default function APSupplierDetail({ detail, loading, error, onRetry, curr
                       onChange={(e) => setPilih((p) => ({ ...p, [b.bill_id]: e.target.checked }))} data-testid={`ap-detail-check-${b.bill_id}`} />
                     : <span />) },
                   { key: "bill_number", header: "Tagihan", mobile: "title", render: (b) => (
-                    <DocLink docType="vendor_bill" docId={b.bill_id} number={b.bill_number} entityId={b.entity_id} perms={perms}
+                    <DocLink docType={b.jenis === "biaya_masuk" ? "landed_cost" : "vendor_bill"} docId={b.bill_id} number={b.bill_number} entityId={b.entity_id} perms={perms}
                       className="font-semibold" testId={`ap-detail-bill-doc-${b.bill_id}`} />) },
                   { key: "supplier_invoice_no", header: "Faktur pemasok", mobile: "subtitle", lebar: 150, render: (b) => b.supplier_invoice_no || "–" },
                   { key: "po_number", header: "PO", render: (b) => b.po_number || "–" },
@@ -161,11 +161,13 @@ export default function APSupplierDetail({ detail, loading, error, onRetry, curr
                 ]}
                 cardFields={2} stickyActions
                 actions={(b) => (<span className="inline-flex items-center gap-1.5">
-                  {b.bill_id && <Jejak docType="vendor_bill" id={b.bill_id} number={b.bill_number} testId={`ap-detail-bill-trace-${b.bill_id}`} />}
+                  {b.bill_id && <Jejak docType={b.jenis === "biaya_masuk" ? "landed_cost" : "vendor_bill"} id={b.bill_id} number={b.bill_number} testId={`ap-detail-bill-trace-${b.bill_id}`} />}
                   {b.contra_bon ? (
                     <span className="text-fs-13 text-kn-text-2" data-testid={`ap-detail-held-${b.bill_id}`}>
                       Bayar lewat kontrabon{b.contra_bon.number ? ` ${b.contra_bon.number}` : ""}
                     </span>
+                  ) : b.jenis === "biaya_masuk" ? (
+                    <span className="text-fs-13 text-kn-text-2" data-testid={`ap-detail-lcv-${b.bill_id}`}>Bayar di Biaya Masuk</span>
                   ) : canPayBill ? (
                     <Button kecil disabled={allPt} testId={`ap-detail-pay-${b.bill_id}`} onClick={() => onPayOne?.({ type: "vendor_bill", id: b.bill_id })}>Bayar</Button>
                   ) : null}
@@ -216,8 +218,8 @@ export default function APSupplierDetail({ detail, loading, error, onRetry, curr
                       { key: "date", header: "Tanggal", mobile: "subtitle", render: (c) => (c.date ? formatDate(c.date) : "–") },
                       { key: "amount", header: "Sisa belum dipotong (Rp)", align: "right", mobile: "amount", render: (c) => <Angka v={c.amount} tebal /> },
                     ]} />
-                  <p className="mt-1 text-fs-12 text-kn-text-2">Nota debit dipotong lewat kontrabon (Hutang › Kontrabon). Uang muka
-                    dipotong otomatis saat membayar tagihan berikutnya pemasok ini di PT yang sama, atau lewat kontrabon.</p>
+                  <p className="mt-1 text-fs-12 text-kn-text-2">Dipotong otomatis saat membayar tagihan atau kontrabon berikutnya pemasok ini di PT
+                    yang sama: nota debit lebih dulu, lalu uang muka.</p>
                 </>
               )}
             </Bagian>

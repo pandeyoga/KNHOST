@@ -77,14 +77,21 @@ async def test_pengingat_antar_pt_dan_nomor_lot_memakai_hari_wib(db):
 
 # ── termin nonaktif ─────────────────────────────────────────────────────────────
 async def test_dokumen_lama_tetap_memakai_jangka_waktu_termin_nonaktif(db):
-    from services import alert_service as al, contra_bon_service as cbs
+    from services import contra_bon_service as cbs
+    from services.report_basis import hari_termin_pemasok   # PP-22 — lonceng memakai jatuh tempo yang sama dengan daftar hutang
+    pemasok = {}
+
+    async def lonceng(k):
+        pemasok[k] = _id("sup")
+        await db.suppliers.insert_one({"id": pemasok[k], "name": "Pemasok termin", "status": "active", "payment_term_code": k})
+        return await hari_termin_pemasok(pemasok[k], KSC)
     kode = await _termin(db, 45)
     assert await cbs._term_days({"payment_term_code": kode}, KSC) == 45
-    assert (await al._term_days_map(KSC))[kode] == 45
+    assert await lonceng(kode) == 45
     # Lapisan PT nonaktif tidak menutupi termin grup yang masih dipakai.
     grup = await _termin(db, 30, aktif=True)
     await _termin(db, 60, pt=KSC, kode=grup)
-    assert (await al._term_days_map(KSC))[grup] == 30 and await cbs._term_days({"payment_term_code": grup}, KSC) == 30
+    assert await lonceng(grup) == 30 and await cbs._term_days({"payment_term_code": grup}, KSC) == 30
 
 
 async def test_kontrak_pemasok_baru_tidak_memakai_termin_nonaktif(klien, db, kepala_admin):

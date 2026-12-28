@@ -6,7 +6,6 @@ import ErrorNotice from "../../components/ErrorNotice";
 import ListToolbar from "../../components/ListToolbar";
 import SearchInput from "../../components/SearchInput";
 import { isSampleCart } from "../../utils/sampleOrder";
-import { convFactor } from "../../utils/uom";
 import { formatCurrency } from "../../utils/formatters";
 import { groupByTemplate } from "../../utils/variants";
 import { entityFullById } from "../../utils/entityLabel";
@@ -27,7 +26,7 @@ import TombolEkatalog from "./ekatalog/TombolEkatalog";   // G8-A
 import ProductQuickView from "../../components/ProductQuickView";
 import SupersedeHint from "../../components/SupersedeHint";   // PREP-A
 import { ambilPelanggan, saringanKatalog, useKatalog, useSaringanKatalog } from "../../hooks/useKatalog";
-import { useEffectivePrices, pickPrice } from "../../hooks/useEffectivePrices";
+import { hargaBaris, useEffectivePrices } from "../../hooks/useEffectivePrices";
 import { categoryOf } from "../../config/roles";
 
 /** M6 (pemilik 16 Nov) — plafon kredit pelanggan terpilih di bilah POS: plafon · terpakai · sisa (mesin gerbang kredit
@@ -132,14 +131,7 @@ export function SalesPortal({
       const sp = Number(item.sample_price) > 0 ? Number(item.sample_price) : (Number(item.sample_unit_price) > 0 ? Number(item.sample_unit_price) : (item.product.price || 0));
       return s + sp * (item.quantity || 0);
     }
-    const factor = convFactor(item.product, item.unit || item.product.base_unit) ?? 1;
-    // Harga dasar = harga EFEKTIF pelanggan (bukan lagi harga umum produk).
-    const entry = pickPrice(specialMap[item.product.id], item.quantity);
-    const basePrice = entry ? Number(entry.price) : (item.product.price || 0);
-    const unit = entry?.has_special
-      ? Number(entry.price)
-      : Math.round(basePrice * factor * 100) / 100;
-    return s + unit * (item.quantity || 0);
+    return s + hargaBaris(item, specialMap).harga * (item.quantity || 0);   // harga EFEKTIF pelanggan, bukan harga umum produk
   }, 0);
 
   // Pilihan pelanggan untuk bilah atas (sekalian set alamat utama supaya checkout

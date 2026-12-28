@@ -189,8 +189,9 @@ export default function AdminView({
     setProductError(""); setSavingProduct(true);
     // Fase A — form TIDAK direset bila server menolak supaya isian pengguna tidak hilang & pesan validasi terbaca.
     // KODE (22 Des) — tab ini hanya MENGUBAH produk; produk baru lahir dari Induk Artikel (kode dibuat otomatis).
-    const { image, ...isi } = product;   // G1-H — foto dari galeri tidak dikirim balik: server menolak isian yang tidak disimpannya
-    const res = await onAdminPatch("products", editingProductId, image === fotoAwal.current ? isi : product);
+    const { image, price: _harga, ...isi } = product;   // PP-08 (A13) — harga diganti di Harga per PT, tidak dikirim dari sini
+    // G1-H — foto dari galeri tidak dikirim balik: server menolak isian yang tidak disimpannya
+    const res = await onAdminPatch("products", editingProductId, image === fotoAwal.current ? isi : { ...isi, image });
     setSavingProduct(false);
     if (res && res.ok === false) { setProductError(res.error || "Gagal menyimpan produk."); return; }
     resetProductForm();
@@ -315,7 +316,7 @@ export default function AdminView({
           open={showCreateForm && tab !== "customers"}
           onClose={() => setShowCreateForm(false)}
           title={editingProductId ? "Ubah Produk" : `Buat ${TAB_SINGULAR[tab] || "Data Master"}`}
-          subtitle={tab === "products" ? "Data induk produk. Harga di sini = harga dasar untuk pesanan BARU; pesanan yang sudah dibuat tidak berubah." : ""}
+          subtitle={tab === "products" ? "Data induk produk. Harganya diganti di Harga per PT." : ""}
           icon={Plus}
           size="md"
           testId="admin-create-form"
@@ -326,6 +327,8 @@ export default function AdminView({
               product={product}
               setProduct={setProduct}
               editingProductId={editingProductId}
+              permissions={currentUser?.permissions}
+              onHarga={() => { setShowCreateForm(false); resetProductForm(); onReload?.(); }}
               productError={productError}
               saving={savingProduct}
               categoryOptions={categoryOptions}
@@ -368,7 +371,7 @@ export default function AdminView({
                   {" "}<b>pemasok</b> = kode singkat pemasok (mis. ABC) atau kode SUP-…, ditambah name, color, grade, price seperti biasa.</p>
                 <p><b>induk</b> (opsional): baris dengan isi induk yang sama menjadi satu artikel: tiap warna jadi varian, grade selain A menambah varian grade.
                   Isi kode artikel yang sudah ada (mis. <span className="font-mono">KF-WV26000001-L-ABC</span>) untuk menambah varian ke induk itu; warnanya harus sudah ada di induk.</p>
-                <p><b>Memperbarui produk</b>: isi <b>sku</b> dengan kode produk sekarang atau kode lamanya; kodenya tidak berubah. Cukup isi kolom yang mau diganti. Status dan foto dari galeri tidak bisa diganti lewat impor. SKU yang tidak dikenal ditolak (tidak membuat produk baru).</p>
+                <p><b>Memperbarui produk</b>: isi <b>sku</b> dengan kode produk sekarang atau kode lamanya; kodenya tidak berubah. Cukup isi kolom yang mau diganti. Harga, status, dan foto dari galeri tidak bisa diganti lewat impor; harga diganti di Harga per PT. SKU yang tidak dikenal ditolak (tidak membuat produk baru).</p>
               </div>
             )}
             <input key={currentResource} data-testid="admin-import-file-input" className="field" type="file" accept=".csv,.xlsx" onChange={(e) => { setImportFile(e.target.files?.[0] || null); setImportPreview(null); }} />

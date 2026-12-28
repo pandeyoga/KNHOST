@@ -236,7 +236,8 @@ async def save_product(product, *, actor="System", existing=None, entity_id="", 
             checked = dr.validate_product(doc, existing or {"lebar": parent.get("lebar")})
             if checked['errors']:
                 raise HTTPException(400, ' '.join(checked['errors']))
-            doc.update(needs_review=checked['needs_review'], needs_review_reasons=checked['needs_review_reasons'])
+            alasan = [*(rnd_gate.alasan_menunggu_harga(existing) if existing else []), *checked['needs_review_reasons']]   # PG-085 — dilepas lewat harganya
+            doc.update(needs_review=bool(alasan), needs_review_reasons=alasan)
         await check_duplicate(doc)
         # KODE (satu pintu) — SKU baru di induk berkode baru SELALU dari penyusun kode (isian `sku` pemanggil tidak
         # dipakai), sesudah semua validasi, di dalam kunci induk; kategori, pemasok & asal diwarisi dari induk.

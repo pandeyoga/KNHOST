@@ -361,25 +361,50 @@ def ap_aging_labels(batas: Optional[List[int]] = None) -> List[Dict[str, str]]:
     return [{"key": "not_due", "label": AP_AGING_LABELS["not_due"]}] + rb.judul_kelompok(e, AP_AGING_KEYS[1:])
 
 
-async def open_payables(scope_q: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """PK-41 + MN-T3 (D1) — SATU pembaca tagihan berhutang yang masih bersisa, dipakai ringkasan Hutang › Tagihan
-    (`GET /vendor-bills/payables/summary`) dan kartu pemasok (`GET /suppliers/{id}/360` › `payables`).
+#: Status kontrabon yang jadwal bayarnya sudah disepakati: selama dipegangnya, tagihannya jatuh tempo menurut jadwal itu.
+KONTRABON_TERJADWAL = ("approved", "scheduled_payment")
 
-    `scope_q` = saringan PT/pemasok dari pemanggil (sudah lewat `resolve_list_scope`). Tiap butir: `bill`, `fin`
-    (`bill_financials`), `due` (jatuh tempo `YYYY-MM-DD` atau None), `basis`, `days` (hari lewat jatuh tempo, WIB)."""
+
+async def pemegang_kontrabon(bill_ids: List[str]) -> Dict[str, Dict[str, Any]]:
+    """{id tagihan: {id, number, status, jadwal}} kontrabon aktif yang memegangnya (`contra_bon_service.active_holder_of`). `jadwal` =
+    tanggal bayar yang disepakati, kosong selama kontrabonnya masih draf, diajukan, atau disengketakan."""
+    out: Dict[str, Dict[str, Any]] = {}
+    for i in range(0, len(bill_ids), 1000):
+        potong = bill_ids[i:i + 1000]
+        async for cb in db.contra_bons.find({"bills.bill_id": {"$in": potong}, "status": {"$nin": ["paid", "cancelled"]}},
+                                            {"_id": 0, "id": 1, "number": 1, "status": 1, "due_date": 1, "schedule.planned_payment_date": 1, "bills.bill_id": 1}):
+            jadwal = str((cb.get("schedule") or {}).get("planned_payment_date") or cb.get("due_date") or "")[:10] if cb.get("status") in KONTRABON_TERJADWAL else ""
+            for b in cb.get("bills") or []:
+                out[b.get("bill_id") or ""] = {"id": cb.get("id") or "", "number": cb.get("number") or "", "status": cb.get("status") or "", "jadwal": jadwal}
+    return out
+
+
+async def open_payables(scope_q: Optional[Dict[str, Any]] = None, *, biaya_masuk: bool = True) -> List[Dict[str, Any]]:
+    """PP-22 — SATU daftar hutang terbuka ke pihak luar. Semua pembaca memakainya: Hutang › Tagihan, Hutang per Pemasok, kartu pemasok dan mitra,
+    calon kontrabon, Posisi Keuangan, arus kas, meja, lonceng, cek buku pembantu, dan Tanya KN (penjaga `verify_hutang_terbuka.py`).
+
+    `scope_q` = saringan PT/pemasok/jenis dari pemanggil (sudah lewat `resolve_list_scope`). Tiap butir: `bill`, `fin` (`bill_financials`), `due`
+    (jatuh tempo `YYYY-MM-DD` atau None), `basis`, `days` (hari lewat jatuh tempo, WIB), `jenis` (`tagihan` | `biaya_masuk`), `kontrabon`.
+
+    * Hanya yang sudah menjadi hutang (`PAYABLE_BILL_STATUSES`) dan masih bersisa: tagihan bernilai nol, yang belum disetujui, yang menunggu
+      faktur, dan sisa yang ditutup keputusan selisih bukan hutang. Dibayar dengan giro = dibayar, sejak gironya dicatat keluar.
+    * Jatuh tempo = jadwal kontrabon yang memegangnya (`basis: "kontrabon"`), atau yang tertulis di tagihan, atau tanggal tagihan + termin.
+    * Voucher biaya masuk yang disetujui ikut (`biaya_masuk`): hutang ke ekspedisi dan bea cukai menambah akun yang sama. Bentuknya disamakan
+      dengan tagihan (`bill_type: "landed_cost"`); bayarnya di Biaya Masuk."""
     from services import report_basis as rb
-    q: Dict[str, Any] = {"status": {"$in": sorted(PAYABLE_BILL_STATUSES)}, "payment_status": {"$ne": "paid"},
-                         **(scope_q or {})}
-    today = rb.tanggal_buku()
-    term_cache: Dict[str, int] = {}
-    out: List[Dict[str, Any]] = []
-    async for b in db.vendor_bills.find(q, {"_id": 0}):
-        fin = bill_financials(b)
-        if fin["outstanding"] <= 0.01:
-            continue
-        due, basis = await rb.jatuh_tempo_tagihan(b, term_cache)
-        out.append({"bill": b, "fin": fin, "due": due, "basis": basis,
-                    "days": rb.hari_antara(due, today) if due else 0})
+    q: Dict[str, Any] = {"status": {"$in": sorted(PAYABLE_BILL_STATUSES)}, "payment_status": {"$ne": "paid"}, **(scope_q or {})}
+    baris = [(b, bill_financials(b), "tagihan") async for b in db.vendor_bills.find(q, {"_id": 0})]
+    if biaya_masuk:
+        from services.landed_cost_service import voucher_berhutang
+        baris += [(v, fin, "biaya_masuk") for v, fin in await voucher_berhutang(scope_q or {})]
+    baris = [x for x in baris if x[1]["outstanding"] > 0.01]
+    pemegang = await pemegang_kontrabon([b.get("id") or "" for b, _fin, jenis in baris if jenis == "tagihan"])
+    today, term_cache, out = rb.tanggal_buku(), {}, []
+    for b, fin, jenis in baris:
+        kontrabon = pemegang.get(b.get("id") or "") if jenis == "tagihan" else None
+        due, basis = (kontrabon["jadwal"], "kontrabon") if kontrabon and kontrabon["jadwal"] else await rb.jatuh_tempo_tagihan(b, term_cache)
+        out.append({"bill": b, "fin": fin, "due": due, "basis": basis, "days": rb.hari_antara(due, today) if due else 0, "jenis": jenis,
+                    "kontrabon": kontrabon})
     return out
 
 
@@ -487,7 +512,7 @@ async def build_billing_context(po: Dict[str, Any]) -> Dict[str, Any]:
 # ═════════════════════════════════════════════════════════════════════════════
 #  PK-28 (IV-03) — retur sebelum ditagih, nilai GR/IR faktur, sisa GR/IR per PO
 # ═════════════════════════════════════════════════════════════════════════════
-async def _qty_in_po_unit(po_line: Dict[str, Any], item: Dict[str, Any]) -> float:
+async def _qty_in_po_unit(po_line: Dict[str, Any], item: Dict[str, Any], po_id: str) -> float:
     """Qty baris retur (satuan dasar produk) → satuan baris PO: `quantity_input` bila `unit_input` = satuan PO, qty
     apa adanya bila satuannya sama, selain itu konversi master satuan (`uom_service.convert`)."""
     from services import uom_service as _u
@@ -499,7 +524,7 @@ async def _qty_in_po_unit(po_line: Dict[str, Any], item: Dict[str, Any]) -> floa
     if not po_unit or not unit or unit == po_unit:
         return qty
     prod = await db.products.find_one({"id": item.get("product_id")}, {"_id": 0}) or {}
-    return float(_u.convert(prod, qty, unit, po_unit, await _u.load_fixed_factors(), precision=4))
+    return float(_u.convert(_u.menurut_baris(prod, await _u.berpatokan(po_line, prod, po_id)), qty, unit, po_unit, await _u.load_fixed_factors(), precision=4))
 
 
 async def retur_sebelum_ditagih(rets: List[Dict[str, Any]]) -> set:
@@ -543,7 +568,7 @@ async def returned_unbilled_map(po_id: str) -> Dict[str, float]:
                 bagian = float(it.get("qty_belum_ditagih") or 0) / qty if qty else 0.0
             if bagian > 0:
                 k = line_key(po, it)
-                out[k] = out.get(k, 0.0) + await _qty_in_po_unit(lines.get(k) or {}, it) * bagian
+                out[k] = out.get(k, 0.0) + await _qty_in_po_unit(lines.get(k) or {}, it, po_id) * bagian
     return {k: round(v, 4) for k, v in out.items()}
 
 
@@ -556,12 +581,14 @@ async def grir_fields(bill: Dict[str, Any]) -> Dict[str, Any]:
     beserta PPN itu (`ppn_di_barang`), bukan menyisakannya seolah selisih harga."""
     if not bill.get("po_id") or bill.get("bill_type") in ("campaign_expense", "makloon_service"):
         return {}
+    from services.po_persetujuan import po_berlaku
     from services.po_pricing import KOLOM, barang_termasuk_ppn, po_line_net_unit_price, tanpa_ppn
     bagi, per_po = bagi_per_po(bill), []
     for pid in po_tagihan(bill):
         po = await db.purchase_orders.find_one({"id": pid}, {**KOLOM, "grand_total": 1})
         if not po:
             return {}
+        po = po_berlaku(po)
         nilai = round(sum(float(it.get("billed_qty", it.get("quantity", 0)) or 0)
                           * po_line_net_unit_price(po, product_id=it.get("product_id") or "", line_id=it.get("po_line_id") or "")
                           for it in baris_po(bill, pid)), 2)

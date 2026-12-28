@@ -319,8 +319,10 @@ async def test_PK41_U10_hutang_belum_jatuh_tempo_dan_pencocokan(klien, adm, db):
         "amount_paid": 0.0, "provider_name": "Ekspedisi U10", "created_at": now_iso()})
     await _je(eid, tanggal_buku(), [("1-1300", 10 * RB, 0), ("2-1100", 0, 10 * RB)], "landed_cost", "lcv_pk41_u10")
     j = await _get(klien, await adm(eid), "/api/vendor-bills/payables/summary", entity_id=eid)
-    assert (j["aging"]["not_due"], j["aging"]["1-30"], j["total_outstanding"]) == (100 * RB, 0, 100 * RB)
-    (b,) = j["bills"]
+    # PP-22 (PG-536) — total hutang memuat biaya masuknya juga: 100 + 10; dulu hanya disebut di baris pencocokan.
+    assert (j["aging"]["not_due"], j["aging"]["1-30"], j["total_outstanding"]) == (110 * RB, 0, 110 * RB)
+    lcv, b = j["bills"]
+    assert (lcv["jenis"], lcv["bill_number"], lcv["outstanding"], b["jenis"]) == ("biaya_masuk", "LC-U10", 10 * RB, "tagihan")
     assert (b["days_past_due"], b["aging_bucket"], b["aging_label"], b["due_basis"]) == (
         -20, "not_due", "Belum jatuh tempo", "due_date")
     assert j["reconciliation"] == {"bills_outstanding": 100 * RB, "landed_cost_outstanding": 10 * RB,

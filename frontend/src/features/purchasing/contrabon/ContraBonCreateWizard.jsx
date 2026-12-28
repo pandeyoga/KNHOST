@@ -46,6 +46,7 @@ export default function ContraBonCreateWizard({ suppliers, presetSupplierId, sel
   const [amounts, setAmounts] = useState({});        // bill_id -> nominal (opsional)
   const [credPick, setCredPick] = useState({});      // ref_id -> true (potongan otomatis)
   const [credAmt, setCredAmt] = useState({});        // ref_id -> nominal (opsional)
+  const [potonganDiubah, setPotonganDiubah] = useState(false);
   const [cycleDate, setCycleDate] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [pic, setPic] = useState("");
@@ -87,6 +88,7 @@ export default function ContraBonCreateWizard({ suppliers, presetSupplierId, sel
       setAmounts({});
       setCredPick({});
       setCredAmt({});
+      setPotonganDiubah(false);
     } catch (e) {
       setPrep(null);
       setErr(apiErrorText(e));
@@ -105,6 +107,24 @@ export default function ContraBonCreateWizard({ suppliers, presetSupplierId, sel
   const creditCount = creditList.length;
   const takenCredits = creditList.filter((c) => credPick[c.ref_id]);
   const creditsTotal = sumMoney(takenCredits.map((c) => (credAmt[c.ref_id] === undefined || credAmt[c.ref_id] === "" ? c.amount : credAmt[c.ref_id])));
+  // PP-13 (PG-519) — nota debit dan uang muka yang tersedia dicentang lebih dulu, seperti fakturnya, sampai sebesar nilai fakturnya; petugas
+  // tinggal membatalkan yang ditunda. Berhenti begitu potongannya diubah orang.
+  useEffect(() => {
+    if (!prep || potonganDiubah || isMasked(chosenTotal)) return;
+    const otomatis = prep.potong_otomatis || {};
+    let ruang = Math.round(Number(chosenTotal || 0) * 100);
+    const pilih = {}; const nominal = {};
+    [...(otomatis.nota_debit === false ? [] : prep.credits?.purchase_returns || []), ...(otomatis.uang_muka === false ? [] : prep.credits?.supplier_advances || [])]
+      .filter((c) => !c.ap_ledger || c.ap_ledger === (chosen[0]?.ap_ledger || "usaha")).forEach((c) => {
+        const ambil = Math.min(ruang, Math.round(Number(c.amount || 0) * 100));
+        if (!(ambil > 0)) return;
+        pilih[c.ref_id] = true;
+        if (ambil < Math.round(Number(c.amount || 0) * 100)) nominal[c.ref_id] = String(ambil / 100);
+        ruang -= ambil;
+      });
+    setCredPick(pilih); setCredAmt(nominal);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prep, chosenTotal, potonganDiubah]);
   const selisih = diffMoney(chosenTotal, creditsTotal);
   const netAfter = isMasked(selisih) ? selisih : Math.round(selisih * 100) / 100;
 
@@ -365,8 +385,8 @@ export default function ContraBonCreateWizard({ suppliers, presetSupplierId, sel
             )}
 
             <WizardCreditPicker credits={creditList} picked={credPick} amounts={credAmt}
-              onTogglePick={(id, on) => setCredPick((st) => ({ ...st, [id]: on }))}
-              onChangeAmount={(id, v) => setCredAmt((st) => ({ ...st, [id]: v }))} />
+              onTogglePick={(id, on) => { setPotonganDiubah(true); setCredPick((st) => ({ ...st, [id]: on })); }}
+              onChangeAmount={(id, v) => { setPotonganDiubah(true); setCredAmt((st) => ({ ...st, [id]: v })); }} />
 
             <p className="text-fs-12 text-kn-text-2" data-testid="cb-create-selected-summary">
               Terpilih <b>{chosen.length}</b> faktur dari <b>{poCount}</b> PO · nilai{" "}

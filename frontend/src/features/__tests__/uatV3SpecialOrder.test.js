@@ -72,17 +72,15 @@ test("HP: OD multi-item menampilkan harga final per item (bukan Rp 0/meter)", as
   act(() => root.unmount());
 });
 
-test("harga khusus tanpa SO = harga langganan (catatan tampil, tanpa pilihan 'pesanan ini saja'); dari SO pilihan tetap ada", async () => {
+test("harga khusus tanpa SO = harga langganan (tanpa pilihan 'pesanan ini saja'); dari SO pilihan tetap ada", async () => {
   const product = { id: "p1", name: "ALICE", price: 44000 };
   const customer = { id: "c1", name: "Toko" };
   let root = await mount(<SpecialPriceRequestForm product={product} customer={customer} />);
-  expect(q("spr-standing-note").textContent).toMatch(/harga langganan/);
   await act(async () => { q("spr-more-toggle").click(); });
   expect(q("spr-standing-toggle")).toBeNull();
   expect(document.body.textContent).toMatch(/Berlaku sampai/);          // berlaku sampai bisa diatur
   act(() => root.unmount());
   root = await mount(<SpecialPriceRequestForm product={product} customer={customer} soId="so1" />);
-  expect(q("spr-standing-note")).toBeNull();
   await act(async () => { q("spr-more-toggle").click(); });
   expect(q("spr-standing-toggle").checked).toBe(false);              // dari SO: bawaan untuk pesanan ini saja
   act(() => root.unmount());

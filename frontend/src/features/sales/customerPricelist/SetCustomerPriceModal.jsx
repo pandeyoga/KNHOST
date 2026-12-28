@@ -19,9 +19,10 @@ import { formatCurrency, formatQty, todayWib } from "../../../utils/formatters";
 import useSimpanUsang from "../../../hooks/useSimpanUsang";
 import { teksBaku } from "../../../utils/decimalInput";
 import { parseMoney } from "../../../utils/parseMoney";
+import { ajukanHargaPelanggan, alasanKurang } from "../../pricing/ajukanHarga";
 
 export default function SetCustomerPriceModal({
-  row, customer, entityId, onClose, onSaved,
+  row, customer, entityId, onClose, onSaved, pengaju = false,   // A14 — hanya boleh mengajukan: alasan & bukti wajib, manajer memutus
 }) {
   const today = todayWib();
   const [price, setPrice] = useState(row.customer_price != null ? teksBaku(row.customer_price) : "");
@@ -32,6 +33,8 @@ export default function SetCustomerPriceModal({
   const [error, setError] = useState("");
   const [floor, setFloor] = useState(null);
   const [checking, setChecking] = useState(false);
+  const [bukti, setBukti] = useState(null);
+  const [alasan, setAlasan] = useState("");   // C16 — hanya diminta bila penjagaan persetujuannya dimatikan
 
   // P1-C — harga pelanggan yang tampil saat layar ini dibuka ikut dikirim: sudah diganti orang lain → diberi tahu dulu.
   const [dilihat] = useState({ sell_price: row.customer_price ?? null });
@@ -64,13 +67,14 @@ export default function SetCustomerPriceModal({
 
   const save = async () => {
     if (!(numPrice > 0)) { setError("Harga jual harus lebih dari 0."); return; }
+    if (pengaju && alasanKurang(note)) { setError("Alasan pengajuan wajib diisi."); return; }
+    if (pengaju && !bukti) { setError("Bukti (tangkapan chat atau penawaran) wajib dilampirkan."); return; }
     setSaving(true); setError(""); usang.lupakan();
     try {
-      const res = await axios.post(`${API}/customer-prices`, {
+      onSaved(await ajukanHargaPelanggan({
         customer_id: customer.id, product_id: row.product_id, sell_price: numPrice,
-        entity_id: entityId, valid_from: validFrom, valid_until: validUntil, note, dilihat: usang.acuan(),
-      });
-      onSaved(res.data);
+        entity_id: entityId, valid_from: validFrom, valid_until: validUntil, note, alasan, dilihat: usang.acuan(),
+      }, bukti));
     } catch (e) {
       if (!usang.tangkap(e)) setError(apiErrorText(e, "Gagal menyimpan harga pelanggan."));
       setSaving(false);
@@ -79,7 +83,7 @@ export default function SetCustomerPriceModal({
 
   return (
     <FormModal open onClose={onClose} title={`Harga pelanggan ${customer.name}`} subtitle={`${row.product_name} (${row.sku})`} testId="cpl-setprice-modal"
-      onSubmit={save} submitTestId="cpl-setprice-save" busy={saving} error={error} usang={usang} submitLabel={willNeedApproval ? "Simpan dan ajukan" : "Simpan harga"}>
+      onSubmit={save} submitTestId="cpl-setprice-save" busy={saving} error={error} usang={usang} submitLabel={pengaju ? "Ajukan" : willNeedApproval ? "Simpan dan ajukan" : "Simpan harga"}>
       <div className="space-y-3">
         <p className="text-fs-14 text-kn-text-2">
           Harga umum {formatCurrency(row.global_price)} per {row.base_unit}{row.entity_price != null && `, harga PT ${formatCurrency(row.entity_price)}`}
@@ -97,14 +101,21 @@ export default function SetCustomerPriceModal({
           <MoneyInput testId="cpl-input-price" placeholder="Contoh: 165.000" value={price} onChange={(v) => setPrice(v)} autoFocus />
           {checking && <span className="mt-1 block text-fs-12 text-kn-text-2">Memeriksa batas bawah…</span>}
         </Field>
-        {willNeedApproval && (
+        {pengaju && <Hint testId="cpl-pengaju">Harga ini diputus manajer. Selama menunggu, toko tetap memakai harga sekarang ({formatCurrency(row.effective_price)}).</Hint>}
+        {row.special_price != null && (
+          <Hint tone="warn" testId="cpl-ganti-khusus">Harga khusus {formatCurrency(row.special_price)} toko ini{row.min_quantity > 0 ? ` (paling sedikit ${formatQty(row.min_quantity)} ${row.base_unit})` : ""} digantikan harga baru ini begitu berlaku.</Hint>
+        )}
+        {!pengaju && willNeedApproval && (
           <Hint tone="warn" testId="cpl-approval-warning">
             <b>Harga ini perlu persetujuan manajer.</b> {(floor.reasons || []).join(" ")} Sesudah disimpan harganya belum berlaku; pengajuannya
             muncul di Persetujuan Harga dan diputuskan manajer atau admin selain Anda.
           </Hint>
         )}
-        {belowNoGuard && <Hint tone="warn" testId="cpl-below-noguard"><b>Di bawah batas, tetapi penjagaan harga sedang dimatikan.</b> Harga langsung berlaku. {floor.summary}</Hint>}
-        {floor && numPrice > 0 && !floor.below_floor && (
+        {belowNoGuard && <>
+          <Hint tone="warn" testId="cpl-below-noguard"><b>Di bawah batas, tetapi penjagaan harga sedang dimatikan.</b> Harga langsung berlaku. {floor.summary}</Hint>
+          <Field label="Alasan (wajib bila di bawah harga pokok)"><input data-testid="cpl-input-alasan" className="field" value={alasan} onChange={(e) => setAlasan(e.target.value)} /></Field>
+        </>}
+        {!pengaju && floor && numPrice > 0 && !floor.below_floor && (
           <p data-testid="cpl-price-ok" className="text-fs-14 text-kn-success-text">
             Aman, langsung berlaku.{floor.margin_pct != null && ` Margin terhadap harga pokok ${formatQty(floor.margin_pct)}%.`}
           </p>
@@ -113,9 +124,14 @@ export default function SetCustomerPriceModal({
           <div><span className="field-label">Berlaku mulai</span><KNDatePicker data-testid="cpl-input-from" value={validFrom} onChange={setValidFrom} /></div>
           <div><span className="field-label">Berlaku sampai (boleh kosong)</span><KNDatePicker data-testid="cpl-input-until" value={validUntil} onChange={setValidUntil} /></div>
         </div>
-        <Field label="Catatan (boleh kosong)">
+        <Field label={pengaju ? "Alasan *" : "Catatan (boleh kosong)"}>
           <input data-testid="cpl-input-note" className="field" placeholder="Contoh: kesepakatan kontrak 2026" value={note} onChange={(e) => setNote(e.target.value)} />
         </Field>
+        {(pengaju || willNeedApproval) && (
+          <Field label={pengaju ? "Bukti chat atau penawaran *" : "Bukti (boleh kosong)"}>
+            <input type="file" accept="image/*,.pdf" data-testid="cpl-input-bukti" className="field" onChange={(e) => setBukti(e.target.files?.[0] || null)} />
+          </Field>
+        )}
       </div>
     </FormModal>
   );

@@ -411,7 +411,7 @@ app.include_router(supplier_contracts.router)
 # Fase E — Barang Supplier (`supplier_items`): peta SKU/nama versi supplier + impor massal
 app.include_router(supplier_items.router)
 # FASE G-0 — Pusat Pengaturan: registry configurable + resolver berlapis + simulator +
-# riwayat + berlaku-sejak + Daftar Dampak (blast-radius picker).
+# riwayat + berlaku-sejak.
 app.include_router(config.router)
 app.include_router(amendments.router)
 app.include_router(payment_plans.router)   # FASE G-2

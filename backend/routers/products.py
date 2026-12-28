@@ -68,7 +68,8 @@ async def list_products(request: Request, orderable_only: bool = False,
     if tanpa_rnd:
         query = {"$and": [query, {"spec_id": {"$in": [None, ""]}}]}
     if orderable_only:   # FASE F (PS-12) — hanya yang SAH dipesan; disaring server supaya hitungan halaman benar
-        query = {"$and": [query, rnd_gate.kueri_orderable()]}
+        berharga = await _varian_berharga(request)
+        query = {"$and": [query, rnd_gate.kueri_orderable(berharga)]}
     berhalaman = is_paged(request)
     if berhalaman:
         from services.katalog_service import lewat_cari
@@ -100,7 +101,7 @@ async def list_products(request: Request, orderable_only: bool = False,
     # FASE F (PS-12) — katalog jual/beli hanya menampilkan produk yang SAH dipesan.
     # Dipakai POS/Sales Portal (`orderable_only=true`); Master Produk tetap melihat semua.
     if orderable_only:
-        products = [p for p in products if rnd_gate.is_orderable(p)]
+        products = [p for p in products if rnd_gate.is_orderable(p) or p["id"] in berharga]
     # F1a — harga jual per-entitas: tampilkan harga efektif entitas aktif (fallback global).
     role = actor.get("role")
     try:
@@ -171,6 +172,13 @@ def _pajak_produk(data: Dict[str, Any]) -> None:
         periksa_pajak_produk(data)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
+
+
+async def _varian_berharga(request: Request) -> set:
+    try:
+        return await rnd_gate.varian_berharga((await entity_ctx(request)).active_entity_id)
+    except HTTPException:   # tanpa konteks PT: tidak ada pengecualian
+        return set()
 
 
 @router.post("/products")
@@ -278,7 +286,8 @@ async def update_product(product_id: str, payload: GenericPatch, request: Reques
                                          uang=("price", "hpp_perkiraan"))   # P1-C (D3)
     if payload.data and not kiriman:   # semua isian yang dikirim tidak diubah penyimpannya
         return catatan_artikel.untuk_layar(safe_doc(existing), manage=True)
-    data = {k: v for k, v in kiriman.items() if k in allowed}
+    pricelist_service.tolak_ganti_harga(existing, kiriman)   # A13 — harga barang yang sudah ada diganti di Harga per PT
+    data = {k: v for k, v in kiriman.items() if k in allowed and k != "price"}
     data.update(catatan_artikel.susun_simpanan(existing, data))
     await master_status.periksa("products", data, product_id)
     _pajak_produk(data)
@@ -301,7 +310,7 @@ async def update_product(product_id: str, payload: GenericPatch, request: Reques
         if (data.pop('image') or None) != (existing.get('image') or None):
             raise HTTPException(400, 'Foto sampul SKU ini diatur di galeri foto variannya, bukan lewat URL gambar.')
     # PS-15/R5 — angka boleh dikirim sebagai teks berkoma ("10,5").
-    for num_field in ("price", "gramasi", "lebar", "kg_per_meter",
+    for num_field in ("gramasi", "lebar", "kg_per_meter",
                       "reorder_point", "reorder_qty"):
         if num_field in data:
             try:
@@ -311,8 +320,8 @@ async def update_product(product_id: str, payload: GenericPatch, request: Reques
     if "reorder_point" in data or "reorder_qty" in data:   # G1-I (X1-12) — titik sendiri, tidak lagi ikut bawaan PT
         data["titik_pesan_sendiri"] = True
     check = _apply_domain(data, existing)
-    data["needs_review"] = check["needs_review"]
-    data["needs_review_reasons"] = check["needs_review_reasons"]
+    data["needs_review_reasons"] = [*rnd_gate.alasan_menunggu_harga(existing), *check["needs_review_reasons"]]   # PG-085 — hanya lepas lewat harganya
+    data["needs_review"] = bool(data["needs_review_reasons"])
     data["updated_at"] = now_iso()
     # PS-20 — normalisasi eksklusivitas bila field dikirim pada patch ini.
     await pexcl.normalize(db, data)

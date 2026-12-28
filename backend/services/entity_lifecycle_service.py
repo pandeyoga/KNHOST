@@ -267,21 +267,18 @@ async def _open_balances(entity_id: str) -> List[Dict[str, Any]]:
     """Saldo yang masih hidup — KP-T2 (KP-22): dari buku pembantunya masing-masing.
 
     piutang = umur piutang PT (`ar_aging_service.aging_report`, pesanan batal/lunas tidak ikut — dulu Σ semua pesanan);
-    hutang = Σ sisa tagihan pemasok `posted` (`vendor_bill_service.bill_financials`); kas & bank = Σ |saldo| tiap
+    hutang = satu daftar hutang terbuka (`vendor_bill_service.open_payables`, PP-22); kas & bank = Σ |saldo| tiap
     rekening/akun kas PT (`bank_service._balance`: saldo awal + masuk − keluar, transaksi tidak batal); antar-PT dan
     stok seperti sebelumnya.
     """
     from services import bank_service
     from services.ar_aging_service import aging_report
-    from services.vendor_bill_service import bill_financials
+    from services.vendor_bill_service import open_payables
     out: List[Dict[str, Any]] = []
     piutang = round(float(((await aging_report(entity_id=entity_id)).get("totals") or {}).get("total") or 0), 2)
     if piutang > 0.01:
         out.append({"key": "piutang", "label": "Piutang pelanggan belum lunas", "amount": piutang})
-    hutang = 0.0
-    async for b in db.vendor_bills.find({"entity_id": entity_id, "status": "posted"}, {"_id": 0}):
-        hutang += bill_financials(b)["outstanding"]
-    hutang = round(hutang, 2)
+    hutang = round(sum(x["fin"]["outstanding"] for x in await open_payables({"entity_id": entity_id})), 2)
     if hutang > 0.01:
         out.append({"key": "hutang", "label": "Hutang pemasok belum lunas", "amount": hutang})
     kas = 0.0

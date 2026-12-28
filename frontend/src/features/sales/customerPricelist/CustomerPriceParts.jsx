@@ -33,7 +33,7 @@ export const kolomHarga = ({ onOpenApprovals }) => [
   { key: "customer_price", header: "Harga pelanggan", align: "right", render: (r) => (
     <span data-testid={`cpl-custprice-${r.product_id}`}>
       {r.customer_price != null ? formatCurrency(r.customer_price) : "Belum diatur"}
-      {r.pending_price != null && <span className="block"><Button jenis="teks" kecil testId={`cpl-pending-${r.product_id}`} onClick={onOpenApprovals}>Menunggu {formatCurrency(r.pending_price)}</Button></span>}
+      {r.pending_price != null && <span className="block"><Button jenis="teks" kecil testId={`cpl-pending-${r.product_id}`} onClick={onOpenApprovals}>{r.pending_draf ? "Belum dikirim" : "Menunggu"} {formatCurrency(r.pending_price)}</Button></span>}
     </span>) },
   { key: "effective_price", header: "Harga yang dipakai", align: "right", mobile: "amount", render: (r) => (
     <span data-testid={`cpl-eff-${r.product_id}`}><b>{harga(r.effective_price)}</b>

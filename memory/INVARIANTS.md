@@ -497,6 +497,20 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   Pintu baru (foto, Tanya KN, impor) wajib lewat situ. Tagihan lama hanya dibaca. Pemeriksa: `scripts/guardrails/verify_isi_tagihan.py`. Uji:
   `tests_mem/test_GB_PP12_satu_pemeriksa.py`, `tests_mem/test_GB_PP12_tagihan_po.py`, `tests_mem/test_GB_PP12_tinjauan.py`, `tests_mem/test_GB_PP12_retur_dibukukan.py`, `tests_mem/test_GB_PP12_satu_nilai_retur.py`, `tests_mem/test_GB_PP12_temuan_gabungan.py`, `scripts/uji_mati/isi_tagihan.py`, `retur_tagihan.py`, dan `pemasok_tagihan.py` (MongoDB asli: dua orang
   bersamaan, mati di tiap tulisan), `purchasing/__tests__/pp12TagihanPo.test.js`.
+- **INV-HUTANG-01 — satu daftar hutang terbuka, satu tempat potongannya, dan harga PO yang sah** (PP-22, PP-13, PP-11, 28 Des 2026).
+  *Hutang terbuka* = `vendor_bill_service.open_payables`: tagihan yang sudah dibukukan ditambah biaya masuk, sisa `bill_financials` (nol, ditutup, dan yang
+  belum disetujui bukan hutang), jatuh tempo = jadwal kontrabon yang sudah disetujui, isian di tagihan, lalu tanggal tagihan + termin. Dibaca layar Hutang, umur
+  hutang, kartu pemasok, calon kontrabon, Posisi Keuangan, arus kas, meja, lonceng, Tanya KN, dan cek harian; totalnya dibandingkan setiap hari
+  (`subledger_check_service.hutang_semua_layar`). Barang yang belum ditagih = `grir_service.semua_baris`.
+  *Nota debit retur* = `nota_debit_service` (`pakaian`, `tersedia`): potongan di kontrabon dan `nota_debit_pemakaian` selalu dibaca bersama, dipesan di bawah kunci notanya.
+  Setiap cara membayar memotong nota debit lalu uang muka (`ap_payment_service.usulan_potongan` / `usulan_kontrabon`), dihitung dari sisa hutang sebelum kas; diturunkan
+  atau dilewati karena kasnya penuh = wajib alasan, tertulis di riwayat bayar dan linimasa (`potongan_dilewati`). Potongan yang sudah dipakai bisa ditarik satu per satu
+  tanpa membatalkan pembayarannya. *Kas kontrabon tidak pernah melebihi nilai bersih yang disetujui* (`contra_bon_service.nilai_disetujui`): nilainya naik →
+  `kembali_menunggu` persetujuan orang lain, diperiksa lagi setiap kali dibayar.
+  *Harga dan isi satuan PO* = `po_persetujuan.po_berlaku` (isi yang terakhir disetujui) lewat `po_pricing` dan `receiving_uom_service.barang_tugas`; harga yang masih menunggu
+  persetujuan tidak menilai barang datang, dan tidak bisa disetujui sesudah barangnya datang.
+  Pemeriksa: `scripts/guardrails/verify_hutang_terbuka.py`. Uji: `tests_mem/test_GB_PP22_satu_hutang.py`, `tests_mem/test_GB_PP13_potongan_ditawarkan.py`,
+  `tests_mem/test_GB_PP13_tinjauan.py`, `tests_mem/test_GB_PP11_nilai_terima.py`, `scripts/uji_mati/potongan_bayar.py` (MongoDB asli: mati di tiap tulisan, dua orang bersamaan).
 - **INV-HARGA-BELI-01 — harga beli dicari di satu tempat.** `harga_beli.cari` (PP-07): kontrak, Kontrak Pembelian, lalu yang terbaru di antara PO
   sah terakhir ke pemasok itu di PT yang sama dan daftar harganya; harga jual dan HPP tidak pernah. Selalu per satuan yang diminta, termasuk
   dari bal dan roll menurut isi PO itu sendiri; yang tidak bisa dihitung kosong beserta sebabnya.
@@ -594,3 +608,14 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   membebaskan roll yang masih dipegang yang lain. Opname tidak menghapus roll yang dipegang dokumen: selisihnya tinggal beserta sebabnya. Truk tidak berangkat selagi membawa roll
   tertahan yang belum diizinkan (`roll_ditolak_pesanan.periksa_berangkat`).
   Penjaga: `scripts/guardrails/verify_pemegang_roll.py` (+ `--self-test`). Uji: `tests_mem/test_PP06_pemegang_roll.py`, `scripts/uji_mati/pemegang_roll.py` (MongoDB asli).
+- **INV-HARGA-JUAL-01 — harga jual yang disimpan adalah harga yang dipakai, dan mengganti harga tidak menyentuh pesanan** (PP-08, PP-09, 28 Des 2026). Urutannya satu:
+  harga khusus yang disetujui, harga pelanggan, harga PT, harga umum. "Yang mana berlaku" di antara dua harga selapis hanya diputus `services/harga_masa.py` (hari mulai berlaku WIB,
+  lalu yang ditetapkan terakhir). Harga PT dan harga umum hanya diganti `pricelist_service` (satu PT, atau semua PT sekaligus), harga satu toko hanya `customer_price_service`; harga di kartu
+  barang dan di impor barang hanya dipakai saat barangnya lahir. Semua penulis pesanan memakai `customer_price_service.untuk_pesanan`, dan layar yang
+  menampilkan harga sebelum memesan memakai `harga_baris` (jumlah, satuan, dan pembulatan yang sama); harga, termin, atau PPN yang berubah selagi keranjang terbuka ditanyakan
+  dulu (`HARGA_BERUBAH`, `SYARAT_BERUBAH`). "Semua PT" dan impor memakai satu giliran per barang beserta penandanya: yang kalah cepat diberi tahu. Harga di bawah modal minta alasan. Pesanan yang sudah ada hanya berubah lewat Ubah pesanan: `config_impact_service` (Koreksi Harga lama) dihapus.
+  Pemeriksa: `scripts/guardrails/verify_harga_jual.py`. Uji: `tests_mem/test_PP08_harga_jual.py`, `tests_mem/test_PP08_tinjauan.py`, `tests_mem/test_PP09_koreksi_harga.py`, `tests/test_bp_PP08_harga_bersamaan_mongo.py` (MongoDB asli).
+- **INV-SYARAT-TOKO-01 — termin dan PPN pesanan diambil dari tokonya di semua pintu, lalu tersimpan di pesanannya** (PP-10, 28 Des 2026). Diputus satu fungsi,
+  `services/cara_bayar_toko.py`: termin kredit toko, cara bayar di kartu toko, termin bawaan PT, lalu yang diizinkan; sumbernya disimpan (`payment_term_source`, `tax_source`) dan yang bukan dari
+  tokonya disebut kalimatnya (`payment_term_note`). Tanda "tanpa PPN" di kartu toko diubah pemegang `order.tax_override` beserta alasannya. Pesanan Khusus menyimpan termin dan PPN sejak dibuat
+  (`services/special_order_bayar.py`), diperiksa lagi sebelum harganya dikunci. Pemeriksa: `scripts/guardrails/verify_syarat_toko.py`. Uji: `tests_mem/test_PP10_syarat_toko.py`.

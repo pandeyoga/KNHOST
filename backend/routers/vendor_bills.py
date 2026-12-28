@@ -12,7 +12,7 @@ from dependencies import require_permission, require_any_permission, current_use
 from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID, timeline_entry, to_cents, from_cents, total_dokumen
 from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access, guard_doc
 from pagination import is_paged, get_page_params, build_search, merge_query, fetch_page, envelope
-from schemas import VendorBillCreate, VendorBillPaymentCreate, VendorBillDecision
+from schemas import JatuhTempoUbah, VendorBillCreate, VendorBillPaymentCreate, VendorBillDecision
 from services import gl_service
 from services import pintu_status
 from services import isi_tagihan as isi
@@ -23,8 +23,6 @@ from services.vendor_bill_service import AP_AGING_KEYS, ap_aging_bucket, bill_fi
 from request_context import active_entity_or
 
 router = APIRouter(prefix="/api")
-
-PAYABLE_BILL_STATUSES = {"posted", "paid"}
 
 
 def _hydrate(bill: Dict[str, Any]) -> Dict[str, Any]:
@@ -105,8 +103,7 @@ async def vendor_bill_payables(request: Request, entity_id: str = None, ledger: 
     from services import report_basis as rb
     from services.vendor_bill_service import ap_aging_labels, batas_umur_hutang, open_payables
     ctx = await entity_ctx(request)
-    q: Dict[str, Any] = {"status": {"$in": sorted(PAYABLE_BILL_STATUSES)}, "payment_status": {"$ne": "paid"}}
-    q = resolve_list_scope("vendor_bills", q, ctx, entity_id)
+    q = resolve_list_scope("vendor_bills", {}, ctx, entity_id)
     # G2-D (4a) — batas kolom umur `ap.aging_buckets` PT yang dilihat (beberapa/semua PT = nilai grup).
     batas = await batas_umur_hutang(rb.pt_tunggal(q))
     judul = {x["key"]: x["label"] for x in ap_aging_labels(batas)}
@@ -114,7 +111,9 @@ async def vendor_bill_payables(request: Request, entity_id: str = None, ledger: 
     aging_sen = {k: 0 for k in AP_AGING_KEYS}
     total_sen = 0
     rows = []
-    per_jenis = {j: {"sen": 0, "aging": {k: 0 for k in AP_AGING_KEYS}, "n": 0} for j in terlihat}
+    per_jenis = {j: {"sen": 0, "tagihan": 0, "aging": {k: 0 for k in AP_AGING_KEYS}, "n": 0} for j in terlihat}
+    from dependencies import has_permission
+    lihat_kontrabon = await has_permission(_actor, "contra_bon", "view")
     # MN-T3 (D1) — satu pembaca tagihan berhutang terbuka bersama kartu pemasok (`vendor_bill_service.open_payables`).
     for item in await open_payables(vk.saring_tagihan(q, terlihat)):
         b, fin, due, basis, days = item["bill"], item["fin"], item["due"], item["basis"], item["days"]
@@ -125,6 +124,7 @@ async def vendor_bill_payables(request: Request, entity_id: str = None, ledger: 
         pj["sen"] += to_cents(out)
         pj["aging"][bucket] += to_cents(out)
         pj["n"] += 1
+        pj["tagihan"] += to_cents(out) if item["jenis"] == "tagihan" else 0
         if ledger and jenis != ledger:
             continue
         total_sen += to_cents(out)
@@ -145,13 +145,15 @@ async def vendor_bill_payables(request: Request, entity_id: str = None, ledger: 
             "days_past_due": days, "days_outstanding": days, "aging_bucket": bucket,
             "aging_label": judul[bucket],
             "due_date": due or "", "due_basis": basis, "match_status": b.get("match_status", ""),
-            "ap_ledger": jenis, "bill_type": b.get("bill_type", ""),
+            "ap_ledger": jenis, "bill_type": b.get("bill_type", ""), "jenis": item["jenis"],
+            # Review S5 (R-S5-03) — tanpa `contra_bon.view` hanya faktanya; nomor dan statusnya tidak dikirim.
+            "contra_bon": item["kontrabon"] if lihat_kontrabon or not item["kontrabon"] else {"id": "", "number": "", "status": "", "jadwal": ""},
         })
     rows.sort(key=lambda r: (-r["days_past_due"], -r["outstanding"]))
     ent_ids = _scope_entity_ids(q)
     rekon: Dict[str, Any] = {}
     if vk.USAHA in terlihat:
-        rekon[vk.USAHA] = await _ap_reconciliation(ent_ids, per_jenis[vk.USAHA]["sen"])
+        rekon[vk.USAHA] = await _ap_reconciliation(ent_ids, per_jenis[vk.USAHA]["tagihan"])
     if vk.BIAYA in terlihat:
         rekon[vk.BIAYA] = await _ap_reconciliation_biaya(ent_ids, per_jenis[vk.BIAYA]["sen"])
     return {
@@ -235,41 +237,16 @@ async def _ap_reconciliation(ent_ids: Optional[List[str]], bills_sen: int) -> Di
     """PK-41 (RP-07) — `expected_gl = bills + landed − debit_notes` dibanding saldo akun hutang (`pembelian.hutang`,
     semua akun yang pernah dipakai) saat ini.
 
-    * `landed_cost_outstanding` — sisa voucher biaya masuk berstatus hutang (`applied`/`paid`) yang belum dibayar: jurnal
-      voucher sudah mengkredit akun hutang, tetapi tidak ada tagihannya.
-    * `debit_notes_open` — retur beli yang sudah menurunkan akun hutang (jurnal `purchase_return` mendebit akun hutang,
-      dasar `ap_basis = "hutang"`) tetapi belum menurunkan sisa tagihan mana pun: potongannya baru mengurangi tagihan saat
-      kontrabon yang memuatnya LUNAS (`contra_bon_service`: potongan = pelunasan non-kas faktur). Nilai = Σ (debit − kredit)
-      akun hutang jurnal retur itu − Σ potongan retur itu di kontrabon berstatus `paid`.
-    """
+    * `bills_sen` — sisa tagihan (`open_payables`, `jenis: "tagihan"`); `landed_cost_outstanding` — sisa voucher biaya masuk (`jenis:
+      "biaya_masuk"`): jurnal voucher sudah mengkredit akun hutang, tetapi tidak ada tagihannya.
+    * `debit_notes_open` — retur beli yang sudah menurunkan akun hutang tetapi belum memotong tagihan mana pun
+      (`subledger_check_service.nota_debit_terbuka`, satu rumus dengan cek harian)."""
     from services import report_basis as rb
-    from services.gl_mapping_service import known_codes
-    from services.landed_cost_service import PAYABLE_VOUCHER_STATUSES, voucher_financials
+    from services.subledger_check_service import nota_debit_terbuka
+    from services.vendor_bill_service import open_payables
     ent_q: Dict[str, Any] = {"entity_id": {"$in": ent_ids}} if ent_ids else {}
-    landed = 0
-    async for v in db.landed_cost_vouchers.find({"status": {"$in": sorted(PAYABLE_VOUCHER_STATUSES)}, **ent_q},
-                                                {"_id": 0}):
-        landed += to_cents(voucher_financials(v)["outstanding"])
-    hutang_by_pt: Dict[str, set] = {}
-    by_return: Dict[str, int] = {}
-    async for je in db.journal_entries.find(
-            {"status": {"$ne": "void"}, "source_type": {"$in": ["purchase_return", "purchase_return_reversal"]}, **ent_q},
-            {"_id": 0, "source_id": 1, "entity_id": 1, "lines": 1}):
-        eid = je.get("entity_id") or ""
-        if eid not in hutang_by_pt:
-            hutang_by_pt[eid] = set(await known_codes("pembelian.hutang", eid or None))
-        sen = sum(to_cents(float(ln.get("debit") or 0)) - to_cents(float(ln.get("credit") or 0))
-                  for ln in je.get("lines") or [] if ln.get("account_code") in hutang_by_pt[eid])
-        if sen:
-            by_return[je.get("source_id") or ""] = by_return.get(je.get("source_id") or "", 0) + sen
-    applied: Dict[str, int] = {}
-    if by_return:
-        async for cb in db.contra_bons.find({"status": "paid", "deductions.ref_id": {"$in": list(by_return)}},
-                                            {"_id": 0, "deductions": 1}):
-            for d in cb.get("deductions") or []:
-                if d.get("kind") == "purchase_return" and d.get("ref_id") in by_return:
-                    applied[d["ref_id"]] = applied.get(d["ref_id"], 0) + to_cents(float(d.get("amount") or 0))
-    debit_open = sum(max(0, v - applied.get(rid, 0)) for rid, v in by_return.items())
+    landed = sum(to_cents(x["fin"]["outstanding"]) for x in await open_payables(ent_q) if x["jenis"] == "biaya_masuk")
+    debit_open = sum(x["sen"] for x in (await nota_debit_terbuka(ent_ids)).values())
     expected = bills_sen + landed - debit_open
     gl = await rb.saldo_akun_sen("pembelian.hutang", ent_ids, None, kredit=True)
     return {"bills_outstanding": from_cents(bills_sen), "landed_cost_outstanding": from_cents(landed),
@@ -614,6 +591,16 @@ async def reject_vendor_bill(bill_id: str, payload: VendorBillDecision, request:
     return _hydrate(safe_doc(updated))
 
 
+@router.patch("/vendor-bills/{bill_id}/jatuh-tempo")
+async def ubah_jatuh_tempo_tagihan(bill_id: str, payload: JatuhTempoUbah, request: Request) -> Dict[str, Any]:
+    """PP-22 (PG-1353) — ganti jatuh tempo tagihan dengan alasan (`isi_tagihan.ubah_jatuh_tempo`). Izin mengubah tagihan menurut jenisnya."""
+    actor = await require_any_permission(request, [("vendor_bill", "update"), ("expense_bill", "update")])
+    bill = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0})
+    await guard_doc(request, "vendor_bills", bill, not_found="Vendor Bill tidak ditemukan")
+    await _izin_jenis(actor, bill, "update")
+    return _hydrate(safe_doc(await isi.ubah_jatuh_tempo(bill, payload.due_date, payload.reason, actor)))
+
+
 # ── Pay ───────────────────────────────────────────────────────────────────────
 
 @router.post("/vendor-bills/{bill_id}/pay")
@@ -639,7 +626,7 @@ async def pay_vendor_bill(bill_id: str, payload: VendorBillPaymentCreate, reques
             kind="vendor_bill", target_id=bill_id, actor=actor, amount=payload.amount, paid_at=payload.paid_at,
             bank_account_id=payload.bank_account_id, method=payload.method, notes=payload.notes,
             idempotency_key=(request.headers.get("Idempotency-Key") or "").strip(), variance=vdecision,
-            bank_line_id=line_id, potongan_uang_muka=payload.potongan_uang_muka,
+            bank_line_id=line_id, potongan_uang_muka=payload.potongan_uang_muka, potongan_nota_debit=payload.potongan_nota_debit,
             alasan_potongan=payload.alasan_potongan)   # G5-B — potongan uang muka pemasok
     except BaseException as exc:
         if klaim:
@@ -655,10 +642,11 @@ async def pay_vendor_bill(bill_id: str, payload: VendorBillPaymentCreate, reques
     if klaim:   # tinjauan akhir G3 (U-I2) — tautan dengan kunci yang sama; gagal ≠ batal bayar (uang sudah sah)
         from services import bank_recon_service as _brs
         kas_id = (res.get("cash_transaction") or {}).get("id") or intent.get("cash_txn_id") or ""
+        lebih = res.get("advance_cash") or {}
         if kas_id:
             tautan = await _brs.tautkan_bayar_dari_mutasi(
                 line_id, kas_id, actor.get("name", ""), klaim, await _cakupan(request),
-                dokumen=f"tagihan {bill.get('bill_number') or ''}".strip())
+                dokumen=f"tagihan {bill.get('bill_number') or ''}".strip(), kas_lain=[lebih] if lebih.get("id") else [])
         else:
             await _brs.lepas_klaim_bayar(line_id, klaim)
             tautan = {"bank_line": None, "bank_line_error": "Pembayaran tercatat tanpa kas, jadi mutasi bank tidak "
@@ -675,6 +663,7 @@ async def pay_vendor_bill(bill_id: str, payload: VendorBillPaymentCreate, reques
         out.update(tautan)
     out["variance_assessment"] = assessment
     out["potongan_uang_muka"] = res.get("potongan_uang_muka")   # G5-B
+    out["potongan_nota_debit"] = res.get("potongan_nota_debit")   # PP-13
     if decision:
         out["variance_decision"] = decision
     out["payment_intent"] = aps.intent_summary(intent)
@@ -772,8 +761,8 @@ async def cancel_vendor_bill(bill_id: str, payload: VendorBillDecision, request:
 
 
 def _dipegang(holder: Dict[str, Any]) -> HTTPException:
-    return HTTPException(status_code=409, detail=f"Tagihan ini dipegang kontrabon {holder.get('number')} — keluarkan "
-                                                  "dulu dari kontrabon.")
+    from services.contra_bon_service import cara_lepas   # PP-13 (PG-1129) — langkah yang benar menurut status kontrabonnya
+    return HTTPException(status_code=409, detail=f"Tagihan ini dipegang kontrabon {holder.get('number')}. Supaya tagihannya bisa dikeluarkan, {cara_lepas(holder)}.")
 
 
 async def _batalkan_tagihan(bill: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:

@@ -20,8 +20,7 @@ Membuktikan 9 hal yang menjadi inti permintaan pemilik
   7. block_over_remaining  — pratinjau (UI) dan server KONSISTEN pada kedua posisi
                              kebijakan (defect F1-08 tuntas).
   8. GATE KESEHATAN        — /api/config/health: tidak ada setting aktif tanpa consumer.
-  9. DAFTAR DAMPAK         — koreksi harga master HANYA mengubah dokumen yang dicentang;
-                             dokumen lain terbukti byte-identik (sidik jari SHA-256).
+  9. HARGA DAN PESANAN     — mengganti harga jual tidak mengubah harga di pesanan yang sudah ada (PP-09).
 
 Jalankan:  cd /app/backend && python test_g0_config_poc.py
 """
@@ -624,71 +623,17 @@ def test_impact(entity_id: str, customer_id: str, address_id: str) -> None:
     check(len(so_ids) == 3, f"3 pesanan terbuka memakai produk itu ({len(so_ids)} dibuat)")
     if len(so_ids) < 2:
         return
-    target = so_ids[0]
-
-    pv = api.post("/config/impact-preview", json={
-        "product_id": pid, "new_price": 120000, "current_doc_id": target})
-    check(pv.status_code == 200, "POST /config/impact-preview 200", pv.text[:200])
-    plan = pv.json()
-    ed = plan["editable_documents"]
-    check(len(ed) >= 3, f"daftar dampak menemukan {len(ed)} dokumen terbuka terdampak")
-    check(plan["default_selected"] == [target],
-          "DEFAULT: HANYA dokumen yang sedang dibuka yang tercentang "
-          f"({plan['default_selected']})")
-    row = next((d for d in ed if d["doc_id"] == target), {})
-    check(bool(row.get("lines")), "dampak dirinci per baris (qty, harga lama→baru, Δ)")
-    check(abs(row.get("delta", 0) - 200000) < 1 if row else False,
-          f"selisih per dokumen terhitung benar: Rp {row.get('delta')}")
-    check(plan["summary"]["editable_count"] == len(ed)
-          and "policy" in plan,
-          "ringkasan + penjelasan kebijakan ditampilkan ke user")
-
-    r = api.post("/config/impact-apply", json={
-        "product_id": pid, "new_price": 120000, "doc_ids": [target], "reason": ""})
-    check(r.status_code == 400, "menolak koreksi harga tanpa alasan", r.text[:140])
-
-    r = api.post("/config/impact-apply", json={
-        "product_id": pid, "new_price": 120000, "doc_ids": [target],
-        "reason": "Salah input harga master (POC G-0)"})
-    check(r.status_code == 200, "POST /config/impact-apply 200", r.text[:200])
-    res = r.json()
-    check(len(res["changed_documents"]) == 1,
-          f"tepat 1 dokumen diubah ({len(res['changed_documents'])})")
-    check(res["untouched_verified"],
-          "INV-CFG-07: dokumen tak tercentang terbukti BYTE-IDENTIK (sidik jari sama)",
-          str(res.get("violations")))
-    check(res["master_updated"], "harga master ikut diperbaiki")
-
-    for sid in so_ids[1:]:
+    # PP-09 (28 Des 2026) — mengganti harga tidak menyentuh pesanan yang sudah ada; pintu Koreksi Harga lama sudah tidak ada.
+    r = api.post("/pricelist", json={"product_id": pid, "entity_id": entity_id, "sell_price": 120000})
+    check(r.status_code == 200, "POST /pricelist 200", r.text[:200])
+    for sid in so_ids:
         so = api.get(f"/sales-orders/{sid}")
-        if so.status_code == 200:
-            item = next((i for i in so.json().get("items", [])
-                         if i.get("product_id") == pid), {})
-            check(abs(float(item.get("price", 0)) - 100000) < 1,
-                  f"pesanan lain TIDAK berubah — harga tetap Rp {item.get('price')}")
-    so = api.get(f"/sales-orders/{target}")
-    if so.status_code == 200:
-        item = next((i for i in so.json().get("items", [])
-                     if i.get("product_id") == pid), {})
-        check(abs(float(item.get("price", 0)) - 120000) < 1,
-              f"dokumen yang dicentang di-derive ulang → Rp {item.get('price')}")
-
-    # Dokumen ber-invoice tidak boleh dikoreksi otomatis
-    inv = api.post(f"/sales-orders/{so_ids[1]}/invoice")
-    if inv.status_code in (200, 201):
-        pv2 = api.post("/config/impact-preview",
-                       json={"product_id": pid, "new_price": 130000}).json()
-        locked_ids = [d["doc_id"] for d in pv2["locked_documents"]]
-        check(so_ids[1] in locked_ids,
-              "dokumen yang invoice-nya sudah terbit masuk daftar 'butuh Nota Kredit/Debit'")
-        r = api.post("/config/impact-apply", json={
-            "product_id": pid, "new_price": 130000, "doc_ids": [so_ids[1]],
-            "reason": "uji"})
-        check(r.status_code == 400,
-              "menolak mengubah dokumen yang invoice-nya sudah terbit (append-only)",
-              r.text[:160])
-    else:
-        ok("invoice uji tidak bisa dibuat pada data ini — sub-uji dilewati")
+        item = next((i for i in so.json().get("items", []) if i.get("product_id") == pid), {}) if so.status_code == 200 else {}
+        check(abs(float(item.get("price", 0)) - 100000) < 1, f"pesanan lama TIDAK berubah: harga tetap Rp {item.get('price')}")
+    r = api.get("/pricelist/tiap-pt", params={"product_id": pid})
+    check(r.status_code == 200 and (r.json().get("pesanan_berjalan") or {}).get("total", 0) >= 3, "pesanan berjalan ditulis sebagai pengingat", r.text[:200])
+    r = api.post("/config/impact-apply", json={"product_id": pid, "new_price": 120000, "doc_ids": so_ids, "reason": "uji"})
+    check(r.status_code == 410, "pintu lama yang menimpa pesanan sudah ditutup", r.text[:140])
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -716,6 +661,7 @@ def cleanup() -> None:
         if "product_id" in item:
             prod = db.products.find_one({"id": item["product_id"]}, {"_id": 0, "template_id": 1}) or {}
             db.products.delete_one({"id": item["product_id"]})
+            db.entity_prices.delete_many({"product_id": item["product_id"]})
             tid = prod.get("template_id")
             if tid and db.products.count_documents({"template_id": tid}) == 0:
                 db.product_templates.delete_one({"id": tid})   # induk yang lahir dari produk uji

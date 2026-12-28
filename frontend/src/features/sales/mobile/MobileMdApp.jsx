@@ -99,7 +99,7 @@ export default function MobileMdApp(props) {
     desk: { render: () => <MobileMdDesk selectedEntity={selectedEntity} currentUser={user} onOpenRow={(r, q) => go(mdRowTarget(r, q))} /> },
     sample: { render: () => <MobileRndSamples focusId={focus.sample} selectedEntity={selectedEntity} /> },
     design: { render: () => <MobileDesignRequests focusId={focus.design} selectedEntity={selectedEntity} /> },
-    products: { render: () => <MobileMdProducts canEdit={canEditProduct} bolehSorot={can(user?.permissions, "etalase", "update")} /> },
+    products: { render: () => <MobileMdProducts canEdit={canEditProduct} bolehSorot={can(user?.permissions, "etalase", "update")} permissions={user?.permissions} /> },
   });
   const moreTab = { render: () => (
     <MdMore user={user} selectedEntity={selectedEntity} sub={sub} setSub={(s) => { setSubParam(null); setSub(s); }}

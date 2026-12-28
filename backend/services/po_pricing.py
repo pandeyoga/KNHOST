@@ -27,8 +27,12 @@ def _line_of(po: Dict[str, Any], product_id: str, line_id: str) -> Optional[Dict
 
 def po_line_net_unit_price(po: Dict[str, Any], *, product_id: str = "", line_id: str = "") -> float:
     """Harga neto per satuan baris PO. Baris dicari lewat `line_id` (id baris PO, FN-02), lalu produk pertama yang
-    cocok (perilaku penerimaan lama). Baris tidak ada → 0 (pemanggil memakai cadangannya sendiri)."""
-    it = _line_of(po or {}, product_id, line_id)
+    cocok (perilaku penerimaan lama). Baris tidak ada → 0 (pemanggil memakai cadangannya sendiri).
+
+    PP-11 — harganya dari isi yang sudah disetujui (`po_persetujuan.po_berlaku`): perubahan harga yang masih menunggu tidak menilai barang."""
+    from services.po_persetujuan import po_berlaku
+    po = po_berlaku(po or {})
+    it = _line_of(po, product_id, line_id)
     if it is None:
         return 0.0
     q = float(it.get("quantity", it.get("qty", 0)) or 0)
@@ -45,7 +49,7 @@ def po_line_net_unit_price(po: Dict[str, Any], *, product_id: str = "", line_id:
 
 #: Kolom PO yang dibaca hitungan ini, untuk pemanggil yang memuat sebagian isi PO.
 KOLOM = {"_id": 0, "items": 1, "order_discount_percent": 1, "net_subtotal": 1, "ppn_amount": 1, "ppn_mode": 1, "nilai_tanpa_ppn": 1,
-         "price_includes_ppn": 1, "tax_mode": 1}
+         "price_includes_ppn": 1, "tax_mode": 1, "status": 1, "isi_berlaku": 1, "amendments": 1}
 
 
 def bagian_tanpa_ppn(po: Dict[str, Any]) -> float:

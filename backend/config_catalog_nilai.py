@@ -109,6 +109,16 @@ E("sales.special_order_margin_pct", group="harga-diskon", section="pesanan-khusu
   example="30 → harga pokok Rp 50.000 per meter → usulan harga jual Rp 65.000 per meter",
   consumers=("services/special_order_phase2.py:default_margin_pct",), **_P)
 
+E("sales.special_order_uang_muka_persen", group="harga-diskon", section="pesanan-khusus", type="pct", default=0, min=0,
+  max=100, step=5, unit="%", scopes=("global", "entity", "customer"), permission=("settings", "manage"), bertanggal=False,
+  label="Uang muka wajib pesanan khusus",
+  help="Persen uang muka yang wajib dibayar toko untuk pesanan khusus. 0 = tidak wajib. "
+       "Bisa dibedakan per pelanggan dari kartu pelanggan.",
+  impact="Termin pesanan khusus yang baru dipilih otomatis sebesar uang muka ini, dan termin yang uang mukanya kurang tidak bisa dipilih. "
+         "Pesanan yang sudah ada tidak berubah.",
+  example="PT 50%, toko langganan 0%: pesanan khusus toko lain memakai DP 50%, toko itu memakai termin biasanya",
+  consumers=("services/cara_bayar_toko.py",), risk="medium")
+
 E("sales.special_order_multi_item_min", group="harga-diskon", section="pesanan-khusus", type="int", default=2, min=2,
   max=50, step=1, unit="barang", scopes=_G,
   label="Jumlah barang minimum pesanan multi-barang",

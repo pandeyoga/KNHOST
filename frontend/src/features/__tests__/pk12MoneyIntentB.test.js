@@ -103,7 +103,7 @@ test("U14 — wizard kontrabon: langkah 2 putus jaringan, ulangi → langkah 1 m
   const { host } = await mount(<ContraBonCreateWizard suppliers={[{ id: "s1", name: "Solo Weave" }]}
     presetSupplierId="s1" selectedEntity="ent_ksc" onClose={() => {}} onCreated={onCreated} onError={() => {}} />);
 
-  await click(q(host, "cb-create-cred-pr1"));     // potongan retur dipilih → langkah 2 ikut berjalan
+  expect(q(host, "cb-create-cred-pr1").checked).toBe(true);     // PP-13 (PG-519): potongan retur sudah tercentang → langkah 2 ikut berjalan
   await click(q(host, "cb-create-next"));
   await click(q(host, "cb-create-submit"));        // percobaan 1: langkah 1 sukses, langkah 2 putus
 

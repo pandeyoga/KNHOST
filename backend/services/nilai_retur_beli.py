@@ -150,9 +150,11 @@ async def hargai(items: List[Dict[str, Any]], po: Optional[Dict[str, Any]], *, k
     tagihannya tidak berkurang dan yang dihapus penerimaannya, sebesar harga PO."""
     from services import po_pricing
     from services.muat_data import produk_untuk
+    from services.po_persetujuan import po_berlaku
     from services.purchase_return_service import po_ppn_rate
     if not po:   # tanpa PO: tidak ada tagihan yang bisa dirujuk dan tidak ada PPN masukan yang dibalik
         return {**_harga.hitung(items, 0, tanpa_po=True), "items": items, "ppn_rate": 0.0, "barang_termasuk_ppn": False}
+    po = po_berlaku(po)   # PP-11 — harga yang sudah disetujui, sama dengan nilai saat barangnya diterima
     produk = await produk_untuk([x.get("product_id") for x in [*items, *(po.get("items") or [])]])
     ditagih = {} if ganti_barang else await _ditagih(po, produk, kecuali)
     # PO lama yang harganya sudah termasuk PPN: barangnya diterima beserta PPN-nya. Notanya menyebut PPN-nya sendiri, Barang Belum Ditagihnya

@@ -332,6 +332,22 @@ def _pengakuan(r: Dict[str, Any], live: bool, legacy_tgl: str,
     return [(t, round(v, 2)) for t, v in out if v > EPS]
 
 
+def nota_menurut_buku(so: Dict[str, Any], cn: Dict[str, Any], shipments: List[Dict[str, Any]]) -> List[Tuple[str, Any]]:
+    """PP-09 (PG-730) — [(tanggal, nilai atau {barang: nilai})] satu nota koreksi pesanan seperti buku besar mengakuinya: sebesar barang yang
+    sudah terkirim pada tanggal notanya, sisanya bersama kiriman berikutnya. Yang barangnya belum terkirim belum ada barisnya."""
+    from services import gl_service as gl
+    from services.customer_service import DEAD_STATUSES
+    r = note_row_basis(cn, {})
+    if not r:
+        return []
+    live = so.get("status") not in DEAD_STATUSES and gl.order_grand_total(so) > EPS
+    kirim = sorted(shipments, key=lambda x: str(x.get("created_at") or ""))
+    lama = _date(_revenue_date_legacy(so)) if live and not kirim and so.get("status") in gl.REVENUE_STATUSES else ""
+    urut = [(sh, gl.shipment_value_share(so, sh, kirim), n == len(kirim) - 1 and so.get("status") in gl.FULLY_SHIPPED_STATUSES)
+            for n, sh in enumerate(kirim)] if live else []
+    return (_pengakuan_per_barang if r.get("rincian") else _pengakuan)(r, live, lama, urut)
+
+
 def _per_barang(baris: Dict[str, Any], bagian: List[Tuple[Dict[str, Any], float, float]], urut: str,
                 barang: Callable[[Optional[Dict[str, Any]]], Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Satu baris nota milik satu sales → pecahan per barang untuk dasbor; Σ pecahan = barisnya sampai sen."""
@@ -912,8 +928,18 @@ async def fact_revenue_by_order(entity_id: str, period: str) -> Dict[str, Dict[s
     return out
 
 
+async def omzet_capaian(entity_id: str, period: str) -> float:
+    """Omzet bersih yang benar-benar dipakai layar Capaian dan insentif (`BACA_INSENTIF`): nota koreksi dihitung utuh pada tanggal notanya dan
+    koreksi naik tidak dihitung, jadi bisa berbeda dari buku besar walau faktanya cocok."""
+    sen = 0
+    async for r in db[SHIP].find({"entity_id": entity_id, "period": period, **BACA_INSENTIF}, {"_id": 0, "net": 1}):
+        sen += to_cents(r.get("net"))
+    return from_cents(sen)
+
+
 async def reconcile_revenue(entity_id: str, period: str) -> Dict[str, Any]:
-    """INV-KM-1 — Σ `fact_shipment_sales.net` (semua sales, termasuk tanpa sales) = Σ mutasi akun pendapatan penjualan."""
+    """INV-KM-1 — Σ `fact_shipment_sales.net` (semua sales, termasuk tanpa sales) = Σ mutasi akun pendapatan penjualan. `capaian` = angka yang
+    dipakai layar Capaian, `selisih_capaian` = bedanya dari buku (PG-730: dulu yang diperiksa hanya angka dasbor)."""
     facts = await fact_revenue_by_order(entity_id, period)
     book = await book_revenue_by_order(entity_id, period)
     fakta = from_cents(sum(to_cents(v["net"]) for v in facts.values()))
@@ -942,7 +968,8 @@ async def reconcile_revenue(entity_id: str, period: str) -> Dict[str, Any]:
                       "selisih": round(f - b, 2), "sebab": alasan})
     sebab.sort(key=lambda x: -abs(x["selisih"]))
     selisih = round(fakta - buku, 2)
-    return {"fakta": fakta, "buku": buku, "selisih": selisih, "ok": abs(selisih) < max(1, len(keys)),
+    capaian = await omzet_capaian(entity_id, period)
+    return {"fakta": fakta, "buku": buku, "selisih": selisih, "capaian": capaian, "selisih_capaian": round(capaian - fakta, 2), "ok": abs(selisih) < max(1, len(keys)),
             "pesanan": len(keys), "penyebab": sebab[:50], "jumlah_penyebab": len(sebab)}
 
 

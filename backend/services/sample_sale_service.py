@@ -177,11 +177,14 @@ def catalogue_items(cat: Dict[str, Any]) -> Dict[str, float]:
     return out
 
 
-async def sample_price_for(product: Dict[str, Any]) -> Dict[str, Any]:
+async def sample_price_for(product: Dict[str, Any], entity_id: str = "", customer_id: str = "", length: float = 0.0) -> Dict[str, Any]:
+    """Harga sample per satuan: harga sample artikelnya, dan bila belum ada, harga jual yang berlaku di PT dan toko itu (PG-768)."""
     master = await db.sample_price_master.find_one({"template_id": product.get("template_id")}, {"_id": 0}) if product.get("template_id") else None
     if master and float(master.get("price_per_unit") or 0) > 0:
         return {"price_per_unit": float(master["price_per_unit"]), "source": "master_sampel", "unit": product.get("base_unit") or "yard"}
-    return {"price_per_unit": float(product.get("price") or 0), "source": "harga_daftar", "unit": product.get("base_unit") or "yard"}
+    from services import customer_price_service as cps
+    h = (await cps.untuk_pesanan(entity_id, customer_id, {product["id"]: float(length or 0)}, {product["id"]: product}))[product["id"]]
+    return {"price_per_unit": float(h["price"] or 0), "source": "harga_daftar", "unit": product.get("base_unit") or "yard"}
 
 
 async def suggest_roll(product_id: str, length: float, entity_ids: List[str],
@@ -213,11 +216,12 @@ async def suggest_roll(product_id: str, length: float, entity_ids: List[str],
     return None
 
 
-async def resolve_sample_price(product: Dict[str, Any], manual_price: Optional[float]) -> Dict[str, Any]:
+async def resolve_sample_price(product: Dict[str, Any], manual_price: Optional[float], entity_id: str = "", customer_id: str = "",
+                               length: float = 0.0) -> Dict[str, Any]:
     """Harga per satuan dasar untuk baris sample: manual sales (>0) menang, lalu master, lalu daftar."""
     if manual_price is not None and float(manual_price) > 0:
         return {"price_per_unit": round(float(manual_price), 2), "source": "manual_sampel", "unit": product.get("base_unit") or "yard"}
-    return await sample_price_for(product)
+    return await sample_price_for(product, entity_id, customer_id, length)
 
 
 async def annotate_sample_line(item: Dict[str, Any], entity_id: str) -> None:

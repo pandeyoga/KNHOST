@@ -328,21 +328,24 @@ async def periksa_roll_pilihan(order_id: str, product_id: str, lines: List[Dict[
     tolak_potong_karung(lines, rolls)
 
 
-async def harga_bs(entity_id: str, customer_id: str, product_ids: List[str]) -> Dict[str, Any]:
-    """Harga jual efektif (pelanggan → Daftar Harga PT → harga umum) per produk, per satuan dasar (kg untuk kiloan,
-    yard/meter untuk roll BS). `kosong` = harga ≤ 0 (pesanan akan ditolak `HARGA_BS_KOSONG`)."""
+async def harga_bs(entity_id: str, customer_id: str, product_ids: List[str], baris: Optional[List[Any]] = None) -> Dict[str, Any]:
+    """Harga jual efektif (harga khusus → pelanggan → harga PT → harga umum) per produk, per satuan jualnya (kg untuk kiloan,
+    yard/meter untuk roll BS). `baris` = [(barang, jumlah, satuan)] yang akan dipesan, dihitung sama dengan pesanannya; tanpa itu harga khusus
+    yang punya jumlah minimum tidak dijanjikan. `kosong` = harga ≤ 0 (pesanan akan ditolak `HARGA_BS_KOSONG`)."""
     from services import customer_price_service
     ids = list(dict.fromkeys(p for p in (product_ids or []) if p))
     prods = {p["id"]: p for p in await db.products.find(
         {"id": {"$in": ids}}, {"_id": 0, "id": 1, "name": 1, "sku": 1, "base_unit": 1, "price": 1,
-                               "bs_kiloan": 1}).to_list(len(ids) + 1)} if ids else {}
-    efektif = await customer_price_service.resolve_many(entity_id, customer_id, list(prods), prods) if prods else {}
+                               "bs_kiloan": 1, "uom_conversions": 1, "gramasi": 1, "lebar": 1, "kelompok_jual": 1, "versi_pemasok": 1, "grade": 1,
+                               "color": 1}).to_list(len(ids) + 1)} if ids else {}
+    punya = {p: (p, q, u) for p, q, u in baris or [] if p in prods}
+    efektif = await customer_price_service.harga_baris(entity_id, customer_id, [punya.get(p) or (p, 0.0, "") for p in prods], prods) if prods else {}
     harga: Dict[str, Dict[str, Any]] = {}
     for pid, p in prods.items():
         h = efektif.get(pid) or {}
-        nilai = round(float(h.get("price") or 0), 2)
+        nilai = round(float(h.get("harga_satuan") or 0), 2)
         harga[pid] = {"product_id": pid, "nama": p.get("name", ""), "sku": p.get("sku", ""),
-                      "satuan": p.get("base_unit") or "", "bs_kiloan": bool(p.get("bs_kiloan")), "harga": nilai,
+                      "satuan": (punya.get(pid) or ("", 0, ""))[2] or p.get("base_unit") or "", "bs_kiloan": bool(p.get("bs_kiloan")), "harga": nilai,
                       "sumber": h.get("source") or "global", "kosong": nilai <= 0}
     return {"entity_id": entity_id, "customer_id": customer_id, "harga": harga}
 

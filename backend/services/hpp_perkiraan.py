@@ -75,7 +75,7 @@ async def baris_po_terakhir(prod: Dict[str, Any], entity_id: str, *, supplier_id
 async def _harga_po(prod: Dict[str, Any], entity_id: str) -> Optional[Dict[str, Any]]:
     """Harga PO terakhir barang ini di PT itu yang isinya berlaku, per satuan dasar barangnya: sesudah diskon dan tanpa PPN, seperti nilai
     barangnya nanti saat diterima."""
-    from services.po_persetujuan import MENUNGGU
+    from services.po_persetujuan import po_berlaku
     from services.po_pricing import po_line_net_unit_price
     ketemu = await baris_po_terakhir(prod, entity_id)
     if not ketemu:
@@ -83,7 +83,7 @@ async def _harga_po(prod: Dict[str, Any], entity_id: str) -> Optional[Dict[str, 
     po, it = ketemu
     jumlah = float(it.get("quantity") or 0)
     dasar = float(it.get("quantity_base") or 0) or jumlah
-    isi = {**po, **((po.get("isi_berlaku") or {}) if po.get("status") == MENUNGGU else {}), "items": [{"product_id": prod["id"], "price": it.get("unit_price"), **it}]}
+    isi = {**po_berlaku(po), "items": [{"product_id": prod["id"], "price": it.get("unit_price"), **it}]}
     harga = po_line_net_unit_price({**isi, "nilai_tanpa_ppn": True}, product_id=prod["id"])
     return {"harga": round(harga * jumlah / dasar, 2), "sumber": "po", "rujukan": po.get("po_number") or "", "tanggal": str(po.get("created_at") or "")}
 

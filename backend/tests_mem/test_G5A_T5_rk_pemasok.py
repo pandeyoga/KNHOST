@@ -59,10 +59,10 @@ async def dunia(db):
     return True
 
 
-async def _bayar(klien, h, bid: str, amount: float):
+async def _bayar(klien, h, bid: str, amount: float, **lain):
     r = await klien.post(f"/api/vendor-bills/{bid}/pay", headers={**h, "Idempotency-Key": f"g5a5-{bid}"}, json={
         "amount": amount, "paid_at": HARI_INI, "bank_account_id": "rek_g5a5",
-        "variance": {"kind": "ap_advance", "reason_code": "supplier_advance", "note": "uji G5-A T5"}})
+        "variance": {"kind": "ap_advance", "reason_code": "supplier_advance", "note": "uji G5-A T5"}, **lain})
     assert r.status_code == 200, r.text
 
 
@@ -104,7 +104,7 @@ async def test_G5A_T5_U3_posisi_bersih_sama_sebelum_dan_sesudah_pindah_saldo(kli
     b2 = _tagihan("vb_g5a5_2", 500_000)
     await db.vendor_bills.insert_one(dict(b2))
     assert await gl.post_vendor_bill(b2)
-    await _bayar(klien, kepala_admin, "vb_g5a5_2", 600_000)
+    await _bayar(klien, kepala_admin, "vb_g5a5_2", 600_000, alasan_potongan="Uang mukanya untuk pesanan lain")   # PP-13 — melewati potongan wajib beralasan
     r = await _rk(klien, kepala_admin)
     assert r.json()["closing"] == {"hutang": 0, "uang_muka": 300_000, "bersih": -300_000}
 

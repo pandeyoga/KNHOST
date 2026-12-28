@@ -22,3 +22,14 @@ E("finance.potong_uang_muka_pemasok", group="pembelian", section="uang-muka-pema
   example="Ya · uang muka Rp 2.000.000, tagihan Rp 1.500.000 dibayar tanpa kas → tagihan lunas, sisa uang muka Rp 500.000",
   consumers=("services/ap_payment_service.py:usulan_potongan", "services/makloon_ap_service.py:match_invoice"),
   risk="high", requires_reason=True)
+
+E("finance.potong_nota_debit_pemasok", group="pembelian", section="uang-muka-pemasok", type="bool", default=True,
+  scopes=_GE, permission=("settings", "manage"), bertanggal=False,
+  label="Potong nota debit retur saat bayar pemasok",
+  help=("Bila ya, saat tagihan atau kontrabon pemasok dibayar, sisa yang tidak dibayar kas otomatis dipotong dari barang yang "
+        "sudah diretur ke pemasok itu (nota debit), sebelum uang mukanya. Yang tertua dipakai lebih dulu."),
+  impact=("Bila tidak, nota debit hanya dipakai bila pembayar memilih potongannya sendiri. Form Bayar tetap menyebut nota debit "
+          "yang belum dipotong."),
+  example="Ya · nota debit Rp 400.000, tagihan Rp 2.000.000 → kas yang diusulkan Rp 1.600.000",
+  consumers=("services/ap_payment_service.py:_usulan_nota",),
+  risk="high", requires_reason=True)

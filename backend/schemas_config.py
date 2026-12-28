@@ -43,19 +43,3 @@ class ConfigSimulateIn(BaseModel):
     sample: Dict[str, Any] = Field(default_factory=dict)
     overrides: Dict[str, Any] = Field(default_factory=dict)   # nilai hipotetis per kunci
     ctx: Optional[ConfigContext] = None
-
-
-class ImpactPreviewIn(BaseModel):
-    product_id: str
-    new_price: float = Field(..., gt=0)
-    current_doc_id: str = ""
-    entity_id: str = ""
-
-
-class ImpactApplyIn(BaseModel):
-    product_id: str
-    new_price: float = Field(..., gt=0)
-    doc_ids: List[str] = Field(default_factory=list)
-    reason: str = ""
-    entity_id: str = ""
-    update_master: bool = True

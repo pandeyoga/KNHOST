@@ -1773,7 +1773,8 @@ async def _bayar_tagihan_inti(ln: Dict[str, Any], bill: Dict[str, Any], pembayar
                 kind="vendor_bill", target_id=bill["id"], actor=pembayar, amount=_r(ln.get("amount")),
                 paid_at=ln.get("stmt_date") or "", bank_account_id=ln.get("bank_account_id") or "", method="transfer",
                 notes=catatan or f"Dibayar dari mutasi bank {(ln.get('description') or '')[:80]}".strip(),
-                idempotency_key=kunci_dokumen(ln, J_TB), bank_line_id=ln["id"])
+                idempotency_key=kunci_dokumen(ln, J_TB), bank_line_id=ln["id"],
+                alasan_potongan="Sudah dibayar penuh lewat bank, dicatat dari mutasinya")   # PP-13 — uang muka yang tidak dipotong tetap disebut
         except aps.ApPaymentError as exc:
             if exc.status_code == 409:
                 raise CatatConflict(str(exc)) from exc

@@ -324,7 +324,8 @@ async def resolve_label_input(task: Dict[str, Any], raw: str, manual: Any = None
     po = safe_doc(await db.purchase_orders.find_one({"id": task.get("po_id")}, {"_id": 0})) or {}
     supplier_id = po.get("supplier_id", "") or task.get("supplier_id", "")
     sup = safe_doc(await db.suppliers.find_one({"id": supplier_id}, {"_id": 0})) or {}
-    product = safe_doc(await db.products.find_one({"id": task["product_id"]}, {"_id": 0})) or {}
+    from services.receiving_uom_service import barang_tugas
+    product = await barang_tugas(task, po)
     owner_entity_id = po.get("entity_id") or task.get("entity_id") or DEFAULT_ENTITY_ID
 
     from services import supplier_item_service as sis

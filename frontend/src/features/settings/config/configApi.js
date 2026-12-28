@@ -65,12 +65,6 @@ export const configApi = {
 
   /** Kesehatan wiring: apakah setiap setting benar-benar tersambung ke kode. */
   health: () => bacaBersama("health"),
-
-  /** DAFTAR DAMPAK — dokumen terbuka mana yang terpengaruh koreksi harga master. */
-  impactPreview: (body) => axios.post(`${BASE}/impact-preview`, body).then((r) => r.data),
-
-  /** Terapkan koreksi harga HANYA ke dokumen yang dicentang. */
-  impactApply: (body) => axios.post(`${BASE}/impact-apply`, body).then((r) => r.data),
 };
 
 /** Pesan error yang enak dibaca user (bukan stack trace). */

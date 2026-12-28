@@ -323,6 +323,22 @@ async def get_credit_status(customer_id: str, request: Request, amount: float = 
     }
 
 
+@router.get("/customers/{customer_id}/syarat-pesanan")
+async def get_order_terms(customer_id: str, request: Request, entity_id: str = "", khusus: bool = False) -> Dict[str, Any]:
+    """PP-10 — termin dan PPN bawaan toko ini beserta pilihannya, untuk SEMUA layar pembuat pesanan. `khusus` = Pesanan Khusus (uang muka C06)."""
+    actor = await require_permission(request, "order", "view")
+    customer = safe_doc(await db.customers.find_one({"id": customer_id}, {"_id": 0}))
+    if not customer:
+        raise HTTPException(status_code=404, detail="Customer tidak ditemukan")
+    if not await can_view_credit(actor, customer):
+        raise HTTPException(status_code=403, detail="Customer ini bukan milik Anda")
+    from entity_scope import resolve_requested_entity
+    from services import cara_bayar_toko
+    ctx = await entity_ctx(request)
+    eid = resolve_requested_entity(ctx, entity_id) if entity_id else (customer.get("entity_id") or ctx.active_entity_id)
+    return {"entity_id": eid, **await cara_bayar_toko.untuk_layar(customer, eid, actor, khusus=khusus)}
+
+
 # ── Collection reminders (KN_17 §7 / 4b) ─────────────────────────────────────
 async def _pt_tindak_lanjut(customer: Dict[str, Any], order_id: Optional[str]) -> str:
     """PLG-AKHIR (I3) — PT catatan tindak lanjut / janji bayar: PT PESANAN bila `order_id` = pesanan toko ini (penagih PT

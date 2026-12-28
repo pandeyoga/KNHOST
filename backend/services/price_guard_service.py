@@ -18,12 +18,15 @@ Dasar batas dapat diatur pemilik di **Pusat Pengaturan → Harga, Diskon & Komis
   · `pricelist.customer_price_approval`      — nyalakan/matikan penjagaan
   · `pricelist.customer_price_floor`         — entity_price | hpp | both (bawaan)
   · `pricelist.customer_price_tolerance_pct` — toleransi persen di bawah batas
+  · `pricelist.ingat_harga_pt_hari`          — harga PT yang baru diturunkan masih menjadi pembanding selama sekian hari
 
 HPP dibaca dari SUMBER YANG SAMA dengan yang dipakai baris pesanan penjualan
 (`costing_service.wac_for_product` → fallback `products.harga_pokok`) supaya angka
 di peringatan sama dengan angka di laporan margin.
 """
 from typing import Any, Dict, Optional
+
+from fastapi import HTTPException
 
 from core_utils import rupiah
 from services import costing_service, pricelist_service
@@ -32,6 +35,7 @@ from services.config_resolver import value_of
 K_ON = "pricelist.customer_price_approval"
 K_BASIS = "pricelist.customer_price_floor"
 K_TOL = "pricelist.customer_price_tolerance_pct"
+K_INGAT = "pricelist.ingat_harga_pt_hari"
 
 BASIS_LABEL = {
     "entity_price": "harga jual PT",
@@ -79,17 +83,7 @@ async def floor_for(entity_id: str, product: Optional[Dict[str, Any]],
     entity_reference = round(_f(pt.get("price"), global_price), 2)
     has_entity_price = pt.get("source") == "entity"
 
-    hpp = 0.0
-    if pid:
-        try:
-            wac = await costing_service.wac_for_product(pid, entity_id=entity_id or None,
-                                                       product=product)
-            hpp = _f((wac or {}).get("wac"))
-        except Exception:  # noqa: BLE001 — HPP tidak boleh menjatuhkan penyimpanan harga
-            hpp = 0.0
-    if hpp <= 0:
-        hpp = _f(product.get("harga_pokok"))
-    hpp = round(hpp, 2)
+    hpp = await _modal(entity_id, product)
 
     candidates: Dict[str, float] = {}
     if cfg["basis"] in ("entity_price", "both") and entity_reference > 0:
@@ -115,9 +109,68 @@ async def floor_for(entity_id: str, product: Optional[Dict[str, Any]],
     }
 
 
+async def _modal(entity_id: str, product: Dict[str, Any]) -> float:
+    """Harga pokok satu barang di satu PT: WAC roll PT itu, tanpa roll = harga pokok di data barangnya (0 = belum diketahui)."""
+    hpp = 0.0
+    if product.get("id"):
+        try:
+            hpp = _f((await costing_service.wac_for_product(product["id"], entity_id=entity_id or None, product=product) or {}).get("wac"))
+        except Exception:  # noqa: BLE001 — HPP tidak boleh menjatuhkan penyimpanan harga
+            hpp = 0.0
+    return round(hpp if hpp > 0 else _f(product.get("harga_pokok")), 2)
+
+
+async def di_bawah_modal(price: float, entity_id: str, product: Dict[str, Any]) -> bool:
+    hpp = await _modal(entity_id, product)
+    return hpp > 0 and round(_f(price), 2) < hpp - 0.005
+
+
+async def alasan_di_bawah_modal(price: float, entity_id: str, product: Dict[str, Any], alasan: Any) -> str:
+    """C16 (pemilik) — harga jual di bawah harga pokok diperingatkan dan diminta alasannya, tidak ditahan. Alasan yang sah → teksnya untuk disimpan
+    bersama harganya; "" = tidak di bawah harga pokok. Angka harga pokoknya tidak disebut (belum tentu boleh dilihat pemakainya)."""
+    if not await di_bawah_modal(price, entity_id, product):
+        return ""
+    from input_rules import MIN_REASON_LETTERS, reason_problem
+    if reason_problem(alasan):
+        raise HTTPException(status_code=409, detail={
+            "code": "DI_BAWAH_MODAL", "product_id": product.get("id"),
+            "message": f"{rupiah(price)} untuk {product.get('name') or product.get('sku')} di bawah harga pokok. Bila memang disengaja, isi "
+                       f"alasannya (paling sedikit {MIN_REASON_LETTERS} huruf)."})
+    return str(alasan).strip()
+
+
 def _pct(value: float) -> str:
     """Persen gaya Indonesia: 45.9 → '45,9' (bukan '45.9')."""
     return f"{value:.1f}".replace(".", ",")
+
+
+async def _acuan_pt_lalu(entity_id: str, product_id: str) -> float:
+    """PG-772 — harga PT tertinggi yang pernah dipakai sedikitnya sehari dalam `pricelist.ingat_harga_pt_hari` hari terakhir (0 = tidak dilihat).
+    Tanpa ini batas bawah harga pelanggan bisa dilewati dengan menurunkan harga PT sebentar. Harga yang dibetulkan pada hari yang sama tidak
+    dihitung."""
+    from datetime import datetime, timedelta
+
+    from core_utils import now_iso
+    from db import db
+    from services.harga_masa import hari_buku
+    from services.versi_warna import versi_lain
+    hari = int(_f(await value_of(K_INGAT, {"entity_id": entity_id or ""})))
+    if hari <= 0 or not entity_id or not product_id:
+        return 0.0
+    kini = now_iso()
+    batas = hari_buku((datetime.fromisoformat(kini) - timedelta(days=hari)).isoformat())
+    for ids in ([product_id], (await versi_lain([product_id])).get(product_id, [])):
+        rows = await db.entity_prices.find({"entity_id": entity_id, "product_id": {"$in": ids}, "is_listed": {"$ne": False}}, {
+            "_id": 0, "sell_price": 1, "valid_from": 1, "valid_until": 1, "created_at": 1, "updated_at": 1, "status": 1}).to_list(None)
+        harga = []
+        for r in rows:
+            mulai = max(hari_buku(r.get("valid_from") or ""), hari_buku(r.get("created_at") or ""))
+            akhir = hari_buku(min(x for x in (r.get("valid_until"), kini, r.get("updated_at") if r.get("status") != "active" else "") if x))
+            if akhir >= batas and akhir > mulai:
+                harga.append(_f(r.get("sell_price")))
+        if harga:
+            return max(harga)
+    return 0.0
 
 
 async def evaluate(price: float, entity_id: str, product: Optional[Dict[str, Any]],
@@ -131,6 +184,10 @@ async def evaluate(price: float, entity_id: str, product: Optional[Dict[str, Any
     info = await floor_for(entity_id, product, cfg)
     price = round(_f(price), 2)
     unit = info["base_unit"]
+    lalu = await _acuan_pt_lalu(entity_id, info["product_id"]) if info["basis"] in ("entity_price", "both") else 0.0
+    if lalu > info["entity_reference"] and lalu > info["floor"]:   # PG-772 — harga PT baru saja diturunkan
+        info.update(floor=round(lalu, 2), floor_from="entity_price", threshold=round(lalu * (1 - info["tolerance_pct"] / 100.0), 2),
+                    harga_pt_sebelumnya=round(lalu, 2))
     floor = info["floor"]
     below = bool(floor > 0 and price < info["threshold"] - 0.005)
     reasons = []
@@ -140,6 +197,8 @@ async def evaluate(price: float, entity_id: str, product: Optional[Dict[str, Any
         label = "harga PT" if info["has_entity_price"] else "harga umum"
         reasons.append(f"{rupiah(price)}/{unit} berada {_pct(drop)}% di bawah {label} "
                        f"{rupiah(info['entity_reference'])}/{unit}.")
+    if info.get("harga_pt_sebelumnya") and price < info["harga_pt_sebelumnya"] - 0.005:
+        reasons.append(f"Harga PT baru saja turun dari {rupiah(info['harga_pt_sebelumnya'])}/{unit}, jadi pembandingnya masih harga itu.")
     if info["basis"] in ("hpp", "both") and info["hpp"] > 0 and price < info["hpp"] - 0.005:
         reasons.append(f"{rupiah(price)}/{unit} berada DI BAWAH biaya pokok "
                        f"{rupiah(info['hpp'])}/{unit} — setiap {unit} terjual merugi.")

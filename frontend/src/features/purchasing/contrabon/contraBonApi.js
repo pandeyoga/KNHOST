@@ -47,6 +47,8 @@ export const EXCEPTION_TYPE_LABEL = {
 /** Peristiwa jejak waktu → kalimat manusia. */
 export const EVENT_LABEL = {
   dibuat: "Kontrabon dibuat",
+  perlu_setuju_lagi: "Kembali menunggu persetujuan",
+  potongan_ditarik: "Potongan ditarik",
   diajukan: "Diajukan untuk verifikasi",
   diverifikasi: "3-way match diverifikasi",
   disetujui: "Disetujui",
