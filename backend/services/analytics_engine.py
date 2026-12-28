@@ -317,8 +317,8 @@ async def _src_ar(metrics, dims, grain, p, filters, sc: Scope, w, _s):
 
 async def _src_ap(metrics, dims, grain, p: Period, filters, sc, w, _s):
     fq = _match_filters("ap", filters, w)
-    # G3 D4-AI-01 — sama dengan vendor_bill_service.bill_financials: grand_total 0 → total_amount
-    gross = {"$cond": [{"$gt": [{"$ifNull": ["$grand_total", 0]}, 0]}, "$grand_total", {"$ifNull": ["$total_amount", 0]}]}
+    # G3 D4-AI-01 — sama dengan vendor_bill_service.bill_financials: tanpa grand_total → total_amount; nol tetap nol
+    gross = {"$ifNull": ["$grand_total", {"$ifNull": ["$total_amount", 0]}]}
     remaining = {"$subtract": [gross, {"$ifNull": ["$amount_paid", 0]}]}
     due_field = {"$ifNull": ["$due_date", "$bill_date"]}
     from services import vendor_kind as vk   # G4-C R1 (I8-2) — Hutang Usaha / Hutang Biaya per izin lihat jenisnya

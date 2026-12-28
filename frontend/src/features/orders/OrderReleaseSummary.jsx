@@ -56,7 +56,7 @@ export default function OrderReleaseSummary({ order }) {
   const openSp = sp.filter((p) => p.status !== "approved");
   const saving = openSp.reduce((s, p) => s + (Number(p.normal_price || 0) - Number(p.requested_price || 0)) * qtyOf(p.product_id), 0);
   const ratio = Number(order.total_amount || 0) > 0 ? Number(order.grand_total || 0) / Number(order.total_amount) : 1;
-  const grand = Number(order.grand_total || order.total_amount || 0);
+  const grand = Number(order.grand_total ?? order.total_amount ?? 0);
   // Tinjauan akhir G3 (I-5) — nominal tersamar untuk peran pembaca ("••••"): `Number("••••")` = NaN dan dulu
   // `formatCurrency(NaN)` menulis "Rp 0" (angka palsu). Total ditulis "Rp ••••"; harga normal/diminta per baris tetap
   // lewat `formatCurrency` (penanda → "Rp ••••").

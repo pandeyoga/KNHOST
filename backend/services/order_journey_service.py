@@ -33,7 +33,7 @@ sales tanpa perlu izin tambahan.
 from typing import Any, Dict, List, Optional
 
 from db import db
-from core_utils import rupiah, safe_doc
+from core_utils import rupiah, safe_doc, total_dokumen
 
 STATUS_BATAL = ("cancelled", "expired")
 
@@ -237,7 +237,7 @@ async def journey(order: Dict[str, Any]) -> Dict[str, Any]:
     pemenuhan = await _fulfillment_block(order)
 
     ver = order.get("verification") or {}
-    grand = float(order.get("grand_total") or order.get("total_amount") or 0)
+    grand = total_dokumen(order)
     dibayar = float(order.get("paid_total") or 0)
     sisa = 0.0 if dibatalkan else round(max(0.0, grand - dibayar), 2)
     # KEB-PDPT — kebijakan pendapatan: uang muka yang masih kewajiban vs sudah diakui.

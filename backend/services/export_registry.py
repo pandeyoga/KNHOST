@@ -61,7 +61,7 @@ def _hutang_po_stages() -> List[Dict[str, Any]]:
 
     def nol(p: str) -> Dict[str, Any]:
         return {"$ifNull": [p, 0]}
-    total = {"$cond": [{"$gt": [nol("$$b.grand_total"), 0]}, "$$b.grand_total", nol("$$b.total_amount")]}
+    total = {"$ifNull": ["$$b.grand_total", nol("$$b.total_amount")]}
     tutup = {"$add": [nol("$$b.amount_paid"), nol("$$b.ap_variance_closed")]}
 
     def nilai(syarat: Any) -> Dict[str, Any]:
@@ -340,15 +340,14 @@ DATASETS: List[Dict[str, Any]] = [
      # G4-C T8 (M25) — tahap pertama: hanya Hutang Usaha (= `vendor_kind.Q_TAGIHAN_USAHA`); tagihan biaya di dataset
      # `expense_bills` (izin `expense_bill.view`).
      "stages": [{"$match": {"bill_type": {"$ne": "expense"}, "ap_ledger": {"$ne": "biaya"}}},
-                {"$addFields": {"_vb_grand": {"$cond": [{"$gt": [{"$ifNull": ["$grand_total", 0]}, 0]},
-                                                       "$grand_total", {"$ifNull": ["$total_amount", 0]}]},
+                {"$addFields": {"_vb_grand": {"$ifNull": ["$grand_total", {"$ifNull": ["$total_amount", 0]}]},
                                 "_vb_paid": {"$ifNull": ["$amount_paid", 0]},
                                 "_vb_closed": {"$ifNull": ["$ap_variance_closed", 0]}}},
                 {"$addFields": {"outstanding": {"$round": [{"$max": [{"$subtract": [
                     "$_vb_grand", {"$add": ["$_vb_paid", "$_vb_closed"]}]}, 0]}, 2]}}},
                 {"$addFields": {"payment_status": {"$switch": {"branches": [
-                    {"case": {"$and": [{"$lte": ["$_vb_paid", 0.01]}, {"$lte": ["$_vb_closed", 0.01]}]}, "then": "unpaid"},
-                    {"case": {"$lte": ["$outstanding", 0.01]}, "then": "paid"}], "default": "partial"}}}},
+                    {"case": {"$lte": ["$outstanding", 0.01]}, "then": "paid"},
+                    {"case": {"$and": [{"$lte": ["$_vb_paid", 0.01]}, {"$lte": ["$_vb_closed", 0.01]}]}, "then": "unpaid"}], "default": "partial"}}}},
                 {"$project": {"_vb_grand": 0, "_vb_paid": 0, "_vb_closed": 0}}],
      "joins": [SUPPLIER_JOIN, ENTITY_JOIN()]},
     {"id": "ar_receipts", "label": "Uang Masuk (Kwitansi AR)", "group": "Keuangan", "collection": "ar_receipts",

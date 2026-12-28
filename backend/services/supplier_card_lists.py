@@ -53,7 +53,7 @@ BELUM_DICOCOKKAN = "Barang belum dicocokkan"
 # ─── "Terbuka" ─────────────────────────────────────────────────────────────────────────────────────────────────────
 def kueri_terbuka_tagihan() -> Dict[str, Any]:
     from services.vendor_bill_service import PAYABLE_BILL_STATUSES
-    return {"status": {"$in": list(PAYABLE_BILL_STATUSES)}, "payment_status": {"$ne": "paid"}}
+    return {"status": {"$in": list(PAYABLE_BILL_STATUSES)}, "payment_status": {"$ne": "paid"}, "grand_total": {"$ne": 0}}   # nol = barang gratis
 
 
 def terbuka_tagihan(b: Dict[str, Any]) -> bool:

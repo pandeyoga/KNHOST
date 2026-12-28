@@ -154,6 +154,8 @@ test("revisi sesudah ada barang diterima: pemasok dan seluruh pilihan PPN terkun
   expect(q("po-amend-tax-note").textContent).toContain("sudah diterima");
   expect(q("po-amend-supplier-select").disabled).toBe(true);
   expect(q("po-amend-supplier-note").textContent).toContain("buat PO baru");
+  expect([q("po-amend-order-discount").disabled, Number(q("po-amend-order-discount").value)]).toEqual([true, 2]);   // PP-12 — sama dengan harga dan diskon barisnya
+  expect(q("po-amend-order-discount-locked").textContent).toContain("terkunci");
 });
 
 test("revisi selama barangnya sedang dihitung: pemasok terkunci dengan alasannya, PPN belum", async () => {

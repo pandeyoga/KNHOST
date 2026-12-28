@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Set
 
-from core_utils import safe_doc
+from core_utils import safe_doc, total_dokumen
 from db import db
 from services import movement_label_service as _mlabel
 
@@ -131,7 +131,7 @@ async def chain(doc_id: str, viewer_entity_ids: Optional[List[str]] = None,
                     "doc_type": kind, "doc_id": doc.get("id", ""),
                     "number": doc.get("number", ""), "status": doc.get("status", ""),
                     "date": doc.get("doc_date") or doc.get("created_at", ""),
-                    "amount": None if belum(doc) else float(doc.get("grand_total") or doc.get("total_amount") or 0),
+                    "amount": None if belum(doc) else total_dokumen(doc),
                     "note": "Tidak berasal dari retur pelanggan.",
                 }],
                 "complete": False,

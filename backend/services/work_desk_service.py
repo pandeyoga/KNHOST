@@ -30,7 +30,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from db import db
-from core_utils import now_iso, safe_doc
+from core_utils import now_iso, safe_doc, total_dokumen
 from services import kelompok_antrean
 from services.book_date import hari_ini
 
@@ -58,13 +58,8 @@ TOTAL_LABEL = "Total (termasuk PPN)"
 
 
 def _doc_total(d: Dict[str, Any]) -> float:
-    """Nilai dokumen SO/PO untuk antrean = `grand_total` (setelah diskon, TERMASUK PPN). Dokumen lama tanpa
-    `grand_total` → `total_amount`/`total`. Dulu `grand_total or total_amount`: dokumen bernilai 0 (diskon 100%)
-    jatuh ke nilai BRUTO."""
-    g = d.get("grand_total")
-    if g is not None:
-        return float(g or 0)
-    return float(d.get("total_amount") or d.get("total") or 0)
+    """Nilai dokumen SO/PO untuk antrean (setelah diskon, TERMASUK PPN)."""
+    return total_dokumen(d)
 
 
 def _age_days(iso: Optional[str]) -> int:
@@ -1018,7 +1013,7 @@ async def _keu_hutang(scope: Dict[str, Any], entity_ids: List[str], perms: Optio
             extra={"payment_due_date": due_s, "overdue": late > 0, "supplier_id": b.get("supplier_id", ""),
                    "bill_id": b["id"]}))
     for p in pos:
-        base = float(p.get("grand_total") or p.get("total_amount") or 0)
+        base = total_dokumen(p)
         sisa = float(p.get("outstanding") if p.get("outstanding") is not None
                      else base - float(p.get("amount_paid") or 0))
         if sisa <= 0.01 or p["payment_due_date"] > _batas(p.get("entity_id")):
@@ -1525,7 +1520,7 @@ async def md_desk(actor: Dict[str, Any], scope: Dict[str, Any],
                                               if (o.get("source_pr_number") or o.get("pr_number")) else "",
                                               f"tiba {str(o.get('expected_delivery_date'))[:10]}"
                                               if o.get("expected_delivery_date") else "") if x),
-              value=float(o.get("grand_total") or o.get("total_amount") or 0),
+              value=total_dokumen(o),
               age_days=_age_days(o.get("created_at")), at=o.get("created_at"), badge=o.get("status", ""),
               action="Buka", action_kind="open", entity_id=o.get("entity_id", "")) for o in pos],
         action_label="Buka", owner="md", value_label=TOTAL_LABEL))

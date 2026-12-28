@@ -5,7 +5,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import VendorBillCreateModal from "../VendorBillCreateModal";
-import { barisDariPo, hitungTagihanPo, ppnDari } from "../tagihanPo";
+import { barisDariPo, hitungTagihanPo, ppnDari, labelDitahan } from "../tagihanPo";
 
 const mockGet = jest.fn();
 const mockPost = jest.fn();
@@ -199,4 +199,9 @@ describe("form Buat tagihan pemasok", () => {
     await klik("vb-submit-now");
     expect(galat.mock.calls.pop()[0]).toBe("Tersimpan sebagai draf VB-2, belum terkirim: Berkas terlalu besar.");
   });
+});
+
+test("tagihan yang ditahan karena pemasoknya bukan pemasok PO-nya tidak disebut lebih tagih", () => {
+  expect(labelDitahan({ match_exceptions: [{ type: "qty_over_billed" }] })).toBe("Lebih tagih");
+  expect(labelDitahan({ match_exceptions: [{ type: "supplier_mismatch", detail: "PO A atas nama B, bukan C" }] })).toBe("Beda pemasok");
 });

@@ -5,6 +5,9 @@
 const angka = (v) => Number(v || 0);
 const sen = (v) => Math.round(v * 100) / 100;
 
+/** Mengapa tagihan tidak bisa menjadi hutang, dalam dua kata: pemasoknya bukan pemasok PO-nya, atau melebihi barang yang diterima. */
+export const labelDitahan = (bill) => ((bill?.match_exceptions || []).some((e) => e.type === "supplier_mismatch") ? "Beda pemasok" : "Lebih tagih");
+
 /** Diskon baris ini: yang diketik, atau diskon PO-nya bila dikosongkan. */
 export const diskonBaris = (it) => angka(it.discount_percent === "" || it.discount_percent == null ? it.diskon_po : it.discount_percent);
 /** Yang dikirim ke server: hanya diskon yang berbeda dari PO-nya. Tidak dikirim = ikut PO. */

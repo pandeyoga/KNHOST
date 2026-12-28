@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
+from core_utils import total_dokumen
 from db import db
 from doc_status_registry import KEADAAN_BARANG
 from services import sales_ownership
@@ -83,7 +84,7 @@ def baris_pesanan(o: Dict[str, Any]) -> Dict[str, Any]:
     return {"id": o.get("id"), "number": o.get("number"), "customer_id": o.get("customer_id"),
             "customer_name": o.get("customer_name", ""), "status": o.get("status"),
             "sub_status": subs, "sub_status_label": " · ".join(SUBSTATUS_LABELS.get(s, s) for s in subs),
-            "payment_status": o.get("payment_status") or "", "grand_total": round(float(o.get("grand_total") or o.get("total_amount") or 0), 2),
+            "payment_status": o.get("payment_status") or "", "grand_total": round(total_dokumen(o), 2),
             "sales_name": o.get("sales_name") or "", "entity_id": o.get("entity_id", ""),
             "created_at": o.get("created_at"), "updated_at": o.get("updated_at")}
 

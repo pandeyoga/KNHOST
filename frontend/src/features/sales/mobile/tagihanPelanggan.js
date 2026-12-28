@@ -3,7 +3,7 @@
 import { diffMoney, isMasked } from "../../../utils/formatters";
 
 /** Sisa satu pesanan: `outstanding` server; jawaban lama tanpa kolom itu → total − bayar. */
-export const sisaPesanan = (o) => o.outstanding ?? diffMoney(o.grand_total || o.total_amount || 0, o.paid || 0);
+export const sisaPesanan = (o) => o.outstanding ?? diffMoney(o.grand_total ?? o.total_amount ?? 0, o.paid || 0);
 
 // Nominal tersamar ("••••") tidak bisa dibandingkan → server mengirim penanda `is_open`; tanpa itu dibaca dari status bayar.
 const terbuka = (o) => {

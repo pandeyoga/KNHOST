@@ -84,6 +84,22 @@ test("nilai yang tampil ikut dikirim saat menyetujui, dan nilai barunya dimuat b
   expect(axios.post.mock.calls[1][1]).toEqual({ notes: "", nilai_dilihat: 1119990 });
 });
 
+test("pemasok menerima: nilai yang tampil ikut dikirim, dan nilai barunya dimuat bila sudah berubah", async () => {
+  const lama = { ...RETUR, status: "approved", supplier_status: "shipped_supplier", total_amount: 280000, grand_total: 310800 };
+  await buka(lama);
+  axios.post.mockImplementationOnce(() => {
+    const baru = { ...lama, total_amount: 290000, grand_total: 321900 };
+    jawab["/api/purchase-returns"] = { items: [baru], total: 1 }; jawab["/api/purchase-returns/r1"] = baru;
+    return Promise.reject({ response: { status: 409, data: { detail: { code: "angka_berubah", message: "Nilai retur RB-1 berubah sejak dibuka. Periksa nilainya, lalu catat lagi." } } } });
+  });
+  await klik(q("rma-accept-btn")); await tunggu(60);
+  expect(axios.post.mock.calls[0]).toEqual(["/api/purchase-returns/r1/supplier-accept", { outcome: "ap_credit", refund_account_code: "", rejected_rolls: [], nilai_dilihat: 310800 }]);
+  expect(document.body.textContent).toContain("Periksa nilainya, lalu catat lagi");
+  expect(q("return-detail-value").textContent.replace(/\D/g, "")).toBe("290000");
+  await klik(q("rma-accept-btn")); await tunggu(60);
+  expect(axios.post.mock.calls[1][1].nilai_dilihat).toBe(321900);
+});
+
 test("petugas gudang tanpa izin menyetujui mencatat barangnya berangkat, tetapi tidak menjawab atas nama pemasok", async () => {
   const lihat = async (r) => {
     jawab = { "/api/purchase-returns": { items: [r], total: 1 }, [`/api/purchase-returns/${r.id}`]: r };

@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
+from core_utils import total_dokumen
 from db import db
 from services import definisi_penjualan as penjualan
 from services.analytics_time import WIB
@@ -95,4 +96,4 @@ async def order_dashboard(sales_id: str, entity_id: Optional[str] = None) -> Dic
 def _brief(o: Dict[str, Any]) -> Dict[str, Any]:
     return {"order_id": o.get("id"), "number": o.get("number"), "customer_name": o.get("customer_name"),
             # nilai DOKUMEN (termasuk PPN, K-03) — yang ditagih atau diputus, bukan angka penjualan
-            "status": o.get("status"), "amount": float(o.get("grand_total") or o.get("total_amount") or 0), "created_at": o.get("created_at")}
+            "status": o.get("status"), "amount": total_dokumen(o), "created_at": o.get("created_at")}

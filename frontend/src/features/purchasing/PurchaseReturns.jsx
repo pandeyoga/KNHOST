@@ -299,6 +299,12 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
     }
   }
 
+  /** PP-12 — nilai returnya berubah sejak dibuka: nilai barunya dimuat dulu, supaya terbaca sebelum ditekan lagi. */
+  async function muatNilaiBaru(id) {
+    const baru = await axios.get(`${API}/purchase-returns/${id}`).then((r) => r.data).catch(() => null);
+    await loadAll(); if (baru) setDetail((d) => (d?.id === id ? baru : d));
+  }
+
   async function act(id, action, body, lewatPemasok = false) {
     // UAT 24 Okt (audit UI tahap 2) — P-01: Setujui retur (stok keluar + nota debit) dulu sekali klik.
     if (action === "approve") {
@@ -326,10 +332,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
       return { ok: true };
     } catch (e) {
       const error = apiErrorText(e, "Retur belum berubah. Coba lagi.");
-      if (angkaBerubah(e)) {   // PP-12 — nilai barunya dimuat dulu, supaya terbaca sebelum disetujui lagi
-        const baru = await axios.get(`${API}/purchase-returns/${id}`).then((r) => r.data).catch(() => null);
-        await loadAll(); if (baru) setDetail((d) => (d?.id === id ? baru : d));
-      }
+      if (angkaBerubah(e)) await muatNilaiBaru(id);
       if (action !== "reject") setError(error);   // tolak: galatnya tampil di jendela alasannya
       return { ok: false, error };
     }
@@ -374,7 +377,8 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
       setDetail(res.data);   // keep panel open with refreshed doc
       await loadAll();
     } catch (e) {
-      setError(e.response?.data?.detail || `Gagal ${action}.`);
+      if (angkaBerubah(e)) await muatNilaiBaru(ret.id);
+      setError(apiErrorText(e, "Retur belum berubah. Coba lagi."));
     }
   }
 
@@ -604,7 +608,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
         onDelete={(r) => { setDetail(null); setDeleteTarget(r); }}
         onShip={setShipTarget}
         onSupplierAccept={(r, outcome, refundAccount, rejectedRolls, refundAccountId) => lifecycleAct(r, "accept", {
-          outcome, refund_account_code: refundAccount || "", rejected_rolls: rejectedRolls || [],
+          outcome, refund_account_code: refundAccount || "", rejected_rolls: rejectedRolls || [], ...dilihatRetur(r),
           ...(refundAccountId ? { refund_account_id: refundAccountId } : {}) })}
         onPartialGoodsBack={(r, regrade) => lifecycleAct(r, "partial_goods_back", { regrade })}
         onSupplierReject={(r, reason) => lifecycleAct(r, "supplier_reject", { reason })}

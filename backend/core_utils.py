@@ -319,6 +319,12 @@ def from_cents(cents: Any) -> float:
         return 0.0
 
 
+def total_dokumen(dok: Dict[str, Any], bawaan: Any = 0) -> float:
+    """Nilai dokumen (termasuk PPN): `grand_total`; dokumen lama yang tidak mengisinya → `total_amount`, lalu `total`, lalu `bawaan`. Nol tetap
+    nol: pesanan yang seluruhnya gratis tidak jatuh ke jumlah sebelum diskonnya (dulu `grand_total or total_amount`)."""
+    return float(next((v for k in ("grand_total", "total_amount", "total") if (v := dok.get(k)) not in (None, "")), bawaan) or 0)
+
+
 def rupiah(value: Any) -> str:
     """Format nominal ke gaya Indonesia: `rupiah(5131200)` → `"Rp 5.131.200"`.
 

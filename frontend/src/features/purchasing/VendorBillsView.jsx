@@ -44,6 +44,7 @@ import useViewPreset from "../../hooks/useViewPreset";   // tinjauan akhir G6 M-
 import FocusNotice from "../../components/FocusNotice";
 import { SupplierCardLink } from "../finance/cards/partyCards";   // MN-T3 — nama pemasok → kartu pemasok
 import PaySupplierModal from "../finance/payments/PaySupplierModal";   // MN-T3 — satu form Bayar pemasok
+import { labelDitahan } from "./tagihanPo";
 import { labelBerulang } from "../finance/recurring/recurringShared";   // G6-A (VB-3) — draf berulang
 
 /**
@@ -71,7 +72,7 @@ const TABS = [
 const STATUS_LABEL = { draft: "Draf", pending_approval: "Menunggu persetujuan", posted: "Terposting", paid: "Lunas", cancelled: "Dibatalkan",
   awaiting_invoice: "Menunggu faktur" };   // tagihan jasa makloon (MP-T4b) — dulu kode mentah
 const COCOK = { matched: { label: "Cocok", tone: "success", icon: "check" }, warning: { label: "Selisih", tone: "warning", icon: "alert" },
-  blocked: { label: "Lebih tagih", tone: "danger", icon: "ban" } };
+  blocked: { tone: "danger", icon: "ban" } };
 const LEWAT = ["1-30", "31-60", "61-90", ">90"];
 // PK-41 (RP-07) — judul kelompok umur hutang dari server (`aging_labels`); cadangan = judul baku.
 const AP_LABELS = { not_due: "Belum jatuh tempo", "1-30": "1–30 hari", "31-60": "31–60 hari", "61-90": "61–90 hari", ">90": "> 90 hari" };
@@ -104,7 +105,7 @@ function ApReconciliation({ rec }) {
 // KP-T4 — parameter pertanyaan "boleh memutus?" untuk tagihan yang menunggu persetujuan.
 const vbDecideParams = (b) => (b.status === "pending_approval"
   ? { docKind: b.bill_type === "campaign_expense" ? "vendor_bill.kampanye" : b.bill_type === "expense" ? "vendor_bill.biaya"
-    : "vendor_bill", entityId: b.entity_id, amount: b.grand_total || b.total_amount || 0 } : null);
+    : "vendor_bill", entityId: b.entity_id, amount: b.grand_total ?? b.total_amount ?? 0 } : null);
 
 /** G4-C T10 — rekonsiliasi Hutang Biaya: sisa tagihan biaya ↔ saldo akun Hutang Biaya (server `reconciliation_by_ledger`). */
 function ApReconciliationBiaya({ rec }) {
@@ -315,7 +316,7 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
       <span className={lewat(b) ? "font-semibold text-kn-danger-text" : ""} data-testid={`vb-due-${b.id}`}>
         {formatDate(b.due_date) || ""}{b.days_past_due > 0 ? `${b.due_date ? ", " : ""}lewat ${b.days_past_due} hari` : ""}</span>) : null) },
     { key: "match_status", header: "Pencocokan", priority: 1, render: (b) => (COCOK[b.match_status]
-      ? <StatusBadge status={b.match_status} {...COCOK[b.match_status]} /> : null) },
+      ? <StatusBadge status={b.match_status} label={labelDitahan(b)} {...COCOK[b.match_status]} /> : null) },
     { key: "status", header: "Status", mobile: "badge",
       render: (b) => <StatusBadge status={b.status} domain="vendor_bill" label={STATUS_LABEL[b.status] || undefined} /> },
     { key: "grand_total", header: "Total (Rp)", align: "right", priority: 1, render: (b) => <Angka v={b.grand_total} /> },
