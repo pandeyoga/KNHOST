@@ -25,7 +25,6 @@ from services import interco_return_service as icret
 from services.return_policy_service import return_assumptions, supplier_deadlines
 from services.return_service import interco_origin_of_roll
 from services.roll_service import rebuild_balance
-from services import roll_state as _rs   # FIX-10 (SSOT-1) — satu penulis status roll
 
 STAGE1 = {"keep": "Simpan di pemilik sekarang", "return_internal": "Kembalikan ke PT pemasok internal"}
 STAGE2 = {"keep": "Simpan sebagai stok", "supplier_return": "Retur ke supplier", "dispose": "Buang (BS) dengan bukti"}

@@ -263,14 +263,17 @@ def lihat(c):
 
 
 def _mutasi(ids):
-    """Bahan produksi yang dikembalikan lalu diambil lagi sesudah mati saling meniadakan: yang dibandingkan jumlah bersihnya."""
-    out, bersih = [], 0.0
+    """Yang diambil, dikembalikan, lalu diambil lagi sesudah mati saling meniadakan (bahan produksi, cadangan pesanan): dibandingkan jumlah bersihnya."""
+    out, bersih = [], {"production_consume": 0.0, "reservation": 0.0}
     for m in mdb.inventory_movements.find({"product_id": {"$in": ids}}):
-        if m["movement_type"].startswith("production_consume"):
-            bersih += m["quantity"]
+        j, n = m["movement_type"], m["quantity"]
+        if j.startswith("production_consume"):
+            bersih["production_consume"] += n
+        elif j in ("reservation", "release_reservation"):
+            bersih["reservation"] += n if j == "reservation" else -n
         else:
-            out.append((m["movement_type"], round(m["quantity"], 2)))
-    return sorted(out) + [round(bersih, 2)]
+            out.append((j, round(n, 2)))
+    return sorted(out) + [(k, round(v, 2)) for k, v in bersih.items()]
 
 
 def _catatan(r):
@@ -338,7 +341,18 @@ def mati():
         def aksi(c, nama=nama):
             m, p, b = LANGKAH[nama][1](c)
             return m, p, b, {"key": f"pp06{nama}{c['pid']}"}
-        buruk += bool(tiap_titik(f"pemegang {nama}", LANGKAH[nama][0], aksi, lihat, N or 14))
+        utuh = {}
+
+        def hanya_saldo(z, nama=nama, utuh=utuh):
+            """Melepas satu roll = satu tulisan roll, lalu saldonya dihitung. Mati di antaranya: rollnya sudah benar, saldonya dibetulkan saat ditekan lagi
+            atau pada gerakan berikutnya. Berlaku sama untuk semua tahan dan lepas per roll."""
+            if not utuh:
+                c = LANGKAH[nama][0]()
+                m, p, b, kw = aksi(c)
+                call(m, p, b, **kw)
+                utuh.update(lihat(c))
+            return all(z[k] == utuh[k] for k in z if k not in ("saldo", "lot"))
+        buruk += bool(tiap_titik(f"pemegang {nama}", LANGKAH[nama][0], aksi, lihat, N or 14, bertahap=hanya_saldo if nama == "lepas_lama" else None))
     return buruk
 
 

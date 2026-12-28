@@ -556,6 +556,15 @@ async def bucket_board(scope: Dict[str, Any], product_id: Optional[str] = None) 
     return out
 
 
+def _keterangan(roll: Dict[str, Any], isi: str) -> str:
+    """Untuk daftar Ditahan dan Diproses: dokumen yang memegangnya, atau cara melepasnya bila masih memakai cara lama (PP-06)."""
+    from services.roll_hold_service import cara_lama
+    ref = roll.get("bucket_ref") or {}
+    kata = [f"Perbaikan {ref['number']}" if ref.get("type") == "repair" and ref.get("number") else "", isi,
+            "cara lama, lepas dari kartu rollnya" if cara_lama(roll) else ""]
+    return ", ".join(k for k in kata if k)
+
+
 async def list_rolls_in_bucket(scope: Dict[str, Any], status: str) -> List[Dict[str, Any]]:
     """Daftar roll aktif pada bucket tertentu (hold/wip) ter-scope owner."""
     q = dict(scope or {})
@@ -577,7 +586,7 @@ async def list_rolls_in_bucket(scope: Dict[str, Any], status: str) -> List[Dict[
             "owner_entity_id": r.get("owner_entity_id"),
             "owner_entity_name": ent.get("short_name") or ent.get("legal_name", r.get("owner_entity_id", "")),
             "unit": r.get("unit", "meter"), "quantity": 0.0, "roll_count": 0,
-            "reason": ref.get("reason", ""), "note": ref.get("note", ""),
+            "reason": _keterangan(r, ref.get("reason") or ""), "note": _keterangan(r, ref.get("note") or ""),
             "hold_type": ref.get("hold_type", "general"),
             "ref_type": ref.get("ref_type", ""), "ref_doc_id": ref.get("ref_id", ""),
             "expires_at": ref.get("expires_at", ""), "created_by": ref.get("created_by", ""),

@@ -354,6 +354,7 @@ async def hold_roll(roll: Dict[str, Any], reason: str, actor: Dict[str, Any], pe
             raise ValueError("Status roll berubah bersamaan — muat ulang lalu coba lagi.")
     if roll.get("status") == HOLD_STATUS:
         from services import pemegang_roll
+        await _segarkan_saldo(roll)
         raise ValueError(f"Roll {roll.get('roll_no') or roll['id']} sudah ditahan" + (f" ({s})" if (s := pemegang_roll._sebab_tahan(roll)) else "") + ".")
     if not bisa_ditahan(roll):
         from services import pemegang_roll
@@ -361,6 +362,11 @@ async def hold_roll(roll: Dict[str, Any], reason: str, actor: Dict[str, Any], pe
                          or f"Roll berstatus '{_rs.label(roll.get('status') or '')}' tidak dapat ditahan (hanya yang ada di gudang).")
     syarat(roll)
     return await pasang(roll["id"], pemilik, reason, actor, spk, syarat)
+
+
+async def _segarkan_saldo(roll: Dict[str, Any]) -> None:
+    """Ditekan lagi sesudah berhasil: percobaan pertama bisa mati tepat sebelum saldonya dihitung, jadi dihitung di sini."""
+    await _rs.rebuild_segments({(roll.get("product_id") or "", roll.get("warehouse_id") or "", roll.get("owner_entity_id") or "")})
 
 
 def bisa_ditahan(roll: Dict[str, Any]) -> bool:
@@ -417,6 +423,7 @@ async def release_roll(roll: Dict[str, Any], note: str, actor: Dict[str, Any], b
         return await _lepas_cara_lama(roll, note, actor)
     bisa = yang_bisa_dilepas(roll, boleh_mutu)
     if not bisa:
+        await _segarkan_saldo(roll)
         raise ValueError(PESAN_MILIK_MD if MD in aktif(roll) else "Roll tidak sedang ditahan.")
     return await lepas(roll["id"], bisa, note, actor)
 

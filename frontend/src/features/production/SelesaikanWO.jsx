@@ -66,8 +66,8 @@ export default function SelesaikanWO({ wo, onCancel, onSelesai }) {
           const bebas = jumlah(rolls.filter((r) => dipilih.includes(r.id)).map((r) => Number(r.bebas || 0)));
           return (
             <section key={pid} data-testid={`wo-bahan-${pid}`}>
-              <label className="grid grid-cols-1 gap-1 sm:grid-cols-[1fr_12rem] sm:items-center"><span><b>{b.name || "Bahan"}</b> <span className="text-kn-text-2">menurut resep {formatQty(b.required_qty)} {b.unit}</span></span>
-                <DecimalInput data-testid={`wo-bahan-qty-${pid}`} className="field" placeholder={`Terpakai (${b.unit || ""})`} value={p.qty ?? String(b.required_qty ?? "")} onChange={(v) => ubah(pid, { qty: v })} /></label>
+              <label className="grid grid-cols-1 gap-1 sm:grid-cols-[1fr_15rem] sm:items-center"><span><b>{b.name || "Bahan"}</b> <span className="text-kn-text-2">menurut resep {formatQty(b.required_qty)} {b.unit}</span></span>
+                <span className="flex items-center gap-2 text-kn-text-2">Terpakai<DecimalInput data-testid={`wo-bahan-qty-${pid}`} className="field" value={p.qty ?? String(b.required_qty ?? "")} onChange={(v) => ubah(pid, { qty: v })} />{b.unit}</span></label>
               <p className="mt-1 text-fs-13 text-kn-text-2" data-testid={`wo-bahan-ket-${pid}`}>{dipilih.length ? `${dipilih.length} roll ditandai, ${formatQty(bebas)} ${b.unit || ""}.` : "Tandai roll yang dipakai. Bila tidak ditandai, sistem mengambil roll yang paling lama."}</p>
               {rolls.length > 0 && (
                 <ul className="mt-1 max-h-44 divide-y divide-kn-divider overflow-y-auto rounded-md border border-kn-divider">

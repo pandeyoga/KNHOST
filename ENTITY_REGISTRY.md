@@ -6822,3 +6822,16 @@ Rute:        `/api/admin/integrations/penyimpanan-foto` (GET, PUT, /uji, /aktif,
 Penjadwal:   foto_awan_kirim (10 menit), foto_terhapus_buang (03.50).
 Baca gagal:  Cloudflare putus = 503 `PenyimpananTakTerhubung`, bukan 404.
 ```
+
+### Pemegang roll (PP-06, 28 Des 2026)
+```
+Pintu:       `services/pemegang_roll.py`: `catatan(roll)` = semua yang memegang roll ini, dibaca dari kolomnya sendiri; `kalimat` / `alasan` / `tolak` = sebabnya, satu kalimat
+             untuk semua layar; `sisihkan` = penulis `earmarked_for`. Tidak ada koleksi baru.
+Kolom yang dibaca di `inventory_rolls`: status, reserved_ref, length_reservations[], repair_open, bucket_ref, supplier_return_ref, return_id + qc_status, qc_task_id, bs_hapus_id, bs_po,
+             active_movement, tahanan{} / inspection.hold, earmarked_for.
+Kolom baru:  `inventory_rolls.disposed_qty`, `disposed_at` = panjang roll yang dibuang (`length_remaining` = 0), juga dari Nasib barang retur · `inventory_rolls.pindah_lot` = penanda pindah lot terakhir ·
+             `mfg_work_orders.qc.{task_id}` + `completion.{qc, roll_ids[]}` · `wms_tasks.source_type: "work_order"` (`wo_id`, `wo_number`) = QC hasil produksi sendiri ·
+             `purchase_returns.dampak_diajukan[]` = pesanan yang kehilangan barang saat retur diajukan · `inventory_lots.saga_lock` aksi `lot_pindah_roll` ·
+             `cycle_count_sessions.items[].adjustment.sebab` = mengapa selisihnya tidak diterapkan.
+Untuk layar: `GET /api/inventory/rolls` membawa `aksi_tahan {aksi: hold|release|"", minimal}`; `GET /api/production/work-orders/{id}` membawa `roll_bahan {bahan: [roll]}` selama dirilis.
+```

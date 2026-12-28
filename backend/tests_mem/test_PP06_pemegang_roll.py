@@ -19,7 +19,7 @@ from services import pemegang_roll as pg
 from services import roll_hold_service as rh
 from services import roll_state as rs
 from tests_mem import pembantu_kirim as pk
-from tests_mem.pembantu_kirim import KSC, ambil_semua, barang, pesan, sj, so_kini, uid
+from tests_mem.pembantu_kirim import KSC, barang, pesan, sj, uid
 
 pytestmark = pytest.mark.anyio
 UJI = {"id": "usr_pp06", "name": "Lestari", "role": "admin"}

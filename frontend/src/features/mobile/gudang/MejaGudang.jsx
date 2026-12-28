@@ -39,7 +39,7 @@ export default function MejaGudang({ user, buka, bukaLengkap }) {
       buka: (r) => buka(masuk(r.tugas) ? "inbound" : "outbound", { ref: { id: r.id } }) },
     transfer: { nama: "Transfer", boleh: can(perms, "transfer", "approve"), ya: "Setujui", putus: (id, v) => putuskanTransfer(id, v, user), buka: (r) => buka("transfer", { ref: { id: r.id } }) },
     cycle_count: { nama: "Opname", boleh: can(perms, "inventory", "approve_count"), ya: "Setujui", putus: putuskanOpname, buka: (r) => buka("opname", { ref: { id: r.id } }) },
-    inspection_hold: { nama: "Barang ditahan", boleh: can(perms, "inspection", "decide"), ya: "Lepas", putus: async (id, lepas) => { setTahanan({ id, lepas }); return false; }, buka: () => bukaLengkap("inspections") },
+    inspection_hold: { nama: "Barang ditahan", boleh: can(perms, "md_quality", "decide") || (can(perms, "inspection", "decide") && can(perms, "inspection", "release")), ya: "Lepas", putus: async (id, lepas) => { setTahanan({ id, lepas }); return false; }, buka: () => bukaLengkap("inspections") },
   };
   const tunggu = (papan.data?.waiting_boards || []).filter((b) => PUTUSAN[b.key]).flatMap((b) => (b.rows || []).map((r) => ({ ...r, jenis: b.key })));
   const jalan = async (r, setuju) => {
