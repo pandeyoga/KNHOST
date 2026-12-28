@@ -118,9 +118,8 @@ export default function BuatPOModal({ user, selectedEntity = "", prs = null, pil
     if (!formData.items.length) { kurang("Tambahkan paling sedikit satu barang.", "item-product-select"); return; }
     const nama = (i) => i.name || i.sku || "barangnya";
     const cek = (syarat) => formData.items.findIndex((i) => !syarat(i));
-    const tanpaJumlah = cek((i) => parseDecimal(i.quantity) > 0), tanpaGrade = cek((i) => i.expected_grade || i.pr?.length), tanpaHarga = cek((i) => adaHarga(i.price));
+    const tanpaJumlah = cek((i) => parseDecimal(i.quantity) > 0), tanpaHarga = cek((i) => adaHarga(i.price));
     if (tanpaJumlah >= 0) { kurang(`Isi jumlah ${nama(formData.items[tanpaJumlah])}, atau hapus barisnya.`, `po-item-qty-input-${tanpaJumlah}`); return; }
-    if (tanpaGrade >= 0) { kurang(`Pilih grade ${nama(formData.items[tanpaGrade])}.`, `po-item-grade-${tanpaGrade}`); return; }
     if (tanpaHarga >= 0) { kurang(formData.items[tanpaHarga].asal?.note || `Isi dulu harga ${nama(formData.items[tanpaHarga])}.`, `po-item-price-${tanpaHarga}`); return; }
     const isi = { ...kirimanPO(formData), ...alasan.kirim, ...(asalPr.length ? { supplier_reason: alasanPemasok.trim() || alasan.kirim.supplier_reason } : {}) };
     setError(""); setMenyimpan(true);

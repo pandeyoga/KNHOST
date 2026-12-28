@@ -119,6 +119,7 @@ test("pilihan PPN: harga yang ditemukan dihitung ke dasar itu, bukan hanya tanda
 
 test("jumlah yang dikosongkan tidak dikirim: disebut dan isiannya langsung dituju", async () => {
   await pasang(<BuatPOModal selectedEntity="ent_ksc" onClose={() => {}} prs={[PR]} />);
+  await act(async () => { await new Promise((r) => setTimeout(r, 150)); });   // jendelanya sudah selesai memilih isian pertamanya
   await isi("po-item-qty-input-0", "");
   await klik("submit-po-button");
   await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
