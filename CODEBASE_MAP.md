@@ -1,5 +1,5 @@
 <!-- DIHASILKAN OTOMATIS oleh scripts/gen_codebase_map.py — JANGAN EDIT TANGAN -->
-<!-- Dihasilkan dari commit: ba32ead9 pada 2026-12-28 -->
+<!-- Dihasilkan dari commit: 1ea36804 pada 2026-12-28 -->
 # CODEBASE MAP — Kain Nusantara (dihasilkan otomatis)
 
 Peta ini dihitung dari kode oleh `scripts/gen_codebase_map.py`. Kalau angka di sini
@@ -13,8 +13,8 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | Ukuran | Nilai |
 |---|---:|
 | Router (`backend/routers/*.py`) | 230 |
-| Endpoint (`@router.<method>`) | 2356 |
-| Service (`backend/services/*.py`) | 739 |
+| Endpoint (`@router.<method>`) | 2357 |
+| Service (`backend/services/*.py`) | 741 |
 | Koleksi MongoDB disentuh kode produksi | 251 |
 | Direktori fitur frontend (`src/features/*`) | 43 |
 
@@ -29,9 +29,9 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `schemas_purchasing.py` | 737 |
 | `dependencies.py` | 300 |
 | `permissions_config.py` | 1584 |
-| `entity_scope.py` | 1043 |
+| `entity_scope.py` | 1044 |
 | `pagination.py` | 243 |
-| `indexes.py` | 1908 |
+| `indexes.py` | 1913 |
 | `bootstrap.py` | 2626 |
 | `login_only_endpoints.py` | 101 |
 
@@ -217,7 +217,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `fixed_assets.py` | 16 | 380 | `/fixed-assets`, `/fixed-assets/meta`, `/fixed-assets/run-depreciation`, `/fixed-assets/schedule-preview`, `/fixed-assets/summary`, `/fixed-assets/{asset_id}` … |
 | `fulfillment.py` | 3 | 61 | `/fulfillment/wizard/{so_id}`, `/fulfillment/wizard/{so_id}/create-interco`, `/fulfillment/wizard/{so_id}/create-pr` |
 | `fund_transfers.py` | 4 | 99 | `/{transfer_id}`, `/{transfer_id}/approve`, `/{transfer_id}/cancel`, `/{transfer_id}/receive` |
-| `gl.py` | 25 | 543 | `/gl/accounts`, `/gl/accounts/{code}`, `/gl/accounts/{code}/ledger`, `/gl/cash-accounts`, `/gl/consolidation`, `/gl/inventory-drift-explain` … |
+| `gl.py` | 25 | 562 | `/gl/accounts`, `/gl/accounts/{code}`, `/gl/accounts/{code}/ledger`, `/gl/cash-accounts`, `/gl/consolidation`, `/gl/inventory-drift-explain` … |
 | `gl_mappings.py` | 5 | 88 | `/gl/account-mappings`, `/gl/account-mappings/history`, `/gl/account-mappings/{key}`, `/gl/account-mappings/{key}/candidates`, `/gl/account-mappings/{key}/reset` |
 | `goods_receipts.py` | 39 | 347 | `/goods-receipts`, `/goods-receipts/arrival`, `/goods-receipts/arrival-candidates`, `/goods-receipts/dn-profiles`, `/goods-receipts/dn-profiles/{partner_id}`, `/goods-receipts/doc-variance` … |
 | `gr_ir.py` | 2 | 47 | `/finance/gr-ir`, `/finance/gr-ir/{po_id}/clear` |
@@ -226,14 +226,14 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `harga_pokok.py` | 6 | 95 | `/harga-pokok`, `/harga-pokok/ringkas`, `/harga-pokok/riwayat`, `/harga-pokok/roll`, `/harga-pokok/{doc_id}/batal` |
 | `home.py` | 5 | 122 | `/admin`, `/finance`, `/manager`, `/sales`, `/warehouse` |
 | `hp_gudang.py` | 2 | 34 | `/wms/hp/kartu-roll`, `/wms/hp/ringkas` |
-| `hr.py` | 14 | 543 | `/hr/employees`, `/hr/employees/me`, `/hr/employees/{employee_id}`, `/hr/employees/{employee_id}/360`, `/hr/org-units`, `/hr/org-units/tree` … |
+| `hr.py` | 14 | 545 | `/hr/employees`, `/hr/employees/me`, `/hr/employees/{employee_id}`, `/hr/employees/{employee_id}/360`, `/hr/org-units`, `/hr/org-units/tree` … |
 | `hr_analytics.py` | 1 | 23 | `/hr/analytics/summary` |
 | `hr_attendance.py` | 22 | 613 | `/hr/attendance`, `/hr/attendance/clock-in`, `/hr/attendance/clock-out`, `/hr/attendance/import`, `/hr/attendance/ingest`, `/hr/attendance/manual` … |
 | `hr_compensation.py` | 8 | 160 | `/hr/assignments/{row_id}/approve`, `/hr/assignments/{row_id}/reject`, `/hr/compensation/{row_id}/approve`, `/hr/compensation/{row_id}/cancel`, `/hr/compensation/{row_id}/reject`, `/hr/employees/{employee_id}/assignments` … |
 | `hr_kpi.py` | 5 | 107 | `/hr/kpi`, `/hr/kpi/me`, `/hr/kpi/{kpi_id}` |
 | `hr_leave.py` | 18 | 290 | `/hr/leave-balance/me`, `/hr/leave-balances`, `/hr/leave-balances/set`, `/hr/leave-calendar`, `/hr/leave-requests`, `/hr/leave-requests/me` … |
 | `hr_pay_rules.py` | 6 | 157 | `/hr/employees/{employee_id}/tax-opening`, `/hr/holidays`, `/hr/holidays/{holiday_id}`, `/hr/payroll/overtime-impact` |
-| `hr_payroll.py` | 32 | 549 | `/hr/payroll/components`, `/hr/payroll/components/{comp_id}`, `/hr/payroll/inputs`, `/hr/payroll/inputs/{input_id}/approve`, `/hr/payroll/inputs/{input_id}/cancel`, `/hr/payroll/pay-accounts` … |
+| `hr_payroll.py` | 32 | 550 | `/hr/payroll/components`, `/hr/payroll/components/{comp_id}`, `/hr/payroll/inputs`, `/hr/payroll/inputs/{input_id}/approve`, `/hr/payroll/inputs/{input_id}/cancel`, `/hr/payroll/pay-accounts` … |
 | `hr_tracking.py` | 12 | 272 | `/hr/field-tracks`, `/hr/field-tracks/latest`, `/hr/visits`, `/hr/visits/check-in`, `/hr/visits/me`, `/hr/visits/mine` … |
 | `inbound_receiving.py` | 6 | 366 | `/inbound/filter-options`, `/inbound/tasks`, `/inbound/tasks/{task_id}/complete`, `/inbound/tasks/{task_id}/escalate`, `/inbound/tasks/{task_id}/resolve-escalation`, `/inbound/tasks/{task_id}/scan-receive` |
 | `inbound_receiving_extra.py` | 7 | 338 | `/inbound/po/{po_id}/receiving-goods-document`, `/inbound/qc/queue`, `/inbound/tasks/{task_id}/inspection-request`, `/inbound/tasks/{task_id}/preview-uom`, `/inbound/tasks/{task_id}/qc-decision`, `/inbound/tasks/{task_id}/uom-options` … |
@@ -255,7 +255,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `kerja.py` | 11 | 212 | `/berkas/{pesan_id}/{berkas_id}`, `/kanal`, `/kanal/pilihan`, `/kanal/{kanal_id}`, `/kotak`, `/obrolan/{tipe}/{ruang_id}` … |
 | `kontrol.py` | 1 | 35 | `/aturan` |
 | `label_printer.py` | 2 | 144 | `/labels/generate`, `/labels/preview` |
-| `landed_cost.py` | 10 | 482 | `/landed-costs`, `/landed-costs/payables/summary`, `/landed-costs/{voucher_id}`, `/landed-costs/{voucher_id}/approve`, `/landed-costs/{voucher_id}/cancel`, `/landed-costs/{voucher_id}/pay` … |
+| `landed_cost.py` | 10 | 489 | `/landed-costs`, `/landed-costs/payables/summary`, `/landed-costs/{voucher_id}`, `/landed-costs/{voucher_id}/approve`, `/landed-costs/{voucher_id}/cancel`, `/landed-costs/{voucher_id}/pay` … |
 | `live.py` | 2 | 45 | `/live`, `/live/status` |
 | `logistics.py` | 28 | 462 | `/dashboard`, `/deliveries`, `/deliveries/{delivery_id}`, `/deliveries/{delivery_id}/manifest`, `/deliveries/{delivery_id}/photos`, `/deliveries/{delivery_id}/photos/{photo_id}` … |
 | `logistik_ongkir.py` | 10 | 160 | `/rancang`, `/{biaya_id}`, `/{biaya_id}/batal`, `/{biaya_id}/kas-kecil`, `/{biaya_id}/lampiran`, `/{biaya_id}/lampiran/{bukti_id}` … |
@@ -301,7 +301,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `product_traceability.py` | 1 | 255 | `/products/{product_id}/purchase-history` |
 | `production.py` | 12 | 230 | `/production/boms`, `/production/boms/{bom_id}`, `/production/summary`, `/production/work-orders`, `/production/work-orders/{wo_id}`, `/production/work-orders/{wo_id}/cancel` … |
 | `products.py` | 8 | 571 | `/products`, `/products/sales-owners`, `/products/{product_id}`, `/products/{product_id}/hpp-perkiraan`, `/products/{product_id}/stock-breakdown` |
-| `purchase_orders.py` ⚠️>800 | 10 | 881 | `/purchase-orders`, `/purchase-orders/resolve-sourcing`, `/purchase-orders/status-counts`, `/purchase-orders/{po_id}`, `/purchase-orders/{po_id}/amend`, `/purchase-orders/{po_id}/approve` … |
+| `purchase_orders.py` ⚠️>800 | 10 | 896 | `/purchase-orders`, `/purchase-orders/resolve-sourcing`, `/purchase-orders/status-counts`, `/purchase-orders/{po_id}`, `/purchase-orders/{po_id}/amend`, `/purchase-orders/{po_id}/approve` … |
 | `purchase_orders_extra.py` | 12 | 325 | `/po-variance-tasks`, `/po-variance-tasks/{task_id}/decide`, `/purchase-orders/blanket`, `/purchase-orders/supplier-tax`, `/purchase-orders/{blanket_id}/call-off`, `/purchase-orders/{blanket_id}/close-contract` … |
 | `purchase_requisitions.py` | 17 | 312 | `/material-reservations`, `/purchase-requisitions`, `/purchase-requisitions/eligible-suppliers`, `/purchase-requisitions/merge-suggestions`, `/purchase-requisitions/realize-many`, `/purchase-requisitions/reorder-suggestions` … |
 | `purchase_returns.py` | 22 | 468 | `/purchase-returns`, `/purchase-returns/price`, `/purchase-returns/source-rolls`, `/purchase-returns/status-counts`, `/purchase-returns/{return_id}`, `/purchase-returns/{return_id}/approve` … |
@@ -340,7 +340,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `saved_views.py` | 4 | 89 | `/saved-views`, `/saved-views/{view_id}` |
 | `scheduler.py` | 10 | 242 | `/scheduler/digest-preview`, `/scheduler/jobs`, `/scheduler/jobs/{job_id}/run`, `/scheduler/runs`, `/scheduler/settings`, `/scheduler/summary` … |
 | `settings.py` | 5 | 96 | `/payment-terms`, `/settings`, `/settings/compute-tax`, `/settings/effective`, `/settings/evaluate-approval` |
-| `so_approvals.py` | 9 | 731 | `/approvals/backlog`, `/approvals/queue`, `/approvals/queue-board/{key}`, `/sales-orders/{order_id}/approvals/{approval_id}/decide`, `/sales-orders/{order_id}/approvals/{approval_id}/evidence`, `/sales-orders/{order_id}/approvals/{approval_id}/evidence/{att_id}/download` … |
+| `so_approvals.py` | 9 | 736 | `/approvals/backlog`, `/approvals/queue`, `/approvals/queue-board/{key}`, `/sales-orders/{order_id}/approvals/{approval_id}/decide`, `/sales-orders/{order_id}/approvals/{approval_id}/evidence`, `/sales-orders/{order_id}/approvals/{approval_id}/evidence/{att_id}/download` … |
 | `so_release.py` | 3 | 61 | `/sales-orders/{order_id}/approvals/{approval_id}/continue-normal-price`, `/sales-orders/{order_id}/release`, `/sales-orders/{order_id}/review-release` |
 | `special_orders.py` ⚠️>800 | 31 | 1640 | `/special-orders`, `/special-orders/{order_id}`, `/special-orders/{order_id}/approve`, `/special-orders/{order_id}/convert-to-so`, `/special-orders/{order_id}/create-pr`, `/special-orders/{order_id}/create-sku` … |
 | `stock_buckets.py` | 9 | 119 | `/stock/atp`, `/stock/buckets`, `/stock/hold`, `/stock/hold/{hold_id}/release`, `/stock/holds`, `/stock/pending-so` … |
@@ -352,10 +352,10 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `supplier_contracts.py` | 13 | 298 | `/makloon-claims/recap`, `/makloon-claims/recap.xlsx`, `/makloon-partners/scorecard`, `/supplier-contracts`, `/supplier-contracts/policy`, `/supplier-contracts/resolve` … |
 | `supplier_items.py` | 11 | 219 | `/supplier-items`, `/supplier-items/import`, `/supplier-items/import-file`, `/supplier-items/import-template`, `/supplier-items/lookup`, `/supplier-items/stats` … |
 | `supplier_prepayments.py` | 16 | 228 | `/supplier-prepayments`, `/supplier-prepayments/meta`, `/supplier-prepayments/tersedia`, `/supplier-prepayments/{ump_id}`, `/supplier-prepayments/{ump_id}/approve`, `/supplier-prepayments/{ump_id}/attachments` … |
-| `suppliers.py` | 13 | 591 | `/supplier-price-list/{entry_id}`, `/suppliers`, `/suppliers/kembar`, `/suppliers/{supplier_id}`, `/suppliers/{supplier_id}/360`, `/suppliers/{supplier_id}/price-list` … |
+| `suppliers.py` | 14 | 606 | `/supplier-price-list/{entry_id}`, `/suppliers`, `/suppliers/kembar`, `/suppliers/{supplier_id}`, `/suppliers/{supplier_id}/360`, `/suppliers/{supplier_id}/price-list` … |
 | `tax_center.py` | 7 | 104 | `/tax/periods`, `/tax/periods/{period}/lock`, `/tax/periods/{period}/unlock`, `/tax/pph-records`, `/tax/pph-records/{record_id}`, `/tax/summary` |
 | `tax_invoices.py` | 12 | 191 | `/sales-orders/{order_id}/tax-invoice`, `/tax-invoices`, `/tax-invoices/drafts/rebuild`, `/tax-invoices/{fkt_id}`, `/tax-invoices/{fkt_id}/cancel`, `/tax-invoices/{fkt_id}/discard` … |
-| `tax_remittances.py` | 0 | 216 |  |
+| `tax_remittances.py` | 0 | 221 |  |
 | `todo.py` | 20 | 303 | `/people`, `/tasks`, `/tasks/{tugas_id}`, `/tasks/{tugas_id}/ambil`, `/tasks/{tugas_id}/batal`, `/tasks/{tugas_id}/buka-lagi` … |
 | `transfers.py` | 13 | 684 | `/transfers`, `/transfers/so-options`, `/transfers/so-rolls`, `/transfers/{transfer_id}`, `/transfers/{transfer_id}/approve`, `/transfers/{transfer_id}/exceptions` … |
 | `uom_conversions.py` | 9 | 214 | `/uom-conversions/catalog`, `/uom-conversions/check-variance`, `/uom-conversions/convert`, `/uom-conversions/rules`, `/uom-conversions/rules/{rule_id}`, `/uom-conversions/rules/{rule_id}/status` … |
@@ -379,7 +379,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `advance_report_service.py` | 133 | KEB-PDPT (Sesi #090) — Laporan Uang Muka Pelanggan. |
 | `ai_actions.py` | 451 | Tanya KN — draf tindakan dari jawaban AI. Tidak ada yang tersimpan/terkirim sebelum pengguna menekan Setujui. |
 | `ai_card_rules.py` | 139 | AG-T5 — daftar larangan kartu tindakan asisten (`docs/blueprint/unit/AG-T5.md`, rancangan `08` §4.3). |
-| `ai_cards.py` | 1691 | AG-T3 — mesin kartu tindakan asisten golongan A dan B lewat pintu aplikasi sendiri (K-44, K-45). |
+| `ai_cards.py` | 1703 | AG-T3 — mesin kartu tindakan asisten golongan A dan B lewat pintu aplikasi sendiri (K-44, K-45). |
 | `ai_chat_service.py` | 571 | Tanya KN F2.2 — orkestrator chat bebas (pemanggilan alat lewat penyedia model). |
 | `ai_cost.py` | 37 | Tanya KN F2.5 — biaya per panggilan model + rem anggaran bulanan (`ai.monthly_budget_usd`). |
 | `ai_finance_reports.py` | 795 | AG-T4 — Asisten Keuangan: paket tutup buku bulanan dan ringkasan pagi keuangan. |
@@ -409,7 +409,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `analytics_snapshots.py` | 88 | Tanya KN F5 — snapshot harian stok & piutang (23.55 WIB) → posisi `as_of` masa lalu di mesin analitik. |
 | `analytics_time.py` | 218 | Tanya KN F0.1 — periode analitik dalam WIB (Asia/Jakarta) → batas UTC. |
 | `ap_party_service.py` | 316 | S5 (pelatihan keuangan 18 Nov, permintaan pemilik: hutang & piutang per pihak) — **Hutang per Pemasok**. |
-| `ap_payment_service.py` | 1329 | PK-05 — Bayar hutang pemasok (faktur langsung atau kontrabon) lewat SATU pintu: niat bayar (`ap_payment_intent |
+| `ap_payment_service.py` | 1385 | PK-05 — Bayar hutang pemasok (faktur langsung atau kontrabon) lewat SATU pintu: niat bayar (`ap_payment_intent |
 | `app_url.py` | 90 | app_url — SATU sumber kebenaran **URL publik aplikasi** (untuk QR & tautan cetak). |
 | `approval_backlog_service.py` | 1192 | services/approval_backlog_service.py — SATU sumber "apa yang menunggu keputusan". |
 | `approval_matrix_service.py` | 539 | PS-20 (D-14) — **Penegakan matriks persetujuan divisi** + antrean "Persetujuan Saya". |
@@ -431,7 +431,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `badan_permintaan.py` | 39 | G2-D — SATU jawaban untuk "badan permintaan ini dibaca sebagai JSON atau bukan". |
 | `bank_account_change_service.py` | 454 | PM-T1 — membuat & mengubah rekening kas/bank: langsung berlaku, atau diajukan dan menunggu orang kedua. |
 | `bank_auto_receipt_service.py` | 1328 | F1 — kwitansi otomatis dari mutasi bank: fondasi (konstanta, waktu aktif, pembaca pengaturan), penilai baris, |
-| `bank_line_booking_service.py` | 2032 | G3-E1 (RB-1, permintaan pemilik N6 + tambahan 29 Nov butir 2) — **Catat dari mutasi** di Rekonsiliasi Bank. |
+| `bank_line_booking_service.py` | 2038 | G3-E1 (RB-1, permintaan pemilik N6 + tambahan 29 Nov butir 2) — **Catat dari mutasi** di Rekonsiliasi Bank. |
 | `bank_recon_service.py` | 2299 | FASE G-8 — REKONSILIASI BANK OTOMATIS (skor berbobot · split · aturan · titipan). |
 | `bank_service.py` | 1105 | Bank/Cash Accounts service (EPIC7-B) — multi-akun kas & bank + rekonsiliasi. |
 | `bank_statement_parser.py` | 626 | FASE G-8 — PARSER MUTASI BANK MULTI-FORMAT. |
@@ -491,7 +491,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `consolidation_stale_service.py` | 57 | consolidation_stale_service — deteksi entri eliminasi antar-PT yang BASI (Fase 4 · R6, G1-33). |
 | `contra_bon_reminder.py` | 247 | FASE G-7 — **JADWAL TUKAR FAKTUR** per supplier + pengingat otomatis. |
 | `contra_bon_scan.py` | 285 | FASE G-7 — Pemeriksa invarian **KONTRABON** (INV-CB-01..04). |
-| `contra_bon_service.py` | 1999 | FASE G-7 — KONTRABON ADVANCED (siklus tukar faktur supplier). |
+| `contra_bon_service.py` | 2077 | FASE G-7 — KONTRABON ADVANCED (siklus tukar faktur supplier). |
 | `contract_service.py` | 661 | FASE D — KONTRAK MITRA/SUPPLIER (`supplier_contracts`) + MESIN TARIF CONFIGURABLE. |
 | `costing_service.py` | 268 | Costing service (EPIC3A) — Weighted Average Cost (WAC) per produk/entitas. |
 | `credit_desk_service.py` | 585 | CR-T5 (CR-08; keputusan K-31) — DAFTAR KERJA "Kredit & Plafon": enam antrean pengendali kredit, janji bayar, n |
@@ -552,7 +552,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `doc_refs_service.py` | 1318 | FASE G-4 — **RELASI DOKUMEN TERSIMPAN** (`refs[]` dua arah) + Jejak Dokumen. |
 | `document_relations_service.py` | 296 | EPIC 6 — Document Relations / Process Timeline service. |
 | `dokumen_kerja.py` | 266 | Pagar dokumen untuk Kotak Kerja (G8-B): bolehkah ORANG INI membuka dokumen ini? |
-| `dual_control.py` | 405 | KF-T6 — satu pembantu untuk kontrol "harus dua orang" (`docs/blueprint/unit/KF-T6.md`, `02_STANDAR.md` §2.3). |
+| `dual_control.py` | 408 | KF-T6 — satu pembantu untuk kontrol "harus dua orang" (`docs/blueprint/unit/KF-T6.md`, `02_STANDAR.md` §2.3). |
 | `dual_qty_service.py` | 318 | FASE U — DUA SATUAN (jumlah roll + ukuran) · satu pintu untuk semua dokumen. |
 | `ekatalog_barang.py` | 346 | G8-A — barang yang boleh ditawarkan lewat e-katalog dan penyusun POTRET UNTUK UMUM. |
 | `ekatalog_halaman.py` | 182 | G8-A — halaman umum e-katalog: HTML ringan yang disusun server dari potret `publik` saja (tanpa aplikasi, tanp |
@@ -571,8 +571,8 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `escalation_service.py` | 242 | R6.6 — ESKALASI BERTINGKAT alert yang belum ditindak. |
 | `esign_service.py` | 212 | esign_service.py — Logika e-sign: request OTP, verifikasi + simpan tanda tangan, |
 | `etalase_service.py` | 260 | G5-B (S5) — bagian sorotan etalase: deretan barang bernama di kasir komputer dan katalog HP. |
-| `expense_bill_service.py` | 763 | G4-C (VB-2, rancangan vendor biaya §5.4; keputusan F1, F3, F6, M7 a, O0-1) — TAGIHAN BIAYA tanpa PO. |
-| `expense_vendor_service.py` | 285 | G4-C (VB-1, rancangan vendor biaya §5.1, keputusan F2–F4, M17) — master VENDOR NON-PRODUK (pemasok biaya). |
+| `expense_bill_service.py` | 766 | G4-C (VB-2, rancangan vendor biaya §5.4; keputusan F1, F3, F6, M7 a, O0-1) — TAGIHAN BIAYA tanpa PO. |
+| `expense_vendor_service.py` | 289 | G4-C (VB-1, rancangan vendor biaya §5.1, keputusan F2–F4, M17) — master VENDOR NON-PRODUK (pemasok biaya). |
 | `export_engine.py` | 883 | L11 LN-110/LN-113 — mesin Pusat Export: validasi kolom/filter, kueri ber-scope, join to-one, |
 | `export_registry.py` | 526 | L11 LN-110 — registry dataset bisnis untuk Pusat Export. |
 | `export_registry_more.py` | 464 | L11 lanjutan — dataset tambahan: analitik Finance (LN-111), rapor staf (LN-112), dan pemetaan sisa koleksi bis |
@@ -585,11 +585,11 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `finance_case_actions.py` | 1484 | FASE G-9 — EKSEKUTOR AKSI PLAYBOOK KASUS KEUANGAN. |
 | `finance_case_playbooks.py` | 249 | FASE G-9 — REGISTRY 11 PLAYBOOK KASUS KEUANGAN. |
 | `finance_case_scan.py` | 291 | FASE G-9 — PEMINDAI KASUS OTOMATIS + PEMERIKSA INVARIAN. |
-| `finance_case_service.py` | 832 | FASE G-9 — PUSAT KASUS KEUANGAN (Finance Exception Desk). |
+| `finance_case_service.py` | 836 | FASE G-9 — PUSAT KASUS KEUANGAN (Finance Exception Desk). |
 | `finance_tower_service.py` | 138 | FINANCE — Control Tower (Dashboard Keuangan terpadu) (EPIC P1-5). |
 | `financial_statement_service.py` | 324 | FINANCE — Laporan Keuangan (Laba-Rugi & Neraca) diturunkan dari GL. |
-| `fixed_asset_service.py` | 2050 | R6.2 — Fixed Assets & Depresiasi (straight-line) + disposal gain/loss. |
-| `fixed_asset_transfer_service.py` | 436 | PK-23 (FY-04) — pindah aset tetap antar-PT dan pembayarannya: dua PT atau tidak sama sekali, tidak dua kali. |
+| `fixed_asset_service.py` | 2054 | R6.2 — Fixed Assets & Depresiasi (straight-line) + disposal gain/loss. |
+| `fixed_asset_transfer_service.py` | 439 | PK-23 (FY-04) — pindah aset tetap antar-PT dan pembayarannya: dua PT atau tidak sama sekali, tidak dua kali. |
 | `fleet_service.py` | 153 | Armada internal — master kendaraan (`fleet_vehicles`, SCOPED) + ketersediaan sopir. |
 | `fulfillment_decision_service.py` | 367 | FASE E-8 (E8.10b#4 · US16) — **KEPUTUSAN PEMENUHAN** milik Admin Sales. |
 | `fulfillment_plan_service.py` | 599 | 2026-10 — RENCANA PEMENUHAN per baris (keputusan pemilik): Admin Sales membagi |
@@ -605,7 +605,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `gemini_image_service.py` | 193 | FB-01 — Ilustrasi AI Galeri Desain via Google Gemini "Nano Banana Pro" (SDK google-genai LANGSUNG). |
 | `gl_mapping_registry.py` | 415 | GL-01 — registri kebutuhan akun (SSOT di kode). Satu baris = satu kebutuhan fitur. |
 | `gl_mapping_service.py` | 285 | GL-01 — pemetaan akun terpusat. Resolver: mapping PT → mapping global → bawaan registri. |
-| `gl_service.py` | 6737 | EPIC7-C — General Ledger & Chart of Accounts (akuntansi inti). |
+| `gl_service.py` | 6750 | EPIC7-C — General Ledger & Chart of Accounts (akuntansi inti). |
 | `goods_receipt_close_service.py` | 649 | GRN Fase 2 — rekonsiliasi (§4.4), penyelesaian selisih, penutupan (§4.5), sisa PO, tolak & batal. |
 | `goods_receipt_ocr_service.py` | 611 | GRN Fase 4 — baca surat jalan dengan OpenAI: praproses, panggil, pembaca kedua, log biaya, rem anggaran, pemet |
 | `goods_receipt_service.py` | 1196 | GRN Fase 2 — Kedatangan Barang (satu surat jalan · satu mitra): buat, berkas, kepala SJ, baris, hitung. |
@@ -644,11 +644,11 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `hr_pay_components.py` | 631 | PY-T1 (PY-01, PY-02) — komponen gaji per PT (`hr_pay_components`): isi awal, validasi, pembangun `components[] |
 | `hr_pay_inputs.py` | 297 | PY-T1 (PY-02, K-37, K-40) — antrean masukan komponen gaji (`hr_pay_inputs`). |
 | `hr_pay_rules.py` | 363 | PY-T3 (PY-04, PY-07, PY-08, PY-12; K-38, K-39) — aturan hitung gaji per PT dari Pusat Pengaturan. |
-| `hr_payroll_pay.py` | 392 | PY-T4 (PY-11; keputusan K-41, K-34) — bayar gaji dari rekening berperuntukan Gaji, dengan daftar transfer per  |
+| `hr_payroll_pay.py` | 395 | PY-T4 (PY-11; keputusan K-41, K-34) — bayar gaji dari rekening berperuntukan Gaji, dengan daftar transfer per  |
 | `hr_payroll_pdf.py` | 186 | HRD H4 — Payslip PDF (reportlab). Slip gaji ringkas, profesional, Bahasa Indonesia. |
 | `hr_payroll_service.py` | 1406 | HRD H4 — Payroll & Payslip engine + run lifecycle. |
 | `hr_payslip_self.py` | 157 | PY-T5 — swalayan slip gaji karyawan (Profil Saya › kartu "Slip Gaji Saya"). |
-| `hr_remittance_service.py` | 298 | PK-22 (FY-07) — setoran kewajiban gaji: hutang BPJS (2-1700) dan PPh 21 (2-1800) turun lewat dokumen setoran. |
+| `hr_remittance_service.py` | 309 | PK-22 (FY-07) — setoran kewajiban gaji: hutang BPJS (2-1700) dan PPh 21 (2-1800) turun lewat dokumen setoran. |
 | `hr_service.py` | 211 | HRD services (FASE H0) — helper murni-orchestration untuk modul HR. |
 | `hr_work_calendar.py` | 170 | PY-T3 (PY-07, PY-08; K-38, K-39) — kalender kerja per PT: hari libur (`hr_holidays`) + pola hari kerja semingg |
 | `idempotency_doc.py` | 104 | G1-F (tinjauan P1) — dokumen di balik jawaban yang diputar ulang (`idempotency.py`). |
@@ -673,16 +673,16 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `inspection_service.py` | 2132 | FASE I — **INSPEKSI & QC SEBAGAI DOKUMEN** (`<ENT>/INS-#####`). |
 | `inspection_state.py` | 77 | FIX-10 — TABEL TRANSISI status SPK inspeksi / QC penerimaan (`inspections`: `po_receipt`, `makloon_output`, |
 | `integrations_service.py` | 154 | H5 service — Integrasi pihak ketiga (config runtime di system_settings). |
-| `interco_charge_service.py` | 522 | KM-T4 (K-26) — **tagihan antar-PT non-dagang** (`interco_charges`, nomor `ICC-` per PT penagih). |
+| `interco_charge_service.py` | 524 | KM-T4 (K-26) — **tagihan antar-PT non-dagang** (`interco_charges`, nomor `ICC-` per PT penagih). |
 | `interco_elimination_engine.py` | 482 | PK-31 (IC-03, IC-04, RP-10) — MESIN ELIMINASI ANTAR-PT PER PERIODE dari data BERTANGGAL. |
-| `interco_loan_service.py` | 426 | FASE E-7 (E7f) — **PINJAMAN UANG ANTAR-PT** (`<ENT>/ICL-#####`). |
+| `interco_loan_service.py` | 432 | FASE E-7 (E7f) — **PINJAMAN UANG ANTAR-PT** (`<ENT>/ICL-#####`). |
 | `interco_margin.py` | 414 | FASE G-6b — **RAPOR MARGIN GRUP** antar-PT (realized vs unrealized). |
 | `interco_money_service.py` | 251 | FASE E-7 (E7f + E7g) — **UANG & ASET ANTAR-PT** yang bukan jual-beli. |
 | `interco_price_service.py` | 175 | 2026-10 — HARGA INTERNAL antar-PT (kontrak `supplier_contracts` contract_type=internal). |
 | `interco_reminder.py` | 178 | FASE G-6b — **PENGINGAT SETTLEMENT** saldo antar-PT yang menganggur. |
 | `interco_return_roll_service.py` | 564 | P1-A (temuan IC1) — roll milik retur antar-PT dan jalan keluarnya selama barangnya belum berangkat. |
 | `interco_return_service.py` | 1026 | FASE G-6b — **RETUR ANTAR-PT** (jalan resmi setelah barangnya sudah berpindah). |
-| `interco_service.py` | 2869 | FASE G-6 — Layanan **TRANSAKSI ANTAR ENTITAS** (jual-beli antar-PT dalam grup). |
+| `interco_service.py` | 2882 | FASE G-6 — Layanan **TRANSAKSI ANTAR ENTITAS** (jual-beli antar-PT dalam grup). |
 | `interco_tax_service.py` | 509 | FASE G-6b — **FAKTUR PAJAK INTERNAL** untuk transaksi antar-PT ber-PPN. |
 | `internal_request_service.py` | 641 | FASE E-7 (E7.1 · gelombang 2 “E7d”) — **PERMINTAAN INTERNAL** (`<ENT>/PIN-#####`). |
 | `inventory_drift_watch.py` | 146 | services/inventory_drift_watch.py — PEMANTAU DRIFT PERSEDIAAN (INV-GL-DRIFT). |
@@ -692,7 +692,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `isian_tersembunyi.py` | 397 | G2-D — SATU pintu tulis-balik: isian yang disembunyikan dari pembacanya tidak tertimpa saat ia menyimpan formu |
 | `jemput_niat.py` | 312 | G4-B — perjalanan barang retur di truk yang tahan mati (`services/niat.py`): hasil jemputan sopir, retur yang  |
 | `jemput_retur.py` | 94 | G4-A — barang retur yang DIJEMPUT armada: ikut satu perjalanan sebagai titik jemput. |
-| `journal_proposal_service.py` | 220 | KF-T6 (GL-06) — usulan jurnal manual yang menunggu orang kedua (`journal_proposals`). |
+| `journal_proposal_service.py` | 223 | KF-T6 (GL-06) — usulan jurnal manual yang menunggu orang kedua (`journal_proposals`). |
 | `kabar_retur.py` | 214 | G4-B — kabar saat barang retur berpindah: hanya ketika keadaannya berubah, dan hanya kepada yang menunggu atau |
 | `kanal_service.py` | 87 | Kanal tim (G8-B): ruang obrolan tetap per PT untuk satu lokasi, satu bagian, atau orang tertentu. |
 | `kas_void_klaim.py` | 323 | G6-A T3 (butir parkir tinjauan akhir G4, sisa NB-3) — klaim BERSYARAT atas kas yang akan dibatalkan, SEBELUM j |
@@ -763,7 +763,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `makloon_wip_service.py` | 1045 | G2-F (MK-4 dimajukan) — stok WIP di mitra makloon: tenggat langkah, catatan progres, posisi di mitra, rantai l |
 | `manual_issue_service.py` | 776 | ADAPTASI P1b — Barang Keluar Manual (BKL, `manual_issues`; spec |
 | `manual_receipt_service.py` | 558 | ADAPTASI P1a — Barang Masuk Manual (BMM, `manual_receipts`; spec |
-| `marketing_cost_service.py` | 360 | COMM-04 (keputusan PG04) — realisasi biaya kampanye marketing → jurnal Beban Pemasaran. |
+| `marketing_cost_service.py` | 373 | COMM-04 (keputusan PG04) — realisasi biaya kampanye marketing → jurnal Beban Pemasaran. |
 | `marketing_ext.py` | 314 | marketing_ext.py — Marketing lanjutan: master Akun Sosmed per badan usaha, dashboard analitik |
 | `marketing_service.py` | 363 | marketing_service.py — Sosial Media & Konten: kampanye, kalender/perencana post, lampiran, |
 | `master_cleanup_refs.py` | 234 | PREP-A — data rujukan lembar perbaikan master produk (hanya MEMBACA). |
@@ -785,9 +785,9 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `nama_pemasok.py` | 111 | Nama pemasok bagi pembaca tanpa `field_visibility.supplier` (bawaan: sales). |
 | `niat.py` | 611 | G7-T — tahan mati di tengah transaksi: niat ditulis dulu, langkahnya bisa diulang, dan yang terhenti dilanjutk |
 | `nilai_pengaturan.py` | 25 | KF-T7 — pembaca SATU nilai pengaturan untuk mesin; galat baca = bawaan registry (`02_STANDAR.md` §2.2, KF-06). |
-| `nilai_retur_beli.py` | 270 | PP-12 — nilai retur ke pemasok, satu pintu (`hargai`) untuk retur manual, retur dari QC, dan retur terusan dar |
+| `nilai_retur_beli.py` | 273 | PP-12 — nilai retur ke pemasok, satu pintu (`hargai`) untuk retur manual, retur dari QC, dan retur terusan dar |
 | `nominal.py` | 898 | G3-C — REDAKTOR NOMINAL satu pintu (permintaan pemilik 29 Nov; keputusan M36–M42). |
-| `nota_debit_service.py` | 206 | PP-13 — NOTA DEBIT retur beli yang memotong hutang: satu pembaca yang masih tersedia, dan satu catatan pemakai |
+| `nota_debit_service.py` | 220 | PP-13 — NOTA DEBIT retur beli yang memotong hutang: satu pembaca yang masih tersedia, dan satu catatan pemakai |
 | `notification_audience.py` | 239 | notification_audience — SATU penyelesai "siapa yang harus diberi tahu". |
 | `notification_doc_ref.py` | 241 | notification_doc_ref — DOKUMEN yang dituju sebuah notifikasi (bukan hanya layarnya). |
 | `notification_read.py` | 35 | Status DIBACA per orang. |
@@ -829,7 +829,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `pemasok_barang.py` | 70 | PP-07 — pemasok yang biasa memasok sebuah barang, untuk mengisi Saran Beli, permintaan, dan kartu Tanya KN. |
 | `pembagian.py` | 257 | G5-B (putaran 6) — membagikan barang yang baru bebas ke pesanan yang menunggu, di satu tempat. |
 | `pemilik_dokumen.py` | 143 | G1-C — SATU penyaring kepemilikan per koleksi, dipakai daftar layar DAN unduhan Pusat Export. |
-| `penalty_service.py` | 917 | FASE G-2 — **DENDA KETERLAMBATAN SEBAGAI DOKUMEN** (`penalties`). |
+| `penalty_service.py` | 919 | FASE G-2 — **DENDA KETERLAMBATAN SEBAGAI DOKUMEN** (`penalties`). |
 | `penanda_per_pt.py` | 65 | Penanda per PT sekali tulis — SATU pembantu untuk saklar "PT ini sudah pindah" (Kas & Bank 1 akun per rekening |
 | `penanggung_tagih.py` | 117 | G2-B (10-DP-02, DP-03; keputusan pemilik M2, O1-6) — SATU aturan "penanggung jawab tagih" pesanan. |
 | `penjualan_saya_service.py` | 148 | G4-E (N2-b; keputusan pemilik O1-1, O1-6, O1-7) — layar "Penjualan Saya": pesanan, retur, dan outstanding mili |
@@ -854,7 +854,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `po_close_settlement_service.py` | 94 | L02 LN-023-T02 — rekonsiliasi PO saat ditutup-kurang: sisa order, tagihan (AP) dan kelebihan bayar. |
 | `po_line_guard.py` | 16 | KN-B15 — satu produk hanya boleh muncul di SATU baris PO (semua jalur: buat PO, PR→PO, amandemen). |
 | `po_penolakan.py` | 255 | G1-H — akibat menolak PO yang menunggu persetujuan. |
-| `po_persetujuan.py` | 193 | G1-H — kebutuhan persetujuan PO, dinilai dari isi PO yang AKHIRNYA dipakai: jenjang Aturan Persetujuan menurut |
+| `po_persetujuan.py` | 213 | G1-H — kebutuhan persetujuan PO, dinilai dari isi PO yang AKHIRNYA dipakai: jenjang Aturan Persetujuan menurut |
 | `po_pricing.py` | 82 | PK-28 (IV-03) — harga neto satu baris PO: SATU hitungan untuk nilai penerimaan barang (Dr Persediaan / Cr GR/I |
 | `po_susun.py` | 379 | PP-07 (A19) — SATU penyusun PO untuk semua pintu. |
 | `po_variance_task_service.py` | 201 | W2-REQ-06 — tugas keputusan MD atas selisih penerimaan PO (tunggu / amendment / short-close). |
@@ -898,6 +898,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `redaksi_respons.py` | 219 | G3-C — SATU middleware redaksi respons JSON (12-NM-07; audit 07 §5.2): atribut stok (L01 `field_visibility`),  |
 | `registration_freeze.py` | 156 | PREP-B (K-OPN-03) — pembekuan gerakan roll selama pendaftaran awal gedung. |
 | `reimbursement_service.py` | 1178 | G5-C (KK-1, permintaan pemilik N14; keputusan O7-1, O7-5) — **klaim reimbursement karyawan tanpa uang muka** |
+| `rekening_diganti.py` | 95 | PP-14 (C08, C42; PG-806, 1364) — rekening tujuan uang yang diganti: langsung berlaku, tetapi yang berwenang di |
 | `reminder_policy.py` | 343 | KP-T7 — pengingat terjadwal yang bisa diatur: PENERIMA dan AMBANG per PT. |
 | `rencana_keadaan.py` | 235 | G4-A — keadaan tiap kiriman, DIBACA dari tugas gudang, surat jalan, dan pengirimannya (tidak disimpan di pesan |
 | `rencana_kirim.py` | 428 | G4-A — rencana kirim: SATU pembaca dan satu pemeriksa untuk "barang apa dikirim ke mana, kapan, dan lewat apa" |
@@ -1063,16 +1064,16 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `supplier_card_lists.py` | 321 | G4-A (Kartu Bagian 1, E3–E4) — daftar kartu PEMASOK berhalaman: tagihan, kontrabon, pembayaran, PO, retur beli |
 | `supplier_dn_profile_service.py` | 247 | GRN — profil surat jalan per mitra (`supplier_dn_profiles`): format angka, nama lain, pemetaan barang. |
 | `supplier_item_service.py` | 750 | FASE E — SERVICE `supplier_items` (Barang Supplier / katalog versi supplier). |
-| `supplier_prepayment_service.py` | 894 | G5-B (E7 + VB-4 + O9-3) — UANG MUKA PEMASOK (UMP-): satu dokumen uang muka ke pihak pemasok tanpa PO/tagihan. |
+| `supplier_prepayment_service.py` | 900 | G5-B (E7 + VB-4 + O9-3) — UANG MUKA PEMASOK (UMP-): satu dokumen uang muka ke pihak pemasok tanpa PO/tagihan. |
 | `supplier_service.py` | 603 | Depth #3 — Supplier Intelligence: Price-List resolution + Scorecard. |
 | `syarat_kirim.py` | 391 | C5 — satu pintu syarat bayar: sebelum tugas gudang lahir dan sebelum surat jalan terbit, di SEMUA jalur. |
-| `tagihan_po_service.py` | 349 | PP-12 — penyusun tagihan barang dari PO (`POST /api/vendor-bills`). Isinya diperiksa `services/isi_tagihan.py` |
+| `tagihan_po_service.py` | 352 | PP-12 — penyusun tagihan barang dari PO (`POST /api/vendor-bills`). Isinya diperiksa `services/isi_tagihan.py` |
 | `tahap_retur.py` | 134 | G4-B — tujuh langkah satu retur untuk linimasanya: diajukan → disetujui → dibawa → tiba → diperiksa → keputusa |
 | `tanggal_hutang.py` | 105 | G1-I (temuan X1-08) — tanggal lahirnya hutang dan uang muka pemasok, untuk menolak pelunasan yang mendahuluiny |
 | `tax_center_service.py` | 468 | EPIC 7 — Pusat Pajak (PPN + PPh) service. |
 | `tax_config_service.py` | 318 | TX-T1 (K-33, TX-06) — aturan pajak per PT yang bisa dijadwalkan, potret aturan di dokumen, dan data pajak pela |
 | `tax_invoice_service.py` | 1531 | Faktur Pajak Jual (tax_invoices) service — Sub-fase 1.9. |
-| `tax_remittance_service.py` | 761 | G1-B (TAX-S, 14-RB-04) — dokumen Setor pajak: PPN, PPh 23, PPh 4(2), dan jenis tambahan per PT. |
+| `tax_remittance_service.py` | 770 | G1-B (TAX-S, 14-RB-04) — dokumen Setor pajak: PPN, PPh 23, PPh 4(2), dan jenis tambahan per PT. |
 | `terbit_sj.py` | 303 | G4-A — menerbitkan surat jalan: satu nomor per KIRIMAN per ARMADA (surat jalan selalu milik satu PT, PT pesana |
 | `text_normalize.py` | 88 | K-1/K-2 (feedback klien 2026-09) — normalisasi penulisan (EYD) & nomor telepon/WhatsApp. |
 | `three_way_policy.py` | 32 | KN-D16 (audit 2026-09-21) — SATU ambang toleransi 3-way match (PO ↔ terima ↔ faktur). |
@@ -1091,10 +1092,11 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `turunan_pesanan.py` | 55 | G2-C (SKM-16) — kerja gudang yang lahir dari pesanan dan harus ikut ditutup ketika pesanannya mati. |
 | `twin_journal.py` | 130 | PK-06 — Jurnal KEMBAR (dua buku PT) yang utuh dan bisa diulang per sisi (docs/blueprint/02_STANDAR.md §1 P6). |
 | `uang_dobel.py` | 125 | G7-T — uang yang mungkin sudah dicatat ulang selagi prosesnya terhenti. |
+| `uang_keluar.py` | 173 | PP-14 — SATU pintu orang kedua untuk uang keluar. |
 | `uang_muka_mundur.py` | 233 | P1-F (INV-CASH-03) — kelebihan bayar yang sudah menjadi uang muka pemasok ikut mundur saat pembayaran asalnya  |
 | `uang_muka_pemakaian_service.py` | 324 | G5-B (E7 + VB-4 + O9-3) — PEMAKAIAN uang muka pemasok: satu catatan per pemakaian baru (`uang_muka_pemakaian`) |
 | `uom_rules_service.py` | 515 | FASE B — REGISTRY KONVERSI SATUAN **GLOBAL** + TOLERANSI (D-06/D-07). |
-| `uom_service.py` | 597 | Sub-fase 1.13 — UOM Conversion Engine (Multi-UOM). |
+| `uom_service.py` | 625 | Sub-fase 1.13 — UOM Conversion Engine (Multi-UOM). |
 | `user_admin_service.py` | 440 | FASE E-2 — AKUN PENGGUNA TERTAUT BADAN USAHA (via HR) & PENEGAKAN AKSES. |
 | `varian_pemasok_migrasi.py` | 855 | VP-2 (U01, V3; `docs/gelombang-besar/SPEK_VARIAN_PEMASOK.md` §1.6–§1.8) — memindahkan artikel yang SUDAH ADA k |
 | `varian_pemasok_service.py` | 480 | VP-1 (U01, U04b, V1; `docs/gelombang-besar/SPEK_VARIAN_PEMASOK.md` §1) — satu kain = satu artikel, pemasok ber |
@@ -1122,8 +1124,8 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 
 | Fitur (`src/features/`) | Berkas | Baris |
 |---|---:|---:|
-| `__tests__` | 385 | 64260 |
-| `admin` | 54 | 7089 |
+| `__tests__` | 385 | 64262 |
+| `admin` | 54 | 7090 |
 | `approvals` | 14 | 1852 |
 | `catalog` | 46 | 4619 |
 | `costing` | 1 | 103 |
@@ -1133,9 +1135,9 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `desks` | 32 | 3304 |
 | `documents` | 55 | 4383 |
 | `export` | 10 | 747 |
-| `finance` | 194 | 35953 |
+| `finance` | 196 | 36179 |
 | `home` | 7 | 820 |
-| `hr` | 39 | 6620 |
+| `hr` | 39 | 6629 |
 | `incentive` | 18 | 4201 |
 | `inspections` | 21 | 2449 |
 | `interco_prices` | 4 | 224 |
@@ -1154,13 +1156,13 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `pos` | 33 | 3237 |
 | `pricing` | 1 | 153 |
 | `production` | 3 | 569 |
-| `purchasing` | 142 | 21806 |
+| `purchasing` | 142 | 21852 |
 | `rfid` | 50 | 9107 |
 | `rnd` | 69 | 6524 |
 | `sales` | 158 | 19216 |
 | `sales_admin` | 18 | 2805 |
 | `samples` | 12 | 1135 |
-| `settings` | 83 | 13866 |
+| `settings` | 83 | 13900 |
 | `tanya` | 27 | 2401 |
 | `todo` | 5 | 508 |
 | `transfers` | 1 | 18 |
@@ -1186,7 +1188,7 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 | `backend/routers/rfid.py` | 986 | 800 |
 | `backend/routers/cycle_count.py` | 971 | 800 |
 | `backend/routers/sales_orders.py` | 966 | 800 |
-| `backend/routers/purchase_orders.py` | 881 | 800 |
+| `backend/routers/purchase_orders.py` | 896 | 800 |
 | `backend/routers/vendor_bills.py` | 832 | 800 |
 | `frontend/src/features/orders/OrderDetailPanel.jsx` | 716 | 500 |
 | `frontend/src/features/purchasing/makloon/MakloonWizard.jsx` | 709 | 500 |

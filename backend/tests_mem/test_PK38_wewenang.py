@@ -358,7 +358,7 @@ async def test_PK38_bayar_orang_kedua_bila_diatur(klien, db, kontrabon, orang):
     await _set("kontrol.bayar_hutang.min_orang", "2", "entity", KSC)
     try:
         r = await _bayar(klien, orang["h_mgrA"], cid)
-        assert (r.status_code, r.json().get("detail")) == (403, pesan_tolak("bayar_hutang")), r.text
+        assert (r.status_code, r.json().get("detail")) == (403, pesan_tolak("bayar_hutang", "Anda yang menyetujui kontrabonnya")), r.text
         assert await jumlah("cash_transactions", {"ref_id": cid}) == 0
         r = await _bayar(klien, orang["h_mgrB"], cid)
         assert r.status_code == 200, r.text

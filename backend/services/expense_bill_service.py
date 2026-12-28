@@ -419,7 +419,10 @@ async def ajukan(bill: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     await isi_t.tolak_nomor_ganda(ent, bill.get("supplier_id") or "", bill.get("supplier_invoice_no") or "", kecuali=bill["id"])
     await isi_t.periksa_lampiran(bill)
     grand = _r(bill.get("grand_total"))
-    potret = await dc.potret_keputusan(AKSI_KONTROL, ent, grand)
+    from services import uang_keluar   # PP-14 (PG-1128) — tagihan yang dipecah dijumlah per pemasok per hari bila PT mengaturnya
+    dinilai = await uang_keluar.dinilai(AKSI_KONTROL, entity_id=ent, nominal=grand, aktor=actor, pihak=bill.get("supplier_id") or "", kunci=bill["id"],
+                                        rujukan=[("vendor_bills", {"id": bill["id"], "status": {"$in": ["pending_approval", "posted", "partial", "paid"]}})])
+    potret = await dc.potret_keputusan(AKSI_KONTROL, ent, dinilai["nominal"], dua_orang=dinilai["dua_orang"], sebab="jumlah_hari" if dinilai["per_hari"] else "")
     langsung = not potret["dua_orang"]
     budget = await _periksa_posting(bill, actor, "bill_approve" if langsung else "bill_submit")
     sets = {"kontrol_potret": potret, "submitted_by": actor.get("name", ""), "submitted_by_id": actor.get("id", ""),

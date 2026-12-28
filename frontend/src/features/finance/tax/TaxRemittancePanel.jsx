@@ -310,7 +310,7 @@ export default function TaxRemittancePanel({ period }) {
     setBusy(true); setAksiErr("");
     try {
       const r = await intentPost.send({ id: d.id }, (key) => moneyPost(`${API}/tax/remittances/${d.id}/post`, {}, key));
-      setMsg(`Setor pajak ${r.data?.number || d.number} diposting: jurnal ${r.data?.journal_entry_number || ""}.`);
+      setMsg(`Setor pajak ${r.data?.number || d.number} diposting: jurnal ${r.data?.journal_entry_number || ""}.${r.data?.peringatan ? ` ${r.data.peringatan}` : ""}`);
       await muatSemua();
     } catch (e) { setMsg(""); setAksiErr(apiErrorText(e) || "Setor pajak gagal diposting."); await muatSemua(); }
     finally { setBusy(false); }

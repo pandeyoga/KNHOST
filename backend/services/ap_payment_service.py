@@ -653,6 +653,36 @@ async def _plan_contra_bon(cb: Dict[str, Any], amount: Optional[float], paid_at:
 # ═════════════════════════════════════════════════════════════════════════════
 #  Pintu utama
 # ═════════════════════════════════════════════════════════════════════════════
+#: Izin membayar tiap pintu (yang bisa menggantikan pembayarnya).
+IZIN_BAYAR = {"contra_bon": (("contra_bon", "pay"),), "vendor_bill": (("vendor_bill", "pay"),), "biaya": (("expense_bill", "pay"),)}
+
+
+async def _orang_kedua(kind: str, doc: Dict[str, Any], plan: Dict[str, Any], actor: Dict[str, Any], iid: str, bank_line_id: str) -> None:
+    """PP-14 — aturan orang kedua bayar hutang untuk SEMUA pintunya (tagihan langsung, beberapa sekaligus, kontrabon, mutasi bank, Tanya KN):
+    yang membayar bukan yang mengesahkan. Kelebihan bayar menjadi uang muka pemasok, jadi ikut aturan uang muka."""
+    from services import uang_keluar as uk
+    ent, cbn = plan["entity_id"], kind == "contra_bon"
+    kas = _r(_r(plan["amount"]) + _r(plan["advance_amount"]))
+    if cbn:
+        dibayar, pengaju, sebab = _r((doc.get("totals") or {}).get("paid_total")), [doc.get("approved_by_id") or doc.get("approved_by")], "Anda yang menyetujui kontrabonnya"
+    else:
+        dibayar = _r(doc.get("amount_paid"))
+        pengaju = [doc.get("approved_by_id") or doc.get("approved_by") or doc.get("created_by_id") or doc.get("created_by")]
+        sebab = "Anda yang mencatat atau menyetujui tagihannya"
+    izin = IZIN_BAYAR["biaya" if doc.get("ap_ledger") == "biaya" and not cbn else kind]
+    lebih = _r(plan["advance_amount"])
+    if lebih > EPS and (plan["assessment"] or {}).get("direction") != "rounding":
+        # Dari mutasi, uangnya sudah keluar dari bank: cukup orang selain pembuat tagihannya yang mencatat.
+        await uk.periksa("uang_muka_pemasok_langsung", doc, actor, entity_id=ent, nominal=lebih, pengaju=pengaju if bank_line_id else [actor.get("id"), actor.get("name")],
+                         sebab=(f"{rupiah(lebih)} di atas sisa tagihannya menjadi uang muka pemasok" + (", dan tagihannya Anda yang mencatat" if bank_line_id else "") +
+                                ". Bayar sebesar sisanya, lalu ajukan kelebihannya lewat Uang Muka Pemasok"),
+                         izin=(("expense_bill" if doc.get("ap_ledger") == "biaya" else "supplier_prepayment", "approve"),))
+    await uk.periksa("bayar_hutang", doc, actor, entity_id=ent, nominal=_r(dibayar + kas), nominal_kini=kas, pengaju=pengaju, sebab=sebab, izin=izin,
+                     pihak=doc.get("supplier_id") or "", kunci=iid,
+                     rujukan=[("cash_transactions", {"payment_intent_id": iid, "status": {"$ne": "void"}}),
+                              ("ap_payment_intents", {"id": iid, "status": {"$nin": ["done", "cancelled"]}})])
+
+
 async def pay_payable(*, kind: str, target_id: str, actor: Dict[str, Any], amount: Optional[float],
                       paid_at: str = "", bank_account_id: str = "", method: str = "transfer", notes: str = "",
                       idempotency_key: str = "", bank_line_id: str = "",
@@ -707,6 +737,7 @@ async def pay_payable(*, kind: str, target_id: str, actor: Dict[str, Any], amoun
             raise ApPaymentError(str(exc.detail), exc.status_code) from exc
     await _id_pesanan_baru(plan)
 
+    await _orang_kedua(kind, doc, plan, actor, iid, bank_line_id)   # PP-14 — sesudah semua pemeriksaan, sebelum tulisan pertama
     # 2. NIAT — klaim dokumen sasaran lalu sisip niat
     from services import atomic_claim as _saga
     from services import niat

@@ -308,7 +308,7 @@ async def _bebankan(v: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
     updated = await db.landed_cost_vouchers.find_one_and_update(
         {"id": voucher_id, "status": "pending_approval"},
         {**_saga.finish_set({"status": "applied", "approval_status": "approved",
-                             "approved_by": actor["name"], "approved_at": now_iso(), "applied_at": now_iso(),
+                             "approved_by": actor["name"], "approved_by_id": actor.get("id", ""), "approved_at": now_iso(), "applied_at": now_iso(),
                              "effective_basis": alloc["basis"], "allocations": allocations,
                              "target_roll_count": alloc["roll_count"],
                              # PK-18 — nominal yang dikapitalisasi disimpan: ulang posting memakai angka yang sama
@@ -403,7 +403,14 @@ async def pay_landed_cost(voucher_id: str, payload: LandedCostPaymentCreate, req
     # dua pembayaran bersamaan tidak boleh sama-sama lolos cek sisa → satu 409.
     from services import atomic_claim as _saga
     from services import niat
-    n = {"pay_id": new_id("pay"), "amount": amount, "method": payload.method, "notes": payload.notes,
+    pay_id = new_id("pay")
+    from services import uang_keluar   # PP-14 — aturan orang kedua bayar hutang, sama dengan bayar tagihan
+    await uang_keluar.periksa(
+        "bayar_hutang", v, actor, entity_id=cash_entity, nominal=round(float(v.get("amount_paid") or 0) + amount, 2), nominal_kini=amount,
+        pengaju=[v.get("approved_by_id") or v.get("approved_by")], sebab="Anda yang menyetujui biaya masuknya", izin=(("landed_cost", "pay"),),
+        pihak=v.get("supplier_id") or v.get("provider_name") or "", kunci=pay_id,
+        rujukan=[("landed_cost_vouchers", {"id": voucher_id, "payments.id": pay_id}), ("landed_cost_vouchers", {"id": voucher_id, "saga_lock.niat.pay_id": pay_id})])
+    n = {"pay_id": pay_id, "amount": amount, "method": payload.method, "notes": payload.notes,
          "paid_at": payload.paid_at or "", "account_id": rek["account_id"], "cash_type": rek["cash_type"],
          "pelaku": niat.pelaku(actor)}
     await _saga.claim("landed_cost_vouchers", voucher_id, "landed_cost_pay",

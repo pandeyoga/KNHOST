@@ -3349,6 +3349,11 @@ Pengaturan: `finance.potong_uang_muka_pemasok` (bawaan ya; per PT) · `kontrol.u
   ("2") / `.batas_nominal` · F8 `kas.batas_biaya_tanpa_tagihan` (kas keluar manual berakun beban di PT bertagihan biaya).
 ```
 
+uang_keluar_hari  [PP-14] (id `<aksi>|<PT>|<pemasok>|<tanggal>`; SCOPED; uq_id · (pihak, tanggal))
+  Jumlah nilai dokumen ke satu pemasok hari itu, hanya ditulis bila `kontrol.batas_dihitung = pemasok_hari`. aksi · entity_id · pihak · tanggal ·
+  butir{} {kunci, nominal, oleh, at, rujukan}: satu butir per dokumen atau niat bayar, ditulis sebelum uangnya keluar dalam satu tulisan. Butir yang
+  dokumennya batal atau prosesnya mati dibuang saat jumlahnya lewat batas. Tidak pernah dibaca laporan.
+
 nota_debit_pemakaian  [PP-13] (id tetap per niat bayar `ndp_<hash niat>`; SCOPED; uq_id · (sumber.id, status) · dokumen_id)
   Nota debit retur beli yang memotong tagihan saat dibayar LANGSUNG. entity_id · supplier_id · dokumen_id · dokumen_nomor · nominal ·
   sumber[] {id retur, nomor, nominal} · tanggal · status dipesan → diterapkan | batal · payment_intent_id · alasan. Tanpa jurnal: returnya sudah

@@ -382,6 +382,9 @@ async def settle_transfer(asset_id: str, actor: Dict[str, Any], note: str = "", 
                 a, tr, await money.akun_kas_bank(payer, rek[payer]), await money.akun_kas_bank(payee, rek[payee])))
         except twin.TwinJournalError as exc:
             raise AssetError(str(exc), 409) from exc
+        from services import uang_keluar   # PP-14 (PG-1160)
+        await uang_keluar.periksa_antar_pt(actor, pembayar=payer, nominal=price, pembuat=[tr.get("by_id"), tr.get("by")], dok=a,
+                                           sebab="Anda yang memindahkan asetnya")
         # ── NIAT: klaim none → settling ───────────────────────────────────────────────────────────────────────────
         won = await db.fin_fixed_assets.find_one_and_update(
             {"id": asset_id, "status": "transferred", "transfer.settled": {"$ne": True},

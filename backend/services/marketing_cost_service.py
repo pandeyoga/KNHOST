@@ -14,6 +14,7 @@ from core_utils import new_id, next_doc_number, now_iso, total_dokumen
 from db import db
 from services import atomic_claim as _saga
 from services import gl_service as gl
+from services import vendor_kind
 from services.book_date import tanggal_buku
 
 COLL = "mkt_campaign_costs"
@@ -82,6 +83,15 @@ async def record_cost(campaign: Dict[str, Any], payload: Dict[str, Any], actor: 
     # SEBELUM biaya tercatat; kas lahir lewat pembuat kas satu pintu (`cash_ledger.create_cash`).
     from services import cash_ledger
     rek = await cash_ledger.periksa_rekening(entity_id, payload.get("account_id") or "", cash_type)
+    # PP-14 (PG-154) — anggaran akunnya dan aturan orang kedua, sama dengan kas keluar dan tagihan lain; sebelum apa pun ditulis.
+    from services import budget_service as _bs
+    from services import uang_keluar
+    try:
+        budget_check = await _bs.enforce_budget(entity_id, [{"dimension": _bs.DIM_ACCOUNT, "key": expense_acc, "amount": amount}], when="cash_out", date=date, actor=actor)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await uang_keluar.periksa_langsung(actor, entity_id=entity_id, nominal=amount, dok=campaign,
+                                       ganti="Catat lewat Tagihan vendor di kampanye ini, supaya disetujui rekan Anda sebelum dibayar")
     now = now_iso()
     cost = {
         "id": new_id("mcc"), "number": await next_doc_number(COLL, "number", "MCC-", entity_id=entity_id),
@@ -90,6 +100,7 @@ async def record_cost(campaign: Dict[str, Any], payload: Dict[str, Any], actor: 
         "account_id": rek["account_id"],
         "expense_account_code": expense_acc, "vendor_name": (payload.get("vendor_name") or "").strip(),
         "status": "posting", "created_by": actor.get("name", ""), "created_at": now, "updated_at": now,
+        "budget_check": budget_check,
     }
     await db[COLL].insert_one(dict(cost))
     gl_error = ""
@@ -254,6 +265,7 @@ async def create_campaign_bill(campaign: Dict[str, Any], payload: Dict[str, Any]
 async def approve_campaign_bill(bill: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     from routers.vendor_bills import _post_bill
     from services import approval_policy_service as _aps
+    await vendor_kind.periksa_izin_tagihan(actor, bill, "approve")   # PP-14 (PG-544) — izin per jenis hutang, dari layar mana pun
     await _aps.assert_can_decide("vendor_bill.kampanye", bill.get("entity_id"),
                                  float(bill.get("grand_total") or 0), actor)   # KP-T4 — izin + Aturan Persetujuan
     if bill.get("status") != "pending_approval":
@@ -287,6 +299,7 @@ async def approve_campaign_bill(bill: Dict[str, Any], actor: Dict[str, Any]) -> 
 async def reject_campaign_bill(bill: Dict[str, Any], reason: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     from core_utils import timeline_entry
     from services import approval_policy_service as _aps
+    await vendor_kind.periksa_izin_tagihan(actor, bill, "reject")   # PP-14 (PG-544) — izin per jenis hutang, dari layar mana pun
     await _aps.assert_can_decide("vendor_bill.kampanye", bill.get("entity_id"),
                                  float(bill.get("grand_total") or 0), actor, action="reject")   # KP-T4
     if len((reason or "").strip()) < 5:

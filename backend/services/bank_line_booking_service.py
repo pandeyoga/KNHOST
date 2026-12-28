@@ -726,6 +726,9 @@ async def setujui(line_id: str, actor: Dict[str, Any], entity_ids: Optional[List
                                               nominal=_r(aj.get("nominal")),
                                               pengaju=[aj.get("diajukan_oleh_id"), aj.get("diajukan_oleh")],
                                               dua_orang=True)
+    # PP-14 (PG-1359) — Aturan Persetujuan kas keluar menurut nominal, sama dengan kas keluar manual (izinnya diperiksa rutenya)
+    from services import approval_policy_service as _aps
+    await _aps.assert_can_decide("cash_out_request", ent, _r(aj.get("nominal")), actor, check_permission=False)
     niat = await periksa_langsung(ln, aj["jenis"], {"account_code": aj.get("akun_dipilih") or "",
                                                     "note": aj.get("note") or ""}, ent)
     if abs(niat["amount"] - _r(aj.get("nominal"))) > EPS:
@@ -1441,6 +1444,7 @@ async def _catat_setor_pajak(ln: Dict[str, Any], isi: Dict[str, Any], actor: Dic
         isian = await trm._isian_draf(ent, payload)   # SetorPajakError (ValueError) → 400
         try:
             await trm._periksa_posting({**isian, "entity_id": ent, "id": sid, "number": ""})
+            await trm.periksa_orang_kedua({**isian, "entity_id": ent, "created_by_id": actor.get("id"), "created_by": actor.get("name")}, actor)   # PP-14
         except trm.SetorPajakConflict as exc:
             raise CatatConflict(str(exc)) from exc
         await _periksa_periode(ent, ln)
@@ -1512,6 +1516,7 @@ async def _catat_setor_gaji(ln: Dict[str, Any], isi: Dict[str, Any], actor: Dict
                              f"{pp.label_periode(masa)} ({rupiah(max(sisa, 0))}).")
         await _periksa_periode(ent, ln)
         kontra = await gl.account_for(hrr.MAP_KEY[kind], ent)
+        await hrr.periksa_orang_kedua(ent, masa, amount, actor)   # PP-14 — sebelum barisnya ditahan
         try:
             await gl.preflight_cash({"direction": "out", "amount": amount, "entity_id": ent,
                                      "account_id": ln.get("bank_account_id") or "", "cash_type": ct,

@@ -7,7 +7,8 @@ export const getStatusBadge = (status) => <StatusBadge domain="purchase_order" s
 export const PO_PAYMENT_LABEL = { unpaid: "Belum dibayar", partial: "Dibayar sebagian", paid: "Lunas", settled_by_return: "Lunas lewat retur" };
 
 const ALASAN_SETUJU = { amount_threshold: "nilainya di atas batas persetujuan", price_deviation: "harganya menyimpang dari daftar harga pemasok",
-  qty_to_received: "jumlahnya diturunkan menjadi yang sudah diterima", blanket_overcall: "melewati sisa kontraknya" };
+  qty_to_received: "jumlahnya diturunkan menjadi yang sudah diterima", blanket_overcall: "melewati sisa kontraknya",
+  jumlah_hari: "jumlah PO ke pemasok ini hari ini di atas batas persetujuan" };
 
 /** Kenapa PO ini butuh persetujuan, sebagai kalimat (`approval_reason` di server berupa kode yang digabung "+"). */
 export function alasanSetuju(po) {

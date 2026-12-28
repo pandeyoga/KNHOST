@@ -490,6 +490,12 @@ async def bayar(doc: Dict[str, Any], data: Dict[str, Any], actor: Dict[str, Any]
         return {**safe_doc(doc), "replayed": True}
     cek = await periksa_bayar(doc, data, actor)
     rek, txn_date = cek["rek"], cek["txn_date"]
+    from services import uang_keluar   # PP-14 — aturan orang kedua bayar hutang, sama dengan bayar tagihan
+    await uang_keluar.periksa(
+        "bayar_hutang", doc, actor, entity_id=doc["entity_id"], nominal=_r(doc.get("amount")), pengaju=[doc.get("approved_by_id") or doc.get("approved_by")],
+        sebab="Anda yang menyetujui uang mukanya", izin=(("expense_bill" if ledger(doc) == "biaya" else "supplier_prepayment", "pay"),),
+        pihak=doc.get("pihak_id") or "", kunci=doc["id"],
+        rujukan=[(COLL, {"id": doc["id"], "status": "paid"}), (COLL, {"id": doc["id"], "saga_lock.action": "supplier_prepayment_pay"})])
     # G7-T (KB-08) — kuncinya menyimpan niat bayar: yang mati di tengah diteruskan, bukan terkunci selamanya.
     klaim = await saga.claim(COLL, doc["id"], "supplier_prepayment_pay",
                              precondition={"status": "approved", "version": doc.get("version", 1)}, actor=actor.get("name", ""),

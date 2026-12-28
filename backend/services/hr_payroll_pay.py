@@ -156,6 +156,9 @@ async def transfer_list(run: Dict[str, Any], items: Optional[List[Dict[str, Any]
     total = _r(sum(it["amount"] for it in items))
     if _sen(total) != _sen((run.get("totals") or {}).get("net")):
         raise PayrollConflict(PESAN_TIDAK_SAMA)
+    from services.rekening_diganti import di_gaji
+    baru = {x["employee_id"]: x for x in await di_gaji(run["id"], run.get("entity_id") or "")}   # PP-14 (C42)
+    items = [{**it, "rekening_diganti": baru.get(it["employee_id"])} for it in items]
     acc = None
     if run.get("pay_account_id"):
         doc = await db.bank_accounts.find_one({"id": run["pay_account_id"]}, {"_id": 0})

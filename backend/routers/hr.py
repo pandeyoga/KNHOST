@@ -18,7 +18,7 @@ from pagination import get_page_params, is_paged, paginate_list
 from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access
 from schemas import GenericPatch
 from schemas_hr import HrOrgUnitCreate, HrEmployeeCreate
-from services import master_status, simpan_usang
+from services import master_status, rekening_diganti, simpan_usang
 from services import hr_service
 from services.text_normalize import nama_orang
 from services.wilayah_service import normalize_location, LOCATION_KEYS
@@ -471,7 +471,9 @@ async def update_employee(employee_id: str, payload: GenericPatch, request: Requ
             raise HTTPException(status_code=409, detail="Akun user ini sudah terhubung ke karyawan lain")
     _apply_separation(emp, updates)
     updates["updated_at"] = now_iso()
+    updates.update(rekening_diganti.tanda(emp, {**emp, **updates}, rekening_diganti.KARYAWAN, actor))   # PP-14 (C42)
     updated = await simpan_usang.tulis_isian("hr_employees", emp, updates, tertutup=tertutup)
+    await rekening_diganti.kabari_karyawan(updated, updates)
     await audit(actor["name"], "hr_employee_updated", "hr_employee", employee_id,
                 {k: v for k, v in updates.items() if k not in hr_service.PII_FIELDS},
                 before={k: emp.get(k) for k in updates if k not in hr_service.PII_FIELDS},

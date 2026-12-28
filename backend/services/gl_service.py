@@ -1353,6 +1353,7 @@ async def create_manual_entry(payload, actor: Dict[str, Any],
     total_credit = round(sum(l["credit"] for l in lines), 2)
     # PK-10 (GL-07) — seimbang lewat VALIDATOR PUSAT (sen bulat), sebelum nomor jurnal diambil.
     await _validate_entry_lines(lines, eid)
+    await _periksa_isi_akun_sementara(eid, lines, payload.date or "")
     if hanya_periksa:   # KF-T6 — usulan: periode diperiksa dengan aturan yang sama, tidak ada yang ditulis
         await enforce_closed_period_guard(eid, payload.date or now_iso(), source_type="manual",
                                           can_backdate=can_backdate)
@@ -2728,6 +2729,18 @@ async def reclass_suspense(*, amount: float, side: str, target_account: str, not
         except JurnalSudahTercatat as exc:
             raise ValueError("Isi akun sementara ini baru saja dipindahkan orang lain. Muat ulang, lalu periksa "
                              "sisanya.") from exc
+
+
+async def _periksa_isi_akun_sementara(entity_id: str, lines: List[Dict[str, Any]], date: str) -> None:
+    """PP-14 (PG-585) — jurnal manual yang memindahkan isi akun sementara dibatasi isinya, sama dengan Reklas."""
+    from services.book_date import tanggal_buku
+    gerak = to_cents(sum(float(b["debit"]) - float(b["credit"]) for b in lines if b["account_code"] == ACC_SUSPENSE))
+    if not gerak:
+        return
+    side, tgl = "credit" if gerak > 0 else "debit", tanggal_buku(date or None)
+    sisa = await sisa_suspense(entity_id, side, tgl)
+    if 0 < to_cents(sisa) < abs(gerak):   # kosong atau di sisi yang sama = menambah isinya, boleh
+        raise ValueError(await _pesan_sisa_suspense(entity_id, side, tgl, sisa))
 
 
 async def _pesan_sisa_suspense(entity_id: str, side: str, tgl: str, sisa: float) -> str:

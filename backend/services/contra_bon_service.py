@@ -1409,17 +1409,12 @@ async def approve(cb_id: str, actor: Dict[str, Any],
         raise ContraBonError(res["message"])
     # KF-T6 — pembuat ≠ penyetuju dari `kontrol.kontrabon.*` (satu pembantu, 403). PP-13 — yang menaikkan nilainya sesudah disetujui juga
     # tidak menyetujui kenaikannya sendiri.
-    from fastapi import HTTPException
-
-    from services import dual_control as _dc
+    from services import uang_keluar as _uk
     penaik = [x for x in _penaik_nilai(cb, net) if x]
-    try:
-        await _dc.tolak_bila_pelaku_sama("kontrabon", cb, actor, cb.get("entity_id", ""), nominal=float(net or 0),
-                                         pengaju=[x for x in (cb.get("created_by_id"), *penaik) if x])
-    except HTTPException as exc:
-        if actor.get("id") in penaik and actor.get("id") != cb.get("created_by_id"):
-            raise HTTPException(status_code=403, detail=_dc.pesan_tolak("kontrabon", PESAN_PENAIK)) from exc
-        raise
+    await _uk.periksa("kontrabon", cb, actor, entity_id=cb.get("entity_id", ""), nominal=float(net or 0), pihak=cb.get("supplier_id") or "", kunci=cb["id"],
+                      rujukan=[("contra_bons", {"id": cb["id"], "status": {"$in": ["approved", "scheduled_payment", "paid"]}})],
+                      pengaju=[cb.get("created_by_id"), *penaik],
+                      sebab=PESAN_PENAIK if actor.get("id") in penaik and actor.get("id") != cb.get("created_by_id") else "")
     cb["status"] = "approved"
     cb["approved_at"] = now_iso()
     cb["approved_by"] = actor.get("name", "")
@@ -1522,18 +1517,11 @@ async def pay(cb_id: str, payload: Dict[str, Any], actor: Dict[str, Any],
             from fastapi import HTTPException
             raise HTTPException(status_code=403, detail=("Anda belum punya akses untuk membayar tagihan biaya. Minta "
                                                          "Admin menambahkan akses 'Pemasok Non-produk & Tagihan Biaya'."))
-    # PK-38 (IA-12, K-17) — PERIKSA: bila `kontrol.bayar_hutang.*` menuntut orang kedua (bawaan satu orang), penyetuju
-    # kontrabon tidak boleh membayarnya sendiri (403, teks KF-T6). Sebelum niat/kas/jurnal apa pun.
-    from services import dual_control as _dc
+    # PK-38 (IA-12, K-17) → PP-14 — orang kedua untuk bayar hutang diperiksa di `ap_payment_service._orang_kedua`, sama untuk semua pintu.
     if not cb.get(_SAGA_LOCK) and kembali_menunggu(cb, "Potongannya berkurang", {}):   # PP-13 — jaring: nilainya naik tanpa lewat `tarik_potongan`
         await _save(cb, tanpa_saga=True)
         raise ContraBonConflict(PESAN_SETUJU_LAGI.format(nomor=cb.get("number") or "", baru=_rp(cb["totals"]["net_payable"]),
                                                          lama=_rp(cb["approved_net"])))
-    _ent, _tot = cb.get("entity_id", ""), recompute(dict(cb))["totals"]
-    _nominal = _round(_tot["paid_total"]) + (float(payload.get("amount") or 0) or float(_tot["outstanding"] or 0))   # PP-13 — cicilannya dijumlah
-    if await _dc.butuh_orang_kedua("bayar_hutang", _ent, _nominal):
-        await _dc.tolak_bila_pelaku_sama("bayar_hutang", cb, actor, _ent, nominal=_nominal,
-                                         pengaju=[cb.get("approved_by_id") or cb.get("approved_by")])
     from services import ap_payment_service as aps
     res = await aps.pay_payable(
         kind="contra_bon", target_id=cb_id, actor=actor, amount=payload.get("amount"), potongan_uang_muka=payload.get("potongan_uang_muka"),

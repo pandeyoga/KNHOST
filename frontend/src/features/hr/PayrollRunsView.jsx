@@ -345,6 +345,13 @@ export default function PayrollRunsView({ selectedEntity, focusDoc, onClearFocus
             {st === "draft" && sel.inputs_stale_at && <p className="mb-2 text-fs-13 text-kn-warning-text" data-testid="payroll-stale-hint">{TEKS_PERLU_HITUNG_ULANG}</p>}
             {galatKomisi(sel).length > 0 && <p className="mb-2 text-fs-13 text-kn-warning-text" data-testid="payroll-commission-error" title={galatKomisi(sel).map((e) => e.message).join(" ")}>{teksGalatKomisi(sel)}</p>}
             {st === "paid" && <p className="mb-2 text-fs-13 text-kn-text-2" data-testid="payroll-paid-hint">Gaji yang sudah dibayar tidak bisa dianulir; koreksinya lewat proses susulan.</p>}
+            {(sel.rekening_diganti || []).length > 0 && !["cancelled", "void"].includes(st) && (   /* PP-14 (C42) — dilihat sebelum disahkan dan ditransfer */
+              <div className="notice-bar warning !mb-3" data-testid="payroll-rekening-diganti">
+                <span><b>Rekening gaji baru diganti.</b> Pastikan ke orangnya sebelum disahkan atau ditransfer.
+                  {sel.rekening_diganti.map((x) => <span key={x.employee_id} className="block">{x.name}: diganti {formatDate(x.at)}{x.oleh ? ` oleh ${x.oleh}` : ""}, dari {x.dulu} menjadi {x.kini || "kosong"}</span>)}
+                </span>
+              </div>
+            )}
             {sel.status === "approved" && <JournalStatusBar doc={sel} testId="payroll-gl-status" />}
             {sel.reject_reason && st === "draft" && (
               <div className="notice-bar warning !mb-3" data-testid="payroll-reject-reason">

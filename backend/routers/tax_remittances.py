@@ -13,6 +13,7 @@ from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel
 
+from core_utils import rupiah
 from db import db
 from dependencies import audit, require_permission
 from entity_scope import entity_ctx, guard_doc, resolve_list_scope
@@ -152,6 +153,10 @@ async def post_setor_pajak(request: Request, sid: str) -> Dict[str, Any]:
         doc = await svc.posting(sid, actor)   # audit `tax_remittance_posted` ditulis layanannya, sekali saat jadi `diposting`
     except ValueError as e:
         raise _http(e)
+    potret = doc.get("potret_kewajiban") or {}
+    if float(potret.get("selisih") or 0) > 0.005:   # PP-14 (PG-600) — melebihi hutang masanya: boleh, tetapi disebut
+        doc["peringatan"] = (f"Setoran ini {rupiah(potret['selisih'])} lebih besar daripada sisa kewajiban masa {doc.get('masa') or ''} "
+                             f"({rupiah(potret.get('sisa') or 0)}). Periksa apakah masa atau nominalnya benar; bila keliru, batalkan setorannya.")
     return doc
 
 

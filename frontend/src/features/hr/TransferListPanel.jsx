@@ -17,6 +17,7 @@ import ErrorNotice from "../../components/ErrorNotice";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import StatusBadge from "../../components/StatusBadge";
 import { apiErrorText } from "../../utils/apiError";
+import { teksBaruDiganti } from "../finance/payments/RekeningTujuan";
 import { formatCurrency, formatDate, formatPeriod } from "../../utils/formatters";
 
 export const TEKS_TUNAI = "Tanpa rekening — bayar tunai";
@@ -81,7 +82,8 @@ export default function TransferListPanel({ runId, open = true, onClose }) {
               <>{it.account_holder || it.employee_name}{it.account_holder && it.account_holder !== it.employee_name && <span className="text-kn-text-2"> ({it.employee_name})</span>}</>) },
             { key: "bank_name", header: "Bank", mobile: "field", render: (it) => (it.cash
               ? <StatusBadge tone="warning" icon="alert" label={TEKS_TUNAI} testId={`transfer-cash-${it.no}`} /> : it.bank_name || "—") },
-            { key: "account_number", header: "Nomor rekening", mobile: "field", render: (it) => (it.cash ? "—" : it.account_number) },
+            { key: "account_number", header: "Nomor rekening", mobile: "field", wrap: true, mobileWrap: true, render: (it) => (it.cash ? "—" : (
+              <>{it.account_number}{it.rekening_diganti && <span className="block text-fs-12 text-kn-warning-text" data-testid={`transfer-baru-${it.no}`}>{teksBaruDiganti(it.rekening_diganti, "orangnya")}</span>}</>)) },
             { key: "amount", header: "Nominal", align: "right", mobile: "amount", render: (it) => <b>{formatCurrency(it.amount)}</b> },
             { key: "slip_number", header: "Slip", mobile: "subtitle", render: (it) => it.slip_number || "—" },
           ]}
