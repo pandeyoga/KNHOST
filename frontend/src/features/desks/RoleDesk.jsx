@@ -334,9 +334,11 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
     rapat: (shown?._raw || shown)?.action_kind === "approve_pr" });
   const lanjut = (cfg.kosong?.lanjut || []).filter((x) => canOpen(x.view)).map((x) => ({ ...x, onClick: () => go(x.view) }));
 
-  const antrean = gambar ? null : loading && !data ? <MejaMemuat testId={`${p}-loading`} />
-    : !data ? null
-      : daftar.length === 0 ? <EmptyState testId={`${p}-empty`} title="Belum ada antrean untuk akun Anda." text="Peran Anda belum diberi izin untuk pekerjaan di meja ini. Minta Admin menambahkannya." />
+  // `atas` (keputusan Meja Gudang di HP) tetap tampil walau antreannya belum termuat, gagal, atau tidak ada untuk akun ini.
+  const diBawah = (isi) => (atas ? <div className="grid grid-cols-[minmax(0,1fr)] gap-4">{atas}{isi}</div> : isi);
+  const antrean = gambar ? null : loading && !data ? diBawah(<MejaMemuat testId={`${p}-loading`} />)
+    : !data ? atas
+      : daftar.length === 0 ? diBawah(<EmptyState testId={`${p}-empty`} title="Belum ada antrean untuk akun Anda." text="Peran Anda belum diberi izin untuk pekerjaan di meja ini. Minta Admin menambahkannya." />)
         : (
           <MejaKerja deskKey={deskKey} testPrefix={p} queues={daftar} kelompok={data.kelompok} kabar={kabar} isiKerja={isiKerja} aksiBaris={aksiBaris} currentUser={currentUser}
             onAction={onAction} onOpenFull={(row, queue) => navigate(row, queue, { full: true })} canOpenFull={bolehBukaPenuh} onAktif={onAktif}

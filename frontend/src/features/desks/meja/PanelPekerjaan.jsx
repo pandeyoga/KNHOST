@@ -24,7 +24,7 @@ import { Blok } from "./bagianKerja";
 const KAKI_HP = { aplikasi: "sticky -bottom-10 z-10", halaman: "sticky bottom-[61px] z-10 md:bottom-0" };
 
 /** Pasangan nama dan nilai dari panel dokumen bersama disejajarkan di panel ini: kolom namanya sama lebar, seperti `Pasangan` di form kerjanya. */
-const SEJAJAR = "[&_dl:not([data-testid$=totals])>div]:!grid [&_dl:not([data-testid$=totals])>div]:!grid-cols-[124px_minmax(0,1fr)] [&_dl:not([data-testid$=totals])>div]:!gap-2 [&_dl:not([data-testid$=totals])>div]:!items-baseline [&_dl:not([data-testid$=totals])]:!gap-y-2 [&_dt]:!text-fs-13 [&_dd]:font-medium";
+const SEJAJAR = "[&_dl:not([data-testid$=totals])>div]:!grid [&_dl:not([data-testid$=totals])>div]:!grid-cols-[124px_minmax(0,1fr)] [&_dl:not([data-testid$=totals])>div]:!gap-2 [&_dl:not([data-testid$=totals])>div]:!items-start [&_dl:not([data-testid$=totals])]:!gap-y-2 [&_dt]:!text-fs-13 [&_dd]:font-medium";
 
 export const LencanaBaris = ({ badge, testId }) => (badge ? <StatusBadge status={badge} tone={NADA[badgeGroup(badge)]} label={badgeLabel(badge)} testId={testId} /> : null);
 

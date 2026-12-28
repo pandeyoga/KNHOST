@@ -56,7 +56,7 @@ export default function DeskRowDetail({ row, queue: queueProp, testPrefix = "des
               {!inPlace(row) && <ExternalLink size={14} className="ml-1" data-testid={`${p}-detail-action-nav`} title="Pindah ke layar lain" aria-hidden="true" />}
             </Button>
           )}
-          {more.map((a, i) => (
+          {more.length > 0 && more.map((a, i) => (
             <Button key={i} testId={`${p}-detail-action-${i}`} onClick={() => run(a.row)}>{a.label}</Button>
           ))}
           {onOpenFull && (!canOpenFull || canOpenFull(row, queue)) && (

@@ -268,7 +268,7 @@ async def pemegang(meja: str) -> Dict[str, List[str]]:
     matriks = await permission_matrix()
     out: Dict[str, List[str]] = {}
     for peran in role_ids():
-        if peran == "admin":
+        if peran == "admin":  # tata-letak: memegang semuanya, jadi tidak menolong bila disebut; tidak ada wewenang yang diputuskan di sini
             continue
         for modul in MODUL_PEMEGANG.get(meja, ()):
             for aksi in (matriks.get(peran) or {}).get(modul) or []:

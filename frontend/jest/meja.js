@@ -1,3 +1,4 @@
+/* global document, window, MouseEvent, module, require */
 /**
  * Bantuan uji Meja Peran (susunan `features/desks/meja`): membuka pekerjaan lalu menekan tombol kerjanya, lewat jalan yang sama dengan orangnya.
  *   const { pilih, aksi } = require("../../../jest/meja");

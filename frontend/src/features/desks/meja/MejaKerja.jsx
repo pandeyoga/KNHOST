@@ -61,7 +61,8 @@ export default function MejaKerja({
   useEscapeClose(lapis && !diKepala, mundur);
 
   if (!aktif) {
-    return <>{sempit && atas}<SemuaKosong testPrefix={p} queues={queues} judul={kabar ? "Semua antrean sudah selesai" : "Semua antrean kosong"} {...kosong} /></>;
+    const semua = <SemuaKosong testPrefix={p} queues={queues} judul={kabar ? "Semua antrean sudah selesai" : "Semua antrean kosong"} {...kosong} />;
+    return sempit && atas ? <div className="grid grid-cols-[minmax(0,1fr)] gap-4">{atas}{semua}</div> : semua;
   }
   const pilihAntrean = (q) => { pesanAwal.current = null; setPilih(q); setLangkah(1); };
   const daftar = <DaftarAntrean berisi={berisi} kosong={nol} kelompok={kelompok} aktifId={sempit ? "" : id} onPilih={pilihAntrean} testPrefix={p} />;
