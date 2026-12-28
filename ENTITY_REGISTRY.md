@@ -770,6 +770,8 @@ Endpoints (FASE E):
 `price_includes_ppn` selalu terisi, `nilai_tanpa_ppn` (harga neto baris tanpa PPN, `po_pricing`), `budget_date` (bulan anggarannya), `items[].over_request`
 (dibeli di atas permintaannya beserta alasannya), `items[].blanket_value` (nilainya menurut kontrak); di Kontrak Pembelian `contract_items[].harga_asal`
 dan `harga_dipastikan`. Dasar PPN juga dicatat di `supplier_contracts`, `supplier_price_lists`, `supplier_items.last_price_*`, dan penawaran di `rfqs.suppliers[]`.
+`suppliers.status_pkp` ("" | "pkp" | "non_pkp") menentukan PPN PO yang tidak dipilih orang. `items[].sourcing_explain[]` = `{teks, harga, per, ke_harga, ke_per}`
+(PO lama: kalimat). `purchase_returns.barang_termasuk_ppn` = PO lama yang barangnya dinilai beserta PPN; `items[].price_source`/`price_ref` = asal harga returnya.
 ℹ️ PO hasil realisasi membawa jejak sourcing per baris: `contract_id`/`contract_number`,
    `supplier_item_id`/`supplier_sku`/`supplier_item_name`, `price_source`, `sourcing_explain[]`,
    `pr_line_no`; order-level `source_pr_line_nos[]`, `contract_ids[]`.

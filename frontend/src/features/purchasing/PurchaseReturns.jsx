@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
 import MoneyInput from "@/components/MoneyInput";
+import { teksBaku } from "@/utils/decimalInput";
 import { apiErrorText } from "../../utils/apiError";
 import axios, { API } from "../../services/apiClient";
 import { RotateCcw, Plus, CheckCircle, Send, FileText, Layers, Trash2, Clock } from "lucide-react";
@@ -202,7 +203,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
       axios.get(`${API}/purchase-returns/price`, { params: { product_id: it.product_id, supplier_id: form.supplier_id, po_id: form.po_id, roll_ids: (it.roll_ids || []).join(","),
         ...(selectedEntity && selectedEntity !== "all" ? { entity_id: selectedEntity } : {}) } }).then(({ data }) => {
         const nilai = Number(data?.price || data?.unit_cost) || 0;
-        if (hidup) setForm((f) => ({ ...f, items: f.items.map((x, idx) => (idx === i && x.product_id === it.product_id && !x.hargaDiketik ? { ...x, price: nilai ? String(nilai) : "", hargaAsal: data?.source || "", hargaNote: data?.note || "" } : x)) }));
+        if (hidup) setForm((f) => ({ ...f, items: f.items.map((x, idx) => (idx === i && x.product_id === it.product_id && !x.hargaDiketik ? { ...x, price: nilai ? teksBaku(nilai) : "", hargaAsal: data?.source || "", hargaNote: data?.note || "" } : x)) }));
       }).catch(() => {});   // server tetap mencarinya saat disimpan
     });
     return () => { hidup = false; };

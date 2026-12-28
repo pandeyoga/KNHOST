@@ -133,6 +133,7 @@ test("revisi: ganti ke pemasok bukan PKP ikut tanpa PPN; kembali ke pemasok semu
 test("revisi sesudah ada barang diterima: seluruh pilihan PPN terkunci", async () => {
   await pasang(<POAmendModal po={{ ...PO, items: [{ ...PO.items[0], received_qty: 40 }, PO.items[1]] }} suppliers={PEMASOK} onSubmit={() => {}} onClose={() => {}} />);
   expect([q("po-amend-tax-mode").disabled, q("po-amend-price-incl").disabled]).toEqual([true, true]);
+  expect(q("po-amend-tax-note").textContent).toContain("sudah diterima");
 });
 
 test("jejak harga: isian terpisah menjadi kalimat, kalimat PO lama tetap, dan yang tersamar tidak menyebut angka", () => {

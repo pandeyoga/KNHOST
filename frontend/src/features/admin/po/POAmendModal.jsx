@@ -50,7 +50,6 @@ function unitOptionsFor(product, currentUnit) {
 }
 
 /** Harga baris ini diambil dari catatan pemasoknya, bukan diketik orang (sama dengan `po_amendment_service.diketik_orang`). */
-const PPN_TERKUNCI = "Sebagian barangnya sudah diterima, jadi pilihan PPN-nya terkunci";
 const milikPemasok = (it) => !it.diketik && Boolean(it.price_source) && !["manual", "manual_override"].includes(it.price_source);
 
 const fq = (n) => Number(n || 0).toLocaleString("id-ID", { maximumFractionDigits: 2 });
@@ -362,10 +361,9 @@ export default function POAmendModal({
           <div className="grid content-start gap-3">
             <Isian label="Diskon pesanan, %"><Angka penuh testId="po-amend-order-discount" min="0" max="100" value={orderDisc} onChange={(v) => setOrderDisc(parseDecimal(v) || 0)} /></Isian>
             <Isian label="PPN"><KNSelect data-testid="po-amend-tax-mode" value={taxMode || ""} onValueChange={(v) => pilihPpn(hargaPpn, v)} className="field" disabled={hasReceipt}
-              title={hasReceipt ? PPN_TERKUNCI : undefined} options={[{ value: taxMode === "ppn" ? "ppn" : "", label: "Mengikuti pengaturan" }, TANPA_PPN]} />
-              {pajakNote && <span data-testid="po-amend-tax-note" className="mt-1 block text-fs-12 text-kn-text-2">{pajakNote}</span>}</Isian>
+              options={[{ value: taxMode === "ppn" ? "ppn" : "", label: "Mengikuti pengaturan" }, TANPA_PPN]} />
+              {(hasReceipt || pajakNote) && <span data-testid="po-amend-tax-note" className="mt-1 block text-fs-12 text-kn-text-2">{hasReceipt ? "Sebagian barangnya sudah diterima, jadi pilihan PPN-nya terkunci" : pajakNote}</span>}</Isian>
             {taxMode !== "non_ppn" && <Isian label="Harga dari pemasok"><KNSelect data-testid="po-amend-price-incl" value={hargaPpn} onValueChange={pilihPpn} className="field" disabled={hasReceipt}
-              title={hasReceipt ? PPN_TERKUNCI : undefined}
               options={[...(awal.hargaPpn ? [] : [{ value: "", label: "Mengikuti pengaturan" }]), ...PILIHAN_PPN]} /></Isian>}
             <Isian label="Termin bayar"><KNSelect data-testid="po-amend-payment-term" value={termin} onValueChange={setTermin} className="field"
               options={[{ value: "", label: "Ikut pemasoknya" }, ...terms.map((t) => ({ value: t.code, label: [t.code, t.name].filter(Boolean).join(", ") })),

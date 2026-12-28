@@ -66,6 +66,13 @@ async def test_pemasok_bukan_pkp_po_nya_tanpa_ppn_dari_semua_pintu(klien, kepala
     await db.purchase_orders.update_one({"id": k["id"]}, {"$set": {"price_includes_ppn": True, "tax_mode": ""}})   # kontrak lama
     po = (await klien.post(f"/api/purchase-orders/{k['id']}/call-off", headers=h, json={"items": [{"product_id": pid, "quantity": 100, "unit": "yard"}]})).json()
     assert (po["tax_mode"], po["items"][0]["price"], po["grand_total"]) == ("non_ppn", 100_000, 10_000_000), po
+    pr = await permintaan(klien, h, d, pid, qty=100)
+    rfq = (await klien.post("/api/rfqs", headers=h, json={"source": "pr", "pr_id": pr["id"], "supplier_ids": [d["sup"]]})).json()
+    await klien.post(f"/api/rfqs/{rfq['id']}/send", headers=h)
+    r = await klien.post(f"/api/rfqs/{rfq['id']}/quote", headers=h, json={"supplier_id": d["sup"], "price_includes_ppn": True, "lines": [{"line_id": rfq["items"][0]["line_id"], "price": 100_000}]})
+    assert r.json()["suppliers"][0]["price_includes_ppn"] is False, r.text
+    po = (await klien.post(f"/api/rfqs/{rfq['id']}/award", headers=h, json={"mode": "full", "full_supplier_id": d["sup"]})).json()["pos"][0]
+    assert (po["tax_mode"], po["items"][0]["price"], po["grand_total"]) == ("non_ppn", 100_000, 10_000_000)
     # orangnya tetap bisa memilih kena PPN, dengan peringatan
     po = (await form(klien, h, d, await barang(db), qty=10, price=50_000, tax_mode="ppn")).json()
     assert po["ppn_amount"] > 0 and any("bukan PKP" in w for w in po["warnings"])

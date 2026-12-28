@@ -72,7 +72,7 @@ export function kalimatHarga(h) {
   const ppnBeda = typeof h.source_includes_ppn === "boolean" && h.source_includes_ppn !== h.price_includes_ppn;
   const asli = (h.source_unit && h.source_unit !== h.unit) || ppnBeda
     ? `, dihitung dari ${formatCurrency(h.source_price)} per ${h.source_unit || h.unit}${ppnBeda ? ` ${h.source_includes_ppn ? "sudah" : "belum"} termasuk PPN` : ""}` : "";
-  const ppn = typeof h.price_includes_ppn === "boolean" ? `, ${h.price_includes_ppn ? "sudah" : "belum"} termasuk PPN` : "";
+  const ppn = h.tax_mode === "non_ppn" ? ", tanpa PPN" : typeof h.price_includes_ppn === "boolean" ? `, ${h.price_includes_ppn ? "sudah" : "belum"} termasuk PPN` : "";
   const diskon = Number(h.discount_percent) > 0 ? `, diskon ${formatDecimal(h.discount_percent)}%` : "";
   const sisa = h.source === "blanket" ? `. Sisa kontrak ${formatQty(h.blanket_remaining)} ${h.blanket_unit}` : "";
   return `${asal}: ${formatCurrency(h.price)} per ${h.unit}${ppn}${diskon}${asli}${sisa}.`;

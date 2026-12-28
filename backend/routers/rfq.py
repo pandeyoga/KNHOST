@@ -204,10 +204,12 @@ async def submit_quote(rfq_id: str, payload: RFQQuoteSubmit, request: Request) -
     if not any(l["available"] and l["price"] > 0 for l in lines):
         raise HTTPException(status_code=400, detail="Minimal 1 baris dengan harga > 0")
 
+    from services.supplier_service import pajak_pemasok
+    bukan_pkp = (await pajak_pemasok(payload.supplier_id, rfq.get("entity_id") or ""))["tercatat"]   # PP-07 — harganya tidak memuat PPN
     sup.update({"lines": lines, "valid_until": (payload.valid_until if "valid_until" in dikirim else sup.get("valid_until")) or "",
                 "lead_time_days": int((payload.lead_time_days if "lead_time_days" in dikirim else sup.get("lead_time_days")) or 0),
                 "note": (payload.note if "note" in dikirim else sup.get("note")) or "",
-                "price_includes_ppn": payload.price_includes_ppn if "price_includes_ppn" in dikirim else sup.get("price_includes_ppn"),
+                "price_includes_ppn": False if bukan_pkp else payload.price_includes_ppn if "price_includes_ppn" in dikirim else sup.get("price_includes_ppn"),
                 "quote_status": "quoted", "quoted_at": now_iso(),
                 "quoted_by": actor.get("name", ""), "quoted_by_id": actor.get("id", "")})
     sup["total"] = supplier_total(rfq, sup)
