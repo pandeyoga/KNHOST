@@ -31,7 +31,7 @@ E("tagihan_biaya.wajib_lampiran", group="pembelian", section="tagihan-biaya", ty
        "nota, foto) dilampirkan.",
   impact="Bila tidak, tagihan boleh disahkan tanpa lampiran.",
   example="Ya · tagihan sewa tanpa lampiran → ditolak saat diajukan",
-  consumers=("services/isi_tagihan.py:periksa_lampiran",), risk="low")
+  consumers=("services/isi_tagihan.py:wajib_lampiran",), risk="low")
 
 # G6-A (VB-3; 09-NL-07 — "H-30 sebelum berakhir" dari rancangan §5.7 dijadikan pengaturan) — pengingat akhir templat
 # berulang (tagihan & jurnal) ke pembuatnya, sekali per templat. Bawaan 30 = angka rancangan yang disetujui (F: ya semua).

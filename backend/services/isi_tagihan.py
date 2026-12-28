@@ -153,7 +153,7 @@ async def tanggal_faktur(nilai: Any, entity_id: str, *, jarak: bool = True) -> s
         batas = int(await value_of(kunci, ctx) or 0)
         if batas > 0 and lewat > batas:
             raise tolak(f"Tanggal tagihan {tanggal_panjang(tgl)} terlalu jauh {arah} hari ini ({lewat} hari, batasnya {batas}). Periksa "
-                        f"tahunnya. Bila memang benar, batasnya diubah di {LETAK} › Tagihan.")
+                        f"tahunnya. Bila memang benar, batasnya diubah di {LETAK} › Isi & selisih tagihan pemasok.")
     return tgl
 
 

@@ -329,6 +329,7 @@ GB4B_KUNCI = 2
 GBP1A_KUNCI = 1
 #: GQ-1 — QC pesanan (`qc.pesanan_sebelum_muat`, `qc.pesanan_contoh_gagal_semua`), berizin `settings.manage`.
 GQ1_KUNCI = 2
+PP12_KUNCI = 3   # PP-12: selisih tagihan terbesar tanpa persetujuan, dan jarak tanggal tagihan ke belakang dan ke depan
 #: G2-D — `allocation.allow_intercompany` dan `allocation.allow_partial` tidak pernah dibaca mesin: ditandai tidak dipakai.
 GB2D_TIDAK_DIPAKAI = 2
 
@@ -377,7 +378,7 @@ async def test_U02_bisa_ubah_232_kunci(klien, akun, sesi, peran_tanpa_acuan):
         + G5B_KUNCI_KONTROL + G5B_KUNCI + G6A_KUNCI + G6D_KUNCI + G6B_KUNCI + PLG4_KUNCI + PLB5_KUNCI + PLB9_KUNCI + PLB9_KUNCI_KONTROL \
         + BSK10_KUNCI_KONTROL + ADP_KUNCI_KONTROL + G8A_KUNCI + KUNJUNGAN_KUNCI + GB1I_KUNCI \
         + GB1D_KUNCI - GB1D_TIDAK_DIPAKAI + LAMA_TAHAP_KUNCI + GB6B_KUNCI + GB8B_KUNCI + GB4A_KUNCI + GB3C_KUNCI \
-        + GB2C_KUNCI - GB2D_TIDAK_DIPAKAI + GQ1_KUNCI
+        + GB2C_KUNCI - GB2D_TIDAK_DIPAKAI + GQ1_KUNCI + PP12_KUNCI
 
 
 async def test_U03_lapisan_grup_tetap_untuk_lintas_pt(klien, akun, sesi, peran_tanpa_acuan):
@@ -427,7 +428,7 @@ async def test_U04_lihat_saja_tidak_bisa_ubah(klien, akun, sesi, peran_tanpa_acu
         + RQC_KUNCI \
         + ADP_KUNCI + ADP_KUNCI_KONTROL + G8A_KUNCI + KUNJUNGAN_KUNCI + GB1I_KUNCI \
         + GB1D_KUNCI + LAMA_TAHAP_KUNCI + GB6B_KUNCI + G9A_KUNCI + GB8B_KUNCI + GB4A_KUNCI + GB3C_KUNCI + GB2C_KUNCI + GB4B_KUNCI \
-        + GBP1A_KUNCI + GQ1_KUNCI
+        + GBP1A_KUNCI + GQ1_KUNCI + PP12_KUNCI
 
 
 async def test_U05_manajer_kosong_tidak_lagi_lewat_nama_peran(klien, akun, sesi, peran_manajer_kosong):

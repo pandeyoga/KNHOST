@@ -38,7 +38,7 @@ E("contra_bon.qty_tolerance_percent", group="pembelian", section="tagihan", type
   status="not_used",
   not_used_reason="Toleransi jumlah kontrabon mengikuti pengaturan 'Toleransi jumlah tagihan pemasok'.")
 
-E("contra_bon.value_tolerance_rupiah", group="pembelian", section="tagihan", type="money", default=50000,
+E("contra_bon.value_tolerance_rupiah", group="pembelian", section="isi-tagihan", type="money", default=50000,
   min=0, step=10000, unit="Rp", scopes=G,
   label="Selisih kecil tagihan yang diabaikan",
   help="Berlaku saat tagihan dicatat dan saat diperiksa di kontrabon. Selisih yang nilainya di bawah angka ini diabaikan walau persennya besar, supaya petugas tidak perlu "

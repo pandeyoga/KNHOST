@@ -792,7 +792,7 @@ E("purchasing.allow_order_discount", sensitif_baca=False,  # KF-T1 — dibaca la
   consumers=("services/config_service.py:compute_order_pricing",), risk="low")
 
 E("purchasing.bill_qty_tolerance_percent", sensitif_baca=False,  # KF-T1 — dibaca layar semua pengguna
-  group="pembelian", section="tagihan", type="pct", default=0.0,
+  group="pembelian", section="isi-tagihan", type="pct", default=0.0,
   min=0, max=100, step=0.5, unit="%", scopes=("global", "entity"), simulate="bill_match",
   label="Toleransi jumlah di tagihan pemasok",
   help="Selisih jumlah di tagihan pemasok dibanding barang yang benar-benar diterima yang masih boleh lewat tanpa "
@@ -803,8 +803,8 @@ E("purchasing.bill_qty_tolerance_percent", sensitif_baca=False,  # KF-T1 — dib
 
 # PP-12 (PG-1120) — persen saja meloloskan selisih jutaan rupiah di tagihan besar tanpa ada yang melihatnya.
 E("purchasing.bill_diff_max_rupiah", sensitif_baca=False,
-  group="pembelian", section="tagihan", type="money", default=1000000,
-  min=0, step=100000, unit="Rp", scopes=("global", "entity"), bertanggal=False, simulate="bill_match",
+  group="pembelian", section="isi-tagihan", type="money", default=1000000,
+  min=0, step=100000, unit="Rp", scopes=("global", "entity"), permission=("settings", "manage"), bertanggal=False, simulate="bill_match",
   label="Selisih tagihan terbesar tanpa persetujuan",
   help="Selisih harga di tagihan pemasok (atau nilai jasa di faktur mitra makloon) yang persennya masih di dalam batas tetap menunggu "
        "persetujuan bila jumlah rupiahnya di atas angka ini. Isi 0 = hanya persennya yang dilihat.",
@@ -814,7 +814,7 @@ E("purchasing.bill_diff_max_rupiah", sensitif_baca=False,
   related=("purchasing.bill_price_tolerance_percent", "contra_bon.value_tolerance_rupiah"))
 
 # PP-12 (PG-1116) — tahun yang salah ketik dulu langsung menjadi jurnal di tahun itu.
-E("purchasing.bill_date_max_past_days", group="pembelian", section="tagihan", type="int", default=365, min=0, max=3650, unit="hari",
+E("purchasing.bill_date_max_past_days", group="pembelian", section="isi-tagihan", type="int", default=365, min=0, max=3650, unit="hari",
   scopes=("global", "entity"), permission=("settings", "manage"), bertanggal=False,
   label="Tanggal tagihan paling lama",
   help="Tagihan pemasok yang tanggalnya lebih lama dari jumlah hari ini ditolak, supaya tahun yang salah ketik tidak masuk pembukuan. "
@@ -823,7 +823,7 @@ E("purchasing.bill_date_max_past_days", group="pembelian", section="tagihan", ty
   example="365 hari · hari ini 28 Des 2026, faktur bertanggal 1 Jan 2020 → ditolak",
   consumers=("services/isi_tagihan.py:tanggal_faktur",), risk="low")
 
-E("purchasing.bill_date_max_future_days", group="pembelian", section="tagihan", type="int", default=90, min=0, max=365, unit="hari",
+E("purchasing.bill_date_max_future_days", group="pembelian", section="isi-tagihan", type="int", default=90, min=0, max=365, unit="hari",
   scopes=("global", "entity"), permission=("settings", "manage"), bertanggal=False,
   label="Tanggal tagihan paling jauh ke depan",
   help="Tagihan pemasok yang tanggalnya lebih jauh ke depan dari jumlah hari ini ditolak. Isi 0 = tidak dibatasi.",
@@ -832,7 +832,7 @@ E("purchasing.bill_date_max_future_days", group="pembelian", section="tagihan", 
   consumers=("services/isi_tagihan.py:tanggal_faktur",), risk="low")
 
 E("purchasing.bill_price_tolerance_percent", sensitif_baca=False,  # KF-T1 — dibaca layar semua pengguna
-  group="pembelian", section="tagihan", type="pct", default=5.0,
+  group="pembelian", section="isi-tagihan", type="pct", default=5.0,
   min=0, max=100, step=0.5, unit="%", scopes=("global", "entity"), simulate="bill_match",
   label="Toleransi harga tagihan pemasok",
   help="Selisih harga di tagihan pemasok dibanding harga PO (sesudah diskon, sebelum PPN) yang masih boleh lewat. Faktur "
