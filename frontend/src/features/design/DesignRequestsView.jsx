@@ -202,7 +202,8 @@ export default function DesignRequestsView({ currentUser, selectedEntity = "all"
 
       {tab === "board" && !paged.error && !(paged.loading && !rows.length) ? (
         <PapanDesain rows={rows} status={statusFilter} total={paged.total} onOpen={openDetail} onDaftar={() => setTab("list")}
-          kosong={<EmptyState kind={disaring ? "filtered" : "empty"} what="permintaan desain" title={disaring ? undefined : kosong} onReset={disaring ? kosongkan : undefined} testId="dsr-board-kosong" />} />
+          kosong={<EmptyState kind={disaring ? "filtered" : "empty"} what="permintaan desain" title={disaring ? undefined : kosong} onReset={disaring ? kosongkan : undefined} testId="dsr-board-kosong"
+            actionLabel={canCreate ? "Buat permintaan" : undefined} onAction={canCreate ? () => setShowCreate(true) : undefined} />} />
       ) : (
         <ResponsiveTable testId="dsr" what="permintaan desain" rows={rows} loading={paged.loading} error={paged.error} onRetry={paged.refresh} filtered={disaring} onReset={kosongkan} empty={kosong}
           onRowClick={(r) => openDetail(r.id)} activeKey={detail?.id}

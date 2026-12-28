@@ -9,6 +9,7 @@ import { Kotak } from "../../components/Kotak";
 import OkNotice from "../../components/OkNotice";
 import PageTabs from "../../components/PageTabs";
 import DecimalInput from "../../components/DecimalInput";
+import EmptyState from "../../components/EmptyState";
 import { formatDate } from "../../utils/formatters";
 import { LEAVE_TYPE_LABEL, REQ_STATUS, wibToday, countWorkdays } from "./leaveUtils";
 import LeaveRequestFields from "./LeaveRequestFields";
@@ -94,7 +95,7 @@ export function MyLeaveCard() {
           </div>
           <Button icon={Plus} testId="ess-leave-request-button" onClick={openModal} className="mt-3 w-full justify-center">Ajukan cuti atau lembur</Button>
           {history.length === 0 ? (
-            <p className="mt-3 text-fs-12 text-kn-text-2" data-testid="ess-leave-history-empty">Belum ada pengajuan cuti atau lembur.</p>
+            <EmptyState compact testId="ess-leave-history-empty" title="Belum ada pengajuan cuti atau lembur." />
           ) : (
             <ul className="mt-3 border-t border-kn-divider pt-1 text-fs-12" data-testid="ess-leave-history" aria-label="Pengajuan terakhir">
               {history.map((h) => {

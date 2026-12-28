@@ -21,6 +21,7 @@ import Button from "../../../components/Button";
 import FormModal from "../../../components/FormModal";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
+import EmptyState from "../../../components/EmptyState";
 import { SupplierCardLink } from "../cards/partyCards";
 import { KakiTotal } from "../tabelUang";
 import { apiErrorText } from "../../../utils/apiError";
@@ -33,7 +34,7 @@ const rp = (v) => formatCurrency(Number(v) || 0);
 const ada = (v) => Math.abs(Number(v) || 0) >= 0.005;
 
 export function TabelPemasok({ baris = [], total = 0, perms, testId = "pum-suppliers", kosong = "Tidak ada uang muka pemasok di PT ini." }) {
-  if (!baris.length) return <p className="text-fs-13 text-kn-text-2" data-testid={`${testId}-empty`}>{kosong}</p>;
+  if (!baris.length) return <EmptyState compact testId={`${testId}-empty`} title={kosong} />;
   // Kolom yang nol di semua baris tidak dipasang: tabelnya muat di layar dan kolom kosong tidak perlu dibaca.
   const kolom = KOLOM_PEMASOK.filter((k) => baris.some((r) => ada(r[k.key])));
   return (
@@ -100,7 +101,7 @@ function SelJurnal({ u, canJournal, onJurnal }) {
 }
 
 export function DaftarUsulan({ u, sibuk, canJournal, onSetujui, onTolak, onLanjutkan, onJurnal }) {
-  if (!u) return <p className="text-fs-13 text-kn-text-2" data-testid="pum-proposals-empty">Belum ada usulan pindah saldo uang muka pemasok untuk PT ini.</p>;
+  if (!u) return <EmptyState compact testId="pum-proposals-empty" title="Belum ada usulan pindah saldo uang muka pemasok untuk PT ini." />;
   const st = statusUsulan(u.status);
   const ditolak = u.kontrol?.ditolak ? (u.kontrol.pesan || "Rekan lain yang berwenang yang menyetujui.") : "";
   const mati = sibuk === u.id;

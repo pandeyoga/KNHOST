@@ -330,7 +330,7 @@ E("rnd.kpi_penalty_overdue", group="rnd", section="nilai-desainer", type="decima
 E("rnd.auto_contract_on_decide", group="rnd", section="sample", type="bool", default=True, scopes=G,
   label="Pemenang sample langsung jadi kontrak harga",
   help="Bila aktif, memilih pemasok pemenang otomatis membuat kontrak pemasok (harga, jumlah pesan minimum, lama "
-       "kirim) dengan nomor sample sebagai rujukan.",
+       "kirim) saat barangnya lahir, dengan nomor sample sebagai rujukan.",
   impact="Mematikan ini membuat harga hasil sample harus diinput ulang manual di kontrak — "
          "risiko harga PO tidak sesuai kesepakatan sample.",
   example="Aktif → keputusan sample SMP-00002 menghasilkan kontrak KSC/SCT-00007",

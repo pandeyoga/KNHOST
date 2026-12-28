@@ -6,13 +6,15 @@
  * lini & pencarian ada di layar induk; panel ini hanya memegang saringan khusus galeri (terlipat sampai tombolnya ditekan).
  */
 import { useMemo, useState } from "react";
-import { Filter, FlaskConical } from "lucide-react";
+import { Filter } from "lucide-react";
 import KNSelect from "../../components/KNSelect";
+import usePagedRows from "../../hooks/usePagedRows";
 import SampleTypeCard from "./SampleTypeCard";
 import {
   cardTypeOf, EMPTY_GALLERY_FILTER, galleryMatch, PROOF_OPTS, RESULT_OPTS, SCORE_OPTS, suppliersOf,
 } from "./sampleViewUtils";
 import Button from "../../components/Button";
+import EmptyState from "../../components/EmptyState";
 
 export default function SampleGalleryPanel({ rows, code = "", label = "", loading = false, emptyNode = null, onOpen }) {
   const [g, setG] = useState(EMPTY_GALLERY_FILTER);
@@ -20,6 +22,7 @@ export default function SampleGalleryPanel({ rows, code = "", label = "", loadin
   const set = (k, v) => setG((p) => ({ ...p, [k]: v }));
   const suppliers = useMemo(() => suppliersOf(rows), [rows]);
   const shown = useMemo(() => (rows || []).filter((s) => galleryMatch(s, code, g)), [rows, code, g]);
+  const { pageRows, pager } = usePagedRows(shown, { pageSize: 24, testId: "sample-gallery-pager" });   // enam baris kartu per halaman
   const active = Object.values(g).filter(Boolean).length;
   const what = label ? `sample ${label.toLowerCase()}` : "sample";
 
@@ -50,17 +53,14 @@ export default function SampleGalleryPanel({ rows, code = "", label = "", loadin
           </div>
         ) : shown.length === 0 ? (
           active > 0 && (rows || []).length > 0 ? (
-            <div className="py-12 text-center text-fs-12 text-kn-text-2" data-testid="sample-gallery-empty">
-              <FlaskConical className="mx-auto mb-2 text-kn-text-2" size={28} />
-              <p>Tidak ada {what} yang cocok dengan saringan hasil &amp; bukti.{" "}
-                <button type="button" className="link-button" data-testid="sample-gallery-clear" onClick={() => setG(EMPTY_GALLERY_FILTER)}>Hapus saringan</button></p>
-            </div>
+            <EmptyState testId="sample-gallery-empty" kind="filtered" what={what} title={`Tidak ada ${what} yang cocok dengan saringan hasil & bukti.`} onReset={() => setG(EMPTY_GALLERY_FILTER)} />
           ) : <div data-testid="sample-gallery-empty">{emptyNode}</div>
         ) : (
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4" data-testid="sample-gallery-grid">
-            {shown.map((s) => <SampleTypeCard key={s.id} s={s} code={cardTypeOf(s, code)} onOpen={() => onOpen(s.id, cardTypeOf(s, code))} />)}
+            {pageRows.map((s) => <SampleTypeCard key={s.id} s={s} code={cardTypeOf(s, code)} onOpen={() => onOpen(s.id, cardTypeOf(s, code))} />)}
           </div>
         )}
+        {shown.length > 24 && pager}
     </div>
   );
 }

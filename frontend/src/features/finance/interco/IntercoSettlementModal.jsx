@@ -186,7 +186,7 @@ export default function IntercoSettlementModal({
         )}
         {loadErr && <ErrorNotice message={loadErr} onRetry={loadCandidates} testId="interco-settle-load-error" />}
         {!loadErr && (
-          <ResponsiveTable testId="interco-settle-candidates" rowKey="interco_id" what="tagihan" loading={loading} rows={shown} rowTestId={(r) => `interco-settle-cand-${r.interco_id}`}
+          <ResponsiveTable testId="interco-settle-candidates" terpilih={(r) => r.interco_id in selected} rowKey="interco_id" what="tagihan" loading={loading} rows={shown} rowTestId={(r) => `interco-settle-cand-${r.interco_id}`}
             empty={<p className="py-6 text-center text-fs-14 text-kn-text-2" data-testid="interco-settle-empty">{!pairReady ? "Pilih PT pembayar dan PT penerima dulu."
               : rows.length ? `Tidak ada tagihan yang cocok dengan “${cari.trim()}”.` : SETTLE_EMPTY}</p>} columns={[
             { key: "number", header: "Nomor", wrap: true, render: (r) => (

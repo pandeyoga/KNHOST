@@ -28,6 +28,7 @@ import Button from "./Button";
 import EntityBadge from "./EntityBadge";
 import { roleLabel } from "../config/roles";
 import { tanpaKode } from "../utils/tanpaKode";
+import EmptyState from "./EmptyState";
 
 const tanpaPanah = (t) => String(t || "").replace(/\s*→$/, "");
 const fmt = new Intl.NumberFormat("id-ID");
@@ -221,10 +222,7 @@ export default function WaitingQueueBoard({
           )}
         </div>
       ) : rows.length === 0 ? (
-        <div className="flex h-16 items-center justify-center text-fs-13 text-kn-text-2"
-          data-testid={`${testIdBase}-empty`}>
-          {emptyText || "Tidak ada dokumen yang menunggu keputusan"}
-        </div>
+        <EmptyState compact testId={`${testIdBase}-empty`} title={emptyText || "Tidak ada dokumen yang menunggu keputusan."} />
       ) : (
         <div className="grid gap-1.5" data-testid={`${testIdBase}-list`}>
           {actError && (

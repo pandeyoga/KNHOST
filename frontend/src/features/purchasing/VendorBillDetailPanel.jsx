@@ -137,7 +137,7 @@ export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "
           {/* Financial cards */}
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             <Card label="Total Tagihan" value={formatCurrency(fin.grand_total)} testId="vb-fin-grand" />
-            <Card label="Sudah Dibayar" value={formatCurrency(fin.amount_paid)} testId="vb-fin-paid" tone="text-green-700" />
+            <Card label="Sudah Dibayar" value={formatCurrency(fin.amount_paid)} testId="vb-fin-paid" tone="text-kn-success-text" />
             {/* S2 (pelatihan 18 Nov) — draf/menunggu persetujuan/dibatalkan belum (atau tidak lagi) menjadi hutang. */}
             <Card label="Sisa Hutang" value={["posted", "paid"].includes(bill.status) ? formatCurrency(fin.outstanding) : "— (belum hutang)"}
               testId="vb-fin-outstanding" tone="text-kn-danger-text" />
@@ -147,21 +147,21 @@ export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "
 
           {/* Match exceptions */}
           {exceptions.length > 0 && (
-            <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2" data-testid="vb-match-exceptions">
+            <div className="rounded-md border border-kn-divider bg-kn-warning-soft px-3 py-2" data-testid="vb-match-exceptions">
               <div className="flex items-center gap-1.5 mb-1">
-                <AlertTriangle size={13} className="text-amber-600" />
-                <span className="text-fs-12 font-bold text-amber-800">Selisih 3-Way Matching ({exceptions.length})</span>
+                <AlertTriangle size={13} className="text-kn-warning-text" />
+                <span className="text-fs-12 font-bold text-kn-warning-text">Selisih 3-Way Matching ({exceptions.length})</span>
               </div>
               <ul className="space-y-0.5">
                 {exceptions.map((ex, i) => (
-                  <li key={i} data-testid={`vb-exception-${i}`} className="text-fs-12 text-amber-800">• <b>{ex.sku || ex.product_name}</b>: {ex.detail}</li>
+                  <li key={i} data-testid={`vb-exception-${i}`} className="text-fs-12 text-kn-warning-text">• <b>{ex.sku || ex.product_name}</b>: {ex.detail}</li>
                 ))}
               </ul>
             </div>
           )}
           {biaya && <ExpenseBillAttachments bill={bill} canUpload={canUpdate} onUploaded={() => onAction?.("attachment", bill)} />}
           {exceptions.length === 0 && bill.match_status === "matched" && (
-            <div className="flex items-center gap-1.5 text-fs-12 text-green-700" data-testid="vb-match-clean">
+            <div className="flex items-center gap-1.5 text-fs-12 text-kn-success-text" data-testid="vb-match-clean">
               <CheckCircle2 size={14} /> 3-way match bersih: qty & harga sesuai PO/penerimaan.
             </div>
           )}
@@ -231,7 +231,7 @@ export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "
               )}
             </>
           )}
-          {bill.status === "paid" && <span className="text-fs-12 font-semibold text-green-700 flex items-center gap-1"><CheckCircle2 size={14} /> Tagihan lunas.</span>}
+          {bill.status === "paid" && <span className="text-fs-12 font-semibold text-kn-success-text flex items-center gap-1"><CheckCircle2 size={14} /> Tagihan lunas.</span>}
           {bill.status === "cancelled" && <span className="text-fs-12 text-kn-text-2">Bill dibatalkan.</span>}
         </div>
       </div>

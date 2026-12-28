@@ -17,6 +17,7 @@ import StatusBadge from "../../components/StatusBadge";
 import { CentangBaris, Samping } from "./daftarBagian";
 import BuatPOModal from "../admin/po/BuatPOModal";
 import MakloonWizard from "./makloon/MakloonWizard";
+import { kabarPoBahan } from "./makloon/MkoPoBahan";
 import { denganPeringatan } from "./PemasokPesananKhusus";
 import { FULFILLMENT_META, makloonPrefill, prSourcing, REALIZATION_META } from "./supplier-items/supplierItemsApi";
 
@@ -121,6 +122,7 @@ export default function PrSourcingPanel({ pr, onChanged, reload }) {
           onSaved={(order) => {
             setWizard(null);
             onChanged?.(`Order Makloon ${order?.mko_number || ""} dibuat dari ${pr.number}.`);
+            if (kabarPoBahan(order)) setErr(kabarPoBahan(order));
             load();
             reload?.(pr.id);
           }}

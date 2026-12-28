@@ -10,7 +10,7 @@ import Button from "../../../components/Button";
 import KNSelect from "../../../components/KNSelect";
 import StatusBadge from "../../../components/StatusBadge";
 import { apiErrorText } from "../../../utils/apiError";
-import { formatCurrency, formatQty, formatDecimal } from "../../../utils/formatters";
+import { formatCurrency, formatQty, formatDecimal, formatDesimalInText } from "../../../utils/formatters";
 import { approveClaim, CLAIM_ACTION_LABELS, CLAIM_STATUS_META, proposeClaim, rejectClaim } from "./makloonApi";
 import { can } from "../../../config/roles";
 import MoneyInput from "../../../components/MoneyInput";
@@ -68,10 +68,10 @@ export default function MakloonClaimPanel({ mkoId, step, currentUser, onDone, on
       <div className="mt-1.5 grid grid-cols-2 gap-x-4 gap-y-2 md:grid-cols-4">
         <Mini label="Perkiraan" value={`${formatQty(variance.expected_qty || 0)} ${variance.unit || ""}`} />
         <Mini label="Hasil nyata" value={`${formatQty(variance.actual_qty || 0)} ${variance.unit || ""}`} />
-        <Mini label="Selisih" value={`${variance.variance_pct ?? "—"}%, batas ${variance.tolerance_pct ?? "—"}%`} tone="var(--kn-danger-text)" />
+        <Mini label="Selisih" value={`${formatDecimal(variance.variance_pct)}%, batas ${formatDecimal(variance.tolerance_pct)}%`} tone="var(--kn-danger-text)" />
         <Mini label="Nilai kekurangan" value={formatCurrency(variance.shortfall_value || claim.amount_suggested || 0)} tone="var(--kn-danger-text)" />
       </div>
-      {claim.message && <p className="mt-1 text-fs-13 text-kn-text-2">{claim.message}</p>}
+      {claim.message && <p className="mt-1 text-fs-13 text-kn-text-2">{formatDesimalInText(claim.message)}</p>}
 
       {claim.status === "approved" && (
         <div className="mt-2 text-fs-13" data-testid={`claim-result-${step.seq}`}>

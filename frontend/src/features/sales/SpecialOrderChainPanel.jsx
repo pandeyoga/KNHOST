@@ -11,7 +11,7 @@ import { docStatus } from "./SpecialOrderShared";
 import { alamatFoto, fotoLain } from "./SpecialOrderItemsPanel";
 import Button from "../../components/Button";
 import { Kotak } from "../../components/Kotak";
-import { formatDate } from "../../utils/formatters";
+import { formatDate, formatQty } from "../../utils/formatters";
 
 const TYPE_LABEL = { printing: "Kain printing", labdip: "Warna khusus (labdip)", handfeel: "Handfeel", proofing: "Proofing" };
 
@@ -56,7 +56,7 @@ export default function SpecialOrderChainPanel({ order, canEdit, canRoute = canE
       )}>
         {order.spec && Object.values(order.spec).some((v) => (Array.isArray(v) ? v.length : v)) && (
           <p className="mb-2 text-fs-12 text-kn-text" data-testid="od-spec-summary">
-            Spesifikasi: {[order.spec.fabric_type, order.spec.gramasi && `${order.spec.gramasi} gsm`, order.spec.lebar && `lebar ${order.spec.lebar} cm`, order.spec.sku_hint && `SKU ${order.spec.sku_hint}`, order.spec.color_new_note && `warna baru: ${order.spec.color_new_note}`, order.spec.notes].filter(Boolean).join(" · ") || "—"}
+            Spesifikasi: {[order.spec.fabric_type, order.spec.gramasi && `${formatQty(order.spec.gramasi)} gsm`, order.spec.lebar && `lebar ${formatQty(order.spec.lebar)} cm`, order.spec.sku_hint && `SKU ${order.spec.sku_hint}`, order.spec.color_new_note && `warna baru: ${order.spec.color_new_note}`, order.spec.notes].filter(Boolean).join(" · ") || "—"}
           </p>
         )}
         <WantedColors colors={order.spec?.color_targets} testId="od-spec-colors" className="mb-2" />

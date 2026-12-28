@@ -7,6 +7,7 @@ import Button from "../../components/Button";
 import PageTabs from "../../components/PageTabs";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import StatusBadge from "../../components/StatusBadge";
+import EmptyState from "../../components/EmptyState";
 import { formatCurrency, sumMoney } from "../../utils/formatters";
 import { Bagian } from "../purchasing/daftarBagian";
 import SampleRoundList from "./SampleRoundList";
@@ -70,10 +71,9 @@ export default function SampleTypeTabs({ sample, types, measurements, busy, load
           label: <span className={onSample.includes(code) ? "" : "font-normal opacity-60"}>{nama(code)}{accOf(code) ? ", ACC" : ""}</span> }))} />
       <div className="mt-3 grid gap-4" data-testid={`sample-tab-panel-${active}`}>
         {!requested ? (
-          <div className="grid justify-items-center gap-2 py-6 text-center" data-testid={`sample-tab-empty-${active}`}>
-            <p className="text-fs-14 text-kn-text-2">{nama(active)} tidak diminta di sini.</p>
+          <EmptyState compact testId={`sample-tab-empty-${active}`} title={`${nama(active)} tidak diminta di sini.`}>
             {canAddType && <Button disabled={busy} testId={`sample-tab-add-${active}`} onClick={() => onAddType?.(active)}>Tambahkan {nama(active).toLowerCase()}</Button>}
-          </div>
+          </EmptyState>
         ) : (
           <>
             {meta.notes && (

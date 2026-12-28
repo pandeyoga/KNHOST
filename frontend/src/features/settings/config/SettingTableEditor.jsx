@@ -20,6 +20,7 @@ import { AlertTriangle, Plus, Trash2 } from "lucide-react";
 import KNSelect from "../../../components/KNSelect";
 import DecimalInput from "../../../components/DecimalInput";
 import MoneyInput from "../../../components/MoneyInput";
+import EmptyState from "../../../components/EmptyState";
 import { ROLE_REGISTRY, roleLabel } from "../../../config/roles";   // KP-T7 — pilihan peran kustom
 
 /**
@@ -132,9 +133,7 @@ function ListTable({ entry, rows, columns, disabled, onChange, tid }) {
       </div>
 
       {rows.length === 0 ? (
-        <p className="cfg-empty-sm" data-testid={`${tid}-empty`}>
-          Belum ada baris. Tekan “Tambah baris” untuk mulai.
-        </p>
+        <EmptyState compact testId={`${tid}-empty`} title="Belum ada baris. Tekan “Tambah baris” untuk mulai." />
       ) : null}
 
       {rows.map((r, i) => (
@@ -219,7 +218,7 @@ function MapTable({ value, columns, disabled, onChange, tid }) {
       </div>
 
       {pairs.length === 0 ? (
-        <p className="cfg-empty-sm" data-testid={`${tid}-empty`}>Belum ada entri.</p>
+        <EmptyState compact testId={`${tid}-empty`} title="Belum ada entri." />
       ) : null}
 
       {pairs.map(([k, v], i) => (
@@ -324,7 +323,7 @@ function GroupedTable({ entry, value, columns, disabled, onChange, tid }) {
         {!disabled ? <span aria-hidden="true" /> : null}
       </div>
       {flat.length === 0 ? (
-        <p className="cfg-empty-sm" data-testid={`${tid}-empty`}>Belum ada baris. Tekan “Tambah baris” untuk mulai.</p>
+        <EmptyState compact testId={`${tid}-empty`} title="Belum ada baris. Tekan “Tambah baris” untuk mulai." />
       ) : null}
       {flat.map((r, i) => (editable(r) ? (
         <div key={i} className="cfg-tbl-row" style={{ gridTemplateColumns: gridCols(columns, !disabled) }}

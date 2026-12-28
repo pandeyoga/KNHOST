@@ -95,12 +95,16 @@ async def _lewat_revisi(klien, h, db, d, pid, qty, unit):
 
 
 async def _lewat_makloon(klien, h, db, d, pid, qty, unit):
-    from services import makloon_order_service as mk
-    prod = await db.products.find_one({"id": pid}, {"_id": 0})
-    poid, nomor = await mk._spawn_material_po({"material_product_id": pid, "supplier_id": d["sup"], "material_unit": unit, "expected_delivery_date": "2027-03-01"},   # noqa: SLF001
-                                              prod, qty, d["pt"], "Uji", "mko_uji", d["simpan"])
-    assert nomor, "PO bahan tidak lahir"
-    return await db.purchase_orders.find_one({"id": poid}, {"_id": 0})
+    """PO bahan order makloon: diperiksa dulu tanpa menulis, lalu dibuat, dengan penyusun yang sama."""
+    from services import makloon_po_bahan as mpb
+    satuan = unit or "yard"
+    sebelum = await db.purchase_orders.count_documents({})
+    isian = await mpb.periksa({"supplier_id": d["sup"], "material_product_id": pid, "material_unit": unit, "expected_delivery_date": "2027-03-01"}, qty=qty,
+                              entity_id=d["pt"], gudang=d["simpan"], satuan=satuan, pembuat="Uji")
+    assert await db.purchase_orders.count_documents({}) == sebelum
+    po = await mpb.buat({"id": uid("mko"), "material_qty": qty, "material_unit": satuan, "entity_id": d["pt"], "from_warehouse_id": d["simpan"]}, isian, "Uji")
+    assert po.get("id"), po
+    return await db.purchase_orders.find_one({"id": po["id"]}, {"_id": 0})
 
 
 async def _lewat_pesanan(klien, h, db, d, pid, qty, unit):

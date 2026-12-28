@@ -102,7 +102,7 @@ export default function RollStockPicker({ warehouseId, entityId, sudahAda, onTam
         <BinSelect data-testid="bkl-pick-bin" aria-label="Rak" className="field !w-auto min-w-[160px]" warehouseId={warehouseId}
           value={rak} emptyLabel="Semua rak" onChange={(v) => setRak(v || "")} />
       </div>
-      <ResponsiveTable testId="bkl-pick" rows={rows} columns={KOLOM} loading={paged.loading} error={paged.error || null}
+      <ResponsiveTable halaman={false} testId="bkl-pick" rows={rows} columns={KOLOM} loading={paged.loading} error={paged.error || null}
         onRetry={paged.refresh} filtered={Boolean(cari.trim() || produk || rak)}
         onReset={() => { setCari(""); setProduk(""); setRak(""); }}
         what="roll tersedia" empty="Tidak ada roll tersedia di gudang ini."

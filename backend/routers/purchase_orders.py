@@ -495,15 +495,18 @@ async def resolve_po_sourcing(request: Request, supplier_id: str = "", product_i
 async def _create_po_core(payload: PurchaseOrderCreate, actor: Dict[str, Any], *,
                           po_type: str = "standard", parent: Dict[str, Any] = None,
                           force_approval: bool = False, force_reason: str = "",
-                          extra_note: str = "", active_entity_id: str = DEFAULT_ENTITY_ID, kunci_kirim: str = "") -> Dict[str, Any]:
+                          extra_note: str = "", active_entity_id: str = DEFAULT_ENTITY_ID, kunci_kirim: str = "",
+                          periksa_saja: bool = False) -> Dict[str, Any]:
     """PO yang isinya datang dari form: Buat PO, tarikan Kontrak Pembelian, bahan makloon, dan kartu Tanya KN. Baris dan kepalanya
     disusun `services/po_susun.py`, sama dengan PO dari permintaan dan penawaran (PP-07); di sini hanya asal dan urutannya.
 
-    `parent` = Kontrak Pembelian yang ditarik (kuncinya dipegang pemanggil). `force_approval`/`force_reason` = tarikan yang melewati sisanya."""
+    `parent` = Kontrak Pembelian yang ditarik (kuncinya dipegang pemanggil). `force_approval`/`force_reason` = tarikan yang melewati sisanya.
+    `periksa_saja` = semua pemeriksaan sampai tepat sebelum tulisan pertama, lalu berhenti (PO bahan order makloon,
+    `services/makloon_po_bahan.periksa`)."""
     from services import po_susun as susun_po, site_receiving_service as srs, uom_rules_service as uomr
     from services import special_order_beli as _odb
     entity_id = payload.entity_id or active_entity_id or DEFAULT_ENTITY_ID
-    if not kunci_kirim:
+    if not kunci_kirim and not periksa_saja:
         kunci_kirim, lahir = await susun_po.kiriman_ulang(payload.model_dump())
         if lahir:
             return safe_doc(lahir)
@@ -534,7 +537,9 @@ async def _create_po_core(payload: PurchaseOrderCreate, actor: Dict[str, Any], *
             asal={**_pr_sourcing.PO_ORIGIN_EMPTY, "source": "manual", "call_off_note": extra_note if po_type == "call_off" else "",
                   "import_flag": payload.import_flag,   # R0 — None = ikut pemasoknya
                   **({"kunci_kirim": kunci_kirim} if kunci_kirim else {}),
-                  **({"separate_reason": payload.separate_reason.strip()} if payload.separate_reason.strip() else {})})
+                  **({"separate_reason": payload.separate_reason.strip()} if payload.separate_reason.strip() else {})}, coba=periksa_saja)
+        if periksa_saja:
+            return {"items": po["items"], "total_amount": po["total_amount"], "supplier_name": pemasok["name"]}
         async with _odb.ditulis_langsung(po, over_reason=payload.over_reason, supplier_reason=payload.supplier_reason, actor=actor) as _khusus:
             po.update(_khusus)
             await db.purchase_orders.insert_one(po)

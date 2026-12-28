@@ -46,8 +46,9 @@ async def validate_spec_catalog(data, actor, ctx):
     if data.get('color_target') and probe.get('color_code'):
         color = data['color_target']
         source = await db.color_library.find_one({'id': color['color_id']} if color.get('color_id') else {'code': color.get('code', '')}, {'_id': 0})
-        if source and source.get('code') != probe['color_code']:
-            raise HTTPException(400, 'Warna target R&D tidak sama dengan kombinasi varian.')
+        from services import rnd_flow_service as flow
+        if source and await flow.banding_warna(source, probe) == flow.BEDA:   # yang ragu ditegaskan saat ACC, bukan saat menyimpan
+            raise HTTPException(400, flow.pesan_warna_beda(source, probe, 'Warna target'))
     for field in ('stage', 'fabric_type'):
         if parent.get(field) and probe.get(field) != parent[field]:
             raise HTTPException(400, f'{field} target harus sesuai induk.')

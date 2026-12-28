@@ -30,7 +30,7 @@ from _common import ROOT, Guard  # noqa: E402
 PENCARI, PENYUSUN = "services/harga_beli.py", "services/po_susun.py"
 BELI = {f"services/{n}.py" for n in (
     "harga_beli", "po_susun", "pemasok_barang", "pr_sourcing_service", "rfq_service", "blanket_po_service", "po_amendment_service", "purchase_requisition_service",
-    "restock_service", "fulfillment_wizard_service", "special_order_fulfillment", "makloon_order_service", "ai_actions", "ai_forecast", "supplier_service",
+    "restock_service", "fulfillment_wizard_service", "special_order_fulfillment", "makloon_order_service", "makloon_po_bahan", "ai_actions", "ai_forecast", "supplier_service",
     "supplier_item_service")} | {f"routers/{n}.py" for n in ("purchase_orders", "purchase_orders_extra", "purchase_requisitions", "rfq", "suppliers", "supplier_items")}
 BARANG = {"p", "prod", "product", "produk", "barang", "bahan"}
 KUMPULAN = {"prods", "products", "produk", "by_id", "prod_map", "pmap"}

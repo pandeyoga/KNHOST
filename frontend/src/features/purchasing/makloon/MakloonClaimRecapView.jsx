@@ -130,7 +130,7 @@ export default function MakloonClaimRecapView({ selectedEntity }) {
           <Button kecil testId="recap-rows-next" disabled={busy || last >= total} onClick={() => setOffset(offset + PAGE)}>Berikutnya</Button>
         </div>
       )}
-      <ResponsiveTable testId="recap-rows-table" rows={rows} rowKey={(r, i) => `${r.mko_id}-${r.step_seq}-${i}`} rowTestId={(_r, i) => `recap-row-${i}`}
+      <ResponsiveTable halaman={false} testId="recap-rows-table" rows={rows} rowKey={(r, i) => `${r.mko_id}-${r.step_seq}-${i}`} rowTestId={(_r, i) => `recap-row-${i}`}
         what="kejadian" loading={!data && busy} empty="Belum ada rincian kejadian pada periode ini." columns={[
           { key: "at", header: "Tanggal", mobile: "subtitle", render: (r) => (r.at ? formatDate(r.at) : null) },
           { key: "kind", header: "Jenis", render: (r) => (r.kind === "susut" ? "Susut atau hilang" : "Selisih hasil") },

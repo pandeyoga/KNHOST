@@ -18,6 +18,7 @@ import { canCurrent } from "../../config/roles";
 import Button from "../../components/Button";
 import { Bagian } from "../../components/Kotak";
 import ResponsiveTable from "../../components/ResponsiveTable";
+import EmptyState from "../../components/EmptyState";
 
 export const TEKS_KOSONG = "Belum ada hasil cek buku pembantu. Cek berjalan tiap malam; bisa juga diperiksa sekarang.";
 export const TEKS_GALAT = "Hasil cek buku pembantu tidak bisa dimuat.";
@@ -100,7 +101,7 @@ export default function SubledgerCheckPanel() {
           Memuat hasil cek…</p>}
         {state === "error" && <ErrorNotice testId="slc-error" message={`${TEKS_GALAT} ${err}`.trim()} onRetry={load} />}
         {state === "ready" && items.length === 0 && (
-          <p data-testid="slc-empty" className="text-fs-12 text-kn-text-2">{TEKS_KOSONG}</p>)}
+          <EmptyState compact testId="slc-empty" title={TEKS_KOSONG} />)}
         {state === "ready" && items.map((it) => {
           const buruk = (it.buku || []).filter((b) => b.status === "kuning" || b.status === "merah");
           return (

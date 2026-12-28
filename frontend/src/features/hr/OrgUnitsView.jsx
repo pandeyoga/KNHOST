@@ -172,7 +172,7 @@ export default function OrgUnitsView({ currentUser, selectedEntity }) {
         </div>
       </FormModal>
 
-      <ResponsiveTable testId="org-tree" rows={pohon.rows} loading={loading} what="struktur organisasi" onRowClick={canManage ? openEdit : undefined}
+      <ResponsiveTable halaman={false} testId="org-tree" rows={pohon.rows} loading={loading} what="struktur organisasi" onRowClick={canManage ? openEdit : undefined}
         rowTestId={(u) => `${u.induk ? "org-position" : "org-dept"}-${u.id}`} filtered={Boolean(kata)} onReset={() => setCari("")}
         empty={kata ? "Tidak ada departemen atau jabatan yang cocok." : <EmptyState compact testId="org-empty" title="Belum ada struktur organisasi di PT ini." text="Mulai dari departemen, lalu tambahkan jabatannya." />}
         columns={[

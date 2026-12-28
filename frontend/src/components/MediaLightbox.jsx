@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, Download, FileText, ImageOff, Loader2, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useEscapeClose } from "@/utils/escapeLayers";
+import { useZLapis } from "@/utils/lapisan";
 import { overlayDismiss } from "@/utils/overlayDismiss";
 import { downloadFile, fileNameOf, kindOf, useBlobUrl } from "../hooks/useBlobUrl";
 
@@ -44,6 +45,7 @@ export default function MediaLightbox({ items, index = 0, onClose, testId = "med
   const [busy, setBusy] = useState(false);
   const [mediaStatus, setMediaStatus] = useState("");
   useEscapeClose(true, onClose);
+  const z = useZLapis();
   const n = (items || []).length;
   const step = (d) => { setZoom(false); setMediaStatus(""); setI((x) => (x + d + n) % n); };
   useEffect(() => {
@@ -56,19 +58,19 @@ export default function MediaLightbox({ items, index = 0, onClose, testId = "med
   const download = async () => { setBusy(true); try { await downloadFile(it.downloadUrl || it.url, fileNameOf(it)); } finally { setBusy(false); } };
   return createPortal(
     // Fase 3 · P1 — INV-UI-01: latar menutup hanya lewat gestur utuh DI LATAR (overlayDismiss), bukan onClick mentah.
-    <div className="fixed inset-0 z-[180] flex items-center justify-center bg-black/85 p-3 sm:p-6" data-testid={testId} {...overlayDismiss(onClose)} role="dialog" aria-modal="true">
+    <div className="fixed inset-0 flex items-center justify-center bg-black/85 p-3 sm:p-6" style={{ zIndex: z }} data-testid={testId} {...overlayDismiss(onClose)} role="dialog" aria-modal="true">
       <button type="button" className="absolute right-3 top-3 rounded-full bg-white/10 p-2 text-white hover:bg-white/20" onClick={onClose} aria-label="Tutup" data-testid={`${testId}-close`}><X size={18} /></button>
       {n > 1 && (<>
         <button type="button" className="absolute left-2 top-1/2 z-10 rounded-full bg-white/10 p-2 text-white hover:bg-white/20" onClick={(e) => { e.stopPropagation(); step(-1); }} aria-label="Sebelumnya" data-testid={`${testId}-prev`}><ChevronLeft size={20} /></button>
         <button type="button" className="absolute right-2 top-1/2 z-10 rounded-full bg-white/10 p-2 text-white hover:bg-white/20" onClick={(e) => { e.stopPropagation(); step(1); }} aria-label="Berikutnya" data-testid={`${testId}-next`}><ChevronRight size={20} /></button>
       </>)}
       <div className="flex max-h-full max-w-full flex-col items-center gap-3" onClick={(e) => e.stopPropagation()}>
-        <div className={zoom ? "max-h-[78vh] max-w-[94vw] overflow-auto" : ""}><Media item={it} zoom={zoom} onZoom={() => setZoom((z) => !z)} onStatus={setMediaStatus} /></div>
+        <div className={zoom ? "max-h-[78vh] max-w-[94vw] overflow-auto" : ""}><Media item={it} zoom={zoom} onZoom={() => setZoom((v) => !v)} onStatus={setMediaStatus} /></div>
         <div className="flex flex-wrap items-center justify-center gap-2 text-fs-12 text-white" data-testid={`${testId}-caption`}>
           {it.caption && <b>{it.caption}</b>}
           <span className="max-w-[60vw] truncate text-white/80">{fileNameOf(it)}</span>
           {kindOf(it) === "image" && mediaStatus === "ok" && (
-            <button type="button" className="inline-flex items-center gap-1 rounded-md bg-white/10 px-2 py-0.5 hover:bg-white/20" onClick={() => setZoom((z) => !z)}>
+            <button type="button" className="inline-flex items-center gap-1 rounded-md bg-white/10 px-2 py-0.5 hover:bg-white/20" onClick={() => setZoom((v) => !v)}>
               {zoom ? <ZoomOut size={12} /> : <ZoomIn size={12} />} {zoom ? "Ukuran layar" : "Perbesar"}
             </button>
           )}

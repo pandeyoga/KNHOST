@@ -237,7 +237,7 @@ export default function ChartOfAccounts({ entities = [], currentUser, selectedEn
         </ListToolbar>
       </div>
 
-      <ResponsiveTable testId="coa-table" rows={pohon.rows} rowKey={(a) => `${a.code}|${a.entity_id || "g"}`} loading={loading} what="akun"
+      <ResponsiveTable halaman={false} testId="coa-table" rows={pohon.rows} rowKey={(a) => `${a.code}|${a.entity_id || "g"}`} loading={loading} what="akun"
         filtered={disaring} onReset={bersihkan} rowTestId={(a) => `coa-row-${a.code}`} onRowClick={setDetailAcc} activeKey={detailAcc ? `${detailAcc.code}|${detailAcc.entity_id || "g"}` : undefined}
         rowClassName={(a) => `${a.is_postable ? "" : "font-bold"} ${a.is_active === false ? "text-kn-text-2" : ""}`.trim()}
         empty={disaring ? undefined : <EmptyState testId="coa-empty" title="Belum ada akun." text="Akun pertama ditambah lewat Tambah akun." />}

@@ -144,7 +144,7 @@ export default function CatalogWorkspace({ currentUser, selectedEntity, focus, l
           <div className="catalog-card-media"><ProductGallery product={t.cover_product || { name: t.name, image: t.image }} compact testId={`card-gallery-${t.id}`} /></div>
           <button type="button" data-testid={`catalog-open-${t.id}`} className="catalog-card-content" onClick={() => buka(t)}><span className="text-fs-12 text-kn-text-2">{jenisKain(t)}</span><span className="my-1 block text-fs-16 font-semibold" data-testid={`catalog-name-${t.id}`}>{t.name}</span><span className="block text-fs-12 text-kn-text-2">{t.variant_count} varian</span><strong className="mt-2 block text-fs-14" data-testid={`catalog-price-${t.id}`}>{hargaInduk(t)}</strong></button>
         </article>)}</div>
-        : <ResponsiveTable testId="catalog-tabel" rows={items} loading={loading} error={error && !items.length ? error : null} onRetry={load} what="produk" onRowClick={buka} rowTestId={t => `catalog-open-${t.id}`}
+        : <ResponsiveTable halaman={false} testId="catalog-tabel" rows={items} loading={loading} error={error && !items.length ? error : null} onRetry={load} what="produk" onRowClick={buka} rowTestId={t => `catalog-open-${t.id}`}
           filtered={!!query || Object.values(filters).some(Boolean)} onReset={() => { setPage(0); setQuery(""); setFilters(emptyCatalogFilters); }}
           empty={<EmptyState title="Belum ada produk" actionLabel={caps.create ? "Buat induk produk" : undefined} onAction={caps.create ? () => setModal("create") : undefined} testId="catalog-empty" />}
           columns={[

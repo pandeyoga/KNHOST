@@ -219,7 +219,7 @@ export default function RestockPanel({ order, currentUser, onNavigate, onChanged
               <span>Semua barang pesanan ini sudah diminta. Buka layar <b>Permintaan Pembelian</b> untuk memantau atau membatalkannya.</span>
             </div>
           )}
-          <ResponsiveTable testId="restock-barang" columns={KOLOM} rows={candidates} rowKey="product_id" rowTestId={(c) => `restock-row-${c.product_id}`} what="barang"
+          <ResponsiveTable testId="restock-barang" terpilih={(c) => Boolean(picked[c.product_id]?.on)} columns={KOLOM} rows={candidates} rowKey="product_id" rowTestId={(c) => `restock-row-${c.product_id}`} what="barang"
             empty={<span data-testid="restock-no-candidate">Tidak ada barang yang bisa diminta dari pesanan ini.</span>} />
           <label className="grid gap-1.5">
             <span className="field-label !mb-0">Catatan untuk MD (boleh kosong)</span>

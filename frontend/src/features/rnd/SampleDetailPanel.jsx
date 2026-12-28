@@ -233,7 +233,8 @@ export default function SampleDetailPanel({ sampleId, currentUser, types: typesP
             sample.decision.price != null && ["Harga kesepakatan", formatCurrency(sample.decision.price)],
             ["Alasan", sample.decision.reason_label || sample.decision.reason_code],
             (sample.decision.supplier_color_name || sample.decision.supplier_color_code) && ["Warna di pemasok", [sample.decision.supplier_color_name, sample.decision.supplier_color_code].filter(Boolean).join(", "), "sample-decision-color"],
-            ["Kontrak harga", sample.decision.contract_number || <span className="font-normal text-kn-warning-text">Dibuat sendiri, kontrak otomatis dimatikan</span>, "sample-decision-contract"],
+            ["Kontrak harga", sample.decision.contract_number || <span className="font-normal text-kn-warning-text">{sample.decision.contract_error
+              ? `Gagal dibuat: ${sample.decision.contract_error}` : sample.master_data?.contract_waiting ? "Dibuat bersama barangnya" : "Dibuat sendiri, kontrak otomatis dimatikan"}</span>, "sample-decision-contract"],
             sample.decision.product_sku && ["Barang baru", sample.decision.product_sku],
           ]} />
           {sample.decision.note && <p className="mt-2 text-fs-14 text-kn-text-2">Catatan: {sample.decision.note}</p>}

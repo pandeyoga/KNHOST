@@ -9,6 +9,7 @@ import { Kotak } from "../../components/Kotak";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import StatusBadge from "../../components/StatusBadge";
 import Button from "../../components/Button";
+import EmptyState from "../../components/EmptyState";
 
 // PY-T5 — kartu "Slip Gaji Saya" di Profil Saya (menggantikan "Slip Gaji Terakhir"). Server hanya mengirim slip yang
 // sudah TERBIT bagi pemiliknya (`hr.slip_swalayan_sejak` PT: bawaan setelah gaji dibayar) — layar tidak menyaring lagi.
@@ -104,10 +105,7 @@ export function MyPayslipCard() {
         ) : error ? (
           <ErrorNotice message={TEKS_GALAT} onRetry={() => load(year)} testId="ess-payslip-error" />
         ) : kosong ? (
-          <div className="py-3" data-testid="ess-payslip-empty">
-            <p className="text-fs-14 font-semibold">{TEKS_KOSONG}</p>
-            <p className="text-fs-13 text-kn-text-2 mt-0.5" data-testid="ess-payslip-empty-hint">{ketKosong(data?.visible_since)}</p>
-          </div>
+          <EmptyState compact testId="ess-payslip-empty" title={TEKS_KOSONG} text={<span data-testid="ess-payslip-empty-hint">{ketKosong(data?.visible_since)}</span>} />
         ) : (
           <>
           <ErrorNotice message={pdfErr} onDismiss={() => setPdfErr("")} testId="ess-payslip-pdf-error" />

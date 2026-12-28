@@ -8,6 +8,7 @@ import { useState } from "react";
 import { canCurrent } from "../../config/roles";
 import Button from "../../components/Button";
 import ResponsiveTable from "../../components/ResponsiveTable";
+import EmptyState from "../../components/EmptyState";
 import { Pill } from "./rfidShared";
 import { LEVEL_COLOR, reasonText, txnStateInfo, verdictInfo } from "./u300Labels";
 import { formatDateTime, formatTime } from "../../utils/formatters";   // FIX-8 (G-OUT-01) — waktu WIB
@@ -42,7 +43,7 @@ function Counts({ c }) {
 export default function U300PassageList({ passages, busy, onAcknowledge, onEvidence, page }) {
   const [notes, setNotes] = useState({});
   if (!passages?.length) {
-    return <p className="text-fs-12 text-kn-text-2" data-testid="u300-passages-empty">Belum ada lintasan tercatat.</p>;
+    return <EmptyState compact testId="u300-passages-empty" title="Belum ada lintasan tercatat." />;
   }
   return (
     <div className="space-y-2">

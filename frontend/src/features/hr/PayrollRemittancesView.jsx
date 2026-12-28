@@ -23,6 +23,7 @@ import axios, { API } from "../../services/apiClient";
 import Button, { IconButton } from "../../components/Button";
 import DetailPopup from "../../components/DetailPopup";
 import EntityScopeBanner from "../../components/EntityScopeBanner";
+import EmptyState from "../../components/EmptyState";
 import ErrorNotice from "../../components/ErrorNotice";
 import FilterSelect from "../../components/FilterSelect";   // pola UI 16 Nov — saringan dropdown (dulu FilterChips)
 import FormModal from "../../components/FormModal";
@@ -353,7 +354,7 @@ export default function PayrollRemittancesView() {
         ) : outState === "error" ? (
           <ErrorNotice testId="remit-out-error" message={`Kewajiban tidak bisa dimuat. ${outErr}`.trim()} onRetry={loadOut} />
         ) : out && out.runs === 0 ? (
-          <p className="mb-3 text-fs-14 text-kn-text-2" data-testid="remit-no-run">Belum ada gaji {formatPeriod(period)} yang diposting di {pt}, jadi belum ada kewajiban masa ini.</p>
+          <div className="mb-3"><EmptyState compact testId="remit-no-run" title={`Belum ada gaji ${formatPeriod(period)} yang diposting di ${pt}.`} text="Kewajiban masa ini muncul sesudah gajinya diposting." /></div>
         ) : (
           <div className="mb-3 grid grid-cols-1 gap-3 md:grid-cols-2">
             {(out?.items || []).map((it) => <KartuKewajiban key={it.kind} item={it} testId={`remit-card-${it.kind}`} />)}

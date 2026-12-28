@@ -29,6 +29,7 @@ export default function SpecDetailPanel({ specId, currentUser, types = [], onClo
   const { labelOf } = useDomainEnums();
   const [busy, setBusy] = useState(false);
   const [sku, setSku] = useState("");
+  const [warnaSama, setWarnaSama] = useState(false);   // T-31 — ditegaskan orangnya
   const [name, setName] = useState("");
   const [price, setPrice] = useState("");
   const [ubah, setUbah] = useState(false);
@@ -84,7 +85,7 @@ export default function SpecDetailPanel({ specId, currentUser, types = [], onClo
   }
   async function setujui() {
     const ov = await specOverride(spec.id, "Setujui spesifikasi");
-    if (ov !== null) act(() => approveSpec(spec.id, { sku: skuKirimAcc(spec.kode_sku, sku), name, price: price || 0, note: "", override_reason: ov }));
+    if (ov !== null) act(() => approveSpec(spec.id, { sku: skuKirimAcc(spec.kode_sku, sku), name, price: price || 0, note: "", override_reason: ov, warna_sama: warnaSama }));
   }
   async function rilis() {
     const ov = await specOverride(spec.id, "Rilis barang");
@@ -141,7 +142,7 @@ export default function SpecDetailPanel({ specId, currentUser, types = [], onClo
         <Bagian judul="Barang yang akan dibuat bila disetujui" testId="spec-approve-form">
           <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-3">
             {/* KODE (R-12) — induk berkode baru: kode otomatis; induk format lama: wajib diketik; tanpa induk: arahan */}
-            <KodeSkuAcc kodeSku={spec.kode_sku} sku={sku} onSku={setSku} inputTestId="spec-approve-sku" testId="spec-approve-kode-sku" />
+            <KodeSkuAcc kodeSku={spec.kode_sku} warnaSama={warnaSama} onWarnaSama={setWarnaSama} sku={sku} onSku={setSku} inputTestId="spec-approve-sku" testId="spec-approve-kode-sku" />
             <Isian label="Nama barang"><input className="field" data-testid="spec-approve-name" value={name} onChange={(e) => setName(e.target.value)} /></Isian>
             <Isian label="Harga jual"><MoneyInput className="field" testId="spec-approve-price" value={price} onChange={(v) => setPrice(v)} /></Isian>
           </div>
@@ -156,12 +157,12 @@ export default function SpecDetailPanel({ specId, currentUser, types = [], onClo
         <KakiPanel>
           {bisaUbah && <Button testId="spec-edit-button" disabled={busy || !canWrite} title={writeBlockHint || undefined} onClick={() => setUbah(true)}>Ubah</Button>}
           {bisaPutus && <Button testId="spec-reject-button" disabled={busy || !canWrite} title={writeBlockHint || undefined} onClick={tolak}>Tolak</Button>}
-          {bisaPutus && <Button jenis="utama" testId="spec-approve-button" disabled={busy || !canWrite || !bolehAccSku(spec.kode_sku, sku)} title={writeBlockHint || undefined} onClick={setujui}>Setujui dan buat barang</Button>}
+          {bisaPutus && <Button jenis="utama" testId="spec-approve-button" disabled={busy || !canWrite || !bolehAccSku(spec.kode_sku, sku, warnaSama)} title={writeBlockHint || undefined} onClick={setujui}>Setujui dan buat barang</Button>}
           {bisaAjukan && <Button jenis="utama" testId="spec-submit-button" disabled={busy || !canWrite} title={writeBlockHint || undefined} onClick={() => act(() => submitSpec(spec.id))}>Ajukan persetujuan</Button>}
           {bisaRilis && <Button jenis="utama" testId="spec-release-button" disabled={busy || !canWrite} title={writeBlockHint || undefined} onClick={rilis}>Rilis supaya boleh dijual</Button>}
         </KakiPanel>
       )}
-      {ubah && <SpecFormModal spec={spec} types={types} lockLinks={sampleBerjalan} templateName={spec.kode_sku?.induk_nama || ""}
+      {ubah && <SpecFormModal spec={spec} types={types} gantiVarian={spec.kode_sku?.warna_beda || spec.kode_sku?.warna_ragu} lockLinks={sampleBerjalan} templateName={spec.kode_sku?.induk_nama || ""}
         onClose={() => setUbah(false)} onSaved={() => { setUbah(false); load(); onChanged?.(); }} />}
     </div>
   );

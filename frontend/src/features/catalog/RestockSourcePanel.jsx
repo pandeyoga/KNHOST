@@ -7,6 +7,7 @@ import KNSelect from "../../components/KNSelect";
 import { Kotak } from "../../components/Kotak";
 import StatusBadge from "../../components/StatusBadge";
 import { HelpTip, ListToolbar, SearchInput } from "../../components/ListPageParts";
+import EmptyState from "../../components/EmptyState";
 
 const MODES = [
   { value: "supplier", label: "Supplier" },
@@ -75,7 +76,7 @@ export default function RestockSourcePanel({ canEdit = false }) {
       <ErrorNotice message={error} onRetry={load} testId="restock-load-error" />
       <ul className="max-h-[420px] divide-y divide-kn-divider overflow-y-auto">
         {(data?.items || []).map((t) => <SourceRow key={`${t.id}-${t.restock_source?.mode || ""}`} t={t} canEdit={canEdit} onSaved={load} />)}
-        {data && !data.items.length && <li className="py-6 text-center text-fs-12 text-kn-text-2" data-testid="restock-empty">Tidak ada artikel.</li>}
+        {data && !data.items.length && <li><EmptyState compact testId="restock-empty" title="Tidak ada artikel yang cocok." /></li>}
       </ul>
     </Kotak>
   );

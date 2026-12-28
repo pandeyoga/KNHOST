@@ -155,7 +155,8 @@ export default function ColorLibraryView({ currentUser }) {
           </ListToolbar>
           <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="color-error" />
           {loading && !colors.length ? <EmptyState kind="loading" what="warna" testId="color-loading" />
-            : daftar.shown.length === 0 ? (error ? null : <EmptyState kind={saring ? "filtered" : "empty"} what="warna" onReset={bersihkan} testId="color-empty" />)
+            : daftar.shown.length === 0 ? (error ? null : <EmptyState kind={saring ? "filtered" : "empty"} what="warna" onReset={bersihkan} testId="color-empty"
+              actionLabel={canCreate ? "Tambah warna" : undefined} onAction={canCreate ? () => setModal({ mode: "create" }) : undefined} />)
               : (
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6" data-testid="color-galeri">
                   {daftar.pageRows.map((c) => <KartuWarna key={c.id} c={c} onClick={() => setRincian(c.id)} />)}

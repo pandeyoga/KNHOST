@@ -53,7 +53,7 @@ export function LotSourcePill({ value, label }) {
 
 export function LotTable({ lots, loading, error, onRetry, filtered, onReset, activeId, onOpen, labelOf }) {
   return (
-    <ResponsiveTable testId="lot-table" rows={lots} rowKey="id" rowTestId={(l) => `lot-row-${l.id}`} loading={loading && !lots.length} error={error} onRetry={onRetry}
+    <ResponsiveTable halaman={false} testId="lot-table" rows={lots} rowKey="id" rowTestId={(l) => `lot-row-${l.id}`} loading={loading && !lots.length} error={error} onRetry={onRetry}
       what="lot" filtered={filtered} onReset={onReset} onRowClick={onOpen} activeKey={activeId}
       empty="Belum ada lot. Lot terbentuk sendiri saat barang diterima, hasil makloon, atau produksi."
       columns={[

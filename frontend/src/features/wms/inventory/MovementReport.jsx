@@ -121,7 +121,7 @@ function SummaryTable({ data, jumlah, loading, error, onRetry, per, selected, on
   // Kolom yang jarang berisi hanya tampil bila ada barisnya yang berisi: satu baris per produk tetap muat.
   const ada = (k) => rows.some((r) => beda(r[k]));
   return (
-    <ResponsiveTable testId="mutasi-ringkasan" rows={rows} rowKey={kunci} rowTestId={(r, i) => `mutasi-ringkasan-${i}`} loading={loading}
+    <ResponsiveTable halaman={false} testId="mutasi-ringkasan" rows={rows} rowKey={kunci} rowTestId={(r, i) => `mutasi-ringkasan-${i}`} loading={loading}
       error={error} onRetry={onRetry} what="mutasi" empty="Tidak ada mutasi di periode ini." onRowClick={onSelect}
       activeKey={selected ? kunci(selected) : undefined}
       footer={data?.lanjut && rows.length > 0 ? (
@@ -151,7 +151,7 @@ function SummaryTable({ data, jumlah, loading, error, onRetry, per, selected, on
 
 function RowsTable({ rows, total, loading, error, onRetry, filtered, onReset, onMore, moreBusy, perms, types }) {
   return (
-    <ResponsiveTable testId="mutasi-rincian" rows={rows} rowKey="id" rowTestId={(m) => `mutasi-row-${m.id}`} loading={loading} error={error}
+    <ResponsiveTable halaman={false} testId="mutasi-rincian" rows={rows} rowKey="id" rowTestId={(m) => `mutasi-row-${m.id}`} loading={loading} error={error}
       onRetry={onRetry} filtered={filtered} onReset={onReset} what="mutasi" empty="Belum ada mutasi." cardFields={3}
       footer={rows.length < total ? (
         <Berikutnya testId="mutasi-muat-berikutnya" sibuk={moreBusy} onClick={onMore} teks={`Muat berikutnya (${formatQty(rows.length)} dari ${formatQty(total)})`} />) : null}

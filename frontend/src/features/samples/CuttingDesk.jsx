@@ -158,7 +158,7 @@ function ToCutSummary({ queue }) {
           style={{ background: meta.bg, color: meta.tone }}>{rows.length}</span>
       </header>
       <div className="grid min-h-0 flex-1 content-start gap-2 overflow-y-auto p-3 text-fs-13">
-        {rows.length === 0 ? <p className="grid h-full place-items-center text-center text-fs-12 text-kn-text-2">Kosong.</p> : (
+        {rows.length === 0 ? <EmptyState compact title="Tidak ada yang menunggu dipotong." /> : (
           <p data-testid="cutting-to-cut-numbers" className="text-fs-13 text-kn-text">
             {rows.length} baris potong dari {numbers.length} pesanan: <b>{shown}</b>{more}.
           </p>

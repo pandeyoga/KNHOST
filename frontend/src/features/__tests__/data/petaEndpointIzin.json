@@ -470,6 +470,7 @@
 "GET /makloon-orders": {"salah_satu": [], "semua": [["makloon_order", "view"]]},
 "GET /makloon-orders/*": {"salah_satu": [], "semua": [["makloon_order", "view"]]},
 "GET /makloon-orders/*/material-ledger": {"salah_satu": [], "semua": [["makloon_order", "view"]]},
+"GET /makloon-orders/*/material-po/candidates": {"salah_satu": [], "semua": [["makloon_order", "create"], ["purchase_order", "view"]]},
 "GET /makloon-orders/*/order-references/*": {"salah_satu": [], "semua": [["makloon_order", "view"]]},
 "GET /makloon-orders/*/shipments": {"salah_satu": [], "semua": [["makloon_order", "view"]]},
 "GET /makloon-orders/*/steps/*/deductible-bills": {"salah_satu": [], "semua": [["makloon_order", "approve_loss"]]},

@@ -305,6 +305,13 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   `SearchInput.jsx`, cangkang jendela (`FormModal`, `DetailModal`, `ConfirmModal`, `DetailPopup`, `DetailDrawer`, `ui/dialog`), dan
   `components/Grafik.jsx`. Layar tidak menggambarnya sendiri. Pemeriksa tanpa garis dasar: `scripts/guardrails/verify_ui_satu_bentuk.py`;
   ukuran nyata di peramban untuk semua layar, rincian, dan jendela: `scripts/ui/ukur_bentuk.js`.
+- **INV-UI-19 — tampilan tetap rapi saat kosong dan saat banyak.** Pesan kosong satu bentuk (`components/EmptyState.jsx`, rupanya hanya di
+  `styles/standard.css`), kepala tabel dan bilahnya tetap ada, dan tombolnya meminjam tombol buat di bilah layar yang sama (`hooks/useAksiKosong.js`). Daftar
+  yang dimuat semua dan lebih dari 25 baris dibagi halaman oleh `ResponsiveTable` (`hooks/useHalamanOtomatis.jsx`), papan sepuluh kartu per kolom (`Papan.jsx`);
+  unduhan, jumlah, cetakan, dan pilihan tetap semua baris. Kepala tabel biru tua hanya mengenai `.data-table`, dan warna `components/ui/` hanya merujuk token.
+  Pemeriksa: `scripts/guardrails/verify_ui_keadaan.py` (kode) dan `scripts/ui/ukur_keadaan.js` (peramban: data kosong, contoh, banyak × 1905x905, 1534x726,
+  1366x768, termasuk kalender, pemilih, menu, dan jendela yang dibuka; data uji dari `scripts/ui/data_keadaan.js`). Uji: `components/__tests__/bentukKosong`,
+  `halamanOtomatis`, `kalenderBentuk`, `tandaKecil`.
 - **INV-AR-LEWAT-01 — "lewat jatuh tempo" = cicilan yang sudah telat, bukan seluruh sisa pesanan.** Pintu: angka `overdue` per pesanan dari
   `customer_service`, diteruskan sebagai `overdue_amount`. Uji: `tests_mem/test_UT17_lewat_tempo_sebagian.py`.
 - **INV-MUAT-01 — roll yang naik truk hanya yang lolos cek muat kiriman itu.** Izin berangkat tanpa cek berlaku untuk satu kiriman, bukan seluruh
@@ -372,3 +379,44 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   tanpa tanggal jawaban pemilik = ditahan; sisanya ditulis paling atas untuk dibaca pemilik. Pemeriksa yang diperluas memakai nama garis dasar baru. Pemeriksa: `verify_pintu_penjaga.py`.
 - **INV-STATUS-01, catatan:** hijau 0 hanya untuk 25 koleksi di `doc_status_registry`. Tagihan pemasok, kontrabon, opname kas, dan antar-PT belum terdaftar di sana; sementara itu
   tagihan pemasok, kontrabon, dan antar-PT dijaga INV-PINTU-04.
+
+- **INV-STOK-PT-01 — "Ada di PT lain" menyala setiap kali di luar PT yang dibuka ada stok yang bisa dipesan.** Juga bila hanya satu PT lain yang
+  punya. Barang BS, draf perbaikan, gudang retur, yang disisihkan, dan yang sudah dipesan tidak dihitung. Satu rumus untuk papan, saringan,
+  kartu, unduhan, Permintaan Internal, dan pilihan "Ambil dari PT lain" di layar pemenuhan: `stock_figures.available_by_owner(umum=True)` / `tidak_dibagikan(umum=True)`, sama dengan angka sales
+  (`stok_sales`) untuk setiap barang. Nama PT pemiliknya hanya untuk PT yang ditugaskan pada pembacanya. Uji di MongoDB asli:
+  `tests/test_bp_T43_ada_di_pt_lain_mongo.py`; pemenuhan: `tests_mem/test_T43_pemenuhan_pt_lain.py`.
+- **INV-MASUK-01 — akun contoh tidak tampil di versi yang dipasang, dan sandinya tidak ikut ke berkasnya.** Isian email dan sandi selalu mulai
+  kosong. Tombol masuk cepat hanya tampil bila layar dibangun dengan `REACT_APP_KN_DEMO_DATA=true` (bawaan mati; dinyalakan
+  `docker-compose.dev.yml`). Sandinya hanya di `config/akunContoh.js`, dimuat layar masuk lewat penanda itu. Pemeriksa:
+  `scripts/guardrails/verify_akun_contoh.py` (kode dan hasil build). Uji: `components/__tests__/layarMasuk.test.js`.
+- **INV-MASUK-02 — besar kecil huruf email tidak menentukan, dan email yang kembar tidak ditebak.** Satu arti "email yang sama" untuk membuat
+  akun dan masuk: `user_admin_service.email_sama`, dan satu pembaku (`baku_email`) untuk pencarian dan hitungan salah sandi. Dua akun aktif yang hanya beda huruf besar ditolak dengan jalan keluarnya, hanya kepada
+  orang yang sandinya cocok; salah sandi lima kali mengunci apa pun hurufnya. Uji: `tests_mem/test_masuk_huruf_email.py`.
+- **INV-UI-20 — jendela yang dibuka terakhir selalu tampil paling atas, dan Esc menutup yang teratas saja.** Satu pintu lapisan
+  `utils/lapisan.useZLapis` dan satu pintu Esc `utils/escapeLayers.useEscapeClose`, juga untuk jendela bawaan pustaka
+  (`components/ui/dialog.jsx`). Tidak ada jendela yang menulis angkanya sendiri. Urutan layar: jendela, pemberitahuan, panduan, lalu daftar
+  pilihan. Pemeriksa: `scripts/guardrails/verify_satu_lapisan.py`; bukti titik tengahnya terlihat di komputer dan HP: `scripts/ui/uji_lapisan.js`.
+  Uji: `components/__tests__/lapisanSatuPengatur.test.js`.
+- **INV-RND-WARNA-01 — barang yang lahir dari labdip berwarna sama dengan labdipnya.** Dibandingkan lewat id Pustaka, lalu nomor Pantone, lalu
+  nama yang sudah dirapikan (`rnd_flow_service.banding_warna`). Beda = ditolak dengan menyebut kedua warnanya, sebelum apa pun lahir. Mungkin
+  sama ("NAVY" dan "NAVY 5A", nama yang hanya kode, nama sama tetapi Pantone beda, hanya nomor Pantone) = ditegaskan orangnya sekali dan
+  tersimpan di spesifikasinya. Acuannya satu untuk layar, pemeriksaan di muka, dan ACC (`acuan_warna`): labdip yang sedang diputus, lalu yang
+  menang, yang ACC, yang terbaru; labdip yang warnanya bukan lagi warna target sekarang tidak menentukan apa pun. Uji:
+  `tests_mem/test_T31_warna_labdip_varian.py`, `tests_mem/test_T31_warna_tegas_dan_kontrak.py`.
+- **INV-RND-KONTRAK-01 — kontrak harga pemenang lahir bersama barangnya.** Pemenang yang barangnya belum ada menyimpan syaratnya dulu
+  (`decision.contract_pending`, tanpa pemasok dan harga); kontraknya dibuat saat SKU-nya lahir (`rnd_sample_service._lahirkan_kontrak`, aman
+  diulang). Sah tidaknya diperiksa sebelum barangnya lahir.
+- **INV-MKO-PO-01 — order makloon "Beli + Proses" tidak pernah diam-diam tanpa PO bahan** (T-26, 28 Des 2026). Isian PO-nya diperiksa dengan
+  pemeriksa PO itu sendiri sebelum order disimpan; harga 0 dicarikan `harga_beli.cari` dan ditolak dengan sebabnya bila tidak ada (tidak
+  pernah harga jual). Ordernya tersimpan lebih dulu sambil memegang kunci `mko_po_bahan`; mati di tengah → diteruskan penyapu niat. Yang
+  bahannya tidak (lagi) dipesan (PO gagal dibuat, ditolak, atau dibatalkan) bertanda "PO bahan belum dibuat" di daftar, rincian, dan meja
+  (`tandai`, dihitung, jadi order lama ikut). Tombolnya membuat PO baru (yang lama tercatat di `po_bahan_lama`) atau menautkan PO yang sudah
+  dibuat sendiri: PT dan barang sama, jumlah cukup, belum milik order lain. Klik bersamaan tetap satu PO, dan satu PO tetap satu order. Satu
+  pintu: `services/makloon_po_bahan.py`. Uji: `tests_mem/test_T26_po_bahan_makloon.py`, `tests_mem/test_T26_po_bahan_lanjut.py`,
+  `tests/test_bp_T26_po_bahan_dua_klik_mongo.py` (MongoDB asli), `makloon/__tests__/mkoPoBahan.test.js`.
+- **INV-BELI-TUTUP-01 — isi pembelian di dokumen yang bukan PO hanya untuk yang boleh melihat PO.** Satu saringan untuk semua jawaban JSON:
+  `services/beli_tertutup.py`, dipasang di `redaksi_respons`. Isian PO bahan hanya dibaca `makloon_po_bahan`; riwayat, peringatan, ekspor,
+  cetakan, dan Tanya KN tidak memuatnya. Uji: `tests_mem/test_T26_po_bahan_lanjut.py`.
+- **INV-HARGA-BELI-01 — harga beli dicari di satu tempat.** `harga_beli.cari` (PP-07): kontrak, Kontrak Pembelian, lalu yang terbaru di antara PO
+  sah terakhir ke pemasok itu di PT yang sama dan daftar harganya; harga jual dan HPP tidak pernah. Selalu per satuan yang diminta, termasuk
+  dari bal dan roll menurut isi PO itu sendiri; yang tidak bisa dihitung kosong beserta sebabnya.

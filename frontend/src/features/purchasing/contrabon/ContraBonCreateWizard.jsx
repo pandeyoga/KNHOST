@@ -329,7 +329,7 @@ export default function ContraBonCreateWizard({ suppliers, presetSupplierId, sel
                 </p>
               )
               : (
-                <ResponsiveTable testId="cb-create-bills" rowKey="bill_id" what="tagihan" rows={bills} rowTestId={(b) => `cb-create-bill-${b.bill_id}`} columns={[
+                <ResponsiveTable testId="cb-create-bills" terpilih={(b) => !!picked[b.bill_id]} rowKey="bill_id" what="tagihan" rows={bills} rowTestId={(b) => `cb-create-bill-${b.bill_id}`} columns={[
                   { key: "bill_number", header: "Tagihan", render: (b) => (
                     <label className="flex min-h-11 cursor-pointer items-center gap-2">
                       <input type="checkbox" className="h-5 w-5 shrink-0" data-testid={`cb-create-pick-${b.bill_id}`} checked={!!picked[b.bill_id]}

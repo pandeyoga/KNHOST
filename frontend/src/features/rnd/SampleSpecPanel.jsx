@@ -89,7 +89,7 @@ export default function SampleSpecPanel({ sample, canEdit, onChanged, types = []
 
       {modal === "complete" && <CompleteSpecModal sample={sample} onClose={() => setModal("")} onDone={() => { setModal(""); onChanged?.(); }} />}
       {modal === "edit" && (
-        <SpecFormModal spec={spec} types={types} lockLinks templateName={md.template?.name || ""}
+        <SpecFormModal spec={spec} types={types} lockLinks gantiVarian={md.kode_sku?.warna_beda || md.kode_sku?.warna_ragu} templateName={md.template?.name || ""}
           onClose={() => setModal("")} onSaved={() => { setModal(""); onChanged?.(); }} />
       )}
     </Bagian>

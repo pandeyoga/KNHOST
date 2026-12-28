@@ -45,5 +45,6 @@ export const KOLOM_UNDUH_ORDER_MAKLOON = [
   { key: "mko_number", header: "Nomor" }, { key: "mitra_kini", header: "Mitra" }, { key: "material_name", header: "Bahan" },
   { key: "material_qty", header: "Jumlah bahan", type: "num" }, { key: "material_unit", header: "Satuan bahan" }, { key: "final_output_name", header: "Hasil" },
   { header: "Langkah", get: (r) => (r.steps || []).map((x) => x.process_label || x.process_type).filter(Boolean).join("; ") },
+  { header: "PO bahan", get: (r) => (r.po_bahan_belum ? "belum dibuat" : r.po_number || "") },
   { key: "tenggat", header: "Tenggat", type: "date" }, { header: "Status", get: (r) => domainLabels("makloon_order")[r.status] || r.status },
 ];

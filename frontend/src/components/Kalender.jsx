@@ -45,7 +45,7 @@ export default function Kalender({ value, onSelect, minD = null, maxD = null, cl
       {pilih === "tahun" && <div ref={daftar} className="kn-kalender-daftar" role="group" aria-label="Tahun">
         {rentangTahun(minD, maxD, undefined, thn).map((y) => <Sel key={y} aktif={y === thn} onClick={() => { setBulan(setYear(new Date(2000, bln, 1), y)); setPilih("bulan"); }}>{y}</Sel>)}</div>}
       {!pilih && <Calendar className="p-0" mode="single" locale={localeId} selected={dipilih} month={bulan} onMonthChange={setBulan} initialFocus
-        classNames={{ caption: "sr-only", month: "space-y-1", head_cell: "w-9 text-fs-12 font-semibold text-kn-text-2", row: "flex w-full mt-0.5" }}
+        classNames={{ months: "flex flex-col", caption: "sr-only", month: "w-full space-y-1" }}
         disabled={batas.length ? batas : undefined} onSelect={onSelect} />}
     </div>
   );

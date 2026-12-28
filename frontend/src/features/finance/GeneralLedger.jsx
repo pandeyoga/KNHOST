@@ -47,7 +47,7 @@ import JournalProposalsPanel, { JournalProposalBanner } from "./JournalProposals
 import FilterSelect from "../../components/FilterSelect";   // pola UI 16 Nov — saringan dropdown (dulu FilterChips)
 import EntityGatedButton, { EntityGateNote } from "../../components/EntityGatedButton";   // PK-42 (UX-05)
 
-const TONE_GRAY = "bg-kn-neutral-soft text-gray-600";
+const TONE_GRAY = "bg-kn-neutral-soft text-kn-text-2";
 const SOURCE_META_BASE = {
   manual: { label: "Manual", tone: "bg-kn-action-soft text-kn-action" },
   sales_order: { label: "Penjualan", tone: "bg-kn-success-soft text-kn-success-text" },

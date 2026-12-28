@@ -73,6 +73,7 @@ import UangMukaTerbukaView from "./UangMukaTerbukaView";   // Kas & Bank 4 — c
 import PengeluaranKasKecilView from "./PengeluaranKasKecilView";   // G5-C — chip Pengeluaran
 import ReimbursementView from "./ReimbursementView";   // G5-C — chip Reimbursement
 import StatusBadge from "../../components/StatusBadge";
+import EmptyState from "../../components/EmptyState";
 
 export const PAGE_SIZE = 25;
 /** Tahap kas kecil (kunci = `stage` server). Status = ikon + teks + warna lewat `StatusBadge`. */
@@ -249,7 +250,7 @@ export default function PettyCashView({ currentUser, selectedEntity = "all", ent
   }, onClearFocus);
 
   if (!bolehLihat && !lihatDanaTetap && !lihatPengeluaran && !lihatReimburse) {
-    return <div className="empty-state" data-testid="petty-cash-no-access">{TEKS_TANPA_AKSES}</div>;
+    return <EmptyState kind="forbidden" testId="petty-cash-no-access" title={TEKS_TANPA_AKSES} text="" />;
   }
   const tabBagian = bagianTabs.length > 1 ? (
     <FilterChips testId="pc-bagian" ariaLabel="Bagian kas kecil" value={bagian}

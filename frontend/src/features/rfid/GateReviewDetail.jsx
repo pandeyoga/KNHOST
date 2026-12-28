@@ -122,7 +122,7 @@ export default function GateReviewDetail({ caseId, onChanged }) {
                 ))}
               </ul>
             )}
-            <ResponsiveTable testId="gate-review-rolls" rows={data.rolls || []} rowKey="key" rowTestId={(x) => `gate-review-roll-${x.key}`} what="roll" empty="Tidak ada roll dalam kasus ini." columns={[
+            <ResponsiveTable testId="gate-review-rolls" terpilih={(x) => picked.includes(x.key)} rows={data.rolls || []} rowKey="key" rowTestId={(x) => `gate-review-roll-${x.key}`} what="roll" empty="Tidak ada roll dalam kasus ini." columns={[
               ...(open && approver ? [{ key: "pilih", header: "Pilih", lebar: 56, mobileLabel: "Pilih", render: (x) => (["open", "rescan"].includes(x.state) ? (
                 <input type="checkbox" className="h-5 w-5" aria-label={`Pilih roll ${x.roll_no || x.epc || ""}`} checked={picked.includes(x.key)} onChange={() => toggle(x.key)} />) : null) }] : []),
               { key: "roll_no", header: "Roll", mobile: "title", render: (x) => <><b>{x.roll_no || "Tag tak dikenal"}</b>

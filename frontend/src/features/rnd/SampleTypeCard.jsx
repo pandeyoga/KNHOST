@@ -3,7 +3,7 @@
  */
 import StatusBadge from "../../components/StatusBadge";
 import { sampleRevisionCount } from "../../components/RevisionProgress";
-import { formatDate } from "../../utils/formatters";
+import { formatDate, formatQty } from "../../utils/formatters";
 import ProofImage from "./ProofImage";
 import { roundProofUrl } from "./rndApi";
 import { nadaPil, ROUND_RESULT_META, SAMPLE_STATUS_META } from "./rndMeta";
@@ -28,7 +28,7 @@ export default function SampleTypeCard({ s, code, onOpen }) {
   const sp = s.spec_summary;
   const hex = s.color_target?.hex;
   const baris = [
-    sp ? [sp.product_sku, sp.fabric_type, sp.gramasi && `${sp.gramasi} gsm`, sp.lebar && `lebar ${sp.lebar} cm`].filter(Boolean).join(", ") || sp.number : "Belum ada spesifikasi",
+    sp ? [sp.product_sku, sp.fabric_type, sp.gramasi && `${formatQty(sp.gramasi)} gsm`, sp.lebar && `lebar ${formatQty(sp.lebar)} cm`].filter(Boolean).join(", ") || sp.number : "Belum ada spesifikasi",
     [s.color_target?.name, s.design_code, s.decision?.supplier_name ? `pemenang ${s.decision.supplier_name}` : suppliers.join(", ") || "belum ada pemasok"].filter(Boolean).join(", "),
     [lastMeta ? `Ronde ${rounds.length}, ${lastMeta.label.toLowerCase()}` : "Belum ada ronde", `${proofs} bukti`, revisi > 0 && `${revisi} kali revisi`].filter(Boolean).join(", "),
   ];

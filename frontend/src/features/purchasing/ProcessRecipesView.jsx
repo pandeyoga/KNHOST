@@ -68,36 +68,28 @@ export default function ProcessRecipesView({ currentUser, selectedEntity }) {
   const buat = boleh("create") && <Button jenis="utama" icon={Plus} testId="create-recipe-button" onClick={() => setForm({ resep: null })}>Buat resep</Button>;
   const saring = Boolean(cari || proses || status);
   const semua = h.jumlah("active,inactive");
-  const kosong = !h.loading && !h.error && h.total === 0 && !saring;
 
   return (
     <div data-testid="process-recipes-view" className="view-container">
       <PageHeader title={<span data-testid="recipes-title">Resep Makloon</span>}
-        help="Bahan apa menjadi hasil apa di mitra makloon, beserta susutnya. Dipakai mengisi order makloon."
-        // D-25 (B) — dua "resep" berbeda arti: makloon di sini, produksi di pabrik sendiri di layar Produksi.
-        actions={canOpen("production") && <Button testId="recipes-open-bom" onClick={() => go("production", { preset: { tab: "bom" } })}>Resep produksi sendiri</Button>} />
+        help="Bahan apa menjadi hasil apa di mitra makloon, beserta susutnya. Dipakai mengisi order makloon." />
       <OkNotice message={notice} onDismiss={() => setNotice("")} testId="recipe-notice" />
       <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="recipe-error" />
-      {kosong ? (
-        <div className="rounded-lg border border-kn-row bg-white px-4 py-10 text-center" data-testid="recipe-empty">
-          <p className="text-fs-14 font-semibold">Belum ada resep</p>
-          <p className="mx-auto mb-4 mt-1 max-w-md text-fs-14 text-kn-text-2">Dengan resep, order makloon cukup diisi bahannya: hasil, perkiraan jumlah jadi, dan mitranya terisi sendiri. Tanpa resep, semua isian itu diketik tiap kali.</p>
-          <div className="flex justify-center">{buat}</div>
-        </div>
-      ) : (
-        <>
-          <ListToolbar testId="recipe-toolbar" count={`${h.total} resep`} actions={buat}>
-            <SearchInput testId="recipe-search" placeholder="Cari resep, SKU, atau mitra" value={cari} onChange={setCari} />
-            <FilterSelect testId="recipe-proc-filter" ariaLabel="Proses" value={proses} onChange={(v) => setProses(v || "")}
-              options={[{ key: "", label: "Semua proses" }, ...pilihanProses([]).map((o) => ({ key: o.value, label: o.label }))]} />
-            <FilterSelect testId="recipe-status-filter" ariaLabel="Status" value={status} onChange={(v) => setStatus(v || "")}
-              options={[{ key: "", label: "Semua status", count: semua }, { key: "active", label: "Aktif", count: h.jumlah("active") }, { key: "inactive", label: "Nonaktif", count: h.jumlah("inactive") }]} />
-          </ListToolbar>
-          <ResponsiveTable testId="recipe-list" what="resep" rows={h.items} columns={kolom} loading={h.loading} error={h.error} onRetry={h.refresh} onRowClick={setRinci} activeKey={rinci?.id}
-            rowTestId={(r) => `recipe-row-${r.id}`} filtered={saring} onReset={() => { setCari(""); setProses(""); setStatus(""); }}
-            footer={<PaginationBar testId="recipe-pager" label="resep" {...propHalaman(h)} exportConfig={{ filename: "resep-makloon", columns: CSV, rows: h.items, fetchAll: h.fetchAll }} />} />
-        </>
-      )}
+      {/* T-28 — bilah dan kepala tabel tetap ada saat belum ada resep; tombol ke resep produksi sendiri ikut di bilahnya. */}
+      <ListToolbar testId="recipe-toolbar" count={`${h.total} resep`} actions={<>
+        {/* D-25 (B) — dua "resep" berbeda arti: makloon di sini, produksi di pabrik sendiri di layar Produksi. */}
+        {canOpen("production") && <Button testId="recipes-open-bom" onClick={() => go("production", { preset: { tab: "bom" } })}>Resep produksi sendiri</Button>}
+        {buat}</>}>
+        <SearchInput testId="recipe-search" placeholder="Cari resep, SKU, atau mitra" value={cari} onChange={setCari} />
+        <FilterSelect testId="recipe-proc-filter" ariaLabel="Proses" value={proses} onChange={(v) => setProses(v || "")}
+          options={[{ key: "", label: "Semua proses" }, ...pilihanProses([]).map((o) => ({ key: o.value, label: o.label }))]} />
+        <FilterSelect testId="recipe-status-filter" ariaLabel="Status" value={status} onChange={(v) => setStatus(v || "")}
+          options={[{ key: "", label: "Semua status", count: semua }, { key: "active", label: "Aktif", count: h.jumlah("active") }, { key: "inactive", label: "Nonaktif", count: h.jumlah("inactive") }]} />
+      </ListToolbar>
+      <ResponsiveTable testId="recipe-list" what="resep" rows={h.items} columns={kolom} loading={h.loading} error={h.error} onRetry={h.refresh} onRowClick={setRinci} activeKey={rinci?.id}
+        rowTestId={(r) => `recipe-row-${r.id}`} filtered={saring} onReset={() => { setCari(""); setProses(""); setStatus(""); }}
+        empty={{ testId: "recipe-empty", title: "Belum ada resep.", text: "Dengan resep, order makloon cukup diisi bahannya: hasil, perkiraan jumlah jadi, dan mitranya terisi sendiri." }}
+        footer={<PaginationBar testId="recipe-pager" label="resep" {...propHalaman(h)} exportConfig={{ filename: "resep-makloon", columns: CSV, rows: h.items, fetchAll: h.fetchAll }} />} />
 
       {rinci && (
         <DetailPopup open testId="recipe-detail" onClose={() => setRinci(null)} title={rinci.name} subtitle={namaProses(rinci.process_type)} badges={<StatusBadge domain="mitra" status={rinci.status} />}

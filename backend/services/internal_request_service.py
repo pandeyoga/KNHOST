@@ -121,15 +121,17 @@ async def saji(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 
 # ─── Ketersediaan: angka gabungan untuk semua, rincian per PT hanya untuk lintas-entitas ──
-async def availability(product_id: str, requester_entity_id: str) -> Dict[str, Any]:
+async def availability(product_id: str, requester_entity_id: str, bs: bool = False) -> Dict[str, Any]:
     """Stok tersedia satu barang: milik sendiri, gabungan grup, dan per badan usaha.
 
     Pemanggil yang melayani sales WAJIB membuang `by_entity` (keputusan E5.1).
+    T-43 — yang dihitung = yang bisa dipesan toko mana pun (`stock_figures.available_by_owner(umum=True)`, sama dengan angka sales dan papan
+    stok): barang BS, draf perbaikan, gudang retur, dan yang disisihkan tidak ikut. `bs` = untuk baris Barang BS, yang justru memakai roll BS.
     """
     # FIX-2 (B3a SSOT-4/STK-5 D2) — definisi tunggal `stock_figures` (cadangan makloon dikurangi, gudang dihitung saja).
     from services.stock_figures import available_by_owner
     per: Dict[str, float] = {}
-    for (_pid, ent), v in (await available_by_owner([product_id], untuk_pesanan=True)).items():
+    for (_pid, ent), v in (await available_by_owner([product_id], untuk_pesanan=True, umum=not bs)).items():
         per[ent or ""] = round(per.get(ent or "", 0.0) + float(v["qty"]), 4)
     own = round(per.get(requester_entity_id, 0.0), 4)
     group = round(sum(per.values()), 4)
@@ -196,7 +198,8 @@ async def create(payload: Dict[str, Any], actor: Dict[str, Any],
         if av["other_entities_available"] <= 0:
             raise InternalRequestError(
                 f"{prod.get('sku') or pid} — tidak ada stok tersedia di badan usaha lain "
-                f"saat ini, jadi permintaan internal tidak akan bisa dipenuhi. "
+                f"saat ini (barang BS, yang sedang diperbaiki, dan yang sudah disisihkan tidak dihitung), "
+                f"jadi permintaan internal tidak akan bisa dipenuhi. "
                 f"Pakai jalur pembelian ke pemasok (Permintaan Pembelian / PR).")
         est = _taksir(prod.get("price"), qty)
         est_value = round(est_value + est, 2)

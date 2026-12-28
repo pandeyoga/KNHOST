@@ -132,7 +132,7 @@ bash scripts/rebuild_frontend.sh             # preview = bundel statis, WAJIB re
   Setiap perubahan `frontend/src` wajib `bash scripts/rebuild_frontend.sh`.
 * Codemod **tidak** menyentuh `data-testid`, jadi seluruh skrip uji tetap jalan.
   Satu kasus khusus diperbaiki manual: `LoginScreen` dulu memakai satu nilai
-  untuk label DAN testid (`demo-login-${role}`), kini dipisah `key` vs `label`.
+  untuk label DAN testid (`demo-login-${role}`), kini dipisah `key` vs `label` (`config/akunContoh.js`).
 * Angka acuan sesi ini: **757 penggantian** di **±230 berkas** (FE + BE),
   audit akhir **0 temuan**.
 

@@ -218,9 +218,10 @@ async def rakit(baris: List[Dict[str, Any]], *, entity_id: str, pemasok: Dict[st
                 asal: Dict[str, Any], judul: str, rincian: str = "", tanggal: str = "", catatan: str = "", diskon_pesanan: float = 0.0, tax_mode: str = "",
                 kode_termin: str = "", termasuk_ppn: Optional[bool] = None, induk: Optional[Dict[str, Any]] = None, po_type: str = "standard",
                 paksa: str = "", periksa_harga: bool = True, po_id: str = "", pembuat: str = "", anggaran: Optional[Dict[str, Any]] = None,
-                galat_anggaran: Any = None) -> Dict[str, Any]:
+                galat_anggaran: Any = None, coba: bool = False) -> Dict[str, Any]:
     """Dokumen PO utuh, belum disimpan: pajak, termin, jatuh tempo, persetujuan, anggaran, dan jejaknya. `asal` = kolom milik pintunya
-    (permintaan, penawaran, kontrak). `paksa` = sebab persetujuan yang tidak bergantung nilainya. Nomornya diambil di sini."""
+    (permintaan, penawaran, kontrak). `paksa` = sebab persetujuan yang tidak bergantung nilainya. Nomornya diambil di sini;
+    `coba` = hanya memeriksa, jadi tidak mengambil nomor."""
     from services import blanket_po_service as bps, budget_service
     from services.po_board_service import PO_BOARD_EMPTY
     from services.supplier_service import payment_due_date, ppn_mode_of
@@ -249,7 +250,7 @@ async def rakit(baris: List[Dict[str, Any]], *, entity_id: str, pemasok: Dict[st
     gudang = tujuan["warehouse"]
     po = {
         "id": po_id or new_id("po"),
-        "po_number": await next_doc_number("purchase_orders", "po_number", "PO-", entity_id=entity_id),
+        "po_number": "" if coba else await next_doc_number("purchase_orders", "po_number", "PO-", entity_id=entity_id),
         "po_type": po_type, "parent_po_id": (induk or {}).get("id", ""), "parent_po_number": (induk or {}).get("po_number", ""),
         "supplier_id": pemasok["id"], "supplier_name": pemasok["name"], "supplier_contact": pemasok["contact"], "supplier_npwp": pemasok["npwp"],
         "warehouse_id": gudang["id"], "warehouse_name": gudang.get("name", ""), "warehouse_city": gudang.get("city", ""),

@@ -66,7 +66,7 @@ export default function IntercoReturnRollsModal({ ret, onClose, onDone }) {
                 <p className="mb-2 text-fs-14 font-semibold">{l.product_name || l.sku}
                   <span className={`ml-2 text-fs-12 font-normal ${total + 0.01 < Number(l.quantity) ? "text-kn-warning-text" : "text-kn-text-2"}`} data-testid={`interco-ret-roll-total-${i}`}>
                     dipilih {formatQty(total)} dari {formatQty(l.quantity)} {l.unit}</span></p>
-                <ResponsiveTable testId={`interco-ret-roll-tabel-${i}`} what="roll" rows={l.rolls} rowKey="roll_id" empty="Tidak ada roll yang bisa menggantikan."
+                <ResponsiveTable testId={`interco-ret-roll-tabel-${i}`} terpilih={(r) => mine.includes(r.roll_id)} what="roll" rows={l.rolls} rowKey="roll_id" empty="Tidak ada roll yang bisa menggantikan."
                   columns={[
                     { key: "roll_no", header: "Roll", render: (r) => (
                       <label className="inline-flex cursor-pointer items-center gap-2 font-semibold">

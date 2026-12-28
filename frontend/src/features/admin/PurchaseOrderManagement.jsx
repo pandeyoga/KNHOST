@@ -17,6 +17,7 @@ import POCreateMenu from "./po/POCreateMenu";
 import POListToolbar, { PAYMENT_KEYS, PO_TABS } from "./po/POListToolbar";   // pola UI 16 Nov — kartu + bilah daftar
 import DetailPopup from "../../components/DetailPopup";
 import POAmendModal from "./po/POAmendModal";
+import { kabarPoBahan } from "../purchasing/makloon/MkoPoBahan";
 import MakloonWizard from "../purchasing/makloon/MakloonWizard";   // MP-T2 (K-59) — satu wizard untuk dua pintu
 import ErrorNotice from "../../components/ErrorNotice";
 import OkNotice from "../../components/OkNotice";
@@ -304,7 +305,8 @@ export default function PurchaseOrderManagement({ user, selectedEntity, onApprov
           selectedEntity={selectedEntity}
           prefill={{ payload: { mode: makloonMode } }}
           onClose={() => setMakloonMode(null)}
-          onSaved={() => { setMakloonMode(null); setNotice("Order makloon dibuat. Lihat di tab Order Makloon."); }}
+          onSaved={(o) => { setMakloonMode(null); fetchPOs();
+            if (kabarPoBahan(o)) setError(kabarPoBahan(o)); else setNotice("Order makloon dibuat. Lihat di tab Order Makloon."); }}
           onError={setError}
         />
       )}

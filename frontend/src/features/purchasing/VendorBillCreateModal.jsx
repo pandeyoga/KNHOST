@@ -233,7 +233,7 @@ export default function VendorBillCreateModal({ open, pos, selectedEntity, onClo
                         {r.product_name}</p>
                       <p className="text-fs-12 text-kn-text-2 truncate">{r.sku}{r.line_code ? ` · lini ${r.line_code}` : ""} · harga PO {formatCurrency(r.po_price)} · sudah ditagih {formatQty(r.already_billed_qty)}</p>
                       {r.same_product_lines > 1 && (
-                        <p data-testid={`vb-item-dup-${i}`} className="text-fs-12 font-semibold text-amber-600">
+                        <p data-testid={`vb-item-dup-${i}`} className="text-fs-12 font-semibold text-kn-warning-text">
                           Produk ini ada di {r.same_product_lines} baris PO — tagihan dicocokkan ke baris #{r.line_no}</p>)}
                     </div>
                     <span className="text-fs-12 tabular-nums text-right">{formatQty(r.ordered_qty)}</span>
@@ -247,7 +247,7 @@ export default function VendorBillCreateModal({ open, pos, selectedEntity, onClo
                       className="field text-right" placeholder="harga" disabled={!r.include} />
                     <div className="flex flex-col gap-0.5">
                       <MatchBadge status={r.include && r.billed > 0 ? r.status : "ok"} />
-                      {r.include && r.priceVar && <span className="text-fs-12 text-amber-600 tabular-nums">{r.pvar > 0 ? "+" : ""}{formatDecimal(r.pvar, 1)}%</span>}
+                      {r.include && r.priceVar && <span className="text-fs-12 text-kn-warning-text tabular-nums">{r.pvar > 0 ? "+" : ""}{formatDecimal(r.pvar, 1)}%</span>}
                     </div>
                   </div>
                 ))}
@@ -257,7 +257,7 @@ export default function VendorBillCreateModal({ open, pos, selectedEntity, onClo
               {/* Match summary + totals */}
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-kn-divider px-3 py-2.5 bg-kn-neutral-soft">
                 <div className="flex flex-wrap items-center gap-2" data-testid="vb-overall-match">
-                  <OIcon size={15} className={overall === "matched" ? "text-green-600" : overall === "warning" ? "text-amber-500" : "text-red-500"} />
+                  <OIcon size={15} className={overall === "matched" ? "text-kn-success-text" : overall === "warning" ? "text-kn-warning-text" : "text-kn-danger"} />
                   <span className={`status-pill ${oCls}`}>{oLabel}</span>
                   <span className="text-fs-12 text-kn-text-2" data-testid="vb-tolerance-note">toleransi qty {formatDecimal(qTol)}% · harga ±{formatDecimal(pTol)}%{vTol > 0 ? ` · selisih ≤ ${formatCurrency(vTol)} diabaikan` : ""}</span>
                 </div>

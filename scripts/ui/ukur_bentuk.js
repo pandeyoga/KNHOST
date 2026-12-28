@@ -44,10 +44,12 @@ function ukur(jendela) {
   } else if (!/gagal ditampilkan/.test(document.body.innerText)) {
     catat("latar halaman", gaya(document.body).backgroundColor === PAGE, gaya(document.body).backgroundColor);
   } else catat("layar terbuka", false, "Layar ini gagal ditampilkan");
-  for (const t of akar.querySelectorAll("table:not(.kn-tabel-polos)")) {
+  // Tabel data berkepala biru tua; tabel lain (kalender, pratinjau dokumen) justru tidak boleh kena warna itu (T-21). Tanpa pengecualian.
+  for (const t of akar.querySelectorAll("table")) {
     const th = [...t.querySelectorAll(":scope > thead > tr > th")].filter(tampak);
-    if (!th.length || t.closest(".rdp, .kn-kalender, .leaflet-container")) continue;
-    catat("kepala tabel", th.every((x) => gaya(x).backgroundColor === HEAD), dekat(t));
+    if (!th.length) continue;
+    const data = t.matches(".data-table") || !!t.querySelector(":scope > thead.kn-kepala-baris");
+    catat("kepala tabel", data ? th.every((x) => gaya(x).backgroundColor === HEAD) : !th.some((x) => gaya(x).backgroundColor === HEAD), dekat(t));
   }
   for (const i of akar.querySelectorAll('input[placeholder^="Cari"], input[type="search"]')) {
     if (!tampak(i) || i.closest('[role="listbox"], .kn-select-isi')) continue;

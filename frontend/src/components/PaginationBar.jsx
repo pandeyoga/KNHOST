@@ -10,6 +10,7 @@
  *  - testId  (prefix data-testid, default "pager")
  *  - pageSizeOptions (default [20, 50, 100])
  *  - label   (kata benda entitas, mis. "roll", "order")
+ *  - catatan (opsional) kalimat pendek di sebelah jumlahnya, mis. "3 dipilih, 2 di halaman lain"
  *  - exportConfig (opsional → memunculkan tombol Unduh CSV):
  *      {
  *        columns:  [{ key, header, type?, get? }]   // lihat utils/csvExport.js
@@ -72,6 +73,7 @@ export default function PaginationBar({
   testId = "pager",
   pageSizeOptions = [20, 50, 100],
   label = "data",
+  catatan = "",
   exportConfig = null,
   exportSpec = null,
 }) {
@@ -161,6 +163,7 @@ export default function PaginationBar({
             <><span className="sr-only">Menampilkan </span>{from}–{to} dari {total} {label}</>
           )}
         </span>
+        {catatan && <span data-testid={`${testId}-catatan`} className="kn-pager-info mr-auto font-semibold text-kn-action" role="status">{catatan}</span>}
 
         <div className="kn-pager-tools">
           {exportSpec ? (

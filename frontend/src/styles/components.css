@@ -65,13 +65,13 @@
 
 /* Tombol di dalam baris tabel selalu ukuran kecil (28 px) supaya baris tetap 40 px. */
 @media (min-width: 641px) {
-  table tbody td :is(.primary-button, .secondary-button, .danger-button, .ghost-button, .btn-primary, .btn-secondary, .btn-danger):not(.btn-touch) {
+  table tbody :where(tr:not(.rt-state-row)) > td :is(.primary-button, .secondary-button, .danger-button, .ghost-button, .btn-primary, .btn-secondary, .btn-danger):not(.btn-touch) {
     min-height: var(--control-h-sm); padding: 0 10px; font-size: 12px; line-height: 16px; border-radius: 8px;
   }
   table tbody td .icon-button:not(.btn-touch) { width: var(--control-h-sm); height: var(--control-h-sm); border-radius: 8px; }
   /* Tombol biasa di baris: biru lembut tanpa bayangan, supaya terbaca sebagai aksi baris, bukan kotak kosong. */
-  table tbody td :is(.secondary-button, .btn-secondary):not(:disabled) { background: var(--kn-action-soft); border-color: transparent; box-shadow: none; color: var(--kn-tile-icon); }
-  table tbody td :is(.secondary-button, .btn-secondary):not(:disabled):hover { border-color: var(--kn-action); }
+  table tbody :where(tr:not(.rt-state-row)) > td :is(.secondary-button, .btn-secondary):not(:disabled) { background: var(--kn-action-soft); border-color: transparent; box-shadow: none; color: var(--kn-tile-icon); }
+  table tbody :where(tr:not(.rt-state-row)) > td :is(.secondary-button, .btn-secondary):not(:disabled):hover { border-color: var(--kn-action); }
 }
 /* HP: sasaran tekan minimal 44 px. */
 @media (max-width: 640px) {
@@ -419,7 +419,7 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 .badge-orange { background: rgba(255,149,0,0.12);  color: #A05000; }
 .badge-purple { background: rgba(175,82,222,0.12); color: #6B1EA0; }
 .badge-blue   { background: rgba(0,122,255,0.10);  color: #004099; }
-.badge-muted  { background: rgba(142,142,147,0.1); color: #6B6B73; }
+.badge-muted  { background: var(--kn-neutral-soft); color: var(--kn-neutral); }
 .badge-red    { background: rgba(255,59,48,0.10);  color: #C62828; }
 .badge-teal   { background: rgba(48,176,199,0.12); color: #0B6E7F; }
 
@@ -427,7 +427,7 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 .pill-danger  { background: rgba(255,59,48,0.10);  color: #C62828; }
 .pill-warning { background: rgba(255,149,0,0.10);  color: #A05000; }
 .pill-success { background: rgba(52,199,89,0.10);  color: #1A7A3A; }
-.pill-muted   { background: rgba(142,142,147,0.1); color: #6B6B73; }
+.pill-muted   { background: var(--kn-neutral-soft); color: var(--kn-neutral); }
 /* FASE F — status informatif (mis. permintaan sample "terkirim ke supplier"). */
 .pill-info    { background: rgba(0,122,255,0.10);  color: #0058CC; }
 .pill-purple  { background: rgba(107,33,154,0.10); color: #6B219A; }
@@ -457,7 +457,7 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 .form-row-3col { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
 @media (max-width: 700px) { .form-row-3col { grid-template-columns: 1fr; } }
 .form-actions { display: flex; justify-content: flex-end; gap: 10px; padding-top: 8px; }
-.req { color: #FF3B30; }
+.req { color: var(--kn-danger-text); }
 /* === TAB — satu bentuk: teks tebal abu, aktif biru dengan garis bawah 2 px === */
 .tab-bar { display: flex; gap: 2px; flex-wrap: wrap; border-bottom: 1px solid var(--kn-line); margin-bottom: 12px; }
 .tab-button {
@@ -466,7 +466,7 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
   background: transparent; border: 0; border-bottom: 2px solid transparent; cursor: pointer;
   transition: color .14s ease, border-color .14s ease;
 }
-.tab-button:hover:not(:disabled) { color: var(--kn-action); }
+.tab-button:hover:not(:disabled, .active) { color: var(--kn-text); }   /* biru hanya milik tab yang aktif (T-17, T-27) */
 .tab-button.active { color: var(--kn-action); border-bottom-color: var(--kn-action); }
 .tab-badge {
   display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px;
@@ -605,23 +605,24 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 .view-container { display: flex; flex-direction: column; gap: 12px; }
 
 /* === TABEL — kepala biru tua bertulisan putih (dipilih pemilik 27 Des 2026), baris 42 px satu baris teks, belang tipis ===
-   Aturan kepala di bawah berlaku untuk SEMUA tabel di layar dan jendela; cetakan dan pratinjau dokumen memakai `.kn-tabel-polos`. */
+   Kepala biru tua hanya milik tabel DATA: kelas `.data-table` (dipasang ResponsiveTable). `<table>` lain (kalender, pratinjau dokumen)
+   tidak diwarnai dari sini; dulu semua `<table>` kena, jadi nama hari di kalender tidak terbaca (T-21, INV-UI-19). */
 .table-wrap, .table-container { width: 100%; max-width: 100%; overflow-x: auto; background: var(--kn-surface); }
 .data-table { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 18px; color: var(--kn-text); }
 .data-table thead th {
   position: sticky; top: 0; z-index: 1; background-color: var(--kn-head); text-align: left; white-space: nowrap;
   padding: 11px 10px; font-size: 12.5px; line-height: 16px; font-weight: 700; color: var(--kn-head-text);
 }
-/* Daftar isian yang disusun dengan kisi (bukan <table>), mis. baris biaya: kepalanya sama. */
-.kn-kepala-baris { background: var(--kn-head); color: var(--kn-head-text); font-size: 12.5px; line-height: 16px; font-weight: 700; }
+/* Daftar isian yang disusun dengan kisi (mis. baris biaya) dan lembar isian per sel: kepalanya sama. */
+.kn-kepala-baris, .kn-kepala-baris th { background: var(--kn-head); color: var(--kn-head-text); font-size: 12.5px; line-height: 16px; font-weight: 700; }
 /* Pemisah kolom: garis pendek di tengah kepala. */
-:where(#root, [role="dialog"], .m-shell) :where(table:not(.kn-tabel-polos) > thead > tr) > th + th {
+:where(.data-table > thead > tr) > th + th {
   background-image: linear-gradient(var(--kn-head-line), var(--kn-head-line)); background-size: 1px 16px; background-position: 0 50%; background-repeat: no-repeat;
 }
 /* Tombol urut, bantuan, dan ikon di kepala ikut putih. */
-table:not(.kn-tabel-polos) > thead > tr > th :is(button, a, svg, span, label):not(input) { color: inherit; }
-table:not(.kn-tabel-polos) > thead > tr > th :is(button, a) { border-color: transparent; background-color: transparent; box-shadow: none; }
-table:not(.kn-tabel-polos) > thead > tr > th :is(button, a):focus-visible { outline-color: #fff; }
+.data-table > thead > tr > th :is(button, a, svg, span, label):not(input) { color: inherit; }
+.data-table > thead > tr > th :is(button, a) { border-color: transparent; background-color: transparent; box-shadow: none; }
+.data-table > thead > tr > th :is(button, a):focus-visible { outline-color: var(--kn-head-text); }
 :where(.data-table tbody tr) { background-color: var(--kn-surface); }
 :where(.data-table tbody tr:nth-child(even)) { background-color: var(--kn-zebra); }
 .data-table tbody td { height: var(--row-h); padding: 4px 10px; border-bottom: 1px solid var(--kn-row); vertical-align: middle; }
@@ -667,12 +668,6 @@ table:not(.kn-tabel-polos) > thead > tr > th :is(button, a):focus-visible { outl
 }
 
 .text-muted { color: var(--kn-text-2); }   /* FIX-4 — dulu #8E8E93 (3,26:1) */
-
-/* Keadaan kosong/memuat lama — rupa sama dengan `EmptyState` (tanpa kotak putus-putus). Layar baru memakai komponennya. */
-.empty-state, .loading-state {
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
-  padding: 32px 16px; text-align: center; color: var(--kn-text-2); font-size: 13px; line-height: 18px;
-}
 
 .feature-badge {
   display: inline-flex; align-items: center; gap: 4px;
@@ -724,13 +719,10 @@ table:not(.kn-tabel-polos) > thead > tr > th :is(button, a):focus-visible { outl
    diseragamkan hanya bawaan yang dulu berbeda-beda (padding, perataan, header).
    ══════════════════════════════════════════════════════════════════════════ */
 :where(#root) table { border-collapse: collapse; }
-/* Tabel biasa memakai rupa yang sama dengan `.data-table` (rancangan Des 2026). */
+/* Tabel polos (pratinjau dokumen, lembar isian): jarak sel saja, tanpa warna. Warna kepala hanya untuk `.data-table`. */
 :where(#root table) :where(th, td) { padding: 6px 10px; vertical-align: middle; }
-:where(:is(#root, [role="dialog"]) table thead) th {
-  text-align: left; white-space: nowrap; font-size: 12.5px; font-weight: 700;
-  color: var(--kn-head-text); background-color: var(--kn-head);
-}
-#root table.kn-tabel-polos thead th { color: var(--kn-text-2); background: none; border-bottom: 1px solid var(--kn-divider); }
+/* Juga saat ia berada di dalam baris tabel data (pratinjau barang sebuah tagihan). */
+:is(#root, [role="dialog"]) table.kn-tabel-polos thead th { color: var(--kn-text-2); background: none; border-bottom: 1px solid var(--kn-divider); }
 :where(#root table tbody) tr { border-bottom: 1px solid var(--kn-row); }
 :where(#root table) :where(td.text-right, th.text-right, td.tabular-nums, td.font-mono) { white-space: nowrap; }
 :where(#root table) :where(th.text-right, td.text-right) { text-align: right; }
@@ -739,7 +731,7 @@ table:not(.kn-tabel-polos) > thead > tr > th :is(button, a):focus-visible { outl
 #root table tr.kn-pager-row td { padding: 0 12px; background: var(--kn-side); border-top: 1px solid var(--kn-divider); }
 
 /* Dropdown ber-portal (Radix Select/Popover/Menu) selalu DI ATAS pop-up mana pun
-   (pop-up kini ditumpuk dinamis mulai z 1000 oleh utils/overlayStack.js). */
+   (pop-up kini ditumpuk dinamis mulai z 1000 oleh utils/lapisan.js). */
 [data-radix-popper-content-wrapper] { z-index: 100000 !important; }
 
 /* Pop-up: isi tidak boleh meluber ke kolom sebelah / keluar layar (keluhan "tumpang tindih"). */
@@ -812,7 +804,7 @@ table:not(.kn-tabel-polos) > thead > tr > th :is(button, a):focus-visible { outl
   border: 1px solid var(--kn-button-border); border-radius: 999px; background: var(--kn-surface); color: var(--kn-neutral);
   font-size: 12px; font-weight: 600; white-space: nowrap; transition: background-color .15s, border-color .15s, color .15s;
 }
-.filter-chip:hover { border-color: var(--kn-action); color: var(--kn-action); }
+.filter-chip:hover:not(.active) { border-color: var(--kn-field-border); background: var(--kn-side); color: var(--kn-text); }
 .filter-chip.active { background: var(--kn-action-soft); border-color: var(--kn-action); color: var(--kn-action); }
 .filter-chip-count {
   min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--kn-neutral-soft); color: var(--kn-text-2);
@@ -842,6 +834,8 @@ table:not(.kn-tabel-polos) > thead > tr > th :is(button, a):focus-visible { outl
 .rt-foot > .kn-pager { padding: 0; }
 .rt .kn-pager:not(.rt-foot > .kn-pager, td .kn-pager) { padding: 8px 12px; border-top: 1px solid var(--kn-line); background: var(--kn-side); }
 .rt .data-table tr.rt-clickable { cursor: pointer; }
+/* Baris yang bisa ditekan membuka rincian: nomor atau namanya biru seperti tautan (kelas `rt-buka` dipasang ResponsiveTable). */
+.rt .data-table tr.rt-clickable > td.rt-buka, .rt .data-table tr.rt-clickable > td.rt-buka :is(b, strong, .font-bold, .font-semibold, .font-medium):not(.kn-badge *, button *, [class*="text-kn-"]) { color: var(--kn-action); font-weight: 600; }
 .rt .data-table tr.rt-clickable:focus-visible { outline: 2px solid var(--kn-focus); outline-offset: -2px; }
 .rt .data-table td { max-width: var(--rt-cell-max, 260px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rt .data-table tbody tr.rt-active, .rt-card.rt-active { background: var(--kn-action-soft); }
@@ -898,16 +892,12 @@ thead .col-sticky-end { background-color: var(--kn-head); z-index: 2; }
 .entity-gated-note { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 8px 12px; font-size: 12px;
   line-height: 16px; color: var(--kn-text); background: var(--kn-neutral-soft); border: 1px solid var(--kn-divider);
   border-radius: var(--r-md, 10px); }
-/* Kosong, memuat, galat: tetap berbentuk tabel. Garis baris samar di belakang pesannya, setinggi daftar yang pendek. */
-.rt-mode-table .rt-state {
-  display: grid; align-content: center; min-height: 336px;
-  background: radial-gradient(closest-side, var(--kn-surface) 58%, transparent) center / 720px 300px no-repeat, repeating-linear-gradient(var(--kn-surface) 0 41px, var(--kn-row) 41px 42px);
-}
+/* Kosong, memuat, galat: tetap berbentuk tabel. Tingginya lima baris (bukan setengah layar) dengan garis baris samar di kiri dan kanan;
+   kalimatnya di atas alas putih, jadi tidak pernah tertimpa garis (T-38). Bentuk kalimat dan ikonnya milik `.kn-empty` (standard.css). */
+.rt-state { display: grid; place-items: center; overflow: hidden; }
+.rt-mode-table .rt-state { min-height: 210px; background: repeating-linear-gradient(var(--kn-surface) 0 41px, var(--kn-row) 41px 42px); }
 :is(.section-card, .kn-modal-card, .kn-detail-frame, .kn-jendela-panel) .rt-mode-table .rt-state { min-height: 168px; }
-.rt-state .kn-empty-icon { width: 52px; height: 52px; border: 1px solid var(--kn-tile); border-radius: 14px; background: var(--kn-action-soft); color: var(--kn-action); }
-.rt-state .kn-empty-icon svg { width: 24px; height: 24px; }
-.rt-state .kn-empty-title { font-size: 16px; line-height: 24px; }
-.rt-state { padding: 20px 16px; text-align: center; color: var(--kn-text-2); font-size: 13px; }
+.rt-mode-table .rt-state > .kn-empty { min-height: 126px; padding: 8px 24px; background: var(--kn-surface); box-shadow: 0 0 20px 20px var(--kn-surface); }
 .rt-cards { display: grid; grid-template-columns: minmax(0, 1fr); }
 .rt-card { display: grid; gap: 2px; min-width: 0; padding: 10px 14px; background: var(--kn-surface); border-bottom: 1px solid var(--kn-row); }
 .rt-card:last-child { border-bottom: 0; }
@@ -1223,7 +1213,9 @@ button.kn-tree-toggle:hover, button.kn-tree-toggle:focus-visible { background: v
 .kn-papan-kepala { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; padding: 0 12px; background: var(--kn-head); color: var(--kn-head-text); font-size: 12.5px; font-weight: 700; }
 .kn-papan-jumlah { flex: none; min-width: 24px; padding: 2px 7px; border-radius: 999px; background: var(--kn-head-line); font-size: 12px; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
 .kn-papan-isi { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 8px; min-height: 120px; padding: 8px; }
-.kn-papan-nol .kn-papan-isi { min-height: 220px; }
+.kn-papan-nol .kn-papan-isi { min-height: 120px; }
+.kn-papan-gulir { max-height: min(70vh, 760px); overflow-y: auto; }
+.kn-papan-lagi { padding: 0 8px 8px; text-align: center; }
 .kn-papan-slot { display: grid; place-items: center; height: 64px; border: 1px dashed var(--kn-line); border-radius: 10px; font-size: 13px; color: var(--kn-text-2); }
 
 /* Antrean meja yang kosong: kotaknya tetap ada, ringkas, dengan nama dan angka 0 (pemilik 26 Des, U-8). */

@@ -506,8 +506,9 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
                     onValueChange={(v) => setHead((p) => ({ ...p, supplier_id: v, supplier_name: suppliers.find((s) => s.id === v)?.name || "" }))}
                     options={supOpts} />
                 </Field>
-                <Field label="Harga Beli Bahan (Rp/unit)">
+                <Field label={`Harga beli bahan per ${head.material_unit || "satuan"}`}>
                   <MoneyInput testId="wizard-material-price" className="field" value={head.material_price}
+                    hint="Kosong = memakai kontrak atau harga terakhir pemasoknya"
                     onChange={(v) => setHead((p) => ({ ...p, material_price: v }))} />
                 </Field>
               </>
@@ -591,6 +592,7 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
                     <div key={x.kunci} className="flex flex-wrap items-center gap-2 text-fs-13" data-testid={`wizard-syarat-${x.kunci}`}>
                       <span className="min-w-0 flex-1">{x.pesan}</span>
                       {x.kunci === "purpose" && <button type="button" className="secondary-button" onClick={() => setStage(1)}>Isi peruntukan</button>}
+                      {x.kunci === "po_bahan" && <button type="button" className="secondary-button" data-testid="wizard-betulkan-bahan" onClick={() => setStage(1)}>Betulkan bahan</button>}
                     </div>
                   )))}
                 </div>
