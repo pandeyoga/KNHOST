@@ -15,8 +15,8 @@ roll, atau bertermin lain. MERAH bila, di `backend/routers` dan `backend/service
  [11] angka uang ditulis di dalam kalimat jejak harga (`explain`, `sourcing_explain`): pakai `harga_beli.langkah(teks, harga, per)`, yang angkanya
       isian sendiri;
  [12] dasar PPN dokumen pembelian dibaca mentah (`po.get("price_includes_ppn")`): pakai `harga_beli.dasar_ppn(po)`, yang tahu PO tanpa PPN dan PO lama;
- [13] retur beli disisipkan ke `purchase_returns` tanpa nilainya dari `retur_tanpa_harga.hitung` (harga yang belum diketahui = kosong dan
-      bertanda, bukan 0);
+ [13] retur beli disisipkan ke `purchase_returns` tanpa nilainya dari `retur_tanpa_harga.hitung` atau penilai retur ber-PO (`hargai`): harga yang
+      belum diketahui bertanda `harga_belum_diisi`, bukan 0 yang terlihat sah;
  [14] pintu di `WAJIB` tidak lagi memanggil pagarnya: persetujuan, pembukuan, dan jurnal retur beli memeriksa `wajib_berharga`; revisi PO menjadi
       tanpa PPN memakai penyama harga yang sama dengan PO baru (`samakan_ppn`);
   [8] kode pembelian mengganti jumlah kosong atau 0 dengan angka lain (`float(x.get("quantity") or 0) or sisa`): kosong = ditolak;
@@ -164,7 +164,7 @@ def pindai_py(sumber: str, rel: str) -> List[Tuple[int, str, int]]:
             if isinstance(a, ast.Attribute) and a.attr in ("insert_one", "insert_many") and not merakit and (
                     _nama(a.value) == "purchase_orders" or (isinstance(a.value, ast.Subscript) and _teks(a.value.slice) == "purchase_orders")):
                 out.append((1, f.name, n.lineno))
-            if isinstance(a, ast.Attribute) and a.attr in ("insert_one", "insert_many") and _nama(a.value) == "purchase_returns" and not any(_nama(p.func) == "hitung" for p in panggil):
+            if isinstance(a, ast.Attribute) and a.attr in ("insert_one", "insert_many") and _nama(a.value) == "purchase_returns" and not any(_nama(p.func) in ("hitung", "hargai") for p in panggil):
                 out.append((13, f.name, n.lineno))
             if rel in BELI and isinstance(a, ast.Attribute) and a.attr == "get" and n.args and _teks(n.args[0]) == "price" and _barang(a.value):
                 out.append((2, f.name, n.lineno))
