@@ -722,7 +722,7 @@ async def batal_dari_mutasi(bill: Dict[str, Any], alasan: str, actor: Dict[str, 
     return safe_doc(baru)
 
 
-_KOLOM_PEMASOK = ("id", "code", "name", "default_expense_account_code", "payment_term_code", "status_pkp")
+_KOLOM_PEMASOK = ("id", "code", "name", "default_expense_account_code", "payment_term_code")
 
 
 async def meta(entity_id: str) -> Dict[str, Any]:

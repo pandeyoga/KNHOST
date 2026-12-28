@@ -12,6 +12,7 @@ import KNDatePicker from "../../components/KNDatePicker";
 import { Field } from "../rnd/RndField";
 import { mktApi, fmtN } from "./marketingShared";
 import useIntentKey from "../../hooks/useIntentKey";
+import { niatBerkas } from "../purchasing/aksiTagihan";
 import { todayWib } from "../../utils/formatters";
 import { BudgetCheckNotice } from "../../components/BudgetCheckNotice";
 
@@ -63,21 +64,27 @@ export function BillForm({ campaign, onClose, onDone }) {
   const [f, setF] = useState({ supplier_id: "", supplier_invoice_no: "", bill_date: today(), due_date: "", description: "", amount: "", ppn_amount: "" });
   const [bukti, setBukti] = useState([]);   // PP-12 — bukti tagihan (wajib bila PT-nya mengatur begitu)
   const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
+  const [tersimpan, setTersimpan] = useState(null);
   const intent = useIntentKey("mvb");
+  const intentBukti = useIntentKey("vb-bukti");
   useEffect(() => { mktApi.vendorOptions().then(setVendors).catch(() => setVendors([])); }, []);
   const set = (k, v) => setF((s) => ({ ...s, [k]: v }));
   const submit = async () => {
     setBusy(true); setErr("");
     const body = { ...f, amount: Number(f.amount || 0), ppn_amount: Number(f.ppn_amount || 0) };
     try {
-      const b = await intent.send(body, (k) => mktApi.createBill(campaign.id, body, k));
-      for (const file of bukti) await mktApi.uploadBukti(b.id, file);
+      const b = tersimpan || await intent.send(body, (k) => mktApi.createBill(campaign.id, body, k));
+      if (bukti.length) setTersimpan(b);   // buktinya gagal terunggah: tekan lagi mengunggah sisanya, tidak membuat tagihan kedua
+      for (const file of bukti) {
+        await intentBukti.send(niatBerkas(b.id, file), (k) => mktApi.uploadBukti(b.id, file, k));
+        setBukti((l) => l.filter((x) => x !== file));
+      }
       onDone();
     } catch (e) { setErr(errText(e, "Gagal membuat tagihan.")); } finally { setBusy(false); }
   };
   return (
     <FormModal open title="Tagihan vendor kampanye" subtitle="Baru masuk pembukuan sebagai hutang sesudah disetujui." icon={Plus}
-      onClose={onClose} onSubmit={submit} busy={busy} error={err} submitLabel="Ajukan tagihan" testId="mkt-bill-modal" submitTestId="mkt-bill-submit" cancelTestId="mkt-bill-cancel">
+      onClose={tersimpan ? onDone : onClose} onSubmit={submit} busy={busy} error={err} submitLabel={tersimpan ? "Unggah buktinya lagi" : "Ajukan tagihan"} testId="mkt-bill-modal" submitTestId="mkt-bill-submit" cancelTestId="mkt-bill-cancel">
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <Field label="Vendor *"><KNSelect className="field w-full" value={f.supplier_id} onValueChange={(v) => set("supplier_id", v)} placeholder="Pilih vendor" data-testid="mkt-bill-vendor" options={vendors.map((v) => ({ value: v.id, label: v.name }))} /></Field>
         <Field label="Nomor invoice vendor"><input className="field w-full" value={f.supplier_invoice_no} onChange={(e) => set("supplier_invoice_no", e.target.value)} data-testid="mkt-bill-invoice" /></Field>

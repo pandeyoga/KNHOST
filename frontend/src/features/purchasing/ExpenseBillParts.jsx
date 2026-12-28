@@ -11,7 +11,8 @@ import { askConfirm } from "../../services/confirmService";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import AttachmentGallery from "../../components/AttachmentThumb";
 import apiErrorText from "../../utils/apiError";
-import { hapusBukti, unggahBukti } from "./aksiTagihan";
+import useIntentKey from "../../hooks/useIntentKey";
+import { hapusBukti, niatBerkas, unggahBukti } from "./aksiTagihan";
 import { Angka, KakiTotal } from "../finance/tabelUang";
 
 export const tagihanBiaya = (bill) => bill?.bill_type === "expense";
@@ -36,6 +37,7 @@ export function ExpenseBillLines({ bill }) {
 
 export function ExpenseBillAttachments({ bill, canUpload, onUploaded }) {
   const input = useRef(null);
+  const intent = useIntentKey("vb-bukti");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const list = (bill?.attachments || []).filter((a) => a && a.id && !a.is_deleted);
@@ -49,7 +51,7 @@ export function ExpenseBillAttachments({ bill, canUpload, onUploaded }) {
     if (!file) return;
     setBusy(true); setErr("");
     try {
-      await unggahBukti(bill.id, file);
+      await intent.send(niatBerkas(bill.id, file), (k) => unggahBukti(bill.id, file, k));
       onUploaded?.();
     } catch (ex) {
       setErr(apiErrorText(ex, "Lampiran belum bisa diunggah."));
@@ -60,7 +62,7 @@ export function ExpenseBillAttachments({ bill, canUpload, onUploaded }) {
     if (busy || !(await askConfirm({ title: `Hapus lampiran ${list[i].filename || "ini"}?`, confirmLabel: "Hapus", danger: true }))) return;
     setBusy(true); setErr("");
     try {
-      await hapusBukti(bill.id, list[i].id);
+      await intent.send({ bill: bill.id, hapus: list[i].id }, (k) => hapusBukti(bill.id, list[i].id, k));
       onUploaded?.();
     } catch (ex) {
       setErr(apiErrorText(ex, "Lampiran belum bisa dihapus."));

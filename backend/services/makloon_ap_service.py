@@ -384,8 +384,8 @@ async def match_invoice(mko_id: str, seq: int, data: Dict[str, Any], *, actor_na
 
     Selisih nilai jasa di faktur (tanpa PPN) terhadap nilai tagihan sesudah potongan klaim:
       * ≤ Rp 1 → pembulatan;
-      * beda kecil menurut `isi_tagihan.ambang` (PP-12: batas yang sama dengan tagihan dari PO, kecuali PT mengisi
-        `makloon.toleransi_selisih_faktur_pct` sendiri, dibaca pada tanggal faktur) → dicocokkan
+      * beda kecil menurut `isi_tagihan.ambang` (PP-12: batas rupiahnya sama dengan tagihan dari PO; persennya
+        `makloon.toleransi_selisih_faktur_pct`, dibaca pada tanggal faktur) → dicocokkan
         langsung; selisihnya dibagi ke roll hasil (stok → 1-1300, di mitra → 1-1350, sudah keluar → akun
         `makloon.selisih_harga_jasa`) dan menjadi hutang;
       * di atasnya → tanpa alasan ditolak (400); dengan alasan DIAJUKAN (`ajukan_selisih`) dan diputus pemegang

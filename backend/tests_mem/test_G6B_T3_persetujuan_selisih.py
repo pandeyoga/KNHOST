@@ -142,7 +142,7 @@ async def test_G6B_T3_U6_ditolak_lalu_boleh_ajukan_ulang(klien, orang, db):
     assert vb["invoice_variance_history"][-1]["status"] == "ditolak"
     assert (await db.makloon_orders.find_one({"id": mko}, {"_id": 0}))["steps"][0]["service_invoice_status"] == \
         "menunggu_faktur"
-    assert (await ajukan(klien, orang["pengaju"], mko, net=2_050_000, alasan=ALASAN)).status_code == 200
+    assert (await ajukan(klien, orang["pengaju"], mko, net=2_060_000, alasan=ALASAN)).status_code == 200   # PP-12: Rp 50.000 kini diabaikan
 
 
 async def test_G6B_T3_U7_tanpa_izin_setujui_403(klien, orang, db):

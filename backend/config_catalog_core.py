@@ -823,12 +823,12 @@ E("purchasing.bill_date_max_past_days", group="pembelian", section="tagihan", ty
   example="365 hari · hari ini 28 Des 2026, faktur bertanggal 1 Jan 2020 → ditolak",
   consumers=("services/isi_tagihan.py:tanggal_faktur",), risk="low")
 
-E("purchasing.bill_date_max_future_days", group="pembelian", section="tagihan", type="int", default=31, min=0, max=365, unit="hari",
+E("purchasing.bill_date_max_future_days", group="pembelian", section="tagihan", type="int", default=90, min=0, max=365, unit="hari",
   scopes=("global", "entity"), permission=("settings", "manage"), bertanggal=False,
   label="Tanggal tagihan paling jauh ke depan",
   help="Tagihan pemasok yang tanggalnya lebih jauh ke depan dari jumlah hari ini ditolak. Isi 0 = tidak dibatasi.",
   impact="Menaikkan angka ini mengizinkan faktur bertanggal maju dicatat lebih awal.",
-  example="31 hari · hari ini 28 Des 2026, faktur bertanggal 1 Jun 2027 → ditolak",
+  example="90 hari · hari ini 28 Des 2026, faktur bertanggal 1 Jun 2027 → ditolak",
   consumers=("services/isi_tagihan.py:tanggal_faktur",), risk="low")
 
 E("purchasing.bill_price_tolerance_percent", sensitif_baca=False,  # KF-T1 — dibaca layar semua pengguna
