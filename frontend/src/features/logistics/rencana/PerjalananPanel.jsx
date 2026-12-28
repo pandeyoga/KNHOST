@@ -5,6 +5,7 @@ import Button from "../../../components/Button";
 import DateRangeFilter from "../../../components/DateRangeFilter";
 import FilterSelect from "../../../components/FilterSelect";
 import { ListToolbar, SearchInput } from "../../../components/ListPageParts";
+import SaringanPt from "../../../components/SaringanPt";
 import PaginationBar, { propHalaman } from "../../../components/PaginationBar";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
@@ -39,6 +40,7 @@ export default function PerjalananPanel({ currentUser, canManage = false, canUpd
     <div className="grid gap-3" data-testid="perjalanan">
       <ListToolbar testId="perjalanan-bilah" count={`${h.total} perjalanan`}>
         <SearchInput value={cari} onChange={setCari} placeholder="Cari nomor, kendaraan, sopir, resi, atau toko" testId="perjalanan-cari" />
+        <SaringanPt />
         <FilterSelect value={status} onChange={(v) => setStatus(v || "")} ariaLabel="Status perjalanan" testId="perjalanan-status"
           options={STATUS.map(([key, label]) => ({ key, label, ...(key ? { count: jumlah[key] || 0 } : {}) }))} />
         <DateRangeFilter start={rentang.start} end={rentang.end} onChange={setRentang} testId="perjalanan-rentang" />

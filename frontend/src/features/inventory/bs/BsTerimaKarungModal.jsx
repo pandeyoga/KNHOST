@@ -65,8 +65,8 @@ export default function BsTerimaKarungModal({ open, onClose, entityId = "", onDo
     if (karung.some((k) => !k.product_id)) { setGalat("Pilih jenis BS untuk setiap karung."); return; }
     const body = { sumber, warehouse_id: wh, karung };
     if (sumber === "makloon") body.mko_id = mko;
+    else if (pemilik.tampil) Object.assign(body, pemilik.isian("entity_id"));
     else if (entityId && entityId !== "all") body.entity_id = entityId;
-    else Object.assign(body, pemilik.isian("entity_id"));
     if (catatan.trim()) body.catatan = catatan.trim();
     jalan.current = true; setSibuk(true); setGalat("");
     try {

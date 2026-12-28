@@ -26,6 +26,7 @@ import DocNumber, { docEntityId } from "../../components/DocNumber";   // FIX-8 
 import StatusBadge from "../../components/StatusBadge";   // FIX-8 — lencana baku
 import ListToolbar from "../../components/ListToolbar";
 import SearchInput from "../../components/SearchInput";
+import SaringanPt from "../../components/SaringanPt";
 import { warehouseOptions } from "./warehouseOptions";
 import SavedViewsMenu from "../../components/SavedViewsMenu";   // FIX-8 (K-B4-12) — tampilan tersimpan
 import usePagedRows from "../../hooks/usePagedRows";
@@ -357,6 +358,7 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
         </>
       )}>
         <SearchInput testId="outbound-search" value={q} onChange={setQ} placeholder="Cari pesanan, pelanggan, atau barang" />
+        <SaringanPt />
         <FilterSelect testId="outbound-status" ariaLabel="Status" value={filterStatus === "all" ? "" : filterStatus} onChange={(v) => setFilterStatus(v || "all")}
           options={Object.entries(FILTERS).map(([key, label]) => ({ key, label }))} />
         <FilterSelect testId="outbound-kind" ariaLabel="Jenis" value={kind === "all" ? "" : kind} onChange={(v) => setKind(v || "all")}

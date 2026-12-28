@@ -1,6 +1,6 @@
 /**
  * PemilikBarang — isian "Pemilik barang" (PT) untuk formulir yang barangnya belum ada di sistem (barang masuk manual, karung
- * BS, lot manual, kendaraan, kiriman retur). G3-A: akun yang bekerja per gudang tidak memilih PT di bilah atas, jadi PT
+ * BS, lot manual, kendaraan, kiriman retur). G3-A: di layar gudang bilah atas tidak memilih PT (T-41: untuk semua orang), jadi PT
  * disebut di formulirnya — hanya di sini. Barang yang sudah tercatat tidak perlu: PT-nya diambil dari rollnya.
  *
  *   const pemilik = usePemilikBarang();
@@ -17,8 +17,9 @@ import { entityFull } from "../utils/entityLabel";
 import KNSelect from "./KNSelect";
 
 export function usePemilikBarang({ hanyaPenugasan = false } = {}) {
-  const { lingkupGudang, entities } = useEntityScope();
-  const [nilai, setNilai] = useState("");
+  const { lingkupGudang, saringPt, entities } = useEntityScope();
+  const [pilihan, setNilai] = useState(null);
+  const nilai = pilihan ?? saringPt ?? "";   // T-41 — awalnya PT yang sedang disaring di layar gudang; tetap terlihat dan bisa diganti
   const opsi = (entities || []).filter((e) => e?.id && e.id !== "all" && e.status !== "archived" && !e.write_locked
     && (!hanyaPenugasan || allowedEntityIds().includes(e.id)));
   const tampil = Boolean(lingkupGudang) && opsi.length > 1;

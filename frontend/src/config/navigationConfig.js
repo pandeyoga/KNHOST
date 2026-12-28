@@ -318,6 +318,15 @@ export function resolveActiveNavId(activeView, currentNavId, role) {
   return currentNavId || "home";
 }
 
+/** T-41 — id menu yang lingkupnya gudang, bukan PT: seluruh grup Gudang & Logistik, dan Meja Gudang. */
+const NAV_GUDANG = new Set(["warehouse-admin-desk",
+  ...(NAV_STRUCTURE.find((e) => e.groupId === "gudang")?.items || []).filter((i) => !isNavHeading(i)).map((i) => i.id)]);
+
+/** Layar ini bekerja menurut gudang? Mengikuti menu yang disorot, jadi layar yang ada di dua menu ikut menu yang dibuka. */
+export function layarGudang(view, currentNavId, role) {
+  return Boolean(view) && NAV_GUDANG.has(resolveActiveNavId(view, currentNavId, role));
+}
+
 // ─── DEEP-LINK `?view=<viewId>` (FASE E-4) ────────────────────────────────────
 // Menerjemahkan satu `viewId` dari alamat menjadi tujuan navigasi lengkap
 // ({navId, view, tab}) SESUAI PERAN. Dipakai `hooks/useViewDeepLink.js`.

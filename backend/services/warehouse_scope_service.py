@@ -61,30 +61,36 @@ def dedicated_ids(warehouse: Dict[str, Any]) -> List[str]:
     return [str(x) for x in ids if str(x or "").strip()]
 
 
-def is_usable(warehouse: Dict[str, Any], entity_id: Optional[str]) -> bool:
-    """Boleh dipakai badan usaha `entity_id`?
+def _pts(entity_id: Any) -> List[str]:
+    """PT penilai sebagai daftar; kosong = tanpa batas PT. T-41 — di menu gudang peran per PT dinilai dari semua PT penugasannya."""
+    ids = [str(e or "").strip() for e in (entity_id if isinstance(entity_id, (list, tuple, set)) else [entity_id])]
+    return [] if "all" in ids else [e for e in ids if e]
+
+
+def is_usable(warehouse: Dict[str, Any], entity_id: Any) -> bool:
+    """Boleh dipakai badan usaha `entity_id` (satu PT, atau beberapa: cukup salah satu)?
 
     `""`/`None`/`"all"` = konteks gabungan (admin melihat semua) → semua gudang
     terlihat; pagar TULIS mode gabungan sudah ditangani `entity_write_guard`.
     """
-    eid = str(entity_id or "").strip()
-    if not eid or eid == "all":
+    pts = _pts(entity_id)
+    if not pts:
         return True
     if mode_of(warehouse) == SHARED:
         return True
-    return eid in dedicated_ids(warehouse)
+    return bool(set(pts) & set(dedicated_ids(warehouse)))
 
 
-def usable_query(entity_id: Optional[str]) -> Dict[str, Any]:
+def usable_query(entity_id: Any) -> Dict[str, Any]:
     """Filter Mongo "gudang yang boleh dipakai badan usaha ini".
 
     `sharing_mode` yang belum ada (`$exists: false`) ikut lolos — gudang lama
     bersifat bersama.
     """
-    eid = str(entity_id or "").strip()
-    if not eid or eid == "all":
+    pts = _pts(entity_id)
+    if not pts:
         return {}
-    return {"$or": [{"sharing_mode": {"$ne": DEDICATED}}, {"entity_ids": eid}]}
+    return {"$or": [{"sharing_mode": {"$ne": DEDICATED}}, {"entity_ids": pts[0] if len(pts) == 1 else {"$in": pts}}]}
 
 
 # ─── Label untuk layar ────────────────────────────────────────────────────────
@@ -105,7 +111,7 @@ def sharing_label(warehouse: Dict[str, Any], names: Optional[Dict[str, str]] = N
 
 
 def decorate(warehouse: Dict[str, Any], names: Optional[Dict[str, str]] = None,
-             active_entity_id: Optional[str] = None) -> Dict[str, Any]:
+             active_entity_id: Any = None) -> Dict[str, Any]:
     """Field turunan supaya layar tidak perlu menebak aturannya sendiri."""
     if not warehouse:
         return warehouse
@@ -120,7 +126,7 @@ def decorate(warehouse: Dict[str, Any], names: Optional[Dict[str, str]] = None,
     return w
 
 
-async def list_for_entity(entity_id: Optional[str], *, include_unusable: bool = False,
+async def list_for_entity(entity_id: Any, *, include_unusable: bool = False,
                           only_active: bool = False, include_test: bool = False) -> List[Dict[str, Any]]:
     """Daftar gudang untuk satu badan usaha (sudah didekorasi & terurut).
 
@@ -157,7 +163,7 @@ def _deny_message(warehouse: Dict[str, Any], entity_name: str,
             "atau ubah mode gudang di menu Gudang (Master) bila memang mau dipakai bersama.")
 
 
-async def assert_usable(warehouse_id: str, entity_id: Optional[str], *,
+async def assert_usable(warehouse_id: str, entity_id: Any, *,
                         action: str = "memakainya",
                         field_label: str = "Gudang", allow_inactive: bool = False) -> Dict[str, Any]:
     """Pastikan badan usaha aktif berhak memakai gudang ini. 404 / 403 yang jelas.
@@ -178,8 +184,7 @@ async def assert_usable(warehouse_id: str, entity_id: Optional[str], *,
         return safe_doc(wh)
     names = await entity_name_map()
     raise HTTPException(status_code=403,
-                        detail=_deny_message(wh, names.get(str(entity_id), str(entity_id)),
-                                             names, action))
+                        detail=_deny_message(wh, ", ".join(names.get(e, e) for e in _pts(entity_id)), names, action))
 
 
 async def assert_melayani(warehouse_id: str, pemilik: Iterable[str], *, action: str = "menaruh barangnya di sini",

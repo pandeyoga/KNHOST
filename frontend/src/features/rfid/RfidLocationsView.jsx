@@ -9,6 +9,7 @@ import MetricRow from "../../components/MetricRow";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import RowMenu from "../../components/RowMenu";
 import SearchInput from "../../components/SearchInput";
+import SaringanPt from "../../components/SaringanPt";
 import { useAppNav } from "../../context/AppNavContext";
 import useListSearch from "../../hooks/useListSearch";
 import { LIVE_HEAVY_MIN_MS } from "../../hooks/useLive";
@@ -125,6 +126,7 @@ export default function RfidLocationsView({ currentUser, selectedEntity }) {
       )}>
         <KNSelect data-testid="rfid-loc-wh" value={whId} onValueChange={setWhId} options={whOpts} className="field !w-[200px] max-w-full" placeholder="Gudang" aria-label="Gudang" />
         <SearchInput value={srch.q} onChange={srch.setQ} placeholder="Cari kode tag, barang, roll, atau bin" testId="rfid-loc-search" />
+        <SaringanPt />
       </ListToolbar>
       <ListLimitNote meta={locMeta} noun="tag" onMore={loadMore} loading={moreBusy} hint="pencarian hanya mencakup tag yang sudah dimuat." testId="rfid-loc-limit" />
       <ResponsiveTable testId="rfid-loc-table" rows={srch.pageRows} rowKey="tag_id" rowTestId={(i) => `rfid-loc-row-${i.tag_id}`} what="lokasi tag" loading={loading} error={error} onRetry={load}

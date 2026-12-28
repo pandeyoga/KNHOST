@@ -19,6 +19,8 @@ import MetricRow from "../../components/MetricRow";
 import PageTabs from "../../components/PageTabs";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import SearchInput from "../../components/SearchInput";
+import SaringanPt from "../../components/SaringanPt";
+import { useEntityScope } from "../../context/EntityScopeContext";
 import DecimalInput from "../../components/DecimalInput";
 import usePagedRows from "../../hooks/usePagedRows";
 import { apiErrorText } from "../../utils/apiError";
@@ -59,7 +61,7 @@ export default function StockBucketsView({ entities = [], currentUser }) {
   const [tab, setTab] = useState("board");
   const [q, setQ] = useState("");
   const [whFilter, setWhFilter] = useState("");
-  const [ownerFilter, setOwnerFilter] = useState("");
+  const { saringPt } = useEntityScope() || {};   // T-41 — PT pemilik disaring server, satu saringan untuk seluruh menu gudang
   const [board, setBoard] = useState([]);
   const [holds, setHolds] = useState([]);
   const [wips, setWips] = useState([]);
@@ -84,7 +86,7 @@ export default function StockBucketsView({ entities = [], currentUser }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [saringPt]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { load(); }, [load]);
 
@@ -93,8 +95,8 @@ export default function StockBucketsView({ entities = [], currentUser }) {
     const term = q.trim().toLowerCase();
     const hit = (r) => !term || [r.product_name, r.name, r.sku, r.warehouse_name, r.so_number, r.order_number, r.number, r.customer_name, r.ref_doc_id]
       .some((v) => String(v || "").toLowerCase().includes(term));
-    const seg = (r) => (!whFilter || r.warehouse_id === whFilter) && (!ownerFilter || (r.owner_entity_id || r.entity_id) === ownerFilter);
-    const narrowed = !!(whFilter || ownerFilter);
+    const seg = (r) => !whFilter || r.warehouse_id === whFilter;
+    const narrowed = !!whFilter;
     const sumSeg = (ws) => ws.reduce((t, w) => { Object.entries(w).forEach(([k, v]) => { if (k.endsWith("_qty") && typeof v === "number") t[k] = (t[k] || 0) + v; }); return t; }, {});
     return {
       board: board.map((p) => {
@@ -103,9 +105,9 @@ export default function StockBucketsView({ entities = [], currentUser }) {
       }).filter((p) => (!narrowed || p.warehouses.length) && hit(p)),
       holds: holds.filter((r) => hit(r) && seg(r)),
       wips: wips.filter((r) => hit(r) && seg(r)),
-      pending: pendingSo.filter((r) => hit(r) && (!ownerFilter || (r.entity_id || r.owner_entity_id) === ownerFilter) && (!whFilter || !r.warehouse_id || r.warehouse_id === whFilter)),
+      pending: pendingSo.filter((r) => hit(r) && (!whFilter || !r.warehouse_id || r.warehouse_id === whFilter)),
     };
-  }, [board, holds, wips, pendingSo, q, whFilter, ownerFilter]);
+  }, [board, holds, wips, pendingSo, q, whFilter]);
   const whOptions = useMemo(() => {
     const m = new Map();
     board.forEach((p) => (p.warehouses || []).forEach((w) => m.set(w.warehouse_id, w.warehouse_name || "Gudang tanpa nama")));
@@ -130,8 +132,8 @@ export default function StockBucketsView({ entities = [], currentUser }) {
     catch (e) { setError(e.response?.data?.detail || "Gagal menyelesaikan proses."); }
   };
 
-  const saring = Boolean(q.trim() || whFilter || ownerFilter);
-  const kosongkan = () => { setQ(""); setWhFilter(""); setOwnerFilter(""); };
+  const saring = Boolean(q.trim() || whFilter);
+  const kosongkan = () => { setQ(""); setWhFilter(""); };
   const n = { board: view.board.length, holds: view.holds.length, wip: view.wips.length, pending: view.pending.length };
   const kata = { board: "barang", holds: "tahanan", wip: "barang diproses", pending: "pesanan menunggu" }[tab];
   const umum = { loading, error: null, filtered: saring, onReset: kosongkan };
@@ -158,8 +160,7 @@ export default function StockBucketsView({ entities = [], currentUser }) {
         <SearchInput value={q} onChange={setQ} testId="sb-search" placeholder="Cari SKU, barang, gudang, atau pesanan" />
         <FilterSelect testId="sb-filter-warehouse" ariaLabel="Gudang" value={whFilter} onChange={setWhFilter}
           options={[{ key: "", label: "Semua gudang" }, ...whOptions.map((o) => ({ key: o.value, label: o.label }))]} />
-        <FilterSelect testId="sb-filter-owner" ariaLabel="PT pemilik" value={ownerFilter} onChange={setOwnerFilter}
-          options={[{ key: "", label: "Semua PT" }, ...entities.map((e) => ({ key: e.id, label: e.short_name || e.legal_name || e.name || "PT tanpa nama" }))]} />
+        <SaringanPt />
       </ListToolbar>
       <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="sb-error" />
 
@@ -202,6 +203,22 @@ function DaftarBarang({ rows, onBuka, aktif, ...umum }) {
 }
 
 /** Isi jendela rincian: semua kantong yang berisi, stok per gudang dan PT (dengan Tahan / Proses), lalu asal angka siap dijanjikan. */
+/** Janji stok dihitung per PT: barang milik beberapa PT memilih PT-nya di sini. */
+function AtpPerPt({ p, entities }) {
+  const pts = [...new Set((p.warehouses || []).map((w) => w.owner_entity_id).filter(Boolean))];
+  const [pilih, setPilih] = useState("");
+  const pt = pts.includes(pilih) ? pilih : pts[0];
+  return (
+    <>
+      {pts.length > 1 && (
+        <FilterSelect testId={`sb-atp-pt-${p.product_id}`} ariaLabel="PT pemilik" value={pt} onChange={setPilih} className="self-start"
+          options={pts.map((id) => ({ key: id, label: entities.find((e) => e.id === id)?.short_name || "PT lain" }))} />
+      )}
+      <AtpDetailPanel key={pt} productId={p.product_id} ownerEntityId={pt} />
+    </>
+  );
+}
+
 function RincianBarang({ p, entities, canManage, onOp }) {
   const isi = KANTONG.filter((k) => Number(p.totals?.[k.key] || 0) > 0);
   return (
@@ -232,7 +249,7 @@ function RincianBarang({ p, entities, canManage, onOp }) {
           { key: "on_hand_qty", header: "Stok fisik", align: "right", render: (w) => <Angka v={w.on_hand_qty} /> },
           { key: "atp_qty", header: "Siap dijanjikan", align: "right", render: (w) => <Angka v={w.atp_qty} tebal /> },
         ]} />
-      <AtpDetailPanel productId={p.product_id} ownerEntityId={p.warehouses?.[0]?.owner_entity_id} />
+      <AtpPerPt p={p} entities={entities} />
     </div>
   );
 }

@@ -14,6 +14,7 @@ import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
 import ListToolbar from "../../../components/ListToolbar";
 import SearchInput from "../../../components/SearchInput";
+import SaringanPt from "../../../components/SaringanPt";
 import { formatDate, formatQty } from "../../../utils/formatters";
 import ListLimitNote, { metaFromHeaders } from "../ListLimitNote";
 import SaringanKerja, { useSaringanKerja } from "../SaringanKerja";
@@ -57,6 +58,7 @@ export default function AkanDatang({ onTerima, testId = "akan-datang" }) {
     <div data-testid={testId}>
       <ListToolbar testId={`${testId}-bar`} count={rows ? `${formatQty(meta?.total ?? rows.length)} barang` : "Memuat…"}>
         <SearchInput value={cari} onChange={setCari} placeholder="Cari PO, pemasok, atau barang" testId={`${testId}-cari`} />
+        <SaringanPt />
         <SaringanKerja kerja={kerja} testId={`${testId}-saring`} />
       </ListToolbar>
       <ResponsiveTable testId={`${testId}-tabel`} rows={rows || []} rowKey="id" loading={rows === null} error={galat} onRetry={muat}

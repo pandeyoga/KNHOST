@@ -20,6 +20,15 @@ Gudang yang ditugaskan pada akun: `users.location_warehouse_ids`; kosong = semua
 gudang melihat semua lokasi, DEC-09). Dokumen yang tidak mencatat gudangnya dinilai dari kaitan fisiknya (tugas, surat
 jalan, roll) lewat `KLAUSA`; yang tidak berkaitan tetap dipagari PT penugasan.
 
+─── Menu Gudang & Logistik untuk peran lain (T-41, 28 Des 2026) ─────────────────────────────────────────────────────
+Kalimat pemilik: "gudang kan tidak per entitas". Di menu itu Admin, Manajer, Finance, Sales, dan peran lain juga bekerja menurut
+gudang: layarnya mengirim kepala `X-Lingkup-Kerja: gudang`, dan di pintu gudang permintaannya diperlakukan sama dengan orang
+gudang, dengan satu beda: PT-nya tetap hanya PT PENUGASAN akunnya (`EntityContext.menu_gudang`). Jadi tidak ada orang yang melihat
+PT baru. Layar Keuangan, Pembelian, dan Penjualan tidak mengirim kepala itu, jadi alamat yang sama tetap menurut PT di sana.
+* PT pemilik = saringan: `X-Lingkup-Kerja: gudang:<id PT>`. Hanya menyaring DAFTAR (GET), tidak pernah menjadi pagar.
+* Gudang = pilihan di bilah atas (`location_scope.view_for`). Semua daftar menyaring ke sana (`entity_scope.saring_tampilan`), untuk
+  orang gudang dan peran lain, supaya dua orang yang melihat gudang yang sama melihat isi yang sama.
+
 ─── Cara memakai (G3-B, G3-C, G4-A dan pintu gudang baru) ──────────────────────────────────────────────────────────
 1. Daftarkan awalan jalurnya di `PINTU_GUDANG`.
 2. Ambil `ctx = await entity_ctx(request)`; pakai pembantu yang sudah ada apa adanya — `resolve_work_scope`,
@@ -100,7 +109,14 @@ PINTU_BACA: Tuple[Tuple[str, str], ...] = (
     (r"/api/sales-orders/[^/]+$", "rincian pesanan yang barangnya ada di gudang"),
     (r"/api/purchase-orders/[^/]+$", "rincian pesanan pembelian yang barangnya datang ke gudang"),
 )
+#: T-41 — alamat bersama yang ikut lingkup gudang HANYA bila dipanggil dari menu Gudang & Logistik (kepala `X-Lingkup-Kerja`), supaya
+#: unduhannya memuat baris yang sama dengan layarnya. Koleksi di luar pekerjaan gudang tetap PT penugasan (`pt_terjangkau`).
+PINTU_DARI_MENU: Tuple[Tuple[str, str], ...] = (
+    (r"/api/export-center/(quick|preview|jobs)$", "unduhan daftar gudang"),
+)
+KEPALA_LINGKUP = "X-Lingkup-Kerja"
 _PINTU = [re.compile("^" + rx) for rx, _ in PINTU_GUDANG]
+_MENU = [re.compile("^" + rx) for rx, _ in PINTU_DARI_MENU]
 _BACA = [re.compile("^" + rx) for rx, _ in PINTU_BACA]
 #: Jalur yang cocok pola "satu dokumen" di atas tetapi sebenarnya daftar/ringkasan milik bagian lain.
 _BUKAN_PINTU = re.compile(r"^/api/(sales-orders/(stats|frequent-products|preview-)|"
@@ -122,18 +138,34 @@ def pintu_gudang(path: str, method: str = "GET") -> bool:
     return method.upper() in ("GET", "HEAD") and any(rx.search(p) for rx in _BACA) and not _BUKAN_PINTU.search(p)
 
 
+def lingkup_diminta(request: Any) -> Tuple[bool, str]:
+    """(dibuka dari menu Gudang & Logistik?, id PT penyaring atau "") dari kepala `X-Lingkup-Kerja`."""
+    isi = str((getattr(request, "headers", None) or {}).get(KEPALA_LINGKUP) or "").strip()
+    nama, _, pt = isi.partition(":")
+    return nama.strip().lower() == GUDANG, ("" if pt.strip() == "all" else pt.strip()[:80])
+
+
 async def siapkan(request: Any, user: Dict[str, Any]) -> None:
     """Dipanggil `dependencies.current_user` satu kali per permintaan: akun yang bekerja per gudang di pintu gudang boleh
     membaca dan menulis untuk semua PT aktif selama permintaan ini (dibaca `entity_scope.allowed_entities_for` dan
-    penjaga PT lain lewat `request_context.pt_gudang`). Selain itu catatannya dikosongkan.
+    penjaga PT lain lewat `request_context.pt_gudang`). T-41 — akun lain yang membukanya dari menu Gudang & Logistik: semua PT
+    PENUGASANNYA. Selain itu catatannya dikosongkan.
 
     Obrolan dokumen (`dokumen_kerja.konteks_sesi`) menaruh alamat pintu DOKUMENNYA di `request.state.pintu_dokumen`: yang
     dinilai lalu pintu itu."""
     import request_context
     dokumen = getattr(getattr(request, "state", None), "pintu_dokumen", "")
-    if bekerja_per_gudang(user) and (pintu_gudang(dokumen) if dokumen else pintu_gudang(request.url.path, request.method)):
+    menu, _pt = lingkup_diminta(request)
+    pintu = pintu_gudang(dokumen) if dokumen else (pintu_gudang(request.url.path, request.method)
+                                                   or (menu and any(rx.search(request.url.path or "") for rx in _MENU)))
+    if menu and any(rx.search(request.url.path or "") for rx in _MENU):   # unduhan: dibaca seperti daftarnya, walau dikirim POST
+        request.state.baca_daftar = True
+    if pintu and bekerja_per_gudang(user):
         from services.entity_context_service import all_active_entity_ids
         request_context.set_pt_gudang(user.get("id") or "", await all_active_entity_ids())
+    elif pintu and menu:
+        from entity_scope import penugasan_pt
+        request_context.set_pt_gudang(user.get("id") or "", await penugasan_pt(user))
     else:
         request_context.set_pt_gudang("", None)
 
@@ -175,6 +207,13 @@ async def wajib_barang_retur(ctx: Any, ret: Dict[str, Any], aksi: str, roll_id: 
     tempat = sorted(str(w) for w in await db.inventory_rolls.distinct("warehouse_id", q) if w)
     if tempat and not set(tempat) & set(ids):
         await wajib_di_gudang(ctx, tempat[0], aksi)
+
+
+def gudang_dilihat(ctx: Any) -> Optional[List[str]]:
+    """T-41 — gudang yang sedang DILIHAT, untuk daftar dan angka: pilihan di bilah atas, atau tempat kerja akunnya. `None` = semua
+    gudang. Bukan pagar: tindakan atas satu dokumen tetap memakai `lingkup_gudang`/`wajib_di_gudang`."""
+    lihat = getattr(ctx, "gudang_tampil", None)
+    return list(lihat["ids"]) if lihat and lihat.get("ids") is not None else getattr(ctx, "warehouse_ids", None)
 
 
 def gudang_petugas(ctx: Any) -> Optional[List[str]]:
@@ -418,33 +457,54 @@ async def terkait_gudang(ctx: Any, collection: str, doc: Dict[str, Any]) -> bool
 
 
 async def saring_kaitan(collection: str, query: Dict[str, Any], ctx: Any, kolom_pt: str) -> Dict[str, Any]:
-    """Untuk daftar: PT penugasan apa adanya + PT lain hanya yang berkaitan dengan gudangnya."""
-    klausa = await klausa_gudang(collection, getattr(ctx, "warehouse_ids", None))
-    if not klausa:
+    """Untuk daftar koleksi tanpa kolom gudang: yang menyangkut gudang yang dilihat, PT mana pun yang terjangkau, ditambah dokumen PT
+    penugasan yang gudangnya belum diketahui. Gudang dipilih sendiri di bilah atas → hanya yang menyangkut gudang itu."""
+    ids = gudang_dilihat(ctx)
+    if ids is None or collection not in KLAUSA:
         return query
+    lihat = getattr(ctx, "gudang_tampil", None) or {}
+    ini, luar = await _klausa_dua_sisi(collection, ids)
+    return _gabung(query, _menyangkut(ini, luar, lihat.get("mode") == "picked", {kolom_pt: {"$in": list(ctx.pt_tugas or [])}}))
+
+
+def _gabung(query: Dict[str, Any], klausa: Dict[str, Any]) -> Dict[str, Any]:
     q = dict(query)
-    q["$and"] = [*(q.get("$and") or []), {"$or": [{kolom_pt: {"$in": list(ctx.pt_tugas or [])}}, klausa]}]
+    q["$and"] = [*(q.get("$and") or []), klausa]
     return q
 
 
+def _menyangkut(ini: Dict[str, Any], luar: Dict[str, Any], hanya: bool, sendiri: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """SATU aturan meja dan daftar: menyangkut gudang ini, atau (kecuali `hanya`) gudangnya belum diketahui. `sendiri` = syarat
+    tambahan untuk yang belum diketahui (PT penugasan)."""
+    if hanya:
+        return ini
+    belum: Dict[str, Any] = {"$nor": [luar]}
+    return {"$or": [ini, {"$and": [sendiri, belum]} if sendiri else belum]}
+
+
 # ─── Meja kerja (Meja Saya, Kotak Kerja, Meja Gudang) ───────────────────────────────────────────────────────────────
+SEMUA_GUDANG = "semua"
+
+
 class CakupanMeja(dict):
-    """Cakupan meja kerja yang dibatasi gudang: petugas berpagar lokasi, atau siapa pun yang memilih satu lokasi di Meja Gudang
-    (`cakupan_meja_gudang`). Isinya sendiri = PT penugasannya, untuk antrean yang bukan pekerjaan gudang; antrean gudang mengambil
-    saringannya dari `saring_antrean`.
+    """Cakupan meja kerja: pekerjaan gudang menurut gudang, pekerjaan lain menurut PT. Isinya sendiri = saringan PT untuk antrean yang
+    bukan pekerjaan gudang (`dasar`; kosong = PT penugasannya); antrean gudang mengambil saringannya dari `saring_antrean`.
 
-    `gudang` = gudang yang dilihat (kosong = tempat kerja akunnya). `hanya` = gudangnya dipilih sendiri di pemilih lokasi: dokumen yang
-    gudangnya belum diketahui tidak ikut."""
+    `gudang` = gudang yang dilihat (kosong = tempat kerja akunnya; `SEMUA_GUDANG` = tanpa batas gudang). `hanya` = gudangnya dipilih
+    sendiri di pemilih lokasi: dokumen yang gudangnya belum diketahui tidak ikut."""
 
-    def __init__(self, ctx: Any, entity_id: Optional[str] = None, *, gudang: Optional[List[str]] = None, hanya: bool = False):
+    def __init__(self, ctx: Any, entity_id: Optional[str] = None, *, gudang: Any = None, hanya: bool = False,
+                 dasar: Optional[Dict[str, Any]] = None):
         self.ctx, self.entity_id = ctx, entity_id if entity_id and entity_id != "all" else None
-        self.gudang, self.hanya = list(ctx.warehouse_ids or []) if gudang is None else list(gudang), hanya
+        self.gudang: Optional[List[str]] = (None if gudang == SEMUA_GUDANG else
+                                            list(ctx.warehouse_ids or []) if gudang is None else list(gudang))
+        self.hanya = hanya
         self.saringan: Dict[str, Dict[str, Any]] = {}   # per koleksi, sekali hitung untuk satu permintaan
         self.klausa: Dict[str, Tuple[Any, Any]] = {}
-        super().__init__(entity_id={"$in": [e for e in ctx.pt_tugas if self.entity_id in (None, e)]})
+        super().__init__(dasar if dasar is not None else {"entity_id": {"$in": [e for e in ctx.pt_tugas if self.entity_id in (None, e)]}})
 
     def __repr__(self) -> str:   # kunci simpanan isi meja (`kotak_kerja_service`): gudang berganti = isi lain
-        return f"CakupanMeja({dict(self)}, gudang={sorted(self.gudang)}, hanya={self.hanya}, pt={self.entity_id})"
+        return f"CakupanMeja({dict(self)}, gudang={self.gudang if self.gudang is None else sorted(self.gudang)}, hanya={self.hanya}, pt={self.entity_id})"
 
 
 async def cakupan_meja_gudang(ctx: Any, scope: Dict[str, Any], entity_id: Optional[str] = None) -> Dict[str, Any]:
@@ -456,6 +516,15 @@ async def cakupan_meja_gudang(ctx: Any, scope: Dict[str, Any], entity_id: Option
     if view["ids"] is None or view["mode"] == "restricted":
         return scope
     return CakupanMeja(ctx, entity_id if view["restricted"] else None, gudang=view["ids"], hanya=view["mode"] == "picked")
+
+
+async def cakupan_meja_campur(ctx: Any, scope: Dict[str, Any], entity_id: Optional[str] = None) -> Dict[str, Any]:
+    """Kotak Kerja dan Meja Saya memuat pekerjaan gudang dan pekerjaan PT sekaligus (T-41): antrean gudangnya menurut gudang di bilah
+    atas untuk semua PT penugasannya, sama dengan Meja Gudang; antrean lain tetap `scope` (PT yang sedang dipilih)."""
+    from services.location_scope import view_for
+    view = await view_for(ctx)
+    return CakupanMeja(ctx, entity_id, gudang=SEMUA_GUDANG if view["ids"] is None else view["ids"], hanya=view["mode"] == "picked",
+                       dasar=scope)
 
 
 async def _dua_klausa(scope: CakupanMeja, koleksi: str) -> Tuple[Any, Any]:
@@ -478,7 +547,7 @@ async def _klausa_dua_sisi(koleksi: str, ids: List[str]) -> Tuple[Any, Any]:
 
 async def di_gudang_lain(scope: Optional[Dict[str, Any]], koleksi: str, ids: Iterable[str]) -> Set[str]:
     """Dari `ids`: dokumen yang barangnya diketahui hanya ada di gudang lain. Kosong untuk akun yang tidak dibatasi lokasi."""
-    if not isinstance(scope, CakupanMeja):
+    if not isinstance(scope, CakupanMeja) or scope.gudang is None:
         return set()
     ini, luar = await _dua_klausa(scope, koleksi)
     if not ini:
@@ -497,9 +566,8 @@ async def saring_antrean(scope: Optional[Dict[str, Any]], koleksi: str) -> Dict[
         return dict(scope.saringan[koleksi])
     from entity_scope import resolve_work_scope
     q = await resolve_work_scope(koleksi, {}, scope.ctx, scope.entity_id)
-    if koleksi in KLAUSA:
-        ini, luar = await _dua_klausa(scope, koleksi)
-        q["$and"] = [*(q.get("$and") or []), ini if scope.hanya else {"$or": [ini, {"$nor": [luar]}]}]
+    if koleksi in KLAUSA and scope.gudang is not None:
+        q = _gabung(q, _menyangkut(*await _dua_klausa(scope, koleksi), scope.hanya))
     scope.saringan[koleksi] = q
     return dict(q)
 

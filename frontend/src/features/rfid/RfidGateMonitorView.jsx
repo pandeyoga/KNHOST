@@ -12,6 +12,7 @@ import ResponsiveTable from "../../components/ResponsiveTable";
 import RowMenu from "../../components/RowMenu";
 import StatusBadge from "../../components/StatusBadge";
 import SearchInput from "../../components/SearchInput";
+import SaringanPt from "../../components/SaringanPt";
 import useListSearch from "../../hooks/useListSearch";
 import axios, { API } from "../../services/apiClient";
 import { useEscapeClose } from "../../utils/escapeLayers";
@@ -199,6 +200,7 @@ export default function RfidGateMonitorView({ currentUser, selectedEntity }) {
             <ListToolbar testId="rfid-reads-toolbar" count={loading ? "" : `${srch.shown.length} bacaan terakhir`}>
               <h3 className="text-fs-14 font-bold">Bacaan terbaru</h3>
               <SearchInput value={srch.q} onChange={srch.setQ} placeholder="Cari roll, barang, atau gerbang" testId="rfid-reads-search" />
+              <SaringanPt />
             </ListToolbar>
             <ResponsiveTable testId="rfid-reads" rows={srch.pageRows} rowKey="id" rowTestId={(r) => `rfid-read-${r.id}`} footer={srch.pager} what="bacaan" loading={loading} filtered={!!srch.q} onReset={() => srch.setQ("")}
               empty="Belum ada barang yang lewat gerbang." columns={[

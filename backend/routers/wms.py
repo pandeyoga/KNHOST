@@ -205,14 +205,21 @@ async def create_outbound_from_order(order_id: str, request: Request) -> List[Di
     return created_tasks
 
 
+def _pt_lokasi(ctx: Any) -> List[str]:
+    """T-41 — gudang adalah tempat, bukan milik satu PT: yang ditawarkan di bilah atas = gudang yang melayani salah satu PT penugasan
+    akunnya, apa pun PT yang sedang dipilih (menggantikan M33). Gudang khusus PT di luar penugasannya tetap tidak ditawarkan; orang
+    gudang melihat semuanya."""
+    return [] if ctx.lintas_pt_gudang and not ctx.menu_gudang else list(ctx.allowed_entity_ids)
+
+
 @router.get("/wms/my-location-scope")
 async def my_location_scope(request: Request) -> Dict[str, Any]:
     """IMP-20 — indikator cakupan lokasi aktif untuk pengguna yang sedang masuk."""
     actor = await require_permission(request, "wms", "view")
     from services import location_scope
     ctx = await entity_ctx(request)
-    return await location_scope.summary(actor, request.headers.get(location_scope.VIEW_HEADER) or "",
-                                        None if ctx.view_all else ctx.active_entity_id)   # M33
+    return await location_scope.summary(actor, request.headers.get(location_scope.VIEW_HEADER) or "", _pt_lokasi(ctx),
+                                        per_gedung=ctx.lintas_pt_gudang)
 
 
 @router.get("/location-scope")
@@ -222,9 +229,9 @@ async def location_scope_summary(request: Request) -> Dict[str, Any]:
     from dependencies import current_user
     from services import location_scope
     actor = await current_user(request)
-    ctx = await entity_ctx(request)   # M33 — pilihan lokasi mengikuti PT aktif di bilah atas
-    return await location_scope.summary(actor, request.headers.get(location_scope.VIEW_HEADER) or "",
-                                        None if ctx.view_all else ctx.active_entity_id)
+    ctx = await entity_ctx(request)
+    return await location_scope.summary(actor, request.headers.get(location_scope.VIEW_HEADER) or "", _pt_lokasi(ctx),
+                                        per_gedung=ctx.lintas_pt_gudang)
 
 
 @router.post("/wms/tasks/{task_id}/takeover")

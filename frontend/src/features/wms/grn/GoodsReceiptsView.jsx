@@ -17,6 +17,7 @@ import HelpTip from "../../../components/HelpTip";
 import ListToolbar from "../../../components/ListToolbar";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import SearchInput from "../../../components/SearchInput";
+import SaringanPt from "../../../components/SaringanPt";
 import { errText, grnApi } from "./grnApi";
 import StatusBadge from "../../../components/StatusBadge";
 import { formatDate, formatDateTime, formatQty } from "../../../utils/formatters";
@@ -137,6 +138,7 @@ export default function GoodsReceiptsView({ currentUser, selectedEntity, focusDo
           </>
         )}>
           <SearchInput value={q} onChange={setQ} placeholder="Cari nomor kedatangan, surat jalan, atau mitra" testId="grn-search" />
+          <SaringanPt />
           <FilterSelect testId="grn-status" ariaLabel="Status kedatangan" value={status} onChange={setStatus} options={FILTERS.map(([key, label]) => ({ key, label }))} />
           <FilterSelect testId="grn-kind" ariaLabel="Jenis mitra" value={kindF} onChange={setKindF}
             options={[{ key: "", label: "Semua mitra" }, { key: "supplier", label: "Pemasok" }, { key: "makloon", label: "Makloon" }]} />

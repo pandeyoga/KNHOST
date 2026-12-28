@@ -5,12 +5,11 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 from db import db
 from dependencies import require_permission, require_any_permission, audit
-from core_utils import new_id, now_iso, DEFAULT_ENTITY_ID, strip_cost_fields, parse_decimal
-from entity_scope import entity_ctx, resolve_list_scope, resolve_scope_ids
+from core_utils import new_id, now_iso, DEFAULT_ENTITY_ID, strip_cost_fields
+from entity_scope import entity_ctx, pt_disaring, resolve_list_scope, resolve_scope_ids
 from pagination import is_paged, get_page_params, merge_query, fetch_page, envelope
 from services.cari_dokumen import saring_cari
 from schemas import RollPayload
-from services.badan_permintaan import baca_json
 from services.roll_service import rebuild_balance
 import services.roll_service as roll_service
 from services import roll_cost_history as _roll_cost_history
@@ -265,12 +264,15 @@ async def inventory_status_board(
     # + angka grup sebagai agregat (`global_total`). Dulu papan ini membocorkan
     # rincian stok per gudang milik PT lain ke sales.
     ctx = await entity_ctx(request)
+    owner_entity_id = pt_disaring(ctx, owner_entity_id)
     ids = resolve_scope_ids(ctx, owner_entity_id)
     from services import papan_stok, stock_figures as _sf
     # FIX-2 (B1 UI-06/UI-40, K-B1-03) — dua angka per produk {LOKAL, GLOBAL} dari SATU layanan: chip "Habis" di desktop
     # dan HP kini dihitung dari angka yang sama dan menyebut cakupannya (dulu 292 desktop vs 128 HP).
     cakupan = await _sf.viewer_scope(ctx, site_id=site_id or "",
                                      entity_id=owner_entity_id if owner_entity_id and owner_entity_id != "all" else "")
+    from services.lingkup_gudang import gudang_dilihat
+    dilihat = gudang_dilihat(ctx) if ctx.lintas_pt_gudang else None   # T-41 — angka papan = isi gudang yang dilihat
     allowed_wh = None if ctx.warehouse_ids is None else set(ctx.warehouse_ids)
     pemilik = owner_entity_id if ctx.is_cross_entity else None
     terlihat = None if (ctx.is_cross_entity and not owner_entity_id) else ids
@@ -283,12 +285,12 @@ async def inventory_status_board(
             visible_entity_ids=terlihat,
             cross_entity_detail=ctx.is_cross_entity,
             registered_only=True,   # K-04 — definisi tunggal "Tersedia": gudang terdaftar saja
-            segs=segs, product_ids=barang, pt_dikenal=ctx.allowed_entity_ids,
+            segs=segs, product_ids=barang, pt_dikenal=ctx.allowed_entity_ids, gudang=dilihat,
         )
         # FIX-1 (B3a SCP-2) — petugas berpagar lokasi dulu melihat RINCIAN gudang di luar lokasinya (Soreang melihat
         # RCM-RETUR milik Kanda, padahal /inventory/balances menyembunyikannya). Rincian per gudang kini dipangkas ke
         # lokasi tugas; angka total PT TIDAK dihitung ulang (rumus stok = paket FIX-2) — ditandai `location_trimmed`.
-        for r in rows if allowed_wh is not None else []:
+        for r in rows if allowed_wh is not None and dilihat is None else []:
             for e in r.get("by_entity") or []:
                 before = len(e.get("by_warehouse") or [])
                 e["by_warehouse"] = [w for w in e.get("by_warehouse") or [] if w.get("warehouse_id") in allowed_wh]
@@ -317,7 +319,7 @@ async def inventory_status_board(
         return await semua_baris()
     angka = None
     if ringkas or tab in papan_stok.TAB:
-        kunci = (db.name, ctx.is_cross_entity, pemilik, *(tuple(sorted(x)) if x is not None else None for x in (terlihat, allowed_wh)),
+        kunci = (db.name, ctx.is_cross_entity, pemilik, *(tuple(sorted(x)) if x is not None else None for x in (terlihat, allowed_wh, dilihat)),
                  str(cakupan), str(katalog))
         angka = await papan_stok.angka_tab(kunci, semua_baris, segar)
     if ringkas:
@@ -335,7 +337,9 @@ async def inventory_low_stock_summary(request: Request, owner_entity_id: Optiona
     await require_permission(request, "product", "view")
     ctx = await entity_ctx(request)
     from services.stock_availability import low_stock_summary
-    return await low_stock_summary(resolve_scope_ids(ctx, owner_entity_id), limit=max(0, min(int(limit or 0), 500)))
+    from services.lingkup_gudang import gudang_dilihat
+    return await low_stock_summary(resolve_scope_ids(ctx, owner_entity_id), limit=max(0, min(int(limit or 0), 500)),
+                                   gudang=gudang_dilihat(ctx) if ctx.lintas_pt_gudang else None)
 
 
 # G5-D — kolom layar Stok (`BalancesTable`, kartu ringkasan, `StockCardPanel`): selalu dikirim / dikirim bila berisi.
@@ -789,9 +793,7 @@ async def list_movements(request: Request, warehouse_id: Optional[str] = None,
     """
     actor = await require_permission(request, "product", "view")
     ctx = await entity_ctx(request)
-    query = resolve_list_scope("inventory_movements", {}, ctx)
-    if warehouse_id:
-        query["warehouse_id"] = warehouse_id
+    query = resolve_list_scope("inventory_movements", {"warehouse_id": warehouse_id} if warehouse_id else {}, ctx)
     if product_id:
         query["product_id"] = product_id
     if movement_type:
@@ -823,70 +825,14 @@ async def rollback_initial_stock(roll_id: str) -> None:
     await db.inventory_rolls.delete_one({"id": roll_id})
 
 
-#: ADAPTASI P1a (B-5) — asal roll yang HPP-nya boleh dilengkapi di layar "lengkapi HPP": stok awal manual dan Barang Masuk
-#: Manual (HPP baris kosong + HPP master kosong → `cost_missing`; nilai persediaan = Σ roll × HPP saat true-up).
-OPENING_COST_VIA = ("initial", "manual_receipt")
-
-
-@router.get("/inventory/rolls-without-cost")
-async def rolls_without_cost(request: Request, limit: int = 50) -> Dict[str, Any]:
-    """Temuan lama #12 — roll stok awal (dan Barang Masuk Manual, ADAPTASI B-5) tanpa HPP (harus dilengkapi sebelum
-    go-live). `acquired_via` per baris = asal roll."""
-    await require_permission(request, "inventory", "view")
-    ctx = await entity_ctx(request)
-    q = {"acquired.via": {"$in": list(OPENING_COST_VIA)}, "status": {"$nin": ["sold", "retired", "consumed"]},
-         "$or": [{"unit_cost": None}, {"unit_cost": {"$exists": False}}, {"cost_missing": True}],
-         "owner_entity_id": {"$in": list(ctx.allowed_entity_ids or [])}}
-    from services import location_scope   # G3-A — petugas gudang: roll di gudang tempat kerjanya
-    q = location_scope.narrow("inventory_rolls", q, getattr(ctx, "warehouse_ids", None))
-    total = await db.inventory_rolls.count_documents(q)
-    rows = await db.inventory_rolls.find(q, {"_id": 0, "id": 1, "roll_no": 1, "product_id": 1,
-                                             "length_remaining": 1, "unit": 1, "owner_entity_id": 1,
-                                             "acquired.via": 1}) \
-        .sort("created_at", -1).to_list(max(1, min(limit, 200)))
-    prods = {p["id"]: p for p in await db.products.find(
-        {"id": {"$in": list({r.get("product_id") for r in rows})}},
-        {"_id": 0, "id": 1, "sku": 1, "name": 1}).to_list(len(rows) or 1)}
-    for r in rows:
-        p = prods.get(r.get("product_id")) or {}
-        r.update(sku=p.get("sku"), product_name=p.get("name"), quantity=r.pop("length_remaining", None),
-                 acquired_via=(r.pop("acquired", None) or {}).get("via", ""))
-    return {"total": total, "rows": rows}
-
-
-@router.patch("/inventory/rolls/{roll_id}/opening-cost")
-async def set_opening_cost(roll_id: str, request: Request) -> Dict[str, Any]:
-    """Temuan lama #12 — lengkapi HPP roll stok awal (hanya roll stok awal yang belum ber-HPP). ADAPTASI P1a (B-5) — juga
-    roll Barang Masuk Manual (`acquired.via` ∈ `OPENING_COST_VIA`)."""
-    actor = await require_permission(request, "product", "create")
-    body = await baca_json(request) or {}
-    cost = parse_decimal(body.get("unit_cost"), 4)
-    if cost <= 0:
-        raise HTTPException(status_code=400, detail="HPP harus > 0.")
-    roll = await db.inventory_rolls.find_one({"id": roll_id}, {"_id": 0, "owner_entity_id": 1, "acquired": 1,
-                                                               "unit_cost": 1, "cost_missing": 1})
-    if not roll:
-        raise HTTPException(status_code=404, detail="Roll tidak ditemukan")
-    if not (await entity_ctx(request)).can_access(roll.get("owner_entity_id") or ""):
-        raise HTTPException(status_code=404, detail="Roll tidak ditemukan")
-    res = await db.inventory_rolls.update_one(
-        {"id": roll_id, "acquired.via": {"$in": list(OPENING_COST_VIA)},
-         "$or": [{"unit_cost": None}, {"cost_missing": True}]},
-        {"$set": {"unit_cost": cost, "base_unit_cost": cost, "cost_missing": False, "updated_at": now_iso()}})
-    if not res.modified_count:
-        raise HTTPException(status_code=409, detail="HPP roll ini sudah terisi — koreksi lewat penyesuaian biaya.")
-    await audit(actor["name"], "opening_cost_set", "inventory_roll", roll_id,
-                {"unit_cost": cost, "cost_missing": False},
-                before={"unit_cost": roll.get("unit_cost"), "cost_missing": roll.get("cost_missing")})
-    return {"ok": True, "roll_id": roll_id, "unit_cost": cost}
-
-
 @router.post("/inventory/initial-stock")
 async def add_initial_stock(payload: RollPayload, request: Request) -> Dict[str, Any]:
     """Tambah stok awal sebagai ROLL fisik (KN_15) + movement, lalu rebuild balance."""
     actor = await require_permission(request, "product", "create")
     if payload.quantity <= 0:
         raise HTTPException(status_code=400, detail="quantity harus > 0")
+    if payload.unit_cost:   # GUDANG-1 (U08) — harga pokok ditetapkan Keuangan; tanpa harga, rollnya muncul di Harga Pokok Stok
+        await require_permission(request, "costing", "set")
     # FIX-3a (audit B3a keputusan 8 / SSOT-7) — pintu stok awal manual DITUTUP untuk gedung yang sudah memakai
     # Pendaftaran awal (sesi pendaftaran apa pun untuk gedung itu): stok gedung itu lahir dari fisik lewat sesi
     # pendaftaran, bukan ketikan manual yang bisa menggandakan rak yang sedang/sudah didaftarkan.
@@ -1038,9 +984,9 @@ class CutConfirmPayload(BaseModel):
 async def get_pending_cuts(request: Request, order_id: Optional[str] = None) -> Dict[str, Any]:
     """WM-02 — reservasi panjang di roll induk yang belum dipotong fisik."""
     await require_permission(request, "wms", "view")
-    from services.lingkup_gudang import lingkup_gudang   # G3-A — antrean potong gudang tempat kerjanya, semua PT
+    from services.lingkup_gudang import gudang_dilihat   # G3-A/T-41 — antrean potong gudang yang dilihat, semua PT
     ctx = await entity_ctx(request)
-    return {"items": await roll_service.pending_cuts(order_id, resolve_scope_ids(ctx), await lingkup_gudang(ctx))}
+    return {"items": await roll_service.pending_cuts(order_id, resolve_scope_ids(ctx), gudang_dilihat(ctx))}
 
 
 @router.post("/inventory/rolls/{roll_id}/reservations/{reservation_id}/cut")
@@ -1078,9 +1024,9 @@ class LabelVerifyPayload(BaseModel):
 async def get_cut_children_unverified(request: Request) -> Dict[str, Any]:
     """WM-02 — roll anak hasil potong yang identitasnya belum terverifikasi (tag RFID / label)."""
     await require_permission(request, "wms", "view")
-    from services.lingkup_gudang import lingkup_gudang
+    from services.lingkup_gudang import gudang_dilihat
     ctx = await entity_ctx(request)
-    return {"items": await roll_service.unverified_cut_list(resolve_scope_ids(ctx), await lingkup_gudang(ctx))}
+    return {"items": await roll_service.unverified_cut_list(resolve_scope_ids(ctx), gudang_dilihat(ctx))}
 
 
 @router.post("/inventory/rolls/{roll_id}/verify-identity")

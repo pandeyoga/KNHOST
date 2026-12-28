@@ -11,6 +11,7 @@ import { GitBranch, History, Layers } from "lucide-react";
 import Button from "../../../components/Button";
 import FilterSelect from "../../../components/FilterSelect";
 import { ListToolbar, MetricRow, PageHeader, SearchInput } from "../../../components/ListPageParts";
+import SaringanPt from "../../../components/SaringanPt";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import RowMenu from "../../../components/RowMenu";
 import usePagedRows from "../../../hooks/usePagedRows";
@@ -142,6 +143,7 @@ export default function MakloonWipView({ currentUser, selectedEntity }) {
       <div className="mt-3 space-y-2">
         <ListToolbar testId="wip-filters" count={loading && !data ? "" : `${rows.length} langkah di mitra`}>
           <SearchInput testId="wip-search" placeholder="Cari SPK, mitra, bahan, atau hasil" value={search} onChange={setSearch} />
+          <SaringanPt />
           <LineFilter value={line} onChange={setLine} storageKey="makloon-wip" allowed={currentUser?.allowed_line_codes} testId="wip-line-filter" />
           <FilterSelect testId="wip-mitra-filter" ariaLabel="Mitra" value={mitra} onChange={(v) => setMitra(v || "")} options={[{ key: "", label: "Semua mitra" }, ...mitraOpsi]} />
           <FilterSelect testId="wip-artikel-filter" ariaLabel="Artikel" value={artikel} onChange={(v) => setArtikel(v || "")} options={[{ key: "", label: "Semua artikel" }, ...artikelOpsi]} />

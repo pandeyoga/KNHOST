@@ -328,6 +328,8 @@ SCOPED_COLLECTIONS = {
 }
 # BSK (Barang BS, spec §6.4) — penurunan nilai roll BS: dokumen satu PT (`entity_id` = PT pemilik roll).
 SCOPED_COLLECTIONS |= {"bs_penurunan_nilai"}
+# GUDANG-1 (U08) — isian harga pokok roll stok awal: dokumen satu PT (PT pemilik rollnya).
+SCOPED_COLLECTIONS |= {"pengisian_harga_pokok"}
 # BSK-T10 (spec §6.5) — pengajuan penghapusan barang BS: dokumen satu PT (`entity_id` = PT pemilik barang).
 SCOPED_COLLECTIONS |= {"bs_penghapusan"}
 # GRG-BSK-FIX (review akhir, M3) — daftar kirim bahan makloon (GRG-T3): dokumen satu PT (`entity_id` = PT SPK). Akses tetap
@@ -479,12 +481,26 @@ class EntityContext:
     lintas_pt_gudang: bool = False
     pt_diminta: str = ""                 # PT yang tegas dipilih di permintaan (header), "" = gabungan/tidak disebut
     pt_tugas: List[str] = field(default_factory=list)
+    # T-41 — peran lain yang sedang di menu Gudang & Logistik: `lintas_pt_gudang` menyala, tetapi `allowed_entity_ids` tetap PT
+    # penugasannya. `saring_pt` = saringan PT pemilik di layar; `gudang_tampil` = gudang yang dilihat (`location_scope.view_for`).
+    # Keduanya hanya diisi untuk permintaan baca, jadi tidak pernah ikut memutus boleh tidaknya sebuah tindakan.
+    menu_gudang: bool = False
+    saring_pt: str = ""
+    gudang_tampil: Optional[Dict[str, Any]] = None
 
     @property
-    def pt_izin_gudang(self) -> str:
+    def pt_izin_gudang(self) -> Any:
         """PT untuk `warehouse_scope_service.assert_usable`: orang gudang tidak dinilai dari PT-nya ("all"; gudang khusus
-        PT lain tetap tempat kerjanya), peran lain dari PT aktif seperti biasa."""
+        PT lain tetap tempat kerjanya), peran lain di menu gudang dari PT penugasannya (cukup salah satu), selain itu PT aktif."""
+        if self.menu_gudang:
+            return list(self.allowed_entity_ids)
         return "all" if self.lintas_pt_gudang else self.active_entity_id
+
+    @property
+    def gudang_semua_pt(self) -> bool:
+        """Di pintu gudang benar-benar semua PT: orang gudang, atau peran lintas PT. Peran per PT yang membuka menu gudang (T-41)
+        tetap dibatasi PT penugasannya, jadi "tanpa saringan PT" tidak berlaku baginya."""
+        return self.lintas_pt_gudang and (not self.menu_gudang or self.is_cross_entity)
 
     @property
     def is_cross_entity(self) -> bool:
@@ -584,13 +600,24 @@ async def entity_ctx(request: Request) -> EntityContext:
         set_active_entity(active)
     except Exception:  # noqa: BLE001
         pass
-    from services.location_scope import warehouse_ids_for, VIEW_HEADER
-    return EntityContext(user=user, active_entity_id=active,
-                         allowed_entity_ids=allowed, view_all=view_all,
-                         warehouse_ids=await warehouse_ids_for(user),
-                         lintas_pt_gudang=lintas_gudang, pt_diminta="" if requested in ("", "all") else requested,
-                         pt_tugas=await penugasan_pt(user) if lintas_gudang else list(allowed),
-                         location_choice=(request.headers.get(VIEW_HEADER) or "").strip()[:80])
+    from services.location_scope import warehouse_ids_for, view_for, VIEW_HEADER
+    ctx = EntityContext(user=user, active_entity_id=active,
+                        allowed_entity_ids=allowed, view_all=view_all,
+                        warehouse_ids=await warehouse_ids_for(user),
+                        lintas_pt_gudang=lintas_gudang, pt_diminta="" if requested in ("", "all") else requested,
+                        pt_tugas=await penugasan_pt(user) if lintas_gudang else list(allowed),
+                        location_choice=(request.headers.get(VIEW_HEADER) or "").strip()[:80])
+    if lintas_gudang:   # T-41 — menu Gudang & Logistik: daftarnya menurut gudang yang dilihat, PT pemilik hanya saringan
+        from services.lingkup_gudang import bekerja_per_gudang, lingkup_diminta
+        dari_menu, pt = lingkup_diminta(request)
+        ctx.menu_gudang = not bekerja_per_gudang(user)
+        if request.method in ("GET", "HEAD") or getattr(request.state, "baca_daftar", False):
+            if dari_menu and pt and not request.path_params:   # rincian satu dokumen tidak ikut saringan daftarnya
+                if pt not in allowed:
+                    raise HTTPException(status_code=403, detail="Tidak berwenang atas entitas ini")
+                ctx.saring_pt = pt
+            ctx.gudang_tampil = await view_for(ctx)
+    return ctx
 # CATATAN: pembangun pesan 403 dipindah ke `services/entity_lifecycle_service.
 # entity_denied_message` supaya `dependencies.current_user` (choke point auth)
 # bisa memakainya juga tanpa impor melingkar.
@@ -620,6 +647,17 @@ def _tanpa_gudang_pt_lain(collection: str, doc: Dict[str, Any], ctx: EntityConte
                 and (doc or {}).get(field_for(collection)) not in ctx.pt_tugas)
 
 
+def saring_tampilan(collection: str, query: Dict[str, Any], ctx: EntityContext) -> Dict[str, Any]:
+    """Saringan gudang untuk daftar: pagar lokasi akunnya; di pintu gudang (T-41) sekaligus gudang yang sedang dilihat di bilah atas,
+    supaya dua orang yang melihat gudang yang sama melihat isi yang sama. Saringan gudang yang tegas di layarnya tetap menang."""
+    from services.location_scope import narrow, narrow_view
+    q = narrow(collection, query, getattr(ctx, "warehouse_ids", None))
+    lihat = getattr(ctx, "gudang_tampil", None)
+    if not lihat or isinstance(query.get("warehouse_id"), str):
+        return q
+    return narrow_view(collection, q, lihat)
+
+
 def apply_entity_scope(collection: str, query: Optional[Dict[str, Any]], ctx: EntityContext,
                        mode: str = "active") -> Dict[str, Any]:
     """Suntik filter entitas ke query.
@@ -628,12 +666,13 @@ def apply_entity_scope(collection: str, query: Optional[Dict[str, Any]], ctx: En
     mode="allowed" → semua entitas yang diizinkan (dashboard lintas-PT).
     SHARED collection → query tidak disentuh.
     """
-    from services.location_scope import narrow
-    q = narrow(collection, dict(query or {}), getattr(ctx, "warehouse_ids", None))
+    q = saring_tampilan(collection, dict(query or {}), ctx)
     fld = field_for(collection)
     if fld is None:
         return q
-    if mode == "allowed" or getattr(ctx, "lintas_pt_gudang", False):
+    if getattr(ctx, "saring_pt", ""):
+        q[fld] = ctx.saring_pt
+    elif mode == "allowed" or getattr(ctx, "lintas_pt_gudang", False):
         q[fld] = {"$in": pt_terjangkau(ctx, collection)}
     else:
         q[fld] = ctx.active_entity_id
@@ -775,6 +814,11 @@ def resolve_write_entity(ctx: EntityContext, requested: Optional[str]) -> str:
     return resolve_requested_entity(ctx, requested)
 
 
+def pt_disaring(ctx: EntityContext, entity_id_param: Optional[str]) -> Optional[str]:
+    """T-41 — PT penyaring sebuah daftar: yang disebut permintaannya, selain itu saringan PT pemilik di menu gudang."""
+    return entity_id_param if entity_id_param and entity_id_param != "all" else getattr(ctx, "saring_pt", "") or entity_id_param
+
+
 def resolve_list_scope(collection: str, query: Optional[Dict[str, Any]], ctx: EntityContext,
                        entity_id_param: Optional[str] = None) -> Dict[str, Any]:
     """Logika scope LIST yang baku & backward-compatible.
@@ -783,11 +827,11 @@ def resolve_list_scope(collection: str, query: Optional[Dict[str, Any]], ctx: En
     - entity_id_param eksplisit → harus ∈ allowed (else 403), filter ke entitas itu.
     - tidak ada param → scope ke entitas AKTIF (isolasi default).
     """
-    from services.location_scope import narrow
-    q = narrow(collection, dict(query or {}), getattr(ctx, "warehouse_ids", None))
+    q = saring_tampilan(collection, dict(query or {}), ctx)
     fld = field_for(collection)
     if fld is None:
         return q
+    entity_id_param = pt_disaring(ctx, entity_id_param)
     if entity_id_param == "all":
         # FASE E-8 — gabungan = SEMUA yang ditugaskan (dulu: hanya peran lintas-PT,
         # sehingga Admin Sales bertugas 2 badan usaha kehilangan data badan usaha
@@ -822,6 +866,7 @@ async def resolve_work_scope(collection: str, query: Optional[Dict[str, Any]], c
     fld = field_for(collection)
     if fld is None:
         return q
+    entity_id_param = pt_disaring(ctx, entity_id_param)
     if entity_id_param and entity_id_param != "all":
         if entity_id_param not in ctx.allowed_entity_ids:
             raise HTTPException(status_code=403, detail="Tidak berwenang atas entitas ini")
@@ -888,6 +933,7 @@ def scope_line(meta: Dict[str, Any]) -> str:
 def resolve_scope_ids(ctx: EntityContext, entity_id_param: Optional[str] = None) -> List[str]:
     """Daftar entity_id dalam cakupan baca. Dipakai koleksi yang punya record
     'all' (grup) yang harus selalu terlihat (mis. kas_besar / akun bank grup)."""
+    entity_id_param = pt_disaring(ctx, entity_id_param)
     if entity_id_param == "all":
         return list(ctx.allowed_entity_ids)   # FASE E-8 — lihat `can_view_combined`
     if entity_id_param:

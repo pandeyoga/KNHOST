@@ -494,7 +494,7 @@ class MissingRecountPayload(KNIn):
 def _owners(ctx) -> Any:
     """PT yang rollnya ikut dipotret dan dikenali saat memindai. `None` (semua PT) hanya untuk akun yang memang bekerja per
     gudang; "semua PT" di layar akun lain berarti semua PT PENUGASANNYA."""
-    return None if ctx.lintas_pt_gudang else list(ctx.allowed_entity_ids or [])
+    return None if ctx.gudang_semua_pt else list(ctx.allowed_entity_ids or [])
 
 
 def _terbuka(session_id: str) -> Dict[str, Any]:

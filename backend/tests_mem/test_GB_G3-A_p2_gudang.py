@@ -552,7 +552,7 @@ async def test_kaitan_gudang_untuk_retur_dan_pemeriksaan(klien, db, uji):
         ada = {x["id"] for x in (ada if isinstance(ada, list) else ada.get("items") or ada.get("rows"))}
         assert set(ids) <= ada, (url, ids)
         lain = _ok(await klien.get(url, headers=_h(uji, "luar")))
-        assert not set(ids) & {x["id"] for x in (lain if isinstance(lain, list) else lain.get("items") or lain.get("rows"))}, url
+        assert not set(ids) & {x["id"] for x in (lain if isinstance(lain, list) else lain.get("items") or lain.get("rows") or [])}, url
         for i in ids:
             assert (await klien.get(f"{url}/{i}", headers=_h(uji, "petugas"))).status_code == 200, (url, i)
             assert (await klien.get(f"{url}/{i}", headers=_h(uji, "luar"))).status_code in (403, 404), (url, i)

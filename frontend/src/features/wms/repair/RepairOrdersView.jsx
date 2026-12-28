@@ -11,6 +11,7 @@ import FilterSelect from "../../../components/FilterSelect";   // pola UI 16 Nov
 import HelpTip from "../../../components/HelpTip";
 import ListToolbar from "../../../components/ListToolbar";
 import SearchInput from "../../../components/SearchInput";
+import SaringanPt from "../../../components/SaringanPt";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import { apiErrorText } from "../../../utils/apiError";
 import { formatCurrency, formatDate, formatQty } from "../../../utils/formatters";
@@ -83,6 +84,7 @@ export default function RepairOrdersView({ currentUser, selectedEntity, focusDoc
           </>
         )}>
         <SearchInput value={q} onChange={setQ} placeholder="Cari nomor, mitra, roll, atau SKU" testId="repair-search" />
+        <SaringanPt />
         <FilterSelect value={status} onChange={setStatus} testId="repair-tab" ariaLabel="Status perbaikan"
           options={pilihan.map(([k, l]) => ({ key: k, label: k ? l : "Semua status", count: k ? data.counts?.[k] || 0 : total, testId: `repair-tab-${k || "all"}` }))} />
       </ListToolbar>

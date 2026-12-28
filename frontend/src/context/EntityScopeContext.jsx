@@ -21,9 +21,11 @@ const EntityScopeContext = createContext({
   writeBlockHint: "",
   pickEntity: () => {},
   lingkupGudang: false,
+  menuGudang: false,
+  saringPt: "",
 });
 
-export function EntityScopeProvider({ selectedEntity, entities, canSwitch, lingkupGudang = false, pickEntity, children }) {
+export function EntityScopeProvider({ selectedEntity, entities, canSwitch, lingkupGudang = false, menuGudang = false, saringPt = "", pickEntity, children }) {
   const value = useMemo(() => {
     // Pengguna yang terkunci di satu badan usaha tidak pernah berada di mode
     // gabungan — jangan pernah mematikan tombolnya karena alasan ini.
@@ -36,8 +38,10 @@ export function EntityScopeProvider({ selectedEntity, entities, canSwitch, lingk
       writeBlockHint: canWrite ? "" : WRITE_BLOCK_HINT,
       pickEntity: pickEntity || (() => {}),
       lingkupGudang: Boolean(lingkupGudang),
+      menuGudang: Boolean(menuGudang),   // T-41 — layar di menu Gudang & Logistik (`hooks/useMenuGudang.js`)
+      saringPt: saringPt || "",
     };
-  }, [selectedEntity, entities, canSwitch, lingkupGudang, pickEntity]);
+  }, [selectedEntity, entities, canSwitch, lingkupGudang, menuGudang, saringPt, pickEntity]);
 
   return (
     <EntityScopeContext.Provider value={value}>{children}</EntityScopeContext.Provider>

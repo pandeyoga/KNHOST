@@ -17,6 +17,8 @@ import HelpTip from "../../components/HelpTip";
 import ListToolbar from "../../components/ListToolbar";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import SearchInput from "../../components/SearchInput";
+import SaringanPt from "../../components/SaringanPt";
+import { useEntityScope } from "../../context/EntityScopeContext";
 import StatusBadge from "../../components/StatusBadge";
 import usePagedRows from "../../hooks/usePagedRows";
 import useViewPreset from "../../hooks/useViewPreset";
@@ -45,6 +47,7 @@ const HELP = "Contoh: satu paket per pesanan. Potong semua memakai roll yang dis
   + "dipotong manual di jendelanya. Sesudah itu serahkan ke Admin Cutting. Roll pesanan: catat panjang sebenarnya, tempel label, lalu cek labelnya.";
 
 export default function CuttingOpsView() {
+  const { saringPt } = useEntityScope() || {};
   const [tasks, setTasks] = useState([]);
   const [listMeta, setListMeta] = useState(null);
   const [moreBusy, setMoreBusy] = useState(false);
@@ -77,7 +80,7 @@ export default function CuttingOpsView() {
       setError("");
       setLoadErr(null);
     } catch (e) { setLoadErr(e); } finally { setLoaded(true); }
-  }, []);
+  }, [saringPt]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { load(); }, [load]);
 
   const loadMore = async () => {
@@ -160,6 +163,7 @@ export default function CuttingOpsView() {
         </>
       )}>
         <SearchInput testId="cutting-ops-search" value={q} onChange={setQ} placeholder="Cari pesanan, pelanggan, barang, atau roll" />
+        <SaringanPt />
         <FilterSelect testId="cutting-ops-stage" ariaLabel="Tahap" value={stage} onChange={setStage}
           options={[{ key: "", label: "Semua tahap", count: semua.filter((r) => cocok(r, "")).length },
             ...Object.entries(TAHAP).map(([key, t]) => ({ key, label: t.label, count: semua.filter((r) => cocok(r, key)).length }))]} />

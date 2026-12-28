@@ -25,7 +25,7 @@ from services import so_verify_service as verify_svc
 from services import work_desk_service as desks
 from services import desk_queue_access as _dqa   # G2-C2 — pintu meja = salah satu izin antreannya (M43 b)
 from services import kelompok_antrean
-from services.lingkup_gudang import CakupanMeja, cakupan_meja_gudang, gudang_petugas   # G3-A
+from services.lingkup_gudang import CakupanMeja, cakupan_meja_campur, cakupan_meja_gudang, gudang_petugas   # G3-A
 
 router = APIRouter(prefix="/api")
 
@@ -63,12 +63,13 @@ class FulfillmentPlanIn(BaseModel):
 
 async def _scope(request: Request, entity_id: Optional[str]):
     """(konteks, saringan antrean, PT antrean yang bukan pekerjaan gudang). G3-A — orang gudang: antrean gudangnya lintas PT
-    (`lingkup_gudang.saring_antrean`), antrean lain tetap PT penugasannya."""
+    (`lingkup_gudang.saring_antrean`), antrean lain tetap PT penugasannya. T-41 — peran lain juga: antrean gudang di meja mana pun
+    menurut gudang di bilah atas, antrean lain menurut PT yang dipilih (`cakupan_meja_campur`)."""
     ctx = await entity_ctx(request)
     if gudang_petugas(ctx) is not None:
         scope = CakupanMeja(ctx, entity_id)
         return ctx, scope, scope["entity_id"]["$in"]
-    scope = resolve_list_scope("sales_orders", {}, ctx, entity_id)
+    scope = await cakupan_meja_campur(ctx, resolve_list_scope("sales_orders", {}, ctx, entity_id), entity_id)
     if ctx.lintas_pt_gudang:
         return ctx, scope, CakupanMeja(ctx, entity_id)["entity_id"]["$in"]
     ids = ([entity_id] if entity_id and entity_id != "all"

@@ -23,6 +23,7 @@ import PutawayQueue from "./location/PutawayQueue";
 import StockTreePanel from "./location/StockTreePanel";
 import StructureEditor from "./location/StructureEditor";
 import { angkaPt, fmtUnits, normalizeZones, TERMS } from "./location/locUtils";
+import SaringanPt from "../../components/SaringanPt";
 
 const isActiveWh = (w) => (w.status || "active") === "active" && w.active !== false;
 
@@ -183,6 +184,7 @@ export default function LocationPutawayView({ currentUser, selectedEntity }) {
                   filters={[whId && ["warehouse_id", "eq", whId], ["bin_id", "empty"], ["length_remaining", "gt", 0],
                     ["status", "in", ["available", "reserved", "committed", "picked", "packed", "hold", "wip", "quarantine", "blocked", "damaged"]]]} />
               )}>
+              <SaringanPt />
               {!loading && queue.length > 0 && (
                 <span data-testid="lp-queue-count" className="text-fs-13 text-kn-text-2">
                   Roll {formatQty(queueMeta.skip + 1)}–{formatQty(queueMeta.skip + queue.length)} dari {formatQty(queueMeta.total)} belum ditempatkan

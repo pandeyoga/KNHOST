@@ -30,6 +30,7 @@ import FilterSelect from "../../components/FilterSelect";
 import ListToolbar from "../../components/ListToolbar";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import SearchInput from "../../components/SearchInput";
+import SaringanPt from "../../components/SaringanPt";
 import usePagedRows from "../../hooks/usePagedRows";
 import { warehouseOptions } from "./warehouseOptions";
 import { useBarangDikenal } from "../../hooks/useKatalog";
@@ -370,6 +371,7 @@ export default function InboundScanInterface({ user, focusPoId = "", onFocusCons
         </>
       )}>
         <SearchInput testId="inbound-search" value={q} onChange={setQ} placeholder="Cari PO, pemasok, atau barang" />
+        <SaringanPt />
         <FilterSelect testId="inbound-status" ariaLabel="Status" value={filterStatus === "all" ? "" : filterStatus} onChange={(v) => setFilterStatus(v || "all")}
           options={Object.entries(FILTERS).map(([key, label]) => ({ key, label }))} />
         <FilterSelect testId="inbound-wh" ariaLabel="Gudang" value={whFilter} onChange={setWhFilter} options={whOptions.map((w) => ({ key: w.value, label: w.label }))} />
