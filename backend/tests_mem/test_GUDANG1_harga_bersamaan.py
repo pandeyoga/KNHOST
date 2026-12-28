@@ -184,6 +184,16 @@ async def test_kirim_dan_produksi_memakai_harga_terbaru(db, sela):
     assert s["n"] == 1 and h["rolls"][0]["extended_cost"] == 100 * HARGA
 
 
+async def test_harga_diisi_di_sela_kirim_diulang_sendiri(db, sela):
+    """PP-03 — orang gudang tidak diminta menekan lagi hanya karena Keuangan baru mengisi harga pokoknya."""
+    from services import roll_service as rs
+    so = uid("so")
+    ent, pid, wid, rid = await _siap(db, status="picked", reserved_ref={"type": "sales_order", "id": so})
+    s = sela(lambda: _isi_langsung(ent, pid))
+    h = await rs.ship_order_rolls(so, pid, wid, 100, roll_ids=[rid], shipment_id=uid("shp"))
+    assert (s["n"], h["shipped"], h["rolls"][0]["extended_cost"], (await _baca(db, rid))["status"]) == (1, 100, 100 * HARGA, "in_transit_sales")
+
+
 async def test_opname_tepat_di_sela_kirim(db, sela):
     """PP-03 — opname memotong 100 jadi 80 tepat sebelum rollnya keluar. Dulu surat jalannya 100, rollnya 80, dan bukunya selisih 200.000:
     sekarang kirimnya berhenti tanpa sisa, lalu yang keluar persis panjang roll sekarang dan bukunya pas."""

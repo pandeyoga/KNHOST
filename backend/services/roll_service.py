@@ -2166,11 +2166,29 @@ def pesan_potongan(kids: List[Dict[str, Any]]) -> str:
 SEKALI_ANGKAT = 200      # roll per tulisan
 
 
-async def _berangkatkan(order_id: str, plan: List[Dict[str, Any]]) -> None:
-    """Roll di `plan` (masing-masing membawa `_sj`, id surat jalannya) → `in_transit_sales`, semua atau tidak satu pun. Yang sudah
-    berangkat dilewati. Roll dikelompokkan menurut keadaan yang dibaca, jadi pesanan 1.000 roll tidak ditulis satu per satu. Panjang
-    dan harganya ikut menjadi syarat: opname yang disetujui, atau harga pokok yang diisi, sesudah rollnya dibaca menghentikan kirim ini, bukan
-    menyimpang diam-diam (PP-03, GUDANG-1)."""
+async def _berangkatkan(order_id: str, plan: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Roll di `plan` (masing-masing membawa `_sj`, id surat jalannya) → `in_transit_sales`, semua atau tidak satu pun. → roll itu dengan harga
+    saat berangkat. Panjang dan harganya ikut menjadi syarat tulisan (PP-03, GUDANG-1): opname yang disetujui sesudah rollnya dibaca
+    menghentikan kirim ini, bukan menyimpang diam-diam. Hanya harga pokoknya yang baru diisi Keuangan → diulang dengan harga terbaru."""
+    for _ in range(harga_roll.COBA):
+        kalah = await _coba_berangkat(order_id, plan)
+        if not kalah:
+            return plan
+        baru = {r["id"]: x for r in kalah if (x := await harga_roll.terbaru(r))}
+        kini = {r["id"]: r async for r in db.inventory_rolls.find({"id": {"$in": list(baru)}}, {"_id": 0, "id": 1, "length_remaining": 1, "status": 1, "tahanan_rev": 1})}
+        if any(r["id"] not in baru or {k: kini.get(r["id"], {}).get(k) for k in ("length_remaining", "status", "tahanan_rev")} != {k: r.get(k) for k in ("length_remaining", "status", "tahanan_rev")}
+               for r in kalah):
+            break
+        plan = [baru.get(r["id"], r) for r in plan]
+    raise HTTPException(status_code=409, detail=(
+        f"Roll {', '.join(r.get('roll_no') or r['id'] for r in kalah[:4])} baru saja berubah panjang atau statusnya, jadi belum ada yang dikirim. "
+        "Periksa lagi daftar rollnya, lalu kirim."))
+
+
+async def _coba_berangkat(order_id: str, plan: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Satu percobaan `_berangkatkan` → roll yang sudah berubah sejak dibaca ([] = semuanya berangkat). Ada yang berubah → yang sempat berangkat
+    di percobaan ini dikembalikan. Yang sudah berangkat dilewati. Roll dikelompokkan menurut keadaan yang dibaca, jadi pesanan 1.000 roll tidak
+    ditulis satu per satu."""
     ref = {"type": "sales_order", "id": order_id}
     grup: Dict[tuple, List[Dict[str, Any]]] = {}
     for r in plan:
@@ -2188,15 +2206,14 @@ async def _berangkatkan(order_id: str, plan: List[Dict[str, Any]]) -> None:
         if n == len(ids):
             continue
         tetap = {r["id"]: r async for r in db.inventory_rolls.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "roll_no": 1, "status": 1, "shipped_at": 1})}
-        kalah = [r.get("roll_no") or i for i in ids if (r := tetap.get(i) or {}).get("status") != "in_transit_sales" or r.get("shipped_at") != kini]
+        kalah = [r for r in rolls if (t := tetap.get(r["id"]) or {}).get("status") != "in_transit_sales" or t.get("shipped_at") != kini]
         for s, j, isi in pindah:
             await _rs.transition(isi, s, from_="in_transit_sales", action="ship_rollback", ref=ref,
                                  reason="kirim dibatalkan — roll lain berubah bersamaan",
                                  extra_filter={"reserved_ref.id": order_id, "shipped_at": kini, **({"ship_ref": j} if j else {})},
                                  unset=["shipped_at", "ship_ref"], rebuild=False)
-        raise HTTPException(status_code=409, detail=(
-            f"Roll {', '.join(kalah[:4]) or ids[0]} baru saja berubah panjang, harga pokok, atau statusnya, jadi belum ada yang dikirim. "
-            "Periksa lagi daftar rollnya, lalu kirim."))
+        return kalah or rolls
+    return []
 
 
 async def angkat_roll(order_id: str, baris: List[Dict[str, Any]], sebelum: Optional[Callable[[], Awaitable[None]]] = None) -> None:
@@ -2254,8 +2271,7 @@ async def ship_order_rolls(order_id: str, product_id: str, warehouse_id: str, qt
     qty = round(float(qty), 2)
     if qty <= 0:
         return {"shipped": 0.0, "rolls": []}
-    plan = await _rencana_kirim(order_id, product_id, warehouse_id, qty, roll_ids, shipment_id)
-    await _berangkatkan(order_id, [{**r, "_sj": shipment_id} for r in plan])
+    plan = await _berangkatkan(order_id, [{**r, "_sj": shipment_id} for r in await _rencana_kirim(order_id, product_id, warehouse_id, qty, roll_ids, shipment_id)])
     remaining = qty
     shipped_rolls: List[Dict[str, Any]] = []
     segments = set()
