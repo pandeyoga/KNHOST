@@ -327,5 +327,6 @@ async def test_satu_pintu_saringan(db):
     boleh = {"services/makloon_po_bahan.py", "services/beli_tertutup.py", "services/makloon_persetujuan.py", "services/makloon_order_service.py", "services/isian_tersembunyi.py"}
     pola = re.compile(r"""["'](?:po_bahan|material_po)["']""")
     lain = [str(f.relative_to(akar)) for m in ("services", "routers") for f in (akar / m).glob("*.py") if pola.search(f.read_text(encoding="utf-8"))]
-    assert sorted(set(lain) - boleh - {"services/work_desk_service.py", "services/kunci_kerja.py", "services/desk_queue_access.py"}) == []
+    nama_antrean = {"services/work_desk_service.py", "services/kunci_kerja.py", "services/desk_queue_access.py", "services/kelompok_antrean.py"}   # `po_bahan` = nama antrean meja, bukan isiannya
+    assert sorted(set(lain) - boleh - nama_antrean) == []
     assert json.dumps(sorted(boleh))
