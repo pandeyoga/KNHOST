@@ -53,6 +53,8 @@ Dokumen, stok, uang, jurnal, cetakan: tidak ada. Harga dan foto disimpan lewat p
 | Peran kustom: izin produk tanpa daftar harga | tab sendiri | tab sendiri |
 | Lainnya | tidak ada | tidak ada |
 
+**Atribut pembeda varian** di artikel mengikuti hak lihat yang sama dengan variannya (`catalog_access.susun_induk`); yang mengubah produk tetap menerima semuanya karena pilihannya disimpan ulang.
+
 ## 6. Cara membatalkannya
 Lewat: tidak perlu; susunan layar tidak menulis data. Setiap simpanan dibatalkan lewat pintunya sendiri.
 Yang dikembalikan: tidak ada. Keterangan yang ditulis orang tetap, catatan pendaftarannya ada di tab Riwayat Perubahan.
@@ -81,4 +83,7 @@ Keputusan yang diambil dan bisa diubah pemilik:
 6. Kode di daftar varian = nomor warnanya; kode lengkap di rincian, di keterangan kursor, dan bisa disalin.
 
 Untuk VP-3: kolom Pemasok ("Versi 1", "Versi 2" tanpa haknya), pengelompokan `kelompok_jual`, dan varian dua pemasok yang tidak pernah digabung sudah ada di `varianBaris.js` dan muncul sendiri begitu satu artikel punya lebih dari satu `versi_pemasok`. Sakelarnya tidak disentuh.
+Uji lama yang diubah karena tampilannya diputuskan ulang (U12, T-13, T-15) atau catatannya dipindah: `polaUiProduk.test.js` (baris "Tenun · Kain jadi"; angka pokok di kepala menggantikan "tanpa kartu angka kosong"; peringatan desain di tab Informasi; saringan jenis foto hanya bila jenisnya lebih dari satu; huruf besar "Belum dipakai") dan `test_BMMIMPOR_impor_excel.py` ("PERKIRAAN" di `catatan_kerja`, bukan di keterangan).
+Uji baru: `catalog/__tests__/rincianArtikel.test.jsx`, `pindahMenuTampilan2.test.js` (tujuh tab per peran), `tests_mem/test_PRODUK1_katalog.py`, `scripts/ui/uji_lapisan.js --hanya produk` (jendela dari rincian yang menempel).
+
 Belum dikerjakan: kolom stok di daftar artikel (jawaban daftarnya tidak memuat stok), dan Tanya KN dari pola 4.

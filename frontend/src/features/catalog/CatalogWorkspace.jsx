@@ -50,7 +50,7 @@ export default function CatalogWorkspace({ currentUser, selectedEntity, focus, l
       if (n !== minta.current) return;
       setMeta(m); setItems(d.items); setTotal(d.total);
     } catch (e) { if (n === minta.current) setError(catalogError(e)); } finally { if (n === minta.current) setLoading(false); }
-  }, [query, page, selectedEntity, filters]);    
+  }, [query, page, selectedEntity, filters]);
   useEffect(() => { const t = setTimeout(load, 200); return () => clearTimeout(t); }, [load]);
 
   /** Buka satu artikel. `segar` = muat ulang yang sedang terbuka: yang tampil tidak dikosongkan dulu. */

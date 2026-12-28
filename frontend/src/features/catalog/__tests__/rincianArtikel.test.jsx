@@ -48,10 +48,10 @@ beforeEach(() => {
   mockGet.mockImplementation((url) => Promise.resolve({ data: jawab(url) }));
 });
 let roots = [];
-afterEach(async () => { for (const r of roots) await act(async () => r.unmount()); roots = []; document.body.innerHTML = ""; delete window.matchMedia; });    
+afterEach(async () => { for (const r of roots) await act(async () => r.unmount()); roots = []; document.body.innerHTML = ""; delete window.matchMedia; });
 const q = (id) => document.body.querySelector(`[data-testid="${id}"]`);
 const teks = (id) => (q(id)?.textContent || "").replace(/\s+/g, " ").trim();
-const tunggu = async (ms = 0) => { for (let i = 0; i < 4; i += 1) await act(async () => { await new Promise((r) => setTimeout(r, ms / 4)); }); };    
+const tunggu = async (ms = 0) => { for (let i = 0; i < 4; i += 1) await act(async () => { await new Promise((r) => setTimeout(r, ms / 4)); }); };
 const klik = async (id) => { await act(async () => { q(id).click(); }); await tunggu(); };
 const ketik = async (id, v) => { await act(async () => { const el = q(id); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, v); el.dispatchEvent(new Event("input", { bubbles: true })); }); await tunggu(); };
 const tampil = async (el) => {
@@ -64,7 +64,7 @@ const baris = () => [...document.body.querySelectorAll('[data-testid^="catalog-s
 describe("baris varian", () => {
   test("stok semua PT dan PT sendiri terpisah; urutan, cari, dan saringan memakai baris yang sama", () => {
     const a = artikel(), b = susunBaris(a, ringkas(a));
-    expect(jumlahArtikel(b)).toEqual({ roll: 195, jumlah: 9750, ada: 15 });
+    expect(jumlahArtikel(b)).toEqual({ varian: 15, roll: 195, jumlah: 9750, ada: 15 });
     const k = pilihanKeadaan(b, "Sukacita");
     expect(k.map((x) => [x.label, x.count])).toEqual([["Semua varian", 15], ["Ada stok", 15], ["Ada di Sukacita", 0], ["Hanya di PT lain", 15], ["Stok habis", 0], ["Tanpa foto", 15], ["Harga belum diisi", 15]]);
     expect(pilihanKeadaan(b).map((x) => x.key)).not.toContain("lain");
@@ -88,6 +88,7 @@ describe("baris varian", () => {
     const a = artikel({ variants: [varian("43", 0), varian("43", 1), varian("39", 2)].map((v, i) => (i < 2 ? tanpa(v, i) : v)) });
     const b = susunBaris(a, { variants: [{ id: "m0", ...angka(4) }, { id: "m1", ...angka(3, 1) }, { id: "v2", ...angka(1) }] });
     expect(b.map((x) => [x.nama, x.anggota.length, x.roll, x.rollSendiri])).toEqual([["43", 2, 7, 1], ["39", 1, 1, 0]]);
+    expect(jumlahArtikel(b).varian).toBe(2);   // kepala artikel menyebut jumlah yang sama dengan daftarnya
   });
 
   test("VP-3 tinggal menyalakan: dua pemasok = dua baris berdekatan dengan sebutannya, satu pemasok = tanpa sebutan", () => {
@@ -158,7 +159,7 @@ describe("rincian artikel", () => {
   test("satu varian: tanpa daftar; tanpa varian: ajakan menambah", async () => {
     induk = artikel({ variants: [varian("43", 0)] }); await buka();
     expect(q("catalog-varian")).toBeNull(); expect(teks("catalog-selected-name")).toBe("Warna 43");
-    for (const r of roots) await act(async () => r.unmount()); roots = []; document.body.innerHTML = "";    
+    for (const r of roots) await act(async () => r.unmount()); roots = []; document.body.innerHTML = "";
     induk = artikel({ variants: [] }); await buka();
     expect(teks("catalog-detail-empty")).toContain("belum punya varian");
     await klik("catalog-detail-empty-action"); expect(q("generate")).not.toBeNull();
@@ -181,7 +182,7 @@ describe("Tambah varian: warna baru sekaligus", () => {
     await tampil(<GenerateVariants template={artikel()} bolehWarna onClose={() => {}} onDone={onDone} />);
     expect(q("generate-submit").disabled).toBe(true); expect(teks("generate-submit")).toBe("Semua kombinasi sudah ada");
     await klik("generate-tambah-warna"); await tunggu();
-    for (const i of ENAM) await klik(`axis-color-pick-c${i}`);    
+    for (const i of ENAM) await klik(`axis-color-pick-c${i}`);
     expect(teks("generate-count")).toBe("6 kombinasi baru"); expect(teks("generate-preview-sku-0")).toBe(`${KODE}-016-A`);
   };
   const simpanInduk = () => mockPatch.mockImplementation((_u, d) => Promise.resolve({ data: { ...artikel(), axes: d.axes } }));

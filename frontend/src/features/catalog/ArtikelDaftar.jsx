@@ -76,7 +76,7 @@ export default function ArtikelDaftar({ daftar, caps, canExport, tools, supplier
   const unduhSemua = async () => {
     const semua = [], saringan = Object.fromEntries(Object.entries(filters).filter(([, v]) => v));
     for (;;) {
-      const d = await catalogApi.list({ search: query, offset: semua.length, limit: 500, paginate: true, ...saringan });    
+      const d = await catalogApi.list({ search: query, offset: semua.length, limit: 500, paginate: true, ...saringan });
       semua.push(...d.items);
       if (!d.items.length || semua.length >= d.total) return semua;
     }

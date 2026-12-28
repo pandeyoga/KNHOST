@@ -51,7 +51,7 @@ export default function KepalaArtikel({ family, caps, summary, jumlah, mutu, onB
         badges={<StatusBadge testId="catalog-status" status={arsip ? "archived" : "active"} label={arsip ? "Diarsipkan" : "Aktif"} />}
         angkaTestId="catalog-hero-specs" angka={[
           { nama: "Total stok, semua PT", testId: "hero-fact-stock", nilai: angka(!summary, `${formatQty(jumlah.roll)} roll`), ket: summary ? `${formatQty(jumlah.jumlah)} ${satuan}` : " " },
-          { nama: "Varian", testId: "hero-fact-sku", nilai: String(n), ket: summary ? `${jumlah.ada} ada stok` : " " },
+          { nama: "Varian", testId: "hero-fact-sku", nilai: String(jumlah.varian), ket: summary ? `${jumlah.ada} ada stok` : " " },
           family.stage === "yarn" ? { nama: "Nomor benang", testId: "hero-fact-benang", nilai: family.yarn_count ? `${family.yarn_count} ${family.yarn_count_system || ""}` : belum } : ukuran("Gramasi", "gramasi", "hero-fact-gsm"),
           family.stage !== "yarn" && ukuran("Lebar", "lebar", "hero-fact-width"),
         ]}

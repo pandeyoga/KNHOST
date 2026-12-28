@@ -89,10 +89,10 @@ export default function VarianDaftar({ induk, semua, hasil, saring, onSaring, ke
         <SearchInput testId="catalog-variant-search" value={saring.cari} onChange={(cari) => ubah({ cari })} placeholder={berwarna ? "Cari warna atau kode" : "Cari nama atau kode"} className="!min-w-0" />
         <SaringHp testId="catalog-variant-saring" aktif={[saring.warna, saring.keadaan].filter(Boolean).length} onReset={() => ubah({ warna: "", keadaan: "" })}>
           {warna.length > 1 && (
-            <FilterSelect testId="catalog-variant-warna" ariaLabel="Saring warna" className="md:max-w-[170px]" value={saring.warna} onChange={(v) => ubah({ warna: v || "" })}
+            <FilterSelect testId="catalog-variant-warna" ariaLabel="Saring warna" className="md:max-w-[180px] md:shrink-0" value={saring.warna} onChange={(v) => ubah({ warna: v || "" })}
               options={[{ key: "", label: "Semua warna", count: warna.length }, ...warna.map((n) => ({ key: n, label: n }))]} />
           )}
-          <FilterSelect testId="catalog-variant-keadaan" ariaLabel="Saring stok dan kelengkapan" className="md:max-w-[190px]" value={saring.keadaan} onChange={(v) => ubah({ keadaan: v || "" })} options={keadaan} />
+          <FilterSelect testId="catalog-variant-keadaan" ariaLabel="Saring stok dan kelengkapan" className="md:max-w-[200px] md:shrink-0" value={saring.keadaan} onChange={(v) => ubah({ keadaan: v || "" })} options={keadaan} />
         </SaringHp>
       </ListToolbar>
       <ResponsiveTable testId="catalog-varian" what="varian" columns={kolom} rows={baris} rowKey="id" halaman={false} aksiKosong={false} breakpoint={640} cardFields={2}

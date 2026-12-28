@@ -56,14 +56,14 @@ export const VariantMedia = ({ product, meta, onChanged, minta = 0, className = 
     if (!batch.length || jalan.current) return;
     jalan.current = true; setBusy(true); setError(""); setNotice("");
     let n = 0; const gagal = [];
-    for (const f of batch) { try { await catalogApi.upload(product.id, f, jenis.current); n += 1; } catch (e) { gagal.push(`${f.name}: ${catalogError(e)}`); } }    
+    for (const f of batch) { try { await catalogApi.upload(product.id, f, jenis.current); n += 1; } catch (e) { gagal.push(`${f.name}: ${catalogError(e)}`); } }
     await load(); if (n) onChanged?.();
     if (n) setNotice(`${n} berkas tersimpan${caps.review ? ". Setujui supaya tampil untuk sales." : ", menunggu ditinjau."}`);
     setError(gagal.join("; ")); jalan.current = false; setBusy(false);
     if (fileRef.current) fileRef.current.value = "";
   };
   const pilihBerkas = (k = "photo") => { jenis.current = k; fileRef.current?.click(); };
-  useEffect(() => { if (minta && caps.update) { kotak.current?.scrollIntoView?.({ block: "nearest" }); pilihBerkas(); } }, [minta]);    
+  useEffect(() => { if (minta && caps.update) { kotak.current?.scrollIntoView?.({ block: "nearest" }); pilihBerkas(); } }, [minta]);
 
   const semua = items || [], jumlah = semua.reduce((a, m) => ({ ...a, [m.kind]: (a[m.kind] || 0) + 1 }), {});
   const banyakJenis = Object.keys(jumlah).length > 1;

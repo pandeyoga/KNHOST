@@ -852,7 +852,7 @@ div.kn-kepala-gambar.is-kosong { border-style: solid; border-color: var(--kn-div
 .kn-angka-sebaris { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 10px 0; margin: 0 -14px; overflow: hidden; }
 .kn-angka-sebaris > div { min-width: 0; margin-left: -1px; padding-inline: 14px; border-left: 1px solid var(--kn-divider); }
 .kn-angka-sebaris :is(dt, dd) { margin: 0; }
-.kn-angka-sebaris .metric-value { white-space: nowrap; }
+.kn-angka-sebaris .metric-value, .kn-kepala > .kn-angka-sebaris dt { white-space: nowrap; }
 .kn-kepala > .kn-angka-sebaris { grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: auto; margin: 0; }
 .kn-kepala > .kn-angka-sebaris > div { margin-left: 0; padding-inline: 13px; }
 @container (max-width: 1180px) {

@@ -95,5 +95,5 @@ export function saringBaris(baris, saring, keadaan) {
 
 /** Jumlah untuk kepala artikel. */
 export function jumlahArtikel(baris) {
-  return { roll: baris.reduce((n, b) => n + b.roll, 0), jumlah: Math.round(baris.reduce((n, b) => n + b.jumlah, 0) * 100) / 100, ada: baris.filter((b) => b.jumlah > 0).length };
+  return { varian: baris.length, roll: baris.reduce((n, b) => n + b.roll, 0), jumlah: Math.round(baris.reduce((n, b) => n + b.jumlah, 0) * 100) / 100, ada: baris.filter((b) => b.jumlah > 0).length };
 }

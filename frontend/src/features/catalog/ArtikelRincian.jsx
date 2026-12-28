@@ -57,7 +57,7 @@ export default function ArtikelRincian({ family, summary, meta, currentUser, sel
   useEffect(() => {
     const i = selectedId ? hasil.findIndex((x) => x.anggota.some((a) => a.id === selectedId)) : -1;
     if (i >= 0) setSaring((s) => ({ ...s, hal: Math.floor(i / PER_HALAMAN) + 1 }));
-  }, [selectedId, termuat, family.id]);    
+  }, [selectedId, termuat, family.id]);
   const satuan = b?.v.base_unit || family.base_unit || "";
 
   const aksi = (k, isi) => {
@@ -65,7 +65,7 @@ export default function ArtikelRincian({ family, summary, meta, currentUser, sel
     onAksi(k, isi);
   };
   const tabs = [
-    { key: "variants", label: "Varian & galeri", count: family.variants?.length || undefined }, { key: "info", label: "Informasi produk" }, { key: "routes", label: "Rute" },
+    { key: "variants", label: "Varian & galeri", count: semua.length || undefined }, { key: "info", label: "Informasi produk" }, { key: "routes", label: "Rute" },
     { key: "rnd", label: "R&D & asal desain", hidden: !caps.rnd_view }, { key: "history", label: "Riwayat Perubahan", hidden: !canAudit },
   ];
   const kini = tabs.some((t) => t.key === tab && !t.hidden) ? tab : "variants";

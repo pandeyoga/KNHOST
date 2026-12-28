@@ -66,7 +66,7 @@ export const FamilyInfoTab = ({ family, caps, onUbah, onChanged, summary = null,
     { nama: "Dijual ke", nilai: !family.exclusivity || family.exclusivity === "umum" ? "Semua pelanggan" : "Hanya lewat sales tertentu" },
   ];
   // Yang tidak boleh melihat pemasok hanya punya satu keterangan asal: pindah ke Kain, bukan satu kolom yang nyaris kosong.
-  const adaAsal = asal.filter(Boolean).length > 1;
+  const adaAsal = asal.filter((x) => x && x.nilai !== null).length > 1;
   if (!adaAsal) kain.push(...asal);
   return (
     <KolomPasangan testId="catalog-info-tab" kolom={[{ judul: "Kain", ikon: Layers3, isi: kain }, adaAsal && { judul: "Asal", ikon: Truck, isi: asal }, { judul: "Harga dan penjualan", ikon: Wallet, isi: harga }]}>
