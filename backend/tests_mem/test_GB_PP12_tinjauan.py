@@ -252,6 +252,9 @@ async def test_barang_diretur_selagi_menunggu_dicocokkan_lagi_saat_disetujui(d, 
                                           "ap_basis": "gr_ir", "items": [{"product_id": d["pid"], "quantity": 40, "unit": "meter"}]})
     x = (await k.get(f"/api/vendor-bills/{bid}", headers=d["b"])).json()
     assert x["match_status"] == "blocked" and "melebihi sisa yang boleh ditagih 60" in x["selisih_teks"]
+    for q in ({}, {"page": 1, "page_size": 20}):   # daftar tagihan: rinciannya dibuka dari barisnya
+        isi = (await k.get("/api/vendor-bills", headers=d["b"], params={"po_id": p["id"], **q})).json()
+        assert [b["match_status"] for b in (isi["items"] if q else isi)] == ["blocked"]
     y = next(q for q in (await k.get("/api/approvals/queue-board/vendor_bill", headers=d["b"], params={"limit": 300})).json()["rows"] if q["id"] == bid)
     assert "melebihi sisa yang boleh ditagih 60" in y["peringatan"]
     r = await k.post(f"/api/vendor-bills/{bid}/approve", headers=d["b"], json={})

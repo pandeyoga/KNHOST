@@ -291,6 +291,7 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
       reload();
     } catch (e) {
       setError(e.response?.data?.detail || `Gagal ${action}.`);
+      if (action === "approve") reload();   // PP-12 — isinya bisa berubah sejak diajukan
     } finally { setQuickBusy(""); }
   }
 
@@ -443,6 +444,7 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
             decideHint={milikSendiri(detail) ? "Tagihan Anda — disetujui orang lain (kontrol dua orang)." : (decide[detail.id]?.message || "")}
             currentUser={currentUser}
             onClose={() => setDetail(null)}
+            onBasi={(id) => { refreshDetail(id); reload(); }}
             onAction={onAction}
             onError={(m) => setError(m)}
             onOpenDocument={onOpenDocument}

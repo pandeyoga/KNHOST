@@ -43,7 +43,7 @@ const keterangan = (bill, biaya) => [bill.supplier_name,
   !biaya && bill.po_number && bill.match_mode === "ordered" && "dicocokkan ke jumlah dipesan (cara lama)",
   bill.supplier_invoice_no && `Faktur ${bill.supplier_invoice_no}`].filter(Boolean).join(" · ");
 
-export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "", currentUser, onClose, onAction, onError, onOpenDocument }) {
+export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "", currentUser, onClose, onAction, onError, onBasi, onOpenDocument }) {
   const [payOpen, setPayOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [warn, setWarn] = useState("");
@@ -76,6 +76,7 @@ export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "
       onAction?.(action, r.data);
     } catch (e) {
       fail(e.response?.data?.detail || `Gagal ${action}.`);
+      if (action === "approve") onBasi?.(bill.id);   // PP-12 — isinya bisa berubah sejak diajukan: tampilkan yang terbaru di bawah pesannya
     } finally { setBusy(false); }
   }
 

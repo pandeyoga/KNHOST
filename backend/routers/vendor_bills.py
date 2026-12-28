@@ -332,9 +332,9 @@ async def list_vendor_bills(
         if q:
             query = merge_query(query, build_search(q, ["bill_number", "supplier_name", "po_number", "supplier_invoice_no"]))
         items, total = await fetch_page(db.vendor_bills, query, page, page_size, sort_field="created_at", sort_dir=-1)
-        return envelope([_hydrate(b) for b in items], total, page, page_size)
+        return envelope([_hydrate(await tps.terkini(b)) for b in items], total, page, page_size)
     bills = await db.vendor_bills.find(query, {"_id": 0}).sort("created_at", -1).to_list(300)
-    return [_hydrate(b) for b in bills]
+    return [_hydrate(await tps.terkini(b)) for b in bills]
 
 
 @router.get("/vendor-bills/{bill_id}")
