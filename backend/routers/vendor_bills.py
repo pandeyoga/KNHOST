@@ -556,7 +556,7 @@ async def approve_vendor_bill(bill_id: str, request: Request) -> Dict[str, Any]:
                                      nominal=float(bill.get("grand_total") or bill.get("total_amount") or 0),
                                      pengaju=[bill.get("created_by_id")])
     async with tps.kunci_po(isi.po_tagihan(bill), "vendor_bill_submit", actor):
-        bill = await tps.cocokkan_lagi(bill) if isi.po_tagihan(bill) else bill
+        bill = await tps.cocokkan_lagi(bill_id) if isi.po_tagihan(bill) else bill
         await isi.periksa_lampiran(bill)
         # PK-37 (K-03) — PERIKSA periode sebelum tanda setuju ditulis (`_post_bill` memeriksa lagi untuk jalur ajukan).
         await isi.periksa_bulan(bill)
@@ -778,44 +778,46 @@ def _dipegang(holder: Dict[str, Any]) -> HTTPException:
 
 async def _batalkan_tagihan(bill: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:
     """Klaim → jurnal pembalik → tagihan batal → ringkasan tagihan di PO → kunci dilepas. Aman diulang dari awal: pelanjutnya
-    masuk lagi lewat sini (`bill` boleh sudah `cancelled`), pembaliknya terbit sekali."""
+    masuk lagi lewat sini (`bill` boleh sudah `cancelled`), pembaliknya terbit sekali. PP-12 — PO-nya dikunci dulu, sama
+    dengan saat tagihannya dibuat: retur dan tagihan lain tidak membaca tagihan yang sedang dibatalkan."""
     from services import atomic_claim as _saga
     from services import contra_bon_service as _cbs
     from services import niat
-    bill_id = bill["id"]
-    klaim = await _saga.claim("vendor_bills", bill_id, "vendor_bill_cancel",
-                              precondition={"status": bill.get("status"), "amount_paid": {"$not": {"$gt": 0.01}}},
-                              actor=actor.get("name", ""), niat={"jenis": "barang", "alasan": alasan, "pelaku": niat.pelaku(actor)})
-    token = klaim[_saga.LOCK]["token"]
-    if bill.get("status") != "cancelled":
-        # G6-A T1 — pemegang diperiksa SESUDAH klaim: kontrabon yang lahir sesudah klaim melihat kunci `vendor_bill_cancel`
-        # dan mundur (`contra_bon_service.create`/`_mundur_bila_bentrok`), yang lahir di sela terlihat di sini.
-        if holder := await _cbs.active_holder_of(bill_id):
-            await _saga.release("vendor_bills", bill_id, token)
-            raise _dipegang(holder)
-        # S#074 (VB-CANCEL-GL): balik jurnal bila bill sudah posted (kembalikan saldo Hutang/GR-IR/PPN)
-        if bill.get("status") == "posted":
-            from services import gl_service
-            try:
-                await gl_service.post_durable(
-                    "vendor_bills", bill_id,
-                    lambda: gl_service.reverse_vendor_bill(bill, reason=alasan, actor_name=actor.get("name", "")),
-                    source_type="vendor_bill_reversal", source_id=bill_id, field="void_gl_status", raise_on_fail=True)
-            except Exception as exc:  # noqa: BLE001 — kunci dibiarkan + alasan tercatat (terlihat di Kunci Saga)
-                await _saga.mark_failed("vendor_bills", bill_id, f"reverse_vendor_bill: {exc}")
-                raise
-        res = await db.vendor_bills.update_one({"id": bill_id, f"{_saga.LOCK}.token": token}, {
-            "$set": {"status": "cancelled", "cancelled_by": actor.get("name", ""), "cancel_reason": alasan,
-                     "cancelled_at": now_iso(), "updated_at": now_iso()},
-            "$push": {"timeline": timeline_entry("cancelled", "Tagihan dibatalkan", actor.get("name", ""), alasan)}})
-        if not res.matched_count:
-            raise HTTPException(status_code=409, detail="Kunci tagihan ini dilepas di tengah pembatalan. Muat ulang lalu "
-                                                        "batalkan lagi (jurnalnya tidak dibalik dua kali).")
-    await tps.segarkan_po(bill)
-    await _saga.release("vendor_bills", bill_id, token)
-    await audit(actor.get("name", ""), "vendor_bill_cancelled", "vendor_bill", bill_id,
-                {"bill_number": bill.get("bill_number")})
-    return safe_doc(await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0}))
+    async with tps.kunci_po(isi.po_tagihan(bill), "vendor_bill_cancel_po", actor):
+        bill_id = bill["id"]
+        klaim = await _saga.claim("vendor_bills", bill_id, "vendor_bill_cancel",
+                                  precondition={"status": bill.get("status"), "amount_paid": {"$not": {"$gt": 0.01}}},
+                                  actor=actor.get("name", ""), niat={"jenis": "barang", "alasan": alasan, "pelaku": niat.pelaku(actor)})
+        token = klaim[_saga.LOCK]["token"]
+        if bill.get("status") != "cancelled":
+            # G6-A T1 — pemegang diperiksa SESUDAH klaim: kontrabon yang lahir sesudah klaim melihat kunci `vendor_bill_cancel`
+            # dan mundur (`contra_bon_service.create`/`_mundur_bila_bentrok`), yang lahir di sela terlihat di sini.
+            if holder := await _cbs.active_holder_of(bill_id):
+                await _saga.release("vendor_bills", bill_id, token)
+                raise _dipegang(holder)
+            # S#074 (VB-CANCEL-GL): balik jurnal bila bill sudah posted (kembalikan saldo Hutang/GR-IR/PPN)
+            if bill.get("status") == "posted":
+                from services import gl_service
+                try:
+                    await gl_service.post_durable(
+                        "vendor_bills", bill_id,
+                        lambda: gl_service.reverse_vendor_bill(bill, reason=alasan, actor_name=actor.get("name", "")),
+                        source_type="vendor_bill_reversal", source_id=bill_id, field="void_gl_status", raise_on_fail=True)
+                except Exception as exc:  # noqa: BLE001 — kunci dibiarkan + alasan tercatat (terlihat di Kunci Saga)
+                    await _saga.mark_failed("vendor_bills", bill_id, f"reverse_vendor_bill: {exc}")
+                    raise
+            res = await db.vendor_bills.update_one({"id": bill_id, f"{_saga.LOCK}.token": token}, {
+                "$set": {"status": "cancelled", "cancelled_by": actor.get("name", ""), "cancel_reason": alasan,
+                         "cancelled_at": now_iso(), "updated_at": now_iso()},
+                "$push": {"timeline": timeline_entry("cancelled", "Tagihan dibatalkan", actor.get("name", ""), alasan)}})
+            if not res.matched_count:
+                raise HTTPException(status_code=409, detail="Kunci tagihan ini dilepas di tengah pembatalan. Muat ulang lalu "
+                                                            "batalkan lagi (jurnalnya tidak dibalik dua kali).")
+        await tps.segarkan_po(bill)
+        await _saga.release("vendor_bills", bill_id, token)
+        await audit(actor.get("name", ""), "vendor_bill_cancelled", "vendor_bill", bill_id,
+                    {"bill_number": bill.get("bill_number")})
+        return safe_doc(await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0}))
 
 
 async def lanjutkan_buat(doc: Dict[str, Any], actor: Dict[str, Any]) -> Any:

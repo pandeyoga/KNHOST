@@ -422,7 +422,8 @@ async def test_tagihan_lahir_sebelum_returnya_disetujui(d, db):
     assert (baru["belum_ditagih"], baru["total_amount"], baru["grand_total"]) == (False, 970_000, r.json()["grand_total"])
     assert await nrb.segarkan({**lama, **baru}) == {}                                                    # diulang: tidak berubah lagi
     assert await nrb.segarkan({**lama, "ap_basis": "gr_ir"}) == {}                                       # sudah dibukukan
-    assert await nrb.segarkan({k: v for k, v in lama.items() if k != "tagihan_dasar"}) == {}             # retur dari sebelum aturan ini
+    kuno = await nrb.segarkan({k: v for k, v in lama.items() if k != "tagihan_dasar"})                   # retur dari sebelum aturan ini
+    assert kuno["grand_total"] == r.json()["grand_total"]
     assert (await nrb.segarkan({**lama, **baru}, ganti_barang=True))["total_amount"] == 1_000_000        # diganti pemasok: tagihannya tetap
 
 

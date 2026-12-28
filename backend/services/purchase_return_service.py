@@ -11,6 +11,7 @@ Status: draft → pending_approval → approved | rejected.
 """
 import logging
 import re
+from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional, Tuple
 from fastapi import HTTPException
 from db import db
@@ -410,6 +411,48 @@ async def _finalize_supplier_return_financials(ret: Dict[str, Any], actor: str, 
     return safe_doc(await db.purchase_returns.find_one({"id": return_id}, {"_id": 0}))
 
 
+KUNCI_PO = "purchase_return_po"
+
+
+@asynccontextmanager
+async def _kunci_po(ret: Dict[str, Any], actor: str):
+    """PP-12 — pembukuan dan pembatalan retur bergantian dengan tagihan (`tagihan_po_service.kunci_po`), pembatalan tagihan, dan retur lain
+    atas PO yang sama: nilai dan dasar jurnalnya dibaca dari keadaan yang tidak sedang diubah siapa pun. Urutannya selalu dokumennya, PO-nya,
+    lalu roll dan hutang. PO yang sedang dipakai ditunggu sebentar; masih dipakai → 409 dan returnya utuh.
+
+    Kuncinya mencatat returnya. Server mati di tengah → kuncinya tetap terpasang, jadi tidak ada tagihan yang membaca pembukuan setengah jadi,
+    dan retur itu sendiri mengambilnya lagi saat diteruskan (`paksa`: kunci returnya sudah dimenangkan, jadi proses lamanya pasti mati)."""
+    from services import atomic_claim as saga
+    from services import niat
+    po_id = ret.get("po_id")
+    if not po_id or not await db.purchase_orders.find_one({"id": po_id}, {"_id": 1}):
+        yield
+        return
+    try:
+        lk = await saga.ambil_alih("purchase_orders", po_id, KUNCI_PO, paksa=True, retur=ret["id"]) or await saga.claim_tunggu(
+            "purchase_orders", po_id, KUNCI_PO, actor=actor, niat={"retur": ret["id"]})
+    except HTTPException as exc:
+        diteruskan = (ret.get(saga.LOCK) or {}).get("sejak")   # percobaan pertamanya mungkin sudah menulis: kunci returnya jangan dilepas
+        raise (exc if diteruskan else niat.belum_berubah(exc))
+    try:
+        yield
+    finally:
+        await saga.release("purchase_orders", po_id, lk[saga.LOCK]["token"])
+
+
+async def lanjutkan_dari_po(po: Dict[str, Any], aktor: Dict[str, Any]) -> Any:
+    """Kunci PO yang ditinggalkan retur yang servernya mati. Returnya yang diteruskan: ia mengambil kunci ini lagi lalu melepasnya. Retur yang
+    sudah tuntas (atau belum sempat mulai) tidak punya kunci lagi, jadi kunci PO-nya tinggal dilepas."""
+    from services import niat
+    ret = await db.purchase_returns.find_one({"id": po["saga_lock"]["niat"]["retur"]}, {"_id": 0})
+    if ret and niat.pelanjut_kunci((ret.get("saga_lock") or {}).get("action")):
+        return await lanjutkan(ret, aktor)
+
+    async def lepas(_po: Dict[str, Any], _n: Dict[str, Any]) -> None:
+        return None
+    return await niat.teruskan("purchase_orders", po, KUNCI_PO, lepas)
+
+
 async def lanjutkan(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Any:
     """G7-T2 — retur beli yang servernya mati di tengah: setujui, kirim, barang kembali, dan batalkan."""
     from services import niat as _niat
@@ -423,7 +466,13 @@ async def lanjutkan(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Any:
 
 
 async def _tuntaskan_finalisasi(ret: Dict[str, Any], n: Dict[str, Any]) -> None:
-    """Semua tulisan finalisasi, di bawah kunci `ret`; tiap langkah aman diulang. Jurnal atau penyelesaian yang ditolak sesudah stoknya
+    """Pembukuan retur di bawah kunci `ret`, lalu kunci PO-nya."""
+    async with _kunci_po(ret, n["actor"]):
+        await _bukukan(ret, n)
+
+
+async def _bukukan(ret: Dict[str, Any], n: Dict[str, Any]) -> None:
+    """Semua tulisan finalisasi, di bawah kunci `ret` dan PO-nya; tiap langkah aman diulang. Jurnal atau penyelesaian yang ditolak sesudah stoknya
     tercatat melepas kuncinya (IX-17: returnya disetujui ulang untuk melanjutkan)."""
     from services import gl_service as _glp
     from services import niat as _niat
@@ -435,10 +484,6 @@ async def _tuntaskan_finalisasi(ret: Dict[str, Any], n: Dict[str, Any]) -> None:
     if not ret.get("stock_adjusted"):
         isi_baru = n.get("tolakan") or {}   # P2-A — ditulis bersama `stock_adjusted` di bawah
         ret = {**ret, **isi_baru}
-    from services import nilai_retur_beli as _nilai   # PP-12 — tagihannya bisa lahir, batal, atau sudah diretur sebagian sejak returnya dibuat
-    if nilai_kini := await _nilai.segarkan(ret, ganti_barang=remedy == "replace"):
-        isi_baru, ret = {**isi_baru, **nilai_kini}, {**ret, **nilai_kini}
-    if not ret.get("stock_adjusted"):
         segments, effects = set(), []
         try:
             lama = await _sudah_keluar(ret)
@@ -465,6 +510,10 @@ async def _tuntaskan_finalisasi(ret: Dict[str, Any], n: Dict[str, Any]) -> None:
                                       "value": from_cents(e["value_sen"])} for e in effects]}
     else:
         book = {}
+    # PP-12 — nilainya dihitung di sini: PO-nya terkunci dan barangnya sudah keluar, jadi tidak ada lagi yang bisa berubah sebelum dasarnya ditulis.
+    from services import nilai_retur_beli as _nilai
+    if nilai_kini := await _nilai.segarkan(ret, ganti_barang=remedy == "replace"):
+        isi_baru, ret = {**isi_baru, **nilai_kini}, {**ret, **nilai_kini}
 
     # FIX-6 (D2) — "ganti barang" bukan pengurang tagihan: tidak menerbitkan Nota Debit (nomor dokumen = nomor retur).
     # KP-T5 — Nota Debit bernomor menurut PT dokumen (N1).
@@ -1446,7 +1495,13 @@ async def _barang_keluar(return_id: str) -> Tuple[List[Dict[str, Any]], Dict[str
 
 
 async def _tuntaskan_batal(terkunci: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
-    """Semua tulisan pembatalan, di bawah kunci returnya; tiap langkah aman diulang (G7-T2)."""
+    """Pembatalan retur di bawah kuncinya, lalu kunci PO-nya (PP-12)."""
+    async with _kunci_po(terkunci, n["actor"]):
+        return await _urungkan(terkunci, n)
+
+
+async def _urungkan(terkunci: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
+    """Semua tulisan pembatalan, di bawah kunci returnya dan PO-nya; tiap langkah aman diulang (G7-T2)."""
     from services import atomic_claim as _saga
     from services import gl_service
     from services import niat as _niat

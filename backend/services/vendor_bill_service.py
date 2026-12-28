@@ -14,7 +14,7 @@ import re
 from typing import Any, Dict, List, Optional
 from db import db
 from core_utils import now_iso, rupiah
-from services.isi_tagihan import bagi_per_po, baris_po, po_tagihan, saringan_po, ukuran_beda
+from services.isi_tagihan import bagi_per_po, baris_po, po_tagihan, saringan_po, tagihan_dibukukan, ukuran_beda
 
 # Status bill yang dipakai dedupe nomor invoice supplier (semua yang belum batal).
 ACTIVE_BILL_STATUSES = {"draft", "pending_approval", "posted", "paid"}
@@ -74,11 +74,11 @@ async def ensure_line_ids(po: Dict[str, Any]) -> Dict[str, Any]:
     return po
 
 
-async def already_billed_map(po_id: str, exclude_bill_id: Optional[str] = None) -> Dict[str, float]:
+async def already_billed_map(po_id: str, exclude_bill_id: Optional[str] = None, *, dibukukan: bool = False) -> Dict[str, float]:
     """Σ billed_qty per product_id dari bill yang me-RESERVE qty (pending/posted/paid)
     pada satu PO. Dipakai untuk mencegah over-billing lintas beberapa tagihan.
-    PP-12 — satu tagihan boleh memuat beberapa PO: hanya baris PO ini yang dihitung."""
-    q: Dict[str, Any] = {**saringan_po([po_id]), "status": {"$in": list(BILLED_RESERVE_STATUSES)}}
+    PP-12 — satu tagihan boleh memuat beberapa PO: hanya baris PO ini yang dihitung. `dibukukan` = hanya yang sudah menjadi hutang."""
+    q: Dict[str, Any] = tagihan_dibukukan([po_id]) if dibukukan else {**saringan_po([po_id]), "status": {"$in": list(BILLED_RESERVE_STATUSES)}}
     if exclude_bill_id:
         q["id"] = {"$ne": exclude_bill_id}
     out: Dict[str, float] = {}
@@ -545,13 +545,12 @@ async def retur_sebelum_ditagih(rets: List[Dict[str, Any]]) -> set:
 
 
 async def returned_unbilled_map(po_id: str) -> Dict[str, float]:
-    """Σ qty per baris PO (kunci `line_key`, satuan baris PO) dari retur beli PO itu yang stoknya sudah keluar
-    (`stock_adjusted`), tidak dibalik, dan berdasar GR/IR (`ap_basis == "gr_ir"` — retur SEBELUM ada faktur). Retur
-    lama tanpa `ap_basis`: dianggap GR/IR bila jurnal `purchase_return`-nya mendebit akun GR/IR."""
+    """Σ qty per baris PO (kunci `line_key`, satuan baris PO) dari retur beli PO itu yang sudah dibukukan (`purchase_return_doc_state.
+    DIBUKUKAN`) dan berdasar GR/IR (`ap_basis == "gr_ir"` — retur SEBELUM ada faktur). Retur lama tanpa `ap_basis`: dianggap GR/IR bila
+    jurnal `purchase_return`-nya mendebit akun GR/IR."""
+    from services.purchase_return_doc_state import DIBUKUKAN
     po = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0, "items": 1}) or {}
-    rets = [r async for r in db.purchase_returns.find(
-        {"po_id": po_id, "stock_adjusted": True, "reversed": {"$ne": True}, "status": {"$ne": "cancelled"}},
-        {"_id": 0, "id": 1, "po_id": 1, "ap_basis": 1, "items": 1, "remedy": 1})]
+    rets = [r async for r in db.purchase_returns.find({"po_id": po_id, **DIBUKUKAN}, {"_id": 0, "id": 1, "po_id": 1, "ap_basis": 1, "items": 1, "remedy": 1})]
     # R0 (FIX-6 D2) — "ganti barang" tidak mengurangi qty tertagih: `received_qty` PO sudah diturunkan saat retur dan naik
     # lagi oleh penerimaan pengganti; tagihan supplier tetap untuk qty penuh.
     rets = [r for r in rets if (r.get("remedy") or {}).get("choice") != "replace"]

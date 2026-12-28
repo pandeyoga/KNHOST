@@ -88,6 +88,7 @@ PELANJUT_KUNCI: Dict[str, str] = {
         "purchase_return_finalize_stock", "purchase_return_ship_to_supplier", "purchase_return_partial_goods_back",
         "purchase_return_goods_back", "purchase_return_reverse", "purchase_return_approve_rma", "purchase_return_cancel_rma",
         "purchase_return_reject")},   # P2-A
+    "purchase_return_po": "services.purchase_return_service:lanjutkan_dari_po",   # PP-12, kunci PO selama returnya dibukukan atau dibatalkan
     "sales_return_create_purchase_return": "services.purchase_return_service:lanjutkan_dari_retur_jual",
     **{a: "services.return_manifest_service:lanjutkan" for a in (   # G7-T2, kiriman retur
         "return_manifest_rolls", "return_manifest_roll_remove", "return_manifest_cancel", "return_manifest_dispatch",
@@ -183,6 +184,7 @@ LEPAS_OTOMATIS: Dict[str, str] = {
     "lock_price": "satu tulisan akhir; harga ke barangnya disamakan penyapu berkala",
     "vendor_bill_create": "draf yang sudah tersimpan atau belum lahir; yang langsung dikirim: `vendor_bill_buat_kirim`",
     "vendor_bill_submit": "status tagihan berpindah sekali",
+    "vendor_bill_cancel_po": "pembatalannya diteruskan kunci tagihannya sendiri (`vendor_bill_cancel`)",
     "contra_bon_deduction": "potongannya tercatat sekali di kontrabon",
     "reimbursement_ajukan": "satu tulisan akhir",
     "reimbursement_setujui": "jurnalnya diteruskan dari Posting Gagal",

@@ -30,6 +30,10 @@ TRANSITIONS: Dict[str, Dict[str, tuple]] = {
     "reject": {"from": ("draft", "pending_approval"), "to": ("rejected",)},
     "reverse": {"from": ("approved",), "to": ("cancelled",)},
 }
+#: PP-12 — retur yang SUDAH DIBUKUKAN dan masih berlaku: barangnya keluar dan jurnalnya milik retur itu. `stock_adjusted` saja tidak cukup:
+#: retur dari tolak QC memilikinya sejak lahir (barangnya sudah keluar), sebelum disetujui. Retur lewat pemasok berstatus `approved` sejak
+#: dikirim, juga bila akhirnya ditolak dan barangnya kembali. Yang jurnalnya sudah dibalik (sedang dibatalkan) tidak berlaku lagi.
+DIBUKUKAN: Dict[str, Any] = {"status": "approved", "stock_adjusted": True, "reversed": {"$ne": True}, "batal_gl_status": {"$ne": "posted"}}
 LABEL = {"draft": "draf", "pending_approval": "menunggu persetujuan", "approved": "disetujui", "rejected": "ditolak",
          "cancelled": "dibatalkan"}
 

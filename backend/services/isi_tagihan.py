@@ -409,6 +409,12 @@ def bagi_per_po(bill: Dict[str, Any]) -> Dict[str, Dict[str, float]]:
     return out
 
 
+def tagihan_dibukukan(po_ids: Iterable[str]) -> Dict[str, Any]:
+    """Saringan tagihan PO ini yang benar-benar menjadi hutang. Draf, yang menunggu, dan yang jurnalnya sudah dibalik (sedang dibatalkan) tidak
+    termasuk."""
+    return {**saringan_po(po_ids), "status": {"$in": ["posted", "paid"]}, "void_gl_status": {"$ne": "posted"}}
+
+
 async def po_yang_ditagih(po_ids: Iterable[str], status: Any) -> set:
     """PO mana saja yang sudah punya tagihan berstatus ini, juga yang ada di faktur gabungan. `status` = daftar, atau syarat Mongo."""
     ids = set(po_ids)
@@ -446,13 +452,16 @@ async def selisih_sebelumnya(po: Dict[str, Any], kecuali: str = "") -> float:
     return round(total, 2)
 
 
-async def cocokkan_po(bill: Dict[str, Any], *, kecuali: str = "", sertakan_po: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, Any]:
+async def cocokkan_po(bill: Dict[str, Any], *, kecuali: str = "", sertakan_po: Optional[Dict[str, Dict[str, Any]]] = None,
+                      dibukukan: bool = False) -> Dict[str, Any]:
     """Isi tagihan barang dibandingkan dengan PO dan barang yang SUDAH DITERIMA, dikurangi yang sudah ditagih dan diretur. Dipakai saat
     dibuat, dikirim, disetujui, dan diperiksa lagi di kontrabon.
 
     → `{items, match_status, exceptions, within_tolerance, selisih_rp}`: `matched` boleh disahkan satu orang berapa pun nilainya (C12);
     `warning` menunggu orang yang melihat selisihnya; `blocked` = menagih lebih banyak dari yang diterima, tidak bisa dikirim. Selisih harga
-    dinilai per baris, per PO bersama faktur sebelumnya, dan per faktur."""
+    dinilai per baris, per PO bersama faktur sebelumnya, dan per faktur. `dibukukan` = keputusan untuk tagihan yang sudah menunggu: hanya
+    tagihan lain yang sudah menjadi hutang yang mengurangi sisanya, supaya dua yang menunggu tidak saling menahan. Selain itu yang menunggu
+    ikut dihitung, supaya barang yang sama tidak dicatat dua kali."""
     from services.vendor_bill_service import already_billed_map, evaluate_match, returned_unbilled_map
     a = await ambang(bill.get("entity_id") or "")
     faktor = faktor_neto(bill)
@@ -476,7 +485,7 @@ async def cocokkan_po(bill: Dict[str, Any], *, kecuali: str = "", sertakan_po: O
             for i in nomor_baris:
                 hasil[i] = dict(bill["items"][i])
             continue
-        m = evaluate_match(po, [bill["items"][i] for i in nomor_baris], "received", await already_billed_map(pid, exclude_bill_id=kecuali or None),
+        m = evaluate_match(po, [bill["items"][i] for i in nomor_baris], "received", await already_billed_map(pid, exclude_bill_id=kecuali or None, dibukukan=dibukukan),
                            a["jumlah_pct"], a["harga_pct"], value_tol=a["abaikan_rp"], returned_unbilled=await returned_unbilled_map(pid),
                            faktor_neto=faktor, faktor_po=faktor_po(po, bill))
         hasil.update(zip(nomor_baris, m["items"]))
@@ -484,7 +493,7 @@ async def cocokkan_po(bill: Dict[str, Any], *, kecuali: str = "", sertakan_po: O
         catatan += m["notes"]
         status.append(m["match_status"])
         selisih += m["selisih_rp"]
-        if m["selisih_rp"] > 0.005 and not any(e["type"] == "price_variance" for e in m["exceptions"]):
+        if m["selisih_rp"] > 1.005 and not any(e["type"] == "price_variance" for e in m["exceptions"]):
             lalu = await selisih_sebelumnya(po, kecuali or bill.get("id") or "")
             if lalu and besar(lalu + m["selisih_rp"]):
                 lihat(pid, "value_variance", f"Selisih harga PO {po.get('po_number') or ''} {rupiah(m['selisih_rp'])}, bersama faktur PO ini yang sebelumnya "

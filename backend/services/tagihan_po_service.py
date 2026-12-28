@@ -240,18 +240,23 @@ async def terkini(bill: Dict[str, Any]) -> Dict[str, Any]:
     diubah, atau faktur lain masuk. Dipakai semua pintu yang menampilkan atau memutusnya (A18); tidak menulis apa pun."""
     if bill.get("status") not in ("draft", "pending_approval") or not isi.po_tagihan(bill):
         return bill
-    return {**bill, **kolom_cocok(await isi.cocokkan_po(bill, kecuali=bill["id"]))}
+    return {**bill, **kolom_cocok(await isi.cocokkan_po(bill, kecuali=bill["id"], dibukukan=bill["status"] == "pending_approval"))}
 
 
-async def cocokkan_lagi(bill: Dict[str, Any]) -> Dict[str, Any]:
-    """Saat disetujui, di bawah `kunci_po`: isi terbarunya disimpan. Berubah dari yang diajukan → 409 supaya dilihat dulu; melebihi barang
-    yang ada → 400, tagihannya tetap menunggu."""
+async def cocokkan_lagi(bill_id: str) -> Dict[str, Any]:
+    """Saat disetujui, di bawah `kunci_po`, dari isi yang dibaca sesudah kuncinya dipegang. Melebihi barang yang ada → 400, SETIAP kali
+    ditekan: hasil yang tersimpan dari tekanan sebelumnya bukan izin. Berubah dari yang terakhir dilihat → 409 supaya dilihat dulu."""
+    bill = await db.vendor_bills.find_one({"id": bill_id, "status": "pending_approval"}, {"_id": 0})
+    if not bill:
+        raise isi.tolak("Tagihan ini tidak sedang menunggu persetujuan. Muat ulang untuk melihat keadaannya.", 409)
     baru = await terkini(bill)
     lama, kini = isi.teks_selisih(bill), isi.teks_selisih(baru)
-    if (lama, bill.get("match_status")) == (kini, baru["match_status"]):
+    berubah = (lama, bill.get("match_status")) != (kini, baru["match_status"])
+    if not berubah and baru["match_status"] != "blocked":
         return baru
-    await db.vendor_bills.update_one({"id": bill["id"], "status": "pending_approval"}, {"$set": {
-        **{k: baru[k] for k in ("items", "match_status", "match_exceptions", "match_notes", "within_tolerance")}, "updated_at": now_iso()}})
+    if berubah:
+        await db.vendor_bills.update_one({"id": bill["id"], "status": "pending_approval"}, {"$set": {
+            **{k: baru[k] for k in ("items", "match_status", "match_exceptions", "match_notes", "within_tolerance")}, "updated_at": now_iso()}})
     if baru["match_status"] == "blocked":
         raise isi.tolak(f"Tagihan ini tidak bisa disetujui: {kini}. Tolak tagihannya, lalu catat lagi sebesar barang yang masih ada.")
     raise isi.tolak(f"Isi tagihan ini berubah sejak diajukan: {kini or 'sekarang cocok dengan PO dan barang yang diterima'}. Periksa lagi, lalu "

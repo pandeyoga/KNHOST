@@ -4234,10 +4234,9 @@ async def purchase_return_basis(ret: Dict[str, Any], outcome: str = "ap_credit")
         return "kas"
     if ret.get("belum_ditagih"):   # PP-12 — PO-nya sudah punya faktur, tetapi bukan untuk barang yang diretur ini
         return "gr_ir"
-    from services.isi_tagihan import saringan_po
+    from services.isi_tagihan import tagihan_dibukukan
     po_id = ret.get("po_id")
-    if not po_id or await db.vendor_bills.find_one(
-            {**saringan_po([po_id]), "status": {"$in": ["posted", "paid"]}}, {"_id": 0, "id": 1}):
+    if not po_id or await db.vendor_bills.find_one(tagihan_dibukukan([po_id]), {"_id": 0, "id": 1}):
         return "hutang"
     return "gr_ir"
 

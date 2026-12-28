@@ -64,8 +64,8 @@ async def record_choice(pret: Dict[str, Any], remedy: Dict[str, Any], actor: Dic
 
 
 async def po_billed(po_id: str) -> bool:
-    from services.isi_tagihan import po_yang_ditagih
-    return bool(po_id and await po_yang_ditagih([po_id], ("posted", "paid")))
+    from services.isi_tagihan import tagihan_dibukukan
+    return bool(po_id and await db.vendor_bills.find_one(tagihan_dibukukan([po_id]), {"_id": 1}))
 
 
 def _line(ret: Dict[str, Any]) -> Dict[str, Any]:

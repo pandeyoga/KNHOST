@@ -767,7 +767,7 @@ async def _save(cb: Dict[str, Any], *, tanpa_saga: bool = False) -> Dict[str, An
 async def _bill_match(bill: Dict[str, Any], pol: Dict[str, Any]) -> Dict[str, Any]:
     from services import isi_tagihan as isi
     pos = [p async for p in db.purchase_orders.find({"id": {"$in": isi.po_tagihan(bill)}}, {"_id": 0})]
-    exc = _pengecualian(bill, (await isi.cocokkan_po(bill, kecuali=bill["id"], sertakan_po={p["id"]: p for p in pos}))["exceptions"]) \
+    exc = _pengecualian(bill, (await isi.cocokkan_po(bill, kecuali=bill["id"], sertakan_po={p["id"]: p for p in pos}, dibukukan=True))["exceptions"]) \
         if pos else []
     return {"status": "needs_decision" if exc else "matched", "exceptions": exc,
             "po_status": (pos[0] if pos else {}).get("status", ""),

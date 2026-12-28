@@ -170,7 +170,8 @@ async def purchase_return_source_rolls(
 @router.get("/purchase-returns/{return_id}")
 async def get_purchase_return(return_id: str, request: Request) -> Dict[str, Any]:
     await require_permission(request, "purchase_return", "view")
-    return (await sisipkan_posisi(BELI, [await _guard(return_id, request)]))[0]
+    from services.nilai_retur_beli import terkini
+    return (await sisipkan_posisi(BELI, [await terkini(await _guard(return_id, request))]))[0]   # PP-12 — yang belum dibukukan: nilai terbarunya
 
 
 @router.get("/purchase-returns/{return_id}/timeline")
