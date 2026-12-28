@@ -170,6 +170,31 @@ async def test_dicabut_sebelum_disiapkan_menjadi_satu_versi_lagi(klien, db, d):
     assert not [x for x in await periksa_data() if o["number"] in x]
 
 
+async def test_dicabut_saat_pesanannya_baru_saja_dilepas_dibaca_ulang_sendiri(klien, db, d, monkeypatch):
+    """Statusnya ditulis orang lain tepat sebelum barisnya disusun ulang ("pesanan berubah"): server membaca ulang, orangnya tidak disuruh menekan lagi."""
+    from services import permintaan_perubahan_service as pps
+    asli, kali = pps.ajukan, []
+
+    async def sela(order, *isi_, **kw):
+        kali.append(1)
+        if len(kali) <= sela.berapa:
+            raise pps.tolak(pps.PESAN_BERUBAH, "pesanan_berubah", 409)
+        return await asli(order, *isi_, **kw)
+    monkeypatch.setattr(pps, "ajukan", sela)
+    a, b = await warna_dunia(db, d, v1=80, v2=45)
+    o = await _campur(klien, db, d, a)
+    sela.berapa = 1
+    assert (await _cabut(klien, d["h_sales"], o))["status"] == "berlaku" and isi(await so_kini(db, o["id"])) == [(a, 100, 80, 20)]
+    a, b = await warna_dunia(db, d, v1=80, v2=45)
+    o = await _campur(klien, db, d, a)
+    kali.clear()
+    sela.berapa = 99                                   # terus berubah: berhenti, versinya ditahan, langkahnya tertulis
+    j = await _cabut(klien, d["h_sales"], o)
+    assert j["status"] == "tertahan" and "Satukan versi" in j["message"] and len(kali) <= 4, (j, len(kali))
+    sela.berapa = 0
+    assert (await _cabut(klien, d["h_sales"], await so_kini(db, o["id"])))["status"] == "berlaku"
+
+
 async def test_toko_yang_menolak_tidak_ditanya_lagi_lewat_kabar(klien, db, d):
     """Versi yang dilepas karena toko tidak jadi setuju bebas lagi: salesnya tidak disuruh menanyakan versi yang baru saja ditolak."""
     from services.pembagian import bagikan

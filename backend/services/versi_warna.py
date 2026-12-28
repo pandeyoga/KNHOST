@@ -910,7 +910,9 @@ async def _pertahankan(order: Dict[str, Any], g: Kelompok, minta: str) -> str:
     return minta or max((i for i in order["items"] if i["product_id"] in g.barang), key=lambda i: (float(i.get("reserved_qty") or 0), -g.nomor(i["product_id"])))["product_id"]
 
 
-async def _satukan(order: Dict[str, Any], g: Kelompok, a: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
+async def _satukan(order: Dict[str, Any], g: Kelompok, a: Dict[str, Any], actor: Dict[str, Any], ulang: int = 3) -> Dict[str, Any]:
+    """Baris versi yang dilepas dikeluarkan, jumlahnya pindah ke versi yang dipertahankan. Status pesanannya ditulis orang lain di antaranya
+    (dilepas ke gudang) → dibaca ulang di sini, paling banyak `ulang` kali."""
     from services import permintaan_perubahan_service as pps
     from services.uom_service import faktor_pesanan
     tetap = a["dicabut"]["pertahankan"]
@@ -930,7 +932,10 @@ async def _satukan(order: Dict[str, Any], g: Kelompok, a: Dict[str, Any], actor:
     try:
         amd = await _ubah(pps, order, {"lines": lines, "note": f"Toko batal setuju campur versi: {a['dicabut']['reason']}"}, actor)
     except HTTPException as exc:
-        sebab = exc.detail.get("message") if isinstance(exc.detail, dict) else exc.detail
+        isi = exc.detail if isinstance(exc.detail, dict) else {"message": exc.detail}
+        if isi.get("code") == "pesanan_berubah" and ulang > 0:
+            return await _satukan(await _pesanan(order["id"]), g, a, actor, ulang - 1)
+        sebab = isi.get("message")
         return {"status": "tertahan", "message": f"Persetujuan dicabut dan {versi_lepas} ditahan, tetapi pesanannya belum bisa disatukan: {sebab} Sesudah itu tekan Satukan versi."}
     if amd["status"] != "auto_applied":
         return {**_jawab(amd), "message": f"Persetujuan dicabut dan {versi_lepas} ditahan. Penyatuannya mengubah nilai pesanan, jadi menunggu persetujuan "
