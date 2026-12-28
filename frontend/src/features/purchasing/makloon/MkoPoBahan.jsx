@@ -55,6 +55,27 @@ export default function MkoPoBahan({ order, boleh, onDone }) {
   );
 }
 
+/** Daftar PO bahan yang bisa dipakai, satu dipilih (jendela Tautkan dan langkah Bahan di Wizard). */
+export function PilihanPo({ calon, pilih, onPilih, testId, lain = "" }) {
+  return (
+    <div className="divide-y divide-kn-row border-y border-kn-row" role="radiogroup" aria-label="PO bahan">
+      {calon.map((c) => (
+        <label key={c.id} className="flex min-h-touch cursor-pointer items-start gap-3 py-2 text-fs-14" data-testid={`${testId}-${c.id}`}>
+          <input type="radio" name={testId} className="mt-1 h-4 w-4 accent-kn-action" checked={pilih === c.id} onChange={() => onPilih(c.id)} />
+          <span className="min-w-0 flex-1"><b>{c.po_number}</b>{c.supplier_name ? `, ${c.supplier_name}` : ""}{c.dari ? `, dari ${c.dari} yang dibatalkan` : ""}
+            <span className="block text-fs-12 text-kn-text-2">{[`${formatQty(c.quantity)} ${c.unit} akan datang`, c.warehouse_name, `dibuat ${formatDate(c.created_at)}`].filter(Boolean).join(", ")}</span></span>
+          <StatusBadge domain="purchase_order" status={c.status} />
+        </label>
+      ))}
+      {lain && (
+        <label className="flex min-h-touch cursor-pointer items-center gap-3 py-2 text-fs-14" data-testid={`${testId}-baru`}>
+          <input type="radio" name={testId} className="h-4 w-4 accent-kn-action" checked={!pilih} onChange={() => onPilih("")} />{lain}
+        </label>
+      )}
+    </div>
+  );
+}
+
 function TautkanModal({ order, calon, onClose, onDone }) {
   const [pilih, setPilih] = useState(calon.length === 1 ? calon[0].id : "");
   const [sibuk, setSibuk] = useState(false);
@@ -72,17 +93,8 @@ function TautkanModal({ order, calon, onClose, onDone }) {
     <FormModal open onClose={onClose} size="md" icon={Link2} testId="mko-po-taut-modal" busy={sibuk} error={galat}
       title="Tautkan PO yang sudah ada" subtitle={`Untuk ${order.mko_number}: ${formatQty(order.material_qty)} ${order.material_unit} ${order.material_name}`}
       onSubmit={kirim} submitLabel="Tautkan" submitTestId="mko-po-taut-simpan">
-      <p className="mb-2 text-fs-14 text-kn-text-2">Yang tampil hanya PO barang ini yang jumlahnya cukup dan belum milik order makloon lain.</p>
-      <div className="divide-y divide-kn-row border-y border-kn-row" role="radiogroup" aria-label="PO bahan">
-        {calon.map((c) => (
-          <label key={c.id} className="flex min-h-touch cursor-pointer items-start gap-3 py-2 text-fs-14" data-testid={`mko-po-taut-${c.id}`}>
-            <input type="radio" name="po-bahan" className="mt-1 h-4 w-4 accent-kn-action" checked={pilih === c.id} onChange={() => setPilih(c.id)} />
-            <span className="min-w-0 flex-1"><b>{c.po_number}</b>{c.supplier_name ? `, ${c.supplier_name}` : ""}
-              <span className="block text-fs-12 text-kn-text-2">{[`${formatQty(c.quantity)} ${c.unit}`, c.warehouse_name, `dibuat ${formatDate(c.created_at)}`].filter(Boolean).join(", ")}</span></span>
-            <StatusBadge domain="purchase_order" status={c.status} />
-          </label>
-        ))}
-      </div>
+      <p className="mb-2 text-fs-14 text-kn-text-2">Yang tampil hanya PO barang ini yang masih akan datang, cukup jumlahnya, dan tidak dipakai order lain.</p>
+      <PilihanPo calon={calon} pilih={pilih} onPilih={setPilih} testId="mko-po-taut" />
     </FormModal>
   );
 }

@@ -22,6 +22,8 @@ from core_utils import now_iso, rupiah
 from db import db
 from services import atomic_claim as saga
 from services import beli_tertutup, harga_beli, pintu_status
+from services.po_persetujuan import MENUNGGU
+from services.roll_service import OPEN_PO_STATUSES
 
 logger = logging.getLogger(__name__)
 COLL, AKSI = "makloon_orders", "mko_po_bahan"
@@ -33,6 +35,8 @@ ISIAN = ("supplier_id", "supplier_name", "material_product_id", "material_unit",
 IKUT_HARGA = ("diskon", "termasuk_ppn", "sumber_harga")
 #: PO yang tidak memesan apa pun lagi.
 PO_MATI = {"rejected": "ditolak", "cancelled": "dibatalkan"}
+#: PO yang sisanya masih akan datang: definisi stok "akan datang", ditambah yang masih menunggu persetujuan (ditolak = ordernya bertanda lagi).
+AKAN_DATANG = [*OPEN_PO_STATUSES, MENUNGGU]
 
 
 def _pesan(exc: BaseException) -> str:
@@ -75,7 +79,11 @@ async def _harga(isian: Dict[str, Any], qty: float, entity_id: str) -> Dict[str,
 
 
 async def periksa(isian: Dict[str, Any], *, qty: float, entity_id: str, gudang: str, satuan: str, pembuat: str = "") -> Dict[str, Any]:
-    """Isian PO bahan yang pasti (harganya terisi), atau galat berkalimat jelas. Tidak menulis apa pun."""
+    """Isian PO bahan yang pasti (harganya terisi), atau galat berkalimat jelas. Tidak menulis apa pun. `material_po_id` = order memakai PO
+    yang sudah ada: yang diperiksa kecocokan PO itu, dan isiannya dibaca dari sana."""
+    if isian.get("material_po_id"):
+        order = {"entity_id": entity_id, "material_product_id": isian["material_product_id"], "material_qty": qty, "material_unit": isian.get("material_unit") or satuan}
+        return await _isian_taut(order, isian["material_po_id"])
     isian = {**{k: isian.get(k) for k in (*ISIAN, *IKUT_HARGA)}, "material_unit": isian.get("material_unit") or satuan}
     if not (isian.get("supplier_id") or str(isian.get("supplier_name") or "").strip()):
         raise HTTPException(status_code=400, detail="Pemasok bahan belum dipilih, padahal bahannya dibeli untuk order ini.")
@@ -91,7 +99,8 @@ async def periksa(isian: Dict[str, Any], *, qty: float, entity_id: str, gudang: 
 
 async def _sudah_ada(mko_id: str) -> Optional[Dict[str, str]]:
     """PO bahan order ini yang masih berlaku, termasuk yang prosesnya mati sebelum tautannya sempat dipasang."""
-    po = await db.purchase_orders.find_one({"status": {"$nin": list(PO_MATI)}, "$or": [{"makloon_order_id": mko_id}, {"notes": CATATAN + mko_id}]},
+    po = await db.purchase_orders.find_one({"status": {"$nin": list(PO_MATI)}, "$or": [
+        {"makloon_order_id": mko_id}, {"notes": CATATAN + mko_id, "makloon_order_id": {"$in": ["", None]}}]},
                                            {"_id": 0, "id": 1, "po_number": 1, "makloon_order_id": 1, "items.product_id": 1})
     if po and not po.get("makloon_order_id"):
         await db.purchase_orders.update_one({"id": po["id"]}, {"$set": {
@@ -101,6 +110,8 @@ async def _sudah_ada(mko_id: str) -> Optional[Dict[str, str]]:
 
 async def buat(order: Dict[str, Any], isian: Dict[str, Any], pembuat: str) -> Dict[str, str]:
     """{"id", "po_number"}, atau {"sebab"} bila tidak bisa dibuat. Aman diulang. Pemanggil memegang kunci ordernya."""
+    if isian.get("taut"):
+        return await _tautkan(order, isian["taut"])
     if po := await _sudah_ada(order["id"]):
         return po
     from routers.purchase_orders import _create_po_core
@@ -120,7 +131,7 @@ async def buat(order: Dict[str, Any], isian: Dict[str, Any], pembuat: str) -> Di
 def isian_order(order: Dict[str, Any], po: Dict[str, str], isian: Dict[str, Any]) -> Dict[str, Any]:
     """Yang ditulis ke order sesudah PO-nya dibuat atau gagal."""
     if po.get("id"):
-        return {"po_id": po["id"], "po_number": po["po_number"], "po_bahan": {"isian": isian, "at": now_iso()}}
+        return {"po_id": po["id"], "po_number": po["po_number"], "po_bahan": {"isian": isian, "at": now_iso()}, **({"po_bahan_dari": po["dari"]} if po.get("dari") else {})}
     return {"po_bahan": {"isian": isian, "gagal": po.get("sebab") or "", "at": now_iso()}}
 
 
@@ -131,24 +142,39 @@ def riwayat(po: Dict[str, str], pelaku: str, isian: Dict[str, Any], lama: Option
         return baris_riwayat("material_po_failed", "PO bahan belum dibuat", pelaku)
     ganti = f", menggantikan {lama['number']} yang {PO_MATI.get(lama['status'], 'tidak ada lagi')}" if lama else ""
     if po.get("ditautkan"):
-        return baris_riwayat("material_po_linked", f"PO bahan {po['po_number']} ditautkan ke order ini{ganti}", pelaku)
+        asal = f" dari {po['dari']['number']} yang dibatalkan" if po.get("dari") else ""
+        return baris_riwayat("material_po_linked", f"PO bahan {po['po_number']}{asal} ditautkan ke order ini{ganti}", pelaku)
     sumber = f" dengan {isian['sumber_harga']} pemasoknya" if isian.get("sumber_harga") else ""
     return baris_riwayat("material_po_created", f"PO bahan {po['po_number']} dibuat{sumber}{ganti}", pelaku)
 
 
 async def _tautkan(lk: Dict[str, Any], po_id: str) -> Dict[str, Any]:
-    """Pasang tautan PO yang dibuat sendiri. Yang keburu ditautkan ke order lain, batal, atau ditolak → {"sebab"}."""
-    kini = await db.purchase_orders.find_one_and_update(
-        {"id": po_id, "status": {"$nin": [*PO_MATI, "draft"]}, "makloon_order_id": {"$in": ["", None, lk["id"]]}},
-        {"$set": {"makloon_order_id": lk["id"], "updated_at": now_iso()}}, projection={"_id": 0, "id": 1, "po_number": 1})
-    return {"id": kini["id"], "po_number": kini.get("po_number") or "", "ditautkan": True} if kini else {"sebab": "PO yang dipilih sudah berubah. Pilih lagi."}
+    """Pasang tautan PO yang sudah ada, di bawah kunci order. Kecocokannya diperiksa lagi di sini; yang keburu dipakai order lain, selesai,
+    atau batal → {"sebab"}. PO milik order yang dibatalkan berpindah satu kali ke satu pengganti, dan tercatat dari order mana. Aman diulang."""
+    po = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0, "id": 1, "po_number": 1, "makloon_order_id": 1, "makloon_order_asal": 1}) or {}
+    asal = (po.get("makloon_order_asal") or [None])[-1]
+    if po.get("makloon_order_id") != lk["id"]:
+        calon = await calon_po(lk, po_id)
+        asal = calon[0]["_asal"] if calon else None
+        catatan = {"id": asal["id"], "number": asal["number"], "at": now_iso()} if asal else None
+        kini = await db.purchase_orders.find_one_and_update(
+            {"id": po_id, "status": {"$in": AKAN_DATANG}, "makloon_order_id": asal["id"] if asal else {"$in": ["", None]}},
+            {"$set": {"makloon_order_id": lk["id"], "updated_at": now_iso()}, **({"$push": {"makloon_order_asal": catatan}} if catatan else {})},
+            projection={"_id": 0, "id": 1}) if calon else None
+        if not kini:
+            return {"sebab": "PO yang dipilih sudah tidak bisa dipakai order ini. Pilih lagi, atau buat PO baru."}
+    if asal:   # order yang dibatalkan tahu bahannya dipakai siapa
+        from services.makloon_persetujuan import baris_riwayat
+        baris = baris_riwayat("material_po_moved", f"PO bahan {po.get('po_number')} dipakai {lk.get('mko_number')}", lk[saga.LOCK]["by"] if lk.get(saga.LOCK) else "")
+        await db[COLL].update_one({"id": asal["id"], "timeline.note": {"$ne": baris["note"]}}, {"$push": {"timeline": baris}})
+    return {"id": po_id, "po_number": po.get("po_number") or "", "ditautkan": True, **({"dari": {"id": asal["id"], "number": asal["number"]}} if asal else {})}
 
 
 async def jalankan(lk: Dict[str, Any]) -> Dict[str, Any]:
     """Buat (atau tautkan) PO-nya di bawah kunci order, lalu catat hasilnya. Proses mati di tengah → `lanjutkan`."""
     from services.makloon_order_service import taut_dokumen_order
     n = lk[saga.LOCK]["niat"]
-    po = await _tautkan(lk, n["taut"]) if n.get("taut") else await buat(lk, n["isian"], n["pelaku"])
+    po = await buat(lk, n["isian"], n["pelaku"])
     lama = n.get("lama") if po.get("id") and (n.get("lama") or {}).get("id") != po.get("id") else None
     if po.get("id"):
         await taut_dokumen_order({**lk, "po_id": po["id"]})
@@ -184,9 +210,9 @@ def keadaan(order: Dict[str, Any], po: Optional[Dict[str, Any]] = None) -> Optio
     diam-diam ikut terlihat. `po` = PO yang ditunjuk ordernya ({} = tidak ada lagi; None = belum dibaca, dianggap berlaku). `umum` = kalimat
     tanpa isi pembelian, untuk yang tidak boleh melihat PO. Bahan yang sudah dikirim dan order yang menunggu persetujuan tidak bertanda."""
     from services.makloon_order_service import CANCELLED, COMPLETED
-    from services.makloon_persetujuan import MENUNGGU
+    from services.makloon_persetujuan import MENUNGGU as MENUNGGU_ORDER
     langkah, mati = order.get("steps") or [], bool(order.get("po_id")) and _mati(po)
-    if order.get("mode") != BELI or (order.get("po_id") and not mati) or order.get("status") in (CANCELLED, COMPLETED) or order.get("approval_status") == MENUNGGU \
+    if order.get("mode") != BELI or (order.get("po_id") and not mati) or order.get("status") in (CANCELLED, COMPLETED) or order.get("approval_status") == MENUNGGU_ORDER \
             or (langkah and langkah[0].get("status") != "pending"):
         return None
     kunci, isi = order.get(saga.LOCK) or {}, order.get("po_bahan") or {}
@@ -247,23 +273,47 @@ async def _butuh_dasar(order: Dict[str, Any], prod: Dict[str, Any]) -> float:
 
 
 async def calon_po(order: Dict[str, Any], po_id: str = "") -> List[Dict[str, Any]]:
-    """PO yang memang bisa menjadi PO bahan order ini: PT dan barangnya sama, jumlahnya cukup, masih berlaku, dibuat sendiri (bukan dari
-    permintaan pembelian), dan belum ditautkan ke order makloon mana pun."""
+    """PO yang memang bisa menjadi PO bahan order ini: PT dan barangnya sama, dan sisa yang masih akan datang cukup. Bukan dari permintaan
+    pembelian, bukan milik pesanan khusus, dan belum dipakai order makloon yang masih berlaku; PO dari order yang dibatalkan boleh dipakai
+    penggantinya (`dari`), supaya bahannya tidak terbeli dua kali."""
+    from services.makloon_order_service import CANCELLED
+    from services.stock_figures import po_open_base_qty
     prod = await db.products.find_one({"id": order.get("material_product_id")}, {"_id": 0}) or {}
     butuh, kosong = await _butuh_dasar(order, prod), {"$in": ["", None]}
     rows = await db.purchase_orders.find({
-        **({"id": po_id} if po_id else {}), "entity_id": order.get("entity_id"), "items.product_id": order.get("material_product_id"), "status": {"$nin": [*PO_MATI, "draft"]},
-        "po_type": {"$ne": "blanket"}, "makloon_order_id": kosong, "pr_id": kosong, "source_pr_number": kosong}, {"_id": 0}).sort("created_at", -1).to_list(200)
-    dipakai = {o["po_id"] async for o in db[COLL].find({"po_id": {"$in": [r["id"] for r in rows]}}, {"_id": 0, "po_id": 1})} if rows else set()
+        **({"id": po_id} if po_id else {}), "entity_id": order.get("entity_id"), "items.product_id": order.get("material_product_id"), "status": {"$in": AKAN_DATANG},
+        "po_type": {"$ne": "blanket"}, "pr_id": kosong, "source_pr_number": kosong, "special_order_id": kosong}, {"_id": 0}).sort("created_at", -1).to_list(200)
+    if not rows:
+        return []
+    pemilik = {r["makloon_order_id"] for r in rows if r.get("makloon_order_id")}
+    mko = await db[COLL].find({"$or": [{"id": {"$in": list(pemilik)}}, {"po_id": {"$in": [r["id"] for r in rows]}}]}, {"_id": 0, "id": 1, "mko_number": 1, "status": 1, "po_id": 1}).to_list(None)
+    batal = {o["id"]: {"id": o["id"], "number": o.get("mko_number") or ""} for o in mko if o.get("status") == CANCELLED}
+    dipakai = {o.get("po_id") for o in mko if o.get("status") != CANCELLED}
     out = []
     for r in rows:
         baris = [i for i in r.get("items") or [] if i.get("product_id") == order.get("material_product_id")]
-        ada = sum(float(i.get("quantity_base") or i.get("quantity") or 0) for i in baris)
-        if r["id"] in dipakai or r.get("pr_ids") or ada + 0.01 < butuh:
+        sisa, asal = round(sum(po_open_base_qty(i) for i in baris), 2), batal.get(r.get("makloon_order_id"))
+        if r["id"] in dipakai or (r.get("makloon_order_id") and not asal) or r.get("pr_ids") or r.get("special_order_ids") or sisa + 0.01 < butuh:
             continue
         out.append({"id": r["id"], "po_number": r.get("po_number") or "", "supplier_id": r.get("supplier_id") or "", "supplier_name": r.get("supplier_name") or "", "status": r.get("status"),
-                    "created_at": r.get("created_at"), "quantity": ada, "unit": prod.get("base_unit") or "", "warehouse_name": r.get("warehouse_name") or "", "_baris": baris[0]})
+                    "created_at": r.get("created_at"), "quantity": sisa, "unit": prod.get("base_unit") or "", "warehouse_name": r.get("warehouse_name") or "",
+                    "expected_delivery_date": r.get("expected_delivery_date") or "", "dari": asal["number"] if asal else "", "_baris": baris[0], "_asal": asal})
     return out
+
+
+def tampil(calon: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    return [{k: v for k, v in c.items() if not k.startswith("_")} for c in calon]
+
+
+async def _isian_taut(order: Dict[str, Any], po_id: str) -> Dict[str, Any]:
+    """Isian order yang memakai PO `po_id`; 409 bila PO itu tidak cocok. `harga_dasar` = harga bersihnya, untuk menilai ordernya."""
+    calon = await calon_po(order, po_id)
+    if not calon:
+        raise HTTPException(status_code=409, detail="PO itu tidak bisa dipakai order ini: barang atau PT-nya tidak sama, sisa yang masih akan datang tidak cukup, "
+                                                    "atau sudah milik order lain atau pesanan khusus.")
+    c, b = calon[0], calon[0]["_baris"]
+    return {"taut": c["id"], "supplier_id": c["supplier_id"], "supplier_name": c["supplier_name"], "material_product_id": order["material_product_id"], "material_unit": b.get("unit"),
+            "material_price": b.get("price"), "expected_delivery_date": c["expected_delivery_date"], "diskon": b.get("discount_percent"), "harga_dasar": await _harga_dasar(order, b)}
 
 
 async def _harga_dasar(order: Dict[str, Any], baris: Dict[str, Any]) -> float:
@@ -297,13 +347,8 @@ async def buat_lagi(mko_id: str, isian: Dict[str, Any], actor: Dict[str, Any], p
         mati = await db.purchase_orders.find_one({"id": order["po_id"]}, {"_id": 0, "status": 1}) or {}
         niat["lama"] = {"id": order["po_id"], "number": order.get("po_number") or "", "status": mati.get("status") or ""}
     if po_id:
-        calon = await calon_po(order, po_id)
-        if not calon:
-            raise HTTPException(status_code=409, detail="PO itu tidak bisa ditautkan: barang, PT, atau jumlahnya tidak cocok, sudah tidak berlaku, atau sudah milik order lain.")
-        c = calon[0]
-        niat.update(taut=c["id"], harga_nilai=await _tercakup(order, await _harga_dasar(order, c["_baris"])),
-                    isian={**{k: tanda["isian"].get(k) for k in ISIAN}, "supplier_id": c["supplier_id"], "supplier_name": c["supplier_name"], "material_unit": c["_baris"].get("unit"),
-                           "material_price": c["_baris"].get("price"), "diskon": c["_baris"].get("discount_percent")})
+        isi = await _isian_taut(order, po_id)
+        niat.update(isian=isi, harga_nilai=await _tercakup(order, isi["harga_dasar"]))
     else:
         ubah = {k: v for k, v in (isian or {}).items() if k in ISIAN and v is not None and (boleh or v)}   # yang tidak melihat isinya: kosong = tidak diubah
         semula = {**{k: ((order.get("po_bahan") or {}).get("isian") or {}).get(k) for k in IKUT_HARGA}, **tanda["isian"]}

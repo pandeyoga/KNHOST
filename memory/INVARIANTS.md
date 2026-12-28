@@ -401,8 +401,9 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   pemeriksa PO itu sendiri sebelum order disimpan; harga 0 dicarikan `harga_beli.cari` dan ditolak dengan sebabnya bila tidak ada (tidak
   pernah harga jual). Ordernya tersimpan lebih dulu sambil memegang kunci `mko_po_bahan`; mati di tengah → diteruskan penyapu niat. Yang
   bahannya tidak (lagi) dipesan (PO gagal dibuat, ditolak, atau dibatalkan) bertanda "PO bahan belum dibuat" di daftar, rincian, dan meja
-  (`tandai`, dihitung, jadi order lama ikut). Tombolnya membuat PO baru (yang lama tercatat di `po_bahan_lama`) atau menautkan PO yang sudah
-  dibuat sendiri: PT dan barang sama, jumlah cukup, belum milik order lain. Klik bersamaan tetap satu PO, dan satu PO tetap satu order. Satu
+  (`tandai`, dihitung, jadi order lama ikut). Tombolnya membuat PO baru (yang lama tercatat di `po_bahan_lama`) atau menautkan PO yang
+  sudah ada (`calon_po`): PT dan barang sama, sisa yang masih akan datang cukup, bukan milik pesanan khusus atau order lain. PO dari order yang
+  dibatalkan berpindah satu kali ke satu pengganti dan tercatat asalnya (`makloon_order_asal`); Wizard menawarkannya sebelum membeli lagi. Klik bersamaan tetap satu PO, dan satu PO tetap satu order. Satu
   pintu: `services/makloon_po_bahan.py`. Uji: `tests_mem/test_T26_po_bahan_makloon.py`, `tests_mem/test_T26_po_bahan_lanjut.py`,
   `tests/test_bp_T26_po_bahan_dua_klik_mongo.py` (MongoDB asli), `makloon/__tests__/mkoPoBahan.test.js`.
 - **INV-BELI-TUTUP-01 — isi pembelian di dokumen yang bukan PO hanya untuk yang boleh melihat PO.** Satu saringan untuk semua jawaban JSON:

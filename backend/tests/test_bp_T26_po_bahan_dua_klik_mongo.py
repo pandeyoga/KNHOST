@@ -210,3 +210,18 @@ def test_harga_kosong_memakai_harga_po_terakhir(kirim):
     kirim("/makloon-orders", **_isi(material_price=1234))
     r = kirim("/makloon-orders", **_isi(material_price=0))
     assert r.status_code == 200 and _tertaut(r.json()["id"])["items"][0]["price"] == 1234, r.text[:300]
+
+
+def test_po_order_batal_hanya_berpindah_ke_satu_pengganti(kirim):
+    asal = kirim("/makloon-orders", **_isi()).json()["id"]
+    po = _order(asal)["po_id"]
+    assert kirim(f"/makloon-orders/{asal}/cancel", reason="mitra berhenti").status_code == 200
+    with ThreadPoolExecutor(5) as kolam:      # lima order pengganti lahir bersamaan, semuanya memilih PO yang sama
+        hasil = list(kolam.map(lambda _i: kirim("/makloon-orders", **_isi(material_po_id=po)), range(5)))
+    assert {r.status_code for r in hasil} <= {200, 409}, [(r.status_code, r.text[:200]) for r in hasil]
+    lahir = [_order(r.json()["id"]) for r in hasil if r.status_code == 200]
+    dapat = [o for o in lahir if o["po_id"] == po]
+    kini = _run(db.purchase_orders.find_one({"id": po}))
+    assert len(dapat) == 1 and kini["makloon_order_id"] == dapat[0]["id"] and [x["id"] for x in kini["makloon_order_asal"]] == [asal]
+    assert all(not o["po_id"] and o["po_bahan"]["gagal"] and "saga_lock" not in o for o in lahir if o["id"] != dapat[0]["id"])      # yang kalah bertanda, tidak membeli diam-diam
+    assert sum(t["note"].startswith(f"PO bahan {kini['po_number']} dipakai {dapat[0]['mko_number']}") for t in _order(asal)["timeline"]) == 1
