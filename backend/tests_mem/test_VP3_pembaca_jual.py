@@ -210,3 +210,15 @@ async def test_mutu_tidak_terbaca_lewat_kalimat_versi(klien, db, h, sales, akun,
     assert t[0]["product_name"] == f"{nama} (versi 2)"
     await fv.ensure_product_grades(t, {"grade"})
     assert fv.redact(t, {"grade"})[0]["product_name"] == f"{nama[:-3]} (versi 2)"
+
+
+async def test_mutu_tidak_terbaca_di_berkas_cetak(db):
+    """Halaman cetak dan unduhan disaring dengan mencocokkan nama barang utuh; "(versi 1)" di belakangnya tidak boleh meloloskan mutunya."""
+    from services import samar_berkas
+    nama = f"Kain Cetak {uid('n')[-5:]} MERAH CABAI AZ"
+    a, _b = await warna(db, v1=5, v2=5, mutu="AZ", nama=nama[:-3])
+    await db.products.update_one({"id": a}, {"$set": {"name": nama}})
+    html = f"<html><body><table><tr><td>{nama} (versi 1)</td><td>{nama}</td></tr></table></body></html>"
+    keluar = (await samar_berkas.samarkan(html.encode(), "text/html; charset=utf-8", {"grade", "lot"})).decode()
+    assert "CABAI AZ" not in keluar and f"{nama[:-3]} (versi 1)" in keluar, keluar
+    assert (await samar_berkas.samarkan(html.encode(), "text/html; charset=utf-8", {"supplier"})).decode() == html
