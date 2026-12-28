@@ -154,7 +154,7 @@ export default function PutawayPopup({ roll, rolls, binOptions, canOverride, onC
                   <Button key={s.bin_id} testId={`lp-suggestion-${s.bin_code}`} onClick={() => pick(s.bin_id)} aria-pressed={dipakai} icon={dipakai ? Check : null} title={s.path}
                     className="!h-auto !justify-start !whitespace-normal text-left">
                     <span className="font-mono">{s.bin_code}</span>
-                    <span className="font-normal text-kn-text-2">{s.reason}{s.capacity_rolls ? `, sisa ${s.free_rolls} tempat` : ""}</span>
+                    <span className="font-normal text-kn-text-2">{s.reason}{s.capacity_rolls ? `, sisa ${tempatKosong(opsi[s.bin_id]) ?? s.free_rolls} tempat` : ""}</span>
                   </Button>);
               })}
             </div>

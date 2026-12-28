@@ -352,6 +352,9 @@ describe("dua Admin mengatur denah bersamaan", () => {
     expect(z[0].racks.map((r) => r.pos)).toEqual([p(8, 1), p(9, 5), p(2, 7), p(3, 1), p(0, 20)]);
     expect(h.dilewati).toEqual(["Rak b"]);
     expect(h.tanda.map((t) => [t.id, t.x, t.y])).toEqual([["t1", 0, 12], ["t3", 9, 9], ["t4", 3, 3]]);   // t2 dihapus sendiri, t3 milik orang lain tetap
+    // orang pertama baru saja menyimpan denah yang belum pernah diatur: rak d dibekukan di tempatnya, dan geseran saya untuk d tetap terpasang
+    const beku = terbaru(rak("d", p(3, 1)));
+    expect(pasangDenah(beku, [], awal, { pos: { ...awal.tampil, d: p(3, 5) }, tanda: awal.tanda }).dilewati).toEqual([]); expect(beku[0].racks[0].pos).toEqual(p(3, 5));
     expect(pasangDenah(terbaru(rak("a")), [], awal, { pos: awal.tampil, tanda: awal.tanda }).tanda).toBeNull();
   });
   test("ditolak karena nomornya lama: dikirim ulang dengan letak dan tanda orang pertama utuh", async () => {

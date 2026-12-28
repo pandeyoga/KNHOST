@@ -117,10 +117,13 @@ itu di dalamnya. Perkiraan dan kebutuhan bahan: faktor langkah dari mesin SPK.
 |---|---|---|
 | Dua orang menaruh ke tempat terakhir | satu masuk, yang lain diberi tahu penuh | R6 |
 | Kotak dihapus tepat saat roll ditaruh | salah satu ditolak; tidak ada roll di alamat yang sudah tidak ada | R5 |
-| Dua orang mengubah susunan | dipasang di susunan terbaru; bagian yang sama tidak ditimpa | R4, `gudang2SusunanGudang` |
+| Dua orang mengubah susunan | dipasang di susunan terbaru; bagian yang sama tidak ditimpa sejak jendelanya dibuka, juga bila Simpan ditekan lagi atau layarnya memuat ulang sendiri | R4, `gudang2SusunanGudang`, `uji_denah_bersamaan.js` |
+| Dua Admin mengatur denah | hanya rak dan tanda yang digeser sendiri yang dikirim; rak yang digeser keduanya memakai letak yang lebih dulu dan namanya disebut | `gudang2SusunanGudang`, `uji_denah_bersamaan.js` |
+| Kode rak yang berisi diganti | kode di roll, opname, pendaftaran awal, dan draf barang masuk yang masih berjalan ikut diganti; mati di tengah diteruskan saat server menyala dan tiap 10 menit | R14, `test_bp_GUDANG2_mongo` |
+| Jendela ditutup selama menaruh | ditahan sampai selesai; bila layarnya hilang karena sebab lain, yang belum ditaruh tampil di jendela sendiri | `gudang2SusunanGudang`, `lapisanSatuPengatur` |
 | Roll sedang dipindah gudang atau sudah dikirim | ditolak dengan nomor perpindahannya | R2 |
 | Menaruh banyak roll, sebagian gagal | yang berhasil tidak dikirim ulang; yang gagal tetap di jendela dengan sebabnya | `gudang2SusunanGudang` |
-| Roll dipindah orang lain sejak layarnya dibuka | ditanya dulu, tidak terseret | `seen_bin_id` |
+| Roll dipindah orang lain sejak layarnya dibuka | tidak terseret; Tetap taruh ada untuk satu maupun banyak roll | `seen_bin_id`, `gudang2SusunanGudang` |
 | Barang tanpa rute | mengikuti urutan order terakhirnya, atau bahannya dipilih sendiri | K3 sampai K5 |
 
 ## 10. Yang belum pasti

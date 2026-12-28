@@ -124,7 +124,8 @@ export function pasangDenah(zones, tandaTerbaru, awal, kini) {
     if (!(r.id in kini.pos)) return;                 // rak baru dari orang lain
     const mau = kini.pos[r.id], sendiri = !samaLetak(mau, awal.tampil[r.id]);
     if (!sendiri) { if (!r.pos && mau) r.pos = mau; return; }
-    if (!samaLetak(r.pos, awal.simpanan[r.id]) && !samaLetak(r.pos, mau)) { dilewati.push(r.name); return; }
+    // Letak yang sama dengan yang ia lihat bukan geseran orang lain: simpanan pertama di sebuah gudang membekukan semua raknya di tempatnya.
+    if (![awal.simpanan[r.id], awal.tampil[r.id], mau].some((p) => samaLetak(r.pos, p))) { dilewati.push(r.name); return; }
     r.pos = mau;                                     // `null` = kembali otomatis
   }));
   const dulu = Object.fromEntries(awal.tanda.map((t) => [t.id, t])), milik = Object.fromEntries(kini.tanda.map((t) => [t.id, t]));
