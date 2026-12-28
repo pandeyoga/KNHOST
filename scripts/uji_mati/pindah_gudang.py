@@ -4,7 +4,7 @@
     pindah_gudang.py dipakai                   pembuatan yang terhenti sesudah pindahannya dipakai orang: penyapu, Batalkan proses, dan kirim ulang
     pindah_gudang.py batal [langkah …]         pesanan pemilik rollnya dibatalkan atau dilepas di tiap tahap, lalu pindahannya diteruskan sampai selesai
 Langkah: buat buat_pilih buat_pesanan buat_dua_pt setujui kirim terima terima_pesanan sebagian rusak hilang kembalikan kembalikan_pesanan tolak batal
-batal_pesanan batal_jalan pulang tiba_juga batalkan
+batal_pesanan batal_jalan pulang lepas_tertahan lepas_di_jalan tiba_juga gagal_urung batalkan
 Sesudah tiap percobaan diperiksa: jumlah dan nilai stok per PT tetap, saldo tiap gudang = rollnya, tidak ada roll yang ditahan pindahan yang tidak
 ada atau sudah selesai, mutasinya seimbang, dan tidak ada jurnal."""
 import sys
@@ -97,6 +97,24 @@ def pulang():
     c = di_jalan()
     m, p, b = hapus("tidak+jadi+dikirim")(c)
     wajib(call(m, p, b), "batal di jalan")
+    return c
+
+
+def yatim():
+    """Roll yang ditinggalkan server mati di cara lama: ditahan pindahan yang tidak pernah ada."""
+    c = bahan()
+    ids = [r["id"] for r in rolls(c)][:2]
+    mdb.inventory_rolls.update_many({"id": {"$in": ids}}, {"$set": {"status": "reserved", "reserved_ref": {"type": "wh_transfer", "id": f"trn_yatim_{c['pid']}"},
+                                                                    "updated_at": "2026-01-01T00:00:00+00:00"}})
+    s = mdb.inventory_balances.find_one({"product_id": c["pid"], "warehouse_id": ASAL, "owner_entity_id": PT})
+    mdb.inventory_balances.update_one({"_id": s["_id"]}, {"$set": {"available_qty": 40, "reserved_qty": 60}})
+    return c
+
+
+def di_jalan_selesai():
+    """Dokumennya tercatat selesai padahal rollnya masih di jalan."""
+    c = di_jalan()
+    mdb.warehouse_transfers.update_one({"id": c["t"]}, {"$set": {"status": "completed"}})
     return c
 
 
@@ -196,6 +214,8 @@ LANGKAH = {
     "batal_jalan": (di_jalan, hapus("tidak+jadi+dikirim")),
     "pulang": (pulang, terima),
     "batalkan": (lambda: terhenti(), lambda c: ("POST", f"/finance/posting-failures/niat_transaksi/{c['niat']}/batalkan", {})),
+    "lepas_di_jalan": (di_jalan_selesai, lambda c: ("POST", "/transfers/roll-tertahan/lepas", {"roll_ids": ikut(c), "reason": "terlihat di rak asal"})),
+    "lepas_tertahan": (yatim, lambda c: ("POST", "/transfers/roll-tertahan/lepas", {"roll_ids": [r["id"] for r in rolls(c)][:2], "reason": "masih di rak"})),
 }
 
 

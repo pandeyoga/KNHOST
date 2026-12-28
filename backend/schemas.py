@@ -671,6 +671,12 @@ class TransferCreate(BaseModel):
     sales_order_id: str = ""   # P03 IMP-26 — transfer untuk memenuhi SO (roll berkomitmen ikut tanpa reservasi kedua)
 
 
+class LepasRollTertahan(BaseModel):
+    """PINDAH-1 — roll yang ditahan pindahan yang tidak ada, dilepas orang yang berwenang."""
+    roll_ids: List[str] = Field(..., min_length=1, max_length=500)
+    reason: str = Field("", max_length=500)
+
+
 class TransferReceiveLine(BaseModel):
     roll_id: str = ""
     code: str = ""                 # nomor roll / kode tag hasil scan

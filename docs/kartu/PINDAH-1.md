@@ -1,6 +1,6 @@
 # Kartu pekerjaan: pindah gudang tahan server mati
 
-> Paket PINDAH-1 (29 Des 2026), dari temuan saat menguji PEMENUHAN-1. Pekerjaannya tidak baru.
+> Paket PINDAH-1 (29 Des 2026), dari temuan saat menguji PEMENUHAN-1. Pekerjaannya tidak baru; hanya satu tombol yang baru dan menunggu jawaban pemilik (bagian 10).
 
 ## 1. Pekerjaannya
 id: `pindah_gudang.ajukan`, `pindah_gudang.berangkatkan`, `pindah_gudang.terima`, `pindah_gudang.putuskan`, `pindah_gudang.batal`
@@ -35,6 +35,7 @@ Stok per PT dan nilainya tidak berubah di langkah mana pun; tidak ada jurnal. Ka
 
 ## 6. Cara membatalkannya
 Lewat: `pindah_gudang.batal`, tidak berubah. Pembuatan yang terhenti: Lanjutkan atau Batalkan proses di Posting Gagal.
+Roll tertahan yang keliru dilepas: ajukan pindah gudangnya lagi (`pindah_gudang.ajukan`), rollnya ditahan kembali.
 Permintaan beberapa PT yang sebagian pindahannya sudah disetujui atau berjalan saat sisanya gagal: yang berjalan dibiarkan, sisanya dilepas, dan pembuatnya dikabari untuk mengajukan sisanya. "Batalkan proses"
 ditolak dan menunjuk ke Pindah Gudang.
 Yang dikembalikan: roll di gudang asal, atau komitmennya ke pesanan bila memang milik pesanan.
@@ -51,8 +52,8 @@ nilai stok per PT, saldo tiap gudang, mutasi, dan roll yang tertahan. Di GitHub:
 Data lama: tidak diubah. `scripts/cek_data_2026_12_29_roll_pindah_tertahan.py` hanya membaca dan menyebut nomor rollnya. Bulan sudah ditutup: tidak ada jurnal.
 
 ## 10. Yang belum pasti
-* **Melepas roll yang terlanjur tertahan** di data lama menunggu jawaban pemilik: siapa yang boleh, dan apakah di layar Pindah Gudang. Rute dan tombolnya sudah jadi di cabang terpisah, belum digabung.
-  Sampai itu, skrip hanya-baca di atas menyebut nomor rollnya.
+* **Tombol "Lepaskan roll yang tertahan"** (`pindah_gudang.lepas_tertahan`) menunggu jawaban pemilik: siapa yang boleh, dan apakah memang di layar Transfer. Yang dibuat: orang yang boleh membatalkan transfer, dengan alasan, tercatat di jejak
+  audit. Roll yang tercatat di jalan tidak dicentang sendiri: orangnya mencentang bila barangnya sudah terlihat di gudang itu.
 * Pesanan yang batal selagi rollnya di jalan: rollnya diteruskan ke gudang tujuan dan tersedia di sana, seperti sebelumnya.
 
 ## Sisa tinjauan PEMENUHAN-1 yang ikut dibetulkan
