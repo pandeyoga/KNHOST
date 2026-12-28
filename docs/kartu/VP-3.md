@@ -79,4 +79,4 @@ Titik sambung untuk paket lain:
 Untuk paket berikutnya:
 * **Harga pelanggan disimpan per barang.** Versi yang baru lahir menyalin harga daftar, tetapi harga khusus satu toko dan harga PT untuk versi pertama belum berlaku untuk versi kedua. Layar menulis harga tiap versi bila
   berbeda. Sebelum sakelarnya dibuka, putuskan: disalin saat versi lahir, atau dibaca per warna.
-* Kabar WhatsApp ke toko menyebut nomor pesanan, bukan barangnya, jadi tidak diubah.
+* Kiriman WhatsApp ke toko memakai cetakan yang sama (`pdf_service`), jadi "(versi 1)" dan persetujuannya ikut tanpa perubahan lain.
