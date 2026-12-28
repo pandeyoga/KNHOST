@@ -117,6 +117,18 @@ async def test_retur_yang_pemasoknya_beda_dengan_po_ditolak(d, db):
     assert not await db.journal_entries.find_one({"source_id": x["id"]})
 
 
+async def test_selisih_tanpa_nama_barang_terbaca_utuh_di_kontrabon(d, db):
+    """Tagihan lama yang pemasoknya beda dengan PO-nya: rincian di kontrabon menyebut nomor tagihan lalu sebabnya, tanpa nama barang yang kosong."""
+    p = await po(d, qty=10, harga=14_000)
+    b = (await tagih(d, p)).json()
+    await db.purchase_orders.update_one({"id": p["id"]}, {"$set": {"supplier_id": d["lain"], "supplier_name": "Pemasok pengganti PP-12"}})
+    cb = await d["klien"].post("/api/contra-bons", headers=d["a"], json={"supplier_id": d["sup"], "entity_id": KSC, "bills": [{"bill_id": b["id"]}]})
+    assert cb.status_code == 200, cb.text
+    await d["klien"].post(f"/api/contra-bons/{cb.json()['id']}/submit", headers=d["a"], json={})
+    r = await d["klien"].post(f"/api/contra-bons/{cb.json()['id']}/verify", headers=d["b"], json={})
+    assert r.status_code == 400 and f"{b['bill_number']}, PO {p['po_number']} atas nama Pemasok pengganti PP-12, bukan Pemasok PP-12" in str(r.json()["detail"]), r.text
+
+
 async def test_uang_muka_tetap_milik_pemasok_yang_dibayar(d, db):
     """Uang muka dicatat untuk pemasok, tidak menunjuk PO: mengganti pemasok PO tidak memindahkannya, dan tagihan pemasok baru tidak bisa memakainya."""
     from services import supplier_advance_service as sas
@@ -172,19 +184,48 @@ async def test_diskon_pesanan_terkunci_sesudah_barang_diterima(d, db):
     assert (await _ganti(d, q, order_discount_percent=10)).status_code == 200
 
 
-async def test_diskon_yang_disepakati_tidak_hilang_saat_sakelarnya_dimatikan(d, db):
-    """Sakelar "Izinkan diskon" mengatur pemesanan. PO yang sebagian sudah diterima direvisi untuk hal lain: diskonnya tetap yang disepakati."""
+@pytest.fixture()
+async def tanpa_diskon():
+    """→ fungsi yang mematikan sakelar "Izinkan diskon", dipanggil sesudah PO-nya disepakati; dihidupkan lagi sesudah ujinya."""
     from services import config_resolver as resolver
-    p = await po(d, qty=100, harga=14_000, diterima=40, diskon=5, diskon_pesanan=10, status="partial")
-    for k in ("purchasing.allow_item_discount", "purchasing.allow_order_discount"):
-        await resolver.set_value(k, False, scope_type="global", scope_id="", reason="uji PP-12", actor="uji")
-    try:
-        r = await _ganti(d, p, notes="catatan baru")
-    finally:
+
+    async def pasang(nilai):
         for k in ("purchasing.allow_item_discount", "purchasing.allow_order_discount"):
-            await resolver.set_value(k, True, scope_type="global", scope_id="", reason="uji PP-12", actor="uji")
+            await resolver.set_value(k, nilai, scope_type="global", scope_id="", reason="uji PP-12", actor="uji")
+    yield lambda: pasang(False)
+    await pasang(True)
+
+
+@pytest.mark.parametrize("diterima", [0, 40])
+async def test_sakelar_diskon_tidak_menghapus_yang_sudah_disepakati(d, db, tanpa_diskon, diterima):
+    """Mengubah catatan saja tidak menaikkan 1.328.670 menjadi 1.554.000, juga di PO yang belum menerima apa pun."""
+    p = await po(d, qty=100, harga=14_000, diterima=diterima, diskon=5, diskon_pesanan=10, status="partial" if diterima else "pending")
+    assert p["grand_total"] == 1_328_670
+    await tanpa_diskon()
+    isi = [{"product_id": d["pid"], "quantity": 100, "unit": "meter", "price": 14_000, "discount_percent": 5}]
+    for lain in ({}, {"items": isi, "order_discount_percent": 10}):   # hanya catatan, lalu seperti kiriman form
+        r = await _ganti(d, p, notes=f"catatan {len(lain)}", **lain)
+        kini = await db.purchase_orders.find_one({"id": p["id"]})
+        assert r.status_code == 200 and (kini["order_discount_percent"], kini["items"][0]["discount_percent"], kini["grand_total"]) == (10, 5, 1_328_670), r.text
+
+
+async def test_sakelar_diskon_menolak_diskon_baru_atau_yang_diperbesar(d, db, tanpa_diskon):
+    p = await _po_belum_datang(d, diskon=5, diskon_pesanan=10)
+    await tanpa_diskon()
+    isi = {"product_id": d["pid"], "quantity": 100, "unit": "meter", "price": 14_000}
+    for kirim, kata in (({"order_discount_percent": 12}, "Diskon pesanan dimatikan"), ({"items": [{**isi, "discount_percent": 8}]}, "paling besar 5%")):
+        r = await _ganti(d, p, **kirim)
+        assert r.status_code == 400 and kata in r.json()["detail"], r.text
+    r = await _ganti(d, p, order_discount_percent=4, items=[{**isi, "discount_percent": 0}])   # dikecilkan boleh
     kini = await db.purchase_orders.find_one({"id": p["id"]})
-    assert r.status_code == 200 and (kini["order_discount_percent"], kini["items"][0]["discount_percent"], kini["grand_total"]) == (10, 5, p["grand_total"]), r.text
+    assert r.status_code == 200 and (kini["order_discount_percent"], kini["items"][0]["discount_percent"]) == (4, 0), r.text
+
+
+async def test_perubahan_yang_ditolak_kembali_dengan_diskon_yang_disepakati(d, tanpa_diskon):
+    from services.po_penolakan import _hitung
+    p = await _po_belum_datang(d, diskon=5, diskon_pesanan=10)
+    await tanpa_diskon()
+    assert (await _hitung(p, p["items"]))["grand_total"] == 1_328_670
 
 
 # ═══ 4. Retur lewat pemasok ══════════════════════════════════════════════════════════════════════════════════════════

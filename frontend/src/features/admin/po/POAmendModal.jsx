@@ -135,14 +135,15 @@ export default function POAmendModal({
     return () => { alive = false; };
   }, []);
   const est = useMemo(() => {
-    // PP-12 — sesudah ada barang diterima, diskon yang disepakati tetap berlaku walau sakelarnya dimatikan; barang yang belum datang mengikuti sakelarnya.
-    const beli = hasReceipt ? { ...effCfg.purchasing, allow_item_discount: true, allow_order_discount: true } : effCfg.purchasing;
-    const tanpaDiskon = (it) => hasReceipt && effCfg.purchasing?.allow_item_discount === false && !(Number(it.received_qty) > 0);
+    // PP-12 — sakelar diskon di Pengaturan Pembelian mengatur diskon BARU: yang sudah disepakati di PO ini tetap dihitung, barang tambahan tanpa diskon.
+    const { allow_item_discount: barang, allow_order_discount: pesanan } = effCfg.purchasing || {};
+    const boleh = { allowItem: barang !== false, allowOrder: pesanan !== false };
+    const tanpaDiskon = (it) => !boleh.allowItem && !(po.items || []).some((x) => x.product_id === it.product_id);
     const p = computeOrderPreview(
       items.map((it) => ({ price: Number(hargaPakai(it)) || 0, quantity: Number(it.quantity) || 0, discount_percent: tanpaDiskon(it) ? 0 : clampPct(it.discount_percent) })),
-      orderDisc, { ...effCfg, purchasing: beli, ...(hargaPpn ? { tax: { ...effCfg.tax, ppn_mode: hargaPpn === "yes" ? "included" : "excluded" } } : {}) }, { cfgSection: "purchasing", taxOverride: taxMode === "non_ppn" ? "non_ppn" : undefined });
-    if (items.some((it) => isMasked(it.price))) return { gross: NaN, disc: 0, net: NaN, ppn: 0, grand: NaN, allowItem: p.allowItem, allowOrder: p.allowOrder };
-    return { gross: p.gross, disc: p.discountTotal, net: p.net, ppn: p.ppn, grand: p.grand, allowItem: p.allowItem, allowOrder: p.allowOrder };
+      orderDisc, { ...effCfg, purchasing: { ...effCfg.purchasing, allow_item_discount: true, allow_order_discount: true }, ...(hargaPpn ? { tax: { ...effCfg.tax, ppn_mode: hargaPpn === "yes" ? "included" : "excluded" } } : {}) }, { cfgSection: "purchasing", taxOverride: taxMode === "non_ppn" ? "non_ppn" : undefined });
+    if (items.some((it) => isMasked(it.price))) return { gross: NaN, disc: 0, net: NaN, ppn: 0, grand: NaN, ...boleh };
+    return { gross: p.gross, disc: p.discountTotal, net: p.net, ppn: p.ppn, grand: p.grand, ...boleh };
   }, [items, orderDisc, effCfg, taxMode, hargaPpn, tanpaPpn]); // eslint-disable-line
 
   const kurang = (pesan, testId) => { setLocalErr(pesan); setTimeout(() => tunjukIsian(testId), 0); };
@@ -397,7 +398,7 @@ export default function POAmendModal({
               ["Subtotal", formatCurrency(est.gross), "po-amend-est-gross"], est.disc > 0 && ["Diskon", `− ${formatCurrency(est.disc)}`, "po-amend-est-disc"],
               ["Sebelum PPN", formatCurrency(est.net), "po-amend-est-net"], est.ppn > 0 && ["PPN", formatCurrency(est.ppn), "po-amend-est-ppn"], ["Total", formatCurrency(est.grand), "po-amend-est-grand"],
             ]} />
-            {diskonMati && <p className="mt-1 text-fs-12 text-kn-text-2">Diskon {diskonMati} dimatikan di Pengaturan Pembelian.</p>}
+            {diskonMati && <p className="mt-1 text-fs-12 text-kn-text-2" data-testid="po-amend-discount-off">Diskon {diskonMati} yang baru dimatikan di Pengaturan Pembelian. Yang sudah disepakati di PO ini tetap berlaku.</p>}
           </Bagian>
         </div>
       </div>

@@ -299,10 +299,15 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
     }
   }
 
-  /** PP-12 — nilai returnya berubah sejak dibuka: nilai barunya dimuat dulu, supaya terbaca sebelum ditekan lagi. */
-  async function muatNilaiBaru(id) {
+  /** Kalimat penolakannya. PP-12 — nilai returnya berubah sejak dibuka: nilai barunya dimuat dulu, lalu nilai lama dan barunya disebut, supaya
+   *  terbaca sebelum ditekan lagi. */
+  async function galatAksi(e, id, dilihat) {
+    const teks = apiErrorText(e, "Retur belum berubah. Coba lagi.");
+    if (!angkaBerubah(e)) return teks;
     const baru = await axios.get(`${API}/purchase-returns/${id}`).then((r) => r.data).catch(() => null);
     await loadAll(); if (baru) setDetail((d) => (d?.id === id ? baru : d));
+    const [lama, kini] = [dilihat, baru?.grand_total].map((n) => (Number.isFinite(n) ? formatCurrency(n) : ""));
+    return lama && kini && lama !== kini ? `${teks} Nilai dengan PPN sebelumnya ${lama}, sekarang ${kini}.` : teks;
   }
 
   async function act(id, action, body, lewatPemasok = false) {
@@ -318,6 +323,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
       });
       if (!ok) return;
     }
+    setError("");   // penolakan tekanan sebelumnya tidak tertinggal di jendelanya
     try {
       const urls = {
         submit: `${API}/purchase-returns/${id}/submit`,
@@ -331,8 +337,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
       await loadAll();
       return { ok: true };
     } catch (e) {
-      const error = apiErrorText(e, "Retur belum berubah. Coba lagi.");
-      if (angkaBerubah(e)) await muatNilaiBaru(id);
+      const error = await galatAksi(e, id, body?.nilai_dilihat);
       if (action !== "reject") setError(error);   // tolak: galatnya tampil di jendela alasannya
       return { ok: false, error };
     }
@@ -360,6 +365,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
 
   // R4 — aksi supplier RMA lifecycle (panel tetap terbuka & refresh dgn dokumen terbaru).
   async function lifecycleAct(ret, action, body) {
+    setError("");
     try {
       const urls = {
         accept: `${API}/purchase-returns/${ret.id}/supplier-accept`,
@@ -377,8 +383,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
       setDetail(res.data);   // keep panel open with refreshed doc
       await loadAll();
     } catch (e) {
-      if (angkaBerubah(e)) await muatNilaiBaru(ret.id);
-      setError(apiErrorText(e, "Retur belum berubah. Coba lagi."));
+      setError(await galatAksi(e, ret.id, body?.nilai_dilihat));
     }
   }
 
@@ -408,7 +413,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
   return (
     <div data-testid="purchase-returns-view" className="view-container">
       <OkNotice message={notice} onDismiss={() => setNotice("")} testId="pret-notice" />
-      <ErrorNotice message={error} onRetry={loadAll} onDismiss={() => setError("")} testId="pret-error" />
+      <ErrorNotice message={detail ? "" : error} onRetry={loadAll} onDismiss={() => setError("")} testId="pret-error" />
       <FocusNotice {...fokus} testId="pret-focus-notice" />
 
       {/* Pola UI (04_POLA_UI §2.A — gelombang Pembelian): kepala SATU baris (keterangan di ?), kartu angka = saringan
@@ -601,7 +606,7 @@ export default function PurchaseReturns({ currentUser, selectedEntity, focusDoc,
           try { const r = await axios.get(`${API}/purchase-returns/${detail.id}`); setDetail(r.data); } catch { /* panel tetap */ }
           loadAll();
         }}
-        onClose={() => setDetail(null)}
+        onClose={() => { setDetail(null); setError(""); }} error={error} onDismissError={() => setError("")}
         onSubmit={(r) => act(r.id, "submit")}
         onApprove={(r) => act(r.id, "approve", { notes: "", ...dilihatRetur(r) }, r.supplier_flow)}
         onReject={(r) => { setDetail(null); setRejectTarget(r); }}

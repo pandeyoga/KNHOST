@@ -81,12 +81,14 @@ export default function ContractsView({ currentUser, selectedEntity, focusDoc, o
       reasonLabel: henti ? "Alasan dihentikan" : "Alasan diaktifkan", confirmLabel: henti ? "Hentikan kontrak" : "Aktifkan kontrak", danger: henti,
     });
     if (alasan === null) return;
+    setGalat("");
     try { await setContractStatus(c.id, status, alasan, c.status); setNotice(`${c.contract_number} ${henti ? "dihentikan" : "diaktifkan"}.`); await segarkan(); }
     catch (e) { setGalat(apiErrorText(e, "Status kontrak tidak bisa diubah.")); }
   }
   async function hapus(c) {
     if (!(await askConfirm({ title: `Hapus kontrak ${c.contract_number}?`, confirmLabel: "Hapus kontrak", danger: true,
       message: `Tarif, susut, dan toleransi untuk ${c.partner_name || "mitra ini"} ikut terhapus dan tidak bisa dikembalikan. Kontrak yang sudah dipakai order atau PO tidak bisa dihapus, hentikan saja.` }))) return;
+    setGalat("");
     try { await deleteContract(c.id); setRinci(null); setNotice(`${c.contract_number} dihapus.`); h.refresh(); }
     catch (e) { setGalat(apiErrorText(e, "Kontrak tidak bisa dihapus.")); }
   }
@@ -120,7 +122,7 @@ export default function ContractsView({ currentUser, selectedEntity, focusDoc, o
       <PageHeader title={<span data-testid="contracts-title">Kontrak Harga</span>}
         help="Tarif, susut wajar, dan masa berlaku yang disepakati dengan mitra makloon dan pemasok. Dipakai otomatis saat membuat order makloon dan PO. Bila jumlahnya juga disepakati, pakai Kontrak Pembelian." />
       <OkNotice message={notice} onDismiss={() => setNotice("")} testId="contracts-notice" />
-      <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="contracts-error" />
+      <ErrorNotice message={rinci ? "" : galat} onDismiss={() => setGalat("")} testId="contracts-error" />
       <FocusNotice {...fokus} testId="contracts-focus-notice" />
       <MetricRow testId="contracts-stats" items={[kartu("makloon", "Kontrak makloon"), kartu("purchase", "Kontrak pembelian"),
         { label: "Berakhir 30 hari lagi", value: h.raw?.segera_berakhir ?? 0, testId: "contracts-metric-segera", tone: h.raw?.segera_berakhir ? "warning" : undefined, active: segera, onClick: () => setSegera(!segera) }]} />
@@ -138,13 +140,13 @@ export default function ContractsView({ currentUser, selectedEntity, focusDoc, o
             { key: "semua", label: "Semua jenis", count: jumlah("makloon,purchase,internal") }]} />
       </ListToolbar>
       <ResponsiveTable testId="contracts-list" what="kontrak" rows={h.items} columns={kolom} loading={h.loading} error={h.error} onRetry={h.refresh}
-        onRowClick={setRinci} activeKey={rinci?.id} rowTestId={(c) => `contract-row-${c.id}`}
+        onRowClick={(r) => { setGalat(""); setRinci(r); }} activeKey={rinci?.id} rowTestId={(c) => `contract-row-${c.id}`}
         filtered={Boolean(cari || jenis || segera)} onReset={() => { setCari(""); setJenis(""); setSegera(false); }}
         empty="Belum ada kontrak. Buat kontrak supaya tarif dan susut wajar terisi sendiri saat membuat order."
         footer={<PaginationBar testId="contracts-pager" label="kontrak" {...propHalaman(h)} exportConfig={{ filename: "kontrak-harga", columns: CSV, rows: h.items, fetchAll: h.fetchAll }} />} />
 
       {rinci && (
-        <DetailPopup open testId="contract-detail" onClose={() => setRinci(null)} title={rinci.partner_name || rinci.contract_number}
+        <DetailPopup open testId="contract-detail" onClose={() => { setRinci(null); setGalat(""); }} error={galat} onDismissError={() => setGalat("")} title={rinci.partner_name || rinci.contract_number}
           subtitle={[rinci.contract_number, rinci.title].filter(Boolean).join(", ")} badges={<StatusBadge domain="kontrak_harga" status={rinci.status} />}
           footer={<div className="kn-modal-actions">
             {can(perms, "supplier_contract", "delete") && <Button jenis="teks" testId={`contract-delete-${rinci.id}`} onClick={() => hapus(rinci)}>Hapus</Button>}
@@ -160,7 +162,7 @@ export default function ContractsView({ currentUser, selectedEntity, focusDoc, o
             ["Tarif", `${formatCurrency(rinci.tariff_rate || 0)} ${satuanTarif(rinci)}`], Number(rinci.min_charge) > 0 && ["Tagihan paling sedikit", formatCurrency(rinci.min_charge)],
             rinci.tariff_formula && ["Rumus tarif", rinci.tariff_formula],
             ...(rinci.aux_fees || []).map((a) => [a.label || "Biaya tambahan", formatCurrency(a.amount || 0)]),
-            rinci.contract_type === "makloon" && ["Susut / toleransi", <ContractToleranceInline key="tol" contract={rinci} canEdit={bolehUbah && rinci.status !== "terminated"} onSaved={segarkan} onError={setGalat} />],
+            rinci.contract_type === "makloon" && ["Susut / toleransi", <ContractToleranceInline key="tol" contract={rinci} canEdit={bolehUbah && rinci.status !== "terminated"} onSaved={() => { setGalat(""); segarkan(); }} onError={setGalat} />],
             Number(rinci.moq) > 0 && ["Pesanan paling sedikit", formatQty(rinci.moq)], Number(rinci.lead_time_days) > 0 && ["Lama kerja", `${rinci.lead_time_days} hari`],
             ["Berlaku dari", rinci.valid_from ? formatDate(rinci.valid_from) : "—"], ["Berlaku sampai", berlaku(rinci)],
             // FASE F — jawaban atas "harga ini dari mana?": permintaan sample yang menjadi asal harganya.

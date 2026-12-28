@@ -313,6 +313,9 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   Pemeriksa: `scripts/guardrails/verify_ui_keadaan.py` (kode) dan `scripts/ui/ukur_keadaan.js` (peramban: data kosong, contoh, banyak × 1905x905, 1534x726,
   1366x768, termasuk kalender, pemilih, menu, dan jendela yang dibuka; data uji dari `scripts/ui/data_keadaan.js`). Uji: `components/__tests__/bentukKosong`,
   `halamanOtomatis`, `kalenderBentuk`, `tandaKecil`.
+- **INV-UI-21 — penolakan atas tombol di dalam jendela tampil di jendela itu.** (PP-12) Bilah galat halaman tertutup jendela rinciannya, jadi orang
+  menekan lagi tanpa membaca sebabnya. Pintu: `error` di `components/DetailPopup.jsx` (menempel di atas kaki jendela), dan bilah halamannya kosong selama
+  jendelanya terbuka. Pemeriksa: `components/__tests__/galatDiJendela.test.js` membaca semua layar; daftar `BELUM` di dalamnya hanya boleh berkurang.
 - **INV-AR-LEWAT-01 — "lewat jatuh tempo" = cicilan yang sudah telat, bukan seluruh sisa pesanan.** Pintu: angka `overdue` per pesanan dari
   `customer_service`, diteruskan sebagai `overdue_amount`. Uji: `tests_mem/test_UT17_lewat_tempo_sebagian.py`.
 - **INV-MUAT-01 — roll yang naik truk hanya yang lolos cek muat kiriman itu.** Izin berangkat tanpa cek berlaku untuk satu kiriman, bukan seluruh

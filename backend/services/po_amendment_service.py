@@ -355,7 +355,7 @@ async def _terapkan(po: Dict[str, Any], payload, actor: Dict[str, Any], reason: 
     from services.tax_config_service import potret_dokumen
     _snap = potret_dokumen(po) if tax_mode == pajak_lama else None
     pricing = await compute_order_pricing(raw_items, entity_id, order_disc, cfg_section="purchasing", tax_override=tax_mode,
-                                          ppn_mode_override=ppn_mode_of(termasuk_ppn), snapshot=_snap, settings=await _diskon_terkunci(raw_items, received_map, entity_id))
+                                          ppn_mode_override=ppn_mode_of(termasuk_ppn), snapshot=_snap, settings=await _diskon_disepakati(po, raw_items, order_disc, entity_id))
     items = pricing["items"]
     total_amount = pricing["total_amount"]
     grand_total = pricing["grand_total"]
@@ -482,19 +482,25 @@ async def _terapkan(po: Dict[str, Any], payload, actor: Dict[str, Any], reason: 
     return {"po": updated_full, "needs_approval": needs_approval, "warnings": [*disamakan, *await _peringatan(po, updated_full, ganti_pemasok, payload)]}
 
 
-async def _diskon_terkunci(baris: List[Dict[str, Any]], diterima: Dict[str, float], entity_id: str) -> Dict[str, Any] | None:
-    """Sakelar "Izinkan diskon" hanya mengatur pemesanan: PO yang barangnya sudah ada yang diterima tetap dihitung dengan diskon yang disepakati,
-    juga bila sakelarnya dimatikan sesudah itu. Barang yang belum datang tetap mengikuti sakelarnya. None = PO belum menerima apa pun."""
-    from services.config_service import get_effective_settings
-    if not any(v > 0 for v in diterima.values()):
+async def _diskon_disepakati(po: Dict[str, Any], baris: List[Dict[str, Any]], diskon_pesanan: float, entity_id: str) -> Dict[str, Any] | None:
+    """Sakelar "Izinkan diskon" mengatur diskon BARU. Yang sudah disepakati di PO ini tetap dihitung, juga bila sakelarnya dimatikan sesudah itu:
+    mengubah catatan tidak menaikkan nilainya. Yang diperbesar ditolak; barang tambahan tanpa diskon, sama dengan PO baru. None = sakelarnya hidup."""
+    from services.po_pricing import DISKON_DISEPAKATI, sakelar_diskon
+    s = await sakelar_diskon(entity_id)
+    if s["barang"] and s["pesanan"]:
         return None
-    s = await get_effective_settings(entity_id)
-    beli = s.get("purchasing") or {}
-    if beli.get("allow_item_discount") is False:
-        for it in baris:
-            if not diterima.get(it.get("product_id")):
-                it["discount_percent"] = 0.0
-    return {**s, "purchasing": {**beli, "allow_item_discount": True, "allow_order_discount": True}}
+    lama = {it.get("product_id"): float(it.get("discount_percent") or 0) for it in po.get("items") or []}
+    for it in [] if s["barang"] else baris:
+        diskon, sepakat = float(it.get("discount_percent") or 0), lama.get(it.get("product_id"))
+        if sepakat is None:
+            it["discount_percent"] = 0.0
+        elif diskon > sepakat + 0.001:
+            raise HTTPException(status_code=400, detail=f"Diskon barang dimatikan di Pengaturan Pembelian, jadi diskon {it.get('sku') or 'barang ini'} paling besar {sepakat:g}%, "
+                                "sebesar yang sudah disepakati di PO ini.")
+    sepakat = float(po.get("order_discount_percent") or 0)
+    if not s["pesanan"] and diskon_pesanan > sepakat + 0.001:
+        raise HTTPException(status_code=400, detail=f"Diskon pesanan dimatikan di Pengaturan Pembelian, jadi paling besar {sepakat:g}%, sebesar yang sudah disepakati di PO ini.")
+    return DISKON_DISEPAKATI
 
 
 async def alasan_pemasok_terkunci(po: Dict[str, Any]) -> str:

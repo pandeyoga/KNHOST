@@ -32,6 +32,14 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => root?.unmount()); root = null; document.body.innerHTML = ""; });
 
+/** Kalimatnya di dalam jendela rincian, bukan di halaman di belakangnya. */
+const diJendela = (...kalimat) => {
+  expect(q("return-detail-panel").contains(q("return-detail-panel-error"))).toBe(true);
+  const teks = q("return-detail-panel-error").textContent.replace(/\u00a0/g, " ");
+  kalimat.forEach((k) => expect(teks).toContain(k));
+  expect(q("pret-error")).toBe(null);
+};
+
 const USER = { name: "Admin", permissions: { purchase_return: ["view", "create", "approve"] } };
 const RETUR = { id: "r1", number: "RB-1", status: "pending_approval", supplier_flow: true, supplier_status: "requested_supplier", supplier_name: "Pabrik",
   entity_id: "ent_ksc", created_at: "2030-01-01T00:00:00+00:00", items: [{ product_id: "p1", sku: "K1", quantity: 50, unit: "yard", price: 1000, subtotal: 50000, roll_ids: ["a"] }] };
@@ -78,7 +86,7 @@ test("nilai yang tampil ikut dikirim saat menyetujui, dan nilai barunya dimuat b
   });
   await klik(q("return-detail-approve")); await tunggu(60);
   expect(axios.post.mock.calls[0]).toEqual(["/api/purchase-returns/r1/approve", { notes: "", nilai_dilihat: 1110000 }]);
-  expect(document.body.textContent).toContain("Periksa nilainya, lalu setujui lagi");
+  diJendela("Periksa nilainya, lalu setujui lagi", "Nilai dengan PPN sebelumnya Rp 1.110.000, sekarang Rp 1.119.990.");
   expect(q("return-detail-value").textContent.replace(/\D/g, "")).toBe("1009000");
   await klik(q("return-detail-approve")); await tunggu(60);
   expect(axios.post.mock.calls[1][1]).toEqual({ notes: "", nilai_dilihat: 1119990 });
@@ -94,10 +102,24 @@ test("pemasok menerima: nilai yang tampil ikut dikirim, dan nilai barunya dimuat
   });
   await klik(q("rma-accept-btn")); await tunggu(60);
   expect(axios.post.mock.calls[0]).toEqual(["/api/purchase-returns/r1/supplier-accept", { outcome: "ap_credit", refund_account_code: "", rejected_rolls: [], nilai_dilihat: 310800 }]);
-  expect(document.body.textContent).toContain("Periksa nilainya, lalu catat lagi");
+  diJendela("Periksa nilainya, lalu catat lagi", "Nilai dengan PPN sebelumnya Rp 310.800, sekarang Rp 321.900.");
   expect(q("return-detail-value").textContent.replace(/\D/g, "")).toBe("290000");
   await klik(q("rma-accept-btn")); await tunggu(60);
   expect(axios.post.mock.calls[1][1].nilai_dilihat).toBe(321900);
+  expect(q("return-detail-panel-error")).toBe(null);   // berhasil: penolakan tadi tidak tertinggal
+});
+
+test("penolakan lain juga terbaca di jendelanya, dan hilang saat jendelanya ditutup; aksi dari daftar melapor di halaman", async () => {
+  const beda = { response: { status: 400, data: { detail: "Retur ini tidak bisa dicatat: PO A atas nama Pabrik B, bukan Pabrik." } } };
+  askConfirm.mockResolvedValue(true);
+  await buka({ ...RETUR, supplier_flow: false, grand_total: 55500 });
+  axios.post.mockRejectedValue(beda);
+  await klik(q("return-detail-approve")); await tunggu(60);
+  diJendela("PO A atas nama Pabrik B");
+  await klik(q("return-detail-panel-close"));
+  expect([q("return-detail-panel"), q("pret-error")]).toEqual([null, null]);
+  await klik(q("return-approve-r1")); await tunggu(60);
+  expect(q("pret-error").textContent).toContain("PO A atas nama Pabrik B");
 });
 
 test("petugas gudang tanpa izin menyetujui mencatat barangnya berangkat, tetapi tidak menjawab atas nama pemasok", async () => {

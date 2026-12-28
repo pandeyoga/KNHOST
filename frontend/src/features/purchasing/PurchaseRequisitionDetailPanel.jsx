@@ -24,7 +24,7 @@ import { akibatSetujuPr, SOURCE_LABEL, kabarSetujuPr, tingkatPr } from "./prCons
 import { FULFILLMENT_META } from "./supplier-items/supplierItemsApi";
 
 /** Jendela rincian PR + tindakannya (ajukan, setujui, tolak, batalkan). Dijadikan PO lewat panel Pemenuhan: satu tombol, semua baris atau yang dipilih (PP-07). */
-export default function DetailPanel({ pr, suppliers, warehouses, currentUser, onBack, onChanged, reload }) {
+export default function DetailPanel({ pr, suppliers, warehouses, currentUser, onBack, onChanged, reload, error = "", onDismissError }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [ingat, setIngat] = useState([]);             // G1-H — peringatan PO yang baru dibuat, tampil di jendela ini
@@ -114,7 +114,7 @@ export default function DetailPanel({ pr, suppliers, warehouses, currentUser, on
 
   return (
     <>
-      <DetailPopup open onClose={onBack} testId="pr-detail" maxWidth="max-w-5xl"
+      <DetailPopup open onClose={onBack} error={error} onDismissError={onDismissError} testId="pr-detail" maxWidth="max-w-5xl"
         title={<span data-testid="pr-detail-number">{pr.number}</span>} subtitle={SOURCE_LABEL[pr.source] || pr.source}
         badges={<StatusBadge status={pr.status} domain="purchase_requisition" testId={`pr-status-pill-${pr.status}`} />} footer={kaki}>
         <div className="grid gap-4">

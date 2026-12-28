@@ -526,14 +526,17 @@ async def cocokkan_po(bill: Dict[str, Any], *, kecuali: str = "", sertakan_po: O
             "notes": catatan, "within_tolerance": st != "blocked", "selisih_rp": round(selisih, 2)}
 
 
+def kalimat_selisih(e: Dict[str, Any]) -> str:
+    """Satu selisih: "Kain A: ditagih 100, diterima 90". Yang menyangkut seluruh tagihannya (PPN, pemasok) tidak punya nama barang."""
+    nama = e.get("product_name") or e.get("sku") or ""
+    return f"{nama}: {e.get('detail') or ''}" if nama else str(e.get("detail") or "")
+
+
 def teks_selisih(bill: Dict[str, Any]) -> str:
     """Selisih tagihan dalam satu kalimat, untuk setiap pintu yang memutusnya (layar Tagihan, Pusat Persetujuan, HP, beranda, lonceng)."""
     if (bill.get("invoice_variance_request") or {}).get("status") == "menunggu":
         return str(bill["invoice_variance_request"].get("keterangan") or "")
-    out = []
-    for e in bill.get("match_exceptions") or []:
-        nama = e.get("product_name") or e.get("sku") or ""
-        out.append(f"{nama}: {e.get('detail') or ''}" if nama else str(e.get("detail") or ""))
+    out = [kalimat_selisih(e) for e in bill.get("match_exceptions") or []]
     return ". ".join(x.strip().rstrip(".") for x in out if x.strip())
 
 

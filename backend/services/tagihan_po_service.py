@@ -185,7 +185,8 @@ async def _hitung(raw: List[Dict[str, Any]], entity_id: str, tgl: str, diskon: f
     pemesanan: diskon yang sudah disepakati di PO tetap ikut ditagih."""
     from services.config_resolver import saat_tanggal
     from services.config_service import compute_order_pricing
-    h = await compute_order_pricing(raw, entity_id, diskon, settings={"purchasing": {"allow_item_discount": True, "allow_order_discount": True}},
+    from services.po_pricing import DISKON_DISEPAKATI
+    h = await compute_order_pricing(raw, entity_id, diskon, settings=DISKON_DISEPAKATI,
                                     cfg_section="purchasing", tax_override=tax_mode, ppn_mode_override=mode, at=saat_tanggal(tgl))
     per_baris = (h.get("tax_snapshot") or {}).get("pembulatan_tingkat") == "baris" and h["ppn_amount"] > 0
     p = await isi.pajak(entity_id, tgl, isi.sen(h["net_subtotal"]), ppn=ppn, tax_mode=tax_mode, mode_harga=mode, pemasok=pemasok,

@@ -65,7 +65,7 @@ const toPanelItems = (ret) => (ret.items || []).map((it) => ({
 
 // G3-A — `currentUser` diteruskan ke bar dokumen retur (tombol cetak/WA menurut izin).
 export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete, canDecideRolls, onClose, onChanged,
-  currentUser, bolehIsiHarga = false, bolehKirim = false,
+  currentUser, bolehIsiHarga = false, bolehKirim = false, error = "", onDismissError,
   onSubmit, onApprove, onReject, onDelete,
   onShip, onSupplierAccept, onSupplierReject, onGoodsBack, onPartialGoodsBack, onReverse }) {
   const { lingkupGudang } = useEntityScope() || {};
@@ -113,6 +113,18 @@ export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete,
     })();
     return () => { active = false; };
   }, [canApprove]);
+  // PP-12 — ditolak sesudah ditekan: kotak jawabannya digulir ke atas kalimat galatnya, jadi tombol dan sebabnya terbaca bersama. Isi di atasnya
+  // (linimasa, rantai retur) memuat ulang sesudah itu dan mendorongnya turun, jadi digulir lagi setiap tingginya berubah.
+  useEffect(() => {
+    const kotak = error ? document.querySelector('[data-testid="rma-actions"]') : null;
+    if (!kotak) return undefined;
+    const gulir = () => kotak.scrollIntoView?.({ block: "nearest" });
+    gulir();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const amati = new ResizeObserver(gulir);
+    amati.observe(kotak.parentElement);
+    return () => amati.disconnect();
+  }, [error, ret?.id]);
   if (!ret) return null;
   const [nada, label] = STATUS_RETUR[ret.status] || ["neutral", ret.status];
   const sup = ret.supplier_flow ? (STATUS_PEMASOK[ret.supplier_status] || ["neutral", ret.supplier_status || "—"]) : null;
@@ -144,7 +156,7 @@ export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete,
   ) : null;
   return (
     <>
-    <DetailPopup open onClose={onClose} testId="return-detail-panel" maxWidth="max-w-4xl"
+    <DetailPopup open onClose={onClose} error={error} onDismissError={onDismissError} testId="return-detail-panel" maxWidth="max-w-4xl"
       title={<span data-testid="return-detail-number">{ret.number || "Retur beli"}</span>}
       subtitle={[ret.supplier_name || supName?.(ret.supplier_id), ret.po_number ? `dari ${ret.po_number}` : "tanpa PO"].filter(Boolean).join(", ")}
       badges={<>
@@ -157,6 +169,8 @@ export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete,
       <DaftarNilai testId="return-detail-cells" isi={[
         ["Pemasok", ret.supplier_name || supName?.(ret.supplier_id)],
         ["Nilai retur", nilaiRetur(ret, lingkupGudang), "return-detail-value"],
+        // PP-12 — nilai yang memotong hutang, dan yang dibandingkan saat disetujui atau diterima pemasoknya.
+        !ret.harga_belum_diisi && Number(ret.ppn_amount) > 0 && ["Nilai dengan PPN", nilaiRetur(ret, lingkupGudang, ret.grand_total), "return-detail-grand"],
         ret.nilai_belum_ditagih > 0 && ["Belum ditagih, tidak ikut nota debit", formatCurrency(ret.nilai_belum_ditagih)],
         ["Nota debit", ret.debit_note_number],
         ["Alasan", REASON_LABEL[ret.reason] || ret.reason],
