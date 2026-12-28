@@ -9,7 +9,7 @@
  *  · Isian yang sudah diketik tidak dibuang tanpa bertanya.
  * Dipasang dengan `key` = id antrean, jadi pilihan dan saringannya milik satu antrean.
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import FilterSelect from "../../../components/FilterSelect";
 import HelpTip from "../../../components/HelpTip";
@@ -20,6 +20,7 @@ import SearchInput from "../../../components/SearchInput";
 import { useTableFilter } from "../../../components/TableFilter";
 import { useEntityScope } from "../../../context/EntityScopeContext";
 import { askConfirm } from "../../../services/confirmService";
+import { rememberDocEntities } from "../../../services/docEntityRegistry";
 import { entityShortById } from "../../../utils/entityLabel";
 import { ageClass } from "../../sales_admin/DeskQueueCard";
 import { ageText, badgeLabel, queueMeta } from "../../sales_admin/workDeskApi";
@@ -72,6 +73,8 @@ export default function IsiAntrean({
   if (i < 0 && !tertahan && d.length) i = d[pilih.i] ? pilih.i : 0;
   const baris = tertahan ? rows[semuaKe(pilih.kunci)] : d[i] || null;
   const kunciKini = baris ? kunciBaris(baris) : "";
+  // Mode "Semua PT": rincian dan simpannya dikirim atas nama PT dokumennya. Dicatat saat menggambar, sebelum form di panel mulai memuat.
+  useMemo(() => { if (selectedEntity === "all" && baris?.entity_id) rememberDocEntities([{ id: baris.ref_id, entity_id: baris.entity_id }]); }, [selectedEntity, baris]);
   const halaman = Math.max(1, Math.ceil(d.length / per));
   const halKini = Math.min(hal, halaman);
 

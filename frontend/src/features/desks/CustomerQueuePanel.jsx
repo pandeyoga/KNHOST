@@ -16,12 +16,14 @@ export default function CustomerQueuePanel({ row, queue, currentUser, testPrefix
   const perms = permsOf(currentUser);
   return (
     <div className="grid gap-3" data-testid={`${testPrefix}-customer-panel`}>
-      <div className="grid gap-0.5 sm:grid-cols-[10rem_1fr] sm:gap-3">
-        <span className="text-fs-12 text-kn-text-2">Pelanggan</span>
-        <span className="text-fs-13 text-kn-text">
-          <CustomerCardLink id={row.ref_id} name={row.title} perms={perms} testId={`${testPrefix}-customer-card-link`} />
-        </span>
-      </div>
+      <dl>
+        <div className="grid gap-0.5 sm:grid-cols-[10rem_1fr] sm:gap-3">
+          <dt className="text-fs-12 text-kn-text-2">Pelanggan</dt>
+          <dd className="text-fs-13 text-kn-text">
+            <CustomerCardLink id={row.ref_id} name={row.title} perms={perms} testId={`${testPrefix}-customer-card-link`} />
+          </dd>
+        </div>
+      </dl>
       <GenericPanel row={row} queue={queue} p={testPrefix} pt={pt} except={DI_JUDUL} />
     </div>
   );

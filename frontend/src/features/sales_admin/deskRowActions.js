@@ -67,7 +67,8 @@ function barisMeja(row, queueId, perms) {
   // di sana juga. Hanya izin tolak (`internal_request.reject`, routers/internal_requests.py:165) → "Tolak" sebagai tombol tambahan.
   if (queueId === "permintaan_internal") {
     if (can(perms, "internal_request", "convert")) return { ...row, action: "Pilih sumbernya", action_kind: "decide_internal" };
-    return { ...row, action: "Pilih sumbernya", _butuh: { izin: [["internal_request", "convert"]], mati: true }, ...(can(perms, "internal_request", "reject")
+    // Tanpa izin itu `GET /internal-requests/{id}` hanya membuka permintaan milik sendiri: rincian barisnya saja yang ditampilkan.
+    return { ...row, action: "Pilih sumbernya", can_preview: false, _butuh: { izin: [["internal_request", "convert"]], mati: true }, ...(can(perms, "internal_request", "reject")
       ? { _moreActions: [...(row._moreActions || []), { label: TOLAK, row: { ...row, action: TOLAK, action_kind: "reject_internal" } }] } : {}) };
   }
   // Retur diproses bertahap di layarnya. Yang masih menunggu persetujuan (`POST /sales-returns/{id}/approve` — `sales_return.approve`)

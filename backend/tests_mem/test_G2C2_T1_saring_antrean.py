@@ -125,7 +125,10 @@ async def test_admin_sales_peran_bawaan_tidak_berubah(klien, sesi, akun, peran):
     # PLB-T9 — `verifikasi_toko` butuh `customer.verify`: bawaan Admin, Manajer, Admin Sales (spec §6.7) dan Finance
     # (K-FIN-01) — semua peran di sini memegangnya.
     ids_mentah = [i for i in _ids(mentah) if (peran != "sales_admin" or i not in ("toko_tanpa_belanja", "permintaan_pegang"))]
-    assert _ids(r.json()) == ids_mentah
+    # U13 (pemilik, 28 Des) — isinya sama; urutannya menahan barang, menahan uang, lainnya (`kelompok_antrean`).
+    from services import kelompok_antrean
+    assert sorted(_ids(r.json())) == sorted(ids_mentah)
+    assert _ids(r.json()) == [i for i in _ids(await kelompok_antrean.susun("sales_admin", mentah)) if i in ids_mentah]
 
 
 async def test_admin_sample_kehilangan_antrean_domain_yang_tak_dipegang(klien, sesi, akun):
