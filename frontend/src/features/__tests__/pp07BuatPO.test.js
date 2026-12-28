@@ -107,6 +107,20 @@ test("ganti pemasok melepas diskon dan PPN pemasok lama; yang diketik orang teta
   expect(mockApi.post.mock.calls[0][1].ppnDipilih).toBeUndefined();
 });
 
+test("harga diketik: diskon dari sumber lama tidak menempel di harga baru, disebut, dan diskon ketikan tetap", async () => {
+  sumber = { s1: () => ({ price: 111000, discount_percent: 10, price_includes_ppn: true, source_includes_ppn: true }) };
+  await pasang(<BuatPOModal selectedEntity="ent_ksc" onClose={() => {}} prs={[PR]} />);
+  await isi("po-item-price-0", "95000");
+  expect(q("po-item-disc-0").value).toBe("");
+  expect(q("po-item-diskon-lepas-0").textContent).toContain("Diskon 10%");
+  await isi("po-item-disc-0", "5");
+  expect(q("po-item-diskon-lepas-0")).toBeNull();
+  await isi("po-item-price-0", "96000");
+  await klik("submit-po-button");
+  expect(mockApi.post.mock.calls[0][1].items[0]).toMatchObject({ price: 96000, discount_percent: 5 });
+  expect(Object.keys(mockApi.post.mock.calls[0][1].items[0])).not.toContain("diskonLepas");
+});
+
 test("pilihan PPN: harga yang ditemukan dihitung ke dasar itu, bukan hanya tandanya yang berganti", async () => {
   sumber = { s1: (p) => (p.termasuk_ppn === false ? { price: 100000, price_includes_ppn: false, source_includes_ppn: true } : { price: 111000, price_includes_ppn: true, source_includes_ppn: true }) };
   await pasang(<BuatPOModal selectedEntity="ent_ksc" onClose={() => {}} prs={[PR]} />);

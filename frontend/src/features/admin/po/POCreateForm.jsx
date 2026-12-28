@@ -14,7 +14,7 @@ import UomConvertHint from "../../../components/UomConvertHint";
 import useUomConversions from "../../../hooks/useUomConversions";
 import useDomainEnums from "../../../hooks/useDomainEnums";
 import { parseDecimal } from "../../../utils/decimalInput";
-import { adaHarga, cariHarga, kalimatHarga, lepasHarga, pasangHarga } from "./hargaBeli";
+import { adaHarga, cariHarga, kalimatDiskonLepas, kalimatHarga, ketikHarga, lepasHarga, pasangHarga } from "./hargaBeli";
 import POBudgetPanel from "./POBudgetPanel";
 import ProductColorChip from "../../../components/ProductColorChip";
 import ProductSelect from "../../../components/ProductSelect";
@@ -33,6 +33,7 @@ function CatatanBaris({ r }) {
       Lebih {formatQty(Math.round((parseDecimal(r.quantity) - r.sisa) * 1000) / 1000)} {r.unit} dari permintaannya. Boleh, dengan alasan</span>,
     r.qty_rolls != null && <span key="roll" data-testid={`po-item-qty-${r.i}`}>{formatQty(r.qty_rolls)} roll</span>,
     r.inspection_requested && <span key="periksa" data-testid={`po-item-inspection-${r.i}`}>Minta diperiksa dulu</span>,
+    kalimatDiskonLepas(r) && <span key="diskon" data-testid={`po-item-diskon-lepas-${r.i}`} className="text-kn-warning-text">{kalimatDiskonLepas(r)}</span>,
     harga && <span key="harga" data-testid={`po-item-price-source-${r.i}`} className={ragu ? "text-kn-warning-text" : ""}>{harga}</span>,
   ].filter(Boolean);
   return bagian.length ? <p className="flex flex-wrap gap-x-4 gap-y-1 text-fs-12 text-kn-text-2">{bagian}</p> : null;
@@ -246,7 +247,7 @@ export default function POCreateForm({
           {/* FASE U — DUA SATUAN: jumlah roll boleh kosong = "tidak menyebut jumlah roll" (tampil "—", bukan 0). */}
           <Isian label="Jumlah roll"><input data-testid="item-qty-rolls-input" type="number" min="0" placeholder="Boleh kosong" value={newItem.qty_rolls ?? ""} className="field text-right"
             onChange={(e) => setNewItem({ ...newItem, qty_rolls: e.target.value })} /></Isian>
-          <Isian label={`Harga per ${satuan}`}><DecimalInput data-testid="item-price-input" min={0} value={newItem.price} placeholder="Belum ada" onChange={(v) => setNewItem({ ...newItem, price: v, diketik: true })} /></Isian>
+          <Isian label={`Harga per ${satuan}`}><DecimalInput data-testid="item-price-input" min={0} value={newItem.price} placeholder="Belum ada" onChange={(v) => setNewItem(ketikHarga(newItem, v))} /></Isian>
           <Isian label="Diskon, %"><DecimalInput data-testid="item-discount-input" min="0" max="100" disabled={!pricing.allowItem} className="field text-right"
             title={pricing.allowItem ? undefined : "Diskon barang dimatikan di Pengaturan Pembelian"} value={pricing.allowItem ? newItem.discount_percent : 0}
             onChange={(v) => setNewItem({ ...newItem, discount_percent: parseDecimal(v) || 0, diskonDiketik: true })} /></Isian>
@@ -265,6 +266,7 @@ export default function POCreateForm({
         </label>
         <UomConvertHint testId="po-uom-hint" productId={newItem.product_id} baseUnit={selBaseUnit} qty={newItem.quantity} unit={satuan} suffix={num(newItem.price) > 0 ? ` · harga per ${satuan}` : ""} />
         {asal && kalimatHarga(asal) && <p data-testid="po-price-hint" data-sumber={asal.source} className={`mt-1 text-fs-12 ${adaHarga(asal.price) ? "text-kn-text-2" : "text-kn-warning-text"}`}>{kalimatHarga(asal)}</p>}
+        {kalimatDiskonLepas(newItem) && <p data-testid="po-diskon-lepas" className="mt-1 text-fs-12 text-kn-warning-text">{kalimatDiskonLepas(newItem)}</p>}
         {asal?.below_moq && <p data-testid="po-moq-warning" className="mt-1 text-fs-12 text-kn-warning-text">Jumlahnya di bawah pesanan paling sedikit, {formatQty(asal.moq)} {asal.moq_unit}.</p>}
         {asal?.price > 0 && num(newItem.price) > asal.price && (
           <p data-testid="po-price-warning" className="mt-1 text-fs-12 text-kn-warning-text">Harga di atas yang tercatat ({formatCurrency(asal.price)}). PO mungkin perlu disetujui dulu.</p>
@@ -276,7 +278,7 @@ export default function POCreateForm({
               { key: "qty", header: "Jumlah", align: "right", mobile: "subtitle", mobileWrap: true, lebar: 140, render: (r) => (
                 <DecimalInput data-testid={`po-item-qty-input-${r.i}`} aria-label={`Jumlah ${r.p?.name || r.p?.sku || ""}`} min={0} suffix={r.unit} value={r.quantity} onChange={(v) => ubahBaris(r.i, { quantity: v })} />) },
               { key: "price", header: "Harga per satuan", align: "right", mobileWrap: true, lebar: 150, render: (r) => (
-                <DecimalInput data-testid={`po-item-price-${r.i}`} aria-label={`Harga ${r.p?.name || r.p?.sku || ""}`} min={0} placeholder="Belum ada" value={r.price} onChange={(v) => ubahBaris(r.i, { price: v, diketik: true })} />) },
+                <DecimalInput data-testid={`po-item-price-${r.i}`} aria-label={`Harga ${r.p?.name || r.p?.sku || ""}`} min={0} placeholder="Belum ada" value={r.price} onChange={(v) => ubahBaris(r.i, ketikHarga(formData.items[r.i], v))} />) },
               { key: "disc", header: "Diskon, %", align: "right", lebar: 90, render: (r) => (
                 <DecimalInput data-testid={`po-item-disc-${r.i}`} aria-label={`Diskon ${r.p?.name || r.p?.sku || ""}`} min="0" max="100" placeholder="0" disabled={!pricing.allowItem} value={pricing.allowItem ? r.discount_percent || "" : 0}
                   onChange={(v) => ubahBaris(r.i, { discount_percent: parseDecimal(v) || 0, diskonDiketik: true })} />) },

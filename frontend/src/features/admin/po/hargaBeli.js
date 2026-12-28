@@ -21,6 +21,12 @@ export const pasangHarga = (baris, h) => (h?.source === undefined ? baris : { ..
 /** Pemasok atau barangnya diganti: harga dan diskon dari sumber lama dilepas saat itu juga, sebelum harga barunya ditemukan. */
 export const lepasHarga = (baris) => ({ ...baris, asal: null, ...(baris.diketik ? {} : { price: "" }), ...(baris.diskonDiketik ? {} : { discount_percent: 0 }) });
 
+/** Harga diketik orang: sumbernya kini orang itu, jadi diskon dari sumber lama dilepas (yang diketik tetap). Diskon di PO yang direvisi milik PO itu. */
+export const ketikHarga = (baris, v) => ({ ...baris, price: v, diketik: true,
+  ...(baris.diketik || baris.diskonDiketik || !baris.asal ? {} : { discount_percent: 0, diskonLepas: Number(baris.discount_percent) || 0 }) });
+/** Kalimat untuk diskon yang dilepas itu, sampai diskonnya diketik. */
+export const kalimatDiskonLepas = (b) => (b.diketik && b.diskonLepas > 0 && !b.diskonDiketik ? `Diskon ${formatDecimal(b.diskonLepas)}% dari harga sebelumnya dilepas. Isi lagi bila masih berlaku` : "");
+
 /** Harga sesudah diskonnya, untuk dokumen yang tidak punya kolom diskon (Kontrak Pembelian). */
 export const hargaBersih = (h) => (isMasked(h?.price) ? h.price : Math.round(parseDecimal(h?.price) * (100 - (Number(h?.discount_percent) || 0))) / 100 || "");
 

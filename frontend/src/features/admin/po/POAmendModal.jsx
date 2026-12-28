@@ -9,7 +9,7 @@ import { formatCurrency, formatQty, isMasked } from "../../../utils/formatters";
 import { angkaKirim } from "../../../utils/isianTertutup";
 import { computeOrderPreview } from "../../../utils/pricing";
 import { tunjukIsian } from "../../../hooks/useFocusDoc";
-import { adaHarga, cariHarga, dariTeksPpn, kalimatHarga, lepasHarga, pasangHarga, PILIHAN_PPN } from "./hargaBeli";
+import { adaHarga, cariHarga, dariTeksPpn, kalimatDiskonLepas, kalimatHarga, ketikHarga, lepasHarga, pasangHarga, PILIHAN_PPN } from "./hargaBeli";
 import { gabungRevisi, isianRevisi, pakaiTerbaru } from "./gabungRevisi";
 import SiteSelect from "../../../components/SiteSelect";
 import KNSelect from "../../../components/KNSelect";
@@ -163,7 +163,7 @@ export default function POAmendModal({
     setItems((arr) => [...arr, {
       product_id: newItem.product_id, sku: p?.sku || "", product_name: p?.name || "",
       quantity: Number(newItem.quantity), unit: newItem.unit || p?.base_unit || "meter",
-      price: isMasked(newItem.price) ? newItem.price : Number(newItem.price), diketik: newItem.diketik, diskonDiketik: newItem.diskonDiketik, asal: newItem.asal,
+      price: isMasked(newItem.price) ? newItem.price : Number(newItem.price), diketik: newItem.diketik, diskonDiketik: newItem.diskonDiketik, diskonLepas: newItem.diskonLepas, asal: newItem.asal,
       discount_percent: isMasked(newItem.discount_percent) ? newItem.discount_percent : clampPct(newItem.discount_percent), received_qty: 0,
     }]);
     setDiminta((d) => ({ ...d, [newItem.product_id]: newItem.asal?.open_requests || [] }));
@@ -321,12 +321,12 @@ export default function POAmendModal({
                 title={r.kunci ? alasanKunci : undefined} onChange={(v) => updateItem(r.i, { quantity: parseDecimal(v) || 0 })} /> },
               { key: "unit", header: "Satuan", render: (r) => <KNSelect data-testid={`po-amend-item-unit-${r.i}`} value={r.unit} disabled={r.kunci} onValueChange={(v) => updateItem(r.i, { unit: v, hargaIkut: v !== (po.items || []).find((x) => x.product_id === r.product_id)?.unit && !r.diketik && Boolean((po.items || []).find((x) => x.product_id === r.product_id)) })} className="field !h-7 !w-24 max-sm:!h-11" options={unitOptionsFor(r.p, r.unit)} /> },
               { key: "price", header: "Harga", align: "right", render: (r) => <><MoneyInput testId={`po-amend-item-price-${r.i}`} value={r.hargaIkut ? "" : r.price} disabled={r.kunci} title={r.kunci ? alasanKunci : undefined}
-                onChange={(v) => updateItem(r.i, { price: v, diketik: true, hargaIkut: false })} className="field !h-7 !w-28 text-right max-sm:!h-11" placeholder="Belum ada" />
+                onChange={(v) => updateItem(r.i, { ...ketikHarga(items[r.i], v), hargaIkut: false })} className="field !h-7 !w-28 text-right max-sm:!h-11" placeholder="Belum ada" />
                 {r.hargaIkut && <span className="block whitespace-normal text-fs-12 text-kn-text-2" data-testid={`po-amend-item-price-note-${r.i}`}>dihitung ke {r.unit} saat disimpan</span>}</> },
               { key: "disc", header: "Diskon, %", align: "right", render: (r) => <Angka label={`Diskon ${r.sku}`} testId={`po-amend-item-disc-${r.i}`} min="0" max="100" value={r.discount_percent} disabled={r.kunci}
                 title={r.kunci ? alasanKunci : undefined} onChange={(v) => updateItem(r.i, { discount_percent: parseDecimal(v) || 0, diskonDiketik: true })} /> },
               { key: "received", header: "Diterima", align: "right", render: (r) => <span data-testid={`po-amend-item-received-${r.i}`}>{r.kunci ? fq(r.received_qty) : "—"}</span> },
-            ]} below={(r) => (r.asal && !r.diketik && kalimatHarga(r.asal)
+            ]} below={(r) => (kalimatDiskonLepas(r) ? <p className="text-fs-12 text-kn-warning-text" data-testid={`po-amend-item-diskon-lepas-${r.i}`}>{kalimatDiskonLepas(r)}</p> : r.asal && !r.diketik && kalimatHarga(r.asal)
               ? <p className={`text-fs-12 ${adaHarga(r.asal.price) ? "text-kn-text-2" : "text-kn-warning-text"}`} data-testid={`po-amend-item-price-source-${r.i}`}>{kalimatHarga(r.asal)}</p> : null)}
               actions={(r) => <Button kecil disabled={r.kunci} title={r.kunci ? alasanKunci : undefined} testId={`po-amend-item-remove-${r.i}`} onClick={() => removeItem(r.i)}>Hapus</Button>} />
           )}
@@ -336,10 +336,11 @@ export default function POAmendModal({
             <Isian label="Jumlah"><Angka penuh testId="po-amend-new-qty" value={newItem.quantity || ""} onChange={(v) => { const item = { ...newItem, quantity: parseDecimal(v) || 0 }; setNewItem(item); isiHarga(item, false); }} /></Isian>
             <Isian label="Satuan"><KNSelect data-testid="po-amend-new-unit" value={newItem.unit} onValueChange={(v) => { const item = { ...newItem, unit: v }; setNewItem(item); isiHarga(item, true); }} className="field"
               options={unitOptionsFor(barangBaru, newItem.unit)} /></Isian>
-            <Isian label="Harga"><MoneyInput testId="po-amend-new-price" value={newItem.price || ""} placeholder="Belum ada" onChange={(v) => setNewItem({ ...newItem, price: v, diketik: true })} className="field text-right" /></Isian>
+            <Isian label="Harga"><MoneyInput testId="po-amend-new-price" value={newItem.price || ""} placeholder="Belum ada" onChange={(v) => setNewItem(ketikHarga(newItem, v))} className="field text-right" /></Isian>
             <Isian label="Diskon, %"><Angka penuh testId="po-amend-new-disc" min="0" max="100" value={newItem.discount_percent || ""} onChange={(v) => setNewItem({ ...newItem, discount_percent: parseDecimal(v) || 0, diskonDiketik: true })} /></Isian>
             <Button testId="po-amend-add-item" onClick={addItem}>Tambahkan</Button>
           </div>
+          {kalimatDiskonLepas(newItem) && <p data-testid="po-amend-diskon-lepas" className="mt-1 text-fs-12 text-kn-warning-text">{kalimatDiskonLepas(newItem)}</p>}
           {newItem.asal && kalimatHarga(newItem.asal) && <p data-testid="po-amend-price-hint" className={`mt-1 text-fs-12 ${adaHarga(newItem.asal.price) ? "text-kn-text-2" : "text-kn-warning-text"}`}>{kalimatHarga(newItem.asal)}</p>}
         </Bagian>
 
