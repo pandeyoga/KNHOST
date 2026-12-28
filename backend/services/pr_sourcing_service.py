@@ -314,6 +314,16 @@ async def permintaan_disetujui(product_ids: Iterable[str], entity_id: str, *, st
     return out
 
 
+async def peringatan_permintaan(product_ids: Iterable[str], entity_id: str, *, kecuali: Iterable[str] = ()) -> List[str]:
+    """PP-07 — kalimat untuk barang yang dibeli padahal sudah diminta di permintaan lain. Hanya mengingatkan, tidak menahan (pemilik:
+    "aturan dibuat lebih longgar dulu"). `kecuali` = permintaan yang memang dipenuhi pembelian ini."""
+    bebas, per_sku = set(kecuali), {}
+    for t in await permintaan_disetujui(product_ids, entity_id):
+        if t["id"] not in bebas:
+            per_sku.setdefault(t["sku"], []).append(f"{t['number']} ({angka(t['sisa'])} {t['unit']} belum dibeli)")
+    return [f"{sku} sudah diminta di {', '.join(ada[:5])}. Pembelian ini tidak mengurangi permintaan itu." for sku, ada in per_sku.items()]
+
+
 async def merge_suggestions(query: Dict[str, Any]) -> List[Dict[str, Any]]:
     """UAT 24 Okt (P15.2) — kelompok PR approved yang masih punya baris PEMBELIAN terbuka, per (badan usaha, lokasi
     tujuan, supplier). Supplier = `preferred_supplier_id` PR, atau supplier yang layak untuk SEMUA barangnya (kontrak
@@ -399,13 +409,17 @@ async def realize_many_to_po(pr_refs: List[Dict[str, Any]], *, supplier_id: str,
     """Beberapa PR → SATU PO (`_lahirkan_po`), selagi barang pesanan khususnya terkunci: dua pembelian bersamaan untuk barang
     yang sama tidak sama-sama lolos."""
     from services import special_order_permintaan as _minta
-    async with _minta.kunci_beli(pr_refs or [], actor.get("name", ""), dari_pesanan=dari_pesanan):
+    async with _minta.kunci_beli(pr_refs or [], actor.get("name", ""), dari_pesanan=dari_pesanan, lain=isi.get("items") or []):
         return await _lahirkan_po(pr_refs, supplier_id=supplier_id, actor=actor, dari_pesanan=dari_pesanan, **isi)
 
 
 #: Asal perkiraan harga di PR yang diketik orang atau dihitung dari kontrak pesanannya. Perkiraan dari harga pokok atau harga jual
 #: tidak pernah menjadi harga beli.
 PERKIRAAN_SAH = ("input", "biaya_pesanan", "", None)
+
+
+#: 409 yang dijawab dengan alasan di layar (`AlasanLebih`).
+KODE_LEBIH_PERMINTAAN = "LEBIH_PERMINTAAN"
 
 
 def _galat_isian(exc: Any) -> Exception:
@@ -415,7 +429,9 @@ def _galat_isian(exc: Any) -> Exception:
 
 def _lebur(prs: List[Dict[str, Any]], lines_by_pr: Dict[str, List[Dict[str, Any]]], ubahan: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Baris dari banyak PR → satu isian per barang (KN-B15) dengan alokasi per PR. `ubahan` = isi form Buat PO per barang: harga, diskon,
-    grade, dan jumlah yang dibeli sekarang (tidak boleh melebihi sisa permintaannya; sisanya tetap terbuka)."""
+    grade, dan jumlah yang dibeli sekarang (None = tidak dikirim, jadi seluruh sisanya). Kurang dari sisa permintaannya = sisanya tetap
+    terbuka; lebih = `lebih` (jumlah di atas permintaan, dicatat di PO dengan alasannya). Barang yang tidak ada di permintaannya ikut
+    sebagai baris biasa tanpa alokasi (`tambahan`)."""
     merged: Dict[str, Dict[str, Any]] = {}
     for p in prs:
         for it in lines_by_pr[p["id"]]:
@@ -430,17 +446,14 @@ def _lebur(prs: List[Dict[str, Any]], lines_by_pr: Dict[str, List[Dict[str, Any]
             m["perkiraan"] = m["perkiraan"] or (float(it.get("est_price") or 0) if it.get("est_price_source") in PERKIRAAN_SAH else 0.0)
             m["pr_allocations"].append({"pr_id": p["id"], "pr_number": p.get("number", ""), "line_no": it.get("line_no"), "qty": q,
                                         "rolls": (it.get("qty_rolls"), float(it.get("quantity") or 0))})
-    asing = [pid for pid in ubahan if pid not in merged]
-    if asing:
-        raise SourcingError("Ada barang di form yang tidak ada di permintaannya. Buat PO sendiri untuk barang itu.")
     for m in merged.values():
         u = ubahan.get(m["product_id"]) or {}
         if u.get("unit") and u["unit"] != m["unit"]:
             raise SourcingError(f"{m['sku']}: satuannya mengikuti permintaannya, yaitu {m['unit']}.")
-        beli = float(u.get("quantity") or 0) or m["quantity"]
-        if beli > m["quantity"] + EPS:
-            raise SourcingError(f"{m['sku']}: sisa permintaannya {angka(m['quantity'])} {m['unit']}, sedangkan yang dibeli {angka(beli)}. Naikkan dulu jumlahnya di "
-                                "permintaan, lalu buat PO-nya.")
+        beli = m["quantity"] if u.get("quantity") is None else float(u["quantity"])
+        if beli <= EPS:
+            raise SourcingError(f"Isi jumlah {m['sku']} yang dibeli, atau hapus barisnya dari PO ini. Permintaannya tetap terbuka.")
+        m.update(sisa_permintaan=m["quantity"], lebih=round(max(beli - m["quantity"], 0.0), 3))
         sisa, alokasi, rolls = beli, [], 0
         for a in m["pr_allocations"]:   # permintaan yang disebut lebih dulu dipenuhi lebih dulu
             ambil = round(min(a["qty"], sisa), 3)
@@ -453,19 +466,31 @@ def _lebur(prs: List[Dict[str, Any]], lines_by_pr: Dict[str, List[Dict[str, Any]
         m.update(quantity=round(beli, 3), qty_rolls=u.get("qty_rolls") if u.get("qty_rolls") not in (None, "") else (rolls or None), pr_allocations=alokasi,
                  price=float(u.get("price") or 0), discount_percent=u.get("discount_percent"), expected_grade=u.get("expected_grade") or "",
                  inspection_requested=bool(u.get("inspection_requested")))
-    return list(merged.values())
+    return [*merged.values(), *({**u, "pr_line_no": None, "pr_allocations": [], "tambahan": True} for pid, u in ubahan.items() if pid not in merged)]
+
+
+def _wajib_alasan_lebih(isian: List[Dict[str, Any]], alasan: str) -> None:
+    """Membeli di atas sisa permintaannya boleh, asal disebut sebabnya."""
+    from fastapi import HTTPException
+    from services.special_order_beli import ALASAN_MINIMAL
+    lebih = [m for m in isian if float(m.get("lebih") or 0) > BEDA_MIN]
+    if lebih and len((alasan or "").strip()) < ALASAN_MINIMAL:
+        raise HTTPException(status_code=409, detail={"code": KODE_LEBIH_PERMINTAAN, "message": " ".join(
+            f"{m['sku']}: sisa permintaannya {angka(m['sisa_permintaan'])} {m['unit']}, yang dibeli {angka(m['quantity'])}, jadi lebih {angka(m['lebih'])} {m['unit']}."
+            for m in lebih) + f" Tulis alasan membeli lebih (minimal {ALASAN_MINIMAL} huruf)."})
 
 
 async def _lahirkan_po(pr_refs: List[Dict[str, Any]], *, supplier_id: str, actor: Dict[str, Any], warehouse_id: str = "", ship_to_site_id: str = "",
-                       expected_delivery_date: str = "", notes: str = "", supplier_reason: str = "", over_reason: str = "", dari_pesanan: bool = False,
+                       expected_delivery_date: Optional[str] = None, notes: str = "", supplier_reason: str = "", over_reason: str = "", dari_pesanan: bool = False,
                        items: Optional[List[Dict[str, Any]]] = None, order_discount_percent: float = 0.0, tax_mode: str = "", payment_term_code: str = "",
-                       price_includes_ppn: Optional[bool] = None, budget_dimension: str = "", budget_key: str = "") -> Dict[str, Any]:
+                       price_includes_ppn: Optional[bool] = None, budget_dimension: str = "", budget_key: str = "",
+                       route_reason: str = "") -> Dict[str, Any]:
     """UAT 24 Okt (P15.1) — realisasikan baris PEMBELIAN dari satu ATAU beberapa PR menjadi SATU PO.
     `pr_refs` = [{"pr_id", "line_nos": [] (kosong = semua baris purchase terbuka)}]. Syarat: PR approved, satu badan usaha,
     satu supplier, tujuan kirim sama (kecuali `warehouse_id`/`ship_to_site_id` dipilih eksplisit). PP-07 — baris dan kepala PO-nya
     disusun `po_susun`, sama dengan form Buat PO; `items` = isian form itu untuk barang permintaannya.
     G1-H — barang pesanan khusus: pemasok selain pemenang sample butuh `supplier_reason`, PO-nya langsung tertaut ke pesanannya dan
-    peringatannya ikut dikembalikan (`warnings`). Yang melebihi kebutuhan pesanannya butuh `over_reason`. `dari_pesanan` = tombol realisasi di pesanannya: pemasoknya pasti pemenang
+    peringatannya ikut dikembalikan (`warnings`). Yang melebihi sisa permintaannya atau kebutuhan pesanannya butuh `over_reason`. `dari_pesanan` = tombol realisasi di pesanannya: pemasoknya pasti pemenang
     dan harga PO-nya harga kontrak pemenang itu.
     Baris SKU kembar dari PR berbeda dilebur menjadi SATU baris PO (KN-B15) ber-`pr_allocations[]`; tiap PR mencatat
     realisasinya sebesar alokasinya dan menaut ke PO. Semua PR diklaim atomik (gagal satu → semua dilepas).
@@ -524,12 +549,14 @@ async def _lahirkan_po(pr_refs: List[Dict[str, Any]], *, supplier_id: str, actor
         pemasok = await po_susun.pemasok_sah(supplier_id, entity_id=entity_id, sebutan="Pesanan Pembelian (PO) hasil realisasi PR")
     except _HE as exc:
         raise _galat_isian(exc) from exc
+    isian = _lebur(prs, lines_by_pr, {str(u.get("product_id") or ""): u for u in items or []})
+    _wajib_alasan_lebih(isian, over_reason)
     from services import special_order_beli as _odb
     barang = [b for p in prs for b in await _odb.barang_dari_pr(p, [it.get("line_no") for it in lines_by_pr[p["id"]]])]
     if not dari_pesanan:
-        _odb.periksa_pemasok(barang, pemasok["doc"], supplier_reason)
+        _odb.periksa_pemasok([*barang, *await _odb.barang_dari_pr(_odb.pr_semu([m for m in isian if m.get("tambahan")]))], pemasok["doc"], supplier_reason)
     from services import special_order_permintaan as _minta
-    lebih = await _minta.periksa_po(prs, lines_by_pr, over_reason, actor.get("name", ""), dari_pesanan=dari_pesanan)
+    lebih, lebih_po = await _minta.periksa_po(prs, lines_by_pr, isian, over_reason, actor.get("name", ""), dari_pesanan=dari_pesanan)
     # UAT 24 Okt (P9) — tujuan PO = lokasi PR (atau lokasi gudang pilihan) → gudang penerimaan aktif lokasi itu.
     async def _dest_of(p: Dict[str, Any]) -> Dict[str, Any]:
         try:
@@ -547,27 +574,28 @@ async def _lahirkan_po(pr_refs: List[Dict[str, Any]], *, supplier_id: str, actor
                 raise SourcingError(f"PR {pr['number']} dikirim ke {_dest.get('site_name') or _dest['warehouse']['name']}, "
                                     f"{p['number']} ke {d2.get('site_name') or d2['warehouse']['name']} — satu PO hanya "
                                     "untuk satu lokasi tujuan.")
-    isian = _lebur(prs, lines_by_pr, {str(u.get("product_id") or ""): u for u in items or []})
     alokasi = {(a["pr_id"], a["line_no"]): a["qty"] for m in isian for a in m["pr_allocations"]}
     lines_by_pr = {k: [it for it in v if alokasi.get((k, it.get("line_no")))] for k, v in lines_by_pr.items()}
     prs = [p for p in prs if lines_by_pr[p["id"]]]
+    if not prs:
+        raise SourcingError("Tidak ada barang dari permintaannya di PO ini. Buat PO biasa untuk barang lain.")
     pr, multi = prs[0], len(prs) > 1
     async with po_susun.kunci_kontrak(supplier_id, [m["product_id"] for m in isian], entity_id, actor.get("name", "")):
         engine = await uomr.load_engine(entity_id)
         try:
             produk = await po_susun.periksa_barang(isian, pemasok=pemasok, entity_id=entity_id, sebutan="PO dari PR", periksa_jalur=False)   # jalurnya diputus saat diminta
+            if tambahan := [m for m in isian if m.get("tambahan")]:   # barang di luar permintaannya: aturan PO biasa
+                await po_susun.periksa_barang(tambahan, pemasok=pemasok, entity_id=entity_id, alasan_jalur=route_reason)
             baris: List[Dict[str, Any]] = []
             for m in isian:
-                row = await po_susun.susun(m, produk[m["product_id"]], pemasok=pemasok, entity_id=entity_id, engine=engine, grade_boleh_turun=True,
-                                           wajib_harga=not dari_pesanan)
+                # G1-H — harga pemenang dipasang DI SINI, sebelum persetujuan, pajak, dan anggaran PO dihitung; diskon dan dasar PPN-nya ikut kontraknya.
+                if dari_pesanan:
+                    m["harga_tetap"] = await _odb.harga_pemenang(barang, m, entity_id)
+                row = await po_susun.susun(m, produk[m["product_id"]], pemasok=pemasok, entity_id=entity_id, engine=engine, grade_boleh_turun=not m.get("tambahan"),
+                                           termasuk_ppn=price_includes_ppn)
                 row.update({"pr_line_no": m["pr_line_no"], "pr_allocations": m["pr_allocations"], "pr_ids": sorted({a["pr_id"] for a in m["pr_allocations"]})})
-                # G1-H — harga pemenang dipasang DI SINI, sebelum persetujuan, pajak, dan anggaran PO dihitung.
-                if dari_pesanan and (pemenang := await _odb.harga_pemenang(barang, row)):
-                    row.update(pemenang)
-                    for k in ("blanket_id", "blanket_number", "blanket_qty"):
-                        row.pop(k, None)
-                if float(row["price"]) <= 0:
-                    raise SourcingError(f"Harga beli {row['sku']} dari {pemasok['name']} belum ada. Isi harganya dulu.")
+                if float(m.get("lebih") or 0) > BEDA_MIN:
+                    row["over_request"] = {"qty": m["lebih"], "unit": m["unit"], "reason": over_reason.strip(), "by": actor.get("name", ""), "at": now_iso()}
                 baris.append(row)
             # P-0 — runut asal dokumen & Nama Sales lewat SATU definisi bersama (`po_origin_from_pr`), dipakai juga RFQ & PO manual.
             _origin = await po_origin_from_pr(pr, source="pr")
@@ -579,7 +607,9 @@ async def _lahirkan_po(pr_refs: List[Dict[str, Any]], *, supplier_id: str, actor
             numbers = [p["number"] for p in prs]
             po = await po_susun.rakit(
                 baris, entity_id=entity_id, pemasok=pemasok, tujuan=_dest, actor=actor, judul=f"PO dibuat dari {', '.join(numbers)}",
-                tanggal=expected_delivery_date or min((p["needed_by_date"] for p in prs if p.get("needed_by_date")), default=""),
+                tanggal=min((p["needed_by_date"] for p in prs if p.get("needed_by_date")), default="") if expected_delivery_date is None else expected_delivery_date,
+                rincian="; ".join(_sebut_lebih(b) for b in baris if b.get("over_request")),
+                peringatan_lain=await peringatan_permintaan([m["product_id"] for m in isian], entity_id, kecuali=seen_ids),
                 catatan=notes or f"Dari {', '.join(numbers)}", diskon_pesanan=order_discount_percent, tax_mode=tax_mode, kode_termin=payment_term_code,
                 termasuk_ppn=price_includes_ppn, anggaran={"budget_dimension": budget_dimension, "budget_key": budget_key},
                 galat_anggaran=lambda e: SourcingError(str(e)), asal={
@@ -589,10 +619,15 @@ async def _lahirkan_po(pr_refs: List[Dict[str, Any]], *, supplier_id: str, actor
                     "source_pr_lines": {p["id"]: [it.get("line_no") for it in lines_by_pr[p["id"]]] for p in prs}, "merged_from_prs": multi,
                     # P-0 — nama kolom kanonik rantai PO → PR → SO; Nama Sales dirunut dari pesanannya, kosong untuk pembelian rutin.
                     "pr_id": pr["id"], "pr_number": pr["number"], "source": "pr", "source_so_ids": so_union, **_origin,
-                    **await _ful.tautan_po_dari_pr(prs)})   # G6-A — QC, status Siap, dan surat jalan membaca pesanan khusus PO
+                    **({"over_need": lebih_po} if lebih_po else {}), **await _ful.tautan_po_dari_pr(prs)})   # G6-A — QC, status Siap, dan surat jalan membaca pesanan khusus PO
         except _HE as exc:
             raise _galat_isian(exc) from exc
         return await _simpan_dari_pr(po, prs, lines_by_pr, alokasi, actor, supplier_reason=supplier_reason, lebih=lebih)
+
+
+def _sebut_lebih(baris: Dict[str, Any]) -> str:
+    x = baris["over_request"]
+    return f"{baris.get('sku')} lebih {angka(x['qty'])} {x['unit']} dari permintaannya: {x['reason']}"
 
 
 async def _simpan_dari_pr(po: Dict[str, Any], prs: List[Dict[str, Any]], lines_by_pr: Dict[str, List[Dict[str, Any]]], alokasi: Dict[tuple, float],
@@ -631,7 +666,8 @@ async def _simpan_dari_pr(po: Dict[str, Any], prs: List[Dict[str, Any]], lines_b
             _record(it, kind="purchase_order", ref_id=po["id"], ref_number=po["po_number"], qty=alokasi[(p["id"], it.get("line_no"))], actor=actor_name)
         p.setdefault("timeline", []).append(timeline_entry(
             "realized_po", f"{len(plines)} baris direalisasi ke {po['po_number']}"
-            + (f" (gabungan {', '.join(numbers)})" if multi else ""), actor_name, f"{rupiah(total_amount)}"))
+            + (f" (gabungan {', '.join(numbers)})" if multi else ""), actor_name,
+            "; ".join([rupiah(total_amount), *(_sebut_lebih(b) for b in po["items"] if b.get("over_request") and p["id"] in b.get("pr_ids", []))])))
         p["over_need"] = [*(p.get("over_need") or []), *lebih.get(p["id"], [])]
     # G1-H / G7-T — selagi SEMUA PR masih terkunci: yang mati di sini diteruskan `lanjutkan_realisasi` dengan tautan yang sama.
     peringatan = await _odb.tautkan_po(po, supplier_reason, actor, prs=prs)

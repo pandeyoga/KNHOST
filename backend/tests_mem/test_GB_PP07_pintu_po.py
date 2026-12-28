@@ -174,7 +174,7 @@ async def test_harga_belum_diketahui_kosong_bukan_harga_jual(klien, kepala_admin
     assert r.status_code == 400 and "belum ada" in r.json()["detail"], r.text
     assert (await db.purchase_requisitions.find_one({"id": pr["id"]}))["status"] == "approved"
     # harga yang diketik di form dipakai, dan tercatat diketik
-    r = await ke_po(klien, h, d, pr, items=[{"product_id": pid, "quantity": 0, "price": 51_000}])
+    r = await ke_po(klien, h, d, pr, items=[{"product_id": pid, "price": 51_000}])
     assert r.status_code == 200, r.text
     it = r.json()["po"]["items"][0]
     assert (it["price"], it["price_source"], it["quantity"]) == (51_000, "manual", 400)

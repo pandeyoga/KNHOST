@@ -19,7 +19,7 @@ from schemas_makloon import (  # noqa: F401 — re-export Makloon/Subcon schemas
 )
 from schemas_purchasing import (  # noqa: F401 — re-export Purchasing/Procurement schemas
     POItemCreate, PurchaseOrderCreate, PurchaseOrderAmend,
-    BlanketPOItemCreate, BlanketPOCreate, CallOffItemCreate, CallOffCreate, BlanketCloseRequest,
+    BlanketPOItemCreate, BlanketPOCreate, CallOffItemCreate, CallOffCreate, BlanketCloseRequest, BlanketPriceConfirm, BlanketPriceItem,
     SupplierCreate, SupplierPriceListCreate, CashTransactionCreate,
     ReturnPolicyInput, SUPPLIER_REFUND_MODES, ORIGIN_TYPES,
     RollDefectInput,

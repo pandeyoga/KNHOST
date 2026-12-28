@@ -122,10 +122,17 @@ def _assert_received_line_locked(sku: str, item_in, old_items, rq: float, qty_be
             "buat PO baru untuk tambahan, atau retur beli bila ada selisih."))
 
 
+def diketik_orang(it: Dict[str, Any]) -> bool:
+    """Harga baris ini diketik orang (atau baris lama yang asalnya tidak tercatat), bukan diambil dari catatan pemasoknya."""
+    return (it.get("price_source") or "manual") in ("manual", "manual_override")
+
+
 async def _build_items(payload, old_items, received_map, pemasok: Dict[str, Any], old_supplier_id: str = "",
-                       entity_id: str = "", qty_berlaku: Dict[str, float] | None = None, kecuali_po: str = "") -> List[Dict[str, Any]]:
+                       entity_id: str = "", qty_berlaku: Dict[str, float] | None = None, kecuali_po: str = "",
+                       termasuk_ppn: bool | None = None) -> List[Dict[str, Any]]:
     """Bangun daftar item baru + guard partial receiving (3.b). PP-07 — barang tambahan, dan semua barang bila pemasoknya diganti, disusun
-    penyusun yang sama dengan PO baru (`po_susun.susun`): harganya dari kontrak atau harga pemasok, bukan harga jual."""
+    penyusun yang sama dengan PO baru (`po_susun.susun`): harganya dari kontrak atau harga pemasok, bukan harga jual, dan dihitung ke dasar
+    PPN PO ini (`termasuk_ppn`)."""
     ganti_pemasok = pemasok["id"] != old_supplier_id
     if payload.items is None and not ganti_pemasok:
         return [dict(it) for it in old_items]
@@ -134,10 +141,11 @@ async def _build_items(payload, old_items, received_map, pemasok: Dict[str, Any]
     from services.po_line_guard import duplicate_line_message
     from services.special_order_beli import bebas_rilis
 
-    if payload.items is None:   # hanya pemasoknya yang diganti: isinya tetap, asal harga dan kodenya dibaca ulang
+    if payload.items is None:   # hanya pemasoknya yang diganti: harga dan diskon milik pemasok lama dicari ulang, yang diketik orang tetap
         from schemas import POItemCreate
-        kiriman = [POItemCreate(**{k: it.get(k) for k in ("product_id", "quantity", "unit", "price", "discount_percent", "expected_grade", "qty_rolls", "unit_factor",
-                                                          "unit_factor_to", "inspection_requested") if it.get(k) is not None}) for it in old_items]
+        kolom = ("product_id", "quantity", "unit", "expected_grade", "qty_rolls", "unit_factor", "unit_factor_to", "inspection_requested")
+        kiriman = [POItemCreate(**{k: it.get(k) for k in (*kolom, *(("price", "discount_percent") if diketik_orang(it) or received_map.get(it["product_id"], 0) > 0 else ()))
+                                   if it.get(k) is not None}) for it in old_items]
     else:
         kiriman = payload.items
     if _dup_msg := duplicate_line_message([it.product_id for it in kiriman]):  # KN-B15 jalur amandemen
@@ -177,7 +185,8 @@ async def _build_items(payload, old_items, received_map, pemasok: Dict[str, Any]
                 isian["price"] = 0
             if "discount_percent" not in item_in.model_fields_set:
                 isian["discount_percent"] = None
-            row = await po_susun.susun(isian, product, pemasok=pemasok, entity_id=entity_id, engine=engine, grade_boleh_turun=True, kecuali_po=kecuali_po)
+            row = await po_susun.susun(isian, product, pemasok=pemasok, entity_id=entity_id, engine=engine, grade_boleh_turun=True, kecuali_po=kecuali_po,
+                                       termasuk_ppn=termasuk_ppn)
         else:
             row = await _baris_lama(item_in, product, dict(lama), rq, engine, harga_beli, uomr)
         raw_items.append({**row, "received_qty": rq, "inspection_requested": bool(item_in.inspection_requested or (lama or {}).get("inspection_requested"))})   # FIX-6
@@ -203,7 +212,12 @@ async def _baris_lama(item_in, product: Dict[str, Any], lama: Dict[str, Any], rq
     if diketik:
         row.update(price_source="manual", sourcing_explain=[*(lama.get("sourcing_explain") or []), f"Harga diubah lewat revisi: {lama_harga:g} → {harga:g} / {satuan}"])
     if lama.get("blanket_id") and lama.get("blanket_qty") is not None and float(lama.get("quantity_base") or 0) > 0:
-        row["blanket_qty"] = round(float(lama["blanket_qty"]) * float(jumlah["quantity_base"]) / float(lama["quantity_base"]), 3)
+        kali = float(jumlah["quantity_base"]) / float(lama["quantity_base"])
+        row["blanket_qty"] = round(float(lama["blanket_qty"]) * kali, 3)
+        if diketik:   # harganya bukan lagi harga kontraknya: nilainya menurut harga di PO
+            row.pop("blanket_value", None)
+        elif lama.get("blanket_value") is not None:
+            row["blanket_value"] = round(float(lama["blanket_value"]) * kali, 2)
     return row
 
 
@@ -273,15 +287,22 @@ async def amend_po(po_id: str, payload, actor: Dict[str, Any]) -> Dict[str, Any]
 
 async def _terapkan(po: Dict[str, Any], payload, actor: Dict[str, Any], reason: str, sebab_mundur: str, sup: Dict[str, Any], wh: Dict[str, Any],
                     old_items: List[Dict[str, Any]], received_map: Dict[str, float], has_receipt: bool, entity_id: str) -> Dict[str, Any]:
-    from services import budget_service, po_susun
+    from services import budget_service, harga_beli, po_susun
+    from services.book_date import tanggal_buku
+    # PP-07 — satu PO satu dasar PPN: yang dipilih sekarang, atau milik PO-nya (PO lama tanpa tanda dibaca dari hitungan pajaknya).
+    asal_ppn = harga_beli.dasar_ppn(po)
+    asal_ppn = (await harga_beli.aturan(entity_id))["termasuk_ppn"] if asal_ppn is None else asal_ppn
+    termasuk_ppn = asal_ppn if payload.price_includes_ppn is None else payload.price_includes_ppn
+    if has_receipt and termasuk_ppn != asal_ppn:
+        raise HTTPException(status_code=400, detail="Sebagian barangnya sudah diterima dengan harga " + ("sudah" if asal_ppn else "belum")
+                            + " termasuk PPN, jadi pilihan PPN PO ini tidak bisa diubah lagi.")
     po_id, ganti_pemasok = po["id"], sup["supplier_id"] != (po.get("supplier_id") or "") or sup["supplier_name"] != (po.get("supplier_name") or "")
     tersusun = await _build_items(payload, old_items, received_map, {"id": sup["supplier_id"], "name": sup["supplier_name"]},
                                   old_supplier_id=po.get("supplier_id", ""), entity_id=entity_id,
-                                  qty_berlaku=po_persetujuan.jumlah_berlaku(po), kecuali_po=po_id)
+                                  qty_berlaku=po_persetujuan.jumlah_berlaku(po), kecuali_po=po_id, termasuk_ppn=termasuk_ppn)
     raw_items = [{k: v for k, v in it.items() if k != "_ikut"} for it in tersusun]
     _tolak_tanpa_penanda(po, payload, raw_items)
 
-    termasuk_ppn = po.get("price_includes_ppn") if payload.price_includes_ppn is None else payload.price_includes_ppn
     # Recompute pricing (invariant-safe: total_amount tetap GROSS).
     order_disc = payload.order_discount_percent if payload.order_discount_percent is not None \
         else po.get("order_discount_percent", 0)
@@ -307,7 +328,7 @@ async def _terapkan(po: Dict[str, Any], payload, actor: Dict[str, Any], reason: 
         termin["payment_due_date"] = payment_due_date(termin.get("payment_term") or {}, new_eta or "")
     new_notes = payload.notes if payload.notes is not None else po.get("notes", "")
 
-    appr = await po_persetujuan.nilai_perubahan(po, {**sup, "items": items, "total_amount": total_amount, "grand_total": grand_total}, entity_id)
+    appr = await po_persetujuan.nilai_perubahan(po, {**sup, "items": items, "total_amount": total_amount, "grand_total": grand_total, "price_includes_ppn": termasuk_ppn}, entity_id)
     needs_approval = appr["needs_approval"]
     approval_chain = appr["approval_chain"]
 
@@ -322,8 +343,7 @@ async def _terapkan(po: Dict[str, Any], payload, actor: Dict[str, Any], reason: 
     _addc("warehouse", "Gudang", po.get("warehouse_name", ""), wh.get("name", ""))
     _addc("expected_delivery_date", "Tgl Kirim", po.get("expected_delivery_date", "") or "-", new_eta or "-")
     _addc("payment_term", "Termin bayar", po.get("payment_term_code") or "-", termin.get("payment_term_code") or "-")
-    _addc("price_includes_ppn", "Harga termasuk PPN", {True: "sudah", False: "belum"}.get(po.get("price_includes_ppn"), "ikut pengaturan"),
-          {True: "sudah", False: "belum"}.get(termasuk_ppn, "ikut pengaturan"))
+    _addc("price_includes_ppn", "Harga termasuk PPN", "sudah" if asal_ppn else "belum", "sudah" if termasuk_ppn else "belum")
     _addc("notes", "Catatan", po.get("notes", "") or "-", new_notes or "-")
     _addc("total", "Subtotal (sebelum diskon)", po.get("total_amount", 0), total_amount)
     _addc("grand_total", "Grand Total", po.get("grand_total", 0), grand_total)
@@ -359,6 +379,8 @@ async def _terapkan(po: Dict[str, Any], payload, actor: Dict[str, Any], reason: 
         "tax_snapshot": pricing["tax_snapshot"],
         "contract_ids": sorted({i["contract_id"] for i in items if i.get("contract_id")}), **termin,
         "grand_total": grand_total, "tax_mode": tax_mode, "expected_delivery_date": new_eta, "notes": new_notes,
+        # Bulan anggarannya ikut tanggal datang yang dipilih orang di revisi ini; dikosongkan = hari PO dibuat.
+        **({"budget_date": new_eta or tanggal_buku(po.get("created_at"))} if new_eta != (po.get("expected_delivery_date") or "") else {}),
         # G2-B — barangnya sudah ada yang diterima: tetap "Diterima sebagian", tidak singgah di "Menunggu barang".
         "status": "waiting_approval" if needs_approval else "partial" if has_receipt else "pending",
         "approval_required": needs_approval, "required_approval_role": appr["required_role"],
@@ -413,4 +435,18 @@ async def _terapkan(po: Dict[str, Any], payload, actor: Dict[str, Any], reason: 
         "changes": len(changes), "new_total": total_amount, "re_approval": needs_approval})
 
     updated_full = await db.purchase_orders.find_one({"id": po_id}, {"_id": 0})
-    return {"po": updated_full, "needs_approval": needs_approval}
+    return {"po": updated_full, "needs_approval": needs_approval, "warnings": await _peringatan(po, updated_full, ganti_pemasok, payload)}
+
+
+async def _peringatan(lama: Dict[str, Any], baru: Dict[str, Any], ganti_pemasok: bool, payload) -> List[str]:
+    """Yang perlu dibaca perevisinya; tidak ada yang menahan. Barang yang ditambah atau dinaikkan padahal sudah diminta di permintaan lain
+    diperingatkan sama dengan PO baru."""
+    from services.pr_sourcing_service import peringatan_permintaan
+    dulu = {i["product_id"]: float(i.get("quantity_base") or i.get("quantity") or 0) for i in lama.get("items") or []}
+    naik = [i["product_id"] for i in baru.get("items") or [] if float(i.get("quantity_base") or i.get("quantity") or 0) > dulu.get(i["product_id"], 0.0) + 0.001]
+    milik = {x for x in [*(baru.get("pr_ids") or []), baru.get("pr_id"), baru.get("source_pr_id")] if x}
+    out = await peringatan_permintaan(naik, baru.get("entity_id") or "", kecuali=milik) if naik else []
+    diskon = float(baru.get("order_discount_percent") or 0)
+    if ganti_pemasok and diskon and payload.order_discount_percent is None:
+        out.append(f"Diskon pesanan {diskon:g}% masih dari kesepakatan dengan {lama.get('supplier_name')}. Periksa lagi untuk {baru.get('supplier_name')}.")
+    return out

@@ -358,6 +358,8 @@ async def patch_item(sid: str, payload: Dict[str, Any], actor: str = "", dilihat
     for key in ("last_price", "moq"):
         if payload.get(key) is not None:
             upd[key] = parse_decimal(payload[key], 2)
+    if "last_price" in upd and upd["last_price"] != cur.get("last_price"):
+        upd.update(LEPAS_PAKET)
     if "currency" in upd:
         upd["currency"] = _mata_uang(upd["currency"])
     if payload.get("lead_time_days") is not None:
@@ -513,6 +515,10 @@ async def segarkan_harga_terakhir(supplier_id: str, product_ids: Any) -> None:
         await db[COLL].update_one({"id": r["id"]}, {"$set": await isi_dari_po(r)})
 
 
+#: Harga yang diketik atau diimpor tidak membawa diskon dan dasar PPN PO lama.
+LEPAS_PAKET = {"last_price_discount_percent": 0.0, "last_price_includes_ppn": None}
+
+
 async def isi_dari_po(r: Dict[str, Any]) -> Dict[str, Any]:
     """Kolom Barang Pemasok yang disalin dari PO yang sah, dihitung tanpa menulis (dipakai juga `scripts/backfill_harga_terakhir_pemasok.py`)."""
     from services.harga_beli import harga_terakhir, ke_satuan
@@ -522,13 +528,14 @@ async def isi_dari_po(r: Dict[str, Any]) -> Dict[str, Any]:
     upd: Dict[str, Any] = {"usage_count": await dipakai_po(r)}
     if akhir:
         satuan = r.get("supplier_uom") or prod.get("base_unit") or ""
-        upd.update({"last_used_at": akhir["tanggal"], "last_price_po_id": akhir["po_id"], "last_price_po": akhir["rujukan"], "last_price_at": akhir["tanggal"]})
+        upd.update({"last_used_at": akhir["tanggal"], "last_price_po_id": akhir["po_id"], "last_price_po": akhir["rujukan"], "last_price_at": akhir["tanggal"],
+                    "last_price_discount_percent": akhir["diskon"], "last_price_includes_ppn": akhir["termasuk_ppn"]})   # satu paket dengan harganya
         try:
             upd["last_price"] = await ke_satuan(prod, akhir["harga"], akhir["per"], satuan, barang_pemasok=r)
         except UomRuleError:   # tidak bisa dihitung ke satuan pemasok: harga lamanya bukan harga PO ini, jadi dikosongkan
             upd["last_price"] = 0.0
     elif r.get("last_price_po_id"):   # PO yang mengisinya batal dan tidak ada PO lain: tidak ada harga terakhir lagi
-        upd.update({"last_price": 0.0, "last_price_po_id": "", "last_price_po": "", "last_price_at": ""})
+        upd.update({"last_price": 0.0, "last_price_po_id": "", "last_price_po": "", "last_price_at": "", **LEPAS_PAKET})
     return upd
 
 
@@ -731,7 +738,7 @@ async def import_rows(rows: List[Dict[str, Any]], *, supplier_id: str, entity_id
         if r["action"] == "update":
             if r["_ubah"]:
                 await db[COLL].update_one({"id": r["existing_id"]}, {"$set": {
-                    **r["_ubah"], "supplier_name": snap["name"], "updated_at": now_iso(), "updated_by": actor}})
+                    **r["_ubah"], **(LEPAS_PAKET if "last_price" in r["_ubah"] else {}), "supplier_name": snap["name"], "updated_at": now_iso(), "updated_by": actor}})
             result["updated"] += 1
         else:
             body = {k: v for k, v in bersih.items() if k not in ("row", "action", "existing_id", "berubah")}

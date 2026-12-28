@@ -4,6 +4,10 @@ dan nilai GR/IR yang dihapus faktur pemasok (`vendor_bills.grir_amount`).
 Dipindahkan apa adanya dari penyelesaian penerimaan (`inbound_complete_service`, KN-A09): `line_total ÷ quantity` bila
 `line_total` ada, selain itu `price × (1 − discount_percent/100)`; lalu dikali `(1 − order_discount_percent/100)` (diskon
 kepala PO dibagi rata ke tiap baris); dibulatkan 4 desimal. Satuannya = satuan baris PO.
+
+PP-07 — PO yang harganya sudah termasuk PPN: PPN-nya dikeluarkan dari harga neto, karena pajaknya dicatat sendiri dari faktur. Dulu barangnya
+bernilai termasuk PPN dan fakturnya membukukan selisih harga yang tidak ada. Hanya untuk PO yang lahir sesudah aturan ini (`nilai_tanpa_ppn`):
+PO lama yang barangnya mungkin sudah diterima tetap dihitung dengan cara saat ia diterima, supaya penerimaan dan fakturnya tetap sama.
 """
 from typing import Any, Dict, Optional
 
@@ -36,4 +40,14 @@ def po_line_net_unit_price(po: Dict[str, Any], *, product_id: str = "", line_id:
     hdr = float((po or {}).get("order_discount_percent", 0) or 0)
     if hdr > 0:
         price *= (1 - hdr / 100.0)
-    return round(price, 4)
+    return round(price * bagian_tanpa_ppn(po or {}), 4)
+
+
+#: Kolom PO yang dibaca hitungan ini, untuk pemanggil yang memuat sebagian isi PO.
+KOLOM = {"_id": 0, "items": 1, "order_discount_percent": 1, "net_subtotal": 1, "ppn_amount": 1, "ppn_mode": 1, "nilai_tanpa_ppn": 1}
+
+
+def bagian_tanpa_ppn(po: Dict[str, Any]) -> float:
+    """Bagian harga PO ini yang bukan PPN: 1 bila harganya memang belum termasuk PPN."""
+    neto, ppn = float(po.get("net_subtotal") or 0), float(po.get("ppn_amount") or 0)
+    return (neto - ppn) / neto if po.get("nilai_tanpa_ppn") and po.get("ppn_mode") == "included" and neto > ppn > 0 else 1.0

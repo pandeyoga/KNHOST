@@ -216,6 +216,11 @@ def _validate_core(doc: Dict[str, Any]) -> None:
         raise ContractError(f"Status kontrak harus salah satu: {', '.join(CONTRACT_STATUSES)}.")
 
 
+async def _aturan_ppn(entity_id: str) -> Dict[str, Any]:
+    from services.harga_beli import aturan
+    return await aturan(entity_id)
+
+
 async def create_contract(payload: Dict[str, Any], *, entity_id: str,
                           actor: str = "", periksa_saja: bool = False) -> Dict[str, Any]:
     ctype = (payload.get("contract_type") or "makloon").strip().lower()
@@ -255,6 +260,9 @@ async def create_contract(payload: Dict[str, Any], *, entity_id: str,
         "aux_fees": _aux_berpengenal(payload.get("aux_fees")),
         "min_charge": parse_decimal(payload.get("min_charge"), 2),
         "currency": payload.get("currency") or "IDR",
+        # PP-07 — dasar PPN harganya disimpan pasti sejak dicatat: pengaturan PT yang berubah belakangan tidak mengubah arti harga ini.
+        **({"price_includes_ppn": payload["price_includes_ppn"] if payload.get("price_includes_ppn") is not None else (await _aturan_ppn(entity_id))["termasuk_ppn"]}
+           if ctype == "purchase" else {}),
         "shrinkage_pct": parse_decimal(payload.get("shrinkage_pct")),
         "tolerance_pct": None if tol in (None, "") else parse_decimal(tol),
         "yield_factor": parse_decimal(payload.get("yield_factor")),
@@ -298,7 +306,7 @@ async def patch_contract(cid: str, payload: Dict[str, Any], actor: str = "", dil
     nxt = dict(cur)
     for key in ("title", "partner_name", "process_type", "product_id", "input_product_id",
                 "tariff_basis", "tariff_formula", "tariff_qty_source", "payment_term_code",
-                "valid_from", "valid_to", "sample_ref", "notes"):
+                "valid_from", "valid_to", "sample_ref", "notes", "price_includes_ppn"):
         if payload.get(key) is not None:
             nxt[key] = payload[key]
     for key in ("tariff_rate", "min_charge"):

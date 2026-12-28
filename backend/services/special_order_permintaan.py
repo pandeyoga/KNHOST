@@ -305,10 +305,11 @@ async def _nilai_lebih(kena: Dict[str, List[Dict[str, Any]]], alasan: str, pelak
             n = rows.get(pid)
             if not n:
                 continue
-            tambah = 0.0
+            tambah = luar = 0.0
             for it in [x for x in baris if x.get("product_id") == pid]:   # negatif = jumlah lama yang digantikan (PO diubah)
                 q = await ke_satuan(n, it, abs(float(it["jumlah"]))) or 0.0
                 tambah += q if float(it["jumlah"]) >= 0 else -q
+                luar += q if it.get("luar") else 0.0
             tambah = round(tambah, 3)
             if tambah <= BEDA:
                 continue
@@ -321,7 +322,7 @@ async def _nilai_lebih(kena: Dict[str, List[Dict[str, Any]]], alasan: str, pelak
             lebih = round(min(lebih, tambah), 3)
             tolak.append(_tolak(od, n, sudah, tambah, lebih, "sudah dibeli" if po else "sudah dibeli atau diminta"))
             out.append({"product_id": pid, "special_order_id": od_id, "special_order_item_key": n["key"], "need": h["kebutuhan"], "unit": n["unit"],
-                        "lebih": lebih, "reason": alasan, "by": pelaku, "at": now_iso()})
+                        "lebih": lebih, "reason": alasan, "by": pelaku, "at": now_iso(), **({"_luar": luar} if luar else {})})
     if out and dari_pesanan:
         raise SourcingError(" ".join(tolak) + " Kurangi jumlah di PR-nya, atau buat PO dari Permintaan Pembelian dengan alasan.")
     if out and len(alasan) < ALASAN_MINIMAL:
@@ -367,9 +368,9 @@ async def _baris_pr(pr_refs: List[Dict[str, Any]]) -> List[Tuple[str, Dict[str, 
 
 
 @asynccontextmanager
-async def kunci_beli(pr_refs: List[Dict[str, Any]], pelaku: str, *, dari_pesanan: bool) -> AsyncIterator[None]:
-    """Selama PR menjadi PO: barang pesanan khususnya terkunci (tombol di pesanan sudah memegangnya sendiri)."""
-    kena = {} if dari_pesanan else await _barang_kena(await _baris_pr(pr_refs))
+async def kunci_beli(pr_refs: List[Dict[str, Any]], pelaku: str, *, dari_pesanan: bool, lain: Iterable[Dict[str, Any]] = ()) -> AsyncIterator[None]:
+    """Selama PR menjadi PO: barang pesanan khususnya terkunci (tombol di pesanan sudah memegangnya sendiri). `lain` = barang lain di PO itu."""
+    kena = {} if dari_pesanan else await _barang_kena([*await _baris_pr(pr_refs), *(("", it) for it in lain)])
     if not kena:
         yield
         return
@@ -380,16 +381,31 @@ async def kunci_beli(pr_refs: List[Dict[str, Any]], pelaku: str, *, dari_pesanan
         raise HTTPException(status_code=409, detail="Barang pesanan khusus ini sedang dibeli orang lain. Tunggu sebentar, muat ulang, lalu coba lagi.") from exc
 
 
-async def periksa_po(prs: List[Dict[str, Any]], lines_by_pr: Dict[str, List[Dict[str, Any]]], alasan: str, pelaku: str,
-                     *, dari_pesanan: bool) -> Dict[str, List[Dict[str, Any]]]:
-    """Dipanggil SEBELUM PO dibuat. {id PR: catatan membeli lebih yang ditulis di PR itu}."""
-    baris = await _baris_pr([{"pr_id": p["id"], "line_nos": [it.get("line_no") for it in lines_by_pr[p["id"]]]} for p in prs])
+async def periksa_po(prs: List[Dict[str, Any]], lines_by_pr: Dict[str, List[Dict[str, Any]]], isian: List[Dict[str, Any]], alasan: str, pelaku: str,
+                     *, dari_pesanan: bool) -> Tuple[Dict[str, List[Dict[str, Any]]], List[Dict[str, Any]]]:
+    """Dipanggil SEBELUM PO dibuat, dengan jumlah yang benar-benar dibeli (`isian` dari `_lebur`). → ({id PR: catatan membeli lebih yang
+    ditulis di PR itu}, catatan milik PO-nya: bagian yang dibeli di atas atau di luar permintaannya)."""
+    asal = {p["id"]: p.get("source_ref_id") if p.get("source") == "special_order" else "" for p in prs}
+    garis = {(p["id"], it.get("line_no")): it for p in prs for it in lines_by_pr[p["id"]]}
+    baris: List[Tuple[str, Dict[str, Any]]] = []
+    for m in isian:
+        for a in m["pr_allocations"]:
+            baris.append((asal[a["pr_id"]] or "", {**garis[(a["pr_id"], a["line_no"])], "pr_id": a["pr_id"], "jumlah": a["qty"]}))
+        luar = float(m["quantity"] if m.get("tambahan") else m.get("lebih") or 0)
+        if luar > 0:
+            induk = next((asal[a["pr_id"]] for a in m["pr_allocations"] if asal[a["pr_id"]]), "")
+            baris.append((induk, {k: m.get(k) for k in ("product_id", "unit", "unit_factor", "unit_factor_to")} | {"jumlah": luar, "luar": True}))
     kena = await _barang_kena(baris)
-    out: Dict[str, List[Dict[str, Any]]] = {}
+    per_pr: Dict[str, List[Dict[str, Any]]] = {}
+    milik_po: List[Dict[str, Any]] = []
     for x in await _nilai_lebih(kena, alasan, pelaku, po=True, dari_pesanan=dari_pesanan) if kena else []:
-        pr_id = next(it["pr_id"] for it in reversed(kena[x["special_order_id"]]) if it.get("product_id") == x["product_id"])
-        out.setdefault(pr_id, []).append(x)
-    return out
+        di_po = round(min(x.pop("_luar", 0.0), x["lebih"]), 3)
+        if di_po > BEDA:
+            milik_po.append({**x, "lebih": di_po})
+        if x["lebih"] - di_po > BEDA:
+            pr_id = next(it["pr_id"] for it in reversed(kena[x["special_order_id"]]) if it.get("product_id") == x["product_id"] and it.get("pr_id"))
+            per_pr.setdefault(pr_id, []).append({**x, "lebih": round(x["lebih"] - di_po, 3)})
+    return per_pr, milik_po
 
 
 @asynccontextmanager

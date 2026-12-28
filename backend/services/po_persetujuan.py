@@ -32,16 +32,16 @@ async def batas_penyimpangan(entity_id: str) -> float:
 
 
 async def nilai(entity_id: str, total_amount: float, supplier_id: str, items: List[Dict[str, Any]], *,
-                periksa_harga: bool = True, paksa: str = "") -> Dict[str, Any]:
+                periksa_harga: bool = True, paksa: str = "", termasuk_ppn: Optional[bool] = None) -> Dict[str, Any]:
     """`{approval_chain, needs_approval, required_role, approval_reason, price_deviation}`. `periksa_harga=False`: harganya hasil
     penawaran yang dimenangkan, jadi tidak dibandingkan dengan daftar harga. `paksa` = sebab persetujuan yang berlaku berapa pun
-    nilainya (mis. tarikan yang melewati sisa kontraknya)."""
+    nilainya (mis. tarikan yang melewati sisa kontraknya). `termasuk_ppn` = dasar PPN harga di `items`."""
     from services.supplier_service import assess_price_deviation
 
     appr = await build_approval_chain("purchase_order", total_amount, entity_id)
     chain, perlu, alasan = appr["approval_chain"], appr["requires_approval"], "amount_threshold" if appr["requires_approval"] else ""
     batas = await batas_penyimpangan(entity_id)
-    deviasi = await assess_price_deviation(supplier_id, items, batas) if supplier_id and periksa_harga else \
+    deviasi = await assess_price_deviation(supplier_id, items, batas, entity_id=entity_id, termasuk_ppn=termasuk_ppn) if supplier_id and periksa_harga else \
         {"flagged": False, "threshold_pct": batas, "max_deviation_pct": 0.0, "items": []}
     for sebab in (["price_deviation"] if deviasi["flagged"] else []) + ([paksa] if paksa else []):
         if not chain:
@@ -101,14 +101,14 @@ def _dikembalikan(baru: Dict[str, Any], berlaku: Optional[Dict[str, Any]]) -> bo
 
 
 async def nilai_perubahan(po: Dict[str, Any], baru: Dict[str, Any], entity_id: str) -> Dict[str, Any]:
-    """`nilai` untuk PO yang diubah menjadi `baru` {supplier_id, supplier_name, items, total_amount, grand_total}.
+    """`nilai` untuk PO yang diubah menjadi `baru` {supplier_id, supplier_name, items, total_amount, grand_total, price_includes_ppn}.
 
     * Baris yang barangnya sudah diterima lalu jumlahnya diturunkan ke yang diterima selalu butuh persetujuan, berapa pun nilainya
       (G3 V3-PO-02), dibandingkan dengan isi yang berlaku.
     * Call-off yang dinaikkan melewati sisa kontraknya selalu butuh persetujuan (`lebih_kontrak` = uraiannya).
     * PO yang masih menunggu persetujuan tetap menunggu apa pun perubahan susulannya, kecuali isinya dikembalikan ke yang berlaku.
       Dulu pembandingnya versi terakhir, jadi mengubah catatan saja menghapus persetujuan yang belum diberikan."""
-    appr = await nilai(entity_id, baru["total_amount"], baru["supplier_id"], baru["items"])
+    appr = await nilai(entity_id, baru["total_amount"], baru["supplier_id"], baru["items"], termasuk_ppn=baru.get("price_includes_ppn"))
     alasan = [x for x in appr["approval_reason"].split("+") if x]
     dulu = jumlah_berlaku(po)
     for i in baru["items"]:

@@ -93,7 +93,7 @@ async def realize_many(payload: PRRealizeManyIn, request: Request) -> Dict[str, 
         assert_entity_access(doc, "purchase_requisitions", ctx)
     try:
         isi = payload.model_dump(exclude={"pr_refs", "items", "supplier_id"})
-        isi["items"] = [{**it.model_dump(), **({} if "discount_percent" in it.model_fields_set or it.price > 0 else {"discount_percent": None})} for it in payload.items]
+        isi["items"] = [it.isian() for it in payload.items]
         result = await src.realize_many_to_po([r.model_dump() for r in payload.pr_refs], supplier_id=payload.supplier_id, actor=actor, **isi)
     except src.SourcingError as e:
         raise HTTPException(status_code=400, detail=str(e))

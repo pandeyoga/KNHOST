@@ -87,19 +87,25 @@ async def _draft_po(args, user, sc, entity_id) -> Dict[str, Any]:
         qty, satuan = round(float(it["quantity"]), 2), it.get("unit") or prod.get("base_unit") or "meter"
         src = await harga_beli.cari(supplier_id=sid, product_id=prod["id"], qty=qty, unit=satuan, entity_id=entity_id, prod=prod)
         g["items"].append({"product_id": prod["id"], "product_name": prod["name"], "sku": prod.get("sku", ""), "quantity": qty, "unit": satuan,
-                           "price": float(src["price"]), "price_source": src["source"], "price_note": harga_beli.SUMBER[src["source"]] if src["price"] > 0
-                           else harga_beli.pesan_belum_ada(src, prod), "discount_percent": src["discount_percent"],
+                           **harga_beli.paket(src), "price_source": src["source"], "price_note": harga_beli.SUMBER[src["source"]] if src["price"] > 0
+                           else harga_beli.pesan_belum_ada(src, prod),
                            "expected_grade": src["expected_grade"] or grade_service.resolve_expected_grade("", prod, allow_derive=True)["grade"]})
         g["_ikut"].append({"_ikut": {"lama_kirim": src["lead_time_days"]}})
     pemasok = {s["id"]: s async for s in db.suppliers.find({"id": {"$in": list(groups)}}, {"_id": 0})}
+    at = await harga_beli.aturan(entity_id)
     for sid, g in groups.items():
         if sid not in pemasok:
             raise engine.AnalyticsError(f"Supplier {sid} tidak ditemukan.")
+        # Satu PO satu dasar PPN, disimpan di kartunya bersama harganya; harga dari sumber yang dasarnya lain dihitung ke sana.
+        g["price_includes_ppn"] = harga_beli.pilih_dasar([i["price_includes_ppn"] for i in g["items"] if i["price"] > 0], at["termasuk_ppn"])
+        for i in g["items"]:
+            i["price"] = harga_beli.ubah_ppn(i["price"], i.pop("price_includes_ppn"), g["price_includes_ppn"], at["faktor"])
         g["supplier_name"] = pemasok[sid].get("name", "")
         g["expected_delivery_date"] = perkiraan_datang("", g.pop("_ikut"), {"doc": pemasok[sid]})
         g["open_requests"] = await permintaan_disetujui([i["product_id"] for i in g["items"]], entity_id)
     rows = [{"supplier": g["supplier_name"], "product": i["product_name"], "quantity": i["quantity"], "unit": i["unit"], "price": i["price"] or None,
-             "price_note": i["price_note"], "value": round(i["quantity"] * i["price"], 2) or None, "ship_to": g["ship_to_site_name"],
+             "discount_percent": i["discount_percent"], "price_includes_ppn": g["price_includes_ppn"], "price_note": i["price_note"],
+             "value": round(i["quantity"] * i["price"] * (1 - i["discount_percent"] / 100), 2) or None, "ship_to": g["ship_to_site_name"],
              "already_requested": [f"{t['number']} {t['sisa']:g} {t['unit']}" for t in g["open_requests"] if t["product_id"] == i["product_id"]]}
             for g in groups.values() for i in g["items"]]
     return {"pos": list(groups.values()), "rows": rows}
@@ -240,7 +246,7 @@ async def load(pid: str, user: Dict[str, Any]) -> Dict[str, Any]:
 
 #: Isian kepala form Buat PO yang boleh diganti di kartu sebelum disetujui.
 _KEPALA = ("ship_to_site_id", "expected_delivery_date", "notes", "payment_term_code", "tax_mode", "price_includes_ppn", "order_discount_percent",
-           "budget_dimension", "budget_key", "route_reason", "over_reason", "supplier_reason", "separate_reason", "pr_refs")
+           "budget_dimension", "budget_key", "route_reason", "over_reason", "supplier_reason", "pr_refs")
 _BARIS = ("quantity", "unit", "price", "discount_percent", "expected_grade", "qty_rolls", "unit_factor", "unit_factor_to", "inspection_requested")
 
 
@@ -252,6 +258,8 @@ def _apply_edits(pos: List[Dict[str, Any]], edits: Optional[Dict[str, Any]]) -> 
     for pi, po in enumerate((edits or {}).get("pos") or []):
         if pi >= len(pos):
             break
+        if (tgl := po.get("expected_delivery_date")) is not None and tgl != pos[pi].get("expected_delivery_date"):
+            pos[pi]["tanggal_dipilih"] = True   # selain itu tanggal di kartu hanya perkiraan dari lama kirimnya
         for k in _KEPALA:
             if po.get(k) is not None:
                 pos[pi][k] = po[k]
@@ -259,12 +267,17 @@ def _apply_edits(pos: List[Dict[str, Any]], edits: Optional[Dict[str, Any]]) -> 
         if form := [it for it in po.get("items") or [] if it.get("product_id")]:
             pos[pi]["items"] = [baris.get(it["product_id"]) or {"product_id": it["product_id"], "product_name": "", "quantity": 0.0} for it in form]
         for tuju, it in zip(pos[pi]["items"], form or po.get("items") or []):
-            harga_kartu = tuju.get("price")
+            if "quantity" in it and it["quantity"] in (None, ""):   # kosong bukan nol: nol berarti barangnya memang tidak dipesan
+                raise HTTPException(status_code=400, detail=f"Isi jumlah {tuju.get('product_name') or 'barangnya'}, atau tulis 0 bila tidak jadi dipesan.")
             for k in _BARIS:
                 if it.get(k) is not None:
                     tuju[k] = max(0.0, float(it[k])) if k == "quantity" else it[k]
-            if not float(tuju.get("price") or 0) > 0:   # harga yang tidak tampil untuk pembukanya dikirim nol: harga kartunya yang berlaku
-                tuju["price"] = harga_kartu or 0.0
+            # Harga yang tidak tampil bagi pembukanya dikirim nol: dicari lagi saat PO-nya dibuat, beserta diskonnya, menurut jumlah, satuan, dan
+            # dasar PPN di form itu. Harga kartunya milik satuan dan dasar PPN semula, jadi tidak ditempelkan begitu saja.
+            if form and not float(it.get("price") or 0) > 0:
+                tuju.update(price=0.0, cari_harga=True)
+                if it.get("discount_percent") is None:
+                    tuju.pop("discount_percent", None)
     for po in pos:
         po["items"] = [i for i in po["items"] if i["quantity"] > 0]
     return [po for po in pos if po["items"]]
@@ -281,7 +294,7 @@ async def _po_siap(doc, user, edits) -> List[Dict[str, Any]]:
     if not pos:
         raise HTTPException(status_code=400, detail="Semua qty nol — tidak ada PO yang dibuat")
     # PP-07 — yang belum lengkap ditolak di sini, selagi kartunya masih bisa dilengkapi (kartu yang gagal tidak bisa diulang).
-    from services.pr_sourcing_service import permintaan_disetujui
+    from services import harga_beli
     nama = {p["id"]: p.get("name") or p.get("sku") or "" async for p in db.products.find(
         {"id": {"$in": [i["product_id"] for po in pos for i in po["items"] if not i.get("product_name")]}}, {"_id": 0, "id": 1, "name": 1, "sku": 1})}
     for po in pos:
@@ -290,16 +303,14 @@ async def _po_siap(doc, user, edits) -> List[Dict[str, Any]]:
         if not (po.get("ship_to_site_id") or po.get("warehouse_id")):
             raise HTTPException(status_code=400, detail=f"Pilih dulu lokasi kirim PO {po['supplier_name']}.")
         for i in po["items"]:
+            if i.pop("cari_harga", False):
+                src = await harga_beli.cari(supplier_id=po["supplier_id"], product_id=i["product_id"], qty=float(i["quantity"]), unit=i.get("unit") or "",
+                                            entity_id=doc["entity_id"], termasuk_ppn=po.get("price_includes_ppn"))
+                i.update({k: v for k, v in harga_beli.paket(src).items() if k == "price" or (k == "discount_percent" and i.get(k) is None)})
             if not float(i.get("price") or 0) > 0:
                 raise HTTPException(status_code=400, detail=i.get("price_note") or f"Isi dulu harga {i['product_name']}.")
             if not i.get("expected_grade"):
                 raise HTTPException(status_code=400, detail=f"Pilih dulu grade {i['product_name']}.")
-        if not po.get("pr_refs") and not str(po.get("separate_reason") or "").strip():
-            terbuka = await permintaan_disetujui([i["product_id"] for i in po["items"]], doc["entity_id"])
-            if terbuka:
-                raise HTTPException(status_code=409, detail={"code": "PERMINTAAN_TERBUKA", "po_ke": po["ke"], "permintaan": terbuka, "message": (
-                    "Barang ini sudah diminta dan belum dibeli: " + "; ".join(f"{t['number']} {t['sku']} {t['sisa']:g} {t['unit']}" for t in terbuka[:5])
-                    + ". Buka form PO-nya, lalu pilih memenuhi permintaan itu atau tulis alasan mengapa PO ini terpisah.")})
     return pos
 
 
@@ -313,7 +324,7 @@ async def _exec_po(doc, user, pos, simpan: Simpan, token: str = "") -> None:
     api = SelfApi(None, token=token, entity_header=doc["entity_id"], read_only=False, card_id=doc["id"])
     try:
         for urutan, g in enumerate(pos):
-            body = {**{k: g[k] for k in _KEPALA if g.get(k) is not None}, "supplier_id": g["supplier_id"], "warehouse_id": "" if g.get("ship_to_site_id") else g.get("warehouse_id", ""),
+            body = {**{k: g[k] for k in _KEPALA if g.get(k) is not None and (k != "expected_delivery_date" or g.get("tanggal_dipilih"))}, "supplier_id": g["supplier_id"], "warehouse_id": "" if g.get("ship_to_site_id") else g.get("warehouse_id", ""),
                     "notes": (g.get("notes") or f"Disiapkan Tanya KN · {doc.get('reason') or doc['title']}")[:480],
                     "items": [POItemCreate(product_id=i["product_id"], **{k: i[k] for k in _BARIS if i.get(k) is not None}).model_dump() for i in g["items"]]}
             # Memenuhi permintaan → pintu permintaan ke PO; selain itu pintu form Buat PO. Isiannya sama.

@@ -488,10 +488,10 @@ async def grir_fields(bill: Dict[str, Any]) -> Dict[str, Any]:
     Faktur kampanye, jasa makloon, dan tanpa PO → `{}` (jurnalnya tidak berubah)."""
     if not bill.get("po_id") or bill.get("bill_type") in ("campaign_expense", "makloon_service"):
         return {}
-    po = await db.purchase_orders.find_one({"id": bill["po_id"]}, {"_id": 0, "items": 1, "order_discount_percent": 1})
+    from services.po_pricing import KOLOM, po_line_net_unit_price
+    po = await db.purchase_orders.find_one({"id": bill["po_id"]}, KOLOM)
     if not po:
         return {}
-    from services.po_pricing import po_line_net_unit_price
     grir = round(sum(float(it.get("billed_qty", it.get("quantity", 0)) or 0)
                      * po_line_net_unit_price(po, product_id=it.get("product_id") or "",
                                               line_id=it.get("po_line_id") or "")

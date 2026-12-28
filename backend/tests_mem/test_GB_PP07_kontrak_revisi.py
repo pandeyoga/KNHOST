@@ -159,25 +159,20 @@ async def test_dua_orang_merevisi_bersamaan(klien, kepala_admin, db, d):
 
 
 # ═══ permintaan (PG-219, 220, 229, 233, 241, 866) ════════════════════════════════════════════════════════════════════
-async def test_barang_yang_sudah_diminta_tidak_dibeli_dua_kali_diam_diam(klien, kepala_admin, db, d):
+async def test_permintaan_kedua_memperingatkan_permintaan_pertama(klien, kepala_admin, db, d):
+    """PO dan revisinya: `test_GB_PP07_paket_harga.test_barang_yang_sudah_diminta_diperingatkan_tidak_ditahan`."""
     pid = await barang(db)
-    await kontrak(db, d, pid, harga=50_000, per="yard")
     pr = await permintaan(klien, kepala_admin, d, pid, qty=100)
-    r = await form(klien, kepala_admin, d, pid, qty=100)
-    assert r.status_code == 409 and r.json()["detail"]["code"] == "PERMINTAAN_TERBUKA" and pr["number"] in r.json()["detail"]["message"], r.text
-    r = await form(klien, kepala_admin, d, pid, qty=100, separate_reason="stok contoh toko baru")
-    assert r.status_code == 200 and any(pr["number"] in w for w in r.json().get("warnings", [])) or "stok contoh toko baru" in str(r.json()), r.text
     lagi = await permintaan(klien, kepala_admin, d, pid, qty=10)
     assert any(pr["number"] in w for w in lagi["warnings"]), lagi["warnings"]
 
 
-async def test_form_hanya_boleh_mengurangi_permintaannya(klien, kepala_admin, db, d):
-    pid, asing = await barang(db), await barang(db)
+async def test_dibeli_sebagian_sisanya_tetap_terbuka(klien, kepala_admin, db, d):
+    pid = await barang(db)
     await kontrak(db, d, pid, harga=50_000, per="yard")
     pr = await permintaan(klien, kepala_admin, d, pid, qty=100)
-    for items in ([{"product_id": pid, "quantity": 120}], [{"product_id": asing, "quantity": 1, "price": 1}], [{"product_id": pid, "quantity": 50, "unit": "meter"}]):
-        r = await ke_po(klien, kepala_admin, d, pr, items=items)
-        assert r.status_code in (400, 409), (items, r.text)
+    r = await ke_po(klien, kepala_admin, d, pr, items=[{"product_id": pid, "quantity": 50, "unit": "meter"}])
+    assert r.status_code == 400 and "satuannya mengikuti permintaannya" in r.json()["detail"], r.text
     r = await ke_po(klien, kepala_admin, d, pr, items=[{"product_id": pid, "quantity": 60}])
     assert r.status_code == 200 and r.json()["po"]["items"][0]["quantity"] == 60, r.text
     kini = await db.purchase_requisitions.find_one({"id": pr["id"]})
@@ -252,7 +247,7 @@ async def test_harga_menang_menjadi_daftar_harga_berlaku(klien, kepala_admin, db
     for harga, sampai in ((50_000, "2027-06-30"), (48_000, "2027-12-31")):
         rfq, _ = await _rfq(klien, kepala_admin, d, pid, harga)
         await _tawar(klien, kepala_admin, d, rfq, harga, valid_until=sampai)
-        r = await _menang(klien, kepala_admin, d, rfq, separate_reason="uji")
+        r = await _menang(klien, kepala_admin, d, rfq)
         assert r.status_code == 200, r.text
     aktif = [x async for x in db.supplier_price_lists.find({"supplier_id": d["sup"], "product_id": pid, "status": "active"})]
     assert [(x["price"], x["unit"], (x.get("valid_until") or "")[:10]) for x in aktif] == [(48_000, "yard", "2027-12-31")], aktif
@@ -272,7 +267,7 @@ async def _setuju(klien, h, pid, d, *baris, **isi):
 
 
 async def test_kartu_tanya_kn_memakai_isi_form_yang_diperiksa(klien, kepala_admin, db, d):
-    """Barang yang dikeluarkan di form tidak dipesan, yang ditambahkan ikut, dan harga yang tidak tampil (nol) memakai harga kartunya."""
+    """Barang yang dikeluarkan di form tidak dipesan, yang ditambahkan ikut, dan harga yang tidak tampil (nol) dicari lagi menurut isi form itu."""
     a, b, c = [await barang(db) for _ in range(3)]
     for p in (a, b, c):
         await kontrak(db, d, p, harga=50_000, per="yard")
@@ -290,8 +285,6 @@ async def test_kartu_tanya_kn_menanyakan_alasan_lalu_bisa_dilanjutkan(klien, kep
     await kontrak(db, d, pid_barang, harga=50_000, per="yard")
     pr = await permintaan(klien, kepala_admin, d, pid_barang, qty=30)
     kartu = await _kartu(klien, kepala_admin, d, (pid_barang, 10))
-    r = await _setuju(klien, kepala_admin, kartu, d, (pid_barang, 10, 0))
-    assert r.status_code == 409 and (r.json()["detail"]["code"], r.json()["detail"]["po_ke"]) == ("PERMINTAAN_TERBUKA", 0) and pr["number"] in r.json()["detail"]["message"], r.text
     # pintu PO-nya sendiri meminta alasan: kartunya tetap menunggu, lalu berhasil sesudah alasannya diisi
     asli, n = po_mod._create_po_core, []
 
@@ -301,10 +294,10 @@ async def test_kartu_tanya_kn_menanyakan_alasan_lalu_bisa_dilanjutkan(klien, kep
             raise HTTPException(status_code=409, detail={"code": "LEBIH_KEBUTUHAN", "message": "lebih 10 yard"})
         return await asli(payload, actor, **kw)
     monkeypatch.setattr(po_mod, "_create_po_core", minta)
-    r = await _setuju(klien, kepala_admin, kartu, d, (pid_barang, 10, 0), separate_reason="contoh toko")
+    r = await _setuju(klien, kepala_admin, kartu, d, (pid_barang, 10, 0))
     assert r.status_code == 409 and r.json()["detail"] == {"code": "LEBIH_KEBUTUHAN", "message": "lebih 10 yard", "po_ke": 0}, r.text
     assert (await db.ai_action_proposals.find_one({"id": kartu}))["status"] == "pending"
-    r = await _setuju(klien, kepala_admin, kartu, d, (pid_barang, 10, 0), separate_reason="contoh toko", over_reason="cadangan")
+    r = await _setuju(klien, kepala_admin, kartu, d, (pid_barang, 10, 0), over_reason="cadangan")
     assert r.status_code == 200 and r.json()["status"] == "confirmed" and n == ["", "cadangan"], r.text
     # memenuhi permintaannya dari kartu: PO-nya mengurangi permintaan itu
     kartu = await _kartu(klien, kepala_admin, d, (pid_barang, 30))

@@ -204,7 +204,7 @@ async def resolve_price(supplier_id: str, product_id: str, qty: float = 0.0, *,
                 "min_qty": float(best.get("min_qty", 0) or 0),
                 "valid_until": best.get("valid_until", "") or "",
                 "currency": best.get("currency", "IDR") or "IDR",
-                "entry_id": best.get("id", ""),
+                "entry_id": best.get("id", ""), "price_includes_ppn": best.get("price_includes_ppn"),
                 "entered_at": max(str(best.get("updated_at") or best.get("created_at") or ""), str(best.get("valid_from") or "")),
                 "source": "price_list",
             })
@@ -525,18 +525,22 @@ async def supplier_360(supplier_id: str, ledgers: Optional[Sequence[str]] = None
 # ─── Price-deviation guard (Depth #3 — approval bila harga PO > price-list) ────
 
 async def assess_price_deviation(supplier_id: str, items: List[Dict[str, Any]],
-                                 threshold_pct: float = 10.0) -> Dict[str, Any]:
+                                 threshold_pct: float = 10.0, *, entity_id: str = "", termasuk_ppn: Optional[bool] = None) -> Dict[str, Any]:
     """Bandingkan harga item PO terhadap harga price-list supplier (acuan).
 
     `items` = list {product_id, sku?, product_name?, price, quantity}.
     Hanya entri price-list (source=price_list) yang dianggap acuan; bila produk
     tak punya price-list supplier, item dilewati (tak bisa dinilai menyimpang).
     Flag bila ada item dengan kenaikan harga > `threshold_pct`%.
+    PP-07 — yang dibandingkan nilainya: sesudah diskon barang, di satuan dan dasar PPN yang sama (`termasuk_ppn` = dasar harga di `items`).
     """
+    from services import harga_beli
+    at = await harga_beli.aturan(entity_id)
+    dasar = at["termasuk_ppn"] if termasuk_ppn is None else termasuk_ppn
     flagged_items: List[Dict[str, Any]] = []
     max_pct = 0.0
     for it in items:
-        price = float(it.get("price", 0) or 0)
+        price = round(float(it.get("price", 0) or 0) * (1 - float(it.get("discount_percent") or 0) / 100), 2)
         qty = float(it.get("quantity", 0) or 0)
         if price <= 0:
             continue
@@ -544,12 +548,13 @@ async def assess_price_deviation(supplier_id: str, items: List[Dict[str, Any]],
         if resolved.get("source") != "price_list":
             continue  # tak ada acuan price-list → tak dinilai
         # PP-07 — dibandingkan di satuan yang sama (dulu Rp54.864/yard dibandingkan mentah dengan Rp60.000/meter).
-        from services.harga_beli import ke_satuan
         from services.uom_rules_service import UomRuleError
         satuan = it.get("unit") or resolved.get("unit") or ""
         try:
-            ref = await ke_satuan(await db.products.find_one({"id": it.get("product_id", "")}, {"_id": 0}) or {},
-                                  float(resolved.get("price", 0) or 0), resolved.get("unit") or satuan, satuan)
+            ref = await harga_beli.ke_satuan(await db.products.find_one({"id": it.get("product_id", "")}, {"_id": 0}) or {},
+                                             float(resolved.get("price", 0) or 0), resolved.get("unit") or satuan, satuan)
+            asal = harga_beli.dasar_ppn(resolved)
+            ref = harga_beli.ubah_ppn(ref, at["termasuk_ppn"] if asal is None else asal, dasar, at["faktor"])
         except UomRuleError:
             continue
         if ref <= 0:

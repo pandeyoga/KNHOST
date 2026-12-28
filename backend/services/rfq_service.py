@@ -98,8 +98,16 @@ def supplier_total(rfq: Dict[str, Any], sup: Dict[str, Any]) -> float:
     return round(total, 2)
 
 
-def build_compare(rfq: Dict[str, Any]) -> Dict[str, Any]:
-    """Matriks perbandingan item×supplier + harga terendah/line + total + rekomendasi.
+def _sebanding(harga: float, s: Dict[str, Any], at: Dict[str, Any]) -> float:
+    """Harga penawaran di dasar PPN bawaan PT, supaya penawaran "sudah termasuk PPN" dibandingkan adil dengan yang belum."""
+    from services.harga_beli import dasar_ppn, ubah_ppn
+    asal = dasar_ppn(s)
+    return ubah_ppn(harga, at["termasuk_ppn"] if asal is None else asal, at["termasuk_ppn"], at["faktor"])
+
+
+def build_compare(rfq: Dict[str, Any], at: Dict[str, Any]) -> Dict[str, Any]:
+    """`at` = `harga_beli.aturan` PT-nya: harga tampil seperti ditawarkan, sedangkan yang termurah dinilai di dasar PPN yang sama.
+    Matriks perbandingan item×supplier + harga terendah/line + total + rekomendasi.
 
     Rekomendasi FULL = supplier dgn total terendah yang mengisi SEMUA baris (lengkap);
     bila tak ada yang lengkap → total terendah di antara yang sudah quote.
@@ -121,11 +129,11 @@ def build_compare(rfq: Dict[str, Any]) -> Dict[str, Any]:
     lowest_per_line: Dict[str, Dict[str, Any]] = {}
     line_awards: List[Dict[str, Any]] = []
     for lid in line_ids:
-        best_sid, best_price = "", None
+        best_sid, best_price, nilai_terbaik = "", None, 0.0
         for s in quoted:
             p = price_map.get(s["supplier_id"], {}).get(lid)
-            if p is not None and (best_price is None or p < best_price):
-                best_price, best_sid = p, s["supplier_id"]
+            if p is not None and (best_price is None or _sebanding(p, s, at) < nilai_terbaik):
+                best_price, best_sid, nilai_terbaik = p, s["supplier_id"], _sebanding(p, s, at)
         lowest_per_line[lid] = {"supplier_id": best_sid, "price": best_price}
         if best_sid:
             line_awards.append({"line_id": lid, "supplier_id": best_sid, "price": best_price})
@@ -135,14 +143,15 @@ def build_compare(rfq: Dict[str, Any]) -> Dict[str, Any]:
         complete = all(price_map.get(s["supplier_id"], {}).get(lid) is not None for lid in line_ids)
         totals.append({
             "supplier_id": s["supplier_id"], "supplier_name": s["supplier_name"],
-            "total": supplier_total(rfq, s), "complete": complete,
+            "total": supplier_total(rfq, s), "complete": complete, "price_includes_ppn": s.get("price_includes_ppn"),
+            "total_sebanding": _sebanding(supplier_total(rfq, s), s, at),
             "lead_time_days": s.get("lead_time_days", 0), "valid_until": s.get("valid_until", ""),
             "quoted_by_id": s.get("quoted_by_id", ""),
         })
 
     complete_totals = [t for t in totals if t["complete"]]
     pool = complete_totals or totals
-    recommended_full = min(pool, key=lambda t: t["total"])["supplier_id"] if pool else ""
+    recommended_full = min(pool, key=lambda t: t["total_sebanding"])["supplier_id"] if pool else ""
 
     return {
         "items": items, "suppliers": totals, "price_map": price_map,
@@ -153,8 +162,8 @@ def build_compare(rfq: Dict[str, Any]) -> Dict[str, Any]:
 
 
 async def _upsert_price_list(supplier: Dict[str, Any], item: Dict[str, Any],
-                             price: float, entity_id: str, actor_name: str) -> None:
-    """Upsert harga pemenang ke supplier_price_lists (tier min_qty=0, source rfq_award)."""
+                             price: float, entity_id: str, actor_name: str, termasuk_ppn: bool) -> None:
+    """Upsert harga pemenang ke supplier_price_lists (tier min_qty=0, source rfq_award). `termasuk_ppn` = dasar PPN PO pemenangnya."""
     if float(price or 0) <= 0:
         return
     q = {"supplier_id": supplier["supplier_id"], "product_id": item["product_id"],
@@ -165,7 +174,7 @@ async def _upsert_price_list(supplier: Dict[str, Any], item: Dict[str, Any],
         await db.supplier_price_lists.update_one(
             {"id": existing["id"]},
             # PP-07 — masa berlakunya ikut penawaran ini: dulu tanggal harga lama tetap, jadi harga yang baru dimenangkan dianggap lewat.
-            {"$set": {"price": round(float(price), 2), "unit": item.get("unit") or "", "currency": "IDR", "valid_from": "", "valid_until": sampai,
+            {"$set": {"price": round(float(price), 2), "unit": item.get("unit") or "", "currency": "IDR", "price_includes_ppn": termasuk_ppn, "valid_from": "", "valid_until": sampai,
                       **({"lead_time_days": int(supplier["lead_time_days"])} if supplier.get("lead_time_days") else {}),
                       "source": "rfq_award", "updated_at": now}})
     else:
@@ -177,7 +186,7 @@ async def _upsert_price_list(supplier: Dict[str, Any], item: Dict[str, Any],
             "price": round(float(price), 2), "unit": item.get("unit", "meter"),
             "min_qty": 0.0, "lead_time_days": int(supplier.get("lead_time_days", 0) or 0),
             "valid_from": "", "valid_until": sampai,
-            "currency": "IDR", "entity_id": entity_id, "notes": "Auto dari RFQ award",
+            "currency": "IDR", "price_includes_ppn": termasuk_ppn, "entity_id": entity_id, "notes": "Auto dari RFQ award",
             "status": "active", "source": "rfq_award",
             "created_by": actor_name, "created_at": now, "updated_at": now})
 
@@ -190,22 +199,24 @@ async def _create_po_from_lines(supplier_id: str, lines: List[Dict[str, Any]],
     `po_id` ditetapkan sebelum PO pertama lahir: penetapan pemenang yang diteruskan memakai PO yang sudah ada."""
     if lahir := po_id and await db.purchase_orders.find_one({"id": po_id}, {"_id": 0}):
         return await _sesudah_po_lahir(lahir, rfq)
-    from services import po_susun, uom_rules_service as uomr
+    from services import harga_beli, po_susun, uom_rules_service as uomr
     from services import special_order_fulfillment as _ful
-    from services.pr_sourcing_service import po_origin_from_pr
+    from services.pr_sourcing_service import peringatan_permintaan, po_origin_from_pr
     isi = isi or {}
     pemasok = await po_susun.pemasok_sah(supplier_id, entity_id=entity_id, sebutan="Pesanan Pembelian (PO) hasil award RFQ")
     # P-0 — asal dokumen & Nama Sales lewat SATU definisi bersama. RFQ yang lahir dari
     # PR membawa `pr_id`; PR itu yang menyimpan jejak SO asal (`source="so_repeat"`).
     _pr_doc = (await db.purchase_requisitions.find_one({"id": rfq["pr_id"]}, {"_id": 0})
                if rfq.get("pr_id") else None)
-    isian = [{"product_id": ln["product_id"], "quantity": float(ln["quantity"]), "unit": ln.get("unit") or "", "price": float(ln["price"]), "discount_percent": 0,
-              "sumber": "rfq", "qty_rolls": ln.get("qty_rolls"), **{k: ln[k] for k in ("unit_factor", "unit_factor_to") if ln.get(k)}} for ln in lines]
+    penawar = next((x for x in rfq.get("suppliers") or [] if x.get("supplier_id") == supplier_id), {})
+    ppn = isi["price_includes_ppn"] if isi.get("price_includes_ppn") is not None else harga_beli.dasar_ppn(penawar)   # harga dan dasar PPN-nya satu penawaran
+    isian = [{"product_id": ln["product_id"], "quantity": float(ln["quantity"]), "unit": ln.get("unit") or "",
+              "harga_tetap": {"source": "rfq", "price": float(ln["price"]), "discount_percent": 0, "termasuk_ppn": ppn, "kalimat": "Harga penawaran yang dimenangkan"},
+              "qty_rolls": ln.get("qty_rolls"), **{k: ln[k] for k in ("unit_factor", "unit_factor_to") if ln.get(k)}} for ln in lines]
     # Jalur barang dari permintaan sudah diputus saat diminta; penawaran yang berdiri sendiri mengikuti aturan PO biasa.
     produk = await po_susun.periksa_barang(isian, pemasok=pemasok, entity_id=entity_id, sebutan="PO dari RFQ", periksa_jalur=not _pr_doc,
                                            alasan_jalur=isi.get("route_reason") or rfq.get("route_reason") or "")
     engine = await uomr.load_engine(entity_id)
-    penawar = next((x for x in rfq.get("suppliers") or [] if x.get("supplier_id") == supplier_id), {})
     async with po_susun.kunci_kontrak(supplier_id, produk, entity_id, actor.get("name", "")):
         baris = [await po_susun.susun(it, produk[it["product_id"]], pemasok=pemasok, entity_id=entity_id, engine=engine, grade_boleh_turun=True) for it in isian]
         for b in baris:   # lama kirim yang ditawarkan pemasok ini lebih baru dari catatan mana pun
@@ -216,11 +227,11 @@ async def _create_po_from_lines(supplier_id: str, lines: List[Dict[str, Any]],
         po = await po_susun.rakit(
             baris, entity_id=entity_id, pemasok=pemasok, tujuan=tujuan, actor=actor, judul=f"PO dibuat dari {rfq['rfq_number']}", po_id=po_id,
             tanggal=rfq.get("needed_by_date") or (_pr_doc or {}).get("needed_by_date") or "", catatan=f"Dari {rfq['rfq_number']}", periksa_harga=False,
-            termasuk_ppn=isi.get("price_includes_ppn"), galat_anggaran=lambda e: ValueError(str(e)), asal={
+            peringatan_lain=await peringatan_permintaan(produk, entity_id, kecuali=[rfq.get("pr_id") or ""]), termasuk_ppn=ppn, galat_anggaran=lambda e: ValueError(str(e)), asal={
                 "source_rfq_id": rfq["id"], "source_rfq_number": rfq["rfq_number"], "source_pr_id": rfq.get("pr_id", ""), "source_pr_number": rfq.get("pr_number", ""),
                 # P-0 — RFQ dari PR membawa rantai SO-nya, sehingga papan PO bisa menyebut sales-nya tanpa mengetik.
                 **_origin, **await _ful.tautan_po_dari_pr([_pr_doc] if _pr_doc else []),   # G6-A — PR pesanan khusus yang ditenderkan
-                **({"separate_reason": isi["separate_reason"]} if isi.get("separate_reason") else {}), **({"over_need": lebih} if lebih else {})})
+                **({"over_need": lebih} if lebih else {})})
         await db.purchase_orders.insert_one(dict(po))
     return await _sesudah_po_lahir(po, rfq)
 
@@ -249,7 +260,7 @@ async def award_rfq(rfq: Dict[str, Any], mode: str, full_supplier_id: str,
 
     G7-T3 — tahan mati: isian dan id PO tiap pemasok disimpan di kunci RFQ-nya sebelum PO pertama lahir, jadi yang terhenti
     diteruskan `lanjutkan_award` lewat pintu ini juga dan tidak pernah melahirkan PO kedua. Barang pesanan khusus yang dibeli
-    melebihi kebutuhannya butuh `over_reason`, sama dengan PO dari PR. PP-07 — `isi` = {price_includes_ppn, route_reason, separate_reason,
+    melebihi kebutuhannya butuh `over_reason`, sama dengan PO dari PR. PP-07 — `isi` = {price_includes_ppn, route_reason,
     accept_expired, seen}: `seen` = penawaran yang dilihat penetapnya ({pemasok: jam penawaran})."""
     from fastapi import HTTPException
     from services import atomic_claim as _saga
@@ -335,10 +346,9 @@ async def award_rfq(rfq: Dict[str, Any], mode: str, full_supplier_id: str,
 
 async def _periksa_penetapan(rfq: Dict[str, Any], pemenang: List[Dict[str, Any]], grouped: Dict[str, List[Dict[str, Any]]], isi: Dict[str, Any]) -> None:
     """PP-07 — yang harus benar saat pemenang ditetapkan, sebelum ada PO: permintaannya masih dibutuhkan, penawarannya yang dilihat
-    penetapnya, harganya masih diakui pemasok, dan barangnya belum diminta lewat permintaan lain."""
+    penetapnya, dan harganya masih diakui pemasok. Barang yang juga diminta lewat permintaan lain hanya diperingatkan di PO-nya."""
     from fastapi import HTTPException
     from services.book_date import tanggal_buku
-    from services.pr_sourcing_service import permintaan_disetujui
     if rfq.get("pr_id"):
         pr = await db.purchase_requisitions.find_one({"id": rfq["pr_id"]}, {"_id": 0, "number": 1, "status": 1}) or {}
         if pr.get("status") not in ("approved", "converted"):
@@ -365,12 +375,6 @@ async def _periksa_penetapan(rfq: Dict[str, Any], pemenang: List[Dict[str, Any]]
             if isinstance(exc.__cause__, rss.RestockRouteError):   # layar pemenang menanyakan alasannya
                 raise HTTPException(status_code=409, detail={"code": "ALASAN_JALUR", "message": str(exc.detail)}) from exc
             raise
-    if not rfq.get("pr_id") and not str(isi.get("separate_reason") or "").strip():
-        terbuka = await permintaan_disetujui([ln["product_id"] for lines in grouped.values() for ln in lines], pt)
-        if terbuka:
-            raise HTTPException(status_code=409, detail={"code": "PERMINTAAN_TERBUKA", "permintaan": terbuka, "message": (
-                "Barang ini sudah diminta dan belum dibeli: " + "; ".join(f"{t['number']} {t['sku']} {t['sisa']:g} {t['unit']}" for t in terbuka[:5])
-                + ". Beli dari permintaannya, atau tulis alasan mengapa pembelian ini terpisah.")})
 
 
 async def batal_bersama_permintaan(pr: Dict[str, Any], actor_name: str, alasan: str) -> List[str]:
@@ -414,7 +418,7 @@ async def _tetapkan(rfq: Dict[str, Any], mode: str, full_supplier_id: str, line_
                                              [] if pr else [x for x in lebih if x["product_id"] in {ln["product_id"] for ln in lines}], isi)
             pos.append(po)
             for ln in lines:
-                await _upsert_price_list(sup_by_id[sid], ln, ln["price"], entity_id, actor_name)
+                await _upsert_price_list(sup_by_id[sid], ln, ln["price"], entity_id, actor_name, bool(po.get("price_includes_ppn")))
         await _srcg.catat_po_rfq(pr, pos, actor, lebih)
     except Exception as exc:  # noqa: BLE001
         lahir = await db.purchase_orders.find({"id": {"$in": list(po_ids.values())}}, {"_id": 0}).to_list(None)

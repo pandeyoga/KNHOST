@@ -86,7 +86,6 @@ class PurchaseOrderCreate(BaseModel):
     route_reason: str = ""                 # P05 DEC-07 — alasan jalur untuk artikel 'supplier atau makloon'
     over_reason: str = ""             # G7-T3 — wajib bila pembeliannya melebihi kebutuhan pesanan khusus
     supplier_reason: str = ""         # G7-T3 — wajib bila pemasoknya bukan pemenang sample pesanan khusus
-    separate_reason: str = Field("", max_length=300)   # PP-07 — wajib bila barangnya sudah diminta tetapi PO ini tidak memenuhi permintaannya
 
 
 class POStagePatch(BaseModel):
@@ -171,10 +170,19 @@ class CallOffCreate(BaseModel):
     route_reason: str = ""             # G7-L2 — alasan membeli barang yang biasa dibuat di makloon (sama dengan PO biasa)
     over_reason: str = ""              # G7-T3 — sama dengan PO biasa
     supplier_reason: str = ""          # G7-T3 — sama dengan PO biasa
-    separate_reason: str = Field("", max_length=300)   # PP-07 — sama dengan PO biasa
     order_discount_percent: float = Field(0, ge=0, le=100)
     tax_mode: str = ""
     created_by: str = "Admin"
+
+
+class BlanketPriceItem(BaseModel):
+    product_id: str
+    contract_price: MoneyDecimal = Field(..., gt=0)
+
+
+class BlanketPriceConfirm(BaseModel):
+    """PP-07 — harga kontrak yang dipastikan (atau dibetulkan) orangnya, untuk kontrak lama yang harganya sama dengan harga jual."""
+    items: List[BlanketPriceItem] = Field(..., min_length=1)
 
 
 class BlanketCloseRequest(BaseModel):
@@ -228,6 +236,7 @@ class SupplierPriceListCreate(BaseModel):
     valid_from: str = ""              # ISO/tanggal mulai berlaku; "" = sejak sekarang
     valid_until: str = ""             # ISO/tanggal kadaluarsa; "" = tanpa kadaluarsa
     currency: str = "IDR"
+    price_includes_ppn: Optional[bool] = None   # PP-07 — harga ini sudah termasuk PPN? None = pengaturan PT, disimpan apa adanya saat dicatat
     notes: str = ""
     created_by: str = "Admin"
 
@@ -441,6 +450,7 @@ class RFQQuoteSubmit(BaseModel):
     lines: List[RFQQuoteLine] = []
     valid_until: str = ""
     lead_time_days: int = Field(0, ge=0)
+    price_includes_ppn: Optional[bool] = None   # PP-07 — harga penawarannya sudah termasuk PPN? None = pengaturan PT
     note: str = ""
 
 
@@ -455,9 +465,8 @@ class RFQAward(BaseModel):
     full_supplier_id: str = ""        # bila mode=full
     line_awards: List[RFQLineAward] = []  # bila mode=line
     over_reason: str = ""             # G7-T3 — wajib bila pembeliannya melebihi kebutuhan pesanan khusus
-    price_includes_ppn: Optional[bool] = None   # PP-07 — harga penawarannya sudah termasuk PPN? None = ikut pengaturan
+    price_includes_ppn: Optional[bool] = None   # PP-07 — None = menurut penawarannya; diisi = membetulkannya saat menetapkan
     route_reason: str = Field("", max_length=300)
-    separate_reason: str = Field("", max_length=300)
     accept_expired: bool = False      # penawaran yang masa berlakunya lewat sudah dipastikan ke pemasoknya
     seen: Dict[str, str] = {}         # pemasok → `quoted_at` penawaran yang tampil di layar penetapnya
 
@@ -669,6 +678,19 @@ class PRRef(BaseModel):
     line_nos: List[int] = Field(default_factory=list)
 
 
+class PRRealizeItemIn(POItemCreate):
+    """Barang di form Buat PO yang dibuka dari permintaan. Jumlahnya tidak dikirim = seluruh sisa permintaannya; dikirim kosong atau 0 = ditolak."""
+    quantity: OptQtyDecimal = Field(None, ge=0)
+
+    def isian(self) -> Dict[str, Any]:
+        d = self.model_dump()
+        if "quantity" in self.model_fields_set and self.quantity is None:
+            d["quantity"] = 0.0
+        if "discount_percent" not in self.model_fields_set and not self.price > 0:
+            d["discount_percent"] = None   # harga dan diskonnya dicari bersama
+        return d
+
+
 class PRRealizeManyIn(BaseModel):
     """PP-07 — satu-satunya pintu simpan "permintaan → PO": satu atau beberapa PR (badan usaha, lokasi & supplier sama), semua barisnya atau
     yang dipilih, menjadi SATU PO. Isiannya form Buat PO yang sudah terisi dari permintaannya."""
@@ -676,9 +698,10 @@ class PRRealizeManyIn(BaseModel):
     supplier_id: str = ""             # kosong = pemasok yang disebut permintaannya
     ship_to_site_id: str = ""         # kosong = lokasi permintaannya
     warehouse_id: str = ""
-    expected_delivery_date: str = ""  # kosong = tanggal dibutuhkan di permintaannya
+    expected_delivery_date: Optional[str] = None   # tidak dikirim = tanggal dibutuhkan di permintaannya; dikosongkan = belum ditentukan
     notes: str = ""
-    items: List[POItemCreate] = Field(default_factory=list)   # yang diubah di form, per barang; harga 0 = dicari server
+    # Yang diubah di form, per barang; harga 0 = dicari server. Barang yang tidak ada di permintaannya ikut dibeli di PO yang sama.
+    items: List[PRRealizeItemIn] = Field(default_factory=list)
     order_discount_percent: float = Field(0, ge=0, le=100)
     tax_mode: str = ""
     payment_term_code: str = ""
@@ -686,7 +709,8 @@ class PRRealizeManyIn(BaseModel):
     budget_dimension: str = ""
     budget_key: str = ""
     supplier_reason: str = ""         # G1-H — wajib bila pemasoknya bukan pemenang sample pesanan khusus
-    over_reason: str = ""             # G1-H — wajib bila pembeliannya melebihi kebutuhan pesanan khusus
+    over_reason: str = Field("", max_length=300)    # wajib bila pembeliannya melebihi sisa permintaan atau kebutuhan pesanan khusus
+    route_reason: str = Field("", max_length=300)   # alasan membeli jadi untuk barang tambahan yang biasanya dimakloon
 
 
 class PRRealizeMakloonIn(BaseModel):

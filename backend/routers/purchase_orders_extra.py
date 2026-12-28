@@ -17,7 +17,7 @@ from pagination import halaman_baris, is_paged
 from services import niat
 from services.atomic_claim import LOCK, kunci_baru, tolak_kalah
 from services import owner_scope   # G1-E — satu pengambil dokumen lewat id (PT + pemilik)
-from schemas import POPaymentCreate, POCloseRequest, BlanketPOCreate, CallOffCreate, BlanketCloseRequest
+from schemas import POPaymentCreate, POCloseRequest, BlanketPOCreate, CallOffCreate, BlanketCloseRequest, BlanketPriceConfirm
 from services import blanket_po_service
 from services.alokasi_pesanan import kedatangan_berubah
 from services.book_date import umur_hari
@@ -40,15 +40,17 @@ async def create_blanket_po(payload: BlanketPOCreate, request: Request) -> Dict[
 
 
 @router.get("/purchase-orders/blanket")
-async def list_blanket_pos(request: Request, entity_id: str = None, status: str = "") -> Any:
-    """P2 — daftar Blanket PO + drawdown ringkas (called/remaining/status)."""
+async def list_blanket_pos(request: Request, entity_id: str = None, status: str = "", harga_ragu: bool = False) -> Any:
+    """P2 — daftar Blanket PO + drawdown ringkas (called/remaining/status). `harga_ragu` = hanya kontrak yang harganya perlu dipastikan."""
     await require_permission(request, "purchase_order", "view")
     ctx = await entity_ctx(request)
     scope = resolve_list_scope("purchase_orders", {}, ctx, entity_id)
     rows = await blanket_po_service.list_blankets(scope=scope)
+    ragu = [b for b in rows if b["harga_ragu"] and (b.get("contract_status") or "active") == "active"]
+    rows = ragu if harga_ragu else rows
     if is_paged(request):   # status kontrak dihitung layanan (masa berlaku & sisa), jadi disaring sesudahnya
-        return halaman_baris(request, rows, status=status, status_dari=lambda b: b.get("contract_status") or "active",
-                             cari=lambda b: [b.get("po_number"), b.get("supplier_name"), b.get("warehouse_name")])
+        return {**halaman_baris(request, rows, status=status, status_dari=lambda b: b.get("contract_status") or "active",
+                                cari=lambda b: [b.get("po_number"), b.get("supplier_name"), b.get("warehouse_name")]), "harga_ragu": len(ragu)}
     return rows
 
 
@@ -82,6 +84,16 @@ async def create_call_off(blanket_id: str, payload: CallOffCreate, request: Requ
         "blanket_po_number": prep["blanket"].get("po_number"),
         "over_call": prep["force_approval"], "price_override": prep["has_override"]})
     return po
+
+
+@router.post("/purchase-orders/{blanket_id}/contract-prices")
+async def confirm_blanket_prices(blanket_id: str, payload: BlanketPriceConfirm, request: Request) -> Dict[str, Any]:
+    """PP-07 — pastikan atau betulkan harga beli di kontrak lama yang sama dengan harga jual. Sebelum itu harganya tidak dipakai PO mana pun."""
+    actor = await require_permission(request, "purchase_order", "update")
+    await owner_scope.ambil_dokumen(request, "purchase_orders", blanket_id, tidak_ada="Kontrak Pembelian tidak ditemukan")
+    result = await blanket_po_service.pastikan_harga(blanket_id, {i.product_id: i.contract_price for i in payload.items}, actor)
+    await audit(actor["name"], "blanket_po_price_confirmed", "purchase_order", blanket_id, {"items": len(payload.items), "value_cap": result.get("contract_value_cap")})
+    return result
 
 
 @router.post("/purchase-orders/{blanket_id}/close-contract")

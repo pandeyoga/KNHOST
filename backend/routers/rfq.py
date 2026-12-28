@@ -68,7 +68,8 @@ async def compare_rfq(rfq_id: str, request: Request) -> Dict[str, Any]:
     await require_permission(request, "rfq", "view")
     rfq = await _get(rfq_id)
     assert_entity_access(rfq, "rfqs", await entity_ctx(request))   # G3 D4-RFQ-02
-    return build_compare(rfq)
+    from services.harga_beli import aturan
+    return build_compare(rfq, await aturan(rfq.get("entity_id") or ""))
 
 
 @router.post("/rfqs")
@@ -206,6 +207,7 @@ async def submit_quote(rfq_id: str, payload: RFQQuoteSubmit, request: Request) -
     sup.update({"lines": lines, "valid_until": (payload.valid_until if "valid_until" in dikirim else sup.get("valid_until")) or "",
                 "lead_time_days": int((payload.lead_time_days if "lead_time_days" in dikirim else sup.get("lead_time_days")) or 0),
                 "note": (payload.note if "note" in dikirim else sup.get("note")) or "",
+                "price_includes_ppn": payload.price_includes_ppn if "price_includes_ppn" in dikirim else sup.get("price_includes_ppn"),
                 "quote_status": "quoted", "quoted_at": now_iso(),
                 "quoted_by": actor.get("name", ""), "quoted_by_id": actor.get("id", "")})
     sup["total"] = supplier_total(rfq, sup)
@@ -235,7 +237,7 @@ async def award(rfq_id: str, payload: RFQAward, request: Request) -> Dict[str, A
     try:
         result = await award_rfq(rfq, payload.mode, payload.full_supplier_id or "",
                                  [la.dict() for la in (payload.line_awards or [])], actor, payload.over_reason, isi={
-                                     "price_includes_ppn": payload.price_includes_ppn, "route_reason": payload.route_reason, "separate_reason": payload.separate_reason,
+                                     "price_includes_ppn": payload.price_includes_ppn, "route_reason": payload.route_reason,
                                      "accept_expired": payload.accept_expired, "seen": payload.seen})
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))

@@ -435,20 +435,20 @@ async def create_purchase_order(payload: PurchaseOrderCreate, request: Request) 
     ctx = await entity_ctx(request)
     payload.entity_id = resolve_requested_entity(ctx, payload.entity_id)   # sama dengan permintaan pembelian
     if not await has_permission(actor, "purchase_order", "create"):
-        await _assert_material_only(payload, payload.entity_id)
+        await _assert_material_only([it.product_id for it in payload.items], payload.entity_id)
     return await _create_po_core(payload, actor, active_entity_id=payload.entity_id)
 
 
-async def _assert_material_only(payload: PurchaseOrderCreate, entity_id: str) -> None:
-    """MP-T5c (K-77) — pemegang izin "Buat PO bahan" saja: semua baris barang katalog bertahap bahan (pengaturan)."""
+async def _assert_material_only(product_ids: List[str], entity_id: str) -> None:
+    """MP-T5c (K-77) — pemegang izin "Buat PO bahan" saja: semua barangnya barang katalog bertahap bahan (pengaturan)."""
     import domain_registry as dr
     from services import config_resolver
     # Tanpa cadangan sendiri: nilai bawaan registri (greige/PFD/PFP) yang berlaku bila PT belum mengatur.
     allowed = [str(x) for x in await config_resolver.value_of("purchasing.material_purchase_stages",
                                                               {"entity_id": entity_id})]
     names = ", ".join(dr.label_of("stage", a) or a for a in allowed) or "-"
-    for it in payload.items:
-        prod = await db.products.find_one({"id": getattr(it, "product_id", "") or ""}, {"_id": 0, "sku": 1, "stage": 1})
+    for pid in product_ids:
+        prod = await db.products.find_one({"id": pid or ""}, {"_id": 0, "sku": 1, "stage": 1})
         st = dr.normalize_stage((prod or {}).get("stage"))
         if not prod or st not in allowed:
             raise HTTPException(status_code=403, detail=(
@@ -459,16 +459,17 @@ async def _assert_material_only(payload: PurchaseOrderCreate, entity_id: str) ->
 @router.get("/purchase-orders/resolve-sourcing")
 async def resolve_po_sourcing(request: Request, supplier_id: str = "", product_id: str = "",
                               qty: float = 0.0, unit: str = "", perkiraan: float = 0.0,
-                              entity_id: str = "") -> Dict[str, Any]:
+                              termasuk_ppn: Optional[bool] = None, entity_id: str = "") -> Dict[str, Any]:
     """FASE F-2 — pratinjau sumber harga PO manual untuk 1 baris (dipakai POCreateForm).
 
     Mengembalikan harga usulan + sumbernya (kontrak pembelian / harga terakhir barang
     supplier / master) + jejak `explain[]` + nomor kontrak & SKU supplier, sehingga form
     bisa mengisi harga otomatis dan menampilkan lencana asal harga.
 
-    PR-T3 (S7) — dulu cukup login (harga kontrak/terakhir supplier terbaca siapa pun); kini pembuat/pengubah PO.
+    PR-T3 (S7) — dulu cukup login (harga kontrak/terakhir supplier terbaca siapa pun); kini pembuat/pengubah PO. PP-07 — pemegang "Buat PO
+    bahan" untuk barang bertahap bahan saja, sama dengan PO yang boleh dibuatnya. `termasuk_ppn` = dasar PPN yang sedang dipilih di form.
     """
-    await require_any_permission(request, [("purchase_order", "create"), ("purchase_order", "update")],
+    actor = await require_any_permission(request, [("purchase_order", "create"), ("purchase_order", "update"), ("purchase_order", "create_bahan")],
                                  detail="Anda belum punya akses untuk mengisi harga PO otomatis. Minta Admin "
                                         "menambahkan akses 'Pembelian & Pengadaan'.")
     if not product_id:
@@ -477,16 +478,18 @@ async def resolve_po_sourcing(request: Request, supplier_id: str = "", product_i
     eid = resolve_requested_entity(ctx, entity_id)
     if eid in ("", "all"):
         eid = DEFAULT_ENTITY_ID
+    if not (await has_permission(actor, "purchase_order", "create") or await has_permission(actor, "purchase_order", "update")):
+        await _assert_material_only([product_id], eid)
     from services import harga_beli
     from services.pr_sourcing_service import permintaan_disetujui
     prod = await db.products.find_one({"id": product_id}, {"_id": 0}) or {}
     src = await harga_beli.cari(supplier_id=supplier_id, product_id=product_id, qty=float(qty or 0), unit=unit or "", entity_id=eid, prod=prod,
-                                perkiraan=max(perkiraan, 0.0))   # yang diketik orang di permintaannya: jalan terakhir, ditandai begitu
+                                perkiraan=max(perkiraan, 0.0), termasuk_ppn=termasuk_ppn)   # yang diketik orang di permintaannya: jalan terakhir, ditandai begitu
     # PP-07 — harganya per satuan yang sedang dipilih di form (`unit`), dengan harga aslinya di sebelahnya. Kosong = belum ada, dan
     # `note` menyebut sebabnya. Permintaan yang belum dibeli ikut disebut supaya barangnya tidak dibeli dua kali.
     return {**{k: src[k] for k in ("price", "unit", "source", "source_price", "source_unit", "source_ref", "contract_id", "contract_number", "blanket_id",
                                    "blanket_number", "blanket_unit", "blanket_remaining", "supplier_item_id", "supplier_sku", "supplier_item_name", "expected_grade",
-                                   "discount_percent", "price_includes_ppn", "payment_term_code", "lead_time_days", "moq", "moq_unit", "below_moq", "explain")},
+                                   "discount_percent", "price_includes_ppn", "source_includes_ppn", "payment_term_code", "lead_time_days", "moq", "moq_unit", "below_moq", "explain")},
             "source_label": harga_beli.SUMBER.get(src["source"], ""),
             "note": "" if src["price"] > 0 or not supplier_id else harga_beli.pesan_belum_ada(src, prod),
             "open_requests": await permintaan_disetujui([product_id], eid)}
@@ -514,17 +517,20 @@ async def _create_po_core(payload: PurchaseOrderCreate, actor: Dict[str, Any], *
     tujuan = await srs.resolve_destination(entity_id, payload.ship_to_site_id, payload.warehouse_id)
     pemasok = await susun_po.pemasok_sah(payload.supplier_id, payload.supplier_name, payload.supplier_contact, entity_id=entity_id)
     isian = [it.model_dump() for it in payload.items]
+    from services.harga_beli import dasar_ppn
     for it, asli in zip(isian, payload.items):
         if "discount_percent" not in asli.model_fields_set and not float(it.get("price") or 0) > 0:
             it["discount_percent"] = None   # harga dan diskonnya dicari bersama
         if parent:
             it["kontrak"] = {"id": parent["id"], "nomor": parent.get("po_number", ""), "satuan": it.get("unit") or ""}
+            it["harga_tetap"] = {"source": "blanket", "price": it["price"], "discount_percent": it.get("discount_percent"), "termasuk_ppn": dasar_ppn(parent),
+                                 "kalimat": f"Tarikan Kontrak Pembelian {parent.get('po_number', '')}"}
     produk = await susun_po.periksa_barang(isian, pemasok=pemasok, entity_id=entity_id, sebutan="PO", alasan_jalur=getattr(payload, "route_reason", "") or "")
-    await _permintaan_terbuka(isian, entity_id, payload)
+    sudah_diminta = [] if parent or periksa_saja else await _pr_sourcing.peringatan_permintaan(produk, entity_id)
     engine = await uomr.load_engine(entity_id)   # KF-T3 — PT PO
     async with susun_po.kunci_kontrak("" if parent else pemasok["id"], produk, entity_id, actor.get("name", "")):   # tarikan: dipegang pemanggilnya
         baris = [await susun_po.susun(it, produk[it["product_id"]], pemasok=pemasok, entity_id=entity_id, engine=engine,
-                                      grade_boleh_turun=po_type == "call_off") for it in isian]
+                                      grade_boleh_turun=po_type == "call_off", termasuk_ppn=payload.price_includes_ppn) for it in isian]
         po = await susun_po.rakit(
             baris, entity_id=entity_id, pemasok=pemasok, tujuan=tujuan, actor=actor, pembuat=actor.get("name") or payload.created_by or "Admin",
             judul="Call-off dibuat" if po_type == "call_off" else "PO dibuat",
@@ -536,8 +542,7 @@ async def _create_po_core(payload: PurchaseOrderCreate, actor: Dict[str, Any], *
             # P-0 — PO manual tidak punya PR/SO asal; kolomnya tetap ada dan kosong (papan PO membedakannya dari dokumen lama).
             asal={**_pr_sourcing.PO_ORIGIN_EMPTY, "source": "manual", "call_off_note": extra_note if po_type == "call_off" else "",
                   "import_flag": payload.import_flag,   # R0 — None = ikut pemasoknya
-                  **({"kunci_kirim": kunci_kirim} if kunci_kirim else {}),
-                  **({"separate_reason": payload.separate_reason.strip()} if payload.separate_reason.strip() else {})}, coba=periksa_saja)
+                  **({"kunci_kirim": kunci_kirim} if kunci_kirim else {})}, coba=periksa_saja, peringatan_lain=sudah_diminta)
         if periksa_saja:
             return {"items": po["items"], "total_amount": po["total_amount"], "supplier_name": pemasok["name"]}
         async with _odb.ditulis_langsung(po, over_reason=payload.over_reason, supplier_reason=payload.supplier_reason, actor=actor) as _khusus:
@@ -552,18 +557,6 @@ async def _create_po_core(payload: PurchaseOrderCreate, actor: Dict[str, Any], *
     out["warnings"] = [*(po.get("purchase_warnings") or []), *_khusus_warnings]   # G7-T3 — kalimat yang sama dengan PO dari PR
     await _attach_peringatan(out, actor)   # KODE R-9 — pemasok PO ≠ pemasok artikel → peringatan (tidak memblokir)
     return out
-
-
-async def _permintaan_terbuka(isian: List[Dict[str, Any]], entity_id: str, payload: PurchaseOrderCreate) -> None:
-    """PP-07 — barang yang sudah diminta tidak dibeli lagi diam-diam: PO yang tidak memenuhi permintaannya butuh alasan."""
-    from services.pr_sourcing_service import permintaan_disetujui
-    if payload.separate_reason.strip():
-        return
-    terbuka = await permintaan_disetujui([it["product_id"] for it in isian], entity_id)
-    if terbuka:
-        raise HTTPException(status_code=409, detail={"code": "PERMINTAAN_TERBUKA", "permintaan": terbuka, "message": (
-            "Barang ini sudah diminta dan belum dibeli: " + "; ".join(f"{t['number']} {t['sku']} {t['sisa']:g} {t['unit']}" for t in terbuka[:5])
-            + ". Buat PO dari permintaannya, atau tulis alasan mengapa PO ini terpisah.")})
 
 
 async def _attach_peringatan(po: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
@@ -609,11 +602,11 @@ async def amend_purchase_order(po_id: str, payload: PurchaseOrderAmend, request:
         from services.vendor_bill_service import sync_po_billing
         await sync_po_billing(po_id)   # S2 — ringkasan tagihan mengikuti nilai versi baru
         out = safe_doc(await db.purchase_orders.find_one({"id": po_id}, {"_id": 0}))
-        return await _attach_peringatan({**out, "warnings": khusus}, actor)
+        return await _attach_peringatan({**out, "warnings": [*result["warnings"], *khusus]}, actor)
     await _create_inbound_tasks_for_po(updated)
     out = safe_doc(await _settle_after_revision(po_id))
     await kedatangan_berubah(out)   # G5-B — jumlah atau tanggalnya berubah → ikatan pesanan yang menunggu ikut
-    return await _attach_peringatan({**out, "warnings": khusus}, actor)
+    return await _attach_peringatan({**out, "warnings": [*result["warnings"], *khusus]}, actor)
 
 
 async def _assert_fresh_decision(po: Dict[str, Any], request: Request, body: Optional[Dict[str, Any]] = None) -> None:
@@ -862,6 +855,7 @@ async def get_purchase_order(po_id: str, request: Request) -> Dict[str, Any]:
         for k in ("contract_items", "value_called", "value_remaining", "contract_status",
                   "call_offs", "call_off_count"):
             po[k] = draw[k]
+        await blanket_po_service.tandai_ragu([po])
         return po
 
     # Get related inbound tasks

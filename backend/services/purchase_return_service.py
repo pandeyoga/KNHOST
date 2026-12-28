@@ -41,9 +41,12 @@ async def next_return_number(entity_id: Optional[str] = None) -> str:
 
 
 def po_ppn_rate(po: Optional[Dict[str, Any]]) -> float:
-    """Tarif efektif PO = ppn_amount ÷ dasar (net_subtotal/dpp) → sudah memuat DPP nilai lain."""
+    """Tarif efektif PO = ppn_amount ÷ dasar (net_subtotal/dpp) → sudah memuat DPP nilai lain. PP-07 — harga retur PO yang "sudah termasuk
+    PPN" memakai harga tanpa PPN-nya (`po_pricing`), jadi dasarnya juga tanpa PPN."""
+    from services.po_pricing import bagian_tanpa_ppn
     _po_ppn = float((po or {}).get("ppn_amount", 0) or 0)
     _po_base = float((po or {}).get("net_subtotal") or (po or {}).get("dpp") or (po or {}).get("total_amount") or 0)
+    _po_base *= bagian_tanpa_ppn(po or {})
     return round(_po_ppn / _po_base * 100.0, 4) if (_po_ppn > 0 and _po_base > 0) else 0.0
 
 
@@ -1305,11 +1308,12 @@ async def _po_item_price(po, prod) -> float:
     untuk qty satuan dasar/yard). Pakai jejak `quantity_base` baris PO bila ada; selain itu konversi master UoM."""
     if not po:
         return 0.0
+    from services.po_pricing import po_line_net_unit_price
     base = prod.get("base_unit") or ""
     for it in po.get("items", []):
         if it.get("product_id") != prod.get("id"):
             continue
-        price = float(it.get("price", 0) or 0)
+        price = po_line_net_unit_price(po, product_id=it["product_id"])   # PP-07 — sesudah diskon: yang memang dibayar, sama dengan nilai barangnya
         q, qb = float(it.get("quantity", 0) or 0), float(it.get("quantity_base", 0) or 0)
         if price <= 0:
             return 0.0

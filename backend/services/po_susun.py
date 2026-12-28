@@ -20,6 +20,7 @@ from fastapi import HTTPException
 from core_utils import new_id, next_doc_number, now_iso, rupiah, safe_doc, timeline_entry
 from db import db
 from services import harga_beli, po_persetujuan
+from services.book_date import tanggal_buku
 from services import uom_rules_service as uomr
 from services.config_service import compute_order_pricing
 
@@ -89,10 +90,14 @@ async def periksa_barang(baris: List[Dict[str, Any]], *, pemasok: Dict[str, Any]
 
 
 async def susun(isian: Dict[str, Any], prod: Dict[str, Any], *, pemasok: Dict[str, Any], entity_id: str, engine: Dict[str, Any],
-                grade_boleh_turun: bool = False, kecuali_po: str = "", wajib_harga: bool = True) -> Dict[str, Any]:
+                grade_boleh_turun: bool = False, kecuali_po: str = "", termasuk_ppn: Optional[bool] = None) -> Dict[str, Any]:
     """SATU baris PO. `isian`: product_id, quantity, unit, price (0 = dicari), discount_percent (None = ikut sumber harganya),
-    expected_grade, qty_rolls, unit_factor, unit_factor_to, inspection_requested, perkiraan, sumber ("rfq": harganya hasil penawaran),
-    kontrak {id, nomor, satuan} (tarikan Kontrak Pembelian)."""
+    expected_grade, qty_rolls, unit_factor, unit_factor_to, inspection_requested, perkiraan, kontrak {id, nomor, satuan} (tarikan
+    Kontrak Pembelian), dan `harga_tetap` = harga yang sudah diputuskan di luar pencari (penawaran yang menang, kontrak yang ditarik, pemenang
+    sample): {source, price, discount_percent, termasuk_ppn, kalimat, contract_id, contract_number}. `termasuk_ppn` = dasar PPN PO-nya bila sudah pasti.
+
+    Harga, diskon, dan dasar PPN selalu dari satu sumber: harga yang diketik orang memakai diskon yang diketiknya dan dasar PPN PO-nya; selain
+    itu ketiganya ikut sumbernya, dan `rakit` menyamakan dasar PPN semua barisnya."""
     from domain_registry import DomainValidationError
     from services import dual_qty_service as dual, grade_service
     dasar, sku = prod.get("base_unit") or "meter", prod.get("sku") or ""
@@ -102,25 +107,25 @@ async def susun(isian: Dict[str, Any], prod: Dict[str, Any], *, pemasok: Dict[st
     except uomr.UomRuleError as exc:
         raise HTTPException(status_code=400, detail=f"Barang {sku}: {exc}") from exc
     src = await harga_beli.cari(supplier_id=pemasok["id"], product_id=prod["id"], qty=jumlah, unit=satuan, entity_id=entity_id, prod=prod,
-                                perkiraan=float(isian.get("perkiraan") or 0), kecuali_po=kecuali_po, engine=engine)
+                                perkiraan=float(isian.get("perkiraan") or 0), kecuali_po=kecuali_po, engine=engine, termasuk_ppn=termasuk_ppn)
     jejak_harga, sumber, harga, diskon = src["explain"], src["source"], float(isian.get("price") or 0), isian.get("discount_percent")
-    kontrak = isian.get("kontrak") or {}
-    if isian.get("sumber") == "rfq":
-        sumber = "rfq"
-        jejak_harga.append(f"Harga penawaran yang dimenangkan: {rupiah(harga)} / {satuan}")
-    elif kontrak:
-        sumber = "blanket"
-        jejak_harga.append(f"Tarikan Kontrak Pembelian {kontrak.get('nomor')}: {rupiah(harga)} / {satuan}")
-    elif harga > 0:   # diketik orang: dipakai, dan bedanya dengan kontrak dicatat
-        if src["source"] in ("contract", "blanket") and src["price"] > 0 and abs(harga - src["price"]) > 0.005:
+    kontrak, tetap = isian.get("kontrak") or {}, isian.get("harga_tetap") or {}
+    sama = src["price"] > 0 and abs(harga - src["price"]) <= 0.005
+    dasar_harga: Optional[bool] = src["price_includes_ppn"]   # None = harga ketikan orang: dasar PPN PO-nya
+    if tetap:
+        sumber, harga, diskon, dasar_harga = tetap["source"], float(tetap["price"]), tetap.get("discount_percent") or 0, tetap.get("termasuk_ppn")
+        jejak_harga.append(f"{tetap['kalimat']}: {rupiah(harga)} / {satuan}")
+    elif harga > 0 and not sama:   # diketik orang: dipakai, dan bedanya dengan kontrak dicatat
+        dasar_harga = None
+        if src["source"] in ("contract", "blanket") and src["price"] > 0:
             jejak_harga.append(f"Harga diisi manual (override) {rupiah(harga)} — {harga_beli.SUMBER[src['source']]} {src['source_ref']} menawarkan {rupiah(src['price'])}.")
             sumber = "manual_override"
-        elif not (src["source"] and abs(harga - src["price"]) <= 0.005):
+        else:
             jejak_harga.append(f"Harga diisi manual: {rupiah(harga)}")
             sumber = "manual"
     else:
         harga = src["price"]
-        if harga <= 0 and wajib_harga:
+        if harga <= 0:
             raise HTTPException(status_code=400, detail=harga_beli.pesan_belum_ada(src, prod, pemasok.get("name", "")))
         diskon = src["discount_percent"] if diskon is None else diskon
     mutu = isian.get("expected_grade") or src["expected_grade"]
@@ -138,15 +143,16 @@ async def susun(isian: Dict[str, Any], prod: Dict[str, Any], *, pemasok: Dict[st
         **(await dual.stamp({**isian, "unit": satuan})), "received_rolls": None,   # FASE U — roll yang dipesan = rencana
         # FASE E/F — kode dan satuan versi pemasok, kontraknya, dan asal harganya
         **{k: src[k] for k in ("supplier_item_id", "supplier_sku", "supplier_item_name", "supplier_uom", "supplier_conv_factor", "contract_id", "contract_number")},
-        "price_source": sumber, "sourcing_explain": jejak_harga,
+        "price_source": sumber, "sourcing_explain": jejak_harga, **{k: tetap[k] for k in ("contract_id", "contract_number") if tetap.get(k)},
     }
     jatah = kontrak if kontrak else {"id": src["blanket_id"], "nomor": src["blanket_number"], "satuan": src["blanket_unit"]} if sumber == "blanket" else {}
     if jatah.get("id"):
         row.update(blanket_id=jatah["id"], blanket_number=jatah.get("nomor", ""), blanket_qty=await _di_satuan(prod, jumlah, satuan, jatah.get("satuan") or satuan, engine))
+        if not kontrak:   # nilainya menurut kontrak, di dasar PPN kontraknya
+            row["blanket_value"] = round(row["blanket_qty"] * float(src["source_price"]), 2)
     # Ikut dari sumbernya ke kepala PO; tidak disimpan di baris.
     row["_ikut"] = {"termin": src["payment_term_code"], "lama_kirim": src["lead_time_days"], "di_bawah_moq": src["below_moq"], "moq": src["moq"],
-                    "moq_unit": src["moq_unit"], "otomatis": sumber in ("blanket", "last_po") and not float(isian.get("price") or 0) > 0,
-                    "termasuk_ppn": src["price_includes_ppn"]}
+                    "moq_unit": src["moq_unit"], "termasuk_ppn": dasar_harga}
     return row
 
 
@@ -188,18 +194,29 @@ async def termin(kode: str, entity_id: str, *, supplier_id: str, baris: Iterable
     return hasil
 
 
-def harga_termasuk_ppn(pilihan: Optional[bool], baris: Iterable[Dict[str, Any]], induk: Optional[Dict[str, Any]] = None) -> Optional[bool]:
-    """Harga PO sudah termasuk PPN atau belum (None = ikut pengaturan PT). Tidak dipilih → ikut kontrak yang ditarik, atau sumber harga
-    barisnya bila semuanya sama. Berbeda-beda → ditanyakan, karena satu PO hanya punya satu jawaban."""
+def harga_termasuk_ppn(pilihan: Optional[bool], baris: Iterable[Dict[str, Any]], induk: Optional[Dict[str, Any]], bawaan: bool) -> bool:
+    """Dasar PPN satu PO: yang dipilih orang → kontrak yang ditarik → dasar semua harganya bila sama → pengaturan PT. Baris yang dasarnya lain
+    dihitung ke sana oleh `rakit`, jadi nilainya tetap."""
     if pilihan is not None:
         return pilihan
     if induk:
-        return induk.get("price_includes_ppn")
-    ikut = {(b.get("_ikut") or {}).get("termasuk_ppn") if (b.get("_ikut") or {}).get("otomatis") else None for b in baris}
-    if len(ikut) <= 1:
-        return next(iter(ikut), None)
-    raise HTTPException(status_code=400, detail=("Sebagian harga di PO ini sudah termasuk PPN dan sebagian belum, menurut kontrak atau PO terakhirnya. "
-                                                 "Pilih dulu di form: harganya sudah termasuk PPN atau belum."))
+        dari_kontrak = harga_beli.dasar_ppn(induk)
+        return bawaan if dari_kontrak is None else dari_kontrak
+    tanda = [(b.get("_ikut") or {}).get("termasuk_ppn") for b in baris]
+    return harga_beli.pilih_dasar([bawaan if t is None else t for t in tanda], bawaan)
+
+
+def samakan_ppn(baris: Iterable[Dict[str, Any]], ppn: bool, faktor: float) -> List[str]:
+    """Harga tiap baris di dasar PPN PO-nya. → kalimat untuk yang dihitung ulang, supaya angkanya tidak mengejutkan."""
+    out = []
+    for b in baris:
+        asal = (b.get("_ikut") or {}).get("termasuk_ppn")
+        baru = b["price"] if asal is None else harga_beli.ubah_ppn(float(b["price"]), asal, ppn, faktor)
+        if baru != b["price"]:
+            kalimat = f"{rupiah(b['price'])} {'sudah' if asal else 'belum'} termasuk PPN, ditulis {rupiah(baru)} {'sudah' if ppn else 'belum'} termasuk PPN"
+            b.update(price=baru, sourcing_explain=[*(b.get("sourcing_explain") or []), kalimat])
+            out.append(f"{b.get('sku')}: {kalimat}, supaya semua harga di PO ini satu dasar.")
+    return out
 
 
 def perkiraan_datang(tanggal: str, baris: Iterable[Dict[str, Any]], pemasok: Dict[str, Any]) -> str:
@@ -218,7 +235,8 @@ async def rakit(baris: List[Dict[str, Any]], *, entity_id: str, pemasok: Dict[st
                 asal: Dict[str, Any], judul: str, rincian: str = "", tanggal: str = "", catatan: str = "", diskon_pesanan: float = 0.0, tax_mode: str = "",
                 kode_termin: str = "", termasuk_ppn: Optional[bool] = None, induk: Optional[Dict[str, Any]] = None, po_type: str = "standard",
                 paksa: str = "", periksa_harga: bool = True, po_id: str = "", pembuat: str = "", anggaran: Optional[Dict[str, Any]] = None,
-                galat_anggaran: Any = None, coba: bool = False) -> Dict[str, Any]:
+                galat_anggaran: Any = None, coba: bool = False,
+                peringatan_lain: Optional[List[str]] = None) -> Dict[str, Any]:
     """Dokumen PO utuh, belum disimpan: pajak, termin, jatuh tempo, persetujuan, anggaran, dan jejaknya. `asal` = kolom milik pintunya
     (permintaan, penawaran, kontrak). `paksa` = sebab persetujuan yang tidak bergantung nilainya. Nomornya diambil di sini;
     `coba` = hanya memeriksa, jadi tidak mengambil nomor."""
@@ -227,10 +245,12 @@ async def rakit(baris: List[Dict[str, Any]], *, entity_id: str, pemasok: Dict[st
     from services.supplier_service import payment_due_date, ppn_mode_of
     from role_registry import role_label
     satu_termin = await termin(kode_termin, entity_id, supplier_id=pemasok["id"], baris=baris, induk=induk)
-    ppn_termasuk = harga_termasuk_ppn(termasuk_ppn, baris, induk)
+    at = await harga_beli.aturan(entity_id)
+    ppn_termasuk = harga_termasuk_ppn(termasuk_ppn, baris, induk, at["termasuk_ppn"])
+    disamakan = samakan_ppn(baris, ppn_termasuk, at["faktor"])
     datang = perkiraan_datang(tanggal, baris, pemasok)
     peringatan = [f"{b['sku']}: jumlahnya di bawah pesanan paling sedikit {b['_ikut']['moq']:g} {b['_ikut']['moq_unit']}. Pastikan dulu ke pemasoknya."
-                  for b in baris if (b.get("_ikut") or {}).get("di_bawah_moq")]
+                  for b in baris if (b.get("_ikut") or {}).get("di_bawah_moq")] + disamakan + (peringatan_lain or [])
     bersih = [{k: v for k, v in b.items() if k != "_ikut"} for b in baris]
     pricing = await compute_order_pricing(bersih, entity_id, diskon_pesanan, cfg_section="purchasing", tax_override=tax_mode,
                                           ppn_mode_override=ppn_mode_of(ppn_termasuk))
@@ -239,7 +259,7 @@ async def rakit(baris: List[Dict[str, Any]], *, entity_id: str, pemasok: Dict[st
         lebih = [x for bid in sorted({i["blanket_id"] for i in items if i.get("blanket_id")}) for x in await bps.lebih_baris(bid, items)]
         paksa = paksa or ("blanket_overcall" if lebih else "")
         rincian = "; ".join(x for x in (rincian, "melewati sisa kontrak: " + "; ".join(lebih) if lebih else "") if x)
-    appr = await po_persetujuan.nilai(entity_id, total, pemasok["id"], items, periksa_harga=periksa_harga, paksa=paksa)
+    appr = await po_persetujuan.nilai(entity_id, total, pemasok["id"], items, periksa_harga=periksa_harga, paksa=paksa, termasuk_ppn=ppn_termasuk)
     nama = pembuat or actor.get("name") or "Admin"
     tl = [timeline_entry("created", judul, nama, f"{len(items)} item · {rupiah(total)}" + (f" · {rincian}" if rincian else ""))]
     if appr["needs_approval"]:
@@ -260,7 +280,9 @@ async def rakit(baris: List[Dict[str, Any]], *, entity_id: str, pemasok: Dict[st
         "total_amount": total,   # invarian: GROSS; diskon & pajak di kolom terpisah
         **{k: pricing[k] for k in ("items_discount_total", "order_discount_percent", "order_discount_amount", "discount_total", "net_subtotal", "dpp",
                                    "ppn_rate", "ppn_mode", "is_pkp", "ppn_amount", "tax_snapshot", "grand_total")},
-        "tax_mode": tax_mode or "", "price_includes_ppn": ppn_termasuk,
+        "tax_mode": tax_mode or "", "price_includes_ppn": ppn_termasuk, "nilai_tanpa_ppn": True,   # lihat `po_pricing.harga_neto`
+        # Bulan anggarannya: tanggal datang yang dipilih orang, atau hari PO dibuat. Tanggal datang yang dihitung sendiri tidak menggesernya.
+        "budget_date": (tanggal or "").strip() or tanggal_buku(),
         "payment_term_code": satu_termin.get("code", ""), "payment_term": satu_termin, "payment_due_date": payment_due_date(satu_termin, datang),
         "entity_id": entity_id, "expected_delivery_date": datang, "notes": catatan,
         **po_persetujuan.kolom(appr, total),

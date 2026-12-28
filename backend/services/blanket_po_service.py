@@ -61,7 +61,7 @@ async def create_blanket(payload, actor: Dict[str, Any]) -> Dict[str, Any]:
     from services import uom_rules_service as uomr
     _uom_engine = await uomr.load_engine(entity_id)   # KF-T3 — PT kontrak
     items: List[Dict[str, Any]] = []
-    seen = set()
+    seen, dicari = set(), {}
     for it in payload.items:
         p = products.get(it.product_id)
         if not p:
@@ -83,17 +83,28 @@ async def create_blanket(payload, actor: Dict[str, Any]) -> Dict[str, Any]:
                     detail=f"Item {p.get('sku')}: satuan '{unit}' tidak sah — {exc}") from exc
         harga = round(float(it.contract_price or 0), 2)
         if harga <= 0:   # PP-07 — kosong dicari dari kontrak harga, harga terakhir, atau daftar harga; tidak pernah harga jual
-            src = await harga_beli.cari(supplier_id=sid, product_id=p["id"], qty=float(it.contract_qty), unit=unit, entity_id=entity_id, prod=p, engine=_uom_engine)
+            src = await harga_beli.cari(supplier_id=sid, product_id=p["id"], qty=float(it.contract_qty), unit=unit, entity_id=entity_id, prod=p, engine=_uom_engine,
+                                        termasuk_ppn=payload.price_includes_ppn)
             if src["price"] <= 0:
                 raise HTTPException(status_code=400, detail=harga_beli.pesan_belum_ada(src, p, sname))
-            harga = src["price"]
+            dicari[p["id"]], harga = src, 0.0   # ditetapkan di bawah, sesudah dasar PPN kontraknya pasti
         items.append({
             "product_id": p["id"], "sku": p.get("sku", ""), "product_name": p.get("name", ""),
             "unit": unit, "base_unit": base_unit,
             "contract_qty": round(float(it.contract_qty), 2),
-            "contract_price": harga,
+            "contract_price": harga, "harga_asal": dicari[p["id"]]["source"] if p["id"] in dicari else "manual",
             "called_qty": 0.0, "remaining_qty": round(float(it.contract_qty), 2),
         })
+
+    # Satu dasar PPN untuk satu kontrak; kontrak tidak punya kolom diskon, jadi harganya ditulis sesudah diskon.
+    aturan = await harga_beli.aturan(entity_id)
+    ketik = [i for i in items if i["product_id"] not in dicari]
+    ppn = payload.price_includes_ppn if payload.price_includes_ppn is not None else \
+        harga_beli.pilih_dasar([*(s["price_includes_ppn"] for s in dicari.values()), *([aturan["termasuk_ppn"]] if ketik else [])], aturan["termasuk_ppn"])
+    for i in items:
+        if i["product_id"] in dicari:
+            src = dicari[i["product_id"]]
+            i["contract_price"] = harga_beli.ubah_ppn(harga_beli.bersih(src), src["price_includes_ppn"], ppn, aturan["faktor"])
 
     valid_from = (payload.valid_from or "").strip()
     valid_until = (payload.valid_until or "").strip()
@@ -139,7 +150,7 @@ async def create_blanket(payload, actor: Dict[str, Any]) -> Dict[str, Any]:
         "notes": payload.notes or "", "entity_id": entity_id,
         # PB-01 — turun otomatis ke tiap call-off.
         "payment_term_code": term.get("code", ""), "payment_term": term,
-        "tax_mode": tax_mode, "price_includes_ppn": payload.price_includes_ppn,
+        "tax_mode": tax_mode, "price_includes_ppn": ppn,
         # display helpers (bukan AP — status 'active' di luar AP_LIABILITY_STATUSES)
         "total_amount": cap, "grand_total": cap,
         "timeline": [timeline_entry("created", "Kontrak Blanket PO dibuat", actor_name,
@@ -183,6 +194,9 @@ def jumlah_kontrak(it: Dict[str, Any]) -> float:
 
 
 def nilai_baris(it: Dict[str, Any]) -> float:
+    """Nilai baris PO menurut kontraknya: di dasar PPN kontrak, walau PO-nya memakai dasar lain."""
+    if it.get("blanket_value") is not None:
+        return float(it["blanket_value"])
     return float(it.get("quantity") or 0) * float(it.get("price") or 0)
 
 
@@ -242,7 +256,7 @@ async def recompute_blanket_drawdown(blanket: Dict[str, Any], persist: bool = Tr
         called = round(qty_by_prod.get(it["product_id"], 0.0), 2)
         remaining = round(max(float(it.get("contract_qty", 0) or 0) - called, 0.0), 2)
         enriched.append({
-            "product_id": it["product_id"], "sku": it.get("sku", ""), "product_name": it.get("product_name", ""),
+            **it, "product_id": it["product_id"], "sku": it.get("sku", ""), "product_name": it.get("product_name", ""),
             "unit": it.get("unit", "meter"), "base_unit": it.get("base_unit", "meter"),
             "contract_qty": round(float(it.get("contract_qty", 0) or 0), 2),
             "contract_price": round(float(it.get("contract_price", 0) or 0), 2),
@@ -262,6 +276,52 @@ async def recompute_blanket_drawdown(blanket: Dict[str, Any], persist: bool = Tr
             "contract_items": enriched, "value_called": value_called,
             "contract_status": derived, "updated_at": now_iso()}})
     return result
+
+
+async def harga_ragu(ci: Dict[str, Any], prod: Dict[str, Any]) -> bool:
+    """PP-07 — kontrak lama terisi harga jual sendiri. Yang tidak mencatat asal harganya dan persis sama dengan harga jual barangnya tidak
+    dipakai sampai orangnya memastikan (`pastikan_harga`)."""
+    from services.harga_beli import sama_harga_jual
+    return not (ci.get("harga_asal") or ci.get("harga_dipastikan")) and await sama_harga_jual(prod, float(ci.get("contract_price") or 0), ci.get("unit") or "")
+
+
+async def tandai_ragu(blankets: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """`contract_items[].harga_ragu` dan `harga_ragu` (berapa barang) di tiap kontrak, untuk daftar yang perlu dibereskan. Tidak disimpan."""
+    lama = {i["product_id"] for b in blankets for i in b.get("contract_items") or [] if not (i.get("harga_asal") or i.get("harga_dipastikan"))}
+    prods = {p["id"]: p async for p in db.products.find({"id": {"$in": sorted(lama)}}, {"_id": 0})} if lama else {}
+    for b in blankets:
+        for i in b.get("contract_items") or []:
+            i["harga_ragu"] = i["product_id"] in prods and await harga_ragu(i, prods[i["product_id"]])
+        b["harga_ragu"] = sum(bool(i["harga_ragu"]) for i in b.get("contract_items") or [])
+    return blankets
+
+
+async def pastikan_harga(blanket_id: str, isian: Dict[str, float], actor: Dict[str, Any]) -> Dict[str, Any]:
+    """Orangnya memastikan harga kontrak yang meragukan, atau membetulkannya. {id barang: harga}. PO yang sudah ditarik tidak berubah."""
+    async with terkunci([blanket_id], actor.get("name", "")):
+        b = await db.purchase_orders.find_one({"id": blanket_id, "po_type": "blanket"}, {"_id": 0})
+        if not b:
+            raise HTTPException(status_code=404, detail="Kontrak Pembelian tidak ditemukan.")
+        if b.get("status") == "closed":
+            raise HTTPException(status_code=400, detail=f"Kontrak {b.get('po_number')} sudah ditutup, jadi harganya tidak bisa diubah.")
+        baris, catatan = [dict(i) for i in b.get("contract_items") or []], []
+        if asing := set(isian) - {i["product_id"] for i in baris}:
+            raise HTTPException(status_code=400, detail=f"{len(asing)} barang tidak ada di kontrak ini. Muat ulang halamannya.")
+        if any(not float(h or 0) > 0 for h in isian.values()):
+            raise HTTPException(status_code=400, detail="Isi harga setiap barangnya, lebih dari 0.")
+        dulu = sum(float(i.get("contract_qty") or 0) * float(i.get("contract_price") or 0) for i in baris)
+        for i in [x for x in baris if x["product_id"] in isian]:
+            lama, i["contract_price"] = float(i.get("contract_price") or 0), round(float(isian[i["product_id"]]), 2)
+            i["harga_dipastikan"] = {"by": actor.get("name", ""), "at": now_iso(), "lama": lama}
+            catatan.append(f"{i.get('sku')} {rupiah(lama)} → {rupiah(i['contract_price'])}" if abs(lama - i["contract_price"]) > 0.005 else f"{i.get('sku')} tetap {rupiah(lama)}")
+        kini, plafon = sum(float(i["contract_qty"]) * float(i["contract_price"]) for i in baris), float(b.get("contract_value_cap") or 0)
+        if abs(plafon - dulu) <= 1:   # nilai kontraknya dulu dihitung dari harga itu
+            plafon = round(kini, 2)
+        await db.purchase_orders.update_one({"id": blanket_id}, {
+            "$set": {"contract_items": baris, "contract_value_cap": plafon, "total_amount": plafon, "grand_total": plafon, "updated_at": now_iso()},
+            "$push": {"timeline": timeline_entry("price_confirmed", "Harga kontrak dipastikan", actor.get("name", "Admin"), "; ".join(catatan))}})
+    baru = await db.purchase_orders.find_one({"id": blanket_id}, {"_id": 0})
+    return {**safe_doc(baru), **await recompute_blanket_drawdown(baru, persist=True)}
 
 
 async def prepare_call_off(blanket_id: str, payload, actor: Dict[str, Any]) -> Dict[str, Any]:
@@ -311,6 +371,10 @@ async def prepare_call_off(blanket_id: str, payload, actor: Dict[str, Any]) -> D
                 detail=f"Item {ci['sku']}: satuan call-off '{co_unit}' harus sama dengan "
                        f"satuan kontrak '{ci['unit']}'.")
         price = float(it.price or 0)
+        if (price <= 0 or abs(price - float(ci["contract_price"])) <= 0.01) and await harga_ragu(ci, await db.products.find_one({"id": it.product_id}, {"_id": 0}) or {}):
+            raise HTTPException(status_code=409, detail={"code": "HARGA_KONTRAK_RAGU", "product_id": it.product_id, "message": (
+                f"Harga {ci['sku']} di kontrak {blanket.get('po_number')} sama persis dengan harga jualnya. Pastikan dulu harga belinya di layar Kontrak Pembelian, "
+                "lalu tarik lagi.")})
         if price <= 0:
             price = float(ci["contract_price"])
         elif abs(price - float(ci["contract_price"])) > 0.01:  # 3.b override
@@ -338,7 +402,7 @@ async def prepare_call_off(blanket_id: str, payload, actor: Dict[str, Any]) -> D
         items=out_items,
         expected_delivery_date=payload.expected_delivery_date or "",
         notes=payload.notes or "", route_reason=(getattr(payload, "route_reason", "") or "").strip(),
-        over_reason=payload.over_reason, supplier_reason=payload.supplier_reason, separate_reason=payload.separate_reason,
+        over_reason=payload.over_reason, supplier_reason=payload.supplier_reason,
         created_by=payload.created_by or actor.get("name", "Admin"),
         entity_id=blanket.get("entity_id", ""),
         order_discount_percent=float(payload.order_discount_percent or 0),
@@ -435,7 +499,7 @@ async def list_blankets(entity_id: str = None,
         b["contract_status"] = draw["contract_status"]
         b["call_off_count"] = draw["call_off_count"]
         out.append(b)
-    return out
+    return await tandai_ragu(out)
 
 
 async def close_blanket(blanket_id: str, reason: str, actor: Dict[str, Any]) -> Dict[str, Any]:
