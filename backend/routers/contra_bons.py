@@ -187,7 +187,7 @@ async def get_contra_bon(cb_id: str, request: Request) -> Dict[str, Any]:
     except cbs.ContraBonError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     dec = await cbs.decorate(cb)
-    return dec if await _boleh_nominal(actor, dec) else redact_contra_bon(dec)
+    return {**dec, "akibat_tarik": await cbs.akibat_tarik(cb, actor)} if await _boleh_nominal(actor, dec) else redact_contra_bon(dec)
 
 
 @router.get("/contra-bons/{cb_id}/receipt")

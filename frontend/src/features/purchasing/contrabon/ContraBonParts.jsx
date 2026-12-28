@@ -97,7 +97,7 @@ export function BillsSection({ cb, canDecide, onDecide, perms }) {
   );
 }
 
-export function DeductionsSection({ cb, canEdit, onAdd, onRemove, busy, canTarik = false, onTarik }) {
+export function DeductionsSection({ cb, canEdit, onAdd, onRemove, busy, canTarik = false, onTarik, akibatTarik = {} }) {
   const rows = cb.deductions || [];
   const ditarik = cb.deductions_ditarik || [];
   return (
@@ -135,6 +135,9 @@ export function DeductionsSection({ cb, canEdit, onAdd, onRemove, busy, canTarik
                     {d.applied_at ? " · sudah mengurangi tagihan" : ""}
                   </p>
                   {d.note && <p className="text-fs-12 text-kn-text-2">{d.note}</p>}
+                  {canTarik && d.applied_at && akibatTarik[d.id] && (
+                    <p className="text-fs-12 text-kn-warning-text" data-testid={`cb-akibat-tarik-${d.id}`}>{akibatTarik[d.id]}</p>
+                  )}
                 </div>
                 {canEdit && !d.applied_at && (
                   <button className="link-button" style={{ color: "var(--kn-danger-text)" }}

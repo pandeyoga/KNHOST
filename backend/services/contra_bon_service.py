@@ -1409,9 +1409,17 @@ async def approve(cb_id: str, actor: Dict[str, Any],
         raise ContraBonError(res["message"])
     # KF-T6 — pembuat ≠ penyetuju dari `kontrol.kontrabon.*` (satu pembantu, 403). PP-13 — yang menaikkan nilainya sesudah disetujui juga
     # tidak menyetujui kenaikannya sendiri.
+    from fastapi import HTTPException
+
     from services import dual_control as _dc
-    await _dc.tolak_bila_pelaku_sama("kontrabon", cb, actor, cb.get("entity_id", ""), nominal=float(net or 0),
-                                     pengaju=[x for x in (cb.get("created_by_id"), *_penaik_nilai(cb, net)) if x])
+    penaik = [x for x in _penaik_nilai(cb, net) if x]
+    try:
+        await _dc.tolak_bila_pelaku_sama("kontrabon", cb, actor, cb.get("entity_id", ""), nominal=float(net or 0),
+                                         pengaju=[x for x in (cb.get("created_by_id"), *penaik) if x])
+    except HTTPException as exc:
+        if actor.get("id") in penaik and actor.get("id") != cb.get("created_by_id"):
+            raise HTTPException(status_code=403, detail=_dc.pesan_tolak("kontrabon", PESAN_PENAIK)) from exc
+        raise
     cb["status"] = "approved"
     cb["approved_at"] = now_iso()
     cb["approved_by"] = actor.get("name", "")
@@ -1630,7 +1638,28 @@ async def _periksa_pembalik_kas(txn: Dict[str, Any], entity_id: str, tgl: str) -
 
 PESAN_SETUJU_LAGI = ("Nilai bersih kontrabon {nomor} sekarang {baru}, lebih besar dari yang disetujui ({lama}). Kontrabonnya kembali menunggu persetujuan; "
                      "bayar sesudah disetujui lagi.")
+PESAN_PENAIK = "Anda yang menaikkan nilainya dengan melepas potongannya"
 PESAN_TARIK = "Alasan menarik potongan wajib diisi (minimal 5 huruf)."
+
+
+async def akibat_tarik(cb: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, str]:
+    """PP-13 — untuk tiap potongan yang bisa ditarik: kalimat akibatnya sebelum tombolnya ditekan, "" bila tidak perlu disetujui lagi. Siapa yang
+    boleh menyetujui dibaca dari Aturan Persetujuan dan aturan orang kedua yang sama dengan `approve`."""
+    from services import approval_policy_service as _aps
+    from services import dual_control as _dc
+    kini, out = recompute(dict(cb)), {}
+    for d in cb.get("deductions") or []:
+        if not (d.get("applied_at") or (potongan_sudah_diterapkan(cb) and not d.get("sesudah_bayar"))):
+            continue
+        baru = _round(kini["totals"]["net_payable"] + _round(d.get("amount")))
+        if cb.get("status") not in ("approved", "scheduled_payment", "paid", "verified") or baru <= nilai_disetujui(cb) + EPS:
+            out[d["id"]] = ""
+            continue
+        siapa = await _aps.who_can_decide("contra_bon_approve", cb.get("entity_id") or None, baru)
+        dc = await _dc.periksa("kontrabon", cb, actor, cb.get("entity_id", ""), nominal=baru, pengaju=[actor.get("id") or actor.get("name")])
+        out[d["id"]] = (f"Bila ditarik, nilai bersihnya menjadi {_rp(baru)} dan sisanya baru bisa dibayar sesudah kontrabon ini disetujui lagi oleh "
+                        f"{' atau '.join(siapa) or 'pemegang akses menyetujui kontrabon'}" + (", selain Anda dan pembuatnya." if dc["ditolak"] else "."))
+    return out
 
 
 async def tarik_potongan(cb_id: str, ded_id: str, payload: Dict[str, Any], actor: Dict[str, Any],

@@ -50,6 +50,15 @@ export default function ContraBonDetailPanel({ cb, meta, currentUser, entityLabe
   const [err, setErr] = useState("");
   const [modal, setModal] = useState("");            // deduction|pay|schedule|dispute|cancel
   const [decideOn, setDecideOn] = useState(null);
+  // PP-13 — akibat menarik tiap potongan (perlu disetujui lagi, oleh siapa), dinilai server untuk pembacanya; dimuat ulang tiap kontrabonnya berubah.
+  const [akibatTarik, setAkibatTarik] = useState({});
+  const adaDiterapkan = (cb.deductions || []).some((d) => d.applied_at);
+  useEffect(() => {
+    if (!adaDiterapkan) { setAkibatTarik({}); return undefined; }
+    let hidup = true;
+    axios.get(`${API}/contra-bons/${cb.id}`).then((r) => { if (hidup) setAkibatTarik(r?.data?.akibat_tarik || {}); }).catch(() => {});
+    return () => { hidup = false; };
+  }, [cb.id, cb.version, adaDiterapkan]);
   const [receipt, setReceipt] = useState(null);
   const [loadingReceipt, setLoadingReceipt] = useState(false);
   // PK-12 — aksi alur (ajukan/verifikasi/setujui) & hapus potongan: satu niat per aksi = satu Idempotency-Key.
@@ -116,7 +125,7 @@ export default function ContraBonDetailPanel({ cb, meta, currentUser, entityLabe
       title: `Tarik potongan ${formatCurrency(d.amount)}?`,
       message: `${d.label} ${d.ref_number || ""} tersedia lagi untuk dokumen lain, dan hutang tagihannya terbuka lagi sebesar potongan ini`
         + `${d.posts_gl ? "; jurnalnya dibalik" : ""}. Pembayaran yang sudah keluar tetap berlaku.`
-        + (d.payment_intent_id ? "" : " Nilai bersihnya naik, jadi sisanya baru bisa dibayar sesudah kontrabon ini disetujui lagi."),
+        + (akibatTarik[d.id] ? ` ${akibatTarik[d.id]}` : ""),
       reasonLabel: "Alasan menarik (min. 5 karakter)", reasonRequired: true, reasonMinLength: 5,
       confirmLabel: "Tarik potongan", danger: true, testId: "cb-tarik-confirm",
     });
@@ -277,7 +286,7 @@ export default function ContraBonDetailPanel({ cb, meta, currentUser, entityLabe
         <BillsSection cb={cb} canDecide={canEdit} onDecide={(e) => setDecideOn(e)} perms={currentUser?.permissions} />
 
         <DeductionsSection cb={cb} canEdit={canEdit} busy={busy}
-          onAdd={() => setModal("deduction")} onRemove={removeDeduction} canTarik={canVoidPay} onTarik={tarikPotongan} />
+          onAdd={() => setModal("deduction")} onRemove={removeDeduction} canTarik={canVoidPay} onTarik={tarikPotongan} akibatTarik={akibatTarik} />
 
         <DecisionsSection cb={cb} />
 

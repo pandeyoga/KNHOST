@@ -699,6 +699,12 @@ async def pay_payable(*, kind: str, target_id: str, actor: Dict[str, Any], amoun
     else:
         plan = await _plan_contra_bon(doc, amount, paid_at, bank_account_id, method, iid, actor, potongan_uang_muka, alasan_potongan,
                                       potongan_nota_debit)
+    if _r(((plan.get("potongan") or {}).get("nota") or {}).get("nominal")) > EPS:
+        from services.nota_debit_service import periksa_bulan_potong
+        try:
+            await periksa_bulan_potong(plan["entity_id"], paid_at)
+        except HTTPException as exc:
+            raise ApPaymentError(str(exc.detail), exc.status_code) from exc
     await _id_pesanan_baru(plan)
 
     # 2. NIAT — klaim dokumen sasaran lalu sisip niat

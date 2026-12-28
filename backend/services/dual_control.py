@@ -138,8 +138,9 @@ def pelaku_sama(dokumen: Dict[str, Any], aktor: Dict[str, Any],
     return bool(mine and theirs and (mine & theirs))
 
 
-def pesan_tolak(aksi: str) -> str:
-    return (f"{_aksi(aksi)['label']} harus diputuskan orang lain: Anda yang mengajukannya. Minta rekan yang "
+def pesan_tolak(aksi: str, sebab: str = "") -> str:
+    """`sebab` — kenapa orang ini tidak boleh memutus, bila bukan karena ia yang mengajukan (mis. ia yang menaikkan nilainya)."""
+    return (f"{_aksi(aksi)['label']} harus diputuskan orang lain: {sebab or 'Anda yang mengajukannya'}. Minta rekan yang "
             f"berwenang. Admin dapat mengubah aturan ini di {LETAK_PENGATURAN}.")
 
 
