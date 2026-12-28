@@ -9,12 +9,14 @@ import MoneyInput from "../../components/MoneyInput";
 import { isianBerubah } from "../../utils/simpanUsang";
 import { catalogApi, catalogError } from "./catalogApi";
 import HargaPokok from "./HargaPokok";
+import GantiHargaBarang from "../sales/GantiHargaBarang";
+import { formatCurrency } from "../../utils/formatters";
 import PilihBagian, { usePilihBagian } from "./etalase/PilihBagian";
 import { isIndukKodeBaru, kunciPilihan, pratinjauKodeVarian, varianMilik } from "./kodeProduk";
 import PemasokVarian, { usePemasokVarian } from "./PemasokVarian";
 const TAX_TREATMENTS = [{ value: "kena", label: "Kena PPN" }, { value: "dibebaskan", label: "Dibebaskan" }, { value: "tidak_dipungut", label: "Tidak dipungut" }];
-export const VariantEditor = ({ product, template, onClose, onSaved, bolehSorot = false, bagian = "" }) => {
-  const isiDari = (product) => ({ name: product?.name || template.name, sku: product?.sku || "", price: product?.price ?? template.base_price ?? 0, description: product?.description || template.description || "", status: product?.status || "active", source_name: product?.source_name || "", source_color: product?.source_color || "",
+export const VariantEditor = ({ product, template, onClose, onSaved, bolehSorot = false, bagian = "", permissions }) => {
+  const isiDari = (product) => ({ name: product?.name || template.name, sku: product?.sku || "", ...(product?.id ? {} : { price: template.base_price ?? 0 }), description: product?.description || template.description || "", status: product?.status || "active", source_name: product?.source_name || "", source_color: product?.source_color || "",
     // TX-T1 (K-33) — disimpan & ditampilkan, BELUM dipakai mesin (PPN per barang di luar lingkup; L5).
     tax_treatment: product?.tax_treatment || "kena", tax_item_code: product?.tax_item_code || "" });
   const [f, setF] = useState(() => isiDari(product));
@@ -42,11 +44,11 @@ export const VariantEditor = ({ product, template, onClose, onSaved, bolehSorot 
       ? pratinjauKodeVarian(template, [{ warna: options.color || "", grade: gradeLabel }], pemasok.pilihan)[0] : "";
   // Dibuka dari "Isi harga" atau dari layar yang tertahan harga pokoknya: langsung ke isian itu, bukan ke isian pertama.
   useEffect(() => {
-    const tuju = { harga: "variant-price", hpp: "hpp-perkiraan" }[bagian];
+    const tuju = { harga: product ? "variant-ganti-harga" : "variant-price", hpp: "hpp-perkiraan" }[bagian];
     if (!tuju) return undefined;
-    const t = setTimeout(() => { const el = document.querySelector(`[data-testid="${tuju}"]`) || document.querySelector('[data-testid="variant-price"]'); el?.scrollIntoView?.({ block: "center" }); el?.focus?.({ preventScroll: true }); }, bagian === "hpp" ? 700 : 120);
+    const t = setTimeout(() => { const el = document.querySelector(`[data-testid="${tuju}"]`) || document.querySelector('[data-testid="variant-price"], [data-testid="variant-ganti-harga"]'); el?.scrollIntoView?.({ block: "center" }); el?.focus?.({ preventScroll: true }); }, bagian === "hpp" ? 700 : 120);
     return () => clearTimeout(t);
-  }, [bagian]);
+  }, [bagian]); // eslint-disable-line react-hooks/exhaustive-deps
   const jalan = useRef(false), dibuat = useRef(null);   // `dibuat`: SKU sudah lahir tetapi langkah sesudahnya gagal; menekan Simpan lagi mengirim yang dibetulkan sejak itu, bukan SKU kedua
   const [lahirSku, setLahirSku] = useState("");
   const save = async () => {
@@ -54,7 +56,8 @@ export const VariantEditor = ({ product, template, onClose, onSaved, bolehSorot 
     setError(""); usang.lupakan();
     if (!String(f.name || "").trim() || (!kodeOtomatis && !product && !String(f.sku || "").trim())) { setError(kodeOtomatis || product ? "Nama varian wajib diisi." : "Kode SKU dan nama varian wajib diisi."); return; }
     if (pemasok.kurang) { setError(pemasok.kurang); return; }
-    const ubah = product?.id ? usang.susun({ ...f, ...(kira === undefined ? {} : { hpp_perkiraan: kira }) }) : null;
+    const { price: _harga, ...tanpaHarga } = f;   // A13 — harga SKU yang sudah ada tidak dikirim dari sini
+    const ubah = product?.id ? usang.susun({ ...tanpaHarga, ...(kira === undefined ? {} : { hpp_perkiraan: kira }) }) : null;
     jalan.current = true; setBusy(true);
     try {
       let body = { ...f, ...(kira === undefined ? {} : { hpp_perkiraan: kira }) };
@@ -89,7 +92,10 @@ export const VariantEditor = ({ product, template, onClose, onSaved, bolehSorot 
         {product && <p data-testid="variant-identity" className="mt-2 text-fs-12 text-kn-text-2">{product.spec_id ? "Warna dan grade mengikuti spesifikasi R&D, jadi tidak diubah di sini." : "Warna dan grade membentuk kodenya, jadi tetap. Warna lain dibuat sebagai varian baru."}</p>}
       </Bagian>
       <Bagian judul="Harga dan status">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><label className={lbl}>Harga jual dasar per {template.base_unit || product?.base_unit || "satuan"}<div className="mt-1"><MoneyInput testId="variant-price" className="field" value={f.price} onChange={v => set("price", v)} /></div></label><label className={lbl}>Status<KNSelect data-testid="variant-status" className="field mt-1" value={f.status} options={[{ value: "active", label: "Aktif" }, { value: "inactive", label: "Nonaktif" }]} onValueChange={v => set("status", v)} /></label></div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{product
+          ? <div className={lbl}>Harga jual<p className="mt-1 flex min-h-9 flex-wrap items-center gap-2 text-fs-14 font-normal" data-testid="variant-price-tetap">{Number(product.price) > 0 ? `${formatCurrency(product.price)} per ${product.base_unit || template.base_unit || "satuan"}` : "Belum diisi"}
+            <GantiHargaBarang productId={product.id} permissions={permissions} testId="variant-ganti-harga" onSaved={() => onSaved(product.id)} /></p></div>
+          : <label className={lbl}>Harga jual per {template.base_unit || "satuan"}<div className="mt-1"><MoneyInput testId="variant-price" className="field" value={f.price} onChange={v => set("price", v)} /></div><span className="mt-1 block font-normal text-kn-text-2">Berlaku di semua PT. Sesudah SKU-nya dibuat, harganya diganti di Harga per PT.</span></label>}<label className={lbl}>Status<KNSelect data-testid="variant-status" className="field mt-1" value={f.status} options={[{ value: "active", label: "Aktif" }, { value: "inactive", label: "Nonaktif" }]} onValueChange={v => set("status", v)} /></label></div>
         {product?.id && <div className="mt-3 empty:hidden"><HargaPokok productId={product.id} nilai={kira} onChange={setKira} onTerbaca={setKiraTerbaca} /></div>}
       </Bagian>
       <Bagian judul="Versi pemasok" ket="nama dan warna asal pabrik" testId="variant-supplier-alias">

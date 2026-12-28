@@ -70,9 +70,16 @@ async function askReject({ title, message, testId }) {
 const orderTitle = (verb, o) => `${verb} ${o?.number || "pesanan khusus"}${o?.customer_name ? ` · ${o.customer_name}` : ""}`;
 const priceTitle = (verb, p) => `${verb} harga khusus${p?.customer_name ? ` · ${p.customer_name}` : ""}`;
 
+/** PG-023 — kredit toko yang tertahan disebut sebelum disetujui, dari pintu mana pun; desain dan samplenya belum telanjur dikerjakan. */
+async function peringatanKredit(order, api) {
+  let s = order?.syarat_bayar;
+  if (!s) { try { s = (await api.get(`${API}/special-orders/${order.id}`))?.data?.syarat_bayar; } catch { s = null; } }
+  return s?.kredit?.tertahan ? `${s.kredit.sebab || "Kredit toko ini tertahan."} Pesanan penjualannya belum bisa dibuat sampai itu beres.` : "";
+}
+
 /** Setujui Pesanan Khusus (PO Custom). → `{ data, message }` | null (batal). */
 export async function approveSpecialOrder(order, { defaultNote = "", testId = "sord-approve-dialog", api = axios } = {}) {
-  const note = await askApprove({ title: orderTitle("Setujui", order), message: orderMessage(order), testId });
+  const note = await askApprove({ title: orderTitle("Setujui", order), message: [orderMessage(order), await peringatanKredit(order, api)].filter(Boolean).join(". "), testId });
   if (note === null) return null;
   const res = await api.post(`${API}/special-orders/${order.id}/approve`, { notes: note.trim() || defaultNote });
   return { data: res.data, message: specialOrderApprovedText(res.data) };

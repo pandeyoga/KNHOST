@@ -401,6 +401,12 @@ STATIK=(
   # (CBD lunas, DP masuk, tidak menunggak) = MERAH, di jalur mana pun.
   "guard:syarat_kirim SELF-TEST (bukti-merah dua arah, 19 kasus)|python scripts/guardrails/verify_syarat_kirim.py --self-test"
   "guard:syarat_kirim (INV-SYARAT-KIRIM-01, syarat bayar sebelum tugas gudang dan surat jalan)|python scripts/guardrails/verify_syarat_kirim.py"
+  # PP-08/PP-09 — INV-HARGA-JUAL-01. Harga jual yang ditulis di luar pintunya, urutan harga kedua, atau pengganti harga yang menulis pesanan = MERAH.
+  "guard:harga_jual SELF-TEST (bukti-merah dua arah, 12 kasus)|python scripts/guardrails/verify_harga_jual.py --self-test"
+  "guard:harga_jual (INV-HARGA-JUAL-01, harga yang disimpan adalah harga yang dipakai)|python scripts/guardrails/verify_harga_jual.py"
+  # PP-10 — INV-SYARAT-TOKO-01. Pintu pesanan yang tidak membaca termin dan PPN tokonya = MERAH.
+  "guard:syarat_toko SELF-TEST (bukti-merah dua arah, 5 kasus)|python scripts/guardrails/verify_syarat_toko.py --self-test"
+  "guard:syarat_toko (INV-SYARAT-TOKO-01, termin dan PPN pesanan dari tokonya)|python scripts/guardrails/verify_syarat_toko.py"
   # PP-12 — INV-ISI-TAGIHAN-01. Cara mencatat tagihan yang baru (foto, Tanya KN, impor) tidak boleh punya pemeriksaan sendiri.
   "guard:isi_tagihan SELF-TEST (tiap aturan bisa memerah, kode benar tidak dituduh)|python scripts/guardrails/verify_isi_tagihan.py --self-test"
   "guard:isi_tagihan (INV-ISI-TAGIHAN-01, isi tagihan pemasok satu pemeriksa)|python scripts/guardrails/verify_isi_tagihan.py"

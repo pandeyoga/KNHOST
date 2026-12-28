@@ -599,3 +599,14 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   apa pun itu lewat lonceng, juga bila servernya mati dan diteruskan penyapu. Pindaian opname hanya dijawab `duplicate` bila memang tersimpan.
   Pemeriksa: `scripts/guardrails/verify_bacaan_lengkap.py` (+ `--self-test`, `--lapor`). Uji: `tests_mem/test_GB_G5-D_batas.py`,
   `tests/test_bp_PP05_bacaan_lengkap_mongo.py`, `tests/test_bp_PP05_opname_besar_mongo.py` (MongoDB asli).
+- **INV-HARGA-JUAL-01 — harga jual yang disimpan adalah harga yang dipakai, dan mengganti harga tidak menyentuh pesanan** (PP-08, PP-09, 28 Des 2026). Urutannya satu:
+  harga khusus yang disetujui, harga pelanggan, harga PT, harga umum. "Yang mana berlaku" di antara dua harga selapis hanya diputus `services/harga_masa.py` (hari mulai berlaku WIB,
+  lalu yang ditetapkan terakhir). Harga PT dan harga umum hanya diganti `pricelist_service` (satu PT, atau semua PT sekaligus), harga satu toko hanya `customer_price_service`; harga di kartu
+  barang dan di impor barang hanya dipakai saat barangnya lahir. Semua penulis pesanan memakai `customer_price_service.untuk_pesanan`, dan layar yang
+  menampilkan harga sebelum memesan memakai `harga_baris` (jumlah, satuan, dan pembulatan yang sama); harga, termin, atau PPN yang berubah selagi keranjang terbuka ditanyakan
+  dulu (`HARGA_BERUBAH`, `SYARAT_BERUBAH`). "Semua PT" dan impor memakai satu giliran per barang beserta penandanya: yang kalah cepat diberi tahu. Harga di bawah modal minta alasan. Pesanan yang sudah ada hanya berubah lewat Ubah pesanan: `config_impact_service` (Koreksi Harga lama) dihapus.
+  Pemeriksa: `scripts/guardrails/verify_harga_jual.py`. Uji: `tests_mem/test_PP08_harga_jual.py`, `tests_mem/test_PP08_tinjauan.py`, `tests_mem/test_PP09_koreksi_harga.py`, `tests/test_bp_PP08_harga_bersamaan_mongo.py` (MongoDB asli).
+- **INV-SYARAT-TOKO-01 — termin dan PPN pesanan diambil dari tokonya di semua pintu, lalu tersimpan di pesanannya** (PP-10, 28 Des 2026). Diputus satu fungsi,
+  `services/cara_bayar_toko.py`: termin kredit toko, cara bayar di kartu toko, termin bawaan PT, lalu yang diizinkan; sumbernya disimpan (`payment_term_source`, `tax_source`) dan yang bukan dari
+  tokonya disebut kalimatnya (`payment_term_note`). Tanda "tanpa PPN" di kartu toko diubah pemegang `order.tax_override` beserta alasannya. Pesanan Khusus menyimpan termin dan PPN sejak dibuat
+  (`services/special_order_bayar.py`), diperiksa lagi sebelum harganya dikunci. Pemeriksa: `scripts/guardrails/verify_syarat_toko.py`. Uji: `tests_mem/test_PP10_syarat_toko.py`.

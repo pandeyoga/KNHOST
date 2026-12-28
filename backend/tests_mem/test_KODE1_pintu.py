@@ -353,7 +353,7 @@ async def test_identitas_varian_berkode_baru_dikunci(klien, kepala_admin, db, ma
     # Warna varian berkode baru tidak bisa diganti (kode -001 = Merah selamanya); isian lain boleh.
     r = await klien.patch(f"/api/products/{v['id']}", headers=kepala_admin, json={"data": {"color": "Biru"}})
     assert r.status_code == 409 and _galat(r) == "IDENTITAS_VARIAN_TETAP", r.text
-    r = await klien.patch(f"/api/products/{v['id']}", headers=kepala_admin, json={"data": {"price": 12345}, "dilihat": {"price": v.get("price")}})   # P1-C — isian uang wajib membawa nilai yang dilihat
+    r = await klien.patch(f"/api/products/{v['id']}", headers=kepala_admin, json={"data": {"description": "Kain merah"}})
     assert r.status_code == 200 and r.json()["sku"] == v["sku"] and r.json()["nomor_warna"] == 1, r.text
     # SKU lama tidak bisa ditautkan ke induk berkode baru (keluarga berkode baru hanya berisi kode dari sistem).
     await db.product_templates.insert_one({"id": "tpl_k1_lama_id", "name": "Lama ID", "sku_prefix": "KNWVN0077",
@@ -480,9 +480,9 @@ async def test_impor_csv_baris_baru_dapat_kode(klien, kepala_admin, db, master):
     assert (await db.product_templates.find_one({"id": biru["template_id"]}))["name"] == "Katun K1"
     # Baris ber-SKU lama / kode lama memperbarui produk itu; SKU tidak berubah.
     ada = await db.products.find_one({"id": "prod_k1_imp_ada"}, {"_id": 0})
-    assert (ada["sku"], ada["price"]) == ("KNWVN0055-NVY", 99000), ada
+    assert (ada["sku"], ada["name"], ada["price"]) == ("KNWVN0055-NVY", "Ada diperbarui", 1.0), ada   # PP-08 (A13): impor barang tidak mengganti harga yang ada
     lama = await db.products.find_one({"id": "prod_k1_imp_lama"}, {"_id": 0})
-    assert (lama["sku"], lama["price"], lama["color"]) == (f"CS-IM{YY}000777-L-ABC-001", 77000, "Hijau"), lama
+    assert (lama["sku"], lama["price"], lama["color"]) == (f"CS-IM{YY}000777-L-ABC-001", 1.0, "Hijau"), lama
     assert not await db.products.find_one({"sku": {"$in": ["NGARANG-01", "TMP-K1LAMA-A"]}})
     assert {k["sku"] for k in hasil["kode_baru"]} == {rayon["sku"], biru["sku"], kuning["sku"]}, hasil["kode_baru"]
 

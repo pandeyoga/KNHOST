@@ -7,10 +7,10 @@ import { formatCurrency, formatQty } from "../../utils/formatters";
 import { SAMPLE_KINDS, sampleLimit } from "../../utils/sampleOrder";
 import { tampilAngka } from "../../utils/decimalInput";
 
-const SRC = { master_sampel: "master harga sample", harga_daftar: "harga daftar", manual_sampel: "harga manual" };
+const SRC = { master_sampel: "master harga sample", harga_daftar: "harga jual toko ini", manual_sampel: "harga manual" };
 
 /** §3-C — baris "Jual sebagai sample" di checkout: quote harga sample + saran roll FIFO + harga manual. */
-export function SampleLineFields({ item, onUpdateSample, billing = "", onToggleSample }) {
+export function SampleLineFields({ item, onUpdateSample, billing = "", onToggleSample, customerId = "", entityId = "" }) {
   const pid = item.product.id;
   const unit = item.product.base_unit || "meter";
   const len = Number(item.quantity || 0);
@@ -19,11 +19,11 @@ export function SampleLineFields({ item, onUpdateSample, billing = "", onToggleS
   useEffect(() => {
     if (!(len > 0)) { setQuote(null); return undefined; }
     let cancelled = false;
-    const t = setTimeout(() => axios.get(`${API}/sample-quote`, { params: { product_id: pid, length: len } })
+    const t = setTimeout(() => axios.get(`${API}/sample-quote`, { params: { product_id: pid, length: len, customer_id: customerId, entity_id: entityId } })
       .then((r) => { if (cancelled) return; setQuote(r.data); setErr(""); onUpdateSample(pid, { sample_unit_price: Number(r.data.price_per_unit || 0), sample_source: r.data.source, suggested_roll_no: r.data.suggested_roll?.roll_no || "" }); })
       .catch(() => { if (!cancelled) setErr("Harga sample tidak bisa dimuat."); }), 300);
     return () => { cancelled = true; clearTimeout(t); };
-  }, [pid, len]); // eslint-disable-line
+  }, [pid, len, customerId, entityId]); // eslint-disable-line
   const manual = item.sample_price;
   const effective = Number(manual) > 0 ? Number(manual) : Number(quote?.price_per_unit || 0);
   const isFree = billing === "free";

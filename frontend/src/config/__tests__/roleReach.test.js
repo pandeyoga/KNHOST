@@ -157,7 +157,8 @@ export const ROLE_REACH_ADDITIONS = {
   // (dulu sub-tab CRM; Admin Sales mewarisi menu sales).
   // MP-T4a (K-66, pemilik 16 Nov) — MD mencatat kain diteruskan langsung mitra → mitra (`makloon_order.forward`) dan
   // MP-T5c (K-77) MD membeli bahan: tab Pembelian › Order Makloon untuk MD (layar sudah ada; izin baca sudah dipegang).
-  md: ["makloon-orders", ...G2F_STOK_MITRA, ...G5D_PERKIRAAN, ...G5B_ETALASE],
+  // PP-08 (A13, pemilik 28 Des) — MD mendapat menu Harga per PT: satu-satunya tempat mengganti harga jual (`pricelist.manage` sudah dipegangnya).
+  md: ["pricelist", "makloon-orders", ...G2F_STOK_MITRA, ...G5D_PERKIRAAN, ...G5B_ETALASE],
   sales: ["finance-cases", "collection-worklist", "sales-performance", ...G7L1_CRM, ...G4E_PENJUALAN_SAYA, ...G5A_DASBOR, ...G8A_EKATALOG, ...G5D_PERKIRAAN,
     ...PLB12_PERGERAKAN, ...BSK9_BARANG_BS, ...RQC13_KIRIMAN, ...RQC13_KLAIM],
   sales_admin: ["finance-cases", "collection-worklist", "sales-performance", ...G7L1_KUNJUNGAN, ...G7L1_CRM, ...KMT3_LEMBAR, ...G4E_PENJUALAN_SAYA, ...G5A_DASBOR, ...G8A_EKATALOG,

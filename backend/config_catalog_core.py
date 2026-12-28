@@ -439,6 +439,24 @@ E("pricelist.customer_price_tolerance_pct", group="penjualan", section="harga", 
   consumers=("services/price_guard_service.py",),
   related=("pricelist.customer_price_approval",), risk="medium")
 
+E("pricelist.ingat_harga_pt_hari", group="penjualan", section="harga", type="int", default=7, min=0, max=365, step=1, unit="hari",
+  scopes=("global", "entity"), permission=("settings", "manage"), bertanggal=False,
+  label="Harga PT lama masih menjadi pembanding",
+  help="Sesudah harga PT diturunkan, harga pelanggan tetap dibandingkan dengan harga PT sebelumnya selama sekian hari. 0 = langsung memakai "
+       "harga PT yang baru.",
+  impact="Mencegah harga pelanggan lolos tanpa persetujuan karena harga PT diturunkan sebentar lalu dikembalikan.",
+  example="Harga PT turun dari Rp 40.000 ke Rp 20.000 hari ini, harga pelanggan Rp 21.000 tetap menunggu persetujuan selama 7 hari",
+  consumers=("services/price_guard_service.py",),
+  related=("pricelist.customer_price_approval",), risk="medium")
+
+E("pricelist.batas_ubahan_wajar_pct", group="penjualan", section="harga", type="pct", default=50.0, min=0, max=1000, step=5, unit="%",
+  scopes=("global", "entity"), permission=("settings", "manage"), bertanggal=False,
+  label="Perubahan harga impor yang tidak wajar",
+  help="Impor harga yang naik atau turun lebih dari angka ini berhenti dulu dan menampilkan barisnya untuk diperiksa. 0 = tidak diperiksa.",
+  impact="Menahan salah kolom di berkas harga sebelum dipakai pesanan.",
+  example="Rp 25.000 menjadi Rp 180 (turun 99%) → impor berhenti dan menampilkan barisnya",
+  consumers=("services/pricelist_service.py",), risk="low")
+
 E("commission.strategy", group="penjualan", section="komisi", type="enum", default="per_sku",
   options=({"value": "per_sku", "label": "Per SKU (tarif per barang)"},
            {"value": "achievement_tiered", "label": "Berjenjang dari pencapaian target"}),

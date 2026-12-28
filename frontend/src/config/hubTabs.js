@@ -54,14 +54,11 @@ export const HUB_TABS = {
     { view: "md-categories",     label: "Kategori",              roles: ["admin", "manager"] },
     { view: "color-library",     label: "Pustaka Warna",         roles: ["admin", "manager"] },
     { view: "md-uoms",           label: "Satuan & Konversi",     roles: ["admin", "manager"] },
-    // Harga: dua lapis dalam SATU tempat — harga per PT lalu harga khusus pelanggan.
+    // Harga: dua lapis dalam SATU tempat — harga per PT lalu harga khusus pelanggan. MD dan Finance memegang izinnya (`roles.js`, PP-08 A13).
     { view: "pricelist",         label: "Harga per PT",          roles: ["admin", "manager"] },
     { view: "cs-price-list",     label: "Harga per Pelanggan",   roles: ["admin", "manager", "sales"] },
     { view: "internal-prices",   label: "Harga Internal Antar-PT", roles: ["admin"] },
-    // Fase 3 · P2 (P16-K1) — Koreksi Harga & Daftar Dampak (dulu tab di Pusat Pengaturan). Manajer: pratinjau dampak
-    // (server: product.view); menerapkan tetap product.update.
-    // PRODUK-1 (28 Des, INV-UI-13) — dibuka dari Harga per PT (tombol "Koreksi harga"), jadi tabnya tidak tampil bagi yang boleh membuka
-    // keduanya; peran yang hanya punya izin produk tetap mendapat tabnya sendiri. Hub ini paling banyak tujuh tab.
+    // PP-09 (A13) — Koreksi Harga = Harga per PT; alamat dan pencarian menunya tetap jalan. Hub ini paling banyak tujuh tab.
     { view: "price-corrections", label: "Koreksi Harga",         roles: ["admin", "manager"], lebur: "pricelist" },
   ],
   "sourcing": [

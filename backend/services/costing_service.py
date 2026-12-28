@@ -209,12 +209,21 @@ def _wac_result(product_id: str, entity_id: Optional[str], product: Dict[str, An
     return result
 
 
+async def _berharga_pt(produk: List[Dict[str, Any]], entity_id: Optional[str]) -> List[Dict[str, Any]]:
+    """PG-086 — margin satu PT memakai harga jual PT itu. Tanpa PT (Semua PT) = harga umum."""
+    if not entity_id or entity_id == "all" or not produk:
+        return produk
+    from services import pricelist_service
+    harga = await pricelist_service.resolve_many(entity_id, [p["id"] for p in produk], {p["id"]: p for p in produk})
+    return [{**p, "price": harga[p["id"]]["price"]} for p in produk]
+
+
 async def wac_all(entity_id: Optional[str] = None) -> List[Dict[str, Any]]:
     """WAC seluruh produk aktif (untuk tabel margin / laporan)."""
     from services.muat_data import per_kelompok
     out: List[Dict[str, Any]] = []
     async for kelompok in per_kelompok(db.products.find({"status": "active"}, _WAC_PRODUK)):   # G5-D — semua barang
-        out.extend((await wac_for_products(kelompok, entity_id=entity_id)).values())
+        out.extend((await wac_for_products(await _berharga_pt(kelompok, entity_id), use_cache=False, entity_id=entity_id)).values())
     out.sort(key=lambda x: x["name"])
     return out
 
@@ -234,7 +243,7 @@ async def ringkasan_wac(entity_id: Optional[str] = None, batas_rendah: float = 1
     from services.muat_data import per_kelompok
     n, jumlah, ber_margin, rendah, tanpa, kategori = 0, 0.0, 0, [], [], set()
     async for kelompok in per_kelompok(db.products.find({"status": "active"}, _WAC_PRODUK)):
-        for r in (await wac_for_products(kelompok, use_cache=False, entity_id=entity_id)).values():
+        for r in (await wac_for_products(await _berharga_pt(kelompok, entity_id), use_cache=False, entity_id=entity_id)).values():
             n += 1
             if r["category"]:
                 kategori.add(r["category"])
@@ -264,5 +273,5 @@ async def wac_halaman(actor: Dict[str, Any], page: int, page_size: int, q: str =
     if q.strip():
         saring = await lewat_cari(saring, q.strip(), actor)
     produk, total = await fetch_page(db.products, saring, page, page_size, "name", 1, _WAC_PRODUK)
-    hasil = await wac_for_products(produk, use_cache=False, entity_id=entity_id)
+    hasil = await wac_for_products(await _berharga_pt(produk, entity_id), use_cache=False, entity_id=entity_id)
     return [hasil[p["id"]] for p in produk if p["id"] in hasil], total

@@ -30,7 +30,7 @@ const artikel = (x = {}) => ({ id: "t1", name: "CERUTY", sku_prefix: KODE, categ
 const angka = (roll, sendiri = 0) => ({ stock_figures: { unit: "yard", global: { rolls: roll, qty: roll * 50 }, local: { rolls: sendiri, qty: sendiri * 50 }, own: { rolls: sendiri, qty: sendiri * 50 } } });
 const ringkas = (a) => ({ variants: a.variants.map((v, i) => ({ id: v.id, ...angka(WARNA[i]?.[1] ?? 0) })), totals: caps?.update ? { hpp: null, hpp_qty_costed: 0 } : {} });   // server membuang harga pokok bagi yang tidak berhak
 
-const MD = { role: "md", permissions: { product: ["view", "create", "update", "export", "retire"], audit: ["view"], order: ["override"], internal_request: ["create"], field_visibility: ["supplier", "grade", "origin"] } };
+const MD = { role: "md", permissions: { product: ["view", "create", "update", "export", "retire"], audit: ["view"], pricelist: ["view", "manage"], order: ["override"], internal_request: ["create"], field_visibility: ["supplier", "grade", "origin"] } };
 const SALES = { role: "sales", permissions: { product: ["view"], field_visibility: [] } };
 let induk; let caps;
 const jawab = (url) => {
@@ -139,7 +139,7 @@ describe("rincian artikel", () => {
     await buka(MD, { templateId: "t1", productId: "v13", ubah: true });
     expect(teks("catalog-selected-name")).toBe("Warna 6C"); expect(baris()).toContain("v13");
     expect(q("catalog-select-v13").className).toContain("row-focus");
-    expect(q("variant-price")).not.toBeNull(); expect(teks("variant-title")).toBe("Ubah SKU");
+    expect(q("variant-price")).toBeNull(); expect(q("variant-price-tetap")).not.toBeNull(); expect(teks("variant-title")).toBe("Ubah SKU");   // A13: harga SKU yang ada diganti di Harga per PT
   });
 
   test("stok menurut pemiliknya, tanpa '0 roll' merah; barang PT lain bisa diminta dari sini", async () => {
@@ -175,12 +175,12 @@ describe("rincian artikel", () => {
     expect(teks("catalog-info-tab")).not.toMatch(/Pemasok|HPP/); expect(document.body.querySelector('[aria-label="Asal"]')).toBeNull(); expect(q("family-description-edit")).toBeNull();
   });
 
-  test("'Isi harga' membuka formulir varian; harga yang ada ditulis dengan satuannya", async () => {
+  test("'Isi harga' membuka Harga per PT (A13); harga yang ada ditulis dengan satuannya", async () => {
     induk = artikel({ variants: [varian("43", 0, { price: 40000 }), varian("39", 1)] });
     await buka(); await klik("catalog-select-v0");
-    expect(teks("catalog-selected-price")).toMatch(/^Harga jual\s?Rp.40\.000 per yard$/);
+    expect(teks("catalog-selected-price")).toMatch(/^Harga jual\s?Rp.40\.000 per yard\s?Ganti$/);
     await klik("catalog-select-v1"); await klik("catalog-isi-harga");
-    expect(q("variant-price")).not.toBeNull();
+    expect(q("pl-setprice-modal")).not.toBeNull(); expect(q("variant-price")).toBeNull();
   });
 
   test("Informasi produk: kode pemasok dibaca dari kode artikelnya, hanya bagi yang boleh melihat pemasok", async () => {

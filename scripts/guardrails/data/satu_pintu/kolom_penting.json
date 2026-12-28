@@ -3,7 +3,7 @@
  "isi": {
   "antar_pt.status": {"awam": "status transaksi antar-PT", "resmi": "services/interco_service.py", "koleksi": "interco_transactions", "kolom": ["status"], "pintu": ["services.interco_service"], "keadaan": "usulan"},
   "antar_pt.terbayar": {"awam": "yang sudah dibayar di transaksi antar-PT", "resmi": "services/interco_service.py", "koleksi": "interco_transactions", "kolom": ["settled_amount"], "pintu": ["services.interco_service"], "keadaan": "ada"},
-  "barang.harga": {"awam": "harga jual dan harga pokok barang", "resmi": "Harga per PT (A13); belum ada satu fungsinya", "koleksi": "products", "kolom": ["price", "harga_pokok", "standard_cost"], "pintu": [], "keadaan": "belum ada"},
+  "barang.harga": {"awam": "harga jual dan harga pokok barang", "resmi": "Harga per PT (A13); harga jualnya ditulis services/pricelist_service.py (PP-08)", "koleksi": "products", "kolom": ["price", "harga_pokok", "standard_cost"], "pintu": ["services.pricelist_service"], "keadaan": "ada"},
   "barang.tahap": {"awam": "tahap barang", "resmi": "services/product_variant_service.py", "koleksi": "products", "kolom": ["lifecycle", "status"], "pintu": ["services.product_variant_service"], "keadaan": "usulan"},
   "denda.terbayar": {"awam": "status dan pembayaran denda", "resmi": "services/penalty_service.py", "koleksi": "penalties", "kolom": ["paid_amount", "status"], "pintu": ["services.penalty_service"], "keadaan": "ada"},
   "kas.lahir": {"awam": "catatan kas baru", "resmi": "services/cash_ledger.py (create_cash)", "koleksi": "cash_transactions", "kolom": ["lahir"], "pintu": ["services.cash_ledger"], "keadaan": "ada", "keterangan": "juga dijaga verify_cash_single_door"},

@@ -12,6 +12,10 @@ Harga khusus (`price_approvals`) tetap di puncak karena itu keputusan sadar yang
 disetujui manajemen; `include_special=True` dipakai layar POS/keranjang & grid agar
 angka di layar SAMA dengan angka yang tersimpan di pesanan.
 
+PP-08 (A14) — SATU-SATUNYA PINTU harga seterusnya untuk satu toko. Harga untuk satu pesanan: "Ajukan harga khusus" di pesanannya. Yang hanya
+berizin mengajukan (`price_approval.create`) mengajukan dari layar yang sama dan selalu diputus manajer. Harga khusus seterusnya dari jalur
+lama tetap berlaku sampai digantikan harga dari sini; tidak ada data lama yang ditulis ulang.
+
 PENJAGAAN HARGA (keputusan pemilik 2026-08-10):
     Harga langganan yang jatuh **di bawah harga PT / biaya pokok** tidak langsung
     berlaku. Record disimpan `pending_approval` dan sebuah pengajuan **Harga Khusus**
@@ -39,7 +43,7 @@ from fastapi import HTTPException
 
 from core_utils import new_id, now_iso, rupiah, safe_doc
 from db import db
-from services import pintu_status, simpan_usang
+from services import harga_masa, pintu_status, simpan_usang
 from services import price_approval_service as pas
 from services import price_guard_service as guard
 from services import pricelist_service as ep
@@ -94,9 +98,7 @@ async def _customer_candidates(entity_id: str, customer_id: str,
         by_pid.setdefault(r["product_id"], []).append(r)
     out: Dict[str, Dict[str, Any]] = {}
     for pid, cand in by_pid.items():
-        # SATU definisi "harga mana yang menang" (lihat pricelist_service.pick_best):
-        # tanggal berlaku terbaru → yang dibuat paling akhir. Tanpa ini, dua harga
-        # yang ditetapkan pada hari yang sama membuat harga LAMA bisa dipakai.
+        # SATU definisi "harga mana yang menang" (`harga_masa.pilih`): hari mulai terbaru → yang ditetapkan paling akhir.
         out[pid] = ep.pick_best(cand)
     # VP-3 — harga toko berlaku untuk warnanya: versi yang belum diisi khusus memakai catatan versi lainnya
     return {**await ep._ikut_versi_lain([p for p in ids if p not in out], ambil, as_of), **out}  # noqa: SLF001
@@ -132,8 +134,7 @@ async def resolve_many(entity_id: Optional[str], customer_id: Optional[str],
        global_price, entity_price, customer_price, special_price, price_approval_id,
        min_quantity, valid_until}
 
-    `include_special=False` (bawaan) menjaga kontrak lama pembuatan SO: harga khusus
-    hanya dipakai bila `price_approval_id` dikirim sadar oleh pembuat pesanan.
+    `include_special=False` = harga tokonya tanpa harga khusus. Harga yang ditulis ke pesanan selalu lewat `untuk_pesanan`.
     """
     as_of = as_of or now_iso()
     products_map = products_map or {}
@@ -191,6 +192,57 @@ async def resolve_one(entity_id: Optional[str], customer_id: Optional[str], prod
     return res.get(product_id) or {"price": 0.0, "source": "global", "record_id": None}
 
 
+def harga_biasa(r: Dict[str, Any]) -> float:
+    """Harga toko itu TANPA harga khusus: pembanding harga khusus di semua pintu (PG-014)."""
+    return float(next((r[k] for k in ("customer_price", "entity_price", "global_price") if r.get(k) is not None), r.get("price") or 0) or 0)
+
+
+async def untuk_pesanan(entity_id: str, customer_id: str, jumlah: Dict[str, float], products: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """PP-08 — harga yang dipakai SEMUA pintu yang menulis harga ke pesanan (checkout, HP, antrean luring, pesan ulang, pesanan khusus, BS, sample,
+    Ubah pesanan): urutan penuh termasuk harga khusus yang masih berlaku. `jumlah` = {barang: jumlah dalam satuan dasar} untuk syarat minimumnya."""
+    return await resolve_many(entity_id, customer_id, list(jumlah), products, include_special=True, quantity_map=dict(jumlah))
+
+
+def faktor_jual(product: Dict[str, Any], unit: str, faktor: Dict[str, float]) -> float:
+    """Pengali harga per satuan dasar menjadi harga per satuan jual, enam angka di belakang koma."""
+    from services.uom_service import to_base
+    return to_base(product, 1.0, unit or product.get("base_unit") or "meter", faktor, precision=6)
+
+
+def jumlah_dasar(baris: List[Tuple[str, float, str]], products: Dict[str, Any], faktor: Dict[str, float], kelompok: Any = ()) -> Dict[str, float]:
+    """{barang: jumlah dalam satuan dasar} untuk syarat minimum harga khusus: semua baris barang itu, dan semua versi warnanya (VP-3).
+    `baris` = [(product_id, jumlah, satuan)]; `kelompok` = kelompok versi (`versi_warna.kelompok_jual`)."""
+    from services.uom_service import to_base
+    out: Dict[str, float] = {}
+    for pid, qty, unit in baris:
+        if pid in products:
+            out[pid] = round(out.get(pid, 0.0) + to_base(products[pid], float(qty or 0), unit or products[pid].get("base_unit") or "meter", faktor), 4)
+    for g in kelompok:
+        total = round(sum(out.get(p, 0.0) for p in g.barang), 4)
+        out.update({p: total for p in g.barang if p in out})
+    return out
+
+
+async def harga_baris(entity_id: str, customer_id: str, baris: List[Tuple[str, float, str]], products: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """Harga tiap barang untuk JUMLAH dan SATUAN yang dipesan, dihitung sama dengan saat pesanannya disimpan. Dipakai layar yang menampilkan harga
+    sebelum memesan (keranjang, Jual BS), supaya yang dilihat = yang ditulis. Tambahan per barang: `harga_satuan` (per satuan jual) dan
+    `khusus_menunggu` {harga, min_quantity} bila ada harga khusus yang jumlah minimumnya belum tercapai."""
+    from services.uom_service import load_fixed_factors
+    from services.versi_warna import kelompok_jual
+    faktor = await load_fixed_factors()
+    kelompok = (await kelompok_jual([products[p] for p, *_ in baris if p in products], customer_id)).values()
+    jumlah = jumlah_dasar(baris, products, faktor, kelompok)
+    harga = await untuk_pesanan(entity_id, customer_id, jumlah, products)
+    bersyarat = await pas.standing_for(entity_id, customer_id, [p for p, h in harga.items() if not h.get("price_approval_id")])
+    satuan = {p: u for p, _, u in baris}
+    for pid, h in harga.items():
+        h["harga_satuan"] = round(float(h.get("price") or 0) * faktor_jual(products[pid], satuan[pid], faktor), 2)
+        s = bersyarat.get(pid)
+        if s:
+            h["khusus_menunggu"] = {"harga": round(float(s["requested_price"]), 2), "min_quantity": float(s.get("min_quantity") or 0)}
+    return harga
+
+
 # ─── CRUD ──────────────────────────────────────────────────────
 async def _customer(entity_id: str, customer_id: str) -> Dict[str, Any]:
     cust = await db.customers.find_one({"id": customer_id}, {"_id": 0})
@@ -203,34 +255,15 @@ async def _customer(entity_id: str, customer_id: str) -> Dict[str, Any]:
     return cust
 
 
-async def _close_overlapping(entity_id: str, customer_id: str, product_id: str,
-                             valid_from: str, exclude_id: str = "", created_at: str = "") -> int:
-    """Tutup record berlaku yang bertumpuk agar timeline tidak ganda.
-
-    Dipanggil saat record benar-benar MULAI BERLAKU (langsung aktif atau baru
-    disetujui) — bukan saat pengajuan dibuat, supaya harga lama tetap dipakai selama
-    pengganti masih menunggu keputusan manajer.
-    """
-    existing = await db[COLL].find(
-        {"entity_id": entity_id, "customer_id": customer_id, "product_id": product_id,
-         "status": STATUS_ACTIVE}, {"_id": 0}).to_list(500)
-    closed = 0
-    for r in existing:
-        if exclude_id and r.get("id") == exclude_id:
-            continue
-        rf = r.get("valid_from") or ""
-        ru = r.get("valid_until") or ""
-        # P17 COMM-05 — record yang LEBIH BARU (pick_best: valid_from lalu created_at) tidak boleh
-        # ditutup oleh yang lebih lama; dulu dua penetapan bersamaan saling menutup → tanpa harga.
-        if created_at and (rf, r.get("created_at") or "") > (valid_from, created_at):
-            continue
-        # `<=`: memperbaiki harga langganan di hari yang sama WAJIB menutup yang lama.
-        if rf <= valid_from and (ru == "" or ru >= valid_from):
-            await db[COLL].update_one({"id": r["id"]},
-                                      {"$set": {"valid_until": valid_from,
-                                                "updated_at": now_iso()}})
-            closed += 1
-    return closed
+async def _berlakukan(rec: Dict[str, Any], pelaku: str) -> None:
+    """Harga ini mulai berlaku (langsung, atau baru disetujui): harga pelanggan sebelumnya ditutup menurut satu aturan (`harga_masa`), dan harga
+    khusus toko itu untuk barang yang sama digantikan (A14: satu harga tetap per toko dan barang). Bukan saat pengajuan dibuat, supaya harga
+    lama tetap dipakai selama penggantinya menunggu keputusan."""
+    ada = await db[COLL].find({"entity_id": rec["entity_id"], "customer_id": rec["customer_id"], "product_id": rec["product_id"],
+                               "status": STATUS_ACTIVE}, {"_id": 0}).to_list(None)
+    await harga_masa.tutup_yang_lama(COLL, ada, rec)
+    await pas.gantikan_aturan(rec["entity_id"], rec["customer_id"], rec["product_id"], oleh=rec["id"], mulai=rec.get("valid_from") or "",
+                              harga=float(rec.get("sell_price") or 0), pelaku=pelaku, kecuali=rec.get("price_approval_id") or "")
 
 
 def _actor_of(actor: Any) -> Dict[str, Any]:
@@ -298,8 +331,9 @@ async def _sudah_diajukan(entity_id: str, customer_id: str, product_id: str, bar
 
 
 async def create_price(data: Dict[str, Any], entity_id: str, actor: Any, *, dilihat: Optional[Dict[str, Any]] = None,
-                       baris: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """Tetapkan harga langganan. Bila di bawah batas bawah → menunggu persetujuan. `dilihat` = harga pelanggan yang tampil saat
+                       baris: Optional[Dict[str, Any]] = None, diajukan: bool = False) -> Dict[str, Any]:
+    """Tetapkan harga langganan. `diajukan` = pelakunya hanya boleh mengajukan (A14): selalu menunggu manajer, dan masuk antreannya sesudah bukti
+    dilampirkan. Bila di bawah batas bawah → menunggu persetujuan. `dilihat` = harga pelanggan yang tampil saat
     layarnya dibuka (P1-C): sudah diganti orang lain → 409. Satu penetap per pelanggan dan barang. `baris` = baris berkas impor:
     sama persis dengan pengajuan yang menunggu → tidak diajukan lagi (`{"sudah_diajukan": True}`)."""
     cid, pid = (data.get("customer_id") or "").strip(), (data.get("product_id") or "").strip()
@@ -308,10 +342,10 @@ async def create_price(data: Dict[str, Any], entity_id: str, actor: Any, *, dili
             return {"sudah_diajukan": True}
         if dilihat is not None:
             simpan_usang.periksa_berlaku((await _customer_candidates(entity_id, cid, [pid], now_iso())).get(pid), dilihat)
-        return await _tetapkan(data, entity_id, actor)
+        return await _tetapkan(data, entity_id, actor, diajukan)
 
 
-async def _tetapkan(data: Dict[str, Any], entity_id: str, actor: Any) -> Dict[str, Any]:
+async def _tetapkan(data: Dict[str, Any], entity_id: str, actor: Any, diajukan: bool = False) -> Dict[str, Any]:
     who = _actor_of(actor)
     cust = await _customer(entity_id, (data.get("customer_id") or "").strip())
     product = await db.products.find_one({"id": (data.get("product_id") or "").strip()},
@@ -328,7 +362,8 @@ async def _tetapkan(data: Dict[str, Any], entity_id: str, actor: Any) -> Dict[st
 
     # SATU sumber penilaian "harga terlalu murah" (dipakai juga layar Harga Khusus).
     verdict = await guard.evaluate(price, entity_id, product)
-    needs = bool(verdict.get("needs_approval"))
+    needs = bool(verdict.get("needs_approval")) or diajukan
+    alasan = "" if needs else await guard.alasan_di_bawah_modal(price, entity_id, product, data.get("alasan"))   # C16 — penjagaannya dimatikan
 
     doc = {
         "id": new_id(PREFIX), "entity_id": entity_id,
@@ -341,6 +376,7 @@ async def _tetapkan(data: Dict[str, Any], entity_id: str, actor: Any) -> Dict[st
         "is_listed": bool(data.get("is_listed", True)),
         "status": STATUS_PENDING if needs else STATUS_ACTIVE,
         "note": (data.get("note") or "").strip(),
+        **({"alasan_di_bawah_modal": alasan} if alasan else {}),
         "price_approval_id": "",
         "guard": {k: verdict.get(k) for k in
                   ("floor", "floor_from", "threshold", "basis", "basis_label",
@@ -356,17 +392,16 @@ async def _tetapkan(data: Dict[str, Any], entity_id: str, actor: Any) -> Dict[st
     await db[COLL].insert_one(dict(doc))
     if needs:
         appr = await pas.open_for_customer_price(customer_price=doc, customer=cust,
-                                                product=product, guard=verdict,
-                                                requester=who)
+                                                product=product, guard=verdict, requester=who, draf=diajukan,
+                                                harga_toko=(await resolve_one(entity_id, cust["id"], product["id"], product))["price"])
         doc["price_approval_id"] = appr["id"]
         await db[COLL].update_one({"id": doc["id"]},
                                   {"$set": {"price_approval_id": appr["id"],
                                             "updated_at": now_iso()}})
     else:
-        await _close_overlapping(entity_id, cust["id"], product["id"], vfrom,
-                                 exclude_id=doc["id"], created_at=doc["created_at"])
+        await _berlakukan(doc, who.get("name", ""))
     out = decorate(safe_doc(doc))
-    out["approval_required"] = needs
+    out["approval_required"], out["perlu_bukti"] = needs, diajukan   # A14 — pengajuannya masih draf sampai buktinya dilampirkan
     out["guard_verdict"] = verdict
     return out
 
@@ -406,11 +441,17 @@ async def apply_approval_decision(cp_id: str, decision: str, approval: Dict[str,
                "rejection_note": (approval or {}).get("decision_notes", "")}
     menang = (await pintu_status.tulis(COLL, {"id": cp_id, "status": dari}, {"$set": upd})).matched_count
     if menang and decision == "approved":   # sesudah harga barunya berlaku, supaya tidak ada saat tanpa harga
-        await _close_overlapping(rec.get("entity_id", ""), rec.get("customer_id", ""),
-                                 rec.get("product_id", ""), vfrom, exclude_id=cp_id, created_at=now)
+        await _berlakukan({**rec, **upd}, who.get("name", ""))
+    elif menang and decision == "revoked":
+        await _pulihkan_sebelumnya({**rec, **upd})
     return {"customer_price_id": cp_id, "status": upd["status"] if menang else rec.get("status"),
             "product_name": rec.get("product_name", ""),
             "customer_name": rec.get("customer_name", "")}
+
+
+async def _pulihkan_sebelumnya(rec: Dict[str, Any]) -> int:
+    """PG-771 — harga yang salah dimatikan → harga pelanggan yang ditutupnya dan harga khusus yang digantikannya berlaku lagi."""
+    return await harga_masa.buka_yang_ditutup(COLL, rec) + await pas.hidupkan_yang_digantikan(rec["id"])
 
 
 def _tolak_nonaktif(status: str, oleh: str = "") -> None:
@@ -440,7 +481,14 @@ async def deactivate_price(price_id: str, actor: Any = "", dilihat: str = "") ->
             hasil = await apply_approval_decision(price_id, putusan["status"], putusan, pemutus)
             _tolak_nonaktif(hasil.get("status"), pemutus["name"])
     await pintu_status.tulis(COLL, {"id": price_id}, {"$set": {"status": STATUS_INACTIVE, "updated_at": now_iso()}}, hanya_dari=kini)
-    return {"deactivated": True, "id": price_id, "approval_cancelled": cancelled}
+    dibuka = 0
+    if kini == STATUS_ACTIVE:
+        dibuka = await _pulihkan_sebelumnya(await get_record(price_id) or rec)
+        await pas.akhiri_dari_harga_pelanggan(price_id, who, "Harga pelanggannya dinonaktifkan.")
+    milik = (rec.get("entity_id"), rec.get("customer_id"), rec["product_id"])
+    kini_dipakai = await resolve_one(*milik, await db.products.find_one({"id": milik[2]}, {"_id": 0}), include_special=True)
+    return {"deactivated": True, "id": price_id, "approval_cancelled": cancelled, "harga_dibuka_lagi": dibuka,
+            "berikutnya": {k: kini_dipakai.get(k) for k in ("price", "source")}}
 
 
 async def get_record(price_id: str) -> Optional[Dict[str, Any]]:
@@ -505,6 +553,7 @@ async def grid(entity_id: str, customer_id: str, search: str = "", *, actor: Opt
     from services.versi_warna import nomor_versi
     versi = await nomor_versi(i for r in harga_hal.values() for i in (r.get("ikut") or {}).values())
     harga_hal = {pid: _sendiri(r) for pid, r in harga_hal.items()}
+    draf = set(await db[pas.COLL].distinct("customer_price_id", {"customer_price_id": {"$in": [x["id"] for x in pending.values()]}, "status": "draft"})) if pending else set()
     rows: List[Dict[str, Any]] = []
     for p in hal:
         r = harga_hal.get(p["id"], {})
@@ -526,7 +575,7 @@ async def grid(entity_id: str, customer_id: str, search: str = "", *, actor: Opt
             "record_id": r.get("record_id"),
             "has_customer_price": r.get("customer_price") is not None,
             "pending_price": (round(float(pend["sell_price"]), 2) if pend else None),
-            "pending_id": (pend or {}).get("id", ""),
+            "pending_id": (pend or {}).get("id", ""), "pending_draf": bool(pend) and pend["id"] in draf,   # belum ada buktinya, belum masuk antrean
             "pending_approval_id": (pend or {}).get("price_approval_id", ""),
         })
     return {"entity_id": entity_id, "customer_id": cust["id"],

@@ -142,7 +142,7 @@ async def _izin(actor: Dict[str, Any]) -> Dict[str, bool]:
     from dependencies import has_permission
     from services import nominal
     return {"terms": await has_permission(actor, "order", "override"),
-            "loosen_term": await has_permission(actor, "order", "release_unpaid"),
+            "loosen_term": await has_permission(actor, "order", "release_unpaid"), "tax": await has_permission(actor, "order", "tax_override"),
             "price": "harga_jual" not in await nominal.tersembunyi_untuk(actor)}
 
 
@@ -160,9 +160,10 @@ async def _varian(order: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Lis
     calon = [p async for p in db.products.find(
         {"$and": [saring, {"template_id": {"$in": list(set(induk.values()))}, "status": {"$ne": "inactive"},
                            "id": {"$nin": pids}, "bs_kiloan": {"$ne": True}}]}, {"_id": 0})]
-    calon = [p for p in calon if rnd_gate.is_orderable(p)]
+    berharga = await rnd_gate.varian_berharga(order["entity_id"])
+    calon = [p for p in calon if rnd_gate.is_orderable(p) or p["id"] in berharga]
     harga = await customer_price_service.resolve_many(order["entity_id"], order.get("customer_id"),
-                                                      [p["id"] for p in calon], {p["id"]: p for p in calon})
+                                                      [p["id"] for p in calon], {p["id"]: p for p in calon}, include_special=True, quantity=0)
     isi = ("id", "sku", "name", "color", "color_hex", "grade", "origin", "lebar", "variant", "variant_attrs", "variant_label",
            "template_id", "base_unit", "kelompok_jual", "versi_pemasok")
     baris = [{**{k: p[k] for k in isi if k in p}, "price": float((harga.get(p["id"]) or {}).get("price") or p.get("price") or 0)}
@@ -215,7 +216,7 @@ def _dasar(order: Dict[str, Any]) -> Dict[str, Any]:
 
 def _isi_layar(order: Dict[str, Any]) -> Dict[str, Any]:
     baris = ("product_id", "product_name", "unit", "quantity", "price", "discount_percent", "purchase_mode")
-    return {**{k: order.get(k) for k in (*mesin.HEADER_LABEL, "status", "order_discount_percent", "fulfillment_city",
+    return {**{k: order.get(k) for k in (*mesin.HEADER_LABEL, "tax_override_reason", "is_pkp", "status", "order_discount_percent", "fulfillment_city",
                                          "shipping_address")},
             "items": [{k: i.get(k) for k in baris} for i in order.get("items") or []]}
 
@@ -252,7 +253,7 @@ def _urai(order: Dict[str, Any], body: Dict[str, Any]) -> Dict[str, Any]:
     for it in order.get("items") or []:
         ada.setdefault(it.get("product_id") or "", []).append(it)
     header = {k: v for k, v in (body.get("header") or {}).items() if v is not None}
-    asing = [k for k in header if k not in mesin.HEADER_LABEL]
+    asing = [k for k in header if k not in mesin.HEADER_LABEL and k not in mesin.PAJAK_FIELDS]
     if asing:
         raise tolak("Ada isian yang tidak dikenal. Muat ulang lalu coba lagi.")
     lines, adds, dilihat = [], [], set()
@@ -329,7 +330,8 @@ async def _barang(order: Dict[str, Any], sisa: List[Dict[str, Any]], add: Dict[s
     lama = next((i for i in order.get("items") or [] if i["product_id"] == add.get("ganti_dari")), None)
     setara = False
     if lama:
-        harga = await customer_price_service.resolve_many(order["entity_id"], order.get("customer_id"), [lama["product_id"]], {
+        harga = await customer_price_service.untuk_pesanan(order["entity_id"], order.get("customer_id"), {
+            lama["product_id"]: float(lama.get("base_quantity") or lama.get("quantity") or 0)}, {
             p["id"]: p async for p in db.products.find({"id": lama["product_id"]}, {"_id": 0})})
         satuan, tetap = lama.get("unit") or baru["unit"], await load_fixed_factors()
         beku.update({"unit": satuan, "base_quantity": to_base(prod, baru["quantity"], satuan, tetap),
@@ -395,6 +397,11 @@ async def _rancang(order: Dict[str, Any], body: Dict[str, Any], actor: Dict[str,
         from dependencies import denied
         raise denied([("order", "override")], detail="Termin dan cara bayar diubah oleh Admin Sales. Minta Admin Sales "
                                                      "mengajukannya, atau minta Admin menambahkan aksesnya.")
+    if beku is None and u["header"].get("tax_override") is not None and str(u["header"]["tax_override"]) != str(order.get("tax_override") or ""):
+        if not izin["tax"]:   # PP-10 — izin yang sama dengan membuat pesanan tanpa PPN
+            from dependencies import denied
+            raise denied([("order", "tax_override")], detail="Pesanan tanpa PPN hanya diajukan oleh yang berizin. Minta Manajer mengajukannya.")
+        u["header"]["tax_override_by"] = actor.get("name") or ""
     header_patch, perubahan = await mesin._header(order, u["header"], can_loosen_term=izin["loosen_term"])
     _by, qty_plan, harga, beda = mesin._plan_lines(order, u["lines"])
     ganti = {a["ganti_dari"] for a in u["adds"] if a.get("ganti_dari")}
@@ -466,8 +473,9 @@ async def _rancang(order: Dict[str, Any], body: Dict[str, Any], actor: Dict[str,
     # VP-3 — pindah atau campur versi warna: orang toko yang setuju ikut tercatat
     setuju = body["versi_setuju"] if beku is not None and "versi_setuju" in body else await versi_warna.periksa_perubahan(
         order, semua, body.get("versi_approval"), actor)
-    baris_berubah = bool(qty_plan or baru or harga or diskon_ganti)
-    dihitung = await _hitung(order, semua, diskon) if baris_berubah else order
+    ppn_ganti = "tax_override" in header_patch
+    baris_berubah = bool(qty_plan or baru or harga or diskon_ganti or ppn_ganti)
+    dihitung = await _hitung({**order, **header_patch}, semua, diskon) if baris_berubah else order
     if harga or baru or diskon_ganti:
         await _diskon_boleh(order, harga, diskon_ganti, baru)
     hasil = {i["product_id"]: i for i in dihitung.get("items") or []}
@@ -492,7 +500,7 @@ async def _rancang(order: Dict[str, Any], body: Dict[str, Any], actor: Dict[str,
             "bendera": [x for b in baru for x in b["_bendera"]] + _jadi_nol(sebelum, sesudah, semua),
             "harga_berubah": bool(harga or diskon_ganti or any(
                 b["_beku"].get("price_source") == "permintaan_perubahan" for b in baru)),
-            "termin_berubah": "payment_term_code" in header_patch, "versi_setuju": setuju, "versi_cabut": body.get("versi_cabut") or ""}
+            "ppn_berubah": ppn_ganti, "termin_berubah": "payment_term_code" in header_patch, "versi_setuju": setuju, "versi_cabut": body.get("versi_cabut") or ""}
 
 
 def _jadi_nol(sebelum: Dict[str, float], sesudah: Dict[str, float], items: List[Dict[str, Any]]) -> List[str]:
@@ -695,6 +703,9 @@ async def _periksa_nilai(r: Dict[str, Any]) -> None:
         if nota:
             raise tolak(f"Pesanan ini sudah punya nota koreksi {nota}, jadi nilainya tidak bisa diubah lagi di sini. Buat "
                         "pesanan baru untuk tambahannya, atau ajukan retur sesudah barangnya diterima.", "nota_lama", 409)
+    if r["ppn_berubah"] and await _faktur(order["id"]):
+        raise tolak("Faktur pajak pesanan ini sudah terbit, jadi PPN-nya tidak bisa diubah lagi. Batalkan fakturnya dulu bila memang keliru.",
+                    "faktur_terbit", 409)
     if abs(r["delta"]) >= EPS:
         cicilan = await amd_svc.alasan_rencana_cicilan(order["id"])
         if cicilan:

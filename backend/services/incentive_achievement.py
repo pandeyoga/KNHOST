@@ -787,9 +787,9 @@ def definition_out(defn: Dict[str, Any], per: Periode) -> Dict[str, Any]:
 
 async def reconciliation(entity_id: str, per: Periode) -> Dict[str, Any]:
     """Pencocokan (KM-T1 INV-KM-1 & INV-KM-2) untuk tiap bulan yang tersentuh periode: cocok bila semua bulan cocok;
-    selisih = Σ selisih bulan (rupiah)."""
+    selisih = Σ selisih bulan (rupiah). `capaian_diff` = omzet di layar ini dikurangi omzet menurut pembukuan (nota koreksi dihitung utuh)."""
     from services import incentive_facts as ifacts
-    om_c = pc_c = 0
+    om_c = pc_c = cap_c = 0
     om_ok = pc_ok = True
     for m in ip.months_between(per.date_from, per.date_to):
         r = await ifacts.reconcile(entity_id, m)
@@ -797,9 +797,10 @@ async def reconciliation(entity_id: str, per: Periode) -> Dict[str, Any]:
         om_ok = om_ok and bool(om.get("ok"))
         pc_ok = pc_ok and bool(pc.get("ok"))
         om_c += to_cents(om.get("selisih") or 0)
+        cap_c += to_cents(om.get("selisih_capaian") or 0)
         sel = pc.get("selisih") or 0
         pc_c += to_cents(sel if abs(float(sel)) >= 1 else (pc.get("selisih_kas") or 0))
-    return {"omzet_ok": om_ok, "omzet_diff": _rp(om_c), "pencairan_ok": pc_ok, "pencairan_diff": _rp(pc_c)}
+    return {"omzet_ok": om_ok, "omzet_diff": _rp(om_c), "capaian_diff": _rp(cap_c), "pencairan_ok": pc_ok, "pencairan_diff": _rp(pc_c)}
 
 
 # ── Ekspor Excel ─────────────────────────────────────────────────────────────────────────────────────────────────────

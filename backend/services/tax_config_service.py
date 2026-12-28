@@ -252,6 +252,8 @@ def periksa_profil_pajak(profil: Any, *, kode_diizinkan: List[str]) -> Tuple[Dic
         "is_pkp": is_pkp,
         "kode_transaksi": kode,
         "always_tax_invoice": bool(profil.get("always_tax_invoice")),
+        # PP-10 — toko tanpa PPN (mis. kawasan berikat): izin dan alasannya diperiksa `cara_bayar_toko.periksa_tanda_ppn`
+        **({"tanpa_ppn": True, "tanpa_ppn_alasan": str(profil.get("tanpa_ppn_alasan") or "")} if profil.get("tanpa_ppn") else {}),
     }
     return bersih, peringatan
 

@@ -88,12 +88,20 @@ HARGA_GRADE_PENANDA = "dibuat otomatis saat grade roll diubah"
 
 def menunggu_harga_grade(product: Optional[Dict[str, Any]]) -> bool:
     """Varian grade buatan otomatis (`dibuat_dari.sebab = ganti_grade_roll`) yang tinjauannya MASIH terbuka
-    (`needs_review` + alasan penanda harga). Tinjauan = simpan produk di Data SKU (PATCH produk menghitung ulang
-    `needs_review`), sesudah itu penanda hilang → boleh dipesan."""
+    (`needs_review` + alasan penanda harga). Tinjauan = harganya ditetapkan di Harga per PT (PP-08, `pricelist_service._lepas_tanda_harga`).
+    Menyimpan isian lain di kartu barangnya tidak melepas penanda ini (PG-085)."""
     p = product or {}
     if (p.get("dibuat_dari") or {}).get("sebab") != SEBAB_VARIAN_GRADE or not p.get("needs_review"):
         return False
     return any(HARGA_GRADE_PENANDA in str(x or "") for x in p.get("needs_review_reasons") or [])
+
+
+async def _punya_harga_pt(products: Iterable[Dict[str, Any]], entity_id: str) -> set:
+    ids = [p["id"] for p in products]
+    if not ids or not entity_id:
+        return set()
+    from services import pricelist_service
+    return {pid for pid, h in (await pricelist_service.resolve_many(entity_id, ids)).items() if h["source"] == "entity" and not h.get("ikut_barang")}
 
 
 def is_orderable(product: Optional[Dict[str, Any]]) -> bool:
@@ -101,13 +109,27 @@ def is_orderable(product: Optional[Dict[str, Any]]) -> bool:
     return dirilis(product) and not menunggu_harga_grade(product)
 
 
-def kueri_orderable() -> Dict[str, Any]:
-    """Saringan Mongo yang sama dengan `is_orderable` (G5-D — daftar berhalaman menghitung di server)."""
+def alasan_menunggu_harga(product: Optional[Dict[str, Any]]) -> List[str]:
+    """Alasan "menunggu harga" yang masih terbuka di varian grade otomatis; [] = tidak menunggu."""
+    return [x for x in product.get("needs_review_reasons") or [] if HARGA_GRADE_PENANDA in str(x)] if menunggu_harga_grade(product) else []
+
+
+async def varian_berharga(entity_id: str) -> set:
+    """Varian grade otomatis yang masih menunggu harga di PT lain, tetapi PT ini sudah menetapkan harganya: di PT ini boleh dipesan."""
+    from db import db
+    if not entity_id or entity_id == "all":
+        return set()
+    return await _punya_harga_pt([p async for p in db.products.find(
+        {"dibuat_dari.sebab": SEBAB_VARIAN_GRADE, "needs_review": True}, {"_id": 0})], entity_id)
+
+
+def kueri_orderable(kecuali: Iterable[str] = ()) -> Dict[str, Any]:
+    """Saringan Mongo yang sama dengan `is_orderable` (G5-D — daftar berhalaman menghitung di server). `kecuali` = `varian_berharga`."""
     return {"$and": [
         {"status": {"$in": ["active", None]}},
         {"$or": [{"lifecycle": {"$in": [None, ""]}}, {"lifecycle": {"$regex": r"^\s*(" + "|".join(sorted(ORDERABLE)) + r")\s*$",
                                                                     "$options": "i"}}]},
-        {"$nor": [{"dibuat_dari.sebab": SEBAB_VARIAN_GRADE, "needs_review": True,
+        {"$nor": [{"id": {"$nin": list(kecuali)}, "dibuat_dari.sebab": SEBAB_VARIAN_GRADE, "needs_review": True,
                    "needs_review_reasons": {"$regex": HARGA_GRADE_PENANDA}}]}]}
 
 
@@ -139,13 +161,15 @@ async def assert_orderable(products: Iterable[Dict[str, Any]], *, entity_id: str
     # KODE perbaikan I-3 — varian grade otomatis yang harganya belum ditinjau SELALU ditolak (aturan harga, bukan tahap
     # R&D: mode penegakan R&D off/warn tidak melonggarkannya) — dulu bisa terjual dengan harga grade A.
     harga = [p for p in rows if dirilis(p) and menunggu_harga_grade(p)]
+    berharga = await _punya_harga_pt(harga, entity_id)   # PG-082 — PT ini sudah menetapkan harganya sendiri
+    harga = [p for p in harga if p["id"] not in berharga]
     if harga:
         daftar = ", ".join(_label_harga(p) for p in harga[:5]) + (f" (+{len(harga) - 5} lagi)" if len(harga) > 5 else "")
         raise HTTPException(status_code=400, detail=(
             f"{daftar} menunggu penetapan harga — varian ini dibuat otomatis saat grade roll diubah dan harganya "
-            f"sementara masih harga grade A, jadi belum boleh masuk {where}. Minta pengguna yang berizin mengubah produk "
-            "meninjau harganya di Data SKU (simpan produk), lalu ulangi."))
-    bad = [p for p in rows if not is_orderable(p)]
+            f"sementara masih harga grade A, jadi belum boleh masuk {where}. Minta MD atau Manajer menetapkan harganya "
+            "di Harga per PT, lalu ulangi."))
+    bad = [p for p in rows if not is_orderable(p) and p["id"] not in berharga]
     if not bad:
         return []
     mode = await enforcement_mode(entity_id)

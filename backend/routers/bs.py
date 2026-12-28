@@ -116,11 +116,11 @@ async def jenis_bs(request: Request) -> List[Dict[str, Any]]:
 
 
 @router.get("/harga")
-async def harga_bs(request: Request, customer_id: str = "", product_ids: str = "",
+async def harga_bs(request: Request, customer_id: str = "", product_ids: str = "", jumlah: str = "", satuan: str = "",
                    entity_id: Optional[str] = None) -> Dict[str, Any]:
-    """Harga jual BS (per kg kiloan / per yard roll BS) dari Daftar Harga PT untuk pelanggan ini. `product_ids` =
-    daftar id dipisah koma. Izin `order.create` (jual BS)."""
-    await require_permission(request, "order", "create")
+    """Harga jual BS (per kg kiloan / per yard roll BS) untuk pelanggan ini. `product_ids`, `jumlah`, dan `satuan` = daftar dipisah koma,
+    urutannya sama. Izin `order.create` (jual BS)."""
+    actor = await require_permission(request, "order", "create")
     ctx = await entity_ctx(request)
     ent = resolve_requested_entity(ctx, entity_id)
     cust = await db.customers.find_one({"id": customer_id}, {"_id": 0, "id": 1, "entity_id": 1}) if customer_id else None
@@ -128,8 +128,11 @@ async def harga_bs(request: Request, customer_id: str = "", product_ids: str = "
         raise HTTPException(status_code=404, detail={"code": "PELANGGAN_TIDAK_DITEMUKAN",
                                                      "message": "Pelanggan tidak ditemukan."})
     assert_entity_access(cust, "customers", ctx)
+    from services import owner_scope
+    await owner_scope.pagari_pelanggan(actor, cust["id"])
+    from services.baris_harga import urai
     ids = [p.strip() for p in (product_ids or "").split(",") if p.strip()][:200]
-    return await bs_penjualan.harga_bs(ent, cust["id"], ids)
+    return await bs_penjualan.harga_bs(ent, cust["id"], ids, urai(product_ids, jumlah, satuan))
 
 
 @router.post("/jenis", status_code=201)

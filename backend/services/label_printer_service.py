@@ -51,6 +51,7 @@ def generate_zpl_label(
         "^CF0,30",  # Default font, height 30
         "^FO50,20^BY2,3,80^BCN,80,Y,N,N",  # Barcode: Code128, height 80 dots, centered-ish
         f"^FD{barcode_value}^FS",
+        *([f"^CF0,16^FO50,2^FD{_escape_zpl(kepala, 25)}^FS"] if kepala else []),
         "^CF0,20",  # Font for SKU
         f"^FO50,110^FDSKU: {sku_safe}^FS",
         "^CF0,18",  # Font for name
@@ -81,7 +82,8 @@ def generate_escpos_label(
     product_name: str,
     warehouse: str = "",
     price: float = 0,
-    barcode_value: str = ""
+    barcode_value: str = "",
+    kepala: str = ""
 ) -> str:
     """
     Generate ESC/POS command for a simple label.
@@ -104,7 +106,7 @@ def generate_escpos_label(
         f"{ESC}@",  # Initialize printer
         f"{ESC}a\x01",  # Center alignment
         f"{ESC}!\x10",  # Double height
-        "KAIN NUSANTARA",
+        _escape_escpos(kepala, 30).upper() or "KAIN NUSANTARA",   # nama PT pencetaknya
         f"{ESC}!\x00",  # Normal text
         "\n",
         # Barcode (Code 128)
@@ -148,7 +150,8 @@ def generate_label(
     warehouse: str = "",
     price: float = 0,
     barcode_value: str = "",
-    qty: int = 1
+    qty: int = 1,
+    kepala: str = ""
 ) -> Dict[str, Any]:
     """
     Generate label command(s) based on format type.
@@ -166,9 +169,9 @@ def generate_label(
         dict with keys: format, content, meta
     """
     if format_type.lower() == "zpl":
-        single_label = generate_zpl_label(sku, product_name, warehouse, price, barcode_value)
+        single_label = generate_zpl_label(sku, product_name, warehouse, price, barcode_value, kepala)
     elif format_type.lower() == "escpos":
-        single_label = generate_escpos_label(sku, product_name, warehouse, price, barcode_value)
+        single_label = generate_escpos_label(sku, product_name, warehouse, price, barcode_value, kepala)
     else:
         raise ValueError(f"Unsupported format: {format_type}. Use 'zpl' or 'escpos'.")
     

@@ -171,3 +171,11 @@ Sumber: `docs/gelombang-besar/CATATAN_PEMILIK_28DES.md`. Isi dan yang bisa diuba
 * Dua titik periksa kredit yang di CR-T3 bawaannya mati (H5), "dilepas ke gudang" dan "barang dikirim", kini **bawaannya menyala** untuk tunggakan. Plafon tidak ikut menahan di
   sana kecuali `ar.periksa_plafon_di_gudang` dinyalakan (bawaan mati).
 * **R6** (Lapor Bayar, 25 Nov: pesanan khusus tidak ditahan bayar sebelum gudang) **dicabut**. Yang tetap: tahannya tanpa batas waktu.
+
+### Harga jual, Koreksi Harga, dan syarat toko (PP-08, PP-09, PP-10), 28 Des 2026
+
+Dasar: A13, A14, C06, C16 di `docs/audit/pintu-2026-12-27/KEPUTUSAN_PEMILIK.md`. Isi dan yang bisa diubah: `docs/kartu/PP-08.md`. Yang mengubah keputusan lama:
+* Harga umum tidak lagi diganti dari kartu barang, impor barang, atau editor varian: semuanya lewat Harga per PT (satu PT atau semua PT).
+* Harga tetap satu toko pindah dari Pengajuan Harga ke Harga per Pelanggan. Buktinya tetap wajib bagi pengusul yang tidak berwenang menetapkan harga.
+* Koreksi Harga tidak lagi menimpa pesanan (INV-CFG-07 pensiun bersama `config_impact_service`). Pesanan berubah lewat Ubah pesanan.
+* Termin kartu toko dan tanda "tanpa PPN" kini dibaca semua pintu pesanan, termasuk Pesanan Khusus, Jual BS, dan contoh berbayar.

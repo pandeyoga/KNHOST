@@ -239,24 +239,6 @@ def test_pesanan_khusus_dan_catatan_kendaraan_berhalaman(admin):
     assert lst["total"] == 2100 and len(lst["items"]) == 20
 
 
-def test_koreksi_harga_menawarkan_semua_pesanan_terbuka():
-    async def jalan():
-        from services import config_impact_service as cis
-        p = await db.products.find_one({}, {"_id": 0, "id": 1})
-        so = lambda i, st, at: {"id": f"pp05_so_{i}", "number": f"PP05-SO-{i}", "entity_id": "pp05_pt", "status": st, "created_at": at, "total_amount": 100.0,  # noqa: E731
-                                "items": [{"product_id": p["id"], "price": 10.0, "quantity": 10}]}
-        try:
-            await db.sales_orders.insert_many([so(0, "approved", "2020-01-01")] + [so(i, "done" if i % 3 else "cancelled", f"2026-12-{1 + i % 27:02d}") for i in range(1, 560)])
-            d = await cis.preview(p["id"], 12.0, entity_id="pp05_pt")
-        finally:
-            await db.sales_orders.delete_many({"id": {"$regex": "^pp05_"}})
-        assert [x["doc_id"] for x in d["editable_documents"]] == ["pp05_so_0"]
-        r = d["summary"]
-        assert (r["closed_count"], r["closed_shown"], len(d["locked_documents"])) == (559, 100, 100)
-        assert (r["locked_count"], r["note_count"], r["locked_delta_total"]) == (559, 373, 559 * 20.0)   # atas semuanya; yang batal tidak perlu nota
-    _run(jalan())
-
-
 def test_tanya_kn_menghitung_dan_mengurutkan_semua_baris():
     async def jalan():
         from types import SimpleNamespace

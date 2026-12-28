@@ -22,7 +22,7 @@ def _dok():
              "valid_until": "", "is_listed": True, "note": "", **CAP}
     return {
         "product_templates": {"id": "ptpl_u", "name": "Artikel Usang", "sku_prefix": "USG", "axes": [], **KAIN, "base_price": 60_000.0, "description": "", **CAP},
-        "products": {"id": "prod_u", "sku": "USG-1", "name": "Kain Usang", **KAIN, "lifecycle": "produksi", "price": 60_000.0, "description": "",
+        "products": {"id": "prod_u", "sku": "USG-1", "name": "Kain Usang", **KAIN, "lifecycle": "produksi", "price": 60_000.0, "hpp_perkiraan": 30_000.0, "description": "",
                      "template_id": "ptpl_u", "color": "Biru", "variant_attrs": {"color": "Biru"}, **CAP},
         "makloons": {"id": "mk_u", "name": "Celup Usang", "default_tariff": 2_500.0, "tariff_unit": "output", "lead_time_days": 4, "notes": "", **CAP},
         "supplier_contracts": {
@@ -47,7 +47,7 @@ def _dok():
 
 # (jalur, koleksi, isian uang, nilai Budi, nilai Sari, isian lain, nilainya, badan dibungkus {"data"}?)
 MASTER = [
-    ("/api/products/prod_u", "products", "price", 61_000, 59_000, "description", "catatan", True),
+    ("/api/products/prod_u", "products", "hpp_perkiraan", 31_000, 29_000, "description", "catatan", True),   # PP-08: harga jualnya pindah ke Harga per PT (A13)
     ("/api/product-templates/ptpl_u", "product_templates", "base_price", 61_000, 59_000, "description", "catatan", False),
     ("/api/makloons/mk_u", "makloons", "default_tariff", 2_600, 2_400, "notes", "catatan", True),
     ("/api/supplier-contracts/ctr_u", "supplier_contracts", "tariff_rate", 2_800, 2_700, "notes", "catatan", False),
