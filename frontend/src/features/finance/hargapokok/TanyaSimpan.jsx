@@ -1,5 +1,6 @@
 /** TanyaSimpan (GUDANG-1) — yang dibaca sebelum harga pokok disimpan: berapa roll dan nilainya, akibatnya pada buku, dan bagian yang sudah keluar. */
 import FormModal from "../../../components/FormModal";
+import useKirim from "../../../hooks/useKirim";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
 import { namaKelompok } from "./kelompok";
 
@@ -18,10 +19,12 @@ const Angka = ({ label, children }) => (
 );
 
 export default function TanyaSimpan({ open, pilihan, dijurnal, onSimpan, onClose }) {
+  const { busy, error, kirim } = useKirim();
   if (!open) return null;
   const r = ringkasSimpan(pilihan);
   return (
-    <FormModal open onClose={onClose} size="sm" title="Simpan harga pokok?" testId="stock-cost-confirm" onSubmit={onSimpan}
+    <FormModal open onClose={onClose} size="sm" title="Simpan harga pokok?" testId="stock-cost-confirm" busy={busy} error={error}
+      onSubmit={() => kirim(onSimpan, onClose, "Harga pokok belum tersimpan.")}
       submitLabel="Simpan harga" submitTestId="stock-cost-confirm-ok">
       <div className="grid gap-4">
         <dl className="m-0 flex flex-wrap gap-x-8 gap-y-3">

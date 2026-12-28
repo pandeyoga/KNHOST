@@ -121,7 +121,7 @@ export default function InventoryStatusBoard({ currentUser, selectedEntity = "al
     { key: "on_hand", header: "Stok fisik", align: "right", mobile: "hidden", render: (r) => <Angka v={pv(r, "on_hand")} /> },
     { key: "atp", header: "Siap dijanjikan", align: "right", mobile: "amount",
       render: (r) => <b className={nadaJanji(pv(r, "atp"))}>{formatQty(pv(r, "atp"))}<span className="ml-1 font-normal text-kn-text-2" data-testid={`isb-unit-${r.product_id}`}>{r.unit || "meter"}</span></b> },
-    gabungan ? { key: "pemilik", header: "Pemilik", mobile: "hidden",
+    gabungan ? { key: "pemilik", header: "Pemilik", priority: 2, mobileWrap: true,
       render: (r) => pemilik(r) || null } : { key: "interco", header: "PT lain", mobile: "hidden", render: (r) => (r.has_intercompany_opportunity ? (
       // FASE E-0/E-5 (E5.1) — isyarat "tersedia di badan usaha lain" TANPA membocorkan rincian gudang PT lain (keputusan pemilik #1).
       <span data-testid={`status-board-interco-${r.product_id}`} className="inline-flex items-center gap-1 text-kn-action"

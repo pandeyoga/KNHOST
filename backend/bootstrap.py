@@ -445,6 +445,11 @@ def _module_of(resource: str) -> Optional[Dict[str, Any]]:
     return None
 
 
+#: GUDANG-1 — aksi baru yang TIDAK ikut peran dasarnya dengan sendirinya: diberikan migrasinya kepada yang memenuhi syarat
+#: (`migrate_gudang1_harga_pokok`), selebihnya dicatat di `pending_defaults` dan diputuskan Admin.
+TIDAK_IKUT_SENDIRI = frozenset({("costing", "set")})
+
+
 async def _follow_base_defaults(matrix: Dict[str, Any], before: Dict[str, Dict[str, List[str]]],
                                 added: Dict[str, Dict[str, List[str]]]) -> None:
     """PR-T9 — teruskan aksi bawaan baru peran bawaan ke peran kustom turunannya (satu tingkat `base_role`).
@@ -472,13 +477,12 @@ async def _follow_base_defaults(matrix: Dict[str, Any], before: Dict[str, Dict[s
             res_list = list(mod.get("resources") or []) if mod else []
             base_set = _set(before.get(base, {}), res_list) if mod else {}
             follow = bool(mod) and bool(base_set) and _set(perms, res_list) == base_set
-            for res, acts in items.items():
-                if follow:
-                    cur = list(perms.get(res) or [])
-                    perms[res] = cur + [a for a in acts if a not in cur]
-                else:
-                    cur = pending.get(res, [])
-                    pending[res] = cur + [a for a in acts if a not in cur]
+            for res, semua in items.items():
+                ikut = [a for a in semua if follow and (res, a) not in TIDAK_IKUT_SENDIRI]
+                for tujuan, acts in ((perms, ikut), (pending, [a for a in semua if a not in ikut])):
+                    if acts:
+                        cur = list(tujuan.get(res) or [])
+                        tujuan[res] = cur + [a for a in acts if a not in cur]
                 touched = True
         if touched:
             await db.custom_roles.update_one({"id": cid}, {"$set": {
@@ -699,37 +703,48 @@ async def migrate_kft1_settings_permissions() -> None:
 async def migrate_gudang1_harga_pokok() -> Dict[str, Any]:
     """GUDANG-1 (U08) — sekali jalan: mengisi harga pokok roll pindah dari `product.create` ke `costing.set`.
 
-    Peran bawaan menerimanya lewat `sync_permission_modules` (Finance dan Admin; MD tidak lagi). Peran KUSTOM yang hari ini bisa
-    menyimpannya (`product.create`) hanya meneruskannya bila ia memang orang keuangan yang sudah melihat harga pokok
-    (`accounting.view` dan `costing.view`); selebihnya, termasuk yang meniru MD, kehilangan simpanannya seperti MD bawaan. Yang
-    berubah dicatat di jejak audit, dan Admin bisa memberi atau mencabutnya di layar Peran. Tidak ada yang mendapat izin MELIHAT baru.
-    Ditandai `system_settings{scope: "__migrations__"}.gudang1_harga_pokok`; perubahan Admin sesudahnya bertahan."""
-    marker = {"scope": "__migrations__"}
-    done = await db.system_settings.find_one(marker, {"_id": 0, "gudang1_harga_pokok": 1})
-    if done and done.get("gudang1_harga_pokok"):
-        return {"meneruskan": [], "berhenti": []}
-    record = await db.permission_settings.find_one({"id": "default"}, {"_id": 0, "matrix": 1})
-    matrix = (record or {}).get("matrix") or {}
-    meneruskan, berhenti = [], []
-    async for c in db.custom_roles.find({}, {"_id": 0, "id": 1, "label": 1, "name": 1, "pending_defaults": 1}):
-        izin = matrix.get(c["id"]) or {}
-        if "create" not in (izin.get("product") or []) or "set" in (izin.get("costing") or []):
-            continue
-        nama = c.get("label") or c.get("name") or c["id"]
-        if "view" not in (izin.get("accounting") or []) or "view" not in (izin.get("costing") or []):
-            berhenti.append(nama)
-            continue
-        await db.permission_settings.update_one({"id": "default"}, {"$addToSet": {f"matrix.{c['id']}.costing": "set"},
-                                                                    "$set": {"updated_at": now_iso()}})
-        if (c.get("pending_defaults") or {}).get("costing"):
-            await db.custom_roles.update_one({"id": c["id"]}, {"$pull": {"pending_defaults.costing": "set"}})
-        meneruskan.append(nama)
-    hasil = {"meneruskan": sorted(meneruskan), "berhenti": sorted(berhenti)}
-    if meneruskan or berhenti:
+    Peran bawaan menerimanya lewat `sync_permission_modules` (Finance dan Admin; MD tidak lagi). Peran KUSTOM hanya mendapatnya bila ia
+    memegang akuntansi (`accounting.view`) DAN sudah melihat harga pokok (`costing.view`), dan salah satu: hari ini ia sudah bisa
+    menyimpannya (`product.create`), atau izin harga pokoknya sama dengan peran dasarnya. Yang memegang `costing.set` tanpa memenuhi
+    syarat itu (terlanjur ikut peran dasarnya) dicabut sekali. Tidak ada yang mendapat izin MELIHAT baru.
+
+    Rencananya (beserta nama perannya) disimpan sebelum izin pertama berubah, jadi migrasi yang mati di tengah diteruskan dengan rencana
+    yang sama dan jejak auditnya tetap lengkap. Ditandai `system_settings{scope: "__migrations__"}.gudang1_harga_pokok_2`;
+    pemberian dan pencabutan oleh Admin sesudahnya bertahan."""
+    marker, tanda = {"scope": "__migrations__"}, "gudang1_harga_pokok_2"
+    kosong: Dict[str, Any] = {"meneruskan": [], "berhenti": [], "dicabut": []}
+    done = await db.system_settings.find_one(marker, {"_id": 0, tanda: 1, f"{tanda}_rencana": 1}) or {}
+    if done.get(tanda):
+        return kosong
+    rencana = done.get(f"{tanda}_rencana")
+    if not rencana:
+        matrix = (await db.permission_settings.find_one({"id": "default"}, {"_id": 0, "matrix": 1}) or {}).get("matrix") or {}
+        rencana = {k: [] for k in kosong}
+        async for c in db.custom_roles.find({}, {"_id": 0, "id": 1, "label": 1, "name": 1, "base_role": 1}):
+            izin, peran = matrix.get(c["id"]) or {}, {"id": c["id"], "nama": c.get("label") or c.get("name") or c["id"]}
+            biaya, dasar = set(izin.get("costing") or []), set((matrix.get(c.get("base_role") or "") or {}).get("costing") or [])
+            layak = "view" in biaya and "view" in (izin.get("accounting") or [])
+            dulu = "create" in (izin.get("product") or [])
+            if "set" in biaya:
+                rencana["meneruskan" if layak else "dicabut"].append(peran)
+            elif layak and (dulu or ("set" in dasar and biaya == dasar - {"set"})):
+                rencana["meneruskan"].append(peran)
+            elif dulu:
+                rencana["berhenti"].append(peran)
+        await db.system_settings.update_one(marker, {"$set": {f"{tanda}_rencana": rencana}}, upsert=True)
+    from access_modules import levels_of
+    for ubah, daftar in (("$addToSet", rencana["meneruskan"]), ("$pull", rencana["dicabut"])):
+        for peran in daftar:
+            await db.permission_settings.update_one({"id": "default"}, {ubah: {f"matrix.{peran['id']}.costing": "set"}, "$set": {"updated_at": now_iso()}})
+            izin = ((await db.permission_settings.find_one({"id": "default"}, {"_id": 0, f"matrix.{peran['id']}": 1}) or {}).get("matrix") or {}).get(peran["id"]) or {}
+            await db.custom_roles.update_one({"id": peran["id"]}, {"$set": {"levels": {k: v["level"] for k, v in levels_of(izin).items()}},
+                                                                   **({"$pull": {"pending_defaults.costing": "set"}} if ubah == "$addToSet" else {})})
+    hasil = {k: sorted(p["nama"] for p in rencana[k]) for k in kosong}
+    if any(hasil.values()) and not await db.audit_logs.find_one({"action": "permission_migrated", "entity_id": tanda}, {"_id": 1}):
         from dependencies import audit
-        await audit("Sistem", "permission_migrated", "permission_settings", "default", {"izin": "costing.set", **hasil},
+        await audit("Sistem", "permission_migrated", "permission_settings", tanda, {"izin": "costing.set", **hasil},
                     reason="Mengisi harga pokok roll pindah ke Keuangan (U08).")
-    await db.system_settings.update_one(marker, {"$set": {"gudang1_harga_pokok": now_iso()}}, upsert=True)
+    await db.system_settings.update_one(marker, {"$set": {tanda: now_iso()}}, upsert=True)
     return hasil
 
 

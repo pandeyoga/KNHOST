@@ -27,6 +27,8 @@
  *   Bawaan `mobile`: kolom pertama "title", sisanya "field". Baris HP = dua baris teks: judul + nominal (`amount`),
  *   lalu sub-judul + lencana. Kartu menampilkan `cardFields` isian (bawaan 4)
  *   dengan `priority` terkecil lebih dulu; sisanya di balik tombol "+N lainnya" — tidak ada kolom yang hilang.
+ * `kolomPemilik={false}` = di menu gudang kolom Pemilik tidak ditambahkan (daftar sempit yang barisnya sudah menyebut PT-nya).
+ *
  * Props lain: `rows` · `rowKey` (nama field atau fungsi; bawaan "id") · `onRowClick(row)` · `actions(row)`
  *   (kolom terakhir di desktop, kaki kartu di HP; `actionsHeader` bawaan "Aksi"; kolom aksi selalu menempel kanan saat tabel
  *   bergulir, `stickyActions` = menempel walau muat) · `loading` · `empty` · `footer` (pager — di LUAR wadah gulir, P-05)
@@ -158,11 +160,11 @@ export default function ResponsiveTable({
   loading = false, empty, footer = null, testId, rowTestId, rowClassName,
   breakpoint = 640, mode = "auto", cardFields = 4, className = "",
   error = null, onRetry, filtered = false, onReset, what = "data", activeKey, below, aksiKosong = true,
-  halaman = true, terpilih,
+  halaman = true, terpilih, kolomPemilik = true,
 }) {
   const narrow = useIsMobile(breakpoint);
   const cards = mode === "cards" || (mode === "auto" && narrow);
-  const cols = useKolomMenuGudang(columns, rows);   // T-41 — di menu gudang: kolom PT, gudang, dan SKU mengikuti gudang yang dilihat
+  const cols = useKolomMenuGudang(columns, rows, kolomPemilik);   // T-41 — di menu gudang: kolom PT, gudang, dan SKU mengikuti gudang yang dilihat
   const list = Array.isArray(rows) ? rows : [];
   const tidOf = (row, i) => (rowTestId ? rowTestId(row, i) : (testId ? `${testId}-row-${keyOf(rowKey, row, i)}` : undefined));
   const clickable = typeof onRowClick === "function";

@@ -38,6 +38,39 @@ tabel bersama), saringannya `components/SaringanPt.jsx`.
 - Nama layar satu sumber: nama tab, atau nama menunya bila tidak bertab (`navigationConfig.jejakLayar`). Di HP bilah tab persis di bawah kepala layar, jadi kepalanya
   menyebut menunya. Bilah "Kembali ke …" menyebut menu dan tabnya.
 
+### Uangnya, sesudah ditinjau (28 Des)
+- **Harga yang diisi adalah harga barangnya sebelum ongkos.** Roll yang pernah diperbaiki sebelum berharga sudah bernilai sebesar ongkosnya, dan ongkos itu
+  sudah ada di buku. Harga roll = isian + ongkos per satuan; yang dijurnal hanya tambahannya. Layarnya menulis "termasuk ongkos perbaikan Rp …".
+- **Panjang dan harga berubah bersama.** Setiap tulisan yang memendekkan roll atau melahirkan potongannya mensyaratkan harga yang dibaca masih sama, lalu mengulang
+  dengan harga terbaru (`services/harga_roll.py`). Hasil pencarian semua tempatnya:
+
+| Tempat | Cara membaca harganya sekarang |
+|---|---|
+| Potong pesanan (susut, potongan), belah untuk pesanan, pindah gudang, antar-PT, pilih sebagian roll, tahan atau proses sebagian | disyaratkan di tulisannya, diulang bila berubah; potongan yang lahir sesudah server mati memakai harga saat dipotong |
+| Koreksi panjang, opname per barang dan per roll, pendaftaran awal | sama; koreksi yang terhenti memakai harga saat panjangnya berubah |
+| Bahan sample, potong uji MD Quality, potong sample penjualan, bahan produksi | sama |
+| Kirim pesanan | disyaratkan; berubah tepat saat dikirim berarti kirimannya dibatalkan utuh dan diminta mengulang |
+| Turun mutu, hapus BS, roll jadi karung, rencana buang barang retur | disyaratkan; berubah berarti diminta memuat ulang |
+| Terima perbaikan, retur jual dan beli, terima makloon, antar-PT, penerimaan | memegang kunci dokumennya, harganya dibaca sesudah kunci; pengisi harga menunggu, dan menolak bila ada yang terhenti di tengah |
+| Gabung potongan Barang Keluar Manual yang batal | hanya bila harganya sama; berbeda berarti tetap menjadi roll sendiri |
+| Bahan di mitra makloon | tidak bisa diisi harganya selama di mitra |
+
+- **Batal isian** ikut mengembalikan potongannya. Panjang yang sudah keluar disebut, dan tetap memakai harga itu.
+- **Roll BS** dikelompokkan menurut mutu rollnya, tanpa usulan harga barang bagus.
+- **Satu saringan "roll tanpa harga"** (`harga_pokok_roll.tanpa_harga`) untuk Harga Pokok Stok, pengingat di Beranda, dan Tutup Buku. Roll retur ikut sesudah
+  returnya diputus. Roll dari pembelian, makloon, dan produksi mengikuti harga dokumennya.
+- **Tambah stok** selalu masuk tanpa harga, walau data barangnya punya harga pokok. Draf Barang Masuk Manual lama yang barang atau satuan barisnya diganti
+  kehilangan harga lamanya.
+
+### Aksesnya, sesudah ditinjau
+- Izin mengisi harga pokok tidak lagi ikut peran dasarnya dengan sendirinya. Peran kustom mendapatnya hanya bila memegang akuntansi dan sudah melihat harga pokok;
+  yang terlanjur memilikinya tanpa syarat itu dicabut sekali. Rencana dan nama perannya disimpan sebelum izin pertama berubah, jadi jejak auditnya lengkap walau server
+  mati di tengah. Keputusan Admin sesudahnya bertahan.
+- Unduhan dari menu gudang memuat semua PT hanya untuk daftar gudang yang disebut satu per satu. Berkas besar yang dibuat di latar dinilai dengan aturan yang sama saat
+  diunduh.
+- Opname di gudang khusus satu PT mengikuti PT itu. Di gudang bersama tanpa pilihan PT dicatat sebagai sesi gudang bersama, dan muncul saat disaring PT mana pun yang
+  barangnya ada di gudang itu.
+
 ### Yang masih menyaring PT aktif (temuan) dan pembetulannya
 | Tempat | Sebelum | Sesudah |
 |---|---|---|
@@ -103,6 +136,9 @@ Uji `tests_mem/test_GUDANG1_harga_pokok.py` (HP), `tests_mem/test_GUDANG1_menu_g
 - Diubah belakangan: panjang roll yang berubah saat disimpan dibaca ulang; barang yang sedang dikirim ditunggu sebentar, lalu 409.
 - Data lama: roll berharga 0 dari benih ikut dianggap kosong. Roll terjual sebagian: HP U6, hanya sisanya dinilai.
 - Bulan sudah ditutup: ditolak sebelum ada yang ditulis, HP U5.
+- Harga diisi di sela pekerjaan lain: `tests_mem/test_GUDANG1_harga_bersamaan.py` (12 cara roll berubah panjang, kirim, produksi, server mati di tengah potong dan koreksi).
+- Sesudah atau di tengah pekerjaan barangnya, di MongoDB asli dan lewat API: `scripts/uji_mati/harga_pokok.py` memeriksa stok = buku sesudah tiap langkah untuk kirim, retur,
+  antar-PT, turun mutu, pindah gudang di jalan, perbaikan, potong dan koreksi bersamaan, dan tambah stok.
 - Hak lihat: 13 peran bawaan (14 akun) dan dua akun peran kustom dibandingkan sebelum dan sesudah di 155 alamat baca gudang; tidak ada PT di luar penugasan.
 - Isi yang sama: 55 alamat gudang dibandingkan untuk petugas, Admin di dua PT, dan Manajer di tiga lokasi. Yang berbeda tinggal empat, semuanya karena izin (nilai rupiah,
   tombol pengiriman, antrean persetujuan) atau angka grup yang tidak ditampilkan di menu gudang.
@@ -112,7 +148,8 @@ Keputusan yang diambil di sini, bisa diubah pemilik:
 1. Roll yang sudah terjual sebagian: laba bagian yang sudah keluar tidak dihitung ulang. Layarnya menyebut jumlahnya sebelum menyimpan.
 2. Lawan jurnalnya saldo awal, bukan laba tahun berjalan.
 3. Satu harga untuk satu artikel, warna, dan satuan. Grade A dan B ikut harga yang sama; BS dipisah.
-4. Roll yang tetap kosong hanya yang barangnya juga tidak punya HPP perkiraan. Bila data barangnya punya, roll stok awal dan BMM memakainya, seperti sebelumnya.
+4. Roll stok awal selalu masuk tanpa harga. Barang Masuk Manual (hanya selama mode adaptasi) tetap memakai HPP data barangnya bila ada, seperti sebelumnya: nilainya ikut
+   saldo awal.
 5. Usulan harga: kontrak atau PO terbaru di PT itu, lalu rata-rata stoknya, lalu HPP perkiraan. Potongan harga dan PPN dari paket PP-07 belum disambungkan; titiknya
    `hpp_perkiraan.usulan_harga_pokok`.
 6. Manajer melihat daftarnya tetapi tidak mengisi. Beri `Isi harga pokok` di layar Peran bila perlu.
@@ -124,4 +161,5 @@ Keputusan yang diambil di sini, bisa diubah pemilik:
     "Tertahan". Batas "Stok rendah" tetap dari pengaturan.
 11. Stok Tersedia di menu gudang dibuka dengan "Ada di gudang": ada fisiknya, dipesan, atau akan datang. "Semua barang" tetap bisa dipilih. Di luar menu gudang
     bawaannya tetap semua barang.
-12. Pembatalan isian belum ditanyakan tersendiri kepada pemilik; dibuat karena setiap catatan uang harus bisa dibatalkan (INV-PINTU-03).
+12. Pengisian harga ditolak selama ada dokumen gudang PT itu yang terhenti di tengah (server mati), sama dengan pencatatan saldo awal. Dokumennya disebut.
+13. Pembatalan isian belum ditanyakan tersendiri kepada pemilik; dibuat karena setiap catatan uang harus bisa dibatalkan (INV-PINTU-03).

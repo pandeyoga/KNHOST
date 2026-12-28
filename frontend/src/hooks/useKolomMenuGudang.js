@@ -18,14 +18,14 @@ const kolomGudang = (c, i) => i > 0 && c.mobile !== "title" && KUNCI_GUDANG.has(
 const kolomSku = (c) => c.key === "sku" && (c.header === "SKU" || c.header === "Kode");
 const ptBaris = (r) => r?.owner_entity_id || r?.work_entity_id || r?.entity_id || "";
 
-/** "Rancamalang · Gudang Woven" → nama gudangnya, lalu lokasinya di baris kedua. */
+/** "Rancamalang · Gudang Woven" → "Woven" (kepala kolomnya sudah "Gudang"), lalu lokasinya di baris kedua. */
 export function NamaGudang({ nama }) {
   const [lokasi, ...sisa] = String(nama || "").split(" · ");
   if (!sisa.length) return h("span", { title: nama }, lokasi || "—");
-  return h("span", { title: nama }, sisa.join(" · "), h("span", { className: "block text-fs-12 text-kn-text-2" }, lokasi));
+  return h("span", { title: nama }, sisa.join(" · ").replace(/^Gudang /, ""), h("span", { className: "block text-fs-12 text-kn-text-2" }, lokasi));
 }
 
-export default function useKolomMenuGudang(columns, rows) {
+export default function useKolomMenuGudang(columns, rows, tambahPemilik = true) {
   const { menuGudang, gudangTunggal, entities } = useEntityScope() || {};
   return useMemo(() => {
     let kolom = (columns || []).filter(Boolean);
@@ -42,11 +42,11 @@ export default function useKolomMenuGudang(columns, rows) {
     const pts = (entities || []).filter((e) => e?.id && e.id !== "all");
     if (pts.length < 2) return kolom;
     if (kolom.some(kolomPt)) return kolom.map((c) => (kolomPt(c) ? { ...c, priority: Math.min(c.priority ?? 1, 1) } : c));
-    if (!(rows || []).some((r) => pts.some((e) => e.id === ptBaris(r)))) return kolom;
+    if (!tambahPemilik || !(rows || []).some((r) => pts.some((e) => e.id === ptBaris(r)))) return kolom;
     const baru = { key: "pemilik", header: "Pemilik", mobile: "field", priority: 1, lebar: 130,
-      render: (r) => (ptBaris(r) ? entityShortById(entities, ptBaris(r), r.owner_entity_name || r.entity_name || "") || null : null) };
+      render: (r) => (r.gudang_bersama ? "Gudang bersama" : ptBaris(r) ? entityShortById(entities, ptBaris(r), r.owner_entity_name || r.entity_name || "") || null : null) };
     const status = kolom.findIndex((c) => c.key === "status" || c.header === "Status");
     const di = status > 0 ? status : kolom.length;
     return [...kolom.slice(0, di), baru, ...kolom.slice(di)];
-  }, [columns, rows, menuGudang, gudangTunggal, entities]);
+  }, [columns, rows, menuGudang, gudangTunggal, entities, tambahPemilik]);
 }

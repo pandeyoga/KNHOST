@@ -12,6 +12,9 @@
 5. Saringan gudang di layar itu hanya lewat `components/SaringanGudang.jsx` (hilang bila bilah atas sudah menunjuk satu gudang): pilihan
    "Semua gudang" yang ditulis sendiri merah, kecuali di `PILIHAN_GUDANG_LAIN` beserta alasannya.
 6. Keadaan stok ("Habis", "Tertahan", …) hanya dari server: layar gudang tidak menghitungnya dari `available_qty`.
+7. Daftar unduhan yang boleh memuat semua PT di satu gudang disebut satu per satu (`lingkup_gudang.UNDUHAN_GUDANG`): setiap daftar yang
+   diunduh layar gudang ada di sana, dan isinya hanya daftar kelompok gudang/logistik yang terdaftar di Pusat Export. Daftar baru
+   tertutup sampai didaftarkan.
 
     python scripts/guardrails/verify_menu_gudang.py [--self-test]
 """
@@ -29,7 +32,10 @@ BE = ROOT / "backend"
 TANPA_SARINGAN: Dict[str, str] = {
     "md-warehouses": "daftar gedung, bukan barang; gedung khusus satu PT ditandai di barisnya sendiri",
 }
-PENULIS_LAIN: Dict[str, str] = {}
+PENULIS_LAIN: Dict[str, str] = {
+    "services/interco_service.py": "roll berpindah PT dengan harga antar-PT yang dijurnal di transaksinya",
+    "services/interco_return_service.py": "roll kembali ke PT penjual dengan harga perolehannya, dijurnal di returnya",
+}
 PILIHAN_GUDANG_LAIN: Dict[str, str] = {
     "features/wms/warehouses/WarehouseMasterView.jsx": "jenis daftar gedung (semua atau milik satu PT), bukan saringan isi gudang",
 }
@@ -155,6 +161,23 @@ def periksa_keadaan(berkas: Dict[str, str]) -> List[str]:
             for n, isi in sorted(berkas.items()) if _HITUNG_KEADAAN.search(isi)]
 
 
+KELOMPOK_UNDUHAN = {"Gudang & Logistik", "Gudang", "Logistik"}
+
+
+def periksa_unduhan(layar: Dict[str, str], registri: str, lingkup: str) -> List[str]:
+    m = re.search(r"UNDUHAN_GUDANG\s*=\s*frozenset\(\{(.*?)\}\)", lingkup, re.S)
+    boleh = set(re.findall(r'"([a-z_]+)"', m.group(1))) if m else set()
+    kelompok = dict(re.findall(r'"id":\s*"([a-z_]+)",\s*"label":\s*"[^"]*",\s*"group":\s*"([^"]+)"', registri))
+    kelompok.update(re.findall(r'\bS\(\s*"([a-z_]+)",\s*"[^"]*",\s*"([^"]+)"', registri))
+    salah = [f"unduhan {d}: kelompoknya {kelompok.get(d, 'tidak ada di Pusat Export')}, bukan daftar gudang" for d in sorted(boleh)
+             if kelompok.get(d) not in KELOMPOK_UNDUHAN]
+    for n, isi in sorted(layar.items()):
+        for d in re.findall(r'dataset(?:=|:\s*)"([a-z_]+)"', isi):
+            if d not in boleh and kelompok.get(d) in KELOMPOK_UNDUHAN:
+                salah.append(f"{n}: mengunduh {d}, tetapi belum didaftarkan di lingkup_gudang.UNDUHAN_GUDANG (isinya hanya satu PT)")
+    return salah
+
+
 _ISIAN_HPP = re.compile(r"<(?:MoneyInput|DecimalInput|input)\b[^>]*unit_cost", re.S)
 
 
@@ -206,6 +229,9 @@ def self_test() -> int:
         ("saringan gudang bersama hijau", periksa_saringan_gudang(b(), {}) == []),
         ("alasan pilihan gudang basi merah", len(periksa_saringan_gudang(b(), {"features/wms/P.jsx": "alasan"})) == 1),
         ("keadaan dihitung di layar merah", len(periksa_keadaan({"a.jsx": 'if (Number(b.available_qty) <= 0) return "empty";'})) == 1),
+        ("unduhan penjualan di daftar gudang merah", len(periksa_unduhan({}, '"id": "so", "label": "x", "group": "Penjualan"', 'UNDUHAN_GUDANG = frozenset({"so"})')) == 1),
+        ("unduhan layar gudang belum terdaftar merah", len(periksa_unduhan({"a.jsx": '<Unduh dataset="lot" />'}, 'S("lot", "x", "Gudang", 1)', "UNDUHAN_GUDANG = frozenset({})")) == 1),
+        ("unduhan terdaftar hijau", periksa_unduhan({"a.jsx": 'dataset: "lot"'}, 'S("lot", "x", "Gudang", 1)', 'UNDUHAN_GUDANG = frozenset({"lot"})') == []),
         ("penulis basi merah", len(periksa_penulis({"services/x.py": ""}, {"services/x.py": "alasan"})) == 1),
     ]
     gagal = [n for n, ok in kasus if not ok]
@@ -213,10 +239,17 @@ def self_test() -> int:
     return 1 if gagal else 0
 
 
+def _berkas_menu(baca: Baca = _baca) -> Dict[str, str]:
+    peta = berkas_layar(baca)
+    return {n: isi for v in layar_gudang(baca) for rel in peta.get(v, ()) for n, isi in _isi_penuh(rel, baca).items()}
+
+
 def main() -> int:
     if "--self-test" in sys.argv:
         return self_test()
-    salah = periksa_layar() + periksa_param_pt() + periksa_saringan_gudang() + periksa_keadaan(_layar_gudang_semua()) + periksa_isian_hpp(_layar_gudang_semua()) + periksa_penulis(_server())
+    salah = periksa_layar() + periksa_param_pt() + periksa_saringan_gudang() + periksa_keadaan(_layar_gudang_semua()) + periksa_isian_hpp(_layar_gudang_semua()) + periksa_penulis(_server()) \
+        + periksa_unduhan(_berkas_menu(), "\n".join(isi for n, isi in _server().items() if n.startswith("services/export_registry")),
+                          (BE / "services/lingkup_gudang.py").read_text(encoding="utf-8"))
     for s in salah:
         print("  ✗", s)
     print(f"{'MERAH' if salah else 'HIJAU'} · INV-GUDANG-MENU-01 · {len(layar_gudang())} layar menu gudang, {len(TANPA_SARINGAN)} tanpa saringan beralasan")

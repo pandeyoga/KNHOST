@@ -107,7 +107,7 @@ async def _normalisasi(body: Dict[str, Any], entity_id: str, *, lama: Optional[D
         raise _galat(400, "BARIS_TERLALU_BANYAK", f"Satu dokumen paling banyak {MAKS_BARIS} baris — pecah jadi dua dokumen.")
     pids = sorted({str(ln.get("product_id") or "") for ln in lines_in})
     prods = {p["id"]: p async for p in db.products.find({"id": {"$in": pids}}, {"_id": 0})} if pids else {}
-    biaya_lama = {ln.get("line_id"): ln.get("unit_cost") for ln in (lama or {}).get("lines") or []}
+    biaya_lama = {(ln.get("line_id"), ln.get("product_id"), ln.get("unit") or ""): ln.get("unit_cost") for ln in (lama or {}).get("lines") or []}
     eng = await uom_engine() if lines_in else None
     lines: List[Dict[str, Any]] = []
     dipakai, total_roll, total_qty, satuan = set(), 0, 0.0, set()
@@ -149,8 +149,8 @@ async def _normalisasi(body: Dict[str, Any], entity_id: str, *, lama: Optional[D
             line_id = new_id("ln")
         dipakai.add(line_id)
         biaya = ln.get("unit_cost")
-        if biaya is None:   # GUDANG-1 — layarnya tidak lagi memuat harga pokok: harga draf lama tetap
-            biaya = biaya_lama.get(line_id)
+        if biaya is None:   # GUDANG-1 — layarnya tidak lagi memuat harga pokok: harga draf lama tetap, selama barang dan satuannya sama
+            biaya = biaya_lama.get((line_id, prod["id"], unit))
         biaya = round(float(biaya), 4) if biaya not in (None, "") and float(biaya) > 0 else None
         lines.append({"line_id": line_id, "product_id": prod["id"], "lot": lot, "grade": grade, "unit": unit,
                       "base_unit": base, "unit_cost": biaya, "bin_id": bin_id, "bin_code": bin_code,
@@ -285,7 +285,8 @@ async def cancel(receipt_id: str, reason: str, actor: Dict[str, Any]) -> Dict[st
 _FIELD_POSTING = dpc.FIELD_POSTING
 #: Roll yang BELUM TERSENTUH sejak lahir dari posting (syarat hapus kompensasi; panjang utuh diperiksa per roll).
 _SYARAT_UTUH = {"status": "available", "reserved_ref": None, "rfid_tag_id": None, "active_movement": None,
-                "earmarked_for": None, "length_reserved": {"$in": [None, 0]}}
+                "earmarked_for": None, "length_reserved": {"$in": [None, 0]},
+                "$or": [{"hpp_isi": {"$exists": False}}, {"hpp_isi.batal": True}]}   # GUDANG-1 — yang harganya sudah dijurnal tidak dihapus diam-diam
 
 
 async def _rencana(doc: Dict[str, Any]) -> Dict[str, Any]:

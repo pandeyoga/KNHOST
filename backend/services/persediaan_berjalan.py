@@ -58,14 +58,19 @@ async def tunggu_saldo_awal(koleksi: str, doc: Dict[str, Any]) -> None:
 
 async def tunggu_pengubah_stok(entity_id: str) -> None:
     """GUDANG-1 — sisi pengisi harga pokok: sesudah memegang kunci PT-nya, tunggu pengubah stok yang sedang berjalan (barang yang sedang
-    dikirim sudah membaca harga lamanya). Yang terhenti karena server mati tidak ditunggu. Masih berjalan sesudah ±2 detik → 409."""
+    dikirim sudah membaca harga lamanya). Masih berjalan sesudah ±2 detik → 409. Yang terhenti karena server mati → 409 yang menyebut
+    dokumennya: rencananya memuat harga lama, dan pelanjutnya akan menulis harga itu lagi."""
     from services.atomic_claim import LOCK, terhenti
     for ke in range(COBA + 1):
         jalan = ""
         for koleksi, label in KOLEKSI.items():
             async for d in db[koleksi].find({LOCK: {"$exists": True}, "$or": [{f: entity_id} for f in _PIHAK]},
                                             {"_id": 0, "id": 1, LOCK: 1, **{f: 1 for f in _NOMOR}}).limit(20):
-                jalan = jalan or ("" if terhenti(d[LOCK]) else f"{label} {_nomor(d)}")
+                if terhenti(d[LOCK]):
+                    raise HTTPException(status_code=409, detail={"code": "SAGA_TERHENTI", "message": (
+                        f"{label} {_nomor(d)} terhenti di tengah jalan, dan rollnya masih memakai harga lama. Tuntaskan dulu di "
+                        "Pengaturan, Kunci Saga, lalu simpan lagi.")})
+                jalan = jalan or f"{label} {_nomor(d)}"
             if jalan:
                 break
         if not jalan:

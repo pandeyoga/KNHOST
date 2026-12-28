@@ -85,6 +85,9 @@ async def harga_beli_terbaru(prod: Dict[str, Any], entity_id: str) -> Optional[D
     return max(beli, key=lambda x: x["tanggal"]) if beli else None
 
 
+TANPA_USULAN = {"harga": 0.0, "asal": "", "tanggal": ""}
+
+
 async def usulan_harga_pokok(product_ids: List[str], entity_id: str, satuan: str = "") -> Dict[str, Any]:
     """GUDANG-1 (U08) — usulan harga pokok untuk roll yang belum berharga: `{harga, asal, tanggal}` per satuan dasar, `harga` 0 = tidak
     ada. Kontrak atau PO terbaru di antara barang-barang ini (harga bersih sesudah diskon, sama dengan yang dipakai penerimaan);
@@ -109,7 +112,7 @@ async def usulan_harga_pokok(product_ids: List[str], entity_id: str, satuan: str
         if b["harga"] > 0:
             return {"harga": round(b["harga"], 2), "asal": "Rata-rata stok" if b["sumber"] == "hpp" else "HPP perkiraan",
                     "tanggal": ""}
-    return {"harga": 0.0, "asal": "", "tanggal": ""}
+    return dict(TANPA_USULAN)
 
 
 async def biaya(product_id: str, entity_id: str, prod: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:

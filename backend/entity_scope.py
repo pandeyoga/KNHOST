@@ -870,7 +870,12 @@ async def resolve_work_scope(collection: str, query: Optional[Dict[str, Any]], c
     if entity_id_param and entity_id_param != "all":
         if entity_id_param not in ctx.allowed_entity_ids:
             raise HTTPException(status_code=403, detail="Tidak berwenang atas entitas ini")
-        q[fld] = entity_id_param
+        if collection == "cycle_count_sessions":   # GUDANG-1 — satu sesi menghitung barang beberapa PT: disaring menurut barangnya
+            from services.opname_per_pt import saring_pt
+            q[fld] = {"$in": list(ctx.allowed_entity_ids)}
+            q["$and"] = [*(q.get("$and") or []), await saring_pt(entity_id_param)]
+        else:
+            q[fld] = entity_id_param
     elif cross_pt or entity_id_param == "all" or getattr(ctx, "view_all", False):
         q[fld] = {"$in": list(ctx.allowed_entity_ids)}
     else:

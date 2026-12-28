@@ -20,6 +20,7 @@ router = APIRouter(prefix="/api/finance", tags=["harga-pokok"])
 class KelompokIn(BaseModel):
     product_ids: List[str] = Field(max_length=500)
     satuan: str = Field("", max_length=40)
+    mutu: str = Field("", max_length=10)
     nama: str = Field("", max_length=200)
     harga: Any = None
 
@@ -55,10 +56,10 @@ async def daftar(request: Request) -> Dict[str, Any]:
 
 
 @router.get("/harga-pokok/roll")
-async def rolls(request: Request, product_ids: str, satuan: str = "") -> Dict[str, Any]:
+async def rolls(request: Request, product_ids: str, satuan: str = "", mutu: str = "") -> Dict[str, Any]:
     await require_permission(request, "costing", "view")
     page, size, _, _ = get_page_params(request, default_size=50)
-    return await hpr.rolls_kelompok(await _satu_pt(request), [p for p in product_ids.split(",") if p][:500], satuan, page=page, page_size=size)
+    return await hpr.rolls_kelompok(await _satu_pt(request), [p for p in product_ids.split(",") if p][:500], satuan, mutu, page=page, page_size=size)
 
 
 @router.get("/harga-pokok/riwayat")

@@ -114,6 +114,12 @@ PINTU_BACA: Tuple[Tuple[str, str], ...] = (
 PINTU_DARI_MENU: Tuple[Tuple[str, str], ...] = (
     (r"/api/export-center/(quick|preview|jobs)$", "unduhan daftar gudang"),
 )
+#: Daftar unduhan yang isinya pekerjaan gudang, disebut satu per satu: hanya ini yang boleh memuat semua PT di gudangnya. Daftar lain
+#: (pesanan, pembelian, uang, …) dan daftar baru yang belum didaftarkan di sini tetap menurut PT orangnya, walau kepalanya ada.
+UNDUHAN_GUDANG = frozenset({
+    "inventory_rolls", "inventory_balances", "inventory_lots", "inventory_movements", "goods_receipts", "wms_tasks", "warehouse_transfers",
+    "putaway_orders", "cycle_count_sessions", "inspections", "repair_orders", "shipments", "logistics_deliveries", "warehouses", "warehouse_sites",
+    "rfid_tags", "rfid_reads", "rfid_print_jobs", "rfid_incidents", "rfid_devices", "rfid_passages", "rfid_cycle_counts"})
 KEPALA_LINGKUP = "X-Lingkup-Kerja"
 _PINTU = [re.compile("^" + rx) for rx, _ in PINTU_GUDANG]
 _MENU = [re.compile("^" + rx) for rx, _ in PINTU_DARI_MENU]
@@ -145,6 +151,28 @@ def lingkup_diminta(request: Any) -> Tuple[bool, str]:
     return nama.strip().lower() == GUDANG, ("" if pt.strip() == "all" else pt.strip()[:80])
 
 
+async def _unduhan_gudang(request: Any) -> bool:
+    """Permintaan unduhan ini untuk daftar gudang (`UNDUHAN_GUDANG`)? Isinya tak terbaca → tidak."""
+    if not any(rx.search(request.url.path or "") for rx in _MENU):
+        return False
+    from services.badan_permintaan import baca_json
+    try:
+        isi = await baca_json(request)
+    except Exception:  # noqa: BLE001 — bukan JSON: ditolak pembaca isian rutenya
+        return False
+    return isinstance(isi, dict) and isi.get("dataset") in UNDUHAN_GUDANG
+
+
+async def pt_unduhan(user: Dict[str, Any], hasil: Dict[str, Any]) -> Tuple[List[str], Optional[List[str]]]:
+    """(PT, gudang) yang boleh dibaca akun ini SEKARANG untuk berkas unduhan yang dulu diminta dari menu gudang; aturannya sama dengan
+    saat memintanya, supaya berkas besar yang dibuat di latar bisa diambil. Gudang `None` = semua."""
+    from entity_scope import penugasan_pt
+    if not hasil.get("lingkup_gudang") or hasil.get("dataset") not in UNDUHAN_GUDANG or not bekerja_per_gudang(user):
+        return list(await penugasan_pt(user)), None
+    from services.entity_context_service import all_active_entity_ids
+    return list(await all_active_entity_ids()), await lingkup_gudang(user)
+
+
 async def siapkan(request: Any, user: Dict[str, Any]) -> None:
     """Dipanggil `dependencies.current_user` satu kali per permintaan: akun yang bekerja per gudang di pintu gudang boleh
     membaca dan menulis untuk semua PT aktif selama permintaan ini (dibaca `entity_scope.allowed_entities_for` dan
@@ -156,9 +184,9 @@ async def siapkan(request: Any, user: Dict[str, Any]) -> None:
     import request_context
     dokumen = getattr(getattr(request, "state", None), "pintu_dokumen", "")
     menu, _pt = lingkup_diminta(request)
-    pintu = pintu_gudang(dokumen) if dokumen else (pintu_gudang(request.url.path, request.method)
-                                                   or (menu and any(rx.search(request.url.path or "") for rx in _MENU)))
-    if menu and any(rx.search(request.url.path or "") for rx in _MENU):   # unduhan: dibaca seperti daftarnya, walau dikirim POST
+    unduhan = menu and await _unduhan_gudang(request)
+    pintu = pintu_gudang(dokumen) if dokumen else (pintu_gudang(request.url.path, request.method) or unduhan)
+    if unduhan:   # dibaca seperti daftarnya, walau dikirim POST
         request.state.baca_daftar = True
     if pintu and bekerja_per_gudang(user):
         from services.entity_context_service import all_active_entity_ids

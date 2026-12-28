@@ -305,7 +305,7 @@ async def test_U8b_migrasi_peran_kustom(klien, db, peran_tanpa_acuan):
     uang = await peran_tanpa_acuan({"product": ["view", "create"], "accounting": ["view"], "costing": ["view"], "nominal": ["harga_pokok"]})
     seperti_md = await peran_tanpa_acuan({"product": ["view", "create"], "nominal": ["harga_pokok"]})
     tanpa_lihat = await peran_tanpa_acuan({"product": ["view", "create"], "accounting": ["view"]})
-    await db.system_settings.update_one({"scope": "__migrations__"}, {"$unset": {"gudang1_harga_pokok": ""}})
+    await db.system_settings.update_one({"scope": "__migrations__"}, {"$unset": {"gudang1_harga_pokok_2": "", "gudang1_harga_pokok_2_rencana": ""}})
     h = await bootstrap.migrate_gudang1_harga_pokok()
     m = (await db.permission_settings.find_one({"id": "default"}))["matrix"]
     assert [("set" in (m[r].get("costing") or [])) for r in (uang, seperti_md, tanpa_lihat)] == [True, False, False], h

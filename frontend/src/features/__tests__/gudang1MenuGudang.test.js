@@ -91,9 +91,17 @@ describe("satu gudang dipilih di bilah atas", () => {
     expect(kepalaTabel()).toEqual(["Nomor", "SKU", "Gudang", "Pemilik", "Status"]);
     const sel = document.querySelectorAll("tbody td")[2];
     expect(sel.className).toMatch(/rt-wrap/);
-    expect(sel.innerHTML).toMatch(/Gudang Woven.*Rancamalang/);
+    expect(sel.innerHTML).toMatch(/>Woven<.*Rancamalang/);
     expect(document.querySelector('[data-testid="sg"]')).not.toBeNull();
   });
+});
+
+test("daftar sempit yang barisnya sudah menyebut PT: kolom Pemilik tidak ditambahkan", async () => {
+  await tampil(
+    <EntityScopeProvider selectedEntity="all" entities={PTS} canSwitch menuGudang pickEntity={() => {}}>
+      <ResponsiveTable rows={[{ id: "a", number: "KSC/SJ-1", owner_entity_id: "ent_kanda" }]} columns={[{ key: "number", header: "Nomor" }]} mode="table" testId="t" kolomPemilik={false} />
+    </EntityScopeProvider>);
+  expect([...document.querySelectorAll("th")].map((t) => t.textContent)).toEqual(["Nomor"]);
 });
 
 test("gudang di bilah atas: pilihan satu gudang berlaku sebelum server menjawab; jawaban untuk pilihan lama diabaikan", () => {

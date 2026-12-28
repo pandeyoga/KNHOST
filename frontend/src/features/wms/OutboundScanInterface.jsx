@@ -375,14 +375,14 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
         footer={<>{pager}<ListLimitNote meta={listMeta} noun="tugas" onMore={loadMoreTasks} loading={moreBusy}
           hint="cari dan saringan hanya atas tugas yang sudah dimuat." testId="outbound-limit" /></>}
         columns={[
-          { key: "order_number", header: "Pesanan", mobile: "subtitle", render: (t) => (
-            <span className="inline-flex items-center gap-1.5">
+          { key: "order_number", header: "Pesanan", mobile: "subtitle", wrap: true, render: (t) => (
+            <span className="inline-flex flex-wrap items-center gap-1.5">
               <DocNumber number={t.order_number} entityId={docEntityId(t)} />
               {t.task_subtype === "sample_cut" && <StatusBadge tone="special" icon="tag" testId={`outbound-task-sample-${t.id}`}>Contoh</StatusBadge>}
             </span>) },
           { key: "customer_name", header: "Pelanggan", lebar: 150 },
           { key: "product_name", header: "Barang", mobile: "title", wrap: true, lebar: 160, render: (t) => <span title={t.sku}>{t.product_name || t.sku}</span> },
-          { key: "tanggal_kirim", header: "Kirim", lebar: 140, render: (t) => (
+          { key: "tanggal_kirim", header: "Kirim", lebar: 140, priority: 1, render: (t) => (
             <span title={ringkasKirim(t)} className={t.terlambat ? "font-semibold text-kn-danger-text" : undefined} data-testid={`kerja-ket-${t.id}`}>
               {[t.tanggal_kirim ? formatDateShort(t.tanggal_kirim) : "Belum ditentukan", t.terlambat ? "terlambat" : ""].filter(Boolean).join(", ")}
               <span className="block truncate text-fs-12 font-normal text-kn-text-2">{t.cara_kirim === "ambil" ? "ambil sendiri" : (t.kiriman_ke && t.alamat_tujuan) || t.kota_tujuan}</span>

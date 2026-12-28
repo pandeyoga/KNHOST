@@ -838,6 +838,7 @@ async def add_initial_stock(payload: RollPayload, request: Request) -> Dict[str,
         raise HTTPException(status_code=400, detail="quantity harus > 0")
     if payload.unit_cost:   # GUDANG-1 (U08) — harga pokok ditetapkan Keuangan; tanpa harga, rollnya muncul di Harga Pokok Stok
         await require_permission(request, "costing", "set")
+        raise HTTPException(status_code=400, detail="Tambah stok tidak memuat harga pokok. Isi harganya di Buku Besar, Harga Pokok Stok, supaya jurnalnya ikut terbit.")
     # FIX-3a (audit B3a keputusan 8 / SSOT-7) — pintu stok awal manual DITUTUP untuk gedung yang sudah memakai
     # Pendaftaran awal (sesi pendaftaran apa pun untuk gedung itu): stok gedung itu lahir dari fisik lewat sesi
     # pendaftaran, bukan ketikan manual yang bisa menggandakan rak yang sedang/sudah didaftarkan.
@@ -892,8 +893,6 @@ async def add_initial_stock(payload: RollPayload, request: Request) -> Dict[str,
     if _roll_no and await db.inventory_rolls.find_one({"roll_no": _roll_no}, {"_id": 1}):
         raise HTTPException(status_code=409, detail=f"Nomor roll {_roll_no} sudah dipakai.")   # temuan lama #12
     _roll_no = _roll_no or await roll_service.next_roll_no()
-    _c = payload.unit_cost if payload.unit_cost is not None else (_prod.get("cost_price") or _prod.get("standard_cost"))
-    _cost = round(float(_c), 4) if _c not in (None, "") and float(_c) > 0 else None
     # FASE C (D-10/D-26) — stok awal manual juga WAJIB punya lot kelas satu.
     from services import lot_service as _lots
     _lot_doc = await _lots.resolve_or_create(
@@ -916,8 +915,9 @@ async def add_initial_stock(payload: RollPayload, request: Request) -> Dict[str,
         **_dr.roll_domain_snapshot(_prod),
         "tracking_mode": payload.tracking_mode, "earmarked_for": None,
         "location_type": "warehouse_bin", "reserved_ref": None,
-        # Temuan lama #12 — stok awal ber-HPP (isian → fallback harga pokok master) & berat.
-        "unit_cost": _cost, "base_unit_cost": _cost, "cost_missing": _cost is None,
+        # GUDANG-1 — belum berharga sampai Keuangan mengisinya di Harga Pokok Stok (dengan jurnalnya). Dulu harga dari data barang masuk
+        # ke rollnya tanpa jurnal, jadi nilai stok dan buku berbeda sejak roll pertama.
+        "unit_cost": None, "base_unit_cost": None, "cost_missing": True,
         "weight_kg": payload.weight_kg, "landed_cost_total": 0.0, "landed_cost_refs": [],
         "acquired": {"via": "initial", "ref_id": "manual", "date": now_iso()},
         "rfid_tag_id": None, "is_remnant": False,

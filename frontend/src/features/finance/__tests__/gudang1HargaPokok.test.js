@@ -4,6 +4,7 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import StockCostView from "../hargapokok/StockCostView";
 import TanyaSimpan from "../hargapokok/TanyaSimpan";
+import { hasilBatal } from "../hargapokok/RiwayatIsian";
 import { EntityScopeProvider } from "../../../context/EntityScopeContext";
 
 const mockGet = jest.fn();
@@ -109,4 +110,24 @@ test("jendela sebelum menyimpan: angka, akibatnya, dan yang sudah keluar sebagai
   await act(async () => { root.render(<TanyaSimpan open pilihan={[{ harga: "1000", k: barang(1) }]} dijurnal={false} onSimpan={() => {}} onClose={() => {}} />); });
   expect(q("stock-cost-confirm").textContent).toMatch(/belum ada jurnal/);
   expect(q("stock-cost-confirm-keluar")).toBeNull();
+});
+
+test("ongkos perbaikan disebut di barisnya, dan roll BS dikirim sebagai kelompok sendiri tanpa usulan", async () => {
+  HAL[1] = [barang(1, { ongkos: 100000, panjang: 200 }), barang(2, { id: "k2bs", mutu: "BS", warna: "HITAM BS", usulan: { harga: 0, asal: "", tanggal: "" } })];
+  await mount(["view", "set"]);
+  expect(q("stock-cost-ongkos-k1").textContent).toMatch(/termasuk ongkos perbaikan Rp\s?100\.000/);
+  expect(q("stock-cost-row-k2bs").textContent).toMatch(/Barang BS, isi sendiri/);
+  await ketik(q("stock-cost-input-k1"), "10000");
+  expect(q("stock-cost-row-k1").textContent).toMatch(/2\.100\.000/);      // nilai rollnya sesudah diisi
+  await ketik(q("stock-cost-input-k2bs"), "500");
+  await klik(q("stock-cost-simpan"));
+  expect(q("stock-cost-confirm").textContent).toMatch(/2\.250\.000/);     // yang masuk buku hanya tambahannya: 200 x 10.000 + 500 x 500
+  await klik(q("stock-cost-confirm-ok"));
+  expect(mockPost.mock.calls[0][1].kelompok.map((k) => [k.mutu, k.harga])).toEqual([[undefined, 10000], ["BS", 500]]);
+});
+
+test("hasil batal menyebut yang sudah keluar dan yang nilainya sudah berubah", () => {
+  const d = { nama: "Kain 1", satuan: "yard" };
+  expect(hasilBatal(d, { jumlah_roll: 2, keluar: 12, berubah: 0 })).toBe("2 roll Kain 1 kembali tanpa harga pokok. 12 yard sudah keluar dan tetap memakai harga ini.");
+  expect(hasilBatal(d, { jumlah_roll: 1, keluar: 0, berubah: 3 })).toMatch(/3 roll lain tetap/);
 });

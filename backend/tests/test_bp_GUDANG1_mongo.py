@@ -175,3 +175,66 @@ def test_unduhan_menu_gudang_sama_dengan_layar(admin):
         baris = [b for b in r.content.decode("utf-8-sig").splitlines() if b.strip()]
         assert "HPP" not in baris[0]
         assert int(r.headers["X-Export-Rows"]) == len(baris) - 1 == layar, (pt, saring, layar, len(baris))
+
+
+# ── sesudah ditinjau: butir 1, 2, 5, 12 (alur barang lengkapnya di `scripts/uji_mati/harga_pokok.py`) ──
+def _pesan_potong(pid, rolls, qty=30.0):
+    so = f"so_{pid}"
+    DB.sales_orders.insert_one({"id": so, "number": so, "entity_id": ENT, "status": "confirmed", "items": [], "created_at": "2026-12-28T00:00:00+00:00"})
+    for r in rolls:
+        DB.inventory_rolls.update_one({"id": r}, {"$set": {"length_reserved": qty, "length_reservations": [
+            {"id": f"rsv_{r}", "qty": qty, "ref": {"type": "sales_order", "id": so}, "status": "reserved"}]}})
+
+
+def _potong(h, rid):
+    return requests.post(f"{BASE}/inventory/rolls/{rid}/reservations/rsv_{rid}/cut", headers={**h, "Idempotency-Key": uuid.uuid4().hex}, timeout=120,
+                         json={"actual_length": 28, "waste": 2, "waste_reason": "ujung kotor sekali"})
+
+
+@pytest.mark.parametrize("jeda", [0.0, 0.06, 0.15])
+def test_potong_dan_isi_bersamaan_lalu_dibatalkan(admin, finance, kain, jeda):
+    pid, awal = kain(20, sisa=100.0), _selisih(admin)
+    ids = [r["id"] for r in DB.inventory_rolls.find({"product_id": pid}, {"id": 1})]
+    _pesan_potong(pid, ids)
+    try:
+        with ThreadPoolExecutor(10) as ex:
+            isi = ex.submit(_isi, finance, pid, 10_000)
+            time.sleep(jeda)
+            potong = [f.result() for f in [ex.submit(_potong, admin, r) for r in ids]]
+            isi = isi.result()
+        assert isi.status_code == 200 and {r.status_code for r in potong} == {200}, (isi.text, [r.text[:200] for r in potong if r.status_code != 200][:2])
+        assert abs(_selisih(admin) - awal) < 1
+        _isi(finance, pid, 10_000)      # potongan yang lahir sebelum harganya diisi masih di daftar
+        assert DB.inventory_rolls.distinct("unit_cost", {"product_id": pid}) == [10_000] and abs(_selisih(admin) - awal) < 1
+        for d in DB.pengisian_harga_pokok.find({"product_ids": pid}, {"id": 1}):
+            assert _batal(finance, d["id"]).json()["status"] == "batal"
+        assert DB.inventory_rolls.distinct("unit_cost", {"product_id": pid}) == [None] and abs(_selisih(admin) - awal) < 1
+    finally:
+        DB.sales_orders.delete_one({"id": f"so_{pid}"})
+
+
+def test_ongkos_perbaikan_lalu_harganya(admin, finance, kain):
+    pid, awal = kain(2, sisa=100.0), _selisih(admin)
+    a, _b = [r["id"] for r in DB.inventory_rolls.find({"product_id": pid}, {"id": 1})]
+
+    def kirim(jalur, badan):
+        r = requests.post(f"{BASE}{jalur}", headers={**admin, "Idempotency-Key": uuid.uuid4().hex}, json=badan, timeout=120)
+        assert r.status_code == 200, r.text
+        return r.json()
+    ro = kirim("/repair-orders", {"kind": "perbaikan", "partner_type": "internal", "roll_ids": [a], "lines": [{"roll_id": a}], "reason": "uji",
+                                  "cost": {"basis": "lumpsum", "rate": 100_000}})["id"]
+    kirim(f"/repair-orders/{ro}/send", {})
+    kirim(f"/repair-orders/{ro}/receive", {"lines": [{"roll_id": a, "qty_out": 100, "grade": "A"}], "actual_cost": 100_000})
+    d = _isi(finance, pid, 10_000).json()
+    assert (d["nilai"], d["dokumen"][0]["ongkos"]) == (2_000_000, 100_000) and abs(_selisih(admin) - awal) < 1
+    assert sum(r["length_remaining"] * r["unit_cost"] for r in DB.inventory_rolls.find({"product_id": pid})) == 2_100_000
+    assert _batal(finance, d["dokumen"][0]["id"]).json()["batal"]["nilai"] == 2_000_000 and abs(_selisih(admin) - awal) < 1
+
+
+def test_tambah_stok_tanpa_harga(admin, kain):
+    pid, awal = kain(1), _selisih(admin)
+    DB.products.update_one({"id": pid}, {"$set": {"cost_price": 5_000, "standard_cost": 5_000}})
+    r = requests.post(f"{BASE}/inventory/initial-stock", headers={**admin, "Idempotency-Key": uuid.uuid4().hex}, timeout=120, json={
+        "product_id": pid, "warehouse_id": "wh_jakarta", "quantity": 10, "unit": "yard", "lot": "UJI", "grade": "A", "owner_entity_id": ENT})
+    assert r.status_code == 200, r.text
+    assert DB.inventory_rolls.find_one({"id": r.json()["roll_id"]})["cost_missing"] is True and abs(_selisih(admin) - awal) < 1

@@ -5,9 +5,10 @@ import PaginationBar, { propHalaman } from "../../../components/PaginationBar";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import { usePagedList } from "../../../hooks/usePagedList";
 import { formatDate, formatQty } from "../../../utils/formatters";
+import { uang } from "./kelompok";
 
 export default function RollKelompok({ kelompok, onClose }) {
-  const params = useMemo(() => ({ product_ids: (kelompok?.product_ids || []).join(","), satuan: kelompok?.satuan || "" }), [kelompok]);
+  const params = useMemo(() => ({ product_ids: (kelompok?.product_ids || []).join(","), satuan: kelompok?.satuan || "", mutu: kelompok?.mutu || "" }), [kelompok]);
   const paged = usePagedList("/finance/harga-pokok/roll", { pageSize: 25, params, enabled: Boolean(kelompok) });
   return (
     <DetailPopup open={Boolean(kelompok)} onClose={onClose} testId="stock-cost-roll" title={kelompok ? [kelompok.nama, kelompok.warna].filter(Boolean).join(" ") : ""}
@@ -21,6 +22,7 @@ export default function RollKelompok({ kelompok, onClose }) {
           { key: "lot", header: "Lot", priority: 3, render: (r) => r.lot || "—" },
           { key: "sisa", header: "Sisa", align: "right", mobile: "amount", render: (r) => `${formatQty(r.sisa)} ${r.satuan}` },
           { key: "awal", header: "Panjang awal", align: "right", priority: 4, render: (r) => `${formatQty(r.awal)} ${r.satuan}` },
+          ...(kelompok?.ongkos > 0 ? [{ key: "ongkos", header: "Ongkos perbaikan", align: "right", priority: 1, render: (r) => (r.ongkos > 0 ? `${uang(r.ongkos)} per ${r.satuan}` : "—") }] : []),
           { key: "asal", header: "Asal", priority: 2 },
           { key: "masuk", header: "Masuk", priority: 5, render: (r) => formatDate(r.masuk) },
         ]}
