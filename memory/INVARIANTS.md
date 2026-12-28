@@ -351,9 +351,14 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
   aturan baru tentang barang dan pemasoknya ditambahkan di `periksa_barang`. Harganya dari `services/harga_beli.py:cari`, selalu dihitung ke satuan
   barisnya: kontrak harga → kontrak berjumlah yang masih bersisa → yang terbaru di antara PO sah terakhir dan daftar harga → harga lama di Barang
   Pemasok → perkiraan yang diketik di permintaan. Belum diketahui = kosong, dan PO-nya ditolak dengan sebabnya. Harga jual tidak pernah menjadi harga
-  beli; harga pokok hanya menaksir nilai permintaan. Sisa kontrak berjumlah dibaca dan PO-nya ditulis di bawah satu kunci (`kontrak_tarik`). Pemeriksa:
+  beli; harga pokok hanya menaksir nilai permintaan. **Harga, satuan, diskon, dan dasar PPN satu paket dari satu sumber**: `cari` selalu
+  mengembalikan ketiganya, yang memakainya mengambil lewat `paket`, `bersih`, atau `taksiran` (di layar: `pasangHarga`/`hargaBersih`), sumber yang
+  dasar PPN-nya lain dihitung ke dasar PO-nya, dan setiap catatan harga menyimpan `price_includes_ppn`. Jumlah kosong atau 0 ditolak, tidak pernah
+  menjadi jumlah penuh (`None` = tidak dikirim). Harga Kontrak Pembelian lama yang sama dengan harga jual tidak dipakai sampai dipastikan
+  (`pastikan_harga`). Membeli di atas permintaan boleh dengan alasan dan tercatat (`over_request`); barang yang sudah diminta hanya diperingatkan.
+  Sisa kontrak berjumlah dibaca dan PO-nya ditulis di bawah satu kunci (`kontrak_tarik`). Pemeriksa:
   `scripts/guardrails/verify_susun_po.py` (+`--self-test`). Uji: `test_GB_PP07_pintu_po.py`, `test_GB_PP07_kontrak_revisi.py`,
-  `scripts/uji_mati/kontrak_tarik.py`.
+  `test_GB_PP07_paket_harga.py`, `test_GB_PP07_pemenang_sample.py`, `scripts/uji_mati/kontrak_tarik.py`.
 
 ## 28 Des 2026: satu pekerjaan, satu pintu (PP-01, keputusan pemilik P1 sampai P4)
 Kedelapannya dijalankan sekaligus oleh `scripts/guardrails/verify_satu_pintu.py` (di gate statik, ±27 detik). Yang menahan hanya masalah baru. Masalah lama tercatat satu baris

@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional
 
 from db import db
 from core_utils import now_iso
+from services import harga_beli
 from services import purchase_requisition_service as prs
 from services import uom_rules_service as uomr
 from services import alert_ops_service as ops
@@ -112,7 +113,8 @@ async def order_restock_state(order_id: str) -> Dict[str, Any]:
         except uomr.UomRuleError:
             dasar = unit or dasar
         suggest = round(backorder if backorder > EPS else max(ordered - avail, 0.0), 2)
-        est = (await prs._harga_pemasok(prod, suggest, dasar, entity_id, "", None)).get("price", 0.0) if prod else 0.0   # noqa: SLF001
+        src = await prs._harga_pemasok(prod, suggest, dasar, entity_id, "", None) if prod else {}   # noqa: SLF001
+        est = harga_beli.taksiran(src) if src else 0.0
         est = round(float(est or prod.get("harga_pokok") or 0), 2)   # taksiran; harga jual tidak dipakai
         return {
             "product_id": pid, "product_name": name, "sku": sku,

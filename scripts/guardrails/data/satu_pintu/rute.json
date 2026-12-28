@@ -899,6 +899,7 @@
   "POST /api/purchase-orders": {"kelas": "pintu", "pekerjaan": ["po.buat"]},
   "POST /api/purchase-orders/blanket": {"kelas": "pintu", "pekerjaan": ["kontrak_pemasok.buat"]},
   "POST /api/purchase-orders/{blanket_id}/call-off": {"kelas": "pintu", "pekerjaan": ["po.buat"]},
+  "POST /api/purchase-orders/{blanket_id}/contract-prices": {"kelas": "langkah", "pekerjaan": ["kontrak_pemasok.buat"]},
   "POST /api/purchase-orders/{blanket_id}/close-contract": {"kelas": "pintu", "pekerjaan": ["kontrak_pemasok.tutup"]},
   "POST /api/purchase-orders/{po_id}/amend": {"kelas": "pintu", "pekerjaan": ["po.ubah"]},
   "POST /api/purchase-orders/{po_id}/approve": {"kelas": "pintu", "pekerjaan": ["po.setujui"]},

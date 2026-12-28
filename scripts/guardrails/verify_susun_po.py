@@ -8,10 +8,16 @@ roll, atau bertermin lain. MERAH bila, di `backend/routers` dan `backend/service
   [2] kode pembelian (`BELI`) membaca `price` dari barang (`prod.get("price")`, `products[x]["price"]`) — itu harga JUAL;
   [3] harga pemasok dicari di luar `harga_beli.cari`: memanggil `supplier_service.resolve_price`, `hpp_perkiraan.baris_po_terakhir`, atau
       `resolve_active(contract_type="purchase")` langsung;
+  [6] harga hasil pencari (`cari`, `harga_terakhir`, `_harga_pemasok`) diambil tanpa diskon dan dasar PPN-nya: fungsinya harus memakai
+      `harga_beli.paket`, `bersih`, atau `taksiran`, atau membaca ketiganya;
+  [7] harga dicatat di daftar harga pemasok (`supplier_price_lists`) tanpa `price_includes_ppn`;
+  [8] kode pembelian mengganti jumlah kosong atau 0 dengan angka lain (`float(x.get("quantity") or 0) or sisa`): kosong = ditolak;
 dan di `frontend/src` (kecuali uji):
   [4] alamat harga (`/resolve-sourcing`) dipanggil di luar `hargaBeli.js`, atau PO dilahirkan (`post` ke `/purchase-orders` atau `/realize-many`)
       di luar form Buat PO (`BuatPOModal.jsx`);
-  [5] layar pembelian mengisi harga beli dari `harga_pokok` atau harga jual barangnya.
+  [5] layar pembelian mengisi harga beli dari `harga_pokok` atau harga jual barangnya;
+  [9] layar memakai `cariHarga` tanpa `pasangHarga`/`hargaBersih` (diskonnya tertinggal), tanpa `termasukPpn`, atau menempelkan diskon sumber
+      lain (`h.discount_percent || cur.discount_percent`).
 
 Pengecualian yang tidak terpakai lagi = MERAH juga, supaya daftarnya hanya menyempit.
 Pakai:  python3 scripts/guardrails/verify_susun_po.py [--self-test]
@@ -43,7 +49,13 @@ PESAN = {1: "menyisipkan PO tanpa penyusunnya. Pakai `po_susun.susun` lalu `po_s
          2: "membaca harga jual barang di kode pembelian. Pakai `harga_beli.cari`; belum diketahui = kosong.",
          3: "mencari harga pemasok sendiri. Pakai `harga_beli.cari`.",
          4: "melahirkan PO atau mencari harganya di luar form Buat PO. Pakai `BuatPOModal` dan `cariHarga`.",
-         5: "mengisi harga beli dari harga pokok atau harga jual. Kosongkan; server yang mencarinya."}
+         5: "mengisi harga beli dari harga pokok atau harga jual. Kosongkan; server yang mencarinya.",
+         6: "mengambil harga tanpa diskon dan dasar PPN-nya. Pakai `harga_beli.paket`, `bersih`, atau `taksiran`.",
+         7: "mencatat harga pemasok tanpa `price_includes_ppn`.",
+         8: "mengganti jumlah kosong dengan angka lain. Kosong atau 0 ditolak dengan pesan; `None` = tidak dikirim.",
+         9: "memakai harga tanpa diskon atau dasar PPN-nya. Pakai `pasangHarga` atau `hargaBersih`, dan kirim `termasukPpn`."}
+SUMBER_HARGA = {"cari", "harga_terakhir", "_harga_pemasok"}
+PEMBUKA_PAKET = {"paket", "bersih", "taksiran"}
 
 
 def _nama(n: ast.AST) -> str:
@@ -63,6 +75,46 @@ def _barang(n: ast.AST) -> bool:
 
 def _teks(n: ast.AST) -> str:
     return n.value if isinstance(n, ast.Constant) and isinstance(n.value, str) else ""
+
+
+def _hasil_pencari(f: ast.AST) -> Set[str]:
+    """Nama variabel yang berisi hasil pencari harga di fungsi ini."""
+    out: Set[str] = set()
+    for n in ast.walk(f):
+        isi, tujuan = (n.value, n.targets) if isinstance(n, ast.Assign) else (n.value, [n.target]) if isinstance(n, ast.NamedExpr) else (None, [])
+        if isi is not None and any(isinstance(x, ast.Call) and _nama(x.func) in SUMBER_HARGA for x in ast.walk(isi)):
+            out |= {t.id for t in tujuan if isinstance(t, ast.Name)}
+    return out
+
+
+def _kunci(n: ast.AST) -> Tuple[str, str]:
+    """(variabel, kunci) dari `x["k"]` atau `x.get("k")`."""
+    if isinstance(n, ast.Subscript) and isinstance(n.ctx, ast.Load):
+        return _nama(n.value), _teks(n.slice)
+    if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "get" and n.args:
+        return _nama(n.func.value), _teks(n.args[0])
+    return "", ""
+
+
+def _tanpa_paket(f: ast.AST) -> int:
+    """Baris pertama yang mengambil harga hasil pencari sendirian; 0 = tidak ada. Membandingkan (`src["price"] > 0`) bukan mengambil."""
+    nama = _hasil_pencari(f)
+    if not nama or any(isinstance(n, ast.Call) and _nama(n.func) in PEMBUKA_PAKET for n in ast.walk(f)):
+        return 0
+    banding = {id(x) for n in ast.walk(f) if isinstance(n, ast.Compare) for x in ast.walk(n)}
+    baca = {k for v, k in map(_kunci, ast.walk(f)) if v in nama}
+    ambil = [n.lineno for n in ast.walk(f) if id(n) not in banding and _kunci(n)[0] in nama and _kunci(n)[1] in ("price", "harga")]
+    lengkap = {"discount_percent", "price_includes_ppn"} <= baca or {"diskon", "termasuk_ppn"} <= baca
+    return ambil[0] if ambil and not lengkap else 0
+
+
+def _jumlah_diganti(n: ast.AST) -> bool:
+    """`float(x.get("quantity") or 0) or lainnya`."""
+    if not (isinstance(n, ast.BoolOp) and isinstance(n.op, ast.Or) and isinstance(n.values[0], ast.Call) and _nama(n.values[0].func) in ("float", "parse_decimal")):
+        return False
+    ganti = n.values[1]
+    return any(_kunci(x)[1] == "quantity" for x in ast.walk(n.values[0])) and not isinstance(ganti, ast.Constant) and any(
+        _kunci(x)[1] in ("quantity", "sisa", "remaining_qty") for x in ast.walk(ganti))
 
 
 def pindai_py(sumber: str, rel: str) -> List[Tuple[int, str, int]]:
@@ -85,7 +137,16 @@ def pindai_py(sumber: str, rel: str) -> List[Tuple[int, str, int]]:
                     _nama(a) in ("resolve_price", "baris_po_terakhir")
                     or (_nama(a) == "resolve_active" and any(k.arg == "contract_type" and _teks(k.value) == "purchase" for k in n.keywords))):
                 out.append((3, f.name, n.lineno))
+        if rel != PENCARI and (baris := _tanpa_paket(f)):
+            out.append((6, f.name, baris))
+        teks = {_teks(n) for n in ast.walk(f)}
+        for n in panggil:
+            if isinstance(n.func, ast.Attribute) and n.func.attr in ("insert_one", "update_one") and _nama(n.func.value) == "supplier_price_lists" \
+                    and "price" in teks and "price_includes_ppn" not in teks:
+                out.append((7, f.name, n.lineno))
         for n in ast.walk(f):
+            if rel in BELI and _jumlah_diganti(n):
+                out.append((8, f.name, n.lineno))
             if rel in BELI and isinstance(n, ast.Subscript) and _teks(n.slice) == "price" and isinstance(n.ctx, ast.Load) and _barang(n.value):
                 out.append((2, f.name, n.lineno))
     return out
@@ -95,15 +156,23 @@ LAHIR = re.compile(r"\.post\(\s*`[^`]*/(?:purchase-orders|purchase-requisitions/
 HARGA = re.compile(r"\b(?:est_price|price|harga|contract_price)\s*:\s*[^,}\n]*\b(?:p|prod|product|barang)\??\.(?:harga_pokok|price)\b|\bharga_pokok\b[^\n]*\best_price\b")
 
 
+TEMPEL = re.compile(r"\bdiscount_percent\s*:\s*\w+\??\.discount_percent\s*\|\|\s*\w+\.discount_percent")
+
+
 def pindai_js(sumber: str, rel: str) -> List[Tuple[int, str, int]]:
     out = []
     form, harga = rel.endswith("admin/po/BuatPOModal.jsx"), rel.endswith("admin/po/hargaBeli.js")
+    pakai = [i for i, b in enumerate(sumber.splitlines(), 1) if "cariHarga({" in b.replace("cariHarga = ({", "")]
+    if pakai and not harga and (not re.search(r"\b(?:pasangHarga|hargaBersih)\(", sumber) or any("termasukPpn" not in b for b in sumber.splitlines() if "cariHarga({" in b)):
+        out.append((9, "", pakai[0]))
     layar = "/purchasing/" in rel or "/admin/po/" in rel or rel.endswith("PurchaseOrderManagement.jsx")
     for i, b in enumerate(sumber.splitlines(), 1):
         if b.lstrip().startswith(("//", "*", "/*")):
             continue
         if ("/resolve-sourcing" in b and not harga) or (LAHIR.search(b) and not form):
             out.append((4, "", i))
+        if TEMPEL.search(b) and not harga:
+            out.append((9, "", i))
         if layar and HARGA.search(b):
             out.append((5, "", i))
     return out
@@ -164,6 +233,18 @@ def self_test() -> int:
         ("tindakan pada PO", pindai_js, "await axios.post(`${API}/purchase-orders/${id}/approve`);", "features/x.jsx", False),
         ("harga dicari layar lain", pindai_js, "axios.get(`${API}/purchase-orders/resolve-sourcing`)", "features/x.jsx", True),
         ("harga pokok mengisi perkiraan", pindai_js, "est_price: Number(p.harga_pokok) || Number(p.price) || 0,", "features/purchasing/X.jsx", True),
+        ("harga dicari lalu diambil sendirian", pindai_py, "async def f(p):\n    src = await harga_beli.cari(product_id=p)\n    return {'price': src['price']}\n", "services/x.py", True),
+        ("harga dicari, diskonnya saja yang ikut", pindai_py, "async def f(p):\n    src = await harga_beli.cari(product_id=p)\n    return src['price'], src['discount_percent']\n", "services/x.py", True),
+        ("harga dicari lewat paket", pindai_py, "async def f(p):\n    src = await harga_beli.cari(product_id=p)\n    return {**harga_beli.paket(src), 'x': src['price']}\n", "services/x.py", False),
+        ("harga hanya dibandingkan", pindai_py, "async def f(p):\n    if (src := await harga_beli.cari(product_id=p))['price'] > 0:\n        return src\n", "services/x.py", False),
+        ("daftar harga tanpa dasar PPN", pindai_py, "async def f(h):\n    await db.supplier_price_lists.insert_one({'price': h})\n", "services/x.py", True),
+        ("daftar harga dengan dasar PPN", pindai_py, "async def f(h):\n    await db.supplier_price_lists.insert_one({'price': h, 'price_includes_ppn': True})\n", "services/x.py", False),
+        ("jumlah kosong menjadi jumlah penuh", pindai_py, "def f(u, m):\n    return float(u.get('quantity') or 0) or m['quantity']\n", "services/pr_sourcing_service.py", True),
+        ("jumlah tidak dikirim dibedakan", pindai_py, "def f(u, m):\n    return m['quantity'] if u.get('quantity') is None else float(u['quantity'])\n", "services/pr_sourcing_service.py", False),
+        ("layar mengambil harga tanpa diskonnya", pindai_js, "cariHarga({ barang, termasukPpn: x }).then((h) => set(h.price));", "features/x.jsx", True),
+        ("layar mencari harga tanpa dasar PPN", pindai_js, "cariHarga({ barang }).then((h) => pasangHarga(r, h));", "features/x.jsx", True),
+        ("layar memasang satu paket", pindai_js, "cariHarga({ barang, termasukPpn: x }).then((h) => pasangHarga(r, h));", "features/x.jsx", False),
+        ("diskon sumber lama ditempelkan", pindai_js, "discount_percent: h.discount_percent || cur.discount_percent || 0", "features/x.jsx", True),
         ("perkiraan kosong", pindai_js, 'est_price: "",', "features/purchasing/X.jsx", False),
     ]
     gagal = 0

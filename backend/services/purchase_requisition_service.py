@@ -97,7 +97,7 @@ async def _enrich_items(raw_items: List[Any], entity_id: str = "", od_id: str = 
             # PP-07 — harga beli dari pemasoknya; belum ada → harga pokok barang sebagai TAKSIRAN nilai permintaan (tidak pernah menjadi harga
             # PO). Harga jual tidak dipakai; tidak ada keduanya = kosong, dan harganya diisi saat PO dibuat.
             if src := await _harga_pemasok(prod, qty, unit, entity_id, pemasok_id, engine):
-                est_price, est_source = src["price"], _ASAL_PERKIRAAN.get(src["source"], src["source"])
+                est_price, est_source = harga_beli.taksiran(src), _ASAL_PERKIRAAN.get(src["source"], src["source"])
             elif float(prod.get("harga_pokok", 0) or 0) > 0:
                 try:   # harga pokok = per SATUAN DASAR → satuan baris PR (Trial 22 Okt D3)
                     per_unit = await uomr.convert_with_trail(prod, 1, unit, prod.get("base_unit", "meter"), engine=engine, context="purchase_requisition")
@@ -601,7 +601,7 @@ async def reorder_suggestions(entity_id: Optional[str] = None, ctx: Any = None, 
             pref, dasar = pemasok.get(pid, {}), p.get("base_unit") or "meter"
             pref_id = pref.get("id", "")
             src = await harga_beli.cari(supplier_id=pref_id, product_id=pid, qty=suggested, unit=dasar, entity_id=pt_harga, prod=p, engine=mesin, bahan=bahan) if pref_id else {}
-            est_price, lead = float(src.get("price") or 0), int(src.get("lead_time_days") or 0) or int(pref.get("lead_time_days") or 0)
+            est_price, lead = harga_beli.taksiran(src) if src else 0.0, int(src.get("lead_time_days") or 0) or int(pref.get("lead_time_days") or 0)
             sumber = src.get("source", "") if est_price > 0 else ("harga_pokok" if float(p.get("harga_pokok") or 0) > 0 else "")
             est_price = est_price or float(p.get("harga_pokok") or 0)
             eta = (today + timedelta(days=lead)).isoformat() if lead > 0 else ""

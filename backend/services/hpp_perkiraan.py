@@ -90,12 +90,15 @@ async def _harga_po(prod: Dict[str, Any], entity_id: str) -> Optional[Dict[str, 
 
 async def _harga_kontrak(prod: Dict[str, Any], entity_id: str) -> Optional[Dict[str, Any]]:
     from services import contract_service as cs
+    from services import harga_beli as hb
     from services.od_biaya_service import harga_beli
     for k in await cs.milik_produk(prod["id"], entity_id=entity_id, contract_type="purchase"):
         if (k.get("currency") or "IDR") != "IDR":
             continue
         harga, alasan = await harga_beli({"cost_price": k.get("tariff_rate"), "contract_id": k["id"]}, prod, "")
         if harga and not alasan:
+            at = await hb.aturan(entity_id)   # nilai barang = tanpa PPN, sama dengan saat diterima
+            harga = hb.ubah_ppn(harga, at["termasuk_ppn"] if hb.dasar_ppn(k) is None else hb.dasar_ppn(k), False, at["faktor"])
             return {"harga": round(harga, 2), "sumber": "kontrak", "rujukan": k.get("contract_number") or "", "tanggal": str(k.get("created_at") or "")}
     return None
 
