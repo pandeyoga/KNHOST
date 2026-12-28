@@ -6,6 +6,9 @@ import { tinggalkan } from "../utils/penjagaIsian";
 
 export const LOCATION_SCOPE_KEY = "kn_loc_scope";
 
+/** Lokasi atau gudang yang sedang dipilih ("" = lokasi kerja akun). */
+export const lokasiDipilih = () => { try { return localStorage.getItem(LOCATION_SCOPE_KEY) || ""; } catch { return ""; } };
+
 /** Bilah cakupan hanya untuk akun yang melihat tugas/stok gudang atau pengiriman. */
 export const showsLocationScope = (user) => {
   const p = user?.permissions || {};
@@ -18,7 +21,7 @@ export const showsLocationScope = (user) => {
  * pengguna berikutnya di HP bersama selalu mulai dari lokasi kerjanya sendiri.
  */
 export function useLocationChoice() {
-  const [choice, setChoiceState] = useState(() => { try { return localStorage.getItem(LOCATION_SCOPE_KEY) || ""; } catch { return ""; } });
+  const [choice, setChoiceState] = useState(lokasiDipilih);
   const ref = useRef(undefined);
   if (ref.current !== choice) { ref.current = choice; setLocationScope?.(choice); }
   const setChoice = useCallback((v) => tinggalkan(() => {

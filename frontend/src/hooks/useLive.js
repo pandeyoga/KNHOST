@@ -17,6 +17,7 @@
 // * Tab tersembunyi tidak memanggil; layar ditandai basi lalu dipanggil sekali begitu tab terlihat lagi.
 // * `onChange`/`topics`/`ids` terbaru disimpan di ref: berlangganan sekali per pasang, dan ulang hanya bila
 //   aktif/nonaktif berubah.
+import { BATAS_JAWABAN_MS } from "../utils/batasTunggu";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 
 import axios from "../services/apiClient";
@@ -28,7 +29,7 @@ export const LIVE_DEBOUNCE_MS = 600;
 export const LIVE_FRESH_MS = 3000;
 /** Batas aman satu panggilan `onChange` ber-promise: lewat ini dianggap selesai supaya permintaan yang menggantung tidak
  *  menahan muat ulang berikutnya selamanya (hasil lambatnya tetap diabaikan `reqSeq` di pemanggil). */
-export const LIVE_CALL_TIMEOUT_MS = 30000;
+export const LIVE_CALL_TIMEOUT_MS = BATAS_JAWABAN_MS;
 /** Polling cadangan selama saluran "live" (spec §5.10: 5 menit); saat tidak tersambung layar memakai iramanya sendiri. */
 export const LIVE_FALLBACK_MS = 300000;
 /** Jarak minimum antar-muat ulang untuk pemuat berat (`minIntervalMs`; ulasan akhir B3: layar stok, saldo ≤ 2000 baris). */

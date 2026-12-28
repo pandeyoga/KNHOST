@@ -13,6 +13,7 @@ import { useState } from "react";
 import { ChevronRight, KeyRound, LogOut, Monitor, UserCircle } from "lucide-react";
 import { JendelaSandi } from "../../components/GantiSandi";
 import { roleLabel } from "../../config/roles";
+import { tinggalkan } from "../../utils/penjagaIsian";
 import MenuHp from "./MenuHp";
 import { MobileInstallCard, MobilePushCard, dropPushSubscription } from "../sales/mobile/MobilePwa";
 
@@ -62,7 +63,7 @@ export default function MobileAccountMenu({
           <div className="min-w-0 flex-1"><p className="kn-hp-info font-semibold">Ganti kata sandi</p></div>
           <ChevronRight size={16} className="text-kn-field-border" />
         </button>
-        <button type="button" data-testid="mobile-logout" onClick={async () => { await dropPushSubscription(); onLogout?.(); }} className="m-list-row m-press min-h-touch w-full text-left">
+        <button type="button" data-testid="mobile-logout" onClick={() => tinggalkan(async () => { await dropPushSubscription(); onLogout?.(); })} className="m-list-row m-press min-h-touch w-full text-left">
           <span className="inline-flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-kn-danger-soft"><LogOut size={17} className="text-kn-danger-text" /></span>
           <div className="min-w-0 flex-1"><p className="kn-hp-info font-semibold text-kn-danger-text">Keluar</p></div>
         </button>

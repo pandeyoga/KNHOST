@@ -75,9 +75,11 @@ function useLapisan() {
   const ctx = useMemo(() => {
     const daftar = (l) => {
       l.cabut = daftarKembali(() => {
-        l.jalan();
+        // Masih bertanya "Buang isian?": langkahnya tetap di tempatnya, jadi Kembali berikutnya menutup pertanyaannya.
+        if (l.jalan() === false) return false;
         // Aksi kembali yang hanya mundur satu langkah di dalam lapis yang sama (mis. langkah form) tetap punya langkah lagi.
         setTimeout(() => { if (isi.current.includes(l)) daftar(l); }, 0);
+        return true;
       });
     };
     return {

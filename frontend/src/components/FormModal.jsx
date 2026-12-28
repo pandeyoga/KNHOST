@@ -6,6 +6,7 @@ import { useEscapeClose } from "@/utils/escapeLayers";
 import { useZLapis } from "@/utils/lapisan";
 import { isianBeda, rekamIsian } from "@/utils/isianBerubah";
 import { daftarPenjaga, tanyaBuang } from "@/utils/penjagaIsian";
+import useSimpanLama, { TEKS_BELUM_DIJAWAB } from "@/hooks/useSimpanLama";
 import BentrokIsian from "@/components/BentrokIsian";
 import { JendelaBiasa, useFormDiPanel } from "@/context/FormDiPanelContext";
 
@@ -93,8 +94,9 @@ export default function FormModal({
   const asal = useRef(new Map());        // potret isian sebelum pengguna menyentuh apa pun
   const disentuh = useRef(false);        // pengguna sudah mengetik/memilih
   const bertanya = useRef(false);
+  const lama = useSimpanLama(open && !!panel && busy);   // di panel: simpanan yang tidak dijawab tidak menahan jalan keluar selamanya
   const state = useRef({});
-  state.current = { onClose, busy, dirty };
+  state.current = { onClose, busy, dirty, lama };
 
   const berisi = useCallback(() => (typeof state.current.dirty === "boolean" ? state.current.dirty
     : disentuh.current && isianBeda(asal.current, rekamIsian(cardRef.current))), []);
@@ -108,9 +110,16 @@ export default function FormModal({
   }, [berisi]);
   // Di panel form ini bisa ditinggalkan lewat menu, tab, atau pekerjaan lain: semuanya bertanya lewat `utils/penjagaIsian`.
   const penjaga = useRef(null);
-  if (!penjaga.current) penjaga.current = { berisi, sibuk: () => state.current.busy };
+  if (!penjaga.current) penjaga.current = { berisi, sibuk: () => state.current.busy && !state.current.lama, belumDijawab: () => state.current.lama };
   const diPanel = open && !!panel;
   useEffect(() => (diPanel ? daftarPenjaga(penjaga.current) : undefined), [diPanel]);
+  // Penolakan terakhir dititipkan ke panelnya: tetap terbaca walau form ini diganti karena pekerjaannya sudah berubah tahap.
+  const titip = panel?.titipGalat;
+  useEffect(() => {
+    if (!titip) return undefined;
+    titip(idForm, error, true);
+    return () => titip(idForm, error, false);
+  }, [titip, idForm, error]);
 
   // Potret awal mengikuti isian yang datang belakangan (data dimuat, nilai bawaan) selama pengguna belum menyentuh form.
   const potret = () => { if (!disentuh.current) asal.current = rekamIsian(cardRef.current); };
@@ -208,6 +217,7 @@ export default function FormModal({
         onClickCapture={tekan} onKeyDownCapture={tekan} {...(onSubmit ? { onSubmit: submit, noValidate: true } : {})}>
         <div data-testid={`${testId}-body`} className={panel.rapat ? undefined : "px-3.5 py-3"}><JendelaBiasa>{children}</JendelaBiasa></div>
         {panel.galat && createPortal(<><BentrokIsian usang={usang} testId={testId} />
+          {lama && <p data-testid={`${testId}-belum-dijawab`} role="alert" className="notice-bar warning !mb-2">{TEKS_BELUM_DIJAWAB}</p>}
           {error && <p data-testid={`${testId}-error`} role="alert" className="kn-modal-error">{error}</p>}</>, panel.galat)}
         {panel.kaki && createPortal(kaki || (onSubmit && (
           <button type="submit" form={idForm} className="primary-button" data-kerja-utama data-testid={submitTestId || `${testId}-submit`}

@@ -424,7 +424,9 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   dialog yang sama dengan layar lain, digambar di panel lewat `context/FormDiPanelContext`; tidak ada pintu simpan baru. Orang yang tidak berhak
   tetap melihat pekerjaannya dan membaca peran yang berhak (`pemegang`). "Perlu diperiksa" = `so_release_service.PERLU_DIPERIKSA` di meja,
   Pusat Persetujuan, Beranda, dan pengingat. Sesudah sebuah simpanan berhasil formnya dilepas sampai data barunya tiba, dan meja pindah satu
-  kali saja (`useMeja.proses`). Keputusan pemenuhan yang sama tidak menjadi dua transaksi (`kunci_pesanan`, `simpan_usang`). Semua jalan keluar
+  kali saja (`useMeja.proses`); sesudah pindah sendiri tombolnya diam sebentar. Gudang yang dipilih di pemilih lokasi menyaring Meja Gudang untuk
+  semua PT (`lingkup_gudang.cakupan_meja_gudang`, T-41). Keputusan pemenuhan yang sama tidak menjadi dua transaksi (`kunci_pesanan`, `simpan_usang`). Semua jalan keluar
   dari isian yang belum disimpan bertanya lewat satu pintu, `utils/penjagaIsian.js`. Pemeriksa: `scripts/guardrails/verify_kelompok_antrean.py`.
   Uji: `tests_mem/test_MEJA_PERAN_susunan.py`, `tests_mem/test_MEJA_PERAN_pemenuhan.py`, `tests/test_bp_MEJA_dua_orang_mongo.py` (MongoDB asli),
-  `features/desks/meja/__tests__/mejaKerja|mejaAman|mejaRincian.test.js`, `utils/__tests__/penjagaIsian.test.js`.
+  `features/desks/meja/__tests__/mejaKerja|mejaAman|mejaRincian|mejaSisa.test.js`, `utils/__tests__/penjagaIsian.test.js`,
+  `features/mobile/__tests__/kembaliIsian.test.js`, `tests_mem/test_GB_G3-A_p3_meja.py`.
