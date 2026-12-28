@@ -552,6 +552,7 @@ KLASIFIKASI: Dict[str, str] = {
     "fixed_asset_transfer": "tanpa", "fixed_asset_transfer_settlement": "tanpa", "incentive_accrual": "tanpa",
     "incentive_accrual_adj": "tanpa", "incentive_sheet": "tanpa", "payroll_run": "tanpa", "pindah_saldo_kas": "tanpa",
     "bank_opening_balance": "tanpa", "bank_opening_adjustment": "tanpa", "tanpa sumber": "manual",
+    "inventory_opening_cost": "tanpa", "inventory_opening_cost_reversal": "tanpa",   # GUDANG-1 — persediaan / ekuitas saldo awal
     "bs_penurunan_mutu": "tanpa",   # BSK — turun mutu ke BS: Dr beban penurunan mutu / Cr persediaan, tanpa pihak
     "bs_penghapusan": "tanpa",   # BSK — hapus BS bernilai: Dr beban penghapusan / Cr persediaan, tanpa pihak
     # RQC — pendaratan nilai roll retur qc2 (Dr persediaan / Cr persediaan retur dalam perjalanan): tanpa akun pihak.

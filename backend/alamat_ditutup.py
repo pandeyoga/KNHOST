@@ -35,6 +35,8 @@ _PENGGANTI: Dict[str, Tuple[str, ...]] = {
         "POST /api/approval-rules", "PATCH /api/approval-rules/{rule_id}", "DELETE /api/approval-rules/{rule_id}",),
     "Hak akses peran sekarang diubah di layar Peran & Hak Akses.": (
         "PUT /api/permissions",),
+    "Harga pokok roll sekarang diisi Keuangan di Buku Besar, tab Harga Pokok Stok.": (
+        "PATCH /api/inventory/rolls/{roll_id}/opening-cost", "GET /api/inventory/rolls-without-cost",),
     "Syarat pembayaran sekarang diatur di layar Master per PT.": (
         "POST /api/payment-terms", "PATCH /api/payment-terms/{term_id}", "DELETE /api/payment-terms/{term_id}", "POST /api/payment-terms/{term_id}/override",),
     "Kop dan tata letak dokumen sekarang diatur di layar Template Dokumen.": (

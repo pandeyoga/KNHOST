@@ -24,7 +24,7 @@ from dependencies import audit, has_permission, require_permission
 from entity_scope import assert_entity_access, entity_ctx, pastikan_akses, resolve_list_scope, resolve_requested_entity
 from services import bs_karung, bs_penghapusan, bs_penjualan, bs_regrade, bs_stok
 from services import warehouse_scope_service as whscope
-from services.lingkup_gudang import pt_isian   # G3-A
+from services.lingkup_gudang import gudang_dilihat, pt_dari_roll, pt_isian   # G3-A
 
 router = APIRouter(prefix="/api/bs", tags=["bs"])
 
@@ -106,7 +106,7 @@ async def stok_bs(request: Request, bentuk: str = "", keadaan: str = "", product
     return await bs_stok.daftar(
         scope_ids, bentuk=bentuk, keadaan=keadaan, product_id=product_id, warehouse_id=warehouse_id, q=q,
         page=page, page_size=page_size, lihat_nilai=await has_permission(actor, "costing", "view"),
-        warehouse_ids=ctx.warehouse_ids)
+        warehouse_ids=gudang_dilihat(ctx))   # T-41 — gudang yang dilihat di bilah atas
 
 
 @router.get("/jenis")
@@ -272,7 +272,14 @@ async def ajukan_hapus(payload: AjukanHapusIn, request: Request) -> Dict[str, An
     """Ajukan hapus barang BS (status `available`/`damaged`, tidak dipesan); barang ditahan sampai diputus."""
     actor = await require_permission(request, "bs", "create")
     ctx = await entity_ctx(request)
-    eid = resolve_requested_entity(ctx, payload.entity_id)
+    if ctx.lintas_pt_gudang:   # G3-A/T-41 — PT dari pemilik barangnya, bukan pilihan di layar
+        per_pt = await pt_dari_roll(ctx, payload.roll_ids, aksi="mengajukan hapus barang BS di gudang ini")
+        if len(per_pt) > 1:
+            raise HTTPException(status_code=400, detail=(
+                "Barang yang dipilih milik lebih dari satu PT. Ajukan satu per PT, karena nilainya dihapus dari buku PT pemiliknya."))
+        eid = next(iter(per_pt), "") or resolve_requested_entity(ctx, payload.entity_id)
+    else:
+        eid = resolve_requested_entity(ctx, payload.entity_id)
     await _pagar_lokasi(actor, payload.roll_ids, "mengajukan hapus barang BS di gudang ini")   # GRG-BSK-FIX (M9)
     doc = await bs_penghapusan.ajukan(entity_id=eid, roll_ids=payload.roll_ids, alasan=payload.alasan, actor=actor,
                                       kunci=payload.kunci)

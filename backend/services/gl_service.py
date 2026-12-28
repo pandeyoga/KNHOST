@@ -3581,6 +3581,27 @@ async def post_bs_penurunan_mutu(*, doc_id: str, entity_id: str, amount: float, 
         created_by="system", source_label=label)
 
 
+# ── GUDANG-1 (U08) — harga pokok roll stok awal / Barang Masuk Manual yang diisi SESUDAH saldo awal persediaan dicatat; dipanggil
+#    `services/harga_pokok_roll.py` lewat `post_durable`. Lawannya sama dengan saldo awal: nilai barang yang memang sudah ada. ──
+def baris_harga_pokok_awal(amount: float, label: str, *, balik: bool = False) -> List[Dict[str, Any]]:
+    ket = f"Harga pokok stok awal {'dibatalkan, ' if balik else ''}{label}"
+    return _balanced_pair(*((ACC_EKUITAS_AWAL, ACC_PERSEDIAAN) if balik else (ACC_PERSEDIAAN, ACC_EKUITAS_AWAL)), amount, ket)
+
+
+async def post_harga_pokok_awal(*, doc_id: str, entity_id: str, amount: float, label: str, date: str = "", created_by: str = "system",
+                                balik: bool = False) -> Optional[Dict[str, Any]]:
+    """Dr Persediaan / Cr Ekuitas Saldo Awal (`balik` = kebalikannya). Satu jurnal per dokumen pengisian harga pokok dan satu per
+    pembatalannya; nominal 0 → None."""
+    amount, jenis = round(float(amount or 0), 2), "inventory_opening_cost_reversal" if balik else "inventory_opening_cost"
+    if not doc_id or amount <= EPS or await _already_posted(jenis, doc_id):
+        return None
+    await seed_default_coa()
+    return await _insert_entry(
+        lines=baris_harga_pokok_awal(amount, label, balik=balik),
+        description=f"{'Pembatalan harga' if balik else 'Harga'} pokok stok awal {label}", date=date or now_iso(), source_type=jenis,
+        source_id=doc_id, entity_id=entity_id or "", created_by=created_by, source_label="HPP-STOK-AWAL")
+
+
 # ── BSK (Barang BS, spec §9/§10) — penghapusan barang BS yang masih bernilai; dipanggil `services/bs_penghapusan.py`
 #    lewat `post_durable` (jenis registri `bs_penghapusan`). Barisnya dipakai juga langkah PERIKSA. ──
 def baris_bs_penghapusan(amount: float, label: str) -> List[Dict[str, Any]]:
@@ -5925,7 +5946,8 @@ OWNED_ROLL_STATUSES = list(PHYSICAL_ROLL_STATUSES) + ["in_transit_transfer"]
 #: kebutuhan ini di PT itu (`gl_mapping_service.known_codes(…, entity_id)`), bukan kode tetap 1-1300.
 INVENTORY_ACCOUNT_KEY = "persediaan.persediaan"
 #: Jurnal yang TIDAK dihitung sebagai "transaksi persediaan": jurnal saldo awal itu sendiri dan pembaliknya.
-OPENING_SOURCES = ("inventory_opening", "inventory_opening_reversal")
+OPENING_SOURCES = ("inventory_opening", "inventory_opening_reversal",
+                   "inventory_opening_cost", "inventory_opening_cost_reversal")   # GUDANG-1 — harga pokok stok awal yang menyusul
 ROLL_VALUE_FIELDS = {"_id": 0, "length_remaining": 1, "unit_cost": 1, "base_unit_cost": 1}
 
 
@@ -6088,7 +6110,6 @@ async def inventory_reconciliation(entity_ids: Optional[List[str]] = None) -> Di
 #: bukan "roll berbiaya 0" yang perlu diperbaiki datanya. G1-I — scrap di PT mode adaptasi (tanpa jurnal) sama.
 WRITEOFF_ACTIVE: Dict[str, Any] = {"$or": [{"writeoff_je_id": {"$nin": [None, ""]}}, {"writeoff_tanpa_jurnal": True}],
                                    "writeoff_reversed": {"$ne": True}}
-ZERO_COST: Dict[str, Any] = {"unit_cost": {"$in": [0, None]}, "base_unit_cost": {"$in": [0, None]}}
 
 
 async def zero_cost_rolls(entity_ids: List[str], *, page: int = 1, page_size: int = 50, q: str = "") -> Dict[str, Any]:
@@ -6102,11 +6123,8 @@ async def zero_cost_rolls(entity_ids: List[str], *, page: int = 1, page_size: in
     page, page_size = max(1, int(page or 1)), min(max(1, int(page_size or 50)), 200)
     skip = (page - 1) * page_size
     ids = [e for e in entity_ids if e]
-    q_roll: Dict[str, Any] = {"$and": [
-        {"owner_entity_id": {"$in": ids}, "status": {"$in": OWNED_ROLL_STATUSES}, "length_remaining": {"$gt": 0},
-         **ZERO_COST},
-        {"$nor": [WRITEOFF_ACTIVE]}]}
-    q_roll["$and"].append({"bs_nilai": {"$exists": False}})   # BSK — roll BS yang sengaja bernilai 0 (spec §6.2)
+    from services.harga_pokok_roll import tanpa_harga   # GUDANG-1 — satu saringan dengan Harga Pokok Stok
+    q_roll: Dict[str, Any] = tanpa_harga(ids)
     cari = re.escape((q or "").strip())
     if cari:
         from services.cari_dokumen import id_barang
@@ -6213,7 +6231,8 @@ JOURNAL_SOURCE_LABEL["return_manifest_reversal"] = "Pembalik Biaya Kiriman Retur
 # G1-I — sumber jurnal yang menyentuh akun persediaan, tampil di rincian saldo awal dan penjelas selisih
 JOURNAL_SOURCE_LABEL.update({
     "repair_order": "Perbaikan", "repair_order_reklas": "Ongkos Perbaikan Menunggu Faktur", "inventory_writeoff_reversal": "Pembalik Hapus Persediaan",
-    "bs_penurunan_mutu": "Penurunan Nilai BS", "bs_penghapusan": "Penghapusan BS"})
+    "bs_penurunan_mutu": "Penurunan Nilai BS", "bs_penghapusan": "Penghapusan BS",
+    "inventory_opening_cost": "Harga Pokok Stok Awal", "inventory_opening_cost_reversal": "Pembatalan Harga Pokok Stok Awal"})
 # RQC-T8 — koreksi panjang hasil QC saat nasib barang retur qc2 diterapkan
 JOURNAL_SOURCE_LABEL["return_qc_qty_adjust"] = "Koreksi Panjang Hasil QC Retur"
 
@@ -6256,8 +6275,7 @@ async def inventory_drift_explain(entity_id: str) -> Dict[str, Any]:
         {"id": entity_id}, {"_id": 0, "id": 1, "name": 1, "legal_name": 1}) or {}
     roll_q = await _q_roll_di_buku(entity_id)
     roll_fields = {"_id": 0, "id": 1, "roll_no": 1, "length_remaining": 1, "unit_cost": 1,
-                   "base_unit_cost": 1, "acquired": 1, "origin_type": 1, "writeoff_je_id": 1,
-                   "writeoff_tanpa_jurnal": 1, "writeoff_reversed": 1}
+                   "base_unit_cost": 1, "acquired": 1, "origin_type": 1}
 
     per_origin: Dict[str, Dict[str, Any]] = {}
     zero_cost: Dict[str, Any] = {"count": 0, "length": 0.0, "examples": []}
@@ -6276,8 +6294,6 @@ async def inventory_drift_explain(entity_id: str) -> Dict[str, Any]:
         terbaru_rolls = sorted(terbaru_rolls + [(tgl, i, r)], key=lambda x: (x[0], -x[1]), reverse=True)[:3]
         via = str(((r.get("acquired") or {}).get("via")
                    or r.get("origin_type") or "tidak tercatat"))
-        cost = float(r.get("unit_cost") or r.get("base_unit_cost") or 0)
-        length = float(r.get("length_remaining", 0) or 0)
         # Nilai roll = SEN BULAT dari SSOT yang sama dengan rekonsiliasi (roll_service).
         value_cents = _roll_value_cents(r)
         value = from_cents(value_cents)
@@ -6289,14 +6305,14 @@ async def inventory_drift_explain(entity_id: str) -> Dict[str, Any]:
         slot["value"] = from_cents(slot["value_cents"])
         if value > float((biggest_per_origin.get(via) or {}).get("value") or 0):
             biggest_per_origin[via] = {"roll": r, "value": value}
-        dihapus = (r.get("writeoff_je_id") or r.get("writeoff_tanpa_jurnal")) and not r.get("writeoff_reversed")
-        if cost <= 0 and not dihapus:   # PK-27 — scrap (`WRITEOFF_ACTIVE`)
-            zero_cost["count"] += 1
-            zero_cost["length"] = round(zero_cost["length"] + length, 2)
-            if len(zero_cost["examples"]) < 5:
-                zero_cost["examples"].append(r.get("roll_no") or "(tanpa nomor)")
-            if zero_cost_ref is None:
-                zero_cost_ref = _roll_ref(r)
+    # GUDANG-1 — saringan yang sama dengan Harga Pokok Stok (`harga_pokok_roll.tanpa_harga`), termasuk PK-27 (scrap) dan BS bernilai 0
+    from services.harga_pokok_roll import tanpa_harga
+    async for r in db.inventory_rolls.find(tanpa_harga([entity_id]), roll_fields).sort([("roll_no", 1), ("id", 1)]):
+        zero_cost["count"] += 1
+        zero_cost["length"] = round(zero_cost["length"] + float(r.get("length_remaining") or 0), 2)
+        if len(zero_cost["examples"]) < 5:
+            zero_cost["examples"].append(r.get("roll_no") or "(tanpa nomor)")
+        zero_cost_ref = zero_cost_ref or _roll_ref(r)
 
     gl_by_source: Dict[str, float] = {}
     inv_codes = await _inventory_codes(entity_id)
@@ -6321,14 +6337,14 @@ async def inventory_drift_explain(entity_id: str) -> Dict[str, Any]:
     #: Asal barang → jenis jurnal yang SEHARUSNYA menemaninya. Dipakai hanya untuk
     #: menuduh "asal ini tidak punya jurnal pasangan", bukan untuk menghitung angka.
     expected = {
-        "initial": ("inventory_opening",),
+        "initial": ("inventory_opening", "inventory_opening_cost"),
         "inbound": ("goods_receipt", "landed_cost"),
         "transfer": ("interco_transaction", "interco_return"),
         "production_output": ("production_output",),
         "subcon_receipt": ("subcon_receipt",),
         "subcon_receipt_byproduct": ("subcon_receipt",),
         "return": ("sales_return", "interco_return"),
-        "manual_receipt": ("inventory_opening",),   # G1-I — Barang Masuk Manual hanya ada di mode adaptasi
+        "manual_receipt": ("inventory_opening", "inventory_opening_cost"),   # G1-I — Barang Masuk Manual hanya ada di mode adaptasi
     }
     suspects: List[Dict[str, Any]] = []
     # G1-I — stok yang dicatat dalam mode adaptasi sejak saldo awal terakhir memang belum masuk buku: disebut pertama.
@@ -6393,7 +6409,8 @@ async def inventory_drift_explain(entity_id: str) -> Dict[str, Any]:
             "label": f"{zero_cost['count']} roll aktif tanpa HPP "
                      f"({zero_cost['length']:,.0f} unit)".replace(",", "."),
             "hint": "Roll ber-HPP nol membuat nilai FISIK lebih kecil dari GL. "
-                    f"Contoh: {', '.join(zero_cost['examples'])}.",
+                    f"Contoh: {', '.join(zero_cost['examples'])}. Diisi di Buku Besar, Harga Pokok Stok; roll dari "
+                    "pembelian, makloon, dan produksi mengikuti harga dokumennya.",
             "ref": zero_cost_ref or {}})
     opening = gl_by_source.get("inventory_opening", 0.0)
     if opening:

@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import difflib
 import uuid
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
@@ -136,7 +137,13 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
     # jawabannya menyebut jumlah semuanya. Dulu yang dihitung dan diurutkan hanya 20 baris terbaru.
     limit = max(1, min(int(args.get("limit") or 20), cat.ROW_RETURN_LIMIT))
     p = period_from_args(args["period"]) if args.get("period") else None
+    if rt in ("stock_rolls", "slow_stock", "shipments", "goods_receipts"):   # T-41 — menyebut gudang = menurut gudang, bukan PT
+        from services.lingkup_gudang import pt_gudang_disebut
+        sc = replace(sc, entity_ids=await pt_gudang_disebut(ctx, user, filters) or sc.entity_ids)
     ents = {"$in": sc.entity_ids}
+    pt_pemilik = {e["id"]: e.get("short_name") or e.get("legal_name") or "" async for e in db.business_entities.find(
+        {"id": ents}, {"_id": 0, "id": 1, "short_name": 1, "legal_name": 1})} if len(sc.entity_ids) > 1 else {}
+    kol_pt = [_txt("pt", "PT pemilik")] if pt_pemilik else []
     rows: List[Dict[str, Any]] = []
     cols: List[Dict[str, Any]] = []
     title = rt
@@ -250,8 +257,8 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
         async for s in db.shipments.find(q, {"_id": 0, "rolls": 0, "items": 0}).sort("created_at", -1):
             rows.append({"number": s.get("shipment_no") or s.get("id"),
                          "order": s.get("order_number") or s.get("ref_order_number"),
-                         "status": s.get("status"), "date": str(s.get("created_at"))[:10]})
-        cols = [_txt("number", "Pengiriman"), _txt("order", "Pesanan"), _txt("status", "Status"), _txt("date", "Tanggal")]
+                         "status": s.get("status"), "date": str(s.get("created_at"))[:10], "pt": pt_pemilik.get(s.get("entity_id"), "")})
+        cols = [_txt("number", "Pengiriman"), _txt("order", "Pesanan"), *kol_pt, _txt("status", "Status"), _txt("date", "Tanggal")]
         title = "Pengiriman"
     elif rt in ("stock_rolls", "slow_stock"):
         q = {"owner_entity_id": ents, "status": {"$in": list(cat.PHYSICAL_ROLL_STATUSES)}, **sc.line_q,
@@ -261,8 +268,9 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
         async for r in db.inventory_rolls.find(q, _KOLOM_ROLL).sort("created_at", 1):
             rows.append({"roll_no": r.get("roll_no"), "product_id": r.get("product_id"), "dye_lot": r.get("dye_lot"),
                          "grade": r.get("grade"), "qty": r.get("length_remaining"), "unit": r.get("unit"),
-                         "received": str((r.get("acquired") or {}).get("date") or r.get("created_at"))[:10]})
-        cols = [_txt("roll_no", "Roll"), _txt("product_id", "Produk"), _txt("dye_lot", "Dye lot"), _txt("grade", "Grade"),
+                         "received": str((r.get("acquired") or {}).get("date") or r.get("created_at"))[:10],
+                         "pt": pt_pemilik.get(r.get("owner_entity_id"), "")})
+        cols = [_txt("roll_no", "Roll"), _txt("product_id", "Produk"), *kol_pt, _txt("dye_lot", "Dye lot"), _txt("grade", "Grade"),
                 _col("qty", "Sisa", "qty"), _txt("unit", "Satuan"), _txt("received", "Diterima")]
         title = "Stok tidak bergerak > 90 hari" if rt == "slow_stock" else "Roll stok"
     elif rt == "low_stock":
@@ -374,8 +382,9 @@ async def list_records(args, user, ctx, session_id=None) -> Dict[str, Any]:
             q["customer_id"] = {"$in": await sc.owned_customers()}
         async for d in db[coll].find(q, {"_id": 0}).sort("created_at", -1):
             rows.append({"number": d.get(num), "party": d.get("customer_name") or d.get("supplier_name") or "",
-                         "status": d.get("status"), "value": d.get("net_amount"), "date": str(d.get("created_at"))[:10]})
-        cols = [_txt("number", "Nomor"), _txt("party", "Pihak"), _txt("status", "Status"), _col("value", "Nilai", "idr"), _txt("date", "Tanggal")]
+                         "status": d.get("status"), "value": d.get("net_amount"), "date": str(d.get("created_at"))[:10],
+                         "pt": pt_pemilik.get(d.get("entity_id"), "")})
+        cols = [_txt("number", "Nomor"), _txt("party", "Pihak"), *kol_pt, _txt("status", "Status"), _col("value", "Nilai", "idr"), _txt("date", "Tanggal")]
         title = "Retur (nota kredit)" if rt == "returns" else "Kedatangan barang (GRN)"
     else:
         raise engine.AnalyticsError(f"Jenis daftar tidak dikenal: {rt}")

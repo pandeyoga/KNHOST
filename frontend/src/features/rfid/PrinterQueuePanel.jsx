@@ -25,6 +25,8 @@ import {
 } from "./printerLabels";
 import { Pill, SectionCard, fmtTime } from "./rfidShared";
 import { RFID_TOPICS, useRfidLive, useTurnLoader } from "./useRfidLive";   // DS-T17: data seketika
+import SaringanPt from "../../components/SaringanPt";
+import { useEntityScope } from "../../context/EntityScopeContext";
 
 const PAGE = 20;
 const FILTERS = [
@@ -200,6 +202,7 @@ export default function PrinterQueuePanel({ whId }) {
   const canConfigure = canCurrent("rfid_device", "configure");   // PRN-ERP K6 — izin, bukan nama peran
   // DS-T17 — sinyal `rfid` (job dibuat/diklaim/dicetak, hasil label, tindak lanjut): antrean, tindak lanjut & status printer
   // dimuat ulang diam (halaman & saringan tetap, tanpa spinner, data lama tetap bila gagal).
+  const { saringPt } = useEntityScope() || {};
   const ambil = useCallback(async () => {
     const params = whId ? { warehouse_id: whId } : {};
     const [q, f, s] = await Promise.all([
@@ -208,7 +211,7 @@ export default function PrinterQueuePanel({ whId }) {
       axios.get(`${API}/rfid/printer-status`, { params }),
     ]);
     return { q, f, s };
-  }, [whId]);
+  }, [whId, saringPt]);   // eslint-disable-line react-hooks/exhaustive-deps
   const terapkan = ({ q, f, s }) => { setJobs(q.data.jobs || []); setFollow(f.data.items || []); setStatus(s.data); };
   const load = useTurnLoader(ambil, terapkan, { setBusy: setLoading, setError });
   useEffect(() => { load(); }, [load]);
@@ -252,6 +255,7 @@ export default function PrinterQueuePanel({ whId }) {
         <ListToolbar testId="printer-jobs-toolbar" count={`${shown.length} cetakan`}>
           <FilterSelect testId="printer-jobs-filter" ariaLabel="Saring status cetakan" value={filter} onChange={(k) => { setFilter(k); jp.setPage(1); }}
             options={FILTERS.map((f) => ({ key: f.key, label: f.label, count: countOf(f) }))} />
+          <SaringanPt />
         </ListToolbar>
         <ResponsiveTable halaman={false} testId="printer-jobs-list" rows={jp.pageRows} rowKey="id" rowTestId={(j) => `printer-job-${j.id}`} what="cetakan" loading={loading && !jobs.length}
           filtered={filter !== "all"} onReset={() => setFilter("all")} empty="Tidak ada cetakan." onRowClick={(j) => setOpenJob(j.id)} columns={[

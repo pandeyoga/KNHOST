@@ -33,6 +33,9 @@ import { kepalaNilai, kunciBaris, namaPekerjaan, nilaiAntrean, nilaiBaris, berju
 import PanelPekerjaan, { LencanaBaris } from "./PanelPekerjaan";
 import { useTinggiWadah } from "./useUkuran";
 
+/** Nomor yang sudah memuat kode PT ("KSC/SJ-00043"): PT-nya tidak ditulis lagi di barisnya. */
+const BERNOMOR_PT = /^[A-Z]{2,8}\//;
+
 const TINGGI_BARIS = 57;
 const HP_PER_HALAMAN = 20;
 const angka = (v) => Number(v) || 0;
@@ -186,7 +189,7 @@ export default function IsiAntrean({
             {r.badge && <span className="min-w-0 overflow-hidden max-[1399px]:hidden max-lg:!block"><LencanaBaris badge={r.badge} testId={`${p}-badge-${rk(r)}`} /></span>}
           </span>
           <span data-testid={`${p}-title-${rk(r)}`} className="block truncate font-normal text-kn-text" title={r.number ? (r._judulUtuh || r.title) : r.subtitle}>
-            {semuaPt && r.entity_id ? `${entityShortById(entities, r.entity_id, "")} · ` : ""}{tanggalBiasa(r.number ? r.title : r.subtitle)}
+            {semuaPt && r.entity_id && !BERNOMOR_PT.test(r.number || "") ? `${entityShortById(entities, r.entity_id, "")} · ` : ""}{tanggalBiasa(r.number ? r.title : r.subtitle)}
           </span>
         </span>
       ) },
@@ -249,7 +252,7 @@ export default function IsiAntrean({
         {!(sempit && langkah === 2) && (
           <div className="flex min-h-0 min-w-0 flex-col">
             <div ref={setDaftar} className="min-h-0 flex-1 overflow-y-auto" data-testid={`${p}-list-${queue.id}`}>
-              <ResponsiveTable testId={`${p}-tabel`} mode="table" what="pekerjaan" columns={kolom} rows={halBaris} rowKey={kunciBaris} rowTestId={(r) => `${p}-row-${rk(r)}`}
+              <ResponsiveTable testId={`${p}-tabel`} mode="table" kolomPemilik={false} what="pekerjaan" columns={kolom} rows={halBaris} rowKey={kunciBaris} rowTestId={(r) => `${p}-row-${rk(r)}`}
                 rowClassName={(r) => (!sempit && kunciBaris(r) === kunciKini ? "row-focus" : "")} halaman={false} footer={<span hidden />} aksiKosong={false}
                 filtered={f.active} onReset={() => { f.reset(); setHal(1); }} className="!rounded-none !border-0"
                 onRowClick={(r) => { if (kunciBaris(r) === kunciKini) { setPilih((x) => (x.jeda ? { ...x, jeda: false } : x)); onLangkah(2); } else tinggalkan(() => { keBaris(r, d.indexOf(r)); onLangkah(2); }); }} />

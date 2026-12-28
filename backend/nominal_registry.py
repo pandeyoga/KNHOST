@@ -220,7 +220,8 @@ def _pegang(perms: Mapping[str, Any], res: str, act: str) -> bool:
 #: Ditegakkan di SATU tempat (`dependencies.has_permission`/`require_any_permission`, `core_utils.COST_SAFE_ROLES`,
 #: izin efektif `/auth/me`). Pemberian awal `harga_pokok` = semua pemegang pasangan ini → tidak ada yang berubah.
 PRASYARAT: Dict[Pasangan, str] = {
-    ("costing", "view"): "harga_pokok", ("od_pricing", "view_cost"): "harga_pokok",
+    ("costing", "view"): "harga_pokok", ("costing", "set"): "harga_pokok",   # GUDANG-1 — mengisi berarti melihat
+    ("od_pricing", "view_cost"): "harga_pokok",
     ("ai", "view_margin"): "harga_pokok", ("ai", "view_stock_value"): "harga_pokok",
     ("incentive", "view_margin"): "harga_pokok",
     # Putaran terakhir (pola M39) — mencatat kwitansi beralokasi butuh melihat sisa tagihan per pesanan (M36 d): kwitansi
@@ -801,6 +802,7 @@ JEJAK: Dict[str, Optional[Tuple[str, ...]]] = {
 }
 # BSK — dokumen Barang BS bernilai buku (`costing.view`): penurunan nilai (BSK-T1, susulan T10), penghapusan (T10).
 JEJAK.update({"bs_penurunan_nilai": ("harga_pokok",), "bs_penghapusan": ("harga_pokok",)})
+JEJAK.update({"pengisian_harga_pokok": ("harga_pokok",)})   # GUDANG-1 — isian harga pokok roll (`costing.view`)
 # ADAPTASI (tinjauan akhir I2) — BMM membawa HPP per baris; koreksi roll bernilai selisih qty × HPP (jurnal opname bila
 # mode adaptasi mati). BKL = jenis cetak surat jalan (`CETAK["manual_issue"]`, tanpa harga).
 JEJAK.update({"manual_receipt": ("harga_pokok",), "roll_correction": ("harga_pokok",)})

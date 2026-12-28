@@ -53,6 +53,12 @@ def roll_bebas(n, ent="ent_ksc", minlen=5):
     raise RuntimeError("roll bebas habis")
 
 
+def isi_harga(pids, satuan, harga, ent="ent_ksc"):
+    """Keuangan mengisi harga pokok semua roll barang ini yang belum berharga → jawaban `/finance/harga-pokok`."""
+    return wajib(post("/finance/harga-pokok", {"kelompok": [{"product_ids": sorted(set(pids)), "satuan": satuan, "nama": "uji", "harga": harga}]},
+                      u="finance", ent=ent, key=f"hpk{time.time_ns()}"), "isi harga pokok")
+
+
 def badan_so(rolls, cust="cust_c0209513ccff", term="NET30", ent="ent_ksc", **k):
     c = mdb.customers.find_one({"id": cust})
     p = mdb.products.find_one({"id": rolls[0]["product_id"]})

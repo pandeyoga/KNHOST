@@ -17,6 +17,7 @@ import logging
 
 from core_utils import new_id, now_iso, qty_num_id, rupiah, safe_doc
 from db import db
+from services import harga_roll
 from services import pintu_status
 from services import atomic_claim as _saga
 from services.roll_service import rebuild_balance, tanda_belah
@@ -508,6 +509,7 @@ async def _tuntaskan_potong(task: Dict[str, Any], n: Dict[str, Any]) -> Dict[str
     from services.return_intake_service import catat_mutasi
     from services.roll_service import apply_remnant_rule, lahirkan_potongan   # FIX-3b (CUT-4) — satu aturan sisa potong SO & sample
     roll, take, unit, now, actor = n["roll"], n["take"], n["unit"], n["at"], n["pelaku"]
+    roll = await harga_roll.terbaru(roll) or roll   # niatnya memuat roll yang dibaca sebelum tugasnya dikunci
     order = await db.sales_orders.find_one({"id": task["order_id"]}, {"_id": 0})
     child = {**roll, "id": n["anak"], "length_initial": take, "length_remaining": take, "status": "reserved",
              "reserved_ref": {"type": "sales_order", "id": order["id"]}, "earmarked_for": None,
@@ -518,7 +520,7 @@ async def _tuntaskan_potong(task: Dict[str, Any], n: Dict[str, Any]) -> Dict[str
         # FIX-3b (CUT-1, STM-OUT-6) — CAS terhadap PANJANG BEBAS (sisa − reservasi potong SO lain) dan pengurangan +
         # pembulatan dalam SATU update (pipeline) — dulu filter hanya sisa fisik lalu pembulatan ditulis terpisah tanpa CAS.
         if not await db.inventory_rolls.find_one_and_update(
-                {"id": roll["id"], "status": "available", **TIDAK_DITAHAN, "active_movement": None,
+                {"id": roll["id"], "status": "available", **TIDAK_DITAHAN, "active_movement": None, **harga_roll.syarat(roll),
                  "$expr": {"$gte": [{"$subtract": ["$length_remaining", {"$ifNull": ["$length_reserved", 0]}]}, take + n["sisakan"] - 0.001]}},
                 [{"$set": {"length_remaining": {"$round": [{"$subtract": ["$length_remaining", take]}, 2]},
                            "length_initial": {"$round": [{"$subtract": [{"$ifNull": ["$length_initial", "$length_remaining"]}, take]}, 2]},

@@ -28,6 +28,7 @@ import ListToolbar from "../../components/ListToolbar";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import RowMenu from "../../components/RowMenu";
 import SearchInput from "../../components/SearchInput";
+import SaringanPt from "../../components/SaringanPt";
 import { canCurrent } from "../../config/roles";
 import { LIVE_HEAVY_MIN_MS } from "../../hooks/useLive";
 import { liveLimit, useLoadTurn } from "../../hooks/useLiveList";
@@ -330,6 +331,7 @@ export default function RfidPrintVerifyPanel({ whId, selectedEntity, onChanged }
             </>)} count={filtering ? `${visibleIds.length} dari ${allCand.length} roll` : `${allCand.length} roll`}>
               {allCand.length > 0 && (<>
               <SearchInput value={filter.text} onChange={setF("text")} testId="rfid-print-search" placeholder="Cari nomor roll, produk, lot, atau dokumen" />
+              <SaringanPt />
               <FilterSelect testId="rfid-print-f-product" ariaLabel="Saring produk" clearable allLabel="Semua produk" value={filter.product} onChange={setF("product")} options={opts.products} />
               <FilterSelect testId="rfid-print-f-lot" ariaLabel="Saring lot" clearable allLabel="Semua lot" value={filter.lot} onChange={setF("lot")} options={opts.lots} />
               <FilterSelect testId="rfid-print-f-source" ariaLabel="Saring dokumen asal" clearable allLabel="Semua dokumen" value={filter.source} onChange={setF("source")} options={opts.sources} />

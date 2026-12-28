@@ -69,7 +69,6 @@ TANPA_LOKASI = {
     ("rfid.py", "patch_device"): _PERANGKAT, ("rfid.py", "del_device"): _PERANGKAT, ("rfid.py", "post_device_api_key"): _PERANGKAT,
     ("rfid_printers.py", "put_printer_profile"): _PERANGKAT,
     ("cutting.py", "set_caps"): "kemampuan potong lokasi = konfigurasi (izin sample_order.cutting_config)",
-    ("inventory.py", "set_opening_cost"): "mengisi HPP = pekerjaan kantor (izin product.create), PT-nya dipagari",
     ("inbound_receiving.py", "complete_inbound_receiving"): "penjaga di layanan: complete_task(ctx=…) → assert_entity_access",
     ("goods_receipts.py", "grn_dn_profile_patch"): "cara membaca surat jalan per mitra dan PT aktif, tanpa gudang",
 }

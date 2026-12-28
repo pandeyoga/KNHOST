@@ -11,6 +11,7 @@ import PemilikBarang, { usePemilikBarang } from "../../components/PemilikBarang"
 import ResponsiveTable from "../../components/ResponsiveTable";
 import RowMenu from "../../components/RowMenu";
 import SearchInput from "../../components/SearchInput";
+import SaringanPt from "../../components/SaringanPt";
 import StatusBadge from "../../components/StatusBadge";
 import useListSearch from "../../hooks/useListSearch";
 import { askReason } from "../../services/confirmService";
@@ -73,6 +74,7 @@ export default function FleetPanel({ params, canManage, onOpen, refreshKey }) {
         <ListToolbar testId="fleet-toolbar" count={`${srch.shown.length} kendaraan: ${kend.available ?? 0} tersedia, ${kend.on_trip ?? 0} di jalan, ${kend.maintenance ?? 0} perawatan`}
           actions={canManage && <Button icon={Plus} testId="fleet-add-button" onClick={() => buka({ ...EMPTY })}>Tambah kendaraan</Button>}>
           <SearchInput value={srch.q} onChange={srch.setQ} placeholder="Cari plat, jenis, atau sopir" testId="fleet-search" />
+          <SaringanPt />
         </ListToolbar>
         <ResponsiveTable testId="fleet" rows={srch.pageRows} rowKey="id" rowTestId={(v) => `fleet-vehicle-${v.id}`} footer={srch.pager} what="kendaraan" filtered={!!srch.q} onReset={() => srch.setQ("")}
           empty={canManage ? "Belum ada kendaraan. Tambahkan supaya bisa dipilih saat membuat pengiriman." : "Belum ada kendaraan."} columns={[

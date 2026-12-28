@@ -13,6 +13,7 @@ from services.roll_service import resolve_stock_owner
 from services import stock_count_service as scs
 from services import registration_freeze as rfz
 from services import isi_opname as isi_op   # PP-05 — isi opname per roll: di dokumen sesi, atau satu dokumen per roll bila besar
+from services.lingkup_gudang import lingkup_diminta
 from services import opname_per_pt as opt   # G3-A — satu sesi per gudang, dipecah per PT di belakang (persetujuan ikut)
 from services import cycle_count_state as ccs   # FIX-10 — tabel transisi sesi opname (CAS + riwayat status)
 from input_rules import KNIn, ReasonStr, OptReasonStr, require_reason
@@ -95,7 +96,7 @@ async def create_session(payload: CycleCountSessionCreate, request: Request) -> 
         "id": new_id("cc"),
         # E-02 / G3-A — PT pencatat sesi (nomor & saringan daftar). Isinya barang SEMUA PT di gudang itu; persetujuan,
         # penyesuaian, dan jurnalnya per PT pemilik barang (`services/opname_per_pt.py`).
-        "entity_id": ctx.active_entity_id,
+        **opt.pt_pencatat(warehouse, ctx, lingkup_diminta(request)[1]),
         "warehouse_id": payload.warehouse_id,
         "warehouse_name": warehouse["name"],
         "warehouse_city": warehouse.get("city", ""),
@@ -136,7 +137,7 @@ async def list_sessions(request: Request, entity_id: str = "", status: str = "",
     sts = [s for s in (status or "").split(",") if s.strip()]
     if sts:
         base["status"] = {"$in": sts}
-    q = await resolve_work_scope("cycle_count_sessions", base, ctx, entity_id or None)
+    q = await resolve_work_scope("cycle_count_sessions", base, ctx, entity_id or None)   # disaring satu PT: `opt.saring_pt`
     lim, sk = clamp_limit(limit, CC_LIST_DEFAULT, CC_LIST_MAX), clamp_limit(skip, 0, 10 ** 7, minimum=0)
     total = await db.cycle_count_sessions.count_documents(q)
     sessions = await db.cycle_count_sessions.aggregate([
@@ -150,6 +151,9 @@ async def list_sessions(request: Request, entity_id: str = "", status: str = "",
         if s.pop("potret", None):
             s["scan_count"] = dipindai.get(s["id"], 0)
     rows = await label_rows([opt.tanpa_pt_lain(safe_doc(s), ctx) for s in sessions if s], kinds=False)
+    for r in rows:
+        if r.get("gudang_bersama"):
+            r["work_entity_name"] = "Gudang bersama"
     from fastapi.encoders import jsonable_encoder
     from starlette.responses import JSONResponse
     return JSONResponse(jsonable_encoder(rows), headers=window_headers(window_meta(total, len(rows), sk, lim)))
@@ -509,7 +513,7 @@ class MissingRecountPayload(KNIn):
 def _owners(ctx) -> Any:
     """PT yang rollnya ikut dipotret dan dikenali saat memindai. `None` (semua PT) hanya untuk akun yang memang bekerja per
     gudang; "semua PT" di layar akun lain berarti semua PT PENUGASANNYA."""
-    return None if ctx.lintas_pt_gudang else list(ctx.allowed_entity_ids or [])
+    return None if ctx.gudang_semua_pt else list(ctx.allowed_entity_ids or [])
 
 
 def _terbuka(session_id: str) -> Dict[str, Any]:

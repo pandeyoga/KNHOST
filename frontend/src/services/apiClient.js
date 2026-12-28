@@ -28,6 +28,13 @@ export const setActiveEntity = (entityId) => {
   else delete axios.defaults.headers.common["X-Entity-Id"];
 };
 
+// T-41 — layar menu Gudang & Logistik bekerja menurut gudang: "gudang", atau "gudang:<id PT>" bila disaring ke satu PT pemilik.
+// Dibaca `backend/services/lingkup_gudang.py`; di luar menu itu kepalanya tidak ada (`hooks/useMenuGudang.js`).
+export const setLingkupKerja = (nilai) => {
+  if (nilai) axios.defaults.headers.common["X-Lingkup-Kerja"] = nilai;
+  else delete axios.defaults.headers.common["X-Lingkup-Kerja"];
+};
+
 /**
  * FASE E-3 (user story 7) — satu jaring pengaman untuk pagar mode gabungan.
  *
@@ -126,6 +133,20 @@ axios.interceptors.request.use((config) => {
   if (ent === current || !allowedEntityIds().includes(ent)) return config;
   if (config.headers?.set) config.headers.set("X-Entity-Id", ent);
   else config.headers = { ...(config.headers || {}), "X-Entity-Id": ent };
+  return config;
+});
+
+/* T-41 — di menu gudang tidak ada PT aktif: PT sebuah data BARU disebut di formulirnya. Bila isinya menyebut PT itu dan permintaannya
+ * masih "semua PT", permintaannya dikirim atas nama PT tersebut (mis. pesanan barang BS, kendaraan). Server tetap memeriksa. */
+axios.interceptors.request.use((config) => {
+  const umum = axios.defaults.headers.common;
+  if (!umum["X-Lingkup-Kerja"] || umum["X-Entity-Id"] !== "all" || (config.method || "get").toLowerCase() === "get") return config;
+  const kini = config.headers?.get ? config.headers.get("X-Entity-Id") : config.headers?.["X-Entity-Id"];
+  const isi = config.data && typeof config.data === "object" && !(config.data instanceof FormData) ? config.data : {};
+  const pt = [isi.entity_id, isi.owner_entity_id].find(Boolean);
+  if ((kini && kini !== "all") || typeof pt !== "string" || !pt || pt === "all") return config;
+  if (config.headers?.set) config.headers.set("X-Entity-Id", pt);
+  else config.headers = { ...(config.headers || {}), "X-Entity-Id": pt };
   return config;
 });
 

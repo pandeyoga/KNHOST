@@ -242,7 +242,7 @@ function NavHarness({ out }) {
 
 test("PK44 — openDocument mencatat layar asal; kembali dari dokumen membuka jejak yang sama", async () => {
   localStorage.setItem("kn_user", JSON.stringify({ role: "admin" }));
-  expect(originLabel("doc-trace")).toBe("Jejak Dokumen");
+  expect(originLabel("doc-trace")).toBe("Pusat Dokumen › Jejak Dokumen");   // sama dengan jejak menunya
   const out = { current: null };
   await mount(<NavHarness out={out} />);
   await act(async () => { out.current.handleNavSelect("doc-trace", "doc-trace"); });
@@ -251,8 +251,8 @@ test("PK44 — openDocument mencatat layar asal; kembali dari dokumen membuka je
   await act(async () => { out.current.openDocument(link); });
   expect(out.current.activeView).toBe("vendor-bills");
   expect(out.current.focusDoc).toMatchObject({ focus_type: "vendor_bill", focus_id: "vb1",
-    origin: { view: "doc-trace", label: "Jejak Dokumen" } });
-  expect(out.current.backTo).toMatchObject({ view: "doc-trace", label: "Jejak Dokumen", at: "vendor-bills" });
+    origin: { view: "doc-trace", label: "Pusat Dokumen › Jejak Dokumen" } });
+  expect(out.current.backTo).toMatchObject({ view: "doc-trace", label: "Pusat Dokumen › Jejak Dokumen", at: "vendor-bills" });
   const seen = [];
   const h = (e) => seen.push(e.detail);
   window.addEventListener("kn-open-trace", h);
@@ -271,7 +271,7 @@ test("PK44 — openDocument mencatat layar asal; kembali dari dokumen membuka je
   expect(out.current.backTo).toBeNull();
   // Kartu angka: `preset.from` → bilah kembali ke layar kartu.
   await act(async () => { out.current.navigateTo("ar-aging", { preset: { from: { view: "finance-tower" } } }); });
-  expect(out.current.backTo).toMatchObject({ view: "finance-tower", label: "Dasbor Keuangan", at: "ar-aging" });
+  expect(out.current.backTo).toMatchObject({ view: "finance-tower", label: "Beranda Keuangan › Posisi", at: "ar-aging" });
 });
 
 // ── Kartu angka (IA-11) ──────────────────────────────────────────────────────────────────────────────────────────────

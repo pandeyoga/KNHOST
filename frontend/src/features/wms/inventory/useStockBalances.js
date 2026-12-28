@@ -7,8 +7,7 @@
 //   Bagian tab lain ditandai basi dan dimuat diam sekali saat tabnya dibuka.
 // * Pemuat berat: jarak minimum `LIVE_HEAVY_MIN_MS` antar-muat ulang dari sinyal (sinyal di dalam jarak dimuat sekali di
 //   ujung jarak, tidak dibuang). Topik tetap `LIVE_TOPICS_WMS.stock`; baris lintas PT → `anyEntity`.
-// * `{quiet}`: tanpa pemuat, gagal tidak menghapus; saldo sama → identitas tetap (tanpa render ulang & tanpa muat ulang
-//   OpeningCostAlert yang ber-kunci `balances`).
+// * `{quiet}`: tanpa pemuat, gagal tidak menghapus; saldo sama → identitas tetap (tanpa render ulang).
 import { useEffect, useRef, useState } from "react";
 import axios, { API } from "../../../services/apiClient";
 import { LIVE_HEAVY_MIN_MS } from "../../../hooks/useLive";

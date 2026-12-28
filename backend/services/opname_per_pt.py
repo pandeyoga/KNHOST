@@ -45,6 +45,31 @@ PERLU_DITERAPKAN = SALAH_TEMPAT | {"qty_diff"}
 EPS = 0.001
 
 
+def pt_pencatat(warehouse: Dict[str, Any], ctx: Any, dipilih: str = "") -> Dict[str, Any]:
+    """PT sesi opname baru. Gudang khusus satu PT → PT itu. Selain itu PT yang memang dipilih orangnya (saringan PT di menu gudang, atau
+    PT yang dibuka di luar menu itu). Tidak ada pilihan → `gudang_bersama`: `entity_id` hanya PT pembuatnya untuk nomor dan aksesnya,
+    bukan pemilik barangnya; daftarnya disaring menurut barang yang ada di gudang itu (`saring_pt`)."""
+    from services import warehouse_scope_service as whscope
+    khusus = whscope.dedicated_ids(warehouse) if whscope.mode_of(warehouse) == whscope.DEDICATED else []
+    if len(khusus) == 1:
+        return {"entity_id": khusus[0]}
+    if not dipilih and not getattr(ctx, "lintas_pt_gudang", False):
+        dipilih = ctx.active_entity_id
+    if dipilih and dipilih in ctx.allowed_entity_ids and (not khusus or dipilih in khusus):
+        return {"entity_id": dipilih}
+    return {"entity_id": next((e for e in [ctx.active_entity_id, *khusus] if not khusus or e in khusus), ctx.active_entity_id), "gudang_bersama": True}
+
+
+async def saring_pt(entity_id: str) -> Dict[str, Any]:
+    """Sesi yang menyangkut satu PT: dicatat atas nama PT itu, menghitung barangnya, atau sesi gudang bersama yang gudangnya menyimpan
+    barangnya."""
+    from services.roll_service import PHYSICAL_ROLL_STATUSES
+    gudang = await db.inventory_rolls.distinct("warehouse_id", {"owner_entity_id": entity_id, "status": {"$in": PHYSICAL_ROLL_STATUSES},
+                                                               "length_remaining": {"$gt": 0}})
+    return {"$or": [{"entity_id": entity_id, "gudang_bersama": {"$ne": True}}, {"items.owner_entity_id": entity_id},
+                    {"roll_count.expected.owner_entity_id": entity_id}, {"roll_count.pt": entity_id}, {"gudang_bersama": True, "warehouse_id": {"$in": sorted(g for g in gudang if g)}}]}
+
+
 def _pemilik(x: Dict[str, Any]) -> str:
     return str((x or {}).get("owner_entity_id") or "")
 

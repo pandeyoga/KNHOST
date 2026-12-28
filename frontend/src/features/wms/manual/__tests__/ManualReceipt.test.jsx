@@ -198,7 +198,7 @@ test("formulir: petunjuk B-1, input cepat N × L, kirim panjang per roll; galat 
   expect(url).toBe("/api/inventory/manual-receipts");
   expect(body).toMatchObject({ warehouse_id: "wh1", date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
   expect(body.lines).toEqual([expect.objectContaining({ product_id: "p1", lot: "LOT 7", unit: "yard",
-    lengths: [52.5, 52.5, 52.5], unit_cost: null, bin_id: null })]);
+    lengths: [52.5, 52.5, 52.5], bin_id: null })]);
   expect(cfg.headers["Idempotency-Key"]).toBeTruthy();
   // draf tersimpan → formulir tertutup, rincian draf terbuka
   expect(q("bmm-form")).toBeNull();
@@ -301,7 +301,7 @@ test("uji pakai T3: label masih antre di job cetak → 'Label menunggu cetak (PJ
   expect(teks("bmm-detail-roll-label-r4")).toBe("Tag ada, label belum tercetak");
 });
 
-test("HPP rupiah \"45.000\" = 45000 (MoneyInput); input cepat \"3 roll x 52,5 yd\"; ubah draf mempertahankan supplier_id",
+test("tanpa isian harga pokok (GUDANG-1); input cepat \"3 roll x 52,5 yd\"; ubah draf mempertahankan supplier_id",
   async () => {
     const PENUH = { ...USER, permissions: { ...USER.permissions, costing: ["view"] } };
     const draf = { ...DRAFT, supplier_id: "sup1", supplier_name: "CV Maju" };
@@ -316,11 +316,11 @@ test("HPP rupiah \"45.000\" = 45000 (MoneyInput); input cepat \"3 roll x 52,5 yd
     await ketik(q("bmm-line-0-lot"), "LOT 7");
     await ketik(q("bmm-line-0-lengths"), "3 roll x 52,5 yd");
     expect(teks("bmm-line-0-summary")).toBe("3 roll · 157,5 yard");
-    await ketik(q("bmm-line-0-cost"), "45.000");
-    expect(teks("bmm-line-0-cost-preview")).toMatch(/Rp\s?45\.000/);
+    expect(q("bmm-line-0-cost")).toBeNull();   // GUDANG-1 (U08) — harga pokok diisi Keuangan, bukan di sini
     mockPost.mockImplementationOnce(() => ok(DRAFT));
     await klik(q("bmm-form-submit"));
-    expect(mockPost.mock.calls[0][1].lines[0]).toMatchObject({ unit_cost: 45000, lengths: [52.5, 52.5, 52.5] });
+    expect(mockPost.mock.calls[0][1].lines[0]).toMatchObject({ lengths: [52.5, 52.5, 52.5] });
+    expect(mockPost.mock.calls[0][1].lines[0]).not.toHaveProperty("unit_cost");
 
     // rincian draf → Ubah → simpan tanpa mengubah asal: supplier_id master tetap terkirim
     await klik(q("bmm-edit"));

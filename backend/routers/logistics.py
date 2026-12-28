@@ -10,8 +10,8 @@ from fastapi.responses import Response
 from dependencies import require_permission, audit
 from db import db
 from pagination import envelope, get_page_params, is_paged
-from entity_scope import entity_ctx, pastikan_akses
-from services.lingkup_gudang import gudang_petugas, lingkup_gudang
+from entity_scope import entity_ctx, pastikan_akses, resolve_scope_ids
+from services.lingkup_gudang import gudang_dilihat, lingkup_gudang
 from schemas_logistics import (DeliveryCreateIn, DeliveryUpdateIn, MyRouteIn, PickupHandoverIn, PositionIn,
                                TransitionIn, VehicleIn, VehicleStatusIn, VehicleUpdateIn)
 from services import logistics_service as lg
@@ -44,9 +44,10 @@ async def _cakupan(coll: str, ctx, entity_id: Optional[str]) -> Dict[str, Any]:
     return await tugas_sopir.saring_milik(dasar, ctx.user, entity_id) if coll == lg.COLL else dasar
 
 
-def _pt_sopir(ctx, entity_id: Optional[str]) -> str:
-    """PT penyaring daftar sopir; "" = semua PT (orang gudang memilih sopir untuk surat jalan PT mana pun)."""
-    return entity_id or ("" if ctx.lintas_pt_gudang else ctx.active_entity_id)
+def _pt_sopir(ctx, entity_id: Optional[str]) -> Any:
+    """PT penyaring daftar sopir; "" = semua PT (orang gudang memilih sopir untuk surat jalan PT mana pun). T-41 — peran per PT di
+    menu gudang: sopir PT penugasannya."""
+    return entity_id or ("" if ctx.gudang_semua_pt else list(ctx.allowed_entity_ids) if ctx.lintas_pt_gudang else ctx.active_entity_id)
 
 
 def _boleh_diurus(doc: Dict[str, Any], actor: Dict[str, Any]) -> bool:
@@ -90,7 +91,7 @@ async def logistics_dashboard(request: Request, entity_id: Optional[str] = Query
     actor = await require_permission(request, "logistics", "view")
     ctx = await entity_ctx(request)
     data = await lg.dashboard(await _cakupan(lg.COLL, ctx, entity_id), await _cakupan("shipments", ctx, entity_id),
-                              _pt_sopir(ctx, entity_id))
+                              _pt_sopir(ctx, entity_id), armada=await _cakupan(fleet.COLL, ctx, entity_id))
     boleh = await lg.boleh_lihat_kode_ambil(actor)   # G2-C1 Fase 0 (W2) — izin, bukan nama peran
     data["active"] = [{**lg.redact_for(r, boleh), "boleh_diurus": _boleh_diurus(r, actor)}
                       for r in await tugas_sopir.tanpa_biaya(data["active"], actor)]
@@ -210,7 +211,7 @@ async def _pilihan(payload: TripOrdersIn, request: Request) -> tuple:
 async def trip_candidates(request: Request) -> List[Dict[str, Any]]:
     await require_permission(request, "logistics", "manage")
     ctx = await entity_ctx(request)
-    return await trips.trip_candidates(_scope_ids(ctx), gudang_petugas(ctx))
+    return await trips.trip_candidates(resolve_scope_ids(ctx), gudang_dilihat(ctx))
 
 
 @router.post("/trip/picking-list")
@@ -328,7 +329,7 @@ async def create_delivery(payload: DeliveryCreateIn, request: Request) -> Dict[s
                 "Surat jalan yang dipilih milik lebih dari satu PT. Buat satu pengiriman per PT; mobilnya boleh sama."))
         pt = pt or ctx.active_entity_id
     try:
-        doc = await lg.create_delivery(payload.model_dump(), actor, pt, armada_bersama=ctx.lintas_pt_gudang)
+        doc = await lg.create_delivery(payload.model_dump(), actor, pt, armada_bersama=ctx.gudang_semua_pt)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     await audit(actor["name"], "logistics_create", lg.COLL, doc["id"],
@@ -368,7 +369,7 @@ async def update_delivery(delivery_id: str, payload: DeliveryUpdateIn, request: 
     ctx = await entity_ctx(request)
     before = await _guard(delivery_id, ctx)
     try:
-        doc = await lg.update_delivery(delivery_id, payload.model_dump(exclude_unset=True), actor["name"], armada_bersama=ctx.lintas_pt_gudang, dilihat=dilihat)
+        doc = await lg.update_delivery(delivery_id, payload.model_dump(exclude_unset=True), actor["name"], armada_bersama=ctx.gudang_semua_pt, dilihat=dilihat)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     await audit(actor["name"], "logistics_update", lg.COLL, delivery_id,   # hanya yang benar-benar berubah: "diubah siapa" dibaca dari sini

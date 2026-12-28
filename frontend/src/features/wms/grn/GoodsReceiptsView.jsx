@@ -4,6 +4,7 @@ import { Plus, Settings } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { rememberDocEntities } from "../../../services/docEntityRegistry";
 import EntityBadge from "../../../components/EntityBadge";
+import { useEntityScope } from "../../../context/EntityScopeContext";
 import { ErrorBox, GrnStatusBadge } from "./GrnBits";
 import GrnCreateWizard from "./GrnCreateWizard";
 import GrnDetail from "./GrnDetail";
@@ -13,10 +14,12 @@ import AkanDatang from "../inbound/AkanDatang";   // G3-A — barang yang ditung
 import useReceivingMode from "../../../hooks/useReceivingMode";
 import Button from "../../../components/Button";
 import FilterSelect from "../../../components/FilterSelect";
+import SaringanGudang from "../../../components/SaringanGudang";
 import HelpTip from "../../../components/HelpTip";
 import ListToolbar from "../../../components/ListToolbar";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import SearchInput from "../../../components/SearchInput";
+import SaringanPt from "../../../components/SaringanPt";
 import { errText, grnApi } from "./grnApi";
 import StatusBadge from "../../../components/StatusBadge";
 import { formatDate, formatDateTime, formatQty } from "../../../utils/formatters";
@@ -34,6 +37,7 @@ const mkoPreset = () => {
 
 /** Operasi Gudang › Barang Masuk: Kedatangan, Akan datang, Selisih pemasok, Terima per PO (cara lama). */
 export default function GoodsReceiptsView({ currentUser, selectedEntity, focusDoc, onClearFocus, onOpenPO, onOpenDocument }) {
+  const { menuGudang } = useEntityScope() || {};
   const [tab, setTab] = useState("list");
   const [rows, setRows] = useState(null);   // 23 Okt — null = sedang dimuat (dulu [] → "Belum ada kedatangan" saat memuat)
   const [status, setStatus] = useState("");
@@ -137,10 +141,11 @@ export default function GoodsReceiptsView({ currentUser, selectedEntity, focusDo
           </>
         )}>
           <SearchInput value={q} onChange={setQ} placeholder="Cari nomor kedatangan, surat jalan, atau mitra" testId="grn-search" />
+          <SaringanPt />
           <FilterSelect testId="grn-status" ariaLabel="Status kedatangan" value={status} onChange={setStatus} options={FILTERS.map(([key, label]) => ({ key, label }))} />
           <FilterSelect testId="grn-kind" ariaLabel="Jenis mitra" value={kindF} onChange={setKindF}
             options={[{ key: "", label: "Semua mitra" }, { key: "supplier", label: "Pemasok" }, { key: "makloon", label: "Makloon" }]} />
-          <FilterSelect testId="grn-wh" ariaLabel="Gudang" value={whF} onChange={setWhF} options={whOptions.map((w) => ({ key: w.value, label: w.label }))} />
+          <SaringanGudang testId="grn-wh" value={whF} onChange={setWhF} options={whOptions} />
         </ListToolbar>
         <ResponsiveTable testId="grn-list" rows={visible} rowKey="id" rowTestId={(r) => `grn-card-${r.id}`} onRowClick={(r) => setOpenId(r.id)}
           loading={rows === null} error={loadErr} onRetry={load} what="kedatangan" filtered={Boolean(status || q || clientFilter)}
@@ -151,7 +156,7 @@ export default function GoodsReceiptsView({ currentUser, selectedEntity, focusDo
           columns={[
             { key: "number", header: "Nomor", mobile: "subtitle", render: (r) => (
               <span className="inline-flex items-center gap-1.5">
-                <DocNumber number={r.number} entityId={docEntityId(r)} testId={`grn-number-${r.id}`} />{r.work_entity_id && <EntityBadge entityId={r.work_entity_id} />}
+                <DocNumber number={r.number} entityId={docEntityId(r)} testId={`grn-number-${r.id}`} />{!menuGudang && r.work_entity_id && <EntityBadge entityId={r.work_entity_id} />}
               </span>) },
             { key: "partner_name", header: "Pemasok atau mitra", mobile: "title", lebar: 230 },
             { key: "dn_number", header: "Surat jalan", lebar: 160, render: (r) => r.dn_number || "Belum diisi" },

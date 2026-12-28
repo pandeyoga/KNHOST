@@ -208,10 +208,8 @@ async def create_warehouse(payload: WarehousePayload, request: Request) -> Dict[
     mode = (payload.sharing_mode or whscope.SHARED).strip().lower()
     ents = list(payload.entity_ids or [])
     if mode == whscope.DEDICATED and not ents:
-        if not ctx.active_entity_id:
-            raise HTTPException(status_code=400,
-                                detail="Pilih badan usaha dulu sebelum membuat gudang khusus.")
-        ents = [ctx.active_entity_id]
+        from services.lingkup_gudang import pt_isian   # T-41 — menu gudang tidak punya PT aktif: PT-nya disebut di formulir
+        ents = [pt_isian(ctx, pesan="Pilih dulu gudang ini khusus untuk PT mana.")]
     if mode == whscope.SHARED:
         ents = []
     whscope.validate_mode(mode, ents)

@@ -15,6 +15,7 @@ import axios, { API } from "../../services/apiClient";
 import KNSelect from "../../components/KNSelect";
 import KNDatePicker, { formatDateId } from "../../components/KNDatePicker";
 import StatusBadge from "../../components/StatusBadge";
+import { useEntityScope } from "../../context/EntityScopeContext";
 
 const ALAMAT = { keluar: "outbound", masuk: "inbound" };
 const KOSONG = { kapan: "", dari: "", sampai: "", kota: "", pengantar: "", pemasok: "" };
@@ -29,15 +30,16 @@ export function paramKerja(nilai) {
 export function useSaringanKerja(arah, { warehouseId = "", versi = 0 } = {}) {
   const [nilai, setNilai] = useState(KOSONG);
   const [pilihan, setPilihan] = useState(null);
+  const { saringPt } = useEntityScope() || {};   // T-41 — PT pemilik disaring server lewat kepala permintaan; di sini hanya pemicu muat
   useEffect(() => {
     let hidup = true;
     axios.get(`${API}/${ALAMAT[arah]}/filter-options`, { params: warehouseId ? { warehouse_id: warehouseId } : {} })
       .then((r) => { if (hidup) setPilihan(r?.data || null); }).catch(() => { if (hidup) setPilihan(null); });
     return () => { hidup = false; };
-  }, [arah, warehouseId, versi]);
+  }, [arah, warehouseId, versi, saringPt]);
   const ubah = useCallback((x) => setNilai((n) => ({ ...n, ...x })), []);
   const kosongkan = useCallback(() => setNilai(KOSONG), []);
-  const param = useMemo(() => paramKerja(nilai), [nilai]);
+  const param = useMemo(() => paramKerja(nilai), [nilai, saringPt]);   // eslint-disable-line react-hooks/exhaustive-deps
   return { arah, nilai, ubah, setNilai, kosongkan, pilihan, param, aktif: Object.keys(param).length > 0,
     jumlahSaringan: ["kapan", "kota", "pengantar", "pemasok"].filter((k) => nilai[k]).length };
 }

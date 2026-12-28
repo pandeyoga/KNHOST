@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional
 
 from core_utils import new_id, now_iso, rupiah, timeline_entry
 from db import db
+from services import harga_roll
 from services import gl_service
 from services.book_date import tanggal_buku   # PK-37
 from services import interco_return_service as icret
@@ -405,7 +406,7 @@ async def _claim_dispose(ret: Dict[str, Any], roll_ids: List[str], entry: Dict[s
         plan = {**_dispose_plan(r), "tanpa_jurnal": await _tanpa_jurnal(r)}
         res = await db.inventory_rolls.update_one(
             {"id": r["id"], "disposition.supplier": {"$exists": False}, "length_remaining": r.get("length_remaining"),
-             "status": {"$nin": list(GONE)}},
+             "status": {"$nin": list(GONE)}, **harga_roll.syarat(r)},   # GUDANG-1 — nilai rencananya dihitung dari harga ini
             {"$set": {"disposition.supplier": {**entry, "plan": plan}}})
         if not res.modified_count:
             await _release(done, "supplier")

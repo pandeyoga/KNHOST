@@ -223,7 +223,7 @@ async def lanjutkan(cor: Dict[str, Any]) -> None:
                "qty": bool((op.get("id") == cor["id"] and op.get("qty")) or await db.inventory_movements.find_one(
                    {"id": f"mov_{cor['id']}_qty"}, {"_id": 1}))}
     if "qty" in ubah and berlaku["qty"]:
-        asal = {**roll, "product_id": cor["product_id"], "warehouse_id": cor["warehouse_id"], "owner_entity_id": cor["entity_id"]}
+        asal = {**roll, **(op.get("harga") or {}), "product_id": cor["product_id"], "warehouse_id": cor["warehouse_id"], "owner_entity_id": cor["entity_id"]}
         plan = adj.rencana(asal, ubah["qty"], cor["before"]["length_remaining"])
         s = adj.Langkah(source=src, reason=cor.get("reason") or "", actor=cor.get("actor"))
         await s.mutasi(asal, plan, "roll_correction")
@@ -396,7 +396,8 @@ async def correct_roll(roll_id: str, *, changes: Dict[str, Any], reason: str, ex
                 # status roll dicek Langkah lewat `from_status`/status saat dibaca (transisi consumed menolak status
                 # di `extra_filter`) — syarat CAS lain sama dengan langkah lain
                 langkah=adj.Langkah(source=src, reason=reason, actor=actor, from_status=(kunci.get("status"),),
-                                    set_extra={f"{KUNCI}.qty": True},   # G7-T — tanda panjang sudah berubah
+                                    set_extra={f"{KUNCI}.qty": True},   # G7-T — tanda panjang sudah berubah (+ harganya saat itu, `Langkah.cas`)
+                                    harga_ke=f"{KUNCI}.harga",
                                     cas_extra={k: v for k, v in cas.items() if k != "status"}))
             applied.append("qty")
             movement_ids += [hasil["movement"]["id"]] if hasil.get("movement") else []

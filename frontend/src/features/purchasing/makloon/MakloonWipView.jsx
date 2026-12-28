@@ -11,6 +11,8 @@ import { GitBranch, History, Layers } from "lucide-react";
 import Button from "../../../components/Button";
 import FilterSelect from "../../../components/FilterSelect";
 import { ListToolbar, MetricRow, PageHeader, SearchInput } from "../../../components/ListPageParts";
+import SaringanPt from "../../../components/SaringanPt";
+import { useEntityScope } from "../../../context/EntityScopeContext";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import RowMenu from "../../../components/RowMenu";
 import usePagedRows from "../../../hooks/usePagedRows";
@@ -44,6 +46,7 @@ function sisaTeks(r) {
 }
 
 export default function MakloonWipView({ currentUser, selectedEntity }) {
+  const { menuGudang } = useEntityScope() || {};
   const perms = currentUser?.permissions;
   const bolehCatat = can(perms, "makloon_order", "update");
   const [data, setData] = useState(null);
@@ -142,6 +145,7 @@ export default function MakloonWipView({ currentUser, selectedEntity }) {
       <div className="mt-3 space-y-2">
         <ListToolbar testId="wip-filters" count={loading && !data ? "" : `${rows.length} langkah di mitra`}>
           <SearchInput testId="wip-search" placeholder="Cari SPK, mitra, bahan, atau hasil" value={search} onChange={setSearch} />
+          <SaringanPt />
           <LineFilter value={line} onChange={setLine} storageKey="makloon-wip" allowed={currentUser?.allowed_line_codes} testId="wip-line-filter" />
           <FilterSelect testId="wip-mitra-filter" ariaLabel="Mitra" value={mitra} onChange={(v) => setMitra(v || "")} options={[{ key: "", label: "Semua mitra" }, ...mitraOpsi]} />
           <FilterSelect testId="wip-artikel-filter" ariaLabel="Artikel" value={artikel} onChange={(v) => setArtikel(v || "")} options={[{ key: "", label: "Semua artikel" }, ...artikelOpsi]} />
@@ -153,7 +157,7 @@ export default function MakloonWipView({ currentUser, selectedEntity }) {
               <>
                 <b>{r.makloon_name || "Mitra belum diisi"}</b>
                 <span className="flex flex-wrap items-center gap-1 text-fs-12 font-normal text-kn-text-2">
-                  <EntityBadge entityId={r.entity_id} />
+                  {!menuGudang && <EntityBadge entityId={r.entity_id} />}
                   <DocLink docType="makloon_order" docId={r.mko_id} number={r.mko_number} entityId={r.entity_id} perms={perms} testId={`wip-doc-${kunci(r)}`} />
                   <span>langkah {r.seq}/{r.step_count}, {r.stage_label}</span>
                 </span>

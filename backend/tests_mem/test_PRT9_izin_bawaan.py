@@ -295,8 +295,9 @@ for _r, _tambah in _pc.ADP_DEFAULT_PAIRS.items():
 for _r, _tambah in _pc.KODE_DEFAULT_PAIRS.items():
     for _res, _aksi in _tambah.items():
         TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)
-# Gelombang besar — sumber daya baru: e-katalog (G8-A), dasbor penjualan (G5-A), sorotan etalase (G5-B).
-for _pasangan in (_pc.G8A_DEFAULT_PAIRS, _pc.G5A_DEFAULT_PAIRS, _pc.G5B_DEFAULT_PAIRS):
+# Gelombang besar — sumber daya baru: e-katalog (G8-A), dasbor penjualan (G5-A), sorotan etalase (G5-B). GUDANG-1 (U08): isi harga
+# pokok roll `costing.set` untuk Finance dan Admin.
+for _pasangan in (_pc.G8A_DEFAULT_PAIRS, _pc.G5A_DEFAULT_PAIRS, _pc.G5B_DEFAULT_PAIRS, _pc.GUDANG1_DEFAULT_PAIRS):
     for _r, _tambah in _pasangan.items():
         for _res, _aksi in _tambah.items():
             TAMBAHAN_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).update(_aksi)

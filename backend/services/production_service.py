@@ -20,6 +20,7 @@ from fastapi import HTTPException
 
 from db import db
 from core_utils import new_id, now_iso, safe_doc
+from services import harga_roll
 from services import atomic_claim
 from services import roll_service
 from services import roll_state as _rs   # FIX-10 (SSOT-1) — satu penulis status roll
@@ -443,7 +444,7 @@ async def _consume_material(product_id: str, warehouse_id: str, owner_entity_id:
             take = round(min(free - sisih, need - consumed_qty), 2)
             if take <= EPS:
                 continue
-            uc = float(r.get("unit_cost") or r.get("base_unit_cost") or 0)
+            uc = harga_roll.satuan(r)
             # G3 V3-PROD-01 — WRITE-AHEAD: movement `pending` lahir SEBELUM roll dikurangi; CAS roll
             # menulis penanda `op_marks` di update yang SAMA → recovery tahu pasti efek mana yang terjadi.
             mov_id = new_id("mov")
@@ -465,12 +466,12 @@ async def _consume_material(product_id: str, warehouse_id: str, owner_entity_id:
                     r["id"], "consumed", from_=q["status"], action="production_consume",
                     reason=f"bahan produksi terpakai habis ({wo_id})", ref={"type": "work_order", "id": wo_id},
                     extra_filter={**{k: v for k, v in q.items() if k != "status"},
-                                  "length_remaining": r["length_remaining"], "$expr": {"$gte": [_FREE, take + sisih - EPS]}},
+                                  "length_remaining": r["length_remaining"], "$expr": {"$gte": [_FREE, take + sisih - EPS]}, **harga_roll.syarat(r)},
                     pipeline=stages, rebuild=False, return_doc=True,
                     projection={"_id": 0, "id": 1})   # saldo dibangun ulang sesudah putaran
             else:
                 won = await db.inventory_rolls.find_one_and_update(
-                    {**q, "id": r["id"], "$expr": {"$gte": [_FREE, take + sisih - EPS]}},
+                    {**q, "id": r["id"], "$expr": {"$gte": [_FREE, take + sisih - EPS]}, **harga_roll.syarat(r)},
                     stages, projection={"_id": 0, "id": 1})
             if not won:
                 await db.inventory_movements.delete_one({"id": mov_id, "pending": True})

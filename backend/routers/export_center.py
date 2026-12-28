@@ -170,6 +170,8 @@ async def create_job_for(user: Dict[str, Any], ctx, spec: Dict[str, Any], fmt: s
            "rows_per_sheet": rows_per_sheet, "columns": [c["key"] for c in plan["columns"]], "status": "queued",
            "total_rows": total, "written_rows": 0, "partitions": [], "entity_ids": plan["entity_ids"],
            "filter_text": plan["filter_text"], "date_text": plan["date_text"], "retry_of": retry_of,
+           # GUDANG-1 — diminta dari menu gudang: isinya barang semua PT di gudang ini, dan haknya dinilai begitu juga saat diunduh
+           **({"lingkup_gudang": {"gudang": ctx.warehouse_ids}} if getattr(ctx, "lintas_pt_gudang", False) else {}),
            "file_name": f"{ds['id']}_{created.strftime('%Y%m%d_%H%M%S')}.{fmt}", "trigger": trigger,
            "template_id": template_id,
            "created_at": created.isoformat(), "expires_at": (created + timedelta(hours=JOB_TTL_HOURS)).isoformat()}
@@ -317,10 +319,16 @@ async def download_job(job_id: str, request: Request) -> Any:
     # AUD-EXP-01 — kolom turunan engine (mis. `_rows` hitungan grouping) bukan kolom dataset: hak atasnya
     # mengikuti hak dataset (`why`) — kolom dataset & badan usaha tetap divalidasi ulang di bawah.
     lost_cols = [k for k in job["columns"] if k not in allowed and k not in eng.DERIVED_COLUMNS]
-    lost_ent = [e for e in job.get("entity_ids") or [] if e not in ctx.allowed_entity_ids]
-    if why or lost_cols or lost_ent:
+    boleh_pt, boleh_gudang = list(ctx.allowed_entity_ids), None
+    if job.get("lingkup_gudang"):
+        from services.lingkup_gudang import pt_unduhan
+        boleh_pt, boleh_gudang = await pt_unduhan(user, job)
+    lost_ent = [e for e in job.get("entity_ids") or [] if e not in boleh_pt]
+    dulu = (job.get("lingkup_gudang") or {}).get("gudang")
+    lost_wh = boleh_gudang is not None and (dulu is None or bool(set(dulu) - set(boleh_gudang)))
+    if why or lost_cols or lost_ent or lost_wh:
         await audit(user.get("name", ""), "export.download_denied", "export_jobs", job_id,
-                    {"reason": why, "columns": lost_cols, "entities": lost_ent})
+                    {"reason": why, "columns": lost_cols, "entities": lost_ent, "warehouses": lost_wh})
         raise HTTPException(status_code=403, detail={
             "code": "ACCESS_CHANGED", "message": "Hak akses Anda berubah sejak export dibuat; file tidak dapat diunduh.",
             "fields": lost_cols, "entities": lost_ent})

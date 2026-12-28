@@ -32,7 +32,6 @@
   "routers/inventory.py::list_rolls::inventory_rolls::iris": 1,
   "routers/inventory.py::product_history::inventory_movements::urut": 1,
   "routers/inventory.py::roll_groups::inventory_rolls::$limit": 1,
-  "routers/inventory.py::rolls_without_cost::inventory_rolls::urut": 1,
   "routers/invoices.py::list_invoices::invoices::urut": 1,
   "routers/landed_cost.py::list_landed_costs::landed_cost_vouchers::urut": 1,
   "routers/lots.py::unassigned_rolls::inventory_rolls::limit": 1,

@@ -15,6 +15,7 @@ import PageTabs from "../../components/PageTabs";
 import PaginationBar, { propHalaman } from "../../components/PaginationBar";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import SearchInput from "../../components/SearchInput";
+import SaringanPt from "../../components/SaringanPt";
 import StatusBadge from "../../components/StatusBadge";
 import { can } from "../../config/roles";
 import usePagedList from "../../hooks/usePagedList";
@@ -117,6 +118,7 @@ export default function VehicleLogsView({ currentUser, selectedEntity = "all", e
         <div className="space-y-2">
           <ListToolbar testId="veh-log-toolbar" count={daftar.loading ? "" : `${daftar.total} perjalanan`}>
             <SearchInput value={cari} onChange={setCari} placeholder="Cari tujuan, sopir, atau nomor" testId="veh-log-search" />{saringan}
+            <SaringanPt />
           </ListToolbar>
           <ResponsiveTable testId="veh-log" rows={daftar.items} rowKey="id" rowTestId={(r) => `veh-log-row-${r.id}`} footer={<PaginationBar {...propHalaman(daftar)} label="perjalanan" testId="veh-log-halaman" exportSpec={{ tabel: true }}
             exportConfig={{ columns: UNDUH, rows: daftar.items, fetchAll: daftar.fetchAll, filename: "perjalanan-kendaraan" }} />} what="perjalanan" loading={daftar.loading} error={daftar.error} onRetry={loadAll}

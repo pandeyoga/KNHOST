@@ -22,11 +22,13 @@ import StatusBadge from "../../components/StatusBadge";   // FIX-8 — lencana b
 import { LEGACY_TONE } from "../../utils/statusVocab";
 import { formatDateTime } from "../../utils/formatters";   // FIX-8 (G-OUT-01) — waktu WIB
 import useDomainEnums from "../../hooks/useDomainEnums";
+import { useEntityScope } from "../../context/EntityScopeContext";
 import { can } from "../../config/roles";
 import { apiErrorText } from "../../utils/apiError";
 
 export default function RollGradePanel({ rollId, rollNo = "", currentUser, onClose, onChanged }) {
   const { options, labelOf } = useDomainEnums();
+  const { menuGudang } = useEntityScope() || {};
   // G2-C1 Fase 0 (F4) — izin sendiri `inventory.override_grade` (dulu `wms.approve` + nama peran di server).
   const canOverride = can(currentUser?.permissions, "inventory", "override_grade");   // Sisir lanjutan gerbang peran (2026-10-21) — POST /inventory/rolls/{id}/grade-override
   const fmtCur = (v) => `Rp ${new Intl.NumberFormat("id-ID").format(Math.round(v || 0))}`;
@@ -107,7 +109,8 @@ export default function RollGradePanel({ rollId, rollNo = "", currentUser, onClo
             terjadi diam-diam — itulah yang membuat selisih Rp 900.000 di buku
             CV Kanda Suka bertahan berbulan-bulan. */}
         {/* G1-E — tanpa izin lihat harga pokok server tidak mengirim nilainya: kotak ini tidak tampil (bukan "Rp 0"). */}
-        {!(costs && costs.unit_cost === undefined) && (
+        {/* GUDANG-1 (U08) — di menu gudang tidak ada harga pokok sama sekali. */}
+        {!menuGudang && !(costs && costs.unit_cost === undefined) && (
         <div className="rounded-md border border-kn-divider bg-kn-action-soft p-2.5"
           data-testid="roll-cost-history">
           <p className="mb-1.5 flex items-center gap-1 text-fs-12 font-bold text-kn-action">

@@ -8,7 +8,7 @@ dilewati otomatis; kode singkat pemasok baru diisi di pratinjau (usulan dari nam
 Format berkas (contoh `Opname_Woven_4.xlsx`): tiap lembar = satu kelompok; judul kolom PT, Kode Barang, Kelompok, Import /
 Lokal, Grade, Nama Barang, LOT, No Design, Warna, Kemasan, Status, SUPLIER **atau** Keterangan (= nama pemasok), Total Qty
 Roll, Total Yard, lalu yard per roll di "Yard Roll 1..n" DAN kolom tanpa judul sesudahnya — SEMUA sel angka sesudah Total
-Yard dibaca (kecuali kolom berjudul yang dikenal). Kolom opsional (templat): Lebar (m), Gramasi (g/m²), HPP per satuan.
+Yard dibaca (kecuali kolom berjudul yang dikenal). Kolom opsional (templat): Lebar (m), Gramasi (g/m²).
 Baris tanpa barang (Total Qty Roll, Total Yard, dan sel yard kosong/0) diabaikan; baris berstatus "CONTOH" (templat) juga.
 
 Alur:
@@ -368,8 +368,7 @@ def _periksa_isian(m: Dict[str, Any], boleh_hpp: bool) -> Tuple[Optional[Dict[st
         if v is None or v < 0:
             return None, f"HPP “{teks(m.get('hpp'))}” tidak valid (angka per yard)."
         if v > 0 and not boleh_hpp:
-            return None, ("HPP diisi tetapi akun Anda tidak berizin melihat HPP — kosongkan kolom HPP (HPP master produk "
-                          "dipakai; Finance bisa melengkapinya di Lengkapi HPP).")
+            return None, "Harga pokok diisi bagian Keuangan. Kosongkan kolom HPP; barangnya tetap tercatat."
         out["hpp"] = round(v, 4) if v > 0 else None
     return out, ""
 
@@ -565,7 +564,7 @@ async def susun_rencana(mentah: List[Dict[str, Any]], user: Dict[str, Any], guda
     konfirmasi. HANYA membaca database. Urutan keluaran = urutan berkas."""
     from dependencies import has_permission
     from entity_scope import allowed_entities_for
-    from routers.manual_receipt import _lihat_hpp
+    from routers.manual_receipt import boleh_isi_hpp
     from services import adaptasi_service, group_partner_service as grp, line_scope
     from services import kode_produk_service as kps
     from services import warehouse_scope_service as whscope
@@ -578,7 +577,7 @@ async def susun_rencana(mentah: List[Dict[str, Any]], user: Dict[str, Any], guda
 
     izin = {"supplier_create": await has_permission(user, "supplier", "create"),
             "product_create": await has_permission(user, "product", "create")}
-    boleh_hpp = _lihat_hpp(user)
+    boleh_hpp = await boleh_isi_hpp(user)
     allowed = set(await allowed_entities_for(user))
     ents = [e async for e in db.business_entities.find(
         {"status": {"$in": ["active", None]}}, {"_id": 0, "id": 1, "legal_name": 1, "short_name": 1, "kode_produk": 1,
@@ -1412,7 +1411,7 @@ async def buat_draf_bmm(payload: Dict[str, Any], aktor: Dict[str, Any], entity_i
 
 # ─── Templat ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 JUDUL_TEMPLAT = (["PT", "Kode Barang", "Kelompok", "Import / Lokal", "Grade", "Nama Barang", "LOT", "No Design", "Warna",
-                  "Kemasan", "Status", "SUPLIER", "Lebar (m)", "Gramasi (g/m²)", "HPP per satuan", "Total Qty Roll",
+                  "Kemasan", "Status", "SUPLIER", "Lebar (m)", "Gramasi (g/m²)", "Total Qty Roll",
                   "Total Yard"] + [f"Yard Roll {i}" for i in range(1, 21)])
 PETUNJUK_TEMPLAT = [
     "Impor Barang Masuk Manual (format opname) — petunjuk",
@@ -1428,7 +1427,7 @@ PETUNJUK_TEMPLAT = [
     "6. LOT kosong = 000000. Warna dicatat persis seperti ditulis.",
     "7. Total Qty Roll = jumlah roll; Total Yard = jumlah yard. Yard per roll diisi mulai kolom Yard Roll 1 ke kanan — "
     "kolom tanpa judul sesudahnya juga dibaca (semua sel angka sesudah Total Yard). Jumlah roll dan yard harus cocok.",
-    "8. Lebar (m), Gramasi (g/m²), HPP per satuan (per yard) boleh kosong. Lebar/gramasi kosong untuk induk baru = "
+    "8. Lebar (m) dan Gramasi (g/m²) boleh kosong. Harga pokok tidak diisi di sini: Keuangan mengisinya sesudah barang tercatat. Lebar/gramasi kosong untuk induk baru = "
     "perkiraan 1,48 m / 160 g/m² (lengkapi di Master Produk).",
     "9. Baris yang sama persis dengan barang dari Barang Masuk Manual sebelumnya (varian + lot + yard per roll) dilewati.",
     "10. Hasil impor = DRAF Barang Masuk Manual per PT + pemasok + gudang — periksa lalu posting dari rincian dokumen.",
@@ -1448,7 +1447,7 @@ def templat_xlsx() -> bytes:
         c.font = Font(bold=True)
         c.fill = PatternFill("solid", fgColor="DDEBF7")
     ws.append(["CT", "", "Woven", "Lokal", "A", "CERUTY CONTOH", "000000", "", "HITAM", "YARD", "CONTOH",
-               "PEMASOK CONTOH", 1.48, 160, None, 3, 180, 60, 58, 62])
+               "PEMASOK CONTOH", 1.48, 160, 3, 180, 60, 58, 62])
     ws["G2"].number_format = "@"
     ws.freeze_panes = "A2"
     for kol, lebar in (("A", 8), ("B", 14), ("C", 14), ("D", 14), ("F", 26), ("I", 16), ("L", 22)):

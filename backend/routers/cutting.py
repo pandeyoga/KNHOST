@@ -5,7 +5,7 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel
 
 from dependencies import audit, require_permission
-from entity_scope import entity_ctx
+from entity_scope import entity_ctx, pt_disaring, resolve_work_scope
 from services import cutting_service as cs
 
 router = APIRouter(prefix="/api/cutting", tags=["cutting"])
@@ -48,10 +48,10 @@ async def _assert_cut_location(actor: Dict[str, Any], task_ids: List[str], to_wa
 async def desk(request: Request, entity_id: str = None) -> Dict[str, Any]:
     await require_permission(request, "sample_order", "view")
     ctx = await entity_ctx(request)
+    entity_id = pt_disaring(ctx, entity_id)
     eid = entity_id if entity_id and entity_id != "all" else (None if ctx.view_all else ctx.active_entity_id)
     # FIX-1 (K-B1-02) — meja potong per GEDUNG dalam lokasi kerja, lintas PT yang ditugaskan (terima hasil potong
     # sudah memakai penugasan `allowed_entity_ids`). Dulu: PT aktif tanpa lokasi.
-    from entity_scope import resolve_work_scope
     return await cs.desk(await resolve_work_scope("wms_tasks", {}, ctx, entity_id), eid)
 
 

@@ -7,7 +7,7 @@ menyusun kueri sendiri. Semua angka turunan (total, delta, persen, pangsa) dihit
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -595,6 +595,9 @@ async def query_metrics(args: Dict[str, Any], user: Dict[str, Any], ctx: Any,
     metrics, dims, grain = _validate(args)
     entity_scope = args.get("entity_scope") or "active"
     sc = await build_scope(user, ctx, entity_scope)
+    if entity_scope == "active" and all(cat.METRICS[m]["source"] == "stock" and m != "stock_value" for m in metrics):
+        from services.lingkup_gudang import pt_gudang_disebut   # T-41 — stok di satu gudang = barang semua PT di gudang itu
+        sc = replace(sc, entity_ids=await pt_gudang_disebut(ctx, user, args.get("filters")) or sc.entity_ids)
     if entity_scope == "per_entity" and "entity" not in dims:
         if len(dims) >= cat.MAX_DIMS:
             raise AnalyticsError("per_entity menambah dimensi entitas; kurangi dimensi lain.")

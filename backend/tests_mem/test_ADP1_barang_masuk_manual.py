@@ -662,16 +662,19 @@ async def test_hpp_master_kosong_cost_missing(klien, db, h, kepala_admin):
     p = (await klien.post(f"{URL}/{d['id']}/post", headers=h)).json()
     (r,) = await _rolls(db, p["id"])
     assert r["unit_cost"] is None and r["cost_missing"] is True
-    # layar "lengkapi HPP": roll BMM tampil dan bisa dilengkapi
-    daftar = (await klien.get("/api/inventory/rolls-without-cost", headers=h, params={"limit": 200})).json()
-    baris = next(x for x in daftar["rows"] if x["id"] == r["id"])
-    assert baris["acquired_via"] == "manual_receipt"
-    res = await klien.patch(f"/api/inventory/rolls/{r['id']}/opening-cost", headers=h, json={"unit_cost": 15000})
-    assert res.status_code == 200, res.text
+    # GUDANG-1 (U08) — rollnya muncul di Buku Besar › Harga Pokok Stok, dan Keuangan mengisinya di sana (tanpa jurnal: mode adaptasi)
+    hpk = "/api/finance/harga-pokok"
+    daftar = (await klien.get(hpk, headers=h, params={"page_size": 200})).json()
+    baris = next(x for x in daftar["items"] if pid in x["product_ids"])
+    assert (baris["roll"], baris["asal"], daftar["dijurnal"]) == (1, ["Barang Masuk Manual"], False)
+    isi = {"kelompok": [{"product_ids": [pid], "satuan": baris["satuan"], "nama": "Kain", "harga": 15000}], "dilihat_pada": daftar["dilihat_pada"]}
+    res = await klien.post(hpk, headers={**h, "Idempotency-Key": f"adp1-{uuid.uuid4().hex}"}, json=isi)
+    assert res.status_code == 200 and res.json()["roll"] == 1, res.text
     r2 = await db.inventory_rolls.find_one({"id": r["id"]}, {"_id": 0})
     assert r2["unit_cost"] == 15000 and r2["cost_missing"] is False
-    res = await klien.patch(f"/api/inventory/rolls/{r['id']}/opening-cost", headers=h, json={"unit_cost": 16000})
-    assert res.status_code == 409, res.text   # sudah terisi
+    isi["kelompok"][0]["harga"] = 16000   # sudah terisi: tidak ditimpa
+    res = await klien.post(hpk, headers={**h, "Idempotency-Key": f"adp1-{uuid.uuid4().hex}"}, json=isi)
+    assert res.json()["roll"] == 0 and (await db.inventory_rolls.find_one({"id": r["id"]}))["unit_cost"] == 15000, res.text
 
 
 # ── mode dimatikan sesudah draf ──────────────────────────────────────────────────────────────────────────────────

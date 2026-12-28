@@ -837,7 +837,7 @@ async def on_return_task_executed(transfer: Dict[str, Any], actor: str) -> Dict[
         chain = ics.drop_chain_link(await ics._cost_chain(cb), returner.get("origin_pair_id", ""))
         _upd = await db.inventory_rolls.update_one({"id": r["id"]}, {"$set": {
             "unit_cost": round(target, 2),
-            "base_unit_cost": round(target, 2),
+            "base_unit_cost": round(target, 2), **({"cost_missing": False} if target > 0 else {}),
             "cost_basis": {
                 "source": "interco_return",
                 "interco_pair_id": "",

@@ -2685,7 +2685,7 @@ async def on_warehouse_task_executed(transfer: Dict[str, Any], actor: str,
             chain.append(unsur)
         _upd = await db.inventory_rolls.update_one({"id": r["id"]}, {"$set": {
             "unit_cost": round(new_cost, 2),
-            "base_unit_cost": round(new_cost, 2),
+            "base_unit_cost": round(new_cost, 2), "cost_missing": False,   # GUDANG-1 — harga beli internal = harga barangnya, lengkap
             "cost_basis": {
                 "source": "interco_purchase",
                 "interco_pair_id": pair_id,

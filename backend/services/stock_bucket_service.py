@@ -15,6 +15,7 @@ from datetime import datetime, timezone, timedelta
 from fastapi import HTTPException
 from db import db
 from core_utils import now_iso, new_id
+from services import harga_roll
 from services.roll_service import insert_child_roll, rebuild_balance, tanda_belah
 from services.book_date import hari_ini, tanggal_buku
 from services import roll_state as _rs   # FIX-10 (SSOT-1) — satu penulis status roll
@@ -130,17 +131,18 @@ async def move_rolls_by_qty(product_id: str, warehouse_id: str, owner_entity_id:
             unlock = {} if new_rsv is None else {
                 "length_reservations": new_rsv,
                 "length_reserved": round(sum(float(x.get("qty") or 0) for x in new_rsv), 2)}
-            child = dict(roll)
-            child.pop("_id", None)
-            child.update({"id": new_id("roll"), "length_initial": ambil, "length_remaining": ambil, "status": to_status,
-                          "bucket_ref": ref, "is_remnant": False,
-                          "created_at": now_iso(), "updated_at": now_iso()})
-            res = await db.inventory_rolls.update_one(
-                cas, {"$set": {"length_remaining": round(rlen - ambil, 2),
-                               "length_initial": round(float(roll["length_initial"]) - ambil, 2),
-                               "updated_at": now_iso(), **unlock},
-                      "$push": {"belah_tertunda": tanda_belah(child, roll, (ref or {}).get("id") or "")}})   # G7-T
-            if not res.matched_count:
+            baru = {"id": new_id("roll"), "length_initial": ambil, "length_remaining": ambil, "status": to_status,
+                    "bucket_ref": ref, "is_remnant": False, "created_at": now_iso(), "updated_at": now_iso()}
+
+            async def tulis(r: Dict[str, Any], cas=cas, baru=baru, unlock=unlock, sisa=round(rlen - ambil, 2), ambil=ambil) -> int:
+                return (await db.inventory_rolls.update_one(
+                    {**cas, **harga_roll.syarat(r)},
+                    {"$set": {"length_remaining": sisa, "length_initial": round(float(r["length_initial"]) - ambil, 2),
+                              "updated_at": now_iso(), **unlock},
+                     "$push": {"belah_tertunda": tanda_belah({**r, **baru}, r, (ref or {}).get("id") or "")}})).matched_count   # G7-T
+            pindah, roll = await harga_roll.dengan_harga_terbaru(roll, tulis)
+            child = {**{k: v for k, v in roll.items() if k != "_id"}, **baru}
+            if not pindah:
                 conflicts += 1
                 continue
             child = await insert_child_roll(child, roll)
@@ -238,14 +240,18 @@ async def split_off_from_ref(ref_id: str, roll_id: str, take: float, to_status: 
                   "bucket_ref": before.get("bucket_ref") if keep_in_bucket else None,
                   "split_from_roll_id": roll_id, "is_remnant": False,
                   "created_at": now_iso(), "updated_at": now_iso()})
-    parent = await db.inventory_rolls.find_one_and_update(
-        {"id": roll_id, "bucket_ref.id": ref_id, "length_remaining": {"$gt": take + 0.01}},
-        [{"$set": {"length_remaining": {"$round": [{"$subtract": ["$length_remaining", take]}, 2]},
-                   "length_initial": {"$round": [{"$subtract": ["$length_initial", take]}, 2]},
-                   "belah_tertunda": {"$concatArrays": [{"$ifNull": ["$belah_tertunda", []]},   # G7-T
-                                                        {"$literal": [tanda_belah(child, before, ref_id)]}]},
-                   "updated_at": now_iso()}}],
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+
+    async def tulis(r: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        child.update(harga_roll.foto(r))
+        return await db.inventory_rolls.find_one_and_update(
+            {"id": roll_id, "bucket_ref.id": ref_id, "length_remaining": {"$gt": take + 0.01}, **harga_roll.syarat(r)},
+            [{"$set": {"length_remaining": {"$round": [{"$subtract": ["$length_remaining", take]}, 2]},
+                       "length_initial": {"$round": [{"$subtract": ["$length_initial", take]}, 2]},
+                       "belah_tertunda": {"$concatArrays": [{"$ifNull": ["$belah_tertunda", []]},   # G7-T
+                                                            {"$literal": [tanda_belah(child, r, ref_id)]}]},
+                       "updated_at": now_iso()}}],
+            projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    parent, before = await harga_roll.dengan_harga_terbaru(before, tulis)
     if not parent:
         return None
     child = await insert_child_roll(child, before)

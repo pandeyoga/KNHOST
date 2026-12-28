@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import DateRangeFilter from "../../../components/DateRangeFilter";
 import FilterSelect from "../../../components/FilterSelect";
 import { ListToolbar, SearchInput } from "../../../components/ListPageParts";
+import SaringanPt from "../../../components/SaringanPt";
 import PaginationBar, { propHalaman } from "../../../components/PaginationBar";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import { usePagedList } from "../../../hooks/usePagedList";
@@ -42,6 +43,7 @@ export default function OngkirPanel({ currentUser, params: luar = {} }) {
     <div className="grid gap-3" data-testid="ongkir">
       <ListToolbar testId="ongkir-bilah" count={`${h.total} catatan · ${formatCurrency(h.raw?.total_amount || 0)}`}>
         <SearchInput value={cari} onChange={setCari} placeholder="Cari perjalanan, ekspedisi, toko, atau nomor tagihan" testId="ongkir-cari" />
+        <SaringanPt />
         <FilterSelect value={kelompok} onChange={(v) => setKelompok(v || "")} ariaLabel="Kelompok ongkir" testId="ongkir-kelompok" options={KELOMPOK.map(([key, label, n]) => ({ key, label, count: jumlah[n] || 0 }))} />
         <DateRangeFilter start={rentang.start} end={rentang.end} onChange={setRentang} testId="ongkir-rentang" />
       </ListToolbar>
