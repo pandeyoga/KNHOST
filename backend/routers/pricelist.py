@@ -95,7 +95,7 @@ async def pricelist_import(payload: EntityPriceImportIn, request: Request) -> Di
                       "Isi kolom: sku;nama_produk;harga_global;harga_entitas;"
                       "berlaku_dari;berlaku_sampai;catatan"))
     res = await svc.import_rows(eid, rows, actor.get("name", ""), pratinjau=payload.pratinjau, alasan=payload.alasan,
-                                tetap_lanjut=payload.tetap_lanjut)
+                                tetap_lanjut=payload.tetap_lanjut, dilihat=payload.dilihat)
     res["errors"] = (parse_errors + res.get("errors", []))[:50]
     if payload.pratinjau:
         return res
@@ -116,13 +116,13 @@ async def pricelist_imports(request: Request, entity_id: Optional[str] = Query(N
 
 
 @router.get("/pricelist/tiap-pt")
-async def price_per_entity(request: Request, product_id: str = Query(...)) -> Dict[str, Any]:
+async def price_per_entity(request: Request, product_id: str = Query(...), mulai: str = Query(""), sampai: str = Query("")) -> Dict[str, Any]:
     """A13 — harga umum satu barang dan harga yang dipakai di tiap PT yang boleh dilihat pemakainya. Bagi penggantinya: pesanan berjalan yang
     memuat barang itu, sebagai pengingat bahwa harganya tidak ikut berubah."""
     actor = await require_permission(request, "pricelist", "view")
     ctx = await entity_ctx(request)
     try:
-        out = await svc.harga_tiap_pt(product_id, list(ctx.allowed_entity_ids))
+        out = await svc.harga_tiap_pt(product_id, list(ctx.allowed_entity_ids), mulai, sampai)
         if await has_permission(actor, "pricelist", "manage") and await has_permission(actor, "order", "view"):
             out["pesanan_berjalan"] = await svc.pesanan_berjalan(product_id, list(ctx.allowed_entity_ids))
         return out

@@ -93,7 +93,10 @@ export default function CreateSpecialOrderForm({ onCreated, onCancel }) {
     let pesanan;
     try {
       pesanan = (await intent.send(badan, (k) => axios.post(`${API}/special-orders`, badan, withKey({}, k)))).data;
-    } catch (e) { setErr(apiErrorText(e)); setBusy(false); return; }
+    } catch (e) {
+      if (e?.response?.data?.detail?.code === "SYARAT_BERUBAH") syarat.muatUlang();   // termin dan PPN yang baru tampil di formulir ini
+      setErr(apiErrorText(e)); setBusy(false); return;
+    }
     selesai();
     const gagal = [];
     for (const [i, it] of f.items.entries()) {

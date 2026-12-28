@@ -22,7 +22,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from fastapi import HTTPException
 
 from db import db
-from core_utils import new_id, now_iso, safe_doc
+from core_utils import new_id, now_iso, rupiah, safe_doc
 from services import harga_masa, simpan_usang
 from services.baca_tanggal import batas_berlaku
 from services.harga_masa import belum_mulai, sudah_berakhir   # noqa: F401 — dipakai juga pemanggil modul ini
@@ -150,23 +150,58 @@ def tolak_ganti_harga(ada: Dict[str, Any], isian: Dict[str, Any]) -> None:
         raise HTTPException(status_code=409, detail={"code": "HARGA_LEWAT_DAFTAR", "message": PESAN_KARTU, "product_id": ada.get("id")})
 
 
-def _kunci(eid: str, product_id: str, aksi: str):
+def _kunci(product_id: str, aksi: str):
+    """Satu giliran per BARANG, di PT mana pun: "Semua PT" dan harga satu PT tidak saling menyelip."""
     from services.kunci_pesanan import kunci_pesanan
-    return kunci_pesanan(f"harga-pt:{eid}:{product_id}", aksi, sebutan="Harga barang ini")
+    return kunci_pesanan(f"harga-pt:{product_id}", aksi, sebutan="Harga barang ini")
 
 
-async def _periksa_dilihat(eid: str, product_id: str, dilihat: Optional[Dict[str, Any]]) -> None:
-    if dilihat is not None:
-        rows = await db.entity_prices.find({"entity_id": eid, "product_id": product_id, "status": "active"}, {"_id": 0}).to_list(300)
-        simpan_usang.periksa_berlaku(pick_best(_active_candidates(rows, now_iso())), dilihat)
+async def _catatan_aktif(eid: str, product_id: str) -> List[Dict[str, Any]]:
+    return await db.entity_prices.find({"entity_id": eid, "product_id": product_id, "status": "active"}, {"_id": 0}).to_list(None)
+
+
+def penanda(rows: List[Dict[str, Any]]) -> str:
+    """Penanda keadaan harga satu barang di satu PT: catatan yang ditetapkan paling akhir ("" = belum ada). Harga terjadwal ikut terbaca, jadi
+    dua orang yang menjadwalkan tanggal yang sama juga ketahuan."""
+    akhir = max(rows, key=lambda r: (harga_masa.ditetapkan(r), r.get("id") or ""), default=None)
+    return (akhir or {}).get("id") or ""
+
+
+async def _periksa_dilihat(entity_ids: List[str], product_id: str, dilihat: Optional[Dict[str, Any]], di: str, isian: Tuple[float, str, str]) -> None:
+    """Harga yang tampil saat layarnya dibuka sudah diganti orang lain → 409 yang menyebut PT, pengganti, dan harganya. `di` = PT yang harganya
+    diisi di layar (`sell_price`); `penanda` = {PT: penanda} semua PT yang tampil. PT yang harganya sudah sama dengan isiannya bukan bentrok, supaya
+    simpanan yang terputus bisa diulang."""
+    if dilihat is None:
+        return
+    lihat = dilihat.get("penanda") if isinstance(dilihat.get("penanda"), dict) else {}
+    catatan = {e: await _catatan_aktif(e, product_id) for e in entity_ids if e in lihat or e == di}
+    kini = {e: pick_best(_active_candidates(rows, now_iso())) for e, rows in catatan.items()}
+    beda = {e: rows for e, rows in catatan.items() if e in lihat and penanda(rows) != lihat[e] and not _sudah_begitu(rows, *isian)}
+    if not beda:
+        if di in catatan and not _sudah_begitu(catatan[di], *isian):
+            simpan_usang.periksa_berlaku(kini[di], dilihat)
+        return
+    from services.book_date import tanggal_panjang
+    nama = {e["id"]: e.get("short_name") or e.get("legal_name") or e["id"] async for e in db.business_entities.find(
+        {"id": {"$in": list(beda)}}, {"_id": 0, "id": 1, "short_name": 1, "legal_name": 1})}
+    usang, terkini = [], {"penanda": {**lihat, **{e: penanda(rows) for e, rows in beda.items()}}}
+    for e, rows in beda.items():
+        akhir = next((r for r in rows if r["id"] == penanda(rows)), {})
+        jadwal = f" mulai {tanggal_panjang(harga_masa.hari_buku(akhir['valid_from']))}" if akhir and belum_mulai(akhir.get("valid_from") or "", now_iso()) else ""
+        usang.append({"field": f"harga_{e}", "label": f"Harga {nama.get(e, e)}{jadwal}", **simpan_usang.siapa(None, akhir.get("created_by"), akhir.get("created_at"))})
+        terkini[f"harga_{e}"] = akhir.get("sell_price")
+    if di in beda:
+        terkini["sell_price"] = (kini.get(di) or {}).get("sell_price")
+    raise simpan_usang.galat_usang(usang, terkini)
 
 
 async def create_price(data: Dict[str, Any], entity_id: str, actor_name: str, *, dilihat: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """`dilihat` = harga PT yang tampil saat layarnya dibuka (P1-C): sudah diganti orang lain → 409. Satu penetap per barang."""
-    eid = (data.get("entity_id") or "").strip() or entity_id
-    async with _kunci(eid, data.get("product_id") or "", "menetapkan harga"):
-        await _periksa_dilihat(eid, data.get("product_id") or "", dilihat)
-        return await _tetapkan(data, eid, actor_name)
+    eid, pid = (data.get("entity_id") or "").strip() or entity_id, data.get("product_id") or ""
+    async with _kunci(pid, "menetapkan harga"):
+        await _periksa_dilihat([eid], pid, dilihat, eid, _harga_masuk(data) if dilihat is not None else (0, "", ""))
+        baru = await _tetapkan(data, eid, actor_name)
+        return {**baru, "sesudah": await sesudah_berakhir(eid, await _barang(pid), baru["valid_from"], baru["valid_until"])} if baru["valid_until"] else baru
 
 
 async def _barang(product_id: Any) -> Dict[str, Any]:
@@ -218,9 +253,21 @@ async def pt_aktif() -> List[str]:
     return sorted(await all_active_entity_ids())
 
 
-async def harga_tiap_pt(product_id: str, entity_ids: List[str]) -> Dict[str, Any]:
+async def sesudah_berakhir(eid: str, product: Dict[str, Any], mulai: str, sampai: str) -> Dict[str, Any]:
+    """Harga yang dipakai SESUDAH harga bertanggal akhir ini habis: harga terjadwal berikutnya, selain itu harga umum. Harga PT sebelumnya ditutup
+    pada hari mulainya, jadi tidak hidup lagi sendiri (kelakuan lama, sengaja tidak diubah). → {price, source, mulai}."""
+    from datetime import date, timedelta
+    besok = (date.fromisoformat(harga_masa.hari_buku(sampai)) + timedelta(days=1)).isoformat()
+    nanti = [r for r in await _catatan_aktif(eid, product["id"]) if harga_masa.hari_buku(r.get("valid_from") or "") > harga_masa.hari_buku(mulai)]
+    h = pick_best(_active_candidates(nanti, f"{besok}T05:00:00+00:00"))
+    return {"price": round(float((h or {}).get("sell_price") or product.get("price") or 0), 2), "source": "entity" if h else "global", "mulai": besok}
+
+
+async def harga_tiap_pt(product_id: str, entity_ids: List[str], mulai: str = "", sampai: str = "") -> Dict[str, Any]:
     """Harga umum satu barang dan harga yang dipakai di tiap PT: ditampilkan sebelum harganya diganti, supaya terlihat PT mana yang punya
-    harga sendiri."""
+    harga sendiri. `penanda` dikirim balik saat menyimpan. `mulai` dan `sampai` diisi = tiap PT juga menyebut harga sesudah tanggal akhir itu."""
+    batas = _norm_dt(sampai, end_of_day=True) if sampai else ""
+    dari = (_norm_dt(mulai) if mulai else "") or now_iso()
     p = await _barang(product_id)
     aktif = [e for e in await pt_aktif() if e in entity_ids]
     nama = {e["id"]: e.get("short_name") or e.get("legal_name") or e["id"] async for e in db.business_entities.find(
@@ -228,7 +275,8 @@ async def harga_tiap_pt(product_id: str, entity_ids: List[str]) -> Dict[str, Any
     out = []
     for eid in aktif:
         h = await resolve_sell_price(eid, product_id, p)
-        out.append({"entity_id": eid, "name": nama.get(eid, eid), "price": h["price"], "source": h["source"]})
+        out.append({"entity_id": eid, "name": nama.get(eid, eid), "price": h["price"], "source": h["source"], "penanda": penanda(await _catatan_aktif(eid, product_id)),
+                    **({"sesudah": await sesudah_berakhir(eid, p, dari, batas)} if batas else {})})
     return {"product_id": product_id, "sku": p.get("sku", ""), "product_name": p.get("name", ""), "base_unit": p.get("base_unit") or "",
             "global_price": round(float(p.get("price") or 0), 2), "pt": out}
 
@@ -253,26 +301,25 @@ async def tetapkan_semua(data: Dict[str, Any], entity_ids: List[str], actor_name
                          dilihat: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Satu harga untuk SEMUA PT di `entity_ids`: tiap PT mendapat harganya sendiri dengan masa berlaku yang sama. Bila itu semua PT yang aktif
     dan harganya mulai hari ini (atau sebelumnya) tanpa batas akhir, harga umumnya ikut diganti, jadi PT yang lahir kemudian memakai angka yang
-    sama. Diulang sesudah terputus: PT yang harganya sudah sama dilewati. `dilihat` = harga PT yang sedang dibuka di layar."""
+    sama. Diulang sesudah terputus: PT yang harganya sudah sama dilewati. `dilihat` = harga dan penanda semua PT yang tampil di layar: satu saja sudah
+    diganti orang lain → 409 sebelum ada yang tertulis. Semua PT ditulis dalam satu giliran, jadi hasilnya tidak pernah campuran dua orang."""
     from services.price_guard_service import alasan_di_bawah_modal
     product = await _barang(data.get("product_id"))
     price, vfrom, vuntil = _harga_masuk(data)
-    if dilihat is not None and (data.get("entity_id") or "") in entity_ids:
-        await _periksa_dilihat(data["entity_id"], product["id"], dilihat)
     for eid in entity_ids:   # diperiksa di semua PT dulu: tidak ada yang tertulis separuh karena alasan yang belum diisi
         await alasan_di_bawah_modal(price, eid, product, data.get("alasan"))
     berubah, tetap = [], []
-    for eid in entity_ids:
-        async with _kunci(eid, product["id"], "menetapkan harga"):
-            rows = await db.entity_prices.find({"entity_id": eid, "product_id": product["id"], "status": "active"}, {"_id": 0}).to_list(None)
-            if _sudah_begitu(rows, price, vfrom, vuntil):
+    async with _kunci(product["id"], "menetapkan harga semua PT"):
+        await _periksa_dilihat(entity_ids, product["id"], dilihat, data.get("entity_id") or "", (price, vfrom, vuntil))
+        for eid in entity_ids:
+            if _sudah_begitu(await _catatan_aktif(eid, product["id"]), price, vfrom, vuntil):
                 tetap.append(eid)
                 continue
             berubah.append(await _tetapkan(data, eid, actor_name))
-    semua = set(await pt_aktif()) <= set(entity_ids)
-    umum = semua and not vuntil and not belum_mulai(vfrom, now_iso())
-    if umum:
-        await _tulis_harga_umum(product, price)
+        semua = set(await pt_aktif()) <= set(entity_ids)
+        umum = semua and not vuntil and not belum_mulai(vfrom, now_iso())
+        if umum:
+            await _tulis_harga_umum(product, price)
     return {"product_id": product["id"], "product_name": product.get("name", ""), "sell_price": price, "valid_from": vfrom, "berubah": berubah,
             "tetap": tetap, "harga_umum_berubah": umum, "harga_umum_lama": round(float(product.get("price") or 0), 2)}
 
@@ -314,7 +361,7 @@ async def deactivate_price(price_id: str) -> Dict[str, Any]:
     rec = await db.entity_prices.find_one({"id": price_id}, {"_id": 0})
     if not rec:
         raise ValueError("Harga tidak ditemukan")
-    async with _kunci(rec["entity_id"], rec["product_id"], "menonaktifkan harga"):
+    async with _kunci(rec["product_id"], "menonaktifkan harga"):
         dibuka = await _matikan(rec)
     product = await db.products.find_one({"id": rec["product_id"]}, {"_id": 0}) or {}
     return {"deactivated": True, "id": price_id, "harga_dibuka_lagi": dibuka,
@@ -525,14 +572,26 @@ def parse_csv(text: str) -> Tuple[List[Dict[str, Any]], List[str]]:
     return rows, errors
 
 
+async def _tetapkan_impor(isi: Dict[str, Any], eid: str, actor_name: str, dilihat: str) -> None:
+    """Satu baris impor. Harganya sudah diganti orang lain sejak berkasnya diperiksa → baris itu dilewati dan disebut, bukan ditimpa."""
+    async with _kunci(isi["product_id"], "mengimpor harga"):
+        rows = await _catatan_aktif(eid, isi["product_id"])
+        akhir = next((r for r in rows if r["id"] == penanda(rows)), {})
+        if penanda(rows) != dilihat and akhir.get("impor_id") != isi["impor_id"]:   # baris kedua barang yang sama di berkas ini bukan orang lain
+            oleh, jadi = simpan_usang.siapa(None, akhir.get("created_by"), None)["oleh"], f" menjadi {rupiah(akhir['sell_price'])}" if akhir else ""
+            raise ValueError(f"harganya baru saja diganti {oleh}{jadi}. Baris ini dilewati; periksa, lalu impor lagi.")
+        await _tetapkan(isi, eid, actor_name)
+
+
 async def import_rows(entity_id: str, rows: List[Dict[str, Any]], actor_name: str, *, pratinjau: bool = False, alasan: str = "",
-                      tetap_lanjut: bool = False) -> Dict[str, Any]:
+                      tetap_lanjut: bool = False, dilihat: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     """Terapkan baris impor per SKU. Tidak menghapus apa pun: record lama ditutup
     otomatis oleh `create_price` sehingga riwayat harga tetap utuh.
 
     PG-769 — `pratinjau` = dihitung saja. Yang perlu dilihat orang disebut per baris: perubahan lebih dari `pricelist.batas_ubahan_wajar_pct`
     (`tak_wajar`) dan harga di bawah harga pokok (`di_bawah_modal`). Selama ada yang tak wajar, impor nyata berhenti sebelum menulis apa pun
-    sampai `tetap_lanjut`. Semua harga satu impor membawa `impor_id` yang sama, jadi bisa dibatalkan sekaligus (`batalkan_impor`)."""
+    sampai `tetap_lanjut`. Semua harga satu impor membawa `impor_id` yang sama, jadi bisa dibatalkan sekaligus (`batalkan_impor`). Pratinjau menjawab
+    `dilihat` {barang: penanda harganya}; dikirim balik saat diterapkan, dan barang yang di antaranya diganti orang lain dilewati."""
     from services.config_resolver import value_of
     from services.price_guard_service import di_bawah_modal
     batas = float(await value_of("pricelist.batas_ubahan_wajar_pct", {"entity_id": entity_id}) or 0)
@@ -548,6 +607,7 @@ async def import_rows(entity_id: str, rows: List[Dict[str, Any]], actor_name: st
     async for h in db.entity_prices.find({"entity_id": entity_id, "status": "active",
                                           "product_id": {"$in": [p["id"] for p in by_sku.values()]}}, {"_id": 0}):
         berjalan.setdefault(h["product_id"], []).append(h)
+    lihat = {p["id"]: penanda(berjalan.get(p["id"]) or []) for p in by_sku.values()}
     applied, errors = 0, []
     pakai = await resolve_many(entity_id, [p["id"] for p in by_sku.values()], {p["id"]: p for p in by_sku.values()}, now)
     tak_wajar, rugi = [], []
@@ -562,7 +622,7 @@ async def import_rows(entity_id: str, rows: List[Dict[str, Any]], actor_name: st
         if await di_bawah_modal(baru, entity_id, p):
             rugi.append(baris)
     periksa = {"tak_wajar": tak_wajar[:200], "jumlah_tak_wajar": len(tak_wajar), "di_bawah_modal": rugi[:200], "jumlah_di_bawah_modal": len(rugi),
-               "batas_wajar_pct": batas, "pratinjau": pratinjau}
+               "batas_wajar_pct": batas, "pratinjau": pratinjau, **({"dilihat": lihat} if pratinjau else {})}
     if tak_wajar and not pratinjau and not tetap_lanjut:
         raise HTTPException(status_code=409, detail={"code": "HARGA_TAK_WAJAR", **periksa, "message": (
             f"{len(tak_wajar)} harga berubah lebih dari {batas:g}%. Periksa apakah kolomnya tertukar; belum ada harga yang disimpan.")})
@@ -585,7 +645,7 @@ async def import_rows(entity_id: str, rows: List[Dict[str, Any]], actor_name: st
             if pratinjau:
                 _harga_masuk(isi)
             else:
-                await create_price(isi, entity_id, actor_name)
+                await _tetapkan_impor(isi, entity_id, actor_name, (dilihat or {}).get(p["id"], lihat[p["id"]]))
             applied += 1
             catat.ubah(r.get("baris") or i, sku, p.get("name") or "", kini or {}, ubah)
         except (ValueError, HTTPException) as exc:
@@ -611,6 +671,6 @@ async def batalkan_impor(entity_id: str, impor_id: str) -> Dict[str, Any]:
         raise ValueError("Impor ini tidak punya harga yang masih berlaku.")
     dibuka = 0
     for r in rows:
-        async with _kunci(entity_id, r["product_id"], "membatalkan impor harga"):
+        async with _kunci(r["product_id"], "membatalkan impor harga"):
             dibuka += await _matikan(await db.entity_prices.find_one({"id": r["id"]}, {"_id": 0}) or r)
     return {"impor_id": impor_id, "dibatalkan": len(rows), "harga_dibuka_lagi": dibuka}

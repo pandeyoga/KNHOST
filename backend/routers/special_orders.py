@@ -36,6 +36,7 @@ from fastapi.responses import Response
 from services.doc_events import catat_tingkat
 from services.rnd_spec_service import RndError
 from schemas import (
+    SyaratDilihat,
     PurchaseRequisitionCreate, PurchaseRequisitionItem, SpecialOrderToPR,
     SalesOrderCreate, SalesOrderItemIn,
 )
@@ -126,6 +127,7 @@ class SpecialOrderCreate(BaseModel):
     payment_term_code: str = Field(default="", description="Termin pesanan penjualannya")
     tax_override: str = Field(default="", description="'' ikut toko · 'non_ppn' · 'ppn'")
     tax_override_reason: str = Field(default="", description="Wajib bila non_ppn")
+    syarat_dilihat: Optional[SyaratDilihat] = Field(default=None, description="Termin dan PPN yang tampil saat diajukan")
 
 
 class SyaratBayarIn(BaseModel):
@@ -275,6 +277,7 @@ async def create_special_order(payload: SpecialOrderCreate, request: Request) ->
     from services import special_order_bayar as bayar
     pajak = await _periksa_tax_override(user, payload)
     syarat = await bayar.potret(customer, entity_id, term_code=payload.payment_term_code, mode=pajak[0], alasan=pajak[1], pelaku=user.get("name") or "")
+    await bayar.periksa_dilihat(payload.syarat_dilihat, entity_id, syarat)
     items = []
     if payload.items:
         try:

@@ -1,4 +1,5 @@
 import { anggotaVarian, semuaVersi } from "../../utils/variants";
+import { pickPrice } from "../../hooks/useEffectivePrices";
 
 /**
  * Harga satu kartu katalog (kasir komputer & HP). Harga yang berlaku bagi pelanggan (`specialMap`) dipakai bila semua
@@ -10,7 +11,7 @@ import { anggotaVarian, semuaVersi } from "../../utils/variants";
 export function hargaKartu(group, specialMap = {}) {
   const tiap = semuaVersi(group.variants);   // VP-3 — harga tiap versi ikut, supaya kartunya menulis rentangnya bila berbeda
   const berlaku = tiap
-    .map((v) => (specialMap[v.id]?.price != null ? Number(specialMap[v.id].price) : null))
+    .map((v) => { const h = pickPrice(specialMap[v.id], 1); return h?.price != null ? Number(h.price) : null; })   // yang bersyarat jumlah tidak dijanjikan di kartu
     .filter((v) => v != null && v > 0);
   const hasEff = berlaku.length > 0 && (berlaku.length === tiap.length || group.priceMax === 0);
   const effMin = hasEff ? Math.min(...berlaku) : group.priceMin;

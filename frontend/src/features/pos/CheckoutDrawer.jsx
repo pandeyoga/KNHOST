@@ -11,7 +11,6 @@ import axios, { API } from "../../services/apiClient";
 import { formatCurrency, formatQty, todayWib, formatDecimal } from "../../utils/formatters";
 import { formatUnitTotals } from "../../utils/qtyByUnit";
 import { computeOrderPreview } from "../../utils/pricing";
-import { convFactor } from "../../utils/uom";
 import { MixedLotConfirmModal } from "../../components/MixedLotConfirmModal";
 import KNSelect from "../../components/KNSelect";
 import StoreCreditBadge from "../../components/StoreCreditBadge";
@@ -29,7 +28,7 @@ import { useTempatAmbil } from "./TempatAmbil";
 import { gateBlocked } from "./CreditGateBox";
 import CheckoutPaymentDestination from "./CheckoutPaymentDestination";
 import { SalesTeamEditor, salesTeamError, customerDefaultTeam, useSalesTeamRules } from "./SalesTeamEditor";
-import { useEffectivePrices, pickPrice, sourceMeta } from "../../hooks/useEffectivePrices";
+import { hargaBaris, sourceMeta, useEffectivePrices } from "../../hooks/useEffectivePrices";
 import { useKirim } from "../../hooks/useKirim";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import { canSeeSourcing } from "../../utils/sourcingVisibility";
@@ -121,13 +120,13 @@ export default function CheckoutDrawer({
   const paymentTerm = syarat.kode || settings?.finance?.default_payment_term_code || "";
 
   // F1b — harga EFEKTIF per pelanggan dalam SATU panggilan (harga khusus → pelanggan →
-  // PT → umum). `pickPrice` per baris menghormati qty minimum aturan harga khusus,
+  // PT → umum), dihitung server untuk jumlah dan satuan tiap baris (syarat minimum harga khusus),
   // sehingga angka di review checkout SAMA dengan yang disimpan server.
-  const cartIds = useMemo(() => cart.map((i) => i.product.id), [cart]);
-  const { priceMap: specialMap, error: priceError, retry: retryPrices } = useEffectivePrices({
+  const barisHarga = useMemo(() => cart.map((i) => ({ id: i.product.id, qty: i.quantity, unit: i.unit || i.product.base_unit })), [cart]);
+  const { priceMap: specialMap, error: priceError, retry: retryPrices, loading: hargaDihitung } = useEffectivePrices({
     customerId: selectedCustomer?.id || "",
     entityId: entityFor,
-    productIds: cartIds,
+    baris: barisHarga,
     enabled: open && cart.length > 0,
     delay: 400,
     refreshKey: spRefresh,
@@ -187,7 +186,7 @@ export default function CheckoutDrawer({
         out[i.product.id] = { price, has_special: false, source: Number(i.sample_price) > 0 ? "manual_sampel" : (i.sample_source || "harga_daftar") };
         return;
       }
-      out[i.product.id] = pickPrice(specialMap[i.product.id], i.quantity);
+      out[i.product.id] = specialMap[i.product.id] || null;   // sudah dihitung server untuk jumlah dan satuan baris ini
     });
     return out;
   }, [cart, specialMap, sampleBilling]);
@@ -195,11 +194,7 @@ export default function CheckoutDrawer({
   const cartPriced = cart.map((item) => {
     const sp = linePrices[item.product.id];
     if (item.is_sample) return { ...item, product: { ...item.product, price: Number(sp?.price || 0) } };
-    const factor = convFactor(item.product, item.unit || item.product.base_unit) ?? 1;
-    // Harga dasar = harga EFEKTIF pelanggan (pelanggan → PT → umum), bukan harga umum saja.
-    const basePrice = sp ? Number(sp.price) : (item.product.price || 0);
-    const scaled = Math.round(basePrice * factor * 100) / 100;
-    return { ...item, product: { ...item.product, price: scaled } };   // PG-040 — harga khusus juga ikut isi satuannya
+    return { ...item, product: { ...item.product, price: hargaBaris(item, linePrices).harga } };   // PG-040 — harga khusus juga ikut isi satuannya
   });
   const ptPkp = settings?.tax?.is_pkp !== false;
   const nonPpnOn = ptPkp && syarat.tanpaPpn;
@@ -370,7 +365,7 @@ export default function CheckoutDrawer({
               {step < 3 ? (
                 <Button jenis="utama" testId="checkout-next" disabled={step === 1 ? !canNext1 : !canNext2} onClick={() => setStep(step + 1)}>Lanjut</Button>
               ) : (
-                <Button jenis="utama" testId="checkout-submit" disabled={menyimpan || !canWrite || kurangPecah.length > 0 || mixedCart || hargaKosong.length > 0 || !selectedCustomer || alamatKurang || cart.length === 0 || lotPlan.loading || versi.rencana.loading || versi.belum || creditBlocked || pickupInvalid || lotInvalid || deliveryInvalid || teamInvalid || billingInvalid || payMethodMissing || nonPpnInvalid || !!priceError}
+                <Button jenis="utama" testId="checkout-submit" disabled={menyimpan || !canWrite || kurangPecah.length > 0 || mixedCart || hargaKosong.length > 0 || !selectedCustomer || alamatKurang || cart.length === 0 || lotPlan.loading || versi.rencana.loading || versi.belum || creditBlocked || pickupInvalid || lotInvalid || deliveryInvalid || teamInvalid || billingInvalid || payMethodMissing || nonPpnInvalid || !!priceError || hargaDihitung}
                   title={priceError ? "Harga pelanggan gagal dimuat, muat ulang dulu." : writeBlockHint} onClick={handleSubmitClick}>{menyimpan ? "Menyimpan…" : judulTombol}</Button>
               )}
             </div>

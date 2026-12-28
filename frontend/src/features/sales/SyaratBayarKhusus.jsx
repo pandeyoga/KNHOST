@@ -27,6 +27,7 @@ function UbahSyarat({ order, onClose, onSaved }) {
     const isi = { ...s.kirim(), payment_term_code: s.kode, dilihat: { payment_term_code: order.payment_term_code || "" } };
     if (s.ppnSendiri === awal.ppn && s.alasan.trim() === awal.alasan) { delete isi.tax_override; delete isi.tax_override_reason; }   // PPN tidak disentuh = tetap
     if (isi.payment_term_code === s.bawaan?.code) isi.payment_term_code = "";
+    delete isi.syarat_dilihat;   // di sini penandanya `dilihat`
     try { onSaved((await axios.put(`${API}/special-orders/${order.id}/syarat-bayar`, isi)).data); }
     catch (e) { setGalat(apiErrorText(e, "Termin belum tersimpan.")); setSibuk(false); }
   };

@@ -37,16 +37,38 @@ const STATUS_META = {
 
 const LINGKUP = [{ key: "satu", label: "PT ini saja" }, { key: "semua", label: "Semua PT" }];
 
-/** Harga barang ini di tiap PT dan pesanan berjalan yang memuatnya (PP-08/PP-09). `null` = belum terbaca. */
-function useHargaTiapPt(productId) {
+/** Harga barang ini di tiap PT dan pesanan berjalan yang memuatnya (PP-08/PP-09). `null` = belum terbaca. `ulang` berganti = dibaca lagi. */
+function useHargaTiapPt(productId, ulang = 0) {
   const [info, setInfo] = useState(null);
   useEffect(() => {
     let hidup = true;
     axios.get(`${API}/pricelist/tiap-pt`, { params: { product_id: productId } })
       .then((r) => { if (hidup) setInfo(r.data || {}); }).catch(() => { if (hidup) setInfo({}); });
     return () => { hidup = false; };
-  }, [productId]);
+  }, [productId, ulang]);
   return info;
+}
+
+/** Harga bertanggal akhir: sesudah tanggal itu yang dipakai harga terjadwal berikutnya atau harga global, BUKAN harga PT sebelumnya. */
+export function HargaSesudah({ productId, mulai, sampai, entityId, semua, unit }) {
+  const [pt, setPt] = useState([]);
+  useEffect(() => {
+    setPt([]);
+    if (!sampai) return undefined;
+    let hidup = true;
+    axios.get(`${API}/pricelist/tiap-pt`, { params: { product_id: productId, mulai, sampai } })
+      .then((r) => { if (hidup) setPt((r.data?.pt || []).filter((x) => x.sesudah)); }).catch(() => {});
+    return () => { hidup = false; };
+  }, [productId, mulai, sampai]);
+  const dipakai = semua ? pt : pt.filter((x) => x.entity_id === entityId);
+  if (!dipakai.length) return null;
+  const kata = (x) => `${x.sesudah.source === "entity" ? "harga terjadwal berikutnya" : "harga global"} ${Number(x.sesudah.price) > 0 ? formatCurrency(x.sesudah.price) : "(belum ada)"}`;
+  const sama = dipakai.every((x) => kata(x) === kata(dipakai[0]));
+  return (
+    <p className="text-fs-13 text-kn-warning-text" data-testid="pl-sesudah">
+      Sesudah {formatDate(sampai)} dipakai {sama ? `${kata(dipakai[0])} per ${unit}` : dipakai.map((x) => `${kata(x)} di ${x.name}`).join(", ")}{dipakai.some((x) => x.source === "entity") ? ", bukan harga PT yang berlaku sekarang" : ""}.
+    </p>
+  );
 }
 
 /** Harga pesanan yang sudah disepakati tidak ikut berubah; daftarnya ditulis supaya yang perlu disesuaikan bisa diajukan di pesanannya. */
@@ -75,12 +97,16 @@ export function SetPriceModal({ row, entityId, entityName, onClose, onSaved }) {
   const [lingkup, setLingkup] = useState("satu");
   const [alasan, setAlasan] = useState("");
   const [diBawahModal, setDiBawahModal] = useState(false);
-  const info = useHargaTiapPt(row.product_id);
+  const [ulang, setUlang] = useState(0);
+  const info = useHargaTiapPt(row.product_id, ulang);
   const pts = info?.pt || [];
+  // penanda harga tiap PT dari saat layar dibuka: PT mana pun yang sudah diganti orang lain sesudahnya → diberi tahu, bukan ditimpa
+  const [penanda, setPenanda] = useState(null);
+  useEffect(() => { if (!penanda && info?.pt) setPenanda(Object.fromEntries(info.pt.map((x) => [x.entity_id, x.penanda || ""]))); }, [info, penanda]);
 
   // P1-C — harga PT yang tampil saat layar ini dibuka ikut dikirim: sudah diganti orang lain → diberi tahu dulu.
   const [dilihat] = useState({ sell_price: row.entity_price ?? null });
-  const usang = useSimpanUsang(dilihat, { terapkan: (p) => setPrice(p.sell_price != null ? teksBaku(p.sell_price) : "") });
+  const usang = useSimpanUsang(dilihat, { terapkan: (p) => { if ("sell_price" in p) setPrice(p.sell_price != null ? teksBaku(p.sell_price) : ""); } });
   const numeric = parseDecimal(price);
   const diff = Number.isFinite(numeric) ? numeric - Number(row.global_price || 0) : 0;
 
@@ -92,12 +118,13 @@ export function SetPriceModal({ row, entityId, entityName, onClose, onSaved }) {
     try {
       await axios.post(`${API}/pricelist`, {
         product_id: row.product_id, sell_price: p, entity_id: entityId,
-        valid_from: validFrom, valid_until: validUntil, note, dilihat: usang.acuan(), semua_pt: lingkup === "semua", alasan,
+        valid_from: validFrom, valid_until: validUntil, note, dilihat: { ...(penanda ? { penanda } : {}), ...usang.acuan() }, semua_pt: lingkup === "semua", alasan,
       });
       onSaved(lingkup === "semua");
     } catch (e) {
       if (e?.response?.data?.detail?.code === "DI_BAWAH_MODAL") setDiBawahModal(true);
-      if (!usang.tangkap(e)) setLocalError(apiErrorText(e, "Gagal menyimpan harga."));
+      if (usang.tangkap(e)) setUlang((n) => n + 1);   // harga tiap PT di layar ikut diperbarui
+      else setLocalError(apiErrorText(e, "Gagal menyimpan harga."));
       setSaving(false);
     }
   };
@@ -134,6 +161,7 @@ export function SetPriceModal({ row, entityId, entityName, onClose, onSaved }) {
           <div><span className="field-label">Berlaku mulai</span><KNDatePicker data-testid="pl-input-from" value={validFrom} onChange={setValidFrom} /></div>
           <div><span className="field-label">Berlaku sampai (boleh kosong)</span><KNDatePicker data-testid="pl-input-until" value={validUntil} onChange={setValidUntil} /></div>
         </div>
+        <HargaSesudah productId={row.product_id} mulai={validFrom} sampai={validUntil} entityId={entityId} semua={lingkup === "semua"} unit={row.base_unit} />
         <Field label="Catatan (boleh kosong)">
           <input data-testid="pl-input-note" className="field" placeholder="Contoh: penyesuaian harga triwulan 3" value={note} onChange={(e) => setNote(e.target.value)} />
         </Field>
@@ -224,7 +252,7 @@ export function ImporHargaModal({ berkas, entityId, entityName, onClose, onSeles
   const aneh = hasil?.jumlah_tak_wajar || 0, rugi = hasil?.jumlah_di_bawah_modal || 0, jadi = hasil?.applied || 0;
   const terapkan = async () => {
     setGalat(""); setSibuk(true);
-    try { onSelesai(await kirim({ tetap_lanjut: yakin, alasan })); } catch (e) { setGalat(apiErrorText(e, "Impor belum diterapkan.")); setSibuk(false); }
+    try { onSelesai(await kirim({ tetap_lanjut: yakin, alasan, dilihat: hasil?.dilihat })); } catch (e) { setGalat(apiErrorText(e, "Impor belum diterapkan.")); setSibuk(false); }
   };
   return (
     <FormModal open onClose={onClose} title={`Impor harga ${entityName}`} subtitle={berkas.nama} testId="pl-impor" busy={sibuk || (!hasil && !galat)} error={galat}

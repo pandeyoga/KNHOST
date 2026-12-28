@@ -6,7 +6,7 @@ dipindah ke `routers/sales_orders_extra.py` agar file di bawah batas guardrail.
 """
 from datetime import datetime
 import logging
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Request
 from db import db
 from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + ukuran)
@@ -154,13 +154,18 @@ async def _price_refs(entity_id: str, product: Dict[str, Any], ref: Dict[str, An
     return out
 
 
-def _harga_berubah(baris: List[Dict[str, Any]]) -> HTTPException:
-    satu = baris[0]
-    nama = satu["nama"] + (f" dan {len(baris) - 1} barang lain" if len(baris) > 1 else "")
+def _sudah_berubah(baris: List[Dict[str, Any]], syarat: Optional[Dict[str, Any]]) -> HTTPException:
+    """Harga, termin, atau PPN sudah lain dari yang dilihat pemesannya: semuanya ditanyakan dalam satu jawaban."""
+    pesan = []
+    if baris:
+        satu = baris[0]
+        nama = satu["nama"] + (f" dan {len(baris) - 1} barang lain" if len(baris) > 1 else "")
+        pesan.append(f"Harga {nama} sudah berubah sejak keranjang ini dibuka: dulu {rupiah(satu['lama'])}, sekarang {rupiah(satu['baru'])} per {satu['unit']}.")
+    if syarat:
+        pesan.append(syarat["kalimat"])
     return HTTPException(status_code=409, detail={
-        "code": "HARGA_BERUBAH", "items": baris,
-        "message": (f"Harga {nama} sudah berubah sejak keranjang ini dibuka. Dulu {rupiah(satu['lama'])}, sekarang {rupiah(satu['baru'])} per "
-                    f"{satu['unit']}. Pesanan belum dibuat; setujui harga barunya dulu.")})
+        "code": "HARGA_BERUBAH" if baris else "SYARAT_BERUBAH", "items": baris, **({"syarat": syarat} if syarat else {}),
+        "message": f"{' '.join(pesan)} Pesanan belum dibuat; setujui yang baru dulu."})
 
 
 @router.post("/sales-orders")
@@ -314,9 +319,9 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
                                                              {"entity_id": entity_id})))
     # F1a/F1b — harga jual: harga khusus yang masih berlaku → harga PELANGGAN → harga per-entitas (PT) → harga global `products.price`.
     # PP-08 — urutan penuh diputus server untuk semua pintu; dulu harga khusus hanya dipakai bila kliennya mengirim id-nya.
-    entity_price_map = await customer_price_service.untuk_pesanan(entity_id, customer["id"], {
-        it.product_id: to_base(products[it.product_id], versi.jumlah_warna(payload.items, it), it.unit, fixed_factors)
-        for it in payload.items if it.product_id in products}, products)
+    jumlah_pesan = customer_price_service.jumlah_dasar([(it.product_id, it.quantity, it.unit) for it in payload.items], products, fixed_factors,
+                                                       versi.kelompok.values())
+    entity_price_map = await customer_price_service.untuk_pesanan(entity_id, customer["id"], jumlah_pesan, products)
     raw_items = []
     special_count = 0
     berubah: List[Dict[str, Any]] = []   # PG-770 — harga yang tidak lagi sama dengan yang dilihat pemesannya
@@ -339,7 +344,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         # (mis. price/meter × (meter per 1 yard) = price/yard) → subtotal konsisten ke base.
         # Faktor dihitung presisi tinggi (precision=6) agar harga tidak kehilangan akurasi;
         # base_quantity (inventori) tetap dibulatkan ke precision 2.
-        sell_factor = to_base(product, 1.0, item_in.unit, fixed_factors, precision=6)
+        sell_factor = customer_price_service.faktor_jual(product, item_in.unit, fixed_factors)
         harga_toko = entity_price_map.get(product["id"]) or {}
         base_sell_price = customer_price_service.harga_biasa(harga_toko)   # tanpa harga khusus
         unit_price = round(float(harga_toko.get("price") or 0) * sell_factor, 2)
@@ -387,8 +392,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
                             "sample_limit": _smp.sample_limit_for(product, _kind)}
         if appr_id and appr_id != harga_toko.get("price_approval_id") and not special_meta and item_in.harga_dilihat is None:
             # Klien yang tidak mengirim harga yang dilihatnya: id harga khusus yang tidak berlaku lagi ditolak seperti dulu.
-            if not await get_effective_special_price(entity_id, customer["id"], product["id"],
-                                                     versi.jumlah_warna(payload.items, item_in) * sell_factor, approval_id=appr_id):
+            if not await get_effective_special_price(entity_id, customer["id"], product["id"], jumlah_pesan.get(product["id"], 0.0), approval_id=appr_id):
                 raise HTTPException(
                     status_code=400,
                     detail=f"Harga khusus untuk {product['name']} tidak berlaku (belum disetujui / kadaluarsa / qty di bawah minimum)",
@@ -398,7 +402,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
             special_meta = {"price_approval_id": harga_toko["price_approval_id"], "special_price": True,
                             "normal_price": round(base_sell_price * sell_factor, 2)}
         if item_in.harga_dilihat is not None and not special_meta.get("special_order_number") and not (
-                is_sample_order and sample_billing == "free") and abs(unit_price - float(item_in.harga_dilihat)) >= 0.01:
+                is_sample_order and sample_billing == "free") and rupiah(unit_price) != rupiah(item_in.harga_dilihat):   # hanya beda yang terlihat di layar
             berubah.append({"product_id": product["id"], "nama": product["name"], "sku": product["sku"], "unit": item_in.unit,
                             "lama": round(float(item_in.harga_dilihat), 2), "baru": unit_price,
                             "khusus_berakhir": bool(appr_id) and not harga_toko.get("price_approval_id")})
@@ -420,8 +424,16 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
             **({"required_grade": item_in.required_grade.strip()} if item_in.required_grade.strip() else {}),
         })
         acuan.append((product, entity_price_map.get(product["id"]) or {}, sell_factor, special_meta))
-    if berubah:   # sebelum nomor dan roll diambil: pesanan yang sama dikirim lagi sesudah harga barunya disetujui pemesannya
-        raise _harga_berubah(berubah)
+    # Term pembayaran: pilihan user → cara bayar tokonya → bawaan PT (PP-10, `cara_bayar_toko.bawaan`)
+    term_code, termin_asal = (payload.payment_term_code or "").strip(), {"sumber": "dipilih", "catatan": ""}
+    if not term_code:
+        termin_asal = await _cbt.bawaan(customer, entity_id, khusus=bool(_od_own))
+        term_code = termin_asal["code"]
+    # Kiriman antrean luring dan checkout yang lama terbuka: termin atau PPN tokonya bisa sudah lain dari yang dilihat pemesannya.
+    syarat_baru = None if payload.syarat_dilihat is None or (is_sample_order and sample_billing == "free") else await _cbt.beda_dilihat(
+        payload.syarat_dilihat.model_dump(), entity_id, term_code, tax_mode == "non_ppn")
+    if berubah or syarat_baru:   # sebelum nomor dan roll diambil: pesanan yang sama dikirim lagi sesudah yang baru disetujui pemesannya
+        raise _sudah_berubah(berubah, syarat_baru)
     # KM-T1 (KM-01, K-23) — potret HARGA PEMBANDING di SEMUA baris (dulu `normal_price` hanya di baris harga khusus dan
     # berisi harga langganan): harga daftar PT (bila PT belum punya harga: harga umum), harga umum, dan batas bawah
     # `price_guard_service.floor_for` — per satuan jual, saat pesanan dibuat. Isian khusus baris menang.
@@ -490,11 +502,6 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     if not bool(await _cfg_value("sales.allow_partial_shipment", {"entity_id": entity_id})):
         _shipment_policy = "require_full_shipment"
     total_amount = pricing["total_amount"]            # GROSS = Σ subtotal (invarian)
-    # Term pembayaran: pilihan user → cara bayar tokonya → bawaan PT (PP-10, `cara_bayar_toko.bawaan`)
-    term_code, termin_asal = (payload.payment_term_code or "").strip(), {"sumber": "dipilih", "catatan": ""}
-    if not term_code:
-        termin_asal = await _cbt.bawaan(customer, entity_id, khusus=bool(_od_own))
-        term_code = termin_asal["code"]
     # FASE E-4 (E4.3) — syarat bayar BERLAPIS: override badan usaha menang atas global.
     # Tanpa ini pesanan CV Kanda Suka bisa memakai net_days milik baris global.
     from services import entity_master_service as _ems

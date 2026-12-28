@@ -47,6 +47,13 @@ async def potret(customer: Dict[str, Any], entity_id: str, *, term_code: str, mo
     return {**await _termin(customer, entity_id, (term_code or "").strip()), **await cbt.pajak_pesanan(customer, entity_id, mode, alasan, pelaku)}
 
 
+async def periksa_dilihat(dilihat: Any, entity_id: str, syarat: Dict[str, Any]) -> None:
+    """Kartu tokonya diubah selagi formulirnya terbuka → ditanyakan dulu, sama dengan checkout."""
+    beda = await cbt.beda_dilihat(dilihat.model_dump(), entity_id, syarat["payment_term_code"], syarat["tax_override"] == "non_ppn") if dilihat else None
+    if beda:
+        raise HTTPException(status_code=409, detail={"code": "SYARAT_BERUBAH", "items": [], "syarat": beda, "message": f"{beda['kalimat']} Pesanan khusus belum dibuat; periksa dulu yang baru."})
+
+
 def warisan(od: Dict[str, Any]) -> Dict[str, Any]:
     """Pajak yang sudah diputus di pesanan khususnya dibawa ke pesanan penjualan: pengunci harganya tidak perlu izin tanpa PPN lagi."""
     if "tax_override" not in od:

@@ -18,7 +18,7 @@ jest.mock("../CreateCustomerModal", () => () => null);
 jest.mock("../../../components/StoreCreditBadge", () => () => null);
 jest.mock("../SalesTeamEditor", () => ({ SalesTeamEditor: () => null, salesTeamError: () => "", customerDefaultTeam: () => [], useSalesTeamRules: () => ({ can_set_team: false }) }));
 jest.mock("../CheckoutPaymentDestination", () => () => null);
-jest.mock("../../../hooks/useEffectivePrices", () => ({ useEffectivePrices: () => ({ priceMap: {}, error: "", retry: () => {} }),
+jest.mock("../../../hooks/useEffectivePrices", () => ({ ...jest.requireActual("../../../hooks/useEffectivePrices"), useEffectivePrices: () => ({ priceMap: {}, error: "", retry: () => {} }),
   pickPrice: () => ({ price: 100, has_special: false, source: "entity" }), sourceMeta: () => ({ label: "", fg: "#000" }) }));
 jest.mock("../../../context/EntityScopeContext", () => ({ useEntityScope: () => ({ canWrite: true, writeBlockHint: "" }) }));
 jest.mock("../../../services/confirmService", () => ({ __esModule: true, askChoice: jest.fn(), askText: jest.fn(), askConfirm: jest.fn() }));

@@ -165,6 +165,9 @@ describe("BSK-T11 — Jual BS (Pesanan BS)", () => {
     expect(utuh.roll_lines).toEqual([{ roll_id: "r2", take_qty: 0 }]);
     mockPost.mockClear();
     await ketik(q("bs-jual-yard-r2"), "40");
+    expect(teks(q("bs-jual-total"))).toContain("dihitung");   // harga dihitung lagi untuk jumlah barunya (syarat minimum harga khusus)
+    await act(async () => { await new Promise((r) => setTimeout(r, 350)); });
+    expect(mockGet.mock.calls.filter((c) => c[0] === "/api/bs/harga").pop()[1].params).toMatchObject({ product_ids: "p_katun", jumlah: "40", satuan: "yard" });
     expect(teks(q("bs-jual-total"))).toContain("480.000");
     await klik(q("bs-jual-simpan"));
     const body = mockPost.mock.calls.find((c) => c[0] === "/api/sales-orders")[1];

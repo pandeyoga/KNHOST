@@ -138,13 +138,15 @@ async def customer_purchase_history(request: Request, customer_id: str = Query(.
 async def customer_price_quote(request: Request, customer_id: str = Query(...),
                                product_ids: str = Query(""),
                                quantity: Optional[float] = Query(None),
+                               quantities: str = Query(""), units: str = Query(""),
                                include_special: bool = Query(True),
                                entity_id: Optional[str] = Query(None)) -> Dict[str, Any]:
     """Harga efektif (harga khusus → pelanggan → PT → global) untuk banyak produk.
 
     Dipakai POS/keranjang dalam SATU panggilan (dulu satu panggilan per produk ke
     `/price-approvals/effective`) supaya harga di layar SAMA dengan harga yang
-    disimpan pesanan.
+    disimpan pesanan. `quantities` dan `units` (urutannya sama dengan `product_ids`) = isi keranjang: harganya dihitung untuk jumlah
+    dan satuan itu, `harga_satuan` = harga baris pesanannya.
     """
     actor = await require_permission(request, "pricelist", "view")
     await owner_scope.pagari_pelanggan(actor, customer_id)
@@ -158,9 +160,10 @@ async def customer_price_quote(request: Request, customer_id: str = Query(...),
     from db import db
     prods = await db.products.find({"id": {"$in": ids}}, {"_id": 0}).to_list(len(ids) + 1)
     pmap = {p["id"]: p for p in prods}
-    prices = await svc.resolve_many(eid, customer_id, ids, pmap,
-                                    include_special=include_special,
-                                    quantity=quantity)
+    from services.baris_harga import urai
+    baris = [b for b in urai(product_ids, quantities, units) if b[0] in pmap]
+    prices = await svc.harga_baris(eid, customer_id, baris, pmap) if baris else await svc.resolve_many(
+        eid, customer_id, ids, pmap, include_special=include_special, quantity=quantity)
     return {"customer_id": customer_id, "entity_id": eid, "prices": prices,
             "count": sum(1 for v in prices.values() if v.get("source") == "customer"),
             "special_count": sum(1 for v in prices.values()

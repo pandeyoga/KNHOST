@@ -125,6 +125,38 @@ def test_dua_orang_menetapkan_harga_bersamaan(h, toko):
         assert r.status_code == 200 and r.json()["items"][0]["price"] == ksc, r.text
 
 
+def _lihat(h, p):
+    d = requests.get(f"{BASE}/pricelist/tiap-pt", params={"product_id": p}, headers=h, timeout=60).json()
+    return {x["entity_id"]: x["price"] for x in d["pt"]}, {"sell_price": next(x["price"] for x in d["pt"] if x["entity_id"] == ENT), "penanda": {x["entity_id"]: x["penanda"] for x in d["pt"]}}
+
+
+def test_dua_orang_memakai_semua_pt_bersamaan(h):
+    """Tepat satu yang tersimpan, yang lain diberi tahu, dan tidak ada PT yang memakai harga orang yang kalah."""
+    for jeda in JEDA:
+        p = _barang()
+        assert _harga(h, p, 21_000).status_code == 200
+        _, lihat = _lihat(h, p)
+        a, b = _bersama(lambda p=p, d=lihat: _harga(h, p, 23_000, semua_pt=True, dilihat=d), lambda p=p, d=lihat: _harga(h, p, 24_000, semua_pt=True, dilihat=d), jeda)
+        assert sorted((a.status_code, b.status_code)) == [200, 409], (jeda, a.text, b.text)
+        menang = 23_000 if a.status_code == 200 else 24_000
+        assert set(_lihat(h, p)[0].values()) == {menang} and DB.products.find_one({"id": p})["price"] == menang, jeda
+
+
+def test_dua_orang_mengimpor_harga_bersamaan(h):
+    for jeda in JEDA:
+        p = _barang()
+        sku = DB.products.find_one({"id": p})["sku"]
+
+        def impor(harga, sku=sku, **isi):
+            return _post(h, "/pricelist/import", {"entity_id": ENT, "csv_text": f"sku;harga\n{sku};{harga}", **isi})
+        pra = [impor(x, pratinjau=True).json()["dilihat"] for x in (23_000, 24_000)]
+        a, b = _bersama(lambda: impor(23_000, dilihat=pra[0]), lambda: impor(24_000, dilihat=pra[1]), jeda)
+        a, b = a.json(), b.json()
+        assert sorted((a["applied"], b["applied"])) == [0, 1], (jeda, a, b)
+        kalah, menang = (a, 24_000) if a["applied"] == 0 else (b, 23_000)
+        assert "diganti" in kalah["errors"][0] and _lihat(h, p)[0][ENT] == menang, (jeda, kalah)
+
+
 def test_dua_orang_mengganti_termin_pesanan_khusus(h, toko):
     r = _post(h, "/special-orders", {"customer_id": toko["customer_id"], "entity_id": ENT, "title": "Motif", "expected_delivery": "2031-01-01",
                                      "custom_item": {"description": "Kain motif", "quantity": 10, "unit": "yard", "target_price": 30_000}})

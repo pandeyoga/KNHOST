@@ -9,7 +9,9 @@ APA YANG DIPERIKSA (statik, `ast`):
   [2] `entity_prices` dan `customer_prices` hanya ditulis pintunya (`PENULIS_DAFTAR`), dan masa berlakunya hanya ditutup atau dibuka `harga_masa`;
   [3] urutan "harga mana yang menang" hanya di `harga_masa.peringkat`: tidak ada `max`/`sort` lain menurut `valid_from` di berkas harga;
   [4] yang menulis harga ke pesanan memakai urutan penuh (`WAJIB`: `customer_price_service.untuk_pesanan`);
-  [5] layanan pengganti harga tidak menulis `sales_orders` (harga pesanan berubah lewat Ubah pesanan), dan layar tidak memanggil pintu lamanya.
+  [5] layanan pengganti harga tidak menulis `sales_orders` (harga pesanan berubah lewat Ubah pesanan), dan layar tidak memanggil pintu lamanya;
+  [6] harga khusus dibaca bersama JUMLAH yang dipesan (`quantity` atau `quantity_map`), karena bisa punya jumlah minimum; yang tidak, punya alasan di
+      `TANPA_JUMLAH`.
 
 Pakai:  python3 scripts/guardrails/verify_harga_jual.py [--self-test]
 """
@@ -45,8 +47,21 @@ WAJIB: Dict[Tuple[str, str], Set[str]] = {
     ("services/od_pricing_service.py", "parent_price"): {"untuk_pesanan"},
     ("services/sample_sale_service.py", "sample_price_for"): {"untuk_pesanan"},
     ("services/pricelist_service.py", "_tetapkan"): {"tutup_yang_lama", "alasan_di_bawah_modal", "_lepas_tanda_harga"},
+    ("services/bs_penjualan.py", "harga_bs"): {"harga_baris"},
+    ("routers/customer_prices.py", "customer_price_quote"): {"harga_baris"},
+    ("services/versi_warna.py", "_pasang_harga"): {"resolve_many"},
+    ("services/pricelist_service.py", "tetapkan_semua"): {"_periksa_dilihat"},
+    ("services/pricelist_service.py", "_tetapkan_impor"): {"penanda"},
     ("services/customer_price_service.py", "_berlakukan"): {"tutup_yang_lama", "gantikan_aturan"},
     ("services/customer_price_service.py", "deactivate_price"): {"_pulihkan_sebelumnya", "akhiri_dari_harga_pelanggan"},
+}
+#: (berkas, fungsi) → kenapa boleh membaca harga khusus tanpa jumlahnya.
+TANPA_JUMLAH = {
+    ("services/ekatalog_barang.py", "susun"): "harga normal yang ditulis, harga khususnya beserta syarat jumlahnya",
+    ("services/customer_price_service.py", "grid"): "daftar harga: jumlah minimumnya ditulis di sebelah harganya",
+    ("services/customer_price_service.py", "deactivate_price"): "kabar harga yang dipakai sesudah satu harga dimatikan",
+    ("services/pos_recommendation_service.py", "_harga"): "kartu sorotan: `min_quantity` ikut dikirim, layarnya (`pickPrice`) yang memutus",
+    ("routers/customer_prices.py", "customer_price_quote"): "katalog tanpa jumlah: `min_quantity` ikut dikirim, layarnya (`pickPrice`) yang memutus",
 }
 TULIS = {"insert_one", "insert_many", "update_one", "update_many", "replace_one", "find_one_and_update", "bulk_write"}
 PINTU_LAMA = re.compile(r"config/impact-|/impact-(?:apply|preview)|impactApply")
@@ -96,7 +111,7 @@ def _tulis_harga(simpul: ast.AST, c: ast.Call) -> bool:
 
 def periksa(sumber: Dict[str, str], layar: Dict[str, str]) -> Tuple[List[str], int]:
     out: List[str] = []
-    n, per, terlihat = 0, {}, set()
+    n, per, terlihat, tanpa = 0, {}, set(), set()
     for berkas, isi in sorted(sumber.items()):
         if "price" not in isi and "harga" not in isi:
             continue
@@ -116,6 +131,12 @@ def periksa(sumber: Dict[str, str], layar: Dict[str, str]) -> Tuple[List[str], i
                         out.append(f"[2] {di} — `{kol}` ditulis di luar pintunya")
                     if kol == "sales_orders" and berkas in BERKAS_HARGA:
                         out.append(f"[5] {di} — mengganti harga menulis pesanan; pesanan berubah lewat Ubah pesanan")
+                if nama in ("resolve_many", "resolve_one") and any(k.arg == "include_special" and getattr(k.value, "value", True) is not False for k in c.keywords) \
+                        and not any(k.arg in ("quantity", "quantity_map") for k in c.keywords):
+                    if (berkas, fn) in TANPA_JUMLAH:
+                        tanpa.add((berkas, fn))
+                    else:
+                        out.append(f"[6] {di} — harga khusus dibaca tanpa jumlah yang dipesan; pakai `customer_price_service.harga_baris` atau `untuk_pesanan`")
                 if berkas in BERKAS_HARGA and nama in ("max", "sorted", "sort") and any(
                         isinstance(k.value, ast.Lambda) and "valid_from" in ast.dump(k.value) for k in c.keywords if k.arg == "key"):
                     out.append(f"[3] {di} — urutan harga ditulis sendiri; pakai `harga_masa.pilih`")
@@ -129,6 +150,8 @@ def periksa(sumber: Dict[str, str], layar: Dict[str, str]) -> Tuple[List[str], i
             out.append(f"[4] {tempat[0]} `{tempat[1]}` tidak lagi memanggil {', '.join(sorted(kurang))}")
     for t in sorted(set(PENULIS_UMUM) - terlihat):
         out.append(f"[1] {t[0]} `{t[1]}` tidak lagi menulis harga umum — sesuaikan `PENULIS_UMUM`")
+    for t in sorted(set(TANPA_JUMLAH) - tanpa - {("routers/customer_prices.py", "customer_price_quote")}):
+        out.append(f"[6] {t[0]} `{t[1]}` tidak lagi membaca harga khusus tanpa jumlah — sesuaikan `TANPA_JUMLAH`")
     for berkas, isi in sorted(layar.items()):
         n += 1
         if PINTU_LAMA.search(isi):
@@ -152,6 +175,8 @@ UJI: List[Tuple[str, str, Optional[str], str]] = [
     ("[4]", "services/so_override_service.py", "customer_price_service.untuk_pesanan(", "customer_price_service.resolve_many("),
     ("[4]", "routers/sales_orders.py", "customer_price_service.untuk_pesanan(", "customer_price_service.resolve_many("),
     ("[4]", "services/pricelist_service.py", "    await harga_masa.tutup_yang_lama(\"entity_prices\", ada, doc)", "    pass"),
+    ("[4]", "services/bs_penjualan.py", "await customer_price_service.harga_baris(", "await customer_price_service.resolve_many("),
+    ("[6]", "routers/bs.py", None, "async def x(e, c, i):\n    return await customer_price_service.resolve_many(e, c, i, {}, include_special=True)\n"),
     ("[5]", "services/pricelist_service.py", None, "async def x(d):\n    await db.sales_orders.update_one({'id': 1}, {'$set': {'items': d}})\n"),
 ]
 

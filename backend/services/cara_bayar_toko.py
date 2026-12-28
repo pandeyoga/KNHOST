@@ -127,6 +127,19 @@ def _cukup(t: Optional[Dict[str, Any]], wajib: float) -> bool:
     return bool(t) and _angka(t.get("dp_percent")) + 0.005 >= wajib
 
 
+async def beda_dilihat(dilihat: Dict[str, Any], entity_id: str, code: str, tanpa_ppn: bool) -> Optional[Dict[str, Any]]:
+    """Termin atau PPN yang akan dipakai sudah lain dari yang dilihat pemesannya → {payment_term_code, tanpa_ppn, kalimat}; sama = None. Yang
+    dipilih orangnya sendiri selalu sama, jadi hanya perubahan kartu toko atau bawaan PT di antaranya yang tertangkap."""
+    from services import credit_profile_service as cps
+    beda, dulu = [], str(dilihat.get("payment_term_code") or "")
+    if dulu and dulu != code:
+        nama = {t["code"]: t["name"] for t in await cps.term_options(entity_id)}
+        beda.append(f"termin dulu {nama.get(dulu, dulu)}, sekarang {nama.get(code, code)}")
+    if bool(dilihat.get("tanpa_ppn")) != tanpa_ppn:
+        beda.append("dulu tanpa PPN, sekarang memakai PPN" if dilihat.get("tanpa_ppn") else "dulu memakai PPN, sekarang tanpa PPN")
+    return {"payment_term_code": code, "tanpa_ppn": tanpa_ppn, "kalimat": f"Syarat toko ini sudah berubah sejak pesanannya disusun: {'; '.join(beda)}."} if beda else None
+
+
 async def periksa_uang_muka(customer: Dict[str, Any], entity_id: str, code: str) -> None:
     """C06 — termin yang dipilih untuk pesanan khusus harus memuat uang muka yang diwajibkan; kurang → 400."""
     from services import entity_master_service as ems

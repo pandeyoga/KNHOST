@@ -117,8 +117,8 @@ export default function PricelistView({ entities = [], selectedEntity, currentUs
   };
   const imporSelesai = (d) => {
     setImpor(null);
-    notifySuccess(`Impor selesai: ${d.applied || 0} harga diterapkan${d.tidak_berubah ? `, ${d.tidak_berubah} tidak berubah` : ""}${d.skipped ? `, ${d.skipped} dilewati` : ""}. Bisa dibatalkan dari Impor dan ekspor.`);
-    if ((d.errors || []).length) setError(d.errors.slice(0, 5).join(" "));
+    if (d.applied) notifySuccess(`Impor selesai: ${d.applied || 0} harga diterapkan${d.tidak_berubah ? `, ${d.tidak_berubah} tidak berubah` : ""}${d.skipped ? `, ${d.skipped} dilewati` : ""}. Bisa dibatalkan dari Impor dan ekspor.`);
+    if ((d.errors || []).length) setError(`${d.applied ? "" : "Tidak ada harga yang diterapkan. "}${d.errors.slice(0, 5).join(" ")}${d.errors.length > 5 ? ` Dan ${d.errors.length - 5} baris lain.` : ""}`);
     load();
   };
 

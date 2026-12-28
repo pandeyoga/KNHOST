@@ -66,6 +66,9 @@ async def dunia(klien, db, kepala_admin, akun, sesi):
         async def pesan(self, qty=10, unit="yard", **baris):
             return await klien.post("/api/sales-orders", headers=kepala_admin, json=self.isi(qty, unit, **baris))
 
+        async def klien_pesan(self, isi):
+            return await klien.post("/api/sales-orders", headers=kepala_admin, json=isi)
+
         async def harga_pesanan(self, qty=10, **baris):
             r = await self.pesan(qty, **baris)
             assert r.status_code == 200, r.text

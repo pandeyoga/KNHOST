@@ -70,23 +70,25 @@ export default function BsJualModal({ open, onClose, entityId = "", items = [], 
   const syarat = useSyaratPesanan({ customerId: toko?.id || "", entityId: pt, aktif: open && Boolean(pt) });   // PP-10 — termin & PPN menurut tokonya
 
   const idsKey = items.map((r) => r.id).join(",");
-  const pidKey = [...new Set(items.map((r) => r.product_id))].join(",");
+  const grup = useMemo(() => kelompokkan(items, bolehPotong ? yard : {}), [items, yard, bolehPotong]);
+  const jumlahKey = grup.map((g) => `${g.product_id}:${g.jumlah}`).join(",");
   useEffect(() => {
     if (open) { setToko(null); setAlamat(""); setYard({}); setBayar({ method: "", account: "" }); setCara("kirim"); setTgl(""); setGalat(""); }
   }, [open, idsKey]);
 
-  // Harga muat ulang tiap pelanggan/barang berganti (harga khusus → harga pelanggan → harga PT).
-  const kunciHarga = toko && pt ? `${toko.id}|${pt}|${pidKey}|${muatHarga}` : "";
+  // Harga muat ulang tiap pelanggan, barang, atau JUMLAHNYA berganti: harga khusus bisa punya jumlah minimum, dan server menghitungnya dari jumlah ini.
+  const kunciHarga = toko && pt ? `${toko.id}|${pt}|${jumlahKey}|${muatHarga}` : "";
   useEffect(() => {
     if (!open || !kunciHarga) return undefined;
     let batal = false;
-    hargaBs(toko.id, pidKey.split(","), pt).then((d) => { if (!batal) setHarga({ key: kunciHarga, peta: d?.harga || {}, galat: "" }); })
-      .catch((e) => { if (!batal) setHarga({ key: kunciHarga, peta: {}, galat: apiErrorText(e, "Harga BS belum bisa dimuat.") }); });
-    return () => { batal = true; };
+    const jeda = setTimeout(() => {
+      hargaBs(toko.id, grup, pt).then((d) => { if (!batal) setHarga({ key: kunciHarga, peta: d?.harga || {}, galat: "" }); })
+        .catch((e) => { if (!batal) setHarga({ key: kunciHarga, peta: {}, galat: apiErrorText(e, "Harga BS belum bisa dimuat.") }); });
+    }, harga.key ? 300 : 0);   // yard yang sedang diketik tidak memanggil server tiap huruf
+    return () => { batal = true; clearTimeout(jeda); };
   }, [open, kunciHarga]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const alamatKurang = cara === "kirim" && Boolean(toko) && !alamatSiapKirim(toko, alamat);   // G2-A — ambil sendiri tidak butuh alamat
-  const grup = useMemo(() => kelompokkan(items, bolehPotong ? yard : {}), [items, yard, bolehPotong]);
   const hargaSiap = Boolean(kunciHarga) && harga.key === kunciHarga && !harga.galat;
   const hargaDari = (pid) => (hargaSiap ? harga.peta[pid] : null);
   const kosong = (pid) => hargaSiap && (!hargaDari(pid) || hargaDari(pid).kosong || !(Number(hargaDari(pid).harga) > 0));
@@ -127,7 +129,7 @@ export default function BsJualModal({ open, onClose, entityId = "", items = [], 
       const o = await kunci.send(payload, (k) => buatPesananBs(payload, k));
       onDone?.(o);
     } catch (e) {
-      if (e?.response?.data?.detail?.code === "HARGA_BERUBAH") setMuatHarga((n) => n + 1);   // harga barunya tampil; pemesannya menekan lagi
+      if (["HARGA_BERUBAH", "SYARAT_BERUBAH"].includes(e?.response?.data?.detail?.code)) { setMuatHarga((n) => n + 1); syarat.muatUlang(); }   // yang baru tampil; pemesannya menekan lagi
       setGalat(apiErrorText(e, "Pesanan BS belum bisa dibuat."));
     } finally { jalan.current = false; setSibuk(false); }
   }
@@ -182,7 +184,7 @@ export default function BsJualModal({ open, onClose, entityId = "", items = [], 
         <section className="grid gap-2" data-testid="bs-jual-langkah-3">
           <h3 className="text-fs-13 font-bold">3. Harga dan pembayaran</h3>
           <p className="rounded-md bg-kn-neutral-soft px-2.5 py-1.5 text-fs-13" data-testid="bs-jual-total">
-            Total <b>Rp {formatQty(total)}</b> <span className="text-fs-12 text-kn-text-2">({syarat.tanpaPpn ? "tanpa PPN" : "sebelum pajak; angka akhir ada di pesanan"})</span>
+            Total <b>{kunciHarga && !hargaSiap && !harga.galat ? "dihitung…" : `Rp ${formatQty(total)}`}</b> <span className="text-fs-12 text-kn-text-2">({syarat.tanpaPpn ? "tanpa PPN" : "sebelum pajak; angka akhir ada di pesanan"})</span>
           </p>
           {toko && <TerminPesanan s={syarat} testId="bs-jual-termin" />}
           {toko && <PajakPesanan s={syarat} testId="bs-jual-ppn" />}

@@ -538,6 +538,11 @@ class RencanaKirimIn(BaseModel):
     catatan: str = Field("", max_length=300)
 
 
+class SyaratDilihat(BaseModel):
+    payment_term_code: str = ""
+    tanpa_ppn: bool = False
+
+
 class SalesOrderCreate(BaseModel):
     customer_id: str
     rencana_kirim: List[RencanaKirimIn] = Field(default_factory=list, max_length=50)   # G4-A — kosong = satu kiriman dari isian di bawah
@@ -560,6 +565,7 @@ class SalesOrderCreate(BaseModel):
     needs_tax_invoice: bool = False        # F6 — minta Faktur Pajak untuk order ini
     tax_override: str = ""                 # F6 — paksa mode pajak: "" (ikut entitas) | "non_ppn"
     tax_override_reason: str = ""          # PK-45 (K-33) — wajib (≥ 10 huruf) bila tax_override == "non_ppn"
+    syarat_dilihat: Optional[SyaratDilihat] = None   # PP-10 — termin dan PPN yang tampil saat dipesan; sudah berubah → 409 SYARAT_BERUBAH
     fulfillment_method: str = "kirim"      # "kirim" (dikirim) | "ambil" (Order Pengambilan di gudang)
     fulfillment_site_id: str = ""          # UAT 24 Okt (P8/P9) — satu lokasi (tempat ambil / klien lama); kosong = ikut kota
     fulfillment_city: str = ""             # G1-D — kota pilihan sales ("Lokasi"); kosong = kota lokasi pesanan
@@ -1103,6 +1109,7 @@ class EntityPriceImportIn(BaseModel):
     csv_text: str = ""
     pratinjau: bool = False          # PG-769 — hitung dan sorot saja
     tetap_lanjut: bool = False       # perubahan yang tak wajar sudah dilihat dan memang dimaksud
+    dilihat: Optional[Dict[str, str]] = None   # penanda harga tiap barang dari pratinjaunya; sudah diganti orang lain → barisnya dilewati
     alasan: str = ""                 # C16 — untuk baris yang di bawah harga pokok
 
 

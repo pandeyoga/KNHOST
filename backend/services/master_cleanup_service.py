@@ -79,16 +79,22 @@ async def _move_aliases_back(ids: List[str], cur_id: str, old: Dict[str, Any], b
 async def _salin_harga(src_id: str, dst: Dict[str, Any], batch_id: str, *, harga_pt: bool) -> Dict[str, List[str]]:
     """PG-074 — harga yang sudah disepakati dengan toko (harga pelanggan dan harga khusus, yang berjalan atau terjadwal) ikut ke SKU penggantinya;
     `harga_pt` = harga PT juga (SKU penggantinya baru lahir, jadi belum punya). Disalin, bukan dipindah, supaya batch ini bisa dibatalkan. Toko
-    yang sudah punya harga sendiri di SKU pengganti tidak ditimpa; lembarnya sudah menyebutnya sebelum diterapkan."""
+    yang sudah punya harga sendiri di SKU pengganti, dari Harga per Pelanggan ATAU harga khusus, tidak disalinkan apa pun: harga khusus menang atas
+    harga pelanggan, jadi menyalinnya mengubah harga yang sudah disepakati di sana. Lembarnya sudah menyebutnya sebelum diterapkan."""
     from services import price_approval_service as pas
     from services.harga_masa import sudah_berakhir
     now, out = now_iso(), {}
-    for coll, kunci, saring, awalan in (
-            *([("entity_prices", ("entity_id",), {"status": "active"}, "epr")] if harga_pt else []),
-            ("customer_prices", ("entity_id", "customer_id"), {"status": "active"}, "cpr"),
-            ("price_approvals", ("entity_id", "customer_id"), pas.STANDING, pas.PREFIX)):
-        punya = {tuple(r.get(k) for k in kunci) async for r in db[coll].find({**saring, "product_id": dst["id"]}, {"_id": 0})
-                 if not sudah_berakhir(r.get("valid_until") or "", now)}
+    toko = (("customer_prices", {"status": "active"}, "cpr"), ("price_approvals", pas.STANDING, pas.PREFIX))
+    lapis = [(("entity_id",), (("entity_prices", {"status": "active"}, "epr"),))] if harga_pt else []
+    daftar, punya_di = [], {}
+    for kunci, colls in (*lapis, (("entity_id", "customer_id"), toko)):
+        punya = punya_di[kunci] = set()   # dibaca dari SEMUA koleksi selapis sebelum satu pun disalin
+        for coll, saring, awalan in colls:
+            punya |= {tuple(r.get(k) for k in kunci) async for r in db[coll].find({**saring, "product_id": dst["id"]}, {"_id": 0})
+                      if not sudah_berakhir(r.get("valid_until") or "", now)}
+            daftar.append((coll, kunci, saring, awalan))
+    for coll, kunci, saring, awalan in daftar:
+        punya = punya_di[kunci]
         async for r in db[coll].find({**saring, "product_id": src_id}, {"_id": 0}):
             if sudah_berakhir(r.get("valid_until") or "", now) or tuple(r.get(k) for k in kunci) in punya:
                 continue

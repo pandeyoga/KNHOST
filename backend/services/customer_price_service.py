@@ -203,6 +203,46 @@ async def untuk_pesanan(entity_id: str, customer_id: str, jumlah: Dict[str, floa
     return await resolve_many(entity_id, customer_id, list(jumlah), products, include_special=True, quantity_map=dict(jumlah))
 
 
+def faktor_jual(product: Dict[str, Any], unit: str, faktor: Dict[str, float]) -> float:
+    """Pengali harga per satuan dasar menjadi harga per satuan jual, enam angka di belakang koma."""
+    from services.uom_service import to_base
+    return to_base(product, 1.0, unit or product.get("base_unit") or "meter", faktor, precision=6)
+
+
+def jumlah_dasar(baris: List[Tuple[str, float, str]], products: Dict[str, Any], faktor: Dict[str, float], kelompok: Any = ()) -> Dict[str, float]:
+    """{barang: jumlah dalam satuan dasar} untuk syarat minimum harga khusus: semua baris barang itu, dan semua versi warnanya (VP-3).
+    `baris` = [(product_id, jumlah, satuan)]; `kelompok` = kelompok versi (`versi_warna.kelompok_jual`)."""
+    from services.uom_service import to_base
+    out: Dict[str, float] = {}
+    for pid, qty, unit in baris:
+        if pid in products:
+            out[pid] = round(out.get(pid, 0.0) + to_base(products[pid], float(qty or 0), unit or products[pid].get("base_unit") or "meter", faktor), 4)
+    for g in kelompok:
+        total = round(sum(out.get(p, 0.0) for p in g.barang), 4)
+        out.update({p: total for p in g.barang if p in out})
+    return out
+
+
+async def harga_baris(entity_id: str, customer_id: str, baris: List[Tuple[str, float, str]], products: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """Harga tiap barang untuk JUMLAH dan SATUAN yang dipesan, dihitung sama dengan saat pesanannya disimpan. Dipakai layar yang menampilkan harga
+    sebelum memesan (keranjang, Jual BS), supaya yang dilihat = yang ditulis. Tambahan per barang: `harga_satuan` (per satuan jual) dan
+    `khusus_menunggu` {harga, min_quantity} bila ada harga khusus yang jumlah minimumnya belum tercapai."""
+    from services.uom_service import load_fixed_factors
+    from services.versi_warna import kelompok_jual
+    faktor = await load_fixed_factors()
+    kelompok = (await kelompok_jual([products[p] for p, *_ in baris if p in products], customer_id)).values()
+    jumlah = jumlah_dasar(baris, products, faktor, kelompok)
+    harga = await untuk_pesanan(entity_id, customer_id, jumlah, products)
+    bersyarat = await pas.standing_for(entity_id, customer_id, [p for p, h in harga.items() if not h.get("price_approval_id")])
+    satuan = {p: u for p, _, u in baris}
+    for pid, h in harga.items():
+        h["harga_satuan"] = round(float(h.get("price") or 0) * faktor_jual(products[pid], satuan[pid], faktor), 2)
+        s = bersyarat.get(pid)
+        if s:
+            h["khusus_menunggu"] = {"harga": round(float(s["requested_price"]), 2), "min_quantity": float(s.get("min_quantity") or 0)}
+    return harga
+
+
 # ─── CRUD ──────────────────────────────────────────────────────
 async def _customer(entity_id: str, customer_id: str) -> Dict[str, Any]:
     cust = await db.customers.find_one({"id": customer_id}, {"_id": 0})
