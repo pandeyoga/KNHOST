@@ -15,6 +15,8 @@ import { CommandDialog, CommandInput, CommandItem, CommandList } from "../ui/com
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
 import { askConfirm, settleConfirm } from "../../services/confirmService";
 import MakloonYieldRuleModal from "../../features/purchasing/makloon/MakloonYieldRuleModal";
+import PermintaanInternalRincian from "../../features/internal_requests/PermintaanInternalRincian";
+import { convertInternalRequest } from "../../features/internal_requests/internalRequestsApi";
 
 jest.unmock("../JendelaPortal");   // letak aslinya: di luar isi halaman (lihat `src/setupTests.js`)
 jest.mock("../../features/catalog/catalogApi", () => ({
@@ -22,6 +24,10 @@ jest.mock("../../features/catalog/catalogApi", () => ({
   catalogError: (e) => String(e),
 }));
 jest.mock("../../features/purchasing/makloon/makloonApi", () => ({ fetchStages: () => Promise.resolve([]), saveYieldRule: jest.fn() }));
+jest.mock("../../features/internal_requests/internalRequestsApi", () => ({
+  ...jest.requireActual("../../features/internal_requests/internalRequestsApi"), convertInternalRequest: jest.fn(),
+  internalRequestSources: () => Promise.resolve({ candidates: [{ entity_id: "ent_a", entity_name: "PT A", can_fulfill: true, active: true, lines: [] }] }),
+}));
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 globalThis.ResizeObserver ||= class { observe() {} unobserve() {} disconnect() {} };
@@ -184,4 +190,23 @@ test("DetailPopup: selama menyimpan tidak bisa ditutup; sesudah pilihannya diuba
   expect(tutup).toHaveBeenCalledTimes(1);
   await tampil(<Layar />); await esc();
   expect(tutup).toHaveBeenCalledTimes(2);   // tanpa perubahan: langsung
+});
+
+test("permintaan internal: sesudah dijadikan transaksi antar-PT, Esc menutup tanpa bertanya; yang gagal tersimpan tetap ditanya", async () => {
+  if (q("confirm-modal")) await act(async () => { settleConfirm(false); });
+  const tutup = jest.fn();
+  const req = { id: "ir1", number: "PIN-1", status: "submitted", items: [], timeline: [] };
+  await tampil(<><PermintaanInternalRincian req={req} canDecide onClose={tutup} /><ConfirmHost /></>); await tunggu(20);
+  await klik("pin-submit-now");
+  convertInternalRequest.mockRejectedValueOnce(new Error("gagal"));
+  await klik("pin-convert-btn"); await tunggu(20);
+  await esc(); await tunggu(20);
+  expect(tutup).not.toHaveBeenCalled();
+  expect(document.body.textContent).toContain("Buang isian?");
+  await act(async () => { settleConfirm(false); }); await tunggu();
+  convertInternalRequest.mockResolvedValueOnce({ request: { interco_number_buyer: "B-1", interco_number_seller: "S-1" } });
+  await klik("pin-convert-btn"); await tunggu(20);
+  await esc(); await tunggu(20);
+  expect(document.body.textContent).not.toContain("Buang isian?");
+  expect(tutup).toHaveBeenCalledTimes(1);
 });

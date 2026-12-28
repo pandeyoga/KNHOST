@@ -55,6 +55,7 @@ def gudang():
         DB[k].delete_many({"product_id": pid})
     DB.products.delete_one({"id": pid})
     DB.warehouses.delete_one({"id": wh})
+    DB.location_migrations.delete_many({"warehouse_id": wh})
     DB.bin_locks.delete_many({"bin_id": {"$in": [k["id"] for k in kotak]}})
 
 
@@ -229,7 +230,7 @@ def test_server_mati_saat_kode_rak_diganti(admin, gudang, titik):
             from db import db
             from services import location_service as ls
             if {titik!r} == "sesudah_susunan":
-                async def mati(_wh):
+                async def mati(*_a, **_k):
                     os._exit(9)
                 ls.selaraskan_kode_rak = mati
             else:
@@ -253,6 +254,53 @@ def test_server_mati_saat_kode_rak_diganti(admin, gudang, titik):
     assert _kode_cocok(gudang["id"]) == []
     ulang = subprocess.run([sys.executable, "-c", lanjut], cwd=str(BACKEND), env=os.environ.copy(), timeout=90, capture_output=True, text=True)
     assert "'gudang': 0" in ulang.stdout, ulang.stdout   # yang sudah sama tidak dikerjakan lagi
+
+
+def test_rak_yang_sama_diganti_dua_kali_selagi_diselaraskan(admin, gudang):
+    """Simpanan kedua mengembalikan kodenya selagi simpanan pertama masih mengganti kode di rollnya, dan yang pertama menulis paling akhir: kodenya tetap yang terbaru."""
+    k1 = gudang["kotak"][1]
+    for r in gudang["roll"][:8]:
+        assert _taruh(admin, r, k1).status_code == 200
+    skrip = textwrap.dedent(f"""
+        import asyncio, sys
+        sys.path.insert(0, {str(BACKEND)!r})
+        async def main():
+            from db import db
+            from services import location_service as ls
+            async def simpan(kode):
+                w = await db.warehouses.find_one({{"id": {gudang["id"]!r}}}, {{"_id": 0}})
+                b = next(b for b in w["zones"][0]["racks"][0]["levels"][0]["bins"] if b["id"] == {k1!r})
+                lama, b["code"] = b["code"], kode or b["code"]
+                await ls.save_warehouse_structure(w["id"], w["zones"], actor_name="uji", rev=w.get("zones_rev") or 0)
+                return lama
+            sampai, boleh, asli, n = asyncio.Event(), asyncio.Event(), ls._ganti_kode, 0
+            async def tertahan(jejak, **k):
+                nonlocal n
+                n += 1
+                if n == 1:   # simpanan pertama berhenti tepat sebelum menulis kode di rollnya
+                    sampai.set()
+                    await boleh.wait()
+                return await asli(jejak, **k)
+            ls._ganti_kode = tertahan
+            asal = (await db.inventory_rolls.find_one({{"bin_id": {k1!r}}}))["bin_code"]
+            satu = asyncio.create_task(simpan("G-77"))
+            await sampai.wait()
+            await simpan(asal)
+            boleh.set()
+            await satu
+            w = await db.warehouses.find_one({{"id": {gudang["id"]!r}}})
+            assert w["kode_rak_rev"] == w["zones_rev"] == 2, (w.get("kode_rak_rev"), w["zones_rev"])
+        asyncio.run(main())
+    """)
+    out = subprocess.run([sys.executable, "-c", skrip], cwd=str(BACKEND), env=os.environ.copy(), timeout=90, capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr[-800:]
+    assert _kode_cocok(gudang["id"]) == []
+    jejak = [(j["kode_lama"], j["kode_baru"], j["jumlah"]) for j in DB.location_migrations.find({"warehouse_id": gudang["id"], "jenis": "kode_rak"}).sort("putaran", 1)]
+    asal = DB.inventory_rolls.find_one({"id": gudang["roll"][0]})["bin_code"]
+    assert jejak == [(asal, "G-77", 8), ("G-77", asal, 8)]
+    with ThreadPoolExecutor(4) as ex:   # lewat server, banyak simpanan bertumpuk di rak yang sama
+        assert {x.result() for x in [ex.submit(_ganti_kode, admin, gudang["id"], {k1: f"H-{n % 3}"}) for n in range(12)]} == {200}
+    assert _kode_cocok(gudang["id"]) == []
 
 
 def test_unduhan_belum_punya_rak_sama_dengan_layar(admin, gudang):

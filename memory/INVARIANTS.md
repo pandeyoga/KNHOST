@@ -476,7 +476,8 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   `location_service.save_warehouse_structure` dengan nomor yang dilihat pengirimnya (`zones_rev`); berbeda = 409 dan layar memasang perubahannya di
   susunan terbaru, kecuali bagian yang sama sudah diubah orang lain sejak jendelanya dibuka (`awal`, dibandingkan di setiap simpan). Denah: yang
   dikirim hanya rak dan tanda yang digeser sendiri. Mengganti kode rak ikut mengganti kode di rollnya lewat `selaraskan_kode_rak` (diteruskan saat
-  server menyala dan oleh tugas `kode_rak_selaras` bila terhenti). Rak yang dihapus atau diganti kodenya dikunci dengan kunci yang sama dengan menaruh roll, jadi tidak
+  server menyala, di latar, dan oleh tugas `kode_rak_selaras` bila terhenti): jejaknya ditulis dulu (`location_migrations`, `jenis` "kode_rak"; dikembalikan
+  dengan `kembalikan_kode_rak`), bedanya dihitung ulang sesudah menulis, dan rak yang susunannya tanpa kode tidak menghapus kode di rollnya. Rak yang dihapus atau diganti kodenya dikunci dengan kunci yang sama dengan menaruh roll, jadi tidak
   ada roll di alamat yang sudah tidak ada. Menaruh roll lewat `putaway_roll`: roll yang sedang dipindah gudang ditolak. Lokasi Rak paling banyak empat
   tab dan gudangnya dipilih di bilah atas saja. Alamat rak = baris dan nomor rak (A-01); tingkat dan kotak hanya tampil di rak yang memang dibagi.
   Letak rak di denah (`racks[].pos`) disimpan lewat pintu yang sama; yang belum digeser diatur otomatis. Pemeriksa: `scripts/guardrails/verify_susunan_gudang.py`.

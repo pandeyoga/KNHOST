@@ -14,6 +14,8 @@ Gudang bersama berisi roll dua PT. Yang diuji = pintu yang dipakai layar dan HP 
 * R11 isi rak tiap gudang (memilih gudang selama bilah atas menampilkan semuanya): kosong, tanpa rak, dan alamat yang sudah tidak ada terbedakan.
 * R12 letak rak di denah: disimpan, tidak ikut terhapus oleh pengirim yang tidak mengenalnya, bisa dikembalikan ke otomatis, dan isi yang tidak sah dibuang.
 * R13 saran rak: rak pemeriksaan tidak disarankan lebih dulu untuk roll biasa.
+* R19 kode rak yang diganti sistem berjejak sebelum diganti, dan bisa dikembalikan dari jejaknya tanpa ditimpa lagi.
+* R20 rak tanpa kode di susunan tidak menghapus kode di rollnya; kode yang diganti selagi versi lama terpasang menyusul saat server menyala.
 * R9  jumlah isi bin sama dengan jumlah rollnya, per satuan, dan membawa nomor susunan.
 """
 from __future__ import annotations
@@ -55,6 +57,7 @@ async def uji(klien, db, akun, sesi, peran_tanpa_acuan):
     await db.warehouses.delete_many({"id": WH})
     await db.inventory_rolls.delete_many({"product_id": KAIN})
     await db.bin_locks.delete_many({})
+    await db.location_migrations.delete_many({"warehouse_id": WH})
     await db.warehouses.insert_one({"id": WH, "name": "Gudang Rak", "code": "GD2", "active": True, "is_active": True, "sharing_mode": "shared",
                                     "entity_ids": [], "city": "Bandung", "zones": _zona()})
     await db.products.update_one({"id": KAIN}, {"$set": {"id": KAIN, "sku": "GD2-1", "name": "Kain Letak", "base_unit": "yard", "status": "active"}}, upsert=True)
@@ -409,3 +412,68 @@ async def test_R18_unduhan_sama_dengan_layar(klien, db, uji):
     assert await unduh("", asal="grn_x1") == {"GD2-ada1"}
     assert await unduh("", cari="ada2") == {"GD2-ada2"}
     assert await unduh("b_w1") == {"GD2-dirak"}
+
+
+async def _kode(db):
+    return {r["id"][4:]: r.get("bin_code", "tak ada") async for r in db.inventory_rolls.find({"product_id": KAIN})}
+
+
+async def test_R19_jejak_kode_rak_dan_pengembaliannya(klien, db, uji, monkeypatch):
+    from services import location_service as ls
+    for i, k in (("a", "LAMA-1"), ("b", "W1"), ("c", None), ("d", "")):
+        await uji["roll"](i, bin_id="b_w1", bin_code=k)
+    await uji["roll"]("e", bin_id="b_w2", bin_code="W2")
+    await uji["roll"]("f", bin_id="b_w1")
+    await db.inventory_rolls.update_one({"id": "gd2_f"}, {"$unset": {"bin_code": ""}})
+    await db.cycle_count_sessions.insert_one({"id": "cc_gd2", "warehouse_id": WH, "status": "open", "items": [{"id": "i1", "bin_id": "b_w2", "bin_code": "W2"}, {"id": "i2", "bin_id": "b_w1"}]})
+    awal = await _kode(db)
+    q = {"warehouse_id": WH, "jenis": "kode_rak"}
+    try:
+        with monkeypatch.context() as m:   # mati sesudah jejaknya ditulis: jejaknya lengkap, kodenya belum ada yang berubah
+            async def mati(*_a, **_k):
+                raise RuntimeError("mati")
+            m.setattr(ls, "_ganti_kode", mati)
+            with pytest.raises(RuntimeError):
+                await ls.sapu_kode_rak(penyalaan=True)
+        assert await _kode(db) == awal and await db.location_migrations.count_documents(q) == 5
+        await db.location_migrations.delete_many(q)
+        hasil = await ls.sapu_kode_rak(penyalaan=True)
+        assert hasil["roll"] == 4 and set((await _kode(db)).values()) == {"W1", "W2"}
+        jejak = await db.location_migrations.find(q).to_list(None)
+        assert {(j["koleksi"], j["bin_id"], j["kode_lama"], j["tanpa_kolom"], j["kode_baru"], j["jumlah"]) for j in jejak} == {
+            ("inventory_rolls", "b_w1", "LAMA-1", False, "W1", 1), ("inventory_rolls", "b_w1", None, False, "W1", 1), ("inventory_rolls", "b_w1", "", False, "W1", 1),
+            ("inventory_rolls", "b_w1", None, True, "W1", 1), ("cycle_count_sessions", "b_w1", None, True, "W1", 1)}
+        assert {(j["by"], j["jalan"], bool(j["at"])) for j in jejak} == {("penyalaan pertama", hasil["jalan"], True)}
+        # roll yang sesudah itu dipindah rak tidak ikut dikembalikan
+        await db.inventory_rolls.update_one({"id": "gd2_d"}, {"$set": {"bin_id": "b_w3", "bin_code": "W3"}})
+        assert await ls.kembalikan_kode_rak(hasil["jalan"], "Admin Uji", WH) == 3
+        assert await _kode(db) == {**awal, "d": "W3"}
+        assert "bin_code" not in (await db.cycle_count_sessions.find_one({"id": "cc_gd2"}))["items"][1]
+        assert (await db.location_migrations.find_one(q))["dikembalikan_oleh"] == "Admin Uji"
+        assert await ls.kembalikan_kode_rak(hasil["jalan"], "Admin Uji") == 0
+        # tidak ditimpa lagi oleh penyalaan berikutnya maupun simpanan susunan yang tidak menyentuh kodenya; lepas saat kode rak itu diganti
+        await ls.sapu_kode_rak(penyalaan=True)
+        assert (await _simpan_susunan(klien, uji["kepala"], lambda z: _bin(z, "b_w2").update(code="G-02"))).status_code == 200
+        assert await _kode(db) == {**awal, "d": "W3", "e": "G-02"}
+        assert (await _simpan_susunan(klien, uji["kepala"], lambda z: _bin(z, "b_w1").update(code="G-01"))).status_code == 200
+        assert await _kode(db) == {"a": "G-01", "b": "G-01", "c": "G-01", "d": "W3", "e": "G-02", "f": "G-01"}
+        nama = (await db.location_migrations.find_one({**q, "kode_baru": "G-01"}))["by"]
+        assert nama and nama not in ("sistem", "penyalaan pertama")
+    finally:
+        await db.cycle_count_sessions.delete_many({"warehouse_id": WH})
+
+
+async def test_R20_rak_tanpa_kode_dan_kode_yang_diganti_versi_lama(db, uji, caplog):
+    from services import location_service as ls
+    for i, b in (("a", "b_w1"), ("b", "b_w1"), ("c", "b_w2")):
+        await uji["roll"](i, bin_id=b, bin_code=b[2:].upper())
+    await ls.sapu_kode_rak()
+    z = _zona()
+    _bin(z, "b_w1")["code"], _bin(z, "b_w2")["code"] = "", "VERSI-LAMA"
+    await db.warehouses.update_one({"id": WH}, {"$set": {"zones": z}})   # versi lama tidak menaikkan nomornya
+    assert (await ls.sapu_kode_rak())["roll"] == 0
+    with caplog.at_level("WARNING"):
+        assert (await ls.sapu_kode_rak(penyalaan=True))["roll"] == 1
+    assert await _kode(db) == {"a": "W1", "b": "W1", "c": "VERSI-LAMA"}
+    assert any(WH in x.getMessage() and "2 roll" in x.getMessage() for x in caplog.records)
+    assert (await db.location_migrations.find_one({"warehouse_id": WH}))["by"] == "penyalaan server"

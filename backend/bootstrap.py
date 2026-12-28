@@ -2560,14 +2560,6 @@ async def run_bootstrap() -> None:
     except Exception as exc:  # noqa: BLE001 — jangan gagalkan startup
         import logging
         logging.getLogger("bootstrap").warning("[KODE] penyapu ganti varian grade dilewati: %s", exc)
-    try:   # GUDANG-2 — kode rak di roll yang penyelarasannya terhenti (proses mati) diteruskan saat start
-        from services.location_service import sapu_kode_rak
-        _skr = await sapu_kode_rak()
-        if _skr.get("roll"):
-            print(f"[bootstrap] kode rak di roll disamakan: {_skr}")
-    except Exception as exc:  # noqa: BLE001 — jangan gagalkan startup
-        import logging
-        logging.getLogger("bootstrap").warning("[GUDANG-2] penyelarasan kode rak dilewati: %s", exc)
     try:   # GQ-1 — pesanan yang QC-nya sudah lulus di versi lama tidak tertahan sesudah pemasangan
         from services.qc_pesanan import siapkan_data_lama
         if _n := await siapkan_data_lama():

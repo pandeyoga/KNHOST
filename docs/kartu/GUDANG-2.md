@@ -40,6 +40,12 @@ rak yang memang dibagi. Rak biasa punya satu `bin` di dalamnya, dan itulah yang 
 - Letak rak disimpan di `racks[].pos` { x, y } dan tanda (pintu, area muat) di `warehouses.denah_tanda`, lewat pintu susunan yang sama. Yang belum digeser diatur
   otomatis menurut nomornya. Pengirim lama yang tidak mengenal letak tidak menghapusnya.
 - Atur denah (Admin Gudang, di komputer): geser satu rak, satu baris lewat namanya, atau tanda; juga dengan tombol panah. Dijatuhkan di atas rak lain = bertukar tempat.
+- Mengganti kode rak yang berisi ikut mengganti kode yang tercatat di rollnya (juga di opname yang belum disetujui, pendaftaran awal, dan draf barang masuk). Letaknya
+  tidak berubah. Saat versi ini pertama kali menyala, kode di roll lama disamakan sekali, di latar, sesudah aplikasi bisa dipakai.
+- Setiap penggantian berjejak sebelum ditulis, di `location_migrations` (`jenis` "kode_rak"): gudang, rak, kode lama, kode baru, jumlah, roll yang mana, waktu, dan siapa
+  ("penyalaan pertama" untuk yang dilakukan sistem saat pertama menyala). Mengembalikannya: `location_service.kembalikan_kode_rak(jalan, oleh)`, boleh satu gudang saja;
+  nomor `jalan` tertulis di log dan di jejaknya. Rak yang dikembalikan tidak ditimpa lagi sampai kodenya diganti di Ubah rak.
+- Rak yang di susunannya tanpa kode tidak menghapus kode di rollnya; jumlah roll yang dilewati ditulis di log.
 - Warna hanya dari batas isi. Tanpa batas: jumlah rollnya saja, tidak pernah berwarna penuh. Batas diisi sekaligus untuk satu rak, satu baris, atau seluruh gudang.
 - Satu angka satu tempat: tidak ada kartu angka. Tiga keadaan kosong dibedakan: gudang belum berisi roll, semua roll sudah punya rak, rak belum dibuat.
 - HP: denah dulu, lalu rincian menggantikannya. Pindai kode rak lalu Enter membuka raknya; di Taruh roll di sini rollnya dipindai berturut-turut. Petugas gudang punya

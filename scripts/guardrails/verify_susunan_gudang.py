@@ -4,7 +4,8 @@
 1. Susunan (`warehouses.zones`) gudang yang sudah ada hanya ditulis di `PENULIS_SUSUNAN`, dan setiap penulisnya menaikkan `zones_rev`. Tanpa itu dua orang yang
    mengubah susunan bersamaan saling menghapus rak.
 2. `location_service` menulis susunan dengan syarat nomor yang dilihatnya, mengunci rak yang dihapus atau diganti kodenya, dan membaca ulang susunannya di dalam
-   kunci saat menaruh roll. Roll yang sedang dipindah gudang ditolak. Kode rak di roll disamakan sesudah susunannya tersimpan (`selaraskan_kode_rak`).
+   kunci saat menaruh roll. Roll yang sedang dipindah gudang ditolak. Kode rak di roll disamakan sesudah susunannya tersimpan (`selaraskan_kode_rak`):
+   jejaknya ditulis dulu, dan tandanya dipasang hanya bila bedanya sudah nol.
    Jendela yang mengubah bagian yang sudah ada mengirim keadaan saat ia dibuka (`awal`), jadi menekan Simpan dua kali tidak menimpa ubahan orang lain.
 3. Lokasi Rak: paling banyak empat tab, tanpa kartu angka yang mengulang isinya, dan tanpa pemilih gudang sendiri (gudangnya di bilah atas).
 4. Alamat rak = BARIS dan NOMOR RAK (pemilik, 28 Des 2026); tingkat dan kotak hanya di rak yang memang dibagi. "zona", "bin", "lemari", dan "level" tidak
@@ -33,6 +34,8 @@ SYARAT = {
     r'"zones_rev":\s*kini': "susunan ditulis tanpa memeriksa nomor yang dilihat pengirimnya",
     r"for bid in removed \+ ganti:[^\n]*\n\s*await pr\.acquire_bin_lock\(bid": "rak yang dihapus atau diganti kodenya tidak dikunci terhadap roll yang sedang ditaruh",
     r"release_bin_lock\(bid\)\n\s*await selaraskan_kode_rak\(": "kode rak yang diganti tidak disamakan di rollnya",
+    r"location_migrations\.insert_many\([^\n]*\n\s*diubah \+= await _ganti_kode\(": "kode rak di roll diganti sebelum jejaknya ditulis",
+    r"if not beda:\n[^\n]*\"kode_rak_rev\": rev": "tanda selaras dipasang tanpa menghitung ulang bedanya",
     r"acquire_bin_lock\(bin_id[^\n]*\n(?:(?!release_bin_lock)[\s\S])*?db\.warehouses\.find_one": "susunannya tidak dibaca ulang di dalam kunci saat menaruh roll",
     r'gerak\.get\("id"\)': "roll yang sedang dipindah gudang bisa ditaruh",
 }
