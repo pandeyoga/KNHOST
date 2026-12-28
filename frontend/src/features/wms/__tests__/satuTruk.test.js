@@ -45,9 +45,9 @@ test("satu truk: truk terakhir dan semua roll sudah terpilih, dikelompokkan per 
   jawab(BELUM); const jadi = { shipment_no: "SJ-9", lines: 2, shipments: [{ id: "s1", perjalanan_id: "p9" }], surat_jalan: [{ perjalanan_id: "p9", perjalanan_nomor: "JLN-9" }], sisa: [] };
   mockPost.mockResolvedValue({ data: jadi }); const kabar = jest.fn();
   await pasang(jendela(LOGISTIK, { onTerkirim: kabar }));
-  expect(q("kirim-truk-terpilih").textContent).toBe("D 77 UJ · Pak Uji"); expect(q("kirim-isi-jumlah-a").textContent).toBe("2 roll, 100 yard"); expect(q("kirim-isi-jumlah-b").textContent).toBe("1 roll, 30 yard");
+  expect(q("kirim-truk-terpilih").textContent).toBe("D 77 UJ · Pak Uji"); expect(q("kirim-isi-jumlah-a").textContent).toBe("2 roll, 100 yard."); expect(q("kirim-isi-jumlah-b").textContent).toBe("1 roll, 30 yard.");
   expect(q("kirim-cek").className).toBe("hidden"); expect(tombol().textContent).toBe("Kirim 3 roll");
-  await ganti("kirim-isi-centang-RL-2"); expect(tombol().textContent).toBe("Kirim 2 roll"); expect(q("kirim-isi-jumlah-a").textContent).toBe("1 dari 2 roll, 50 yard"); expect(mockPost).not.toHaveBeenCalled();
+  await ganti("kirim-isi-centang-RL-2"); expect(tombol().textContent).toBe("Kirim 2 roll"); expect(q("kirim-isi-jumlah-a").textContent).toBe("1 roll, 50 yard. 1 roll lain tidak ikut."); expect(mockPost).not.toHaveBeenCalled();
   await klik("dispatch-batch-t1");
   expect(mockPost).toHaveBeenCalledTimes(1); const [url, isi, o] = mockPost.mock.calls[0];
   expect(url).toBe("/api/outbound/so/so1/dispatch-batch"); expect(isi.roll_ids).toEqual(["r1", "r3"]); expect(isi.truk).toMatchObject({ mode: "own_fleet", vehicle_plate: "D 77 UJ", driver_name: "Pak Uji" }); expect(o.params).toEqual({ warehouse_id: "w1" });
@@ -77,7 +77,7 @@ test("dua truk: belum dipilih = tidak bisa dikirim, dan tidak ada roll yang terc
   expect(tombol().disabled).toBe(true); expect(q("kirim-sebab").textContent).toMatch(/Pilih truknya/); expect(q("kirim-truk-daftar")).not.toBeNull(); expect(q("kirim-isi")).toBeNull();
   await act(async () => { root.unmount(); }); document.body.innerHTML = "";
   jawab({ ...ST, truk: dua, sumber: "belum_dipilih", rolls: [], calon: [R(1), R(2)], centang: [], jatah: { a: 50 } }); await pasang(jendela());
-  expect(q("kirim-isi-jumlah-a").textContent).toBe("0 dari 2 roll, 0 dari 50 yard"); expect(q("kirim-sebab").textContent).toMatch(/Centang dulu/);
+  expect(q("kirim-isi-jumlah-a").textContent).toBe("Belum ada yang dicentang dari 2 roll, jatah truk ini 50 yard."); expect(q("kirim-sebab").textContent).toMatch(/Centang dulu/);
 });
 
 test("tidak berwenang menyusun perjalanan: logistik dikabari sekali dan kabarnya terlihat", async () => {

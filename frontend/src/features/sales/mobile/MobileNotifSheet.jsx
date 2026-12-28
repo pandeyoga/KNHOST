@@ -7,7 +7,7 @@ import { AlertTriangle, ArrowUpCircle, Check, CheckCheck, CheckCircle2, ChevronR
 import Button, { IconButton } from "../../../components/Button";
 import EmptyState from "../../../components/EmptyState";
 import FilterSelect from "../../../components/FilterSelect";
-import { SEV_CHIPS, canActOn, timeAgo, typeLabel } from "../../../components/NotificationCenter";
+import { AKSI_LONCENG, SEV_CHIPS, canActOn, timeAgo, typeLabel } from "../../../components/NotificationCenter";
 import { roleLabel } from "../../../config/roles";
 import { useEscapeClose } from "../../../utils/escapeLayers";
 import { useZLapis } from "../../../utils/lapisan";
@@ -20,7 +20,6 @@ const NADA = {
   warning: { kelas: "bg-kn-warning-soft text-kn-warning-text", Icon: AlertTriangle, nama: "Perhatian" },
   info: { kelas: "bg-kn-action-soft text-kn-action", Icon: Info, nama: "Info" },
 };
-const BISA_DISETUJUI = ["po_approve", "vendor_bill_approve"];
 
 /** Untuk siapa notifikasi ini: Anda, satu peran, atau semua orang. */
 function Penerima({ n }) {
@@ -51,7 +50,7 @@ function NotifRow({ n, ids = [n.id], decide = false, onOpen, onMarkRead, canAppr
         </p>
         {canApprove && (
           <Button jenis="utama" className="mt-2" icon={CheckCircle2} sibuk={approving} testId={`mobile-notif-approve-${n.id}`}
-            onClick={(e) => { e?.stopPropagation?.(); onApprove(n); }}>Setujui</Button>
+            onClick={(e) => { e?.stopPropagation?.(); onApprove(n); }}>{AKSI_LONCENG[n.action_type]}</Button>
         )}
       </div>
       <div className="flex shrink-0 flex-col items-center gap-1">
@@ -81,7 +80,7 @@ export function NotifSheet({ notifications = [], unreadCount, onClose, onMarkAll
     return Object.entries(c).map(([key, count]) => ({ key, label: typeLabel(key), count })).sort((a, b) => a.label.localeCompare(b.label));
   }, [notifications]);
   const filtered = useMemo(() => notifications.filter((n) => (!sev || (n.severity || "info") === sev) && (!type || n.type === type) && (!unreadOnly || !n.read)), [notifications, sev, type, unreadOnly]);
-  const bisaSetuju = (n) => BISA_DISETUJUI.includes(n.action_type) && !n.read && !!onApprove && canActOn(currentUserPermissions, n.action_type);
+  const bisaSetuju = (n) => Boolean(AKSI_LONCENG[n.action_type]) && !n.read && !!onApprove && canActOn(currentUserPermissions, n.action_type);
   const kelompok = kelompokNotif(groupNotifications(filtered), (n) => bisaSetuju(n) || !!decideOf?.(n));
   const unread = unreadCount ?? notifications.filter((n) => !n.read).length;
   const hasFilter = Boolean(sev || type || unreadOnly);

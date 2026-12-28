@@ -343,7 +343,7 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
             </span>) },
         ]} />
 
-      {selectedTask && !showEscalateModal && (
+      {selectedTask && !showEscalateModal && !kirimBuka && (
         <DetailPopup open onClose={tutup} testId="outbound-panel" maxWidth="max-w-3xl" title={selectedTask.order_number} badges={<Badge status={selectedTask.status} />}
           subtitle={[selectedTask.customer_name, selectedTask.warehouse_name].filter(Boolean).join(" · ")}
           footer={siapKirim(selectedTask) > 0 ? <Button jenis="utama" icon={Send} disabled={submitting} onClick={() => { stopCamera(); setKirimBuka(true); }} testId={`kirim-${selectedTask.id}`}>Kirim</Button> : null}>
@@ -359,7 +359,7 @@ export default function OutboundScanInterface({ user, focusTaskId = "", onFocusC
         </DetailPopup>
       )}
 
-      {selectedTask && kirimBuka && <KirimMuatan task={selectedTask} user={user} namaBarang={namaBarang} onClose={() => setKirimBuka(false)} onTerkirim={(d) => { setLastShipment((d.shipments || [])[0] || null); setError(""); fetchTasks({ quiet: true }); }} />}
+      {selectedTask && kirimBuka && <KirimMuatan task={selectedTask} user={user} namaBarang={namaBarang} onClose={() => setKirimBuka(false)} onSelesai={tutup} onTerkirim={(d) => { setLastShipment((d.shipments || [])[0] || null); setError(""); fetchTasks({ quiet: true }); }} />}
 
       <FormModal open={showEscalateModal} onClose={() => setShowEscalateModal(false)} size="sm" icon={AlertTriangle}
         title="Laporkan kendala ke manajer" testId="outbound-escalate-modal" onSubmit={handleEscalate} busy={submitting}

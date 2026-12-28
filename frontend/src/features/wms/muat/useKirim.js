@@ -13,12 +13,14 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { apiErrorText } from "../../../utils/apiError";
-import { alamatKirim, bolehPilihRoll, ubahMuat } from "./muatTruk";
+import { alamatKirim, bolehPilihRoll, bolehSusunTruk, caraRencana, perjalananTruk, ubahMuat } from "./muatTruk";
 
 const KOSONG = { mode: "own_fleet", vehicle_id: "", vehicle_plate: "", driver_user_id: "", driver_name: "", ekspedisi_id: "", service_level: "", tracking_no: "" };
-/** Truk yang sudah terpilih saat layarnya dibuka: ekspedisi yang direncanakan sales, atau truk dan sopir terakhir gudang ini. */
-export function isianAwal(susun) {
-  if (susun?.kurir?.jenis === "ekspedisi") return { ...KOSONG, mode: "expedition", ekspedisi_id: susun.kurir.ekspedisi_id || "", service_level: susun.kurir.layanan || "" };
+/** Yang sudah terpilih saat layarnya dibuka, atau sesudah `mode` lain dipilih: ekspedisi yang direncanakan sales, atau truk dan sopir terakhir
+ *  gudang ini. */
+export function isianAwal(susun, mode = caraRencana(susun)) {
+  if (mode === "diambil") return { ...KOSONG, mode };
+  if (mode === "expedition") return { ...KOSONG, mode, ekspedisi_id: susun?.kurir?.ekspedisi_id || "", service_level: susun?.kurir?.layanan || "" };
   const t = susun?.terakhir;
   return t && !t.halangan ? { ...KOSONG, vehicle_id: t.vehicle_id || "", vehicle_plate: t.vehicle_plate || "", driver_user_id: t.driver_user_id || "", driver_name: t.driver_name || "" } : KOSONG;
 }
@@ -50,7 +52,10 @@ export default function useKirim({ st, orderId, lingkup, user, onBerubah }) {
     setSibuk(false);
   };
   const pindai = (id) => { setMulaiPindai(true); setUbahan((x) => ({ ...(mulaiPindai ? x : {}), [id]: true })); };
-  const permintaan = () => ({ url: alamatKirim(orderId), data: { roll_ids: naik.map((r) => r.id), ...(st?.susun && !st.terhenti ? { truk: isian } : {}) },
+  // Yang memang direncanakan diambil pelanggan tidak menyusun apa pun, jadi tidak meminta wewenang logistik.
+  const susun = Boolean(st?.susun) && !st.terhenti && (st.perlu_truk || (isian.mode !== "diambil" && bolehSusunTruk(user)));
+  const pengangkut = () => ({ ...isian, baru: Boolean(isian.baru), ikut: isian.baru ? "" : perjalananTruk(st, isian).sama?.id || "" });
+  const permintaan = () => ({ url: alamatKirim(orderId), data: { roll_ids: naik.map((r) => r.id), ...(susun ? { truk: pengangkut() } : {}) },
     params: { ...lingkup, ...(st?.terhenti?.perjalanan_id || pj ? { perjalanan_id: st?.terhenti?.perjalanan_id || pj } : {}) } });
   return { isian, setIsian, semua, naik, lokal, belumDicek, terkunci, ubah, pindai, sibuk, galat, setGalat, permintaan, lanjut: Boolean(st?.terhenti) };
 }

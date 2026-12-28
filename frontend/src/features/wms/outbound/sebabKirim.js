@@ -29,7 +29,7 @@ export function sebabBelumBolehKirim({ task, cekMuat, naik, isian, user }) {
   // hasil yang tidak memuat satu pun roll ini tidak berlaku baginya: syarat biasa (label) yang dipakai, sama dengan server
   const h = lolos && rolls.length > 0 && susulan.length === rolls.length ? null : h0;
   const tanpaTag = saring(cekMuat.untagged_rolls);
-  if (!h) return tanpaTag.length ? `${tanpaTag.length} roll belum bertag: ${tanpaTag.slice(0, 5).join(", ")}. Pasang tagnya atau jalankan cek muat.` : "";
+  if (!h) return tanpaTag.length ? `${tanpaTag.length} roll belum bertag: ${tanpaTag.slice(0, 5).join(", ")}. Pasang tagnya, atau minta izin kirim.` : "";
   if (lolos && susulan.length) return `${susulan.length} roll diambil sesudah cek muat dan izinnya: ${susulan.slice(0, 5).join(", ")}. Cek muat lagi atau minta izin baru.`;
   const lengkap = !(h.missing?.length || h.extra?.length || h.untagged_unresolved?.length);
   if (["clean", "override"].includes(h.result) || (h.result === "simulated" && lengkap && cekMuat.rfid_simulation)) return "";

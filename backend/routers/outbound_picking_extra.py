@@ -70,6 +70,29 @@ async def generate_surat_jalan(order_id: str, request: Request, warehouse_id: st
     return RedirectResponse(f"/api/pdf/render/delivery_note/{order_id}?format=html&download=false", status_code=307)
 
 
+class MintaIzinIn(BaseModel):
+    warehouse_id: str = Field("", max_length=100)
+    rencana_id: str = Field("", max_length=100)
+    perjalanan_id: str = Field("", max_length=100)
+    roll_ids: List[str] = Field(..., min_length=1, max_length=5000)
+
+
+@router.post("/outbound/so/{order_id}/loading-check/minta-izin")
+async def minta_izin_muat(order_id: str, payload: MintaIzinIn, request: Request) -> Dict[str, Any]:
+    """PP-03 — orang gudang tanpa wewenang meminta izin mengirim roll yang belum bertag atau belum dicek muat. Izinnya sendiri tetap lewat
+    `loading-check/override`."""
+    actor = await require_permission(request, "wms", "update")
+    so = await db.sales_orders.find_one({"id": order_id}, proyeksi_pagar("sales_orders", "number"))
+    if not so:
+        raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan")
+    ctx = await entity_ctx(request)
+    await pastikan_akses(so, "sales_orders", ctx)
+    from routers.outbound_picking import _gudang_muat
+    wid = await _gudang_muat(ctx, payload.warehouse_id, order_id=order_id, aksi="memuat barang dari gudang ini") or ""
+    from services import izin_muat
+    return await izin_muat.minta(order_id, wid, payload.rencana_id, payload.perjalanan_id, payload.roll_ids, actor)
+
+
 class KabarSiapIn(BaseModel):
     warehouse_id: str = Field("", max_length=100)
     rencana_id: str = Field("", max_length=100)

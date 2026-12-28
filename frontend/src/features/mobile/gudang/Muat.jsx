@@ -13,12 +13,12 @@ import ErrorNotice from "../../../components/ErrorNotice";
 import { apiErrorText } from "../../../utils/apiError";
 import { notifySuccess } from "../../../utils/feedback";
 import { formatQty } from "../../../utils/formatters";
-import { langkahBerikutnya } from "../../wms/muat/KirimMuatan";
+import { AksiSuratJalan, langkahBerikutnya } from "../../wms/muat/KirimMuatan";
+import MintaIzin from "../../wms/muat/MintaIzin";
 import DaftarRollMuat from "../../wms/muat/DaftarRollMuat";
 import TrukKirim from "../../wms/muat/TrukKirim";
 import useKirim from "../../wms/muat/useKirim";
 import { offlinePost } from "../../../utils/offlineQueue";
-import SuratJalanMuatanList from "../../logistics/SuratJalanMuatanList";
 import { PrintRfidButton } from "../../rfid/PrintRfidDialog";
 import { LIVE_TOPICS_WMS } from "../../wms/liveWmsTopics";
 import { kirimanTugas, rincianKirim } from "../../wms/SaringanKerja";
@@ -47,12 +47,12 @@ export function kalimatCek(h, simulasi = false, susulan = []) {
     .filter(Boolean).join(", ") || "Cek muat belum cocok." };
 }
 
-/** Penolakan berangkat karena cek muat atau label: kalimat server untuk kantor diganti kalimat gudang. Sebab lain (bayar, mutu) apa adanya. */
+/** Penolakan berangkat karena cek muat atau label: kalimat server diganti kalimat yang menyebut rollnya. Sebab lain (bayar, mutu) apa adanya. */
 export function kalimatDitolak(teks, d = {}) {
-  if (!/Loading Check|bertag/i.test(teks)) return teks;
+  if (!/cek muat|bertag/i.test(teks)) return teks;
   const n = (d.untagged_rolls || []).length;
   if (d.last_result) return `Belum boleh berangkat. ${kalimatCek(d.last_result, d.rfid_simulation, d.roll_susulan).teks}`;
-  return n ? `Belum boleh berangkat. ${n} roll belum bertag: cetak labelnya, atau minta Admin Gudang mengecek muatannya.` : "Belum boleh berangkat. Cek dulu roll yang naik ke truk.";
+  return n ? `Belum boleh berangkat. ${n} roll belum bertag: cetak labelnya, atau minta izin kirim.` : "Belum boleh berangkat. Cek dulu roll yang naik ke truk.";
 }
 
 export default function Muat({ muatan, user, buka, onTutup, onBerubah }) {
@@ -146,8 +146,9 @@ export default function Muat({ muatan, user, buka, onTutup, onBerubah }) {
   };
   const berangkat = async () => {
     const lain = k.semua.length - naik.length;
-    const dengan = truk ? namaTruk(truk) : d.susun ? [isian.vehicle_plate, isian.driver_name].filter(Boolean).join(" · ") : "";
-    if (!k.lanjut && !(await askConfirm({ title: `Kirim ${naik.length} roll ini?`, message: `${panjangRoll(naik)}${dengan ? ` dengan truk ${dengan}` : ""}. Surat jalan langsung dibuat, isinya roll ini saja.${lain ? ` ${lain} roll lain tetap di gudang.` : ""}`, confirmLabel: `Kirim ${naik.length} roll` }))) return;
+    const dengan = truk ? ` dengan truk ${namaTruk(truk)}` : !d.susun ? "" : isian.mode === "diambil" ? ", diserahkan ke pelanggan di gudang" : isian.mode === "expedition" ? " lewat ekspedisi"
+      : ` dengan truk ${[isian.vehicle_plate, isian.driver_name].filter(Boolean).join(" · ")}`;
+    if (!k.lanjut && !(await askConfirm({ title: `Kirim ${naik.length} roll ini?`, message: `${panjangRoll(naik)}${dengan}. Surat jalan langsung dibuat, isinya roll ini saja.${lain ? ` ${lain} roll lain tetap di gudang.` : ""}`, confirmLabel: `Kirim ${naik.length} roll` }))) return;
     const m = k.permintaan();
     const r = await jalan("berangkat", () => offlinePost(m.url, m.data, { params: m.params, label: `Kirim ${t.order_number || "muatan"}` }));
     if (!r) return;
@@ -160,12 +161,11 @@ export default function Muat({ muatan, user, buka, onTutup, onBerubah }) {
       <Subhalaman judul="Surat jalan terbit" onTutup={onTutup} testId="hp-muat-selesai">
         <div className="m-card space-y-2 p-4 text-center"><CheckCircle2 size={40} className="mx-auto text-kn-success-text" aria-hidden="true" />
           <p className="kn-hp-title" data-testid="hp-muat-sj">Surat jalan {sj.shipment_no}</p><p className="kn-hp-support">{formatQty(sj.qty)} {sj.unit} untuk {t.customer_name || t.order_number}</p></div>
-        <SuratJalanMuatanList orderId={t.order_id} warehouseId={gudang} currentUser={user} testId="hp-muat-cetak" />
-        {sj.shipments?.[0]?.perjalanan_id ? <>
-          <p className="kn-hp-info text-center" data-testid="hp-muat-perjalanan">{langkahBerikutnya(sj)}</p>
-          {sj.shipments[0].logistics_id && can(user?.permissions, "logistics", "update") && <Button jenis="utama" className="btn-touch btn-primary-cta w-full" icon={Truck} onClick={() => buka("pengiriman", { ref: { id: sj.shipments[0].logistics_id } })} testId="hp-muat-lanjut">Foto muat dan Berangkat</Button>}
-        </> : can(user?.permissions, "logistics", "manage") && <Button jenis="utama" className="btn-touch btn-primary-cta w-full" icon={Truck} onClick={() => buka("pengiriman", { shipment_id: sj.shipments?.[0]?.id })} testId="hp-muat-pengiriman">Buat pengiriman</Button>}
-        <Button className="btn-touch w-full" onClick={onTutup} testId="hp-muat-kembali">Kembali ke daftar</Button>
+        <div data-testid="hp-muat-cetak"><AksiSuratJalan hp hasil={sj} user={user} /></div>
+        <p className="kn-hp-info" data-testid="hp-muat-perjalanan">{langkahBerikutnya(sj)}</p>
+        {sj.shipments?.[0]?.perjalanan_id ? sj.shipments[0].logistics_id && can(user?.permissions, "logistics", "update") && <Button className="btn-touch w-full" icon={Truck} onClick={() => buka("pengiriman", { ref: { id: sj.shipments[0].logistics_id } })} testId="hp-muat-lanjut">Foto muat dan Berangkat</Button>
+          : can(user?.permissions, "logistics", "manage") && <Button className="btn-touch w-full" icon={Truck} onClick={() => buka("pengiriman", { shipment_id: sj.shipments?.[0]?.id })} testId="hp-muat-pengiriman">Buat pengiriman</Button>}
+        <Button jenis="teks" className="btn-touch w-full" onClick={onTutup} testId="hp-muat-kembali">Kembali ke daftar</Button>
       </Subhalaman>
     );
   }
@@ -183,11 +183,12 @@ export default function Muat({ muatan, user, buka, onTutup, onBerubah }) {
       {d.wajib_cek && !terakhir && <p className="kn-hp-info" data-testid="hp-muat-wajib">Gudang ini mewajibkan cek muat. Roll yang dibaca saat naik truk itulah yang dikirim.</p>}
       {terakhir && <p className={`notice-bar ${terakhir.baik ? "success" : "warning"}`} data-testid="hp-muat-hasil">{terakhir.teks}</p>}
       {d.gate_out_reason && <p className="notice-bar warning">Alat baca di pintu sedang tidak jalan. Cek muat wajib dipakai.</p>}
-      {belumTag.length > 0 && !terakhir?.baik && <p className="kn-hp-info" data-testid="hp-muat-belum-tag">{belumTag.length} roll belum bertag: {belumTag.slice(0, 5).join(", ")}{belumTag.length > 5 ? `, dan ${belumTag.length - 5} lagi` : ""}. Cetak labelnya sebelum berangkat.</p>}
+      {belumTag.length > 0 && !terakhir?.baik && <p className="kn-hp-info" data-testid="hp-muat-belum-tag">{belumTag.length} roll belum bertag: {belumTag.slice(0, 5).join(", ")}{belumTag.length > 5 ? `, dan ${belumTag.length - 5} lagi` : ""}. Cetak labelnya, atau minta izin kirim.</p>}
       {belumTag.length > 0 && !terakhir?.baik && <CetakLabelMuatan tugas={muatan.tugas} nomor={belumTag} onSelesai={() => cek.muat({ quiet: true })} />}
       {d.rfid_simulation && belumTag.length > 0 && <Button className="btn-touch w-full" sibuk={sibuk === "tag"} onClick={() => jalan("tag", () => axios.post(`${API}${dasar}/simulate-tags`, { warehouse_id: gudang }))} testId="hp-muat-tag-latihan">Buat label latihan</Button>}
       <Button className="btn-touch w-full" icon={ScanLine} sibuk={sibuk === "cek"} disabled={Boolean(qcSebab && d.qc.tahan_muat)} onClick={mulai} testId="hp-muat-cek-mulai">{terakhir ? "Cek muat lagi" : "Cek roll saat naik truk"}</Button>
       {!terakhir?.baik && izin("approve") && (d.rolls || []).length > 0 && <Button jenis="teks" className="btn-touch w-full" sibuk={sibuk === "setuju"} onClick={setujui} testId="hp-muat-setujui">Setujui tanpa cek muat</Button>}
+      {!terakhir?.baik && !izin("approve") && (d.wajib_cek || belumTag.length > 0 || terakhir) && <MintaIzin hp st={d} orderId={t.order_id} lingkup={lingkup} rolls={naik.length ? naik : d.rolls || []} onBerubah={() => cek.muat({ quiet: true })} testId="hp-muat-minta-izin" />}
     </section>);
   const tombol = k.lanjut ? `Lanjutkan surat jalan ${naik.length} roll`
     : tertahan ? `${tertahan} roll ditolak` : qcSebab ? "Menunggu hasil QC" : d.pilih_truk ? "Pilih truknya dulu" : d.sj_terbit?.length ? "Sudah dikirim" : sebabTruk.startsWith("Menunggu") ? "Menunggu logistik" : d.potongan_belum_diterima?.length ? "Menunggu Admin Cutting"
@@ -198,7 +199,7 @@ export default function Muat({ muatan, user, buka, onTutup, onBerubah }) {
       {memilih && <KotakPindai testId="hp-muat-naikkan" terus onKode={k.lokal ? pindaiLokal : naikkan.terima} sibuk={naikkan.sibuk} hasil={k.lokal ? hasil : naikkan.hasil} />}
       <div className="m-card space-y-3 p-3">
         <p className="kn-hp-title">{t.customer_name || t.order_number}</p>
-        <Rinci isi={[["Pesanan", t.customer_name && t.order_number], ["Gudang", t.warehouse_name], ...rincianKirim(truk ? { ...t, pengantar: namaTruk(truk) } : t).filter(([k_]) => k_ !== "Kurir" || !d.susun)]} />
+        <Rinci isi={[["Pesanan", t.customer_name && t.order_number], ["Gudang", t.warehouse_name], ...rincianKirim(t).filter(([k_]) => k_ !== "Kurir" || !(d.susun || d.truk?.length))]} />
         {(sesi || d.pilih_truk || d.sj_terbit?.length > 0) && <div className="space-y-1 border-t border-kn-divider pt-2">
           {muatan.tugas.map((x) => <p key={x.id} className="flex justify-between gap-2 kn-hp-info"><span className="min-w-0 break-words">{x.product_name}</span><b className="shrink-0 tabular-nums">{formatQty(jumlahMuat(x, truk))} {x.unit}</b></p>)}
         </div>}
@@ -206,7 +207,7 @@ export default function Muat({ muatan, user, buka, onTutup, onBerubah }) {
       <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="hp-muat-galat" />
       <ErrorNotice message={k.galat} onDismiss={() => k.setGalat("")} testId="hp-muat-isi-galat" />
       {k.lanjut && <p className="notice-bar warning" data-testid="hp-muat-terhenti"><span>Surat jalan untuk {naik.length} roll ini berhenti di tengah. Tekan Lanjutkan untuk menyelesaikannya.</span></p>}
-      {cek.data && !k.lanjut && !sendiri && (d.perlu_truk || d.truk?.length > 0) && <section className="m-card space-y-2 p-3" data-testid="hp-muat-truk"><h3 className="kn-hp-title">Truk</h3>
+      {cek.data && !k.lanjut && !sendiri && (d.susun || d.perlu_truk || d.truk?.length > 0) && <section className="m-card space-y-2 p-3" data-testid="hp-muat-truk"><h3 className="kn-hp-title">{d.susun ? "Dikirim dengan" : "Truk"}</h3>
         {d.sj_terbit?.length > 0 ? <p className="kn-hp-info" data-testid="hp-muat-terbit">Surat jalan {d.sj_terbit.join(", ")} untuk {truk ? namaTruk(truk) : "truk ini"} sudah terbit.</p>
           : <TrukKirim hp st={d} isian={isian} setIsian={k.setIsian} orderId={t.order_id} lingkup={lingkup} user={user} onTruk={(id) => { setPj(id); segar(); }} testId="hp-muat-isi" />}</section>}
       {qcSebab && (

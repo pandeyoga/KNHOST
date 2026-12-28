@@ -112,7 +112,8 @@ test("belum masuk perjalanan: truk terakhir gudang ini terpilih, satu tombol men
   mockPost.mockResolvedValue({ data: { shipment_no: "SJ-48", qty: 50, unit: "yard", shipments: [{ id: "sj1", perjalanan_id: "p7", logistics_id: "l7" }], surat_jalan: [{ perjalanan_id: "p7", perjalanan_nomor: "JLN-7" }] } });
   const buka = jest.fn(); const task = { ...SATU, kiriman_ke: undefined };
   await pasang(<Muat muatan={{ tugas: [task] }} user={petugas({ logistics: ["*"] })} buka={buka} onTutup={() => {}} />);
-  expect(q("hp-muat-isi-terpilih").textContent).toBe("D 77 UJ · Pak Uji"); expect(q("hp-muat-berangkat").textContent).toBe("Kirim 2 roll");
+  expect([...q("hp-muat-isi-terpilih").children].map((x) => x.textContent)).toEqual(["Pak Uji", "D 77 UJ"]);      // dua baris: tidak ada yang terpotong
+  expect(q("hp-muat-berangkat").textContent).toBe("Kirim 2 roll");
   await klik("hp-muat-berangkat");
   expect(mockPost.mock.calls[0][1]).toMatchObject({ roll_ids: ["r3", "r4"], truk: { vehicle_plate: "D 77 UJ", driver_name: "Pak Uji" } });
   expect(q("hp-muat-perjalanan").textContent).toMatch(/foto muat.*Berangkat.*JLN-7/); expect(q("hp-muat-pengiriman")).toBeNull();

@@ -7,7 +7,10 @@ import { isSirenMuted, setSirenMuted, playSiren } from "../utils/sirenAlarm";
 const SEVERITY_ICON = { warning: AlertTriangle, critical: AlertTriangle, info: Info };
 // G2-C1 Fase 0 (audit 06 P7) — "Setujui" langsung dari lonceng = izin pintu endpoint-nya (server tetap menilai jenjang
 // Aturan Persetujuan & kontrol dua orang, lalu menolak berkalimat). Dulu peringkat nama peran / daftar nama peran.
-const APPROVE_PERMS = { po_approve: ["purchase_order", "approve"], vendor_bill_approve: ["vendor_bill", "approve"] };
+const APPROVE_PERMS = { po_approve: ["purchase_order", "approve"], vendor_bill_approve: ["vendor_bill", "approve"], izin_muat: ["wms", "approve"] };
+/** Aksi yang bisa diputus langsung dari lonceng, beserta tulisan tombolnya. */
+export const AKSI_LONCENG = { po_approve: "Setujui", vendor_bill_approve: "Setujui", izin_muat: "Beri izin" };
+const KETERANGAN_AKSI = { po_approve: "Setujui PO langsung", vendor_bill_approve: "Setujui tagihan langsung", izin_muat: "Izinkan roll yang disebut dikirim tanpa cek muat" };
 export const canActOn = (perms, actionType = "") => {
   const p = APPROVE_PERMS[actionType];
   return !!p && can(perms, p[0], p[1]);
@@ -39,6 +42,9 @@ export const TYPE_LABEL = {
   // PS-21 — notifikasi operasional baru
   po_arrival: "Barang PO datang",
   backorder_ready: "Barang Pending siap",
+  barang_siap_dikirim: "Barang siap, belum ada truknya",   // PP-03
+  izin_muat: "Izin kirim diminta",
+  izin_muat_diberikan: "Izin kirim diberikan",
   roll_ditolak: "Roll pesanan ditolak",   // G3-C — roll yang dipesan atau disisihkan ditolak MD Quality/QC
   pasokan_gugur: "Pasokan pesanan berkurang",   // G5-B — kedatangan yang dijanjikan ke pesanan ini tidak jadi memenuhinya
   ar_due_soon: "Piutang mendekati jatuh tempo",
@@ -246,7 +252,7 @@ export default function NotificationCenter({
             )}
             {filtered.map((n) => {
               const Icon = n.type === "escalation" ? ArrowUpCircle : (SEVERITY_ICON[n.severity] || Info);
-              const canApprove = ["po_approve", "vendor_bill_approve"].includes(n.action_type) && !n.read &&
+              const canApprove = Boolean(AKSI_LONCENG[n.action_type]) && !n.read &&
                 onApprove && canActOn(currentUserPermissions, n.action_type);
               return (
                 <div
@@ -301,12 +307,12 @@ export default function NotificationCenter({
                         <button
                           data-testid={`notif-approve-${n.id}`}
                           className="notif-approve-button"
-                          title={n.action_type === "vendor_bill_approve" ? "Setujui tagihan langsung" : "Setujui PO langsung"}
+                          title={KETERANGAN_AKSI[n.action_type]}
                           disabled={approving === n.id}
                           onClick={(e) => handleApprove(e, n)}
                         >
                           {approving === n.id ? <Loader2 size={12} className="animate-spin" /> : <CheckCircle2 size={12} />}
-                          {approving === n.id ? "Memproses..." : "Setujui"}
+                          {approving === n.id ? "Memproses..." : AKSI_LONCENG[n.action_type]}
                         </button>
                       )}
                     </div>

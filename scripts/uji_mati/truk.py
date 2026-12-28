@@ -378,8 +378,8 @@ def berubah(apa, cara, dari, sampai):
         else:
             kena, z, log = bunuh(k, m, p, b, **kw)
             y = None
-            if kena:      # kunci pesanan lepas sendiri 60 detik sesudah servernya mati
-                mdb.order_work_locks.delete_many({"_id": c["so"]})
+            if kena:      # kunci pesanan dan truknya lepas sendiri 60 detik sesudah servernya mati
+                mdb.order_work_locks.delete_many({"_id": {"$in": [c["so"], *mdb.order_work_locks.distinct("_id", {"_id": {"$regex": "^truk:"}})]}})
                 y = sela()
         if not kena:
             c["naik"] = di_pesanan(c)
@@ -415,7 +415,7 @@ def berubah(apa, cara, dari, sampai):
 
 # ── truk yang sama = satu perjalanan ───────────────────────────────────────────────────────────────────────────────────
 def plat_baru():
-    return {**TRUK, "vehicle_plate": f"D {acak.randint(1000, 9999)} {''.join(acak.choice('ABCDEFGHKLMNPRSTUVWXYZ') for _ in range(3))}"}
+    return {**TRUK, "vehicle_plate": f"D {uuid.uuid4().hex[:10].upper()}"}
 
 
 def perjalanan(truk):

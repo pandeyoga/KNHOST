@@ -47,7 +47,7 @@ async def truk(order: Dict[str, Any], rencana_id: str, warehouse_id: str = "") -
     async for p in db.perjalanan_kirim.find({"status": "disusun", "muatan": {"$elemMatch": {"order_id": order["id"], "rencana_id": rencana_id}}},
                                             {"_id": 0, "timeline": 0, "photos": 0}).sort("number", 1):
         m = next(x for x in p["muatan"] if x["order_id"] == order["id"] and x["rencana_id"] == rencana_id)
-        out.append({"perjalanan_id": p["id"], "number": p["number"], "armada": sebut(p), "tanggal": p.get("tanggal") or "", "baris": m.get("baris") or [],
+        out.append({"perjalanan_id": p["id"], "number": p["number"], "armada": sebut(p), "plat": p.get("vehicle_plate") or "", "pengemudi": p.get("driver_name") or p.get("courier_name") or "", "tanggal": p.get("tanggal") or "", "baris": m.get("baris") or [],
                     "roll": m.get("roll") or {}, "kirim_ulang": m.get("kirim_ulang") or [], "terbit": False})
     if warehouse_id and out:
         sudah = {s["perjalanan_id"] for s in await terbit(order["id"], rencana_id, [t["perjalanan_id"] for t in out]) if s.get("daftar_truk") and s.get("warehouse_id") == warehouse_id}
@@ -183,7 +183,7 @@ def pilih_truk(r: Dict[str, Any], semua: List[Dict[str, Any]], perjalanan_id: st
 
 
 def ringkas_truk(semua: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    return [{**{k: t[k] for k in ("perjalanan_id", "number", "armada", "tanggal")}, "terbit": bool(t.get("terbit"))} for t in semua]
+    return [{**{k: t[k] for k in ("perjalanan_id", "number", "armada", "plat", "pengemudi", "tanggal")}, "terbit": bool(t.get("terbit"))} for t in semua]
 
 
 async def pemegang(roll_ids: Iterable[str]) -> Dict[str, Dict[str, Any]]:

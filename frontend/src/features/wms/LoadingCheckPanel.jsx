@@ -15,6 +15,7 @@ import { formatDateTime } from "../../utils/formatters";   // FIX-8 (G-OUT-01) �
 import { canCurrent } from "../../config/roles";
 import { useLive, useLoadTurn } from "../../hooks/useLiveList";   // DS-T9 — data seketika
 import { LIVE_TOPICS_WMS } from "./liveWmsTopics";
+import MintaIzin from "./muat/MintaIzin";
 import { lingkupMuat } from "./muat/muatTruk";
 import RollDitolak from "./RollDitolak";   // G3-C — roll yang ditolak MD Quality/QC sesudah disiapkan
 import LoadingCheckRadio, { excludedCount, rejectedCount } from "./LoadingCheckRadio";   // DS-T21 — jangkauan & bacaan dikeluarkan
@@ -194,7 +195,7 @@ export const LoadingCheckPanel = ({ orderId, soNumber, warehouseId, rencanaId = 
             <Button testId="lc-override" disabled={busy || overrideReason.trim().length < 5} onClick={override}>Izinkan kirim {diminta.length} roll</Button>
             <p data-testid="lc-override-rolls" className="w-full text-fs-13 text-kn-text-2">Izin hanya untuk {diminta.slice(0, 8).map((r) => r.roll_no).join(", ")}{diminta.length > 8 ? `, dan ${diminta.length - 8} lagi` : ""}. Roll yang diambil sesudahnya perlu izin baru.</p>
           </>) : (
-            <span data-testid="lc-override-hint" className="text-fs-13 text-kn-text-2">Tidak bisa dipindai? Minta izin Kepala Gudang atau Manajer.</span>
+            <MintaIzin st={st} orderId={orderId} lingkup={lingkup} rolls={diminta} onBerubah={loadStatus} testId="lc-minta-izin" />
           )}
         </div>
       ) : (

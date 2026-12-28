@@ -246,3 +246,41 @@ async def test_diambil_pelanggan_tanpa_truk_dan_bisa_kembali_ke_truk(klien, db, 
     assert not lihat["perlu_truk"] and lihat["susun"]["kurir"]["jenis"] == "kurir_pelanggan"
     x = await _kirim(klien, d, so["id"], ids[1:], truk=_truk("D 50 KM"))
     assert x.status_code == 200 and x.json()["surat_jalan"][0]["perjalanan_nomor"], x.text
+
+
+# ── butir 7: izin kirim diminta dari gudang dan diberikan dari notifikasi ─────────────────────────────────────────────
+async def test_izin_kirim_diminta_lalu_diberikan_dari_notifikasi(klien, db, d, akun, sesi):
+    so, ids = await _siap(klien, db, d, "Minta Izin", 50, 52)
+    tag = (await db.inventory_rolls.find_one({"id": ids[0]}))["rfid_tag_id"]
+    await db.rfid_tags.update_one({"id": tag}, {"$set": {"status": "retired"}})
+    nomor = (await db.inventory_rolls.find_one({"id": ids[0]}))["roll_no"]
+    x = await _kirim(klien, d, so["id"], ids, truk=_truk("D 60 IZ"))
+    assert x.status_code == 400 and nomor in x.text and "minta izin kirim" in x.text and "Loading Check" not in x.text and "override" not in x.text
+    url = f"/api/outbound/so/{so['id']}/loading-check"
+    isi = {"warehouse_id": d["wid"], "roll_ids": ids}
+    r = await klien.post(f"{url}/override", headers=d["h_gdg"], json={**isi, "reason": "dicek manual"})
+    assert r.status_code == 403, "petugas gudang tidak mengizinkan sendiri"
+    r = await klien.post(f"{url}/minta-izin", headers=d["h_gdg"], json=isi)
+    assert r.status_code == 200 and r.json()["penerima"] >= 1, r.text
+    kabar = [n async for n in db.notifications.find({"type": "izin_muat", "doc_id": so["id"]})]
+    assert kabar and all(n["action_type"] == "izin_muat" and nomor in n["body"] and "1 di antaranya belum bertag" in n["body"] for n in kabar)
+    assert d["gdg"]["id"] not in {n["recipient_user"] for n in kabar}
+    # ditekan lagi sebelum dibaca: tidak menumpuk
+    assert (await klien.post(f"{url}/minta-izin", headers=d["h_gdg"], json=isi)).json()["penerima"] == r.json()["penerima"]
+    assert await db.notifications.count_documents({"type": "izin_muat", "doc_id": so["id"]}) == len(kabar)
+    # yang berwenang memberi izin dari notifikasinya: rollnya dibaca dari muatan yang disebut notifikasi itu
+    oid, wid, rid, pj = kabar[0]["action_id"].split(":")
+    lihat = await pk.layar_muat(klien, d, oid)
+    assert {z["id"] for z in lihat["minta_izin"]["rolls"]} == set(ids) and lihat["minta_izin"]["oleh"]
+    r = await klien.post(f"{url}/override", headers=d["adm"], json={"warehouse_id": wid, "rencana_id": rid, "perjalanan_id": pj, "roll_ids": [z["id"] for z in lihat["minta_izin"]["rolls"]], "reason": "labelnya menyusul"})
+    assert r.status_code == 200, r.text
+    assert (await pk.layar_muat(klien, d, oid))["minta_izin"] is None and not await db.notifications.count_documents({"type": "izin_muat", "doc_id": so["id"], "read": False})
+    jawab = await db.notifications.find_one({"type": "izin_muat_diberikan", "recipient_user": d["gdg"]["id"]})
+    assert so["number"] in jawab["title"] and "2 roll" in jawab["body"] and "labelnya menyusul" in jawab["body"]
+    assert (await _kirim(klien, d, so["id"], ids, truk=_truk("D 60 IZ"))).status_code == 200
+
+
+async def test_minta_izin_untuk_roll_yang_bukan_muatannya_ditolak(klien, db, d):
+    so, ids = await _siap(klien, db, d, "Izin Salah", 50)
+    r = await klien.post(f"/api/outbound/so/{so['id']}/loading-check/minta-izin", headers=d["h_gdg"], json={"warehouse_id": d["wid"], "roll_ids": [*ids, "roll_entah"]})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "DAFTAR_BERUBAH" and not await db.notifications.count_documents({"type": "izin_muat", "doc_id": so["id"]})

@@ -42,15 +42,41 @@ export function kelompokBarang(st, naik, namaBarang = {}) {
       jumlah: ikut.length, panjang: Math.round(ikut.reduce((n, r) => n + Number(r.panjang || 0), 0) * 100) / 100, jatah: st?.jatah?.[pid] };
   }).sort((a, b) => a.nama.localeCompare(b.nama, "id"));
 }
-/** "4 dari 5 roll, 527,16 dari 658,49 yard"; tanpa jatah truk: "4 dari 5 roll, 527,16 yard". */
-export const jumlahKelompok = (k) => `${k.jumlah === k.rolls.length ? k.jumlah : `${k.jumlah} dari ${k.rolls.length}`} roll, ${formatQty(k.panjang)}${k.jatah != null ? ` dari ${formatQty(k.jatah)}` : ""} ${k.satuan}`.trim();
+/** Kalimat di kepala kelompok: yang tercentang, dibandingkan jatah truknya, lalu yang tidak ikut. Mis. "3 roll, 270 meter, sesuai jatah truk ini.
+ *  2 roll lain tidak ikut." Panjang roll tidak pernah persis, jadi selisih di bawah satu roll disebut angkanya, bukan "kurang". */
+export function jumlahKelompok(k) {
+  const lain = k.rolls.length - k.jumlah;
+  const jatah = k.jatah == null ? "" : Math.abs(k.jatah - k.panjang) < 0.01 ? ", sesuai jatah truk ini" : `, jatah truk ini ${formatQty(k.jatah)} ${k.satuan}`.trimEnd();
+  if (!k.jumlah) return `Belum ada yang dicentang dari ${k.rolls.length} roll${k.jatah == null ? "" : jatah}.`;
+  return `${`${k.jumlah} roll, ${formatQty(k.panjang)} ${k.satuan}`.trim()}${jatah}.${lain ? ` ${lain} roll lain tidak ikut.` : ""}`;
+}
+
+/** Tiga pilihan pertama di layar Kirim. Kuncinya = `mode` yang dikirim ke server. */
+export const CARA_KIRIM = [{ key: "own_fleet", label: "Truk sendiri" }, { key: "expedition", label: "Ekspedisi" }, { key: "diambil", label: "Diambil pelanggan" }];
+/** Pilihan awal menurut kurir yang direncanakan sales. */
+export const caraRencana = (susun) => ({ ekspedisi: "expedition", kurir_pelanggan: "diambil" }[susun?.kurir?.jenis] || "own_fleet");
+
+const plat = (v) => String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+const nama = (v) => String(v || "").trim().toLowerCase().replace(/\s+/g, " ");
+const sopirSama = (p, i) => (p.driver_user_id && i.driver_user_id ? p.driver_user_id === i.driver_user_id : nama(p.driver_name) === nama(i.driver_name));
+/** Perjalanan hari ini dari gudang ini dengan truk yang sama dan belum berangkat → `{ sama, sopirLain }`. `sama` (truk dan sopirnya sama) diikuti
+ *  kiriman ini; aturannya sama dengan server (`perjalanan_service.truk_sama`). */
+export function perjalananTruk(st, isian) {
+  if (isian?.mode !== "own_fleet" || !plat(isian.vehicle_plate)) return {};
+  const ada = (st?.susun?.perjalanan || []).filter((p) => plat(p.vehicle_plate) === plat(isian.vehicle_plate));
+  const sama = ada.find((p) => sopirSama(p, isian));
+  return sama ? { sama } : { sopirLain: ada[0] };
+}
+/** "Ikut JLN-00316, 1 pesanan sudah di truk ini." */
+export const kalimatIkut = (p) => `Ikut ${p.number}, ${[p.pesanan ? `${p.pesanan} pesanan sudah di truk ini` : "", p.pesanan_ini ? "barang lain dari pesanan ini juga di sana" : ""].filter(Boolean).join(", dan ") || "truknya belum berangkat"}.`;
 
 /** Truk yang belum disebut atau belum lengkap; "" = lengkap. `isian` = pilihan di layar untuk kiriman yang belum punya truk. */
 export function sebabTruk(st, isian, user) {
   if (st?.pilih_truk) return "Kiriman ini dibagi ke beberapa truk. Pilih truknya dulu.";
-  if (!st?.perlu_truk) return "";
-  if (!bolehSusunTruk(user)) return "Menunggu bagian logistik menyusun perjalanannya.";
+  if (!st?.perlu_truk && (!st?.susun || !isian || isian.mode === "diambil")) return "";
+  if (!bolehSusunTruk(user)) return st.perlu_truk ? "Menunggu bagian logistik menyusun perjalanannya." : "";
   if (!isian) return "Pilih truknya dulu.";
+  if (isian.mode === "diambil") return "";
   if (isian.mode === "expedition") return isian.ekspedisi_id ? "" : "Pilih ekspedisinya dulu.";
   if (!isian.vehicle_id && !String(isian.vehicle_plate || "").trim()) return "Pilih atau ketik truknya dulu.";
   return isian.driver_user_id || String(isian.driver_name || "").trim() ? "" : "Pilih atau ketik nama sopirnya dulu.";

@@ -9,9 +9,9 @@ import StatusBadge from "../../components/StatusBadge";
 import ESignModal from "./ESignModal";
 import PratinjauDokumen from "./PratinjauDokumen";
 import WhatsAppModal from "./WhatsAppModal";
-import { unduhPdf } from "./cetakDokumen";
+import { cetakPdf, unduhPdf } from "./cetakDokumen";
 import { docTypeAccess, fetchDocTypes, renderErrorText, userKeyOf } from "./docTypesAccess";
-import { Eye, Download, PenLine, MessageCircle } from "lucide-react";
+import { Eye, Download, PenLine, MessageCircle, Printer } from "lucide-react";
 
 export default function DocumentActionsBar({
   docType, sourceId, entityId, number, label: labelProp,
@@ -20,10 +20,14 @@ export default function DocumentActionsBar({
   // UAT 24 Okt (audit UI tahap 2, permintaan G4-15 & G5-50) — dokumen batal tidak ditawari Kirim WA / Tanda Tangan.
   // `hideWhatsapp` / `hideEsign` eksplisit; `status` batal (cancelled/void/rejected/expired) menyembunyikan keduanya.
   hideWhatsapp = false, hideEsign = false, status = "",
+  // PP-03 — dokumen baru terbit: "Cetak <nama>" jadi tombol utama, disusul Unduh dan Kirim WhatsApp dengan tulisan. `hp` = selebar layar.
+  cetakDulu = false, hp = false,
 }) {
   const [meta, setMeta] = useState({ label: labelProp || "", esignable: esignableProp });
   const [preview, setPreview] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [mencetak, setMencetak] = useState(false);
+  const [terunduh, setTerunduh] = useState(false);
   const [esignOpen, setEsignOpen] = useState(false);
   const [waOpen, setWaOpen] = useState(false);
   const [signed, setSigned] = useState(null); // {verification_code}
@@ -84,7 +88,27 @@ export default function DocumentActionsBar({
     finally { setDownloading(false); }
   };
 
+  const cetak = async () => {
+    setMencetak(true); setErr("");
+    try { setTerunduh((await cetakPdf(docObj)) === "unduh"); }
+    catch (e) { setErr(await renderErrorText(e, "Belum bisa dicetak. Coba lagi, atau unduh PDF-nya.")); }
+    finally { setMencetak(false); }
+  };
+
   if (!sourceId) return null;
+  if (cetakDulu) {
+    const lebar = hp ? "btn-touch w-full" : "";
+    return (
+      <div className={`${hp ? "grid gap-2" : "flex flex-wrap items-center gap-2"} ${className}`} data-testid={`doc-actions-${docType}`}>
+        {canPrint && <Button jenis="utama" icon={Printer} className={hp ? `${lebar} btn-primary-cta` : ""} sibuk={mencetak} onClick={cetak} testId="doc-act-print">Cetak {(meta.label || "dokumen").toLowerCase()}</Button>}
+        {canPrint && <Button icon={Download} className={lebar} sibuk={downloading} onClick={downloadPdf} testId="doc-act-download">Unduh</Button>}
+        {showWa && <Button icon={MessageCircle} className={lebar} onClick={() => setWaOpen(true)} testId="doc-act-wa">Kirim WhatsApp</Button>}
+        {terunduh && <p role="status" className="w-full text-fs-13 text-kn-text-2" data-testid="doc-act-print-unduh">PDF-nya sudah terunduh. Buka berkasnya, lalu cetak dari sana.</p>}
+        {err && <span role="alert" className="w-full text-fs-13 text-kn-danger-text">{err}</span>}
+        <WhatsAppModal open={waOpen} onClose={() => setWaOpen(false)} doc={docObj} onSent={() => { onChanged && onChanged(); }} />
+      </div>
+    );
+  }
   // `compact` = ikon saja (namanya tetap terbaca saat disorot dan oleh pembaca layar); bawaan = tombol kecil bernama.
   const aksi = (props) => (compact
     ? <IconButton kecil icon={props.icon} label={props.label} testId={props.testId} onClick={props.onClick} disabled={props.sibuk} />
