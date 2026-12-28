@@ -135,3 +135,13 @@ async def test_petugas_gudang_tetap_membaca_jumlah_dan_jadwalnya(klien, u):
     ubah = [c for a in po["amendments"] for c in a["changes"]]
     assert next(c for c in ubah if c["field"] == "item_qty")["to"] == 410, "perubahan jumlah tetap terbaca"
     assert {"item_price", "item_add", "item_remove"} <= {c["field"] for c in ubah}
+
+
+@pytest.mark.parametrize("peran", PERAN)
+async def test_unduhan_po_tanpa_angka_harga(klien, u, peran):
+    """Baris unduhan daftar PO (isi yang sama dengan berkasnya): uangnya tertutup, atau unduhannya memang tidak dibuka bagi petugas gudang."""
+    uang = set().union(*(_uang(x) for x in u["dok"].values()))
+    r = await klien.post("/api/export-center/preview", headers=u[peran], json={"dataset": "purchase_orders", "limit": 50})
+    assert r.status_code in (200, 403), (r.status_code, r.text[:200])
+    if r.status_code == 200:
+        assert u["dok"]["po"]["po_number"] in r.text and not _angka(r.text) & uang, r.text[:600]
