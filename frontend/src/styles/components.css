@@ -1422,7 +1422,7 @@ button.kn-tree-toggle:hover, button.kn-tree-toggle:focus-visible { background: v
 .kn-denah-rak { position: relative; z-index: 1; display: grid; align-content: center; justify-items: center; min-width: 0; margin: 1px 0 6px; padding: 0 2px; overflow: hidden;
   border: 1px solid var(--kn-button-border); border-radius: var(--r-sm); background: var(--kn-surface); color: var(--kn-text); font-size: 12px; line-height: 15px; cursor: pointer; }
 .kn-denah-rak b { max-width: 100%; overflow: hidden; font-size: 13px; line-height: 17px; text-overflow: ellipsis; white-space: nowrap; }
-.kn-denah-rak[data-isi="kosong"] { color: var(--kn-text-2); }
+.kn-denah-rak[data-isi="kosong"] { border-style: dashed; color: var(--kn-text-2); }   /* kosong = putus-putus; berisi tanpa batas = garis penuh */
 .kn-denah-rak:hover { box-shadow: 0 0 0 2px var(--kn-ring); }
 .kn-denah-rak[data-redup] { opacity: .45; }
 .kn-denah-rak:is([data-cocok], [aria-pressed="true"]), .kn-bin:is([data-cocok], [aria-pressed="true"]) { box-shadow: 0 0 0 3px var(--kn-umur-2); }
@@ -1431,6 +1431,7 @@ button.kn-tree-toggle:hover, button.kn-tree-toggle:focus-visible { background: v
 .kn-denah[data-atur] :is(.kn-denah-rak, .kn-denah-baris) { cursor: grab; touch-action: none; user-select: none; }
 .kn-denah[data-atur] [data-ditarik] { z-index: 5; opacity: .85; cursor: grabbing; }
 .kn-contoh-warna { flex: none; width: 18px; height: 14px; border: 1px solid var(--kn-button-border); border-radius: 3px; background: var(--kn-surface); }
+.kn-contoh-warna[data-isi="kosong"] { border-style: dashed; }
 .kn-contoh-warna[data-isi="sedikit"] { background: var(--kn-action-soft); }
 .kn-contoh-warna[data-isi="banyak"] { background: color-mix(in srgb, var(--kn-action) 38%, var(--kn-surface)); }
 .kn-contoh-warna[data-isi="penuh"] { background: var(--kn-head); }
