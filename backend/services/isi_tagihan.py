@@ -474,6 +474,7 @@ async def cocokkan_po(bill: Dict[str, Any], *, kecuali: str = "", sertakan_po: O
     tagihan lain yang sudah menjadi hutang yang mengurangi sisanya, supaya dua yang menunggu tidak saling menahan. Selain itu yang menunggu
     ikut dihitung, supaya barang yang sama tidak dicatat dua kali."""
     from services.harga_beli import tanpa_ppn
+    from services.po_persetujuan import po_berlaku
     from services.vendor_bill_service import already_billed_map, evaluate_match, returned_unbilled_map
     a = await ambang(bill.get("entity_id") or "")
     faktor = faktor_neto(bill)
@@ -497,6 +498,7 @@ async def cocokkan_po(bill: Dict[str, Any], *, kecuali: str = "", sertakan_po: O
             for i in nomor_baris:
                 hasil[i] = dict(bill["items"][i])
             continue
+        po = po_berlaku(po)   # PP-11 — dibandingkan dengan yang sudah disetujui, bukan perubahan yang masih menunggu
         m = evaluate_match(po, [bill["items"][i] for i in nomor_baris], "received", await already_billed_map(pid, exclude_bill_id=kecuali or None, dibukukan=dibukukan),
                            a["jumlah_pct"], a["harga_pct"], value_tol=a["abaikan_rp"], returned_unbilled=await returned_unbilled_map(pid),
                            faktor_neto=faktor, faktor_po=faktor_po(po, bill))

@@ -499,7 +499,7 @@ async def _qty_in_po_unit(po_line: Dict[str, Any], item: Dict[str, Any]) -> floa
     if not po_unit or not unit or unit == po_unit:
         return qty
     prod = await db.products.find_one({"id": item.get("product_id")}, {"_id": 0}) or {}
-    return float(_u.convert(prod, qty, unit, po_unit, await _u.load_fixed_factors(), precision=4))
+    return float(_u.convert(_u.menurut_baris(prod, po_line), qty, unit, po_unit, await _u.load_fixed_factors(), precision=4))
 
 
 async def retur_sebelum_ditagih(rets: List[Dict[str, Any]]) -> set:
@@ -556,12 +556,14 @@ async def grir_fields(bill: Dict[str, Any]) -> Dict[str, Any]:
     beserta PPN itu (`ppn_di_barang`), bukan menyisakannya seolah selisih harga."""
     if not bill.get("po_id") or bill.get("bill_type") in ("campaign_expense", "makloon_service"):
         return {}
+    from services.po_persetujuan import po_berlaku
     from services.po_pricing import KOLOM, barang_termasuk_ppn, po_line_net_unit_price, tanpa_ppn
     bagi, per_po = bagi_per_po(bill), []
     for pid in po_tagihan(bill):
         po = await db.purchase_orders.find_one({"id": pid}, {**KOLOM, "grand_total": 1})
         if not po:
             return {}
+        po = po_berlaku(po)
         nilai = round(sum(float(it.get("billed_qty", it.get("quantity", 0)) or 0)
                           * po_line_net_unit_price(po, product_id=it.get("product_id") or "", line_id=it.get("po_line_id") or "")
                           for it in baris_po(bill, pid)), 2)

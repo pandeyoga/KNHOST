@@ -20,10 +20,8 @@ from core_utils import now_iso, safe_doc, timeline_entry
 from db import db
 from services import niat, pintu_status
 from services.atomic_claim import LOCK, kunci_baru, tolak_kalah
-from services.po_persetujuan import KOLOM_BAYAR, KOLOM_ISI, MENUNGGU, potret, potret_berlaku
+from services.po_persetujuan import KENYATAAN, KOLOM_BAYAR, KOLOM_ISI, MENUNGGU, potret, potret_berlaku
 
-#: Dicatat dari kenyataan (penerimaan, retur) atau penanda baris, jadi tidak ikut mundur bersama isi PO-nya.
-KENYATAAN = ("received_qty", "received_rolls", "returned_qty", "replaced_qty", "line_id")
 BEDA_RP = 1.0
 AKSI = "po_penolakan"
 

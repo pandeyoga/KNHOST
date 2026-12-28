@@ -178,6 +178,12 @@ async def count_unit_usage(words: List[str]) -> Dict[str, int]:
     return out
 
 
+class Faktor(dict):
+    """Faktor satuan tetap, bersama aturan antar satuan yang aktif (`aturan`). PP-11 (PG-093): dulu aturannya hanya dibaca yang ingat meneruskan
+    `pair_rules` (permintaan, PO, penerimaan); pesanan penjualan dan pesanan khusus buntu walau aturannya sudah ada."""
+    aturan: Dict[Any, Any] = {}
+
+
 async def load_fixed_factors() -> Dict[str, float]:
     """Peta {unit(lowercase) -> meter per 1 unit} dari uoms (base_type=length) + kanonik.
 
@@ -187,7 +193,9 @@ async def load_fixed_factors() -> Dict[str, float]:
     (`base_type="weight"`), supaya satuan berat baru yang ditambah pemilik ikut
     dikenali `kg_per_base_unit()` tanpa mengubah kode.
     """
-    factors: Dict[str, float] = dict(CANONICAL_LENGTH_FACTORS)
+    from services.uom_rules_service import load_pair_rules
+    factors = Faktor(CANONICAL_LENGTH_FACTORS)
+    factors.aturan = await load_pair_rules()
     rows = await load_uom_rows()
     weights: Dict[str, float] = {}
     for u in rows:
@@ -223,7 +231,7 @@ def _pair(from_u: str, to_u: str,
           pair_rules: Optional[Dict[Any, Any]]) -> Optional[Dict[str, Any]]:
     """FASE B — faktor dari registry aturan GLOBAL (`uom_conversion_rules`).
 
-    `pair_rules` = {(from,to): {factor, rule_id, kind}} (lihat
+    `pair_rules` = {(from,to): {factor, rule_id, kind}}, (lihat
     `services/uom_rules_service.load_pair_rules`). Aturan dianggap dua arah:
     bila hanya ada (to,from), dipakai kebalikannya.
     """
@@ -388,6 +396,7 @@ def _resolve(product: Dict[str, Any], from_u: str, to_u: str, fixed: Dict[str, f
     """
     if from_u == to_u:
         return 1.0
+    pair_rules = pair_rules or getattr(fixed, "aturan", None)
     direct = _fixed(from_u, to_u, fixed)
     if direct is not None:
         return direct
@@ -436,6 +445,7 @@ def resolve_factor(product: Dict[str, Any], from_unit: str, to_unit: str,
     if fu == tu:
         return {"factor": 1.0, "source": "same_unit", "rule_id": "", "formula": "",
                 "path": [f"{fu} = {tu}"]}
+    pair_rules = pair_rules or getattr(fixed_factors, "aturan", None)
     direct = _fixed(fu, tu, fixed_factors)
     if direct is not None:
         return {"factor": direct, "source": "fixed_uom", "rule_id": "", "formula": "",
@@ -501,6 +511,23 @@ def faktor_baris(item: Dict[str, Any], product: Optional[Dict[str, Any]], fixed_
     if asli and abs(q * float(asli["factor"]) - b) <= 0.0051:
         return float(asli["factor"])
     return b / q
+
+
+def menurut_baris(product: Dict[str, Any], baris: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """PP-11 (PG-765) — barang dengan isi satuan yang TERCATAT di baris dokumennya, bukan isi di data barang hari ini: PO 2 roll yang dibuat
+    saat 1 roll = 120 yard tetap 240 yard walau isi rollnya diganti sesudah itu. Dipakai semua hitungan yang menyambung ke PO: barang datang,
+    tagihan, dan retur. Satuan yang sama dengan satuan dasar, baris tanpa catatan, dan PO per berat (barangnya ditimbang) dibaca apa adanya."""
+    b = baris or {}
+    satuan, dasar = _norm(b.get("unit")), _norm(product.get("base_unit") or b.get("base_unit"))
+    q, qb = float(b.get("quantity") or 0), float(b.get("quantity_base") or 0)
+    if not satuan or satuan == dasar or satuan in weight_factors() or q <= 0 or qb <= 0 or _norm(b.get("base_unit")) not in ("", dasar):
+        return product
+    jejak, faktor = b.get("uom_trail") or {}, qb / q
+    asli = float(jejak.get("factor") or 0) if _norm(jejak.get("doc_uom")) == satuan and _norm(jejak.get("base_uom")) == dasar else 0.0
+    if asli > 0 and abs(q * asli - qb) <= 0.0051:   # `quantity_base` sudah dibulatkan; faktor di jejaknya belum
+        faktor = asli
+    lain = [c for c in product.get("uom_conversions") or [] if {_norm(c.get("from_unit")), _norm(c.get("to_unit"))} != {satuan, dasar}]
+    return {**product, "uom_conversions": [{"from_unit": satuan, "to_unit": dasar, "factor": faktor}, *lain]}
 
 
 async def faktor_pesanan(items: List[Dict[str, Any]]) -> Dict[str, float]:

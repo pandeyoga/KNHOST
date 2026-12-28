@@ -148,7 +148,7 @@ async def _ke_satuan_po(it: Dict[str, Any], qty: float, satuan: str) -> Tuple[fl
         return qty, po_unit
     prod = await db.products.find_one({"id": it.get("product_id")}, {"_id": 0}) or {}
     try:
-        return float(u.convert(prod, qty, satuan, po_unit, await u.load_fixed_factors(), precision=4)), satuan
+        return float(u.convert(u.menurut_baris(prod, it), qty, satuan, po_unit, await u.load_fixed_factors(), precision=4)), satuan
     except Exception as exc:  # noqa: BLE001 — satuan tak dikenal / faktor barangnya belum diisi
         raise isi.tolak(f"{it.get('product_name') or 'Barang'}: jumlah dalam {satuan} tidak bisa diubah ke {po_unit} (satuan PO-nya). "
                         "Tulis jumlahnya dalam satuan PO, atau lengkapi ukuran barangnya di Barang.") from exc

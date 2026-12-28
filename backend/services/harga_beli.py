@@ -151,10 +151,10 @@ async def harga_terakhir(prod: Dict[str, Any], supplier_id: str, entity_id: str,
     if not ketemu:
         return None
     po, it = ketemu
-    from services.po_persetujuan import MENUNGGU, potret_berlaku
-    isi = (po.get("isi_berlaku") or potret_berlaku(po) if po.get("status") == MENUNGGU else None) or po   # perubahan yang belum disetujui belum berlaku
+    from services.po_persetujuan import po_berlaku
+    isi = po_berlaku(po)   # perubahan yang belum disetujui belum berlaku
     return {"harga": round(float(it.get("price", it.get("unit_price")) or 0), 2), "per": it.get("unit") or prod.get("base_unit") or "meter",
-            "diskon": float(it.get("discount_percent") or 0), "termasuk_ppn": dasar_ppn({**po, **isi}), "diskon_pesanan": float(isi.get("order_discount_percent") or 0),
+            "diskon": float(it.get("discount_percent") or 0), "termasuk_ppn": dasar_ppn(isi), "diskon_pesanan": float(isi.get("order_discount_percent") or 0),
             "ragu": bool(it.get("blanket_id") or po.get("po_type") == "call_off") and not po.get("nilai_tanpa_ppn")
             and await sama_harga_jual(prod, float(it.get("price") or 0), str(it.get("unit") or "")), "rujukan": po.get("po_number") or "",
             "po_id": po.get("id") or "", "tanggal": str(po.get("created_at") or ""), "satuan_dasar": float(it.get("quantity_base") or 0),
