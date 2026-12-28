@@ -175,11 +175,7 @@ async def buat(data: Dict[str, Any], actor: Dict[str, Any], entity_id: str, *, b
     bill["attachments"] = list(lampiran or [])
     if dari_mutasi:
         bill["dari_mutasi"] = dict(dari_mutasi)
-    from pymongo.errors import DuplicateKeyError
-    try:
-        await db.vendor_bills.insert_one(dict(bill))
-    except DuplicateKeyError as exc:   # M-2 — balapan cek-lalu-sisip nomor invoice
-        raise HTTPException(status_code=409, detail=isi_t.pesan_nomor_ganda(isi["supplier_invoice_no"])) from exc
+    await isi_t.lahirkan(bill)
     await audit(actor.get("name", ""), "expense_bill_created", "vendor_bill", bill["id"],
                 {"bill_number": bill["bill_number"], "grand_total": bill["grand_total"], "supplier_id": bill["supplier_id"]})
     return safe_doc(bill)
@@ -218,7 +214,7 @@ async def terbit_dari_templat(t: Dict[str, Any], period: str, tanggal: str, *, b
     bill.update({"recurring_template_id": t["id"], "recurring_key": recurring_key, "recurring_name": t.get("name", ""),
                  "period": period, "nominal_mode": t.get("nominal_mode") or "tetap", "dipindah_dari": dipindah_dari})
     try:
-        await db.vendor_bills.insert_one(dict(bill))
+        await isi_t.lahirkan(bill)
     except DuplicateKeyError as exc:
         # Hanya duplikat kunci draf ini (pemanggil serentak: `uq_recurring_key` / id tetap) = sudah lahir → dokumen
         # pemenang. Duplikat indeks lain (mis. nomor tagihan kembar) dilempar: templat tidak maju, gagalnya tercatat

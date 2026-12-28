@@ -1,8 +1,7 @@
 import { AskKnButton } from "../../components/AskKnButton";
 import { useState } from "react";
 import useIntentKey from "../../hooks/useIntentKey";
-import { API } from "../../services/apiClient";
-import { moneyPost } from "../../utils/moneyRequest";
+import { aksiTagihan } from "./aksiTagihan";
 import { askBillCancel, askBillReject, confirmBillApprove } from "../../utils/moneyConfirm";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import { X, CheckCircle2, AlertTriangle, Wallet, Send, XCircle, Ban } from "lucide-react";
@@ -71,15 +70,9 @@ export default function VendorBillDetailPanel({ bill, canApprove, decideHint = "
   async function act(action, body) {
     setBusy(true); setErr("");
     try {
-      const urls = {
-        submit: `${API}/vendor-bills/${bill.id}/submit`,
-        approve: `${API}/vendor-bills/${bill.id}/approve`,
-        reject: `${API}/vendor-bills/${bill.id}/reject`,
-        cancel: `${API}/vendor-bills/${bill.id}/cancel`,
-      };
       const payload = body || {};
       const r = await actIntents[action].send({ id: bill.id, aksi: action, ...payload },
-        (k) => moneyPost(urls[action], payload, k));
+        (k) => aksiTagihan(action, bill.id, payload, k));
       onAction?.(action, r.data);
     } catch (e) {
       fail(e.response?.data?.detail || `Gagal ${action}.`);

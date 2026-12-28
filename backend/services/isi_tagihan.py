@@ -111,6 +111,31 @@ async def tolak_nomor_ganda(entity_id: str, pihak_id: str, nomor: str, *, kecual
                                       ada.get("status") == "draft", saran), 409)
 
 
+async def _simpan_baru(koleksi: Any, dok: Dict[str, Any], indeks: str) -> None:
+    from pymongo.errors import DuplicateKeyError
+
+    from indexes import is_duplicate_on
+    if "nomor_kunci" not in dok:   # kesalahan kode, bukan kesalahan orang: isinya belum lewat `kepala`
+        raise RuntimeError("Tagihan pemasok baru belum diperiksa isinya (isi_tagihan.kepala dan isi_tagihan.pajak).")
+    try:
+        await koleksi.insert_one(dict(dok))
+    except DuplicateKeyError as exc:
+        if is_duplicate_on(exc, indeks) or is_duplicate_on(exc, "supplier_invoice_no"):   # dua orang menyimpan nomor yang sama bersamaan
+            raise tolak(pesan_nomor_ganda(dok.get("supplier_invoice_no") or ""), 409) from exc
+        raise
+
+
+async def lahirkan(tagihan: Dict[str, Any]) -> None:
+    """Satu-satunya tempat tagihan pemasok baru disimpan (`tagihan_pemasok.lahir`), dari cara mencatat yang mana pun. Tagihan jasa yang masih
+    menunggu faktur mitranya ikut lewat sini; nomor dan PPN-nya menyusul lewat pemeriksaan yang sama."""
+    await _simpan_baru(db.vendor_bills, tagihan, "nomor_kunci")
+
+
+async def lahirkan_biaya_masuk(voucher: Dict[str, Any]) -> None:
+    """Biaya masuk = tagihan ekspedisi/pelabuhan yang nilainya masuk harga pokok barang; disimpan di koleksinya sendiri."""
+    await _simpan_baru(db.landed_cost_vouchers, voucher, "nomor_kunci")
+
+
 # ── tanggal, jatuh tempo, bulan ditutup ────────────────────────────────────────────────────────────────────────────────
 async def tanggal_faktur(nilai: Any, entity_id: str, *, jarak: bool = True) -> str:
     """Tanggal di faktur (`YYYY-MM-DD`, kosong = hari ini). Yang terlalu jauh dari hari ini ditolak: hampir selalu salah ketik tahun."""

@@ -484,9 +484,9 @@ async def periksa_terima(order: Dict[str, Any], step: Dict[str, Any], data: Dict
 async def kolom_terima(entity_id: str, step: Dict[str, Any], *, mode: str, neto: float, ppn: float = 0.0, nomor: Any = "",
                        kecuali: str = "", mitra_id: str = "", tanggal: Any = "") -> Dict[str, Any]:
     """Kolom tagihan jasa yang langsung menjadi hutang saat hasil diterima (cara "saat terima"): isinya diperiksa seperti faktur. Cara
-    "saat faktur" → {} (nomor, PPN, dan jatuh temponya datang bersama faktur mitra)."""
+    "saat faktur": nomor, PPN, dan jatuh temponya datang bersama faktur mitra."""
     if mode == MODE_FAKTUR:
-        return {}
+        return {"nomor_kunci": ""}
     from services import isi_tagihan as isi
     k = await isi.kepala(entity_id=entity_id, pihak_id=mitra_id or step.get("makloon_id") or "", nomor=nomor, tanggal=tanggal,
                          jarak=not tanggal, termin=await _termin_jasa(step), kecuali=kecuali, saran_ganda=SARAN_KEMBAR)

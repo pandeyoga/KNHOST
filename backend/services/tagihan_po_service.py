@@ -6,29 +6,35 @@ faktur boleh beda dari PO: nilainya tetap menurut faktur, jumlah pembandingnya d
 """
 from __future__ import annotations
 
+import logging
 from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional, Tuple
 
-from fastapi import HTTPException
-
-from core_utils import new_id, now_iso, rupiah, timeline_entry
+from core_utils import now_iso, rupiah, timeline_entry
 from db import db
 from services import isi_tagihan as isi
 from services.vendor_bill_service import ensure_line_ids, next_bill_number, po_line_id
 
+logger = logging.getLogger(__name__)
 BELUM_BISA = ("waiting_approval", "rejected", "cancelled")
 #: Label Riwayat (A2, pelatihan 18 Nov).
 LABEL_COCOK = {"matched": "cocok bersih", "warning": "ada selisih (perlu persetujuan)", "blocked": "lebih tagih"}
 
 
 @asynccontextmanager
-async def kunci_po(po_ids: List[str], aksi: str, actor: Dict[str, Any]):
-    """FN-02 — hitung sisa → simpan/kirim diserialkan per PO. Beberapa PO dikunci berurutan supaya dua faktur tidak saling menunggu."""
+async def kunci_po(po_ids: List[str], aksi: str, actor: Dict[str, Any], kirim: str = ""):
+    """FN-02 — hitung sisa → simpan/kirim diserialkan per PO. Beberapa PO dikunci berurutan supaya dua faktur tidak saling menunggu.
+    `kirim` = id tagihan yang dibuat lalu langsung dikirim: tersimpan di kunci PO pertama, jadi yang mati di tengah diteruskan penyapu."""
     from services import atomic_claim as saga
+    from services.niat import pelaku
     dipegang: List[str] = []
     try:
-        for pid in sorted(po_ids):
-            await saga.claim("purchase_orders", pid, aksi, actor=actor.get("name", ""))
+        for i, pid in enumerate(sorted(po_ids)):
+            if kirim and i == 0:
+                await saga.claim("purchase_orders", pid, "vendor_bill_buat_kirim", actor=actor.get("name", ""),
+                                 niat={"bill_id": kirim, "pelaku": pelaku(actor)})
+            else:
+                await saga.claim("purchase_orders", pid, aksi, actor=actor.get("name", ""))
             dipegang.append(pid)
         yield
     finally:
@@ -169,7 +175,7 @@ async def _hitung(raw: List[Dict[str, Any]], entity_id: str, tgl: str, diskon: f
     return {**h, **p}
 
 
-async def susun(payload: Any, pos: List[Dict[str, Any]], actor: Dict[str, Any], entity_id: str) -> Dict[str, Any]:
+async def susun(payload: Any, pos: List[Dict[str, Any]], actor: Dict[str, Any], entity_id: str, bill_id: str) -> Dict[str, Any]:
     """Dokumen tagihan yang akan disimpan (belum bernomor), sudah lolos pemeriksaan isi. Dipanggil di bawah `kunci_po`."""
     utama = pos[0]
     per_id = {p["id"]: await ensure_line_ids(p) for p in pos}
@@ -184,7 +190,7 @@ async def susun(payload: Any, pos: List[Dict[str, Any]], actor: Dict[str, Any], 
     h = await _hitung(raw, entity_id, kepala["bill_date"], diskon, tax_mode=tax_mode, mode=_mode(utama), ppn=payload.ppn_amount, pemasok=pemasok)
     nama = actor.get("name") or payload.created_by or "Admin"
     bill: Dict[str, Any] = {
-        "id": new_id("vbill"), "po_id": utama["id"], "po_ids": [p["id"] for p in pos],
+        "id": bill_id, "po_id": utama["id"], "po_ids": [p["id"] for p in pos],
         "po_number": ", ".join(p.get("po_number") or "" for p in pos), "supplier_id": utama.get("supplier_id", ""),
         "supplier_name": utama.get("supplier_name", ""), "warehouse_id": utama.get("warehouse_id", ""),
         "warehouse_name": utama.get("warehouse_name", ""), "entity_id": entity_id, **kepala,
@@ -237,15 +243,10 @@ def pesan_melebihi(bill: Dict[str, Any], *, draf: bool = False) -> str:
 
 async def simpan(bill: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     """Nomor → simpan → tautan ke tiap PO. Nomor faktur yang sama disimpan orang lain pada saat yang sama → 409 (indeks unik)."""
-    from pymongo.errors import DuplicateKeyError
-
     from dependencies import audit
     from services import doc_refs_service as refs
     bill["bill_number"] = await next_bill_number(bill["entity_id"])   # KP-T5 — PT dokumen (N1)
-    try:
-        await db.vendor_bills.insert_one(bill)
-    except DuplicateKeyError as exc:   # PK-05 (SL-12)
-        raise HTTPException(status_code=409, detail=isi.pesan_nomor_ganda(bill["supplier_invoice_no"])) from exc
+    await isi.lahirkan(bill)
     for pid in bill["po_ids"]:   # FASE G-4 — dua arah
         await refs.safe_link(("vendor_bill", bill["id"]), ("purchase_order", pid), "parent", note="tagihan atas PO")
     await audit(actor.get("name", ""), "vendor_bill_created", "vendor_bill", bill["id"],
@@ -261,6 +262,21 @@ async def muat_po(po_ids: List[str]) -> List[Dict[str, Any]]:
     if hilang:
         raise isi.tolak("Pesanan Pembelian tidak ditemukan.", 404)
     return [ada[i] for i in po_ids]
+
+
+async def sesudah_jadi_hutang(bill: Dict[str, Any]) -> None:
+    """Yang ikut berubah begitu tagihan menjadi hutang, di setiap PO-nya: ringkasan "sudah ditagih", dan nomor faktur di roll asalnya (kartu
+    asal barang, retur). Aman diulang: dijalankan lagi saat jurnalnya diteruskan. Tagihan tanpa PO tidak punya keduanya."""
+    await segarkan_po(bill)
+    try:
+        for pid in isi.po_tagihan(bill):
+            barang = [it.get("product_id") for it in isi.baris_po(bill, pid) if it.get("product_id")]
+            await db.inventory_rolls.update_many(
+                {"$and": [{"$or": [{"po_id": pid}, {"acquired.ref_id": pid}]}, {"product_id": {"$in": barang}},
+                          {"$or": [{"vendor_bill_id": {"$in": ["", None]}}, {"vendor_bill_id": {"$exists": False}}]}]},
+                {"$set": {"vendor_bill_id": bill["id"], "supplier_invoice_no": bill.get("supplier_invoice_no", ""), "updated_at": now_iso()}})
+    except Exception as exc:  # noqa: BLE001 — penanda di roll tidak boleh menggagalkan hutangnya
+        logger.warning("Gagal tautkan faktur ke roll (tagihan %s): %s", bill.get("id"), exc)
 
 
 async def segarkan_po(bill: Optional[Dict[str, Any]]) -> None:

@@ -56,8 +56,9 @@ async def terbitkan(ro: Dict[str, Any], tagihan: Dict[str, Any], total: float, t
     from services.makloon_order_service import _next_service_bill_no
     menunggu = tagihan["mode"] == MODE_FAKTUR
     if not await db.vendor_bills.find_one({"id": tagihan["id"]}, {"_id": 1}):
+        from services import isi_tagihan as isi
         from services.makloon_ap_service import kolom_terima
-        await db.vendor_bills.insert_one({**{
+        await isi.lahirkan({**{
             "id": tagihan["id"], "bill_number": await _next_service_bill_no(ro["entity_id"]), "bill_type": "makloon_service",
             "repair_order_id": ro["id"], "repair_number": ro.get("number", ""), "makloon_id": ro.get("partner_id", ""), "step_seq": SEQ, "po_id": "",
             "supplier_id": ro.get("partner_id", ""), "supplier_name": ro.get("partner_name", ""), "supplier_invoice_no": "",

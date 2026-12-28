@@ -18,6 +18,7 @@ import apiErrorText from "../../utils/apiError";
 import { teksBaku } from "../../utils/decimalInput";
 import { formatCurrency, formatDecimal, formatQty } from "../../utils/formatters";
 import { moneyPost } from "../../utils/moneyRequest";
+import { aksiTagihan, unggahBukti } from "./aksiTagihan";
 import POReceiptVariancePanel from "../admin/po/POReceiptVariancePanel";
 import GrnDocVariance from "./GrnDocVariance";
 import { Isian } from "./daftarBagian";
@@ -44,6 +45,7 @@ export default function VendorBillCreateModal({ open, pos, selectedEntity, poAwa
   const set = (k) => (v) => setKepala((s) => ({ ...s, [k]: v?.target ? v.target.value : v || "" }));
   // PK-12 — satu isi tagihan = satu Idempotency-Key: klik ganda / kirim ulang setelah koneksi putus = satu tagihan.
   const intent = useIntentKey("vbnew");
+  const kirimDraf = useIntentKey("vbnew-kirim");
 
   const reset = () => { setCtxs([]); setItems([]); setKepala(KEPALA); setBerkas([]); setErr(""); };
   const dibuka = useRef("");
@@ -108,12 +110,8 @@ export default function VendorBillCreateModal({ open, pos, selectedEntity, poAwa
       };
       const r = await intent.send(body, (k) => moneyPost(`${API}/vendor-bills`, body, k));
       tersimpan = r.data;
-      for (const f of berkas) {
-        const fd = new FormData();
-        fd.append("file", f);
-        await axios.post(`${API}/vendor-bills/${tersimpan.id}/attachments`, fd);
-      }
-      if (bertahap) tersimpan = (await axios.post(`${API}/vendor-bills/${tersimpan.id}/submit`, {})).data;
+      for (const f of berkas) await unggahBukti(tersimpan.id, f);
+      if (bertahap) tersimpan = (await kirimDraf.send({ id: tersimpan.id }, (k) => aksiTagihan("submit", tersimpan.id, {}, k))).data;
       onCreated?.(tersimpan, kirim);
       reset();
     } catch (e) {

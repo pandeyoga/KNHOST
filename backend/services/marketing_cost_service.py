@@ -9,7 +9,6 @@ from __future__ import annotations
 from typing import Any, Dict, List
 
 from fastapi import HTTPException
-from pymongo.errors import DuplicateKeyError
 
 from core_utils import new_id, next_doc_number, now_iso
 from db import db
@@ -240,10 +239,7 @@ async def create_campaign_bill(campaign: Dict[str, Any], payload: Dict[str, Any]
                                     f"{campaign.get('name', '')} · Rp {grand:,.0f} · menunggu persetujuan Finance/Manager")],
         "created_at": now, "updated_at": now,
     }
-    try:
-        await db.vendor_bills.insert_one(dict(bill))
-    except DuplicateKeyError as exc:   # dua orang menyimpan nomor yang sama bersamaan (`uq_supplier_invoice*`)
-        raise HTTPException(status_code=409, detail=isi.pesan_nomor_ganda(kepala["supplier_invoice_no"])) from exc
+    await isi.lahirkan(bill)
     from services.notification_service import create_notification
     await create_notification(
         notif_type="campaign_bill_approval", ref=f"mkt_bill:{bill['id']}", severity="warning",

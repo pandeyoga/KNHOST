@@ -9,7 +9,7 @@ from fastapi.responses import Response
 from pymongo import ReturnDocument
 from db import db
 from dependencies import require_permission, require_any_permission, current_user, audit
-from core_utils import now_iso, safe_doc, DEFAULT_ENTITY_ID, timeline_entry, to_cents, from_cents
+from core_utils import new_id, now_iso, safe_doc, DEFAULT_ENTITY_ID, timeline_entry, to_cents, from_cents
 from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access, guard_doc
 from pagination import is_paged, get_page_params, build_search, merge_query, fetch_page, envelope
 from schemas import VendorBillCreate, VendorBillPaymentCreate, VendorBillDecision
@@ -385,8 +385,9 @@ async def create_vendor_bill(payload: VendorBillCreate, request: Request) -> Dic
         if _sup:
             await vk.assert_pemasok_produk(_sup, doc_label="Tagihan Supplier (Vendor Bill)")   # G4-C (VB-1) — + vendor non-produk
     # FN-02 — PO dikunci selama hitung sisa → simpan: dua tagihan bersamaan tidak membaca sisa yang sama (yang kalah 409).
-    async with tps.kunci_po(po_ids, "vendor_bill_create", actor):
-        bill = await tps.susun(payload, await tps.muat_po(po_ids), actor, entity_id)
+    bill_id = new_id("vbill")
+    async with tps.kunci_po(po_ids, "vendor_bill_create", actor, bill_id if payload.submit_now else ""):
+        bill = await tps.susun(payload, await tps.muat_po(po_ids), actor, entity_id, bill_id)
         if payload.submit_now:
             if bill["match_status"] == "blocked":
                 # S2 (pelatihan 18 Nov) — "Kirim" yang pasti ditolak tidak meninggalkan draf yang memegang nomor fakturnya.
@@ -400,7 +401,7 @@ async def create_vendor_bill(payload: VendorBillCreate, request: Request) -> Dic
         return _hydrate(safe_doc(bill))
 
 
-# ── Lampiran bukti (PP-12, PG-1127) — semua jenis tagihan; tagihan biaya juga lewat `/expense-bills/{id}/attachments` ──
+# ── Lampiran bukti (PP-12, PG-1127) — satu pintu untuk semua jenis tagihan ──
 
 async def _tagihan_lampiran(request: Request, bill_id: str, aksi: str) -> tuple:
     """(tagihan, pelaku). Izin per jenis tagihannya; tagihan kampanye juga boleh dilengkapi pembuatnya di Pemasaran."""
@@ -501,25 +502,7 @@ async def _post_bill(bill_id: str, actor: Dict[str, Any], note: str = "", *, mat
                 "Tagihan berubah sejak diperiksa (diubah, ditolak, atau diproses orang lain) — tidak ada yang dibukukan. "
                 "Muat ulang lalu ajukan atau setujui lagi."))
         raise HTTPException(status_code=409, detail="Bill sudah di-posting/berubah oleh proses lain. Muat ulang.")
-    # T4 DIBAYAR (2026-06c) — tagihan tanpa PO (biaya, makloon) tidak punya ringkasan PO: keadaan SAH, bukan galat server.
-    await tps.segarkan_po(updated)
-    # S#2026-07-21 — Traceability: tautkan invoice supplier ke roll asal PO ini
-    # (untuk kartu asal produk + retur presisi). Best-effort, non-blocking.
-    try:
-        for _po_id in isi.po_tagihan(updated):
-            billed_pids = [it.get("product_id") for it in isi.baris_po(updated, _po_id) if it.get("product_id")]
-            await db.inventory_rolls.update_many(
-                {"$and": [
-                    {"$or": [{"po_id": _po_id}, {"acquired.ref_id": _po_id}]},
-                    {"product_id": {"$in": billed_pids}},
-                    {"$or": [{"vendor_bill_id": {"$in": ["", None]}}, {"vendor_bill_id": {"$exists": False}}]},
-                ]},
-                {"$set": {"vendor_bill_id": updated["id"],
-                          "supplier_invoice_no": updated.get("supplier_invoice_no", ""),
-                          "updated_at": now_iso()}})
-    except Exception as exc:  # noqa: BLE001
-        import logging
-        logging.getLogger(__name__).warning("Gagal tautkan invoice ke roll (bill %s): %s", bill_id, exc)
+    await tps.sesudah_jadi_hutang(updated)
     # Gelombang 1 F-5 — posting AP ke GL: Dr GR-IR + PPN Masukan / Cr Hutang. PK-18 (GL-02) — lewat pintu tahan-gagal:
     # jurnal gagal TIDAK membatalkan tagihan dan tidak 500; `gl_status`/`gl_error` tertulis dan tampil di Posting Gagal.
     jr = await gl_service.post_durable("vendor_bills", bill_id, lambda: gl_service.post_vendor_bill(updated),
@@ -829,6 +812,19 @@ async def _batalkan_tagihan(bill: Dict[str, Any], alasan: str, actor: Dict[str, 
     await audit(actor.get("name", ""), "vendor_bill_cancelled", "vendor_bill", bill_id,
                 {"bill_number": bill.get("bill_number")})
     return safe_doc(await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0}))
+
+
+async def lanjutkan_buat(doc: Dict[str, Any], actor: Dict[str, Any]) -> Any:
+    """PP-12 — pelanjut "Buat dan kirim": server mati sesudah tagihannya tersimpan sebagai draf dan sebelum menjadi hutang. Belum tersimpan =
+    tidak ada yang diteruskan. `doc` = PO pertama yang dikunci; PO lain di faktur yang sama dikunci lagi selama diteruskan."""
+    from services import niat
+
+    async def kerja(po: Dict[str, Any], n: Dict[str, Any]) -> Any:
+        bill = await db.vendor_bills.find_one({"id": n["bill_id"], "status": "draft"}, {"_id": 0})
+        if bill:
+            async with tps.kunci_po([p for p in isi.po_tagihan(bill) if p != po["id"]], "vendor_bill_create", n["pelaku"]):
+                await _do_submit(bill["id"], n["pelaku"], locked=True)
+    return await niat.teruskan("purchase_orders", doc, "vendor_bill_buat_kirim", kerja)
 
 
 async def lanjutkan_batal(doc: Dict[str, Any], actor: Dict[str, Any]) -> Any:

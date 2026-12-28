@@ -202,7 +202,7 @@
 "GET /etalase/bagian": {"salah_satu": [], "semua": [["etalase", "view"]]},
 "GET /etalase/barang/*": {"salah_satu": [], "semua": [["etalase", "view"]]},
 "GET /expense-bills/*": {"salah_satu": [], "semua": [["expense_bill", "view"]]},
-"GET /expense-bills/*/attachments/*": {"salah_satu": [], "semua": [["expense_bill", "view"]]},
+XX
 "GET /expense-bills/meta": {"salah_satu": [], "semua": [["expense_bill", "view"]]},
 "GET /expense-categories": {"salah_satu": [], "semua": [["cash_settlement", "view"]]},
 "GET /expense-vendors": {"salah_satu": [], "semua": [["vendor_biaya", "view"]]},

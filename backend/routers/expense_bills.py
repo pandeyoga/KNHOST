@@ -1,20 +1,18 @@
 """G4-C (VB-2) — tagihan biaya tanpa PO (`/api/expense-bills`). Logika: `services/expense_bill_service.py`.
 
-Izin: `expense_bill.view` (rincian, lampiran, isian form), `expense_bill.create` (draf), `expense_bill.update` (ubah draf,
-lampiran). Ajukan / setujui / tolak / batalkan ada di layanan yang sama dan juga dicabangkan dari rute umum
+Izin: `expense_bill.view` (rincian, isian form), `expense_bill.create` (draf), `expense_bill.update` (ubah draf,
+sebelum diajukan). Lampiran, ajukan / setujui / tolak / batalkan ada di layanan yang sama dan juga dicabangkan dari rute umum
 `/vendor-bills/{id}/*` (tombol layar Tagihan dan Pusat Persetujuan).
 """
 from typing import Any, Dict
 
-from fastapi import APIRouter, File, Request, UploadFile
-from fastapi.responses import Response
+from fastapi import APIRouter, Request
 from pydantic import BaseModel
 
 from dependencies import require_permission
 from entity_scope import entity_ctx, guard_doc
 from schemas_purchasing import ExpenseBillCreate
 from services import expense_bill_service as ebs
-from services import lampiran_tagihan as lampiran
 from services.vendor_bill_service import bill_financials
 
 router = APIRouter(prefix="/api")
@@ -87,25 +85,3 @@ async def reject_expense_bill(bill_id: str, payload: _Alasan, request: Request) 
 async def cancel_expense_bill(bill_id: str, payload: _Alasan, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "expense_bill", "update")
     return _hydrate(await ebs.batalkan(await _tagihan(request, bill_id), payload.notes, actor))
-
-
-@router.post("/expense-bills/{bill_id}/attachments")
-async def upload_expense_bill_attachment(bill_id: str, request: Request, file: UploadFile = File(...)) -> Dict[str, Any]:
-    actor = await require_permission(request, "expense_bill", "update")
-    bill = await _tagihan(request, bill_id)
-    return await lampiran.tambah(bill, file.filename or "", file.content_type or "", await file.read(), actor)
-
-
-@router.get("/expense-bills/{bill_id}/attachments/{att_id}")
-async def get_expense_bill_attachment(bill_id: str, att_id: str, request: Request, download: bool = False) -> Response:
-    await require_permission(request, "expense_bill", "view")
-    att, data = await lampiran.ambil(await _tagihan(request, bill_id), att_id)
-    from services.return_attachment_service import kepala_berkas
-    return Response(content=data, media_type=att.get("content_type") or "application/octet-stream",
-                    headers=kepala_berkas(att, download))
-
-
-@router.delete("/expense-bills/{bill_id}/attachments/{att_id}")
-async def delete_expense_bill_attachment(bill_id: str, att_id: str, request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "expense_bill", "update")
-    return await lampiran.hapus(await _tagihan(request, bill_id), att_id, actor)

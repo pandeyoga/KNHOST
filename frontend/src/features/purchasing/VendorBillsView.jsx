@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import axios, { API } from "../../services/apiClient";
-import { moneyPost } from "../../utils/moneyRequest";
+import { aksiTagihan } from "./aksiTagihan";
 import { confirmBillApprove } from "../../utils/moneyConfirm";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import useIntentKey from "../../hooks/useIntentKey";
@@ -283,13 +283,9 @@ export default function VendorBillsView({ currentUser, selectedEntity, focusDoc,
     if (action === "approve" && !(await confirmBillApprove(bill, entities))) return;
     setQuickBusy(`${bill.id}:${action}`);
     try {
-      const urls = {
-        submit: `${API}/vendor-bills/${bill.id}/submit`,
-        approve: `${API}/vendor-bills/${bill.id}/approve`,
-      };
       const payload = body || {};
       const r = await quickIntents[action].send({ id: bill.id, aksi: action, ...payload },
-        (k) => moneyPost(urls[action], payload, k));
+        (k) => aksiTagihan(action, bill.id, payload, k));
       const labels = { submit: "dikirim", approve: "disetujui & terposting" };
       setNotice(`${r.data.bill_number}: ${labels[action] || action}.`);
       reload();

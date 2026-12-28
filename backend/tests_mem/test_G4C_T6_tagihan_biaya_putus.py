@@ -166,7 +166,7 @@ async def test_G4C_T6_U8_lampiran_wajib(klien, db, siap):
         r = await klien.post(f"/api/expense-bills/{bid}/submit", headers=siap["a"])
         assert r.status_code == 409 and "wajib berlampiran" in r.text, r.text
         png = b"\x89PNG\r\n\x1a\n" + b"0" * 64
-        await klien.post(f"/api/expense-bills/{bid}/attachments", headers=siap["a"], files={"file": ("n.png", png, "image/png")})
+        await klien.post(f"/api/vendor-bills/{bid}/attachments", headers=siap["a"], files={"file": ("n.png", png, "image/png")})
         r = await klien.post(f"/api/expense-bills/{bid}/submit", headers=siap["a"])
         assert r.status_code == 200 and r.json()["status"] == "posted", r.text
     finally:

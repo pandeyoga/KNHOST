@@ -117,6 +117,7 @@ PELANJUT_KUNCI: Dict[str, str] = {
     **{a: "services.bill_payment_void_service:lanjutkan" for a in ("vendor_bill_payment_void", "uang_muka_potongan_batal")},
     "contra_bon_payment_void": "services.contra_bon_service:lanjutkan_batal_bayar",
     "vendor_bill_cancel": "routers.vendor_bills:lanjutkan_batal",
+    "vendor_bill_buat_kirim": "routers.vendor_bills:lanjutkan_buat",   # PP-12, tersimpan sebagai draf sebelum menjadi hutang
     "input_tax_record": "routers.input_tax:lanjutkan_catat",
     "input_tax_cancel": "routers.input_tax:lanjutkan_batal",
     "landed_cost_approve": "routers.landed_cost:lanjutkan_setujui",
@@ -177,7 +178,7 @@ LEPAS_OTOMATIS: Dict[str, str] = {
     "sample_kontrak": "kontrak yang sudah tertulis dipakai lagi saat tombolnya ditekan ulang",
     "mko_claim_reject": "satu tulisan akhir",
     "lock_price": "satu tulisan akhir; harga ke barangnya disamakan penyapu berkala",
-    "vendor_bill_create": "tagihannya sudah tersimpan atau belum lahir",
+    "vendor_bill_create": "draf yang sudah tersimpan atau belum lahir; yang langsung dikirim: `vendor_bill_buat_kirim`",
     "vendor_bill_submit": "status tagihan berpindah sekali",
     "contra_bon_deduction": "potongannya tercatat sekali di kontrabon",
     "reimbursement_ajukan": "satu tulisan akhir",

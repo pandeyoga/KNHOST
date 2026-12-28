@@ -1,15 +1,17 @@
 /**
  * ExpenseBillParts (G4-C VB-2, T10) — bagian rincian TAGIHAN BIAYA (pemasok non-produk) di `VendorBillDetailPanel`:
  *  · ExpenseBillLines — baris uraian + akun beban + nilai (tanpa barang, qty, harga PO);
- *  · ExpenseBillAttachments — lampiran bukti SEMUA jenis tagihan (PP-12): lihat (izin lihat), unggah selama belum disahkan
+ *  · ExpenseBillAttachments — lampiran bukti SEMUA jenis tagihan (PP-12): lihat (izin lihat), unggah dan hapus selama belum disahkan
  *    (`POST /vendor-bills/{id}/attachments`, izin per jenis di server). Berkas dimuat lewat axios (`AttachmentGallery`), tanpa token di URL.
  */
 import { useRef, useState } from "react";
 import { Paperclip, Upload } from "lucide-react";
-import axios, { API } from "../../services/apiClient";
+import { API } from "../../services/apiClient";
+import { askConfirm } from "../../services/confirmService";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import AttachmentGallery from "../../components/AttachmentThumb";
 import apiErrorText from "../../utils/apiError";
+import { hapusBukti, unggahBukti } from "./aksiTagihan";
 import { Angka, KakiTotal } from "../finance/tabelUang";
 
 export const tagihanBiaya = (bill) => bill?.bill_type === "expense";
@@ -47,12 +49,21 @@ export function ExpenseBillAttachments({ bill, canUpload, onUploaded }) {
     if (!file) return;
     setBusy(true); setErr("");
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      await axios.post(`${API}/vendor-bills/${bill.id}/attachments`, fd);
+      await unggahBukti(bill.id, file);
       onUploaded?.();
     } catch (ex) {
       setErr(apiErrorText(ex, "Lampiran belum bisa diunggah."));
+    } finally { setBusy(false); }
+  }
+
+  async function hapus(_it, i) {
+    if (busy || !(await askConfirm({ title: `Hapus lampiran ${list[i].filename || "ini"}?`, confirmLabel: "Hapus", danger: true }))) return;
+    setBusy(true); setErr("");
+    try {
+      await hapusBukti(bill.id, list[i].id);
+      onUploaded?.();
+    } catch (ex) {
+      setErr(apiErrorText(ex, "Lampiran belum bisa dihapus."));
     } finally { setBusy(false); }
   }
 
@@ -70,7 +81,7 @@ export function ExpenseBillAttachments({ bill, canUpload, onUploaded }) {
       </div>
       {err && <p className="mt-1 text-fs-12 text-kn-danger-text" data-testid="eb-attachment-error">{err}</p>}
       <div className="mt-1.5">
-        <AttachmentGallery items={items} showName testId="eb-attachment" emptyText="Belum ada lampiran." />
+        <AttachmentGallery items={items} showName testId="eb-attachment" emptyText="Belum ada lampiran." onHapus={bolehUnggah ? hapus : null} />
       </div>
     </div>
   );

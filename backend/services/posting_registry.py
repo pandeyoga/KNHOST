@@ -694,6 +694,8 @@ async def _retry_payment_variance(doc: Dict[str, Any], actor: Dict[str, Any]) ->
 
 async def _retry_vendor_bill(doc: Dict[str, Any], actor: Dict[str, Any]) -> None:
     from services import gl_service as gl
+    from services import tagihan_po_service as tps
+    await tps.sesudah_jadi_hutang(doc)   # PP-12 — server mati sebelum jurnalnya: ringkasan PO dan nomor faktur di roll ikut dituntaskan
     await gl.post_durable("vendor_bills", doc["id"], lambda: gl.post_vendor_bill(doc), source_type="vendor_bill",
                           source_id=doc["id"], raise_on_fail=True)
 

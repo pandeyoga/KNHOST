@@ -7,7 +7,6 @@ Aplikasi ke HPP roll hanya saat APPROVE (manager+, SoD pembuat≠approver, idemp
 from typing import Any, Dict
 from fastapi import APIRouter, HTTPException, Request
 from pymongo import ReturnDocument
-from pymongo.errors import DuplicateKeyError
 from db import db
 from services import pintu_status
 from dependencies import require_permission, current_user, audit
@@ -208,10 +207,7 @@ async def create_landed_cost(payload: LandedCostCreate, request: Request) -> Dic
         "created_at": now_iso(),
         "updated_at": now_iso(),
     }
-    try:
-        await db.landed_cost_vouchers.insert_one(voucher)
-    except DuplicateKeyError as exc:   # dua orang menyimpan faktur penyedia yang sama bersamaan (`uq_lc_faktur_kunci`)
-        raise HTTPException(status_code=409, detail=isi.pesan_nomor_ganda(kepala["supplier_invoice_no"])) from exc
+    await isi.lahirkan_biaya_masuk(voucher)
     # FASE G-4 — voucher biaya masuk menaut ke SEMUA PO yang dibebaninya.
     from services import doc_refs_service as _refs
     for _poid in voucher.get("po_ids") or []:

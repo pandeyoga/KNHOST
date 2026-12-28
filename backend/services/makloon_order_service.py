@@ -44,6 +44,7 @@ from services import line_scope as _lines      # FASE L — satu pintu normalisa
 from services import master_registry as mreg   # FASE T — satu pembaca master tahapan
 from services import makloon_po_bahan as mpb      # PO bahan "Beli + Proses": diperiksa dulu, dibuat sesudah ordernya tersimpan
 from services import makloon_persetujuan as mpj   # G1-H — batas persetujuan order, saat lahir dan sesudahnya
+from services import isi_tagihan as _isi_t      # PP-12 — tagihan jasa lahir lewat pintu yang sama dengan tagihan pemasok lain
 from services import atomic_claim as _saga     # FIX-3b — klaim MKO issue/batal (STM-OUT-6)
 logger = logging.getLogger(__name__)
 
@@ -1681,7 +1682,7 @@ async def record_service_step(mko_id: str, seq: int, data: Dict[str, Any], *,
     if _mode == _ap.MODE_FAKTUR:
         ppn = 0.0
     if not _lama:
-        await db.vendor_bills.insert_one({**{
+        await _isi_t.lahirkan({**{
             "id": service_bill_id, "bill_number": bill_no, "bill_type": "makloon_service",
             "makloon_id": step.get("makloon_id"), "makloon_order_id": mko_id, "step_seq": seq,
             "po_id": "", "supplier_id": step.get("makloon_id"),
@@ -1993,7 +1994,7 @@ async def receive_step(mko_id: str, seq: int, data: Dict[str, Any], *,
             await _saga.mark_failed("makloon_orders", mko_id, str(exc.detail))
             raise
         bill_no = await _next_service_bill_no(entity_id)   # KP-T5 — PT order makloon (N1)
-        await db.vendor_bills.insert_one({**{
+        await _isi_t.lahirkan({**{
             "receive_op_id": prog["op_id"],
             "id": service_bill_id, "bill_number": bill_no, "bill_type": "makloon_service",
             "makloon_id": step.get("makloon_id"), "makloon_order_id": mko_id, "step_seq": seq,

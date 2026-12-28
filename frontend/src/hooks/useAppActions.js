@@ -15,7 +15,7 @@ import { apiErrorText } from "../utils/apiError";
 import { makeCreateCustomer } from "../features/pos/customerCreateAction";
 import { tanyaPilihanLot } from "../features/pos/PilihanLot";
 import useIntentKey from "./useIntentKey";
-import { moneyPost } from "../utils/moneyRequest";
+import { aksiTagihan } from "../features/purchasing/aksiTagihan";
 import { confirmBillApprove } from "../utils/moneyConfirm";
 import { alamatUtama } from "../utils/alamatPelanggan";
 import { ambilPelanggan } from "./useKatalog";
@@ -819,7 +819,7 @@ export function useAppActions(state) {
       if (!(await confirmBillApprove(bill, entities))) return null;
       try {
         const res = await billApproveIntent.send({ id: notif.action_id, aksi: "approve" },
-          (k) => moneyPost(`${API}/vendor-bills/${notif.action_id}/approve`, undefined, k));
+          (k) => aksiTagihan("approve", notif.action_id, undefined, k));
         setNotice(`Tagihan ${res.data.bill_number} disetujui — Beban Pemasaran & Hutang dijurnal.`);
         await loadNotifications();
         await loadAll();
