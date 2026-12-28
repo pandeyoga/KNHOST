@@ -8,7 +8,7 @@
  *
  *   <LinkCard testId="em-doc-templates-link" what="Template dokumen" where="Pengaturan › Dokumen & Notifikasi › Template Dokumen"
  *     view="pdf-templates" preset={{ tab: "dasar" }} summary="3 template aktif" />
- *   <LinkCard what="Skor mitra" where="Pesanan Pembelian › Kinerja Mitra Makloon" view="makloon-claim-recap"
+ *   <LinkCard what="Skor mitra" where="Master Pembelian › Kinerja Mitra Makloon" view="makloon-claim-recap"
  *     focus={{ type: "makloon_partner", id: partner.id }} label="Lihat skor" />
  *
  * Props: `what` · `where` (teks menu, mis. "Pengaturan › Dokumen & Notifikasi › Template Dokumen") · `view` (boleh id lama/alias)

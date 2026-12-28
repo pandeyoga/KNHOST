@@ -308,7 +308,8 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
 - **INV-UI-19 — tampilan tetap rapi saat kosong dan saat banyak.** Pesan kosong satu bentuk (`components/EmptyState.jsx`, rupanya hanya di
   `styles/standard.css`), kepala tabel dan bilahnya tetap ada, dan tombolnya meminjam tombol buat di bilah layar yang sama (`hooks/useAksiKosong.js`). Daftar
   yang dimuat semua dan lebih dari 25 baris dibagi halaman oleh `ResponsiveTable` (`hooks/useHalamanOtomatis.jsx`), papan sepuluh kartu per kolom (`Papan.jsx`);
-  unduhan, jumlah, cetakan, dan pilihan tetap semua baris. Kepala tabel biru tua hanya mengenai `.data-table`, dan warna `components/ui/` hanya merujuk token.
+  unduhan, jumlah, cetakan, dan pilihan tetap semua baris. Di latar halaman hanya ada tab, pita keterangan, dan kartu: judul daftar, saringan, dan tombolnya di
+  bilah kartunya (`ListToolbar judul`, `Kotak`). Pita "Angka untuk <PT>" hanya tampil bila isinya bukan tepat satu PT di bilah atas (`EntityScopeBanner`). Kepala tabel biru tua hanya mengenai `.data-table`, dan warna `components/ui/` hanya merujuk token.
   Pemeriksa: `scripts/guardrails/verify_ui_keadaan.py` (kode) dan `scripts/ui/ukur_keadaan.js` (peramban: data kosong, contoh, banyak × 1905x905, 1534x726,
   1366x768, termasuk kalender, pemilih, menu, dan jendela yang dibuka; data uji dari `scripts/ui/data_keadaan.js`). Uji: `components/__tests__/bentukKosong`,
   `halamanOtomatis`, `kalenderBentuk`, `tandaKecil`.

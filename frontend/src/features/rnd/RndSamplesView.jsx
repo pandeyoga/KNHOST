@@ -53,7 +53,9 @@ export default function RndSamplesView({ currentUser, selectedEntity, focus, onF
   // Preset navigasi (alias `rnd-labdip` → `rnd-samples` {mode:"gallery", type:"labdip", purpose:"all"}).
   const presetView = view || (purpose === "revalidation" ? "rnd-revalidation" : "rnd-samples");
   const preset = useViewPreset(presetView, (p) => applyPreset(p));
-  const [mode, setMode] = useState(() => (MODE_KEYS.includes(preset?.mode) ? preset.mode : initialMode));
+  const ulang = purpose === "revalidation";   // U10 (28 Des) — uji ulang cukup Daftar; fotonya dilihat di rincian
+  const [pilihan, setMode] = useState(() => (MODE_KEYS.includes(preset?.mode) ? preset.mode : initialMode));
+  const mode = ulang ? "list" : pilihan;
   const [type, setType] = useState(() => (preset?.type !== undefined ? preset.type || "" : initialType));
   const [galleryPurpose, setGalleryPurpose] = useState(() => (PURPOSE_KEYS.includes(preset?.purpose) ? preset.purpose : "all"));
   const [rows, setRows] = useState([]);
@@ -209,7 +211,7 @@ export default function RndSamplesView({ currentUser, selectedEntity, focus, onF
       {canPic && !gallery && <PicQueuePanel refreshKey={queueKey} onOpen={setOpenId} />}
 
       {/* L-01: satu bilah tab (cara menampilkan); semua yang lain adalah saringan dalam satu bilah. */}
-      <PageTabs testId="rnd-samples-tabs" value={mode} onChange={setMode} tabs={SAMPLE_MODES} ariaLabel="Tampilan sample" />
+      {!ulang && <PageTabs testId="rnd-samples-tabs" value={mode} onChange={setMode} tabs={SAMPLE_MODES} ariaLabel="Tampilan sample" />}
       {!gallery && bilah()}
       {gallery ? (
         <SampleGalleryPanel rows={filtered} code={type} label={typeLbl} loading={loading} emptyNode={emptyNode} onOpen={openSample} bilah={bilah} />

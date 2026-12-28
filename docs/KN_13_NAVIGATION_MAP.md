@@ -605,15 +605,15 @@ Finance mewarisi Manajer): kain di mitra makloon per mitra × SPK × tahap (umur
 berizin lihat HPP). Hub Stok & ATP kini 4 tab; MD hanya melihat tab ini. Modul akses Pemasok & Makloon memuat `gudang` ·
 `stock-atp` · `makloon-wip`; sumber izin tab = `makloon_order` (`VIEW_RESOURCE_OVERRIDES`).
 
-G5-D (29 Nov 2026, tambahan pemilik 3 + O12) — **Gudang & Logistik › Stok & ATP › Perkiraan Hasil Jadi**
+G5-D (29 Nov 2026, tambahan pemilik 3 + O12) — **Pembelian › Pengadaan › Perkiraan Hasil Jadi** (sampai 28 Des di Gudang & Logistik)
 (`makloon-estimate`, A M G GA S AS MD; Finance mewarisi Manajer): dari artikel jadi atau dari bahan, rantai rute utama dan
 tiga sumber terpisah (stok · di mitra/SPK berjalan · PO bahan), HPP perkiraan disamarkan tanpa izin nominal harga pokok;
 sumber izin tab = `makloon_estimate`. **Pembelian › Master Pembelian › Aturan Hasil Makloon** (`makloon-yield-rules`, A M;
 Finance mewarisi): susut/sisa/hasil per tahap × artikel × mitra, bertanggal; sumber izin tab = `makloon` atau
 `makloon_order` (ubah: `makloon.configure`). Hub Stok & ATP kini 5 tab, Master Pembelian 6 tab tampak.
 
-Dipindah ke luar keuangan: **Pembelian › Pesanan Pembelian › Landed Cost** (`landed-cost`, A M; hub kini 7 tab — baseline
-INV-UI-13) dan **Gudang & Logistik › Kendaraan** (`vehicle-logs`, A M G S). CRM & Pelanggan tinggal tiga sub-tab
+Dipindah ke luar keuangan: **Pembelian › Pesanan Pembelian › Landed Cost** (`landed-cost`, A M; sejak 28 Des 2026 kembali di
+Keuangan › Hutang) dan **Gudang & Logistik › Kendaraan** (`vehicle-logs`, A M G S). CRM & Pelanggan tinggal tiga sub-tab
 (Pelanggan · Prospek · Interaksi). Pengaturan › Penjualan tidak lagi memuat Komisi & Insentif; Finance kini melihat
 Pengaturan › Keuangan & Pajak › Pemetaan Akun (izin `gl_mapping`).
 
@@ -783,8 +783,8 @@ Data Gudang; WhatsApp → Pusat Dokumen (WhatsApp kirim dokumen). Pemilih PT di 
   layarnya (`_MNT1_NAV_ADD`/`_MNT1_NAV_REMOVE`); `hidden_views` berisi id tak dikenal (mis. `kas-aset`) dibuang saat
   dimuat. Izin bawaan Finance: + `vendor_bill.view/pay`, `contra_bon.view/pay`, `cash_advance.disburse` (Manajer juga
   `cash_advance.disburse`).
-- Penjaga baru di `verify_page_tabs.py`: INV-UI-13 (maks 6 tab tampak per hub; baseline `hub_tab_limit.json`) dan
-  INV-UI-14 (tanpa tab tingkat ketiga; baseline `third_level_tabs.json`).
+- Penjaga di `verify_page_tabs.py`: INV-UI-13 (maks 7 tab tampak per hub; baseline `hub_tab_limit.json`) dan INV-UI-14 (satu
+  bentuk tab: bilah atas lalu kepala kartu, tanpa tingkat ketiga). Aturan sekarang: keputusan pemilik U09, 28 Des 2026.
 
 ### PR-T5 — 14 Nov 2026 (pemilik menu & tab di katalog modul akses)
 Tidak ada menu baru; yang berubah = modul akses (`backend/access_modules.py`) yang MEMBUKA menu/tab untuk peran kustom
@@ -943,8 +943,8 @@ pemilih, ajukan pegang, kirim bukti, dan laporan pergerakan = `customer.view`/`c
 
 ## BSK — Stok & ATP › Barang BS (17 Des 2026)
 
-**Gudang & Logistik › Stok & ATP › Barang BS** (`stock-bs`; tab ke-6 hub Stok & ATP, batas INV-UI-13). Isi: chip bagian
-(`FilterChips`) **Stok BS** · **Penghapusan**. Stok BS = daftar roll BS (barang sortir) dan karung kiloan berhalaman + CSV,
+**Gudang & Logistik › Stok & ATP › Barang BS** (`stock-bs`; tab ke-6 hub Stok & ATP, batas INV-UI-13). Isi: tab
+(`PageTabs`) **Stok BS** · **Penghapusan**. Stok BS = daftar roll BS (barang sortir) dan karung kiloan berhalaman + CSV,
 dengan tombol **Terima karung**, **Turunkan ke BS**, aksi baris **Cetak label** / **Jual** / **Ajukan hapus** /
 **Turunkan nilai**. Tombol baris **Jual** membuka pop-up "Jual BS (Pesanan BS)" (izin `order.create`). Penghapusan = daftar `HBS-…`, Setujui/Tolak
 (`bs.approve`). Izin lihat tab = sumber daya `bs` (`bs.view`); nilai buku hanya untuk `costing.view`. Spec:
@@ -984,6 +984,19 @@ retur `flow = "qc2"` (pengaturan `returns.alur_dua_tahap` nyala); retur lama tet
 bawaan `admin`, `manager`, `finance` (K-FIN-01, ditulis eksplisit); migrasi sekali jalan `rqc:izin-proses-uang-retur` memberi
 `post` ke setiap peran tersimpan pemegang `sales_return.approve`. Dipakai untuk penyelesaian per roll, pembalikan, dan tandai hilang
 **retur qc2** serta periksa/teruskan/batal klaim; retur lama tetap `sales_return.approve`.
+
+## TAMPILAN-2 — layar yang pindah menu (28 Des 2026, U04 · U06 · U11)
+
+Id layarnya tetap; hanya letaknya yang berubah. Tabel per peran: `docs/kartu/TAMPILAN-2.md`; penjaga: `config/__tests__/pindahMenuTampilan2.test.js`.
+
+- **Retur › Klaim Pemasok & Mitra** (`return-claims`) memuat juga **Klaim Selisih Makloon** (`makloon-claims`, dulu di Pesanan Pembelian) lewat pilihan
+  "Jenis klaim". Gudang hanya boleh membuka yang kedua, jadi baginya tetap tab sendiri (`lebur` di `hubTabs.js`).
+- **Pembelian › Master Pembelian › Mitra Makloon**: rincian mitra bertab Kinerja; tombol **Rekap kinerja** membuka `makloon-claim-recap`. MD dan Gudang tidak
+  punya daftar mitra, jadi bagi mereka tetap tab **Kinerja Mitra Makloon**.
+- **Keuangan › Hutang › Biaya Masuk** (`landed-cost`), tab ketujuh.
+- **Pembelian › Pengadaan › Perkiraan Hasil Jadi** (`makloon-estimate`), dulu di Gudang & Logistik. Sales membuka Pengadaan hanya untuk tab ini.
+- **R&D › Uji Ulang** (`rnd-revalidation`) cukup Daftar. Papan dan Galeri hanya di Sample R&D.
+- **Produksi sendiri** (`production`) tidak tampil di bilah sisi dan pencarian menu selama `ui.menu_produksi_sendiri` mati (bawaan). Alamat, izin, dan datanya tetap.
 
 ---
 

@@ -3,13 +3,13 @@
  * skor, dan uang mukanya.
  */
 import { useEffect, useState } from "react";
-import { BarChart3, ClipboardList, FileText, Receipt, Truck } from "lucide-react";
+import { ClipboardList, FileText, Receipt, Truck } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { can } from "../../config/roles";
 import useProcessTypes from "../../hooks/useProcessTypes";
 import { apiErrorText } from "../../utils/apiError";
 import { docStatusLabel } from "../../utils/docStatus";
-import { formatCurrency, formatDate, formatPct, formatQty } from "../../utils/formatters";
+import { formatCurrency, formatDate, formatQty } from "../../utils/formatters";
 import Button from "../../components/Button";
 import DetailPopup from "../../components/DetailPopup";
 import ErrorNotice from "../../components/ErrorNotice";
@@ -20,15 +20,15 @@ import StatusBadge from "../../components/StatusBadge";
 import RecordDetailModal from "../documents/RecordDetailModal";
 import SupplierPrepaymentsPanel from "../finance/ap/SupplierPrepaymentsPanel";   // G5-B (O9-3) — uang muka mitra makloon
 import { fetchWip } from "./makloon/makloonApi";
+import { SkorSatuMitra } from "./makloon/MakloonPartnerScorePanel";
 import { Bagian, DaftarNilai } from "./daftarBagian";
 
 const TABS = [
   { key: "orders", label: "Order makloon" }, { key: "bills", label: "Tagihan jasa" }, { key: "recipes", label: "Resep" },
-  { key: "documents", label: "Dokumen" }, { key: "scorecard", label: "Skor mitra" },   // UAT 24 Okt — G4-28 (K-13)
+  { key: "documents", label: "Dokumen" }, { key: "scorecard", label: "Kinerja" },   // UAT 24 Okt — G4-28 (K-13)
   { key: "uang_muka", label: "Uang muka" },
 ];
 const fmtDate = (s) => (s ? formatDate(s) : "—");
-const pct = (v) => (v == null ? "—" : formatPct(Number(v) * 100));   // P-06 — koma desimal id-ID
 const money = (v) => formatCurrency(Number(v || 0));
 const STATUS_TONE = { completed: "success", posted: "success", paid: "success", in_process: "info", in_progress: "info", processing: "info", pending: "warning", draft: "muted", cancelled: "danger", rejected: "danger" };
 const tone = (s) => STATUS_TONE[(s || "").toLowerCase()] || "muted";
@@ -48,7 +48,7 @@ const KOLOM = {
 };
 const KOSONG = { orders: "Belum ada order makloon.", bills: "Belum ada tagihan jasa.", documents: "Belum ada dokumen.", recipes: "Belum ada resep yang memakai mitra ini." };
 
-export default function Makloon360Panel({ makloonId, reloadKey = 0, currentUser, onBack, onEdit }) {
+export default function Makloon360Panel({ makloonId, reloadKey = 0, selectedEntity, currentUser, onBack, onEdit }) {
   const { labelOf: processLabel } = useProcessTypes();   // FASE T (4a)
   const [data, setData] = useState(null);
   const [galat, setGalat] = useState("");
@@ -61,7 +61,6 @@ export default function Makloon360Panel({ makloonId, reloadKey = 0, currentUser,
     try { const r = await axios.get(`${API}/makloons/${makloonId}`); setData(r.data); setGalat(""); }
     catch (e) { setGalat(apiErrorText(e, "Rincian mitra tidak bisa dimuat.")); }
   }
-  const sc = data?.scorecard?.metrics || {};
   const fin = data?.finance || {};
   const entityId = data?.entity_id;
   const isi = { orders: data?.orders || [], bills: data?.service_bills || [], recipes: data?.recipes || [], documents: data?.documents || [] };
@@ -151,10 +150,8 @@ export default function Makloon360Panel({ makloonId, reloadKey = 0, currentUser,
             tabs={TABS.map((t) => ({ ...t, count: isi[t.key]?.length }))} />
           {tab === "scorecard" ? (
             <div data-testid="makloon-360-scorecard">
-              {/* Fase 3 · P5 — D-22: skor mitra satu layar (Kinerja Mitra Makloon); di sini tautan yang langsung membuka skor mitra ini. */}
-              <LinkCard testId="makloon-360-score-link" icon={BarChart3} what="Skor mitra" where="Pesanan Pembelian › Kinerja Mitra Makloon" view="makloon-claim-recap"
-                preset={{ partner: makloonId }} label="Lihat skor mitra ini"
-                summary={data.scorecard?.has_data ? `Hasil nyata ${pct(sc.realized_yield)} dari ${sc.received_steps ?? 0} langkah yang sudah diterima` : "Belum ada hasil yang diterima"} />
+              {/* U06 (28 Des) — skor mitra ini langsung di rinciannya; rekap semua mitra dibuka dari daftar mitra. */}
+              <SkorSatuMitra makloonId={makloonId} selectedEntity={selectedEntity} />
             </div>
           ) : tab === "uang_muka" ? (
             <SupplierPrepaymentsPanel pihakJenis="makloon" pihakId={makloonId} pihakNama={data.name} currentUser={currentUser} testId="makloon-360-ump" />

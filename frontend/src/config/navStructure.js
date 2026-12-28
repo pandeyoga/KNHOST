@@ -210,14 +210,16 @@ export const NAV_STRUCTURE = [
     groupId: "pembelian",
     label:   "Pembelian",
     icon:    ClipboardList,
-    roles:   ["admin", "manager", "warehouse", "finance"],
+    // Sales (28 Des, U11) — hanya Pengadaan › Perkiraan Hasil Jadi, yang dulu dibukanya dari Gudang › Stok & ATP.
+    roles:   ["admin", "manager", "warehouse", "finance", "sales"],
     items: [
-      { id: "sourcing",         label: "Pengadaan",    icon: Target,        roles: ["admin", "manager", "warehouse"], hub: "sourcing" },
+      { id: "sourcing",         label: "Pengadaan",    icon: Target,        roles: ["admin", "manager", "warehouse", "sales"], hub: "sourcing" },
       // Cek UI UAT v3 (2026-10-22) — Gudang punya izin makloon_order.issue/receive & tab "Order Makloon"/"Klaim Selisih
       // Makloon" untuk peran gudang, tetapi induknya tertutup → tab tidak pernah tampil (pengeluaran bahan makloon buntu).
       { id: "purchase-orders",  label: "Pesanan Pembelian",  icon: ClipboardList, roles: ["admin", "manager", "finance", "warehouse"],   hub: "purchase-orders" },
       // MN-T1 — "Hutang Pemasok" pindah ke Keuangan › Hutang (id menu tetap `accounts-payable`).
-      { id: "master-pembelian", label: "Master Pembelian",        icon: Factory,       roles: ["admin", "manager"],              hub: "master-pembelian" },
+      // Gudang (28 Des, U06) — hanya tab Kinerja Mitra Makloon, yang dulu dibukanya dari Pesanan Pembelian.
+      { id: "master-pembelian", label: "Master Pembelian",        icon: Factory,       roles: ["admin", "manager", "warehouse"],              hub: "master-pembelian" },
       { id: "cs-bom",           label: "Bahan Cetak",            icon: Printer,       roles: ["admin"], comingSoon: true },
     ],
   },

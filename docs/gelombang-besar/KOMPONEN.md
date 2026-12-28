@@ -94,7 +94,7 @@ Tinggi 36 px (HP 44 px, huruf 16 px) datang dari kelasnya; jangan menulis tinggi
 ## 5. Bilah daftar & halaman — `ListToolbar`, `PaginationBar`
 ```jsx
 <ListToolbar testId="so-bilah" count={`${total} pesanan, ${formatCurrency(nilai)}`}
-  actions={<><Button onClick={lihatAnalitik}>Analitik</Button><Button jenis="utama" icon={Plus} onClick={buat}>Buat pesanan</Button></>}>
+  actions={<Button jenis="utama" icon={Plus} onClick={buat}>Buat pesanan</Button>}>
   <SearchInput … /> <FilterSelect … />
 </ListToolbar>
 <PaginationBar {...propHalaman(h)} label="pesanan" testId="so-halaman" exportConfig={…} />   {/* h = usePagedList(…) */}
@@ -102,6 +102,11 @@ Tinggi 36 px (HP 44 px, huruf 16 px) datang dari kelasnya; jangan menulis tinggi
 Urutan tetap: cari → saringan → jumlah … → tombol utama. Halaman & pencarian dikerjakan server (`usePagedList`).
 Unduh ada di satu tempat saja: di `PaginationBar` (`exportConfig={{ filename, columns }}`, wajib, dijaga `verify_list_export.py`);
 daftar tanpa halaman memakai `ExportMenu` di `actions`. Penjelasan panjang = `<HelpTip text="…" />` di `actions`, bukan paragraf atau kotak berwarna.
+
+**Satu daftar = satu kartu** (28 Des, INV-UI-19): saringan, isian, tombol, dan judul daftar tidak pernah tampil langsung di latar halaman.
+- Daftar berjudul (dua tabel di satu layar): `<ListToolbar judul="Tagihan insentif antar-PT" …>`, langsung di atas tabelnya; jangan menulis judul sendiri di atas tabel.
+- Isi yang bukan daftar: `Kotak` (berjudul, `kanan` = isian kecil) atau `Bagian`. Penjelasan lebih dari dua baris masuk `HelpTip` di judulnya.
+- Tombol yang hanya membawa ke menu lain tidak dipasang, kecuali orang di layar ini membutuhkannya untuk menyelesaikan pekerjaannya.
 
 ## 6. Tab — `PageTabs`
 `<PageTabs value={tab} onChange={setTab} tabs={[{ key, label, count }]} aksi={<Button …/>} testId="…" />` — hanya untuk **isi yang berbeda** di
@@ -176,7 +181,7 @@ Layar baru dilihat pada tiga keadaan data dan tiga ukuran sebelum dinyatakan sel
 docker exec -i kn-mongo mongosh --quiet --eval 'var DB="uji_x", MODE="kosong"' --file /dev/stdin < scripts/ui/data_keadaan.js   # atau MODE="banyak"
 ALAMAT=http://127.0.0.1:3000 SANDI=… node scripts/ui/ukur_keadaan.js --keadaan kosong --layar process-recipes --foto /tmp/foto
 ```
-Yang diukur: bentuk kosong, daftar tanpa batas, judul berulang, tab yang ditunjuk, tanda baris, stok 0 merah, koma desimal, isian terpotong, dan kontras 4,5:1 di layar
+Yang diukur: letak dan bentuk tab, tulisan atau tombol yang melayang di latar halaman (butir "di dalam kartu"), bentuk kosong, daftar tanpa batas, judul berulang, tab yang ditunjuk, tanda baris, stok 0 merah, koma desimal, isian terpotong, dan kontras 4,5:1 di layar
 **dan** di semua yang muncul sesudah diklik. Penjaga kodenya `scripts/guardrails/verify_ui_keadaan.py`.
 
 ## 11. HP

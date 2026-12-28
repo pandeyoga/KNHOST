@@ -16,6 +16,7 @@ import StatusBadge from "../../../components/StatusBadge";
 import usePagedRows from "../../../hooks/usePagedRows";
 import useProcessTypes from "../../../hooks/useProcessTypes";
 import { formatCurrency } from "../../../utils/formatters";
+import PilihJenisKlaim from "../../sales/returns/PilihJenisKlaim";
 import MakloonClaimPanel, { nadaKlaim } from "./MakloonClaimPanel";
 import { claimStats, CLAIM_STATUS_META, listClaims, partnerScorecard } from "./makloonApi";
 
@@ -83,6 +84,7 @@ export default function MakloonClaimsView({ currentUser, selectedEntity }) {
       ]} />
       <ListToolbar testId="claims-bilah" count={`${filtered.length} klaim`} actions={<IconButton icon={RefreshCw} label="Muat ulang" testId="claims-refresh" onClick={load} />}>
         <SearchInput value={q} onChange={setQ} testId="claims-search" placeholder="Cari nomor pesanan, mitra, atau barang" className="min-w-[220px] flex-1 sm:max-w-[340px]" />
+        <PilihJenisKlaim jenis="makloon-claims" />
         <FilterSelect testId="claims-filters" ariaLabel="Status klaim" value={status} onChange={(v) => setStatus(v || "")}
           options={FILTERS.map((f) => ({ key: f.key, label: f.label, count: f.key ? stats[f.key] : undefined }))} />
       </ListToolbar>
@@ -108,7 +110,7 @@ export default function MakloonClaimsView({ currentUser, selectedEntity }) {
       {/* Fase 3 · P5 — D-22: tabel "Skor Mitra Makloon" dulu tampil juga di sini; kini satu layar Kinerja Mitra
           Makloon (skor + rekap susut & klaim). Peran yang belum boleh membuka layar itu melihat ringkasan satu baris. */}
       <LinkCard testId="makloon-claims-score-link" icon={Award} what="Skor mitra makloon"
-        where="Pesanan Pembelian › Kinerja Mitra Makloon" view="makloon-claim-recap" label="Lihat skor mitra"
+        where="Master Pembelian › Kinerja Mitra Makloon" view="makloon-claim-recap" label="Lihat skor mitra"
         summary={score.length ? `${score.length} mitra dinilai` : "belum ada penerimaan makloon untuk dinilai"} />
     </div>
   );

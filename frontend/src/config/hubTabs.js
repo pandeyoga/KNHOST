@@ -9,6 +9,10 @@
  * yang terus bertambah setiap ada menu baru; digabung membuat satu berkas terus
  * melewati panduan panjang berkas tanpa alasan struktural.
  * SSOT tetap satu: `navigationConfig.js` me-re-export dari sini.
+ *
+ * `lebur: "<view tab lain di hub ini>"` (U06, 28 Des) = layar ini dibuka dari dalam tab itu, jadi tabnya sendiri tidak tampil
+ * bagi peran yang boleh membuka keduanya. Peran yang hanya boleh membuka layar ini tetap melihatnya sebagai tab.
+ * `inheritsHiddenFrom` pada tab yang dipindah = hub lamanya: peran yang menunya sudah disembunyikan Admin tidak mendadak melihatnya lagi.
  */
 export const HUB_TABS = {
   "approval-inbox": [
@@ -62,6 +66,9 @@ export const HUB_TABS = {
     { view: "reorder",               label: "Saran Beli",        roles: ["admin", "manager"] },
     { view: "purchase-requisitions", label: "Permintaan Pembelian", roles: ["admin", "manager", "warehouse"] },
     { view: "rfq",                   label: "RFQ / Penawaran",   roles: ["admin", "manager", "warehouse"] },
+    // U11 (28 Des) — dari Gudang › Stok & ATP: dipakai bagian pembelian dan MD sebelum memesan bahan. G5-D (N12, O12-2): perkiraan
+    // dari stok, kain di mitra, dan PO bahan. Server `makloon_estimate.view`; HPP disamarkan tanpa izin nominal harga pokok.
+    { view: "makloon-estimate",      label: "Perkiraan Hasil Jadi", roles: ["admin", "warehouse", "manager", "sales", "md"], inheritsHiddenFrom: "stock-atp" },
   ],
   "purchase-orders": [
     // MP-T5c (K-77) — MD membeli bahan greige/PFD/PFP (izin `purchase_order.create_bahan`; server membatasi tahap).
@@ -71,19 +78,18 @@ export const HUB_TABS = {
     { view: "blanket-po",        label: "Kontrak Pembelian",     roles: ["admin", "manager"] },
     // MP-T4a (K-66) — MD mencatat kain diteruskan antar-mitra (izin `makloon_order.forward`).
     { view: "makloon-orders",    label: "Order Makloon",         roles: ["admin", "manager", "warehouse", "sales", "md"] },
-    // Fase 3 · P8 (D-22) — satu layar Kinerja Mitra Makloon (rekap susut & klaim + skor mitra). + warehouse: gudang dulu
-    // melihat skor mitra di Klaim Selisih Makloon; tanpa izin rekap layar menampilkan skor saja (403 ditangani layar).
-    { view: "makloon-claim-recap", label: "Kinerja Mitra Makloon", roles: ["admin", "manager", "finance", "md", "warehouse"] },
-    { view: "makloon-claims",    label: "Klaim Selisih Makloon", roles: ["admin", "manager", "warehouse"] },
-    // MN-T1 — dari Hutang Pemasok: pembebanan biaya ke barang PO, bukan hutang (view sama). Hub ini 7 tab tampak —
-    // tercatat di baseline INV-UI-13 (`scripts/guardrails/baselines/hub_tab_limit.json`), bukan pelonggaran.
-    { view: "landed-cost",       label: "Biaya Masuk",           roles: ["admin", "manager"] },
+    // U06 (28 Des) — Kinerja Mitra → Master Pembelian, Klaim Selisih Makloon → Retur, Biaya Masuk → Keuangan › Hutang.
   ],
   "master-pembelian": [
     { view: "suppliers",         label: "Pemasok",    roles: ["admin", "manager"] },
     { view: "makloons",          label: "Mitra Makloon",         roles: ["admin", "manager"] },
-    { view: "supplier-contracts", label: "Kontrak Harga", roles: ["admin", "manager", "warehouse"] },
-    { view: "supplier-items",    label: "Barang Pemasok",       roles: ["admin", "manager", "warehouse"] },
+    // U06 (28 Des) — dari Pesanan Pembelian: rekap semua mitra, dibuka dari daftar mitra. Finance memegangnya lewat warisan
+    // Manajer; MD dan Gudang tidak punya daftar mitra, jadi bagi mereka tetap tab. D-22: tanpa izin rekap (403) tampil skor saja.
+    { view: "makloon-claim-recap", label: "Kinerja Mitra Makloon", roles: ["admin", "manager", "finance", "md", "warehouse"], lebur: "makloons", inheritsHiddenFrom: "purchase-orders" },
+    // `warehouse` dicabut dari Kontrak Harga, Barang Pemasok, dan Harga Internal (28 Des): hub ini dulu tertutup untuk Gudang, jadi
+    // tab itu tidak pernah terjangkau; sejak Kinerja Mitra di sini hubnya terbuka, dan harga pemasok tidak ikut terbuka.
+    { view: "supplier-contracts", label: "Kontrak Harga", roles: ["admin", "manager"] },
+    { view: "supplier-items",    label: "Barang Pemasok",       roles: ["admin", "manager"] },
     // Fase 3 · P8 (D-25) — nama diperjelas (beda dengan BOM Produksi In-House di Gudang).
     { view: "process-recipes",   label: "Resep Makloon",  roles: ["admin", "manager"] },
     // G5-D (MK-5; tambahan pemilik 3) — susut/sisa/hasil per tahap × artikel × mitra, bertanggal (6 tab tampak).
@@ -92,7 +98,7 @@ export const HUB_TABS = {
     // Fase 3 · P8 (D-23) — Harga Internal Antar-PT untuk peran Kontrak yang tak punya tab Produk & Harga › Harga
     // Internal (tautan "Isi massal"/"Harga Internal" di Kontrak). Layar sama (`InternalPricesView`); izin tulis dari
     // server (`interco_price`).
-    { view: "supplier-internal-prices", label: "Harga Internal Antar-PT", roles: ["admin", "manager", "warehouse"], hidden: true, aliasOf: "supplier-contracts" },
+    { view: "supplier-internal-prices", label: "Harga Internal Antar-PT", roles: ["admin", "manager"], hidden: true, aliasOf: "supplier-contracts" },
   ],
   // MN-T1 — Keuangan › Hutang (dulu Pembelian › Hutang Pemasok). Finance lewat ROLE_NAV (K-17: lihat & bayar).
   "accounts-payable": [
@@ -116,7 +122,9 @@ export const HUB_TABS = {
     // peran bawaan, mis. Gudang); peran kustom lewat modul "Pemasok Non-produk & Tagihan Biaya", dan sumber izin layar tetap
     // menyembunyikannya bila izin dicabut.
     { view: "expense-vendors",   label: "Pemasok Non-produk",     roles: ["admin", "manager", "finance"] },
-    // MN-T1 — Landed Cost PINDAH ke Pembelian › Pesanan Pembelian (view sama).
+    // U06 (28 Des) — kembali dari Pembelian › Pesanan Pembelian (view sama): ongkos angkut, bea, dan asuransi atas barang PO.
+    // Tab ke-7 = batas INV-UI-13; fitur berikutnya di hub ini berupa saringan, bukan tab.
+    { view: "landed-cost",       label: "Biaya Masuk",            roles: ["admin", "manager"], inheritsHiddenFrom: "purchase-orders" },
   ],
   // L08 LN-080 — menu Retur terpadu: semua arah retur di satu tempat (tiap tab = layar aslinya).
   "returns-hub": [
@@ -128,7 +136,10 @@ export const HUB_TABS = {
     // RQC-T13 — alur retur dua tahap: kiriman roll ke Rancamalang (`wms.scan` / `sales_return.update`) dan draf klaim ke
     // pemasok/makloon (`sales_return.view`). Syarat izin untuk peran kustom: `VIEW_ACTION_REQUIREMENTS` di access_modules.py.
     { view: "return-manifests",  label: "Kiriman ke Rancamalang", roles: ["admin", "manager", "sales", "sales_admin", "warehouse"] },
-    { view: "return-claims",     label: "Klaim Pemasok",         roles: ["admin", "manager", "sales", "sales_admin", "finance"] },
+    { view: "return-claims",     label: "Klaim Pemasok & Mitra", roles: ["admin", "manager", "sales", "sales_admin", "finance"] },
+    // U06 (28 Des) — dari Pesanan Pembelian: klaim atas selisih hasil makloon, satu tempat dengan klaim barang cacat (pilihan jenis di
+    // bilahnya). Gudang tidak punya klaim pemasok, jadi baginya tetap tab.
+    { view: "makloon-claims",    label: "Klaim Selisih Makloon", roles: ["admin", "manager", "warehouse"], lebur: "return-claims", inheritsHiddenFrom: "purchase-orders" },
     { view: "interco-returns",   label: "Retur Antar-PT",        roles: ["admin", "manager", "warehouse", "finance", "sales_admin"] },
     { view: "purchase-returns",  label: "Retur ke Supplier (Nota Debit)", roles: ["admin", "manager", "warehouse"] },
     // Fase 3 · P2 (P16-K1) — "Kebijakan Retur" pindah ke Pengaturan › Penjualan (view id sama).
@@ -196,9 +207,6 @@ export const HUB_TABS = {
     // G2-F (tambahan pemilik 4, 29 Nov) — kain/benang yang sedang di mitra makloon: per mitra × SPK × tahap, umur,
     // tenggat, progres, nilai. Server `makloon_order.view` (nilai: `costing.view`); MD ikut (izin bawaan view + update).
     { view: "makloon-wip",       label: "Stok di Mitra",         roles: ["admin", "warehouse", "manager", "md"] },
-    // G5-D (N12, O12-2) — perkiraan jadi A dari stok, kain di mitra, dan PO bahan (terpisah). Server `makloon_estimate.view`;
-    // HPP perkiraan disamarkan tanpa izin nominal harga pokok.
-    { view: "makloon-estimate",  label: "Perkiraan Hasil Jadi",  roles: ["admin", "warehouse", "manager", "sales", "md"] },
     // BSK-T9 — BS (barang sortir): stok per roll/karung, terima karung, turunkan ke BS. Server `bs.view`; nilai `costing.view`.
     { view: "stock-bs",          label: "Barang BS",             roles: ["admin", "warehouse", "manager", "sales"] },
   ],

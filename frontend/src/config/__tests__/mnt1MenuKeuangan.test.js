@@ -55,11 +55,11 @@ describe("U2 — jumlah tab tampak per hub (admin)", () => {
     // Kas & Bank 1 (Tugas 6) — + Pindah Dana (tab keenam; Akun per rekening = tab tersembunyi).
     // G7-L4 — "Akun per Rekening" (G4-B T5) pindah dari Buku Besar ke Pengaturan › Keuangan & Pajak. G4-C — Hutang + "Vendor Non-produk".
     // G6-A (VB-3) — Hutang + "Tagihan Berulang" (tab ke-6), Buku Besar + "Jurnal Berulang".
-    ["finance-tower", 4], ["ar-aging", 6], ["accounts-payable", 6], ["cash-bank", 6], ["closing", 3], ["ledger", 3],
+    ["finance-tower", 4], ["ar-aging", 6], ["accounts-payable", 7], ["cash-bank", 6], ["closing", 3], ["ledger", 3],
     // KM-T1 — + Target & Aturan (Meja Insentif); KM-T2 — + Capaian; KM-T5 — − Kinerja Sales, − Komisi Otomatis.
     // KA-9 — + Skema & Tarif. G7-L5 — Target & Aturan dipisah: Target Sales · Aturan Insentif (batas enam tab).
     // G7-L2 — Papan PO per Lini digabung ke Pesanan Pembelian (alamat lamanya tetap membuka daftar PO).
-    ["hr-kpi-hub", 6], ["purchase-orders", 6],
+    ["hr-kpi-hub", 6], ["purchase-orders", 3],   // U06 (28 Des) — Kinerja Mitra, Klaim Makloon, dan Biaya Masuk pindah
   ])("%s = %i tab", (hub, n) => {
     expect(hubTabsForRole(hub, "admin")).toHaveLength(n);
   });
@@ -68,7 +68,7 @@ describe("U2 — jumlah tab tampak per hub (admin)", () => {
     expect(labels("ar-aging")).toEqual(["Per Pelanggan", "Penagihan & Penerimaan", "Rencana & Denda",
       "Titipan & Saldo Pelanggan", "Kredit & Plafon", "Kasus"]);
     expect(labels("accounts-payable")).toEqual(["Per Pemasok", "Tagihan", "Kontrabon", "Barang Belum Ditagih",   // U-17 · PK-28
-      "Tagihan Berulang", "Pemasok Non-produk"]);   // G6-A · G4-C (VB-1)
+      "Tagihan Berulang", "Pemasok Non-produk", "Biaya Masuk"]);   // G6-A · G4-C (VB-1)
     // PM-T4 — + Titipan Sales (setoran titipan tunai sales).
     expect(labels("cash-bank")).toEqual(["Rekening & Saldo", "Transaksi Kas", "Rekonsiliasi", "Kas Kecil", "Titipan Sales",
       "Pindah Dana"]);   // Kas & Bank 1 (Tugas 6)
@@ -86,7 +86,7 @@ describe("U2 — jumlah tab tampak per hub (admin)", () => {
     // KM-T5 — "Kinerja Sales", "Komisi Otomatis", dan "Skema (Arsip)" dicabut (alias ke Capaian / Target & Aturan).
     // KA-9 — tab "Skema & Tarif" (`incentive-scheme`) sesudah Lembar Insentif; Komisi Otomatis & Skema (Arsip) aliasnya.
     expect(labels("hr-kpi-hub")).toEqual(["Capaian", "Lembar Insentif", "Skema & Tarif", "Target Sales", "Aturan Insentif", "KPI Karyawan"]);
-    expect(HUB_TABS["purchase-orders"].map((t) => t.view)).toContain("landed-cost");
+    expect(HUB_TABS["purchase-orders"].map((t) => t.view)).not.toContain("landed-cost");   // U06 (28 Des) — kembali ke Hutang
     expect(HUB_TABS["settings-sales"].map((t) => t.view)).not.toContain("incentive-rates");
     expect(HUB_TABS["petty-cash"]).toBeUndefined();
   });
@@ -142,7 +142,7 @@ describe("U6 — alamat lama tetap mendarat (admin)", () => {
   });
   test.each([
     ["period-unlock", "closing"], ["posting-failures", "closing"], ["payment-plans", "ar-aging"],
-    ["landed-cost", "purchase-orders"], ["vehicle-logs", "vehicle-logs"], ["fixed-assets", "fixed-assets"],
+    ["landed-cost", "accounts-payable"], ["vehicle-logs", "vehicle-logs"], ["fixed-assets", "fixed-assets"],
     ["finance-desk", "finance-tower"], ["petty-cash", "cash-bank"], ["kas-aset", "cash-bank"],
   ])("%s → menu %s", (id, navId) => {
     const t = resolveDeepLinkTarget(id, "admin");

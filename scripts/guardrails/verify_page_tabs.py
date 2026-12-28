@@ -72,6 +72,8 @@ PENGGAMBAR = {"components/PageTabs.jsx", "components/HubTabs.jsx", "features/app
 GAMBAR_RX = re.compile(r"(?<![\w-])tab-bar(?![\w-])|role=\"tab(?:list)?\"")
 # (b) — nama nilai yang berarti "isi mana yang tampil".
 CHIP_TAB_RX = re.compile(r"<FilterChips\b(?:[^>]|=>)*?\bvalue=\{(?:tab|activeTab|bagian|bagianAktif|view|section|part|panel|other)\}", re.S)
+# (a) — tombol bergaris bawah yang warna garisnya berganti = tab buatan sendiri tanpa `role` (dulu di Antar-PT).
+GARIS_TAB_RX = re.compile(r"\bborder-b-2\b[^`]*\?\s*[\"'][^\"']*border-kn-action[^\"']*text-kn-action|\bborder-b-2\b[^`]*\?\s*[\"'][^\"']*text-kn-action[^\"']*border-kn-action")
 TAB_JSX_RX = re.compile(r"<(?:PageTabs|StatusTabs)\b")
 # (c) — tab di dalam JENDELA yang ditulis di berkas layarnya (tidak dihitung sebagai tingkat halaman).
 JENDELA_BERTAB = {"features/finance/BankAccountsView.jsx": 1}
@@ -130,7 +132,7 @@ def bentuk_lain(sources) -> list:
     out = []
     for rel, text in sources:
         code = strip_comments(text)
-        if rel not in PENGGAMBAR and GAMBAR_RX.search(code):
+        if rel not in PENGGAMBAR and (GAMBAR_RX.search(code) or GARIS_TAB_RX.search(code)):
             out.append(f"{rel} menggambar bilah tab sendiri. Pakai components/PageTabs.jsx.")
         if CHIP_TAB_RX.search(code):
             out.append(f"{rel} memakai FilterChips sebagai tab. Pindah isi = components/PageTabs.jsx; pil bulat hanya saringan atau isian.")
@@ -282,6 +284,8 @@ def self_test() -> int:
         tingkat_ketiga({"h": []}, router, imports, read=baca(dua)) == [] and tingkat_ketiga(hubs, router, imports, read=baca("// <PageTabs/><PageTabs/>")) == [])
     cek("INV-UI-14: bilah tab buatan sendiri → merah", len(bentuk_lain([("features/x/A.jsx", '<div className="tab-bar" />')])) == 1
         and len(bentuk_lain([("features/x/A.jsx", '<div role="tablist" />')])) == 1)
+    cek("INV-UI-14: tombol bergaris bawah yang berganti warna → merah", len(bentuk_lain([("features/x/A.jsx",
+        '<button className={`px-3 border-b-2 ${on ? "border-kn-action text-kn-action" : "border-transparent"}`} />')])) == 1)
     cek("INV-UI-14: komponen baku dan komentar → hijau", bentuk_lain([("components/PageTabs.jsx", '<div role="tablist" className="tab-bar" />'),
                                                                      ("features/x/A.jsx", "// role=\"tab\" tab-bar")]) == [])
     cek("INV-UI-14: pil bulat sebagai tab → merah", len(bentuk_lain([("features/x/A.jsx", '<FilterChips testId="b"\n value={bagian} onChange={f} />')])) == 1)

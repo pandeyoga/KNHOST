@@ -40,7 +40,7 @@ export const PAGE_META = {
   "returns":              { kicker: "Retur",          title: "Retur Pelanggan" },
   "returns-hub":          { kicker: "Retur",          title: "Retur \u00b7 Pelanggan \u00b7 Antar-PT \u00b7 Supplier" },
   "return-manifests":     { kicker: "Retur",          title: "Kiriman Retur ke Rancamalang" },   // RQC-T13
-  "return-claims":        { kicker: "Retur",          title: "Klaim Retur ke Pemasok & Makloon" },   // RQC-T13
+  "return-claims":        { kicker: "Retur",          title: "Klaim Pemasok & Mitra" },   // RQC-T13
   "interco-returns":      { kicker: "Retur",          title: "Retur Antar-PT \u00b7 Keluar & Masuk" },
   "return-policies":      { kicker: "Pengaturan · Penjualan", title: "Kebijakan Retur Jual" },
   "special-orders":       { kicker: "Penjualan",      title: "Pesanan khusus" },
@@ -93,7 +93,7 @@ export const PAGE_META = {
   // Fase 3 · P8 (D-23) — tab tersembunyi di Master Pembelian (peran Kontrak); layar sama dengan Produk & Harga.
   "supplier-internal-prices": { kicker: "Pembelian",  title: "Harga Internal Antar-PT" },
   "makloon-orders":       { kicker: "Pembelian",      title: "Order Makloon" },
-  "makloon-claims":       { kicker: "Pembelian",      title: "Klaim Selisih Makloon \u00b7 Persetujuan & Skor Mitra" },
+  "makloon-claims":       { kicker: "Retur",      title: "Klaim Selisih Makloon \u00b7 Persetujuan & Skor Mitra" },
   "supplier-contracts":   { kicker: "Pembelian",      title: "Kontrak Harga" },
   "supplier-items":       { kicker: "Pembelian",      title: "Barang Pemasok" },
   "md-products":          { kicker: "Produk & Harga", title: "Produk & Varian" },
@@ -118,7 +118,7 @@ export const PAGE_META = {
   "cash-management":      { kicker: "Keuangan",       title: "Transaksi Kas" },
   "purchase-returns":     { kicker: "Retur",          title: "Retur ke Supplier (Nota Debit)" },
   "vendor-bills":         { kicker: "Pembelian",      title: "Tagihan Pemasok" },
-  "landed-cost":          { kicker: "Pembelian",      title: "Biaya Masuk" },
+  "landed-cost":          { kicker: "Keuangan",      title: "Biaya Masuk" },
   "input-tax":            { kicker: "Keuangan \u00b7 Pajak", title: "Faktur Pajak Masukan · PPN Masukan & Rekap" },
   "rfq":                  { kicker: "Pembelian",      title: "RFQ / Penawaran" },
   operations:             { kicker: "Operasi Gudang", title: "Stok, Transfer, Opname & Kesehatan" },
@@ -128,7 +128,7 @@ export const PAGE_META = {
   "stock-buckets":        { kicker: "Gudang",         title: "Stok Multi-Kantong (WIP / Ditahan / Dalam Perjalanan)" },
   "makloon-wip":          { kicker: "Gudang",         title: "Stok di Mitra Makloon \u00b7 Posisi, Tenggat & Nilai" },
   "stock-bs":            { kicker: "Gudang",         title: "Barang BS (sortir) \u00b7 Stok, Karung & Turun Mutu" },
-  "makloon-estimate":     { kicker: "Gudang",         title: "Perkiraan Hasil Jadi \u00b7 Stok, Di Mitra & PO Bahan" },
+  "makloon-estimate":     { kicker: "Pembelian",         title: "Perkiraan Hasil Jadi \u00b7 Stok, Di Mitra & PO Bahan" },
   "makloon-yield-rules":  { kicker: "Pembelian",      title: "Aturan Hasil Makloon \u00b7 Susut per Tahap, Artikel & Mitra" },
   "interco-transfers":    { kicker: "Gudang", title: "Transfer Antar-PT" },
   escalations:            { kicker: "Gudang",         title: "Eskalasi Gudang" },

@@ -10,7 +10,6 @@ import FilterSelect from "../../components/FilterSelect";
 import { ListToolbar, MetricRow, PageHeader, SearchInput } from "../../components/ListPageParts";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import { can } from "../../config/roles";
-import { useAppNav } from "../../context/AppNavContext";
 import usePagedRows from "../../hooks/usePagedRows";
 import { formatCurrency, formatDate } from "../../utils/formatters";
 import { cakupan } from "../purchasing/daftarBagian";
@@ -25,7 +24,6 @@ const KEADAAN = { hasil: "Menunggu hasil pemasok", nilai: "Menunggu penilaian", 
 const isPast = (due) => Boolean(due) && new Date(`${String(due).slice(0, 10)}T23:59:59`) < new Date();
 
 export default function RndReportsView({ currentUser, selectedEntity }) {
-  const { canOpen } = useAppNav();
   const [stats, setStats] = useState({});
   const [board, setBoard] = useState({});
   const [samples, setSamples] = useState([]);
@@ -83,8 +81,7 @@ export default function RndReportsView({ currentUser, selectedEntity }) {
 
   return (
     <div data-testid="rnd-reports-view" className="view-container">
-      <PageHeader title={<span data-testid="rnd-reports-title">Laporan R&D</span>} help="Ronde sample yang masih berjalan, yang paling terlambat di atas. Klik barisnya untuk membuka permintaannya."
-        actions={canOpen("designer-kpi") && <Button testId="rnd-reports-open-designer" onClick={() => openRnd({ view: "designer-kpi" })}>KPI Desainer</Button>} />
+      <PageHeader title={<span data-testid="rnd-reports-title">Laporan R&D</span>} help="Ronde sample yang masih berjalan, yang paling terlambat di atas. Klik barisnya untuk membuka permintaannya." />
       <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="rnd-reports-error" />
       <MetricRow testId="rnd-reports-kpi" items={[kartu("telat"), kartu("hasil"), kartu("nilai"),
         ...(stats.cost_total != null ? [{ label: "Biaya sample", value: formatCurrency(stats.cost_total), testId: "rnd-reports-biaya", hint: `${stats.total ?? 0} permintaan, ${stats.decided ?? 0} sudah diputus` }] : [])]} />

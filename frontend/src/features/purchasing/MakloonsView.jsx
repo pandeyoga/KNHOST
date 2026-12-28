@@ -1,8 +1,9 @@
 /** MakloonsView (M1) — daftar mitra makloon. Klik baris membuka jendela rincian mitranya. */
 import { useEffect, useState } from "react";
-import { Plus } from "lucide-react";
+import { BarChart3, Plus } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { can, canSeeSupplier } from "../../config/roles";
+import { useAppNav } from "../../context/AppNavContext";
 import useProcessTypes from "../../hooks/useProcessTypes";
 import { askConfirm } from "../../services/confirmService";
 import apiErrorText from "../../utils/apiError";
@@ -21,6 +22,7 @@ import { cakupan, useDaftarBerstatus } from "./daftarBagian";
 
 export default function MakloonsView({ currentUser, selectedEntity }) {
   const { labelOf: namaProses } = useProcessTypes();   // FASE T (4a)
+  const { canOpen, go } = useAppNav();
   const [entities, setEntities] = useState([]);
   const [terms, setTerms] = useState([]);
   const [cari, setCari] = useState("");
@@ -76,7 +78,10 @@ export default function MakloonsView({ currentUser, selectedEntity }) {
       <OkNotice message={notice} onDismiss={() => setNotice("")} testId="makloon-notice" />
       <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="makloon-error" />
       <ListToolbar testId="makloon-toolbar" count={`${h.total} mitra`}
-        actions={can(perms, "makloon", "create") && <Button jenis="utama" icon={Plus} testId="create-makloon-button" onClick={() => setForm({ target: null })}>Tambah mitra</Button>}>
+        actions={<>
+          {canOpen("makloon-claim-recap") && <Button icon={BarChart3} testId="makloons-recap-button" onClick={() => go("makloon-claim-recap")}>Rekap kinerja</Button>}
+          {can(perms, "makloon", "create") && <Button jenis="utama" icon={Plus} testId="create-makloon-button" onClick={() => setForm({ target: null })}>Tambah mitra</Button>}
+        </>}>
         <SearchInput testId="makloon-search" placeholder="Cari nama, kode, kota, atau kontak" value={cari} onChange={setCari} />
         <FilterSelect testId="makloon-status-filter" ariaLabel="Status" value={status} onChange={(v) => setStatus(v || "")}
           options={[{ key: "", label: "Semua status", count: semua }, ...["active", "inactive"].map((k) => ({ key: k, label: domainLabels("mitra")[k], count: h.jumlah(k) }))]} />
@@ -92,7 +97,7 @@ export default function MakloonsView({ currentUser, selectedEntity }) {
         empty="Belum ada mitra makloon di badan usaha ini. Tambahkan mitra pertama."
         footer={<PaginationBar testId="makloon-pager" label="mitra" {...propHalaman(h)} exportConfig={{ filename: "mitra-makloon", columns: CSV, rows: h.items, fetchAll: h.fetchAll }} />} />
 
-      {rinci && <Makloon360Panel makloonId={rinci} reloadKey={versi} currentUser={currentUser} onBack={() => setRinci(null)} onEdit={bolehUbah ? (m) => setForm({ target: m }) : undefined} />}
+      {rinci && <Makloon360Panel makloonId={rinci} selectedEntity={selectedEntity} reloadKey={versi} currentUser={currentUser} onBack={() => setRinci(null)} onEdit={bolehUbah ? (m) => setForm({ target: m }) : undefined} />}
       {/* Kunci per sasaran: isian formulir diisi saat pertama dipasang. */}
       {form && <MakloonFormModal key={form.target?.id || "baru"} open editTarget={form.target} entities={entities} terms={terms} selectedEntity={selectedEntity}
         bolehPemasok={canSeeSupplier(currentUser)} onClose={() => setForm(null)}
