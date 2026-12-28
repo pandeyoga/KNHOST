@@ -517,8 +517,11 @@ async def reopen_outbound_escalation(task_id: str, request: Request) -> Dict[str
 
 
 class TrukKirimIn(BaseModel):
-    """Truk dan sopir (atau ekspedisi) yang dipilih di tombol Kirim. Tanpa id = truk sewaan atau sopir tanpa akun, diketik (A07)."""
-    mode: str = Field("own_fleet", pattern="^(own_fleet|expedition)$")
+    """Pengangkut yang dipilih di tombol Kirim: truk dan sopir, ekspedisi, atau diambil pelanggan. Tanpa id = truk sewaan atau sopir tanpa
+    akun, diketik (A07). `ikut` = perjalanan truk itu hari ini yang tampil di layar; `baru` = penekannya minta perjalanan sendiri."""
+    mode: str = Field("own_fleet", pattern="^(own_fleet|expedition|diambil)$")
+    ikut: str = Field("", max_length=100)
+    baru: bool = False
     vehicle_id: str = Field("", max_length=100)
     vehicle_plate: str = Field("", max_length=20)
     driver_user_id: str = Field("", max_length=100)
@@ -554,7 +557,7 @@ async def dispatch_order_batch(order_id: str, request: Request, warehouse_id: st
     out = await _batch(order_id, warehouse_id, actor["name"], rencana_id, perjalanan_id=perjalanan_id, roll_ids=payload.roll_ids if payload else None, cek_muat=True, truk=truk, actor=actor)
     perjalanan_id = perjalanan_id or next((s["perjalanan_id"] for s in out["surat_jalan"] if s["perjalanan_id"]), "")
     if truk and perjalanan_id:
-        await audit(actor["name"], "trip_created", "perjalanan_kirim", perjalanan_id, {"order_id": order_id, "shipment_no": out["shipment_no"], "armada": truk.get("vehicle_plate") or truk["mode"]})
+        await audit(actor["name"], "trip_joined" if out["surat_jalan"][0].get("ikut") else "trip_created", "perjalanan_kirim", perjalanan_id, {"order_id": order_id, "shipment_no": out["shipment_no"], "armada": truk.get("vehicle_plate") or truk["mode"]})
     await audit(actor["name"], "outbound_dispatched_batch", "sales_order", order_id,
                 {"shipment_no": out["shipment_no"], "lines": out["lines"], "qty": out["qty"], "perjalanan_id": perjalanan_id})
     return out
@@ -784,5 +787,6 @@ async def get_loading_check(order_id: str, request: Request, warehouse_id: Optio
     so = await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "id": 1, "entity_id": 1})
     if not so:
         raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan")
-    await pastikan_akses(so, "sales_orders", await entity_ctx(request))
-    return await _lc.status_for_order(order_id, warehouse_id, rencana_id, perjalanan_id)
+    ctx = await entity_ctx(request)
+    await pastikan_akses(so, "sales_orders", ctx)
+    return await _lc.status_for_order(order_id, warehouse_id, rencana_id, perjalanan_id, pts=ctx.allowed_entity_ids)

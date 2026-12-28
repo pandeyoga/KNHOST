@@ -276,7 +276,7 @@ async def test_roll_yang_dilepas_tetap_bebas_untuk_truk_berikutnya(klien, db, d)
     so = await pesan(klien, db, d, [(a, 153)])
     await ambil_semua(klien, db, d, so["id"])
     ids = await _ids(db, a)
-    x = await _kirim(klien, d, so["id"], ids[:2], truk=TRUK)
+    x = await _kirim(klien, d, so["id"], ids[:2], truk={**TRUK, "vehicle_plate": "D 1 KE"})
     assert x.status_code == 200 and [z["roll_id"] for z in x.json()["sisa"]] == [ids[2]], x.text
     p = await db.perjalanan_kirim.find_one({"muatan.order_id": so["id"]})
     assert p["muatan"][0]["baris"] == [{"line_id": a, "qty": 101}], "perjalanannya mencatat yang dibawa"
@@ -319,13 +319,14 @@ async def test_satu_barang_belum_boleh_tidak_meninggalkan_perjalanan(klien, db, 
     from fastapi import HTTPException
 
     from services import roll_service
+    truk = {**TRUK, "vehicle_plate": "D 3 TH"}
     a, b = await barang(db, d, "Boleh", rol=(50,)), await barang(db, d, "Ditahan", rol=(50,))
     so = await pesan(klien, db, d, [(a, 50), (b, 50)])
     await ambil_semua(klien, db, d, so["id"])
     ids = [*await _ids(db, a), *await _ids(db, b)]
     tag = (await db.inventory_rolls.find_one({"id": ids[1]}))["rfid_tag_id"]
     await db.rfid_tags.update_one({"id": tag}, {"$set": {"status": "retired"}})
-    x = await _kirim(klien, d, so["id"], ids, truk=TRUK)
+    x = await _kirim(klien, d, so["id"], ids, truk=truk)
     assert x.status_code == 400 and "belum bertag" in x.text and not await db.perjalanan_kirim.count_documents({"muatan.order_id": so["id"]})
     await db.rfid_tags.update_one({"id": tag}, {"$set": {"status": "active"}})
 
@@ -333,10 +334,10 @@ async def test_satu_barang_belum_boleh_tidak_meninggalkan_perjalanan(klien, db, 
         raise HTTPException(status_code=409, detail="Roll berubah saat dikirim")
     with monkeypatch.context() as mp:
         mp.setattr(roll_service, "_berangkatkan", berubah)
-        assert (await _kirim(klien, d, so["id"], ids, truk=TRUK)).status_code == 409
+        assert (await _kirim(klien, d, so["id"], ids, truk=truk)).status_code == 409
     assert [p["status"] async for p in db.perjalanan_kirim.find({"muatan.order_id": so["id"]})] == ["batal"]
     assert await sj(db, so["id"]) == [] and not await db.wms_tasks.count_documents({"order_id": so["id"], "saga_lock": {"$exists": True}})
-    assert (await _kirim(klien, d, so["id"], ids, truk=TRUK)).status_code == 200
+    assert (await _kirim(klien, d, so["id"], ids, truk=truk)).status_code == 200
 
 
 async def test_gudang_wajib_cek_muat_tercentang_dari_pindaian_bukan_pengambilan(klien, db, d):

@@ -28,7 +28,8 @@ logger = logging.getLogger(__name__)
 #: perbuatan yang mengubah nilai pesanan dan meninggalkan niat bila prosesnya mati: (koleksi, isian pesanannya, aksi, sebutannya)
 NIAT = (("doc_amendments", "doc_id", "amendment_apply", "Perubahan"),
         ("wms_tasks", "order_id", "outbound_escalation_resolve", "Putusan barang kurang di gudang untuk"),
-        ("sales_orders", "id", "order_close_remaining", "Tutup sisa"))   # G7-T2, sejak nota penarikannya terbit nilainya sudah lain
+        ("sales_orders", "id", "order_close_remaining", "Tutup sisa"),   # G7-T2, sejak nota penarikannya terbit nilainya sudah lain
+        ("sales_orders", "id", "rencana_ubah", "Rencana kirim"))   # PP-03 — tombol Kirim yang mati selagi menetapkan truknya tidak menahan pembatal
 
 
 @asynccontextmanager

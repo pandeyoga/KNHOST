@@ -380,7 +380,7 @@ async def _session_labels(ctx: HandheldCtx, sess: Dict[str, Any], kind: str, lab
     if kind not in ("outbound_so", "outbound_sample"):
         return [_item(c, "rejected", "Label tidak dipakai di jenis tugas ini — baca tag RFID.", True) for c in labels]
     if not await has_permission(ctx.user, "wms", "untagged_override"):
-        return [_item(c, "needs_override", "Roll tanpa tag butuh pengecualian supervisor (izin wms.untagged_override).", True)
+        return [_item(c, "needs_override", "Roll tanpa tag hanya boleh dimuat dengan izin Kepala Gudang.", True)
                 for c in labels]
     out = []
     for c in labels:

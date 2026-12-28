@@ -336,13 +336,36 @@ async def tetapkan(order_id: str, rencana_id: str, perjalanan_id: str, warehouse
             raise
 
 
+async def lepas_sj_batal(order_id: str, baris: Iterable[Dict[str, Any]]) -> None:
+    """Surat jalan yang dibatalkan, sedangkan truknya masih membawa surat jalan lain pesanan yang sama (susulan): rollnya keluar dari daftar
+    truk itu, jadi bebas dikirim lagi. Satu-satunya surat jalan di truknya → daftarnya tetap, untuk surat penggantinya."""
+    per: Dict[tuple, List[str]] = {}
+    for s in baris:
+        if s.get("daftar_truk") and s.get("perjalanan_id"):
+            per.setdefault((s["perjalanan_id"], s.get("rencana_id") or "", s["warehouse_id"]), []).extend(x["roll_id"] for x in s.get("rolls") or [])
+    for (pj, rid, wid), ids in per.items():
+        if any(s.get("warehouse_id") == wid for s in await terbit(order_id, rid, [pj])):
+            await _buang(pj, order_id, rid, wid, ids)
+
+
 async def keluarkan_roll(perjalanan_id: str, order_id: str, rencana_id: str, warehouse_id: str, roll_id: str) -> None:
     """Satu roll keluar dari daftar truknya karena pindaian ambilnya dibatalkan."""
-    await _tulis_muatan(order_id, rencana_id, perjalanan_id, lambda i: {"$pull": {f"muatan.{i}.roll.{warehouse_id}": {"roll_id": roll_id}}, "$set": {"updated_at": now_iso()}})
+    await _buang(perjalanan_id, order_id, rencana_id, warehouse_id, [roll_id])
+
+
+async def _buang(perjalanan_id: str, order_id: str, rencana_id: str, warehouse_id: str, roll_ids: List[str]) -> None:
+    """Daftar satu muatan tanpa roll-roll ini. Daftarnya hanya ditulis di bawah kunci pesanannya, jadi cukup dibaca lalu ditulis."""
+    p = await db.perjalanan_kirim.find_one({"id": perjalanan_id, "status": "disusun"}, {"_id": 0, "muatan": 1}) or {}
+    m = next((m for m in p.get("muatan") or [] if m["order_id"] == order_id and m["rencana_id"] == rencana_id), None)
+    lama = ((m or {}).get("roll") or {}).get(warehouse_id)
+    if lama and any(x["roll_id"] in roll_ids for x in lama):
+        sisa = [x for x in lama if x["roll_id"] not in roll_ids]
+        await _tulis_muatan(order_id, rencana_id, perjalanan_id, lambda i: {"$set": {f"muatan.{i}.roll.{warehouse_id}": sisa, "updated_at": now_iso()}})
 
 
 async def pastikan_belum_terbit(order_id: str, rencana_id: str, perjalanan_id: str, warehouse_id: str) -> None:
-    """Satu truk, satu surat jalan. Surat jalan dari versi lama (sebelum ada daftar truk) boleh disusul sisanya."""
+    """Satu truk, satu surat jalan. Surat jalan dari versi lama (sebelum ada daftar truk) boleh disusul sisanya. Roll yang siap sesudah
+    surat jalannya terbit ikut truk itu lewat tombol Kirim, dengan surat jalan susulannya sendiri."""
     ada = [s for s in await terbit(order_id, rencana_id, [perjalanan_id]) if s.get("daftar_truk") and s.get("warehouse_id") == warehouse_id]
     if ada:
         raise rk.galat("SJ_SUDAH_TERBIT", f"Surat jalan {ada[0]['shipment_no']} untuk truk ini sudah terbit, jadi isinya tidak bisa diubah. Batalkan dulu surat jalannya, "

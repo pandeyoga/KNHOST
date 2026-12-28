@@ -629,7 +629,7 @@ async def pastikan_muat(order_id: str, warehouse_id: Optional[str] = None, renca
 
 async def _nilai_muat(so: Dict[str, Any], order_id: str, warehouse_id: Optional[str], rid: str, rolls: List[Dict[str, Any]], m: Dict[str, Any]) -> None:
     if await db.rfid_verify_sessions.find_one(_open_q(order_id, warehouse_id, rid, m["pj"]), {"_id": 0, "id": 1}):
-        raise HTTPException(status_code=400, detail="Final Loading Check masih berjalan — selesaikan dulu sebelum kirim.")
+        raise HTTPException(status_code=400, detail="Cek muat masih berjalan. Selesaikan dulu sebelum kirim.")
     lc = berlaku_untuk(hasil_truk(so, warehouse_id, rid, m), rolls)
     if not lc:
         # PREP-D2 (K-GDG-02/03) — gedung bermode GATE dengan gate OUT tertaut: gate = alat utama yang memvalidasi
@@ -638,31 +638,27 @@ async def _nilai_muat(so: Dict[str, Any], order_id: str, warehouse_id: Optional[
         gate_out = await _gate_validates_out(warehouse_id)
         if await warehouse_policy(warehouse_id) == "required" and not gate_out:
             raise HTTPException(status_code=400, detail=(
-                "Gudang ini mewajibkan Final Loading Check sebelum kirim — jalankan check (RFID / scan label) "
-                "atau minta override berizin dengan alasan."))
+                "Gudang ini mewajibkan cek muat sebelum kirim. Cek roll yang naik truk dengan alat pindai, atau minta izin kirim beserta alasannya."))
         # W2-REQ-08 — semua roll wajib bertag aktif; tanpa check, roll tanpa tag tidak boleh berangkat.
         untagged = await _tanpa_label(rolls)
         if untagged:
             raise HTTPException(status_code=400, detail=(
-                f"{len(untagged)} roll belum bertag RFID aktif ({', '.join(untagged[:5])}) — cetak/verifikasi tag, "
-                "atau jalankan Final Loading Check dengan pengecualian berizin."))
+                f"{len(untagged)} roll belum bertag RFID aktif: {', '.join(untagged[:5])}{f', dan {len(untagged) - 5} lagi' if len(untagged) > 5 else ''}. "
+                "Cetak dan pasang tagnya, atau minta izin kirim."))
         return
     sim_complete = not (lc.get("missing") or lc.get("extra") or lc.get("untagged_unresolved") or lc.get("lebih_jatah"))
     if lc.get("result") == "simulated" and not (sim_complete and await simulation_on(order_id)):
         raise HTTPException(status_code=400, detail=(
-            "Final Loading Check hanya berisi scan SIMULASI — bukan bukti fisik. Ulangi dengan handheld/scan "
-            "nyata atau minta override berizin dengan alasan."))
+            "Cek muat terakhir hanya percobaan, jadi belum membuktikan barangnya. Ulangi dengan alat pindai, atau minta izin kirim."))
     if lc.get("result") == "manual_unverified":
         raise HTTPException(status_code=400, detail=(
-            "Final Loading Check hanya berisi EPC yang DITEMPEL/diketik manual — bukan bukti fisik. Pindai dengan "
-            "handheld (perangkat) atau minta override berizin dengan alasan."))
+            "Kode tag di cek muat terakhir hanya diketik, jadi belum membuktikan barangnya. Pindai dengan alat, atau minta izin kirim."))
     if lc.get("result") not in ("clean", "override", "simulated"):
         if lc.get("lebih_jatah"):
             raise HTTPException(status_code=400, detail=f"Cek muat belum cocok. {lc['lebih_jatah']}")
         raise HTTPException(status_code=400, detail=(
-            f"Final Loading Check TIDAK BERSIH (missing {len(lc.get('missing') or [])}, "
-            f"extra {len(lc.get('extra') or [])}, roll tanpa tag belum diverifikasi {len(lc.get('untagged_unresolved') or [])})"
-            " — ulangi check atau perbaiki muatan sebelum kirim."))
+            f"Cek muat belum cocok: {len(lc.get('missing') or [])} roll belum terbaca, {len(lc.get('extra') or [])} roll bukan milik pesanan ini, "
+            f"{len(lc.get('untagged_unresolved') or [])} roll tanpa tag. Perbaiki muatannya, lalu cek lagi."))
     # RF-06 — roll siap kirim sekarang harus subset manifest saat check (roll & panjang sama).
     changed = roll_susulan(lc, rolls)
     if lc.get("manifest") is None or changed:
@@ -734,7 +730,7 @@ async def _gate_validates_out(warehouse_id: Optional[str]) -> bool:
     return (await gate_out_state(warehouse_id))["healthy"]
 
 
-async def status_for_order(order_id: str, warehouse_id: Optional[str] = None, rencana_id: str = "", perjalanan_id: str = "") -> Dict[str, Any]:
+async def status_for_order(order_id: str, warehouse_id: Optional[str] = None, rencana_id: str = "", perjalanan_id: str = "", *, pts: Optional[Iterable[str]] = None) -> Dict[str, Any]:
     from services import daftar_muat as dm
     from services import qc_pesanan
     from services.cutting_service import pending_handoffs
@@ -760,7 +756,8 @@ async def status_for_order(order_id: str, warehouse_id: Optional[str] = None, re
         last = {**last, **{k: (done or {}).get(k) or [] for k in RADIO_FIELDS}}
     if open_sess:
         open_sess = {**open_sess, **{k: open_sess.get(k) or [] for k in RADIO_FIELDS}}
-    wajib, perlu = await wajib_cek(warehouse_id), bool(m["r"] and dm.perlu_truk(m["r"]) and not m["pj"] and not terbuka)
+    tanpa_truk = bool(m["r"] and m["r"]["cara"] == "kirim" and not m["pj"] and not terbuka)
+    wajib, perlu = await wajib_cek(warehouse_id), bool(tanpa_truk and dm.perlu_truk(m["r"]))
     return {"open_session": safe_doc(open_sess) if open_sess else None, "last_result": last,
             "last_scan_log": log, "by_warehouse": by_wh,
             # UAT v3 — layar Barang Keluar menawarkan [Buat tag simulasi] bila mode aktif & ada roll tanpa tag
@@ -770,7 +767,7 @@ async def status_for_order(order_id: str, warehouse_id: Optional[str] = None, re
             "rolls": [_ringkas_roll(r) for r in rolls], "roll_susulan": roll_susulan(last, rolls),
             # PP-03 — truk yang dimuat, dari mana daftar rollnya, dan roll yang sudah diambil tetapi belum di truk mana pun
             "perjalanan_id": m["pj"], "rencana_id": (m["r"] or {}).get("id") or "", "truk": dm.ringkas_truk(m["truk"]), "sumber": m["sumber"], "jatah": m["jatah"], "sj_terbit": sorted(set(terbit)),
-            "perlu_truk": perlu, "susun": await _isian_truk(so, m, warehouse_id) if perlu else None, "wajib_cek": wajib, "centang": _centang(m, last, wajib), "pilih_truk": len(terbuka) > 1 and not m["pj"],
+            "perlu_truk": perlu, "susun": await _isian_truk(so, m, warehouse_id, pts) if tanpa_truk else None, "wajib_cek": wajib, "centang": _centang(m, last, wajib), "pilih_truk": len(terbuka) > 1 and not m["pj"],
             "calon": [_ringkas_roll(r) for r in _calon_truk(m) if r["id"] not in {x["id"] for x in rolls}],
             "terhenti": await _terhenti(order_id, warehouse_id, m),      # surat jalan yang servernya mati di tengah: tombolnya melanjutkan
             "potongan_belum_diterima": await pending_handoffs(order_id, roll_ids=[r["id"] for r in rolls]),      # PG-947 — tampil sebelum tombol kirim ditekan
@@ -792,13 +789,16 @@ def _centang(m: Dict[str, Any], last: Optional[Dict[str, Any]], wajib: bool) -> 
     return [r["id"] for r in m["rolls"] if r["id"] in dicek]
 
 
-async def _isian_truk(so: Dict[str, Any], m: Dict[str, Any], warehouse_id: Optional[str]) -> Dict[str, Any]:
-    """Isian awal truk di tombol Kirim: truk dan sopir yang terakhir dipakai gudang ini, kurir yang direncanakan, dan kabar ke logistik."""
+async def _isian_truk(so: Dict[str, Any], m: Dict[str, Any], warehouse_id: Optional[str], pts: Optional[Iterable[str]]) -> Dict[str, Any]:
+    """Isian awal di tombol Kirim: truk dan sopir yang terakhir dipakai gudang ini, perjalanan hari ini yang belum berangkat (kirimannya ikut
+    ke sana bila truk dan sopirnya sama), kurir yang direncanakan, dan kabar ke logistik."""
     from services import kabar_siap, perjalanan_service
     from services.book_date import tanggal_buku
     r = m["r"]
     return {"terakhir": await perjalanan_service.truk_terakhir(warehouse_id or ""), "kurir": r.get("kurir") or {}, "tanggal": r.get("tanggal") or "", "hari_ini": tanggal_buku(),
-            "kabar": kabar_siap.terkirim(so, warehouse_id, r["id"])}
+            "kabar": kabar_siap.terkirim(so, warehouse_id, r["id"]),
+            "perjalanan": [{**{k: p.get(k) or "" for k in ("id", "number", "vehicle_plate", "driver_user_id", "driver_name")}, "pesanan": len({x["order_id"] for x in p["muatan"]} - {so["id"]}),
+                            "pesanan_ini": any(x["order_id"] == so["id"] for x in p["muatan"])} for p in await perjalanan_service.belum_berangkat(warehouse_id or "", tanggal_buku(), pts)]}
 
 
 async def _terhenti(order_id: str, warehouse_id: Optional[str], m: Dict[str, Any]) -> Optional[Dict[str, Any]]:

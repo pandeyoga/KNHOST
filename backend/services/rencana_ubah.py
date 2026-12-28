@@ -175,9 +175,9 @@ async def _terapkan(doc: Dict[str, Any]) -> Dict[str, Any]:
 
 async def lanjutkan(doc: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
     """Pelanjut niat: perubahan rencana yang prosesnya mati."""
-    from services import niat
-    async with kunci_pesanan(doc["id"], "meneruskan perubahan rencana kirim"):
-        return await _terapkan(await niat.ambil_kunci("sales_orders", doc, AKSI))
+    from services.pesanan_tuntas import ambil_yang_mati
+    async with kunci_pesanan(doc["id"], "meneruskan perubahan rencana kirim", kecuali=doc["id"]):
+        return await _terapkan(await ambil_yang_mati("sales_orders", doc, AKSI, doc["id"]))
 
 
 # ── sales ───────────────────────────────────────────────────────────────────────────────────────────────────────────
