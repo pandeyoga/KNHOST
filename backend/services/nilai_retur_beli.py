@@ -2,7 +2,7 @@
 
 Barang yang SUDAH ditagih dinilai dengan harga bersih di tagihannya (sesudah diskon, PPN sesuai fakturnya), dikurangi yang sudah diretur; jadi
 nota debit tidak pernah melebihi yang ditagih untuk barang yang sama. Yang BELUM ditagih dinilai dengan harga bersih PO-nya: tidak menjadi
-nota debit, hanya menghapus Barang Belum Ditagih (`nilai_belum_ditagih`). Harga yang diketik orang boleh lebih rendah, tidak lebih tinggi.
+nota debit, hanya menghapus Barang Belum Ditagih (`nilai_belum_ditagih`). Harga yang diketik orang boleh menurunkan nota debitnya, tidak menaikkan.
 Alur returnya sendiri bukan urusan berkas ini (PP-16)."""
 from __future__ import annotations
 
@@ -86,14 +86,18 @@ async def _ditagih(po: Dict[str, Any], produk: Dict[str, Dict[str, Any]], kecual
 
 
 def _ambil(x: Dict[str, float], qty: float) -> tuple:
-    """(jumlah, nilai tanpa PPN, PPN) yang bisa dipotong dari tagihannya untuk `qty`; sisanya di `x` ikut berkurang. Yang menghabiskan barangnya
-    mengambil seluruh sisa nilainya, jadi retur yang dicicil jumlahnya tepat sebesar tagihannya."""
+    """(jumlah, nilai tanpa PPN, PPN) yang bisa dipotong dari tagihannya untuk `qty`, sebesar harga di tagihannya; sisanya di `x` ikut berkurang.
+    Yang menghabiskan barangnya mengambil sisa pembulatannya juga, jadi retur yang dicicil jumlahnya tepat sebesar tagihannya."""
     q = min(qty, max(x.get("sisa_qty", 0.0), 0.0))
     if q <= EPS_QTY:
         return 0.0, 0.0, 0.0
     q = qty if qty - q <= EPS_QTY else q
     habis = q >= x["sisa_qty"] - EPS_QTY
-    v, p = (max(x[f"sisa_{k}"] if habis else min(x[k] * q / x["qty"], x[f"sisa_{k}"]), 0.0) for k in ("neto", "ppn"))
+
+    def bagian(k: str) -> float:
+        wajar, sisa = x[k] * q / x["qty"], x[f"sisa_{k}"]
+        return max(sisa if habis and abs(sisa - wajar) <= x[k] * EPS_QTY / x["qty"] + 100 else min(wajar, sisa), 0.0)
+    v, p = bagian("neto"), bagian("ppn")
     x.update(sisa_qty=x["sisa_qty"] - q, sisa_neto=x["sisa_neto"] - v, sisa_ppn=x["sisa_ppn"] - p)
     return q, v, p
 
@@ -118,13 +122,13 @@ async def hargai(items: List[Dict[str, Any]], po: Dict[str, Any], *, kecuali: st
         q1, v1, p1 = _ambil((ditagih or {}).get(pid) or {}, qty)
         q2 = qty - q1
         harga = await _harga_po(po, prod) or (float(it.get("price") or 0) * tertulis / qty if qty else 0.0)   # barang di luar PO: harga barisnya
-        v2 = harga * q2 * 100
-        if it.get("harga_ketik") and v1 + v2 > 0:   # pemasok menyetujui harga yang lebih rendah
-            skala = min(1.0, sen(float(it["harga_ketik"]) * tertulis) / (v1 + v2))
-            v1, p1, v2 = v1 * skala, p1 * skala, v2 * skala
+        v2, per = harga * q2 * 100, tertulis / qty if qty else 0.0
+        if it.get("harga_ketik") and v1 > 0:   # pemasok menyetujui potongan yang lebih rendah; yang belum ditagih tetap sebesar penerimaannya
+            skala = min(1.0, float(it["harga_ketik"]) * q1 * per * 100 / v1)
+            v1, p1 = v1 * skala, p1 * skala
         v1, v2 = round(v1), round(v2)
         nota, ppn, belum = nota + v1, ppn + p1, belum + v2
-        baris.append((it, q1, v1, q2, v2, tertulis / qty if qty else 0.0))
+        baris.append((it, q1, v1, q2, v2, per))
     belum_ditagih = not any(q1 for _, q1, *_ in baris)
     out = []
     for it, q1, v1, q2, v2, per in baris:

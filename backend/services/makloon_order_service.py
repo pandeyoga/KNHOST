@@ -2303,10 +2303,14 @@ async def janji_ikut(order: Optional[Dict[str, Any]]) -> None:
 
 async def lanjutkan_terima_hasil(doc: Dict[str, Any], actor: Dict[str, Any], betul: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """G7-T (KB-06) — teruskan penerimaan hasil langkah yang prosesnya mati, dengan isian permintaan pertama. `betul` = isian orang yang
-    mengulangnya: yang hanya menyangkut tagihannya (`makloon_ap_service.ISIAN_TAGIHAN`) menggantikan yang lama, dan tersimpan di kuncinya."""
+    mengulangnya: yang hanya menyangkut tagihannya (`makloon_ap_service.ISIAN_TAGIHAN`) menggantikan yang lama, bila yang lama ditolak dan
+    tagihannya belum lahir."""
     from services.makloon_ap_service import ISIAN_TAGIHAN
     n = doc[_saga.LOCK]["niat"]
-    baru = {k: betul[k] for k in ISIAN_TAGIHAN if betul and betul.get(k) not in (None, "") and betul[k] != n["data"].get(k)}
+    if betul and doc[_saga.LOCK].get("failed_at") and not (_find_step(doc, n["seq"]).get("receive_progress") or {}).get("bill_id"):
+        baru = {k: betul[k] for k in ISIAN_TAGIHAN if betul.get(k) is not None and betul[k] != n["data"].get(k)}
+    else:   # servernya mati, atau tagihannya sudah lahir: isian permintaan pertama
+        baru = {}
     if baru:
         n = {**n, "data": {**n["data"], **baru}}
         await db.makloon_orders.update_one({"id": doc["id"], "saga_lock.token": doc[_saga.LOCK].get("token")},

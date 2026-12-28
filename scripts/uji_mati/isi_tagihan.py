@@ -91,14 +91,16 @@ def dua_faktur_bersilang():
 
 
 def selisih_dipecah():
-    """Lima faktur @ +5 % (Rp 250.000 tiap faktur) atas satu PO; dua terakhir serentak. Batasnya Rp 1.000.000 per PO: tepat satu yang menunggu."""
+    """Lima faktur @ +5 % (Rp 250.000 tiap faktur) atas satu PO; dua terakhir serentak (yang kalah cepat mengulang). Batasnya Rp 1.000.000 per PO: tepat satu yang menunggu."""
     p = po(300, 100_000)
 
     def naik(no):
         return lambda: post("/vendor-bills", {**isi([p], no), "items": [{"product_id": PRD, "po_id": p, "billed_qty": 50, "price": 105_000}]})
     for _ in range(3):
         wajib(naik(uid("P"))(), "faktur pecahan")
-    a, b = serentak(naik(uid("P")), naik(uid("P")))
+    na, nb = uid("P"), uid("P")
+    a, b = serentak(naik(na), naik(nb))
+    a, b = (naik(na)() if a[0] == 409 else a), (naik(nb)() if b[0] == 409 else b)   # "sedang diproses": diulang orangnya
     return [a[0], b[0]] == [200, 200] and sorted([a[1]["status"], b[1]["status"]]) == ["pending_approval", "posted"] and beres([p]), a, b
 
 

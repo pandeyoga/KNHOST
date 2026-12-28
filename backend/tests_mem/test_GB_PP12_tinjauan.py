@@ -339,6 +339,15 @@ async def test_retur_mengikuti_harga_faktur_bukan_harga_po(d):
     assert a["items"][0]["price"] == 9_700 and round(a["grand_total"] + b["grand_total"], 2) == r.json()["grand_total"]
 
 
+async def test_harga_yang_diketik_hanya_menurunkan(d):
+    p = await po(d, qty=100)
+    assert (await tagih(d, p)).status_code == 200
+    a, b = await _retur(d, p, 50, 8_000), await _retur(d, p, 50, 12_000)
+    assert (a["total_amount"], b["total_amount"]) == (400_000, 500_000)   # potongan yang direlakan tidak pindah ke retur berikutnya
+    p2 = await po(d, qty=100)
+    assert (await _retur(d, p2, 50, 8_000))["total_amount"] == 500_000    # belum ditagih: sebesar penerimaannya
+
+
 async def test_retur_yang_sebagian_belum_ditagih_tidak_memotong_lebih_dari_tagihan(d, db):
     """60 dari 100 meter ditagih, semuanya diretur: nota debit hanya 60 meter; 40 meter sisanya menghapus Barang Belum Ditagih."""
     p = await po(d, qty=100)
