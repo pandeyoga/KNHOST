@@ -210,14 +210,16 @@ export const NAV_STRUCTURE = [
     groupId: "pembelian",
     label:   "Pembelian",
     icon:    ClipboardList,
-    roles:   ["admin", "manager", "warehouse", "finance"],
+    // Sales (28 Des, U11) — hanya Pengadaan › Perkiraan Hasil Jadi, yang dulu dibukanya dari Gudang › Stok & ATP.
+    roles:   ["admin", "manager", "warehouse", "finance", "sales"],
     items: [
-      { id: "sourcing",         label: "Pengadaan",    icon: Target,        roles: ["admin", "manager", "warehouse"], hub: "sourcing" },
+      { id: "sourcing",         label: "Pengadaan",    icon: Target,        roles: ["admin", "manager", "warehouse", "sales"], hub: "sourcing" },
       // Cek UI UAT v3 (2026-10-22) — Gudang punya izin makloon_order.issue/receive & tab "Order Makloon"/"Klaim Selisih
       // Makloon" untuk peran gudang, tetapi induknya tertutup → tab tidak pernah tampil (pengeluaran bahan makloon buntu).
       { id: "purchase-orders",  label: "Pesanan Pembelian",  icon: ClipboardList, roles: ["admin", "manager", "finance", "warehouse"],   hub: "purchase-orders" },
       // MN-T1 — "Hutang Pemasok" pindah ke Keuangan › Hutang (id menu tetap `accounts-payable`).
-      { id: "master-pembelian", label: "Master Pembelian",        icon: Factory,       roles: ["admin", "manager"],              hub: "master-pembelian" },
+      // Gudang (28 Des, U06) — hanya tab Kinerja Mitra Makloon, yang dulu dibukanya dari Pesanan Pembelian.
+      { id: "master-pembelian", label: "Master Pembelian",        icon: Factory,       roles: ["admin", "manager", "warehouse"],              hub: "master-pembelian" },
       { id: "cs-bom",           label: "Bahan Cetak",            icon: Printer,       roles: ["admin"], comingSoon: true },
     ],
   },
@@ -276,9 +278,9 @@ export const NAV_STRUCTURE = [
       // dulu menu terpisah yang fungsinya sama dengan tab Barang Masuk. Finance hanya melihat tab itu.
       { id: "wms-operations",     label: "Operasi Gudang", icon: Warehouse, roles: ["admin", "warehouse", "manager", "warehouse_admin", "finance"], hub: "wms-operations" },
       // G2-F — MD melihat hub ini hanya untuk tab "Stok di Mitra" (tab lain tetap tanpa MD).
-      { id: "stock-atp",          label: "Stok & ATP",           icon: Boxes,     roles: ["admin", "warehouse", "manager", "sales", "md"], hub: "stock-atp" },
-      // Fase 3 · P8 (D-25) — "Produksi" diperjelas: BOM produksi in-house (resep makloon ada di Master Pembelian).
-      { id: "production",         label: "BOM Produksi In-House",  icon: Factory,   roles: ["admin", "manager", "warehouse"] },
+      { id: "stock-atp",          label: "Stok Barang",          icon: Boxes,     roles: ["admin", "warehouse", "manager", "sales", "md"], hub: "stock-atp" },
+      // Dikerjakan di pabrik sendiri, bukan di mitra (resep makloon ada di Master Pembelian). Tampil hanya bila `ui.menu_produksi_sendiri` menyala.
+      { id: "production",         label: "Produksi Sendiri",  icon: Factory,   roles: ["admin", "manager", "warehouse"] },
       { id: "wms-locations",      label: "Lokasi Rak",     icon: MapPin,    roles: ["admin", "warehouse", "manager"] },
       { id: "md-warehouses",      label: "Data Gudang",      icon: Warehouse, roles: ["admin", "warehouse", "manager"] },
       // Pengiriman (ekspedisi / armada sendiri, foto muat & POD). Sopir hanya melihat item ini.

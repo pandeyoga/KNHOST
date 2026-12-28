@@ -1,7 +1,6 @@
 {
- "_catatan": "Baseline INV-UI-13 (MN-T1): hub yang SUDAH melebihi enam tab tampak saat penjaga dibuat. Angka hanya boleh turun (--update); hub lain maks 6. Pesanan Pembelian 7 karena Landed Cost pindah dari Hutang (MN-T1).",
+ "_catatan": "Baseline INV-UI-13: hub yang masih melebihi tujuh tab tampak. Angka hanya boleh turun (--update). Produk & Harga (8, yang kedelapan hanya tampil bagi Admin) menunggu rancangan ulangnya.",
  "hubs": {
-  "products-pricing": 8,
-  "purchase-orders": 7
+  "products-pricing": 8
  }
 }

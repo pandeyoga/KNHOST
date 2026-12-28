@@ -14,6 +14,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import PageTabs from "../../components/PageTabs";
+import { Bagian } from "../../components/Kotak";
 import useViewPreset from "../../hooks/useViewPreset";
 import { can, roleIs } from "../../config/roles";
 import MyDesignerReportPanel from "../design/MyDesignerReportPanel";
@@ -51,10 +52,8 @@ export default function MyDesignerKpiSection({ currentUser, selectedEntity = "al
   if (!showMyDesignerKpi(currentUser)) return null;
 
   return (
-    <section ref={ref} className="grid gap-2" data-testid="ess-kpi-section" aria-label="KPI Saya">
-      <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-fs-16 font-bold">KPI saya</h2><span className="text-fs-13 text-kn-text-2">hanya angka Anda</span>
-      </div>
+    <div ref={ref} data-testid="ess-kpi-section">
+    <Bagian judul="KPI saya" ket="hanya angka Anda">
       <PageTabs testId="ess-kpi-tabs" value={tab} onChange={setTab} ariaLabel="KPI Saya"
         tabs={[
           { key: "rnd", label: "Ronde sample R&D", testId: "ess-kpi-tab-rnd" },
@@ -63,6 +62,7 @@ export default function MyDesignerKpiSection({ currentUser, selectedEntity = "al
       {tab === "dsr" && showDsr
         ? <MyDesignerReportPanel selectedEntity={selectedEntity} />
         : <MyDesignerKpiCard />}
-    </section>
+    </Bagian>
+    </div>
   );
 }

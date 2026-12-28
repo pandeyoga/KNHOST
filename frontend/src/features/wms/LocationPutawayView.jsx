@@ -149,15 +149,7 @@ export default function LocationPutawayView({ currentUser, selectedEntity }) {
         help={`Susunan alamat: ${[TERMS.site, TERMS.warehouse, TERMS.zone, TERMS.rack, TERMS.level, TERMS.bin].join(", ")}. `
           + `${w.site ? `Gudang ini ada di ${w.site}. ` : ""}Ketuk kartu angka untuk membuka rinciannya. `
           + "Saran bin hanya berisi bin yang lolos aturan dan kapasitas, dan diperiksa lagi saat disimpan."}
-        actions={(
-          <>
-            {locScope?.restricted && locScope?.no_assignment && <LocationScopeBadge scope={locScope} />}
-            <KNSelect data-testid="lp-warehouse" aria-label="Gudang" value={whId} onValueChange={setWhId}
-              searchable={warehouses.length > 9} placeholder="Gudang"
-              options={warehouses.map((x) => ({ value: x.id, label: isActiveWh(x) ? x.name : `${x.name} (nonaktif)` }))}
-              className="field min-w-[200px]" />
-          </>
-        )} />
+        actions={locScope?.restricted && locScope?.no_assignment ? <LocationScopeBadge scope={locScope} /> : null} />
 
       {error && tab !== "putaway" && <ErrorNotice message={error} onRetry={() => loadAll()} />}
 
@@ -171,7 +163,11 @@ export default function LocationPutawayView({ currentUser, selectedEntity }) {
         { key: "orphans", label: `Alamat tak terdaftar${semua.orphan.rolls ? ` (${formatQty(semua.orphan.rolls)})` : ""}` },
         { key: "pa", label: "Simpan antar gedung" },
         { key: "cuts", label: "Antrean potong" },
-      ]} />
+      ]} aksi={(
+        <KNSelect data-testid="lp-warehouse" aria-label="Gudang" value={whId} onValueChange={setWhId}
+          searchable={warehouses.length > 9} placeholder="Gudang"
+          options={warehouses.map((x) => ({ value: x.id, label: isActiveWh(x) ? x.name : `${x.name} (nonaktif)` }))}
+          className="field min-w-[200px]" />)} />
 
       {tab === "pa" ? <PutawayOrdersPanel whId={whId} selectedEntity={selectedEntity} />
         : tab === "cuts" ? <PendingCutsPanel whId={whId} />

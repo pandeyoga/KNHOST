@@ -71,7 +71,7 @@ export function MesinPengingat({ status }) {
   const m = keadaanMesin(status);
   if (!m) return null;
   return (
-    <div className="mb-3 flex flex-wrap items-center gap-2 text-fs-13" data-testid="scheduler-running-state" role="status">
+    <div className="kn-toolbar text-fs-13" data-testid="scheduler-running-state" role="status">
       <StatusBadge tone={m.hidup ? "success" : "danger"} label={m.judul} />
       {m.teks ? <span className={m.hidup ? "text-kn-text-2" : "text-kn-text"}>{m.teks}</span> : null}
     </div>

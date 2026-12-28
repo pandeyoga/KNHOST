@@ -15,6 +15,8 @@
  *   `onOpenConsolidation` (opsional; bawaan `useAppNav().go("consolidation")` bila peran boleh membukanya) ·
  *   `className` (pengganti jarak bawah bawaan).
  *
+ * Laporan satu PT yang namanya sudah tertulis di bilah atas: tidak tampil (pemilik, T-38).
+ *
  * Aturan: id PT TIDAK PERNAH ditampilkan — nama diambil dari `scope_meta`, lalu daftar PT di konteks, lalu
  * "Entitas aktif" (`utils/entityLabel.js`). "Satu PT" = satu PT dalam cakupan hasil hitung (ASUMSI spesifikasi PK-16),
  * jadi akun satu-PT yang memilih "Semua PT" tetap melihat banner satu PT. Elemen akar `<span>` supaya banner boleh
@@ -86,6 +88,10 @@ export default function EntityScopeBanner({
   const combined = scope.mode === "combined";
   const isForm = variant === "form";
   const ents = scope.entities || [];
+  // Pemilik 28 Des (T-38): satu PT yang sama dengan pilihan di bilah atas tidak diulang. Tetap ditulis bila isinya gabungan, bila PT-nya
+  // berbeda dari yang tertulis di atas, dan di form uang (buku yang menerima catatannya).
+  const diAtas = selectedEntity === "all" ? usable(entities).length < 2 : !ents[0]?.id || ents[0].id === selectedEntity;
+  if (!combined && !isForm && diAtas) return null;
   const tone = combined
     ? "border-kn-divider bg-kn-warning-soft text-kn-warning-text"
     : "border-kn-divider bg-kn-neutral-soft text-kn-neutral";

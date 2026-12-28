@@ -76,9 +76,8 @@ export default function InternalPriceBulkPanel({ seller, buyer, cariAwal = "", c
         <SearchInput value={d.q} onChange={setQ} placeholder="Cari kode atau nama barang" testId="ic-bulk-search" />
         <FilterSelect value={onlyStock ? "stok" : ""} onChange={(v) => setOnlyStock(v === "stok")} ariaLabel="Barang" testId="ic-bulk-only-stock"
           options={[{ key: "stok", label: "Barang ber-stok di penjual" }, { key: "", label: "Semua barang aktif" }]} />
-      </ListToolbar>
       {canSet && (
-        <div className="flex flex-wrap items-center gap-2 text-fs-14">
+        <div className="flex basis-full flex-wrap items-center gap-2 text-fs-13">
           <label htmlFor="ic-bulk-pct-input">Isi yang kosong dengan</label>
           <DecimalInput id="ic-bulk-pct-input" data-testid="ic-bulk-pct" min={1} max={500} className="field !w-[84px] text-right"
             value={pct} onChange={(v) => setPct(num(v))} />
@@ -86,6 +85,7 @@ export default function InternalPriceBulkPanel({ seller, buyer, cariAwal = "", c
           <Button icon={Wand2} testId="ic-bulk-fill-pct" onClick={fillPct} disabled={!d.shown.length || pct <= 0}>Isi harga</Button>
         </div>
       )}
+      </ListToolbar>
       <ResponsiveTable testId="ic-bulk" rows={d.pageRows} rowKey="product_id" rowTestId={(r) => `ic-bulk-row-${r.product_id}`} what="barang tanpa harga"
         loading={loading} error={error} onRetry={load} filtered={Boolean(d.q)} onReset={() => setQ("")}
         empty={data?.candidates === 0 ? (onlyStock ? "Tidak ada barang ber-stok di PT penjual." : "Tidak ada barang aktif.") : "Semua barang di arah ini sudah punya harga internal."}

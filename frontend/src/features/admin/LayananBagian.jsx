@@ -3,6 +3,7 @@
  * kegunaan, pesan hasil, lalu isiannya. Dipakai tiga kunci layanan dan sambungan WhatsApp supaya bentuknya satu.
  */
 import ErrorNotice from "../../components/ErrorNotice";
+import { Kotak } from "../../components/Kotak";
 import LoadingLine from "../../components/LoadingLine";
 import OkNotice from "../../components/OkNotice";
 import StatusBadge from "../../components/StatusBadge";
@@ -17,15 +18,12 @@ export const Isian = ({ label, hint, hintTestId, children }) => (
 
 export default function LayananBagian({ testId, judul, guna, keadaan, tone, keadaanTestId, loading, err, onRetry, onTutupErr, errTestId, msg, onTutupMsg, msgTestId, children }) {
   return (
-    <section className="grid max-w-3xl gap-3 border-t border-[var(--kn-divider)] pt-4 first:border-t-0 first:pt-0" data-testid={testId}>
-      <div>
-        <h3 className="flex flex-wrap items-center gap-2 text-fs-14 font-bold">{judul}
-          {!loading && keadaan ? <StatusBadge tone={tone} label={keadaan} testId={keadaanTestId} /> : null}</h3>
-        {guna ? <p className="mt-1 text-fs-13 text-kn-text-2">{guna}</p> : null}
-      </div>
+    <Kotak judul={judul} kelasIsi="grid max-w-3xl gap-3" testId={testId}
+      kanan={!loading && keadaan ? <StatusBadge tone={tone} label={keadaan} testId={keadaanTestId} /> : null}>
+      {guna ? <p className="text-fs-13 text-kn-text-2">{guna}</p> : null}
       <ErrorNotice message={err} onRetry={onRetry} onDismiss={onRetry ? undefined : onTutupErr} testId={errTestId} />
       <OkNotice message={msg} onDismiss={onTutupMsg} testId={msgTestId} />
       {loading ? (err ? null : <LoadingLine />) : children}
-    </section>
+    </Kotak>
   );
 }

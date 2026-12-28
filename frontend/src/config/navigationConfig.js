@@ -28,9 +28,20 @@ const inheritedHidden = (t, role) => [].concat(t.inheritsHiddenFrom || []).some(
 // Keuangan): tab disembunyikan bila server menolak id itu (`view_actions` / `view_resources` / menu disembunyikan).
 const tabAccessBlocked = (t, role) => Boolean(t.accessId) && navExplicitlyHidden(role, t.accessId);
 
+const tabBoleh = (hubId, role) => (HUB_TABS[hubId] || []).filter((t) => !t.hidden && roleCanSee(t.roles, role, t.view)
+  && !inheritedHidden(t, role) && !tabAccessBlocked(t, role));
+const melebur = (t, boleh) => Boolean(t.lebur) && boleh.some((x) => x.view === t.lebur);
+
 export function hubTabsForRole(hubId, role) {
-  return (HUB_TABS[hubId] || []).filter((t) => !t.hidden && roleCanSee(t.roles, role, t.view) && !inheritedHidden(t, role)
-    && !tabAccessBlocked(t, role));
+  const boleh = tabBoleh(hubId, role);
+  return boleh.filter((t) => !melebur(t, boleh));
+}
+
+/** U06 — tab yang bagi peran ini dibuka dari dalam tab lain (`lebur` di hubTabs.js): tidak tampil di bilah, tetapi alamat, pencarian
+ *  menu, dan tautannya tetap sah. `[{ ...tab, induk }]`. */
+export function hubTabsLebur(hubId, role) {
+  const boleh = tabBoleh(hubId, role);
+  return boleh.filter((t) => melebur(t, boleh)).map((t) => ({ ...t, induk: boleh.find((x) => x.view === t.lebur) }));
 }
 
 // ─── KLASIFIKASI VIEW (SSOT — dipakai App.js, jangan disalin ke komponen) ──────
@@ -75,8 +86,10 @@ function hubInfo(hubId, view, role) {
   const tabs = hubTabsForRole(hubId, role);
   // Tab `hidden` (alias deep-link) tetap sah bila perannya boleh — tab bar memakai tab yang tampil.
   const own = (HUB_TABS[hubId] || []).find((t) => t.view === view);
-  const allowed = tabs.some((t) => t.view === view) || (own?.hidden && roleCanSee(own.roles, role, own.view));
+  const lebur = hubTabsLebur(hubId, role).find((t) => t.view === view);
+  const allowed = Boolean(lebur) || tabs.some((t) => t.view === view) || (own?.hidden && roleCanSee(own.roles, role, own.view));
   if (!tabs.length || !allowed) return null;
+  if (lebur) return { hubId, tabs, activeTab: lebur.induk.view };
   // Alias hidden menyorot tab induknya (`aliasOf`) agar posisi pengguna tetap terlihat.
   return { hubId, tabs, activeTab: own?.hidden ? own.aliasOf || view : view };
 }
@@ -159,6 +172,14 @@ function keepHeadings(items, live) {
   return out;
 }
 
+// U04 (28 Des) — menu yang disembunyikan pengaturan perusahaan, untuk semua peran. Hanya tidak ditampilkan: alamat, tautan, izin, dan
+// datanya tetap. Bawaan tersembunyi, jadi menunya tidak sempat terlihat sebelum pengaturan selesai dimuat.
+let MENU_TERSEMBUNYI = ["production"];
+export function aturMenuTersembunyi(ui) {
+  MENU_TERSEMBUNYI = ui?.menu_produksi_sendiri === true ? [] : ["production"];
+}
+const menuTampil = (item) => !MENU_TERSEMBUNYI.includes(item.id);
+
 /** `opts.withHeadings` (hanya Sidebar) — ikutkan sub-judul `{type:"heading"}` di dalam grup. Konsumen lain
  *  (pratinjau peran, aplikasi HP, uji) menerima daftar menu MURNI seperti sebelumnya. */
 export function buildNavGroups(role, opts = {}) {
@@ -180,7 +201,7 @@ export function buildNavGroups(role, opts = {}) {
       // jadi induk tidak membuka anak tak berizin; induk yang DISEMBUNYIKAN eksplisit tetap tertutup.
       // Peran bawaan tetap memakai `roles` grup (rancangan menu tertulis).
       if (!ownVisible && (!isModuleNavRole(role) || navExplicitlyHidden(role, entry.groupId))) continue;
-      const roleItems = entry.items.filter(item => !isNavHeading(item) && roleCanSee(item.roles, role, item.id) && !hubWithoutTabs(item, role));
+      const roleItems = entry.items.filter(item => !isNavHeading(item) && menuTampil(item) && roleCanSee(item.roles, role, item.id) && !hubWithoutTabs(item, role));
       if (!ownVisible && roleItems.length === 0) continue;
       const liveItems = roleItems.filter(item => !item.comingSoon).map(item => withHubView(item, role));
       const soonItems = roleItems.filter(item => item.comingSoon);
@@ -215,6 +236,7 @@ export function buildNavigation(role) {
 }
 
 // ─── COMMAND PALETTE ENTRIES (Ctrl+K) — semua tujuan navigasi role ini ─────────
+/** `tersembunyi` = menunya disembunyikan pengaturan: alamatnya tetap sah (`resolveDeepLinkTarget`), pencarian menu tidak menampilkannya. */
 export function buildPaletteEntries(role) {
   const entries = [];
   const seen = new Set();
@@ -233,9 +255,13 @@ export function buildPaletteEntries(role) {
           navId: item.id, view: t.view, tab: t.tab,
           label: `${item.label} \u203a ${t.label}`, group: groupLabel, icon: item.icon,
         }));
+        hubTabsLebur(item.hub, role).forEach((t) => push({
+          navId: item.id, view: t.view,
+          label: `${item.label} \u203a ${t.induk.label} \u203a ${t.label}`, group: groupLabel, icon: item.icon,
+        }));
       } else {
         push({ navId: item.id, view: item.view || item.id, tab: item.tab,
-               label: item.label, group: groupLabel, icon: item.icon });
+               label: item.label, group: groupLabel, icon: item.icon, ...(menuTampil(item) ? {} : { tersembunyi: true }) });
       }
     };
     if (entry.type === "standalone") walk(entry, "Umum");
@@ -358,6 +384,8 @@ export function breadcrumbFor(view, navId, role) {
     crumbs.push(item.label);
     if (item.hub) {
       const tab = (HUB_TABS[item.hub] || []).find((t) => t.view === v);
+      const lebur = hubTabsLebur(item.hub, role).find((t) => t.view === v);
+      if (lebur) crumbs.push(lebur.induk.label);
       if (tab) crumbs.push(tab.label);
     }
     return crumbs.filter((c, k, arr) => c && c !== arr[k - 1] && c !== "Beranda");

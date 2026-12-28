@@ -1,5 +1,5 @@
 /**
- * PengaturanCari (G7-L6) — kotak "Cari di semua pengaturan" di atas SEMUA halaman Pengaturan.
+ * PengaturanCari (G7-L6) — kotak "Cari di semua pengaturan" di ujung kanan bilah tab SEMUA halaman Pengaturan.
  *
  * Menggantikan layar "Cari Semua Pengaturan": di mana pun pengguna berada di Pengaturan, aturan apa pun bisa dicari,
  * dibaca, dan diubah di tempat (mesin yang sama, `useSettingsBrowser`). Selama ada yang dicari, isi halaman di bawahnya
@@ -8,6 +8,7 @@
  * Yang tampil mengikuti izin server; peran tanpa hak baca pengaturan tidak melihat kotaknya.
  */
 import { Suspense, lazy, useEffect, useState } from "react";
+import { DiUjungBilah } from "../../../components/HubTabs";
 import SearchInput from "../../../components/SearchInput";
 import { useAppNav } from "../../../context/AppNavContext";
 import { HUB_TABS } from "../../../config/hubTabs";
@@ -31,8 +32,7 @@ export default function PengaturanCari({ view, selectedEntity, entities = [] }) 
   const aktif = q.trim().length > 0;
   return (
     <div className={`cfg-cari-global${aktif ? " is-aktif" : ""}`} data-testid="pengaturan-cari">
-      <SearchInput value={q} onChange={setQ} placeholder="Cari di semua pengaturan" testId="pengaturan-cari-isian"
-        className="cfg-cari" />
+      <DiUjungBilah><SearchInput value={q} onChange={setQ} placeholder="Cari di semua pengaturan" testId="pengaturan-cari-isian" className="cfg-cari" /></DiUjungBilah>
       {aktif ? (
         <Suspense fallback={<p className="cfg-hint">Memuat pengaturan…</p>}>
           <HasilCari q={q} onQ={setQ} selectedEntity={selectedEntity} entities={entities} />

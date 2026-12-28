@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { BarChart2, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import Button from "../../components/Button";
 import ListToolbar from "../../components/ListToolbar";
 import SearchInput from "../../components/SearchInput";
@@ -50,10 +50,10 @@ const CSV_COLUMNS = [
 
 /**
  * OrdersView — Penjualan › Pesanan (SO), bentuk "Daftar" baku (rancangan Des 2026): bilah daftar satu baris · tabel satu baris
- * teks · klik baris = jendela rincian (`OrderWindow`), sama di komputer dan HP. Tombol Analitik membuka layar
- * Dasbor Penjualan (G5-A). Preset navigasi `{ stage, status }` membuka daftar pada tahap itu.
+ * teks · klik baris = jendela rincian (`OrderWindow`), sama di komputer dan HP. Angka penjualan ada di menu
+ * Dasbor Penjualan (G5-A; tombol Analitik di sini dihapus, T-35). Preset navigasi `{ stage, status }` membuka daftar pada tahap itu.
  * Fase 3 · P3 (D-17): SATU kontrol status = dropdown tahap (hitungan + nilai Rp); dropdown "Sub-status" hanya status rinci
- * tahap aktif. Testid tur `tab-dashboard` tetap (tombol Analitik).
+ * tahap aktif.
  */
 export default function OrdersView({
   orders,
@@ -169,14 +169,11 @@ export default function OrdersView({
 
   return (
     <div data-testid="orders-view" className="flex flex-col gap-3">
+      {/* Keterangan di atas bilahnya, supaya bilah menempel ke tabel (satu daftar = satu kartu). */}
+      {backorderHint && <p className="text-fs-12 text-kn-warning-text" data-testid="orders-backorder-hint">{backorderHint}</p>}
       <ListToolbar testId="orders-toolbar"
-        actions={(
-          <>
-            {canOpen("sales-dashboard") && <Button icon={BarChart2} onClick={() => go("sales-dashboard")} testId="tab-dashboard">Analitik</Button>}
-            {can(user?.permissions || {}, "order", "create") && canOpen("sales") && (
-              <Button jenis="utama" icon={Plus} onClick={() => go("sales")} testId="orders-new">Buat pesanan</Button>
-            )}
-          </>
+        actions={can(user?.permissions || {}, "order", "create") && canOpen("sales") && (
+          <Button jenis="utama" icon={Plus} onClick={() => go("sales")} testId="orders-new">Buat pesanan</Button>
         )}
         count={<span data-testid="orders-stage-note">{jumlah}</span>}>
         <SearchInput value={searchQuery} onChange={setSearchQuery} testId="orders-search-input" placeholder="Cari nomor, pelanggan, atau barang" />
@@ -193,7 +190,6 @@ export default function OrdersView({
         )}
         <LineFilter value={lineFilter} onChange={setLineFilter} storageKey="orders" allowed={user?.allowed_line_codes} testId="orders-line-filter" />
       </ListToolbar>
-      {backorderHint && <p className="text-fs-12 text-kn-warning-text" data-testid="orders-backorder-hint">{backorderHint}</p>}
 
       <ResponsiveTable testId="orders" columns={kolom} rowKey="id" what="pesanan" rows={filteredOrders} loading={paged.loading}
         error={paged.error} onRetry={paged.refresh} filtered={Boolean(cari || statusFilter !== "all" || lineFilter)} onReset={bersihkan}

@@ -9,7 +9,7 @@ import { useRef, useState } from "react";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import Button, { IconButton } from "../../components/Button";
 import ErrorNotice from "../../components/ErrorNotice";
-import FilterChips from "../../components/FilterChips";
+import FilterSelect from "../../components/FilterSelect";
 import { Kotak } from "../../components/Kotak";
 import OkNotice from "../../components/OkNotice";
 import ResponsiveTable from "../../components/ResponsiveTable";
@@ -209,10 +209,10 @@ export default function PdfEditorTabs({
   return (
     <Kotak tepi testId="pdf-editor">
       <Tabs value={part} onValueChange={setPart} className="w-full">
-        <div className="border-b border-kn-divider p-2">
-          <FilterChips testId="pdf-editor-parts" chipTestId={(k) => `pdf-tab-${k}`} ariaLabel="Bagian editor PDF"
-            value={part} onChange={(k) => k && setPart(k)}
-            options={EDITOR_TABS.map((t) => ({ key: t.id, label: t.label }))} />
+        <div className="flex items-center gap-2 border-b border-kn-divider px-4 py-2 text-fs-13">
+          <span className="shrink-0 font-semibold text-kn-text">Yang diatur</span>
+          <FilterSelect testId="pdf-editor-parts" ariaLabel="Bagian editor PDF" className="flex-1"
+            value={part} onChange={(k) => k && setPart(k)} options={EDITOR_TABS.map((t) => ({ key: t.id, label: t.label }))} />
         </div>
 
         <div className="grid gap-3 p-4">

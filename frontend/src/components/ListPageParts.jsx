@@ -4,6 +4,7 @@ import { usePageHelp, teksDari, useJudulDiBilah } from "../context/PageHelpConte
 import HelpTip from "./HelpTip";
 import ListToolbar from "./ListToolbar";
 import MetricRow, { isZeroMetric } from "./MetricRow";
+import PageTabs from "./PageTabs";
 import SearchInput from "./SearchInput";
 
 /** Kepala halaman SATU BARIS: judul (+ ? berisi keterangan) · aksi. `subtitle` lama tidak dipajang lagi — masuk ke ?.
@@ -45,22 +46,13 @@ export function SearchBox({ value, onChange, placeholder, testId, ariaLabel, chi
 }
 
 /**
- * StatusTabs — SATU implementasi tab status (FIX-8; dulu dua: di sini & `ListControls.jsx`).
+ * StatusTabs — bentuk pemanggilan lama untuk `PageTabs` (bilah, letak, dan papan tombolnya sama; U09).
  * tabs: [{ key, label, count?, testKey? }] · `testId(key)` (fungsi) ATAU `testIdPrefix` (→ `${prefix}-${key|all}`,
- * bilah `${prefix}-bar`) · `showZero` = angka 0 tetap tampil (perilaku `ListControls` lama).
+ * bilah `${prefix}-bar`) · `showZero` = angka 0 tetap tampil.
  */
-export function StatusTabs({ tabs, value, onChange, testId, groupTestId, testIdPrefix, showZero = false }) {
+export function StatusTabs({ tabs, value, onChange, testId, groupTestId, testIdPrefix, showZero = false, aksi }) {
   const tid = (t) => (typeof testId === "function" ? testId(t.key)
     : testIdPrefix ? `${testIdPrefix}-${t.testKey || t.key || "all"}` : undefined);
-  return (
-    <div className="tab-bar" data-testid={groupTestId || (testIdPrefix ? `${testIdPrefix}-bar` : undefined)}>
-      {tabs.map((t) => (
-        <button key={t.key || "all"} type="button" data-testid={tid(t)}
-          className={`tab-button ${value === t.key ? "active" : ""}`} onClick={() => onChange(t.key)}>
-          {t.label}
-          {(showZero ? t.count != null : Boolean(t.count)) ? <span className="tab-badge">{t.count}</span> : null}
-        </button>
-      ))}
-    </div>
-  );
+  return <PageTabs testId={groupTestId || (testIdPrefix ? `${testIdPrefix}-bar` : undefined)} value={value} onChange={onChange} aksi={aksi}
+    tabs={tabs.map((t) => ({ ...t, testId: tid(t), showZero }))} />;
 }

@@ -46,6 +46,9 @@
   padding: 14px 14px calc(100px + env(safe-area-inset-bottom));
 }
 .m-main.m-flush { padding: 0 0 calc(96px + env(safe-area-inset-bottom)); }
+/* Tab isi layar di bilah putih tepat di bawah kepala, sama dengan layar komputer (INV-UI-14). */
+.m-main > .hub-tabs-wrap { margin: -14px -14px 12px; padding-inline: 14px; }
+.m-main.m-flush > .hub-tabs-wrap { margin: 0 0 12px; }
 /* Pita antrean kirim di atas isi layar: selebar kartunya, dan berjarak dari kartu pertama. */
 .m-main > .pita-antrean { margin-bottom: 12px; }
 .m-main.m-flush > .pita-antrean { margin: 12px 14px; }

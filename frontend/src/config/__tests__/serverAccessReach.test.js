@@ -48,7 +48,7 @@ test("Admin Gudang: Pengaturan › Gudang & Mutu (Penerimaan & OCR, Master Grade
 
 test("Gudang: Kinerja Mitra Makloon (D-22) terbuka dengan izin server", () => {
   login("warehouse");
-  expect(menu("warehouse").pembelian["purchase-orders"]).toContain("makloon-claim-recap");
+  expect(menu("warehouse").pembelian["master-pembelian"]).toEqual(["makloon-claim-recap"]);   // U06 — dan tidak ada tab lain yang ikut terbuka
 });
 
 /**

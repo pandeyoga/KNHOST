@@ -53,6 +53,7 @@ import DetailModal from "../../../components/DetailModal";
 import { IconButton } from "../../../components/Button";
 import DesktopOnlyNotice from "../../../components/DesktopOnlyNotice";
 import { PageHeader, MetricRow } from "../../../components/ListPageParts";
+import PageTabs from "../../../components/PageTabs";
 import { OPEN_STATUS_FILTER } from "./intercoApi";
 
 const TABS = [
@@ -320,12 +321,7 @@ export default function IntercoView({ currentUser, selectedEntity, entities = []
         <>
           <PageHeader icon={Undo2} testId="interco-returns-header"
             title={<span data-testid="interco-returns-title">Retur Antar-PT</span>}
-            subtitle="Retur barang yang sudah berpindah antar-PT dalam grup: retur yang diajukan PT Anda (keluar) dan retur yang masuk ke PT Anda."
-            actions={(
-              <button onClick={refresh} disabled={busy} data-testid="interco-refresh-btn" className="secondary-button">
-                <RefreshCw size={14} className={busy ? "animate-spin" : ""} /> Muat ulang
-              </button>
-            )} />
+            subtitle="Retur barang yang sudah berpindah antar-PT dalam grup: retur yang diajukan PT Anda (keluar) dan retur yang masuk ke PT Anda." />
           <MetricRow testId="interco-returns-stats" items={[
             { label: "Total retur antar-PT", value: returns.length, icon: Undo2, hint: "keluar & masuk" },
             { label: "Draf", value: returns.filter((r) => r.status === "draft").length, icon: Layers, hint: "menunggu persetujuan rekan" },
@@ -356,30 +352,9 @@ export default function IntercoView({ currentUser, selectedEntity, entities = []
         </div>
       )}
 
-      {/* Tab = pindah LAYAR (Daftar Transaksi, Saldo, Settlement, …), bukan saringan. Tetap bilah lama: berkas ini juga
-          dirender sebagai tab hub `interco-returns`, jadi `PageTabs` di sini = tab tingkat ketiga (INV-UI-14). */}
-      <div className="border-b border-kn-divider flex items-center gap-1 flex-wrap">
-        {tabs.map((t) => {
-          const I = t.icon;
-          const active = tab === t.id;
-          return (
-            <button key={t.id} onClick={() => setTab(t.id)} data-testid={`interco-tab-${t.id}`}
-                    className={`inline-flex items-center gap-2 px-4 py-2.5 text-fs-13 font-medium border-b-2 transition ${
-                      active ? "border-kn-action text-kn-action"
-                             : "border-transparent text-kn-text-2 hover:text-kn-text"}`}>
-              <I size={15} /> {t.label}
-              {t.id === "returns" && returns.length > 0 && (
-                <span className="ml-1 px-1.5 py-0.5 rounded text-fs-12 bg-kn-neutral-soft text-kn-text-2">
-                  {returns.length}
-                </span>
-              )}
-            </button>
-          );
-        })}
-        {!returnsMode && (
-          <span className="ml-auto pb-1"><IconButton icon={RefreshCw} label="Muat ulang" testId="interco-refresh-btn" disabled={busy} onClick={refresh} /></span>
-        )}
-      </div>
+      <PageTabs ariaLabel={returnsMode ? "Arah retur antar-PT" : "Bagian antar-PT"} value={tab} onChange={setTab} tabTestId={(k) => `interco-tab-${k}`}
+        tabs={tabs.map((t) => ({ key: t.id, label: t.label, icon: t.icon, count: t.id === "returns" ? returns.length : undefined }))}
+        aksi={<IconButton icon={RefreshCw} label="Muat ulang" testId="interco-refresh-btn" disabled={busy} onClick={refresh} />} />
 
       {tab === "transactions" && (
         <TransactionsPanel

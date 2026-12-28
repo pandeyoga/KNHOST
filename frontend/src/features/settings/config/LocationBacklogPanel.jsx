@@ -8,6 +8,7 @@ import LocationFields, { locationIncomplete, locationSummary } from "../../../co
 import { notifySuccess } from "../../../utils/feedback";
 import { errMsg } from "./configApi";
 import Button from "../../../components/Button";
+import ListToolbar from "../../../components/ListToolbar";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import StatusBadge from "../../../components/StatusBadge";
 
@@ -62,13 +63,11 @@ export default function LocationBacklogPanel({ canEdit = true }) {
         </div>
         <Button kecil icon={RefreshCw} sibuk={busy} testId="location-backlog-refresh" onClick={load}>Muat ulang</Button>
       </div>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "10px 0" }}>
-        <span className="cfg-hint-sm">Jenis data</span>
-        <div style={{ minWidth: 240 }}><KNSelect data-testid="location-backlog-collection" value={coll} onValueChange={setColl} options={options} className="field" /></div>
-      </div>
-      {data && data.items.length === 0 ? <p className="cfg-hint-sm" data-testid="location-backlog-empty">Semua alamat sudah terverifikasi.</p> : null}
-      {data?.items?.length ? (
-        <ResponsiveTable testId="location-backlog-table" rows={data.items} rowKey={kunci} rowTestId={(r) => `location-backlog-row-${r.doc_id}`} what="alamat" columns={[
+      <ListToolbar testId="location-backlog-toolbar" judul="Alamat yang belum lengkap" count={data ? `${data.total} alamat` : null}>
+        <div className="w-60 max-w-full"><KNSelect data-testid="location-backlog-collection" aria-label="Jenis data" value={coll} onValueChange={setColl} options={options} className="field" /></div>
+      </ListToolbar>
+      {data ? (
+        <ResponsiveTable testId="location-backlog-table" rows={data.items} empty={<span data-testid="location-backlog-empty">Semua alamat sudah terverifikasi.</span>} rowKey={kunci} rowTestId={(r) => `location-backlog-row-${r.doc_id}`} what="alamat" columns={[
           { key: "doc_label", header: "Data", mobile: "title", render: (r) => <><b>{r.doc_label}</b><span className="block text-fs-12 text-kn-text-2">{r.label}</span></> },
           { key: "alamat", header: "Alamat tersimpan", mobile: "subtitle", wrap: true, mobileWrap: true, lebar: 460, render: (r) => (
             <span data-testid={`location-backlog-current-${r.doc_id}`}>{[r.address, r.city, r.province, r.postal_code].filter(Boolean).join(", ") || "—"}</span>) },

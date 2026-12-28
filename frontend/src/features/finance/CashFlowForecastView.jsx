@@ -19,7 +19,7 @@ import { HelpTip, ListToolbar } from "../../components/ListPageParts";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import StatusBadge from "../../components/StatusBadge";
 import usePagedRows from "../../hooks/usePagedRows";
-import { formatDate } from "../../utils/formatters";
+import { formatDate, formatQty } from "../../utils/formatters";
 import { angkaRp } from "./ReportTable";
 import { KpiCard, Panel, entityParam, formatCurrency } from "./financeShared";
 
@@ -117,7 +117,7 @@ function DueList({ judul, items, loading, testId, pihak, penuh = false }) {
   const { pageRows, pager } = usePagedRows(items, { pageSize: 25, testId: `${testId}-pager` });
   return (
     <section>
-      <h3 className="mb-2 text-fs-14 font-bold">{judul}{penuh ? <span className="ml-2 text-fs-12 font-normal text-kn-text-2">100 yang paling dekat jatuh temponya</span> : null}</h3>
+      <ListToolbar judul={judul} count={`${formatQty(items.length)} tagihan${penuh ? " dengan jatuh tempo terdekat" : ""}`} />
       <ResponsiveTable testId={testId} rows={pageRows} rowKey={(it, i) => `${it.number}-${it.ref_number || ""}-${i}`} rowTestId={(_, i) => `${testId}-row-${i}`} loading={loading}
         empty="Tidak ada tagihan pada jatuh tempo ini." footer={pager}
         columns={[
