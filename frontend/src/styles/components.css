@@ -1430,7 +1430,6 @@ button.kn-tree-toggle:hover, button.kn-tree-toggle:focus-visible { background: v
 .kn-denah-tanda { border-style: solid; background: var(--kn-side); color: var(--kn-text-2); font-weight: 600; cursor: default; }
 .kn-denah[data-atur] :is(.kn-denah-rak, .kn-denah-baris) { cursor: grab; touch-action: none; user-select: none; }
 .kn-denah[data-atur] [data-ditarik] { z-index: 5; opacity: .85; cursor: grabbing; }
-.kn-denah[data-atur] { background-image: radial-gradient(var(--kn-divider) 1.5px, transparent 1.5px); background-size: 27px 27px; }
 .kn-contoh-warna { flex: none; width: 18px; height: 14px; border: 1px solid var(--kn-button-border); border-radius: 3px; background: var(--kn-surface); }
 .kn-contoh-warna[data-isi="sedikit"] { background: var(--kn-action-soft); }
 .kn-contoh-warna[data-isi="banyak"] { background: color-mix(in srgb, var(--kn-action) 38%, var(--kn-surface)); }

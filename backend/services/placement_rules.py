@@ -263,7 +263,8 @@ async def recommend(wh: Dict[str, Any], roll: Dict[str, Any], product: Dict[str,
                      "reason": ["Berisi barang dan lot yang sama", "Berisi barang yang sama", "Masih kosong", "Masih ada tempat"][tier],
                      "roll_count": c["count"], "capacity_rolls": cap,
                      "free_rolls": (cap - c["count"]) if cap else None})
-    rows.sort(key=lambda r: (r["tier"], -(r["free_rolls"] if r["free_rolls"] is not None else 10 ** 6), r["bin_code"]))
+    # Rak pemeriksaan, retur, dan singgah selalu terakhir (GUDANG-2): dulu bisa menjadi saran pertama untuk roll biasa. Roll yang ditahan memang hanya boleh ke sana.
+    rows.sort(key=lambda r: (r["function"] not in ("", "storage"), r["tier"], -(r["free_rolls"] if r["free_rolls"] is not None else 10 ** 6), r["bin_code"]))
     return {"suggestions": rows[:limit], "valid_count": len(rows), "rejected_count": rejected,
             "warehouse_blocks": wh_blocks}
 

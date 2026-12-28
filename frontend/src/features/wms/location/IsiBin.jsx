@@ -12,7 +12,9 @@ import ResponsiveTable from "../../../components/ResponsiveTable";
 import RollCheckChips from "../../../components/RollCheckChips";
 import SearchInput from "../../../components/SearchInput";
 import StatusBadge from "../../../components/StatusBadge";
+import { useEntityScope } from "../../../context/EntityScopeContext";
 import usePagedList from "../../../hooks/usePagedList";
+import { entityShortById } from "../../../utils/entityLabel";
 import axios, { API } from "../../../services/apiClient";
 import { formatDateShort, formatQty } from "../../../utils/formatters";
 import RollJourneyPopup from "../RollJourneyPopup";
@@ -31,6 +33,8 @@ const TAHAN = new Set(["quarantine", "hold", "blocked", "damaged"]);
 const ditahan = (r) => Boolean(r.inspection?.hold?.held) || TAHAN.has(r.status);
 
 export default function IsiBin({ whId, bin, awalCari = "", judul, segar = 0, binOptions, bolehTaruh, canOverride, bolehRiwayat, kosong, aksi, onChanged }) {
+  const { entities } = useEntityScope() || {};
+  const pemilik = (r) => ((entities || []).length > 1 && r.owner_entity_id ? entityShortById(entities, r.owner_entity_id, r.owner_entity_name || "") : "");
   const [cari, setCari] = useState(awalCari);
   const [pilih, setPilih] = useState({});
   const [pindah, setPindah] = useState(null);
@@ -74,17 +78,17 @@ export default function IsiBin({ whId, bin, awalCari = "", judul, segar = 0, bin
       header: <input type="checkbox" aria-label="Pilih semua roll di halaman ini" data-testid="lp-isi-semua" checked={semua} disabled={!bisa.length}
         onChange={(e) => setPilih(e.target.checked ? Object.fromEntries(bisa.map((r) => [r.id, r])) : {})} />,
       render: (r) => { const h = halangan(r); return (
-        <input type="checkbox" aria-label={`Pilih ${r.roll_no}`} data-testid={`lp-isi-pilih-${r.id}`} checked={Boolean(pilih[r.id])} disabled={Boolean(h)} title={h || undefined}
+        <input type="checkbox" className="max-sm:h-6 max-sm:w-6" aria-label={`Pilih ${r.roll_no}`} data-testid={`lp-isi-pilih-${r.id}`} checked={Boolean(pilih[r.id])} disabled={Boolean(h)} title={h || undefined}
           onClick={(e) => e.stopPropagation()} onChange={(e) => centang(r, e.target.checked)} />); } }] : []),
     { key: "roll_no", header: "Roll", mobile: "title", tetap: true, render: (r) => <b>{r.roll_no}</b> },
-    { key: "product_name", header: "Barang", mobile: "subtitle", wrap: true, lebar: 260, tetap: true, render: (r) => (
-      <>{r.product_name || r.sku}{r.lot && <span className="block text-fs-12 text-kn-text-2">Lot {r.lot}</span>}</>) },
+    { key: "product_name", header: "Barang", mobile: "subtitle", wrap: true, lebar: 260, tetap: true, className: "rt-nama", render: (r) => (   // PT pemiliknya di sini, supaya tidak perlu kolom sendiri di kartu yang sempit
+      <>{r.product_name || r.sku}{(r.lot || pemilik(r)) && <span className="block text-fs-12 text-kn-text-2">{[r.lot && `Lot ${r.lot}`, pemilik(r)].filter(Boolean).join(", ")}</span>}</>) },
     { key: "qty", header: "Jumlah", align: "right", mobile: "amount", render: (r) => <b>{q(r.length_remaining)} {r.unit || ""}</b> },
     { key: "status", header: "Keadaan", mobile: bolehTaruh ? "field" : "badge", render: (r) => <StatusBadge status={r.status} domain="roll" title={halangan(r) || undefined} /> },
     ...(bin ? [] : [
       { key: "cek", header: "Pemeriksaan", priority: 3, render: (r) => <RollCheckChips roll={r} sebaris testId={`putaway-check-${r.id}`} /> },
-      { key: "ket", header: "Keterangan", priority: 2, wrap: true, mobileWrap: true, lebar: 190, render: (r) => (halangan(r) || ditahan(r)
-        ? <span className="text-kn-warning-text">{halangan(r) || "Ditahan pemeriksa mutu, hanya ke rak pemeriksaan"}</span> : null) }]),
+      ...(daftar.items.some((r) => halangan(r) || ditahan(r)) ? [{ key: "ket", header: "Keterangan", priority: 2, wrap: true, mobileWrap: true, lebar: 190, render: (r) => (halangan(r) || ditahan(r)
+        ? <span className="text-kn-warning-text">{halangan(r) || "Ditahan pemeriksa mutu, hanya ke rak pemeriksaan"}</span> : null) }] : [])]),
   ];
   return (
     <div data-testid="lp-isi-bin" className="min-w-0">
@@ -113,7 +117,7 @@ export default function IsiBin({ whId, bin, awalCari = "", judul, segar = 0, bin
         <SearchInput value={cari} onChange={setCari} placeholder="Cari roll, barang, atau lot" testId="lp-isi-cari" />
       </ListToolbar>
       {galat && <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="lp-isi-galat" />}
-      <ResponsiveTable testId="lp-isi-tabel" rows={daftar.items} columns={kolom} rowTestId={(r) => `lp-isi-${r.id}`} what="roll" aksiKosong={false}
+      <ResponsiveTable testId="lp-isi-tabel" rows={daftar.items} columns={kolom} rowTestId={(r) => `lp-isi-${r.id}`} what="roll" aksiKosong={false} kolomPemilik={false}
         loading={daftar.loading && !daftar.items.length} error={daftar.error || null} onRetry={refresh} filtered={Boolean(cari || asal)} onReset={() => { setCari(""); setAsal(""); }}
         empty={kosong || (bin ? `Rak ${bin.kode} masih kosong.` : "Semua roll di gudang ini sudah punya rak.")}
         onRowClick={bolehRiwayat ? (r) => setRinci(r.id) : undefined}

@@ -13,6 +13,7 @@ Gudang bersama berisi roll dua PT. Yang diuji = pintu yang dipakai layar dan HP 
 * R10 satu kedatangan: rollnya yang belum punya rak terkumpul di bawah nomor dokumennya, dan bisa disaring.
 * R11 isi rak tiap gudang (memilih gudang selama bilah atas menampilkan semuanya): kosong, tanpa rak, dan alamat yang sudah tidak ada terbedakan.
 * R12 letak rak di denah: disimpan, tidak ikut terhapus oleh pengirim yang tidak mengenalnya, bisa dikembalikan ke otomatis, dan isi yang tidak sah dibuang.
+* R13 saran rak: rak pemeriksaan tidak disarankan lebih dulu untuk roll biasa.
 * R9  jumlah isi bin sama dengan jumlah rollnya, per satuan, dan membawa nomor susunan.
 """
 from __future__ import annotations
@@ -289,3 +290,13 @@ async def test_R12_letak_di_denah(klien, db, uji):
     assert (await letak())[0]["r1"] is None
     assert (await simpan(h=uji["petugas"], r1={"x": 1, "y": 1})).status_code == 403   # menggeser rak = mengubah susunan: Admin Gudang
     assert (await db.inventory_rolls.find_one({"id": "gd2_isi"}))["bin_id"] == "b_w1"
+
+
+async def test_R13_rak_pemeriksaan_saran_terakhir(klien, db, uji):
+    z = _zona()
+    z[1]["function"] = "qc"
+    await db.warehouses.update_one({"id": WH}, {"$set": {"zones": z}})
+    await uji["roll"]("sama", bin_id="b_k1")   # barang dan lot yang sama kebetulan ada di rak pemeriksaan
+    r = await uji["roll"]("baru")
+    s = _ok(await klien.get("/api/inventory/putaway/suggest", headers=uji["petugas"], params={"roll_id": r}))["suggestions"]
+    assert [x["bin_id"] for x in s][-1] == "b_k1" and len(s) == 5

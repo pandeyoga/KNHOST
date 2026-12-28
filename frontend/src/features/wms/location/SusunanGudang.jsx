@@ -45,7 +45,7 @@ function BarisLuar({ testId, ikon: Ikon, nama, angka, aktif, onPilih }) {
 
 function Kepala({ judul, ket, children }) {
   return (
-    <header className="kn-kepala flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-kn-divider px-3.5 py-2.5" data-testid="lp-kepala">
+    <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-kn-divider px-3.5 py-2.5" data-testid="lp-kepala">
       <div className="min-w-0 flex-1">
         <h2 className="truncate text-fs-16 font-bold text-kn-text" title={typeof judul === "string" ? judul : undefined}>{judul}</h2>
         <p className="text-fs-13 text-kn-text-2">{ket}</p>

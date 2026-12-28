@@ -22,32 +22,32 @@ Fungsi di server: `services/location_service.py` (`putaway_roll`, `save_warehous
 Layar yang mengisi formulirnya: Gudang & Logistik › Lokasi Rak; Pembelian › Pengadaan › Perkiraan Hasil Jadi.
 
 ### Susunan layar Lokasi Rak
-Istilah di layar (28 Des): **Zona, Rak, Tingkat, Kotak**. Di data: `zones` › `racks` › `levels` › `bins`; susunan lama menyimpan `bins` langsung di rak (satu tingkat).
+Alamat rak (pemilik, 28 Des): **baris dan nomor rak**, mis. A-01. Di data: `zones` = baris, `racks` = rak. Tingkat (`levels`) dan kotak (`bins`) pilihan: hanya tampil di
+rak yang memang dibagi. Rak biasa punya satu `bin` di dalamnya, dan itulah yang dicatat di roll. Data lama yang bertingkat atau memakai susunan lama tetap terbaca.
 ```
- tab  : Susunan gudang | Stok per rak | Simpan antar gedung | Antrean potong          gudangnya dipilih di bilah atas saja
- +- cari roll, barang, atau kotak   [Semua PT]                                                     [Tambah rak] --+
- +- kiri: zona dan raknya -----+- kanan: yang dipilih ----------------------------------------------------------+
- | Belum punya rak   1.962     | ZONA   = semua raknya sebagai gambar kecil, tiap titik satu kotak                 |
- | Alamat tak terdaftar (bila  | RAK    = tampak depan: baris = tingkat dari bawah ke atas, kotak dengan jumlah    |
- |   ada)                      |          roll dan sisa tempatnya                                                  |
- | Zona W            7.876     | KOTAK  = di bawah gambarnya: daftar roll, PT pemilik, Pindah, Taruh roll di sini   |
- |   Rak W01  880  ######      | CARI   = di kotak mana saja barangnya; kotak yang cocok ditandai di gambar        |
- | Seluruh rak  175 dari 221   |                                                                                   |
- +-----------------------------+-----------------------------------------------------------------------------------+
+ tab  : Denah gudang | Stok per rak | Simpan antar gedung | Antrean potong              gudangnya dipilih di bilah atas saja
+ +- cari roll, barang, atau rak   [Semua PT]                                                       [Tambah rak] --+
+ +- kiri: denah ------------------------------------+- kanan: yang ditekan -------------------------------------+
+ | Gudang Woven   17 dari 22 rak terisi [Atur denah]| Belum punya rak: kedatangan (GRN, PO, jumlah roll), lalu   |
+ | Belum punya rak                         31 roll >|   rollnya. Menekan satu kedatangan memilih semua rollnya.   |
+ | Baris A                                          | Rak A-03: 22 dari 30 roll. [Cetak label][Ubah rak]          |
+ |  [A-01 96%][A-02 60%][A-03 73%][A-04 30%] ...    |   [Taruh roll di sini], daftar roll dengan centang          |
+ | Baris B                                          | Rak bertingkat: tampak depannya dulu, lalu isi satu kotak   |
+ |  [B-01 10%][B-02 0]...        [Pintu masuk]      | Nama baris: semua raknya, Ubah baris, Batas isi             |
+ | Kosong . Kurang dari separuh . Separuh lebih ... | Cari: di rak mana saja; raknya dilingkari di denah          |
+ +--------------------------------------------------+-------------------------------------------------------------+
 ```
-Tidak ada kartu angka: tiap angka sekali saja, di daftar zona. Tiga keadaan kosong dibedakan: gudangnya belum berisi roll, semua roll sudah punya rak, rak belum dibuat.
-HP: daftar zona dan rak dulu, lalu yang dipilih menggantikannya. Pindai kode kotak lalu Enter membuka kotaknya; di Taruh roll di sini rollnya dipindai berturut-turut.
+- Letak rak disimpan di `racks[].pos` { x, y } dan tanda (pintu, area muat) di `warehouses.denah_tanda`, lewat pintu susunan yang sama. Yang belum digeser diatur
+  otomatis menurut nomornya. Pengirim lama yang tidak mengenal letak tidak menghapusnya.
+- Atur denah (Admin Gudang, di komputer): geser satu rak, satu baris lewat namanya, atau tanda; juga dengan tombol panah. Dijatuhkan di atas rak lain = bertukar tempat.
+- Warna hanya dari batas isi. Tanpa batas: jumlah rollnya saja, tidak pernah berwarna penuh. Batas diisi sekaligus untuk satu rak, satu baris, atau seluruh gudang.
+- Satu angka satu tempat: tidak ada kartu angka. Tiga keadaan kosong dibedakan: gudang belum berisi roll, semua roll sudah punya rak, rak belum dibuat.
+- HP: denah dulu, lalu rincian menggantikannya. Pindai kode rak lalu Enter membuka raknya; di Taruh roll di sini rollnya dipindai berturut-turut. Petugas gudang punya
+  layar pindai sendiri, dengan tombol Lihat denah gudang.
+- Banyak roll ke beberapa rak: dibagi rata sebatas tempat kosongnya, bisa diubah, dan tiap rak menyebut roll mana saja (menurut nomornya) yang masuk ke sana.
 
-### Peta gudang (pemilik, 28 Des: "mapping dari gudang visualnya dengan rak raknya beserta level levennya") — menunggu bentuknya disetujui
-Pusat layarnya nanti denah: zona, rak di tempatnya, dan tampak depan rak yang ditekan. **Belum dikerjakan**; yang sudah ada baru tampak depan rak.
-Data yang ada: zona, rak, tingkat, kotak, dan kotak tiap roll. Data yang belum ada:
-- letak (x, y), arah hadap, dan ukuran rak; ukuran ruang, pintu, dan lorong. Tidak ada kolomnya di mana pun;
-- batas isi: di data contoh hanya 10 dari 705 kotak bertingkat yang punya. Tanpa batas, penuh dan sebagian tidak bisa dibedakan;
-- tingkat: 9 dari 12 gudang di data contoh masih memakai susunan lama tanpa tingkat.
-Usul mengisi letaknya: denah dibuat otomatis (tiap zona satu blok, rak berderet menurut nomornya), lalu Admin Gudang menggeser yang tidak cocok. Yang belum digeser tetap
-otomatis, jadi tidak ada denah kosong. Perlu kolom letak baru per rak.
-Kotak tanpa batas isi tidak pernah diberi warna penuh; yang tampil jumlah rollnya. Batasnya diisi sekaligus untuk satu rak atau satu zona lewat "Isi batasnya".
-**LAK**: roll nanti membawa LAK, tingkat di atas lot, satu per pengiriman. Isi kotak dan pencarian di peta disiapkan untuk menampilkannya; kolomnya belum ada sekarang.
+**LAK**: roll nanti membawa LAK, tingkat di atas lot, satu per pengiriman. Isi rak dan pencarian di denah disiapkan untuk menampilkannya di samping lot; kolomnya belum ada
+sekarang. **Pindah antar gudang dari satu kedatangan** (dokumen keluar dan masuk) dirancang terpisah dan tidak ada di sini.
 
 ### Susunan layar Perkiraan Hasil Jadi
 ```
@@ -67,25 +67,25 @@ Kotak tanpa batas isi tidak pernah diberi warna penuh; yang tampil jumlah rollny
 | Yang dilihat | Produk & Varian | Meja Gudang | Harga Pokok Stok | Dipakai di sini |
 |---|---|---|---|---|
 | Pindah isi halaman | tab di bilah putih | sama | sama | sama; tab kedua menempel di kepala kartu |
-| Daftar dan rincian | kiri daftar, kanan rincian menempel | kiri antrean 296 px, kanan isinya | satu tabel | kiri zona dan rak 280 px, kanan gambarnya |
-| Baris terpilih | latar biru muda, garis biru di kiri | sama | sama | sama |
+| Daftar dan rincian | kiri daftar, kanan rincian menempel | kiri antrean 296 px, kanan isinya | satu tabel | kiri denah, kanan isi rak yang ditekan |
+| Baris terpilih | latar biru muda, garis biru di kiri | sama | sama | sama; di denah dilingkari |
 | Tombol utama | satu, di bilah | satu, di kaki rincian | satu, di bilah | satu per kartu |
 | Kosong | satu bentuk dengan tombol | sama | sama | sama |
-| Warna keadaan | lencana | lencana | lencana | warna lencana yang sama untuk kotak rak, selalu disertai tulisannya |
+| Warna keadaan | lencana | lencana | lencana | lencana di daftar; di denah isi rak, selalu disertai angkanya |
 
 ### Yang ada di layar lama dan letaknya sekarang
 | Di layar lama | Sekarang |
 |---|---|
 | Pemilih gudang di layar | bilah atas saja; selama bilah atas menampilkan beberapa gudang, layarnya menampilkan daftar gudang beserta isinya, dan menekannya = memilihnya di bilah atas |
-| Empat kartu angka | daftar zona di Susunan gudang, sekali saja |
-| Belum ditempatkan: antrean, halaman, unduh, saran, pengecualian kapasitas | Susunan gudang › Belum punya rak; beberapa roll atau satu kedatangan sekaligus |
+| Empat kartu angka | kepala dan baris di atas denah, sekali saja |
+| Belum ditempatkan: antrean, halaman, unduh, saran, pengecualian kapasitas | Denah gudang › Belum punya rak; beberapa roll atau satu kedatangan sekaligus, ke satu atau beberapa rak |
 | Stok per alamat (per satuan, per keadaan, per PT, dalam perjalanan) | Stok per rak |
-| Isi bin: cari, saring terisi/kosong/penuh, terpakai, jumlah kain, aturan | Stok per rak, saringan keadaan kotak; dan gambarnya |
-| Tambah, ganti nama, hapus zona, rak, tingkat, bin | Tambah rak (sekaligus banyak) dan Ubah di zona, rak, atau kotak |
-| Kapasitas per bin | Ubah kotak, Ubah rak, atau Isi batasnya untuk satu rak atau zona |
+| Isi bin: cari, saring terisi/kosong/penuh, terpakai, jumlah kain, aturan | Stok per rak, saringan keadaan rak; dan denahnya |
+| Tambah, ganti nama, hapus zona, rak, tingkat, bin | Tambah rak (sekaligus banyak) dan Ubah di baris, rak, atau kotak |
+| Kapasitas per bin | Ubah rak, Ubah kotak, atau Isi batasnya untuk satu rak, baris, atau gudang |
 | Aturan isi di tiap tingkat (fungsi, bentuk simpan, kategori, grade, jenis kain, artikel, PT, satu barang/lot) | jendela Ubah masing-masing |
 | Pindah bin ke tingkat lain, dengan alasan bila berisi | Ubah kotak |
-| Alamat tak terdaftar | Susunan gudang, baris di daftar zona (hanya bila ada) |
+| Alamat tak terdaftar | Denah gudang, baris di atas denah (hanya bila ada) |
 | Simpan antar gedung, Antrean potong | tabnya tetap |
 
 ## 4. Siapa lagi yang memanggil
@@ -119,7 +119,10 @@ itu di dalamnya. Perkiraan dan kebutuhan bahan: faktor langkah dari mesin SPK.
 | Barang tanpa rute | mengikuti urutan order terakhirnya, atau bahannya dipilih sendiri | K3 sampai K5 |
 
 ## 10. Yang belum pasti
-- Bentuk peta gudang dan cara mengisi letak raknya (lihat Peta gudang di atas). Menunggu pemilik.
-- Aplikasi HP petugas gudang menulis "Rak A-01" untuk satu kotak. Belum diganti supaya kata yang sudah dihafal petugas tidak berubah tanpa ditanya.
+- Apakah tingkat masih perlu dicatat: menunggu pemilik. Sekarang pilihan per rak, dan tidak tampil bila tidak dipakai.
+- Aturan isi (fungsi, jenis kain, PT) kini menempel di baris, karena baris menggantikan zona.
+- "Penuh" berarti tidak ada tempat lagi (100%). Rak yang 96% masih berwarna Separuh lebih, dengan persennya.
+- Denah dimulai dari satu gudang: yang lain tampil otomatis sampai Admin Gudang mengaturnya.
+- Rak yang bertingkat: aplikasi HP petugas tetap menulis "Rak W01-L4-01" untuk satu kotaknya.
 - Antrean potong tetap di sini; pindahnya ke Cutting (A29) bukan bagian paket ini.
 - Kebutuhan bahan yang "kurang" dihitung per bahan: butuh dikurangi stok tersedia. Yang sedang di mitra dan yang sudah dipesan tampil di rinciannya, tidak ikut dikurangkan.
