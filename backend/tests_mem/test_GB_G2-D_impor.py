@@ -99,6 +99,9 @@ async def test_produk_yang_ada_kolom_kosong_tidak_diubah(klien, kepala_admin, db
         assert (h["created"], h["tidak_berubah"], h["harga_berubah"], h["perubahan"], h["errors"]) == (0, 1, 0, [], [])
 
 
+HARGA_DILEWATI = "diganti lewat Harga per PT, satu PT atau semua PT"   # A13 (28 Des 2026): impor barang hanya mengisi harga barang baru
+
+
 async def test_hanya_kolom_berisi_yang_ditulis_dan_pratinjau_menyebutnya(klien, kepala_admin, db):
     lama = await _produk(db, "IMPH-1")
     diam = await _produk(db, "IMPH-2")
@@ -106,31 +109,33 @@ async def test_hanya_kolom_berisi_yang_ditulis_dan_pratinjau_menyebutnya(klien, 
     coba = await _impor(klien, kepala_admin, baris, coba=True)
     assert await db.products.find_one({"id": lama["id"]}, {"_id": 0}) == lama, "pratinjau tidak menulis"
     assert coba["perubahan"] == [{"baris": 2, "kode": "IMPH-1", "nama": "Kain IMPH-1", "ubah": [
-        {"kolom": "motif", "label": "Motif", "lama": "Kotak", "baru": "Garis"}, {"kolom": "price", "label": "Harga jual", "lama": 60_000.0, "baru": 65_500.0}]}]
-    assert (coba["harga_berubah"], coba["tidak_berubah"], coba["berubah"]) == (1, 1, 1)
+        {"kolom": "motif", "label": "Motif", "lama": "Kotak", "baru": "Garis"}]}]
+    assert (coba["harga_berubah"], coba["tidak_berubah"], coba["berubah"]) == (0, 1, 1)
+    assert coba["diabaikan"] == [{"baris": 2, "kode": "IMPH-1", "kolom": "Harga jual", "alasan": HARGA_DILEWATI}], "disebut, bukan dilewati diam-diam"
     hasil = await _impor(klien, kepala_admin, baris)
-    assert hasil["perubahan"] == coba["perubahan"] and hasil["harga_berubah"] == 1
+    assert hasil["perubahan"] == coba["perubahan"] and hasil["harga_berubah"] == 0
     baru = await db.products.find_one({"id": lama["id"]}, {"_id": 0})
     assert {k for k in {*baru, *lama} if baru.get(k) != lama.get(k)} - {"updated_at", "needs_review", "needs_review_reasons", "variant_key", "variant_label", "variant_options",
-                                                                         "catalog_version", "template_name"} == {"price", "motif"}
+                                                                         "catalog_version", "template_name"} == {"motif"}
     assert await db.products.find_one({"id": diam["id"]}, {"_id": 0}) == diam
 
 
 @pytest.mark.parametrize("bentuk", ["csv", "xlsx"])
-async def test_nol_yang_diketik_tetap_ditulis(klien, kepala_admin, db, bentuk):
+async def test_harga_barang_yang_ada_tidak_diganti_impor_barang(klien, kepala_admin, db, bentuk):
     lama = await _produk(db, f"IMPN-{bentuk}".upper())
     baris = [{"sku": lama["sku"], "price": 0}]
     hasil = await _impor(klien, kepala_admin, _csv(baris) if bentuk == "csv" else _xlsx(baris), nama=f"b.{bentuk}")
-    assert (await db.products.find_one({"id": lama["id"]}))["price"] == 0 and hasil["harga_berubah"] == 1, hasil
+    assert (await db.products.find_one({"id": lama["id"]}))["price"] == 60_000 and hasil["harga_berubah"] == 0, hasil
+    assert [d["kolom"] for d in hasil["diabaikan"]] == ["Harga jual"], hasil
 
 
 async def test_harga_satu_cara_baca(klien, kepala_admin, db):
-    lama = await _produk(db, "IMPU-1")
-    for tulis, jadi in (("126.540", 126_540), ("Rp 1.265.400", 1_265_400), ("126540.00", 126_540), ("126.540,50", 126_540.5), ("60000.125", 60_000.125)):
-        await _impor(klien, kepala_admin, [{"sku": "IMPU-1", "price": tulis}])
-        assert (await db.products.find_one({"id": lama["id"]}))["price"] == jadi, tulis
-    await _impor(klien, kepala_admin, _xlsx([{"sku": "IMPU-1", "price": 126.125}]), nama="b.xlsx")
-    assert (await db.products.find_one({"id": lama["id"]}))["price"] == 126.125, "angka dari Excel bukan teks ribuan"
+    """Harga barang baru; harga barang yang sudah ada dibaca pintu Harga per PT (`test_GB_G2-D_tanggal_harga.py`)."""
+    from routers.admin import _validate_and_enrich_product
+    await _produk(db, "IMPU-1")
+    for tulis, jadi in (("126.540", 126_540), ("Rp 1.265.400", 1_265_400), ("126540.00", 126_540), ("126.540,50", 126_540.5), ("60000.125", 60_000.125), (126.125, 126.125)):
+        prod, galat = _validate_and_enrich_product({"sku": "", "name": "Baru", "price": tulis}, 0)
+        assert not galat and prod["price"] == jadi, (tulis, galat)
     for salah in ("abc", "-5", "inf", "nan"):
         assert "Harga" in (await _impor(klien, kepala_admin, [{"sku": "IMPU-1", "price": salah}]))["errors"][0]
 
@@ -139,8 +144,9 @@ async def test_status_tidak_berubah_lewat_impor(klien, kepala_admin, db):
     lama = await _produk(db, "IMPS-1", status="archived")
     hasil = await _impor(klien, kepala_admin, [{"sku": "IMPS-1", "price": "61000", "status": "active"}])
     baru = await db.products.find_one({"id": lama["id"]})
-    assert (baru["status"], baru["price"]) == ("archived", 61_000)
-    assert hasil["diabaikan"] == [{"baris": 2, "kode": "IMPS-1", "kolom": "Status", "alasan": "tidak bisa diganti lewat impor"}]
+    assert (baru["status"], baru["price"]) == ("archived", 60_000)
+    assert hasil["diabaikan"] == [{"baris": 2, "kode": "IMPS-1", "kolom": "Status", "alasan": "tidak bisa diganti lewat impor"},
+                                  {"baris": 2, "kode": "IMPS-1", "kolom": "Harga jual", "alasan": HARGA_DILEWATI}]
 
 
 async def test_pratinjau_menolak_yang_sama_dengan_impor(klien, kepala_admin, db):
@@ -149,7 +155,7 @@ async def test_pratinjau_menolak_yang_sama_dengan_impor(klien, kepala_admin, db)
     baris = [{"sku": "IMPT-1", "price": "1", "base_unit": ""}, {"sku": "IMPT-2", "price": "", "base_unit": "kg"}, {"sku": "TIDAK-ADA", "price": "2", "base_unit": ""},
              {"sku": "IMPT-2", "price": "x", "base_unit": ""}]
     coba, hasil = await _impor(klien, kepala_admin, baris, coba=True), await _impor(klien, kepala_admin, baris)
-    assert coba["errors"] == hasil["errors"] and len(hasil["errors"]) == 4, (coba["errors"], hasil["errors"])
+    assert coba["errors"] == hasil["errors"] and len(hasil["errors"]) == 3, (coba["errors"], hasil["errors"])
     assert coba["berubah"] == hasil["berubah"] == 0
 
 

@@ -151,6 +151,15 @@ async def _price_refs(entity_id: str, product: Dict[str, Any], ref: Dict[str, An
     return out
 
 
+def _harga_berubah(baris: List[Dict[str, Any]]) -> HTTPException:
+    satu = baris[0]
+    nama = satu["nama"] + (f" dan {len(baris) - 1} barang lain" if len(baris) > 1 else "")
+    return HTTPException(status_code=409, detail={
+        "code": "HARGA_BERUBAH", "items": baris,
+        "message": (f"Harga {nama} sudah berubah sejak keranjang ini dibuka. Dulu {rupiah(satu['lama'])}, sekarang {rupiah(satu['baru'])} per "
+                    f"{satu['unit']}. Pesanan belum dibuat; setujui harga barunya dulu.")})
+
+
 @router.post("/sales-orders")
 @baca_sekali.selama_jalan   # G5-D — pengaturan & gudang yang sama tidak dibaca ulang untuk setiap barang
 async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str, Any]:
@@ -253,7 +262,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     _od_own = (getattr(payload, "source_special_order_id", "") or "").strip()
     await rnd_gate.assert_orderable([{**p, "lifecycle": "produksi"} if _od_own and p.get("special_order_id") == _od_own else p
                                      for p in products.values()],   # hanya tahap R&D yang dikecualikan; nonaktif tetap ditolak
-                                    entity_id=payload.entity_id or "", where="Pesanan Penjualan")
+                                    entity_id=payload.entity_id or customer.get("entity_id") or active_entity_or(DEFAULT_ENTITY_ID), where="Pesanan Penjualan")
     fixed_factors = await load_fixed_factors()   # Sub-fase 1.13 — peta faktor UOM (FIXED)
     # REVISI SAMPEL — jenis pesanan diputus di POS sebelum checkout. Sample & roll biasa
     # TIDAK boleh bercampur dalam satu dokumen: nomor, penyetuju, dan meja kerjanya berbeda.
@@ -295,13 +304,14 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         entity_id, payload.payment_method_code, payload.receiving_account_id,
         wajib=dari_checkout and bool(await _nilai_pengaturan("payment.wajib_cara_bayar_di_pesanan",
                                                              {"entity_id": entity_id})))
-    # F1a/F1b — harga jual: harga langganan PELANGGAN → harga per-entitas (PT) →
-    # harga global `products.price`. Harga khusus per-order (price_approvals) tetap
-    # menang di bawah, karena itu keputusan sadar yang disetujui manajemen.
-    entity_price_map = await customer_price_service.resolve_many(
-        entity_id, customer["id"], [it.product_id for it in payload.items], products)
+    # F1a/F1b — harga jual: harga khusus yang masih berlaku → harga PELANGGAN → harga per-entitas (PT) → harga global `products.price`.
+    # PP-08 — urutan penuh diputus server untuk semua pintu; dulu harga khusus hanya dipakai bila kliennya mengirim id-nya.
+    entity_price_map = await customer_price_service.untuk_pesanan(entity_id, customer["id"], {
+        it.product_id: to_base(products[it.product_id], versi.jumlah_warna(payload.items, it), it.unit, fixed_factors)
+        for it in payload.items if it.product_id in products}, products)
     raw_items = []
     special_count = 0
+    berubah: List[Dict[str, Any]] = []   # PG-770 — harga yang tidak lagi sama dengan yang dilihat pemesannya
     stock_only_pids: set = set()
     acuan: List[tuple] = []   # G5-D — (barang, harga, faktor, isian khusus) tiap baris; harga pembandingnya dibaca bersamaan
     for item_in in payload.items:
@@ -322,8 +332,9 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         # Faktor dihitung presisi tinggi (precision=6) agar harga tidak kehilangan akurasi;
         # base_quantity (inventori) tetap dibulatkan ke precision 2.
         sell_factor = to_base(product, 1.0, item_in.unit, fixed_factors, precision=6)
-        base_sell_price = float((entity_price_map.get(product["id"]) or {}).get("price", product["price"]))
-        unit_price = round(base_sell_price * sell_factor, 2)
+        harga_toko = entity_price_map.get(product["id"]) or {}
+        base_sell_price = customer_price_service.harga_biasa(harga_toko)   # tanpa harga khusus
+        unit_price = round(float(harga_toko.get("price") or 0) * sell_factor, 2)
         special_meta: Dict[str, Any] = {}
         appr_id = (getattr(item_in, "price_approval_id", "") or "").strip()
         # Fase 3 OD — SO dari pesanan khusus memakai HARGA FINAL TERKUNCI (bukan pricelist); margin & cost tercatat.
@@ -357,7 +368,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
                 raise HTTPException(status_code=400, detail={
                     "code": "SAMPLE_NOT_ALLOWED", "product_id": product.get("id"),
                     "message": f"'{product.get('name') or product.get('sku')}' adalah benang \u2014 tidak bisa dipesan sebagai sample."})
-            sp = await _smp.resolve_sample_price(product, getattr(item_in, "sample_price", None))
+            sp = await _smp.resolve_sample_price(product, getattr(item_in, "sample_price", None), entity_id, customer["id"], item_in.quantity)
             if is_sample_order and sample_billing == "free":
                 sp = {"price_per_unit": 0.0, "source": "sampel_gratis", "unit": product.get("base_unit") or "yard"}
             unit_price = round(float(sp["price_per_unit"]) * sell_factor, 2)
@@ -366,23 +377,23 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
             special_meta = {"is_sample": True, "sample_price_source": sp["source"], "sample_price_per_unit": sp["price_per_unit"],
                             "sample_kind": _kind, "cut_warehouse_id": (getattr(item_in, "cut_warehouse_id", "") or "").strip(),
                             "sample_limit": _smp.sample_limit_for(product, _kind)}
-        if appr_id:
-            # Sub-fase 1.7 — harga khusus: harus approved, berlaku, & qty >= min.
-            appr = await get_effective_special_price(
-                entity_id, customer["id"], product["id"], versi.jumlah_warna(payload.items, item_in), approval_id=appr_id,
-            )
-            if not appr:
+        if appr_id and appr_id != harga_toko.get("price_approval_id") and not special_meta and item_in.harga_dilihat is None:
+            # Klien yang tidak mengirim harga yang dilihatnya: id harga khusus yang tidak berlaku lagi ditolak seperti dulu.
+            if not await get_effective_special_price(entity_id, customer["id"], product["id"],
+                                                     versi.jumlah_warna(payload.items, item_in) * sell_factor, approval_id=appr_id):
                 raise HTTPException(
                     status_code=400,
                     detail=f"Harga khusus untuk {product['name']} tidak berlaku (belum disetujui / kadaluarsa / qty di bawah minimum)",
                 )
-            unit_price = float(appr["requested_price"])
+        if harga_toko.get("price_approval_id") and not special_meta:
             special_count += 1
-            special_meta = {
-                "price_approval_id": appr["id"],
-                "special_price": True,
-                "normal_price": round(base_sell_price * sell_factor, 2),
-            }
+            special_meta = {"price_approval_id": harga_toko["price_approval_id"], "special_price": True,
+                            "normal_price": round(base_sell_price * sell_factor, 2)}
+        if item_in.harga_dilihat is not None and not special_meta.get("special_order_number") and not (
+                is_sample_order and sample_billing == "free") and abs(unit_price - float(item_in.harga_dilihat)) >= 0.01:
+            berubah.append({"product_id": product["id"], "nama": product["name"], "sku": product["sku"], "unit": item_in.unit,
+                            "lama": round(float(item_in.harga_dilihat), 2), "baru": unit_price,
+                            "khusus_berakhir": bool(appr_id) and not harga_toko.get("price_approval_id")})
         raw_items.append({
             "product_id": product["id"], "sku": product["sku"], "product_name": product["name"],
             "quantity": item_in.quantity, "unit": item_in.unit, "price": unit_price,
@@ -401,6 +412,8 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
             **({"required_grade": item_in.required_grade.strip()} if item_in.required_grade.strip() else {}),
         })
         acuan.append((product, entity_price_map.get(product["id"]) or {}, sell_factor, special_meta))
+    if berubah:   # sebelum nomor dan roll diambil: pesanan yang sama dikirim lagi sesudah harga barunya disetujui pemesannya
+        raise _harga_berubah(berubah)
     # KM-T1 (KM-01, K-23) — potret HARGA PEMBANDING di SEMUA baris (dulu `normal_price` hanya di baris harga khusus dan
     # berisi harga langganan): harga daftar PT (bila PT belum punya harga: harga umum), harga umum, dan batas bawah
     # `price_guard_service.floor_for` — per satuan jual, saat pesanan dibuat. Isian khusus baris menang.

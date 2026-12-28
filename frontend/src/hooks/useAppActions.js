@@ -3,7 +3,7 @@ import axios, { API, setAuthToken, setActiveEntity, setLocationScope } from "../
 import { forgetDocEntities } from "../services/docEntityRegistry";
 import { defaultViewForRole, defaultNavIdForRole } from "../config/navigationConfig";
 import { can, registerDynamicRoles } from "../config/roles";
-import { formatQty } from "../utils/formatters";
+import { formatCurrency, formatQty } from "../utils/formatters";
 import { formatUnitTotals } from "../utils/qtyByUnit";
 import { offlinePost } from "../utils/offlineQueue";
 import { blocksOrder, isOrderable, notOrderableReason } from "../utils/lifecycle";
@@ -438,6 +438,8 @@ export function useAppActions(state) {
             product_id: item.product.id, quantity: item.quantity, unit: item.unit,
             discount_percent: 0,
             price_approval_id: sp && sp.has_special ? (sp.price_approval_id || "") : "",
+            // PP-08 (PG-770) — harga yang dilihat pemesannya; sudah berubah → server bertanya dulu (409 HARGA_BERUBAH)
+            ...(extra.harga_tampil?.[item.product.id] != null ? { harga_dilihat: Number(extra.harga_disetujui?.[item.product.id] ?? extra.harga_tampil[item.product.id]) } : {}),
             ...(req && !item.is_sample ? { requested_price: Number(req.price), special_price_reason: req.reason } : {}),
           };
           // §3-C — baris sample: harga master sample / manual, dipenuhi lewat permintaan potong gudang.
@@ -495,6 +497,14 @@ export function useAppActions(state) {
         });
         if (ok) return submitOrder({ ...extra, confirm_makloon_override: true });
         return { ok: false, error: "Pesanan belum dibuat: stoknya dicadangkan untuk makloon." };
+      }
+      if (detail?.code === "HARGA_BERUBAH" && detail.items?.length) {
+        const ok = await askConfirm({
+          title: "Harga sudah berubah", confirmLabel: "Pesan dengan harga baru", testId: "harga-berubah",
+          message: detail.items.map((h) => `${h.nama}: ${formatCurrency(h.lama)} menjadi ${formatCurrency(h.baru)} per ${h.unit}${h.khusus_berakhir ? " (harga khususnya sudah berakhir)" : ""}.`).join(" "),
+        });
+        if (ok) return submitOrder({ ...extra, harga_disetujui: { ...extra.harga_disetujui, ...Object.fromEntries(detail.items.map((h) => [h.product_id, h.baru])) } });
+        return { ok: false, error: "Pesanan belum dibuat. Tutup lalu buka lagi keranjangnya untuk melihat harga barunya." };
       }
       // G1-D — aturan "wajib satu lot": tanya pilihannya (stok bisa berubah sesudah layar checkout dibuka), lalu kirim ulang.
       if (["SINGLE_LOT_NOT_ENOUGH", "LOT_NEEDS_APPROVAL"].includes(detail?.code) && detail.options?.length) {

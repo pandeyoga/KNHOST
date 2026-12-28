@@ -462,6 +462,7 @@ class SalesOrderItemIn(BaseModel):
     # pengajuan langsung terikat ke SO (ACC menulis harga baris; ditolak → sales ajukan lagi/lanjut normal/batal).
     requested_price: Optional[float] = Field(None, gt=0)
     special_price_reason: str = ""
+    harga_dilihat: Optional[float] = Field(None, ge=0)   # PG-770 — harga per satuan yang tampil saat dipesan; sudah berubah → 409 HARGA_BERUBAH
     special_order_item_id: str = ""      # FE-01 — baris SO dari item Pesanan Khusus multi-item (harga terkunci per item)
     # SALES REVAMP V2 — Beli per Roll / rekonsiliasi roll
     purchase_mode: str = "qty"           # "qty" (per yard, FEFO auto) | "roll" (pilih roll eksplisit)
@@ -1082,6 +1083,8 @@ class EntityPriceCreate(BaseModel):
     valid_until: str = ""             # kosong = tanpa kadaluarsa
     is_listed: bool = True
     note: str = ""
+    alasan: str = ""                 # C16 — wajib bila harganya di bawah harga pokok
+    semua_pt: bool = False           # A13 — satu harga untuk semua PT yang boleh diatur penggunanya
 
 
 class EntityPriceImportRow(BaseModel):
@@ -1098,6 +1101,9 @@ class EntityPriceImportIn(BaseModel):
     entity_id: str = ""
     rows: List[EntityPriceImportRow] = Field(default_factory=list)
     csv_text: str = ""
+    pratinjau: bool = False          # PG-769 — hitung dan sorot saja
+    tetap_lanjut: bool = False       # perubahan yang tak wajar sudah dilihat dan memang dimaksud
+    alasan: str = ""                 # C16 — untuk baris yang di bawah harga pokok
 
 
 # ─── M0 — Color Library (master warna Pantone-style) ─────────────────────────

@@ -329,14 +329,14 @@ async def periksa_roll_pilihan(order_id: str, product_id: str, lines: List[Dict[
 
 
 async def harga_bs(entity_id: str, customer_id: str, product_ids: List[str]) -> Dict[str, Any]:
-    """Harga jual efektif (pelanggan → Daftar Harga PT → harga umum) per produk, per satuan dasar (kg untuk kiloan,
+    """Harga jual efektif (harga khusus → pelanggan → harga PT → harga umum) per produk, per satuan dasar (kg untuk kiloan,
     yard/meter untuk roll BS). `kosong` = harga ≤ 0 (pesanan akan ditolak `HARGA_BS_KOSONG`)."""
     from services import customer_price_service
     ids = list(dict.fromkeys(p for p in (product_ids or []) if p))
     prods = {p["id"]: p for p in await db.products.find(
         {"id": {"$in": ids}}, {"_id": 0, "id": 1, "name": 1, "sku": 1, "base_unit": 1, "price": 1,
                                "bs_kiloan": 1}).to_list(len(ids) + 1)} if ids else {}
-    efektif = await customer_price_service.resolve_many(entity_id, customer_id, list(prods), prods) if prods else {}
+    efektif = await customer_price_service.resolve_many(entity_id, customer_id, list(prods), prods, include_special=True) if prods else {}
     harga: Dict[str, Dict[str, Any]] = {}
     for pid, p in prods.items():
         h = efektif.get(pid) or {}

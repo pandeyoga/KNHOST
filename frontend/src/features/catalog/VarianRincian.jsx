@@ -25,6 +25,7 @@ import { formatCurrency, formatQty } from "../../utils/formatters";
 import { copyText } from "../../utils/salinTeks";
 import { canSeeSourcing } from "../../utils/sourcingVisibility";
 import InternalRequestCreateModal from "../internal_requests/InternalRequestCreateModal";
+import GantiHargaBarang from "../sales/GantiHargaBarang";
 import { MasterUsageText, useMasterUsage } from "./MasterUsagePanel";
 import { VariantMedia } from "./VariantMedia";
 import useStokVarian, { dipesan, pemilikStok } from "./useStokVarian";
@@ -78,7 +79,7 @@ function BlokStok({ b, satuan, cakupan, currentUser, className }) {
   );
 }
 
-function BlokKeterangan({ b, satuan, usage, bolehUbah, bolehWarna, currentUser, artikel, onIsiHarga, className, kelas }) {
+function BlokKeterangan({ b, satuan, usage, bolehUbah, bolehWarna, currentUser, artikel, onHarga, className, kelas }) {
   const { canOpen, go } = useAppNav();
   const v = b.v, pemasokTampak = canSeeSupplier(currentUser);
   const alias = pemasokTampak ? (v.supplier_codes || []).map((c) => [c.supplier_item_name, c.supplier_color, c.supplier_sku && `kode ${c.supplier_sku}`, c.supplier_name && `dari ${c.supplier_name}`].filter(Boolean).join(", ")).filter(Boolean) : [];
@@ -89,8 +90,8 @@ function BlokKeterangan({ b, satuan, usage, bolehUbah, bolehWarna, currentUser, 
     <Blok judul="Harga dan keterangan" testId="catalog-selected-info" className={className}>
       <Pasangan kelas={kelas} isi={[
         { nama: "Harga jual", testId: "catalog-selected-price", nilai: b.tanpaHarga
-          ? <span className="inline-flex flex-wrap items-baseline gap-x-1.5"><span className="font-semibold text-kn-warning-text">Belum diisi</span>{bolehUbah && <button type="button" className="link-button -my-0.5" data-testid="catalog-isi-harga" onClick={onIsiHarga}>Isi harga</button>}</span>
-          : <><b className="font-bold">{formatCurrency(b.harga)}</b> per {satuan}</> },
+          ? <span className="inline-flex flex-wrap items-baseline gap-x-1.5"><span className="font-semibold text-kn-warning-text">Belum diisi</span><GantiHargaBarang productId={b.id} permissions={currentUser?.permissions} jenis="tautan" teks="Isi harga" testId="catalog-isi-harga" onSaved={onHarga} /></span>
+          : <span className="inline-flex flex-wrap items-baseline gap-x-1.5"><span><b className="font-bold">{formatCurrency(b.harga)}</b> per {satuan}</span><GantiHargaBarang productId={b.id} permissions={currentUser?.permissions} jenis="tautan" teks="Ganti" testId="catalog-ganti-harga" onSaved={onHarga} /></span> },
         { nama: "Dipakai di", nilai: bolehUbah && <MasterUsageText kind="product" info={usage.info} err={usage.err} /> },
         { nama: "Pustaka Warna", testId: "catalog-selected-colors", nilai: v.color_ref ? <ProductColorChip product={v} />
           : (v.variant_attrs?.color || b.hex) && (b.hex ? "Sudah dicocokkan"
@@ -143,7 +144,7 @@ export default function VarianRincian({ family, b, meta, currentUser, canPurge, 
       <div className={sendirian ? "lg:grid lg:grid-cols-2" : ""}>
         <BlokStok b={b} satuan={satuan} cakupan={cakupan} currentUser={currentUser} />
         <BlokKeterangan b={b} satuan={satuan} usage={usage} bolehUbah={bolehUbah} bolehWarna={can(currentUser?.permissions, "color", "update")} currentUser={currentUser} artikel={family.name}
-          onIsiHarga={() => onUbah("harga")} className={sendirian ? "lg:border-l lg:!border-t-0" : ""} kelas={sendirian ? "gap-y-2" : undefined} />
+          onHarga={onChanged} className={sendirian ? "lg:border-l lg:!border-t-0" : ""} kelas={sendirian ? "gap-y-2" : undefined} />
         <VariantMedia key={b.id} product={b.v} kembar={b.anggota.filter((a) => a.id !== b.id)} meta={meta} onChanged={onChanged} minta={mintaFoto} className={sendirian ? "lg:col-span-2" : ""} />
       </div>
     </div>

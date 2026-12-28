@@ -160,9 +160,10 @@ async def _varian(order: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Lis
     calon = [p async for p in db.products.find(
         {"$and": [saring, {"template_id": {"$in": list(set(induk.values()))}, "status": {"$ne": "inactive"},
                            "id": {"$nin": pids}, "bs_kiloan": {"$ne": True}}]}, {"_id": 0})]
-    calon = [p for p in calon if rnd_gate.is_orderable(p)]
+    berharga = await rnd_gate.varian_berharga(order["entity_id"])
+    calon = [p for p in calon if rnd_gate.is_orderable(p) or p["id"] in berharga]
     harga = await customer_price_service.resolve_many(order["entity_id"], order.get("customer_id"),
-                                                      [p["id"] for p in calon], {p["id"]: p for p in calon})
+                                                      [p["id"] for p in calon], {p["id"]: p for p in calon}, include_special=True, quantity=0)
     isi = ("id", "sku", "name", "color", "color_hex", "grade", "origin", "lebar", "variant", "variant_attrs", "variant_label",
            "template_id", "base_unit", "kelompok_jual", "versi_pemasok")
     baris = [{**{k: p[k] for k in isi if k in p}, "price": float((harga.get(p["id"]) or {}).get("price") or p.get("price") or 0)}
@@ -329,7 +330,8 @@ async def _barang(order: Dict[str, Any], sisa: List[Dict[str, Any]], add: Dict[s
     lama = next((i for i in order.get("items") or [] if i["product_id"] == add.get("ganti_dari")), None)
     setara = False
     if lama:
-        harga = await customer_price_service.resolve_many(order["entity_id"], order.get("customer_id"), [lama["product_id"]], {
+        harga = await customer_price_service.untuk_pesanan(order["entity_id"], order.get("customer_id"), {
+            lama["product_id"]: float(lama.get("base_quantity") or lama.get("quantity") or 0)}, {
             p["id"]: p async for p in db.products.find({"id": lama["product_id"]}, {"_id": 0})})
         satuan, tetap = lama.get("unit") or baru["unit"], await load_fixed_factors()
         beku.update({"unit": satuan, "base_quantity": to_base(prod, baru["quantity"], satuan, tetap),

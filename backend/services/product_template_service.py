@@ -647,7 +647,8 @@ async def list_templates(search: str = "", *, actor, manage=False, offset=0, lim
         out['variant_count'] = tampak.get(tid, 0)   # sama dengan jumlah baris di rinciannya
         if stok:
             out['stok'] = angka.get(tid) or {"roll": 0, "jumlah": {}}
-        prices = [float(v.get('price') or 0) for v in variants]
+        # PG-105 — sama dengan kepala rinciannya: SKU nonaktif dan yang belum berharga tidak ikut rentang harga
+        prices = [h for v in variants if v.get('status') != 'inactive' and (h := float(v.get('price') or 0)) > 0]
         out['price_min'] = min(prices) if prices else out.get('base_price', 0)
         out['price_max'] = max(prices) if prices else out.get('base_price', 0)
         # Satuan harga di daftar induk: hanya bila semua varian bersatuan sama (selain itu rentangnya tidak sebanding).

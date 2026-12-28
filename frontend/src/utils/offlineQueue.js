@@ -86,6 +86,11 @@ export function tertahan(q = pending()) {
  *  difoto menyebutnya terang-terangan (`photos: []`), supaya foto petugas lain tidak menempel ke hasil ini. */
 const BENTROK = {
   BARIS_BERUBAH: { ya: "Pakai hasil saya", tidak: "Pakai yang tercatat", isi: (d, g) => ({ photos: [], ...d, seen: [...(d.seen || []), g.tercatat?.at].filter(Boolean) }) },
+  // PP-08 (PG-770) — harga berubah selagi pesanannya antre: pemesannya menyetujui harga baru atau membuang pesanannya
+  HARGA_BERUBAH: { ya: "Setuju harga baru", tidak: "Hapus pesanan ini", isi: (d, g) => ({ ...d, items: (d.items || []).map((i) => {
+    const baru = (g.harga || []).find((h) => h.product_id === i.product_id && h.unit === i.unit);
+    return baru ? { ...i, harga_dilihat: baru.baru } : i;
+  }) }) },
   RAK_BERUBAH: { ya: "Tetap taruh di sini", tidak: "Biarkan di rak itu", isi: ({ seen_bin_id: _lama, ...d }) => d },
 };
 /** Hitungannya sudah kedaluwarsa menurut server: mengirimnya lagi pasti ditolak, yang diperlukan pindaian baru. */
@@ -150,6 +155,7 @@ export async function syncQueue() {
           ubah(it.key, (x) => ({ ...x, percobaan: ke, catatan: "Masih diproses server. Dicoba lagi otomatis." }));
           lewat.add(it.key); cobaNanti(ke);
         } else tandai(it, { status, pasti: !belumPasti(e), detail, kode: kodeGalat(e), ...(e.response?.data?.detail?.options?.length ? { opsi: e.response.data.detail.options } : {}),   // VP-3 — pilihan servernya bisa dijawab dari antrean
+          ...(kodeGalat(e) === "HARGA_BERUBAH" ? { harga: e.response.data.detail.items } : {}),
           ...(e.response?.data?.detail?.tercatat ? { tercatat: e.response.data.detail.tercatat } : {}) });
       }
     }

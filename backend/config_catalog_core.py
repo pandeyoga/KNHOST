@@ -239,7 +239,7 @@ E("finance.dispatch_payment_gate", group="pembayaran-pelanggan", section="syarat
          "keberangkatan trip menolak pesanan yang belum dibayar sesuai syarat bayar. Persen per syarat bayar diatur "
          "di Syarat Bayar.",
   example="Pesanan CBD Rp 10.000.000 baru dibayar Rp 4.000.000 → tertahan (kurang Rp 6.000.000)",
-  consumers=("services/dispatch_payment_gate.py:evaluate", "services/loading_check_service.py:dispatch_guard"),
+  consumers=("services/dispatch_payment_gate.py:_mode",),
   risk="high")
 
 # UAT v3 (2026-10-22) — gudang tanpa perangkat RFID (UAT / pelatihan) tetap bisa menjalankan alur kirim penuh.
@@ -438,6 +438,24 @@ E("pricelist.customer_price_tolerance_pct", group="penjualan", section="harga", 
   example="Batas Rp 150.000 · toleransi 2% → harga ≥ Rp 147.000 tetap langsung berlaku",
   consumers=("services/price_guard_service.py",),
   related=("pricelist.customer_price_approval",), risk="medium")
+
+E("pricelist.ingat_harga_pt_hari", group="penjualan", section="harga", type="int", default=7, min=0, max=365, step=1, unit="hari",
+  scopes=("global", "entity"), permission=("settings", "manage"), bertanggal=False,
+  label="Harga PT lama masih menjadi pembanding",
+  help="Sesudah harga PT diturunkan, harga pelanggan tetap dibandingkan dengan harga PT sebelumnya selama sekian hari. 0 = langsung memakai "
+       "harga PT yang baru.",
+  impact="Mencegah harga pelanggan lolos tanpa persetujuan karena harga PT diturunkan sebentar lalu dikembalikan.",
+  example="Harga PT turun dari Rp 40.000 ke Rp 20.000 hari ini, harga pelanggan Rp 21.000 tetap menunggu persetujuan selama 7 hari",
+  consumers=("services/price_guard_service.py",),
+  related=("pricelist.customer_price_approval",), risk="medium")
+
+E("pricelist.batas_ubahan_wajar_pct", group="penjualan", section="harga", type="pct", default=50.0, min=0, max=1000, step=5, unit="%",
+  scopes=("global", "entity"), permission=("settings", "manage"), bertanggal=False,
+  label="Perubahan harga impor yang tidak wajar",
+  help="Impor harga yang naik atau turun lebih dari angka ini berhenti dulu dan menampilkan barisnya untuk diperiksa. 0 = tidak diperiksa.",
+  impact="Menahan salah kolom di berkas harga sebelum dipakai pesanan.",
+  example="Rp 25.000 menjadi Rp 180 (turun 99%) → impor berhenti dan menampilkan barisnya",
+  consumers=("services/pricelist_service.py",), risk="low")
 
 E("commission.strategy", group="penjualan", section="komisi", type="enum", default="per_sku",
   options=({"value": "per_sku", "label": "Per SKU (tarif per barang)"},

@@ -148,6 +148,7 @@ async def validate(actor: Dict[str, Any], raw_rows: List[Dict[str, Any]]) -> Dic
     pids = [p["id"] for _, p in resolved if p]
     docs = (await refs.open_docs_by_product(pids))["by_product"]
     stock = await refs.stock_by_product(pids)
+    harga = await refs.harga_toko([*pids, *(t["id"] for t in by_sku.values())])
     taken = await _codes_taken(sorted({r["kode_benar"] for r, _ in resolved if r["tindakan"] == RECODE and r["kode_benar"]}))
     tpl_ids = sorted({p.get("template_id") for _, p in resolved if p and p.get("template_id")})
     tpls = {t["id"]: t for t in await db.product_templates.find(
@@ -258,6 +259,13 @@ async def validate(actor: Dict[str, Any], raw_rows: List[Dict[str, Any]]) -> Dic
                                  "tidak bisa digabung.")
                     elif (tgt.get("stage"), tgt.get("fabric_type")) != (p.get("stage"), p.get("fabric_type")):
                         W.append("Stage/jenis kain target berbeda — pastikan memang produk yang sama.")
+                    milik, di_target = harga.get(p["id"], {}), harga.get(tgt["id"], {})
+                    dobel = [k for k in milik if k in di_target and abs(milik[k] - di_target[k]) >= 0.005]
+                    if len(milik) > len(dobel):   # PG-074
+                        W.append(f"Harga khusus {len(milik) - len(dobel)} toko untuk SKU ini ikut ke {tgt_sku}.")
+                    if dobel:
+                        W.append(f"{len(dobel)} toko sudah punya harga lain di {tgt_sku}; yang dipakai harga di {tgt_sku}.")
+                    state.append(["harga", p["id"], sorted([*map(str, milik.items()), *map(str, di_target.items())])])
                     step.update(target_id=tgt["id"], target_sku=tgt_sku)
                     res["detail"] = f"gabung ke {tgt_sku} — {tgt.get('name', '')}"
                     state.append(["target", tgt["id"], tgt.get("status"), tgt.get("superseded_by") or "",
@@ -268,6 +276,8 @@ async def validate(actor: Dict[str, Any], raw_rows: List[Dict[str, Any]]) -> Dic
                 step = {}
             else:
                 res["detail"] = "nonaktif tanpa pengganti"
+                if harga.get(p["id"]):
+                    W.append(f"{len(harga[p['id']])} toko punya harga khusus untuk SKU ini dan tidak ada SKU penggantinya.")
         if step and not E:
             plan.append(step)
     for r in keep:

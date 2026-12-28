@@ -76,6 +76,37 @@ async def _move_aliases_back(ids: List[str], cur_id: str, old: Dict[str, Any], b
     return r.modified_count
 
 
+async def _salin_harga(src_id: str, dst: Dict[str, Any], batch_id: str, *, harga_pt: bool) -> Dict[str, List[str]]:
+    """PG-074 — harga yang sudah disepakati dengan toko (harga pelanggan dan harga khusus, yang berjalan atau terjadwal) ikut ke SKU penggantinya;
+    `harga_pt` = harga PT juga (SKU penggantinya baru lahir, jadi belum punya). Disalin, bukan dipindah, supaya batch ini bisa dibatalkan. Toko
+    yang sudah punya harga sendiri di SKU pengganti tidak ditimpa; lembarnya sudah menyebutnya sebelum diterapkan."""
+    from services import price_approval_service as pas
+    from services.harga_masa import sudah_berakhir
+    now, out = now_iso(), {}
+    for coll, kunci, saring, awalan in (
+            *([("entity_prices", ("entity_id",), {"status": "active"}, "epr")] if harga_pt else []),
+            ("customer_prices", ("entity_id", "customer_id"), {"status": "active"}, "cpr"),
+            ("price_approvals", ("entity_id", "customer_id"), pas.STANDING, pas.PREFIX)):
+        punya = {tuple(r.get(k) for k in kunci) async for r in db[coll].find({**saring, "product_id": dst["id"]}, {"_id": 0})
+                 if not sudah_berakhir(r.get("valid_until") or "", now)}
+        async for r in db[coll].find({**saring, "product_id": src_id}, {"_id": 0}):
+            if sudah_berakhir(r.get("valid_until") or "", now) or tuple(r.get(k) for k in kunci) in punya:
+                continue
+            c = {**r, "id": new_id(awalan), "product_id": dst["id"], "sku": dst.get("sku", ""), "product_name": dst.get("name", ""),
+                 "copied_from_id": r["id"], "cleanup_batch": batch_id, "updated_at": now}
+            for k in ("ditutup_oleh", "valid_until_semula", "impor_id"):
+                c.pop(k, None)
+            await db[coll].insert_one(c)
+            out.setdefault(coll, []).append(c["id"])
+    return out
+
+
+async def _hapus_salinan(salinan: Any, batch_id: str) -> None:
+    """Batalkan `_salin_harga`. Batch lama menyimpan daftar id harga PT saja."""
+    for coll, ids in ({"entity_prices": salinan} if isinstance(salinan, list) else salinan or {}).items():
+        await db[coll].delete_many({"id": {"$in": ids}, "cleanup_batch": batch_id})
+
+
 async def _retire(step: Dict[str, Any], batch_id: str, sets: Dict[str, Any]) -> Dict[str, Any]:
     """CAS produk lama: status & 'belum digantikan' harus masih seperti saat pratinjau."""
     old = await db.products.find_one(
@@ -122,14 +153,7 @@ async def _recode(step: Dict[str, Any], batch_id: str, actor: Dict[str, Any], no
              "$unset": _SUP_UNSET})
         raise CleanupRowError(f"Produk baru {code} gagal dibuat: {_reason(exc)}") from exc
     moved = await _move_aliases(old["id"], doc, batch_id)
-    copies = []
-    for ep in await db.entity_prices.find({"product_id": old["id"], "status": {"$ne": "inactive"}},
-                                          {"_id": 0}).to_list(500):
-        c = {**ep, "id": new_id("epr"), "product_id": nid, "sku": code, "product_name": doc["name"],
-             "copied_from_id": ep.get("id"), "cleanup_batch": batch_id, "created_at": now_iso(),
-             "updated_at": now_iso(), "created_by": actor.get("name", "")}
-        await db.entity_prices.insert_one(c)
-        copies.append(c["id"])
+    copies = await _salin_harga(old["id"], doc, batch_id, harga_pt=True)
     return {"new_product_id": nid, "new_sku": code, "new_name": doc["name"], "aliases_moved": moved,
             "price_copies": copies, "before": {"status": old.get("status", "active"),
                                                "variant_key": old.get("variant_key")}}
@@ -164,6 +188,7 @@ async def _apply_step(step: Dict[str, Any], batch_id: str, actor: Dict[str, Any]
                                              "superseded_reason": why, "superseded_batch": batch_id})
         moved = await _move_aliases(old["id"], tgt, batch_id)
         return {**base, "target_id": tgt["id"], "target_sku": tgt["sku"], "aliases_moved": moved,
+                "price_copies": await _salin_harga(old["id"], tgt, batch_id, harga_pt=False),
                 "before": {"status": old.get("status", "active")}}
     if t == mv.DEACTIVATE:
         old = await _retire(step, batch_id, {"deactivated_batch": batch_id})
@@ -255,14 +280,14 @@ async def _undo(ch: Dict[str, Any], batch_id: str, reason: str, actor: Dict[str,
     old = await db.products.find_one({"id": pid}, {"_id": 0, "id": 1, "sku": 1, "name": 1}) or {"id": pid}
     if t == mv.MERGE:
         await _move_aliases_back(ch.get("aliases_moved") or [], ch["target_id"], old, batch_id)
+        await _hapus_salinan(ch.get("price_copies"), batch_id)
         if not await _restore_old(pid, ch["target_id"], batch_id, ch.get("before") or {}):
             raise CleanupRowError("SKU sudah diubah lagi sesudah batch — tidak dikembalikan.")
         return "gabung dibatalkan"
     if t == mv.RECODE:
         nid = ch["new_product_id"]
         await _move_aliases_back(ch.get("aliases_moved") or [], nid, old, batch_id)
-        if ch.get("price_copies"):
-            await db.entity_prices.delete_many({"id": {"$in": ch["price_copies"]}, "cleanup_batch": batch_id})
+        await _hapus_salinan(ch.get("price_copies"), batch_id)
         fate = await _undo_new_product(nid, pid, batch_id, reason)
         if not await _restore_old(pid, nid, batch_id, ch.get("before") or {}):
             raise CleanupRowError(f"SKU lama sudah diubah lagi sesudah batch — tidak dikembalikan; produk baru {fate}.")

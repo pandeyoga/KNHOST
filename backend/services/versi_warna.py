@@ -542,9 +542,9 @@ class Hasil:
         return (self.kunci in (*DIBAGI, TUNGGU) and product_id in self.menunggu) or product_id in self.kurang
 
     def jumlah_warna(self, items: Iterable[Any], it: Any) -> float:
-        """Jumlah untuk syarat minimum harga khusus: semua baris warna itu yang memakai persetujuan harga yang sama, apa pun versinya."""
+        """Jumlah untuk syarat minimum harga khusus: semua baris warna itu, apa pun versinya."""
         g = next((g for g in self.kelompok.values() if it.product_id in g.barang), None)
-        sama = [x for x in items if g and x.product_id in g.barang and x.unit == it.unit and x.price_approval_id == it.price_approval_id]
+        sama = [x for x in items if (x.product_id in g.barang if g else x.product_id == it.product_id) and x.unit == it.unit]
         return round(sum(float(x.quantity or 0) for x in sama), 4) if len(sama) > 1 else it.quantity
 
     def isi_pesanan(self) -> Dict[str, Any]:
@@ -772,7 +772,7 @@ async def layar(payload: Any, *, customer: Optional[Dict[str, Any]], entity_id: 
     from services.warna_varian import pasang_warna
     faktor, ctx = await load_fixed_factors(), await _konteks(payload, customer, entity_id)
     semua = {pid: p for g in kel.values() for pid, p in g.barang.items()}
-    harga = await customer_price_service.resolve_many(entity_id, cid, list(semua), semua)
+    harga = await customer_price_service.resolve_many(entity_id, cid, list(semua), semua, include_special=True)
     await pasang_warna(list(semua.values()))
     lines, masalah = [], []
     for g in kel.values():

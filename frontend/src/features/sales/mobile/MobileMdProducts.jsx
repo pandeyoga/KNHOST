@@ -36,7 +36,7 @@ export function stokDuaAngka(p) {
   return { sendiri: `${formatQty(f.local.qty || 0)} ${satuan}`.trim(), grup: `grup ${formatQty(f.global?.qty || 0)} ${satuan}`.trim() };
 }
 
-function ProductDetail({ product, canEdit, bolehSorot, onBack, onSaved }) {
+function ProductDetail({ product, canEdit, bolehSorot, permissions, onBack, onSaved }) {
   const [sb, setSb] = useState(null);
   const [edit, setEdit] = useState(null);   // { template, variant } — sama dengan desktop CatalogWorkspace
   const [msg, setMsg] = useState(null);
@@ -73,7 +73,7 @@ function ProductDetail({ product, canEdit, bolehSorot, onBack, onSaved }) {
         <div className="mt-3"><ProductColorTriad product={product} compact showSupplier /></div>
         {canEdit && <Button className="mt-3 w-full" icon={Pencil} sibuk={busy} onClick={openEdit} testId="m-md-product-edit" title="Harga per pelanggan atau PT tetap diatur di daftar harga">Ubah SKU</Button>}
       </Kotak>
-      {edit && <VariantEditor bolehSorot={bolehSorot} template={edit.template} product={edit.variant} onClose={() => setEdit(null)}
+      {edit && <VariantEditor permissions={permissions} bolehSorot={bolehSorot} template={edit.template} product={edit.variant} onClose={() => setEdit(null)}
         onSaved={async () => { setEdit(null); setMsg({ ok: true, text: "SKU tersimpan." }); await onSaved?.(); }} />}
       <Kotak judul="Stok per gudang" testId="m-md-product-stock">
         {sb === null ? <p className="text-kn-text-2">Memuat…</p> : bal.length === 0 ? <p className="text-kn-text-2">Belum ada stok.</p>
@@ -83,7 +83,7 @@ function ProductDetail({ product, canEdit, bolehSorot, onBack, onSaved }) {
   );
 }
 
-export function MobileMdProducts({ canEdit, bolehSorot = false }) {
+export function MobileMdProducts({ canEdit, bolehSorot = false, permissions }) {
   // G5-D — cari, kategori, dan halaman dikerjakan server (dulu berhenti di 500 barang pertama tanpa memberi tahu).
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("");
@@ -97,7 +97,7 @@ export function MobileMdProducts({ canEdit, bolehSorot = false }) {
     const p = list(r?.data?.items || r?.data).find((x) => x.id === id);
     if (p) setSel(p);
   };
-  if (sel) return <ProductDetail bolehSorot={bolehSorot} product={sel} canEdit={canEdit} onBack={() => setSel(null)} onSaved={() => muatSatu(sel.id)} />;
+  if (sel) return <ProductDetail bolehSorot={bolehSorot} permissions={permissions} product={sel} canEdit={canEdit} onBack={() => setSel(null)} onSaved={() => muatSatu(sel.id)} />;
   return (
     <div className="space-y-3" data-testid="m-md-products">
       <ListToolbar testId="m-md-products-toolbar" count={<span data-testid="m-md-products-count">{daftar.total.toLocaleString("id-ID")} produk</span>}>

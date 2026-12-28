@@ -152,11 +152,11 @@ async def test_impor_csv_lebar_lama_yang_tidak_diubah(klien, uji, db):
                                   "variant_attrs": {}, "uom_conversions": [], "created_at": now_iso(), "updated_at": now_iso()})
 
     async def impor(lebar: str) -> dict:
-        berkas = f"sku,name,category,color,grade,stage,fabric_type,price,gramasi,lebar\nG3CK-CSV,Kain CSV,Kain,Biru,A,finished,woven,2500,180,{lebar}\n"
+        berkas = f"sku,name,category,color,grade,stage,fabric_type,price,gramasi,lebar\nG3CK-CSV,Kain CSV,Kain,Biru,A,finished,woven,1000,190,{lebar}\n"
         return _ok(await klien.post("/api/master-data/import-products", headers=uji["admin"], files={"file": ("p.csv", berkas.encode(), "text/csv")}))
     hasil = await impor("16000")
     p = await db.products.find_one({"id": "prod_g3ck_csv"})
-    assert hasil["updated"] == 1 and (p["price"], p["lebar"]) == (2500, 16000), hasil
+    assert hasil["updated"] == 1 and (p["gramasi"], p["lebar"]) == (190, 16000), hasil
     hasil = await impor("17000")
     assert not hasil["updated"] and "Lebar kain" in hasil["errors"][0]
 

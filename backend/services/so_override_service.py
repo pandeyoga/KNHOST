@@ -266,8 +266,8 @@ async def _new_item(order: Dict[str, Any], add: Dict[str, Any], actor: Dict[str,
     if not prod or prod.get("status") == "inactive":
         raise OverrideError("Produk tidak ditemukan atau nonaktif.")
     from services import costing_service, customer_price_service
-    rp = (await customer_price_service.resolve_many(order["entity_id"], order.get("customer_id"),
-                                                    [pid], {pid: prod})).get(pid) or {}
+    rp = (await customer_price_service.untuk_pesanan(order["entity_id"], order.get("customer_id"), {pid: float(add["quantity"] or 0)},
+                                                     {pid: prod})).get(pid) or {}   # PG-036 — sama dengan checkout
     try:
         cost = float((await costing_service.wac_for_product(pid, entity_id=order["entity_id"], product=prod)).get("wac") or 0)
     except Exception:  # noqa: BLE001 — sama dengan pembuatan SO
@@ -290,6 +290,8 @@ async def _new_item(order: Dict[str, Any], add: Dict[str, Any], actor: Dict[str,
             "quantity": qty, "unit": unit, "price": harga,
             "discount_percent": 0, "qty_rolls": None, "price_source": rp.get("source", "global"),
             "price_record_id": rp.get("record_id") or "", "base_unit": unit, "base_quantity": qty,
+            **({"price_approval_id": rp["price_approval_id"], "special_price": True,
+                "normal_price": round(customer_price_service.harga_biasa(rp), 2)} if rp.get("price_approval_id") else {}),
             "category": prod.get("category", ""), "line_code": str(prod.get("line_code") or "").strip().lower(),
             "unit_cost": round(cost or float(prod.get("harga_pokok") or 0), 2),
             "added_by_override": actor.get("name", ""), **beku}

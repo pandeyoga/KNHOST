@@ -6,9 +6,9 @@
 import { useEffect, useMemo, useState } from "react";
 import MediaLightbox from "../../components/MediaLightbox";
 import axios, { API } from "../../services/apiClient";
-import { BadgePercent, Plus } from "lucide-react";
+import { BadgePercent } from "lucide-react";
 import { PriceApprovalForm } from "./priceApprovals/PriceApprovalForm";
-import SpecialPriceRequestForm from "../pricing/SpecialPriceRequestForm";
+import { useAppNav } from "../../context/AppNavContext";
 import { PriceApprovalActions, PriceApprovalBody, STATUS_HARGA, SelisihHarga, StatusHarga } from "./priceApprovals/PriceApprovalDetail";
 import Button from "../../components/Button";
 import DetailPopup from "../../components/DetailPopup";
@@ -16,8 +16,6 @@ import EmptyState from "../../components/EmptyState";
 import ErrorNotice from "../../components/ErrorNotice";
 import FilterSelect from "../../components/FilterSelect";
 import FormModal from "../../components/FormModal";
-import ProductSelect from "../../components/ProductSelect";
-import TokoPicker from "../crm/picker/TokoPicker";
 import { ambilBarang } from "../../hooks/useKatalog";
 import ListToolbar from "../../components/ListToolbar";
 import PaginationBar from "../../components/PaginationBar";
@@ -68,6 +66,9 @@ export default function PriceApprovals({ currentUser = {}, focusDoc = null, onCl
   const canApprove = can(currentUser?.permissions, "price_approval", "approve");
   const canReject = can(currentUser?.permissions, "price_approval", "reject");
 
+  // PP-08 (A14) — layar ini riwayat dan putusan. Harga seterusnya diajukan di Harga per Pelanggan, harga satu pesanan di pesanannya.
+  const { canOpen, go } = useAppNav();
+  const keHargaPelanggan = () => go("cs-price-list");
   const [rows, setRows] = useState([]);
   // G5-D — toko & barang dicari di server; yang disimpan hanya pilihannya.
   const [toko, setToko] = useState(null);
@@ -131,8 +132,6 @@ export default function PriceApprovals({ currentUser = {}, focusDoc = null, onCl
   const kosongkan = () => { setForm(EMPTY_FORM); setToko(null); setBarang(null); setEditId(""); setFormErr(""); };
   const resetForm = () => { kosongkan(); setShowForm(false); };
 
-  const openCreate = () => { kosongkan(); setShowForm(true); };
-
   const openEdit = (r) => {
     setEditId(r.id);
     setToko({ id: r.customer_id, name: r.customer_name || "Pelanggan tanpa nama" });
@@ -149,33 +148,16 @@ export default function PriceApprovals({ currentUser = {}, focusDoc = null, onCl
     setShowForm(true);
   };
 
-  const submitForm = async (submitNow) => {
+  const submitForm = async () => {
     setFormErr("");
     const price = parseDecimal(form.requested_price);
     if (!form.customer_id || !form.product_id) { setFormErr("Pilih pelanggan dan produk."); return; }
     if (!price || price <= 0) { setFormErr("Harga khusus harus lebih dari 0."); return; }
     setBusyId("form");
     try {
-      if (editId) {
-        await axios.patch(`${API}/price-approvals/${editId}`, {
-          data: {
-            requested_price: price,
-            min_quantity: parseDecimal(form.min_quantity) || 0,
-            valid_until: form.valid_until || "",
-            reason: form.reason || "",
-          },
-        });
-      } else {
-        await axios.post(`${API}/price-approvals`, {
-          customer_id: form.customer_id,
-          product_id: form.product_id,
-          requested_price: price,
-          min_quantity: parseDecimal(form.min_quantity) || 0,
-          valid_until: form.valid_until || "",
-          reason: form.reason || "",
-          submit_now: !!submitNow,
-        });
-      }
+      await axios.patch(`${API}/price-approvals/${editId}`, {
+        data: { requested_price: price, min_quantity: parseDecimal(form.min_quantity) || 0, valid_until: form.valid_until || "", reason: form.reason || "" },
+      });
       resetForm();
       await load();
     } catch (e) {
@@ -252,38 +234,16 @@ export default function PriceApprovals({ currentUser = {}, focusDoc = null, onCl
   return (
     <div data-testid="price-approvals-view" className="view-container">
       <PageHeader title="Persetujuan Harga Khusus" testId="price-approvals-title"
-        help="Harga khusus per pelanggan dan barang. Yang disetujui dan masih berlaku dipakai otomatis saat pesanan dibuat." />
+        help="Riwayat dan putusan harga khusus. Harga seterusnya untuk satu toko diajukan di Harga per Pelanggan; harga untuk satu pesanan diajukan di pesanannya." />
       <FormModal
         open={showForm}
         onClose={resetForm}
-        title={editId ? "Ubah pengajuan harga" : "Ajukan harga khusus"}
+        title="Ubah pengajuan harga"
         subtitle="Harga di luar daftar harga perlu persetujuan manajer"
         icon={BadgePercent}
         size="lg"
         testId="price-approval-modal"
       >
-        {/* Audit UI 24 Okt (002) — SATU alur pengajuan baru: pemilih pelanggan & produk tetap di atas, form
-            harga + bukti (SpecialPriceRequestForm) terpasang sejak awal. Dulu isi modal DIGANTI begitu pelanggan &
-            produk terpilih → harga/berlaku/alasan yang sudah diketik hilang & "Simpan sebagai Draft" tak tercapai. */}
-        {!editId ? (
-          <div className="grid gap-3" data-testid="price-approvals-create">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="grid content-start gap-1">
-                <span className="field-label">Pelanggan *</span>
-                <TokoPicker testId="price-approvals-customer" label="Pilih pelanggan" daftar={{}} value={toko} onPick={setToko} onClear={() => setToko(null)} />
-              </div>
-              <div className="grid content-start gap-1">
-                <span className="field-label">Barang *</span>
-                <ProductSelect triggerTestId="price-approvals-product" label="Pilih barang" value={barang?.id || ""}
-                  valueName={barang ? `${barang.name} (${barang.sku})` : ""} onSelect={setBarang} />
-              </div>
-            </div>
-            <SpecialPriceRequestForm allowDraft
-              product={barang || undefined}
-              customer={toko || undefined}
-              onSubmitted={() => { resetForm(); load(); }} onCancel={resetForm} />
-          </div>
-        ) : (
         <PriceApprovalForm
           editId={editId}
           form={form}
@@ -295,7 +255,6 @@ export default function PriceApprovals({ currentUser = {}, focusDoc = null, onCl
           onClose={resetForm}
           onSubmit={submitForm}
         />
-        )}
       </FormModal>
 
       <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="price-approvals-error" />
@@ -308,7 +267,7 @@ export default function PriceApprovals({ currentUser = {}, focusDoc = null, onCl
       )}
 
       <ListToolbar testId="price-approvals-bar" count={`${d.shown.length} pengajuan`}
-        actions={<Button jenis="utama" icon={Plus} testId="price-approvals-new" onClick={openCreate}>Ajukan harga</Button>}>
+        actions={canOpen("cs-price-list") && <Button icon={BadgePercent} testId="price-approvals-new" onClick={keHargaPelanggan}>Harga per Pelanggan</Button>}>
         <SearchInput testId="price-approvals-search" placeholder="Cari pelanggan atau barang" value={d.q} onChange={d.setQ} />
         <FilterSelect testId="price-approvals-filter" ariaLabel="Status" value={filter} onChange={(v) => { tanpaFokus(); setFilter(v); }}
           options={[{ key: "all", label: "Semua status", count: rows.length },
@@ -332,8 +291,8 @@ export default function PriceApprovals({ currentUser = {}, focusDoc = null, onCl
             title={rows.length === 0 ? "Belum ada pengajuan harga khusus."
               : d.q.trim() ? `Tidak ada pengajuan yang cocok dengan “${d.q.trim()}”${filter !== "all" ? ` berstatus ${labelStatus}` : ""}.`
                 : filter === "pending" ? "Tidak ada harga khusus yang menunggu." : `Tidak ada pengajuan berstatus ${labelStatus}.`}
-            actionLabel={rows.length ? `Tampilkan semua (${rows.length})` : "Ajukan harga"}
-            onAction={rows.length ? () => { d.setQ(""); setFilter("all"); } : openCreate} />
+            actionLabel={rows.length ? `Tampilkan semua (${rows.length})` : canOpen("cs-price-list") ? "Buka Harga per Pelanggan" : undefined}
+            onAction={rows.length ? () => { d.setQ(""); setFilter("all"); } : keHargaPelanggan} />
         )}
         footer={d.shown.length > 0 && (
           <PaginationBar {...d.pager} testId="price-approvals-pager" label="pengajuan"

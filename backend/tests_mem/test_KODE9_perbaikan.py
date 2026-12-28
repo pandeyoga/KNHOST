@@ -115,8 +115,8 @@ async def test_varian_grade_otomatis_tidak_bisa_dipesan_sampai_harga_ditinjau(kl
     notes = await db.notifications.find({"type": "varian_grade_menunggu_harga"}, {"_id": 0}).to_list(None)
     assert notes and all(n["recipient_user"] for n in notes) and b["sku"] in notes[0]["body"], notes
     assert {n["ref"].split("#")[0] for n in notes} == {b["id"]}
-    # tinjau lewat Data SKU (simpan produk, mis. harga baru) → boleh dipesan
-    r = await klien.patch(f"/api/products/{b['id']}", headers=kepala_admin, json={"data": {"price": 30000}, "dilihat": {"price": b.get("price")}})   # P1-C — isian uang wajib membawa nilai yang dilihat
+    # harganya ditetapkan di Harga per PT untuk semua PT (A13, 28 Des 2026; dulu lewat Data SKU) → boleh dipesan
+    r = await klien.post("/api/pricelist", headers=kepala_admin, json={"product_id": b["id"], "sell_price": 30000, "entity_id": KSC, "semua_pt": True, "alasan": "harga grade B"})
     assert r.status_code == 200, r.text
     b2 = await db.products.find_one({"id": b["id"]}, {"_id": 0})
     assert b2["price"] == 30000 and rnd_gate.is_orderable(b2)
