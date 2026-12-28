@@ -409,6 +409,8 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   `alamat_ditutup.py`. Utang: 10. Bahwa pembacanya boleh membukanya dibuktikan uji peran.
 - **INV-PINTU-08: garis dasar dan buku daftar tidak dilonggarkan diam-diam.** Garis dasar yang bertambah dibanding versi mana pun di riwayat git = ditahan; izin, persetujuan, dan alasan
   tanpa tanggal jawaban pemilik = ditahan; sisanya ditulis paling atas untuk dibaca pemilik. Pemeriksa yang diperluas memakai nama garis dasar baru. Pemeriksa: `verify_pintu_penjaga.py`.
+- **INV-STATUS-01, tanggal di luar pintu:** yang mengganti tanggal atau pemegang dokumen lalu mencatatnya sendiri melakukannya di dalam `with doc_events.sedang_ditulis(...)`,
+  supaya jaring audit menunggu pencatatnya, berapa pun lambatnya mesinnya (dulu di mesin lambat muncul baris "tidak tercatat siapa"). Pemeriksa: butir 4 `verify_pintu_status.py`.
 - **INV-STATUS-01, catatan:** hijau 0 hanya untuk 25 koleksi di `doc_status_registry`. Tagihan pemasok, kontrabon, opname kas, dan antar-PT belum terdaftar di sana; sementara itu
   tagihan pemasok, kontrabon, dan antar-PT dijaga INV-PINTU-04.
 
