@@ -174,6 +174,10 @@ async def test_kiriman_yang_dipecah_ikut_dibagi(klien, db, h):
     kirim = [{"cara": "kirim", "address_id": alamat, "baris": [{"line_id": a, "qty": n}]} for n in (600, 400)]
     o = await so(db, await pesan(klien, h, cus, baris(a, 1000), versi_choice="approved_mix", versi_approval=SETUJU, rencana_kirim=kirim))
     assert [[(x["line_id"], x["qty"]) for x in r["baris"]] for r in o["rencana_kirim"]] == [[(a, 600)], [(a, 200), (b, 200)]]
+    j = (await klien.get(f"/api/sales-orders/{o['id']}/rencana-kirim", headers=h)).json()
+    assert [x["product_name"][-9:] for x in [*j["rencana"][1]["baris"], *j["barang"]]] == ["(versi 1)", "(versi 2)"] * 2, "dua barisnya bernama sama, jadi versinya disebut"
+    satu = await so(db, await pesan(klien, h, cus, baris((await warna(db, v1=10))[0], 5)))
+    assert "versi" not in (await klien.get(f"/api/sales-orders/{satu['id']}/rencana-kirim", headers=h)).json()["barang"][0]["product_name"]
 
 
 # ── siapa yang boleh mencatat, siapa yang boleh melihat ─────────────────────────────────────────────────────────────

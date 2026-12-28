@@ -9,6 +9,7 @@ import { terapkanVersi, usePilihanVersi } from "../pos/pilihanVersi";
 import { hargaKartu } from "../pos/hargaKartu";
 import OrderVersiWarna from "../orders/OrderVersiWarna";
 import { susunPermintaan, perluPenyetujuVersi } from "../orders/perubahan/perubahanApi";
+import { barangKeranjang } from "../../utils/rencanaKirim";
 import { jawab, pertanyaan } from "../mobile/antrean/isianAntrean";
 import * as konfirmasi from "../../services/confirmService";
 
@@ -168,4 +169,9 @@ test("versi yang tidak cukup sendirian tidak disuruh menggenapkan roll dulu; yan
   const fs = require("fs"), path = require("path");
   ["components/ProductQuickView.jsx", "features/sales/mobile/MobileQuickView.jsx"].forEach((f) =>
     expect(fs.readFileSync(path.join(__dirname, "../..", f), "utf8")).toMatch(/if \(!versiKurang\([^)]*\) && adaDiPt && rollCount > 0/));
+});
+
+test("membagi kiriman: dua baris warna yang sama dibedakan versinya", () => {
+  const b = (id, n) => ({ product: { id, name: "CERUTY MAUVE", base_unit: "yard", versi_warna: { nomor: n, jumlah: 2 } }, quantity: 5 });
+  expect(barangKeranjang([b("a", 1), b("b", 2), { product: { id: "c", name: "LINEN" }, quantity: 1 }]).map((x) => x.nama)).toEqual(["CERUTY MAUVE, Versi 1", "CERUTY MAUVE, Versi 2", "LINEN"]);
 });

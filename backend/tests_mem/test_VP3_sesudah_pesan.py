@@ -166,6 +166,16 @@ async def test_dicabut_sebelum_disiapkan_menjadi_satu_versi_lagi(klien, db, d):
     assert not [x for x in await periksa_data() if o["number"] in x]
 
 
+async def test_toko_yang_menolak_tidak_ditanya_lagi_lewat_kabar(klien, db, d):
+    """Versi yang dilepas karena toko tidak jadi setuju bebas lagi: salesnya tidak disuruh menanyakan versi yang baru saja ditolak."""
+    from services.pembagian import bagikan
+    a, b = await warna_dunia(db, d, v1=80, v2=45)
+    o = await _campur(klien, db, d, a)
+    await _cabut(klien, d["h_sales"], o)
+    await bagikan([(KSC, b)])
+    assert not await db.notifications.count_documents({"title": f"Versi lain sudah ada: {o['number']}"})
+
+
 async def test_dicabut_memilih_versi_yang_dipertahankan(klien, db, d):
     a, b = await warna_dunia(db, d, v1=80, v2=45)
     o = await _campur(klien, db, d, a)
@@ -183,6 +193,10 @@ async def test_dicabut_sesudah_disiapkan_versinya_ditahan_di_surat_jalan(klien, 
     r = await klien.get("/api/outbound/tasks", headers=d["h_gdg"], params={"cari": o["number"], "limit": 50})
     t = {x["product_id"]: x for x in r.json() if x["order_id"] == o["id"]}
     assert t[b]["versi_warna"]["nomor"] == 2 and SETUJU["approved_by"] in t[b]["versi_warna"]["text"] and t[b]["product_name"].endswith("(versi 2)")
+    for saring in ({"jenis": "keluar"}, {}):      # daftar di HP gudang: dua tugas bernama sama harus bisa dibedakan
+        r = await klien.get("/api/wms/tasks", headers=d["h_gdg"], params=saring)
+        hp = {x["product_id"]: x for x in r.json() if x.get("order_id") == o["id"]}
+        assert [hp[p]["product_name"][-9:] for p in (a, b)] == ["(versi 1)", "(versi 2)"] and hp[b]["versi_warna"]["nomor"] == 2, saring
     await ambil_semua(klien, db, d, o["id"])
     j = await _cabut(klien, d["h_sales"], o)
     assert j["status"] == "tertahan" and "Tutup sisa" in j["message"], j
@@ -203,6 +217,7 @@ async def test_dicabut_sesudah_disiapkan_versinya_ditahan_di_surat_jalan(klien, 
     assert next(x for x in r.json() if x["id"] == per[b]["id"])["versi_warna"]["tertahan"] is True
     v = await _versi(klien, d["h_sales"], o["id"])
     assert v["held"] and v["held"][0]["approval_id"] == o["versi_approvals"][0]["id"]
+    assert "Versi 2 tidak bisa dikirim. Kirim versi 1 dulu, tekan Tutup sisa" in v["held"][0]["text"], "langkahnya tetap tertulis sesudah halamannya dimuat ulang"
     # toko akhirnya mau: dicatat lagi, lalu boleh berangkat
     j = await _tawar(klien, d["h_sales"], o["id"], b, "")
     assert j["status"] == "tercatat"

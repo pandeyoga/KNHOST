@@ -40,7 +40,8 @@ async def _isi(order: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:
             "bisa_dipecah": order.get("order_type") != "sample", "customer_id": order.get("customer_id"),
             "pelanggan": await _pelanggan(order) if bisa else None,
             "kota": order.get("fulfillment_city") or "", "lokasi_ambil": order.get("fulfillment_site_id") or "",
-            "barang": [{"line_id": lid, **{k: it.get(k) for k in ("product_id", "sku", "product_name", "quantity", "unit", "purchase_mode")}}
+            "barang": [{"line_id": lid, **{k: it.get(k) for k in ("product_id", "sku", "product_name", "quantity", "unit", "purchase_mode")},
+                        "product_name": rencana_kirim.nama_baris(it)}
                        for lid, it in rencana_kirim.kunci_baris(order.get("items"))]}
 
 

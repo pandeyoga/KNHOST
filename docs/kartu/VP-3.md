@@ -26,7 +26,7 @@ Semua pembaca dan penulis pesanan yang diperiksa:
 | Alokasi roll, isi Pending otomatis, Keputusan pemenuhan, titip dari PT lain, Ganti Roll, roll ditolak, lepas cadangan, ganti kota | semuanya per barang, jadi versi lain tidak pernah terpilih. Pending "tunggu satu versi" memakai penanda `versi_wait` |
 | Ubah pesanan, putusan Admin Sales, persetujuan manajer | pindah atau campur versi minta nama orang toko; pindah versi yang harganya sama tidak dihitung perubahan nilai |
 | Retur, tukar barang, koreksi roll, turun mutu | per barang; saudara mutu sudah satu pemasok sejak VP-1. Tidak diubah |
-| Tugas ambil (komputer dan HP), daftar barang keluar, surat jalan | menyebut versinya dan kata toko; versi yang ditahan ditolak di `roll_ditolak_pesanan.periksa_kirim` dan `shipment_service._kirim` |
+| Tugas ambil dan daftarnya (komputer dan HP), kartu Kiriman dan Pecah kiriman, daftar barang keluar, surat jalan | menyebut versinya dan kata toko; versi yang ditahan ditolak di `roll_ditolak_pesanan.periksa_kirim` dan `shipment_service._kirim` |
 | Cetakan: konfirmasi pesanan, penawaran, faktur komersial, surat pengambilan, rekap, surat jalan | "(versi 1)" hanya bila pesanannya tercampur, dan persetujuannya di catatan. Faktur Pajak tidak diubah |
 | Katalog kasir dan HP, sorotan, terlaris, rekomendasi, "Sering dibeli", barang pelengkap, barang pengganti, pemilih barang | satu kartu per warna; yang menambah tanpa memilih versi ditentukan server |
 | E-katalog, katalog sample | satu warna; e-katalog tidak menyebut versi, katalog sample memotong satu versi |
@@ -37,12 +37,13 @@ Semua pembaca dan penulis pesanan yang diperiksa:
 ## 5. Yang ikut berubah
 Pesanan: `versi_approvals` (siapa di toko, siapa yang mencatat, kapan, dicabut), `items[].versi_warna`, `backorders[].versi_wait`. Hanya terisi untuk warna yang benar-benar punya dua versi.
 Stok: ikut lewat pencadangan yang ada. Uang dan jurnal: tidak ada yang baru; harga tiap baris harga barangnya. Kabar, tugas gudang, dan cetakan: bagian 4.
-Selama satu artikel hanya punya satu pemasok tidak ada satu pun jawaban server atau layar yang berbeda (dibandingkan sebelum dan sesudah, lihat bagian 9).
+Selama satu artikel hanya punya satu pemasok, layar sales tidak berubah: 1.028 jawaban server (admin, sales CST, sales KSC) dan satu alur pesanan dibandingkan sebelum dan sesudah, sama kecuali jam. Satu
+isian baru di daftar ambil gudang (`tugas.product_id`) tidak ditampilkan.
 
 ## 6. Cara membatalkannya
 Lewat: tombol "Toko batal setuju" di detail pesanan (`versi_warna.cabut`), selama belum dikirim. Pesanannya sendiri dibatalkan lewat pintu biasa.
 Yang dikembalikan: baris versi yang dilepas dan rollnya; jumlahnya pindah ke versi yang dipertahankan dan menunggu versi itu. Barangnya sudah disiapkan gudang: versi itu ditahan di surat jalan, layar menyebut
-urutannya (kirim versi yang satu, Tutup sisa, pesanan baru untuk sisanya). Kedua versi sudah dikirim: ditolak, diarahkan ke retur.
+urutannya (kirim versi yang satu, Tutup sisa, pesanan baru untuk sisanya); urutan itu dijalani lewat API sebagai sales, gudang, dan penyetujunya sampai rollnya bebas lagi. Kedua versi sudah dikirim: ditolak, diarahkan ke retur.
 
 ## 7. Cara lama yang ditutup di perubahan yang sama
 Kartu yang menjumlah stok dua pemasok lalu memecahnya diam-diam di keranjang (`utils/variants.js`, `hooks/useAppActions.js`): untuk pemasok berbeda tidak terjadi lagi. Pemecahan mutu yang disembunyikan di
@@ -56,8 +57,10 @@ Dibatalkan: pesanan batal melepas versinya lewat pintu biasa. Ditolak: tekanan k
 Baru sebagian: sesudah satu versi dikirim, versi lain hanya lewat pesanan baru; layarnya mengatakannya. Diubah belakangan: menambah versi lewat Ubah pesanan bertanya lagi; setuju diganti bukan setuju dicampur.
 Dua orang bersamaan: dua sales, versi 1 hampir habis, jeda -250 sampai +250 ms: satu mendapatkannya, yang lain ditanya lagi, tidak ada Pending diam-diam (`tests/test_bp_VP3_versi_serentak.py`, MongoDB asli).
 Persetujuan dicabut berpapasan dengan pesanan dilepas, barang diambil, dan barang dikirim: tidak ada surat jalan versi yang dilepas sesudah dicabut.
-Mati di tengah: `scripts/uji_mati/versi_warna.py buat|tawar|cabut`, server dimatikan sebelum tiap tulisan. Data lama: pesanan tanpa versi tidak disentuh. Bulan sudah ditutup: tidak ada jurnal.
-Tanpa izin: yang tidak boleh mengubah pesanan tidak ditawari "toko sudah setuju" dan ditolak 403. Isi terbaca lewat pintu samping: nama pemasok dicari di jawaban, cetakan, dan kabar untuk sales.
+Mati di tengah: `scripts/uji_mati/versi_warna.py buat|tawar|cabut`, server dimatikan sebelum tiap tulisan (14, 30, dan 30 titik, semuanya utuh). Sakelar dimatikan sesudah versi kedua ada: barangnya tetap dua
+versi, jadi tetap ditanya; yang berhenti hanya penambahan pemasok baru. Data lama: pesanan tanpa versi tidak disentuh. Bulan sudah ditutup: tidak ada jurnal.
+Tanpa izin: yang tidak boleh mengubah pesanan tidak ditawari "toko sudah setuju" dan ditolak 403. Isi terbaca lewat pintu samping: nama pemasok dan mutu dicari di 964 jawaban, cetakan, dan kabar untuk sales;
+kalimat versi memakai nama warnanya saja (`field_visibility.nama_warna`), dan akhiran "(versi 1)" tidak menggagalkan penyaringan nama di layar maupun di berkas.
 
 ## 10. Yang belum pasti
 Keputusan yang diambil dan bisa diubah pemilik:
@@ -67,7 +70,9 @@ Keputusan yang diambil dan bisa diubah pemilik:
 4. **Sample dan Pesanan BS tidak ditanya**: toko memang sering meminta contoh dua-duanya, dan BS dijual apa adanya.
 5. **"Versi 1" tertulis di layar pesanan walau pesanannya satu versi**, supaya sales bisa menjawab pertanyaan toko. Di cetakan untuk toko hanya bila tercampur.
 6. **Semua orang di layar jual melihat "Versi 1"**, juga yang boleh melihat nama pemasok. Nama pemasoknya tetap ada di Produk & Varian.
-7. **Mencatat dan mencabut = izin yang sudah ada** (ubah pesanan dan mengajukan perubahan). Tidak ada izin baru.
+7. **Toko yang sudah menolak tidak ditanya lagi lewat lonceng.** Tombol Tawarkan tetap ada di pesanannya.
+8. **Dua versi satu warna dihitung satu varian** di "4 barang, 36 varian", sama dengan kartunya.
+9. **Mencatat dan mencabut = izin yang sudah ada** (ubah pesanan dan mengajukan perubahan). Tidak ada izin baru.
 
 Titik sambung untuk paket lain:
 * **PP-03 (surat jalan, `terbit_sj.py`, `TrukKirim.jsx`)**: tidak disentuh. Pagarnya sudah ikut karena `terbitkan` memanggil `periksa_kirim`. Yang perlu ditambahkan di sana: `daftar_muat` memakai

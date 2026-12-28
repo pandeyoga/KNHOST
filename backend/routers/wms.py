@@ -96,7 +96,9 @@ async def _perkaya(tasks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         task["sku"] = prod.get("sku", "")
         task["warehouse_name"] = wh.get("name", "")
         task["warehouse_city"] = wh.get("city", "")
+    from services import versi_warna
     from services.work_labels import label_rows
+    await versi_warna.tandai_tugas(tasks)   # VP-3 — sesudah namanya dibaca ulang dari master
     await label_rows(tasks)
     return tasks
 
