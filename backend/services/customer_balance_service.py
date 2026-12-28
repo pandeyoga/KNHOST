@@ -61,7 +61,7 @@ def _hari(today: Any = None) -> str:
 #: G5-D — bagian pesanan yang tidak ikut menentukan saldo (±separuh ukuran dokumennya); toko dengan ribuan pesanan terbuka
 #: membuat setiap checkout membaca belasan MB.
 _TAK_DIPAKAI = ("allocations", "credit_gate_at_order", "shipping_address", "billing_address", "backorders", "allocation_policy",
-                "timeline", "status_history", "qc_request", "lot_approvals", "pending_approvals")
+                "timeline", "status_history", "qc_request", "lot_approvals", "versi_approvals", "pending_approvals")
 
 
 async def _orders(customer_id: str, entity_id: str) -> List[Dict[str, Any]]:

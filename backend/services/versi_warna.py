@@ -13,7 +13,7 @@ Istilah
   sewarna   `products.kelompok_jual` + mutu (`varian_pemasok_service`). Pelaku yang tidak boleh melihat mutu: tanpa mutu, sama dengan
             kartu yang ia lihat.
   versi     `products.versi_pemasok`. Barang yang pemasoknya hanya satu tidak punya kelompok berisi dua versi, jadi tidak ada satu pun
-            fungsi di sini yang mengubah jawabannya: selama sakelar `katalog.pemasok_kedua` mati, semuanya diam.
+            fungsi di sini yang mengubah jawabannya: selama sakelar pemasok kedua mati, semuanya diam.
 
   gerbang            pesanan baru, sebelum apa pun dicadangkan: tanya (409), atau jalankan pilihannya. Pilihan orangnya satu per pesanan.
   layar              pratinjau yang sama untuk katalog, keranjang, dan checkout, beserta versi yang disarankan.
@@ -520,7 +520,7 @@ async def gerbang(payload: Any, *, customer: Dict[str, Any], entity_id: str, act
     if tetap:
         campur = _campuran([{"product_id": it.product_id} for it in baris], prods.values())
         setuju = [catatan(g.barang, g.versi, g.nama, _bawaan(payload.versi_approval), actor, "lanjutan") for g in campur.values()]
-        return Hasil(BAGI, frozenset(prods), setuju, kel)
+        return Hasil(setuju=setuju)
     from services.uom_service import load_fixed_factors
     faktor, ctx = await load_fixed_factors(), await _konteks(payload, customer, entity_id)
     masalah = []

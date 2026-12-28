@@ -449,6 +449,13 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   sesudahnya dibiarkan dan disebut. Sebelum memasang versi aplikasi yang lama: `--batalkan-semua`. Sakelar `katalog.pemasok_kedua` ditolak selama PT itu masih punya
   artikel berkode panjang (`varian_pemasok_service.periksa_nyala`), dan berstatus `not_used` sampai VP-3 sampai VP-5 terpasang. Kain yang mirip hanya didaftar (V3). Alat: `backend/scripts/varian_pemasok.py`; di data nyata hanya atas perintah pemilik, sesudah cadangan. Uji: `tests/test_bp_VP2_migrasi_mongo.py` (MongoDB
   asli, dimatikan sebelum setiap tulisan), `tests/test_bp_VP2_jalur_sulit_mongo.py`, `tests_mem/test_VP2_pemasok_antar_pt.py`, `tests_mem/test_VP2_sakelar_dan_kunci.py`.
+- **INV-VP-03 — satu pesanan tidak mencampur versi warna tanpa persetujuan toko** (VP-3, keputusan pemilik 28 Des 2026). Versi = pemasok warna itu
+  (`products.versi_pemasok`); bagi gudang barang yang berbeda, bagi sales satu warna yang menyebut "2 versi warna", tanpa nama pemasok. Satu versi tidak cukup, atau
+  keranjang memuat dua versi → 409 berpilihan sebelum ada yang dicadangkan, dan sekali lagi bila didahului orang di antaranya. Toko setuju = dua baris dan catatan
+  `sales_orders.versi_approvals` (orang toko, pencatat, waktu), tampil di detail pesanan, cetakan, dan tugas gudang. Dicabut sebelum dikirim → satu versi lagi, atau versi
+  itu ditahan di surat jalan. Satu pintu: `services/versi_warna.py`; di layar `components/VersiWarna.jsx`, `pos/pilihanVersi.js`, `orders/OrderVersiWarna.jsx`. Pemeriksa:
+  `scripts/guardrails/verify_versi_warna.py` (kode), `versi_warna.periksa_data` lewat `verify_data_integrity.py --only varian_pemasok` (data). Uji: `tests_mem/test_VP3_*.py`,
+  `tests/test_bp_VP3_versi_serentak.py` (MongoDB asli), `features/__tests__/vp3VersiWarna.test.jsx`.
 - **INV-MEJA-01 — Meja Peran: satu susunan, satu tabel kelompok, satu angka** (T-08, U12, U13, 28 Des 2026). Keempat meja (Admin Sales, MD, Gudang,
   Sample; juga di HP) memakai `frontend/src/features/desks/meja/MejaKerja.jsx`: daftar antrean, isinya, rincian beserta tombolnya. Kelompok
   (menahan barang, menahan uang, lainnya) dan nama pendek tiap antrean hanya di `services/kelompok_antrean.py`; isi kelompoknya bisa diubah di

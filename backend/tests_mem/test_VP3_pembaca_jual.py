@@ -131,7 +131,7 @@ async def test_pengganti_retur_memakai_versi_yang_sama(klien, db, h):
         with pesanan_lanjutan(PENGGANTI_RETUR, {}):
             return p, await versi_warna.gerbang(p, customer=cus, entity_id=KSC, actor=adm, tetap=True)
     p, v = await lanjutan(baris(a, 40))
-    assert [i.product_id for i in p.items] == [a] and v.sisa_menunggu(a) and not v.setuju, "sisanya menunggu versi yang diretur, bukan versi lain"
+    assert [(i.product_id, i.quantity) for i in p.items] == [(a, 40)] and not v.setuju, "versi yang diretur tidak diganti dan tidak ditanyakan"
     asal = {"number": "SO-1", "versi_approvals": [{"jenis": "campur", "approved_by": SETUJU["approved_by"]}]}
     p, v = await lanjutan(baris(a, 5), baris(b, 5), versi_approval=versi_warna.penyetuju_asal(asal))
     assert v.setuju[0]["approved_by"] == SETUJU["approved_by"] and v.setuju[0]["note"] == "Dari pesanan SO-1" and v.setuju[0]["source"] == "lanjutan"

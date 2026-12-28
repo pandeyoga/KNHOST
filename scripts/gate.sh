@@ -301,6 +301,9 @@ STATIK=(
   # VP-1 (U01, 28 Des 2026) — satu artikel, pemasok berbeda = varian berbeda: pola kode produk, daftar pemasok artikel, dan sakelarnya satu pintu.
   "guard:varian_pemasok SELF-TEST (dua arah, 13 kasus)|python scripts/guardrails/verify_varian_pemasok.py --self-test"
   "guard:varian_pemasok (INV-VP-01, satu artikel beberapa pemasok)|python scripts/guardrails/verify_varian_pemasok.py"
+  # VP-3 (keputusan pemilik 28 Des 2026) — satu pesanan tidak mencampur versi warna tanpa persetujuan toko, dan warnanya satu bagi sales.
+  "guard:versi_warna SELF-TEST (dua arah, 22 kasus)|python scripts/guardrails/verify_versi_warna.py --self-test"
+  "guard:versi_warna (INV-VP-03, versi warna tidak tercampur diam-diam)|python scripts/guardrails/verify_versi_warna.py"
   "guard:catatan_artikel SELF-TEST (dua arah, 10 kasus)|python scripts/guardrails/verify_catatan_artikel.py --self-test"
   "guard:catatan_artikel (INV-PRODUK-01, catatan pendaftaran barang tidak terkirim)|python scripts/guardrails/verify_catatan_artikel.py"
   # 28 Des 2026 (T-08, U12, U13) — kelompok antrean Meja Peran satu tabel, keempat meja satu susunan, dan "perlu diperiksa" satu saringan.
@@ -709,6 +712,7 @@ fi
 # tengah ACC, handfeel), dan bahan makloon tidak dibeli dua kali. Di sini karena POC FASE F berhenti di TEST 5, sebelum bagian kontraknya. ±60 dtk.
 if python -c "import mongomock_motor" 2>/dev/null; then
   run_gate "kontrak_pemenang (INV-RND-KONTRAK-01, INV-RND-WARNA-01)" "python -m pytest backend/tests_mem/test_T31_kontrak_pemenang.py backend/tests_mem/test_T31_warna_tegas_dan_kontrak.py backend/tests_mem/test_T31_warna_labdip_varian.py -n 0 -q"
+  run_gate "versi_warna (INV-VP-03)" "python -m pytest backend/tests_mem/test_VP3_pesan_versi.py backend/tests_mem/test_VP3_sesudah_pesan.py backend/tests_mem/test_VP3_pembaca_jual.py -n 0 -q"
   run_gate "varian_pemasok (INV-VP-01, INV-VP-02)" "python -m pytest backend/tests_mem/test_VP1_varian_pemasok.py backend/tests_mem/test_VP2_pemasok_antar_pt.py backend/tests_mem/test_VP2_sakelar_dan_kunci.py -n 0 -q"
   run_gate "po_bahan_makloon (INV-MKO-PO-01, INV-BELI-TUTUP-01)" "python -m pytest backend/tests_mem/test_T26_po_bahan_makloon.py backend/tests_mem/test_T26_po_bahan_lanjut.py -n 0 -q"
 else
