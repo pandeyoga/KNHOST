@@ -126,7 +126,7 @@ export default function ReorderSuggestions({ selectedEntity = "all" }) {
     { key: "eta", header: "Perkiraan tiba", align: "right", priority: 6,
       render: (r) => <span data-testid={`reorder-eta-${r.product_id}`}>{r.expected_arrival_date
         ? <>{formatDateShort(r.expected_arrival_date)}<Samping>{r.lead_time_days} hari</Samping></> : "—"}</span> },
-    { key: "preferred_supplier_name", header: "Pemasok", priority: 7, lebar: 160, render: (r) => r.preferred_supplier_name || <span className="text-kn-text-2">Belum ada</span> },
+    { key: "preferred_supplier_name", header: "Pemasok", priority: 7, lebar: 160, render: (r) => r.preferred_supplier_name || "Belum ada" },
   ];
 
   return (
