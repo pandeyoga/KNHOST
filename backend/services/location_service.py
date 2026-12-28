@@ -395,7 +395,7 @@ async def place_roll(roll: Dict[str, Any], wh: Dict[str, Any], node: Dict[str, A
         kode = node["bin"].get("code", "")
         node = pr.resolve_bin(wh, bin_id)
         if not node:
-            raise HTTPException(status_code=409, detail=f"Rak {kode or bin_id} baru saja dihapus dari susunan gudang. Pilih rak lain.")
+            raise HTTPException(status_code=409, detail=f"Kotak {kode or bin_id} baru saja dihapus dari susunan gudang. Pilih kotak lain.")
         exc = await pr.check_override(actor, override, await pr.evaluate(wh, node, roll, prod, extra_status_ok=extra_status_ok))
         flt = {"id": roll["id"], "warehouse_id": roll.get("warehouse_id") or wh["id"],
                "bin_id": roll.get("bin_id") or {"$in": [None, ""]}, **(cas or {})}

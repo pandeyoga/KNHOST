@@ -283,6 +283,8 @@ STATIK=(
   "guard:harga_roll (INV-HPP-ROLL-02, panjang roll berubah hanya bila harga yang dibaca masih sama)|python scripts/guardrails/verify_harga_roll.py"
   "guard:menu_gudang SELF-TEST (19 kasus)|python scripts/guardrails/verify_menu_gudang.py --self-test"
   "guard:menu_gudang (INV-GUDANG-MENU-01, menu gudang menurut gudang · harga pokok lewat satu pintu)|python scripts/guardrails/verify_menu_gudang.py"
+  "guard:susunan_gudang SELF-TEST (15 kasus)|python scripts/guardrails/verify_susunan_gudang.py --self-test"
+  "guard:susunan_gudang (INV-RAK-01, susunan gudang tidak saling menimpa · Lokasi Rak satu bentuk)|python scripts/guardrails/verify_susunan_gudang.py"
   # Des 2026 (unit U1) — layar memakai komponen baku (docs/gelombang-besar/KOMPONEN.md): tabel, isian, pop-up, tombol
   # berwarna, dan hex buatan sendiri per berkas hanya boleh TURUN (baselines/ui_baku.json).
   "guard:ui_baku SELF-TEST (ratchet dua arah, 13 kasus)|python scripts/guardrails/verify_ui_baku.py --self-test"
