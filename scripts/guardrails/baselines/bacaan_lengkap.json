@@ -82,7 +82,6 @@
   "services/cash_advance_service.py::list_settlements::cash_advance_settlements::urut": 1,
   "services/cash_voucher_service.py::calon::cash_transactions::limit": 1,
   "services/color_service.py::_samples_of_color::md_samples::urut": 1,
-  "services/config_impact_service.py::preview::sales_orders::limit": 1,
   "services/contra_bon_service.py::list_contra_bons::contra_bons::urut": 1,
   "services/contra_bon_service.py::reasons::amendment_reasons::urut": 1,
   "services/contra_bon_service.py::status_counts::contra_bons::jumlah": 1,

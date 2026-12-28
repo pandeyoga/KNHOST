@@ -100,6 +100,13 @@ export function barisDefinisi(def) {
     + `harga acuan: ${lbl("harga_acuan")}; berlaku sejak ${formatDate(def.effective_from)} (versi ${def.version})`;
 }
 
+/** PP-09 (PG-730) — nota koreksi dihitung penuh pada tanggalnya di layar ini, di pembukuan sebesar barang yang sudah terkirim; "" bila sama. */
+export function teksBedaCapaian(rec) {
+  const d = Number(rec?.capaian_diff || 0);
+  if (isMasked(rec?.capaian_diff) || Math.abs(d) < 1) return "";
+  return `Omzet di layar ini ${formatCurrency(Math.abs(d))} lebih ${d < 0 ? "kecil" : "besar"} dari pembukuan, karena nota koreksi pesanan dihitung penuh pada tanggal notanya.`;
+}
+
 /** Peringatan pencocokan bila omzet atau pencairan belum cocok dengan pembukuan; "" bila cocok. */
 export function teksPeringatan(rec) {
   if (!rec || (rec.omzet_ok && rec.pencairan_ok)) return "";
@@ -264,6 +271,7 @@ export default function CapaianView({ currentUser }) {
     return n;
   });
   const peringatan = teksPeringatan(data?.reconciliation);
+  const bedaBuku = teksBedaCapaian(data?.reconciliation);
   const periodeLabel = data?.period?.label || "";
   const salesDipilih = perSales ? tampil.filter((r) => r.key && selected.has(r.key)).map((r) => r.key) : [];
   const alasanLembar = alasanBuatLembar({ canPrepare, perSales, nPilih: salesDipilih.length });
@@ -387,6 +395,7 @@ export default function CapaianView({ currentUser }) {
         <div className="notice-bar warning mb-3" role="alert" data-testid="cap-warning">
           <AlertTriangle size={16} aria-hidden="true" /><span>{peringatan}</span></div>
       )}
+      {state === "ready" && bedaBuku && <p className="mb-2 text-fs-12 text-kn-text-2" data-testid="cap-beda-buku">{bedaBuku}</p>}
       {state === "ready" && (data?.notes || []).map((n) => <p key={n} className="mb-2 text-fs-12 text-kn-text-2" data-testid="cap-note">{n}</p>)}
       {state === "ready" && piutang === "gagal" && <ErrorNotice testId="cap-piutang-error" message="Sisa piutang per sales belum bisa dimuat. Angka lain di tabel sudah benar." onRetry={() => lengkapi(giliran.current)} />}
       {rangeBelumLengkap ? (

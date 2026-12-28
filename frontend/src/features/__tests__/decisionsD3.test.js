@@ -198,7 +198,7 @@ test("K-08/K-11: Pusat Pengaturan menampilkan jumlah bobot 100% dan batas baca M
   const spies = [
     jest.spyOn(configApi, "registry").mockResolvedValue({
       groups: [{ id: "rnd", label: "R&D & Desain", question: "Bagaimana R&D bekerja?", count: 4 }],
-      caps: { settings_manage: false, impact_apply: false, read_scope: "R&D & Desain" } }),
+      caps: { settings_manage: false, read_scope: "R&D & Desain" } }),
     jest.spyOn(configApi, "effective").mockResolvedValue({ items }),
     jest.spyOn(configApi, "health").mockResolvedValue({ rows: [] }),
   ];

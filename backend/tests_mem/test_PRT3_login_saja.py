@@ -217,7 +217,6 @@ async def test_PRT3_U10_label_lot_tetap_izin_lihat(klien, akun, sesi, kepala_adm
 
 # ── U11 — pratinjau dan simulasi tidak menulis ───────────────────────────────
 PRATINJAU: List[Tuple[str, str, Optional[Dict[str, Any]]]] = [
-    ("POST", "/api/config/impact-preview", {"product_id": "{pid}", "new_price": 1000}),
     ("POST", "/api/sales-orders/preview-allocation", {"items": [{"product_id": "{pid}", "quantity": 1}],
                                                       "entity_id": "ent_ksc"}),
     ("POST", "/api/sales-orders/preview-lots", {"items": [{"product_id": "{pid}", "quantity": 1}],
@@ -267,7 +266,7 @@ async def test_PRT3_U11_pratinjau_tidak_menulis(klien, aplikasi, kepala_admin, d
     cid = (await db.customers.find_one({}, {"_id": 0, "id": 1}) or {}).get("id", "x")
     tid = (await db.document_templates.find_one({}, {"_id": 0, "id": 1}) or {}).get("id", "tidak-ada")
     ganti = {"pid": pid, "cid": cid, "tid": tid}
-    assert len(PRATINJAU) == 22   # PP-02: `/amendments/preview` ditutup
+    assert len(PRATINJAU) == 21   # PP-02: `/amendments/preview` ditutup
     # pemanasan: proses awal yang malas (cache/indeks pertama kali) tidak boleh terhitung sebagai "tulis"
     for metode, jalur, isi in PRATINJAU:
         await klien.request(metode, _isi(jalur, ganti), headers=kepala_admin, json=_isi(isi, ganti))

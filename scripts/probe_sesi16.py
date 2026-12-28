@@ -1,5 +1,4 @@
-"""Probe runtime sesi 16: CAS archive entity (2× → [200/409]), klaim impact-apply (409 saat terkunci, kunci lepas
-sesudah 400), endpoint yang dipakai layar HP sales baru (360, open-orders, ar-receipts idempoten, customer-prices,
+"""Probe runtime sesi 16: CAS archive entity (2× → [200/409]), endpoint yang dipakai layar HP sales baru (360, open-orders, ar-receipts idempoten, customer-prices,
 sales-returns, special-orders). Jalankan: python scripts/probe_sesi16.py"""
 import asyncio
 import os
@@ -49,17 +48,6 @@ async def main():
     st = db.business_entities.find_one({"id": ent["id"]}, {"_id": 0, "status": 1})["status"]
     check("archive entitas 2× bersamaan → [200, 409]; status archived", codes == [200, 409] and st == "archived", f"{codes} {st} {[x.text[:80] for x in rs]}")
     db.business_entities.delete_one({"id": ent["id"]})
-
-    # ── impact-apply klaim: kunci products → 409; alasan kosong → 400 tanpa kunci ──
-    prod = db.products.find_one({"price": {"$gt": 1000}}, {"_id": 0, "id": 1, "price": 1})
-    db.products.update_one({"id": prod["id"]}, {"$set": {"saga_lock": LOCK}})
-    r = await admin.post("/config/impact-apply", json={"product_id": prod["id"], "new_price": prod["price"], "doc_ids": [], "reason": "probe", "update_master": False})
-    db.products.update_one({"id": prod["id"]}, {"$unset": {"saga_lock": ""}})
-    check("impact-apply saat produk terkunci → 409 SAGA_IN_PROGRESS", r.status_code == 409 and "SAGA_IN_PROGRESS" in r.text, f"{r.status_code} {r.text[:100]}")
-    r = await admin.post("/config/impact-apply", json={"product_id": prod["id"], "new_price": prod["price"], "doc_ids": [], "reason": "", "update_master": False})
-    check("impact-apply alasan kosong → 400 tanpa kunci tertinggal", r.status_code == 400 and "saga_lock" not in db.products.find_one({"id": prod["id"]}, {"_id": 0, "saga_lock": 1}), f"{r.status_code}")
-    r = await admin.post("/config/impact-apply", json={"product_id": prod["id"], "new_price": prod["price"], "doc_ids": [], "reason": "probe tanpa perubahan", "update_master": False})
-    check("impact-apply sah → 200 dan kunci dilepas (release di finally)", r.status_code == 200 and "saga_lock" not in db.products.find_one({"id": prod["id"]}, {"_id": 0, "saga_lock": 1}), f"{r.status_code} {r.text[:100]}")
 
     # ── layar HP sales: endpoint yang dipakai ──
     sales = await login("sales@kainnusantara.id")

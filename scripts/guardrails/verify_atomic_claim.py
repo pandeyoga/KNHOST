@@ -188,7 +188,6 @@ REVIEWED: dict[tuple[str, str], tuple[str, str]] = {
     ("entities.py", "POST /entities/{entity_id}/archive"): ("service_cas", "find_one_and_update business_entities berprasyarat status ≠ archived → 409 STATE_CHANGED; sesi pengguna dicabut idempoten (delete_many)", "entity_lifecycle_service.archive_entity"),
     # ── KP-T6 (14 Nov 2026) ──
     ("pdf.py", "POST /branding/{entity_id}/identity"): ("service", "validasi Profil PT (400) SEBELUM menulis; klaim = update_one document_branding berprasyarat identity_resolved_at kosong (kalah → 409, tanpa tulisan lain); baru sesudah menang $set isian Profil PT (idempoten, nilai sama bila diulang) + jejak append-only — tak ada saldo/stok"),
-    ("config.py", "POST /impact-apply"): ("service", "klaim products sesudah validasi alasan/cakupan (ImpactError), master + SO ditulis ulang di dalam klaim; mark_failed bila gagal; release di finally", "config_impact_service.apply"),
     ("auth.py", "POST /auth/password"): ("service_cas", "ganti sandi sendiri: tulisan users bersyarat sandi tersimpan (kalah = 409), baru sesi lain dihapus", "kata_sandi_service.ganti_sendiri"),
     ("auth.py", "POST /auth/login"): ("service", "login_attempts + sessions + users(last_login): tulisan independen, tidak ada saldo/stok — aman diulang"),
     ("categories.py", "PATCH /product-categories/{category_id}"): ("claim", "PATCH: klaim product_categories sesudah validasi nama/duplikat, sebelum products.update_many (rename kaskade); mark_failed bila gagal; finish_set"),
@@ -553,7 +552,7 @@ TANPA_PELANJUT: dict[str, str] = {
     **{a: "belum ditinjau: kunci yang tertinggal menunggu orang di layar Kunci Saga" for a in (
         # katalog dan lainnya
         "apply", "catalog_write", "category_update", "esign_verify", "ganti_kode_produk", "ganti_kode_produk_batal", "generate_variants",
-        "grade_varian", "impor_bmm_warna", "lead_convert", "price_impact_apply", "product_mockup",
+        "grade_varian", "impor_bmm_warna", "lead_convert", "product_mockup",
         "rnd_catalog_release", "rollback", "template_archive", "template_update")},
 }
 

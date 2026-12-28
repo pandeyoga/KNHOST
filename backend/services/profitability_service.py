@@ -281,6 +281,24 @@ async def _shipment_row(ctx: _Ctx, o: Dict[str, Any], sh: Dict[str, Any]) -> Opt
     return ctx.row(o, it, revenue, cb, cl, qty, sh.get("created_at") or "")
 
 
+def _nota_tangguh(ctx: _Ctx, o: Dict[str, Any], cn: Dict[str, Any], kirim: List[Dict[str, Any]], date_f: Dict[str, str]):
+    """Baris nota koreksi yang sebagian barangnya belum terkirim, per tanggal pengakuannya di buku besar (`incentive_facts.nota_menurut_buku`)."""
+    from services import gl_service as gl
+    from services.incentive_facts import nota_menurut_buku
+    lines = [ln for ln in cn.get("lines") or [] if ln.get("product_id")] or [{}]
+    for tgl, isi in nota_menurut_buku(o, cn, kirim):
+        if (date_f.get("$gte") and tgl < date_f["$gte"][:10]) or (date_f.get("$lte") and tgl > date_f["$lte"][:10]):
+            continue
+        per = isi if isinstance(isi, dict) else {lines[0].get("product_id") or "": isi}
+        for pid, nilai in per.items():
+            src = gl._order_item_for(o, pid) or {} if pid else {}   # noqa: SLF001
+            r = ctx.row(o, {"product_id": pid, "product_name": src.get("product_name") or "(Tanpa Produk)", "category": src.get("category") or "",
+                            "base_unit": src.get("base_unit") or src.get("unit") or ""}, -nilai, 0.0, 0.0, 0.0, tgl)
+            r["oid"] = ""
+            r["cn"], r["cn_cogs"] = nilai, 0.0
+            yield r
+
+
 async def _credit_note_rows(ctx: _Ctx, date_f: Dict[str, str], scope: Optional[Dict[str, Any]]):
     """PK-41 (RP-08) — baris NEGATIF per produk untuk nota kredit dalam periode: pendapatan −`net_amount`, HPP
     −`cogs_amount`, qty −jumlah retur; dibagi ke `lines[]` menurut `line_total` (tanpa nilai baris → rata per baris,
@@ -291,12 +309,23 @@ async def _credit_note_rows(ctx: _Ctx, date_f: Dict[str, str], scope: Optional[D
                          "direction": {"$ne": "increase"}, **(scope or {})}
     if date_f:
         q["created_at"] = date_f
-    notes = [c async for c in db.credit_notes.find(q, {"_id": 0})]
+    # PP-09 (PG-730) — nota koreksi yang sebagian barangnya belum terkirim dipotong menurut buku besar: bagiannya bisa jatuh di periode ini
+    # walau notanya terbit lebih dulu.
+    tangguh = {**q, "source": "amendment", "deferred_net": {"$gt": 0.005}, **({"created_at": {"$lte": date_f["$lte"]}} if "$lte" in date_f else {})}
+    if "$lte" not in date_f:
+        tangguh.pop("created_at", None)
+    notes = [c async for c in db.credit_notes.find({"$and": [q, {"$nor": [{"source": "amendment", "deferred_net": {"$gt": 0.005}}]}]}, {"_id": 0})]
+    notes += [c async for c in db.credit_notes.find(tangguh, {"_id": 0})]
     if not notes:
         return
     oids = list({c.get("order_id") for c in notes if c.get("order_id")})
     orders = await peta_dokumen("sales_orders", oids, KOLOM_ISI)
     await ctx.load(list(orders.values()))
+    kirim: Dict[str, List[Dict[str, Any]]] = {}
+    ids = sorted({c["order_id"] for c in notes if c.get("order_id") and c.get("source") == "amendment" and float(c.get("deferred_net") or 0) > EPS})
+    if ids:
+        async for sh in db.shipments.find({"order_id": {"$in": ids}, "status": {"$nin": list(gl.SHIPMENT_DEAD)}}, {"_id": 0}):
+            kirim.setdefault(sh["order_id"], []).append(sh)
     for cn in notes:
         o = orders.get(cn.get("order_id") or "") or {
             "id": "", "entity_id": cn.get("entity_id"), "customer_id": cn.get("customer_id") or "",
@@ -305,6 +334,10 @@ async def _credit_note_rows(ctx: _Ctx, date_f: Dict[str, str], scope: Optional[D
             await ctx.load([o])
         net, cogs = to_cents(float(cn.get("net_amount") or 0)), to_cents(float(cn.get("cogs_amount") or 0))
         if net <= 0 and cogs <= 0:
+            continue
+        if cn.get("source") == "amendment" and float(cn.get("deferred_net") or 0) > EPS and o.get("id"):
+            for r in _nota_tangguh(ctx, o, cn, kirim.get(o["id"], []), date_f):
+                yield r
             continue
         lines = [ln for ln in cn.get("lines") or [] if ln.get("product_id")] or [{}]
         bobot = [to_cents(float(ln.get("line_total") or 0)) for ln in lines]
