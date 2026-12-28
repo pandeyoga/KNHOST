@@ -24,6 +24,7 @@ import SpecFormModal from "./SpecFormModal";
 import { rndMeta } from "./rndApi";
 import { fabricLabel, lifecycleMeta, nadaPil, SPEC_STATUS_META } from "./rndMeta";
 import { typeLabel } from "./sampleTypeMeta";
+import { formatQty } from "../../utils/formatters";
 
 const STATUS = Object.entries(SPEC_STATUS_META).map(([key, m]) => ({ key, label: m.label }));
 const KETEGASAN = { block: "Pesanan untuk barang yang belum dirilis ditolak.", warn: "Pesanan untuk barang yang belum dirilis diberi peringatan." };
@@ -61,7 +62,7 @@ export default function RndSpecsView({ currentUser, selectedEntity, focus, onFoc
   }, [focus?.nonce]);
 
   const semuaPT = !selectedEntity || selectedEntity === "all";
-  const target = (s) => [fabricLabel(s.target?.fabric_type).split(" (")[0], s.target?.gramasi && `${s.target.gramasi} gsm`, s.target?.lebar && `${s.target.lebar} cm`].filter(Boolean).join(", ") || "—";
+  const target = (s) => [fabricLabel(s.target?.fabric_type).split(" (")[0], s.target?.gramasi && `${formatQty(s.target.gramasi)} gsm`, s.target?.lebar && `${formatQty(s.target.lebar)} cm`].filter(Boolean).join(", ") || "—";
   const kolom = [
     { key: "number", header: "Nomor", mobile: "title", render: (s) => <><span className="font-semibold text-kn-action">{s.number}</span>{semuaPT && <span className="ml-1.5"><EntityBadge entityId={s.entity_id} /></span>}</> },
     { key: "title", header: "Judul", mobile: "subtitle", lebar: 250 },

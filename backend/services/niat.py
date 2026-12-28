@@ -53,6 +53,9 @@ PELANJUT_KUNCI: Dict[str, str] = {
     "makloon_receive_step": "services.makloon_order_service:lanjutkan_terima_hasil",   # KB-06
     "makloon_record_service": "services.makloon_order_service:lanjutkan_catat_jasa",   # KB-06
     "mko_setujui": "services.makloon_persetujuan:lanjutkan_setujui",   # G1-H, order makloon yang disetujui (PO bahan, cadangan)
+    "mko_po_bahan": "services.makloon_po_bahan:lanjutkan",   # T-26, order Beli + Proses yang tersimpan sebelum PO bahannya jadi
+    "rnd_catalog_approve": "services.rnd_spec_service:lanjutkan_acc",   # T-31, barang lahir → status → sample pemenangnya terikat
+    "sample_decide": "services.rnd_sample_service:lanjutkan_putusan",   # T-31, pemenang yang sekaligus meng-ACC spesifikasinya
     "mko_claim_approve": "services.makloon_claim_service:lanjutkan_setuju",   # G2-C, tagihan dipotong sebelum ordernya tersimpan
     "order_cancel": "services.so_cancel_service:lanjutkan_batal",   # SKM-01
     "rencana_ubah": "services.rencana_ubah:lanjutkan",   # G4-A
@@ -171,6 +174,7 @@ LEPAS_OTOMATIS: Dict[str, str] = {
     "mko_cancel": "statusnya belum tertulis; sesudah tertulis kuncinya `mko_batal`",
     "mko_claim_qc": "satu tulisan akhir",
     "mko_claim_propose": "satu tulisan akhir",
+    "sample_kontrak": "kontrak yang sudah tertulis dipakai lagi saat tombolnya ditekan ulang",
     "mko_claim_reject": "satu tulisan akhir",
     "lock_price": "satu tulisan akhir; harga ke barangnya disamakan penyapu berkala",
     "vendor_bill_create": "tagihannya sudah tersimpan atau belum lahir",

@@ -17,7 +17,7 @@ WEWENANG: seluruh jalur di sini adalah wewenang PENUH Admin Sales — tanpa pers
 manajer (keputusan pemilik E8.10b#4). Satu-satunya kunci yang bisa menahan adalah
 ambang rupiah antar-PT di Pusat Pengaturan (bawaan: tidak mengunci Admin Sales).
 """
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Set
 
 from db import db
 from core_utils import now_iso, safe_doc
@@ -51,8 +51,10 @@ async def shortages(order: Dict[str, Any]) -> List[Dict[str, Any]]:
     return [b for b in board if b.get("order_id") == order["id"]]
 
 
-async def _usable_stock_by_entity(product_ids: List[str], buyer_entity_id: str) -> Dict[Any, float]:
-    """{(pemilik, produk): panjang tersedia} — hanya roll di gudang yang boleh dipakai PT pembeli."""
+async def _usable_stock_by_entity(product_ids: List[str], buyer_entity_id: str, bs: Iterable[str] = ()) -> Dict[Any, float]:
+    """{(pemilik, produk): panjang tersedia} — hanya roll di gudang yang boleh dipakai PT pembeli.
+    T-43 — rumus stok umum yang sama dengan `internal_request_service.availability`: BS, gudang retur, dan yang disisihkan tidak ikut;
+    `bs` = barang yang barisnya Barang BS, yang justru memakai roll BS."""
     from services import warehouse_scope_service as _whs
     if not product_ids or not buyer_entity_id:
         return {}
@@ -61,9 +63,20 @@ async def _usable_stock_by_entity(product_ids: List[str], buyer_entity_id: str) 
     # (panjang dipesan potong & cadangan makloon ikut "bisa dipakai").
     from services.stock_figures import available_by_owner
     out: Dict[Any, float] = {}
-    for (pid, owner), v in (await available_by_owner(list(product_ids), warehouse_ids=ok_wh, untuk_pesanan=True)).items():
-        out[(owner or "", pid or "")] = round(float(v["qty"]), 4)
+    bs = set(bs)
+    for ids, umum in (([p for p in product_ids if p not in bs], True), ([p for p in product_ids if p in bs], False)):
+        if not ids:
+            continue
+        for (pid, owner), v in (await available_by_owner(ids, warehouse_ids=ok_wh, untuk_pesanan=True, umum=umum)).items():
+            out[(owner or "", pid or "")] = round(float(v["qty"]), 4)
     return out
+
+
+def produk_bs(order: Dict[str, Any], product_ids: Iterable[str]) -> Set[str]:
+    """Barang yang barisnya di pesanan ini Barang BS."""
+    from services.bs_penjualan import baris_bs
+    baris = {it.get("product_id"): it for it in order.get("items") or []}
+    return {p for p in product_ids if baris_bs(order, baris.get(p) or {})}
 
 
 async def options(order: Dict[str, Any]) -> Dict[str, Any]:
@@ -73,18 +86,19 @@ async def options(order: Dict[str, Any]) -> Dict[str, Any]:
 
     kurang = await shortages(order)
     buyer = order.get("entity_id") or ""
+    bs = produk_bs(order, [b["product_id"] for b in kurang])
 
     # Kandidat PT sumber: yang punya stok cukup untuk SETIAP baris kurang.
     ent_rows = await db.business_entities.find(
         {"status": "active"}, {"_id": 0, "id": 1, "short_name": 1, "legal_name": 1}).to_list(200)
     kandidat: List[Dict[str, Any]] = []
-    usable = await _usable_stock_by_entity([b["product_id"] for b in kurang], buyer)
+    usable = await _usable_stock_by_entity([b["product_id"] for b in kurang], buyer, bs)
     for ent in ent_rows:
         if ent["id"] == buyer:
             continue
         lines, cukup_semua = [], bool(kurang)
         for b in kurang:
-            av = await availability(b["product_id"], buyer)
+            av = await availability(b["product_id"], buyer, bs=b["product_id"] in bs)
             punya = round(float((av.get("by_entity") or {}).get(ent["id"], 0.0)), 4)
             # UAT 24 Okt (P10.6) — yang bisa langsung berganti pemilik hanya stok di gudang yang BOLEH dipakai PT
             # pembeli (gudang bersama). Sisanya ada di gudang khusus penjual → pindahkan dulu (Transfer Gudang).

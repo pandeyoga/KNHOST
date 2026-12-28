@@ -36,11 +36,11 @@ export default function ComingSoon({ title, kicker, onBack }) {
         <div className="cs-timeline">
           <div className="cs-timeline-item done">
             <span className="cs-tl-dot" />
-            <span className="inline-flex items-center gap-1">Arsitektur IA & Data Model <Check size={13} className="text-green-600" /></span>
+            <span className="inline-flex items-center gap-1">Arsitektur IA & Data Model <Check size={13} className="text-kn-success-text" /></span>
           </div>
           <div className="cs-timeline-item done">
             <span className="cs-tl-dot" />
-            <span className="inline-flex items-center gap-1">API Contract & Entity Registry <Check size={13} className="text-green-600" /></span>
+            <span className="inline-flex items-center gap-1">API Contract & Entity Registry <Check size={13} className="text-kn-success-text" /></span>
           </div>
           <div className="cs-timeline-item active">
             <span className="cs-tl-dot" />

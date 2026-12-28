@@ -197,7 +197,7 @@ export default function InspectLineModal({ open, onClose, doc, line, meta, onSav
         <p className="text-fs-14">
           <b>{line.article || "—"}</b>, <QtyDual rolls={line.qty_rolls} measure={line.quantity} unit={line.unit} testId="ins-line-modal-qty" />
           <span className="block text-fs-12 text-kn-text-2">{[line.lot && `lot ${line.lot}`, line.dye_lot && `dye lot ${line.dye_lot}`,
-            line.gsm_standard && `standar ${line.gsm_standard} gsm${line.width_standard ? `, lebar ${line.width_standard} cm` : ""}`].filter(Boolean).join(", ")}</span>
+            line.gsm_standard && `standar ${tampilAngka(line.gsm_standard)} gsm${line.width_standard ? `, lebar ${tampilAngka(line.width_standard)} cm` : ""}`].filter(Boolean).join(", ")}</span>
         </p>
         {isReturn && line.claim && (
           <p className="notice-bar warning" data-testid="ins-return-claim"><span>Kata pelanggan: {[line.claim.reason || "tanpa alasan", line.claim.condition === "damaged" && "dilaporkan rusak",

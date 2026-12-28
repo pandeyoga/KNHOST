@@ -143,6 +143,7 @@ ME: Dict[str, List[Alternatif]] = {
     "opname_kas_jatuh_tempo": semua(("cash", "create"), ("cash", "view")),
     # G3-A (N10-04) — antrean makloon (pembangun bersama Meja MD): rincian SPK = `makloon_order.view`.
     "makloon_jalan": salah_satu(("makloon_order", "view")),
+    "makloon_tanpa_po": salah_satu(("makloon_order", "view")),   # T-26
     "makloon_tenggat": salah_satu(("makloon_order", "view")),
 }
 
@@ -184,6 +185,7 @@ KERJA_ME: Dict[str, List[Alternatif]] = {
     # G3-A (N10-04) — kelola SPK makloon (catat progres/janji kirim, teruskan) — `makloon_order.update`; penerima bawaan
     # pengingat tenggat G2-F (`reminder_policy` "makloon_tenggat") memakai izin yang sama.
     "makloon_jalan": semua(("makloon_order", "update"), ("makloon_order", "view")),
+    "makloon_tanpa_po": semua(("makloon_order", "create"), ("makloon_order", "view")),   # T-26 — tombolnya memakai izin membuat order
     "makloon_tenggat": semua(("makloon_order", "update"), ("makloon_order", "view")),
 }
 
@@ -199,6 +201,7 @@ MD: Dict[str, List[Alternatif]] = {
     "pr": semua(_PINTU_MD, ("purchase_requisition", "view")),             # GET /purchase-requisitions/{id}
     # N10-04 — antrean makloon (audit 15 §3.4 butir 6): `makloon_order.view` (GET /makloon-orders/{id}).
     "makloon_jalan": semua(_PINTU_MD, ("makloon_order", "view")),
+    "makloon_tanpa_po": semua(_PINTU_MD, ("makloon_order", "view")),
     "makloon_tenggat": semua(_PINTU_MD, ("makloon_order", "view")),
     "makloon_faktur": semua(_PINTU_MD, ("makloon_order", "view")),
     "po_bahan": semua(_PINTU_MD, ("purchase_order", "view")),             # GET /purchase-orders/{id}

@@ -13,6 +13,10 @@ import { fetchStages, saveYieldRule } from "./makloonApi";
 import DecimalInput from "../../../components/DecimalInput";
 import { parseDecimal } from "../../../utils/decimalInput";
 
+const TEKS_ARTIKEL = {
+  judul: "Pilih artikel hasil", keterangan: "Aturan ini hanya berlaku untuk artikel yang dipilih.",
+  kosong: "Semua artikel", ketKosong: "Aturan berlaku untuk semua artikel di tahap ini",
+};
 const angka = (v) => (String(v ?? "").trim() === "" ? null : parseDecimal(v));
 
 export default function MakloonYieldRuleModal({ awal = null, hariIni, onClose, onDone }) {
@@ -68,7 +72,7 @@ export default function MakloonYieldRuleModal({ awal = null, hariIni, onClose, o
         </label>
         <div className="text-fs-12 font-semibold">Artikel hasil <span className="font-normal text-kn-text-2">(kosong = semua)</span>
           <div className="mt-1">
-            <BaseFabricPicker testId="yield-rule-artikel" value={f.artikel_id} valueName={f.artikel_nama} disabled={!!awal}
+            <BaseFabricPicker testId="yield-rule-artikel" value={f.artikel_id} valueName={f.artikel_nama} disabled={!!awal} teks={TEKS_ARTIKEL}
               onChange={(tpl) => setF((p) => ({ ...p, artikel_id: tpl?.id || "", artikel_nama: tpl?.name || "" }))} />
             {f.artikel_id && !awal && (
               <button type="button" className="link-button mt-0.5" data-testid="yield-rule-artikel-clear"

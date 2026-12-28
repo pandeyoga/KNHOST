@@ -31,6 +31,7 @@ import { KakiTotal } from "../finance/tabelUang";
 import { TenggatBadge, tenggatLencana } from "./pettyCashShared";
 import { Bagian } from "../../components/Kotak";
 import { IconButton } from "../../components/Button";
+import EmptyState from "../../components/EmptyState";
 
 const rp = (v) => formatCurrency(Number(v) || 0);
 const ada = (v) => Math.abs(Number(v) || 0) >= 0.005;
@@ -163,13 +164,13 @@ function TabelAkunDaftar({ akun }) {
 /** PD terbuka per pemegang; pemegang dengan lebih dari satu PD mendapat jumlahnya di kaki tabel. */
 function TabelKaryawan({ kelompok, total, perms }) {
   const hp = useIsMobile(640);
-  if (!kelompok.length) return <p className="text-fs-13 text-kn-text-2" data-testid="umt-employee-empty">Tidak ada uang muka karyawan yang terbuka di PT ini.</p>;
+  if (!kelompok.length) return <EmptyState compact testId="umt-employee-empty" title="Tidak ada uang muka karyawan yang terbuka di PT ini." />;
   const nama = (g) => g.pemegang?.nama || "—";
   // Di tabel nama pemegang ditulis sekali per kelompok; di kartu HP tiap kartu menyebut pemegangnya.
   const baris = kelompok.flatMap((g) => (g.pd || []).map((p, i) => ({ ...p, pemegang: i === 0 || hp ? nama(g) : "" })));
   const ganda = kelompok.filter((g) => (g.pd || []).length > 1);
   return (
-    <ResponsiveTable testId="umt-employee" rows={baris} rowTestId={(p) => `umt-pd-${p.id}`} what="uang muka karyawan"
+    <ResponsiveTable halaman={false} testId="umt-employee" rows={baris} rowTestId={(p) => `umt-pd-${p.id}`} what="uang muka karyawan"
       columns={[
         { key: "pemegang", header: "Pemegang", mobile: "title", lebar: 170, render: (p) => <span className="font-semibold">{p.pemegang}</span> },
         { key: "number", header: "PD", mobile: "subtitle", render: (p) => <DocLink docType="cash_advance" docId={p.id} number={p.number} perms={perms} testId={`umt-pd-number-${p.id}`} /> },

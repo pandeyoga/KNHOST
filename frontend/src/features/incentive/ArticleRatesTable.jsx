@@ -332,7 +332,7 @@ export default function ArticleRatesTable({ entityId, pt, ptPendek, bawaanBatas,
       {kat.state === "error" ? (
         <ErrorNotice testId="rates-load-error" message={`Tarif komisi tidak bisa dimuat. ${kat.err}`.trim()} onRetry={muatKategori} />
       ) : (
-        <ResponsiveTable testId="rates" rows={kat.state === "ready" ? (term ? barisArtikel(CARI, true) : kategori.flatMap(barisKategori)) : []} loading={kat.state === "loading"}
+        <ResponsiveTable halaman={false} testId="rates" rows={kat.state === "ready" ? (term ? barisArtikel(CARI, true) : kategori.flatMap(barisKategori)) : []} loading={kat.state === "loading"}
           rowTestId={(r) => r.testId} onRowClick={(r) => r.onGanti?.()} what="tarif komisi" actions={canUpdate || canDelete || canAudit ? aksi : undefined}
           empty={<EmptyState compact testId="rates-none" title="Belum ada kategori dengan artikel aktif." text="Tambahkan kategori dan artikel di Master Produk." />}
           columns={[

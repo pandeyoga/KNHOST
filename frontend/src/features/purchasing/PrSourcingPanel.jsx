@@ -21,6 +21,7 @@ import SiteSelect from "../../components/SiteSelect";
 import StatusBadge from "../../components/StatusBadge";
 import { CentangBaris, Isian, Samping } from "./daftarBagian";
 import MakloonWizard from "./makloon/MakloonWizard";
+import { kabarPoBahan } from "./makloon/MkoPoBahan";
 import { AlasanPemasok, denganPeringatan } from "./PemasokPesananKhusus";
 import { AlasanLebih, useAlasanLebih } from "./AlasanLebih";
 import { FULFILLMENT_META, makloonPrefill, prSourcing, realizePo, REALIZATION_META } from "./supplier-items/supplierItemsApi";
@@ -174,6 +175,7 @@ export default function PrSourcingPanel({ pr, suppliers, warehouses, onChanged, 
           onSaved={(order) => {
             setWizard(null);
             onChanged?.(`Order Makloon ${order?.mko_number || ""} dibuat dari ${pr.number}.`);
+            if (kabarPoBahan(order)) setErr(kabarPoBahan(order));
             load();
             reload?.(pr.id);
           }}

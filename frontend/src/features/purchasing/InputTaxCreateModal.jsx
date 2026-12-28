@@ -120,7 +120,7 @@ export default function InputTaxCreateModal({ open, bills, onClose, onCreated, o
 function Field({ label, req, children }) {
   return (
     <div>
-      <label className="block text-fs-12 font-semibold text-kn-neutral mb-1">{label}{req && <span className="text-red-500"> *</span>}</label>
+      <label className="block text-fs-12 font-semibold text-kn-neutral mb-1">{label}{req && <span className="req"> *</span>}</label>
       {children}
     </div>
   );

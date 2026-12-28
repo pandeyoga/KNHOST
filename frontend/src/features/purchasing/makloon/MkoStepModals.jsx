@@ -242,7 +242,7 @@ export function ReceiveModal({ step, warehouses, defaultWh, mkoNumber, busy, onC
                 <input data-testid={`mko-recv-roll-lot-${i}`} className="field col-span-3 !py-1.5 text-fs-12 sm:col-span-1" placeholder="No. LOT" value={r.lot} onChange={(e) => setRoll(i, "lot", e.target.value)} />
                 <DecimalInput data-testid={`mko-recv-roll-len-${i}`} className="field !py-1.5 text-fs-12" placeholder="Panjang" value={r.length} onChange={(v) => setRoll(i, "length", v)} />
                 <KNSelect data-testid={`mko-recv-roll-grade-${i}`} className="field !py-1.5 text-fs-12 text-left" value={r.grade} onValueChange={(v) => setRoll(i, "grade", v)} options={gradeOptions("grade")} />
-                <button type="button" aria-label="Hapus roll" className="icon-button text-red-400 hover:text-red-600 sm:order-last" disabled={rolls.length <= 1} onClick={() => setRolls((p) => p.filter((_, idx) => idx !== i))}><Trash2 size={13} /></button>
+                <button type="button" aria-label="Hapus roll" className="icon-button text-kn-danger sm:order-last" disabled={rolls.length <= 1} onClick={() => setRolls((p) => p.filter((_, idx) => idx !== i))}><Trash2 size={13} /></button>
                 <input data-testid={`mko-recv-roll-dyelot-${i}`} className="field col-span-3 !py-1.5 text-fs-12 sm:col-span-1" placeholder="Dye lot" value={r.dye_lot} onChange={(e) => setRoll(i, "dye_lot", e.target.value)} />
               </div>
             ))}

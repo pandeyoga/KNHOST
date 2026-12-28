@@ -12,7 +12,7 @@ Produksi/VPS tetap memakai `deploy/docker-compose.yml` (lihat `docs/DEPLOY_VPS.m
 
 Login demo (sesudah seed): `admin@kainnusantara.id` / `demo12345` — **satu sandi untuk semua akun seed**
 (`manager@`, `salesadmin@`, `finance@`, `sales@`, `warehouse@`, `wh.admin@`, `qc@` … `@kainnusantara.id`),
-sama dengan tombol login cepat di layar masuk. Sumber: `backend/scripts/demo_api.py` `DEMO_PASSWORD`.
+sama dengan tombol login cepat di layar masuk (tampil hanya bila `REACT_APP_KN_DEMO_DATA=true`). Sumber: `backend/scripts/demo_api.py` `DEMO_PASSWORD`.
 
 ---
 
@@ -48,6 +48,7 @@ sama dengan tombol login cepat di layar masuk. Sumber: `backend/scripts/demo_api
    `frontend/.env`
    ```
    REACT_APP_BACKEND_URL=http://localhost:8001
+   REACT_APP_KN_DEMO_DATA=true
    WDS_SOCKET_PORT=3000
    ENABLE_HEALTH_CHECK=false
    ```
@@ -56,6 +57,8 @@ sama dengan tombol login cepat di layar masuk. Sumber: `backend/scripts/demo_api
    * `SESSION_COOKIE_SECURE=false` — tanpa ini cookie login tidak tersimpan di `http://`.
    * `DB_NAME=test_database` — banyak script lama memakai nama ini.
    * `KN_DEMO_DATA=true` — akun awal bersandi `demo12345` (bukan sandi acak).
+   * `REACT_APP_KN_DEMO_DATA=true` (layar; `docker-compose.dev.yml` sudah mengisinya) — menampilkan tombol masuk cepat. Bawaannya
+     mati, dan jalur pasang (`deploy/`) tidak mengisinya. Penandanya dibaca saat layar dibangun, bukan saat dijalankan.
    * `KN_SECRETS_KEY` (KP-T8) — satu kunci untuk SEMUA rahasia yang dikirim ke pihak luar (kunci penyedia AI, token
      WhatsApp): disimpan berawalan `enc:v1:` (`backend/services/secret_box.py`). Tanpa variabel ini rahasia disimpan
      polos dan layar Integrasi menampilkan peringatan "Kunci enkripsi server belum dipasang"; dengan variabel ini rahasia

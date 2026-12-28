@@ -42,6 +42,7 @@ from services.roll_service import create_inbound_roll
 from services.process_recipe_service import compute_forecast
 from services import line_scope as _lines      # FASE L — satu pintu normalisasi lini
 from services import master_registry as mreg   # FASE T — satu pembaca master tahapan
+from services import makloon_po_bahan as mpb      # PO bahan "Beli + Proses": diperiksa dulu, dibuat sesudah ordernya tersimpan
 from services import makloon_persetujuan as mpj   # G1-H — batas persetujuan order, saat lahir dan sesudahnya
 from services import atomic_claim as _saga     # FIX-3b — klaim MKO issue/batal (STM-OUT-6)
 logger = logging.getLogger(__name__)
@@ -634,6 +635,10 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
     mko_id = new_id("mko")
     from_wh = payload.get("from_warehouse_id") or ""
     target_wh = payload.get("target_warehouse_id") or from_wh
+    isian_po: Dict[str, Any] = {}
+    if mode == "buy_process":   # isian PO-nya diperiksa sebelum apa pun ditulis, dan harga 0 tidak pernah lolos diam-diam
+        isian_po = await mpb.periksa(payload, qty=material_qty, entity_id=entity_id, gudang=from_wh, satuan=mat_snap["base_unit"], pembuat=actor_name)
+        payload = {**payload, "material_price": isian_po.get("harga_dasar") or isian_po["material_price"]}
 
     # FASE D — kebijakan makloon (toleransi/susut default, mode kontrak) & mesin konversi.
     # E-4 (E4.5): kebijakan dibaca PER BADAN USAHA. Sebelumnya service memanggil
@@ -644,7 +649,7 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
     from services.book_date import tanggal_buku
     tanggal_spk = tanggal_buku()   # G5-D — SPK memotret aturan hasil yang berlaku pada tanggal dibuat
     konversi = await konversi_berat(entity_id)   # G5-D (O12-3) — gramasi × lebar atau yard per kg artikel
-    order_warnings: List[str] = []
+    order_warnings: List[str] = [f"Harga bahan tidak diketik, jadi PO bahannya memakai {isian_po['sumber_harga']} pemasoknya."] if isian_po.get("sumber_harga") else []
     from services import article_chain_service as _chain   # G2-E (MK-3) — rantai artikel
     tolak_tanpa_tahap = await _chain.tolak_tanpa_tahap(entity_id)
 
@@ -909,13 +914,9 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
     for st in steps:   # G1-H — ditandai terpakai sesudah semua pemeriksaan lolos
         await cs.mark_used(st["contract_id"])
 
-    # buy_process → buat PO bahan standar tertaut (best-effort; tak menggagalkan create).
-    po_id, po_number = "", ""
-    if menunggu and mode == "buy_process":   # G1-H — PO bahannya dibuat sesudah ordernya disetujui
-        persetujuan["approval_request"]["material_po"] = {k: payload.get(k) for k in ISIAN_PO_BAHAN}
-    elif mode == "buy_process":
-        po_id, po_number = await _spawn_material_po(payload, mat_snap, material_qty,
-                                                    entity_id, actor_name, mko_id, from_wh)
+    # PO bahannya dibuat SESUDAH ordernya tersimpan (`makloon_po_bahan`), atau sesudah ordernya disetujui (G1-H).
+    if menunggu and mode == "buy_process":
+        persetujuan["approval_request"]["material_po"] = isian_po
 
     from services.special_order_brief import isi_dari_pr
     isi_pesanan = await isi_dari_pr(payload.get("pr_id") or "")
@@ -927,7 +928,8 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
         "material_unit": payload.get("material_unit") or mat_snap["base_unit"],
         "material_source": "purchase" if mode == "buy_process" else "stock",
         "from_warehouse_id": from_wh, "target_warehouse_id": target_wh,
-        "po_id": po_id, "po_number": po_number,
+        "po_id": "", "po_number": "",
+        **({"po_bahan": {"isian": isian_po}} if isian_po else {}),
         "final_output_product_id": final_output_pid,
         "final_output_sku": final_snap["sku"], "final_output_name": final_snap["name"],
         "final_output_unit": final_snap["base_unit"],
@@ -968,8 +970,7 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
     _tl(order, "created",
         # UAT 24 Okt (audit UI tahap 2) — G4-15: label mode, bukan kode mentah "(process_only)".
         f"Order dibuat ({MODE_LABELS.get(mode, mode)}) · {len(steps)} langkah · "
-        f"{len({st['makloon_id'] for st in steps if st.get('makloon_id')})} mitra"
-        + (f" · PO {po_number}" if po_number else ""))
+        f"{len({st['makloon_id'] for st in steps if st.get('makloon_id')})} mitra")
     if menunggu:
         _tl(order, "approval_requested", f"Menunggu persetujuan {await mpj.tunggu(order)} sebelum bahannya bisa dikirim")
     dev = (chain_check or {}).get("deviation")
@@ -979,8 +980,16 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
     # Rincian HPP berjenjang sudah tersedia sejak draft (rencana) — dipakai wizard.
     _recompute_status_and_costing(order)
     order["status"] = DRAFT
+    beli = mode == "buy_process" and not menunggu
+    if beli:   # ordernya lahir bersama kunci pembuatan PO-nya: server mati sesudah ini → diteruskan penyapu niat
+        order[_saga.LOCK] = _saga.kunci_baru(mpb.AKSI, actor_name, {"isian": isian_po, "pelaku": actor_name})
     await db.makloon_orders.insert_one(dict(order))
+    if beli:
+        from services import pegangan
+        pegangan.pegang_kunci("makloon_orders", order)
     await taut_dokumen_order(order)
+    if beli:
+        order = await mpb.jalankan(order)
     if dev:   # G2-E (O11-3) — jejak audit penyimpangan (siapa, alasan, temuan)
         from dependencies import audit as _audit
         await _audit(actor_name, "makloon_route_deviation", "makloon_order", order["id"],
@@ -993,22 +1002,12 @@ async def create_makloon_order(payload: Dict[str, Any], *, entity_id: str,
     if not order.get("pr_id") and not menunggu:
         from services import material_reservation_service as _mres
         await _mres.reserve_for_mko(order, actor_name)
-    return safe_doc(order)
-
-
-#: Isian Wizard yang dibutuhkan PO bahan otomatis (`_spawn_material_po`), disimpan bila PO-nya menunggu persetujuan order.
-ISIAN_PO_BAHAN = ("supplier_id", "supplier_name", "material_product_id", "material_unit", "material_price", "expected_delivery_date")
+    return safe_doc((await mpb.tandai([order]))[0])
 
 
 async def po_bahan_tertunda(order: Dict[str, Any], isian: Dict[str, Any], pembuat: str) -> Dict[str, str]:
-    """G1-H — PO bahan order yang baru disetujui. Aman diulang: yang sudah terlanjur dibuat dipakai lagi. {} = gagal dibuat."""
-    po = await db.purchase_orders.find_one({"status": {"$ne": CANCELLED}, "$or": [
-        {"makloon_order_id": order["id"]}, {"notes": CATATAN_PO_BAHAN + order["id"]}]}, {"_id": 0, "id": 1, "po_number": 1})
-    if not po:
-        po_id, nomor = await _spawn_material_po(isian, {"base_unit": order.get("material_unit") or ""}, order["material_qty"],
-                                                order["entity_id"], pembuat, order["id"], order.get("from_warehouse_id") or "")
-        po = {"id": po_id, "po_number": nomor} if po_id else {}
-    return po
+    """G1-H — PO bahan order yang baru disetujui. Aman diulang. {"sebab": …} = belum bisa dibuat."""
+    return await mpb.buat(order, isian, pembuat)
 
 
 async def taut_dokumen_order(order: Dict[str, Any]) -> None:
@@ -1061,37 +1060,6 @@ async def _periksa_rantai(steps: List[Dict[str, Any]], payload: Dict[str, Any], 
             "findings": findings, "info": hasil["info"],
             "deviation": ({"reason": reason, "by": actor_name, "at": now_iso(),
                            "kinds": sorted({f["kind"] for f in findings})} if findings and reason else None)}
-
-
-CATATAN_PO_BAHAN = "Bahan untuk Order Makloon "
-
-
-async def _spawn_material_po(payload, mat_snap, qty, entity_id, actor_name, mko_id, from_wh):
-    """Buat PO standar untuk bahan (buy_process). Reuse _create_po_core; best-effort."""
-    try:
-        from routers.purchase_orders import _create_po_core
-        from schemas import PurchaseOrderCreate, POItemCreate
-        from services.grade_service import resolve_expected_grade
-        bahan = await db.products.find_one({"id": payload["material_product_id"]}, {"_id": 0, "grade": 1})
-        mutu = resolve_expected_grade("", bahan, allow_derive=True)   # PO turunan sistem: grade dari master barang (D-19)
-        po_payload = PurchaseOrderCreate(
-            supplier_id=payload.get("supplier_id") or "",
-            supplier_name=payload.get("supplier_name") or "",
-            warehouse_id=from_wh,
-            items=[POItemCreate(product_id=payload["material_product_id"], quantity=qty,
-                                unit=payload.get("material_unit") or mat_snap["base_unit"],   # dijaga require_unit
-                                price=float(payload.get("material_price") or 0), expected_grade=mutu["grade"])],
-            expected_delivery_date=payload.get("expected_delivery_date") or "",
-            notes=CATATAN_PO_BAHAN + mko_id, entity_id=entity_id,
-            created_by=actor_name)
-        po = await _create_po_core(po_payload, {"name": actor_name}, active_entity_id=entity_id)
-        await db.purchase_orders.update_one({"id": po["id"]},
-                                            {"$set": {"makloon_order_id": mko_id, "items.0.expected_grade_source": mutu["source"]}})
-        return po.get("id", ""), po.get("po_number", "")
-    except Exception as exc:  # noqa: BLE001
-        import logging
-        logging.getLogger("makloon_order").warning("[buy_process] gagal buat PO bahan: %s", exc)
-        return "", ""
 
 
 # ─── Issue ───────────────────────────────────────────────────────────────────
@@ -2990,6 +2958,7 @@ async def lengkapi_daftar_mko(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]
     """Kolom turunan daftar order makloon (dipakai daftar lama dan daftar berhalaman)."""
     from services.book_date import tanggal_buku
     hari_ini = tanggal_buku()
+    await mpb.tandai(rows)
     for r in rows:
         # G7-L2 — mitra & tenggat di daftar = langkah yang sedang/akan dikerjakan (belum diterima); semua sudah diterima
         # → langkah terakhir. Order yang selesai/batal tidak pernah dihitung telat.
@@ -3046,6 +3015,7 @@ async def makloon_order_detail(mko_id: str) -> Optional[Dict[str, Any]]:
     o["service_bills"] = await db.vendor_bills.find(
         {"makloon_order_id": mko_id}, {"_id": 0}).sort("created_at", 1).to_list(100)
     o["claim_summary"] = mclaim.summarize(o)
+    await mpb.tandai([o])
     return safe_doc(o)
 
 
@@ -3202,6 +3172,13 @@ async def _syarat_simpan(payload: Dict[str, Any], *, final_pid: str, entity_id: 
         await _resolve_purpose(payload, mat_snap_stage=bahan.get("stage"), entity_id=entity_id)
     except HTTPException as exc:
         syarat.append({"kunci": "purpose", "pesan": str(exc.detail)})
+    if payload.get("mode") == mpb.BELI and payload.get("material_product_id"):
+        try:
+            snap = await _prod_snap(payload["material_product_id"])
+            await mpb.periksa(payload, qty=round(float(payload.get("material_qty") or 0), 2), entity_id=entity_id, gudang=payload.get("from_warehouse_id") or "",
+                              satuan=snap["base_unit"])
+        except HTTPException as exc:
+            syarat.append({"kunci": "po_bahan", "pesan": str(exc.detail)})
     if not any(s.get("recipe_id") for s in payload.get("steps") or []):
         syarat.append({"kunci": "manual_material_reason",
                        "pesan": "Barang ini belum punya resep, jadi jumlah bahannya diisi sendiri. Tulis dasarnya."})

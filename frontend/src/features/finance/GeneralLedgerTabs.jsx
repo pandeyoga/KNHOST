@@ -72,7 +72,7 @@ export function TrialBalanceTab({ refreshKey, onError, onDrill, selectedEntity, 
       </ListToolbar>
       <TraceNotice notice={notice} onDismiss={() => setNotice("")} testId="gl-trial-trace-notice" />
       {failed ? null : (
-        <ResponsiveTable testId="gl-trial-table" rows={rows} rowKey="code" loading={loading} what="neraca saldo" onRowClick={(r) => drill(r.code)}
+        <ResponsiveTable halaman={false} testId="gl-trial-table" rows={rows} rowKey="code" loading={loading} what="neraca saldo" onRowClick={(r) => drill(r.code)}
           rowTestId={(r) => `gl-trial-row-${r.code}`}
           empty={<EmptyState testId="gl-trial-empty" title="Belum ada saldo per tanggal ini." text="Saldo muncul sesudah ada jurnal terposting." />}
           columns={[

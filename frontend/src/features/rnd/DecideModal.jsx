@@ -13,7 +13,7 @@ import { Bagian, DaftarNilai } from "../purchasing/daftarBagian";
 import { Field, Footer, Hint } from "./RndField";
 import { sampleTypesOf } from "./sampleTypeMeta";
 import { sampleRequiredTests } from "./rndApi";
-import KodeSkuAcc, { modeSkuAcc, perluSkuAcc, skuKirimAcc } from "./KodeSkuAcc";
+import KodeSkuAcc, { TEGAS_KOSONG, belumTegas, modeSkuAcc, perluSkuAcc, skuKirimAcc } from "./KodeSkuAcc";
 import DecimalInput from "../../components/DecimalInput";
 import { tampilAngka } from "../../utils/decimalInput";
 
@@ -42,7 +42,8 @@ export default function DecideModal({ sample, reasons, onClose, onConfirm, busy,
   const [colorCode, setColorCode] = useState("");
   // 23 Okt — peran di luar kebijakan ACC spesifikasi (mis. MD) tidak ditawari centang ini: dulu tercentang bawaan →
   // server menolak sebagian → "SKU gagal lahir" merah padahal itu memang menunggu Manajer.
-  const [approveSpec, setApproveSpec] = useState(specOpen && canApproveSpec);
+  const [approveSpec, setApproveSpec] = useState(specOpen && canApproveSpec && !kodeSku?.warna_beda);
+  const [tegas, setTegas] = useState(TEGAS_KOSONG);   // T-31 — jawaban yang diminta saat ACC (warna yang sama, tanggal berlaku)
   const [productSku, setProductSku] = useState(spec?.sku_hint || "");
   const [productName, setProductName] = useState(spec?.title || "");
   const skuLahir = { otomatis: "kode otomatis dari induk", konsep: kodeSku?.sku || "kode konsep",
@@ -63,19 +64,21 @@ export default function DecideModal({ sample, reasons, onClose, onConfirm, busy,
 
   const missing = [!supplierId && "pemasok pemenang", !reasonCode && "alasan keputusan", !price && "harga kesepakatan",
     !colorOk && "nama atau kode warna di pemasok", !overrideOk && "alasan karena uji wajib belum ACC",
+    spec && specOpen && approveSpec && kodeSku?.warna_beda && "varian yang warnanya sama dengan labdip",
+    ...(spec && specOpen && approveSpec ? belumTegas(kodeSku, tegas) : []),
     spec && specOpen && approveSpec && perluSkuAcc(kodeSku) && productSku.trim().length < 3 && "kode barang (induk berkode format lama)"].filter(Boolean);
   const body = {
     supplier_id: supplierId, reason_code: reasonCode, note,
     price: price || 0, supplier_sku: supplierSku, supplier_uom: supplierUom, supplier_item_name: supplierItemName,
     moq: moq || 0, lead_time_days: lead || 0,
     supplier_color_name: colorName, supplier_color_code: colorCode,
-    approve_spec: !!(spec && specOpen && approveSpec), product_sku: skuKirimAcc(kodeSku, productSku), product_name: productName,
+    approve_spec: !!(spec && specOpen && approveSpec), product_sku: skuKirimAcc(kodeSku, productSku), product_name: productName, ...tegas,
     override_reason: missingTests.length ? override : "",
     tariff_mode: isMakloon ? tariffMode : "",
   };
   const wajibWarna = isLabdip && hasColor ? " *" : "";
   const akanDibuat = [
-    ["Kontrak harga", `${supplier?.supplier_name || "—"}, ${price ? formatCurrency(Number(price) || 0) : "harga belum diisi"} per ${supplierUom || sample.unit || "satuan"}`],
+    ["Kontrak harga", `${specOpen && !approveSpec ? "dibuat bersama barangnya nanti: " : ""}${supplier?.supplier_name || "—"}, ${price ? formatCurrency(Number(price) || 0) : "harga belum diisi"} per ${supplierUom || sample.unit || "satuan"}`],
     ["Barang pemasok", [supplierSku || "kode ikut barang kita", moq && `pesan paling sedikit ${tampilAngka(moq)}`, lead && `${lead} hari`].filter(Boolean).join(", ")],
     ["Warna pemasok", hasColor ? (colorName || colorCode ? `${sample.color_target.code}: ${[colorName, colorCode].filter(Boolean).join(", ")}` : "isi nama atau kode warnanya")
       : isLabdip && sampleColors(sample).length ? `${colorText(sampleColors(sample)[0])} masuk Pustaka Warna` : "tidak ada warna target"],
@@ -160,7 +163,7 @@ export default function DecideModal({ sample, reasons, onClose, onConfirm, busy,
                   {approveSpec && (
                     <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                       {/* KODE (R-12) — induk berkode baru: otomatis; induk format lama: wajib diketik; tanpa induk: arahan */}
-                      <div className="sm:col-span-2"><KodeSkuAcc kodeSku={kodeSku} sku={productSku} onSku={setProductSku} inputTestId="decide-product-sku" testId="decide-kode-sku" /></div>
+                      <div className="sm:col-span-2"><KodeSkuAcc kodeSku={kodeSku} tegas={tegas} onTegas={setTegas} sku={productSku} onSku={setProductSku} inputTestId="decide-product-sku" testId="decide-kode-sku" /></div>
                       <Field label="Nama barang">
                         <input className="field" data-testid="decide-product-name" value={productName} onChange={(e) => setProductName(e.target.value)} />
                       </Field>

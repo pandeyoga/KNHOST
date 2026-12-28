@@ -1,0 +1,125 @@
+// T-29 — satu pengatur lapisan untuk semua jendela, termasuk jendela bawaan pustaka (`ui/dialog`): yang dibuka terakhir selalu di atas,
+// dan Esc menutup yang teratas saja. Dulu pemilih kain dasar memakai angka tetap 245 sehingga tertutup form (1002), dan Esc di
+// pemilih ikut menutup formnya. Bukti di peramban: `scripts/ui/uji_lapisan.js`.
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+import BaseFabricPicker from "../BaseFabricPicker";
+import ConfirmHost from "../ConfirmHost";
+import DetailPopup from "../DetailPopup";
+import FormModal from "../FormModal";
+import MediaLightbox from "../MediaLightbox";
+import { CommandDialog, CommandInput, CommandItem, CommandList } from "../ui/command";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
+import { askConfirm } from "../../services/confirmService";
+import MakloonYieldRuleModal from "../../features/purchasing/makloon/MakloonYieldRuleModal";
+
+jest.mock("../../features/catalog/catalogApi", () => ({
+  catalogApi: { list: () => Promise.resolve({ items: [{ id: "tpl_1", name: "Ceruty 15 A", category: "Kain", variant_count: 3 }] }) },
+  catalogError: (e) => String(e),
+}));
+jest.mock("../../features/purchasing/makloon/makloonApi", () => ({ fetchStages: () => Promise.resolve([]), saveYieldRule: jest.fn() }));
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+globalThis.ResizeObserver ||= class { observe() {} unobserve() {} disconnect() {} };
+Element.prototype.scrollIntoView ||= () => {};
+const q = (id) => document.querySelector(`[data-testid="${id}"]`);
+const z = (el) => Number(el.style.zIndex);
+const latarPustaka = (isi) => isi.previousElementSibling;                 // latar gelap jendela pustaka dirender tepat sebelum isinya
+const tunggu = (ms = 320) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+const klik = (id) => act(async () => { q(id).click(); });
+const esc = () => act(async () => { (document.activeElement || document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+let host; let root;
+const tampil = (el) => act(async () => { root.render(el); });
+beforeEach(() => { host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host); });
+afterEach(async () => { await act(async () => { root.unmount(); }); host.remove(); });
+
+function FormBerpemilih({ tutup = () => {} }) {
+  const [nilai, setNilai] = React.useState(null);
+  return (
+    <FormModal open title="Form" testId="form" onClose={tutup} onSubmit={() => {}}>
+      <BaseFabricPicker testId="kain" value={nilai?.id || ""} valueName={nilai?.name || ""} onChange={setNilai} />
+    </FormModal>
+  );
+}
+
+test("pemilih berjendela pustaka di atas form: latarnya di atas form, isinya di atas latar", async () => {
+  await tampil(<FormBerpemilih />);
+  await klik("kain-trigger");
+  expect(z(latarPustaka(q("kain-dialog")))).toBeGreaterThan(z(q("form-overlay")));
+  expect(z(q("kain-dialog"))).toBeGreaterThan(z(latarPustaka(q("kain-dialog"))));
+});
+
+test("Esc di pemilih menutup pemilihnya saja; form dan isiannya tetap; Esc berikutnya baru menutup form", async () => {
+  const tutup = jest.fn();
+  await tampil(<FormBerpemilih tutup={tutup} />);
+  await klik("kain-trigger"); await tunggu();
+  await esc(); await tunggu(20);
+  expect(q("kain-dialog")).toBeNull();
+  expect(q("form")).not.toBeNull();
+  expect(tutup).not.toHaveBeenCalled();
+  await esc();
+  expect(tutup).toHaveBeenCalledTimes(1);
+});
+
+test("palet menu di atas form tertutup oleh Esc walau isinya sendiri sebuah daftar", async () => {
+  function Layar() {
+    const [buka, setBuka] = React.useState(true);
+    return <><FormModal open title="Form" testId="form" onClose={() => {}} onSubmit={() => {}}>isi</FormModal>
+      <CommandDialog open={buka} onOpenChange={setBuka}><CommandInput data-testid="palet" /><CommandList><CommandItem>Pajak</CommandItem></CommandList></CommandDialog></>;
+  }
+  await tampil(<Layar />);
+  expect(z(q("palet").closest('[role="dialog"]'))).toBeGreaterThan(z(q("form-overlay")));
+  await esc(); await tunggu(20);
+  expect(q("palet")).toBeNull();
+  expect(q("form")).not.toBeNull();
+});
+
+test("urutannya mengikuti waktu dibuka, apa pun jenis jendelanya, dan tetap benar sesudah yang di tengah ditutup", async () => {
+  function Layar({ rinci, pustaka, foto }) {
+    return (
+      <>
+        <ConfirmHost />
+        <MediaDiAtas buka={foto} />
+        <Dialog open={Boolean(pustaka)} onOpenChange={() => {}}><DialogContent data-testid="pustaka"><DialogTitle>P</DialogTitle><DialogDescription>p</DialogDescription></DialogContent></Dialog>
+        <DetailPopup open={Boolean(rinci)} onClose={() => {}} title="SO-1" testId="rinci">isi</DetailPopup>
+        <FormModal open title="Form" testId="form" onClose={() => {}} onSubmit={() => {}}>isi</FormModal>
+      </>
+    );
+  }
+  function MediaDiAtas({ buka }) { return buka ? <MediaLightbox items={[{ url: "/x.zip", filename: "x.zip" }]} onClose={() => {}} testId="foto" /> : null; }
+  await tampil(<Layar />);
+  await tampil(<Layar rinci />);
+  expect(z(q("rinci-overlay"))).toBeGreaterThan(z(q("form-overlay")));
+  await tampil(<Layar rinci pustaka />);
+  expect(z(latarPustaka(q("pustaka")))).toBeGreaterThan(z(q("rinci-overlay")));
+  await tampil(<Layar rinci pustaka foto />);
+  expect(z(q("foto"))).toBeGreaterThan(z(q("pustaka")));
+  await tampil(<Layar pustaka foto />);                                     // rincian di tengah ditutup
+  await act(async () => { askConfirm({ title: "Yakin?", testId: "tanya" }); });
+  expect(z(q("tanya"))).toBeGreaterThan(z(q("foto")));
+});
+
+test("dua jendela yang terbuka bersamaan tidak mendapat angka yang sama", async () => {
+  await tampil(<><DetailPopup open onClose={() => {}} title="A" testId="a">a</DetailPopup><FormModal open title="B" testId="b" onClose={() => {}} onSubmit={() => {}}>b</FormModal></>);
+  expect(z(q("b-overlay"))).toBeGreaterThan(z(q("a-overlay")));
+});
+
+test("buka tutup berkali-kali di atas satu jendela tidak menaikkan angkanya sampai melewati pemberitahuan dan panduan", async () => {
+  const Layar = ({ buka }) => <><DetailPopup open onClose={() => {}} title="A" testId="a">a</DetailPopup><FormModal open={buka} title="B" testId="b" onClose={() => {}} onSubmit={() => {}}>b</FormModal></>;
+  await tampil(<Layar buka />);
+  const awal = z(q("b-overlay"));
+  for (let i = 0; i < 30; i += 1) { await tampil(<Layar />); await tampil(<Layar buka />); }
+  expect(z(q("b-overlay"))).toBe(awal);
+  expect(awal).toBeLessThan(9000);
+});
+
+test("Aturan Hasil Makloon: pemilih Artikel hasil menyebut isiannya sendiri dan nilai kosongnya Semua artikel", async () => {
+  await tampil(<MakloonYieldRuleModal hariIni="2026-12-28" onClose={() => {}} />);
+  expect(q("yield-rule-artikel-value").textContent).toBe("Semua artikel");
+  await klik("yield-rule-artikel-trigger"); await tunggu();
+  expect(q("yield-rule-artikel-dialog").querySelector("h2").textContent).toBe("Pilih artikel hasil");
+  expect(q("yield-rule-artikel-none").textContent).toMatch(/^Semua artikel/);
+  expect(q("yield-rule-artikel-dialog").textContent).not.toMatch(/kain dasar|Tidak ada/i);
+  await klik("yield-rule-artikel-option-tpl_1");
+  expect(q("yield-rule-artikel-value").textContent).toBe("Ceruty 15 A");
+});

@@ -6,6 +6,7 @@ import FilterSelect from "../../components/FilterSelect";
 import { Bagian } from "../../components/Kotak";
 import ListToolbar from "../../components/ListToolbar";
 import SearchInput from "../../components/SearchInput";
+import EmptyState from "../../components/EmptyState";
 
 export default function DatasetPicker({ datasets, unavailable, onChange }) {
   const [q, setQ] = useState("");
@@ -31,7 +32,7 @@ export default function DatasetPicker({ datasets, unavailable, onChange }) {
         <FilterSelect testId="export-dataset-group" ariaLabel="Bagian" value={bagian} onChange={setBagian} clearable allLabel="Semua bagian" options={semua} />
       </ListToolbar>
       <div className="grid items-start gap-3 md:grid-cols-2 xl:grid-cols-3" data-testid="export-dataset-list">
-        {!groups.length && <p className="col-span-full py-6 text-center text-fs-13 text-kn-text-2">Tidak ada data dengan nama itu.</p>}
+        {!groups.length && <div className="col-span-full"><EmptyState compact kind="filtered" title="Tidak ada data dengan nama itu." text="" /></div>}
         {groups.map(([g, list]) => (
           <Bagian key={g} judul={g}>
             <ul className="-mx-2 grid">

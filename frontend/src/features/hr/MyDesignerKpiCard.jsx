@@ -19,6 +19,7 @@ import { AngkaPendukung, Bagian } from "../../components/Kotak";
 import { MetricRow } from "../../components/ListPageParts";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import StatusBadge from "../../components/StatusBadge";
+import EmptyState from "../../components/EmptyState";
 import { formatDate } from "../../utils/formatters";
 
 const RESULT_META = {
@@ -55,9 +56,7 @@ export function MyDesignerKpiCard() {
   // Belum pernah menyetor round R&D → kartu ringkas (bukan tabel kosong).
   if (!loading && !error && !me && rounds.length === 0) {
     return (
-      <p className="py-3 text-fs-13 text-kn-text-2" data-testid="ess-designer-kpi-none">
-        Belum ada round sample R&amp;D atas nama Anda. Bagian ini terisi sendiri begitu Anda menyetor hasil round beserta buktinya.
-      </p>
+      <EmptyState compact testId="ess-designer-kpi-none" title="Belum ada ronde sample R&D atas nama Anda." text="Bagian ini terisi sendiri begitu Anda menyetor hasil ronde beserta buktinya." />
     );
   }
 

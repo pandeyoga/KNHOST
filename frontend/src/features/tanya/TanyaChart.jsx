@@ -1,4 +1,5 @@
 import Grafik, { GrafikPorsi } from "../../components/Grafik";
+import EmptyState from "../../components/EmptyState";
 import { formatValue, labelOf, shortIdr, unitOf } from "./tanyaFormat";
 
 export function TanyaChart({ result, spec }) {
@@ -6,7 +7,7 @@ export function TanyaChart({ result, spec }) {
   const x = spec.x || (result?.columns || []).find((c) => c.type !== "metric")?.key || "period";
   const ys = (spec.y || []).filter((k) => rows.some((r) => typeof r[k] === "number"));
   if (!rows.length || !ys.length) {
-    return <div className="tanya-empty" data-testid="tanya-chart-empty">Belum ada data untuk grafik ini.</div>;
+    return <EmptyState compact testId="tanya-chart-empty" title="Belum ada data untuk grafik ini." />;
   }
   // Jenis dari jawaban AI: bar · stacked_bar · combo · line · area · hbar · pie. Rupanya satu, dari `Grafik`.
   const type = spec.type || "bar";

@@ -30,7 +30,7 @@ CATATAN_DALAM: Dict[str, Tuple[str, ...]] = {
     "": ("perkiraan_alasan",), "timeline": ("catatan_internal",), "rounds": ("over_limit_reason",), "material_issues": ("note",),
     "decision": ("note", "required_tests_override"), "pic_decision": ("reason", "scope")}
 BIAYA: Dict[str, Tuple[str, ...]] = {
-    "": ("cost_total",), "rounds": ("cost",), "material_issues": ("cost", "unit_cost"), "decision": ("price",)}
+    "": ("cost_total",), "rounds": ("cost",), "material_issues": ("cost", "unit_cost"), "decision": ("price", "contract_pending", "contract_error")}
 #: Catatan dalam yang dikenali dari kuncinya, di dokumen apa pun.
 ALASAN_DALAM: Dict[str, Tuple[str, ...]] = {
     "required_tests_override": ("reason",), "release_tests_override": ("reason",), "pic_decision": ("reason", "scope")}
@@ -174,6 +174,7 @@ def _alasan_uji_ulang(s: Dict[str, Any]) -> Dict[str, Any]:
 
 def saring(s: Dict[str, Any], hak: Hak) -> Dict[str, Any]:
     """Satu sample, utuh atau ringkas, menurut hak pembacanya."""
+    s = {k: v for k, v in s.items() if k != "saga_lock"}   # kunci proses memuat isian putusannya
     if not hak.catatan:
         if isinstance(s.get("timeline"), list):
             s = {**s, "timeline": [{**e, "note": _catatan_riwayat(e)} for e in s["timeline"]]}

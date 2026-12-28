@@ -94,7 +94,7 @@ export function TransactionsPanel({
         <FilterSelect testId="interco-filter-role" ariaLabel="Peran" value={fRole || ""} onChange={(v) => setFRole(v || "")}
           options={ROLE_FILTERS.map((o) => ({ key: o.value, label: o.label }))} />
       </ListToolbar>
-      <ResponsiveTable testId="interco-transactions-table" rows={srch.pageRows} rowTestId={(r) => `interco-row-${r.id}`}
+      <ResponsiveTable halaman={false} testId="interco-transactions-table" rows={srch.pageRows} rowTestId={(r) => `interco-row-${r.id}`}
         what="transaksi antar-PT" loading={loading} error={error} onRetry={onRetry} onRowClick={onView} activeKey={activeKey}
         filtered={tersaring} onReset={() => { srch.setQ(""); setFStatus(""); setFRole(""); }}
         empty={tersaring ? "Tidak ada transaksi yang cocok dengan saringan." : "Belum ada transaksi antar-PT."}
@@ -214,7 +214,7 @@ export function SettlementsPanel({ rows, focusId = "", onCreate, loading = false
         actions={onCreate && <Button jenis="utama" icon={Plus} testId="interco-open-settle-btn" onClick={onCreate}>Buat pelunasan</Button>}>
         {srch.searchBox}
       </ListToolbar>
-      <ResponsiveTable testId="interco-settlements-table" rows={srch.pageRows} rowTestId={(s) => `interco-set-${s.id}`}
+      <ResponsiveTable halaman={false} testId="interco-settlements-table" rows={srch.pageRows} rowTestId={(s) => `interco-set-${s.id}`}
         rowClassName={(s) => (s.id === focusId ? "row-focus" : "")} what="pelunasan" loading={loading}
         filtered={Boolean(srch.q.trim())} onReset={() => srch.setQ("")}
         empty={srch.q.trim() ? "Tidak ada pelunasan yang cocok dengan pencarian." : "Belum ada pelunasan antar-PT."}

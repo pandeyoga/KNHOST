@@ -19,6 +19,7 @@ import { emptyColor } from "./ColorTargetsEditor";
 import ExistingSkuSection from "./ExistingSkuSection";
 import { measurementMeta, typeLabel, typeMeta } from "./sampleTypeMeta";
 import { REASON_MIN_LENGTH } from "../../services/confirmService";
+import { formatQty } from "../../utils/formatters";
 
 const listBaseFabrics = () => axios.get(`${API}/rnd/base-fabrics`).then((r) => r.data?.items || []);
 // UAT 24 Okt (audit UI tahap 2) — G5-44: contoh isian per jenis (dulu Handfeel/Proofing/Uji ulang memakai contoh labdip
@@ -152,7 +153,7 @@ export default function SampleFormModal({ selectedEntity, prefill, lockType = ""
   const autoTitle = () => {
     if (f.title.trim()) return;
     const parts = [f.sample_types.map((c) => typeLabel(c, types).split(" (")[0]).join("+"), catalog.template_name || sp.base_fabric_name,
-      sp.gramasi && `${sp.gramasi} gsm`, colorTargets.length > 1 ? `${colorTargets.length} warna` : (colorTargets[0]?.name || colors.find((c) => c.id === (colorTargets[0]?.color_id || f.color_id))?.name)].filter(Boolean);
+      sp.gramasi && `${formatQty(sp.gramasi)} gsm`, colorTargets.length > 1 ? `${colorTargets.length} warna` : (colorTargets[0]?.name || colors.find((c) => c.id === (colorTargets[0]?.color_id || f.color_id))?.name)].filter(Boolean);
     if (parts.length > 1) set("title", parts.join(", "));
   };
 

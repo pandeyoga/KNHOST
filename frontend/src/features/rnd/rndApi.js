@@ -61,6 +61,9 @@ export const supplierEligibility = (productId) =>
   axios.get(`${API}/rnd/products/${productId}/supplier-eligibility`).then((r) => r.data);
 export const decideSample = (id, body) =>
   axios.post(`${API}/rnd/samples/${id}/decide`, body).then((r) => r.data);
+/** T-31 — kontrak harga pemenang yang barangnya tidak lahir bersamanya. */
+export const createWinnerContract = (id, body) =>
+  axios.post(`${API}/rnd/samples/${id}/contract`, body).then((r) => r.data);
 export const issueMaterial = (id, body) =>
   axios.post(`${API}/rnd/samples/${id}/issue-material`, body).then((r) => r.data);
 export const cancelSample = (id, reason) =>

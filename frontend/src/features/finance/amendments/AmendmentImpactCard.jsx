@@ -9,7 +9,7 @@
  */
 import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import StatusBadge from "../../../components/StatusBadge";
-import { formatCurrency } from "../../../utils/formatters";
+import { formatCurrency, formatDesimalInText } from "../../../utils/formatters";
 import { approverLabel, methodMeta } from "./amendmentApi";
 
 export default function AmendmentImpactCard({ data, testId = "amd-impact", compact = false }) {
@@ -58,7 +58,7 @@ export default function AmendmentImpactCard({ data, testId = "amd-impact", compa
 
       {Array.isArray(data.explain) && data.explain.length > 0 && (
         <ul data-testid={`${testId}-explain`} className="list-disc space-y-0.5 pl-5">
-          {data.explain.map((line, i) => <li key={i}>{line}</li>)}
+          {data.explain.map((line, i) => <li key={i}>{formatDesimalInText(line)}</li>)}
         </ul>
       )}
     </div>

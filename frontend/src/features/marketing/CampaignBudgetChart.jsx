@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { Kotak } from "../../components/Kotak";
 import Grafik from "../../components/Grafik";
+import EmptyState from "../../components/EmptyState";
 import { WARNA_UANG } from "../../utils/warnaGrafik";
 import { mktApi, fmtN } from "./marketingShared";
 import { formatDecimal } from "../../utils/formatters";
@@ -32,7 +33,7 @@ export default function CampaignBudgetChart({ version }) {
         {data.length ? (
           <Grafik testId="mkt-budget-bars" label="Anggaran dan realisasi per bulan" data={data} judulKolom="Bulan" tinggi={230} seri={[
             { key: "budget", nama: "Anggaran", warna: WARNA_UANG.pembanding }, { key: "realized", nama: "Realisasi", warna: WARNA_UANG.masuk }]} />
-        ) : <p className="m-0 text-fs-14 text-kn-text-2" data-testid="mkt-budget-empty">Belum ada kampanye bermasa dan beranggaran.</p>}
+        ) : <EmptyState compact testId="mkt-budget-empty" title="Belum ada kampanye bermasa dan beranggaran." />}
     </Kotak>
   );
 }

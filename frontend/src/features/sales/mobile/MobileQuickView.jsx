@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useEscapeClose } from "../../../utils/escapeLayers";
+import { useZLapis } from "../../../utils/lapisan";
 import { Minus, Plus, X } from "lucide-react";
 import { formatCurrency, formatQty } from "../../../utils/formatters";
 import { convFactor } from "../../../utils/uom";
@@ -26,6 +27,7 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
   rndEnforcement = "block", allowRollPick = true, customerId = "", city = "", sampel = false }) {
   useEscapeClose(true, onClose);   // Esc / tombol Kembali HP menutup lembar ini, bukan aplikasinya
   const variants = useMemo(() => group?.variants || [], [group]);
+  const z = useZLapis(variants.length > 0);
   const [selectedId, setSelectedId] = useState(null);
   const [qty, setQty] = useState(1);
   const [unit, setUnit] = useState("meter");
@@ -77,7 +79,7 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
   const chooseKind = (k) => { setKind(k); setMode("qty"); if (k === "sample" && selected) { setQty(sampleLimit(selected, sampleKind).max_qty); setUnit(selected.base_unit || "meter"); } else setQty(1); };
 
   return (
-    <div className="m-sheet-wrap" data-testid="mobile-quickview">
+    <div className="m-sheet-wrap" style={{ zIndex: z }} data-testid="mobile-quickview">
       <div className="m-sheet-backdrop" onClick={onClose} />
       <div className="m-sheet">
         <div className="m-sheet-grip" />

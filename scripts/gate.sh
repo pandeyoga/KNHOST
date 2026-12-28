@@ -264,6 +264,10 @@ STATIK=(
   # fase capture, dan mengalah bila ada lapisan Radix terbuka.
   "guard:escape_layers SELF-TEST (bukti-merah + anti tuduh palsu, 13 kasus)|python scripts/guardrails/verify_escape_layers.py --self-test"
   "guard:escape_layers (INV-UI-10, Esc menutup lapisan teratas saja)|python scripts/guardrails/verify_escape_layers.py"
+  # Des 2026 (T-29) — pemilih kain dasar muncul di belakang form karena ada dua pengatur lapisan ditambah angka tetap. Sekarang satu:
+  # `utils/lapisan.useZLapis`, juga untuk jendela bawaan pustaka. Bukti di peramban: `scripts/ui/uji_lapisan.js` (komputer dan `--hp`).
+  "guard:satu_lapisan SELF-TEST (dua arah, 15 kasus)|python scripts/guardrails/verify_satu_lapisan.py --self-test"
+  "guard:satu_lapisan (INV-UI-20, jendela yang dibuka terakhir selalu di atas)|python scripts/guardrails/verify_satu_lapisan.py"
   # FASE 3 · P1 (26 Okt 2026) — penggabungan layar duplikat & rombakan tata letak (audit UI tahap 2).
   # INV-UI-11/12 = RATCHET: pop-up buatan sendiri (`modal-card`/`fixed inset-0`) dan tab/pil buatan sendiri
   # per berkas hanya boleh TURUN (baseline di scripts/guardrails/baselines/*.json; P8 mengencangkan `--update`).
@@ -288,8 +292,15 @@ STATIK=(
   "guard:jendela_aman (INV-UI-17, jendela tertutup hanya bila berhasil & tidak mengosongkan diri)|python scripts/guardrails/verify_jendela_aman.py"
   # Des 2026 (pemilik: kepala tabel biru tua, "ke semua halaman termasuk pop up") — tabel, kepala tabel, kotak cari, cangkang jendela,
   # kepala layar HP, dan grafik digambar di satu tempat. Tanpa garis dasar: satu pelanggaran = merah.
-  "guard:ui_satu_bentuk SELF-TEST (dua arah, 20 kasus)|python scripts/guardrails/verify_ui_satu_bentuk.py --self-test"
+  "guard:ui_satu_bentuk SELF-TEST (dua arah, 24 kasus)|python scripts/guardrails/verify_ui_satu_bentuk.py --self-test"
   "guard:ui_satu_bentuk (INV-UI-18, satu bentuk untuk layar, jendela, dan HP)|python scripts/guardrails/verify_ui_satu_bentuk.py"
+  # 28 Des 2026 (pemilik: "flat kosong", "panjang kebawah tidak ada paginasi", nama hari kalender tidak terbaca) — satu bentuk kosong, daftar panjang
+  # dibagi halaman sekali saja, dan pesan kosong berupa teks biasa hanya boleh TURUN (baselines/ui_kosong_teks.json). Ukuran nyata: scripts/ui/ukur_keadaan.js.
+  "guard:ui_keadaan SELF-TEST (dua arah, 15 kasus)|python scripts/guardrails/verify_ui_keadaan.py --self-test"
+  "guard:ui_keadaan (INV-UI-19, rapi saat kosong dan saat banyak)|python scripts/guardrails/verify_ui_keadaan.py"
+  # Des 2026 (layar masuk) — akun contoh hanya lewat penanda `REACT_APP_KN_DEMO_DATA` (bawaan mati); sandinya tidak ikut ke hasil build.
+  "guard:akun_contoh SELF-TEST (dua arah, 14 kasus)|python scripts/guardrails/verify_akun_contoh.py --self-test"
+  "guard:akun_contoh (INV-MASUK-01, sandi akun contoh tidak ikut ke versi yang dipasang)|python scripts/guardrails/verify_akun_contoh.py"
   # Des 2026 (unit G5-A) — satu definisi angka penjualan: penjumlahan nilai pesanan/terkirim baru di luar
   # `services/definisi_penjualan.py` ditolak; yang bukan angka penjualan terdaftar dengan alasannya.
   "guard:definisi_penjualan SELF-TEST (dua arah, 17 kasus)|python scripts/guardrails/verify_definisi_penjualan.py --self-test"
@@ -683,6 +694,16 @@ if python -c "import mongomock_motor" 2>/dev/null; then
   run_gate "config_roundtrip (INV-CFG-08, tiap kunci tulis→baca tiga jalur)" "python -m pytest backend/tests_mem/test_KFT8_putaran_pengaturan.py -n 0 -q"
 else
   run_gate "config_roundtrip (INV-CFG-08, tiap kunci tulis→baca tiga jalur)" "echo 'pasang mongomock-motor (lihat 03_LINGKUNGAN_UJI §3)'; exit 1"
+fi
+
+# ============ T-31/T-26 — kontrak pemenang sample dan PO bahan makloon (lingkungan B, tanpa backend & tanpa MongoDB asli) ============
+# INV-RND-KONTRAK-01, INV-RND-WARNA-01, INV-MKO-PO-01, INV-BELI-TUTUP-01: kontrak tidak pernah hilang diam-diam (masa berlaku lewat, server mati di
+# tengah ACC, handfeel), dan bahan makloon tidak dibeli dua kali. Di sini karena POC FASE F berhenti di TEST 5, sebelum bagian kontraknya. ±60 dtk.
+if python -c "import mongomock_motor" 2>/dev/null; then
+  run_gate "kontrak_pemenang (INV-RND-KONTRAK-01, INV-RND-WARNA-01)" "python -m pytest backend/tests_mem/test_T31_kontrak_pemenang.py backend/tests_mem/test_T31_warna_tegas_dan_kontrak.py backend/tests_mem/test_T31_warna_labdip_varian.py -n 0 -q"
+  run_gate "po_bahan_makloon (INV-MKO-PO-01, INV-BELI-TUTUP-01)" "python -m pytest backend/tests_mem/test_T26_po_bahan_makloon.py backend/tests_mem/test_T26_po_bahan_lanjut.py -n 0 -q"
+else
+  run_gate "kontrak_pemenang (INV-RND-KONTRAK-01, INV-RND-WARNA-01)" "echo 'pasang mongomock-motor (lihat 03_LINGKUNGAN_UJI §3)'; exit 1"
 fi
 
 # ============ RUNTIME (butuh backend + auth) ============

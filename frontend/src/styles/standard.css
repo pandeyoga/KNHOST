@@ -176,25 +176,30 @@
 .m-shell .kn-badge { font-size: var(--fs-14); line-height: var(--lh-14); padding: 3px 9px; }
 
 /* — Keadaan daftar baku (`components/EmptyState.jsx`, B4 §3.10): memuat · kosong · hasil saringan kosong · galat ·
-     tanpa izin. "Memuat" tidak pernah menulis "0"/"belum ada" (B1b UI-50); 403 tidak pernah tampil kosong (UI-49). — */
+     tanpa izin. "Memuat" tidak pernah menulis "0"/"belum ada" (B1b UI-50); 403 tidak pernah tampil kosong (UI-49).
+     SATU-SATUNYA tempat bentuk kosong diatur (INV-UI-19): di tabel, di kartu, dan di halaman rupanya sama; `-compact` hanya lebih kecil. — */
 .kn-empty {
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center;
-  padding: 24px 16px; color: var(--kn-text-2);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-align: center;
+  padding: 24px 16px; color: var(--kn-text-2); white-space: normal;
 }
-.kn-empty-compact { padding: 12px 8px; }
 .kn-empty-icon {
-  display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 999px;
-  background: var(--kn-neutral-soft); color: var(--kn-neutral);
+  display: inline-flex; align-items: center; justify-content: center; width: 48px; height: 48px; margin-bottom: 4px;
+  border: 1px solid var(--kn-tile); border-radius: 14px; background: var(--kn-action-soft); color: var(--kn-action);
 }
-.kn-empty-compact .kn-empty-icon { width: 32px; height: 32px; }
-.kn-empty.is-error .kn-empty-icon { background: var(--kn-danger-soft); color: var(--kn-danger-text); }
-.kn-empty.is-forbidden .kn-empty-icon { background: var(--kn-warning-soft); color: var(--kn-warning-text); }
-.kn-empty.is-loading .kn-empty-icon { background: var(--kn-action-soft); color: var(--kn-action); }
-.kn-empty-title { margin: 0; font-size: var(--fs-14); line-height: var(--lh-14); font-weight: 700; color: var(--kn-text); }
-.kn-empty-text { margin: 0; max-width: 340px; font-size: var(--fs-13); line-height: var(--lh-13); color: var(--kn-text-2); }
+.kn-empty.is-error .kn-empty-icon { border-color: transparent; background: var(--kn-danger-soft); color: var(--kn-danger-text); }
+.kn-empty.is-forbidden .kn-empty-icon { border-color: transparent; background: var(--kn-warning-soft); color: var(--kn-warning-text); }
+.kn-empty-title { margin: 0; max-width: 560px; font-size: var(--fs-16); line-height: var(--lh-16); font-weight: 700; color: var(--kn-text); }
+.kn-empty-text { margin: 0; max-width: 480px; font-size: var(--fs-13); line-height: var(--lh-13); color: var(--kn-text-2); }
 .kn-empty.is-error .kn-empty-title { color: var(--kn-danger-text); }
-.kn-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 4px; }
-.m-shell .kn-empty-title { font-size: var(--fs-16); line-height: var(--lh-16); }
+.kn-empty-compact { padding: 12px 8px; }
+.kn-empty-compact .kn-empty-icon { width: 36px; height: 36px; border-radius: 10px; }
+.kn-empty-compact .kn-empty-title { font-size: var(--fs-14); line-height: var(--lh-14); }
+/* Berdiri sendiri di halaman (bukan di dalam kartu, tabel, atau jendela): menggambar kartunya sendiri, tidak melayang di latar abu. */
+:is(#main-content, .m-shell main) .kn-empty:not(:is(.rt, .section-card, .kn-bagian, .form-section, .form-card, .kn-daftar, .kn-aturan, .m-card, .metric-card, .link-card, .kn-papan-kolom,
+  .m-sheet, .border, .bg-white, .tanya-layout, [role="dialog"]) .kn-empty, .border, .bg-white) {
+  min-height: 210px; background: var(--kn-surface); border: 1px solid var(--kn-line); border-radius: var(--r-lg); box-shadow: var(--kn-shadow-card);
+}
+.kn-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
 .m-shell .kn-empty-text { font-size: var(--fs-14); line-height: var(--lh-14); }
 
 /* — Kotak cari baku (satu implementasi `SearchBox`, ListPageParts) di bilah alat daftar gudang — */

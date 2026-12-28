@@ -30,7 +30,7 @@ export default function PutawayQueue({ rows, meta, loading, error, onRetry, onPa
   const paged = meta.skip > 0 || meta.truncated;
   return (
     <>
-      <ResponsiveTable testId="lp-queue-table" rows={rows} columns={columns} rowTestId={(r) => `lp-queue-${r.id}`}
+      <ResponsiveTable halaman={false} testId="lp-queue-table" rows={rows} columns={columns} rowTestId={(r) => `lp-queue-${r.id}`}
         what="antrean penempatan" loading={loading} error={error} onRetry={onRetry} activeKey={roll?.id}
         empty="Semua roll sudah ditempatkan ke bin."
         actions={(r) => (

@@ -341,6 +341,7 @@ async def lanjutkan_setujui(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict
 
 async def _jalankan(lk: Dict[str, Any]) -> Dict[str, Any]:
     from services import makloon_order_service as mos
+    from services import makloon_po_bahan as mpb
     from services import material_reservation_service as cadangan
     kunci = lk[saga.LOCK]
     n, isi, tambah = kunci["niat"], dict(kunci["niat"]["isi"]), []
@@ -349,11 +350,8 @@ async def _jalankan(lk: Dict[str, Any]) -> Dict[str, Any]:
         if minta.get("kind") == LAHIR:
             if minta.get("material_po"):
                 po = await mos.po_bahan_tertunda(lk, minta["material_po"], minta.get("by") or n["pelaku"])
-                if po.get("id"):
-                    isi.update({"po_id": po["id"], "po_number": po["po_number"]})
-                    tambah.append(baris_riwayat("material_po_created", f"PO bahan {po['po_number']} dibuat", n["pelaku"]))
-                else:
-                    tambah.append(baris_riwayat("material_po_failed", "PO bahan belum bisa dibuat otomatis. Buat PO bahannya di Pesanan Pembelian", n["pelaku"]))
+                isi.update(mpb.isian_order(lk, po, minta["material_po"]))
+                tambah.append(mpb.riwayat(po, n["pelaku"], minta["material_po"]))
             await cadangan.reserve_for_mko(lk, n["pelaku"])
             if isi.get("po_id"):   # aman diulang; di dalam kunci supaya ikut diteruskan bila prosesnya mati
                 await mos.taut_dokumen_order({**lk, "po_id": isi["po_id"]})

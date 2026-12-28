@@ -14,7 +14,7 @@ YANG DIHITUNG per berkas di `frontend/src` (tanpa `__tests__`, tanpa komentar)
   · `.includes(<x>)` yang argumennya berakhiran `role` (`.includes(role)`, `.includes(user?.role)`, `.includes(userRole)`);
   · `<x>role ===|!==|==|!= "<id peran>"` (dan kebalikannya) — 13 id peran bawaan dibaca dari `backend/role_registry.py`.
 DIKECUALIKAN: registry & rancangan menu (`config/roles.js`, `navMeta.js`, `navStructure.js`, `hubTabs.js`,
-`navigationConfig.js`), tombol masuk cepat (`components/LoginScreen.jsx`), tur panduan (`data/tourDefinitions.js`), dan
+`navigationConfig.js`), tombol masuk cepat (`config/akunContoh.js`), tur panduan (`data/tourDefinitions.js`), dan
 BARIS berpenanda `// tata-letak: <alasan>` (atau `/* tata-letak: <alasan> */`) — memilih tata letak/label, bukan wewenang.
 
 RATCHET: garis dasar `scripts/guardrails/baselines/role_gate_ui.json` — jumlah per berkas hanya boleh turun; berkas
@@ -42,7 +42,7 @@ NAME = "role_gate_ui"
 BE_REGISTRY = ROOT / "backend" / "role_registry.py"
 EXEMPT = {
     "config/roles.js", "config/navMeta.js", "config/navStructure.js", "config/hubTabs.js",
-    "config/navigationConfig.js", "components/LoginScreen.jsx", "data/tourDefinitions.js",
+    "config/navigationConfig.js", "config/akunContoh.js", "data/tourDefinitions.js",
 }
 MARKER = re.compile(r"(?://|/\*)\s*tata-letak:\s*\S")
 NOTE = ("Garis dasar ratchet INV-ROLE-02 (gerbang nama peran di layar: roleIs/roleSatisfies/roleRank, "

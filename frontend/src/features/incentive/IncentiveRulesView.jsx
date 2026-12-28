@@ -254,7 +254,7 @@ function BagianDefinisi({ canWrite, canConfigure, entity, pt }) {
         ) : rec?.all_pt ? (
           <p className="text-fs-13 text-kn-text-2" data-testid="ins-rec-all">{TEKS_PENCOCOKAN_SEMUA_PT}</p>
         ) : kosongBulan(rec) ? (
-          <p className="text-fs-13 text-kn-text-2" data-testid="ins-rec-empty">Belum ada omzet, kwitansi, atau kas masuk di {pt} pada {formatPeriod(bulan)}.</p>
+          <EmptyState compact testId="ins-rec-empty" title={`Belum ada omzet, kwitansi, atau kas masuk di ${pt} pada ${formatPeriod(bulan)}.`} />
         ) : (
           <div className="kn-aturan">
             <Cocokan testId="ins-rec-omzet" judul="Omzet dan buku besar" ok={om?.ok} selisih={om?.selisih} statusId="ins-rec-omzet-status"

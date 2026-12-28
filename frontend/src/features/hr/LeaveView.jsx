@@ -268,7 +268,7 @@ export default function LeaveView({ currentUser, selectedEntity }) {
           </ul>
           {loading ? <p className="mt-2 text-fs-13 text-kn-text-2">Memuat kalender…</p>
             : !Object.keys(leavesByDate).some((d) => d.startsWith(calMonth)) && (
-              <p className="mt-2 text-fs-13 text-kn-text-2" data-testid="leave-calendar-empty">Tidak ada cuti atau izin yang disetujui pada {formatPeriod(calMonth)}.</p>)}
+              <div className="mt-3"><EmptyState compact testId="leave-calendar-empty" title={`Tidak ada cuti atau izin yang disetujui pada ${formatPeriod(calMonth)}.`} /></div>)}
         </div>
       )}
 
