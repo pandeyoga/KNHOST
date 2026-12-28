@@ -388,7 +388,7 @@ async def warehouse_queues(scope, ids) -> List[Dict[str, Any]]:
                                                  "task_subtype": {"$ne": "sample_cut"}}, {"_id": 0}).sort("created_at", 1)]
     po = await _find("purchase_orders", {**sq_po, "status": {"$in": ["pending", "receiving"]}})
     samples = await _find("wms_tasks", {**sq, "task_subtype": "sample_cut", "status": {"$in": ["created", "picking"]}, "picked_qty": {"$in": [0, 0.0, None]}})
-    # F-10 — SO bertermin CBD/DP yang belum dibayar: baris diberi lencana "tertahan bayar" + kekurangannya.
+    # F-10 — SO bertermin CBD/DP yang belum dibayar: baris diberi lencana "tertahan bayar" atau "ditahan kredit" (C5), tanpa angka uang.
     from services.syarat_kirim import catatan_meja   # C5 — juga pelanggan yang menunggak
     tahan = await catatan_meja(t.get("order_id") for t in tasks if t.get("flow_type") == "outbound")
     tugas = [_row(ref_type="wms_task", ref_id=t["id"], number=t.get("number") or t.get("order_number") or t.get("po_number") or t.get("ref_number") or t["id"],

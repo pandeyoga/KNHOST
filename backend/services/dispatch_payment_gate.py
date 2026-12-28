@@ -217,9 +217,8 @@ async def evaluate(order: Dict[str, Any], cache: Optional[Dict] = None) -> Dict[
                                         and await _tunai_ditahan(order.get("entity_id") or "", cache)):
         pct = 100.0
     from services.customer_service import _order_grand_total   # PK-32 — nilai tagihan (+ tagihan tambahan)
-    grand = round(float(order.get("grand_total") or order.get("total_amount") or 0), 2)
-    if order.get("extra_billing_lines"):
-        grand = round(_order_grand_total({**order, "grand_total": grand}), 2)
+    nilai = order.get("total_amount") if order.get("grand_total") is None else order["grand_total"]   # nol = gratis, bukan belum terisi
+    grand = round(_order_grand_total({**order, "grand_total": nilai}), 2)
     paid_recorded = round(float(order.get("paid_total") or 0), 2)
     required = round(grand * pct / 100.0, 2)
     mode = await _mode(order.get("entity_id") or "", cache)

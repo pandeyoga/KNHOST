@@ -295,7 +295,7 @@ async def test_daftar_barang_keluar_menyebut_sebab_dan_jalannya(klien, db, siap)
         await lcs.dispatch_guard(oid, "wh_c5", "", tid)
     r = await klien.get("/api/outbound/tasks", headers=siap["h"])
     (t,) = [x for x in r.json() if x["id"] == tid]
-    assert t["held_reason"] == "Ditahan: pelanggan menunggak"
+    assert t["held_reason"] == "Menunggak"
     assert "Finance" in t["tahan_kirim"]["kalimat"] and "Rp" not in str(t["tahan_kirim"])
 
 
@@ -479,7 +479,7 @@ async def test_gudang_lain_tidak_melihat_dan_hp_membaca_sebab_yang_sama(klien, d
     assert r.status_code == 200 and (await klien.post(f"/api/sales-orders/{oid}/dispatch-payment-release/revoke", headers=siap["h_fin"], json={"reason": "transfernya batal"})).status_code == 200
     r = await klien.get("/api/wms/tasks", headers=siap["h_gudang"], params={"jenis": "keluar"})
     (t,) = [x for x in r.json() if x["order_id"] == oid]
-    assert t["held_reason"] == "Ditahan: belum dibayar" and "Finance" in t["tahan_kirim"]["kalimat"] and "1.000.000" not in r.text
+    assert t["held_reason"] == "Belum dibayar" and "Finance" in t["tahan_kirim"]["kalimat"] and "1.000.000" not in r.text
 
 
 @pytest.mark.parametrize("jalur", ["biasa", "sisa", "khusus"])
@@ -535,3 +535,21 @@ async def test_lunas_tepat_saat_pesanan_khusus_ditandai(klien, db, siap, monkeyp
     await od2.on_goods_received(od)
     so = await _so(db, oid)
     assert sekali and so["status"] == "confirmed" and len(await _tugas(db, oid)) == 1 and not so.get("tugas_tertahan")
+
+
+def test_yang_ditahan_kredit_tidak_disebut_bisa_dikonfirmasi():
+    from services.so_status import derive_stage_substatus
+    assert derive_stage_substatus({"status": "approved", "credit_hold": True})[1] == ["tahan_kredit"]
+
+
+async def test_nilai_nol_bukan_belum_terisi(klien, db, siap):
+    """Pesanan CBD yang seluruhnya gratis (nilai 0) tidak menunggu pembayaran; yang nilainya belum tersimpan tetap dinilai dari jumlah barangnya."""
+    from services import dispatch_payment_gate as dpg
+    _, _, oid = await _biasa(klien, db, siap, "CBD")
+    so = await _so(db, oid)
+    assert (await dpg.evaluate(so))["blocked"]
+    nol = await dpg.evaluate({**so, "grand_total": 0.0})
+    assert nol["grand_total"] == nol["required"] == 0 and not nol["blocked"]
+    for kosong in ({**so, "grand_total": None}, {k: v for k, v in so.items() if k != "grand_total"}):
+        st = await dpg.evaluate(kosong)
+        assert st["grand_total"] == so["total_amount"] and st["blocked"]

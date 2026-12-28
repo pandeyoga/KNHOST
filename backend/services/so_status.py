@@ -82,7 +82,7 @@ def derive_stage_substatus(order: Dict[str, Any]) -> Tuple[str, List[str]]:
     if (o.get("pay_hold") and o.get("status") == "approved") or tugas_menunggu:
         subs = [SUB_MENUNGGU_BAYAR, *[s for s in subs if s not in (SUB_MENUNGGU_BAYAR, "siap_confirm")]]
     if o.get("credit_hold") and (o.get("status") or "reserved") not in TANPA_TAHAN:
-        return stage, ["tahan_kredit", *[s for s in subs if s != "tahan_kredit"]]
+        return stage, ["tahan_kredit", *[s for s in subs if s not in ("tahan_kredit", "siap_confirm")]]   # C5 — ditahan ≠ "bisa di-confirm"
     return stage, subs
 
 

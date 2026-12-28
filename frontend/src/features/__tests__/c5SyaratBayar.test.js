@@ -13,7 +13,7 @@ import OrderCreditHold, { barangTertahan } from "../orders/OrderCreditHold";
 import { releaseView } from "../orders/OrderReleaseSummary";
 import { sebabBelumBolehKirim } from "../wms/outbound/sebabKirim";
 import { BarisBelumTurun, PitaBelumTurun, TahanKirimNote } from "../wms/outbound/TahanKirim";
-import { deriveStageSub } from "../../utils/soStatus";
+import { deriveStageSub, masaPesanBerjalan } from "../../utils/soStatus";
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 let root;
@@ -113,4 +113,11 @@ test("pita Barang Keluar: barang yang belum turun, bisa dibuka; tidak tampil bil
   expect((await mount(<PitaBelumTurun />)).textContent).toBe("");
   act(() => root.unmount()); document.body.innerHTML = "";
   expect((await mount(<BarisBelumTurun row={BARIS} hp />)).textContent).toContain("pesanan khusus");
+});
+
+test("masa pesan hanya disebut bila memang bisa habis", () => {
+  const o = { status: "reserved", reservation_expires_at: "2026-12-31T00:00:00+00:00" };
+  expect(masaPesanBerjalan(o)).toBe(true);
+  expect(masaPesanBerjalan({ ...o, tugas_tertahan: { sebab: ["bayar"] } })).toBe(false);   // barangnya sudah datang untuk pesanan ini
+  expect(masaPesanBerjalan({ ...o, status: "approved" })).toBe(false);
 });

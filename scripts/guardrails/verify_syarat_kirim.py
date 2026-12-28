@@ -41,7 +41,8 @@ PENERBIT = {
 }
 WAJIB: Dict[Tuple[str, str], Set[str]] = {
     ("services/so_lifecycle_service.py", "lepas_ke_gudang"): {"pastikan_lepas"},
-    ("services/fulfillment_status.py", "create_outbound_tasks_for_order"): {"tahan_tugas", "bereskan"},
+    ("services/fulfillment_status.py", "create_outbound_tasks_for_order"): {"tahan_tugas", "_tugas_beres"},
+    ("services/fulfillment_status.py", "_tugas_beres"): {"catat_tugas_gudang", "bereskan"},
     ("services/fulfillment_status.py", "lahirkan_tugas"): {"pastikan_tugas"},
     ("services/loading_check_service.py", "dispatch_guard"): {"pastikan_kirim"},
     ("services/terbit_sj.py", "terbitkan"): {"pastikan_kirim"},

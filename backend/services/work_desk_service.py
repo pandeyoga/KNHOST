@@ -1710,7 +1710,7 @@ async def warehouse_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     tasks = await db.wms_tasks.find(
         {**await saring_antrean(scope, "wms_tasks"), "flow_type": "outbound", "status": {"$in": ["pending", "created", "picking", "packing", "qc_pending"]}},
         {"_id": 0}).to_list(None)
-    # F-10 — SO bertermin CBD/DP yang belum dibayar: lencana "tertahan bayar" + kekurangannya.
+    # F-10 — SO bertermin CBD/DP yang belum dibayar: lencana "tertahan bayar" atau "ditahan kredit" (C5), tanpa angka uang.
     from services.syarat_kirim import catatan_meja   # C5 — juga pelanggan yang menunggak
     tahan = await catatan_meja(t.get("order_id") for t in tasks)
     queues.append(_queue(

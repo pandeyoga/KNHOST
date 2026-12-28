@@ -39,6 +39,8 @@ LANJUT, TERTAHAN = "lepas_lanjut", "tugas_tertahan"
 #: Yang dibaca orang gudang: sebab dan jalannya, tanpa angka uang.
 JUDUL = {BAYAR: "Belum dibayar", CONTOH: "Contoh belum dibayar", "TELAT": "Pelanggan menunggak", "LEWAT_PLAFON": "Batas kredit pelanggan terlampaui",
          "BLOKIR_MANUAL": "Pelanggan sedang diblokir", KREDIT: "Ditahan kredit"}
+#: Lencana di baris daftar: pendek supaya tidak terpotong di layar 1100 (sebab lengkapnya di rincian tugasnya).
+LENCANA = {BAYAR: "Belum dibayar", CONTOH: "Belum dibayar", "TELAT": "Menunggak", "LEWAT_PLAFON": "Lewat batas", "BLOKIR_MANUAL": "Diblokir", KREDIT: "Ditahan kredit"}
 KALIMAT = {
     BAYAR: "Pesanan ini belum dibayar sesuai syarat bayarnya. Tunggu Finance mencatat pembayarannya, atau minta Finance memberi izin kirim tanpa lunas.",
     CONTOH: "Pembayaran contoh ini belum disetujui Finance atau Admin Sample.",
@@ -279,7 +281,7 @@ async def tanda_kirim(order_ids: Iterable[str], holds: Optional[Dict[str, Any]] 
         sebab = ([BAYAR] if st["blocked"] else []) + ([KREDIT] if o.get("credit_hold") else [])
         if sebab:
             g = untuk_gudang(o, sebab)
-            out[o["id"]] = {**g, "label": f"Ditahan: {g['judul'][0].lower()}{g['judul'][1:]}", "sebagian": bool(o.get(TERTAHAN)), "bayar": st["blocked"]}
+            out[o["id"]] = {**g, "label": LENCANA[_kode_kredit(o)[0] if sebab[0] == KREDIT else sebab[0]], "sebagian": bool(o.get(TERTAHAN)), "bayar": st["blocked"]}
     return out
 
 
@@ -291,7 +293,7 @@ async def catatan_meja(order_ids: Iterable[str]) -> Dict[str, Dict[str, str]]:
     out = {}
     for oid, t in (await tanda_kirim(ids, holds)).items():
         out[oid] = {"lencana": "tertahan bayar", "catatan": f"tertahan bayar {holds[oid]['term_code'] or 'termin'}"} if t["bayar"] else {
-            "lencana": "ditahan kredit", "catatan": t["label"]}
+            "lencana": "ditahan kredit", "catatan": f"ditahan: {t['judul'].lower()}"}
     return out
 
 

@@ -933,7 +933,7 @@ async def _ke_gudang(so: Dict[str, Any]) -> None:
     from services.so_lifecycle_service import lepas_ke_gudang
     if so.get("status") in BELUM_DI_GUDANG:
         try:
-            with oleh_sistem("Barang pesanan khusus diterima gudang"):
+            with oleh_sistem("Dikonfirmasi otomatis: barang pesanan khusus diterima gudang"):
                 await lepas_ke_gudang(so["id"], PEMROSES, dari=BELUM_DI_GUDANG, catatan="special_order_to_warehouse",
                                       isian={"admin_verified": True})
             return

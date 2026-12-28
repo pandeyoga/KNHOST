@@ -12,6 +12,7 @@ import { CheckCircle2, Circle, Clock, Hourglass, Info, PauseCircle, XCircle } fr
 import { Kotak } from "../../components/Kotak";
 import StatusBadge from "../../components/StatusBadge";
 import { NOMINAL_MASK_RP, formatCurrency, isMasked } from "../../utils/formatters";
+import { masaPesanBerjalan } from "../../utils/soStatus";
 
 const PRE_RELEASE = ["reserved", "waiting_approval", "waiting_stock", "draft", "approved"];
 
@@ -106,7 +107,7 @@ export default function OrderReleaseSummary({ order }) {
         <Info size={11} className="mt-0.5 shrink-0" />
         Belum masuk gudang dan belum dikabarkan ke pelanggan sampai semua keputusan beres.
       </p>
-      {order.reservation_expires_at && (
+      {masaPesanBerjalan(order) && (
         <p data-testid="order-release-booking" className="mt-0.5 flex items-start gap-1 text-fs-12 font-semibold text-kn-warning-text">
           <Hourglass size={11} className="mt-0.5 shrink-0" /> Barang ditahan sampai {fmtWib(order.reservation_expires_at)} bila belum dilepas ke gudang
         </p>
