@@ -70,10 +70,11 @@ test("Retur terima & periksa: petugas gudang tanpa izin sales_return.view tetap 
 });
 
 test("Pelanggan tanpa sales: kontak, alamat, riwayat pesanan, dan siapa yang terakhir melayani; tanpa izin kartu hanya barisnya", async () => {
-  jawab({ "/customers/c1/360": { id: "c1", pic_name: "Pak Hendra", phone: "0813", addresses: [{ address: "Jl. Mangga 45", city: "Jakarta", is_primary: true }],
+  jawab({ "/customers/c1/360": { id: "c1", pic_name: "Pak Hendra", phone: "0813", addresses: [{ address: "Jl. Lama 1", city: "Bogor", is_primary: true, archived_at: "2026-01-01" }, { address: "Jl. Mangga 45", city: "Jakarta" }],
     stats: { total_orders: 6, lifetime_value: 22588765, last_order_date: "2026-12-23", last_order_number: "KSC/SO-72" }, order_history: [{ sales_name: "Budi" }] } });
   await mount(<PelangganRingkas id="c1" nama="Toko Kain" kota="Jakarta" perms={GUDANG.permissions} testPrefix="d" />);
   for (const x of ["Pak Hendra, 0813", "Jl. Mangga 45, Jakarta", "6 pesanan", "22.588.765", "KSC/SO-72", "Budi"]) expect(teks(q("d-customer-panel"))).toContain(x);
+  expect(teks(q("d-customer-panel"))).not.toContain("Jl. Lama 1");   // alamat yang diarsipkan tidak ditawarkan (`utils/alamatPelanggan`)
   mockGet.mockClear();
   await mount(<PelangganRingkas id="c1" nama="Toko Kain" kota="Bandung" perms={{}} testPrefix="tanpa" />);
   expect(mockGet).not.toHaveBeenCalled(); expect(teks(q("tanpa-customer-panel"))).toContain("Bandung");
