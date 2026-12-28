@@ -109,8 +109,9 @@ PAGAR_DI_KODE: Dict[Tuple[str, str], Pagar] = {
                                      "modal 'Minta dari PT lain' hanya bila can(internal_request.create)",
                                      salah_satu(("internal_request", "create")))
        for p in ("/internal-requests", "/internal-requests/meta")},
-    ("design-requests", "/sales-orders"): Pagar("features/design/DesignRequestsView.jsx", "if (!canCreate) return;",
-                                                "daftar pesanan hanya untuk pembuat permintaan (can design_request.create)",
+    ("design-requests", "/sales-orders"): Pagar("features/design/DesignRequestsView.jsx",
+                                                '{canCreate && <Button jenis="utama" icon={Plus} testId="dsr-create-button"',
+                                                "pesanan dicari di jendela Buat permintaan, yang hanya terbuka bila can(design_request.create)",
                                                 salah_satu(("design_request", "create"))),
     ("design-requests", "/design/reports/by-designer"): Pagar(
         "features/design/DesignRequestsView.jsx", 'const canReport = can(currentUser?.permissions, "design_request", "report") && canOpen("designer-kpi");',

@@ -172,7 +172,7 @@ async def task_pick_list(task_id: str, request: Request) -> Dict[str, Any]:
         rak = {b["bin_id"]: b["path"] for b in flatten_bins(await db.warehouses.find_one({"id": task.get("warehouse_id")}, {"_id": 0}) or {})}
         rolls = [{**r, "bin_code": r.get("bin_code") or r.get("location_code") or rak.get(r.get("bin_id"), "")} for r in rolls]
     from services import saringan_gudang as sg   # untuk siapa dan ke mana: rakitan yang sama dengan daftar barang keluar
-    (kirim,) = await sg.lengkapi_kirim([{k: task.get(k) for k in ("id", "order_id", "order_number", "rencana_id", "status", "product_name", "sku", "quantity",
+    (kirim,) = await sg.lengkapi_kirim([{k: task.get(k) for k in ("id", "order_id", "order_number", "rencana_id", "status", "product_id", "product_name", "sku", "quantity",
                                                                   "picked_qty", "unit", "warehouse_name", "entity_id")}])
     return {"task_id": task_id, "tugas": kirim, "order_id": task.get("order_id"), "unit": task.get("unit") or "",
             "rolls": [{**r, "picked": r["id"] in picked, "ditolak": ditolak.get(r["id"]), "qc": per_qc.get(r["id"], "")} for r in rolls], "qc": qc or None,

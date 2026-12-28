@@ -5,7 +5,8 @@ import { bentrok, perbaikiIsi, removePending, tetapKirim } from "../../../utils/
 import DuaHasil from "../../inspections/DuaHasil";
 import DecimalInput from "../../../components/DecimalInput";
 import { parseDecimal, tampilAngka } from "../../../utils/decimalInput";
-import { barisIsian, kolomIsian, terapkan } from "./isianAntrean";
+import PilihanLot, { pilihanLotLengkap } from "../../pos/PilihanLot";
+import { barisIsian, jawab, kolomIsian, pertanyaan, terapkan } from "./isianAntrean";
 
 /** "Buka" pada antrean kirim: isian aksi apa adanya. Bisa diperbaiki hanya bila server menolaknya; yang masih menunggu
  *  giliran tampil saja karena bisa terkirim sewaktu-waktu. */
@@ -13,6 +14,9 @@ export default function AntreanIsianModal({ item, onClose }) {
   const [nilai, setNilai] = useState({});
   const [buang, setBuang] = useState(new Set());
   const [err, setErr] = useState("");
+  const [pilih, setPilih] = useState({});
+  const tanya = pertanyaan(item);
+  const terjawab = Boolean(tanya) && pilihanLotLengkap(pilih);
   const bisa = Boolean(item.galat);
   const kolom = kolomIsian(item);
   const { baris } = barisIsian(item);
@@ -24,7 +28,8 @@ export default function AntreanIsianModal({ item, onClose }) {
     const kosong = sisa.flatMap((b) => b.kolom.filter((c) => c.ubah && !(parseDecimal(isi(c)) > 0)).map((c) => `${b.nama} (${c.label.toLowerCase()})`));
     if (kosong.length) { setErr(`Isi angka lebih dari 0: ${kosong.join(", ")}.`); return; }
     onClose();   // hasilnya tampil di daftar antrean: terkirim (hilang) atau berlabel lagi
-    perbaikiIsi(item.key, terapkan(item, nilai, buang));
+    const isiBaru = terapkan(item, nilai, buang);
+    perbaikiIsi(item.key, terjawab ? jawab(isiBaru, tanya, pilih) : isiBaru);
   };
   if (item.galat?.tercatat) {   // dua petugas mengerjakan barang yang sama: yang dipilih hasilnya, bukan isiannya
     const { ya, tidak } = bentrok(item);
@@ -48,10 +53,11 @@ export default function AntreanIsianModal({ item, onClose }) {
   return (
     <FormModal open onClose={onClose} size="sm" icon={ClipboardList} testId="antrean-isian" title={item.label || "Aksi belum terkirim"}
       subtitle={bisa ? "Perbaiki isiannya, lalu kirim lagi." : "Menunggu dikirim otomatis. Isian ini belum bisa diubah."}
-      onSubmit={bisa ? simpan : null} submitLabel="Simpan & kirim lagi" submitDisabled={!berubah || (baris.length > 0 && !sisa.length)}
+      onSubmit={bisa ? simpan : null} submitLabel="Simpan & kirim lagi" submitDisabled={!(berubah || terjawab) || (baris.length > 0 && !sisa.length)}
       error={err} cancelLabel="Tutup" submitTestId="antrean-isian-kirim" cancelTestId="antrean-isian-tutup">
       <div className="space-y-3">
         {item.galat && <div className="notice-bar danger" data-testid="antrean-isian-sebab">{item.galat.detail}</div>}
+        {tanya && <PilihanLot testId="antrean-pilihan" sebutan="Cara memenuhi" judul="Pilih cara memenuhinya, atau ubah jumlahnya di bawah." options={item.galat.opsi} value={pilih} onChange={setPilih} />}
         {kolom.map((c) => kotak(c))}
         {sisa.map((b) => (
           <div key={b.i} className="rounded-lg border border-kn-divider p-3 space-y-2" data-testid={`antrean-baris-${b.i}`}>

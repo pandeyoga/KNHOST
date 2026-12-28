@@ -3,6 +3,8 @@ from typing import Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
+from schemas import PersetujuanVersiIn
+
 
 class PerubahanBaris(BaseModel):
     """Satu baris pesanan yang diubah: jumlah, harga, diskon, hapus, atau ganti dengan barang/warna lain (`replace_with`)."""
@@ -30,5 +32,7 @@ class PermintaanPerubahanIn(BaseModel):
     other_city_rolls: Literal["", "lepas", "pegang"] = ""
     #: penanda isi pesanan yang dilihat pengusul (`change-context.version`); berbeda dengan isi sekarang = 409
     version: str = Field(default="", max_length=64)
+    #: orang TOKO yang setuju versi warnanya diganti atau dicampur (`services/versi_warna.py`)
+    versi_approval: Optional[PersetujuanVersiIn] = None
     reason_code: str = ""
     note: str = Field(default="", max_length=1000)

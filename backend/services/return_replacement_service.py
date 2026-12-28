@@ -289,6 +289,7 @@ async def create(ret: Dict[str, Any], items: List[Dict[str, Any]], request, acto
     """Isi pembuatan pengganti; pemanggilnya (`buat`) memegang kunci pesanan asal dan klaim returnya."""
     from routers.sales_orders import create_order
     from schemas import SalesOrderCreate
+    from services import versi_warna
     _periksa(ret)
     order = await db.sales_orders.find_one({"id": ret["order_id"]}, {"_id": 0}) or {}
     customer = await db.customers.find_one({"id": ret.get("customer_id")}, {"_id": 0}) or {}
@@ -335,7 +336,8 @@ async def create(ret: Dict[str, Any], items: List[Dict[str, Any]], request, acto
                                # Cek UI UAT v3 (S15) — SO asal "ambil sendiri": pengganti dulu gagal (tanggal ambil kosong).
                                pickup_date=(hari_ini() + timedelta(days=1)).isoformat() if method == "ambil" else "",
                                payment_term_code=term,
-                               lot_choice="split")   # G1-D — toko wajib satu lot: sisanya menunggu persetujuan toko
+                               lot_choice="split",   # G1-D — toko wajib satu lot: sisanya menunggu persetujuan toko
+                               versi_approval=versi_warna.penyetuju_asal(order))   # VP-3 — versinya sama dengan barang yang diretur
     # PLG-T10 (KP-5, Review Focus 2) — pengganti = LANJUTAN pesanan asal: penjaga pesanan tidak memeriksa PT pengelola
     # dan pemegang toko (toko yang sudah pindah PT/sales tetap mendapat penggantinya di PT pesanan asal).
     from services.customer_order_guard import PENGGANTI_RETUR, pesanan_lanjutan

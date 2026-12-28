@@ -2339,6 +2339,11 @@ Key Fields:
                            tarif{id, asal_tingkat (varian|artikel|kategori), asal_lingkup (pt|semua_pt), per_unit_amount,
                            margin_cap_pct, discount_*}|null, price_basis, acuan, price_bands, price_source_rules}
                           Pesanan lama diisi sekali oleh `bootstrap.backfill_so_line_commission_rule` (sumber "isi_awal").
+                        items[].versi_warna  int  VP-3 — nomor versi warnanya; hanya bila warna itu punya lebih dari satu versi
+  versi_approvals list VP-3 — kata toko soal versi warna: [{id "vera_", jenis (campur|ganti), product_ids, versi, product_name, approved_by,
+                       note, source, by, by_id, at, dicabut?{by, by_id, at, reason, pertahankan}}]. Hanya "campur" yang belum dicabut mengizinkan dua
+                       versi satu warna di satu pesanan. Satu penulis: `services/versi_warna.py` (INV-VP-03)
+  backorders   list    [{…, versi_wait}]  VP-3 — true = menunggu versi itu juga, tidak diisi sebagian
   allocations  list    [{warehouse_id, warehouse_name, warehouse_city, product_id, quantity}]
                         SNAPSHOT fulfillment (top-level, dipakai render dokumen)
   status       enum    (lihat lifecycle di atas)

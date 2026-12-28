@@ -122,7 +122,7 @@ GROUP_LEVEL_EXACT: frozenset = frozenset({
     "/api/process-recipes/forecast", "/api/makloon-orders/estimate",
     "/api/supplier-contracts/resolve", "/api/supplier-contracts/tariff-preview",
     "/api/uom-conversions/convert", "/api/uom-conversions/check-variance",
-    "/api/sales-orders/preview-allocation", "/api/sales-orders/preview-lots",
+    "/api/sales-orders/preview-allocation", "/api/sales-orders/preview-lots", "/api/sales-orders/preview-versi",
     "/api/sales-orders/preview-roll-reconcile",
     "/api/esign/verify",
     # L11 — Pusat Export: preview & job export hanya membaca data bisnis (job milik pengguna)

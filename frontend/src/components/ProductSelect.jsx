@@ -37,6 +37,7 @@ import FormModal from "./FormModal";
 import SearchInput from "./SearchInput";
 import ProductColorChip from "./ProductColorChip";
 import TitikWarna from "./TitikWarna";
+import { TandaVersi } from "./VersiWarna";   // VP-3
 import SupersedeHint from "./SupersedeHint";   // PREP-A — "SKU lama digantikan oleh …"
 import { supplierCodesLabel } from "../utils/productSearch";   // MD-08 — kode versi pemasok
 
@@ -144,7 +145,7 @@ function ProductPickerModal({ stage, selectedId, onClose, onPick, supplierId = "
             className={`flex min-h-touch w-full items-center gap-2 rounded-lg border px-3 py-2 text-left transition ${p.id === selectedId ? "border-kn-action bg-kn-action-soft" : "border-transparent hover:bg-kn-neutral-soft"}`}>
             {p.color ? <TitikWarna barang={p} ukuran={20} /> : <span className="h-5 w-5 shrink-0" />}
             <div className="min-w-0 flex-1">
-              <p className="truncate text-fs-13 font-semibold">{p.name} <span className="font-normal text-kn-text-2">{p.sku}</span></p>
+              <p className="truncate text-fs-13 font-semibold">{p.name} <span className="font-normal text-kn-text-2">{p.sku}</span><TandaVersi barang={p} testId={`product-select-versi-${p.id}`} className="ml-1.5" /></p>
               {p.ditemukan_lewat === "kode_lama" && (
                 <p data-testid={`product-select-kode-lama-${p.id}`} className="text-fs-12 text-kn-warning-text">
                   Ditemukan lewat kode lama {q.trim().toUpperCase()}. Kodenya sekarang {p.sku}.

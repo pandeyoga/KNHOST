@@ -147,6 +147,8 @@ async def build_catalogue(template_id: str, entity_id: str, soft_product_id: str
                             "message": f"Catalogue memakai {_yd(base_qty)} yard per warna — artikel ini bukan satuan "
                                        "yard (pakai sample standar/hanger)."})
     free = await _free_by_product([p["id"] for p in prods], entity_id, await warehouses_for("catalogue"))
+    from services.versi_warna import satu_versi   # VP-3 — satu warna satu potong, bukan satu potong per pemasok
+    prods = satu_versi(prods, free, base_qty - 0.0001, soft_product_id)
     avail = [p for p in prods if free.get(p["id"], 0) >= base_qty - 0.0001]
     if not avail:
         raise HTTPException(status_code=409, detail="Tidak ada warna artikel ini yang tersedia di lokasi catalogue badan usaha ini.")
