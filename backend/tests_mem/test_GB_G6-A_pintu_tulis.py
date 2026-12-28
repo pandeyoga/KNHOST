@@ -72,6 +72,8 @@ async def _pesanan_khusus(tulis: Penulis, db, d) -> str:
             {**barang, "source_type": "customer_reference", "request_types": ["handfeel"], "description": "Polos"}]})
     oid, barang1, barang2 = od.get("id", "-"), *[i["id"] for i in od.get("items") or [{"id": "-"}] * 2]
     await tulis("sales", "POST /api/special-orders/{order_id}/references", id=oid, files=BERKAS, data={"item_id": barang1})
+    kini = (await db.special_orders.find_one({"id": oid})).get("payment_term_code") or ""
+    await tulis("sales", "PUT /api/special-orders/{order_id}/syarat-bayar", {"payment_term_code": "", "dilihat": {"payment_term_code": kini}}, id=oid)
     await tulis("sales", "POST /api/special-orders/{order_id}/submit", id=oid)
     await tulis("sales", "POST /api/special-orders/{order_id}/redesign", {"item_id": barang1, "reason": "Motifnya diperbesar"}, id=oid)
     await db.special_orders.update_one({"id": oid}, {"$set": {"status": "in_development"}})

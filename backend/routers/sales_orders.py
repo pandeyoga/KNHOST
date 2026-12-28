@@ -110,20 +110,23 @@ NON_PPN_MIN_REASON_LETTERS = 10
 
 
 async def _periksa_tax_override(actor: Dict[str, Any], payload: SalesOrderCreate) -> "tuple[str, str]":
-    """PK-45 (TX-04, K-33) — pilihan pajak pesanan penjualan: "" (ikut PT) atau "non_ppn" (butuh izin + alasan).
+    """PK-45 (TX-04, K-33) — pilihan pajak pesanan penjualan: "" (ikut kartu toko, lalu PT), "non_ppn" (butuh izin + alasan), atau "ppn" (toko
+    bertanda tanpa PPN, tetapi pesanan ini memakai PPN; butuh izin yang sama).
 
     Satu pintu untuk semua pemakaian `tax_override` pesanan penjualan (perhitungan harga & dokumen pesanan).
     Mengembalikan `(mode, alasan)`; alasan hanya terisi bila mode "non_ppn"."""
     from input_rules import count_letters
     mode = (payload.tax_override or "").strip().lower()
-    if mode not in ("", "non_ppn"):
+    if mode not in ("", "non_ppn", "ppn"):
         raise HTTPException(status_code=400, detail="Pilihan pajak pesanan tidak dikenal.")
-    if mode != "non_ppn":
+    if not mode:
         return "", ""
     if not await has_permission(actor, "order", "tax_override"):
         raise HTTPException(status_code=403, detail=(
             "Anda belum punya akses untuk membuat pesanan tanpa PPN. "
             "Minta Admin menambahkan akses 'Pesanan Penjualan'."))
+    if mode == "ppn":
+        return mode, ""
     reason = (payload.tax_override_reason or "").strip()
     if count_letters(reason) < NON_PPN_MIN_REASON_LETTERS:
         raise HTTPException(status_code=400, detail=(
@@ -286,6 +289,11 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     # `DEFAULT_ENTITY_ID` hanya cadangan terakhir (skrip/seed di luar request).
     entity_id = (payload.entity_id or customer.get("entity_id")
                  or active_entity_or(DEFAULT_ENTITY_ID))
+    # PP-10 — pajak pesanan: pilihan di pesanannya, lalu kartu tokonya, lalu PT; tersimpan di pesanan dan tidak berubah lagi bersama kartunya.
+    from services import cara_bayar_toko as _cbt
+    pajak = {**{k: _pajak.get(k) or "" for k in ("tax_override", "tax_override_reason", "tax_override_by", "tax_source")}} if _pajak else \
+        await _cbt.pajak_pesanan(customer, entity_id, tax_mode, tax_reason, actor.get("name") or "")
+    tax_mode = pajak["tax_override"]
     from services import bs_penjualan as _bsp   # BSK — Pesanan BS / pesanan reguler diperiksa sebelum nomor & reservasi
     _pesanan_bs = await _bsp.periksa_pesanan(payload, customer, entity_id, products)   # BSK
     # PM-T2 — cara bayar & rekening tujuan (daftar induk PM-T1): diperiksa SEBELUM harga dihitung, nomor diambil, dan roll
@@ -482,12 +490,11 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     if not bool(await _cfg_value("sales.allow_partial_shipment", {"entity_id": entity_id})):
         _shipment_policy = "require_full_shipment"
     total_amount = pricing["total_amount"]            # GROSS = Σ subtotal (invarian)
-    # Term pembayaran: pilihan user → fallback default settings
-    term_code = (payload.payment_term_code or "").strip()
+    # Term pembayaran: pilihan user → cara bayar tokonya → bawaan PT (PP-10, `cara_bayar_toko.bawaan`)
+    term_code, termin_asal = (payload.payment_term_code or "").strip(), {"sumber": "dipilih", "catatan": ""}
     if not term_code:
-        # KF-T3 (KP-11) — termin bawaan PT pesanan (dulu dokumen grup dibaca langsung; nilai khusus PT diabaikan).
-        from services.config_service import default_payment_term_code
-        term_code = await default_payment_term_code(entity_id)
+        termin_asal = await _cbt.bawaan(customer, entity_id, khusus=bool(_od_own))
+        term_code = termin_asal["code"]
     # FASE E-4 (E4.3) — syarat bayar BERLAPIS: override badan usaha menang atas global.
     # Tanpa ini pesanan CV Kanda Suka bisa memakai net_days milik baris global.
     from services import entity_master_service as _ems
@@ -793,10 +800,10 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         # F6 — Faktur Pajak per-order + mode pajak efektif (ikut entitas atau override)
         "needs_tax_invoice": bool(getattr(payload, "needs_tax_invoice", False)),
         "tax_override": tax_mode,
-        "tax_override_reason": tax_reason,   # PK-45 (K-33) — terisi hanya bila tax_override == "non_ppn"
+        "tax_override_reason": pajak["tax_override_reason"],   # PK-45 (K-33) — terisi hanya bila tax_override == "non_ppn"
         # TX-T1 — pembuat pesanan tanpa PPN (melengkapi alasan PK-45) + potret aturan pajak saat pesanan dibuat (D3;
         # tidak pernah dihitung ulang — override/amandemen menghitung ulang DARI potret ini).
-        "tax_override_by": _pajak.get("tax_override_by") or ((actor.get("name") or "") if tax_mode else ""),
+        "tax_override_by": pajak["tax_override_by"], "tax_source": pajak.get("tax_source") or "",   # PP-10 — kartu_toko · pesanan · pt
         "tax_snapshot": pricing["tax_snapshot"],
         "tax_mode": "non_ppn" if not pricing["is_pkp"] else "ppn",
         # Term pembayaran
@@ -804,6 +811,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         "payment_term_name": term.get("name", term_code),
         # G1-F (SSOT-10) — potret hari termin saat pesanan dibuat: jatuh tempo tidak bergeser bila master berubah
         "payment_term_days": _ems.hari_termin_dari(term),
+        "payment_term_source": termin_asal["sumber"], "payment_term_note": termin_asal["catatan"],   # PP-10 — dari mana terminnya
         "payment_status": "pending",
         # PM-T2 — cara bayar, rekening tujuan + potretnya (D3); kode bayar lahir saat pesanan bayar-dulu dikonfirmasi.
         **tujuan_bayar, "payment_code": "",
@@ -923,7 +931,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         "has_backorder": has_backorder,
         "backorder_lines": len(backorders),
         "special_price_lines": special_count,
-        **({"tax_override": tax_mode, "tax_override_reason": tax_reason,
+        **({"tax_override": tax_mode, "tax_override_reason": pajak["tax_override_reason"],
             "tax_override_by": order["tax_override_by"]} if tax_mode else {}),
     })
     return {**strip_cost_fields(safe_doc(order), actor.get("role")), "pasokan": pasokan}

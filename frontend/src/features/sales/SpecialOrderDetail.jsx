@@ -8,6 +8,8 @@ import axios, { API } from "../../services/apiClient";
 import SpecialOrderChainPanel from "./SpecialOrderChainPanel";
 import SpecialOrderCustomerApprovalPanel from "./SpecialOrderCustomerApprovalPanel";
 import SpecialOrderPricingPanel from "./SpecialOrderPricingPanel";
+import SyaratBayarKhusus from "./SyaratBayarKhusus";
+import { terbitkanPesananKhusus } from "./terbitkanPesananKhusus";
 import SpecialOrderShippingPanel from "./SpecialOrderShippingPanel";
 import SpecialOrderFulfillmentPanel from "./SpecialOrderFulfillmentPanel";
 import SpecialOrderItemsPanel from "./SpecialOrderItemsPanel";
@@ -50,7 +52,7 @@ export default function SpecialOrderDetail({
   const refreshFull = async () => {
     try { const r = await axios.get(`${API}/special-orders/${order.id}`); onUpdate && onUpdate(r.data); } catch { /* biarkan tampilan lama */ }
   };
-  useEffect(() => { if (order?.id && !order.chain) refreshFull(); }, [order?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (order?.id && (!order.chain || !order.syarat_bayar)) refreshFull(); }, [order?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // FE-04 — izin efektif per aksi (server tetap memeriksa tingkat persetujuan & scope).
   const perms = currentUser?.permissions;
@@ -110,13 +112,9 @@ export default function SpecialOrderDetail({
     if (!ok) return;
     setLoading(true);
     try {
-      const res = await axios.post(
-        `${API}/special-orders/${order.id}/convert-to-so`,
-        {},
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-      onUpdate(res.data.special_order); refreshFull();
-      setOkMsg(`Pesanan penjualan ${res.data.sales_order?.number} sudah dibuat (${docStatus(res.data.sales_order?.status)}).`);
+      const res = await terbitkanPesananKhusus(order.id);
+      onUpdate(res.special_order); refreshFull();
+      setOkMsg(`Pesanan penjualan ${res.sales_order?.number} sudah dibuat (${docStatus(res.sales_order?.status)}).`);
       setError(null);
     } catch (e) {
       setError(apiErrorText(e, "Pesanan penjualan gagal dibuat."));
@@ -304,6 +302,7 @@ export default function SpecialOrderDetail({
         </div>
       )}
       <SpecialOrderChainPanel order={order} canEdit={can(perms, "order", "create")} canRoute={can(perms, "order", "approve")} ringkas={Boolean(lacak)} onChanged={refreshFull} />
+      <SyaratBayarKhusus order={order} bolehUbah={canTransition} onChanged={refreshFull} />
       {!["draft", "pending_approval"].includes(order.status) && (
         <div className="mt-3 grid gap-3">
           {/* G6-A — yang belum gilirannya tidak ditampilkan; tahap di atas sudah menyebut sedang menunggu siapa. */}

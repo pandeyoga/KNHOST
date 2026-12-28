@@ -2,7 +2,6 @@
 "_catatan": "Fungsi yang menulis kolom penting di luar pintunya. Hanya boleh menyusut.",
 "butir": {
 "antar_pt.status|services.interco_return_service._refresh_origin": "status",
-"barang.harga|services.config_impact_service._apply_plan": "price",
 "barang.harga|services.od_biaya_service._turunkan": "harga_pokok",
 "barang.harga|services.special_order_phase2._sync_item_skus": "harga_pokok, price",
 "barang.harga|services.special_order_phase2._sync_od_sku": "harga_pokok, price",
@@ -14,7 +13,6 @@
 "barang.tahap|services.rnd_spec_service.release_product": "lifecycle",
 "barang.tahap|services.special_order_link.repair_pr_lines": "lifecycle",
 "pesanan.nilai|routers.so_approvals._recompute_so_totals": "grand_total, items, total_amount",
-"pesanan.nilai|services.config_impact_service._apply_plan": "grand_total, items, total_amount",
 "pesanan.nilai|services.cutting_service.change_catalogue_soft": "grand_total, items, total_amount",
 "pesanan.nilai|services.sample_sale_service._reprice_order_line": "grand_total, items, total_amount",
 "pesanan.status|services.credit_gate._segarkan_tahap": "stage",

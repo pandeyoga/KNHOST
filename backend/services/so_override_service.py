@@ -38,7 +38,11 @@ HEADER_LABEL = {"shipping_address_id": "Alamat kirim", "fulfillment_method": "Ca
                 "delivery_date": "Tanggal kirim", "pickup_date": "Tanggal ambil",
                 "fulfillment_site_id": "Tempat ambil",   # G1-D — satu lokasi di kota pesanan
                 "payment_term_code": "Termin bayar", "payment_method_code": "Cara bayar",
-                "receiving_account_id": "Rekening tujuan", "notes": "Catatan"}
+                "receiving_account_id": "Rekening tujuan", "notes": "Catatan",
+                "tax_override": "PPN"}   # PP-10 — "" memakai PPN menurut aturan PT saat pesanan dibuat · "non_ppn" tanpa PPN
+LABEL_PPN = {"": "Memakai PPN", "non_ppn": "Tanpa PPN"}
+#: Isian pendamping `tax_override`; yang mengajukan diisi server.
+PAJAK_FIELDS = ("tax_override_reason", "tax_override_by")
 LABEL_CARA = {"kirim": "Dikirim", "ambil": "Ambil sendiri"}
 KIRIM_FIELDS = ("shipping_address_id", "fulfillment_method", "delivery_date", "pickup_date", "fulfillment_site_id")
 #: PM-T2 — dua field yang diperiksa BERSAMA (`payment_code_service.resolve_destination`, langkah 2–4 spesifikasi).
@@ -107,6 +111,31 @@ def _check_date(value: str, label: str) -> None:
         raise OverrideError(f"{label} tidak boleh di masa lalu.")
 
 
+async def _pajak_baru(order: Dict[str, Any], new: str, header: Dict[str, Any]) -> Dict[str, Any]:
+    """PP-10 (PG-1261) — pesanan diganti menjadi tanpa PPN atau kembali memakai PPN. Aturan pajaknya aturan PT SAAT PESANAN DIBUAT, bukan hari ini."""
+    from datetime import datetime
+
+    from input_rules import count_letters
+    from services import tax_config_service as tcs
+    from services.cara_bayar_toko import MIN_ALASAN_PPN
+    if new not in LABEL_PPN:
+        raise OverrideError("Pilihan pajak pesanan tidak dikenal.")
+    alasan = str(header.get("tax_override_reason") or "").strip()
+    oleh = {"tax_override_by": str(header.get("tax_override_by") or ""), "tax_source": "pesanan"}
+    if new:
+        if count_letters(alasan) < MIN_ALASAN_PPN:
+            raise OverrideError(f"Alasan pesanan tanpa PPN wajib diisi (minimal {MIN_ALASAN_PPN} huruf).")
+        return {**oleh, "tax_override_reason": alasan[:1000], "tax_mode": "non_ppn"}
+    try:
+        saat = datetime.fromisoformat(str(order.get("created_at") or ""))
+    except ValueError:
+        saat = None
+    aturan = await tcs.tax_settings(order.get("entity_id") or "", saat)
+    if not aturan["is_pkp"]:
+        raise OverrideError("PT pesanan ini bukan PKP, jadi pesanannya memang tanpa PPN.")
+    return {**oleh, "tax_override_reason": "", "tax_mode": "ppn", "tax_snapshot": tcs.potret(aturan)}
+
+
 async def _header(order: Dict[str, Any], header: Dict[str, Any], *,
                   can_loosen_term: bool = True) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
     patch: Dict[str, Any] = {}
@@ -145,6 +174,9 @@ async def _header(order: Dict[str, Any], header: Dict[str, Any], *,
             shown_old, shown_new = nama.get(old, ""), nama.get(new, "")
         elif f in ("delivery_date", "pickup_date"):
             _check_date(new, label)
+        elif f == "tax_override":
+            shown_old, shown_new = LABEL_PPN.get(old, old), LABEL_PPN.get(new, new)
+            patch.update(await _pajak_baru(order, new, header))
         elif f == "payment_term_code":
             from services import entity_master_service as ems
             term = await ems.resolve_row("payment-terms", new, order.get("entity_id") or "")
@@ -667,7 +699,7 @@ async def _terapkan(order_id: str, body: Dict[str, Any], actor: Dict[str, Any], 
     if any(d["blocked"] for d in dampak):
         raise OverrideError(" ".join(d["message"] for d in dampak if d["blocked"]))
     hitung_ulang = ganti_kota.tanda_lot_basi(order, kepala)
-    line_touch = bool(qty_plan or adds or price_changes or dampak or hitung_ulang or diskon is not None)
+    line_touch = bool(qty_plan or adds or price_changes or dampak or hitung_ulang or diskon is not None or "tax_override" in hdr_patch)
     baru = await _barang_baru(kepala, qty_plan, adds, actor)
     dropped_sp: List[Dict[str, Any]] = []
     # G1-D — isi yang sudah diubah orang lain sejak dibaca di sini → 409 dan kunci dilepas; `sesudah_klaim` membandingkannya

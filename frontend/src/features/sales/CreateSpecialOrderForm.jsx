@@ -17,6 +17,8 @@ import { withKey } from "../../utils/moneyRequest";
 import TokoPicker from "../crm/picker/TokoPicker";
 import PilihAlamatKirim from "../crm/alamat/PilihAlamatKirim";
 import { useEntityScope } from "../../context/EntityScopeContext";
+import useSyaratPesanan from "../../hooks/useSyaratPesanan";
+import { PajakPesanan, TerminPesanan } from "../pos/SyaratPesanan";
 import { BarangEditor, blankItem, Isian, itemProblems, susunBarang, WarnaMotifEditor } from "./SpecialOrderItemsEditor";
 import { lepasWarnaMilikLain } from "./WarnaDiminta";
 
@@ -52,6 +54,7 @@ export default function CreateSpecialOrderForm({ onCreated, onCancel }) {
   const [err, setErr] = useState("");
   const intent = useIntentKey("pesanan-khusus");
   const isi = (k, v) => setF((p) => ({ ...p, [k]: v }));
+  const syarat = useSyaratPesanan({ customerId: f.pelanggan?.id || "", entityId: selectedEntity, khusus: true });   // PP-10
   const { selesai } = useDrafOtomatis(kunci, f, { berisi: terisi(f) });
   const hidup = useRef(true);
   useEffect(() => { hidup.current = true; return () => { hidup.current = false; }; }, []);
@@ -84,8 +87,9 @@ export default function CreateSpecialOrderForm({ onCreated, onCancel }) {
   const banyakFoto = Object.values(foto).reduce((n, x) => n + x.length, 0);
 
   const simpan = async (ajukan) => {
+    if (syarat.kurang) { setErr(`${syarat.kurang}.`); return; }
     setBusy(true); setErr("");
-    const badan = susunPesanan(f, ajukan, templates);
+    const badan = { ...susunPesanan(f, ajukan, templates), ...syarat.kirim() };
     let pesanan;
     try {
       pesanan = (await intent.send(badan, (k) => axios.post(`${API}/special-orders`, badan, withKey({}, k)))).data;
@@ -135,6 +139,8 @@ export default function CreateSpecialOrderForm({ onCreated, onCancel }) {
                 <PilihAlamatKirim bolehNanti customer={f.pelanggan} value={f.alamat} onChange={(v) => isi("alamat", v)} onCustomer={(c) => isi("pelanggan", c)} testId="od-address" />
               </Isian>
             )}
+            {f.pelanggan && <TerminPesanan s={syarat} testId="od-termin" />}
+            {f.pelanggan && <div className="sm:col-span-2 empty:hidden"><PajakPesanan s={syarat} testId="od-ppn" /></div>}
             <Isian label="Arahan untuk pembuat" className="sm:col-span-2">
               <textarea className="textarea" rows={3} data-testid="od-arahan" value={f.arahan} onChange={(e) => isi("arahan", e.target.value)}
                 placeholder="mis. warna sedikit lebih tua dari contohnya. Ikut tercetak di surat ke pemasok." />

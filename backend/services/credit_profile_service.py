@@ -260,7 +260,8 @@ async def term_options(entity_id: str) -> List[Dict[str, Any]]:
     from services import entity_master_service as ems
     rows = await ems.effective_rows("payment-terms", entity_id)
     return [{"code": r.get("code"), "name": r.get("name") or r.get("code"), "net_days": r.get("net_days"),
-             "type": r.get("type") or ""} for r in rows if r.get("code")]
+             "type": r.get("type") or "", "dp_percent": r.get("dp_percent") or 0, "installment_count": r.get("installment_count") or 0}
+            for r in rows if r.get("code")]
 
 
 def _angka_sah(v: Any) -> bool:

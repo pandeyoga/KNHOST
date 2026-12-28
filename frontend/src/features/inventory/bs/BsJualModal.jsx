@@ -12,6 +12,8 @@
  * apa adanya lewat `apiErrorText`. Harga kosong memblokir Simpan di layar (server juga 409 `HARGA_BS_KOSONG`).
  */
 import { useEffect, useMemo, useRef, useState } from "react";
+import useSyaratPesanan from "../../../hooks/useSyaratPesanan";
+import { PajakPesanan, TerminPesanan } from "../../pos/SyaratPesanan";
 import { ShoppingCart } from "lucide-react";
 import FormModal from "../../../components/FormModal";
 import FilterChips from "../../../components/FilterChips";
@@ -62,8 +64,10 @@ export default function BsJualModal({ open, onClose, entityId = "", items = [], 
   const [tgl, setTgl] = useState("");
   const [galat, setGalat] = useState("");
   const [sibuk, setSibuk] = useState(false);
+  const [muatHarga, setMuatHarga] = useState(0);
   const kunci = useIntentKey("bsjual");
   const jalan = useRef(false);
+  const syarat = useSyaratPesanan({ customerId: toko?.id || "", entityId: pt, aktif: open && Boolean(pt) });   // PP-10 — termin & PPN menurut tokonya
 
   const idsKey = items.map((r) => r.id).join(",");
   const pidKey = [...new Set(items.map((r) => r.product_id))].join(",");
@@ -71,8 +75,8 @@ export default function BsJualModal({ open, onClose, entityId = "", items = [], 
     if (open) { setToko(null); setAlamat(""); setYard({}); setBayar({ method: "", account: "" }); setCara("kirim"); setTgl(""); setGalat(""); }
   }, [open, idsKey]);
 
-  // Harga muat ulang tiap pelanggan/barang berganti (harga per pelanggan → Daftar Harga PT).
-  const kunciHarga = toko && pt ? `${toko.id}|${pt}|${pidKey}` : "";
+  // Harga muat ulang tiap pelanggan/barang berganti (harga khusus → harga pelanggan → harga PT).
+  const kunciHarga = toko && pt ? `${toko.id}|${pt}|${pidKey}|${muatHarga}` : "";
   useEffect(() => {
     if (!open || !kunciHarga) return undefined;
     let batal = false;
@@ -90,7 +94,7 @@ export default function BsJualModal({ open, onClose, entityId = "", items = [], 
   const salahYard = grup.some((g) => g.rows.some((x) => x.salah));
   const adaKosong = grup.some((g) => kosong(g.product_id));
   const tglLalu = cara === "kirim" && tgl && tgl < todayWib();
-  const bisa = Boolean(pt) && items.length > 0 && Boolean(toko) && !alamatKurang && hargaSiap && !adaKosong && !salahYard && (cara === "kirim" || Boolean(tgl)) && !tglLalu;
+  const bisa = Boolean(pt) && items.length > 0 && Boolean(toko) && !alamatKurang && hargaSiap && !adaKosong && !salahYard && (cara === "kirim" || Boolean(tgl)) && !tglLalu && !syarat.kurang;
 
   async function simpan() {
     if (jalan.current) return;
@@ -109,18 +113,23 @@ export default function BsJualModal({ open, onClose, entityId = "", items = [], 
       customer_id: toko.id, shipping_address_id: cara === "kirim" ? alamat : "", shipment_policy: "allow_partial_shipment", entity_id: pt,
       order_discount_percent: 0, quality_class: "bs", order_type: "regular",
       fulfillment_method: cara, pickup_date: cara === "ambil" ? tgl : "", delivery_date: cara === "kirim" ? tgl : "",
+      ...syarat.kirim(),
       payment_method_code: bayar.method, receiving_account_id: bayar.method ? bayar.account : "",
       items: grup.map((g) => ({
         product_id: g.product_id, quantity: g.jumlah, unit: g.unit, discount_percent: 0,
         purchase_mode: "roll", roll_lines: g.rows.map((x) => ({ roll_id: x.r.id, take_qty: x.take })),
         rounding_choice: g.rows.some((x) => x.sebagian) ? "exact_cut" : "exact_whole", target_quantity: g.jumlah,
+        harga_dilihat: Number(hargaDari(g.product_id)?.harga || 0),   // PG-770 — berubah sesudah jendela dibuka → server menolak dan menyebutnya
       })),
     };
     jalan.current = true; setSibuk(true);
     try {
       const o = await kunci.send(payload, (k) => buatPesananBs(payload, k));
       onDone?.(o);
-    } catch (e) { setGalat(apiErrorText(e, "Pesanan BS belum bisa dibuat.")); } finally { jalan.current = false; setSibuk(false); }
+    } catch (e) {
+      if (e?.response?.data?.detail?.code === "HARGA_BERUBAH") setMuatHarga((n) => n + 1);   // harga barunya tampil; pemesannya menekan lagi
+      setGalat(apiErrorText(e, "Pesanan BS belum bisa dibuat."));
+    } finally { jalan.current = false; setSibuk(false); }
   }
 
   const ubahYard = (id, v) => setYard((y) => ({ ...y, [id]: v }));
@@ -173,8 +182,10 @@ export default function BsJualModal({ open, onClose, entityId = "", items = [], 
         <section className="grid gap-2" data-testid="bs-jual-langkah-3">
           <h3 className="text-fs-13 font-bold">3. Harga dan pembayaran</h3>
           <p className="rounded-md bg-kn-neutral-soft px-2.5 py-1.5 text-fs-13" data-testid="bs-jual-total">
-            Total <b>Rp {formatQty(total)}</b> <span className="text-fs-12 text-kn-text-2">(sebelum pajak; angka akhir ada di pesanan)</span>
+            Total <b>Rp {formatQty(total)}</b> <span className="text-fs-12 text-kn-text-2">({syarat.tanpaPpn ? "tanpa PPN" : "sebelum pajak; angka akhir ada di pesanan"})</span>
           </p>
+          {toko && <TerminPesanan s={syarat} testId="bs-jual-termin" />}
+          {toko && <PajakPesanan s={syarat} testId="bs-jual-ppn" />}
           {pt && <CheckoutPaymentDestination entityId={pt} value={bayar} onChange={setBayar} />}
           <FilterChips testId="bs-jual-cara" ariaLabel="Cara serah" value={cara} onChange={(k) => { setCara(k || "kirim"); setTgl(""); }} options={CARA} />
           <label className="grid gap-1 text-fs-12">{cara === "ambil" ? "Tanggal ambil (wajib)" : "Tanggal kirim (boleh kosong)"}

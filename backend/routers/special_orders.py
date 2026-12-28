@@ -6,10 +6,11 @@ Status flow aligned with sales_orders for consistency.
 import json
 import logging
 from typing import Any, Dict, Optional, Union
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 import penjaga_isian
 from db import db
+from services import simpan_usang
 from services import pintu_status
 from dependencies import has_permission, require_permission, audit, current_user
 from core_utils import new_id, now_iso, rupiah, safe_doc
@@ -121,6 +122,16 @@ class SpecialOrderCreate(BaseModel):
     arahan: str = Field(default="", description="Arahan untuk pembuat: ikut ke desain, R&D, sample, PO, dan suratnya")
     notes: str = Field(default="", description="Catatan internal: tidak pernah tercetak")
     submit_for_approval: bool = Field(default=False, description="Auto-submit if needs approval")
+    # PP-10 — kosong = ikut tokonya (`services/cara_bayar_toko.py`)
+    payment_term_code: str = Field(default="", description="Termin pesanan penjualannya")
+    tax_override: str = Field(default="", description="'' ikut toko · 'non_ppn' · 'ppn'")
+    tax_override_reason: str = Field(default="", description="Wajib bila non_ppn")
+
+
+class SyaratBayarIn(BaseModel):
+    payment_term_code: str = ""
+    tax_override: Optional[str] = None      # None = PPN-nya tidak diubah
+    tax_override_reason: str = ""
 
 
 class SpecialOrderApprove(BaseModel):
@@ -260,6 +271,10 @@ async def create_special_order(payload: SpecialOrderCreate, request: Request) ->
     entity_id = payload.entity_id or customer.get("entity_id") or ctx.active_entity_id
     from services.customer_order_guard import periksa_pelanggan_pesanan   # PLG-T10 (KP-5)
     await periksa_pelanggan_pesanan(customer, user, entity_id)
+    from routers.sales_orders import _periksa_tax_override
+    from services import special_order_bayar as bayar
+    pajak = await _periksa_tax_override(user, payload)
+    syarat = await bayar.potret(customer, entity_id, term_code=payload.payment_term_code, mode=pajak[0], alasan=pajak[1], pelaku=user.get("name") or "")
     items = []
     if payload.items:
         try:
@@ -325,6 +340,7 @@ async def create_special_order(payload: SpecialOrderCreate, request: Request) ->
         
         # Financial
         "total_amount": total_amount,
+        **syarat,   # PP-10 — termin dan PPN pesanan penjualannya, sudah terlihat sejak sekarang
         # KP-T4 — dari Aturan Persetujuan (dulu `> APPROVAL_THRESHOLD` Rp10 jt yang tidak menentukan apa pun).
         "requires_approval": bool(await aps.required_levels("special_order", entity_id, total_amount)),
         "approval_threshold": await aps.lowest_threshold("special_order", entity_id),
@@ -415,7 +431,25 @@ async def create_special_order(payload: SpecialOrderCreate, request: Request) ->
         {"number": order_number, "customer_id": payload.customer_id, "total_amount": total_amount}
     )
     
-    return special_order
+    return {**special_order, "syarat_bayar": await bayar.keadaan(special_order)}
+
+
+@router.put("/special-orders/{order_id}/syarat-bayar")
+async def ubah_syarat_bayar(order_id: str, payload: SyaratBayarIn, request: Request,
+                            dilihat: Optional[Dict[str, Any]] = Depends(simpan_usang.penanda)) -> Dict[str, Any]:
+    """PP-10 — ganti termin atau PPN pesanan khusus sebelum pesanan penjualannya lahir."""
+    user = await require_permission(request, "order", "update")
+    od = await _od_or_404(order_id, request)
+    from routers.sales_orders import _periksa_tax_override
+    from services import special_order_bayar as bayar
+    await simpan_usang.periksa(od, {"payment_term_code": payload.payment_term_code or od.get("payment_term_code") or ""}, dilihat, uang=("payment_term_code",),
+                               label={"payment_term_code": "Termin"})
+    mode, alasan = (None, "") if payload.tax_override is None else await _periksa_tax_override(user, payload)
+    if mode == "" and od.get("tax_source") == "pesanan" and od.get("tax_override"):   # melepas pilihan tanpa PPN memakai izin yang sama
+        await require_permission(request, "order", "tax_override")
+    isi = await bayar.ubah(od, term_code=payload.payment_term_code, mode=mode, alasan=alasan, pelaku=user)
+    await audit(user.get("name", ""), "special_order_terms_changed", "special_order", order_id, isi, before={k: od.get(k) for k in isi})
+    return await bayar.keadaan({**od, **isi})
 
 
 @router.get("/special-orders/{order_id}")
@@ -429,6 +463,8 @@ async def get_special_order(order_id: str, request: Request) -> Dict[str, Any]:
         raise HTTPException(status_code=404, detail="Special order tidak ditemukan")
     assert_entity_access(special_order, "special_orders", ctx)
     special_order["chain"] = await routing.chain_of(special_order)
+    from services import special_order_bayar as bayar
+    special_order["syarat_bayar"] = await bayar.keadaan(special_order)
     return await _with_names(special_order)
 
 
@@ -772,6 +808,9 @@ async def lock_price(order_id: str, payload: LockPriceBody, request: Request) ->
         raise denied([("od_pricing", "set_price")], note="Harga item tanpa induk diisi PIC Pesanan Khusus.")
     od = await _od_or_404(order_id, request)
     await _site_to_warehouse(payload, od)
+    from services import special_order_bayar as bayar
+    if not od.get("linked_sales_order_id") and not (od.get("pricing") or {}).get("locked"):   # PG-005, PG-023 — sebelum harganya terkunci
+        await bayar.periksa_kunci(od, float((od.get("pricing_input") or {}).get("total") or od.get("total_amount") or 0))
     try:
         pricing = await p2.lock_price(od, {**payload.model_dump(), "_may_set_price": may_set}, user)
     except p2.ODError as exc:
@@ -782,14 +821,16 @@ async def lock_price(order_id: str, payload: LockPriceBody, request: Request) ->
     # Fase 4 — SO hasil OD lahir otomatis (harga final) agar barang PO nanti langsung direservasi & Surat Jalan lahir.
     # UAT 24 Okt (P2.1) — SO lahir SAAT KUNCI (bukan menunggu pengadaan): sales langsung bisa mengajukan harga nego
     # lewat mekanisme harga khusus SO sebelum PO terbit.
+    gagal = ""
     linked = await db.special_orders.find_one({"id": order_id}, {"_id": 0, "linked_sales_order_id": 1}) or {}
     if not linked.get("linked_sales_order_id"):
         try:
             await convert_special_order_to_so(order_id, request)
-        except HTTPException as exc:
-            await db.special_orders.update_one({"id": order_id}, {"$set": {"shipping_error": f"SO otomatis gagal: {exc.detail}"}})
+        except HTTPException as exc:   # harga tetap terkunci; sebabnya dikatakan ke penguncinya, bukan dijawab berhasil
+            gagal = bayar.kalimat(exc.detail)
+            await db.special_orders.update_one({"id": order_id}, {"$set": {"shipping_error": f"Pesanan penjualan belum terbentuk. {gagal}"}})
     await perkiraan.segarkan(order_id)
-    return {"pricing": pricing, "special_order": await _fresh(order_id)}
+    return {"pricing": pricing, "special_order": await _fresh(order_id), "pesanan_gagal": gagal}
 
 
 @router.post("/special-orders/{order_id}/procure")
@@ -1613,6 +1654,7 @@ async def convert_special_order_to_so(order_id: str, request: Request) -> Dict[s
         confirm_mixed_lot=True,       # item custom (per baris) — lewati gate mixed-lot
         lot_choice="split",           # G1-D — toko wajib satu lot: lot terbesar dulu, sisanya menunggu persetujuan toko
         source_special_order_id=order_id,
+        payment_term_code=so.get("payment_term_code") or "",   # PP-10 — kosong (pesanan khusus lama): diambil dari tokonya saat ini
         sales_name=so.get("created_by", "Sales"),
         delivery_date=(await perkiraan.hitung(so))["tanggal"],   # G6-A — sales & gudang melihat tanggal yang sama
     )
@@ -1628,13 +1670,15 @@ async def convert_special_order_to_so(order_id: str, request: Request) -> Dict[s
     from routers.sales_orders import create_order as _create_sales_order
     from services.customer_order_guard import KONVERSI_PESANAN_KHUSUS, pesanan_lanjutan   # PLG-T10 — lanjutan OD
     try:
-        with pesanan_lanjutan(KONVERSI_PESANAN_KHUSUS):
+        from services import special_order_bayar as bayar
+        with pesanan_lanjutan(KONVERSI_PESANAN_KHUSUS, bayar.warisan(so)):
             sales_order = await _create_sales_order(so_payload, request)
     except Exception:
         await _saga.release("special_orders", order_id, lk[_saga.LOCK]["token"])   # SO belum lahir → aman dilepas
         raise
     from services.special_order_service import tautkan_pesanan
     await tautkan_pesanan(lk, lk[_saga.LOCK]["niat"], sales_order)
+    await db.special_orders.update_one({"id": order_id, "shipping_error": {"$regex": "^Pesanan penjualan belum terbentuk"}}, {"$set": {"shipping_error": ""}})
 
     so_updated = await db.special_orders.find_one({"id": order_id}, {"_id": 0})
     return {"special_order": safe_doc(so_updated), "sales_order": sales_order}

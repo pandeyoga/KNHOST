@@ -33,8 +33,8 @@ import { useEffectivePrices, pickPrice, sourceMeta } from "../../hooks/useEffect
 import { useKirim } from "../../hooks/useKirim";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import { canSeeSourcing } from "../../utils/sourcingVisibility";
-import { can } from "../../config/roles";
-import { NON_PPN_MIN_LETTERS, countLetters } from "./CheckoutNonPpn";
+import useSyaratPesanan from "../../hooks/useSyaratPesanan";
+import { TerminPesanan } from "./SyaratPesanan";
 import { apiErrorText } from "../../utils/apiError";
 import { alamatSiapKirim, alamatUtama } from "../../utils/alamatPelanggan";   // G2-A — alamat diminta di langkah kirim
 import { INTERNAL_REQUEST_REASON } from "../../components/FulfillmentInfo";
@@ -60,7 +60,6 @@ export default function CheckoutDrawer({
   // FASE E-3 (user story 7) — pesanan WAJIB lahir di satu badan usaha.
   const { canWrite, writeBlockHint } = useEntityScope();
   const [orderDiscount, setOrderDiscount] = useState(0);
-  const [paymentTerm, setPaymentTerm] = useState("");
   // PM-T2 — cara bayar + rekening tujuan (daftar induk PM-T1 · rekening penerimaan PT pesanan).
   const [payDest, setPayDest] = useState({ method: "", account: "" });
   const payMethodRequired = Boolean(settings?.payment?.wajib_cara_bayar_di_pesanan);
@@ -76,9 +75,6 @@ export default function CheckoutDrawer({
   // tetap "Kredit Tertahan" (pesan izin menyuruh menekan Buat Sales Order lagi, tetapi tombolnya mati). Naikkan = muat ulang.
   const [creditTick, setCreditTick] = useState(0);
   const [needsTaxInvoice, setNeedsTaxInvoice] = useState(false);  // F6 — minta Faktur Pajak
-  // TX-T1 (K-33) — pesanan tanpa PPN: hanya pemegang izin `order.tax_override` di PT PKP, wajib beralasan (PK-45).
-  const [nonPpn, setNonPpn] = useState(false);
-  const [nonPpnReason, setNonPpnReason] = useState("");
   const [fulfillmentMethod, setFulfillmentMethod] = useState("kirim");  // kirim | ambil (Order Pengambilan)
   const [pickupDate, setPickupDate] = useState("");
   const [pickupPilih, setPickupPilih] = useState("");
@@ -105,8 +101,6 @@ export default function CheckoutDrawer({
   const mixedCart = cart.some((it) => it.is_sample) && cart.some((it) => !it.is_sample);
   const [sampleBilling, setSampleBilling] = useState("");   // "free" | "paid"
 
-  const defaultTerm = settings?.finance?.default_payment_term_code || "";
-  useEffect(() => { if (!paymentTerm && defaultTerm) setPaymentTerm(defaultTerm); }, [defaultTerm]); // eslint-disable-line
   useEffect(() => { if (open) { setStep(1); setGalat(""); setSpReq({}); setSampleBilling(""); setQcReq({ mode: "none", pct: 10 }); setPayDest({ method: "", account: "" }); setLotPilih({}); setKiriman(null); setKurir(KURIR_KOSONG); setOngkir(ONGKIR_KOSONG); } }, [open]);
   // isi keranjang berubah → pembagian lama tidak berlaku lagi
   useEffect(() => { setKiriman(null); }, [cart]);
@@ -122,6 +116,9 @@ export default function CheckoutDrawer({
   const allowItemDiscount = false;
   const allowOrderDiscount = false;
   const entityFor = selectedEntity && selectedEntity !== "all" ? selectedEntity : (selectedCustomer?.entity_id || "");
+  // PP-10 — termin dan PPN menurut tokonya (dulu termin bawaan PT, dan "tanpa PPN" hanya diketik per pesanan).
+  const syarat = useSyaratPesanan({ customerId: selectedCustomer?.id || "", entityId: entityFor, aktif: open });
+  const paymentTerm = syarat.kode || settings?.finance?.default_payment_term_code || "";
 
   // F1b — harga EFEKTIF per pelanggan dalam SATU panggilan (harga khusus → pelanggan →
   // PT → umum). `pickPrice` per baris menghormati qty minimum aturan harga khusus,
@@ -202,13 +199,11 @@ export default function CheckoutDrawer({
     // Harga dasar = harga EFEKTIF pelanggan (pelanggan → PT → umum), bukan harga umum saja.
     const basePrice = sp ? Number(sp.price) : (item.product.price || 0);
     const scaled = Math.round(basePrice * factor * 100) / 100;
-    const price = sp && sp.has_special ? Number(sp.price) : scaled;
-    return { ...item, product: { ...item.product, price } };
+    return { ...item, product: { ...item.product, price: scaled } };   // PG-040 — harga khusus juga ikut isi satuannya
   });
   const ptPkp = settings?.tax?.is_pkp !== false;
-  const canNonPpn = ptPkp && !sampleMode && can(user?.permissions, "order", "tax_override");
-  const nonPpnOn = canNonPpn && nonPpn;
-  const nonPpnInvalid = nonPpnOn && countLetters(nonPpnReason) < NON_PPN_MIN_LETTERS;
+  const nonPpnOn = ptPkp && syarat.tanpaPpn;
+  const nonPpnInvalid = syarat.alasanKurang;
   const p = useMemo(() => computeOrderPreview(cartPriced, orderDiscount, settings, nonPpnOn ? { taxOverride: "non_ppn" } : {}),
     [cartPriced, orderDiscount, settings, nonPpnOn]);
   // Total BILA harga khusus disetujui (dua total berlabel — tidak ada satu angka yang bisa disangka final).
@@ -257,14 +252,7 @@ export default function CheckoutDrawer({
     .map((l) => ({ ...l, unit: stockCart.find((i) => i.product.id === l.product_id)?.product.base_unit || "" })) : [];
   const lotInvalid = requiresLotChoice && !(pilihanLotLengkap(lotPilih) && lotPlan.options.some((o) => o.key === lotPilih.key));
   const creditBlocked = gateBlocked(credit);   // CR-T3 — hasil akhir gerbang (izin kredit / bayar dulu sudah dihitung)
-  // CR-T3 — "Termin Pembayaran" hanya memuat termin yang diizinkan profil kredit pelanggan (kosong = semua termin PT).
-  const allowedTerms = credit?.gate?.allowed_term_codes || [];
-  const termOptions = allowedTerms.length ? paymentTerms.filter((t) => allowedTerms.includes(t.code)) : paymentTerms;
-  useEffect(() => {
-    if (!allowedTerms.length || allowedTerms.includes(paymentTerm)) return;
-    const pick = allowedTerms.includes(credit?.gate?.default_term_code) ? credit.gate.default_term_code : allowedTerms[0];
-    if (pick) setPaymentTerm(pick);
-  }, [allowedTerms.join(","), paymentTerm]); // eslint-disable-line
+  const termOptions = syarat.pilihan.length ? syarat.pilihan : paymentTerms;   // hanya yang diizinkan untuk pelanggan ini
 
   const updateQty = (id, q) => setCart(cart.map((it) => it.product.id === id ? { ...it, quantity: it.is_sample ? clampSampleQty(it.product, q, it.sample_kind) : it.purchase_mode === "roll" ? it.quantity : (Number(q) || 0) } : it));
   const updateDiscount = (id, d) => setCart(cart.map((it) => it.product.id === id ? { ...it, discount_percent: Math.max(0, Math.min(100, Number(d) || 0)) } : it));
@@ -293,12 +281,11 @@ export default function CheckoutDrawer({
   const doSubmit = (confirmMixed) => {
     setShowMixedConfirm(false);
     return kirim(() => onSubmitOrder({
-      order_discount_percent: 0, payment_term_code: paymentTerm,
+      order_discount_percent: 0, ...syarat.kirim(),
       payment_method_code: payDest.method, receiving_account_id: payDest.method ? payDest.account : "",
       allow_backorder: allowBackorder, special_prices: linePrices, special_requests: spReq, confirm_mixed_lot: !!confirmMixed, ...qcPayload(qcReq),
       needs_tax_invoice: p.isPkp !== false ? needsTaxInvoice : false,
-      tax_override: nonPpnOn ? "non_ppn" : "",
-      tax_override_reason: nonPpnOn ? nonPpnReason.trim() : "",
+      harga_tampil: Object.fromEntries(cartPriced.map((i) => [i.product.id, Number(i.product.price || 0)])),
       fulfillment_method: fulfillmentMethod,
       pickup_date: fulfillmentMethod === "ambil" ? pickupDate : "",
       fulfillment_site_id: lokasiAmbil,
@@ -506,17 +493,15 @@ export default function CheckoutDrawer({
                   onUpdateSample={updateSample}
                   onToggleSample={toggleSample}
                   sampleBilling={sampleBilling}
+                  customerId={selectedCustomer?.id || ""}
+                  entityId={entityFor && entityFor !== "all" ? entityFor : ""}
                 />
               ))}
 
               {cart.length > 0 && (
                 <Kotak judul="Pembayaran" kelasIsi="grid gap-3">
-                  <label className="block">
-                    <span className="field-label">Termin pembayaran</span>
-                    <KNSelect data-testid="payment-term-select" className="field" value={paymentTerm} onValueChange={setPaymentTerm}
-                      options={termOptions.length === 0 ? [{ value: "", label: "Bawaan" }] : termOptions.map((t) => ({ value: t.code, label: t.name }))} />
-                    {allowedTerms.length > 0 && <span className="mt-0.5 block text-fs-12 text-kn-text-2" data-testid="payment-term-allowed-note">Hanya termin yang diizinkan untuk pelanggan ini.</span>}
-                  </label>
+                  <TerminPesanan s={syarat} options={termOptions.length ? termOptions.map((t) => ({ value: t.code, label: t.name })) : undefined} />
+                  {(credit?.gate?.allowed_term_codes || []).length > 0 && <span className="-mt-2 block text-fs-12 text-kn-text-2" data-testid="payment-term-allowed-note">Hanya termin yang diizinkan untuk pelanggan ini.</span>}
                   <CheckoutPaymentDestination entityId={entityFor} value={payDest} onChange={setPayDest} required={payMethodRequired} />
                   {allowOrderDiscount && (
                     <label className="block">
@@ -580,14 +565,14 @@ export default function CheckoutDrawer({
               setSelectedAddress={setSelectedAddress} setSelectedCustomer={setSelectedCustomer}
               p={p} cart={cart} pricedCart={cartPriced} paymentTerm={paymentTerm}
               needsTaxInvoice={needsTaxInvoice} setNeedsTaxInvoice={setNeedsTaxInvoice}
-              nonPpn={canNonPpn ? { on: nonPpn, setOn: setNonPpn, reason: nonPpnReason, setReason: setNonPpnReason } : null}
+              syarat={syarat}
               credit={credit} creditBlocked={creditBlocked} entityId={entityFor && entityFor !== "all" ? entityFor : ""}
               onRecheckCredit={() => setCreditTick((t) => t + 1)}
               hasBackorderLine={hasBackorderLine} allowBackorder={allowBackorder} barisKurang={barisKurang}
               requiresLotConfirmation={requiresLotConfirmation} mixedLotLines={mixedLotLines}
               spReq={spReq} requestedGrand={pReq?.grand ?? null}
               sampleCount={sampleCount} sampleMode={sampleMode} sampleBilling={sampleBilling}
-              termInfo={paymentTerms.find((t) => t.code === paymentTerm) || null}
+              termInfo={termOptions.find((t) => t.code === paymentTerm) || null}
               kirim={{ kurir, setKurir, ongkir, setOngkir, ekspedisi, barang: barangKiriman, kiriman, setKiriman, kurang: kurangPecah,
                 bisaPecah: !sampleMode && cart.length > 0, gabung: () => setKiriman(null),
                 mulai: () => setKiriman(mulaiPecah(barangKiriman, { cara: fulfillmentMethod, address_id: selectedAddress, lokasi_ambil: lokasiAmbil,

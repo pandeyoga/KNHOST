@@ -34,7 +34,9 @@ import TaxInvoices from "../finance/TaxInvoices";
 // eslint-disable-next-line import/first
 import CustomerTaxSection, { taxIdWarning, taxProfileFromForm, taxFormFromProfile } from "../crm/CustomerTaxSection";
 // eslint-disable-next-line import/first
-import CheckoutNonPpn from "../pos/CheckoutNonPpn";
+import useSyaratPesanan from "../../hooks/useSyaratPesanan";
+// eslint-disable-next-line import/first
+import { PajakPesanan } from "../pos/SyaratPesanan";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
@@ -176,22 +178,42 @@ test("Form pelanggan › Data pajak: NPWP/NIK, peringatan bentuk tanpa menghalan
 
 // ── Checkout: pesanan tanpa PPN (U11 layar) ─────────────────────────────────────────────────────────────────────────
 function NonPpnHost({ onState }) {
-  const [on, setOn] = React.useState(false);
-  const [reason, setReason] = React.useState("");
-  React.useEffect(() => { onState && onState({ on, reason }); }, [on, reason, onState]);
-  return <CheckoutNonPpn value={{ on, setOn, reason, setReason }} />;
+  const syarat = useSyaratPesanan({ customerId: "c1", entityId: "ent_ksc" });
+  React.useEffect(() => { onState?.(syarat); });
+  return <PajakPesanan s={syarat} />;
 }
+const syaratToko = (ppn) => ({ "/customers/c1/syarat-pesanan": { termin: { code: "NET30", name: "Tempo 30", sumber: "kartu_toko", sumber_label: "kartu toko", catatan: "" }, pilihan: [], uang_muka_wajib: 0, ppn } });
 
 test("Checkout: sakelar Pesanan tanpa PPN + alasan wajib; pratinjau tanpa PPN", async () => {
-  await mount(<NonPpnHost />);
+  let s = null;
+  routeGet(syaratToko({ pkp: true, boleh_ubah: true, tanpa_ppn: false, alasan: "" }));
+  await mount(<NonPpnHost onState={(x) => { s = x; }} />);
   expect(q("checkout-non-ppn-reason")).toBeNull();
   await click(q("checkout-non-ppn-toggle"));
   expect(q("checkout-non-ppn-reason")).not.toBeNull();
-  expect(q("checkout-non-ppn-hint").textContent).toMatch(/minimal 10 huruf/);
+  expect(q("checkout-non-ppn-hint").textContent).toMatch(/minimal 10 huruf/i);
+  expect([s.kurang, s.kirim().tax_override]).toEqual(["Isi alasan tanpa PPN", "non_ppn"]);
   const p = computeOrderPreview([item(1_200_000, 10)], 0, { tax: TAX }, { taxOverride: "non_ppn" });
   expect([p.ppn, p.grand, p.isPkp]).toEqual([0, 12_000_000, false]);
-  // tanpa izin: pemanggil tidak mengirim `value` → tidak tampil
+  // tanpa izin → tidak tampil
   document.body.innerHTML = "";
-  await mount(<CheckoutNonPpn value={null} />);
+  routeGet(syaratToko({ pkp: true, boleh_ubah: false, tanpa_ppn: false, alasan: "" }));
+  await mount(<NonPpnHost />);
   expect(q("checkout-non-ppn")).toBeNull();
+});
+
+test("PP-10: toko bertanda tanpa PPN langsung tercentang beserta alasannya, dan yang tanpa izin tidak bisa melepasnya", async () => {
+  let s = null;
+  routeGet(syaratToko({ pkp: true, boleh_ubah: false, tanpa_ppn: true, alasan: "kawasan berikat" }));
+  await mount(<NonPpnHost onState={(x) => { s = x; }} />);
+  expect(q("checkout-non-ppn-toggle").checked).toBe(true);
+  expect(q("checkout-non-ppn-toggle").disabled).toBe(true);
+  expect(q("checkout-non-ppn").textContent).toMatch(/kawasan berikat/);
+  expect([s.tanpaPpn, s.kurang, s.kirim().tax_override]).toEqual([true, "", ""]);   // "" = server membaca kartu tokonya sendiri
+});
+
+test("PP-10: tanda tanpa PPN di form pelanggan ikut terkirim walau penyimpannya tidak berizin mengubahnya", () => {
+  const f = taxFormFromProfile({ tanpa_ppn: true, tanpa_ppn_alasan: "kawasan berikat" });
+  expect(taxProfileFromForm(f)).toMatchObject({ tanpa_ppn: true, tanpa_ppn_alasan: "kawasan berikat" });
+  expect(taxProfileFromForm(taxFormFromProfile(null))).not.toHaveProperty("tanpa_ppn");
 });
