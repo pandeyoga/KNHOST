@@ -397,8 +397,9 @@ async def get_untagged(request: Request, warehouse_id: Optional[str] = None,
     if q.strip():
         from pagination import search_pattern
         from services.cari_dokumen import id_barang
+        from services.field_visibility import pelaku_boleh_lihat
         rx = {"$regex": search_pattern(q), "$options": "i"}
-        cari = {"$or": [{"roll_no": rx}, {"lot": rx}, {"product_id": {"$in": await id_barang(q)}}]}
+        cari = {"$or": [{"roll_no": rx}, *([{"lot": rx}] if await pelaku_boleh_lihat("lot") else []), {"product_id": {"$in": await id_barang(q)}}]}
     rolls = await plan.attach_sources(await rfid.untagged_rolls(scope, wh, limit=lim, skip=sk, cari=cari))
     return {"count": len(rolls), "rolls": rolls,
             **window_meta(await rfid.count_untagged_rolls(scope, wh, cari), len(rolls), sk, lim)}

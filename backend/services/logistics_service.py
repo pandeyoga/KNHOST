@@ -101,10 +101,11 @@ async def halaman_belum_diangkut(scope: Dict[str, Any], *, cari: str = "", page:
         muatan.setdefault(load_key(r), []).append(r)
     grup, teks = list(muatan.values()), (cari or "").strip().lower()
     if teks:
+        from services.cari_dokumen import saring_cari
         pesanan = await peta_dokumen("sales_orders", [r.get("order_id") for r in ringan], ("customer_name",))
-        grup = [g for g in grup if teks in " ".join(str(x or "") for r in g for x in (
-            r.get("shipment_no"), r.get("order_number"), r.get("customer_name"), r.get("product_name"), r.get("sku"),
-            (pesanan.get(r.get("order_id")) or {}).get("customer_name"))).lower()]
+        kena = {r["id"] async for r in db.shipments.find(await saring_cari(
+            "shipments", q, teks, ("shipment_no", "order_number", "customer_name", "product_name", "sku")), {"_id": 0, "id": 1})}
+        grup = [g for g in grup if any(r["id"] in kena or teks in str((pesanan.get(r.get("order_id")) or {}).get("customer_name") or "").lower() for r in g)]
     total = len(grup)
     if page_size:
         awal = [g for g in grup if sertakan and page == 1 and any(r["id"] == sertakan for r in g)]

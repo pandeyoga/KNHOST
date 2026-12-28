@@ -346,8 +346,9 @@ async def approve_session(session_id: str, payload: CycleCountApprove, request: 
     if session["status"] != "submitted":
         raise HTTPException(status_code=400, detail="Session belum disubmit")
     if session.get("roll_count"):   # G3-A — opname per roll (kartu persetujuan): koreksinya lewat pintu finalisasi
-        return await _finalisasi_sabar(await _kunci_finalisasi(session_id, RollFinalizePayload(
-            reason=payload.reason or "", zero_cost_reason=payload.zero_cost_reason or ""), request, ("submitted",)))
+        kunci = await _kunci_finalisasi(session_id, RollFinalizePayload(
+            reason=payload.reason or "", zero_cost_reason=payload.zero_cost_reason or ""), request, ("submitted",))
+        return await _finalisasi_sabar(kunci, lambda: _jalankan_finalisasi(kunci))
     # KP-T4/KF-T6 — Aturan Persetujuan & pengaju ≠ penyetuju (`kontrol.stok_opname.*`), G3-A: menurut tiap PT pemilik.
     await opt.wajib_semua_pt(session, await entity_ctx(request))
     await opt.periksa_wewenang(session, actor, opt.pt_sesi(session))
@@ -734,7 +735,8 @@ async def roll_finalize(session_id: str, payload: RollFinalizePayload, request: 
     """Wewenang ACC (inventory.approve_count) + G3-A: Aturan Persetujuan & kontrol dua orang yang sama dengan `approve`,
     dinilai menurut tiap PT pemilik roll; sesi boleh sudah dikirim (`submitted`). SOP OPS-01: salah alamat/asing → pindah alamat, qty beda → koreksi,
     hilang yang sudah dihitung ulang → dihapus, kode tak dikenal + spesifikasi → roll baru. Idempoten per baris."""
-    return await _finalisasi_sabar(await _kunci_finalisasi(session_id, payload, request, ("open", "submitted")))
+    kunci = await _kunci_finalisasi(session_id, payload, request, ("open", "submitted"))
+    return await _finalisasi_sabar(kunci, lambda: _jalankan_finalisasi(kunci))
 
 
 async def _kunci_finalisasi(session_id: str, payload: RollFinalizePayload, request: Request, status: tuple) -> Dict[str, Any]:
@@ -813,7 +815,7 @@ SABAR_FINALISASI = 25.0
 _BERJALAN: set = set()   # rujukan kuat: tugas tanpa rujukan bisa dibuang pengumpul sampah di tengah jalan
 
 
-async def _finalisasi_sabar(kunci: Dict[str, Any]) -> Dict[str, Any]:
+async def _finalisasi_sabar(kunci: Dict[str, Any], jalankan: Any) -> Dict[str, Any]:
     """PP-05 (PG-913) — ribuan roll yang selisih butuh beberapa menit; layarnya dulu putus sebelum selesai dan orangnya mengira gagal. Kini
     dijawab "sedang disesuaikan" dan diteruskan sampai tuntas. Sesinya tetap terkunci selama itu; bila prosesnya mati atau gagal di tengah,
     kelanjutannya sama dengan biasanya (`lanjutkan_opname`, catatan `terhenti` di sesinya)."""
@@ -823,7 +825,7 @@ async def _finalisasi_sabar(kunci: Dict[str, Any]) -> Dict[str, Any]:
     async def kerja() -> Dict[str, Any]:
         with pegangan.lingkup():   # kuncinya diperpanjang selama tugas ini hidup, bukan selama permintaannya
             pegangan.pegang_kunci("cycle_count_sessions", kunci)
-            return await _jalankan_finalisasi(kunci)
+            return await jalankan()
     pegangan.lepas("cycle_count_sessions", kunci["id"])
     tugas = asyncio.ensure_future(kerja())
     _BERJALAN.add(tugas)

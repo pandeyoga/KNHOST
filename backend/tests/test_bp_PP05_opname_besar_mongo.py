@@ -239,7 +239,8 @@ def test_penerapan_yang_lama_diteruskan_di_belakang_layar(orang, monkeypatch):
     async def jalan():
         niat = {"reason": "uji lama", "zero_cost_reason": "", "new_rolls": [], "pelaku": {"id": "user_admin_01", "name": "Uji", "role": "admin"}}
         with pegangan.lingkup():   # satu permintaan, seperti di server
-            jawab = await cc._finalisasi_sabar(await saga.claim("cycle_count_sessions", sid, "cycle_count_roll_finalize", precondition={"status": "open"}, niat=niat))  # noqa: SLF001
+            kunci = await saga.claim("cycle_count_sessions", sid, "cycle_count_roll_finalize", precondition={"status": "open"}, niat=niat)
+            jawab = await cc._finalisasi_sabar(kunci, lambda: cc._jalankan_finalisasi(kunci))  # noqa: SLF001
         assert jawab["status"] == "diproses" and "belakang layar" in jawab["message"]
         await asyncio.gather(*list(cc._BERJALAN))  # noqa: SLF001
     _run(jalan())

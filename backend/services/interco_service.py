@@ -565,8 +565,9 @@ async def list_transactions(scope_entity_ids: List[str], entity_id: str = "",
     if q.get("entity_id") is None:
         q.pop("entity_id")
     if halaman and not refund_open:
-        from pagination import build_search, envelope, fetch_page, merge_query
-        rows, total = await fetch_page(db[COLL_ICT], merge_query(q, build_search(halaman["q"], CARI_TRANSAKSI)), halaman["page"], halaman["page_size"])
+        from pagination import envelope, fetch_page
+        from services.cari_dokumen import saring_cari
+        rows, total = await fetch_page(db[COLL_ICT], await saring_cari(COLL_ICT, q, halaman["q"], CARI_TRANSAKSI), halaman["page"], halaman["page_size"])
         return envelope([safe_doc(r) for r in rows], total, halaman["page"], halaman["page_size"])
     rows = await db[COLL_ICT].find(q, {"_id": 0}).sort("created_at", -1).to_list(None if refund_open else limit)
     if refund_open:
