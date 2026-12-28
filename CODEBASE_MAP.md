@@ -1,5 +1,5 @@
 <!-- DIHASILKAN OTOMATIS oleh scripts/gen_codebase_map.py — JANGAN EDIT TANGAN -->
-<!-- Dihasilkan dari commit: 5ad207b9 pada 2026-12-28 -->
+<!-- Dihasilkan dari commit: 8df23a98 pada 2026-12-28 -->
 # CODEBASE MAP — Kain Nusantara (dihasilkan otomatis)
 
 Peta ini dihitung dari kode oleh `scripts/gen_codebase_map.py`. Kalau angka di sini
@@ -1115,10 +1115,10 @@ memerah — jalankan ulang generatornya, jangan sunting tangan.
 
 | Fitur (`src/features/`) | Berkas | Baris |
 |---|---:|---:|
-| `__tests__` | 382 | 63749 |
+| `__tests__` | 382 | 63750 |
 | `admin` | 54 | 7066 |
 | `approvals` | 14 | 1852 |
-| `catalog` | 46 | 4616 |
+| `catalog` | 46 | 4619 |
 | `costing` | 1 | 103 |
 | `crm` | 68 | 7978 |
 | `design` | 9 | 1119 |
