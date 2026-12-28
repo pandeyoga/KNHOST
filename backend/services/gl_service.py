@@ -3581,6 +3581,27 @@ async def post_bs_penurunan_mutu(*, doc_id: str, entity_id: str, amount: float, 
         created_by="system", source_label=label)
 
 
+# ── GUDANG-1 (U08) — harga pokok roll stok awal / Barang Masuk Manual yang diisi SESUDAH saldo awal persediaan dicatat; dipanggil
+#    `services/harga_pokok_roll.py` lewat `post_durable`. Lawannya sama dengan saldo awal: nilai barang yang memang sudah ada. ──
+def baris_harga_pokok_awal(amount: float, label: str, *, balik: bool = False) -> List[Dict[str, Any]]:
+    ket = f"Harga pokok stok awal {'dibatalkan, ' if balik else ''}{label}"
+    return _balanced_pair(*((ACC_EKUITAS_AWAL, ACC_PERSEDIAAN) if balik else (ACC_PERSEDIAAN, ACC_EKUITAS_AWAL)), amount, ket)
+
+
+async def post_harga_pokok_awal(*, doc_id: str, entity_id: str, amount: float, label: str, date: str = "", created_by: str = "system",
+                                balik: bool = False) -> Optional[Dict[str, Any]]:
+    """Dr Persediaan / Cr Ekuitas Saldo Awal (`balik` = kebalikannya). Satu jurnal per dokumen pengisian harga pokok dan satu per
+    pembatalannya; nominal 0 → None."""
+    amount, jenis = round(float(amount or 0), 2), "inventory_opening_cost_reversal" if balik else "inventory_opening_cost"
+    if not doc_id or amount <= EPS or await _already_posted(jenis, doc_id):
+        return None
+    await seed_default_coa()
+    return await _insert_entry(
+        lines=baris_harga_pokok_awal(amount, label, balik=balik),
+        description=f"{'Pembatalan harga' if balik else 'Harga'} pokok stok awal {label}", date=date or now_iso(), source_type=jenis,
+        source_id=doc_id, entity_id=entity_id or "", created_by=created_by, source_label="HPP-STOK-AWAL")
+
+
 # ── BSK (Barang BS, spec §9/§10) — penghapusan barang BS yang masih bernilai; dipanggil `services/bs_penghapusan.py`
 #    lewat `post_durable` (jenis registri `bs_penghapusan`). Barisnya dipakai juga langkah PERIKSA. ──
 def baris_bs_penghapusan(amount: float, label: str) -> List[Dict[str, Any]]:
@@ -5925,7 +5946,8 @@ OWNED_ROLL_STATUSES = list(PHYSICAL_ROLL_STATUSES) + ["in_transit_transfer"]
 #: kebutuhan ini di PT itu (`gl_mapping_service.known_codes(…, entity_id)`), bukan kode tetap 1-1300.
 INVENTORY_ACCOUNT_KEY = "persediaan.persediaan"
 #: Jurnal yang TIDAK dihitung sebagai "transaksi persediaan": jurnal saldo awal itu sendiri dan pembaliknya.
-OPENING_SOURCES = ("inventory_opening", "inventory_opening_reversal")
+OPENING_SOURCES = ("inventory_opening", "inventory_opening_reversal",
+                   "inventory_opening_cost", "inventory_opening_cost_reversal")   # GUDANG-1 — harga pokok stok awal yang menyusul
 ROLL_VALUE_FIELDS = {"_id": 0, "length_remaining": 1, "unit_cost": 1, "base_unit_cost": 1}
 
 
@@ -6213,7 +6235,8 @@ JOURNAL_SOURCE_LABEL["return_manifest_reversal"] = "Pembalik Biaya Kiriman Retur
 # G1-I — sumber jurnal yang menyentuh akun persediaan, tampil di rincian saldo awal dan penjelas selisih
 JOURNAL_SOURCE_LABEL.update({
     "repair_order": "Perbaikan", "repair_order_reklas": "Ongkos Perbaikan Menunggu Faktur", "inventory_writeoff_reversal": "Pembalik Hapus Persediaan",
-    "bs_penurunan_mutu": "Penurunan Nilai BS", "bs_penghapusan": "Penghapusan BS"})
+    "bs_penurunan_mutu": "Penurunan Nilai BS", "bs_penghapusan": "Penghapusan BS",
+    "inventory_opening_cost": "Harga Pokok Stok Awal", "inventory_opening_cost_reversal": "Pembatalan Harga Pokok Stok Awal"})
 # RQC-T8 — koreksi panjang hasil QC saat nasib barang retur qc2 diterapkan
 JOURNAL_SOURCE_LABEL["return_qc_qty_adjust"] = "Koreksi Panjang Hasil QC Retur"
 
@@ -6321,14 +6344,14 @@ async def inventory_drift_explain(entity_id: str) -> Dict[str, Any]:
     #: Asal barang → jenis jurnal yang SEHARUSNYA menemaninya. Dipakai hanya untuk
     #: menuduh "asal ini tidak punya jurnal pasangan", bukan untuk menghitung angka.
     expected = {
-        "initial": ("inventory_opening",),
+        "initial": ("inventory_opening", "inventory_opening_cost"),
         "inbound": ("goods_receipt", "landed_cost"),
         "transfer": ("interco_transaction", "interco_return"),
         "production_output": ("production_output",),
         "subcon_receipt": ("subcon_receipt",),
         "subcon_receipt_byproduct": ("subcon_receipt",),
         "return": ("sales_return", "interco_return"),
-        "manual_receipt": ("inventory_opening",),   # G1-I — Barang Masuk Manual hanya ada di mode adaptasi
+        "manual_receipt": ("inventory_opening", "inventory_opening_cost"),   # G1-I — Barang Masuk Manual hanya ada di mode adaptasi
     }
     suspects: List[Dict[str, Any]] = []
     # G1-I — stok yang dicatat dalam mode adaptasi sejak saldo awal terakhir memang belum masuk buku: disebut pertama.

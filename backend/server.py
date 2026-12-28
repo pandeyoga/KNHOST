@@ -258,6 +258,8 @@ from routers import rfid_v2, rfid_v2_ops, rfid_v2_review  # noqa: E402 — gate 
 app.include_router(rfid_v2.router)
 app.include_router(rfid_v2_ops.router)
 app.include_router(rfid_v2_review.router)
+from routers import harga_pokok as _harga_pokok  # noqa: E402 — GUDANG-1 (U08) harga pokok roll diisi Keuangan
+app.include_router(_harga_pokok.router)
 from routers import payment_reports as _payment_reports  # noqa: E402 — LB-T1 lapor bayar CBD & DP
 app.include_router(_payment_reports.router)
 from routers import access_roles as _access_roles  # noqa: E402

@@ -696,6 +696,43 @@ async def migrate_kft1_settings_permissions() -> None:
     await db.system_settings.update_one(marker, {"$set": {"kft1_izin_pengaturan": now_iso()}}, upsert=True)
 
 
+async def migrate_gudang1_harga_pokok() -> Dict[str, Any]:
+    """GUDANG-1 (U08) — sekali jalan: mengisi harga pokok roll pindah dari `product.create` ke `costing.set`.
+
+    Peran bawaan menerimanya lewat `sync_permission_modules` (Finance dan Admin; MD tidak lagi). Peran KUSTOM yang hari ini bisa
+    menyimpannya (`product.create`) hanya meneruskannya bila ia memang orang keuangan yang sudah melihat harga pokok
+    (`accounting.view` dan `costing.view`); selebihnya, termasuk yang meniru MD, kehilangan simpanannya seperti MD bawaan. Yang
+    berubah dicatat di jejak audit, dan Admin bisa memberi atau mencabutnya di layar Peran. Tidak ada yang mendapat izin MELIHAT baru.
+    Ditandai `system_settings{scope: "__migrations__"}.gudang1_harga_pokok`; perubahan Admin sesudahnya bertahan."""
+    marker = {"scope": "__migrations__"}
+    done = await db.system_settings.find_one(marker, {"_id": 0, "gudang1_harga_pokok": 1})
+    if done and done.get("gudang1_harga_pokok"):
+        return {"meneruskan": [], "berhenti": []}
+    record = await db.permission_settings.find_one({"id": "default"}, {"_id": 0, "matrix": 1})
+    matrix = (record or {}).get("matrix") or {}
+    meneruskan, berhenti = [], []
+    async for c in db.custom_roles.find({}, {"_id": 0, "id": 1, "label": 1, "name": 1, "pending_defaults": 1}):
+        izin = matrix.get(c["id"]) or {}
+        if "create" not in (izin.get("product") or []) or "set" in (izin.get("costing") or []):
+            continue
+        nama = c.get("label") or c.get("name") or c["id"]
+        if "view" not in (izin.get("accounting") or []) or "view" not in (izin.get("costing") or []):
+            berhenti.append(nama)
+            continue
+        await db.permission_settings.update_one({"id": "default"}, {"$addToSet": {f"matrix.{c['id']}.costing": "set"},
+                                                                    "$set": {"updated_at": now_iso()}})
+        if (c.get("pending_defaults") or {}).get("costing"):
+            await db.custom_roles.update_one({"id": c["id"]}, {"$pull": {"pending_defaults.costing": "set"}})
+        meneruskan.append(nama)
+    hasil = {"meneruskan": sorted(meneruskan), "berhenti": sorted(berhenti)}
+    if meneruskan or berhenti:
+        from dependencies import audit
+        await audit("Sistem", "permission_migrated", "permission_settings", "default", {"izin": "costing.set", **hasil},
+                    reason="Mengisi harga pokok roll pindah ke Keuangan (U08).")
+    await db.system_settings.update_one(marker, {"$set": {"gudang1_harga_pokok": now_iso()}}, upsert=True)
+    return hasil
+
+
 async def migrate_kfin01_approval_policies() -> Dict[str, Any]:
     """K-FIN-01 (keputusan pemilik 17 Nov 2026 malam: Finance memegang akses yang sama dengan Manajer) — sekali jalan:
     baris Aturan Persetujuan TERSIMPAN (`approval_policies`, aktif, bukan "semua pemegang akses") yang menyebut Manajer
@@ -2273,6 +2310,7 @@ async def run_bootstrap() -> None:
     await sync_permission_revocations()
     await ensure_locked_role_defaults()   # M41 — Admin (terkunci) selalu memegang seluruh izin bawaannya
     await migrate_kft1_settings_permissions()
+    await migrate_gudang1_harga_pokok()   # GUDANG-1 (U08) — isi harga pokok roll: product.create → costing.set
     await migrate_kfin01_approval_policies()   # K-FIN-01 — Aturan Persetujuan tersimpan: Manajer → + Finance
     from services.dual_control import migrasi_sakelar_lama as _kft6_migrasi   # KF-T6 — sakelar SoD lama → kontrol.*
     await _kft6_migrasi()

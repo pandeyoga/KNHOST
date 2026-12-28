@@ -171,6 +171,7 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
              "financial-statements", "profitability", "cashflow-forecast", "budget",
              "consolidation", "closing", "period-unlock", "posting-failures", "kas-aset", "fixed-assets",
              "recurring-journals",   # G6-A (VB-3) — tab Buku Besar › Jurnal Berulang (`accounting.view`)
+             "stock-cost",           # GUDANG-1 — tab Buku Besar › Harga Pokok Stok (`costing.view`, isi `costing.set`)
              # Kas & Bank 1 (Tugas 6) — alat pindah saldo kas ke akun per rekening (tab tersembunyi Kas & Bank ›
              # Akun per rekening, dibuka dari Rekening & Saldo; `accounting.manage`, lihat VIEW_ACTION_REQUIREMENTS).
              "kas-per-rekening",
@@ -244,8 +245,9 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
      "resources": ["sales_dashboard"], "nav": ["penjualan", "sales-dashboard"]},
     {"id": "costing", "group": "Alat", "label": "HPP & Margin Produk",
      "description": "Harga pokok rata-rata (HPP) per produk dan kolom biaya/margin di layar lain. Tanpa izin ini kolom "
-                    "biaya disembunyikan server.",
-     "resources": ["costing"], "nav": ["costing", "akuntansi", "fin-reports", "profitability"], "sensitive": True},
+                    "biaya disembunyikan server. 'Isi harga pokok' mengisi harga roll yang belum punya harga pokok.",
+     # GUDANG-1 — `stock-cost` = tab Buku Besar › Harga Pokok Stok.
+     "resources": ["costing"], "nav": ["costing", "akuntansi", "ledger", "stock-cost", "fin-reports", "profitability"], "sensitive": True},
     {"id": "manager_home", "group": "Alat", "label": "Beranda Manajer",
      "description": "Ringkasan beranda manajer & admin (angka penjualan, stok, dan antrean lintas modul).",
      "resources": ["manager_home"], "nav": []},
@@ -791,6 +793,8 @@ RESOURCE_LABEL["ekatalog"] = "E-katalog"   # G8-A
 ACTION_LABEL.update({"ekatalog.view": "Lihat e-katalog, jejak dibuka, dan PDF-nya",
                      "ekatalog.create": "Buat e-katalog dan tautannya untuk pelanggan",
                      "ekatalog.update": "Perbarui isi dan cabut tautan e-katalog"})
+ACTION_LABEL.update({"costing.set": "Isi harga pokok roll yang belum berharga"})   # GUDANG-1 (U08)
+SENSITIVE_ACTIONS[("costing", "set")] = "menetapkan nilai persediaan dari harga pokok roll"
 RESOURCE_LABEL["etalase"] = "Sorotan Etalase"   # gelombang besar G5-B
 ACTION_LABEL.update({"etalase.view": "Lihat susunan sorotan etalase",
                      "etalase.update": "Susun, urutkan, dan matikan bagian sorotan etalase"})
@@ -1018,6 +1022,7 @@ VIEW_RESOURCE_OVERRIDES: Dict[str, List[str]] = {
     "settings-cfg-warehouse": ["settings", "uom", "inventory", "goods_receipt"],
     # PR-T2 — menu hanya untuk pemegang izinnya (bukan semua pemegang modul Laporan / Penjualan).
     "costing": ["costing"],
+    "stock-cost": ["costing"],   # GUDANG-1 — GET /api/finance/harga-pokok = `costing.view`, bukan semua pemegang akuntansi
 }
 # G7-L6 — tab Tim R&D dibuka izin `rnd` (GET /api/rnd/divisions = `rnd.view`; menempatkan orang = `rnd.manage_org`).
 VIEW_RESOURCE_OVERRIDES["settings-rnd-team"] = ["rnd"]

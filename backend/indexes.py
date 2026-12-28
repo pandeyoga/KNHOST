@@ -1556,6 +1556,10 @@ REQUIRED_UNIQUE_INDEXES += [
     {"collection": "bs_penurunan_nilai", "name": "uq_bpn_id", "label": "satu penurunan nilai BS per roll dan kejadian",
      "keys": [("id", 1)], "partial": {"id": {"$gt": ""}},
      "finder": _finder_dup("bs_penurunan_nilai", '{id:{$gt:""}}', '"$id"', "$_id")},
+    # GUDANG-1 — satu isian harga pokok per kunci kirim dan kelompok (`harga_pokok_roll.isi`): kirim ulang jatuh ke dokumen yang sama.
+    {"collection": "pengisian_harga_pokok", "name": "uq_ihp_id", "label": "satu isian harga pokok per kunci kirim",
+     "keys": [("id", 1)], "partial": {"id": {"$gt": ""}},
+     "finder": _finder_dup("pengisian_harga_pokok", '{id:{$gt:""}}', '"$id"', "$_id")},
     # BSK-T10 (spec §15) — satu pengajuan penghapusan BS per `kunci` (`id = hbs_{kunci}`: kirim ulang / klik ganda jatuh
     # ke dokumen yang sama) dan nomor HBS- unik per PT. Koleksi baru → data lama tidak kembar.
     {"collection": "bs_penghapusan", "name": "uq_hbs_id", "label": "satu pengajuan penghapusan BS per kunci kirim",
@@ -1570,6 +1574,7 @@ REQUIRED_UNIQUE_INDEXES += [
 # BSK (spec §15) — indeks non-unik bernama tetap untuk Barang BS (bukan nama `kn_…` otomatis): `collection`, `name`,
 # `keys`, `partial` (opsional). Dibuat `ensure_performance_indexes` (idempoten, non-fatal, online).
 BSK_INDEXES: List[Dict[str, Any]] = [
+    {"collection": "pengisian_harga_pokok", "name": "ix_ihp_pt", "keys": [("entity_id", A), ("status", A), ("created_at", -1)]},
     {"collection": "bs_penurunan_nilai", "name": "ix_bpn_status", "keys": [("entity_id", A), ("gl_status", A)]},
     # BSK-T3 — Stok BS (basis daftar) dan karung per SPK / asal.
     {"collection": "inventory_rolls", "name": "ix_bs_stok",

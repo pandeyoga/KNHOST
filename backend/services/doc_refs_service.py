@@ -293,6 +293,8 @@ DOC_TYPES: Dict[str, Dict[str, Any]] = {d["doc_type"]: d for d in [
     # Stok & ATP › Barang BS (`stock-bs`, PK-44 U01/U13: dirender & menerima fokus).
     _T("bs_penurunan_nilai", "bs_penurunan_nilai", "roll_no", "Penurunan nilai BS", "stock-bs",
        perm=("accounting", "view")),
+    # GUDANG-1 (U08) — isian harga pokok roll stok awal (jurnal `inventory_opening_cost`). Layar: Buku Besar › Harga Pokok Stok.
+    _T("pengisian_harga_pokok", "pengisian_harga_pokok", "nama", "Harga pokok stok awal", "stock-cost", perm=("costing", "view")),
     # BSK (spec §6.5/§10) — penghapusan barang BS (jurnal `bs_penghapusan`, source_id = id dokumen). Layar: Barang BS ›
     # Penghapusan.
     _T("bs_penghapusan", "bs_penghapusan", "number", "Penghapusan BS", "stock-bs", tab="penghapusan",
@@ -318,6 +320,7 @@ JOURNAL_SOURCE_TYPE: Dict[str, str] = {
     "payment_variance_reversal": "payment_variance", "ap_variance_writeoff": "payment_variance",
     "cash_transaction_void": "cash_transaction", "vendor_bill_reversal": "vendor_bill",
     "finance_case_reversal": "finance_case",   # P1-F
+    "inventory_opening_cost": "pengisian_harga_pokok", "inventory_opening_cost_reversal": "pengisian_harga_pokok",   # GUDANG-1
     "bs_penurunan_mutu": "bs_penurunan_nilai",   # BSK — jurnal penurunan nilai BS → dokumennya
 }
 # PK-44 — jurnal gaji: `source_id` = "{entity_id}:{period}" (satu penggajian aktif per PT per bulan), bukan id run.

@@ -13,8 +13,8 @@
 Tulis hanya saat mode adaptasi PT dokumen menyala (403 `MODE_ADAPTASI_MATI`); baca selalu boleh. Dokumen dipagari PT
 AKTIF (detail seketat daftar — `assert_active_entity_access`; mode gabungan = PT penugasan) dan lokasi kerja gudang
 (`location_scope`). HPP baris hanya tampil bagi pemegang izin lihat HPP
-(`strip_cost_fields`); tanpa izin itu HPP baris tidak boleh diisi (403 `HPP_TANPA_IZIN` — layar menyembunyikan isiannya;
-kosong = HPP master) dan draf yang diubahnya mempertahankan HPP baris yang sudah ada. Awalan ikut `IDEMPOTENT_PREFIXES`
+(`strip_cost_fields`). Layarnya tidak memuat isian harga (GUDANG-1, U08): kosong = HPP master, HPP master kosong = rollnya diisi
+Keuangan di Harga Pokok Stok. Mengirimnya tanpa `costing.set` → 403 `HPP_TANPA_IZIN`; draf yang diubah mempertahankan HPP barisnya. Awalan ikut `IDEMPOTENT_PREFIXES`
 (kirim ulang ber-`Idempotency-Key` = satu draf / satu posting).
 """
 from typing import Any, Dict, List, Optional
@@ -22,9 +22,9 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from core_utils import COST_SAFE_ROLES, OptMoneyDecimal, QtyDecimal, strip_cost_fields
+from core_utils import OptMoneyDecimal, QtyDecimal, strip_cost_fields
 from db import db
-from dependencies import audit, require_permission
+from dependencies import audit, has_permission, require_permission
 from entity_scope import assert_active_entity_access, entity_ctx, resolve_list_scope
 from pagination import build_search, clamp_limit, merge_query, window_meta
 from services import manual_receipt_service as svc
@@ -63,21 +63,19 @@ def _keluar(doc: Dict[str, Any], user: Dict[str, Any]) -> Dict[str, Any]:
     return strip_cost_fields(doc, user.get("role"))
 
 
-def _lihat_hpp(user: Dict[str, Any]) -> bool:
-    """Pemegang izin lihat HPP (`costing.view` + syarat kelompok harga pokok) — himpunan yang sama dengan
-    `strip_cost_fields` (`COST_SAFE_ROLES`, diisi ulang dari matriks izin)."""
-    return (user.get("role") or "") in COST_SAFE_ROLES
+async def boleh_isi_hpp(user: Dict[str, Any]) -> bool:
+    """GUDANG-1 (U08) — harga pokok ditetapkan Keuangan: hanya pemegang `costing.set`. Layarnya sudah tidak punya isiannya."""
+    return await has_permission(user, "costing", "set")
 
 
-def _tolak_hpp_tanpa_izin(user: Dict[str, Any], payload: "BmmIn") -> None:
+async def _tolak_hpp_tanpa_izin(user: Dict[str, Any], payload: "BmmIn") -> None:
     """Yang dinilai HPP yang DIKETIK orangnya (`diketik`): HPP tersimpan yang dikembalikan pintu tulis-balik ke barisnya
     bukan ketikan, jadi draf ber-HPP tetap bisa disimpan gudang."""
     from services.isian_tersembunyi import diketik
-    if not _lihat_hpp(user) and any(isinstance(ln, dict) and ln.get("unit_cost") for ln in diketik(payload).get("lines") or []):
+    if not await boleh_isi_hpp(user) and any(isinstance(ln, dict) and ln.get("unit_cost") for ln in diketik(payload).get("lines") or []):
         raise HTTPException(status_code=403, detail={
             "code": "HPP_TANPA_IZIN",
-            "message": ("Anda tidak berizin melihat HPP, jadi tidak bisa mengisinya. Kosongkan isian HPP — HPP master "
-                        "produk dipakai, dan Finance bisa melengkapinya di Lengkapi HPP.")})
+            "message": "Harga pokok diisi bagian Keuangan. Kosongkan harganya; barangnya tetap tercatat."})
 
 
 async def _dokumen(request: Request, receipt_id: str) -> Dict[str, Any]:
@@ -115,7 +113,7 @@ async def create_manual_receipt(payload: BmmIn, request: Request) -> Dict[str, A
     from services.lingkup_gudang import pt_isian   # G3-A — petugas gudang menyebut pemilik barangnya di formulir
     ent = pt_isian(ctx, payload.owner_entity_id) if ctx.lintas_pt_gudang else ctx.active_entity_id
     await _pagar_tulis(user, ent, payload.warehouse_id)
-    _tolak_hpp_tanpa_izin(user, payload)
+    await _tolak_hpp_tanpa_izin(user, payload)
     doc = await svc.create(payload.model_dump(exclude={"owner_entity_id"}), user, ent)
     await _jejak(user, "created", doc)
     return _keluar(await svc.tampil(doc), user)
@@ -157,8 +155,8 @@ async def update_manual_receipt(receipt_id: str, payload: BmmIn, request: Reques
     user = await require_permission(request, "inventory", "manual_in")
     lama = await _dokumen(request, receipt_id)
     await _pagar_tulis(user, lama["entity_id"], payload.warehouse_id)
-    _tolak_hpp_tanpa_izin(user, payload)
-    doc = await svc.update(receipt_id, payload.model_dump(), user, lihat_biaya=_lihat_hpp(user))
+    await _tolak_hpp_tanpa_izin(user, payload)
+    doc = await svc.update(receipt_id, payload.model_dump(), user)
     await _jejak(user, "updated", doc)
     return _keluar(await svc.tampil(doc), user)
 

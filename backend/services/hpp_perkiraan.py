@@ -79,6 +79,39 @@ async def _harga_kontrak(prod: Dict[str, Any], entity_id: str) -> Optional[Dict[
     return None
 
 
+async def harga_beli_terbaru(prod: Dict[str, Any], entity_id: str) -> Optional[Dict[str, Any]]:
+    """Yang paling baru di antara harga PO terakhir dan kontrak pembelian barang ini di PT itu, dari pemasok mana pun."""
+    beli = [x for x in (await _harga_po(prod, entity_id), await _harga_kontrak(prod, entity_id)) if x] if prod else []
+    return max(beli, key=lambda x: x["tanggal"]) if beli else None
+
+
+async def usulan_harga_pokok(product_ids: List[str], entity_id: str, satuan: str = "") -> Dict[str, Any]:
+    """GUDANG-1 (U08) — usulan harga pokok untuk roll yang belum berharga: `{harga, asal, tanggal}` per satuan dasar, `harga` 0 = tidak
+    ada. Kontrak atau PO terbaru di antara barang-barang ini (harga bersih sesudah diskon, sama dengan yang dipakai penerimaan);
+    tidak ada → rata-rata harga pokok stoknya yang sudah berharga, lalu HPP perkiraan. Hanya usulan: yang tersimpan yang disetujui
+    orangnya. Pencarinya tetap satu: begitu `harga_beli` memuat pencari tanpa pemasok (PP-07), cukup diganti di sini."""
+    from services.po_pricing import po_line_net_unit_price
+    prods = await db.products.find({"id": {"$in": product_ids}}, {"_id": 0}).to_list(None)
+    prods = [p for p in prods if not satuan or (p.get("base_unit") or satuan) == satuan]
+    calon = []
+    for p in prods:
+        x = await harga_beli_terbaru(p, entity_id)
+        if x and x["sumber"] == "po":
+            po, it = await baris_po_terakhir(p, entity_id) or ({}, {})
+            bersih, dasar, jumlah = po_line_net_unit_price(po, product_id=p["id"]), float(it.get("quantity_base") or 0), float(it.get("quantity") or 0)
+            x["harga"] = round(bersih * jumlah / dasar, 2) if bersih > 0 and dasar > 0 and jumlah > 0 else x["harga"]
+        calon += [x] if x else []
+    if calon:
+        x = max(calon, key=lambda c: c["tanggal"])
+        return {"harga": x["harga"], "asal": f"{'Kontrak' if x['sumber'] == 'kontrak' else 'PO'} {x['rujukan']}".strip(), "tanggal": x["tanggal"][:10]}
+    for p in prods:
+        b = await biaya(p["id"], entity_id, p)
+        if b["harga"] > 0:
+            return {"harga": round(b["harga"], 2), "asal": "Rata-rata stok yang sudah berharga" if b["sumber"] == "hpp" else "HPP perkiraan di data barang",
+                    "tanggal": ""}
+    return {"harga": 0.0, "asal": "", "tanggal": ""}
+
+
 async def biaya(product_id: str, entity_id: str, prod: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """`{harga, sumber, rujukan}` per satuan dasar barang; `sumber` "" = belum ada harga sama sekali."""
     from services import costing_service as cost
@@ -86,9 +119,8 @@ async def biaya(product_id: str, entity_id: str, prod: Optional[Dict[str, Any]] 
     nyata = float((await cost.wac_for_product(product_id, entity_id)).get("wac") or 0)
     if nyata > 0:
         return {"harga": nyata, "sumber": "hpp", "rujukan": ""}
-    beli = [x for x in (await _harga_po(prod, entity_id), await _harga_kontrak(prod, entity_id)) if x] if prod else []
-    if beli:
-        akhir = max(beli, key=lambda x: x["tanggal"])
+    akhir = await harga_beli_terbaru(prod, entity_id)
+    if akhir:
         return {k: akhir[k] for k in ("harga", "sumber", "rujukan")}
     kira = float(prod.get("hpp_perkiraan") or 0)
     return {"harga": kira, "sumber": "perkiraan" if kira > 0 else "", "rujukan": ""}
