@@ -26,7 +26,8 @@ from services.po_persetujuan import MENUNGGU
 from services.roll_service import OPEN_PO_STATUSES
 
 logger = logging.getLogger(__name__)
-COLL, AKSI = "makloon_orders", "mko_po_bahan"
+COLL = "makloon_orders"
+AKSI = "mko_po_bahan"
 BELI = "buy_process"
 CATATAN = "Bahan untuk Order Makloon "
 #: Isian Wizard yang dibutuhkan PO-nya, disimpan di order supaya bisa dibuat lagi tanpa mengetik ulang.

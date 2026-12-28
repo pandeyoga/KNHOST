@@ -22,7 +22,6 @@ import StatusBadge from "../../components/StatusBadge";
 import { DaftarNilai, Isian, Samping } from "./daftarBagian";
 import { AlasanLebih, useAlasanLebih } from "./AlasanLebih";
 import useIntentKey from "../../hooks/useIntentKey";
-import { tunjukIsian } from "../../hooks/useFocusDoc";
 import { PILIHAN_PPN, teksPpn } from "../admin/po/hargaBeli";
 
 export default function RFQDetailPanel({ rfqId, currentUser, onClose, onChanged }) {
@@ -86,7 +85,6 @@ export default function RFQDetailPanel({ rfqId, currentUser, onClose, onChanged 
   }
 
   async function submitQuote() {
-    if (!quoteMeta.ppn) { setErr("Pilih dulu harga penawarannya sudah termasuk PPN atau belum."); tunjukIsian("rfq-quote-price-incl"); return; }
     const lama = Object.fromEntries(((rfq.suppliers || []).find((s) => s.supplier_id === quoteFor)?.lines || []).map((l) => [l.line_id, l]));
     const lines = (rfq.items || []).map((it) => {
       const harga = quoteLines[it.line_id];
@@ -244,8 +242,8 @@ export default function RFQDetailPanel({ rfqId, currentUser, onClose, onChanged 
             </Isian>
           ))}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Isian label="Harga di atas *" className="sm:col-span-2"><KNSelect data-testid="rfq-quote-price-incl" className="field" value={quoteMeta.ppn} placeholder="Sudah atau belum termasuk PPN"
-              onValueChange={(v) => setQuoteMeta((m) => ({ ...m, ppn: v }))} options={PILIHAN_PPN} /></Isian>
+            <Isian label="Harga di atas" className="sm:col-span-2"><KNSelect data-testid="rfq-quote-price-incl" className="field" value={quoteMeta.ppn}
+              onValueChange={(v) => setQuoteMeta((m) => ({ ...m, ppn: v }))} options={[...(quoteMeta.ppn ? [] : [{ value: "", label: "Ikut pengaturan PPN" }]), ...PILIHAN_PPN]} /></Isian>
             <Isian label="Lama kirim (hari)">
               <input type="number" value={quoteMeta.lead_time_days} className="field text-right" data-testid="rfq-quote-lead"
                 onChange={(e) => setQuoteMeta((m) => ({ ...m, lead_time_days: e.target.value }))} /></Isian>
