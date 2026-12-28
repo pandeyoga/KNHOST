@@ -239,7 +239,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
     # VP-3 — versi warna diputus sebelum barangnya dibaca dan harganya dihitung: pilihannya bisa menyusun ulang barisnya. Warna yang
     # pemasoknya hanya satu tidak tersentuh.
     from services import versi_warna
-    versi = await versi_warna.gerbang(payload, customer=customer, actor=actor, tetap=lanjutan_berjalan(),
+    versi = await versi_warna.gerbang(payload, customer=customer, actor=actor, tetap=lanjutan_berjalan(), asal=_warisan.get("versi"),
                                       entity_id=payload.entity_id or customer.get("entity_id") or active_entity_or(DEFAULT_ENTITY_ID))
     # S-5 (Gelombang 2) — lookup produk TERARAH by id (bukan cap 100 pertama katalog).
     prod_ids = list({it.product_id for it in payload.items})
@@ -369,7 +369,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         if appr_id:
             # Sub-fase 1.7 — harga khusus: harus approved, berlaku, & qty >= min.
             appr = await get_effective_special_price(
-                entity_id, customer["id"], product["id"], item_in.quantity, approval_id=appr_id,
+                entity_id, customer["id"], product["id"], versi.jumlah_warna(payload.items, item_in), approval_id=appr_id,
             )
             if not appr:
                 raise HTTPException(
@@ -606,6 +606,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
             lot_ctx, pid, it["base_quantity"], campur=lot_pilihan.campur, tunggu=ap.PENUH if versi.tunggu(pid) else lot_pilihan.tunggu(pid),
             sebagian=(payload.allow_backorder or lot_pilihan.sisa_menunggu(pid) or versi.sisa_menunggu(pid)) and pid not in stock_only_pids,
             makloon_override=payload.confirm_makloon_override, makloon_prompt=True)
+    di_roll = ""   # VP-3 — yang ditolak roll pilihan orang: sebabnya sendiri yang tampil, bukan pertanyaan versi
     try:
         dicadangkan = iter(await serempak_per(otomatis, lambda it: it["product_id"], _cadangkan_otomatis))
         for item in items:
@@ -617,12 +618,14 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
                 continue
             # ── SALES REVAMP V2 — Mode "Beli per Roll" (pilihan roll eksplisit) ──
             if item["product_id"] in roll_mode_map:
+                di_roll = item["product_id"]
                 rr = await _reserve_roll_mode_item(
                     order_id, item["product_id"], roll_mode_map[item["product_id"]],
                     entity_id, actor["name"], warehouses_map, products,
                     policy=alloc_policy, makloon_override=payload.confirm_makloon_override,
                     ctx=lot_ctx, campur=lot_pilihan.campur,
                 )
+                di_roll = ""
                 allocs = rr["allocations"]
                 if rr.get("makloon_overlap_qty", 0) > 0.01:
                     item["makloon_overlap_qty"] = rr["makloon_overlap_qty"]
@@ -684,7 +687,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         await versi.periksa_hasil(items)   # didahului orang di antara pemeriksaan dan pencadangan → tanya lagi
         await versi_warna.tandai_baris(items, versi.setuju)
         lot_approvals = await lot_checkout.catat_persetujuan(lot_ctx, lot_pilihan, items, roll_mode_map, actor)
-    except HTTPException:
+    except HTTPException as sebab:
         await release_order_rolls(order_id)
         for _tid in created_transfer_ids:
             await _release_rolls_by_ref_id(_tid)
@@ -692,7 +695,7 @@ async def create_order(payload: SalesOrderCreate, request: Request) -> Dict[str,
         if izin_dipakai:
             await _cg.release_use(izin_dipakai, order_id)   # CR-T3 — pesanan tidak lahir: izin dikembalikan
         await _niat.tutup(_n, batal=True)
-        await versi.tanya_lagi(items)   # VP-3 — versi warna ini baru saja habis diambil pesanan lain
+        await versi.tanya_lagi(items, sebab, di_roll)   # VP-3 — versi warna ini baru saja habis diambil pesanan lain
         raise
     except Exception as e:
         await release_order_rolls(order_id)

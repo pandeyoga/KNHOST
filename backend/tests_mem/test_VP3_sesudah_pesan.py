@@ -159,7 +159,7 @@ async def test_dicabut_sebelum_disiapkan_menjadi_satu_versi_lagi(klien, db, d):
     assert isi(o) == [(a, 80, 80, 0), (b, 20, 20, 0)]
     await _cabut(klien, d["h_sales"], o, 400, reason=" ")
     j = await _cabut(klien, d["h_sales"], o)
-    assert j["status"] == "berlaku" and "menunggu versi 1" in j["message"], j
+    assert j["status"] == "berlaku" and "pindah ke versi 1: 20 meter masih menunggu" in j["message"], j
     o = await so_kini(db, o["id"])
     assert isi(o) == [(a, 100, 80, 20)] and await pegang(db, o["id"]) == {a: 80} and o["total_amount"] == 1_000_000
     s = o["versi_approvals"][0]["dicabut"]

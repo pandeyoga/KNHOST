@@ -233,6 +233,9 @@ async def advance_task(task_id: str, request: Request, expected_status: Optional
     # Sesi 13 — CAS: status harus masih sama seperti saat dibaca; klik ganda → 409.
     from services.kunci_pesanan import kunci_pesanan   # G6-B — menunggu koreksi pesanan yang sedang ditulis
     async with kunci_pesanan((task.get("order_id") or "") if task["flow_type"] == "outbound" else "", "tugas gudang"):
+        if task["flow_type"] == "outbound":   # VP-3 — versi yang tokonya tidak (jadi) setuju tidak ikut disiapkan
+            from services import versi_warna
+            await versi_warna.pastikan_kirim(task.get("order_id") or "", [task.get("product_id")], ambil=True)
         updated = await pintu_status.ambil("wms_tasks",
             {"id": task_id, "status": status}, {"$set": update_data}, aktor=actor
         )

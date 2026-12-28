@@ -15,6 +15,20 @@ const KOSONG = { problems: [], options: [], note: "", lines: [], loading: false 
 /** Pilihan layar → isian pesanan. */
 export const isianVersi = (v) => (v?.key ? { versi_choice: v.key, versi_approval: v.key === "approved_mix" ? { approved_by: String(v.approved_by || "").trim() } : null } : {});
 
+/** {barang: jumlah} dalam satuan keranjang yang totalnya tepat sama dengan yang dipesan: selisih pembulatan jatuh di versi yang stoknya paling
+ *  longgar (aturan yang sama di `services/versi_warna.py`). null = satuannya campur, jumlah tiap versi dibulatkan sendiri. */
+function bulatDi(kena, usul, m, satuan) {
+  if (kena.some((i) => (i.unit || i.product.base_unit) !== satuan)) return null;
+  const f = convFactor(kena[0].product, satuan) || 1, total = kena.reduce((s, i) => s + (Number(i.quantity) || 0), 0);
+  const dasar = usul.reduce((s, u) => s + Number(u.quantity), 0);
+  if (Math.abs(dasar / f - total) > 0.02 * usul.length) return null;
+  const siap = Object.fromEntries((m.versi || []).map((v) => [v.product_id, Number(v.siap) || 0]));
+  const akhir = [...usul].sort((a, b) => ((siap[b.product_id] || 0) - b.quantity) - ((siap[a.product_id] || 0) - a.quantity))[0].product_id;
+  const out = Object.fromEntries(usul.filter((u) => u.product_id !== akhir).map((u) => [u.product_id, Math.floor((Number(u.quantity) / f) * 100 + 1e-6) / 100]));
+  out[akhir] = Math.round((total - Object.values(out).reduce((s, n) => s + n, 0)) * 100) / 100;
+  return out;
+}
+
 /** Keranjang sesudah pilihan `kunci` diterapkan. Baris versi baru meniru baris asalnya (satuan, permintaan harga: `asal_id`). */
 export function terapkanVersi(cart, rencana, kunci) {
   if (!kunci || !rencana.problems.length) return cart;
@@ -26,10 +40,11 @@ export function terapkanVersi(cart, rencana, kunci) {
     const kena = hasil.filter((i) => milik.has(i.product.id) && !i.is_sample && i.purchase_mode !== "roll");
     if (!usul?.length || !kena.length) continue;
     const contoh = kena[0], satuan = contoh.unit || contoh.product.base_unit;
+    const longgar = bulatDi(kena, usul, m, satuan);
     const baru = usul.map(({ product_id, quantity }) => {
       const ada = kena.find((i) => i.product.id === product_id);
       const produk = ada?.product || { ...contoh.product, ...(barang[product_id]?.product || {}), id: product_id };
-      const jumlah = Math.round((Number(quantity) / (convFactor(produk, satuan) || 1)) * 100) / 100;
+      const jumlah = longgar?.[product_id] ?? Math.round((Number(quantity) / (convFactor(produk, satuan) || 1)) * 100) / 100;
       if (ada && kena.length === usul.length && Math.abs(Number(ada.quantity) - jumlah) < 0.005) return ada;
       return { ...(ada || contoh), product: produk, quantity: jumlah, unit: satuan, ...(ada ? {} : { asal_id: contoh.product.id }) };
     });

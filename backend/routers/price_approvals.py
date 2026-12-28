@@ -104,7 +104,9 @@ async def get_effective_special_price(
 ) -> Optional[Dict[str, Any]]:
     """Cari price_approval DISETUJUI & berlaku untuk (entity, customer, product).
     Dipakai oleh sales_orders saat membuat SO. None bila tidak ada/expired/qty<min."""
-    q: Dict[str, Any] = {"customer_id": customer_id, "product_id": product_id, "status": "approved"}
+    from services.versi_warna import versi_lain   # VP-3 — berlaku untuk warnanya: catatan barangnya sendiri dulu, lalu versi lainnya
+    urut = [product_id, *(await versi_lain([product_id])).get(product_id, [])]
+    q: Dict[str, Any] = {"customer_id": customer_id, "product_id": {"$in": urut}, "status": "approved"}
     if entity_id:
         q["entity_id"] = entity_id
     if approval_id:
@@ -119,6 +121,7 @@ async def get_effective_special_price(
         q["$or"] = [{"customer_price_id": {"$exists": False}}, {"customer_price_id": ""},
                     {"customer_price_id": None}]
     rows = await db.price_approvals.find(q, {"_id": 0}).sort("decided_at", -1).to_list(None)
+    rows.sort(key=lambda r: urut.index(r["product_id"]))
     now = now_iso()
     for r in rows:
         # P16d (COMM-03) — harga khusus lingkup PESANAN hanya milik SO asalnya (harga barisnya
