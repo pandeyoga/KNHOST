@@ -656,7 +656,7 @@ async def reallocate_line_rolls(order_id: str, product_id: str, payload: SoReall
     Hanya sebelum pesanan dikonfirmasi/dipicking. Roll pengganti wajib milik entitas
     pesanan; kebutuhan lintas-PT tetap lewat Keputusan Pemenuhan (dokumen antar-PT)."""
     actor = await require_permission(request, "inventory", "pegging")
-    from services.kunci_pesanan import kunci_pesanan
+    from services.pesanan_tuntas import kunci_pesanan
     async with kunci_pesanan(order_id, "mengganti roll"):   # PINDAH-1 — rollnya tidak keburu dikirim ke gudang lain di tengahnya
         return await _ganti_roll(order_id, product_id, payload, request, actor)
 

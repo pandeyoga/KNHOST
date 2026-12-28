@@ -31,6 +31,8 @@ ASLI = {
     "services/koreksi_sesudah_retur.py": "dipanggil pembungkusnya",
     "services/backorder_service.py": "mengisi kekurangan stok, tidak membaca harga; dipanggil saat kunci dilepas",
     "services/transfer_receipt_service.py": "roll pesanan tiba di gudang lain, tidak membaca harga; satu pesanan yang terhenti tidak boleh menahan satu truk",
+    "routers/transfers.py": "roll pesanan berangkat ke gudang lain, tidak membaca harga; satu pesanan yang terhenti tidak boleh menahan satu truk",
+    "services/pindah_gudang.py": "pelanjut dan pembatal pembuatan pindahannya sendiri; pintu buatnya lewat pesanan_tuntas",
     "services/roll_ditolak_pesanan.py": "mengganti roll yang ditahan mutu, tidak membaca harga; roll yang berpindah dinilai lagi di tulisannya",
     "services/outbound_task_state.py": "tugas gudang berpindah status, dinilai lagi di tulisannya",
     "routers/wms.py": "tugas gudang berpindah status, dinilai lagi di tulisannya",
