@@ -376,12 +376,12 @@ async def case_documents(tok):
         return
     r = get(tok["sales3"], f"/api/documents/preview/{so_a['id']}",
             params={"document_type": "surat_jalan"}, entity=ENT_B)
-    check("L18 cetak Surat Jalan SO KSC oleh sales Kanda ditolak",
-          r.status_code in (403, 404), f"HTTP {r.status_code}")
+    check("L18 cetak Surat Jalan SO KSC oleh sales Kanda ditolak (alamat lama ditutup PP-02)",
+          r.status_code in (403, 404, 410), f"HTTP {r.status_code}")
     r = post(tok["sales3"], "/api/documents/generate",
              {"document_type": "surat_jalan", "source_id": so_a["id"]}, entity=ENT_B)
-    check("L18 generate dokumen SO KSC oleh sales Kanda ditolak",
-          r.status_code in (403, 404), f"HTTP {r.status_code}")
+    check("L18 generate dokumen SO KSC oleh sales Kanda ditolak (alamat lama ditutup PP-02)",
+          r.status_code in (403, 404, 410), f"HTTP {r.status_code}")
     r = get(tok["sales"], f"/api/documents/trace/sales_order/{so_b['id']}", entity=ENT_A)
     check("L19 jejak dokumen SO Kanda oleh sales KSC ditolak",
           r.status_code in (403, 404), f"HTTP {r.status_code}")

@@ -70,7 +70,7 @@ async def _tolak(klien, h, siap, jalur: str) -> tuple:
     """Orang kedua mengubah barang Q lewat `jalur` → (kode, isi jawaban)."""
     if jalur == "ubah_pesanan":
         async with nilai_langsung():   # G6-B — kuncinya yang diuji, bukan persetujuan perubahannya
-            r = await klien.post(f"/api/sales-orders/{siap['id']}/override", headers=h, json={
+            r = await klien.post(f"/api/sales-orders/{siap['id']}/changes", headers=h, json={
                 "note": "toko menambah barang kedua", "lines": [{"product_id": siap["q"], "quantity": 40}]})
     elif jalur == "ganti_roll":
         r = await klien.post(f"/api/sales-orders/{siap['id']}/items/{siap['q']}/reallocate", headers=h,

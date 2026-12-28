@@ -285,7 +285,8 @@ async def test_konfirmasi_membuat_draf_dan_master(klien, db, h, penuh, konfirmas
     gst = tpl["CT-WV26000004-L-GST"]
     assert (gst["name"], gst["category"], gst["origin"], gst["supplier_id"]) == \
         ("CERUTY", "Woven", "lokal", sups["GST"]["id"])
-    assert gst["lebar"] == 1.48 and gst["gramasi"] == 160.0 and "PERKIRAAN" in gst["description"]
+    assert gst["lebar"] == 1.48 and gst["gramasi"] == 160.0 and gst["perkiraan"] == {"gramasi": 160.0, "lebar": 1.48}
+    assert "PERKIRAAN" in gst["catatan_kerja"] and gst["description"] == ""   # PRODUK-1: catatan kerja bukan keterangan untuk pelanggan
     var = {p["sku"]: p async for p in db.products.find({"template_id": gst["id"]}, {"_id": 0})}
     assert len(var) == 29 and var["CT-WV26000004-L-GST-001-A"]["color"] == "39"
     assert any(p["color"] == "3/DUSTY PINK" for p in var.values())

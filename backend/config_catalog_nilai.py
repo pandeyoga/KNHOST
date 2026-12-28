@@ -13,6 +13,7 @@ kapan pesanan khusus wajib disetujui kini dibaca dari Aturan Persetujuan (`appro
 `special_order`), sehingga kunci kedua akan menjadi sumber kebenaran ganda.
 """
 from config_registry import E
+from services import kelompok_antrean as _kelompok
 
 _G = ("global",)
 _GE = ("global", "entity")
@@ -433,7 +434,7 @@ E("desk.umur_jingga_hari", group="persetujuan", section="meja-kerja", type="dura
   label="Meja kerja: umur jingga mulai (hari)",
   help="Baris antrean di meja kerja yang sudah menunggu sekian hari ditulis jingga.",
   impact=("Warna umur baris antrean di Kotak Kerja, Meja Keuangan, Meja Admin Sales, Meja MD, dan Meja Admin Gudang "
-          "berubah. Meja potong dan Meja Admin Sample belum ikut (tetap 3 dan 7 hari)."),
+          "berubah, juga Meja Sample. Meja potong belum ikut (tetap 3 dan 7 hari)."),
   example="3 → dokumen menunggu 4 hari ditulis jingga",
   consumers=("services/work_desk_service.py:cap_warna_umur",), related=("desk.umur_merah_hari",), risk="low")
 E("desk.umur_merah_hari", group="persetujuan", section="meja-kerja", type="duration", default=7, min=1, max=180,
@@ -441,9 +442,27 @@ E("desk.umur_merah_hari", group="persetujuan", section="meja-kerja", type="durat
   label="Meja kerja: umur merah mulai (hari)",
   help="Baris antrean yang sudah menunggu sekian hari, atau yang sudah lewat jatuh tempo, ditulis merah.",
   impact=("Warna umur baris antrean di Kotak Kerja, Meja Keuangan, Meja Admin Sales, Meja MD, dan Meja Admin Gudang "
-          "berubah. Meja potong dan Meja Admin Sample belum ikut (tetap 3 dan 7 hari)."),
+          "berubah, juga Meja Sample. Meja potong belum ikut (tetap 3 dan 7 hari)."),
   example="7 → dokumen menunggu 8 hari ditulis merah",
   consumers=("services/work_desk_service.py:cap_warna_umur",), related=("desk.umur_jingga_hari",), risk="low")
+
+# ── Kelompok antrean Meja Peran (U13, 28 Des) — satu tabel: `services/kelompok_antrean.py` ────────────────────────────
+E("desk.antrean_menahan_barang", group="persetujuan", section="meja-kerja", type="list", items="options",
+  options=_kelompok.pilihan(), default=_kelompok.bawaan(_kelompok.BARANG), scopes=_G, **_TIDAK_BERTANGGAL, **_P,
+  label="Meja kerja: antrean yang menahan barang",
+  help="Antrean di sini tampil paling atas di Meja Admin Sales, MD, Gudang, dan Sample, karena barangnya belum bisa jalan "
+       "sebelum dikerjakan.",
+  impact="Mengubah kelompok dan urutan antrean di keempat meja. Jumlah pekerjaan dan siapa yang boleh mengerjakannya tetap.",
+  example="Pindahkan \"Admin Sales: Cetak dokumen kirim\" ke sini → antrean itu tampil di kelompok Menahan barang",
+  consumers=("services/kelompok_antrean.py:susun",), related=("desk.antrean_menahan_uang",), risk="low")
+E("desk.antrean_menahan_uang", group="persetujuan", section="meja-kerja", type="list", items="options",
+  options=_kelompok.pilihan(), default=_kelompok.bawaan(_kelompok.UANG), scopes=_G, **_TIDAK_BERTANGGAL, **_P,
+  label="Meja kerja: antrean yang menahan uang",
+  help="Antrean di sini tampil sesudah yang menahan barang. Antrean yang tidak dipilih di kedua daftar masuk kelompok Lainnya; "
+       "bila ada di keduanya, yang dipakai menahan barang.",
+  impact="Mengubah kelompok dan urutan antrean di keempat meja. Jumlah pekerjaan dan siapa yang boleh mengerjakannya tetap.",
+  example="Hapus \"Admin Sales: Proses dokumen retur\" dari sini → antrean itu pindah ke kelompok Lainnya",
+  consumers=("services/kelompok_antrean.py:susun",), related=("desk.antrean_menahan_barang",), risk="low")
 
 # ── Kwitansi otomatis dari mutasi (T8; audit 05-A2-7) — batas "cocok sempurna" (dulu konstanta Rp 1) ──────────────────
 E("bank.kwitansi_otomatis_selisih_rp", group="bank-kasus", section="kwitansi-bank", type="money", default=1, min=1,

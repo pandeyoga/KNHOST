@@ -62,8 +62,7 @@ def _finish(h, doc, decision):
 def _dikerjakan(h, so):
     """Pesanan sampai ke gudang. Bila PT-nya mewajibkan verifikasi, pesanan baru masih `reserved` dan SPK QC-nya memang belum terbit."""
     if DB.sales_orders.find_one({"id": so["id"]})["status"] == "reserved":
-        requests.post(f"{BASE}/sales-orders/{so['id']}/verify", json={}, headers=h, timeout=60)
-        r = requests.post(f"{BASE}/sales-orders/{so['id']}/confirm", json={}, headers=h, timeout=120)
+        r = requests.post(f"{BASE}/sales-orders/{so['id']}/review-release", json={}, headers=h, timeout=120)
         assert r.status_code == 200, r.text[:300]
     return so
 

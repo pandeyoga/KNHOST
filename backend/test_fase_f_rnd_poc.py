@@ -567,33 +567,35 @@ def main() -> int:  # noqa: C901 — POC memang panjang & berurutan
     # ditagih di langkah "Ajukan" — bukan menumpuk di meja penyetuju. Dua pemeriksaan
     # di bawah SENGAJA diperbarui mengikuti alur baru; maksudnya tetap sama:
     # desain tanpa artwork TIDAK BOLEH menjadi sah, dan yang sah boleh dipakai proofing.
-    noapp = requests.post(f"{BASE}/design-gallery/{design['id']}/approve", headers=H(admin),
-                          timeout=30, json={})
-    ok(noapp.status_code == 400 and ("diajuk" in noapp.text.lower() or "ajukan" in noapp.text.lower()),
+    noapp = requests.post(f"{BASE}/design-gallery/{design['id']}/lifecycle/approve", headers=H(admin),
+                          timeout=30, json={"score": 1})
+    ok(noapp.status_code == 400 and "diperbolehkan dari" in noapp.text.lower(),
        "desain DRAF tak bisa disahkan (harus diajukan dulu)", noapp.text[:120])
-    nosub = requests.post(f"{BASE}/design-gallery/{design['id']}/submit", headers=H(admin),
-                          timeout=30)
+    nosub = requests.post(f"{BASE}/design-gallery/{design['id']}/lifecycle/submit", headers=H(admin),
+                          timeout=30, json={})
     ok(nosub.status_code == 400 and "berkas" in nosub.text.lower(),
        "desain tanpa berkas artwork TIDAK bisa diajukan (apalagi disahkan)", nosub.text[:120])
-    fu = requests.post(f"{BASE}/design-gallery/{design['id']}/files", headers=HF(admin),
+    fu = requests.post(f"{BASE}/design-gallery/{design['id']}/files-kind/artwork", headers=HF(admin),
                        timeout=60, files={"file": ("artwork.png", io.BytesIO(PNG_1PX), "image/png")})
     ok(fu.status_code == 200, "berkas artwork terunggah ke master desain")
-    sub = requests.post(f"{BASE}/design-gallery/{design['id']}/submit", headers=H(admin), timeout=30)
+    sub = requests.post(f"{BASE}/design-gallery/{design['id']}/lifecycle/submit", headers=H(admin), timeout=30, json={})
     ok(sub.status_code == 200 and sub.json().get("status") == "pending_approval",
        "desain lengkap DIAJUKAN → masuk antrean pengesahan")
-    apd = requests.post(f"{BASE}/design-gallery/{design['id']}/approve", headers=H(admin),
-                        timeout=30, json={"note": "Artwork final"})
+    apd = requests.post(f"{BASE}/design-gallery/{design['id']}/lifecycle/approve", headers=H(admin),
+                        timeout=30, json={"note": "Artwork final", "score": 2})
     ok(apd.status_code == 200 and apd.json().get("status") == "approved",
        "desain disahkan → boleh dipakai proofing")
-    vb = requests.post(f"{BASE}/design-gallery/{design['id']}/version", headers=H(admin),
+    vb = requests.post(f"{BASE}/design-gallery/{design['id']}/new-version", headers=H(admin),
                        timeout=30, json={"note": "Revisi warna ke-2", "color_count": 5})
     ok(vb.status_code == 200 and vb.json().get("version") == 2
        and vb.json().get("status") == "draft",
        "versi desain bisa dinaikkan; versi lama terarsip & status kembali draft",
        f"v{vb.json().get('version')} · {len(vb.json().get('versions', []))} riwayat")
-    requests.post(f"{BASE}/design-gallery/{design['id']}/submit", headers=H(admin), timeout=30)
-    requests.post(f"{BASE}/design-gallery/{design['id']}/approve", headers=H(admin),
-                  timeout=30, json={"note": "v2 final"})
+    requests.post(f"{BASE}/design-gallery/{design['id']}/files-kind/artwork", headers=HF(admin), timeout=60,   # ronde 2 butuh berkasnya sendiri
+                  files={"file": ("artwork2.png", io.BytesIO(PNG_1PX), "image/png")})
+    requests.post(f"{BASE}/design-gallery/{design['id']}/lifecycle/submit", headers=H(admin), timeout=30, json={})
+    requests.post(f"{BASE}/design-gallery/{design['id']}/lifecycle/approve", headers=H(admin),
+                  timeout=30, json={"note": "v2 final", "score": 2})
     pf = requests.post(f"{BASE}/rnd/samples", headers=H(admin), timeout=30, json={
         "spec_id": spec["id"],
         "sample_type": "proofing", "title": "POC Proofing Parang Modern",
@@ -607,8 +609,8 @@ def main() -> int:  # noqa: C901 — POC memang panjang & berurutan
     ok(proof.get("design_code") == design.get("code") and proof.get("design_version") == 2,
        "proofing menyimpan snapshot kode & versi desain (bisa ditelusuri ke artwork)")
     dl = requests.delete(f"{BASE}/design-gallery/{design['id']}", headers=H(admin), timeout=30)
-    ok(dl.status_code == 400 and "dipakai" in dl.text.lower(),
-       "desain yang sudah dipakai permintaan TIDAK bisa dihapus (jejak aman)", dl.text[:120])
+    ok(dl.status_code == 410 and requests.get(f"{BASE}/design-gallery/{design['id']}", headers=H(admin), timeout=30).status_code == 200,
+       "desain tidak bisa dihapus lagi, hanya diarsipkan (PP-02; jejak aman)", dl.text[:120])
 
     # ── TEST 10 ──────────────────────────────────────────────────────────────
     head("TEST 10 — Rilis ke produksi: produk AKHIRNYA boleh dijual")

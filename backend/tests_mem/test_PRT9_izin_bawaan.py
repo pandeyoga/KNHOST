@@ -43,6 +43,8 @@ JUMLAH_MIGRASI += 1
 # KODE (kode produk baru R-11) — + `kode:visibilitas-pemasok` (pemegang `field_visibility.origin` tersimpan diberi
 # `field_visibility.supplier`, `services/kode_produk_service.migrasi_izin_pemasok`).
 JUMLAH_MIGRASI += 1
+# PP-02 — + `pp02:jalan-lama` (hak yang hanya diperiksa alamat lama yang sudah ditutup: `permissions_config.PP02_REMOVED_PAIRS`).
+JUMLAH_MIGRASI += 1
 # Pencabutan izin bawaan yang SENGAJA dibuat unit sesudah PR-T9.
 DICABUT_SESUDAH = {r: {"vendor_bill": {"view"}, "landed_cost": {"view"}, "input_tax": {"view"}}
                    for r in ("warehouse", "warehouse_admin")}   # PK-17 (IA-02)
@@ -51,7 +53,7 @@ for _r in ("admin", "manager", "sales_admin", "finance"):   # PR-T4 — KPI & ko
 # PR-T5 (PR-07) — 14 pasangan yang tidak pernah diperiksa server dihapus dari katalog (termasuk sumber daya `sales_pov`).
 import permissions_config as _pc  # noqa: E402
 for _r, _perms in SEBELUM.items():
-    for _res, _act in _pc.PRT5_REMOVED_PAIRS:
+    for _res, _act in (*_pc.PRT5_REMOVED_PAIRS, *_pc.PP02_REMOVED_PAIRS):
         if _act in (_perms.get(_res) or []):
             DICABUT_SESUDAH.setdefault(_r, {}).setdefault(_res, set()).add(_act)
 # KP-T4 (K-47) — Finance menyetujui/menolak tagihan vendor kampanye (dulu lewat nama peran, pintu tanpa izin).

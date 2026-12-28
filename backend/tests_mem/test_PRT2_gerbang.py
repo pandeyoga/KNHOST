@@ -197,21 +197,24 @@ async def test_U13_pencabutan_hpp_bertahan(klien, db, kepala_admin, sesi):
     assert r.status_code == 200, r.text
 
 
-async def test_tabel1_kunci_pengaturan_layar_lama(klien, akun, sesi, peran_tanpa_acuan, peran_manajer_kosong, peran_sopir):
-    """Dua baris terakhir tabel "Endpoint": pemeriksa yang sama dengan `PUT /api/config/values` (izin kunci)."""
+def _kunci(key: str, value: str) -> dict:
+    return {"items": [{"key": key, "value": value, "scope_type": "entity", "scope_id": "ent_ksc", "reason": "uji izin kunci"}]}
+
+
+async def test_tabel1_kunci_pengaturan_per_izin(klien, akun, sesi, peran_tanpa_acuan, peran_manajer_kosong, peran_sopir):
+    """Dua baris terakhir tabel "Endpoint": izin per kunci di `PUT /api/config/values`. Cara lamanya (`/lots/settings`,
+    `/supplier-contracts/policy`) ditutup PP-02 dan dijawab 410 bagi siapa pun."""
     mk, _ = await _kosong_dan_sopir(akun, sesi, peran_manajer_kosong, peran_sopir)
-    # `/api/lots*` dijaga dulu oleh lapisan tengah `field_visibility.lot` (Keadaan sekarang #4) — tetap.
-    assert await _kode(klien, "PUT", "/api/lots/settings", mk, {"enforcement_mode": "warn"}) == 403
-    r = await klien.put("/api/supplier-contracts/policy", headers=mk, json={"contract_mode": "warn"})
-    assert r.status_code == 403, r.text
-    assert r.json()["detail"] == ("Anda belum punya akses untuk mengubah pengaturan ini. Minta Admin menambahkan "
-                                  "akses 'Pengaturan'.")
+    LOT, MAKLOON = _kunci("lot.enforcement_mode", "warn"), _kunci("makloon.contract_mode", "warn")
+    assert await _kode(klien, "PUT", "/api/config/values", mk, LOT) == 403
+    assert await _kode(klien, "PUT", "/api/config/values", mk, MAKLOON) == 403
     lot = await _tanpa_acuan(akun, sesi, peran_tanpa_acuan,
                              {"inventory": ["view", "configure"], "field_visibility": ["lot"]}, "TA Lot")
-    assert await _kode(klien, "PUT", "/api/lots/settings", lot, {"enforcement_mode": "warn"}) == 200
+    assert await _kode(klien, "PUT", "/api/config/values", lot, LOT) == 200
     mkl = await _tanpa_acuan(akun, sesi, peran_tanpa_acuan, {"makloon": ["view", "configure"]}, "TA Makloon")
-    assert await _kode(klien, "PUT", "/api/supplier-contracts/policy", mkl, {"contract_mode": "warn"}) == 200
-    assert await _kode(klien, "PUT", "/api/supplier-contracts/policy", lot, {"contract_mode": "warn"}) == 403
+    assert await _kode(klien, "PUT", "/api/config/values", mkl, MAKLOON) == 200
+    assert await _kode(klien, "PUT", "/api/config/values", lot, MAKLOON) == 403
+    assert await _kode(klien, "PUT", "/api/supplier-contracts/policy", mkl, {"contract_mode": "warn"}) == 410
 
 
 async def test_tabel2_contoh_P_saja_ditolak_P_plus_izin_baru_lolos(klien, akun, sesi, kepala_admin, peran_tanpa_acuan):

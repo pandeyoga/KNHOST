@@ -335,7 +335,7 @@ def c_sales_separation(sales):
           f"HTTP {r.status_code}")
     r = sales.post(f"/api/sales-orders/{FAKE}/mark-delivered")
     check("E8.6 sales TANDAI DITERIMA sendiri → 403", r.status_code == 403, f"HTTP {r.status_code}")
-    r = sales.post(f"/api/sales-orders/{FAKE}/confirm")
+    r = sales.post(f"/api/sales-orders/{FAKE}/review-release", json={})
     check("sales KONFIRMASI pesanan → 403 (sebab lahirnya peran Admin Sales)",
           r.status_code == 403, f"HTTP {r.status_code}")
 
@@ -364,7 +364,7 @@ def c_sales_separation(sales):
 # ═══════════════════════════════════════════════════════════════════════════
 def d_sales_admin(sa):
     print(f"\n{YEL}D · E8.1b/E8.10b — Admin Sales: alur pesanan penuh, uang & pajak TIDAK{RST}")
-    r = sa.post(f"/api/sales-orders/{FAKE}/confirm")
+    r = sa.post(f"/api/sales-orders/{FAKE}/review-release", json={})
     check("Admin Sales KONFIRMASI pesanan → izin lolos (404, pesanan tak ada)",
           r.status_code == 404, f"HTTP {r.status_code}")
     r = sa.post(f"/api/sales-orders/{FAKE}/mark-delivered")
@@ -424,7 +424,7 @@ def e_finance(fin):
     check("Finance melihat piutang (AR aging)", fin.get("/api/ar-aging").status_code in (200, 404))
 
     # K-FIN-01 — dulu "HARUS tertutup (meja pesanan bukan wilayahnya)"; kini Finance memegang izin Manajer.
-    r = fin.post(f"/api/sales-orders/{FAKE}/confirm")
+    r = fin.post(f"/api/sales-orders/{FAKE}/review-release", json={})
     check("K-FIN-01: Finance KONFIRMASI pesanan → izin lolos (404, pesanan tak ada)", r.status_code == 404,
           f"HTTP {r.status_code}")
     perms = fin.login_body["permissions"]

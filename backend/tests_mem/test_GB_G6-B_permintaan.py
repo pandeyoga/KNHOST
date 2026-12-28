@@ -100,8 +100,8 @@ async def pesan(klien, db, d, kain, *, dp: float = 0, faktur: bool = False, konf
     assert r.status_code == 200, r.text
     so = r.json()
     if konfirmasi:
-        for langkah, isi in (("verify", {"note": "uji"}), ("approve", None), ("confirm", None)):
-            r = await klien.post(f"/api/sales-orders/{so['id']}/{langkah}", headers=d["adm"], **({"json": isi} if isi else {}))
+        for langkah, isi in (("review-release", {"note": "uji", "hold": True}), ("approve", None), ("review-release", {})):
+            r = await klien.post(f"/api/sales-orders/{so['id']}/{langkah}", headers=d["adm"], **({"json": isi} if isi is not None else {}))
             assert r.status_code == 200, (langkah, r.text)
     if dp:
         r = await klien.post("/api/ar-receipts", headers=d["adm"], json={
@@ -548,14 +548,15 @@ async def test_G6B_perpindahan_status_tercatat(klien, db, dunia, kain):
 
 
 async def test_G6B_pintu_lama_ikut_aturan_baru(klien, db, dunia, kain):
-    """Layar lama memanggil `/override`: perubahan bernilai kini jadi permintaan menunggu, bukan langsung berlaku."""
+    """Pemegang `order.override` (dulu lewat `/override`, ditutup PP-02): perubahan bernilai jadi permintaan menunggu, bukan langsung
+    berlaku; catatan langsung berlaku."""
     so = await pesan(klien, db, dunia, kain)
-    r = await klien.post(f"/api/sales-orders/{so['id']}/override", headers=dunia["h_asm"], json={
+    r = await klien.post(f"/api/sales-orders/{so['id']}/changes", headers=dunia["h_asm"], json={
         "lines": [{"product_id": kain["merah"], "quantity": 150}], "note": "toko tambah jumlah"})
     assert r.status_code == 200, r.text
-    assert r.json()["amendment"]["status"] == "pending_approval"
+    assert r.json()["status"] == "pending_approval"
     assert (await so_kini(db, so["id"]))["grand_total"] == so["grand_total"]
-    r = await klien.post(f"/api/sales-orders/{so['id']}/override", headers=dunia["h_asm"], json={
+    r = await klien.post(f"/api/sales-orders/{so['id']}/changes", headers=dunia["h_asm"], json={
         "header": {"notes": "Kirim pagi"}, "note": "catatan kirim"})
     assert r.status_code == 200 and (await so_kini(db, so["id"]))["notes"] == "Kirim pagi", r.text
 
@@ -938,7 +939,7 @@ async def test_G6B_harga_nol_dan_barang_tanpa_harga(klien, db, dunia, kain):
                   await ajukan(klien, dunia["h_sales"], so["id"], body)):
             assert r.status_code == 400 and kata in r.text, (body, r.text)
     for harga in (0, -5000):
-        r = await klien.post(f"/api/sales-orders/{so['id']}/override", headers=dunia["adm"], json={
+        r = await klien.post(f"/api/sales-orders/{so['id']}/changes", headers=dunia["adm"], json={
             "note": "uji harga nol", "lines": [{"product_id": kain["merah"], "price": harga}]})
         assert r.status_code in (400, 422), r.text
     await _belum_berubah(db, so, kain)
@@ -961,7 +962,7 @@ async def test_G6B_sample_berbayar_tidak_bisa_jadi_nol(klien, db, dunia, kain):
     for ubah in ({"price": 0}, {"discount_percent": 100}):
         body = {"note": "uji sample", "lines": [{"product_id": kain["merah"], **ubah}]}
         for r in (await pratinjau(klien, dunia["adm"], so["id"], body), await ajukan(klien, dunia["adm"], so["id"], body),
-                  await klien.post(f"/api/sales-orders/{so['id']}/override", headers=dunia["adm"], json=body)):
+                  await klien.post(f"/api/sales-orders/{so['id']}/changes", headers=dunia["adm"], json=body)):
             assert r.status_code in (400, 409) and "Order Sample" in r.text, r.text
     kini = await so_kini(db, so["id"])
     assert kini["items"] == so["items"] and kini["grand_total"] == so["grand_total"] > 0

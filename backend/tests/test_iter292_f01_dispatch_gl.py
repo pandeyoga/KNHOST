@@ -38,7 +38,7 @@ def test_f01_dispatch_posts_revenue_and_cogs(hdr):
     assert so, "so_006 missing"
     print("initial status:", so.get("status"))
 
-    for path in [f"/sales-orders/{ORDER}/verify", f"/sales-orders/{ORDER}/confirm",
+    for path in [f"/sales-orders/{ORDER}/review-release",
                  f"/wms/tasks/outbound-from-order/{ORDER}"]:
         if so.get("status") in ("shipped", "delivered", "closed"):
             print("already dispatched (re-run) — skipping mutation, asserting JE only")

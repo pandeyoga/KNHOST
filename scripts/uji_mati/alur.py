@@ -71,12 +71,12 @@ def buat_so(n=1, ent="ent_ksc", **k):
 
 
 def konfirmasi(oid, ent="ent_ksc"):
-    post(f"/sales-orders/{oid}/verify", {"note": "ok"}, u="salesadmin" if ent == "ent_ksc" else "admin", ent=ent)
+    post(f"/sales-orders/{oid}/review-release", {"note": "ok", "hold": True}, u="salesadmin" if ent == "ent_ksc" else "admin", ent=ent)
     so = mdb.sales_orders.find_one({"id": oid}, {"_id": 0})
     if so.get("approval_required") or so["status"] in ("waiting_approval", "pending_approval"):
         post(f"/sales-orders/{oid}/submit-for-approval", {}, ent=ent)
         post(f"/sales-orders/{oid}/approve", {"note": "ok"}, u="manager", ent=ent)
-    return post(f"/sales-orders/{oid}/confirm", {}, ent=ent)
+    return post(f"/sales-orders/{oid}/review-release", {}, ent=ent)
 
 
 def tugas(oid):

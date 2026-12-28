@@ -111,14 +111,3 @@ class TariffPreviewIn(BaseModel):
     min_charge: OptQtyDecimal = Field(None, ge=0)
     ppi: OptQtyDecimal = Field(None, ge=0)
     aux_fees: List[ContractAuxFee] = Field(default_factory=list)
-
-
-class MakloonPolicyIn(BaseModel):
-    """Kebijakan makloon (configurable tanpa deploy) — D-05/D-09."""
-    variance_tolerance_pct: Optional[QtyDecimal] = Field(None, ge=0, le=100)
-    default_shrinkage_pct: Optional[QtyDecimal] = Field(None, ge=0, le=100)
-    contract_mode: Optional[str] = None       # off | warn | block
-    auto_claim: Optional[bool] = None
-    claim_approval_roles: Optional[List[str]] = None
-    require_output_product: Optional[bool] = None
-    require_yield_reason: Optional[bool] = None

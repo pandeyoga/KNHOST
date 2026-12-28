@@ -8,15 +8,14 @@ Path aksi pakai segmen literal (/files, /autotag) agar verify_api_contract 0 ERR
 """
 import logging
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, HTTPException, Request, Query, UploadFile, File
+from fastapi import APIRouter, HTTPException, Request, Query
 from fastapi.responses import Response
 from pydantic import BaseModel
 
 from dependencies import require_permission, audit
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
 from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access
-from schemas_design_gallery import (DesignAiIllustrateIn, DesignApproveIn, DesignRatingIn,
-                                    DesignRejectIn, DesignTransitionIn, DesignVersionIn, GalleryInput,
+from schemas_design_gallery import (DesignAiIllustrateIn, GalleryInput,
                                     GalleryUpdate, IllustrationCommentIn)
 from services import design_gallery_service as gallery
 logger = logging.getLogger(__name__)
@@ -43,8 +42,8 @@ async def _perm_manage(request: Request) -> Dict[str, Any]:
     **atau** `design_request.deliver` (FASE D — peran `designer`).
 
     Kenapa izin ketiga ditambahkan: sejak FASE D desainer punya AKUN dan alur
-    resminya adalah *ia sendiri* yang mengunggah karyanya lalu menyerahkannya
-    (`POST /design-requests/{id}/deliver`). Tanpa pintu ini, satu-satunya cara
+    resminya adalah *ia sendiri* yang mengunggah karyanya lalu mengajukannya
+    (`POST /design-gallery/{id}/lifecycle/submit`). Tanpa pintu ini, satu-satunya cara
     mengunggah artwork adalah lewat admin — dan rapor desainer akan mencatat
     pekerjaan orang lain. Wewenang lama TIDAK berkurang.
     """
@@ -282,37 +281,7 @@ async def design_unlink_products(payload: DesignLinkProductsIn, request: Request
     return {"unlinked": n}
 
 
-@router.delete("/design-gallery/{gallery_id}")
-async def delete_gallery(gallery_id: str, request: Request) -> Dict[str, Any]:
-    actor = await _perm_manage(request)
-    ctx = await entity_ctx(request)
-    await _guard(gallery_id, ctx, actor)
-    try:
-        res = await gallery.delete_gallery(gallery_id)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    await audit(actor["name"], "design_gallery_delete", "design_gallery", gallery_id, {})
-    return res
-
-
 # ─── Files (upload / serve / delete) ──────────────────────────────────
-@router.post("/design-gallery/{gallery_id}/files")
-async def upload_gallery_file(gallery_id: str, request: Request,
-                              file: UploadFile = File(...)) -> Dict[str, Any]:
-    actor = await _perm_manage(request)
-    ctx = await entity_ctx(request)
-    await _guard(gallery_id, ctx, actor)
-    data = await file.read()
-    try:
-        fmeta = await gallery.add_file(gallery_id, file.filename or "motif",
-                                       file.content_type or "", data)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    await audit(actor["name"], "design_gallery_upload", "design_gallery", gallery_id,
-                {"file": fmeta.get("filename")})
-    return fmeta
-
-
 @router.get("/design-gallery/{gallery_id}/files/{file_id}")
 async def get_gallery_file(gallery_id: str, file_id: str, request: Request):
     await _perm_view(request)
@@ -421,80 +390,3 @@ async def ai_illustrate_status(request: Request) -> Dict[str, Any]:
     return {"enabled": cfg["enabled"], "demo": cfg["demo"], "verified": cfg["verified"],
             "model": cfg["model"], "daily_limit": cfg["daily_limit"],
             "cost_per_image_usd": cfg["cost_per_image_usd"], "configured": cfg['configured'], "disabled_reason": cfg['disabled_reason']}
-
-
-# ─── FASE F (PS-14) — Master desain: versi & pengesahan ──────────────────────
-@router.post("/design-gallery/{gallery_id}/version")
-async def bump_design_version(gallery_id: str, payload: DesignVersionIn,
-                              request: Request) -> Dict[str, Any]:
-    """Naikkan versi desain (artwork direvisi). Versi lama tetap terarsip di `versions[]`."""
-    actor = await _perm_manage(request)
-    ctx = await entity_ctx(request)
-    await _guard(gallery_id, ctx, actor)
-    try:
-        doc = await gallery.bump_version(gallery_id, payload.model_dump(exclude_unset=True),
-                                        actor["name"])
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    await audit(actor["name"], "design_version_bumped", "design_gallery", gallery_id,
-                {"version": doc.get("version")}, reason=payload.note or "")
-    return doc
-
-
-@router.post("/design-gallery/{gallery_id}/submit")
-async def submit_design(gallery_id: str, request: Request) -> Dict[str, Any]:
-    """Jalur lama — P16: diteruskan ke siklus Studio (`lifecycle/submit`) agar aturannya satu."""
-    from routers.design_studio import _do_transition
-    return await _do_transition(gallery_id, "submit", DesignTransitionIn(), request, assess=False)
-
-
-@router.post("/design-gallery/{gallery_id}/reject")
-async def reject_design(gallery_id: str, payload: DesignRejectIn,
-                        request: Request) -> Dict[str, Any]:
-    """Jalur lama — P16: = `lifecycle/request-revision` (izin penilai `rnd.assess`, alasan wajib)."""
-    from routers.design_studio import _do_transition
-    return await _do_transition(gallery_id, "request_revision", DesignTransitionIn(note=payload.reason),
-                                request, assess=True)
-
-
-@router.post("/design-gallery/{gallery_id}/approve")
-async def approve_design(gallery_id: str, payload: DesignApproveIn,
-                         request: Request) -> Dict[str, Any]:
-    """Jalur lama — P16: = `lifecycle/approve` (izin `rnd.assess`, nilai wajib, desainer tak bisa ACC sendiri)."""
-    from routers.design_studio import _do_transition
-    return await _do_transition(gallery_id, "approve", DesignTransitionIn(note=payload.note, score=payload.score),
-                                request, assess=True)
-
-
-# ─── Rating desain (bintang 1–5, 1 nilai per penilai; admin/manager) ─────────────
-@router.post("/design-gallery/{gallery_id}/rating")
-async def rate_design(gallery_id: str, payload: DesignRatingIn,
-                      request: Request) -> Dict[str, Any]:
-    """Set/ubah rating bintang 1–5 milik penilai (admin/manager). Upsert 1 nilai/orang."""
-    actor = await _perm_manage(request)
-    ctx = await entity_ctx(request)
-    await _guard(gallery_id, ctx)
-    try:
-        doc = await gallery.set_rating(gallery_id, actor.get("id"), actor.get("name", ""),
-                                       payload.stars, payload.note)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    await audit(actor["name"], "design_rated", "design_gallery", gallery_id,
-                {"stars": payload.stars, "rating_avg": doc.get("rating_avg"),
-                 "rating_count": doc.get("rating_count")}, reason=payload.note or "")
-    return doc
-
-
-@router.delete("/design-gallery/{gallery_id}/rating")
-async def unrate_design(gallery_id: str, request: Request) -> Dict[str, Any]:
-    """Hapus rating milik penilai yang sedang login."""
-    actor = await _perm_manage(request)
-    ctx = await entity_ctx(request)
-    await _guard(gallery_id, ctx)
-    try:
-        doc = await gallery.clear_rating(gallery_id, actor.get("id"))
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    await audit(actor["name"], "design_unrated", "design_gallery", gallery_id,
-                {"rating_avg": doc.get("rating_avg"), "rating_count": doc.get("rating_count")})
-    return doc

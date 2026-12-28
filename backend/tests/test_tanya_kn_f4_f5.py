@@ -94,11 +94,11 @@ def test_sales_cannot_schedule_margin_template():
 
 def test_snapshot_status_usage_budget_and_roles():
     a = _login("admin@kainnusantara.id")
-    r = a.post(f"{BASE}/ai/snapshots/run").json()
-    assert r["created"] > 0
+    r = a.post(f"{BASE}/scheduler/jobs/ai_snapshot_daily/run")   # PP-02: dijalankan dari Pengingat Otomatis
+    assert r.status_code == 200 and r.json()["created"] > 0, r.text
     st = a.get(f"{BASE}/ai/snapshots/status").json()
     assert st["fact_stock_daily"]["last_date"] and st["fact_ar_daily"]["days"] >= 1
-    assert _login("sales@kainnusantara.id").post(f"{BASE}/ai/snapshots/run").status_code == 403
+    assert _login("sales@kainnusantara.id").post(f"{BASE}/scheduler/jobs/ai_snapshot_daily/run").status_code == 403
     u = a.get(f"{BASE}/ai/usage").json()
     assert u["budget"]["limit_usd"] == 100 and "items" in u
     status = a.get(f"{BASE}/ai/status").json()

@@ -11,6 +11,7 @@ import ErrorNotice from "../../components/ErrorNotice";
 import OkNotice from "../../components/OkNotice";
 import StatusBadge from "../../components/StatusBadge";
 import FormModal from "../../components/FormModal";
+import { Kotak } from "../../components/Kotak";
 import ProductSelect from "../../components/ProductSelect";
 import { askConfirm } from "../../services/confirmService";
 import { can } from "../../config/roles";
@@ -82,6 +83,7 @@ function StepEditor({ step, index, prevTo, opts, onChange, onRemove }) {
           onChange={(e) => set({ partner_id: e.target.value, contract_id: "" })}>
           <option value="">{step.kind === "makloon" && !step.stage_code ? "Pilih tahap dulu" : "Belum diisi"}</option>
           {partners.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+          {step.partner_id && !partners.some((m) => m.id === step.partner_id) && <option value={step.partner_id}>{step.partner_name || "Yang tersimpan"}</option>}
         </select>
       </label>}
       {step.kind !== "inhouse" && <label className="text-fs-12 font-semibold">Kontrak (boleh menyusul)
@@ -169,22 +171,20 @@ export default function FamilyRoutesTab({ family, currentUser, selectedEntity })
   };
   const act = async (fn, msg) => { setError(""); setWarns([]); try { await fn(); setNotice(msg); await load(); } catch (e) { setError(catalogError(e)); } };
   const items = data?.items || [];
-  return <section className="mt-3" data-testid="catalog-routes">
-    <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
-      <div><h2 className="text-fs-16 font-semibold">Rute di PT ini</h2>
-        <p className="text-fs-12 text-kn-text-2">Jalan beli atau buat barang ini. Rute utama dipakai pembelian dan SPK makloon; produk hasil R&D baru bisa dirilis bila punya rute utama.</p></div>
-      {canEdit && <div className="flex flex-wrap gap-2">
-        <Button testId="route-suggest" disabled={allPt} onClick={suggest}>Usulkan dari data lama</Button>
-        <Button jenis="utama" icon={Plus} testId="route-create" disabled={allPt} onClick={() => setForm({})}>Buat rute</Button>
-      </div>}
-    </div>
+  return <Kotak testId="catalog-routes" judul="Rute di PT ini" ikon={GitBranch}
+    bantuan="Jalan beli atau buat barang ini. Rute utama dipakai pembelian dan SPK makloon. Produk hasil R&D baru bisa dirilis bila punya rute utama."
+    kanan={canEdit && <div className="flex flex-wrap gap-2">
+      <Button kecil testId="route-suggest" disabled={allPt} onClick={suggest}>Usulkan dari data lama</Button>
+      <Button kecil jenis="utama" icon={Plus} testId="route-create" disabled={allPt} onClick={() => setForm({})}>Buat rute</Button>
+    </div>}>
     {allPt && canEdit && <p className="mb-2 text-fs-12 text-kn-warning-text">Pilih satu PT untuk membuat atau mengubah rute.</p>}
     <ErrorNotice message={error} onDismiss={() => setError("")} testId="route-error" />
     <OkNotice message={notice} onDismiss={() => setNotice("")} testId="route-notice" />
     {warns.length > 0 && <ul className="mb-2 list-disc rounded bg-kn-warning-soft py-2 pl-7 pr-3 text-fs-13 text-kn-warning-text" data-testid="route-warn">
       {warns.map((w) => <li key={w}>{w}</li>)}</ul>}
     {!data ? <EmptyState kind="loading" what="rute" compact testId="route-loading" />
-      : !items.length ? <EmptyState kind="empty" compact title="Artikel ini belum punya rute di PT ini." testId="route-empty" />
+      : !items.length ? <EmptyState kind="empty" title="Artikel ini belum punya rute di PT ini." text="Rute menyebut jalannya: dibeli dari pemasok, dikerjakan mitra makloon, atau dibuat sendiri." testId="route-empty"
+          actionLabel={canEdit && !allPt ? "Buat rute" : undefined} onAction={canEdit && !allPt ? () => setForm({}) : undefined} />
         : <div className="grid gap-2">{items.map((r) => <div key={r.id} className="rounded-lg border border-kn-divider p-3" data-testid={`route-card-${r.id}`}>
           <div className="mb-2 flex flex-wrap items-center gap-2">
             <strong className="text-fs-13">{r.name}</strong>
@@ -204,5 +204,5 @@ export default function FamilyRoutesTab({ family, currentUser, selectedEntity })
         </div>)}</div>}
     {form && <RouteForm family={family} route={form.route} initial={form.initial} opts={opts} onClose={() => setForm(null)}
       onSaved={async (saved) => { setForm(null); setNotice(`Rute “${saved.name}” tersimpan.`); setWarns(saved.warnings || []); await load(); }} />}
-  </section>;
+  </Kotak>;
 }

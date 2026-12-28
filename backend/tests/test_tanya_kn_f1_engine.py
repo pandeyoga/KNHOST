@@ -81,7 +81,7 @@ def _q(s, metrics, group_by=(), period=MAR, **kw):
             "compare": kw.get("compare", "none"), "filters": kw.get("filters", []),
             "sort": {"by": None, "direction": "desc"}, "limit": None,
             "include_samples": kw.get("samples", False), "entity_scope": kw.get("scope", "active")}
-    return s.post(f"{BASE}/ai/query", json=body)
+    return s.post(f"{BASE}/ai/tools/query_metrics", json=body)
 
 
 def _ok(r):
@@ -156,7 +156,7 @@ def test_compare_previous_period(env):
 
 
 def test_analyze_change_contributions_sum_to_total(env):
-    r = _ok(env["admin"].post(f"{BASE}/ai/analyze-change", json={
+    r = _ok(env["admin"].post(f"{BASE}/ai/tools/analyze_change", json={
         "metric": "net_sales", "dimension": "customer", "period": MAR, "compare_to": "previous_period",
         "filters": [], "top_n": 1}))
     assert round(sum(x["delta"] for x in r["rows"]), 2) == r["compare"]["delta"]["net_sales"] == 2850000.0

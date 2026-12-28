@@ -692,56 +692,6 @@ async def new_version(gallery_id: str, actor: Dict[str, Any], note: str,
     return enrich(safe_doc(await _doc(gallery_id)))
 
 
-# ═══ COLORWAY (alternatif warna) ════════════════════════════════════════════
-async def add_colorway(gallery_id: str, actor: Dict[str, Any], data: Dict[str, Any]) -> Dict[str, Any]:
-    cur = await _doc(gallery_id)
-    colors = await resolve_colors(data.get("colors") or [])
-    if not colors:
-        raise DesignError("Alternatif warna wajib punya minimal 1 warna dari Pustaka Warna.")
-    n = len(cur.get("colorways") or []) + 1
-    cw = {"id": new_id("cw"), "code": f"{cur.get('code') or 'DSG'}-CW{n:02d}",
-          "name": (data.get("name") or f"Alternatif {n}").strip(), "colors": colors,
-          "note": (data.get("note") or "").strip(), "file_ids": [],
-          "is_default": bool(data.get("is_default")), "created_by": actor.get("name", ""),
-          "created_at": now_iso()}
-    ev = event(actor, "colorway_added", cw["name"], colorway_id=cw["id"])
-    await db.design_gallery.update_one({"id": gallery_id}, {
-        "$push": {"colorways": cw, "timeline": ev}, "$set": {"updated_at": now_iso()}})
-    return cw
-
-
-async def update_colorway(gallery_id: str, cw_id: str, data: Dict[str, Any], actor: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    cur = await _doc(gallery_id)
-    cws = list(cur.get("colorways") or [])
-    idx = next((i for i, c in enumerate(cws) if c.get("id") == cw_id), None)
-    if idx is None:
-        raise DesignError("Alternatif warna tidak ditemukan.")
-    if data.get("colors") is not None:
-        cws[idx]["colors"] = await resolve_colors(data["colors"])
-    if data.get("name") is not None:
-        cws[idx]["name"] = str(data["name"]).strip()
-    if data.get("note") is not None:
-        cws[idx]["note"] = str(data["note"]).strip()
-    if data.get("is_default") is not None:
-        for c in cws:
-            c["is_default"] = False
-        cws[idx]["is_default"] = bool(data["is_default"])
-    cws[idx]["updated_at"] = now_iso()
-    ev = event(actor or {}, "colorway_updated", cws[idx].get("name", ""), colorway_id=cw_id)
-    await db.design_gallery.update_one({"id": gallery_id}, {"$set": {"colorways": cws, "updated_at": now_iso()},
-                                                            "$push": {"timeline": ev}})
-    return cws[idx]
-
-
-async def delete_colorway(gallery_id: str, cw_id: str, actor: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    cur = await _doc(gallery_id)
-    name = next((c.get("name", "") for c in cur.get("colorways") or [] if c.get("id") == cw_id), "")
-    await db.design_gallery.update_one({"id": gallery_id}, {
-        "$pull": {"colorways": {"id": cw_id}}, "$set": {"updated_at": now_iso()},
-        "$push": {"timeline": event(actor or {}, "colorway_deleted", name, colorway_id=cw_id)}})
-    return {"id": cw_id, "deleted": True}
-
-
 async def _owner_id(doc: Dict[str, Any]) -> str:
     """Pemilik desain = penerima tugas permintaan tertaut SAAT INI, selain itu pembuatnya."""
     req = await db.design_requests.find_one({"gallery_ids": doc.get("id"), "status": {"$ne": "cancelled"}},

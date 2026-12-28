@@ -317,7 +317,7 @@ async def test_KPT2_U16_uang_muka_dan_karyawan_menghalangi(klien, kepala_admin, 
     assert all({"key", "label", "ok", "detail"} <= set(c) for c in d["checks"])
     assert cek["dokumen"]["ok"] is False and cek["karyawan"]["ok"] is False and cek["saldo"]["ok"] is False
     assert "Rp 300.000" in cek["saldo"]["detail"], cek["saldo"]   # nominal berpemisah ribuan
-    r = await klien.delete(f"/api/entities/{KANDA}", headers=kepala_admin)
+    r = await klien.post(f"/api/entities/{KANDA}/archive", headers=kepala_admin, json={"reason": "uji", "force": False})
     assert r.status_code == 409, r.text
     blok: List[str] = r.json()["detail"]["blockers"]
     assert any("dokumen masih terbuka" in b and "Uang muka" in b for b in blok), blok
@@ -326,8 +326,7 @@ async def test_KPT2_U16_uang_muka_dan_karyawan_menghalangi(klien, kepala_admin, 
 
 # ── U17 — cara memaksa tidak berubah; PT terarsip menolak ulang penyiapan ──────────────────────────────────────────
 async def test_KPT2_U17_paksa_arsip_dengan_alasan(klien, kepala_admin, db):
-    r = await klien.delete(f"/api/entities/{KANDA}", headers=kepala_admin,
-                           params={"force": "true", "reason": "Tutup usaha"})
+    r = await klien.post(f"/api/entities/{KANDA}/archive", headers=kepala_admin, json={"force": True, "reason": "Tutup usaha"})
     assert r.status_code == 200, r.text
     assert (await db.business_entities.find_one({"id": KANDA}, {"_id": 0, "status": 1}))["status"] == "archived"
     r = await klien.post(f"/api/entities/{KANDA}/provisioning/retry", headers=kepala_admin)

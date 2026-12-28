@@ -63,11 +63,6 @@ class DesignRequestAssign(BaseModel):
     due_date: str = ""
 
 
-class DesignRequestDeliver(BaseModel):
-    gallery_id: str
-    note: str = ""
-
-
 class DesignRequestDecision(BaseModel):
     """Keputusan atasan. `reason` WAJIB untuk menolak/minta revisi & batal."""
     reason: str = ""

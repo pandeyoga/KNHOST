@@ -251,11 +251,11 @@ async def make_so(c: Ctx, sales_key: str, cust_name: str, entity: str, line: str
 
 
 async def push_so(c: Ctx, so: Dict[str, Any], entity: str, upto: str, sa_key: str, wh_key: str) -> Dict[str, Any]:
-    """Majukan SO: verify → approve → confirm → pick → dispatch → delivered."""
+    """Majukan SO: periksa → approve → lepas → pick → dispatch → delivered."""
     sa, mgr = await c.u(sa_key), await c.u("manager")
     oid = so["id"]
     try:
-        await sa.post(f"/sales-orders/{oid}/verify", {"note": "Alamat, termin & isi pesanan lengkap (demo)"}, entity=entity)
+        await sa.post(f"/sales-orders/{oid}/review-release", {"note": "Alamat, termin & isi pesanan lengkap (demo)", "hold": True}, entity=entity)
     except ApiError as e:
         log(f"      (verify: {e.detail})")
     so = await db.sales_orders.find_one({"id": oid}, {"_id": 0})
@@ -270,7 +270,7 @@ async def push_so(c: Ctx, so: Dict[str, Any], entity: str, upto: str, sa_key: st
         await mgr.post(f"/sales-orders/{oid}/approve", {"note": "Disetujui (demo)"}, entity=entity)
     if upto == "approval":
         return await db.sales_orders.find_one({"id": oid}, {"_id": 0})
-    await sa.post(f"/sales-orders/{oid}/confirm", {}, entity=entity)
+    await sa.post(f"/sales-orders/{oid}/review-release", {}, entity=entity)
     if upto == "confirmed":
         return await db.sales_orders.find_one({"id": oid}, {"_id": 0})
     wu = await c.u(wh_key)

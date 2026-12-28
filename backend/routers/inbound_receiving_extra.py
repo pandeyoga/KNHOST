@@ -10,7 +10,7 @@ from dependencies import require_any_permission, require_permission, audit
 from entity_scope import assert_entity_access, entity_ctx, pastikan_akses
 from core_utils import safe_doc
 from services.book_date import hari_ini
-from schemas import QCDecision, ReceiveUomPreviewIn, ReceivingUomSettingsIn
+from schemas import QCDecision, ReceiveUomPreviewIn
 from input_rules import KNIn, ReasonStr
 
 router = APIRouter(prefix="/api")
@@ -76,20 +76,6 @@ async def get_receiving_uom_settings(request: Request) -> Dict[str, Any]:
     await require_permission(request, "wms", "view")
     ctx = await entity_ctx(request)
     return {**await rus.get_settings(ctx.active_entity_id), "modes": list(rus.INPUT_MODES)}
-
-
-@router.put("/receiving/uom-settings")
-async def update_receiving_uom_settings(payload: ReceivingUomSettingsIn,
-                                       request: Request) -> Dict[str, Any]:
-    from services import receiving_uom_service as rus
-    actor = await require_permission(request, "settings", "manage")
-    try:
-        out = await rus.update_settings(payload.model_dump(exclude_none=True), actor["name"])
-    except rus.ReceivingUomError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    await audit(actor, "update", "system_settings", "receiving",
-                "Kebijakan satuan supplier saat penerimaan diubah")
-    return {**out, "modes": list(rus.INPUT_MODES)}
 
 
 @router.get("/inbound/qc/queue")

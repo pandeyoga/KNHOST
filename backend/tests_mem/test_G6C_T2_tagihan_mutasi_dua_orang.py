@@ -103,7 +103,7 @@ async def test_G6C_T2_U3_pengaju_tidak_bisa_menyetujui(klien, db, pt):
 
 async def test_G6C_T2_U4_ditolak_lalu_diajukan_ulang_dari_layar_tagihan(klien, db, pt):
     lid, bid = await _ajukan(klien, db, pt)
-    r = await klien.post(f"/api/expense-bills/{bid}/reject", headers=pt["c"], json={"notes": "nomor faktur kurang"})
+    r = await klien.post(f"/api/vendor-bills/{bid}/reject", headers=pt["c"], json={"notes": "nomor faktur kurang"})
     assert r.status_code == 200 and r.json()["status"] == "draft", r.text
     ln = await _line(db, lid)
     assert ln["status"] == "unmatched" and ln["dari_mutasi"]["doc_id"] == bid
@@ -114,7 +114,7 @@ async def test_G6C_T2_U4_ditolak_lalu_diajukan_ulang_dari_layar_tagihan(klien, d
     await resolver.set_value("kontrol.tagihan_biaya.batas_nominal", 5_000_000, scope_type="entity",
                              scope_id=pt["id"], actor="uji", reason="uji G6-C T2 batas")
     try:
-        r = await klien.post(f"/api/expense-bills/{bid}/submit", headers=pt["a"])
+        r = await klien.post(f"/api/vendor-bills/{bid}/submit", headers=pt["a"])
         assert r.status_code == 200 and r.json()["status"] == "paid", r.text
     finally:
         await resolver.set_value("kontrol.tagihan_biaya.batas_nominal", 1_000_000, scope_type="entity",
@@ -126,7 +126,7 @@ async def test_G6C_T2_U4_ditolak_lalu_diajukan_ulang_dari_layar_tagihan(klien, d
 
 async def test_G6C_T2_U5_dibatalkan_di_layar_tagihan_baris_bebas(klien, db, pt):
     lid, bid = await _ajukan(klien, db, pt)
-    r = await klien.post(f"/api/expense-bills/{bid}/cancel", headers=pt["a"], json={"notes": "salah pemasok"})
+    r = await klien.post(f"/api/vendor-bills/{bid}/cancel", headers=pt["a"], json={"notes": "salah pemasok"})
     assert r.status_code == 200 and r.json()["status"] == "cancelled", r.text
     ln = await _line(db, lid)
     assert ln["status"] == "unmatched" and not ln.get("dari_mutasi") and ln["catat_generasi"] == 1
@@ -144,7 +144,7 @@ async def test_G6C_T2_U6_baris_ditahan_tidak_bisa_dibayar_lewat_bayar_pemasok(kl
         "lines": [{"description": "Listrik gudang", "expense_account_code": "6-4100", "amount": 3_000_000}]})
     assert r.status_code == 200, r.text
     lain = r.json()["id"]
-    r = await klien.post(f"/api/expense-bills/{lain}/submit", headers=h)
+    r = await klien.post(f"/api/vendor-bills/{lain}/submit", headers=h)
     assert r.status_code == 200, r.text
     if r.json()["status"] == "pending_approval":   # admin memegang izin putus sendiri
         assert (await klien.post(f"/api/expense-bills/{lain}/approve", headers=h)).status_code == 200

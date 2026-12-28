@@ -39,7 +39,7 @@ menjadi *"dipaksa analisis kode / uji perilaku"* — sehingga tak bergantung mem
 | **INV-UI-09** | Komponen PEMILIH (pemicu + pop-up dalam SATU komponen: `ProductSelect` · `MakloonSelect` · `PantoneFinder`) WAJIB merender pop-upnya lewat `createPortal(…, document.body)`; dan lapisan pop-up (`fixed inset-0` + `bg-black/`) tidak boleh berada di dalam blok `<label>` | Ketiga pemilih dipakai di dalam `<Field>` yang merender **`<label>`**. Aktivasi `<label>` **diteruskan peramban** ke kontrol yang dilabeli — yaitu tombol pemicunya sendiri. Akibatnya setiap kali pengguna memilih produk/mitra/warna: pilihan MASUK (benar) tetapi pop-upnya **terbuka kembali** dengan kotak cari kosong, dan lapisan pop-up itu menutupi tombol berikutnya (mis. **Lanjut** di Wizard Order Makloon) → alur berhenti tanpa satu pun galat. Terukur 2026-08-19 lewat peramban: **3 komponen × 9 tempat pakai**. `e.stopPropagation()` di kartu pop-up TIDAK menolong: React memasang pendengarnya di AKAR dokumen sedangkan `<label>` berada di antara target & akar, dan aktivasi label adalah perilaku PERAMBAN (bukan perambatan React) | `scripts/guardrails/verify_picker_portal.py` (+`--self-test` 16 kasus dua arah, termasuk 2 anti-tuduh-palsu untuk berkas yang SUDAH benar) | STATIK (komentar diupas, string DIPERTAHANKAN — penanda lapisan hidup di dalam `className`) | `frontend/src/components/{ProductSelect,MakloonSelect,PantoneFinder}.jsx` |
 | **INV-UI-11** | RATCHET pop-up buatan sendiri (fase 3 · P1, L-03): jumlah `modal-card` + `fixed inset-0` per berkas `frontend/src` (komentar diabaikan; cangkang baku FormModal/DetailModal/ConfirmModal & `components/ui/**` dikecualikan) TIDAK BOLEH NAIK dari baseline; berkas BARU dengan pola itu = MERAH; turun = hijau (`--update` mengencangkan) | ±155 berkas merakit pop-up sendiri dengan perilaku Esc/klik-latar/kunci-gulir/rupa HP berbeda → di HP tombol Simpan di luar layar & form layar penuh baku tidak berlaku | `scripts/guardrails/verify_custom_modals.py` (+`--self-test` 9 kasus) | STATIK | `scripts/guardrails/baselines/custom_modals.json` · `components/FormModal.jsx` · `DetailModal.jsx` |
 | **INV-UI-12** | RATCHET tab maksimal 2 tingkat (fase 3 · P1, L-01): tingkat 1 = HubTabs, tingkat 2 = `PageTabs`, saringan = `FilterChips`/KNSelect. Pola usang per berkas (pil hitam `rounded-full`+ternary `bg-[#1C1C1E]`, tombol-toggle `? "primary-button…" : "secondary-button…"`, `TabBtn`, `cfg-group-btn`) TIDAK BOLEH NAIK; berkas baru = MERAH | satu layar memuat 3–4 tingkat tab dengan 4 gaya berbeda (pil hub → tab → pil → tombol-toggle); Pengaturan ±20 pil membungkus 4–5 baris | `scripts/guardrails/verify_page_tabs.py` (+`--self-test`; 19 kasus bersama INV-UI-13/14) | STATIK | `scripts/guardrails/baselines/page_tabs.json` · `components/PageTabs.jsx` · `FilterChips.jsx` · `HubTabs.jsx` |
-| **INV-UI-13** | Tiap hub di `config/hubTabs.js` paling banyak **tujuh** tab tampak (tanpa `hidden: true`; komentar diabaikan). Hub pada baseline tidak boleh melebihi angka baseline-nya (hanya boleh turun). Batasnya dulu enam (MN-T1); tujuh sejak keputusan pemilik U09, 28 Des 2026 | hub tumbuh menjadi deretan tab yang membungkus, tanda dua pekerjaan dalam satu hub | `scripts/guardrails/verify_page_tabs.py` (+`--self-test`) | STATIK | `scripts/guardrails/baselines/hub_tab_limit.json` (Produk & Harga 8) |
+| **INV-UI-13** | Tiap hub di `config/hubTabs.js` paling banyak **tujuh** tab tampak (tanpa `hidden: true`; komentar diabaikan). Hub pada baseline tidak boleh melebihi angka baseline-nya (hanya boleh turun). Tab `lebur` menggantikan tab tujuannya, jadi tidak menambah. Batasnya dulu enam (MN-T1); tujuh sejak keputusan pemilik U09, 28 Des 2026 | hub tumbuh menjadi deretan tab yang membungkus, tanda dua pekerjaan dalam satu hub | `scripts/guardrails/verify_page_tabs.py` (+`--self-test`) | STATIK | `scripts/guardrails/baselines/hub_tab_limit.json` (kosong sejak PRODUK-1) |
 | **INV-UI-14** | **Satu aturan tab** (U09, T-42): pindah isi halaman = bilah putih paling atas, sama entah layarnya satu (`PageTabs`) atau banyak (`HubTabs`); tab kedua = kepala kartu isinya; kartu angka di bawah tab atas; pil bulat hanya saringan atau isian; paling banyak dua tingkat. Letaknya dibaca `hooks/useTempatTab.js`, bukan dipilih layarnya | lima bentuk tab hidup bersama, letaknya ditentukan cara layarnya dibuat; pil dipakai sebagai tab karena aturan lama melarang tab kedua | `scripts/guardrails/verify_page_tabs.py` (+`--self-test`) · `components/__tests__/tempatTab.test.js` · letak nyata: `scripts/ui/ukur_keadaan.js`, butir "aturan tab" | STATIK + PERAMBAN | `components/PageTabs.jsx` · `HubTabs.jsx` |
 
 
@@ -303,7 +303,7 @@ atas — pembebasan yang diperiksa, bukan prosa yang tidak diperiksa.
 - **INV-UI-18 — satu bentuk untuk semua layar, jendela, dan HP.** Kepala tabel biru tua, kartu, kotak cari, kepala jendela, kepala layar HP, dan
   grafik masing-masing digambar di satu tempat: `styles/tokens.css`, `styles/components.css`, `components/ResponsiveTable.jsx`,
   `SearchInput.jsx`, cangkang jendela (`FormModal`, `DetailModal`, `ConfirmModal`, `DetailPopup`, `DetailDrawer`, `ui/dialog`), dan
-  `components/Grafik.jsx`. Layar tidak menggambarnya sendiri. Pemeriksa tanpa garis dasar: `scripts/guardrails/verify_ui_satu_bentuk.py`;
+  `components/Grafik.jsx`. Layar tidak menggambarnya sendiri, dan fitur tidak punya berkas gaya sendiri (sisa: Tanya KN). Pemeriksa tanpa garis dasar: `scripts/guardrails/verify_ui_satu_bentuk.py`;
   ukuran nyata di peramban untuk semua layar, rincian, dan jendela: `scripts/ui/ukur_bentuk.js`.
 - **INV-UI-19 — tampilan tetap rapi saat kosong dan saat banyak.** Pesan kosong satu bentuk (`components/EmptyState.jsx`, rupanya hanya di
   `styles/standard.css`), kepala tabel dan bilahnya tetap ada, dan tombolnya meminjam tombol buat di bilah layar yang sama (`hooks/useAksiKosong.js`). Daftar
@@ -366,10 +366,16 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
 - **INV-PINTU-01: setiap alamat simpan terdaftar pada satu pekerjaan, dan pekerjaan yang sudah punya pintu tidak mendapat pintu lagi.** Buku daftar `pekerjaan.json` (811
   pekerjaan, 89 pintunya sudah disetujui pemilik) dan `rute.json`; cari dengan `verify_pintu_pekerjaan.py --cari <kata>`. Cukup didaftarkan, tanpa izin: pintu
   pertama pekerjaan yang belum punya pintu, pintu baru yang menggantikan pintu lama di perubahan yang sama (P2), alamat baru di pintu resmi yang sudah disetujui, dan langkah tambahan
-  pada dokumen yang sama. Pintu tambahan butuh `izin`; pekerjaan baru butuh `disetujui_pemilik` dan kartu (`docs/kartu/TEMPLAT.md`). Layar kedua yang mengirim alamat yang sama juga ditahan. Pemeriksa: `verify_pintu_pekerjaan.py`. Utang: 252 pekerjaan berpintu ganda dengan aturan berbeda.
-- **INV-PINTU-02: tidak ada alamat simpan tanpa pemakai.** Pintu lama ditutup di perubahan yang melahirkan penggantinya (P2). Pemeriksa: `verify_pintu_alamat_yatim.py`. Utang: 117.
+  pada dokumen yang sama. Pintu tambahan butuh `izin`; pekerjaan baru butuh `disetujui_pemilik` dan kartu (`docs/kartu/TEMPLAT.md`). Layar kedua yang mengirim alamat yang sama juga ditahan. Pemeriksa: `verify_pintu_pekerjaan.py`. Utang: 247 pekerjaan berpintu ganda dengan aturan berbeda.
+- **INV-PINTU-02: tidak ada alamat simpan tanpa pemakai.** Pintu lama ditutup di perubahan yang melahirkan penggantinya (P2). Yang ditutup
+  tidak punya rute lagi: ia tertulis di `backend/alamat_ditutup.py` beserta jalan penggantinya, dijawab 410 dengan kalimat itu tanpa membaca atau menulis apa pun, dan tiap panggilan
+  masuk log ("alamat ditutup dipanggil"). Pemeriksa: `verify_pintu_alamat_yatim.py` (juga menahan alamat yang tertulis ditutup tetapi punya rute lagi);
+  `tests_mem/test_PP02_alamat_ditutup.py` membuktikan semuanya menjawab 410 dan tidak ada rute hidup yang ikut tertutup. Utang: 41 (117 sebelum PP-02); alasan tiap alamat di `docs/kartu/bukti/PP-02_ALAMAT.md`.
+  Aturan yang dulu hanya dijaga jalan lama dan kini dijaga pintunya (uji yang sama): akun kategori beban, batas angka syarat bayar, satuan yang masih dipakai, batas peringatan satuan
+  tidak melebihi batas blokirnya (`routers/config.py:PASANGAN_BATAS`), status desain, pemeriksa kelengkapan pesanan, dan penyimpan hak akses yang bergiliran
+  (`custom_role_service._bergiliran`; di MongoDB asli: `tests/test_iter124_auth05_gn15.py`).
 - **INV-PINTU-03: uang dan stok yang bisa dicatat bisa dibatalkan.** Jenis kas baru wajib punya pembatal lewat `kas_void_klaim`; pekerjaan baru mengisi `batal`; alamat baru yang
-  menyentuh kas, jurnal, atau roll wajib menjawab cara batalnya. Pemeriksa: `verify_pintu_tanpa_batal.py`. Utang: 17 jenis kas, 41 pekerjaan, dan 87 alamat yang cara batalnya
+  menyentuh kas, jurnal, atau roll wajib menjawab cara batalnya. Pemeriksa: `verify_pintu_tanpa_batal.py`. Utang: 17 jenis kas, 41 pekerjaan, dan 86 alamat yang cara batalnya
   belum dinilai. Isi pembatalnya (semua yang ditulis kembali) dibuktikan uji maju lalu mundur di `tests_mem`.
 - **INV-PINTU-04: kolom penting hanya ditulis pintunya** (`kolom_penting.json`: panjang, grade, gudang, pemilik, harga pokok, kelahiran roll; status dan sisa tagihan pemasok; harga
   barang; tahap; dan lainnya, 26 kelompok). Titipan `roll_state.transition(extra_set=…)` dihitung sebagai tulisan pemanggilnya. Pemeriksa: `verify_pintu_penulis_kolom.py`. Utang: 109 fungsi.
@@ -377,7 +383,8 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   `verify_pintu_pengaturan.py`. Utang: 5.
 - **INV-PINTU-06: satu nama angka, satu hasil di semua tempat.** Tabel banding `angka.json`. Pemeriksa: `verify_pintu_angka_sama.py` (kelengkapan, statik; `--jalankan` di server uji).
   Utang: 73 angka tanpa pembanding.
-- **INV-PINTU-07: pesan penolakan menyebut nama yang ada di layar.** Pemeriksa: `verify_pintu_pesan_penolakan.py`. Utang: 10. Bahwa pembacanya boleh membukanya dibuktikan uji peran.
+- **INV-PINTU-07: pesan penolakan menyebut nama yang ada di layar.** Pemeriksa: `verify_pintu_pesan_penolakan.py`. Termasuk kalimat jalan pengganti di
+  `alamat_ditutup.py`. Utang: 10. Bahwa pembacanya boleh membukanya dibuktikan uji peran.
 - **INV-PINTU-08: garis dasar dan buku daftar tidak dilonggarkan diam-diam.** Garis dasar yang bertambah dibanding versi mana pun di riwayat git = ditahan; izin, persetujuan, dan alasan
   tanpa tanggal jawaban pemilik = ditahan; sisanya ditulis paling atas untuk dibaca pemilik. Pemeriksa yang diperluas memakai nama garis dasar baru. Pemeriksa: `verify_pintu_penjaga.py`.
 - **INV-STATUS-01, catatan:** hijau 0 hanya untuk 25 koleksi di `doc_status_registry`. Tagihan pemasok, kontrabon, opname kas, dan antar-PT belum terdaftar di sana; sementara itu
@@ -400,6 +407,15 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
   (`components/ui/dialog.jsx`). Tidak ada jendela yang menulis angkanya sendiri. Urutan layar: jendela, pemberitahuan, panduan, lalu daftar
   pilihan. Pemeriksa: `scripts/guardrails/verify_satu_lapisan.py`; bukti titik tengahnya terlihat di komputer dan HP: `scripts/ui/uji_lapisan.js`.
   Uji: `components/__tests__/lapisanSatuPengatur.test.js`.
+- **INV-PRODUK-01 — catatan kerja pendaftaran bukan keterangan produk.** Nama berkas, batch, pemasok, dan "PERKIRAAN" ada di `catatan_kerja` (hanya
+  untuk yang boleh mengubah produk, di layar artikelnya); ukuran yang belum diukur ditandai `perkiraan` dan terlihat semua orang sampai nilainya diganti
+  atau dinyatakan "sudah diukur". Kalimat lama yang masih di `description` dikenali saat dibaca, tulisan orang di depan atau di belakangnya tetap
+  keterangan. Satu fungsi untuk setiap jawaban yang memuat barang atau artikel: `services/catatan_artikel.untuk_layar`; `jaring` di `redaksi_respons`
+  menahan pintu yang lupa. Pemeriksa: `scripts/guardrails/verify_catatan_artikel.py` (kode) dan `tests_mem/test_PRODUK1_sapuan_catatan.py` (mengetuk
+  semua alamat GET aplikasi, jadi alamat baru ikut diperiksa).
+- **INV-PRODUK-02 — "milik PT" bukan "ada di kota saya".** Kalimat dan saringan yang menyebut PT memakai `stock_figures.own` (semua gudang PT itu,
+  `stock_figures.angka_artikel`); angka kota kerja (`local`) disebut terpisah beserta nama kotanya. Uji: `test_PRODUK1_katalog.py`,
+  `catalog/__tests__/rincianArtikel.test.jsx`.
 - **INV-RND-WARNA-01 — barang yang lahir dari labdip berwarna sama dengan labdipnya.** Dibandingkan lewat id Pustaka, lalu nomor Pantone, lalu
   nama yang sudah dirapikan (`rnd_flow_service.banding_warna`). Beda = ditolak dengan menyebut kedua warnanya, sebelum apa pun lahir. Mungkin
   sama ("NAVY" dan "NAVY 5A", nama yang hanya kode, nama sama tetapi Pantone beda, hanya nomor Pantone) = ditegaskan orangnya sekali dan
@@ -428,3 +444,32 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
 - **INV-HARGA-BELI-01 — harga beli dicari di satu tempat.** `harga_beli.cari` (PP-07): kontrak, Kontrak Pembelian, lalu yang terbaru di antara PO
   sah terakhir ke pemasok itu di PT yang sama dan daftar harganya; harga jual dan HPP tidak pernah. Selalu per satuan yang diminta, termasuk
   dari bal dan roll menurut isi PO itu sendiri; yang tidak bisa dihitung kosong beserta sebabnya.
+- **INV-VP-01 — satu kain satu artikel, pemasok berbeda = varian berbeda** (U01, VP-1, 28 Des 2026). Artikel yang pemasoknya di varian (`product_templates.pemasok[]`)
+  berkode pendek `KF-WV26000001` dan tidak punya pemasok atau asal; kode variannya tetap lengkap (`KF-WV26000001-L-ABC-002-A`), jadi label, tag, dan dokumen lama
+  tidak berubah. Pemasok varian = `variant_options.supplier` (identitas), ikut `variant_key`, tidak pernah ikut nama, label varian, atau nama warna. Satu nomor warna =
+  satu warna untuk semua pemasok, dicocokkan orang. Saudara mutu wajib milik pemasok yang sama. Pemasok kedua hanya bila `katalog.pemasok_kedua` PT-nya menyala
+  (bawaan mati; selama mati artikel dan kodenya lahir seperti sebelumnya). Satu pintu: `services/varian_pemasok_service.py`; pola kode hanya di
+  `services/kode_produk_service.py` dan `frontend/src/utils/polaKode.js`. Pemeriksa: `scripts/guardrails/verify_varian_pemasok.py` (kode) dan
+  `varian_pemasok_service.periksa_data` lewat `scripts/verify_data_integrity.py --only varian_pemasok` (data). Uji: `tests_mem/test_VP1_varian_pemasok.py`,
+  `tests/test_bp_VP1_varian_pemasok_serentak.py` (MongoDB asli), `catalog/__tests__/VarianPemasok.test.jsx`.
+- **INV-VP-02 — memindahkan artikel ke kode pendek tidak mengubah stok, nilai, atau nomor apa pun** (VP-2, 28 Des 2026). Alatnya menghitung sendiri sebelum dan
+  sesudah, per artikel dan untuk seluruh data (`varian_pemasok_migrasi.hitungan`: roll dan panjangnya per barang, PT, gudang, status; nilai roll per PT; saldo
+  semua akun; mutasi, lot, tag, label, antrean cetak; kode, nama, harga barang; semua nomor dokumen). Hitungan artikelnya sendiri beda: artikel itu dikembalikan, yang lain tetap
+  jalan; yang berubah di luar artikelnya selagi alat berjalan disebut di akhir bersama daftar yang tertinggal. Satu artikel dikerjakan di dalam kuncinya, aman diulang, dan yang mati di tengah diteruskan atau langsung dibatalkan. Artikel yang tidak rapi, atau yang kode pendeknya sama dengan artikel lain,
+  dilewati sendiri tanpa menghentikan yang lain. Dibalik kembali persis, dalam urutan apa pun, selama belum ada varian dari pemasok kedua; yang sudah diganti orang
+  sesudahnya dibiarkan dan disebut. Sebelum memasang versi aplikasi yang lama: `--batalkan-semua`. Sakelar `katalog.pemasok_kedua` ditolak selama PT itu masih punya
+  artikel berkode panjang (`varian_pemasok_service.periksa_nyala`), dan berstatus `not_used` sampai VP-3 sampai VP-5 terpasang. Kain yang mirip hanya didaftar (V3). Alat: `backend/scripts/varian_pemasok.py`; di data nyata hanya atas perintah pemilik, sesudah cadangan. Uji: `tests/test_bp_VP2_migrasi_mongo.py` (MongoDB
+  asli, dimatikan sebelum setiap tulisan), `tests/test_bp_VP2_jalur_sulit_mongo.py`, `tests_mem/test_VP2_pemasok_antar_pt.py`, `tests_mem/test_VP2_sakelar_dan_kunci.py`.
+- **INV-MEJA-01 — Meja Peran: satu susunan, satu tabel kelompok, satu angka** (T-08, U12, U13, 28 Des 2026). Keempat meja (Admin Sales, MD, Gudang,
+  Sample; juga di HP) memakai `frontend/src/features/desks/meja/MejaKerja.jsx`: daftar antrean, isinya, rincian beserta tombolnya. Kelompok
+  (menahan barang, menahan uang, lainnya) dan nama pendek tiap antrean hanya di `services/kelompok_antrean.py`; isi kelompoknya bisa diubah di
+  Pengaturan (`desk.antrean_menahan_barang`, `desk.antrean_menahan_uang`). Urutannya kelompok, lalu yang paling lama menunggu. Form kerjanya
+  dialog yang sama dengan layar lain, digambar di panel lewat `context/FormDiPanelContext`; tidak ada pintu simpan baru. Orang yang tidak berhak
+  tetap melihat pekerjaannya dan membaca peran yang berhak (`pemegang`). "Perlu diperiksa" = `so_release_service.PERLU_DIPERIKSA` di meja,
+  Pusat Persetujuan, Beranda, dan pengingat. Sesudah sebuah simpanan berhasil formnya dilepas sampai data barunya tiba, dan meja pindah satu
+  kali saja (`useMeja.proses`); sesudah pindah sendiri tombolnya diam sebentar. Gudang yang dipilih di pemilih lokasi menyaring Meja Gudang untuk
+  semua PT (`lingkup_gudang.cakupan_meja_gudang`, T-41). Keputusan pemenuhan yang sama tidak menjadi dua transaksi (`kunci_pesanan`, `simpan_usang`). Semua jalan keluar
+  dari isian yang belum disimpan bertanya lewat satu pintu, `utils/penjagaIsian.js`. Pemeriksa: `scripts/guardrails/verify_kelompok_antrean.py`.
+  Uji: `tests_mem/test_MEJA_PERAN_susunan.py`, `tests_mem/test_MEJA_PERAN_pemenuhan.py`, `tests/test_bp_MEJA_dua_orang_mongo.py` (MongoDB asli),
+  `features/desks/meja/__tests__/mejaKerja|mejaAman|mejaRincian|mejaSisa.test.js`, `utils/__tests__/penjagaIsian.test.js`,
+  `features/mobile/__tests__/kembaliIsian.test.js`, `tests_mem/test_GB_G3-A_p3_meja.py`.

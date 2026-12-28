@@ -15,6 +15,7 @@ from typing import Any, Dict
 import pytest
 
 from pembantu_rqc import KSC, PNG, dunia_rqc
+from pembantu_rqc_qc import isi_baris, spk_retur, tugaskan
 from services.book_date import tanggal_buku
 
 FORM = "/api/sales-returns-form"
@@ -234,4 +235,9 @@ async def test_G6C_retur_lama_tetap_bisa_diselesaikan(klien, kepala_admin, db, d
                          json={"stage": "received", "codes": [rx["roll_no"]], "warehouse_id": dunia["gdj"]})
     assert r.status_code == 200, r.text
     r = await klien.post("/api/sales-returns/sr_g6c_lama/inspect/start", headers=kepala_admin, json={})
-    assert r.status_code == 200 and r.json()["status"] == "inspecting", r.text
+    assert r.status_code == 410 and "SPK Inspeksi" in r.json()["detail"], r.text   # PP-02: diperiksa lewat SPK yang lahir saat disetujui
+    spk = await spk_retur("sr_g6c_lama")
+    await tugaskan(klien, kepala_admin, spk["id"])
+    r = await isi_baris(klien, kepala_admin, spk["id"], rx["id"], grade="A")
+    assert r.status_code == 200, r.text
+    assert (await db.sales_returns.find_one({"id": "sr_g6c_lama"}))["status"] == "inspecting"

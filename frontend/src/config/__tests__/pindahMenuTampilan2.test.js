@@ -5,7 +5,7 @@ import builtin from "./fixtures/access_builtin_fixture.json";
 import {
   aturMenuTersembunyi, breadcrumbFor, buildNavGroups, buildPaletteEntries, hubForView, hubTabsForRole, resolveActiveNavId, resolveDeepLinkTarget,
 } from "../navigationConfig";
-import { ROLE_IDS, setAccessContext } from "../roles";
+import { ROLE_IDS, registerDynamicRoles, setAccessContext } from "../roles";
 
 const BAWAAN = ROLE_IDS.filter((r) => !String(r).startsWith("cr_") && r !== "__preview");
 const masuk = (role, hidden = []) => setAccessContext({ role, permissions: builtin.permissions[role] || {}, view_resources: builtin.view_resources,
@@ -56,6 +56,25 @@ test("melebur: dua layar satu tab bagi yang boleh keduanya, tab sendiri bagi yan
   expect(hubForView("makloon-claims", "warehouse").activeTab).toBe("makloon-claims");
   masuk("md");
   expect(tab("master-pembelian", "md")).toEqual(["suppliers", "makloon-claim-recap"]);
+});
+
+test("PRODUK-1: Produk & Harga paling banyak tujuh tab bagi peran mana pun; Koreksi Harga tetap terbuka bagi yang dulu boleh", () => {
+  const boleh = BAWAAN.filter((r) => { masuk(r); return resolveDeepLinkTarget("price-corrections", r)?.view === "price-corrections"; });
+  expect(boleh.sort()).toEqual(["admin", "finance", "manager"]);
+  BAWAAN.forEach((r) => { masuk(r); expect([r, tab("products-pricing", r).length <= 7]).toEqual([r, true]); });
+  boleh.forEach((r) => {
+    masuk(r);
+    expect([r, tab("products-pricing", r).includes("price-corrections")]).toEqual([r, false]);
+    expect(hubForView("price-corrections", r)).toMatchObject({ hubId: "products-pricing", activeTab: "pricelist" });
+    expect(breadcrumbFor("price-corrections", "products-pricing", r).slice(-2)).toEqual(["Harga per PT", "Koreksi Harga"]);
+    expect(buildPaletteEntries(r).some((e) => e.view === "price-corrections" && !e.aliasOf)).toBe(true);
+  });
+  // Peran kustom yang hanya boleh produk, tidak boleh daftar harga: tabnya sendiri tetap ada.
+  registerDynamicRoles([{ id: "cr_produk", label: "Uji PRODUK-1", custom: true, base_role: "", nav: { add: ["md-products", "price-corrections"], remove: [] } }]);
+  setAccessContext({ role: "cr_produk", permissions: { product: ["view", "update"] }, view_resources: builtin.view_resources, view_actions: builtin.view_actions, hidden_views: [] });
+  expect(tab("products-pricing", "cr_produk")).toEqual(expect.arrayContaining(["md-products", "price-corrections"]));
+  expect(tab("products-pricing", "cr_produk")).not.toContain("pricelist");
+  registerDynamicRoles([]);
 });
 
 test("menu lama yang disembunyikan Admin untuk sebuah peran tidak membuka lagi layar yang dipindah", () => {

@@ -28,7 +28,7 @@ from starlette.responses import Response
 
 import nominal_registry as nreg
 from services import field_visibility as fv
-from services import beli_tertutup, isian_tersembunyi, nama_pemasok, nominal, samar_berkas
+from services import beli_tertutup, catatan_artikel, isian_tersembunyi, nama_pemasok, nominal, samar_berkas
 from services.badan_permintaan import berisi_json
 from services import od_pricing_service as odp
 from services import penyaji_sample as penyaji
@@ -54,10 +54,11 @@ class Samaran(NamedTuple):
     gudang: bool = False
     sampel: Optional[penyaji.Hak] = None   # G6-A — hak baca sample R&D bila ada bagian yang tertutup
     beli: bool = False                     # T-26 — isi pembelian di dokumen yang bukan PO (`beli_tertutup`)
+    catatan: bool = False                  # PRODUK-1 — catatan pendaftaran barang (`catatan_artikel.jaring`)
 
     @property
     def ada(self) -> bool:
-        return bool(self.atribut or self.biaya_od or self.nominal or self.hpp or self.gudang or self.sampel or self.beli)
+        return bool(self.atribut or self.biaya_od or self.nominal or self.hpp or self.gudang or self.sampel or self.beli or self.catatan)
 
 
 async def samaran(path: str, token: str) -> Samaran:
@@ -72,7 +73,7 @@ async def samaran(path: str, token: str) -> Samaran:
     # harga modal di semua respons (G1-E, O3-4); uang di pintu gudang (G3-A); sample R&D (G6-A)
     return Samaran(path, token, atribut, biaya_od, jenis, kelompok, nominal.saring_hpp(path, tersembunyi),
                    nominal.saring_gudang(path) and await nominal.pembaca_gudang_token(token), None if all(hak) else hak,
-                   not await beli_tertutup.boleh_token(token))
+                   not await beli_tertutup.boleh_token(token), not await catatan_artikel.boleh_token(token))
 
 
 async def terapkan(data: Any, s: Samaran) -> Any:
@@ -84,11 +85,15 @@ async def terapkan(data: Any, s: Samaran) -> Any:
         data = penyaji.saring_jawaban(data, s.sampel)
     if s.beli:
         data = beli_tertutup.saring(data)
+    if s.catatan:
+        data = catatan_artikel.jaring(data)
     if s.atribut:
         await fv.ensure_product_grades(data, s.atribut)   # G5-D — hanya barang yang disebut isinya
         data = fv.redact(data, s.atribut)
         if "supplier" in s.atribut and path.startswith(nama_pemasok.JALUR):   # G2-D — nama di dalam teks
             data = nama_pemasok.samarkan(data, await nama_pemasok.pola())
+        if "supplier" in s.atribut and path.startswith(fv.JALUR_TANPA_ID_PEMASOK):
+            data = fv.tanpa_id_pemasok(data)
     if s.nominal:
         data = nominal.samarkan_jalur(data, s.jenis, s.nominal, path=path)
     if s.hpp:
@@ -179,7 +184,7 @@ class RedaksiResponsMiddleware(BaseHTTPMiddleware):
             return response
         body = b"".join([chunk async for chunk in response.body_iterator])
         s = s._replace(hpp=s.hpp and nominal.mungkin_ada_hpp(body), sampel=s.sampel if penyaji.mungkin_ada(body) else None,
-                       beli=s.beli and beli_tertutup.mungkin_ada(body))
+                       beli=s.beli and beli_tertutup.mungkin_ada(body), catatan=s.catatan and catatan_artikel.mungkin_ada(body))
         if not s.ada:   # tidak ada yang perlu disaring → dikirim apa adanya
             return _ulang(response, body)
         data = None

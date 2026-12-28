@@ -36,7 +36,7 @@ async def _lunas(klien, s):
         "vendor_id": s["vid"], "supplier_invoice_no": f"INV-G6A-R12-{s['n']}", "bill_date": now_iso()[:10],
         "lines": BARIS, "tax_mode": "non_ppn"})
     assert r.status_code == 200, r.text
-    r = await klien.post(f"/api/expense-bills/{r.json()['id']}/submit", headers=h)
+    r = await klien.post(f"/api/vendor-bills/{r.json()['id']}/submit", headers=h)
     assert r.status_code == 200 and r.json()["status"] == "posted", r.text
     bid = r.json()["id"]
     r = await klien.post(f"/api/vendor-bills/{bid}/pay", headers={**h, "Idempotency-Key": f"g6a-r12-{bid}"},

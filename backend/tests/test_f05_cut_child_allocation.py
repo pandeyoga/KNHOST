@@ -72,13 +72,13 @@ def _new_so(u, pid, qty):
 
 
 def _confirm(u, so_id):
-    assert u["sadm"].call("POST", f"/sales-orders/{so_id}/verify", {"note": "uji F-05"})[0] == 200
+    assert u["sadm"].call("POST", f"/sales-orders/{so_id}/review-release", {"note": "uji F-05", "hold": True})[0] == 200
     c, b = u["sadm"].call("POST", f"/sales-orders/{so_id}/submit-for-approval")
     assert c == 200, b
     if b.get("status") == "waiting_approval":
         c, b = u["mgr"].call("POST", f"/sales-orders/{so_id}/approve")
         assert c == 200, b
-    c, b = u["sadm"].call("POST", f"/sales-orders/{so_id}/confirm")
+    c, b = u["sadm"].call("POST", f"/sales-orders/{so_id}/review-release", {})
     assert c == 200, b
 
 

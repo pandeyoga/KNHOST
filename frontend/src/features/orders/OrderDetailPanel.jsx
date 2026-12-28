@@ -49,6 +49,7 @@ import CloseRemainingDialog from "./CloseRemainingDialog";
 import CancelRequestBar from "./CancelRequestBar";
 import OrderFeedbackPanel from "./OrderFeedbackPanel";   // feedback/komplain pelanggan per SO
 import VerifyOrderDialog from "../sales_admin/VerifyOrderDialog";
+import TombolPeriksa from "./TombolPeriksa";
 import { issueTaxInvoice, releaseMessage, releaseOrder } from "../sales_admin/workDeskApi";
 import TaxIssueDialog from "../finance/TaxIssueDialog";
 import { CustomerCardLink } from "../finance/cards/partyCards";
@@ -67,7 +68,6 @@ export function OrderDetailPanel({
   user,
   onRefresh,
   onApprove,
-  onConfirm,
   onCancel,
   onGenerateDocument,
   onReleaseReservation,
@@ -101,7 +101,7 @@ export function OrderDetailPanel({
   // muncul untuk sales lalu ditolak 403 (pengguna menyalahkan dirinya sendiri).
   const perms = user?.permissions || {};
   const canApprove = can(perms, "order", "approve");     // NILAI/kredit → manajer
-  const canConfirm = can(perms, "order", "confirm");     // rutin → + Admin Sales
+  const canConfirm = can(perms, "order", "confirm");     // lepas yang ditahan; "Periksa & lepas" juga menuntut `order.verify` (`TombolPeriksa`)
   const canDeliver = can(perms, "order", "deliver");     // gudang & Admin Sales
   const canIssueTax = can(perms, "tax_invoice", "create");   // Finance
   const canPrintDoc = can(perms, "document", "print");       // C-1 — tombol "Faktur (PPN)" = `GET /pdf/render/invoice`
@@ -616,10 +616,12 @@ export function OrderDetailPanel({
           {flash && <p data-testid="order-flash" className="w-full rounded-md bg-kn-success-soft px-2.5 py-1.5 text-fs-12 font-semibold text-kn-success-text">{flash}</p>}
           {canUbah && <Button icon={PencilLine} onClick={() => setUbahPesanan(true)} testId={`ubah-pesanan-tombol-${sel.id}`}>Ubah pesanan</Button>}
           {/* Trial 22 Okt (E8) — satu langkah Admin Sales menggantikan Ajukan + Confirm. */}
-          {canConfirm && sel.order_type !== "sample" && ["reserved", "waiting_stock", "waiting_approval", "approved"].includes(sel.status) && !sel.release?.requested && (
-            <button data-testid={`review-release-button-${sel.id}`} className="primary-button" onClick={() => setReviewOpen(true)}>
-              <Send size={13} /> Periksa & lepas ke gudang
-            </button>
+          {sel.order_type !== "sample" && ["reserved", "waiting_stock", "waiting_approval", "approved"].includes(sel.status) && !sel.release?.requested && (
+            <TombolPeriksa order={sel} perms={perms} testId="order-periksa">
+              <button data-testid={`review-release-button-${sel.id}`} className="primary-button" onClick={() => setReviewOpen(true)}>
+                <Send size={13} /> Periksa & lepas ke gudang
+              </button>
+            </TombolPeriksa>
           )}
           {canConfirm && sel.release?.requested && sel.release?.hold && ["reserved", "waiting_approval", "approved"].includes(sel.status) && (
             <button data-testid={`release-order-button-${sel.id}`} className="primary-button" onClick={doRelease}>

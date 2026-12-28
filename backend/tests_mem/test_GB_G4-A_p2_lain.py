@@ -200,10 +200,9 @@ async def test_pesanan_sample_di_papan_dan_dimuat(klien, db, d):
     assert r.status_code == 200, r.text
     oid = r.json()["id"]
     so = await so_kini(db, oid)
-    if so["status"] == "approved":      # sample gratis: disetujui sejak dibuat, admin sales tetap memeriksa kelengkapannya
-        for langkah, isi in (("verify", {"note": "uji"}), ("confirm", {})):
-            x = await klien.post(f"/api/sales-orders/{oid}/{langkah}", headers=d["adm"], json=isi)
-            assert x.status_code == 200, (langkah, x.text)
+    if so["status"] == "approved":      # sample gratis: disetujui sejak dibuat, Admin Sample melepasnya
+        x = await klien.post(f"/api/sample-orders/{oid}/confirm", headers=d["adm"], json={})
+        assert x.status_code == 200, x.text
     papan = (await klien.get(f"{LG}/rencana", headers=d["h_log"], params={"q": so["number"], "page_size": 100})).json()["items"]
     baris, = [x for x in papan if x["order_id"] == oid]
     assert baris["sample"] and baris["dari"] == 1 and baris["bisa_dimuat"], baris

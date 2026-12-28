@@ -133,7 +133,7 @@ def _q(session, metrics, group_by=(), grain=None, extra=None):
     }
     if extra:
         body.update(extra)
-    return session.post(f"{BASE}/ai/query", json=body)
+    return session.post(f"{BASE}/ai/tools/query_metrics", json=body)
 
 
 VALID_COMBOS = [

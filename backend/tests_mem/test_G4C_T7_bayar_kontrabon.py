@@ -1,7 +1,7 @@
 """G4-C T7 (VB-2, rancangan vendor biaya §5.5; keputusan M25 a, §11.9, §11.13) — bayar, kontrabon, selisih bayar untuk
 jenis Hutang Biaya.
 
-Alur lewat API (tagihan biaya diposting lewat `/api/expense-bills/{id}/submit`, ≤ batas). Fixture disisipkan langsung:
+Alur lewat API (tagihan biaya diposting lewat `/api/vendor-bills/{id}/submit`, ≤ batas). Fixture disisipkan langsung:
 rekening `rek_t7`, satu tagihan lama tanpa potret (`vb_t7_usaha`, Hutang Usaha) dari pemasok yang sama.
 Hitungan tangan: tagihan biaya Rp 777.000 (DPP 700.000 + PPN 77.000); bayar sebagian Rp 277.000 → Dr 2-1120 277.000 /
 Cr kas; sisa 500.000; bayar Rp 600.000 → lebih bayar 100.000 → ditolak.
@@ -31,7 +31,7 @@ async def siap(klien, kepala_admin, db):
             "vendor_id": vid, "supplier_invoice_no": inv, "bill_date": now_iso()[:10], "lines": BARIS,
             "tax_mode": "ppn", "ppn_amount": 77000})
         assert r.status_code == 200, r.text
-        r = await klien.post(f"/api/expense-bills/{r.json()['id']}/submit", headers=kepala_admin)
+        r = await klien.post(f"/api/vendor-bills/{r.json()['id']}/submit", headers=kepala_admin)
         assert r.status_code == 200 and r.json()["status"] == "posted", r.text
         return r.json()["id"]
     await db.vendor_bills.insert_one({"id": "vb_t7_usaha", "bill_number": "VB-T7-U", "entity_id": KSC, "status": "posted",

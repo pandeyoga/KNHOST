@@ -13,7 +13,7 @@ from db import db
 from services import pintu_status
 from dependencies import audit, require_permission
 from entity_scope import assert_entity_access, entity_ctx, resolve_scope_ids
-from schemas_scan_label import (ConfirmMeasureIn, LabelPatternIn, LabelPatternTestIn,
+from schemas_scan_label import (ConfirmMeasureIn, LabelPatternTestIn,
                                 PutawayIn, ScanLabelIn, TagRfidIn)
 from services import label_decoder_service as ldec
 
@@ -72,20 +72,6 @@ async def get_label_pattern(supplier_id: str, request: Request) -> Dict[str, Any
             "pattern": ldec.normalize_pattern(sup.get("label_pattern")),
             "formats": list(ldec.FORMATS), "fields": list(ldec.FIELDS),
             "default_gs1_ai_map": ldec.DEFAULT_GS1_MAP}
-
-
-@router.put("/suppliers/{supplier_id}/label-pattern")
-async def put_label_pattern(supplier_id: str, payload: LabelPatternIn, request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "supplier", "update")
-    sup = await db.suppliers.find_one({"id": supplier_id}, {"_id": 0, "id": 1, "entity_id": 1})
-    if not sup:
-        raise HTTPException(status_code=404, detail="Supplier tidak ditemukan")
-    assert_entity_access(sup, "suppliers", await entity_ctx(request))   # FIX-1 (G-SCOPE-01) — supplier PT lain
-    pattern = ldec.normalize_pattern(payload.model_dump())
-    await db.suppliers.update_one({"id": supplier_id},
-                                  {"$set": {"label_pattern": pattern, "updated_at": now_iso()}})
-    await audit(actor["name"], "supplier_label_pattern_updated", "supplier", supplier_id, pattern)
-    return {"supplier_id": supplier_id, "pattern": pattern}
 
 
 @router.post("/suppliers/label-pattern/test")

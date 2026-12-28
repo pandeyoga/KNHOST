@@ -1,21 +1,21 @@
-"""Iter 323 retest — simulate-payment race via precondition claim atomik.
+"""Iter 323 — dua kiriman pembayaran yang sama pada saat bersamaan, lewat Uang Masuk (`POST /ar-receipts`).
 
 Skenario:
-- 3 ronde, tiap ronde 2× POST /api/sales-orders/{id}/simulate-payment via
-  asyncio.gather dengan amount=800+ronde (800, 801, 802), method='transfer'.
-- Tiap ronde harus TEPAT satu 200 + satu 409 (kode STATE_CHANGED/
-  DUPLICATE_PAYMENT/SAGA_IN_PROGRESS), tidak ada 5xx.
-- Total paid_total naik tepat 800+801+802=2403; invoices bertambah tepat 3;
-  dokumen tanpa saga_lock.
-- Tunggu 11 detik → POST amount 802 lagi harus 200 (pembayaran identik setelah
-  jendela 10 dtk sah).
+- 3 ronde, tiap ronde 2× kiriman berkunci sama (`Idempotency-Key`) dengan amount=800+ronde (800, 801, 802).
+- Tiap ronde: yang kedua ditahan (409 IDEMPOTENT_IN_PROGRESS) atau mendapat jawaban kwitansi yang sama; tidak ada 5xx.
+- Total paid_total naik tepat 800+801+802=2403; kwitansi bertambah tepat 3; dokumen tanpa saga_lock.
+- Pembayaran baru sebesar 802 (kunci baru) = 200: membayar jumlah yang sama dua kali memang sah.
 """
 import asyncio
 import os
 import pathlib
 import sys
 
+import uuid
+
 import httpx
+
+from bantu_bayar import bayar, kwitansi
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 for line in (ROOT / "frontend/.env").read_text().splitlines():
@@ -78,52 +78,42 @@ async def main():
         return 1
 
     paid0 = float(so.get("paid_total") or 0)
-    n_inv0 = db.invoices.count_documents({"order_id": so["id"]})
+    n_inv0 = kwitansi(db, so)
     print(f"SO {so['number']} id={so['id']} gt={so.get('grand_total')} paid0={paid0} n_inv0={n_inv0}")
 
     winners_sum = 0.0
     for r_idx in range(3):
         amt = 800.0 + r_idx  # 800, 801, 802
-        rs = await asyncio.gather(*[
-            admin.post(f"/sales-orders/{so['id']}/simulate-payment",
-                       json={"amount": amt, "method": "transfer", "created_by": "qa"})
-            for _ in range(2)
-        ])
+        kunci = f"probe323-{uuid.uuid4().hex}"
+        rs = await asyncio.gather(*[bayar(admin, db, so, amt, kunci) for _ in range(2)])
         codes = sorted(x.status_code for x in rs)
         code_reasons = [extract_code(x) for x in rs]
         no_5xx = all(x.status_code < 500 for x in rs)
-        one_200 = codes.count(200) == 1
-        one_409 = codes.count(409) == 1
         r409 = next((x for x in rs if x.status_code == 409), None)
         reason = extract_code(r409) if r409 else ""
+        nomor = {x.json().get("id") for x in rs if x.status_code == 200}
         check(f"ronde{r_idx+1} amt={amt}: tidak ada 5xx", no_5xx, f"codes={codes}")
-        check(f"ronde{r_idx+1} amt={amt}: TEPAT satu 200 + satu 409",
-              one_200 and one_409,
+        check(f"ronde{r_idx+1} amt={amt}: satu kwitansi, yang kedua ditahan atau mendapat jawaban yang sama",
+              codes in ([200, 200], [200, 409]) and len(nomor) == 1,
               f"codes={codes} reasons={code_reasons} bodies={[x.text[:120] for x in rs]}")
-        check(f"ronde{r_idx+1}: kode 409 ∈ STATE_CHANGED/DUPLICATE_PAYMENT/SAGA_IN_PROGRESS",
-              reason in ("STATE_CHANGED", "DUPLICATE_PAYMENT", "SAGA_IN_PROGRESS"),
-              f"reason={reason!r}")
-        if one_200:
-            winners_sum += amt
+        check(f"ronde{r_idx+1}: kode 409 = IDEMPOTENT_IN_PROGRESS",
+              r409 is None or reason == "IDEMPOTENT_IN_PROGRESS", f"reason={reason!r}")
+        winners_sum += amt if len(nomor) == 1 else 0
 
     after = db.sales_orders.find_one({"id": so["id"]}, {"_id": 0})
-    n_inv1 = db.invoices.count_documents({"order_id": so["id"]})
+    n_inv1 = kwitansi(db, so)
     paid_delta = round(float(after["paid_total"]) - paid0, 2)
     check("paid_total naik tepat 2403 (800+801+802)", paid_delta == 2403.0,
           f"delta={paid_delta} winners_sum={winners_sum}")
-    check("invoices bertambah tepat 3", n_inv1 - n_inv0 == 3, f"{n_inv0}→{n_inv1}")
+    check("kwitansi bertambah tepat 3", n_inv1 - n_inv0 == 3, f"{n_inv0}→{n_inv1}")
     check("dokumen tanpa saga_lock", "saga_lock" not in after,
           f"lock={after.get('saga_lock')}")
 
-    # Tunggu >10 dtk → pembayaran identik ke amount 802 harus 200
-    print("… menunggu 11 detik untuk uji pembayaran identik setelah jendela 10s …")
-    await asyncio.sleep(11)
-    r2 = await admin.post(f"/sales-orders/{so['id']}/simulate-payment",
-                          json={"amount": 802.0, "method": "transfer", "created_by": "qa"})
-    check("setelah 11 dtk POST amount=802 identik → 200",
+    r2 = await bayar(admin, db, so, 802.0)
+    check("pembayaran baru amount=802 (kunci baru) → 200",
           r2.status_code == 200, f"{r2.status_code} {r2.text[:200]}")
-    n_inv2 = db.invoices.count_documents({"order_id": so["id"]})
-    check("invoices bertambah lagi tepat 1", n_inv2 - n_inv1 == 1, f"{n_inv1}→{n_inv2}")
+    n_inv2 = kwitansi(db, so)
+    check("kwitansi bertambah lagi tepat 1", n_inv2 - n_inv1 == 1, f"{n_inv1}→{n_inv2}")
 
     print("\nGAGAL:" if FAILS else "\nSEMUA PASS", FAILS)
     return 1 if FAILS else 0

@@ -29,13 +29,6 @@ def _clean_tags(tags) -> List[str]:
 
 
 DESIGN_TYPES = ("motif", "pattern", "artwork")
-# UTANG ALUR F-6.7 (dibayar 2026-08-18): `pending_approval` disisipkan antara draf
-# dan sah. Tanpa itu pengesahan bekerja dari `draft`, sehingga desain yang masih
-# digambar desainer tak bisa dibedakan dari yang siap disahkan — dan antrean
-# keputusan tidak mungkin menghitungnya tanpa menyebut pekerjaan orang sebagai
-# antrean (alasan pembebasan lama di `verify_approval_queues.DOOR_EXEMPT`).
-DESIGN_STATUSES = ("draft", "pending_approval", "in_review", "revision", "approved",
-                   "active", "archived", "retired")
 
 
 async def _next_design_code(title: str, entity_id: str) -> str:
@@ -85,40 +78,6 @@ def _rating_fields(doc: Optional[Dict[str, Any]],
                 out["my_rating"] = int(r.get("stars") or 0)
                 break
     return out
-
-
-async def set_rating(gallery_id: str, user_id: str, name: str, stars: Any,
-                     note: str = "") -> Dict[str, Any]:
-    """Set/ubah rating bintang 1–5 milik SATU penilai (upsert, tanpa duplikat)."""
-    try:
-        stars_i = int(stars)
-    except (TypeError, ValueError):
-        raise ValueError("Nilai bintang harus angka 1–5.")
-    if stars_i < 1 or stars_i > 5:
-        raise ValueError("Nilai bintang harus di antara 1 sampai 5.")
-    cur = await db.design_gallery.find_one({"id": gallery_id}, {"_id": 0})
-    if not cur:
-        raise ValueError("Entri galeri tidak ditemukan.")
-    # buang rating lama milik penilai yang sama → jaga 1 baris per penilai
-    ratings = [r for r in (cur.get("ratings") or []) if r.get("user_id") != user_id]
-    ratings.append({"user_id": user_id, "name": name or "", "stars": stars_i,
-                    "note": (note or "").strip(), "at": now_iso()})
-    await db.design_gallery.update_one(
-        {"id": gallery_id}, {"$set": {"ratings": ratings, "updated_at": now_iso()}})
-    doc = safe_doc(await db.design_gallery.find_one({"id": gallery_id}, {"_id": 0}))
-    return _rating_fields(doc, user_id)
-
-
-async def clear_rating(gallery_id: str, user_id: str) -> Dict[str, Any]:
-    """Hapus rating milik penilai (mis. salah beri nilai)."""
-    cur = await db.design_gallery.find_one({"id": gallery_id}, {"_id": 0})
-    if not cur:
-        raise ValueError("Entri galeri tidak ditemukan.")
-    ratings = [r for r in (cur.get("ratings") or []) if r.get("user_id") != user_id]
-    await db.design_gallery.update_one(
-        {"id": gallery_id}, {"$set": {"ratings": ratings, "updated_at": now_iso()}})
-    doc = safe_doc(await db.design_gallery.find_one({"id": gallery_id}, {"_id": 0}))
-    return _rating_fields(doc, user_id)
 
 
 async def create_gallery(payload: Dict[str, Any], actor_name: str, entity_id: str,
@@ -353,11 +312,8 @@ async def update_gallery(gallery_id: str, patch: Dict[str, Any],
         if dtype not in DESIGN_TYPES:
             raise ValueError(f"Jenis desain harus salah satu: {', '.join(DESIGN_TYPES)}.")
         updates["design_type"] = dtype
-    if patch.get("status") is not None:
-        st = str(patch["status"]).strip().lower()
-        if st not in DESIGN_STATUSES:
-            raise ValueError(f"Status desain harus salah satu: {', '.join(DESIGN_STATUSES)}.")
-        updates["status"] = st
+    if patch.get("status") is not None:   # PP-02 (PG-165): dulu diterima tanpa nilai, catatan, kabar, dan proofing
+        raise ValueError("Status desain hanya berpindah lewat tombol di halaman desainnya: Ajukan, Minta revisi, Setujui, atau Arsipkan.")
     for num, caster in (("repeat_cm", float), ("color_count", int), ("screen_count", int)):
         if patch.get(num) is not None:
             try:
@@ -380,43 +336,10 @@ async def update_gallery(gallery_id: str, patch: Dict[str, Any],
     return safe_doc(doc)
 
 
-async def delete_gallery(gallery_id: str) -> Dict[str, Any]:
-    cur = await db.design_gallery.find_one({"id": gallery_id}, {"_id": 0})
-    if not cur:
-        raise ValueError("Entri galeri tidak ditemukan.")
-    # FASE F — desain yang sudah dipakai spesifikasi/sample TIDAK boleh dihapus:
-    # jejak asal motif harus tetap bisa ditelusuri (aturan repo: append-only).
-    used_spec = await db.md_specs.count_documents({"design_id": gallery_id})
-    used_smp = await db.md_samples.count_documents({"design_id": gallery_id})
-    if used_spec or used_smp:
-        raise ValueError(
-            f"Desain ini sudah dipakai {used_spec} spesifikasi & {used_smp} permintaan sample — "
-            "tidak bisa dihapus. Ubah statusnya menjadi 'retired' bila tidak dipakai lagi.")
-    await db.design_gallery.delete_one({"id": gallery_id})
-    return {"id": gallery_id, "deleted": True}
-
-
-async def bump_version(gallery_id: str, payload: Dict[str, Any], actor_name: str) -> Dict[str, Any]:
-    """FASE F (PS-14) — naikkan versi desain; berkas versi sebelumnya diarsipkan."""
-    cur = await db.design_gallery.find_one({"id": gallery_id}, {"_id": 0})
-    if not cur:
-        raise ValueError("Entri galeri tidak ditemukan.")
-    nextv = int(cur.get("version") or 1) + 1
-    entry = {"version": nextv, "note": (payload.get("note") or "").strip(),
-             "at": now_iso(), "by": actor_name,
-             "files": [f.get("id") for f in (cur.get("files") or [])]}
-    updates: Dict[str, Any] = {"version": nextv, "status": "draft",
-                               "approved_by": "", "approved_at": "", "updated_at": now_iso()}
-    for num, caster in (("repeat_cm", float), ("color_count", int), ("screen_count", int)):
-        if payload.get(num) is not None:
-            updates[num] = caster(payload[num])
-    await pintu_status.tulis("design_gallery", {"id": gallery_id}, {"$set": updates, "$push": {"versions": entry}},
-                             hanya_dari={"status": cur.get("status"), "version": cur.get("version")})
-    return await get_gallery(gallery_id)
-
-
 async def submit_design(gallery_id: str, actor_name: str) -> Dict[str, Any]:
-    """draft → pending_approval (desainer menyatakan desain SIAP disahkan).
+    """Hanya untuk data contoh (`bootstrap`, `seed_realistic`); pengguna lewat `design_studio_service.transition`.
+
+    draft → pending_approval (desainer menyatakan desain SIAP disahkan).
 
     Syarat kelengkapan diperiksa di SINI (kode + minimal 1 berkas), bukan hanya saat
     pengesahan: desain tanpa kode/berkas yang menumpuk di antrean penyetuju hanya
@@ -441,28 +364,8 @@ async def submit_design(gallery_id: str, actor_name: str) -> Dict[str, Any]:
     return await get_gallery(gallery_id)
 
 
-async def reject_design(gallery_id: str, actor_name: str, reason: str) -> Dict[str, Any]:
-    """pending_approval → draft dengan ALASAN yang tersimpan di dokumennya."""
-    cur = await db.design_gallery.find_one({"id": gallery_id}, {"_id": 0})
-    if not cur:
-        raise ValueError("Entri galeri tidak ditemukan.")
-    if cur.get("status") != "pending_approval":
-        raise ValueError(f"Hanya desain yang sedang diajukan bisa dikembalikan "
-                         f"(status sekarang: '{cur.get('status')}').")
-    if len((reason or "").strip()) < 5:   # K-14 (26 Okt): alasan minimum seragam 5 huruf
-        raise ValueError("Alasan wajib diisi (minimal 5 huruf) supaya desainer tahu apa yang harus diperbaiki.")
-    hist = list(cur.get("decision_history") or [])
-    hist.append({"action": "rejected", "by": actor_name, "at": now_iso(),
-                 "reason": reason.strip(), "from_status": "pending_approval",
-                 "to_status": "draft"})
-    await pintu_status.tulis("design_gallery", {"id": gallery_id}, {"$set": {
-        "status": "draft", "reject_reason": reason.strip(), "rejected_by": actor_name,
-        "rejected_at": now_iso(), "decision_history": hist, "updated_at": now_iso()}}, hanya_dari="pending_approval")
-    return await get_gallery(gallery_id)
-
-
 async def approve_design(gallery_id: str, actor_name: str, note: str = "") -> Dict[str, Any]:
-    """Sahkan desain agar boleh dipakai proofing/produk (status `approved`)."""
+    """Hanya untuk data contoh (`seed_realistic`): sahkan desain contoh tanpa kabar. Pengguna lewat `design_studio_service.transition`."""
     cur = await db.design_gallery.find_one({"id": gallery_id}, {"_id": 0})
     if not cur:
         raise ValueError("Entri galeri tidak ditemukan.")
@@ -653,7 +556,6 @@ async def add_illustration_comment(gallery_id: str, file_id: str, actor: Dict[st
     except Exception as exc:  # noqa: BLE001
         print(f"[design_gallery] notifikasi komentar gagal: {exc}")
     return comment
-
 
 
 async def file_name_of(gallery_id: str, file_id: str) -> str:

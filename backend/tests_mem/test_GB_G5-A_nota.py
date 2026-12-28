@@ -11,7 +11,7 @@ import itertools
 import pytest
 
 from core_utils import now_iso
-from pembantu import AKTOR_UJI
+from pembantu import koreksi_pesanan, AKTOR_UJI
 from pembantu_plg import pelanggan
 
 KSC = "ent_ksc"
@@ -79,7 +79,7 @@ async def _kirim_semua(db, so):
 
 
 async def _koreksi(klien, h1, h2, so, *ubah, **lain):
-    r = await klien.post("/api/amendments", headers=h1, json={
+    r = await koreksi_pesanan(klien, headers=h1, json={
         "doc_type": "sales_order", "doc_id": so["id"], "reason_code": "price_correction", "note": "uji nota",
         "changes": [{"product_id": p, "field": f, "to": v} for p, f, v in ubah], **lain})
     assert r.status_code == 200, r.text

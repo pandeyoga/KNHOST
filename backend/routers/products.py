@@ -196,6 +196,10 @@ async def create_product(payload: ProductPayload, request: Request) -> Dict[str,
     elif await db.products.find_one({"sku": sku}, {"_id": 0}):
         raise HTTPException(status_code=409, detail="SKU sudah digunakan")
     product = payload.model_dump()
+    from services import varian_pemasok_service as vps
+    if not vps.pemasok_di_varian(parent):   # VP-1 — pemasoknya milik artikel: pemasok lain ditolak, isiannya tidak disimpan
+        await vps.tolak_pemasok_lain(parent, product["supplier_id"])
+        product.pop("supplier_id"), product.pop("asal")
     await master_status.periksa("products", product)
     product.setdefault("status", "active")
     product["sku"] = sku
@@ -264,15 +268,16 @@ async def update_product(product_id: str, payload: GenericPatch, request: Reques
     allowed += ["line_code"]                        # FASE L — pembagian kerja MD
     allowed += ["base_fabric_template_id", "origin"]  # kain dasar master data · asal impor/lokal
     allowed += ["tax_treatment", "tax_item_code"]     # TX-T1 — disimpan & ditampilkan, belum dipakai mesin (L5)
-    from services import hpp_perkiraan as hpp
+    from services import catatan_artikel, hpp_perkiraan as hpp
     from services.catalog_access import product_for, template_for
     existing = await product_for(actor, product_id)
     hpp.tolak_yang_tidak_disimpan(payload.data, [*allowed, "hpp_perkiraan"], existing)
-    kiriman = await simpan_usang.periksa(existing, {k: v for k, v in payload.data.items() if k in allowed or k == "hpp_perkiraan"}, dilihat,
+    kiriman = await simpan_usang.periksa(catatan_artikel.seperti_dilihat(existing), {k: v for k, v in payload.data.items() if k in allowed or k == "hpp_perkiraan"}, dilihat,
                                          uang=("price", "hpp_perkiraan"))   # P1-C (D3)
     if payload.data and not kiriman:   # semua isian yang dikirim tidak diubah penyimpannya
-        return safe_doc(existing)
+        return catatan_artikel.untuk_layar(safe_doc(existing), manage=True)
     data = {k: v for k, v in kiriman.items() if k in allowed}
+    data.update(catatan_artikel.susun_simpanan(existing, data))
     await master_status.periksa("products", data, product_id)
     _pajak_produk(data)
     if "lifecycle" in data:
@@ -339,7 +344,7 @@ async def update_product(product_id: str, payload: GenericPatch, request: Reques
     await audit(actor["name"], "product_updated", "product", product_id,
                 {k: product.get(k) for k in _changed}, before={k: existing.get(k) for k in _changed})
     product["domain_warnings"] = check["warnings"]
-    return product
+    return catatan_artikel.untuk_layar(product, manage=True)
 
 
 @router.get("/products/sales-owners")
@@ -408,7 +413,8 @@ async def delete_product(product_id: str, request: Request) -> Dict[str, Any]:
         raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
     await audit(actor["name"], "product_deactivated", "product", product_id, {"status": product.get("status")},
                 before={"status": existing.get("status")})
-    return product
+    from services import catatan_artikel
+    return catatan_artikel.untuk_layar(product, manage=await catatan_artikel.boleh_lihat(actor))
 
 
 @router.get("/products/{product_id}/stock-breakdown")
@@ -417,7 +423,8 @@ async def stock_breakdown(product_id: str, request: Request) -> Dict[str, Any]:
     # S-10 — role penentu redaksi HPP (default teredaksi utk non admin/manager).
     actor = await require_permission(request, "product", "view")
     role = actor.get("role")
-    product = safe_doc(await db.products.find_one({"id": product_id}, {"_id": 0}))
+    from services.catatan_artikel import untuk_layar
+    product = untuk_layar(safe_doc(await db.products.find_one({"id": product_id}, {"_id": 0})), manage=False)   # INV-PRODUK-01
     if not product:
         raise HTTPException(status_code=404, detail="Produk tidak ditemukan")
     # FASE L — pagar lini juga berlaku pada BACA per dokumen. Kalau hanya daftarnya

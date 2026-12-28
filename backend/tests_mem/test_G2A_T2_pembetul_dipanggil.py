@@ -25,6 +25,7 @@ import uuid
 import pytest
 
 from core_utils import now_iso
+from pembantu import koreksi_pesanan
 from pembantu_ubah import nilai_langsung
 
 pytestmark = pytest.mark.anyio
@@ -155,7 +156,7 @@ async def test_G2A_T2_U5_tutup_sisa_nominal_ikut_nilai_baru(klien, db, siap, mon
 
 async def test_G2A_T2_U6_amandemen_nominal_kode_dan_tahan_ikut(klien, db, siap):
     so = await _pesan(klien, db, siap, transfer=False)   # tanpa instruksi transfer: tidak terkunci M4 (T3)
-    r = await klien.post("/api/amendments", headers=siap["h"], json={
+    r = await koreksi_pesanan(klien, headers=siap["h"], json={
         "doc_type": "sales_order", "doc_id": so["id"], "reason_code": "price_correction",
         "changes": [{"product_id": siap["prd"], "field": "price", "to": 9000}],
         "note": "Harga yang disepakati Rp9.000/m"})
@@ -183,7 +184,7 @@ async def test_G2A_T2_U6b_boleh_amandemen_instruksi_transfer_ikut_dan_sales_dibe
     so = await _pesan(klien, db, siap)
     await resolver.set_value(kunci, "boleh", scope_type="entity", scope_id=KSC, actor="uji", reason="uji G2A T2 U6b")
     try:
-        r = await klien.post("/api/amendments", headers=siap["h"], json={
+        r = await koreksi_pesanan(klien, headers=siap["h"], json={
             "doc_type": "sales_order", "doc_id": so["id"], "reason_code": "price_correction",
             "changes": [{"product_id": siap["prd"], "field": "price", "to": 9000}],
             "note": "Harga yang disepakati Rp9.000/m"})
@@ -207,7 +208,7 @@ async def test_G2A_T2_U6b_boleh_amandemen_instruksi_transfer_ikut_dan_sales_dibe
 async def test_G2A_T2_U7_override_jumlah_nominal_kode_ikut(klien, db, siap):
     so = await _pesan(klien, db, siap, transfer=False)
     async with nilai_langsung():   # G6-B — jadwal & kode bayarnya yang diuji, bukan persetujuan perubahannya
-        r = await klien.post(f"/api/sales-orders/{so['id']}/override", headers=siap["h"], json={
+        r = await klien.post(f"/api/sales-orders/{so['id']}/changes", headers=siap["h"], json={
             "note": "Pelanggan hanya ambil 80 m", "header": {},
             "lines": [{"product_id": siap["prd"], "quantity": 80}], "add_items": []})
     assert r.status_code == 200, r.text

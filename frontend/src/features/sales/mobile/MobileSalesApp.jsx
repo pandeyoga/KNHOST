@@ -76,7 +76,7 @@ export default function MobileSalesApp(props) {
 
   const home = isAdmin
     ? { render: () => (
-      <MobileSalesAdminDesk selectedEntity={selectedEntity} currentUser={user} onOpenOrder={openOrder}
+      <MobileSalesAdminDesk selectedEntity={selectedEntity} currentUser={user} onOpenOrder={openOrder} onBuatPesanan={goCatalog}
         onOpenSub={(s, id) => openSubWith(s, { id })} onOpenFull={onOpenFull} />) }
     : { render: () => (
       <MobileSalesHome token={token} user={user} onNewOrder={goCatalog} onOpenTab={setTab} onAskKn={() => openSub("tanya")}

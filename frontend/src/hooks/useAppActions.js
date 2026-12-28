@@ -17,6 +17,7 @@ import { tanyaPilihanLot } from "../features/pos/PilihanLot";
 import useIntentKey from "./useIntentKey";
 import { moneyPost } from "../utils/moneyRequest";
 import { confirmBillApprove } from "../utils/moneyConfirm";
+import { tinggalkan } from "../utils/penjagaIsian";
 import { alamatUtama } from "../utils/alamatPelanggan";
 import { ambilPelanggan } from "./useKatalog";
 import { kalimatTerikat } from "../utils/pasokan";
@@ -137,7 +138,8 @@ export function useAppActions(state) {
     }
   };
 
-  const logout = () => {
+  const logout = () => tinggalkan(keluar);
+  const keluar = () => {
     // FIX-1 (audit B1b UI-44) — "Keluar" WAJIB mengakhiri sesi di SERVER (cabut sesi + hapus cookie HttpOnly). Dulu hanya
     // state & localStorage yang dikosongkan: `/auth/me` tetap 200 sebagai pengguna lama. Dikirim sebelum header Bearer
     // dicabut; gagal jaringan tidak menahan keluar (login berikutnya di peramban ini juga mencabut sesi cookie lama).
@@ -693,48 +695,6 @@ export function useAppActions(state) {
     }
   };
 
-  const createInboundTask = async (payload) => {
-    try {
-      const response = await axios.post(`${API}/wms/tasks`, { ...payload, flow_type: "inbound", source_type: "supplier" });
-      setNotice(`Inbound task ${response.data.id} dibuat.`);
-      await loadAll();
-    } catch (error) {
-      setNotice(error.response?.data?.detail || "Gagal membuat inbound task.");
-    }
-  };
-
-  const createOutboundTasks = async (orderId) => {
-    try {
-      const response = await axios.post(`${API}/wms/tasks/outbound-from-order/${orderId}`);
-      setNotice(`${response.data.length || 1} outbound task dibuat dari order.`);
-      await loadAll();
-    } catch (error) {
-      setNotice(error.response?.data?.detail || "Gagal membuat outbound task.");
-    }
-  };
-
-  const scanTask = async (taskId, scanType, scanValue) => {
-    try {
-      const response = await axios.post(`${API}/wms/tasks/${taskId}/scan`, { scan_type: scanType, scan_value: scanValue, actor: user?.name || "Warehouse" });
-      setNotice(`Scan ${scanType} valid. Status task: ${response.data.status}.`);
-      await loadAll();
-      return true;
-    } catch (error) {
-      setNotice(error.response?.data?.detail || "Scan tidak valid.");
-      return false;
-    }
-  };
-
-  const advanceTask = async (taskId, expectedStatus) => {
-    try {
-      const response = await axios.post(`${API}/wms/tasks/${taskId}/advance`, null, expectedStatus ? { params: { expected_status: expectedStatus } } : undefined);
-      setNotice(`Task maju ke stage ${response.data.stage}.`);
-      await loadAll();
-    } catch (error) {
-      setNotice(error.response?.data?.detail || "Task belum bisa dilanjutkan.");
-    }
-  };
-
   // ── Notification Center (Fase 0) ──────────────────────────────────────────
   // BERHALAMAN (2026-06): daftar dulu dipotong keras di 100 baris tanpa halaman
   // berikutnya, sementara lencana menghitung SEMUA yang belum dibaca — begitu kotak
@@ -861,7 +821,6 @@ export function useAppActions(state) {
     approvePurchaseOrder,
     adminCreate, adminPatch, adminDelete, importMaster, exportMaster,
     seedDemo, previewTemplate,
-    createInboundTask, createOutboundTasks, scanTask, advanceTask,
     loadNotifications, loadMoreNotifications,
     markNotificationRead, markAllNotificationsRead, generateNotifications,
     approveFromNotification,

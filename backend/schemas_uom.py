@@ -34,15 +34,6 @@ class UomRulePatch(BaseModel):
     status: Optional[str] = None
 
 
-class UomSettingsIn(BaseModel):
-    """Kebijakan toleransi selisih konversi (keputusan pemilik: configurable)."""
-    warn_pct: Optional[QtyDecimal] = None
-    block_pct: Optional[QtyDecimal] = None
-    allow_override: Optional[bool] = None
-    require_trail: Optional[bool] = None
-    precision: Optional[int] = Field(None, ge=0, le=6)
-
-
 class UomConvertIn(BaseModel):
     product_id: str = ""
     qty: QtyDecimal = Field(..., ge=0)

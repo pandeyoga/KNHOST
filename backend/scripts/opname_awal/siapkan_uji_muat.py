@@ -190,8 +190,8 @@ async def majukan(k: U.Klien, ak: Dict[str, Dict[str, Any]], oid: str) -> Dict[s
     if s["status"] in ("reserved", "waiting_stock", "waiting_approval") and not s.get("verified_at") \
             and not (s.get("verification") or {}).get("verified"):
         log(f"  3a. periksa pesanan oleh {ak['admin_sales']['email']}")
-        await k.call("POST", f"/sales-orders/{oid}/verify", user=ak["admin_sales"],
-                     json={"note": f"Pesanan uji handheld C5 (cek muat) — {TANDA}"})
+        await k.call("POST", f"/sales-orders/{oid}/review-release", user=ak["admin_sales"],
+                     json={"note": f"Pesanan uji handheld C5 (cek muat) — {TANDA}", "hold": True})
         s = await so()
     lain = sorted({p.get("type") for p in s.get("pending_approvals") or []
                    if p.get("status") == "pending" and p.get("type") != "nilai"})
@@ -205,7 +205,7 @@ async def majukan(k: U.Klien, ak: Dict[str, Dict[str, Any]], oid: str) -> Dict[s
         s = await so()
     if s["status"] == "approved":
         log(f"  3c. konfirmasi pesanan oleh {ak['admin_sales']['email']}")
-        await k.call("POST", f"/sales-orders/{oid}/confirm", user=ak["admin_sales"], json={})
+        await k.call("POST", f"/sales-orders/{oid}/review-release", user=ak["admin_sales"], json={})
         s = await so()
     tugas = await db.wms_tasks.find({"order_id": oid, "flow_type": "outbound"}, {"_id": 0}).to_list(50)
     if not tugas:

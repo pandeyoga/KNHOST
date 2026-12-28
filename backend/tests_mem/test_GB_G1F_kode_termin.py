@@ -29,7 +29,7 @@ async def _termin(db, hari=60, ent="all", kode=None, **x):
 
 
 async def _ubah(klien, h, t, ent="all", **data):
-    return await klien.patch(f"/api/payment-terms/{t['id']}", json={"data": data}, headers={**h, "X-Entity-Id": ent})
+    return await klien.patch(f"/api/entity-masters/payment-terms/{t['id']}", json={"data": data}, headers={**h, "X-Entity-Id": ent})
 
 
 async def test_SSOT10_kode_dipakai_ditolak_dengan_jumlah(klien, db, kepala_admin):
@@ -67,7 +67,7 @@ async def test_SSOT10_baris_khusus_tanpa_global_tidak_dihapus_bila_dipakai(klien
     k = await _termin(db, 45, KANDA)
     h = {**kepala_admin, "X-Entity-Id": KANDA}
     await db.sales_orders.insert_one({"id": _id("so"), "entity_id": KANDA, "payment_term_code": k["code"]})
-    r = await klien.delete(f"/api/payment-terms/{k['id']}", headers=h)
+    r = await klien.delete(f"/api/entity-masters/payment-terms/{k['id']}", headers=h)
     assert r.status_code == 409 and "1 pesanan penjualan" in r.json()["detail"], r.text
     assert await db.payment_terms.find_one({"id": k["id"]})
 
@@ -76,7 +76,7 @@ async def test_SSOT10_termin_bawaan_tidak_dinonaktifkan(klien, db, kepala_admin)
     from services.config_service import default_payment_term_code
     kode = await default_payment_term_code("")
     t = await db.payment_terms.find_one({"code": kode, "entity_id": "all"}, {"_id": 0})
-    r = await klien.delete(f"/api/payment-terms/{t['id']}", headers={**kepala_admin, "X-Entity-Id": "all"})
+    r = await _ubah(klien, kepala_admin, t, active=False)
     assert r.status_code == 409 and "Termin bawaan" in r.json()["detail"], r.text
     r = await _ubah(klien, kepala_admin, t, code="X" + kode)
     assert r.status_code == 409 and "Termin bawaan" in r.json()["detail"], r.text

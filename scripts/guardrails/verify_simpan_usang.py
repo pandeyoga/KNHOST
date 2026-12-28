@@ -51,11 +51,8 @@ class Rute(NamedTuple):
 #: Bersebab sama, pintunya belum dipasang. Yang disentuh berikutnya memakai pintunya lalu keluar dari daftar ini.
 BELUM = "belum dipasang: simpanan terakhir masih menang"
 DAFTAR: List[Tuple[str, List[str]]] = [
-    ("jalur lama yang sudah dimatikan (410), tidak menulis apa pun", [
-        "approval_rules.py::update_approval_rule", "customers.py::update_customer_credit", "settings.py::update_settings"]),
     ("layarnya membawa versi dokumen; versi lama ditolak 409", [
-        "access_roles.py::patch_role", "admin.py::update_permissions", "approval_policies.py::put_policy", "rencana_kirim.py::ubah_rencana",
-        "sales_orders.py::update_order"]),
+        "access_roles.py::patch_role", "approval_policies.py::put_policy", "rencana_kirim.py::ubah_rencana"]),
     ("hanya mengisi yang masih kosong; yang sudah terisi ditolak 409", ["inventory.py::set_opening_cost"]),
     ("layar pelanggan hanya mengirim isian yang diubah; plafon dan blokir kredit lewat pengajuan perubahan kredit", ["customers.py::update_customer"]),
     ("masih draf: yang menyetujui atau memposting melihat isi terakhirnya, dan sesudah itu tidak bisa diubah lewat sini", [
@@ -65,26 +62,24 @@ DAFTAR: List[Tuple[str, List[str]]] = [
         "supplier_prepayments.py::update_supplier_prepayment", "tax_remittances.py::update_setor_pajak"]),
     ("tidak memuat uang atau rekening", [
         "ai_analytics.py::update_schedule", "categories.py::update_category", "cycle_count.py::update_item", "design_gallery.py::update_gallery",
-        "design_requests.py::update_request", "design_studio.py::update_colorway", "doc_numbering.py::put_doc_numbering",
-        "documents.py::update_template", "entities.py::update_entity", "goods_receipts.py::patch_dn", "handheld.py::set_profile",
+        "design_requests.py::update_request", "doc_numbering.py::put_doc_numbering", "entities.py::update_entity", "goods_receipts.py::patch_dn", "handheld.py::set_profile",
         "hr.py::update_org_unit", "hr_attendance.py::patch_attendance", "hr_attendance.py::update_device", "hr_attendance.py::update_geofence",
-        "hr_attendance.py::update_shift", "inbound_scan_label.py::put_label_pattern", "integrations.py::update_integrations",
+        "hr_attendance.py::update_shift", "integrations.py::update_integrations",
         "logistik_rencana.py::ubah_ekspedisi", "marketing.py::update_post", "ocr_samples.py::patch_sample", "pdf.py::put_branding",
         "pdf.py::put_template", "penyimpanan_foto.py::simpan", "product_routes.py::update_route", "qc_inspection.py::put_qc_plan",
         "restock_sources.py::put_source", "rfid_printers.py::put_printer_profile", "rfid_v2.py::put_config", "rfid_v2_ops.py::put_protocol",
-        "sales_p04.py::put_grade_rules", "saved_views.py::update_saved_view", "scheduler.py::update_settings", "special_orders.py::patch_special_order", "todo.py::ubah_templat",
+        "sales_p04.py::put_grade_rules", "saved_views.py::update_saved_view", "scheduler.py::update_settings", "todo.py::ubah_templat",
         "todo.py::ubah_tugas", "uoms.py::update_uom", "users.py::update_user", "warehouses.py::put_warehouse_structure",
         "warehouses.py::update_warehouse"]),
     (BELUM, [
-        "budgets.py::update_budget", "entity_masters.py::update_master_row", "fixed_assets.py::patch_fixed_asset", "hr.py::update_hr_settings",
-        "hr_pay_rules.py::put_tax_opening", "hr_payroll.py::update_pay_component", "hr_payroll.py::update_payroll_settings",
+        "budgets.py::update_budget", "fixed_assets.py::patch_fixed_asset", "hr_pay_rules.py::put_tax_opening", "hr_payroll.py::update_pay_component",
         "incentive.py::put_target", "incentive_rates.py::update_rate", "marketing.py::update_campaign", "payment_plans.py::update_plan",
         "process_recipes.py::update_recipe", "production.py::update_bom", "recurring_templates.py::update_recurring_bill",
         "recurring_templates.py::update_recurring_journal", "return_manifests.py::set_manifest_cost", "return_policies.py::update_sales_return_policy",
-        "rnd.py::patch_spec", "sales_return_exceptions.py::set_logistics", "settings.py::update_payment_term", "vehicle_logs.py::update_vehicle_log"]),
+        "rnd.py::patch_spec", "sales_return_exceptions.py::set_logistics", "vehicle_logs.py::update_vehicle_log"]),
 ]
-BATAS = 82          # jumlah yang terdaftar; hanya boleh turun
-BATAS_BELUM = 21    # di antaranya yang memang belum dipasang; hanya boleh turun
+BATAS = 69          # jumlah yang terdaftar; hanya boleh turun
+BATAS_BELUM = 17    # di antaranya yang memang belum dipasang; hanya boleh turun
 #: Pintu lain yang menimpa isian uang: {berkas::fungsi: (pemeriksaan yang wajib dipanggilnya, …)}.
 WAJIB: Dict[str, Tuple[str, ...]] = {
     "routers/config.py::write_values": ("_satu_penyimpan", "_tulis_semua"),
@@ -95,7 +90,6 @@ WAJIB: Dict[str, Tuple[str, ...]] = {
     "services/pricelist_service.py::create_price": ("periksa_berlaku",),
     "services/customer_price_service.py::_giliran": ("kunci_pesanan",),
     "services/customer_price_service.py::create_price": ("_giliran", "_sudah_diajukan", "periksa_berlaku"),
-    "services/customer_price_service.py::patch_price": ("_giliran",),
     "services/customer_price_service.py::giliran_setuju": ("_giliran", "_harga_berubah"),
     "routers/price_approvals.py::approve_price_approval": ("giliran_setuju",),
 }

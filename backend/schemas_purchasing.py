@@ -179,6 +179,7 @@ class BlanketCloseRequest(BaseModel):
 # ─── Procurement Schemas (Fase 3 — Supplier Master + Pengelolaan Kas) ─────────
 
 class SupplierCreate(BaseModel):
+    sama_dengan: str = ""                 # VP-2 — id pemasok di buku PT lain yang perusahaannya sama: identitas dan kode singkatnya dipakai bersama
     name: str
     npwp: str = ""
     pic_name: str = ""
@@ -242,16 +243,6 @@ class CashTransactionCreate(BaseModel):
 
 
 # ─── Depth #1: PO Payment + Retur Beli (Purchase Return / Nota Debit) ─────────
-
-class POPaymentCreate(BaseModel):
-    amount: float = Field(..., ge=0)
-    cash_type: str = "kas_besar"      # kas_kecil | kas_besar (sumber dana)
-    entity_id: str = ""               # untuk kas_kecil
-    method: str = "transfer"          # transfer | tunai | giro
-    notes: str = ""
-    paid_at: str = ""                 # ISO; default sekarang
-    created_by: str = "Admin"
-
 
 class POCloseRequest(BaseModel):
     # FIX-3a (B3b FRM-09 #5) — tutup PO kurang terima menghapus sisa penerimaan: alasan wajib ≥ 5 huruf (K-14).
@@ -597,13 +588,6 @@ class ReceiveUomPreviewIn(BaseModel):
     """
     doc_uom: str = ""
     doc_qty: float = Field(0, ge=0)
-
-
-class ReceivingUomSettingsIn(BaseModel):
-    """FASE F-1 (F1-08) — kebijakan input satuan supplier saat penerimaan."""
-    supplier_uom_input_mode: Optional[str] = None       # off | optional | prefer
-    require_supplier_item_for_supplier_uom: Optional[bool] = None
-    block_over_remaining: Optional[bool] = None
 
 
 class GRRollLine(BaseModel):

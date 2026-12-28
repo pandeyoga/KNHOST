@@ -8,6 +8,7 @@ import { apiErrorText } from "../../utils/apiError";
 import { notifySuccess } from "../../utils/feedback";
 import { formatDateTime } from "../../utils/formatters";
 import { sisaWaktu } from "../../utils/keepPending";
+import { SYARAT_PERIKSA } from "../../utils/periksaPesanan";
 import { canCurrent } from "../../config/roles";
 import { releaseMessage, reviewRelease, submitOrderForApproval } from "./workDeskApi";
 import ReleaseToWarehouseDialog from "./ReleaseToWarehouseDialog";
@@ -16,10 +17,11 @@ import ReleaseToWarehouseDialog from "./ReleaseToWarehouseDialog";
  * Aksi atas barang yang ditahan: Perpanjang · Jadikan pesanan jalan · Lepas. Semuanya lewat pintu pesanan yang sudah ada dan
  * ditolak server dengan kalimat jelas bila orang lain lebih dulu (batas atau status pesanannya sudah berubah).
  */
-export function useAksiKeep({ onSelesai, setGagal }) {
+export function useAksiKeep({ onSelesai, setGagal, wewenang }) {
   const [sibuk, setSibuk] = useState("");
   const [lepasGudang, setLepasGudang] = useState(null);
-  const ubah = canCurrent("order", "update"), jalan = canCurrent("order", "confirm");
+  // `jalan` = syarat "Periksa & lepas ke gudang" di server (PP-02); tanpa itu, yang boleh mengubah pesanan mengajukannya.
+  const ubah = canCurrent("order", "update"), jalan = SYARAT_PERIKSA.every(([r, a]) => canCurrent(r, a)) && wewenang?.boleh !== false;
 
   const kerjakan = async (r, fn, gagal) => {
     if (sibuk) return;
@@ -88,5 +90,5 @@ export function useAksiKeep({ onSelesai, setGagal }) {
       </span>
     );
   };
-  return { tombol, dialog };
+  return { tombol, dialog, jalan };
 }

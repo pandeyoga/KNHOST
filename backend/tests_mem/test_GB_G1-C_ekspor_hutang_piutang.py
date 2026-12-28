@@ -52,13 +52,10 @@ async def test_ekspor_po_sama_dengan_jumlah_tagihannya(klien, kepala_admin, db):
     async for v in db.vendor_bills.find({"po_id": "g1c_po_sebagian", "status": {"$in": ["posted", "paid"]}}):
         sisa += bill_financials(v)["outstanding"]
     assert b["G1C/PO-sebagian"]["outstanding"] == sisa
-    # ringkasan hutang per PO memakai angka yang sama
+    assert (b["G1C/PO-sebagian"]["outstanding"], b["G1C/PO-belum"]["outstanding"]) == (600, 500)
+    # ringkasan hutang per PO yang lama (umur 30/60/90 tetap dari tanggal datang) ditutup PP-02
     r = await klien.get("/api/purchase-orders/payables/summary", headers={**kepala_admin, "X-Entity-Id": KSC})
-    assert r.status_code == 200, r.text
-    j = r.json()
-    baris = next(v for v in j.values() if isinstance(v, list) and v and "po_number" in v[0])
-    assert {x["po_number"]: x["outstanding"] for x in baris if x["po_number"].startswith("G1C/PO-")} == {
-        "G1C/PO-sebagian": 600, "G1C/PO-belum": 500}
+    assert r.status_code == 410 and "menu Hutang" in r.json()["detail"], r.text
 
 
 async def test_sisa_tagihan_penjualan_sama_dengan_sisa_resmi(db):

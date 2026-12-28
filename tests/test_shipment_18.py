@@ -66,9 +66,9 @@ def main():
     _assert("SO approved", st == "approved", st)
 
     # 5) confirm → auto-create outbound tasks
-    r = requests.post(f"{B}/sales-orders/{oid}/confirm", headers=H)
+    r = requests.post(f"{B}/sales-orders/{oid}/review-release", json={}, headers=H)
     _assert("confirm → 200", r.status_code == 200, r.text)
-    _assert("SO confirmed", r.json().get("status") == "confirmed", r.json().get("status"))
+    _assert("SO confirmed", r.json()["order"].get("status") == "confirmed", r.json()["order"].get("status"))
     tasks = requests.get(f"{B}/outbound/tasks", headers=H, params={}).json()
     tasks = [t for t in tasks if t.get("order_id") == oid]
     _assert("outbound task auto-dibuat saat confirm", len(tasks) >= 1, len(tasks))

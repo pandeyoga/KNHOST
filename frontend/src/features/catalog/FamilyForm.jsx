@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Layers3, Lock, Save } from "lucide-react";
 import { AxisEditor, presetAxes } from "./AxisEditor";
+import CatatanPendaftaran from "./CatatanPendaftaran";
 import { catalogApi, catalogError } from "./catalogApi";
-import { ASAL_PILIHAN, SUMBU_KODE_BARU, asalLabel, isIndukKodeBaru, kodeApi, labelPemasokKode } from "./kodeProduk";
+import { ASAL_PILIHAN, SUMBU_KODE_BARU, asalLabel, isIndukKodeBaru, kodeApi, labelPemasokKode, pemasokDiVarian } from "./kodeProduk";
 import { canSeeSupplier } from "../../config/roles";
 import KNSelect from "../../components/KNSelect";
 import DecimalInput from "../../components/DecimalInput";
@@ -40,7 +41,7 @@ export function axesSummary(axes) {
  * bisa diketik. Sumbu hanya Warna & Grade. Induk berkode baru yang sudah ada: kode & identitasnya tampil terkunci beserta
  * alasannya (server menolak 409 `IDENTITAS_KODE_TERKUNCI`). Induk format lama: isian prefix SKU seperti dulu.
  */
-export const FamilyForm = ({ template, onClose, onSaved, axisConfig = null, currentUser = null }) => {
+export const FamilyForm = ({ template, onClose, onSaved, axisConfig = null, currentUser = null, bagian = "" }) => {
   const { options, fieldRules, fieldLabels } = useDomainEnums();
   const isiDari = (t) => ({ name: t?.name || "", category: t?.category || "", fabric_type: t?.fabric_type || "woven", stage: t?.stage || "finished", motif: t?.motif || "Polos", base_unit: t?.base_unit || "meter", base_price: t?.base_price ?? "", gramasi: t?.gramasi ?? "", lebar: t?.lebar ?? "", yard_per_kg: t?.yard_per_kg || "", yarn_count: t?.yarn_count || "", yarn_count_system: t?.yarn_count_system || "", description: t?.description || "", sku_prefix: t?.sku_prefix || "", base_fabric_template_id: t?.base_fabric_template_id || "", base_fabric_name: t?.base_fabric_name || "" });
   const [f, setF] = useState(() => isiDari(template));
@@ -57,6 +58,7 @@ export const FamilyForm = ({ template, onClose, onSaved, axisConfig = null, curr
   const [ptList, setPtList] = useState([]);
   const [pratinjau, setPratinjau] = useState(null);
   const urut = useRef(0);
+  const [tanpaPemasok, setTanpaPemasok] = useState(false);   // VP-1 — jawaban server: artikel PT ini tidak memuat pemasok
   // KODE P-10 — pemilih pemasok induk baru: pemasok SEMUA PT yang boleh dibaca, satu baris per identitas (salinan pemasok
   // grup → wakil di buku PT pendaftar). Barang buatan sendiri KF bisa memilih "Kanda Fabric" dari sesi KF.
   const [pemasokInduk, setPemasokInduk] = useState([]);
@@ -100,21 +102,28 @@ export const FamilyForm = ({ template, onClose, onSaved, axisConfig = null, curr
     if (!buat) return undefined;
     const n = ++urut.current;
     const t = setTimeout(() => {
-      kodeApi.pratinjau({ pt: kode.pt, kategori: f.category, asal: kode.asal, supplier_id: bolehPemasok ? kode.supplier_id : "" })
-        .then(d => { if (n === urut.current) setPratinjau(d); })
+      kodeApi.pratinjau({ pt: kode.pt, kategori: f.category, ...(tanpaPemasok ? {} : { asal: kode.asal, supplier_id: bolehPemasok ? kode.supplier_id : "" }) })
+        .then(d => { if (n === urut.current) { setPratinjau(d); setTanpaPemasok(!!d?.pemasok_varian); } })
         .catch(e => { if (n === urut.current) setPratinjau({ galat: catalogError(e) }); });
     }, 250);
     return () => clearTimeout(t);
-  }, [buat, kode.pt, kode.asal, kode.supplier_id, f.category, bolehPemasok]);
+  }, [buat, kode.pt, kode.asal, kode.supplier_id, f.category, bolehPemasok, tanpaPemasok]);
   const [axesOpen, setAxesOpen] = useState(false);
-  const [extraOpen, setExtraOpen] = useState(!!(template?.description || template?.base_fabric_template_id || (template?.base_fabric_alts || []).length));
+  const [extraOpen, setExtraOpen] = useState(!!(bagian === "deskripsi" || template?.description || template?.catatan_kerja || template?.base_fabric_template_id || (template?.base_fabric_alts || []).length));
   const set = (k, v) => setF(p => ({ ...p, [k]: v }));
+  // PRODUK-1 — dibuka dari "Isi harga", "Isi" (gramasi, lebar), atau "Tulis keterangan": langsung ke isian itu.
+  useEffect(() => {
+    const tuju = { harga: "family-base_price", bahan: f.stage === "yarn" ? "family-yarn-count" : Number(f.gramasi) > 0 && Number(f.lebar) > 0 ? "family-base_price" : Number(f.gramasi) > 0 ? "family-lebar" : "family-gramasi", deskripsi: "family-description" }[bagian];
+    if (!tuju) return undefined;
+    const t = setTimeout(() => { const el = document.querySelector(`[data-testid="${tuju}"]`); el?.scrollIntoView?.({ block: "center" }); el?.focus?.({ preventScroll: true }); }, 120);
+    return () => clearTimeout(t);
+  }, [bagian]);   // eslint-disable-line react-hooks/exhaustive-deps
   const badan = ({ f, alts, axes }) => {
     const { sku_prefix, category, ...isi } = f;
     const dasar = { ...isi, base_fabric_alt_template_ids: alts.map(a => a.template_id), axes: axes.map(a => ({ ...a, options: a.options.map(({ locked, ...o }) => o) })) };
     // KODE — induk baru: kode dibuat server (tidak mengirim sku_prefix). Induk berkode baru: PT/kategori/asal/pemasok
     // terkunci → tidak dikirim. Induk format lama: perilaku lama (prefix & kategori ikut).
-    return buat ? { ...dasar, category, pt_pendaftar: kode.pt, asal: kode.asal, supplier_id: kode.supplier_id }
+    return buat ? { ...dasar, category, pt_pendaftar: kode.pt, ...(tanpaPemasok ? {} : { asal: kode.asal, supplier_id: kode.supplier_id }) }
       : kodeBaru ? dasar : { ...dasar, category, sku_prefix };
   };
   // P1-C — hanya isian yang diubah yang dikirim; yang sudah diganti orang lain sejak dibuka ditolak server.
@@ -123,8 +132,11 @@ export const FamilyForm = ({ template, onClose, onSaved, axisConfig = null, curr
     setF(p => ({ ...p, ...Object.fromEntries(Object.keys(terkini).filter(k => k in baru).map(k => [k, baru[k]])) }));
     if ("axes" in terkini) setAxes(axesDari(usang.acuan()));
   } });
+  const jalan = useRef(false);
   const submit = async e => {
-    e?.preventDefault?.(); setError(""); usang.lupakan();
+    e?.preventDefault?.();
+    if (jalan.current) return;
+    setError(""); usang.lupakan();
     if (!f.name.trim()) { setError("Nama induk wajib diisi."); return; }
     if (!f.category) { setError("Pilih kategori dari Master Kategori."); return; }
     const missing = fieldRules(f.stage, f.fabric_type).required.filter(k => !f[k] || (["gramasi", "lebar"].includes(k) && !(parseDecimal(f[k]) > 0)));
@@ -132,24 +144,24 @@ export const FamilyForm = ({ template, onClose, onSaved, axisConfig = null, curr
     if (axes.some(a => !a.options.length)) { setAxesOpen(true); setError(`Atribut ${axes.filter(a => !a.options.length).map(a => a.label).join(", ")} memerlukan minimal satu pilihan (atau hapus atributnya).`); return; }
     if (buat) {   // KODE — isian pembentuk kode artikel (server juga menolak 400 KODE_BELUM_LENGKAP)
       if (!kode.pt) { setError("Pilih PT pendaftar artikel."); return; }
-      if (!kode.asal) { setError("Pilih asal barang: Lokal atau Impor."); return; }
-      if (!bolehPemasok) { setError("Pemasok artikel hanya bisa dipilih pemegang izin “Lihat pemasok barang”. Minta pengguna yang berizin itu membuat produk ini."); return; }
-      if (!kode.supplier_id) { setError("Pilih pemasok artikel."); return; }
+      if (!tanpaPemasok && !kode.asal) { setError("Pilih asal barang: Lokal atau Impor."); return; }
+      if (!tanpaPemasok && !bolehPemasok) { setError("Pemasok artikel hanya bisa dipilih pemegang izin “Lihat pemasok barang”. Minta pengguna yang berizin itu membuat produk ini."); return; }
+      if (!tanpaPemasok && !kode.supplier_id) { setError("Pilih pemasok artikel."); return; }
     }
     const ubah = template?.id ? usang.susun({ f, alts, axes }) : null;
     if (ubah && !ubah.ada) { setError(BELUM_BERUBAH); return; }
-    setBusy(true);
+    jalan.current = true; setBusy(true);
     try {
       const res = await catalogApi.save(template?.id, ubah ? { ...ubah.isi, dilihat: ubah.dilihat } : badan({ f, alts, axes })); onSaved(res.id);
     }
-    catch (e) { if (!usang.tangkap(e)) setError(catalogError(e)); } finally { setBusy(false); }
+    catch (e) { if (!usang.tangkap(e)) setError(catalogError(e)); } finally { jalan.current = false; setBusy(false); }
   };
   const summary = axesSummary(axes);
-  const extraSummary = [f.description ? "deskripsi terisi" : "tanpa deskripsi", f.base_fabric_name ? `kain dasar ${f.base_fabric_name}` : "tanpa kain dasar", alts.length ? `${alts.length} pengganti` : ""].filter(Boolean).join(" · ");
+  const extraSummary = [f.description ? "keterangan terisi" : "tanpa keterangan", f.base_fabric_name ? `kain dasar ${f.base_fabric_name}` : "tanpa kain dasar", alts.length ? `${alts.length} pengganti` : ""].filter(Boolean).join(" · ");
   const lbl = "space-y-1 text-fs-12 font-semibold";
   return <FormModal open onClose={onClose} busy={busy} error={error} usang={usang} size="lg" icon={Layers3} testId="family-form-dialog"
     title={template ? "Ubah induk produk" : "Induk produk baru"}
-    subtitle={locked ? "SKU sudah terbentuk. Tahap, jenis kain, satuan & struktur atribut terkunci; pilihan baru masih bisa ditambah." : buat ? "Isi identitas & kode artikel (PT, kategori, asal, pemasok), bahan, lalu atribut varian (bagian 4)." : "Isi identitas & bahan, lalu atur atribut varian (bagian 4)."}
+    subtitle={locked ? "SKU sudah terbentuk. Tahap, jenis kain, satuan & struktur atribut terkunci; pilihan baru masih bisa ditambah." : buat ? `Isi identitas & kode artikel (${tanpaPemasok ? "PT, kategori" : "PT, kategori, asal, pemasok"}), bahan, lalu atribut varian (bagian 4).` : "Isi identitas & bahan, lalu atur atribut varian (bagian 4)."}
     onSubmit={submit}
     footer={<div className="flex flex-wrap items-center justify-between gap-2">
       <p data-testid="family-form-summary" className="min-w-0 text-fs-12 text-kn-text-2"><b className="text-kn-text">{f.name.trim() || "Induk baru"}</b> · {summary}</p>
@@ -163,8 +175,10 @@ export const FamilyForm = ({ template, onClose, onSaved, axisConfig = null, curr
           {buat && <>
             <label className={lbl}>PT pendaftar artikel *<KNSelect data-testid="family-pt" className="field" value={kode.pt} placeholder="— pilih PT —"
               options={ptList.map(e => ({ value: e.id, label: `${e.short_name || e.name}${e.kode_produk ? ` (${e.kode_produk})` : ", kode produk PT belum diisi"}` }))} onValueChange={v => setK("pt", v)} /></label>
-            <label className={lbl}>Asal barang *<KNSelect data-testid="family-asal" className="field" value={kode.asal} placeholder="— Lokal / Impor —" options={ASAL_PILIHAN} onValueChange={v => setK("asal", v)} /></label>
-            {bolehPemasok
+            {!tanpaPemasok && <label className={lbl}>Asal barang *<KNSelect data-testid="family-asal" className="field" value={kode.asal} placeholder="— Lokal / Impor —" options={ASAL_PILIHAN} onValueChange={v => setK("asal", v)} /></label>}
+            {tanpaPemasok
+              ? <p data-testid="family-supplier-di-varian" className="self-end text-fs-12 text-kn-text-2">Pemasok dipilih saat membuat variannya. Kain yang sama dari pemasok lain ditambahkan sebagai varian di artikel ini, bukan artikel baru.</p>
+              : bolehPemasok
               ? <label className={`${lbl} sm:col-span-2`}>Pemasok artikel *<KNSelect data-testid="family-supplier" className="field" searchable value={kode.supplier_id} placeholder="— pilih pemasok —"
                   options={pemasokOptions} onValueChange={v => setK("supplier_id", v)} />
                   <span data-testid="family-supplier-hint" className="block font-normal text-kn-text-2">Barang yang sama dari pemasok lain dibuat sebagai induk (artikel) terpisah. Produksi sendiri memakai pemasok PT sendiri (mis. Kanda Fabric, satu kode bersama di semua PT); barang hasil makloon memakai pemasok tertaut mitra makloon langkah terakhir.</span></label>
@@ -185,10 +199,11 @@ export const FamilyForm = ({ template, onClose, onSaved, axisConfig = null, curr
           {f.stage === "yarn" && <><label className={lbl}>Nomor benang<input data-testid="family-yarn-count" className="field" value={f.yarn_count} onChange={e => set("yarn_count", e.target.value)} /></label><label className={lbl}>Sistem nomor benang<KNSelect data-testid="family-yarn-system" className="field" value={f.yarn_count_system} options={options("yarn_count_system")} onValueChange={v => set("yarn_count_system", v)} /></label></>}
         </div>
       </FormSection>
-      <FormSection number={3} title="Deskripsi & kain dasar" subtitle="opsional" collapsible open={extraOpen} onToggle={setExtraOpen}
+      <FormSection number={3} title="Keterangan & kain dasar" subtitle="opsional" collapsible open={extraOpen} onToggle={setExtraOpen}
         summary={extraSummary} testId="family-sec-extra">
         <div className="space-y-3">
-          <label className={`block ${lbl}`}>Deskripsi<textarea data-testid="family-description" className="field min-h-20" value={f.description} onChange={e => set("description", e.target.value)} /></label>
+          <label className={`block ${lbl}`}>Keterangan untuk pelanggan<textarea data-testid="family-description" className="field min-h-20" value={f.description} onChange={e => set("description", e.target.value)} /></label>
+          {template?.catatan_kerja && <CatatanPendaftaran teks={template.catatan_kerja} testId="family-catatan" />}
           <div className={lbl}><span>Kain dasar dari master data <span className="font-normal text-kn-text-2">(mis. kain polos woven yang menjadi bahan printing; kosong = tidak ada)</span></span>
             <BaseFabricPicker testId="family-base-fabric" value={f.base_fabric_template_id} valueName={f.base_fabric_name} excludeId={template?.id || ""} onChange={tpl => setF(p => ({ ...p, base_fabric_template_id: tpl?.id || "", base_fabric_name: tpl?.name || "" }))} /></div>
           <div className={lbl} data-testid="family-base-fabric-alts"><span>Kain dasar pengganti <span className="font-normal text-kn-text-2">(opsional, induk lain yang sah menjadi bahan artikel ini, mis. greige pengganti bila greige utama habis)</span></span>
@@ -214,7 +229,9 @@ function KodePratinjau({ data }) {
     <p className="text-fs-12 font-semibold text-kn-text-2">Kode artikel, dibuat otomatis saat disimpan</p>
     {data.lengkap ? <>
       <code data-testid="family-kode-value" className="mt-1 block text-fs-14 font-bold text-kn-text">{data.kode}</code>
-      <p className="mt-1 text-kn-text-2">Varian: <span>{data.kode}-001-A</span>, <span>-001-B</span>, <span>-002-A</span> …, nomor urut per warna, lalu akhiran grade (termasuk A). Nomor urut dipastikan saat disimpan. Bisa bergeser bila ada yang menyimpan induk lebih dulu.</p>
+      {data.pemasok_varian
+        ? <p className="mt-1 text-kn-text-2">Kode variannya ditambah asal, pemasok, nomor warna, dan mutu, misalnya <span>{data.kode}-L-ABC-001-A</span>. Nomor urut dipastikan saat disimpan.</p>
+        : <p className="mt-1 text-kn-text-2">Varian: <span>{data.kode}-001-A</span>, <span>-001-B</span>, <span>-002-A</span> …, nomor urut per warna, lalu akhiran grade (termasuk A). Nomor urut dipastikan saat disimpan. Bisa bergeser bila ada yang menyimpan induk lebih dulu.</p>}
     </> : <>
       <p className="mt-1 font-semibold text-kn-warning-text">Kode belum bisa dibuat, lengkapi dulu:</p>
       <ul data-testid="family-kode-kurang" className="mt-1 list-disc space-y-0.5 pl-4 text-kn-warning-text">
@@ -228,13 +245,16 @@ function KodePratinjau({ data }) {
 function KodeTerkunci({ template, ptList, bolehPemasok }) {
   const pt = ptList.find(e => e.id === template.pt_pendaftar);
   const isi = [["PT", pt ? `${pt.short_name || pt.name}${pt.kode_produk ? ` (${pt.kode_produk})` : ""}` : "—"], ["Kategori", template.category || "—"],
-    ...(template.origin ? [["Asal", asalLabel(template.origin)]] : []), ...(bolehPemasok && template.supplier ? [["Pemasok", template.supplier]] : [])];
+    ...(template.origin ? [["Asal", asalLabel(template.origin)]] : []), ...(bolehPemasok && template.supplier ? [["Pemasok", template.supplier]] : []),
+    ...((template.pemasok || []).length ? [["Pemasok", template.pemasok.map(p => p.nama).join(", ")]] : [])];
   return <div data-testid="family-kode-terkunci" className="mt-3 flex items-start gap-2 rounded-md bg-kn-warning-soft p-2.5 text-fs-12">
     <Lock size={13} className="mt-0.5 shrink-0 text-kn-warning-text" aria-hidden="true" />
     <div className="min-w-0">
       <p className="font-bold text-kn-text">Kode artikel <code data-testid="family-kode-value">{template.sku_prefix}</code> terkunci</p>
       <p className="text-kn-text-2">{isi.map(([k, v]) => `${k}: ${v}`).join(" · ")}</p>
-      <p data-testid="family-kode-terkunci-alasan" className="mt-0.5 text-kn-warning-text">PT pendaftar, kategori, asal, dan pemasok membentuk kode artikel, jadi tidak bisa diubah sesudah induk dibuat. Barang dari pemasok lain dibuat sebagai induk baru.</p>
+      <p data-testid="family-kode-terkunci-alasan" className="mt-0.5 text-kn-warning-text">{pemasokDiVarian(template)
+        ? "PT pendaftar dan kategori membentuk kode artikel, jadi tidak bisa diubah sesudah induk dibuat. Asal dan pemasok ada di variannya."
+        : "PT pendaftar, kategori, asal, dan pemasok membentuk kode artikel, jadi tidak bisa diubah sesudah induk dibuat. Barang dari pemasok lain dibuat sebagai induk baru."}</p>
     </div>
   </div>;
 }

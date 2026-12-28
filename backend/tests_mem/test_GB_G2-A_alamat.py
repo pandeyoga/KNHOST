@@ -101,7 +101,7 @@ async def test_daftar_hanya_kota_lalu_ambil_sendiri_sampai_diverifikasi(klien, d
     assert r.status_code == 200, r.text
     baris = {x["id"]: x for x in r.json()["checks"]}
     assert baris["alamat"]["ok"] and "Ambil sendiri" in baris["alamat"]["detail"]
-    r = await klien.post(f"/api/sales-orders/{so['id']}/verify", headers=uji["adm"], json={"note": ""})
+    r = await klien.post(f"/api/sales-orders/{so['id']}/review-release", headers=uji["adm"], json={"note": "", "hold": True})
     assert r.status_code == 200, r.text
 
 
@@ -243,14 +243,14 @@ async def test_pesanan_khusus_tanpa_alamat_tetap_terbit_dan_ditahan_verifikasi(k
     assert r.status_code == 200, r.text
     so = await db.sales_orders.find_one({"source_special_order_id": od["id"]}, {"_id": 0})
     assert so["customer_city"] == "Kota Bandung" and not so["shipping_address"]
-    r = await klien.post(f"/api/sales-orders/{so['id']}/verify", headers=uji["adm"], json={"note": ""})
+    r = await klien.post(f"/api/sales-orders/{so['id']}/review-release", headers=uji["adm"], json={"note": "", "hold": True})
     assert r.status_code == 409, r.text
     baris = next(x for x in (await klien.get(f"/api/sales-orders/{so['id']}/verification", headers=uji["adm"])).json()["checks"]
                  if x["id"] == "alamat")
     assert not baris["ok"] and baris["detail"] == "Belum ada alamat kirim"
     # Dilengkapi lewat Ubah Pesanan: alamat baru dipilih → verifikasi jalan.
     a = await _tambah(klien, uji["adm"], c["id"])
-    r = await klien.post(f"/api/sales-orders/{so['id']}/override", headers=uji["adm"],
+    r = await klien.post(f"/api/sales-orders/{so['id']}/changes", headers=uji["adm"],
                          json={"note": "alamat kirim menyusul", "header": {"shipping_address_id": a["id"]}, "lines": []})
     assert r.status_code == 200, r.text
     so = await db.sales_orders.find_one({"id": so["id"]}, {"_id": 0})
@@ -261,11 +261,11 @@ async def test_pesanan_khusus_tanpa_alamat_tetap_terbit_dan_ditahan_verifikasi(k
 async def test_ambil_sendiri_diganti_kirim_butuh_alamat(klien, db, uji, barang):
     c = (await klien.post("/api/customers", headers=uji["h1"], json=_toko("Toko Ganti Kirim"))).json()
     so = (await _pesan(klien, uji["h1"], c["id"], barang, fulfillment_method="ambil", pickup_date=BESOK)).json()
-    url, isi = f"/api/sales-orders/{so['id']}/override", {"note": "pelanggan minta dikirim", "lines": []}
+    url, isi = f"/api/sales-orders/{so['id']}/changes", {"note": "pelanggan minta dikirim", "lines": []}
     r = await klien.post(url, headers=uji["adm"], json={**isi, "header": {"fulfillment_method": "kirim"}})
     assert r.status_code == 400 and "alamat" in r.json()["detail"].lower(), r.text
     a = await _tambah(klien, uji["adm"], c["id"])
-    r = await klien.get(f"/api/sales-orders/{so['id']}/override-context", headers=uji["adm"])
+    r = await klien.get(f"/api/sales-orders/{so['id']}/change-context", headers=uji["adm"])
     assert [x["id"] for x in r.json()["addresses"]] == [a["id"]] and r.json()["customer"]["id"] == c["id"]
     r = await klien.post(url, headers=uji["adm"], json={**isi, "header": {"fulfillment_method": "kirim", "shipping_address_id": a["id"]}})
     assert r.status_code == 200, r.text

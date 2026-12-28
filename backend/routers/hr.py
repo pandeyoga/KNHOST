@@ -17,7 +17,7 @@ from core_utils import new_id, now_iso, safe_doc
 from pagination import get_page_params, is_paged, paginate_list
 from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access
 from schemas import GenericPatch
-from schemas_hr import HrOrgUnitCreate, HrEmployeeCreate, HrSettingsUpdate
+from schemas_hr import HrOrgUnitCreate, HrEmployeeCreate
 from services import master_status, simpan_usang
 from services import hr_service
 from services.text_normalize import nama_orang
@@ -541,33 +541,3 @@ async def read_hr_settings(request: Request) -> Dict[str, Any]:
     await require_permission(request, "hr", "view")
     ctx = await entity_ctx(request)
     return await hr_service.get_hr_settings(ctx.active_entity_id)
-
-
-@router.put("/hr/settings")
-async def update_hr_settings(payload: HrSettingsUpdate, request: Request) -> Dict[str, Any]:
-    """Update config HR (partial). Hanya hr.manage_settings (admin)."""
-    actor = await require_permission(request, "hr", "manage_settings")
-    # G3-B (4d) — tarif BPJS, kelas JKK, dan PTKP adalah pengaturan BERTANGGAL: nilai baru wajib bertanggal berlaku
-    # (Pusat Pengaturan), supaya slip periode sebelumnya tidak berubah. Jalur lama ini menimpa dokumen tanpa tanggal
-    # (dan untuk PTKP sejak PK-46 tidak dibaca mesin sama sekali), jadi ditolak.
-    ditolak = [f for f in ("bpjs", "jkk_classes", "ptkp_table") if getattr(payload, f, None) is not None]
-    if ditolak:
-        raise HTTPException(status_code=400, detail=(
-            "Tarif BPJS, kelas JKK, dan PTKP diubah di Pusat Pengaturan › SDM (dengan tanggal berlaku), "
-            "supaya slip periode sebelumnya tidak ikut berubah."))
-    data: Dict[str, Any] = {"updated_at": now_iso()}
-    for field in ("ter_enabled", "feature_toggles", "employment_types", "payroll_commission_mode"):
-        val = getattr(payload, field, None)
-        if val is not None:
-            data[field] = val
-    existing = await db.system_settings.find_one({"scope": "hr"}, {"_id": 0})
-    if existing:
-        await db.system_settings.find_one_and_update(
-            {"scope": "hr"}, {"$set": data},
-            projection={"_id": 0}, return_document=ReturnDocument.AFTER)
-    else:
-        doc = {"id": new_id("set"), "scope": "hr", "created_at": now_iso(), **data}
-        await db.system_settings.insert_one(doc)
-    await audit(actor["name"], "hr_settings_updated", "system_settings", "hr", data,
-                before={k: (existing or {}).get(k) for k in data})
-    return await hr_service.get_hr_settings()

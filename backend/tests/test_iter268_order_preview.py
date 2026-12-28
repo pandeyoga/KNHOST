@@ -179,10 +179,10 @@ class TestVerifyRegression:
                 break
         if not target:
             pytest.skip("tidak ada order siap-verifikasi yang belum terverifikasi")
-        r = sa.post(f"{BASE_URL}/api/sales-orders/{target}/verify",
-                    json={"note": "TEST_iter268 verifikasi otomatis"}, timeout=30)
+        r = sa.post(f"{BASE_URL}/api/sales-orders/{target}/review-release",
+                    json={"note": "TEST_iter268 verifikasi otomatis", "hold": True}, timeout=30)
         assert r.status_code == 200, f"{target}: {r.status_code} {r.text[:400]}"
-        data = r.json()
+        data = r.json()["order"]
         assert data.get("verification", {}).get("status") == "verified"
         # persistensi
         r2 = sa.get(f"{BASE_URL}/api/sales-orders/{target}/verification", timeout=30)
@@ -200,7 +200,7 @@ class TestVerifyRegression:
                 break
         if not target:
             pytest.skip("tidak ada order cacat di antrean")
-        r = sa.post(f"{BASE_URL}/api/sales-orders/{target}/verify", json={"note": ""}, timeout=30)
+        r = sa.post(f"{BASE_URL}/api/sales-orders/{target}/review-release", json={"note": "", "hold": True}, timeout=30)
         assert r.status_code == 409, f"harusnya 409, dapat {r.status_code} {r.text[:300]}"
         det = r.json().get("detail")
         assert isinstance(det, dict) and det.get("checks"), f"detail 409 tak berisi checks: {det}"
@@ -214,7 +214,7 @@ class TestVerifyRegression:
         oid = "t1_iter268_defect"
         col.delete_many({"id": oid})
         col.insert_one({"id": oid, "number": "TEST_SO-DEFECT", "entity_id": ENT,
-                        "status": "draft", "items": [], "backorders": [],
+                        "status": "reserved", "items": [], "backorders": [],
                         "customer_name": "TEST_Pelanggan", "shipping_address": {},
                         "total_amount": 0, "_t1_probe": True})
         try:
@@ -224,7 +224,7 @@ class TestVerifyRegression:
             assert body.get("ready") is False
             assert "order_preview" in body
             _assert_preview_shape(body["order_preview"], "synthetic")
-            r = sa.post(f"{BASE_URL}/api/sales-orders/{oid}/verify", json={"note": ""}, timeout=30)
+            r = sa.post(f"{BASE_URL}/api/sales-orders/{oid}/review-release", json={"note": "", "hold": True}, timeout=30)
             assert r.status_code == 409, f"harusnya 409, dapat {r.status_code} {r.text[:300]}"
             det = r.json().get("detail")
             assert isinstance(det, dict) and det.get("checks"), f"detail 409: {det}"

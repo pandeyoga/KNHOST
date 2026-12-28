@@ -2,7 +2,6 @@
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from pydantic import BaseModel, Field
 
 from dependencies import require_permission
 from services import pos_recommendation_service as pos_svc
@@ -111,35 +110,6 @@ async def get_recommendations(request: Request, customer_id: str = Query(...), e
     if not (await pos_svc.highlights_config(k["entity_id"]))["recommendation"]["enabled"]:
         return []
     return await pos_svc.recommended_for_customer(customer_id, scope, limit=limit, entity_id=k["entity_id"], actor=k["actor"])
-
-
-class FeaturedBody(BaseModel):
-    is_featured: bool
-    rank: Optional[int] = Field(None, ge=0, le=999)
-    until: str = ""          # YYYY-MM-DD; kosong = tanpa batas
-    note: str = Field("", max_length=200)
-
-
-@router.post("/pos/featured/{product_id}")
-async def set_featured(product_id: str, payload: FeaturedBody, request: Request) -> Dict[str, Any]:
-    """Klien lama: menandai satu barang "unggulan" (UAT 24 Okt P12.3). Layar baru memakai `/api/etalase/*`; tanda ini tetap
-    dibaca sebagai bagian "Sorotan", dan ikut diterapkan pada PT aktif yang bagian Sorotan-nya sudah disusun sendiri."""
-    actor = await require_permission(request, "product", "update")
-    from db import db
-    from dependencies import audit
-    from core_utils import now_iso
-    if payload.until and len(payload.until) != 10:
-        raise HTTPException(status_code=400, detail="Tanggal akhir unggulan harus YYYY-MM-DD.")
-    sets = {"is_featured": payload.is_featured, "featured_rank": payload.rank, "featured_until": payload.until or "",
-            "featured_note": payload.note.strip(), "featured_by": actor.get("name", ""), "updated_at": now_iso()}
-    res = await db.products.update_one({"id": product_id}, {"$set": sets})
-    if res.matched_count == 0:
-        raise HTTPException(status_code=404, detail="Produk tidak ditemukan.")
-    from services import etalase_service as etalase
-    await etalase.ikuti_tanda(await _active_entity(request, None), product_id, sets, actor)
-    await audit(actor.get("name", ""), "product_featured_set", "product", product_id, sets)
-    return await db.products.find_one({"id": product_id}, {"_id": 0, "id": 1, "sku": 1, "name": 1, "is_featured": 1,
-                                                           "featured_rank": 1, "featured_until": 1, "featured_note": 1})
 
 
 @router.get("/pos/frequently-bought-together")

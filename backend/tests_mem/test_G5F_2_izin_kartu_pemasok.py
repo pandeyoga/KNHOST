@@ -33,7 +33,7 @@ async def siap(klien, kepala_admin, db, akun, sesi, peran_tanpa_acuan):
         "vendor_id": vid, "supplier_invoice_no": "INV-G5F2", "bill_date": HARI_INI, "due_date": HARI_INI,
         "lines": BARIS, "tax_mode": "ppn", "ppn_amount": 77000})
     assert r.status_code == 200, r.text
-    r = await klien.post(f"/api/expense-bills/{r.json()['id']}/submit", headers=kepala_admin)
+    r = await klien.post(f"/api/vendor-bills/{r.json()['id']}/submit", headers=kepala_admin)
     assert r.status_code == 200 and r.json()["status"] == "posted", r.text
     await db.suppliers.insert_one({"id": "sup_g5f2", "code": "SUP-G5F2", "name": "Pabrik G5F2", "entity_id": KSC,
                                    "status": "active", "payment_term_code": "NET30"})

@@ -216,6 +216,14 @@ async def decide(order_id: str, mode: str, actor: Dict[str, Any], *,
                  product_ids: Optional[List[str]] = None) -> Dict[str, Any]:
     if mode not in MODES:
         raise FulfillmentError(f"Mode pemenuhan tidak dikenal: {mode}")
+    # Dua putusan bersamaan atas pesanan yang sama: yang kedua membaca sisa kekurangannya. Koreksi yang terhenti dituntaskan dulu.
+    from services.pesanan_tuntas import kunci_pesanan
+    async with kunci_pesanan(order_id, "memutuskan pemenuhan"):
+        return await _putuskan(order_id, mode, actor, source_entity_id, note, product_ids)
+
+
+async def _putuskan(order_id: str, mode: str, actor: Dict[str, Any], source_entity_id: str, note: str,
+                    product_ids: Optional[List[str]]) -> Dict[str, Any]:
     order = await _order(order_id)
     kurang = await shortages(order)
     if product_ids:

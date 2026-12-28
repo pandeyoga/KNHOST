@@ -13,6 +13,7 @@ import importlib
 
 import pytest
 
+from pembantu import koreksi_pesanan
 from services import kunci_pesanan as kp
 
 _p = importlib.import_module("tests_mem.test_GB_G6-B_permintaan")
@@ -248,7 +249,7 @@ async def test_T5_rute_lama_pada_pesanan_beruang_muka(klien, db, dunia, kain, pe
     so = await pesan(klien, db, dunia, kain, dp=500_000)
     isi = {"doc_type": "sales_order", "doc_id": so["id"], "reason_code": "price_correction", "note": "uji",
            "changes": [{**perubahan, "product_id": kain["merah"]}]}
-    r = await klien.post("/api/amendments", headers=dunia["h_sales"], json=isi)
+    r = await koreksi_pesanan(klien, headers=dunia["h_sales"], json=isi)
     assert r.status_code == 200 and r.json()["status"] == "pending_approval", r.text
     assert await _nota(db, so["id"]) == [] and (await so_kini(db, so["id"]))["items"] == so["items"]
     assert (await putus(klien, dunia["h_man"], r.json()["id"])).status_code == 200
@@ -483,7 +484,7 @@ async def test_N2_mesin_perubahan_juga_menolak(klien, db, dunia, kain, kedua_dis
     """`/override` lewat pintu yang sama, dan mesinnya sendiri menolak bila dipanggil dari tempat lain."""
     so = await pesan(klien, db, dunia, kain)
     body = {"note": "uji nilai nol", "lines": [{"product_id": kain["merah"], **ubah}]}
-    r = await klien.post(f"/api/sales-orders/{so['id']}/override", headers=dunia["adm"], json=body)
+    r = await klien.post(f"/api/sales-orders/{so['id']}/changes", headers=dunia["adm"], json=body)
     assert r.status_code in (400, 422) and (await so_kini(db, so["id"]))["items"] == so["items"], r.text
 
 

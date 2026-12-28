@@ -199,7 +199,7 @@ async def validate(actor: Dict[str, Any], raw_rows: List[Dict[str, Any]]) -> Dic
                 # KODE R-5 — GANTI_KODE membuat produk BARU dan meninggalkan stok di produk lama: untuk produk biasa
                 # diganti alat ganti kode di tempat (product_id, stok, dokumen & tag RFID tetap tertaut).
                 E.append(GANTI_KODE_BIASA)
-            elif code and kps.KODE_RE.match(code.upper()):
+            elif code and kps.urai_kode(code.upper()):
                 E.append(f"kode_benar {code} berformat kode produk baru — kode baru hanya dibuat penyusun kode, "
                          "tidak diketik.")
             if not code:

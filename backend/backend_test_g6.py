@@ -389,32 +389,17 @@ class G6Tester:
             bad(f"Test warehouse task draft exception: {e}")
     
     def test_receive_without_warehouse_task(self):
-        """Test POST /api/interco/transactions/{id}/receive without warehouse task"""
-        # This test is tricky - we need a shipped transaction without completed warehouse task
-        # For now, we'll just test the endpoint exists and returns proper error
+        """PP-02: penerimaan antar-PT hanya lewat tugas gudang; cara lama `/receive` dijawab 410 beserta penggantinya."""
         try:
-            # Try to receive a confirmed transaction (should fail)
-            if self.confirmed_interco_id:
-                r = self.session.post(
-                    f"{API}/interco/transactions/{self.confirmed_interco_id}/receive",
-                    json={"note": "Test receive"},
-                    timeout=30
-                )
-                
-                # Should return 400 with warehouse task message
-                if r.status_code == 400:
-                    error_text = r.text.lower()
-                    if "tugas gudang" in error_text or "warehouse" in error_text or "barang" in error_text:
-                        ok("POST receive without warehouse task - 400 with warehouse task message")
-                    else:
-                        info(f"POST receive returned 400 but message unclear: {r.text[:200]}")
-                else:
-                    info(f"POST receive returned {r.status_code} (expected 400)")
+            r = self.session.post(f"{API}/interco/transactions/{self.confirmed_interco_id or 'tidak_ada'}/receive",
+                                  json={"note": "Test receive"}, timeout=30)
+            if r.status_code == 410 and "tugas gudang" in r.text.lower():
+                ok("POST receive tanpa tugas gudang - 410, menunjuk tugas gudang")
             else:
-                info("Skipping receive test (no confirmed transaction found)")
+                bad(f"POST receive returned {r.status_code} (expected 410): {r.text[:200]}")
         except Exception as e:
-            bad(f"Test receive without warehouse task exception: {e}")
-    
+            bad(f"Test receive exception: {e}")
+
     def test_cancel_without_reason(self):
         """Test POST /api/interco/transactions/{id}/cancel without reason on confirmed transaction"""
         if not self.confirmed_interco_id:

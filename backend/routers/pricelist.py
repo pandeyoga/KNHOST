@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Query, Response
 from dependencies import require_permission, audit
 from entity_scope import entity_ctx, resolve_list_scope, assert_entity_access
 from pagination import envelope, get_page_params, is_paged
-from schemas import EntityPriceCreate, EntityPriceImportIn, EntityPricePatch
+from schemas import EntityPriceCreate, EntityPriceImportIn
 from services import pricelist_service as svc
 from services import simpan_usang
 
@@ -139,24 +139,6 @@ async def create_price(payload: EntityPriceCreate, request: Request,
         "sell_price": rec.get("sell_price"), "valid_from": rec.get("valid_from"),
     })
     return rec
-
-
-@router.patch("/pricelist/{price_id}")
-async def patch_price(price_id: str, payload: EntityPricePatch, request: Request,
-                      dilihat: Optional[Dict[str, Any]] = Depends(simpan_usang.penanda)) -> Dict[str, Any]:
-    actor = await require_permission(request, "pricelist", "manage")
-    ctx = await entity_ctx(request)
-    rec = await svc.get_record(price_id)
-    if not rec:
-        raise HTTPException(status_code=404, detail="Harga tidak ditemukan")
-    assert_entity_access(rec, "entity_prices", ctx)
-    try:
-        updated = await svc.patch_price(price_id, payload.model_dump(exclude_none=True), dilihat)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    await audit(actor.get("name", ""), "entity_price_updated", "entity_price", price_id,
-                {k: updated.get(k) for k in payload.model_dump(exclude_none=True) if not simpan_usang.sama(rec.get(k), updated.get(k))})
-    return updated
 
 
 @router.delete("/pricelist/{price_id}")

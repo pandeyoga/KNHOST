@@ -136,10 +136,8 @@ def main() -> int:
         ("/api/sales-orders", {"customer_id": "x", "items": []}, "pesanan penjualan"),
         ("/api/ar-receipts", {"customer_id": "x", "amount": 1}, "uang masuk (AR receipt)"),
         ("/api/purchase-requisitions", {"items": []}, "permintaan pembelian"),
-        ("/api/approval-rules", {"resource": "x"}, "aturan persetujuan"),
         ("/api/hr/employees", {"name": "x"}, "karyawan HR"),
         ("/api/suppliers", {"name": "x"}, "supplier"),
-        ("/api/wms/tasks", {"task_type": "inbound"}, "tugas gudang"),
     ):
         rr = admin.post(f"{BASE}{path}", json=body, headers=h("all"), timeout=30)
         ok(guarded(rr), f"POST {path} ({label}) → 409 pagar",

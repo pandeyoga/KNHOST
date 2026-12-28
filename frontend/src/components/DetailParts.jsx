@@ -1,8 +1,8 @@
 /** Kerangka halaman rincian seragam (gaya rincian Pesanan Khusus): kepala, kartu panel, sel angka, riwayat. */
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { useAppNav } from "../context/AppNavContext";
-import { Kotak } from "./Kotak";
+import { AngkaSebaris, Kotak } from "./Kotak";
 
 export const K = ({ children }) => <p className="text-fs-12 font-semibold text-kn-text-2">{children}</p>;
 
@@ -72,6 +72,62 @@ export function DetailHeader({ onBack, backLabel = "Kembali", backTestId, icon: 
         )}
       </div>
     </>
+  );
+}
+
+/**
+ * KepalaKartu — kepala rincian sebagai SATU kartu (T-12, U12): gambar, nama, kode, angka pokok, tombol, dan tab isinya menempel di kakinya.
+ * Tidak ada yang melayang di latar. Bentuknya mengikuti lebar kartunya sendiri (`.kn-kepala` di styles/components.css): satu baris di
+ * komputer, dua baris bila sempit, bertumpuk di HP.
+ *
+ *   <KepalaKartu gambar={…} onBack={…} backLabel="Semua produk" title="CERUTY" badges={<StatusBadge …/>} kode="CT-WV26000004-L-GST"
+ *     ket="Tenun · Kain jadi" angka={[{ nama: "Varian", nilai: "29", ket: "29 ada stok" }]} aksi={<Button …/>} tabs={<PageTabs className="kn-tab-kepala" …/>} />
+ */
+/** Nama di kepala rincian: paling banyak dua baris, supaya tombol dan angkanya tidak terdorong; selebihnya terbaca saat ditekan. */
+function JudulKepala({ title, testId }) {
+  const ref = useRef(null);
+  const [utuh, setUtuh] = useState(false), [terpotong, setTerpotong] = useState(false);
+  useEffect(() => { setUtuh(false); }, [title]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || utuh) return undefined;
+    const ukur = () => setTerpotong(el.scrollHeight > el.clientHeight + 2);
+    ukur();
+    if (typeof ResizeObserver !== "function") return undefined;
+    const pantau = new ResizeObserver(ukur); pantau.observe(el);
+    return () => pantau.disconnect();
+  }, [title, utuh]);
+  return (
+    <>
+      <h2 ref={ref} className={`detail-title min-w-0 break-words ${utuh ? "" : "line-clamp-2"}`} title={terpotong && !utuh && typeof title === "string" ? title : undefined} data-testid={testId}>{title}</h2>
+      {(terpotong || utuh) && <button type="button" className="link-button -my-0.5" aria-expanded={utuh} data-testid={testId ? `${testId}-utuh` : undefined} onClick={() => setUtuh((x) => !x)}>{utuh ? "Ringkas" : "Nama lengkap"}</button>}
+    </>
+  );
+}
+
+export function KepalaKartu({ gambar, onBack, backLabel, backTestId, title, titleTestId, badges, kode, kodeTestId, ket, ketTestId, angka = [], angkaTestId, aksi, tabs, testId }) {
+  return (
+    <section className="section-card kn-kepala-rincian" data-testid={testId}>
+      <div className="kn-kepala">
+        {gambar}
+        <div className="kn-kepala-nama">
+          {onBack && <DetailBack onBack={onBack} label={backLabel} testId={backTestId} className="link-button -ml-1" />}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <JudulKepala title={title} testId={titleTestId} />
+            {badges}
+          </div>
+          {(kode || ket) && (
+            <p className="flex flex-wrap items-baseline gap-x-2.5 text-fs-13 text-kn-text-2">
+              {kode && <code className="break-all font-mono text-fs-12 text-kn-neutral" data-testid={kodeTestId}>{kode}</code>}
+              {ket && <span data-testid={ketTestId}>{ket}</span>}
+            </p>
+          )}
+        </div>
+        {angka.filter(Boolean).length > 0 && <AngkaSebaris items={angka} testId={angkaTestId} />}
+        {aksi && <div className="kn-kepala-aksi">{aksi}</div>}
+      </div>
+      {tabs}
+    </section>
   );
 }
 

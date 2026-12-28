@@ -192,7 +192,6 @@ DOOR_QUEUE: Dict[str, str] = {
     "vendor_bills.py::/api/vendor-bills/{bill_id}/reject": "vendor_bill",
     # G4-C (VB-2) — tagihan biaya tanpa PO (`vendor_bills` `bill_type=expense`, `pending_approval`).
     "expense_bills.py::/api/expense-bills/{bill_id}/approve": "expense_bill",
-    "expense_bills.py::/api/expense-bills/{bill_id}/reject": "expense_bill",
     # G5-B (E7 + VB-4) — Uang Muka Pemasok tanpa PO (`supplier_prepayments` berstatus `submitted`).
     "supplier_prepayments.py::/api/supplier-prepayments/{ump_id}/approve": "supplier_prepayment",
     "supplier_prepayments.py::/api/supplier-prepayments/{ump_id}/reject": "supplier_prepayment",
@@ -203,14 +202,13 @@ DOOR_QUEUE: Dict[str, str] = {
     # pembebasannya dihapus dan pintunya dipetakan ke antreannya.
     "hr_payroll.py::/api/hr/payroll/runs/{run_id}/approve": "hr_payroll",
     "hr_payroll.py::/api/hr/payroll/runs/{run_id}/reject": "hr_payroll",
-    "design_gallery.py::/api/design-gallery/{gallery_id}/approve": "design_gallery",
     # Design Studio: pintu lifecycle approve = transisi pending_approval → approved pada
     # design_gallery yang sama → dihitung baris antrean `design_gallery` yang sudah ada.
     "design_studio.py::/api/design-gallery/{gallery_id}/lifecycle/approve": "design_gallery",
-    "design_gallery.py::/api/design-gallery/{gallery_id}/reject": "design_gallery",
     "payment_variance.py::/api/payment-variances/receipt/{receipt_id}/decide":
         "payment_variance",
-    "work_desks.py::/api/sales-orders/{order_id}/verify": "so_verify",
+    # `so_verify` — pesanan diperiksa lewat "Periksa & lepas ke gudang" (`/sales-orders/{id}/review-release`), yang bukan rute setuju/tolak;
+    # cara lama `/verify` ditutup PP-02. Antreannya tetap dihitung baris `so_verify` di `QUEUES`.
     # ── FASE D (2026-08-20) — PERMINTAAN DESAIN. Pintunya ACC / minta revisi; yang
     # menunggu = `design_requests.status == "delivered"` (artwork sudah diserahkan,
     # atasan belum memutuskan). Antreannya sudah ada di `QUEUES`; tanpa dua baris ini
@@ -490,13 +488,20 @@ def check_data(g: Guard, waiting: Dict[Tuple[str, str], int],
             g.add(f"pembebasan data `{coll}.{status}` tanpa alasan yang bisa dinilai orang.")
 
 
+#: Dua antrean yang boleh memuat dokumen yang sama karena pekerjaannya memang dua, oleh dua orang.
+DUA_PEKERJAAN: Dict[Tuple[str, str], str] = {
+    ("sales_order", "so_verify"): "manajer memutus nilai atau harganya, Admin Sales memeriksa kelengkapannya; angka so_verify "
+                                  "harus sama dengan antrean di Meja Admin Sales (U13)",
+}
+
+
 def check_dupes(g: Guard, ids_by_queue: Dict[str, Set[Tuple[str, str]]]) -> None:
-    """Invarian C — satu dokumen tak boleh dihitung dua antrean."""
+    """Invarian C — satu dokumen tak boleh dihitung dua antrean (kecuali `DUA_PEKERJAAN`)."""
     seen: Dict[Tuple[str, str], str] = {}
     for key in sorted(ids_by_queue):
         for ref in sorted(ids_by_queue[key]):
             g.bump()
-            if ref in seen and seen[ref] != key:
+            if ref in seen and seen[ref] != key and tuple(sorted((seen[ref], key))) not in DUA_PEKERJAAN:
                 g.add(f"dokumen `{ref[0]}/{ref[1]}` dihitung DUA kali: antrean "
                       f"`{seen[ref]}` dan `{key}` → KPI melebih-lebihkan.")
             else:
@@ -612,6 +617,9 @@ def self_test() -> int:
     jalankan("C: satu dokumen dihitung dua antrean → merah",
              lambda g: check_dupes(g, {"price": {("price_approvals", "pra_1")},
                                        "price2": {("price_approvals", "pra_1")}}), 1)
+    jalankan("C: diputus manajer dan diperiksa Admin Sales = dua pekerjaan → hijau",
+             lambda g: check_dupes(g, {"sales_order": {("sales_orders", "so_1")},
+                                       "so_verify": {("sales_orders", "so_1")}}), 0)
     jalankan("C: antrean saling lepas → hijau",
              lambda g: check_dupes(g, {"a": {("c1", "x")}, "b": {("c2", "y")}}), 0)
     jalankan("D: layar hantu → merah",

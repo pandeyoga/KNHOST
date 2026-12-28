@@ -109,7 +109,6 @@ export default function AppViewRouter(props) {
     releaseReservation, markDelivered, generateDocument, generateLabel,
     approvePurchaseOrder, adminCreate, adminPatch, adminDelete, importMaster, exportMaster,
     seedDemo, previewTemplate,
-    createInboundTask, createOutboundTasks, scanTask, advanceTask,
   } = actions;
 
   // Master-data CRUD props (AdminView dipakai ulang di beberapa domain hub via `only`).
@@ -284,7 +283,7 @@ export default function AppViewRouter(props) {
       {activeView === "price-approvals" && <PriceApprovals currentUser={user} focusDoc={focusDoc} onClearFocus={() => setFocusDoc(null)} />}
       {/* Fase 3 · P8 (D-16) — alias ke Operasi Gudang › Transfer saringan "Antar PT"; rute cadangan = daftar yang sama. */}
       {activeView === "interco-transfers" && <InterCompanyTransfers currentUser={user} />}
-      {activeView === "orders" && <OrdersView orders={data.orders || []} loading={loading} user={user} onRefresh={actions.loadAll} onShowDetail={setActiveDetail} onSubmitForApproval={(id) => mutateOrder(`/sales-orders/${id}/submit-for-approval`, (order) => order.status === "approved" ? `${order.number} auto-approved (di bawah threshold).` : `${order.number} dikirim untuk approval (butuh ${order.required_approval_role || "approver"}).`)} onApprove={(id) => mutateOrder(`/sales-orders/${id}/approve`, (order) => `${order.number} approved.`)} onConfirm={(id) => mutateOrder(`/sales-orders/${id}/confirm`, (order) => `${order.number} confirmed.`)} onCancel={(id) => mutateOrder(`/sales-orders/${id}/cancel`, (order) => (order?.request && order?.message ? `${order.message}` : `${order.number} dibatalkan, stok unlock.`))} onGenerateDocument={generateDocument} onReleaseReservation={releaseReservation} onMarkDelivered={markDelivered} focusDoc={focusDoc} onClearFocus={() => setFocusDoc(null)} onOpenDocument={openDocument} />}
+      {activeView === "orders" && <OrdersView orders={data.orders || []} loading={loading} user={user} onRefresh={actions.loadAll} onShowDetail={setActiveDetail} onSubmitForApproval={(id) => mutateOrder(`/sales-orders/${id}/submit-for-approval`, (order) => order.status === "approved" ? `${order.number} auto-approved (di bawah threshold).` : `${order.number} dikirim untuk approval (butuh ${order.required_approval_role || "approver"}).`)} onApprove={(id) => mutateOrder(`/sales-orders/${id}/approve`, (order) => `${order.number} approved.`)} onCancel={(id) => mutateOrder(`/sales-orders/${id}/cancel`, (order) => (order?.request && order?.message ? `${order.message}` : `${order.number} dibatalkan, stok unlock.`))} onGenerateDocument={generateDocument} onReleaseReservation={releaseReservation} onMarkDelivered={markDelivered} focusDoc={focusDoc} onClearFocus={() => setFocusDoc(null)} onOpenDocument={openDocument} />}
       {activeView === "tax-invoices" && <TaxInvoices currentUser={user} {...focusDocProps} />}
       {activeView === "tax-output-recon" && <TaxOutputRecon currentUser={user} />}
       {/* FASE E-8 — MEJA ADMIN SALES & MEJA FINANCE. `onOpenDocument` dipakai supaya
@@ -457,7 +456,7 @@ export default function AppViewRouter(props) {
       {activeView === "rfq" && <RFQView currentUser={user} selectedEntity={selectedEntity} {...focusDocProps} />}
       {activeView === "purchase-requisitions" && <PurchaseRequisitions currentUser={user} selectedEntity={selectedEntity} focusDoc={focusDoc} onClearFocus={() => setFocusDoc(null)} />}
       {activeView === "reorder" && <ReorderSuggestions currentUser={user} selectedEntity={selectedEntity} />}
-      {activeView === "operations" && <OperationsView data={data} entities={entities} selectedEntity={selectedEntity} onGenerateLabel={generateLabel} onCreateInboundTask={createInboundTask} onCreateOutboundTasks={createOutboundTasks} onScanTask={scanTask} onAdvanceTask={advanceTask} onShowDetail={setActiveDetail} onNavigate={(target) => onNavSelect(target, target)} token={token} user={user} defaultTab={wmsInitialTab} focusDoc={focusDoc} onClearFocus={() => setFocusDoc(null)} onOpenDocument={openDocument} />}
+      {activeView === "operations" && <OperationsView data={data} entities={entities} selectedEntity={selectedEntity} onGenerateLabel={generateLabel} onShowDetail={setActiveDetail} onNavigate={(target) => onNavSelect(target, target)} token={token} user={user} defaultTab={wmsInitialTab} focusDoc={focusDoc} onClearFocus={() => setFocusDoc(null)} onOpenDocument={openDocument} />}
       {/* 23 Okt — menu Kualitas: dua tab hub (antrean & SPK) tanpa tab-dalam-tab; "Putuskan di SPK" membuka tab SPK. */}
       {activeView === "qc-inspection" && <QcHubView key="qc-queue" bare initial="queue" currentUser={user} selectedEntity={selectedEntity}
         onOpenSpk={(spk) => openDocument({ view: "inspections", nav_id: "quality-hub", focus_type: "inspection", focus_id: spk.id, number: spk.number || "" })} />}

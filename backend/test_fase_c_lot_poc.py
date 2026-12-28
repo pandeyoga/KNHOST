@@ -55,6 +55,12 @@ PROD_B = "prod_fasec_b"
 PASS, FAIL = [], []
 
 
+def _atur(s, kelompok, isi):
+    """Simpan lewat Pusat Pengaturan (cara lama per modul ditutup PP-02)."""
+    return s.put(f"{API}/config/values", json={"items": [
+        {"key": f"{kelompok}.{k}", "value": v, "scope_type": "global", "scope_id": "", "reason": "uji POC"} for k, v in isi.items()]}, timeout=30)
+
+
 def ok(m):
     PASS.append(m)
     print(f"  \u2705 [PASS] {m}")
@@ -147,9 +153,9 @@ async def main():  # noqa: C901 — satu skrip POC lengkap (sesuai protokol repo
     await make_products(db)
 
     # pastikan mode default warn (tidak memblokir) sebelum uji
-    s.put(f"{API}/lots/settings", json={"enforcement_mode": "warn",
+    _atur(s, "lot", {"enforcement_mode": "warn",
                                        "require_supplier_lot": True,
-                                       "require_dye_lot": True}, timeout=30)
+                                       "require_dye_lot": True})
 
     # ═══ 1. PENOMORAN PER ENTITAS (D-26) ═══════════════════════════════════
     head("TEST 1 — Penomoran lot per entitas KSC/LOT-YYMM-#### (D-26)")
@@ -248,7 +254,7 @@ async def main():  # noqa: C901 — satu skrip POC lengkap (sesuai protokol repo
         bad("Mode warn: GR jalan tapi TIDAK ada peringatan kelengkapan lot")
     else:
         bad(f"Mode warn seharusnya tidak memblokir GR: {r.status_code} {r.text[:200]}")
-    s.put(f"{API}/lots/settings", json={"enforcement_mode": "block"}, timeout=30)
+    _atur(s, "lot", {"enforcement_mode": "block"})
     tid3 = await insert_inbound_task(db, 15, PROD_A)
     r = s.post(f"{API}/inbound/tasks/{tid3}/complete", json={}, timeout=60)
     if r.status_code == 400 and "lot" in r.text.lower():
@@ -262,8 +268,8 @@ async def main():  # noqa: C901 — satu skrip POC lengkap (sesuai protokol repo
         ok("Mode block: GR dengan data lot LENGKAP diterima")
     else:
         bad(f"GR lengkap ditolak di mode block: {r.status_code} {r.text[:200]}")
-    back = s.put(f"{API}/lots/settings", json={"enforcement_mode": "warn"}, timeout=30)
-    if back.status_code == 200 and back.json()["enforcement_mode"] == "warn":
+    back = _atur(s, "lot", {"enforcement_mode": "warn"})
+    if back.status_code == 200 and s.get(f"{API}/lots/settings", timeout=30).json()["enforcement_mode"] == "warn":
         ok("Pengaturan dapat dikembalikan ke warn tanpa deploy")
     else:
         bad(f"Gagal kembali ke warn: {back.status_code} {back.text[:150]}")
@@ -516,7 +522,7 @@ async def main():  # noqa: C901 — satu skrip POC lengkap (sesuai protokol repo
     s2 = requests.Session()
     s2.headers.update({"Authorization": f"Bearer {login('sales@kainnusantara.id')}"})
     rv = s2.get(f"{API}/lots", timeout=30)
-    rw = s2.put(f"{API}/lots/settings", json={"enforcement_mode": "block"}, timeout=30)
+    rw = _atur(s2, "lot", {"enforcement_mode": "block"})
     if rv.status_code == 200:
         ok("Sales dapat MELIHAT daftar lot (traceability transparan)")
     else:

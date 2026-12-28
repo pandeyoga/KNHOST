@@ -162,6 +162,18 @@ test("aksi mengikuti izin: hanya melihat = tanpa tombol ubah; pemeriksa pesanan 
   expect(q("keep-lepas-gudang")).not.toBeNull();
 });
 
+test("PP-02: boleh melepas tetapi tidak boleh memeriksa = mengajukan, bukan melepas; siapa yang berhak disebut", async () => {
+  setAccessContext({ role: "sample_admin", permissions: { order: ["view", "update", "confirm"] } });
+  mockGet.mockResolvedValue({ data: { ...DATA, wewenang: { boleh: false, pesan: "x", siapa: ["Admin Sales", "Manajer"] } } });
+  mockYakin.mockResolvedValueOnce(true); mockPost.mockResolvedValue({ data: { status: "waiting_approval" } });
+  await mount(<KeepPendingPanel selectedEntity="ent_ksc" />);
+  expect(q("kp-batas").textContent).toContain("Diperiksa dan dilepas ke gudang oleh Admin Sales atau Manajer.");
+  await klik(q("kp-keep-row-p1"));
+  await klik(q("kp-jalankan-so2"));
+  expect(q("keep-lepas-gudang")).toBeNull();
+  expect(mockPost.mock.calls[0][0]).toBe("/api/sales-orders/so2/submit-for-approval");
+});
+
 test("per pesanan dan belum diverifikasi memakai daftar yang sama; cari menyaring nama barang", async () => {
   setAccessContext(PENUH); mockGet.mockResolvedValue({ data: DATA });
   await mount(<KeepPendingPanel selectedEntity="ent_ksc" />);

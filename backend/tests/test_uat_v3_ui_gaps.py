@@ -59,11 +59,11 @@ def test_pick_list_dan_antrean_sj_bernilai_qty_dan_nama_pelanggan(u):
         "items": [{"product_id": pid, "quantity": 12.5, "unit": "yard"}], "confirm_mixed_lot": True,
         "fulfillment_method": "kirim", "qc_request": "none"})
     assert c == 200, so
-    assert u["sadm"].call("POST", f"/sales-orders/{so['id']}/verify", {"note": "cek UI v3"})[0] == 200
+    assert u["sadm"].call("POST", f"/sales-orders/{so['id']}/review-release", {"note": "cek UI v3", "hold": True})[0] == 200
     c, b = u["sadm"].call("POST", f"/sales-orders/{so['id']}/submit-for-approval")
     if b.get("status") == "waiting_approval":
         u["mgr"].call("POST", f"/sales-orders/{so['id']}/approve")
-    assert u["sadm"].call("POST", f"/sales-orders/{so['id']}/confirm")[0] == 200
+    assert u["sadm"].call("POST", f"/sales-orders/{so['id']}/review-release", {})[0] == 200
     task = DB.wms_tasks.find_one({"order_id": so["id"], "flow_type": "outbound"}, {"_id": 0})
     c, pl = u["wh"].call("GET", f"/outbound/tasks/{task['id']}/pick-list")
     assert c == 200, pl

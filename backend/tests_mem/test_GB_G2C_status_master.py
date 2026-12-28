@@ -6,7 +6,7 @@ KSC = "ent_ksc"
 #: (koleksi, jalan, isian lain yang sah untuk koleksi itu)
 MASTER = [
     ("products", "/api/products/{}", {"description": "uji"}), ("uoms", "/api/uoms/{}", {"name": "Uji"}),
-    ("document_templates", "/api/document-templates/{}", {"name": "Uji"}), ("suppliers", "/api/suppliers/{}", {"notes": "uji"}),
+    ("document_templates", "/api/entity-masters/document-templates/{}", {"name": "Uji"}), ("suppliers", "/api/suppliers/{}", {"notes": "uji"}),
     ("supplier_price_lists", "/api/supplier-price-list/{}", {"notes": "uji"}),
     ("product_categories", "/api/product-categories/{}", {"description": "uji"}), ("hr_org_units", "/api/hr/org-units/{}", {"description": "uji"}),
     ("hr_employees", "/api/hr/employees/{}", {"address": "uji"}), ("hr_shifts", "/api/hr/shifts/{}", {"name": "Uji"}),

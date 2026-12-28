@@ -25,7 +25,7 @@ string):
      (itulah satu-satunya cara UI masuk mode gabungan).
   2. Metode baca (GET/HEAD/OPTIONS) tidak pernah dihalangi — gabungan memang
      untuk DIBACA.
-  3. Rute yang punya parameter jalur (`/api/sales-orders/{order_id}/confirm`)
+  3. Rute yang punya parameter jalur (`/api/sales-orders/{order_id}/release`)
      BOLEH: badan usaha diambil dari dokumennya, dan `assert_entity_access`
      sudah menjaga agar dokumen PT lain tak bisa disentuh.
   4. Rute akar koleksi (`POST /api/customers`) DITOLAK **409** dengan pesan yang
@@ -69,17 +69,16 @@ GROUP_LEVEL_EXACT: frozenset = frozenset({
     # (S) identitas & sesi
     "/api/auth/login", "/api/auth/logout",
     # (S) master badan usaha & akun itu sendiri (business_entities, users = SHARED)
-    "/api/entities", "/api/users", "/api/permissions",
+    "/api/entities", "/api/users",
     # (S) konfigurasi sistem (system_settings = SHARED); nilai per-entitas dipilih
     #     lewat payload `entity_id`, bukan lewat konteks aktif.
-    "/api/settings",
     "/api/config/values", "/api/config/values/reset", "/api/config/values/clear",
     "/api/config/simulate", "/api/config/impact-preview", "/api/config/impact-apply",
     # (S) master katalog bersama
     "/api/products", "/api/product-categories", "/api/product-templates",
-    "/api/product-templates/detach", "/api/color-library",
-    "/api/uoms", "/api/uom-conversions/rules", "/api/uom-conversions/settings",
-    "/api/document-templates", "/api/payment-terms", "/api/sales-return-policies",
+    "/api/color-library",
+    "/api/uoms", "/api/uom-conversions/rules",
+    "/api/sales-return-policies",
     "/api/gl/accounts", "/api/amendment-reasons",
     # (S) gudang: belum punya kolom badan usaha (FASE E-4 menambah sharing_mode);
     #     tetap master tingkat grup supaya admin bisa mendaftarkannya lebih dulu.
@@ -99,32 +98,26 @@ GROUP_LEVEL_EXACT: frozenset = frozenset({
     "/api/deliveries/whatsapp/settings", "/api/deliveries/whatsapp/rules",
     "/api/deliveries/whatsapp/send",
     "/api/notifications/generate", "/api/notifications/read-all",
-    "/api/onboarding/reset", "/api/admin/integrations", "/api/admin/seed-demo",
+    "/api/admin/integrations", "/api/admin/seed-demo",
     # (S) G9-A — penyimpanan foto di Cloudflare: satu pengaturan untuk seluruh aplikasi (system_settings, sys_berkas_awan)
     "/api/admin/integrations/penyimpanan-foto", "/api/admin/integrations/penyimpanan-foto/uji",
     "/api/admin/integrations/penyimpanan-foto/aktif", "/api/admin/integrations/penyimpanan-foto/pindahkan",
     "/api/admin/integrations/penyimpanan-foto/kosongkan",
-    # (S) setelan modul (semuanya system_settings)
-    "/api/lots/settings", "/api/receiving/uom-settings",
-    "/api/hr/settings", "/api/hr/payroll/settings",
     # (G) ANTAR-BADAN-USAHA by design: dokumen kembar hidup di DUA badan usaha,
     #     jadi layar & POC-nya memang bekerja dalam konteks gabungan.
     "/api/interco/transactions", "/api/interco/settlements", "/api/interco/returns",
-    # PK-30 (IC-09) — `/api/transfers/inter-company` dikeluarkan: jalur itu ditutup (selalu 410, tanpa tulisan).
     # (G) konsolidasi grup
     "/api/finance/consolidation/eliminations",
     "/api/finance/consolidation/eliminations/sync-from-pairs",
     "/api/consolidation/sync-g6",
     # (P) pratinjau / hitungan — tidak menyimpan dokumen
-    "/api/amendments/preview", "/api/bank-reconciliation/preview",
+    "/api/bank-reconciliation/preview",
     "/api/labels/preview", "/api/pdf/preview", "/api/documents/barcode",
-    "/api/documents/generate",
-    "/api/enums/products/validate", "/api/enums/stage-transitions/validate",
+    "/api/enums/stage-transitions/validate",
     "/api/finance/budget-check", "/api/hr/payroll/runs/preview",
     "/api/payment-plans/preview", "/api/payment-variances/assess",
     "/api/process-recipes/forecast", "/api/makloon-orders/estimate",
     "/api/supplier-contracts/resolve", "/api/supplier-contracts/tariff-preview",
-    "/api/supplier-contracts/policy",
     "/api/uom-conversions/convert", "/api/uom-conversions/check-variance",
     "/api/sales-orders/preview-allocation", "/api/sales-orders/preview-lots",
     "/api/sales-orders/preview-roll-reconcile",
@@ -146,7 +139,7 @@ GROUP_LEVEL_EXACT: frozenset = frozenset({
     # (P) pekerjaan pemeliharaan tingkat grup (dijalankan penjadwal/admin)
     "/api/finance-cases/scan", "/api/contra-bons/run-reminder",
     "/api/fixed-assets/run-depreciation", "/api/rnd/sla/escalate",
-    "/api/finance/period-unlocks/reclose-expired", "/api/gl/sync",
+    "/api/finance/period-unlocks/reclose-expired",
     "/api/documents/refs/backfill", "/api/collection-reminders/mark",
     "/api/rfid/devices/seed-defaults",
 })
@@ -228,7 +221,8 @@ class EntityWriteGuardMiddleware(BaseHTTPMiddleware):
         if (header or "").strip().lower() == "all" \
                 and request.method.upper() in WRITE_METHODS:
             template = _route_template(request.app, request.scope)
-            if not decide(request.method, template, header) and not await _gudang_tanpa_pt(request):
+            # Tanpa rute tidak ada yang bisa ditulis: biarkan dijawab 404/405, atau 410 bila alamatnya sudah ditutup.
+            if template and not decide(request.method, template, header) and not await _gudang_tanpa_pt(request):
                 return JSONResponse(status_code=409, content={"detail": MESSAGE})
         return await call_next(request)
 
@@ -240,7 +234,7 @@ def _self_test() -> int:
         ("POST", "/api/customers", "all", False, "buat pelanggan di mode gabungan DITOLAK"),
         ("POST", "/api/sales-orders", "all", False, "buat pesanan di mode gabungan DITOLAK"),
         ("POST", "/api/ar-receipts", "all", False, "catat uang masuk DITOLAK"),
-        ("POST", "/api/approval-rules", "all", False, "aturan persetujuan DITOLAK"),
+        ("POST", "/api/purchase-requisitions", "all", False, "permintaan beli DITOLAK"),
         ("POST", "/api/hr/employees", "all", False, "karyawan DITOLAK"),
         ("POST", "/api/customers", "ent_ksc", True, "setelah memilih badan usaha: BOLEH"),
         ("POST", "/api/customers", "", True, "tanpa header (bawaan home): BOLEH"),

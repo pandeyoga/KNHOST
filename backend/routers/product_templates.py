@@ -9,9 +9,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Query
 
 from dependencies import require_permission, audit, permission_matrix
 from entity_scope import entity_ctx
-from services import catalog_access, line_scope, product_exclusivity, simpan_usang
+from services import catalog_access, catatan_artikel, line_scope, product_exclusivity, simpan_usang
 from db import db
-from schemas import ProductTemplateCreate, ProductTemplatePatch, VariantGenerateIn, AssignProductsIn
+from schemas import ProductTemplateCreate, ProductTemplatePatch, VariantGenerateIn
 from services import product_template_service as svc
 
 router = APIRouter(prefix="/api")
@@ -20,7 +20,7 @@ router = APIRouter(prefix="/api")
 @router.get("/product-templates")
 async def list_templates(request: Request, search: str = Query(""), offset: int = Query(0, ge=0), limit: int = Query(500, ge=1, le=500), paginate: bool = False, ringkas: bool = False,
                          stage: str = "", fabric_type: str = "", line_code: str = "", color: str = "",
-                         supplier_id: str = "", lifecycle: str = ""):
+                         supplier_id: str = "", lifecycle: str = "", stok: bool = False):
     actor = await require_permission(request, "product", "view")
     matrix = await permission_matrix()
     manage = 'update' in matrix.get(actor.get('role'), {}).get('product', [])
@@ -28,7 +28,7 @@ async def list_templates(request: Request, search: str = Query(""), offset: int 
                "supplier_id": supplier_id, "lifecycle": lifecycle}
     if ringkas:   # G5-D — pilihan "induk artikel" di formulir: SEMUA induk, kolom seperlunya
         return await svc.pilihan_induk(search=search, actor=actor, manage=manage, filters=filters)
-    return await svc.list_templates(search=search, actor=actor, manage=manage, offset=offset, limit=limit, paginate=paginate, filters=filters)
+    return await svc.list_templates(search=search, actor=actor, manage=manage, offset=offset, limit=limit, paginate=paginate, filters=filters, stok=stok)
 
 
 @router.get("/product-templates/kode-pratinjau")
@@ -54,16 +54,6 @@ async def template_summary(template_id: str, request: Request) -> Dict[str, Any]
     return strip_cost_fields(out, actor.get("role"))
 
 
-@router.post("/product-templates/resolve-orphans")
-async def resolve_orphans(request: Request, dry_run: bool = True) -> Dict[str, Any]:
-    """Migrasi idempoten: setiap produk (varian) mendapat induk hidup (tak ada `template_id` yatim)."""
-    actor = await require_permission(request, "product", "delete")
-    from services import product_variant_service as pvs
-    res = await pvs.resolve_orphans(actor.get("name", "System"), dry_run=dry_run)
-    await audit(actor.get("name", ""), "product_variants_reparented", "product_template", "all", res)
-    return res
-
-
 @router.get("/product-templates/{template_id}")
 async def get_template(template_id: str, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "product", "view")
@@ -74,6 +64,9 @@ async def get_template(template_id: str, request: Request) -> Dict[str, Any]:
     # FASE SL — alias supplier (kode & nama versi pabrik) per varian untuk katalog MD.
     from services.supplier_item_service import attach_supplier_codes
     await attach_supplier_codes(tpl.get("variants") or [])
+    from services import varian_pemasok_service as vps
+    if vps.pemasok_di_varian(tpl):   # VP-1 — layar menawarkan pemasok lain hanya bila server akan menerimanya
+        tpl["pemasok_lain_boleh"] = vps.kode_pendek(tpl) and await vps.dibuka(str(tpl.get("pt_pendaftar") or ""))
     return tpl
 
 
@@ -114,7 +107,8 @@ async def patch_template(template_id: str, payload: ProductTemplatePatch, reques
         raise HTTPException(400, str(exc)) from exc
     if tpl is None:
         raise HTTPException(status_code=404, detail="Template tidak ditemukan")
-    berubah = [k for k in data if not simpan_usang.sama(existing.get(k), tpl.get(k))]
+    tpl = catatan_artikel.untuk_layar(tpl, manage=True)
+    berubah = [k for k in (*data, "perkiraan") if not simpan_usang.sama(existing.get(k), tpl.get(k))]
     await audit(actor.get("name", ""), "product_template_updated", "product_template", template_id,
                 {k: tpl.get(k) for k in berubah}, before={k: existing.get(k) for k in berubah})
     return tpl
@@ -143,23 +137,4 @@ async def generate_variants(template_id: str, payload: VariantGenerateIn, reques
         raise HTTPException(status_code=400, detail=str(e))
     await audit(actor.get("name", ""), "variants_generated", "product_template", template_id,
                 {"created": res["created"], "skipped": res["skipped"]})
-    return res
-
-
-@router.post("/product-templates/{template_id}/assign")
-async def assign_products(template_id: str, payload: AssignProductsIn, request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "product", "update")
-    try:
-        res = await svc.assign_products(template_id, payload.product_ids)
-    except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
-    await audit(actor.get("name", ""), "variants_assigned", "product_template", template_id, res)
-    return res
-
-
-@router.post("/product-templates/detach")
-async def detach_products(payload: AssignProductsIn, request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "product", "update")
-    res = await svc.detach_products(payload.product_ids)
-    await audit(actor.get("name", ""), "variants_detached", "product", "batch", res)
     return res

@@ -309,3 +309,26 @@ async def test_pesanan_satu_kiriman_tidak_menulis_kolom_tanpa_nama(klien, db, d)
     kini = await so_kini(db, so["id"])
     assert lc["rencana_ids"] == [] and not kini.get("loading_checks_kiriman") and kini["loading_checks"][d["wid"]]["result"] == "override"
     assert (await _berangkat(klien, d, so)).status_code == 200
+
+
+async def test_daftar_ambil_menyebut_untuk_siapa_ke_mana_dan_raknya(klien, db, d):
+    """MEJA-PERAN (tinjauan 28 Des, temuan 5): rincian "Siapkan barang keluar" cukup untuk memutuskan, per kiriman."""
+    so, r1, r2 = await _dua_kiriman(klien, db, d)
+    per = {t["rencana_id"]: t for t in await tugas(db, so["id"])}
+    isi = {rid: (await klien.get(f"/api/outbound/tasks/{per[rid]['id']}/pick-list", headers=d["h_gdg"])).json() for rid in (r1, r2)}
+    for ke, rid in enumerate((r1, r2), 1):
+        t = isi[rid]["tugas"]
+        assert t["customer_name"] == so["customer_name"] and t["order_number"] == so["number"] and t["kiriman_ke"] == ke
+        assert t["tanggal_kirim"] == hari(1 if ke == 1 else 3) and t["alamat_tujuan"] and t["product_name"]
+    assert isi[r1]["tugas"]["alamat_tujuan"] != isi[r2]["tugas"]["alamat_tujuan"]
+    # roll lama hanya menyimpan id raknya: nama raknya dicari dari denah gudangnya
+    wh = await db.warehouses.find_one({"id": d["wid"]}, {"_id": 0})
+    rid0 = isi[r1]["rolls"][0]["id"]
+    try:
+        await db.warehouses.update_one({"id": d["wid"]}, {"$set": {"zones": [{"id": "z1", "name": "Zona A", "racks": [
+            {"id": "rk1", "name": "Rak 3", "bins": [{"id": "bin_meja_1", "code": "A-03-1"}]}]}]}})
+        await db.inventory_rolls.update_one({"id": rid0}, {"$set": {"bin_id": "bin_meja_1"}, "$unset": {"bin_code": "", "location_code": ""}})
+        r = (await klien.get(f"/api/outbound/tasks/{per[r1]['id']}/pick-list", headers=d["h_gdg"])).json()["rolls"]
+        assert next(x for x in r if x["id"] == rid0)["bin_code"].endswith("A-03-1")
+    finally:
+        await db.warehouses.update_one({"id": d["wid"]}, {"$set": {"zones": wh["zones"]}} if "zones" in wh else {"$unset": {"zones": ""}})

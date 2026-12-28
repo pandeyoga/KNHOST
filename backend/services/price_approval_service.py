@@ -232,6 +232,13 @@ async def after_decision(approval: Dict[str, Any], actor: Dict[str, Any],
     return await cps.apply_approval_decision(cp_id, decision, approval, actor)
 
 
+#: Aturan STANDING: disetujui, bukan untuk satu pesanan, dan bukan jejak keputusan harga pelanggan (lihat `standing_for`).
+STANDING: Dict[str, Any] = {
+    "status": "approved", "scope": {"$ne": SCOPE_ORDER},
+    "so_id": {"$in": [None, ""]},   # P16d — baris terikat SO (data lama tanpa scope) bukan standing
+    "$or": [{"customer_price_id": {"$exists": False}}, {"customer_price_id": ""}, {"customer_price_id": None}]}
+
+
 async def standing_for(entity_id: str, customer_id: str, product_ids: List[str],
                        as_of: Optional[str] = None,
                        quantity_map: Optional[Dict[str, float]] = None,
@@ -251,12 +258,7 @@ async def standing_for(entity_id: str, customer_id: str, product_ids: List[str],
     if not (entity_id and customer_id and ids):
         return {}
     rows = await db[COLL].find(
-        {"entity_id": entity_id, "customer_id": customer_id,
-         "product_id": {"$in": ids}, "status": "approved",
-         "scope": {"$ne": SCOPE_ORDER},
-         "so_id": {"$in": [None, ""]},   # P16d — baris terikat SO (data lama tanpa scope) bukan standing
-         "$or": [{"customer_price_id": {"$exists": False}}, {"customer_price_id": ""},
-                 {"customer_price_id": None}]},
+        {**STANDING, "entity_id": entity_id, "customer_id": customer_id, "product_id": {"$in": ids}},
         {"_id": 0}).sort("decided_at", -1).to_list(500)
     now = as_of or now_iso()
     qty_map = quantity_map or {}

@@ -1,8 +1,8 @@
 """CR-T3 serah-terima (b) — empat titik periksa terpasang, `credit_gate_rejections`, "Tahan kredit", tahan-kirim tunai,
 pratinjau & pembungkus dialihkan (U1, U2, U4, U5, U7–U10, U12–U14 lewat HTTP; `docs/blueprint/unit/CR-T3.md`).
 
-Alur lewat API: pesanan (`POST /api/sales-orders`), override (`POST /api/sales-orders/{id}/override`), verifikasi →
-setujui → konfirmasi (`/verify`, `/approve`, `/confirm`), kwitansi (`POST /api/ar-receipts`), izin kredit, pratinjau
+Alur lewat API: pesanan (`POST /api/sales-orders`), ubah pesanan (`POST /api/sales-orders/{id}/changes`), periksa →
+setujui → lepas (`/review-release`, `/approve`), kwitansi (`POST /api/ar-receipts`), izin kredit, pratinjau
 (`GET /api/customers/{id}/credit-status`), periksa ulang (`POST /api/sales-orders/{id}/credit-recheck`).
 FIXTURE SISIP: G1 tanpa O2 (`pembantu_crt3.g1(terbuka=None)`) — O2 = pesanan S dibuat lewat API Rp 2.000.000
 (100 m × Rp 20.000, PT non-PKP `ent_kanda`); produk, gudang, roll; pesanan CASH untuk U14.
@@ -158,7 +158,7 @@ async def _naikkan(klien, siap, so, meter, db=None):
     if db is not None:   # roll utuh untuk tambahan panjang (lihat `_pesan`)
         await _roll(db, siap, KANDA, panjang=float(meter - item["quantity"]), pid=item["product_id"])
     async with nilai_langsung():   # G6-B — titik kreditnya yang diuji, bukan persetujuan perubahannya
-        return await klien.post(f"/api/sales-orders/{so['id']}/override", headers=siap["h_adm"], json={
+        return await klien.post(f"/api/sales-orders/{so['id']}/changes", headers=siap["h_adm"], json={
             "lines": [{"product_id": item["product_id"], "quantity": meter}], "note": "uji CR-T3 naik nilai"})
 
 
@@ -180,11 +180,12 @@ async def test_CRT3_U7_U9_U10_tahan_lepas(klien, db, siap):
     assert SUBSTATUS_LABELS["tahan_kredit"] == "Tahan kredit"
     # U9 — lepas ke gudang ditolak walau titik `lepas_gudang` mati; status tidak berubah
     h = siap["h_adm"]
-    assert (await klien.post(f"/api/sales-orders/{so['id']}/verify", headers=h, json={"note": "uji CR-T3"})).status_code == 200
+    assert (await klien.post(f"/api/sales-orders/{so['id']}/review-release", headers=h,
+                             json={"note": "uji CR-T3", "hold": True})).status_code == 200
     r = await klien.post(f"/api/sales-orders/{so['id']}/approve", headers=h)
     assert r.status_code == 200, r.text
     status = (await db.sales_orders.find_one({"id": so["id"]}))["status"]
-    r = await klien.post(f"/api/sales-orders/{so['id']}/confirm", headers=h)
+    r = await klien.post(f"/api/sales-orders/{so['id']}/review-release", headers=h, json={})
     assert r.status_code == 409, r.text
     assert r.json()["detail"].startswith(f"Pesanan {so['number']} ditahan kredit — Eksposur Rp 10.500.000 melewati")
     assert r.json()["detail"].endswith("Ajukan izin kredit atau catat pembayaran dulu.")
@@ -205,7 +206,7 @@ async def test_CRT3_U7_U9_U10_tahan_lepas(klien, db, siap):
     assert so["credit_hold"] is False and so["credit_hold_info"] is None
     assert len(so["credit_hold_history"]) == 1 and so["credit_hold_history"][0]["checkpoint"] == "pesanan_diubah"
     assert "tahan_kredit" not in so["sub_status"]
-    r = await klien.post(f"/api/sales-orders/{so['id']}/confirm", headers=h)
+    r = await klien.post(f"/api/sales-orders/{so['id']}/review-release", headers=h, json={})
     assert r.status_code == 200, r.text
 
 
@@ -221,7 +222,7 @@ async def test_CRT3_ganti_termin_di_luar_daftar_ditolak(klien, db, siap):
     f = await _g1(klien, db, siap, allowed_term_codes=["NET30", "NET14"])
     await atur("ar.periksa_kredit_pesanan_diubah", True, KANDA)
     try:
-        r = await klien.post(f"/api/sales-orders/{f['S']['id']}/override", headers=siap["h_adm"], json={
+        r = await klien.post(f"/api/sales-orders/{f['S']['id']}/changes", headers=siap["h_adm"], json={
             "header": {"payment_term_code": "NET60"}, "note": "uji CR-T3 termin"})
     finally:
         await cabut("ar.periksa_kredit_pesanan_diubah", KANDA)
@@ -304,11 +305,11 @@ async def test_CRT3_titik_lepas_gudang_menahan(klien, db, siap):
     so = r.json()
     await db.customer_credit_profiles.update_one({"customer_id": f["cid"]}, {"$set": {"overdue_block_days": None}})
     h = siap["h_adm"]
-    assert (await klien.post(f"/api/sales-orders/{so['id']}/verify", headers=h, json={"note": "uji"})).status_code == 200
+    assert (await klien.post(f"/api/sales-orders/{so['id']}/review-release", headers=h, json={"note": "uji", "hold": True})).status_code == 200
     assert (await klien.post(f"/api/sales-orders/{so['id']}/approve", headers=h)).status_code == 200
     await atur("ar.periksa_kredit_lepas_gudang", True, KANDA)
     try:
-        r = await klien.post(f"/api/sales-orders/{so['id']}/confirm", headers=h)
+        r = await klien.post(f"/api/sales-orders/{so['id']}/review-release", headers=h, json={})
     finally:
         await cabut("ar.periksa_kredit_lepas_gudang", KANDA)
     assert r.status_code == 409 and "ditahan kredit" in r.json()["detail"], r.text

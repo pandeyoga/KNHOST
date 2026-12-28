@@ -51,7 +51,7 @@ Sebelum membuat apapun yang baru, tanya: **"Apakah ini sudah ada di sini?"**
 | Generated Document | `generated_documents` | `routers/documents.py` | `DocumentGenerate` | `DocumentsView` |
 | Permission Settings | `permission_settings` | `routers/admin.py` | `PermissionUpdate` | `AdminView` (tab Permissions) |
 | Audit Log | `audit_logs` | `routers/audit.py` | — | `AdminView` (tab Audit) |
-| Onboarding | `user_onboarding` | `routers/onboarding.py` | — | `OnboardingPanel` |
+| Onboarding *(ditutup PP-02)* | `user_onboarding` | — (hanya dibaca `routers/auth.py` saat masuk) | — | — |
 | KPI Design *(FASE H5)* | `hr_kpi` | `routers/hr_kpi.py` | `KpiInput`, `KpiUpdate` | `KpiView`, `MyKpiCard` (ESS) |
 | Design Gallery *(FASE H5)* | `design_gallery` | `routers/design_gallery.py` | `GalleryInput`, `GalleryUpdate` | `DesignGalleryView` |
 | AI Integrations *(FASE H5)* | `system_settings` *(scope=integrations)* | `routers/integrations.py` | `IntegrationsUpdate` | `IntegrationsPanel` (AdminView tab Integrasi AI) |
@@ -226,7 +226,13 @@ Key Fields:
   #   dibuat penyusun kode (product_variant_service.save_product / product_template_service.generate_variants), tidak diketik.
   nomor_warna int?    KODE — nomor warna urut per artikel (1–999), sama untuk semua grade satu warna, stabil; varian berkode
                       baru tidak bisa ganti induk/warna/grade (409 IDENTITAS_VARIAN_TETAP)
-  supplier_id string? KODE — pemasok artikel (diwarisi dari induk berkode baru); `supplier` = nama master pemasok
+  supplier_id string? KODE — pemasok artikel (diwarisi dari induk berkode baru); `supplier` = nama master pemasok. VP-1 — artikel yang pemasoknya di
+                      varian: ditentukan per varian (`varian_pemasok_service`), tidak bisa diganti sesudah varian lahir
+  variant_options.supplier string? VP-1 — identitas pemasok varian (`kode_produk_service.identitas_pemasok`); sumbu sistem, ikut `variant_key`, tidak ada di
+                      `variant_attrs`/`variant_label`/nama. Hanya di artikel yang ber-`pemasok[]`
+  versi_pemasok int?  VP-1 — nomor pemasok di artikelnya (1, 2, 3), tetap; boleh dilihat sales ("Versi 2")
+  kelompok_jual string? VP-1 — `<id artikel>:<nomor warna>`; semua versi pemasok satu warna berkunci sama (indeks `ix_kelompok_jual`). Dibaca semua layar;
+                        per mutu hanya di server (`varian_pemasok_service.saudara_versi`)
   origin      string? lokal | impor — asal (induk berkode baru: diwarisi dari induk); tersembunyi tanpa field_visibility.origin
   kode_lama   list[string]? KODE — kode sebelum diganti ke format baru (ditulis alat ganti kode, Task 4) — DISIMPAN HURUF BESAR.
                       Dicari PERSIS (teks dibandingkan huruf besar; `kode_produk_service.kueri_kode_lama`/`cocok_kode_lama`) oleh GET /products?q=, /inventory/rolls?q=, /inventory/roll-groups?q=, katalog Daftar
@@ -257,6 +263,14 @@ Key Fields:
   #   409 IDENTITAS_KODE_TERKUNCI; pemasok lain = induk baru); nomor_warna_terakhir (penghitung nomor warna, $inc atomik);
   #   sumbu hanya color & grade (400 SUMBU_TIDAK_DIDUKUNG). Induk format lama (KNWVN…, TMP-…) tetap sampai diganti kodenya.
   #   GET /api/product-templates/kode-pratinjau?pt=&kategori=&asal=&supplier_id= → {kode, lengkap, kurang[{bagian,pesan}]}.
+  #   PRODUK-1 — `catatan_kerja` (kalimat pendaftaran: berkas, batch, pemasok; hanya untuk yang mengubah produk) dan `perkiraan`
+  #   {gramasi, lebar} (angka bawaan yang belum diukur) di induk dan varian, terpisah dari `description` (keterangan untuk pelanggan).
+  #   `perkiraan: {}` = sudah dinyatakan diukur (PATCH `sudah_diukur: ["gramasi"]`).
+  #   Dibaca lewat services/catatan_artikel; di jawaban API `perkiraan` = daftar nama ukuran yang nilainya masih angka bawaan.
+  #   VP-1 (U01, 28 Des 2026) — artikel yang pemasoknya di varian: sku_prefix PENDEK {PT}-{KAT}{YY}{NNNNNN}, kode_baru: true (indeks unik `uq_kode_artikel`),
+  #   pemasok[] {identitas, supplier_id, nama, kode, asal, nomor, awalan, sejak} (nomor = versi_pemasok; hanya ditulis varian_pemasok_service.daftarkan), tanpa
+  #   supplier_id/supplier/origin. Pindahan dari kode panjang: kode sebelumnya di `kode_lama[]`, nilai sebelumnya di koleksi `pindah_pemasok` {id, artikel, batch,
+  #   sebelum, sesudah} (per artikel & varian; hanya dibaca alat pembaliknya, dihapus sesudah dibalik). Lahir hanya bila `katalog.pemasok_kedua` PT pendaftarnya menyala; artikel lama dipindahkan alat VP-2. Batas 300 warna.
   #   KODE Task 4 — ganti kode produk LAMA di tempat (services/kode_migrasi_service.py, scripts/ganti_kode_produk.py
   #   --rencana | --terapkan --rencana FILE --backup-ok): product_id tetap; induk diberi sku_prefix baru, kode_lama[]
   #   (kode artikel lama), pt_pendaftar, category, origin, supplier_id/supplier, sumbu color/grade saja,
@@ -4535,6 +4549,8 @@ Key Fields:
   id, code (format: SUP-NNNNN), name, npwp, pic_name, phone, email, address,
   city, goods_type (jenis barang), payment_term_code, lead_time_days (Depth #3),
   entity_id, notes, status, created_by, created_at, updated_at
+  identitas_bersama string? VP-2 — perusahaan yang sama di buku beberapa PT: id baris pemasok yang utama; identitas & kode singkatnya satu untuk semuanya
+    (`kode_produk_service.satukan_identitas`/`lepaskan_identitas`; `POST /suppliers {sama_dengan}`, `PATCH /suppliers/{id} {sama_dengan}`; calonnya `GET /suppliers/kembar`).
   kode_singkat (KODE) — kode pemasok 3 karakter A–Z0–9 di kode produk baru (`KF-WV26000001-L-ABC`); diisi admin.
     Unik PER IDENTITAS (KODE Task 6, P-10/R-15): identitas = `grp:<group_entity_id>` untuk salinan pemasok grup
     (`sup_grp_<tuan>_<mitra>`, satu PT mitra = satu pemasok di semua buku PT), selain itu id baris
@@ -4585,6 +4601,20 @@ Aturan:      klaim identitas lain → 409 berpesan nama pemasok lain. Dilepas ha
              tidak memakai kodenya, > 600 detik `KLAIM_BASI_DETIK`) dan membuat klaim untuk kode yang dipakai tepat satu
              identitas. Pengganti indeks unik per baris `suppliers.uq_kode_singkat` (dibuang; kini `ix_kode_singkat` non-unik).
 ⚠️ JANGAN BUAT koleksi klaim kode pemasok kedua (mis. `supplier_code_claims`, `kode_pemasok_klaim`) — pakai koleksi ini.
+```
+
+### pindah_pemasok  [VP-2 IMPLEMENTED — nilai sebelum artikel dipindahkan ke kode pendek, 28 Des 2026]
+```
+Collection:  pindah_pemasok     (tanpa endpoint; hanya `services/varian_pemasok_migrasi.py`)
+Key Fields:
+  _id, id      string   id artikel (`product_templates`) atau id varian (`products`)
+  artikel      string   id artikelnya
+  batch        string   satu jalan alat (`vpm_…`)
+  A, B         object   dokumen artikel: langkah A (pemasok ke varian) dan B (kode dipendekkan) {at, sebelum, sesudah, selesai, kode}
+  sebelum, sesudah, isian   dokumen varian: isian yang ditulis (atau dibuang), nilai sebelum dan sesudahnya
+Aturan:      ditulis SEBELUM dokumennya diubah; dihapus sesudah artikelnya dibalik. Bila dihapus sebelum itu, artikelnya tidak bisa dibalik lagi oleh alatnya.
+             Penanda keadaannya: `migrations` `_id` `pindah_pemasok_varian` {artikel, at, catatan}, ada hanya selama ada artikel berkode pendek; disamakan setiap
+             start server (`varian_pemasok_service.tandai_keadaan`) dan ditulis di log.
 ```
 
 ### supplier_price_lists
@@ -4999,8 +5029,7 @@ Key Fields:
 ### user_onboarding
 ```
 Collection:  user_onboarding
-Router:      routers/onboarding.py
-Component:   OnboardingPanel.jsx
+Router:      tidak ada lagi (ditutup PP-02; layarnya sudah lama tidak ada). Isi lama hanya dibaca saat masuk (`routers/auth.py`)
 Key Fields:
   id (= user_id), tasks: [{id, title, completed, completed_at}]
 
@@ -6707,7 +6736,7 @@ Pesanan:     `sales_orders.applied_change_ids[]` — permintaan yang sudah berla
 Nota:        `credit_notes.source: "perubahan_pesanan"` = dokumen selisih terhadap faktur yang sudah terbit. Nilainya sudah ada
              di pesanan, jadi nota ini tidak menambah tagihan, bayaran, atau jurnal.
 Layanan:     `services/permintaan_perubahan_service.py` (rancang, dampak, ajukan, terapkan) memakai mesin
-             `so_override_service.apply` dan `amendment_service`. Rute: `routers/order_changes.py`; `/override` meneruskan ke sini.
+             `so_override_service.apply` dan `amendment_service`. Rute: `routers/order_changes.py`; `/override` dan `POST /amendments` ditutup (410) oleh PP-02.
 ```
 
 ### Rencana kirim, perjalanan, ekspedisi — G4-A (24 Des 2026)

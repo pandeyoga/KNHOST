@@ -5,7 +5,7 @@ MASALAH YANG DISELESAIKAN
 Sebelum ini ada dua ekstrem yang sama-sama buruk:
 
 1. Dokumen finansial **tidak bisa dikoreksi sama sekali** lewat aplikasi
-   (`PATCH /api/sales-orders/{id}` hanya mengizinkan `sales_name`, `shipment_policy`,
+   (`PATCH /api/sales-orders/{id}`, ditutup PP-02, hanya mengizinkan `sales_name`, `shipment_policy`,
    `notes`). Akibatnya koreksi nyata dikerjakan di luar sistem — lewat WhatsApp, atau
    lebih buruk, langsung di database.
 2. Kalau field uang dibuka begitu saja, angka bisa berubah **tanpa jejak**: tidak ada

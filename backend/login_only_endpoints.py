@@ -35,7 +35,6 @@ LOGIN_ONLY: Dict[Tuple[str, str], str] = {
     ("GET", "/api/enums"): RUJUKAN,
     ("GET", "/api/enums/stage-transitions"): RUJUKAN,
     ("POST", "/api/enums/stage-transitions/validate"): RUJUKAN,
-    ("POST", "/api/enums/products/validate"): RUJUKAN,
     ("GET", "/api/enums/{name}"): RUJUKAN,
     ("GET", "/api/master/fabric-types"): RUJUKAN,
     ("GET", "/api/payment-terms"): RUJUKAN,              # kode, nama, dan hari termin
@@ -52,7 +51,6 @@ LOGIN_ONLY: Dict[Tuple[str, str], str] = {
     ("GET", "/api/wilayah/villages"): RUJUKAN,
     ("GET", "/api/wilayah/postal-code/{code}"): RUJUKAN,
     ("GET", "/api/wilayah/search"): RUJUKAN,
-    ("POST", "/api/wilayah/validate"): RUJUKAN,
     # ── Milik sendiri ───────────────────────────────────────────────────────
     ("GET", "/api/hr/employees/me"): MILIK_SENDIRI,
     ("GET", "/api/hr/attendance/me"): MILIK_SENDIRI,
@@ -76,9 +74,6 @@ LOGIN_ONLY: Dict[Tuple[str, str], str] = {
     ("GET", "/api/notifications/unread-count"): MILIK_SENDIRI,
     ("POST", "/api/notifications/read-all"): MILIK_SENDIRI,
     ("POST", "/api/notifications/{notification_id}/read"): MILIK_SENDIRI,
-    ("GET", "/api/onboarding"): MILIK_SENDIRI,
-    ("POST", "/api/onboarding/{task_id}/complete"): MILIK_SENDIRI,
-    ("POST", "/api/onboarding/reset"): MILIK_SENDIRI,
     ("POST", "/api/push/subscribe"): MILIK_SENDIRI,      # langganan perangkat pengguna
     ("POST", "/api/push/unsubscribe"): MILIK_SENDIRI,
     ("GET", "/api/push/status"): MILIK_SENDIRI,

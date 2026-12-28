@@ -154,3 +154,37 @@ async def test_isi_meja_tersimpan_dibedakan_gudangnya():
     from services.lingkup_gudang import CakupanMeja
     a, b = (CakupanMeja(SimpleNamespace(pt_tugas=["ent_ksc"], warehouse_ids=[w])) for w in ("wh_a", "wh_b"))
     assert a == b and repr(a) != repr(b)
+
+
+# ── MEJA-PERAN sisa E (T-41) — pilihan di pemilih lokasi menyaring Meja Gudang ───────────────────────────────────────
+MEJA = "/api/warehouse-admin/desk"
+SEMUA_ANTREAN = ("sj_belum_diangkut", "outbound", "logistik", "inbound", "retur_terima_qc", "retur_qc2_menunggu_kiriman", "spk", "qc_pesanan", "persetujuan_gudang")
+
+
+@pytest.mark.parametrize("pilihan", [f"wh:{A}", f"site:site_{A}"])
+async def test_gudang_yang_dipilih_menyaring_meja_untuk_semua_pt(klien, m, kepala_admin, pilihan):
+    """Kepala gudang dan Admin memilih satu gudang (atau satu lokasi): hanya pekerjaan gudang itu, milik PT mana pun. PT yang sedang
+    dipilih Admin tidak ikut menyaring (gudang adalah tempat), dan yang gudangnya belum diketahui tampil di "Semua gudang"."""
+    for h, params in ((m["kepala"], {}), (kepala_admin, {}), ({**kepala_admin, "X-Entity-Id": KSC}, {"entity_id": KSC})):
+        q = await _antrean(klien, {**h, "X-Location-Scope": pilihan}, MEJA, **params)
+        assert {a: q[a] for a in SEMUA_ANTREAN} == {a: DI_A for a in SEMUA_ANTREAN}, params
+
+
+async def test_semua_gudang_dan_batas_peran_tidak_berubah(klien, m):
+    q = await _antrean(klien, {**m["kepala"], "X-Location-Scope": "all"}, MEJA)
+    assert q["outbound"] == {"k_a", "k_b", "n_a", "n_b"} and q["inbound"] == KODE
+    q = await _antrean(klien, {**m["per_pt"], "X-Location-Scope": f"wh:{A}"}, MEJA)
+    assert q["outbound"] == {"k_a"}, "peran per PT: gudang yang dipilih, tetap hanya PT penugasannya"
+    q = await _antrean(klien, {**m["petugas"], "X-Location-Scope": f"wh:{B}"}, MEJA)
+    assert q["outbound"] == DI_A and q["inbound"] == MILIKNYA, "petugas berpagar tidak bisa melebar ke gudang lain"
+
+
+async def test_kotak_kerja_menghitung_meja_gudang_yang_sama(klien, m):
+    """Jumlah di Kotak Kerja dibaca dari pintu meja yang sama, dan simpanannya dibedakan menurut gudang yang dipilih."""
+    for pilihan, jumlah in (("all", 4), (f"wh:{A}", 2), (f"wh:{B}", 2), ("all", 4)):
+        h = {**m["kepala"], "X-Location-Scope": pilihan}
+        r = await klien.get("/api/kerja/kotak", headers=h, params={"tunggu_meja": True})
+        assert r.status_code == 200, r.text[:300]
+        kotak = {x["ref_id"].split(":")[1]: x["jumlah"] for q in r.json()["queues"] if q["id"] == "meja:warehouse-admin-desk" for x in q["rows"]}
+        meja = {q["id"]: q["count"] for q in (await klien.get(MEJA, headers=h)).json()["queues"] if q["count"]}
+        assert kotak == meja and meja["sj_belum_diangkut"] == jumlah, pilihan

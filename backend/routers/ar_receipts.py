@@ -169,18 +169,6 @@ async def void_receipt(receipt_id: str, request: Request,
     return result
 
 
-@router.post("/ar-receipts/{receipt_id}/repost")
-async def repost_receipt(receipt_id: str, request: Request) -> Dict[str, Any]:
-    """FN-10 — ulangi jurnal kas kwitansi berstatus gl_status=failed (idempotent)."""
-    actor = await require_permission(request, "ar_receipt", "create")
-    from db import db as _db
-    await guard_doc(request, "ar_receipts", await _db.ar_receipts.find_one({"id": receipt_id}, {"_id": 0}),
-                    not_found="Kwitansi tidak ditemukan")
-    result = await ar_receipt_service.repost_receipt(receipt_id)
-    await audit(actor["name"], "ar_receipt_reposted", "ar_receipt", receipt_id, {"gl_status": result.get("gl_status")})
-    return result
-
-
 @router.get("/ar-receipts/{receipt_id}")
 async def get_receipt(receipt_id: str, request: Request) -> Dict[str, Any]:
     await require_permission(request, "ar_receipt", "view")

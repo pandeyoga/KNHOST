@@ -49,16 +49,16 @@ async def _lihat(db, so):
             await db.payment_plans.count_documents({"doc_id": so}))
 
 
-@pytest.mark.parametrize("jalur", ["sales-orders", "sample-orders"])
-async def test_konfirmasi_mati_di_tengah(klien, kepala_admin, db, mesin, jalur):
+@pytest.mark.parametrize("jalur,langkah", [("sales-orders", "review-release"), ("sample-orders", "confirm")])
+async def test_konfirmasi_mati_di_tengah(klien, kepala_admin, db, mesin, jalur, langkah):
     async def siapkan():
         return await _pesanan(db, **({"order_type": "sample", "sample_billing": "free"} if jalur == "sample-orders" else {}))
-    await _g7t._tiap_titik(db, klien, kepala_admin, mesin, siapkan, lambda c: (f"/api/{jalur}/{c}/confirm", {}), lambda c: _lihat(db, c))
+    await _g7t._tiap_titik(db, klien, kepala_admin, mesin, siapkan, lambda c: (f"/api/{jalur}/{c}/{langkah}", {}), lambda c: _lihat(db, c))
 
 
 async def test_dua_orang_menekan_konfirmasi(klien, kepala_admin, db):
     so = await _pesanan(db)
-    r = await asyncio.gather(*(klien.post(f"/api/sales-orders/{so}/confirm", headers=kepala_admin) for _ in range(3)))
+    r = await asyncio.gather(*(klien.post(f"/api/sales-orders/{so}/review-release", headers=kepala_admin, json={}) for _ in range(3)))
     assert sorted(x.status_code for x in r) == [200, 409, 409], [x.text[:200] for x in r]
     assert (await _lihat(db, so))[:3] == (False, "confirmed", 102) and await db.wms_tasks.count_documents({"order_id": so}) == 3
 

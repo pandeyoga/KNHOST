@@ -369,8 +369,8 @@ async function soTerkirimApi(cust, prod) {
     items: [{ product_id: prod.id, quantity: roll.length_remaining, unit: prod.base_unit, purchase_mode: "roll", qty_rolls: 1,
       roll_lines: [{ roll_id: roll.id, take_qty: roll.length_remaining }] }],
     entity_id: KSC, payment_term_code: "NET30", allow_backorder: false, confirm_mixed_lot: true }, KSC);
-  try { await sa.post(`/sales-orders/${so.id}/verify`, { note: "Persiapan pelatih S3" }, KSC); } catch (e) { /* dicek di bawah */ }
-  if (soDoc(so.id).status !== "confirmed") await sa.post(`/sales-orders/${so.id}/confirm`, {}, KSC);
+  await sa.post(`/sales-orders/${so.id}/review-release`, { note: "Persiapan pelatih S3" }, KSC);
+  assert(soDoc(so.id).status === "confirmed", `SO ketiga belum dilepas ke gudang: ${soDoc(so.id).status}`);
   const t = mongo(`return db.wms_tasks.findOne({order_id:"${so.id}",flow_type:"outbound"},{_id:0,id:1})`);
   try { await wh.post(`/outbound/tasks/${t.id}/release`, {}, KSC); } catch (e) { /* sudah rilis */ }
   await wh.call("POST", `/outbound/tasks/${t.id}/scan-pick?roll_id=${encodeURIComponent(roll.roll_no)}`, undefined, KSC);

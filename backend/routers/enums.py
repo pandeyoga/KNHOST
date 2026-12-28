@@ -59,16 +59,6 @@ class TransitionCheckIn(BaseModel):
     to_stage: Optional[str] = None
 
 
-class ProductValidateIn(BaseModel):
-    stage: Optional[str] = "finished"
-    fabric_type: Optional[str] = None
-    grade: Optional[str] = None
-    gramasi: Optional[float] = None
-    lebar: Optional[float] = None
-    yarn_count: Optional[str] = None
-    yarn_count_system: Optional[str] = None
-
-
 @router.get("/enums")
 async def list_enums(request: Request) -> Dict[str, Any]:
     """Snapshot registry (enum + matriks transisi + aturan kelengkapan field)."""
@@ -99,13 +89,6 @@ async def validate_stage_transition(payload: TransitionCheckIn, request: Request
                                      payload.target_use, payload.fabric_type, payload.to_stage)
     except dr.DomainValidationError as exc:
         raise HTTPException(status_code=400, detail=exc.message)
-
-
-@router.post("/enums/products/validate")
-async def validate_product_domain(payload: ProductValidateIn, request: Request) -> Dict[str, Any]:
-    """Pratinjau validasi kelengkapan domain produk (dipakai form sebelum simpan)."""
-    await current_user(request)
-    return dr.validate_product(payload.model_dump(exclude_none=True))
 
 
 @router.get("/enums/{name}")

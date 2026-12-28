@@ -2,7 +2,7 @@
 
 Akses: permission module "accounting" (admin/manager). Respons OBJEK/ARRAY
 telanjang (kontrak KN3). Jurnal otomatis diturunkan dari SSOT (sales_orders,
-cash_transactions) via /api/gl/sync — idempotent.
+cash_transactions) saat dokumennya dicatat; yang gagal diulang di Posting Gagal.
 """
 import re
 from typing import Any, Dict, List, Optional
@@ -78,7 +78,6 @@ async def list_cash_accounts(request: Request) -> List[Dict[str, Any]]:
         and a.get("code") not in kasir
     ]
     return out or [{"code": "1-1100", "name": "Kas Besar / Bank"}, {"code": "1-1110", "name": "Kas Kecil"}]
-
 
 
 @router.post("/gl/accounts")
@@ -395,15 +394,6 @@ async def void_journal(entry_id: str, request: Request, payload: Optional[VoidPa
 
 
 # ─── Sync (auto-posting) & Reports ───────────────────────────────────────────
-
-@router.post("/gl/sync")
-async def sync_journals(request: Request) -> Dict[str, Any]:
-    """Posting otomatis (idempotent) dari SSOT yang belum berjurnal."""
-    actor = await require_permission(request, "accounting", "manage")
-    result = await gl_service.backfill_journals()
-    await audit(actor["name"], "gl_sync", "journal_entry", "batch", result)
-    return result
-
 
 @router.get("/gl/trial-balance")
 async def trial_balance(request: Request, as_of: Optional[str] = Query(None),

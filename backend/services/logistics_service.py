@@ -83,7 +83,15 @@ async def unassigned_shipments(scope: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Surat Jalan yang belum diangkut pengiriman logistik mana pun.
     Pesanan AMBIL SENDIRI: alamat kirim TIDAK dibocorkan; moda disarankan `self_pickup`."""
     q = {**scope, "logistics_id": {"$in": [None, ""]}, "status": {"$nin": ["cancelled", "void"]}}
-    rows = await db.shipments.find(q, {"_id": 0, "rolls": 0}).sort("created_at", -1).to_list(500)
+    out = await lengkapi_tujuan(await db.shipments.find(q, {"_id": 0, "rolls": 0}).sort("created_at", -1).to_list(500))
+    # G1-E (SJ-2) — satu baris per NOMOR Surat Jalan (`shipment_ids` = semua baris barangnya), bukan per baris barang.
+    from services.shipment_load_service import group_rows
+    return group_rows(out)
+
+
+async def lengkapi_tujuan(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Untuk siapa, ke mana, dan kapan tiap Surat Jalan dikirim. Pesanan AMBIL SENDIRI: tanpa alamat kirim. Dipakai daftar "belum
+    diangkut" dan rincian Surat Jalan (`shipment_load_service.loads_for_order`)."""
     out = []
     from services.muat_data import peta_dokumen   # G5-D — pesanan dibaca sekaligus (dulu satu kueri per surat jalan)
     pesanan = await peta_dokumen("sales_orders", [r.get("order_id") for r in rows], (
@@ -99,9 +107,7 @@ async def unassigned_shipments(scope: Dict[str, Any]) -> List[Dict[str, Any]]:
         r["shipping_address"] = "" if pickup else _addr_text(_tujuan(r, so))
         r.pop("ship_to", None)
         out.append(safe_doc(r))
-    # G1-E (SJ-2) — satu baris per NOMOR Surat Jalan (`shipment_ids` = semua baris barangnya), bukan per baris barang.
-    from services.shipment_load_service import group_rows
-    return group_rows(out)
+    return out
 
 
 async def jumlah_belum_diangkut(scope: Dict[str, Any]) -> int:

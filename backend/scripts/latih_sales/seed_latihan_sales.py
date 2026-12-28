@@ -333,7 +333,7 @@ class Ctx:
         if so["status"] in ("reserved", "waiting_stock", "draft", "waiting_approval") and not so.get("verified_at") \
                 and not (so.get("verification") or {}).get("verified"):
             try:
-                await sa.post(f"/sales-orders/{oid}/verify", {"note": "Alamat, termin & isi pesanan lengkap (latihan)"},
+                await sa.post(f"/sales-orders/{oid}/review-release", {"note": "Alamat, termin & isi pesanan lengkap (latihan)", "hold": True},
                               entity=KSC)
             except ApiError as e:
                 log(f"      (periksa admin: {str(e.detail)[:160]})")
@@ -351,7 +351,7 @@ class Ctx:
             await mgr.post(f"/sales-orders/{oid}/approve", {"note": "Disetujui (latihan)"}, entity=KSC)
             so = await self.so(oid)
         if so["status"] == "approved":
-            await sa.post(f"/sales-orders/{oid}/confirm", {}, entity=KSC)
+            await sa.post(f"/sales-orders/{oid}/review-release", {}, entity=KSC)
             so = await self.so(oid)
         if sampai == "dikonfirmasi":
             return so

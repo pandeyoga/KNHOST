@@ -401,7 +401,7 @@ async def test_CRT1_jalur_lama_dimatikan(klien, db, uji):
     r = await klien.put(f"/api/customers/{uji['P1']}/credit", headers=uji["adm"],
                         json={"credit_limit": 1, "status": "blocked", "reason": "uji jalur lama"})
     assert r.status_code == 410, r.text
-    assert r.json()["detail"] == "Plafon dan blokir kredit diubah lewat pengajuan perubahan kredit."
+    assert "Plafon dan blokir kredit sekarang diubah lewat pengajuan" in r.json()["detail"]
     r = await klien.patch(f"/api/customers/{uji['P2']}", headers=uji["adm_k"], json={"data": {"status": "inactive"}})
     assert r.status_code == 200, r.text
     assert (await db.customers.find_one({"id": uji["P2"]}))["status"] == "inactive"

@@ -153,11 +153,11 @@ class TestCustomerPrices:
                                 headers=_hdr(admin_token), timeout=15)
             assert r.status_code == 200, f"delete: {r.status_code} {r.text}"
 
-            # PATCH on deactivated → expect 400
+            # Harga yang ada tidak diubah di tempat (PP-02) → 410
             r = requests.patch(f"{BASE_URL}/api/customer-prices/{pid}",
                                headers=_hdr(admin_token),
                                json={"sell_price": 999999}, timeout=15)
-            assert r.status_code == 400, f"patch on inactive expected 400, got {r.status_code} {r.text[:200]}"
+            assert r.status_code == 410, f"patch expected 410, got {r.status_code} {r.text[:200]}"
 
             # Verify value didn't change
             r = requests.get(f"{BASE_URL}/api/customer-prices?customer_id={self.CUSTOMER_ID}&product_id={self.PRODUCT_ID}",

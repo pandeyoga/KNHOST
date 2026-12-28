@@ -51,3 +51,19 @@ export const loadInspection = loadDoc("/inspections");
 export const loadPriceApproval = loadDoc("/price-approvals");
 export const loadPurchaseReturn = loadDoc("/purchase-returns");
 export const loadWarehouseTransfer = loadBernomor("/transfers", "code");
+// Meja Peran (tinjauan 28 Des) — rincian Meja Gudang: Surat Jalan per muatan, tugas barang keluar beserta rollnya, pengiriman beserta manifestnya.
+export const loadShipmentLoad = async (id, { entityId } = {}) => {
+  if (entityId) rememberDocEntities([{ id, entity_id: entityId }]);
+  const [muatan] = (await axios.get(`${API}/shipments/loads`, { params: { shipment_id: id } })).data || [];
+  return muatan ? { ...muatan, number: muatan.shipment_no } : null;
+};
+export const loadOutboundTask = async (id, { entityId } = {}) => {
+  if (entityId) rememberDocEntities([{ id, entity_id: entityId }]);
+  const d = (await axios.get(`${API}/outbound/tasks/${id}/pick-list`)).data;
+  return { ...d, id, number: d?.tugas?.order_number || "" };
+};
+const muatPengiriman = loadDoc("/logistics/deliveries");
+export const loadLogisticsDelivery = async (id, opsi) => {
+  const [d, m] = await Promise.all([muatPengiriman(id, opsi), axios.get(`${API}/logistics/deliveries/${id}/manifest`)]);
+  return { ...d, manifest: m.data };
+};

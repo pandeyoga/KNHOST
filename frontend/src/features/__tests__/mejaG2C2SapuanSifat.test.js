@@ -1,6 +1,6 @@
 // G2-C2 T9 (SW-06) — uji pengunci sapuan BERBASIS SIFAT. `mejaG3SapuanPagar.test.js` memakai empat himpunan izin tulisan
 // tangan; di sini himpunan izin dibangkitkan acak dengan benih tetap (dicatat di nama kasus, bisa diulang), lalu tiga meja
-// dirender, setiap baris & tombol pop-up diklik, dan mock GET menjawab 403 menurut PETA endpoint → izin yang dibaca dari
+// dirender, setiap antrean, baris & tombol panel/pop-up diklik, dan mock GET menjawab 403 menurut PETA endpoint → izin yang dibaca dari
 // router (`scripts/audit_sales_roles_ux.py --ekspor-peta`, berkas `data/petaEndpointIzin.json`, dijaga tidak basi oleh
 // `backend/tests_mem/test_G2C2_T5_sapuan_alat.py`). Jawaban meja mengikuti saringan server (`izin` tiap antrean).
 // Lulus bila NOL panggilan yang server tolak (kecuali TEMUAN_DIKETAHUI, masing-masing beralasan).
@@ -163,6 +163,12 @@ test.each(KASUS)("%s · benih %i: nol panggilan yang server tolak", async (_nama
   const perms = izinAcak(benih);
   pasangMock(perms, path, tersaring(qs, perms));
   await mount(el(perms));
+  // T-08 — Meja Peran: satu antrean terbuka sekali waktu, jadi tiap antrean dibuka, tiap barisnya dipilih, lalu semua tombol di panel kerjanya ditekan.
+  for (const id of Array.from(document.body.querySelectorAll('button[data-testid*="-queue-"]')).map((b) => b.dataset.testid)) {
+    await klikSemua(`[data-testid="${id}"]`);
+    await klikSemua('tr[data-testid*="-row-"]');
+    await klikSemua('[data-testid$="-kerja"] button');
+  }
   await klikSemua('[data-testid*="-row-"] button');
   await klikSemua('[data-testid*="-row-"]');
   await klikSemua('[role="dialog"] button');

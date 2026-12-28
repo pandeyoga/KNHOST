@@ -290,7 +290,8 @@ async def test_barang_pt_lain_tidak_masuk_gudang_khusus(klien, db, uji):
     h, n = _h(uji, "petugas"), await db.inventory_rolls.count_documents({"warehouse_id": KHUSUS})
     masuk = {"flow_type": "inbound", "product_id": KAIN, "quantity": 12.0, "warehouse_id": KHUSUS, "bin_id": f"b_{KHUSUS}", "batch": "B1", "lot": "L1",
              "roll_id": "RL-GP2-X"}
-    _menyebut(await klien.post("/api/wms/tasks", headers=h, json={**masuk, "owner_entity_id": CST}), "Gudang usus", "Uji GP2T")
+    r = await klien.post("/api/wms/tasks", headers=h, json={**masuk, "owner_entity_id": CST})
+    assert r.status_code == 410 and "Barang Masuk Manual" in r.json()["detail"], r.text   # PP-02: tugas gudang masuk tanpa dokumen ditutup
     lot = {"product_id": KAIN, "warehouse_id": KHUSUS, "supplier_lot": "SL-1", "dye_lot": "DL-1"}
     _menyebut(await klien.post("/api/lots", headers=_h(uji, "kepala"), json={**lot, "owner_entity_id": KSC}), "Gudang usus")
     r = await klien.post("/api/transfers", headers=h, json={
@@ -341,11 +342,14 @@ async def test_daftar_awal_hanya_pt_yang_dilayani_gudangnya(klien, db, uji):
     assert (g["matched_roll_id"], g["owner_entity_id"]) == ("r2_lama_khusus", CST)
 
 
-async def test_barang_pt_yang_dilayani_boleh_masuk(klien, db, uji):
-    _ok(await klien.post("/api/wms/tasks", headers=_h(uji, "petugas"), json={
+async def test_barang_pt_yang_dilayani_tidak_masuk_lewat_tugas_gudang(klien, db, uji):
+    """PP-02 (PG-271) — tugas gudang masuk dulu melahirkan 12 yard siap jual tanpa dokumen, juga untuk PT yang dilayani gudangnya."""
+    n = await db.inventory_rolls.count_documents({})
+    r = await klien.post("/api/wms/tasks", headers=_h(uji, "petugas"), json={
         "flow_type": "inbound", "product_id": KAIN, "quantity": 12.0, "warehouse_id": KHUSUS, "bin_id": f"b_{KHUSUS}", "batch": "B1", "lot": "L1",
-        "roll_id": "RL-GP2-Y", "owner_entity_id": KANDA}))
-    assert await db.inventory_rolls.count_documents({"warehouse_id": KHUSUS, "owner_entity_id": KANDA}) == 1
+        "roll_id": "RL-GP2-Y", "owner_entity_id": KANDA})
+    assert r.status_code == 410, r.text
+    assert await db.inventory_rolls.count_documents({}) == n and not await db.wms_tasks.count_documents({"roll_id": "RL-GP2-Y"})
 
 
 async def test_retur_beli_kembali_ke_gudang_yang_melayani(klien, db, uji):

@@ -7,6 +7,7 @@ import sys
 import pytest
 import requests
 from pymongo import MongoClient
+import spk_retur_uji
 
 BASE = os.environ["REACT_APP_BACKEND_URL"].rstrip("/") + "/api"
 DB = MongoClient(os.environ["MONGO_URL"])[os.environ["DB_NAME"]]
@@ -113,12 +114,15 @@ def test_t04_counts_follow_list_filters(h, rtype):
 def _drive_to_settled(h, rid, roll_id, grade, actual):
     # F-12 — QC hanya sesudah barang diterima: scan terima di gudang asal SJ (wh_jakarta) dulu.
     scan = {"stage": "received", "codes": [roll_id], "warehouse_id": "wh_jakarta"}
-    for path, body in (("approve", {"notes": ""}), ("journey/scan", scan), ("inspect/start", {}),
-                       ("inspect/complete", {"inspections": [{"index": 0, "grade": grade, "condition": "ok",
-                                                              "roll_actuals": {roll_id: actual}}]}),
-                       ("settle", {"outcome": "refund"})):
+    for path, body in (("approve", {"notes": ""}), ("journey/scan", scan)):
         r = requests.post(f"{BASE}/sales-returns/{rid}/{path}", headers=h, json=body)
         assert r.status_code == 200, (path, r.text)
+    r = spk_retur_uji.mulai(requests, BASE, DB, rid, headers=h, grade=grade, hasil={"actual_qty": actual})
+    assert r.status_code == 200, r.text
+    r = spk_retur_uji.selesai(requests, BASE, DB, rid, headers=h)
+    assert r.status_code == 200, r.text
+    r = requests.post(f"{BASE}/sales-returns/{rid}/settle", headers=h, json={"outcome": "refund"})
+    assert r.status_code == 200, r.text
     return r.json()
 
 

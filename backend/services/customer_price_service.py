@@ -409,57 +409,6 @@ async def apply_approval_decision(cp_id: str, decision: str, approval: Dict[str,
             "customer_name": rec.get("customer_name", "")}
 
 
-async def patch_price(price_id: str, data: Dict[str, Any], dilihat: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    rec = await db[COLL].find_one({"id": price_id}, {"_id": 0})
-    if not rec:
-        raise ValueError("Harga pelanggan tidak ditemukan")
-    if rec.get("status") not in (STATUS_ACTIVE, STATUS_PENDING):
-        raise ValueError("Harga ini sudah tidak berlaku (nonaktif/ditolak) — buat harga baru bila perlu.")
-    kiriman, data = data, await simpan_usang.periksa(rec, data, dilihat, uang=("sell_price",))   # P1-C
-    if kiriman and not data:
-        return decorate(safe_doc(rec))
-    if rec.get("status") == STATUS_PENDING and data.get("sell_price") is not None:
-        raise ValueError("Harga ini masih menunggu persetujuan manajer — batalkan dulu "
-                        "atau tunggu keputusannya sebelum mengubah nominal.")
-    upd: Dict[str, Any] = {}
-    if data.get("sell_price") is not None:
-        p = round(float(data["sell_price"]), 2)
-        if p <= 0:
-            raise ValueError("Harga jual harus lebih dari 0")
-        upd["sell_price"] = p
-    if data.get("valid_until") is not None:
-        upd["valid_until"] = ep._norm_dt(str(data["valid_until"]), end_of_day=True)  # noqa: SLF001
-    if data.get("is_listed") is not None:
-        upd["is_listed"] = bool(data["is_listed"])
-    if data.get("note") is not None:
-        upd["note"] = (str(data["note"]) or "").strip()
-    if not upd:
-        raise ValueError("Tidak ada perubahan valid untuk disimpan")
-    # Nominal berubah → nilai ulang batas bawah supaya tidak ada jalan pintas
-    # menaruh harga murah lewat tombol "ubah".
-    if "sell_price" in upd:
-        product = await db.products.find_one({"id": rec.get("product_id")}, {"_id": 0}) or {}
-        verdict = await guard.evaluate(upd["sell_price"], rec.get("entity_id", ""), product)
-        if verdict.get("needs_approval"):
-            raise ValueError(
-                "Harga baru di bawah batas bawah sehingga wajib persetujuan. "
-                "Buat harga baru (bukan ubah) agar masuk antrean Persetujuan Harga. "
-                + (verdict.get("summary") or ""))
-        upd["guard"] = {k: verdict.get(k) for k in
-                        ("floor", "floor_from", "threshold", "basis", "basis_label",
-                         "entity_reference", "has_entity_price", "hpp", "global_price",
-                         "below_floor", "gap", "gap_pct", "margin_pct", "reasons",
-                         "summary", "tolerance_pct", "guard_on")}
-    upd["updated_at"] = now_iso()
-    # P17 COMM-05 — tulis hanya bila status masih sama (hapus bersamaan menang, bukan ditimpa diam-diam)
-    async with _giliran(rec.get("entity_id", ""), rec.get("customer_id", ""), rec.get("product_id", ""), "mengubah harga"):
-        res = await db[COLL].update_one({"id": price_id, "status": rec.get("status"), **simpan_usang.syarat(rec, upd)}, {"$set": upd})
-    if res.matched_count != 1:
-        await simpan_usang.tolak_bila_berubah(await get_record(price_id) or {}, rec, upd)
-        raise HTTPException(status_code=409, detail="Harga ini baru saja diubah atau dinonaktifkan pengguna lain. Muat ulang layar.")
-    return decorate(safe_doc(await db[COLL].find_one({"id": price_id}, {"_id": 0})))
-
-
 def _tolak_nonaktif(status: str, oleh: str = "") -> None:
     kata = {STATUS_ACTIVE: "disetujui dan sudah berlaku", STATUS_REJECTED: "ditolak"}.get(status, "berubah")
     raise HTTPException(status_code=409, detail=f"Harga ini baru saja {kata}{' (' + oleh + ')' if oleh else ''}, jadi tidak dinonaktifkan. "
@@ -510,7 +459,7 @@ async def list_records(scope: Dict[str, Any], customer_id: Optional[str] = None,
 
 
 async def grid(entity_id: str, customer_id: str, search: str = "", *, actor: Optional[Dict[str, Any]] = None,
-               hanya_berharga: bool = False, skip: int = 0, limit: Optional[int] = None) -> Dict[str, Any]:
+               hanya_berharga: bool = False, hanya_khusus: bool = False, skip: int = 0, limit: Optional[int] = None) -> Dict[str, Any]:
     """Satu baris per produk: harga global · PT · pelanggan · harga khusus · efektif.
 
     `hpp_ref` memakai HPP tersimpan pada master produk (murah, tanpa query per
@@ -518,7 +467,8 @@ async def grid(entity_id: str, customer_id: str, search: str = "", *, actor: Opt
     lewat `/api/customer-prices/floor` — supaya grid tetap ringan.
 
     G5-D — `rows` = potongan `skip`/`limit`, tetapi `count` dan hitungan lain selalu atas SEMUA barang yang cocok
-    (dulu daftar barangnya terpotong di 1.000). `hanya_berharga` = yang punya harga pelanggan atau sedang diajukan.
+    (dulu daftar barangnya terpotong di 1.000). `hanya_berharga` = yang punya harga pelanggan atau sedang diajukan; `hanya_khusus` =
+    yang harga khususnya sedang berlaku.
     """
     cust = await _customer(entity_id, customer_id)
     barang = await ep.barang_aktif(search, actor)
@@ -532,6 +482,8 @@ async def grid(entity_id: str, customer_id: str, search: str = "", *, actor: Opt
     pending = await _pending_candidates(entity_id, cust["id"], terkait)
     if hanya_berharga:
         barang = [p for p in barang if p["id"] in pending or (harga.get(p["id"]) or {}).get("customer_price") is not None]
+    elif hanya_khusus:
+        barang = [p for p in barang if (harga.get(p["id"]) or {}).get("special_price") is not None]
     hal = barang[skip:None if limit is None else skip + limit]
     harga_hal = await resolve_many(entity_id, cust["id"], [p["id"] for p in hal], peta, include_special=True)
     rows: List[Dict[str, Any]] = []
@@ -563,6 +515,46 @@ async def grid(entity_id: str, customer_id: str, search: str = "", *, actor: Opt
             "with_special_price": sum(1 for r in harga.values() if r["special_price"] is not None),
             "pending_count": len(pending),
             "guard": await guard.settings_for(entity_id)}
+
+
+async def pelanggan_berharga(pagar: Dict[str, Any], *, actor: Optional[Dict[str, Any]] = None,
+                             search: str = "", skip: int = 0, limit: int = 25) -> Dict[str, Any]:
+    """PRODUK-1 (T-17) — pelanggan yang sudah punya harga sendiri, untuk layar yang dulu terbuka kosong: berapa barang yang berlaku,
+    menunggu persetujuan, terjadwal, berharga khusus, dan kapan terakhir berubah. Terbaru di atas.
+
+    `pagar` = saringan PT dan pemegang toko dari router; berlaku untuk harga pelanggan dan harga khususnya. Hitungan per
+    pelanggan memakai aturan yang sama dengan `grid`: barang aktif saja, satu barang dihitung sekali, "berlaku" menurut
+    `pricelist_service._active_candidates`, "khusus" menurut `price_approval_service.STANDING`."""
+    kini = now_iso()
+    ada = {p["id"] for p in await ep.barang_aktif("", actor)}
+    kolom = {"_id": 0, "customer_id": 1, "customer_name": 1, "product_id": 1, "status": 1, "is_listed": 1, "valid_from": 1,
+             "valid_until": 1, "updated_at": 1, "created_at": 1, "decided_at": 1}
+    baris: Dict[str, Dict[str, Any]] = {}
+
+    def milik(r: Dict[str, Any]) -> Dict[str, Any]:
+        b = baris.setdefault(r["customer_id"], {"customer_id": r["customer_id"], "name": r.get("customer_name") or "", "terakhir": "",
+                                                **{k: set() for k in ("berlaku", "menunggu", "terjadwal", "khusus")}})
+        b["terakhir"] = max(b["terakhir"], str(r.get("updated_at") or r.get("decided_at") or r.get("created_at") or ""))
+        return b
+    async for r in db[COLL].find({**pagar, "status": {"$in": [STATUS_ACTIVE, STATUS_PENDING]}}, kolom):
+        if r.get("product_id") not in ada or not r.get("customer_id"):
+            continue
+        if r["status"] == STATUS_PENDING:
+            milik(r)["menunggu"].add(r["product_id"])
+        elif ep._active_candidates([r], kini):  # noqa: SLF001 — satu definisi "berlaku"
+            milik(r)["berlaku"].add(r["product_id"])
+        elif r.get("is_listed", True) and ep.belum_mulai(r.get("valid_from") or "", kini):
+            milik(r)["terjadwal"].add(r["product_id"])
+    async for r in db[pas.COLL].find({"$and": [pagar, pas.STANDING]}, kolom):
+        if r.get("product_id") in ada and r.get("customer_id") and pas.is_active(r, kini):
+            milik(r)["khusus"].add(r["product_id"])
+    async for c in db.customers.find({"id": {"$in": list(baris)}}, {"_id": 0, "id": 1, "name": 1, "code": 1, "city": 1, "status": 1}):
+        baris[c["id"]].update(name=c.get("name") or baris[c["id"]]["name"], code=c.get("code") or "", city=c.get("city") or "")
+    kata = (search or "").strip().lower()
+    semua = [{**b, **{k: len(b[k]) for k in ("berlaku", "menunggu", "terjadwal", "khusus")}} for b in baris.values()
+             if not kata or kata in f"{b['name']} {b.get('code', '')} {b.get('city', '')}".lower()]
+    semua.sort(key=lambda b: (b["terakhir"], b["name"]), reverse=True)
+    return {"rows": semua[skip:skip + limit], "total": len(semua), "menunggu": sum(1 for b in semua if b["menunggu"])}
 
 
 # ─── Ekspor / impor CSV ───────────────────────────────────────────

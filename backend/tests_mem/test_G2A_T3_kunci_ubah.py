@@ -3,7 +3,7 @@ instruksi bayar berlaku atau laporan bayar menunggu.
 
 Rencana `docs/superpowers/plans/2026-11-29-g2-a-instruksi-bayar.md` Task 3. Satu penilai
 `payment_code_service.alasan_kunci_ubah(order)` ("" = boleh) dipakai pratinjau/usul amandemen (termasuk usul harga dari
-override), putus amandemen, override jumlah/baris/termin, dan `override-context` (layar). Pengaturan
+override), putus amandemen, override jumlah/baris/termin, dan `change-context` (layar). Pengaturan
 `sales.ubah_pesanan_sesudah_instruksi_bayar` (`tolak` · `boleh`, bawaan `tolak` = keputusan M4); laporan bayar yang
 menunggu selalu mengunci.
 
@@ -22,6 +22,7 @@ import uuid
 import pytest
 
 from core_utils import now_iso
+from pembantu import koreksi_pesanan
 
 pytestmark = pytest.mark.anyio
 
@@ -103,7 +104,7 @@ def _ubah_harga(siap, so, ent=KSC, harga=9000) -> dict:
 
 
 async def _pratinjau(klien, siap, so, ent=KSC, **lain):
-    return await klien.post("/api/amendments/preview", headers=siap["e"][ent]["h"], json=_ubah_harga(siap, so, ent, **lain))
+    return await koreksi_pesanan(klien, aksi="change-preview", headers=siap["e"][ent]["h"], json=_ubah_harga(siap, so, ent, **lain))
 
 
 async def _kode(db, so) -> dict:
@@ -149,7 +150,7 @@ async def test_G2A_T3_U2_U3_instruksi_berlaku_mengunci_per_pt(klien, db, siap):
     t = _teks(r)
     assert kode["code"] in t and "Rp 1.000.000" in t, t
     assert "batal pesanan" in t and "nota" in t, "jalan keluar disebut"
-    r = await klien.post("/api/amendments", headers=siap["h"], json=_ubah_harga(siap, so))
+    r = await koreksi_pesanan(klien, headers=siap["h"], json=_ubah_harga(siap, so))
     assert r.status_code == 400 and await db.doc_amendments.count_documents({"doc_id": so["id"]}) == 0
 
     so_kanda = await _pesan(klien, db, siap, KANDA)
@@ -167,18 +168,18 @@ async def test_G2A_T3_U4_override_jumlah_ditolak_alamat_boleh(klien, db, siap):
     so = await _pesan(klien, db, siap)
     e = siap["e"][KSC]
     sebelum = await _so(db, so["id"])
-    r = await klien.post(f"/api/sales-orders/{so['id']}/override", headers=siap["h"], json={
+    r = await klien.post(f"/api/sales-orders/{so['id']}/changes", headers=siap["h"], json={
         "note": "Pelanggan kurangi jumlah", "header": {},
         "lines": [{"product_id": e["prd"], "quantity": 80}], "add_items": []})
     assert r.status_code == 400 and (await _kode(db, so))["code"] in _teks(r), r.text
     assert (await _so(db, so["id"]))["grand_total"] == sebelum["grand_total"]
-    r = await klien.post(f"/api/sales-orders/{so['id']}/override", headers=siap["h"], json={
+    r = await klien.post(f"/api/sales-orders/{so['id']}/changes", headers=siap["h"], json={
         "note": "Pelanggan minta termin lain", "header": {"payment_term_code": "DP50"}, "lines": [], "add_items": []})
     assert r.status_code == 400, "termin mengubah nominal instruksi"
-    r = await klien.post(f"/api/sales-orders/{so['id']}/override", headers=siap["h"], json={
+    r = await klien.post(f"/api/sales-orders/{so['id']}/changes", headers=siap["h"], json={
         "note": "Catatan kirim pagi", "header": {"notes": "Kirim pagi"}, "lines": [], "add_items": []})
     assert r.status_code == 200, r.text
-    r = await klien.get(f"/api/sales-orders/{so['id']}/override-context", headers=siap["h"])
+    r = await klien.get(f"/api/sales-orders/{so['id']}/change-context", headers=siap["h"])
     assert r.status_code == 200 and (await _kode(db, so))["code"] in r.json()["value_locked_reason"], r.text
 
 
@@ -251,9 +252,9 @@ async def test_G2A_T3_U8_tempo_terkirim_kode_sj_aktif_tidak_mengunci_nota(klien,
     assert await pcs.alasan_kunci_ubah(so) == ""
     body = {"doc_type": "sales_order", "doc_id": so["id"], "reason_code": "price_correction",
             "changes": [{"product_id": pid, "field": "price", "to": 90_000}], "note": "Harga kontrak Rp90.000/m"}
-    r = await klien.post("/api/amendments/preview", headers=siap["h"], json=body)
+    r = await koreksi_pesanan(klien, aksi="change-preview", headers=siap["h"], json=body)
     assert r.status_code == 200 and r.json()["issued"] is True and r.json()["method"] == "credit_note", r.text
-    r = await klien.post("/api/amendments", headers=siap["h"], json=body)
+    r = await koreksi_pesanan(klien, headers=siap["h"], json=body)
     assert r.status_code == 200, r.text
 
 
@@ -273,7 +274,7 @@ async def test_G2A_T3_U10_cbd_sudah_dilepas_tanpa_lunas_tidak_mengunci(klien, db
                          json={"reason": "uji G2A T3 kirim tanpa lunas"})
     assert r.status_code == 200, r.text
     if (await _so(db, so["id"]))["status"] == "approved":   # "Periksa & lepas" sudah diminta → biasanya lepas otomatis
-        r = await klien.post(f"/api/sales-orders/{so['id']}/confirm", headers=siap["h"])
+        r = await klien.post(f"/api/sales-orders/{so['id']}/review-release", headers=siap["h"], json={})
         assert r.status_code == 200, r.text
     assert (await _so(db, so["id"]))["status"] == "confirmed"
     assert (await _kode(db, so))["status"] == "aktif"

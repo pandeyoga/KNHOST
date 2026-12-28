@@ -214,16 +214,3 @@ async def _guard_cash_doc(request: Request, actor: Dict[str, Any], collection: s
 
 
 #: PK-21 (SL-10) — tanda rekonsiliasi manual dimatikan: status "terekonsiliasi" hanya dari pencocokan mutasi bank.
-PESAN_TANDA_MANUAL_MATI = ("Tanda rekonsiliasi manual sudah tidak dipakai. Cocokkan transaksi dengan mutasi bank di "
-                           "Keuangan › Rekonsiliasi Bank.")
-
-
-@router.post("/cash-transactions/{txn_id}/reconcile")
-async def reconcile_cash_transaction(txn_id: str, request: Request) -> Dict[str, Any]:
-    """PK-21 — dulu menandai transaksi kas terekonsiliasi ya/tidak tanpa mutasi bank (angka kedua yang tidak sejalan
-    dengan `reconciled_amount`). Kini selalu 410 sesudah pemeriksaan izin dan entitas; tidak menulis apa pun."""
-    actor = await require_permission(request, "cash", "create")
-    from db import db as _db
-    await _guard_cash_doc(request, actor, "cash_transactions",
-                          await _db.cash_transactions.find_one({"id": txn_id}, {"_id": 0}), "Transaksi tidak ditemukan")
-    raise HTTPException(status_code=410, detail=PESAN_TANDA_MANUAL_MATI)

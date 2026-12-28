@@ -565,7 +565,7 @@ async def step3b_notification(db):
 def step3c_delivery(adm_a, mgr_a):
     head("LANGKAH 3c — Pengiriman ke pelanggan (pick per roll → dispatch → Surat Jalan → terkirim)")
     so = ST["so"]
-    for path in ("submit-for-approval", "approve", "verify", "confirm"):
+    for path in ("submit-for-approval", "approve", "review-release"):
         adm_a.post(f"{API}/sales-orders/{so['id']}/{path}",
                    json={"notes": f"{MARK} {path}", "note": f"{MARK} {path}"}, timeout=60)
     tasks = adm_a.get(f"{API}/outbound/tasks", timeout=30).json()
@@ -638,11 +638,12 @@ def step4_customer_return(adm_a, mgr_a):
     # Pesanan harus dikonfirmasi dulu — aturan produk: retur hanya dari pesanan yang sah.
     # T1 audit training 2026-06: gerbang verifikasi Admin Sales kini bawaan HIDUP,
     # jadi urutannya = dokumen: ajukan → ACC manajer → verifikasi → konfirmasi.
-    for path in ("submit-for-approval", "approve", "verify", "confirm"):
+    for path in ("submit-for-approval", "approve", "review-release"):
         rr = adm_a.post(f"{API}/sales-orders/{so['id']}/{path}",
                         json={"notes": f"{MARK} {path}", "note": f"{MARK} {path}"}, timeout=60)
         if rr.status_code == 200:
-            so = rr.json() if isinstance(rr.json(), dict) and rr.json().get("id") else so
+            isi = rr.json().get("order") or rr.json()
+            so = isi if isi.get("id") else so
     cur = adm_a.get(f"{API}/sales-orders/{so['id']}", timeout=30).json()
     if cur.get("status") not in ("confirmed", "partially_picked", "picked",
                                 "partially_shipped", "shipped", "done"):
@@ -676,17 +677,18 @@ def step4_customer_return(adm_a, mgr_a):
     for sesi, cara, path, body in (
             (mgr_a, "post", "approve", {"notes": f"{MARK} setuju"}),
             (adm_a, "put", "return-shipment", {"method": "customer_dropoff", "shipped": True, "note": MARK}),
-            (adm_a, "post", "milestone", {"milestone": "goods_arrived", "note": MARK}),
-            (mgr_a, "post", "inspect/start", {"notes": f"{MARK} mulai inspeksi"})):
+            (adm_a, "post", "milestone", {"milestone": "goods_arrived", "note": MARK})):
         rr = getattr(sesi, cara)(f"{API}/sales-returns/{sret['id']}/{path}", json=body, timeout=60)
         if rr.status_code != 200:
             bad(f"{path} retur gagal ({rr.status_code} {rr.text[:250]})")
             return False
-    rr = mgr_a.post(f"{API}/sales-returns/{sret['id']}/inspect/complete", json={
-        "inspections": [{"product_id": PROD, "grade": "B", "condition": "damaged",
-                         "disposition": "return_supplier", "accepted_qty": RET_QTY,
-                         "note": f"{MARK} kain belang"}],
-        "notes": f"{MARK} inspeksi selesai"}, timeout=60)
+    import pymongo
+    from tests import spk_retur_uji
+    basis_data = pymongo.MongoClient(MONGO_URL)[DB_NAME]
+    rr = spk_retur_uji.mulai(mgr_a, API, basis_data, sret["id"], grade="B", condition="damaged",
+                             hasil={"actual_qty": RET_QTY, "remark": f"{MARK} kain belang"})
+    if rr.status_code == 200:
+        rr = spk_retur_uji.selesai(mgr_a, API, basis_data, sret["id"])
     if rr.status_code != 200:
         bad(f"Inspeksi retur gagal ({rr.status_code} {rr.text[:250]})")
         return False

@@ -4,6 +4,7 @@ import os
 import pytest
 import requests
 from pymongo import MongoClient
+from koreksi_pesanan_uji import koreksi
 
 BASE = os.environ["REACT_APP_BACKEND_URL"].rstrip("/") + "/api"
 DB = MongoClient(os.environ["MONGO_URL"])[os.environ["DB_NAME"]]
@@ -49,7 +50,7 @@ def _propose(c, field, to):
     it = c["so"]["items"][0]
     body = {"doc_type": "sales_order", "doc_id": SID, "reason_code": "price_correction", "note": "TEST_L022T03",
             "changes": [{"product_id": it["product_id"], "field": field, "to": to}]}
-    r = requests.post(f"{BASE}/amendments", headers=c["admin"], json=body)
+    r = koreksi(requests.post, BASE, body, headers=c["admin"])
     assert r.status_code == 200, r.text[:400]
     amd = r.json()
     if amd["status"] == "pending_approval":

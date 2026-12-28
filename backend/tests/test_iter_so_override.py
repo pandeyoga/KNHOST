@@ -58,26 +58,25 @@ def _mk_so(sess, items=None, notes="TEST_iter_ovr"):
 
 def test_override_context_permissions(sessions):
     so = _mk_so(sessions["sales"])
-    r = sessions["sales"].get(f"{API}/sales-orders/{so['id']}/override-context")
-    assert r.status_code == 403
-    r2 = sessions["sadm"].get(f"{API}/sales-orders/{so['id']}/override-context")
+    r = sessions["sales2"].get(f"{API}/sales-orders/{so['id']}/change-context")
+    assert r.status_code in (403, 404)      # pesanan sales lain; pemiliknya sendiri boleh membuka layar ini
+    r2 = sessions["sadm"].get(f"{API}/sales-orders/{so['id']}/change-context")
     assert r2.status_code == 200
     data = r2.json()
     assert "addresses" in data and isinstance(data["addresses"], list)
-    assert "locked_reason" in data  # may be None/"" when editable
-    assert not data.get("locked_reason")
+    assert data["mode"] == "semua" and not data["blocked"]
 
 
 def test_override_no_change_400(sessions):
     so = _mk_so(sessions["sales"])
-    r = sessions["sadm"].post(f"{API}/sales-orders/{so['id']}/override",
+    r = sessions["sadm"].post(f"{API}/sales-orders/{so['id']}/changes",
                               json={"note": "no change at all"})
     assert r.status_code == 400, r.text
 
 
 def test_override_remove_all_lines_400(sessions):
     so = _mk_so(sessions["sales"])
-    r = sessions["sadm"].post(f"{API}/sales-orders/{so['id']}/override", json={
+    r = sessions["sadm"].post(f"{API}/sales-orders/{so['id']}/changes", json={
         "note": "hapus semua baris sekaligus",
         "lines": [{"product_id": "prod_lurik_classic", "remove": True},
                   {"product_id": "prod_batik_mega", "remove": True}],
@@ -87,7 +86,7 @@ def test_override_remove_all_lines_400(sessions):
 
 def test_override_past_date_400(sessions):
     so = _mk_so(sessions["sales"])
-    r = sessions["sadm"].post(f"{API}/sales-orders/{so['id']}/override", json={
+    r = sessions["sadm"].post(f"{API}/sales-orders/{so['id']}/changes", json={
         "note": "tanggal lampau coba",
         "header": {"delivery_date": "2000-01-01"},
     })
@@ -97,12 +96,15 @@ def test_override_past_date_400(sessions):
 def test_override_qty_up_reserves_extra(sessions):
     so = _mk_so(sessions["sales"], items=[
         {"product_id": "prod_lurik_classic", "quantity": 5, "unit": "meter"}])
-    r = sessions["sadm"].post(f"{API}/sales-orders/{so['id']}/override", json={
+    r = sessions["sadm"].post(f"{API}/sales-orders/{so['id']}/changes", json={
         "note": "naikkan qty lurik",
         "lines": [{"product_id": "prod_lurik_classic", "quantity": 12}],
     })
     assert r.status_code == 200, r.text
-    o = r.json()["order"]
+    if r.json()["status"] == "pending_approval":   # G6-B: jumlah berubah = nilai berubah, menunggu persetujuan dulu
+        d = sessions["mgr"].post(f"{API}/amendments/{r.json()['id']}/decision", json={"action": "approve", "note": "ok"})
+        assert d.status_code == 200, d.text
+    o = sessions["sadm"].get(f"{API}/sales-orders/{so['id']}").json()
     row = [i for i in o["items"] if i["product_id"] == "prod_lurik_classic"][0]
     assert row["quantity"] == 12
     # reserved should move accordingly; just assert reserved>previous or backorder set
@@ -111,12 +113,12 @@ def test_override_qty_up_reserves_extra(sessions):
 
 def test_override_price_creates_pending_amendment(sessions):
     so = _mk_so(sessions["sales"])
-    r = sessions["sadm"].post(f"{API}/sales-orders/{so['id']}/override", json={
+    r = sessions["sadm"].post(f"{API}/sales-orders/{so['id']}/changes", json={
         "note": "ubah harga lurik untuk uji",
         "lines": [{"product_id": "prod_lurik_classic", "price": 999}],
     })
     assert r.status_code == 200, r.text
-    pa = r.json().get("price_amendment")
+    pa = r.json()
     assert pa and pa["status"] == "pending_approval"
     assert pa.get("approval_permission") == "order.approve_price_edit"
     # sales cannot decide
@@ -163,7 +165,7 @@ def test_cancel_persists_reason(sessions):
 
 def test_amendment_trail_exists(sessions):
     so = _mk_so(sessions["sales"])
-    r = sessions["sadm"].post(f"{API}/sales-orders/{so['id']}/override", json={
+    r = sessions["sadm"].post(f"{API}/sales-orders/{so['id']}/changes", json={
         "note": "ubah catatan saja untuk amandemen",
         "header": {"notes": "diubah admin via test"},
     })

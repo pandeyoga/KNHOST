@@ -29,10 +29,19 @@ async def list_shipments(request: Request, order_id: str = None) -> List[Dict[st
 
 
 @router.get("/shipments/loads")
-async def list_shipment_loads(request: Request, order_id: str) -> List[Dict[str, Any]]:
+async def list_shipment_loads(request: Request, order_id: str = "", shipment_id: str = "") -> List[Dict[str, Any]]:
     """G1-E (SJ-1) — Surat Jalan per MUATAN satu pesanan: satu baris per nomor SJ ("Pengiriman ke-n"), barang, roll,
-    jumlah, pengangkut, dan `id` kepala untuk cetak (`/api/pdf/render/shipment/{id}`). Tanpa harga/biaya roll."""
+    jumlah, tujuan, pengangkut, dan `id` kepala untuk cetak (`/api/pdf/render/shipment/{id}`). Tanpa harga/biaya roll.
+    `shipment_id` = hanya muatan yang memuat Surat Jalan itu (rincian baris "belum diangkut" di Meja Gudang)."""
     await require_permission(request, "wms", "view")
+    if shipment_id:
+        shp = await db.shipments.find_one({"id": shipment_id}, {"_id": 0})
+        if not shp:
+            raise HTTPException(status_code=404, detail="Surat Jalan tidak ditemukan")
+        from entity_scope import guard_doc
+        await guard_doc(request, "shipments", shp, strict=False)
+        from services import shipment_load_service as sls
+        return await sls.load_of(shp)
     order = await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "id": 1, "entity_id": 1})
     if not order:
         raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan")

@@ -15,7 +15,7 @@ from services import approval_policy_service as _aps   # KP-T4 — satu tabel ke
 from entity_scope import entity_ctx, resolve_requested_entity
 from schemas_cash_advance import (
     CashAdvanceCreate, CashAdvanceUpdate, ApprovalDecision, CashAdvanceCancel, DisburseInput,
-    SettlementCreate, SettlementUpdate, ExpenseCategoryUpdate, ReturnRemainderIn,
+    SettlementCreate, SettlementUpdate, ReturnRemainderIn,
 )
 from services import cash_advance_service as svc
 
@@ -30,13 +30,6 @@ async def list_expense_categories(request: Request, active_only: bool = Query(Fa
     ctx = await entity_ctx(request)
     return await svc.list_expense_categories(active_only=active_only,
                                              entity_id=ctx.active_entity_id)
-
-
-@router.patch("/expense-categories/{code}")
-async def update_expense_category(code: str, payload: ExpenseCategoryUpdate, request: Request) -> Dict[str, Any]:
-    actor = await require_permission(request, "cash_settlement", "manage")
-    ctx = await entity_ctx(request)
-    return await svc.update_expense_category(code, payload.model_dump(exclude_none=True), actor, entity_id=ctx.active_entity_id)
 
 
 # ─── Cash Advance (Form PD) ──────────────────────────────────────

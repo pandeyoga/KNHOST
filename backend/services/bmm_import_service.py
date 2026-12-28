@@ -480,10 +480,10 @@ async def _cari_induk(nama: str, pt_id: str, sup: Dict[str, Any]) -> Tuple[Optio
     """Induk berkode baru yang SUDAH ADA untuk (nama, PT pendaftar, identitas pemasok)."""
     from services import kode_produk_service as kps
     from services.product_template_service import induk_kode_baru
-    ids = [s["id"] for s in await kps.salinan_identitas(kps.identitas_pemasok(sup))] or [sup["id"]]
+    from services.varian_pemasok_service import artikel_dari_pemasok
     rx = {"$regex": f"^{re.escape(nama)}$", "$options": "i"}
     rows = [t async for t in db.product_templates.find(
-        {"name": rx, "pt_pendaftar": pt_id, "supplier_id": {"$in": sorted(set(ids) | {sup['id']})},
+        {"name": rx, "pt_pendaftar": pt_id, **await artikel_dari_pemasok(kps.identitas_pemasok(sup)),
          "status": {"$ne": "archived"}}, {"_id": 0})]
     rows = [t for t in rows if induk_kode_baru(t)]
     if len(rows) > 1:
@@ -570,7 +570,8 @@ async def susun_rencana(mentah: List[Dict[str, Any]], user: Dict[str, Any], guda
     from services import kode_produk_service as kps
     from services import warehouse_scope_service as whscope
     from services.book_date import tanggal_buku
-    from services.catalog_rules import MAX_OPTIONS
+    from services.catalog_rules import batas_pilihan, pemasok_di_varian
+    from services import varian_pemasok_service as vps
     from services.grade_variant_service import _kode_warna
     from services.manual_receipt_service import MAKS_BARIS as MAKS_BARIS_BMM, MAKS_ROLL
     import domain_registry as dr
@@ -658,8 +659,9 @@ async def susun_rencana(mentah: List[Dict[str, Any]], user: Dict[str, Any], guda
                 if prod.get("template_id") else None
             ka = ("tpl", tpl["id"]) if tpl else ("prod", prod["id"])
             if ka not in artikel:
+                asal_brg = prod if pemasok_di_varian(tpl) else tpl or prod
                 artikel[ka] = await _entri_artikel("ada", pt, ent, tpl or prod, tpl, None, kp, "",
-                                                   (tpl or prod).get("origin") or "", (tpl or prod).get("supplier") or p["nama"])
+                                                   asal_brg.get("origin") or "", asal_brg.get("supplier") or p["nama"])
             a = artikel[ka]
             kv = ("prod", prod["id"])
             a["varian"].setdefault(kv, {"warna": prod.get("color") or isi["warna"], "grade": isi["grade"],
@@ -684,9 +686,10 @@ async def susun_rencana(mentah: List[Dict[str, Any]], user: Dict[str, Any], guda
             continue
         if tpl:
             nama_kat = str(tpl.get("category") or "")
-            if nama_kat.casefold() != str(kat.get("name") or "").casefold() or tpl.get("origin") != isi["asal"]:
+            asal_tpl = (vps.entri(tpl, kps.identitas_pemasok(sup)) or tpl).get("asal" if pemasok_di_varian(tpl) else "origin")
+            if nama_kat.casefold() != str(kat.get("name") or "").casefold() or asal_tpl != isi["asal"]:
                 b["alasan"] = (f"Induk “{tpl.get('name')}” ({tpl.get('sku_prefix')}) sudah ada dengan kategori "
-                               f"{nama_kat or '-'} / asal {tpl.get('origin') or '-'} — berkas: {kat.get('name')} / "
+                               f"{nama_kat or '-'} / asal {asal_tpl or '-'} — berkas: {kat.get('name')} / "
                                f"{isi['asal']}.")
                 continue
             if (tpl.get("status") or "active") != "active":
@@ -750,8 +753,9 @@ async def susun_rencana(mentah: List[Dict[str, Any]], user: Dict[str, Any], guda
                 continue
             baru_warna = kw not in a["warna_label"]
             ada_opsi = len((_sumbu(tpl, "color") or {}).get("options") or []) if tpl else 0
-            if baru_warna and ada_opsi + len(a["warna_label"]) + 1 > MAX_OPTIONS:
-                b["alasan"] = f"Artikel “{a['nama']}” sudah {MAX_OPTIONS} warna — buat induk baru untuk warna lain."
+            maks = batas_pilihan(tpl)
+            if baru_warna and ada_opsi + len(a["warna_label"]) + 1 > maks:
+                b["alasan"] = f"Artikel “{a['nama']}” sudah {maks} warna — buat induk baru untuk warna lain."
                 continue
             a["warna_label"].setdefault(kw, isi["warna"])
         if kw not in a["warna_urut"]:
@@ -760,7 +764,8 @@ async def susun_rencana(mentah: List[Dict[str, Any]], user: Dict[str, Any], guda
         if kv not in a["varian"]:
             prod = None
             if tpl:
-                cocok = [x for x in a["anak"] if _kode_warna(x, tpl) == kw
+                milik = kps.identitas_pemasok(sup) if pemasok_di_varian(tpl) else ""
+                cocok = [x for x in a["anak"] if _kode_warna(x, tpl) == kw and vps.identitas_varian(x) == milik
                          and str(x.get("grade") or GRADE_A).strip().upper() == isi["grade"]]
                 if len(cocok) > 1:
                     b["alasan"] = (f"Varian {a['nama']} {label} grade {isi['grade']} ganda "
@@ -836,13 +841,17 @@ async def susun_rencana(mentah: List[Dict[str, Any]], user: Dict[str, Any], guda
                 urut_pakai[ku] = await kps.urut_terakhir(a["pt"], {"pt": a["pt_kode"], "kat": kat2, "yy": yy})
             urut_pakai[ku] += 1
             sup = pemasok[a["kp"]]["sup"]
-            kode_sup = (sup or {}).get("kode_singkat") or "???"
-            prefix = f"{a['pt_kode']}-{kat2}{yy}{urut_pakai[ku]:06d}-{kps.ASAL[a['asal']]}-{kode_sup}"
+            bagian = {"pt": a["pt_kode"], "kat": kat2, "yy": yy, "asal": kps.ASAL[a["asal"]],
+                      "sup": (sup or {}).get("kode_singkat") or "???"}
+            awalan = kps.rakit_artikel(bagian, urut_pakai[ku])
+            prefix = kps.rakit_artikel({**bagian, "asal": "", "sup": ""}, urut_pakai[ku]) if await vps.dibuka(a["pt"]) else awalan
             dipakai = {b["kv"][1] for b in rows if b["kv"][0] == "warna"}
             nomor = {kw: i for i, kw in enumerate([kw for kw in a["warna_urut"] if kw in dipakai], start=1)}
         else:
-            prefix = (tpl or {}).get("sku_prefix") or ""
+            prefix = awalan = (tpl or {}).get("sku_prefix") or ""
             nomor = await _nomor_warna(a, rows)
+            if tpl and pemasok_di_varian(tpl) and (e := vps.entri(tpl, kps.identitas_pemasok(pemasok[a["kp"]]["sup"]))):
+                awalan = kps.awalan_pemasok(prefix, kps.ASAL[e["asal"]], e["kode"])
         a["prefix"] = prefix
         out_var: List[Dict[str, Any]] = []
         for kv in dict.fromkeys(b["kv"] for b in rows):
@@ -855,7 +864,7 @@ async def susun_rencana(mentah: List[Dict[str, Any]], user: Dict[str, Any], guda
                 kode = None
                 # P-14 (24 Des) — kode varian baru selalu berakhiran grade, termasuk A (`…-001-A`), sama dengan
                 # penyusun kode `kode_produk_service.kode_varian` yang dipakai saat varian dibuat.
-                perk = f"{prefix}-{nomor.get(kv[1], 0):03d}-{v['grade'] or GRADE_A}"
+                perk = f"{awalan}-{nomor.get(kv[1], 0):03d}-{v['grade'] or GRADE_A}"
             out_var.append({"warna": v["warna"], "grade": v["grade"], "status": v["status"],
                             "product_id": v["prod"]["id"] if v["prod"] else None, "kode": kode, "kode_perkiraan": perk,
                             "roll": sum(b["isi"]["roll"] for b in vr),
@@ -1125,9 +1134,9 @@ async def _terapkan(r: Dict[str, Any], kode: Dict[Tuple[str, str], str], user: D
             continue
         if perlu:
             dibuat["varian"] += await _pastikan_varian(tpl, [(kv[1], a["varian"][kv]["warna"], kv[2]) for kv in perlu],
-                                                       user, a["pt"])
+                                                       user, a["pt"], supplier_id=sup_doc[a["kp"]]["id"])
         if any(kv[0] == "warna" for kv in kvs):
-            peta = await _peta_varian(tpl["id"])
+            peta = await _peta_varian(tpl["id"], sup_doc[a["kp"]])
             for kv in kvs:
                 if kv[0] == "warna":
                     pid = peta.get((kv[1], kv[2]))
@@ -1201,27 +1210,36 @@ def _isian_induk(a: Dict[str, Any], rows: List[Dict[str, Any]], sup: Dict[str, A
              "options": [{"code": grade_sku_code(g), "label": g, "value": g, "hex": ""} for g in grades]}]
     perkiraan = (f" Lebar {a['lebar']:g} m & gramasi {a['gramasi']:g} g/m² PERKIRAAN (belum diukur; wajib untuk kain jadi) "
                  "— lengkapi di Master Produk." if a.get("perkiraan") else "")
-    return ProductTemplateCreate(
-        name=a["nama"], category=a["kat"].get("name") or a["kategori"], fabric_type=fabric, motif=motif, stage="finished",
-        description=(f"Didaftarkan dari impor Excel Barang Masuk Manual ({berkas[:120]}), pemasok {sup.get('name')}."
-                     f"{perkiraan} Harga jual belum diisi."),
+    isi = ProductTemplateCreate(
+        name=a["nama"], category=a["kat"].get("name") or a["kategori"], fabric_type=fabric, motif=motif, stage="finished", description="",
         base_unit=SATUAN, base_price=0, harga_pokok=0, gramasi=a["gramasi"], lebar=a["lebar"], pt_pendaftar=a["pt"],
         asal=a["asal"], supplier_id=sup["id"], axes=axes, line_code=lini, exclusivity="umum").model_dump()
+    # PRODUK-1 — asal-usulnya catatan kerja, bukan keterangan produk: dulu nama berkas dan pemasok tampil di katalog dan kasir.
+    isi["catatan_kerja"] = (f"Didaftarkan dari impor Excel Barang Masuk Manual ({berkas[:120]}), pemasok {sup.get('name')}."
+                            f"{perkiraan} Harga jual belum diisi.")
+    bawaan = {k: a[k] for k in ("lebar", "gramasi") if a.get("perkiraan") and all((b["isi"] or {}).get(k) is None for b in rows)}
+    if bawaan:
+        isi["perkiraan"] = bawaan
+    return isi
 
 
-async def _peta_varian(template_id: str) -> Dict[Tuple[str, str], str]:
-    """(kode warna, grade) → id varian aktif induk itu."""
+async def _peta_varian(template_id: str, sup: Dict[str, Any]) -> Dict[Tuple[str, str], str]:
+    """(kode warna, grade) → id varian aktif induk itu; artikel yang pemasoknya di varian (VP-1): hanya milik pemasok `sup`."""
+    from services.catalog_rules import pemasok_di_varian
     from services.grade_variant_service import _kode_warna
+    from services.kode_produk_service import identitas_pemasok
+    from services.varian_pemasok_service import identitas_varian
     tpl = await db.product_templates.find_one({"id": template_id}, {"_id": 0}) or {}
+    milik = identitas_pemasok(sup) if pemasok_di_varian(tpl) else ""
     out: Dict[Tuple[str, str], str] = {}
     async for p in db.products.find({"template_id": template_id}, {"_id": 0}):
-        if (p.get("status") or "active") == "active" and p.get("is_active") is not False:
+        if identitas_varian(p) == milik and (p.get("status") or "active") == "active" and p.get("is_active") is not False:
             out.setdefault((_kode_warna(p, tpl), str(p.get("grade") or GRADE_A).strip().upper()), p["id"])
     return out
 
 
 async def _pastikan_varian(tpl: Dict[str, Any], perlu: List[Tuple[str, str, str]], user: Dict[str, Any],
-                           entity_id: str) -> int:
+                           entity_id: str, supplier_id: str = "") -> int:
     """Varian (kode warna, label, grade) yang belum ada: pilihan warna/grade yang kurang ditambahkan ke sumbu induk (di
     dalam kunci induk), lalu generator varian dijalankan per kelompok warna berurutan dengan himpunan grade sama
     (kombinasi yang tidak diminta tidak ikut dibuat). → jumlah varian dibuat."""
@@ -1245,15 +1263,16 @@ async def _pastikan_varian(tpl: Dict[str, Any], perlu: List[Tuple[str, str, str]
     if kurang:
         async with family_lock(tid, "impor_bmm_warna", actor=nama):
             cur = await db.product_templates.find_one({"id": tid}, {"_id": 0}) or {}
-            axes = catalog_rules.normalize_axes(cur.get("axes") or [])
+            maks = catalog_rules.batas_pilihan(cur)
+            axes = catalog_rules.normalize_axes(cur.get("axes") or [], maks)
             cx = next(a for a in axes if a["key"] == "color")
             for kw, label in kurang:
                 if not _opsi_warna(cx, label):
                     cx["options"].append({"code": kw, "label": label, "value": "", "hex": ""})
-            axes = catalog_rules.normalize_axes(axes)
+            axes = catalog_rules.normalize_axes(axes, maks)
             await db.product_templates.update_one({"id": tid}, {"$set": {"axes": axes, "updated_at": now_iso()}})
     cur = await db.product_templates.find_one({"id": tid}, {"_id": 0}) or {}
-    axes = catalog_rules.normalize_axes(cur.get("axes") or [])
+    axes = catalog_rules.normalize_axes(cur.get("axes") or [], catalog_rules.batas_pilihan(cur))
     cx, gx = _sumbu({"axes": axes}, "color"), _sumbu({"axes": axes}, "grade")
     urut: List[Tuple[Dict[str, Any], List[str]]] = []
     for kw, label in dict.fromkeys((x[0], x[1]) for x in perlu):
@@ -1273,7 +1292,7 @@ async def _pastikan_varian(tpl: Dict[str, Any], perlu: List[Tuple[str, str, str]
                 sumbu.append({**ax, "options": [_opsi_grade(gx, g) for g in gr]})
             else:
                 sumbu.append(ax)
-        res = await buat_varian(tid, user, entity_id, axes=sumbu)
+        res = await buat_varian(tid, user, entity_id, axes=sumbu, supplier_id=supplier_id)
         dibuat += int(res.get("created") or 0)
     return dibuat
 
@@ -1359,15 +1378,17 @@ async def buat_induk(data: Dict[str, Any], aktor: Dict[str, Any], entity_id: str
 
 
 async def buat_varian(template_id: str, aktor: Dict[str, Any], entity_id: str,
-                      axes: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+                      axes: Optional[List[Dict[str, Any]]] = None, supplier_id: str = "") -> Dict[str, Any]:
     """Cermin `routers/product_templates.generate_variants` → audit `variants_generated`. `axes` = sebagian pilihan
-    sumbu induk (None = semua kombinasi)."""
+    sumbu induk (None = semua kombinasi). `supplier_id` = pemasok variannya (VP-1; kosong = satu-satunya pemasok artikel)."""
     from dependencies import audit
     from schemas import VariantGenerateIn
     from services import product_template_service as svc
     isian = VariantGenerateIn().model_dump()
     if axes is not None:
         isian["axes"] = axes
+    if supplier_id:
+        isian["supplier_id"] = supplier_id
     try:
         res = await svc.generate_variants(template_id, isian, actor=aktor, entity_id=entity_id)
     except ValueError as exc:

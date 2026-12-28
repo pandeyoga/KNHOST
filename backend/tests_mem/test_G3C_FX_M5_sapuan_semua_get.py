@@ -52,8 +52,7 @@ BOLEH_ISIAN = {
     "/api/credit-desk": r"^\.items\[\d+\]\.total_outstanding$",
 }
 #: Isian parameter jalur → nilai uji; parameter lain = id SO uji.
-QUERY = {"/api/documents/preview/{order_id}": "document_type=invoice",
-         "/api/documents/trace/{doc_type}/{doc_id}/print": "format=html"}
+QUERY = {"/api/documents/trace/{doc_type}/{doc_id}/print": "format=html"}
 
 
 async def _peran_tanpa_harga(klien, kepala_admin, label: str) -> str:

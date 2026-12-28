@@ -268,8 +268,8 @@ class TestDispatchRecognition:
         oid = STATE["oid"]
         for _ in range(2):
             requests.get(f"{BASE}/sales-orders/{oid}/journey", headers=hdr, timeout=60)
-        r = requests.post(f"{BASE}/gl/sync", headers=hdr, json={}, timeout=240)
-        print("gl/sync:", r.status_code, r.text[:200])
+        from isi_ulang_jurnal_uji import isi_ulang
+        print("isi ulang jurnal:", str(isi_ulang())[:200])
         for stype in ("sales_order", "sales_cogs", "advance_reclass"):
             n = len(_je(stype, oid))
             print(stype, "count", n)

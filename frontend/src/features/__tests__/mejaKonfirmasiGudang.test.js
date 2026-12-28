@@ -8,6 +8,7 @@ import SampleAdminDesk from "../samples/SampleAdminDesk";
 import ReleaseToWarehouseDialog, { orderLinesOf } from "../sales_admin/ReleaseToWarehouseDialog";
 import { EntityScopeProvider } from "../../context/EntityScopeContext";
 
+const { aksi, tahanMuat } = require("../../../jest/meja");
 const mockGet = jest.fn();
 const mockPost = jest.fn();
 const mockToast = jest.fn();
@@ -83,16 +84,19 @@ test("meja Admin Sales: Lepas ke gudang membuka pratinjau; endpoint baru dipangg
   routeGet({ "/sales-admin/desk": { queues: [{ id: "siap_dikonfirmasi", label: "Ditahan", count: 1, rows: [BARIS] }] } });
   mockPost.mockResolvedValue({ data: { released: true, order: { number: "SO-7", status: "confirmed" } } });
   await mount(wrapEnt(<SalesAdminDesk currentUser={{ permissions: { order: ["view", "confirm"] } }} onOpenDocument={() => {}} />));
-  await klik("desk-action-so7");
+  await aksi("desk", "so7");
   expect(mockPost).not.toHaveBeenCalled();
   expect(teks(q("release-confirm-order"))).toContain("SO-7 · Toko T");
   expect(teks(q("release-confirm-pt"))).toBe("KSC");
   expect(teks(q("release-confirm-warehouse"))).toContain("Gudang Woven, Gudang Knit");
   expect(document.body.querySelectorAll('[data-testid^="release-confirm-line-"]')).toHaveLength(2);
+  const lepaskan = tahanMuat(mockGet, "/sales-admin/desk");
   await klik("release-confirm-submit");
   expect(mockPost).toHaveBeenCalledWith("/api/sales-orders/so7/release");
-  expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ title: expect.stringContaining("SO-7") }));
-  expect(q("release-confirm")).toBeNull();
+  expect(q("release-confirm")).toBeNull();   // form hilang sesudah berhasil, sampai data barunya tiba
+  await lepaskan();
+  expect(mockPost).toHaveBeenCalledTimes(1);
+  expect(teks(q("desk-kabar"))).toContain("SO-7");   // T-08: kabarnya di panel meja
 });
 
 test("galat di dalam pop-up; pop-up tetap terbuka", async () => {
@@ -133,13 +137,15 @@ test("sample: Teruskan ke gudang di meja lewat pop-up yang sama", async () => {
   routeGet({ "/sample-orders/desk": { queues: [{ id: "siap_gudang", label: "Siap", count: 1, value_kind: "count", rows: [sos] }] } });
   mockPost.mockResolvedValue({ data: { tasks_created: 1 } });
   await mount(wrapEnt(<SampleAdminDesk currentUser={{ permissions: { sample_order: ["view", "confirm"] } }} onOpenDocument={() => {}} />));
-  await klik("sample-desk-action-sos1");
+  await aksi("sample-desk", "sos1");
   expect(mockPost).not.toHaveBeenCalled();
-  expect(teks(q("release-confirm-title"))).toBe("Teruskan ke gudang?");
   expect(teks(q("release-confirm-warehouse"))).toBe("—");
+  const lepaskan = tahanMuat(mockGet, "/sample-orders/desk");
   await klik("release-confirm-submit");
   expect(mockPost).toHaveBeenCalledWith("/api/sample-orders/sos1/confirm");
-  expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ title: "KSC/SOS-1 diteruskan ke gudang, 1 tugas potong lahir." }));
+  expect(q("release-confirm")).toBeNull();   // form hilang sesudah berhasil
+  await lepaskan();
+  expect(teks(q("sample-desk-kabar"))).toContain("KSC/SOS-1 diteruskan ke gudang, 1 tugas potong dibuat.");
 });
 
 test("orderLinesOf dari items pesanan", () => {

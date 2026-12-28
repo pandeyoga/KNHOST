@@ -16,6 +16,8 @@ garis dasar, jadi satu pelanggaran = merah:
   grafik    recharts hanya di components/Grafik.jsx; layar memberi angka dan nama, bukan sumbu, tooltip, dan warna
   jendela   cangkang jendela memakai kepala bersama; `DetailModal` tanpa `framed` hanya untuk panel terdaftar yang memakai kepala itu
   hp        kepala layar HP memakai token yang sama dengan kepala tabel
+  gaya      fitur tidak punya berkas gaya sendiri: `.css` di features/ = merah. Dulu dua fitur memilikinya dan keduanya tertinggal dari
+            rancangan (28 Des; Produk & Varian selesai di PRODUK-1, Tanya KN menunggu giliran)
 
 Pengecualian ditulis di bawah beserta alasannya. Ukuran nyata di peramban: scripts/ui/ukur_bentuk.js.
 
@@ -51,6 +53,8 @@ PANEL = {
 }
 CANGKANG = ["components/FormModal.jsx", "components/DetailModal.jsx", "components/ConfirmModal.jsx", "components/DetailPopup.jsx",
             "components/DetailDrawer.jsx", "components/ui/dialog.jsx"]
+# Berkas gaya milik fitur yang masih menunggu dipindahkan. Daftar ini hanya boleh berkurang.
+GAYA_FITUR = {"features/tanya/tanya.css"}
 RUMAH_KEPALA = "components.css"
 RUMAH_GRAFIK = "components/Grafik.jsx"
 
@@ -139,6 +143,11 @@ def periksa_palet(text: str) -> list:
             if n != "--radius" and not re.fullmatch(r"var\(--kn-[\w-]+\)", v.strip())]
 
 
+def periksa_gaya_fitur(berkas) -> list:
+    return [f"{rel} — [gaya] fitur punya berkas gaya sendiri; pakai komponen bersama, token, atau styles/components.css"
+            for rel in sorted(berkas) if rel.startswith("features/") and rel not in GAYA_FITUR]
+
+
 def main() -> int:
     g = Guard("INV-UI-18", "satu bentuk untuk semua layar, jendela, dan HP")
     n = 0
@@ -169,7 +178,9 @@ def main() -> int:
     hp = re.sub(r"/\*.*?\*/", " ", baca("styles/mobile.css"), flags=re.S)
     if not any("var(--kn-head)" in isi for sel, isi in RE_BLOK.findall(hp) if ".m-appbar" in sel and ".topbar" in sel):
         g.add("styles/mobile.css — [hp] kepala layar HP tidak memakai var(--kn-head)")
-    g.bump(n + 2)
+    for x in periksa_gaya_fitur(f.relative_to(SRC).as_posix() for f in SRC.rglob("*.css")):
+        g.add(x)
+    g.bump(n + 3)
     return g.finish()
 
 
@@ -194,6 +205,8 @@ def self_test() -> int:
     cek("input biasa = hijau", not ada('<input placeholder="Nomor surat jalan" />', "[cari]"))
     cek("recharts di layar = merah", ada('import { Bar } from "recharts";', "[grafik]"))
     cek("recharts di Grafik.jsx = hijau", not ada('import { Bar } from "recharts";', "[grafik]", "components/Grafik.jsx"))
+    cek("berkas gaya baru di features/ = merah", len(periksa_gaya_fitur(["features/catalog/catalog.css", "styles/components.css"])) == 1)
+    cek("berkas gaya yang masih menunggu = hijau", periksa_gaya_fitur(sorted(GAYA_FITUR)) == [])
     cek("SearchInput = hijau", not ada("<SearchInput value={q} />", "[cari]"))
     cek("rincian tanpa framed = merah", ada('<DetailModal onClose={() => x()} label="A">', "[jendela]"))
     cek("rincian framed = hijau", not ada('<DetailModal onClose={() => x()} framed label="A">', "[jendela]"))

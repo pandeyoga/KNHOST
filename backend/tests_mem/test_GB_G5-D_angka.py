@@ -71,9 +71,9 @@ async def test_stok_diam_hutang_dan_penerimaan_belum_ditagih_lengkap(isi, klien,
         return r.json()
     d = await ambil("/reports/stock-aging", days_threshold=30, page=1, page_size=10, q="AKG-")
     assert d["total"] == N and len(d["items"]) == 10
-    d = await ambil("/purchase-orders/payables/summary")
-    assert next(s for s in d["by_supplier"] if s["supplier_id"] == "sup_ak") == {
-        "supplier_id": "sup_ak", "supplier_name": "Pemasok Angka", "outstanding": 1000.0 * N, "po_count": N}
+    d = await ambil("/vendor-bills/payables/by-supplier")   # Hutang per Pemasok; ringkasan hutang per PO yang lama ditutup PP-02
+    baris = next(s for s in d["rows"] if s["supplier_id"] == "sup_ak")
+    assert (baris["outstanding"], baris["bill_count"]) == (1000.0 * N, N)
     from services.contra_bon_service import billable_bills, unbilled_receipts
     d = await unbilled_receipts(supplier_id="sup_ak")
     assert (d["po_count"], d["total_value"]) == (N, 600.0 * N)   # diterima 10, ditagih 4 @ 100

@@ -6825,29 +6825,6 @@ async def seed_rnd():
     except Exception as _e:  # noqa: BLE001
         print(f"  [warn] seed desain R&D dilewati: {_e}")
 
-    # ── 1b. Rating demo desain (bintang 1–5) supaya kartu "Rating Desain" terisi ──
-    # Idempotent: `set_rating` meng-upsert 1 nilai per penilai, jadi re-run tidak
-    # menggandakan. Dua penilai (admin + manager) agar rata-rata terlihat nyata.
-    try:
-        admin_u = await db.users.find_one({"email": "admin@kainnusantara.id"},
-                                          {"_id": 0, "id": 1, "name": 1})
-        mgr_u = await db.users.find_one({"email": "manager@kainnusantara.id"},
-                                        {"_id": 0, "id": 1, "name": 1})
-        raters = [(admin_u, [5, 4, 5]), (mgr_u, [4, 3, 5])]
-        designs = await db.design_gallery.find(
-            {"entity_id": ent}, {"_id": 0, "id": 1}).sort("created_at", 1).to_list(50)
-        rated = 0
-        for u, pattern in raters:
-            if not u:
-                continue
-            for i, dsg in enumerate(designs):
-                await _dg.set_rating(dsg["id"], u["id"], u.get("name", ""),
-                                     pattern[i % len(pattern)])
-                rated += 1
-        print(f"   · rating demo desain: {rated} nilai pada {len(designs)} desain")
-    except Exception as _e:  # noqa: BLE001
-        print(f"  [warn] seed rating desain dilewati: {_e}")
-
     color = await db.color_library.find_one({"status": "active"}, {"_id": 0})
     color_id = (color or {}).get("id", "")
 

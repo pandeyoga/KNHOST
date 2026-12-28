@@ -53,12 +53,12 @@ async def test_G3C_FX_I4_U1_override_non_harga_boleh(klien, db, kepala_admin, ak
     sid = await _so(db)
     from services.book_date import tanggal_buku
     kirim = (dt.date.fromisoformat(tanggal_buku()) + dt.timedelta(days=5)).isoformat()   # tanggal lampau ditolak server
-    r = await klien.post(f"/api/sales-orders/{sid}/override", headers=h,
+    r = await klien.post(f"/api/sales-orders/{sid}/changes", headers=h,
                          json={"header": {"notes": "Kirim pagi, hubungi PIC dulu", "delivery_date": kirim},
                                "note": "koreksi catatan kirim"})
     assert r.status_code == 200, r.text
     assert {c["field"] for c in r.json()["changes"]} >= {"notes", "delivery_date"}
-    assert r.json()["price_amendment"] is None
+    assert r.json()["status"] == "auto_applied" and not r.json().get("approval_permission")
     doc = await db.sales_orders.find_one({"id": sid}, {"_id": 0})
     assert doc["notes"] == "Kirim pagi, hubungi PIC dulu" and doc["items"][0]["price"] == 555_000.0
     sm = (await klien.get(f"/api/access/roles/{rid}/summary", headers=kepala_admin)).json()
@@ -71,7 +71,7 @@ async def test_G3C_FX_I4_U2_ubah_harga_ditolak_berkalimat(klien, db, kepala_admi
     rid = await _peran_tanpa_harga(klien, kepala_admin, f"AS tanpa harga I4 U2 {list(baris)[0]}")
     h = await sesi(await akun(rid, entitas=(KSC,)), entitas=KSC)
     sid = await _so(db)
-    r = await klien.post(f"/api/sales-orders/{sid}/override", headers=h,
+    r = await klien.post(f"/api/sales-orders/{sid}/changes", headers=h,
                          json={"lines": [{"product_id": "prd_fxi4", **baris}], "note": "uji ubah harga I-4"})
     assert r.status_code == 403, r.text
     assert "Visibilitas Nominal" in r.json()["detail"] and "harga" in r.json()["detail"]
@@ -82,10 +82,10 @@ async def test_G3C_FX_I4_U2_ubah_harga_ditolak_berkalimat(klien, db, kepala_admi
 async def test_G3C_FX_I4_U3_pemegang_harga_tetap_bisa_mengusulkan(klien, db, akun, sesi):
     h = await sesi(await akun("sales_admin", entitas=(KSC,)), entitas=KSC)
     sid = await _so(db)
-    r = await klien.post(f"/api/sales-orders/{sid}/override", headers=h,
+    r = await klien.post(f"/api/sales-orders/{sid}/changes", headers=h,
                          json={"lines": [{"product_id": "prd_fxi4", "price": 500_000}], "note": "uji usul harga I-4"})
     assert r.status_code == 200, r.text
-    assert r.json()["price_amendment"], "usul harga lahir menunggu pemegang order.approve_price_edit"
+    assert r.json()["status"] == "pending_approval" and r.json()["approval_permission"], "usul harga lahir menunggu pemegang order.approve_price_edit"
 
 
 def test_G3C_FX_I4_U4_override_bukan_prasyarat():

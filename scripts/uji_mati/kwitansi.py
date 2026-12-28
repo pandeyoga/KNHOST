@@ -19,7 +19,7 @@ def _saldo():
 def pesanan():
     r = roll_bebas(1)
     so = wajib(post("/sales-orders", badan_so(r)), "so")
-    wajib(post(f"/sales-orders/{so['id']}/confirm"), "konfirmasi") if so.get("status") == "approved" else None
+    wajib(post(f"/sales-orders/{so['id']}/review-release", {}), "lepas ke gudang") if so.get("status") == "approved" else None
     return {"so": so["id"], "gt": round(float(so["grand_total"]), 2), "roll": r[0]["id"], "awal": _saldo(), "t": time.time_ns(), "je0": mdb.journal_entries.count_documents({})}
 
 

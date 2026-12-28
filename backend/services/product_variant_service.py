@@ -45,6 +45,9 @@ def variant_label(attrs):
 async def ensure_indexes():
     await db.products.create_index("sku", unique=True, name="uniq_sku")
     await db.product_templates.create_index("id", unique=True, name="catalog_parent_id")
+    # VP-1 — satu kode artikel pendek = satu artikel (`kode_baru` hanya ada di artikel berkode pendek).
+    await db.product_templates.create_index("sku_prefix", unique=True, partialFilterExpression={"kode_baru": True}, name="uq_kode_artikel")
+    await db.products.create_index("kelompok_jual", partialFilterExpression={"kelompok_jual": {"$type": "string"}}, name="ix_kelompok_jual")
     await db.products.create_index([("template_id", 1), ("variant_key", 1)], unique=True,
                                   partialFilterExpression={"catalog_version": 2}, name="catalog_combination_v2")
 
@@ -118,9 +121,13 @@ async def prepare(product, actor="System", *, allow_orphan_repair=False, opsi_ba
         base_fabric.inherit(product, parent)
     if parent.get("design_id") and not product.get("design_id"):
         product["design_id"] = parent["design_id"]   # UAT 24 Okt (P1.2/P6.1) — desain induk diwarisi varian
+    from services import varian_pemasok_service as vps
     if not parent.get("axes"):
         product["variant_attrs"] = variant_attrs(product)
-        product["variant_options"] = {}
+        product["variant_options"] = {k: v for k, v in (product.get("variant_options") or {}).items() if k == vps.SUMBU_PEMASOK} \
+            if vps.pemasok_di_varian(parent) else {}
+    if vps.pemasok_di_varian(parent):   # VP-1 — pemasok varian dipasang sebelum kombinasinya dihitung
+        await vps.siapkan(parent, product)
     try:
         catalog_rules.combination(parent, product)
     except ValueError as exc:
@@ -175,7 +182,9 @@ def _jaga_identitas_kode(doc, parent, existing):
 
 async def periksa_ubahan(product, existing):
     """G2-D — pemeriksaan `save_product` atas ubahan SKU yang sudah ada TANPA menulis (pratinjau impor) → dokumen jadinya."""
+    from services import varian_pemasok_service as vps
     doc = dict(product)
+    vps.bawa(doc, existing)
     if existing.get("saga_lock"):
         raise HTTPException(409, "SKU sedang diproses. Tunggu sebelum mengubah identitasnya.")
     for field in ("price", "harga_pokok", "gramasi", "lebar", "kg_per_meter"):
@@ -189,8 +198,10 @@ async def periksa_ubahan(product, existing):
 
 
 async def save_product(product, *, actor="System", existing=None, entity_id="", strict=True):
+    from services import varian_pemasok_service as vps
     doc = dict(product)
     doc.pop("_id", None); doc.pop("saga_lock", None)
+    vps.bawa(doc, existing)
     if not doc.get("id"):
         doc["id"] = new_id("prod")
     if not doc.get("lifecycle"):
@@ -232,6 +243,8 @@ async def save_product(product, *, actor="System", existing=None, entity_id="", 
         kode_baru = not existing and pts.induk_kode_baru(parent)
         if kode_baru:
             doc.update(pts.warisan_kode(parent))
+            if vps.pemasok_di_varian(parent):
+                await vps.daftarkan(parent, doc)
             await pts.tetapkan_kode_varian(parent, [doc])
         if doc.get("sku") and (not existing or existing.get("sku") != doc.get("sku")):
             # KODE (Task 4) — kode lama produk yang sudah diganti kodenya tetap menunjuk produk itu (cari/lookup/impor):
@@ -315,7 +328,8 @@ async def family_summary(template_id, actor, ctx, manage=False):
     segs = await _sf.segments(ids)
     owners = set(resolve_scope_ids(ctx))
     loc = getattr(ctx, "warehouse_ids", None)
-    figs = await _sf.figures_for(ids, await _sf.viewer_scope(ctx), segs)
+    scope = await _sf.viewer_scope(ctx)
+    figs = await _sf.angka_artikel(ids, scope, segs)
     rows = []
     for v in variants:
         mine = [x for x in segs if x["product_id"] == v["id"] and x["owner_entity_id"] in owners
@@ -346,6 +360,6 @@ async def family_summary(template_id, actor, ctx, manage=False):
             hpp_qty += float(w["qty_costed"])
     family_hpp = round(hpp_val / hpp_qty, 2) if hpp_qty > 0 else None
     # Quantity totals must never add kg and meter. Family base_unit is enforced.
-    return {"template": tpl, "variants": rows, "totals": {"variants": len(rows), "available": round(sum(v['available'] for v in rows), 2), "reserved": round(sum(v['reserved'] for v in rows), 2), "rolls": sum(v['rolls'] for v in rows),
+    return {"template": tpl, "variants": rows, "scope": _sf.scope_public(scope), "totals": {"variants": len(rows), "available": round(sum(v['available'] for v in rows), 2), "reserved": round(sum(v['reserved'] for v in rows), 2), "rolls": sum(v['rolls'] for v in rows),
                                                          "hpp": family_hpp, "hpp_source": "roll" if family_hpp is not None else "none",
                                                          "hpp_qty_costed": round(hpp_qty, 2)}}

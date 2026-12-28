@@ -93,7 +93,7 @@ def _create_order(hdr, qty=QTY):
     oid = o.get("id") or o.get("order", {}).get("id")
     assert oid, o
     db.sales_orders.update_one({"id": oid}, {"$set": {"notes": TAG, "_test_iter299": True}})
-    for path in (f"/sales-orders/{oid}/verify", f"/sales-orders/{oid}/confirm"):
+    for path in (f"/sales-orders/{oid}/review-release",):
         rr = requests.post(f"{BASE}{path}", headers=hdr, json={}, timeout=120)
         assert rr.status_code in (200, 201), f"{path} -> {rr.status_code}: {rr.text[:400]}"
     fresh = db.sales_orders.find_one({"id": oid}, {"_id": 0})
@@ -258,8 +258,8 @@ class TestClosingShipment:
     def test_11_journey_full_and_idempotent(self, hdr):
         oid = STATE["oid"]
         for i in range(2):
-            s = requests.post(f"{BASE}/gl/sync", headers=hdr, json={}, timeout=180)
-            assert s.status_code in (200, 201), f"gl/sync -> {s.status_code}: {s.text[:300]}"
+            from isi_ulang_jurnal_uji import isi_ulang
+            isi_ulang()
             r = requests.get(f"{BASE}/sales-orders/{oid}/journey", headers=hdr, timeout=60)
             assert r.status_code == 200, r.text[:300]
             j = r.json()

@@ -104,11 +104,11 @@ async def test_harga_yang_diubah_atau_dinonaktifkan_sesudah_diajukan(toko):
     awal = await toko.tetapkan(62_000)
     await toko.impor("HRG-1;x;43.333;;;")
     [p] = await toko.menunggu()
-    r = await toko.klien.patch(f"/api/customer-prices/{awal['id']}", headers=toko.h1, json={"sell_price": 65_000, "dilihat": {"sell_price": 62_000}})
-    assert r.status_code == 200, r.text
+    baru = await toko.tetapkan(65_000)   # harga baru = baris baru (menimpa baris lama ditutup PP-02)
     r = await toko.putus(p["id"])
     assert r.status_code == 409 and "Rp 62.000" in r.json()["detail"] and "Rp 65.000" in r.json()["detail"]
-    assert (await toko.klien.delete(f"/api/customer-prices/{awal['id']}", headers=toko.h1)).status_code == 200
+    for harga in (baru, awal):
+        assert (await toko.klien.delete(f"/api/customer-prices/{harga['id']}", headers=toko.h1)).status_code == 200
     r = await toko.putus(p["id"])
     assert r.status_code == 409 and "tidak ada harga pelanggan" in r.json()["detail"]
 
@@ -118,8 +118,7 @@ async def test_yang_tidak_diubah_siapa_pun_tetap_bisa_disetujui(toko):
     awal = await toko.tetapkan(62_000)
     await toko.impor("HRG-1;x;43.333;;;")
     [p] = await toko.menunggu()
-    await toko.klien.patch(f"/api/customer-prices/{awal['id']}", headers=toko.h1, json={"note": "catatan"})
-    await toko.db.customer_prices.update_one({"id": awal["id"]}, {"$set": {"valid_until": now_iso()}})
+    await toko.db.customer_prices.update_one({"id": awal["id"]}, {"$set": {"note": "catatan", "updated_at": now_iso(), "valid_until": now_iso()}})
     assert (await toko.putus(p["id"])).status_code == 200
     assert await toko.berlaku() == 43_333
 

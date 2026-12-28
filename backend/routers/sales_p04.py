@@ -21,7 +21,9 @@ async def keep_pending(request: Request, entity_id: Optional[str] = None) -> Dic
     from services import sales_ownership
     scope = sales_ownership.apply_scope(resolve_list_scope("sales_orders", {}, ctx, entity_id), actor)
     eff = entity_id or getattr(ctx, "active_entity_id", "") or ""
-    return await svc.keep_pending(scope, eff if eff != "all" else "")
+    eff = eff if eff != "all" else ""
+    from services.so_release_service import wewenang_periksa
+    return {**await svc.keep_pending(scope, eff), "wewenang": await wewenang_periksa({"entity_id": eff}, actor)}   # PP-02 — "lepas ke gudang"
 
 
 async def _customer(customer_id: str, request: Request) -> Dict[str, Any]:

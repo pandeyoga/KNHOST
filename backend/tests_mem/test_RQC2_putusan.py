@@ -18,6 +18,7 @@ import pytest
 
 from pembantu import pt_uji
 from pembantu_rqc import KSC, buat_qc2, dunia_rqc, matikan_qc2, nyalakan_qc2, setujui
+from pembantu_rqc_qc import isi_baris, spk_retur, tugaskan
 
 #: id retur yang dipakai uji lanjutan (U5, U6, U8 ← U1, U4)
 BAG: Dict[str, str] = {}
@@ -145,11 +146,9 @@ async def test_RQC2_U6_jalur_lama_tertutup_untuk_qc2(klien, kepala_admin, db):
     rid = BAG["ret_U1"]
     nomor = (await db.sales_returns.find_one({"id": rid}))["number"]
     uang = "uang diproses di Penyelesaian per roll (Finance)"
-    qc = "QC diisi di SPK QC retur Rancamalang"
     kirim = "pengiriman lewat Kiriman ke Rancamalang"
     nasib = "lepas karantina lewat Terapkan nasib di panel Nasib barang sesudah QC Rancamalang"
     kasus = [("post", "settle", {"outcome": "refund"}, uang), ("post", "settle-preview", {"outcome": "refund"}, uang),
-             ("post", "inspect/start", None, qc), ("post", "inspect/complete", {}, qc),
              ("post", "quarantine/release", {}, nasib), ("put", "return-shipment", {"method": "pickup_fleet"}, kirim),
              ("post", "milestone", {"milestone": "goods_arrived"}, kirim)]
     for cara, jalur, badan, petunjuk in kasus:
@@ -157,6 +156,9 @@ async def test_RQC2_U6_jalur_lama_tertutup_untuk_qc2(klien, kepala_admin, db):
                                         **({"json": badan} if badan is not None else {}))
         assert r.status_code == 409 and galat(r) == {
             "code": "ALUR_QC2_JALUR_LAIN", "message": JALUR_LAIN.format(nomor=nomor, petunjuk=petunjuk)}, (jalur, r.text)
+    for jalur in ("inspect/start", "inspect/complete"):   # PP-02 — QC di dokumen retur ditutup untuk semua retur; hanya SPK Inspeksi
+        r = await klien.post(f"/api/sales-returns/{rid}/{jalur}", headers=kepala_admin, json={})
+        assert r.status_code == 410 and "SPK Inspeksi" in r.json()["detail"], r.text
     doc = await db.sales_returns.find_one({"id": rid}, {"_id": 0})
     assert doc["status"] == "approved" and not doc.get("goods_arrived_at") and not doc.get("return_shipment"), doc
 
@@ -184,7 +186,14 @@ async def test_RQC2_U7_retur_lama_tidak_berubah(klien, kepala_admin, db, dunia):
         "Keputusan akhir (refund / saldo pelanggan / nego) baru bisa diambil sesudah QC selesai. "
         "Status retur sekarang: approved."), r.text
     r = await klien.post(f"/api/sales-returns/{rid}/inspect/start", headers=kepala_admin)
-    assert r.status_code == 400 and r.json()["detail"].startswith("Scan terima barang retur dulu"), r.text
+    assert r.status_code == 410, r.text   # PP-02 — diperiksa lewat SPK; SPK-nya menolak selama barangnya belum diterima
+    spk = await spk_retur(rid)
+    from services.entity_lifecycle_service import invalidate_status_cache
+    invalidate_status_cache()   # PT uji baru lahir; daftar status PT di memori belum mengenalnya
+    di_pt = {**kepala_admin, "X-Entity-Id": eid}
+    await tugaskan(klien, di_pt, spk["id"])
+    r = await isi_baris(klien, di_pt, spk["id"], r1["id"], grade="A")
+    assert r.status_code == 400 and "terima" in r.text, r.text
     assert qflow.tolak_jalur_lama(doc, qflow.PETUNJUK_UANG) is None
     biaya = await rl.save(doc, [{"type": "qc_trip", "mode": "own_fleet", "bearer": "company", "amount": 0}],
                           {"name": "uji"}, True)

@@ -4,17 +4,17 @@
  * Baris antrean melompat ke layar penanganannya lewat `onOpenDocument` (navigasi + auto-buka);
  * aksi `create_delivery` (Admin Gudang) membuka Logistik dengan SJ terpilih — jembatan WMS→Logistik.
  *
- * Meja gelombang 1 (spek 2026-11-25 §5.1): kerangka bersama `DeskFrame` — satu kepala (judul halaman + ikon ? berisi
- * penjelasan meja & "Bukan wewenang meja ini"), tab Antrean (kartu ukuran tetap, berisi paling mendesak dulu) | Pantau
- * (Pelacak SO bila berizin `order.view`; Meja Gudang + kartu retur internal). Kartu angka & kotak "Paling lama
- * menunggu" dihapus — urutan kartu sudah menaruh antrean tertua di depan.
+ * Meja MD dan Meja Gudang memakai susunan Meja Peran (`meja/MejaKerja`, T-08/U12/U13): semua antrean, isinya, rincian dan tombolnya. Tab Pantau:
+ * Pelacak SO bila berizin `order.view`; Meja Gudang + kartu retur internal. Kotak Kerja menggambar daftarnya sendiri (`gambar`).
  *
  * Meja gelombang 3 — aksi di tempat ditukar menurut izin di SATU sumber (`roleDeskActions.js`); `onAction` di sini
  * memilih penangannya per `action_kind` (satu switch).
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import { ClipboardCheck, PackageSearch, Palette, ShoppingCart, Truck, Boxes } from "lucide-react";
 import EmptyState from "../../components/EmptyState";
 import ErrorNotice from "../../components/ErrorNotice";
+import { lokasiDipilih } from "../../components/LocationScopeBar";
 import { can } from "../../config/roles";
 import axios, { API } from "../../services/apiClient";
 import DetailModal from "../../components/DetailModal";
@@ -37,7 +37,6 @@ import {
   JUDUL_TRANSFER_DISETUJUI, JUDUL_TRANSFER_DITOLAK, perluAlasanAturan, setujuiTransfer, tolakTransfer,
 } from "../wms/transfer/transferDecision";
 import { askReason } from "../../services/confirmService";
-import DeskQueueCard, { DeskQueueCardSkeleton } from "../sales_admin/DeskQueueCard";
 import SoTrackerCard from "../sales_admin/SoTrackerCard";
 import ReturnDeskSummaryCard, { returnSummaryHasContent, useReturnDeskSummary } from "../home/ReturnDeskSummaryCard";
 import { splitPantau } from "../sales_admin/deskQueueOrder";
@@ -46,19 +45,44 @@ import { resolveView } from "../../utils/viewAlias";
 import { humanizeQueueRows } from "./deskText";
 import { dedupeTurnQueue } from "./deskDedupe";
 import { openLogistics } from "../logistics/logisticsDeepLink";
-import DeskFrame, { DESK_GRID_CLASS } from "./DeskFrame";
-import DeskQueueGrid from "./DeskQueueGrid";
+import DeskFrame from "./DeskFrame";
+import { IsiRincian } from "./DeskRowDetail";
 import { markDeskReturn } from "./deskSession";
+import MejaKerja from "./meja/MejaKerja";
+import MejaMemuat from "./meja/MejaMemuat";
+import { susunAksi } from "./meja/aksiMeja";
+import { Blok } from "./meja/bagianKerja";
+import useMeja from "./meja/useMeja";
 import { permsOf } from "./deskPerms";
 import { approvalItemOf, approvalMetaOf, inPlaceRoleDesk, prApprovalItemOf, roleDeskQueues } from "./roleDeskActions";
 
 const DESKS = {
   md: {
     title: "Meja MD", load: mdDesk, testPrefix: "md-desk",
+    topik: ["design-requests", "rnd", "purchase-requisitions", "purchase-orders", "makloon-orders", "special-orders", "inspections", "approvals"],
+    kosong: {
+      teks: "Tidak ada permintaan, bahan, atau order makloon yang menunggu Anda. Pekerjaan baru muncul di sini sendiri.",
+      lanjut: [
+        { id: "desain", view: "design-requests", ikon: Palette, nama: "Permintaan desain", ket: "Buat permintaan baru atau lihat yang sudah selesai" },
+        { id: "saran-beli", view: "reorder", ikon: ShoppingCart, nama: "Saran beli", ket: "Bahan yang stoknya menipis" },
+        { id: "mitra", view: "makloon-wip", ikon: PackageSearch, nama: "Stok di mitra", ket: "Kain yang sedang dikerjakan mitra makloon" },
+        { id: "sample", view: "rnd-samples", ikon: ClipboardCheck, nama: "Sample R&D", ket: "Putaran sample dan labdip" },
+      ],
+    },
     intro: <>Pengembangan produk dari satu meja: <b>permintaan desain</b> (setujui · tugaskan · putuskan), <b>sample &amp; labdip</b> per putaran, <b>PR &amp; PO bahan</b>, <b>SPK makloon</b> (berjalan &amp; menunggu faktur mitra), dan SPK inspeksi yang belum punya acuan sample.</>,
   },
   warehouse_admin: {
-    title: "Meja Gudang", load: warehouseAdminDesk, testPrefix: "wh-desk", returns: true,
+    title: "Meja Gudang", load: warehouseAdminDesk, testPrefix: "wh-desk", returns: true, lintasPt: true,
+    topik: ["wms", "transfers", "cycle-count", "logistics", "sales-returns", "inspections", "inbound"],
+    kosong: {
+      teks: "Tidak ada barang yang menunggu dikirim, diterima, atau diperiksa. Pekerjaan baru muncul di sini sendiri.",
+      lanjut: [
+        { id: "datang", view: "goods-receipts", ikon: PackageSearch, nama: "Barang masuk", ket: "Lihat kedatangan dan PO yang akan tiba" },
+        { id: "keluar", view: "wms-outbound", ikon: Truck, nama: "Barang keluar", ket: "Lihat pengambilan dan muatan hari ini" },
+        { id: "opname", view: "operations", ikon: ClipboardCheck, nama: "Opname dan pindah gudang", ket: "Hitung stok atau susun perpindahan" },
+        { id: "stok", view: "inventory-board", ikon: Boxes, nama: "Status stok", ket: "Periksa stok per gudang" },
+      ],
+    },
     intro: <>Memimpin operasi gudang: <b>SJ yang sudah diberangkatkan tetapi belum diangkut logistik</b>, tugas outbound, PO menunggu penerimaan, SPK belum ditugaskan, persetujuan opname/transfer, dan pengiriman gagal/belum ditutup.</>,
   },
   // U-2 (2026-09) — satu meja untuk 6 peran tersisa; G8-B — layarnya `features/kerja/KotakKerjaView` (prop `gambar`).
@@ -68,23 +92,26 @@ const DESKS = {
   },
 };
 
-// MD · Gudang · Meja Saya: aksi pindah layar (pop-up rincian dulu), kecuali yang ditukar `roleDeskActions` (di tempat).
+/** Aksi yang membuka jendela kerja bertahap: satu jendela bisa berisi beberapa simpanan. */
+const BERTAHAP = ["work_design", "work_sample", "open_delivery", "assign_inspection"];
 
 /**
+ * `bukaBaris(row, queue)` = aplikasi HP: tujuan "pindah layar" diganti layar HP-nya, juga desain dan sample yang di komputer berupa jendela.
  * G8-B — `muat(params)` mengganti pemuat datanya (gandaan sudah digabung servernya) dan `gambar({ data, queues, loading, onAction, navigate, bolehBukaPenuh, tracker,
  * reload })` mengganti kerangka kartunya; seluruh dialog dan aksi baris di bawah tetap satu (dipakai Kotak Kerja).
  */
-export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "all", onOpenDocument, muat, gambar }) {
+export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "all", onOpenDocument, muat, gambar, bukaBaris, atas }) {
   const cfg = DESKS[desk] || DESKS.md;
   const ambil = muat || cfg.load;
   const deskKey = DESKS[desk] ? desk : "md";
   const p = cfg.testPrefix;
   const perms = permsOf(currentUser);
+  // Pilihan yang tersimpan milik PT ini, dan di Meja Gudang milik gudang yang dipilih: ganti gudang bukan "pekerjaannya sudah tidak ada".
+  const lingkup = cfg.lintasPt ? `${selectedEntity}|${lokasiDipilih()}` : selectedEntity;
   const { go, canOpen, previewsEnabled } = useAppNav();
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [tick, setTick] = useState(0);
+  const { data, loading, error, setError, muat: load, muatDiam, selesai, proses, pakai, onAktif, tick: tickMeja } = useMeja({ ambil, selectedEntity, galatMuat: `Gagal memuat ${cfg.title}.`, topik: cfg.topik, lintasPt: cfg.lintasPt });
+  const [tickSendiri, setTick] = useState(0);
+  const tick = tickMeja + tickSendiri;
   const [spk, setSpk] = useState(null);   // { row, meta } — pembuatan SPK QC dari baris "Pesanan minta QC"
   const [decide, setDecide] = useState(null);   // { item, row, queue } — keputusan persetujuan di tempat
   // Meja MD & desainer (Tugas 6): panel desain / sample R&D di DetailModal, keputusan PR lewat MyApprovalDecisionModal.
@@ -98,25 +125,20 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
   // diabaikan selama yang pertama berjalan (dulu dua GET + dua konfirmasi mengantre; POST kedua berujung 400).
   const transferBerjalan = useRef(new Set());
 
-  const load = useCallback(async ({ quiet = false } = {}) => {
-    if (!quiet) setLoading(true);
-    try {
-      const params = {};
-      if (selectedEntity && selectedEntity !== "all") params.entity_id = selectedEntity;
-      setData(await ambil(params)); setError("");
-    } catch (e) { setError(apiErrorText(e, `Gagal memuat ${cfg.title}.`)); }
-    finally { if (!quiet) setLoading(false); }
-  }, [selectedEntity, cfg, ambil]);
-
-  useEffect(() => { load(); }, [load]);
+  /** Pekerjaan selesai: di Meja Peran kabarnya di panel lalu yang berikutnya terbuka; di Kotak Kerja (`gambar`) sebuah toast. */
+  const beres = (pesan, row, queue) => {
+    if (!gambar && row) { selesai(pesan, row, queue); return; }
+    toast({ title: pesan });
+    load({ quiet: true });
+  };
 
   const open = (link) => { markDeskReturn(deskKey); onOpenDocument?.(link); };
 
-  async function startSpk(shown) {
+  async function startSpk(shown, queue) {
     const row = shown?._raw || shown;
     try {
       const meta = await inspectionsMeta(selectedEntity);
-      setSpk({ row, meta });
+      setSpk({ row, meta, shown, queue });
     } catch (e) {
       setError(apiErrorText(e, "Gagal membuka pembuatan SPK QC."));
     }
@@ -156,12 +178,22 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
   }
 
   /** `approve_pr` / `reject_pr`: dialog keputusan Matriks Persetujuan (tahap `purchase_request`). */
-  function startPrDecide(shown, action) {
+  function startPrDecide(shown, action, queue) {
     const row = shown?._raw || shown;
     rememberRowEntity(row);
-    setPrDecide({ item: prApprovalItemOf(row), action });
+    setPrDecide({ item: prApprovalItemOf(row), action, shown, queue });
   }
   const reloadQuiet = () => load({ quiet: true });
+  // Pekerjaan bertahap (desain, sample, pengiriman, SPK) dikerjakan di jendelanya. Ditutup sesudah ada yang berubah = simpanan orang ini: bila
+  // barisnya sudah tidak ada, meja lanjut ke berikutnya; bila masih ada, tetap di sana dengan data baru.
+  const jendela = useRef(null);
+  const berubah = () => { if (jendela.current) jendela.current.berubah = true; reloadQuiet(); };
+  const tutupJendela = () => {
+    const j = jendela.current; jendela.current = null;
+    const nama = j?.row?.number || j?.row?.title || "Pekerjaan";
+    if (!gambar && j?.berubah) selesai(`${nama} selesai.`, j.row, j.queue, { tetap: true, teksTetap: `${nama} diperbarui.` });
+    else reloadQuiet();
+  };
   // ── Meja Gudang (Tugas 5) ───────────────────────────────────────────────────────────────────────────────────────
   /** Galat server → bilah galat meja + muat ulang (dokumen mungkin sudah diputus/berubah orang lain). */
   const gagalGudang = (e, fallback) => {
@@ -170,7 +202,7 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
   };
 
   /** Setujui/Tolak transfer: objek penuh dari `GET /transfers/{id}`, lalu fungsi yang sama dengan layar Transfer. */
-  async function startTransfer(shown, tolak) {
+  async function startTransfer(shown, tolak, queue) {
     const row = shown?._raw || shown;
     if (transferBerjalan.current.has(row.ref_id)) return;
     transferBerjalan.current.add(row.ref_id);
@@ -197,8 +229,10 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
         msg = await setujuiTransfer(t, currentUser, alasan);
       }
       if (msg === null) return;
-      toast({ title: tolak ? JUDUL_TRANSFER_DITOLAK : JUDUL_TRANSFER_DISETUJUI, description: msg });
-      load({ quiet: true });
+      if (gambar) {
+        toast({ title: tolak ? JUDUL_TRANSFER_DITOLAK : JUDUL_TRANSFER_DISETUJUI, description: msg });
+        load({ quiet: true });
+      } else beres(`${shown.number || t.code || "Transfer"} ${tolak ? "ditolak" : "disetujui"}.`, shown, queue);
     } catch (e) {
       // Galat tetap di bilah galat meja (konfirmasi/alasan sudah tertutup saat POST berjalan; `ErrorNotice` menggulir dirinya).
       gagalGudang(e, tolak ? "Gagal menolak transfer." : "Gagal menyetujui transfer.");
@@ -208,10 +242,10 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
   }
 
   /** Buat pengiriman: `DeliveryCreateModal` dengan SJ baris terpilih (PT dokumen lewat `entity_id`). */
-  function startBuatPengiriman(shown) {
+  function startBuatPengiriman(shown, queue) {
     const row = shown?._raw || shown;
     rememberRowEntity(row);
-    setGudang({ kind: "delivery_create", row });
+    setGudang({ kind: "delivery_create", row, shown, queue });
   }
 
   /** Rincian pengiriman; `canManage`/`canUpdate`/`canOpenOrder` dari izin, rumus sama dengan `LogisticsView`. */
@@ -236,16 +270,19 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
 
   /** Aksi baris: satu pilihan per `action_kind` (jenisnya ditukar `roleDeskActions`); selain itu pindah layar. */
   function onAction(shown, queue) {
-    switch ((shown?._raw || shown)?.action_kind) {
-      case "create_qc_spk": startSpk(shown); break;
+    const jenis = (shown?._raw || shown)?.action_kind;
+    if (BERTAHAP.includes(jenis)) jendela.current = { row: shown, queue, berubah: false };
+    if (bukaBaris && ["work_design", "work_sample"].includes(jenis)) { bukaBaris(shown?._raw || shown, queue); return; }
+    switch (jenis) {
+      case "create_qc_spk": startSpk(shown, queue); break;
       case "decide_approval": startDecide(shown, queue); break;
       case "work_design": startDesign(shown); break;
       case "work_sample": startSample(shown); break;
-      case "approve_pr": startPrDecide(shown, "approve"); break;
-      case "reject_pr": startPrDecide(shown, "reject"); break;
-      case "approve_transfer": startTransfer(shown, false); break;
-      case "reject_transfer": startTransfer(shown, true); break;
-      case "create_delivery": startBuatPengiriman(shown); break;
+      case "approve_pr": startPrDecide(shown, "approve", queue); break;
+      case "reject_pr": startPrDecide(shown, "reject", queue); break;
+      case "approve_transfer": startTransfer(shown, false, queue); break;
+      case "reject_transfer": startTransfer(shown, true, queue); break;
+      case "create_delivery": startBuatPengiriman(shown, queue); break;
       case "open_delivery": startBukaPengiriman(shown); break;
       case "assign_inspection": startTugaskanSpk(shown); break;
       default: navigate(shown, queue);
@@ -255,7 +292,7 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
   /** G2-C2 (DP-03, M43 c) — layar tujuan "Buka layar penuh" (cabang yang sama dengan `navigate(…, { full: true })`); tombol
    *  hanya digambar bila layar itu boleh dibuka pelaku (di luar penyedia navigasi: selalu). */
   function bolehBukaPenuh(shown, queue) {
-    if (!previewsEnabled) return true;
+    if (bukaBaris || !previewsEnabled) return true;
     const row = shown?._raw || shown || {};
     const turnLink = resolveView(row.link || row.extra?.link);
     const view = (row.ref_type === "logistics_delivery" || row.ref_type === "shipment") ? "logistics"
@@ -266,6 +303,7 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
   /** Layar penanganan baris. `full` = "Buka layar penuh" (dokumennya), bukan jalan pintas aksinya. */
   function navigate(shown, queue, { full = false } = {}) {
     const row = shown?._raw || shown;   // aksi memakai baris ASLI dari server (nomor/id apa adanya), bukan teks tampilan
+    if (bukaBaris) { markDeskReturn(deskKey); bukaBaris(row, queue); return; }
     if (!full && row.action_kind === "create_delivery") {
       // Jembatan Gudang → Logistik: buka Logistik dengan SJ ini terpilih untuk dibuat pengiriman.
       openLogistics({ createFromShipmentId: row.ref_id });
@@ -295,21 +333,33 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
   // "outbound", nomor id teknis) lewat `deskText.js`; baris asli disimpan di `_raw` untuk aksi.
   const mentah = Array.isArray(data?.queues) ? data.queues : [];
   const queues = humanizeQueueRows(roleDeskQueues(muat ? mentah : dedupeTurnQueue(mentah), deskKey, perms));
-  const split = splitPantau(queues, deskKey);
+  const { antrean: daftar } = splitPantau(queues);
+  const jumlah = daftar.reduce((n, q) => n + (Number(q.count) || 0), 0);
 
-  const antrean = loading && !data ? (
-    <div data-testid={`${p}-loading`} className={DESK_GRID_CLASS}>
-      {[0, 1, 2, 3].map((i) => <DeskQueueCardSkeleton key={i} testPrefix={p} index={i} />)}
-    </div>
-  ) : split.antrean.length === 0 ? (
-    <EmptyState testId={`${p}-empty`} title="Belum ada antrean" text="Tidak ada pekerjaan untuk PT yang sedang Anda lihat." />
-  ) : (
-    <DeskQueueGrid queues={split.antrean} testPrefix={p} kartu={(q) => (
-      <DeskQueueCard key={q.id} queue={q} loading={loading} testPrefix={p} stateKey={`${deskKey}:${q.id}`}
-        inPlace={inPlaceRoleDesk} currentUser={currentUser} onAction={onAction}
-        onOpenFull={(row, queue) => navigate(row, queue, { full: true })} canOpenFull={bolehBukaPenuh} />
-    )} />
-  );
+  /** Form yang muat di panel digambar di sana; pekerjaan bertahap (desain, sample, pengiriman, SPK) tetap di jendelanya. */
+  const isiKerja = (shown, queue) => {
+    if ((shown?._raw || shown)?.action_kind !== "approve_pr") return null;
+    return (
+      <>
+        <Blok><IsiRincian row={shown} queue={queue} testPrefix={p} currentUser={currentUser} /></Blok>
+        <Blok><MyApprovalDecisionModal modal={{ item: prApprovalItemOf(shown), action: "approve" }} onClose={() => {}} onDone={(msg) => beres(msg, shown, queue)} onFailed={muatDiam} /></Blok>
+      </>
+    );
+  };
+  const aksiBaris = (shown, queue) => susunAksi({ row: shown, queue, inPlace: inPlaceRoleDesk, bolehBuka: bolehBukaPenuh(shown, queue), pemegang: data?.pemegang, jalankan: onAction,
+    rapat: (shown?._raw || shown)?.action_kind === "approve_pr" });
+  const lanjut = (cfg.kosong?.lanjut || []).filter((x) => canOpen(x.view)).map((x) => ({ ...x, onClick: () => go(x.view) }));
+
+  // `atas` (keputusan Meja Gudang di HP) tetap tampil walau antreannya belum termuat, gagal, atau tidak ada untuk akun ini.
+  const diBawah = (isi) => (atas ? <div className="grid grid-cols-[minmax(0,1fr)] gap-4">{atas}{isi}</div> : isi);
+  const antrean = gambar ? null : loading && !data ? diBawah(<MejaMemuat testId={`${p}-loading`} />)
+    : !data ? atas
+      : daftar.length === 0 ? diBawah(<EmptyState testId={`${p}-empty`} title="Belum ada antrean untuk akun Anda." text="Peran Anda belum diberi izin untuk pekerjaan di meja ini. Minta Admin menambahkannya." />)
+        : (
+          <MejaKerja key={selectedEntity} pt={lingkup} deskKey={deskKey} testPrefix={p} queues={daftar} kelompok={data.kelompok} proses={proses} onPakai={pakai} isiKerja={isiKerja} aksiBaris={aksiBaris} currentUser={currentUser}
+            onAction={onAction} onOpenFull={(row, queue) => navigate(row, queue, { full: true })} canOpenFull={bolehBukaPenuh} onAktif={onAktif}
+            kosong={{ teks: cfg.kosong?.teks, lanjut }} atas={atas} />
+        );
 
   // FIX-1 (audit B1b UI-56) — pelacak SO (nilai Rupiah) hanya untuk pemegang izin pesanan; sopir/desainer tidak.
   const tracker = can(perms, "order", "view") && (
@@ -336,17 +386,15 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
       <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId={`${p}-error`} />
       {gambar ? gambar({ data, queues, loading, onAction, navigate, bolehBukaPenuh, tracker, reload: load, segarkanPelacak: () => setTick((t) => t + 1) }) : (
         <DeskFrame deskKey={deskKey} testPrefix={p} help={cfg.intro} notMine={data?.not_my_desk || []}
-          antrean={antrean} pantau={pantau} pantauLoading={retSummary === undefined} ready={!loading}
-          onReload={() => { load(); setTick((t) => t + 1); }} />
+          antrean={antrean} pantau={pantau} pantauLoading={retSummary === undefined} ready={!loading} jumlah={jumlah} onReload={muatDiam} />
       )}
       {spk && (
         <InspectionFormModal open meta={spk.meta} initialKind="sales_order" initialRefId={spk.row.ref_id}
           onClose={() => setSpk(null)}
           onCreated={(doc) => {
-            const r = spk.row;
+            const { row: r, shown, queue } = spk;
             setSpk(null);
-            toast({ title: `SPK QC ${doc?.number || ""} untuk ${r.number} diterbitkan.` });
-            load({ quiet: true });
+            beres(`SPK QC ${doc?.number || ""} untuk ${r.number} diterbitkan.`, shown, queue);
           }} />
       )}
       {decide && (
@@ -354,37 +402,36 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
           onClose={() => setDecide(null)}
           onOpenFull={bolehBukaPenuh(decide.row, decide.queue)
             ? () => { const d = decide; setDecide(null); navigate(d.row, d.queue); } : undefined}
-          onDecided={(msg) => { setDecide(null); toast({ title: msg }); load({ quiet: true }); }}
+          onDecided={(msg) => { const d = decide; setDecide(null); beres(msg, d.row, d.queue); }}
           // Sudah diputus orang lain / ditolak server: pesannya tetap di dialog, antrean meja dimuat ulang.
           onDecideFailed={() => load({ quiet: true })} />
       )}
       {design && (
-        <DetailModal framed onClose={() => { setDesign(null); reloadQuiet(); }} label="Rincian permintaan desain"
+        <DetailModal framed onClose={() => { setDesign(null); tutupJendela(); }} label="Rincian permintaan desain"
           testId="desk-design-modal">
           <DesignRequestDetailPanel doc={design.doc} meta={design.meta}
-            onChanged={(fresh) => { if (fresh) setDesign((d) => ({ ...d, doc: fresh })); reloadQuiet(); }}
-            onClose={() => { setDesign(null); reloadQuiet(); }} />
+            onChanged={(fresh) => { if (fresh) setDesign((d) => ({ ...d, doc: fresh })); berubah(); }}
+            onClose={() => { setDesign(null); tutupJendela(); }} />
         </DetailModal>
       )}
       {sample && (
-        <DetailModal framed onClose={() => { setSample(null); reloadQuiet(); }} label="Rincian sample"
+        <DetailModal framed onClose={() => { setSample(null); tutupJendela(); }} label="Rincian sample"
           testId="desk-sample-modal">
           <SampleDetailPanel key={sample.id} sampleId={sample.id} currentUser={currentUser} types={sample.types}
             onOpenSample={(id) => setSample((s) => ({ ...s, id }))}
-            onClose={() => { setSample(null); reloadQuiet(); }} onChanged={reloadQuiet} />
+            onClose={() => { setSample(null); tutupJendela(); }} onChanged={berubah} />
         </DetailModal>
       )}
       {prDecide && (
-        <MyApprovalDecisionModal modal={prDecide} onClose={() => setPrDecide(null)}
-          onDone={(msg) => { setPrDecide(null); toast({ title: msg }); reloadQuiet(); }}
+        <MyApprovalDecisionModal modal={prDecide} testId={prDecide.action === "reject" ? "tolak-pr" : undefined} onClose={() => setPrDecide(null)}
+          onDone={(msg) => { const d = prDecide; setPrDecide(null); beres(msg, d.shown, d.queue); }}
           onFailed={reloadQuiet} />
       )}
       {gudang?.kind === "delivery_create" && (
         <DeliveryCreateModal params={{ entity_id: gudang.row.entity_id }} preselectShipmentId={gudang.row.ref_id}
           onClose={() => setGudang(null)}
           onCreated={(id) => {
-            toast({ title: "Pengiriman dibuat." });
-            load({ quiet: true });
+            beres(`Pengiriman ${gudang.row.number || ""} dibuat.`.replace("  ", " "), gudang.shown, gudang.queue);
             setGudang({ kind: "delivery_open", id });   // seperti Logistik: sesudah dibuat, rinciannya dibuka (bergantian, tak bertumpuk)
           }} />
       )}
@@ -397,10 +444,10 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
           canOpenOrder={can(perms, "order", "view")}
           // G1-fix (Z-I3) — bilah manifest menyaring tombol cetak/kirim/tanda tangan menurut izin pelaku.
           currentUser={currentUser}
-          onClose={() => setGudang(null)} onChanged={() => load({ quiet: true })} />
+          onClose={() => { setGudang(null); tutupJendela(); }} onChanged={berubah} />
       )}
       {gudang?.kind === "spk_assign" && (
-        <DetailModal onClose={() => { setGudang(null); load({ quiet: true }); }} label="Rincian SPK inspeksi"
+        <DetailModal onClose={() => { setGudang(null); tutupJendela(); }} label="Rincian SPK inspeksi"
           size="xl" testId="desk-spk-assign-modal" framed>
           <InspectionDetailPanel doc={gudang.doc} meta={gudang.meta} currentUser={currentUser}
             onChanged={(fresh) => {
@@ -408,9 +455,9 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
               if (fresh?.id) {
                 getInspection(fresh.id).then((d) => { if (d) setGudang((g) => (g?.kind === "spk_assign" ? { ...g, doc: d } : g)); }).catch(() => {});
               }
-              load({ quiet: true });
+              berubah();
             }}
-            onClose={() => { setGudang(null); load({ quiet: true }); }} />
+            onClose={() => { setGudang(null); tutupJendela(); }} />
         </DetailModal>
       )}
     </div>

@@ -110,9 +110,8 @@ class TestPdfTemplateLayering:
             assert r.status_code == 400, r.status_code
             assert "laceholder" in r.json().get("detail", ""), r.text[:200]
 
-            r = admin.post(f"{API}/pdf/templates/validate-script", json={"text": "{{nomor}} {{xx}}"}, timeout=60)
-            assert r.status_code == 200
-            assert r.json()["unknown"] == ["xx"] and r.json()["ok"] is False
+            # PP-02: isian yang tidak dikenal diperiksa saat menyimpan (di atas); alamat periksa tersendiri ditutup
+            assert admin.post(f"{API}/pdf/templates/validate-script", json={"text": "{{xx}}"}, timeout=60).status_code == 410
 
             r = admin.delete(f"{API}/pdf/templates/invoice", timeout=60)
             assert r.status_code == 200
