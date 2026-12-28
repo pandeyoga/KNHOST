@@ -47,7 +47,7 @@ export function gabungPermintaan(form, isi) {
     return (i.unit || "") === (m.unit || "") ? { ...i, ...taut }
       : { ...i, ...taut, unit: m.unit, quantity: m.quantity, price: "", diketik: false, asal: null, unit_factor: m.unit_factor, unit_factor_to: m.unit_factor_to, dulu: `${i.quantity} ${i.unit}` };
   });
-  return { ...form, items: [...lama, ...isi.items.filter((i) => !sudah.has(i.product_id))], permintaan: [...(form.permintaan || []), ...isi.permintaan],
+  return { ...form, items: [...lama, ...isi.items.filter((i) => !sudah.has(i.product_id))], permintaan: [...(form.permintaan || []), ...isi.permintaan.filter((p) => !(form.permintaan || []).some((x) => x.id === p.id))],
     supplier_id: form.supplier_id || isi.supplier_id, supplier_name: form.supplier_name || isi.supplier_name, ship_to_site_id: form.ship_to_site_id || isi.ship_to_site_id,
     expected_delivery_date: form.expected_delivery_date || isi.expected_delivery_date };
 }

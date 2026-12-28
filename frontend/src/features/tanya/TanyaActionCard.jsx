@@ -468,7 +468,7 @@ export function TanyaActionCard({ proposalId, initial = null, onChanged }) {
 
 /** Isi form Buat PO dari draf kartu, atau dari isi yang tadi sudah diperiksa. */
 const awalDariKartu = (po, cek, qty, pi) => ({
-  supplier_id: po.supplier_id, supplier_name: po.supplier_name, ship_to_site_id: po.ship_to_site_id || "", expected_delivery_date: po.expected_delivery_date || "", notes: "",
+  supplier_id: po.supplier_id, supplier_name: po.supplier_name, ship_to_site_id: po.ship_to_site_id || "", expected_delivery_date: "", notes: "",   // tanggal di kartu hanya perkiraan dari lama kirimnya
   price_includes_ppn: po.price_includes_ppn ?? null, ...(cek ? { ...cek, ppnDipilih: true } : {}), pr_refs: undefined,
   items: (cek?.items || po.items).map((it, ii) => ({ ...it, sku: po.items.find((x) => x.product_id === it.product_id)?.sku, name: po.items.find((x) => x.product_id === it.product_id)?.product_name,
     quantity: cek ? it.quantity : qty[`${pi}-${ii}`] ?? it.quantity, diketik: Boolean(cek) && Number(it.price) > 0, diskonDiketik: Boolean(cek) && Number(it.price) > 0 })),

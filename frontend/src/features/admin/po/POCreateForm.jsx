@@ -216,6 +216,7 @@ export default function POCreateForm({
         {/* UAT 24 Okt (P9) — PO dikirim ke LOKASI; barang masuk lewat gudang penerimaan lokasi itu. */}
         <SiteSelect testId="po-ship-to-site" entityId={pt && pt !== "all" ? pt : ""} value={formData.ship_to_site_id} onChange={(v) => setFormData({ ...formData, ship_to_site_id: v, warehouse_id: "" })} />
         <Isian label="Perkiraan datang"><KNDatePicker data-testid="delivery-date-input" value={formData.expected_delivery_date} onChange={(v) => setFormData({ ...formData, expected_delivery_date: v })} />
+          {!formData.expected_delivery_date && <span data-testid="po-date-auto" className="mt-1 block text-fs-12 text-kn-text-2">Kosong = dihitung dari lama kirim pemasoknya</span>}
           {lewat && <span data-testid="po-date-past" className="mt-1 block text-fs-12 text-kn-warning-text">Tanggal ini sudah lewat. Isi tanggal datang yang baru.</span>}</Isian>
         <Isian label="Termin bayar"><KNSelect data-testid="po-payment-term" className="field" value={formData.payment_term_code || ""} onValueChange={(v) => setFormData({ ...formData, payment_term_code: v })}
           options={[{ value: "", label: "Ikut kontrak atau pemasoknya" }, ...terms.map((t) => ({ value: t.code, label: [t.code, t.name].filter(Boolean).join(", ") }))]} /></Isian>
