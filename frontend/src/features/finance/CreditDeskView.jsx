@@ -240,7 +240,7 @@ export default function CreditDeskView({ currentUser, selectedEntity }) {
         </DetailPopup>
       )}
 
-      <div className="mt-3">
+      <div className="section-card mt-3 p-2">
         <button type="button" className="ghost-button btn-sm" aria-expanded={showHistory} data-testid="credit-desk-history-toggle"
           onClick={() => setShowHistory((v) => !v)}>
           {showHistory ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />}

@@ -6,7 +6,7 @@ melahirkan order bernilai Rp86,8 jt. PR manual bertaksiran Rp100/yard juga lolos
 Dunia uji: bahan Rp20.000/yard dan jasa Rp9.500/yard, 1 yard bahan = 1 yard jadi. 3.000 yard = Rp88,5 jt; batas persetujuan PR Rp50 jt."""
 import pytest
 
-from pembantu_g1h import KSC, buat_dunia, pesanan, realisasi, spk_pesanan, warna
+from pembantu_g1h import KSC, buat_dunia, pesanan, realisasi, spk_pesanan, uid, warna
 from test_GB_G1H_persetujuan import JT, _aturan, _putus, _tiruan, orang  # noqa: F401
 
 pytestmark = pytest.mark.anyio
@@ -216,7 +216,9 @@ async def test_beli_bahan_lalu_proses_dinilai_dengan_harga_tertinggi(klien, kepa
     w = await warna(db, d, tarif=9500)
     pr = await _manual(klien, kepala_admin, d, (w["v"], 3000))
     isi = (await klien.get(f"/api/purchase-requisitions/{pr['id']}/makloon-prefill", headers=kepala_admin, params={"line_no": 1})).json()["payload"]
-    r = await _lahirkan(klien, kepala_admin, pr["id"], isi={**isi, "mode": "buy_process", "material_price": 1})
+    sup = uid("sup")   # pemasoknya wajib sah sejak PO bahannya diperiksa sebelum ordernya lahir
+    await db.suppliers.insert_one({"id": sup, "name": "Pemasok Bahan", "entity_id": KSC, "status": "active", "kind": "goods"})
+    r = await _lahirkan(klien, kepala_admin, pr["id"], isi={**isi, "mode": "buy_process", "material_price": 1, "supplier_id": sup})
     assert r.status_code == 400 and "Rp 88.500.000" in r.json()["detail"], r.text
     assert await db.purchase_orders.count_documents({"items.product_id": d["m"]}) == 0
 

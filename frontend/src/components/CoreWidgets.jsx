@@ -327,9 +327,16 @@ export function Sidebar({ groups = [], activeNavId, activeView, onSelect, user, 
  * saat putus. `crumbs` = jejak menu yang SAMA dengan sorotan bilah sisi (`breadcrumbFor()`); `kicker` hanya cadangan untuk
  * layar di luar menu. Pesan sistem (`notice`) = satu baris di bawah bilah, tidak lagi menjepit judul.
  */
+/** Jejak menu tanpa kembaran judulnya: "Kotak Kerja › Kotak Kerja", "Barang BS › Barang BS (sortir)", dan "Penggajian › Komponen Gaji › Penggajian"
+ *  cukup ditulis sekali. Jejaknya berhenti sebelum nama yang sama; tab yang sedang dibuka sudah terlihat di bilah tab. */
+export const jejakTanpaJudul = (jejak, title) => {
+  const judul = String(title || "").trim().toLowerCase();
+  const i = jejak.map((c) => String(c ?? "").trim().toLowerCase()).findIndex((c) => c && (judul === c || judul.startsWith(`${c} (`)));
+  return i < 0 ? jejak : jejak.slice(0, i);
+};
+
 export function TopBar({ title, kicker, crumbs = [], onToggleSidebar, notice, onCloseNotice, entitySwitcher, notificationCenter, helpMenu, titleAddon, hp = false, onKembali }) {
-  const trail = (Array.isArray(crumbs) && crumbs.length ? crumbs : (kicker ? [kicker] : []))
-    .filter((c, i, semua) => !(i === semua.length - 1 && semua.length > 1 && String(c).trim() === String(title || "").trim()));
+  const trail = jejakTanpaJudul(Array.isArray(crumbs) && crumbs.length ? crumbs : (kicker ? [kicker] : []), title);
   return (
     <>
       <header className="topbar no-print" role="banner">

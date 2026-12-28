@@ -95,16 +95,16 @@ describe("BSK-T9 — daftar Stok BS", () => {
     expect(baris).toContain("KRG-00001");
     expect(teks(q("bs-row-r2"))).toContain("Roll");
     expect(paramsStok()[0].bentuk).toBeUndefined();
-    await klik(q("bs-bentuk-karung"));
+    await ketik(q("bs-bentuk"), "karung"); await flush();
     expect(paramsStok().some((p) => p.bentuk === "karung")).toBe(true);
-    await klik(q("bs-keadaan-bernilai"));
+    await ketik(q("bs-keadaan"), "bernilai"); await flush();
     expect(paramsStok().some((p) => p.keadaan === "bernilai")).toBe(true);
   });
 
   test("U2 label saringan persis spec", async () => {
     await mount(lihatView(IZIN_BUAT));
-    expect(teks(q("bs-bentuk"))).toBe("Semua bentukRollKarung");
-    expect(teks(q("bs-keadaan"))).toBe("TersediaDipesanMenunggu hapusDiklaim ke pemasokMasih bernilai");
+    expect(teks(q("bs-bentuk"))).toBe("—RollKarung");
+    expect(teks(q("bs-keadaan"))).toBe("—TersediaDipesanMenunggu hapusDiklaim ke pemasokMasih bernilai");
   });
 
   test("U3 kolom Nilai hanya dengan costing.view", async () => {

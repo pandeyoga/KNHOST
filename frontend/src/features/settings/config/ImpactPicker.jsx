@@ -127,7 +127,7 @@ export default function ImpactPicker({ selectedEntity, canApply }) {
               <Button kecil testId="cfg-impact-default" onClick={() => setPicked(plan.default_selected || [])}>Kembali ke pilihan awal</Button>
             </div>
           )}
-          <ResponsiveTable testId="cfg-impact-table" rowKey="doc_id" what="dokumen" rows={editable} rowTestId={(d) => `cfg-impact-row-${d.doc_id}`}
+          <ResponsiveTable testId="cfg-impact-table" terpilih={(d) => picked.includes(d.doc_id)} rowKey="doc_id" what="dokumen" rows={editable} rowTestId={(d) => `cfg-impact-row-${d.doc_id}`}
             empty={<p className="py-6 text-center text-kn-text-2" data-testid="cfg-impact-empty">Tidak ada dokumen terbuka yang memakai harga barang ini. Harga bisa dikoreksi tanpa mengubah dokumen apa pun.</p>}
             columns={[
               { key: "doc_number", header: "Dokumen", render: (d) => (

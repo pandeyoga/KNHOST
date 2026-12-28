@@ -94,7 +94,7 @@ export default function SoTrackerCard({
       kanan={showRefresh && <IconButton icon={RefreshCw} label="Muat ulang pelacak SO" testId={`${p}-refresh`} onClick={load} />}>
       {all.length > 1 && <TableFilterBar f={f} testId={p} onChange={() => pg.setPage?.(1)} placeholder="Cari nomor, pelanggan, sales, atau tahap" />}
       <div className="max-sm:px-3">
-      <ResponsiveTable testId={`${p}-tabel`} rows={pg.pageRows} rowTestId={(r) => `${p}-row-${r.id}`} what="pesanan"
+      <ResponsiveTable halaman={false} testId={`${p}-tabel`} rows={pg.pageRows} rowTestId={(r) => `${p}-row-${r.id}`} what="pesanan"
         loading={loading && !data} error={data ? "" : error} onRetry={load} onRowClick={buka} activeKey={detail?.ref_id}
         filtered={f.active} onReset={f.reset} actionsHeader="Tindak lanjut"
         empty={<span data-testid={`${p}-empty`}>{f.active ? "Tidak ada pesanan yang cocok dengan saringan." : "Tidak ada pesanan aktif."}</span>}

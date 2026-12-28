@@ -1,5 +1,5 @@
 import { Settings2, Trash2 } from "lucide-react";
-import { formatCurrency } from "../../utils/formatters";
+import { formatCurrency, formatQty } from "../../utils/formatters";
 import { axisLabel, useCatalogLabels } from "./catalogLabels";
 
 const Row = ({ label, value, testId }) => <div className="spec-row" data-testid={testId}><dt>{label}</dt><dd>{value ?? "—"}</dd></div>;
@@ -22,8 +22,8 @@ export const FamilyInfoTab = ({ family, caps, onPolicy, onArchive, summary = nul
         <Row label="Motif" value={family.motif} />
         <Row label="Tahapan" value={stageLabel(family.stage)} />
         <Row label="Satuan dasar" value={family.base_unit} />
-        <Row label="Gramasi" value={family.gramasi ? `${family.gramasi} gsm` : null} />
-        <Row label="Lebar" value={family.lebar ? `${family.lebar} m` : null} />
+        <Row label="Gramasi" value={family.gramasi ? `${formatQty(family.gramasi)} gsm` : null} />
+        <Row label="Lebar" value={family.lebar ? `${formatQty(family.lebar)} m` : null} />
         <Row label="Benang" value={family.yarn_count ? `${family.yarn_count} ${family.yarn_count_system || ""}` : null} />
         <Row label="Harga dasar" value={formatCurrency(family.base_price || 0)} />
         {/* M28 (pemilik 16 Nov) — HPP = HITUNGAN dari biaya roll di stok (rata-rata tertimbang), bukan angka manual.

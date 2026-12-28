@@ -61,6 +61,10 @@ export const formatDatesInText = (text) => (typeof text !== "string" || !text ? 
     const t = formatDate(iso);
     return t === "—" ? iso : t;
   }));
+/** Pecahan bertitik di dalam kalimat server yang sudah tersimpan ("kurang 55.00%, 34.92 vs 77.6 kg") → "55%", "34,92 vs 77,6 kg". Hanya angka
+ *  bersatuan dengan satu atau dua angka di belakang titik, jadi pemisah ribuan ("1.500 yard") dan jam ("17.16") tidak pernah tersentuh. */
+export const formatDesimalInText = (text) => (typeof text !== "string" || !text ? text
+  : text.replace(/(^|[^\d.,])(\d+\.\d{1,2})(?=\s*(%|(vs|kg|yard|meter|m|gsm|cm)\b))/g, (_, awal, n) => `${awal}${formatDecimal(Number(n))}`));
 /** "23 Okt 2026 01.47 WIB". Kosong/tak sah → "—". */
 export const formatDateTime = (v) => {
   const d = _validDate(v);

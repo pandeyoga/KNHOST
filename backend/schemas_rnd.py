@@ -108,6 +108,8 @@ class SpecApproveBody(BaseModel):
     price: MoneyDecimal = 0
     note: str = ""
     override_reason: str = ""   # W2-REQ-03
+    warna_sama: bool = False    # T-31 — "NAVY" dan "NAVY 5A" ditegaskan sebagai warna yang sama
+    contract_valid_to: str = Field("", max_length=10)   # T-31 — tanggal baru bila masa berlaku kontrak pemenangnya sudah lewat
 
 
 class SampleInput(BaseModel):
@@ -226,6 +228,8 @@ class SampleDecideBody(BaseModel):
     approve_spec: bool = False
     product_sku: str = ""
     product_name: str = ""
+    warna_sama: bool = False    # T-31 — lihat SpecApproveBody
+    contract_valid_to: str = Field("", max_length=10)
     override_reason: str = ""   # W2-REQ-03
     tariff_mode: str = ""   # MP-T3 (K-68) — pemenang mitra makloon: "per_proses" (bawaan) atau "borongan" (per lot)
 

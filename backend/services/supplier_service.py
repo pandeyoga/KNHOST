@@ -129,14 +129,17 @@ def _parse_dt(value: Any) -> Optional[datetime]:
 # ─── Price-List resolution ───────────────────────────────────────────────────
 
 async def resolve_price(supplier_id: str, product_id: str, qty: float = 0.0, *,
-                        muat: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """Resolusi harga beli untuk (supplier, product, qty).
+                        muat: Optional[Dict[str, Any]] = None, qty_unit: str = "") -> Dict[str, Any]:
+    """Resolusi DAFTAR HARGA pemasok untuk (supplier, product, qty). PP-07: ini satu dari beberapa sumber harga beli; yang
+    memutuskan harga sebuah pembelian hanya `harga_beli.cari`.
 
     Aturan pilih: entri `active`, masih dalam masa berlaku, `min_qty <= qty`
     (MOQ tercapai; qty=0 mengabaikan filter MOQ). Bila beberapa cocok →
     pilih tier `min_qty` terbesar yang <= qty, lalu harga termurah.
 
-    Fallback: bila tak ada entri → harga_pokok/price produk (source=product_fallback).
+    Fallback: bila tak ada entri → harga pokok produk (source=product_fallback, `found` tetap False). Harga jual tidak pernah dipakai,
+    dan entri bermata uang asing dilewati karena PO hanya mengenal rupiah (PP-07). `qty_unit` = satuan `qty`; tiap entri dibandingkan
+    di satuannya sendiri.
 
     `muat` (G5-D) — data yang sudah dibaca pemanggil massal: `{"produk": …, "entri": […], "pemasok": …}`.
     """
@@ -156,7 +159,10 @@ async def resolve_price(supplier_id: str, product_id: str, qty: float = 0.0, *,
             {"_id": 0}).to_list(100)
         valid: List[Dict[str, Any]] = []
         date_ok: List[Dict[str, Any]] = []
+        from services.harga_beli import _jumlah_di
         for e in entries:
+            if (e.get("currency") or "IDR") != "IDR":
+                continue
             vf, vu = _tanggal(e.get("valid_from")), _tanggal(e.get("valid_until"))
             if vf and hari < vf:              # belum berlaku
                 continue
@@ -164,7 +170,8 @@ async def resolve_price(supplier_id: str, product_id: str, qty: float = 0.0, *,
                 continue
             date_ok.append(e)
             mq = float(e.get("min_qty", 0) or 0)
-            if mq > float(qty or 0):           # MOQ belum tercapai (qty=0 → hanya tier MOQ 0)
+            jumlah = await _jumlah_di(product or {}, float(qty or 0), qty_unit, e.get("unit") or base_unit) if mq > 0 and qty_unit else float(qty or 0)
+            if mq > jumlah:           # MOQ belum tercapai (qty=0 → hanya tier MOQ 0)
                 continue
             valid.append(e)
         # Bila qty di bawah semua MOQ tier → pakai tier MOQ TERKECIL sbg harga acuan.
@@ -190,13 +197,14 @@ async def resolve_price(supplier_id: str, product_id: str, qty: float = 0.0, *,
                 "valid_until": best.get("valid_until", "") or "",
                 "currency": best.get("currency", "IDR") or "IDR",
                 "entry_id": best.get("id", ""),
+                "entered_at": max(str(best.get("updated_at") or best.get("created_at") or ""), str(best.get("valid_from") or "")),
                 "source": "price_list",
             })
             return result
 
     # Fallback ke produk (+ lead-time default supplier bila ada).
     if product:
-        fallback_price = float(product.get("harga_pokok", 0) or product.get("price", 0) or 0)
+        fallback_price = float(product.get("harga_pokok", 0) or 0)
         lead = 0
         if supplier_id:
             sup = muat["pemasok"] if muat else await db.suppliers.find_one(

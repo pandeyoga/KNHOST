@@ -1,5 +1,6 @@
 import { COST_METRICS, shortDay } from "./tanyaFormat";
 import Grafik from "../../components/Grafik";
+import EmptyState from "../../components/EmptyState";
 import { warnaSeri } from "../../utils/warnaGrafik";
 
 /** Grafik batang bertumpuk harian: satu seri per fitur / pengguna. */
@@ -14,7 +15,7 @@ export function TanyaCostChart({ title, daily, series, metric, testId }) {
     <section className="tanya-cost-card" data-testid={testId}>
       <div className="tanya-block-title">{title}</div>
       {empty ? (
-        <div className="tanya-empty" data-testid={`${testId}-empty`}>Belum ada pemakaian AI di rentang ini.</div>
+        <EmptyState compact testId={`${testId}-empty`} title="Belum ada pemakaian AI di rentang ini." />
       ) : (
         <Grafik testId={`${testId}-grafik`} label={title} data={rows} x="date" tumpuk judulKolom="Tanggal" format={(v) => m.fmt(v)}
           sumbu={(v) => (metric === "usd" ? `$${v}` : Number(v).toLocaleString("id-ID"))}

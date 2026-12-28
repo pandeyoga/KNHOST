@@ -197,7 +197,7 @@ export default function InspectSheetGrid({ doc, meta, editable, onSaved }) {
       {err && <ErrorNotice message={err} onDismiss={() => setErr("")} testId="ins-sheet-error" />}
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-fs-12">
-          <thead>
+          <thead className="kn-kepala-baris">
             <tr>
               <th rowSpan={2} className={cell}>No roll</th><th rowSpan={2} className={cell}>Yard</th><th rowSpan={2} className={cell}>Lebar, inci</th>
               <th colSpan={cols} className={cell}>Letak cacat, yard</th>

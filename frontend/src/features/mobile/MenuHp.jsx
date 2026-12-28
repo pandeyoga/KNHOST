@@ -13,7 +13,7 @@ import { useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import EmptyState from "../../components/EmptyState";
 import SearchInput from "../../components/SearchInput";
-import { buildNavGroups, hubTabsForRole, zoneOf } from "../../config/navigationConfig";
+import { buildNavGroups, hubTabsForRole, hubTabsLebur, zoneOf } from "../../config/navigationConfig";
 import MoreSection from "../sales/mobile/MoreSection";
 
 const TERBUKA = ["kerja", "akun"];
@@ -25,7 +25,8 @@ export function menuLengkap(role, kecuali = null) {
   const atas = { id: "kerja", label: "Kerja saya", terbuka: true, items: [] };
   const kelompok = [];
   const isiDari = (item) => (item.hub
-    ? hubTabsForRole(item.hub, role).map((t) => ({ nav: item.id, view: t.view, tab: t.tab, label: t.label, induk: item.label }))
+    // Di HP menunya daftar, bukan bilah: layar yang di komputer dibuka dari dalam tab lain (`lebur`) mendapat barisnya sendiri.
+    ? [...hubTabsForRole(item.hub, role), ...hubTabsLebur(item.hub, role)].map((t) => ({ nav: item.id, view: t.view, tab: t.tab, label: t.label, induk: item.label }))
     : [{ nav: item.id, view: item.view ?? item.id, tab: item.tab, label: item.label, induk: "" }]);
   buildNavGroups(role, { showComingSoon: false }).forEach((g) => {
     const items = (g.type === "group" ? g.items : [g]).flatMap(isiDari)

@@ -10,6 +10,7 @@ import ErrorNotice from "../../components/ErrorNotice";
 import KNSelect from "../../components/KNSelect";
 import { Kotak } from "../../components/Kotak";
 import { HelpTip, ListToolbar, SearchInput } from "../../components/ListPageParts";
+import EmptyState from "../../components/EmptyState";
 
 // Satu halaman server terbesar (500). Lebih dari itu → disebut terang-terangan + diminta mempersempit dengan cari (D4: tidak
 // dipotong diam-diam). Bukan PaginationBar: daftar hitungan ini tidak punya set data Pusat Export untuk Unduh Excel.
@@ -77,7 +78,7 @@ export default function ChainGapsPanel({ onOpenFamily }) {
       {loading && !data && <p className="py-4 text-center text-fs-12 text-kn-text-2" data-testid="chain-gaps-loading">Memuat…</p>}
       <ul className="divide-y divide-kn-divider">
         {(data?.items || []).map((r) => <Row key={r.route_id || r.product_id || r.template_id} kind={data.kind} r={r} onOpen={onOpenFamily} />)}
-        {data && !data.items.length && <li className="py-6 text-center text-fs-12 text-kn-text-2" data-testid="chain-gaps-empty">Tidak ada data yang perlu dilengkapi.</li>}
+        {data && !data.items.length && <li><EmptyState compact testId="chain-gaps-empty" title="Tidak ada data yang perlu dilengkapi." /></li>}
       </ul>
       {data && data.total > data.items.length && (
         <p className="pt-2 text-fs-12 text-kn-warning-text" data-testid="chain-gaps-more">

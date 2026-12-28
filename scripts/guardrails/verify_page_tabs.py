@@ -15,12 +15,15 @@ Pola usang yang dihitung per berkas (komentar diabaikan):
   4. `cfg-group-btn` (daftar grup Pusat Pengaturan sebagai tab vertikal).
 Jumlah per berkas TIDAK BOLEH NAIK dari baseline; berkas BARU tidak boleh memakai pola itu. Turun = hijau.
 
-MN-T1 (rencana 01 §5, standar L3) — dua pemeriksaan tambahan di berkas yang sama:
-  INV-UI-13  Tiap hub di `config/hubTabs.js` paling banyak ENAM tab tampak (tanpa `hidden: true`; komentar diabaikan).
+Satu aturan tab (pemilik 28 Des 2026, U09, T-42) — dua pemeriksaan tambahan di berkas yang sama:
+  INV-UI-13  Tiap hub di `config/hubTabs.js` paling banyak TUJUH tab tampak (tanpa `hidden: true`; komentar diabaikan).
              Hub pada baseline `baselines/hub_tab_limit.json` tidak boleh melebihi angka baseline-nya.
-  INV-UI-14  Komponen yang dirender `AppViewRouter.jsx` untuk view yang menjadi TAB HUB TAMPAK tidak boleh memuat
-             `PageTabs` atau kelas `tab-bar` (tab tingkat ketiga). Berkas pada baseline `baselines/third_level_tabs.json`
-             hanya boleh berkurang; berkas baru tidak boleh masuk. Kebutuhan tingkat ke-3 → FilterChips/seksi/pop-up.
+  INV-UI-14  Satu bentuk tab. Pindah isi halaman = bilah putih paling atas (`HubTabs`, atau `PageTabs` di layar tanpa tab menu);
+             tab kedua = kepala kartu isinya. Letaknya dibaca `hooks/useTempatTab.js`, bukan dipilih layarnya. Karena itu:
+             (a) hanya `HubTabs` dan `PageTabs` yang boleh menggambar bilah tab (`tab-bar`, `role="tablist"`, `role="tab"`);
+             (b) `FilterChips` tidak dipakai sebagai tab (nilainya `tab`, `bagian`, dan sejenisnya; pil bulat hanya saringan atau isian);
+             (c) satu berkas layar tab menu memuat paling banyak satu `PageTabs`/`StatusTabs` di luar jendela (tidak ada tingkat ketiga).
+             Letak dan jarak yang sebenarnya diukur di peramban: `scripts/ui/ukur_keadaan.js`, butir "aturan tab".
 
 Pakai:
     python scripts/guardrails/verify_page_tabs.py
@@ -55,20 +58,27 @@ def count(text: str) -> int:
     return pills + len(TOGGLE.findall(code)) + len(TABBTN.findall(code)) + len(CFG_GROUP.findall(code))
 
 
-# ─── MN-T1 — INV-UI-13 (batas tab per hub) & INV-UI-14 (tanpa tab tingkat ketiga) ──────────────────────────────────
-MAX_TABS = 6
+# ─── INV-UI-13 (batas tab per hub) & INV-UI-14 (satu bentuk tab) ──────────────────────────────────
+MAX_TABS = 7
 HUBTABS_REL = "config/hubTabs.js"
 ROUTER_REL = "AppViewRouter.jsx"
 IMPORTS_REL = "appViewImports.js"
 LIMIT_BASE = "hub_tab_limit"
-THIRD_BASE = "third_level_tabs"
-LIMIT_NOTE = ("Baseline INV-UI-13 (MN-T1): hub yang SUDAH melebihi enam tab tampak saat penjaga dibuat. Angka hanya boleh "
-              "turun (--update); hub lain maks 6. Pesanan Pembelian 7 karena Landed Cost pindah dari Hutang (MN-T1).")
-THIRD_NOTE = ("Baseline INV-UI-14 (MN-T1): berkas komponen tab hub tampak yang masih memuat PageTabs/kelas tab-bar (tab "
-              "tingkat ketiga) sesudah MN-T1. Hanya boleh berkurang (--update); berkas baru tidak boleh masuk.")
+LIMIT_NOTE = ("Baseline INV-UI-13: hub yang masih melebihi tujuh tab tampak. Angka hanya boleh turun (--update). Produk & Harga (8, "
+              "yang kedelapan hanya tampil bagi Admin) menunggu rancangan ulangnya.")
+# (a) — yang boleh menggambar bilah tab. Dua sisanya bukan bilah tab: daftar jenis tegak di Pusat Persetujuan, dan Produk & Varian yang
+# dirancang ulang terpisah (hapus barisnya saat selesai).
+PENGGAMBAR = {"components/PageTabs.jsx", "components/HubTabs.jsx", "features/approvals/ApprovalTypeList.jsx", "features/catalog/CatalogWorkspace.jsx"}
+GAMBAR_RX = re.compile(r"(?<![\w-])tab-bar(?![\w-])|role=\"tab(?:list)?\"")
+# (b) — nama nilai yang berarti "isi mana yang tampil".
+CHIP_TAB_RX = re.compile(r"<FilterChips\b(?:[^>]|=>)*?\bvalue=\{(?:tab|activeTab|bagian|bagianAktif|view|section|part|panel|other)\}", re.S)
+# (a) — tombol bergaris bawah yang warna garisnya berganti = tab buatan sendiri tanpa `role` (dulu di Antar-PT).
+GARIS_TAB_RX = re.compile(r"\bborder-b-2\b[^`]*\?\s*[\"'][^\"']*border-kn-action[^\"']*text-kn-action|\bborder-b-2\b[^`]*\?\s*[\"'][^\"']*text-kn-action[^\"']*border-kn-action")
+TAB_JSX_RX = re.compile(r"<(?:PageTabs|StatusTabs)\b")
+# (c) — tab di dalam JENDELA yang ditulis di berkas layarnya (tidak dihitung sebagai tingkat halaman).
+JENDELA_BERTAB = {"features/finance/BankAccountsView.jsx": 1}
 HUB_RX = re.compile(r'^\s{2}"([\w-]+)":\s*\[(.*?)^\s{2}\],', re.S | re.M)
 TAB_RX = re.compile(r'\{[^{}]*?\bview:\s*"([\w-]+)"[^{}]*\}')
-THIRD_RX = re.compile(r"\bPageTabs\b|(?<![\w-])tab-bar(?![\w-])")
 
 
 def hub_visible_tabs(hubtabs_src: str) -> dict:
@@ -88,7 +98,7 @@ def tab_limit_violations(hubs: dict, base: dict) -> list:
         if len(tabs) > limit:
             asal = f"baseline {base[hub]}" if hub in base else f"maks {MAX_TABS}"
             out.append(f"hub `{hub}` punya {len(tabs)} tab tampak ({asal}). Layar baru = tab di hub lain, atau satukan "
-                       "dua layar (rencana 01 §5 butir 2).")
+                       "dua layar (rencana 01 §5 butir 2, U09).")
     return out
 
 
@@ -117,8 +127,20 @@ def resolve_src(rel_noext: str):
     return None
 
 
-def third_level_files(hubs: dict, router_src: str, imports_src: str, read=None) -> dict:
-    """berkas komponen tab hub tampak yang memuat PageTabs/kelas tab-bar → daftar view yang merendernya."""
+def bentuk_lain(sources) -> list:
+    """INV-UI-14 (a) dan (b): `sources` = [(rel, teks)] → daftar pelanggaran."""
+    out = []
+    for rel, text in sources:
+        code = strip_comments(text)
+        if rel not in PENGGAMBAR and (GAMBAR_RX.search(code) or GARIS_TAB_RX.search(code)):
+            out.append(f"{rel} menggambar bilah tab sendiri. Pakai components/PageTabs.jsx.")
+        if CHIP_TAB_RX.search(code):
+            out.append(f"{rel} memakai FilterChips sebagai tab. Pindah isi = components/PageTabs.jsx; pil bulat hanya saringan atau isian.")
+    return out
+
+
+def tingkat_ketiga(hubs: dict, router_src: str, imports_src: str, read=None) -> list:
+    """INV-UI-14 (c): berkas layar tab menu yang memuat lebih dari satu bilah tab."""
     if read is None:   # berkas nyata di frontend/src
         read, locate = (lambda rel: (SRC / rel).read_text(encoding="utf-8", errors="ignore")), resolve_src
     else:              # uji-diri: berkas tiruan ber-ekstensi .jsx
@@ -128,9 +150,11 @@ def third_level_files(hubs: dict, router_src: str, imports_src: str, read=None) 
     for view in sorted({v for tabs in hubs.values() for v in tabs}):
         rel = files.get(comps.get(view, ""))
         rel = locate(rel) if rel else None
-        if rel and THIRD_RX.search(strip_comments(read(rel))):
+        n = len(TAB_JSX_RX.findall(strip_comments(read(rel)))) if rel else 0
+        if n > JENDELA_BERTAB.get(rel, 0) + 1:
             out.setdefault(rel, []).append(view)
-    return out
+    return [f"{rel} (tab menu: {', '.join(v)}) memuat lebih dari satu bilah tab: tingkat ketiga. Pakai saringan di bilah daftar, bagian "
+            "berjudul, atau jendela." for rel, v in sorted(out.items())]
 
 
 def _load_json(name: str) -> dict:
@@ -150,14 +174,6 @@ def check_mnt1() -> tuple:
     imports_src = (SRC / IMPORTS_REL).read_text(encoding="utf-8")
     hubs = hub_visible_tabs(hub_src)
     limit_base = (_load_json(LIMIT_BASE).get("hubs") or {})
-    third_base = set(_load_json(THIRD_BASE).get("files") or [])
-    third = third_level_files(hubs, router_src, imports_src)
-    if "--init-mnt1" in sys.argv:
-        _write_json(LIMIT_BASE, {"_catatan": LIMIT_NOTE,
-                                 "hubs": {h: len(t) for h, t in sorted(hubs.items()) if len(t) > MAX_TABS}})
-        _write_json(THIRD_BASE, {"_catatan": THIRD_NOTE, "files": sorted(third)})
-        print(f"baseline MN-T1 ditulis: {LIMIT_BASE}.json, {THIRD_BASE}.json ({len(third)} berkas)")
-        return 0, 0, 0
     g13 = Guard("INV-UI-13", f"paling banyak {MAX_TABS} tab tampak per hub (baseline hanya boleh turun)")
     g13.bump(len(hubs))
     if not hubs:
@@ -166,18 +182,15 @@ def check_mnt1() -> tuple:
         g13.add(v)
     over = {h: len(t) for h, t in hubs.items() if len(t) > MAX_TABS}
     print(f"  hub > {MAX_TABS} tab: {over or '-'} (baseline {limit_base or '-'})")
-    g14 = Guard("INV-UI-14", "tanpa tab tingkat ketiga — komponen tab hub tampak tanpa PageTabs/kelas tab-bar")
-    g14.bump(len({v for t in hubs.values() for v in t}))
-    for rel in sorted(set(third) - third_base):
-        g14.add(f"{rel} (tab hub: {', '.join(third[rel])}) memuat PageTabs/kelas tab-bar — tab tingkat ketiga. Pakai "
-                "components/FilterChips.jsx (saringan), seksi berjudul, atau pop-up; atau jadikan tab hub sendiri.")
-    turun = sorted(third_base - set(third))
-    print(f"  berkas tab tingkat ketiga: {len(third)} (baseline {len(third_base)})" + (f" · turun: {turun}" if turun else ""))
-    if "--update" in sys.argv and not g13.violations and not g14.violations:
+    g14 = Guard("INV-UI-14", "satu bentuk tab: bilah atas, lalu kepala kartu; tidak ada bilah buatan sendiri, pil sebagai tab, atau tingkat ketiga")
+    sources = list(iter_sources(lambda r: False))
+    g14.bump(len(sources))
+    for v in bentuk_lain(sources) + tingkat_ketiga(hubs, router_src, imports_src):
+        g14.add(v)
+    if "--update" in sys.argv and not g13.violations:
         _write_json(LIMIT_BASE, {"_catatan": LIMIT_NOTE, "hubs": {h: min(n, len(hubs.get(h, []))) for h, n in
                                                                   limit_base.items() if len(hubs.get(h, [])) > MAX_TABS}})
-        _write_json(THIRD_BASE, {"_catatan": THIRD_NOTE, "files": sorted(third_base & set(third))})
-        print("  baseline MN-T1 dikencangkan.")
+        print("  baseline INV-UI-13 dikencangkan.")
     return g13.finish() | g14.finish(), len(g13.violations), len(g14.violations)
 
 
@@ -198,7 +211,7 @@ def main() -> int:
         return 0
     base = load_baseline(NAME)
     g = Guard("INV-UI-12", "tab maksimal 2 tingkat — tab/pil buatan sendiri hanya boleh berkurang")
-    if not base:
+    if not (BASE_DIR / f"{NAME}.json").exists():   # baseline kosong (0 pola) = sudah bersih, bukan hilang
         g.add("baseline scripts/guardrails/baselines/page_tabs.json tidak ada — jalankan dengan --init SEKALI.")
         return g.finish()
     g.bump(len(cur) + len(base))
@@ -250,9 +263,9 @@ def self_test() -> int:
         tabs += "".join(f'    {{ view: "h{i}", label: "H{i}", roles: ["admin"], hidden: true, aliasOf: "v0" }},\n' for i in range(hidden))
         tabs += "".join(f'    // {{ view: "c{i}", label: "C{i}", roles: ["admin"] }},\n' for i in range(comment))
         return f'export const HUB_TABS = {{\n  "{name}": [\n{tabs}  ],\n}};\n'
-    cek("INV-UI-13: hub 6 tab (+ tersembunyi & komentar) → hijau",
-        tab_limit_violations(hub_visible_tabs(hubsrc("x", 6, hidden=2, comment=3)), {}) == [])
-    cek("INV-UI-13: hub 7 tab → merah", len(tab_limit_violations(hub_visible_tabs(hubsrc("x", 7)), {})) == 1)
+    cek("INV-UI-13: hub 7 tab (+ tersembunyi & komentar) → hijau",
+        tab_limit_violations(hub_visible_tabs(hubsrc("x", 7, hidden=2, comment=3)), {}) == [])
+    cek("INV-UI-13: hub 8 tab → merah", len(tab_limit_violations(hub_visible_tabs(hubsrc("x", 8)), {})) == 1)
     cek("INV-UI-13: hub baseline 8 → hijau", tab_limit_violations(hub_visible_tabs(hubsrc("pp", 8)), {"pp": 8}) == [])
     cek("INV-UI-13: hub baseline 8 menjadi 9 → merah",
         len(tab_limit_violations(hub_visible_tabs(hubsrc("pp", 9)), {"pp": 8})) == 1)
@@ -263,13 +276,20 @@ def self_test() -> int:
               '{(activeView === "z" || activeView === "a2") && (\n  <ZView />\n)}\n')
     imports = ('export const AView = lazy(() => import("./features/x/AView"));\n'
                'export const BView = lazy(() => import("./features/x/BView"));\n')
-    files = {"features/x/AView.jsx": 'import PageTabs from "../../components/PageTabs";\n<PageTabs tabs={[]} />',
-             "features/x/BView.jsx": '<div className="tab-bar" />'}
-    found = third_level_files(hubs, router, imports, read=lambda rel: files.get(rel, ""))
-    cek("INV-UI-14: berkas baru ber-PageTabs di bawah tab hub tampak → terdeteksi (merah bila bukan baseline)",
-        found == {"features/x/AView.jsx": ["a"]})
-    cek("INV-UI-14: tab tersembunyi (alias) tidak dihitung; kelas tab-bar di komentar diabaikan",
-        third_level_files(hubs, router, imports, read=lambda rel: "// tab-bar PageTabs") == {})
+    satu, dua = "<PageTabs tabs={[]} />", "<PageTabs tabs={[]} />\n<StatusTabs tabs={[]} />"
+    baca = lambda isi: (lambda rel: isi)  # noqa: E731
+    cek("INV-UI-14: satu PageTabs di layar tab menu (kepala kartu) → hijau", tingkat_ketiga(hubs, router, imports, read=baca(satu)) == [])
+    cek("INV-UI-14: dua bilah tab di layar tab menu → merah", len(tingkat_ketiga(hubs, router, imports, read=baca(dua))) == 1)
+    cek("INV-UI-14: tab tersembunyi (alias) dan komentar tidak dihitung",
+        tingkat_ketiga({"h": []}, router, imports, read=baca(dua)) == [] and tingkat_ketiga(hubs, router, imports, read=baca("// <PageTabs/><PageTabs/>")) == [])
+    cek("INV-UI-14: bilah tab buatan sendiri → merah", len(bentuk_lain([("features/x/A.jsx", '<div className="tab-bar" />')])) == 1
+        and len(bentuk_lain([("features/x/A.jsx", '<div role="tablist" />')])) == 1)
+    cek("INV-UI-14: tombol bergaris bawah yang berganti warna → merah", len(bentuk_lain([("features/x/A.jsx",
+        '<button className={`px-3 border-b-2 ${on ? "border-kn-action text-kn-action" : "border-transparent"}`} />')])) == 1)
+    cek("INV-UI-14: komponen baku dan komentar → hijau", bentuk_lain([("components/PageTabs.jsx", '<div role="tablist" className="tab-bar" />'),
+                                                                     ("features/x/A.jsx", "// role=\"tab\" tab-bar")]) == [])
+    cek("INV-UI-14: pil bulat sebagai tab → merah", len(bentuk_lain([("features/x/A.jsx", '<FilterChips testId="b"\n value={bagian} onChange={f} />')])) == 1)
+    cek("INV-UI-14: pil bulat sebagai saringan atau isian → hijau", bentuk_lain([("features/x/A.jsx", '<FilterChips value={status} onChange={f} />')]) == [])
     cek("INV-UI-14: kondisi ganda `(a || b) && (<Comp` terbaca",
         router_components(router).get("a2") == "ZView" and router_components(router).get("b") == "BView")
     print(f"{G if not gagal else R}  SELF-TEST {'HIJAU' if not gagal else 'MERAH'} ({gagal} gagal){X}")

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { CalendarClock, Loader2, Play, Sunrise, Trash2 } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { Switch } from "../../components/ui/switch";
+import EmptyState from "../../components/EmptyState";
 import { toast } from "../../hooks/use-toast";
 import { TanyaFinanceMorningDialog } from "./TanyaDialogs";
 import { deleteSchedule, fetchScheduleRuns, fetchSchedules, runScheduleNow, updateSchedule } from "./tanyaApi";
@@ -80,9 +81,7 @@ export function TanyaSchedules({ refreshKey, onOpenRun, finance = null }) {
       {finance && <TanyaFinanceMorningDialog open={morning} ptLabel={finance.label} onClose={() => setMorning(false)} onSaved={load} />}
       {items === null && <div className="tanya-loading"><Loader2 className="h-4 w-4 animate-spin" /> Memuat jadwal…</div>}
       {items?.length === 0 && (
-        <div className="tanya-note" data-testid="tanya-schedules-empty">
-          <CalendarClock className="h-4 w-4 inline" /> Belum ada jadwal. Buka laporan di tab Laporan, lalu tekan &ldquo;Jadwalkan&rdquo;.
-        </div>
+        <EmptyState testId="tanya-schedules-empty" icon={CalendarClock} title="Belum ada jadwal." text="Buka laporan di tab Laporan, lalu tekan “Jadwalkan”." />
       )}
       {items?.map((s) => <ScheduleRow key={s.id} s={s} onChange={change} onRun={run} onDelete={remove} />)}
       {runs.length > 0 && <div className="tanya-group-title">Kiriman terakhir</div>}

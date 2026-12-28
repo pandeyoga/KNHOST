@@ -72,6 +72,7 @@ async function click(el) {
   await act(async () => { el.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
   await flush();
 }
+const bukaBagian = (k) => choose(q("pdf-editor-parts"), k);
 async function type(el, value) {
   const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
   const setter = Object.getOwnPropertyDescriptor(proto, "value").set;
@@ -144,7 +145,7 @@ describe("KP-T6 · perancang dokumen", () => {
   test("U14 (komponen) — kop tanpa isian teks identitas; identitas hanya-baca dari Profil PT", async () => {
     setupApi({ ...BRANDING_LAMA, identity_source: "profil", identity_conflicts: [], address: "Jl. Baru 9, Jakarta" });
     await designer();
-    await click(q("pdf-tab-kop"));
+    await bukaBagian("kop");
     ["pdf-brand-name", "pdf-brand-address", "pdf-brand-phone", "pdf-brand-npwp", "pdf-brand-email",
       "pdf-brand-website", "pdf-brand-tagline"].forEach((id) => expect(q(id)).toBeNull());
     expect(q("pdf-brand-identity-address").textContent).toContain("Jl. Baru 9, Jakarta");
@@ -160,7 +161,7 @@ describe("KP-T6 · perancang dokumen", () => {
   test("U14 (komponen) — kotak teks lama: tabel selisih + dua tombol; pilihan meminta alasan & menyebut PT", async () => {
     setupApi();
     await designer();
-    await click(q("pdf-tab-kop"));
+    await bukaBagian("kop");
     const box = q("pdf-brand-conflicts");
     expect(box.textContent).toContain("Kop PT ini masih memakai teks lama");
     expect(q("pdf-brand-conflicts-table").textContent).toContain("Yang tercetak sekarang");
@@ -180,7 +181,7 @@ describe("KP-T6 · perancang dokumen", () => {
   test("kotak teks lama tanpa akses ubah Profil PT: tombol disembunyikan, alasan dijelaskan", async () => {
     setupApi();
     await designer({ role: "x", permissions: { pdf_template: ["view", "manage"] } });
-    await click(q("pdf-tab-kop"));
+    await bukaBagian("kop");
     expect(q("pdf-brand-use-profile")).toBeNull();
     expect(q("pdf-brand-conflicts-noaccess")).not.toBeNull();
   });
@@ -204,7 +205,7 @@ describe("KP-T6 · perancang dokumen", () => {
     expect(q("pdf-group-only-layout").textContent.trim()).toBe("Diatur untuk semua PT.");
     expect(q("pdf-fieldset-layout").disabled).toBe(true);
     // Footer: tempat ditimpa PT → tanda + kembali ke aturan semua PT; nomor halaman dikunci
-    await click(q("pdf-tab-footer"));
+    await bukaBagian("footer");
     expect(q("pdf-show-page-numbers").disabled).toBe(true);
     expect(q("pdf-place").value).toBe("Jakarta");
     expect(q("pdf-pt-mark-place").textContent).toContain("khusus PT ini");
@@ -220,7 +221,7 @@ describe("KP-T6 · perancang dokumen", () => {
   test("naskah memuat keterangan {{rekening_bank}}", async () => {
     setupApi();
     await designer();
-    await click(q("pdf-tab-naskah"));
+    await bukaBagian("naskah");
     expect(q("pdf-closing-note-chip-rekening_bank")).not.toBeNull();
     expect(q("pdf-token-note-rekening_bank").textContent).toContain(
       "Kosong bila PT punya lebih dari satu rekening dan belum ada rekening tujuan di pesanan.");

@@ -35,7 +35,7 @@ import sys
 import argparse
 from pathlib import Path
 
-SRC = Path("/app/frontend/src")
+SRC = Path(__file__).resolve().parents[1] / "frontend/src"   # pohon kode tempat skrip ini berada (di container = /app)
 NAV_CFG = SRC / "config/navigationConfig.js"
 NAV_STRUCT = SRC / "config/navStructure.js"  # NAV_STRUCTURE + HUB_TABS (dipisah dari navigationConfig)
 NAV_META = SRC / "config/navMeta.js"  # PAGE_META (judul + kicker tiap layar) — CHECK 5
@@ -348,8 +348,9 @@ def check_tabs(verbose=False):
     hdr("CHECK 2: WMS tabs (wms-tab-*) + Orders tabs")
     issues = 0
     ops = OPS_VIEW.read_text()
-    if not re.search(r'data-testid=\{`wms-tab-\$\{[^}]+\}`\}', ops):
-        bad("OperationsView.jsx: render testid `wms-tab-${tab.id}` tidak ditemukan"); issues += 1
+    # U09 (28 Des) — tabnya digambar `PageTabs testId="wms-tab"`, yang memberi tiap tab testid `wms-tab-<id>`.
+    if not re.search(r'<PageTabs\b[^>]*?testId="wms-tab"', ops, re.S):
+        bad("OperationsView.jsx: PageTabs ber-testId `wms-tab` tidak ditemukan"); issues += 1
     # parse WMS_TABS array ids
     m = re.search(r'WMS_TABS\s*=\s*\[(.*?)\];', ops, re.S)
     tab_ids = set(re.findall(r'id:\s*"([^"]+)"', m.group(1))) if m else set()
@@ -459,7 +460,7 @@ def check_depth(entries, verbose=False):
         max_depth = 2
     # WMS items punya tab (deep-link tab) → +1
     ops = OPS_VIEW.read_text()
-    if "wms-tab-" in ops:
+    if '"wms-tab"' in ops:
         max_depth = 3
     if max_depth > MAX_DEPTH:
         bad(f"Kedalaman IA {max_depth} > {MAX_DEPTH}"); return 1
@@ -511,13 +512,15 @@ def check_page_meta(verbose=False):
 # ─────────────────────────────────────────────────────────────────────────────
 TERM_FILES = ("navStructure.js", "hubTabs.js", "navMeta.js")
 TERM_BANNED = re.compile(r"\bentitas\b|badan usaha", re.I)
+# T-37 (pemilik 28 Des) — istilah dalam yang tidak dikenal orang gudang.
+TERM_DALAM = re.compile(r"\bATP\b|bucket|silsilah|in-house|\bWIP\b|traceability|recall|work order", re.I)
 TERM_RX = re.compile(r'\b(label|title|kicker)\s*:\s*"([^"]*)"')
 
 
-def term_violations(text):
+def term_violations(text, banned=TERM_BANNED):
     code = re.sub(r"(^|[^:])//[^\n]*", r"\1", text)
     code = re.sub(r"/\*.*?\*/", "", code, flags=re.S)
-    return [f"{k}: \"{v}\"" for k, v in TERM_RX.findall(code) if TERM_BANNED.search(v)]
+    return [f"{k}: \"{v}\"" for k, v in TERM_RX.findall(code) if banned.search(v)]
 
 
 def check_terms(verbose=False):
@@ -529,8 +532,10 @@ def check_terms(verbose=False):
             bad(f"{name} tidak ditemukan"); total += 1; continue
         for v in term_violations(f.read_text()):
             bad(f"{name}: {v} — pakai \"PT\" (glosarium KN_32)"); total += 1
+        for v in term_violations(f.read_text(), TERM_DALAM):
+            bad(f"{name}: {v} — nama menu memakai kata sehari-hari (glosarium KN_32)"); total += 1
     if not total:
-        ok("label/title/kicker di navStructure.js, hubTabs.js, navMeta.js memakai istilah PT")
+        ok("label/title/kicker di navStructure.js, hubTabs.js, navMeta.js memakai istilah PT dan kata sehari-hari")
     return total
 
 

@@ -1,8 +1,8 @@
 /**
- * BarangBsView (BSK-T9, spec §13) — Gudang › Stok & ATP › **Barang BS**: stok BS (barang sortir) per roll dan per
+ * BarangBsView (BSK-T9, spec §13) — Gudang › Stok Barang › **Barang BS**: stok BS (barang sortir) per roll dan per
  * karung kiloan, terima karung, turunkan roll ke BS, cetak label, turunkan nilai.
  *
- * Bagian layar = chip (`FilterChips`; layar ini sendiri tab hub Stok & ATP, tingkat berikutnya = chip, INV-UI-14).
+ * Bagian layar = tab kedua (`PageTabs`), kepala kartu isinya (INV-UI-14).
  * Dua bagian: "Stok BS" dan "Penghapusan" (BSK-T11). Wewenang dari izin (`can`): `bs.view` melihat,
  * `bs.create` Terima karung / Turunkan ke BS / Ajukan hapus, `bs.approve` Turunkan nilai (dan Setujui/Tolak hapus),
  * `order.create` Jual (Pesanan BS), `costing.view` kolom Nilai. Mode "Semua PT": daftar tetap tampil, tombol buat nonaktif
@@ -10,15 +10,17 @@
  * Jual / Ajukan hapus membuka pop-up dari barang terpilih di Stok BS; Pesanan BS yang jadi dibuka lewat `onBukaPesanan`
  * (bawaan: navigasi ke layar Pesanan dengan fokus nomornya).
  * Tautan dokumen penurunan nilai (PK-44) membuka daftar yang disaring ke nomor rollnya; tautan dokumen penghapusan
- * (`focusDoc.focus_type "bs_penghapusan"` / tab `penghapusan`) membuka chip Penghapusan dengan rincian dokumennya; antrean
+ * (`focusDoc.focus_type "bs_penghapusan"` / tab `penghapusan`) membuka tab Penghapusan dengan rincian dokumennya; antrean
  * persetujuan `bs_hapus` membawa preset `{bagian: "penghapusan", status: "menunggu"}` (`useViewPreset("stock-bs")`).
  */
 import { useState } from "react";
 import { ArrowDownWideNarrow, PackagePlus, RefreshCw } from "lucide-react";
-import FilterChips from "../../../components/FilterChips";
+import PageTabs from "../../../components/PageTabs";
 import FocusNotice from "../../../components/FocusNotice";
 import EntityScopeBanner from "../../../components/EntityScopeBanner";
 import EntityGatedButton, { EntityGateNote } from "../../../components/EntityGatedButton";
+import EmptyState from "../../../components/EmptyState";
+import { IconButton } from "../../../components/Button";
 import useFocusDoc from "../../../hooks/useFocusDoc";
 import useViewPreset from "../../../hooks/useViewPreset";
 import { useAppNav } from "../../../context/AppNavContext";
@@ -66,7 +68,7 @@ export default function BarangBsView({ currentUser, selectedEntity = "all", focu
     else if (p.bagian === "stok") setBagian("stok");
   });
 
-  if (!bolehLihat) return <div className="empty-state" data-testid="bs-no-access">{TEKS_TANPA_AKSES}</div>;
+  if (!bolehLihat) return <EmptyState kind="forbidden" testId="bs-no-access" title={TEKS_TANPA_AKSES} text="" />;
   const muatUlang = () => setSegar((n) => n + 1);
   const bukaModal = (nama) => (terpilih) => { setBarang(terpilih); setModal(nama); };
   const pesananJadi = (o) => {
@@ -74,32 +76,34 @@ export default function BarangBsView({ currentUser, selectedEntity = "all", focu
     if (onBukaPesanan) onBukaPesanan(o);
     else nav.go("orders", { focus: { type: "sales_order", id: o?.id, number: o?.number } });
   };
+  // Satu bilah untuk seluruh layar (T-38): tombolnya di ujung kanan bilah daftar, sama untuk kedua tab.
+  const aksi = (
+    <>
+      <IconButton icon={RefreshCw} label="Muat ulang" testId="bs-refresh" onClick={muatUlang} />
+      {bolehBuat && (
+        <>
+          <EntityGatedButton selectedEntity={selectedEntity} what="menurunkan roll ke BS" hint={false} aria-describedby="bs-buat-catatan"
+            data-testid="bs-turunkan" className="secondary-button whitespace-nowrap" onClick={() => setModal("turun")}>
+            <ArrowDownWideNarrow size={14} aria-hidden="true" /> Turunkan ke BS</EntityGatedButton>
+          <EntityGatedButton selectedEntity={selectedEntity} what="menerima karung BS" hint={false} aria-describedby="bs-buat-catatan"
+            data-testid="bs-terima-karung" className="primary-button whitespace-nowrap" onClick={() => setModal("karung")}>
+            <PackagePlus size={14} aria-hidden="true" /> Terima karung</EntityGatedButton>
+        </>)}
+    </>
+  );
 
   return (
     <div className="grid gap-3" data-testid="barang-bs-view">
-      <FilterChips testId="bs-bagian" ariaLabel="Bagian barang BS" value={bagian} onChange={setBagian} options={BAGIAN} />
       <FocusNotice {...fokus} testId="bs-focus-notice" />
       {catatan && <div className="notice-bar" role="status" data-testid="bs-focus-catatan"><span>{catatan}</span></div>}
-      <EntityScopeBanner testId="bs-scope" />
-      <div className="flex flex-wrap items-center gap-2" data-testid="bs-toolbar">
-        <button type="button" className="icon-button" onClick={muatUlang} aria-label="Muat ulang" data-testid="bs-refresh">
-          <RefreshCw size={14} aria-hidden="true" /></button>
-        {bolehBuat && (
-          <>
-            <EntityGatedButton selectedEntity={selectedEntity} what="menerima karung BS" hint={false} aria-describedby="bs-buat-catatan"
-              data-testid="bs-terima-karung" className="primary-button btn-sm whitespace-nowrap" onClick={() => setModal("karung")}>
-              <PackagePlus size={14} aria-hidden="true" /> Terima karung</EntityGatedButton>
-            <EntityGatedButton selectedEntity={selectedEntity} what="menurunkan roll ke BS" hint={false} aria-describedby="bs-buat-catatan"
-              data-testid="bs-turunkan" className="secondary-button btn-sm whitespace-nowrap" onClick={() => setModal("turun")}>
-              <ArrowDownWideNarrow size={14} aria-hidden="true" /> Turunkan ke BS</EntityGatedButton>
-          </>)}
-      </div>
+      <EntityScopeBanner testId="bs-scope" className="" />
       {bolehBuat && <EntityGateNote selectedEntity={selectedEntity} what="menerima karung atau menurunkan roll ke BS" testId="bs-buat-catatan" />}
+      <PageTabs testId="bs-bagian" ariaLabel="Bagian barang BS" value={bagian} onChange={setBagian} tabs={BAGIAN} />
       {bagian === "stok" && (
-        <BsStokList entityId={selectedEntity} perms={perms} refreshKey={segar} awalQ={awalQ}
+        <BsStokList aksi={aksi} entityId={selectedEntity} perms={perms} refreshKey={segar} awalQ={awalQ}
           onJual={bolehJual ? bukaModal("jual") : undefined} onAjukanHapus={bolehBuat ? bukaModal("hapus") : undefined} />)}
       {bagian === "penghapusan" && (
-        <BsPenghapusanView entityId={selectedEntity} perms={perms} refreshKey={segar} awal={awalHapus} fokus={fokusHapus} />)}
+        <BsPenghapusanView aksi={aksi} entityId={selectedEntity} perms={perms} refreshKey={segar} awal={awalHapus} fokus={fokusHapus} />)}
       <BsTerimaKarungModal open={modal === "karung"} onClose={() => setModal("")} entityId={selectedEntity} onDone={muatUlang} />
       <BsTurunkanModal open={modal === "turun"} onClose={() => setModal("")} entityId={selectedEntity} perms={perms} onDone={muatUlang} />
       <BsJualModal open={modal === "jual"} onClose={() => setModal("")} entityId={selectedEntity} items={barang} perms={perms} onDone={pesananJadi} />

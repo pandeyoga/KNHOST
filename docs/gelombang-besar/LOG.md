@@ -376,3 +376,6 @@ Pemeriksaan X1 (bagian yang belum pernah diaudit). Yang tinggi, semuanya sedang 
   pembatalan, satu pesanan bermasalah menghentikan yang lain); empat hal ditampung di `hasil/GQ-1.md`.
 * 27 Des · Susunan halaman gudang dan pengiriman, pesanan 1.000 roll, dan foto surat jalan banyak halaman ditelusuri: 94 masalah ditampung di
   `SUSUNAN_HALAMAN_DAN_1000_ROLL.md`. Belum ada yang diperbaiki; menunggu pilihan pemilik per nomor.
+* 28 Des · Pembetulan tampilan nomor 1 sampai 4 dari `POLA_TAMPILAN_KOSONG.md` dikerjakan di komponen bersama: kalender dan palet, satu bentuk kosong, yang kecil-kecil,
+  dan halaman otomatis. Pemeriksa barunya INV-UI-19 (`scripts/ui/ukur_keadaan.js`: data kosong, contoh, banyak pada tiga ukuran layar). Nomor 5 sampai 8 belum dikerjakan;
+  aturan tab (T-42) menunggu pemilik.

@@ -1,6 +1,7 @@
 // Bagian bersama layar SDM: lencana status (cuti, lembur, kehadiran) dan daftar fakta di jendela rincian.
 import HelpTip from "../../components/HelpTip";
 import StatusBadge from "../../components/StatusBadge";
+import ListToolbar from "../../components/ListToolbar";
 import { RUN_STATUS } from "./payrollUtils";
 
 const PENGAJUAN = {
@@ -51,11 +52,9 @@ export function StatusGaji({ status, testId }) {
 /** Judul satu bagian layar + penjelasan yang dibuka lewat ikon "?"; `children` = tombol di kanan. */
 export function JudulBagian({ judul, bantuan, children, testId }) {
   return (
-    <div className="mb-2 flex flex-wrap items-center gap-1.5">
-      <h3 className="text-fs-16 font-bold text-kn-text" data-testid={testId}>{judul}</h3>
+    <ListToolbar judul={<span data-testid={testId}>{judul}</span>} actions={children}>
       {bantuan && <HelpTip text={bantuan} label={`Penjelasan ${judul}`} />}
-      {children && <span className="ml-auto flex flex-wrap items-center gap-2">{children}</span>}
-    </div>
+    </ListToolbar>
   );
 }
 

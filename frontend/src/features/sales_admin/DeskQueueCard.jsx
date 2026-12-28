@@ -15,10 +15,10 @@
  * `defaultOpen` diterima demi pemanggil lama, tetapi tidak berpengaruh (kartu selalu terbuka, pemilik 16 Nov).
  */
 import { useEffect, useRef, useState } from "react";
-import { Inbox } from "lucide-react";
 import { formatCurrency, formatDate, formatQty, isMasked } from "../../utils/formatters";
 import { formatUnitTotals } from "../../utils/qtyByUnit";
 import Button from "../../components/Button";
+import EmptyState from "../../components/EmptyState";
 import { Kotak } from "../../components/Kotak";
 import { HelpTip } from "../../components/ListPageParts";
 import { useEntityScope } from "../../context/EntityScopeContext";
@@ -252,16 +252,11 @@ export default function DeskQueueCard({
         {waitingRows ? (
           <SkeletonRows testId={`${p}-loading-${id}`} />
         ) : rows.length === 0 ? (
-          <div data-testid={`${p}-empty-${id}`}
-            className="flex h-full flex-col items-center justify-center gap-1.5 px-3 py-7 text-center text-fs-12 text-kn-text-2">
-            <Inbox size={20} className="text-kn-neutral" aria-hidden="true" />
-            Antrean ini bersih, tidak ada yang perlu dikerjakan.
-          </div>
+          <div data-testid={`${p}-empty-${id}`} className="grid h-full place-items-center">
+            <EmptyState compact title="Antrean ini bersih." text="Tidak ada yang perlu dikerjakan." /></div>
         ) : noMatch ? (
-          <p data-testid={`${p}-search-empty-${id}`}
-            className="flex h-full items-center justify-center px-3 py-7 text-center text-fs-12 text-kn-text-2">
-            Tidak ada baris yang cocok.
-          </p>
+          <div data-testid={`${p}-search-empty-${id}`} className="grid h-full place-items-center">
+            <EmptyState compact kind="filtered" title="Tidak ada baris yang cocok." text="" /></div>
         ) : (
           // Kolom baris sejajar antar-baris: daftar = grid 3 kolom, tiap baris memakai subgrid (lebar kolom aksi = terlebar).
           <div className={`divide-y divide-kn-divider sm:grid ${ROW_COLS}`}>

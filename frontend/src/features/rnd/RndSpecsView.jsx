@@ -24,6 +24,7 @@ import SpecFormModal from "./SpecFormModal";
 import { rndMeta } from "./rndApi";
 import { fabricLabel, lifecycleMeta, nadaPil, SPEC_STATUS_META } from "./rndMeta";
 import { typeLabel } from "./sampleTypeMeta";
+import { formatQty } from "../../utils/formatters";
 
 const STATUS = Object.entries(SPEC_STATUS_META).map(([key, m]) => ({ key, label: m.label }));
 const KETEGASAN = { block: "Pesanan untuk barang yang belum dirilis ditolak.", warn: "Pesanan untuk barang yang belum dirilis diberi peringatan." };
@@ -61,7 +62,7 @@ export default function RndSpecsView({ currentUser, selectedEntity, focus, onFoc
   }, [focus?.nonce]);
 
   const semuaPT = !selectedEntity || selectedEntity === "all";
-  const target = (s) => [fabricLabel(s.target?.fabric_type).split(" (")[0], s.target?.gramasi && `${s.target.gramasi} gsm`, s.target?.lebar && `${s.target.lebar} cm`].filter(Boolean).join(", ") || "—";
+  const target = (s) => [fabricLabel(s.target?.fabric_type).split(" (")[0], s.target?.gramasi && `${formatQty(s.target.gramasi)} gsm`, s.target?.lebar && `${formatQty(s.target.lebar)} cm`].filter(Boolean).join(", ") || "—";
   const kolom = [
     { key: "number", header: "Nomor", mobile: "title", render: (s) => <><span className="font-semibold text-kn-action">{s.number}</span>{semuaPT && <span className="ml-1.5"><EntityBadge entityId={s.entity_id} /></span>}</> },
     { key: "title", header: "Judul", mobile: "subtitle", lebar: 250 },
@@ -84,14 +85,16 @@ export default function RndSpecsView({ currentUser, selectedEntity, focus, onFoc
 
   return (
     <div data-testid="rnd-specs-view" className="view-container">
-      <PageHeader title={<span data-testid="rnd-specs-title">Spesifikasi Barang</span>} help={bantuan}
-        // G5-61: buka KELOMPOK R&D saja di Pusat Pengaturan.
-        actions={canManage && <Button testId="rnd-specs-policy-button" onClick={() => openConfig({ group: "rnd" })}>Aturan R&D</Button>} />
+      <PageHeader title={<span data-testid="rnd-specs-title">Spesifikasi Barang</span>} help={bantuan} />
       <ErrorNotice message={error} onDismiss={() => setError("")} testId="rnd-specs-error" />
       <MetricRow testId="rnd-specs-stats" items={STATUS.map((s) => ({ label: s.label, value: h.jumlah(s.key), testId: `rnd-specs-kpi-${s.key}`, active: status === s.key, onClick: () => setStatus(status === s.key ? "" : s.key) }))} />
       <ListToolbar testId="rnd-specs-toolbar" count={`${h.total} spesifikasi`}
-        actions={canCreate && <Button jenis="utama" icon={Plus} testId="rnd-spec-create-button" disabled={!canWrite} title={writeBlockHint || undefined}
-          onClick={() => { setInitialCatalog(null); setShowForm(true); }}>Buat spesifikasi</Button>}>
+        actions={<>
+          {/* G5-61: buka KELOMPOK R&D saja di Pusat Pengaturan. */}
+          {canManage && <Button testId="rnd-specs-policy-button" onClick={() => openConfig({ group: "rnd" })}>Aturan R&D</Button>}
+          {canCreate && <Button jenis="utama" icon={Plus} testId="rnd-spec-create-button" disabled={!canWrite} title={writeBlockHint || undefined}
+            onClick={() => { setInitialCatalog(null); setShowForm(true); }}>Buat spesifikasi</Button>}
+        </>}>
         <SearchInput testId="rnd-specs-search" placeholder="Cari nomor, judul, SKU, atau warna" value={q} onChange={setQ} />
         <SaringHp testId="rnd-specs-saring" aktif={[status, lineFilter].filter(Boolean).length} onReset={kosongkan}>
           <FilterSelect testId="rnd-specs-filters" ariaLabel="Status spesifikasi" value={status} onChange={(v) => setStatus(v || "")}

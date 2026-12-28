@@ -18,6 +18,7 @@ import { MATERIAL_FLOW_BADGE, NEXT_ACTION_LABELS } from "../../../constants/makl
 import FormModal from "../../../components/FormModal";
 import { canCurrent } from "../../../config/roles";
 import { apiErrorText } from "../../../utils/apiError";
+import { PilihanPo } from "./MkoPoBahan";
 import MakloonChainCheck from "./MakloonChainCheck";   // G2-E — rantai artikel di ringkasan
 import { IsiHppPerkiraan } from "../../catalog/HargaPokok";
 import PelangganSelect from "../../crm/picker/PelangganSelect";
@@ -63,7 +64,7 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
   const [head, setHead] = useState({
     mode: "process_only", material_product_id: "", material_name: "", material_unit: "",
     material_qty: "", from_warehouse_id: "", target_warehouse_id: "",
-    supplier_id: "", supplier_name: "", material_price: "", notes: "",
+    supplier_id: "", supplier_name: "", material_price: "", material_po_id: "", notes: "",
     route_reason: "", manual_material_reason: "",
     route_id: "",   // G2-E — rute yang dipakai "Isi dari rute utama" (server mencocokkan rute itu lebih dulu)
     // MP-T5b (K-74) — peruntukan bahan (wajib untuk greige/PFD/PFP; server menegakkan dari pengaturan)
@@ -270,7 +271,7 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
     if (!head.material_product_id) return "Produk bahan wajib dipilih.";
     if (!(parseDecimal(head.material_qty) > 0)) return "Qty bahan harus lebih dari 0.";
     if (!head.from_warehouse_id) return "Gudang sumber bahan wajib dipilih.";
-    if (head.mode === "buy_process" && !head.supplier_id) return "Supplier bahan wajib dipilih untuk mode Beli + Proses.";
+    if (head.mode === "buy_process" && !head.material_po_id && !head.supplier_id) return "Supplier bahan wajib dipilih untuk mode Beli + Proses.";
     return "";
   };
   const validateStage2 = () => {
@@ -301,6 +302,21 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
     setStage((v) => v + 1);
   };
 
+  // T-26 — bahan yang sama masih akan datang dari PO yang belum dipakai (mis. order makloon yang dibatalkan): tawarkan, jangan beli dua kali.
+  const [poAda, setPoAda] = useState([]);
+  const jumlahBahan = parseDecimal(head.material_qty) || 0;
+  useEffect(() => {
+    if (head.mode !== "buy_process" || !head.material_product_id || !(jumlahBahan > 0)) { setPoAda([]); return undefined; }
+    let live = true;
+    const t = setTimeout(() => {
+      axios.get(`${API}/makloon-orders/material-po/candidates`, { params: { product_id: head.material_product_id, qty: jumlahBahan, unit: head.material_unit,
+        entity_id: selectedEntity && selectedEntity !== "all" ? selectedEntity : "" } })
+        .then((r) => r.data?.items || []).catch(() => [])   // tanpa izin melihat PO: tidak ditawarkan
+        .then((items) => { if (!live) return; setPoAda(items); setHead((p) => (p.material_po_id && !items.some((x) => x.id === p.material_po_id) ? { ...p, material_po_id: "" } : p)); });
+    }, 300);
+    return () => { live = false; clearTimeout(t); };
+  }, [head.mode, head.material_product_id, head.material_unit, jumlahBahan, selectedEntity]);
+
   /** Payload `POST /makloon-orders` (juga dipakai pratinjau rantai artikel di ringkasan — G2-E). */
   const buildPayload = () => ({
     mode: head.mode,
@@ -311,6 +327,7 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
     target_warehouse_id: head.target_warehouse_id || head.from_warehouse_id,
     supplier_id: head.supplier_id, supplier_name: head.supplier_name,
     material_price: parseDecimal(head.material_price) || 0,
+    ...(head.mode === "buy_process" && head.material_po_id ? { material_po_id: head.material_po_id } : {}),
     notes: head.notes,
     route_reason: head.route_reason,
     manual_material_reason: head.manual_material_reason,
@@ -499,15 +516,22 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
               <KNSelect data-testid="wizard-target-wh" className="field" value={head.target_warehouse_id}
                 onValueChange={(v) => setHead((p) => ({ ...p, target_warehouse_id: v }))} options={whOpts} />
             </Field>
-            {head.mode === "buy_process" && (
+            {head.mode === "buy_process" && poAda.length > 0 && (
+              <div className="md:col-span-2" data-testid="wizard-po-ada">
+                <p className="mb-1 text-fs-14">Bahan ini masih akan datang dari PO yang belum dipakai order lain. Pakai PO itu supaya tidak terbeli dua kali?</p>
+                <PilihanPo calon={poAda} pilih={head.material_po_id} onPilih={(id) => setHead((p) => ({ ...p, material_po_id: id }))} testId="wizard-po" lain="Buat PO baru" />
+              </div>
+            )}
+            {head.mode === "buy_process" && !head.material_po_id && (
               <>
                 <Field label="Supplier Bahan *">
                   <KNSelect data-testid="wizard-supplier" className="field" value={head.supplier_id}
                     onValueChange={(v) => setHead((p) => ({ ...p, supplier_id: v, supplier_name: suppliers.find((s) => s.id === v)?.name || "" }))}
                     options={supOpts} />
                 </Field>
-                <Field label="Harga Beli Bahan (Rp/unit)">
+                <Field label={`Harga beli bahan per ${head.material_unit || "satuan"}`}>
                   <MoneyInput testId="wizard-material-price" className="field" value={head.material_price}
+                    hint="Kosong = memakai kontrak atau harga terakhir pemasoknya"
                     onChange={(v) => setHead((p) => ({ ...p, material_price: v }))} />
                 </Field>
               </>
@@ -591,6 +615,7 @@ export default function MakloonWizard({ selectedEntity, onClose, onSaved, onErro
                     <div key={x.kunci} className="flex flex-wrap items-center gap-2 text-fs-13" data-testid={`wizard-syarat-${x.kunci}`}>
                       <span className="min-w-0 flex-1">{x.pesan}</span>
                       {x.kunci === "purpose" && <button type="button" className="secondary-button" onClick={() => setStage(1)}>Isi peruntukan</button>}
+                      {x.kunci === "po_bahan" && <button type="button" className="secondary-button" data-testid="wizard-betulkan-bahan" onClick={() => setStage(1)}>Betulkan bahan</button>}
                     </div>
                   )))}
                 </div>

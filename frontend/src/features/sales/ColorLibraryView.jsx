@@ -16,7 +16,8 @@ import FilterSelect from "../../components/FilterSelect";
 import FormModal from "../../components/FormModal";
 import KNSelect from "../../components/KNSelect";
 import ListToolbar from "../../components/ListToolbar";
-import FilterChips from "../../components/FilterChips";
+import HelpTip from "../../components/HelpTip";
+import PageTabs from "../../components/PageTabs";
 import PaginationBar from "../../components/PaginationBar";
 import SearchInput from "../../components/SearchInput";
 import StatusBadge from "../../components/StatusBadge";
@@ -121,13 +122,12 @@ export default function ColorLibraryView({ currentUser }) {
 
   return (
     <div data-testid="color-library-view">
-      <FilterChips testId="color-subtab" ariaLabel="Jenis warna" value={tab} onChange={setTab} className="mb-3" options={[
+      <PageTabs testId="color-subtab" ariaLabel="Jenis warna" value={tab} onChange={setTab} tabs={[
         { key: "internal", label: "Warna internal", count: activeInternalCount },
         { key: "customer", label: "Warna pelanggan", count: customerCount },
         { key: "supplier", label: "Warna pemasok", count: activeColors.reduce((n, c) => n + (c.supplier_variants || []).length, 0) },
         { key: "cocok", label: "Cocokkan warna", count: belumCocok ?? undefined },
-      ]} />
-      <p className="mb-2 text-fs-12 text-kn-text-2" data-testid="color-bantuan">{BANTUAN[tab]}</p>
+      ]} aksi={<HelpTip testId="color-bantuan" text={BANTUAN[tab]} />} />
       {notice && (
         <div className="notice-bar success mb-2 flex flex-wrap items-center gap-2" role="status" data-testid="color-labdip-notice">
           <span className="mr-auto">{notice.text}</span>
@@ -155,7 +155,8 @@ export default function ColorLibraryView({ currentUser }) {
           </ListToolbar>
           <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="color-error" />
           {loading && !colors.length ? <EmptyState kind="loading" what="warna" testId="color-loading" />
-            : daftar.shown.length === 0 ? (error ? null : <EmptyState kind={saring ? "filtered" : "empty"} what="warna" onReset={bersihkan} testId="color-empty" />)
+            : daftar.shown.length === 0 ? (error ? null : <EmptyState kind={saring ? "filtered" : "empty"} what="warna" onReset={bersihkan} testId="color-empty"
+              actionLabel={canCreate ? "Tambah warna" : undefined} onAction={canCreate ? () => setModal({ mode: "create" }) : undefined} />)
               : (
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6" data-testid="color-galeri">
                   {daftar.pageRows.map((c) => <KartuWarna key={c.id} c={c} onClick={() => setRincian(c.id)} />)}

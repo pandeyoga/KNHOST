@@ -25,6 +25,7 @@ import { HelpTip, ListToolbar } from "../../components/ListPageParts";
 import OkNotice from "../../components/OkNotice";
 import ResponsiveTable from "../../components/ResponsiveTable";
 import StatusBadge from "../../components/StatusBadge";
+import { Kotak } from "../../components/Kotak";
 import { askConfirm } from "../../services/confirmService";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency, formatDate, formatPeriod, todayWib } from "../../utils/formatters";
@@ -208,7 +209,10 @@ function BagianDefinisi({ canWrite, canConfigure, entity, pt }) {
   return (
     <>
       <section className="mb-5" data-testid="ins-def">
-        <h2 className="kn-aturan-judul">Definisi angka</h2>
+        <ListToolbar judul="Definisi angka" actions={canConfigure && !def?.all_pt && (
+          <Button jenis="teks" icon={Settings2} testId="ins-def-open-config" onClick={() => openConfig({ key: "insentif.dasar_omzet" })}>Buka di Pusat Pengaturan</Button>)}>
+          {def && !def.all_pt && defState === "ready" && <span className="text-fs-13 text-kn-text-2" data-testid="ins-def-version">Berlaku sejak {formatDate(def?.effective_from)} (versi {def?.version})</span>}
+        </ListToolbar>
         {defState === "loading" ? (
           <p className="text-fs-13 text-kn-text-2" role="status" data-testid="ins-def-loading">Memuat definisi…</p>
         ) : defState === "error" ? (
@@ -226,10 +230,6 @@ function BagianDefinisi({ canWrite, canConfigure, entity, pt }) {
                     onClick={() => openConfig({ key: `insentif.${i.field}` })}>Ubah</button>}
                 </div></div>))}
             </div>
-            <p className="mt-2 flex flex-wrap items-center gap-3 text-fs-13 text-kn-text-2">
-              <span data-testid="ins-def-version">Berlaku sejak {formatDate(def?.effective_from)} (versi {def?.version})</span>
-              {canConfigure && <Button jenis="teks" icon={Settings2} testId="ins-def-open-config" onClick={() => openConfig({ key: "insentif.dasar_omzet" })}>Buka di Pusat Pengaturan</Button>}
-            </p>
           </>
         )}
       </section>
@@ -254,7 +254,7 @@ function BagianDefinisi({ canWrite, canConfigure, entity, pt }) {
         ) : rec?.all_pt ? (
           <p className="text-fs-13 text-kn-text-2" data-testid="ins-rec-all">{TEKS_PENCOCOKAN_SEMUA_PT}</p>
         ) : kosongBulan(rec) ? (
-          <p className="text-fs-13 text-kn-text-2" data-testid="ins-rec-empty">Belum ada omzet, kwitansi, atau kas masuk di {pt} pada {formatPeriod(bulan)}.</p>
+          <EmptyState compact testId="ins-rec-empty" title={`Belum ada omzet, kwitansi, atau kas masuk di ${pt} pada ${formatPeriod(bulan)}.`} />
         ) : (
           <div className="kn-aturan">
             <Cocokan testId="ins-rec-omzet" judul="Omzet dan buku besar" ok={om?.ok} selisih={om?.selisih} statusId="ins-rec-omzet-status"
@@ -307,8 +307,7 @@ function BagianKesiapan({ canWrite, canConfigure, entity }) {
   if (!canConfigure) return null;
   const siap = (data?.checks || []).every((c) => c.ok);
   return (
-    <section className="mb-5" data-testid="ins-ready">
-      <h2 className="kn-aturan-judul">Kesiapan beralih ke Lembar Insentif</h2>
+    <Kotak judul="Kesiapan beralih ke Lembar Insentif" testId="ins-ready">
       {state === "all" ? (
         <p className="text-fs-13 text-kn-text-2" data-testid="ins-ready-all">Kesiapan dihitung per PT. Pilih satu PT di pemilih PT (kanan atas).</p>
       ) : state === "loading" ? (
@@ -325,7 +324,7 @@ function BagianKesiapan({ canWrite, canConfigure, entity }) {
           </p>
         </div>
       )}
-    </section>
+    </Kotak>
   );
 }
 

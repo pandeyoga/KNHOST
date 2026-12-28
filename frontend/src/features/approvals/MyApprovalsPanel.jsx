@@ -31,7 +31,7 @@ import SearchInput from "../../components/SearchInput";
 import useDaftarLokal from "../../hooks/useDaftarLokal";
 import { MUAT_ULANG_EVENT } from "../../utils/refreshSignal";
 import { lamaTunggu, nadaTunggu } from "./queueActions";
-import { formatCurrency, formatDate } from "../../utils/formatters";
+import { formatCurrency, formatDate, formatDesimalInText } from "../../utils/formatters";
 import { actorLabel } from "../../utils/actorLabel";
 import { can } from "../../config/roles";
 import axios, { API } from "../../services/apiClient";
@@ -155,7 +155,7 @@ export default function MyApprovalsPanel({ currentUser, selectedEntity: entityPr
     { key: "number", header: "Dokumen", mobile: "title",
       render: (it) => <><span className="font-semibold">{it.number}</span>{it.step_seq ? <span className="ml-1 text-kn-text-2">langkah {it.step_seq}</span> : null}</> },
     { key: "stage", header: "Tahap", mobile: "badge", lebar: 130, render: (it) => <span title={tahap(it)}>{tahap(it)}</span> },
-    { key: "title", header: "Keterangan", mobile: "subtitle", lebar: 180, render: (it) => { const t = [it.title, it.customer_name].filter(Boolean).join(" · "); return <span title={t}>{t}</span>; } },
+    { key: "title", header: "Keterangan", mobile: "subtitle", lebar: 180, render: (it) => { const t = formatDesimalInText([it.title, it.customer_name].filter(Boolean).join(" · ")); return <span title={t}>{t}</span>; } },
     { key: "requester", header: "Pengaju", lebar: 110, render: pengaju },
     { key: "amount", header: "Nilai", align: "right", mobile: "amount", render: (it) => (it.amount ? formatCurrency(it.amount) : null) },
     { key: "days_waiting", header: "Menunggu", align: "right",
@@ -169,16 +169,14 @@ export default function MyApprovalsPanel({ currentUser, selectedEntity: entityPr
   return (
     <div data-testid="my-approvals-view">
       <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="my-approvals-error" />
-      <div className="mb-1 flex items-center gap-1">
-        <h2 className="text-fs-14 font-semibold text-kn-text" data-testid="my-approvals-title">{embedded ? "Matriks divisi" : "Persetujuan Saya"}</h2>
-        <HelpTip text="Dokumen yang menunggu keputusan menurut matriks persetujuan divisi: ACC desain, ACC sample, PO custom, permintaan pembelian, dan klaim selisih makloon. Setiap keputusan tercatat di jejak persetujuan." />
-      </div>
       <EnforcementPills cfg={data?.config || {}} actorRole={data?.actor?.role_label || currentUser?.role} />
       {msg && (
         <div data-testid="my-approvals-msg" role="status" className={`notice-bar mb-2 ${msg.ok ? "success" : "danger"}`}><span>{msg.text}</span></div>
       )}
 
-      <ListToolbar testId="my-approvals-bar"
+      <ListToolbar testId="my-approvals-bar" judul={<>
+        <span data-testid="my-approvals-title">{embedded ? "Matriks divisi" : "Persetujuan Saya"}</span>
+        <HelpTip text="Dokumen yang menunggu keputusan menurut matriks persetujuan divisi: ACC desain, ACC sample, PO custom, permintaan pembelian, dan klaim selisih makloon. Setiap keputusan tercatat di jejak persetujuan." /></>}
         count={<span data-testid="my-approvals-summary">{data?.total || 0} menunggu, {data?.actionable || 0} bisa Anda putuskan</span>}>
         <SearchInput value={d.q} onChange={d.setQ} placeholder="Cari nomor, judul, atau pengaju" testId="my-approvals-search" />
         <FilterSelect testId="my-approvals-stage" ariaLabel="Tahap" value={stage} onChange={setStage}
@@ -209,7 +207,7 @@ export default function MyApprovalsPanel({ currentUser, selectedEntity: entityPr
         {dibuka && (
           <div className="grid gap-3">
             <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-fs-13">
-              {[["Keterangan", dibuka.title], ["Pelanggan", dibuka.customer_name], ["Pengaju", personText(dibuka.requester)], ["Diajukan", formatDate(dibuka.created_at)],
+              {[["Keterangan", formatDesimalInText(dibuka.title)], ["Pelanggan", dibuka.customer_name], ["Pengaju", personText(dibuka.requester)], ["Diajukan", formatDate(dibuka.created_at)],
                 ["Nilai", dibuka.amount ? formatCurrency(dibuka.amount) : ""], ["Menunggu", lamaTunggu(dibuka.days_waiting)],
                 ["Tingkat", <ChainPills key="t" chain={dibuka.approval_chain} level={dibuka.level} total={dibuka.levels_total} label={dibuka.level_label} />],
                 ["Pemutus", dibuka.required_roles_label]].filter(([, v]) => v).map(([k, v]) => (

@@ -627,7 +627,7 @@ describe("Kas Kecil — tab Dana tetap", () => {
       <ViewPresetProvider preset={{ view: "petty-cash", bagian: "dana-tetap", nonce: 3 }}>
         <PettyCashView currentUser={{ role: "x", permissions: SEMUA_IZIN }} selectedEntity="ent_ksc" entities={[]} />
       </ViewPresetProvider>);
-    expect(q(host, "pc-bagian-dana-tetap").getAttribute("aria-pressed")).toBe("true");
+    expect(q(host, "pc-bagian-dana-tetap").getAttribute("aria-selected")).toBe("true");
     await click(q(host, "dt-open-kk1"));
     const modal = q(host, "dt-detail-modal");
     expect(modal).not.toBeNull();
@@ -673,7 +673,7 @@ describe("Kas Kecil — tab Dana tetap", () => {
     // (Uang muka terbuka) → chip tampil dengan Dana tetap terpilih (dulu satu bagian saja = tanpa chip).
     expect(q(host, "petty-cash-no-access")).toBeNull();
     expect([...q(host, "pc-bagian").querySelectorAll("button")].map((t) => t.textContent)).toEqual(["Dana tetap", "Uang muka terbuka"]);
-    expect(q(host, "pc-bagian-dana-tetap").getAttribute("aria-pressed")).toBe("true");
+    expect(q(host, "pc-bagian-dana-tetap").getAttribute("aria-selected")).toBe("true");
     expect(q(host, "dt-row-kk1")).not.toBeNull();
     expect(q(host, "dt-refill-kk1")).toBeNull();
   });

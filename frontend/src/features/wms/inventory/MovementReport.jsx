@@ -121,7 +121,7 @@ function SummaryTable({ data, jumlah, loading, error, onRetry, per, selected, on
   // Kolom yang jarang berisi hanya tampil bila ada barisnya yang berisi: satu baris per produk tetap muat.
   const ada = (k) => rows.some((r) => beda(r[k]));
   return (
-    <ResponsiveTable testId="mutasi-ringkasan" rows={rows} rowKey={kunci} rowTestId={(r, i) => `mutasi-ringkasan-${i}`} loading={loading}
+    <ResponsiveTable halaman={false} testId="mutasi-ringkasan" rows={rows} rowKey={kunci} rowTestId={(r, i) => `mutasi-ringkasan-${i}`} loading={loading}
       error={error} onRetry={onRetry} what="mutasi" empty="Tidak ada mutasi di periode ini." onRowClick={onSelect}
       activeKey={selected ? kunci(selected) : undefined}
       footer={data?.lanjut && rows.length > 0 ? (
@@ -135,7 +135,7 @@ function SummaryTable({ data, jumlah, loading, error, onRetry, per, selected, on
           render: (r, i) => <span data-testid={`mutasi-ringkasan-lot-${i}`}>{teksLot(r.lot, r.lot_label) || "Tanpa lot"}</span> },
         { key: "saldo_awal", header: "Saldo awal", align: "right", render: (r) => <QtyDual rolls={r.roll_awal} measure={r.saldo_awal} unit={r.unit} /> },
         { key: "masuk", header: "Masuk", align: "right", render: (r) => <span className="text-kn-success-text">{signed(r.masuk)}</span> },
-        { key: "keluar", header: "Keluar", align: "right", render: (r) => <span className="text-kn-danger-text">{r.keluar ? `−${formatQty(r.keluar)}` : "0"}</span> },
+        { key: "keluar", header: "Keluar", align: "right", render: (r) => (r.keluar ? <span className="text-kn-danger-text">−{formatQty(r.keluar)}</span> : "0") },
         ada("pindah") && { key: "pindah", header: <span title="Pindah rak atau potong, saldo tetap">Pindah</span>, mobileLabel: "Pindah", align: "right", render: (r) => formatQty(r.pindah) },
         ada("ganti_varian") && { key: "ganti_varian", header: <span title="Roll ganti grade, stok gudang tetap">Ganti grade</span>, mobileLabel: "Ganti grade", align: "right",
           render: (r, i) => <span data-testid={`mutasi-ringkasan-varian-${i}`}>{signed(r.ganti_varian || 0)}</span> },
@@ -151,7 +151,7 @@ function SummaryTable({ data, jumlah, loading, error, onRetry, per, selected, on
 
 function RowsTable({ rows, total, loading, error, onRetry, filtered, onReset, onMore, moreBusy, perms, types }) {
   return (
-    <ResponsiveTable testId="mutasi-rincian" rows={rows} rowKey="id" rowTestId={(m) => `mutasi-row-${m.id}`} loading={loading} error={error}
+    <ResponsiveTable halaman={false} testId="mutasi-rincian" rows={rows} rowKey="id" rowTestId={(m) => `mutasi-row-${m.id}`} loading={loading} error={error}
       onRetry={onRetry} filtered={filtered} onReset={onReset} what="mutasi" empty="Belum ada mutasi." cardFields={3}
       footer={rows.length < total ? (
         <Berikutnya testId="mutasi-muat-berikutnya" sibuk={moreBusy} onClick={onMore} teks={`Muat berikutnya (${formatQty(rows.length)} dari ${formatQty(total)})`} />) : null}

@@ -5,6 +5,8 @@ import EmptyState from "../../components/EmptyState";
 import { Kotak } from "../../components/Kotak";
 import LinkCard from "../../components/LinkCard";
 import { HelpTip } from "../../components/ListPageParts";
+import { IconButton } from "../../components/Button";
+import ListToolbar from "../../components/ListToolbar";
 import { useEntityScope } from "../../context/EntityScopeContext";
 import { useAppNav } from "../../context/AppNavContext";
 import { entityShortById } from "../../utils/entityLabel";
@@ -99,10 +101,9 @@ export default function CuttingDesk({ selectedEntity = "all", canReceive, curren
   return (
     <section data-testid="cutting-desk" className="grid grid-cols-1 gap-3">
       <ErrorNotice message={error} onRetry={load} onDismiss={() => setError("")} testId="cutting-desk-error" />
-      <div className="flex items-center justify-end gap-1">
+      <ListToolbar className="!mb-0" judul="Meja Cutting" actions={<IconButton icon={RefreshCw} label="Muat ulang" testId="cutting-desk-refresh" onClick={load} />}>
         <HelpTip text={HELP} testId="cutting-desk-help" />
-        <button data-testid="cutting-desk-refresh" className="icon-button" onClick={load} aria-label="Muat ulang"><RefreshCw size={14} /></button>
-      </div>
+      </ListToolbar>
       {data?.late_count > 0 && (
         <p data-testid="cutting-late-alert" className="rounded-lg bg-kn-danger-soft px-3 py-2 text-fs-12 font-semibold text-kn-danger-text">
           {data.late_count} potongan menunggu diterima Admin Cutting lebih dari {fmtWait(data.wait_thresholds.late_minutes)}.</p>
@@ -149,7 +150,7 @@ function ToCutSummary({ queue }) {
   const Icon = meta.icon;
   return (
     <Kotak tepi testId={`cutting-queue-${queue.key}`} className={DESK_CARD_CLASS} kelasIsi={DESK_CARD_BODY}>
-      <header className="flex h-11 shrink-0 items-center gap-2 px-3">
+      <header className="flex h-11 shrink-0 items-center gap-2 border-b border-kn-divider bg-kn-side px-3">
         <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg" style={{ background: meta.bg }}>
           <Icon size={15} style={{ color: meta.tone }} aria-hidden="true" />
         </span>
@@ -158,7 +159,7 @@ function ToCutSummary({ queue }) {
           style={{ background: meta.bg, color: meta.tone }}>{rows.length}</span>
       </header>
       <div className="grid min-h-0 flex-1 content-start gap-2 overflow-y-auto p-3 text-fs-13">
-        {rows.length === 0 ? <p className="grid h-full place-items-center text-center text-fs-12 text-kn-text-2">Kosong.</p> : (
+        {rows.length === 0 ? <EmptyState compact title="Tidak ada yang menunggu dipotong." /> : (
           <p data-testid="cutting-to-cut-numbers" className="text-fs-13 text-kn-text">
             {rows.length} baris potong dari {numbers.length} pesanan: <b>{shown}</b>{more}.
           </p>

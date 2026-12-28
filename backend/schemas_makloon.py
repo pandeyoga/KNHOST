@@ -138,6 +138,7 @@ class MakloonOrderCreate(BaseModel):
     supplier_name: str = ""
     material_price: float = Field(0, ge=0)
     expected_delivery_date: str = ""
+    material_po_id: str = ""              # T-26 — memakai PO bahan yang sudah ada (mis. dari order yang dibatalkan), bukan membuat yang baru
     steps: List[MakloonStepInput] = Field(default_factory=list)
     notes: str = ""
     entity_id: str = ""

@@ -18,14 +18,13 @@
  * G7-L4 — satu bilah (cari · tahap · Ajukan dana) dan satu baris per pengajuan; lencana = tahap sebenarnya (`TahapBaris`:
  * "Ditolak", "Dibatalkan", "Menunggu Atasan"), nomor LPJ dan statusnya di kolom Pertanggungjawaban bila tak ada tenggat/sisa.
  *
- * Kas & Bank 3 (Tugas 4a, rancangan §5.4, §7 butir 7) — chip bagian "Pengajuan dana" | **"Dana tetap"** (`FilterChips`
- * sebagai pemilih bagian: layar ini sendiri tab hub Kas & Bank, jadi tingkat berikutnya = chip, bukan PageTabs —
- * INV-UI-14 `verify_page_tabs`). Dana tetap = `DanaTetapView` (izin `cash.view`; dimuat saat chip dipilih). Hanya satu
- * bagian berizin → tanpa chip. Preset `{ bagian: "dana-tetap" }` membuka Dana tetap; preset tahap / bagian lama membuka
+ * Kas & Bank 3 (Tugas 4a, rancangan §5.4, §7 butir 7) — bagian "Pengajuan dana" | **"Dana tetap"** (`PageTabs`, tab
+ * kedua di bawah tab menu Kas & Bank, INV-UI-14). Dana tetap = `DanaTetapView` (izin `cash.view`; dimuat saat tabnya dipilih). Hanya
+ * satu bagian berizin → tanpa tab. Preset `{ bagian: "dana-tetap" }` membuka Dana tetap; preset tahap / bagian lama membuka
  * Pengajuan dana.
  *
- * Kas & Bank 4 (Tugas 4b, rancangan §5.5, §5.6) — chip bagian ketiga **"Uang muka terbuka"** (`UangMukaTerbukaView`, izin
- * `cash.view`, dimuat saat chip dipilih): uang muka karyawan & pemasok dibanding saldo akunnya. Preset
+ * Kas & Bank 4 (Tugas 4b, rancangan §5.5, §5.6) — bagian ketiga **"Uang muka terbuka"** (`UangMukaTerbukaView`, izin
+ * `cash.view`, dimuat saat tabnya dipilih): uang muka karyawan & pemasok dibanding saldo akunnya. Preset
  * `{ bagian: "uang-muka-terbuka" }` (butir tutup buku "Uang muka cocok") membukanya.
  *
  * Kas & Bank 4 (Tugas 4a, rancangan §5.2, §5.6, §7.9.3–4) — kolom Pertanggungjawaban membawa **lencana tenggat LPJ**
@@ -36,7 +35,7 @@
  * jawaban aksi server adalah dokumen mentah tanpa bidang turunan.
  *
  * G5-C (KK-1, O7-1/O7-5) — chip bagian **"Pengeluaran"** (`PengeluaranKasKecilView`, izin `petty_expense.view`) dan
- * **"Reimbursement"** (`ReimbursementView`, izin `reimbursement.view`), dimuat saat chip dipilih (tanpa menu baru).
+ * **"Reimbursement"** (`ReimbursementView`, izin `reimbursement.view`), dimuat saat tabnya dipilih (tanpa menu baru).
  * Preset `{ bagian: "pengeluaran" | "reimbursement", status }` (Pusat Persetujuan) membuka bagian itu dengan saringan
  * statusnya.
  */
@@ -67,12 +66,13 @@ import CashAdvanceDetail from "./CashAdvanceDetail";
 import SettlementForm from "./SettlementForm";
 import SettlementDetail from "./SettlementDetail";
 import SettlementCashModal from "./SettlementCashModal";   // PK-24 — Bayar per baris (pop-up yang sama dengan rincian LPJ)
-import FilterChips from "../../components/FilterChips";
+import PageTabs from "../../components/PageTabs";
 import DanaTetapView from "./DanaTetapView";   // Kas & Bank 3 — chip Dana tetap
 import UangMukaTerbukaView from "./UangMukaTerbukaView";   // Kas & Bank 4 — chip Uang muka terbuka
 import PengeluaranKasKecilView from "./PengeluaranKasKecilView";   // G5-C — chip Pengeluaran
 import ReimbursementView from "./ReimbursementView";   // G5-C — chip Reimbursement
 import StatusBadge from "../../components/StatusBadge";
+import EmptyState from "../../components/EmptyState";
 
 export const PAGE_SIZE = 25;
 /** Tahap kas kecil (kunci = `stage` server). Status = ikon + teks + warna lewat `StatusBadge`. */
@@ -249,11 +249,11 @@ export default function PettyCashView({ currentUser, selectedEntity = "all", ent
   }, onClearFocus);
 
   if (!bolehLihat && !lihatDanaTetap && !lihatPengeluaran && !lihatReimburse) {
-    return <div className="empty-state" data-testid="petty-cash-no-access">{TEKS_TANPA_AKSES}</div>;
+    return <EmptyState kind="forbidden" testId="petty-cash-no-access" title={TEKS_TANPA_AKSES} text="" />;
   }
   const tabBagian = bagianTabs.length > 1 ? (
-    <FilterChips testId="pc-bagian" ariaLabel="Bagian kas kecil" value={bagian}
-      onChange={(k) => { setBagianPilih(k); setStatusBagian(""); }} options={bagianTabs} />
+    <PageTabs testId="pc-bagian" ariaLabel="Bagian kas kecil" value={bagian}
+      onChange={(k) => { setBagianPilih(k); setStatusBagian(""); }} tabs={bagianTabs} />
   ) : null;
   if (bagian === BAGIAN_DANA_TETAP) {
     return (

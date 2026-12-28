@@ -39,7 +39,7 @@ function NamaAkun({ row, onAkun }) {
 
 export default function ReportTable({ testId, kolom = [], rows = [], onAkun, kepala = "Akun", ...rest }) {
   return (
-    <ResponsiveTable testId={testId} rows={rows} rowKey="id" rowTestId={(r) => r.testId} className="kn-laporan"
+    <ResponsiveTable halaman={false} testId={testId} rows={rows} rowKey="id" rowTestId={(r) => r.testId} className="kn-laporan"
       rowClassName={(r) => KELAS[r.jenis] || ""} {...rest}
       columns={[
         { key: "nama", header: kepala, mobile: "title", lebar: 520, render: (r) => <NamaAkun row={r} onAkun={onAkun} /> },

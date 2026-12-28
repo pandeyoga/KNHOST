@@ -94,7 +94,7 @@ export function TransactionsPanel({
         <FilterSelect testId="interco-filter-role" ariaLabel="Peran" value={fRole || ""} onChange={(v) => setFRole(v || "")}
           options={ROLE_FILTERS.map((o) => ({ key: o.value, label: o.label }))} />
       </ListToolbar>
-      <ResponsiveTable testId="interco-transactions-table" rows={srch.pageRows} rowTestId={(r) => `interco-row-${r.id}`}
+      <ResponsiveTable halaman={false} testId="interco-transactions-table" rows={srch.pageRows} rowTestId={(r) => `interco-row-${r.id}`}
         what="transaksi antar-PT" loading={loading} error={error} onRetry={onRetry} onRowClick={onView} activeKey={activeKey}
         filtered={tersaring} onReset={() => { srch.setQ(""); setFStatus(""); setFRole(""); }}
         empty={tersaring ? "Tidak ada transaksi yang cocok dengan saringan." : "Belum ada transaksi antar-PT."}
@@ -144,9 +144,8 @@ export function BalancesPanel({ accounts, onNetting, onRemind, canWrite, netPair
           Tabel per arah dagang di bawahnya & Jadwal Bayar (per dokumen) = rincian bruto. */}
       {pairs && (
         <section data-testid="interco-net-positions">
-          <h3 className="mb-1 flex items-center gap-1 text-fs-14 font-semibold">Posisi bersih per pasangan PT
-            <HelpTip testId="interco-net-help" label="Tentang posisi bersih"
-              text="Angka utama utang dan piutang antar-PT: dua arah saling dikurangkan. Pembayaran tetap per dokumen (Jadwal Bayar)." /></h3>
+          <ListToolbar judul={<>Posisi bersih per pasangan PT <HelpTip testId="interco-net-help" label="Tentang posisi bersih"
+            text="Angka utama utang dan piutang antar-PT: dua arah saling dikurangkan. Pembayaran tetap per dokumen (Jadwal Bayar)." /></>} />
           <ResponsiveTable testId="interco-net-table" rows={pairs} rowKey={(p) => `${p.debtor_entity_id}>${p.creditor_entity_id}`}
             rowTestId={(p) => `interco-net-${p.debtor_entity_id}-${p.creditor_entity_id}`}
             empty="Tidak ada posisi antar-PT terbuka."
@@ -160,9 +159,8 @@ export function BalancesPanel({ accounts, onNetting, onRemind, canWrite, netPair
         </section>
       )}
       <section>
-        <h3 className="mb-1 flex items-center gap-1 text-fs-14 font-semibold">Rincian per arah dagang
-          <HelpTip testId="interco-acc-help" label="Tentang rincian per arah dagang"
-            text="Piutang di PT penjual, utang di PT pembeli; kedua sisi harus sama besar. Dua PT yang berdagang dua arah punya baris terpisah untuk tiap arah, karena dokumennya dibayar per arah. Umur dihitung dari aktivitas nyata terakhir (dokumen dan pelunasan)." /></h3>
+        <ListToolbar judul={<>Rincian per arah dagang <HelpTip testId="interco-acc-help" label="Tentang rincian per arah dagang"
+            text="Piutang di PT penjual, utang di PT pembeli; kedua sisi harus sama besar. Dua PT yang berdagang dua arah punya baris terpisah untuk tiap arah, karena dokumennya dibayar per arah. Umur dihitung dari aktivitas nyata terakhir (dokumen dan pelunasan)." /></>} />
         <ResponsiveTable testId="interco-accounts-table" rows={accounts} rowTestId={(a) => `interco-acc-${a.id}`} what="saldo antar-PT"
           loading={loading} empty="Belum ada saldo antar-PT."
           columns={[
@@ -214,7 +212,7 @@ export function SettlementsPanel({ rows, focusId = "", onCreate, loading = false
         actions={onCreate && <Button jenis="utama" icon={Plus} testId="interco-open-settle-btn" onClick={onCreate}>Buat pelunasan</Button>}>
         {srch.searchBox}
       </ListToolbar>
-      <ResponsiveTable testId="interco-settlements-table" rows={srch.pageRows} rowTestId={(s) => `interco-set-${s.id}`}
+      <ResponsiveTable halaman={false} testId="interco-settlements-table" rows={srch.pageRows} rowTestId={(s) => `interco-set-${s.id}`}
         rowClassName={(s) => (s.id === focusId ? "row-focus" : "")} what="pelunasan" loading={loading}
         filtered={Boolean(srch.q.trim())} onReset={() => srch.setQ("")}
         empty={srch.q.trim() ? "Tidak ada pelunasan yang cocok dengan pencarian." : "Belum ada pelunasan antar-PT."}

@@ -2,9 +2,11 @@ import { useCallback, useEffect, useState } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
 import Button from "../../components/Button";
 import DetailModal from "../../components/DetailModal";
-import FilterChips from "../../components/FilterChips";
+import FilterSelect from "../../components/FilterSelect";
+import ListToolbar from "../../components/ListToolbar";
 import PaginationBar from "../../components/PaginationBar";
 import ResponsiveTable from "../../components/ResponsiveTable";
+import EmptyState from "../../components/EmptyState";
 import { formatCurrency, formatDateTime } from "../../utils/formatters";
 import { kpiValueParts } from "../finance/financeShared";
 import { CARD_STATUS_LABEL, StatusPill, TanyaActionCard, statusKartu } from "./TanyaActionCard";
@@ -49,8 +51,10 @@ export function TanyaActions({ refreshKey, initialBox = "mine" }) {
   const pages = data ? Math.max(1, Math.ceil((data.total || 0) / (data.page_size || PAGE_SIZE))) : 1;
   return (
     <div className="tanya-actions" data-testid="tanya-actions">
-      <FilterChips testId="tanya-actions-box" ariaLabel="Saringan kartu tindakan" value={box} onChange={pick}
-        options={ACTION_BOXES.map(([key, label]) => ({ key, label }))} />
+      <ListToolbar className={data?.items.length ? "" : "!mb-3"} count={data ? <span data-testid="tanya-actions-count">{data.total} kartu</span> : ""}>
+        <FilterSelect testId="tanya-actions-box" ariaLabel="Saringan kartu tindakan" value={box} onChange={pick}
+          options={ACTION_BOXES.map(([key, label]) => ({ key, label }))} />
+      </ListToolbar>
       {!data && !error && (
         <div className="tanya-actions-state" data-testid="tanya-actions-loading"><Loader2 className="h-4 w-4 animate-spin inline" /> Memuat kartu…</div>
       )}
@@ -61,10 +65,9 @@ export function TanyaActions({ refreshKey, initialBox = "mine" }) {
         </div>
       )}
       {data && data.items.length === 0 && (
-        <div className="tanya-actions-state" data-testid="tanya-actions-empty">Belum ada kartu tindakan.</div>
+        <EmptyState testId="tanya-actions-empty" title="Belum ada kartu tindakan." />
       )}
       {data && data.items.length > 0 && (<>
-        <p className="tanya-actions-count" data-testid="tanya-actions-count">{data.total} kartu</p>
         <ResponsiveTable testId="tanya-actions-table" columns={COLS} rows={data.items} what="kartu" activeKey={sel}
           rowTestId={(it) => `tanya-actions-row-${it.id}`} onRowClick={(it) => setSel(it.id)}
           footer={pages > 1 && (

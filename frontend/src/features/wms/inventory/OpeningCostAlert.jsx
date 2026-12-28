@@ -31,9 +31,9 @@ export default function OpeningCostAlert({ refreshKey }) {
   };
   return (
     <>
-      <div data-testid="opening-cost-alert" className="flex flex-wrap items-center gap-2 text-fs-13">
-        <span className="font-semibold text-kn-warning-text">{formatQty(data.total)} roll belum punya harga pokok, jadi laba dan nilai stoknya belum benar.</span>
-        <Button kecil testId="opening-cost-toggle" onClick={() => setOpen(true)}>Lengkapi</Button>
+      <div data-testid="opening-cost-alert" className="notice-bar warning">
+        <span>{formatQty(data.total)} roll belum punya harga pokok, jadi laba dan nilai stoknya belum benar.</span>
+        <Button jenis="teks" testId="opening-cost-toggle" onClick={() => setOpen(true)}>Lengkapi</Button>
       </div>
       <DetailPopup open={open} onClose={() => setOpen(false)} title="Roll tanpa harga pokok" subtitle={`${formatQty(data.total)} roll`} testId="opening-cost" maxWidth="max-w-3xl">
         <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="opening-cost-msg" />

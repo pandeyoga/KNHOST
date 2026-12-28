@@ -42,6 +42,7 @@ import { compareFilledQueues } from "../sales_admin/deskQueueOrder";   // perapi
 import axios, { API } from "../../services/apiClient";
 import ErrorNotice from "../../components/ErrorNotice";
 import EntityScopeBanner from "../../components/EntityScopeBanner";
+import EmptyState from "../../components/EmptyState";
 import useIsMobile from "../../hooks/useIsMobile";
 import { apiErrorText } from "../../utils/apiError";
 import { isMasked, NOMINAL_MASK, sumMoney } from "../../utils/formatters";
@@ -456,9 +457,7 @@ export default function FinanceDesk({ currentUser, selectedEntity = "all", onOpe
     </div>
   ) : hp ? isiHp : groups.length === 0 ? (
     !galat.length && (
-      <div className="py-6 text-center text-fs-13 text-kn-text-2" data-testid={`${P}-empty`}>
-        {adaSumber ? TEKS_KOSONG : TEKS_TANPA_AKSES}
-      </div>
+      <EmptyState testId={`${P}-empty`} kind={adaSumber ? "empty" : "forbidden"} title={adaSumber ? TEKS_KOSONG : TEKS_TANPA_AKSES} text="" />
     )
   ) : (
     <div className={DESK_GRID_CLASS} data-testid={`${P}-groups`}>

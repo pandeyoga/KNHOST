@@ -70,13 +70,46 @@ async def get_user_or_404(user_id: str) -> Dict[str, Any]:
     return user
 
 
+PANJANG_EMAIL = 254   # batas alamat email yang sah (RFC 5321)
+
+
+def baku_email(email: str) -> str:
+    """Bentuk baku email: SATU arti "email yang sama" di pencarian akun dan di hitungan salah sandi. `casefold`, bukan `lower`: basis data
+    juga menyamakan huruf seperti \u017f dengan s, jadi hitungannya harus ikut menyamakannya."""
+    return (email or "").strip().casefold()
+
+
+def periksa_email(email: str) -> str:
+    """Email tanpa spasi di ujungnya, atau 400 bila tidak mungkin sebuah email (terlalu panjang, atau berisi karakter kendali)."""
+    bersih = (email or "").strip()
+    if len(bersih) > PANJANG_EMAIL:
+        raise HTTPException(status_code=400, detail=f"Email terlalu panjang (paling banyak {PANJANG_EMAIL} huruf). Periksa lagi ketikannya.")
+    if any(ord(h) < 32 or ord(h) == 127 for h in bersih):
+        raise HTTPException(status_code=400, detail="Email berisi karakter yang tidak bisa dipakai. Ketik ulang emailnya.")
+    return bersih
+
+
+def email_sama(email: str) -> Dict[str, str]:
+    """Saringan email yang mengabaikan besar kecil huruf, dibaca apa adanya (tanda khusus bukan pola). SATU arti "email yang sama"
+    untuk membuat akun, mengubahnya, dan masuk."""
+    return {"$regex": f"^{re.escape((email or '').strip())}$", "$options": "i"}
+
+
+async def akun_untuk_masuk(email: str) -> List[Dict[str, Any]]:
+    """Akun AKTIF ber-email ini, apa pun hurufnya. Lebih dari satu = data lama yang hanya beda huruf besar; pemanggil tidak menebak."""
+    if not (email or "").strip():
+        return []
+    rows = await db.users.find({"email": email_sama(email), "status": "active"}, {"_id": 0}).to_list(50)
+    return [u for u in rows if baku_email(u.get("email")) == baku_email(email)]   # yang ditemukan selalu berhitungan sama dengan ketikannya
+
+
 async def assert_email_unique(email: str, exclude_id: str = "") -> None:
     """E2.3 — email adalah identitas login, jadi harus unik (abaikan besar-kecil)."""
-    mail = (email or "").strip()
+    mail = periksa_email(email)
     if not mail:
         raise HTTPException(status_code=400, detail="Email wajib diisi.")
     row = await db.users.find_one(
-        {"email": {"$regex": f"^{re.escape(mail)}$", "$options": "i"},
+        {"email": email_sama(mail),
          "id": {"$ne": exclude_id}}, {"_id": 0, "name": 1, "status": 1})
     if row:
         state = "nonaktif" if row.get("status") != "active" else "aktif"

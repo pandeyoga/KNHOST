@@ -201,11 +201,10 @@ export default function HandheldDevicesPanel({ whId = "", warehouses = [], onCha
 
   return (
     <div ref={anchor} id="perangkat-handheld" data-testid="handheld-devices">
-      <h3 className="cfg-section-title">Pembaca genggam (C5)</h3>
       <OkNotice message={msg} onDismiss={() => setMsg("")} testId="hh-msg" />
       <ErrorNotice message={actionErr} onDismiss={() => setActionErr(null)} testId="hh-action-error" />
       {error && rows.length > 0 && <ErrorNotice message={error} onRetry={() => load()} testId="hh-load-error" />}
-      <ListToolbar testId="hh-bilah" count={loading ? "" : `${cocok.length} alat`} actions={(
+      <ListToolbar judul="Pembaca genggam (C5)" testId="hh-bilah" count={loading ? "" : `${cocok.length} alat`} actions={(
         <>
           <IconButton icon={RefreshCw} label="Muat ulang" testId="hh-refresh" onClick={() => load()} disabled={loading} />
           {canConfigure && <Button jenis="utama" icon={Plus} testId="hh-register-open" onClick={openRegister}>Daftarkan C5</Button>}

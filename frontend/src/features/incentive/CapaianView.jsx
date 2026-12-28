@@ -395,7 +395,7 @@ export default function CapaianView({ currentUser }) {
         <ErrorNotice testId="cap-error" message={`${TEKS_GALAT} ${err}`.trim()} onRetry={load} />
       ) : (
         <div className="kn-laporan" data-testid={barisTabel.length ? "cap-table" : undefined}>
-          <ResponsiveTable testId="cap" rows={barisTabel} rowKey={(r) => r.key || "tanpa"} loading={state === "loading"} what="capaian"
+          <ResponsiveTable halaman={false} testId="cap" rows={barisTabel} rowKey={(r) => r.key || "tanpa"} loading={state === "loading"} what="capaian"
             rowTestId={(r) => (r.total ? "cap-total" : `cap-row-${r.key || "tanpa"}`)} rowClassName={(r) => (r.total ? "kn-lap-akhir" : "")}
             filtered={ber.length > 0 && Boolean(view.cari)} onReset={() => ubah({ cari: "" })}
             empty={ber.length > 0 ? "Tidak ada nama yang cocok." : TEKS_KOSONG}

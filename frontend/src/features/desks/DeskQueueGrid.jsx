@@ -4,6 +4,7 @@
  *   <DeskQueueGrid queues={antrean} testPrefix="desk" kartu={(q) => <DeskQueueCard … />} />
  */
 import { CheckCircle2 } from "lucide-react";
+import EmptyState from "../../components/EmptyState";
 import { splitDeskQueues } from "../sales_admin/deskQueueOrder";
 import { DESK_GRID_CLASS } from "./DeskFrame";
 
@@ -14,9 +15,8 @@ export default function DeskQueueGrid({ queues, testPrefix, kartu }) {
       {filled.length > 0 && <div className={DESK_GRID_CLASS}>{filled.map(kartu)}</div>}
       {empty.length > 0 && (
         <section data-testid={`${testPrefix}-kosong`} aria-label="Antrean tanpa pekerjaan">
-          <h3 className="mb-2 text-fs-13 font-semibold text-kn-text-2">
-            {filled.length > 0 ? `Sudah bersih (${empty.length})` : "Semua antrean bersih, tidak ada yang perlu dikerjakan."}
-          </h3>
+          {filled.length > 0 ? <h3 className="mb-2 text-fs-13 font-semibold text-kn-text-2">{`Sudah bersih (${empty.length})`}</h3>
+            : <div className="mb-3"><EmptyState icon={CheckCircle2} title="Semua antrean bersih, tidak ada yang perlu dikerjakan." /></div>}
           <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
             {empty.map((q) => (
               <li key={q.id} data-testid={`${testPrefix}-queue-${q.id}`} title={q.hint || undefined} className="kn-antrean-nol">

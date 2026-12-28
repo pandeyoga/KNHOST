@@ -35,6 +35,8 @@
  *   import { useEscapeClose } from "@/utils/escapeLayers";
  *   useEscapeClose(open, onClose, busy);          // di dalam komponen pop-up
  *
+ * Jendela bawaan pustaka (`components/ui/dialog.jsx`) ikut mendaftar di sini (T-29), jadi Esc di pemilih tidak ikut menutup formnya.
+ *
  * Des 2026 — tombol **Kembali** di HP mengikuti aturan yang sama (`riwayatKembali`): menutup lapisan teratas saja.
  * Penutup yang mengembalikan `false` = belum jadi tertutup (mis. form masih bertanya "Buang isian?").
  *
@@ -56,7 +58,8 @@ export const RADIX_LAYER_SELECTOR = [
 /** true bila ada lapisan Radix terbuka → Esc bukan milik tumpukan kita. */
 export function isRadixLayerOpen(doc = typeof document === "undefined" ? null : document) {
   if (!doc) return false;
-  return !!doc.querySelector(RADIX_LAYER_SELECTOR);
+  // Daftar yang menjadi ISI jendela pustaka (palet menu) bukan lapisan di atasnya: Esc-nya milik jendela itu.
+  return [...doc.querySelectorAll(RADIX_LAYER_SELECTOR)].some((el) => !el.closest("[data-isi-dialog]"));
 }
 
 // Tumpukan lapisan (modul-level: satu untuk seluruh aplikasi).

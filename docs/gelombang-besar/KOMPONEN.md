@@ -43,6 +43,13 @@ Kelas `primary-button` / `secondary-button` / `danger-button` / `ghost-button` =
   footer={<PaginationBar … />} />
 ```
 - Kepala tabel selalu ada; memuat/kosong/saringan kosong/galat sudah ditangani — jangan menulis "Memuat…" sendiri.
+- `empty` = satu teks. Kalimat pertamanya ditebalkan, sisanya menjadi penjelasan. Boleh juga `{ title, text, actionLabel, onAction }`. Tombol buat yang ada di
+  bilah atau kepala layar itu ikut tampil di bawah kalimatnya tanpa ditulis lagi (`aksiKosong={false}` bila tidak diinginkan). Jangan menyembunyikan bilah atau
+  tabel saat datanya kosong.
+- **Halaman otomatis:** daftar yang dimuat semua dan lebih dari 25 baris dibagi halaman sendiri, kecuali `footer` sudah berisi pager. Unduhan, jumlah, dan pilihan tetap
+  memakai semua baris. Tulis `halaman={false}` hanya untuk: pager di luar tabel, laporan berlajur, dan daftar bertingkat. Daftar bercentang: `terpilih={(r) => …}`
+  supaya "3 dipilih, 2 di halaman lain" tertulis. Tabel isian dan cetakan tidak dibagi.
+- Baris yang membuka rincian: nomor atau namanya otomatis biru; jangan memberi tanda sendiri.
 - Kolom angka **wajib** `align: "right"`. Satu sel satu baris; keterangan panjang `wrap: true` (paling banyak satu kolom).
 - Sel paling lebar 260 px, sisanya "…" dan teks utuh saat disorot. Kolom yang boleh lebih sempit/lebar: `lebar: 210` (px). Di kartu HP kolom keterangan yang perlu terbaca utuh (alasan, pesan galat): `mobileWrap: true` = selebar baris dan turun baris.
 - Usahakan muat 1.094 px (layar 1366 dengan bilah sisi): gabungkan kolom yang jarang berisi, jangan mengandalkan geser samping.
@@ -87,7 +94,7 @@ Tinggi 36 px (HP 44 px, huruf 16 px) datang dari kelasnya; jangan menulis tinggi
 ## 5. Bilah daftar & halaman — `ListToolbar`, `PaginationBar`
 ```jsx
 <ListToolbar testId="so-bilah" count={`${total} pesanan, ${formatCurrency(nilai)}`}
-  actions={<><Button onClick={lihatAnalitik}>Analitik</Button><Button jenis="utama" icon={Plus} onClick={buat}>Buat pesanan</Button></>}>
+  actions={<Button jenis="utama" icon={Plus} onClick={buat}>Buat pesanan</Button>}>
   <SearchInput … /> <FilterSelect … />
 </ListToolbar>
 <PaginationBar {...propHalaman(h)} label="pesanan" testId="so-halaman" exportConfig={…} />   {/* h = usePagedList(…) */}
@@ -96,9 +103,18 @@ Urutan tetap: cari → saringan → jumlah … → tombol utama. Halaman & penca
 Unduh ada di satu tempat saja: di `PaginationBar` (`exportConfig={{ filename, columns }}`, wajib, dijaga `verify_list_export.py`);
 daftar tanpa halaman memakai `ExportMenu` di `actions`. Penjelasan panjang = `<HelpTip text="…" />` di `actions`, bukan paragraf atau kotak berwarna.
 
+**Satu daftar = satu kartu** (28 Des, INV-UI-19): saringan, isian, tombol, dan judul daftar tidak pernah tampil langsung di latar halaman.
+- Daftar berjudul (dua tabel di satu layar): `<ListToolbar judul="Tagihan insentif antar-PT" …>`, langsung di atas tabelnya; jangan menulis judul sendiri di atas tabel.
+- Isi yang bukan daftar: `Kotak` (berjudul, `kanan` = isian kecil) atau `Bagian`. Penjelasan lebih dari dua baris masuk `HelpTip` di judulnya.
+- Tombol yang hanya membawa ke menu lain tidak dipasang, kecuali orang di layar ini membutuhkannya untuk menyelesaikan pekerjaannya.
+
 ## 6. Tab — `PageTabs`
-`<PageTabs value={tab} onChange={setTab} tabs={[{ key, label, count }]} testId="…" />` — hanya untuk **isi yang berbeda** di
+`<PageTabs value={tab} onChange={setTab} tabs={[{ key, label, count }]} aksi={<Button …/>} testId="…" />` — hanya untuk **isi yang berbeda** di
 satu layar (Daftar · Analitik). Status dokumen adalah saringan (butir 5), bukan tab.
+- Satu aturan (U09, INV-UI-14): di layar tanpa tab menu, tabnya otomatis mengisi bilah putih paling atas; di layar yang sudah punya tab menu ia menjadi
+  kepala kartu isinya; di jendela dan di dalam kartu ia tampil di tempatnya. Jangan mengatur letaknya sendiri. Paling banyak dua tingkat, tujuh tab.
+- Letakkan `PageTabs` tepat sebelum bilah daftar atau kartu isinya, sesudah kartu angka. Tombol yang berlaku untuk semua tab: `aksi`; yang hanya untuk satu
+  tab: bilah daftarnya. Pil bulat (`FilterChips`) tidak pernah memindah isi.
 
 ## 7. Status — `StatusBadge` + `utils/statusVocab.js`
 `<StatusBadge domain="sales_order" status={o.stage} />`. Lima warna: abu belum mulai · biru berjalan · hijau beres · oranye perlu
@@ -108,6 +124,7 @@ lencana kedua. Di tabel pesanan, status bayar ditulis sebagai teks: `<PaymentBad
 
 ## 8. Kosong, galat, berhasil
 - Di luar tabel: `<EmptyState title="Belum ada retur." text="Retur dibuat dari pesanan yang sudah dikirim." actionLabel="Buat retur" onAction={buat} />` — sebab + **satu** tombol.
+  Bentuknya sama dengan di tabel; di luar kartu ia menggambar kartunya sendiri. `compact` untuk pemilih dan kotak kecil. Jangan menulis "Belum ada …" di `<p>`.
 - Gagal menyimpan/memuat: `<ErrorNotice message={galat} onRetry={ulang} />` (menempel di layar; objek galat boleh langsung dikirim).
 - Berhasil: `notifySuccess("Pesanan disimpan")`. Tidak ada `alert`/toast untuk galat.
 
@@ -132,7 +149,7 @@ anak dan akan menganggapnya panel di bawah daftar.
 - Tombol Batal buatan layar: `footer={({ tutup }) => <><Button onClick={tutup}>Batal</Button>…</>}`. Jangan memanggil `onClose` langsung.
 - Sesudah berhasil menyimpan, panggil penutup milik layar sendiri (bukan `tutup`) supaya tidak bertanya.
 - Lapisan melayang lain (panel, lembar) wajib `useEscapeClose(buka, tutup)`; dengan itu Kembali di HP ikut menutup lapisan teratas.
-- Urutan tumpukan dihitung sendiri (`useZLapis` di `utils/lapisan.js`): yang dibuka belakangan di atas. Jangan menulis `z-[…]` pada jendela.
+- Urutan tumpukan dihitung sendiri (`useZLapis` di `utils/lapisan.js`): yang dibuka belakangan di atas, juga jendela bawaan pustaka (`ui/dialog`). Jangan menulis `z-[…]` pada jendela (`verify_satu_lapisan.py`).
 
 ## 9b. Layar langkah dan layar pengaturan
 - Urutan kerja bernomor (tutup buku): `LangkahList langkah=[{key,judul,keadaan,ringkas,aksi,isi}]`; `keadaan` "" | "success" | "warning" | "danger".
@@ -154,7 +171,18 @@ Jarak antarbagian 12–16 px (`gap-3`/`gap-4`). Bagian dipisah garis tipis, buka
 - Grafik hanya lewat `components/Grafik.jsx` (`Grafik`, `GrafikPorsi`); warnanya dari `utils/warnaGrafik.js`. Jangan mengimpor recharts.
   `<Grafik data x="bulan" seri={[{ key, nama, jenis: "batang" | "garis" | "luas", ringkas: "jumlah" }]} label="…" testId="…" />`
 - Tanggal hanya lewat `KNDatePicker`, `KNDateTimePicker`, `DateRangeFilter`.
+- `<table>` telanjang tidak diwarnai: kepala biru tua hanya untuk `.data-table`. Warna `components/ui/` (kalender, saklar, menu) merujuk token `--kn-*` di `src/index.css`.
+- Papan: sepuluh kartu teratas per kolom, sisanya lewat "Lihat semua" dan bergulir di kolomnya.
 - Pemeriksa: `verify_ui_satu_bentuk.py` (kode) dan `scripts/ui/ukur_bentuk.js` (ukuran nyata di peramban).
+
+## 10c. Rapi saat kosong dan saat banyak (INV-UI-19)
+Layar baru dilihat pada tiga keadaan data dan tiga ukuran sebelum dinyatakan selesai:
+```bash
+docker exec -i kn-mongo mongosh --quiet --eval 'var DB="uji_x", MODE="kosong"' --file /dev/stdin < scripts/ui/data_keadaan.js   # atau MODE="banyak"
+ALAMAT=http://127.0.0.1:3000 SANDI=… node scripts/ui/ukur_keadaan.js --keadaan kosong --layar process-recipes --foto /tmp/foto
+```
+Yang diukur: letak dan bentuk tab, tulisan atau tombol yang melayang di latar halaman (butir "di dalam kartu"), bentuk kosong, daftar tanpa batas, judul berulang, tab yang ditunjuk, tanda baris, stok 0 merah, koma desimal, isian terpotong, dan kontras 4,5:1 di layar
+**dan** di semua yang muncul sesudah diklik. Penjaga kodenya `scripts/guardrails/verify_ui_keadaan.py`.
 
 ## 11. HP
 - Semua layar komputer harus bisa dibuka di 390 px tanpa geser samping. Tabel, bilah, dan jendela sudah menyesuaikan diri.

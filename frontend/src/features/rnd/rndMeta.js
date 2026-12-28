@@ -200,3 +200,7 @@ export const lifecycleMeta = (value) =>
 // Audit UI tahap 2 (G0-03/P-07) — galat API lewat `apiErrorText`: "Permission ditolak: x.y" jadi kalimat Indonesia,
 // detail validasi (array) dirangkai, bukan ditampilkan mentah.
 export const errMsg = (e, fallback) => apiErrorText(e, fallback);
+
+/** Kontrak harga pemenang yang belum ada, menurut `contract_state` server (`rnd_sample_service.keadaan_kontrak`). */
+export const ketKontrak = (state, dec = {}) => ({ gagal: `gagal dibuat${dec.contract_error ? `: ${dec.contract_error}` : ""}`, bersama_barang: "dibuat bersama barangnya", belum: "belum dibuat" }[state]
+  || "dibuat sendiri, kontrak otomatis dimatikan");

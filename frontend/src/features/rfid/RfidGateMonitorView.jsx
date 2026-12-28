@@ -15,6 +15,7 @@ import SearchInput from "../../components/SearchInput";
 import useListSearch from "../../hooks/useListSearch";
 import axios, { API } from "../../services/apiClient";
 import { useEscapeClose } from "../../utils/escapeLayers";
+import { useZLapis } from "../../utils/lapisan";
 import { formatQty } from "../../utils/formatters";
 import { isSirenMuted, playSiren, setSirenMuted } from "../../utils/sirenAlarm";
 import GateLiveVerdict, { useGateStatus } from "./GateLiveVerdict";
@@ -82,6 +83,7 @@ export default function RfidGateMonitorView({ currentUser, selectedEntity }) {
   // Esc menutup kiosk lewat tumpukan lapisan (INV-UI-10): pemilih gudang di dalam
   // kiosk menutup dirinya saja, kiosk tetap terbuka.
   useEscapeClose(kiosk, closeKiosk);
+  const zKiosk = useZLapis(kiosk);
   useEffect(() => {
     if (!kiosk) return;
     // Esc pada mode fullscreen ditelan browser → sinkron lewat fullscreenchange.
@@ -147,7 +149,7 @@ export default function RfidGateMonitorView({ currentUser, selectedEntity }) {
   return (
     <div data-testid="rfid-gate-view" className="space-y-4">
       {kiosk && (
-        <div data-testid="rfid-gate-kiosk-full" className="fixed inset-0 z-[100]">
+        <div data-testid="rfid-gate-kiosk-full" className="fixed inset-0" style={{ zIndex: zKiosk }}>
           <button data-testid="rfid-kiosk-close" onClick={closeKiosk} aria-label="Keluar layar penuh"
             className="absolute right-5 top-5 z-10 rounded-full bg-black/25 p-2.5 text-white hover:bg-black/40">
             <X size={22} />

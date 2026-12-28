@@ -26,6 +26,7 @@ import LabdipHistoryModal from "./LabdipHistoryModal";
 import RoundActionModal from "./RoundActionModal";
 import SampleColorModal from "./SampleColorModal";
 import SampleFinishModal from "./SampleFinishModal";
+import KontrakPemenangModal from "./KontrakPemenangModal";
 import SampleMasterDataPanel from "./SampleMasterDataPanel";
 import SampleSpecPanel from "./SampleSpecPanel";
 import SampleSendModal from "./SampleSendModal";
@@ -33,11 +34,11 @@ import SampleTypeTabs from "./SampleTypeTabs";
 import SampleWorkOrderBox from "./SampleWorkOrderBox";
 import axios, { API } from "../../services/apiClient";
 import {
-  assessRound, cancelSample, decideSample, deliverSample, finishSample, getSample,
+  assessRound, cancelSample, createWinnerContract, decideSample, deliverSample, finishSample, getSample,
   issueMaterial, openRound, patchSample, picDecision, rndMeta, sendSample, submitRound, uploadRoundProof,
 } from "./rndApi";
 import { Bagian, DaftarNilai, KakiPanel, RiwayatDaftar, Tahapan } from "../purchasing/daftarBagian";
-import { errMsg, nadaPil, SAMPLE_STEPS, sampleStatusMeta } from "./rndMeta";
+import { ketKontrak, errMsg, nadaPil, SAMPLE_STEPS, sampleStatusMeta } from "./rndMeta";
 import { deliverLabel, sampleTypesOf, typeLabel } from "./sampleTypeMeta";
 import { can, roleLabel } from "../../config/roles";
 
@@ -233,10 +234,12 @@ export default function SampleDetailPanel({ sampleId, currentUser, types: typesP
             sample.decision.price != null && ["Harga kesepakatan", formatCurrency(sample.decision.price)],
             ["Alasan", sample.decision.reason_label || sample.decision.reason_code],
             (sample.decision.supplier_color_name || sample.decision.supplier_color_code) && ["Warna di pemasok", [sample.decision.supplier_color_name, sample.decision.supplier_color_code].filter(Boolean).join(", "), "sample-decision-color"],
-            ["Kontrak harga", sample.decision.contract_number || <span className="font-normal text-kn-warning-text">Dibuat sendiri, kontrak otomatis dimatikan</span>, "sample-decision-contract"],
+            ["Kontrak harga", sample.decision.contract_number || <span className="font-normal text-kn-warning-text">{ketKontrak(sample.master_data?.contract_state, sample.decision).replace(/^./, (h) => h.toUpperCase())}</span>, "sample-decision-contract"],
             sample.decision.product_sku && ["Barang baru", sample.decision.product_sku],
           ]} />
           {sample.decision.note && <p className="mt-2 text-fs-14 text-kn-text-2">Catatan: {sample.decision.note}</p>}
+          {canDecide && mayPickWinner && ["belum", "gagal"].includes(sample.master_data?.contract_state) && (
+            <div className="mt-3"><Button kecil disabled={busy} testId="sample-contract-button" onClick={() => setModal({ kind: "contract" })}>Buat kontrak harga</Button></div>)}
         </Bagian>
       )}
 
@@ -304,6 +307,10 @@ export default function SampleDetailPanel({ sampleId, currentUser, types: typesP
         )}
       </KakiPanel>
 
+      {modal?.kind === "contract" && (
+        <KontrakPemenangModal sample={sample} busy={busy} error={modalErr} onClose={() => setModal(null)}
+          onConfirm={(body) => act(() => createWinnerContract(sample.id, body), "Kontrak harga pemenang dibuat.")} />
+      )}
       {modal?.kind === "send-batch" && (
         <SampleSendModal mode="send" sample={sample} policy={policy} types={types} busy={busy} error={modalErr} onClose={() => setModal(null)}
           onConfirm={(body) => act(() => axios.post(`${API}/rnd/samples/${sample.id}/send-batch`, body).then((r) => r.data),
@@ -342,7 +349,7 @@ export default function SampleDetailPanel({ sampleId, currentUser, types: typesP
             // Cek UI UAT v3 (S13) — SKU gagal lahir (spesifikasi belum lengkap) dulu hanya teks kecil di panel master data.
             const me = r?.decision?.master_error;
             if (me) setErr(`Pemenang tersimpan, tetapi kode barangnya belum dibuat. ${me} Lengkapi spesifikasinya, lalu setujui spesifikasi.`);
-          }, "Pemenang tersimpan. Kontrak harga dan barang pemasok dibuat.")} />
+          }, body.approve_spec ? "Pemenang tersimpan. Barang dan kontrak harganya dibuat." : "Pemenang tersimpan.")} />
       )}
       {modal?.kind === "reval" && (
         <RevalDecideModal sample={sample} busy={busy} error={modalErr} onClose={() => setModal(null)}

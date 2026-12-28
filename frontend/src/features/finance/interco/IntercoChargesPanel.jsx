@@ -14,6 +14,7 @@ import { HandCoins } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import Button from "../../../components/Button";
 import FormModal from "../../../components/FormModal";
+import HelpTip from "../../../components/HelpTip";
 import ListToolbar from "../../../components/ListToolbar";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import SearchInput from "../../../components/SearchInput";
@@ -153,17 +154,14 @@ export default function IntercoChargesPanel({ entityId = "", allowedEntityIds = 
   const items = data.items || [];
   return (
     <section data-testid="icc-panel">
-      <h3 className="mb-1 text-fs-16 font-bold">Tagihan insentif antar-PT</h3>
-      <div className="space-y-3">
-        <p className="text-fs-12 text-kn-text-2">
-          Insentif sales yang dibayar gaji PT induknya untuk Lembar Insentif PT lain. Tagihan lahir saat gaji PT induk
-          diposting; PT pemilik lembar melunasinya. Sisanya termasuk saldo non-dagang dan dieliminasi di Konsolidasi Grup.
-        </p>
-        <ListToolbar testId="icc-toolbar" count={<span data-testid="icc-count">{items.length} dari {data.total || 0} tagihan{data.outstanding_total ? `, sisa terbuka ${formatCurrency(data.outstanding_total)}` : ""}</span>}>
+      <div>
+        {msg && <div className="notice-bar success mb-3" role="status" data-testid="icc-msg"><span className="text-fs-12">{msg}</span></div>}
+        <ListToolbar testId="icc-toolbar" judul={<>Tagihan insentif antar-PT <HelpTip label="Tentang tagihan insentif antar-PT"
+          text="Insentif sales yang dibayar gaji PT induknya untuk Lembar Insentif PT lain. Tagihan lahir saat gaji PT induk diposting; PT pemilik lembar melunasinya. Sisanya termasuk saldo non-dagang dan dieliminasi di Konsolidasi Grup." /></>}
+          count={<span data-testid="icc-count">{items.length} dari {data.total || 0} tagihan{data.outstanding_total ? `, sisa terbuka ${formatCurrency(data.outstanding_total)}` : ""}</span>}>
           <SearchInput testId="icc-search" value={cari} onChange={(v) => { setCari(v); setPage(1); }} placeholder="Cari nomor tagihan atau gaji" />
           <KNSelect data-testid="icc-status-filter" aria-label="Status" className="field sm:w-52" value={status} options={PILIHAN_STATUS} onValueChange={(v) => { setStatus(v); setPage(1); }} />
         </ListToolbar>
-        {msg && <div className="notice-bar success" role="status" data-testid="icc-msg"><span className="text-fs-12">{msg}</span></div>}
         <ResponsiveTable testId="icc-table" stickyActions what="tagihan antar-PT" loading={state === "loading"} error={state === "error" ? `Tagihan antar-PT gagal dimuat. ${err}`.trim() : null} onRetry={load}
           filtered={Boolean(status || cari.trim())} onReset={() => { setStatus(""); setCari(""); setPage(1); }} empty="Belum ada tagihan insentif antar-PT." activeKey={focusId || undefined}
           rows={items} rowTestId={(c) => `charge-row-${c.id}`} columns={KOLOM_TAGIHAN} stickyActions actions={(c) => {

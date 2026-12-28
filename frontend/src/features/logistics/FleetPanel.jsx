@@ -93,7 +93,7 @@ export default function FleetPanel({ params, canManage, onOpen, refreshKey }) {
       </section>
 
       <section className="space-y-2" data-testid="fleet-drivers">
-        <h3 className="text-fs-14 font-bold">Sopir</h3>
+        <ListToolbar judul="Sopir" />
         <ResponsiveTable testId="fleet-sopir" rows={d.drivers || []} rowKey="id" rowTestId={(u) => `fleet-driver-${u.id}`} what="sopir" empty="Belum ada akun sopir. Tambahkan lewat Pengguna dan Peran." columns={[
           { key: "name", header: "Nama", render: (u) => <b>{u.name}</b> },
           { key: "phone", header: "Telepon", mobile: "subtitle" },

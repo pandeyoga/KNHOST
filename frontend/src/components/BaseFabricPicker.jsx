@@ -6,26 +6,38 @@ import SearchInput from "./SearchInput";
 
 const TYPES = [["", "Semua"], ["woven", "Woven"], ["knit", "Knit"]];
 
-/** Pemilih "kain dasar" dari master data induk produk — klik → popup cari/filter. */
+/** Kalimat pemilih bila isiannya memang kain dasar. Isian lain mengirim `teks` sendiri, supaya judulnya sesuai isiannya. */
+const TEKS = {
+  judul: "Pilih kain dasar dari master data",
+  keterangan: "Kain polos/woven dari master data yang menjadi sumber bahan (mis. untuk labdip & printing).",
+  kosong: "— Tidak ada —",
+  ketKosong: "Produk tidak bersumber dari kain master data lain",
+};
+
+/**
+ * Pemilih induk produk dari master data — klik → popup cari/filter. Dipakai untuk "kain dasar" dan isian lain yang memilih artikel.
+ * `teks` — `{ judul, keterangan, kosong, ketKosong }`; `kosong` = arti nilai kosong di isian itu (mis. "Semua artikel").
+ */
 export default function BaseFabricPicker({ value, valueName, onChange, excludeId = "", disabled = false, testId = "base-fabric",
-  allowedIds = null }) {
+  allowedIds = null, teks = null }) {
+  const t = { ...TEKS, ...teks };
   const [open, setOpen] = useState(false);
   return <>
     <button type="button" data-testid={`${testId}-trigger`} disabled={disabled}
       onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen(true); }}
       className="field flex w-full items-center justify-between gap-2 text-left disabled:opacity-60">
       <span data-testid={`${testId}-value`} className={`truncate ${value ? "font-semibold text-kn-text" : "text-kn-text-2"}`}>
-        {value ? (valueName || value) : "— Tidak ada —"}
+        {value ? (valueName || value) : t.kosong}
       </span>
       <Layers3 size={14} className="shrink-0 text-kn-text-2" />
     </button>
-    {open && <BaseFabricDialog value={value} excludeId={excludeId} testId={testId} allowedIds={allowedIds} onClose={() => setOpen(false)}
+    {open && <BaseFabricDialog value={value} excludeId={excludeId} testId={testId} allowedIds={allowedIds} teks={t} onClose={() => setOpen(false)}
       onPick={(tpl) => { onChange(tpl); setOpen(false); }} />}
   </>;
 }
 
 /** `allowedIds` (UAT 24 Okt P4.8) — bila diisi, hanya induk yang LOLOS (SKU berjalan / handfeel-labdip ACC) bisa dipilih. */
-function BaseFabricDialog({ value, excludeId, testId, onClose, onPick, allowedIds = null }) {
+function BaseFabricDialog({ value, excludeId, testId, onClose, onPick, teks, allowedIds = null }) {
   const [q, setQ] = useState(""); const [type, setType] = useState("");
   const [rows, setRows] = useState(null); const [error, setError] = useState("");
   useEffect(() => {
@@ -38,11 +50,11 @@ function BaseFabricDialog({ value, excludeId, testId, onClose, onPick, allowedId
   const list = (rows || []).filter((t) => t.id !== excludeId && (!type || t.fabric_type === type));
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent data-testid={`${testId}-dialog`} closeTestId={`${testId}-close`} overlayClassName="!z-[240]"
-        className="!z-[245] flex max-h-[85vh] w-[calc(100%-24px)] max-w-2xl flex-col overflow-hidden bg-white p-0">
+      <DialogContent data-testid={`${testId}-dialog`} closeTestId={`${testId}-close`}
+        className="flex max-h-[85vh] w-[calc(100%-24px)] max-w-2xl flex-col overflow-hidden bg-white p-0">
         <div className="kn-modal-head !block shrink-0">
-          <DialogTitle>Pilih kain dasar dari master data</DialogTitle>
-          <DialogDescription className="text-fs-12 text-kn-text-2">Kain polos/woven dari master data yang menjadi sumber bahan (mis. untuk labdip & printing).</DialogDescription>
+          <DialogTitle>{teks.judul}</DialogTitle>
+          <DialogDescription className="text-fs-12 text-kn-text-2">{teks.keterangan}</DialogDescription>
         </div>
         <div className="space-y-2 border-b border-kn-divider px-4 py-3">
           <SearchInput autoFocus testId={`${testId}-search`} value={q} onChange={setQ} className="!max-w-none"
@@ -56,8 +68,8 @@ function BaseFabricDialog({ value, excludeId, testId, onClose, onPick, allowedId
           {error && <p data-testid={`${testId}-error`} role="alert" className="m-2 notice-bar danger">{error}</p>}
           <button type="button" data-testid={`${testId}-none`} onClick={() => onPick(null)}
             className={`mb-1 flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-fs-13 ${!value ? "border-kn-action bg-kn-action-soft" : "border-kn-divider hover:bg-kn-neutral-soft"}`}>
-            <Ban size={14} className="text-kn-text-2" /><span className="font-semibold">— Tidak ada —</span>
-            <span className="text-fs-12 text-kn-text-2">Produk tidak bersumber dari kain master data lain</span>
+            <Ban size={14} className="text-kn-text-2" /><span className="font-semibold">{teks.kosong}</span>
+            <span className="text-fs-12 text-kn-text-2">{teks.ketKosong}</span>
           </button>
           {rows === null && !error && <p className="p-3 text-fs-12 text-kn-text-2" data-testid={`${testId}-loading`}>Memuat master data…</p>}
           {rows !== null && !list.length && <p className="p-3 text-fs-12 text-kn-text-2" data-testid={`${testId}-empty`}>Tidak ada induk master data yang cocok.</p>}

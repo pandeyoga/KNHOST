@@ -234,13 +234,7 @@ export default function FinanceCasesView({ currentUser, selectedEntity, entities
   return (
     <div className="view-container" data-testid="finance-cases-view">
       <PageHeader icon={Briefcase} title="Pusat Kasus Keuangan" testId="case-head"
-        subtitle="Uang yang tersangkut: salah transfer, bayar dobel, giro ditolak, dana tak dikenal."
-        actions={(
-          <>
-            {canCreate && <Button icon={ScanSearch} sibuk={busy === "scan"} testId="case-scan" onClick={runScan}>Pindai temuan</Button>}
-            {canCreate && <Button jenis="utama" icon={Plus} testId="case-new" onClick={() => setCreating(true)}>Kasus baru</Button>}
-          </>
-        )} />
+        subtitle="Uang yang tersangkut: salah transfer, bayar dobel, giro ditolak, dana tak dikenal." />
 
       {err && <ErrorNotice message={err} onRetry={loadData} onDismiss={() => setErr("")}
         onAction={caseNumberFromText(err)
@@ -275,7 +269,13 @@ export default function FinanceCasesView({ currentUser, selectedEntity, entities
       <div>
         <ListToolbar testId="case-filter-bar"
           count={<span data-testid="case-filter-count">{loading && !cases.length ? "Memuat…" : `${tampil.length} kasus`}</span>}
-          actions={<IconButton icon={loading ? Loader2 : RefreshCw} label="Muat ulang" testId="case-refresh" onClick={loadData} />}>
+          actions={(
+            <>
+              <IconButton icon={loading ? Loader2 : RefreshCw} label="Muat ulang" testId="case-refresh" onClick={loadData} />
+              {canCreate && <Button icon={ScanSearch} sibuk={busy === "scan"} testId="case-scan" onClick={runScan}>Pindai temuan</Button>}
+              {canCreate && <Button jenis="utama" icon={Plus} testId="case-new" onClick={() => setCreating(true)}>Kasus baru</Button>}
+            </>
+          )}>
           <SearchInput value={cari} onChange={setCari} testId="case-inbox-search" placeholder="Cari nomor, jenis, atau pihak" />
           <FilterSelect testId="case-type-chips" ariaLabel="Saring jenis kasus" clearable value={fType || null}
             onChange={(k) => setFType(k || "")} options={typeOptions} />

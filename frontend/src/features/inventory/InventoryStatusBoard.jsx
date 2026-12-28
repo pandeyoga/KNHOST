@@ -2,6 +2,7 @@ import { useState } from "react";
 import { can } from "../../config/roles";
 import { ArrowLeftRight, Boxes, PackageCheck, Truck } from "lucide-react";
 import { formatQty } from "../../utils/formatters";
+import { sebutPtLain } from "../../utils/ptLain";
 // FASE E-7 (E7d) — isyarat "tersedia di badan usaha lain" tidak boleh berakhir buntu:
 // dari baris inilah permintaan internal diajukan (dulu: WhatsApp ke rekan PT lain).
 import InternalRequestCreateModal from "../internal_requests/InternalRequestCreateModal";
@@ -76,8 +77,8 @@ export default function InventoryStatusBoard({ currentUser, selectedEntity = "al
   // FASE E-8 (E8.8) — "Minta dari PT lain" dinyalakan izin `internal_request.create`
   // (sales mengajukan · Admin Sales menindak), bukan daftar peran yang harus disunting
   // setiap kali ada peran baru.
-  const canRequest = can(currentUser?.permissions || {}, "internal_request", "create")
-    && selectedEntity && selectedEntity !== "all";
+  const bolehMinta = can(currentUser?.permissions || {}, "internal_request", "create");
+  const canRequest = bolehMinta && selectedEntity && selectedEntity !== "all";
 
   const pt = selectedEntity && selectedEntity !== "all" ? { owner_entity_id: selectedEntity } : {};
   const daftar = usePagedList("/inventory/status-board", { pageSize: 25, search,
@@ -109,9 +110,9 @@ export default function InventoryStatusBoard({ currentUser, selectedEntity = "al
     { key: "interco", header: "PT lain", mobile: "hidden", render: (r) => (r.has_intercompany_opportunity ? (
       // FASE E-0/E-5 (E5.1) — isyarat "tersedia di badan usaha lain" TANPA membocorkan rincian gudang PT lain (keputusan pemilik #1).
       <span data-testid={`status-board-interco-${r.product_id}`} className="inline-flex items-center gap-1 text-kn-action"
-        title={r.detail_scope === "own_entity" ? "Tersedia di PT lain. Minta lewat Admin Sales." : "Bisa dipenuhi dari PT lain"}>
+        title={`Bisa diminta dari ${sebutPtLain(r)}`}>
         <ArrowLeftRight size={12} aria-hidden="true" />
-        {r.detail_scope === "own_entity" && r.other_entities_available > 0 ? formatQty(r.other_entities_available) : "Ada"}
+        {formatQty(r.other_entities_available)}
       </span>) : null) },
   ];
 
@@ -148,13 +149,13 @@ export default function InventoryStatusBoard({ currentUser, selectedEntity = "al
       {terbuka && (
         <DetailPopup open onClose={() => setTerbuka(null)} title={terbuka.product_name} subtitle={`${terbuka.sku} · ${terbuka.unit || "meter"}`}
           testId={`status-board-detail-${terbuka.product_id}`} maxWidth="max-w-4xl"
-          footer={terbuka.detail_scope === "own_entity" && terbuka.other_entities_available > 0 && canRequest ? (
+          footer={terbuka.other_entities_available > 0 && canRequest ? (
             // FASE E-7 (E7d) — satu klik dari isyarat "tersedia di badan usaha lain" ke permintaan resmi yang masuk antrean.
             <Button jenis="utama" icon={ArrowLeftRight} testId={`status-board-request-${terbuka.product_id}`}
               onClick={() => { setRequestFor({ product_id: terbuka.product_id, qty: terbuka.other_entities_available || "" }); setTerbuka(null); }}>
               Minta dari PT lain
             </Button>) : null}>
-          <RincianStok row={terbuka} canRequest={canRequest} />
+          <RincianStok row={terbuka} petunjukPt={bolehMinta && !canRequest} />
         </DetailPopup>
       )}
 
@@ -173,8 +174,11 @@ export default function InventoryStatusBoard({ currentUser, selectedEntity = "al
 }
 
 /** Isi jendela rincian satu barang: dua angka tersedia (klik = rincian lokasi), keterangan cakupan, lalu tabel per PT dan gudang. */
-function RincianStok({ row, canRequest }) {
+function RincianStok({ row, petunjukPt }) {
   const milikSendiri = row.detail_scope === "own_entity";
+  const adaLain = row.other_entities_available > 0;
+  const kosong = !(Number(row.total_on_hand) > 0);
+  const adaDiGrup = Number(row.global_total?.available) > 0;   // ada, tetapi BS, diperbaiki, atau disisihkan
   return (
     <div className="grid gap-4">
       <StockFigures testId={`isb-figures-${row.product_id}`} unit={row.stock_figures?.unit || row.unit}
@@ -186,16 +190,22 @@ function RincianStok({ row, canRequest }) {
           {row.total_pending_demand > 0 && <span className="text-kn-danger-text" data-testid={`isb-pending-${row.product_id}`}>Pesanan yang menunggu stok {formatQty(row.total_pending_demand)}.</span>}
         </p>
       )}
-      {milikSendiri && (
-        <p data-testid={`status-board-scope-note-${row.product_id}`} className="text-fs-13 text-kn-text-2">
-          Rincian gudang yang tampil hanya milik PT Anda.{" "}
-          {row.other_entities_available > 0
-            ? <>Di PT lain tersedia <b className="tabular-nums text-kn-text">{formatQty(row.other_entities_available)}</b> (angka gabungan).</>
-            : "Tidak ada stok tambahan di PT lain."}
-          {row.other_entities_available > 0 && !canRequest && " Butuh barangnya? Pilih satu PT di bilah atas, lalu tekan Minta dari PT lain."}
+      {/* T-43 — kosong di sini bukan berarti tidak ada: PT lain yang punya disebut, dengan namanya bagi yang berhak. */}
+      {(adaLain || (kosong && adaDiGrup)) && (
+        <p data-testid={`status-board-pt-lain-${row.product_id}`} className={`notice-bar ${adaLain ? "info" : "warning"}`}>
+          <span>
+            {kosong && <b>PT ini belum punya stok. </b>}
+            {adaLain ? `Bisa diminta dari ${sebutPtLain(row)}.` : "Yang ada di PT lain sedang tidak bisa dipesan (barang BS, diperbaiki, atau disisihkan)."}
+            {adaLain && petunjukPt && " Pilih satu PT di bilah atas, lalu tekan Minta dari PT lain."}
+          </span>
         </p>
       )}
-      {row.by_entity.length === 0 && <p className="text-fs-13 text-kn-text-2">Belum ada stok atau barang akan datang untuk barang ini.</p>}
+      {milikSendiri && (
+        <p data-testid={`status-board-scope-note-${row.product_id}`} className="text-fs-13 text-kn-text-2">
+          Rincian gudang yang tampil hanya milik PT Anda.{!adaLain && !(kosong && adaDiGrup) && " Tidak ada stok tambahan di PT lain."}
+        </p>
+      )}
+      {row.by_entity.length === 0 && !adaLain && !adaDiGrup && <p className="text-fs-13 text-kn-text-2">Belum ada stok atau barang akan datang untuk barang ini.</p>}
       {row.by_entity.map((e) => <StokPerPt key={e.entity_id} e={e} productId={row.product_id} />)}
     </div>
   );

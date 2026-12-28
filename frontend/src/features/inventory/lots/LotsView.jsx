@@ -10,7 +10,7 @@
  *   • laporan recall (lot → roll → SO → pelanggan) & label/QR,
  *   • kebijakan penegakan yang bisa diubah tanpa deploy (D-27: peringatan / blokir).
  *
- * Nav: Gudang → Stok & ATP → Lot & Silsilah (admin/manager/warehouse/sales-view).
+ * Nav: Gudang → Stok Barang → Lot & Asal Barang (admin/manager/warehouse/sales-view).
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus } from "lucide-react";

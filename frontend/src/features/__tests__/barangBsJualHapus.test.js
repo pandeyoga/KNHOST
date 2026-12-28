@@ -283,7 +283,7 @@ describe("BSK-T11 — layar Penghapusan", () => {
     expect(hapusCsvKolom(true).map((c) => c.header)).toEqual(
       ["Nomor", "Tanggal", "PT", "Barang (jumlah)", "Total nilai", "Status", "Diajukan oleh", "Diputus oleh", "Alasan"]);
     expect(hapusCsvKolom(false).map((c) => c.header)).not.toContain("Total nilai");
-    await klik(q("bs-hapus-status-menunggu"));
+    await ketik(q("bs-hapus-status"), "menunggu"); await flush();
     expect(mockGet.mock.calls.some((c) => c[0] === "/api/bs/penghapusan" && c[1]?.params?.status === "menunggu")).toBe(true);
     await kosongkan();
     await mount(<BsPenghapusanView entityId="ent_ksc" perms={IZIN_LIHAT} />);
@@ -383,7 +383,7 @@ describe("BSK-T11 — BarangBsView: chip Penghapusan, tautan dokumen, antrean", 
     await mount(<ViewPresetProvider preset={preset}><BarangBsView currentUser={USER} selectedEntity="ent_ksc" /></ViewPresetProvider>);
     expect(q("bs-hapus-list")).not.toBeNull();
     expect(mockGet.mock.calls.some((c) => c[0] === "/api/bs/penghapusan" && c[1]?.params?.status === "menunggu")).toBe(true);
-    expect(q("bs-hapus-status-menunggu").getAttribute("aria-pressed")).toBe("true");
+    expect(q("bs-hapus-status").value).toBe("menunggu");
   });
 });
 

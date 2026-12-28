@@ -166,7 +166,7 @@ export default function SettlementForm({ categories, preselectPd, selectedEntity
                 <input data-testid={`stl-line-desc-${i}`} className="form-input" value={l.description} onChange={(e) => updLine(i, "description", e.target.value)} placeholder="Uraian pengeluaran" />
                 <KNSelect data-testid={`stl-line-cat-${i}`} className="form-input" value={l.category} onValueChange={(v) => updLine(i, "category", v)} options={catOptions} />
                 <MoneyInput testId={`stl-line-amount-${i}`} className="form-input text-right" value={l.amount} placeholder="0" onChange={(v) => updLine(i, "amount", v)} />
-                <button type="button" className="icon-button text-red-500" onClick={() => rmLine(i)} aria-label="Hapus"><Trash2 size={14} /></button>
+                <button type="button" className="icon-button text-kn-danger" onClick={() => rmLine(i)} aria-label="Hapus"><Trash2 size={14} /></button>
               </div>
             ))}
             <div className="px-3 py-2 border-t border-kn-divider bg-kn-neutral-soft">

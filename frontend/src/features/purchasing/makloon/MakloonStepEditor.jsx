@@ -179,7 +179,7 @@ export default function MakloonStepEditor({
         </div>
         {canRemove && (
           <button type="button" data-testid={`wizard-remove-step-${index + 1}`} onClick={onRemove}
-            className="icon-button text-red-400 hover:text-red-600"><Trash2 size={14} /></button>
+            className="icon-button text-kn-danger"><Trash2 size={14} /></button>
         )}
       </div>
 
@@ -411,7 +411,7 @@ function AuxFeeEditor({ index, fees, onChange }) {
             options={AUX_BASIS_OPTIONS} />
           <MoneyInput className="field !py-1.5 text-fs-12" placeholder="0" value={f.amount}
             onChange={(v) => upd(i, "amount", v)} testId={`wizard-aux-amount-${index + 1}-${i}`} />
-          <button type="button" className="icon-button text-red-400" onClick={() => onChange(fees.filter((_, x) => x !== i))}>
+          <button type="button" className="icon-button text-kn-danger" onClick={() => onChange(fees.filter((_, x) => x !== i))}>
             <Trash2 size={13} />
           </button>
         </div>

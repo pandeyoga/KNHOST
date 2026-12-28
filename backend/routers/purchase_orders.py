@@ -504,8 +504,11 @@ async def resolve_po_sourcing(request: Request, supplier_id: str = "", product_i
 async def _create_po_core(payload: PurchaseOrderCreate, actor: Dict[str, Any], *,
                           po_type: str = "standard", parent: Dict[str, Any] = None,
                           force_approval: bool = False, force_reason: str = "",
-                          extra_note: str = "", active_entity_id: str = DEFAULT_ENTITY_ID) -> Dict[str, Any]:
+                          extra_note: str = "", active_entity_id: str = DEFAULT_ENTITY_ID, periksa_saja: bool = False) -> Dict[str, Any]:
     """Inti pembuatan PO — dipakai PO standar & call-off Blanket PO (2.a).
+
+    `periksa_saja` → semua pemeriksaan sampai tepat sebelum tulisan pertama, lalu berhenti (PO bahan order makloon,
+    `services/makloon_po_bahan.periksa`).
 
     `force_approval`/`force_reason` → paksa approval dari awal (mis. over-call 4.b).
     `parent` = dokumen Blanket PO (untuk linkage call-off). Auto-create inbound task
@@ -756,6 +759,16 @@ async def _create_po_core(payload: PurchaseOrderCreate, actor: Dict[str, Any], *
     items = pricing["items"]
     total_amount = pricing["total_amount"]
     grand_total = pricing["grand_total"]
+
+    if periksa_saja:
+        from services import budget_service
+        try:
+            await budget_service.enforce_po_budget({"entity_id": entity_id, "net_subtotal": pricing["net_subtotal"], "total_amount": total_amount, "created_at": now_iso(),
+                                                    "budget_dimension": payload.budget_dimension, "budget_key": payload.budget_key,
+                                                    "expected_delivery_date": payload.expected_delivery_date}, "po_create", actor)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        return {"items": items, "total_amount": total_amount, "supplier_name": supplier_name}
 
     # Generate PO number (deletion-safe / max-based — P0-A)
     po_number = await next_doc_number("purchase_orders", "po_number", "PO-", entity_id=entity_id)

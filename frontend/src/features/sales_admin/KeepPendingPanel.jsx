@@ -8,7 +8,7 @@ import { canCurrent } from "../../config/roles";
 import { IconButton } from "../../components/Button";
 import DetailPopup from "../../components/DetailPopup";
 import ErrorNotice from "../../components/ErrorNotice";
-import FilterChips from "../../components/FilterChips";
+import PageTabs from "../../components/PageTabs";
 import FilterSelect from "../../components/FilterSelect";
 import { Kotak } from "../../components/Kotak";
 import ListToolbar from "../../components/ListToolbar";
@@ -79,10 +79,10 @@ function KeepPendingIsi({ selectedEntity = "all", onOpenDocument, testPrefix: tp
   return (
     <Kotak judul="Keep & Pending" bantuan={JELAS_KEEP_PENDING} testId={`${tp}-panel`}
       kanan={showRefresh && <IconButton kecil icon={RefreshCw} label="Muat ulang" testId={`${tp}-refresh`} onClick={muat} disabled={memuat} />}>
-      <FilterChips className="max-sm:[&>button]:min-h-touch" testId={`${tp}-tab`} ariaLabel="Keadaan barang" value={keadaan} onChange={(k) => pilih(() => { setKeadaan(k); setBarang(""); })} options={[
-        { key: "keep", label: KEADAAN.keep, count: c.keep, testId: `${tp}-count-keep` },
-        { key: "pending", label: KEADAAN.pending, count: c.pending_orders, testId: `${tp}-count-pending` },
-        { key: "belum", label: KEADAAN.belum_verifikasi, count: c.belum_verifikasi, testId: `${tp}-count-belum` },
+      <PageTabs testId={`${tp}-tab`} ariaLabel="Keadaan barang" value={keadaan} onChange={(k) => pilih(() => { setKeadaan(k); setBarang(""); })} tabs={[
+        { key: "keep", label: KEADAAN.keep, count: c.keep, showZero: true, testId: `${tp}-count-keep` },
+        { key: "pending", label: KEADAAN.pending, count: c.pending_orders, showZero: true, testId: `${tp}-count-pending` },
+        { key: "belum", label: KEADAAN.belum_verifikasi, count: c.belum_verifikasi, showZero: true, testId: `${tp}-count-belum` },
       ]} />
       <p className="my-2 text-fs-12 text-kn-text-2" data-testid={`${tp}-batas`}>{kalimatBatas(data?.batas)}</p>
       {!dibuka && pesanGagal}

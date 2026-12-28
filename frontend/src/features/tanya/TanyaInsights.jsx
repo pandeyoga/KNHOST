@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { AlertOctagon, AlertTriangle, Loader2, MessageCircleQuestion, RefreshCw } from "lucide-react";
 import { toast } from "../../hooks/use-toast";
 import { fetchInsights, scanInsights } from "./tanyaApi";
+import EmptyState from "../../components/EmptyState";
 
 const KIND = { sales_drop: "Penjualan", ar_overdue: "Piutang", stock_out: "Stok", po_late: "Pembelian" };
 
@@ -28,7 +29,7 @@ export function TanyaInsights({ canScan, onAsk, refreshKey }) {
         )}
       </div>
       {items === null && <div className="tanya-loading"><Loader2 className="h-4 w-4 animate-spin" /> Memuat…</div>}
-      {items?.length === 0 && <div className="tanya-empty" data-testid="tanya-insights-empty">Tidak ada anomali 7 hari terakhir.</div>}
+      {items?.length === 0 && <EmptyState compact testId="tanya-insights-empty" title="Tidak ada anomali 7 hari terakhir." />}
       {(items || []).map((it) => (
         <article key={it.key} className={`tanya-insight ${it.severity}`} data-testid={`tanya-insight-${it.kind}`}>
           <div className="tanya-insight-top">

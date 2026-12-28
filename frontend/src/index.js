@@ -7,9 +7,6 @@ import App from "@/App";
 import { Toaster } from "@/components/ui/toaster";
 import ConfirmHost from "@/components/ConfirmHost";
 import AlasanTombolMati from "@/components/AlasanTombolMati";
-import { installOverlayStack } from "@/utils/overlayStack";
-
-installOverlayStack();
 
 // iOS Safari: tinggi area yang BENAR-BENAR terlihat (bilah alamat bawah / keyboard) → --kn-vvh,
 // dipakai lembar bawah HP agar tombol aksinya tidak tertutup toolbar.

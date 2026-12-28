@@ -10,6 +10,7 @@ import FilterSelect from "../../../components/FilterSelect";
 import { SEV_CHIPS, canActOn, timeAgo, typeLabel } from "../../../components/NotificationCenter";
 import { roleLabel } from "../../../config/roles";
 import { useEscapeClose } from "../../../utils/escapeLayers";
+import { useZLapis } from "../../../utils/lapisan";
 import { isSirenMuted, playSiren, setSirenMuted } from "../../../utils/sirenAlarm";
 import { NoBreakNumbers, groupNotifications, humanizeNotif, kelompokNotif } from "../../mobile/notifText";
 import { MobilePushBanner } from "./MobilePwa";
@@ -91,8 +92,9 @@ export function NotifSheet({ notifications = [], unreadCount, onClose, onMarkAll
   const loadMore = async () => { setLoadingMore(true); try { await onLoadMore?.(); } finally { setLoadingMore(false); } };
 
   useEscapeClose(true, onClose);   // Esc / tombol Kembali HP menutup lembar ini, bukan aplikasinya
+  const z = useZLapis();
   return (
-    <div className="m-sheet-wrap" data-testid="mobile-notif-sheet">
+    <div className="m-sheet-wrap" style={{ zIndex: z }} data-testid="mobile-notif-sheet">
       <div className="m-sheet-backdrop" onClick={onClose} />
       <div className="m-sheet">
         <div className="m-sheet-grip" />

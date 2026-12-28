@@ -38,7 +38,8 @@ NAME = "ui_baku"
 # Rumah komponen bakunya sendiri: di sinilah pola itu memang hidup.
 SHELLS = {f"components/{n}.jsx" for n in (
     "Button", "ResponsiveTable", "FormModal", "DetailModal", "DetailPopup", "ConfirmModal", "KNSelect", "KNDatePicker",
-    "KNMonthPicker", "KNTimePicker", "KNDateTimePicker", "SearchInput", "MoneyInput", "MetricRow", "StatusBadge")}
+    "KNMonthPicker", "KNTimePicker", "KNDateTimePicker", "SearchInput", "MoneyInput", "MetricRow", "StatusBadge",
+    "HubTabs", "PageTabs")}   # dua terakhir: `createPortal` mengirim tab ke bilah atas, bukan pop-up
 SARAN = {
     "tabel": "pakai components/ResponsiveTable.jsx",
     "pilihan": "pakai KNSelect / FilterSelect / KNDatePicker (bukan isian bawaan peramban)",
