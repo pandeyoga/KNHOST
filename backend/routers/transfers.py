@@ -4,17 +4,17 @@ from fastapi import APIRouter, HTTPException, Request, Query, Response
 from pymongo import ReturnDocument
 from db import db
 from services import approval_policy_service as _aps   # KP-T4 — satu tabel kebijakan persetujuan
-from services import dual_qty_service as _dual  # FASE U — dua satuan (roll + ukuran)
 from dependencies import require_permission, audit
-from core_utils import new_id, now_iso, safe_doc, next_doc_number
+from core_utils import now_iso, safe_doc
 from schemas import (TransferCreate, TransferApprove, TransferReject, TransferStatusUpdate,
                      TransferReceiveIn, TransferExceptionIn, TransferExceptionResolveIn)
+from services import pindah_gudang   # PINDAH-1 — pembuatan, dan penjaga isinya
 from services import transfer_receipt_service as trs   # P03 — transfer terkait SO + penerimaan aktual
 from entity_scope import entity_ctx, pt_disaring, resolve_scope_ids
 from services import line_scope              # FASE L — pagar & penyaring lini produk
 from services.roll_service import (
     execute_ownership_transfer, release_transfer_rolls,
-    resolve_stock_owner, reserve_rolls_for_wh_transfer, dispatch_wh_transfer_rolls,
+    resolve_stock_owner, dispatch_wh_transfer_rolls,
     release_wh_transfer_rolls, transfer_held_rolls,
 )
 from services import gl_service
@@ -236,19 +236,13 @@ async def create_transfer(payload: TransferCreate, request: Request) -> Dict[str
                                field_label="Gudang asal", allow_inactive=True)
     await whscope.assert_melayani(payload.dest_warehouse_id, list(per_pt) or [prefer_owner or ctx.active_entity_id],
                                   action="mengirim barang ke sini", field_label="Gudang tujuan")
-    if len(per_pt) <= 1:
-        return await _buat_satu(payload, prefer_owner, dest_wh, actor, ctx)
-    dibuat: List[Dict[str, Any]] = []
-    try:
-        for pt, items in per_pt.items():
-            dibuat.append(await _buat_satu(payload.model_copy(update={"items": items}), pt, dest_wh, actor, ctx))
-    except Exception:
-        for t in dibuat:   # tidak meninggalkan sebagian: roll dilepas, dokumennya dibatalkan
-            await release_wh_transfer_rolls(t["id"])
-            await db.warehouse_transfers.update_one({"id": t["id"], "status": "waiting_approval"}, {"$set": {
-                "status": "cancelled", "cancelled_reason": "Pindah gudang untuk beberapa PT gagal dibuat utuh",
-                "updated_at": now_iso()}})
-        raise
+    dibuat = await pindah_gudang.buat(
+        {"asal": payload.source_warehouse_id, "tujuan": payload.dest_warehouse_id, "catatan": payload.notes, "diminta_oleh": payload.requested_by,
+         "pesanan": (payload.sales_order_id or "").strip(), "pt_aktif": ctx.active_entity_id or "", "boleh": list(ctx.allowed_entity_ids or [])},
+        [{"pt": pt, "items": [i.model_dump() for i in items]} for pt, items in per_pt.items()] or [{"pt": prefer_owner, "items": [i.model_dump() for i in payload.items]}],
+        actor, kiriman=payload.model_dump())
+    if len(dibuat) == 1:
+        return dibuat[0]
     return {**dibuat[0], "pecahan": [{k: t.get(k) for k in ("id", "code", "entity_id")} for t in dibuat]}
 
 
@@ -267,120 +261,6 @@ async def _pisah_item_per_pt(payload: TransferCreate, ctx) -> Dict[str, List[Any
                                                                 allowed_owners=list(ctx.allowed_entity_ids))
         out.setdefault(pt, []).append(it)
     return out
-
-
-async def _buat_satu(payload: TransferCreate, prefer_owner: str, dest_wh: Dict[str, Any], actor: Dict[str, Any],
-                     ctx) -> Dict[str, Any]:
-    """Satu dokumen pindah gudang (satu PT): kunci roll di gudang asal, susun baris, simpan, catat jejaknya."""
-    transfer_id = new_id("trn")
-    # FASE E-1 (E1.7) — nomor dokumen PER BADAN USAHA. Sebelum ini semua transfer
-    # memakai satu deret grup ("TRF-00001") sehingga dua badan usaha berebut nomor
-    # yang sama dan nomornya melompat-lompat di mata pengguna.
-    code = await next_doc_number("warehouse_transfers", "code", "TRF-",
-                                 entity_id=prefer_owner or ctx.active_entity_id or None)
-
-    so_id = (payload.sales_order_id or "").strip()
-    so_doc = await trs.validate_so_link(so_id, "") if so_id else None
-
-    # Roll-as-SSOT (KN_15 §9): reservasi roll di gudang sumber SAAT create (kunci stok).
-    items_out: List[Dict[str, Any]] = []
-    try:
-        for item in payload.items:
-            prod = await db.products.find_one({"id": item.product_id}, {"_id": 0})
-            if not prod:
-                raise HTTPException(status_code=404, detail=f"Product {item.product_id} tidak ditemukan")
-            if item.qty <= 0 and not item.roll_ids:
-                raise HTTPException(status_code=400, detail="Pilih roll yang akan dipindah.")
-            # P03 IMP-26 — roll yang sudah berkomitmen ke SO ikut TANPA reservasi kedua.
-            committed: List[Dict[str, Any]] = []
-            if so_doc and item.roll_ids:
-                committed = await db.inventory_rolls.find(
-                    {"id": {"$in": list(item.roll_ids)}, "reserved_ref.id": so_id, "status": {"$in": ["reserved", "committed"]}},  # Cek UI UAT v3 (S10) — roll SO terkonfirmasi berstatus "committed"; dulu hanya "reserved" → transfer pemenuhan SO tak pernah bisa dipakai.
-                    {"_id": 0, "id": 1, "owner_entity_id": 1}).to_list(len(item.roll_ids))
-            committed_ids = [r["id"] for r in committed]
-            rest = [rid for rid in (item.roll_ids or []) if rid not in committed_ids]
-            if committed:
-                owner = committed[0]["owner_entity_id"]
-                await trs.validate_so_link(so_id, owner)
-            else:
-                owner = await resolve_stock_owner(item.product_id, payload.source_warehouse_id, prefer_owner,
-                                                  allowed_owners=list(ctx.allowed_entity_ids or []))
-            reserved: List[Dict[str, Any]] = []
-            if committed_ids:
-                reserved += await trs.attach_committed_rolls(transfer_id, so_id, committed_ids,
-                                                             payload.source_warehouse_id, item.product_id)
-            if rest or not item.roll_ids:
-                reserved += await reserve_rolls_for_wh_transfer(
-                    item.product_id, payload.source_warehouse_id, owner, float(item.qty), transfer_id,
-                    roll_ids=rest,
-                )
-            # P02 DEV-G04 — gudang tujuan wajib lolos rules gudang (AND) untuk SETIAP roll yang dipindah
-            from services import placement_rules as _pr
-            for _r in reserved:
-                _wv = await _pr.warehouse_violations(dest_wh, _r, prod)
-                if _wv:
-                    raise HTTPException(status_code=400, detail=f"Roll {_r.get('roll_no')}: {_wv[0]}")
-            # Satuan SELALU dari master produk (aturan gudang: tidak ada ketik manual satuan).
-            item.unit = prod.get("base_unit") or prod.get("unit") or "meter"
-            if item.roll_ids:
-                item.qty = round(sum(float(r.get("length_remaining", 0) or 0) for r in reserved), 2)
-            roll_refs = [{
-                "roll_id": r["id"], "roll_no": r.get("roll_no"), "lot": r.get("lot"),
-                "length": float(r.get("length_remaining", 0) or 0),
-                **({"committed_so": so_id} if r["id"] in committed_ids else {}),
-            } for r in reserved]
-            lots = sorted({r.get("lot") for r in reserved if r.get("lot")})
-            item_doc = item.model_dump()
-            item_doc.update({
-                "owner_entity_id": owner, "sku": prod.get("sku", ""),
-                "product_name": prod.get("name", ""), "lots": lots, "rolls": roll_refs,
-                # FASE L — snapshot lini kerja MD (dipakai penyaring layar Transfer).
-                "line_code": str(prod.get("line_code") or "").strip().lower(),
-                # FASE U — jumlah roll DIHITUNG dari roll yang benar-benar direservasi.
-                **(await _dual.stamp(item, rolls=len(roll_refs))),
-            })
-            items_out.append(item_doc)
-        transfer = _build_transfer_doc(transfer_id, code, payload, prefer_owner, ctx, items_out)
-        transfer["requested_by_id"] = actor.get("id", "")   # KF-T6 — pengaju andal (nama dari isian bisa apa saja)
-        if so_doc:
-            transfer.update({"sales_order_id": so_id, "sales_order_number": so_doc.get("number", ""),
-                             "sales_order_customer": so_doc.get("customer_name", "")})
-        await db.warehouse_transfers.insert_one(transfer)
-        if so_doc:
-            await db.sales_orders.update_one({"id": so_id}, {"$addToSet": {"linked_transfer_ids": transfer_id}})
-    except Exception:
-        await release_wh_transfer_rolls(transfer_id)   # kompensasi saga: reservasi parsial dilepas
-        raise
-
-    await audit(actor["name"], "transfer_created", "transfer", transfer["id"],
-                {"code": code, "items": len(items_out)})
-    
-    return safe_doc(transfer)
-
-
-def _build_transfer_doc(transfer_id, code, payload, prefer_owner, ctx, items_out) -> Dict[str, Any]:
-    return {
-        "id": transfer_id,
-        "code": code,
-        "transfer_kind": "intra_entity",
-        # FASE E-0 (L14) — stempel entitas WAJIB agar transfer intra tidak terbaca
-        # oleh entitas lain (registry `SCOPED_COLLECTIONS`).
-        "entity_id": prefer_owner or ctx.active_entity_id,
-        "source_warehouse_id": payload.source_warehouse_id,
-        "dest_warehouse_id": payload.dest_warehouse_id,
-        "status": "waiting_approval",
-        "items": items_out,
-        "line_codes": line_scope.codes_from_items(items_out),   # FASE L
-        "notes": payload.notes,
-        "requested_by": payload.requested_by,
-        "approved_by": None,
-        "approved_at": None,
-        "rejected_by": None,
-        "rejected_at": None,
-        "rejected_reason": None,
-        "created_at": now_iso(),
-        "updated_at": now_iso()
-    }
 
 
 #: PK-30 (IC-09) — jalur transfer antar-PT harga pokok dari kasir ditutup; jalur resmi = Permintaan Internal / Antar-PT.
@@ -495,6 +375,7 @@ async def approve_transfer(transfer_id: str, payload: TransferApprove, request: 
     lk = transfer.get("saga_lock") or {}
     if lk.get("action") == "transfer_approve" and "niat" in lk and _saga.terhenti(lk):   # G7-T — yang terputus diteruskan
         return await lanjutkan_setujui(transfer, actor)
+    await pindah_gudang.pastikan_berisi(transfer)
     # P02 sisa — antar badan usaha: gudang tempat barang berada wajib boleh dipakai PEMILIK BARU + lolos rules.
     rule_exc = None
     if transfer.get("transfer_kind") == "inter_entity":
@@ -666,17 +547,26 @@ async def _kunci_pindahan(transfer_id: str, aksi: str, syarat: Dict[str, Any], a
 
 async def lanjutkan_pindahan(doc: Dict[str, Any], _aktor: Dict[str, Any]) -> Dict[str, Any]:
     from services import niat as _niat
-    return await _niat.teruskan("warehouse_transfers", doc, doc["saga_lock"]["action"], _tuntaskan_pindahan)
+    from services.kunci_pesanan import kunci_pesanan
+    so_id = doc.get("sales_order_id") if doc["saga_lock"]["niat"].get("roll") == "kirim" else ""
+    async with kunci_pesanan([so_id] if so_id else [], "mengirim roll pesanan"):
+        return await _niat.teruskan("warehouse_transfers", doc, doc["saga_lock"]["action"], _tuntaskan_pindahan)
 
 
 async def _tuntaskan_pindahan(transfer: Dict[str, Any], n: Dict[str, Any]) -> Dict[str, Any]:
     from services import atomic_claim as _saga
+    from services import niat as _niat
     transfer_id, lanjut = transfer["id"], bool(transfer["saga_lock"].get("sejak"))
     antar_pt = transfer.get("transfer_kind") == "inter_entity"
     if n["roll"] == "lepas":   # roll yang tertahan (reserved ATAU in_transit_transfer) → available di gudang asal
         await (release_transfer_rolls if antar_pt else release_wh_transfer_rolls)(transfer_id, lanjut=lanjut)
     elif n["roll"] == "kirim":   # reserved → in_transit_transfer (keluar dari gudang sumber; komitmen SO tetap)
+        try:
+            await pindah_gudang.pastikan_berisi(transfer)   # pesanannya bisa batal sesudah tombolnya diperiksa
+        except HTTPException as exc:
+            raise _niat.belum_berubah(exc)
         await dispatch_wh_transfer_rolls(transfer_id, source_document=f"transfer_{transfer['code']}", lanjut=lanjut)
+        n = {**n, "set_akhir": {**n["set_akhir"], **await pindah_gudang.isi_berangkat(transfer)}}
     updated = await db.warehouse_transfers.find_one_and_update(
         {"id": transfer_id}, _saga.finish_set({**n["set_akhir"], "updated_at": now_iso()}),
         projection={"_id": 0}, return_document=ReturnDocument.AFTER)
@@ -721,6 +611,8 @@ async def update_transfer_status(transfer_id: str, payload: TransferStatusUpdate
             status_code=400,
             detail=f"Invalid status transition: {current_status} → {new_status}"
         )
+    if new_status != "completed":
+        await pindah_gudang.pastikan_berisi(transfer)
     # P03 IMP-27 — "Selesai" BUKAN jalan pintas menerima semua roll: terima per roll lewat /receive.
     if new_status == "completed" and transfer.get("transfer_kind") != "inter_entity":
         left = await transfer_held_rolls(transfer_id, ["in_transit_transfer"])
@@ -734,10 +626,12 @@ async def update_transfer_status(transfer_id: str, payload: TransferStatusUpdate
     # T-01 Opsi B (INV-ATOMIC-01) — klaim sebelum roll dipindah (dispatch/receive).
     # Roll-as-SSOT (KN_15 §9 / KN_16 §7) — transfer antar-gudang memindahkan ROLL,
     # BUKAN $inc balance. Balance selalu di-rebuild dari rolls oleh roll_service.
-    return await _kunci_pindahan(
-        transfer_id, f"transfer_status:{new_status}", {"status": current_status}, actor, set_akhir={"status": new_status},
-        roll="kirim" if new_status == "dispatched" and transfer.get("transfer_kind") != "inter_entity" else "",
-        jejak=("transfer_status_changed", {"from": current_status, "to": new_status, "updated_by": payload.updated_by}))
+    from services.kunci_pesanan import kunci_pesanan
+    kirim = new_status == "dispatched" and transfer.get("transfer_kind") != "inter_entity"
+    async with kunci_pesanan([transfer["sales_order_id"]] if kirim and transfer.get("sales_order_id") else [], "mengirim roll pesanan"):   # PINDAH-1
+        return await _kunci_pindahan(
+            transfer_id, f"transfer_status:{new_status}", {"status": current_status}, actor, set_akhir={"status": new_status}, roll="kirim" if kirim else "",
+            jejak=("transfer_status_changed", {"from": current_status, "to": new_status, "updated_by": payload.updated_by}))
 
 
 @router.delete("/transfers/{transfer_id}")

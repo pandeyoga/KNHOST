@@ -10,6 +10,8 @@ import ErrorNotice from "../../../components/ErrorNotice";
 import KNSelect from "../../../components/KNSelect";
 import LoadingLine from "../../../components/LoadingLine";
 import { ReceiptRollTable, ReceiptResults } from "./ReceiptRollTable";
+import useIntentKey from "../../../hooks/useIntentKey";
+import { moneyPost } from "../../../utils/moneyRequest";
 import ReceiptExceptions from "./ReceiptExceptions";
 import { STATE_TXT } from "./transferConstants";
 
@@ -30,6 +32,7 @@ export default function TransferReceiptPanel({ transfer, user, onChanged }) {
   const open = ["dispatched", "partially_received", "returning"].includes(transfer.status);   // FIX-3b — returning = terima kembali di asal
   const isSup = can(user?.permissions, "wms", "approve");   // PR-T7 — = placement_rules.is_supervisor (izin wms.approve sejak PR-T2)
 
+  const niat = useIntentKey("trf-terima");
   const load = useCallback(async () => {
     setLoadingReceipt(true); setLoadErr("");
     try {
@@ -46,8 +49,8 @@ export default function TransferReceiptPanel({ transfer, user, onChanged }) {
     if (bad) { setErr("Roll rusak wajib diberi keterangan kerusakan (min. 5 huruf)."); return; }
     setBusy(true); setErr("");
     try {
-      const r = await axios.post(`${API}/transfers/${transfer.id}/receive`, {
-        lines, bin_id: binId, rule_exception_reason: ruleReason, note: "" });
+      const isi = { lines, bin_id: binId, rule_exception_reason: ruleReason, note: "" };
+      const r = await niat.send({ ...isi, transfer: transfer.id }, (k) => moneyPost(`${API}/transfers/${transfer.id}/receive`, isi, k));
       setResults(r.data.results || []);
       setData(r.data.summary);
       setPicked({}); setScan("");

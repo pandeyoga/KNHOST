@@ -26,7 +26,7 @@ Jalan lain yang melahirkan dokumennya dulu, diperiksa dengan server dimatikan (`
 | Permintaan antar-PT dijadikan transaksi | tidak kembar, tetapi permintaannya tetap "diajukan" dan bisa ditolak | transaksinya sudah lahir: diteruskan penyapu (`internal_request_convert`); belum lahir: kuncinya dilepas, tidak ada yang dibuat tanpa orangnya |
 | Repeat/Restock di rincian pesanan | tidak kembar, tetapi catatan di pesanan dan kabar ke MD hilang | dituntaskan saat dikirim ulang |
 | PR menjadi PO, PR menjadi order makloon, tugas gudang antar-PT | sudah memakai niat (KB-06, KB-09, KB-11) | tidak diubah |
-| **Pindah gudang (`POST /api/transfers`)** | rollnya ditahan dulu, dokumennya menyusul: mati di antaranya = roll tertahan tanpa dokumen; dua tekanan = dua dokumen | **belum dibetulkan**, lihat bagian 10 |
+| Pindah gudang (`POST /api/transfers`) | rollnya ditahan dulu, dokumennya menyusul: mati di antaranya = roll tertahan tanpa dokumen; dua tekanan = dua dokumen | dibetulkan di `docs/kartu/PINDAH-1.md` |
 
 ## 5. Yang ikut berubah
 Dokumen: satu permintaan, satu pasangan transaksi, satu PR, satu keputusan, satu amandemen. Stok dan jurnal kedua PT: sama dengan yang tidak pernah mati, sampai barangnya sampai di truk (`rencana_pemenuhan.py tuntas`).
@@ -53,6 +53,6 @@ Mati di tengah: `rencana_pemenuhan.py pt|campur|segera|tuntas|sela`, bulan yang 
 Data lama: tidak diubah. `scripts/cek_data_2026_12_28_antar_pt_kembar.py` hanya membaca; "pasti kembar" dipisah dari "perlu dilihat orang", dan permintaan sales yang sah tidak disebut.
 
 ## 10. Yang belum pasti
-* Pindah gudang (bagian 4) perlu paketnya sendiri: niat sebelum roll ditahan, dan kunci tekanan di kedua layarnya.
+* Pindah gudang (bagian 4) dibetulkan di paket PINDAH-1.
 * Yang disebut "perlu dilihat" belum tentu salah. Pemilik memutuskan mana yang dibatalkan.
 * Pesanan yang batal sesudah transaksi antar-PT atau PR-nya lahir: dokumennya tetap ada dan dibatalkan orang, sama seperti sebelumnya.

@@ -103,6 +103,12 @@ async def tolak_kalah(collection: str, doc_id: str, *, detail: str = "", field: 
         # aksi mentah + jam UTC mentah ("Aksi 'ap_pay_vendor_bill' … mulai 2026-11-17T19:05:45.335365+00:00 …"). Kini:
         # siapa yang sedang memproses, jam WIB, dan langkahnya. `code` dan `lock` tetap untuk layar Kunci Saga.
         oleh = f" oleh {lock['by']}" if lock.get("by") else ""
+        if lock.get("failed_at"):
+            raise HTTPException(status_code=409, detail={
+                "code": "SAGA_IN_PROGRESS",
+                "message": (f"Dokumen ini tertahan: proses{oleh} sejak {_jam_wib(lock.get('sejak') or lock.get('started_at'))} gagal"
+                            f"{': ' + str(lock['error']).rstrip('. ') if lock.get('error') else ''}. Lanjutkan atau lepas dulu di Pengaturan › Kunci Saga."),
+                "lock": {k: v for k, v in lock.items() if k not in ("niat", "langkah")}})
         raise HTTPException(status_code=409, detail={
             "code": "SAGA_IN_PROGRESS",
             "message": (f"Dokumen ini sedang diproses{oleh} sejak {_jam_wib(lock.get('sejak') or lock.get('started_at'))}. Tunggu sebentar "
@@ -158,6 +164,12 @@ async def _baru_terlepas(collection: str, doc_id: str, precondition: Optional[Di
 def sedang_dikunci(exc: BaseException) -> bool:
     detail = getattr(exc, "detail", None)
     return isinstance(detail, dict) and detail.get("code") == "SAGA_IN_PROGRESS"
+
+
+def sedang_dipakai(exc: BaseException) -> bool:
+    """Terkunci oleh proses yang masih berjalan, jadi menunggu ada gunanya. Kunci yang prosesnya GAGAL (`failed_at`) menunggu orang: yang
+    terbentur padanya juga (`niat.belum_jadi`). `sedang_dikunci` = salah satunya; dipakai yang hanya perlu tahu "bukan ditolak aturan"."""
+    return sedang_dikunci(exc) and not (exc.detail.get("lock") or {}).get("failed_at")   # type: ignore[attr-defined]
 
 
 async def _jeda(detik: float) -> None:
@@ -268,6 +280,15 @@ async def _tulis_kunci(collection: str, doc: Dict[str, Any], isi: Dict[str, Any]
                                           {"$set": {f"{LOCK}.{k}": v for k, v in isi.items()}})
     if not res.matched_count:
         raise pegangan.terputus()
+
+
+async def menunggu_lagi(collection: str, doc: Dict[str, Any], sebab: str) -> None:
+    """Kelanjutan yang terbentur dokumen yang sedang dipakai belum bergerak: waktunya kembali ke permintaan pertamanya, jadi batas penyapu
+    (`niat.OTOMATIS_HARI`) tidak mundur sendiri. Sebabnya terbaca di Kunci Saga."""
+    pegangan.lepas(collection, doc["id"])
+    with pegangan.di_luar_pagar():
+        await db[collection].update_one({"id": doc["id"], f"{LOCK}.token": doc[LOCK].get("token")},
+                                        {"$set": {f"{LOCK}.started_at": doc[LOCK].get("sejak") or doc[LOCK].get("started_at"), f"{LOCK}.error": sebab[:300]}})
 
 
 async def catat(collection: str, doc: Dict[str, Any], **langkah: Any) -> None:
