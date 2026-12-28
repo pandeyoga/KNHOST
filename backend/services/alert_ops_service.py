@@ -242,7 +242,7 @@ async def notify_backorder_ready(order: Dict[str, Any], product_id: str = "",
     pengisiannya: satu kabar per pengisian, walau prosesnya mati dan diulang."""
     if not order:
         return 0
-    prod = await db.products.find_one({"id": product_id}, {"_id": 0, "name": 1, "sku": 1, "base_unit": 1, "unit": 1}) or {}
+    prod = await db.products.find_one({"id": product_id}, {"_id": 0, "name": 1, "sku": 1, "base_unit": 1, "unit": 1, "grade": 1}) or {}
     pname = prod.get("name") or prod.get("sku") or product_id
     unit = prod.get("base_unit") or prod.get("unit") or ""
     qty_txt = f"{_qty(qty)} {unit}".strip()
@@ -263,11 +263,12 @@ async def notify_backorder_ready(order: Dict[str, Any], product_id: str = "",
                 "sebelumnya. Buka pesanan, lalu catat persetujuan toko supaya kainnya dicadangkan.")
         sev = "warning"
     elif kind == "versi":
+        from services.field_visibility import nama_warna
         from services.versi_warna import nomor, sebutan
         v = {p["id"]: nomor(p) async for p in db.products.find({"id": {"$in": [product_id, pengganti["product_id"]]}}, {"_id": 0, "id": 1, "versi_pemasok": 1})}
         lain = sebutan(v.get(pengganti["product_id"]))
         title = f"Versi lain sudah ada: {order.get('number', '')}"
-        body = (f"{pname} {qty_txt} untuk {order.get('customer_name', '')} masih menunggu {sebutan(v.get(product_id))}. {lain.capitalize()} ada "
+        body = (f"{nama_warna(prod)} {qty_txt} untuk {order.get('customer_name', '')} masih menunggu {sebutan(v.get(product_id))}. {lain.capitalize()} ada "
                 f"{_qty(pengganti['siap'])} {unit}. Tanyakan ke toko, lalu tekan Tawarkan {lain} di pesanannya.")
         tanda = f":{pengganti['product_id']}"
         sev = "warning"

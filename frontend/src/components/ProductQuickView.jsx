@@ -20,7 +20,7 @@ import SalesStockSummary from "./SalesStockSummary";
 import StokSales, { bisaPesanDatang, useAngkaStok } from "./StokSales";
 import { bagiPasokan } from "../utils/pasokan";
 import DecimalInput from "./DecimalInput";
-import PilihVersi, { useVersiWarna, versiTerpilih } from "./VersiWarna";   // VP-3
+import PilihVersi, { useVersiWarna, versiKurang, versiTerpilih } from "./VersiWarna";   // VP-3
 
 /**
  * ProductQuickView — popup (desktop) detail produk + pemilih varian.
@@ -119,7 +119,8 @@ export default function ProductQuickView({ open, group, specialMap = {}, onAdd, 
 
   const tambah = () => {
     if (blocked || (avail <= 0 && !dariDatang)) return;
-    if (adaDiPt && rollCount > 0 && allowRollPick && !(selected?.merged_members?.length > 1)) { setShowReconcile(true); }
+    // VP-3 — versinya tidak cukup sendirian: jangan disuruh menggenapkan roll atau Pending dulu, versi lain masih ditawarkan di checkout
+    if (!versiKurang(versi, selected?.versi_pemasok, qty) && adaDiPt && rollCount > 0 && allowRollPick && !(selected?.merged_members?.length > 1)) { setShowReconcile(true); }
     else { masuk(qty); onClose(); }
   };
   const tambahSample = () => {

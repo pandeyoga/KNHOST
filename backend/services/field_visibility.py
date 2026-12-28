@@ -161,6 +161,7 @@ def _grade_of(o: Dict[str, Any]) -> str:
 
 
 _LOT_TAIL = re.compile(r"\s+LOT\s+\S+\s*$")
+_VERSI_TAIL = re.compile(r"\s+\(versi \d+\)\s*$")   # VP-3 — tugas gudang dan cetakan; mutunya ada tepat di depannya
 _LOT_SEG = re.compile(r"^LOT\s+\S+$")
 _LABEL_SEP = " · "
 _PG: Dict[str, str] = {}
@@ -212,6 +213,9 @@ async def ensure_product_grades(data: Any, hidden: Set[str]) -> None:
 
 def _strip_name(name: str, grades: Set[str], hidden: Set[str]) -> str:
     """Nama varian KN: "<ARTIKEL> <warna> <grade>[ LOT <lot>]" — akhiran grade/LOT dibuang sesuai POV."""
+    versi = _VERSI_TAIL.search(name)
+    if versi:
+        return _strip_name(name[: versi.start()], grades, hidden) + versi.group(0)
     lot = ""
     m = _LOT_TAIL.search(name)
     if m:
@@ -224,6 +228,12 @@ def _strip_name(name: str, grades: Set[str], hidden: Set[str]) -> str:
             name = name[: -len(grade) - 1]
             break
     return name if "lot" in hidden else name + lot
+
+
+def nama_warna(prod: Dict[str, Any]) -> str:
+    """Nama barang tanpa mutu dan lot, untuk kalimat bebas (pertanyaan, kabar): kalimat tidak ikut disaring `redact`."""
+    nama = str(prod.get("name") or prod.get("sku") or prod.get("id") or "")
+    return _strip_name(nama, {_grade_of(prod)} - {""}, {"grade", "lot"})
 
 
 def _strip_variant_label(label: str, secrets: Dict[str, Set[str]], hidden: Set[str]) -> str:

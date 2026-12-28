@@ -46,15 +46,21 @@ export function versiTerpilih(varian, jawaban, pilihan = 0) {
   return varian.versi.find((v) => v.versi_pemasok === n) || varian.versi.find((v) => v.id === varian.id) || varian;
 }
 
+/** Versi yang sedang dipakai tidak cukup sendirian, sedangkan versi lain ada: cara memenuhinya ditanya di checkout. */
+export const versiKurang = (jawaban, nomor, qty) => {
+  const v = jawaban?.masalah && jawaban.baris?.versions?.find((x) => x.versi === nomor);
+  return Boolean(v) && Number(qty) > Number(v.siap) + 0.004;
+};
+
 /** Baris "2 versi warna: 800 yard dan 450 yard …" + pilihannya. `nomor` = versi yang sedang dipakai. */
 export default function PilihVersi({ jawaban, nomor, onPilih, qty = 0, testId = "versi-warna" }) {
   if (!jawaban) return null;
-  const { baris, masalah, galat, muatUlang } = jawaban;
+  const { baris, galat, muatUlang } = jawaban;
   if (galat && !baris) return <ErrorNotice testId={`${testId}-galat`} message={galat} onRetry={muatUlang} />;
   if (!baris || baris.versions.length < 2) return null;
   const satuan = baris.unit;
   const dipakai = baris.versions.find((v) => v.versi === nomor);
-  const kurang = masalah && dipakai && Number(qty) > Number(dipakai.siap) + 0.004;
+  const kurang = versiKurang(jawaban, nomor, qty);
   return (
     <section data-testid={testId} aria-label="Versi warna">
       <p data-testid={`${testId}-teks`} className="text-fs-13 text-kn-text">{baris.text}</p>

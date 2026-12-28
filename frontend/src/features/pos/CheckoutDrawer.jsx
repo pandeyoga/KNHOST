@@ -243,7 +243,7 @@ export default function CheckoutDrawer({
     const bagi = bagiBaris(l);
     const unit = l?.unit || i.product.base_unit || "";
     const qty = bagi.datang + bagi.ptLain + bagi.kurang;
-    return { id: i.product.id, nama: i.product.name, unit, qty: Math.max(qty, kurangKota[i.product.id] || 0), kalimat: qty > 0 ? kalimatPasokan(bagi, unit) : "" };
+    return { id: i.product.id, nama: [i.product.name, labelVersi(i.product)].filter(Boolean).join(", "), unit, qty: Math.max(qty, kurangKota[i.product.id] || 0), kalimat: qty > 0 ? kalimatPasokan(bagi, unit) : "" };
   }).filter((b) => b.qty > 0);
   const backorderByUnit = barisKurang.reduce((m, b) => ({ ...m, [b.unit]: (m[b.unit] || 0) + b.qty }), {});
   const backorderQtyTotal = Object.values(backorderByUnit).reduce((s, q) => s + q, 0);
@@ -330,7 +330,8 @@ export default function CheckoutDrawer({
   };
 
   if (!open) return null;
-  const kartuKurang = hasBackorderLine && (
+  // VP-3 — versinya belum dipilih: "perlu dibeli" belum tentu benar, karena versi lain mungkin ada
+  const kartuKurang = hasBackorderLine && !versi.belum && (
     <div data-testid="backorder-option-card" className="rounded-md bg-kn-warning-soft p-2.5 text-fs-13">
       <p className="font-semibold text-kn-warning-text">{formatUnitTotals(backorderByUnit)} belum ada di {adaKurangKota
         ? tempatAmbil.cityName || "kota ini" : `stok ${allocation.entityName || "PT penjual"}`}, jadi Pending dan diatur Admin Sales.</p>
@@ -539,9 +540,9 @@ export default function CheckoutDrawer({
               )}
 
               <QcRequestPicker value={qcReq} onChange={setQcReq} />
+              {pilihanVersi}
               {kartuKurang}
               <AsalKota lines={lotPlan.lines} />
-              {pilihanVersi}
               {requiresLotChoice && pilihanLot}
               {requiresLotConfirmation && (
                 <p data-testid="mixed-lot-warning-card" className="rounded-md bg-kn-special-soft p-2.5 text-fs-13 text-kn-special-text">

@@ -2,7 +2,7 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import axios from "../../services/apiClient";
-import PilihVersi, { TandaVersi, versiTerpilih } from "../../components/VersiWarna";
+import PilihVersi, { TandaVersi, versiKurang, versiTerpilih } from "../../components/VersiWarna";
 import { sumFigures } from "../../components/StockFigures";
 import { groupByTemplate, satukanVersi } from "../../utils/variants";
 import { terapkanVersi, usePilihanVersi } from "../pos/pilihanVersi";
@@ -159,4 +159,13 @@ test("pesanan dari HP yang ditolak dijawab di antrean", () => {
   expect([pertanyaan(it), pertanyaan({ galat: { ...it.galat, kode: "SINGLE_LOT_NOT_ENOUGH" } }), pertanyaan({ galat: { kode: "VERSI_CAMPUR" } })]).toEqual(["versi", "lot", ""]);
   expect(jawab({ data: it.data }, "versi", { key: "approved_mix", approved_by: " Bu Rina " }).data).toMatchObject({ versi_choice: "approved_mix", versi_approval: { approved_by: "Bu Rina" } });
   expect(jawab({ data: it.data }, "versi", { key: "split" }).data).toMatchObject({ versi_choice: "split", versi_approval: null });
+});
+
+test("versi yang tidak cukup sendirian tidak disuruh menggenapkan roll dulu; yang cukup tetap", () => {
+  const j = { baris: BARIS, masalah: RENCANA.problems[0] };
+  expect([versiKurang(j, 1, 1000), versiKurang(j, 1, 800), versiKurang({ baris: BARIS, masalah: null }, 1, 1000), versiKurang(null, 0, 5)]).toEqual([true, false, false, false]);
+  // kedua layar rincian memakainya sebelum membuka "Genapkan ke roll utuh"
+  const fs = require("fs"), path = require("path");
+  ["components/ProductQuickView.jsx", "features/sales/mobile/MobileQuickView.jsx"].forEach((f) =>
+    expect(fs.readFileSync(path.join(__dirname, "../..", f), "utf8")).toMatch(/if \(!versiKurang\([^)]*\) && adaDiPt && rollCount > 0/));
 });

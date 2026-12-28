@@ -231,3 +231,14 @@ async def test_dua_mutu_bukan_dua_versi(klien, db, h):
     (b,) = await warna(db, artikel=p["template_id"], mutu="B", v2=80)
     o = await so(db, await pesan(klien, h, await toko(db), baris(a, 50), baris(b, 50)))
     assert len(o["items"]) == 2 and not o.get("versi_approvals") and all("versi_warna" not in i for i in o["items"])
+
+
+async def test_kalimat_campur_jujur_bila_dua_versi_pun_belum_cukup(klien, db, h):
+    """Digabung pun kurang: pilihannya tidak menjanjikan "semua dicadangkan", dan sisanya benar-benar Pending."""
+    a, b = await warna(db, v1=30, v2=20)
+    cus = await toko(db)
+    bantu = lambda r: next(o["help"] for o in r.json()["detail"]["options"] if o["key"] == "approved_mix")  # noqa: E731
+    assert bantu(await pesan(klien, h, cus, baris(a, 50))).startswith("Semua dicadangkan sekarang")
+    assert "sisanya Pending" in bantu(await pesan(klien, h, cus, baris(a, 60)))
+    o = await so(db, await pesan(klien, h, cus, baris(a, 60), versi_choice="approved_mix", versi_approval=SETUJU, allow_backorder=True))
+    assert round(sum(i["reserved_qty"] for i in o["items"]), 2) == 50 and round(sum(i["backorder_qty"] for i in o["items"]), 2) == 10

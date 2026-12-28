@@ -32,6 +32,7 @@ from fastapi import HTTPException
 from core_utils import new_id, now_iso, qty_num_id
 from db import db
 from services import varian_pemasok_service as vps
+from services.field_visibility import nama_warna
 from services.serempak import serempak
 
 EPS = 0.01
@@ -43,6 +44,8 @@ PILIHAN: Tuple[Tuple[str, str, str], ...] = (
     (CAMPUR, "Toko sudah setuju campur versi", "Semua dicadangkan sekarang dari dua versi. Isi nama orang toko yang setuju."),
     (TUNGGU, "Tunggu satu versi yang cukup", "Belum ada yang dicadangkan sampai satu versi cukup untuk semuanya."),
 )
+#: Dua versi digabung pun belum cukup.
+CAMPUR_KURANG = "Yang ada dicadangkan sekarang dari dua versi, sisanya Pending. Isi nama orang toko yang setuju."
 BEDA = "Warnanya bisa sedikit beda."
 HAL = "campur versi warna"
 #: Surat jalan yang batal bukan bukti toko pernah menerima versi itu.
@@ -81,7 +84,7 @@ class Kelompok:
     def nama(self) -> str:
         p = next(iter(self.barang.values()))
         warna = str(p.get("color") or "").strip()
-        nama = str(p.get("name") or p.get("sku") or p["id"])
+        nama = nama_warna(p)
         return nama if not warna or warna.casefold() in nama.casefold() else f"{nama} {warna}"
 
     @property
@@ -366,7 +369,8 @@ async def _opsi(masalah: List[_Masalah]) -> List[Dict[str, str]]:
     from services import alokasi_pesanan as ap
     catat = await ap.boleh_mencatat()
     versi = "/".join(str(n) for n in dict.fromkeys(m.ganti for m in masalah))
-    return [{"key": k, "label": label.format(v=versi), "help": bantu.format(v=versi)} for k, label, bantu in PILIHAN
+    kurang = any(sum(m.usulan[CAMPUR].values()) > sum(s.siap for s in m.stok.values()) + EPS for m in masalah)
+    return [{"key": k, "label": label.format(v=versi), "help": CAMPUR_KURANG if k == CAMPUR and kurang else bantu.format(v=versi)} for k, label, bantu in PILIHAN
             if all(k in m.usulan for m in masalah) and (catat or k != CAMPUR)]
 
 
@@ -662,13 +666,13 @@ async def periksa_perubahan(order: Dict[str, Any], items: List[Dict[str, Any]], 
     if not str((isian or {}).get("approved_by") or "").strip():
         cara = ("Isi nama orang toko yang setuju." if await ap.boleh_mencatat() else f"{ap.MINTA_SALES[0].upper()}{ap.MINTA_SALES[1:]}.")
         apa = [f"{g.nama} akan memakai {_dan([sebutan(n) for n in g.versi])}" for g in campur] or [
-            f"{per[b].get('name') or b} pindah dari {sebutan(nomor(per[a]))} ke {sebutan(nomor(per[b]))}" for b, a in pindah.items()]
+            f"{nama_warna(per[b])} pindah dari {sebutan(nomor(per[a]))} ke {sebutan(nomor(per[b]))}" for b, a in pindah.items()]
         raise HTTPException(status_code=409, detail={"code": "VERSI_PERLU_SETUJU", "can_record": await ap.boleh_mencatat(),
                                                      "message": f"{'; '.join(apa)}. {BEDA} Toko harus setuju dulu. {cara}"})
     siapa = await _penyetuju(isian)
     out = [catatan(g.barang, g.versi, g.nama, siapa, actor, "ubah_pesanan") for g in campur]
     tercatat = {p for g in campur for p in g.barang}
-    return out + [catatan((a, b), (nomor(per[a]), nomor(per[b])), per[b].get("name") or "", siapa, actor, "ubah_pesanan", "ganti")
+    return out + [catatan((a, b), (nomor(per[a]), nomor(per[b])), nama_warna(per[b]), siapa, actor, "ubah_pesanan", "ganti")
                   for b, a in pindah.items() if b not in tercatat]
 
 

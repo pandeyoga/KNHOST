@@ -5,6 +5,8 @@ nama pemasok tidak pernah ikut. Pengganti retur memakai versi yang sama dengan b
 """
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from pembantu_bsk import uid
@@ -173,3 +175,38 @@ async def test_pesanan_lanjutan_tanpa_nama_penyetuju_tidak_dikarang(klien, db, h
     assert e.value.detail["code"] == "VERSI_DITAHAN" and "Minta sales" in e.value.detail["message"]
     await db.shipments.insert_one({"id": "shp_vp3_od", "order_id": o["id"], "product_id": a, "status": "dispatched"})
     assert keluhan(await versi_warna.periksa_data())
+
+
+async def test_mutu_tidak_terbaca_lewat_kalimat_versi(klien, db, h, sales, akun, sesi):
+    """Sales tidak melihat mutu: kalimat bebas (pertanyaan, panel, tahanan, kabar, tugas gudang) menyebut warnanya, bukan nama barang yang berakhiran mutunya."""
+    from services import field_visibility as fv
+    from services import versi_warna
+    from services.alert_ops_service import notify_backorder_ready
+    nama = f"Kain Mutu {uid('n')[-5:]} MERAH CABAI AZ"
+    a, b = await warna(db, v1=80, v2=45, mutu="AZ", nama=nama[:-3])
+    await db.products.update_many({"id": {"$in": [a, b]}}, {"$set": {"name": nama}})   # nama artikelnya sendiri tidak pernah berakhiran mutu
+    cus = await toko(db, shared_walk_in=True)
+
+    def bersih(x):
+        t = x if isinstance(x, str) else json.dumps(x, ensure_ascii=False)
+        assert "CABAI AZ" not in t, t[:600]
+        return x
+    r = await pesan(klien, sales, cus, baris(a, 100))
+    assert r.status_code == 409 and "MERAH CABAI 100" in bersih(r.json())["detail"]["message"]
+    bersih((await klien.post("/api/sales-orders/preview-versi", headers=sales, json={"customer_id": cus["id"], "entity_id": KSC, "items": [baris(a, 100)]})).json())
+    o = await so(db, await pesan(klien, sales, cus, baris(a, 100), versi_choice="approved_mix", versi_approval=SETUJU))
+    bersih([o["versi_approvals"], [t for t in o.get("timeline") or [] if t.get("type") == "versi_warna"]])
+    bersih((await klien.get(f"/api/sales-orders/{o['id']}/versi", headers=sales)).json())
+    r = await klien.post(f"/api/sales-orders/{o['id']}/versi-approval/{o['versi_approvals'][0]['id']}/cabut", headers=sales, json={"reason": "toko menolak"})
+    assert r.status_code == 200, r.text
+    bersih(r.json())
+    p = await so(db, await pesan(klien, sales, cus, baris(b, 60), versi_choice="split", allow_backorder=True))
+    await notify_backorder_ready(p, b, kind="versi", qty=15, pengganti={"product_id": a, "siap": 20})
+    kabar = await db.notifications.find({"title": {"$regex": p["number"]}}, {"_id": 0, "body": 1}).to_list(None)
+    assert kabar and bersih([k["body"] for k in kabar])
+    # tugas gudang: akhiran "(versi 1)" tidak boleh menggagalkan pembuangan mutu bagi yang tidak melihatnya
+    t = [{"order_id": p["id"], "product_id": b, "product_name": nama, "grade": "AZ"}]
+    await versi_warna.tandai_tugas(t)
+    assert t[0]["product_name"] == f"{nama} (versi 2)"
+    await fv.ensure_product_grades(t, {"grade"})
+    assert fv.redact(t, {"grade"})[0]["product_name"] == f"{nama[:-3]} (versi 2)"

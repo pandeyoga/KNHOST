@@ -19,7 +19,7 @@ import StokSales, { bisaPesanDatang, useAngkaStok } from "../../../components/St
 import { bagiPasokan } from "../../../utils/pasokan";
 import SalesStockSummary from "../../../components/SalesStockSummary";
 import DecimalInput from "../../../components/DecimalInput";
-import PilihVersi, { useVersiWarna, versiTerpilih } from "../../../components/VersiWarna";   // VP-3
+import PilihVersi, { useVersiWarna, versiKurang, versiTerpilih } from "../../../components/VersiWarna";   // VP-3
 
 /** EPIC-VAR — bottom-sheet detail produk + pemilih varian (versi MOBILE).
  * SALES REVAMP V2: mode "Per yard" / "Beli per Roll". G5-B: stok = tiga angka PT penjual (StokSales), sama dengan komputer.
@@ -189,7 +189,7 @@ export default function MobileQuickView({ group, specialMap = {}, onAdd, onClose
               <Button jenis="utama" className="w-full" testId="mobile-quickview-add" disabled={(avail <= 0 && !dariDatang) || blocked}
                 onClick={() => {
                   if (blocked || (avail <= 0 && !dariDatang)) return;
-                  if (adaDiPt && rollCount > 0 && allowRollPick && !(selected?.merged_members?.length > 1)) { setShowReconcile(true); }
+                  if (!versiKurang(versi, selected?.versi_pemasok, qtyDasar) && adaDiPt && rollCount > 0 && allowRollPick && !(selected?.merged_members?.length > 1)) { setShowReconcile(true); }
                   else { masuk(qty, unit); onClose(); }
                 }}>
                 {!selected ? "Kombinasi tidak tersedia" : blocked ? "Belum boleh dijual"
