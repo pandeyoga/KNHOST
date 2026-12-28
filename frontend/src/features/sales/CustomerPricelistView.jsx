@@ -9,12 +9,15 @@
  * ia masuk antrean **Persetujuan Harga** yang sudah ada (alur Harga Khusus) — satu mesin
  * persetujuan, satu jejak keputusan.
  *
+ * PRODUK-1 (T-17) — tanpa pelanggan terpilih layar ini langsung berisi pelanggan yang SUDAH punya harga sendiri di PT ini
+ * (`PelangganBerharga`); menekan namanya membuka harganya. Dulu hanya perintah "Pilih pelanggan dulu".
+ *
  * Sumber data: `/api/customer-prices/*`. Akses: admin/manager mengelola, sales melihat.
  */
 import { useEffect, useState } from "react";
+import { ArrowLeft } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import Button from "../../components/Button";
-import EmptyState from "../../components/EmptyState";
 import EntityRequiredNotice from "../../components/EntityRequiredNotice";
 import ErrorNotice from "../../components/ErrorNotice";
 import FilterSelect from "../../components/FilterSelect";
@@ -36,6 +39,7 @@ import { GuardBanner, kolomHarga } from "./customerPricelist/CustomerPriceParts"
 import SetCustomerPriceModal from "./customerPricelist/SetCustomerPriceModal";
 import CustomerPriceHistoryModal from "./customerPricelist/CustomerPriceHistoryModal";
 import ImportCustomerPriceModal from "./customerPricelist/ImportCustomerPriceModal";
+import PelangganBerharga from "./customerPricelist/PelangganBerharga";
 
 const KOLOM_UNDUH = [
   { key: "sku", header: "SKU" }, { key: "product_name", header: "Produk" }, { key: "category", header: "Kategori" },
@@ -100,26 +104,9 @@ export default function CustomerPricelistView({
     <>
       <div data-testid="customer-pricelist-view" className="space-y-3">
         <EntityRequiredNotice what="harga per pelanggan" testId="cpl-entity-required" />
-        <ListToolbar testId="cpl-bilah" count={customer ? <span data-testid="cpl-kpi-products">{daftar.total} produk</span> : null}
-          actions={<RowMenu teks="Impor dan ekspor" label="Impor dan ekspor harga" testId="cpl-berkas-menu" items={customerId ? [
-            { key: "ekspor", label: "Unduh CSV untuk diisi", testId: "cpl-export", onClick: exportCsv },
-            canManage && { key: "impor", label: "Impor CSV", testId: "cpl-import-open", onClick: () => setImportOpen(true) },
-          ] : []} />}>
-          <div className="w-full sm:w-[260px]">
-            <TokoPicker testId="cpl-customer-select" label="Pilih pelanggan" value={customer} onPick={setCustomer}
-              daftar={{ entity_id: entityId }} disabled={!entityId} compact />
-          </div>
-          {customerId && <>
-            <SearchInput value={search} onChange={setSearch} placeholder="Cari kode, nama, atau kategori" testId="cpl-search" />
-            <FilterSelect value={onlyWithPrice ? "ada" : ""} onChange={(v) => setOnlyWithPrice(v === "ada")} ariaLabel="Harga pelanggan" testId="cpl-only-with-price"
-              options={[{ key: "", label: "Semua produk" }, { key: "ada", label: "Punya harga pelanggan" }]} />
-            <HelpTip text={`"Harga yang dipakai" terisi otomatis saat membuat pesanan dan POS untuk ${customer.name}. Harga khusus yang sudah disetujui tetap menang di atas harga pelanggan.`} />
-          </>}
-        </ListToolbar>
-
-        {!customerId ? (
-          <div data-testid="cpl-no-customer"><EmptyState kind="empty" title="Pilih pelanggan dulu" text="Harga di layar ini berlaku untuk satu pelanggan." /></div>
-        ) : <>
+        {!customerId ? entityId && <PelangganBerharga entityId={entityId} onPilih={setCustomer} pemilih={(
+          <TokoPicker testId="cpl-customer-select" label="Pilih pelanggan lain" onPick={setCustomer} daftar={{ entity_id: entityId }} compact />
+        )} /> : <>
           <MetricRow testId="cpl-angka" items={[
             { label: "Punya harga pelanggan", value: withCustomer, testId: "cpl-kpi-customer", onClick: () => setOnlyWithPrice((v) => !v), active: onlyWithPrice },
             { label: "Menunggu persetujuan", value: pendingCount, testId: "cpl-kpi-pending", onClick: pendingCount > 0 ? goApprovals : undefined, hint: pendingCount > 0 ? "Buka persetujuan harga" : "" },
@@ -127,6 +114,20 @@ export default function CustomerPricelistView({
           ]} />
           <GuardBanner guard={grid?.guard} />
           <ErrorNotice message={error} onDismiss={() => setError("")} testId="cpl-error" />
+          <ListToolbar testId="cpl-bilah" count={<span data-testid="cpl-kpi-products">{daftar.total} produk</span>}
+            actions={<RowMenu teks="Impor dan ekspor" label="Impor dan ekspor harga" testId="cpl-berkas-menu" items={[
+              { key: "ekspor", label: "Unduh CSV untuk diisi", testId: "cpl-export", onClick: exportCsv },
+              canManage && { key: "impor", label: "Impor CSV", testId: "cpl-import-open", onClick: () => setImportOpen(true) },
+            ]} />}>
+            <Button icon={ArrowLeft} testId="cpl-kembali" onClick={() => setCustomer(null)}>Semua pelanggan</Button>
+            <div className="w-full sm:w-[260px]">
+              <TokoPicker testId="cpl-customer-select" label="Pilih pelanggan" value={customer} onPick={setCustomer} daftar={{ entity_id: entityId }} disabled={!entityId} compact />
+            </div>
+            <SearchInput value={search} onChange={setSearch} placeholder="Cari kode, nama, atau kategori" testId="cpl-search" />
+            <FilterSelect value={onlyWithPrice ? "ada" : ""} onChange={(v) => setOnlyWithPrice(v === "ada")} ariaLabel="Harga pelanggan" testId="cpl-only-with-price"
+              options={[{ key: "", label: "Semua produk" }, { key: "ada", label: "Punya harga pelanggan" }]} />
+            <HelpTip text={`"Harga yang dipakai" terisi otomatis saat membuat pesanan dan POS untuk ${customer.name}. Harga khusus yang sudah disetujui tetap menang di atas harga pelanggan.`} />
+          </ListToolbar>
           <ResponsiveTable testId="cpl" rows={rows} rowKey="product_id" rowTestId={(r) => `cpl-row-${r.product_id}`} what="produk"
             loading={loading} error={daftar.error} onRetry={load} filtered={Boolean(search || onlyWithPrice)} onReset={() => { setSearch(""); setOnlyWithPrice(false); }}
             empty="Belum ada produk." columns={kolomHarga({ onOpenApprovals: goApprovals })} onRowClick={setHistoryRow}

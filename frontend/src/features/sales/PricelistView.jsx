@@ -20,7 +20,7 @@
  * "Harga per Pelanggan".
  */
 import { useRef, useState } from "react";
-import { RotateCcw } from "lucide-react";
+import { RotateCcw, Wand2 } from "lucide-react";
 import { SetPriceModal, HistoryModal } from "./PricelistModals";
 import axios, { API } from "../../services/apiClient";
 import Button from "../../components/Button";
@@ -42,6 +42,7 @@ import { formatCurrency, formatDate, todayWib } from "../../utils/formatters";
 import { apiErrorText } from "../../utils/apiError";
 import { notifySuccess } from "../../utils/feedback";
 import { can } from "../../config/roles";
+import { useAppNav } from "../../context/AppNavContext";
 
 // Asal harga — kata yang sama dengan POS/keranjang (`hooks/useEffectivePrices.PRICE_SOURCE_META`). Produk yang belum punya
 // harga jual sama sekali (mis. barang sisa / kain grey) ditulis apa adanya, bukan "Rp 0" yang seolah-olah harga sah.
@@ -66,6 +67,7 @@ const selisih = (d) => (d === 0 ? "sama dengan global" : `${formatCurrency(Math.
 
 export default function PricelistView({ entities = [], selectedEntity, currentUser }) {
   const canManage = can(currentUser?.permissions, "pricelist", "manage");   // Sisir gerbang peran (2026-10-20) — tulis daftar harga
+  const { canOpen, go } = useAppNav();
   const activeList = entities.filter(isActiveEntity);
   // Fase 3 · P3 (D-14) — PT = PT di kepala aplikasi (pemilih lokal `pl-entity-select` dihapus); header "Semua" →
   // kartu "Pilih badan usaha" yang mengganti header.
@@ -136,6 +138,8 @@ export default function PricelistView({ entities = [], selectedEntity, currentUs
     }
   };
 
+  // PRODUK-1 — Koreksi Harga dibuka dari sini (dulu tab kedelapan): harga satu barang diperbaiki beserta dokumen terbuka yang dipilih.
+  const koreksi = canOpen("price-corrections") && <Button icon={Wand2} testId="pl-koreksi" onClick={() => go("price-corrections")}>Koreksi harga</Button>;
   const pilihJenis = <FilterSelect value={jenis} onChange={setJenis} ariaLabel="Jenis harga" testId="pl-jenis" options={JENIS} />;
 
   if (jenis === "sample") {
@@ -145,7 +149,7 @@ export default function PricelistView({ entities = [], selectedEntity, currentUs
   if (!entityId) {
     return (
       <div data-testid="pricelist-view" className="space-y-3">
-        <ListToolbar testId="pl-bilah">{pilihJenis}</ListToolbar>
+        <ListToolbar testId="pl-bilah" actions={koreksi}>{pilihJenis}</ListToolbar>
         <EntityRequiredNotice what="harga per badan usaha" testId="pl-entity-required"
           reason="Harga khusus badan usaha berlaku per PT. Pilihan Anda mengganti badan usaha di kepala aplikasi (berlaku di semua layar)." />
       </div>
@@ -181,6 +185,7 @@ export default function PricelistView({ entities = [], selectedEntity, currentUs
               { key: "ekspor", label: "Unduh CSV untuk diisi", testId: "pl-export", onClick: exportCsv },
               canManage && { key: "impor", label: "Impor CSV", testId: "pl-import", onClick: () => berkas.current?.click() },
             ]} />
+            {koreksi}
           </>}>
           {pilihJenis}
           <SearchInput value={search} onChange={setSearch} placeholder="Cari kode, nama, atau kategori" testId="pl-search" />

@@ -1,52 +1,72 @@
 /**
- * UAT 24 Okt (P6.1) — tag desain di master produk: kode desain · kategori pattern · kategori design (+ kepemilikan).
- * Dipilih dari Galeri Desain (bukan ketik bebas); semua varian induk ikut tersalin → filter POS & Pusat Export.
+ * UAT 24 Okt (P6.1) — desain sebuah artikel: kode desain, kategori pattern, kategori design (+ kepemilikan). Dipilih dari Galeri Desain
+ * (bukan ketik bebas); semua varian artikel ikut tersalin → saringan POS & Pusat Export.
  *
- * Pola UI 16 Nov (M22): SATU baris kecil di ringkasan induk. Dulu bilah sendiri dengan teks teknis "kode desain &
- * kategorinya kosong di POS/export" untuk semua peran. Kini peringatan mutu data = "Belum bertaut desain" + tautan
- * "Pilih desain" HANYA bagi yang bisa memperbaikinya; penjelasan dampaknya di ikon "?". Yang tidak bisa mengubah dan
- * induknya belum bertaut desain tidak melihat baris ini.
+ * Tampil sebagai SATU nilai di kolom Asal (tab Informasi produk). "Pilih desain" hanya bagi yang bisa memperbaikinya, dan pilihannya di
+ * jendela (`FormModal`) supaya tidak hilang saat pindah tab. Yang tidak bisa mengubah dan artikelnya belum bertaut desain tidak melihat
+ * barisnya (`desainArtikel` → null).
  */
 import { useEffect, useState } from "react";
 import { Palette } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
+import Button from "../../components/Button";
+import FormModal from "../../components/FormModal";
+import HelpTip from "../../components/HelpTip";
 import KNSelect from "../../components/KNSelect";
 import StatusBadge from "../../components/StatusBadge";
-import { HelpTip } from "../../components/ListPageParts";
+import { useKirim } from "../../hooks/useKirim";
 
 const ACC = ["approved", "final_submitted", "active"];
 
-export default function FamilyDesignBar({ family, canEdit, onChanged }) {
-  const v = (family.variants || []).find((x) => x.design_id) || {};
+/** Varian pertama yang bertaut desain mewakili artikelnya; null = tidak ada yang perlu ditampilkan. */
+export function desainArtikel(family, canEdit) {
+  const v = (family.variants || []).find((x) => x.design_id) || null;
+  return v || canEdit ? { v } : null;
+}
+
+function PilihDesain({ family, v, onClose, onSelesai }) {
   const [designs, setDesigns] = useState(null);
   const [pick, setPick] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
   const [loadErr, setLoadErr] = useState("");
-  const [open, setOpen] = useState(false);
+  const { busy, error, kirim } = useKirim();
   useEffect(() => {
-    if (!open || designs) return;
-    axios.get(`${API}/design-gallery`).then((r) => setDesigns((r.data || []).filter((d) => ACC.includes(d.status))))
-      .catch((e) => { setDesigns([]); setLoadErr(e?.response?.data?.detail || "Gagal memuat daftar desain."); });
-  }, [open, designs]);
-  async function act(fn) {
-    setBusy(true); setErr("");
-    try { await fn(); setOpen(false); setPick(""); await onChanged?.(); }
-    catch (e) { setErr(e?.response?.data?.detail || "Gagal menyimpan desain."); }
-    finally { setBusy(false); }
-  }
-  if (!v.design_id && !canEdit) return null;
+    let hidup = true;
+    axios.get(`${API}/design-gallery`).then((r) => { if (hidup) setDesigns((r.data || []).filter((d) => ACC.includes(d.status))); })
+      .catch((e) => { if (hidup) { setDesigns([]); setLoadErr(e?.response?.data?.detail || "Gagal memuat daftar desain."); } });
+    return () => { hidup = false; };
+  }, []);
+  const simpan = (fn) => kirim(fn, onSelesai, "Gagal menyimpan desain.");
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-fs-12 text-kn-text-2" data-testid="catalog-family-design">
-      <Palette size={13} className="text-kn-action" aria-hidden="true" />
-      {v.design_id ? (
+    <FormModal open onClose={onClose} title={v ? "Ganti desain artikel" : "Pilih desain artikel"} subtitle="Berlaku untuk semua varian artikel ini." icon={Palette} testId="catalog-family-design-form" busy={busy} error={error}
+      onSubmit={() => simpan(() => axios.post(`${API}/design-gallery/${pick}/products`, { template_id: family.id }))}
+      footer={({ tutup }) => (
+        <div className="kn-modal-actions">
+          {v && <Button jenis="teks" className="mr-auto !text-kn-danger-text" disabled={busy} testId="catalog-family-design-unlink"
+            onClick={() => simpan(() => axios.post(`${API}/design-gallery-products/unlink`, { template_id: family.id }))}>Lepas desain</Button>}
+          <Button onClick={tutup} disabled={busy}>Batal</Button>
+          <Button jenis="utama" type="submit" sibuk={busy} disabled={!pick} testId="catalog-family-design-save">Simpan desain</Button>
+        </div>
+      )}>
+      <label className="field-label">Desain yang sudah disetujui
+        <KNSelect data-testid="catalog-family-design-select" className="field mt-1" value={pick} searchable onValueChange={setPick}
+          placeholder={designs ? "Pilih desain" : "Memuat desain…"} emptyText={loadErr || "Belum ada desain yang disetujui"}
+          options={(designs || []).map((d) => ({ value: d.id, label: `${d.code} · ${d.title}${d.ownership === "customer" ? ` (milik ${d.owner_customer_name})` : ""}` }))} />
+      </label>
+    </FormModal>
+  );
+}
+
+export default function FamilyDesignBar({ family, canEdit, onChanged }) {
+  const { v = null } = desainArtikel(family, canEdit) || {};
+  const [open, setOpen] = useState(false);
+  if (!v && !canEdit) return null;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1" data-testid="catalog-family-design">
+      {v ? (
         <>
-          <span>Desain <b className="text-kn-text" data-testid="catalog-family-design-code">{v.design_code || "—"}</b>{v.design_title ? ` · ${v.design_title}` : ""}</span>
-          {v.pattern_category_name && <span>· Pattern: <b className="text-kn-text">{v.pattern_category_name}</b></span>}
-          {v.design_category_name && <span>· Design: <b className="text-kn-text">{v.design_category_name}</b></span>}
-          {v.exclusive_source === "design" && (
-            <StatusBadge tone="warning" icon="lock" label={`Customer label · ${v.exclusive_customer_name || "pelanggan"}`} testId="catalog-family-design-exclusive" />
-          )}
+          <span><b className="font-semibold" data-testid="catalog-family-design-code">{v.design_code || "Tanpa kode"}</b>{v.design_title ? ` · ${v.design_title}` : ""}</span>
+          {(v.pattern_category_name || v.design_category_name) && <span className="font-normal text-kn-text-2">{[v.pattern_category_name && `pattern ${v.pattern_category_name}`, v.design_category_name && `design ${v.design_category_name}`].filter(Boolean).join(", ")}</span>}
+          {v.exclusive_source === "design" && <StatusBadge tone="warning" icon="lock" label={`Khusus ${v.exclusive_customer_name || "pelanggan"}`} testId="catalog-family-design-exclusive" />}
         </>
       ) : (
         <span className="inline-flex items-center gap-1 text-kn-warning-text" data-testid="catalog-family-design-missing">
@@ -55,29 +75,8 @@ export default function FamilyDesignBar({ family, canEdit, onChanged }) {
             text="Tanpa desain, kode desain serta kategori pattern & design produk ini kosong di POS dan di Pusat Export, jadi tidak bisa disaring atau dilaporkan per desain." />
         </span>
       )}
-      {canEdit && !open && (
-        <button type="button" className="link-button" data-testid="catalog-family-design-edit" onClick={() => setOpen(true)}>
-          {v.design_id ? "Ganti desain" : "Pilih desain"}
-        </button>
-      )}
-      {canEdit && open && (
-        <div className="flex w-full flex-wrap items-center gap-2">
-          <div className="min-w-[260px] flex-1">
-            <KNSelect data-testid="catalog-family-design-select" className="field" value={pick} searchable onValueChange={setPick}
-              placeholder={designs ? "Pilih desain ACC" : "Memuat desain…"}
-              emptyText={loadErr || "Belum ada desain ACC"}
-              options={(designs || []).map((d) => ({ value: d.id, label: `${d.code} · ${d.title}${d.ownership === "customer" ? ` (milik ${d.owner_customer_name})` : ""}` }))} />
-          </div>
-          <button type="button" className="primary-button btn-sm" disabled={busy || !pick} data-testid="catalog-family-design-save"
-            onClick={() => act(() => axios.post(`${API}/design-gallery/${pick}/products`, { template_id: family.id }))}>Simpan</button>
-          {v.design_id && (
-            <button type="button" className="secondary-button btn-sm" disabled={busy} data-testid="catalog-family-design-unlink"
-              onClick={() => act(() => axios.post(`${API}/design-gallery-products/unlink`, { template_id: family.id }))}>Lepas desain</button>
-          )}
-          <button type="button" className="secondary-button btn-sm" onClick={() => setOpen(false)}>Batal</button>
-        </div>
-      )}
-      {err && <p className="w-full text-fs-12 text-kn-danger-text" data-testid="catalog-family-design-error">{err}</p>}
-    </div>
+      {canEdit && <button type="button" className="link-button !py-0" data-testid="catalog-family-design-edit" onClick={() => setOpen(true)}>{v ? "Ganti desain" : "Pilih desain"}</button>}
+      {open && <PilihDesain family={family} v={v} onClose={() => setOpen(false)} onSelesai={() => { setOpen(false); onChanged?.(); }} />}
+    </span>
   );
 }

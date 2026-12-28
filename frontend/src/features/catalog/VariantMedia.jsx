@@ -1,76 +1,144 @@
+/**
+ * VariantMedia — bagian Foto di rincian varian (T-14). Kosong = satu baris dengan tombol unggah, bukan kotak abu besar.
+ *
+ * Berkas bisa ditarik ke bagian ini. Foto produk diunggah lewat tombolnya; detail bahan, mockup, dan artwork lewat titik tiga. Foto yang
+ * belum disetujui bertanda, dan hanya yang disetujui yang dilihat tim sales. Mockup AI dan pengambilan dari desain R&D memakai jendela
+ * (`FormModal`), jadi isiannya dijaga dan tidak bisa terkirim dua kali.
+ * `minta` berganti = kepala artikel meminta pemilih berkas dibuka ("Tambah foto").
+ */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Upload, Star, Check, X, Trash2, ArrowLeft, ArrowRight, Wand2, RefreshCw } from "lucide-react";
-import { ProductGallery, mediaUrl } from "../../components/ProductGallery";
-import KNSelect from "../../components/KNSelect";
+import { ArrowLeft, ArrowRight, Check, ImageOff, Link2, RefreshCw, Star, Trash2, Upload, Wand2, X } from "lucide-react";
+import Button from "../../components/Button";
+import EmptyState from "../../components/EmptyState";
+import ErrorNotice from "../../components/ErrorNotice";
+import FilterSelect from "../../components/FilterSelect";
+import HelpTip from "../../components/HelpTip";
+import { Blok } from "../../components/Kotak";
+import MediaLightbox from "../../components/MediaLightbox";
+import OkNotice from "../../components/OkNotice";
+import { mediaUrl } from "../../components/ProductGallery";
+import RowMenu from "../../components/RowMenu";
+import StatusBadge from "../../components/StatusBadge";
 import { askConfirm } from "../../services/confirmService";
+import { onImageError } from "../../utils/productImage";
 import { catalogApi, catalogError } from "./catalogApi";
-import { DesignMediaImport } from "./DesignMediaImport";
-import { HelpTip } from "../../components/ListPageParts";
+import { AmbilDesain, BuatMockup } from "./MediaDariLuar";
+import { JEDA_PILIH } from "./useStokVarian";
 
-const KIND_LABEL = { photo: "Foto produk", detail: "Detail bahan", mockup: "Mockup", artwork: "Artwork" };
-const STATUS_LABEL = { draft: "Menunggu tinjauan", approved: "Disetujui", rejected: "Ditolak" };
-const KIND_OPTIONS = Object.entries(KIND_LABEL).map(([value, label]) => ({ value, label }));
+const JENIS = { photo: "Foto produk", detail: "Detail bahan", mockup: "Mockup", artwork: "Artwork" };
+const TERIMA = "image/jpeg,image/png,image/webp";
 
-export const VariantMedia = ({ product, meta, onChanged }) => {
-  const [items, setItems] = useState([]); const [cover, setCover] = useState(""); const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(""); const [notice, setNotice] = useState(""); const [busy, setBusy] = useState(false);
-  const [kind, setKind] = useState("photo"); const [filter, setFilter] = useState("all"); const [source, setSource] = useState(""); const [prompt, setPrompt] = useState("");
-  const [showAI, setShowAI] = useState(false); const fileRef = useRef(null);
+export const VariantMedia = ({ product, meta, onChanged, minta = 0, className = "" }) => {
   const caps = meta?.permissions || {};
-  const load = useCallback(async () => { setLoading(true); try { const d = await catalogApi.media(product.id); setItems(d.items || []); setCover(d.cover_media_id); setError(""); } catch (e) { setError(catalogError(e)); } finally { setLoading(false); } }, [product.id]);
-  useEffect(() => { setSource(""); setPrompt(""); setNotice(""); setFilter("all"); load(); }, [load]);
-  const act = async fn => { setBusy(true); setError(""); try { await fn(); await load(); onChanged?.(); } catch (e) { setError(catalogError(e)); } finally { setBusy(false); } };
-  const upload = async files => { const batch = Array.from(files || []); if (!batch.length) return; setBusy(true); setError(""); let done = 0; const failures = []; for (const f of batch) { try { await catalogApi.upload(product.id, f, kind); done++; } catch (e) { failures.push(`${f.name}: ${catalogError(e)}`); } } await load(); onChanged?.(); setNotice(`${done} foto tersimpan untuk ditinjau.`); setError(failures.join("; ")); setBusy(false); if (fileRef.current) fileRef.current.value = ""; };
-  const counts = items.reduce((a, m) => ({ ...a, [m.kind]: (a[m.kind] || 0) + 1 }), {});
-  const shown = filter === "all" ? items : items.filter(m => m.kind === filter);
-  const approvedShown = shown.filter(m => m.status === "approved");
-  return <section data-testid={`variant-media-${product.id}`} className="space-y-4">
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      {/* Pola UI 16 Nov (M22) — keterangan galeri di "?" (dulu paragraf tetap di bawah pratinjau). */}
-      <h3 className="flex items-center gap-1 font-semibold" data-testid="media-heading">Galeri varian <span className="ml-1 text-fs-12 font-normal text-kn-text-2">{items.length} / {meta?.max_media || 30}</span>
-        <HelpTip testId="media-help" text="Foto utama & urutan di sini adalah yang dilihat tim sales. Hanya foto yang DISETUJUI yang tampil di katalog." /></h3>
-      <div className="flex flex-wrap items-center gap-2">
-        {caps.update && <><KNSelect data-testid="media-kind" className="field !w-36" value={kind} onValueChange={setKind} options={KIND_OPTIONS} />
-          <button data-testid="media-upload-button" className="primary-button" disabled={busy} onClick={() => fileRef.current?.click()}><Upload size={14} />{busy ? "Memproses…" : "Unggah"}</button>
-          <input data-testid="media-file-input" ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" multiple className="sr-only" disabled={busy} onChange={e => upload(e.target.files)} /></>}
-        <button data-testid="media-refresh" className="icon-button" title="Muat ulang galeri" onClick={load} disabled={busy}><RefreshCw size={15} /></button>
-      </div>
-    </div>
-    {error && <p data-testid="media-error" role="alert" className="notice-bar danger">{error}</p>}
-    {notice && <p data-testid="media-notice" role="status" className="notice-bar success">{notice}</p>}
-    {loading ? <div data-testid="media-loading" className="h-40 animate-pulse rounded-lg bg-kn-neutral-soft" /> : <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.3fr)]">
-      <div>
-        <ProductGallery product={product} items={approvedShown.length ? approvedShown : shown} coverId={cover} testId="media-preview" />
-      </div>
-      <div className="space-y-3">
-        {/* Pola UI 16 Nov (04_POLA_UI §1.2, M22) — saring jenis berkas = dropdown (dulu deret chip "Semua · 0, Foto produk · 0 …");
-            tidak dipajang saat galeri masih kosong. */}
-        {items.length > 0 && <KNSelect data-testid="media-kind-filter" aria-label="Saring jenis berkas" value={filter} onValueChange={(v) => setFilter(v || "all")}
-          className="!h-auto !w-auto min-w-[170px] rounded-lg border border-kn-field-border bg-white !px-2 !py-1.5 text-fs-13"
-          options={[{ value: "all", label: `Semua jenis · ${items.length}` }, ...Object.entries(KIND_LABEL).map(([k, l]) => ({ value: k, label: `${l} · ${counts[k] || 0}` }))]} />}
-        {!shown.length && <p data-testid="media-empty" className="relation-empty">{items.length ? "Belum ada berkas untuk jenis ini." : "Belum ada foto untuk varian ini. Unggah foto produk, detail bahan, mockup, atau artwork."}</p>}
-        <div className="media-grid">{shown.map(m => { const i = items.indexOf(m); return <figure data-testid={`media-item-${m.id}`} key={m.id} className={`media-tile ${m.status}`}>
-          <img src={mediaUrl(m.url)} alt={m.filename} loading="lazy" />
-          <span className="media-tile-kind">{KIND_LABEL[m.kind]}{m.ai ? " · AI" : ""}</span>
-          {cover === m.id && <span className="media-tile-cover" title="Foto utama"><Star size={12} fill="currentColor" /></span>}
-          <figcaption className="media-tile-body"><p data-testid={`media-name-${m.id}`} title={m.filename}>{m.filename}</p><small data-testid={`media-state-${m.id}`}>{STATUS_LABEL[m.status]}{cover === m.id ? " · Foto utama" : ""}</small></figcaption>
-          <div className="media-tile-actions">
-            {caps.review && <><button data-testid={`media-approve-${m.id}`} className="icon-button" title="Setujui untuk sales" disabled={busy || m.status === "approved"} onClick={() => act(() => catalogApi.mediaPatch(product.id, m.id, { status: "approved" }))}><Check size={14} /></button><button data-testid={`media-reject-${m.id}`} className="icon-button" title="Tarik dari katalog sales" disabled={busy || m.status === "rejected"} onClick={() => act(() => catalogApi.mediaPatch(product.id, m.id, { status: "rejected" }))}><X size={14} /></button></>}
-            {caps.update && <><button data-testid={`media-cover-${m.id}`} className="icon-button" title="Jadikan foto utama" disabled={busy || m.status !== "approved" || cover === m.id} onClick={() => act(() => catalogApi.mediaPatch(product.id, m.id, { cover: true }))}><Star size={14} /></button><button data-testid={`media-left-${m.id}`} className="icon-button" title="Geser ke kiri" disabled={busy || i === 0} onClick={() => act(() => catalogApi.mediaPatch(product.id, m.id, { sort_order: i - 1 }))}><ArrowLeft size={14} /></button><button data-testid={`media-right-${m.id}`} className="icon-button" title="Geser ke kanan" disabled={busy || i === items.length - 1} onClick={() => act(() => catalogApi.mediaPatch(product.id, m.id, { sort_order: i + 1 }))}><ArrowRight size={14} /></button><button data-testid={`media-delete-${m.id}`} className="icon-button text-kn-danger-text" title="Hapus foto" disabled={busy} onClick={async () => { if (await askConfirm({ title: "Hapus foto ini?", message: m.filename, danger: true, confirmLabel: "Hapus" })) act(() => catalogApi.mediaDelete(product.id, m.id)); }}><Trash2 size={14} /></button></>}
+  const [items, setItems] = useState(product.media || null);   // sudah ikut di rincian artikel: tampil seketika, lalu disegarkan
+  const [cover, setCover] = useState(product.cover_media_id || "");
+  const [error, setError] = useState(""); const [notice, setNotice] = useState(""); const [busy, setBusy] = useState(false);
+  const [saring, setSaring] = useState("all"); const [jendela, setJendela] = useState(""); const [lihat, setLihat] = useState(-1); const [atas, setAtas] = useState(false);
+  const fileRef = useRef(null), jenis = useRef("photo"), kotak = useRef(null), jalan = useRef(false);
+
+  const load = useCallback(async () => {
+    try { const d = await catalogApi.media(product.id); setItems(d.items || []); setCover(d.cover_media_id || ""); setError(""); }
+    catch (e) { setError(catalogError(e)); setItems((x) => x || []); }
+  }, [product.id]);
+  useEffect(() => { const t = setTimeout(load, JEDA_PILIH); return () => clearTimeout(t); }, [load]);
+
+  /** Satu perubahan sekaligus; ketukan kedua selama masih berjalan diabaikan. → { ok, error } */
+  const act = async (fn) => {
+    if (jalan.current) return { ok: false, error: "" };
+    jalan.current = true; setBusy(true); setError(""); setNotice("");
+    try { await fn(); await load(); onChanged?.(); return { ok: true, error: "" }; }
+    catch (e) { return { ok: false, error: catalogError(e) }; }
+    finally { jalan.current = false; setBusy(false); }
+  };
+  const ubah = async (fn) => { const r = await act(fn); if (!r.ok && r.error) setError(r.error); };
+  const upload = async (files) => {
+    const batch = Array.from(files || []);
+    if (!batch.length || jalan.current) return;
+    jalan.current = true; setBusy(true); setError(""); setNotice("");
+    let n = 0; const gagal = [];
+    for (const f of batch) { try { await catalogApi.upload(product.id, f, jenis.current); n += 1; } catch (e) { gagal.push(`${f.name}: ${catalogError(e)}`); } }   // eslint-disable-line no-await-in-loop
+    await load(); if (n) onChanged?.();
+    if (n) setNotice(`${n} berkas tersimpan${caps.review ? ". Setujui supaya tampil untuk sales." : ", menunggu ditinjau."}`);
+    setError(gagal.join("; ")); jalan.current = false; setBusy(false);
+    if (fileRef.current) fileRef.current.value = "";
+  };
+  const pilihBerkas = (k = "photo") => { jenis.current = k; fileRef.current?.click(); };
+  useEffect(() => { if (minta && caps.update) { kotak.current?.scrollIntoView?.({ block: "nearest" }); pilihBerkas(); } }, [minta]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const semua = items || [], jumlah = semua.reduce((a, m) => ({ ...a, [m.kind]: (a[m.kind] || 0) + 1 }), {});
+  const banyakJenis = Object.keys(jumlah).length > 1;
+  const tampil = saring === "all" || !banyakJenis ? semua : semua.filter((m) => m.kind === saring);
+  const patch = (m, data) => () => ubah(() => catalogApi.mediaPatch(product.id, m.id, data));
+  const hapus = async (m) => { if (await askConfirm({ title: "Hapus foto ini?", message: m.filename, danger: true, confirmLabel: "Hapus" })) ubah(() => catalogApi.mediaDelete(product.id, m.id)); };
+  const seret = caps.update ? {
+    onDragOver: (e) => { e.preventDefault(); setAtas(true); }, onDragLeave: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setAtas(false); },
+    onDrop: (e) => { e.preventDefault(); setAtas(false); jenis.current = "photo"; upload(e.dataTransfer?.files); },
+  } : {};
+
+  return (
+    <div ref={kotak} data-testid={`variant-media-${product.id}`} className={`scroll-mb-4 ${className}`} {...seret}>
+      <Blok className={`!border-t ${atas ? "bg-kn-action-soft" : ""}`}
+        judul={<span className="inline-flex items-center gap-1" data-testid="media-heading">Foto <span className="font-normal text-kn-text-2">({semua.length} dari {meta?.max_media || 30})</span>
+          <HelpTip testId="media-help" text="Foto utama dan urutan di sini adalah yang dilihat tim sales. Hanya foto yang disetujui yang tampil di katalog." /></span>}
+        kanan={(
+          <div className="flex flex-wrap items-center gap-x-1">
+            {caps.update && semua.length > 0 && <Button jenis="teks" kecil icon={Upload} testId="media-upload-button" sibuk={busy} onClick={() => pilihBerkas()}>Unggah lagi</Button>}
+            {caps.update && <Button jenis="teks" kecil icon={Wand2} testId="media-ai-toggle" onClick={() => setJendela("ai")}>Buat mockup (AI)</Button>}
+            {caps.update && caps.rnd_view && <Button jenis="teks" kecil icon={Link2} testId="media-design-toggle" onClick={() => setJendela("desain")}>Ambil dari desain R&D</Button>}
+            <RowMenu label="Pilihan foto" testId="media-lainnya" items={[
+              ...(caps.update ? ["detail", "mockup", "artwork"].map((k) => ({ key: k, label: `Unggah ${JENIS[k].toLowerCase()}`, icon: Upload, testId: `media-upload-${k}`, disabled: busy, onClick: () => pilihBerkas(k) })) : []),
+              { key: "ulang", label: "Muat ulang foto", icon: RefreshCw, testId: "media-refresh", onClick: load },
+            ]} />
           </div>
-        </figure>; })}</div>
-      </div>
-    </div>}
-    {caps.update && <div className="border-t pt-4">
-      <button data-testid="media-ai-toggle" className="secondary-button" onClick={() => setShowAI(!showAI)} title="Mockup dibuat dengan AI (Gemini)"><Wand2 size={14} />Buat mockup (AI)</button>
-      {showAI && <div className="mt-3 space-y-3">
-        {!meta?.ai?.enabled ? <p data-testid="media-ai-disabled" className="notice-bar warning">{meta?.ai?.reason || "Gemini belum dikonfigurasi. Unggahan manual tetap tersedia."}</p> : <>
-          <KNSelect data-testid="media-ai-source" className="field" value={source} onValueChange={setSource} placeholder="Pilih foto/artwork acuan varian" options={items.filter(m => !m.ai).map(m => ({ value: m.id, label: m.filename }))} />
-          <textarea data-testid="media-ai-prompt" className="field min-h-20" placeholder="Contoh: model mengenakan kemeja dari kain ini, tampak depan dan pencahayaan studio" value={prompt} onChange={e => setPrompt(e.target.value)} maxLength={1500} />
-          <button data-testid="media-ai-generate" className="primary-button" disabled={busy || !source || prompt.trim().length < 3} onClick={() => act(() => catalogApi.mockup(product.id, { source_media_id: source, prompt: prompt.trim() }))}><Wand2 size={14} />{busy ? "Membuat mockup…" : "Buat mockup untuk ditinjau"}</button>
-        </>}
-      </div>}
-    </div>}
-    {caps.update && caps.rnd_view && <DesignMediaImport product={product} busy={busy} onImport={data => act(() => catalogApi.designMedia(product.id, data))} />}
-  </section>;
+        )}>
+        {caps.update && <input data-testid="media-file-input" ref={fileRef} type="file" accept={TERIMA} multiple className="sr-only" tabIndex={-1} aria-hidden="true" disabled={busy} onChange={(e) => upload(e.target.files)} />}
+        <ErrorNotice message={error} onDismiss={() => setError("")} testId="media-error" />
+        <OkNotice message={notice} onDismiss={() => setNotice("")} testId="media-notice" />
+        {banyakJenis && (
+          <FilterSelect testId="media-kind-filter" ariaLabel="Saring jenis berkas" className="mb-2" value={saring} onChange={(v) => setSaring(v || "all")}
+            options={[{ key: "all", label: "Semua jenis", count: semua.length }, ...Object.entries(JENIS).filter(([k]) => jumlah[k]).map(([k, label]) => ({ key: k, label, count: jumlah[k] }))]} />
+        )}
+        {!items ? <EmptyState kind="loading" what="foto" compact testId="media-loading" />
+          : !semua.length ? (
+            <div data-testid="media-empty" className={`flex flex-wrap items-center gap-3 rounded-[10px] border border-dashed p-3 text-fs-13 ${atas ? "border-kn-action bg-kn-action-soft" : "border-[color:var(--kn-button-border)] bg-[color:var(--kn-side)]"}`}>
+              <span className="kn-modal-icon"><ImageOff size={16} aria-hidden="true" /></span>
+              <p className="min-w-[180px] flex-1"><b className="font-semibold">Belum ada foto warna ini.</b>
+                {caps.update && <span className="block text-kn-text-2 max-lg:hidden">Tarik fotonya ke sini, atau tekan Unggah foto.</span>}</p>
+              {caps.update && <Button icon={Upload} testId="media-upload-button" sibuk={busy} className="max-sm:w-full" onClick={() => pilihBerkas()}>Unggah foto</Button>}
+            </div>
+          ) : (
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-3">
+              {tampil.map((m) => {
+                const i = semua.indexOf(m), utama = cover === m.id, setuju = m.status === "approved";
+                return (
+                  <figure key={m.id} data-testid={`media-item-${m.id}`} className="min-w-0 overflow-hidden rounded-[10px] border border-kn-divider bg-white">
+                    <button type="button" className="relative block aspect-square w-full bg-kn-neutral-soft" aria-label={`Perbesar ${m.filename}`} data-testid={`media-zoom-${m.id}`} onClick={() => setLihat(tampil.indexOf(m))}>
+                      <img src={mediaUrl(m.url)} alt={m.filename} loading="lazy" onError={onImageError} className={`h-full w-full object-cover ${m.status === "rejected" ? "opacity-45" : ""}`} />
+                      {(m.kind !== "photo" || m.ai) && <span className="absolute bottom-1.5 left-1.5 rounded bg-white px-1.5 py-px text-fs-12 font-semibold text-kn-text">{JENIS[m.kind]}{m.ai ? " AI" : ""}</span>}
+                    </button>
+                    <figcaption className="flex items-center justify-between gap-1 px-2 py-1.5">
+                      <span className="min-w-0" title={m.filename} data-testid={`media-state-${m.id}`}>
+                        {utama ? <StatusBadge tone="success" icon="check" label="Utama" />
+                          : <span className={`block truncate text-fs-12 font-medium ${setuju ? "text-kn-text-2" : m.status === "rejected" ? "text-kn-danger-text" : "text-kn-warning-text"}`}>{setuju ? "Disetujui" : m.status === "rejected" ? "Ditarik" : "Menunggu tinjauan"}</span>}
+                      </span>
+                      <RowMenu label={`Pilihan ${m.filename}`} testId={`media-menu-${m.id}`} items={[
+                        caps.review && !setuju && { key: "setuju", label: "Setujui untuk sales", icon: Check, testId: `media-approve-${m.id}`, disabled: busy, onClick: patch(m, { status: "approved" }) },
+                        caps.update && !utama && { key: "utama", label: "Jadikan foto utama", icon: Star, testId: `media-cover-${m.id}`, disabled: busy || !setuju, title: setuju ? undefined : "Setujui fotonya dulu.", onClick: patch(m, { cover: true }) },
+                        caps.update && i > 0 && { key: "kiri", label: "Geser ke kiri", icon: ArrowLeft, testId: `media-left-${m.id}`, disabled: busy, onClick: patch(m, { sort_order: i - 1 }) },
+                        caps.update && i < semua.length - 1 && { key: "kanan", label: "Geser ke kanan", icon: ArrowRight, testId: `media-right-${m.id}`, disabled: busy, onClick: patch(m, { sort_order: i + 1 }) },
+                        caps.review && m.status !== "rejected" && { key: "tarik", label: "Tarik dari katalog sales", icon: X, testId: `media-reject-${m.id}`, disabled: busy, onClick: patch(m, { status: "rejected" }) },
+                        caps.update && { key: "hapus", label: "Hapus foto", icon: Trash2, bahaya: true, testId: `media-delete-${m.id}`, disabled: busy, onClick: () => hapus(m) },
+                      ]} />
+                    </figcaption>
+                  </figure>
+                );
+              })}
+            </div>
+          )}
+      </Blok>
+      {lihat >= 0 && tampil[lihat] && <MediaLightbox items={tampil.map((m) => ({ url: mediaUrl(m.url), filename: m.filename, content_type: m.content_type || "image/jpeg" }))} index={lihat} onClose={() => setLihat(-1)} testId="media-preview-lightbox" />}
+      {jendela === "ai" && <BuatMockup items={semua} ai={meta?.ai} onClose={() => setJendela("")} onKirim={(data) => act(() => catalogApi.mockup(product.id, data))} />}
+      {jendela === "desain" && <AmbilDesain product={product} onClose={() => setJendela("")} onKirim={(data) => act(() => catalogApi.designMedia(product.id, data))} />}
+    </div>
+  );
 };

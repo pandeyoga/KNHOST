@@ -785,6 +785,15 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 /* ── HubTabs = tab tingkat-1 baku: garis bawah, 13 px tebal (dulu pil hitam membungkus). ── */
 /* Menempel di bawah bilah atas dalam pita putih yang sama (jarak negatif = jarak tepi `#main-content` di App.js). */
 .hub-tabs-wrap { margin: -20px -20px 14px; padding: 0 20px; border-bottom: 1px solid var(--kn-line); background: var(--kn-surface); box-shadow: 0 2px 6px -2px rgba(22, 35, 58, .10); }
+/* Layar lebih lebar dari isinya (1905 px): pita putihnya tetap selebar jendela, bukan kotak putih yang berhenti di tepi isi. */
+@media (min-width: 1200px) {
+  .app-main { overflow-x: clip; }
+  .app-main .hub-tabs-wrap { position: relative; isolation: isolate; border-bottom-color: transparent; box-shadow: none; }
+  .app-main .hub-tabs-wrap::before {
+    content: ""; position: absolute; inset: 0 -50vw -1px; z-index: -1; border-bottom: 1px solid var(--kn-line); background: var(--kn-surface);
+    box-shadow: 0 2px 6px -2px rgba(22, 35, 58, .10);
+  }
+}
 .tab-bar.hub-tabs { gap: 4px; margin-bottom: 0; align-items: flex-end; border-bottom: 0; box-shadow: none; }
 .hub-tabs .tab-button { margin-bottom: 0; padding: 9px 14px 8px; border-radius: 9px 9px 0 0; border-bottom-width: 3px; }
 .hub-tabs .tab-button:hover:not(.active) { background: var(--kn-side); }
@@ -816,6 +825,66 @@ button.metric-card[aria-pressed="true"] { border-color: var(--kn-action); backgr
 .kn-tab-kartu:has(+ :is(.kn-toolbar, .rt, .section-card, .kn-bagian, .kn-empty, .kn-daftar), + :not([class*=":grid-cols-"]) > :is(.kn-toolbar, .rt, .section-card, .kn-bagian, .kn-empty, .kn-daftar):first-child, + * > :not([class*=":grid-cols-"]):first-child > :is(.kn-toolbar, .rt, .section-card, .kn-bagian, .kn-empty, .kn-daftar):first-child) + * { margin-top: 0 !important; }
 :is(.kn-metrics, div:has(> .kn-metrics:only-child)) + .kn-tab-kartu { margin-top: calc(12px - min(12px, var(--jarak, 0px))); }
 .kn-tab-kartu + * .kn-bagian:first-child > .kn-bagian-kepala { border-radius: 0; }
+/* ── Kepala rincian = satu kartu (`KepalaKartu`): gambar, nama, angka, tombol; tabnya di kaki kartu yang sama. Susunannya mengikuti lebar
+      kartunya sendiri, jadi sama benarnya dengan bilah sisi terbuka, tertutup, atau di HP. ── */
+.kn-kepala-rincian { container-type: inline-size; }
+.kn-kepala { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px 16px; padding: 12px 14px; }
+.kn-kepala:has(> .kn-kepala-gambar) { grid-template-columns: auto minmax(190px, 1fr) auto auto; }
+.kn-kepala-gambar { flex: none; width: 76px; height: 76px; overflow: hidden; border: 1px solid var(--kn-divider); border-radius: 10px; }
+button.kn-kepala-gambar { cursor: zoom-in; }
+.kn-kepala-gambar img { width: 100%; height: 100%; object-fit: cover; }
+.kn-kepala-gambar.is-kosong {
+  display: grid; place-content: center; justify-items: center; gap: 4px; border: 1px dashed var(--kn-button-border); background: var(--kn-action-soft);
+  color: var(--kn-action); font-size: 12px; line-height: 14px; font-weight: 700; cursor: pointer;
+}
+button.kn-kepala-gambar.is-kosong:hover { border-color: var(--kn-action); }
+div.kn-kepala-gambar.is-kosong { border-style: solid; border-color: var(--kn-divider); background: var(--kn-neutral-soft); color: var(--kn-text-2); cursor: default; }
+.kn-kepala-nama { display: grid; min-width: 0; gap: 2px; justify-items: start; }
+.kn-kepala-aksi { display: flex; align-items: center; gap: 8px; }
+/* Angka sebaris bergaris tegak (`AngkaSebaris`). Garis paling kiri tiap baris jatuh tepat di luar tepinya, jadi tidak pernah tampak. */
+.kn-angka-sebaris { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 10px 0; margin: 0 -14px; overflow: hidden; }
+.kn-angka-sebaris > div { min-width: 0; margin-left: -1px; padding-inline: 14px; border-left: 1px solid var(--kn-divider); }
+.kn-angka-sebaris :is(dt, dd) { margin: 0; }
+.kn-angka-sebaris .metric-value { white-space: nowrap; }
+.kn-kepala > .kn-angka-sebaris { grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: auto; margin: 0; }
+.kn-kepala > .kn-angka-sebaris > div { margin-left: 0; padding-inline: 16px; }
+@container (max-width: 1180px) {
+  .kn-kepala-aksi .kn-teks-lebar, .kn-kepala-aksi .kn-teks-lebar + svg { display: none; }
+  .kn-kepala > .kn-angka-sebaris > div { padding-inline: 11px; }
+  .kn-kepala .detail-title { font-size: 20px; line-height: 26px; }
+}
+@container (max-width: 980px) {
+  .kn-kepala, .kn-kepala:has(> .kn-kepala-gambar) { grid-template-columns: minmax(0, 1fr) auto; }
+  .kn-kepala:has(> .kn-kepala-gambar) { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .kn-kepala > .kn-angka-sebaris { grid-column: 1 / -1; grid-row: 2; grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); margin-inline: -14px; padding-top: 12px; border-top: 1px solid var(--kn-divider); }
+  .kn-kepala > .kn-angka-sebaris > div { margin-left: -1px; padding-inline: 14px; }
+}
+@container (max-width: 620px) {
+  .kn-kepala, .kn-kepala:has(> .kn-kepala-gambar) { grid-template-columns: minmax(0, 1fr); align-items: start; }
+  .kn-kepala:has(> .kn-kepala-gambar) { grid-template-columns: auto minmax(0, 1fr); }
+  .kn-kepala > .kn-angka-sebaris { grid-row: 3; }
+  .kn-kepala-aksi { grid-column: 1 / -1; grid-row: 2; flex-direction: row-reverse; }   /* tombol utama di kiri, titik tiga di ujung */
+  .kn-kepala-aksi > * { min-width: 0; padding-inline: 10px; }
+  .kn-kepala-aksi > :is(.primary-button, .secondary-button:not([aria-haspopup])) { flex: 1 1 auto; }
+}
+/* Tab di kaki kartu kepala (`PageTabs className="kn-tab-kepala"`): rupanya sama dengan tab menu. */
+.kn-tab-kepala.kn-tab-kepala { gap: 4px; margin: 0; padding-inline: 14px; border-top: 1px solid var(--kn-line); border-bottom: 0; background: var(--kn-side); box-shadow: none; }
+.kn-tab-kepala .tab-button { margin-bottom: 0; padding: 9px 14px 8px; border-radius: 9px 9px 0 0; border-bottom-width: 3px; }
+.kn-tab-kepala .tab-button:hover:not(.active) { background: var(--kn-surface); }
+.kn-tab-kepala .tab-button.active { background: var(--kn-action-soft); }
+@media (max-width: 640px) { .kn-tab-kepala.kn-tab-kepala { padding-inline: 6px; } }
+/* Tiga kelompok pasangan nama dan nilai berdampingan yang barisnya sejajar (`KolomPasangan`); bertumpuk bila sempit. */
+.kn-kolom-pasangan { display: grid; grid-template-columns: repeat(var(--kolom, 3), minmax(0, 1fr)); grid-template-rows: auto; grid-auto-rows: auto; }
+.kn-kolom-pasangan > section { display: grid; grid-row: span var(--baris, 7); grid-template-rows: subgrid; align-content: start; }
+.kn-kolom-pasangan > section + section { border-left: 1px solid var(--kn-line); }
+.kn-kolom-pasangan dl { display: contents; }
+.kn-kolom-pasangan dl > div { display: grid; grid-template-columns: 136px minmax(0, 1fr); align-items: center; gap: 8px; min-height: 41px; margin-inline: 14px; padding: 6px 0; border-bottom: 1px solid var(--kn-row); font-size: 13px; line-height: 20px; }
+.kn-kolom-pasangan dl > div:last-child { border-bottom: 0; }
+@media (max-width: 1100px) {
+  .kn-kolom-pasangan { grid-template-columns: minmax(0, 1fr); }
+  .kn-kolom-pasangan > section { grid-row: auto; grid-template-rows: none; }
+  .kn-kolom-pasangan > section + section { border-left: 0; border-top: 1px solid var(--kn-line); }
+}
 .hub-tabs-section { display: contents; }
 .hub-tabs-sep { align-self: center; width: 1px; height: 16px; margin: 0 6px; background: var(--line); flex-shrink: 0; }
 .hub-tabs-caption {

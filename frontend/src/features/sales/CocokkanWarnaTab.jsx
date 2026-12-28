@@ -28,9 +28,9 @@ const KOLOM_UNDUH = [
   { header: "Warna pustaka", get: (x) => x.warna?.nama || x.warna?.name || "" }, { header: "Asal padanan", get: (x) => SUMBER[x.sumber] || "" },
 ];
 
-export default function CocokkanWarnaTab({ bolehUbah = false, onRingkas }) {
+export default function CocokkanWarnaTab({ bolehUbah = false, onRingkas, cariAwal = "" }) {
   const [tampil, setTampil] = useState("belum");
-  const [cari, setCari] = useState("");
+  const [cari, setCari] = useState(cariAwal);
   const [sibuk, setSibuk] = useState("");
   const [gagal, setGagal] = useState("");
 

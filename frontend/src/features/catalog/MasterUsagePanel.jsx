@@ -1,23 +1,27 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link2 } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import { askConfirm } from "../../services/confirmService";
 import { HelpTip } from "../../components/ListPageParts";
+import { JEDA_PILIH } from "./useStokVarian";
 
 /**
  * P01 IMP-14 — dipakai di mana + kebijakan hapus master (Admin/MD; hanya bila belum dipakai).
  *
- * Pola UI 16 Nov (M22): dulu satu blok di tengah rincian SKU berisi "Dipakai di", teks kebijakan panjang ("boleh dihapus
- * permanen oleh pemegang akses …"), dan tombol merah "Hapus permanen". Kini dipecah:
- *  · `useMasterUsage` — data pemakaian + aksi hapus (dipanggil kepala rincian untuk butir menu "Lainnya");
- *  · `MasterUsageLine` — SATU baris kecil "Dipakai di: …"; teks kebijakan pindah ke ikon "?".
+ *  · `useMasterUsage` — data pemakaian + aksi hapus (dipanggil rincian varian untuk butir menu "Lainnya");
+ *  · `MasterUsageText` — "61 roll stok, 61 mutasi stok" di baris "Dipakai di"; kebijakannya di ikon "?".
  */
 export function useMasterUsage(kind, id, enabled = true) {
   const [info, setInfo] = useState(null);
   const [err, setErr] = useState("");
   useEffect(() => {
     setInfo(null); setErr("");
-    if (enabled && id) axios.get(`${API}/master/usage/${kind}/${id}`).then((r) => setInfo(r.data)).catch((e) => setErr(e?.response?.data?.detail || "Gagal memuat jejak pemakaian."));
+    if (!enabled || !id) return undefined;
+    let hidup = true;   // jawaban untuk varian yang sudah ditinggalkan tidak ikut tampil
+    const t = setTimeout(() => {
+      axios.get(`${API}/master/usage/${kind}/${id}`).then((r) => { if (hidup) setInfo(r.data); })
+        .catch((e) => { if (hidup) setErr(e?.response?.data?.detail || "Gagal memuat jejak pemakaian."); });
+    }, JEDA_PILIH);
+    return () => { hidup = false; clearTimeout(t); };
   }, [kind, id, enabled]);
   const purge = useCallback(async (onPurged) => {
     if (!info) return;
@@ -28,15 +32,16 @@ export function useMasterUsage(kind, id, enabled = true) {
   return { info, err, purge };
 }
 
-export function MasterUsageLine({ kind, info, err }) {
-  if (err) return <p data-testid={`master-usage-error-${kind}`} className="mt-1 text-fs-12 text-kn-danger-text">{err}</p>;
-  if (!info) return null;
+const kecil = (s) => (/^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);   // "Roll stok" → "roll stok"; "PO" tetap
+
+export function MasterUsageText({ kind, info, err }) {
+  if (err) return <span data-testid={`master-usage-error-${kind}`} className="text-kn-danger-text">{err}</span>;
+  if (!info) return <span className="text-kn-text-2">…</span>;
   return (
-    <p data-testid={`master-usage-${kind}`} className="mt-1 flex flex-wrap items-center gap-x-2 text-fs-12 text-kn-text-2">
-      <span className="inline-flex items-center gap-1 font-semibold text-kn-neutral"><Link2 size={12} aria-hidden="true" />Dipakai di:</span>
-      {info.refs.length ? info.refs.map((r) => <span key={r.collection} data-testid={`master-usage-ref-${r.collection}`}>{r.label} <b className="text-kn-text">{r.count}</b></span>)
-        : <span data-testid="master-usage-none">belum dipakai</span>}
+    <span data-testid={`master-usage-${kind}`} className="[&_button]:-my-2 [&_button]:align-middle">
+      {info.refs.length ? info.refs.map((r, i) => <span key={r.collection} data-testid={`master-usage-ref-${r.collection}`}>{Number(r.count).toLocaleString("id-ID")} {kecil(r.label)}{i < info.refs.length - 1 ? ", " : " "}</span>)
+        : <span data-testid="master-usage-none">Belum dipakai </span>}
       <HelpTip text={info.policy} testId="master-usage-policy" label="Kebijakan hapus master" />
-    </p>
+    </span>
   );
 }

@@ -65,7 +65,7 @@ function routeGet(url) {
   }
   if (url === "/api/master-governance/batches") return [];
   if (url === "/api/restock-sources") return { items: [{ id: "t1", name: "Songket Merah", sku_prefix: "MTO-260829", line_code: "woven" }], mapped: 0, unmapped: 1 };
-  if (url.startsWith("/api/master-cleanup")) return [];
+  if (url.startsWith("/api/master-cleanup") || /categor|uoms|motif|design|color-library/.test(url)) return [];
   return {};
 }
 
@@ -214,7 +214,7 @@ describe("M22 — Rincian produk (templat C)", () => {
     expect(q("catalog-title").textContent).toContain("Songket Merah");
     expect(q("catalog-sku-prefix").textContent).toBe("MTO-260829");
     expect(q("catalog-status").textContent).toBe("Aktif");
-    expect(q("catalog-subtitle").textContent).toBe("Kain · Kain jadi · Tenun");
+    expect(q("catalog-subtitle").textContent).toBe("Tenun · Kain jadi");   // PRODUK-1 (contoh disetujui U12): kategori ada di tab Informasi
     expect(document.body.textContent).not.toContain("Finished (Jadi");
     expect(q("catalog-hero-stage")).toBeNull();                        // lencana teknis di atas foto dihapus
     expect(q("catalog-edit-family")).not.toBeNull();
@@ -224,16 +224,27 @@ describe("M22 — Rincian produk (templat C)", () => {
     expect(q("catalog-link-existing")).not.toBeNull();
   });
 
-  test("ringkasan tanpa kartu angka kosong (gramasi/lebar kosong, stok 0, foto 0)", async () => {
+  // PRODUK-1 (T-12, T-13; contoh disetujui U12): empat angka pokok di kartu kepala. Yang belum diisi ditulis "Belum diisi" dengan jalan
+  // mengisinya bagi yang boleh mengubah; stok nol tetap disebut karena itulah yang dicari orang.
+  test("angka pokok di kepala: stok dan varian selalu ada; ukuran kosong = 'Belum diisi' + Isi, dan hilang bagi yang tidak bisa mengisi", async () => {
     await openDetail();
-    expect(q("hero-fact-sku").textContent).toContain("1 SKU");
-    expect(q("hero-fact-price")).not.toBeNull();
-    ["hero-fact-gsm", "hero-fact-width", "hero-fact-stock", "hero-fact-media"].forEach((id) => expect(q(id)).toBeNull());
+    expect(q("hero-fact-sku").textContent).toContain("1");
+    expect(q("hero-fact-stock").textContent).toContain("0 roll");
+    ["hero-fact-gsm", "hero-fact-width"].forEach((id) => expect(q(id).textContent).toContain("Belum diisi"));
+    await click(q("hero-fact-gsm").querySelector("button"));
+    expect(q("family-form-dialog")).not.toBeNull();
     expect(document.body.textContent).not.toContain("Belum ada deskripsi produk");
   });
 
-  test("peringatan desain = satu baris kecil + tautan perbaiki; teks teknis di '?'; tidak tampil bagi yang tak bisa mengubah", async () => {
+  test("angka pokok bagi yang tidak bisa mengubah: tanpa ukuran kosong", async () => {
+    caps = { create: false, update: false };
+    await openDetail(SALES);
+    ["hero-fact-gsm", "hero-fact-width"].forEach((id) => expect(q(id)).toBeNull());
+  });
+
+  test("peringatan desain = satu nilai di kolom Asal (tab Informasi) + tautan perbaiki; teks teknis di '?'", async () => {
     await openDetail();
+    await click(q("catalog-tab-info"));
     expect(q("catalog-family-design-missing").textContent).toContain("Belum bertaut desain");
     expect(q("catalog-family-design-edit").textContent).toBe("Pilih desain");
     expect(document.body.textContent).not.toContain("kosong di POS");
@@ -252,7 +263,7 @@ describe("M22 — Rincian produk (templat C)", () => {
 
   test("Hapus permanen tidak lagi tombol merah di tengah halaman: butir menu 'Lainnya' SKU; kebijakan di '?'", async () => {
     await openDetail();
-    expect(q("master-usage-product").textContent).toContain("belum dipakai");
+    expect(q("master-usage-product").textContent).toMatch(/belum dipakai/i);
     expect(document.body.textContent).not.toContain("boleh dihapus permanen oleh pemegang akses");
     expect(q("master-purge-product")).toBeNull();
     await click(q("catalog-variant-more-button"));
@@ -295,7 +306,8 @@ describe("M22 — galeri varian", () => {
   }
 
   test("jenis berkas disaring lewat dropdown (bukan deret chip); keterangan galeri di '?'", async () => {
-    await mountMedia([{ id: "m1", kind: "photo", status: "approved", url: "/x.jpg", filename: "a.jpg" }]);
+    // PRODUK-1 (contoh disetujui U12): saringan jenis hanya tampil bila jenisnya memang lebih dari satu.
+    await mountMedia([{ id: "m1", kind: "photo", status: "approved", url: "/x.jpg", filename: "a.jpg" }, { id: "m2", kind: "detail", status: "draft", url: "/y.jpg", filename: "b.jpg" }]);
     expect(q("media-kind-filter")).not.toBeNull();
     expect(q("media-filter-all")).toBeNull();
     expect(document.body.textContent).not.toContain("yang dilihat tim sales");

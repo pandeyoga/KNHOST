@@ -90,7 +90,7 @@ export default function TokoPicker({ entityId = "", value = null, onPick, onClea
         </div>
       ) : !buka ? (
         <button type="button" disabled={disabled} data-testid={`${testId}-open`} onClick={() => setBuka(true)}
-          className="field flex w-full items-center gap-2 text-left text-kn-text-2 disabled:opacity-50"><Search size={16} aria-hidden="true" /> {label}</button>
+          className="search-box text-left text-fs-13 disabled:opacity-50"><Search aria-hidden="true" /><span className="min-w-0 truncate">{label}</span></button>
       ) : (
         <div className={`rounded-lg border border-kn-divider bg-kn-surface ${compact ? "absolute left-0 top-0 z-30 w-[380px] max-w-[calc(100vw-32px)] shadow-lg" : ""}`}>
           <div className="flex items-center gap-2 border-b border-kn-divider p-2">

@@ -16,7 +16,8 @@ Pola usang yang dihitung per berkas (komentar diabaikan):
 Jumlah per berkas TIDAK BOLEH NAIK dari baseline; berkas BARU tidak boleh memakai pola itu. Turun = hijau.
 
 Satu aturan tab (pemilik 28 Des 2026, U09, T-42) — dua pemeriksaan tambahan di berkas yang sama:
-  INV-UI-13  Tiap hub di `config/hubTabs.js` paling banyak TUJUH tab tampak (tanpa `hidden: true`; komentar diabaikan).
+  INV-UI-13  Tiap hub di `config/hubTabs.js` paling banyak TUJUH tab tampak (tanpa `hidden: true`; komentar diabaikan; tab `lebur` menggantikan
+             tab tujuannya, jadi tidak menambah).
              Hub pada baseline `baselines/hub_tab_limit.json` tidak boleh melebihi angka baseline-nya.
   INV-UI-14  Satu bentuk tab. Pindah isi halaman = bilah putih paling atas (`HubTabs`, atau `PageTabs` di layar tanpa tab menu);
              tab kedua = kepala kartu isinya. Letaknya dibaca `hooks/useTempatTab.js`, bukan dipilih layarnya. Karena itu:
@@ -88,6 +89,25 @@ def hub_visible_tabs(hubtabs_src: str) -> dict:
     for m in HUB_RX.finditer(code):
         out[m.group(1)] = [t.group(1) for t in TAB_RX.finditer(m.group(2))
                            if not re.search(r"\bhidden\s*:\s*true", t.group(0))]
+    return out
+
+
+def hub_tabs_sekaligus(hubtabs_src: str) -> dict:
+    """hub → tab yang bisa tampil SEKALIGUS bagi satu orang. `lebur: "x"` = tampil hanya bagi yang tidak punya tab `x` (config/hubTabs.js), jadi
+    ia menggantikan `x`, bukan menambahnya. Beberapa tab yang melebur ke tab yang sama: yang tampil bersamaan tetap dihitung."""
+    code = strip_comments(hubtabs_src)
+    out = {}
+    for m in HUB_RX.finditer(code):
+        tetap, lebur = [], {}
+        for t in TAB_RX.finditer(m.group(2)):
+            if re.search(r"\bhidden\s*:\s*true", t.group(0)):
+                continue
+            ke = re.search(r'\blebur:\s*"([\w-]+)"', t.group(0))
+            if ke:
+                lebur.setdefault(ke.group(1), []).append(t.group(1))
+            else:
+                tetap.append(t.group(1))
+        out[m.group(1)] = tetap + [v for ke, xs in lebur.items() for v in (xs[1:] if ke in tetap else xs)]
     return out
 
 
@@ -178,9 +198,10 @@ def check_mnt1() -> tuple:
     g13.bump(len(hubs))
     if not hubs:
         g13.add("HUB_TABS tidak terbaca dari config/hubTabs.js (format berubah?) — perbarui penjaga ini.")
-    for v in tab_limit_violations(hubs, limit_base):
+    sekaligus = hub_tabs_sekaligus(hub_src)
+    for v in tab_limit_violations(sekaligus, limit_base):
         g13.add(v)
-    over = {h: len(t) for h, t in hubs.items() if len(t) > MAX_TABS}
+    over = {h: len(t) for h, t in sekaligus.items() if len(t) > MAX_TABS}
     print(f"  hub > {MAX_TABS} tab: {over or '-'} (baseline {limit_base or '-'})")
     g14 = Guard("INV-UI-14", "satu bentuk tab: bilah atas, lalu kepala kartu; tidak ada bilah buatan sendiri, pil sebagai tab, atau tingkat ketiga")
     sources = list(iter_sources(lambda r: False))
@@ -188,8 +209,8 @@ def check_mnt1() -> tuple:
     for v in bentuk_lain(sources) + tingkat_ketiga(hubs, router_src, imports_src):
         g14.add(v)
     if "--update" in sys.argv and not g13.violations:
-        _write_json(LIMIT_BASE, {"_catatan": LIMIT_NOTE, "hubs": {h: min(n, len(hubs.get(h, []))) for h, n in
-                                                                  limit_base.items() if len(hubs.get(h, [])) > MAX_TABS}})
+        _write_json(LIMIT_BASE, {"_catatan": LIMIT_NOTE, "hubs": {h: min(n, len(sekaligus.get(h, []))) for h, n in
+                                                                  limit_base.items() if len(sekaligus.get(h, [])) > MAX_TABS}})
         print("  baseline INV-UI-13 dikencangkan.")
     return g13.finish() | g14.finish(), len(g13.violations), len(g14.violations)
 
@@ -269,6 +290,10 @@ def self_test() -> int:
     cek("INV-UI-13: hub baseline 8 → hijau", tab_limit_violations(hub_visible_tabs(hubsrc("pp", 8)), {"pp": 8}) == [])
     cek("INV-UI-13: hub baseline 8 menjadi 9 → merah",
         len(tab_limit_violations(hub_visible_tabs(hubsrc("pp", 9)), {"pp": 8})) == 1)
+    def lebur(n, *ke):
+        return hubsrc("x", n).replace("  ],", "".join(f'    {{ view: "l{i}", label: "L", roles: ["admin"], lebur: "{k}" }},\n' for i, k in enumerate(ke)) + "  ],")
+    cek("INV-UI-13: tab yang melebur ke tab lain tidak menambah; dua yang melebur ke tab yang sama menambah satu; tujuannya tidak ada → dihitung",
+        [len(hub_tabs_sekaligus(lebur(7, *k))["x"]) for k in (["v0"], ["v0", "v0"], ["lain"])] == [7, 8, 8])
     # MN-T1 — INV-UI-14
     hubs = hub_visible_tabs('export const HUB_TABS = {\n  "h": [\n    { view: "a", label: "A", roles: ["admin"] },\n'
                             '    { view: "b", label: "B", roles: ["admin"], hidden: true, aliasOf: "a" },\n  ],\n};\n')

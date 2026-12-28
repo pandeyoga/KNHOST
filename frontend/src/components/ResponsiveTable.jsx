@@ -36,6 +36,8 @@
  *   · HALAMAN OTOMATIS (`hooks/useHalamanOtomatis.jsx`): lebih dari 25 baris dibagi halaman sendiri kecuali `footer` sudah berisi pager.
  *     `halaman={false}` = jangan (pager-nya di luar tabel, atau dibaca utuh seperti laporan dan susunan bertingkat); `terpilih(row)` =
  *     baris ini dicentang, supaya jumlah yang dipilih di halaman lain tertulis
+ *   · URUT DARI JUDUL KOLOM: `urut={{ kunci, naik, ubah(kunci) }}` + kolom `bisaUrut: true` → judulnya tombol dengan panah (kolom lain tetap
+ *     tulisan). Yang mengurutkan layarnya, karena daftarnya bisa dibagi halaman oleh server
  *   · `below(row)` (isi selebar tabel di bawah barisnya, mis. barang sebuah tagihan; di HP di kaki kartunya; kosong = tanpa baris)
  *   · `activeKey` (baris yang rinciannya sedang terbuka disorot) · `testId` (baris: `${testId}-row-${key}`) · `rowTestId(row)` · `rowClassName(row)` · `breakpoint` (bawaan
  *   640) · `mode` ("auto" | "table" | "cards") · `cardFields`.
@@ -48,6 +50,7 @@
  * terbaca dan halaman tidak melompat saat data datang. Di HP keadaan itu tampil tanpa tabel.
  */
 import { Fragment, isValidElement, useRef, useState } from "react";
+import { ArrowDown, ArrowUp } from "lucide-react";
 import useAksiKosong from "../hooks/useAksiKosong";
 import useHalamanOtomatis, { adaPager } from "../hooks/useHalamanOtomatis";
 import useIsMobile from "../hooks/useIsMobile";
@@ -86,6 +89,16 @@ function isiKosong(empty) {
 function kolomBuka(cols) {
   const berjudul = cols.filter((c) => typeof c.header === "string" && c.header.trim());
   return (berjudul.find((c, i) => c.mobile === "title" || c.mobile === "subtitle" || (!c.mobile && i === 0)) || berjudul[0] || cols[0])?.key;
+}
+
+/** Judul kolom yang bisa ditekan untuk mengurutkan. */
+function JudulUrut({ kolom, urut, testId }) {
+  const aktif = urut.kunci === kolom.key, Panah = urut.naik ? ArrowUp : ArrowDown;
+  return (
+    <button type="button" className="inline-flex items-center gap-1 text-inherit" data-testid={testId} title="Urutkan" onClick={() => urut.ubah(kolom.key)}>
+      {kolom.header}{aktif && <Panah size={13} aria-hidden="true" />}
+    </button>
+  );
 }
 
 /** Peran tiap kolom di kartu HP. */
@@ -157,7 +170,7 @@ export default function ResponsiveTable({
   loading = false, empty, footer = null, testId, rowTestId, rowClassName,
   breakpoint = 640, mode = "auto", cardFields = 4, className = "",
   error = null, onRetry, filtered = false, onReset, what = "data", activeKey, below, aksiKosong = true,
-  halaman = true, terpilih,
+  halaman = true, terpilih, urut,
 }) {
   const narrow = useIsMobile(breakpoint);
   const cards = mode === "cards" || (mode === "auto" && narrow);
@@ -227,7 +240,12 @@ export default function ResponsiveTable({
         <table className={`data-table${muat.rapat ? " rt-rapat" : ""}${muat.susun ? " rt-susun" : ""}`}>
           <thead>
             <tr>
-              {tampil.map((c) => <th key={c.key} scope="col" className={colCls(c, c.headerClassName)}>{c.header}</th>)}
+              {tampil.map((c) => (
+                <th key={c.key} scope="col" className={colCls(c, c.headerClassName)}
+                  aria-sort={urut && c.bisaUrut ? (urut.kunci === c.key ? (urut.naik ? "ascending" : "descending") : "none") : undefined}>
+                  {urut && c.bisaUrut ? <JudulUrut kolom={c} urut={urut} testId={testId ? `${testId}-urut-${c.key}` : undefined} /> : c.header}
+                </th>
+              ))}
               {actions && <th scope="col" className={aksiCls}>{actionsHeader}</th>}
             </tr>
           </thead>
