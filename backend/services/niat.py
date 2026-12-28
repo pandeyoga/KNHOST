@@ -163,10 +163,13 @@ PELANJUT_KUNCI: Dict[str, str] = {
     "special_order_convert_to_so": "services.special_order_service:lanjutkan_jadi_pesanan",
     "putus_rekening": "services.bank_account_change_service:lanjutkan",
     "makloon_kiriman": "services.makloon_kiriman_service:lanjutkan_kiriman",   # KB-06, lewat kedatangannya
+    **{a: "services.varian_pemasok_migrasi:lanjutkan" for a in ("pindah_pemasok_varian", "pindah_pemasok_varian_balik")},   # VP-2
 }
 #: G7-T2 — kunci yang melepasnya merusak data begitu langkah tertentu tertulis: pemeriksanya mengembalikan sebabnya (kosong =
 #: boleh dilepas). Hanya untuk aksi yang punya pelanjut.
-TAHAN_LEPAS: Dict[str, str] = {"order_close_remaining": "services.so_close_remaining_service:alasan_jangan_lepas"}
+TAHAN_LEPAS: Dict[str, str] = {"order_close_remaining": "services.so_close_remaining_service:alasan_jangan_lepas",
+                               "pindah_pemasok_varian": "services.varian_pemasok_migrasi:alasan_jangan_lepas",   # VP-2, artikel setengah dipindahkan
+                               "pindah_pemasok_varian_balik": "services.varian_pemasok_migrasi:alasan_jangan_lepas"}
 #: G7-T3 — kunci tanpa niat yang cukup DILEPAS bila prosesnya mati. Syaratnya salah satu: hanya ada satu tulisan akhir yang
 #: sekaligus melepas kuncinya, jadi yang tertinggal berarti belum ada yang berubah; atau sisanya sudah dituntaskan pintu lain
 #: (disebut di sini) yang selama ini justru tertahan kunci ini. Aksi yang memindahkan uang atau barang tidak boleh di sini.
@@ -212,6 +215,7 @@ LEPAS_OTOMATIS: Dict[str, str] = {
     "so_lanjut_harga_normal": "satu tulisan akhir",
     "so_lot_approval": "satu tulisan akhir",
     "so_special_price_request": "satu tulisan akhir",
+    "warna_varian_pemasok": "satu tulisan akhir",   # VP-1 — warna baru di artikel
     "so_request_credit_approval": "izin yang sempat lahir tampil di Meja Kredit",
     "sample_approve_payment": "satu tulisan akhir",
     "sample_resubmit_payment": "satu tulisan akhir",

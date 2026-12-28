@@ -9,7 +9,7 @@
  * SINGKAT-nya (izin `supplier.update`): satu kode bersama untuk semua salinan PT mitra itu — server mengisi semua
  * salinannya. Identitas lain (nama, NPWP, alamat, status) tetap dari Pengaturan › Perusahaan (PT) › Profil PT.
  */
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Lock } from "lucide-react";
 import axios, { API } from "../../services/apiClient";
 import apiErrorText from "../../utils/apiError";
@@ -23,6 +23,7 @@ import KNSelect from "../../components/KNSelect";
 import LocationFields, { locationIncomplete } from "../../components/LocationFields";
 import { ReturnPolicyEditor } from "../../components/ReturnPolicyEditor";
 import { alasanKunci, usulKodeSingkat } from "../catalog/kodeProduk";
+import PemasokSama from "./PemasokSama";
 import { SupplierBankFields } from "./SupplierBankFields";
 import SupplierLabelPatternEditor, { DEFAULT_LABEL_PATTERN } from "./SupplierLabelPatternEditor";
 import { Isian } from "./daftarBagian";
@@ -75,13 +76,15 @@ export default function SupplierFormModal({ open, target = null, selectedEntity,
   const [busy, setBusy] = useState(false);
   const editId = target?.id || null;
   const grupEdit = target && isGroupEntityPartner(target) ? target : null;   // KODE P-10
-  const kunciKode = target ? alasanKunci(target.kode_singkat_kunci) : "";    // "" = boleh diubah
+  const [sama, setSama] = useState(null);   // VP-2 — pemasok PT lain yang perusahaannya sama (pemasok baru saja)
+  const pilihSama = useCallback((k) => { setSama(k); setForm((f) => ({ ...f, kode_singkat: k ? k.kode_singkat : "" })); }, []);
+  const kunciKode = target ? alasanKunci(target.kode_singkat_kunci) : sama ? `Mengikuti ${sama.name} di ${sama.pt}.` : "";    // "" = boleh diubah
 
   // P1-C — hanya isian yang diubah yang dikirim; isian yang sudah diganti orang lain sejak form dibuka ditolak server.
   const usang = useSimpanUsang(target, { isiDari, badan, kunci: open && (editId || "baru"), terapkan: (p) => setForm((f) => ({ ...f, ...p })) });
 
   useSaatBuka(open && (editId || "baru"), () => {
-    setTried(false); setError("");
+    setTried(false); setError(""); setSama(null);
     setForm(target ? isiDari(target) : { ...EMPTY_FORM, entity_id: (selectedEntity && selectedEntity !== "all") ? selectedEntity : "" });
   });
 
@@ -124,7 +127,7 @@ export default function SupplierFormModal({ open, target = null, selectedEntity,
         await axios.patch(`${API}/suppliers/${editId}`, { data: isi, dilihat });
         onSaved?.(`Data ${form.name} disimpan.`);
       } else {
-        const isi = badan(form);
+        const isi = { ...badan(form), ...(sama ? { sama_dengan: sama.id, kode_singkat: "" } : {}) };
         const res = await niat.send(isi, (kunci) => axios.post(`${API}/suppliers`, isi, { headers: { "Idempotency-Key": kunci } }));
         onSaved?.(`${res.data.name} (${res.data.code}) ditambahkan.`);
       }
@@ -175,6 +178,7 @@ export default function SupplierFormModal({ open, target = null, selectedEntity,
               onChange={(e) => setForm({ ...form, name: e.target.value })} className="field" placeholder="Contoh: PT Benang Jaya" />
           </Isian>
           {kodeSingkatField}
+          {!editId && open && <PemasokSama nama={form.name} npwp={form.npwp} pt={form.entity_id} nilai={sama?.id || ""} onPilih={pilihSama} />}
           <Isian label="NPWP">
             <input data-testid="supplier-npwp-input" value={form.npwp}
               onChange={(e) => setForm({ ...form, npwp: e.target.value })} className="field" placeholder="00.000.000.0-000.000" />

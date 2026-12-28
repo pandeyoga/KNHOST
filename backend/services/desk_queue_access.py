@@ -251,6 +251,31 @@ def _pegang(perms: Optional[Dict[str, Any]], res: str, act: str) -> bool:
     return act in acts or "*" in acts
 
 
+#: Modul yang izinnya disebut di layar Meja Peran bila orangnya tidak berhak ("Bisa dikerjakan: Manajer").
+MODUL_PEMEGANG: Dict[str, Sequence[str]] = {
+    "sales_admin": ("order", "internal_request", "sales_force", "customer", "sales_return", "document", "od_pricing"),
+    "md": ("design_request", "rnd", "purchase_requisition", "purchase_order", "makloon_order", "od_fulfillment", "inspection"),
+    "warehouse_admin": ("wms", "logistics", "inspection", "transfer", "inventory", "sales_return", "goods_receipt"),
+    "sample_admin": ("sample_order",),
+}
+
+
+async def pemegang(meja: str) -> Dict[str, List[str]]:
+    """`{"order.verify": ["Admin Sales", "Manajer", …]}`: nama peran yang memegang tiap izin menurut matriks yang berlaku. Admin tidak
+    disebut karena memegang semuanya. Hanya keterangan di layar; yang menolak tetap pintunya masing-masing."""
+    from dependencies import permission_matrix
+    from role_registry import role_ids, role_label
+    matriks = await permission_matrix()
+    out: Dict[str, List[str]] = {}
+    for peran in role_ids():
+        if peran == "admin":  # tata-letak: memegang semuanya, jadi tidak menolong bila disebut; tidak ada wewenang yang diputuskan di sini
+            continue
+        for modul in MODUL_PEMEGANG.get(meja, ()):
+            for aksi in (matriks.get(peran) or {}).get(modul) or []:
+                out.setdefault(f"{modul}.{aksi}", []).append(role_label(peran))
+    return out
+
+
 def boleh_antrean(meja: str, qid: str, perms: Optional[Dict[str, Any]]) -> bool:
     """Antrean `qid` meja `meja` boleh dikirim ke pemegang `perms`? Tanpa baris tabel = TIDAK (gagal-tertutup)."""
     tabel = QUEUE_PERMISSIONS.get(meja) or {}

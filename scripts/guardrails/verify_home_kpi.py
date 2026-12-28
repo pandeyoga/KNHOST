@@ -145,9 +145,8 @@ EXPECT = {
     "payment_variance": ("ar_receipts", {"status": {"$ne": "void"},
                                          "variance.needs_decision": True,
                                          "variance.decision_id": ""}),
-    "so_verify": ("sales_orders", {"status": {"$in": ["reserved", "waiting_stock"]},
-                                   "verification.status": {"$ne": "verified"},
-                                   "pending_approvals.status": {"$ne": "pending"}}),
+    "so_verify": ("sales_orders", {"status": {"$in": ["reserved", "waiting_stock", "waiting_approval", "approved"]},
+                                   "release.requested": {"$ne": True}, "order_type": {"$ne": "sample"}}),
     # ── FASE D (2026-08-20) — opini kedua untuk antrean PERMINTAAN DESAIN.
     # Yang menunggu keputusan = artwork sudah DISERAHKAN desainer (`delivered`);
     # `revision` TIDAK ikut dihitung karena bola sudah kembali ke desainer, bukan di

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Banknote } from "lucide-react";
 import FormModal from "../../components/FormModal";
+import { useFormDiPanel } from "../../context/FormDiPanelContext";
 import { apiErrorText } from "../../utils/apiError";
 import { formatCurrency } from "../../utils/formatters";
 import { approveSamplePayment } from "./sampleApi";
@@ -15,6 +16,7 @@ import { cekUangMasukSample } from "./samplePayment";
  */
 export default function SamplePaymentApproveDialog({ order, onClose, onDone, onStale, testId = "sample-approve" }) {
   const o = order || {};
+  const panel = useFormDiPanel();
   const ulang = o.sample_payment_status === "reapproval_required";
   const { total, masuk, kurang } = cekUangMasukSample(o);
   const [busy, setBusy] = useState(false);
@@ -41,8 +43,8 @@ export default function SamplePaymentApproveDialog({ order, onClose, onDone, onS
       subtitle={[o.number, pihak].filter(Boolean).join(" · ")} testId={testId} busy={busy} error={err}
       footer={(
         <div className="flex justify-end gap-2">
-          <button type="button" className="secondary-button" onClick={onClose} disabled={busy}>Batal</button>
-          <button type="button" data-testid={`${testId}-submit`}
+          {!panel && <button type="button" className="secondary-button" onClick={onClose} disabled={busy}>Batal</button>}
+          <button type="button" data-kerja-utama data-testid={`${testId}-submit`}
             className={kurang > 0 ? "danger-button whitespace-nowrap" : "primary-button whitespace-nowrap"}
             disabled={busy} onClick={kirim}>
             {busy ? "Memproses…" : kurang > 0 ? "Tetap setujui" : "Setujui pembayaran"}

@@ -1,9 +1,9 @@
 /**
  * MejaGudang — tab pertama Admin Gudang. Atas: yang menunggu keputusannya (barang tidak sesuai, transfer, opname, barang yang ditahan) dan bisa
- * diputuskan langsung di kartunya. Bawah: pekerjaan gudang hari ini dengan jumlahnya, ketuk untuk membuka layarnya.
+ * diputuskan langsung di kartunya. Bawah: antrean Meja Gudang, susunan yang sama dengan komputer (`desks/RoleDesk`): daftar antrean, isinya,
+ * lalu rinciannya; pekerjaan yang butuh memindai dibuka di layar HP-nya.
  */
 import { useState } from "react";
-import { ChevronRight } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { askReason } from "../../../services/confirmService";
 import Button from "../../../components/Button";
@@ -12,18 +12,18 @@ import StatusBadge from "../../../components/StatusBadge";
 import { can } from "../../../config/roles";
 import { apiErrorText } from "../../../utils/apiError";
 import { notifySuccess } from "../../../utils/feedback";
+import { kirimMuatUlang } from "../../../utils/refreshSignal";
+import RoleDesk from "../../desks/RoleDesk";
 import JendelaKendala, { masuk, terhenti, teruskanTerhenti } from "../../manager/JendelaKendala";
 import { putuskanOpname } from "./Opname";
 import { putuskanTransfer } from "./Transfer";
 import { Judul, KartuKerja, Keadaan, useMuat } from "./bagian";
 
-/** Antrean meja → layar HP yang mengerjakannya (`lengkap` = layar bersama). Nama pendek supaya muat satu baris. */
+/** Antrean meja → layar HP yang mengerjakannya (`lengkap` = layar bersama). `cari` = daftarnya disaring nomor dokumennya. */
 const ANTREAN = {
-  inbound: { nama: "Barang yang harus diterima", layar: "inbound" }, outbound: { nama: "Barang yang harus diambil", layar: "outbound" },
-  sj_belum_diangkut: { nama: "Surat jalan belum dikirim", layar: "pengiriman" }, logistik: { nama: "Pengiriman gagal atau belum ditutup", layar: "pengiriman" },
-  retur_terima_qc: { nama: "Retur yang harus diterima atau diperiksa", layar: "terima-retur" }, retur_qc2_menunggu_kiriman: { nama: "Retur menunggu dikirim ke Rancamalang", layar: "kiriman-retur" },
-  retur_qc2_kembalikan: { nama: "Retur ditolak, kembalikan ke pelanggan", lengkap: "returns" }, qc_pesanan: { nama: "Pesanan minta diperiksa mutunya", lengkap: "inspections" },
-  spk: { nama: "Pemeriksaan belum ditugaskan", lengkap: "inspections" },
+  inbound: { layar: "inbound", cari: true }, outbound: { layar: "outbound", cari: true }, sj_belum_diangkut: { layar: "pengiriman", cari: true }, logistik: { layar: "pengiriman" },
+  retur_terima_qc: { layar: "terima-retur" }, retur_qc2_menunggu_kiriman: { layar: "kiriman-retur" }, retur_qc2_kembalikan: { lengkap: "returns" },
+  qc_pesanan: { lengkap: "inspections" }, spk: { lengkap: "inspections" },
 };
 
 /** Lepas atau tolak barang yang ditahan pemeriksa mutu: satu alasan untuk semua roll di satu pemeriksaan. */
@@ -41,12 +41,11 @@ export async function putuskanTahanan(id, lepas) {
 
 export default function MejaGudang({ user, buka, bukaLengkap }) {
   const papan = useMuat("/home/warehouse", { topik: ["transfers", "cycle-count", "inspections", "approvals", "inbound", "outbound"] });
-  const meja = useMuat("/warehouse-admin/desk", { topik: ["wms", "transfers", "cycle-count", "logistics", "sales-returns", "inspections", "inbound"] });
   const [sibuk, setSibuk] = useState("");
   const [galat, setGalat] = useState("");
   const [kendala, setKendala] = useState(null);   // barang tidak sesuai yang sedang diputus
   const perms = user?.permissions;
-  const segarkan = () => Promise.all([papan.muat({ quiet: true }), meja.muat({ quiet: true })]);
+  const segarkan = async () => { kirimMuatUlang(); await papan.muat({ quiet: true }); };   // antrean di bawahnya mendengarkan sinyal yang sama
   const PUTUSAN = {
     // Satu tombol: lanjutannya (terima yang datang, tunggu sisanya, jumlah lain) dipilih di jendelanya.
     wms_escalation: { nama: "Barang tidak sesuai", boleh: can(perms, "wms", "approve"), satu: true, ya: "Putuskan",
@@ -62,38 +61,34 @@ export default function MejaGudang({ user, buka, bukaLengkap }) {
     try { if (await PUTUSAN[r.jenis].putus(r.id, setuju, r)) await segarkan(); }
     catch (e) { setGalat(apiErrorText(e, "Keputusan belum tersimpan.")); } finally { setSibuk(""); }
   };
-  const antre = (meja.data?.queues || []).filter((a) => ANTREAN[a.id] && a.count > 0);
+  const bukaBaris = (row, queue) => {
+    const t = ANTREAN[queue?.id] || {};
+    if (row.ref_type === "warehouse_transfer" || row.ref_type === "cycle_count") buka(row.ref_type === "cycle_count" ? "opname" : "transfer", { ref: { id: row.ref_id } });
+    else if (t.layar) buka(t.layar, t.cari ? { cari: row.number || "" } : { ref: { id: row.ref_id } });
+    else bukaLengkap(t.lengkap || "warehouse-admin-desk");
+  };
+  const putusan = (
+    <section className="space-y-2" data-testid="hp-meja-putusan">
+      <Judul>Menunggu keputusan Anda</Judul>
+      <Keadaan muat={papan} apa="keputusan" jumlah={tunggu.length} kosong="Tidak ada yang menunggu keputusan." testId="hp-meja-papan">
+        {tunggu.map((r) => {
+          const p = PUTUSAN[r.jenis];
+          return (
+            <KartuKerja key={r.id} testId={`hp-meja-${r.id}`} judul={r.rute || r.title} pt={r.entity_id} lencana={<StatusBadge tone="info" label={p.nama} />}
+              keterangan={[r.rute && r.title, r.note, [r.jumlah_roll > 0 && `${r.jumlah_roll} roll`, r.number !== r.id && r.number, r.days_waiting > 0 && `menunggu ${r.days_waiting} hari`].filter(Boolean).join(", ")]}
+              aksi={<>
+                <Button className="btn-touch" onClick={() => p.buka(r)} testId={`hp-meja-lihat-${r.id}`}>Lihat</Button>
+                {p.boleh && !p.satu && <Button jenis="bahaya" className="btn-touch" sibuk={sibuk === `${r.id}-false`} disabled={Boolean(sibuk)} onClick={() => jalan(r, false)} testId={`hp-meja-tolak-${r.id}`}>Tolak</Button>}
+                {p.boleh && <Button jenis="utama" className="btn-touch" sibuk={sibuk === `${r.id}-true`} disabled={Boolean(sibuk)} onClick={() => jalan(r, true)} testId={`hp-meja-setujui-${r.id}`}>{r.tugas && terhenti(r.tugas) ? "Teruskan putusan" : p.ya}</Button>}
+              </>} />);
+        })}
+      </Keadaan>
+    </section>
+  );
   return (
     <div className="space-y-4" data-testid="hp-meja-gudang">
       <ErrorNotice message={galat} onDismiss={() => setGalat("")} testId="hp-meja-galat" />
-      <section className="space-y-2" data-testid="hp-meja-putusan">
-        <Judul>Menunggu keputusan Anda</Judul>
-        <Keadaan muat={papan} apa="keputusan" jumlah={tunggu.length} kosong="Tidak ada yang menunggu keputusan." testId="hp-meja-papan">
-          {tunggu.map((r) => {
-            const p = PUTUSAN[r.jenis];
-            return (
-              <KartuKerja key={r.id} testId={`hp-meja-${r.id}`} judul={r.rute || r.title} pt={r.entity_id} lencana={<StatusBadge tone="info" label={p.nama} />}
-                keterangan={[r.rute && r.title, r.note, [r.jumlah_roll > 0 && `${r.jumlah_roll} roll`, r.number !== r.id && r.number, r.days_waiting > 0 && `menunggu ${r.days_waiting} hari`].filter(Boolean).join(", ")]}
-                aksi={<>
-                  <Button className="btn-touch" onClick={() => p.buka(r)} testId={`hp-meja-lihat-${r.id}`}>Lihat</Button>
-                  {p.boleh && !p.satu && <Button jenis="bahaya" className="btn-touch" sibuk={sibuk === `${r.id}-false`} disabled={Boolean(sibuk)} onClick={() => jalan(r, false)} testId={`hp-meja-tolak-${r.id}`}>Tolak</Button>}
-                  {p.boleh && <Button jenis="utama" className="btn-touch" sibuk={sibuk === `${r.id}-true`} disabled={Boolean(sibuk)} onClick={() => jalan(r, true)} testId={`hp-meja-setujui-${r.id}`}>{r.tugas && terhenti(r.tugas) ? "Teruskan putusan" : p.ya}</Button>}
-                </>} />);
-          })}
-        </Keadaan>
-      </section>
-      <section className="space-y-2" data-testid="hp-meja-antrean">
-        <Judul>Pekerjaan gudang</Judul>
-        <Keadaan muat={meja} apa="pekerjaan" jumlah={antre.length} kosong="Semua pekerjaan gudang sudah selesai." testId="hp-meja-pekerjaan">
-          <div className="m-card px-3">
-            {antre.map((a) => {
-              const t = ANTREAN[a.id];
-              return <button key={a.id} type="button" className="m-list-row m-press min-h-touch w-full text-left" onClick={() => (t.layar ? buka(t.layar) : bukaLengkap(t.lengkap))} data-testid={`hp-meja-antrean-${a.id}`}>
-                <span className="min-w-0 flex-1 kn-hp-info">{t.nama}</span><b className="tabular-nums kn-hp-info">{a.count}</b><ChevronRight size={18} className="shrink-0 text-kn-text-2" aria-hidden="true" /></button>;
-            })}
-          </div>
-        </Keadaan>
-      </section>
+      <RoleDesk desk="warehouse_admin" currentUser={user} bukaBaris={bukaBaris} atas={putusan} />
       {kendala && <JendelaKendala task={kendala} onClose={() => setKendala(null)} onSelesai={() => { setKendala(null); segarkan(); }} />}
     </div>
   );

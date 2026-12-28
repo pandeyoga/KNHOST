@@ -95,12 +95,12 @@ function barisGudang(row, queueId, perms) {
       return { ...row, action_kind: "approve_transfer",
         ...(tolak ? { _moreActions: [...(row._moreActions || []), { label: "Tolak", row: { ...row, action: "Tolak", action_kind: "reject_transfer" } }] } : {}) };
     }
-    return tolak ? { ...row, action: "Tolak", action_kind: "reject_transfer" } : undefined;
+    return tolak ? { ...row, action: "Tolak", action_kind: "reject_transfer" } : { ...row, _butuh: { izin: [["transfer", "approve"]], mati: true } };
   }
   // `POST /logistics/deliveries` — `logistics.manage` (backend/routers/logistics.py:236-238). Tanpa izin → `open`
   // (baris `shipment`: pindah ke Logistik dengan pencarian nomor SJ), bukan dialog yang berujung 403.
   if (row.action_kind === "create_delivery") {
-    return can(perms, "logistics", "manage") ? row : { ...row, action_kind: "open" };
+    return can(perms, "logistics", "manage") ? row : { ...row, action_kind: "open", _butuh: { izin: [["logistics", "manage"]], mati: true } };
   }
   // `GET /logistics/deliveries/{id}` — `logistics.view` (logistics.py:251). Aksi di dalam rincian dijaga server dan
   // diatur `canManage`/`canUpdate` (rumus `LogisticsView.jsx:41-44`) di RoleDesk.
@@ -109,9 +109,8 @@ function barisGudang(row, queueId, perms) {
   }
   // `POST /inspections/{id}/assign` — `inspection.assign` (backend/routers/inspections.py:236); membaca SPK
   // (`GET /inspections/{id}`, `/inspections/meta`) butuh salah satu izin lihat `_VIEW_ANY` (inspections.py:57).
-  if (queueId === "spk" && row.ref_type === "inspection" && can(perms, "inspection", "assign")
-      && bisaLihatSpk(perms)) {
-    return { ...row, action_kind: "assign_inspection" };
+  if (queueId === "spk" && row.ref_type === "inspection" && bisaLihatSpk(perms)) {
+    return can(perms, "inspection", "assign") ? { ...row, action_kind: "assign_inspection" } : { ...row, _butuh: { izin: [["inspection", "assign"]], mati: true } };
   }
   // GQ-1 — pesanan yang menunggu hasil QC: SPK-nya sudah ada, dibuka di jendela yang sama (petugas, hasil per roll).
   if (queueId === "qc_pesanan" && row.inspection_id && bisaLihatSpk(perms)) return { ...row, action_kind: "assign_inspection" };
@@ -129,7 +128,8 @@ function barisRoleDesk(row, queueId, desk, perms) {
   // `POST /inspections` — `inspection.create` (backend/routers/inspections.py:221); hanya Meja Gudang. Tanpa izin →
   // pindah layar ke QC & Inspeksi (`rowLink`, `link_view: "inspections"`).
   if (row.action_kind === "create_qc_spk") {
-    return desk === "warehouse_admin" && can(perms, "inspection", "create") ? row : { ...row, action_kind: "open" };
+    return desk === "warehouse_admin" && can(perms, "inspection", "create") ? row
+      : { ...row, action_kind: "open", _butuh: { izin: [["inspection", "create"]], mati: true } };
   }
   if (desk === "me" && LIHAT_SALES.includes(queueId)) return { ...row, action_kind: "view" };
   // Permintaan desain: Meja MD `desain`, Meja Saya desainer `desain_saya` (aksi "Kerjakan"). `desain_bebas` ("Ambil") TETAP
@@ -152,6 +152,9 @@ function barisRoleDesk(row, queueId, desk, perms) {
       ? [{ label: "Tolak", row: { ...row, action: "Tolak", action_kind: "reject_pr" } }] : [];
     return { ...row, action: "Setujui", action_kind: "approve_pr", _moreActions: [...(row._moreActions || []), ...tolak] };
   }
+  if (desk === "md" && queueId === "pr" && row.badge === "menunggu persetujuan" && !can(perms, "purchase_requisition", "approve")) {
+    return { ...row, _butuh: { izin: [["purchase_requisition", "approve"]], kerja: "Persetujuan permintaan ini" } };
+  }
   // Izin = `CAN_DECIDE` dialog = pemeriksaan server:
   //  · SO   `POST /sales-orders/{id}/approvals/{aid}/decide` — `order.approve` (backend/routers/so_approvals.py:302);
   //         `approval_id` hanya dikirim bila langkahnya milik pelaku (`role_desk_service._so_approval_id`);
@@ -166,6 +169,7 @@ function barisRoleDesk(row, queueId, desk, perms) {
     const item = approvalItemOf(row, queueId);
     const boleh = typeof row.can_decide === "boolean" ? row.can_decide : !!item && can(perms, ...CAN_DECIDE[item.kind]);
     if (item && boleh) return { ...row, action_kind: "decide_approval" };
+    if (item && !can(perms, ...CAN_DECIDE[item.kind])) return { ...row, _butuh: { izin: [CAN_DECIDE[item.kind]], mati: desk !== "me" } };
   }
   return row;
 }
@@ -193,7 +197,7 @@ const NAMA_KERJA = {
     "disetujui · belum direalisasi": { nama: "Buat PO", izin: ["purchase_order", "create"] },
     lihat: "Lihat permintaan",
   },
-  makloon_tanpa_po: { lihat: "Buat PO bahan" },
+  makloon_tanpa_po: { "PO bahan belum dibuat": { nama: "Buat PO bahan", izin: ["makloon_order", "create"] }, lihat: "Lihat order" },
   makloon_jalan: { lihat: "Lihat SPK" },
   makloon_tenggat: { lihat: "Tindak lanjuti" },
   makloon_faktur: { lihat: "Lihat tagihan" },
@@ -209,8 +213,8 @@ export function namaKerja(row, queueId, perms) {
   const kamus = NAMA_KERJA[queueId];
   if (!kamus || !POLOS.includes(row.action)) return row;
   const khusus = kamus[row.badge];
-  const nama = khusus && can(perms, ...khusus.izin) ? khusus.nama : kamus.lihat;
-  return { ...row, action: nama };
+  if (khusus && can(perms, ...khusus.izin)) return { ...row, action: khusus.nama };
+  return { ...row, action: kamus.lihat, ...(khusus ? { _butuh: { izin: [khusus.izin], kerja: `"${khusus.nama}"` } } : {}) };
 }
 
 /** Antrean server → antrean meja (baris ditukar aksinya menurut izin). `desk` = kunci meja `RoleDesk`. */

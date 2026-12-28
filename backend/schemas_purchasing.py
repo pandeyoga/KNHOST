@@ -192,6 +192,7 @@ class BlanketCloseRequest(BaseModel):
 # ─── Procurement Schemas (Fase 3 — Supplier Master + Pengelolaan Kas) ─────────
 
 class SupplierCreate(BaseModel):
+    sama_dengan: str = ""                 # VP-2 — id pemasok di buku PT lain yang perusahaannya sama: identitas dan kode singkatnya dipakai bersama
     name: str
     npwp: str = ""
     pic_name: str = ""

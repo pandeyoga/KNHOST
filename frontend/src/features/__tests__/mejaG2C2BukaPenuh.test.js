@@ -83,7 +83,7 @@ async function mejaAdminSales(role) {
 
 test("Meja Admin Sales: peran yang tidak bisa membuka layar Pesanan tidak mendapat 'Buka layar penuh'", async () => {
   await mejaAdminSales("peran_tanpa_menu");
-  expect(q("desk-detail")).not.toBeNull();
+  expect(q("desk-kerja")).not.toBeNull();
   expect(q("desk-detail-open-full")).toBeNull();
 });
 

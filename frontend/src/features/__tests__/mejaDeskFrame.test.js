@@ -12,10 +12,10 @@ import RoleDesk from "../desks/RoleDesk";
 import SampleAdminDesk from "../samples/SampleAdminDesk";
 import { PageHelpProvider, PageHelpButton, usePageHelp } from "../../context/PageHelpContext";
 import { MUAT_ULANG_EVENT, kirimMuatUlang } from "../../utils/refreshSignal";
-import { orderDeskQueues, splitPantau, PANTAU_QUEUE_IDS } from "../sales_admin/deskQueueOrder";
-import { DESK_GRID_CLASS } from "../desks/DeskFrame";
+import { splitPantau } from "../sales_admin/deskQueueOrder";
 import { HUB_TABS, PAGE_META } from "../../config/navigationConfig";
 
+const { aksi, pilih } = require("../../../jest/meja");
 const mockGet = jest.fn();
 const mockPost = jest.fn();
 const mockToast = jest.fn();
@@ -69,15 +69,17 @@ afterEach(async () => {
   sessionStorage.clear();
 });
 
-const DESK = { queues: [
-  { id: "perlu_verifikasi", label: "Perlu diperiksa", count: 0, rows: [] },
-  { id: "siap_dikonfirmasi", label: "Ditahan", count: 1, oldest_age_days: 2, rows: [
+// Urutan dan kelompoknya dari server (`services/kelompok_antrean.py`); layar tidak menyusun ulang.
+const KELOMPOK = [{ id: "barang", nama: "Menahan barang" }, { id: "uang", nama: "Menahan uang" }, { id: "lain", nama: "Lainnya" }];
+const DESK = { kelompok: KELOMPOK, queues: [
+  { id: "perlu_verifikasi", label: "Perlu diperiksa", kelompok: "barang", count: 0, rows: [] },
+  { id: "siap_dikonfirmasi", label: "Ditahan", kelompok: "barang", count: 1, oldest_age_days: 2, rows: [
     { ref_type: "sales_order", ref_id: "so7", number: "SO-7", title: "Toko T", value: 1, age_days: 2,
       action: "Lepas ke gudang", action_kind: "release", entity_id: "ent_ksc", order_lines: [] }] },
-  { id: "jatuh_tempo", label: "Jatuh tempo", count: 1, oldest_age_days: 9, rows: [
+  { id: "jatuh_tempo", label: "Jatuh tempo", kelompok: "uang", count: 1, oldest_age_days: 9, rows: [
     { ref_type: "sales_order", ref_id: "so9", number: "SO-9", title: "Toko J", value: 5, age_days: 9, age_kind: "overdue",
       action: "Follow-up", action_kind: "open", entity_id: "ent_ksc" }] },
-  { id: "menunggu_manajer", label: "Menunggu manajer", count: 0, rows: [] }],
+  { id: "menunggu_manajer", label: "Menunggu manajer", kelompok: "pantau", count: 0, rows: [] }],
   not_my_desk: ["Faktur Pajak keluaran", "Pencatatan uang masuk (kwitansi AR)"] };
 const USER = { permissions: { order: ["view", "confirm"] } };
 
@@ -107,14 +109,16 @@ test("? halaman: dilepas saat meja dilepas; di luar provider tidak berbuat apa-a
   expect(q("page-help")).toBeNull();
 });
 
-test("urutan kartu: berisi paling mendesak dulu, lalu kosong; grid tidak meregang; menunggu_manajer hanya di Pantau", async () => {
+test("urutan antrean dari server, berkelompok; yang kosong diringkas di bawah; menunggu_manajer hanya di Pantau", async () => {
   routeGet({ "/sales-admin/desk": DESK });
   await mount(<SalesAdminDesk currentUser={USER} onOpenDocument={() => {}} />);
   const ids = [...document.body.querySelectorAll('[data-testid^="desk-queue-"]')].map((e) => e.getAttribute("data-testid"));
-  expect(ids).toEqual(["desk-queue-jatuh_tempo", "desk-queue-siap_dikonfirmasi", "desk-queue-perlu_verifikasi"]);
-  // G7-L7: antrean berisi tetap di grid yang tidak meregang; yang kosong dilipat jadi satu kotak di bawahnya.
-  expect(q("desk-queue-jatuh_tempo").parentElement.className).toContain("items-start");
-  expect(q("desk-kosong").textContent).toContain("Sudah bersih (");
+  // U13 (pemilik, 28 Des): yang menahan barang di atas yang menahan uang, walau yang menahan uang lebih tua.
+  expect(ids).toEqual(["desk-queue-siap_dikonfirmasi", "desk-queue-jatuh_tempo"]);
+  const daftar = teks(q("desk-antrean"));
+  expect(daftar.indexOf("Menahan barang")).toBeLessThan(daftar.indexOf("Menahan uang"));
+  expect(daftar).not.toContain("Lainnya");                             // kelompok tanpa isi tidak digambar
+  expect(q("desk-kosong").textContent).toContain("1 antrean kosong");
   expect(q("so-tracker-stub")).toBeNull();
   await klik("desk-tabs-pantau");
   expect(q("desk-antrean")).toBeNull();                              // hanya panel aktif yang dirender
@@ -126,7 +130,7 @@ test("Pelacak SO di Pantau hanya dengan izin order.view (RoleDesk MD)", async ()
   routeGet({ "/md/desk": { queues: [] } });
   await mount(<RoleDesk desk="md" currentUser={{ permissions: { design_request: ["view"] } }} onOpenDocument={() => {}} />);
   expect(q("md-desk-title")).toBeNull(); expect(q("md-desk-oldest-card")).toBeNull(); expect(q("md-desk-metrics")).toBeNull();
-  expect(teks(q("md-desk-empty"))).toMatch(/untuk PT yang sedang Anda lihat/);
+  expect(teks(q("md-desk-empty"))).toMatch(/Belum ada antrean untuk akun Anda/);
   await klik("md-desk-tabs-pantau");
   expect(q("so-tracker-stub")).toBeNull(); expect(teks(q("md-desk-pantau-empty"))).toContain("Tidak ada pantauan untuk meja ini.");
 });
@@ -199,24 +203,24 @@ test("R4: hub Beranda Keuangan punya tab 'Pantau' tepat sesudah tab meja; router
   expect(fin).toMatch(/tabsInHub/);
 });
 
-test("aksi sukses: toast (bukan bilah puncak) dan hanya kartu terkait dimuat ulang", async () => {
+test("aksi sukses: kabarnya di panel meja (tanpa toast), meja dimuat ulang diam-diam tanpa dikosongkan", async () => {
   let lepasMuat;
   mockGet.mockResolvedValueOnce({ data: DESK }).mockImplementationOnce(() => new Promise((r) => { lepasMuat = r; }));
   mockPost.mockResolvedValue({ data: { released: true, order: { number: "SO-7", status: "confirmed" } } });
   await mount(<SalesAdminDesk currentUser={USER} onOpenDocument={() => {}} />);
-  await klik("desk-action-so7");
+  await aksi("desk", "so7");
   await klik("release-confirm-submit");                               // Task 10 — pratinjau + konfirmasi dulu
   expect(mockPost).toHaveBeenCalledWith("/api/sales-orders/so7/release");
-  expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ title: expect.stringContaining("SO-7") }));
-  expect(q("desk-toast")).toBeNull();
-  expect(q("desk-refreshing-siap_dikonfirmasi")).not.toBeNull();
-  expect(q("desk-refreshing-jatuh_tempo")).toBeNull();
+  expect(mockToast).not.toHaveBeenCalled(); expect(q("desk-toast")).toBeNull();
+  expect(q("desk-loading")).toBeNull();
   expect(q("desk-queue-jatuh_tempo")).not.toBeNull();                 // halaman tidak dikosongkan
-  await act(async () => lepasMuat({ data: DESK }));
-  expect(q("desk-refreshing-siap_dikonfirmasi")).toBeNull();
+  await act(async () => lepasMuat({ data: { ...DESK, queues: DESK.queues.map((x) => (x.id === "siap_dikonfirmasi" ? { ...x, count: 0, rows: [] } : x)) } }));
+  // Antreannya habis: yang berikutnya terbuka sendiri, kabar pekerjaan terakhir tetap terbaca.
+  expect(q("desk-isi").dataset.antrean).toBe("jatuh_tempo");
+  expect(teks(q("desk-kabar"))).toContain("SO-7");
 });
 
-test("Sample: aksi di tempat → toast + kartu terkait dimuat ulang", async () => {
+test("Sample: aksi di tempat → kabar di panel, lalu yang berikutnya", async () => {
   const SD = { queues: [{ id: "bayar_sampel", label: "Bayar", count: 1, oldest_age_days: 1, rows: [
     { ref_type: "sample_order", ref_id: "sos1", number: "SOS-1", title: "Butik", value: 10, age_days: 1,
       action: "Setujui bayar", action_kind: "approve_payment" }] },
@@ -226,15 +230,14 @@ test("Sample: aksi di tempat → toast + kartu terkait dimuat ulang", async () =
   let lepasMuat;
   mockGet.mockResolvedValueOnce({ data: SD }).mockImplementationOnce(() => new Promise((r) => { lepasMuat = r; }));
   mockPost.mockResolvedValue({ data: {} });
-  await mount(<SampleAdminDesk currentUser={{ permissions: { sample_order: ["view"] } }} onOpenDocument={() => {}} />);
-  await klik("sample-desk-action-sos1");
+  await mount(<SampleAdminDesk currentUser={{ permissions: { sample_order: ["view", "approve_payment", "confirm"] } }} onOpenDocument={() => {}} />);
+  await aksi("sample-desk", "sos1");
   await klik("sample-approve-submit");                                // Task 11 — pemeriksaan uang masuk + konfirmasi dulu
   expect(mockPost).toHaveBeenCalledWith("/api/sample-orders/sos1/approve-payment", { note: "" });
-  expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ title: expect.stringContaining("SOS-1") }));
-  expect(q("sample-desk-toast")).toBeNull();
-  expect(q("sample-desk-refreshing-bayar_sampel")).not.toBeNull();
-  expect(q("sample-desk-refreshing-siap_gudang")).toBeNull();
-  await act(async () => lepasMuat({ data: SD }));
+  expect(mockToast).not.toHaveBeenCalled(); expect(q("sample-desk-toast")).toBeNull();
+  await act(async () => lepasMuat({ data: { queues: [{ ...SD.queues[0], count: 0, rows: [] }, SD.queues[1]] } }));
+  expect(teks(q("sample-desk-kerja-nomor"))).toBe("SOS-2");
+  expect(teks(q("sample-desk-kabar"))).toContain("SOS-1");
 });
 
 test("muat ulang global memuat ulang meja", async () => {
@@ -255,7 +258,7 @@ test("RF#4 — tab & gulir pulih sesudah 'Buka layar penuh'; tanpa tanda kembali
   const open = jest.fn();
   await mount(<SalesAdminDesk currentUser={USER} onOpenDocument={open} />);
   await klik("desk-tabs-pantau"); await klik("desk-tabs-antrean");
-  await klik("desk-row-so9"); await klik("desk-detail-open-full");
+  await pilih("desk", "so9"); await klik("desk-detail-open-full");
   expect(open).toHaveBeenCalledWith(expect.objectContaining({ view: "orders", focus_id: "so9" }));
   expect(JSON.parse(sessionStorage.getItem("kn.meja.sales_admin"))).toMatchObject({ scrollY: 640, returnPending: true, tab: "antrean" });
   for (const r of roots) await act(async () => r.unmount()); roots = [];
@@ -280,7 +283,7 @@ test("tab Pantau tersimpan per meja dan pulih saat meja dibuka lagi", async () =
 
 test("Sample: antrean pantau di tab Pantau", async () => {
   routeGet({ "/sample-orders/desk": { queues: [
-    { id: "bayar_sampel", label: "Bayar", count: 0, rows: [] }, { id: "di_gudang", label: "Di gudang", count: 0, rows: [] }] } });
+    { id: "bayar_sampel", label: "Bayar", kelompok: "uang", count: 0, rows: [] }, { id: "di_gudang", label: "Di gudang", kelompok: "pantau", count: 0, rows: [] }] } });
   await mount(<SampleAdminDesk currentUser={{ permissions: { sample_order: ["view"] } }} onOpenDocument={() => {}} />);
   expect(q("sample-desk-queue-di_gudang")).toBeNull();
   expect(q("sample-desk-title")).toBeNull(); expect(q("sample-desk-metrics")).toBeNull();
@@ -289,22 +292,18 @@ test("Sample: antrean pantau di tab Pantau", async () => {
   expect(q("so-tracker-stub")).toBeNull();                            // tanpa izin order.view
 });
 
-test("memuat awal: empat kartu kerangka di grid meja", async () => {
+test("memuat awal: kerangka daftar antrean dan isinya, bukan halaman kosong", async () => {
   mockGet.mockImplementation(() => new Promise(() => {}));
   await mount(<SalesAdminDesk currentUser={USER} onOpenDocument={() => {}} />);
   expect(q("desk-loading")).not.toBeNull();
-  expect(q("desk-loading").className).toBe(DESK_GRID_CLASS);
-  expect(q("desk-loading").querySelectorAll('[data-testid^="desk-skeleton-"]')).toHaveLength(4);
+  expect(q("desk-loading").querySelectorAll('[class*="skeleton"], [aria-busy="true"], [class*="animate-pulse"]').length).toBeGreaterThan(0);
+  expect(q("desk-semua-kosong")).toBeNull();                          // sedang memuat ≠ antrean kosong
 });
 
-test("orderDeskQueues & splitPantau: urutan dan pemisahan murni", () => {
-  const qs = [{ id: "a", count: 0 }, { id: "b", count: 1, oldest_age_days: 1 }, { id: "c", count: 2, oldest_age_days: 5 },
-    { id: "di_gudang", count: 3 }, { id: "selesai", count: 0 }];
-  expect(orderDeskQueues(qs).map((x) => x.id)).toEqual(["c", "b", "di_gudang", "a", "selesai"]);
-  expect(orderDeskQueues(null)).toEqual([]);
-  expect(PANTAU_QUEUE_IDS).toEqual({ sales_admin: ["menunggu_manajer"], sample_admin: ["di_gudang", "kirim_ambil", "selesai"] });
-  const s = splitPantau(qs, "sample_admin");
-  expect(s.antrean.map((x) => x.id)).toEqual(["a", "b", "c"]);
-  expect(s.pantau.map((x) => x.id)).toEqual(["di_gudang", "selesai"]);
-  expect(splitPantau(qs, "md").pantau).toEqual([]);
+test("splitPantau: pemisahan menurut kelompok dari server, urutan server dijaga", () => {
+  const qs = [{ id: "c", kelompok: "barang" }, { id: "di_gudang", kelompok: "pantau" }, { id: "b", kelompok: "uang" }, { id: "baru" }];
+  const s = splitPantau(qs);
+  expect(s.antrean.map((x) => x.id)).toEqual(["c", "b", "baru"]);       // antrean tanpa kelompok tetap tampil, bukan hilang
+  expect(s.pantau.map((x) => x.id)).toEqual(["di_gudang"]);
+  expect(splitPantau(null)).toEqual({ antrean: [], pantau: [] });
 });

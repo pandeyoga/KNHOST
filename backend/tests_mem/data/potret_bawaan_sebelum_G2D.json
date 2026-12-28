@@ -119,7 +119,8 @@
   },
   "ui": {
    "show_coming_soon": true,
-   "coming_soon_collapsed": true
+   "coming_soon_collapsed": true,
+   "menu_produksi_sendiri": false
   },
   "role_home": {
    "admin": "admin",

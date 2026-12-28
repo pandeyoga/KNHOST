@@ -118,7 +118,8 @@ test("RoleDesk: satu dokumen hanya sekali", async () => {
     { id: "so_acc", label: "ACC", count: 1, rows: [{ ref_type: "sales_order", ref_id: "so_1", number: "SO-1", title: "Toko", age_days: 0, action: "Putuskan" }] }] } });
   await mount(<RoleDesk desk="me" currentUser={{ permissions: {} }} onOpenDocument={() => {}} />);
   expect(document.body.querySelectorAll('[data-testid="my-desk-row-so_1"]')).toHaveLength(1);
-  // G7-L7: antrean yang jadi kosong dilipat ke kotak "Sudah bersih", tidak lagi kartu besar berangka 0.
-  expect(q("my-desk-kosong").contains(q("my-desk-queue-giliran_saya"))).toBe(true);
-  expect(q("my-desk-queue-so_acc").className).toContain("sm:h-[444px]");
+  // T-08: antrean yang jadi kosong diringkas di bawah daftar antrean, bukan baris berangka 0.
+  expect(q("my-desk-queue-so_acc").getAttribute("aria-current")).toBe("true");
+  expect(q("my-desk-queue-giliran_saya")).toBeNull();
+  expect(q("my-desk-kosong").textContent).toContain("1 antrean kosong");
 });

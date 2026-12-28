@@ -8,14 +8,24 @@
  * warna itu), lalu akhiran grade — SELALU ada, termasuk A (`-A`, `-B`, `-BS`; P-14 pemilik 24 Des 2026). Kode lama
  * tanpa akhiran (dibuat sebelum 24 Des) tetap dibaca grade A oleh server. Pratinjau varian di sini memakai aturan yang
  * sama dengan penyusun server (`kode_produk_service.kode_varian`); nomor pasti saat disimpan.
+ *
+ * VP-1 (28 Des 2026) — artikel yang pemasoknya di varian berkode pendek `KF-WV26000001`; kode variannya tetap lengkap.
  */
 import axios, { API } from "../../services/apiClient";
-
-/** Kode artikel format baru, juga bentuk tersamarnya untuk peran tanpa hak lihat asal/pemasok (`KF-WV26000001-•-•••`). */
-const ARTIKEL_BARU_RE = /^[A-Z]{2}-[A-Z]{2}\d{8}-(?:[LI]|•)-(?:[A-Z0-9]{3}|•••)$/;
+import { ARTIKEL_PENDEK_RE, ARTIKEL_RE, nomorWarnaDariKode } from "../../utils/polaKode";
 
 /** Induk berkode baru? (induk format lama `KNWVN0012`, `TMP-…` tetap berperilaku lama sampai diganti kodenya). */
-export const isIndukKodeBaru = (tpl) => ARTIKEL_BARU_RE.test(String(tpl?.sku_prefix || "").trim());
+export const isIndukKodeBaru = (tpl) => ARTIKEL_RE.test(String(tpl?.sku_prefix || "").trim());
+
+/** VP-1 — varian artikel ini dibedakan juga oleh pemasoknya? Daftar `pemasok` tidak dikirim ke yang tidak boleh melihatnya,
+ *  jadi kode pendeknya ikut menjadi tanda. */
+export const pemasokDiVarian = (tpl) => Array.isArray(tpl?.pemasok) || ARTIKEL_PENDEK_RE.test(String(tpl?.sku_prefix || "").trim());
+
+/** Sebutan pemasok satu varian: namanya, atau "Versi 2" bagi yang tidak boleh melihat pemasok. "" = artikelnya hanya punya satu. */
+export function sebutanPemasok(tpl, v) {
+  const versi = new Set((tpl?.variants || []).map((x) => x.versi_pemasok).filter(Boolean));
+  return versi.size > 1 && v?.versi_pemasok ? (v.supplier || `Versi ${v.versi_pemasok}`) : "";
+}
 
 /** R-14 — induk berkode baru hanya memakai atribut Warna dan Grade. */
 export const SUMBU_KODE_BARU = ["color", "grade"];
@@ -23,28 +33,27 @@ export const SUMBU_KODE_BARU = ["color", "grade"];
 export const ASAL_PILIHAN = [{ value: "lokal", label: "Lokal (L)" }, { value: "impor", label: "Impor (I)" }];
 export const asalLabel = (v) => ({ lokal: "Lokal", impor: "Impor" })[String(v || "").toLowerCase()] || "—";
 
-/** Kode varian: `KF-WV26000001-L-ABC` + 2 + "B" → `KF-WV26000001-L-ABC-002-B`; grade A / kosong → `…-002-A` (P-14). */
-export function kodeVarian(artikel, nomor, grade = "A") {
+/** Kode varian: `KF-WV26000001-L-ABC` + 2 + "B" → `KF-WV26000001-L-ABC-002-B`; grade A / kosong → `…-002-A` (P-14).
+ *  Artikel berkode pendek menyebut pemasok variannya: `{ asal: "lokal", kode: "ABC" }`. */
+export function kodeVarian(artikel, nomor, grade = "A", pemasok = null) {
   const g = String(grade || "").trim().toUpperCase() || "A";
-  return `${artikel}-${String(nomor).padStart(3, "0")}-${g}`;
-}
-
-function nomorDariSku(artikel, sku) {
-  const m = String(sku || "").slice(String(artikel || "").length).match(/^-(\d{3})(?:-|$)/);
-  return m ? Number(m[1]) : 0;
+  const milik = pemasok ? `-${pemasok.asal === "impor" ? "I" : pemasok.asal === "lokal" ? "L" : "?"}-${pemasok.kode || "???"}` : "";
+  return `${artikel}${milik}-${String(nomor).padStart(3, "0")}-${g}`;
 }
 
 /**
  * Pratinjau kode varian untuk `baris` = `[{ warna: kodePilihanWarna | "", grade: labelGrade }]` (urutan = urutan
  * dibuat). Warna yang sudah punya varian memakai nomornya; warna baru mendapat nomor sesudah nomor terakhir induk
- * (`nomor_warna_terakhir` / nomor varian terbesar), urut kemunculan. Nomor tidak pernah dipakai ulang.
+ * (`nomor_warna_terakhir` / nomor varian terbesar), urut kemunculan. Nomor tidak pernah dipakai ulang. Satu nomor = satu
+ * warna untuk semua pemasok; `pemasok` = pemasok varian yang akan dibuat di artikel berkode pendek (VP-1).
  */
-export function pratinjauKodeVarian(template, baris) {
+export function pratinjauKodeVarian(template, baris, pemasok = null) {
   const artikel = template?.sku_prefix || "";
+  const milik = ARTIKEL_PENDEK_RE.test(artikel) ? pemasok || {} : null;
   const terpakai = new Map();
   let akhir = Number(template?.nomor_warna_terakhir || 0);
   for (const v of template?.variants || []) {
-    const n = Number(v.nomor_warna) || nomorDariSku(artikel, v.sku);
+    const n = Number(v.nomor_warna) || nomorWarnaDariKode(artikel, v.sku);
     if (!n) continue;
     const k = String(v.variant_options?.color ?? "");
     if (!terpakai.has(k)) terpakai.set(k, n);
@@ -53,12 +62,17 @@ export function pratinjauKodeVarian(template, baris) {
   return (baris || []).map((b) => {
     const k = String(b.warna ?? "");
     if (!terpakai.has(k)) { akhir += 1; terpakai.set(k, akhir); }
-    return kodeVarian(artikel, terpakai.get(k), b.grade || "A");
+    return kodeVarian(artikel, terpakai.get(k), b.grade || "A", milik);
   });
 }
 
-/** Kunci pilihan varian (sama dengan kunci kombinasi server `_kunci_opsi`): `{color: "MRH", grade: "B"}` → teks. */
-export const kunciPilihan = (opsi) => JSON.stringify(Object.keys(opsi || {}).sort().map((k) => [k, String(opsi[k])]));
+/** Kunci pilihan varian (sama dengan kunci kombinasi server `_kunci_opsi`): `{color: "MRH", grade: "B"}` → teks. Pemasoknya
+ *  (VP-1) tidak ikut: varian dibandingkan sesudah disaring menurut pemasok (`varianMilik`). */
+export const kunciPilihan = (opsi) => JSON.stringify(Object.keys(opsi || {}).filter((k) => k !== "supplier").sort().map((k) => [k, String(opsi[k])]));
+
+/** VP-1 — varian artikel yang sudah ada dari pemasok yang dipilih (`identitas`); artikel lama: semua varian. */
+export const varianMilik = (tpl, identitas) => (tpl?.variants || [])
+  .filter((v) => !pemasokDiVarian(tpl) || !identitas || !v.variant_options?.supplier || v.variant_options.supplier === identitas);
 
 export const kodeApi = {
   /** `{kode, lengkap, kurang: [{bagian, pesan}]}` — tidak mengonsumsi nomor urut. */
@@ -67,7 +81,7 @@ export const kodeApi = {
   konteksPt: () => axios.get(`${API}/auth/context`).then((r) => r.data),
   /** KODE P-10 — pemasok dari SEMUA PT yang boleh dibaca, SATU baris per identitas (salinan pemasok grup → wakil di buku
    *  PT `pt` bila ada), tiap baris ber-`identitas`. Dipakai pemilih pemasok induk artikel & tautan mitra makloon. */
-  pemasokPerIdentitas: (pt) => axios.get(`${API}/suppliers`, { params: { per_identitas: true, pt: pt || "" } })
+  pemasokPerIdentitas: (pt, denganAsal = false) => axios.get(`${API}/suppliers`, { params: { per_identitas: true, pt: pt || "", ...(denganAsal ? { asal: true } : {}) } })
     .then((r) => (Array.isArray(r.data) ? r.data : r.data?.items || [])),
 };
 

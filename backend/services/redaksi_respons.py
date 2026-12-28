@@ -89,6 +89,8 @@ async def terapkan(data: Any, s: Samaran) -> Any:
         data = fv.redact(data, s.atribut)
         if "supplier" in s.atribut and path.startswith(nama_pemasok.JALUR):   # G2-D — nama di dalam teks
             data = nama_pemasok.samarkan(data, await nama_pemasok.pola())
+        if "supplier" in s.atribut and path.startswith(fv.JALUR_TANPA_ID_PEMASOK):
+            data = fv.tanpa_id_pemasok(data)
     if s.nominal:
         data = nominal.samarkan_jalur(data, s.jenis, s.nominal, path=path)
     if s.hpp:

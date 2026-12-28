@@ -73,7 +73,7 @@ PAGAR_DI_KODE: Dict[Tuple[str, str], Pagar] = {
         _MANIFEST, _MANIFEST_CARI, "bar manifest (satu-satunya bar dokumen layar Logistik) hanya bila can(document.view)",
         salah_satu(("document", "view"))),
     **{("my-desk", p): Pagar(
-        _RDA, 'return desk === "warehouse_admin" && can(perms, "inspection", "create") ? row : { ...row, action_kind: "open" };',
+        _RDA, 'return desk === "warehouse_admin" && can(perms, "inspection", "create") ? row',
         "Buat SPK QC di tempat hanya Meja Gudang (desk warehouse_admin); di Meja Saya tidak pernah dipanggil (struktural)")
        for p in ("/inspections/meta", "/inspections/meta/ref-docs", "/inspections/queue/qc-tasks")},
     ("my-desk", "/desks/so-tracker"): Pagar(_RD, 'const tracker = can(perms, "order", "view") && (',
@@ -105,7 +105,7 @@ PAGAR_DI_KODE: Dict[Tuple[str, str], Pagar] = {
     ("hr-employees", "/users"): Pagar("features/hr/EmployeesView.jsx", 'can(currentUser?.permissions, "user", "view")',
                                       "dipagari can(user.view) (K-SDM-01)", salah_satu(("user", "view"))),
     **{("inventory-board", p): Pagar("features/inventory/InventoryStatusBoard.jsx",
-                                     'const canRequest = can(currentUser?.permissions || {}, "internal_request", "create")',
+                                     'const bolehMinta = can(currentUser?.permissions || {}, "internal_request", "create")',
                                      "modal 'Minta dari PT lain' hanya bila can(internal_request.create)",
                                      salah_satu(("internal_request", "create")))
        for p in ("/internal-requests", "/internal-requests/meta")},
@@ -181,7 +181,7 @@ PAGAR_DI_KODE.update({
 })
 for _p in ("/inspections/meta", "/inspections/meta/ref-docs", "/inspections/queue/qc-tasks"):
     PAGAR_DI_KODE[("warehouse-admin-desk", _p)] = Pagar(
-        _RDA, 'return desk === "warehouse_admin" && can(perms, "inspection", "create") ? row : { ...row, action_kind: "open" };',
+        _RDA, 'return desk === "warehouse_admin" && can(perms, "inspection", "create") ? row',
         "Buat SPK QC di tempat (Meja Gudang) hanya bila can(inspection.create)", salah_satu(("inspection", "create")))
 PAGAR_DI_KODE[("warehouse-admin-desk", "/return-dispositions/summary")] = Pagar(
     _RD, 'enabled: Boolean(cfg.returns) && (can(perms, "sales_return", "view") || can(perms, "interco", "view")),',

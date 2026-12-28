@@ -153,7 +153,7 @@ def _meja(kunci: Tuple[Any, ...]) -> _Meja:
 
 
 async def susun(actor: Dict[str, Any], perms: Dict[str, Any], scope: Dict[str, Any], ids: List[str], tab: str,
-                muat_meja: Optional[PemuatMeja] = None, *, tunggu_meja: bool = False) -> Dict[str, Any]:
+                muat_meja: Optional[PemuatMeja] = None, *, tunggu_meja: bool = False, lokasi: str = "") -> Dict[str, Any]:
     """`muat_meja` = pemuat meja kerja peran ini (`{view, judul, queues}`), dijalankan bersamaan; gagalnya dilaporkan di `catatan`.
     Meja yang belum selesai sesudah `SABAR_MEJA` ditandai `meja_menyusul` (isinya yang terakhir diketahui, bila ada): layar meminta
     lagi dengan `tunggu_meja`."""
@@ -166,7 +166,7 @@ async def susun(actor: Dict[str, Any], perms: Dict[str, Any], scope: Dict[str, A
         if not muat_meja or tab != GILIRAN:
             return {}
         try:
-            isi, menyusul = await _meja((actor.get("id"), actor.get("role"), repr(scope), tuple(ids))).muat(
+            isi, menyusul = await _meja((actor.get("id"), actor.get("role"), repr(scope), tuple(ids), lokasi)).muat(
                 muat_meja, None if tunggu_meja else SABAR_MEJA)
             return isi
         except Exception as exc:  # noqa: BLE001 — daftar lainnya tetap tampil; pemakai diberi tahu bagian yang kurang

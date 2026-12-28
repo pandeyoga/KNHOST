@@ -10,7 +10,7 @@ import StatusBadge from "../../components/StatusBadge";
 const LIFECYCLE = { produksi: ["Produksi", "success"], sampling: ["Sampling", "warning"], konsep: ["Konsep", "neutral"], arsip: ["Arsip", "neutral"] };
 
 /** Kartu varian bergambar untuk daftar "Kombinasi varian". */
-export const VariantCard = ({ variant: v, active, stock, onSelect }) => {
+export const VariantCard = ({ variant: v, active, stock, onSelect, pemasok = "" }) => {
   const approved = (v.media || []).filter(m => m.status === "approved" && !m.deleted);
   const cover = approved.find(m => m.id === v.cover_media_id) || approved[0];
   const src = cover ? mediaUrl(cover.url) : v.image;
@@ -24,6 +24,7 @@ export const VariantCard = ({ variant: v, active, stock, onSelect }) => {
       {v.color_ref && <ProductColorChip product={v} compact className="mt-0.5" />}
       {v.exclusive_customer_id && <span className="mt-0.5 inline-flex w-fit items-center gap-1 rounded-full bg-kn-warning-text px-1.5 py-px text-fs-12 font-bold text-white" data-testid={`catalog-customer-exclusive-${v.id}`}><Lock size={9} /> Eksklusif: {v.exclusive_customer_name || "pelanggan OD"}</span>}
       <strong>{variantLabel(v)}</strong>
+      {pemasok && <span data-testid={`catalog-variant-pemasok-${v.id}`} className="text-fs-12 text-kn-text-2">{pemasok}</span>}
       <span className="variant-card-meta">
         <b>{formatCurrency(v.price)}</b>
         <StatusBadge tone={lcTone} label={lcLabel} />
