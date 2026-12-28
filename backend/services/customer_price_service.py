@@ -454,7 +454,7 @@ async def list_records(scope: Dict[str, Any], customer_id: Optional[str] = None,
     if status:
         q["status"] = status
     rows = await db[COLL].find(q, {"_id": 0}).sort(
-        [("product_id", 1), ("valid_from", -1)]).to_list(5000)
+        [("product_id", 1), ("valid_from", -1)]).to_list(None)
     return [decorate(safe_doc(r)) for r in rows]
 
 

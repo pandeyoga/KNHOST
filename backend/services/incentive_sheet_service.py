@@ -449,7 +449,7 @@ async def adjustable_lines(entity_id: str, sales_id: str) -> Dict[str, Any]:
     cur = db.incentive_sheets.find({"entity_id": entity_id, "status": {"$in": list(DISAHKAN)},
                                     "lines.sales_id": sales_id},
                                    {"_id": 0, "id": 1, "number": 1, "status": 1, "pay_period": 1, "lines": 1}
-                                   ).sort("created_at", -1).limit(200)
+                                   ).sort("created_at", -1)
     async for s in cur:
         for x in s.get("lines") or []:
             if x.get("sales_id") != sales_id or x.get("is_adjustment"):

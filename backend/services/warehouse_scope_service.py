@@ -208,7 +208,7 @@ async def stock_owners(warehouse_id: str) -> Dict[str, Dict[str, Any]]:
                     "status": {"$in": list(OCCUPYING_ROLL_STATUSES)}}},
         {"$group": {"_id": "$owner_entity_id", "rolls": {"$sum": 1},
                     "qty": {"$sum": "$length_remaining"}}},
-    ]).to_list(200)
+    ]).to_list(None)
     for r in roll_rows:
         eid = r.get("_id") or ""
         out.setdefault(eid, {"entity_id": eid, "rolls": 0, "qty": 0.0, "balances": 0, "qty_by_unit": {}})
@@ -218,7 +218,7 @@ async def stock_owners(warehouse_id: str) -> Dict[str, Dict[str, Any]]:
     unit_rows = await db.inventory_rolls.aggregate([
         {"$match": {"warehouse_id": warehouse_id, "status": {"$in": list(OCCUPYING_ROLL_STATUSES)}}},
         {"$group": {"_id": {"o": "$owner_entity_id", "u": "$unit"}, "qty": {"$sum": "$length_remaining"}}},
-    ]).to_list(500)
+    ]).to_list(None)
     for r in unit_rows:
         eid = (r.get("_id") or {}).get("o") or ""
         unit = (r.get("_id") or {}).get("u") or "meter"
@@ -228,7 +228,7 @@ async def stock_owners(warehouse_id: str) -> Dict[str, Dict[str, Any]]:
         {"$match": {"warehouse_id": warehouse_id, "on_hand_qty": {"$gt": 0}}},
         {"$group": {"_id": "$owner_entity_id", "n": {"$sum": 1},
                     "qty": {"$sum": "$on_hand_qty"}}},
-    ]).to_list(200)
+    ]).to_list(None)
     for r in bal_rows:
         eid = r.get("_id") or ""
         out.setdefault(eid, {"entity_id": eid, "rolls": 0, "qty": 0.0, "balances": 0, "qty_by_unit": {}})

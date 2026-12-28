@@ -50,7 +50,7 @@ async def so_options(source_warehouse_id: str, allowed: List[str]) -> List[Dict[
     if allowed:
         q["owner_entity_id"] = {"$in": allowed}
     rows = await db.inventory_rolls.aggregate([
-        {"$match": q}, {"$group": {"_id": "$reserved_ref.id", "rolls": {"$sum": 1}}}]).to_list(500)
+        {"$match": q}, {"$group": {"_id": "$reserved_ref.id", "rolls": {"$sum": 1}}}]).to_list(None)
     out = []
     for r in rows:
         so = await db.sales_orders.find_one({"id": r["_id"]}, {"_id": 0, "id": 1, "number": 1, "customer_name": 1,

@@ -239,7 +239,7 @@ async def list_budgets(scope: Optional[Dict[str, Any]], year: Optional[int] = No
     if dimension:
         q["dimension"] = dimension
     return await db.budgets.find(q, {"_id": 0}).sort(
-        [("year", -1), ("dimension", 1), ("key", 1), ("month", 1)]).to_list(5000)
+        [("year", -1), ("dimension", 1), ("key", 1), ("month", 1)]).to_list(None)
 
 
 async def resolve_key(dimension: str, key: str, entity_id: str = "") -> Tuple[str, str]:

@@ -56,8 +56,6 @@ BATAS_BARIS = 500        # batas `baris` per permintaan (muat ulang diam membaca
 PITA_SELISIH = 5         # selisih buku terbesar yang disebut satu per satu di layar; sisanya dijumlah
 MUTASI_SEDIKIT = 5000    # cakupan bermutasi ≤ ini: urutan barangnya dihitung sekaligus
 BATAS_CARI_ROLL = 500    # roll yang cocok dengan kata cari (lebih → peringatan `CARI_TERPOTONG`)
-BATAS_LOT = 200          # kode lot ERP yang cocok dengan saringan lot (teks label / kode lama → lot ERP)
-BATAS_LOT_ROLL = 2000    # roll yang mutasinya tidak menyebut lot (lebih → sisanya tetap "tanpa lot")
 PER = ("produk", "gudang", "lot")
 ARAH = ("masuk", "keluar", "pindah", "non_fisik")
 #: KODE Task 7 — jenis pindah varian grade: saldo produk berpindah, bukan barang masuk/keluar gudang.
@@ -268,7 +266,7 @@ _INDEKS_BARANG = {"inventory_movements": {"product_id": 1, "warehouse_id": 1, "t
                   "inventory_rolls": {"product_id": 1, "warehouse_id": 1, "owner_entity_id": 1, "status": 1}}
 
 
-async def _agregasi(koleksi: str, pipe: List[Dict[str, Any]], f: Saringan, n: int) -> List[Dict[str, Any]]:
+async def _agregasi(koleksi: str, pipe: List[Dict[str, Any]], f: Saringan, n: Optional[int]) -> List[Dict[str, Any]]:
     """Agregasi laporan. Sehalaman barang (`f.produk`) = dibaca lewat indeks barang: tanpa petunjuk itu database kerap memilih
     indeks PT lalu memindai seluruh mutasi PT untuk 25 barang. Indeksnya belum ada → dibaca biasa."""
     if f.produk is not None:
@@ -315,7 +313,7 @@ async def _lot_dari_roll(f: Saringan, q: Dict[str, Any]) -> None:
     ids = [r["_id"] for r in await _agregasi("inventory_movements", [
         {"$match": {"$and": [q, {"lot": {"$in": ["", None]}, "roll_id": {"$nin": ["", None]},
                                  "movement_type": {"$nin": nol}}]}},
-        {"$group": {"_id": "$roll_id"}}, {"$limit": BATAS_LOT_ROLL}], f, BATAS_LOT_ROLL)]
+        {"$group": {"_id": "$roll_id"}}], f, None)]
     f.lot_roll = {r["id"]: r["lot"] async for r in db.inventory_rolls.find(
         {"id": {"$in": ids}, "lot": {"$nin": ["", None]}}, {"_id": 0, "id": 1, "lot": 1})} if ids else {}
 
@@ -336,7 +334,7 @@ async def _kode_lot(ctx: Any, f: Saringan) -> List[str]:
     if f.product_id:
         q["$and"].append({"product_id": f.product_id})
     kode = [teks]
-    async for d in db.inventory_lots.find(q, {"_id": 0, "lot_number": 1}).limit(BATAS_LOT):
+    async for d in db.inventory_lots.find(q, {"_id": 0, "lot_number": 1}):
         if d.get("lot_number") and d["lot_number"] not in kode:
             kode.append(d["lot_number"])
     f.lot_kode = kode
@@ -358,7 +356,7 @@ async def label_lot(kode: List[str], ctx: Any = None, entity_id: str = "",
         q["owner_entity_id"] = {"$in": sorted({p for p in pemilik or [] if p})}
     out: Dict[str, str] = {}
     async for d in db.inventory_lots.find(q, {"_id": 0, "lot_number": 1, "dye_lot": 1, "supplier_lot": 1,
-                                              "legacy_lot_codes": 1}).limit(len(kode) * 4 + 10):
+                                              "legacy_lot_codes": 1}):
         no = d.get("lot_number") or ""
         teks = next((str(t).strip() for t in [d.get("dye_lot"), d.get("supplier_lot"), *(d.get("legacy_lot_codes") or [])]
                      if t and str(t).strip() and str(t).strip() != no), "")
@@ -528,7 +526,7 @@ async def _jenis_asing(q: Dict[str, Any], f: Saringan) -> List[Dict[str, Any]]:
             _tahap_tanggal(f.dari, f.sampai),
             {"$match": {"_ssd": False, "_j": {"$nin": list(mc.MOVEMENT_TYPES)}}},
             {"$group": {"_id": {"j": "$_j", "p": _teks("$product_id")}, "n": {"$sum": 1}}}]
-    return await db.inventory_movements.aggregate(pipe, allowDiskUse=True).to_list(1000)
+    return await db.inventory_movements.aggregate(pipe, allowDiskUse=True).to_list(None)
 
 
 def _peringatan_jenis(asing: List[Dict[str, Any]], prods: Dict[str, Any]) -> List[Dict[str, Any]]:

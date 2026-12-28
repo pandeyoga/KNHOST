@@ -288,7 +288,7 @@ async def _compute_impact(lines: List[Dict[str, Any]], amap: Dict[str, Dict[str,
 
 
 async def list_eliminations() -> List[Dict[str, Any]]:
-    return await db.intercompany_eliminations.find({}, {"_id": 0}).sort("effective_date", -1).to_list(1000)
+    return await db.intercompany_eliminations.find({}, {"_id": 0}).sort("effective_date", -1).to_list(None)
 
 
 async def create_elimination(data: Dict[str, Any], actor: Dict[str, Any]) -> Dict[str, Any]:

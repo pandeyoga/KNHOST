@@ -1000,7 +1000,7 @@ async def on_delivered(so_id: str) -> None:
 async def desk_rows(scope: Dict[str, Any]) -> Dict[str, List[Dict[str, Any]]]:
     """Antrean OD untuk Meja Admin Sales: menunggu ACC pelanggan · perlu kunci harga · siap dikirim."""
     rows = await db.special_orders.find({**scope, "status": {"$in": ["confirmed", "approved", "in_production", "ready"]}, "request_types.0": {"$exists": True}},
-                                        {"_id": 0}).sort("updated_at", -1).to_list(300)
+                                        {"_id": 0}).sort("updated_at", -1).to_list(None)
     out: Dict[str, List[Dict[str, Any]]] = {"acc_pelanggan": [], "kunci_harga": [], "siap_kirim": []}
     from services import special_order_nilai as sn
     for od in await sn.pasang(rows):

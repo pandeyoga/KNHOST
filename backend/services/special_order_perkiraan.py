@@ -86,7 +86,7 @@ async def _muat(od: Dict[str, Any]) -> Dict[str, Any]:
     so = od.get("linked_sales_order_id") or ""
 
     async def ambil(koleksi: str, q: Dict[str, Any], n: int = 60) -> List[Dict[str, Any]]:
-        return await db[koleksi].find(q, {"_id": 0}).sort("created_at", 1).to_list(n)
+        return await db[koleksi].find(q, {"_id": 0}).sort("created_at", 1).to_list(None)
     return {
         "ful": ful,
         "dsr": await ambil("design_requests", {"id": {"$in": sorted(x for x in req_ids if x)}}),

@@ -226,7 +226,7 @@ async def list_cash_advances(ctx: EntityContext, entity_id: Optional[str] = None
                              actor: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
     """Daftar PD + bidang turunan Kas & Bank 4 (`_hiasi`: pemegang, tenggat LPJ, boleh diajukan)."""
     q = await cash_advance_query(ctx, entity_id, status)
-    rows = await db[CA_COLL].find(q, {"_id": 0}).sort("created_at", -1).to_list(1000)
+    rows = await db[CA_COLL].find(q, {"_id": 0}).sort("created_at", -1).to_list(None)
     return await _hiasi(rows, actor, list(ctx.allowed_entity_ids or []))
 
 

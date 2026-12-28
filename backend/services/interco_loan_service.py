@@ -83,8 +83,8 @@ async def get_one(loan_id: str) -> Optional[Dict[str, Any]]:
     return await get_pair(doc["pair_id"]) if doc else None
 
 
-async def list_loans(query: Dict[str, Any], limit: int = 300) -> List[Dict[str, Any]]:
-    rows = await db[COLL].find(query, {"_id": 0}).sort("created_at", -1).to_list(limit)
+async def list_loans(query: Dict[str, Any]) -> List[Dict[str, Any]]:
+    rows = await db[COLL].find(query, {"_id": 0}).sort("created_at", -1).to_list(None)
     return [safe_doc(r) for r in rows]
 
 

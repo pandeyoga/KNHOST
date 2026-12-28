@@ -169,7 +169,7 @@ async def _efek_lain(collection: str, doc: Dict[str, Any], since: str, sudah: se
         if coll in sudah:
             continue
         kena = []
-        async for d in db[coll].find({waktu: {"$gte": since, "$lte": sampai}}, {"_id": 0}).limit(2000):
+        async for d in db[coll].find({waktu: {"$gte": since, "$lte": sampai}}, {"_id": 0}):
             isi = json.dumps(d, default=str)
             if not (coll == collection and d.get("id") == doc["id"]) and any(f'"{k}' in isi for k in kunci):
                 kena.append(d.get("number") or d.get("roll_no") or d.get("po_number") or d.get("id"))

@@ -118,7 +118,7 @@ async def get_effective_special_price(
         # dua kali; harga langganannya sudah dipakai resolver customer_price_service.
         q["$or"] = [{"customer_price_id": {"$exists": False}}, {"customer_price_id": ""},
                     {"customer_price_id": None}]
-    rows = await db.price_approvals.find(q, {"_id": 0}).sort("decided_at", -1).to_list(50)
+    rows = await db.price_approvals.find(q, {"_id": 0}).sort("decided_at", -1).to_list(None)
     now = now_iso()
     for r in rows:
         # P16d (COMM-03) — harga khusus lingkup PESANAN hanya milik SO asalnya (harga barisnya

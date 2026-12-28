@@ -1398,7 +1398,7 @@ async def list_payslips(scope: Dict[str, Any], period: Optional[str] = None,
         q["period"] = period
     if employee_id:
         q["employee_id"] = employee_id
-    rows = await db.hr_payslips.find(q, {"_id": 0}).sort("period", -1).to_list(2000)
+    rows = await db.hr_payslips.find(q, {"_id": 0}).sort("period", -1).to_list(None)
     return [safe_doc(r) for r in rows]
 
 

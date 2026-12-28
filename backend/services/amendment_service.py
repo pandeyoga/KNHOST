@@ -1468,7 +1468,7 @@ async def _notify_approvers(amd: Dict[str, Any]) -> None:
 
 
 # ── Query ────────────────────────────────────────────────────────────────────
-async def list_amendments(flt: Dict[str, Any], limit: int = 200) -> List[Dict[str, Any]]:
+async def list_amendments(flt: Dict[str, Any], limit: Optional[int] = 200) -> List[Dict[str, Any]]:
     rows = await db[AMD_COLL].find(flt, {"_id": 0}).sort("proposed_at", -1).to_list(limit)
     return [safe_doc(r) for r in rows]
 

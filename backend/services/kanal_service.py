@@ -76,7 +76,7 @@ async def daftar_saya(actor: Dict[str, Any], scope: Dict[str, Any]) -> List[Dict
     """Kanal yang saya ikuti, yang ada pesan barunya di atas. `belum_dibaca` = ada pesan orang lain sesudah terakhir dibuka."""
     baca = {b["ruang_id"]: b["at"] async for b in db.kerja_baca.find({"user_id": actor["id"]}, {"_id": 0, "ruang_id": 1, "at": 1})}
     out = []
-    async for k in db.kerja_kanal.find({**scope, "arsip": False}, {"_id": 0}).sort([("pesan_terakhir_at", -1), ("nama", 1)]).limit(200):
+    async for k in db.kerja_kanal.find({**scope, "arsip": False}, {"_id": 0}).sort([("pesan_terakhir_at", -1), ("nama", 1)]):
         if await anggota(actor, k):
             out.append({**k, "cakupan_label": CAKUPAN[k["cakupan"]],
                         "belum_dibaca": str(k.get("pesan_terakhir_at") or "") > baca.get(k["id"], "")})

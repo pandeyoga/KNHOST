@@ -195,7 +195,7 @@ async def list_boms(scope: Optional[Dict[str, Any]], status: Optional[str] = Non
     if output_product_id:
         q["output_product_id"] = output_product_id
     return await db.mfg_boms.find(q, {"_id": 0}).sort([("output_sku", 1), ("is_primary", -1), ("version", -1),
-                                                       ("created_at", -1)]).to_list(2000)
+                                                       ("created_at", -1)]).to_list(None)
 
 
 async def get_bom(bom_id: str, scope: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:

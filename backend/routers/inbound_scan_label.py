@@ -316,7 +316,7 @@ async def scan_label_stats(request: Request, supplier_id: str = "") -> List[Dict
                     "flagged": {"$sum": {"$cond": [{"$eq": ["$label_variance.flagged", True]}, 1, 0]}},
                     "confirmed": {"$sum": {"$cond": [{"$eq": ["$measure_confirmed", True]}, 1, 0]}}}},
         {"$sort": {"total": -1}},
-    ]).to_list(200)
+    ]).to_list(None)
     return [{"supplier_id": r["_id"].get("supplier_id", ""), "supplier_name": r["_id"].get("supplier_name", ""),
              "total_rolls": r["total"], "manual_override": r["manual"],
              "manual_pct": round(r["manual"] / r["total"] * 100, 1) if r["total"] else 0,

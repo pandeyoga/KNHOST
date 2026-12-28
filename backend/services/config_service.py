@@ -349,7 +349,7 @@ async def approval_pool(doc_type: str, entity_id: Optional[str] = None) -> Dict[
     berubah); layar memakai fungsi yang sama. KP-T4 memakainya sebagai sumber migrasi tabel kebijakan."""
     rules = await db.approval_rules.find(
         {"doc_type": doc_type, "active": True}, {"_id": 0}
-    ).sort("sort", 1).to_list(200)
+    ).sort("sort", 1).to_list(None)
     scoped = [r for r in rules if r.get("entity_id") == entity_id] if entity_id else []
     group = [r for r in rules if r.get("entity_id") in (None, "all")]
     if scoped:

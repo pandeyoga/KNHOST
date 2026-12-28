@@ -660,7 +660,7 @@ async def post_print_job(payload: PrintJobPayload, request: Request) -> Dict[str
     from services import location_scope
     if await location_scope.warehouse_ids_for(actor) is not None:
         whs = sorted({r.get("warehouse_id") or "" async for r in db.inventory_rolls.find(
-            {"id": {"$in": list(dict.fromkeys(payload.roll_ids))[:2000]}}, {"_id": 0, "warehouse_id": 1})})
+            {"id": {"$in": list(dict.fromkeys(payload.roll_ids))}}, {"_id": 0, "warehouse_id": 1})})
         for wh in whs:
             await location_scope.assert_warehouse(actor, wh, "membuat job cetak label di gudang ini")
     # G1-B — printer tujuan boleh di gudang mana pun (tidak dibatasi lokasi tugas); printer mati = label menunggu

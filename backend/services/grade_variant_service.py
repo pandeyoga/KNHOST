@@ -170,7 +170,7 @@ async def _cari_saudara(prod: Dict[str, Any], tpl: Optional[Dict[str, Any]], gra
         if k not in ("grade", "color"):
             q[f"variant_options.{k}"] = v
     warna = _kode_warna(prod, tpl)   # warna saudara WAJIB sama (varian lama tanpa kode pilihan warna ikut dibandingkan)
-    async for c in db.products.find(q, {"_id": 0}).limit(50):
+    async for c in db.products.find(q, {"_id": 0}):
         if _kode_warna(c, tpl) == warna:
             return c
     return None
