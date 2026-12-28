@@ -264,7 +264,9 @@ async def _tuntaskan_ajukan(ret: Dict[str, Any], n: Dict[str, Any]) -> Dict[str,
             await db.purchase_returns.delete_one({"id": ret["id"], "status": "pending_approval", "saga_lock.token": ret["saga_lock"]["token"]})
         else:
             await _prds.transition(ret["id"], "submit_batal", "draft", actor_name=n["actor"], note=str(exc)[:300], frm=["pending_approval"])
-        return {"batal": str(exc)}
+        # returnya tidak jadi ada (atau kembali draf): jangan menyuruh membatalkan retur bernomor yang tidak bisa dicari
+        sebab = str(exc).replace(f" untuk retur {ret.get('number', '')}. {_pegang.SARAN}", ". Lepas dulu dari dokumen itu, atau keluarkan rollnya dari retur ini.")
+        return {"batal": f"Retur belum {'dibuat' if n['gagal'] == 'hapus' else 'diajukan'}. {sebab}"}
     await _taut_asal(ret)
     return {}
 

@@ -434,7 +434,8 @@ async def test_roll_retur_beli_ditahan_sejak_diajukan(db, d):
     assert ((await satu(db, a["id"]))["status"], (await satu(db, a["id"]))["supplier_return_ref"]["id"]) == ("quarantine", ret["id"])
     assert await galat(rol.reserve_specific_rolls([{"roll_id": a["id"], "take_qty": 0}], {"type": "sales_order", "id": "so_x"}, pid))
     n = await db.purchase_returns.count_documents({})
-    assert ret["number"] in await galat(prs.create_purchase_return(isi([b["id"], a["id"]]), created_by="uji"))
+    pesan_ = await galat(prs.create_purchase_return(isi([b["id"], a["id"]]), created_by="uji"))
+    assert pesan_ == f"Retur belum dibuat. Roll {a['roll_no']} (sudah dipegang retur {ret['number']}) tidak bisa ditahan. Lepas dulu dari dokumen itu, atau keluarkan rollnya dari retur ini.", pesan_
     assert await db.purchase_returns.count_documents({}) == n and (await satu(db, b["id"]))["status"] == "available", "semua atau tidak sama sekali"
     await prs.reject_purchase_return(ret["id"], "Kepala", "Pemasok menolak")
     kini = await satu(db, a["id"])
