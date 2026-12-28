@@ -611,7 +611,7 @@ def _ev_muat(roll: Dict[str, Any], rj: _Rujukan):
     # DS-FR4 (K-RFID-12) — pengecualian yang ditolak ERP dihitung roll asing (hasil tidak bersih).
     ex += f" · {lc['rejected_exclusion_count']} pengecualian ditolak ERP" if lc.get("rejected_exclusion_count") else ""
     return [_ev(lc.get("checked_at"), "loading",
-                f"Cek muat: {'cocok' if lc.get('result') == 'clean' else 'ada selisih'}{ex} "
+                f"Cek muat: {'BERSIH' if lc.get('result') == 'clean' else 'ADA SELISIH'}{ex} "
                 f"({lc.get('matched')}/{lc.get('expected')})", doc_number=rj.nomor(key))]
 
 
