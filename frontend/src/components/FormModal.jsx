@@ -5,7 +5,7 @@ import { overlayDismiss } from "@/utils/overlayDismiss";
 import { useEscapeClose } from "@/utils/escapeLayers";
 import { useZLapis } from "@/utils/lapisan";
 import { isianBeda, rekamIsian } from "@/utils/isianBerubah";
-import { askConfirm } from "@/services/confirmService";
+import { daftarPenjaga, tanyaBuang } from "@/utils/penjagaIsian";
 import BentrokIsian from "@/components/BentrokIsian";
 import { JendelaBiasa, useFormDiPanel } from "@/context/FormDiPanelContext";
 
@@ -51,7 +51,8 @@ import { JendelaBiasa, useFormDiPanel } from "@/context/FormDiPanelContext";
  * orang lain, kaki form menyebut siapa dan kapan, dengan pilihan memakai nilai terbaru atau tetap isian sendiri.
  *
  * DI PANEL MEJA PERAN (`context/FormDiPanelContext`) — form yang sama digambar di tempat, tanpa latar dan tanpa kepala jendela;
- * tombol dan galatnya di kaki panel, dan tombol Batal tidak digambar (pindah pekerjaan = meninggalkan form).
+ * tombol dan galatnya di kaki panel, dan tombol Batal tidak digambar (pindah pekerjaan = meninggalkan form). Pertanyaannya sama, dan berlaku
+ * untuk semua jalan keluar dari halamannya (`utils/penjagaIsian`).
  *
  * Fase 3 · P1 (L-03/L-04) — di layar ≤640 px pop-up ini LAYAR PENUH (tinggi 100dvh, kepala & kaki tetap,
  * badan bergulir; grid `sm:grid-cols-*` tanpa kolom dasar → 1 kolom). Isian TIDAK diringkas (keputusan
@@ -102,18 +103,18 @@ export default function FormModal({
     if (sibuk || bertanya.current) return false;
     if (!berisi()) { jalan?.(); return true; }
     bertanya.current = true;
-    askConfirm({
-      title: "Buang isian?", message: "Isian di form ini belum disimpan.", confirmLabel: "Buang isian",
-      cancelLabel: "Lanjut mengisi", danger: true, testId: "buang-isian",
-    }).then((ya) => { bertanya.current = false; if (ya) state.current.onClose?.(); });
+    tanyaBuang().then((ya) => { bertanya.current = false; if (ya) state.current.onClose?.(); });
     return false;
   }, [berisi]);
-  const jaga = panel?.jaga;
-  useEffect(() => (open && jaga ? jaga({ berisi, sibuk: () => state.current.busy }) : undefined), [open, jaga, berisi]);
+  // Di panel form ini bisa ditinggalkan lewat menu, tab, atau pekerjaan lain: semuanya bertanya lewat `utils/penjagaIsian`.
+  const penjaga = useRef(null);
+  if (!penjaga.current) penjaga.current = { berisi, sibuk: () => state.current.busy };
+  const diPanel = open && !!panel;
+  useEffect(() => (diPanel ? daftarPenjaga(penjaga.current) : undefined), [diPanel]);
 
   // Potret awal mengikuti isian yang datang belakangan (data dimuat, nilai bawaan) selama pengguna belum menyentuh form.
   const potret = () => { if (!disentuh.current) asal.current = rekamIsian(cardRef.current); };
-  const sentuh = () => { disentuh.current = true; };
+  const sentuh = () => { disentuh.current = true; if (panel) daftarPenjaga(penjaga.current); };
   // Pilihan di daftar ber-portal (KNSelect, tanggal) naik lewat pohon React, bukan DOM → ditangkap di sini juga.
   const tekan = (e) => {
     if (e.target?.closest?.(".kn-modal-head, .kn-modal-foot")) return;

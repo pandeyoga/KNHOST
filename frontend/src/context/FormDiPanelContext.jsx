@@ -4,9 +4,9 @@
  * Form, pemeriksaan, dan pintu simpannya tetap satu: komponen dialognya sama persis dengan yang dibuka dari layar lain, hanya
  * bingkainya yang berbeda. Isinya mengalir di badan panel; tombol dan galatnya pindah ke kaki panel (`kaki`, `galat` = elemen tujuan).
  *
- *   <FormDiPanelContext.Provider value={{ kaki, galat, jaga }}><VerifyOrderDialog … /></FormDiPanelContext.Provider>
+ *   <FormDiPanelContext.Provider value={{ kaki, galat }}><VerifyOrderDialog … /></FormDiPanelContext.Provider>
  *
- * `jaga(fn)` = form mendaftarkan cara mengetahui apakah isiannya sudah diisi; panel bertanya "Buang isian?" sebelum pindah pekerjaan.
+ * Isian yang belum disimpan dijaga `utils/penjagaIsian`: form mendaftarkan dirinya, dan semua jalan keluar bertanya "Buang isian?" lewat sana.
  * `rapat` = isi form mengatur jarak tepinya sendiri (bagian bergaris selebar panel).
  * Jendela yang dibuka DARI form itu (mis. harga internal) dibungkus `JendelaBiasa` supaya tetap menjadi jendela.
  */

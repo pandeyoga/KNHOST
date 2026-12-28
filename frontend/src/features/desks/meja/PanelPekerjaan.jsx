@@ -5,10 +5,12 @@
  * `form` = dialog kerja yang sama dengan layar lain (`FormModal`), digambar di tempat lewat `FormDiPanelContext`; tombol dan galatnya
  * tampil di kaki panel. Tanpa `form`: rincian baris (`IsiRincian`) dan tombol aksi mejanya.
  * `aksi.selalu` = tombol meja tetap digambar walau ada `form` (unduh semua dokumen: isinya panel dokumen, bukan form bertombol).
+ * `terkunci` = kalimat simpanan yang baru berhasil: isinya dilepas sampai data barunya tiba. `hilang` = barisnya sudah tidak ada di antrean karena
+ * sebab lain: isinya tetap terbaca, tombolnya mati (satu `fieldset` untuk tombol form mana pun), dan tombol utamanya "Lanjut".
  * Orang yang tidak berhak tetap melihat isinya; tombolnya mati dan `berhak` menyebut siapa yang bisa mengerjakannya.
  */
-import { useCallback, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, CheckCircle2, ChevronLeft, ChevronRight, ExternalLink, Info } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ArrowLeft, ArrowRight, CheckCircle2, ChevronLeft, ChevronRight, ExternalLink, Info, Loader2 } from "lucide-react";
 import Button, { IconButton } from "../../../components/Button";
 import StatusBadge from "../../../components/StatusBadge";
 import { FormDiPanelContext } from "../../../context/FormDiPanelContext";
@@ -29,14 +31,13 @@ const SEJAJAR = "[&_dl:not([data-testid$=totals])>div]:!grid [&_dl:not([data-tes
 export const LencanaBaris = ({ badge, testId }) => (badge ? <StatusBadge status={badge} tone={NADA[badgeGroup(badge)]} label={badgeLabel(badge)} testId={testId} /> : null);
 
 export default function PanelPekerjaan({
-  row, queue, ke, dari, onGeser, kabar, form, rapat = false, aksi, lain = [], berhak = "", onBukaPenuh, labelPenuh = "Buka layar penuh", jagaRef,
-  currentUser, onAction, onOpenFull, hp = false, onKembali, testPrefix: p,
+  row, queue, urutan = "", bisaMundur, bisaMaju, onGeser, kabar, hilang = false, terkunci = "", form, rapat = false, aksi, lain = [], berhak = "", onBukaPenuh,
+  labelPenuh = "Buka layar penuh", currentUser, onAction, onOpenFull, hp = false, onKembali, testPrefix: p,
 }) {
   const [kaki, setKaki] = useState(null);
   const [galat, setGalat] = useState(null);
-  const badan = useRef(null);
-  const jaga = useCallback((f) => { jagaRef.current = f; return () => { if (jagaRef.current === f) jagaRef.current = null; }; }, [jagaRef]);
-  const nilai = useMemo(() => ({ kaki, galat, jaga, rapat }), [kaki, galat, jaga, rapat]);
+  const nilai = useMemo(() => ({ kaki, galat, rapat }), [kaki, galat, rapat]);
+  const mati = hilang || !!terkunci;
   const adaUmur = (row.age_days !== undefined && row.age_days !== null && row.age_days !== "") || row.age_kind === "overdue";
   const pihak = tanggalBiasa(row.number ? (row._judulUtuh || row.title) : row.subtitle);
   return (
@@ -52,13 +53,17 @@ export default function PanelPekerjaan({
           <p className="kn-modal-subtitle truncate" data-testid={`${p}-kerja-pihak`} title={typeof pihak === "string" ? pihak : undefined}>{pihak}</p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <span className={`kn-pager-info max-[1399px]:hidden ${onKembali ? "sm:max-lg:!inline" : "max-lg:!inline"}`} data-testid={`${p}-kerja-urutan`}>{ke} dari {dari}</span>
-          <IconButton icon={ChevronLeft} kecil={!hp} label="Sebelumnya" testId={`${p}-kerja-sebelum`} disabled={ke <= 1} onClick={() => onGeser(-1)} />
-          <IconButton icon={ChevronRight} kecil={!hp} label="Berikutnya" testId={`${p}-kerja-sesudah`} disabled={ke >= dari} onClick={() => onGeser(1)} />
+          <span className={`kn-pager-info max-[1399px]:hidden ${onKembali ? "sm:max-lg:!inline" : "max-lg:!inline"}`} data-testid={`${p}-kerja-urutan`}>{urutan}</span>
+          <IconButton icon={ChevronLeft} kecil={!hp} label="Sebelumnya" testId={`${p}-kerja-sebelum`} disabled={!bisaMundur} onClick={() => onGeser(-1)} />
+          <IconButton icon={ChevronRight} kecil={!hp} label="Berikutnya" testId={`${p}-kerja-sesudah`} disabled={!bisaMaju} onClick={() => onGeser(1)} />
         </div>
       </header>
-      <div ref={badan} className={hp ? "" : "min-h-0 flex-1 overflow-y-auto"} data-testid={`${p}-kerja-isi`}>
-        {kabar && (
+      <div className={hp ? "" : "min-h-0 flex-1 overflow-y-auto"} data-testid={`${p}-kerja-isi`}>
+        {terkunci ? (
+          <div className="notice-bar success !mx-3.5 !mb-3 mt-3" role="status" data-testid={`${p}-terkunci`}>
+            <Loader2 size={16} className="animate-spin" aria-hidden="true" /><span>{terkunci} Memuat keadaan terbaru…</span>
+          </div>
+        ) : kabar && (
           <div className={`notice-bar ${kabar.nada || "success"} !mx-3.5 !mb-0 mt-3`} role="status" data-testid={`${p}-kabar`}>
             {kabar.nada === "info" ? <Info size={16} aria-hidden="true" /> : <CheckCircle2 size={16} aria-hidden="true" />}<span>{kabar.teks}</span>
           </div>
@@ -66,11 +71,11 @@ export default function PanelPekerjaan({
         {berhak && (
           <div className="notice-bar info !mx-3.5 !mb-0 mt-3" data-testid={`${p}-berhak`}><Info size={16} aria-hidden="true" /><span>{berhak}</span></div>
         )}
-        <div>
+        {!terkunci && <div>
           {form
             ? <FormDiPanelContext.Provider value={nilai}>{form}</FormDiPanelContext.Provider>
             : <Blok className={SEJAJAR}><IsiRincian diPanel row={row} queue={queue} testPrefix={p} currentUser={currentUser} onAction={onAction} onClose={() => {}} onOpenFull={onOpenFull} /></Blok>}
-        </div>
+        </div>}
       </div>
       <footer className={`rt-foot shrink-0 ${hp ? KAKI_HP[onKembali ? "halaman" : "aplikasi"] : ""}`}>
         <div ref={setGalat} className="empty:hidden" />
@@ -81,13 +86,15 @@ export default function PanelPekerjaan({
             </Button>
           )}
           <span className="flex min-w-0 flex-wrap items-center justify-end gap-2 max-sm:flex-1">
-            {lain.map((a, n) => (
-              <Button key={a.label} testId={`${p}-detail-action-${n}`} disabled={a.mati}
+            {!terkunci && lain.map((a, n) => (
+              <Button key={a.label} testId={`${p}-detail-action-${n}`} disabled={a.mati || hilang}
                 className={a.bahaya ? "!text-kn-danger-text" : ""} onClick={a.onClick}>{a.label}</Button>
             ))}
-            {dari > 1 && !hp && <Button testId={`${p}-lewati`} disabled={ke >= dari} onClick={() => onGeser(1)}>Lewati dulu</Button>}
-            <span ref={setKaki} className="contents" />
-            {(!form || aksi?.selalu) && aksi && (
+            {!mati && !hp && (bisaMundur || bisaMaju) && <Button testId={`${p}-lewati`} disabled={!bisaMaju} onClick={() => onGeser(1)}>Lewati dulu</Button>}
+            {/* Tombol form mana pun mati bersama-sama begitu barisnya hilang dari antrean. */}
+            <fieldset ref={setKaki} disabled={mati} className="contents" data-testid={`${p}-kaki-form`} />
+            {hilang && <Button jenis="utama" data-kerja-utama testId={`${p}-lanjut-berikutnya`} onClick={() => onGeser(1)}>Lanjut</Button>}
+            {!mati && (!form || aksi?.selalu) && aksi && (
               <Button jenis="utama" data-kerja-utama sibuk={aksi.sibuk} disabled={aksi.mati} testId={`${p}-detail-action`} onClick={aksi.onClick}>
                 {aksi.label}{aksi.pindah && <ArrowRight size={14} aria-hidden="true" data-testid={`${p}-detail-action-nav`} />}
               </Button>

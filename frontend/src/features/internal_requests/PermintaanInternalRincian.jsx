@@ -73,6 +73,7 @@ export default function PermintaanInternalRincian({ req, canDecide, currentUser,
   const [pickedEntity, setPickedEntity] = useState(req.source_entity_id || "");
   const [submitNow, setSubmitNow] = useState(false);
   const [busy, setBusy] = useState("");
+  const [diubah, setDiubah] = useState(false);   // PT sumber atau cara konfirmasinya sudah dipilih orangnya, bukan bawaan
   const [err, setErr] = useState("");
 
   const isOpen = req.status === "submitted";
@@ -125,7 +126,7 @@ export default function PermintaanInternalRincian({ req, canDecide, currentUser,
   ];
 
   return (
-    <DetailPopup open onClose={onClose} title={req.number} badges={<PinStatus status={req.status} />} testId="pin-detail" maxWidth="max-w-4xl"
+    <DetailPopup open onClose={onClose} title={req.number} badges={<PinStatus status={req.status} />} testId="pin-detail" maxWidth="max-w-4xl" busy={Boolean(busy)} dirty={diubah}
       footer={isOpen && (isOwner || canDecide) ? (<>
         {(!panel || isOwner) && <Button testId="pin-cancel-btn" icon={Ban} disabled={Boolean(busy)} onClick={doCancel}>Batalkan</Button>}
         {canDecide && <Button jenis={panel ? "biasa" : "bahaya"} className={panel ? "!text-kn-danger-text" : ""} testId="pin-reject-btn" icon={panel ? null : XCircle} disabled={Boolean(busy)} onClick={doReject}>Tolak</Button>}
@@ -161,10 +162,10 @@ export default function PermintaanInternalRincian({ req, canDecide, currentUser,
               : candidates.length === 0 ? <EmptyState compact title="Tidak ada PT lain yang bisa dipilih" />
                 : (
                   <div className="divide-y divide-kn-divider rounded-lg border border-kn-divider">
-                    {candidates.map((c) => <PtSumber key={c.entity_id} c={c} dipilih={pickedEntity === c.entity_id} onPilih={() => setPickedEntity(c.entity_id)} satuan={unitOf} />)}
+                    {candidates.map((c) => <PtSumber key={c.entity_id} c={c} dipilih={pickedEntity === c.entity_id} onPilih={() => { setPickedEntity(c.entity_id); setDiubah(true); }} satuan={unitOf} />)}
                   </div>)}
             <label className="mt-2 flex min-h-touch items-center gap-2 text-fs-14">
-              <input type="checkbox" className="h-4 w-4" data-testid="pin-submit-now" checked={submitNow} onChange={(e) => setSubmitNow(e.target.checked)} />
+              <input type="checkbox" className="h-4 w-4" data-testid="pin-submit-now" checked={submitNow} onChange={(e) => { setSubmitNow(e.target.checked); setDiubah(true); }} />
               <span>Langsung konfirmasi transaksinya. Jurnal dan saldo antar-PT dibuat sekarang; di atas batas persetujuan, transaksi menunggu yang berwenang.</span>
             </label>
           </section>

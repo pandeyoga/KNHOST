@@ -49,4 +49,14 @@ async function aksi(p, ref) {
   await act(async () => {});
 }
 
-module.exports = { pilih, aksi, layarSempit, kembali };
+/**
+ * Muat ulang mejanya ditahan: keadaan tepat sesudah sebuah simpanan berhasil, sebelum data barunya tiba.
+ *   const lepaskan = tahanMuat(mockGet, "/sales-admin/desk");  await klik("simpan");  expect(form).toBeNull();  await lepaskan();
+ */
+function tahanMuat(mockGet, alamat) {
+  const asal = mockGet.getMockImplementation(); const tertahan = [];
+  mockGet.mockImplementation((...a) => (String(a[0]).includes(alamat) ? new Promise((r) => { tertahan.push(() => r(asal(...a))); }) : asal(...a)));
+  return async () => { mockGet.mockImplementation(asal); await act(async () => { tertahan.forEach((f) => f()); }); await act(async () => {}); };
+}
+
+module.exports = { tahanMuat, pilih, aksi, layarSempit, kembali };

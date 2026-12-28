@@ -43,6 +43,7 @@ import MejaMemuat from "../desks/meja/MejaMemuat";
 import { susunAksi } from "../desks/meja/aksiMeja";
 import { Blok, Pasangan } from "../desks/meja/bagianKerja";
 import useMeja from "../desks/meja/useMeja";
+import PelangganRingkas from "../desks/PelangganRingkas";
 import { splitPantau } from "./deskQueueOrder";
 import { ageText, releaseMessage, releaseOrder, rowLink, salesAdminDesk, soTrackerLink } from "./workDeskApi";
 
@@ -86,7 +87,7 @@ export default function SalesAdminDesk({ currentUser, selectedEntity = "all", on
   const nav = useAppNav();
   const bolehBuka = (link) => !nav.previewsEnabled || !link?.view || nav.canOpen(link.view);
   const bolehBukaBaris = (row, queue) => !!bukaBaris || bolehBuka(rowLink(row, queue?.id || row?._qid, DESK_KEY));
-  const { data: desk, loading, error, setError, muat, muatDiam, selesai, kabar, onAktif, tick } = useMeja({ ambil: salesAdminDesk, selectedEntity, galatMuat: "Gagal memuat Meja Admin Sales.", topik: TOPIK });
+  const { data: desk, loading, error, setError, muat, muatDiam, selesai, proses, pakai, onAktif, tick } = useMeja({ ambil: salesAdminDesk, selectedEntity, galatMuat: "Gagal memuat Meja Admin Sales.", topik: TOPIK });
   const [busyRef, setBusyRef] = useState("");
   const [tabKe, setTabKe] = useState(0);   // membuka tab Pantau dari keadaan kosong
   // Pelacak pesanan (tab Pantau) memakai dialog yang sama sebagai jendela.
@@ -137,7 +138,12 @@ export default function SalesAdminDesk({ currentUser, selectedEntity = "all", on
       case "decide_internal": return <PermintaanInternalKerja key={row.ref_id} id={row.ref_id} canDecide currentUser={currentUser} onDone={beres} onGagal={basi} />;
       case "mark_reminded": return <CatatDiingatkanDialog {...umum} key={row.ref_id} onDone={beres} onGagal={basi}
         tagihan={{ customer_id: row.customer_id, order_id: row.order_id || row.ref_id, number: row.number, nama: row.title, sisa: row.value, keadaan: ageText(row) }} />;
-      case "assign_sales": return <AssignSalesDialog {...umum} key={row.ref_id} customer={{ id: row.ref_id, name: row.title, entity_id: row.entity_id || "" }} onDone={beres} />;
+      case "assign_sales": return (
+        <>
+          <Blok><PelangganRingkas id={row.ref_id} nama={row.title} kota={row.subtitle} perms={currentUser?.permissions} testPrefix={P} /></Blok>
+          <AssignSalesDialog {...umum} key={row.ref_id} customer={{ id: row.ref_id, name: row.title, entity_id: row.entity_id || "" }} onDone={beres} />
+        </>
+      );
       case "dormancy_decide": return <DormancyDecisionDialog {...umum} key={row.ref_id} onStale={basi} onDone={beres}
         kasus={{ id: row.ref_id, customer_name: row.title, entity_id: row.entity_id, owner_sales_id: row.sales_id, owner_sales_name: row.sales_name,
           days_without_order: row.days_without_order, batas: row.batas }} />;
@@ -182,7 +188,7 @@ export default function SalesAdminDesk({ currentUser, selectedEntity = "all", on
     : !desk ? null
       : split.antrean.length === 0 ? <EmptyState testId={`${P}-empty`} title="Belum ada antrean untuk akun Anda." text="Peran Anda belum diberi izin untuk pekerjaan di meja ini. Minta Admin menambahkannya." />
         : (
-          <MejaKerja deskKey={DESK_KEY} testPrefix={P} queues={split.antrean} kelompok={desk.kelompok} kabar={kabar} isiKerja={isiKerja} aksiBaris={aksiBaris} currentUser={currentUser}
+          <MejaKerja key={selectedEntity} pt={selectedEntity} deskKey={DESK_KEY} testPrefix={P} queues={split.antrean} kelompok={desk.kelompok} proses={proses} onPakai={pakai} isiKerja={isiKerja} aksiBaris={aksiBaris} currentUser={currentUser}
             onAction={jalankan} onOpenFull={openFull} canOpenFull={bolehBukaBaris} onAktif={onAktif} kosong={kosong} />
         );
 

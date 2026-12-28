@@ -91,6 +91,9 @@ const DESKS = {
   },
 };
 
+/** Aksi yang membuka jendela kerja bertahap: satu jendela bisa berisi beberapa simpanan. */
+const BERTAHAP = ["work_design", "work_sample", "open_delivery", "assign_inspection"];
+
 /**
  * `bukaBaris(row, queue)` = aplikasi HP: tujuan "pindah layar" diganti layar HP-nya, juga desain dan sample yang di komputer berupa jendela.
  * G8-B — `muat(params)` mengganti pemuat datanya (gandaan sudah digabung servernya) dan `gambar({ data, queues, loading, onAction, navigate, bolehBukaPenuh, tracker,
@@ -103,7 +106,7 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
   const p = cfg.testPrefix;
   const perms = permsOf(currentUser);
   const { go, canOpen, previewsEnabled } = useAppNav();
-  const { data, loading, error, setError, muat: load, muatDiam, selesai, tandai, kabar, onAktif, tick: tickMeja } = useMeja({ ambil, selectedEntity, galatMuat: `Gagal memuat ${cfg.title}.`, topik: cfg.topik, lintasPt: cfg.lintasPt });
+  const { data, loading, error, setError, muat: load, muatDiam, selesai, proses, pakai, onAktif, tick: tickMeja } = useMeja({ ambil, selectedEntity, galatMuat: `Gagal memuat ${cfg.title}.`, topik: cfg.topik, lintasPt: cfg.lintasPt });
   const [tickSendiri, setTick] = useState(0);
   const tick = tickMeja + tickSendiri;
   const [spk, setSpk] = useState(null);   // { row, meta } — pembuatan SPK QC dari baris "Pesanan minta QC"
@@ -178,6 +181,16 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
     setPrDecide({ item: prApprovalItemOf(row), action, shown, queue });
   }
   const reloadQuiet = () => load({ quiet: true });
+  // Pekerjaan bertahap (desain, sample, pengiriman, SPK) dikerjakan di jendelanya. Ditutup sesudah ada yang berubah = simpanan orang ini: bila
+  // barisnya sudah tidak ada, meja lanjut ke berikutnya; bila masih ada, tetap di sana dengan data baru.
+  const jendela = useRef(null);
+  const berubah = () => { if (jendela.current) jendela.current.berubah = true; reloadQuiet(); };
+  const tutupJendela = () => {
+    const j = jendela.current; jendela.current = null;
+    const nama = j?.row?.number || j?.row?.title || "Pekerjaan";
+    if (!gambar && j?.berubah) selesai(`${nama} selesai.`, j.row, j.queue, { tetap: true, teksTetap: `${nama} diperbarui.` });
+    else reloadQuiet();
+  };
   // ── Meja Gudang (Tugas 5) ───────────────────────────────────────────────────────────────────────────────────────
   /** Galat server → bilah galat meja + muat ulang (dokumen mungkin sudah diputus/berubah orang lain). */
   const gagalGudang = (e, fallback) => {
@@ -255,7 +268,7 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
   /** Aksi baris: satu pilihan per `action_kind` (jenisnya ditukar `roleDeskActions`); selain itu pindah layar. */
   function onAction(shown, queue) {
     const jenis = (shown?._raw || shown)?.action_kind;
-    if (!gambar && ["work_design", "work_sample", "open_delivery", "assign_inspection"].includes(jenis)) tandai(shown, queue);   // dikerjakan bertahap di jendelanya
+    if (BERTAHAP.includes(jenis)) jendela.current = { row: shown, queue, berubah: false };
     if (bukaBaris && ["work_design", "work_sample"].includes(jenis)) { bukaBaris(shown?._raw || shown, queue); return; }
     switch (jenis) {
       case "create_qc_spk": startSpk(shown, queue); break;
@@ -340,7 +353,7 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
     : !data ? atas
       : daftar.length === 0 ? diBawah(<EmptyState testId={`${p}-empty`} title="Belum ada antrean untuk akun Anda." text="Peran Anda belum diberi izin untuk pekerjaan di meja ini. Minta Admin menambahkannya." />)
         : (
-          <MejaKerja deskKey={deskKey} testPrefix={p} queues={daftar} kelompok={data.kelompok} kabar={kabar} isiKerja={isiKerja} aksiBaris={aksiBaris} currentUser={currentUser}
+          <MejaKerja key={selectedEntity} pt={selectedEntity} deskKey={deskKey} testPrefix={p} queues={daftar} kelompok={data.kelompok} proses={proses} onPakai={pakai} isiKerja={isiKerja} aksiBaris={aksiBaris} currentUser={currentUser}
             onAction={onAction} onOpenFull={(row, queue) => navigate(row, queue, { full: true })} canOpenFull={bolehBukaPenuh} onAktif={onAktif}
             kosong={{ teks: cfg.kosong?.teks, lanjut }} atas={atas} />
         );
@@ -391,19 +404,19 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
           onDecideFailed={() => load({ quiet: true })} />
       )}
       {design && (
-        <DetailModal framed onClose={() => { setDesign(null); reloadQuiet(); }} label="Rincian permintaan desain"
+        <DetailModal framed onClose={() => { setDesign(null); tutupJendela(); }} label="Rincian permintaan desain"
           testId="desk-design-modal">
           <DesignRequestDetailPanel doc={design.doc} meta={design.meta}
-            onChanged={(fresh) => { if (fresh) setDesign((d) => ({ ...d, doc: fresh })); reloadQuiet(); }}
-            onClose={() => { setDesign(null); reloadQuiet(); }} />
+            onChanged={(fresh) => { if (fresh) setDesign((d) => ({ ...d, doc: fresh })); berubah(); }}
+            onClose={() => { setDesign(null); tutupJendela(); }} />
         </DetailModal>
       )}
       {sample && (
-        <DetailModal framed onClose={() => { setSample(null); reloadQuiet(); }} label="Rincian sample"
+        <DetailModal framed onClose={() => { setSample(null); tutupJendela(); }} label="Rincian sample"
           testId="desk-sample-modal">
           <SampleDetailPanel key={sample.id} sampleId={sample.id} currentUser={currentUser} types={sample.types}
             onOpenSample={(id) => setSample((s) => ({ ...s, id }))}
-            onClose={() => { setSample(null); reloadQuiet(); }} onChanged={reloadQuiet} />
+            onClose={() => { setSample(null); tutupJendela(); }} onChanged={berubah} />
         </DetailModal>
       )}
       {prDecide && (
@@ -428,10 +441,10 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
           canOpenOrder={can(perms, "order", "view")}
           // G1-fix (Z-I3) — bilah manifest menyaring tombol cetak/kirim/tanda tangan menurut izin pelaku.
           currentUser={currentUser}
-          onClose={() => setGudang(null)} onChanged={() => load({ quiet: true })} />
+          onClose={() => { setGudang(null); tutupJendela(); }} onChanged={berubah} />
       )}
       {gudang?.kind === "spk_assign" && (
-        <DetailModal onClose={() => { setGudang(null); load({ quiet: true }); }} label="Rincian SPK inspeksi"
+        <DetailModal onClose={() => { setGudang(null); tutupJendela(); }} label="Rincian SPK inspeksi"
           size="xl" testId="desk-spk-assign-modal" framed>
           <InspectionDetailPanel doc={gudang.doc} meta={gudang.meta} currentUser={currentUser}
             onChanged={(fresh) => {
@@ -439,9 +452,9 @@ export default function RoleDesk({ desk = "md", currentUser, selectedEntity = "a
               if (fresh?.id) {
                 getInspection(fresh.id).then((d) => { if (d) setGudang((g) => (g?.kind === "spk_assign" ? { ...g, doc: d } : g)); }).catch(() => {});
               }
-              load({ quiet: true });
+              berubah();
             }}
-            onClose={() => { setGudang(null); load({ quiet: true }); }} />
+            onClose={() => { setGudang(null); tutupJendela(); }} />
         </DetailModal>
       )}
     </div>

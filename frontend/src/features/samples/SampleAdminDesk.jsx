@@ -65,7 +65,7 @@ const sampleLink = (row) => ({ view: "sample-orders", nav_id: "sample-orders", f
 export default function SampleAdminDesk({ currentUser, selectedEntity = "all", onOpenDocument }) {
   const perms = currentUser?.permissions || {};
   const nav = useAppNav();
-  const { data, loading, error, setError, muat, muatDiam, selesai, kabar, onAktif, tick } = useMeja({ ambil: sampleDesk, selectedEntity, galatMuat: "Gagal memuat Meja Sample.", topik: TOPIK });
+  const { data, loading, error, setError, muat, muatDiam, selesai, proses, pakai, onAktif, tick } = useMeja({ ambil: sampleDesk, selectedEntity, galatMuat: "Gagal memuat Meja Sample.", topik: TOPIK });
   const [busyRef, setBusyRef] = useState("");
   const open = (link) => { markDeskReturn(DESK_KEY); onOpenDocument?.(link); };
 
@@ -113,7 +113,7 @@ export default function SampleAdminDesk({ currentUser, selectedEntity = "all", o
     : !data ? null
       : split.antrean.length === 0 ? <EmptyState testId={`${P}-empty`} title="Belum ada antrean untuk akun Anda." text="Peran Anda belum diberi izin untuk pekerjaan di meja ini. Minta Admin menambahkannya." />
         : (
-          <MejaKerja deskKey={DESK_KEY} testPrefix={P} queues={split.antrean} kelompok={data.kelompok} kabar={kabar} isiKerja={isiKerja} aksiBaris={aksiBaris} currentUser={currentUser}
+          <MejaKerja key={selectedEntity} pt={selectedEntity} deskKey={DESK_KEY} testPrefix={P} queues={split.antrean} kelompok={data.kelompok} proses={proses} onPakai={pakai} isiKerja={isiKerja} aksiBaris={aksiBaris} currentUser={currentUser}
             onAction={jalankan} onOpenFull={(row) => open(sampleLink(row))} onAktif={onAktif}
             kosong={{ teks: "Tidak ada sample yang menunggu disetujui atau diteruskan ke gudang. Pekerjaan baru muncul di sini sendiri.", lanjut }} />
         );

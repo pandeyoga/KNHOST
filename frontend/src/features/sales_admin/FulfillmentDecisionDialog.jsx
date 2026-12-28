@@ -38,6 +38,7 @@ export default function FulfillmentDecisionDialog({ orderId, orderNumber, custom
   // jawaban diabaikan (tombolnya milik kartu baris).
   const priceReqIntent = useIntentKey("icp-minta");
   const priceReqPending = useRef(new Set());
+  const niat = useIntentKey("rencana-pemenuhan");   // satu rencana = satu Idempotency-Key, juga saat jaringan putus di tengah
 
   // G3 D4-PLAN-04 — error MUAT terpisah dari error EKSEKUSI; refresh tidak menghapus pesan eksekusi.
   const [execError, setExecError] = useState("");
@@ -82,6 +83,8 @@ export default function FulfillmentDecisionDialog({ orderId, orderNumber, custom
     try {
       const body = {
         note,
+        // Angka yang sedang tampil: bila kekurangannya sudah lain di server, rencana ini ditolak, bukan dijalankan dua kali.
+        dilihat: Object.fromEntries(lines.map((ln) => [ln.product_id, { kurang: ln.backorder_qty, direncanakan: ln.planned_qty || 0, keputusan: history.length }])),
         lines: lines.map((ln) => {
           const p = plan[ln.product_id];
           // Trial 22 Okt (E5) — roll pilihan ikut terkirim (stok sendiri: dicadangkan persis; PT lain: roll pilihan untuk gudang penjual).
@@ -90,7 +93,7 @@ export default function FulfillmentDecisionDialog({ orderId, orderNumber, custom
             interco: Object.entries(p.ic).filter(([, q]) => q > 0).map(([entity_id, qty]) => ({ entity_id, qty, roll_ids: (p.icRolls || {})[entity_id] || [] })) };
         }),
       };
-      const res = await fulfillmentPlanDecide(orderId, body);
+      const res = await niat.send(body, (kunci) => fulfillmentPlanDecide(orderId, body, kunci));
       onDecided?.(`${res?.order_number || orderNumber}: ${res?.decision?.summary || "rencana pemenuhan tercatat."}`);
     } catch (e) {
       const done = e?.response?.data?.processed || e?.response?.data?.detail?.processed;

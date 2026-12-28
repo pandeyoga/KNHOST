@@ -10,7 +10,7 @@ Pembagian meja mengikuti keputusan pemilik E8.10b#2: faktur pajak & uang masuk a
 """
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 
 from db import db
@@ -20,6 +20,7 @@ from dependencies import require_any_permission, require_permission, permission_
 from entity_scope import entity_ctx, resolve_list_scope
 from services import owner_scope   # G1-E — PT + cakupan pemilik satu pintu
 from services import fulfillment_decision_service as fds
+from services import simpan_usang
 from services import so_verify_service as verify_svc
 from services import work_desk_service as desks
 from services import desk_queue_access as _dqa   # G2-C2 — pintu meja = salah satu izin antreannya (M43 b)
@@ -204,14 +205,15 @@ async def fulfillment_plan_options(order_id: str, request: Request) -> Dict[str,
 
 
 @router.post("/sales-admin/orders/{order_id}/fulfillment-plan")
-async def fulfillment_plan_decide(order_id: str, payload: FulfillmentPlanIn, request: Request) -> Dict[str, Any]:
+async def fulfillment_plan_decide(order_id: str, payload: FulfillmentPlanIn, request: Request,
+                                  dilihat: Optional[Dict[str, Any]] = Depends(simpan_usang.penanda)) -> Dict[str, Any]:
     from services import fulfillment_plan_service as fps
     actor = await require_permission(request, "order", "confirm")
     await _order_in_scope(request, order_id)
     if any(ln.interco for ln in payload.lines):
         await _assert_may_choose_source(actor)
     try:
-        res = await fps.decide_plan(order_id, [ln.model_dump() for ln in payload.lines], actor, payload.note)
+        res = await fps.decide_plan(order_id, [ln.model_dump() for ln in payload.lines], actor, payload.note, dilihat=dilihat, dari_layar=True)
     except fds.FulfillmentError as exc:
         raise HTTPException(status_code=400, detail=exc.detail()) from exc
     await audit(actor.get("name", ""), "fulfillment_planned", "sales_orders", order_id,

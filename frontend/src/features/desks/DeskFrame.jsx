@@ -18,6 +18,7 @@ import { useEffect, useRef, useState } from "react";
 import PageTabs from "../../components/PageTabs";
 import EmptyState from "../../components/EmptyState";
 import { usePageHelp } from "../../context/PageHelpContext";
+import { tinggalkan } from "../../utils/penjagaIsian";
 import { MUAT_ULANG_EVENT } from "../../utils/refreshSignal";
 import { pageStateKey, readDeskState, useDeskScrollRestore, writeDeskState } from "./deskSession";
 
@@ -40,7 +41,7 @@ export default function DeskFrame({
   const stateKey = pageStateKey(deskKey);
   const [ownTab, setOwnTab] = useState(() => asTab(readDeskState(stateKey).tab));
   const tab = tabsInHub ? asTab(hubTab) : ownTab;
-  const pick = (t) => { setOwnTab(asTab(t)); writeDeskState(stateKey, { tab: asTab(t) }); };
+  const pick = (t) => tinggalkan(() => { setOwnTab(asTab(t)); writeDeskState(stateKey, { tab: asTab(t) }); });
 
   const list = Array.isArray(notMine) ? notMine.filter(Boolean) : [];
   usePageHelp(

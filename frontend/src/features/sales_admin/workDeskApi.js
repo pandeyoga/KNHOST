@@ -11,6 +11,7 @@
  * ada di **Meja Finance**, alur pesanan & pemenuhan di **Meja Admin Sales**.
  */
 import axios, { API } from "../../services/apiClient";
+import { moneyPost } from "../../utils/moneyRequest";
 import { docStatusLabel } from "../../utils/docStatus";
 import { formatDate } from "../../utils/formatters";
 import {
@@ -86,8 +87,10 @@ export const fulfillmentDecision = (orderId, payload) =>
 export const fulfillmentPlan = (orderId) =>
   axios.get(`${API}/sales-admin/orders/${orderId}/fulfillment-plan`).then((r) => r.data);
 
-export const fulfillmentPlanDecide = (orderId, payload) =>
-  axios.post(`${API}/sales-admin/orders/${orderId}/fulfillment-plan`, payload).then((r) => r.data);
+/** `payload.dilihat` = kekurangan yang tampil saat rencananya disusun; `key` = Idempotency-Key dari `useIntentKey`. Keputusan yang sama
+ *  terkirim dua kali = satu transaksi. */
+export const fulfillmentPlanDecide = (orderId, payload, key) =>
+  moneyPost(`${API}/sales-admin/orders/${orderId}/fulfillment-plan`, payload, key).then((r) => r.data);
 
 /** US12 — perjalanan pesanan (read-only, tanpa akses layar gudang). */
 export const orderJourney = (orderId) =>

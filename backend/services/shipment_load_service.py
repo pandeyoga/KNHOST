@@ -215,10 +215,24 @@ async def lg_info(logistics_ids: Iterable[str]) -> Dict[str, Dict[str, Any]]:
 
 async def loads_for_order(order_id: str) -> List[Dict[str, Any]]:
     """Semua muatan satu pesanan, urut "Pengiriman ke-1 … ke-n", berikut pengangkutnya bila sudah ada."""
-    groups = sorted(group_docs(await _order_docs(order_id)), key=lambda g: _order(head_of(g)))
+    return await _rincikan(sorted(group_docs(await _order_docs(order_id)), key=lambda g: _order(head_of(g))))
+
+
+async def load_of(ship: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Muatan yang memuat Surat Jalan `ship` (satu baris). SJ tanpa pesanan (kirim balik retur) berdiri sendiri."""
+    if ship.get("order_id"):
+        return [x for x in await loads_for_order(ship["order_id"]) if ship["id"] in x["shipment_ids"]]
+    return await _rincikan([await siblings(ship)])
+
+
+async def _rincikan(groups: List[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
     ke = urutan(groups)
     out = [summarize(g, seq=ke[load_key(g[0])]) for g in groups]
     lgs = await lg_info(x["logistics_id"] for x in out)
+    from services.logistics_service import lengkapi_tujuan
+    kepala = {r["id"]: r for r in await lengkapi_tujuan([dict(head_of(g)) for g in groups])}
+    for x in out:
+        x.update({k: (kepala.get(x["id"]) or {}).get(k) or "" for k in ("customer_name", "shipping_address", "delivery_date", "pickup_date", "fulfillment_method")})
     from services.roll_ditolak_pesanan import tanda_banyak   # G3-C — rollnya ditolak sesudah surat jalannya terbit
     isi = {x["id"]: {r.get("roll_id") for d in g for r in d.get("rolls") or []} for x, g in zip(out, groups) if x["stage"] in ("", "prepared", "loaded")}
     ditolak = await tanda_banyak(r for ids in isi.values() for r in ids)

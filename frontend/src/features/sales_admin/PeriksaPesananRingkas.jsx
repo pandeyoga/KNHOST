@@ -14,7 +14,12 @@ import { Blok, Pasangan } from "../desks/meja/bagianKerja";
 
 const KOLOM = [
   { key: "barang", header: "Barang", mobile: "title", className: "w-full max-w-0", tetap: true,
-    render: (b) => <span className="block truncate font-semibold" title={[b.product_name, b.sku, b.kurang ? "" : `${formatCurrency(b.price)} per ${b.unit}`, b.discount_percent > 0 ? `diskon ${formatQty(b.discount_percent)}%` : ""].filter(Boolean).join(" · ")}>{b.product_name}</span> },
+    render: (b) => (
+      <span className="block">
+        <span className="block truncate font-semibold" title={[b.product_name, b.sku].filter(Boolean).join(" · ")}>{b.product_name}</span>
+        {!b.kurang && <span className="block truncate text-fs-12 font-normal text-kn-text-2">{formatCurrency(b.price)} per {b.unit || "satuan"}{b.discount_percent > 0 ? `, diskon ${formatQty(b.discount_percent)}%` : ""}</span>}
+      </span>
+    ) },
   { key: "jumlah", header: "Jumlah", align: "right", tetap: true, render: (b) => `${formatQty(b.kurang ? b.backorder_qty : b.quantity)} ${b.unit || ""}` },
   { key: "stok", header: "Stok", mobile: "badge", tetap: true, render: (b) => (b.kurang ? <StatusBadge status="waiting_stock" tone="warning" label="Menunggu barang" />
     : b.stock_ok ? <StatusBadge status="ok" tone="success" icon="check" label="Cukup" />
@@ -25,14 +30,21 @@ const KOLOM = [
 const pendek = (t) => String(t || "").replace(/\s*\([^)]*\)/g, "");
 
 function tujuan(pv) {
-  const kiriman = Array.isArray(pv.kiriman) ? pv.kiriman : [];
-  const satu = (k) => (k.cara === "ambil" ? "Diambil sendiri" : [k.penerima, k.alamat_tujuan].filter(Boolean).join(", ") || "Alamat belum diisi");
-  if (kiriman.length > 1) {
-    return <ul className="grid gap-0.5">{kiriman.map((k) => <li key={k.rencana_id}>{k.kiriman_ke}. {satu(k)}{k.tanggal ? `, ${formatDate(k.tanggal)}` : ""}</li>)}</ul>;
-  }
-  if (pv.fulfillment_method === "ambil") return `Diambil sendiri di gudang${pv.pickup_date ? `, ${formatDate(pv.pickup_date)}` : ""}`;
+  if (pv.fulfillment_method === "ambil") return "Diambil sendiri di gudang";
   const a = pv.shipping_address || {};
   return [a.recipient_name, a.address, a.city].filter(Boolean).join(", ") || "Alamat belum diisi";
+}
+
+/** Satu kiriman dari pesanan yang dipecah: ke siapa, kapan, dibawa siapa, dan barang apa saja di dalamnya. */
+function Kiriman({ k }) {
+  const ambil = k.cara === "ambil";
+  return (
+    <li className="grid gap-0.5" data-testid={`verify-kiriman-${k.kiriman_ke}`}>
+      <span><b>Kiriman {k.kiriman_ke}</b>: {ambil ? "diambil sendiri" : [k.penerima, k.alamat_tujuan].filter(Boolean).join(", ") || <span className="text-kn-danger-text">alamat belum diisi</span>}</span>
+      <span className="text-kn-text-2">{[k.tanggal ? formatDate(k.tanggal) : "Tanggal belum ditentukan", !ambil && (k.kurir || "kurir belum ditentukan"), !ambil && (k.telepon || "telepon belum diisi")].filter(Boolean).join(", ")}</span>
+      <span>{(k.baris || []).map((b) => `${b.product_name} ${formatQty(b.qty)} ${b.unit || ""}`.trim()).join(", ")}</span>
+    </li>
+  );
 }
 
 /** Rincian PPN (K-03) di balik tanda tanya: subtotal, diskon, DPP, PPN, total. */
@@ -66,6 +78,9 @@ export default function PeriksaPesananRingkas({ data, loading, note, setNote, ho
   const checks = Array.isArray(data.checks) ? data.checks : [];
   const v = data.verification?.status === "verified" ? data.verification : null;
   const alamat = tujuan(pv);
+  const kiriman = Array.isArray(pv.kiriman) ? pv.kiriman : [];
+  const satu = kiriman[0] || {};
+  const ambil = pv.fulfillment_method === "ambil";
   const barang = [...(pv.items || []).map((b) => ({ ...b, kunci: b.product_id })), ...(pv.backorders || []).map((b, i) => ({ ...b, kunci: `kurang-${i}`, kurang: true }))];
   return (
     <div data-testid="verify-preview" aria-busy={loading || undefined}>
@@ -73,12 +88,21 @@ export default function PeriksaPesananRingkas({ data, loading, note, setNote, ho
         <Pasangan testId="verify-preview-info" isi={[
           { nama: "Pelanggan", testId: "verify-preview-customer", nilai: <><b>{pv.customer_name || "-"}</b>{pv.customer_city ? `, ${pv.customer_city}` : ""}</> },
           { nama: "Sales", testId: "verify-preview-sales", nilai: pv.sales_name },
-          { nama: "Kirim ke", testId: "verify-preview-address", nilai: alamat, kurang: alamat === "Alamat belum diisi" },
+          { nama: "Tanggal pesanan", testId: "verify-preview-date", nilai: pv.created_at && formatDate(pv.created_at) },
+          kiriman.length <= 1 && { nama: ambil ? "Penyerahan" : "Kirim ke", testId: "verify-preview-address", nilai: alamat, kurang: alamat === "Alamat belum diisi" },
+          kiriman.length <= 1 && !ambil && { nama: "Telepon penerima", testId: "verify-preview-phone", nilai: satu.telepon || pv.shipping_address?.phone || "Belum diisi", kurang: !(satu.telepon || pv.shipping_address?.phone) },
+          kiriman.length <= 1 && { nama: ambil ? "Tanggal ambil" : "Tanggal kirim", testId: "verify-preview-kirim", nilai: formatDate(satu.tanggal || (ambil ? pv.pickup_date : "")) || "Belum ditentukan" },
+          kiriman.length <= 1 && !ambil && { nama: "Kurir", testId: "verify-preview-kurir", nilai: satu.kurir || "Belum ditentukan" },
           { nama: "Syarat bayar", testId: "verify-preview-term", nilai: pv.payment_term || "Belum dipilih", kurang: !pv.payment_term },
           v && { nama: "Diperiksa", testId: "verify-already", nilai: `${v.by}, ${formatDateTime(v.at)}` },
           { nama: "Catatan", testId: "verify-preview-notes", nilai: pv.notes },
         ]} />
       </Blok>
+      {kiriman.length > 1 && (
+        <Blok judul={`Dikirim ${kiriman.length} kali`} testId="verify-preview-kiriman">
+          <ol className="grid gap-2.5 text-fs-13">{kiriman.map((k) => <Kiriman key={k.rencana_id || k.kiriman_ke} k={k} />)}</ol>
+        </Blok>
+      )}
       <Blok>
         <ResponsiveTable testId="verify-preview-items" what="barang" empty="Belum ada barang pada pesanan ini." columns={KOLOM} rowKey="kunci" rows={barang}
           footer={(

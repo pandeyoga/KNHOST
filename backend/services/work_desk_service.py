@@ -1680,11 +1680,11 @@ async def warehouse_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
         "Barang sudah keluar gudang tetapi belum ada pengiriman — buat pengiriman (armada/ekspedisi).",
         [_row(ref_type="shipment", ref_id=s["id"], number=s.get("shipment_no", ""),
               title=s.get("customer_name") or sj_cust.get(s.get("order_id"), "") or s.get("order_number") or "—",
-              subtitle=f"{s.get('order_number', '')} · {s.get('product_name', '')}",
+              subtitle=s.get("product_name") or "",
               value=float(s.get("qty") or s.get("quantity") or 0),
               age_days=_age_days(s.get("created_at") or s.get("dispatched_at")), at=s.get("created_at") or s.get("dispatched_at"),
               badge="dispatched", action="Buat pengiriman", action_kind="create_delivery",
-              extra={"unit": s.get("unit") or ""}, entity_id=s.get("entity_id", "")) for s in sj],
+              extra={"unit": s.get("unit") or "", "order_number": s.get("order_number") or ""}, entity_id=s.get("entity_id", "")) for s in sj],
         action_label="Buat pengiriman", owner="warehouse_admin", value_kind="qty", value_label="Jumlah"))
 
     # 2 — tugas outbound belum tuntas

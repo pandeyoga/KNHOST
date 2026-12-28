@@ -8,7 +8,7 @@ import SalesAdminDesk from "../sales_admin/SalesAdminDesk";
 import MobileSalesAdminDesk from "../sales/mobile/MobileSalesAdminDesk";
 import { DESK_PANELS, panelFor } from "../desks/deskPanels";
 
-const { aksi, layarSempit, pilih } = require("../../../jest/meja");
+const { aksi, layarSempit, pilih, tahanMuat } = require("../../../jest/meja");
 const mockGet = jest.fn();
 const mockPost = jest.fn();
 const mockToast = jest.fn();
@@ -115,8 +115,11 @@ test("tetapkan sales: berizin → dialog; sales wajib, alasan wajib; kirim body 
   expect(mockPost).not.toHaveBeenCalled();
   expect(teks(q("assign-sales-dialog-error"))).toContain("Pilih sales");
   await ubah("assign-sales-select", "s2");
+  const lepaskan = tahanMuat(mockGet, "/sales-admin/desk");
   await klik("assign-sales-dialog-submit"); await tunggu();
   expect(mockPost).toHaveBeenCalledWith("/api/customers/c1/reassign", { assigned_sales_id: "s2", reason: "wilayah Bandung" });
+  expect(q("assign-sales-dialog")).toBeNull();   // form hilang sesudah berhasil, sampai data barunya tiba
+  await lepaskan();
   expect(teks(q("desk-kabar"))).toContain("Toko Baru");   // T-08: kabarnya di panel, bukan toast
   expect(jumlahMuat()).toBeGreaterThan(awal);
 });
@@ -154,7 +157,7 @@ test("panel pop-up antrean pelanggan_tanpa_sales terdaftar (CustomerQueuePanel) 
   await mount(<SalesAdminDesk currentUser={TANPA_IZIN} selectedEntity="ent_ksc" onOpenDocument={() => {}} />);
   await pilih("desk", "c1");
   expect(q("desk-customer-panel")).not.toBeNull();
-  expect(teks(q("desk-detail-field-subtitle"))).toContain("Bandung");
+  expect(teks(q("desk-customer-panel"))).toContain("Bandung");
 });
 
 test("jatuh tempo: belum diingatkan + order.update → 'Catat sudah diingatkan' POST mark; toast; kartu dimuat ulang", async () => {
@@ -259,8 +262,11 @@ describe("HP", () => {
     await pilih("desk", "c1"); await tunggu();
     expect(q("assign-sales-dialog")).not.toBeNull();
     await ubah("assign-sales-select", "s1"); await ubah("assign-sales-reason", "wilayah");
+    const lepaskan = tahanMuat(mockGet, "/sales-admin/desk");
     await klik("assign-sales-dialog-submit"); await tunggu();
     expect(mockPost).toHaveBeenCalledWith("/api/customers/c1/reassign", { assigned_sales_id: "s1", reason: "wilayah" });
+    expect(q("assign-sales-dialog")).toBeNull();
+    await lepaskan();
     expect(teks(q("desk-kabar"))).toContain("Toko Baru");
     expect(jumlahMuat()).toBeGreaterThan(awal);
   });

@@ -3,20 +3,27 @@
  * Panel samping daftar (PO, dsb.) kini hanya RINGKASAN tanpa scroll; seluruh isi
  * panjangnya pindah ke sini. Portal ke <body> (kartu produk/daftar bisa punya stacking context sendiri — pelajaran
  * dari bug modal filter POS); urutan tumpukannya dari `utils/lapisan.js`.
- * Di panel Meja Peran (`context/FormDiPanelContext`) isinya digambar di tempat dan `footer`-nya pindah ke kaki panel.
+ * Di panel Meja Peran (`context/FormDiPanelContext`) isinya digambar di tempat dan `footer`-nya pindah ke kaki panel; `busy` (sedang
+ * menyimpan) dan `dirty` (pilihannya sudah diubah) menahan orangnya pindah sebelum ditanya (`utils/penjagaIsian`).
  */
+import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { overlayDismiss } from "@/utils/overlayDismiss";
 import { useEscapeClose } from "@/utils/escapeLayers";
 import { useZLapis } from "@/utils/lapisan";
+import { daftarPenjaga } from "@/utils/penjagaIsian";
 import { JendelaBiasa, useFormDiPanel } from "@/context/FormDiPanelContext";
 
 export default function DetailPopup({
   open, onClose, title, subtitle = "", badges = null,
-  testId = "detail-popup", maxWidth = "max-w-3xl", footer = null, actions = null, children,
+  testId = "detail-popup", maxWidth = "max-w-3xl", footer = null, actions = null, busy = false, dirty = false, children,
 }) {
   const panel = useFormDiPanel();
+  const isi = useRef({ busy, dirty });
+  isi.current = { busy, dirty };
+  const diPanel = open && !!panel;
+  useEffect(() => (diPanel ? daftarPenjaga({ berisi: () => isi.current.dirty, sibuk: () => isi.current.busy }) : undefined), [diPanel]);
   useEscapeClose(open && !panel, onClose);
   const z = useZLapis(open && !panel);
   if (!open) return null;

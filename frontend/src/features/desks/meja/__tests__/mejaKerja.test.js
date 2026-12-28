@@ -39,10 +39,10 @@ function FormUji({ row }) {
 const inPlace = inPlaceOf(["verify"]);
 let atur;
 function Meja({ awal, onAction = () => {}, pemegang = {}, kosong = {}, tanpaForm = false }) {
-  const [s, setS] = useState({ queues: awal, kabar: null });
+  const [s, setS] = useState({ queues: awal, proses: null });
   atur = (f) => act(async () => setS(f));
   return (
-    <MejaKerja deskKey="uji" testPrefix="m" queues={s.queues} kelompok={KELOMPOK} kabar={s.kabar} kosong={kosong} onAction={onAction} onOpenFull={() => {}}
+    <MejaKerja deskKey="uji" testPrefix="m" queues={s.queues} kelompok={KELOMPOK} proses={s.proses} onPakai={(id) => setS((x) => (x.proses?.id === id ? { ...x, proses: null } : x))} kosong={kosong} onAction={onAction} onOpenFull={() => {}}
       isiKerja={(row) => (tanpaForm || row._butuh ? null : <FormUji key={row.ref_id} row={row} />)}
       aksiBaris={(row, queue) => susunAksi({ row, queue, inPlace, pemegang, jalankan: onAction })} />
   );
@@ -57,12 +57,12 @@ afterEach(async () => {
   for (const r of roots) await act(async () => r.unmount());
   roots = []; document.body.innerHTML = ""; sessionStorage.clear(); mockTanya.mockReset(); terkirim.mockReset(); layarSempit(false);
 });
-/** Pekerjaan `ref` selesai dikerjakan dari meja ini: kabarnya datang, lalu server tidak lagi mengirim barisnya. */
-const selesaikan = async (id, ref, teksKabar) => {
+/** Pekerjaan `ref` selesai dikerjakan dari meja ini: simpanannya berhasil, lalu antrean terbarunya tiba tanpa barisnya (`useMeja`). */
+const selesaikan = async (id, ref, teksKabar, { antaranya } = {}) => {
   let k;
-  await atur((s) => { const row = s.queues.find((x) => x.id === id).rows.find((r) => r.ref_id === ref); k = { id: Date.now(), kunci: kunciBaris(row), antrean: id, teks: teksKabar }; return { ...s, kabar: k }; });
-  await atur((s) => ({ ...s, queues: tanpaBaris(s.queues, id, ref) }));
-  await atur((s) => ({ ...s, kabar: { ...k, selesai: true } }));
+  await atur((s) => { const row = s.queues.find((x) => x.id === id).rows.find((r) => r.ref_id === ref); k = { id: `${id}${ref}`, kunci: kunciBaris(row), antrean: id, teks: teksKabar, tahap: "muat" }; return { ...s, proses: k }; });
+  await antaranya?.();
+  await atur((s) => ({ ...s, queues: tanpaBaris(s.queues, id, ref), proses: { ...k, tahap: "siap" } }));
   await tunggu();
 };
 const tanpaBaris = (queues, id, ref) => queues.map((x) => (x.id !== id ? x : { ...x, count: x.count - 1, rows: x.rows.filter((r) => r.ref_id !== ref) }));
@@ -103,11 +103,23 @@ test("sesudah selesai barisnya hilang dan yang berikutnya terbuka dengan kabarny
   expect(teks(q("m-semua-kosong"))).toContain("Semua antrean sudah selesai");
 });
 
-test("dikerjakan rekan: barisnya hilang tanpa kita kerjakan → disebut, lalu yang berikutnya", async () => {
+test("sejak berhasil sampai data barunya tiba formnya dilepas; pindah ke pekerjaan lain selama menunggu tidak ditarik kembali", async () => {
+  await mount(<Meja awal={[antrean("a", "barang", 4)]} />);
+  await selesaikan("a", "a1", "A-1 dilepas.", { antaranya: async () => {
+    expect(q("form-uji")).toBeNull(); expect(teks(q("m-terkunci"))).toContain("A-1 dilepas. Memuat keadaan terbaru");
+    await klik("m-row-a4"); expect(teks(q("m-kerja-nomor"))).toBe("A-4");
+  } });
+  expect(teks(q("m-kerja-nomor"))).toBe("A-4"); expect(teks(q("m-kabar"))).toBe("A-1 dilepas.");
+});
+
+test("barisnya hilang tanpa kita kerjakan: tidak pindah sendiri, ditulis apa adanya, Lanjut membuka yang berikutnya", async () => {
   await mount(<Meja awal={[antrean("a", "barang", 3)]} />);
   await atur((s) => ({ ...s, queues: tanpaBaris(s.queues, "a", "a1") }));
-  expect(teks(q("m-kabar"))).toBe("A-1 sudah dikerjakan orang lain. Ini berikutnya.");
-  expect(teks(q("m-kerja-nomor"))).toBe("A-2");
+  expect(teks(q("m-kabar"))).toBe("Pekerjaan ini sudah tidak ada di antrean.");
+  expect(teks(q("m-kerja-nomor"))).toBe("A-1"); expect(teks(q("m-kerja-urutan"))).toBe("");
+  expect(q("m-kaki-form").disabled).toBe(true);
+  await klik("m-lanjut-berikutnya");
+  expect(teks(q("m-kerja-nomor"))).toBe("A-2"); expect(q("m-kabar")).toBeNull();
 });
 
 test("rekan mengerjakan baris LAIN: pekerjaan yang sedang dibuka tidak bergeser", async () => {
@@ -190,7 +202,7 @@ test("500 pekerjaan: yang digambar satu halaman saja; cari mencakup semuanya; an
   });
   await act(async () => { await new Promise((r) => setTimeout(r, 400)); });
   expect([...document.body.querySelectorAll('tr[data-testid^="m-row-"]')].map((e) => e.dataset.testid)).toEqual(["m-row-a487"]);
-  expect(teks(q("m-kerja-nomor"))).toBe("A-487");
+  expect(teks(q("m-kerja-nomor"))).toBe("A-487"); expect(teks(q("m-kerja-urutan"))).toBe("1 dari 1");
   expect(teks(q("m-count-a"))).toBe("500");
 });
 

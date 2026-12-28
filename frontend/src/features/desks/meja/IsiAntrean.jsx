@@ -2,14 +2,17 @@
  * IsiAntrean — antrean yang dipilih di Meja Peran: daftar pekerjaannya (cari, saring, urut, berhalaman) dan rincian pekerjaan yang dipilih.
  *
  *  · Yang paling lama menunggu di atas (urutan server). Panjang halamannya mengikuti tinggi layar supaya daftarnya tidak digulir.
- *  · Sesudah satu pekerjaan selesai barisnya hilang dan yang berikutnya langsung terbuka. Pekerjaan yang barisnya memang tetap ada
- *    (cetak ulang, sudah diingatkan) dilewati ke baris sesudahnya. Baris yang hilang tanpa kita kerjakan = dikerjakan rekan.
+ *  · Pekerjaan yang dipilih hanya berpindah karena orangnya: ia memilih yang lain, atau simpanannya sendiri baru berhasil (`proses` dari
+ *    `useMeja`, dipakai SEKALI). Muat ulang karena sebab lain tidak memindahkan apa pun dan tidak menyentuh isiannya. Bila barisnya hilang
+ *    karena sebab lain, rinciannya tetap di layar dengan tombol mati, ditulis apa adanya, dan orangnya sendiri yang menekan Lanjut.
+ *  · Sejak simpanan berhasil sampai data barunya tiba, form pekerjaan itu dilepas (satu tempat untuk semua form). Pekerjaan yang masih tersisa
+ *    dibuka ulang dari awal: data baru, isian kosong.
  *  · Panah atas/bawah memindahkan pilihan. Enter pertama menuju tombol kerjanya, Enter kedua menekannya: tidak ada pesanan yang lepas
  *    karena satu tekan yang tidak sengaja.
- *  · Isian yang sudah diketik tidak dibuang tanpa bertanya.
+ *  · Isian yang sudah diketik tidak dibuang tanpa bertanya (`utils/penjagaIsian`).
  * Dipasang dengan `key` = id antrean, jadi pilihan dan saringannya milik satu antrean.
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import FilterSelect from "../../../components/FilterSelect";
 import HelpTip from "../../../components/HelpTip";
@@ -19,9 +22,9 @@ import ResponsiveTable from "../../../components/ResponsiveTable";
 import SearchInput from "../../../components/SearchInput";
 import { useTableFilter } from "../../../components/TableFilter";
 import { useEntityScope } from "../../../context/EntityScopeContext";
-import { askConfirm } from "../../../services/confirmService";
 import { rememberDocEntities } from "../../../services/docEntityRegistry";
 import { entityShortById } from "../../../utils/entityLabel";
+import { adaIsian, tinggalkan } from "../../../utils/penjagaIsian";
 import { ageClass } from "../../sales_admin/DeskQueueCard";
 import { ageText, badgeLabel, queueMeta } from "../../sales_admin/workDeskApi";
 import { tanggalBiasa } from "../deskText";
@@ -39,109 +42,118 @@ const URUT = {
   baru: { label: "Terbaru dulu", cmp: (a, b) => angka(a.age_days) - angka(b.age_days) },
   nilai: { label: "Nilai terbesar", cmp: (a, b) => angka(b.value) - angka(a.value) },
 };
+const HILANG = { teks: "Pekerjaan ini sudah tidak ada di antrean.", nada: "info" };
 /** Panah dan Enter milik isian, daftar pilihan, atau jendela yang sedang terbuka: tidak diambil meja. */
 const milikIsian = (el) => !!el?.closest?.('input, textarea, select, [contenteditable="true"], [role="listbox"], [role="combobox"], [role="radiogroup"], [role="tablist"], [role="menu"]');
 const adaJendela = () => !!document.querySelector('[role="dialog"], [role="alertdialog"], [data-radix-popper-content-wrapper]');
 
 export default function IsiAntrean({
-  deskKey, queue, kabar, awal, isiKerja, aksiBaris, currentUser, onAction, onOpenFull, canOpenFull, sempit, langkah, onLangkah, onKembali, kembali, testPrefix: p,
-  pesanAwal,
+  deskKey, pt = "all", queue, proses, onPakai, onHabis, awal, isiKerja, aksiBaris, currentUser, onAction, onOpenFull, canOpenFull, sempit, langkah, onLangkah, onKembali, kembali,
+  testPrefix: p, pesanAwal,
 }) {
   const rows = queue.rows || [];
   const { selectedEntity, entities } = useEntityScope();
   const simpan = cardStateKey(`${deskKey}:${queue.id}`);
-  const [saved] = useState(() => (awal ? readDeskState(simpan) : {}));
+  const [saved] = useState(() => { const x = awal ? readDeskState(simpan) : {}; return x.pt === pt ? x : {}; });
   const bernilai = berjumlahUang(queue) && !queue.value_masked;   // urut menurut nilai yang disamarkan = membuka peringkatnya
   const f = useTableFilter(rows, {
-    text: (r) => `${r.number || ""} ${r.title || ""} ${r.subtitle || ""} ${badgeLabel(r.badge || "")}`,
+    text: (r) => `${r.number || ""} ${r.title || ""} ${r.subtitle || ""} ${r.order_number || ""} ${badgeLabel(r.badge || "")}`,
     status: (r) => r.badge || "", statusLabel: badgeLabel, sorts: bernilai ? URUT : { tua: URUT.tua, baru: URUT.baru }, initial: saved,
   });
-  const [pilih, setPilih] = useState({ kunci: saved.baris || "", i: 0 });
-  const [hal, setHal] = useState(1);
-  const [catatan, setCatatan] = useState(pesanAwal || null);
-  const [isi, setIsi] = useState(null);       // baris yang isinya sudah dimuat di panel (ditunda sebentar selama panah ditahan)
-  const jaga = useRef(null);
-  const wadah = useRef(null);
-  const [setDaftar, tinggi] = useTinggiWadah(!sempit);
-  const per = sempit ? HP_PER_HALAMAN : tinggi ? Math.max(4, Math.floor((tinggi - 39) / TINGGI_BARIS)) : 10;
-
   const d = f.shown;
   const semuaKe = (k) => rows.findIndex((r) => kunciBaris(r) === k);
-  let i = d.findIndex((r) => kunciBaris(r) === pilih.kunci);
-  // Tersaring keluar tetapi formnya sudah diisi: isinya tetap di kanan sampai orangnya sendiri yang pindah.
-  const tertahan = i < 0 && semuaKe(pilih.kunci) >= 0 && jaga.current?.berisi?.();
-  if (i < 0 && !tertahan && d.length) i = d[pilih.i] ? pilih.i : 0;
-  const baris = tertahan ? rows[semuaKe(pilih.kunci)] : d[i] || null;
-  const kunciKini = baris ? kunciBaris(baris) : "";
+  // Pekerjaan yang dibuka terakhir kali sudah tidak ada (mis. diselesaikan di layar penuh): mulai dari yang kini ada di tempatnya.
+  const [pilih, setPilih] = useState(() => {
+    const ke = saved.baris && semuaKe(saved.baris) < 0 && d[saved.i] ? saved.i : Math.max(0, d.findIndex((r) => kunciBaris(r) === saved.baris));
+    return { kunci: d[ke] ? kunciBaris(d[ke]) : "", i: ke, versi: 0 };
+  });
+  const [catatan, setCatatan] = useState(() => pesanAwal || (saved.baris && saved.nomor && semuaKe(saved.baris) < 0 && d.length
+    ? { teks: `${saved.nomor} sudah tidak ada di antrean. Ini berikutnya.`, nada: "info" } : null));
+  const [isi, setIsi] = useState(null);       // baris yang isinya sudah dimuat di panel (ditunda sebentar selama panah ditahan)
+  const [setDaftar, tinggi] = useTinggiWadah(!sempit);
+  const wadah = useRef(null);
+  const per = sempit ? HP_PER_HALAMAN : tinggi ? Math.max(4, Math.floor((tinggi - 39) / TINGGI_BARIS)) : 10;
+  const [hal, setHal] = useState(() => Math.floor(pilih.i / 10) + 1);
+
+  const i = d.findIndex((r) => kunciBaris(r) === pilih.kunci);
+  const iR = pilih.kunci ? semuaKe(pilih.kunci) : -1;
+  const terlihat = useRef(null);              // isi terakhir baris yang dipilih, untuk saat ia hilang dari antrean
+  if (iR >= 0) terlihat.current = { kunci: pilih.kunci, row: rows[iR] };
+  const beku = iR < 0 && pilih.kunci && terlihat.current?.kunci === pilih.kunci ? terlihat.current.row : null;
+  const baris = iR >= 0 ? rows[iR] : beku;
+  const kunciKini = baris ? pilih.kunci : "";
+  const terkunci = !!proses && !!baris && proses.antrean === queue.id && proses.kunci === pilih.kunci;   // tersimpan, data barunya belum tiba
+  const hilang = !!beku && !terkunci;
+  const bukaan = `${kunciKini}|${pilih.versi}`;
   // Mode "Semua PT": rincian dan simpannya dikirim atas nama PT dokumennya. Dicatat saat menggambar, sebelum form di panel mulai memuat.
   useMemo(() => { if (selectedEntity === "all" && baris?.entity_id) rememberDocEntities([{ id: baris.ref_id, entity_id: baris.entity_id }]); }, [selectedEntity, baris]);
   const halaman = Math.max(1, Math.ceil(d.length / per));
   const halKini = Math.min(hal, halaman);
 
-  const keBaris = useCallback((r, ke, opsi = {}) => {
-    if (!r) return;
-    setPilih({ kunci: kunciBaris(r), i: ke, tunda: !!opsi.tunda, fokus: !!opsi.fokus });
-    setHal(Math.floor(ke / per) + 1);
-    if (!opsi.kabar) setCatatan(null);
-  }, [per]);
+  const keBaris = (r, ke, opsi = {}) => {
+    setPilih((x) => ({ kunci: r ? kunciBaris(r) : "", i: Math.max(0, ke), versi: x.versi + 1, tunda: !!opsi.tunda, fokus: !!opsi.fokus }));
+    setHal(Math.floor(Math.max(0, ke) / per) + 1);
+    setCatatan(opsi.kabar || null);
+  };
+  /** Pindah atas kehendak orangnya. Baris yang sudah hilang: berikutnya = yang kini di tempatnya. */
+  const tujuan = (n) => (hilang ? (n > 0 ? Math.min(pilih.i, d.length - 1) : pilih.i - 1) : i >= 0 ? i + n : n > 0 && d.length ? 0 : -1);
+  const geser = (n, opsi) => { const ke = tujuan(n); if (d[ke] && !(ke === i)) tinggalkan(() => keBaris(d[ke], ke, opsi)); };
+  /** Baris yang hilang ditinggalkan: berikutnya di antrean ini, atau antrean berikutnya bila sudah habis. */
+  const lanjut = () => tinggalkan(() => {
+    const ke = tujuan(1);
+    if (d[ke]) keBaris(d[ke], ke, { fokus: true });
+    else if (rows.length) { f.reset(); keBaris(rows[0], 0, { fokus: true }); }
+    else onHabis("", false);
+  });
 
-  /** Meninggalkan form yang sudah diisi → tanya dulu. */
-  const pindah = useCallback(async (jalan) => {
-    if (jaga.current?.sibuk?.()) return;
-    if (jaga.current?.berisi?.() && !(await askConfirm({ title: "Buang isian?", message: "Isian di pekerjaan ini belum disimpan.", confirmLabel: "Buang isian",
-      cancelLabel: "Lanjut mengisi", danger: true, testId: "buang-isian" }))) return;
-    jaga.current = null;
-    jalan();
-  }, []);
-  const geser = (n, opsi) => { const ke = i + n; if (d[ke]) pindah(() => keBaris(d[ke], ke, opsi)); };
-
-  // Baris yang dipilih hilang dari antrean (selesai, atau dikerjakan rekan), atau pekerjaannya selesai tetapi barisnya tetap ada.
-  const nomorPilih = useRef("");
-  const barusan = useRef("");   // baris yang baru saja hilang: muat ulang seketika bisa mendahului kabar simpanan kita sendiri
+  // Simpanan orang ini berhasil DAN antrean terbarunya sudah tiba: satu-satunya perpindahan sendiri, dan hanya sekali.
   useLayoutEffect(() => {
-    if (kabar && kabar.kunci === barusan.current) { barusan.current = ""; setCatatan({ teks: `${kabar.teks} Ini berikutnya.` }); return; }
-    if (!pilih.kunci || !rows.length) return;
-    const hilang = semuaKe(pilih.kunci) < 0;
-    const punyaKita = kabar?.kunci === pilih.kunci;
-    if (hilang) {
-      const ke = d[pilih.i] ? pilih.i : 0;
-      const teks = punyaKita ? kabar.teks : `${nomorPilih.current || "Pekerjaan tadi"} sudah dikerjakan orang lain.`;
-      const tersimpan = jaga.current?.sibuk?.();
-      if (!punyaKita) barusan.current = pilih.kunci;
-      jaga.current = null;
-      setCatatan(tersimpan && !punyaKita ? null : d[ke] ? { teks: `${teks} Ini berikutnya.`, nada: punyaKita ? "success" : "info" } : { teks });
-      if (d[ke]) keBaris(d[ke], ke, { kabar: true, fokus: true });
-      else { f.reset(); setPilih({ kunci: "", i: 0 }); }
-    } else if (punyaKita && kabar.selesai && kabar.id !== pilih.kabarId) {
-      const ke = i + 1;
-      jaga.current = null;
-      if (i >= 0 && d[ke]) { keBaris(d[ke], ke, { kabar: true, fokus: true }); setCatatan({ teks: `${kabar.teks} Ini berikutnya.` }); }
-      else { setPilih((x) => ({ ...x, kabarId: kabar.id })); setCatatan({ teks: kabar.teks }); }
+    if (proses?.tahap !== "siap") return;
+    onPakai(proses.id);
+    if (!terkunci) { setCatatan({ teks: proses.teks }); return; }   // orangnya sudah pindah ke pekerjaan lain selama menunggu: cukup dikabari
+    const berikut = (r, ke) => keBaris(r, ke, { fokus: true, kabar: { teks: `${proses.teks} Ini berikutnya.` } });
+    if (iR >= 0) {
+      if (!proses.tetap && i >= 0 && d[i + 1]) berikut(d[i + 1], i + 1);
+      else keBaris(rows[iR], Math.max(0, i), { kabar: { teks: (proses.tetap && proses.teksTetap) || proses.teks } });   // masih tersisa: dibuka ulang dari awal
+      return;
     }
-  }, [rows, kabar]);   // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (baris) nomorPilih.current = baris.number || baris.title || ""; }, [baris]);
+    const ke = d[pilih.i] ? pilih.i : 0;
+    if (d[ke]) berikut(d[ke], ke);
+    else if (rows.length) { f.reset(); berikut(rows[0], 0); }
+    else onHabis(proses.teks, true);
+  }, [proses]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Pilihan pertama (atau sesudah saringan berubah) dicatat supaya baris berikutnya diketahui saat ia hilang.
+  // Orangnya mengubah pencarian atau saringan: pekerjaan yang tersaring keluar diganti yang pertama, kecuali isiannya sudah diketik.
+  const saringanLama = useRef(`${f.q}|${f.st}`);
   useEffect(() => {
-    if (baris && !tertahan && kunciKini !== pilih.kunci) { setPilih((x) => ({ ...x, kunci: kunciKini, i: Math.max(0, i) })); setHal(Math.floor(Math.max(0, i) / per) + 1); }
-  }, [kunciKini]);   // eslint-disable-line react-hooks/exhaustive-deps
+    const kini = `${f.q}|${f.st}`;
+    if (saringanLama.current === kini) return;
+    saringanLama.current = kini;
+    if (i >= 0) { setHal(Math.floor(i / per) + 1); return; }
+    if (!hilang && !terkunci && !adaIsian()) keBaris(d[0] || null, 0);
+  }, [f.q, f.st]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // Belum ada yang dipilih (antrean baru berisi, atau saringan tadinya kosong).
+  useEffect(() => { if (!baris && d.length) keBaris(d[0], 0, { kabar: catatan }); }, [!baris && d.length]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // Letak barisnya bisa bergeser saat rekan mengerjakan yang di atasnya; dicatat supaya "berikutnya" tetap benar bila ia hilang.
+  useEffect(() => { if (i >= 0 && i !== pilih.i) setPilih((x) => ({ ...x, i })); }, [i]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (i >= 0) setHal(Math.floor(i / per) + 1); }, [per]);   // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { writeDeskState(simpan, { q: f.q, st: f.st, sort: f.sort, baris: kunciKini }); }, [simpan, f.q, f.st, f.sort, kunciKini]);
+  useEffect(() => { writeDeskState(simpan, { q: f.q, st: f.st, sort: f.sort, baris: kunciKini, i: pilih.i, nomor: baris?.number || "", pt }); },
+    [simpan, f.q, f.st, f.sort, kunciKini, pilih.i, baris?.number, pt]);
   useEffect(() => {
-    if (f.st && !f.statuses.some((s) => s.key === f.st)) f.setSt("");   // status yang disaring sudah tidak ada barisnya
+    if (f.st && !f.statuses.some((s) => s.key === f.st)) { saringanLama.current = `${f.q}|`; f.setSt(""); }   // status yang disaring sudah tidak ada barisnya
   }, [f.statuses]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (!pilih.tunda) { setIsi(kunciKini); return undefined; }
-    const t = setTimeout(() => setIsi(kunciKini), 180);
+    if (!pilih.tunda) { setIsi(bukaan); return undefined; }
+    const t = setTimeout(() => setIsi(bukaan), 180);
     return () => clearTimeout(t);
-  }, [kunciKini, pilih.tunda]);
+  }, [bukaan, pilih.tunda]);
 
   // Fokus kembali ke barisnya sesudah pindah lewat papan tombol atau selesai: panah berikutnya langsung berlaku.
   useEffect(() => {
     if (!pilih.fokus || sempit) return;
     wadah.current?.querySelector("tr.row-focus")?.focus({ preventScroll: true });
-  }, [pilih, sempit]);
+  }, [pilih.kunci, pilih.versi, pilih.fokus, sempit]);
 
   useEffect(() => {
     if (sempit) return undefined;
@@ -189,16 +201,17 @@ export default function IsiAntrean({
   ];
   const nilaiSemua = nilaiAntrean(queue);
   const halBaris = d.slice((halKini - 1) * per, halKini * per);
-  const keHalaman = (n) => pindah(() => { setHal(n); if (!sempit) keBaris(d[(n - 1) * per], (n - 1) * per); });
+  const keHalaman = (n) => { if (sempit) setHal(n); else tinggalkan(() => keBaris(d[(n - 1) * per], (n - 1) * per)); };
 
   const kerja = baris && (sempit ? langkah === 2 : true) && (() => {
     const a = aksiBaris(baris, queue);
-    const jalan = isi === kunciKini;
+    const form = terkunci || (a.berhak && a.mati) ? null : isi === bukaan ? isiKerja?.(baris, queue) : <span />;
     return (
-      <PanelPekerjaan row={baris} queue={queue} ke={Math.max(0, i) + 1} dari={d.length} onGeser={(n) => geser(n)} kabar={catatan}
-        form={a.berhak && a.mati ? null : jalan ? isiKerja?.(baris, queue) : <span />} rapat={a.rapat} aksi={a.utama} lain={a.lain} berhak={a.berhak}
-        onBukaPenuh={onOpenFull && (!canOpenFull || canOpenFull(baris, queue)) ? () => onOpenFull(baris, queue) : null} labelPenuh={baris._openFullLabel}
-        jagaRef={jaga} currentUser={currentUser} onAction={onAction} onOpenFull={onOpenFull} hp={sempit} onKembali={sempit && kembali ? onKembali : undefined} testPrefix={p} />
+      <PanelPekerjaan row={baris} queue={queue} urutan={i >= 0 ? `${i + 1} dari ${d.length}` : ""} bisaMundur={!!d[tujuan(-1)]} bisaMaju={hilang || !!d[tujuan(1)]}
+        onGeser={(n) => (hilang && n > 0 ? lanjut() : geser(n))} kabar={hilang ? HILANG : catatan} hilang={hilang} terkunci={terkunci ? proses.teks : ""}
+        form={form && <Fragment key={bukaan}>{form}</Fragment>} rapat={a.rapat} aksi={a.utama} lain={a.lain} berhak={a.berhak}
+        onBukaPenuh={onOpenFull && (!canOpenFull || canOpenFull(baris, queue)) ? () => tinggalkan(() => onOpenFull(baris, queue)) : null} labelPenuh={baris._openFullLabel}
+        currentUser={currentUser} onAction={onAction} onOpenFull={onOpenFull} hp={sempit} onKembali={sempit && kembali ? onKembali : undefined} testPrefix={p} />
     );
   })();
 
@@ -238,7 +251,7 @@ export default function IsiAntrean({
               <ResponsiveTable testId={`${p}-tabel`} mode="table" what="pekerjaan" columns={kolom} rows={halBaris} rowKey={kunciBaris} rowTestId={(r) => `${p}-row-${rk(r)}`}
                 rowClassName={(r) => (!sempit && kunciBaris(r) === kunciKini ? "row-focus" : "")} halaman={false} footer={<span hidden />} aksiKosong={false}
                 filtered={f.active} onReset={() => { f.reset(); setHal(1); }} className="!rounded-none !border-0"
-                onRowClick={(r) => pindah(() => { keBaris(r, d.indexOf(r)); onLangkah(2); })} />
+                onRowClick={(r) => { if (kunciBaris(r) === kunciKini) onLangkah(2); else tinggalkan(() => { keBaris(r, d.indexOf(r)); onLangkah(2); }); }} />
             </div>
             <div className="rt-foot shrink-0 [&_.kn-pager-tools]:flex-nowrap [&_.kn-pager]:flex-nowrap" data-testid={`${p}-foot-${queue.id}`}>
               <PaginationBar page={halKini} pageSize={per} total={d.length} hasMore={halKini < halaman} onPrev={() => keHalaman(halKini - 1)} onNext={() => keHalaman(halKini + 1)}

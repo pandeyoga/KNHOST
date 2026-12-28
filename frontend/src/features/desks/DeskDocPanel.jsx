@@ -21,9 +21,10 @@ import { permsOf } from "./deskPerms";
 // Sudah ada di judul/subjudul pop-up (lencana, PT, umur) → tidak diulang di panel.
 const DI_JUDUL = ["badge", "entity_id", "age"];
 /** Di panel Meja Peran dokumennya sudah menulis nilai, sales, kota, dan tanggalnya; yang tersisa keterangan antreannya atau jatuh temponya. */
-const diDokumen = (row) => [...DI_JUDUL, "value", "sales_name", "customer_city", "booking_until", row.age_kind === "overdue" ? "subtitle" : "at", ...(TERCAKUP.includes(row.ref_type) ? ["subtitle", "revision_count"] : [])];
+const diDokumen = (row) => [...DI_JUDUL, "value", "sales_name", "customer_city", "booking_until", row.age_kind === "overdue" ? "subtitle" : "at", 
+  ...(TERCAKUP.includes(row.ref_type) ? ["order_number", "revision_count", ...(row.payment_blocked ? [] : ["subtitle"])] : [])];   // "tertahan bayar" menyebut kekurangannya di keterangan
 /** Jenis yang keterangan barisnya hanya ringkasan isi dokumennya (jumlah, gudang, pemasok, brief): dokumennya sudah tampil utuh di bawahnya. */
-const TERCAKUP = ["purchase_requisition", "design_request", "md_sample", "inspection", "warehouse_transfer"];
+const TERCAKUP = ["purchase_requisition", "design_request", "md_sample", "inspection", "warehouse_transfer", "shipment", "wms_task", "logistics_delivery"];
 
 function DocBody({ row, queue, currentUser, docType, docId, p, pt, traceEnabled, diPanel }) {
   const perms = permsOf(currentUser);
@@ -34,6 +35,7 @@ function DocBody({ row, queue, currentUser, docType, docId, p, pt, traceEnabled,
     useDocStack({ docType, docId, number: row.number, ...(docEntity ? { entityId: docEntity } : {}) }, perms);
   const Body = entry?.Body;
   const nomor = doc?.number || top?.number || "";
+  const jejak = entry?.trace !== undefined ? entry.trace : top?.docType;   // jenis dokumen di Jejak Dokumen; "" = tidak punya jejak
   const judul = [entry?.label || "Dokumen", nomor].filter(Boolean).join(" · ");
   return (
     <div className="grid gap-3" data-testid={`${p}-doc-panel`}>
@@ -47,10 +49,10 @@ function DocBody({ row, queue, currentUser, docType, docId, p, pt, traceEnabled,
       {error && <ErrorNotice message={error} onRetry={retry} testId="doc-preview-error" />}
       {loading && <p className="py-4 text-center text-fs-12 text-kn-text-2" role="status" data-testid="doc-preview-loading">Memuat…</p>}
       {doc && Body && <Body doc={doc} push={push} canPush={canPush} currentUser={currentUser} />}
-      {traceEnabled && top?.docId && (
+      {traceEnabled && top?.docId && jejak && (
         <div>
           <button type="button" className="link-button" data-testid={`${p}-doc-trace`}
-            onClick={() => openTrace({ docType: top.docType, docId: top.docId, number: nomor })}>Jejak</button>
+            onClick={() => openTrace({ docType: jejak, docId: top.docId, number: nomor })}>Jejak</button>
         </div>
       )}
     </div>

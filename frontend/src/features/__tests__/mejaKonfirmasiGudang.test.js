@@ -8,7 +8,7 @@ import SampleAdminDesk from "../samples/SampleAdminDesk";
 import ReleaseToWarehouseDialog, { orderLinesOf } from "../sales_admin/ReleaseToWarehouseDialog";
 import { EntityScopeProvider } from "../../context/EntityScopeContext";
 
-const { aksi } = require("../../../jest/meja");
+const { aksi, tahanMuat } = require("../../../jest/meja");
 const mockGet = jest.fn();
 const mockPost = jest.fn();
 const mockToast = jest.fn();
@@ -90,8 +90,12 @@ test("meja Admin Sales: Lepas ke gudang membuka pratinjau; endpoint baru dipangg
   expect(teks(q("release-confirm-pt"))).toBe("KSC");
   expect(teks(q("release-confirm-warehouse"))).toContain("Gudang Woven, Gudang Knit");
   expect(document.body.querySelectorAll('[data-testid^="release-confirm-line-"]')).toHaveLength(2);
+  const lepaskan = tahanMuat(mockGet, "/sales-admin/desk");
   await klik("release-confirm-submit");
   expect(mockPost).toHaveBeenCalledWith("/api/sales-orders/so7/release");
+  expect(q("release-confirm")).toBeNull();   // form hilang sesudah berhasil, sampai data barunya tiba
+  await lepaskan();
+  expect(mockPost).toHaveBeenCalledTimes(1);
   expect(teks(q("desk-kabar"))).toContain("SO-7");   // T-08: kabarnya di panel meja
 });
 
@@ -136,8 +140,11 @@ test("sample: Teruskan ke gudang di meja lewat pop-up yang sama", async () => {
   await aksi("sample-desk", "sos1");
   expect(mockPost).not.toHaveBeenCalled();
   expect(teks(q("release-confirm-warehouse"))).toBe("—");
+  const lepaskan = tahanMuat(mockGet, "/sample-orders/desk");
   await klik("release-confirm-submit");
   expect(mockPost).toHaveBeenCalledWith("/api/sample-orders/sos1/confirm");
+  expect(q("release-confirm")).toBeNull();   // form hilang sesudah berhasil
+  await lepaskan();
   expect(teks(q("sample-desk-kabar"))).toContain("KSC/SOS-1 diteruskan ke gudang, 1 tugas potong dibuat.");
 });
 

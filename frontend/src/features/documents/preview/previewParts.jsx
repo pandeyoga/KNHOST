@@ -2,6 +2,8 @@
  * previewParts (Meja gelombang 2) — bagian bersama isi pratinjau dokumen: baris fakta, tabel barang, ringkasan total.
  * Dipakai semua `bodies/*` supaya semua jenis dokumen tampil serupa (huruf: label 12/400, nilai 13/600, label kolom 12/600).
  */
+import useIsMobile from "../../../hooks/useIsMobile";
+import ResponsiveTable from "../../../components/ResponsiveTable";
 
 /** Pasangan label–nilai. `items` = [{ key, label, content, strong? }] — `strong` (600) hanya untuk uang/angka kunci, bawaan 400; item dengan `content` kosong dilewati. */
 export function PreviewFacts({ items = [], testId = "doc-preview-facts" }) {
@@ -24,7 +26,17 @@ const ALIGN = { right: "text-right", center: "text-center" };
 /** Tabel baris. `columns` = [{ key, label, align?, render?(row) }]; sel tanpa `render` menampilkan `row[key]`.
  *  `dense` (G4-A, kartu pihak) — huruf 12 dan sel rapat untuk baris barang sebaris di bawah baris dokumen. */
 export function PreviewLines({ columns = [], rows = [], testId = "doc-preview-lines", empty = "Belum ada baris.", dense = false }) {
+  const hp = useIsMobile(640);
   if (!rows.length) return <p className="text-fs-12 text-kn-text-2" data-testid={`${testId}-empty`}>{empty}</p>;
+  // Di HP kolom paling kanan (Subtotal, Alasan) dulu terpotong dan harus digeser: barisnya menjadi kartu yang sama dengan daftar lain.
+  if (hp && !dense && columns.length > 2) {
+    const angka = [...columns].reverse().find((c) => c.align === "right");
+    return (
+      <ResponsiveTable testId={testId} mode="cards" halaman={false} rows={rows} rowKey={(r, i) => r.id || r.line_id || r.product_id || i} rowTestId={(_, i) => `${testId}-row-${i}`} cardFields={columns.length}
+        columns={columns.map((c, i) => ({ key: c.key, header: c.label, align: c.align, render: c.render, wrap: true, mobileWrap: true,
+          mobile: i === 0 ? "title" : c === angka ? "amount" : "field" }))} />
+    );
+  }
   const pad = dense ? "py-0.5" : "py-1.5";
   return (
     <div className="overflow-x-auto" data-testid={testId}>
@@ -67,3 +79,18 @@ export function PreviewTotals({ rows = [], testId = "doc-preview-totals" }) {
     </dl>
   );
 }
+
+/** Nama barang dengan kodenya di bawahnya (`product_name`, `sku`). */
+export const BarangKode = ({ b }) => <span><span className="font-semibold">{b.product_name}</span>{b.sku && <span className="block text-fs-12 text-kn-text-2">{b.sku}</span>}</span>;
+
+/** Nomor pesanan: tombol yang membuka ringkasannya bila pembacanya berizin, selain itu teks biasa. `doc` = { order_id, order_number, entity_id }. */
+export function NomorPesanan({ doc, push, canPush }) {
+  if (!canPush?.("sales_order") || !doc.order_id) return <span>{doc.order_number}</span>;
+  return (
+    <button type="button" className="link-button text-left" data-testid="doc-preview-order" title="Lihat ringkasan pesanan"
+      onClick={() => push({ docType: "sales_order", docId: doc.order_id, number: doc.order_number, ...(doc.entity_id ? { entityId: doc.entity_id } : {}) })}>{doc.order_number}</button>
+  );
+}
+
+/** Kabar penting di atas isi pratinjau. `nada`: "danger" | "warning" | "info". */
+export const Pita = ({ nada = "info", children }) => <p className={`notice-bar ${nada} !mb-0`}><span>{children}</span></p>;

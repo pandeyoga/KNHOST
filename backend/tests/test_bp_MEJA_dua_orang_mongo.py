@@ -4,6 +4,10 @@ Yang hanya bisa dibuktikan di sini: dua (dan enam) "Periksa & lepas ke gudang" b
 (satu tugas gudang per barang), yang kalah mendapat penolakan yang bisa dibaca, antrean di meja keduanya berkurang satu, dan angkanya tetap
 sama dengan Pusat Persetujuan.
 
+MEJA-PERAN temuan 1b: keputusan pemenuhan yang sama (kunci permintaan sama, atau dua layar dengan angka yang sama) bersamaan dan
+berurutan = tepat satu transaksi antar-PT. Uji itu memakai pesanan kurang stok di data contoh dan meninggalkan satu transaksi antar-PT 5
+satuan di database uji.
+
 Fixture: pesanan `so_TEST_MEJA_*` di `DB_NAME` milik server uji, dihapus lagi. Tidak untuk database nyata.
 Jalankan: REACT_APP_BACKEND_URL=<server uji> DB_NAME=<basis datanya> python -m pytest -n 0 tests/test_bp_MEJA_dua_orang_mongo.py
 """
@@ -106,3 +110,56 @@ def test_dilepas_tepat_sekali(dua_orang, pesanan, berapa):
     sesudah = _antrean(a)
     assert sesudah["count"] == awal["count"] - 1 == _antrean(b)["count"] == _pusat(b)
     assert sid not in [r["ref_id"] for r in sesudah["rows"]]
+
+
+# ── temuan 1b: ambil dari PT lain ────────────────────────────────────────────────────────────────────────────────────────
+@pytest.fixture()
+def kurang_stok(dua_orang):
+    """(alamat, isi kiriman) untuk pesanan yang kekurangannya bisa diambil dari PT lain. Gudang Kanda dibuat gudang bersama selama uji."""
+    h = dua_orang[1]
+    _run(db.warehouses.update_one({"id": "wh_55f4f572b0e9", "sharing_mode": "dedicated"}, {"$set": {"sharing_mode": "shared"}}))
+    try:
+        yield _cari_kurang(h)
+    finally:
+        _run(db.warehouses.update_one({"id": "wh_55f4f572b0e9"}, {"$set": {"sharing_mode": "dedicated"}}))
+
+
+def _cari_kurang(h):
+    for r in next(q for q in requests.get(f"{BASE}/sales-admin/desk", headers=h, timeout=120).json()["queues"] if q["id"] == "perlu_dipenuhi")["rows"]:
+        alamat = f"{BASE}/sales-admin/orders/{r['ref_id']}/fulfillment-plan"
+        opts = requests.get(alamat, headers=h, timeout=120).json()
+        for ln in opts.get("lines") or []:
+            o = next((o for o in ln["other_entities"] if o.get("price_ready") is not False and o["usable_available"] >= 20), None)
+            if o:
+                return alamat, r["ref_id"], {"note": "uji kembar", "lines": [{"product_id": ln["product_id"], "interco": [{"entity_id": o["entity_id"], "qty": 5}]}],
+                                             "dilihat": {ln["product_id"]: {"kurang": ln["backorder_qty"], "direncanakan": ln["planned_qty"], "keputusan": len(opts["decisions"])}}}
+    pytest.skip("data contoh tidak punya kekurangan yang bisa diambil dari PT lain")
+
+
+def _transaksi(order_id):
+    async def hitung():
+        return (await db.internal_requests.count_documents({"source_order_id": order_id, "status": {"$ne": "cancelled"}}),
+                len((await db.sales_orders.find_one({"id": order_id}, {"_id": 0, "fulfillment_decisions": 1})).get("fulfillment_decisions") or []))
+    return _run(hitung())
+
+
+@pytest.mark.parametrize("cara", ["kunci_sama", "dua_layar"])
+def test_pemenuhan_kembar_satu_transaksi(dua_orang, kurang_stok, cara):
+    alamat, oid, isi = kurang_stok
+    awal = _transaksi(oid)
+    tanda = datetime.now(timezone.utc).isoformat()
+
+    def kirim(i):
+        kunci = f"uji-kembar-{tanda}" if cara == "kunci_sama" else f"uji-kembar-{tanda}-{i}"
+        return requests.post(alamat, headers={**dua_orang[1], "Idempotency-Key": kunci}, json=isi, timeout=120)
+    with ThreadPoolExecutor(3) as ex:
+        hasil = list(ex.map(kirim, range(3)))
+    kode = sorted(r.status_code for r in hasil)
+    assert kode[0] == 200 and all(k in (200, 409) for k in kode), [(r.status_code, r.text[:300]) for r in hasil]
+    if cara == "dua_layar":
+        assert kode == [200, 409, 409]
+        assert all("sejak layar ini dibuka" in r.text for r in hasil if r.status_code == 409), [r.text[:300] for r in hasil]
+    assert _transaksi(oid) == (awal[0] + 1, awal[1] + 1)
+    r = kirim(0) if cara == "kunci_sama" else kirim(99)          # berurutan, sesudah semuanya selesai
+    assert (r.status_code, r.headers.get("X-Idempotent-Replay")) == ((200, "true") if cara == "kunci_sama" else (409, None)), r.text[:300]
+    assert _transaksi(oid) == (awal[0] + 1, awal[1] + 1)
