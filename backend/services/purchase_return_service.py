@@ -301,6 +301,12 @@ async def submit_purchase_return(return_id: str, submitted_by: str = "") -> Dict
     return safe_doc(doc)
 
 
+def _nilai_lain(ret: Dict[str, Any], kini: float, dilihat: float) -> bool:
+    """Nilai retur ini bukan lagi yang dilihat penyetujunya? Retur ber-PO boleh turun: retur lain baru saja memotong tagihan yang sama, jadi nota
+    debitnya lebih kecil dan sisanya menghapus Barang Belum Ditagih. Naik tidak pernah boleh."""
+    return kini > dilihat + 0.005 or (not ret.get("po_id") and kini < dilihat - 0.005)
+
+
 async def approve_and_adjust_stock(return_id: str, approved_by: str, notes: str = "", nilai_diperiksa: Any = None) -> Dict[str, Any]:
     """Approve retur beli. PP-07 — `nilai_diperiksa` = nilai yang dipakai memeriksa wewenang penyetujunya; harganya diganti orang lain sesudah
     itu → ditolak, bukan disetujui dengan nilai yang belum dilihat.
@@ -323,7 +329,7 @@ async def approve_and_adjust_stock(return_id: str, approved_by: str, notes: str 
     from services.nilai_retur_beli import terkini
     kini = await terkini(ret)   # PP-12 — yang disetujui = yang dilihat di rinciannya: nilai menurut tagihan dan PO-nya sekarang
     _harga.wajib_berharga(kini)
-    if nilai_diperiksa is not None and abs(float(kini.get("grand_total") or kini.get("total_amount") or 0) - float(nilai_diperiksa)) > 0.005:
+    if nilai_diperiksa is not None and _nilai_lain(ret, float(kini.get("grand_total") or kini.get("total_amount") or 0), float(nilai_diperiksa)):
         raise ValueError(f"Nilai retur {ret['number']} baru saja berubah. Muat ulang, periksa nilainya, lalu setujui lagi.")
     await _barang_retur_qc_ada(ret)
 
@@ -486,7 +492,7 @@ async def _bukukan(ret: Dict[str, Any], n: Dict[str, Any]) -> None:
     from services import nilai_retur_beli as _nilai
     if "nilai" in n and not ret.get("ap_basis") and (ret.get("stock_adjusted") or not await _sudah_keluar(ret)):
         # PP-12 — tagihannya terbit atau batal sesudah nilainya diperiksa: ditolak selagi belum ada yang tertulis, bukan dibukukan dengan nilai lain.
-        if abs(float((await _nilai.terkini(ret)).get("grand_total") or 0) - float(n["nilai"] or 0)) > 0.005:
+        if _nilai_lain(ret, float((await _nilai.terkini(ret)).get("grand_total") or 0), float(n["nilai"] or 0)):
             raise _niat.belum_berubah(ValueError(f"Nilai retur {ret['number']} baru saja berubah. Muat ulang, periksa nilainya, lalu setujui lagi."))
     if not ret.get("stock_adjusted"):
         segments, effects = set(), []
