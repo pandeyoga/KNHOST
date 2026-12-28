@@ -28,7 +28,7 @@ const KOLOM_UNDUH = [
 /** "11.840 yard"; artikel yang variannya berbeda satuan: "150,5 yard, 7 kg" (tidak pernah dijumlah lintas satuan). */
 const jumlahStok = (t) => Object.entries(t.stok?.jumlah || {}).map(([satuan, n]) => `${formatQty(n)} ${satuan}`).join(", ");
 const Stok = ({ t }) => (!t.stok ? "—" : t.stok.roll > 0 || jumlahStok(t)
-  ? <span className="inline-flex flex-wrap items-baseline justify-end gap-x-2"><b className="font-semibold">{formatQty(t.stok.roll)} roll</b><span className="text-kn-text-2">{jumlahStok(t)}</span></span>
+  ? <span className="grid justify-items-end leading-4"><b className="font-semibold">{formatQty(t.stok.roll)} roll</b><span className="text-fs-12 text-kn-text-2">{jumlahStok(t)}</span></span>
   : <span className="text-kn-text-2">0 roll</span>);
 
 /** "Rp 15.000 sampai Rp 17.000 per yard"; varian yang harganya kosong disebut, bukan ditulis Rp 0. */
@@ -119,7 +119,7 @@ export default function ArtikelDaftar({ daftar, caps, canExport, tools, supplier
             { key: "prefix", header: "Kode artikel", mobile: "subtitle", render: (t) => t.sku_prefix },
             { key: "jenis", header: "Kategori", priority: 2, mobile: "hidden", render: (t) => <span data-testid={`catalog-category-${t.id}`}>{jenis(t)}</span> },
             { key: "varian", header: "Varian", align: "right", priority: 1, mobile: "badge", render: (t) => <span className="max-sm:text-fs-14 max-sm:text-kn-text-2" data-testid={`catalog-variant-count-${t.id}`}>{t.variant_count}<span className="sm:hidden"> varian{t.stok && `, ${formatQty(t.stok.roll)} roll`}</span></span> },
-            { key: "stok", header: "Stok, semua PT", align: "right", tetap: true, lebar: 180, mobile: "hidden", render: (t) => <span data-testid={`catalog-stok-${t.id}`}><Stok t={t} /></span> },
+            { key: "stok", header: "Stok, semua PT", align: "right", tetap: true, lebar: 150, mobile: "hidden", render: (t) => <span data-testid={`catalog-stok-${t.id}`}><Stok t={t} /></span> },
             { key: "beda", header: "Dibedakan oleh", priority: 3, lebar: 190, mobile: "hidden", render: (t) => <span data-testid={`catalog-axes-${t.id}`}>{axesText(t.axes) || "Satu varian"}</span> },
             { key: "harga", header: "Harga jual", align: "right", mobile: "amount", lebar: 310, render: (t) => <span data-testid={`catalog-price-${t.id}`}><HargaArtikel t={t} /></span> },
           ]} />}
