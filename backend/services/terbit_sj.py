@@ -404,6 +404,13 @@ async def terhenti(order_id: str, warehouse_id: str, rencana_id: str = "") -> Op
     return None
 
 
+async def pesanan_terhenti(perjalanan_id: str) -> List[str]:
+    """Pesanan yang penerbitannya untuk truk ini belum tuntas, juga yang belum sempat tercatat di muatannya (server mati selagi ikut). Yang
+    mengubah truknya mengunci pesanan-pesanan ini juga, jadi yang terhenti dituntaskan lebih dulu, bukan menahannya."""
+    from services import niat as _niat
+    return await db[_niat.COLL].distinct("isi.order_id", {"jenis": JENIS, "isi.kelompok.perjalanan_id": perjalanan_id or "__none__", "gl_status": {"$in": list(BERJALAN)}})
+
+
 async def pastikan_tuntas(perjalanan_id: str) -> None:
     """Isi truk tidak diubah selagi penerbitan surat jalannya terhenti di tengah: rollnya mungkin sudah keluar."""
     from services import niat as _niat

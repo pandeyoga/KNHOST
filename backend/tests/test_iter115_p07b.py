@@ -248,7 +248,7 @@ class TestRF04WarehousePolicy:
         assert task["id"]
         r = kirim_muatan(f"{BASE}/api", _hdr(tokens["admin"]), self.SO, self.WH)
         assert r.status_code == 400, r.text
-        assert "mewajibkan Final Loading Check" in r.text
+        assert "mewajibkan cek muat" in r.text
 
     def test_override_reason_too_short(self, tokens):
         r = requests.post(f"{BASE}/api/outbound/so/{self.SO}/loading-check/override",

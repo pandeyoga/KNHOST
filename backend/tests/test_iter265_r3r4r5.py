@@ -380,7 +380,7 @@ class TestR4LoadingCheck:
             pytest.skip("hasil terakhir bersih/kosong — blokir diuji di test_04")
         r = kirim_tugas(MDB, f"{BASE}/api", dict(api.headers), STATE["lc_task"])
         assert r.status_code == 400, f"harus 400, dapat {r.status_code} {r.text[:300]}"
-        assert "Loading Check" in r.json()["detail"], r.json()
+        assert "cek muat" in r.json()["detail"].lower(), r.json()
 
     def test_02_start_session(self, api):
         r = api.post(f"{BASE}/api/outbound/so/{STATE['lc_so']}/loading-check/start", timeout=60)
@@ -408,7 +408,7 @@ class TestR4LoadingCheck:
         assert sess["missing"], "missing harus terisi"
         d = kirim_tugas(MDB, f"{BASE}/api", dict(api.headers), STATE["lc_task"])
         assert d.status_code == 400, d.text[:300]
-        assert "TIDAK BERSIH" in d.json()["detail"], d.json()
+        assert "Cek muat belum cocok" in d.json()["detail"], d.json()
         r2 = api.post(f"{BASE}/api/outbound/loading-check/{STATE['sess_id']}/complete", timeout=60)
         assert r2.status_code == 400, r2.text[:200]
 

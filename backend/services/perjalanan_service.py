@@ -340,13 +340,16 @@ async def simpan(isi: Dict[str, Any], actor: Dict[str, Any], perjalanan_id: str 
     semula = (lama or {}).get("jemput") or []
     mau_jemput = [j["return_id"] for j in semula] if isi.get("jemput") is None else list(isi["jemput"])
     ids = {str(m.get("order_id") or "") for m in masukan} | {m["order_id"] for m in (lama or {}).get("muatan") or []}
-    ids |= set(await jemput_retur.pesanan_dari(mau_jemput))
+    ids |= set(await jemput_retur.pesanan_dari(mau_jemput)) | set(await _terhenti(perjalanan_id))
     angkut = await _pengangkut(isi, perjalanan_id, lama)
     async with kunci_pesanan(ids - {""}, "menyusun perjalanan"):
         if lama:      # daftar rollnya bisa bertambah selagi menunggu kunci
             from services.terbit_sj import pastikan_tuntas
             await pastikan_tuntas(perjalanan_id)
             lama = await ambil(perjalanan_id)
+            if lama["versi"] != int(isi.get("versi") or 0):      # kiriman lain baru saja ikut truk ini lewat tombol Kirim
+                raise rk.galat("STATE_CHANGED", f"Perjalanan {lama['number']} baru saja diubah {lama.get('diubah_oleh') or 'orang lain'}. "
+                                                "Muat ulang lalu coba lagi.", 409)
         muatan = await _susun_muatan(masukan, perjalanan_id, (lama or {}).get("muatan") or [])
         if lama:
             await _tidak_di_bawah_sj(lama, muatan)
@@ -392,6 +395,11 @@ async def simpan(isi: Dict[str, Any], actor: Dict[str, Any], perjalanan_id: str 
                                 hasil["versi"], actor, f"kini {angkutan}")
     await _catat_di_pesanan(hasil, keluar, "keluar_perjalanan", hasil["versi"], actor, "tidak jadi ikut armada ini.")
     return label(hasil)
+
+
+async def _terhenti(perjalanan_id: str) -> List[str]:
+    from services.terbit_sj import pesanan_terhenti
+    return await pesanan_terhenti(perjalanan_id) if perjalanan_id else []
 
 
 async def _tetapkan_kiriman(muatan: List[Dict[str, Any]], masukan: List[Dict[str, Any]], angkut: Dict[str, Any], tanggal: str, alasan: str, actor: Dict[str, Any]) -> None:
@@ -576,12 +584,13 @@ async def batal(perjalanan_id: str, alasan: str, actor: Dict[str, Any]) -> Dict[
     p = await ambil(perjalanan_id)
     if p["status"] == "batal":
         return label(p)
-    async with kunci_pesanan({m["order_id"] for m in p["muatan"]}, "membatalkan perjalanan"):
+    async with kunci_pesanan({m["order_id"] for m in p["muatan"]} | set(await _terhenti(perjalanan_id)), "membatalkan perjalanan"):
         from services.terbit_sj import pastikan_tuntas
+        p = await ambil(perjalanan_id)
         await pastikan_tuntas(perjalanan_id)
         if await db.shipments.find_one({"perjalanan_id": perjalanan_id, "status": {"$nin": ["cancelled", "void"]}}, {"_id": 1}):
             raise rk.galat("SJ_SUDAH_TERBIT", "Surat jalan untuk perjalanan ini sudah terbit. Batalkan dulu surat jalannya.", 409)
-        res = await pintu_status.tulis(COLL, {"id": perjalanan_id, "status": "disusun"}, {
+        res = await pintu_status.tulis(COLL, {"id": perjalanan_id, "status": "disusun", "versi": p["versi"]}, {      # kiriman yang baru ikut tidak ikut batal
             "$set": {"status": "batal", "alasan_batal": alasan, "updated_at": now_iso()}, "$inc": {"versi": 1},
             "$push": {"timeline": _acara("batal", actor, alasan)}})
         if not res.modified_count:

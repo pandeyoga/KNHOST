@@ -284,3 +284,67 @@ async def test_minta_izin_untuk_roll_yang_bukan_muatannya_ditolak(klien, db, d):
     so, ids = await _siap(klien, db, d, "Izin Salah", 50)
     r = await klien.post(f"/api/outbound/so/{so['id']}/loading-check/minta-izin", headers=d["h_gdg"], json={"warehouse_id": d["wid"], "roll_ids": [*ids, "roll_entah"]})
     assert r.status_code == 409 and r.json()["detail"]["code"] == "DAFTAR_BERUBAH" and not await db.notifications.count_documents({"type": "izin_muat", "doc_id": so["id"]})
+
+
+# ── ikut truk selagi truknya diubah, dibatalkan, atau diberangkatkan orang lain ───────────────────────────────────────
+@pytest.mark.parametrize("apa", ["ubah", "batal", "berangkat"])
+async def test_kiriman_yang_baru_ikut_tidak_hilang_oleh_perubahan_truknya(klien, db, d, monkeypatch, apa):
+    """Orang lain sudah membuka truknya, lalu kiriman kedua ikut tepat sebelum perubahannya ditulis."""
+    from services import perjalanan_service as ps
+    from services import terbit_sj
+    s1, i1 = await _siap(klien, db, d, f"Balapan {apa}", 50)
+    truk = _truk(f"D 7 {apa.upper()}")
+    if apa == "batal":      # truk yang belum bersurat jalan
+        r, = await pk.kiriman(klien, d, s1["id"])
+        p = await pk.perjalanan(klien, d, {"mode": "own_fleet", "tanggal": hari(0), "alasan": "Satu truk", "vehicle_plate": truk["vehicle_plate"], "driver_name": truk["driver_name"], "warehouse_id": d["wid"]},
+                                [{"order_id": s1["id"], "rencana_id": r["id"], "versi": r["versi"]}])
+    else:
+        assert (await _kirim(klien, d, s1["id"], i1, truk=truk)).status_code == 200
+        await db.perjalanan_kirim.update_one({"muatan.order_id": s1["id"]}, FOTO)
+        p, = await _jalan(db, s1["id"])
+    s2, i2 = await _siap(klien, db, d, f"Menyusul {apa}", 40)
+    asli, sudah = terbit_sj.pastikan_tuntas if apa != "berangkat" else ps._tidak_melebihi_jatah, []
+
+    async def disela(*a):
+        await asli(*a)
+        if not sudah:
+            sudah.append(1)
+            sudah.append(await _kirim(klien, d, s2["id"], i2, truk=truk))
+    with monkeypatch.context() as mp:
+        mp.setattr(*((terbit_sj, "pastikan_tuntas") if apa != "berangkat" else (ps, "_tidak_melebihi_jatah")), disela)
+        if apa == "ubah":
+            m = p["muatan"][0]
+            x = await klien.put(f"/api/logistics/perjalanan/{p['id']}", headers=d["h_log"], json={"mode": "own_fleet", "tanggal": p["tanggal"], "vehicle_plate": "D 8 LAIN", "driver_name": "Pak Lain", "versi": p["versi"],
+                                                                                                  "muatan": [{"id": m["id"], "order_id": m["order_id"], "rencana_id": m["rencana_id"]}]})
+        elif apa == "batal":
+            x = await klien.post(f"/api/logistics/perjalanan/{p['id']}/batal", headers=d["h_log"], json={"alasan": "truknya mogok"})
+        else:
+            x = await klien.post(f"/api/logistics/perjalanan/{p['id']}/berangkat", headers=d["h_log"], json={})
+    assert x.status_code == 409 and sudah[1].status_code == 200, (x.text, sudah[1].text)
+    kini, = await _jalan(db, s2["id"])
+    assert (kini["id"], kini["status"], len(kini["muatan"])) == (p["id"], "disusun", 2)
+
+
+async def test_truk_bisa_dibatalkan_walau_kiriman_yang_sedang_ikut_mati_di_tengah(klien, db, d, monkeypatch):
+    """Niatnya sudah menunjuk truk itu, tetapi kirimannya belum tercatat di muatannya: pembatalnya menuntaskan dulu, bukan tertahan."""
+    from services import perjalanan_service as ps
+    s1, _ = await _siap(klien, db, d, "Truk Dibatalkan", 50)
+    r, = await pk.kiriman(klien, d, s1["id"])
+    p = await pk.perjalanan(klien, d, {"mode": "own_fleet", "tanggal": hari(0), "alasan": "Satu truk", "vehicle_plate": "D 9 MATI", "driver_name": "Pak Uji", "warehouse_id": d["wid"]},
+                            [{"order_id": s1["id"], "rencana_id": r["id"], "versi": r["versi"]}])
+    s2, i2 = await _siap(klien, db, d, "Mati Selagi Ikut", 40)
+
+    class Mati(BaseException):
+        pass
+
+    async def mati(*_a, **_k):
+        raise Mati
+    with monkeypatch.context() as mp:
+        mp.setattr(ps, "ikutkan", mati)
+        with pytest.raises(BaseException):
+            await _kirim(klien, d, s2["id"], i2, truk=_truk("D 9 MATI"))
+    await db.order_work_locks.delete_many({})
+    x = await klien.post(f"/api/logistics/perjalanan/{p['id']}/batal", headers=d["h_log"], json={"alasan": "truknya mogok"})
+    assert x.status_code == 200, x.text
+    assert not await db.niat_transaksi.count_documents({"isi.order_id": s2["id"], "gl_status": {"$in": ["pending", "failed"]}})
+    assert (await _kirim(klien, d, s2["id"], i2, truk=_truk("D 9 MATI"))).status_code == 200
