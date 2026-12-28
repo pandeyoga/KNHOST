@@ -441,6 +441,7 @@ KUNCI_UANG_GUDANG = frozenset({
     "global_price", "customer_price", "min_price", "floor_price", "effective_price",
     "items_discount_total", "blanket_value", "budget_check",   # isi pesanan beli
     "unbilled_received", "paid_total", "over_billed", "over_paid", "book_value_diff", "purchase_ytd", "value_sen",
+    "pembulatan", "unlinked",   # PP-13, PP-22 — selisih receh kontrabon, saldo barang belum ditagih tanpa PO
 })
 #: PP-07 — kebalikan daftar di atas: angka yang BOLEH dibaca petugas gudang di pesanan pembelian, retur ke pemasok, penerimaan, tagihan, dan kontrabon.
 #: Daftar isian uang selalu kalah cepat dari isian baru, jadi yang diperiksa kebalikannya (`nominal.angka_bukan_uang`): angka yang terbaca dan tidak ada
@@ -468,7 +469,7 @@ ANGKA_BUKAN_UANG: Dict[str, frozenset] = {
         "ppn_rate", "price_variance_pct", "variance_percent", "sample_pct", "dpp_pembilang", "dpp_penyebut", "tarif", "efektif", "effective_rate", "jumlah_pct", "harga_pct", "fill_rate", "quality_rate", "reject_rate", "rating", "match.score"}),
     "faktor satuan": frozenset({"factor", "faktor", "supplier_conv_factor", "unit_factor"}),
     "banyaknya dokumen atau baris": frozenset({
-        ".total", ".pages", "count", "all", "item_count", "bill_count", "return_count", "po_count", "call_off_count", "installment_count", "price_list_count",
+        ".total", ".pages", "count", "all", "tagihan", "item_count", "bill_count", "return_count", "po_count", "call_off_count", "installment_count", "price_list_count",
         "open_po_count", "total_pos", "delivered_pos", "billable_count", "disputed_count", "due_soon_count", "overdue_count", "scheduled_count", "unscheduled_count",
         "waiting_count", "unbilled_gr_po_count", "unbilled_gr_overdue", "grn_count", "claims", "lines", "items_more", "lines_more", "node_count", "edge_count",
         "truncated", "open_blockers", "open_grns", "closed_grns", "waiting_tasks", "started_legacy", "confirmed", "manual_override", "variance_flagged",

@@ -1455,7 +1455,7 @@ async def decide_bill(bill: Dict[str, Any], assessment: Dict[str, Any],
     # PK-19 — NIAT dulu (keputusan `pending`), lalu EFEK, JURNAL lewat pintu tahan-gagal, SELESAI (`02` §1).
     doc = {
         "id": decision_id, "number": number, "side": "ap", "entity_id": entity_id,
-        "bill_id": bill.get("id"), "bill_number": bill.get("bill_number", ""),
+        "bill_id": bill.get("id"), "bill_number": bill.get("bill_number", ""), "payment_intent_id": payload.get("payment_intent_id", ""),
         "supplier_id": bill.get("supplier_id", ""), "supplier_name": bill.get("supplier_name", ""),
         "direction": direction, "kind": kind, "kind_label": KIND_LABEL.get(kind, kind),
         "expected": assessment["expected"], "funds": assessment["funds"],

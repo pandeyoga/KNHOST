@@ -41,6 +41,7 @@ export const TEKS_PRATINJAU_GAGAL = "Pratinjau uang muka pemasok belum termuat �
 export default function PayManyBillsModal({ supplierName, entityId, ptName, bills, allPt = false, onClose, onDone }) {
   const [amounts, setAmounts] = useState(() => Object.fromEntries((bills || []).map((b) => [b.bill_id,
     String(Math.round(Number(b.outstanding || 0) * 100) / 100)])));
+  const diketik = useRef({});   // tagihan yang nominalnya sudah diisi orang
   const [paidAt, setPaidAt] = useState(todayWib());
   const [method, setMethod] = useState("transfer");
   const [accountId, setAccountId] = useState("");
@@ -80,8 +81,18 @@ export default function PayManyBillsModal({ supplierName, entityId, ptName, bill
       .catch(() => { if (alive) setPratinjauGagal(true); });
     return () => { alive = false; };
   }, [bills, paidAt]);   // G1-I (X1-08) — uang muka yang dibayar sesudah tanggal bayar tidak ikut dipotong
+  // PP-13 — nominal yang belum diubah orang = sisa sesudah nota debit dan uang muka yang akan dipotongkan (sama dengan form Bayar satu tagihan).
+  useEffect(() => {
+    if (!Object.keys(pratinjau).length) return;
+    const r = rencanaPotonganBanyak((bills || []).map((bill) => ({ bill, amount: 0 })), pratinjau);
+    setAmounts((a) => Object.fromEntries((bills || []).map((b) => {
+      const dipotong = (r.per[b.bill_id]?.potongan || 0) + (r.per[b.bill_id]?.nota || 0);
+      return [b.bill_id, diketik.current[b.bill_id] ? a[b.bill_id] : String(Math.round((Number(b.outstanding || 0) - dipotong) * 100) / 100)];
+    })));
+  }, [pratinjau, bills]);
   const cek0 = cekBayarBanyak(pending, parsed, { accountId, allPt });
   const rencana = rencanaPotonganBanyak(cek0.items, pratinjau);
+  const ditahan = Object.values(pratinjau).flatMap((p) => p?.ditahan || []);   // PG-1123
   const cek = { ...cek0, blok: cek0.blok || (pratinjauGagal ? TEKS_PRATINJAU_GAGAL : "") };
   const selesai = results && !pending.length;
 
@@ -99,7 +110,7 @@ export default function PayManyBillsModal({ supplierName, entityId, ptName, bill
       });
       if (!ok) return;
       setSaving(true); setErr("");
-      const items = cek.items.map((it) => ({ ...it, potongan: rencana.per[it.bill.bill_id]?.potongan }));
+      const items = cek.items.map((it) => ({ ...it, potongan: rencana.per[it.bill.bill_id]?.potongan, nota: rencana.per[it.bill.bill_id]?.nota }));
       const out = await bayarBerurutan({ items, base: { method, paidAt, accountId, notes }, keys,
         post: moneyPost, api: API, errText: (e) => apiErrorText(e, "Pembayaran belum bisa dicatat.") });
       const prev = (results || []).filter((r) => r.ok);
@@ -179,18 +190,21 @@ export default function PayManyBillsModal({ supplierName, entityId, ptName, bill
               { key: "outstanding", header: "Sisa hutang", align: "right", render: (b) => rpSen(b.outstanding) },
               { key: "bayar", header: "Nominal dibayar", align: "right", mobileWrap: true, render: (b) => (
                 <MoneyInput testId={`pay-many-amount-${b.bill_id}`} className="field w-40 max-sm:w-full" value={amounts[b.bill_id] ?? ""}
-                  onChange={(v) => setAmounts((a) => ({ ...a, [b.bill_id]: v }))} showPreview={false} />
+                  onChange={(v) => { diketik.current[b.bill_id] = true; setAmounts((a) => ({ ...a, [b.bill_id]: v })); }} showPreview={false} />
               ) },
             ]} footer={(
               <p className="flex justify-between gap-3 border-t border-kn-divider px-3 py-2 text-fs-14 font-bold">
                 <span>Total dibayar</span><span className="tabular-nums" data-testid="pay-many-total">{rpSen(cek.total)}</span>
               </p>
             )} />
-            {rencana.total > 0.005 && (
+            {teksPotonganBanyak(rencana) && (
               <p className="text-fs-12 text-kn-text-2" data-testid="pay-many-advance">
-                Uang muka pemasok dipotong otomatis {rpSen(rencana.total)}
-                {rencana.nomor.length ? ` (${rencana.nomor.join(", ")})` : ""}, berurutan per tagihan — pelunasan non-kas di
-                luar total kas di atas.
+                {teksPotonganBanyak(rencana).trim()} Dipakai berurutan per tagihan.
+              </p>
+            )}
+            {ditahan.length > 0 && (
+              <p className="notice-bar warning text-fs-12" data-testid="pay-many-ditahan">
+                Sedang dipegang kontrabon, jadi belum bisa dipotong di sini: {ditahan.map((x) => `${x.jenis === "nota_debit" ? "nota debit" : "uang muka"} ${rpSen(x.amount)} di ${x.kontrabon} (${x.status_label})`).join(", ")}.
               </p>
             )}
             {cek.items.some((it) => it.info) && (

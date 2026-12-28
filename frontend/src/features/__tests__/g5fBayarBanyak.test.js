@@ -101,6 +101,16 @@ function routes(tersedia) {
   });
 }
 
+const isian = (id) => q(`pay-many-amount-${id}`).querySelector("input") || q(`pay-many-amount-${id}`);
+const ketik = async (el, v) => {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, v);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("blur", { bubbles: true }));
+  });
+  await flush();
+};
+
 test("Bayar banyak kas penuh: tidak ada potongan (0 dikirim eksplisit), konfirmasi tanpa kalimat potongan", async () => {
   routes(Promise.resolve({ data: PRATINJAU }));
   mockPost.mockImplementation((url, body) => Promise.resolve({ data: { status: "paid", financials: { outstanding: 0 },
@@ -109,6 +119,8 @@ test("Bayar banyak kas penuh: tidak ada potongan (0 dikirim eksplisit), konfirma
   await mount(<PayManyBillsModal supplierName="Pemasok P" entityId="ent_ksc" ptName="Sukacita" bills={[B1, B2]}
     onClose={() => {}} onDone={() => {}} />);
   await pick(q("pay-many-account"), "rek1");
+  expect([isian("vb1").value, isian("vb2").value]).toEqual(["300000", "800000"]);   // PP-13: bawaannya sisa sesudah potongan
+  await ketik(isian("vb1"), "1500000");   // dibayar kas penuh karena diketik orang
   expect(q("pay-many-advance")).toBeNull();
   await click(q("pay-many-submit"));
   expect(askConfirm.mock.calls[0][0].message).not.toContain("Dipotong uang muka");
@@ -124,14 +136,6 @@ test("Bayar banyak kas sebagian: konfirmasi menyebut potongan + nomor UMP; poton
   askConfirm.mockImplementation(async () => true);
   await mount(<PayManyBillsModal supplierName="Pemasok P" entityId="ent_ksc" ptName="Sukacita" bills={[B1, B2]}
     onClose={() => {}} onDone={() => {}} />);
-  const ketik = async (el, v) => {
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, v);
-      el.dispatchEvent(new Event("input", { bubbles: true }));
-      el.dispatchEvent(new Event("blur", { bubbles: true }));
-    });
-    await flush();
-  };
   const in1 = q("pay-many-amount-vb1").querySelector("input") || q("pay-many-amount-vb1");
   const in2 = q("pay-many-amount-vb2").querySelector("input") || q("pay-many-amount-vb2");
   await ketik(in1, "500000");

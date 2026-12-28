@@ -737,6 +737,22 @@ def _pay_rows(acc: Dict[str, Any], paid_at: str, method: str, notes: str) -> Lis
     return rows
 
 
+def _teks_potongan(u: Dict[str, Any]) -> Tuple[float, float, List[Dict[str, Any]], str]:
+    """PP-13 — (nota debit, uang muka, baris kartu, kalimat) potongan yang AKAN diterapkan server, dari pratinjau yang sama dengan form Bayar."""
+    nd, rows, teks = (u or {}).get("nota_debit") or {}, [], ""
+    pasangan = (("nota debit", _money(nd.get("dipakai")), nd.get("rincian")), ("uang muka", _money((u or {}).get("usulan")), (u or {}).get("rincian")))
+    for nama, nominal, rincian in pasangan:
+        nomor = ", ".join(_text(x.get("nomor"), 40) for x in rincian or [] if x.get("nomor"))
+        if nominal > 0:
+            isi = f"{rupiah(nominal)}" + (f" ({nomor})" if nomor else "")
+            rows.append(_row(f"Dipotong {nama}", "", isi, "text"))
+            teks += f" Dipotong {nama} {isi}."
+    for x in (u or {}).get("ditahan") or []:   # PG-1123
+        rows.append(_row("Sedang dipegang kontrabon", "", f"{'Nota debit' if x.get('jenis') == 'nota_debit' else 'Uang muka'} {rupiah(_money(x.get('amount')))} di "
+                                                          f"{_text(x.get('kontrabon'), 40)} ({_text(x.get('status_label'), 40)})", "text"))
+    return pasangan[0][1], pasangan[1][1], rows, teks
+
+
 async def _prep_bill_pay(api: SelfApi, args: Dict[str, Any]) -> Dict[str, Any]:
     a = _clean_args(args)
     bid = _text(a.get("bill_id"), 80)
@@ -759,15 +775,12 @@ async def _prep_bill_pay(api: SelfApi, args: Dict[str, Any]) -> Dict[str, Any]:
     # saat dijalankan (tidak ada potongan diam-diam; pratinjau berubah → kartu basi lewat sidik jari).
     um = await api.call("GET", "/api/supplier-prepayments/tersedia",
                         params={"bill_id": bid, "amount": amount, "tanggal": paid_at})
-    potong = _money((um or {}).get("usulan"))
+    nota, potong, baris_pot, teks_pot = _teks_potongan(um)
     nomor = ", ".join(_text(x.get("nomor"), 40) for x in (um or {}).get("rincian") or [] if x.get("nomor"))
-    rows = [_row(f"Sisa hutang {num}", sisa, round(sisa - amount - potong, 2), "money"), _row("Pemasok", "", supplier)]
-    if potong > 0:
-        rows.append(_row("Dipotong uang muka", "", f"{rupiah(potong)}" + (f" ({nomor})" if nomor else ""), "text"))
+    rows = [_row(f"Sisa hutang {num}", sisa, round(sisa - amount - nota - potong, 2), "money"), _row("Pemasok", "", supplier), *baris_pot]
     rows += _pay_rows(acc, paid_at, method, notes)
-    teks_pot = (f" Dipotong uang muka {rupiah(potong)}" + (f" ({nomor})" if nomor else "") + ".") if potong > 0 else ""
     return {"args": {"bill_id": bid, "amount": amount, "bank_account_id": rek, "paid_at": paid_at, "method": method,
-                     "notes": notes, "potongan_uang_muka": potong},
+                     "notes": notes, "potongan_uang_muka": potong, **({"potongan_nota_debit": nota} if nota > 0 else {})},
             "plan": {"summary": f"Bayar {rupiah(amount)} untuk tagihan {num}" + (f" ({supplier})" if supplier else "")
                                 + "." + teks_pot, "rows": rows, "amount": amount,
                      "confirm_text": confirm_text_of(amount), "note": NOTE_JURNAL,
@@ -777,14 +790,14 @@ async def _prep_bill_pay(api: SelfApi, args: Dict[str, Any]) -> Dict[str, Any]:
                                     "pick": {"fields": ["status", "financials"]}},
                                    {"path": "/api/supplier-prepayments/tersedia",
                                     "params": {"bill_id": bid, "amount": amount, "tanggal": paid_at},
-                                    "pick": {"fields": ["usulan", "tersedia"]}}]}
+                                    "pick": {"fields": ["usulan", "tersedia", "nota_debit"]}}]}
 
 
 def _build_pay(key: str) -> BuildRequest:
     def _b(args: Dict[str, Any], plan: Dict[str, Any]) -> Tuple[Dict[str, Any], Any]:
         body = {k: args.get(k, "") for k in ("amount", "bank_account_id", "paid_at", "method", "notes")}
-        if "potongan_uang_muka" in args:   # G5 perbaikan akhir (T5 M2) — potongan yang ditampilkan kartu, apa adanya
-            body["potongan_uang_muka"] = args["potongan_uang_muka"]
+        # G5 perbaikan akhir (T5 M2), PP-13 — potongan yang ditampilkan kartu, apa adanya
+        body.update({k: args[k] for k in ("potongan_uang_muka", "potongan_nota_debit") if k in args})
         return ({key: args[key]}, body)
     return _b
 
@@ -812,8 +825,11 @@ async def _prep_cb_pay(api: SelfApi, args: Dict[str, Any]) -> Dict[str, Any]:
     if not isinstance(totals, dict) or totals.get("outstanding") is None:
         raise denied([("vendor_bill", "view")])   # nilai kontrabon disembunyikan bagi yang tidak boleh melihat nominal
     sisa = _money(totals.get("outstanding"))
-    if not a.get("amount"):
-        a["amount"] = sisa
+    lewat = {"tanggal": _text(a.get("paid_at"), 40)}
+    if not a.get("amount"):   # PP-13 (PG-519) — sisa sesudah nota debit dan uang muka yang belum menjadi potongannya
+        u = await api.call("GET", f"/api/contra-bons/{cbid}/potongan-tersedia", params={**lewat, "amount": 0})
+        nota, muka, _b, _t = _teks_potongan(u)
+        a["amount"] = round(sisa - nota - muka, 2)
     amount, rek, paid_at, method, notes = _pay_common(a)
     if cb.get("status") not in ("verified", "approved", "scheduled_payment"):
         raise _err(409, f"Kontrabon {num} belum bisa dibayar ({cb.get('status_label') or 'belum disetujui'}).")
@@ -821,16 +837,20 @@ async def _prep_cb_pay(api: SelfApi, args: Dict[str, Any]) -> Dict[str, Any]:
         raise _err(400, f"Nominal melebihi sisa kontrabon {num} ({rupiah(sisa)}).")
     acc = await _source_account(api, "contra_bon", cbid, rek)
     supplier = _text(cb.get("supplier_name"), 120)
-    rows = [_row(f"Sisa kontrabon {num}", sisa, round(sisa - amount, 2), "money"), _row("Pemasok", "", supplier),
-            _row("Faktur di kontrabon", "", str(len(cb.get("bills") or [])))]
+    lewat = {"tanggal": paid_at, "amount": amount}
+    nota, potong, baris_pot, teks_pot = _teks_potongan(await api.call("GET", f"/api/contra-bons/{cbid}/potongan-tersedia", params=lewat))
+    rows = [_row(f"Sisa kontrabon {num}", sisa, round(sisa - amount - nota - potong, 2), "money"), _row("Pemasok", "", supplier),
+            _row("Faktur di kontrabon", "", str(len(cb.get("bills") or []))), *baris_pot]
     rows += _pay_rows(acc, paid_at, method, notes)
     return {"args": {"cb_id": cbid, "amount": amount, "bank_account_id": rek, "paid_at": paid_at, "method": method,
-                     "notes": notes},
+                     "notes": notes, "potongan_uang_muka": potong, "potongan_nota_debit": nota},
             "plan": {"summary": f"Bayar {rupiah(amount)} untuk kontrabon {num}" + (f" ({supplier})" if supplier else "")
-                                + ".", "rows": rows, "amount": amount, "confirm_text": confirm_text_of(amount),
+                                + "." + teks_pot, "rows": rows, "amount": amount, "confirm_text": confirm_text_of(amount),
                      "note": NOTE_JURNAL, "meta": {"number": num, "supplier_name": supplier}},
             "fingerprint_source": [{"path": f"/api/contra-bons/{cbid}", "params": {},
-                                    "pick": {"fields": ["status", "totals"]}}]}
+                                    "pick": {"fields": ["status", "totals"]}},
+                                   {"path": f"/api/contra-bons/{cbid}/potongan-tersedia", "params": lewat,
+                                    "pick": {"fields": ["usulan", "tersedia", "nota_debit"]}}]}
 
 
 CASH_DIRECTION_LABEL = {"out": "Kas keluar", "in": "Kas masuk"}

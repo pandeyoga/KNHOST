@@ -3348,6 +3348,12 @@ Pengaturan: `finance.potong_uang_muka_pemasok` (bawaan ya; per PT) · `kontrol.u
   ("2") / `.batas_nominal` · F8 `kas.batas_biaya_tanpa_tagihan` (kas keluar manual berakun beban di PT bertagihan biaya).
 ```
 
+nota_debit_pemakaian  [PP-13] (id tetap per niat bayar `ndp_<hash niat>`; SCOPED; uq_id · (sumber.id, status) · dokumen_id)
+  Nota debit retur beli yang memotong tagihan saat dibayar LANGSUNG. entity_id · supplier_id · dokumen_id · dokumen_nomor · nominal ·
+  sumber[] {id retur, nomor, nominal} · tanggal · status dipesan → diterapkan | batal · payment_intent_id · alasan. Tanpa jurnal: returnya sudah
+  mendebit hutang. Potongan lewat kontrabon tetap di `contra_bons.deductions`; keduanya hanya dibaca bersama lewat
+  `nota_debit_service.pakaian` / `tersedia`. Pengaturan `finance.potong_nota_debit_pemasok` (bawaan ya; per PT).
+
 ⚠️ **JANGAN BUAT** koleksi uang muka pemasok kedua (`supplier_deposits`, `vendor_advances`, …) — uang muka tanpa PO,
 jaminan vendor biaya, dan uang muka mitra makloon semuanya `supplier_prepayments`; pemakaiannya `uang_muka_pemakaian`.
 

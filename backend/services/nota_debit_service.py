@@ -68,12 +68,31 @@ async def pakaian(ref_ids: Optional[List[str]] = None, *, kecuali_cb: str = "") 
     return out
 
 
+def di_mana(x: Dict[str, Any]) -> str:
+    """Dokumen yang memotong nota ini, untuk kalimat: "kontrabon CB-1, tagihan VB-2"."""
+    return ", ".join(dict.fromkeys(f"{d['jenis']} {d['nomor'] or d['id']}" for d in x.get("di") or []))
+
+
+async def tolak_bila_terpotong(ret: Dict[str, Any]) -> str:
+    """PP-13 (PG-816) — returnya mau dibatalkan atau ditolak pemasok, tetapi notanya sudah memotong hutang → kalimat yang menyebut tempat dan
+    langkah melepasnya, atau "". Potongan yang sudah dibayar pun bisa ditarik, tanpa membatalkan pembayaran lainnya."""
+    x = (await pakaian([ret["id"]])).get(ret["id"])
+    if not x:
+        return ""
+    langkah: List[str] = []
+    for d in x["di"]:
+        nomor = d["nomor"] or d["id"]
+        langkah.append(f"tarik potongannya dari riwayat pembayaran tagihan {nomor}" if d["jenis"] == "tagihan" else
+                       f"tekan \"Tarik potongan\" di kontrabon {nomor}" if d["diterapkan"] else f"hapus potongannya di kontrabon {nomor}")
+    return (f"Nota debit {ret.get('debit_note_number') or ret.get('number', '')} sudah menjadi potongan di {di_mana(x)}. "
+            f"{langkah[0][:1].upper()}{'; '.join(dict.fromkeys(langkah))[1:]}, baru retur ini bisa dibatalkan. Pembayaran yang lain tidak perlu dibatalkan.")
+
+
 async def tersedia(supplier_id: str, entity_id: str = "", *, kecuali_cb: str = "", per_tanggal: str = "") -> Dict[str, Any]:
-    """Nota debit pemasok yang masih bisa memotong tagihan: `{tersedia, sumber: [{id, nomor, tanggal, total, sisa, …}], ditahan, belum_berlaku}`.
+    """Nota debit pemasok yang masih bisa memotong tagihan: `{tersedia, sumber: [{id, nomor, tanggal, total, sisa, …}], belum_berlaku}`.
 
     Retur yang disetujui potong hutang (`ap_credit`); yang terjadi sebelum tagihannya dibuat tidak ikut (P2-A), nilainya sudah mengurangi
-    jumlah yang ditagih. `ditahan` = yang sedang dipegang kontrabon yang belum dibayar, dengan nomornya (PG-1123). `per_tanggal` = tanggal
-    bayar: nota yang disetujui sesudahnya disebut di `belum_berlaku`."""
+    jumlah yang ditagih. `per_tanggal` = tanggal bayar: nota yang disetujui sesudahnya disebut di `belum_berlaku`."""
     from services.book_date import tanggal_buku
     from services.vendor_bill_service import retur_sebelum_ditagih
     q: Dict[str, Any] = {"supplier_id": supplier_id or "__none__", "status": "approved", "supplier_outcome": "ap_credit"}
@@ -83,12 +102,10 @@ async def tersedia(supplier_id: str, entity_id: str = "", *, kecuali_cb: str = "
     lewati = await retur_sebelum_ditagih(nota)
     nota = [r for r in nota if r["id"] not in lewati]
     dipakai = await pakaian([r["id"] for r in nota], kecuali_cb=kecuali_cb) if nota else {}
-    out: Dict[str, Any] = {"tersedia": 0.0, "sumber": [], "ditahan": [], "belum_berlaku": []}
+    out: Dict[str, Any] = {"tersedia": 0.0, "sumber": [], "belum_berlaku": []}
     for r in nota:
         x = dipakai.get(r["id"]) or {"dipakai": 0.0, "di": []}
         nomor, total = r.get("debit_note_number") or r.get("number", ""), nilai_nota(r)
-        out["ditahan"] += [{"nomor": nomor, "nominal": d["nominal"], "kontrabon_id": d["id"], "kontrabon": d["nomor"], "status": d["status"], "jenis": "nota_debit"}
-                           for d in x["di"] if d["jenis"] == "kontrabon" and not d["diterapkan"]]
         sisa = _r(total - x["dipakai"])
         if sisa <= EPS:
             continue
@@ -173,48 +190,17 @@ async def terapkan(pid: str) -> None:
     await db[COLL].update_one({"id": pid, "status": "dipesan"}, {"$set": {"status": "diterapkan", "diterapkan_at": now_iso(), "updated_at": now_iso()}})
 
 
-async def batalkan_potongan(bill: Dict[str, Any], pay: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:
-    """Tarik SATU potongan nota debit dari tagihan yang dibayar langsung: tagihan terbuka lagi sebesar potongannya, notanya tersedia lagi. Tanpa
-    jurnal, karena memotongnya juga tanpa jurnal. Pintunya `POST /vendor-bills/{id}/payments/{pid}/void`, yang sudah memeriksa izin,
-    kontrabon, dan alasan (`bill_payment_void_service.periksa`)."""
-    from pymongo import ReturnDocument
-
-    from core_utils import rupiah, timeline_entry
-    from dependencies import audit
-    from services import atomic_claim as saga
-    from services import bill_payment_void_service as bpv
-    from services import uang_muka_mundur as umm
-    nama, amount = actor.get("name", ""), _r(pay.get("amount"))
-    p = await ambil(pay.get("nota_pemakaian_id") or "")
-    lanjut = bool(p) and p.get("status") == "batal" and p.get("batal_pembayaran_id") == pay.get("id")
-    if not p or p.get("dokumen_id") != bill.get("id") or (p.get("status") != "diterapkan" and not lanjut):
+async def pemakaian_bisa_ditarik(bill: Dict[str, Any], pay: Dict[str, Any]) -> None:
+    """PERIKSA tanpa tulisan: catatan pemakaian pelunasan `pay` ada dan sudah diterapkan (atau penarikannya terputus)."""
+    p = await ambil(pay.get("nota_pemakaian_id") or "") or {}
+    if p.get("dokumen_id") != bill.get("id") or not (p.get("status") == "diterapkan" or p.get("batal_pembayaran_id") == pay.get("id")):
         raise HTTPException(status_code=409, detail="Potongan nota debit ini tidak bisa ditarik: catatan pemakaiannya tidak ditemukan atau belum "
                                                     "selesai diterapkan. Muat ulang.")
-    klaim = await saga.claim("vendor_bills", bill["id"], "vendor_bill_payment_void", actor=nama, niat=bpv.niat_batal(pay, alasan, actor),
-                             precondition={"payments": {"$elemMatch": {"id": pay["id"], "voided": {"$ne": True}}}})
-    token = klaim[saga.LOCK]["token"]
-    try:   # P1-F — uang muka dari kelebihan pelunasan ini ditahan dulu; sudah dipakai → ditolak
-        mundur = await umm.tahan({bill["id"]: amount}, pemilik=pay["id"], alasan=alasan, oleh=nama)
-    except HTTPException:
-        await saga.release("vendor_bills", bill["id"], token)
-        raise
+
+
+async def lepas_pemakaian(pay: Dict[str, Any], alasan: str, nama: str) -> None:
+    """Potongan nota debit di tagihan ditarik (`bill_payment_void_service`): notanya tersedia lagi. Tanpa jurnal, karena memotongnya juga tanpa
+    jurnal; aman diulang."""
     now = now_iso()
-    await db[COLL].update_one({"id": p["id"], "status": "diterapkan"}, {"$set": {
+    await db[COLL].update_one({"id": pay["nota_pemakaian_id"], "status": "diterapkan"}, {"$set": {
         "status": "batal", "batal_alasan": alasan[:300], "batal_pembayaran_id": pay["id"], "dibatalkan_oleh": nama, "dibatalkan_at": now, "updated_at": now}})
-    ikut = await umm.tuntaskan(mundur, alasan=alasan, oleh=nama)
-    baru = await db.vendor_bills.find_one_and_update(
-        {"id": bill["id"], "saga_lock.token": token, "payments": {"$elemMatch": {"id": pay["id"], "voided": {"$ne": True}}}},
-        {"$set": {"payments.$.voided": True, "payments.$.voided_at": now, "payments.$.voided_by": nama, "payments.$.void_reason": alasan,
-                  "status": "posted", "payment_status": "partial", "updated_at": now},
-         "$inc": {"amount_paid": -amount}, "$unset": umm.LEPAS_TAGIHAN,
-         "$push": {"timeline": timeline_entry("payment_voided", "Potongan nota debit ditarik", nama, f"{rupiah(amount)} · nota debitnya tersedia lagi · {alasan}{ikut}")}},
-        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
-    if not baru:
-        raise HTTPException(status_code=409, detail="Tagihan baru saja berubah. Muat ulang lalu tarik lagi.")
-    from services.vendor_bill_service import bill_financials
-    await db.vendor_bills.update_one({"id": bill["id"]}, {"$set": {"payment_status": bill_financials(baru)["payment_status"]}})
-    await bpv.turunan(baru, pay, alasan, nama)
-    await saga.release("vendor_bills", bill["id"], token)
-    await audit(nama, "vendor_bill_payment_voided", "vendor_bill", bill["id"],
-                {"payment_id": pay["id"], "amount": amount, "nota_pemakaian": p["id"], "metode": METODE}, reason=alasan)
-    return await db.vendor_bills.find_one({"id": bill["id"]}, {"_id": 0, saga.LOCK: 0})

@@ -356,6 +356,11 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
         [("entity_id", A), ("pihak_id", A), ("ledger", A), ("status", A)],
         [("dokumen_id", A)],
     ],
+    # PP-13 — nota debit retur yang memotong tagihan saat dibayar: dibaca per nota (`nota_debit_service.pakaian`).
+    "nota_debit_pemakaian": [
+        [("sumber.id", A), ("status", A)],
+        [("dokumen_id", A)],
+    ],
     # G4-E (N5-1) — tugas per PT: daftar "tugas saya" (pelaksana, status, tenggat) & "dibuat saya"; tugas berulang lahir idempoten
     # (`id` turunan templat+periode+penerima: uq_id).
     "todo_tasks": [
@@ -1549,7 +1554,8 @@ REQUIRED_UNIQUE_INDEXES += [
     {"collection": c, "name": "uq_id", "label": lbl, "keys": [("id", 1)], "partial": {"id": {"$gt": ""}},
      "finder": _finder_dup(c, '{id:{$gt:""}}', '"$id"', "$_id")}
     for c, lbl in (("uang_muka_kunci", "satu kunci kolam uang muka per PT, pihak, dan jenis hutang"),
-                   ("uang_muka_pemakaian", "satu pemakaian uang muka per niat"))
+                   ("uang_muka_pemakaian", "satu pemakaian uang muka per niat"),
+                   ("nota_debit_pemakaian", "satu pemakaian nota debit per niat"))   # PP-13
 ]
 
 # BTP-5 (A1-6, ruling R13) — satu catatan saldo potongan komisi per (PT, sales, bulan): finalisasi bulan (akrual manual,

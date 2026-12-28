@@ -222,7 +222,9 @@ async def _kontrabon(klien, db, kepala, eid: str) -> dict:
     """ALUR: C1 bayar kontrabon — potongan uang muka pemasok 400.000 terjurnal + kas 1.600.000."""
     k = KODE[eid]
     r = await klien.post(f"/api/contra-bons/cb_kb4_{k}/pay", headers=_h(kepala, eid),
-                         json={"paid_at": HARI_INI, "bank_account_id": f"rek_kb4_bank_{k}"})
+                         json={"paid_at": HARI_INI, "bank_account_id": f"rek_kb4_bank_{k}",
+                               # PP-13 (PG-519) — sisa uang muka lain ikut diusulkan memotong; yang diuji di sini potongan yang sudah dipilih
+                               "potongan_uang_muka": 0, "alasan_potongan": "uji potongan kontrabon saja"})
     assert r.status_code == 200, r.text
     kas = await db.cash_transactions.find({"ref_type": "contra_bon", "ref_id": f"cb_kb4_{k}"},
                                           {"_id": 0}).to_list(5)

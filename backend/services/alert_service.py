@@ -134,20 +134,6 @@ async def job_ar_overdue() -> Dict[str, Any]:
 
 
 # ═══ JOB 2 — AP (hutang supplier) jatuh tempo ════════════════════════════════
-async def _term_days_map(entity_id: str = "") -> Dict[str, int]:
-    """Peta kode syarat bayar → net_days untuk SATU badan usaha.
-
-    FASE E-4 (E4.3): syarat bayar berlapis (global + override badan usaha). Dulu
-    fungsi ini membaca seluruh koleksi tanpa lapisan sehingga dua baris ber-kode
-    sama saling menimpa secara acak — jatuh tempo AP bisa salah beberapa hari.
-    """
-    from services import entity_master_service as ems
-    # G2-D — termin nonaktif ikut (yang aktif menang): tagihan lama tetap jatuh tempo menurut jangka waktunya.
-    rows = [*await ems.effective_rows("payment-terms", entity_id, include_inactive=True),
-            *await ems.effective_rows("payment-terms", entity_id)]
-    return {t.get("code", ""): int(t.get("net_days", 0) or 0) for t in rows if t.get("code")}
-
-
 async def _notify_ap(bill: Dict[str, Any], entity_id: Any, **kw: Any) -> List[Dict[str, Any]]:
     """G4-C R1 (U7, M25) — pengingat hutang per JENIS: tagihan pemasok lewat penerima pengingat `ap_due` apa adanya;
     tagihan biaya (Hutang Biaya) hanya kepada penerima yang memegang `expense_bill.view` (mode izin → pemegang izin
@@ -204,7 +190,7 @@ async def job_ap_due() -> Dict[str, Any]:
             break
         when = f"LEWAT {-left} hari" if left < 0 else ("jatuh tempo HARI INI" if left == 0 else f"jatuh tempo {left} hari lagi")
         jenis = "Biaya masuk" if x["jenis"] == "biaya_masuk" else "Tagihan biaya" if _vk.ledger_tagihan(b) == _vk.BIAYA else "Tagihan supplier"
-        jadwal = f" (dijadwalkan di kontrabon {x['kontrabon']['number']})" if x["basis"] == "kontrabon" else ""
+        jadwal = " (jadwal kontrabonnya)" if x["basis"] == "kontrabon" else ""
         created += len(await _notify_ap(
             b, b.get("entity_id"),
             notif_type="ap_due", ref=f"ap_due:{b.get('id')}",

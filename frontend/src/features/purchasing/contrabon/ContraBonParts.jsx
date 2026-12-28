@@ -96,8 +96,9 @@ export function BillsSection({ cb, canDecide, onDecide, perms }) {
   );
 }
 
-export function DeductionsSection({ cb, canEdit, onAdd, onRemove, busy }) {
+export function DeductionsSection({ cb, canEdit, onAdd, onRemove, busy, canTarik = false, onTarik }) {
   const rows = cb.deductions || [];
+  const ditarik = cb.deductions_ditarik || [];
   return (
     <div data-testid="cb-detail-deductions">
       <div className="mb-1 flex items-center justify-between">
@@ -130,7 +131,7 @@ export function DeductionsSection({ cb, canEdit, onAdd, onRemove, busy }) {
                   <p className="text-fs-12 text-kn-text-2">
                     {d.ref_number ? `${d.ref_number} · ` : ""}
                     {d.posts_gl ? "berjurnal saat dibayar" : "tanpa jurnal baru (sudah ada di sumber)"}
-                    {d.applied_at ? " · sudah diterapkan" : ""}
+                    {d.applied_at ? " · sudah mengurangi tagihan" : ""}
                   </p>
                   {d.note && <p className="text-fs-12 text-kn-text-2">{d.note}</p>}
                 </div>
@@ -141,10 +142,21 @@ export function DeductionsSection({ cb, canEdit, onAdd, onRemove, busy }) {
                     <Trash2 size={11} /> Hapus
                   </button>
                 )}
+                {canTarik && d.applied_at && (   /* PP-13 — salah potong, atau pemasok menolak returnya: pembayaran lainnya tetap */
+                  <button className="link-button shrink-0 whitespace-nowrap" data-testid={`cb-tarik-deduction-${d.id}`}
+                    disabled={!!busy} onClick={() => onTarik(d)}>
+                    <Undo2 size={11} /> Tarik potongan
+                  </button>
+                )}
               </div>
             ))}
           </div>
         )}
+      {ditarik.map((d) => (
+        <p key={d.id} className="mt-1 text-fs-12 text-kn-text-2" data-testid={`cb-ditarik-${d.id}`}>
+          Ditarik: {d.label} {d.ref_number || ""} {formatCurrency(d.amount)} · {d.ditarik_by} · {d.ditarik_alasan}
+        </p>
+      ))}
     </div>
   );
 }

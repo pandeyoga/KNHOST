@@ -112,6 +112,8 @@ async def vendor_bill_payables(request: Request, entity_id: str = None, ledger: 
     total_sen = 0
     rows = []
     per_jenis = {j: {"sen": 0, "tagihan": 0, "aging": {k: 0 for k in AP_AGING_KEYS}, "n": 0} for j in terlihat}
+    from dependencies import has_permission
+    lihat_kontrabon = await has_permission(_actor, "contra_bon", "view")
     # MN-T3 (D1) — satu pembaca tagihan berhutang terbuka bersama kartu pemasok (`vendor_bill_service.open_payables`).
     for item in await open_payables(vk.saring_tagihan(q, terlihat)):
         b, fin, due, basis, days = item["bill"], item["fin"], item["due"], item["basis"], item["days"]
@@ -143,7 +145,9 @@ async def vendor_bill_payables(request: Request, entity_id: str = None, ledger: 
             "days_past_due": days, "days_outstanding": days, "aging_bucket": bucket,
             "aging_label": judul[bucket],
             "due_date": due or "", "due_basis": basis, "match_status": b.get("match_status", ""),
-            "ap_ledger": jenis, "bill_type": b.get("bill_type", ""), "jenis": item["jenis"], "contra_bon": item["kontrabon"],
+            "ap_ledger": jenis, "bill_type": b.get("bill_type", ""), "jenis": item["jenis"],
+            # Review S5 (R-S5-03) — tanpa `contra_bon.view` hanya faktanya; nomor dan statusnya tidak dikirim.
+            "contra_bon": item["kontrabon"] if lihat_kontrabon or not item["kontrabon"] else {"id": "", "number": "", "status": "", "jadwal": ""},
         })
     rows.sort(key=lambda r: (-r["days_past_due"], -r["outstanding"]))
     ent_ids = _scope_entity_ids(q)
@@ -552,7 +556,7 @@ async def approve_vendor_bill(bill_id: str, request: Request) -> Dict[str, Any]:
 
 
 @router.post("/vendor-bills/{bill_id}/reject")
-async def reject_vendor_bill(bill_id: str, payload: JatuhTempoUbah, VendorBillDecision, request: Request) -> Dict[str, Any]:
+async def reject_vendor_bill(bill_id: str, payload: VendorBillDecision, request: Request) -> Dict[str, Any]:
     """Tolak bill yang menunggu persetujuan → status cancelled."""
     actor = await current_user(request)
     bill = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0})
@@ -622,7 +626,7 @@ async def pay_vendor_bill(bill_id: str, payload: VendorBillPaymentCreate, reques
             kind="vendor_bill", target_id=bill_id, actor=actor, amount=payload.amount, paid_at=payload.paid_at,
             bank_account_id=payload.bank_account_id, method=payload.method, notes=payload.notes,
             idempotency_key=(request.headers.get("Idempotency-Key") or "").strip(), variance=vdecision,
-            bank_line_id=line_id, potongan_uang_muka=payload.potongan_uang_muka,
+            bank_line_id=line_id, potongan_uang_muka=payload.potongan_uang_muka, potongan_nota_debit=payload.potongan_nota_debit,
             alasan_potongan=payload.alasan_potongan)   # G5-B — potongan uang muka pemasok
     except BaseException as exc:
         if klaim:
@@ -638,10 +642,11 @@ async def pay_vendor_bill(bill_id: str, payload: VendorBillPaymentCreate, reques
     if klaim:   # tinjauan akhir G3 (U-I2) — tautan dengan kunci yang sama; gagal ≠ batal bayar (uang sudah sah)
         from services import bank_recon_service as _brs
         kas_id = (res.get("cash_transaction") or {}).get("id") or intent.get("cash_txn_id") or ""
+        lebih = res.get("advance_cash") or {}
         if kas_id:
             tautan = await _brs.tautkan_bayar_dari_mutasi(
                 line_id, kas_id, actor.get("name", ""), klaim, await _cakupan(request),
-                dokumen=f"tagihan {bill.get('bill_number') or ''}".strip())
+                dokumen=f"tagihan {bill.get('bill_number') or ''}".strip(), kas_lain=[lebih] if lebih.get("id") else [])
         else:
             await _brs.lepas_klaim_bayar(line_id, klaim)
             tautan = {"bank_line": None, "bank_line_error": "Pembayaran tercatat tanpa kas, jadi mutasi bank tidak "
@@ -658,6 +663,7 @@ async def pay_vendor_bill(bill_id: str, payload: VendorBillPaymentCreate, reques
         out.update(tautan)
     out["variance_assessment"] = assessment
     out["potongan_uang_muka"] = res.get("potongan_uang_muka")   # G5-B
+    out["potongan_nota_debit"] = res.get("potongan_nota_debit")   # PP-13
     if decision:
         out["variance_decision"] = decision
     out["payment_intent"] = aps.intent_summary(intent)
@@ -755,8 +761,8 @@ async def cancel_vendor_bill(bill_id: str, payload: VendorBillDecision, request:
 
 
 def _dipegang(holder: Dict[str, Any]) -> HTTPException:
-    return HTTPException(status_code=409, detail=f"Tagihan ini dipegang kontrabon {holder.get('number')} — keluarkan "
-                                                  "dulu dari kontrabon.")
+    from services.contra_bon_service import cara_lepas   # PP-13 (PG-1129) — langkah yang benar menurut status kontrabonnya
+    return HTTPException(status_code=409, detail=f"Tagihan ini dipegang kontrabon {holder.get('number')}. Supaya tagihannya bisa dikeluarkan, {cara_lepas(holder)}.")
 
 
 async def _batalkan_tagihan(bill: Dict[str, Any], alasan: str, actor: Dict[str, Any]) -> Dict[str, Any]:

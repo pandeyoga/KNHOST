@@ -93,8 +93,9 @@ export function sumSupplierRows(rows) {
 
 export { potongan as potonganOf };
 
-/** Tagihan yang boleh dicentang untuk dibayar langsung: bersisa dan TIDAK dipegang kontrabon aktif (PK-05). */
-export const bisaDibayarLangsung = (b) => Number(b?.outstanding || 0) > 0.005 && !b?.contra_bon;
+/** Tagihan yang boleh dicentang untuk dibayar langsung: bersisa dan TIDAK dipegang kontrabon aktif (PK-05). PP-22 — biaya masuk dibayar di
+ *  voucher-nya sendiri. */
+export const bisaDibayarLangsung = (b) => Number(b?.outstanding || 0) > 0.005 && !b?.contra_bon && b?.jenis !== "biaya_masuk";
 
 /**
  * Periksa isian form "Bayar beberapa tagihan". `amounts` = { bill_id: angka } (sudah dibaca dari teks isian).
@@ -121,11 +122,11 @@ export const bayarBanyakConfirmText = ({ count, total, supplier, account, pt }) 
 
 /** Isi `POST /vendor-bills/{id}/pay` satu tagihan (bentuk sama dengan form Bayar pemasok). G5 perbaikan akhir (T5 M2) —
  * `potongan` (bila ada) = potongan uang muka yang sudah ditampilkan di konfirmasi, dikirim apa adanya. */
-export function payBodyFor({ amount, method, paidAt, accountId, notes = "", billNumber = "", potongan }) {
+export function payBodyFor({ amount, method, paidAt, accountId, notes = "", billNumber = "", potongan, nota }) {
   const catatan = String(notes || "").trim();
   return { amount: Number(amount), method, paid_at: paidAt, bank_account_id: accountId,
     notes: catatan || (billNumber ? `Bayar beberapa tagihan sekaligus — ${billNumber}` : ""),
-    ...(potongan === undefined || potongan === null ? {} : { potongan_uang_muka: Number(potongan) }) };
+    ...(potongan === undefined || potongan === null ? {} : { potongan_uang_muka: Number(potongan) }), ...(nota ? { potongan_nota_debit: Number(nota) } : {}) };
 }
 
 const sen = (v) => Math.round((Number(v) || 0) * 100);
@@ -139,19 +140,11 @@ const sen = (v) => Math.round((Number(v) || 0) * 100);
  */
 export function rencanaPotonganBanyak(items, pratinjau) {
   const kolam = {};
-  for (const [lg, p] of Object.entries(pratinjau || {})) {
-    if (!p) continue;
-    kolam[lg] = { sisa: p.aktif ? sen(p.tersedia) : 0,
-      sumber: (p.sumber || []).map((x) => ({ nomor: x.nomor || "", sisa: sen(x.sisa) })) };
-  }
-  const per = {};
-  let total = 0;
-  const semua = [];
-  for (const it of items || []) {
-    const lg = it.bill?.ap_ledger === "biaya" ? "biaya" : "usaha";
-    const k = kolam[lg];
-    if (!k) continue;
-    const ambil = Math.max(0, Math.min(k.sisa, sen(it.bill?.outstanding) - sen(it.amount)));
+  const isi = (p) => ({ sisa: p?.aktif ? sen(p.tersedia) : 0, sumber: (p?.sumber || []).map((x) => ({ nomor: x.nomor || "", sisa: sen(x.sisa) })) });
+  for (const [lg, p] of Object.entries(pratinjau || {})) if (p) kolam[lg] = { muka: isi(p), nota: isi(p.nota_debit) };
+  /** Ambil `minta` sen dari satu kolam, sumber tertua dulu → [sen, nomor sumbernya]. */
+  const ambilDari = (k, minta) => {
+    const ambil = Math.max(0, Math.min(k.sisa, minta));
     k.sisa -= ambil;
     let r = ambil;
     const nomor = [];
@@ -160,18 +153,30 @@ export function rencanaPotonganBanyak(items, pratinjau) {
       const a = Math.min(s.sisa, r);
       if (a > 0) { if (s.nomor) nomor.push(s.nomor); s.sisa -= a; r -= a; }
     }
-    per[it.bill.bill_id] = { potongan: ambil / 100, nomor };
-    total += ambil;
+    return [ambil, nomor];
+  };
+  const per = {}; const semua = []; const semuaNota = [];
+  let total = 0; let totalNota = 0;
+  for (const it of items || []) {
+    const k = kolam[it.bill?.ap_ledger === "biaya" ? "biaya" : "usaha"];
+    if (!k) continue;
+    const ruang = sen(it.bill?.outstanding) - sen(it.amount);
+    const [nota, nomorNota] = ambilDari(k.nota, ruang);   // PP-13 — barang yang sudah diretur dipotong lebih dulu
+    const [muka, nomor] = ambilDari(k.muka, ruang - nota);
+    per[it.bill.bill_id] = { potongan: muka / 100, nomor, ...(nota ? { nota: nota / 100, nomorNota } : {}) };
+    total += muka; totalNota += nota;
     nomor.forEach((n) => { if (!semua.includes(n)) semua.push(n); });
+    nomorNota.forEach((n) => { if (!semuaNota.includes(n)) semuaNota.push(n); });
   }
-  return { per, total: total / 100, nomor: semua };
+  return { per, total: total / 100, nomor: semua, ...(totalNota ? { totalNota: totalNota / 100, nomorNota: semuaNota } : {}) };
 }
 
 /** Kalimat potongan uang muka untuk konfirmasi Bayar banyak ("" bila tidak ada potongan). */
-export const teksPotonganBanyak = (rencana) => (rencana?.total > 0.005
-  ? ` Dipotong uang muka ${rpSen(rencana.total)}${rencana.nomor?.length ? ` (${rencana.nomor.join(", ")})` : ""} sebagai `
-    + "pelunasan non-kas, di luar kas keluar."
-  : "");
+export const teksPotonganBanyak = (rencana) => {
+  const bagian = [[rencana?.totalNota, "nota debit", rencana?.nomorNota], [rencana?.total, "uang muka", rencana?.nomor]].filter(([n]) => n > 0.005)
+    .map(([n, nama, nomor]) => `${nama} ${rpSen(n)}${nomor?.length ? ` (${nomor.join(", ")})` : ""}`);
+  return bagian.length ? ` Dipotong ${bagian.join(" dan ")} sebagai pelunasan non-kas, di luar kas keluar.` : "";
+};
 
 /**
  * Kunci idempoten PER TAGIHAN untuk satu niat "bayar beberapa sekaligus": isi sama (kirim ulang sesudah jaringan putus
@@ -214,16 +219,17 @@ export function useBatchKeys(prefix = "vbpay") {
 export async function bayarBerurutan({ items, base, keys, post, api, errText = (e) => String(e?.message || e) }) {
   const out = [];
   for (const it of items) {
-    const body = payBodyFor({ ...base, amount: it.amount, billNumber: it.bill.bill_number, potongan: it.potongan });
+    const body = payBodyFor({ ...base, amount: it.amount, billNumber: it.bill.bill_number, potongan: it.potongan, nota: it.nota });
     const key = keys.keyFor(it.bill.bill_id, body);
     try {
       const r = await post(`${api}/vendor-bills/${it.bill.bill_id}/pay`, body, key);
       keys.done(it.bill.bill_id);
       const d = r?.data || {};
       const dipotong = Number(d.potongan_uang_muka?.nominal) || 0;   // G5 perbaikan akhir (T5 M2)
+      const nota = Number(d.potongan_nota_debit?.nominal) || 0;   // PP-13
       out.push({ bill_id: it.bill.bill_id, bill_number: it.bill.bill_number, amount: it.amount, ok: true,
         status: d.status || "", outstanding: Number(d.financials?.outstanding ?? 0),
-        message: `${d.status === "paid" ? "Lunas" : "Dibayar sebagian"}${dipotong > 0 ? ` · dipotong uang muka ${rpSen(dipotong)}` : ""}`
+        message: `${d.status === "paid" ? "Lunas" : "Dibayar sebagian"}${nota > 0 ? ` · dipotong nota debit ${rpSen(nota)}` : ""}${dipotong > 0 ? ` · dipotong uang muka ${rpSen(dipotong)}` : ""}`
           + `${d.warning ? ` — ${d.warning}` : ""}` });
     } catch (e) {
       keys.settle(it.bill.bill_id, e);

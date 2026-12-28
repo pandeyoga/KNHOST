@@ -345,6 +345,7 @@ class VendorBillPaymentCreate(BaseModel):
     # G5-B (E7) — potongan uang muka pemasok (rupiah). Kosong = usulan otomatis server (min(uang muka tersedia, sisa −
     # kas) bila pengaturan potong otomatis PT ya); lebih kecil dari usulan → `alasan_potongan` wajib.
     potongan_uang_muka: Optional[float] = Field(None, ge=0)
+    potongan_nota_debit: Optional[float] = Field(None, ge=0)   # PP-13 — nota debit retur beli, aturan yang sama
     alasan_potongan: str = ""
 
 

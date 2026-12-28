@@ -983,13 +983,14 @@ async def _keu_hutang(scope: Dict[str, Any], entity_ids: List[str], perms: Optio
     # `vendor_bill.view` (antreannya sendiri tetap berpintu `vendor_bill.view`, `desk_queue_access`).
     from services import vendor_kind as _vk
     terlihat = _vk.jenis_terlihat_dari_izin(perms)
+    lihat_kb = perms is None or bool({"view", "*"} & set(perms.get("contra_bon") or []))   # Review S5 (R-S5-03)
     for it in await open_payables(_vk.saring_tagihan(dict(scope or {}), terlihat)):
         due_s = it.get("due") or ""
         if not due_s or due_s > _batas(it["bill"].get("entity_id")):
             continue
         b, masuk, kb = it["bill"], it["jenis"] == "biaya_masuk", it["kontrabon"]
         late = (today - datetime.fromisoformat(due_s).date()).days
-        asal = "biaya masuk" if masuk else f"di kontrabon {kb['number']}" if kb else f"PO {b['po_number']}" if b.get("po_number") else \
+        asal = "biaya masuk" if masuk else f"di kontrabon {kb['number'] if lihat_kb else ''}".strip() if kb else f"PO {b['po_number']}" if b.get("po_number") else \
             "tagihan" if b.get("po_id") else "tagihan tanpa PO"
         hutang_rows.append(_row(
             ref_type="landed_cost" if masuk else "vendor_bill", ref_id=b["id"], number=b.get("bill_number") or "—",
@@ -1001,7 +1002,7 @@ async def _keu_hutang(scope: Dict[str, Any], entity_ids: List[str], perms: Optio
             # Tagihan yang dipegang kontrabon tidak bisa dibayar langsung (PG-535): bayarnya dari kontrabonnya.
             action="Buka kontrabon" if kb else "Bayar", action_kind="open",
             extra={"payment_due_date": due_s, "overdue": late > 0, "supplier_id": b.get("supplier_id", ""),
-                   "bill_id": b["id"], **({"contra_bon_id": kb["id"]} if kb else {})}))
+                   "bill_id": b["id"], **({"contra_bon_id": kb["id"]} if kb and lihat_kb else {})}))
     # PP-22 (PG-1122) — PO yang belum ditagih: hanya sebesar barang yang SUDAH DITERIMA (`contra_bon_service.unbilled_receipts`, sama dengan
     # Hutang › Barang Belum Ditagih). PO yang barangnya belum datang bukan hutang, jadi tidak ada di sini; tempatnya di Papan PO.
     if _vk.USAHA in terlihat:

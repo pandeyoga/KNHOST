@@ -4,7 +4,9 @@
  */
 import { useState } from "react";
 import { CalendarClock } from "lucide-react";
-import axios, { API } from "../../services/apiClient";
+import { API } from "../../services/apiClient";
+import useIntentKey from "../../hooks/useIntentKey";
+import { moneyPatch } from "../../utils/moneyRequest";
 import FormModal from "../../components/FormModal";
 import KNDatePicker from "../../components/KNDatePicker";
 import { apiErrorText } from "../../utils/apiError";
@@ -15,10 +17,12 @@ export default function JatuhTempoModal({ bill, onClose, onSaved }) {
   const [alasan, setAlasan] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const kunci = useIntentKey("jatuh-tempo");
   const simpan = async () => {
     setBusy(true); setErr("");
     try {
-      const r = await axios.patch(`${API}/vendor-bills/${bill.id}/jatuh-tempo`, { due_date: tanggal, reason: alasan.trim() });
+      const isi = { due_date: tanggal, reason: alasan.trim() };
+      const r = await kunci.send({ id: bill.id, ...isi }, (k) => moneyPatch(`${API}/vendor-bills/${bill.id}/jatuh-tempo`, isi, k));
       onSaved?.(r.data);
     } catch (e) { setErr(apiErrorText(e, "Jatuh tempo belum bisa diganti.")); } finally { setBusy(false); }
   };

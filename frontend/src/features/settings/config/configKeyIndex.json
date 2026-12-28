@@ -3176,6 +3176,10 @@
    "pembelian",
    "uang-muka-pemasok"
   ],
+  "finance.potong_nota_debit_pemasok": [
+   "pembelian",
+   "uang-muka-pemasok"
+  ],
   "gl.pihak_wajib_akun_kontrol": [
    "pajak-pembukuan",
    "buku-pembantu"

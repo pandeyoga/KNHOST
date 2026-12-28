@@ -18,6 +18,8 @@ import { apiErrorText } from "../../utils/apiError";
 export const dariKontrabon = (p) => Boolean(p?.contra_bon_id) || String(p?.method || "").startsWith("kontrabon");
 /** G5-B putaran 1 (butir 2) — pelunasan dari uang muka pemasok (bayar tagihan / faktur jasa makloon), tanpa kas. */
 export const potonganUangMuka = (p) => p?.method === "uang_muka:deduction";
+/** PP-13 — pelunasan dari nota debit retur beli, tanpa kas dan tanpa jurnal baru. */
+export const potonganNotaDebit = (p) => p?.method === "nota_debit:deduction";
 /** Isi dialog Batalkan per jenis pelunasan: potongan uang muka dibalik (uang muka kembali tersedia), kas dianulir. */
 export function batalBayarTeks(p) {
   if (potonganUangMuka(p)) {
@@ -25,6 +27,11 @@ export function batalBayarTeks(p) {
       message: "Jurnal potongan uang muka dibalik, uang muka kembali tersedia untuk pemasok ini, dan hutang kembali "
         + "terbuka. Tidak ada kas yang bergerak.",
       confirmLabel: "Batalkan potongan" };
+  }
+  if (potonganNotaDebit(p)) {
+    return { title: `Tarik potongan nota debit ${formatCurrency(p.amount)}?`,
+      message: "Nota debitnya bisa dipotongkan lagi ke tagihan lain, dan hutang tagihan ini terbuka lagi sebesar potongannya. Tidak ada kas yang bergerak.",
+      confirmLabel: "Tarik potongan" };
   }
   return { title: `Batalkan pembayaran ${formatCurrency(p.amount)}?`,
     message: `Kas ${p.cash_txn_number || ""} dianulir dan jurnalnya dibalik; hutang kembali terbuka.`,
@@ -71,7 +78,8 @@ export default function VendorBillPayments({ bill, canVoid, onAction, onError })
         {pays.map((p) => (
           <li key={p.id} className="flex flex-wrap items-center gap-2 px-3 py-1.5 text-fs-13" data-testid={`vb-payment-${p.id}`}>
             <span className={`font-bold tabular-nums ${p.voided ? "line-through text-kn-text-2" : ""}`}>{formatCurrency(p.amount)}</span>
-            <span className="text-kn-text-2">{potonganUangMuka(p) ? (p.notes || "Dipotong uang muka") : `${p.method} · ${p.cash_txn_number || ""}`}</span>
+            <span className="text-kn-text-2">{potonganUangMuka(p) ? (p.notes || "Dipotong uang muka") : potonganNotaDebit(p) ? (p.notes || "Dipotong nota debit")
+              : dariKontrabon(p) && !p.cash_txn_number ? "Potongan kontrabon" : `${p.method} · ${p.cash_txn_number || ""}`}</span>
             {p.voided && (
               <>
                 <StatusBadge testId={`vb-payment-voided-${p.id}`} tone="danger" icon="ban" label="Dibatalkan" />
@@ -90,7 +98,7 @@ export default function VendorBillPayments({ bill, canVoid, onAction, onError })
             {!p.voided && canVoid && !dariKontrabon(p) && (
               <button type="button" className="ghost-button btn-sm ml-auto" disabled={!!busy}
                       data-testid={`vb-payment-void-${p.id}`} onClick={() => voidPay(p)}>
-                <Undo2 size={12} /> Batalkan
+                <Undo2 size={12} /> {potonganNotaDebit(p) ? "Tarik potongan" : "Batalkan"}
               </button>
             )}
           </li>

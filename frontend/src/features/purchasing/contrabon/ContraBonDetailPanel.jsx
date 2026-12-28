@@ -110,6 +110,29 @@ export default function ContraBonDetailPanel({ cb, meta, currentUser, entityLabe
     } finally { setBusy(""); }
   }
 
+  /** PP-13 (PG-521) — tarik satu potongan yang sudah diterapkan; pembayaran kasnya tetap berlaku. */
+  async function tarikPotongan(d) {
+    const reason = await askReason({
+      title: `Tarik potongan ${formatCurrency(d.amount)}?`,
+      message: `${d.label} ${d.ref_number || ""} tersedia lagi untuk dokumen lain, dan hutang tagihannya terbuka lagi sebesar potongan ini`
+        + `${d.posts_gl ? "; jurnalnya dibalik" : ""}. Pembayaran yang sudah keluar tetap berlaku.`,
+      reasonLabel: "Alasan menarik (min. 5 karakter)", reasonRequired: true, reasonMinLength: 5,
+      confirmLabel: "Tarik potongan", danger: true, testId: "cb-tarik-confirm",
+    });
+    if (!reason) return;
+    setBusy(`tarik-${d.id}`); setErr("");
+    try {
+      const body = { note: reason };
+      const r = await dedDelIntent.send({ id: cb.id, potongan: d.id, aksi: "tarik", ...body },
+        (k) => moneyPost(`${API}/contra-bons/${cb.id}/deductions/${d.id}/tarik`, body, k));
+      onChanged(r.data);
+      onNotify?.(`Potongan ${formatCurrency(d.amount)} ditarik. Sisa kontrabon ${cb.number} sekarang ${formatCurrency((r.data.totals || {}).outstanding)}.`);
+    } catch (e) {
+      setErr(apiErrorText(e));
+      onError?.(e);
+    } finally { setBusy(""); }
+  }
+
   /** Perbaikan G4 (X-1) — batalkan satu pembayaran: kas dibalik dan SEMUA faktur yang dilunasinya terbuka lagi. */
   async function voidPayment(p) {
     const reason = await askReason({
@@ -252,7 +275,7 @@ export default function ContraBonDetailPanel({ cb, meta, currentUser, entityLabe
         <BillsSection cb={cb} canDecide={canEdit} onDecide={(e) => setDecideOn(e)} perms={currentUser?.permissions} />
 
         <DeductionsSection cb={cb} canEdit={canEdit} busy={busy}
-          onAdd={() => setModal("deduction")} onRemove={removeDeduction} />
+          onAdd={() => setModal("deduction")} onRemove={removeDeduction} canTarik={canVoidPay} onTarik={tarikPotongan} />
 
         <DecisionsSection cb={cb} />
 

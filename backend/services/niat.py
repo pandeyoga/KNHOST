@@ -117,6 +117,7 @@ PELANJUT_KUNCI: Dict[str, str] = {
     "potong_uang_muka_faktur": "services.ap_payment_service:lanjutkan_potong_faktur",
     **{a: "services.bill_payment_void_service:lanjutkan" for a in ("vendor_bill_payment_void", "uang_muka_potongan_batal")},
     "contra_bon_payment_void": "services.contra_bon_service:lanjutkan_batal_bayar",
+    "contra_bon_potongan_tarik": "services.contra_bon_service:lanjutkan_tarik_potongan",   # PP-13
     "vendor_bill_cancel": "routers.vendor_bills:lanjutkan_batal",
     "vendor_bill_buat_kirim": "routers.vendor_bills:lanjutkan_buat",   # PP-12, tersimpan sebagai draf sebelum menjadi hutang
     "input_tax_record": "routers.input_tax:lanjutkan_catat",
@@ -551,6 +552,7 @@ async def sapu() -> Dict[str, Any]:
             sisa.append({"jenis": jenis, "id": ref, "galat": _pesan(exc)})
             logger.warning("[niat] %s %s belum bisa dilanjutkan: %s", jenis, ref, _pesan(exc))
     from routers.purchase_orders import sapu_tugas_po
+    from services.ap_payment_service import sapu_putusan_selisih
     from services.closing_service import sapu_terputus
     from services.interco_return_roll_service import sapu_tugas_gugur
     from services.makloon_ap_service import sapu_cocok_faktur
@@ -563,4 +565,5 @@ async def sapu() -> Dict[str, Any]:
             "tugas_po_dilengkapi": await sapu_tugas_po(tua, basi),
             "faktur_jasa_dituntaskan": await sapu_cocok_faktur(tua, basi), "tutup_buku_dibereskan": await sapu_terputus(basi),   # G7-T3
             "putusan_batal_dicatat": await sapu_putusan(tua, basi),   # G7-T2
+            "selisih_bayar_diputus": await sapu_putusan_selisih(tua, basi),   # PP-13
             "retur_antar_pt_ditahan_lagi": await sapu_tugas_gugur(tua, basi)}   # P1-A
