@@ -211,7 +211,7 @@ async def _create_qc_return(task: Dict[str, Any], po: Optional[Dict[str, Any]], 
         "product_name": product.get("name", task.get("product_name", "")),
         "quantity": qty_purchase, "unit": unit,
         "qty_base": qty_base, "unit_base": base_unit,
-        "price": price,   # belum diketahui → nilainya kosong dan menunggu Pembelian, sama dengan pintu retur lain (`hitung`)
+        "price": price, **({"harga_belum_diisi": True} if price <= 0 and await retur_tanpa_harga.tidak_diketahui(po, task["product_id"]) else {}),   # sama dengan pintu retur lain
         "reason": reason or "QC reject", "condition": "rejected_qc",
     }]
     number = await _next_return_number((po or {}).get("entity_id", DEFAULT_ENTITY_ID))   # KP-T5 — PT dokumen (N1)

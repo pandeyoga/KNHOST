@@ -772,7 +772,8 @@ Endpoints (FASE E):
 dan `harga_dipastikan`. Dasar PPN juga dicatat di `supplier_contracts`, `supplier_price_lists`, `supplier_items.last_price_*`, dan penawaran di `rfqs.suppliers[]`.
 `suppliers.status_pkp` ("" | "pkp" | "non_pkp") menentukan PPN PO yang tidak dipilih orang. `items[].sourcing_explain[]` = `{teks, harga, per, ke_harga, ke_per}`
 (PO lama: kalimat). `purchase_returns.barang_termasuk_ppn` = PO lama yang barangnya dinilai beserta PPN; `items[].price_source`/`price_ref` = asal harga returnya.
-`purchase_returns.harga_belum` = ada barang yang harga belinya belum diketahui: `items[].price`/`subtotal` dan nilai dokumennya `null` (bukan 0), `price_source` "belum";
+`purchase_returns.harga_belum_diisi` (di baris dan dokumennya) = tidak ada satu pun sumber harganya; barang yang ada di PO-nya dengan harga 0 = gratis, bukan ini. Nilainya `null`
+(bukan 0), dan pembaca memakai `retur_tanpa_harga.tandai`, jadi yang tersimpan 0 pun tampil kosong. Tidak bisa disetujui atau dibukukan sampai terisi;
 diisi lewat `POST /purchase-returns/{id}/price` (`price_source` "diisi", `harga_diisi_oleh`/`_id`/`_at`).
 ℹ️ PO hasil realisasi membawa jejak sourcing per baris: `contract_id`/`contract_number`,
    `supplier_item_id`/`supplier_sku`/`supplier_item_name`, `price_source`, `sourcing_explain[]`,

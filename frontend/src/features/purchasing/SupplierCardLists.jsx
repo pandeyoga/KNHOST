@@ -179,8 +179,8 @@ const KOLOM_BARANG_RETUR = [
   { key: "product", label: "Barang", render: (it) => <span className="font-medium">{it.product_name || it.sku || "Tanpa nama"}</span> },
   { key: "sku", label: "SKU", render: (it) => it.sku || "—" },
   { key: "qty", label: "Jumlah", align: "right", render: (it) => `${formatQty(it.quantity ?? 0)} ${it.unit || ""}`.trim() },
-  { key: "price", label: "Harga", align: "right", render: (it) => (it.price_source === "belum" ? HARGA_BELUM : formatCurrency(it.price)) },
-  { key: "subtotal", label: "Subtotal", align: "right", render: (it) => (it.price_source === "belum" ? "" : formatCurrency(it.subtotal)) },
+  { key: "price", label: "Harga", align: "right", render: (it) => (it.harga_belum_diisi ? HARGA_BELUM : formatCurrency(it.price)) },
+  { key: "subtotal", label: "Subtotal", align: "right", render: (it) => (it.harga_belum_diisi ? "" : formatCurrency(it.subtotal)) },
 ];
 
 export function SupplierReturns({ supplierId, perms, allPt, ptOf }) {

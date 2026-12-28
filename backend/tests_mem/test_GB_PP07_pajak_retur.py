@@ -247,7 +247,7 @@ async def test_retur_tanpa_po_dan_tanpa_biaya_memakai_harga_beli_terakhir(klien,
     h, pid = kepala_admin, await barang(db, jual=95_000)
     rid = await _roll(db, d, pid, 40)
     r = await _retur(klien, h, d, pid, roll_ids=[rid])
-    assert r.json()["harga_belum"] is True and r.json()["total_amount"] is None, r.text   # belum pernah dibeli: menunggu diisi, bukan harga jual
+    assert r.json()["harga_belum_diisi"] is True and r.json()["total_amount"] is None, r.text   # belum pernah dibeli: menunggu diisi, bukan harga jual
     assert (await _retur(klien, h, d, pid, roll_ids=[rid], price=42_000)).json()["items"][0]["price"] == 42_000
     lama = await po_lama(db, d, pid, harga=50_000, unit="yard", diskon=10, order_discount_percent=2)
     for isi in ({"roll_ids": [await _roll(db, d, pid, 40)]}, {"quantity": 40}):

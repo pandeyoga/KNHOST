@@ -160,6 +160,7 @@ async def create_purchase_return(payload, created_by: str, doc_id: str = "") -> 
             "product_id": it.product_id, "sku": prod.get("sku", ""),
             "product_name": prod.get("name", ""), "quantity": float(qty),
             "unit": unit, "price": price, "price_source": asal.get("source") or "manual", "price_ref": asal.get("ref") or "",
+            **({"harga_belum_diisi": True} if price <= 0 and await _harga.tidak_diketahui(po, it.product_id) else {}),
             **({"quantity_input": qty_in, "unit_input": in_unit} if in_unit != unit and qty_in > 0 else {}),
             "reason": it.reason, "condition": it.condition,
             "roll_ids": roll_ids, "rolls": roll_meta,
@@ -380,8 +381,8 @@ async def _finalize_supplier_return_financials(ret: Dict[str, Any], actor: str, 
     return_id = ret["id"]
     now = now_iso()
     entity_id = ret["entity_id"]
-    if _harga.belum(ret):
-        _harga.wajib_berharga(ret, "dibukukan")
+    if not ret.get("ap_basis"):   # yang jurnalnya gagal dan diulang sudah punya dasar
+        _harga.wajib_berharga(ret)
     from services import gl_service as _glp
     await _glp.preflight_posting(entity_id, now)  # IX-17 — periode tertutup ditolak sebelum stok/AP
     if (outcome or "").lower() == prs.OUTCOME_REFUND:

@@ -38,8 +38,8 @@ async def _retur(klien, h, d, pid, **isi):
 async def _belum(db, rid):
     """Retur yang tersimpan tanpa harga: tandanya ada, semua nilainya kosong (bukan 0)."""
     x = await db.purchase_returns.find_one({"id": rid}, {"_id": 0})
-    assert x["harga_belum"] is True and [x[k] for k in UANG] == [None, None, None], x
-    assert [(it["price"], it["subtotal"], it["price_source"]) for it in x["items"]] == [(None, None, "belum")] * len(x["items"])
+    assert x["harga_belum_diisi"] is True and [x[k] for k in UANG] == [None, None, None], x
+    assert [(it["price"], it["subtotal"], it["harga_belum_diisi"]) for it in x["items"]] == [(None, None, True)] * len(x["items"])
     return x
 
 
@@ -60,7 +60,7 @@ async def test_gudang_menyimpan_dan_mengirim_retur_tanpa_harga(klien, db, d, gud
         r = await klien.post(f"/api/purchase-returns/{x['id']}/submit", headers=gudang)
         assert r.status_code == 200 and (await _belum(db, x["id"]))["status"] == "pending_approval", r.text
     lihat = (await klien.get(f"/api/purchase-returns/{x['id']}", headers=gudang)).json()
-    assert lihat["harga_belum"] is True and not [k for k in UANG if lihat.get(k) is not None] and lihat["items"][0].get("price") is None, lihat
+    assert lihat["harga_belum_diisi"] is True and not [k for k in UANG if lihat.get(k) is not None] and lihat["items"][0].get("price") is None, lihat
     assert "Isi harga beli" in str(lihat["posisi"]), lihat["posisi"]   # yang ditunggu: Pembelian, bukan penyetuju
     note = (await klien.get("/api/purchase-returns/price", headers=gudang, params={"supplier_id": d["sup"], "product_id": pid, "entity_id": KSC})).json()["note"]
     assert "Isi harganya" not in note and "Pembelian" in note, note   # orang gudang tidak disuruh mengisi yang terkunci
@@ -102,9 +102,33 @@ async def test_pintu_lain_juga_menyimpan_tanpa_harga(klien, kepala_admin, db, d,
 async def test_barang_ditolak_qc_tanpa_harga_po(db, d):
     from services.qc_service import _create_qc_return
     pid = await barang(db)
-    po = await po_lama(db, d, pid, harga=0, unit="yard", status="partial")
+    po = await po_lama(db, d, await barang(db), harga=50_000, unit="yard", status="partial")   # yang datang bukan barang di PO-nya
     x = await _create_qc_return({"id": uid("wms"), "product_id": pid, "warehouse_id": d["transit"], "po_id": po["id"], "unit": "yard"}, po, 40, "cacat", "Uji")
     await _belum(db, x["id"])
+
+
+async def test_barang_gratis_di_po_nya_bukan_belum_diketahui(klien, kepala_admin, db, d):
+    """Artinya sama dengan penilai retur ber-PO: ada di PO-nya dengan harga 0 = gratis, jadi returnya bernilai 0 dan bisa disetujui."""
+    pid = await barang(db)
+    po = await po_lama(db, d, pid, harga=0, unit="yard")
+    x = (await _retur(klien, kepala_admin, d, pid, po_id=po["id"], roll_ids=[await _roll(db, d, pid, po_id=po["id"])])).json()
+    assert (x["harga_belum_diisi"], x["total_amount"]) == (False, 0) and "harga_belum_diisi" not in x["items"][0], x
+    assert (await klien.post(f"/api/purchase-returns/{x['id']}/approve", headers=kepala_admin, json={})).status_code == 200
+
+
+async def test_tersimpan_nol_tetapi_bertanda_dibaca_kosong(klien, kepala_admin, db, d):
+    """Penilai retur ber-PO (PP-12) menulis tanda yang sama dengan nilai 0 dan jumlah sebagian: layar, persetujuan, dan pengisinya sama saja."""
+    a, b, h = await barang(db), await barang(db), kepala_admin
+    po = await po_lama(db, d, a, harga=50_000, unit="yard")
+    x = (await klien.post("/api/purchase-returns", headers=h, json={"supplier_id": d["sup"], "warehouse_id": d["simpan"], "entity_id": KSC, "po_id": po["id"], "reason": "cacat", "submit_now": True,
+                          "items": [{"product_id": p, "quantity": 10, "unit": "yard", "reason": "cacat"} for p in (a, b)]})).json()
+    await db.purchase_returns.update_one({"id": x["id"]}, {"$set": {"items.1.price": 0.0, "items.1.subtotal": 0.0, "total_amount": 500_000, "ppn_amount": 0, "grand_total": 500_000}})
+    lihat = (await klien.get(f"/api/purchase-returns/{x['id']}", headers=h)).json()
+    assert [lihat[k] for k in UANG] == [None] * 3 and lihat["items"][1]["price"] is None and lihat["items"][0]["price"] == 50_000, lihat
+    r = await klien.post(f"/api/purchase-returns/{x['id']}/approve", headers=h, json={})
+    assert r.status_code == 400 and "Isi harganya dulu" in r.json()["detail"], r.text
+    kini = (await klien.post(f"/api/purchase-returns/{x['id']}/price", headers=h, json={"prices": [{"line": 1, "price": 30_000}]})).json()
+    assert (kini["total_amount"], kini["harga_belum_diisi"]) == (800_000, False) and "harga_belum_diisi" not in kini["items"][1], kini
 
 
 # ═══ Uangnya menunggu ═════════════════════════════════════════════════════════════════════════════
@@ -113,7 +137,8 @@ async def test_persetujuan_menunggu_harga_lalu_dibukukan(klien, kepala_admin, db
     rid = await _roll(db, d, pid)
     x = (await _retur(klien, gudang, d, pid, roll_ids=[rid])).json()
     r = await klien.post(f"/api/purchase-returns/{x['id']}/approve", headers=h, json={})
-    assert r.status_code == 400 and "arga beli" in r.json()["detail"] and "PP07-" in r.json()["detail"], r.text
+    nama = (await db.products.find_one({"id": pid}))["name"]
+    assert (r.status_code, r.json()["detail"]) == (400, f"Harga {nama} belum ada di tagihan maupun PO-nya. Isi harganya dulu, baru returnya disetujui."), r.text   # kalimat PP-12
     assert (await db.inventory_rolls.find_one({"id": rid}))["status"] == "available" and not (await _belum(db, x["id"]))["debit_note_number"]
     assert (await _isi(klien, gudang, x["id"], 42_000)).status_code == 403   # gudang tidak mengisi harga
     for salah in ((0,), (-5,), ()):
@@ -123,7 +148,7 @@ async def test_persetujuan_menunggu_harga_lalu_dibukukan(klien, kepala_admin, db
     r = await _isi(klien, manajer, x["id"], 42_000)
     assert r.status_code == 200, r.text
     kini = await db.purchase_returns.find_one({"id": x["id"]}, {"_id": 0})
-    assert (kini["harga_belum"], kini["items"][0]["price"], kini["items"][0]["price_source"], [kini[k] for k in UANG]) == (False, 42_000, "diisi", [1_680_000, 0, 1_680_000])
+    assert (kini["harga_belum_diisi"], kini["items"][0]["price"], kini["items"][0]["price_source"], [kini[k] for k in UANG]) == (False, 42_000, "diisi", [1_680_000, 0, 1_680_000])
     assert kini["harga_diisi_oleh"] and await db.audit_logs.find_one({"action": "purchase_return_price_filled", "entity_id": x["id"]})
     assert (await _isi(klien, h, x["id"], 43_000)).status_code == 200   # salah ketik masih bisa dibetulkan sebelum disetujui
     r = await klien.post(f"/api/purchase-returns/{x['id']}/approve", headers=h, json={})
@@ -140,7 +165,7 @@ async def test_ppn_ikut_po_asalnya_saat_harga_diisi(klien, kepala_admin, db, d):
     r = await klien.post("/api/purchase-returns", headers=h, json={"supplier_id": d["sup"], "warehouse_id": d["simpan"], "entity_id": KSC, "po_id": po["id"], "reason": "cacat", "submit_now": True,
                          "items": [{"product_id": p, "quantity": 10, "unit": "yard", "reason": "cacat"} for p in (a, b)]})
     x = r.json()
-    assert r.status_code == 200 and x["harga_belum"] is True and x["items"][0]["subtotal"] == 500_000 and x["items"][1]["price"] is None and x["total_amount"] is None, r.text
+    assert r.status_code == 200 and x["harga_belum_diisi"] is True and x["items"][0]["subtotal"] == 500_000 and x["items"][1]["price"] is None and x["total_amount"] is None, r.text
     r = await klien.post(f"/api/purchase-returns/{x['id']}/price", headers=h, json={"prices": [{"line": 0, "price": 1}]})
     assert r.status_code == 400, r.text   # harga dari PO tidak diubah lewat pintu ini
     x = (await klien.post(f"/api/purchase-returns/{x['id']}/price", headers=h, json={"prices": [{"line": 1, "price": 30_000}]})).json()
@@ -201,9 +226,9 @@ async def test_jurnal_menolak_retur_tanpa_harga(klien, kepala_admin, db, d):
     pid = await barang(db)
     x = (await _retur(klien, kepala_admin, d, pid, roll_ids=[await _roll(db, d, pid)])).json()
     ret = await db.purchase_returns.find_one({"id": x["id"]}, {"_id": 0})
-    with pytest.raises(ValueError, match="arga beli"):
+    with pytest.raises(ValueError, match="Isi harganya dulu"):
         await gl_service.post_purchase_return(ret, amount=0)
-    with pytest.raises(ValueError, match="arga beli"):
+    with pytest.raises(ValueError, match="Isi harganya dulu"):
         await svc._finalize_supplier_return_financials(ret, actor="Uji", notes="", outcome="ap_credit")   # noqa: SLF001
 
 
@@ -211,9 +236,9 @@ async def test_retur_lama_bernilai_nol_juga_menunggu_harga(klien, kepala_admin, 
     """Tersimpan sebelum aturan ini dengan harga 0: dibaca sebagai belum diisi, bukan Rp 0."""
     pid, h = await barang(db), kepala_admin
     x = (await _retur(klien, h, d, pid, roll_ids=[await _roll(db, d, pid)], price=10_000)).json()
-    await db.purchase_returns.update_one({"id": x["id"]}, {"$set": {"items.0.price": 0.0, "items.0.subtotal": 0.0, "total_amount": 0.0, "grand_total": 0.0}, "$unset": {"harga_belum": ""}})
+    await db.purchase_returns.update_one({"id": x["id"]}, {"$set": {"items.0.price": 0.0, "items.0.subtotal": 0.0, "total_amount": 0.0, "grand_total": 0.0}, "$unset": {"harga_belum_diisi": ""}})
     lihat = (await klien.get(f"/api/purchase-returns/{x['id']}", headers=h)).json()
-    assert lihat["harga_belum"] is True and lihat["total_amount"] is None and lihat["items"][0]["price"] is None
+    assert lihat["harga_belum_diisi"] is True and lihat["total_amount"] is None and lihat["items"][0]["price"] is None
     assert (await klien.post(f"/api/purchase-returns/{x['id']}/approve", headers=h, json={})).status_code == 400
     assert (await _isi(klien, h, x["id"], 42_000)).status_code == 200
 
@@ -226,8 +251,8 @@ async def test_semua_layar_menyebut_belum_diisi_bukan_nol(klien, kepala_admin, d
     po = (await klien.get(f"/api/purchase-orders/{lama['id']}", headers=h)).json()["returns"]
     kartu = (await klien.get(f"/api/suppliers/{d['sup']}/360", headers=h)).json()
     dok = [y for y in kartu["documents"] if y["source_id"] == x["id"]]
-    assert [(y["harga_belum"], y["total_amount"]) for y in (*baris, *po, *[r for r in kartu["returns"] if r["id"] == x["id"]])] == [(True, None)] * 3
-    assert [(y["amount"], y.get("harga_belum")) for y in dok] == [(None, True)]
+    assert [(y["harga_belum_diisi"], y["total_amount"]) for y in (*baris, *po, *[r for r in kartu["returns"] if r["id"] == x["id"]])] == [(True, None)] * 3
+    assert [(y["amount"], y.get("harga_belum_diisi")) for y in dok] == [(None, True)]
     rantai = (await klien.get(f"/api/returns/chain/{x['id']}", headers=h)).json()
     assert [s["amount"] for s in rantai["steps"] if s.get("doc_id") == x["id"]] == [None], rantai
 
@@ -239,14 +264,14 @@ async def test_unduhan_dan_tanya_kn_tidak_menulis_nol(klien, kepala_admin, db, d
     from services.ai_schedules import ctx_for
     x = (await _retur(klien, kepala_admin, d, await barang(db), quantity=10)).json()
     if lama:
-        await db.purchase_returns.update_one({"id": x["id"]}, {"$set": {"items.0.price": 0.0, "total_amount": 0.0, "grand_total": 0.0}, "$unset": {"harga_belum": ""}})
-    r = await klien.post("/api/export-center/preview", headers=kepala_admin, json={"dataset": "purchase_returns", "columns": ["number", "total_amount", "harga_belum"], "search": x["number"], "limit": 50})
+        await db.purchase_returns.update_one({"id": x["id"]}, {"$set": {"items.0.price": 0.0, "total_amount": 0.0, "grand_total": 0.0}, "$unset": {"harga_belum_diisi": ""}})
+    r = await klien.post("/api/export-center/preview", headers=kepala_admin, json={"dataset": "purchase_returns", "columns": ["number", "total_amount", "harga_belum_diisi"], "search": x["number"], "limit": 50})
     assert r.status_code == 200, r.text
     [baris] = [b for b in r.json()["rows"] if b["number"] == x["number"]]
-    assert baris["total_amount"] in (None, "") and baris["harga_belum"] in (True, "Ya"), baris
+    assert baris["total_amount"] in (None, "") and baris["harga_belum_diisi"] in (True, "Ya"), baris
     admin = await db.users.find_one({"email": "admin@kainnusantara.id"}, {"_id": 0})
     dok = (await ai_tools.get_document({"doc_type": "purchase_return", "number": x["number"]}, admin, await ctx_for(admin, KSC, False)))["document"]
-    assert dok["harga_belum"] is True and dok["total_amount"] is None, dok
+    assert dok["harga_belum_diisi"] is True and dok["total_amount"] is None, dok
 
 
 # ═══ Antrean Pembelian dan Keuangan ═══════════════════════════════════════════════════════════════

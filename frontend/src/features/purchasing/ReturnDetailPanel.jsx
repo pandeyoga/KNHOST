@@ -136,7 +136,7 @@ export default function ReturnDetailPanel({ ret, supName, canApprove, canDelete,
   ) : ret.status === "pending_approval" && canApprove ? (
     <>
       <Button jenis="bahaya" icon={XCircle} testId="return-detail-reject" onClick={() => onReject(ret)}>Tolak</Button>
-      {!ret.harga_belum && <Button jenis="utama" icon={CheckCircle2} testId="return-detail-approve" onClick={() => onApprove(ret)}>
+      {!ret.harga_belum_diisi && <Button jenis="utama" icon={CheckCircle2} testId="return-detail-approve" onClick={() => onApprove(ret)}>
         {ret.supplier_flow ? "Setujui, lanjut kirim ke pemasok" : "Setujui dan terbitkan nota"}</Button>}
     </>
   ) : canReverse ? (

@@ -16,24 +16,24 @@ export default function IsiHargaRetur({ ret, bolehIsi, onSaved }) {
   const [ubah, setUbah] = useState(false);
   const [sibuk, setSibuk] = useState(false);
   const [galat, setGalat] = useState("");
-  const kunci = `${ret.id}|${baris.map((it) => `${it.line}:${it.price ?? ""}`).join(",")}`;
+  const kunci = `${ret.id}|${baris.map((it) => `${it.line}:${it.harga_belum_diisi ? "" : it.price}`).join(",")}`;
   useEffect(() => {
-    setIsi(Object.fromEntries(baris.filter((it) => it.price != null).map((it) => [it.line, teksBaku(it.price)])));
+    setIsi(Object.fromEntries(baris.filter((it) => !it.harga_belum_diisi).map((it) => [it.line, teksBaku(it.price)])));
     setPetunjuk({}); setUbah(false); setGalat("");
     if (!bolehIsi) return undefined;
     let hidup = true;
     // Sesudah returnya dibuat bisa saja barangnya dibeli lagi: harga itu ditawarkan, tetap boleh diganti.
-    baris.filter((it) => it.price == null).forEach((it) => axios.get(`${API}/purchase-returns/price`, { params: { product_id: it.product_id, supplier_id: ret.supplier_id, po_id: ret.po_id || "", entity_id: ret.entity_id } })
+    baris.filter((it) => it.harga_belum_diisi).forEach((it) => axios.get(`${API}/purchase-returns/price`, { params: { product_id: it.product_id, supplier_id: ret.supplier_id, po_id: ret.po_id || "", entity_id: ret.entity_id } })
       .then(({ data }) => {
         if (!hidup || !(Number(data?.price) > 0) || data.unit !== it.unit) return;
         setIsi((x) => ({ [it.line]: teksBaku(data.price), ...x })); setPetunjuk((x) => ({ ...x, [it.line]: data.note }));
       }).catch(() => {}));   // tanpa petunjuk harganya tetap bisa diketik
     return () => { hidup = false; };
   }, [kunci, bolehIsi]);   // eslint-disable-line react-hooks/exhaustive-deps
-  if (!baris.length && !ret.harga_belum) return null;
-  if (!bolehIsi) return ret.harga_belum ? <p className="text-fs-13 text-kn-warning-text" data-testid="return-price-waiting">{MENUNGGU_HARGA}. Returnya sudah tercatat; Anda tidak perlu mengisi apa pun.</p> : null;
+  if (!baris.length && !ret.harga_belum_diisi) return null;
+  if (!bolehIsi) return ret.harga_belum_diisi ? <p className="text-fs-13 text-kn-warning-text" data-testid="return-price-waiting">{MENUNGGU_HARGA}. Returnya sudah tercatat; Anda tidak perlu mengisi apa pun.</p> : null;
   if (!baris.length) return null;
-  if (!ret.harga_belum && !ubah) return <Button jenis="teks" testId="return-price-edit" onClick={() => setUbah(true)}>Ubah harga yang diisi</Button>;
+  if (!ret.harga_belum_diisi && !ubah) return <Button jenis="teks" testId="return-price-edit" onClick={() => setUbah(true)}>Ubah harga yang diisi</Button>;
 
   async function simpan() {
     if (baris.some((it) => !(Number(isi[it.line]) > 0))) { setGalat("Isi harga semua barang di bawah ini dulu."); return; }
@@ -44,7 +44,7 @@ export default function IsiHargaRetur({ ret, bolehIsi, onSaved }) {
     } catch (e) { setGalat(apiErrorText(e, "Harganya belum tersimpan. Coba lagi.")); } finally { setSibuk(false); }
   }
   return (
-    <Bagian garis judul={ret.harga_belum ? "Harga beli belum diisi" : "Ubah harga beli"} testId="return-price-form"
+    <Bagian garis judul={ret.harga_belum_diisi ? "Harga beli belum diisi" : "Ubah harga beli"} testId="return-price-form"
       ket="Harga belinya tidak ada di PO mana pun. Isi harga per satuan, tanpa PPN; sesudah itu returnya bisa disetujui.">
       <div className="space-y-2">
         {baris.map((it) => (

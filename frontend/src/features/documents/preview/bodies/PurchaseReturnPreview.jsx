@@ -25,7 +25,7 @@ export default function PurchaseReturnPreview({ doc, currentUser }) {
       </div>) },
     { key: "quantity", label: "Jumlah", align: "right", render: (it) => <QtyDual rolls={it.qty_rolls} measure={it.quantity} unit={it.unit} /> },
     { key: "price", label: "Harga", align: "right", render: (it) => <span className="tabular-nums">{nilaiBaris(doc, it, "price", lingkupGudang)}</span> },
-    { key: "subtotal", label: "Subtotal", align: "right", render: (it) => <span className="tabular-nums">{it.subtotal == null && doc.harga_belum ? "" : formatCurrency(it.subtotal)}</span> },
+    { key: "subtotal", label: "Subtotal", align: "right", render: (it) => <span className="tabular-nums">{it.harga_belum_diisi ? "" : formatCurrency(it.subtotal)}</span> },
     { key: "reason", label: "Alasan", render: (it) => it.reason || "" },
   ];
   return (
@@ -49,7 +49,7 @@ export default function PurchaseReturnPreview({ doc, currentUser }) {
       <PreviewTotals rows={[
         { label: "Subtotal", value: doc.total_amount != null ? formatCurrency(doc.total_amount) : "" },
         { label: "PPN", value: Number(doc.ppn_amount) > 0 ? formatCurrency(doc.ppn_amount) : "" },
-        { label: "Total", value: doc.harga_belum || doc.grand_total != null ? nilaiRetur(doc, lingkupGudang, doc.grand_total) : "", strong: true },
+        { label: "Total", value: doc.harga_belum_diisi || doc.grand_total != null ? nilaiRetur(doc, lingkupGudang, doc.grand_total) : "", strong: true },
       ]} />
     </div>
   );

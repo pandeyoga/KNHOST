@@ -24,9 +24,9 @@ const isi = async (id, v) => {
   await act(async () => { Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(q(id), v); q(id).dispatchEvent(new Event("input", { bubbles: true })); });
   await tunggu();
 };
-const RETUR = { id: "r1", number: "RB-1", status: "pending_approval", supplier_id: "s1", supplier_name: "Pabrik", entity_id: "ent_ksc", created_at: "2030-01-01T00:00:00+00:00", harga_belum: true,
-  total_amount: null, ppn_amount: null, grand_total: null, items: [{ product_id: "p1", sku: "K1", product_name: "Kain", quantity: 40, unit: "yard", price: null, subtotal: null, price_source: "belum" }] };
-const BERHARGA = { ...RETUR, harga_belum: false, total_amount: 1680000, grand_total: 1680000, items: [{ ...RETUR.items[0], price: 42000, subtotal: 1680000, price_source: "diisi" }] };
+const RETUR = { id: "r1", number: "RB-1", status: "pending_approval", supplier_id: "s1", supplier_name: "Pabrik", entity_id: "ent_ksc", created_at: "2030-01-01T00:00:00+00:00", harga_belum_diisi: true,
+  total_amount: null, ppn_amount: null, grand_total: null, items: [{ product_id: "p1", sku: "K1", product_name: "Kain", quantity: 40, unit: "yard", price: null, subtotal: null, price_source: "", harga_belum_diisi: true }] };
+const BERHARGA = { ...RETUR, harga_belum_diisi: false, total_amount: 1680000, grand_total: 1680000, items: [{ ...RETUR.items[0], price: 42000, subtotal: 1680000, price_source: "diisi", harga_belum_diisi: undefined }] };
 let root; let retur; let harga;
 beforeEach(() => {
   jest.clearAllMocks(); retur = RETUR; harga = { price: 0, source: "", unit: "yard", note: "" };

@@ -1,10 +1,14 @@
 """PP-07 — retur beli yang harga belinya belum diketahui. SATU tempat untuk nilai retur, tanda "Harga belum diisi", dan pengisiannya.
 
 Keputusan 28 Des 2026 (bisa diubah pemilik, kartu PP-07 §10): barang fisik tidak tertahan karena harga. Returnya tersimpan dan terkirim, nilainya KOSONG (`None`, bukan 0) dengan
-tanda `harga_belum`, muncul di antrean `retur_harga` milik yang boleh mengisi, dan tidak bisa disetujui atau dibukukan sampai harganya diisi.
+tanda `harga_belum_diisi`, muncul di antrean `retur_harga` milik yang boleh mengisi, dan tidak bisa disetujui atau dibukukan sampai harganya diisi.
+
+`harga_belum_diisi` ada di baris dan di dokumennya (nama dan arti yang sama dengan `nilai_retur_beli.hargai`, PP-12): tidak ada satu pun sumber harganya. Barang yang memang
+ada di PO-nya dengan harga 0 adalah barang gratis, bukan belum diketahui (`tidak_diketahui`).
 
 * `hitung` = nilai baris dan dokumen; satu baris tanpa harga membuat jumlah dokumennya kosong, bukan jumlah sebagian.
-* `belum` / `KUERI` = retur yang masih menunggu harga; retur lama yang tersimpan berharga 0 dan belum dibukukan termasuk (`tandai` untuk layar).
+* `belum` / `KUERI` = retur yang masih menunggu harga; retur lama tanpa PO yang tersimpan berharga 0 dan belum dibukukan termasuk.
+* `tandai` = bentuk untuk layar, unduhan, dan Tanya KN: nilai yang belum diketahui selalu kosong, juga bila tersimpannya 0.
 * `wajib_berharga` = pagar sebelum persetujuan, nota debit, dan jurnal.
 * `isi_harga` = satu-satunya pintu yang mengisi harga sesudah returnya tersimpan.
 """
@@ -13,19 +17,33 @@ from typing import Any, Dict, List, Optional
 from core_utils import now_iso, safe_doc
 from db import db
 
-BELUM, DIISI = "belum", "diisi"   # `price_source` baris
+DIISI = "diisi"   # `price_source` baris yang harganya diisi lewat `isi_harga`
 #: Yang dibaca orang gudang; mereka tidak melihat angka dan tidak mengisinya.
 MENUNGGU = "Menunggu harga dari Pembelian"
 _BUKA = ("draft", "pending_approval", "approved")
-KUERI: Dict[str, Any] = {"status": {"$in": list(_BUKA)}, "gl_status": {"$in": [None, ""]}, "debit_note_number": {"$in": [None, ""]},
-                         "items": {"$elemMatch": {"quantity": {"$gt": 0}, "price": {"$in": [None, 0]}}}}
+_TANPA = {"$in": [None, ""]}
+KUERI: Dict[str, Any] = {"status": {"$in": list(_BUKA)}, "gl_status": _TANPA, "ap_basis": _TANPA, "debit_note_number": _TANPA, "$or": [
+    {"harga_belum_diisi": True}, {"po_id": _TANPA, "items": {"$elemMatch": {"quantity": {"$gt": 0}, "price": {"$in": [None, 0]}}}}]}
 #: Kolom yang dibaca `belum` dan `tandai`, untuk pemanggil yang memuat sebagian isi returnya.
-DIBACA = ("items.quantity", "items.price", "status", "gl_status", "debit_note_number", "ppn_rate", "harga_belum")
+DIBACA = ("items.quantity", "items.price", "items.harga_belum_diisi", "po_id", "status", "gl_status", "ap_basis", "debit_note_number", "ppn_rate", "harga_belum_diisi")
 
 
-def _kosong(items: List[Dict[str, Any]]) -> List[int]:
-    """Baris yang barangnya ikut diretur tetapi harganya belum ada. Baris yang semua rollnya sudah dikeluarkan tidak perlu harga."""
-    return [i for i, it in enumerate(items) if float(it.get("quantity") or 0) > 0 and not float(it.get("price") or 0) > 0]
+async def tidak_diketahui(po: Optional[Dict[str, Any]], product_id: str) -> bool:
+    """Harga 0 di barang ini berarti belum diketahui? Bukan, bila barangnya (atau varian mutu lainnya) ada di PO-nya: itu barang gratis."""
+    di_po = {x.get("product_id") for x in (po or {}).get("items") or []}
+    if product_id in di_po or not di_po:
+        return product_id not in di_po
+    from services.grade_variant_service import saudara_grade
+    return not any(x["id"] in di_po for x in await saudara_grade(product_id))
+
+
+def _kosong(items: List[Dict[str, Any]], tanpa_po: bool = False) -> List[int]:
+    """Baris yang barangnya ikut diretur tetapi harganya belum diketahui. Baris yang semua rollnya sudah dikeluarkan tidak perlu harga."""
+    return [i for i, it in enumerate(items) if float(it.get("quantity") or 0) > 0 and not float(it.get("price") or 0) > 0 and (it.get("harga_belum_diisi") or tanpa_po)]
+
+
+def _baris_kosong(ret: Dict[str, Any]) -> List[int]:
+    return _kosong(ret.get("items") or [], not ret.get("po_id"))   # tanpa PO tidak ada barang gratis: 0 = belum diketahui
 
 
 def hitung(items: List[Dict[str, Any]], ppn_rate: Any) -> Dict[str, Any]:
@@ -33,24 +51,29 @@ def hitung(items: List[Dict[str, Any]], ppn_rate: Any) -> Dict[str, Any]:
     kosong = _kosong(items)
     for i, it in enumerate(items):
         if i in kosong:
-            it.update(price=None, subtotal=None, price_source=BELUM)
+            it.update(price=None, subtotal=None, price_source="")
         else:
+            it.pop("harga_belum_diisi", None)
             it["subtotal"] = round(float(it.get("price") or 0) * float(it.get("quantity") or 0), 2)
     if kosong:
-        return {"total_amount": None, "ppn_amount": None, "grand_total": None, "harga_belum": True}
+        return {"total_amount": None, "ppn_amount": None, "grand_total": None, "harga_belum_diisi": True}
     total = round(sum(it["subtotal"] for it in items), 2)
     ppn = round(total * float(ppn_rate or 0) / 100.0, 2)
-    return {"total_amount": total, "ppn_amount": ppn, "grand_total": round(total + ppn, 2), "harga_belum": False}
+    return {"total_amount": total, "ppn_amount": ppn, "grand_total": round(total + ppn, 2), "harga_belum_diisi": False}
 
 
 def belum(ret: Dict[str, Any]) -> bool:
     """Retur ini masih menunggu harga? Yang sudah dibukukan, ditolak, atau batal tidak menunggu apa pun."""
-    return ret.get("status") in _BUKA and not ret.get("gl_status") and not ret.get("debit_note_number") and bool(_kosong(ret.get("items") or []))
+    return ret.get("status") in _BUKA and not any(ret.get(k) for k in ("gl_status", "ap_basis", "debit_note_number")) and bool(_baris_kosong(ret))
 
 
 def tandai(ret: Dict[str, Any]) -> Dict[str, Any]:
-    """Untuk layar: retur lama yang tersimpan berharga 0 tampil sama dengan yang baru (nilai kosong dan bertanda), bukan Rp 0."""
-    return {**ret, **hitung(ret["items"], ret.get("ppn_rate"))} if belum(ret) and not ret.get("harga_belum") else ret
+    """Yang dibaca orang: nilai yang belum diketahui kosong dan bertanda, juga bila tersimpannya 0 atau baru jumlah sebagian."""
+    if not belum(ret):
+        return ret
+    kosong = _baris_kosong(ret)
+    items = [{**it, "price": None, "subtotal": None, "harga_belum_diisi": True} if i in kosong else it for i, it in enumerate(ret["items"])]
+    return {**ret, "items": items, "total_amount": None, "ppn_amount": None, "grand_total": None, "harga_belum_diisi": True}
 
 
 async def tandai_ekspor(docs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -60,13 +83,13 @@ async def tandai_ekspor(docs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 def _nama(ret: Dict[str, Any]) -> str:
     items = ret.get("items") or []
-    return ", ".join(dict.fromkeys(items[i].get("sku") or items[i].get("product_name") or "barang" for i in _kosong(items)))
+    return ", ".join(dict.fromkeys(items[i].get("product_name") or items[i].get("sku") or "barangnya" for i in _baris_kosong(ret)))
 
 
-def wajib_berharga(ret: Dict[str, Any], aksi: str = "disetujui") -> None:
-    if _kosong(ret.get("items") or []):
-        raise ValueError(f"Harga beli {_nama(ret)} di retur {ret.get('number', '')} belum diisi, jadi returnya belum bisa {aksi}. Isi harganya di rincian retur ini, "
-                         "atau minta Pembelian yang mengisinya.")
+def wajib_berharga(ret: Dict[str, Any]) -> None:
+    """Harga yang tidak diketahui bukan Rp 0: tidak disetujui dan tidak dibukukan."""
+    if _baris_kosong(ret):
+        raise ValueError(f"Harga {_nama(ret)} belum ada di tagihan maupun PO-nya. Isi harganya dulu, baru returnya disetujui.")
 
 
 def pengaju(ret: Dict[str, Any]) -> List[Any]:
@@ -77,11 +100,11 @@ def pengaju(ret: Dict[str, Any]) -> List[Any]:
 async def isi_harga(ret: Dict[str, Any], prices: List[Dict[str, Any]], user: Dict[str, Any]) -> Dict[str, Any]:
     """Isi harga beli per satuan barisnya, tanpa PPN. Hanya baris yang belum berharga atau yang diisi lewat pintu ini juga (salah ketik), dan hanya
     selama returnya belum dibukukan. Dua orang bersamaan: satu tercatat, yang lain diminta memuat ulang."""
-    nomor, items = ret.get("number", ""), [dict(it) for it in ret.get("items") or []]
-    if ret.get("status") not in _BUKA or ret.get("gl_status") or ret.get("debit_note_number"):
+    nomor, items, kosong = ret.get("number", ""), [dict(it) for it in ret.get("items") or []], _baris_kosong(ret)
+    if ret.get("status") not in _BUKA or any(ret.get(k) for k in ("gl_status", "ap_basis", "debit_note_number")):
         raise ValueError(f"Harga retur {nomor} tidak bisa diubah lagi karena returnya sudah selesai, ditolak, atau dibatalkan.")
-    boleh = {*_kosong(items), *(i for i, it in enumerate(items) if it.get("price_source") == DIISI)}
-    if ret.get("status") == "approved" and not _kosong(items):
+    boleh = {*kosong, *(i for i, it in enumerate(items) if it.get("price_source") == DIISI)}
+    if ret.get("status") == "approved" and not kosong:
         raise ValueError(f"Retur {nomor} sudah disetujui, jadi harganya tidak bisa diubah lagi. Batalkan returnya bila harganya salah.")
     for p in prices:
         baris, harga = int(p.get("line") or 0), round(float(p.get("price") or 0), 2)
@@ -90,8 +113,8 @@ async def isi_harga(ret: Dict[str, Any], prices: List[Dict[str, Any]], user: Dic
         if harga <= 0:
             raise ValueError(f"Isi harga beli {items[baris].get('sku') or 'barangnya'} lebih dari 0.")
         items[baris].update(price=harga, price_source=DIISI, price_ref="")
-    if _kosong(items):
-        raise ValueError(f"Harga beli {_nama({'items': items})} masih kosong. Isi semua harganya dulu.")
+    if _baris_kosong(sisa := {**ret, "items": items}):
+        raise ValueError(f"Harga beli {_nama(sisa)} masih kosong. Isi semua harganya dulu.")
     saat = now_iso()
     nilai = {"items": items, **hitung(items, ret.get("ppn_rate"))}
     res = await db.purchase_returns.update_one(

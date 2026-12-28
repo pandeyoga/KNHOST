@@ -530,8 +530,8 @@ async def supplier_360(supplier_id: str, ledgers: Optional[Sequence[str]] = None
             "doc_type": "purchase_return", "label": "Retur Beli",
             "source_id": r.get("id"), "number": r.get("debit_note_number") or r.get("number") or r.get("id"),
             "date": r.get("created_at"), "status": r.get("status"),
-            "amount": None if r.get("harga_belum") else float(r.get("total_amount", 0) or 0), "entity_id": r.get("entity_id"),
-            **({"harga_belum": True} if r.get("harga_belum") else {}),
+            "amount": None if r.get("harga_belum_diisi") else float(r.get("total_amount", 0) or 0), "entity_id": r.get("entity_id"),
+            **({"harga_belum_diisi": True} if r.get("harga_belum_diisi") else {}),
         })
     documents.sort(key=lambda d: str(d.get("date") or ""), reverse=True)
 

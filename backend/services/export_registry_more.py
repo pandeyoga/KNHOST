@@ -195,7 +195,7 @@ MORE = [
       "|needed_by_date:Dibutuhkan:d|reason:Alasan|entity_id:ID badan usaha"),
     S("rfqs", "RFQ / Penawaran", "Pembelian", "rfqs", ("rfq", "view"), "number:No.|status:Status|entity_id:ID badan usaha"),
     S("purchase_returns", "Retur Pembelian", "Pembelian", "purchase_returns", ("purchase_return", "view"),
-      "number:No.|supplier_name:Pemasok|po_number:No. PO|warehouse_name:Gudang|total_amount:Nilai:m|harga_belum:Harga belum diisi:b|status:Status"
+      "number:No.|supplier_name:Pemasok|po_number:No. PO|warehouse_name:Gudang|total_amount:Nilai:m|harga_belum_diisi:Harga belum diisi:b|status:Status"
       "|created_at:Dibuat:t|entity_id:ID badan usaha",
       extra=[C("warehouse_id", "ID gudang (saringan)", default=False), C("line_codes", "Lini (saringan)", default=False)],
       row_hook="services.retur_tanpa_harga:tandai_ekspor", hook_paths=retur_tanpa_harga.DIBACA,   # PP-07 — menunggu harga = kosong, bukan 0
