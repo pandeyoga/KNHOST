@@ -103,7 +103,7 @@ async def usulan_harga_pokok(product_ids: List[str], entity_id: str, satuan: str
         calon += [x] if x else []
     if calon:
         x = max(calon, key=lambda c: c["tanggal"])
-        return {"harga": x["harga"], "asal": f"{'Kontrak' if x['sumber'] == 'kontrak' else 'PO'} {x['rujukan']}".strip(), "tanggal": x["tanggal"][:10]}
+        return {"harga": x["harga"], "asal": f"Kontrak {x['rujukan']}".strip() if x["sumber"] == "kontrak" else x["rujukan"] or "PO terakhir", "tanggal": x["tanggal"][:10]}
     for p in prods:
         b = await biaya(p["id"], entity_id, p)
         if b["harga"] > 0:

@@ -15,6 +15,7 @@ import FilterSelect from "../../../components/FilterSelect";
 import ListToolbar from "../../../components/ListToolbar";
 import SearchInput from "../../../components/SearchInput";
 import SaringanPt from "../../../components/SaringanPt";
+import { useEntityScope } from "../../../context/EntityScopeContext";
 import PaginationBar from "../../../components/PaginationBar";
 import ResponsiveTable from "../../../components/ResponsiveTable";
 import ErrorNotice from "../../../components/ErrorNotice";
@@ -58,7 +59,8 @@ export default function BsStokList({ entityId = "", perms = {}, onJual, onAjukan
 
   const terpilih = Object.values(pilih);
   const bernilai = terpilih.filter((r) => r.bernilai);
-  const semuaPt = entityId === "all";
+  const { menuGudang } = useEntityScope() || {};
+  const semuaPt = entityId === "all" && !menuGudang;   // di menu gudang PT-nya punya kolom sendiri (T-41)
   const ganti = (set) => (k) => { set(k || ""); setInfo(""); };
 
   const kolom = [

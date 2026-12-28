@@ -343,7 +343,7 @@ async def test_U10_usulan_menyebut_asalnya(klien, db, sesi):
         "created_at": "2026-12-01T00:00:00+00:00", "items": [{"line_id": "L1", "product_id": pid, "unit": "yard", "base_unit": "yard", "quantity": 100.0,
                                                                "quantity_base": 100.0, "price": 10_000, "discount_percent": 10, "line_total": 900_000.0}]})
     u = (await klien.get(URL, headers=h)).json()["items"][0]["usulan"]
-    assert (u["harga"], u["asal"], u["tanggal"]) == (9_000, "PO PO/UJI/7", "2026-12-01"), u
+    assert (u["harga"], u["asal"], u["tanggal"]) == (9_000, "PO/UJI/7", "2026-12-01"), u
 
 
 async def test_U11_gudang_tidak_mengirim_harga(klien, db, sesi, akun):

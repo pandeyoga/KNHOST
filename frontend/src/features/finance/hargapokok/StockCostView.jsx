@@ -85,7 +85,7 @@ export default function StockCostView({ currentUser, focusDoc = null, onClearFoc
       const lewat = (data.dilewati || []).map((d) => `${d.nama}: ${d.sebab}`);
       const gagal = (data.dokumen || []).filter((d) => d.galat).map((d) => `${d.nama}: jurnalnya belum terbit, ulangi di Tutup Buku, Posting Gagal.`);
       if (lewat.length || gagal.length) setErr([...lewat, ...gagal].join(" "));
-      paged.refresh();
+      if (paged.page > 1) paged.setPage(1); else paged.refresh();   // yang tersimpan hilang dari daftar: halaman terakhir bisa sudah tidak ada
     } catch (e) { setErr(apiErrorText(e, "Harga pokok belum tersimpan.")); } finally { setBusy(false); }
   }
 
@@ -129,7 +129,7 @@ export default function StockCostView({ currentUser, focusDoc = null, onClearFoc
                   ? `${formatCurrency(k.usulan.harga)} · ${k.usulan.asal}${k.usulan.tanggal ? `, ${formatDate(k.usulan.tanggal)}` : ""}` : "Belum ada") },
               ...(bolehIsi ? [{ key: "harga", header: "Harga pokok per satuan", mobile: "field", tetap: true, lebar: 190,
                 render: (k) => (
-                  <div onClick={(e) => e.stopPropagation()} role="presentation">
+                  <div className="min-w-[150px]" onClick={(e) => e.stopPropagation()} role="presentation">
                     <MoneyInput ribuan showPreview={false} value={isian[k.id]?.harga ?? ""} onChange={(v) => ubah(k, v)}
                       aria-label={`Harga pokok ${namaKelompok(k)} per ${k.satuan}`} placeholder={k.usulan?.harga > 0 ? "" : "Rp per satuan"}
                       testId={`stock-cost-input-${k.id}`} />

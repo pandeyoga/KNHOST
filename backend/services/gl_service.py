@@ -6416,7 +6416,8 @@ async def inventory_drift_explain(entity_id: str) -> Dict[str, Any]:
             "label": f"{zero_cost['count']} roll aktif tanpa HPP "
                      f"({zero_cost['length']:,.0f} unit)".replace(",", "."),
             "hint": "Roll ber-HPP nol membuat nilai FISIK lebih kecil dari GL. "
-                    f"Contoh: {', '.join(zero_cost['examples'])}.",
+                    f"Contoh: {', '.join(zero_cost['examples'])}. Roll stok awal dan Barang Masuk Manual diisi di Buku Besar, "
+                    "Harga Pokok Stok.",
             "ref": zero_cost_ref or {}})
     opening = gl_by_source.get("inventory_opening", 0.0)
     if opening:
