@@ -1,6 +1,6 @@
 /** PP-07 — isi awal form Buat PO dan bentuk kirimannya. Form yang sama dipakai PO yang diketik, dari permintaan (satu atau beberapa), dan draf Tanya KN. */
 import { parseDecimal } from "../../../utils/decimalInput";
-import { isMasked } from "../../../utils/formatters";
+import { formatQty, isMasked } from "../../../utils/formatters";
 
 export const formKosong = () => ({
   supplier_id: "", supplier_name: "", supplier_contact: "", warehouse_id: "", ship_to_site_id: "", items: [], expected_delivery_date: "", notes: "",
@@ -45,7 +45,7 @@ export function gabungPermintaan(form, isi) {
     sudah.add(i.product_id);
     const taut = { pr: [...(i.pr || []), ...m.pr], sisa: Math.round(((i.sisa || 0) + m.sisa) * 1000) / 1000, satuanBeda: i.satuanBeda || m.satuanBeda, perkiraan: i.perkiraan || m.perkiraan };
     return (i.unit || "") === (m.unit || "") ? { ...i, ...taut }
-      : { ...i, ...taut, unit: m.unit, quantity: m.quantity, price: "", diketik: false, asal: null, unit_factor: m.unit_factor, unit_factor_to: m.unit_factor_to, dulu: `${i.quantity} ${i.unit}` };
+      : { ...i, ...taut, unit: m.unit, quantity: m.quantity, price: "", diketik: false, asal: null, unit_factor: m.unit_factor, unit_factor_to: m.unit_factor_to, dulu: `${formatQty(i.quantity)} ${i.unit}` };
   });
   return { ...form, items: [...lama, ...isi.items.filter((i) => !sudah.has(i.product_id))], permintaan: [...(form.permintaan || []), ...isi.permintaan.filter((p) => !(form.permintaan || []).some((x) => x.id === p.id))],
     supplier_id: form.supplier_id || isi.supplier_id, supplier_name: form.supplier_name || isi.supplier_name, ship_to_site_id: form.ship_to_site_id || isi.ship_to_site_id,

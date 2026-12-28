@@ -1050,6 +1050,10 @@
    "sistem",
    "menu"
   ],
+  "ui.menu_produksi_sendiri": [
+   "sistem",
+   "menu"
+  ],
   "pos.best_sellers.enabled": [
    "penjualan",
    "saran-pos"
