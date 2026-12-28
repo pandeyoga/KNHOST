@@ -403,27 +403,28 @@ async def create_vendor_bill(payload: VendorBillCreate, request: Request) -> Dic
 
 # ── Lampiran bukti (PP-12, PG-1127) — satu pintu untuk semua jenis tagihan ──
 
-async def _tagihan_lampiran(request: Request, bill_id: str, aksi: str) -> tuple:
-    """(tagihan, pelaku). Izin per jenis tagihannya; tagihan kampanye juga boleh dilengkapi pembuatnya di Pemasaran."""
-    actor = await current_user(request)
+async def _tagihan_lampiran(request: Request, bill_id: str, actor: Dict[str, Any], aksi: str) -> Dict[str, Any]:
+    """Tagihannya, sesudah izin jenis tagihan itu diperiksa; tagihan kampanye juga boleh dilengkapi pembuatnya di Pemasaran."""
     bill = await db.vendor_bills.find_one({"id": bill_id}, {"_id": 0})
     await guard_doc(request, "vendor_bills", bill, not_found="Tagihan tidak ditemukan")
     from dependencies import has_permission
-    if not (bill.get("bill_type") == "campaign_expense" and await has_permission(actor, "marketing", "view" if aksi == "view" else "update")):
+    if not (bill.get("bill_type") == "campaign_expense" and await has_permission(actor, "marketing", aksi)):
         await _izin_jenis(actor, bill, aksi)
-    return bill, actor
+    return bill
 
 
 @router.post("/vendor-bills/{bill_id}/attachments")
 async def upload_vendor_bill_attachment(bill_id: str, request: Request, file: UploadFile = File(...)) -> Dict[str, Any]:
     """Unggah bukti tagihan (faktur, nota, foto) selama tagihannya belum disahkan."""
-    bill, actor = await _tagihan_lampiran(request, bill_id, "update")
+    actor = await require_any_permission(request, [("vendor_bill", "update"), ("expense_bill", "update"), ("marketing", "update")])
+    bill = await _tagihan_lampiran(request, bill_id, actor, "update")
     return await lampiran.tambah(bill, file.filename or "", file.content_type or "", await file.read(), actor)
 
 
 @router.get("/vendor-bills/{bill_id}/attachments/{att_id}")
 async def get_vendor_bill_attachment(bill_id: str, att_id: str, request: Request, download: bool = False) -> Response:
-    bill, _actor = await _tagihan_lampiran(request, bill_id, "view")
+    actor = await require_any_permission(request, [("vendor_bill", "view"), ("expense_bill", "view"), ("marketing", "view")])
+    bill = await _tagihan_lampiran(request, bill_id, actor, "view")
     att, data = await lampiran.ambil(bill, att_id)
     from services.return_attachment_service import kepala_berkas
     return Response(content=data, media_type=att.get("content_type") or "application/octet-stream", headers=kepala_berkas(att, download))
@@ -431,7 +432,8 @@ async def get_vendor_bill_attachment(bill_id: str, att_id: str, request: Request
 
 @router.delete("/vendor-bills/{bill_id}/attachments/{att_id}")
 async def delete_vendor_bill_attachment(bill_id: str, att_id: str, request: Request) -> Dict[str, Any]:
-    bill, actor = await _tagihan_lampiran(request, bill_id, "update")
+    actor = await require_any_permission(request, [("vendor_bill", "update"), ("expense_bill", "update"), ("marketing", "update")])
+    bill = await _tagihan_lampiran(request, bill_id, actor, "update")
     return await lampiran.hapus(bill, att_id, actor)
 
 
