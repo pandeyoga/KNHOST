@@ -336,7 +336,7 @@ async def decide_plan(order_id: str, lines_in: List[Dict[str, Any]], actor: Dict
     """Jalankan rencana pemenuhan. Satu orang pada satu waktu per pesanan (`kunci_pesanan`), angkanya dibaca ulang di dalam kunci, dan
     `dilihat` = {barang: {kurang, direncanakan, keputusan}} yang tampil di layar penyusunnya: rencana yang sudah basi ditolak, jadi
     keputusan yang sama terkirim dua kali tidak menjadi dua transaksi. `dari_layar` = penandanya wajib ada."""
-    from services.kunci_pesanan import kunci_pesanan
+    from services.pesanan_tuntas import kunci_pesanan   # jumlahnya dibaca di sini: koreksi yang terhenti dituntaskan dulu
     async with kunci_pesanan(order_id, "menjalankan rencana pemenuhan"):
         return await _jalankan(order_id, lines_in, actor, note, dilihat, dari_layar)
 
