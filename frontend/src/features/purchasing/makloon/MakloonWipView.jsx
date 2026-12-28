@@ -2,7 +2,7 @@
  * MakloonWipView (G2-F, tambahan pemilik 4 + N10) — "Stok di Mitra": kain yang sedang di mitra makloon per mitra × SPK ×
  * tahap. Berapa yard/kg/roll di mitra mana, sejak kapan, untuk SPK apa, tenggatnya (lead time kontrak/mitra), progres &
  * janji kirim, perkiraan tiba hasil akhir, dan nilainya (bahan + jasa yang sudah diterima — hanya untuk pemegang izin lihat
- * HPP; server tidak mengirim angkanya tanpa izin itu). Tab di Gudang › Stok & ATP (bukan halaman lepas).
+ * HPP; server tidak mengirim angkanya tanpa izin itu). Tab di Gudang › Stok Barang (bukan halaman lepas).
  *
  * Kartu angka = saringan tenggat; satu baris = satu langkah di mitra. Aksi utama "Catat progres", selebihnya di titik tiga.
  */

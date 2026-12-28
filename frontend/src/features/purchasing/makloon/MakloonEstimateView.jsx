@@ -1,5 +1,5 @@
 /**
- * MakloonEstimateView (G5-D, MK-5; N12-01, O12-2, O12-4) — tab Gudang › Stok & ATP › Perkiraan Hasil Jadi: "saya punya
+ * MakloonEstimateView (G5-D, MK-5; N12-01, O12-2, O12-4) — tab Pembelian › Pengadaan › Perkiraan Hasil Jadi: "saya punya
  * benang A / greige A, berapa perkiraan jadi A?". Pilih artikel jadi → rantai rute utamanya (tahap, mitra, faktor, asal
  * susut, hasil nyata) dan tiga sumber TERPISAH: stok tersedia, kain di mitra / SPK berjalan, PO bahan yang belum datang.
  * Arah sebaliknya: pilih bahan → artikel jadi yang rute utamanya memakai bahan itu.

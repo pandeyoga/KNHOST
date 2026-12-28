@@ -104,7 +104,7 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
      "resources": ["marketing"],
      "nav": ["marketing-hub", "mkt-calendar", "mkt-campaigns", "mkt-analytics", "mkt-accounts"]},
     {"id": "warehouse_ops", "group": "Gudang", "label": "Operasi Gudang (WMS)",
-     "description": "Barang masuk/keluar, lokasi rak, data gudang, label, produksi in-house, RFID.",
+     "description": "Barang masuk/keluar, lokasi rak, data gudang, label, produksi sendiri, RFID.",
      "resources": ["wms", "goods_receipt", "warehouse", "label", "production", "repair_order"],
      # FE-03 — tab Barang Masuk/Keluar & hub RFID ikut modul ini (dulu `rfid` = ID tak dikenal menu).
      "nav": ["gudang", "wms-operations", "operations", "goods-receipts", "wms-outbound", "wms-cutting", "repair-orders",
@@ -117,7 +117,7 @@ MODULE_CATALOG: List[Dict[str, Any]] = [
              # (`cs-rfid-devices` = alias); aturan gudang di Pengaturan › Gudang, Pembelian & Produksi.
              "settings-hub", "settings-warehouse", "settings-cfg-warehouse", "settings-system", "settings-devices"]},
     {"id": "inventory", "group": "Gudang", "label": "Stok & Persediaan",
-     "description": "Status stok & ATP, lot & silsilah, stock opname, transfer antar gudang/PT.",
+     "description": "Stok barang, lot dan asal barangnya, stock opname, transfer antar gudang/PT.",
      "resources": ["inventory", "transfer"],
      "nav": ["gudang", "stock-atp", "inventory-board", "stock-buckets", "inventory-lots",
              "wms-operations", "operations", "interco-transfers", "cs-stock-analytics",   # FE-03 · P8 (D-16): interco-transfers = alias Transfer "Antar PT"

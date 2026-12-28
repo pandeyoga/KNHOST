@@ -33,7 +33,7 @@ const MENU = [
   { id: "price-status", label: "Harga khusus", desc: "Ajukan harga nego dan lihat keputusannya", icon: BadgePercent },
   { id: "sample-orders", label: "Pesanan Sample", desc: "Sample kain gratis / berbayar & statusnya", icon: Scissors },
   { id: "approvals", label: "Pantau Persetujuan", desc: "Dokumen menunggu keputusan manajer (hanya-lihat)", icon: ShieldQuestion, roles: ["sales_admin"] },
-  { id: "stock", label: "Stok & ATP", desc: "Siap janji, akan datang, peluang antar-PT per gudang", icon: Boxes },
+  { id: "stock", label: "Stok Barang", desc: "Siap janji, akan datang, peluang antar-PT per gudang", icon: Boxes },
   // G5-A — id lama dipertahankan (tautan & tombol "Dasbor" di tab Pesanan); isinya = layar Dasbor Penjualan yang sama dengan komputer.
   { id: "order-dashboard", label: "Dasbor Penjualan", desc: "Grafik, pembanding, per pelanggan & barang, unduh Excel/PDF", icon: BarChart3, izin: ["sales_dashboard", "view"] },
   { id: "collection", label: "Penagihan & Target", desc: "Pengingat tagih, follow-up, target, komisi & peringkat", icon: Wallet },
@@ -61,7 +61,7 @@ const GROUPS = [
 // RANCANGAN dari halaman awal peran (Admin Sales / Sales), supaya peran kustom berperan dasar ikut mendapat menunya.
 const roleOk = (item, role) => !item.roles || item.roles.includes(salesMenuRole(role));   // tata-letak: menu HP sales per rancangan peran
 const TITLES = { tanya: "Tanya KN", amendments: "Ubah pesanan", leads: "Prospek (Lead)", crm: "Pelanggan (CRM)", returns: "Retur Penjualan", special: "Pesanan khusus", pricelist: "Daftar Harga",
-  visits: "Kunjungan Sales", stock: "Stok & ATP", collection: "Penagihan & Target", "order-dashboard": "Dasbor Penjualan", internal: "Permintaan Internal", "price-status": "Harga khusus",
+  visits: "Kunjungan Sales", stock: "Stok Barang", collection: "Penagihan & Target", "order-dashboard": "Dasbor Penjualan", internal: "Permintaan Internal", "price-status": "Harga khusus",
   "sample-orders": "Pesanan Sample", approvals: "Pantau Persetujuan", ekatalog: "E-katalog" };
 
 // Fase 3 · P7 (D-26) — layar yang SUDAH punya layar HP di menu ini tidak diulang di daftar menu lengkap.

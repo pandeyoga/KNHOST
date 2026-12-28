@@ -33,7 +33,7 @@ Dokumen, stok, uang, jurnal, kabar ke orang, dan cetakan: tidak ada yang berubah
 | Klaim Pemasok | Retur › Klaim Pemasok | Retur › Klaim Pemasok & Mitra |
 | Kinerja Mitra Makloon | Pembelian › Pesanan Pembelian | Satu mitra: Master Pembelian › Mitra Makloon › rincian, tab Kinerja. Semua mitra: tombol Rekap kinerja di daftar mitra |
 | Biaya Masuk | Pembelian › Pesanan Pembelian | Keuangan › Hutang |
-| Perkiraan Hasil Jadi | Gudang & Logistik › Stok & ATP | Pembelian › Pengadaan |
+| Perkiraan Hasil Jadi | Gudang & Logistik › Stok Barang (dulu Stok & ATP) | Pembelian › Pengadaan |
 | Uji Ulang | Papan, Daftar, Galeri | Daftar saja |
 | Produksi sendiri | Gudang & Logistik | tidak tampil; dinyalakan di Pengaturan › Sistem ("Tampilkan menu 'Produksi Sendiri'"). Alamat, izin, dan data tetap |
 | Tombol KPI Desainer (Laporan R&D), Analitik (Pesanan), Resep produksi sendiri (Resep Makloon) | ada | dihapus; ketiganya punya menunya sendiri |
@@ -76,4 +76,4 @@ Tidak ada. Skor mitra di rincian memakai komponen dan alamat server yang sama de
 ## 10. Yang belum pasti
 - Biaya Masuk menjadi tab ketujuh di Hutang (batas INV-UI-13). Usul semula menjadikannya jenis di dalam Tagihan; itu mengubah isi layar Tagihan, jadi belum dikerjakan.
 - Perkiraan Hasil Jadi hanya pindah. Usul membuka daftar semua artikel begitu dibuka (T-37) belum dikerjakan.
-- Sales mendapat grup Pembelian di bilah sisi untuk satu layar. Bila tidak diinginkan, tab itu bisa ditambahkan ke Stok & ATP khusus Sales.
+- Sales mendapat grup Pembelian di bilah sisi untuk satu layar. Bila tidak diinginkan, tab itu bisa ditambahkan ke Stok Barang khusus Sales.

@@ -90,7 +90,7 @@ export const HUB_TABS = {
     // tab itu tidak pernah terjangkau; sejak Kinerja Mitra di sini hubnya terbuka, dan harga pemasok tidak ikut terbuka.
     { view: "supplier-contracts", label: "Kontrak Harga", roles: ["admin", "manager"] },
     { view: "supplier-items",    label: "Barang Pemasok",       roles: ["admin", "manager"] },
-    // Fase 3 · P8 (D-25) — nama diperjelas (beda dengan BOM Produksi In-House di Gudang).
+    // Fase 3 · P8 (D-25) — nama diperjelas (beda dengan Produksi Sendiri di Gudang).
     { view: "process-recipes",   label: "Resep Makloon",  roles: ["admin", "manager"] },
     // G5-D (MK-5; tambahan pemilik 3) — susut/sisa/hasil per tahap × artikel × mitra, bertanggal (6 tab tampak).
     // Server: lihat `makloon.view`/`makloon_order.view`, ubah `makloon.configure`.
@@ -200,10 +200,11 @@ export const HUB_TABS = {
     { view: "qc-inspection",     label: "Antrean QC Kedatangan", roles: ["admin", "warehouse", "manager"] },
     { view: "inspections",       label: "SPK Inspeksi",          roles: ["admin", "warehouse", "manager"] },
   ],
+  // T-37 (28 Des) — nama tab memakai kata sehari-hari (dulu Status Stok & ATP, Stok Multi-Bucket, Lot & Silsilah); alamatnya tetap.
   "stock-atp": [
-    { view: "inventory-board",   label: "Status Stok & ATP",     roles: ["admin", "warehouse", "manager", "sales"] },
-    { view: "stock-buckets",     label: "Stok Multi-Bucket",     roles: ["admin", "warehouse", "manager"] },
-    { view: "inventory-lots",    label: "Lot & Silsilah",        roles: ["admin", "warehouse", "manager", "sales"] },
+    { view: "inventory-board",   label: "Stok Tersedia",         roles: ["admin", "warehouse", "manager", "sales"] },
+    { view: "stock-buckets",     label: "Stok per Keadaan",      roles: ["admin", "warehouse", "manager"] },
+    { view: "inventory-lots",    label: "Lot & Asal Barang",     roles: ["admin", "warehouse", "manager", "sales"] },
     // G2-F (tambahan pemilik 4, 29 Nov) — kain/benang yang sedang di mitra makloon: per mitra × SPK × tahap, umur,
     // tenggat, progres, nilai. Server `makloon_order.view` (nilai: `costing.view`); MD ikut (izin bawaan view + update).
     { view: "makloon-wip",       label: "Stok di Mitra",         roles: ["admin", "warehouse", "manager", "md"] },

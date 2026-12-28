@@ -1,5 +1,5 @@
 /**
- * BarangBsView (BSK-T9, spec §13) — Gudang › Stok & ATP › **Barang BS**: stok BS (barang sortir) per roll dan per
+ * BarangBsView (BSK-T9, spec §13) — Gudang › Stok Barang › **Barang BS**: stok BS (barang sortir) per roll dan per
  * karung kiloan, terima karung, turunkan roll ke BS, cetak label, turunkan nilai.
  *
  * Bagian layar = tab kedua (`PageTabs`), kepala kartu isinya (INV-UI-14).

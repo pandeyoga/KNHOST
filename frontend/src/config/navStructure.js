@@ -278,9 +278,9 @@ export const NAV_STRUCTURE = [
       // dulu menu terpisah yang fungsinya sama dengan tab Barang Masuk. Finance hanya melihat tab itu.
       { id: "wms-operations",     label: "Operasi Gudang", icon: Warehouse, roles: ["admin", "warehouse", "manager", "warehouse_admin", "finance"], hub: "wms-operations" },
       // G2-F — MD melihat hub ini hanya untuk tab "Stok di Mitra" (tab lain tetap tanpa MD).
-      { id: "stock-atp",          label: "Stok & ATP",           icon: Boxes,     roles: ["admin", "warehouse", "manager", "sales", "md"], hub: "stock-atp" },
-      // Fase 3 · P8 (D-25) — "Produksi" diperjelas: BOM produksi in-house (resep makloon ada di Master Pembelian).
-      { id: "production",         label: "BOM Produksi In-House",  icon: Factory,   roles: ["admin", "manager", "warehouse"] },
+      { id: "stock-atp",          label: "Stok Barang",          icon: Boxes,     roles: ["admin", "warehouse", "manager", "sales", "md"], hub: "stock-atp" },
+      // Dikerjakan di pabrik sendiri, bukan di mitra (resep makloon ada di Master Pembelian). Tampil hanya bila `ui.menu_produksi_sendiri` menyala.
+      { id: "production",         label: "Produksi Sendiri",  icon: Factory,   roles: ["admin", "manager", "warehouse"] },
       { id: "wms-locations",      label: "Lokasi Rak",     icon: MapPin,    roles: ["admin", "warehouse", "manager"] },
       { id: "md-warehouses",      label: "Data Gudang",      icon: Warehouse, roles: ["admin", "warehouse", "manager"] },
       // Pengiriman (ekspedisi / armada sendiri, foto muat & POD). Sopir hanya melihat item ini.

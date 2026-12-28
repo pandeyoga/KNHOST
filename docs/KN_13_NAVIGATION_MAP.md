@@ -600,9 +600,9 @@ KA-9 — hub Kinerja & Insentif lima tab (Capaian · Lembar Insentif · **Skema 
 membuka Skema & Tarif. Modul akses Pengawasan Tim Sales & Kredit (`sales_force`) memuat `hrd` · `hr-kpi-hub` ·
 `incentive-scheme`; sumber izin tab = `sales_force` (`VIEW_RESOURCE_OVERRIDES`).
 
-G2-F (29 Nov 2026, tambahan pemilik 4) — **Gudang & Logistik › Stok & ATP › Stok di Mitra** (`makloon-wip`, A M G GA MD;
+G2-F (29 Nov 2026, tambahan pemilik 4) — **Gudang & Logistik › Stok Barang › Stok di Mitra** (`makloon-wip`, A M G GA MD;
 Finance mewarisi Manajer): kain di mitra makloon per mitra × SPK × tahap (umur, tenggat, progres, rantai SPK, nilai bila
-berizin lihat HPP). Hub Stok & ATP kini 4 tab; MD hanya melihat tab ini. Modul akses Pemasok & Makloon memuat `gudang` ·
+berizin lihat HPP). Hub Stok Barang kini 4 tab; MD hanya melihat tab ini. Modul akses Pemasok & Makloon memuat `gudang` ·
 `stock-atp` · `makloon-wip`; sumber izin tab = `makloon_order` (`VIEW_RESOURCE_OVERRIDES`).
 
 G5-D (29 Nov 2026, tambahan pemilik 3 + O12) — **Pembelian › Pengadaan › Perkiraan Hasil Jadi** (sampai 28 Des di Gudang & Logistik)
@@ -610,7 +610,7 @@ G5-D (29 Nov 2026, tambahan pemilik 3 + O12) — **Pembelian › Pengadaan › P
 tiga sumber terpisah (stok · di mitra/SPK berjalan · PO bahan), HPP perkiraan disamarkan tanpa izin nominal harga pokok;
 sumber izin tab = `makloon_estimate`. **Pembelian › Master Pembelian › Aturan Hasil Makloon** (`makloon-yield-rules`, A M;
 Finance mewarisi): susut/sisa/hasil per tahap × artikel × mitra, bertanggal; sumber izin tab = `makloon` atau
-`makloon_order` (ubah: `makloon.configure`). Hub Stok & ATP kini 5 tab, Master Pembelian 6 tab tampak.
+`makloon_order` (ubah: `makloon.configure`). Hub Stok Barang kini 5 tab, Master Pembelian 6 tab tampak.
 
 Dipindah ke luar keuangan: **Pembelian › Pesanan Pembelian › Landed Cost** (`landed-cost`, A M; sejak 28 Des 2026 kembali di
 Keuangan › Hutang) dan **Gudang & Logistik › Kendaraan** (`vehicle-logs`, A M G S). CRM & Pelanggan tinggal tiga sub-tab
@@ -941,9 +941,9 @@ di meja butuh `order.confirm` + `customer.verify`; antrean `toko_tanpa_belanja` 
 (peran Admin Sales bawaan tanpa `sales_force.assign` tidak melihat dua antrean itu; izin bisa diberikan di Pusat Pengaturan). Memutus kasus dan permintaan pegang = `sales_force.assign`;
 pemilih, ajukan pegang, kirim bukti, dan laporan pergerakan = `customer.view`/`customer.update`.
 
-## BSK — Stok & ATP › Barang BS (17 Des 2026)
+## BSK — Stok Barang › Barang BS (17 Des 2026)
 
-**Gudang & Logistik › Stok & ATP › Barang BS** (`stock-bs`; tab ke-6 hub Stok & ATP, batas INV-UI-13). Isi: tab
+**Gudang & Logistik › Stok Barang › Barang BS** (`stock-bs`; tab ke-6 hub Stok Barang, batas INV-UI-13). Isi: tab
 (`PageTabs`) **Stok BS** · **Penghapusan**. Stok BS = daftar roll BS (barang sortir) dan karung kiloan berhalaman + CSV,
 dengan tombol **Terima karung**, **Turunkan ke BS**, aksi baris **Cetak label** / **Jual** / **Ajukan hapus** /
 **Turunkan nilai**. Tombol baris **Jual** membuka pop-up "Jual BS (Pesanan BS)" (izin `order.create`). Penghapusan = daftar `HBS-…`, Setujui/Tolak
@@ -996,6 +996,8 @@ Id layarnya tetap; hanya letaknya yang berubah. Tabel per peran: `docs/kartu/TAM
 - **Keuangan › Hutang › Biaya Masuk** (`landed-cost`), tab ketujuh.
 - **Pembelian › Pengadaan › Perkiraan Hasil Jadi** (`makloon-estimate`), dulu di Gudang & Logistik. Sales membuka Pengadaan hanya untuk tab ini.
 - **R&D › Uji Ulang** (`rnd-revalidation`) cukup Daftar. Papan dan Galeri hanya di Sample R&D.
+- **Nama menu gudang** (T-37): Stok & ATP → **Stok Barang**, Status Stok & ATP → **Stok Tersedia**, Stok Multi-Bucket → **Stok per Keadaan**, Lot & Silsilah →
+  **Lot & Asal Barang**, BOM Produksi In-House → **Produksi Sendiri**. Alamatnya tetap (KN_32).
 - **Produksi sendiri** (`production`) tidak tampil di bilah sisi dan pencarian menu selama `ui.menu_produksi_sendiri` mati (bawaan). Alamat, izin, dan datanya tetap.
 
 ---

@@ -202,7 +202,7 @@ function MitraWip({ makloonId, makloonName, perms }) {
             ["Lewat tenggat", <span key="l" className={m.lewat > 0 ? "text-kn-danger-text" : ""}>{`${m.lewat || 0} langkah`}</span>, "makloon-360-wip-lewat"],
             data.nilai_terlihat && m.nilai_di_mitra != null && ["Nilai bahan dan jasa", formatCurrency(m.nilai_di_mitra), "makloon-360-wip-nilai"],
           ]} />)}
-      <LinkCard testId="makloon-360-wip-link" icon={Truck} what="Rincian per SPK dan tenggat" where="Gudang › Stok & ATP › Stok di Mitra" view="makloon-wip"
+      <LinkCard testId="makloon-360-wip-link" icon={Truck} what="Rincian per SPK dan tenggat" where="Gudang › Stok Barang › Stok di Mitra" view="makloon-wip"
         preset={{ mitra: makloonId, mitraNama: makloonName }} label="Lihat di Stok di Mitra" />
     </Bagian>
   );
