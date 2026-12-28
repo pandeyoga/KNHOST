@@ -1,6 +1,7 @@
 // GUDANG-1 (T-41) — menu Gudang & Logistik menurut gudang: kepala permintaan, saringan PT pemilik, dan keluarnya dari menu itu.
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
+import ResponsiveTable from "../../components/ResponsiveTable";
 import SaringanPt from "../../components/SaringanPt";
 import { layarGudang } from "../../config/navigationConfig";
 import { EntityScopeProvider, useEntityScope } from "../../context/EntityScopeContext";
@@ -46,6 +47,22 @@ test("di menu gudang: semua PT yang boleh; saringan satu PT; keluar = PT semula 
   expect(document.querySelector('[data-testid="saring-pt"]')).toBeNull();
   await tampil(<Layar gudang />);
   expect(kepala()).toEqual({ pt: "all", lingkup: "gudang" });
+});
+
+test("tabel di menu gudang selalu punya kolom pemilik; di luar menu itu tidak ditambah", async () => {
+  const rows = [{ id: "a", number: "T-1", entity_id: "ent_kanda", status: "Baru" }];
+  const kolom = [{ key: "number", header: "Nomor" }, { key: "status", header: "Status" }];
+  const kepalaTabel = () => [...document.querySelectorAll("th")].map((t) => t.textContent);
+  const T = ({ gudang, columns = kolom }) => (
+    <EntityScopeProvider selectedEntity="all" entities={PTS} canSwitch menuGudang={gudang} pickEntity={() => {}}>
+      <ResponsiveTable rows={rows} columns={columns} mode="table" testId="t" /></EntityScopeProvider>);
+  await tampil(<T gudang />);
+  expect(kepalaTabel()).toEqual(["Nomor", "Pemilik", "Status"]);
+  expect(document.querySelector("tbody").textContent).toMatch(/Kanda/);
+  await tampil(<T gudang columns={[...kolom, { key: "owner", header: "Pemilik", priority: 7, render: () => "KSC" }]} />);
+  expect(kepalaTabel()).toEqual(["Nomor", "Status", "Pemilik"]);   // sudah punya: tidak dobel
+  await tampil(<T gudang={false} />);
+  expect(kepalaTabel()).toEqual(["Nomor", "Status"]);
 });
 
 test("akun satu PT: tanpa saringan, tetap PT-nya", async () => {

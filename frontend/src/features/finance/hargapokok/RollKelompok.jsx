@@ -24,7 +24,11 @@ export default function RollKelompok({ kelompok, onClose }) {
           { key: "asal", header: "Asal", priority: 2 },
           { key: "masuk", header: "Masuk", priority: 5, render: (r) => formatDate(r.masuk) },
         ]}
-        footer={<PaginationBar {...propHalaman(paged)} pageSizeOptions={[25, 50, 100]} testId="stock-cost-roll-pager" label="roll" />} />
+        footer={<PaginationBar {...propHalaman(paged)} pageSizeOptions={[25, 50, 100]} testId="stock-cost-roll-pager" label="roll"
+          exportConfig={{ rows: paged.items, fetchAll: paged.fetchAll, filename: "roll-belum-berharga", columns: [
+            { key: "roll_no", header: "Roll" }, { key: "nama", header: "Barang" }, { key: "gudang", header: "Gudang" }, { key: "lot", header: "Lot" },
+            { key: "sisa", header: "Sisa", type: "num" }, { key: "awal", header: "Panjang awal", type: "num" }, { key: "satuan", header: "Satuan" },
+            { key: "asal", header: "Asal" }, { key: "masuk", header: "Masuk", type: "date" }] }} exportSpec={{ tabel: true }} />} />
     </DetailPopup>
   );
 }

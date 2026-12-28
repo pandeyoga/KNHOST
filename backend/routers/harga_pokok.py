@@ -12,6 +12,7 @@ from dependencies import audit, require_permission
 from entity_scope import assert_write_entity, entity_ctx, resolve_scope_ids
 from pagination import get_page_params
 from services import harga_pokok_roll as hpr
+from services.owner_scope import ambil_dokumen
 
 router = APIRouter(prefix="/api/finance", tags=["harga-pokok"])
 
@@ -85,6 +86,7 @@ async def isi(payload: IsiIn, request: Request) -> Dict[str, Any]:
 async def batal(doc_id: str, payload: BatalIn, request: Request) -> Dict[str, Any]:
     actor = await require_permission(request, "costing", "set")
     pt = await _satu_pt(request)
+    await ambil_dokumen(request, hpr.COLL, doc_id, aktor=actor, ubah=True, pt_aktif=True, tidak_ada="Isian harga pokok ini tidak ditemukan.")
     d = await hpr.batalkan(pt, doc_id, alasan=payload.alasan, actor=actor)
     await audit(actor["name"], "opening_cost_cancelled", hpr.COLL, doc_id,
                 {"barang": d["nama"], "roll": (d["batal"] or {}).get("jumlah_roll"), "nilai": (d["batal"] or {}).get("nilai")},

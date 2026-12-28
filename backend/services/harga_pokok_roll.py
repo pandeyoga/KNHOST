@@ -41,7 +41,8 @@ from db import db
 from services.book_date import tanggal_buku
 
 COLL = "pengisian_harga_pokok"
-JURNAL, BALIK = "inventory_opening_cost", "inventory_opening_cost_reversal"
+JURNAL = "inventory_opening_cost"
+BALIK = "inventory_opening_cost_reversal"
 #: Asal roll yang harga pokoknya diisi orang (selain itu lahir dari dokumennya).
 VIA = ("initial", "manual_receipt")
 VIA_LABEL = {"initial": "Stok awal", "manual_receipt": "Barang Masuk Manual"}
@@ -252,11 +253,11 @@ async def _sebab_kosong(entity_id: str, s: Dict[str, Any]) -> str:
     return f"Harga pokoknya sudah diisi oleh {oleh}." if oleh else "Tidak ada lagi roll yang belum punya harga pokok."
 
 
-async def _periksa_jurnal(entity_id: str, nilai: float, tanggal: str, *, balik: bool = False) -> None:
+async def _periksa_jurnal(entity_id: str, nilai: float, tanggal: str, *, source_type: str = JURNAL) -> None:
     from services import gl_service as gl
     try:
-        await gl.preflight_entry(lines=gl.baris_harga_pokok_awal(nilai, "stok", balik=balik), entity_id=entity_id, date=tanggal,
-                                 source_type=BALIK if balik else JURNAL)
+        await gl.preflight_entry(lines=gl.baris_harga_pokok_awal(nilai, "stok", balik=source_type == BALIK), entity_id=entity_id, date=tanggal,
+                                 source_type=source_type)
     except ValueError as exc:   # bulan buku tertutup, akun nonaktif, pemetaan
         raise _tolak(409, f"Belum ada yang disimpan. {str(exc)[:300]}", "PERIODE_ATAU_AKUN") from exc
 
@@ -371,7 +372,7 @@ async def batalkan(entity_id: str, doc_id: str, *, alasan: str, actor: Dict[str,
         tanpa = await pembatalan_tanpa_jurnal(entity_id, asli_tanpa_jurnal=doc["tanpa_jurnal"], waktu_asli=doc["created_at"])
         jumlah = _jumlah(rolls, doc["harga"])
         if not tanpa:
-            await _periksa_jurnal(entity_id, jumlah["nilai"], tanggal_buku(), balik=True)
+            await _periksa_jurnal(entity_id, jumlah["nilai"], tanggal_buku(), source_type=BALIK)
         doc = await _simpan(doc_id, status="membatalkan", batal={
             "rolls": rolls, "tetap": tetap, **jumlah, "alasan": alasan.strip()[:300], "tanpa_jurnal": tanpa, "tanggal": tanggal_buku(),
             "oleh": {"id": actor.get("id") or "", "name": actor.get("name") or ""}, "pada": now_iso()}, batal_gl_status="pending", batal_gl_error="")

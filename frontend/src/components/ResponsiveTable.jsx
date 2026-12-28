@@ -52,6 +52,7 @@ import useAksiKosong from "../hooks/useAksiKosong";
 import useHalamanOtomatis, { adaPager } from "../hooks/useHalamanOtomatis";
 import useIsMobile from "../hooks/useIsMobile";
 import useKolomMuat, { namaKolom } from "../hooks/useKolomMuat";
+import useKolomPemilik from "../hooks/useKolomPemilik";
 import EmptyState, { listStateKind } from "./EmptyState";
 
 const EMPTY_CELL = "—";
@@ -161,7 +162,7 @@ export default function ResponsiveTable({
 }) {
   const narrow = useIsMobile(breakpoint);
   const cards = mode === "cards" || (mode === "auto" && narrow);
-  const cols = (columns || []).filter(Boolean);
+  const cols = useKolomPemilik(columns, rows);   // T-41 — di menu gudang: PT pemilik selalu menjadi kolom
   const list = Array.isArray(rows) ? rows : [];
   const tidOf = (row, i) => (rowTestId ? rowTestId(row, i) : (testId ? `${testId}-row-${keyOf(rowKey, row, i)}` : undefined));
   const clickable = typeof onRowClick === "function";

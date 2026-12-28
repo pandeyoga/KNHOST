@@ -141,7 +141,7 @@ axios.interceptors.request.use((config) => {
   if (!umum["X-Lingkup-Kerja"] || umum["X-Entity-Id"] !== "all" || (config.method || "get").toLowerCase() === "get") return config;
   const kini = config.headers?.get ? config.headers.get("X-Entity-Id") : config.headers?.["X-Entity-Id"];
   const isi = config.data && typeof config.data === "object" && !(config.data instanceof FormData) ? config.data : {};
-  const pt = isi.entity_id || isi.owner_entity_id;
+  const pt = [isi.entity_id, isi.owner_entity_id].find(Boolean);
   if ((kini && kini !== "all") || typeof pt !== "string" || !pt || pt === "all") return config;
   if (config.headers?.set) config.headers.set("X-Entity-Id", pt);
   else config.headers = { ...(config.headers || {}), "X-Entity-Id": pt };

@@ -27,6 +27,7 @@ import useIntentKey from "../../../hooks/useIntentKey";
 import { usePagedList } from "../../../hooks/usePagedList";
 import { askConfirm } from "../../../services/confirmService";
 import apiErrorText from "../../../utils/apiError";
+import { teksBaku } from "../../../utils/decimalInput";
 import { formatCurrency, formatDate, formatQty } from "../../../utils/formatters";
 import RollKelompok from "./RollKelompok";
 import RiwayatIsian from "./RiwayatIsian";
@@ -104,7 +105,7 @@ export default function StockCostView({ currentUser, focusDoc = null, onClearFoc
           <ListToolbar testId="stock-cost-toolbar" count={`${formatQty(paged.total)} barang, ${formatQty(info.roll_total || 0)} roll`}
             actions={bolehIsi && (<>
               <Button icon={Sparkles} disabled={!bisaUsulan.length} testId="stock-cost-usulan-semua"
-                onClick={() => setIsian((x) => ({ ...x, ...Object.fromEntries(bisaUsulan.map((k) => [k.id, { harga: String(k.usulan.harga), k }])) }))}>
+                onClick={() => setIsian((x) => ({ ...x, ...Object.fromEntries(bisaUsulan.map((k) => [k.id, { harga: teksBaku(k.usulan.harga), k }])) }))}>
                 Pakai usulan di halaman ini</Button>
               <Button jenis="utama" icon={Check} sibuk={busy} disabled={!siap.length} testId="stock-cost-simpan" onClick={simpan}>
                 {siap.length ? `Simpan ${siap.length} harga` : "Simpan harga"}</Button>
@@ -137,7 +138,7 @@ export default function StockCostView({ currentUser, focusDoc = null, onClearFoc
                 render: (k) => (terisi(isian[k.id]?.harga) ? formatCurrency(k.panjang * Number(isian[k.id].harga)) : "—") }] : []),
             ]}
             actions={bolehIsi ? (k) => (
-              <Button kecil disabled={!(k.usulan?.harga > 0)} testId={`stock-cost-usulan-${k.id}`} onClick={() => ubah(k, String(k.usulan.harga))}>
+              <Button kecil disabled={!(k.usulan?.harga > 0)} testId={`stock-cost-usulan-${k.id}`} onClick={() => ubah(k, teksBaku(k.usulan.harga))}>
                 Pakai usulan</Button>) : undefined}
             footer={<PaginationBar {...propHalaman(paged)} pageSizeOptions={[25, 50, 100]} testId="stock-cost-pager" label="barang"
               catatan={siap.length ? `${siap.length} harga siap disimpan` : ""}

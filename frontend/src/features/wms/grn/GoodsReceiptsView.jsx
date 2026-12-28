@@ -4,6 +4,7 @@ import { Plus, Settings } from "lucide-react";
 import axios, { API } from "../../../services/apiClient";
 import { rememberDocEntities } from "../../../services/docEntityRegistry";
 import EntityBadge from "../../../components/EntityBadge";
+import { useEntityScope } from "../../../context/EntityScopeContext";
 import { ErrorBox, GrnStatusBadge } from "./GrnBits";
 import GrnCreateWizard from "./GrnCreateWizard";
 import GrnDetail from "./GrnDetail";
@@ -35,6 +36,7 @@ const mkoPreset = () => {
 
 /** Operasi Gudang › Barang Masuk: Kedatangan, Akan datang, Selisih pemasok, Terima per PO (cara lama). */
 export default function GoodsReceiptsView({ currentUser, selectedEntity, focusDoc, onClearFocus, onOpenPO, onOpenDocument }) {
+  const { menuGudang } = useEntityScope() || {};
   const [tab, setTab] = useState("list");
   const [rows, setRows] = useState(null);   // 23 Okt — null = sedang dimuat (dulu [] → "Belum ada kedatangan" saat memuat)
   const [status, setStatus] = useState("");
@@ -153,7 +155,7 @@ export default function GoodsReceiptsView({ currentUser, selectedEntity, focusDo
           columns={[
             { key: "number", header: "Nomor", mobile: "subtitle", render: (r) => (
               <span className="inline-flex items-center gap-1.5">
-                <DocNumber number={r.number} entityId={docEntityId(r)} testId={`grn-number-${r.id}`} />{r.work_entity_id && <EntityBadge entityId={r.work_entity_id} />}
+                <DocNumber number={r.number} entityId={docEntityId(r)} testId={`grn-number-${r.id}`} />{!menuGudang && r.work_entity_id && <EntityBadge entityId={r.work_entity_id} />}
               </span>) },
             { key: "partner_name", header: "Pemasok atau mitra", mobile: "title", lebar: 230 },
             { key: "dn_number", header: "Surat jalan", lebar: 160, render: (r) => r.dn_number || "Belum diisi" },
