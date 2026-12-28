@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, MapPin, AlertTriangle, Lock } from "lucide-react";
 import axios, { API, setLocationScope } from "../services/apiClient";
 import { can } from "../config/roles";
+import { tinggalkan } from "../utils/penjagaIsian";
 
 export const LOCATION_SCOPE_KEY = "kn_loc_scope";
 
@@ -20,12 +21,12 @@ export function useLocationChoice() {
   const [choice, setChoiceState] = useState(() => { try { return localStorage.getItem(LOCATION_SCOPE_KEY) || ""; } catch { return ""; } });
   const ref = useRef(undefined);
   if (ref.current !== choice) { ref.current = choice; setLocationScope?.(choice); }
-  const setChoice = useCallback((v) => {
+  const setChoice = useCallback((v) => tinggalkan(() => {
     const val = v || "";
     try { if (val) localStorage.setItem(LOCATION_SCOPE_KEY, val); else localStorage.removeItem(LOCATION_SCOPE_KEY); } catch { /* penyimpanan tak tersedia */ }
     setLocationScope?.(val);
     setChoiceState(val);
-  }, []);
+  }), []);
   return { choice, setChoice };
 }
 

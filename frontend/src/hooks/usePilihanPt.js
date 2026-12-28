@@ -11,6 +11,7 @@
  */
 import { useRef, useState } from "react";
 import { setActiveEntity } from "../services/apiClient";
+import { tinggalkan } from "../utils/penjagaIsian";
 import { isGroupScope } from "../utils/writeScope";
 
 export default function usePilihanPt({ onGanti } = {}) {
@@ -23,8 +24,8 @@ export default function usePilihanPt({ onGanti } = {}) {
   const terpasang = useRef(undefined);
   if (terpasang.current !== selectedEntity) { terpasang.current = selectedEntity; setActiveEntity?.(selectedEntity || "all"); }
 
-  const onSelectEntity = (id) => {
-    if (lingkupGudang) return;
+  const onSelectEntity = (id) => { if (!lingkupGudang) tinggalkan(() => gantiPt(id)); };   // isian yang belum disimpan milik PT lama
+  const gantiPt = (id) => {
     if (id !== selectedEntity) onGanti?.();
     setSelectedEntity(id);
     localStorage.setItem("kn_entity", id);

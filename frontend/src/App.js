@@ -33,6 +33,7 @@ import ArchivedReadOnlyBanner from "./components/ArchivedReadOnlyBanner";
 import { EntityScopeProvider } from "./context/EntityScopeContext";
 import { PageHelpButton, PageHelpProvider, judulPendek } from "./context/PageHelpContext";   // meja gelombang 1 — ? di samping judul
 import useMuatUlang from "./hooks/useMuatUlang";
+import { tinggalkan } from "./utils/penjagaIsian";
 import PublicVerify from "./features/documents/PublicVerify";
 import { openNotifDocument } from "./features/notifications/notifDocTarget";
 import { setAccessContext, can } from "./config/roles";
@@ -135,7 +136,8 @@ function App() {
   // FASE E-8 · peran kustom · landing per peran — hooks/useSessionSync.js (diekstrak fase 3 · P1).
   const { rolesVersion } = useSessionSync({ token, user, setUser, setEntityContext, setEntities, setActiveView, setActiveNavId });
   const hp = useTampilanHp({ user, rolesVersion, activeView, activeNavId, handleNavSelect });   // aplikasi HP / layar bersama + tombol Kembali
-  const layarKe = useBukaDokumen((link) => { hp.keBersama(); openDocument(link); });   // G1-F — "Buka yang sudah ada"
+  const bukaBersama = (link) => tinggalkan(() => { hp.keBersama(); openDocument(link); });
+  const layarKe = useBukaDokumen(bukaBersama);   // G1-F — "Buka yang sudah ada"
   const loc = useLocationChoice();   // FIX-1 — cakupan lokasi kerja (header X-Location-Scope), dihapus saat logout
 
   // FASE E-3 (user story 7) — mode "Semua Entitas" = HANYA LIHAT. Pita peringatan
@@ -182,7 +184,7 @@ function App() {
     activeEntity: selectedEntity,
     onNavigate: hp.bukaDariAlamat,   // di HP alamat layar membuka layarnya, bukan beranda aplikasi HP
     onPickEntity: onSelectEntity,
-    onOpenDoc: (l) => { hp.keBersama(); openDocument(l); },
+    onOpenDoc: bukaBersama,
   });
 
   aturMenuTersembunyi(settings?.ui);
@@ -225,7 +227,7 @@ function App() {
         notifications={notifications} unreadCount={unreadCount} notifProps={notifProps} onMarkAllRead={markAllNotificationsRead}
         onMarkRead={markNotificationRead} onPollNotifications={actions.loadNotifications}
         onOpenFull={hp.bukaLayar} onLogout={logout} onForceDesktop={hp.keDesktop} initialTab={hp.tabApp} onTabHp={hp.catatTab} onNavigate={handleNavSelect} wantsTanya={wantsTanya}
-        onOpenDocument={(l) => { hp.keBersama(); openDocument(l); }} onNavigateTo={(v, o) => { hp.keBersama(); navigateTo(v, o); }}
+        onOpenDocument={bukaBersama} onNavigateTo={(v, o) => tinggalkan(() => { hp.keBersama(); navigateTo(v, o); })}
         actions={actions} settings={settings} data={data} loading={loading} cart={cart} setCart={setCart}
         selectedCustomer={selectedCustomer} setSelectedCustomer={setSelectedCustomer}
         selectedAddress={selectedAddress} setSelectedAddress={setSelectedAddress} notice={notice} paymentTerms={paymentTerms} />

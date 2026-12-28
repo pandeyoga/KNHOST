@@ -33,6 +33,9 @@ from services import so_approvals
 from services.doc_events import oleh_sistem
 
 OPEN_FOR_REVIEW = ("reserved", "waiting_stock", "waiting_approval", "approved")
+#: Pesanan yang menunggu "Periksa & lepas ke gudang". Dibaca Meja Admin Sales dan ringkasan antrean (Pusat Persetujuan, Beranda,
+#: pengingat lonceng), supaya angkanya sama.
+PERLU_DIPERIKSA = {"status": {"$in": list(OPEN_FOR_REVIEW)}, "release.requested": {"$ne": True}, "order_type": {"$ne": "sample"}}
 
 
 async def _load(order_id: str) -> Dict[str, Any]:

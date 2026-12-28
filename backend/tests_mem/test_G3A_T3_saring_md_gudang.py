@@ -29,6 +29,13 @@ GUDANG_SEMUA = ["sj_belum_diangkut", "outbound", "retur_terima_qc",
                 "inbound", "qc_pesanan", "spk", "persetujuan_gudang", "logistik"]
 
 
+def urut_u13(meja, ids):
+    """Urutan tampil sejak U13 (pemilik, 28 Des): menahan barang, menahan uang, lainnya — satu tabel (`kelompok_antrean.ANTREAN`).
+    Database uji kosong, jadi umurnya sama semua dan urutan tabelnya yang berlaku."""
+    from services.kelompok_antrean import ANTREAN
+    return sorted(ids, key=list(ANTREAN[meja]).index)
+
+
 def _queue_ids_in(fn) -> set:
     tree = ast.parse(textwrap.dedent(inspect.getsource(fn)))
     return {n.args[0].value for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "_queue"
@@ -62,7 +69,7 @@ async def test_meja_md_per_peran_bawaan(klien, sesi, akun, peran, harapan):
     r = await klien.get("/api/md/desk", headers=await sesi(await akun(peran)))
     assert r.status_code == 200, r.text
     d = r.json()
-    assert [q for q in _ids(d) if q != "makloon_tenggat"] == harapan
+    assert [q for q in _ids(d) if q != "makloon_tenggat"] == urut_u13("md", harapan)
     assert all(q.get("izin") for q in d["queues"])
 
 
@@ -74,7 +81,7 @@ async def test_meja_md_per_peran_bawaan(klien, sesi, akun, peran, harapan):
 async def test_meja_gudang_per_peran_bawaan(klien, sesi, akun, peran, harapan):
     r = await klien.get("/api/warehouse-admin/desk", headers=await sesi(await akun(peran)))
     assert r.status_code == 200, r.text
-    assert _ids(r.json()) == harapan
+    assert _ids(r.json()) == urut_u13("warehouse_admin", harapan)
 
 
 async def test_meja_gudang_tanpa_acuan_wms_view_saja(klien, sesi, akun, peran_tanpa_acuan):

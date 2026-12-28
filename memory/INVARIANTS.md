@@ -429,3 +429,14 @@ wajib punya pemeriksa yang bisa memerah (`--self-test`) dan didaftarkan di `scri
 - **INV-HARGA-BELI-01 — harga beli dicari di satu tempat.** `harga_beli.cari` (PP-07): kontrak, Kontrak Pembelian, lalu yang terbaru di antara PO
   sah terakhir ke pemasok itu di PT yang sama dan daftar harganya; harga jual dan HPP tidak pernah. Selalu per satuan yang diminta, termasuk
   dari bal dan roll menurut isi PO itu sendiri; yang tidak bisa dihitung kosong beserta sebabnya.
+- **INV-MEJA-01 — Meja Peran: satu susunan, satu tabel kelompok, satu angka** (T-08, U12, U13, 28 Des 2026). Keempat meja (Admin Sales, MD, Gudang,
+  Sample; juga di HP) memakai `frontend/src/features/desks/meja/MejaKerja.jsx`: daftar antrean, isinya, rincian beserta tombolnya. Kelompok
+  (menahan barang, menahan uang, lainnya) dan nama pendek tiap antrean hanya di `services/kelompok_antrean.py`; isi kelompoknya bisa diubah di
+  Pengaturan (`desk.antrean_menahan_barang`, `desk.antrean_menahan_uang`). Urutannya kelompok, lalu yang paling lama menunggu. Form kerjanya
+  dialog yang sama dengan layar lain, digambar di panel lewat `context/FormDiPanelContext`; tidak ada pintu simpan baru. Orang yang tidak berhak
+  tetap melihat pekerjaannya dan membaca peran yang berhak (`pemegang`). "Perlu diperiksa" = `so_release_service.PERLU_DIPERIKSA` di meja,
+  Pusat Persetujuan, Beranda, dan pengingat. Sesudah sebuah simpanan berhasil formnya dilepas sampai data barunya tiba, dan meja pindah satu
+  kali saja (`useMeja.proses`). Keputusan pemenuhan yang sama tidak menjadi dua transaksi (`kunci_pesanan`, `simpan_usang`). Semua jalan keluar
+  dari isian yang belum disimpan bertanya lewat satu pintu, `utils/penjagaIsian.js`. Pemeriksa: `scripts/guardrails/verify_kelompok_antrean.py`.
+  Uji: `tests_mem/test_MEJA_PERAN_susunan.py`, `tests_mem/test_MEJA_PERAN_pemenuhan.py`, `tests/test_bp_MEJA_dua_orang_mongo.py` (MongoDB asli),
+  `features/desks/meja/__tests__/mejaKerja|mejaAman|mejaRincian.test.js`, `utils/__tests__/penjagaIsian.test.js`.

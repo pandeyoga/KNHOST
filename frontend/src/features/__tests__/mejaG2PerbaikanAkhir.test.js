@@ -10,6 +10,7 @@ import { DocPreviewHost } from "../documents/preview/DocPreviewModal";
 import DocLink from "../documents/preview/DocLink";
 import MobileSalesAdminDesk from "../sales/mobile/MobileSalesAdminDesk";
 
+const { layarSempit, pilih } = require("../../../jest/meja");
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 Element.prototype.scrollIntoView = () => {};
 
@@ -91,7 +92,7 @@ test("dari kartu: klik nomor dokumen → pratinjau di atas kartu; tutup pratinja
   expect(q("customer-card")).not.toBeNull();
 });
 
-test("HP Admin Sales: pop-up baris SO menampilkan pratinjau pesanan tanpa tombol Jejak", async () => {
+test("HP Admin Sales: rincian baris SO menampilkan pratinjau pesanan", async () => {
   const SO_ROW = { ref_type: "sales_order", ref_id: "so1", number: "SO-1", title: "Toko D", value: 700000, entity_id: "ent_ksc",
     action: "Follow-up", action_kind: "open", age_days: 9, age_kind: "overdue", badge: "lewat", customer_id: "c1", order_id: "so1" };
   mockGet.mockImplementation((u) => {
@@ -101,11 +102,12 @@ test("HP Admin Sales: pop-up baris SO menampilkan pratinjau pesanan tanpa tombol
     if (String(u).includes("/sales-orders/so1")) return Promise.resolve({ data: SO1 });
     return Promise.resolve({ data: [] });
   });
+  layarSempit();
   await mount(<MobileSalesAdminDesk selectedEntity="ent_ksc" currentUser={USER} />);
-  await klik("m-desk-number-jatuh_tempo-so1"); await tunggu();
-  expect(q("m-desk-detail")).not.toBeNull();
-  expect(q("m-desk-doc-panel")).not.toBeNull();
-  expect(q("m-desk-doc-trace")).toBeNull();
+  await pilih("desk", "so1"); await tunggu();
+  expect(q("desk-kerja")).not.toBeNull();
+  expect(q("desk-doc-panel")).not.toBeNull();
+  layarSempit(false);
 });
 
 test("sel nomor tidak berwarna biru mentah (teks biasa tak tampak tautan)", () => {

@@ -3,7 +3,7 @@ kekurangan tiap baris ke: stok sendiri · transfer dari PT lain (bisa >1 PT) · 
 (lewat PR) · tunggu barang datang. Boleh penuh atau sebagian; sisa tetap backorder.
 Mesin yang dipakai = mesin lama (`fulfillment_decision_service`, `backorder_service`).
 """
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from db import db
 from core_utils import now_iso
@@ -309,14 +309,50 @@ async def _execute(order, plan, actor, note, done: List[Dict[str, Any]]) -> None
                                     + (f" (perkiraan {str(ln['promise_date'])[:10]})" if ln["promise_date"] else "")})
 
 
+def _angka_baris(ln: Dict[str, Any]) -> Dict[str, float]:
+    return {"kurang": ln["backorder_qty"], "direncanakan": ln.get("planned_qty") or 0.0}
+
+
+def _tolak_usang(opts: Dict[str, Any], lines_in: List[Dict[str, Any]], dilihat: Dict[str, Any]) -> None:
+    """Rencana disusun dari kekurangan yang TAMPIL di layar. Bila kekurangan atau yang sudah direncanakan kini lain (keputusan yang sama
+    terkirim dua kali, rekan mendahului, barang masuk) → 409 `ISIAN_USANG`, belum ada yang dijalankan (`services/simpan_usang.py`)."""
+    from services import simpan_usang as su
+    from services.special_order_status import angka
+    kini = {ln["product_id"]: ln for ln in opts["lines"]}
+    riwayat, usang = opts.get("decisions") or [], []
+    for pid in dict.fromkeys(str(x.get("product_id") or "") for x in lines_in or []):
+        lihat, ln = dilihat.get(pid), kini.get(pid)
+        if not isinstance(lihat, dict) or not ln or su.sama({k: lihat.get(k) for k in ("kurang", "direncanakan")}, _angka_baris(ln)):
+            continue
+        baru = [d for d in riwayat[int(lihat.get("keputusan") or 0):] if pid in (d.get("products") or [])]
+        orang = su.siapa(baru[-1].get("by_id"), baru[-1].get("by"), baru[-1].get("at")) if baru else {"oleh": "barang masuk atau perubahan pesanan", "pada": ""}
+        usang.append({"field": pid, "label": f"Kekurangan {ln.get('product_name') or 'barang'} (kini {angka(ln['backorder_qty'])} {ln.get('unit') or ''}".rstrip() + ")", **orang})
+    if usang:
+        raise su.galat_usang(usang, {x["field"]: _angka_baris(kini[x["field"]]) for x in usang})
+
+
 async def decide_plan(order_id: str, lines_in: List[Dict[str, Any]], actor: Dict[str, Any],
-                      note: str = "") -> Dict[str, Any]:
+                      note: str = "", *, dilihat: Optional[Dict[str, Any]] = None, dari_layar: bool = False) -> Dict[str, Any]:
+    """Jalankan rencana pemenuhan. Satu orang pada satu waktu per pesanan (`kunci_pesanan`), angkanya dibaca ulang di dalam kunci, dan
+    `dilihat` = {barang: {kurang, direncanakan, keputusan}} yang tampil di layar penyusunnya: rencana yang sudah basi ditolak, jadi
+    keputusan yang sama terkirim dua kali tidak menjadi dua transaksi. `dari_layar` = penandanya wajib ada."""
+    from services.kunci_pesanan import kunci_pesanan
+    async with kunci_pesanan(order_id, "menjalankan rencana pemenuhan"):
+        return await _jalankan(order_id, lines_in, actor, note, dilihat, dari_layar)
+
+
+async def _jalankan(order_id: str, lines_in: List[Dict[str, Any]], actor: Dict[str, Any], note: str,
+                    dilihat: Optional[Dict[str, Any]], dari_layar: bool) -> Dict[str, Any]:
     order = await fds._order(order_id)
     opts = await plan_options(order)
+    _tolak_usang(opts, lines_in, dilihat or {})
     await _periksa_roll_sendiri(order, lines_in, opts)
     plan = _validate(lines_in, opts)
     await _periksa_lot(order, plan)
     await _assert_prices(plan, order.get("entity_id") or "")
+    if dari_layar and any(not isinstance((dilihat or {}).get(ln["product_id"]), dict) for ln in plan):
+        from services.simpan_usang import galat_penanda
+        raise galat_penanda(["Rencana pemenuhan"])
     done: List[Dict[str, Any]] = []
     error = ""
     try:

@@ -25,11 +25,13 @@ Tiap baris membawa: konteks pelanggan · nilai · **umur (hari)** · tindakan tu
 Umur dipakai sebagai isyarat SLA: makin tua, makin merah di layar.
 """
 import asyncio
+from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from db import db
 from core_utils import now_iso, safe_doc
+from services import kelompok_antrean
 from services.book_date import hari_ini
 
 #: Label Indonesia untuk kode yang dulu tampil mentah di baris meja (masukan pemilik 16 Nov: "Shipped", "printing").
@@ -38,6 +40,10 @@ _TARGET_LABEL = {"motif": "Motif", "pattern": "Pattern / Pola", "artwork": "Artw
 
 ROW_LIMIT = 200   # G5-D — antreannya dibaca utuh supaya `count`/`total_value` benar di data besar; yang dikirim tetap ≤ 200.
 # cek UI UAT v3: dulu 60 & count ikut terpotong → dokumen terbaru tak terlihat, angka menyesatkan
+#: Antrean yang sedang dibuka di Meja Peran (`?antrean=<id>`): barisnya dikirim sampai `BARIS_UTUH`, supaya cari, saringan, dan
+#: halamannya mencakup semua pekerjaan antrean itu. Antrean lain tetap ≤ `ROW_LIMIT`.
+ANTREAN_UTUH: ContextVar[str] = ContextVar("antrean_utuh", default="")
+BARIS_UTUH = 5000
 
 # ── Status pesanan per tahap alur ────────────────────────────────────────────
 STATUS_DOKUMEN = ("confirmed", "partially_picked", "picked", "partially_shipped", "shipped")
@@ -137,6 +143,17 @@ async def _tanpa_sisa_pembulatan(tagih: List[Dict[str, Any]]) -> List[Dict[str, 
     return [r for r in tagih if float(r.get("outstanding") or 0) > batas[r.get("entity_id") or ""]]
 
 
+def _kurang_campur(lines: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Pesanan yang kurangnya lebih dari satu satuan ("120 yard · 5 kg"): jumlahnya tidak digabung menjadi satu angka."""
+    per: Dict[str, float] = {}
+    for ln in lines:
+        per[ln.get("unit") or ""] = round(per.get(ln.get("unit") or "", 0.0) + float(ln.get("backorder_qty") or 0), 2)
+    if len(per) < 2:
+        return {}
+    from services.special_order_status import angka
+    return {"per_satuan": per, "value_text": " · ".join(f"{angka(n)} {u}".strip() for u, n in per.items())}
+
+
 def _queue(qid: str, label: str, hint: str, rows: List[Dict[str, Any]], *,
            action_label: str = "", owner: str = "sales_admin",
            value_kind: str = "money", value_label: str = "Nilai", total: bool = True) -> Dict[str, Any]:
@@ -156,13 +173,21 @@ def _queue(qid: str, label: str, hint: str, rows: List[Dict[str, Any]], *,
         rows = [{**r, "value": 0.0} for r in rows]
     total_value = (round(sum(r["value"] or 0 for r in rows), 2) if total else None)
     oldest = max([r["age_days"] for r in rows], default=0)
-    rows = [r for r in rows if not r.get("_hitung")][:ROW_LIMIT]   # G5-D — baris `_hitung` tanpa rincian, hanya ikut dihitung di atas
+    per_satuan: Dict[str, float] = {}
+    if value_kind == "qty":   # yard dan kg tidak dijumlahkan; dihitung di sini supaya baris di luar batas ikut
+        for r in rows:
+            for u, n in (r.get("per_satuan") or {r.get("unit") or "": float(r["value"] or 0)}).items():
+                per_satuan[u] = round(per_satuan.get(u, 0.0) + n, 2)
+    if owner in kelompok_antrean.NAMA_MEJA:   # Meja Peran: yang paling lama menunggu di atas (U13), dan yang terpotong selalu yang terbaru
+        rows = sorted(rows, key=lambda r: (r.get("age_kind") != "overdue", -int(r["age_days"] or 0)))
+    batas = BARIS_UTUH if qid == ANTREAN_UTUH.get() else ROW_LIMIT
+    rows = [r for r in rows if not r.get("_hitung")][:batas]   # G5-D — baris `_hitung` tanpa rincian, hanya ikut dihitung di atas
     return {
         "id": qid, "label": label, "hint": hint, "owner": owner,
         # `count`/`total_value` = SELURUH antrean; `shown` = baris yang dikirim (dibatasi ROW_LIMIT, tertua dulu).
         "count": n_rows, "shown": len(rows),
         "total_value": total_value,
-        "value_kind": value_kind, "value_label": value_label,
+        "value_kind": value_kind, "value_label": value_label, **({"per_satuan": per_satuan} if per_satuan else {}),
         "oldest_age_days": oldest,
         "action_label": action_label,
         "rows": rows,
@@ -303,7 +328,7 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     # beruntun (Perlu diverifikasi → Terverifikasi-ajukan → Siap dikonfirmasi) untuk pesanan yang sama. Id antrean lama
     # dipertahankan supaya pemanggil (HP, POC) tidak putus; isinya mengikuti alur baru (`so_release_service`).
     from services import so_release_service as _rel
-    terbuka = await _orders(scope, ("reserved", "waiting_stock", "approved", "waiting_approval"))
+    terbuka = await _orders(scope, _rel.OPEN_FOR_REVIEW)
     belum = [o for o in terbuka if not (o.get("release") or {}).get("requested")]
     sudah = [o for o in terbuka if (o.get("release") or {}).get("requested")]
 
@@ -400,8 +425,8 @@ async def sales_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
               value=sum(float(ln.get("backorder_qty") or 0) for ln in v["lines"]),
               age_days=_age_days(v.get("created_at")), at=v.get("created_at"),
               badge=v["coverage"], action="Putuskan pemenuhan", action_kind="fulfill",
-              extra={"lines": v["lines"],
-                     "unit": (v["lines"][0].get("unit") if v["lines"] else "")}, entity_id=v.get("entity_id", ""))
+              extra={"lines": v["lines"], "unit": (v["lines"][0].get("unit") if v["lines"] else ""),
+                     **_kurang_campur(v["lines"])}, entity_id=v.get("entity_id", ""))
          for oid, v in per_order.items()],
         action_label="Putuskan pemenuhan",
         # Yang dijumlahkan di sini JUMLAH BARANG yang kurang, bukan rupiah.
@@ -1583,12 +1608,18 @@ def _pr_total(p: Dict[str, Any]) -> float:
                      for i in p.get("items") or []), 2)
 
 
+def _teks_qty(v: Any) -> str:
+    """Jumlah di keterangan baris, gaya Indonesia: "1.006,94". (`:g` memotong angka panjang dan menulis titik sebagai desimal.)"""
+    from services.special_order_status import angka
+    return angka(v)
+
+
 def _pr_subtitle(p: Dict[str, Any]) -> str:
     items = p.get("items") or []
     qty = sum(float(i.get("quantity") or 0) for i in items)
     unit = (items[0].get("unit") if items else "") or ""
     need = p.get("needed_by_date") or p.get("needed_by")
-    parts = [f"{qty:g} {unit}".strip() if qty else "", p.get("warehouse_name") or "",
+    parts = [f"{_teks_qty(qty)} {unit}".strip() if qty else "", p.get("warehouse_name") or "",
              p.get("preferred_supplier_name") or p.get("supplier_name") or "",
              f"butuh {str(need)[:10]}" if need else "", p.get("created_by") or p.get("requested_by") or ""]
     return " · ".join(x for x in parts if x)
@@ -1599,21 +1630,21 @@ def _delivery_subtitle(d: Dict[str, Any]) -> str:
             "pickup": "diambil", "self_pickup": "diambil pelanggan"}.get(d.get("mode"), d.get("mode") or "")
     who = d.get("driver_name") or d.get("courier_name") or ""
     parts = [", ".join(d.get("shipment_nos") or []), mode, who, d.get("vehicle_plate") or "",
-             f"ETA {str(d.get('eta'))[:10]}" if d.get("eta") else "",
+             f"tiba {str(d.get('eta'))[:10]}" if d.get("eta") else "",
              f"gagal: {d.get('fail_reason')}" if d.get("fail_reason") else ""]
     return " · ".join(x for x in parts if x)
 
 
 def _po_receive_subtitle(p: Dict[str, Any]) -> str:
-    """'diterima 200/400 yard · 2 baris · ETA 03 Sep' — cukup untuk memutuskan tanpa membuka PO."""
+    """'diterima 200 dari 400 yard · 2 baris · tiba 2026-09-03' — cukup untuk memutuskan tanpa membuka PO."""
     items = p.get("items") or []
     ordered = sum(float(i.get("quantity") or 0) for i in items)
     received = sum(float(i.get("received_qty") or 0) for i in items)
     unit = (items[0].get("unit") if items else "") or ""
     eta = (p.get("expected_delivery_date") or "")[:10]
-    parts = [f"diterima {received:g}/{ordered:g} {unit}".strip(), f"{len(items)} baris"]
+    parts = [f"diterima {_teks_qty(received)} dari {_teks_qty(ordered)} {unit}".strip(), f"{len(items)} baris"]
     if eta:
-        parts.append(f"ETA {eta}")
+        parts.append(f"tiba {eta}")
     return " · ".join(parts)
 
 
@@ -1648,12 +1679,12 @@ async def warehouse_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
         "Barang sudah keluar gudang tetapi belum ada pengiriman — buat pengiriman (armada/ekspedisi).",
         [_row(ref_type="shipment", ref_id=s["id"], number=s.get("shipment_no", ""),
               title=s.get("customer_name") or sj_cust.get(s.get("order_id"), "") or s.get("order_number") or "—",
-              subtitle=f"{s.get('order_number', '')} · {s.get('product_name', '')}",
+              subtitle=s.get("product_name") or "",
               value=float(s.get("qty") or s.get("quantity") or 0),
               age_days=_age_days(s.get("created_at") or s.get("dispatched_at")), at=s.get("created_at") or s.get("dispatched_at"),
               badge="dispatched", action="Buat pengiriman", action_kind="create_delivery",
-              extra={"unit": s.get("unit") or ""}, entity_id=s.get("entity_id", "")) for s in sj],
-        action_label="Buat pengiriman", owner="warehouse_admin", value_kind="qty", value_label="Qty"))
+              extra={"unit": s.get("unit") or "", "order_number": s.get("order_number") or ""}, entity_id=s.get("entity_id", "")) for s in sj],
+        action_label="Buat pengiriman", owner="warehouse_admin", value_kind="qty", value_label="Jumlah"))
 
     # 2 — tugas outbound belum tuntas
     tasks = await db.wms_tasks.find(
@@ -1663,12 +1694,12 @@ async def warehouse_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
     from services import dispatch_payment_gate as _gate
     holds = await _gate.holds_for_orders(t.get("order_id") for t in tasks)
     queues.append(_queue(
-        "outbound", "Tugas outbound berjalan",
-        "Picking/packing yang belum dispatch — pesanan pelanggan menunggu.",
+        "outbound", "Barang keluar yang belum dikirim",
+        "Barang yang masih harus diambil atau dikemas. Pesanan pelanggan menunggu.",
         [_row(ref_type="wms_task", ref_id=t["id"], number=t.get("order_number") or t.get("id", ""),
               title=t.get("product_name") or t.get("customer_name") or "—",
               subtitle=" · ".join(x for x in [t.get("warehouse_name", ""), t.get("customer_name", ""),
-                                              f"diambil {float(t.get('picked_qty') or 0):g}/{float(t.get('quantity') or 0):g} {t.get('unit') or ''}".strip(),
+                                              f"diambil {_teks_qty(t.get('picked_qty'))} dari {_teks_qty(t.get('quantity'))} {t.get('unit') or ''}".strip(),
                                               _gate.desk_note(holds.get(t.get("order_id")))] if x),
               value=float(t.get("quantity") or 0),
               age_days=_age_days(t.get("created_at")), at=t.get("created_at"),
@@ -1677,7 +1708,7 @@ async def warehouse_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
               extra={"order_id": t.get("order_id"), "unit": t.get("unit") or "yard", "status": t.get("status", ""),
                      "warehouse_id": t.get("warehouse_id") or "",
                      "payment_blocked": bool(_gate.desk_note(holds.get(t.get("order_id"))))}, entity_id=t.get("entity_id", "")) for t in tasks],
-        action_label="Buka WMS", owner="warehouse_admin", value_kind="qty", value_label="Qty"))
+        action_label="Buka WMS", owner="warehouse_admin", value_kind="qty", value_label="Jumlah"))
 
     # 2b — keputusan owner 2026-10-21: retur pelanggan menunggu terima / QC (tanpa nilai uang)
     from services.role_desk_service import return_receipt_qc_queue
@@ -1697,7 +1728,7 @@ async def warehouse_admin_desk(actor: Dict[str, Any], scope: Dict[str, Any],
         {**await saring_antrean(scope, "purchase_orders"), "status": {"$in": ["pending", "receiving"]}}, {"_id": 0}).to_list(None)
     queues.append(_queue(
         "inbound", "PO menunggu penerimaan",
-        "Barang supplier yang belum/baru sebagian diterima — siapkan inbound & inspeksi.",
+        "Barang dari pemasok yang belum atau baru sebagian diterima. Siapkan penerimaan dan pemeriksaannya.",
         [_row(ref_type="purchase_order", ref_id=p["id"], number=p.get("po_number", ""),
               title=p.get("supplier_name", "—"), subtitle=_po_receive_subtitle(p),
               value=_doc_total(p),

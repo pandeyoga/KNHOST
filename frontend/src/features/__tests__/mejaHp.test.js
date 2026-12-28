@@ -1,9 +1,13 @@
-// MEJA-16 — §5.8: baris HP bisa disentuh → pop-up rincian yang sama; huruf ≥ 12 px; kartu tetap bisa dibuka-tutup.
+// MEJA-16 §5.8 + T-08: Meja Admin Sales di HP = layar yang sama dengan komputer, bertahap, dengan Kembali; huruf ≥ 12 px.
 import React, { act } from "react";
 import fs from "fs";
 import path from "path";
 import { createRoot } from "react-dom/client";
 import MobileSalesAdminDesk from "../sales/mobile/MobileSalesAdminDesk";
+import { SubpageBackContext } from "../sales/mobile/subpageBack";
+import { PageHelpButton, PageHelpProvider } from "../../context/PageHelpContext";
+
+const { aksi, layarSempit, pilih } = require("../../../jest/meja");
 
 const mockGet = jest.fn();
 jest.mock("../../services/apiClient", () => ({
@@ -44,53 +48,62 @@ const DESK = { not_my_desk: ["Faktur Pajak keluaran"], queues: [{ id: "perlu_ver
   { ref_type: "sales_order", ref_id: "so1", number: "SO-1", title: "Toko A", subtitle: PANJANG, age_days: 1, value: 1000,
     action: "Periksa & lepas", action_kind: "verify", entity_id: "ent_ksc" }] }] };
 
-test("sentuh baris → rincian utuh (sekali); tombol aksi tidak membuka rincian", async () => {
+beforeEach(() => layarSempit());
+afterEach(() => layarSempit(false));
+const PELAKU = { permissions: { order: ["view", "confirm", "verify"] } };
+
+test("bertahap: daftar antrean → isinya → rinciannya, dan Kembali mundur satu langkah", async () => {
   routeGet({ "/sales-admin/desk": DESK });
-  // G1-C T7 (12-IZ-03) — tombol "Periksa & lepas" kini hanya membuka dialog bila pelaku memegang izin endpoint-nya.
-  const pelaku = { permissions: { order: ["view", "confirm", "verify"] } };
-  await mount(<MobileSalesAdminDesk selectedEntity="ent_ksc" currentUser={pelaku} />);
-  expect(q("m-desk-row-perlu_verifikasi-so1").getAttribute("role")).toBeNull();   // R18: baris bukan kontrol
-  await klik("m-desk-row-perlu_verifikasi-so1");
-  expect(document.body.querySelectorAll('[data-testid="m-desk-detail"]')).toHaveLength(1);
-  expect(q("m-desk-detail-field-subtitle").textContent).toContain(PANJANG);
-  await act(async () => { q("m-desk-detail-close-x").click(); });
-  await klik("m-desk-action-perlu_verifikasi-so1");
-  expect(q("m-desk-detail")).toBeNull();
-  expect(teks(q("verify-stub"))).toBe("so1");
+  await mount(<MobileSalesAdminDesk selectedEntity="ent_ksc" currentUser={PELAKU} />);
+  expect(q("desk-meja").dataset.langkah).toBe("0");
+  expect(q("desk-isi")).toBeNull();
+  await klik("desk-queue-perlu_verifikasi");
+  expect(q("desk-queue-perlu_verifikasi")).toBeNull();
+  expect(q("desk-row-so1")).not.toBeNull(); expect(q("desk-kerja")).toBeNull();
+  await klik("desk-row-so1");
+  expect(q("desk-row-so1")).toBeNull();
+  expect(teks(q("verify-stub"))).toBe("so1");                          // form yang sama dengan komputer, sekali
   expect(document.body.querySelectorAll('[data-testid="verify-stub"]')).toHaveLength(1);
+  await klik("desk-kerja-kembali");
+  expect(q("desk-row-so1")).not.toBeNull();
+  await klik("desk-kembali");
+  expect(q("desk-queue-perlu_verifikasi")).not.toBeNull();
 });
 
-test("aksi baris: tujuan layar desktop buka pop-up dulu; tujuan layar HP langsung pindah", async () => {
+test("di dalam aplikasi HP: Kembali milik kepala layar, tidak ada tombol kembali kedua", async () => {
+  routeGet({ "/sales-admin/desk": DESK });
+  const lapis = [];
+  const ctx = { push: (l) => lapis.push(l), pop: (l) => lapis.splice(lapis.indexOf(l), 1) };
+  await mount(<SubpageBackContext.Provider value={ctx}><MobileSalesAdminDesk selectedEntity="ent_ksc" currentUser={PELAKU} /></SubpageBackContext.Provider>);
+  expect(lapis).toHaveLength(0);
+  await klik("desk-queue-perlu_verifikasi"); await klik("desk-row-so1");
+  expect(q("desk-kerja-kembali")).toBeNull(); expect(lapis).toHaveLength(1);
+  await act(async () => { lapis[0].jalan(); });
+  expect(q("desk-row-so1")).not.toBeNull(); expect(q("desk-kembali")).toBeNull();
+  await act(async () => { lapis[0].jalan(); });
+  expect(q("desk-queue-perlu_verifikasi")).not.toBeNull(); expect(lapis).toHaveLength(0);
+});
+
+test("pekerjaan yang pindah layar: rinciannya dulu, lalu layar HP atau tampilan penuh", async () => {
   const onOpenFull = jest.fn(); const onOpenOrder = jest.fn();
   const baris = (ref_type, ref_id) => ({ ref_type, ref_id, number: `N-${ref_id}`, title: "T", age_days: 1, value: 1, action: "Buka", action_kind: "open" });
   routeGet({ "/sales-admin/desk": { queues: [{ id: "k", label: "K", count: 2, rows: [baris("tax_invoice", "x1"), baris("sales_order", "so9")] }] } });
   await mount(<MobileSalesAdminDesk selectedEntity="ent_ksc" onOpenFull={onOpenFull} onOpenOrder={onOpenOrder} />);
-  await klik("m-desk-action-k-x1");
-  expect(q("m-desk-detail")).not.toBeNull(); expect(onOpenFull).not.toHaveBeenCalled();
-  await klik("m-desk-detail-action");
-  expect(q("m-desk-detail")).toBeNull(); expect(onOpenFull).toHaveBeenCalledTimes(1); expect(q("m-desk-detail")).toBeNull();
-  await klik("m-desk-action-k-so9");
-  expect(onOpenOrder).toHaveBeenCalledWith("so9"); expect(q("m-desk-detail")).toBeNull();
+  await pilih("desk", "x1");
+  expect(onOpenFull).not.toHaveBeenCalled();
+  await klik("desk-detail-action");
+  expect(onOpenFull).toHaveBeenCalledTimes(1);
+  await aksi("desk", "so9");
+  expect(onOpenOrder).toHaveBeenCalledWith("so9");
 });
 
-test("tombol nomor dokumen (jalur papan ketik) membuka rincian", async () => {
+test("? menggantikan kotak 'Meja Finance'", async () => {
   routeGet({ "/sales-admin/desk": DESK });
-  await mount(<MobileSalesAdminDesk selectedEntity="ent_ksc" />);
-  const n = q("m-desk-number-perlu_verifikasi-so1");
-  expect(n.tagName).toBe("BUTTON");
-  await klik("m-desk-number-perlu_verifikasi-so1");
-  expect(document.body.querySelectorAll('[data-testid="m-desk-detail"]')).toHaveLength(1);
-});
-
-test("kartu tetap bisa dibuka-tutup; ? menggantikan kotak 'Meja Finance'", async () => {
-  routeGet({ "/sales-admin/desk": DESK });
-  await mount(<MobileSalesAdminDesk selectedEntity="ent_ksc" />);
-  expect(q("m-desk-not-mine")).toBeNull();
-  await klik("m-desk-help");
-  expect(teks(q("m-desk-help-text"))).toMatch(/Bukan wewenang meja ini: Faktur Pajak keluaran \(ada di Meja Keuangan\)/);
+  await mount(<PageHelpProvider><PageHelpButton /><MobileSalesAdminDesk selectedEntity="ent_ksc" /></PageHelpProvider>);
+  expect(q("desk-not-mine")).toBeNull();
+  await klik("page-help");
+  expect(teks(q("page-help-text"))).toMatch(/Bukan wewenang meja ini: Faktur Pajak keluaran/);
   expect(document.body.textContent).not.toContain("Meja Finance");
-  await klik("m-desk-queue-toggle-perlu_verifikasi");
-  expect(q("m-desk-row-perlu_verifikasi-so1")).toBeNull();
 });
 
 test("huruf ≥ 12 px di meja HP Admin Sales & HP MD", () => {

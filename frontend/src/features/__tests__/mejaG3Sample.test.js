@@ -8,6 +8,7 @@ import CuttingDesk, { toCuttingQueues } from "../samples/CuttingDesk";
 import { DOC_PREVIEWS, canPreview } from "../documents/preview/docPreviewRegistry";
 import { docOfRow } from "../desks/deskPanels";
 
+const { pilih } = require("../../../jest/meja");
 const mockGet = jest.fn();
 const mockPost = jest.fn();
 const mockToast = jest.fn();
@@ -86,7 +87,7 @@ test("registri: sample_order = izin sample_order.view; baris Meja Sample & Cutti
 test("pratinjau sample_order memakai /sample-orders/{id} (bukan /sales-orders)", async () => {
   routeGet({ "/sample-orders/desk": DESK([BARIS]), "/sample-orders/sos1": SOS });
   await mount(<SampleAdminDesk currentUser={{ permissions: { sample_order: ["view"] } }} onOpenDocument={() => {}} />);
-  await klik("sample-desk-row-sos1");
+  await pilih("sample-desk", "sos1");
   const urls = mockGet.mock.calls.map((c) => c[0]);
   expect(urls).toContain("/api/sample-orders/sos1");
   expect(urls.some((u) => u.includes("/sales-orders/"))).toBe(false);
@@ -117,7 +118,7 @@ describe("Batalkan di Meja Sample", () => {
   const siap = async (izin = IZIN) => {
     routeGet({ "/sample-orders/desk": DESK([BARIS]), "/sample-orders/sos1": SOS });
     await mount(<SampleAdminDesk currentUser={{ permissions: izin }} onOpenDocument={() => {}} />);
-    await klik("sample-desk-row-sos1");
+    await pilih("sample-desk", "sos1");
   };
 
   test("tanpa izin sample_order.cancel tombol tidak ada", async () => {
@@ -142,7 +143,7 @@ describe("Batalkan di Meja Sample", () => {
     const sebelum = mockGet.mock.calls.filter((c) => c[0].includes("/sample-orders/desk")).length;
     await klik("sample-desk-detail-action-0");
     expect(mockPost).toHaveBeenCalledWith("/api/sample-orders/sos1/cancel", { note: "pelanggan batal beli" });
-    expect(mockToast).toHaveBeenCalledWith({ title: "SOS-1 dibatalkan." });
+    expect(teks(q("sample-desk-kabar"))).toContain("SOS-1 dibatalkan.");
     expect(mockGet.mock.calls.filter((c) => c[0].includes("/sample-orders/desk")).length).toBeGreaterThan(sebelum);
   });
 
@@ -159,7 +160,7 @@ describe("Batalkan di Meja Sample", () => {
   test("pesanan yang statusnya sudah lewat tidak dapat tombol Batalkan", async () => {
     routeGet({ "/sample-orders/desk": DESK([{ ...BARIS, status: "confirmed", badge: "confirmed" }]), "/sample-orders/sos1": SOS });
     await mount(<SampleAdminDesk currentUser={{ permissions: IZIN }} onOpenDocument={() => {}} />);
-    await klik("sample-desk-row-sos1");
+    await pilih("sample-desk", "sos1");
     expect(q("sample-desk-detail-action-0")).toBeNull();
   });
 });

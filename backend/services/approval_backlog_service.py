@@ -31,6 +31,7 @@ menambah baris yang tak punya tempat kerja — angka tanpa jalan hanya membuat p
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 from db import db
+from services.so_release_service import PERLU_DIPERIKSA
 
 #: Fase 4 · R5 (26 Okt) — SO yang sudah MATI. Kedaluwarsa/batal tidak membersihkan entri `pending_approvals`, jadi
 #: dulu baris `sales_order` menghitung keputusan yang tak akan pernah berarti (data acuan: ketiga SO di antrean =
@@ -257,14 +258,10 @@ QUEUES: List[tuple] = [
      # dipakai layar antrean finance — jadi angka beranda & layar mustahil berbeda.
      "ar_receipts", {"status": {"$ne": "void"}, "variance.needs_decision": True,
                      "variance.decision_id": ""}),
-    ("so_verify", "Pesanan menunggu verifikasi administratif", "sales-admin-desk",
-     # Verifikasi menempel sebagai `sales_orders.verification` (bukan status dokumen),
-     # jadi barisnya harus dibatasi ke tahap yang memang menunggu Admin Sales DAN
-     # dikecualikan dari yang sudah dihitung baris `sales_order` (anti dobel-hitung:
-     # pesanan yang menunggu keputusan manajer bukan pekerjaan verifikasi).
-     "sales_orders", {"status": {"$in": ["reserved", "waiting_stock"]},
-                      "verification.status": {"$ne": "verified"},
-                      "pending_approvals.status": {"$ne": "pending"}}),
+    # Saringannya sama dengan antrean "Periksa & lepas ke gudang" di Meja Admin Sales, jadi angka di Pusat Persetujuan, Beranda,
+    # dan pengingat = angka di mejanya. Pesanan yang juga menunggu keputusan manajer ikut terhitung: dua orang, dua pekerjaan
+    # (`DUA_PEKERJAAN` di `verify_approval_queues.py`). Dulu dikecualikan, sehingga mejanya menulis 27 dan di sini 10.
+    ("so_verify", "Pesanan perlu diperiksa dan dilepas ke gudang", "sales-admin-desk", "sales_orders", PERLU_DIPERIKSA),
     # ── Fase 4 · R5 (26 Okt, keputusan pemilik #1) — pintu keputusan tanpa antrean & antrean bayangan yang ditemukan
     # INV-APPR-01 masuk Pusat Persetujuan + KPI Beranda. Keputusannya tetap di layar kerja masing-masing (`view`).
     # Klaim kepemilikan desain (Manajer, `design_ownership.decide`). Desain yang SEKALIGUS menunggu pengesahan
