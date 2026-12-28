@@ -65,9 +65,9 @@ const wrap = (el, selectedEntity = "ent_ksc") => (
   </AppNavContext.Provider>
 );
 
-test("hitungan: DPP = Σ baris, PPN paling banyak ⌈DPP × tarif⌉, total = DPP + PPN", () => {
+test("hitungan: DPP = Σ baris, PPN paling banyak ⌈DPP × tarif⌉ rupiah penuh, total = DPP + PPN", () => {
   const h = hitungTagihan([{ amount: "400000" }, { amount: "300000,5" }], "ppn", "77000", 11);
-  expect(h).toEqual({ dpp: 700000.5, batasPpn: 77000.06, ppn: 77000, total: 777000.5 });
+  expect(h).toEqual({ dpp: 700000.5, batasPpn: 77001, ppn: 77000, total: 777000.5 });
   expect(hitungTagihan([{ amount: "100" }], "non_ppn", "11", 11).total).toBe(100);
   expect(catatanBatas({ min_orang: "1", batas_nominal: 1000000 })).toContain("Sampai Rp 1.000.000");
   expect(catatanBatas({ min_orang: "2", batas_nominal: 1000000 })).toContain("Setiap tagihan biaya disetujui orang lain");

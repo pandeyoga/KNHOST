@@ -464,7 +464,7 @@ INDEX_SPECS: Dict[str, List[IndexKeys]] = {
     "vendor_bills": [
         [("entity_id", A), ("status", A), ("created_at", D)],
         [("supplier_id", A)],
-        [("po_id", A)],
+        [("po_id", A)], [("po_ids", A)],   # PP-12 — satu faktur boleh memuat beberapa PO
         [("makloon_order_id", A)],
         [("repair_order_id", A)],
         [("bill_number", A)],

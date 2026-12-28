@@ -384,11 +384,11 @@ async def cocokkan_po(bill: Dict[str, Any], *, kecuali: str = "", sertakan_po: O
         exc.append({"po_id": bill.get("po_id") or "", "type": "value_variance", "product_id": "", "sku": "", "product_name": "",
                     "amount": round(selisih, 2),
                     "detail": f"Selisih harga seluruh tagihan {rupiah(selisih)}, di atas batas {rupiah(a['paling_besar_rp'])}"})
-    kurang = round(float(bill.get("ppn_hitungan") or 0) - float(bill.get("ppn_amount") or 0), 2)
-    if float(bill.get("ppn_amount") or 0) > 0 and ukuran_beda(kurang, float(bill.get("ppn_hitungan") or 0), a) == "besar":
+    hitungan = float(bill.get("ppn_hitungan") or 0)   # tagihan dari sebelum aturan ini tidak menyimpannya: PPN-nya hitungan sistem sendiri
+    if float(bill.get("ppn_amount") or 0) > 0 and hitungan and ukuran_beda(hitungan - float(bill["ppn_amount"]), hitungan, a) == "besar":
         status.append("warning")
         exc.append({"po_id": bill.get("po_id") or "", "type": "ppn_variance", "product_id": "", "sku": "", "product_name": "",
-                    "detail": f"PPN di faktur {rupiah(bill['ppn_amount'])}, hitungannya {rupiah(bill['ppn_hitungan'])}"})
+                    "detail": f"PPN di faktur {rupiah(bill['ppn_amount'])}, hitungannya {rupiah(hitungan)}"})
     st = "blocked" if "blocked" in status else "warning" if "warning" in status else "matched"
     return {"items": [hasil[i] for i in range(len(bill.get("items") or []))], "match_status": st, "exceptions": exc,
             "notes": catatan, "within_tolerance": st != "blocked", "selisih_rp": round(selisih, 2)}

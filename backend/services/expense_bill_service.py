@@ -382,6 +382,7 @@ async def _periksa_posting(bill: Dict[str, Any], actor: Dict[str, Any], when: st
     from services import gl_service as gl
     from services.expense_vendor_service import akun_beban
     ent = bill.get("entity_id") or ""
+    await isi_t.periksa_bulan(bill, "tagihan biaya")   # PP-12 — kalimatnya sama dengan pintu lain
     for i, it in enumerate(bill.get("items") or [], 1):
         if (it.get("jenis_baris") or "biaya") == "biaya":
             await akun_beban(it.get("expense_account_code") or "", ent)

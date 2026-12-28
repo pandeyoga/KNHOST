@@ -153,7 +153,7 @@ async def _isi_tagihan(body: Dict[str, Any], entity_id: str, mulai: str) -> Dict
     contoh = tanggal_lahir({"hari_terbit": body["hari_terbit"]}, mulai).isoformat()
     isi = await ebs._isi({"vendor_id": body.get("vendor_id"), "supplier_invoice_no": "", "bill_date": contoh,
                           "lines": body.get("lines") or [], "tax_mode": body.get("tax_mode") or "non_ppn",
-                          "ppn_amount": body.get("ppn_amount") or 0}, entity_id)
+                          "ppn_amount": body.get("ppn_amount") or 0}, entity_id, jarak=False)   # terbit pertama boleh jauh di depan
     return {"vendor_id": isi["supplier_id"], "vendor_name": isi["supplier_name"],
             "lines": [{"description": it["description"], "expense_account_code": it["expense_account_code"],
                        "expense_account_name": it.get("expense_account_name", ""), "amount": it["line_total"]}

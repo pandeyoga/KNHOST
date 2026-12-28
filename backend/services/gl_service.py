@@ -1690,7 +1690,8 @@ async def _reverse_once_ex(je: Dict[str, Any], *, source_type: str, source_id: s
                     # G6-D T3 (P7) — pembalik menyalin pihak baris asal (juga bila akunnya dialihkan ke akun baru).
                     # Putaran 1 (tinjauan T3 I1) — juga asal & status (`belum`/`campuran`/`tak_terdaftar`): diwarisi
                     # `_cap_pihak` (pembalik tidak ditolak `gl.pihak_wajib_akun_kontrol` = tolak).
-                    **{k: ln[k] for k in PIHAK_FIELDS if ln.get(k)}}
+                    # PP-12 — juga PO barisnya: faktur untuk beberapa PO dibatalkan → sisa Barang Belum Ditagih kembali ke PO masing-masing.
+                    **{k: ln[k] for k in ("po_id", *PIHAK_FIELDS) if ln.get(k)}}
                    for i, ln in enumerate(je.get("lines", []))],
             description=description, date=date or now_iso(), source_type=source_type, source_id=source_id,
             entity_id=je.get("entity_id", ""), created_by=created_by, source_label=source_label, ref=ref)

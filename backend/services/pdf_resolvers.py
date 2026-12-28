@@ -449,14 +449,16 @@ async def resolve_vendor_bill(doc, db):
     sup = (await db.suppliers.find_one({"id": doc.get("supplier_id")}, {"_id": 0}) or {}) if db is not None else {}
     po_no = doc.get("po_number") or doc.get("makloon_order_number") or ""
     items = []
+    beberapa = len(doc.get("po_ids") or []) > 1   # PP-12 — satu faktur beberapa PO: PO tiap baris ikut dicetak
     for i, it in enumerate(doc.get("items") or [], 1):
-        qty = it.get("billed_qty", it.get("quantity", 0))
-        items.append({"no": i, "sku": it.get("sku", ""), "desc": it.get("product_name") or it.get("description", ""),
+        # PP-12 — jumlah menurut faktur (satuan fakturnya); `billed_qty` = jumlah yang sama dalam satuan PO
+        qty = it.get("quantity") if it.get("po_unit") else it.get("billed_qty", it.get("quantity", 0))
+        items.append({"no": i, "sku": it.get("sku", ""), "desc": it.get("product_name") or it.get("description", ""), "po": it.get("po_number", ""),
                       "qty": f"{fmt_num(qty)} {it.get('unit', '')}".strip(), "price": fmt_rp(it.get("price")),
                       "disc": f"{fmt_num(it.get('discount_percent', 0))}%",
                       "total": fmt_rp(it.get("line_total", it.get("subtotal")))})
     if items:
-        columns = [_col("no", "No", "num"), _col("sku", "SKU"), _col("desc", "Barang / Jasa"),
+        columns = [_col("no", "No", "num"), *([_col("po", "PO")] if beberapa else []), _col("sku", "SKU"), _col("desc", "Barang / Jasa"),
                    _col("qty", "Jumlah", "num"), _col("price", "Harga", "num"), _col("disc", "Disc", "num"),
                    _col("total", "Subtotal", "num")]
     else:

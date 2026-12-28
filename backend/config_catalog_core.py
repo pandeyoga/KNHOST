@@ -804,7 +804,7 @@ E("purchasing.bill_qty_tolerance_percent", sensitif_baca=False,  # KF-T1 — dib
 # PP-12 (PG-1120) — persen saja meloloskan selisih jutaan rupiah di tagihan besar tanpa ada yang melihatnya.
 E("purchasing.bill_diff_max_rupiah", sensitif_baca=False,
   group="pembelian", section="tagihan", type="money", default=1000000,
-  min=0, step=100000, unit="Rp", scopes=("global", "entity"), bertanggal=False,
+  min=0, step=100000, unit="Rp", scopes=("global", "entity"), bertanggal=False, simulate="bill_match",
   label="Selisih tagihan terbesar tanpa persetujuan",
   help="Selisih harga di tagihan pemasok (atau nilai jasa di faktur mitra makloon) yang persennya masih di dalam batas tetap menunggu "
        "persetujuan bila jumlah rupiahnya di atas angka ini. Isi 0 = hanya persennya yang dilihat.",
