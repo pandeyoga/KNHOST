@@ -228,7 +228,7 @@ async def test_po_baru_sesudah_dipindahkan(klien, kepala_admin, db, master, toko
     t, (hitam, _) = await _dengan_stok(klien, kepala_admin, db)
     await vpm.pindahkan(t["id"])
     isi = {"supplier_id": "sup_vp1_gst", "supplier": "Gistex", "warehouse_id": "wh_vp2", "entity_id": KF,
-           "items": [{"product_id": hitam["id"], "quantity": 100, "unit": "meter", "unit_price": 20000, "expected_grade": "A"}]}
+           "items": [{"product_id": hitam["id"], "quantity": 100, "unit": "meter", "price": 20000, "expected_grade": "A"}]}
     r = await klien.post("/api/purchase-orders", headers=kepala_admin, json=isi)
     assert r.status_code == 200, r.text
     po = await db.purchase_orders.find_one({"id": r.json()["id"]})
