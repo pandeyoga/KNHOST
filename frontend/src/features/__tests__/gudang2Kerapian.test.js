@@ -31,13 +31,14 @@ test("di luar menu gudang urutannya tidak berubah", async () => {
 });
 test("nomor dokumen di menu gudang tanpa lencana PT, karena sudah ada kolom Pemilik; di luar menu itu lencananya tetap", async () => {
   await tampil(true, <ResponsiveTable rows={ROWS} columns={KOLOM} mode="table" testId="t" />);
-  expect(document.querySelector("tbody td").textContent).toBe("KANDA/SJ-00012");
+  expect(document.querySelector("tbody td").textContent).toBe("KANDA/SJ-00012");   // nomornya utuh
+  expect(document.querySelector("tbody .kn-docno-pt")).toBeNull();
   await tampil(false, <DocNumber number="KANDA/SJ-00012" entityId="ent_kanda" testId="n" />);
-  expect(document.querySelector('[data-testid="n"]').textContent).toBe("KANDASJ-00012");
+  expect(document.querySelector('[data-testid="n"] .kn-docno-pt').textContent).toBe("KANDA");
 });
 test("kartu HP: pelanggan dan jumlah lebih dulu, pemilik paling akhir", async () => {
   await tampil(true, <ResponsiveTable rows={ROWS} columns={KOLOM} mode="cards" testId="t" />);
   const teks = document.querySelector('[data-testid^="t"]').textContent;
   expect(teks.indexOf("Toko Makmur")).toBeGreaterThan(-1);
-  expect(teks.lastIndexOf("Kanda")).toBeGreaterThan(teks.indexOf("Toko Makmur"));
+  expect(teks.lastIndexOf("Kanda")).toBeGreaterThan(teks.indexOf("28 Des"));   // terakhir, tetapi tidak disembunyikan di balik "+N lainnya"
 });

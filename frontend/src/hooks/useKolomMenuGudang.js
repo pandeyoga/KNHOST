@@ -43,9 +43,9 @@ export default function useKolomMenuGudang(columns, rows, tambahPemilik = true) 
     });
     const pts = (entities || []).filter((e) => e?.id && e.id !== "all");
     if (pts.length < 2) return kolom;
-    if (kolom.some(kolomPt)) return kolom.map((c) => (kolomPt(c) ? { ...c, priority: PEMILIK_AKHIR, mobile: c.mobile === "badge" ? "field" : c.mobile } : c));
+    if (kolom.some(kolomPt)) return kolom.map((c) => (kolomPt(c) ? { ...c, priority: PEMILIK_AKHIR, diKartu: true, mobile: c.mobile === "badge" ? "field" : c.mobile } : c));
     if (!tambahPemilik || !(rows || []).some((r) => pts.some((e) => e.id === ptBaris(r)))) return kolom;
-    const baru = { key: "pemilik", header: "Pemilik", mobile: "field", priority: PEMILIK_AKHIR, lebar: 130,
+    const baru = { key: "pemilik", header: "Pemilik", mobile: "field", priority: PEMILIK_AKHIR, diKartu: true, lebar: 130,
       render: (r) => (r.gudang_bersama ? "Gudang bersama" : ptBaris(r) ? entityShortById(entities, ptBaris(r), r.owner_entity_name || r.entity_name || "") || null : null) };
     const status = kolom.findIndex((c) => c.key === "status" || c.header === "Status");
     const di = status > 0 ? status : kolom.length;
