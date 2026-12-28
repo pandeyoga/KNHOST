@@ -1,7 +1,8 @@
 """PP-12 — retur ke pemasok bersamaan dengan tagihan, retur lain, dan pembatalannya, dan server yang mati di tengah pembukuannya, di MongoDB
 sungguhan dengan dua proses server.
     retur_tagihan.py [balap|mati|sela|semua] [ulangan, bawaan 1] [potongan nama]
-balap = dua perintah dilepas dengan jeda -250 … +250 ms; yang ditolak "sedang diproses" diulang orangnya. Hasilnya harus salah satu dari dua urutan
+balap = dua perintah dilepas dengan jeda -250 … +250 ms; yang ditolak 409 ("sedang diproses", atau nilainya sudah lain dari yang
+dilihat) ditekan lagi orangnya. Hasilnya harus salah satu dari dua urutan
 yang sah. mati = SIGKILL sebelum tiap tulisan, lalu diteruskan. sela = mati, lalu orang lain menagih PO yang sama sebelum diteruskan."""
 import sys
 import threading
@@ -96,8 +97,9 @@ def balap(nama, siap, sah, ulang, tuntas=None):
             [t.start() for t in ts]
             [t.join() for t in ts]
             for i in (0, 1):
-                if jawab[i][0] == 409:
-                    jawab[i] = (f"409>{sehat()(*kerja[i])[0]}", jawab[i][1])
+                for _ in range(3):   # "sedang diproses", atau nilainya sudah lain dari yang dilihat (PP-12): nilai barunya dilihat, ditekan lagi
+                    if str(jawab[i][0]).endswith("409"):
+                        jawab[i] = (f"{jawab[i][0]}>{sehat()(*kerja[i])[0]}", jawab[i][1])
             if tuntas:
                 tuntas(c)
             z, kode = buku(c), "/".join(str(j[0]) for j in jawab)
